@@ -44,9 +44,11 @@ Emulator (Flycast) prüfen lässt.
 - [x] Statisch reservierten Speicher auf 6,24 MiB reduziert. Die Skript-VM
   reserviert Anweisungen blockweise und legt die Standardwerte der Variablen
   nach Bedarf an.
-- [ ] Startvorgang bis zur Konsole
+- [x] Demo-Sitzung ohne grafische Menüs starten und 300 Engine-Durchläufe prüfen
+- [ ] Interaktive Konsole und Eingabe
 - [x] Decls und Skripte der Demo laden (zunächst noch vom Text, RAM-Messung)
-- [ ] Ergebnis: echte Speicherzahlen statt Schätzungen → Budget in ARCHITEKTUR.md justieren
+- [x] Speicherbelegung der Sitzung in ARCHITEKTUR.md dokumentieren
+- [ ] Speicher für das erste Kartensegment freigeben
 
 ## M2 – Erste Bilder
 - [ ] Konverter: `.proc` → Weltgeometrie pro Area (PVR-Strips), Texturen pro Area gruppiert

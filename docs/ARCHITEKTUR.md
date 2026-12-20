@@ -51,6 +51,15 @@ und eine vollständige, spielbare Sequenz enthält.
 
 ## 3. Speicherbudget (16 MB Hauptspeicher)
 
+**Messung in Flycast 2.7 mit Demo, ohne Karte.** Nach 300 Durchläufen
+meldet KOS 9.131.240 Bytes reservierten Heap, davon 8.833.944 Bytes belegt.
+Mit 6.543.152 Bytes für Code, Daten und BSS bleiben rechnerisch höchstens
+1.102.824 Bytes außerhalb dieser Bereiche. Davon gehen unter anderem
+Ladeadresse, Ausrichtung und Kernel-Stack ab. Für die unten vorgesehenen
+Kartendaten müssen daher weitere Speicherbereiche verkleinert werden.
+
+Die Tabelle zeigt das Zielbudget für den späteren Kartenbetrieb.
+
 | Bereich | Budget | Maßnahmen |
 |---|---|---|
 | KOS + Engine-Code | 3,5 MB | Editor, Netzwerk, OpenGL, Tools entfernt; `-Os` für kalten Code. Gemessen: idlib = 0,54 MB (`-Os`) |

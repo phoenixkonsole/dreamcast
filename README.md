@@ -30,8 +30,8 @@ Nach dem Build `build/dc/doom3.elf` mit KOS-Debugausgabe starten.
 Die Engine sucht unter `/cd/base/` bzw. `/cd/demo/` nach den eigenen
 Spieldaten. Der Standardpfad lässt sich mit `+set fs_basepath /sd`
 ändern, sofern der Loader Argumente übergibt und die SD-Karte unter
-`/sd` eingehängt ist. Konfiguration und Spielstände landen vorläufig
-unter `/ram` und gehen beim Neustart verloren.
+`/sd` eingehängt ist. Der vorgesehene Speicherpfad `/ram` ist flüchtig. Im Demo-Test konnte
+die Engine `dhewm.cfg` dort noch nicht schreiben.
 
 Im Debuglog sollten nacheinander die Markierungen `[DC] main`,
 `system ready`, `filesystem ready`, `declarations ready` und
@@ -54,8 +54,17 @@ Der Test startet ohne Disc und prüft, ob die Engine nach der Systeminitialisier
 die fehlende Datei `default.cfg` meldet. Das Zeitlimit beträgt standardmäßig
 30 Sekunden und lässt sich mit `FLYCAST_TIMEOUT` anpassen.
 
-Im Test mit lokaler Demo-Disc und 16 MiB RAM erreicht Flycast 2.7
-`[DC] game code loaded`. Die Engine kompiliert `script/doom_main.script`
+Für den Sitzungstest muss ein lokales, bootfähiges Disc-Image den aktuellen
+SH-4-Build als `1ST_READ.BIN` und die eigene `demo/demo00.pk4` enthalten.
+Ein früher erstelltes Image wird durch `make` nicht aktualisiert.
+Das Zeitlimit für diesen Test beträgt standardmäßig 120 Sekunden.
+
+```sh
+FLYCAST=/pfad/zu/flycast scripts/test-flycast.sh --demo /pfad/zur/test.gdi
+```
+
+Im Test mit 16 MiB RAM erreicht Flycast 2.7 die Meldung
+`[DC] 300 frames returned`. Die Engine kompiliert `script/doom_main.script`
 mit 67.783 Anweisungen und 2.108 Funktionen. Die Anweisungen werden in
 Blöcken zu 512 Einträgen angelegt. Definitionstexte werden bei Bedarf
 aus der Disc nachgeladen. Das kann zusätzliche Lesezugriffe verursachen.
@@ -66,11 +75,14 @@ aus der Disc nachgeladen. Das kann zusätzliche Lesezugriffe verursachen.
 | Vor dem Start der Skript-VM | 5.124.088 |
 | Skripte kompiliert | 8.134.768 |
 | Spiellogik geladen | 8.794.312 |
+| Nach dem ersten Schleifendurchlauf | 8.833.944 |
+| Nach 300 Schleifendurchläufen | 8.833.944 |
 
-Der SH-4-Linker meldet zusätzlich 6.543.320 Bytes für Code, Daten und BSS.
-Bei der Sitzungsinitialisierung folgt auf eine Warnung zu `guis/mainmenu.gui`
-ein fehlgeschlagener Heap-Zuwachs von 184.320 Bytes. Die Ursache der
-GUI-Warnung ist noch offen. Es gibt noch keine Bild- oder Tonausgabe.
+Der SH-4-Linker meldet 6.543.152 Bytes für Code, Daten und BSS.
+Der aktuelle Dreamcast-Build startet die Sitzung ohne grafische Menüs.
+Die Demo enthält `guis/demo_mainmenu.gui` anstelle des Vollversionsmenüs.
+Der Test prüft die Engine-Schleife ohne geladene Karte, Bild- oder Tonausgabe.
+Die Zahl der Durchläufe ist keine Bildratenmessung.
 
 Den Blockspeicher kann man unabhängig von KOS auf dem Host testen.
 

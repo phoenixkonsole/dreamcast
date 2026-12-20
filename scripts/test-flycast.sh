@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
-# Linux, Flycast standalone. Exercise the no-disc startup path with HLE BIOS.
+# Linux, Flycast standalone. Exercise ELF startup or a local demo disc with HLE BIOS.
 set -eu
 cd "$(dirname "$0")/.."
-elf="${1:-build/dc/doom3-flycast.elf}"
+demo=false
+seconds=30
+if [[ ${1:-} == --demo ]]; then
+    demo=true
+    seconds=120
+    shift
+    : "${1:?Supply the path to your local demo disc image}"
+fi
+image="${1:-build/dc/doom3-flycast.elf}"
 log="${2:-$(mktemp --suffix=.log)}"
 echo "Flycast log: $log"
-test -s "$elf" || { echo "Missing ELF: $elf" >&2; exit 1; }
+test -s "$image" || { echo "Missing input: $image" >&2; exit 1; }
 runner=${FLYCAST:-flycast}
 command -v "$runner" >/dev/null || { echo "Set FLYCAST to the emulator executable" >&2; exit 1; }
 mkdir -p "$(dirname "$log")"
@@ -15,14 +23,28 @@ export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_RUNTIME
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
 rc=0
-timeout -k 3 "${FLYCAST_TIMEOUT:-30}" "$runner" \
+timeout -k 3 "${FLYCAST_TIMEOUT:-$seconds}" "$runner" \
     -config config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,audio:backend=null \
-    "$(realpath "$elf")" >"$log" 2>&1 || rc=$?
+    "$(realpath "$image")" >"$log" 2>&1 || rc=$?
 tail -n 25 "$log"
 case "$rc" in
     0|124) ;;
     *) echo "Flycast exited with status $rc" >&2; exit 1 ;;
 esac
+if [[ $demo == true ]]; then
+    awk '
+        /Out of memory|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc/ { failed=1 }
+        /\[DC\] main/ { if (stage) failed=1; stage=1 }
+        /\[DC\] script VM ready/ && stage==1 { stage=2 }
+        /\[DC\] headless session \(demo\)/ && stage==2 { stage=3 }
+        /\[DC\] engine initialized/ && stage==3 { stage=4 }
+        /\[DC\] first frame returned/ && stage==4 { stage=5 }
+        /\[DC\] 300 frames returned/ && stage==5 { stage=6 }
+        END { exit (failed || stage!=6) }
+    ' "$log" || { echo "Demo startup failed or incomplete. See $log" >&2; exit 1; }
+    echo "Demo completed 300 headless engine frames."
+    exit 0
+fi
 awk '
     /\[DC\] main/ && stage==0 { stage=1 }
     /\[DC\] system ready/ && stage==1 { stage=2 }

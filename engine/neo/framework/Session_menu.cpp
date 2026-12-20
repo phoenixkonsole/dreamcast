@@ -58,6 +58,11 @@ idSessionLocal::StartMainMenu
 ==============
 */
 void idSessionLocal::StartMenu( bool playIntro ) {
+#ifdef ID_DREAMCAST_PORT
+	if ( !guiMainMenu ) {
+		return;
+	}
+#endif
 	if ( guiActive == guiMainMenu ) {
 		return;
 	}

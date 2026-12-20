@@ -2598,6 +2598,11 @@ idSessionLocal::UpdateScreen
 ===============
 */
 void idSessionLocal::UpdateScreen( bool outOfSequence ) {
+#ifdef ID_DREAMCAST_PORT
+	if ( com_skipRenderer.GetBool() ) {
+		return;
+	}
+#endif
 	D3P_ScopedCPUSample(Session_UpdateScreen);
 #ifdef _WIN32
 
@@ -3023,6 +3028,13 @@ void idSessionLocal::Init() {
 
 	menuSoundWorld = soundSystem->AllocSoundWorld( rw );
 
+#ifdef ID_DREAMCAST_PORT
+	// Headless KOS builds have no display backend. Keep the session worlds
+	// and demo identification, without constructing desktop GUI trees.
+	demoversion = idStr::Icmp( cvarSystem->GetCVarString( "fs_game" ), "demo" ) == 0;
+	guiMainMenu_MapList = NULL;
+	common->Printf( "[DC] headless session (%s)\n", demoversion ? "demo" : "base" );
+#else
 	// we have a single instance of the main menu
 	guiMainMenu = uiManager->FindGui( "guis/mainmenu.gui", true, false, true );
 	if (!guiMainMenu) {
@@ -3037,6 +3049,7 @@ void idSessionLocal::Init() {
 	guiMsg = uiManager->FindGui( "guis/msg.gui", true, false, true );
 	guiTakeNotes = uiManager->FindGui( "guis/takeNotes.gui", true, false, true );
 	guiIntro = uiManager->FindGui( "guis/intro.gui", true, false, true );
+#endif
 
 	whiteMaterial = declManager->FindMaterial( "_white" );
 
