@@ -21,7 +21,13 @@ Emulator (Flycast) prüfen lässt.
 ## M1 – Die Engine läuft auf dem SH-4 (headless)
 - [x] `idlib` für SH-4 kompilieren: `make -C dc` erzeugt `build/dc/libidlib.a`
   (Code: 727 KB mit `-O2`, 535 KB mit `-Os` → Mischung: `-O2` nur für Mathe/Geometrie)
-- [ ] `framework` ohne Renderer/Sound: Dateisystem über KOS, Konsole über Serial/dc-tool
+- [x] Kompilier-Bestandsaufnahme: **184 von 191** Engine-Dateien kompilieren für den SH-4
+  (Framework, Spiellogik, KI, Physik, Skript-VM, Kollision, Renderer-Frontend, GUI, Sound)
+  - OpenGL- und OpenAL-Typen über eigene Header in `dc/include` (keine Implementierung)
+  - Headless-Modus über die upstream-Stubs `stub_gl.cpp` / `openal_stub.cpp` / `edit_stub.cpp`
+- [ ] Plattformschicht `dc/sys` statt SDL: Threads, Eingabe, Timer, Dateisystem (GD-ROM/SD),
+  Konsole über Serial/dc-tool (ersetzt `sys/threads.cpp`, `events.cpp`, `glimp.cpp`, `cpu.cpp`)
+- [ ] Alles linken, Startvorgang bis zur Konsole
 - [ ] Decls und Skripte der Demo laden (zunächst noch vom Text, RAM-Messung)
 - [ ] Ergebnis: echte Speicherzahlen statt Schätzungen → Budget in ARCHITEKTUR.md justieren
 

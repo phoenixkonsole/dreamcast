@@ -26,11 +26,13 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#ifndef _arch_dreamcast // Dreamcast port: no SDL, KallistiOS sets the hardware up
 #include "sys/sys_sdl.h"
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)
   // DG: compat with SDL2
   #define SDL_setenv SDL_setenv_unsafe
+#endif
 #endif
 
 #include "sys/platform.h"
@@ -3004,6 +3006,7 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		exit(1);
 	}
 
+#ifndef _arch_dreamcast
 #ifdef ID_DEDICATED
 	// we want to use the SDL event queue for dedicated servers. That
 	// requires video to be initialized, so we just use the dummy
@@ -3039,8 +3042,11 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		}
 	}
 
+#endif // !_arch_dreamcast
+
 	Sys_InitThreads();
 
+#ifndef _arch_dreamcast
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	/* Force the window to minimize when focus is lost. This was the
 	 * default behavior until SDL 2.0.12 and changed with 2.0.14.
@@ -3060,6 +3066,7 @@ void idCommonLocal::Init( int argc, char **argv ) {
 	}
   #endif
 #endif
+#endif // !_arch_dreamcast
 
 	try {
 
@@ -3091,6 +3098,9 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		idCVar::RegisterStaticVars();
 
 		// print engine version
+#ifdef _arch_dreamcast
+		Printf( "%s (Dreamcast, KallistiOS)\n", version.string );
+#else
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 		int sdlv = SDL_GetVersion();
 		int sdlvmaj = SDL_VERSIONNUM_MAJOR(sdlv);
@@ -3111,6 +3121,7 @@ void idCommonLocal::Init( int argc, char **argv ) {
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 		Printf( "SDL video driver: %s\n", SDL_GetCurrentVideoDriver() );
 #endif
+#endif // _arch_dreamcast
 
 		// initialize key input/binding, done early so bind command exists
 		idKeyInput::Init();
@@ -3237,7 +3248,9 @@ void idCommonLocal::Shutdown( void ) {
 
 	Sys_ShutdownThreads();
 
+#ifndef _arch_dreamcast
 	SDL_Quit();
+#endif
 }
 
 /*
