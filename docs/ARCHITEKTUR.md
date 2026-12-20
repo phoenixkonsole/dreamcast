@@ -53,7 +53,7 @@ und eine vollständige, spielbare Sequenz enthält.
 
 | Bereich | Budget | Maßnahmen |
 |---|---|---|
-| KOS + Engine-Code | 3,5 MB | Editor, Netzwerk, OpenGL, Tools entfernt; `-Os` für kalten Code |
+| KOS + Engine-Code | 3,5 MB | Editor, Netzwerk, OpenGL, Tools entfernt; `-Os` für kalten Code. Gemessen: idlib = 0,54 MB (`-Os`) |
 | Statische Engine-Daten, Decls | 1,5 MB | Decls vorab binär geparst, nur benutzte Einträge |
 | Spielzustand (Entities, Skript-VM, Physik) | 3,0 MB | Kompakte Entity-Spawnargs, Skript-Bytecode vorkompiliert |
 | Kartensegment: Kollision, AAS, Portale | 3,0 MB | Quantisierte Kollisionsmodelle, Segmentierung (s. u.) |

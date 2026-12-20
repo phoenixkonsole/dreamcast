@@ -12,7 +12,8 @@ Emulator (Flycast) prüfen lässt.
 - [x] Tests mit synthetischen Daten
 
 ## M1 – Die Engine läuft auf dem SH-4 (headless)
-- [ ] `idlib` für SH-4 kompilieren (Ausrichtung, Endianness: beide Little Endian ✓, Float-Modell)
+- [x] `idlib` für SH-4 kompilieren: `make -C dc` erzeugt `build/dc/libidlib.a`
+  (Code: 727 KB mit `-O2`, 535 KB mit `-Os` → Mischung: `-O2` nur für Mathe/Geometrie)
 - [ ] `framework` ohne Renderer/Sound: Dateisystem über KOS, Konsole über Serial/dc-tool
 - [ ] Decls und Skripte der Demo laden (zunächst noch vom Text, RAM-Messung)
 - [ ] Ergebnis: echte Speicherzahlen statt Schätzungen → Budget in ARCHITEKTUR.md justieren

@@ -19,6 +19,7 @@ spielbar. Siehe [docs/ROADMAP.md](docs/ROADMAP.md).
 | `engine/` | id-Tech-4-Engine (dhewm3, GPLv3), wird für den SH-4 angepasst |
 | `tools/d3dc/` | PC-Konverter: Originaldaten → Dreamcast-Daten |
 | `docs/` | [Architektur](docs/ARCHITEKTUR.md) und [Roadmap](docs/ROADMAP.md) |
+| `dc/` | Dreamcast-Build (KallistiOS): `source $KOS_BASE/environ.sh && make -C dc` |
 | `scripts/` | Toolchain-Einrichtung |
 
 ## Konverter benutzen

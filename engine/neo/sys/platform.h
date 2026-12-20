@@ -186,6 +186,37 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 
 
+// Sega Dreamcast (KallistiOS, SH-4) - Doom 3 Dreamcast port
+#if defined(_arch_dreamcast)
+
+#define ID_DREAMCAST				1
+
+#undef ID_MAX_ALLOCA_SIZE
+#define ID_MAX_ALLOCA_SIZE			65536		// the main thread stack is small on KOS
+
+#define _alloca16( x )				(({assert( (x)<ID_MAX_ALLOCA_SIZE );}),((void *)((((uintptr_t)__builtin_alloca( (x)+15 )) + 15) & ~15)))
+#define _alloca( x )				( ({assert((x)<ID_MAX_ALLOCA_SIZE);}), __builtin_alloca( (x) ) )
+
+#define ID_GAME_API
+
+// 8 byte alignment is enough for the SH-4's paired single loads (fmov.d)
+// and saves memory compared to 16
+#define ALIGN16( x )				x __attribute__ ((aligned (8)))
+#define PACKED						__attribute__((packed))
+
+#define PATHSEPERATOR_STR			"/"
+#define PATHSEPERATOR_CHAR			'/'
+
+#define __cdecl
+#define ASSERT						assert
+
+#define ID_INLINE					inline
+#define ID_STATIC_TEMPLATE
+
+#define assertmem( x, y )
+
+#endif
+
 // Unix
 #ifdef __unix__
 

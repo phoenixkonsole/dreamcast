@@ -35,7 +35,18 @@ If you have questions concerning this license or the applicable additional terms
 #include <unistd.h>
 #endif
 
-#ifdef D3_SDL3
+#if defined(_arch_dreamcast)
+  // Dreamcast port: no SDL. The SH-4 runs little endian, like x86.
+  #define SDL_LIL_ENDIAN  1234
+  #define SDL_BIG_ENDIAN  4321
+  #define SDL_BYTEORDER   SDL_LIL_ENDIAN
+  #define SDL_Swap16(X)   __builtin_bswap16(X)
+  #define SDL_Swap32(X)   __builtin_bswap32(X)
+  #define SDL_SwapBE16(X) __builtin_bswap16(X)
+  #define SDL_SwapLE16(X) (X)
+  #define SDL_SwapBE32(X) __builtin_bswap32(X)
+  #define SDL_SwapLE32(X) (X)
+#elif defined(D3_SDL3)
   #include <SDL3/SDL_endian.h>
   // some defines for backwards-compat with SDL2
   #define SDL_SwapBE16(X)  SDL_Swap16BE(X)
