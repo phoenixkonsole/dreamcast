@@ -339,7 +339,14 @@ void idGameLocal::Init( void ) {
 	InitConsoleCommands();
 
 	// load default scripts
+#ifdef ID_DREAMCAST_PORT
+	extern void DC_HeapStats(const char *stage);
+	DC_HeapStats("starting script VM");
+#endif
 	program.Startup( SCRIPT_DEFAULT );
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats("script VM ready");
+#endif
 
 	smokeParticles = new idSmokeParticles;
 

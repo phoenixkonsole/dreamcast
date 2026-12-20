@@ -144,6 +144,13 @@ protected:
 
 								// Set textSource possible with compression.
 	void						SetTextLocal( const char *text, const int length );
+	bool HasText() const {
+#ifdef ID_DREAMCAST_PORT
+		return textSource != NULL || sourceTextLength > 0;
+#else
+		return textSource != NULL;
+#endif
+	}
 
 private:
 	idDecl *					self;
@@ -759,7 +766,15 @@ int idDeclFile::LoadAndParse() {
 			newDecl->textSource = NULL;
 		}
 
+#ifdef ID_DREAMCAST_PORT
+		// The disc is read-only. Keep the range and checksum instead of a
+		// compressed copy of every declaration in the archive.
+		newDecl->textLength = size;
+		newDecl->checksum = MD5_BlockChecksum( buffer + startMarker, size );
+		newDecl->compressedLength = 0;
+#else
 		newDecl->SetTextLocal( buffer + startMarker, size );
+#endif
 		newDecl->sourceFile = this;
 		newDecl->sourceTextOffset = startMarker;
 		newDecl->sourceTextLength = size;
@@ -1316,7 +1331,7 @@ void idDeclManagerLocal::PrintType( const idCmdArgs &args, declType_t type ) {
 	common->Printf( "%s %s:\n", declTypes[ type ]->typeName.c_str(), decl->name.c_str() );
 	common->Printf( "source: %s:%i\n", decl->sourceFile->fileName.c_str(), decl->sourceLine );
 	common->Printf( "----------\n" );
-	if ( decl->textSource != NULL ) {
+	if ( decl->HasText() ) {
 		char *declText = (char *)_alloca( decl->textLength + 1 );
 		decl->GetText( declText );
 		common->Printf( "%s\n", declText );
@@ -1892,6 +1907,25 @@ idDeclLocal::GetText
 =================
 */
 void idDeclLocal::GetText( char *text ) const {
+#ifdef ID_DREAMCAST_PORT
+	if ( !textSource ) {
+		text[0] = 0;
+		if ( !sourceTextLength ) {
+			return;
+		}
+		idFile *input = fileSystem->OpenFileRead( sourceFile->fileName, false );
+		const bool ok = input && input->Seek( sourceTextOffset, FS_SEEK_CUR ) == 0
+			&& input->Read( text, textLength ) == textLength;
+		if ( input ) {
+			fileSystem->CloseFile( input );
+		}
+		text[textLength] = 0;
+		if ( !ok || (int)MD5_BlockChecksum( text, textLength ) != checksum ) {
+			common->FatalError( "Unable to reload declaration %s from %s", name.c_str(), sourceFile->fileName.c_str() );
+		}
+		return;
+	}
+#endif
 #ifdef USE_COMPRESSED_DECLS
 	HuffmanDecompressText( text, textLength, (byte *)textSource, compressedLength );
 #else
@@ -2198,7 +2232,7 @@ void idDeclLocal::ParseLocal( void ) {
 	declManagerLocal.MediaPrint( "parsing %s %s\n", declManagerLocal.declTypes[type]->typeName.c_str(), name.c_str() );
 
 	// if no text source try to generate default text
-	if ( textSource == NULL ) {
+	if ( !HasText() ) {
 		generatedDefaultText = self->SetDefaultText();
 	}
 
@@ -2206,7 +2240,7 @@ void idDeclLocal::ParseLocal( void ) {
 	declManagerLocal.indent++;
 
 	// no text immediately causes a MakeDefault()
-	if ( textSource == NULL ) {
+	if ( !HasText() ) {
 		MakeDefault();
 		declManagerLocal.indent--;
 		return;
@@ -2215,7 +2249,13 @@ void idDeclLocal::ParseLocal( void ) {
 	declState = DS_PARSED;
 
 	// parse
+#ifdef ID_DREAMCAST_PORT
+	idList<char> scratch;
+	scratch.SetNum( GetTextLength() + 1 );
+	char *declText = scratch.Ptr();
+#else
 	char *declText = (char *) _alloca( ( GetTextLength() + 1 ) * sizeof( char ) );
+#endif
 	GetText( declText );
 	self->Parse( declText, GetTextLength() );
 

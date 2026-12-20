@@ -1679,8 +1679,8 @@ void idCompiler::PatchLoop( int start, int continuePos ) {
 	int			i;
 	statement_t	*pos;
 
-	pos = &gameLocal.program.GetStatement( start );
-	for( i = start; i < gameLocal.program.NumStatements(); i++, pos++ ) {
+	for( i = start; i < gameLocal.program.NumStatements(); i++ ) {
+		pos = &gameLocal.program.GetStatement( i );
 		if ( pos->op == OP_BREAK ) {
 			pos->op = OP_GOTO;
 			pos->a = JumpFrom( i );
@@ -2264,8 +2264,8 @@ void idCompiler::ParseFunctionDef( idTypeDef *returnType, const char *name ) {
 		if ( destructorFunc ) {
 			if ( func->firstStatement < gameLocal.program.NumStatements() ) {
 				// change all returns to point to the call to the destructor
-				pos = &gameLocal.program.GetStatement( func->firstStatement );
-				for( i = func->firstStatement; i < gameLocal.program.NumStatements(); i++, pos++ ) {
+				for( i = func->firstStatement; i < gameLocal.program.NumStatements(); i++ ) {
+					pos = &gameLocal.program.GetStatement( i );
 					if ( pos->op == OP_RETURN ) {
 						pos->op = OP_GOTO;
 						pos->a = JumpDef( i, gameLocal.program.NumStatements() );

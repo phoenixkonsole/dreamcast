@@ -41,10 +41,11 @@ Emulator (Flycast) prüfen lässt.
   | Konsolen-Puffer | 0,4 MB | 0,1 MB |
   | `gameLocal.clientEntityStates` (32 → 4 Spieler) | 0,5 MB | 0,06 MB |
 
-  Größter Rest: Skript-VM `idProgram` mit festen Tabellen (2,4 MB). Ihre Größe wird erst
-  nach dem Laden der Demo-Skripte festgelegt, auf den gemessenen Bedarf plus Reserve.
+- [x] Statisch reservierten Speicher auf 6,24 MiB reduziert. Die Skript-VM
+  reserviert Anweisungen blockweise und legt die Standardwerte der Variablen
+  nach Bedarf an.
 - [ ] Startvorgang bis zur Konsole
-- [ ] Decls und Skripte der Demo laden (zunächst noch vom Text, RAM-Messung)
+- [x] Decls und Skripte der Demo laden (zunächst noch vom Text, RAM-Messung)
 - [ ] Ergebnis: echte Speicherzahlen statt Schätzungen → Budget in ARCHITEKTUR.md justieren
 
 ## M2 – Erste Bilder

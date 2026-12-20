@@ -35,6 +35,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/math/Vector.h"
 
 #include "GameBase.h"
+#ifdef ID_DREAMCAST_PORT
+#include "PagedStatements.h"
+#endif
 
 class idEventDef;
 class idVarDef;
@@ -452,9 +455,17 @@ private:
 
 	int											numVariables;
 	byte										variables[ MAX_GLOBALS ];
+#ifdef ID_DREAMCAST_PORT
+	idList<byte> variableDefaults;
+#else
 	idStaticList<byte,MAX_GLOBALS>				variableDefaults;
+#endif
 	idStaticList<function_t,MAX_FUNCS>			functions;
+#ifdef ID_DREAMCAST_PORT
+	PagedStatements<statement_t, MAX_STATEMENTS> statements;
+#else
 	idStaticList<statement_t,MAX_STATEMENTS>	statements;
+#endif
 	idList<idTypeDef *>							types;
 	idList<idVarDefName *>						varDefNames;
 	idHashIndex									varDefNameHash;

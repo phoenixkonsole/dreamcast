@@ -55,15 +55,28 @@ die fehlende Datei `default.cfg` meldet. Das Zeitlimit beträgt standardmäßig
 30 Sekunden und lässt sich mit `FLYCAST_TIMEOUT` anpassen.
 
 Im Test mit lokaler Demo-Disc und 16 MiB RAM erreicht Flycast 2.7
-`[DC] renderer frontend ready`. Der belegte Heap steigt beim Initialisieren
-des Frontends von 5.677.136 auf 5.857.160 Bytes. OpenGL und das Vorladen von
-Texturen sind für diesen Start deaktiviert. Es gibt noch keine Bildausgabe.
+`[DC] game code loaded`. Die Engine kompiliert `script/doom_main.script`
+mit 67.783 Anweisungen und 2.108 Funktionen. Die Anweisungen werden in
+Blöcken zu 512 Einträgen angelegt. Definitionstexte werden bei Bedarf
+aus der Disc nachgeladen. Das kann zusätzliche Lesezugriffe verursachen.
 
-Die Engine liest 5.151 Sprachtexte und führt `default.cfg` aus. OpenAL
-deaktiviert den Ton, weil kein Gerät verfügbar ist. Nach
-`----- Initializing Game -----` scheitert eine Reservierung von 65.512 Bytes
-wegen Speichermangels. Beim anschließenden Herunterfahren schlägt die
-Prüfung `pagesAllocated == 0` fehl.
+| Messpunkt | Belegter Heap in Bytes |
+|---|---:|
+| Erste Definitionen geladen | 3.449.408 |
+| Vor dem Start der Skript-VM | 5.124.088 |
+| Skripte kompiliert | 8.134.768 |
+| Spiellogik geladen | 8.794.312 |
+
+Der SH-4-Linker meldet zusätzlich 6.543.320 Bytes für Code, Daten und BSS.
+Bei der Sitzungsinitialisierung folgt auf eine Warnung zu `guis/mainmenu.gui`
+ein fehlgeschlagener Heap-Zuwachs von 184.320 Bytes. Die Ursache der
+GUI-Warnung ist noch offen. Es gibt noch keine Bild- oder Tonausgabe.
+
+Den Blockspeicher kann man unabhängig von KOS auf dem Host testen.
+
+```sh
+c++ -std=c++11 dc/tests/paged_statements.cpp -o /tmp/pages && /tmp/pages
+```
 
 ## Konverter benutzen
 
