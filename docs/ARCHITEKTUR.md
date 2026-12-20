@@ -1,0 +1,134 @@
+# Doom 3 für Dreamcast – Architektur
+
+Dieses Dokument hält die technischen Grundsatzentscheidungen fest. Es ist die
+Referenz für alle weiteren Arbeiten.
+
+## 1. Ausgangslage
+
+| | PC (Doom 3, 2004, Mindestanforderung) | Dreamcast |
+|---|---|---|
+| CPU | 1,5 GHz x86 | Hitachi SH-4, 200 MHz (schnelle Single-Float-Vektorbefehle `FIPR`/`FTRV`) |
+| RAM | 384 MB | **16 MB** Hauptspeicher |
+| Grafik | 64 MB, programmierbare Pipeline, Stencil-Buffer | PowerVR2 (CLX2), **8 MB** VRAM, kein Stencil, keine Shader |
+| Sound | – | AICA, 2 MB Sound-RAM, 64 Kanäle |
+| Datenträger | Festplatte | GD-ROM / CD-R (~700 MB, ~1,4 MB/s), optional SD-Karte |
+
+Das Spiel braucht ungefähr den 20-fachen Speicher der Konsole. Ein „1:1-Port“
+ist daher unmöglich. Der Port hat zwei Ziele:
+
+1. **Spiellogik, Karten, Skripte und Inhalte bleiben die originalen.** Kein
+   Nachbau, sondern die echte, unter GPL freigegebene id-Tech-4-Engine
+   (Basis: [dhewm3](https://github.com/dhewm/dhewm3)).
+2. **Optik und Datenformate werden für die Hardware neu gemacht**, und zwar
+   automatisch aus den Originaldaten des Nutzers.
+
+## 2. Zwei Teile: Konverter (PC) und Engine (Dreamcast)
+
+```
+ Originaldaten des Nutzers                   Dreamcast
+ (base/*.pk4 oder demo/*.pk4)
+          │
+          ▼
+ ┌──────────────────────┐   Disc-Image   ┌──────────────────────┐
+ │ d3dc  (PC-Konverter) │ ─────────────▶ │ Engine (SH-4, KOS)   │
+ │ Texturen, Modelle,   │  .cdi / .gdi / │ id Tech 4 Spiellogik │
+ │ Karten, Sound, Decls,│  SD-Ordner     │ + neuer PVR-Renderer │
+ │ Skripte vorkompiliert│                │ + AICA-Sound, Maple  │
+ └──────────────────────┘                └──────────────────────┘
+```
+
+Warum ein Konverter? Auf der Konsole selbst können die Daten nicht
+umgewandelt werden: Ein einziges Doom-3-Diffuse-Bild (1024² RGBA) ist schon
+4 MB groß, also ein Viertel des RAMs. Jeder Nutzer lässt daher einmalig
+`tools/d3dc` über **seine eigenen** Daten laufen. Weder das Repository noch
+die erzeugten Images enthalten Daten von id Software, es sei denn, der Nutzer
+erzeugt sie für sich selbst.
+
+**Vollversion und Demo:** Der Konverter erkennt beides (`base/pak00x.pk4`
+bzw. `demo/demo00.pk4`). Die Engine kennt wie dhewm3 beide Varianten
+(`fs_game demo`). Die Demo ist das erste Meilenstein-Ziel, weil sie klein ist
+und eine vollständige, spielbare Sequenz enthält.
+
+## 3. Speicherbudget (16 MB Hauptspeicher)
+
+| Bereich | Budget | Maßnahmen |
+|---|---|---|
+| KOS + Engine-Code | 3,5 MB | Editor, Netzwerk, OpenGL, Tools entfernt; `-Os` für kalten Code |
+| Statische Engine-Daten, Decls | 1,5 MB | Decls vorab binär geparst, nur benutzte Einträge |
+| Spielzustand (Entities, Skript-VM, Physik) | 3,0 MB | Kompakte Entity-Spawnargs, Skript-Bytecode vorkompiliert |
+| Kartensegment: Kollision, AAS, Portale | 3,0 MB | Quantisierte Kollisionsmodelle, Segmentierung (s. u.) |
+| Geometrie, die gerade sichtbar ist (Puffer) | 2,5 MB | Statische Weltgeometrie als PVR-fertige Strips, streamend pro Area |
+| Animationen, Modelle | 1,5 MB | Weniger Bones, 15 Hz, quantisierte Quaternions |
+| Reserve / Fragmentierung | 1,0 MB | Eigene Pool-Allokatoren statt `new` für Kleinobjekte |
+
+**VRAM (8 MB):** Framebuffer 640×480×16 Bit doppelt (1,2 MB) + Tile-/Objektlisten
+(~1 MB) → ca. 5,5 MB für Texturen. Bei VQ (≈1:8) reicht das für ~250
+Texturen mit 256² auf einmal.
+
+**Sound-RAM (2 MB):** ADPCM-Samples für Effekte, Musik und Sprache werden von
+der Disc gestreamt.
+
+## 4. Kartensegmentierung (wichtigster Kompromiss)
+
+Selbst die Xbox-Version (64 MB) musste die Karten teilen. Bei 16 MB zerlegt
+der Konverter jede Karte entlang des Portalgraphen (`.proc`-Areas) in
+**Segmente**. Die Schnitte liegen an Türen, Schleusen und Aufzügen, wo das
+Original ohnehin Engstellen hat. Beim Übergang gibt es einen kurzen
+Ladeschritt (Ziel: < 3 s, Stream im Hintergrund vorbereitet). Der
+Entity-Zustand der verlassenen Segmente wird kompakt gesichert, sodass
+Zurückgehen funktioniert.
+
+## 5. Renderer: Doom-3-Optik auf PowerVR2
+
+Doom 3 rendert pro Licht: Tiefenpass, Stencil-Schatten, Interaktion
+(Diffuse × Bump × Licht + Specular). Die Zuordnung auf den Dreamcast:
+
+| Doom 3 | Dreamcast-Umsetzung |
+|---|---|
+| Statische Lichter | **Im Konverter gebacken:** Lightmaps (VQ) inkl. korrekter Schatten der Weltgeometrie, Normal-Maps fließen ins Backen ein |
+| Animierte Lichter (flackern, pulsieren) | Pro Licht eigene Vertex-Farbebene, zur Laufzeit gewichtet addiert |
+| **Taschenlampe**, Mündungsfeuer, bewegte Lichter | Echtes dynamisches Licht: Projektionstextur per CPU-Texgen, **Hardware-Bumpmapping** des PVR (Normal-Map-Format von `pvrtex`) |
+| Stencil-Schatten | **PVR-Modifier-Volumes** (Hardware-Schattenvolumen, Fill-kostenfrei). Für die dynamischen Lichter, begrenzt auf die nächsten Schattenwerfer |
+| Specular | Vereinfacht: Glanz aus der Specular-Map in den Bump-Pass gefaltet; auf schwachen Flächen weggelassen |
+| Transparenz, Partikel | Ordnungsunabhängige Transparenz des PVR (Hardware-Sortierung) |
+| GUI-Flächen (Terminals, PDA) | Interaktiv wie im Original, gerendert in 256²-Textur mit reduzierter Rate |
+| Post-Effekte (Hitze, Glas-Verzerrung) | Entfallen oder werden durch einfache Overlays ersetzt |
+
+Die Tile-basierte Architektur des PVR erledigt Overdraw und Transparenz
+kostenlos. Das Nadelöhr ist die **CPU** (Transformation, Skinning, Logik).
+Ziel: **30 fps** bei 640×480, Spiellogik mit 30 Hz statt 60 Hz.
+
+## 6. Daten-Konvertierung (tools/d3dc)
+
+| Original | Dreamcast | Stand |
+|---|---|---|
+| TGA/DDS/JPG + Image-Programme | PVR VQ-Texturen (.dt), Normal-Maps im PVR-Bump-Format | **umgesetzt** |
+| Materialien (.mtr) | Binäres Materialformat, nur nutzbare Stufen | Parser **umgesetzt** |
+| .proc / .cm / .aas | Segmentierte Weltgeometrie, Lightmaps, quantisierte Kollision/AAS | offen |
+| MD5mesh/anim, LWO, ASE | Dezimierte Meshes, 2 Bone-Einflüsse, 15 Hz Animationen | offen |
+| OGG/WAV | AICA-ADPCM 22 kHz; Sprache/Musik als Stream | offen |
+| .script | Vorkompilierter Bytecode (Host-Build des Engine-Compilers) | offen |
+| Decls (.def, .sndshd, .skin, .prt, .af, .pda) | Binär, vorgeparst | offen |
+| RoQ-Videos | Stark verkleinert oder Standbilder | offen |
+
+## 7. Engine-Anpassungen (engine/neo)
+
+- **Plattformschicht `dc/`:** KallistiOS statt SDL: Dateisystem (GD-ROM/SD),
+  Maple-Eingabe (Controller, **Maus und Tastatur werden unterstützt**),
+  Timer, Threads.
+- **Renderer:** Das OpenGL-Backend fällt komplett weg. Das Frontend
+  (Portal-Culling, Entity-/Licht-Verwaltung) bleibt und füttert ein neues
+  PVR-Backend.
+- **Sound:** Eigenes AICA-Backend statt OpenAL, mit Lautstärke- und
+  Panning-Positionierung, ohne EAX.
+- **Speicher:** Feste Pools, kein Heap-Wildwuchs, keine Laufzeit-Parser.
+- **Gleitkomma:** `-m4-single-only` (Double wird zu Float). Zeitzähler werden
+  auf Ganzzahl umgestellt, wo die Genauigkeit sonst nicht reicht.
+- **Speicherstände:** Checkpoints an Segmentgrenzen, kompakt genug für die VMU.
+  Freies Speichern auf SD-Karte.
+
+## 8. Lizenz
+
+Die Engine stammt aus dhewm3 (GPLv3, siehe `engine/COPYING.txt`). Damit steht
+das gesamte Projekt unter GPLv3. KallistiOS (BSD-artige Lizenz) wird als
+Bibliothek gelinkt.

@@ -1,0 +1,46 @@
+# Roadmap
+
+Jeder Meilenstein endet mit etwas, das sich auf echter Hardware oder im
+Emulator (Flycast) prüfen lässt.
+
+## M0 – Fundament ✅ (dieser Stand)
+- [x] Engine-Quellcode übernommen (dhewm3, GPLv3), ohne Editor/Tools/Erweiterung
+- [x] Toolchain-Skript (KallistiOS, GCC 15 für SH-4)
+- [x] Konverter: pk4-Dateisystem mit Original-Lookup-Regeln, Demo-/Vollversion-Erkennung
+- [x] Konverter: Material-Parser, Image-Programme (heightmap, addnormals, ...), DDS-Decoder
+- [x] Konverter: PVR-VQ-Texturen und Normal-Maps im PVR-Bump-Format
+- [x] Tests mit synthetischen Daten
+
+## M1 – Die Engine läuft auf dem SH-4 (headless)
+- [ ] `idlib` für SH-4 kompilieren (Ausrichtung, Endianness: beide Little Endian ✓, Float-Modell)
+- [ ] `framework` ohne Renderer/Sound: Dateisystem über KOS, Konsole über Serial/dc-tool
+- [ ] Decls und Skripte der Demo laden (zunächst noch vom Text, RAM-Messung)
+- [ ] Ergebnis: echte Speicherzahlen statt Schätzungen → Budget in ARCHITEKTUR.md justieren
+
+## M2 – Erste Bilder
+- [ ] Konverter: `.proc` → Weltgeometrie pro Area (PVR-Strips), Texturen pro Area gruppiert
+- [ ] PVR-Backend: Weltgeometrie mit Diffuse-Texturen, Portal-Culling aus dem Frontend
+- [ ] Freie Kamera durch die erste Demo-Karte
+
+## M3 – Licht
+- [ ] Konverter: Lightmap-Backen der statischen Lichter (mit Normal-Maps)
+- [ ] Animierte Lichter als Vertex-Ebenen
+- [ ] Taschenlampe: Projektionstextur + PVR-Hardware-Bumpmapping
+- [ ] Modifier-Volume-Schatten für dynamische Objekte
+
+## M4 – Spielbar
+- [ ] Kollision/AAS konvertiert und quantisiert, Kartensegmentierung
+- [ ] MD5-Modelle/Animationen konvertiert, CPU-Skinning mit SH-4-Vektorbefehlen
+- [ ] Spiellogik mit 30 Hz, Gegner-KI, Waffen
+- [ ] Controller, Maus und Tastatur
+- [ ] Ergebnis: Die Demo ist von Anfang bis Ende spielbar
+
+## M5 – Ton & GUI
+- [ ] AICA-Backend, ADPCM-Konvertierung, Streaming von Sprache/Musik
+- [ ] Interaktive GUI-Flächen und PDA
+- [ ] Menüs, Speicherstände (VMU-Checkpoints, SD)
+
+## M6 – Vollversion & Feinschliff
+- [ ] Alle Karten der Vollversion segmentiert und getestet
+- [ ] Disc-Image-Erzeugung (CDI für CD-R, GDI für GDEMU/MODE)
+- [ ] Performance: 30 fps-Ziel, Detailstufen

@@ -1,0 +1,12 @@
+# converter output and user game data never belong in the repository
+/out/
+*.pk4
+__pycache__/
+*.pyc
+# Dreamcast build output
+/build/
+*.elf
+*.bin
+*.cdi
+*.gdi
+*.iso
