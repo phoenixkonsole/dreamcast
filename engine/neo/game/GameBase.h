@@ -49,7 +49,11 @@ If you have questions concerning this license or the applicable additional terms
 // the "gameversion" client command will print this plus compile date
 #define	GAME_VERSION			"baseDOOM-1"
 
+#ifdef ID_DREAMCAST_PORT
+#define	MAX_CLIENTS				4		// Dreamcast: 16 MB RAM, single player
+#else
 #define	MAX_CLIENTS				32
+#endif
 #define	GENTITYNUM_BITS			12
 #define	MAX_GENTITIES			(1<<GENTITYNUM_BITS)
 #define	ENTITYNUM_NONE			(MAX_GENTITIES-1)

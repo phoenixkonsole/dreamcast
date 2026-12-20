@@ -31,10 +31,25 @@ If you have questions concerning this license or the applicable additional terms
 #include <errno.h>
 #include <dirent.h>
 #include <unistd.h>
+#ifndef _arch_dreamcast
 #include <sys/mman.h>
+#endif
 #include <sys/time.h>
 #include <pwd.h>
+#ifndef _arch_dreamcast
 #include <dlfcn.h>
+#endif
+
+#ifdef _arch_dreamcast
+// newlib on KallistiOS has sigaction() but not these flags; signals are
+// not delivered on the Dreamcast anyway
+#ifndef SA_RESTART
+#define SA_RESTART		0
+#endif
+#ifndef SA_RESETHAND
+#define SA_RESETHAND	0
+#endif
+#endif
 #include <termios.h>
 #include <signal.h>
 #include <fcntl.h>
@@ -50,7 +65,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/posix/posix_public.h"
 
 // SDL.h for clipboard:
+#ifndef _arch_dreamcast
 #include "sys/sys_sdl.h"
+#endif
 
 
 #ifdef __APPLE__ // for clock_get_time() in Sys_MillisecondsPrecise()
@@ -294,6 +311,20 @@ Sys_DLL_Load
 TODO: OSX - use the native API instead? NSModule
 =================
 */
+#ifdef _arch_dreamcast
+// Dreamcast port: no dynamic loading, the game code is linked in statically
+// (__DOOM_DLL__ is not defined, see idCommonLocal::LoadGameDLL)
+uintptr_t Sys_DLL_Load( const char *path ) {
+	return 0;
+}
+
+void* Sys_DLL_GetProcAddress( uintptr_t handle, const char *sym ) {
+	return NULL;
+}
+
+void Sys_DLL_Unload( uintptr_t handle ) {
+}
+#else
 uintptr_t Sys_DLL_Load( const char *path ) {
 	void* ret = dlopen( path, RTLD_NOW );
 	if (ret == NULL) {
@@ -341,6 +372,7 @@ Sys_DLL_Unload
 void Sys_DLL_Unload( uintptr_t handle ) {
 	dlclose( (void *)handle );
 }
+#endif // _arch_dreamcast
 
 /*
 ================
@@ -357,6 +389,18 @@ ID_TIME_T Sys_FileTimeStamp(FILE * fp) {
 	return st.st_mtime;
 }
 
+#ifdef _arch_dreamcast
+// Dreamcast port: no clipboard
+char *Sys_GetClipboardData(void) {
+	return NULL;
+}
+
+void Sys_FreeClipboardData( char* data ) {
+}
+
+void Sys_SetClipboardData( const char *string ) {
+}
+#else
 char *Sys_GetClipboardData(void) {
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	return SDL_GetClipboardText();
@@ -381,6 +425,7 @@ void Sys_SetClipboardData( const char *string ) {
 	Sys_Printf( "TODO: Sys_SetClipboardData\n" );
 #endif
 }
+#endif // _arch_dreamcast
 
 /*
 ================

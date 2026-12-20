@@ -139,8 +139,13 @@ static byte	*faceCastsShadow;
 
 static int	*remap;
 
+#ifdef ID_DREAMCAST_PORT
+#define	MAX_SHADOW_INDEXES		0x4000		// Dreamcast: 16 MB RAM
+#define	MAX_SHADOW_VERTS		0x2000
+#else
 #define	MAX_SHADOW_INDEXES		0x18000
 #define	MAX_SHADOW_VERTS		0x18000
+#endif
 static int	numShadowIndexes;
 static glIndex_t	shadowIndexes[MAX_SHADOW_INDEXES];
 static int	numShadowVerts;

@@ -25,9 +25,25 @@ Emulator (Flycast) prüfen lässt.
   (Framework, Spiellogik, KI, Physik, Skript-VM, Kollision, Renderer-Frontend, GUI, Sound)
   - OpenGL- und OpenAL-Typen über eigene Header in `dc/include` (keine Implementierung)
   - Headless-Modus über die upstream-Stubs `stub_gl.cpp` / `openal_stub.cpp` / `edit_stub.cpp`
-- [ ] Plattformschicht `dc/sys` statt SDL: Threads, Eingabe, Timer, Dateisystem (GD-ROM/SD),
-  Konsole über Serial/dc-tool (ersetzt `sys/threads.cpp`, `events.cpp`, `glimp.cpp`, `cpu.cpp`)
-- [ ] Alles linken, Startvorgang bis zur Konsole
+- [x] Plattformschicht `dc/sys` statt SDL: `dc_threads.cpp` (pthreads/KOS-Threads),
+  `dc_sys.cpp` (CPU, Ereigniswarteschlange, GLimp 640×480, Werkzeug-Stubs), `dc_net.cpp`
+  (nur `localhost`). Eingabe über Maple und GD-ROM/SD folgen mit dem Startvorgang.
+- [x] **Alles linkt:** `make -C dc` erzeugt `build/dc/doom3.elf` (Spiellogik statisch gelinkt)
+- [x] Statischen Speicher halbiert: 22 MB → **8,3 MB** (3,6 MB Code + 4,6 MB BSS).
+  PC-Puffer unter `ID_DREAMCAST_PORT` verkleinert:
+
+  | Puffer | PC | Dreamcast |
+  |---|---|---|
+  | Usercmd-Protokoll (`sessLocal`) | 7,6 MB (1 h) | 0,1 MB (1 min) |
+  | Netzwerk-Server/-Client (32 → 4 Slots) | 2,7 MB | 0,5 MB |
+  | Stencil-Schatten-Puffer (PVR nutzt Modifier Volumes) | 1,9 MB | 0,2 MB |
+  | Debug-Linien/-Polygone/-Text | 1,1 MB | 0,03 MB |
+  | Konsolen-Puffer | 0,4 MB | 0,1 MB |
+  | `gameLocal.clientEntityStates` (32 → 4 Spieler) | 0,5 MB | 0,06 MB |
+
+  Größter Rest: Skript-VM `idProgram` mit festen Tabellen (2,4 MB). Ihre Größe wird erst
+  nach dem Laden der Demo-Skripte festgelegt, auf den gemessenen Bedarf plus Reserve.
+- [ ] Startvorgang bis zur Konsole
 - [ ] Decls und Skripte der Demo laden (zunächst noch vom Text, RAM-Messung)
 - [ ] Ergebnis: echte Speicherzahlen statt Schätzungen → Budget in ARCHITEKTUR.md justieren
 

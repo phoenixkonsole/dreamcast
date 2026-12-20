@@ -385,6 +385,7 @@ void APIENTRY glVertex4sv(const GLshort *v){};
 void APIENTRY glVertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer){};
 void APIENTRY glViewport(GLint x, GLint y, GLsizei width, GLsizei height){};
 
+#ifndef ID_DREAMCAST_PORT // the Dreamcast port has its own GLimp layer (dc/sys/dc_sys.cpp)
 static void StubFunction( void ) {};
 GLExtension_t GLimp_ExtensionPointer( const char *a) { return StubFunction; };
 
@@ -403,6 +404,7 @@ void GLimp_UpdateWindowSize() {}
 bool GLimp_SetWindowResizable( bool enableResizable ) { return false; }
 glimpParms_t GLimp_GetCurState() { glimpParms_t ret = {}; return ret; }
 float GLimp_GetDisplayRefresh() { return 0.0f; }
+#endif
 
 #ifdef _MSC_VER
 #pragma warning(pop)

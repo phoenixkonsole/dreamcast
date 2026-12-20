@@ -108,7 +108,11 @@ dhewm WIP		42
 #define ASYNC_PROTOCOL_MINOR	(42)
 #define ASYNC_PROTOCOL_VERSION	(( ASYNC_PROTOCOL_MAJOR << 16 ) + ASYNC_PROTOCOL_MINOR)
 
+#ifdef ID_DREAMCAST_PORT
+#define MAX_ASYNC_CLIENTS		(4)		// Dreamcast: 16 MB RAM, single player
+#else
 #define MAX_ASYNC_CLIENTS		(32)
+#endif
 
 #define MAX_USERCMD_BACKUP		(256)
 #define MAX_USERCMD_DUPLICATION	(25)

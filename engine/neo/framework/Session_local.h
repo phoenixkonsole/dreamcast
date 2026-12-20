@@ -93,7 +93,11 @@ typedef enum {
 
 const int USERCMD_PER_DEMO_FRAME	= 2;
 const int CONNECT_TRANSMIT_TIME		= 1000;
+#ifdef ID_DREAMCAST_PORT
+const int MAX_LOGGED_USERCMDS		= 60*60;		// Dreamcast: one minute (7.6 MB for an hour)
+#else
 const int MAX_LOGGED_USERCMDS		= 60*60*60;	// one hour of single player, 15 minutes of four player
+#endif
 
 class idSessionLocal : public idSession {
 public:

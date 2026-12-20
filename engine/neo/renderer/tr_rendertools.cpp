@@ -34,7 +34,11 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/tr_local.h"
 
+#ifdef ID_DREAMCAST_PORT
+#define MAX_DEBUG_LINES		512		// Dreamcast
+#else
 #define MAX_DEBUG_LINES			16384
+#endif
 
 typedef struct debugLine_s {
 	idVec4		rgb;
@@ -48,7 +52,11 @@ debugLine_t		rb_debugLines[ MAX_DEBUG_LINES ];
 int				rb_numDebugLines = 0;
 int				rb_debugLineTime = 0;
 
+#ifdef ID_DREAMCAST_PORT
+#define MAX_DEBUG_TEXT		64		// Dreamcast
+#else
 #define MAX_DEBUG_TEXT			512
+#endif
 
 typedef struct debugText_s {
 	idStr		text;
@@ -65,7 +73,11 @@ debugText_t		rb_debugText[ MAX_DEBUG_TEXT ];
 int				rb_numDebugText = 0;
 int				rb_debugTextTime = 0;
 
+#ifdef ID_DREAMCAST_PORT
+#define MAX_DEBUG_POLYGONS		128		// Dreamcast
+#else
 #define MAX_DEBUG_POLYGONS		8192
+#endif
 
 typedef struct debugPolygon_s {
 	idVec4		rgb;

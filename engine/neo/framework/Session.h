@@ -52,7 +52,11 @@ typedef struct {
 	short		combat;
 } logStats_t;
 
+#ifdef ID_DREAMCAST_PORT
+static const int	MAX_LOGGED_STATS = 60 * 2;		// Dreamcast: one minute
+#else
 static const int	MAX_LOGGED_STATS = 60 * 120;		// log every half second
+#endif
 
 typedef enum {
 	MSG_OK,
