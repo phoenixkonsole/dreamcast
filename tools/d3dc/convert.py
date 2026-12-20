@@ -122,6 +122,57 @@ def cmd_maps(a):
                   f"{s['portals']:>3} Portale  {mb(s['dc_bytes'])}")
 
 
+def cmd_world(a):
+    from d3dc import worldstats as ws
+    vfs = GameVFS(a.gamedir)
+    for e in vfs.files("maps/", ".map"):
+        base = e.name[:-4]
+        print(f"\n{e.name}")
+        ent = ws.map_entity_stats(vfs.read(e.name))
+        top = sorted(ent["classes"].items(), key=lambda kv: -kv[1])[:a.top]
+        print(f"  Entities: {ent['entities']}, Spawnargs {mb(ent['spawnarg_bytes'])} Text")
+        print("    häufigste: " + ", ".join(f"{k} {v}" for k, v in top))
+        if vfs.exists(base + ".cm"):
+            c = ws.cm_stats(vfs.read(base + ".cm"))
+            print(f"  Kollision: {c['models']} Modelle, {c['polygons']} Polygone, {c['brushes']} Brushes, "
+                  f"{c['nodes']} Knoten")
+            print(f"    SH-4 RAM original {mb(c['ram'])}, kompaktes DC-Format {mb(c['ram_compact'])} "
+                  f"({c['polygon_edges']} Kantenrefs, {c['brush_planes']} Brush-Ebenen)")
+        for ext in (".aas48", ".aas96", ".aas_mancubus", ".aas250", ".aas100"):
+            if vfs.exists(base + ext):
+                s_ = ws.aas_stats(vfs.read(base + ext))
+                print(f"  KI {ext[1:]}: {s_.get('areas', 0)} Areas, {s_['reachabilities']} Verbindungen, "
+                      f"{s_.get('clusters', 0)} Cluster -> SH-4 RAM {mb(s_['ram'])}")
+
+
+def cmd_segments(a):
+    import numpy as np
+    from d3dc import proc as procmod, segment, worldstats as ws
+    vfs = GameVFS(a.gamedir)
+    budget = int(a.budget * 1024 * 1024)
+    for e in vfs.files("maps/", ".proc"):
+        base = e.name[:-5]
+        if not vfs.exists(base + ".cm"):
+            continue
+        p = procmod.parse_proc(vfs.read(e.name))
+        cm = vfs.read(base + ".cm")
+        starts = [m.start() for m in ws._CM_MODEL.finditer(cm)] + [len(cm)]
+        world_bytes = ws.cm_stats(cm[starts[0]:starts[1]])["ram_compact"]
+        items = segment.world_collision_items(cm)
+        area = segment.assign_to_areas(p, items)
+        per_item = world_bytes / max(1, len(items))
+        cost = {}
+        for ar in area[area >= 0]:
+            cost[int(ar)] = cost.get(int(ar), 0) + per_item
+        unassigned = int((area < 0).sum())
+        segs = segment.plan(p, {k: int(v) for k, v in cost.items()}, budget)
+        print(f"\n{e.name}: Weltkollision {mb(world_bytes)} in {len(items)} Teilen "
+              f"({unassigned} ohne Area), Budget {a.budget} MB -> {len(segs)} Segment(e)")
+        for i, sg in enumerate(segs):
+            print(f"  Segment {i}: {len(sg.areas):>3} Areas, Kollision {mb(sg.cost)}, "
+                  f"{sg.cut_portals} Schnitt-Portal(e)")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -149,6 +200,14 @@ def main(argv=None):
     s.add_argument("--textures", help="Ausgabeordner von 'textures' für Texturgrößen")
     s.add_argument("--top", type=int, default=5)
     s.set_defaults(fn=cmd_maps)
+    s = sub.add_parser("world")
+    s.add_argument("gamedir")
+    s.add_argument("--top", type=int, default=8)
+    s.set_defaults(fn=cmd_world)
+    s = sub.add_parser("segments")
+    s.add_argument("gamedir")
+    s.add_argument("--budget", type=float, default=2.0, help="MB Kollision pro Segment")
+    s.set_defaults(fn=cmd_segments)
     a = p.parse_args(argv)
     a.fn(a)
 

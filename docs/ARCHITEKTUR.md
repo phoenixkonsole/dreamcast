@@ -91,6 +91,25 @@ Folgerungen:
   37,6 MB Text für 42 Dateien), AAS und die Entities. Das wird als
   Nächstes gemessen.
 
+### Kollision, KI und Entities (gemessen)
+
+Strukturgrößen auf dem SH-4, gemessen mit `kos-c++`: `cm_vertex_t` 24 B,
+`cm_edge_t` 36 B, `cm_polygon_t`/`cm_brush_t` 60 B, `aasArea_t` 64 B,
+`idReachability` 52 B.
+
+| Karte | Entities | Kollision original | Kollision kompakt (Welt + Inline) | KI (aas48) |
+|---|---|---|---|---|
+| mars_city1 | 1.969 | 5,3 MB | 1,9 MB (1,77 + 0,18) | 1,2 MB |
+| mars_city2 | 2.494 | 9,3 MB | 3,5 MB (3,03 + 0,44) | 1,0 MB |
+| mc_underground | 2.551 | 11,8 MB | 4,4 MB (3,43 + 0,93) | 0,8 MB |
+
+Folgerungen:
+* **Die Originalstrukturen sind unmöglich** (bis 11,8 MB). Der Konverter
+  schreibt deshalb ein **kompaktes Kollisionsformat**: Float-Vertices,
+  16-Bit-Indizes, gemeinsame Ebenentabelle, Bounds als int16. Das spart ~63 %.
+* **Die KI-Daten passen unverändert.**
+* **Die Weltkollision bestimmt die Segmentierung**, nicht die Grafik.
+
 ## 4. Kartensegmentierung (wichtigster Kompromiss)
 
 Selbst die Xbox-Version (64 MB) musste die Karten teilen. Bei 16 MB zerlegt
@@ -100,6 +119,22 @@ Original ohnehin Engstellen hat. Beim Übergang gibt es einen kurzen
 Ladeschritt (Ziel: < 3 s, Stream im Hintergrund vorbereitet). Der
 Entity-Zustand der verlassenen Segmente wird kompakt gesichert, sodass
 Zurückgehen funktioniert.
+
+`convert.py segments` plant das automatisch: Jedes Kollisionspolygon wird
+über den BSP-Baum der `.proc` einer Area zugeordnet. Danach wird der
+Portalgraph rekursiv in zusammenhängende Hälften ähnlicher Kosten geteilt.
+Ergebnis für die Demo bei 2 MB Kollisionsbudget:
+
+| Karte | Segmente | Kollision je Segment | Schnitt-Portale |
+|---|---|---|---|
+| mars_city1 | 1 | 1,6 MB | – |
+| mars_city2 | 2 | 1,9 / 0,9 MB | 2 |
+| mc_underground | 2 | 1,3 / 1,9 MB | 2 |
+
+Offen: ~8 % der Kollisionsteile liegen vollständig im Solid und bekommen
+noch keine Area. Sie sollen der nächstgelegenen Area zugeordnet werden.
+Die Schnitte müssen außerdem noch auf spielerisch sinnvolle Portale
+gelenkt werden (Türen statt offener Gänge).
 
 ## 5. Renderer: Doom-3-Optik auf PowerVR2
 

@@ -15,6 +15,8 @@ Emulator (Flycast) prüfen lässt.
 - [x] Offizielle Doom-3-Demo (Linux v1.1.1286, SHA256 geprüft) als Testdatensatz
 - [x] Alle 6.284 Materialien geparst, 2.935 Texturen ohne Fehler konvertiert (25 MB)
 - [x] `.proc`-Parser: Areas, Portale, Geometrie- und Texturbedarf pro Area gemessen
+- [x] Kollision/KI/Entities gemessen (`world`): Kollision ist der Engpass → kompaktes Format
+- [x] Segmentierungsplaner (`segments`): Demo-Karten brauchen 1 bzw. 2 Segmente
 
 ## M1 – Die Engine läuft auf dem SH-4 (headless)
 - [x] `idlib` für SH-4 kompilieren: `make -C dc` erzeugt `build/dc/libidlib.a`
@@ -35,7 +37,8 @@ Emulator (Flycast) prüfen lässt.
 - [ ] Modifier-Volume-Schatten für dynamische Objekte
 
 ## M4 – Spielbar
-- [ ] Kollision/AAS konvertiert und quantisiert, Kartensegmentierung
+- [ ] Kompaktes Kollisionsformat schreiben + Engine-Loader dafür
+- [ ] Segmentübergänge in der Engine (Laden, Entity-Zustand sichern)
 - [ ] MD5-Modelle/Animationen konvertiert, CPU-Skinning mit SH-4-Vektorbefehlen
 - [ ] Spiellogik mit 30 Hz, Gegner-KI, Waffen
 - [ ] Controller, Maus und Tastatur

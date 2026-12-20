@@ -89,9 +89,33 @@ class ProcFile:
     num_areas: int
     num_nodes: int
     shadow_tris: int
+    node_planes: np.ndarray = field(default_factory=lambda: np.zeros((0, 4), np.float32))
+    node_children: np.ndarray = field(default_factory=lambda: np.zeros((0, 2), np.int32))
 
     def areas(self) -> list[Model]:
         return [m for m in self.models if m.name.startswith("_area")]
+
+    def point_in_area(self, pts: np.ndarray) -> np.ndarray:
+        """Vectorised idRenderWorldLocal::PointInArea: area index, -1 = solid."""
+        pts = np.asarray(pts, np.float32).reshape(-1, 3)
+        node = np.zeros(len(pts), np.int64)
+        result = np.full(len(pts), -2, np.int64)
+        active = np.ones(len(pts), bool)
+        if len(self.node_planes) == 0:
+            return np.full(len(pts), -1, np.int64)
+        while active.any():
+            idx = np.nonzero(active)[0]
+            pl = self.node_planes[node[idx]]
+            d = (pts[idx] * pl[:, :3]).sum(1) + pl[:, 3]
+            child = np.where(d > 0, self.node_children[node[idx], 0], self.node_children[node[idx], 1])
+            solid = child == 0
+            leaf = child < 0
+            result[idx[solid]] = -1
+            result[idx[leaf]] = -1 - child[leaf]
+            done = solid | leaf
+            active[idx[done]] = False
+            node[idx[~done]] = child[~done]
+        return result
 
 
 def parse_proc(data: bytes, keep_geometry: bool = True) -> ProcFile:
@@ -138,14 +162,18 @@ def parse_proc(data: bytes, keep_geometry: bool = True) -> ProcFile:
         elif tok == b"nodes":
             ts.expect(b"{")
             num_nodes = ts.int()
-            for _ in range(num_nodes):
-                ts.floats(4)
-                ts.next()
-                ts.next()
+            planes = np.empty((num_nodes, 4), np.float32)
+            children = np.empty((num_nodes, 2), np.int32)
+            for k in range(num_nodes):
+                planes[k] = ts.floats(4)
+                children[k] = (ts.int(), ts.int())
             ts.expect(b"}")
         else:
             raise SyntaxError(f"unknown .proc section {tok!r}")
-    return ProcFile(models, portals, num_areas, num_nodes, shadow_tris)
+    pf = ProcFile(models, portals, num_areas, num_nodes, shadow_tris)
+    if num_nodes:
+        pf.node_planes, pf.node_children = planes, children
+    return pf
 
 
 # Dreamcast vertex: xyz float (12) + uv 2x16 bit (4) + ARGB colour (4)

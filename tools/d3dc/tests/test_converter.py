@@ -189,5 +189,28 @@ class ProcTests(unittest.TestCase):
         self.assertEqual(st[0]["portals"], 1)
 
 
+
+class SegmentTests(unittest.TestCase):
+    def test_chain_is_split_at_portals(self):
+        from d3dc import proc, segment
+        # 6 areas in a chain 0-1-2-3-4-5 plus an isolated area 6
+        portals = [proc.Portal((i, i + 1), np.zeros((4, 3), np.float32)) for i in range(5)]
+        p = proc.ProcFile(models=[], portals=portals, num_areas=7, num_nodes=0, shadow_tris=0)
+        cost = {i: 100 for i in range(6)}
+        segs = segment.plan(p, cost, budget=300)
+        self.assertEqual(len(segs), 2)
+        self.assertTrue(all(sg.cost <= 300 for sg in segs))
+        self.assertEqual(sorted(a for sg in segs for a in sg.areas), list(range(7)))
+        for sg in segs:          # every segment is a contiguous run of the chain
+            core = [a for a in sg.areas if a != 6]
+            self.assertEqual(core, list(range(core[0], core[-1] + 1)))
+        self.assertEqual(sum(sg.cut_portals for sg in segs), 2)  # one portal, seen from both sides
+
+    def test_point_in_area(self):
+        from d3dc import proc
+        p = proc.parse_proc(PROC)
+        self.assertEqual(list(p.point_in_area([[10, 0, 0], [50, 0, 0]])), [1, 0])
+
+
 if __name__ == "__main__":
     unittest.main()

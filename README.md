@@ -35,6 +35,8 @@ python3 tools/d3dc/convert.py scan      "/Spiele/Doom 3/base"
 python3 tools/d3dc/convert.py materials "/Spiele/Doom 3/base"
 python3 tools/d3dc/convert.py textures  "/Spiele/Doom 3/base" out/
 python3 tools/d3dc/convert.py maps      "/Spiele/Doom 3/base" --textures out/
+python3 tools/d3dc/convert.py world     "/Spiele/Doom 3/base"
+python3 tools/d3dc/convert.py segments  "/Spiele/Doom 3/base"
 ```
 
 Tests (laufen ohne Spieldaten):
