@@ -1935,11 +1935,24 @@ void idDeclLocal::SetTextLocal( const char *text, const int length ) {
 #endif
 
 #ifdef USE_COMPRESSED_DECLS
+#ifdef ID_DREAMCAST_PORT
+	// A worst-case temporary can exceed the 64 KiB alloca limit. Count
+	// the encoded bits first, then write directly into the final buffer.
+	size_t bits = 0;
+	for ( int i = 0; i < length; ++i ) {
+		bits += huffmanCodes[(unsigned char)text[i]].numBits;
+	}
+	const int bytes = ( bits + 7 ) / 8;
+	textSource = (char *)Mem_Alloc( bytes );
+	compressedLength = HuffmanCompressText( text, length, (byte *)textSource, bytes );
+	assert( compressedLength == bytes );
+#else
 	int maxBytesPerCode = ( maxHuffmanBits + 7 ) >> 3;
 	byte *compressed = (byte *)_alloca( length * maxBytesPerCode );
 	compressedLength = HuffmanCompressText( text, length, compressed, length * maxBytesPerCode );
 	textSource = (char *)Mem_Alloc( compressedLength );
 	memcpy( textSource, compressed, compressedLength );
+#endif
 #else
 	compressedLength = length;
 	textSource = (char *) Mem_Alloc( length + 1 );

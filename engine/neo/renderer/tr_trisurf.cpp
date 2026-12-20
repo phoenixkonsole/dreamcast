@@ -116,26 +116,34 @@ is highly uneven.
 // instead of using the texture T vector, cross the normal and S vector for an orthogonal axis
 #define DERIVE_UNSMOOTHED_BITANGENT
 
-const int MAX_SIL_EDGES			= 0x10000;
+const int MAX_SIL_EDGES = 0x10000;
+#ifdef ID_DREAMCAST_PORT
+// Start small and grow the scratch array for larger meshes.
+static int silEdgeCapacity = 1024;
+#define TRI_POOL_SIZE(bits) (1 << 13)
+#else
+static const int silEdgeCapacity = MAX_SIL_EDGES;
+#define TRI_POOL_SIZE(bits) (1 << (bits))
+#endif
 const int SILEDGE_HASH_SIZE		= 1024;
 
 static int			numSilEdges;
 static silEdge_t *	silEdges;
-static idHashIndex	silEdgeHash( SILEDGE_HASH_SIZE, MAX_SIL_EDGES );
+static idHashIndex	silEdgeHash( SILEDGE_HASH_SIZE, silEdgeCapacity );
 static int			numPlanes;
 
 static idBlockAlloc<srfTriangles_t, 1<<8>				srfTrianglesAllocator;
 
 #ifdef USE_TRI_DATA_ALLOCATOR
-static idDynamicBlockAlloc<idDrawVert, 1<<20, 1<<10>	triVertexAllocator;
-static idDynamicBlockAlloc<glIndex_t, 1<<18, 1<<10>		triIndexAllocator;
-static idDynamicBlockAlloc<shadowCache_t, 1<<18, 1<<10>	triShadowVertexAllocator;
-static idDynamicBlockAlloc<idPlane, 1<<17, 1<<10>		triPlaneAllocator;
-static idDynamicBlockAlloc<glIndex_t, 1<<17, 1<<10>		triSilIndexAllocator;
-static idDynamicBlockAlloc<silEdge_t, 1<<17, 1<<10>		triSilEdgeAllocator;
-static idDynamicBlockAlloc<dominantTri_t, 1<<16, 1<<10>	triDominantTrisAllocator;
-static idDynamicBlockAlloc<int, 1<<16, 1<<10>			triMirroredVertAllocator;
-static idDynamicBlockAlloc<int, 1<<16, 1<<10>			triDupVertAllocator;
+static idDynamicBlockAlloc<idDrawVert, TRI_POOL_SIZE(20), 1<<10>	triVertexAllocator;
+static idDynamicBlockAlloc<glIndex_t, TRI_POOL_SIZE(18), 1<<10>		triIndexAllocator;
+static idDynamicBlockAlloc<shadowCache_t, TRI_POOL_SIZE(18), 1<<10>	triShadowVertexAllocator;
+static idDynamicBlockAlloc<idPlane, TRI_POOL_SIZE(17), 1<<10>		triPlaneAllocator;
+static idDynamicBlockAlloc<glIndex_t, TRI_POOL_SIZE(17), 1<<10>		triSilIndexAllocator;
+static idDynamicBlockAlloc<silEdge_t, TRI_POOL_SIZE(17), 1<<10>		triSilEdgeAllocator;
+static idDynamicBlockAlloc<dominantTri_t, TRI_POOL_SIZE(16), 1<<10>	triDominantTrisAllocator;
+static idDynamicBlockAlloc<int, TRI_POOL_SIZE(16), 1<<10>			triMirroredVertAllocator;
+static idDynamicBlockAlloc<int, TRI_POOL_SIZE(16), 1<<10>			triDupVertAllocator;
 #else
 static idDynamicAlloc<idDrawVert, 1<<20, 1<<10>			triVertexAllocator;
 static idDynamicAlloc<glIndex_t, 1<<18, 1<<10>			triIndexAllocator;
@@ -155,7 +163,7 @@ R_InitTriSurfData
 ===============
 */
 void R_InitTriSurfData( void ) {
-	silEdges = (silEdge_t *)R_StaticAlloc( MAX_SIL_EDGES * sizeof( silEdges[0] ) );
+	silEdges = (silEdge_t *)R_StaticAlloc( silEdgeCapacity * sizeof( silEdges[0] ) );
 
 	// initialize allocators for triangle surfaces
 	triVertexAllocator.Init();
@@ -1040,6 +1048,14 @@ void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 	omitCoplanarEdges = false;	// optimization doesn't work for some reason
 
 	numTris = tri->numIndexes / 3;
+#ifdef ID_DREAMCAST_PORT
+	// Each triangle contributes at most three edges. The hash grows on Add.
+	if ( tri->numIndexes > silEdgeCapacity && silEdgeCapacity < MAX_SIL_EDGES ) {
+		R_StaticFree( silEdges );
+		silEdgeCapacity = tri->numIndexes < MAX_SIL_EDGES ? tri->numIndexes : MAX_SIL_EDGES;
+		silEdges = (silEdge_t *)R_StaticAlloc( silEdgeCapacity * sizeof( silEdges[0] ) );
+	}
+#endif
 
 	numSilEdges = 0;
 	silEdgeHash.Clear();

@@ -296,6 +296,12 @@ idCinematicLocal::InitFromFile
 ==============
 */
 bool idCinematicLocal::InitFromFile( const char *qpath, bool amilooping ) {
+#ifdef ID_DREAMCAST_PORT
+	// Defer the shared RoQ decode buffers until a movie is requested.
+	if ( !file ) {
+		idCinematic::InitCinematic();
+	}
+#endif
 	unsigned short RoQID;
 
 	Close();

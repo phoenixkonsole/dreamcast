@@ -2377,7 +2377,9 @@ void idRenderSystemLocal::Init( void ) {
 
 	globalImages->Init();
 
+#ifndef ID_DREAMCAST_PORT
 	idCinematic::InitCinematic( );
+#endif
 
 	R_InitMaterials();
 

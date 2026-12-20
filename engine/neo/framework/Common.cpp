@@ -3300,15 +3300,31 @@ void idCommonLocal::InitGame( void ) {
 	}
 
 	// initialize the renderSystem data structures, but don't start OpenGL yet
+#ifdef ID_DREAMCAST_PORT
+	// Headless startup has no GL context. Defer CPU-side image generators
+	// (the specular lookup alone uses a 256 KiB stack buffer).
+	cvarSystem->SetCVarBool( "image_preload", false );
+	com_skipRenderer.SetBool( true );
+	DC_HeapStats("starting renderer");
+#endif
 	renderSystem->Init();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats("renderer frontend ready");
+#endif
 
 	// initialize string database right off so we can use it for loading messages
 	InitLanguageDict();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats("language ready");
+#endif
 
 	PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04344" ) );
 
 	// load the font, etc
 	console->LoadGraphics();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats("console graphics ready");
+#endif
 
 	// init journalling, etc
 	eventLoop->Init();
@@ -3344,6 +3360,9 @@ void idCommonLocal::InitGame( void ) {
 
 	// start the sound system, but don't do any hardware operations yet
 	soundSystem->Init();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats("sound ready");
+#endif
 
 	PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04347" ) );
 
@@ -3373,6 +3392,9 @@ void idCommonLocal::InitGame( void ) {
 
 	// load the game dll
 	LoadGameDLL();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats("game code loaded");
+#endif
 
 	// startup the script debugger
 	if ( com_enableDebuggerServer.GetBool( ) )

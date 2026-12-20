@@ -54,9 +54,16 @@ Der Test startet ohne Disc und prüft, ob die Engine nach der Systeminitialisier
 die fehlende Datei `default.cfg` meldet. Das Zeitlimit beträgt standardmäßig
 30 Sekunden und lässt sich mit `FLYCAST_TIMEOUT` anpassen.
 
-Ein separater Test mit lokaler Demo-Disc erreichte `[DC] declarations ready`
-mit 5.678.072 belegten Heap-Bytes. Nach der automatischen Auswahl der niedrigen
-Grafikqualität erschien bis zum Testende nach 90 Sekunden keine weitere Meldung.
+Im Test mit lokaler Demo-Disc und 16 MiB RAM erreicht Flycast 2.7
+`[DC] renderer frontend ready`. Der belegte Heap steigt beim Initialisieren
+des Frontends von 5.677.136 auf 5.857.160 Bytes. OpenGL und das Vorladen von
+Texturen sind für diesen Start deaktiviert. Es gibt noch keine Bildausgabe.
+
+Die Engine liest 5.151 Sprachtexte und führt `default.cfg` aus. OpenAL
+deaktiviert den Ton, weil kein Gerät verfügbar ist. Nach
+`----- Initializing Game -----` scheitert eine Reservierung von 65.512 Bytes
+wegen Speichermangels. Beim anschließenden Herunterfahren schlägt die
+Prüfung `pagesAllocated == 0` fehl.
 
 ## Konverter benutzen
 
