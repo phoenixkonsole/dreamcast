@@ -185,6 +185,21 @@ static void SetExecutablePath(char* exePath)
 }
 
 bool Sys_GetPath(sysPath_t type, idStr &path) {
+#ifdef ID_DREAMCAST_PORT
+	path.Clear();
+	switch (type) {
+	case PATH_BASE:
+		path = "/cd";
+		return true;
+	case PATH_CONFIG:
+	case PATH_SAVE:
+		path = save_path;
+		return true;
+	case PATH_EXE:
+		return false; // The loader may have booted an ELF over a cable.
+	}
+	return false;
+#else
 	const char *s;
 	char buf[MAX_OSPATH];
 	struct stat st;
@@ -256,6 +271,8 @@ bool Sys_GetPath(sysPath_t type, idStr &path) {
 	}
 
 	return false;
+#endif
+
 }
 
 /*
@@ -274,6 +291,9 @@ returns in megabytes
 ================
 */
 int Sys_GetSystemRam( void ) {
+#ifdef ID_DREAMCAST_PORT
+	return 16; // Stock Dreamcast, in MiB
+#else
 	long	count, page_size;
 	int		mb;
 
@@ -291,6 +311,8 @@ int Sys_GetSystemRam( void ) {
 	// round to the nearest 16Mb
 	mb = ( mb + 8 ) & ~15;
 	return mb;
+#endif
+
 }
 
 /*
@@ -407,7 +429,21 @@ void idSysLocal::OpenURL( const char *url, bool quit ) {
 main
 ===============
 */
+#ifdef ID_DREAMCAST_PORT
+#include <malloc.h>
+void DC_HeapStats(const char *stage) {
+	printf("[DC] %s\n", stage);
+	fflush(stdout);
+	malloc_stats();
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifdef ID_DREAMCAST_PORT
+	// KOS mounts read-only discs at /cd and a volatile RAM disk at /ram.
+	D3_snprintfC99(save_path, sizeof(save_path), "/ram");
+	DC_HeapStats("main");
+#else
 	// Prevent running Doom 3 as root
 	// Borrowed from Yamagi Quake II
 	if (getuid() == 0) {
@@ -440,6 +476,7 @@ int main(int argc, char **argv) {
 	// so set $LC_ALL to "C".
 	setenv("LC_ALL", "C", 1);
 
+#endif
 	Posix_InitSignalHandlers();
 
 	if ( argc > 1 ) {

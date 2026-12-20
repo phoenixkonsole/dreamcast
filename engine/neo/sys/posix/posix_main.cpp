@@ -288,9 +288,11 @@ void Sys_Init( void ) {
 	if(consoleLog != NULL)
 		common->Printf("Logging console output to %s/dhewm3log.txt\n", Posix_GetSavePath());
 
+#ifndef ID_DREAMCAST_PORT
 	Posix_InitConsoleInput();
 	com_pid.SetInteger( getpid() );
 	common->Printf( "pid: %d\n", com_pid.GetInteger() );
+#endif
 	common->Printf( "%d MB System Memory\n", Sys_GetSystemRam() );
 }
 
@@ -852,6 +854,9 @@ static bool createPathRecursive(char* path)
 void Posix_InitSignalHandlers( void )
 {
 	Posix_InitTime(); // the base time for Sys_MillisecondsPrecise() should be set very early
+#ifdef ID_DREAMCAST_PORT
+	return; // No POSIX signals or persistent log on KOS.
+#endif
 
 #ifdef D3_HAVE_LIBBACKTRACE
 	// can't use idStr here and thus can't use Sys_GetPath(PATH_EXE) => added Posix_GetExePath()
@@ -1085,6 +1090,9 @@ Return NULL if a complete line is not ready.
 ================
 */
 char *Sys_ConsoleInput( void ) {
+#ifdef ID_DREAMCAST_PORT
+	return NULL; // No stdin polling on KOS.
+#endif
 	if ( tty_enabled ) {
 		int	key;
 		bool	hidden = false;

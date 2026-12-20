@@ -11,7 +11,7 @@ und sie läuft mit den **Originaldaten**: Vollversion oder Demo.
 > Demo-Lizenz dürfen aus der Demo erzeugte Daten nicht weitergegeben
 > werden. Fertige Disc-Images mit Spieldaten verteilt dieses Projekt daher nie.
 
-**Status:** Frühe Entwicklung, Meilenstein M0 (Fundament). Noch nicht
+**Status:** Frühe Entwicklung, Meilenstein M1 (Engine-Start ohne Grafik). Noch nicht
 spielbar. Siehe [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Aufbau
@@ -23,6 +23,22 @@ spielbar. Siehe [docs/ROADMAP.md](docs/ROADMAP.md).
 | `docs/` | [Architektur](docs/ARCHITEKTUR.md) und [Roadmap](docs/ROADMAP.md) |
 | `dc/` | Dreamcast-Build (KallistiOS): `source $KOS_BASE/environ.sh && make -C dc` |
 | `scripts/` | Toolchain-Einrichtung |
+
+## Start auf der Dreamcast prüfen
+
+Nach dem Build `build/dc/doom3.elf` mit KOS-Debugausgabe starten.
+Die Engine sucht unter `/cd/base/` bzw. `/cd/demo/` nach den eigenen
+Spieldaten. Der Standardpfad lässt sich mit `+set fs_basepath /sd`
+ändern, sofern der Loader Argumente übergibt und die SD-Karte unter
+`/sd` eingehängt ist. Konfiguration und Spielstände landen vorläufig
+unter `/ram` und gehen beim Neustart verloren.
+
+Im Debuglog sollten nacheinander die Markierungen `[DC] main`,
+`system ready`, `filesystem ready`, `declarations ready` und
+`game initialized` erscheinen. KOS gibt dazu jeweils Heap-Statistiken
+aus. „in use bytes“ erfasst die aktiven Heap-Belegungen. Statische Daten
+und Stack sind darin nicht enthalten. Die letzte erreichte Markierung
+grenzt Startfehler ein. Die Ausgabe ist noch keine interaktive Konsole.
 
 ## Konverter benutzen
 

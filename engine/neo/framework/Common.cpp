@@ -152,6 +152,10 @@ idGameEdit *	gameEdit = NULL;
 // writes si_version to the config file - in a kinda obfuscated way
 //#define ID_WRITE_VERSION
 
+#ifdef ID_DREAMCAST_PORT
+extern void DC_HeapStats(const char *stage);
+#endif
+
 class idCommonLocal : public idCommon {
 public:
 								idCommonLocal( void );
@@ -3131,6 +3135,9 @@ void idCommonLocal::Init( int argc, char **argv ) {
 
 		// get architecture info
 		Sys_Init();
+#ifdef ID_DREAMCAST_PORT
+		DC_HeapStats("system ready");
+#endif
 
 		// initialize networking
 		Sys_InitNetworking();
@@ -3153,6 +3160,9 @@ void idCommonLocal::Init( int argc, char **argv ) {
 
 		// game specific initialization
 		InitGame();
+#ifdef ID_DREAMCAST_PORT
+		DC_HeapStats("game initialized");
+#endif
 
 		// don't add startup commands if no CD key is present
 #if ID_ENFORCE_KEY
@@ -3261,9 +3271,15 @@ idCommonLocal::InitGame
 void idCommonLocal::InitGame( void ) {
 	// initialize the file system
 	fileSystem->Init();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats("filesystem ready");
+#endif
 
 	// initialize the declaration manager
 	declManager->Init();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats("declarations ready");
+#endif
 
 	// force r_fullscreen 0 if running a tool
 	CheckToolMode();
