@@ -491,11 +491,13 @@ int main(int argc, char **argv) {
 
 #ifdef ID_DREAMCAST_PORT
 	DC_HeapStats("engine initialized");
+	extern void DC_MenuFrame();
 	unsigned int frames = 0;
 #endif
 	while (1) {
 		common->Frame();
 #ifdef ID_DREAMCAST_PORT
+		DC_MenuFrame();
 		if ( frames < 300 && ( ++frames == 1 || frames == 300 ) ) {
 			DC_HeapStats( frames == 1 ? "first frame returned" : "300 frames returned" );
 		}

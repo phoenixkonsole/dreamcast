@@ -1,0 +1,317 @@
+// Native Dreamcast frontend. Opaque strips go straight to the tile accelerator.
+#include <dc/pvr.h>
+#include <dc/maple.h>
+#include <dc/maple/controller.h>
+#include "dc_gui.h"
+#include <arch/arch.h>
+#include <cstring>
+#include <cmath>
+#include <cstdio>
+
+namespace {
+enum Page { Home, Preview, Options, Controls, Difficulty, Unavailable, Credits, Exit };
+Page page = Home;
+int selected, setting;
+bool amber, paused;
+float angle;
+unsigned previous;
+pvr_poly_hdr_t header;
+
+// Five columns per glyph, low bit on top.
+const unsigned char font[][5] = {
+    {126,9,9,9,126},{127,73,73,73,54},{62,65,65,65,34},{127,65,65,34,28},
+    {127,73,73,73,65},{127,9,9,9,1},{62,65,73,73,122},{127,8,8,8,127},
+    {65,65,127,65,65},{32,64,65,63,1},{127,8,20,34,65},{127,64,64,64,64},
+    {127,2,12,2,127},{127,4,8,16,127},{62,65,65,65,62},{127,9,9,9,6},
+    {62,65,81,33,94},{127,9,25,41,70},{38,73,73,73,50},{1,1,127,1,1},
+    {63,64,64,64,63},{31,32,64,32,31},{127,32,24,32,127},{99,20,8,20,99},
+    {3,4,120,4,3},{97,81,73,69,67},{62,81,73,69,62},{0,66,127,64,0},
+    {98,81,73,73,70},{34,65,73,73,54},{24,20,18,127,16},{39,69,69,69,57},
+    {60,74,73,73,48},{1,113,9,5,3},{54,73,73,73,54},{6,73,73,41,30}
+};
+const unsigned white = 0xfff3f0e5, muted = 0xff94a6b0;
+unsigned accent() { return amber ? 0xffffb938 : 0xffff5031; }
+
+void vertex(float x, float y, float z, unsigned color, bool last = false) {
+    pvr_vertex_t v = {};
+    v.flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+    v.x = x; v.y = y; v.z = z; v.argb = color;
+    pvr_prim(&v, sizeof(v));
+}
+
+void rect(int x, int y, int w, int h, unsigned color, float z = 2) {
+    vertex(x,y,z,color); vertex(x+w,y,z,color);
+    vertex(x,y+h,z,color); vertex(x+w,y+h,z,color,true);
+}
+
+void text(int x, int y, int scale, const char *s, unsigned color) {
+    for (; *s; ++s, x += 6 * scale) {
+        int i = *s >= 'A' && *s <= 'Z' ? *s - 'A' :
+                *s >= '0' && *s <= '9' ? *s - '0' + 26 : -1;
+        if (i < 0) continue;
+        for (int col = 0; col < 5; ++col) {
+            for (int row = 0; row < 7;) {
+                if (!(font[i][col] & (1 << row))) { ++row; continue; }
+                int start = row++;
+                while (font[i][col] & (1 << row)) ++row;
+                rect(x+col*scale,y+start*scale,scale,(row-start)*scale,color,3);
+            }
+        }
+    }
+}
+
+// Stacked faceted rings, perspective projected with reciprocal depth.
+void reactor(bool fullscreen) {
+    float center = fullscreen ? 320 : 466;
+    float focal = fullscreen ? 465 : 330;
+    for (int layer = -3; layer <= 3; ++layer) {
+        float r = layer == 0 ? 0.72f : 1.0f - 0.055f * std::abs(layer);
+        for (int i = 0; i < 12; ++i) {
+            float a = angle + i * 0.523599f + layer * 0.11f;
+            unsigned light = 30 + int(74 * (1 + cosf(a + 1.7f)));
+            unsigned color = (layer % 2 == 0) ? accent() :
+                0xff000000u | (light << 16) | ((light+9) << 8) | (light+16);
+            for (int j = 0; j < 4; ++j) {
+                float t = a + (j & 1) * 0.49f;
+                float y = layer * 0.39f + (j < 2 ? -1 : 1) * (layer%2 ? 0.155f : 0.048f);
+                float x = r*cosf(t), z = r*sinf(t);
+                float inv = 1.0f / (3.8f + 0.94f*z + 0.34f*y);
+                vertex(center+focal*x*inv,235+focal*(0.94f*y-0.34f*z)*inv,inv,color,j==3);
+            }
+        }
+    }
+}
+
+void input(unsigned buttons) {
+    unsigned pressed = buttons & ~previous;
+    previous = buttons;
+    if (!pressed) return;
+    if (pressed & CONT_B) page = Home;
+    else if (page == Home) {
+        if (pressed & CONT_DPAD_UP) selected = (selected+2)%3;
+        if (pressed & CONT_DPAD_DOWN) selected = (selected+1)%3;
+        if (pressed & (CONT_A|CONT_START)) page = Page(selected+1);
+    } else if (page == Options) {
+        if (pressed & (CONT_DPAD_UP|CONT_DPAD_DOWN)) setting ^= 1;
+        if (pressed & (CONT_A|CONT_DPAD_LEFT|CONT_DPAD_RIGHT)) {
+            if (setting) paused = !paused;
+            else amber = !amber;
+        }
+    } else if (page == Preview && (pressed & CONT_A)) paused = !paused;
+    printf("[DC] menu page=%d item=%d amber=%d paused=%d\n",int(page),selected,amber,paused);
+}
+
+void row(int index, int active, const char *label) {
+    int y = 201+index*51;
+    if (index == active) {
+        rect(48,y,260,42,0xff29343c,2.2f);
+        rect(48,y,5,42,accent(),2.5f);
+    }
+    text(68,y+11,3,label,index == active ? white : muted);
+}
+MenuItem items[] = {
+    MenuItem("NewGameBtnText"), MenuItem("LoadBtnText"), MenuItem("MultiplayerBtnText"),
+    MenuItem("OptionsBtnText"), MenuItem("CreditsBtnText"), MenuItem("ExitBtnText"),
+    MenuItem("NGBtnText1"), MenuItem("NGBtnText2"), MenuItem("NGBtnText3")
+};
+struct Texture {
+    pvr_poly_hdr_t poly;
+    pvr_ptr_t data;
+    void release() {
+        if (data) pvr_mem_free(data);
+        data = nullptr;
+    }
+    bool load(const char *path, int w, int h, bool alpha, bool additive = false) {
+        pvr_ptr_t mem = pvr_mem_malloc(w*h*2);
+        if (!mem) return false;
+        if (!DC_ReadTexture(path,w,h,mem)) {
+            pvr_mem_free(mem);
+            printf("[DC] cannot load %s\n",path);
+            return false;
+        }
+        pvr_poly_cxt_t c;
+        pvr_poly_cxt_txr(&c, alpha ? PVR_LIST_TR_POLY : PVR_LIST_OP_POLY,
+            PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_NONTWIDDLED, w,h,mem,PVR_FILTER_BILINEAR);
+        c.gen.culling = PVR_CULLING_NONE;
+        // The highlight is an additive layer with opaque black in its center.
+        if (additive) c.blend.dst = PVR_BLEND_ONE;
+        pvr_poly_compile(&poly,&c);
+        data = mem;
+        return true;
+    }
+    void draw(float x, float y, float w, float h, float z) {
+        pvr_prim(&poly,sizeof(poly));
+        for (int i=0; i<4; ++i) {
+            pvr_vertex_t v = {};
+            v.flags = i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+            v.u = i&1; v.v = i>>1;
+            v.x = x+w*v.u; v.y = y+h*v.v; v.z = z;
+            v.argb = 0xffffffff;
+            pvr_prim(&v,sizeof(v));
+        }
+    }
+};
+Texture stars, planet, halo, logo;
+bool pc;
+int skill = 1;
+
+void globe() {
+    pvr_prim(&planet.poly,sizeof(planet.poly));
+    for (int j=0; j<18; ++j) {
+        for (int i=0; i<=32; ++i) {
+            float a = (i-16)*0.09817477f;
+            for (int k=0; k<2; ++k) {
+                float b = (j+k-9)*0.17453293f;
+                float x = sinf(a)*cosf(b), y = sinf(b), z = cosf(a)*cosf(b);
+                float light = fmaxf(0,-0.83f*y-0.18f*x+0.34f*z);
+                unsigned l = 28+unsigned(224*light);
+                pvr_vertex_t v = {};
+                v.flags = i==32 && k ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+                v.x = 320+170*x; v.y = 243+170*y; v.z = 0.3f+0.1f*z;
+                v.u = 0.5f+a/6.283185f+angle/6.283185f;
+                v.v = (j+k)/18.0f;
+                v.argb = 0xff000000 | (l<<16) | (l<<8) | l;
+                pvr_prim(&v,sizeof(v));
+            }
+        }
+    }
+}
+
+void pcInput(unsigned buttons) {
+    unsigned hit = buttons & ~previous;
+    previous = buttons;
+    if (!hit) return;
+    if (hit & CONT_B) page = Home;
+    else if (page == Home) {
+        if (hit & CONT_DPAD_LEFT) selected = (selected+5)%6;
+        if (hit & CONT_DPAD_RIGHT) selected = (selected+1)%6;
+        if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) selected = (selected+3)%6;
+        if (hit & (CONT_A|CONT_START)) {
+            const Page actions[] = {Difficulty,Unavailable,Unavailable,Options,Credits,Exit};
+            page = actions[selected];
+        }
+    } else if (page == Difficulty) {
+        if (hit & CONT_DPAD_UP) skill = (skill+2)%3;
+        if (hit & CONT_DPAD_DOWN) skill = (skill+1)%3;
+        if (hit & CONT_A) { DC_SetSkill(skill); page = Unavailable; }
+    } else if (page == Options) {
+        if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) setting ^= 1;
+        if (hit & CONT_A) {
+            if (setting) paused = !paused;
+            else amber = !amber;
+        }
+    } else if (page == Exit && (hit & CONT_A)) {
+        arch_exit();
+    } else if (hit & CONT_A) page = Home;
+    printf("[DC] PC menu page=%d item=%d skill=%d paused=%d\n",int(page),selected,skill,paused);
+}
+
+void pcDraw() {
+    stars.draw(0,0,640,480,0.1f);
+    globe();
+    pvr_prim(&header,sizeof(header));
+    unsigned focus = amber ? 0xffffb938 : 0xff9eddf8;
+    rect(0,0,640,6,0xff293a49);
+    rect(0,411,640,69,0xff101924);
+    rect(0,410,640,2,focus,2.5f);
+    for (int i=0; i<6; ++i) {
+        const MenuItem &m = items[i];
+        rect(m.x,m.y,m.w,m.h,selected==i ? 0xff345a71 : 0xff1a2935,2.2f);
+        text(m.x+(m.w-int(strlen(m.label))*12)/2,m.y+3,2,m.label,selected==i ? white : 0xff8caabf);
+    }
+    if (page == Home) {
+        text(24,22,1,"D PAD  MOVE     A  SELECT",muted);
+    } else {
+        rect(30,125,580,230,0xff101924);
+        rect(30,125,580,3,focus,2.5f);
+        text(55,149,3,items[selected].label,focus);
+        if (page == Difficulty) {
+            for (int i=0;i<3;++i) row(i,skill,items[6+i].label);
+        } else if (page == Options) {
+            row(0,setting,amber ? "COLOR  AMBER" : "COLOR  BLUE");
+            row(1,setting,paused ? "ROTATION OFF" : "ROTATION ON");
+        } else if (page == Credits) {
+            text(55,215,2,"ID SOFTWARE     DHEWM3",white);
+            text(55,248,2,"DREAMCAST PORT     KALLISTIOS",muted);
+        } else if (page == Exit) text(55,218,2,"A  CONFIRM EXIT",white);
+        else text(55,218,2,selected==0 ? "MAP LOADING NOT AVAILABLE" :
+            selected==1 ? "NO SAVED GAMES" : "SINGLE PLAYER BUILD",white);
+        text(445,322,2,"B  BACK",muted);
+    }
+    pvr_list_finish();
+    pvr_list_begin(PVR_LIST_TR_POLY);
+    halo.draw(133,57,373,373,0.5f);
+    if (page == Home) logo.draw(212,155,256,128,0.7f);
+}
+}
+
+void DC_MenuFrame() {
+    static bool started = false;
+    if (!started) {
+        if (pvr_init_defaults() < 0) {
+            printf("[DC] PVR initialization failed\n");
+            return;
+        }
+        pvr_poly_cxt_t ctx;
+        pvr_poly_cxt_col(&ctx,PVR_LIST_OP_POLY);
+        ctx.gen.culling = PVR_CULLING_NONE;
+        pvr_poly_compile(&header,&ctx);
+        pvr_set_bg_color(0.035f,0.055f,0.075f);
+        pc = DC_ReadLayout(items,9)
+            && stars.load("guis/assets/mainmenu/stars.tga",256,256,false)
+            && planet.load("models/wipes/hst_mars.tga",1024,512,false)
+            && halo.load("guis/assets/mainmenu/marshighlight.tga",256,256,true,true)
+            && logo.load("guis/assets/mainmenu/doom3.tga",256,128,true);
+        if (!pc) {
+            stars.release();
+            planet.release();
+            halo.release();
+            logo.release();
+        }
+        printf("[DC] %s menu ready, %lu VRAM bytes free\n",pc ? "PC" : "native", (unsigned long)pvr_mem_available());
+        started = true;
+    }
+    maple_device_t *pad = maple_enum_type(0,MAPLE_FUNC_CONTROLLER);
+    cont_state_t *state = pad ? static_cast<cont_state_t *>(maple_dev_status(pad)) : nullptr;
+    (pc ? pcInput : input)(state ? state->buttons : 0);
+    if (!paused) angle = fmodf(angle+(pc ? 0.0007f : 0.013f),6.283185f);
+    if (page == Preview && state) angle += state->joyx * 0.0007f;
+    pvr_wait_ready();
+    pvr_scene_begin();
+    pvr_list_begin(PVR_LIST_OP_POLY);
+    if (pc) {
+        pcDraw();
+        pvr_list_finish();
+        pvr_scene_finish();
+        return;
+    }
+    pvr_prim(&header,sizeof(header));
+    reactor(page == Preview);
+    rect(48,67,544,2,0xff41505a);
+    rect(48,396,544,2,0xff41505a);
+    text(48,40,2,"DREAMCAST",accent());
+    text(452,40,2,"POWERVR 2",muted);
+    if (page == Home) {
+        text(48,101,8,"DOOM",white);
+        text(254,101,8,"3",accent());
+        row(0,selected,"3D PREVIEW");
+        row(1,selected,"OPTIONS");
+        row(2,selected,"CONTROLS");
+    } else if (page == Options) {
+        text(48,109,5,"OPTIONS",white);
+        row(0,setting,amber ? "COLOR  AMBER" : "COLOR  RED");
+        row(1,setting,paused ? "ROTATION OFF" : "ROTATION ON");
+    } else if (page == Controls) {
+        text(48,109,5,"CONTROLS",white);
+        text(48,206,2,"D PAD    NAVIGATE",white);
+        text(48,243,2,"A        SELECT",white);
+        text(48,280,2,"B        BACK",white);
+        text(48,317,2,"STICK    ROTATE IN 3D",white);
+    }
+    text(48,420,2,!state ? "CONNECT CONTROLLER" :
+         page == Home ? "D PAD  MOVE     A  SELECT" :
+         page == Preview ? "STICK  ROTATE    A  PAUSE    B  BACK" :
+         page == Options ? "A  CHANGE    B  BACK" : "B  BACK",muted);
+    pvr_list_finish();
+    pvr_scene_finish();
+}

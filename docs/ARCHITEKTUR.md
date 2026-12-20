@@ -52,11 +52,17 @@ und eine vollständige, spielbare Sequenz enthält.
 ## 3. Speicherbudget (16 MB Hauptspeicher)
 
 **Messung in Flycast 2.7 mit Demo, ohne Karte.** Nach 300 Durchläufen
-meldet KOS 9.131.240 Bytes reservierten Heap, davon 8.833.944 Bytes belegt.
-Mit 6.543.152 Bytes für Code, Daten und BSS bleiben rechnerisch höchstens
-1.102.824 Bytes außerhalb dieser Bereiche. Davon gehen unter anderem
+meldet KOS 9.035.292 Bytes reservierten Heap, davon 8.834.060 Bytes belegt.
+Mit 6.568.360 Bytes für Code, Daten und BSS bleiben rechnerisch höchstens
+1.173.564 Bytes außerhalb dieser Bereiche. Davon gehen unter anderem
 Ladeadresse, Ausrichtung und Kernel-Stack ab. Für die unten vorgesehenen
 Kartendaten müssen daher weitere Speicherbereiche verkleinert werden.
+
+Das Menü liest die GUI in 4-KiB-Blöcken und behält nur neun Einträge.
+Für TGA-Dateien nutzt es einen Zeilenpuffer von 4 KiB und 2 KiB für
+die ARGB4444-Konvertierung. Die vier Texturen benötigen zusammen
+1.376.256 Bytes VRAM. Die Demo läuft damit ohne den vollständigen
+Desktop-Fensterbaum. Auf echter Hardware steht der Test noch aus.
 
 Die Tabelle zeigt das Zielbudget für den späteren Kartenbetrieb.
 

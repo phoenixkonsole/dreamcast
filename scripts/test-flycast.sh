@@ -6,7 +6,7 @@ demo=false
 seconds=30
 if [[ ${1:-} == --demo ]]; then
     demo=true
-    seconds=120
+    seconds=180
     shift
     : "${1:?Supply the path to your local demo disc image}"
 fi
@@ -38,11 +38,12 @@ if [[ $demo == true ]]; then
         /\[DC\] script VM ready/ && stage==1 { stage=2 }
         /\[DC\] headless session \(demo\)/ && stage==2 { stage=3 }
         /\[DC\] engine initialized/ && stage==3 { stage=4 }
-        /\[DC\] first frame returned/ && stage==4 { stage=5 }
-        /\[DC\] 300 frames returned/ && stage==5 { stage=6 }
-        END { exit (failed || stage!=6) }
+        /\[DC\] PC menu ready/ && stage==4 { stage=5 }
+        /\[DC\] first frame returned/ && stage==5 { stage=6 }
+        /\[DC\] 300 frames returned/ && stage==6 { stage=7 }
+        END { exit (failed || stage!=7) }
     ' "$log" || { echo "Demo startup failed or incomplete. See $log" >&2; exit 1; }
-    echo "Demo completed 300 headless engine frames."
+    echo "Demo loaded the PC menu and completed 300 engine frames."
     exit 0
 fi
 awk '

@@ -51,6 +51,7 @@ Emulator (Flycast) prüfen lässt.
 - [ ] Speicher für das erste Kartensegment freigeben
 
 ## M2 – Erste Bilder
+- [x] PC-Demo-Menü mit PowerVR2 darstellen und per Maple bedienen (angepasste Untermenüs)
 - [ ] Konverter: `.proc` → Weltgeometrie pro Area (PVR-Strips), Texturen pro Area gruppiert
 - [ ] PVR-Backend: Weltgeometrie mit Diffuse-Texturen, Portal-Culling aus dem Frontend
 - [ ] Freie Kamera durch die erste Demo-Karte

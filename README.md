@@ -11,8 +11,30 @@ und sie läuft mit den **Originaldaten**: Vollversion oder Demo.
 > Demo-Lizenz dürfen aus der Demo erzeugte Daten nicht weitergegeben
 > werden. Fertige Disc-Images mit Spieldaten verteilt dieses Projekt daher nie.
 
-**Status:** Frühe Entwicklung, Meilenstein M1 (Engine-Start ohne Grafik). Noch nicht
+**Status:** Frühe Entwicklung, erstes PowerVR2-Menü in Flycast. Noch nicht
 spielbar. Siehe [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Hauptmenü auf der Dreamcast
+
+Der SH-4 liest die Positionen und Textschlüssel von sechs Schaltflächen und
+drei Schwierigkeitsgraden aus der PC-GUI. Getestet wurde die englische Demo
+mit `guis/demo_mainmenu.gui`. Die Dreamcast zeichnet die Oberfläche mit
+PowerVR2 neu. Abstände und Texte stammen aus der GUI, die Schrift und die
+Untermenüs sind für die Konsole angepasst. Die PC-GUI-Skripte, Videos und
+Übergänge werden dabei nicht ausgeführt.
+
+| Eingabe | Funktion |
+|---|---|
+| Steuerkreuz links/rechts | Eintrag im Hauptmenü wechseln |
+| Steuerkreuz oben/unten | Reihe oder Einstellung wählen |
+| A | Öffnen, bestätigen oder Einstellung ändern |
+| B | Zurück zum Hauptmenü |
+
+Unter **Options** lassen sich Akzentfarbe und Marsrotation ändern.
+**New Game** setzt den Schwierigkeitsgrad, kann aber noch keine Karte laden.
+**Load Game** und **Multiplayer** zeigen Hinweise. **Credits** zeigt eine
+Kurzfassung und **Exit Game** fragt vor dem Beenden nach. Falls das Layout
+oder eine Textur fehlt, öffnet sich ein einfaches technisches Testmenü.
 
 ## Aufbau
 
@@ -57,7 +79,7 @@ die fehlende Datei `default.cfg` meldet. Das Zeitlimit beträgt standardmäßig
 Für den Sitzungstest muss ein lokales, bootfähiges Disc-Image den aktuellen
 SH-4-Build als `1ST_READ.BIN` und die eigene `demo/demo00.pk4` enthalten.
 Ein früher erstelltes Image wird durch `make` nicht aktualisiert.
-Das Zeitlimit für diesen Test beträgt standardmäßig 120 Sekunden.
+Das Zeitlimit für diesen Test beträgt standardmäßig 180 Sekunden.
 
 ```sh
 FLYCAST=/pfad/zu/flycast scripts/test-flycast.sh --demo /pfad/zur/test.gdi
@@ -71,18 +93,19 @@ aus der Disc nachgeladen. Das kann zusätzliche Lesezugriffe verursachen.
 
 | Messpunkt | Belegter Heap in Bytes |
 |---|---:|
-| Erste Definitionen geladen | 3.449.408 |
-| Vor dem Start der Skript-VM | 5.124.088 |
-| Skripte kompiliert | 8.134.768 |
-| Spiellogik geladen | 8.794.312 |
-| Nach dem ersten Schleifendurchlauf | 8.833.944 |
-| Nach 300 Schleifendurchläufen | 8.833.944 |
+| Erste Definitionen geladen | 3.449.460 |
+| Vor dem Start der Skript-VM | 5.124.148 |
+| Skripte kompiliert | 8.134.852 |
+| Spiellogik geladen | 8.794.396 |
+| Nach dem ersten Schleifendurchlauf | 8.834.060 |
+| Nach 300 Schleifendurchläufen | 8.834.060 |
 
-Der SH-4-Linker meldet 6.543.152 Bytes für Code, Daten und BSS.
-Der aktuelle Dreamcast-Build startet die Sitzung ohne grafische Menüs.
-Die Demo enthält `guis/demo_mainmenu.gui` anstelle des Vollversionsmenüs.
-Der Test prüft die Engine-Schleife ohne geladene Karte, Bild- oder Tonausgabe.
-Die Zahl der Durchläufe ist keine Bildratenmessung.
+Der SH-4-Linker meldet 6.568.360 Bytes für Code, Daten und BSS.
+Nach dem Laden der vier Menütexturen meldet PowerVR2 4.413.032 freie
+VRAM-Bytes. Der Test verlangt `[DC] PC menu ready` und 300 Durchläufe.
+Die ältere Meldung `headless session` bezieht sich auf den Engine-Teil ohne
+OpenGL. Die separate PowerVR-Ausgabe startet danach. Der Test lädt keine
+Karte und prüft keinen Ton.
 
 Den Blockspeicher kann man unabhängig von KOS auf dem Host testen.
 
