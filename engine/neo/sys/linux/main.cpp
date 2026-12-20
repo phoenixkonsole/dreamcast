@@ -438,7 +438,11 @@ void DC_HeapStats(const char *stage) {
 }
 #endif
 
+#ifdef ID_DREAMCAST_PORT
+int DC_EngineMain(int argc, char **argv) {
+#else
 int main(int argc, char **argv) {
+#endif
 #ifdef ID_DREAMCAST_PORT
 	// KOS mounts read-only discs at /cd and a volatile RAM disk at /ram.
 	D3_snprintfC99(save_path, sizeof(save_path), "/ram");

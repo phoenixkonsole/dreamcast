@@ -91,3 +91,10 @@ clean:
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
 .PHONY: all idlib clean
+
+# Flycast 2.7 rejects ELF files over 16 MiB, including debug symbols.
+.PHONY: flycast
+flycast: $(BUILD)/doom3-flycast.elf
+
+$(BUILD)/doom3-flycast.elf: $(BUILD)/doom3.elf
+	sh-elf-strip -o $@ $<

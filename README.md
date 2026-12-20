@@ -40,6 +40,24 @@ aus. „in use bytes“ erfasst die aktiven Heap-Belegungen. Statische Daten
 und Stack sind darin nicht enthalten. Die letzte erreichte Markierung
 grenzt Startfehler ein. Die Ausgabe ist noch keine interaktive Konsole.
 
+### Flycast 2.7 unter Linux
+
+Flycast akzeptiert ELF-Dateien bis 16 MiB. Das Ziel `flycast` erzeugt eine
+Kopie ohne Debugsymbole. Die Originaldatei bleibt für die Fehlersuche erhalten.
+
+```sh
+make -C dc flycast
+FLYCAST=/pfad/zu/flycast scripts/test-flycast.sh
+```
+
+Der Test startet ohne Disc und prüft, ob die Engine nach der Systeminitialisierung
+die fehlende Datei `default.cfg` meldet. Das Zeitlimit beträgt standardmäßig
+30 Sekunden und lässt sich mit `FLYCAST_TIMEOUT` anpassen.
+
+Ein separater Test mit lokaler Demo-Disc erreichte `[DC] declarations ready`
+mit 5.678.072 belegten Heap-Bytes. Nach der automatischen Auswahl der niedrigen
+Grafikqualität erschien bis zum Testende nach 90 Sekunden keine weitere Meldung.
+
 ## Konverter benutzen
 
 Voraussetzungen: Python 3.10+, `numpy`, `Pillow` und `pvrtex` aus KallistiOS
