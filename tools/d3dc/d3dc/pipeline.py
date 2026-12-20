@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
 
 from . import images, pvr
 from .materials import Material, parse_materials
@@ -66,17 +67,58 @@ def _out_name(image_expr) -> str:
     return "prog/" + images.compressed_name(s)[4:-4].lower().replace(" ", "_") + ".dt"
 
 
+# images the engine generates itself (renderer/Image_init.cpp), never files
+BUILTIN_IMAGES = {
+    "_default", "_white", "_black", "_borderclamp", "_flat", "_ambient",
+    "_speculartable", "_specular2dtable", "_ramp", "_alpharamp", "_alphanotch",
+    "_fog", "_fogenter", "_normalcubemap", "_nofalloff", "_quadratic",
+    "_cinematic", "_scratch", "_scratch2", "_accum", "_scratchcubemap",
+    "_currentrender", "_currentdepth",
+}
+
+
+def is_builtin(expr) -> bool:
+    return all(n.lower() in BUILTIN_IMAGES for n in expr.leaf_images())
+
+
+_worker_vfs: GameVFS | None = None
+
+
+def _worker_init(gamedir: str):
+    global _worker_vfs
+    _worker_vfs = GameVFS(gamedir)
+
+
+def _convert_one(args):
+    out, expr, kind, outdir, policy = args
+    try:
+        img = images.evaluate_with_precompressed(_worker_vfs, expr)
+    except images.MissingImage as ex:
+        return out, "missing", str(ex)
+    try:
+        info = pvr.encode(img, os.path.join(outdir, "textures", out), kind, policy)
+    except Exception as ex:  # keep going, report at the end
+        return out, "failed", str(ex)
+    info["kind"] = kind
+    info["source"] = str(expr)
+    return out, "ok", info
+
+
 def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
                      only: str | None = None, limit: int | None = None,
-                     log=print) -> dict:
+                     log=print, jobs_n: int | None = None) -> dict:
     """Convert every image referenced by a material."""
     mats = load_materials(vfs)
     jobs: dict[str, tuple] = {}
+    builtin: set[str] = set()
     for m in mats.values():
         if only and not m.name.lower().startswith(only.lower()):
             continue
         for st in m.stages:
             if st.image is None:
+                continue
+            if is_builtin(st.image):
+                builtin.add(str(st.image))
                 continue
             kind = {"diffusemap": "diffuse", "bumpmap": "bump",
                     "specularmap": "specular"}.get(st.blend, "diffuse")
@@ -85,26 +127,22 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
             if m.is_light or m.name.lower().startswith("lights/"):
                 kind = "light"
             jobs.setdefault(_out_name(st.image), (st.image, kind))
-    manifest: dict = {"textures": {}, "missing": [], "failed": {}}
+    manifest: dict = {"textures": {}, "missing": [], "failed": {},
+                      "builtin": sorted(builtin)}
     totals = defaultdict(int)
-    for n, (out, (expr, kind)) in enumerate(sorted(jobs.items())):
-        if limit is not None and n >= limit:
-            break
-        try:
-            img = images.evaluate_with_precompressed(vfs, expr)
-        except images.MissingImage as ex:
-            manifest["missing"].append(str(ex))
-            continue
-        try:
-            info = pvr.encode(img, os.path.join(outdir, "textures", out), kind, policy)
-        except Exception as ex:  # keep going, report at the end
-            manifest["failed"][out] = str(ex)
-            continue
-        info["kind"] = kind
-        info["source"] = str(expr)
-        manifest["textures"][out] = info
-        totals[kind] += info["bytes"]
-        log(f"  {out}  {info['w']}x{info['h']} {info['format']} {info['bytes']} B")
+    work = [(out, expr, kind, outdir, policy)
+            for out, (expr, kind) in sorted(jobs.items())][:limit]
+    with ProcessPoolExecutor(max_workers=jobs_n or os.cpu_count(),
+                             initializer=_worker_init, initargs=(vfs.gamedir,)) as ex:
+        for out, status, payload in ex.map(_convert_one, work, chunksize=8):
+            if status == "missing":
+                manifest["missing"].append(payload)
+            elif status == "failed":
+                manifest["failed"][out] = payload
+            else:
+                manifest["textures"][out] = payload
+                totals[payload["kind"]] += payload["bytes"]
+                log(f"  {out}  {payload['w']}x{payload['h']} {payload['format']} {payload['bytes']} B")
     manifest["totals"] = dict(totals)
     manifest["materials"] = len(mats)
     os.makedirs(outdir, exist_ok=True)

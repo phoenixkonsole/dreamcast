@@ -155,5 +155,39 @@ class PipelineTests(unittest.TestCase):
             self.assertTrue(os.path.getsize(os.path.join(out, "textures", name)) > 0)
 
 
+
+PROC = b"""mapProcFile003
+// synthetic test map
+model { /* name = */ "_area0" /* numSurfaces = */ 1
+/* surface 0 */ { "textures/test/wall" /* numVerts = */ 3 /* numIndexes = */ 3
+( 0 0 0 0 0 0 0 1 ) ( 64 0 0 1 0 0 0 1 ) ( 0 64 0 0 1 0 0 1 )
+0 1 2
+}
+}
+model { "_area1" 0 }
+interAreaPortals { /* numAreas = */ 2 /* numIAP = */ 1
+/* iap 0 */ 4 0 1 ( 32 0 0 ) ( 32 64 0 ) ( 32 64 64 ) ( 32 0 64 )
+}
+nodes { 1
+/* node 0 */ ( 1 0 0 -32 ) -1 -2
+}
+"""
+
+
+class ProcTests(unittest.TestCase):
+    def test_parse_proc(self):
+        from d3dc import proc
+        p = proc.parse_proc(PROC)
+        self.assertEqual([m.name for m in p.areas()], ["_area0", "_area1"])
+        a0 = p.areas()[0]
+        self.assertEqual((a0.num_verts, a0.num_tris), (3, 1))
+        self.assertEqual(a0.surfaces[0].verts[1, 0], 64.0)
+        self.assertEqual(p.portals[0].areas, (0, 1))
+        self.assertEqual(p.portals[0].points.shape, (4, 3))
+        self.assertEqual((p.num_areas, p.num_nodes), (2, 1))
+        st = proc.area_stats(p)
+        self.assertEqual(st[0]["portals"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

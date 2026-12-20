@@ -7,7 +7,9 @@ und sie läuft mit den **Originaldaten**: Vollversion oder Demo.
 
 > **Keine Spieldaten enthalten.** Du brauchst deine eigene Kopie von Doom 3
 > (Ordner `base/`) oder die frei erhältliche Demo (Ordner `demo/`). Der
-> Konverter wandelt sie auf deinem PC in das Dreamcast-Format um.
+> Konverter wandelt sie auf deinem PC in das Dreamcast-Format um. Laut
+> Demo-Lizenz dürfen aus der Demo erzeugte Daten nicht weitergegeben
+> werden. Fertige Disc-Images mit Spieldaten verteilt dieses Projekt daher nie.
 
 **Status:** Frühe Entwicklung, Meilenstein M0 (Fundament). Noch nicht
 spielbar. Siehe [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -32,6 +34,7 @@ export KOS_BASE=/pfad/zu/kallistios
 python3 tools/d3dc/convert.py scan      "/Spiele/Doom 3/base"
 python3 tools/d3dc/convert.py materials "/Spiele/Doom 3/base"
 python3 tools/d3dc/convert.py textures  "/Spiele/Doom 3/base" out/
+python3 tools/d3dc/convert.py maps      "/Spiele/Doom 3/base" --textures out/
 ```
 
 Tests (laufen ohne Spieldaten):

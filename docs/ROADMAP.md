@@ -11,6 +11,11 @@ Emulator (Flycast) prüfen lässt.
 - [x] Konverter: PVR-VQ-Texturen und Normal-Maps im PVR-Bump-Format
 - [x] Tests mit synthetischen Daten
 
+## M0.5 – Test mit echten Daten ✅
+- [x] Offizielle Doom-3-Demo (Linux v1.1.1286, SHA256 geprüft) als Testdatensatz
+- [x] Alle 6.284 Materialien geparst, 2.935 Texturen ohne Fehler konvertiert (25 MB)
+- [x] `.proc`-Parser: Areas, Portale, Geometrie- und Texturbedarf pro Area gemessen
+
 ## M1 – Die Engine läuft auf dem SH-4 (headless)
 - [x] `idlib` für SH-4 kompilieren: `make -C dc` erzeugt `build/dc/libidlib.a`
   (Code: 727 KB mit `-O2`, 535 KB mit `-Os` → Mischung: `-O2` nur für Mathe/Geometrie)

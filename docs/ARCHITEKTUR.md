@@ -68,6 +68,29 @@ Texturen mit 256² auf einmal.
 **Sound-RAM (2 MB):** ADPCM-Samples für Effekte, Musik und Sprache werden von
 der Disc gestreamt.
 
+## 3a. Messwerte aus der Doom-3-Demo
+
+Gemessen mit `tools/d3dc` an der offiziellen Linux-Demo (v1.1.1286,
+`demo00.pk4`, 1,07 GB entpackt, 3 Karten):
+
+| Messung | Ergebnis |
+|---|---|
+| Materialien | 6.284 (die Demo enthält die Definitionen der Vollversion) |
+| Davon tatsächlich vorhandene Bilder | 2.935, alle ohne Fehler konvertiert |
+| Texturen gesamt, PVR VQ | 25 MB (Diffuse 18,8 / Bump 4,7 / Specular 1,3), Quelle ~670 MB |
+| Weltgeometrie einer ganzen Karte im DC-Format | 1,5–2,7 MB (49k–97k Dreiecke) |
+| Größte einzelne Area | 8.848 Dreiecke, 0,3 MB |
+| Texturen einer Area **plus Portal-Nachbarn** | max. 3,1 MB, Median 1,4–1,7 MB |
+
+Folgerungen:
+* **Die Texturen passen:** Selbst die schlimmste Area samt Nachbarn braucht
+  nur 3,1 MB, das Budget liegt bei ~5,5 MB VRAM. Streaming pro Area reicht,
+  die Auflösung 256²/128² kann bleiben.
+* **Die Render-Geometrie ist kein Problem:** Eine ganze Karte passt in
+  2,7 MB. Ob segmentiert werden muss, entscheiden Kollision (`.cm`,
+  37,6 MB Text für 42 Dateien), AAS und die Entities. Das wird als
+  Nächstes gemessen.
+
 ## 4. Kartensegmentierung (wichtigster Kompromiss)
 
 Selbst die Xbox-Version (64 MB) musste die Karten teilen. Bei 16 MB zerlegt
