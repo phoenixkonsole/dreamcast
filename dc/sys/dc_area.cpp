@@ -144,10 +144,12 @@ void emit(VertexBatch &batch, const Corner &v, unsigned color, bool end) {
     vert.v=v.v;
     unsigned lit=0xff000000;
     for (int shift=0;shift<=16;shift+=8) {
-        float channel=((color>>shift)&255)*v.light;
+        // SH-4 converts signed integers directly. Both values fit in 0..255.
+        int component=int((color>>shift)&255);
+        float channel=component*v.light;
         // Light is finite and nonnegative. Avoid a libm call per channel on SH-4.
         float capped=dcReferenceGeometry ? fminf(channel,255) : (channel>255 ? 255 : channel);
-        lit |= unsigned(capped) << shift;
+        lit |= unsigned(int(capped)) << shift;
     }
     vert.argb = lit;
     if (batch.used==VertexBatch::capacity) batch.flush();
@@ -286,13 +288,17 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
             Point v = mesh[i].p[j];
             float x=v.x-eye.x, y=v.y-eye.y, z=v.z-eye.z, depth=x*c+y*s;
             // Project onto the dominant plane. Emissive strips sample a bright texel.
+            if (luminous) {
+                buf[0][j]={x*s-y*c,z*cp-depth*sp,depth*cp+z*sp,0.25f,0.25f,1.3f};
+                continue;
+            }
             float u=(flags&UseYForU ? v.y : v.x)/64;
             float t=(flags&UseYForV ? v.y : v.z)/64;
             float dx=v.x-(second ? 240 : 320), dz=v.z-80;
             float light=0.46f + 1.35f/(1+(dx*dx+v.y*v.y+dz*dz)/24000)
                          + 1.3f/(1+(x*x+y*y+z*z)/30000);
             buf[0][j] = {x*s-y*c,z*cp-depth*sp,depth*cp+z*sp,
-                         luminous ? 0.25f : u,luminous ? 0.25f : t,luminous ? 1.3f : light};
+                         u,t,light};
         }
         unsigned masks[3];
         if (first) {

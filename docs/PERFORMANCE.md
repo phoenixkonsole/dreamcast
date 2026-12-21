@@ -147,3 +147,25 @@ zu, `data` und `bss` bleiben gleich. Die beiden Vertex-Prüfsummen bleiben
 für 600 Kameraansichten bytegleiche Ausgaben. Separate Tests mit 15, 16,
 17, 31, 32, 33 und 2.400 zusammenhängenden Dreiecken prüften den Übergang
 über die Puffergrenzen gegen die Einzelberechnung.
+
+## Beleuchtung und Farbumwandlung auf dem SH-4
+
+Selbstleuchtende Flächen verwenden direkt ihre konstanten UV- und
+Lichtwerte. Die RGB-Umwandlung nutzt vor der Multiplikation und nach
+der Begrenzung auf 255 vorzeichenbehaftete Ganzzahlen. Für das Packen
+der Farbkanäle wird wieder in einen vorzeichenlosen Wert umgewandelt.
+
+Vergleich des Modus `fast` in Flycast mit jeweils 180 Messbildern pro Raum.
+Alle Zeiten beziehen sich auf die Renderbefehle in Millisekunden.
+
+| Raum | fe53b51 | Lichtpuffer (Versuch) | Direkte Umwandlung und Leuchtflächen | Ersparnis gegenüber fe53b51 |
+|---|---:|---:|---:|---:|
+| Halle | 2,635 | 2,617 | 2,506 | 4,9 % |
+| Frachtbucht | 2,389 | 2,374 | 2,273 | 4,9 % |
+
+Der Versuch mit einem Lichtpuffer benötigte zusätzlich 3.936 bzw. 3.392
+Byte RAM. Die gewählte Variante kommt ohne diesen Puffer aus und reduziert
+`text` um 1.144 Byte. Die Vertex-Prüfsummen bleiben unverändert. Die
+Bildraten liegen bei 59,95 bzw. 59,85 FPS. Das P95 der gesamten Bildzeit
+bleibt in der Halle nahezu gleich (16,697 ms) und steigt in der Bucht
+von 16,698 auf 16,844 ms.
