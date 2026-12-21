@@ -331,3 +331,24 @@ Sie erfassen weder die Startzeit noch die Leistung auf echter Hardware.
 
 Im separaten Flycast-Bildvergleich mit 128×128 und Mipmaps wurden
 7.520 Byte angefordert. Das Modifier Volume verdunkelte 4.639 Pixel.
+
+### Raumabhängiger Texturcache
+
+Die fünf Räume der verzweigten Teststrecke haben jetzt jeweils ein eigenes
+eingefärbtes 256×256-VQ-Panel mit Mipmaps. Der Cache belegte maximal
+95.616 von 98.304 Byte. Zusammen mit der separaten Ersatztextur von
+23.904 Byte ergibt das 119.520 Byte angeforderten Texturspeicher ohne
+Allocator-Overhead. Auf der Route bis zur Abschlussmeldung erfasste der
+Prüfer acht abgeschlossene Ladevorgänge und vier Verdrängungen.
+
+| Flycast, 645 Frames | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Gemeinsames Panel | 59,79 | 16,862 | 20,791 |
+| Fünf Raumtexturen plus gemeinsames Panel | 59,78 | 18,607 | 35,295 |
+
+Die 39 Bilder mit Lesezugriffen umfassen Geometrie und Texturen. Das
+langsamste Bild (380) fiel in diese Gruppe. Ohne Lesezugriffe lag das
+Maximum bei 20,642 ms. Die Begrenzung auf 4 KiB Upload pro Bild begrenzt
+die Dauer synchroner Dateizugriffe und der PVR-Wartezeit nicht. Die
+Messung gilt für den Viewer in Flycast mit Software-Rendering. Die
+Latenz eines echten GD-ROM-Laufwerks wurde nicht gemessen.

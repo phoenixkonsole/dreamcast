@@ -1,5 +1,6 @@
 """Build the viewer's optional RGB565 VQ panel using KOS pvrtex."""
 import argparse
+from pathlib import Path
 import numpy as np
 from d3dc.pvr import encode, TexturePolicy
 
@@ -22,8 +23,16 @@ if __name__ == "__main__":
     parser.add_argument("output")
     parser.add_argument("--size", type=int, choices=(64, 128, 256, 512), default=64)
     parser.add_argument("--mipmaps", action="store_true")
+    parser.add_argument("--room-panels", type=int, choices=range(1, 17),
+                        help="also create this many tinted rNN.dt panels beside the output")
     args = parser.parse_args()
     scale = args.size // 64
     pixels = panel().repeat(scale, axis=0).repeat(scale, axis=1)
     print(encode(pixels, args.output, "diffuse", TexturePolicy(max_diffuse=args.size),
                  mipmaps=args.mipmaps))
+    for room in range(args.room_panels or 0):
+        tinted = pixels.copy()
+        tinted[:, :, room % 3] = tinted[:, :, room % 3] * (5 + room // 3) // 11
+        path = Path(args.output).with_name(f"r{room:02d}.dt")
+        print(encode(tinted, str(path), "diffuse", TexturePolicy(max_diffuse=args.size),
+                     mipmaps=args.mipmaps))
