@@ -1,5 +1,6 @@
 // One offline-converted portal area. Coordinates are relative to the camera spawn.
 #include "dc_area.h"
+#include "dc_visibility.h"
 #include "dc_bench.h"
 #include "dc_route.h"
 #include <kos/timer.h>
@@ -13,7 +14,9 @@
 #include <new>
 
 namespace {
-struct Point { float x,y,z; };
+using visibility::Point;
+constexpr unsigned maxFaces=2400, groupSize=8;
+visibility::Bounds bounds[(maxFaces+groupSize-1)/groupSize];
 struct Triangle { Point p[3]; uint32_t color; };
 static_assert(sizeof(Triangle)==40, "Unexpected SH-4 layout");
 // The opaque renderer uses only RGB. Store per-face metadata in the high byte.
@@ -29,8 +32,11 @@ unsigned projection(const Point *p, unsigned color) {
 void prepareFaces(Triangle *faces, unsigned size) {
     for (unsigned i=0;i<size;++i) {
         Triangle &face=faces[i];
+        auto &box=bounds[i/groupSize];
+        if (i%groupSize==0) box={face.p[0],face.p[0]};
+        for (auto v:face.p) box.include(v);
         unsigned flags=projection(face.p,face.color);
-        if (i && (faces[i-1].color&(UseYForU|UseYForV|Glow))==flags &&
+        if (i%groupSize && (faces[i-1].color&(UseYForU|UseYForV|Glow))==flags &&
             !memcmp(&faces[i-1].p[0],&face.p[0],sizeof(Point)) &&
             !memcmp(&faces[i-1].p[2],&face.p[1],sizeof(Point)))
         {
@@ -171,7 +177,7 @@ static bool loadArea(bool next, bool initial=false) {
     bool testRoom = tagged && !memcmp(tag,next ? "DCB1" : "DCH1",4);
     bool ok = tagged && (testRoom || !memcmp(tag,"DCA1",4))
         && (initial || testRoom==mission)
-        && fread(&size,4,1,f)==1 && size>0 && size<=2400;
+        && fread(&size,4,1,f)==1 && size>0 && size<=maxFaces;
     Triangle *candidate = ok ? new(std::nothrow) Triangle[size] : nullptr;
     ok = candidate && fread(candidate,sizeof(Triangle),size,f)==size && fgetc(f)==EOF;
     fclose(f);
@@ -273,7 +279,14 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     unsigned savedMasks[2]={};
     unsigned submitted = 0;
     bool previousIntact=false;
+    unsigned skipped=0;
     for (unsigned i=0;i<count && submitted<3600;++i) {
+        if (i%groupSize==0 && !dcReferenceGeometry &&
+            bounds[i/groupSize].outside(eye,c,s,cp,sp)) {
+            skipped+=count-i<groupSize ? count-i : groupSize;
+            i+=groupSize-1;
+            continue;
+        }
         Corner buf[2][8];
         const Point *p=mesh[i].p;
         unsigned flags=dcReferenceGeometry ? projection(p,mesh[i].color) : mesh[i].color;
@@ -352,6 +365,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     batch.flush();
     if (report) {
         printf("[DC] area submitted: %u triangles\n",submitted);
+        printf("[DC] area culled: %u of %u triangles before transform\n",skipped,unsigned(count));
         report = false;
     }
 }

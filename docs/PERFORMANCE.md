@@ -169,3 +169,41 @@ Byte RAM. Die gewählte Variante kommt ohne diesen Puffer aus und reduziert
 Bildraten liegen bei 59,95 bzw. 59,85 FPS. Das P95 der gesamten Bildzeit
 bleibt in der Halle nahezu gleich (16,697 ms) und steigt in der Bucht
 von 16,698 auf 16,844 ms.
+
+## Sichtfeldprüfung für Dreiecksgruppen
+
+Beim Laden erhält jede Gruppe aus bis zu acht aufeinanderfolgenden
+Dreiecken einen achsenparallelen Begrenzungsquader. Nur wenn der ganze
+Quader außerhalb einer gemeinsamen Sichtfeldebene liegt, überspringt der
+Renderer die Gruppe. Die erste Fläche jeder Gruppe berechnet alle Eckpunkte
+selbst, damit sie keine Werte einer verworfenen Gruppe übernimmt. Die
+Reihenfolge der Dreiecke und das Dateiformat bleiben erhalten.
+
+Die 300 Quader belegen zusammen 7.200 Byte statischen RAM. Der Code wächst
+um 996 Byte. Das Limit von 2.400 Dreiecken pro Raum bleibt bestehen.
+Die Wirkung hängt davon ab, wie nah aufeinanderfolgende Flächen räumlich
+beieinanderliegen. Verdeckung durch Wände wird nicht geprüft.
+
+Vergleich mit 62b1352 im Modus `fast` am festen Startpunkt in Flycast.
+Je Raum und Build wurden 180 Bilder gemessen.
+
+| Raum | Vor Transformation verworfen | Renderbefehle vorher ms | jetzt ms | FPS jetzt | P95 Bild ms |
+|---|---:|---:|---:|---:|---:|
+| Halle | 96 von 624 | 2,506 | 2,437 | 59,95 | 16,699 |
+| Frachtbucht | 80 von 484 | 2,273 | 2,215 | 59,75 | 16,698 |
+
+Die Vertex-Prüfsummen bleiben 1a9e427f und 69cb468f. Ein separater
+Host-Vergleich mit je 200 wechselnden Kamerapositionen pro Raum und 200
+weiteren Ansichten eines synthetischen Testmodells lieferte bytegleiche
+Ausgaben. In den beiden Räumen entfielen dabei 60.736 von 124.800 bzw.
+42.900 von 96.800 Dreiecken vor der Transformation. Diese Anteile sind
+keine Zeitmessungen.
+
+Der Host-Test prüft die Sichtfeldgrenzen und 50.000 zufällige Quader.
+Für jeden abgewiesenen Quader müssen alle acht Ecken außerhalb derselben
+Ebene liegen.
+
+```sh
+c++ -std=c++11 -O3 dc/tests/visibility.cpp -o /tmp/dc-visibility
+/tmp/dc-visibility
+```
