@@ -207,3 +207,20 @@ Ebene liegen.
 c++ -std=c++11 -O3 dc/tests/visibility.cpp -o /tmp/dc-visibility
 /tmp/dc-visibility
 ```
+
+## Bewegte Kamera mit Kollision in fünf Portalräumen
+
+Der eigenständige Viewer in Flycast durchläuft beide Wege des DCP2-Tests
+jeweils hin und zurück. Nach zehn Aufwärmbildern misst die KOS-Uhr 645
+Bildintervalle inklusive Kollision, Streaming und Wartezeiten. Die Messung
+beginnt nach dem Start des Viewers und umfasst alle zwölf Raumwechsel.
+
+| Bilder | Zeit gesamt | FPS | Mittel ms | P95 ms | Maximum ms |
+|---:|---:|---:|---:|---:|---:|
+| 645 | 10,837434 s | 59,52 | 16,802 | 18,834 | 52,644 |
+
+Die längste Bildzeit übersteigt drei Intervalle bei 60 Hz. Die Messung
+trennt die Ursachen dieser Verzögerung nicht auf. Die Werte gelten für
+die fünf selbst erstellten Räume im Emulator. Die früheren Messungen am
+festen Startpunkt im Hauptprogramm sind damit nicht direkt vergleichbar.
+Zum Wiederholen die [Viewer-Anleitung](../dc/viewer/README.md) verwenden.
