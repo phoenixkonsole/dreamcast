@@ -5,19 +5,26 @@ import struct
 import numpy as np
 from area import encode_model
 from d3dc.proc import parse_proc
+from d3dc.stripify import order_faces, cache_order
 
 
-def pack_indexed(blob):
+def pack_indexed(blob, strips=False):
     """Quantize on the world grid before choosing each room's local base."""
     vertices = {}
     faces = bytearray()
+    quantized = []
     for face in struct.iter_unpack("<9fI", blob[8:]):
         points = [tuple(round(x * 16) for x in face[j:j+3]) for j in (0, 3, 6)]
         a, b, c = np.asarray(points, dtype=np.int64)
         if not np.any(np.cross(b - a, c - a)):
             raise ValueError("Degenerate triangle on 1/16-unit grid")
+        quantized.append((points, face[-1]))
+    if strips:
+        quantized = list(order_faces(quantized))
+        vertices = {p: i for i, p in enumerate(cache_order(quantized))}
+    for points, color in quantized:
         ids = [vertices.setdefault(p, len(vertices)) for p in points]
-        faces.extend(struct.pack("<3HI", *ids, face[-1]))
+        faces.extend(struct.pack("<3HI", *ids, color))
     base = tuple(map(min, zip(*vertices)))
     result = bytearray(struct.pack("<4sII3i", b"DCA2", len(faces)//10, len(vertices), *base))
     for point in vertices:
@@ -28,7 +35,7 @@ def pack_indexed(blob):
     return result + faces
 
 
-def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False):
+def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False):
     world = parse_proc(data)
     models = world.areas()
     n = len(models)
@@ -55,8 +62,8 @@ def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False):
         doors.extend(struct.pack("<5fI", x, y0, y1, z0, z1, int(i in closed)))
         last = float(x)+16
     blobs = [encode_model(rooms[f"_area{i}"], origin) for i in range(n)]
-    if indexed:
-        blobs = [pack_indexed(blob) for blob in blobs]
+    if indexed or strips:
+        blobs = [pack_indexed(blob, strips) for blob in blobs]
     directory.mkdir(parents=True, exist_ok=False)
     for i, blob in enumerate(blobs):
         (directory / f"r{i:02}.bin").write_bytes(blob)
@@ -94,7 +101,7 @@ def corridor():
             + " ".join(links) + " }").encode()
 
 
-def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False):
+def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False):
     """DCP2 uses the portal's first area on the lower-X side."""
     world = parse_proc(data)
     rooms = {m.name: m for m in world.areas()}
@@ -133,8 +140,8 @@ def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False):
         if (i, "exit") in planes and planes[i, "exit"][0][0] <= planes[i, "entry"][0][0]+16:
             raise ValueError("Exit must be more than 16 units beyond entry")
     blobs = [encode_model(rooms[f"_area{i}"], origin) for i in range(n)]
-    if indexed:
-        blobs = [pack_indexed(blob) for blob in blobs]
+    if indexed or strips:
+        blobs = [pack_indexed(blob, strips) for blob in blobs]
     directory.mkdir(parents=True, exist_ok=False)
     for i, blob in enumerate(blobs):
         (directory / f"r{i:02}.bin").write_bytes(blob)
@@ -197,6 +204,7 @@ if __name__ == "__main__":
     parser.add_argument("--stairs", action="store_true", help="add steps to the green test passage")
     parser.add_argument("--graph", action="store_true", help="DCP2 directed branch graph")
     parser.add_argument("--indexed", action="store_true", help="DCA2 rooms on a shared 1/16-unit grid")
+    parser.add_argument("--strips", action="store_true", help="order DCA2 triangles for strips (implies --indexed)")
     parser.add_argument("--origin", nargs=3, type=float, default=(0,0,0))
     parser.add_argument("--closed", type=int, action="append", default=[])
     parser.add_argument("directory", type=Path)
@@ -205,4 +213,4 @@ if __name__ == "__main__":
         parser.error("--stairs requires --test-fork")
     data = args.proc.read_bytes() if args.proc else fork(args.stairs) if args.test_fork else corridor()
     writer = export_graph if args.graph or args.test_fork else export
-    writer(data, args.directory, args.origin, args.closed, args.indexed)
+    writer(data, args.directory, args.origin, args.closed, args.indexed, args.strips)

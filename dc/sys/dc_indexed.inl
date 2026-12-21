@@ -40,6 +40,19 @@ struct IndexedMesh {
         return {(base[0]+v.x)*(1.f/16),(base[1]+v.y)*(1.f/16),(base[2]+v.z)*(1.f/16)};
     }
 
+    // A strip starts with CAB, CBD. Further faces use the last edge
+    // of the strip, reversing it on odd triangles to preserve winding.
+    bool extendsStrip(unsigned i,unsigned length) const {
+        const auto &prev=triangles[i-1];
+        const auto &next=triangles[i];
+        // Ignore the per-face reuse bits, but require identical projection,
+        // emissive mode and RGB. Never trust a converter hint at a seam.
+        if ((prev.color()^next.color())&0x07ffffffu) return false;
+        return length&1
+            ? next.index[0]==prev.index[2] && next.index[1]==prev.index[1]
+            : next.index[0]==prev.index[0] && next.index[1]==prev.index[2];
+    }
+
     void decode(unsigned i,Triangle &out) const {
         const IndexedFace &t=triangles[i];
         for (int j=0;j<3;++j) out.p[j]=point(t.index[j]);

@@ -40,6 +40,26 @@ FILE *fopen(const char *,const char *) {
 }
 #include "../sys/dc_stream.inl"
 
+void testStripEdges() {
+    rooms::IndexedFace faces[]={{{2,0,1},1,2},{{2,1,3},1,2},
+                                {{2,3,4},1,2},{{4,3,5},1,2}};
+    rooms::IndexedMesh mesh;
+    mesh.triangles=faces;
+    assert(mesh.extendsStrip(2,2) && mesh.extendsStrip(3,3));
+    assert(!mesh.extendsStrip(3,2));
+    faces[2].hi|=0x1800; // Reuse and SameRGB are not material bits.
+    assert(mesh.extendsStrip(2,2));
+    faces[2].hi|=0x0100; // Different texture projection.
+    assert(!mesh.extendsStrip(2,2));
+    faces[2].hi=2;
+    faces[2].lo=3;
+    assert(!mesh.extendsStrip(2,2));
+    faces[2].lo=1;
+    faces[2].index[0]=3;
+    faces[2].index[1]=2;
+    assert(!mesh.extendsStrip(2,2));
+}
+
 void testIndexed() {
     using namespace rooms;
     for (unsigned fault=0;fault<=7;++fault) {
@@ -203,4 +223,4 @@ void run() {
     rooms::close();
 }
 }
-int main() { test::testIndexed(); test::run(); test::testMotion(); disc::stop(); }
+int main() { test::testStripEdges(); test::testIndexed(); test::run(); test::testMotion(); disc::stop(); }

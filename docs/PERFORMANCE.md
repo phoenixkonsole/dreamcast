@@ -531,3 +531,37 @@ Listen null Unterschiede. Beim Wechsel zu Strips änderten sich 8 von
 307.200 Pixeln um höchstens eine RGB565-Stufe je Farbkanal. Mit
 Modifier-Schatten wurden danach 4.636 Pixel dunkler. Die Übereinstimmung
 der Vertex-Attribute garantiert also keine pixelgleiche Rasterisierung.
+
+### Offline-Reihenfolge für längere Strips und den Vertex-Cache
+
+Der Konverter ordnet mit `--strips` die Dreiecke innerhalb der bestehenden
+Achtergruppen um. Er erhält die Orientierung, Farbe und Gruppenzugehörigkeit.
+Die fünf DCA2-Dateien bleiben zusammen 13.240 Byte groß. Der Renderer
+kann einen Strip bis zur Gruppengrenze auf acht Dreiecke verlängern.
+
+| SH-4-Prüflauf, 160 Ansichten | Bisherige Paare | Neue Reihenfolge |
+|---|---:|---:|
+| Vertices | 16.346 | 16.132 |
+| Vertex-Daten ohne Polygon-Header | 523.072 B | 516.224 B |
+| Kameratransformationen mit Cache | 13.886 | 13.513 |
+| Geometrieberechnung mit Kopie in RAM | 69,997 ms | 69,425 ms |
+
+Die 7.200 Dreiecke ergaben 2.185 Paare und 156 längere Strips mit
+bis zu sieben Dreiecken sowie einzelne Dreiecke. Gegenüber dem bisherigen
+Paarverfahren sank die Datenmenge um 1,3 %. Gegenüber der Einzelübertragung
+mit 691.200 Byte beträgt die Ersparnis 25,3 %. Die Nummerierung nach erster
+Verwendung allein ergab nach der Umordnung 13.924 Transformationen. Die
+Verteilung auf 64 Cache-Plätze senkte diesen Wert auf 13.513, rund 2,7 %
+unter dem Stand vor der Umordnung. Die Zeiten sind Einzelmessungen.
+
+| Flycast, 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard mit Paaren | 59,81 | 18,478 | 21,044 |
+| Standard mit neuer Reihenfolge | 59,81 | 18,474 | 20,998 |
+| Belastungstest mit Paaren | 59,81 | 18,699 | 23,272 |
+| Belastungstest mit neuer Reihenfolge | 59,81 | 18,700 | 23,277 |
+
+Die Bildrate blieb gleich. Der Dreiecksvergleich prüfte die neue
+Reihenfolge mit und ohne Strips. Beim statischen RGB565-Vergleich
+unterschieden sich acht von 307.200 Pixeln um höchstens eine Stufe
+pro Farbkanal. Der Modifier-Schatten verdunkelte 4.636 Pixel.
