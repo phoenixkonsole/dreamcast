@@ -3,6 +3,8 @@
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
 #include <cstdio>
+#include <kos/timer.h>
+#include <algorithm>
 #include "../sys/dc_area.h"
 #include "../sys/dc_bench.h"
 
@@ -10,6 +12,27 @@
 bool dcReferenceGeometry;
 bool dcCheckVertices;
 uint32_t dcVertexHash;
+
+// Include streaming and the wait for the previous frame. Only the scripted
+// fork run collects samples, after the initial ten frames.
+static void sample(unsigned frame) {
+    constexpr unsigned first=10, count=645;
+    static uint32_t times[count];
+    static uint32_t previous,total;
+    if (frame<first || frame>first+count) return;
+    uint32_t now=timer_us_gettime64();
+    if (frame>first) {
+        times[frame-first-1]=now-previous;
+        total+=now-previous;
+    }
+    previous=now;
+    if (frame==first+count) {
+        std::sort(times,times+count);
+        printf("[fork] n=%u total_us=%lu p95_us=%lu max_us=%lu\n",count,
+               (unsigned long)total,(unsigned long)times[(95*count+99)/100-1],
+               (unsigned long)times[count-1]);
+    }
+}
 
 int main() {
     if (pvr_init_defaults() < 0) return 1;
@@ -31,6 +54,7 @@ int main() {
         cont_state_t *state=pad ? static_cast<cont_state_t *>(maple_dev_status(pad)) : nullptr;
         unsigned buttons=state ? state->buttons : 0;
         if (branches) {
+            sample(frames);
             state=nullptr;
             buttons=0;
             if (frames>=10 && frames<29) buttons=CONT_DPAD_LEFT;

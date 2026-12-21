@@ -32,8 +32,16 @@ sh-elf-objcopy -O binary -R .stack build/dc/viewer.elf corridor/1ST_READ.BIN
 With a controller, press A to open the first door, then hold D-pad up to
 fly down the corridor. D-pad down takes you back. A toggles the nearest
 opening within 80 units when aligned with it. Start returns to the first
-room and retains door states. Movement is free flight with crossing checks
-at the door planes. There is no general wall or floor collision.
+room and retains door states. In DCP1 and DCP2 the camera moves in three axes with an
+8-unit half-width on each axis. The renderer reuses mesh group bounds
+to select candidate triangles. Swept box tests stop motion at walls,
+floors and ceilings while allowing sliding. Align the whole box inside
+an opening before crossing. Doors cannot close through the camera.
+
+All nondegenerate portal-room triangles act as two-sided solids, including
+decorations. Choose an unobstructed spawn point. The viewer has no gravity,
+stair stepping or separate collision materials. Standalone DCA1 areas
+retain free flight.
 
 For a reproducible viewer test, add an empty `walk.flag` file to that image.
 It overrides the controller, opens, closes and reopens the first door and
@@ -83,6 +91,17 @@ Door numbers follow the input portal order. Room zero is the start.
 Each room may have multiple disjoint rectangular openings on its entry
 and exit planes, separated by more than 16 units along X. Branches may
 rejoin. Arbitrarily rotated planes and cycles are unsupported.
+
+### Measuring the fork route
+
+Capture the serial output of the viewer with `fork.flag` present. Run
+`python3 scripts/check-fork.py /tmp/fork.log` to validate all twelve
+transitions, both door events and the timing record. The viewer records
+645 frame intervals starting at frame 10, including movement, collision,
+streaming and waiting for PowerVR. The clock measures emulated time.
+The 645 timestamps cost 2,580 bytes in the viewer only. Run the tests
+with `c++ -std=c++11 -O2 dc/tests/collision.cpp -o /tmp/collision && /tmp/collision`
+and the graph test below.
 
 ### Streaming and visibility budgets
 

@@ -1,5 +1,6 @@
 // Exercise the real traversal without a controller, drive or PowerVR.
 #include "../sys/dc_portal.h"
+#include "../sys/dc_collision.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -11,7 +12,13 @@ using visibility::Point;
 struct Triangle { Point p[3]; uint32_t color; };
 Point eye;
 constexpr unsigned maxFaces=2400, groupSize=8;
-void prepareFaces(Triangle *,unsigned,visibility::Bounds *) {}
+void prepareFaces(Triangle *faces,unsigned n,visibility::Bounds *bounds) {
+    for (unsigned i=0;i<n;++i) {
+        auto &b=bounds[i/groupSize];
+        if (i%groupSize==0) b={faces[i].p[0],faces[i].p[0]};
+        for (auto v:faces[i].p) b.include(v);
+    }
+}
 bool initPanels() { return true; }
 FILE *fopen(const char *,const char *) {
     FILE *f=tmpfile();
@@ -82,6 +89,24 @@ void run() {
     while (slot(0).file) assert(slot(0).step());
     settle();
     assert(viewCount==portal::resident && panel[portal::resident-1]);
+    // The camera is still partly inside the first opening when its
+    // next step would hit the second door, 17 units further along.
+    doors[1].x=65;
+    doors[1].closed=1;
+    eye={39,0,0};
+    moveAxis({51,0,0});
+    assert(current==1);
+    moveAxis({63,0,0});
+    assert(eye.x==51);
+    doors[1].closed=0;
+    moveAxis({63,0,0});
+    moveAxis({67,0,0});
+    assert(current==2);
+    // A lateral step cannot clip the frame while straddling a doorway.
+    moveAxis({67,25,0});
+    assert(eye.y==0);
+    moveAxis({67,24,0});
+    assert(eye.y==24);
     rooms::close();
 }
 }

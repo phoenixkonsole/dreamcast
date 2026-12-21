@@ -173,6 +173,46 @@ void traverse(float c,float s,float cp,float sp) {
     }
 }
 
+bool blocked(const Slot &r,const visibility::Bounds &box) {
+    for (unsigned i=0;i<r.size;i+=groupSize) {
+        if (!collision::overlaps(box,r.boxes[i/groupSize])) continue;
+        for (unsigned j=i;j<r.size && j<i+groupSize;++j)
+            if (collision::intersects(box,r.faces[j].p)) return true;
+    }
+    return false;
+}
+
+void moveAxis(Point to) {
+    if (eye.x==to.x && eye.y==to.y && eye.z==to.z) return;
+    auto box=collision::sweep(eye,to);
+    if (blocked(slots[current],box)) return;
+    int target=current;
+    bool atPlane=false,pass=false;
+    for (unsigned i=0;i<doorCount;++i) {
+        const auto link=links[i];
+        bool ahead=link.from==unsigned(current);
+        if (!ahead && link.to!=unsigned(current)) continue;
+        // A sweep through a short room can touch both planes. The opening
+        // behind us must not override a closed door in front.
+        if (ahead ? to.x<eye.x : to.x>eye.x) continue;
+        const auto &d=doors[i];
+        if (box.lo.x>=d.x || box.hi.x<=d.x) continue;
+        atPlane=true;
+        unsigned next=ahead ? link.to : link.from;
+        if (d.closed || !slots[next].ready() || box.lo.y<d.y0 || box.hi.y>d.y1 ||
+            box.lo.z<d.z0 || box.hi.z>d.z1 || blocked(slots[next],box)) continue;
+        pass=true;
+        if (to.x!=eye.x && (ahead ? to.x>=d.x : to.x<=d.x)) target=next;
+        break;
+    }
+    if (atPlane && !pass) return;
+    eye=to;
+    if (current!=target) {
+        current=target;
+        printf("[portal] entered room %d\n",current);
+    }
+}
+
 void update(Point to,bool use,float c,float s,float cp,float sp) {
     int nearest=-1;
     float distance=80;
@@ -181,28 +221,14 @@ void update(Point to,bool use,float c,float s,float cp,float sp) {
         float d=fabsf(doors[i].x-eye.x);
         if (d<distance && doors[i].inside(eye)) { nearest=i; distance=d; }
     }
-    if (use && nearest>=0) {
+    if (use && nearest>=0 && (doors[nearest].closed || distance>=collision::radius)) {
         auto &door=doors[nearest];
         door.closed^=1;
         printf("[portal] door %d %s\n",nearest,door.closed?"closed":"open");
     }
-    bool forward=to.x>eye.x, blocked=false;
-    for (unsigned i=0;i<doorCount && to.x!=eye.x;++i) {
-        auto link=links[i];
-        if ((forward ? link.from : link.to)!=unsigned(current)) continue;
-        auto &door=doors[i];
-        if (forward ? to.x<door.x : to.x>door.x) continue;
-        blocked=true;
-        unsigned target=forward ? link.to : link.from;
-        if (door.crosses(eye,to) && slots[target].ready()) {
-            current=target;
-            blocked=false;
-            printf("[portal] entered room %d\n",current);
-            break;
-        }
-    }
-    if (blocked) to.x=eye.x;
-    eye=to;
+    moveAxis({to.x,eye.y,eye.z});
+    moveAxis({eye.x,to.y,eye.z});
+    moveAxis({eye.x,eye.y,to.z});
     traverse(c,s,cp,sp);
 }
 }

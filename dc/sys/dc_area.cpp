@@ -2,6 +2,7 @@
 #include "dc_area.h"
 #include "dc_visibility.h"
 #include "dc_portal.h"
+#include "dc_collision.h"
 #include "dc_bench.h"
 #include "dc_route.h"
 #include <kos/timer.h>
