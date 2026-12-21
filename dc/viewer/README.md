@@ -272,3 +272,35 @@ python3 tools/d3dc/panel.py range/r04.dt --size 512
 # Rebuild the GDI, run the same automatic route and save its serial log.
 python3 scripts/check-fork.py --motion --mixed /tmp/mixed.log
 ```
+
+## Transformed vertex cache
+
+DCA2 draws use a shared 64-entry cache for decoded world position, camera
+position and lighting. Each entry occupies 32 bytes. A new generation at
+the start of each mesh prevents reuse across rooms or camera changes.
+Indices with the same low six bits compete for one entry. A collision
+recomputes the vertex. Texture projection, emissive overrides and colour
+remain face-specific. The scalar reference path bypasses the cache.
+
+Run the collision and generation rollover checks on the host.
+
+```sh
+c++ -std=c++11 -O2 dc/tests/vertex_cache.cpp -o /tmp/vertex-cache
+/tmp/vertex-cache
+```
+
+For a separate SH-4 comparison, prepare the five indexed stair rooms as
+above. Build the diagnostic executable in the KOS environment and put
+its binary on the disc in place of the viewer.
+
+```sh
+kos-c++ -std=gnu++11 -O3 dc/tests/vertexprobe.cpp -o build/dc/vertexprobe.elf -lm
+sh-elf-objcopy -O binary -R .stack build/dc/vertexprobe.elf range/1ST_READ.BIN
+```
+
+The probe alternates which path runs first across 32 views of each room.
+Both paths use the SH-4 camera transform and the existing adjacent-face
+reuse. A mismatch stops the probe with the room and view number. The
+success line reports the total bytes compared, rotations and elapsed
+microseconds per path. Timings include copying vertices into RAM in
+place of TA submission. The capture buffers exist only in the probe.

@@ -457,3 +457,36 @@ Beide Läufe bestätigten die Raumfolge, Türereignisse, Treppenhöhe
 (24,00), Sprunghöhe (30,22) und Landung (0,00). Im Belastungstest
 waren alle sechs vorhergesagten Panels rechtzeitig verfügbar. Aus den
 Einzelmessungen ergibt sich kein allgemeiner Geschwindigkeitsgewinn.
+
+### Cache für transformierte DCA2-Eckpunkte
+
+Der Renderer verwendet 64 Einträge à 32 Byte für Weltposition,
+Kameraposition, Lichtwert und Schlüssel. Der Cache gilt jeweils für
+einen Raum und eine Ansicht. Bei einer Kollision berechnet der SH-4
+den verdrängten Eckpunkt bei Bedarf erneut. Die statische BSS-Größe
+steigt einschließlich Zähler und Ausrichtung um 2.080 Byte. Die
+Codegröße des Viewers steigt um 2.716 Byte.
+
+Der separate SH-4-Test verglich in Flycast 32 Ansichten jedes der fünf
+Räume. Beide Pfade nutzten die bisherige Wiederverwendung benachbarter
+Dreiecke. Alle 691.200 erfassten Vertex-Bytes stimmten überein.
+
+| 160 Ansichten insgesamt | Ohne Cache | Mit Cache |
+|---|---:|---:|
+| Kameratransformationen | 35.652 | 13.886 |
+| Geometrieberechnung einschließlich Kopie in RAM | 73,623 ms | 70,055 ms |
+
+Die Zahl der Transformationen sank um 61,1 %, die gemessene Zeit um
+4,8 %. Der Vergleich erfasst weder die Übergabe an den Tile Accelerator
+noch die Wartezeit auf die Bildausgabe. Der Testcode und seine beiden
+Vergleichspuffer sind nur im separaten Prüfprogramm enthalten.
+
+| Flycast, 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard vorher | 59,81 | 18,479 | 21,091 |
+| Standard mit Cache | 59,81 | 18,477 | 21,128 |
+| Belastungstest vorher | 59,81 | 18,694 | 23,272 |
+| Belastungstest mit Cache | 59,81 | 18,696 | 23,271 |
+
+Die Bildzeiten auf beiden Strecken blieben praktisch gleich. Die
+Messungen gelten für die synthetischen Testdaten im Emulator.
