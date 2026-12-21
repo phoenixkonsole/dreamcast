@@ -15,15 +15,26 @@ int main() {
     if (pvr_init_defaults() < 0) return 1;
     pvr_set_bg_color(0.035f,0.055f,0.075f);
     if (!DC_OpenArea()) {
-        printf("[viewer] invalid or missing area.bin\n");
+        printf("[viewer] invalid or missing area data\n");
         return 2;
     }
+    FILE *walk=fopen("/cd/walk.flag","rb");
+    const bool walkthrough=walk!=nullptr;
+    if (walk) fclose(walk);
     unsigned previous=0;
     unsigned frames=0;
     for (;;) {
         maple_device_t *pad=maple_enum_type(0,MAPLE_FUNC_CONTROLLER);
         cont_state_t *state=pad ? static_cast<cont_state_t *>(maple_dev_status(pad)) : nullptr;
         unsigned buttons=state ? state->buttons : 0;
+        if (walkthrough) {
+            state=nullptr;
+            buttons=0;
+            if (frames==10 || frames==20 || frames==30) buttons=CONT_A;
+            if (frames>=40 && frames<175) buttons=CONT_DPAD_UP;
+            if (frames>=175 && frames<310) buttons=CONT_DPAD_DOWN;
+            if (frames==315) printf("[viewer] walk complete\n");
+        }
         if (!DC_IsRoute() && (buttons & ~previous & CONT_A) && !DC_SwitchArea())
             printf("[viewer] switch failed, keeping current area\n");
         previous=buttons;

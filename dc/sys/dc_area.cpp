@@ -1,6 +1,7 @@
 // One offline-converted portal area. Coordinates are relative to the camera spawn.
 #include "dc_area.h"
 #include "dc_visibility.h"
+#include "dc_portal.h"
 #include "dc_bench.h"
 #include "dc_route.h"
 #include <kos/timer.h>
@@ -29,10 +30,10 @@ unsigned projection(const Point *p, unsigned color) {
     return (nx>ny && nx>nz ? UseYForU : 0) | (nz>=nx && nz>=ny ? UseYForV : 0);
 }
 
-void prepareFaces(Triangle *faces, unsigned size) {
+void prepareFaces(Triangle *faces, unsigned size, visibility::Bounds *boxes=bounds) {
     for (unsigned i=0;i<size;++i) {
         Triangle &face=faces[i];
-        auto &box=bounds[i/groupSize];
+        auto &box=boxes[i/groupSize];
         if (i%groupSize==0) box={face.p[0],face.p[0]};
         for (auto v:face.p) box.include(v);
         unsigned flags=projection(face.p,face.color);
@@ -160,9 +161,11 @@ void emit(VertexBatch &batch, const Corner &v, unsigned color, bool end) {
     vert.argb = lit;
     if (batch.used==VertexBatch::capacity) batch.flush();
 }
+#include "dc_stream.inl"
 }
 
 void DC_CloseArea() {
+    rooms::close();
     delete[] mesh;
     mesh = nullptr;
     count = 0;
@@ -206,12 +209,23 @@ bool DC_OpenArea() {
     cargo = won = missing = false;
     oldButtons = CONT_A | CONT_START;
     lastTick = timer_ms_gettime64();
+    FILE *portals=fopen("/cd/portals.bin","rb");
+    if (portals) {
+        DC_CloseArea();
+        mission=second=report=false;
+        eye={};
+        pitch=yaw=0;
+        if (rooms::open(portals)) return true;
+        rooms::close();
+        return false;
+    }
     return loadArea(false,true);
 }
 
-bool DC_IsRoute() { return mission; }
+bool DC_IsRoute() { return mission || rooms::doorCount; }
 
 const char *DC_RoutePrompt() {
+    if (rooms::doorCount) return "A  DOOR    START  RESET    B  MENU";
     if (missing) return "ROOM UNAVAILABLE    B  MENU";
     if (won) return "DELIVERED    START  REPLAY    B  MENU";
     if (!second) return cargo ? "RETURN TO THE START    B  MENU" : "REACH THE ORANGE DOOR    B  MENU";
@@ -219,70 +233,23 @@ const char *DC_RoutePrompt() {
     return route::action(true,false,eye.x,eye.y,true)==route::Collect ?
         "A  COLLECT CARGO" : "REACH THE CENTER OF THE ORANGE PAD";
 }
-bool DC_SwitchArea() { return loadArea(!second); }
+bool DC_SwitchArea() { return !rooms::doorCount && loadArea(!second); }
 bool DC_SecondArea() { return second; }
 
-void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) {
-    unsigned hit=buttons & ~oldButtons;
-    oldButtons=buttons;
-    uint64_t now=timer_ms_gettime64();
-    float dt=fminf(0.08f,float(now-lastTick)*0.001f);
-    lastTick=now;
-    if (hit & CONT_START) {
-        if (!mission || !second || loadArea(false)) {
-            eye={};
-            yaw=pitch=0;
-            cargo=won=missing=false;
-        } else missing=true;
-    }
-    if (abs(stickX)>18) yaw -= stickX*dt*0.0192f;
-    if (abs(stickY)>18) pitch = fmaxf(-1.45f,fminf(1.45f,pitch-stickY*dt*0.015f));
+static void drawMesh(const Triangle *mesh,unsigned count,const visibility::Bounds *bounds,
+                     const portal::Door *door,VertexBatch &batch,unsigned &submitted,unsigned &skipped) {
     float c=cosf(yaw), s=sinf(yaw);
-    float forward=!!(buttons&CONT_DPAD_UP)-!!(buttons&CONT_DPAD_DOWN);
-    float side=!!(buttons&CONT_DPAD_RIGHT)-!!(buttons&CONT_DPAD_LEFT);
-    float speed=dt*(forward && side ? 106.066f : 150.0f);
-    float dx=speed*(forward*c + side*s), dy=speed*(forward*s - side*c);
-    if (!mission) {
-        eye.x+=dx;
-        eye.y+=dy;
-        eye.z+=(right-left)*dt*0.48f;
-    } else if (!won) {
-        route::move(second,eye.x,eye.y,dx,dy);
-        auto action=route::action(second,cargo,eye.x,eye.y,hit&CONT_A);
-        if (action==route::EnterBay || action==route::EnterHall) {
-            if (!missing || (hit&CONT_A)) {
-                float heading=yaw, lateral=eye.y;
-                missing=!loadArea(!second);
-                if (!missing) {
-                    yaw=heading;
-                    eye.x=second ? -60 : 570;
-                    eye.y=lateral;
-                    printf("[DC] route entered %s\n",second ? "bay" : "hall");
-                }
-            }
-        } else {
-            missing=false;
-            if (action==route::Collect) {
-                cargo=true;
-                printf("[DC] cargo collected\n");
-            } else if (action==route::Finish) {
-                won=true;
-                printf("[DC] delivery complete\n");
-            }
-        }
-    }
-    c=cosf(yaw); s=sinf(yaw);
     const float cp=cosf(pitch), sp=sinf(pitch);
-    pvr_prim(&panelHeader,sizeof(panelHeader));
-    VertexBatch batch;
+
     Corner saved[2];
     unsigned savedMasks[2]={};
-    unsigned submitted = 0;
+
     bool previousIntact=false;
-    unsigned skipped=0;
+
     for (unsigned i=0;i<count && submitted<3600;++i) {
         if (i%groupSize==0 && !dcReferenceGeometry &&
-            bounds[i/groupSize].outside(eye,c,s,cp,sp)) {
+            (bounds[i/groupSize].outside(eye,c,s,cp,sp) ||
+             (door && door->hides(bounds[i/groupSize],eye)))) {
             skipped+=count-i<groupSize ? count-i : groupSize;
             i+=groupSize-1;
             continue;
@@ -362,6 +329,88 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
             ++submitted;
         }
     }
+}
+
+void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) {
+    unsigned hit=buttons & ~oldButtons;
+    oldButtons=buttons;
+    uint64_t now=timer_ms_gettime64();
+    float dt=fminf(0.08f,float(now-lastTick)*0.001f);
+    lastTick=now;
+    if ((hit & CONT_START) && rooms::doorCount) {
+        if (rooms::reset()) {
+            eye={};
+            yaw=pitch=0;
+        }
+    } else if (hit & CONT_START) {
+        if (!mission || !second || loadArea(false)) {
+            eye={};
+            yaw=pitch=0;
+            cargo=won=missing=false;
+        } else missing=true;
+    }
+    if (abs(stickX)>18) yaw -= stickX*dt*0.0192f;
+    if (abs(stickY)>18) pitch = fmaxf(-1.45f,fminf(1.45f,pitch-stickY*dt*0.015f));
+    float c=cosf(yaw), s=sinf(yaw);
+    float forward=!!(buttons&CONT_DPAD_UP)-!!(buttons&CONT_DPAD_DOWN);
+    float side=!!(buttons&CONT_DPAD_RIGHT)-!!(buttons&CONT_DPAD_LEFT);
+    float speed=dt*(forward && side ? 106.066f : 150.0f);
+    float dx=speed*(forward*c + side*s), dy=speed*(forward*s - side*c);
+    if (rooms::doorCount) {
+        rooms::update({eye.x+dx,eye.y+dy,eye.z+(right-left)*dt*0.48f},
+                      hit&CONT_A,c,s,cosf(pitch),sinf(pitch));
+    } else if (!mission) {
+        eye.x+=dx;
+        eye.y+=dy;
+        eye.z+=(right-left)*dt*0.48f;
+    } else if (!won) {
+        route::move(second,eye.x,eye.y,dx,dy);
+        auto action=route::action(second,cargo,eye.x,eye.y,hit&CONT_A);
+        if (action==route::EnterBay || action==route::EnterHall) {
+            if (!missing || (hit&CONT_A)) {
+                float heading=yaw, lateral=eye.y;
+                missing=!loadArea(!second);
+                if (!missing) {
+                    yaw=heading;
+                    eye.x=second ? -60 : 570;
+                    eye.y=lateral;
+                    printf("[DC] route entered %s\n",second ? "bay" : "hall");
+                }
+            }
+        } else {
+            missing=false;
+            if (action==route::Collect) {
+                cargo=true;
+                printf("[DC] cargo collected\n");
+            } else if (action==route::Finish) {
+                won=true;
+                printf("[DC] delivery complete\n");
+            }
+        }
+    }
+    pvr_prim(&panelHeader,sizeof(panelHeader));
+    VertexBatch batch;
+    unsigned submitted=0,skipped=0;
+    if (rooms::doorCount) {
+        auto &here=rooms::slot(rooms::current);
+        drawMesh(here.faces,here.size,here.boxes,nullptr,batch,submitted,skipped);
+        for (int side=0;side<2;++side) {
+            int i=rooms::current+side-1;
+            if (i<0 || i>=int(rooms::doorCount)) continue;
+            auto &d=rooms::doors[i];
+            if (rooms::shown[side]) {
+                auto &next=rooms::slot(rooms::current+(side?1:-1));
+                drawMesh(next.faces,next.size,next.boxes,&d,batch,submitted,skipped);
+            } else {
+                Point a={d.x,d.y0,d.z0},b={d.x,d.y1,d.z0};
+                Point e={d.x,d.y1,d.z1},f={d.x,d.y0,d.z1};
+                Triangle panel[2]={{{a,b,e},0xaa5522},{{a,e,f},0xaa5522}};
+                visibility::Bounds box;
+                prepareFaces(panel,2,&box);
+                drawMesh(panel,2,&box,nullptr,batch,submitted,skipped);
+            }
+        }
+    } else drawMesh(mesh,count,bounds,nullptr,batch,submitted,skipped);
     batch.flush();
     if (report) {
         printf("[DC] area submitted: %u triangles\n",submitted);
