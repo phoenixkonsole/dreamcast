@@ -137,7 +137,7 @@ bool initPanels() {
 static_assert(maxFaces*3<=dc::VertexCache::stride,"DCA2 index must fit cache key");
 dc::VertexCache vertexCache;
 #ifdef DC_VERTEX_PROBE
-bool bypassCache;
+bool bypassCache,bypassStrips;
 unsigned rotations;
 #endif
 
@@ -181,7 +181,16 @@ int clip(const Corner *src, int n, Corner *out, int plane) {
     return used;
 }
 
-// Sixteen triangles per store-queue transfer. The last batch may be partial.
+// Expand B,C,A,D back to A,B,C and A,C,D for the legacy benchmark hash.
+static void hashTriangle(pvr_vertex_t a,pvr_vertex_t b,pvr_vertex_t c) {
+    pvr_vertex_t tri[]={a,b,c};
+    tri[0].flags=tri[1].flags=PVR_CMD_VERTEX;
+    tri[2].flags=PVR_CMD_VERTEX_EOL;
+    const auto *data=reinterpret_cast<const unsigned char *>(tri);
+    for (unsigned i=0;i<sizeof(tri);++i) dcVertexHash=(dcVertexHash^data[i])*16777619u;
+}
+
+// Reserve complete strips so no strip crosses a transfer or material change.
 struct VertexBatch {
     static constexpr unsigned capacity=48;
     alignas(32) pvr_vertex_t vertices[capacity];
@@ -191,8 +200,17 @@ struct VertexBatch {
         if (!used) return;
         const unsigned bytes=used*sizeof(vertices[0]);
         if (dcCheckVertices) {
-            const unsigned char *data=reinterpret_cast<const unsigned char *>(vertices);
-            for (unsigned i=0;i<bytes;++i) dcVertexHash=(dcVertexHash^data[i])*16777619u;
+            for (unsigned i=0;i<used;) {
+                const auto *p=vertices+i;
+                if (p[2].flags==PVR_CMD_VERTEX_EOL) {
+                    hashTriangle(p[0],p[1],p[2]);
+                    i+=3;
+                } else {
+                    hashTriangle(p[2],p[0],p[1]);
+                    hashTriangle(p[2],p[1],p[3]);
+                    i+=4;
+                }
+            }
         }
         pvr_prim(vertices,bytes);
         used=0;
@@ -218,7 +236,23 @@ void emit(VertexBatch &batch, const Corner &v, unsigned color, bool end) {
         lit |= unsigned(int(capped)) << shift;
     }
     vert.argb = lit;
-    if (batch.used==VertexBatch::capacity) batch.flush();
+}
+
+// A fan pair ABC, ACD becomes BCA, ACD with alternating strip winding.
+// The shared edge keeps the same diagonal even after clipping.
+static void emitFan(VertexBatch &batch,const Corner &a,const Corner &b,const Corner &c,
+                    const Corner *d,unsigned color) {
+    if (batch.used+(d ? 4 : 3)>VertexBatch::capacity) batch.flush();
+    if (d) {
+        emit(batch,b,color,false);
+        emit(batch,c,color,false);
+        emit(batch,a,color,false);
+        emit(batch,*d,color,true);
+    } else {
+        emit(batch,a,color,false);
+        emit(batch,b,color,false);
+        emit(batch,c,color,true);
+    }
 }
 #include "dc_disc.inl"
 #include "dc_stream.inl"
@@ -308,16 +342,19 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
                      int throughRoom,VertexBatch &batch,unsigned &submitted,unsigned &skipped,const rooms::IndexedMesh *indexed=nullptr) {
     const float c=camera.c,s=camera.s,cp=camera.cp,sp=camera.sp;
 
+    bool strips=!dcReferenceGeometry;
     bool cached=indexed && !dcReferenceGeometry;
 #ifdef DC_VERTEX_PROBE
     cached=cached && !bypassCache;
+    strips=strips && !bypassStrips;
 #endif
     if (cached) vertexCache.begin();
 
     Corner saved[2];
     unsigned savedMasks[2]={};
 
-    bool previousIntact=false;
+    Corner middle{};
+    bool pendingPair=false;
 
     for (unsigned i=0;i<count && submitted<3600;++i) {
         if (i%groupSize==0 && !dcReferenceGeometry &&
@@ -384,43 +421,52 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
             masks[j]=(v.z<2) | ((v.x < -v.z)<<1) | ((v.x > v.z)<<2)
                 | ((v.y < -0.75f*v.z)<<3) | ((v.y > 0.75f*v.z)<<4);
         }
-        // Save before rejection or clipping, which can overwrite both buffers.
-        if (!dcReferenceGeometry && i+1<count && ((indexed ? indexed->triangles[i+1].color() : mesh[i+1].color)&Reuse)) {
+        unsigned planes=masks[0]|masks[1]|masks[2];
+        unsigned shared=masks[0]&masks[1]&masks[2];
+        if (pendingPair) {
+            // SameRGB also guarantees Reuse, hence saved A,C are still valid.
+            pendingPair=false;
+            emitFan(batch,saved[0],middle,saved[1],planes ? nullptr : &buf[0][2],color);
+            ++submitted;
+            if (!planes) {
+                // A third fan triangle may reuse A,D even though this
+                // strip ends here. Both endpoints are inside all planes.
+                saved[1]=buf[0][2];
+                savedMasks[1]=0;
+                ++submitted;
+                continue;
+            }
+        }
+        // Reuse never crosses a culling group. Only delay ABC if the next
+        // face shares its edge, projection, RGB and fits the triangle limit.
+        unsigned nextFlags=0;
+        if (!dcReferenceGeometry && i+1<count)
+            nextFlags=indexed ? indexed->triangles[i+1].color() : mesh[i+1].color;
+        if (nextFlags&Reuse) {
             saved[0]=buf[0][0];
             saved[1]=buf[0][2];
             savedMasks[0]=masks[0];
             savedMasks[1]=masks[2];
+            if (strips && !planes && (nextFlags&SameRGB) && submitted+1<3600) {
+                middle=buf[0][1];
+                pendingPair=true;
+                continue;
+            }
         }
-        int n=3;
-        unsigned planes=masks[0]|masks[1]|masks[2];
-        unsigned shared=masks[0]&masks[1]&masks[2];
-        // Unclipped neighbours with equal RGB share two finished PVR vertices.
-        // A full batch was flushed but its last triangle is still in the array.
-        bool copyPair=previousIntact && (flags&SameRGB) && !planes;
-        previousIntact=!planes;
         if (shared) continue;
-        if (copyPair) {
-            unsigned last=(batch.used ? batch.used : VertexBatch::capacity)-3;
-            batch.vertices[batch.used]=batch.vertices[last];
-            batch.vertices[batch.used+1]=batch.vertices[last+2];
-            batch.vertices[batch.used+1].flags=PVR_CMD_VERTEX;
-            batch.used+=2;
-            emit(batch,buf[0][2],color,true);
-            ++submitted;
-            continue;
-        }
-        int src=0;
+        int n=3,src=0;
         for (int k=0;k<5 && n>=3;++k) {
             if (!(planes & (1u<<k))) continue;
             n=clip(buf[src],n,buf[1-src],k);
             src=1-src;
         }
         // Keep the emitted vertex stream below the 512 KiB PVR buffer.
-        for (int j=2;j<n && submitted<3600;++j) {
-            emit(batch,buf[src][0],color,false);
-            emit(batch,buf[src][j-1],color,false);
-            emit(batch,buf[src][j],color,true);
-            ++submitted;
+        for (int j=2;j<n && submitted<3600;) {
+            bool pair=strips && j+1<n && submitted+1<3600;
+            emitFan(batch,buf[src][0],buf[src][j-1],buf[src][j],
+                    pair ? &buf[src][j+1] : nullptr,color);
+            submitted+=pair ? 2 : 1;
+            j+=pair ? 2 : 1;
         }
     }
 }

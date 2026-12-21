@@ -3,6 +3,7 @@
 #include <dc/pvr.h>
 #include <cstring>
 #include <cstdlib>
+#include <utility>
 
 static unsigned captured;
 alignas(32) static unsigned char streamBytes[3600*3*sizeof(pvr_vertex_t)];
@@ -21,7 +22,80 @@ static void capture(const void *src,unsigned bytes) {
 bool dcReferenceGeometry,dcCheckVertices;
 uint32_t dcVertexHash;
 
+// Compare each hardware triangle with the next baseline triangle. A cyclic
+// rotation preserves winding, a reversal does not. Only the EOL flag differs.
+static bool compareStrips(unsigned expected,unsigned &pairs) {
+    unsigned consumed=0,len=0;
+    pvr_vertex_t strip[4];
+    for (unsigned i=0;i<captured;i+=sizeof(pvr_vertex_t)) {
+        if (len==4) return false;
+        memcpy(strip+len,streamBytes+i,sizeof(pvr_vertex_t));
+        unsigned command=strip[len].flags;
+        strip[len++].flags=PVR_CMD_VERTEX;
+        if (command==PVR_CMD_VERTEX) continue;
+        if (command!=PVR_CMD_VERTEX_EOL || len<3) return false;
+        if (len==4) ++pairs;
+        for (unsigned j=2;j<len;++j) {
+            pvr_vertex_t triangle[]={strip[j-2],strip[j-1],strip[j]};
+            if (j&1) std::swap(triangle[0],triangle[1]);
+            if (consumed+sizeof(triangle)>expected) return false;
+            pvr_vertex_t ref[3];
+            memcpy(ref,baseline+consumed,sizeof(ref));
+            if (ref[0].flags!=PVR_CMD_VERTEX || ref[1].flags!=PVR_CMD_VERTEX ||
+                ref[2].flags!=PVR_CMD_VERTEX_EOL) return false;
+            ref[2].flags=PVR_CMD_VERTEX;
+            unsigned shift=0;
+            for (;shift<3;++shift) {
+                unsigned k=0;
+                for (;k<3;++k)
+                    if (memcmp(&triangle[(k+shift)%3],&ref[k],sizeof(ref[k]))) break;
+                if (k==3) break;
+            }
+            if (shift==3) return false;
+            consumed+=sizeof(ref);
+        }
+        len=0;
+    }
+    return !len && consumed==expected;
+}
+
+static bool checkFan(unsigned limit,bool clip,bool recolor) {
+    Point a={64,0,0},b={64,16,0},c={64,0,16},d={64,clip ? -96.f : -16.f,0},e={64,0,-16};
+    Triangle fan[]={{{a,b,c},0x887766},{{a,c,d},recolor ? 0x112233u : 0x887766u},{{a,d,e},0x887766}};
+    visibility::Bounds box;
+    prepareFaces(fan,3,&box);
+    dc::Camera camera(0,0);
+    eye={};
+    unsigned expected=0,hash=0,pairs=0;
+    dcCheckVertices=true;
+    for (unsigned pass=0;pass<2;++pass) {
+        bypassStrips=!pass;
+        captured=0;
+        dcVertexHash=2166136261u;
+        unsigned submitted=3600-limit,skipped=0;
+        VertexBatch batch;
+        camera.load();
+        drawMesh(camera,fan,3,&box,-1,batch,submitted,skipped);
+        batch.flush();
+        if (submitted>3600 || !captured) return false;
+        if (!pass) {
+            hash=dcVertexHash;
+            expected=captured;
+            memcpy(baseline,streamBytes,captured);
+        } else if (hash!=dcVertexHash || !compareStrips(expected,pairs)) return false;
+    }
+    dcCheckVertices=false;
+    return clip || pairs==unsigned(!recolor && limit>=2);
+}
+
 int main() {
+    for (unsigned limit=1;limit<=5;++limit)
+        for (unsigned mode=0;mode<4;++mode)
+            if (!checkFan(limit,mode&1,mode&2)) {
+                printf("[strip] fan mismatch limit=%u mode=%u\n",limit,mode);
+                return 5;
+            }
+    unsigned pairs=0,stripBytes=0,stripTime=0;
     const Point starts[]={{-24,0,0},{68,48,0},{68,-48,0},{184,0,0},{288,0,0}};
     unsigned time[2]={},transforms[2]={},views=0,bytes=0;
     for (unsigned id=0;id<5;++id) {
@@ -35,6 +109,7 @@ int main() {
             eye.z+=float(n%3)*6;
             dc::Camera camera(n*0.19634954f,(int(n%5)-2)*0.18f);
             unsigned expected=0;
+            bypassStrips=true;
             for (unsigned pass=0;pass<2;++pass) {
                 unsigned cached=(n&1)^pass;
                 bypassCache=!cached;
@@ -55,6 +130,20 @@ int main() {
                     return 4;
                 }
             }
+            bypassCache=bypassStrips=false;
+            captured=0;
+            unsigned submitted=0,skipped=0;
+            VertexBatch batch;
+            camera.load();
+            uint64_t start=timer_us_gettime64();
+            drawMesh(camera,nullptr,room.size,room.boxes,-1,batch,submitted,skipped,&room.indexed);
+            batch.flush();
+            stripTime+=unsigned(timer_us_gettime64()-start);
+            if (!compareStrips(expected,pairs)) {
+                printf("[strip] mismatch room=%u view=%u\n",id,n);
+                return 6;
+            }
+            stripBytes+=captured;
             bytes+=expected;
             ++views;
         }
@@ -62,5 +151,7 @@ int main() {
     }
     printf("[vertex] views=%u identical_bytes=%u rotations=%u cached_rotations=%u us=%u cached_us=%u\n",
            views,bytes,transforms[0],transforms[1],time[0],time[1]);
+    printf("[strip] views=%u pairs=%u original_bytes=%u strip_bytes=%u us=%u\n",
+           views,pairs,bytes,stripBytes,stripTime);
     for (;;) thd_sleep(100);
 }

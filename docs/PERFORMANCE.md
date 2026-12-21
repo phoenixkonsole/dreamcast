@@ -490,3 +490,44 @@ Vergleichspuffer sind nur im separaten Prüfprogramm enthalten.
 
 Die Bildzeiten auf beiden Strecken blieben praktisch gleich. Die
 Messungen gelten für die synthetischen Testdaten im Emulator.
+
+### Triangle Strips für die PowerVR
+
+Zwei passende Dreiecke ABC und ACD benötigen als Strip B, C, A, D vier
+statt sechs Vertices. Der Renderer verbindet nur Flächen mit passender
+Projektion und Farbe. Beim Clipping fasst er jeweils zwei Dreiecke des
+entstehenden Fächers zusammen. Der Puffer bleibt bei 48 Vertices, die
+Codegröße des Viewers steigt um 6.092 Byte.
+
+Der SH-4-Prüflauf verglich 160 Ansichten der fünf indizierten Räume.
+Nach Auflösen der Strips stimmten alle 7.200 Dreiecke einschließlich
+Reihenfolge, Orientierung, Texturkoordinaten und Farben überein. Der
+Test akzeptiert zyklisch gedrehte Eckpunkte mit identischer Orientierung.
+Zusätzlich prüft er 20 Kombinationen aus Clipping, Farbwechsel und
+verbleibendem Dreiecksbudget.
+
+| Messwert über 160 Ansichten | Einzelne Dreiecke | Strips |
+|---|---:|---:|
+| Vertices | 21.600 | 16.346 |
+| Vertex-Daten ohne Polygon-Header | 691.200 B | 523.072 B |
+| Geometrieberechnung mit Kopie in RAM | 75,636 ms | 69,997 ms |
+
+2.627 Paare sparen 168.128 Byte (24,3 %). Der separate Prüflauf
+verwendet für beide Varianten den Vertex-Cache und erfasst die Daten
+vor der TA-Übergabe. Die Zeit enthält keine GPU-Messung.
+
+| Flycast, 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard vorher | 59,81 | 18,477 | 21,128 |
+| Standard mit Strips | 59,81 | 18,478 | 21,044 |
+| Belastungstest vorher | 59,81 | 18,696 | 23,271 |
+| Belastungstest mit Strips | 59,81 | 18,699 | 23,272 |
+
+Auf den beiden Teststrecken blieben die Bildzeiten praktisch gleich.
+
+Der statische Flycast-Bildvergleich mit gemeinsamem 128×128-VQ-Panel,
+Mipmaps und aktivierter Framebuffer-Emulation ergab bei zwei identischen
+Listen null Unterschiede. Beim Wechsel zu Strips änderten sich 8 von
+307.200 Pixeln um höchstens eine RGB565-Stufe je Farbkanal. Mit
+Modifier-Schatten wurden danach 4.636 Pixel dunkler. Die Übereinstimmung
+der Vertex-Attribute garantiert also keine pixelgleiche Rasterisierung.

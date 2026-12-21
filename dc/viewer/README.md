@@ -213,9 +213,13 @@ pelvis and 3/4 for legs. Remove both flags for manual control.
 With the KOS environment loaded, build the separate pixel test using
 `kos-c++ -std=gnu++11 -O3 dc/tests/shadowprobe.cpp -o build/dc/probe.elf -lm`.
 Substitute that executable for the viewer when preparing a separate
-disc and enable Flycast's `config:rend.EmulateFramebuffer=yes`. Both
-frames should have nonzero lit pixel counts. Frame 34 should have a
-nonzero darker count equal to its changed pixel count. The diagnostic
+disc and enable Flycast's `config:rend.EmulateFramebuffer=yes`. Use the
+five indexed stair rooms, `target.flag` and only the shared panel for
+a static comparison. The probe compares each sample to the previous
+one. Frame 22 is the baseline. Frame 34 repeats the triangle list as
+a control. Frame 46 switches to strips. Frame 58 adds the shadow and
+should show darkened pixels. The three `max_rgb` values are the largest
+absolute per-channel changes in native RGB565 steps. The diagnostic
 waits after logging its results.
 
 ## Room texture cache
@@ -304,3 +308,26 @@ reuse. A mismatch stops the probe with the room and view number. The
 success line reports the total bytes compared, rotations and elapsed
 microseconds per path. Timings include copying vertices into RAM in
 place of TA submission. The capture buffers exist only in the probe.
+
+## PowerVR triangle strips
+
+For adjacent unclipped faces ABC and ACD, the fast renderer emits
+B, C, A, D when the two shared positions, projection, emissive mode
+and RGB match. Alternating strip winding produces BCA and ACD.
+This cyclic rotation keeps the original diagonal. If the second face
+needs clipping the pending first triangle is emitted on its own.
+Clipped polygons use four-vertex strips for successive pairs of fan
+triangles and one three-vertex strip for any leftover triangle.
+
+Strips end inside a single 48-vertex batch. The 3,600-triangle frame
+limit still counts triangles. The scalar reference keeps individual
+triangles. Benchmark hashing restores the original triangle order
+and end flags before comparing reference and fast paths.
+
+The SH-4 vertex probe above first compares both cache modes without
+strips, then runs the cached path with strips. It reconstructs triangles
+with alternating winding and compares every vertex attribute except the
+strip command, accepting only cyclic rotations. The separate `[strip]`
+line reports the pair count, original and packed bytes, and elapsed
+microseconds. The probe also tests clipped neighbours, colour changes,
+chained fan triangles and the last one to five triangles of the budget.
