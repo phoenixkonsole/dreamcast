@@ -193,3 +193,35 @@ disc and enable Flycast's `config:rend.EmulateFramebuffer=yes`. Both
 frames should have nonzero lit pixel counts. Frame 34 should have a
 nonzero darker count equal to its changed pixel count. The diagnostic
 waits after logging its results.
+
+## Room texture cache
+
+For the five-room fork above, generate five tinted VQ panels alongside
+the common texture before packaging the disc.
+
+```sh
+python3 tools/d3dc/panel.py range/panel.dt --size 256 --mipmaps --room-panels 5
+touch range/fork.flag range/jump.flag
+```
+
+Files `r00.dt` through `r15.dt` correspond to the geometry IDs. Each room
+uses one optional panel. Doors and the target retain the shared texture.
+The renderer reserves at most 96 KiB of requested VRAM for room panels,
+including the current upload. The common panel is separate. With the
+settings above four room panels fit at once. The cache favours the current
+room, then visible neighbours in portal traversal order. It retains spare
+panels for backtracking and evicts the least recently used unprotected
+panel after waiting for the PVR to finish the previous render.
+
+One upload runs at a time, with up to four 1 KiB blocks per frame. The
+disc reads are synchronous. Until validation finishes the room uses the
+shared panel. A missing or corrupt file stays on that fallback until the
+area is reopened. Remove both route flags for manual navigation.
+
+Validate the automatic run from its serial log or run the host simulation.
+
+```sh
+python3 scripts/check-fork.py --motion --cache /tmp/cache.log
+c++ -std=c++11 -O2 dc/tests/room_textures.cpp -o /tmp/room-textures
+/tmp/room-textures
+```

@@ -30,10 +30,44 @@ def check_motion(log):
     return stairs/100, jump/100, final/100
 
 
+def check_cache(log):
+    """Five 256x256 mipmapped panels share four slots on the fork disc."""
+    resident, seen = set(), set()
+    loads = evictions = peak = 0
+    for line in log.splitlines():
+        if "[viewer] branches complete" in line:
+            break
+        if "[cache]" not in line:
+            continue
+        event = re.search(r"\[cache\] (ready|evict) room=(\d+) used=(\d+)(?: limit=(\d+))?", line)
+        if not event:
+            raise ValueError(f"Unexpected cache event {line}")
+        action, room, used, limit = event.groups()
+        room, used = int(room), int(used)
+        if action == "ready":
+            if room in resident or limit != "98304":
+                raise ValueError(f"Invalid load {line}")
+            loads += 1
+            resident.add(room)
+            seen.add(room)
+        else:
+            if room not in resident:
+                raise ValueError(f"Invalid eviction {line}")
+            resident.remove(room)
+            evictions += 1
+        if used != len(resident) * 23904 or used > 98304:
+            raise ValueError(f"Invalid VRAM accounting {line}")
+        peak = max(peak, used)
+    if seen != set(range(5)) or loads <= 5 or peak != 95616:
+        raise ValueError("Expected five rooms, a full cache and a reload")
+    return loads, evictions, peak
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--motion", action="store_true", help="verify the stair and jump route")
+    parser.add_argument("--cache", action="store_true", help="verify the five-panel 256px cache test")
     args = parser.parse_args()
     log = args.log.read_text(errors="replace")
     print("fps mean_ms p95_ms worst_ms")
@@ -41,3 +75,6 @@ if __name__ == "__main__":
     if args.motion:
         print("stairs jump landing")
         print("%.2f %.2f %.2f" % check_motion(log))
+    if args.cache:
+        print("loads evictions peak_bytes")
+        print(*check_cache(log))

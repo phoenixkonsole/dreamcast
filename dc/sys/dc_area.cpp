@@ -106,6 +106,18 @@ bool generatePanels() {
     return true;
 }
 
+void compilePanel(pvr_poly_hdr_t &header,pvr_ptr_t texture,unsigned side,bool compressed,bool mipmaps) {
+    pvr_poly_cxt_t ctx;
+    unsigned format=compressed ? PVR_TXRFMT_VQ_ENABLE : PVR_TXRFMT_NONTWIDDLED;
+    pvr_poly_cxt_txr(&ctx,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|format,
+                     side,side,texture,PVR_FILTER_BILINEAR);
+    ctx.txr.mipmap=mipmaps;
+    ctx.fmt.modifier=modifierBins;
+    ctx.gen.modifier_mode=false;
+    ctx.gen.culling=PVR_CULLING_NONE;
+    pvr_poly_compile(&header,&ctx);
+}
+
 bool initPanels() {
     if (panelTexture) return true;
     vq::Layout layout{};
@@ -114,15 +126,7 @@ bool initPanels() {
     unsigned side=compressed ? layout.side : 64;
     bool mipmaps=compressed && layout.mipmaps;
     printf("[DC] panel %s %u bytes %ux%u mip=%d\n",compressed?"VQ":"raw",panelBytes,side,side,mipmaps);
-    pvr_poly_cxt_t ctx;
-    unsigned format=compressed ? PVR_TXRFMT_VQ_ENABLE : PVR_TXRFMT_NONTWIDDLED;
-    pvr_poly_cxt_txr(&ctx,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|format,
-                     side,side,panelTexture,PVR_FILTER_BILINEAR);
-    ctx.txr.mipmap=mipmaps;
-    ctx.fmt.modifier=modifierBins;
-    ctx.gen.modifier_mode=false;
-    ctx.gen.culling=PVR_CULLING_NONE;
-    pvr_poly_compile(&panelHeader,&ctx);
+    compilePanel(panelHeader,panelTexture,side,compressed,mipmaps);
     return true;
 }
 
@@ -201,9 +205,11 @@ void emit(VertexBatch &batch, const Corner &v, unsigned color, bool end) {
 }
 #include "dc_stream.inl"
 #include "dc_dummy.inl"
+#include "dc_room_textures.inl"
 }
 
 void DC_CloseArea() {
+    textures::close();
     dummy::reset();
     rooms::close();
     delete[] mesh;
@@ -433,26 +439,38 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
         }
     }
     if (dummy::enabled) dummy::update(dt,hit&CONT_Y,cosf(yaw),sinf(yaw),cosf(pitch),sinf(pitch));
-    pvr_prim(&panelHeader,sizeof(panelHeader));
+    if (rooms::doorCount) textures::update();
+    pvr_poly_hdr_t *bound=rooms::doorCount ? textures::header(rooms::current) : &panelHeader;
+    pvr_prim(bound,sizeof(*bound));
     dc::Camera camera(yaw,pitch);
     camera.load();
     VertexBatch batch;
     unsigned submitted=0,skipped=0;
     if (rooms::doorCount) {
+        auto bind=[&](pvr_poly_hdr_t *header) {
+            if (header==bound) return;
+            batch.flush();
+            bound=header;
+            pvr_prim(bound,sizeof(*bound));
+        };
         auto &here=rooms::slot(rooms::current);
         drawMesh(camera,here.faces,here.size,here.boxes,-1,batch,submitted,skipped);
-        if (dummy::visible)
+        if (dummy::visible) {
+            bind(&panelHeader);
             drawMesh(camera,dummy::faces,target::Zones*12,dummy::boxes,-1,batch,submitted,skipped);
+        }
         bool drawn[portal::maxRooms]={};
         for (unsigned k=1;k<rooms::viewCount;++k) {
             unsigned id=rooms::views[k].room;
             if (drawn[id]) continue;
             drawn[id]=true;
+            bind(textures::header(id));
             auto &next=rooms::slot(id);
             drawMesh(camera,next.faces,next.size,next.boxes,id,batch,submitted,skipped);
         }
         for (unsigned i=0;i<rooms::doorCount;++i) {
             if (!rooms::panel[i]) continue;
+            bind(&panelHeader);
             auto &d=rooms::doors[i];
             Point a={d.x,d.y0,d.z0},b={d.x,d.y1,d.z0};
             Point e={d.x,d.y1,d.z1},f={d.x,d.y0,d.z1};

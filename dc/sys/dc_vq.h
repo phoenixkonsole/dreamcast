@@ -44,9 +44,9 @@ inline bool readHeader(FILE *file,Layout &l) {
 
 // The destination must remain private until the entire stream validates.
 template<class Write>
-bool upload(FILE *file,const Layout &l,Write write) {
+bool step(FILE *file,const Layout &l,unsigned &pos,Write write) {
     alignas(32) uint8_t block[1024];
-    for (unsigned pos=0;pos<l.allocation;pos+=sizeof(block)) {
+    if (pos<l.allocation) {
         unsigned count=l.allocation-pos;
         if (count>sizeof(block)) count=sizeof(block);
         unsigned end=pos+count<l.bytes ? pos+count : l.bytes;
@@ -59,7 +59,16 @@ bool upload(FILE *file,const Layout &l,Write write) {
             for (unsigned i=0;i<end-pos;++i) if (block[i]<l.prefix/8) return false;
         memset(block+(end-pos),0,count-(end-pos));
         write(block,pos,count);
+        pos+=count;
+        if (pos<l.allocation) return true;
     }
     return fread(block,1,l.padding,file)==l.padding && fgetc(file)==EOF && !ferror(file);
+}
+
+template<class Write>
+bool upload(FILE *file,const Layout &l,Write write) {
+    unsigned pos=0;
+    while (pos<l.allocation) if (!step(file,l,pos,write)) return false;
+    return true;
 }
 }
