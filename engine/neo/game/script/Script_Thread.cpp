@@ -26,6 +26,9 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#ifdef ID_DREAMCAST_PORT
+#include "dc_rates.h"
+#endif
 #include "sys/platform.h"
 
 #include "game/gamesys/SysCvar.h"
@@ -867,6 +870,15 @@ idThread::Event_Execute
 ================
 */
 void idThread::Event_Execute( void ) {
+#ifdef ID_DREAMCAST_PORT
+    // Only defer scheduled resumptions. Direct and manually controlled
+    // calls may have synchronous return values or gameplay dependencies.
+    if (!manualControl && gameLocal.GameState()==GAMESTATE_ACTIVE &&
+        !dcRates::due(gameLocal.GetFrameNum(),2)) {
+        PostEventMS(&EV_Thread_Execute,1);
+        return;
+    }
+#endif
 	Execute();
 }
 
