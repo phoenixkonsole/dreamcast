@@ -83,6 +83,33 @@ Ohne die vereinfachte Farbbegrenzung lag der Vorteil im separaten Test
 bei nur 1,0 % bzw. 1,5 %. Die maximale Bildzeit bleibt bei rund 19,2 ms.
 Die Vertex-Prüfsummen stimmen mit den früheren Messungen überein.
 
+## Compiler-Optimierung und Sichtfeld
+
+Für den Raumrenderer setzt der Standardbuild zusätzlich `-O3`. Alle
+anderen Module behalten `-Os`. Zum Vergleich mit der bisherigen
+Größenoptimierung kann man `make -C dc AREA_OPT=-Os flycast` verwenden.
+Bei einem Wechsel der Flags vorher `touch dc/sys/dc_area.cpp` ausführen,
+damit Make das Objekt neu baut.
+
+Die folgende Tabelle vergleicht den Modus `fast` aus getrennten Builds.
+Jeder Wert für Renderbefehle ist der Mittelwert aus 180 Bildern je Raum.
+P95 bezeichnet wieder den höheren der beiden Einzelwerte. Die Spalte
+`text` stammt von `sh-elf-size` für die gesamte ELF-Datei.
+
+| Build | text (Byte) | Halle ms | Bucht ms | P95 Halle ms | P95 Bucht ms |
+|---|---:|---:|---:|---:|---:|
+| 7cadc37 mit -Os | 3.746.656 | 3,529 | 3,007 | 16,698 | 17,154 |
+| Nur Raumrenderer mit -O3 | 3.752.048 | 2,850 | 2,513 | 16,698 | 17,250 |
+| -O3 und spätere Lichtberechnung (Versuch) | 3.751.792 | 2,895 | 2,535 | 16,697 | 17,331 |
+
+Die gewählte Variante mit `-O3` spart gegenüber 7cadc37 rund 19,2 % bzw.
+16,4 % der Zeit für Renderbefehle und benötigt 5.392 Byte mehr Code.
+Die Größen von `data` und `bss` bleiben gleich. Die Bildrate beträgt
+59,95 bzw. 59,85 FPS. Die Prüfsummen der Aufwärmbilder bleiben gleich.
+Beim Versuch wurden Beleuchtung und UV-Koordinaten erst nach der
+Sichtfeldprüfung berechnet. Dafür zeigte sich in keinem der beiden Räume
+ein zusätzlicher Vorteil, daher bleibt die bisherige Reihenfolge erhalten.
+
 ## Wiederholen
 
 1. Beide Testräume gemäß README erzeugen und mit dem aktuellen Build und

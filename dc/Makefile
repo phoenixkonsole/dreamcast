@@ -72,6 +72,11 @@ $(BUILD)/doom3.elf: $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a
 	kos-c++ -o $@ $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a -lpthread -lm
 	@sh-elf-size $@
 
+# Favor speed in the per-vertex loop while keeping the rest of the engine small.
+AREA_OPT ?= $(if $(filter -Os,$(OPT)),-O3)
+$(BUILD)/dc/sys/dc_area.o: Makefile
+$(BUILD)/dc/sys/dc_area.o: D3_FLAGS += $(AREA_OPT)
+
 $(BUILD)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)
 	kos-c++ -c $(D3_FLAGS) $(CXX_STD) $< -o $@
