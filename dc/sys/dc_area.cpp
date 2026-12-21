@@ -1,6 +1,7 @@
 // One offline-converted portal area. Coordinates are relative to the camera spawn.
 #include "dc_area.h"
 #include "dc_camera.h"
+#include "dc_vertex_cache.h"
 #include "dc_target.h"
 #include "dc_vq.h"
 #include "dc_visibility.h"
@@ -131,6 +132,19 @@ bool initPanels() {
     printf("[DC] panel %s %u bytes %ux%u mip=%d\n",compressed?"VQ":"raw",panelBytes,side,side,mipmaps);
     compilePanel(panelHeader,panelTexture,side,compressed,mipmaps);
     return true;
+}
+
+static_assert(maxFaces*3<=dc::VertexCache::stride,"DCA2 index must fit cache key");
+dc::VertexCache vertexCache;
+#ifdef DC_VERTEX_PROBE
+bool bypassCache;
+unsigned rotations;
+#endif
+
+inline float vertexLight(Point v,float x,float y,float z) {
+    float dx=v.x-(second ? 240 : 320), dz=v.z-80;
+    return 0.46f + 1.35f/(1+(dx*dx+v.y*v.y+dz*dz)/24000)
+                 + 1.3f/(1+(x*x+y*y+z*z)/30000);
 }
 
 struct Corner { float x,y,z,u,v,light; };
@@ -294,6 +308,12 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
                      int throughRoom,VertexBatch &batch,unsigned &submitted,unsigned &skipped,const rooms::IndexedMesh *indexed=nullptr) {
     const float c=camera.c,s=camera.s,cp=camera.cp,sp=camera.sp;
 
+    bool cached=indexed && !dcReferenceGeometry;
+#ifdef DC_VERTEX_PROBE
+    cached=cached && !bypassCache;
+#endif
+    if (cached) vertexCache.begin();
+
     Corner saved[2];
     unsigned savedMasks[2]={};
 
@@ -309,10 +329,10 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
         }
         Corner buf[2][8];
         Triangle decoded;
-        if (indexed) indexed->decode(i,decoded);
-        const Triangle &face=indexed ? decoded : mesh[i];
-        const Point *p=face.p;
-        unsigned flags=dcReferenceGeometry ? projection(p,face.color) : face.color;
+        if (indexed && !cached) indexed->decode(i,decoded);
+        const Triangle *face=indexed ? &decoded : &mesh[i];
+        unsigned color=cached ? indexed->triangles[i].color() : face->color;
+        unsigned flags=dcReferenceGeometry ? projection(face->p,color) : color;
         bool luminous=flags&Glow;
         int first=0;
         if (flags&Reuse) {
@@ -321,21 +341,38 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
             first=2;
         }
         for (int j=first;j<3;++j) {
-            Point v = p[j];
-            float x=v.x-eye.x, y=v.y-eye.y, z=v.z-eye.z;
-            Point q=camera.rotate(x,y,z,dcReferenceGeometry);
-            // Project onto the dominant plane. Emissive strips sample a bright texel.
+            Point v,q;
+            float light;
+            if (cached) {
+                unsigned index=indexed->triangles[i].index[j];
+                const auto &entry=vertexCache.get(index,[&](dc::VertexCache::Entry &out) {
+                    out.world=indexed->point(index);
+                    float x=out.world.x-eye.x, y=out.world.y-eye.y, z=out.world.z-eye.z;
+                    out.view=camera.rotate(x,y,z);
+                    out.light=vertexLight(out.world,x,y,z);
+#ifdef DC_VERTEX_PROBE
+                    ++rotations;
+#endif
+                });
+                v=entry.world;
+                q=entry.view;
+                light=entry.light;
+            } else {
+                v=face->p[j];
+                float x=v.x-eye.x, y=v.y-eye.y, z=v.z-eye.z;
+                q=camera.rotate(x,y,z,dcReferenceGeometry);
+                light=luminous ? 1.3f : vertexLight(v,x,y,z);
+#ifdef DC_VERTEX_PROBE
+                ++rotations;
+#endif
+            }
             if (luminous) {
                 buf[0][j]={q.x,q.y,q.z,0.25f,0.25f,1.3f};
                 continue;
             }
             float u=(flags&UseYForU ? v.y : v.x)/64;
             float t=(flags&UseYForV ? v.y : v.z)/64;
-            float dx=v.x-(second ? 240 : 320), dz=v.z-80;
-            float light=0.46f + 1.35f/(1+(dx*dx+v.y*v.y+dz*dz)/24000)
-                         + 1.3f/(1+(x*x+y*y+z*z)/30000);
-            buf[0][j] = {q.x,q.y,q.z,
-                         u,t,light};
+            buf[0][j]={q.x,q.y,q.z,u,t,light};
         }
         unsigned masks[3];
         if (first) {
@@ -368,7 +405,7 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
             batch.vertices[batch.used+1]=batch.vertices[last+2];
             batch.vertices[batch.used+1].flags=PVR_CMD_VERTEX;
             batch.used+=2;
-            emit(batch,buf[0][2],face.color,true);
+            emit(batch,buf[0][2],color,true);
             ++submitted;
             continue;
         }
@@ -380,9 +417,9 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
         }
         // Keep the emitted vertex stream below the 512 KiB PVR buffer.
         for (int j=2;j<n && submitted<3600;++j) {
-            emit(batch,buf[src][0],face.color,false);
-            emit(batch,buf[src][j-1],face.color,false);
-            emit(batch,buf[src][j],face.color,true);
+            emit(batch,buf[src][0],color,false);
+            emit(batch,buf[src][j-1],color,false);
+            emit(batch,buf[src][j],color,true);
             ++submitted;
         }
     }
