@@ -1,15 +1,23 @@
 // The graph is indexed by room id. Only the selected rooms own geometry.
 namespace rooms {
 unsigned reads;
+#include "dc_indexed.inl"
 struct Slot {
     int id=-1;
     FILE *file=nullptr;
     Triangle *faces=nullptr;
+    IndexedMesh indexed;
+    unsigned bytes() const {
+        unsigned geometry=faces ? size*sizeof(Triangle) :
+            indexed.count*sizeof(GridPoint)+size*sizeof(IndexedFace);
+        return geometry+((size+groupSize-1)/groupSize)*sizeof(visibility::Bounds);
+    }
     visibility::Bounds *boxes=nullptr;
     unsigned size=0,used=0;
     bool ready() const { return size && used==size && !file; }
     void clear() {
         if (file) fclose(file);
+        indexed.clear();
         delete[] faces;
         delete[] boxes;
         *this=Slot();
@@ -27,11 +35,16 @@ struct Slot {
         char path[32],tag[4];
         snprintf(path,sizeof(path),"/cd/r%02d.bin",room);
         file=fopen(path,"rb");
-        if (!file || fread(tag,1,4,file)!=4 || memcmp(tag,"DCA1",4) ||
+        if (!file || fread(tag,1,4,file)!=4 ||
             fread(&size,4,1,file)!=1 || !size || size>maxFaces) return fail();
-        faces=new(std::nothrow) Triangle[size];
+        if (!memcmp(tag,"DCA2",4)) {
+            if (!indexed.begin(file,size)) return fail();
+        } else if (!memcmp(tag,"DCA1",4)) {
+            faces=new(std::nothrow) Triangle[size];
+            if (!faces) return fail();
+        } else return fail();
         boxes=new(std::nothrow) visibility::Bounds[(size+groupSize-1)/groupSize];
-        if (!faces || !boxes) return fail();
+        if (!boxes) return fail();
         printf("[portal] reading room %d\n",room);
         return true;
     }
@@ -39,19 +52,23 @@ struct Slot {
         if (!file) return ready();
         unsigned n=size-used;
         if (n>64) n=64;
-        if (fread(faces+used,sizeof(Triangle),n,file)!=n) return fail();
-        for (unsigned i=used;i<used+n;++i)
-            for (auto v:faces[i].p)
-                if (!(fabsf(v.x)<=65536 && fabsf(v.y)<=65536 && fabsf(v.z)<=65536))
-                    return fail();
-        // Chunks end at group boundaries, so no shared vertex crosses a chunk.
-        prepareFaces(faces+used,n,boxes+used/groupSize);
+        if (indexed.triangles) {
+            if (!indexed.read(file,used,n,boxes)) return fail();
+        } else {
+            if (fread(faces+used,sizeof(Triangle),n,file)!=n) return fail();
+            for (unsigned i=used;i<used+n;++i)
+                for (auto v:faces[i].p)
+                    if (!(fabsf(v.x)<=65536 && fabsf(v.y)<=65536 && fabsf(v.z)<=65536))
+                        return fail();
+            // Chunks end at group boundaries, so no shared vertex crosses a chunk.
+            prepareFaces(faces+used,n,boxes+used/groupSize);
+        }
         used+=n;
         if (used==size) {
             if (fgetc(file)!=EOF || ferror(file)) return fail();
             fclose(file);
             file=nullptr;
-            printf("[portal] ready room %d (%u faces)\n",id,size);
+            printf("[portal] ready room %d (%u faces) bytes=%u\n",id,size,bytes());
         }
         return true;
     }
@@ -233,8 +250,7 @@ void traverse(float c,float s,float cp,float sp) {
     for (unsigned i=0;i<portal::maxRooms;++i) {
         Slot &r=slots[i];
         if (wanted[i] || r.id<0) continue;
-        unsigned bytes=r.size*sizeof(Triangle)+
-            ((r.size+groupSize-1)/groupSize)*sizeof(visibility::Bounds);
+        unsigned bytes=r.bytes();
         if (r.ready() && spare && bytes<=budget) {
             --spare;
             budget-=bytes;
@@ -246,8 +262,11 @@ void traverse(float c,float s,float cp,float sp) {
 bool blocked(const Slot &r,const visibility::Bounds &box) {
     for (unsigned i=0;i<r.size;i+=groupSize) {
         if (!collision::overlaps(box,r.boxes[i/groupSize])) continue;
-        for (unsigned j=i;j<r.size && j<i+groupSize;++j)
-            if (collision::intersects(box,r.faces[j].p)) return true;
+        for (unsigned j=i;j<r.size && j<i+groupSize;++j) {
+            Triangle decoded;
+            if (!r.faces) r.indexed.decode(j,decoded);
+            if (collision::intersects(box,r.faces ? r.faces[j].p : decoded.p)) return true;
+        }
     }
     return false;
 }

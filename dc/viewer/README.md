@@ -67,8 +67,27 @@ topologies. Every room must supply its own walls around the openings.
 The optional `portals.bin` takes precedence over `area.bin`. It contains
 DCP1, a little-endian uint32 door count and one record per door
 (float32 X, Y min/max, Z min/max and uint32 closed flag). Files
-`r00.bin` through `r15.bin` contain DCA1 meshes. Omit the portal file
+`r00.bin` through `r15.bin` contain DCA1 or DCA2 meshes. Omit the portal file
 to use the original area viewer or the two-room delivery route.
+
+### Indexed room meshes (DCA2)
+
+Pass `--indexed` to `tools/d3dc/portals.py` for either portal layout.
+The default remains DCA1. Only the portal room loader accepts DCA2.
+Quantization rounds to the nearest 1/16 world unit on a shared grid
+before choosing each room's base. The maximum error is 1/32 per axis.
+The exporter rejects collapsed triangles and axis spans above 65,535
+grid steps. Use DCA1 for rooms that exceed those limits or require
+finer collision precision. Portal rectangles keep their original floats.
+
+All fields are little-endian. The 24-byte header contains the tag DCA2,
+uint32 face and vertex counts, then three int32 grid minima. Each vertex
+stores three uint16 offsets. Add the minima and divide by 16 to recover
+XYZ. Each 10-byte face contains three uint16 indices in winding order
+and one uint32 colour. The loader prepares flags in the high colour
+byte in groups of eight. Rendering and collision expand individual
+triangles only after testing the group bounds. The serial log reports
+the mesh plus bounds allocation per room, excluding allocator overhead.
 
 ### Branching maps (DCP2)
 
@@ -158,7 +177,7 @@ fresh directory for the viewer disc. The supplied geometry is procedural.
 
 ```sh
 make -C dc viewer
-python3 tools/d3dc/portals.py --test-fork --stairs range
+python3 tools/d3dc/portals.py --test-fork --stairs --indexed range
 python3 tools/d3dc/panel.py range/panel.dt --size 256 --mipmaps
 touch range/target.flag
 sh-elf-objcopy -O binary -R .stack build/dc/viewer.elf range/1ST_READ.BIN

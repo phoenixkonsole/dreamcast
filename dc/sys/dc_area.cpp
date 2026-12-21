@@ -291,7 +291,7 @@ bool DC_SwitchArea() { return !rooms::doorCount && loadArea(!second); }
 bool DC_SecondArea() { return second; }
 
 static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned count,const visibility::Bounds *bounds,
-                     int throughRoom,VertexBatch &batch,unsigned &submitted,unsigned &skipped) {
+                     int throughRoom,VertexBatch &batch,unsigned &submitted,unsigned &skipped,const rooms::IndexedMesh *indexed=nullptr) {
     const float c=camera.c,s=camera.s,cp=camera.cp,sp=camera.sp;
 
     Corner saved[2];
@@ -308,8 +308,11 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
             continue;
         }
         Corner buf[2][8];
-        const Point *p=mesh[i].p;
-        unsigned flags=dcReferenceGeometry ? projection(p,mesh[i].color) : mesh[i].color;
+        Triangle decoded;
+        if (indexed) indexed->decode(i,decoded);
+        const Triangle &face=indexed ? decoded : mesh[i];
+        const Point *p=face.p;
+        unsigned flags=dcReferenceGeometry ? projection(p,face.color) : face.color;
         bool luminous=flags&Glow;
         int first=0;
         if (flags&Reuse) {
@@ -318,7 +321,7 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
             first=2;
         }
         for (int j=first;j<3;++j) {
-            Point v = mesh[i].p[j];
+            Point v = p[j];
             float x=v.x-eye.x, y=v.y-eye.y, z=v.z-eye.z;
             Point q=camera.rotate(x,y,z,dcReferenceGeometry);
             // Project onto the dominant plane. Emissive strips sample a bright texel.
@@ -345,7 +348,7 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
                 | ((v.y < -0.75f*v.z)<<3) | ((v.y > 0.75f*v.z)<<4);
         }
         // Save before rejection or clipping, which can overwrite both buffers.
-        if (!dcReferenceGeometry && i+1<count && (mesh[i+1].color&Reuse)) {
+        if (!dcReferenceGeometry && i+1<count && ((indexed ? indexed->triangles[i+1].color() : mesh[i+1].color)&Reuse)) {
             saved[0]=buf[0][0];
             saved[1]=buf[0][2];
             savedMasks[0]=masks[0];
@@ -365,7 +368,7 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
             batch.vertices[batch.used+1]=batch.vertices[last+2];
             batch.vertices[batch.used+1].flags=PVR_CMD_VERTEX;
             batch.used+=2;
-            emit(batch,buf[0][2],mesh[i].color,true);
+            emit(batch,buf[0][2],face.color,true);
             ++submitted;
             continue;
         }
@@ -377,9 +380,9 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
         }
         // Keep the emitted vertex stream below the 512 KiB PVR buffer.
         for (int j=2;j<n && submitted<3600;++j) {
-            emit(batch,buf[src][0],mesh[i].color,false);
-            emit(batch,buf[src][j-1],mesh[i].color,false);
-            emit(batch,buf[src][j],mesh[i].color,true);
+            emit(batch,buf[src][0],face.color,false);
+            emit(batch,buf[src][j-1],face.color,false);
+            emit(batch,buf[src][j],face.color,true);
             ++submitted;
         }
     }
@@ -460,7 +463,8 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
             pvr_prim(bound,sizeof(*bound));
         };
         auto &here=rooms::slot(rooms::current);
-        drawMesh(camera,here.faces,here.size,here.boxes,-1,batch,submitted,skipped);
+        drawMesh(camera,here.faces,here.size,here.boxes,-1,batch,submitted,skipped,
+                     here.faces ? nullptr : &here.indexed);
         if (dummy::visible) {
             bind(&panelHeader);
             drawMesh(camera,dummy::faces,target::Zones*12,dummy::boxes,-1,batch,submitted,skipped);
@@ -472,7 +476,8 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
             drawn[id]=true;
             bind(textures::header(id));
             auto &next=rooms::slot(id);
-            drawMesh(camera,next.faces,next.size,next.boxes,id,batch,submitted,skipped);
+            drawMesh(camera,next.faces,next.size,next.boxes,id,batch,submitted,skipped,
+                     next.faces ? nullptr : &next.indexed);
         }
         for (unsigned i=0;i<rooms::doorCount;++i) {
             if (!rooms::panel[i]) continue;

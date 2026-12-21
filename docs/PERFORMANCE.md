@@ -422,3 +422,38 @@ Freigabe. Unter Last waren es zehn, sieben und zwei. Alle sechs
 vorhergesagten Panels waren vor dem Betreten bereit. Der Spitzenbedarf
 des Raumtexturcaches blieb bei 95.616 Byte. Die Messung erfasst die
 Änderungen zusammen und gilt für den Viewer im Emulator.
+
+### Indizierte Raumgeometrie mit 16-Bit-Koordinaten
+
+Der optionale Export mit `--indexed` speichert die 964 Dreiecke der
+Teststrecke mit 580 raumweise eindeutigen Positionen. Auf dem Raster
+von 1/16 Einheit stimmen die zurückgerechneten Koordinaten und Farben
+dieser Strecke bytegenau mit DCA1 überein. Das gilt auch für die
+Reihenfolge der Eckpunkte. Bei anderen Karten kann die Rundung bis zu
+1/32 Einheit pro Achse betragen.
+
+| Fünf Räume | DCA1 | DCA2 | Ersparnis |
+|---|---:|---:|---:|
+| Raumdateien einschließlich Header | 38.600 B | 13.240 B | 65,7 % |
+| Geometrie im RAM | 38.560 B | 13.120 B | 66,0 % |
+| Geometrie mit Begrenzungsboxen | 41.512 B | 16.072 B | 61,3 % |
+
+Die fünf im Viewer protokollierten Allokationen einschließlich Boxen
+betrugen 3.684, 2.704, 2.316, 3.772 und 3.596 Byte. Die Zahlen schließen
+Allocator-Overhead und Stack aus. Die statische Größe des Viewer-ELF
+(text + data + bss) stieg von 448.084 auf 452.324 Byte. Das ergibt bei
+fünf geladenen Räumen rechnerisch 21.200 Byte Ersparnis nach Abzug
+des zusätzlichen Codes und der statischen Daten. Beim Vorbereiten
+der Geometrie belegt eine Gruppe von acht Dreiecken temporär 320 Byte.
+
+| Flycast, 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard DCA1 | 59,79 | 17,832 | 22,807 |
+| Standard DCA2 | 59,81 | 18,479 | 21,091 |
+| Belastungstest DCA1 | 59,79 | 18,690 | 23,214 |
+| Belastungstest DCA2 | 59,81 | 18,694 | 23,272 |
+
+Beide Läufe bestätigten die Raumfolge, Türereignisse, Treppenhöhe
+(24,00), Sprunghöhe (30,22) und Landung (0,00). Im Belastungstest
+waren alle sechs vorhergesagten Panels rechtzeitig verfügbar. Aus den
+Einzelmessungen ergibt sich kein allgemeiner Geschwindigkeitsgewinn.
