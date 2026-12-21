@@ -33,7 +33,7 @@ Bewegte Kameras, Gegner und vollständige Spielkarten sind nicht abgedeckt.
 
 ## Gebündelte PowerVR-Übergabe
 
-Der aktuelle Benchmark nutzt in beiden Modi die optimierte Sichtfeldprüfung.
+Der Benchmark in 1bfdfdc nutzt in beiden Modi die optimierte Sichtfeldprüfung.
 `base` leert den Puffer nach jedem Vertex, `fast` nach 48 Vertices und am
 Raumende. Die 48 Einträge belegen 1.536 Byte auf dem Stack zuzüglich
 Zähler und Ausrichtung. Im normalen Spiel ist die Bündelung aktiv.
@@ -51,6 +51,37 @@ Vertices von 1.437 auf 30 bzw. von 1.080 auf 23 pro Bild. Die gemessene
 Zeit für Renderbefehle sinkt im selben Build um 6,4 % bzw. 6,7 %.
 Das P95 steigt in der Halle und sinkt in der Frachtbucht. Die Prüfsummen
 der Aufwärmbilder entsprechen in beiden Modi den Werten aus dem Clipping-Test.
+
+## Gemeinsame Eckpunkte und Farbwerte
+
+Beide Modi bündeln die PowerVR-Übergabe. Im Modus `base` berechnet die CPU
+die Projektionsachse pro Dreieck und Bild, transformiert alle Eckpunkte
+einzeln und begrenzt die Farbkanäle mit `fminf`. Im Modus `fast` wird die
+Achse beim Laden bestimmt. Die Metadaten passen in das bisher ungenutzte
+Alpha-Byte der opaken Flächen. Das Dateiformat bleibt unverändert.
+
+Bei identischen Positionen und passender Projektion übernimmt das folgende
+Dreieck zwei bereits transformierte Eckpunkte samt Licht, UV-Koordinaten
+und Sichtfeldmasken. Das trifft in der Halle auf 312 von 624 Dreiecken zu,
+in der Bucht auf 242 von 484. So entfallen jeweils ein Drittel der
+Transformationen. Die Farbbegrenzung verwendet einen direkten Vergleich.
+
+Der temporäre Upload-Puffer für die 64 × 64 große RGB565-Textur schrumpft
+von 8.192 auf 512 Byte (vier Zeilen pro Aufruf). Die Textur belegt weiter
+8.192 Byte im Videospeicher. Die Messung schließt den Upload beim Laden aus.
+
+| Szene | Modus | Bilder | FPS | Ø Bild ms | P95 ms | Maximum ms | Ø Renderbefehle ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Menü | unverändert | 90 | 59,85 | 16,709 | 17,231 | 19,197 | 5,129 |
+| Halle | base | 180 | 59,85 | 16,709 | 17,374 | 19,197 | 5,445 |
+| Halle | fast | 180 | 59,95 | 16,681 | 16,698 | 19,198 | 3,529 |
+| Frachtbucht | base | 180 | 59,76 | 16,733 | 17,474 | 19,185 | 4,462 |
+| Frachtbucht | fast | 180 | 59,85 | 16,709 | 17,154 | 19,201 | 3,007 |
+
+Im selben Build sinkt die Zeit für Renderbefehle um 35,2 % bzw. 32,6 %.
+Ohne die vereinfachte Farbbegrenzung lag der Vorteil im separaten Test
+bei nur 1,0 % bzw. 1,5 %. Die maximale Bildzeit bleibt bei rund 19,2 ms.
+Die Vertex-Prüfsummen stimmen mit den früheren Messungen überein.
 
 ## Wiederholen
 

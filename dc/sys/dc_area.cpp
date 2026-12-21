@@ -16,6 +16,28 @@ namespace {
 struct Point { float x,y,z; };
 struct Triangle { Point p[3]; uint32_t color; };
 static_assert(sizeof(Triangle)==40, "Unexpected SH-4 layout");
+// The opaque renderer uses only RGB. Store per-face metadata in the high byte.
+enum : uint32_t { UseYForU=1u<<24, UseYForV=1u<<25, Glow=1u<<26, Reuse=1u<<27 };
+unsigned projection(const Point *p, unsigned color) {
+    Point a={p[1].x-p[0].x,p[1].y-p[0].y,p[1].z-p[0].z};
+    Point b={p[2].x-p[0].x,p[2].y-p[0].y,p[2].z-p[0].z};
+    float nx=fabsf(a.y*b.z-a.z*b.y), ny=fabsf(a.z*b.x-a.x*b.z), nz=fabsf(a.x*b.y-a.y*b.x);
+    if ((color&255)>195 || ((color>>16)&255)>220) return Glow;
+    return (nx>ny && nx>nz ? UseYForU : 0) | (nz>=nx && nz>=ny ? UseYForV : 0);
+}
+
+void prepareFaces(Triangle *faces, unsigned size) {
+    for (unsigned i=0;i<size;++i) {
+        Triangle &face=faces[i];
+        unsigned flags=projection(face.p,face.color);
+        if (i && (faces[i-1].color&(UseYForU|UseYForV|Glow))==flags &&
+            !memcmp(&faces[i-1].p[0],&face.p[0],sizeof(Point)) &&
+            !memcmp(&faces[i-1].p[2],&face.p[1],sizeof(Point)))
+            flags |= Reuse;
+        face.color=(face.color&0xffffffu)|flags;
+    }
+}
+
 Triangle *mesh;
 uint32_t count;
 Point eye;
@@ -33,18 +55,21 @@ bool initPanels() {
     if (panelTexture) return true;
     panelTexture = pvr_mem_malloc(64*64*2);
     if (!panelTexture) return false;
-    alignas(32) uint16_t pixels[64*64];
-    for (int y=0;y<64;++y) for (int x=0;x<64;++x) {
-        int u = x<32 ? x : 63-x, v = y<32 ? y : 63-y;
-        int edge = u<v ? u : v;
-        int value = 24 + ((x*13+y*71+x*y)%4);
-        if (edge==0) value=9;
-        if (edge==1) value=31;
-        if (u>=4 && u<=6 && v>=4 && v<=6) value=12;
-        if (u<17 && v>=23 && v%3==0) value=17;
-        pixels[y*64+x] = (value<<11)|(value<<6)|value;
+    alignas(32) uint16_t pixels[4*64];
+    for (int y=0;y<64;++y) {
+        for (int x=0;x<64;++x) {
+            int u = x<32 ? x : 63-x, v = y<32 ? y : 63-y;
+            int edge = u<v ? u : v;
+            int value = 24 + ((x*13+y*71+x*y)%4);
+            if (edge==0) value=9;
+            if (edge==1) value=31;
+            if (u>=4 && u<=6 && v>=4 && v<=6) value=12;
+            if (u<17 && v>=23 && v%3==0) value=17;
+            pixels[(y%4)*64+x] = (value<<11)|(value<<6)|value;
+        }
+        if (y%4==3)
+            pvr_txr_load(pixels,static_cast<uint16_t *>(panelTexture)+(y-3)*64,sizeof(pixels));
     }
-    pvr_txr_load(pixels,panelTexture,sizeof(pixels));
     pvr_poly_cxt_t ctx;
     pvr_poly_cxt_txr(&ctx,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED,
                      64,64,panelTexture,PVR_FILTER_BILINEAR);
@@ -110,14 +135,16 @@ void emit(VertexBatch &batch, const Corner &v, unsigned color, bool end) {
     unsigned lit=0xff000000;
     for (int shift=0;shift<=16;shift+=8) {
         float channel=((color>>shift)&255)*v.light;
-        lit |= unsigned(fminf(channel,255)) << shift;
+        // Light is finite and nonnegative. Avoid a libm call per channel on SH-4.
+        float capped=dcReferenceGeometry ? fminf(channel,255) : (channel>255 ? 255 : channel);
+        lit |= unsigned(capped) << shift;
     }
     vert.argb = lit;
     if (dcCheckVertices) {
         const unsigned char *bytes=reinterpret_cast<const unsigned char *>(&vert);
         for (unsigned i=0;i<sizeof(vert);++i) dcVertexHash=(dcVertexHash^bytes[i])*16777619u;
     }
-    if (dcSingleVertex || batch.used==48) batch.flush();
+    if (batch.used==48) batch.flush();
 }
 }
 
@@ -149,6 +176,7 @@ static bool loadArea(bool next, bool initial=false) {
     printf("[DC] area %d: mesh peak %lu bytes, texture 8192 bytes\n",
            next ? 2 : 1,(unsigned long)((count+size)*sizeof(Triangle)));
     DC_CloseArea();
+    prepareFaces(candidate,size);
     mesh=candidate;
     count=size;
     second=next;
@@ -233,34 +261,52 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     const float cp=cosf(pitch), sp=sinf(pitch);
     pvr_prim(&panelHeader,sizeof(panelHeader));
     VertexBatch batch;
+    Corner saved[2];
+    unsigned savedMasks[2]={};
     unsigned submitted = 0;
     for (unsigned i=0;i<count;++i) {
         Corner buf[2][8];
         const Point *p=mesh[i].p;
-        Point a={p[1].x-p[0].x,p[1].y-p[0].y,p[1].z-p[0].z};
-        Point b={p[2].x-p[0].x,p[2].y-p[0].y,p[2].z-p[0].z};
-        float nx=fabsf(a.y*b.z-a.z*b.y), ny=fabsf(a.z*b.x-a.x*b.z), nz=fabsf(a.x*b.y-a.y*b.x);
-        bool luminous=(mesh[i].color&255)>195 || ((mesh[i].color>>16)&255)>220;
-        for (int j=0;j<3;++j) {
+        unsigned flags=dcReferenceGeometry ? projection(p,mesh[i].color) : mesh[i].color;
+        bool luminous=flags&Glow;
+        int first=0;
+        if (flags&Reuse) {
+            buf[0][0]=saved[0];
+            buf[0][1]=saved[1];
+            first=2;
+        }
+        for (int j=first;j<3;++j) {
             Point v = mesh[i].p[j];
             float x=v.x-eye.x, y=v.y-eye.y, z=v.z-eye.z, depth=x*c+y*s;
             // Project onto the dominant plane. Emissive strips sample a bright texel.
-            float u=(nx>ny && nx>nz ? v.y : v.x)/64;
-            float t=(nz>=nx && nz>=ny ? v.y : v.z)/64;
+            float u=(flags&UseYForU ? v.y : v.x)/64;
+            float t=(flags&UseYForV ? v.y : v.z)/64;
             float dx=v.x-(second ? 240 : 320), dz=v.z-80;
             float light=0.46f + 1.35f/(1+(dx*dx+v.y*v.y+dz*dz)/24000)
                          + 1.3f/(1+(x*x+y*y+z*z)/30000);
             buf[0][j] = {x*s-y*c,z*cp-depth*sp,depth*cp+z*sp,
                          luminous ? 0.25f : u,luminous ? 0.25f : t,luminous ? 1.3f : light};
         }
-        int n=3;
-        unsigned planes=0, shared=31;
-        for (const Corner *v=buf[0];v!=buf[0]+3;++v) {
-            unsigned mask=(v->z<2) | ((v->x < -v->z)<<1) | ((v->x > v->z)<<2)
-                | ((v->y < -0.75f*v->z)<<3) | ((v->y > 0.75f*v->z)<<4);
-            shared &= mask;
-            planes |= mask;
+        unsigned masks[3];
+        if (first) {
+            masks[0]=savedMasks[0];
+            masks[1]=savedMasks[1];
         }
+        for (int j=first;j<3;++j) {
+            const Corner &v=buf[0][j];
+            masks[j]=(v.z<2) | ((v.x < -v.z)<<1) | ((v.x > v.z)<<2)
+                | ((v.y < -0.75f*v.z)<<3) | ((v.y > 0.75f*v.z)<<4);
+        }
+        // Save before rejection or clipping, which can overwrite both buffers.
+        if (!dcReferenceGeometry && i+1<count && (mesh[i+1].color&Reuse)) {
+            saved[0]=buf[0][0];
+            saved[1]=buf[0][2];
+            savedMasks[0]=masks[0];
+            savedMasks[1]=masks[2];
+        }
+        int n=3;
+        unsigned planes=masks[0]|masks[1]|masks[2];
+        unsigned shared=masks[0]&masks[1]&masks[2];
         if (shared) continue;
         int src=0;
         for (int k=0;k<5 && n>=3;++k) {
