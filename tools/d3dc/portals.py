@@ -7,7 +7,28 @@ from area import encode_model
 from d3dc.proc import parse_proc
 
 
-def export(data, directory, origin=(0, 0, 0), closed=()):
+def pack_indexed(blob):
+    """Quantize on the world grid before choosing each room's local base."""
+    vertices = {}
+    faces = bytearray()
+    for face in struct.iter_unpack("<9fI", blob[8:]):
+        points = [tuple(round(x * 16) for x in face[j:j+3]) for j in (0, 3, 6)]
+        a, b, c = np.asarray(points, dtype=np.int64)
+        if not np.any(np.cross(b - a, c - a)):
+            raise ValueError("Degenerate triangle on 1/16-unit grid")
+        ids = [vertices.setdefault(p, len(vertices)) for p in points]
+        faces.extend(struct.pack("<3HI", *ids, face[-1]))
+    base = tuple(map(min, zip(*vertices)))
+    result = bytearray(struct.pack("<4sII3i", b"DCA2", len(faces)//10, len(vertices), *base))
+    for point in vertices:
+        delta = tuple(v - lo for v, lo in zip(point, base))
+        if max(delta) > 65535:
+            raise ValueError("Room spans more than 65535 grid steps, use DCA1")
+        result.extend(struct.pack("<3H", *delta))
+    return result + faces
+
+
+def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False):
     world = parse_proc(data)
     models = world.areas()
     n = len(models)
@@ -34,6 +55,8 @@ def export(data, directory, origin=(0, 0, 0), closed=()):
         doors.extend(struct.pack("<5fI", x, y0, y1, z0, z1, int(i in closed)))
         last = float(x)+16
     blobs = [encode_model(rooms[f"_area{i}"], origin) for i in range(n)]
+    if indexed:
+        blobs = [pack_indexed(blob) for blob in blobs]
     directory.mkdir(parents=True, exist_ok=False)
     for i, blob in enumerate(blobs):
         (directory / f"r{i:02}.bin").write_bytes(blob)
@@ -71,7 +94,7 @@ def corridor():
             + " ".join(links) + " }").encode()
 
 
-def export_graph(data, directory, origin=(0, 0, 0), closed=()):
+def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False):
     """DCP2 uses the portal's first area on the lower-X side."""
     world = parse_proc(data)
     rooms = {m.name: m for m in world.areas()}
@@ -110,6 +133,8 @@ def export_graph(data, directory, origin=(0, 0, 0), closed=()):
         if (i, "exit") in planes and planes[i, "exit"][0][0] <= planes[i, "entry"][0][0]+16:
             raise ValueError("Exit must be more than 16 units beyond entry")
     blobs = [encode_model(rooms[f"_area{i}"], origin) for i in range(n)]
+    if indexed:
+        blobs = [pack_indexed(blob) for blob in blobs]
     directory.mkdir(parents=True, exist_ok=False)
     for i, blob in enumerate(blobs):
         (directory / f"r{i:02}.bin").write_bytes(blob)
@@ -171,6 +196,7 @@ if __name__ == "__main__":
     source.add_argument("--test-fork", action="store_true")
     parser.add_argument("--stairs", action="store_true", help="add steps to the green test passage")
     parser.add_argument("--graph", action="store_true", help="DCP2 directed branch graph")
+    parser.add_argument("--indexed", action="store_true", help="DCA2 rooms on a shared 1/16-unit grid")
     parser.add_argument("--origin", nargs=3, type=float, default=(0,0,0))
     parser.add_argument("--closed", type=int, action="append", default=[])
     parser.add_argument("directory", type=Path)
@@ -179,4 +205,4 @@ if __name__ == "__main__":
         parser.error("--stairs requires --test-fork")
     data = args.proc.read_bytes() if args.proc else fork(args.stairs) if args.test_fork else corridor()
     writer = export_graph if args.graph or args.test_fork else export
-    writer(data, args.directory, args.origin, args.closed)
+    writer(data, args.directory, args.origin, args.closed, args.indexed)

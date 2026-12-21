@@ -21,7 +21,13 @@ void prepareFaces(Triangle *faces,unsigned n,visibility::Bounds *bounds) {
     }
 }
 bool initPanels() { return true; }
+FILE *fixture;
 FILE *fopen(const char *,const char *) {
+    if (fixture) {
+        FILE *f=fixture;
+        fixture=nullptr;
+        return f;
+    }
     FILE *f=tmpfile();
     assert(f);
     unsigned count=65;
@@ -34,12 +40,57 @@ FILE *fopen(const char *,const char *) {
 }
 #include "../sys/dc_stream.inl"
 
+void testIndexed() {
+    using namespace rooms;
+    for (unsigned fault=0;fault<=7;++fault) {
+        fixture=tmpfile();
+        assert(fixture);
+        unsigned size=65,vertices=fault==1 ? 196 : 3;
+        int32_t base[3]={-160,-160,-768};
+        if (fault==2) base[0]=65536*16;
+        GridPoint points[]={{0,0,0},{320,0,0},{0,320,0}};
+        IndexedFace face={{0,1,2},0x1234,0xff56};
+        fwrite("DCA2",1,4,fixture);
+        fwrite(&size,4,1,fixture);
+        fwrite(&vertices,4,1,fixture);
+        fwrite(base,sizeof(base),1,fixture);
+        fwrite(points,sizeof(points),1,fixture);
+        for (unsigned i=0;i<64;++i) fwrite(&face,sizeof(face),1,fixture);
+        if (fault==3) face.index[2]=3;
+        if (fault==4) face.index[2]=1;
+        fwrite(&face,1,sizeof(face)-(fault==5),fixture);
+        if (fault==6) fputc(0,fixture);
+        if (fault==7) {
+            fseek(fixture,8,SEEK_SET);
+            unsigned zero=0;
+            fwrite(&zero,4,1,fixture);
+        }
+        rewind(fixture);
+        Slot r;
+        if (r.begin(0)) {
+            assert(r.step() && !r.ready());
+            r.step();
+        }
+        assert(r.ready()==(fault==0));
+        if (!fault) {
+            assert(!r.faces && r.bytes()==18+650+9*sizeof(visibility::Bounds));
+            Triangle t;
+            r.indexed.decode(64,t);
+            assert(t.p[0].x==-10 && t.p[1].x==10 && t.p[2].y==10);
+            assert(t.color==0xff561234);
+            assert(blocked(r,{{-6,-6,-49},{-4,-4,-47}}));
+            assert(!blocked(r,{{4,4,-49},{6,6,-47}}));
+        } else assert(!r.file && !r.indexed.vertices && !r.indexed.triangles && !r.boxes);
+        r.clear();
+    }
+}
+
 void settle() {
     for (unsigned frame=0;frame<24;++frame) {
         awaitDisc();
         rooms::traverse(1,0,1,0);
         unsigned loaded=rooms::pending>=0 ? 1 : 0;
-        for (auto &s:rooms::slots) if (s.faces) ++loaded;
+        for (auto &s:rooms::slots) if (s.faces || s.indexed.triangles) ++loaded;
         assert(loaded<=portal::resident);
     }
 }
@@ -152,4 +203,4 @@ void run() {
     rooms::close();
 }
 }
-int main() { test::run(); test::testMotion(); disc::stop(); }
+int main() { test::testIndexed(); test::run(); test::testMotion(); disc::stop(); }
