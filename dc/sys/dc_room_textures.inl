@@ -8,7 +8,7 @@ struct Entry {
     bool failed;
 };
 Entry entries[portal::maxRooms];
-unsigned used,frame;
+unsigned used,frame,retiring;
 // One producer and one consumer. The reader owns layout and data between
 // the request and completion signals. Only the render thread touches VRAM.
 enum Phase { Idle, Reading, Staged, Uploading };
@@ -19,42 +19,24 @@ struct Transfer {
     uint8_t *data;
 };
 Transfer job;
-kthread_t *reader;
-semaphore_t request,complete;
 
-void *readPanels(void *) {
-    for (;;) {
-        sem_wait(&request);
-        if (job.id==portal::maxRooms) return nullptr;
-        char path[32];
-        snprintf(path,sizeof(path),"/cd/r%02u.dt",job.id);
-        FILE *f=fopen(path,"rb");
-        if (f && vq::readHeader(f,job.layout)) {
-            job.data=static_cast<uint8_t *>(memalign(32,job.layout.allocation));
-            if (job.data && !vq::upload(f,job.layout,[](uint8_t *block,unsigned pos,unsigned count) {
-                memcpy(job.data+pos,block,count);
-            })) {
-                free(job.data);
-                job.data=nullptr;
-            }
+void readPanel() {
+    // Keep sector reads aligned on the shared worker stack.
+    alignas(32) char input[4096];
+    char path[32];
+    snprintf(path,sizeof(path),"/cd/r%02u.dt",job.id);
+    FILE *f=fopen(path,"rb");
+    if (f) setvbuf(f,input,_IOFBF,sizeof(input));
+    if (f && vq::readHeader(f,job.layout)) {
+        job.data=static_cast<uint8_t *>(memalign(32,job.layout.allocation));
+        if (job.data && !vq::upload(f,job.layout,[](uint8_t *block,unsigned pos,unsigned count) {
+            memcpy(job.data+pos,block,count);
+        })) {
+            free(job.data);
+            job.data=nullptr;
         }
-        if (f) fclose(f);
-        sem_signal(&complete);
     }
-}
-
-bool startReader() {
-    if (reader) return true;
-    if (sem_init(&request,0)) return false;
-    if (sem_init(&complete,0)) {
-        sem_destroy(&request);
-        return false;
-    }
-    reader=thd_create(false,readPanels,nullptr);
-    if (reader) return true;
-    sem_destroy(&request);
-    sem_destroy(&complete);
-    return false;
+    if (f) fclose(f);
 }
 
 void discard() {
@@ -64,6 +46,7 @@ void discard() {
 
 pvr_poly_hdr_t *header(unsigned id) {
     Entry &e=entries[id];
+    if (retiring&(1u<<id)) return &panelHeader;
     e.last=frame;
     return !e.failed && e.texture && !(job.phase==Uploading && job.id==id) ? &e.poly : &panelHeader;
 }
@@ -75,18 +58,9 @@ void release(Entry &e) {
 }
 
 void close() {
-    if (reader) {
-        if (job.phase==Reading) sem_wait(&complete);
-        if (job.phase==Uploading) release(entries[job.id]);
-        discard();
-        job.id=portal::maxRooms;
-        sem_signal(&request);
-        thd_join(reader,nullptr);
-        reader=nullptr;
-        sem_destroy(&request);
-        sem_destroy(&complete);
-        job={};
-    }
+    disc::drain(readPanel);
+    if (job.phase==Uploading) release(entries[job.id]);
+    discard();
     if (used && pvr_wait_render_done()!=0) {
         // Keep allocations alive on timeout, but never reuse stale disc data.
         for (auto &e:entries) e.failed=true;
@@ -96,22 +70,34 @@ void close() {
         if (e.texture) release(e);
         e={};
     }
-    frame=0;
+    frame=retiring=0;
 }
 
 bool reserve(unsigned bytes,const bool *pinned) {
     if (used+bytes<=budget) return true;
-    // Called before submitting any room headers for the new frame.
-    if (pvr_wait_render_done()!=0) return false;
-    while (used+bytes>budget) {
+    // KOS starts a new render only after the previous one has finished.
+    // Once pvr_wait_ready admits the next scene, only last frame's bindings
+    // can still be in use. Skip those headers for one scene and retry.
+    unsigned remaining=used, victims=0;
+    while (remaining+bytes>budget) {
         int victim=-1;
         for (unsigned i=0;i<portal::maxRooms;++i) {
-            if (pinned[i] || !entries[i].texture) continue;
+            if (pinned[i] || (victims&(1u<<i)) || !entries[i].texture) continue;
             if (victim<0 || frame-entries[i].last>frame-entries[victim].last) victim=i;
         }
         if (victim<0) return false;
-        release(entries[victim]);
-        printf("[cache] evict room=%d used=%u\n",victim,used);
+        victims|=1u<<victim;
+        remaining-=entries[victim].bytes;
+        if (frame-entries[victim].last<=1) retiring|=1u<<victim;
+    }
+    if (retiring) {
+        printf("[pvr] defer mask=%x\n",retiring);
+        return false;
+    }
+    for (unsigned i=0;i<portal::maxRooms;++i) {
+        if (!(victims&(1u<<i))) continue;
+        release(entries[i]);
+        printf("[cache] evict room=%u used=%u\n",i,used);
     }
     return true;
 }
@@ -152,10 +138,11 @@ void advance() {
 
 void update(float dx,float dy) {
     ++frame;
+    retiring=0;
     if (job.phase==Uploading) { advance(); return; }
     if (job.phase==Reading) {
         ++rooms::reads;
-        if (sem_trywait(&complete)!=0) return;
+        if (!disc::poll(readPanel)) return;
         Entry &e=entries[job.id];
         if (!job.data) {
             e.failed=true;
@@ -185,7 +172,8 @@ void update(float dx,float dy) {
     if (first==portal::maxRooms) return;
     Entry &e=entries[first];
     if (job.phase==Idle) {
-        if (!startReader()) {
+        if (disc::active) return;
+        if (!disc::start()) {
             e.failed=true;
             printf("[cache] reader unavailable room=%u\n",first);
             return;
@@ -194,7 +182,7 @@ void update(float dx,float dy) {
         job.id=first;
         job.phase=Reading;
         ++rooms::reads;
-        sem_signal(&request);
+        disc::submit(readPanel);
         return;
     }
     if (!reserve(e.bytes,pinned)) return;

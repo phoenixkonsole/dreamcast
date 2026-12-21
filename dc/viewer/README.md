@@ -131,8 +131,13 @@ for backwards movement. Each room allows 2,400 triangles and 300 bounds.
 The six-room limit allows up to 619,200 bytes for meshes and bounds, plus
 file buffers and controller state. All rooms share the existing limit of
 3,600 submitted triangles per frame. The first room loads synchronously.
-Other rooms read up to 64 triangles per room per frame, using synchronous
-disc reads that can stall. Close and reopen an unavailable door to retry.
+The shared disc worker loads the remaining rooms one at a time. It
+checks and prepares groups of up to 64 triangles in a private slot that
+counts toward the six-room limit. Once the file passes validation, the
+renderer adopts its mesh and bounds together if still needed. Until then
+the portal stays blocked. Close and reopen an unavailable door to retry.
+If Start needs an evicted spawn room, the camera resets after that room
+finishes loading. The current room stays playable in the meantime.
 Completed rooms can stay cached while invisible, using only spare slots and
 at most 64 KiB of the existing mesh and bounds budget. Visible and nearby
 rooms take priority. Failed and partial loads are released when no longer
@@ -142,7 +147,7 @@ The host regression test exercises branching, occlusion, rejoining and
 the six-room limit without a disc image.
 
 ```sh
-c++ -std=c++11 -O2 dc/tests/portal_graph.cpp -o /tmp/portal-graph
+c++ -std=c++11 -O2 -pthread dc/tests/portal_graph.cpp -o /tmp/portal-graph
 /tmp/portal-graph
 ```
 
@@ -213,18 +218,23 @@ room, then the next open portal along actual movement within 128 world
 units, then visible neighbours in portal traversal order. Walking
 backwards can request a panel outside the camera view. The cache keeps spare
 panels for backtracking and evicts the least recently used unprotected
-panel after waiting for the PVR to finish the previous render.
+panel. A panel used in the previous scene is withheld for one frame
+before its allocation can be reused. The renderer rechecks the visible
+set on the next frame. It can still wait for rendering when closing the
+area. This relies on one area draw per scene after `pvr_wait_ready()`.
 
-A single KOS worker opens, reads and validates room panels. It stages
-one full panel in aligned system RAM
+The same KOS worker reads both meshes and room panels. Pending mesh
+requests have priority when the worker becomes free. A 4 KiB aligned
+file buffer fits on the worker stack. One full panel is staged in RAM
 (23,904 bytes here, up to 89,440 bytes for 512px with mipmaps). The
 default KOS thread stack adds 32 KiB. The render thread polls completion
 without waiting, checks the current priority again and uploads at most
 4 KiB per frame. Only the render thread accesses the PVR. The shared
 panel remains visible until the upload completes. Closing the area waits
-for outstanding file I/O and joins the worker. Geometry reads and the
-initial shared panel load are still synchronous. A missing or corrupt file
-uses the fallback until the area is reopened. Remove both route flags for manual navigation.
+for outstanding file I/O and joins the worker. Opening the portal graph,
+first room and initial shared panel remains synchronous. Missing or corrupt
+room panels use the fallback until the area is reopened. Remove both
+route flags for manual navigation.
 
 Validate the automatic run from its serial log or run the host simulation.
 

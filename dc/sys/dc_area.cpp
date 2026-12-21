@@ -206,6 +206,7 @@ void emit(VertexBatch &batch, const Corner &v, unsigned color, bool end) {
     vert.argb = lit;
     if (batch.used==VertexBatch::capacity) batch.flush();
 }
+#include "dc_disc.inl"
 #include "dc_stream.inl"
 #include "dc_dummy.inl"
 #include "dc_room_textures.inl"
@@ -215,6 +216,7 @@ void DC_CloseArea() {
     textures::close();
     dummy::reset();
     rooms::close();
+    disc::stop();
     delete[] mesh;
     mesh = nullptr;
     count = 0;
@@ -389,7 +391,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     uint64_t now=timer_ms_gettime64();
     float dt=fminf(0.08f,float(now-lastTick)*0.001f);
     lastTick=now;
-    if ((hit & CONT_START) && rooms::doorCount) {
+    if (((hit & CONT_START) || rooms::resetQueued) && rooms::doorCount) {
         if (rooms::reset()) {
             rooms::motion=rooms::Motion();
             eye={};
