@@ -6,6 +6,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <new>
+#include "host_disc.h"
 
 namespace test {
 using visibility::Point;
@@ -35,8 +36,9 @@ FILE *fopen(const char *,const char *) {
 
 void settle() {
     for (unsigned frame=0;frame<24;++frame) {
+        awaitDisc();
         rooms::traverse(1,0,1,0);
-        unsigned loaded=0;
+        unsigned loaded=rooms::pending>=0 ? 1 : 0;
         for (auto &s:rooms::slots) if (s.faces) ++loaded;
         assert(loaded<=portal::resident);
     }
@@ -150,4 +152,4 @@ void run() {
     rooms::close();
 }
 }
-int main() { test::run(); test::testMotion(); }
+int main() { test::run(); test::testMotion(); disc::stop(); }

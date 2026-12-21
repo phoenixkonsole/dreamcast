@@ -389,3 +389,36 @@ elf Ladevorgänge und acht Verdrängungen ergaben 59,73 FPS, P95
 18,842 ms und maximal 37,083 ms. Der Spitzenbedarf des Raumcaches
 blieb bei 95.616 Byte. Die Befehle für beide Läufe stehen in
 `dc/viewer/README.md`.
+
+### Gemeinsamer Lesethread und verzögerte PVR-Freigabe
+
+Der vorhandene KOS-Thread lädt nun auch die Raumgeometrie nach dem
+Start. Er prüft das Mesh und berechnet die Begrenzungsboxen in einem
+der sechs Raumplätze. Der Renderer übernimmt die fertigen Daten ohne
+eine zweite Kopie. Der Texturleser verwendet einen ausgerichteten
+4-KiB-Dateipuffer auf demselben Stack.
+
+Im laufenden Cache wartet der Renderer beim Verdrängen nicht mehr
+explizit auf das Ende des vorherigen Renderdurchgangs. War eine Textur
+im letzten Bild gebunden, setzt der Renderer ihre Nutzung ein Bild aus
+und prüft den Bedarf erneut. Die reguläre Synchronisation am Szenenanfang
+und die Prüfung beim Schließen bleiben erhalten.
+
+Flycast, jeweils 645 Bilder. Die Standardroute verwendet fünf 256×256-
+Panels mit Mipmaps. Im Belastungstest ersetzt eine 512×512-Textur ohne
+Mipmaps das Panel von Raum 4.
+
+| Test | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard vor der Änderung | 59,82 | 17,154 | 32,596 |
+| Standard mit gemeinsamem Lesethread und verzögerter Freigabe | 59,79 | 17,832 | 22,807 |
+| Belastungstest vor der Änderung | 59,73 | 18,842 | 37,083 |
+| Belastungstest mit gemeinsamem Lesethread und verzögerter Freigabe | 59,79 | 18,690 | 23,214 |
+
+Die längste Bildzeit sank in diesen Läufen um rund 30 bzw. 37 Prozent.
+P95 stieg auf der Standardroute um 0,678 ms. Die Standardroute hatte
+sechs Texturladevorgänge, zwei Verdrängungen und eine verzögerte
+Freigabe. Unter Last waren es zehn, sieben und zwei. Alle sechs
+vorhergesagten Panels waren vor dem Betreten bereit. Der Spitzenbedarf
+des Raumtexturcaches blieb bei 95.616 Byte. Die Messung erfasst die
+Änderungen zusammen und gilt für den Viewer im Emulator.

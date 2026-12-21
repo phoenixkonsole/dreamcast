@@ -4,25 +4,32 @@
 #include <cstdlib>
 #include "../sys/dc_portal.h"
 #include <malloc.h>
-#include <thread>
-#include <semaphore.h>
-using semaphore_t=sem_t;
-using kthread_t=std::thread;
-int sem_init(sem_t *s,int n) { return sem_init(s,0,n); }
-int sem_signal(sem_t *s) { return sem_post(s); }
-kthread_t *thd_create(bool,void *(*fn)(void *),void *arg) {
-    return new std::thread(fn,arg);
-}
-void thd_join(kthread_t *t,void *) { t->join(); delete t; }
+#include "host_disc.h"
 portal::Point eye;
 sem_t gate;
-namespace rooms {
-struct View { unsigned room; };
-View views[16];
-unsigned viewCount,reads,doorCount;
-portal::Link links[2];
-portal::Door doors[2];
+#include "../sys/dc_collision.h"
+using visibility::Point;
+struct Triangle { Point p[3]; uint32_t color; };
+constexpr unsigned maxFaces=2400,groupSize=8;
+bool initPanels() { return true; }
+void prepareFaces(Triangle *,unsigned,visibility::Bounds *) {}
+FILE *openRoom(const char *path,const char *) {
+    unsigned id;
+    assert(sscanf(path,"/cd/r%u.bin",&id)==1);
+    if (id==1) sem_wait(&gate);
+    FILE *f=tmpfile();
+    assert(f);
+    unsigned n=65;
+    fwrite("DCA1",4,1,f);
+    fwrite(&n,4,1,f);
+    Triangle faces[65]={};
+    fwrite(faces,sizeof(Triangle),id==2 ? 64 : n,f);
+    rewind(f);
+    return f;
 }
+#define fopen openRoom
+#include "../sys/dc_stream.inl"
+#undef fopen
 using pvr_ptr_t=void *;
 using pvr_poly_hdr_t=void *;
 pvr_poly_hdr_t panelHeader;
@@ -72,10 +79,7 @@ void tick(unsigned n,float dx=0,float dy=0) {
     while (n--) {
         writes=0;
         // Force deterministic frame boundaries without mocking the worker.
-        if (textures::job.phase==textures::Reading) {
-            sem_wait(&textures::complete);
-            sem_post(&textures::complete);
-        }
+        if (textures::job.phase==textures::Reading) awaitDisc();
         textures::update(dx,dy);
         assert(allocated==textures::used);
     }
@@ -94,12 +98,22 @@ int main() {
     rooms::views[0].room=4;
     rooms::views[4].room=0;
     busy=true;
-    tick(2);
-    assert(waits==1 && header(0)!=&panelHeader);
+    tick(1);
+    header(0); // Last frame still rendering.
+    tick(1);
+    assert(!waits && entries[0].texture && header(0)==&panelHeader);
+    assert(job.phase==Staged && allocated==4*23904);
     busy=false;
     tick(30);
-    assert(waits==2 && header(0)==&panelHeader && header(4)!=&panelHeader);
+    assert(!waits && header(0)==&panelHeader && header(4)!=&panelHeader);
     assert(opens[1]==1 && opens[2]==1 && opens[3]==1);
+    // A cold victim can be recycled even if the PVR is busy.
+    rooms::views[0].room=0;
+    rooms::views[4].room=4;
+    busy=true;
+    tick(10);
+    assert(header(0)!=&panelHeader && !waits);
+    busy=false;
     textures::close();
     assert(!allocated);
     rooms::viewCount=1;
@@ -112,7 +126,7 @@ int main() {
     tick(1);
     assert(job.phase==Reading);
     textures::close();
-    assert(!allocated && !reader && job.phase==Idle);
+    assert(!allocated && !disc::active && job.phase==Idle);
     tick(2);
     assert(job.phase==Uploading);
     textures::close();
@@ -146,6 +160,47 @@ int main() {
     tick(7,-1);
     assert(header(8)!=&panelHeader && allocated==47808);
     textures::close();
+    rooms::close();
+
+    // Hold a geometry request in the worker. Collision and the texture
+    // scheduler must see neither a partial mesh nor an idle reader.
+    unsigned order[]={0,1};
+    bool wanted[portal::maxRooms]={true,true};
+    rooms::stream(wanted,order,2);
+    rooms::viewCount=1;
+    rooms::views[0].room=0;
+    tick(5);
+    assert(job.phase==Idle && rooms::pending==1 && !rooms::slot(1).ready());
+    wanted[1]=false;
+    sem_post(&gate);
+    awaitDisc();
+    rooms::stream(wanted,order,1);
+    assert(rooms::pending==-1 && rooms::slot(1).id==-1);
+    wanted[1]=true;
+    sem_post(&gate);
+    rooms::stream(wanted,order,2);
+    awaitDisc();
+    rooms::stream(wanted,order,2);
+    assert(rooms::slot(1).ready() && rooms::slot(1).size==65);
+    rooms::current=1;
+    assert(!rooms::reset() && rooms::resetQueued);
+    rooms::traverse(1,0,1,0);
+    assert(rooms::pending==0 && rooms::current==1);
+    awaitDisc();
+    rooms::traverse(1,0,1,0);
+    assert(rooms::reset() && rooms::current==0 && !rooms::resetQueued);
+    order[1]=2;
+    wanted[2]=true;
+    rooms::stream(wanted,order,2);
+    awaitDisc();
+    rooms::stream(wanted,order,2);
+    assert(!rooms::slot(2).ready() && rooms::pending==-1);
+    rooms::close();
+    order[1]=0;
+    rooms::stream(wanted,order,2);
+    rooms::close();
+    disc::stop();
+    assert(!disc::reader && !disc::active && rooms::pending==-1);
     sem_destroy(&gate);
     assert(!allocated);
 }

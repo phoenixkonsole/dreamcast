@@ -26,7 +26,6 @@ struct Slot {
         id=room;
         char path[32],tag[4];
         snprintf(path,sizeof(path),"/cd/r%02d.bin",room);
-        ++reads;
         file=fopen(path,"rb");
         if (!file || fread(tag,1,4,file)!=4 || memcmp(tag,"DCA1",4) ||
             fread(&size,4,1,file)!=1 || !size || size>maxFaces) return fail();
@@ -40,7 +39,6 @@ struct Slot {
         if (!file) return ready();
         unsigned n=size-used;
         if (n>64) n=64;
-        ++reads;
         if (fread(faces+used,sizeof(Triangle),n,file)!=n) return fail();
         for (unsigned i=used;i<used+n;++i)
             for (auto v:faces[i].p)
@@ -59,6 +57,47 @@ struct Slot {
     }
 };
 Slot slots[portal::maxRooms];
+// A worker never mutates the live slots used by collision and drawing.
+// Move the completed allocations into their slot without copying triangles.
+Slot staging;
+int pending=-1;
+bool resetQueued;
+void readRoom() {
+    if (staging.begin(pending))
+        while (staging.file && staging.step()) {}
+}
+
+void finishRoom(bool keep) {
+    if (keep) {
+        slots[pending].clear();
+        slots[pending]=staging;
+        staging=Slot();
+    } else staging.clear();
+    pending=-1;
+}
+
+void stream(const bool *wanted,const unsigned *order,unsigned count) {
+    if (pending>=0) {
+        ++reads;
+        if (!disc::poll(readRoom)) return;
+        finishRoom(wanted[pending]);
+    }
+    if (disc::active) return;
+    for (unsigned i=1;i<count;++i) {
+        unsigned id=order[i];
+        if (slots[id].id>=0) continue;
+        if (!disc::start()) {
+            slots[id].id=id;
+            slots[id].fail();
+            return;
+        }
+        pending=id;
+        ++reads;
+        disc::submit(readRoom);
+        return;
+    }
+}
+
 portal::Door doors[portal::maxDoors];
 portal::Link links[portal::maxDoors];
 unsigned doorCount;
@@ -88,6 +127,9 @@ bool hidden(unsigned room,const visibility::Bounds &box) {
     return true;
 }
 void close() {
+    disc::drain(readRoom);
+    if (pending>=0) finishRoom(false);
+    resetQueued=false;
     for (auto &s:slots) s.clear();
     current=0;
     motion=Motion();
@@ -113,12 +155,17 @@ bool open(FILE *f) {
     return true;
 }
 bool reset() {
-    if (current==0) return true;
     if (!slot(0).ready()) {
-        for (auto &s:slots) if (s.id!=current) s.clear();
-        if (!slot(0).begin(0)) return false;
-        while (slot(0).file) if (!slot(0).step()) return false;
+        // Queue the spawn room ahead of neighbouring rooms. Keep playing
+        // in the current room until the complete spawn mesh is available.
+        if (slot(0).id>=0) {
+            slot(0).clear();
+            if (resetQueued) { resetQueued=false; return false; }
+        }
+        resetQueued=true;
+        return false;
     }
+    resetQueued=false;
     current=0;
     return true;
 }
@@ -128,6 +175,10 @@ void traverse(float c,float s,float cp,float sp) {
     unsigned order[portal::resident]={unsigned(current)};
     unsigned count=1;
     wanted[current]=true;
+    if (resetQueued && current!=0) {
+        wanted[0]=true;
+        order[count++]=0;
+    }
     // Reserve the aligned exit even when many branches compete for slots.
     for (unsigned i=0;i<doorCount;++i) {
         auto link=links[i];
@@ -176,6 +227,8 @@ void traverse(float c,float s,float cp,float sp) {
     // Keep completed rooms available for backtracking within the original
     // slot limit. Never retain failed or partial reads after losing sight.
     unsigned spare=portal::resident-count;
+    // Obsolete work may still own one allocation until the reader returns.
+    if (pending>=0 && !wanted[pending] && spare) --spare;
     unsigned budget=64*1024;
     for (unsigned i=0;i<portal::maxRooms;++i) {
         Slot &r=slots[i];
@@ -187,11 +240,7 @@ void traverse(float c,float s,float cp,float sp) {
             budget-=bytes;
         } else r.clear();
     }
-    for (unsigned i=1;i<count;++i) {
-        Slot &r=slots[order[i]];
-        if (r.id<0) r.begin(order[i]);
-        if (r.file) r.step();
-    }
+    stream(wanted,order,count);
 }
 
 bool blocked(const Slot &r,const visibility::Bounds &box) {
