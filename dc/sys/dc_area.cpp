@@ -208,7 +208,13 @@ struct VertexBatch {
                 } else {
                     hashTriangle(p[2],p[0],p[1]);
                     hashTriangle(p[2],p[1],p[3]);
-                    i+=4;
+                    unsigned n=4;
+                    while (i+n<used && p[n-1].flags!=PVR_CMD_VERTEX_EOL) {
+                        if (n&1) hashTriangle(p[n-1],p[n-2],p[n]);
+                        else hashTriangle(p[n-2],p[n-1],p[n]);
+                        ++n;
+                    }
+                    i+=n;
                 }
             }
         }
@@ -355,8 +361,10 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
 
     Corner middle{};
     bool pendingPair=false;
+    unsigned stripLength=0;
 
     for (unsigned i=0;i<count && submitted<3600;++i) {
+        if (i%groupSize==0) stripLength=0;
         if (i%groupSize==0 && !dcReferenceGeometry &&
             (bounds[i/groupSize].outside(eye,c,s,cp,sp) ||
              (throughRoom>=0 && rooms::hidden(throughRoom,bounds[i/groupSize])))) {
@@ -426,6 +434,9 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
         if (pendingPair) {
             // SameRGB also guarantees Reuse, hence saved A,C are still valid.
             pendingPair=false;
+            // Keep the entire potential run in one 48-vertex transfer.
+            if (indexed && !planes && batch.used+groupSize+2>VertexBatch::capacity)
+                batch.flush();
             emitFan(batch,saved[0],middle,saved[1],planes ? nullptr : &buf[0][2],color);
             ++submitted;
             if (!planes) {
@@ -433,6 +444,7 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
                 // strip ends here. Both endpoints are inside all planes.
                 saved[1]=buf[0][2];
                 savedMasks[1]=0;
+                if (indexed) stripLength=2;
                 ++submitted;
                 continue;
             }
@@ -447,11 +459,21 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
             saved[1]=buf[0][2];
             savedMasks[0]=masks[0];
             savedMasks[1]=masks[2];
-            if (strips && !planes && (nextFlags&SameRGB) && submitted+1<3600) {
-                middle=buf[0][1];
-                pendingPair=true;
+        }
+        if (stripLength) {
+            if (!planes && indexed->extendsStrip(i,stripLength)) {
+                batch.vertices[batch.used-1].flags=PVR_CMD_VERTEX;
+                emit(batch,buf[0][2],color,true);
+                ++stripLength;
+                ++submitted;
                 continue;
             }
+            stripLength=0;
+        }
+        if (strips && !planes && (nextFlags&SameRGB) && submitted+1<3600) {
+            middle=buf[0][1];
+            pendingPair=true;
+            continue;
         }
         if (shared) continue;
         int n=3,src=0;

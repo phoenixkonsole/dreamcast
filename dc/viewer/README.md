@@ -177,7 +177,7 @@ fresh directory for the viewer disc. The supplied geometry is procedural.
 
 ```sh
 make -C dc viewer
-python3 tools/d3dc/portals.py --test-fork --stairs --indexed range
+python3 tools/d3dc/portals.py --test-fork --stairs --strips range
 python3 tools/d3dc/panel.py range/panel.dt --size 256 --mipmaps
 touch range/target.flag
 sh-elf-objcopy -O binary -R .stack build/dc/viewer.elf range/1ST_READ.BIN
@@ -331,3 +331,27 @@ strip command, accepting only cyclic rotations. The separate `[strip]`
 line reports the pair count, original and packed bytes, and elapsed
 microseconds. The probe also tests clipped neighbours, colour changes,
 chained fan triangles and the last one to five triangles of the budget.
+
+### Offline strip ordering
+
+Use `--strips` for opaque portal rooms. It implies `--indexed` and keeps
+the DCA2 layout. Use `--indexed` alone to retain the original face order,
+for instance if overlapping surfaces depend on submission order.
+
+```sh
+python3 tools/d3dc/portals.py --test-fork --stairs --strips range
+```
+
+The converter searches directed edges inside each eight-face culling
+group. It tries each cyclic starting orientation and greedily selects a
+long run with matching projection and RGB. Only the order inside a group
+and the starting vertex of a face may change. The converter also assigns
+vertex IDs to reduce overlap of live indices on the 64 cache lines.
+It keeps the first-use layout if simulating the full index stream shows
+no reduction in misses. This simulation does not predict camera culling.
+
+The renderer verifies the next directed edge and its attributes before
+extending an unclipped strip. Each additional triangle costs one vertex.
+Strips end at the group boundary or earlier on a seam or clipping.
+No extra index list is stored. The probe reports the number of strips
+longer than two triangles and the largest triangle count in a strip.

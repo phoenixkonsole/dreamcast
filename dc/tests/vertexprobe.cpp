@@ -24,17 +24,20 @@ uint32_t dcVertexHash;
 
 // Compare each hardware triangle with the next baseline triangle. A cyclic
 // rotation preserves winding, a reversal does not. Only the EOL flag differs.
+static unsigned longStrips,maxFacesPerStrip;
 static bool compareStrips(unsigned expected,unsigned &pairs) {
     unsigned consumed=0,len=0;
-    pvr_vertex_t strip[4];
+    pvr_vertex_t strip[groupSize+2];
     for (unsigned i=0;i<captured;i+=sizeof(pvr_vertex_t)) {
-        if (len==4) return false;
+        if (len==groupSize+2) return false;
         memcpy(strip+len,streamBytes+i,sizeof(pvr_vertex_t));
         unsigned command=strip[len].flags;
         strip[len++].flags=PVR_CMD_VERTEX;
         if (command==PVR_CMD_VERTEX) continue;
         if (command!=PVR_CMD_VERTEX_EOL || len<3) return false;
         if (len==4) ++pairs;
+        if (len>4) ++longStrips;
+        if (len-2>maxFacesPerStrip) maxFacesPerStrip=len-2;
         for (unsigned j=2;j<len;++j) {
             pvr_vertex_t triangle[]={strip[j-2],strip[j-1],strip[j]};
             if (j&1) std::swap(triangle[0],triangle[1]);
@@ -95,6 +98,7 @@ int main() {
                 printf("[strip] fan mismatch limit=%u mode=%u\n",limit,mode);
                 return 5;
             }
+    longStrips=maxFacesPerStrip=0;
     unsigned pairs=0,stripBytes=0,stripTime=0;
     const Point starts[]={{-24,0,0},{68,48,0},{68,-48,0},{184,0,0},{288,0,0}};
     unsigned time[2]={},transforms[2]={},views=0,bytes=0;
@@ -153,5 +157,6 @@ int main() {
            views,bytes,transforms[0],transforms[1],time[0],time[1]);
     printf("[strip] views=%u pairs=%u original_bytes=%u strip_bytes=%u us=%u\n",
            views,pairs,bytes,stripBytes,stripTime);
+    printf("[strip] long_strips=%u max_triangles=%u\n",longStrips,maxFacesPerStrip);
     for (;;) thd_sleep(100);
 }
