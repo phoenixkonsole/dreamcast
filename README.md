@@ -31,10 +31,40 @@ Untermenüs sind für die Konsole angepasst. Die PC-GUI-Skripte, Videos und
 | B | Zurück zum Hauptmenü |
 
 Unter **Options** lassen sich Akzentfarbe und Marsrotation ändern.
-**New Game** setzt den Schwierigkeitsgrad, kann aber noch keine Karte laden.
+**New Game** setzt den Schwierigkeitsgrad und öffnet die Geometrievorschau,
+wenn `area.bin` auf der Disc liegt.
 **Load Game** und **Multiplayer** zeigen Hinweise. **Credits** zeigt eine
 Kurzfassung und **Exit Game** fragt vor dem Beenden nach. Falls das Layout
 oder eine Textur fehlt, öffnet sich ein einfaches technisches Testmenü.
+
+## Einen Kartenbereich ansehen
+
+Die mitgelieferte Testhalle erzeugt 624 Dreiecke. Alternativ kann der Konverter
+einen einzelnen Bereich einer eigenen id-Tech-4-Karte exportieren. Beide
+Varianten brauchen Python und NumPy. Wähle einen der beiden Aufrufe.
+
+```sh
+python3 tools/d3dc/area.py --test-hall area.bin
+python3 tools/d3dc/area.py --proc eigene.proc --area 0 --origin 0 0 64 area.bin
+```
+
+Lege `area.bin` im Stammverzeichnis des lokalen Disc-Images neben
+`1ST_READ.BIN` ab und baue das Image neu. Starte über **New Game**,
+wähle den Schwierigkeitsgrad und bestätige mit A. Die Kamera blickt anfangs
+in Richtung +X. `--origin` gibt die Augenposition in Kartenkoordinaten an.
+
+| Eingabe | Freie Kamera |
+|---|---|
+| Steuerkreuz | Vorwärts, rückwärts, seitwärts |
+| Analogstick | Umsehen |
+| L / R | Absteigen / aufsteigen |
+| Start | Kamera zurücksetzen |
+| B | Bereich freigeben und ins Menü zurückkehren |
+
+Die Vorschau zeichnet einfarbige Flächen ohne Kollisionen, Spiellogik oder
+Portalwechsel. Sie akzeptiert höchstens 2.400 Dreiecke (96.000 Bytes).
+Nach dem Beschneiden am Sichtfeld werden pro Bild maximal 3.600 Dreiecke
+an PowerVR2 gesendet. Bei Erreichen der Grenze können Flächen fehlen.
 
 ## Aufbau
 

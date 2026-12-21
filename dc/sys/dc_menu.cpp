@@ -3,13 +3,14 @@
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
 #include "dc_gui.h"
+#include "dc_area.h"
 #include <arch/arch.h>
 #include <cstring>
 #include <cmath>
 #include <cstdio>
 
 namespace {
-enum Page { Home, Preview, Options, Controls, Difficulty, Unavailable, Credits, Exit };
+enum Page { Home, Preview, Options, Controls, Difficulty, Unavailable, Credits, Exit, Area };
 Page page = Home;
 int selected, setting;
 bool amber, paused;
@@ -181,7 +182,10 @@ void pcInput(unsigned buttons) {
     unsigned hit = buttons & ~previous;
     previous = buttons;
     if (!hit) return;
-    if (hit & CONT_B) page = Home;
+    if (hit & CONT_B) {
+        if (page == Area) DC_CloseArea();
+        page = Home;
+    }
     else if (page == Home) {
         if (hit & CONT_DPAD_LEFT) selected = (selected+5)%6;
         if (hit & CONT_DPAD_RIGHT) selected = (selected+1)%6;
@@ -193,7 +197,7 @@ void pcInput(unsigned buttons) {
     } else if (page == Difficulty) {
         if (hit & CONT_DPAD_UP) skill = (skill+2)%3;
         if (hit & CONT_DPAD_DOWN) skill = (skill+1)%3;
-        if (hit & CONT_A) { DC_SetSkill(skill); page = Unavailable; }
+        if (hit & CONT_A) { DC_SetSkill(skill); page = DC_OpenArea() ? Area : Unavailable; }
     } else if (page == Options) {
         if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) setting ^= 1;
         if (hit & CONT_A) {
@@ -202,7 +206,7 @@ void pcInput(unsigned buttons) {
         }
     } else if (page == Exit && (hit & CONT_A)) {
         arch_exit();
-    } else if (hit & CONT_A) page = Home;
+    } else if (page != Area && (hit & CONT_A)) page = Home;
     printf("[DC] PC menu page=%d item=%d skill=%d paused=%d\n",int(page),selected,skill,paused);
 }
 
@@ -234,7 +238,7 @@ void pcDraw() {
             text(55,215,2,"ID SOFTWARE     DHEWM3",white);
             text(55,248,2,"DREAMCAST PORT     KALLISTIOS",muted);
         } else if (page == Exit) text(55,218,2,"A  CONFIRM EXIT",white);
-        else text(55,218,2,selected==0 ? "MAP LOADING NOT AVAILABLE" :
+        else text(55,218,2,selected==0 ? "AREA FILE MISSING OR INVALID" :
             selected==1 ? "NO SAVED GAMES" : "SINGLE PLAYER BUILD",white);
         text(445,322,2,"B  BACK",muted);
     }
@@ -279,6 +283,16 @@ void DC_MenuFrame() {
     pvr_wait_ready();
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
+    if (page == Area) {
+        pvr_prim(&header,sizeof(header));
+        DC_DrawArea(state ? state->buttons : 0, state ? state->joyx : 0,
+            state ? state->joyy : 0, state ? state->ltrig : 0, state ? state->rtrig : 0);
+        rect(10,443,620,28,0xff101924);
+        text(20,450,2,"AREA VIEW    START  RESET    B  MENU",white);
+        pvr_list_finish();
+        pvr_scene_finish();
+        return;
+    }
     if (pc) {
         pcDraw();
         pvr_list_finish();
