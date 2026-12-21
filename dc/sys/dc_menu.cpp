@@ -4,6 +4,7 @@
 #include <dc/maple/controller.h>
 #include "dc_gui.h"
 #include "dc_area.h"
+#include "dc_bench.h"
 #include <arch/arch.h>
 #include <cstring>
 #include <cmath>
@@ -252,6 +253,15 @@ void pcDraw() {
 }
 }
 
+bool DC_BenchScene(int scene) {
+    if (page == Area) DC_CloseArea();
+    page=Home;
+    if (scene==0) return true;
+    if (!DC_OpenArea()) return false;
+    page=Area;
+    return scene==1 || DC_SwitchArea();
+}
+
 void DC_MenuFrame() {
     static bool started = false;
     if (!started) {
@@ -284,6 +294,7 @@ void DC_MenuFrame() {
     if (!paused) angle = fmodf(angle+(pc ? 0.0007f : 0.013f),6.283185f);
     if (page == Preview && state) angle += state->joyx * 0.0007f;
     pvr_wait_ready();
+    DC_BenchDraw();
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
     if (page == Area) {

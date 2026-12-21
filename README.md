@@ -198,3 +198,7 @@ cd tools/d3dc && python3 -m unittest discover -s tests -v
 GPLv3, siehe [engine/COPYING.txt](engine/COPYING.txt). Doom 3 ist eine Marke
 von id Software. Dieses Projekt steht in keiner Verbindung zu id Software
 oder ZeniMax/Bethesda.
+
+## Performance
+
+[Flycast-Messwerte und Anleitung für den A/B-Test](docs/PERFORMANCE.md)

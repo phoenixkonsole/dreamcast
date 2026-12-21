@@ -1,5 +1,6 @@
 // One offline-converted portal area. Coordinates are relative to the camera spawn.
 #include "dc_area.h"
+#include "dc_bench.h"
 #include "dc_route.h"
 #include <kos/timer.h>
 #include <dc/pvr.h>
@@ -100,6 +101,10 @@ void emit(Corner v, unsigned color, bool end) {
         lit |= unsigned(fminf(channel,255)) << shift;
     }
     vert.argb = lit;
+    if (dcCheckVertices) {
+        const unsigned char *bytes=reinterpret_cast<const unsigned char *>(&vert);
+        for (unsigned i=0;i<sizeof(vert);++i) dcVertexHash=(dcVertexHash^bytes[i])*16777619u;
+    }
     pvr_prim(&vert,sizeof(vert));
 }
 }
@@ -236,12 +241,29 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
                          luminous ? 0.25f : u,luminous ? 0.25f : t,luminous ? 1.3f : light};
         }
         int n=3;
-        for (int k=0;k<5 && n>=3;++k) n=clip(buf[k%2],n,buf[1-k%2],k);
+        unsigned planes=31;
+        if (!dcReferenceClip) {
+            unsigned shared=31;
+            planes=0;
+            for (const Corner *v=buf[0];v!=buf[0]+3;++v) {
+                unsigned mask=(v->z<2) | ((v->x < -v->z)<<1) | ((v->x > v->z)<<2)
+                    | ((v->y < -0.75f*v->z)<<3) | ((v->y > 0.75f*v->z)<<4);
+                shared &= mask;
+                planes |= mask;
+            }
+            if (shared) continue;
+        }
+        int src=0;
+        for (int k=0;k<5 && n>=3;++k) {
+            if (!(planes & (1u<<k))) continue;
+            n=clip(buf[src],n,buf[1-src],k);
+            src=1-src;
+        }
         // Keep the emitted vertex stream below the 512 KiB PVR buffer.
         for (int j=2;j<n && submitted<3600;++j) {
-            emit(buf[1][0],mesh[i].color,false);
-            emit(buf[1][j-1],mesh[i].color,false);
-            emit(buf[1][j],mesh[i].color,true);
+            emit(buf[src][0],mesh[i].color,false);
+            emit(buf[src][j-1],mesh[i].color,false);
+            emit(buf[src][j],mesh[i].color,true);
             ++submitted;
         }
     }
