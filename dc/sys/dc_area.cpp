@@ -237,7 +237,7 @@ bool DC_SwitchArea() { return !rooms::doorCount && loadArea(!second); }
 bool DC_SecondArea() { return second; }
 
 static void drawMesh(const Triangle *mesh,unsigned count,const visibility::Bounds *bounds,
-                     const portal::Door *door,VertexBatch &batch,unsigned &submitted,unsigned &skipped) {
+                     int throughRoom,VertexBatch &batch,unsigned &submitted,unsigned &skipped) {
     float c=cosf(yaw), s=sinf(yaw);
     const float cp=cosf(pitch), sp=sinf(pitch);
 
@@ -249,7 +249,7 @@ static void drawMesh(const Triangle *mesh,unsigned count,const visibility::Bound
     for (unsigned i=0;i<count && submitted<3600;++i) {
         if (i%groupSize==0 && !dcReferenceGeometry &&
             (bounds[i/groupSize].outside(eye,c,s,cp,sp) ||
-             (door && door->hides(bounds[i/groupSize],eye)))) {
+             (throughRoom>=0 && rooms::hidden(throughRoom,bounds[i/groupSize])))) {
             skipped+=count-i<groupSize ? count-i : groupSize;
             i+=groupSize-1;
             continue;
@@ -393,24 +393,26 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     unsigned submitted=0,skipped=0;
     if (rooms::doorCount) {
         auto &here=rooms::slot(rooms::current);
-        drawMesh(here.faces,here.size,here.boxes,nullptr,batch,submitted,skipped);
-        for (int side=0;side<2;++side) {
-            int i=rooms::current+side-1;
-            if (i<0 || i>=int(rooms::doorCount)) continue;
-            auto &d=rooms::doors[i];
-            if (rooms::shown[side]) {
-                auto &next=rooms::slot(rooms::current+(side?1:-1));
-                drawMesh(next.faces,next.size,next.boxes,&d,batch,submitted,skipped);
-            } else {
-                Point a={d.x,d.y0,d.z0},b={d.x,d.y1,d.z0};
-                Point e={d.x,d.y1,d.z1},f={d.x,d.y0,d.z1};
-                Triangle panel[2]={{{a,b,e},0xaa5522},{{a,e,f},0xaa5522}};
-                visibility::Bounds box;
-                prepareFaces(panel,2,&box);
-                drawMesh(panel,2,&box,nullptr,batch,submitted,skipped);
-            }
+        drawMesh(here.faces,here.size,here.boxes,-1,batch,submitted,skipped);
+        bool drawn[portal::maxRooms]={};
+        for (unsigned k=1;k<rooms::viewCount;++k) {
+            unsigned id=rooms::views[k].room;
+            if (drawn[id]) continue;
+            drawn[id]=true;
+            auto &next=rooms::slot(id);
+            drawMesh(next.faces,next.size,next.boxes,id,batch,submitted,skipped);
         }
-    } else drawMesh(mesh,count,bounds,nullptr,batch,submitted,skipped);
+        for (unsigned i=0;i<rooms::doorCount;++i) {
+            if (!rooms::panel[i]) continue;
+            auto &d=rooms::doors[i];
+            Point a={d.x,d.y0,d.z0},b={d.x,d.y1,d.z0};
+            Point e={d.x,d.y1,d.z1},f={d.x,d.y0,d.z1};
+            Triangle panel[2]={{{a,b,e},0xaa5522},{{a,e,f},0xaa5522}};
+            visibility::Bounds box;
+            prepareFaces(panel,2,&box);
+            drawMesh(panel,2,&box,-1,batch,submitted,skipped);
+        }
+    } else drawMesh(mesh,count,bounds,-1,batch,submitted,skipped);
     batch.flush();
     if (report) {
         printf("[DC] area submitted: %u triangles\n",submitted);

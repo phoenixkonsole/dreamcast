@@ -40,3 +40,19 @@ class PortalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             portals.export(self.data, self.out, closed=[3])
         self.assertFalse(self.out.exists())
+
+    def test_graph_join(self):
+        portals.export_graph(portals.fork(), self.out, closed=[1])
+        data = (self.out / "portals.bin").read_bytes()
+        self.assertEqual(struct.unpack_from("<4sI", data), (b"DCP2", 5))
+        links = list(struct.iter_unpack("<II5fI", data[8:]))
+        self.assertEqual([(a,b) for a,b,*_ in links], [(0,1),(0,2),(1,3),(2,3),(3,4)])
+        self.assertEqual([link[-1] for link in links], [0,1,0,0,0])
+        self.assertEqual(len(list(self.out.glob("r*.bin"))), 5)
+
+    def test_graph_rejects_bad_links(self):
+        for edge in (b"4 2 0 (48", b"4 0 0 (48", b"4 0 7 (48", b"4 3 2 (48"):
+            data = portals.fork().replace(b"4 0 2 (48", edge)
+            with self.assertRaises(ValueError):
+                portals.export_graph(data, self.out)
+            self.assertFalse(self.out.exists())

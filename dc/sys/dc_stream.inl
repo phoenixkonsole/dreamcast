@@ -1,5 +1,4 @@
-// Included inside dc_area.cpp's private namespace. The active room and its
-// immediate neighbours have distinct slots, even when travelling backwards.
+// The graph is indexed by room id. Only the selected rooms own geometry.
 namespace rooms {
 struct Slot {
     int id=-1;
@@ -56,26 +55,48 @@ struct Slot {
         return true;
     }
 };
-Slot slots[3];
+Slot slots[portal::maxRooms];
 portal::Door doors[portal::maxDoors];
+portal::Link links[portal::maxDoors];
 unsigned doorCount;
 int current;
-bool shown[2];
-Slot &slot(int id) { return slots[id%3]; }
+Slot &slot(int id) { return slots[id]; }
+
+struct View {
+    unsigned room;
+    int direction;
+    portal::Door window;
+};
+constexpr unsigned maxViews=64;
+View views[maxViews];
+unsigned viewCount;
+bool panel[portal::maxDoors];
+
+
+bool hidden(unsigned room,const visibility::Bounds &box) {
+    for (unsigned i=1;i<viewCount;++i)
+        if (views[i].room==room && !views[i].window.hides(box,eye)) return false;
+    return true;
+}
 void close() {
     for (auto &s:slots) s.clear();
     current=0;
-    doorCount=0;
+    doorCount=viewCount=0;
 }
 bool open(FILE *f) {
     char tag[4];
     unsigned n=0;
-    bool ok=fread(tag,1,4,f)==4 && !memcmp(tag,"DCP1",4) &&
-        fread(&n,4,1,f)==1 && n && n<=portal::maxDoors &&
-        fread(doors,sizeof(portal::Door),n,f)==n && fgetc(f)==EOF;
+    bool ok=fread(tag,1,4,f)==4 && fread(&n,4,1,f)==1 && n && n<=portal::maxDoors;
+    if (ok && !memcmp(tag,"DCP1",4)) {
+        ok=n<portal::maxRooms && fread(doors,sizeof(portal::Door),n,f)==n;
+        for (unsigned i=0;i<n;++i) links[i]={i,i+1};
+    } else if (ok && !memcmp(tag,"DCP2",4)) {
+        for (unsigned i=0;ok && i<n;++i)
+            ok=fread(&links[i],sizeof(portal::Link),1,f)==1 &&
+               fread(&doors[i],sizeof(portal::Door),1,f)==1;
+    } else ok=false;
+    ok=ok && fgetc(f)==EOF && !ferror(f) && portal::validGraph(links,doors,n);
     fclose(f);
-    for (unsigned i=0;ok && i<n;++i)
-        ok=doors[i].valid(i ? doors[i-1].x+16 : 2);
     if (!ok || !initPanels() || !slot(0).begin(0)) return false;
     while (!slot(0).ready()) if (!slot(0).step()) return false;
     doorCount=n;
@@ -83,67 +104,105 @@ bool open(FILE *f) {
 }
 bool reset() {
     if (current==0) return true;
-    // Keep the active slot intact, including when its id is a multiple of 3.
-    Slot &start=slot(0);
-    if (start.id!=0 || !start.ready()) {
-        Slot &staging=slot(current+1);
-        if (!staging.begin(0)) return false;
-        while (staging.file) if (!staging.step()) return false;
-        if (&staging!=&start) {
-            start.clear();
-            start=staging;
-            staging=Slot();
-        }
+    if (!slot(0).ready()) {
+        for (auto &s:slots) if (s.id!=current) s.clear();
+        if (!slot(0).begin(0)) return false;
+        while (slot(0).file) if (!slot(0).step()) return false;
     }
     current=0;
     return true;
 }
+
+void traverse(float c,float s,float cp,float sp) {
+    bool wanted[portal::maxRooms]={};
+    unsigned order[portal::resident]={unsigned(current)};
+    unsigned count=1;
+    wanted[current]=true;
+    // Reserve the aligned exit even when many branches compete for slots.
+    for (unsigned i=0;i<doorCount;++i) {
+        auto link=links[i];
+        if (link.from!=unsigned(current) && link.to!=unsigned(current)) continue;
+        if (doors[i].closed || fabsf(doors[i].x-eye.x)>=32 || !doors[i].inside(eye)) continue;
+        unsigned dest=link.from==unsigned(current) ? link.to : link.from;
+        if (!wanted[dest] && count<portal::resident) {
+            wanted[dest]=true;
+            order[count++]=dest;
+        }
+    }
+    memset(panel,0,sizeof(panel));
+    views[0]={unsigned(current),0,{}};
+    viewCount=1;
+    // Breadth first, keeping separate windows for paths which rejoin.
+    for (unsigned k=0;k<viewCount;++k) {
+        const View &parent=views[k];
+        for (unsigned i=0;i<doorCount;++i) {
+            auto link=links[i];
+            int dir=parent.room==link.from ? 1 : parent.room==link.to ? -1 : 0;
+            if (!dir || (k && dir!=parent.direction)) continue;
+            unsigned dest=dir>0 ? link.to : link.from;
+            portal::Door window=doors[i];
+            if (k && !window.narrow(parent.window,eye)) continue;
+            bool visible=window.visible(eye,c,s,cp,sp);
+            bool near=!k && fabsf(window.x-eye.x)<32 && window.inside(eye);
+            if (!visible && !near) continue;
+            if (window.closed || (!wanted[dest] && count==portal::resident) ||
+                viewCount==maxViews) {
+                panel[i]=true;
+                continue;
+            }
+            if (!wanted[dest]) {
+                wanted[dest]=true;
+                order[count++]=dest;
+            }
+            if (!slots[dest].ready()) {
+                panel[i]=true;
+                continue;
+            }
+            if (visible) {
+                views[viewCount++]={dest,dir,window};
+            }
+        }
+    }
+    // Release first so even a fast turn cannot temporarily double the budget.
+    for (unsigned i=0;i<portal::maxRooms;++i)
+        if (!wanted[i] && slots[i].id>=0) slots[i].clear();
+    for (unsigned i=1;i<count;++i) {
+        Slot &r=slots[order[i]];
+        if (r.id<0) r.begin(order[i]);
+        if (r.file) r.step();
+    }
+}
+
 void update(Point to,bool use,float c,float s,float cp,float sp) {
     int nearest=-1;
     float distance=80;
-    for (int i=current-1;i<=current;++i) {
-        if (i<0 || i>=int(doorCount)) continue;
-        auto &door=doors[i];
-        float d=fabsf(door.x-eye.x);
-        if (d<distance && door.inside(eye)) { nearest=i; distance=d; }
+    for (unsigned i=0;i<doorCount;++i) {
+        if (links[i].from!=unsigned(current) && links[i].to!=unsigned(current)) continue;
+        float d=fabsf(doors[i].x-eye.x);
+        if (d<distance && doors[i].inside(eye)) { nearest=i; distance=d; }
     }
     if (use && nearest>=0) {
         auto &door=doors[nearest];
         door.closed^=1;
         printf("[portal] door %d %s\n",nearest,door.closed?"closed":"open");
     }
-    int direction=to.x>eye.x ? 1 : -1;
-    int index=direction>0 ? current : current-1;
-    if (index>=0 && index<int(doorCount)) {
-        auto &door=doors[index];
-        if ((to.x-door.x)*direction>=0) {
-            int target=current+direction;
-            Slot &next=slot(target);
-            if (door.crosses(eye,to) && next.id==target && next.ready()) {
-                current=target;
-                printf("[portal] entered room %d\n",current);
-            } else to.x=eye.x;
-        }
-    }
-    eye=to;
-    for (auto &r:slots) if (r.id>=0 && abs(r.id-current)>1) r.clear();
-    for (int side=0;side<2;++side) {
-        int i=current+side-1;
-        shown[side]=false;
-        if (i<0 || i>=int(doorCount)) continue;
+    bool forward=to.x>eye.x, blocked=false;
+    for (unsigned i=0;i<doorCount && to.x!=eye.x;++i) {
+        auto link=links[i];
+        if ((forward ? link.from : link.to)!=unsigned(current)) continue;
         auto &door=doors[i];
-        int target=current+(side?1:-1);
-        Slot &next=slot(target);
-        if (door.closed) {
-            if (next.id==target) next.clear();
-            continue;
+        if (forward ? to.x<door.x : to.x>door.x) continue;
+        blocked=true;
+        unsigned target=forward ? link.to : link.from;
+        if (door.crosses(eye,to) && slots[target].ready()) {
+            current=target;
+            blocked=false;
+            printf("[portal] entered room %d\n",current);
+            break;
         }
-        bool visible=door.visible(eye,c,s,cp,sp);
-        // Walking backwards must also be able to cross an offscreen opening.
-        if (!visible && !(fabsf(door.x-eye.x)<32 && door.inside(eye))) continue;
-        if (next.id!=target) next.begin(target);
-        if (next.file) next.step();
-        shown[side]=visible && next.ready();
     }
+    if (blocked) to.x=eye.x;
+    eye=to;
+    traverse(c,s,cp,sp);
 }
 }
