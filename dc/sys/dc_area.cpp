@@ -18,8 +18,39 @@ uint32_t count;
 Point eye;
 float yaw, pitch;
 bool report;
+bool second;
+pvr_poly_hdr_t panelHeader;
+pvr_ptr_t panelTexture;
 
-float distance(Point v, int plane) {
+// Repeating brushed panels. Generate directly into a small upload buffer.
+bool initPanels() {
+    if (panelTexture) return true;
+    panelTexture = pvr_mem_malloc(64*64*2);
+    if (!panelTexture) return false;
+    alignas(32) uint16_t pixels[64*64];
+    for (int y=0;y<64;++y) for (int x=0;x<64;++x) {
+        int u = x<32 ? x : 63-x, v = y<32 ? y : 63-y;
+        int edge = u<v ? u : v;
+        int value = 24 + ((x*13+y*71+x*y)%4);
+        if (edge==0) value=9;
+        if (edge==1) value=31;
+        if (u>=4 && u<=6 && v>=4 && v<=6) value=12;
+        if (u<17 && v>=23 && v%3==0) value=17;
+        pixels[y*64+x] = (value<<11)|(value<<6)|value;
+    }
+    pvr_txr_load(pixels,panelTexture,sizeof(pixels));
+    pvr_poly_cxt_t ctx;
+    pvr_poly_cxt_txr(&ctx,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED,
+                     64,64,panelTexture,PVR_FILTER_BILINEAR);
+    ctx.gen.culling=PVR_CULLING_NONE;
+    pvr_poly_compile(&panelHeader,&ctx);
+    return true;
+}
+
+struct Corner { float x,y,z,u,v,light; };
+
+
+float distance(Corner v, int plane) {
     switch (plane) {
         case 0: return v.z - 2;
         case 1: return v.z + v.x;
@@ -30,16 +61,18 @@ float distance(Point v, int plane) {
 }
 
 // Clip in camera space before reciprocal depth. Each plane adds at most one vertex.
-int clip(const Point *src, int n, Point *out, int plane) {
+int clip(const Corner *src, int n, Corner *out, int plane) {
     int used = 0;
-    Point prev = src[n-1];
+    Corner prev = src[n-1];
     float a = distance(prev,plane);
     for (int i=0; i<n; ++i) {
-        Point v = src[i];
+        Corner v = src[i];
         float b = distance(v,plane);
         if ((a < 0) != (b < 0)) {
             float t = a/(a-b);
-            out[used++] = {prev.x+t*(v.x-prev.x),prev.y+t*(v.y-prev.y),prev.z+t*(v.z-prev.z)};
+            out[used++] = {prev.x+t*(v.x-prev.x),prev.y+t*(v.y-prev.y),prev.z+t*(v.z-prev.z),
+                           prev.u+t*(v.u-prev.u),prev.v+t*(v.v-prev.v),
+                           prev.light+t*(v.light-prev.light)};
         }
         if (b >= 0) out[used++] = v;
         prev = v;
@@ -48,13 +81,20 @@ int clip(const Point *src, int n, Point *out, int plane) {
     return used;
 }
 
-void emit(Point v, unsigned color, bool end) {
+void emit(Corner v, unsigned color, bool end) {
     pvr_vertex_t vert = {};
     vert.flags = end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
     vert.z = 1.0f/v.z;
     vert.x = 320+320*v.x*vert.z;
     vert.y = 240-320*v.y*vert.z;
-    vert.argb = color;
+    vert.u=v.u;
+    vert.v=v.v;
+    unsigned lit=0xff000000;
+    for (int shift=0;shift<=16;shift+=8) {
+        float channel=((color>>shift)&255)*v.light;
+        lit |= unsigned(fminf(channel,255)) << shift;
+    }
+    vert.argb = lit;
     pvr_prim(&vert,sizeof(vert));
 }
 }
@@ -65,30 +105,38 @@ void DC_CloseArea() {
     count = 0;
 }
 
-bool DC_OpenArea() {
-    DC_CloseArea();
-    FILE *f = fopen("/cd/area.bin","rb");
+static bool loadArea(bool next) {
+    FILE *f = fopen(next ? "/cd/area2.bin" : "/cd/area.bin","rb");
     if (!f) return false;
     char tag[4];
+    uint32_t size=0;
     bool ok = fread(tag,1,4,f)==4 && !memcmp(tag,"DCA1",4)
-        && fread(&count,4,1,f)==1 && count>0 && count<=2400;
-    if (ok) {
-        mesh = new(std::nothrow) Triangle[count];
-        ok = mesh && fread(mesh,sizeof(Triangle),count,f)==count && fgetc(f)==EOF;
-    }
+        && fread(&size,4,1,f)==1 && size>0 && size<=2400;
+    Triangle *candidate = ok ? new(std::nothrow) Triangle[size] : nullptr;
+    ok = candidate && fread(candidate,sizeof(Triangle),size,f)==size && fgetc(f)==EOF;
     fclose(f);
-    for (unsigned i=0; ok && i<count; ++i) {
-        for (auto v: mesh[i].p) {
+    for (unsigned i=0; ok && i<size; ++i) {
+        for (auto v: candidate[i].p) {
             if (!(fabsf(v.x)<=65536 && fabsf(v.y)<=65536 && fabsf(v.z)<=65536)) ok = false;
         }
     }
-    if (!ok) { DC_CloseArea(); return false; }
+    if (!ok || !initPanels()) { delete[] candidate; return false; }
+    printf("[DC] area %d: mesh peak %lu bytes, texture 8192 bytes\n",
+           next ? 2 : 1,(unsigned long)((count+size)*sizeof(Triangle)));
+    DC_CloseArea();
+    mesh=candidate;
+    count=size;
+    second=next;
     eye = {};
     yaw = pitch = 0;
     report = true;
     printf("[DC] area loaded: %lu triangles, %lu bytes\n",(unsigned long)count,(unsigned long)(count*sizeof(Triangle)));
     return true;
 }
+
+bool DC_OpenArea() { return loadArea(false); }
+bool DC_SwitchArea() { return loadArea(!second); }
+bool DC_SecondArea() { return second; }
 
 void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) {
     if (abs(stickX)>18) yaw -= stickX*0.00032f;
@@ -100,13 +148,26 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     eye.x += forward*c + side*s;
     eye.y += forward*s - side*c;
     eye.z += (right-left)*0.008f;
+    pvr_prim(&panelHeader,sizeof(panelHeader));
     unsigned submitted = 0;
     for (unsigned i=0;i<count;++i) {
-        Point buf[2][8];
+        Corner buf[2][8];
+        const Point *p=mesh[i].p;
+        Point a={p[1].x-p[0].x,p[1].y-p[0].y,p[1].z-p[0].z};
+        Point b={p[2].x-p[0].x,p[2].y-p[0].y,p[2].z-p[0].z};
+        float nx=fabsf(a.y*b.z-a.z*b.y), ny=fabsf(a.z*b.x-a.x*b.z), nz=fabsf(a.x*b.y-a.y*b.x);
+        bool luminous=(mesh[i].color&255)>195 || ((mesh[i].color>>16)&255)>220;
         for (int j=0;j<3;++j) {
             Point v = mesh[i].p[j];
             float x=v.x-eye.x, y=v.y-eye.y, z=v.z-eye.z, depth=x*c+y*s;
-            buf[0][j] = {x*s-y*c,z*cp-depth*sp,depth*cp+z*sp};
+            // Project onto the dominant plane. Emissive strips sample a bright texel.
+            float u=(nx>ny && nx>nz ? v.y : v.x)/64;
+            float t=(nz>=nx && nz>=ny ? v.y : v.z)/64;
+            float dx=v.x-(second ? 240 : 320), dz=v.z-80;
+            float light=0.46f + 1.35f/(1+(dx*dx+v.y*v.y+dz*dz)/24000)
+                         + 1.3f/(1+(x*x+y*y+z*z)/30000);
+            buf[0][j] = {x*s-y*c,z*cp-depth*sp,depth*cp+z*sp,
+                         luminous ? 0.25f : u,luminous ? 0.25f : t,luminous ? 1.3f : light};
         }
         int n=3;
         for (int k=0;k<5 && n>=3;++k) n=clip(buf[k%2],n,buf[1-k%2],k);

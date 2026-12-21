@@ -34,7 +34,7 @@ def encode(data, number=0, origin=(0, 0, 0)):
     return output
 
 
-def test_hall():
+def test_hall(bay=False):
     """An original calibration hall, passed through the same .proc parser."""
     surfaces = []
 
@@ -45,6 +45,33 @@ def test_hall():
 
     def end(x, y, z, w, h, color):
         panel((x,y,z), (x,y+w,z), (x,y,z+h), color)
+
+    if bay:
+        # Wide cargo bay with staggered crates and an illuminated landing pad.
+        for x in range(-128, 512, 64):
+            for y in range(-320, 320, 64):
+                panel((x,y,-64),(x+64,y,-64),(x,y+64,-64),"445065")
+            for y in (-320,320):
+                panel((x,y,-64),(x+64,y,-64),(x,y,192),"532b34")
+            panel((x,-320,192),(x+64,-320,192),(x,320,192),"342c3b")
+        for x in (-128,512):
+            end(x,-320,-64,640,256,"472638")
+        for y in range(-288,320,64):
+            end(509,y,-60,12,238,"ff5834")
+        for x in (104,168,296,360):
+            for y in (-248,-180,116,184):
+                h = 132 if (x+y)%3 == 0 else 64
+                end(x,y,-64,62,h,"995437")
+                end(x+62,y,-64,62,h,"995437")
+                for side in (y,y+62):
+                    panel((x,side,-64),(x+62,side,-64),(x,side,h-64),"714234")
+                panel((x,y,h-64),(x+62,y,h-64),(x,y+62,h-64),"c48855")
+                end(x-1,y+5,h-78,52,5,"ffad43")
+        for y in (-96,96):
+            panel((70,y,-63),(420,y,-63),(70,y+5,-63),"ff8728")
+        for x in (70,420):
+            panel((x,-96,-63),(x+5,-96,-63),(x,101,-63),"ff8728")
+        return ('mapProcFile003 model { "_area0" %d ' % len(surfaces) + ' '.join(surfaces) + ' }').encode()
 
     for x in range(-128, 640, 64):
         for y in range(-192, 192, 64):
@@ -82,9 +109,10 @@ if __name__ == "__main__":
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--proc", type=Path)
     source.add_argument("--test-hall", action="store_true")
+    source.add_argument("--test-bay", action="store_true")
     parser.add_argument("--area", type=int, default=0)
     parser.add_argument("--origin", nargs=3, type=float, default=(0,0,0))
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    args.output.write_bytes(encode(test_hall() if args.test_hall else args.proc.read_bytes(),
+    args.output.write_bytes(encode(args.proc.read_bytes() if args.proc else test_hall(args.test_bay),
                                    args.area, args.origin))

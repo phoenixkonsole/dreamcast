@@ -39,16 +39,21 @@ oder eine Textur fehlt, öffnet sich ein einfaches technisches Testmenü.
 
 ## Einen Kartenbereich ansehen
 
-Die mitgelieferte Testhalle erzeugt 624 Dreiecke. Alternativ kann der Konverter
-einen einzelnen Bereich einer eigenen id-Tech-4-Karte exportieren. Beide
-Varianten brauchen Python und NumPy. Wähle einen der beiden Aufrufe.
+Erzeuge beide Testräume mit Python und NumPy. Die Halle enthält 624,
+die Frachtbucht 484 Dreiecke.
 
 ```sh
 python3 tools/d3dc/area.py --test-hall area.bin
+python3 tools/d3dc/area.py --test-bay area2.bin
+```
+
+Alternativ lässt sich ein eigener Bereich für jeden der beiden Plätze exportieren.
+
+```sh
 python3 tools/d3dc/area.py --proc eigene.proc --area 0 --origin 0 0 64 area.bin
 ```
 
-Lege `area.bin` im Stammverzeichnis des lokalen Disc-Images neben
+Lege `area.bin` und optional `area2.bin` im Stammverzeichnis des lokalen Disc-Images neben
 `1ST_READ.BIN` ab und baue das Image neu. Starte über **New Game**,
 wähle den Schwierigkeitsgrad und bestätige mit A. Die Kamera blickt anfangs
 in Richtung +X. `--origin` gibt die Augenposition in Kartenkoordinaten an.
@@ -58,11 +63,21 @@ in Richtung +X. `--origin` gibt die Augenposition in Kartenkoordinaten an.
 | Steuerkreuz | Vorwärts, rückwärts, seitwärts |
 | Analogstick | Umsehen |
 | L / R | Absteigen / aufsteigen |
+| A | Zwischen den Bereichen wechseln und Kamera zurücksetzen |
 | Start | Kamera zurücksetzen |
 | B | Bereich freigeben und ins Menü zurückkehren |
 
-Die Vorschau zeichnet einfarbige Flächen ohne Kollisionen, Spiellogik oder
-Portalwechsel. Sie akzeptiert höchstens 2.400 Dreiecke (96.000 Bytes).
+Der Viewer projiziert eine prozedurale Metalltextur auf die Flächen
+(64 × 64 Pixel, RGB565, 8 KiB VRAM). Eine feste Lichtquelle und ein
+kameragebundenes Licht modulieren die Helligkeit an den Eckpunkten.
+Helle Markierungen leuchten unabhängig von der Entfernung.
+Die Vorschau enthält keine Originalmaterialien, Kollisionen, Spiellogik
+oder automatischen Portalübergänge.
+
+Beim manuellen Wechsel bleibt die bisherige Geometrie bis zur Prüfung
+der neuen Datei erhalten. Beide Testbereiche zusammen benötigen kurzzeitig
+44.320 Bytes für Dreiecksdaten. Pro Bereich sind höchstens 2.400 Dreiecke
+(96.000 Bytes) zulässig.
 Nach dem Beschneiden am Sichtfeld werden pro Bild maximal 3.600 Dreiecke
 an PowerVR2 gesendet. Bei Erreichen der Grenze können Flächen fehlen.
 
@@ -123,14 +138,15 @@ aus der Disc nachgeladen. Das kann zusätzliche Lesezugriffe verursachen.
 
 | Messpunkt | Belegter Heap in Bytes |
 |---|---:|
-| Erste Definitionen geladen | 3.449.460 |
-| Vor dem Start der Skript-VM | 5.124.148 |
-| Skripte kompiliert | 8.134.852 |
+| Erste Definitionen geladen | 3.449.404 |
+| Vor dem Start der Skript-VM | 5.124.108 |
+| Skripte kompiliert | 8.134.844 |
 | Spiellogik geladen | 8.794.396 |
 | Nach dem ersten Schleifendurchlauf | 8.834.060 |
-| Nach 300 Schleifendurchläufen | 8.834.060 |
+| Nach 300 Schleifendurchläufen im Menü | 8.834.060 |
+| Nach 300 Durchläufen mit geöffneter Testhalle | 8.859.028 |
 
-Der SH-4-Linker meldet 6.568.360 Bytes für Code, Daten und BSS.
+Der SH-4-Linker meldet 6.572.796 Bytes für Code, Daten und BSS.
 Nach dem Laden der vier Menütexturen meldet PowerVR2 4.413.032 freie
 VRAM-Bytes. Der Test verlangt `[DC] PC menu ready` und 300 Durchläufe.
 Die ältere Meldung `headless session` bezieht sich auf den Engine-Teil ohne

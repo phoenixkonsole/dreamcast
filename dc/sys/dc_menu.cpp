@@ -154,6 +154,7 @@ struct Texture {
 };
 Texture stars, planet, halo, logo;
 bool pc;
+bool switchFailed;
 int skill = 1;
 
 void globe() {
@@ -197,7 +198,9 @@ void pcInput(unsigned buttons) {
     } else if (page == Difficulty) {
         if (hit & CONT_DPAD_UP) skill = (skill+2)%3;
         if (hit & CONT_DPAD_DOWN) skill = (skill+1)%3;
-        if (hit & CONT_A) { DC_SetSkill(skill); page = DC_OpenArea() ? Area : Unavailable; }
+        if (hit & CONT_A) { switchFailed=false; DC_SetSkill(skill); page = DC_OpenArea() ? Area : Unavailable; }
+    } else if (page == Area && (hit & CONT_A)) {
+        switchFailed = !DC_SwitchArea();
     } else if (page == Options) {
         if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) setting ^= 1;
         if (hit & CONT_A) {
@@ -284,11 +287,13 @@ void DC_MenuFrame() {
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
     if (page == Area) {
-        pvr_prim(&header,sizeof(header));
         DC_DrawArea(state ? state->buttons : 0, state ? state->joyx : 0,
             state ? state->joyy : 0, state ? state->ltrig : 0, state ? state->rtrig : 0);
+        pvr_prim(&header,sizeof(header));
         rect(10,443,620,28,0xff101924);
-        text(20,450,2,"AREA VIEW    START  RESET    B  MENU",white);
+        text(20,450,2,switchFailed ? "AREA UNAVAILABLE    B  MENU" :
+             DC_SecondArea() ? "02    A  HALL    START  RESET    B  MENU" :
+                               "01    A  BAY     START  RESET    B  MENU",white);
         pvr_list_finish();
         pvr_scene_finish();
         return;

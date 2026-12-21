@@ -32,3 +32,11 @@ class AreaTests(unittest.TestCase):
         for x in (float("nan"), 1e8):
             with self.assertRaises(ValueError):
                 area.encode(area.test_hall(), origin=(x, 0, 0))
+
+    def test_bay_switch_budget(self):
+        hall = area.encode(area.test_hall())
+        bay = area.encode(area.test_hall(bay=True))
+        self.assertEqual(struct.unpack_from("<4sI", bay), (b"DCA1", 484))
+        self.assertEqual(len(bay), 8 + 484 * 40)
+        self.assertLess(len(hall) + len(bay), 48 * 1024)
+        self.assertNotEqual(bay, hall)
