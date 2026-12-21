@@ -103,3 +103,11 @@ flycast: $(BUILD)/doom3-flycast.elf
 
 $(BUILD)/doom3-flycast.elf: $(BUILD)/doom3.elf
 	sh-elf-strip -o $@ $<
+
+# Standalone renderer without the PC game session or its data files.
+.PHONY: viewer
+viewer: $(BUILD)/viewer.elf
+
+$(BUILD)/viewer.elf: $(BUILD)/dc/viewer/main.o $(BUILD)/dc/sys/dc_area.o
+	kos-c++ -o $@ $^ -lm
+	@sh-elf-size $@

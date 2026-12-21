@@ -8,6 +8,11 @@ from d3dc.proc import parse_proc
 
 def encode(data, number=0, origin=(0, 0, 0)):
     model = next((m for m in parse_proc(data).areas() if m.name == f"_area{number}"), None)
+    return encode_model(model, origin)
+
+
+def encode_model(model, origin=(0, 0, 0)):
+    """Pack a parsed area so multi-area exporters only parse a map once."""
     if not model or not 1 <= model.num_tris <= 2400:
         raise ValueError("Select an existing area containing 1 to 2400 triangles")
     output = bytearray(struct.pack("<4sI", b"DCA1", model.num_tris))
