@@ -1,4 +1,4 @@
-"""Build the viewer's optional 64x64 RGB565 VQ panel using KOS pvrtex."""
+"""Build the viewer's optional RGB565 VQ panel using KOS pvrtex."""
 import argparse
 import numpy as np
 from d3dc.pvr import encode, TexturePolicy
@@ -20,5 +20,10 @@ def panel():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output")
+    parser.add_argument("--size", type=int, choices=(64, 128, 256, 512), default=64)
+    parser.add_argument("--mipmaps", action="store_true")
     args = parser.parse_args()
-    print(encode(panel(), args.output, "diffuse", TexturePolicy(), mipmaps=False))
+    scale = args.size // 64
+    pixels = panel().repeat(scale, axis=0).repeat(scale, axis=1)
+    print(encode(pixels, args.output, "diffuse", TexturePolicy(max_diffuse=args.size),
+                 mipmaps=args.mipmaps))
