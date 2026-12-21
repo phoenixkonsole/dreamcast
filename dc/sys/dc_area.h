@@ -6,3 +6,5 @@ bool DC_SwitchArea();
 bool DC_SecondArea();
 bool DC_IsRoute();
 const char *DC_RoutePrompt();
+unsigned DC_StreamReads();
+float DC_EyeHeight();

@@ -224,3 +224,30 @@ trennt die Ursachen dieser Verzögerung nicht auf. Die Werte gelten für
 die fünf selbst erstellten Räume im Emulator. Die früheren Messungen am
 festen Startpunkt im Hauptprogramm sind damit nicht direkt vergleichbar.
 Zum Wiederholen die [Viewer-Anleitung](../dc/viewer/README.md) verwenden.
+
+## Schwerkraft und Wiederverwendung geladener Räume
+
+Der Viewer zählt pro Bild, ob mindestens ein Raum geöffnet oder ein Block
+mit Dreiecken gelesen wurde. Diese Zählung umfasst keine separaten
+Laufwerkszeiten. Die ersten zehn Bilder einschließlich eines Teils der
+anfänglichen Ladevorgänge liegen außerhalb der Messung.
+
+| Rundgang (645 Bilder) | FPS | Mittel ms | P95 ms | Maximum ms | Bilder mit Raumzugriff |
+|---|---:|---:|---:|---:|---:|
+| Flach, bisheriger Code mit Messung | 59,52 | 16,802 | 18,834 | 52,644 | 37 |
+| Flach, neue Physik und Cache | 59,79 | 16,725 | 16,775 | 21,368 | 1 |
+| Mit Treppe und Sprung | 59,79 | 16,724 | 16,861 | 21,370 | 1 |
+
+Beim bisherigen Rundgang war Bild 330 mit Raumzugriff das langsamste.
+Das Maximum ohne Raumzugriff betrug 19,194 ms. Im neuen flachen Lauf
+betrug die längste Bildzeit mit Raumzugriff 19,601 ms. Der langsamste
+Frame lag bei Bild 631 ohne Raumzugriff. Alle drei Durchläufe absolvierten
+zwölf Raumwechsel. Auf der Treppenstrecke stieg die Augenposition um
+24 Einheiten, der Sprung erreichte 30,22 Einheiten und der Lauf endete
+wieder auf der Ausgangshöhe.
+
+Im fünf Räume umfassenden Test passten alle Räume in die sechs vorhandenen
+Plätze. Die Zahl der Dateiöffnungen für Raumgeometrie sank über den
+gesamten flachen Durchlauf von 15 auf 5. Maximal 64 KiB für unsichtbare
+Räume zählen zum bestehenden Geometriebudget. Bei größeren Karten und auf
+echter Hardware können die synchronen Lesezugriffe weiterhin länger dauern.
