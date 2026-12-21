@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <algorithm>
 
-bool dcReferenceClip;
+bool dcSingleVertex;
 bool dcCheckVertices;
 uint32_t dcVertexHash;
 
@@ -30,11 +30,11 @@ void DC_BenchBegin() {
     }
     if (!active) return;
     if (frame==0) {
-        dcReferenceClip=cases[caseIndex].reference;
+        dcSingleVertex=cases[caseIndex].reference;
         drawTotal=0;
         if (!DC_BenchScene(cases[caseIndex].scene)) {
             printf("[bench] missing scene\n");
-            active=dcReferenceClip=false;
+            active=dcSingleVertex=false;
             return;
         }
     }
@@ -72,7 +72,7 @@ void DC_BenchEnd() {
            (unsigned long)drawTotal);
     frame=0;
     if (++caseIndex==sizeof(cases)/sizeof(cases[0])) {
-        active=dcReferenceClip=false;
+        active=dcSingleVertex=false;
         DC_BenchScene(0);
         printf("[bench] complete\n");
     }

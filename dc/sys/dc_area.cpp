@@ -87,8 +87,20 @@ int clip(const Corner *src, int n, Corner *out, int plane) {
     return used;
 }
 
-void emit(Corner v, unsigned color, bool end) {
-    pvr_vertex_t vert = {};
+// Sixteen triangles per store-queue transfer. The last batch may be partial.
+struct VertexBatch {
+    alignas(32) pvr_vertex_t vertices[48];
+    unsigned used = 0;
+
+    void flush() {
+        if (used) pvr_prim(vertices,used*sizeof(vertices[0]));
+        used=0;
+    }
+};
+
+void emit(VertexBatch &batch, const Corner &v, unsigned color, bool end) {
+    pvr_vertex_t &vert=batch.vertices[batch.used++];
+    vert.oargb=0;
     vert.flags = end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
     vert.z = 1.0f/v.z;
     vert.x = 320+320*v.x*vert.z;
@@ -105,7 +117,7 @@ void emit(Corner v, unsigned color, bool end) {
         const unsigned char *bytes=reinterpret_cast<const unsigned char *>(&vert);
         for (unsigned i=0;i<sizeof(vert);++i) dcVertexHash=(dcVertexHash^bytes[i])*16777619u;
     }
-    pvr_prim(&vert,sizeof(vert));
+    if (dcSingleVertex || batch.used==48) batch.flush();
 }
 }
 
@@ -220,6 +232,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     c=cosf(yaw); s=sinf(yaw);
     const float cp=cosf(pitch), sp=sinf(pitch);
     pvr_prim(&panelHeader,sizeof(panelHeader));
+    VertexBatch batch;
     unsigned submitted = 0;
     for (unsigned i=0;i<count;++i) {
         Corner buf[2][8];
@@ -241,18 +254,14 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
                          luminous ? 0.25f : u,luminous ? 0.25f : t,luminous ? 1.3f : light};
         }
         int n=3;
-        unsigned planes=31;
-        if (!dcReferenceClip) {
-            unsigned shared=31;
-            planes=0;
-            for (const Corner *v=buf[0];v!=buf[0]+3;++v) {
-                unsigned mask=(v->z<2) | ((v->x < -v->z)<<1) | ((v->x > v->z)<<2)
-                    | ((v->y < -0.75f*v->z)<<3) | ((v->y > 0.75f*v->z)<<4);
-                shared &= mask;
-                planes |= mask;
-            }
-            if (shared) continue;
+        unsigned planes=0, shared=31;
+        for (const Corner *v=buf[0];v!=buf[0]+3;++v) {
+            unsigned mask=(v->z<2) | ((v->x < -v->z)<<1) | ((v->x > v->z)<<2)
+                | ((v->y < -0.75f*v->z)<<3) | ((v->y > 0.75f*v->z)<<4);
+            shared &= mask;
+            planes |= mask;
         }
+        if (shared) continue;
         int src=0;
         for (int k=0;k<5 && n>=3;++k) {
             if (!(planes & (1u<<k))) continue;
@@ -261,12 +270,13 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
         }
         // Keep the emitted vertex stream below the 512 KiB PVR buffer.
         for (int j=2;j<n && submitted<3600;++j) {
-            emit(buf[src][0],mesh[i].color,false);
-            emit(buf[src][j-1],mesh[i].color,false);
-            emit(buf[src][j],mesh[i].color,true);
+            emit(batch,buf[src][0],mesh[i].color,false);
+            emit(batch,buf[src][j-1],mesh[i].color,false);
+            emit(batch,buf[src][j],mesh[i].color,true);
             ++submitted;
         }
     }
+    batch.flush();
     if (report) {
         printf("[DC] area submitted: %u triangles\n",submitted);
         report = false;

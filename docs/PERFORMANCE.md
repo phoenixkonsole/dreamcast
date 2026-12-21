@@ -5,6 +5,8 @@ SH-4 GCC 15.2.0. Die Zeit kommt aus der emulierten KOS-Uhr. Die Werte
 beschreiben die Engine-Schleife in Flycast. Sie sagen weder aus, wie schnell
 der Host emuliert, noch wie viele Bilder echte Hardware ausgibt.
 
+## Clipping (Stand fa5a898)
+
 | Szene | Verfahren | Bilder | FPS | Ø Bild ms | P95 ms | Maximum ms | Ø Renderbefehle ms |
 |---|---|---:|---:|---:|---:|---:|---:|
 | Menü | unverändert | 90 | 59,85 | 16,709 | 17,219 | 19,197 | 5,128 |
@@ -28,6 +30,27 @@ innerhalb eines Bildes. Die Bildrate bleibt um 60 FPS und die P95-Werte
 verbessern sich nicht. Für ein Aufwärmbild je Durchlauf stimmen die
 Prüfsummen des Vertexstroms überein (Halle 1a9e427f, Bucht 69cb468f).
 Bewegte Kameras, Gegner und vollständige Spielkarten sind nicht abgedeckt.
+
+## Gebündelte PowerVR-Übergabe
+
+Der aktuelle Benchmark nutzt in beiden Modi die optimierte Sichtfeldprüfung.
+`base` leert den Puffer nach jedem Vertex, `fast` nach 48 Vertices und am
+Raumende. Die 48 Einträge belegen 1.536 Byte auf dem Stack zuzüglich
+Zähler und Ausrichtung. Im normalen Spiel ist die Bündelung aktiv.
+
+| Szene | Modus | Bilder | FPS | Ø Bild ms | P95 ms | Maximum ms | Ø Renderbefehle ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Menü | unverändert | 90 | 59,85 | 16,709 | 17,125 | 19,197 | 5,119 |
+| Halle | base | 180 | 59,85 | 16,709 | 16,699 | 19,197 | 5,507 |
+| Halle | fast | 180 | 59,95 | 16,682 | 17,494 | 19,189 | 5,156 |
+| Frachtbucht | base | 180 | 59,76 | 16,733 | 17,429 | 19,185 | 4,516 |
+| Frachtbucht | fast | 180 | 59,85 | 16,709 | 16,943 | 19,200 | 4,214 |
+
+Bei 479 bzw. 360 Dreiecken sinkt die Zahl der Aufrufe von `pvr_prim` für
+Vertices von 1.437 auf 30 bzw. von 1.080 auf 23 pro Bild. Die gemessene
+Zeit für Renderbefehle sinkt im selben Build um 6,4 % bzw. 6,7 %.
+Das P95 steigt in der Halle und sinkt in der Frachtbucht. Die Prüfsummen
+der Aufwärmbilder entsprechen in beiden Modi den Werten aus dem Clipping-Test.
 
 ## Wiederholen
 

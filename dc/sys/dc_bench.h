@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-extern bool dcReferenceClip;
+extern bool dcSingleVertex;
 extern bool dcCheckVertices;
 extern uint32_t dcVertexHash;
 void DC_BenchBegin();
