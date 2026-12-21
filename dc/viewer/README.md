@@ -154,7 +154,7 @@ fresh directory for the viewer disc. The supplied geometry is procedural.
 ```sh
 make -C dc viewer
 python3 tools/d3dc/portals.py --test-fork --stairs range
-python3 tools/d3dc/panel.py range/panel.dt
+python3 tools/d3dc/panel.py range/panel.dt --size 256 --mipmaps
 touch range/target.flag
 sh-elf-objcopy -O binary -R .stack build/dc/viewer.elf range/1ST_READ.BIN
 ```
@@ -172,8 +172,14 @@ pelvis and 3/4 for legs. Remove both flags for manual control.
 
 * The viewer compares XMTRX/FTRV with scalar rotation for 32 camera angles
   at startup. The two-bone target uses FTRV and FIPR on SH-4 at 30 Hz.
-* The panel loader accepts twiddled 64×64 RGB565 VQ DcTx files without
-  mipmaps. Missing or invalid data selects the generated raw texture.
+* The panel loader accepts square twiddled RGB565 VQ DcTx files with
+  sides of 64, 128, 256 or 512 pixels. The generator defaults to 64
+  without mipmaps. Larger samples repeat the original texels to test
+  storage and filtering. Add `--mipmaps` for a full chain. The loader
+  streams through a 1 KiB buffer and restores short codebooks in VRAM.
+  Missing or malformed files select the generated raw texture.
+  To check generated files on the host, compile `dc/tests/vq.cpp`
+  with C++11 and pass the .dt paths as arguments to the executable.
   This does not compress the menu or install an arbitrary material loader.
 * The target flag enables opaque modifier bins. A closed 12-triangle
   volume follows the target's lean on the test floor at Z = -48. The

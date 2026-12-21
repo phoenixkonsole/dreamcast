@@ -303,3 +303,31 @@ Bucht bei 2,224 ms. Der frühere Lauf d43d707 lag bei 2,414 bzw. 2,191 ms.
 Auch P95 stieg von 16,698 bzw. 16,783 auf 17,555 bzw. 17,526 ms.
 Die Builds unterscheiden sich in weiteren Punkten. Ein isolierter
 Geschwindigkeitsvorteil der neuen Matrixberechnung ist damit nicht belegt.
+
+### VQ-Panel mit Mipmaps im Viewer
+
+Die Tabelle zeigt die angeforderten VRAM-Bytes einschließlich des
+2.048-Byte-Codebuchs und der Ausrichtung auf 32 Byte. Für alle acht
+Varianten wurden Dateien aus KOS pvrtex mit dem Host-Lader geprüft.
+Der Upload verwendet einen festen 1.024-Byte-Puffer, vorher 3.072 Byte.
+
+| Kantenlänge | ohne Mipmaps | mit Mipmaps |
+|---:|---:|---:|
+| 64 | 3.072 | 3.424 |
+| 128 | 6.144 | 7.520 |
+| 256 | 18.432 | 23.904 |
+| 512 | 67.584 | 89.440 |
+
+Bei 256×256 mit Mipmaps benötigt RGB565 rechnerisch 174.762 Byte
+reine Texeldaten. Die VQ-Anforderung liegt rund 86,3 % darunter.
+Das Testmuster ist eine Vergrößerung des 64×64-Panels.
+
+Flycast meldete für 256×256 mit Mipmaps auf der automatischen Route
+mit Treppe, Sprung und Testziel über 645 Frames 59,79 FPS, P95
+16,862 ms und maximal 20,791 ms. Beim vorherigen 64×64-Panel ohne
+Mipmaps waren es 59,79 FPS, P95 16,859 ms und maximal 21,382 ms.
+Die Einzelmessungen zeigen keinen belastbaren Geschwindigkeitsgewinn.
+Sie erfassen weder die Startzeit noch die Leistung auf echter Hardware.
+
+Im separaten Flycast-Bildvergleich mit 128×128 und Mipmaps wurden
+7.520 Byte angefordert. Das Modifier Volume verdunkelte 4.639 Pixel.

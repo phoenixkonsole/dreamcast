@@ -66,17 +66,21 @@ pvr_ptr_t panelTexture;
 
 unsigned panelBytes;
 bool modifierBins;
-bool loadVQ() {
+bool loadVQ(vq::Layout &layout) {
     FILE *f=fopen("/cd/panel.dt","rb");
     if (!f) return false;
-    alignas(32) uint8_t pixels[vq::bytes];
-    bool ok=vq::read(f,pixels);
+    pvr_ptr_t texture=nullptr;
+    if (vq::readHeader(f,layout)) texture=pvr_mem_malloc(layout.allocation);
+    bool ok=texture && vq::upload(f,layout,[texture](uint8_t *block,unsigned pos,unsigned count) {
+        pvr_txr_load(block,static_cast<uint8_t *>(texture)+pos,count);
+    });
     fclose(f);
-    if (!ok) return false;
-    panelTexture=pvr_mem_malloc(sizeof(pixels));
-    if (!panelTexture) return false;
-    pvr_txr_load(pixels,panelTexture,sizeof(pixels));
-    panelBytes=sizeof(pixels);
+    if (!ok) {
+        if (texture) pvr_mem_free(texture);
+        return false;
+    }
+    panelTexture=texture;
+    panelBytes=layout.allocation;
     return true;
 }
 
@@ -104,13 +108,17 @@ bool generatePanels() {
 
 bool initPanels() {
     if (panelTexture) return true;
-    bool compressed=loadVQ();
+    vq::Layout layout{};
+    bool compressed=loadVQ(layout);
     if (!compressed && !generatePanels()) return false;
-    printf("[DC] panel %s %u bytes\n",compressed?"VQ":"raw",panelBytes);
+    unsigned side=compressed ? layout.side : 64;
+    bool mipmaps=compressed && layout.mipmaps;
+    printf("[DC] panel %s %u bytes %ux%u mip=%d\n",compressed?"VQ":"raw",panelBytes,side,side,mipmaps);
     pvr_poly_cxt_t ctx;
     unsigned format=compressed ? PVR_TXRFMT_VQ_ENABLE : PVR_TXRFMT_NONTWIDDLED;
     pvr_poly_cxt_txr(&ctx,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|format,
-                     64,64,panelTexture,PVR_FILTER_BILINEAR);
+                     side,side,panelTexture,PVR_FILTER_BILINEAR);
+    ctx.txr.mipmap=mipmaps;
     ctx.fmt.modifier=modifierBins;
     ctx.gen.modifier_mode=false;
     ctx.gen.culling=PVR_CULLING_NONE;
