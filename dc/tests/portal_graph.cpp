@@ -46,6 +46,46 @@ unsigned paths(unsigned room) {
     for (unsigned i=0;i<rooms::viewCount;++i) n+=rooms::views[i].room==room;
     return n;
 }
+void testMotion() {
+    using namespace rooms;
+    rooms::close();
+    Slot &r=slot(0);
+    assert(r.begin(0));
+    while (r.file) assert(r.step());
+    // Flat floor, 12-unit step, then a 20-unit wall above that step.
+    r.faces[0]={{{-200,-200,-48},{200,-200,-48},{0,200,-48}},0};
+    r.faces[1]={{{24,-60,-48},{24,60,-48},{24,0,-36}},0};
+    r.faces[2]={{{24,-60,-36},{24,60,-36},{96,0,-36}},0};
+    r.faces[3]={{{64,-60,-36},{64,60,-36},{64,0,-16}},0};
+    prepareFaces(r.faces,r.size,r.boxes);
+    eye={0,0,20};
+    for (int i=0;i<60;++i) walk(0,0,1.0f/60,false);
+    assert(motion.grounded && fabsf(eye.z)<0.05f);
+    walk(0,0,1.0f/60,true);
+    assert(!motion.grounded && motion.velocity>0);
+    float launch=motion.velocity,peak=eye.z;
+    for (int i=0;i<60;++i) {
+        walk(0,0,1.0f/60,i==10);
+        if (i==10) assert(motion.velocity<launch/2); // No double jump.
+        if (eye.z>peak) peak=eye.z;
+    }
+    assert(peak>29 && peak<31 && motion.grounded);
+    for (int i=0;i<20;++i) walk(2,0,1.0f/60,false);
+    assert(eye.x==40 && fabsf(eye.z-12)<0.05f);
+    for (int i=0;i<20;++i) walk(2,0,1.0f/60,false);
+    assert(eye.x==56);
+    for (int i=0;i<25;++i) walk(-2,0,1.0f/60,false);
+    assert(eye.x==6 && fabsf(eye.z)<0.05f);
+    // Head clearance blocks the same step, and cuts short a jump.
+    r.faces[4]={{{-100,-100,14},{150,-100,14},{0,150,14}},0};
+    prepareFaces(r.faces,r.size,r.boxes);
+    for (int i=0;i<12;++i) walk(2,0,1.0f/60,false);
+    assert(eye.x==16);
+    walk(0,0,0.08f,true);
+    assert(eye.z<=6 && motion.velocity<=0);
+    rooms::close();
+}
+
 void run() {
     using namespace rooms;
     portal::Door d[]={{48,8,88,-48,48,0},{48,-88,-8,-48,48,0},
@@ -65,11 +105,11 @@ void run() {
     assert(!hidden(4,{{290,60,-1},{300,65,1}}));
     doors[0].closed=1;
     settle();
-    assert(!slot(1).faces && paths(3)==1 && paths(4)==1);
+    assert(slot(1).ready() && !paths(1) && paths(3)==1 && paths(4)==1);
     assert(hidden(4,{{290,60,-1},{300,65,1}}));
     doors[1].closed=1;
     settle();
-    assert(viewCount==1 && !slot(3).faces && !slot(4).faces);
+    assert(viewCount==1 && slot(3).ready() && slot(4).ready());
     doors[0].closed=0;
     doors[2].closed=1;
     settle();
@@ -110,4 +150,4 @@ void run() {
     rooms::close();
 }
 }
-int main() { test::run(); }
+int main() { test::run(); test::testMotion(); }

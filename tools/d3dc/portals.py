@@ -116,7 +116,7 @@ def export_graph(data, directory, origin=(0, 0, 0), closed=()):
     (directory / "portals.bin").write_bytes(doors)
 
 
-def fork():
+def fork(stairs=False):
     """Two parallel passages, a shared junction and a final chamber."""
     models = []
     links = [(0, 1, 48, 8, 88), (0, 2, 48, -88, -8),
@@ -138,6 +138,15 @@ def fork():
             for y in (lo, hi):
                 quad((x,y,-48), (x+16,y,-48), (x,y,80), color)
             quad((x,lo,80), (x+16,lo,80), (x,hi,80), "293544")
+        if stairs and i == 1:
+            heights = [0, 8, 16, 24, 16, 8, 0]
+            for j, height in enumerate(heights[1:], 1):
+                x = start + j*16
+                a, b = sorted((height-48, heights[j-1]-48))
+                quad((x,lo,a), (x,hi,a), (x,lo,b), "75402c")
+                if height:
+                    quad((x,lo,height-48), (x+16,lo,height-48),
+                         (x,hi,height-48), "baa479")
         for x in (start, end):
             cursor = lo
             for y0, y1 in sorted((l, h) for a,b,p,l,h in links if i in (a,b) and x == p):
@@ -160,11 +169,14 @@ if __name__ == "__main__":
     source.add_argument("--proc", type=Path)
     source.add_argument("--test-corridor", action="store_true")
     source.add_argument("--test-fork", action="store_true")
+    parser.add_argument("--stairs", action="store_true", help="add steps to the green test passage")
     parser.add_argument("--graph", action="store_true", help="DCP2 directed branch graph")
     parser.add_argument("--origin", nargs=3, type=float, default=(0,0,0))
     parser.add_argument("--closed", type=int, action="append", default=[])
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
-    data = args.proc.read_bytes() if args.proc else fork() if args.test_fork else corridor()
+    if args.stairs and not args.test_fork:
+        parser.error("--stairs requires --test-fork")
+    data = args.proc.read_bytes() if args.proc else fork(args.stairs) if args.test_fork else corridor()
     writer = export_graph if args.graph or args.test_fork else export
     writer(data, args.directory, args.origin, args.closed)

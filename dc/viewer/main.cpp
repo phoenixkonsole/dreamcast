@@ -18,15 +18,25 @@ uint32_t dcVertexHash;
 static void sample(unsigned frame) {
     constexpr unsigned first=10, count=645;
     static uint32_t times[count];
-    static uint32_t previous,total;
+    static uint32_t previous,total,previousReads,readFrames,longestRead,longestOther,worstFrame;
     if (frame<first || frame>first+count) return;
     uint32_t now=timer_us_gettime64();
+    unsigned reads=DC_StreamReads();
     if (frame>first) {
+        bool streaming=reads!=previousReads;
+        readFrames+=streaming;
+        uint32_t &peak=streaming ? longestRead : longestOther;
+        if (now-previous>std::max(longestRead,longestOther)) worstFrame=frame-1;
+        peak=std::max(peak,now-previous);
         times[frame-first-1]=now-previous;
         total+=now-previous;
     }
+    previousReads=reads;
     previous=now;
     if (frame==first+count) {
+        printf("[io] read_frames=%lu read_max_us=%lu other_max_us=%lu worst_frame=%lu\n",
+               (unsigned long)readFrames,(unsigned long)longestRead,
+               (unsigned long)longestOther,(unsigned long)worstFrame);
         std::sort(times,times+count);
         printf("[fork] n=%u total_us=%lu p95_us=%lu max_us=%lu\n",count,
                (unsigned long)total,(unsigned long)times[(95*count+99)/100-1],
@@ -47,6 +57,9 @@ int main() {
     FILE *forkTest=fopen("/cd/fork.flag","rb");
     const bool branches=forkTest!=nullptr;
     if (forkTest) fclose(forkTest);
+    FILE *jumpTest=fopen("/cd/jump.flag","rb");
+    const bool jump=jumpTest!=nullptr;
+    if (jumpTest) fclose(jumpTest);
     unsigned previous=0;
     unsigned frames=0;
     for (;;) {
@@ -64,6 +77,15 @@ int main() {
             if ((frames>=190 && frames<325) || (frames>=515 && frames<650))
                 buttons=CONT_DPAD_DOWN;
             if (frames>=330 && frames<368) buttons=CONT_DPAD_RIGHT;
+            if (jump && frames==420) buttons|=CONT_X;
+            if (jump) {
+                static float stairsPeak=0, jumpPeak=0;
+                if (frames<190) stairsPeak=std::max(stairsPeak,DC_EyeHeight());
+                if (frames>=420) jumpPeak=std::max(jumpPeak,DC_EyeHeight());
+                if (frames==655)
+                    printf("[motion] stairs_centiunits=%d jump_centiunits=%d final_centiunits=%d\n",
+                           int(stairsPeak*100),int(jumpPeak*100),int(DC_EyeHeight()*100));
+            }
             if (frames==655) printf("[viewer] branches complete\n");
         } else if (walkthrough) {
             state=nullptr;

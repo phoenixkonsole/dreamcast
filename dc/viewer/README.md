@@ -30,22 +30,25 @@ sh-elf-objcopy -O binary -R .stack build/dc/viewer.elf corridor/1ST_READ.BIN
 ```
 
 With a controller, press A to open the first door, then hold D-pad up to
-fly down the corridor. D-pad down takes you back. A toggles the nearest
+walk down the corridor. D-pad down takes you back. A toggles the nearest
 opening within 80 units when aligned with it. Start returns to the first
-room and retains door states. In DCP1 and DCP2 the camera moves in three axes with an
-8-unit half-width on each axis. The renderer reuses mesh group bounds
-to select candidate triangles. Swept box tests stop motion at walls,
-floors and ceilings while allowing sliding. Align the whole box inside
-an opening before crossing. Doors cannot close through the camera.
+room and retains door states. Press X to jump while grounded. Release X
+before jumping again. Steps up to 16 units high are climbed automatically.
+Gravity is 800 units/s² and the launch speed is 220 units/s, for a jump
+height of about 30 units.
 
-All nondegenerate portal-room triangles act as two-sided solids, including
-decorations. Choose an unobstructed spawn point. The viewer has no gravity,
-stair stepping or separate collision materials. Standalone DCA1 areas
-retain free flight.
+In DCP1 and DCP2 the player extends 48 units below the eye, 8 above it
+and 8 to either side. Use a spawn with this clearance above a solid floor.
+The renderer reuses mesh group bounds to select candidate triangles.
+Swept box tests stop motion at walls, floors and ceilings while allowing
+sliding. Align the whole box inside an opening before crossing. Doors
+cannot close through the player. All nondegenerate portal-room triangles
+are two-sided solids, including decorations. Standalone DCA1 areas retain
+free flight with the triggers.
 
 For a reproducible viewer test, add an empty `walk.flag` file to that image.
 It overrides the controller, opens, closes and reopens the first door and
-flies forward and back. Expect the serial log to show room entries in the
+walks forward and back. Expect the serial log to show room entries in the
 order 1, 2, 3, 2, 1, 0 and finally `[viewer] walk complete`. Remove the flag
 for interactive use. The full engine also reads portal data on opening an
 area, but uses its normal controller path.
@@ -83,6 +86,12 @@ aligned opening. Include an empty `fork.flag` in the viewer disc root to
 replay both routes automatically. The expected entries are
 1, 3, 4, 3, 1, 0, 2, 3, 4, 3, 2, 0 followed by `[viewer] branches complete`.
 
+Add `--stairs` to `--test-fork` to put three ascending 8-unit steps
+and a matching descent in the green passage. For a scripted physics test
+include both `fork.flag` and `jump.flag`. Run `python3 scripts/check-fork.py --motion /tmp/stairs.log` on its serial log. The viewer jumps on the orange
+route at frame 420 and reports peak and final eye positions in hundredths
+of a world unit relative to spawn. Omit both flags for manual control.
+
 For custom input use `--graph --proc file.proc`. DCP2 has the same header
 layout as DCP1 with magic DCP2. Each door record starts with two additional
 little-endian uint32 room IDs. The source must be on the lower X side,
@@ -99,7 +108,9 @@ Capture the serial output of the viewer with `fork.flag` present. Run
 transitions, both door events and the timing record. The viewer records
 645 frame intervals starting at frame 10, including movement, collision,
 streaming and waiting for PowerVR. The clock measures emulated time.
-The 645 timestamps cost 2,580 bytes in the viewer only. Run the tests
+The `[io]` record counts frames with room open/read attempts and reports the
+slowest frames with and without those calls. It does not isolate drive time.
+The 645 samples cost 2,580 bytes in the viewer only. Run the tests
 with `c++ -std=c++11 -O2 dc/tests/collision.cpp -o /tmp/collision && /tmp/collision`
 and the graph test below.
 
@@ -122,7 +133,10 @@ file buffers and controller state. All rooms share the existing limit of
 3,600 submitted triangles per frame. The first room loads synchronously.
 Other rooms read up to 64 triangles per room per frame, using synchronous
 disc reads that can stall. Close and reopen an unavailable door to retry.
-A room is freed when no path or nearby exit needs it.
+Completed rooms can stay cached while invisible, using only spare slots and
+at most 64 KiB of the existing mesh and bounds budget. Visible and nearby
+rooms take priority. Failed and partial loads are released when no longer
+needed. The cache never makes an occluded room visible.
 
 The host regression test exercises branching, occlusion, rejoining and
 the six-room limit without a disc image.

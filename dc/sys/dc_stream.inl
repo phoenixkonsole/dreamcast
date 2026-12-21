@@ -1,5 +1,6 @@
 // The graph is indexed by room id. Only the selected rooms own geometry.
 namespace rooms {
+unsigned reads;
 struct Slot {
     int id=-1;
     FILE *file=nullptr;
@@ -25,6 +26,7 @@ struct Slot {
         id=room;
         char path[32],tag[4];
         snprintf(path,sizeof(path),"/cd/r%02d.bin",room);
+        ++reads;
         file=fopen(path,"rb");
         if (!file || fread(tag,1,4,file)!=4 || memcmp(tag,"DCA1",4) ||
             fread(&size,4,1,file)!=1 || !size || size>maxFaces) return fail();
@@ -38,6 +40,7 @@ struct Slot {
         if (!file) return ready();
         unsigned n=size-used;
         if (n>64) n=64;
+        ++reads;
         if (fread(faces+used,sizeof(Triangle),n,file)!=n) return fail();
         for (unsigned i=used;i<used+n;++i)
             for (auto v:faces[i].p)
@@ -60,6 +63,12 @@ portal::Door doors[portal::maxDoors];
 portal::Link links[portal::maxDoors];
 unsigned doorCount;
 int current;
+struct Motion {
+    float velocity=0;
+    bool grounded=false;
+};
+Motion motion;
+constexpr float eyeHeight=48, stepHeight=16, gravity=800, jumpSpeed=220;
 Slot &slot(int id) { return slots[id]; }
 
 struct View {
@@ -81,6 +90,7 @@ bool hidden(unsigned room,const visibility::Bounds &box) {
 void close() {
     for (auto &s:slots) s.clear();
     current=0;
+    motion=Motion();
     doorCount=viewCount=0;
 }
 bool open(FILE *f) {
@@ -163,9 +173,20 @@ void traverse(float c,float s,float cp,float sp) {
             }
         }
     }
-    // Release first so even a fast turn cannot temporarily double the budget.
-    for (unsigned i=0;i<portal::maxRooms;++i)
-        if (!wanted[i] && slots[i].id>=0) slots[i].clear();
+    // Keep completed rooms available for backtracking within the original
+    // slot limit. Never retain failed or partial reads after losing sight.
+    unsigned spare=portal::resident-count;
+    unsigned budget=64*1024;
+    for (unsigned i=0;i<portal::maxRooms;++i) {
+        Slot &r=slots[i];
+        if (wanted[i] || r.id<0) continue;
+        unsigned bytes=r.size*sizeof(Triangle)+
+            ((r.size+groupSize-1)/groupSize)*sizeof(visibility::Bounds);
+        if (r.ready() && spare && bytes<=budget) {
+            --spare;
+            budget-=bytes;
+        } else r.clear();
+    }
     for (unsigned i=1;i<count;++i) {
         Slot &r=slots[order[i]];
         if (r.id<0) r.begin(order[i]);
@@ -182,10 +203,11 @@ bool blocked(const Slot &r,const visibility::Bounds &box) {
     return false;
 }
 
-void moveAxis(Point to) {
-    if (eye.x==to.x && eye.y==to.y && eye.z==to.z) return;
+bool moveAxis(Point to) {
+    if (eye.x==to.x && eye.y==to.y && eye.z==to.z) return false;
     auto box=collision::sweep(eye,to);
-    if (blocked(slots[current],box)) return;
+    box.lo.z-=eyeHeight-collision::radius;
+    if (blocked(slots[current],box)) return false;
     int target=current;
     bool atPlane=false,pass=false;
     for (unsigned i=0;i<doorCount;++i) {
@@ -205,15 +227,77 @@ void moveAxis(Point to) {
         if (to.x!=eye.x && (ahead ? to.x>=d.x : to.x<=d.x)) target=next;
         break;
     }
-    if (atPlane && !pass) return;
+    if (atPlane && !pass) return false;
     eye=to;
     if (current!=target) {
         current=target;
         printf("[portal] entered room %d\n",current);
     }
+    return true;
 }
 
-void update(Point to,bool use,float c,float s,float cp,float sp) {
+// Advance to the last clear position. Binary search only on contact.
+bool vertical(float dz) {
+    if (dz==0) return false;
+    Point start=eye;
+    if (moveAxis({eye.x,eye.y,eye.z+dz})) return false;
+    float low=0,high=1;
+    for (unsigned i=0;i<9;++i) {
+        float mid=(low+high)*0.5f;
+        eye=start;
+        if (moveAxis({eye.x,eye.y,start.z+mid*dz})) low=mid;
+        else high=mid;
+    }
+    eye.z=start.z+low*dz;
+    return true;
+}
+
+void horizontal(Point target) {
+    if (target.x==eye.x && target.y==eye.y) return;
+    if (moveAxis(target) || !motion.grounded) return;
+    // Retry above a low riser, respecting ceilings and door lintels.
+    Point start=eye;
+    vertical(stepHeight);
+    target.z=eye.z;
+    if (eye.z==start.z || !moveAxis(target)) {
+        eye=start;
+        return;
+    }
+    vertical(start.z-eye.z);
+}
+
+void walk(float dx,float dy,float dt,bool jump) {
+    if (jump && motion.grounded) {
+        motion.grounded=false;
+        motion.velocity=jumpSpeed;
+    }
+    // Subdivide long frames so the jump apex and stair contacts are sampled.
+    int n=1+int(dt/0.02f);
+    float h=dt/n;
+    dx/=n;
+    dy/=n;
+    while (n--) {
+        horizontal({eye.x+dx,eye.y,eye.z});
+        horizontal({eye.x,eye.y+dy,eye.z});
+        if (motion.grounded) {
+            if (dx==0 && dy==0) continue;
+            Point before=eye;
+            if (!moveAxis({eye.x,eye.y,eye.z-0.125f})) continue;
+            eye=before;
+            if (vertical(-stepHeight)) continue;
+            eye=before;
+            motion.grounded=false;
+        }
+        float dz=(motion.velocity-0.5f*gravity*h)*h;
+        motion.velocity-=gravity*h;
+        if (vertical(dz)) {
+            motion.grounded=dz<0;
+            motion.velocity=0;
+        }
+    }
+}
+
+void update(float dx,float dy,float dt,bool jump,bool use,float c,float s,float cp,float sp) {
     int nearest=-1;
     float distance=80;
     for (unsigned i=0;i<doorCount;++i) {
@@ -226,9 +310,7 @@ void update(Point to,bool use,float c,float s,float cp,float sp) {
         door.closed^=1;
         printf("[portal] door %d %s\n",nearest,door.closed?"closed":"open");
     }
-    moveAxis({to.x,eye.y,eye.z});
-    moveAxis({eye.x,to.y,eye.z});
-    moveAxis({eye.x,eye.y,to.z});
+    walk(dx,dy,dt,jump);
     traverse(c,s,cp,sp);
 }
 }

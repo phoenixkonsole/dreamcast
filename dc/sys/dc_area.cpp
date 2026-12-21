@@ -223,10 +223,12 @@ bool DC_OpenArea() {
     return loadArea(false,true);
 }
 
+float DC_EyeHeight() { return eye.z; }
+unsigned DC_StreamReads() { return rooms::reads; }
 bool DC_IsRoute() { return mission || rooms::doorCount; }
 
 const char *DC_RoutePrompt() {
-    if (rooms::doorCount) return "A  DOOR    START  RESET    B  MENU";
+    if (rooms::doorCount) return "A DOOR   X JUMP   START RESET   B MENU";
     if (missing) return "ROOM UNAVAILABLE    B  MENU";
     if (won) return "DELIVERED    START  REPLAY    B  MENU";
     if (!second) return cargo ? "RETURN TO THE START    B  MENU" : "REACH THE ORANGE DOOR    B  MENU";
@@ -340,6 +342,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     lastTick=now;
     if ((hit & CONT_START) && rooms::doorCount) {
         if (rooms::reset()) {
+            rooms::motion=rooms::Motion();
             eye={};
             yaw=pitch=0;
         }
@@ -358,7 +361,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     float speed=dt*(forward && side ? 106.066f : 150.0f);
     float dx=speed*(forward*c + side*s), dy=speed*(forward*s - side*c);
     if (rooms::doorCount) {
-        rooms::update({eye.x+dx,eye.y+dy,eye.z+(right-left)*dt*0.48f},
+        rooms::update(dx,dy,dt,hit&CONT_X,
                       hit&CONT_A,c,s,cosf(pitch),sinf(pitch));
     } else if (!mission) {
         eye.x+=dx;
