@@ -26,6 +26,9 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#ifdef ID_DREAMCAST_PORT
+#include "dc_rates.h"
+#endif
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 
@@ -1193,6 +1196,17 @@ idAI::UpdateAIScript
 =====================
 */
 void idAI::UpdateAIScript( void ) {
+#ifdef ID_DREAMCAST_PORT
+    if (!cinematic && !AI_HIT_ENEMY && gameLocal.GameState()==GAMESTATE_ACTIVE) {
+        idPlayer *viewer=gameLocal.GetLocalPlayer();
+        float dist2=viewer ? (viewer->GetPhysics()->GetOrigin()-GetPhysics()->GetOrigin()).LengthSqr() : 0;
+        if (!dcRates::due(gameLocal.GetFrameNum(),dcRates::aiPeriod(dist2),entityNumber)) {
+            if (dcRates::due(gameLocal.GetFrameNum(),2,entityNumber) &&
+                (allowHiddenMovement || !IsHidden())) UpdateAnimState();
+            return;
+        }
+    }
+#endif
 	UpdateScript();
 
 	// clear the hit enemy flag so we catch the next time we hit someone

@@ -1,5 +1,8 @@
 // One offline-converted portal area. Coordinates are relative to the camera spawn.
 #include "dc_area.h"
+#include "dc_camera.h"
+#include "dc_target.h"
+#include "dc_vq.h"
 #include "dc_visibility.h"
 #include "dc_portal.h"
 #include "dc_collision.h"
@@ -61,9 +64,23 @@ uint64_t lastTick;
 pvr_poly_hdr_t panelHeader;
 pvr_ptr_t panelTexture;
 
-// Repeating brushed panels. Generate directly into a small upload buffer.
-bool initPanels() {
-    if (panelTexture) return true;
+unsigned panelBytes;
+bool modifierBins;
+bool loadVQ() {
+    FILE *f=fopen("/cd/panel.dt","rb");
+    if (!f) return false;
+    alignas(32) uint8_t pixels[vq::bytes];
+    bool ok=vq::read(f,pixels);
+    fclose(f);
+    if (!ok) return false;
+    panelTexture=pvr_mem_malloc(sizeof(pixels));
+    if (!panelTexture) return false;
+    pvr_txr_load(pixels,panelTexture,sizeof(pixels));
+    panelBytes=sizeof(pixels);
+    return true;
+}
+
+bool generatePanels() {
     panelTexture = pvr_mem_malloc(64*64*2);
     if (!panelTexture) return false;
     alignas(32) uint16_t pixels[4*64];
@@ -81,9 +98,21 @@ bool initPanels() {
         if (y%4==3)
             pvr_txr_load(pixels,static_cast<uint16_t *>(panelTexture)+(y-3)*64,sizeof(pixels));
     }
+    panelBytes=64*64*2;
+    return true;
+}
+
+bool initPanels() {
+    if (panelTexture) return true;
+    bool compressed=loadVQ();
+    if (!compressed && !generatePanels()) return false;
+    printf("[DC] panel %s %u bytes\n",compressed?"VQ":"raw",panelBytes);
     pvr_poly_cxt_t ctx;
-    pvr_poly_cxt_txr(&ctx,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED,
+    unsigned format=compressed ? PVR_TXRFMT_VQ_ENABLE : PVR_TXRFMT_NONTWIDDLED;
+    pvr_poly_cxt_txr(&ctx,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|format,
                      64,64,panelTexture,PVR_FILTER_BILINEAR);
+    ctx.fmt.modifier=modifierBins;
+    ctx.gen.modifier_mode=false;
     ctx.gen.culling=PVR_CULLING_NONE;
     pvr_poly_compile(&panelHeader,&ctx);
     return true;
@@ -163,9 +192,11 @@ void emit(VertexBatch &batch, const Corner &v, unsigned color, bool end) {
     if (batch.used==VertexBatch::capacity) batch.flush();
 }
 #include "dc_stream.inl"
+#include "dc_dummy.inl"
 }
 
 void DC_CloseArea() {
+    dummy::reset();
     rooms::close();
     delete[] mesh;
     mesh = nullptr;
@@ -191,8 +222,8 @@ static bool loadArea(bool next, bool initial=false) {
         }
     }
     if (!ok || !initPanels()) { delete[] candidate; return false; }
-    printf("[DC] area %d: mesh peak %lu bytes, texture 8192 bytes\n",
-           next ? 2 : 1,(unsigned long)((count+size)*sizeof(Triangle)));
+    printf("[DC] area %d: mesh peak %lu bytes, texture %u bytes\n",
+           next ? 2 : 1,(unsigned long)((count+size)*sizeof(Triangle)),panelBytes);
     DC_CloseArea();
     prepareFaces(candidate,size);
     mesh=candidate;
@@ -216,7 +247,7 @@ bool DC_OpenArea() {
         mission=second=report=false;
         eye={};
         pitch=yaw=0;
-        if (rooms::open(portals)) return true;
+        if (rooms::open(portals)) { dummy::start(); return true; }
         rooms::close();
         return false;
     }
@@ -228,6 +259,7 @@ unsigned DC_StreamReads() { return rooms::reads; }
 bool DC_IsRoute() { return mission || rooms::doorCount; }
 
 const char *DC_RoutePrompt() {
+    if (dummy::enabled) return "A DOOR   X JUMP   Y FIRE   B MENU";
     if (rooms::doorCount) return "A DOOR   X JUMP   START RESET   B MENU";
     if (missing) return "ROOM UNAVAILABLE    B  MENU";
     if (won) return "DELIVERED    START  REPLAY    B  MENU";
@@ -239,10 +271,9 @@ const char *DC_RoutePrompt() {
 bool DC_SwitchArea() { return !rooms::doorCount && loadArea(!second); }
 bool DC_SecondArea() { return second; }
 
-static void drawMesh(const Triangle *mesh,unsigned count,const visibility::Bounds *bounds,
+static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned count,const visibility::Bounds *bounds,
                      int throughRoom,VertexBatch &batch,unsigned &submitted,unsigned &skipped) {
-    float c=cosf(yaw), s=sinf(yaw);
-    const float cp=cosf(pitch), sp=sinf(pitch);
+    const float c=camera.c,s=camera.s,cp=camera.cp,sp=camera.sp;
 
     Corner saved[2];
     unsigned savedMasks[2]={};
@@ -269,10 +300,11 @@ static void drawMesh(const Triangle *mesh,unsigned count,const visibility::Bound
         }
         for (int j=first;j<3;++j) {
             Point v = mesh[i].p[j];
-            float x=v.x-eye.x, y=v.y-eye.y, z=v.z-eye.z, depth=x*c+y*s;
+            float x=v.x-eye.x, y=v.y-eye.y, z=v.z-eye.z;
+            Point q=camera.rotate(x,y,z,dcReferenceGeometry);
             // Project onto the dominant plane. Emissive strips sample a bright texel.
             if (luminous) {
-                buf[0][j]={x*s-y*c,z*cp-depth*sp,depth*cp+z*sp,0.25f,0.25f,1.3f};
+                buf[0][j]={q.x,q.y,q.z,0.25f,0.25f,1.3f};
                 continue;
             }
             float u=(flags&UseYForU ? v.y : v.x)/64;
@@ -280,7 +312,7 @@ static void drawMesh(const Triangle *mesh,unsigned count,const visibility::Bound
             float dx=v.x-(second ? 240 : 320), dz=v.z-80;
             float light=0.46f + 1.35f/(1+(dx*dx+v.y*v.y+dz*dz)/24000)
                          + 1.3f/(1+(x*x+y*y+z*z)/30000);
-            buf[0][j] = {x*s-y*c,z*cp-depth*sp,depth*cp+z*sp,
+            buf[0][j] = {q.x,q.y,q.z,
                          u,t,light};
         }
         unsigned masks[3];
@@ -392,19 +424,24 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
             }
         }
     }
+    if (dummy::enabled) dummy::update(dt,hit&CONT_Y,cosf(yaw),sinf(yaw),cosf(pitch),sinf(pitch));
     pvr_prim(&panelHeader,sizeof(panelHeader));
+    dc::Camera camera(yaw,pitch);
+    camera.load();
     VertexBatch batch;
     unsigned submitted=0,skipped=0;
     if (rooms::doorCount) {
         auto &here=rooms::slot(rooms::current);
-        drawMesh(here.faces,here.size,here.boxes,-1,batch,submitted,skipped);
+        drawMesh(camera,here.faces,here.size,here.boxes,-1,batch,submitted,skipped);
+        if (dummy::visible)
+            drawMesh(camera,dummy::faces,target::Zones*12,dummy::boxes,-1,batch,submitted,skipped);
         bool drawn[portal::maxRooms]={};
         for (unsigned k=1;k<rooms::viewCount;++k) {
             unsigned id=rooms::views[k].room;
             if (drawn[id]) continue;
             drawn[id]=true;
             auto &next=rooms::slot(id);
-            drawMesh(next.faces,next.size,next.boxes,id,batch,submitted,skipped);
+            drawMesh(camera,next.faces,next.size,next.boxes,id,batch,submitted,skipped);
         }
         for (unsigned i=0;i<rooms::doorCount;++i) {
             if (!rooms::panel[i]) continue;
@@ -414,13 +451,72 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
             Triangle panel[2]={{{a,b,e},0xaa5522},{{a,e,f},0xaa5522}};
             visibility::Bounds box;
             prepareFaces(panel,2,&box);
-            drawMesh(panel,2,&box,-1,batch,submitted,skipped);
+            drawMesh(camera,panel,2,&box,-1,batch,submitted,skipped);
         }
-    } else drawMesh(mesh,count,bounds,-1,batch,submitted,skipped);
+    } else drawMesh(camera,mesh,count,bounds,-1,batch,submitted,skipped);
     batch.flush();
     if (report) {
         printf("[DC] area submitted: %u triangles\n",submitted);
         printf("[DC] area culled: %u of %u triangles before transform\n",skipped,unsigned(count));
         report = false;
+    }
+}
+
+// Reserve modifier bins only on the target calibration disc.
+int DC_InitPVR() {
+    FILE *test=fopen("/cd/target.flag","rb");
+    modifierBins=false;
+    if (!test) return pvr_init_defaults();
+    fclose(test);
+    pvr_init_params_t params=pvr_default_params;
+    params.opb_sizes[PVR_LIST_OP_MOD]=PVR_BINSIZE_16;
+    int result=pvr_init(&params);
+    if (!result) {
+        modifierBins=true;
+        pvr_set_shadow_scale(true,0.5f);
+    }
+    return result;
+}
+
+void DC_DrawModifiers() {
+    if (!modifierBins || !dummy::visible) return;
+    // A closed, sheared prism around the shadow footprint on the test floor.
+    // Avoid submitting an open volume when the near plane cuts the prism.
+    dc::Camera camera(yaw,pitch);
+    camera.load();
+    Point screen[8];
+    const auto &head=dummy::rig.zones[target::Head];
+    float lean=(head.lo.y+head.hi.y)*0.5f;
+    for (unsigned i=0;i<8;++i) {
+        float x=(i&1 ? 43 : 29)+(i&2 ? lean*0.5f : 0);
+        float y=i&2 ? 40+lean : -7;
+        float z=i&4 ? -45 : -51;
+        Point q=camera.rotate(x-eye.x,y-eye.y,z-eye.z);
+        if (q.z<2) return;
+        screen[i]={320+320*q.x/q.z,240-320*q.y/q.z,1/q.z};
+    }
+    alignas(32) pvr_mod_hdr_t header;
+    alignas(32) pvr_modifier_vol_t tri={};
+    tri.flags=PVR_CMD_VERTEX_EOL;
+    pvr_list_begin(PVR_LIST_OP_MOD);
+    for (unsigned i=0;i<12;++i) {
+        if (i==0 || i==11) {
+            pvr_mod_compile(&header,PVR_LIST_OP_MOD,
+                i==11 ? PVR_MODIFIER_INCLUDE_LAST_POLY : PVR_MODIFIER_OTHER_POLY,
+                PVR_CULLING_NONE);
+            pvr_prim(&header,sizeof(header));
+        }
+        const auto &face=target::boxFaces[i];
+        Point a=screen[face[0]],b=screen[face[1]],c=screen[face[2]];
+        tri.ax=a.x; tri.ay=a.y; tri.az=a.z;
+        tri.bx=b.x; tri.by=b.y; tri.bz=b.z;
+        tri.cx=c.x; tri.cy=c.y; tri.cz=c.z;
+        pvr_prim(&tri,sizeof(tri));
+    }
+    pvr_list_finish();
+    static bool reported=false;
+    if (!reported) {
+        printf("[target] opaque modifier submitted: 12 triangles\n");
+        reported=true;
     }
 }

@@ -8,3 +8,5 @@ bool DC_IsRoute();
 const char *DC_RoutePrompt();
 unsigned DC_StreamReads();
 float DC_EyeHeight();
+int DC_InitPVR();
+void DC_DrawModifiers();

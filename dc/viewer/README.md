@@ -145,3 +145,45 @@ the six-room limit without a disc image.
 c++ -std=c++11 -O2 dc/tests/portal_graph.cpp -o /tmp/portal-graph
 /tmp/portal-graph
 ```
+
+## SH-4 and PowerVR target calibration
+
+From the repository root with KallistiOS and pvrtex available, prepare a
+fresh directory for the viewer disc. The supplied geometry is procedural.
+
+```sh
+make -C dc viewer
+python3 tools/d3dc/portals.py --test-fork --stairs range
+python3 tools/d3dc/panel.py range/panel.dt
+touch range/target.flag
+sh-elf-objcopy -O binary -R .stack build/dc/viewer.elf range/1ST_READ.BIN
+```
+
+Use the existing Flycast GDI packaging steps. Start facing the dummy,
+aim with the stick and press Y. A hit flashes the selected zone for about
+200 ms. Move backwards and tilt down to see the shadow on the floor.
+The target is a nonblocking calibration object in room zero. It has no
+health, pathfinding or damage simulation. Y casts a centre ray against
+its five posed boxes, without a separate world occlusion test.
+
+Add `fork.flag` and `jump.flag` for the automatic test. The first shot
+should report zone 1 (chest). Other zone indices are 0 for head, 2 for
+pelvis and 3/4 for legs. Remove both flags for manual control.
+
+* The viewer compares XMTRX/FTRV with scalar rotation for 32 camera angles
+  at startup. The two-bone target uses FTRV and FIPR on SH-4 at 30 Hz.
+* The panel loader accepts twiddled 64×64 RGB565 VQ DcTx files without
+  mipmaps. Missing or invalid data selects the generated raw texture.
+  This does not compress the menu or install an arbitrary material loader.
+* The target flag enables opaque modifier bins. A closed 12-triangle
+  volume follows the target's lean on the test floor at Z = -48. The
+  shadow is omitted when it intersects the near plane. The diagnostic
+  below renders with the volume off and on and compares RGB565 buffers.
+
+With the KOS environment loaded, build the separate pixel test using
+`kos-c++ -std=gnu++11 -O3 dc/tests/shadowprobe.cpp -o build/dc/probe.elf -lm`.
+Substitute that executable for the viewer when preparing a separate
+disc and enable Flycast's `config:rend.EmulateFramebuffer=yes`. Both
+frames should have nonzero lit pixel counts. Frame 34 should have a
+nonzero darker count equal to its changed pixel count. The diagnostic
+waits after logging its results.

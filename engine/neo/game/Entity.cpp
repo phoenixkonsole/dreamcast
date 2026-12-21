@@ -26,6 +26,9 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#ifdef ID_DREAMCAST_PORT
+#include "dc_rates.h"
+#endif
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "idlib/LangDict.h"
@@ -45,6 +48,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "Entity.h"
+#ifdef ID_DREAMCAST_PORT
+#include "Moveable.h"
+static unsigned char dcPendingPhysics[MAX_GENTITIES];
+#endif
 
 /*
 ===============================================================================
@@ -938,6 +945,10 @@ idEntity::BecomeActive
 ================
 */
 void idEntity::BecomeActive( int flags ) {
+#ifdef ID_DREAMCAST_PORT
+    if ((flags & TH_PHYSICS) && !(thinkFlags & TH_PHYSICS) && unsigned(entityNumber)<MAX_GENTITIES)
+        dcPendingPhysics[entityNumber]=0;
+#endif
 	if ( ( flags & TH_PHYSICS ) ) {
 		// enable the team master if this entity is part of a physics team
 		if ( teamMaster && teamMaster != this ) {
@@ -2557,6 +2568,17 @@ bool idEntity::RunPhysics( void ) {
 	startTime = gameLocal.previousTime;
 	endTime = gameLocal.time;
 
+#ifdef ID_DREAMCAST_PORT
+    // Keep players, projectiles, bound objects and push teams on their original clock.
+    if (gameLocal.GameState()==GAMESTATE_ACTIVE && !teamMaster && !teamChain &&
+        !bindMaster && physics && IsType(idMoveable::Type) &&
+        physics->IsType(idPhysics_RigidBody::Type) && unsigned(entityNumber)<MAX_GENTITIES) {
+        int step=dcRates::rigidStep(gameLocal.GetFrameNum(),entityNumber,
+                                   endTime-startTime,dcPendingPhysics[entityNumber]);
+        if (!step) return false;
+        startTime=endTime-step;
+    }
+#endif
 	gameLocal.push.InitSavingPushedEntityPositions();
 	blockedPart = NULL;
 

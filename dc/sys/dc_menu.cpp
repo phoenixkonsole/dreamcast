@@ -265,7 +265,7 @@ bool DC_BenchScene(int scene) {
 void DC_MenuFrame() {
     static bool started = false;
     if (!started) {
-        if (pvr_init_defaults() < 0) {
+        if (DC_InitPVR() < 0) {
             printf("[DC] PVR initialization failed\n");
             return;
         }
@@ -306,6 +306,7 @@ void DC_MenuFrame() {
              DC_SecondArea() ? "02    A  HALL    START  RESET    B  MENU" :
                                "01    A  BAY     START  RESET    B  MENU",white);
         pvr_list_finish();
+        DC_DrawModifiers();
         pvr_scene_finish();
         return;
     }

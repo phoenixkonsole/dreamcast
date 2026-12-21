@@ -1,0 +1,24 @@
+"""Build the viewer's optional 64x64 RGB565 VQ panel using KOS pvrtex."""
+import argparse
+import numpy as np
+from d3dc.pvr import encode, TexturePolicy
+
+
+def panel():
+    y, x = np.indices((64, 64))
+    u, v = np.minimum(x, 63-x), np.minimum(y, 63-y)
+    edge = np.minimum(u, v)
+    value = 24 + ((x*13+y*71+x*y) % 4)
+    value[edge == 0] = 9
+    value[edge == 1] = 31
+    value[(u >= 4) & (u <= 6) & (v >= 4) & (v <= 6)] = 12
+    value[(u < 17) & (v >= 23) & (v % 3 == 0)] = 17
+    rgb = value*8
+    return np.stack((rgb, rgb, rgb, np.full_like(x, 255)), axis=-1)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output")
+    args = parser.parse_args()
+    print(encode(panel(), args.output, "diffuse", TexturePolicy(), mipmaps=False))

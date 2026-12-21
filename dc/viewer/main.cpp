@@ -6,6 +6,7 @@
 #include <kos/timer.h>
 #include <algorithm>
 #include "../sys/dc_area.h"
+#include "../sys/dc_camera.h"
 #include "../sys/dc_bench.h"
 
 // No benchmark controller or engine session in this executable.
@@ -45,7 +46,17 @@ static void sample(unsigned frame) {
 }
 
 int main() {
-    if (pvr_init_defaults() < 0) return 1;
+    for (int i=0;i<32;++i) {
+        dc::Camera camera(i*0.21f,i*0.09f-1.4f);
+        camera.load();
+        auto a=camera.rotate(63,-41,12), b=camera.rotate(63,-41,12,true);
+        if (!(fabsf(a.x-b.x)<0.01f && fabsf(a.y-b.y)<0.01f && fabsf(a.z-b.z)<0.01f)) {
+            printf("[viewer] camera transform mismatch\n");
+            return 3;
+        }
+    }
+    printf("[viewer] camera checks passed\n");
+    if (DC_InitPVR() < 0) return 1;
     pvr_set_bg_color(0.035f,0.055f,0.075f);
     if (!DC_OpenArea()) {
         printf("[viewer] invalid or missing area data\n");
@@ -70,6 +81,7 @@ int main() {
             sample(frames);
             state=nullptr;
             buttons=0;
+            if (frames==6) buttons=CONT_Y;
             if (frames>=10 && frames<29) buttons=CONT_DPAD_LEFT;
             if (frames==35 || frames==45) buttons=CONT_A;
             if ((frames>=55 && frames<190) || (frames>=380 && frames<515))
@@ -104,6 +116,7 @@ int main() {
         DC_DrawArea(buttons,state ? state->joyx : 0,state ? state->joyy : 0,
                     state ? state->ltrig : 0,state ? state->rtrig : 0);
         pvr_list_finish();
+        DC_DrawModifiers();
         pvr_scene_finish();
         if (++frames==120) printf("[viewer] 120 frames submitted\n");
     }

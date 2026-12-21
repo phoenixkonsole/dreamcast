@@ -251,3 +251,55 @@ Plätze. Die Zahl der Dateiöffnungen für Raumgeometrie sank über den
 gesamten flachen Durchlauf von 15 auf 5. Maximal 64 KiB für unsichtbare
 Räume zählen zum bestehenden Geometriebudget. Bei größeren Karten und auf
 echter Hardware können die synchronen Lesezugriffe weiterhin länger dauern.
+
+## SH-4, VQ und Modifier-Volumes
+
+Die Testszene verwendet die native PVR-API. Die Kamera lädt einmal pro
+Bild die Rotationsmatrix in XMTRX. Die perspektivische Division bleibt
+hinter dem Clipping. Auf dem SH-4 führen FTRV und FIPR die Transformation
+und Gewichtung der Testfigur aus. Die PowerVR2 erhält fertige Eckpunkte.
+
+| Flycast, 645 Intervalle | FPS | Mittel ms | P95 ms | Maximum ms |
+|---|---:|---:|---:|---:|
+| Flache Strecke mit FTRV | 59,79 | 16,725 | 16,779 | 21,369 |
+| Treppe, Sprung, VQ, Testfigur und Schatten | 59,79 | 16,724 | 16,859 | 21,382 |
+
+Das Bildintervall umfasst die Wartezeit auf die PVR. Aus der nahezu
+gleichen Bildrate lässt sich kein isolierter FTRV-Geschwindigkeitsgewinn
+ableiten. Der VQ-Test belegt für ein Panel 3.072 statt 8.192 Byte VRAM
+(2.048 Byte Codebuch und 1.024 Indizes). Die Testdatei mit verkürztem
+Codebuch ist 1.408 Byte groß. Die Ersparnis gilt nur für die Textur.
+Die Modifier-Liste beansprucht zusätzlich Speicher für ihre Tile-Bins.
+
+Beim separaten Pixeltest mit feststehender Kamera und Pose wurden 4.636
+von 307.200 Pixeln durch das Modifier-Volumen verändert. Alle 4.636 wurden
+dunkler. Die [Viewer-Anleitung](../dc/viewer/README.md) beschreibt den Test.
+
+### Taktung des vollständigen Engine-Builds
+
+Die Dreamcast-Anpassungen setzen 60 Spielticks pro Sekunde voraus.
+Die Spielersteuerung und die Spieluhr behalten ihre bisherige Taktung.
+
+* Ungebundene einzelne `idMoveable`-Objekte mit `idPhysics_RigidBody`
+  sammeln die verstrichenen Millisekunden über zwei Ticks. Spieler,
+  Physikteams und Geschosse verwenden weiter die bisherige Simulation.
+* Automatisch geplante Aufrufe von `idThread::Event_Execute` werden im
+  aktiven Spiel auf gerade Ticks verschoben. Direkte Interpreteraufrufe
+  und manuell gesteuerte Threads bleiben synchron.
+* Die KI-Skriptentscheidung läuft regulär alle vier Ticks, oberhalb
+  von 1.024 Einheiten Entfernung alle zwölf Ticks. Treffer und Filmsequenzen
+  umgehen die Drosselung. Die Animationszustände dieser KI werden regulär
+  alle zwei Ticks bedient. Das ist keine Drosselung der gesamten KI.
+
+Diese Hooks wurden für SH-4 kompiliert. Der Host-Test prüft die Teilung
+und die Zeitsumme. Der Viewer besitzt keine vollständige idTech-Spielwelt,
+daher liefern seine Messwerte keine Aussage zur tatsächlichen Last oder
+Spiellogik von Physik, Skript-VM und KI in einer vollständigen Mission.
+
+Der vollständige Engine-Benchmark ohne `panel.dt` bestätigte die
+RGB565-Rückfallvariante mit 8.192 Byte und beide bisherigen Vertex-Prüfsummen.
+Im Modus `fast` lagen die Renderbefehle der Halle bei 2,473 ms, die der
+Bucht bei 2,224 ms. Der frühere Lauf d43d707 lag bei 2,414 bzw. 2,191 ms.
+Auch P95 stieg von 16,698 bzw. 16,783 auf 17,555 bzw. 17,526 ms.
+Die Builds unterscheiden sich in weiteren Punkten. Ein isolierter
+Geschwindigkeitsvorteil der neuen Matrixberechnung ist damit nicht belegt.
