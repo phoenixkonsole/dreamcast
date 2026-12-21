@@ -9,6 +9,9 @@
 #include "dc_bench.h"
 #include "dc_route.h"
 #include <kos/timer.h>
+#include <kos/thread.h>
+#include <kos/sem.h>
+#include <malloc.h>
 #include <dc/pvr.h>
 #include <dc/maple/controller.h>
 #include <cmath>
@@ -406,6 +409,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     float side=!!(buttons&CONT_DPAD_RIGHT)-!!(buttons&CONT_DPAD_LEFT);
     float speed=dt*(forward && side ? 106.066f : 150.0f);
     float dx=speed*(forward*c + side*s), dy=speed*(forward*s - side*c);
+    Point previousEye=eye;
     if (rooms::doorCount) {
         rooms::update(dx,dy,dt,hit&CONT_X,
                       hit&CONT_A,c,s,cosf(pitch),sinf(pitch));
@@ -439,7 +443,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
         }
     }
     if (dummy::enabled) dummy::update(dt,hit&CONT_Y,cosf(yaw),sinf(yaw),cosf(pitch),sinf(pitch));
-    if (rooms::doorCount) textures::update();
+    if (rooms::doorCount) textures::update(eye.x-previousEye.x,eye.y-previousEye.y);
     pvr_poly_hdr_t *bound=rooms::doorCount ? textures::header(rooms::current) : &panelHeader;
     pvr_prim(bound,sizeof(*bound));
     dc::Camera camera(yaw,pitch);

@@ -2,11 +2,26 @@
 #include "../sys/dc_vq.h"
 #include <cassert>
 #include <cstdlib>
-namespace portal { constexpr unsigned maxRooms=16; }
+#include "../sys/dc_portal.h"
+#include <malloc.h>
+#include <thread>
+#include <semaphore.h>
+using semaphore_t=sem_t;
+using kthread_t=std::thread;
+int sem_init(sem_t *s,int n) { return sem_init(s,0,n); }
+int sem_signal(sem_t *s) { return sem_post(s); }
+kthread_t *thd_create(bool,void *(*fn)(void *),void *arg) {
+    return new std::thread(fn,arg);
+}
+void thd_join(kthread_t *t,void *) { t->join(); delete t; }
+portal::Point eye;
+sem_t gate;
 namespace rooms {
 struct View { unsigned room; };
 View views[16];
-unsigned viewCount,reads;
+unsigned viewCount,reads,doorCount;
+portal::Link links[2];
+portal::Door doors[2];
 }
 using pvr_ptr_t=void *;
 using pvr_poly_hdr_t=void *;
@@ -38,6 +53,7 @@ FILE *openPanel(const char *path,const char *) {
     unsigned id;
     assert(sscanf(path,"/cd/r%u.dt",&id)==1);
     ++opens[id];
+    if (id==8) sem_wait(&gate);
     if (id==6) return nullptr;
     FILE *f=tmpfile();
     assert(f);
@@ -52,10 +68,15 @@ FILE *openPanel(const char *path,const char *) {
 #include "../sys/dc_room_textures.inl"
 #undef fopen
 
-void tick(unsigned n) {
+void tick(unsigned n,float dx=0,float dy=0) {
     while (n--) {
         writes=0;
-        textures::update();
+        // Force deterministic frame boundaries without mocking the worker.
+        if (textures::job.phase==textures::Reading) {
+            sem_wait(&textures::complete);
+            sem_post(&textures::complete);
+        }
+        textures::update(dx,dy);
         assert(allocated==textures::used);
     }
 }
@@ -63,7 +84,7 @@ int main() {
     using namespace textures;
     rooms::viewCount=5;
     for (unsigned i=0;i<5;++i) rooms::views[i].room=i;
-    tick(5);
+    tick(6);
     assert(header(0)==&panelHeader);
     tick(1);
     assert(header(0)!=&panelHeader);
@@ -73,7 +94,7 @@ int main() {
     rooms::views[0].room=4;
     rooms::views[4].room=0;
     busy=true;
-    tick(1);
+    tick(2);
     assert(waits==1 && header(0)!=&panelHeader);
     busy=false;
     tick(30);
@@ -89,7 +110,42 @@ int main() {
     }
     rooms::views[0].room=0;
     tick(1);
-    assert(job.file);
+    assert(job.phase==Reading);
     textures::close();
-    assert(!allocated && !job.file);
+    assert(!allocated && !reader && job.phase==Idle);
+    tick(2);
+    assert(job.phase==Uploading);
+    textures::close();
+    assert(!allocated);
+
+    // Invisible portals can be prefetched while walking backwards.
+    rooms::doorCount=2;
+    rooms::links[0]={8,0};
+    rooms::links[1]={9,0};
+    rooms::doors[0]={-64,-5,5,-10,10,0};
+    rooms::doors[1]={-100,-5,5,-10,10,0};
+    assert(predict(-1,0)==8);
+    assert(predict(-1,1)==portal::maxRooms);
+    assert(predict(1,0)==portal::maxRooms);
+    rooms::doors[0].closed=1;
+    assert(predict(-1,0)==9);
+    eye.x=50;
+    assert(predict(-1,0)==portal::maxRooms);
+    eye.x=0;
+    rooms::doors[0].closed=0;
+    sem_init(&gate,0);
+    tick(7);
+    tick(1,-1);
+    assert(job.phase==Reading && job.id==8);
+    for (int i=0;i<20;++i) update(-1,0);
+    assert(header(0)!=&panelHeader && header(8)==&panelHeader);
+    sem_post(&gate);
+    tick(1,1); // Direction reversed during I/O. Drop the obsolete result.
+    assert(job.phase==Idle && allocated==23904);
+    sem_post(&gate);
+    tick(7,-1);
+    assert(header(8)!=&panelHeader && allocated==47808);
+    textures::close();
+    sem_destroy(&gate);
+    assert(!allocated);
 }

@@ -352,3 +352,40 @@ Maximum bei 20,642 ms. Die Begrenzung auf 4 KiB Upload pro Bild begrenzt
 die Dauer synchroner Dateizugriffe und der PVR-Wartezeit nicht. Die
 Messung gilt für den Viewer in Flycast mit Software-Rendering. Die
 Latenz eines echten GD-ROM-Laufwerks wurde nicht gemessen.
+
+### Asynchrones Laden und Vorhersage
+
+Ein KOS-Thread liest jeweils ein Raum-Panel und prüft das VQ-Format.
+Die Bewegung zum nächsten offenen Portal hat nach dem aktuellen Raum
+Vorrang. Der Renderer prüft nach dem Lesen erneut, ob die Textur noch
+gebraucht wird. Pro Bild lädt er bis zu 4 KiB in den VRAM. Die 96 KiB
+Cache-Budget bleiben unverändert. Im Hauptspeicher kommen 32 KiB
+Thread-Stack und ein temporäres Panel hinzu (23.904 Byte auf der
+Standardstrecke, bis zu 89.440 Byte bei 512×512 mit Mipmaps).
+
+Flycast, jeweils 645 Bilder auf derselben Route mit fünf 256×256-Panels
+und Mipmaps. Die beiden Zwischenvarianten dienen dem Vergleich.
+
+| Variante | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Synchron, bisheriger Stand | 59,78 | 18,607 | 35,295 |
+| Hintergrundthread mit Pausen nach 4 KiB | 59,79 | 17,326 | 35,303 |
+| Hintergrundthread mit 4 KiB Dateipuffer | 59,81 | 17,358 | 35,355 |
+| Hintergrundthread mit Standardpuffer, final | 59,82 | 17,154 | 32,596 |
+
+Der Wiederholungslauf mit Standardpuffer ergab dieselben Werte. Bis zum
+Ende der Route gab es sieben abgeschlossene Ladevorgänge und drei
+Verdrängungen. Das Maximum von 95.616 Byte blieb unverändert. Der
+Zähler `read_frames` erfasst jetzt auch Bilder mit ausstehendem
+Texturauftrag und ist daher mit den alten Lesezahlen nur bedingt
+vergleichbar. Bild 367 dauerte 32,596 ms. Geometriezugriffe und das
+Warten auf den PVR beim Freigeben bleiben synchron. Die Messung
+erlaubt keine Aussage zur tatsächlichen GD-ROM-Latenz.
+
+Im zweiten Test ersetzte ein 512×512-Panel ohne Mipmaps die Textur
+von Raum 4 (67.584 Byte). Bei allen sechs Vorhersagen war das Panel
+vor dem Betreten bereit, in der Reihenfolge 4, 1, 0, 4, 2, 0. Die
+elf Ladevorgänge und acht Verdrängungen ergaben 59,73 FPS, P95
+18,842 ms und maximal 37,083 ms. Der Spitzenbedarf des Raumcaches
+blieb bei 95.616 Byte. Die Befehle für beide Läufe stehen in
+`dc/viewer/README.md`.
