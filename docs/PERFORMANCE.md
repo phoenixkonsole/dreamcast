@@ -123,3 +123,27 @@ ein zusätzlicher Vorteil, daher bleibt die bisherige Reihenfolge erhalten.
    ```
 3. Die Auswertung erwartet genau eine vollständige Messreihe. Für den
    normalen Menüstart das Image ohne `bench.flag` erzeugen.
+
+## Wiederverwendung fertiger PowerVR-Eckpunkte
+
+Bei übereinstimmender Projektion, Position und RGB-Farbe kann ein
+Nachbardreieck zwei fertige Eckpunkte übernehmen. Das gilt nur, wenn beide
+Dreiecke vollständig im Sichtfeld liegen. Der zweite übernommene Eckpunkt
+verliert die Endmarkierung. Auch nach einer Übergabe bleiben die letzten drei
+Einträge im Puffer bis zur nächsten Überschreibung lesbar. Die Prüfsumme
+wird beim Übergeben des gesamten Puffers gebildet und umfasst beide Pfade.
+
+Vergleich des Modus `fast` mit dem vorherigen -O3-Build in Flycast,
+je 180 Messbilder pro Raum und Build.
+
+| Raum | Renderbefehle vorher ms | jetzt ms | Ersparnis | FPS jetzt | P95 jetzt ms |
+|---|---:|---:|---:|---:|---:|
+| Halle | 2,850 | 2,635 | 7,5 % | 59,95 | 16,699 |
+| Frachtbucht | 2,513 | 2,389 | 4,9 % | 59,75 | 16,698 |
+
+Die Bildrate steigt dabei nicht. Die Größe von `text` nimmt um 516 Byte
+zu, `data` und `bss` bleiben gleich. Die beiden Vertex-Prüfsummen bleiben
+1a9e427f und 69cb468f. Ein zusätzlicher Host-Vergleich mit e3085ce ergab
+für 600 Kameraansichten bytegleiche Ausgaben. Separate Tests mit 15, 16,
+17, 31, 32, 33 und 2.400 zusammenhängenden Dreiecken prüften den Übergang
+über die Puffergrenzen gegen die Einzelberechnung.
