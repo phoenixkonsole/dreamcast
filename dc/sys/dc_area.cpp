@@ -17,7 +17,7 @@ struct Point { float x,y,z; };
 struct Triangle { Point p[3]; uint32_t color; };
 static_assert(sizeof(Triangle)==40, "Unexpected SH-4 layout");
 // The opaque renderer uses only RGB. Store per-face metadata in the high byte.
-enum : uint32_t { UseYForU=1u<<24, UseYForV=1u<<25, Glow=1u<<26, Reuse=1u<<27 };
+enum : uint32_t { UseYForU=1u<<24, UseYForV=1u<<25, Glow=1u<<26, Reuse=1u<<27, SameRGB=1u<<28 };
 unsigned projection(const Point *p, unsigned color) {
     Point a={p[1].x-p[0].x,p[1].y-p[0].y,p[1].z-p[0].z};
     Point b={p[2].x-p[0].x,p[2].y-p[0].y,p[2].z-p[0].z};
@@ -33,7 +33,10 @@ void prepareFaces(Triangle *faces, unsigned size) {
         if (i && (faces[i-1].color&(UseYForU|UseYForV|Glow))==flags &&
             !memcmp(&faces[i-1].p[0],&face.p[0],sizeof(Point)) &&
             !memcmp(&faces[i-1].p[2],&face.p[1],sizeof(Point)))
+        {
             flags |= Reuse;
+            if (((faces[i-1].color^face.color)&0xffffffu)==0) flags |= SameRGB;
+        }
         face.color=(face.color&0xffffffu)|flags;
     }
 }
@@ -114,11 +117,18 @@ int clip(const Corner *src, int n, Corner *out, int plane) {
 
 // Sixteen triangles per store-queue transfer. The last batch may be partial.
 struct VertexBatch {
-    alignas(32) pvr_vertex_t vertices[48];
+    static constexpr unsigned capacity=48;
+    alignas(32) pvr_vertex_t vertices[capacity];
     unsigned used = 0;
 
     void flush() {
-        if (used) pvr_prim(vertices,used*sizeof(vertices[0]));
+        if (!used) return;
+        const unsigned bytes=used*sizeof(vertices[0]);
+        if (dcCheckVertices) {
+            const unsigned char *data=reinterpret_cast<const unsigned char *>(vertices);
+            for (unsigned i=0;i<bytes;++i) dcVertexHash=(dcVertexHash^data[i])*16777619u;
+        }
+        pvr_prim(vertices,bytes);
         used=0;
     }
 };
@@ -140,11 +150,7 @@ void emit(VertexBatch &batch, const Corner &v, unsigned color, bool end) {
         lit |= unsigned(capped) << shift;
     }
     vert.argb = lit;
-    if (dcCheckVertices) {
-        const unsigned char *bytes=reinterpret_cast<const unsigned char *>(&vert);
-        for (unsigned i=0;i<sizeof(vert);++i) dcVertexHash=(dcVertexHash^bytes[i])*16777619u;
-    }
-    if (batch.used==48) batch.flush();
+    if (batch.used==VertexBatch::capacity) batch.flush();
 }
 }
 
@@ -264,7 +270,8 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     Corner saved[2];
     unsigned savedMasks[2]={};
     unsigned submitted = 0;
-    for (unsigned i=0;i<count;++i) {
+    bool previousIntact=false;
+    for (unsigned i=0;i<count && submitted<3600;++i) {
         Corner buf[2][8];
         const Point *p=mesh[i].p;
         unsigned flags=dcReferenceGeometry ? projection(p,mesh[i].color) : mesh[i].color;
@@ -307,7 +314,21 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
         int n=3;
         unsigned planes=masks[0]|masks[1]|masks[2];
         unsigned shared=masks[0]&masks[1]&masks[2];
+        // Unclipped neighbours with equal RGB share two finished PVR vertices.
+        // A full batch was flushed but its last triangle is still in the array.
+        bool copyPair=previousIntact && (flags&SameRGB) && !planes;
+        previousIntact=!planes;
         if (shared) continue;
+        if (copyPair) {
+            unsigned last=(batch.used ? batch.used : VertexBatch::capacity)-3;
+            batch.vertices[batch.used]=batch.vertices[last];
+            batch.vertices[batch.used+1]=batch.vertices[last+2];
+            batch.vertices[batch.used+1].flags=PVR_CMD_VERTEX;
+            batch.used+=2;
+            emit(batch,buf[0][2],mesh[i].color,true);
+            ++submitted;
+            continue;
+        }
         int src=0;
         for (int k=0;k<5 && n>=3;++k) {
             if (!(planes & (1u<<k))) continue;
