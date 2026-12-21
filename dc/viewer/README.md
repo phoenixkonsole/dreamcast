@@ -209,19 +209,37 @@ uses one optional panel. Doors and the target retain the shared texture.
 The renderer reserves at most 96 KiB of requested VRAM for room panels,
 including the current upload. The common panel is separate. With the
 settings above four room panels fit at once. The cache favours the current
-room, then visible neighbours in portal traversal order. It retains spare
+room, then the next open portal along actual movement within 128 world
+units, then visible neighbours in portal traversal order. Walking
+backwards can request a panel outside the camera view. The cache keeps spare
 panels for backtracking and evicts the least recently used unprotected
 panel after waiting for the PVR to finish the previous render.
 
-One upload runs at a time, with up to four 1 KiB blocks per frame. The
-disc reads are synchronous. Until validation finishes the room uses the
-shared panel. A missing or corrupt file stays on that fallback until the
-area is reopened. Remove both route flags for manual navigation.
+A single KOS worker opens, reads and validates room panels. It stages
+one full panel in aligned system RAM
+(23,904 bytes here, up to 89,440 bytes for 512px with mipmaps). The
+default KOS thread stack adds 32 KiB. The render thread polls completion
+without waiting, checks the current priority again and uploads at most
+4 KiB per frame. Only the render thread accesses the PVR. The shared
+panel remains visible until the upload completes. Closing the area waits
+for outstanding file I/O and joins the worker. Geometry reads and the
+initial shared panel load are still synchronous. A missing or corrupt file
+uses the fallback until the area is reopened. Remove both route flags for manual navigation.
 
 Validate the automatic run from its serial log or run the host simulation.
 
 ```sh
 python3 scripts/check-fork.py --motion --cache /tmp/cache.log
-c++ -std=c++11 -O2 dc/tests/room_textures.cpp -o /tmp/room-textures
+c++ -std=c++11 -O2 -pthread dc/tests/room_textures.cpp -o /tmp/room-textures
 /tmp/room-textures
+```
+
+For a second run with more VRAM pressure, replace room 4 before
+repackaging. The log check requires at least one predicted room to have
+its panel resident before the player enters it.
+
+```sh
+python3 tools/d3dc/panel.py range/r04.dt --size 512
+# Rebuild the GDI, run the same automatic route and save its serial log.
+python3 scripts/check-fork.py --motion --mixed /tmp/mixed.log
 ```

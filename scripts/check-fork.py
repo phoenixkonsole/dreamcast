@@ -30,13 +30,26 @@ def check_motion(log):
     return stairs/100, jump/100, final/100
 
 
-def check_cache(log):
-    """Five 256x256 mipmapped panels share four slots on the fork disc."""
+def check_cache(log, mixed=False):
+    """The mixed test replaces panel 4 with a non-mipmapped 512px panel."""
+    sizes = [23904] * 5
+    if mixed:
+        sizes[4] = 67584
+    pending, hits = set(), set()
     resident, seen = set(), set()
     loads = evictions = peak = 0
     for line in log.splitlines():
         if "[viewer] branches complete" in line:
             break
+        request = re.search(r"\[stream\] prefetch room=(\d+)", line)
+        if request:
+            pending.add(int(request[1]))
+        entered = re.search(r"\[portal\] entered room (\d+)", line)
+        if entered:
+            room = int(entered[1])
+            if room in pending and room in resident:
+                hits.add(room)
+            pending.discard(room)
         if "[cache]" not in line:
             continue
         event = re.search(r"\[cache\] (ready|evict) room=(\d+) used=(\d+)(?: limit=(\d+))?", line)
@@ -45,7 +58,7 @@ def check_cache(log):
         action, room, used, limit = event.groups()
         room, used = int(room), int(used)
         if action == "ready":
-            if room in resident or limit != "98304":
+            if room >= len(sizes) or room in resident or limit != "98304":
                 raise ValueError(f"Invalid load {line}")
             loads += 1
             resident.add(room)
@@ -54,12 +67,15 @@ def check_cache(log):
             if room not in resident:
                 raise ValueError(f"Invalid eviction {line}")
             resident.remove(room)
+            pending.discard(room)
             evictions += 1
-        if used != len(resident) * 23904 or used > 98304:
+        if used != sum(sizes[i] for i in resident) or used > 98304:
             raise ValueError(f"Invalid VRAM accounting {line}")
         peak = max(peak, used)
     if seen != set(range(5)) or loads <= 5 or peak != 95616:
         raise ValueError("Expected five rooms, a full cache and a reload")
+    if mixed and not hits:
+        raise ValueError("No requested panel was resident before entry")
     return loads, evictions, peak
 
 
@@ -67,7 +83,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--motion", action="store_true", help="verify the stair and jump route")
-    parser.add_argument("--cache", action="store_true", help="verify the five-panel 256px cache test")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mixed", action="store_true", help="check 512px room 4 and prefetch before entry")
+    mode.add_argument("--cache", action="store_true", help="verify the five-panel 256px cache test")
     args = parser.parse_args()
     log = args.log.read_text(errors="replace")
     print("fps mean_ms p95_ms worst_ms")
@@ -75,6 +93,6 @@ if __name__ == "__main__":
     if args.motion:
         print("stairs jump landing")
         print("%.2f %.2f %.2f" % check_motion(log))
-    if args.cache:
+    if args.cache or args.mixed:
         print("loads evictions peak_bytes")
-        print(*check_cache(log))
+        print(*check_cache(log, args.mixed))
