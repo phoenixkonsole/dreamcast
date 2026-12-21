@@ -1,0 +1,88 @@
+// Exercise the real traversal without a controller, drive or PowerVR.
+#include "../sys/dc_portal.h"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <new>
+
+namespace test {
+using visibility::Point;
+struct Triangle { Point p[3]; uint32_t color; };
+Point eye;
+constexpr unsigned maxFaces=2400, groupSize=8;
+void prepareFaces(Triangle *,unsigned,visibility::Bounds *) {}
+bool initPanels() { return true; }
+FILE *fopen(const char *,const char *) {
+    FILE *f=tmpfile();
+    assert(f);
+    unsigned count=65;
+    fwrite("DCA1",1,4,f);
+    fwrite(&count,4,1,f);
+    Triangle faces[65]={};
+    fwrite(faces,sizeof(faces),1,f);
+    rewind(f);
+    return f;
+}
+#include "../sys/dc_stream.inl"
+
+void settle() {
+    for (unsigned frame=0;frame<24;++frame) {
+        rooms::traverse(1,0,1,0);
+        unsigned loaded=0;
+        for (auto &s:rooms::slots) if (s.faces) ++loaded;
+        assert(loaded<=portal::resident);
+    }
+}
+unsigned paths(unsigned room) {
+    unsigned n=0;
+    for (unsigned i=0;i<rooms::viewCount;++i) n+=rooms::views[i].room==room;
+    return n;
+}
+void run() {
+    using namespace rooms;
+    portal::Door d[]={{48,8,88,-48,48,0},{48,-88,-8,-48,48,0},
+                      {160,8,88,-48,48,0},{160,-88,-8,-48,48,0},
+                      {272,-80,80,-48,48,0}};
+    portal::Link e[]={{0,1},{0,2},{1,3},{2,3},{3,4}};
+    assert(portal::validGraph(e,d,5));
+    memcpy(links,e,sizeof(e));
+    memcpy(doors,d,sizeof(d));
+    doorCount=5;
+    assert(slot(0).begin(0));
+    assert(slot(0).step() && !slot(0).ready());
+    assert(slot(0).step() && slot(0).ready());
+    settle();
+    assert(paths(3)==2 && paths(4)==2);
+    assert(hidden(4,{{290,-1,-1},{300,1,1}}));
+    assert(!hidden(4,{{290,60,-1},{300,65,1}}));
+    doors[0].closed=1;
+    settle();
+    assert(!slot(1).faces && paths(3)==1 && paths(4)==1);
+    assert(hidden(4,{{290,60,-1},{300,65,1}}));
+    doors[1].closed=1;
+    settle();
+    assert(viewCount==1 && !slot(3).faces && !slot(4).faces);
+    doors[0].closed=0;
+    doors[2].closed=1;
+    settle();
+    assert(paths(1)==1 && !paths(3) && panel[2]);
+    doors[2].closed=0;
+    doors[2].y0=-88;
+    doors[2].y1=-8;
+    settle();
+    assert(!paths(3)); // No ray can cross both openings.
+    rooms::close();
+    doorCount=12;
+    for (unsigned i=0;i<doorCount;++i) {
+        links[i]={i,i+1};
+        doors[i]={float(48+112*i),-32,32,-48,48,0};
+    }
+    assert(slot(0).begin(0));
+    while (slot(0).file) assert(slot(0).step());
+    settle();
+    assert(viewCount==portal::resident && panel[portal::resident-1]);
+    rooms::close();
+}
+}
+int main() { test::run(); }

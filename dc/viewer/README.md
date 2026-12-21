@@ -42,7 +42,7 @@ order 1, 2, 3, 2, 1, 0 and finally `[viewer] walk complete`. Remove the flag
 for interactive use. The full engine also reads portal data on opening an
 area, but uses its normal controller path.
 
-### Input and limits
+### Linear maps (DCP1)
 
 Use `--proc file.proc` instead of `--test-corridor` for a compatible custom
 map. All rooms use one origin, set with `--origin X Y Z`. Place the origin
@@ -59,13 +59,56 @@ DCP1, a little-endian uint32 door count and one record per door
 `r00.bin` through `r15.bin` contain DCA1 meshes. Omit the portal file
 to use the original area viewer or the two-room delivery route.
 
-The starting room loads synchronously. Each immediate neighbour reads up
-to 64 triangles per frame when its opening is visible, or when approached
-backwards within 32 units. Disc reads are synchronous and may stall.
-Closed doors release the neighbour. A missing, incomplete or invalid room
-blocks traversal. Close and reopen the door to retry. The renderer tests
-groups against the opening and the camera frustum. It renders only one
-portal deep, so distant rooms through aligned openings are not drawn.
-The renderer retains at most three rooms, each up to 2,400 triangles and
-300 bounds, at most 309,600 bytes combined for meshes and bounds. All
-rooms share the existing 3,600 submitted triangle limit per frame.
+### Branching maps (DCP2)
+
+Generate a five-room scene with parallel green and orange passages,
+a shared junction and a final chamber.
+
+```sh
+python3 tools/d3dc/portals.py --test-fork fork
+sh-elf-objcopy -O binary -R .stack build/dc/viewer.elf fork/1ST_READ.BIN
+```
+
+From the spawn point, strafe left or right to line up with a passage
+before moving forward. Both doors start open. A toggles the nearest
+aligned opening. Include an empty `fork.flag` in the viewer disc root to
+replay both routes automatically. The expected entries are
+1, 3, 4, 3, 1, 0, 2, 3, 4, 3, 2, 0 followed by `[viewer] branches complete`.
+
+For custom input use `--graph --proc file.proc`. DCP2 has the same header
+layout as DCP1 with magic DCP2. Each door record starts with two additional
+little-endian uint32 room IDs. The source must be on the lower X side,
+the destination on the higher X side. Movement works in both directions.
+Door numbers follow the input portal order. Room zero is the start.
+Each room may have multiple disjoint rectangular openings on its entry
+and exit planes, separated by more than 16 units along X. Branches may
+rejoin. Arbitrarily rotated planes and cycles are unsupported.
+
+### Streaming and visibility budgets
+
+Both formats use the same breadth-first traversal. At each step the next
+opening is intersected with the projection of the previous visible window.
+Separate paths retain separate windows. A room is submitted once, with
+groups rejected only when hidden along every path or outside the frustum.
+Closed portals and unavailable rooms are covered with a panel.
+Visibility is conservative at group granularity and assumes actual wall
+geometry surrounding the openings.
+
+Up to 16 rooms, 32 links, 64 view records including the camera and six
+resident rooms are supported. That permits up to five successive openings
+when no branches compete for memory. Aligned nearby exits get priority
+for backwards movement. Each room allows 2,400 triangles and 300 bounds.
+The six-room limit allows up to 619,200 bytes for meshes and bounds, plus
+file buffers and controller state. All rooms share the existing limit of
+3,600 submitted triangles per frame. The first room loads synchronously.
+Other rooms read up to 64 triangles per room per frame, using synchronous
+disc reads that can stall. Close and reopen an unavailable door to retry.
+A room is freed when no path or nearby exit needs it.
+
+The host regression test exercises branching, occlusion, rejoining and
+the six-room limit without a disc image.
+
+```sh
+c++ -std=c++11 -O2 dc/tests/portal_graph.cpp -o /tmp/portal-graph
+/tmp/portal-graph
+```

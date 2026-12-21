@@ -21,13 +21,27 @@ int main() {
     FILE *walk=fopen("/cd/walk.flag","rb");
     const bool walkthrough=walk!=nullptr;
     if (walk) fclose(walk);
+    FILE *forkTest=fopen("/cd/fork.flag","rb");
+    const bool branches=forkTest!=nullptr;
+    if (forkTest) fclose(forkTest);
     unsigned previous=0;
     unsigned frames=0;
     for (;;) {
         maple_device_t *pad=maple_enum_type(0,MAPLE_FUNC_CONTROLLER);
         cont_state_t *state=pad ? static_cast<cont_state_t *>(maple_dev_status(pad)) : nullptr;
         unsigned buttons=state ? state->buttons : 0;
-        if (walkthrough) {
+        if (branches) {
+            state=nullptr;
+            buttons=0;
+            if (frames>=10 && frames<29) buttons=CONT_DPAD_LEFT;
+            if (frames==35 || frames==45) buttons=CONT_A;
+            if ((frames>=55 && frames<190) || (frames>=380 && frames<515))
+                buttons=CONT_DPAD_UP;
+            if ((frames>=190 && frames<325) || (frames>=515 && frames<650))
+                buttons=CONT_DPAD_DOWN;
+            if (frames>=330 && frames<368) buttons=CONT_DPAD_RIGHT;
+            if (frames==655) printf("[viewer] branches complete\n");
+        } else if (walkthrough) {
             state=nullptr;
             buttons=0;
             if (frames==10 || frames==20 || frames==30) buttons=CONT_A;
