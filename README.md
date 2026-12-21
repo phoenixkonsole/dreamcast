@@ -58,23 +58,36 @@ Lege `area.bin` und optional `area2.bin` im Stammverzeichnis des lokalen Disc-Im
 wähle den Schwierigkeitsgrad und bestätige mit A. Die Kamera blickt anfangs
 in Richtung +X. `--origin` gibt die Augenposition in Kartenkoordinaten an.
 
-| Eingabe | Freie Kamera |
-|---|---|
-| Steuerkreuz | Vorwärts, rückwärts, seitwärts |
-| Analogstick | Umsehen |
-| L / R | Absteigen / aufsteigen |
-| A | Zwischen den Bereichen wechseln und Kamera zurücksetzen |
-| Start | Kamera zurücksetzen |
-| B | Bereich freigeben und ins Menü zurückkehren |
+### Transportauftrag in den Testräumen
+
+Erzeuge beide Dateien mit dem aktuellen Konverter. Gehe geradeaus zur
+orangen Tür. Die Frachtbucht lädt automatisch. Gehe bis zur Mitte der
+orange markierten Fläche und drücke A, sobald „COLLECT CARGO“ erscheint.
+Gehe mit der Fracht durch den Eingang zurück und erreiche den Startpunkt.
+„DELIVERED“ bestätigt den Abschluss. Der Schwierigkeitsgrad beeinflusst
+diesen Testauftrag nicht.
+
+| Eingabe | Testräume | Eigene Karten im Viewer |
+|---|---|---|
+| Steuerkreuz | Laufen | Verschieben |
+| Analogstick | Umsehen | Umsehen |
+| L / R | – | Absteigen / aufsteigen |
+| A | Fracht aufnehmen | Bereich wechseln |
+| Start | Auftrag neu starten | Kamera zurücksetzen |
+| B | Zurück zum Menü | Zurück zum Menü |
+
+Die Kennungen `DCH1` und `DCB1` aktivieren die festen Kollisionsgrenzen
+für Wände, Stützen und Kisten der Testräume. Die Kamera bleibt dabei auf
+Augenhöhe. Bei eigenen Karten und älteren Dateien mit `DCA1` bleibt die
+freie Kamera aktiv. Beide Plätze müssen denselben Modus verwenden.
 
 Der Viewer projiziert eine prozedurale Metalltextur auf die Flächen
 (64 × 64 Pixel, RGB565, 8 KiB VRAM). Eine feste Lichtquelle und ein
 kameragebundenes Licht modulieren die Helligkeit an den Eckpunkten.
 Helle Markierungen leuchten unabhängig von der Entfernung.
-Die Vorschau enthält keine Originalmaterialien, Kollisionen, Spiellogik
-oder automatischen Portalübergänge.
+Für eigene Karten gibt es noch keine Kollisionen oder automatischen Übergänge.
 
-Beim manuellen Wechsel bleibt die bisherige Geometrie bis zur Prüfung
+Beim Wechsel bleibt die bisherige Geometrie bis zur Prüfung
 der neuen Datei erhalten. Beide Testbereiche zusammen benötigen kurzzeitig
 44.320 Bytes für Dreiecksdaten. Pro Bereich sind höchstens 2.400 Dreiecke
 (96.000 Bytes) zulässig.

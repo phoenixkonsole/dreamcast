@@ -1,5 +1,7 @@
 // One offline-converted portal area. Coordinates are relative to the camera spawn.
 #include "dc_area.h"
+#include "dc_route.h"
+#include <kos/timer.h>
 #include <dc/pvr.h>
 #include <dc/maple/controller.h>
 #include <cmath>
@@ -19,6 +21,9 @@ Point eye;
 float yaw, pitch;
 bool report;
 bool second;
+bool mission, cargo, won, missing;
+unsigned oldButtons;
+uint64_t lastTick;
 pvr_poly_hdr_t panelHeader;
 pvr_ptr_t panelTexture;
 
@@ -105,12 +110,15 @@ void DC_CloseArea() {
     count = 0;
 }
 
-static bool loadArea(bool next) {
+static bool loadArea(bool next, bool initial=false) {
     FILE *f = fopen(next ? "/cd/area2.bin" : "/cd/area.bin","rb");
     if (!f) return false;
     char tag[4];
     uint32_t size=0;
-    bool ok = fread(tag,1,4,f)==4 && !memcmp(tag,"DCA1",4)
+    bool tagged = fread(tag,1,4,f)==4;
+    bool testRoom = tagged && !memcmp(tag,next ? "DCB1" : "DCH1",4);
+    bool ok = tagged && (testRoom || !memcmp(tag,"DCA1",4))
+        && (initial || testRoom==mission)
         && fread(&size,4,1,f)==1 && size>0 && size<=2400;
     Triangle *candidate = ok ? new(std::nothrow) Triangle[size] : nullptr;
     ok = candidate && fread(candidate,sizeof(Triangle),size,f)==size && fgetc(f)==EOF;
@@ -127,6 +135,7 @@ static bool loadArea(bool next) {
     mesh=candidate;
     count=size;
     second=next;
+    mission=testRoom;
     eye = {};
     yaw = pitch = 0;
     report = true;
@@ -134,20 +143,77 @@ static bool loadArea(bool next) {
     return true;
 }
 
-bool DC_OpenArea() { return loadArea(false); }
+bool DC_OpenArea() {
+    cargo = won = missing = false;
+    oldButtons = CONT_A | CONT_START;
+    lastTick = timer_ms_gettime64();
+    return loadArea(false,true);
+}
+
+bool DC_IsRoute() { return mission; }
+
+const char *DC_RoutePrompt() {
+    if (missing) return "ROOM UNAVAILABLE    B  MENU";
+    if (won) return "DELIVERED    START  REPLAY    B  MENU";
+    if (!second) return cargo ? "RETURN TO THE START    B  MENU" : "REACH THE ORANGE DOOR    B  MENU";
+    if (cargo) return "CARGO SECURED    RETURN VIA ENTRY";
+    return route::action(true,false,eye.x,eye.y,true)==route::Collect ?
+        "A  COLLECT CARGO" : "REACH THE CENTER OF THE ORANGE PAD";
+}
 bool DC_SwitchArea() { return loadArea(!second); }
 bool DC_SecondArea() { return second; }
 
 void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) {
-    if (abs(stickX)>18) yaw -= stickX*0.00032f;
-    if (abs(stickY)>18) pitch = fmaxf(-1.45f,fminf(1.45f,pitch-stickY*0.00025f));
-    if (buttons & CONT_START) { eye = {}; yaw = pitch = 0; }
-    const float c = cosf(yaw), s = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
-    float forward = 2.0f*(!!(buttons&CONT_DPAD_UP)-!!(buttons&CONT_DPAD_DOWN));
-    float side = 2.0f*(!!(buttons&CONT_DPAD_RIGHT)-!!(buttons&CONT_DPAD_LEFT));
-    eye.x += forward*c + side*s;
-    eye.y += forward*s - side*c;
-    eye.z += (right-left)*0.008f;
+    unsigned hit=buttons & ~oldButtons;
+    oldButtons=buttons;
+    uint64_t now=timer_ms_gettime64();
+    float dt=fminf(0.08f,float(now-lastTick)*0.001f);
+    lastTick=now;
+    if (hit & CONT_START) {
+        if (!mission || !second || loadArea(false)) {
+            eye={};
+            yaw=pitch=0;
+            cargo=won=missing=false;
+        } else missing=true;
+    }
+    if (abs(stickX)>18) yaw -= stickX*dt*0.0192f;
+    if (abs(stickY)>18) pitch = fmaxf(-1.45f,fminf(1.45f,pitch-stickY*dt*0.015f));
+    float c=cosf(yaw), s=sinf(yaw);
+    float forward=!!(buttons&CONT_DPAD_UP)-!!(buttons&CONT_DPAD_DOWN);
+    float side=!!(buttons&CONT_DPAD_RIGHT)-!!(buttons&CONT_DPAD_LEFT);
+    float speed=dt*(forward && side ? 106.066f : 150.0f);
+    float dx=speed*(forward*c + side*s), dy=speed*(forward*s - side*c);
+    if (!mission) {
+        eye.x+=dx;
+        eye.y+=dy;
+        eye.z+=(right-left)*dt*0.48f;
+    } else if (!won) {
+        route::move(second,eye.x,eye.y,dx,dy);
+        auto action=route::action(second,cargo,eye.x,eye.y,hit&CONT_A);
+        if (action==route::EnterBay || action==route::EnterHall) {
+            if (!missing || (hit&CONT_A)) {
+                float heading=yaw, lateral=eye.y;
+                missing=!loadArea(!second);
+                if (!missing) {
+                    yaw=heading;
+                    eye.x=second ? -60 : 570;
+                    eye.y=lateral;
+                    printf("[DC] route entered %s\n",second ? "bay" : "hall");
+                }
+            }
+        } else {
+            missing=false;
+            if (action==route::Collect) {
+                cargo=true;
+                printf("[DC] cargo collected\n");
+            } else if (action==route::Finish) {
+                won=true;
+                printf("[DC] delivery complete\n");
+            }
+        }
+    }
+    c=cosf(yaw); s=sinf(yaw);
+    const float cp=cosf(pitch), sp=sinf(pitch);
     pvr_prim(&panelHeader,sizeof(panelHeader));
     unsigned submitted = 0;
     for (unsigned i=0;i<count;++i) {

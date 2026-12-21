@@ -114,5 +114,10 @@ if __name__ == "__main__":
     parser.add_argument("--origin", nargs=3, type=float, default=(0,0,0))
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    args.output.write_bytes(encode(args.proc.read_bytes() if args.proc else test_hall(args.test_bay),
-                                   args.area, args.origin))
+    blob = encode(args.proc.read_bytes() if args.proc else test_hall(args.test_bay),
+                  args.area, args.origin)
+    if not args.proc:
+        if any(args.origin):
+            parser.error("The test route requires the default origin")
+        blob[:4] = b"DCB1" if args.test_bay else b"DCH1"
+    args.output.write_bytes(blob)

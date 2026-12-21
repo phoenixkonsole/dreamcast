@@ -4,3 +4,5 @@ void DC_CloseArea();
 void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right);
 bool DC_SwitchArea();
 bool DC_SecondArea();
+bool DC_IsRoute();
+const char *DC_RoutePrompt();

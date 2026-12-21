@@ -199,7 +199,7 @@ void pcInput(unsigned buttons) {
         if (hit & CONT_DPAD_UP) skill = (skill+2)%3;
         if (hit & CONT_DPAD_DOWN) skill = (skill+1)%3;
         if (hit & CONT_A) { switchFailed=false; DC_SetSkill(skill); page = DC_OpenArea() ? Area : Unavailable; }
-    } else if (page == Area && (hit & CONT_A)) {
+    } else if (page == Area && !DC_IsRoute() && (hit & CONT_A)) {
         switchFailed = !DC_SwitchArea();
     } else if (page == Options) {
         if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) setting ^= 1;
@@ -291,7 +291,7 @@ void DC_MenuFrame() {
             state ? state->joyy : 0, state ? state->ltrig : 0, state ? state->rtrig : 0);
         pvr_prim(&header,sizeof(header));
         rect(10,443,620,28,0xff101924);
-        text(20,450,2,switchFailed ? "AREA UNAVAILABLE    B  MENU" :
+        text(20,450,2,DC_IsRoute() ? DC_RoutePrompt() : switchFailed ? "AREA UNAVAILABLE    B  MENU" :
              DC_SecondArea() ? "02    A  HALL    START  RESET    B  MENU" :
                                "01    A  BAY     START  RESET    B  MENU",white);
         pvr_list_finish();
