@@ -35,10 +35,10 @@ Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
 
 ## Speicher (Blocker für die erste Karte)
 
-Nach dem Start sind 6,3 MB Heap belegt (vorher 8,7 MB), frei sind ~3 MB.
-In Flycast lädt `demo_mars_city1` Render-Welt und `.map` (7,9 MB belegt) und
-scheitert dann an der Kollision: Die Engine-Strukturen der Welt brauchen
-5,5 MB, allein das Kantenfeld fordert am Stück 1,76 MB an.
+Der Heap reicht in Flycast bis 16 MB und fasst ~8,5 MB. Nach dem Start sind
+6,3 MB belegt (vorher 8,7 MB). `demo_mars_city1` lädt Render-Welt und `.map`
+(dann 7,9 MB belegt) und scheitert an der Kollision, die 4,3 MB braucht.
+Danach kämen noch KI-Daten (1,2 MB), Entities und Modelle.
 Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 
 - [x] Grundbedarf nach dem Start 8,7 → 6,3 MB (Flycast)
@@ -57,10 +57,17 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Laden 217 → 130 ms (Host), Ergebnis identisch zum Text
 - [x] `idDict`-Hashes kleiner (32 statt 128 Buckets, Kartenentities 16 statt 64):
   `.map` 1,5 → 1,1 MB
-- 🔴 Kompakte Kollisionsstrukturen in der Engine (5,5 MB → ~2 MB für
-  `mars_city1`): Kanten 36 B, Vertices 24 B und Polygone 60 B tragen
-  Zwischenstände der Trace-Berechnung, die nur für wenige Elemente gleichzeitig
-  gebraucht werden
+- [x] Kompakte Kollisionsstrukturen, Stufe 1 (`mars_city1` 5,55 → 4,34 MB,
+  `mc_underground` 12,5 → 9,6 MB): Vertices 24 → 12 B, Kanten 36 → 20 B.
+  Die Zwischenstände der Trace-Berechnung (`checkcount`, `side`, `sideSet`)
+  liegen in einer Tabelle nur für die Elemente des laufenden Traces (`CM_S`),
+  Kanten nutzen 16-Bit-Vertexnummern. Geprüft mit `DC_TRACETEST`: 300.000
+  Abfragen auf allen Demo-Karten bitgleich zu den Originalstrukturen
+  (SSE-Host-Build mit `DC_CM_ORIGINAL`), ~4 % langsamer
+- 🔴 Kompakte Kollisionsstrukturen, Stufe 2: Polygone (1,56 MB für
+  `mars_city1`, 60 B + Kantenliste) mit gemeinsamer Ebenentabelle und
+  16-Bit-Bounds, Brushes (0,56 MB) ebenso, Knotenverweise (0,45 MB) als Felder
+- [x] Skript-Globals 290 → 192 KB (Originalwert; die Demo braucht 147 KB)
 - 🔴 Segmente begrenzen auch Entities, Animationen und Modelle.
   `convert.py segments` zeigt: Die Inline-Modelle (Türen, Mover) aller
   Entities belegen 0,5 / 1,1 / 2,4 MB und stecken in jedem Segment.

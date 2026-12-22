@@ -326,12 +326,19 @@ void idCollisionModelManagerLocal::ParseVertices( idLexer *src, cm_model_t *mode
 	src->ExpectTokenString( "{" );
 	model->numVertices = src->ParseInt();
 	model->maxVertices = model->numVertices;
+#ifdef CM_COMPACT
+	if ( model->numVertices > CM_MAX_VERTICES ) {
+		src->Error( "collision model %s has more than %d vertices", model->name.c_str(), CM_MAX_VERTICES );
+	}
+#endif
 	model->vertices = (cm_vertex_t *) Mem_Alloc( model->maxVertices * sizeof( cm_vertex_t ) );
 	for ( i = 0; i < model->numVertices; i++ ) {
 		src->Parse1DMatrix( 3, model->vertices[i].p.ToFloatPtr() );
+#ifndef CM_COMPACT
 		model->vertices[i].side = 0;
 		model->vertices[i].sideSet = 0;
 		model->vertices[i].checkcount = 0;
+#endif
 	}
 	src->ExpectTokenString( "}" );
 }
@@ -353,12 +360,16 @@ void idCollisionModelManagerLocal::ParseEdges( idLexer *src, cm_model_t *model )
 		model->edges[i].vertexNum[0] = src->ParseInt();
 		model->edges[i].vertexNum[1] = src->ParseInt();
 		src->ExpectTokenString( ")" );
+#ifndef CM_COMPACT
 		model->edges[i].side = 0;
 		model->edges[i].sideSet = 0;
+#endif
 		model->edges[i].internal = src->ParseInt();
 		model->edges[i].numUsers = src->ParseInt();
 		model->edges[i].normal = vec3_origin;
+#ifndef CM_COMPACT
 		model->edges[i].checkcount = 0;
+#endif
 		model->numInternalEdges += model->edges[i].internal;
 	}
 	src->ExpectTokenString( "}" );

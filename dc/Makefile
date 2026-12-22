@@ -43,7 +43,7 @@ ENGINE_CSRC := \
 DC_SRC := $(wildcard sys/*.cpp)
 
 # host analysis build (make analysis): engine plus the portable platform files
-ANA_BUILD := ../build/analysis
+ANA_BUILD ?= ../build/analysis
 ANA_SRC   := sys/dc_sys.cpp sys/dc_threads.cpp sys/dc_net.cpp tests/host_analysis.cpp
 
 IDLIB_OBJ  := $(patsubst $(ENGINE)/%.cpp,$(BUILD)/%.o,$(IDLIB_SRC))
@@ -101,7 +101,7 @@ ANA_OBJ := $(patsubst $(ENGINE)/%.cpp,$(ANA_BUILD)/%.o,$(IDLIB_SRC) $(ENGINE_SRC
            $(patsubst $(ENGINE)/%.c,$(ANA_BUILD)/%.o,$(ENGINE_CSRC)) \
            $(patsubst %.cpp,$(ANA_BUILD)/dc/%.o,$(ANA_SRC))
 ANA_FLAGS = -m32 -O1 -g -MMD -MP -fno-strict-aliasing -Wno-deprecated-declarations \
-            -D_arch_dreamcast -DDC_HOST_ANALYSIS $(D3_INC) $(D3_DEFS)
+            -D_arch_dreamcast -DDC_HOST_ANALYSIS $(D3_INC) $(D3_DEFS) $(ANA_EXTRA)
 
 .PHONY: analysis
 analysis: $(ANA_BUILD)/doom3-analysis

@@ -200,6 +200,13 @@ FLYCAST=... scripts/test-flycast.sh --map out/test-map/disc.gdi
 `convert.py engine` schreibt außerdem die Kollision jeder Karte binär
 (`.dcm`); die Engine nimmt sie statt der `.cm`, wenn die Geometrie-CRC passt.
 
+Der Analyse-Build prüft die Kollision gegen die Originalstrukturen:
+`DC_TRACETEST=<n>` führt nach jedem Kartenstart n zufällige Abfragen aus und
+gibt eine Prüfsumme aus. Zum Vergleich einen zweiten Build mit
+`make -C dc analysis ANA_BUILD=../build/analysis-orig ANA_EXTRA=-DDC_CM_ORIGINAL`
+bauen; bitgleiche Summen gibt es nur mit SSE-Arithmetik
+(`ANA_EXTRA="-msse2 -mfpmath=sse -U__SSE__ -U__SSE2__ -U__MMX__"` für beide).
+
 `convert.py scripts` kompiliert die Spielskripte mit dem Analyse-Build
 auf dem PC und schreibt `script/doom_main.script.dcbin`. Die Engine lädt das
 fertige Programm in 0,8 s, statt 21 s zu kompilieren. Haben sich Spielcode oder

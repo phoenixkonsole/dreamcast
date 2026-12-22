@@ -47,7 +47,13 @@ class idSaveGame;
 class idRestoreGame;
 
 #define MAX_STRING_LEN		128
+#ifdef ID_DREAMCAST_PORT
+// the original value: the demo needs 147,320 bytes (all map scripts are
+// part of doom_main.script)
+#define MAX_GLOBALS			196608
+#else
 #define MAX_GLOBALS			296608			// in bytes - DG: increased this for better support of mods that use the vanilla game dll
+#endif
 #define MAX_STRINGS			1024
 #define MAX_FUNCS			3072
 #define MAX_STATEMENTS		81920			// statement_t - 18 bytes last I checked

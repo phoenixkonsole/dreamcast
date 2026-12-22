@@ -62,7 +62,8 @@ Emulator (Flycast) prüfen lässt.
     Skript-VM, kleinerer Partikelpuffer); `.map` lädt jetzt in Flycast
   - [ ] Grundbedarf weiter senken (Ziel ≤ 6 MB)
   - [x] Binäres Kollisionsformat `.dcm` mit Streaming-Loader (Text 7,4 MB entfällt)
-  - [ ] Kompakte Kollisionsstrukturen in der Engine (5,5 → ~2 MB)
+  - [x] Kompakte Kollisionsstrukturen, Stufe 1 (5,55 → 4,34 MB, Traces bitgleich)
+  - [ ] Kompakte Kollisionsstrukturen, Stufe 2 (Polygone, Brushes, Knoten)
   - [ ] Segmente begrenzen auch Entities, Animationen und Modelle
 
 ## M2 – Erste Bilder

@@ -1960,6 +1960,9 @@ bool idProgram::CompileText( const char *source, const char *text, bool console 
 		CompileStats();
 	}
 
+#ifdef DC_HOST_ANALYSIS
+	gameLocal.Printf( "[DC] script %s: %d functions, %d bytes of globals\n", source, functions.Num(), numVariables );
+#endif
 	return true;
 }
 

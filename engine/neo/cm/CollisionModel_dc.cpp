@@ -44,6 +44,147 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #ifdef ID_DREAMCAST_PORT
 
+/*
+===============================================================================
+
+	Per-trace state of vertices and edges (see cm_scratch_t)
+
+===============================================================================
+*/
+
+#ifdef CM_COMPACT
+idCMScratch cm_scratch;
+static const int cm_noCount = 0;
+
+idCMScratch::idCMScratch( void ) {
+	memset( buckets, 0, sizeof( buckets ) );
+	memset( blocks, 0, sizeof( blocks ) );
+	numBlocks = 0;
+	used = 0;
+	epoch = 1;
+	count = &cm_noCount;
+	lastCount = -1;
+}
+
+idCMScratch::~idCMScratch( void ) {
+	Free();
+}
+
+void idCMScratch::Free( void ) {
+	for ( int i = 0; i < numBlocks; i++ ) {
+		Mem_Free( blocks[i] );
+		blocks[i] = NULL;
+	}
+	numBlocks = 0;
+	used = 0;
+	epoch++;
+}
+
+cm_scratch_t &idCMScratch::Add( const void *key, int h, int checkCount ) {
+	if ( used == numBlocks * BLOCK ) {
+		if ( numBlocks == MAX_BLOCKS ) {
+			common->FatalError( "idCMScratch: more than %d vertices and edges in one trace", MAX_BLOCKS * BLOCK );
+		}
+		blocks[numBlocks++] = ( cm_scratch_t * )Mem_Alloc( BLOCK * sizeof( cm_scratch_t ) );
+	}
+	int index = used++;
+	cm_scratch_t &e = blocks[index / BLOCK][index % BLOCK];
+	bucket_t &b = buckets[h];
+	e.key = key;
+	e.next = b.epoch == epoch ? b.head : -1;
+	e.checkcount = checkCount - 1;
+	e.side = 0;
+	e.sideSet = 0;
+	b.epoch = epoch;
+	b.head = index;
+	return e;
+}
+#endif
+
+#ifdef DC_HOST_ANALYSIS
+/*
+================
+CM_TraceTest
+
+DC_TRACETEST=<n>: n random translations, rotations and contents tests with
+point, box and octahedron trace models against the world model. The
+checksum must not change between the original (DC_CM_ORIGINAL) and the
+compact structures.
+================
+*/
+#include <stdlib.h>
+
+static void CM_HashFloat( unsigned int &h, float f ) {
+	unsigned int u;
+	memcpy( &u, &f, 4 );
+	h = ( h ^ u ) * 16777619u;
+}
+
+void CM_TraceTest( idCollisionModelManager *cm ) {
+	const char *env = getenv( "DC_TRACETEST" );
+	if ( !env ) {
+		return;
+	}
+	int n = atoi( env );
+	idBounds world;
+	cm->GetModelBounds( 0, world );
+	idRandom rnd( 12345 );
+	idTraceModel box( idBounds( idVec3( -16, -16, 0 ), idVec3( 16, 16, 72 ) ) );
+	idTraceModel oct;
+	oct.SetupOctahedron( idBounds( idVec3( -12, -12, -12 ), idVec3( 12, 12, 12 ) ) );
+	const idTraceModel *trms[3] = { NULL, &box, &oct };
+	unsigned int h = 2166136261u;
+	int hits = 0, contents = 0;
+	int start = Sys_Milliseconds();
+	FILE *dump = getenv( "DC_TRACEDUMP" ) ? fopen( getenv( "DC_TRACEDUMP" ), "w" ) : NULL;
+	for ( int i = 0; i < n; i++ ) {
+		idVec3 a, b;
+		for ( int k = 0; k < 3; k++ ) {
+			a[k] = world[0][k] + rnd.RandomFloat() * ( world[1][k] - world[0][k] );
+			b[k] = a[k] + rnd.CRandomFloat() * 512.0f;
+		}
+		const idTraceModel *trm = trms[i % 3];
+		idMat3 axis = idAngles( 0, rnd.RandomFloat() * 360.0f, 0 ).ToMat3();
+		trace_t tr;
+		memset( &tr, 0, sizeof( tr ) );
+		cm->Translation( &tr, a, b, trm, axis, CONTENTS_SOLID | CONTENTS_PLAYERCLIP, 0, vec3_origin, mat3_identity );
+		CM_HashFloat( h, tr.fraction );
+		for ( int k = 0; k < 3; k++ ) {
+			CM_HashFloat( h, tr.endpos[k] );
+			CM_HashFloat( h, tr.fraction < 1.0f ? tr.c.normal[k] : 0.0f );
+		}
+		hits += tr.fraction < 1.0f;
+		if ( dump ) {
+			fprintf( dump, "T%d f=%.9g n=%.9g %.9g %.9g d=%.9g e=%.9g %.9g %.9g\n", i, tr.fraction,
+				tr.c.normal[0], tr.c.normal[1], tr.c.normal[2], tr.c.dist, tr.endpos[0], tr.endpos[1], tr.endpos[2] );
+		}
+		if ( trm ) {
+			idRotation rot( a, idVec3( 0, 0, 1 ), rnd.CRandomFloat() * 90.0f );
+			memset( &tr, 0, sizeof( tr ) );
+			cm->Rotation( &tr, a, rot, trm, axis, CONTENTS_SOLID | CONTENTS_PLAYERCLIP, 0, vec3_origin, mat3_identity );
+			CM_HashFloat( h, tr.fraction );
+			hits += tr.fraction < 1.0f;
+			for ( int k = 0; k < 3; k++ ) {
+				CM_HashFloat( h, tr.fraction < 1.0f ? tr.c.normal[k] : 0.0f );
+				CM_HashFloat( h, tr.endAxis[0][k] );
+			}
+		}
+		if ( dump ) {
+			fprintf( dump, "%d %08x f=%.9g n=%.9g %.9g %.9g e=%.9g %.9g %.9g\n", i, h, tr.fraction,
+				tr.c.normal[0], tr.c.normal[1], tr.c.normal[2], tr.endpos[0], tr.endpos[1], tr.endpos[2] );
+		}
+		int c = cm->Contents( a, trm, axis, -1, 0, vec3_origin, mat3_identity );
+		contents += c != 0;
+		h = ( h ^ ( unsigned int )c ) * 16777619u;
+	}
+	if ( dump ) {
+		fclose( dump );
+	}
+	common->Printf( "[DC] tracetest: %d traces, %d hits, %d in contents, checksum %08x, %d ms\n",
+		n, hits, contents, h, Sys_Milliseconds() - start );
+}
+#endif
+
 #define DCM_FILE_EXT		"dcm"
 #define DCM_VERSION			1
 
@@ -165,13 +306,15 @@ bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *nam
 		model->name = nameIndex < numStrings ? strings[nameIndex].c_str() : "";
 
 		model->numVertices = model->maxVertices = r.Int();
+#ifdef CM_COMPACT
+		if ( model->numVertices > CM_MAX_VERTICES ) {
+			common->Error( "%s: model %s has more than %d vertices", fileName.c_str(), model->name.c_str(), CM_MAX_VERTICES );
+		}
+#endif
 		model->vertices = ( cm_vertex_t * )Mem_Alloc( model->maxVertices * sizeof( cm_vertex_t ) );
 		for ( int i = 0; i < model->numVertices; i++ ) {
 			cm_vertex_t &v = model->vertices[i];
 			r.Vec( v.p.ToFloatPtr(), 3 );
-			v.checkcount = 0;
-			v.side = 0;
-			v.sideSet = 0;
 		}
 
 		model->numEdges = model->maxEdges = r.Int();
@@ -182,10 +325,7 @@ bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *nam
 			e.vertexNum[1] = r.Int();
 			e.internal = r.Short();
 			e.numUsers = r.Short();
-			e.side = 0;
-			e.sideSet = 0;
 			e.normal = vec3_origin;
-			e.checkcount = 0;
 			model->numInternalEdges += e.internal;
 		}
 
