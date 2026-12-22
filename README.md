@@ -230,8 +230,10 @@ davon: `make-test-disc.sh --overlay out/engine …`.
 `convert.py render` schreibt, was der Renderer (`dc/sys/dc_world.cpp`) zeichnet:
 pro Karte `<karte>.dcw` mit der Geometrie aller Areas und dem gebackenen
 Licht, dazu `dcworld/` mit Figuren, Materialtabelle und allen Texturen in
-einer Datei. Ohne diese Dateien bleibt nach dem Laden das Menü stehen. Noch
-nicht gezeichnet werden GUI-Flächen, Himmel und Partikel, siehe
+einer Datei. Ohne diese Dateien bleibt nach dem Laden das Menü stehen.
+`convert.py textures` wandelt auch Schriften und GUI-Bilder um und behält beim
+nächsten Lauf, was schon fertig ist. Noch nicht gezeichnet werden Himmel und
+Partikel, siehe
 [TODO](docs/TODO.md).
 
 Der Test gibt die Heap-Marken `[DC] map: …` aus. Test-Discs enthalten einen
@@ -241,6 +243,22 @@ Verzeichnissuche öffnet; ohne ihn läuft alles über KOS, nur langsamer.
 `make -C dc PROFILE=1 BUILD=../build/prof ../build/prof/doom3.elf` baut mit
 Stichproben des Programmzählers; `dc/tools/profile.py ELF LOG VON BIS`
 summiert sie nach Funktionen.
+
+### Steuerung
+
+| Taste | Funktion |
+|---|---|
+| Stick | Umsehen |
+| Y / A / X / B | vor / zurück / links / rechts; Y zweimal: rennen |
+| R | Schießen, Bildschirme bedienen (dort auch A) |
+| L | Springen |
+| Steuerkreuz | hoch: Taschenlampe, runter: ducken, links: nachladen, rechts: nächste Waffe |
+| L + Steuerkreuz | hoch: PDA, runter: Zoom, links: vorige Waffe, rechts: Fäuste |
+| Start | Pausenmenü, Zwischensequenz überspringen |
+
+Die Belegung sind gewöhnliche Engine-Bindungen (`bind JOY_DPAD_UP "_impulse11"`)
+und lässt sich in `dc_startup.cfg` ändern. In Flycast liegen die Tasten auf der
+Tastatur: X/C/S/D = A/B/X/Y, Enter = Start, Pfeile, I/J/K/L = Stick, F/V = L/R.
 
 ### Analyse-Build für Speicherprofile
 

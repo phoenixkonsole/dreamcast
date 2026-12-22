@@ -105,8 +105,16 @@ def draw_passes(mat, textures: dict):
     return base, glow
 
 
+def image_hash(name: str) -> int:
+    """Independent of the spelling of image programs: no blanks, no .tga"""
+    return path_hash(name.lower().replace(".tga", "").replace(" ", "").replace("\t", ""))
+
+
 def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[dict, int]:
     """textures.dcp: all .dt files used, each on a 32 byte boundary.
+    images.dct: "DCI1", count, then sorted by hash the uint32 hash of each
+    image name (see image_hash) and its uint32 offset, for the GUIs, whose
+    materials the engine evaluates itself.
     materials.dct: "DCM1", count, then sorted by hash 16 bytes each:
     uint32 hash, uint32 offset and uint32 glow offset (0: none) in
     textures.dcp, uint8 mode, flags, glow mode, glow flags.
@@ -133,7 +141,15 @@ def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[
                 continue
             entries.append((path_hash(name), name, place(base), place(glow), base[1], base[2],
                             glow[1] if glow else 0, glow[2] if glow else 0))
+        images = sorted((image_hash(i["source"]), place((n,))) for n, i in textures.items()
+                        if i["kind"] in ("gui", "font", "diffuse"))
         size = f.tell()
+    if len({i[0] for i in images}) != len(images):
+        raise ValueError("two images with the same hash")
+    with open(os.path.join(out, "images.dct"), "wb") as f:
+        f.write(b"DCI1" + struct.pack("<I", len(images)))
+        for i in images:
+            f.write(struct.pack("<II", *i))
     entries.sort()
     if len({e[0] for e in entries}) != len(entries):
         raise ValueError("two materials with the same hash")

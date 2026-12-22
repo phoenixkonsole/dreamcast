@@ -60,6 +60,7 @@ class Material:
     stages: list[Stage] = field(default_factory=list)
     is_light: bool = False
     unsupported: set[str] = field(default_factory=set)
+    gui: str = ""             # guisurf: "entity", "entity2", "entity3" or a .gui file
 
     def map_of(self, kind: str) -> ImageExpr | None:
         for s in self.stages:
@@ -172,7 +173,9 @@ def _parse_material_body(name: str, body: list[Token], source: str) -> Material:
             # keyword + argument(s) we do not need; consume one token
             # (deform/decalinfo may take more, harmless to skip later tokens)
             if not ts.eof() and ts.peek() not in ("{", "}"):
-                ts.next()
+                arg = ts.next()
+                if low == "guisurf":
+                    m.gui = str(arg).lower()
             if low in ("deform", "guisurf"):
                 m.unsupported.add(low)
     for s in m.stages:

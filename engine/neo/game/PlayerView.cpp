@@ -708,6 +708,10 @@ void idPlayerView::RenderPlayerView( idUserInterface *hud ) {
 	if ( g_skipViewEffects.GetBool() ) {
 		SingleView( hud, view );
 	} else {
+#ifdef ID_DREAMCAST_PORT
+		// the other views draw into a texture first
+		SingleView( hud, view );
+#else
 		if ( player->GetInfluenceMaterial() || player->GetInfluenceEntity() ) {
 			InfluenceVision( hud, view );
 		} else if ( gameLocal.time < dvFinishTime ) {
@@ -717,6 +721,7 @@ void idPlayerView::RenderPlayerView( idUserInterface *hud ) {
 		} else {
 			SingleView( hud, view );
 		}
+#endif
 		ScreenFade();
 	}
 

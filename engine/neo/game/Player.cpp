@@ -6028,6 +6028,26 @@ void idPlayer::Move( void ) {
 	BecomeActive( TH_PHYSICS );
 	RunPhysics();
 
+#ifdef ID_DREAMCAST_PORT
+	if ( physicsObj.GetMovementType() == PM_NORMAL ) {
+		// Only the collision of one map segment is loaded: stop at its edge
+		// instead of falling out of the world.
+		static idVec3 lastGood;
+		static int lastGoodTime = -1000;
+		trace_t down;
+		const idVec3 org = physicsObj.GetOrigin();
+		gameLocal.clip.TracePoint( down, org + idVec3( 0, 0, 8 ), org - idVec3( 0, 0, 4096 ), MASK_PLAYERSOLID, this );
+		if ( down.fraction < 1.0f ) {
+			lastGood = org;
+			lastGoodTime = gameLocal.time;
+		} else if ( gameLocal.time >= lastGoodTime && gameLocal.time - lastGoodTime < 100 ) {
+			physicsObj.SetOrigin( lastGood );
+			physicsObj.SetLinearVelocity( vec3_origin );
+			lastGoodTime = gameLocal.time;
+		}
+	}
+#endif
+
 	// update our last valid AAS location for the AI
 	SetAASLocation();
 

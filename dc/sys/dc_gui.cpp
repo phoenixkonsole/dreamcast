@@ -5,6 +5,7 @@
 #include "framework/File.h"
 #include "idlib/LangDict.h"
 #include "framework/CVarSystem.h"
+#include "framework/Session_local.h"
 #include "dc_gui.h"
 #include <dc/pvr.h>
 #include <cstdio>
@@ -12,6 +13,30 @@
 
 void DC_SetSkill(int skill) {
     cvarSystem->SetCVarInteger("g_skill", skill);
+}
+
+void DC_Command(const char *text) {
+    cmdSystem->BufferCommandText(CMD_EXEC_APPEND, text);
+}
+
+bool DC_StartGame() {
+    static const char *maps[] = {"game/mars_city1", "game/demo_mars_city1"};
+    for (int i = 0; i < 2; ++i) {
+        if (fileSystem->ReadFile(va("maps/%s.dcw", maps[i]), NULL, NULL) > 0) {
+            DC_Command(va("map %s\n", maps[i]));
+            return true;
+        }
+    }
+    return false;
+}
+
+void DC_RestartMap() {
+    DC_Command(va("map %s\n", sessLocal.mapSpawnData.serverInfo.GetString("si_map")));
+}
+
+bool DC_ToggleInvertLook(bool toggle) {
+    if (toggle) cvarSystem->SetCVarBool("joy_invertLook", !cvarSystem->GetCVarBool("joy_invertLook"));
+    return cvarSystem->GetCVarBool("joy_invertLook");
 }
 
 bool DC_ReadLayout(MenuItem *items, int count) {

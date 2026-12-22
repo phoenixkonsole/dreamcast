@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 
 from . import images, pvr
-from .materials import Material, parse_materials
+from .materials import ImageExpr, Material, parse_materials
 from .vfs import GameVFS
 
 CATEGORIES = {
@@ -96,7 +96,8 @@ def _convert_one(args):
     except images.MissingImage as ex:
         return out, "missing", str(ex)
     try:
-        info = pvr.encode(img, os.path.join(outdir, "textures", out), kind, policy)
+        path = os.path.join(outdir, "textures", out)
+        info = pvr.encode_font(img, path) if kind == "font" else pvr.encode(img, path, kind, policy)
     except Exception as ex:  # keep going, report at the end
         return out, "failed", str(ex)
     info["kind"] = kind
@@ -107,7 +108,9 @@ def _convert_one(args):
 def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
                      only: str | None = None, limit: int | None = None,
                      log=print, jobs_n: int | None = None) -> dict:
-    """Convert every image referenced by a material."""
+    """Convert every image referenced by a material, and the fonts and all
+    images of the GUIs, which the engine uses by file name. Images converted
+    before with the same settings are kept."""
     mats = load_materials(vfs)
     jobs: dict[str, tuple] = {}
     builtin: set[str] = set()
@@ -127,9 +130,27 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
             if m.is_light or m.name.lower().startswith("lights/"):
                 kind = "light"
             jobs.setdefault(_out_name(st.image), (st.image, kind))
+    for e in [*vfs.files("guis/", ".tga"), *vfs.files("ui/", ".tga"), *vfs.files("fonts/", ".tga")]:
+        expr = ImageExpr(None, os.path.splitext(e.name)[0])
+        if not only or expr.name.lower().startswith(only.lower()):
+            jobs.setdefault(_out_name(expr), (expr, "font" if expr.name.lower().startswith("fonts/") else "gui"))
     manifest: dict = {"textures": {}, "missing": [], "failed": {},
                       "builtin": sorted(builtin)}
+    manifest["policy"] = repr(policy)
     totals = defaultdict(int)
+    try:
+        with open(os.path.join(outdir, "textures_manifest.json")) as f:
+            old = json.load(f)
+        old = old["textures"] if old.get("policy", manifest["policy"]) == manifest["policy"] else {}
+    except (OSError, ValueError):
+        old = {}
+    for out, (expr, kind) in list(jobs.items()):
+        info = old.get(out)
+        if info and info["kind"] == kind and info["source"] == str(expr) and \
+                os.path.exists(os.path.join(outdir, "textures", out)):
+            manifest["textures"][out] = info
+            totals[kind] += info["bytes"]
+            del jobs[out]
     work = [(out, expr, kind, outdir, policy)
             for out, (expr, kind) in sorted(jobs.items())][:limit]
     with ProcessPoolExecutor(max_workers=jobs_n or os.cpu_count(),

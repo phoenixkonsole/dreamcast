@@ -6,7 +6,8 @@ void DC_WorldInit();
 // A map runs and there is something to draw.
 bool DC_WorldActive();
 // Draws one frame of the running map. The PVR must be initialized.
-void DC_WorldFrame();
+// overlay: draws opaque 2D shapes in front of the world, NULL: nothing
+void DC_WorldFrame( void (*overlay)() );
 // Frees all video memory of the world. No frame may be in flight.
 void DC_WorldRelease();
 

@@ -681,6 +681,12 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 #ifndef	ID_DEDICATED
 	renderView_t	copy;
 
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_drawScene ) {
+		dc_drawScene( renderView );
+		return;
+	}
+#endif
 	if ( !glConfig.isInitialized ) {
 		return;
 	}

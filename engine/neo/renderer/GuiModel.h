@@ -67,6 +67,12 @@ private:
 	void	EmitSurface( guiModelSurface_t *surf, float modelMatrix[16], float modelViewMatrix[16], bool depthHack );
 
 	guiModelSurface_t		*surf;
+#ifdef ID_DREAMCAST_PORT
+	float					dcColor[4];
+
+	void	DC_DrawPic( const idDrawVert *verts, const glIndex_t *indexes, int numIndexes, const idMaterial *material,
+						bool clip, float min_x, float min_y, float max_x, float max_y );
+#endif
 
 	idList<guiModelSurface_t>	surfaces;
 	idList<glIndex_t>		indexes;
