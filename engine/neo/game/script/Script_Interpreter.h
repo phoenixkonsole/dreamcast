@@ -37,6 +37,15 @@ class idThread;
 
 #define MAX_STACK_DEPTH	64
 #define LOCALSTACK_SIZE 	(6144 * 2)
+#ifdef ID_DREAMCAST_PORT
+// Dreamcast: every thread (three per actor for the animation states) kept
+// 12 KB; all demo maps need at most 1.3 KB. The stack starts small and
+// grows up to LOCALSTACK_SIZE.
+#define DC_LOCALSTACK_START	1536
+#define DC_STACK_ROOM( n, msg )	if ( localstackUsed + ( n ) > localstackSize ) { GrowLocalStack( localstackUsed + ( n ), msg ); }
+#else
+#define DC_STACK_ROOM( n, msg )	if ( localstackUsed + ( n ) > LOCALSTACK_SIZE ) { Error( msg ); }
+#endif
 
 typedef struct prstack_s {
 	int					s;
@@ -50,7 +59,14 @@ private:
 	int					callStackDepth;
 	int					maxStackDepth;
 
+#ifdef ID_DREAMCAST_PORT
+	byte *				localstack;
+	int					localstackSize;
+	byte *				localstackOld;		// kept until the next growth: pointers into it may be in use
+	void				GrowLocalStack( int need, const char *msg );
+#else
 	byte				localstack[ LOCALSTACK_SIZE ];
+#endif
 	int					localstackUsed;
 	int					localstackBase;
 	int					maxLocalstackUsed;
@@ -88,6 +104,9 @@ public:
 	bool				debug;
 
 						idInterpreter();
+#ifdef ID_DREAMCAST_PORT
+						~idInterpreter();
+#endif
 
 	// save games
 	void				Save( idSaveGame *savefile ) const;				// archives object for save game file
@@ -143,9 +162,7 @@ idInterpreter::Push
 ====================
 */
 ID_INLINE void idInterpreter::Push( intptr_t value ) {
-	if ( localstackUsed + sizeof( intptr_t ) > LOCALSTACK_SIZE ) {
-		Error( "Push: locals stack overflow\n" );
-	}
+	DC_STACK_ROOM( ( int )sizeof( intptr_t ), "Push: locals stack overflow\n" );
 	// DG: fix for 64bit Big Endian machines
 	//*( intptr_t * )&localstack[ localstackUsed ]	= value;
 	int val = value;
@@ -175,9 +192,7 @@ idInterpreter::PushVector
 ====================
 */
 ID_INLINE void idInterpreter::PushVector( const idVec3 &vector ) {
-	if ( localstackUsed + E_EVENT_SIZEOF_VEC > LOCALSTACK_SIZE ) {
-		Error( "Push: locals stack overflow\n" );
-	}
+	DC_STACK_ROOM( E_EVENT_SIZEOF_VEC, "Push: locals stack overflow\n" );
 	*( idVec3 * )&localstack[ localstackUsed ] = vector;
 	localstackUsed += E_EVENT_SIZEOF_VEC;
 }
@@ -188,9 +203,7 @@ idInterpreter::PushString
 ====================
 */
 ID_INLINE void idInterpreter::PushString( const char *string ) {
-	if ( localstackUsed + MAX_STRING_LEN > LOCALSTACK_SIZE ) {
-		Error( "PushString: locals stack overflow\n" );
-	}
+	DC_STACK_ROOM( MAX_STRING_LEN, "PushString: locals stack overflow\n" );
 	idStr::Copynz( ( char * )&localstack[ localstackUsed ], string, MAX_STRING_LEN );
 	localstackUsed += MAX_STRING_LEN;
 }

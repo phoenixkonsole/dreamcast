@@ -1724,6 +1724,12 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	}
 #ifdef ID_DREAMCAST_PORT
 	DC_HeapStats( "map: 10 game frames run" );
+#ifdef DC_HOST_ANALYSIS
+	{
+		extern int dc_maxLocalStack, dc_maxLocals, dc_maxDepth;
+		common->Printf( "[DC] script stack high water %d bytes, largest locals %d, depth %d\n", dc_maxLocalStack, dc_maxLocals, dc_maxDepth );
+	}
+#endif
 #endif
 
 	int	msec = Sys_Milliseconds() - start;

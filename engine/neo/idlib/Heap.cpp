@@ -1066,10 +1066,18 @@ void Mem_UpdateFreeStats( int size ) {
 Mem_Alloc
 ==================
 */
+#ifdef DC_HOST_ANALYSIS
+// live allocations through Mem_*: what a heap pays per block on the Dreamcast
+int dc_liveAllocs, dc_liveAllocs16;
+#endif
+
 void *Mem_Alloc( const int size ) {
 	if ( !size ) {
 		return NULL;
 	}
+#ifdef DC_HOST_ANALYSIS
+	dc_liveAllocs++;
+#endif
 	if ( !mem_heap ) {
 #ifdef CRASH_ON_STATIC_ALLOCATION
 		*((int*)0x0) = 1;
@@ -1090,6 +1098,9 @@ void Mem_Free( void *ptr ) {
 	if ( !ptr ) {
 		return;
 	}
+#ifdef DC_HOST_ANALYSIS
+	dc_liveAllocs--;
+#endif
 	if ( !mem_heap ) {
 #ifdef CRASH_ON_STATIC_ALLOCATION
 		*((int*)0x0) = 1;
@@ -1110,6 +1121,9 @@ void *Mem_Alloc16( const int size ) {
 	if ( !size ) {
 		return NULL;
 	}
+#ifdef DC_HOST_ANALYSIS
+	dc_liveAllocs16++;
+#endif
 	if ( !mem_heap ) {
 #ifdef CRASH_ON_STATIC_ALLOCATION
 		*((int*)0x0) = 1;
@@ -1131,6 +1145,9 @@ void Mem_Free16( void *ptr ) {
 	if ( !ptr ) {
 		return;
 	}
+#ifdef DC_HOST_ANALYSIS
+	dc_liveAllocs16--;
+#endif
 	if ( !mem_heap ) {
 #ifdef CRASH_ON_STATIC_ALLOCATION
 		*((int*)0x0) = 1;

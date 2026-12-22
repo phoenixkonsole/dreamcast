@@ -27,6 +27,9 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#ifdef DC_HOST_ANALYSIS
+#include <malloc.h>
+#endif
 #include "idlib/LangDict.h"
 #include "idlib/Timer.h"
 #include "framework/async/NetworkSystem.h"
@@ -3353,11 +3356,21 @@ void idGameLocal::SpawnMapEntities( void ) {
 				}
 			}
 #endif
+#ifdef DC_HOST_ANALYSIS
+			extern int dc_liveAllocs, dc_liveAllocs16;
+			struct mallinfo2 mi0 = mallinfo2();
+			int a0 = dc_liveAllocs, b0 = dc_liveAllocs16;
+#endif
 			// precache any media specified in the map entity
 			CacheDictionaryMedia( &args );
 
 			SpawnEntityDef( args );
 			num++;
+#ifdef DC_HOST_ANALYSIS
+			struct mallinfo2 mi1 = mallinfo2();
+			if ( getenv( "DC_MEMLOG" ) ) Printf( "[DC] entity %s %s: %d bytes, %d allocs, %d aligned allocs\n", args.GetString( "classname" ), args.GetString( "name" ),
+				( int )( mi1.uordblks - mi0.uordblks ), dc_liveAllocs - a0, dc_liveAllocs16 - b0 );
+#endif
 		} else {
 			inhibit++;
 		}

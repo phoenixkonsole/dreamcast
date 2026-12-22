@@ -654,6 +654,30 @@ void R_ReferenceStaticTriSurfIndexes( srfTriangles_t *tri, const srfTriangles_t 
 	tri->indexes = reference->indexes;
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+=================
+R_DC_DropLoadData
+
+Dreamcast: silIndexes only serve the stencil shadow volumes, which need
+the silhouette edges the port does not build, and the normal smoothing
+during load. Free them once a surface is set up, and give pool blocks that
+became empty back to the heap; a large mesh gets a block of its own, which
+the pool would otherwise keep for good (0.5 MB on demo_mars_city1).
+=================
+*/
+static void R_DC_DropLoadData( srfTriangles_t *tri ) {
+	if ( tri->silIndexes != NULL && tri->silEdges == NULL ) {
+		triSilIndexAllocator.Free( tri->silIndexes );
+		tri->silIndexes = NULL;
+	}
+	triSilIndexAllocator.FreeEmptyBaseBlocks();
+	triVertexAllocator.FreeEmptyBaseBlocks();
+	triIndexAllocator.FreeEmptyBaseBlocks();
+	triPlaneAllocator.FreeEmptyBaseBlocks();
+}
+#endif
+
 /*
 =================
 R_FreeStaticTriSurfSilIndexes
@@ -2201,6 +2225,9 @@ void R_CleanupTriangles( srfTriangles_t *tri, bool createNormals, bool identifyS
 	} else {
 		R_DeriveTangents( tri );
 	}
+#ifdef ID_DREAMCAST_PORT
+	R_DC_DropLoadData( tri );
+#endif
 }
 
 /*
@@ -2285,6 +2312,14 @@ deformInfo_t *R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numI
 	if ( tri.facePlanes ) {
 		triPlaneAllocator.Free( tri.facePlanes );
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	tri.verts = NULL;
+	tri.indexes = NULL;
+	tri.silIndexes = deform->silIndexes;
+	R_DC_DropLoadData( &tri );
+	deform->silIndexes = tri.silIndexes;
+#endif
 
 	return deform;
 }
