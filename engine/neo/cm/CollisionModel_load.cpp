@@ -182,6 +182,9 @@ void idCollisionModelManagerLocal::Clear( void ) {
 	mapFileTime = 0;
 	loaded = 0;
 	checkCount = 0;
+#ifdef CM_COMPACT
+	cm_scratch.Bind( &checkCount );
+#endif
 	maxModels = 0;
 	numModels = 0;
 	models = NULL;
@@ -817,7 +820,7 @@ cmHandle_t idCollisionModelManagerLocal::SetupTrmModel( const idTraceModel &trm,
 	trmVert = trm.verts;
 	for ( i = 0; i < trm.numVerts; i++, vertex++, trmVert++ ) {
 		vertex->p = *trmVert;
-		vertex->sideSet = 0;
+		CM_S(vertex).sideSet = 0;
 	}
 	// edges
 	model->numEdges = trm.numEdges;
@@ -828,7 +831,7 @@ cmHandle_t idCollisionModelManagerLocal::SetupTrmModel( const idTraceModel &trm,
 		edge->vertexNum[1] = trmEdge->v[1];
 		edge->normal = trmEdge->normal;
 		edge->internal = false;
-		edge->sideSet = 0;
+		CM_S(edge).sideSet = 0;
 	}
 	// polygons
 	model->numPolygons = trm.numPolys;
@@ -2408,6 +2411,11 @@ int idCollisionModelManagerLocal::GetVertex( cm_model_t *model, const idVec3 &v,
 
 	if ( model->numVertices >= model->maxVertices ) {
 		cm_vertex_t *oldVertices;
+#ifdef CM_COMPACT
+		if ( model->numVertices >= CM_MAX_VERTICES ) {
+			common->Error( "collision model %s has more than %d vertices", model->name.c_str(), CM_MAX_VERTICES );
+		}
+#endif
 
 		// resize vertex array
 		model->maxVertices = (float) model->maxVertices * 1.5f + 1;
@@ -2419,7 +2427,9 @@ int idCollisionModelManagerLocal::GetVertex( cm_model_t *model, const idVec3 &v,
 		cm_vertexHash->ResizeIndex( model->maxVertices );
 	}
 	model->vertices[model->numVertices].p = vert;
+#ifndef CM_COMPACT
 	model->vertices[model->numVertices].checkcount = 0;
+#endif
 	*vertexNum = model->numVertices;
 	// add vertice to hash
 	cm_vertexHash->Add( hashKey, model->numVertices );
@@ -2435,7 +2445,8 @@ idCollisionModelManagerLocal::GetEdge
 */
 int idCollisionModelManagerLocal::GetEdge( cm_model_t *model, const idVec3 &v1, const idVec3 &v2, int *edgeNum, int v1num ) {
 	int v2num, hashKey, e;
-	int found, *vertexNum;
+	int found;
+	cmVertexIndex_t *vertexNum;
 
 	// the first edge is a dummy
 	if ( model->numEdges == 0 ) {
@@ -2503,7 +2514,9 @@ int idCollisionModelManagerLocal::GetEdge( cm_model_t *model, const idVec3 &v1, 
 	model->edges[model->numEdges].vertexNum[0] = v1num;
 	model->edges[model->numEdges].vertexNum[1] = v2num;
 	model->edges[model->numEdges].internal = false;
+#ifndef CM_COMPACT
 	model->edges[model->numEdges].checkcount = 0;
+#endif
 	model->edges[model->numEdges].numUsers = 1; // used by one polygon atm
 	model->edges[model->numEdges].normal.Zero();
 	//
@@ -2970,7 +2983,8 @@ idCollisionModelManagerLocal::OptimizeArrays
 ==================
 */
 void idCollisionModelManagerLocal::OptimizeArrays( cm_model_t *model ) {
-	int i, newNumVertices, newNumEdges, *v;
+	int i, newNumVertices, newNumEdges;
+	cmVertexIndex_t *v;
 	int *remap;
 	cm_edge_t *oldEdges;
 	cm_vertex_t *oldVertices;
@@ -3495,6 +3509,10 @@ void idCollisionModelManagerLocal::LoadMap( const idMapFile *mapFile ) {
 
 	// shutdown the hash
 	ShutdownHash();
+#ifdef DC_HOST_ANALYSIS
+	extern void CM_TraceTest( idCollisionModelManager *cm );
+	CM_TraceTest( this );
+#endif
 }
 
 /*

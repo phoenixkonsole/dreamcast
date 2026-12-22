@@ -79,6 +79,95 @@ Collision model
 ===============================================================================
 */
 
+// DC_CM_ORIGINAL: original structures, for comparing traces (analysis build)
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_CM_ORIGINAL )
+#define CM_COMPACT
+#endif
+
+#ifdef CM_COMPACT
+/*
+	Dreamcast port: vertices and edges hold only geometry (12 and 24 instead
+	of 24 and 36 bytes, 1.2 MB less for demo_mars_city1). The per-trace state
+	(checkcount, side, sideSet) of the few vertices and edges a trace touches
+	lives in cm_scratch; CM_S( v ) returns it. A vertex or edge that has no
+	entry yet looks like one not touched in this trace: checkcount differs
+	from checkCount, side and sideSet are zero.
+*/
+typedef struct cm_vertex_s {
+	idVec3					p;					// vertex point
+} cm_vertex_t;
+
+// at most 65,536 vertices per model (the demo's largest: 54,044)
+typedef unsigned short		cmVertexIndex_t;
+#define CM_MAX_VERTICES		0x10000
+
+typedef struct cm_edge_s {
+	cmVertexIndex_t			vertexNum[2];		// start and end point of edge
+	unsigned short			internal;			// a trace model can never collide with internal edges
+	unsigned short			numUsers;			// number of polygons using this edge
+	idVec3					normal;				// edge normal
+} cm_edge_t;
+
+typedef struct cm_scratch_s {
+	const void *			key;				// vertex or edge
+	int						next;				// next entry in the hash chain
+	int						checkcount;			// for multi-check avoidance
+	unsigned int			side;				// see the original cm_vertex_t / cm_edge_t
+	unsigned int			sideSet;
+} cm_scratch_t;
+
+class idCMScratch {
+public:
+							idCMScratch( void );
+							~idCMScratch( void );
+	cm_scratch_t &			Get( const void *key );
+	void					Bind( const int *checkCount ) { count = checkCount; lastCount = *count - 1; }
+	void					Free( void );
+	int						Allocated( void ) const { return numBlocks * BLOCK * sizeof( cm_scratch_t ); }
+
+private:
+	enum { HASH = 2048, BLOCK = 512, MAX_BLOCKS = 256 };
+	struct bucket_t { int epoch; int head; };
+	cm_scratch_t &			Add( const void *key, int h, int checkCount );
+	bucket_t				buckets[HASH];
+	cm_scratch_t *			blocks[MAX_BLOCKS];
+	int						numBlocks;
+	int						used;				// entries in this epoch
+	int						epoch;
+	int						lastCount;			// checkCount of this epoch
+	const int *				count;				// the manager's checkCount
+};
+
+extern idCMScratch			cm_scratch;
+
+ID_INLINE cm_scratch_t &idCMScratch::Get( const void *key ) {
+	const int checkCount = *count;
+	if ( checkCount != lastCount ) {
+		// new trace: everything from the previous one is stale
+		lastCount = checkCount;
+		epoch++;
+		used = 0;
+	}
+	int h = ( ( unsigned int )( size_t )key >> 2 ) * 2654435761u >> 21;
+	bucket_t &b = buckets[h & ( HASH - 1 )];
+	if ( b.epoch == epoch ) {
+		for ( int i = b.head; i >= 0; ) {
+			cm_scratch_t &e = blocks[i / BLOCK][i % BLOCK];
+			if ( e.key == key ) {
+				return e;
+			}
+			i = e.next;
+		}
+	}
+	return Add( key, h & ( HASH - 1 ), checkCount );
+}
+
+#define CM_S( x )			( cm_scratch.Get( CM_ScratchKey( x ) ) )
+ID_INLINE const void *CM_ScratchKey( const cm_vertex_t *v ) { return v; }
+ID_INLINE const void *CM_ScratchKey( const cm_edge_t *e ) { return e; }
+
+#else
+
 typedef struct cm_vertex_s {
 	idVec3					p;					// vertex point
 	int						checkcount;			// for multi-check avoidance
@@ -95,6 +184,11 @@ typedef struct cm_edge_s {
 	int						vertexNum[2];		// start and end point of edge
 	idVec3					normal;				// edge normal
 } cm_edge_t;
+
+#define CM_S( x )			( *( x ) )
+typedef int					cmVertexIndex_t;
+
+#endif
 
 typedef struct cm_polygonBlock_s {
 	int						bytesRemaining;
