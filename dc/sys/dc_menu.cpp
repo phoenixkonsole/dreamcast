@@ -31,7 +31,15 @@ const unsigned char font[][5] = {
     {63,64,64,64,63},{31,32,64,32,31},{127,32,24,32,127},{99,20,8,20,99},
     {3,4,120,4,3},{97,81,73,69,67},{62,81,73,69,62},{0,66,127,64,0},
     {98,81,73,73,70},{34,65,73,73,54},{24,20,18,127,16},{39,69,69,69,57},
-    {60,74,73,73,48},{1,113,9,5,3},{54,73,73,73,54},{6,73,73,41,30}
+    {60,74,73,73,48},{1,113,9,5,3},{54,73,73,73,54},{6,73,73,41,30},
+    // a to z
+    {32,84,84,84,120},{127,72,68,68,56},{56,68,68,68,32},{56,68,68,72,127},
+    {56,84,84,84,24},{8,126,9,1,2},{12,82,82,82,62},{127,8,4,4,120},
+    {0,68,125,64,0},{32,64,68,61,0},{127,16,40,68,0},{0,65,127,64,0},
+    {124,4,24,4,120},{124,8,4,4,120},{56,68,68,68,56},{124,20,20,20,8},
+    {8,20,20,24,124},{124,8,4,4,8},{72,84,84,84,32},{4,63,68,64,32},
+    {60,64,64,32,124},{28,32,64,32,28},{60,64,48,64,60},{68,40,16,40,68},
+    {12,80,80,80,60},{68,100,84,76,68}
 };
 const unsigned white = 0xfff3f0e5, muted = 0xff94a6b0;
 unsigned accent() { return amber ? 0xffffb938 : 0xffff5031; }
@@ -49,11 +57,13 @@ void rect(int x, int y, int w, int h, unsigned color, float z = 2) {
 }
 
 float textZ = 3;
+const char credit[] = "Dreamcast Port by Pascal Papara";
 
 void text(int x, int y, int scale, const char *s, unsigned color) {
     for (; *s; ++s, x += 6 * scale) {
         int i = *s >= 'A' && *s <= 'Z' ? *s - 'A' :
-                *s >= '0' && *s <= '9' ? *s - '0' + 26 : -1;
+                *s >= '0' && *s <= '9' ? *s - '0' + 26 :
+                *s >= 'a' && *s <= 'z' ? *s - 'a' + 36 : -1;
         if (i < 0) continue;
         for (int col = 0; col < 5; ++col) {
             for (int row = 0; row < 7;) {
@@ -110,7 +120,7 @@ void input(unsigned buttons) {
 void row(int index, int active, const char *label) {
     int y = 201+index*51;
     if (index == active) {
-        rect(48,y,260,42,0xff29343c,2.2f);
+        rect(48,y,fmaxf(260,strlen(label)*18+36),42,0xff29343c,2.2f);
         rect(48,y,5,42,accent(),2.5f);
     }
     text(68,y+11,3,label,index == active ? white : muted);
@@ -207,10 +217,12 @@ void pcInput(unsigned buttons) {
     } else if (page == Area && !DC_IsRoute() && (hit & CONT_A)) {
         switchFailed = !DC_SwitchArea();
     } else if (page == Options) {
-        if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) setting ^= 1;
+        if (hit & CONT_DPAD_UP) setting = (setting+2)%3;
+        if (hit & CONT_DPAD_DOWN) setting = (setting+1)%3;
         if (hit & CONT_A) {
-            if (setting) paused = !paused;
-            else amber = !amber;
+            if (setting == 0) amber = !amber;
+            else if (setting == 1) DC_ToggleKeyboardMouse(true);
+            else DC_MouseSpeed(true);
         }
     } else if (page == Exit && (hit & CONT_A)) {
         arch_exit();
@@ -233,6 +245,7 @@ void pcDraw() {
     }
     if (page == Home) {
         text(24,22,1,"D PAD  MOVE     A  SELECT",muted);
+        text((640-int(sizeof(credit)-1)*12)/2,382,2,credit,white);
     } else {
         rect(30,125,580,230,0xff101924);
         rect(30,125,580,3,focus,2.5f);
@@ -241,10 +254,14 @@ void pcDraw() {
             for (int i=0;i<3;++i) row(i,skill,items[6+i].label);
         } else if (page == Options) {
             row(0,setting,amber ? "COLOR  AMBER" : "COLOR  BLUE");
-            row(1,setting,paused ? "ROTATION OFF" : "ROTATION ON");
+            row(1,setting,DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF");
+            char speed[24];
+            sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(false));
+            row(2,setting,speed);
         } else if (page == Credits) {
-            text(55,215,2,"ID SOFTWARE     DHEWM3",white);
-            text(55,248,2,"DREAMCAST PORT     KALLISTIOS",muted);
+            text(55,205,2,credit,white);
+            text(55,238,2,"ID SOFTWARE     DHEWM3",muted);
+            text(55,271,2,"KALLISTIOS",muted);
         } else if (page == Exit) text(55,218,2,"A  CONFIRM EXIT",white);
         else text(55,218,2,selected==0 ? "AREA FILE MISSING OR INVALID" :
             selected==1 ? "NO SAVED GAMES" : "SINGLE PLAYER BUILD",white);
@@ -260,25 +277,29 @@ void pcDraw() {
 // Pause menu in front of the running map
 namespace {
 int pauseItem;
-bool pauseControls;
+int pauseControls;     // 1 controller, 2 keyboard and mouse
+const int pauseItems = 7;
 
 void pauseInput(unsigned buttons) {
     unsigned hit = buttons & ~previous;
     previous = buttons;
     if (pauseControls) {
-        if (hit & (CONT_A|CONT_B|CONT_START)) pauseControls = false;
+        if (hit & (CONT_B|CONT_START)) pauseControls = 0;
+        else if (hit & CONT_A) pauseControls = (pauseControls+1)%3;
         return;
     }
-    if (hit & CONT_DPAD_UP) pauseItem = (pauseItem+4)%5;
-    if (hit & CONT_DPAD_DOWN) pauseItem = (pauseItem+1)%5;
+    if (hit & CONT_DPAD_UP) pauseItem = (pauseItem+pauseItems-1)%pauseItems;
+    if (hit & CONT_DPAD_DOWN) pauseItem = (pauseItem+1)%pauseItems;
     if (hit & (CONT_B|CONT_START)) dc_paused = false;
     else if (hit & CONT_A) {
-        if (pauseItem == 1) pauseControls = true;
+        if (pauseItem == 1) pauseControls = 1;
         else if (pauseItem == 2) DC_ToggleInvertLook(true);
+        else if (pauseItem == 3) DC_ToggleKeyboardMouse(true);
+        else if (pauseItem == 4) DC_MouseSpeed(true);
         else {
             dc_paused = false;
-            if (pauseItem == 3) DC_RestartMap();
-            if (pauseItem == 4) DC_Command("disconnect\n");
+            if (pauseItem == 5) DC_RestartMap();
+            if (pauseItem == 6) DC_Command("disconnect\n");
         }
     }
 }
@@ -295,14 +316,22 @@ void pauseDraw() {
             "UP          FLASHLIGHT", "DOWN        CROUCH", "LEFT        RELOAD", "RIGHT       NEXT WEAPON",
             "L   UP      PDA", "L   DOWN    ZOOM", "L   LEFT    LAST WEAPON", "L   RIGHT   FISTS"
         };
-        for (unsigned i=0; i<sizeof(lines)/sizeof(lines[0]); ++i) text(168,108+int(i)*21,2,lines[i],white);
+        static const char *keys[] = {
+            "MOUSE       LOOK", "W A S D     MOVE", "SHIFT       RUN", "LEFT        FIRE  USE", "RIGHT       JUMP",
+            "WHEEL       WEAPON", "MIDDLE  Z   ZOOM", "SPACE       JUMP", "C           CROUCH",
+            "F           FLASHLIGHT", "R           RELOAD", "TAB         PDA", "0 TO 9      WEAPONS"
+        };
+        for (int i=0; i<13; ++i) text(168,108+i*21,2,(pauseControls == 1 ? lines : keys)[i],white);
     } else {
+        char speed[24];
+        sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(false));
         const char *labels[] = {"CONTINUE", "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
+            DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF", speed,
             "RESTART MAP", "MAIN MENU"};
         text(170,108,3,"PAUSE",0xff9eddf8);
-        for (int i=0; i<5; ++i) {
-            if (i == pauseItem) rect(160,152+i*44,320,34,0xff345a71,front);
-            text(176,162+i*44,2,labels[i],i == pauseItem ? white : muted);
+        for (int i=0; i<pauseItems; ++i) {
+            if (i == pauseItem) rect(160,144+i*34,320,30,0xff345a71,front);
+            text(176,152+i*34,2,labels[i],i == pauseItem ? white : muted);
         }
     }
     textZ = 3;
@@ -330,8 +359,16 @@ void DC_MenuFrame() {
         ctx.gen.culling = PVR_CULLING_NONE;
         pvr_poly_compile(&header,&ctx);
         pvr_set_bg_color(0.035f,0.055f,0.075f);
-        pc = DC_ReadLayout(items,9)
-            && stars.load("guis/assets/mainmenu/stars.tga",256,256,false)
+        if (!DC_ReadLayout(items,9)) {
+            // another menu script than expected: own positions, English texts
+            static const char *labels[] = {"NEW GAME","LOAD GAME","MULTIPLAYER","OPTIONS","CREDITS","EXIT",
+                                           "RECRUIT","MARINE","VETERAN"};
+            for (int i=0; i<9; ++i) {
+                items[i].x = 23+i%3*201; items[i].y = 422+i/3*26; items[i].w = 192; items[i].h = 20;
+                strcpy(items[i].label,labels[i]);
+            }
+        }
+        pc = stars.load("guis/assets/mainmenu/stars.tga",256,256,false)
             && planet.load("models/wipes/hst_mars.tga",1024,512,false)
             && halo.load("guis/assets/mainmenu/marshighlight.tga",256,256,true,true)
             && logo.load("guis/assets/mainmenu/doom3.tga",256,128,true);
@@ -359,7 +396,7 @@ void DC_MenuFrame() {
         }
         if (dc_paused) {
             dcPad_t pad;
-            DC_PadState(pad);
+            DC_MenuState(pad);
             pauseInput(pad.buttons);
         } else {
             previous = ~0u;     // a button has to be released before the menu takes it
@@ -376,18 +413,17 @@ void DC_MenuFrame() {
         previous = ~0u;
         return;
     }
-    maple_device_t *pad = maple_enum_type(0,MAPLE_FUNC_CONTROLLER);
-    cont_state_t *state = pad ? static_cast<cont_state_t *>(maple_dev_status(pad)) : nullptr;
-    (pc ? pcInput : input)(state ? state->buttons : 0);
+    dcPad_t pad;
+    DC_MenuState(pad);
+    (pc ? pcInput : input)(pad.buttons);
     if (!paused) angle = fmodf(angle+(pc ? 0.0007f : 0.013f),6.283185f);
-    if (page == Preview && state) angle += state->joyx * 0.0007f;
+    if (page == Preview) angle += pad.x * 0.0007f;
     pvr_wait_ready();
     DC_BenchDraw();
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
     if (page == Area) {
-        DC_DrawArea(state ? state->buttons : 0, state ? state->joyx : 0,
-            state ? state->joyy : 0, state ? state->ltrig : 0, state ? state->rtrig : 0);
+        DC_DrawArea(pad.buttons, pad.x, pad.y, pad.left, pad.right);
         pvr_prim(&header,sizeof(header));
         rect(10,443,620,28,0xff101924);
         text(20,450,2,DC_IsRoute() ? DC_RoutePrompt() : switchFailed ? "AREA UNAVAILABLE    B  MENU" :
@@ -427,7 +463,7 @@ void DC_MenuFrame() {
         text(48,280,2,"B        BACK",white);
         text(48,317,2,"STICK    ROTATE IN 3D",white);
     }
-    text(48,420,2,!state ? "CONNECT CONTROLLER" :
+    text(48,420,2,!pad.connected ? "CONNECT CONTROLLER" :
          page == Home ? "D PAD  MOVE     A  SELECT" :
          page == Preview ? "STICK  ROTATE    A  PAUSE    B  BACK" :
          page == Options ? "A  CHANGE    B  BACK" : "B  BACK",muted);

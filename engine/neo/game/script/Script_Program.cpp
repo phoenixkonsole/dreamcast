@@ -2149,6 +2149,9 @@ void idProgram::Startup( const char *defaultScript ) {
 	}
 	if ( writePath && *writePath && defaultScript && *defaultScript ) {
 		WritePrecompiled( defaultScript, writePath );
+#ifdef DC_WASM
+		exit( 0 );		// the image creator needs nothing else, see tools/gdicreator/wasm
+#endif
 	}
 #endif
 }
