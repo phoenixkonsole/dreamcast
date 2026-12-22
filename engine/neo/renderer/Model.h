@@ -329,4 +329,13 @@ public:
 	virtual void				WriteToDemoFile( class idDemoFile *f ) = 0;
 };
 
+#ifdef ID_DREAMCAST_PORT
+// dc/sys/dc_world.cpp while it draws a frame, else NULL. The picture hook
+// gets triangles in the 640x480 space of the current GUI.
+struct renderView_s;
+class idMaterial;
+extern void (*dc_drawPic)( const idDrawVert *verts, const glIndex_t *indexes, int numIndexes, const idMaterial *material, const float color[4] );
+extern void (*dc_drawScene)( const struct renderView_s *view );
+#endif
+
 #endif /* !__MODEL_H__ */

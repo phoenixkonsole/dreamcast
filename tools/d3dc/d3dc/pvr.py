@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -84,6 +85,27 @@ def choose_format(kind: str, img: np.ndarray) -> str:
     if ac == "mask":
         return "ARGB1555"
     return "ARGB4444"
+
+
+def encode_font(img: np.ndarray, out_path: str) -> dict:
+    """White glyphs, only the alpha counts: 4 bits per pixel, twiddled. All
+    fonts share one palette, entry i is white with alpha i."""
+    h, w = img.shape[:2]
+    if w != h or w & (w - 1) or not 8 <= w <= 1024:
+        raise ValueError(f"font page of {w}x{h}")
+    a = np.clip(img[:, :, 3] * (15 / 255) + 0.5, 0, 15).astype(np.uint32)
+    y, x = np.mgrid[0:h, 0:w]
+    pos = np.zeros((h, w), np.uint32)
+    for b in range(10):
+        pos |= ((y >> b) & 1).astype(np.uint32) << (2 * b) | ((x >> b) & 1).astype(np.uint32) << (2 * b + 1)
+    flat = np.zeros(w * h, np.uint8)
+    flat[pos.ravel()] = a.ravel()
+    data = (flat[0::2] | flat[1::2] << 4).tobytes()
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    with open(out_path, "wb") as f:
+        # version, extra blocks, last code book entry, palette, size, PAL4BPP
+        f.write(struct.pack("<4sI4BHHI12x", b"DcTx", 32 + len(data), 0, 0, 255, 0, w, h, 5 << 27) + data)
+    return {"w": w, "h": h, "format": "PAL4", "bytes": 32 + len(data), "vq": False, "mip": False}
 
 
 def encode(img: np.ndarray, out_path: str, kind: str, policy: TexturePolicy,

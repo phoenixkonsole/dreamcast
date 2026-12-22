@@ -236,7 +236,9 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   BSP-Knoten der Render-Welt 0,27
 - 🟠 Ruckler beim Nachladen (Waffe aufnehmen, erstes Zeichnen einer Figur)
   auf der Dreamcast messen
-- 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
+- 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen). Bis
+  dahin hält die Spielfigur am Rand des geladenen Segments an, wo der Boden
+  der Kollision endet (`idPlayer::Move`); vorher fiel sie aus der Welt.
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
 - 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker
 - 🟠 AAS als Binärformat (1,7 MB Text)
@@ -275,7 +277,12 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   Figuren mit CPU-Skinning und den vier stärksten Lichtern, Texturen und
   Geometrie nach Bedarf im VRAM. `demo_mars_city1` in Flycast: 9.300
   Dreiecke, 26 ms pro Bild (keine Messung auf echter Hardware)
-- 🔴 GUI-Flächen (Monitore, PDA), HUD: Bildschirme sind schwarz
+- [x] Monitore, HUD, PDA, Einblendungen: Die Engine wertet die Materialien
+  selbst aus (Farben, Bedingungen, Scrollen), `DrawPicture` gibt jedes Bild
+  sofort an den PVR. Schriften mit 4 Bit pro Pixel, 32 KB pro Seite.
+- 🟠 GUIs: Stufen mit Alpha-Maske verlieren die Form der Maske (nur ihre
+  Stärke bleibt), Videos fehlen, Anzeigen auf Waffen fehlen
+- 🟠 Effekte über das ganze Bild (Berserk, Doppelsicht, Hitzeflimmern)
 - 🔴 Himmel, Partikel, Decals, Sprites und Strahlen
 - 🔴 Bewegte und schaltbare Lichter in der Welt (bisher nur auf Figuren),
   Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
@@ -293,7 +300,8 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   Pausenmenü auf Start, „New Game“ startet die erste konvertierte Karte
 - 🟠 Maus, Tastatur und Rumble-Pack
 - 🟠 Interaktive Konsole
-- 🟠 Interaktive GUI-Flächen und PDA
+- [x] PDA mit dem Stick bedienbar
+- 🟠 Interaktive Bildschirme im Level im Spielverlauf testen
 - 🟠 Speicherstände (VMU-Checkpoints, SD). Spielstände werden Deflate-
   komprimiert gespeichert (`com_compressSaveGames`, Standard an):
   `mars_city1` 2,35 → 0,4 MB. Für die VMU (max. 100 KB) bleibt das zu

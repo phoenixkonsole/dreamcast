@@ -122,16 +122,17 @@ void Sys_GenerateEvents( void ) {
 	const unsigned DPAD = CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT;
 	dcPad_t pad;
 	DC_PadState( pad );
+	const bool start = ( pad.buttons & CONT_START ) != 0;
+	if ( start != escape ) {
+		escape = start;
+		if ( !dc_paused ) {		// there it closes the menu
+			QueEvent( SE_KEY, K_ESCAPE, start );
+		}
+	}
 	if ( dc_paused ) {
 		// the pause menu reads the pad itself, the game sees released buttons
 		pad.buttons = 0;
 		pad.x = pad.y = pad.left = pad.right = 0;
-	}
-
-	const bool start = ( pad.buttons & CONT_START ) != 0;
-	if ( start != escape ) {
-		escape = start;
-		QueEvent( SE_KEY, K_ESCAPE, start );
 	}
 
 	// double tap: run until "forward" is released

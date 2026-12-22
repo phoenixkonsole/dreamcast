@@ -339,6 +339,12 @@ SetColor
 =============
 */
 void idGuiModel::SetColor( float r, float g, float b, float a ) {
+#ifdef ID_DREAMCAST_PORT
+	dcColor[0] = r;
+	dcColor[1] = g;
+	dcColor[2] = b;
+	dcColor[3] = a;
+#endif
 	if ( !glConfig.isInitialized ) {
 		return;
 	}
@@ -358,6 +364,54 @@ void idGuiModel::SetColor( float r, float g, float b, float a ) {
 	surf->color[3] = a;
 }
 
+#ifdef ID_DREAMCAST_PORT
+void (*dc_drawPic)( const idDrawVert *verts, const glIndex_t *indexes, int numIndexes, const idMaterial *material, const float color[4] );
+void (*dc_drawScene)( const struct renderView_s *view );
+
+/*
+=============
+idGuiModel::DC_DrawPic
+
+Nothing is collected on the Dreamcast, the triangles go to the PowerVR at
+once. Rotated pictures are cut at the edges of the screen here.
+=============
+*/
+void idGuiModel::DC_DrawPic( const idDrawVert *verts, const glIndex_t *indexes, int numIndexes, const idMaterial *material,
+							bool clip, float min_x, float min_y, float max_x, float max_y ) {
+	bool inside = true;
+	for ( int i = 0; clip && i < numIndexes; i++ ) {
+		const idVec3 &p = verts[indexes[i]].xyz;
+		inside &= p.x >= min_x && p.x <= max_x && p.y >= min_y && p.y <= max_y;
+	}
+	if ( !clip || inside ) {
+		dc_drawPic( verts, indexes, numIndexes, material, dcColor );
+		return;
+	}
+	const idPlane planes[4] = { idPlane( 1, 0, 0, -min_x ), idPlane( -1, 0, 0, max_x ), idPlane( 0, 1, 0, -min_y ), idPlane( 0, -1, 0, max_y ) };
+	for ( int i = 0; i + 2 < numIndexes; i += 3 ) {
+		idFixedWinding w;
+		for ( int j = 0; j < 3; j++ ) {
+			const idDrawVert &v = verts[indexes[i + j]];
+			w.AddPoint( idVec5( v.xyz.x, v.xyz.y, v.xyz.z, v.st.x, v.st.y ) );
+		}
+		for ( int j = 0; j < 4 && w.GetNumPoints(); j++ ) {
+			w.ClipInPlace( planes[j] );
+		}
+		for ( int j = 2; j < w.GetNumPoints(); j++ ) {
+			static const glIndex_t order[3] = { 0, 1, 2 };
+			const int from[3] = { 0, j - 1, j };
+			idDrawVert t[3];
+			for ( int k = 0; k < 3; k++ ) {
+				t[k].Clear();
+				t[k].xyz = w[from[k]].ToVec3();
+				t[k].st.Set( w[from[k]].s, w[from[k]].t );
+			}
+			dc_drawPic( t, order, 3, material, dcColor );
+		}
+	}
+}
+#endif
+
 /*
 =============
 DrawStretchPic
@@ -365,6 +419,12 @@ DrawStretchPic
 */
 void idGuiModel::DrawStretchPic( const idDrawVert *dverts, const glIndex_t *dindexes, int vertCount, int indexCount, const idMaterial *hShader,
 									   bool clip, float min_x, float min_y, float max_x, float max_y ) {
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_drawPic && dverts && dindexes && hShader ) {
+		DC_DrawPic( dverts, dindexes, indexCount, hShader, clip, min_x, min_y, max_x, max_y );
+		return;
+	}
+#endif
 	if ( !glConfig.isInitialized ) {
 		return;
 	}
@@ -467,7 +527,11 @@ void idGuiModel::DrawStretchPic( float x, float y, float w, float h, float s1, f
 	idDrawVert verts[4];
 	glIndex_t indexes[6];
 
+#ifdef ID_DREAMCAST_PORT
+	if ( !glConfig.isInitialized && !dc_drawPic ) {
+#else
 	if ( !glConfig.isInitialized ) {
+#endif
 		return;
 	}
 	if ( !hShader ) {
@@ -578,6 +642,19 @@ void idGuiModel::DrawStretchTri( idVec2 p1, idVec2 p2, idVec2 p3, idVec2 t1, idV
 	int vertCount = 3;
 	int indexCount = 3;
 
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_drawPic && material ) {
+		const idVec2 *p[3] = { &p1, &p2, &p3 }, *t[3] = { &t1, &t2, &t3 };
+		for ( int i = 0; i < 3; i++ ) {
+			tempVerts[i].Clear();
+			tempVerts[i].xyz.Set( p[i]->x, p[i]->y, 0.0f );
+			tempVerts[i].st = *t[i];
+			tempIndexes[i] = i;
+		}
+		dc_drawPic( tempVerts, tempIndexes, 3, material, dcColor );
+		return;
+	}
+#endif
 	if ( !glConfig.isInitialized ) {
 		return;
 	}

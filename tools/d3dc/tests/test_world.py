@@ -117,3 +117,32 @@ def test_light_falls_off_and_casts_shadows():
     casters = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0], tri.min(1), tri.max(1)
     shadow = world.bake(pts, up, [light], casters)
     assert abs(shadow[0, 0] - dark) < 1e-5 and abs(shadow[1, 0] - free[1, 0]) < 1e-5
+
+
+def test_image_hash_ignores_the_spelling_of_programs():
+    # the engine writes "makealpha( guis/a.tga )", the converter "makealpha(guis/a)"
+    assert world.image_hash("makealpha( Guis/A.tga )") == world.image_hash("makealpha(guis/a)")
+    assert world.image_hash("guis/a") == world.path_hash("guis/a") != world.image_hash("guis/b")
+
+
+def test_guisurf_and_mask():
+    m = parse_materials("a { discrete guiSurf entity2 { maskcolor map a.tga } } b { { map b.tga } }")
+    assert (m[0].gui, m[1].gui) == ("entity2", "")
+    assert m[0].stages[0].mask_color and not m[1].stages[0].mask_color
+
+
+def test_font_page_is_twiddled_alpha(tmp_path):
+    from d3dc import pvr
+    img = np.full((8, 8, 4), 255.0)
+    img[:, :, 3] = 0
+    img[0, 0, 3] = 255                                       # y = 0, x = 0: position 0
+    img[1, 0, 3] = 136                                       # y = 1: position 1
+    img[0, 1, 3] = 68                                        # x = 1: position 2
+    path = str(tmp_path / "f.dt")
+    info = pvr.encode_font(img, path)
+    with open(path, "rb") as f:
+        data = f.read()
+    assert data[:4] == b"DcTx" and len(data) == info["bytes"] == 32 + 32
+    assert struct.unpack_from("<I", data, 4)[0] == 64
+    assert struct.unpack_from("<HHI", data, 12) == (8, 8, 5 << 27)
+    assert data[32:34] == bytes((0x8F, 0x04)) and not any(data[34:])

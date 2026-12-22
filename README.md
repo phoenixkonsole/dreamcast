@@ -230,8 +230,10 @@ davon: `make-test-disc.sh --overlay out/engine …`.
 `convert.py render` schreibt, was der Renderer (`dc/sys/dc_world.cpp`) zeichnet:
 pro Karte `<karte>.dcw` mit der Geometrie aller Areas und dem gebackenen
 Licht, dazu `dcworld/` mit Figuren, Materialtabelle und allen Texturen in
-einer Datei. Ohne diese Dateien bleibt nach dem Laden das Menü stehen. Noch
-nicht gezeichnet werden GUI-Flächen, Himmel und Partikel, siehe
+einer Datei. Ohne diese Dateien bleibt nach dem Laden das Menü stehen.
+`convert.py textures` wandelt auch Schriften und GUI-Bilder um und behält beim
+nächsten Lauf, was schon fertig ist. Noch nicht gezeichnet werden Himmel und
+Partikel, siehe
 [TODO](docs/TODO.md).
 
 Der Test gibt die Heap-Marken `[DC] map: …` aus. Test-Discs enthalten einen
