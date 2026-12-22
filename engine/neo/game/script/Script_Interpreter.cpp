@@ -27,6 +27,9 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#ifdef DC_HOST_ANALYSIS
+int dc_maxLocalStack, dc_maxLocals, dc_maxDepth;
+#endif
 #include "gamesys/SysCvar.h"
 #include "script/Script_Compiler.h"
 #include "script/Script_Thread.h"
@@ -47,7 +50,13 @@ idInterpreter::idInterpreter() {
 	localstackUsed = 0;
 	terminateOnExit = true;
 	debug = 0;
+#ifdef ID_DREAMCAST_PORT
+	localstackSize = DC_LOCALSTACK_START;
+	localstack = ( byte * )Mem_ClearedAlloc( localstackSize );
+	localstackOld = NULL;
+#else
 	memset( localstack, 0, sizeof( localstack ) );
+#endif
 	memset( callStack, 0, sizeof( callStack ) );
 	Reset();
 }
@@ -73,7 +82,7 @@ void idInterpreter::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( maxStackDepth );
 
 	savefile->WriteInt( localstackUsed );
-	savefile->Write( &localstack, localstackUsed );
+	savefile->Write( localstack, localstackUsed );
 
 	savefile->WriteInt( localstackBase );
 	savefile->WriteInt( maxLocalstackUsed );
@@ -128,7 +137,14 @@ void idInterpreter::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( maxStackDepth );
 
 	savefile->ReadInt( localstackUsed );
+#ifdef ID_DREAMCAST_PORT
+	if ( localstackUsed > localstackSize ) {
+		GrowLocalStack( localstackUsed, "Restore: locals stack overflow\n" );
+	}
+	savefile->Read( localstack, localstackUsed );
+#else
 	savefile->Read( &localstack, localstackUsed );
+#endif
 
 	savefile->ReadInt( localstackBase );
 	savefile->ReadInt( maxLocalstackUsed );
@@ -156,6 +172,42 @@ void idInterpreter::Restore( idRestoreGame *savefile ) {
 	savefile->ReadBool( terminateOnExit );
 	savefile->ReadBool( debug );
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+idInterpreter::~idInterpreter
+================
+*/
+idInterpreter::~idInterpreter() {
+	Mem_Free( localstack );
+	Mem_Free( localstackOld );
+}
+
+/*
+================
+idInterpreter::GrowLocalStack
+================
+*/
+void idInterpreter::GrowLocalStack( int need, const char *msg ) {
+	if ( need > LOCALSTACK_SIZE ) {
+		Error( "%s", msg );
+	}
+	int size = localstackSize * 2;
+	while ( size < need ) {
+		size *= 2;
+	}
+	if ( size > LOCALSTACK_SIZE ) {
+		size = LOCALSTACK_SIZE;
+	}
+	byte *stack = ( byte * )Mem_ClearedAlloc( size );
+	memcpy( stack, localstack, localstackSize );
+	Mem_Free( localstackOld );
+	localstackOld = localstack;
+	localstack = stack;
+	localstackSize = size;
+}
+#endif
 
 /*
 ================
@@ -640,15 +692,21 @@ void idInterpreter::EnterFunction( const function_t *func, bool clearStack ) {
 	c = func->locals - func->parmTotal;
 	assert( c >= 0 );
 
-	if ( localstackUsed + c > LOCALSTACK_SIZE ) {
-		Error( "EnterFuncton: locals stack overflow\n" );
-	}
+	DC_STACK_ROOM( c, "EnterFuncton: locals stack overflow\n" );
 
 	// initialize local stack variables to zero
 	memset( &localstack[ localstackUsed ], 0, c );
 
 	localstackUsed += c;
 	localstackBase = localstackUsed - func->locals;
+#ifdef DC_HOST_ANALYSIS
+	{
+		extern int dc_maxLocalStack, dc_maxLocals, dc_maxDepth;
+		if ( localstackUsed > dc_maxLocalStack ) dc_maxLocalStack = localstackUsed;
+		if ( func->locals > dc_maxLocals ) dc_maxLocals = func->locals;
+		if ( callStackDepth > dc_maxDepth ) dc_maxDepth = callStackDepth;
+	}
+#endif
 
 	if ( localstackUsed > maxLocalstackUsed ) {
 		maxLocalstackUsed = localstackUsed ;

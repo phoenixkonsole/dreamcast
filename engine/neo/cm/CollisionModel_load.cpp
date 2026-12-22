@@ -46,6 +46,9 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#ifdef DC_HOST_ANALYSIS
+#include <malloc.h>
+#endif
 #include "idlib/Timer.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -1843,6 +1846,25 @@ static int CM_FindSplitter( const cm_node_t *node, const idBounds &bounds, int *
 	cm_polygonRef_t *pref;
 	const cm_node_t *n;
 	bool forceSplit = false;
+
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast: a node with few polygons and brushes of its own is a leaf.
+	// The original also splits on the bounds of the items its parents keep,
+	// which every trace through the node tests anyway: demo_mars_city1's
+	// outside model got 25862 nodes for 2313 polygons (1.2 MB).
+	{
+		int items = 0;
+		for ( pref = node->polygons; pref && items <= CM_LEAF_ITEMS; pref = pref->next ) {
+			items++;
+		}
+		for ( bref = node->brushes; bref && items <= CM_LEAF_ITEMS; bref = bref->next ) {
+			items++;
+		}
+		if ( items <= CM_LEAF_ITEMS ) {
+			return false;
+		}
+	}
+#endif
 
 	for ( i = 0; i < 3; i++ ) {
 		size[i] = bounds[1][i] - bounds[0][i];
@@ -3671,7 +3693,17 @@ cmHandle_t idCollisionModelManagerLocal::LoadModel( const char *modelName, const
 	}
 
 	// try to load a .ASE or .LWO model and convert it to a collision model
+#ifdef DC_HOST_ANALYSIS
+	struct mallinfo2 mi0 = mallinfo2();
+#endif
 	models[numModels] = LoadRenderModel( modelName );
+#ifdef DC_HOST_ANALYSIS
+	if ( models[numModels] && getenv( "DC_MEMLOG" ) ) {
+		cm_model_t *m = models[numModels];
+		common->Printf( "[DC] cm from render model %s: %d bytes, %d polys %d verts %d edges %d nodes\n", modelName,
+			( int )( mallinfo2().uordblks - mi0.uordblks ), m->numPolygons, m->numVertices, m->numEdges, m->numNodes );
+	}
+#endif
 	if ( models[numModels] != NULL ) {
 		numModels++;
 		return ( numModels - 1 );

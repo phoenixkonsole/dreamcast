@@ -124,10 +124,28 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   32 Byte am Ende eines CD-Streams mit einer Anfrage, die in Flycast nie
   fertig wird (2.036-Byte-Datei). `dc_discio` beendet den Stream vor dem
   Rest.
-- 🔴 `demo_mars_city1` (Startsegment) spawnt in Flycast ~50 von 437
-  Entities, dann ist der Heap voll (11,0 MB). Bis zu den KI-Daten sind
-  9,2 MB belegt. Größte Posten auf dem Host: Render-Modelle 3 MB,
-  GUI-Fenster 1,6 MB, Entities 1,25 MB.
+- [x] Kollisionsbäume aus Render-Modellen: Knoten mit höchstens 8
+  eigenen Polygonen/Brushes werden nicht weiter geteilt. Das Außengelände
+  von `mars_city1` hatte 25.862 Knoten für 2.313 Polygone (1,19 → 0,44 MB,
+  alle 28 Modelle 1,45 → 0,70 MB).
+- [x] Silhouetten-Indizes der Modelle werden nach dem Laden freigegeben
+  (nur für Stencil-Schatten), leere Blöcke der Dreieckspools gehen an den
+  Heap zurück (Spitze auf dem Host −0,75 MB).
+- [x] Mehrspieler-GUIs (Menü, Scoreboard, Chat, Zuschauer) werden im
+  Einzelspieler nicht geladen (0,7 MB).
+- [x] Skript-Threads mit wachsendem Stack (1,5 KB Start statt fest 12 KB;
+  alle 38 Demo-Karten brauchen höchstens 1,3 KB). Jeder NPC hat drei
+  Animations-Threads.
+- 🔴 `demo_mars_city1` (Startsegment) spawnt in Flycast weiterhin nur
+  ~50 von 437 Entities (10,7 MB belegt nach 50). Die Grundlast nach dem
+  Start (6,4 MB) plus Karte bis KI-Daten (9,2 MB) lässt zu wenig für die
+  Entities: allein die ersten 50 brauchen 1,5 MB, ein NPC beim ersten
+  Laden 250–570 KB (MD5-Mesh mit Gewichten, Deform-Info, Skript-Objekte).
+  Nächste Schritte: Segmente nach Entity-Kosten statt nur nach Geometrie
+  schneiden, MD5-Meshes binär und kompakt (Gewichte quantisiert),
+  PDA-GUI erst beim Öffnen laden (375 KB), Grundlast weiter senken
+  (Skript-Anweisungen 0,8 MB, Variablendefinitionen 0,54 MB,
+  Decl-Objekte 0,76 MB, Namenspools 1 MB).
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
 - 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker

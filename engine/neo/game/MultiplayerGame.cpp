@@ -165,6 +165,15 @@ idMultiplayerGame::Reset
 void idMultiplayerGame::Reset() {
 	Clear();
 	assert( !scoreBoard && !spectateGui && !guiChat && !mainGui && !mapList );
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast: the multiplayer menus, scoreboard and chat are only used
+	// with isMultiplayer and cost 0.7 MB (mpmain.gui alone 574 KB).
+	if ( !gameLocal.isMultiplayer ) {
+		ClearChatData();
+		warmupEndTime = 0;
+		return;
+	}
+#endif
 	scoreBoard = uiManager->FindGui( "guis/scoreboard.gui", true, false, true );
 	spectateGui = uiManager->FindGui( "guis/spectate.gui", true, false, true );
 	guiChat = uiManager->FindGui( "guis/chat.gui", true, false, true );
