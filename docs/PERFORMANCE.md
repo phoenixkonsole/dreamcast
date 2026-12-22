@@ -690,3 +690,37 @@ Alle drei Varianten erreichten 59,80 FPS. Die P95-Zeit des gesamten
 Bildes inklusive PVR-Wartezeit lag zwischen 16,684 und 16,685 ms.
 Der Test enthält weder KI noch Schatten, Kämpfe oder Raumwechsel.
 Er misst die Arbeit an den zweiknochigen Testfiguren im Emulator.
+
+## Belastungstest mit 16, 32 und 64 Figuren
+
+Die größere Halle hält drei nahe und fünf mittlere Figuren an festen
+Positionen. Die übrigen 8, 24 oder 56 Figuren stehen in den hinteren
+Reihen. Jede Variante umfasst 60 Aufwärmbilder und 240 Messbilder.
+Das Programm prüft für jede Figur, ob alle nach der Rückseitenprüfung
+verbliebenen Dreiecke eingereicht wurden. Figuren können sich gegenseitig
+verdecken. Die Messung schließt KI, Schatten und Raumwechsel aus.
+
+| Figuren | Verfahren | Posen pro Bild max. | Animation Ø (ms) | P95 (ms) | Maximum (ms) |
+|---:|---|---:|---:|---:|---:|
+| 16 | Fest 30 Hz | 16 | 0,753 | 1,502 | 1,506 |
+| 16 | Adaptiv | 16 | 0,394 | 1,502 | 1,506 |
+| 16 | Adaptiv zeitversetzt | 5 | 0,407 | 0,482 | 2,885 |
+| 32 | Fest 30 Hz | 32 | 1,491 | 2,974 | 2,975 |
+| 32 | Adaptiv | 32 | 0,644 | 2,971 | 2,975 |
+| 32 | Adaptiv zeitversetzt | 7 | 0,647 | 0,671 | 0,673 |
+| 64 | Fest 30 Hz | 64 | 2,973 | 5,925 | 5,925 |
+| 64 | Adaptiv | 64 | 1,146 | 5,923 | 5,925 |
+| 64 | Adaptiv zeitversetzt | 13 | 1,149 | 1,242 | 1,246 |
+
+Bei 64 Figuren sank die Anzahl der Posenberechnungen von 7.680 auf
+2.900 pro Messlauf. Der Zeitversatz senkte das 95. Perzentil der
+Animationszeit gegenüber der synchronen adaptiven Variante um 79 Prozent.
+Bei 16 Figuren fiel ein einzelner hoher Messwert von 2,885 ms auf.
+
+Alle neun Läufe erreichten in Flycast 59,80 FPS. Das 95. Perzentil für
+das gesamte Bild lag bei 16,684 bis 16,685 ms. Einschließlich der Halle
+wurden maximal 953, 1.481 und 2.545 Dreiecke pro Bild eingereicht.
+Das Limit von 3.600 wurde nie erreicht. Der Test reserviert in allen
+Stufen 206.336 Byte für 64 Figuren. Die Leistungsgrenze liegt für diese
+Szene außerhalb der getesteten Stufen. Die Werte erlauben keine Aussage
+über die maximale Zahl aktiver Gegner auf einer echten Dreamcast.
