@@ -179,13 +179,13 @@ def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False, st
     (directory / "portals.bin").write_bytes(doors)
 
 
-def fork(stairs=False, facets=False):
+def fork(stairs=False, facets=False, crowd_hall=False):
     """Two parallel passages, a shared junction and a final chamber."""
     models = []
     links = [(0, 1, 48, 8, 88), (0, 2, 48, -88, -8),
              (1, 3, 160, 8, 88), (2, 3, 160, -88, -8), (3, 4, 272, -80, 80)]
     for i, (start, end, lo, hi, color) in enumerate([
-            (-64, 48, -96, 96, "476b83"), (48, 160, 0, 96, "428e5a"),
+            (-176 if crowd_hall else -64, 48, -96, 96, "476b83"), (48, 160, 0, 96, "428e5a"),
             (48, 160, -96, 0, "aa5031"), (160, 272, -96, 96, "8564a4"),
             (272, 384, -96, 96, "b59342")]):
         faces = []
@@ -240,6 +240,7 @@ if __name__ == "__main__":
     source.add_argument("--proc", type=Path)
     source.add_argument("--test-corridor", action="store_true")
     source.add_argument("--test-fork", action="store_true")
+    parser.add_argument("--crowd-hall", action="store_true", help="extend the test fork and enable the 16/32/64 actor benchmark")
     parser.add_argument("--facets", action="store_true", help="add sloped hexagonal lights to the test fork")
     parser.add_argument("--stairs", action="store_true", help="add steps to the green test passage")
     parser.add_argument("--graph", action="store_true", help="DCP2 directed branch graph")
@@ -259,11 +260,21 @@ if __name__ == "__main__":
         parser.error("--stairs requires --test-fork")
     if args.facets and not args.test_fork:
         parser.error("--facets requires --test-fork")
-    data = args.proc.read_bytes() if args.proc else fork(args.stairs, args.facets) if args.test_fork else corridor()
+    if args.crowd_hall and not args.test_fork:
+        parser.error("--crowd-hall requires --test-fork")
+    if args.proc:
+        data = args.proc.read_bytes()
+    elif args.test_fork:
+        data = fork(args.stairs, args.facets, args.crowd_hall)
+    else:
+        data = corridor()
     writer = export_graph if args.graph or args.test_fork else export
     lights = args.light or ([(320, 0, 80, 1.35, 24000)] if args.bake else None)
     if any(not np.isfinite(light).all() or max(map(abs, light[:3])) > 65536
            or light[3] < 0 or light[4] <= 0
            for light in lights or []):
         parser.error("Expected finite lights within +/-65536 with nonnegative power and positive falloff")
-    writer(data, args.directory, args.origin, args.closed, args.indexed, args.strips, lights, args.pvs, args.geometry_lod)
+    writer(data, args.directory, args.origin, args.closed, args.indexed or args.crowd_hall,
+           args.strips, lights, args.pvs, args.geometry_lod)
+    if args.crowd_hall:
+        (args.directory / "scale.flag").touch()

@@ -477,3 +477,32 @@ triangles or the scene reaches the submission limit.
 The update timer covers scheduling, posing and rebuilding actor meshes.
 Frame timing also includes drawing the room and actors and waiting for
 the PVR. The benchmark excludes AI, shadows, combat and room streaming.
+
+## Scaling the benchmark to 16, 32 and 64 actors
+
+Use the same crowdprobe executable with a new disc directory.
+
+```sh
+make -C dc crowdprobe
+python3 tools/d3dc/portals.py --test-fork --crowd-hall --strips --bake --pvs --geometry-lod scale
+python3 tools/d3dc/panel.py scale/panel.dt --size 256 --mipmaps
+sh-elf-objcopy -O binary -R .stack build/dc/crowdprobe.elf scale/1ST_READ.BIN
+```
+
+The converter lengthens room zero and adds `scale.flag`. Without the
+flag the executable runs the original nine-actor benchmark. Boot the
+packaged GDI and capture serial output until `[crowd] complete`. Use
+`python3 scripts/check-crowd.py scale.log` to validate all nine passes.
+
+Three near and five middle actors stay in place as the distant ranks grow
+from 8 to 24 and then 56. This models adding distant actors to the scene.
+It does not measure a crowd entirely at close range. The 64-actor pool
+is allocated once, even in the smaller runs. Each active actor must submit
+exactly its prepared face count, after backface removal. The camera keeps
+the full ranks within the frustum. Actors can occlude each other on screen.
+The scene peak includes the room and must stay below 3,600 triangles.
+
+Each mode advances one simulation tick per displayed frame. The rates
+30/15/10 Hz describe the schedule at 60 FPS. As the frame rate falls,
+the simulated clock falls behind real time. Frame times are from the
+emulated Dreamcast clock, not the host computer.
