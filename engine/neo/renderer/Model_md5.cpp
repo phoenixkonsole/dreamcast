@@ -59,6 +59,11 @@ idMD5Mesh::idMD5Mesh
 idMD5Mesh::idMD5Mesh() {
 	scaledWeights	= NULL;
 	weightIndex		= NULL;
+#ifdef ID_DREAMCAST_PORT
+	packedWeights	= NULL;
+	packedJoints	= NULL;
+	weightScale		= 0.0f;
+#endif
 	shader			= NULL;
 	numTris			= 0;
 	deformInfo		= NULL;
@@ -73,6 +78,10 @@ idMD5Mesh::~idMD5Mesh
 idMD5Mesh::~idMD5Mesh() {
 	Mem_Free16( scaledWeights );
 	Mem_Free16( weightIndex );
+#ifdef ID_DREAMCAST_PORT
+	Mem_Free( packedWeights );
+	Mem_Free( packedJoints );
+#endif
 	if ( deformInfo ) {
 		R_FreeDeformInfo( deformInfo );
 		deformInfo = NULL;
@@ -223,6 +232,19 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 
 	parser.ExpectTokenString( "}" );
 
+	FinishMesh( tris.Ptr(), tris.Num(), joints );
+}
+
+/*
+====================
+idMD5Mesh::FinishMesh
+
+texCoords, scaledWeights and weightIndex are set up
+====================
+*/
+void idMD5Mesh::FinishMesh( const int *tris, int numIndexes, const idJointMat *joints ) {
+	int i;
+
 	// update counters
 	c_numVerts += texCoords.Num();
 	c_numWeights += numWeights;
@@ -242,8 +264,29 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 		verts[i].Clear();
 		verts[i].st = texCoords[i];
 	}
+#ifdef DC_HOST_ANALYSIS
+	idList<idVec3> dcRef;
+	if ( getenv( "DC_MD5CHECK" ) ) {
+		TransformVerts( verts, joints );
+		for ( i = 0; i < texCoords.Num(); i++ ) {
+			dcRef.Append( verts[i].xyz );
+		}
+	}
+#endif
+#ifdef ID_DREAMCAST_PORT
+	PackWeights();
+#endif
 	TransformVerts( verts, joints );
-	deformInfo = R_BuildDeformInfo( texCoords.Num(), verts, tris.Num(), tris.Ptr(), shader->UseUnsmoothedTangents() );
+#ifdef DC_HOST_ANALYSIS
+	if ( dcRef.Num() ) {
+		float err = 0.0f;
+		for ( i = 0; i < texCoords.Num(); i++ ) {
+			err = Max( err, ( dcRef[i] - verts[i].xyz ).Length() );
+		}
+		common->Printf( "[DC] md5 packed weights %s: %d verts, bind pose error %g\n", shader ? shader->GetName() : "", texCoords.Num(), err );
+	}
+#endif
+	deformInfo = R_BuildDeformInfo( texCoords.Num(), verts, numIndexes, tris, shader->UseUnsmoothedTangents() );
 	Mem_FreeA( verts, onStack );
 }
 
@@ -253,6 +296,12 @@ idMD5Mesh::TransformVerts
 ====================
 */
 void idMD5Mesh::TransformVerts( idDrawVert *verts, const idJointMat *entJoints ) {
+#ifdef ID_DREAMCAST_PORT
+	if ( packedWeights ) {
+		TransformPacked( verts, entJoints, 1.0f );
+		return;
+	}
+#endif
 	SIMDProcessor->TransformVerts( verts, texCoords.Num(), entJoints, scaledWeights, weightIndex, numWeights );
 }
 
@@ -264,6 +313,12 @@ Special transform to make the mesh seem fat or skinny.  May be used for zombie d
 ====================
 */
 void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *entJoints, float scale ) {
+#ifdef ID_DREAMCAST_PORT
+	if ( packedWeights ) {
+		TransformPacked( verts, entJoints, scale );
+		return;
+	}
+#endif
 	idVec4 *tmpScaledWeights = (idVec4 *) _alloca16( numWeights * sizeof( scaledWeights[0] ) );
 	//SIMDProcessor->Mul( tmpScaledWeights[0].ToFloatPtr(), scale, this->scaledWeights[0].ToFloatPtr(), numWeights * 4 );
 	// DG: for this effect to work, we must scale x, y, z but not w (when also scaling w it just shrinks)
@@ -398,6 +453,23 @@ int idMD5Mesh::NearestJoint( int a, int b, int c ) const {
 		return 0;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( packedWeights ) {
+		weightVertNum = 0;
+		for( i = 0; weightVertNum < vertNum; i++ ) {
+			weightVertNum += WeightLast( i );
+		}
+		bestWeight = WeightBias( i );
+		bestJoint = WeightJoint( i );
+		for( ; !WeightLast( i ); i++ ) {
+			if ( WeightBias( i ) > bestWeight ) {
+				bestWeight = WeightBias( i );
+				bestJoint = WeightJoint( i );
+			}
+		}
+		return bestJoint;
+	}
+#endif
 	// find the first weight for this vertex
 	weightVertNum = 0;
 	for( i = 0; weightVertNum < vertNum; i++ ) {
@@ -518,6 +590,12 @@ void idRenderModelMD5::LoadModel() {
 		PurgeModel();
 	}
 	purged = false;
+
+#ifdef ID_DREAMCAST_PORT
+	if ( LoadBinary() ) {
+		return;
+	}
+#endif
 
 	if ( !parser.LoadFile( name ) ) {
 		MakeDefaultModel();

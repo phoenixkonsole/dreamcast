@@ -27,6 +27,9 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#ifdef DC_HOST_ANALYSIS
+#include <malloc.h>
+#endif
 #include "idlib/containers/List.h"
 #include "idlib/containers/HashIndex.h"
 #include "idlib/hashing/MD5.h"
@@ -2277,7 +2280,16 @@ void idDeclLocal::ParseLocal( void ) {
 	char *declText = (char *) _alloca( ( GetTextLength() + 1 ) * sizeof( char ) );
 #endif
 	GetText( declText );
+#ifdef DC_HOST_ANALYSIS
+	struct mallinfo2 dcmi0 = mallinfo2();
+#endif
 	self->Parse( declText, GetTextLength() );
+#ifdef DC_HOST_ANALYSIS
+	if ( getenv( "DC_MEMLOG" ) ) {
+		struct mallinfo2 dcmi1 = mallinfo2();
+		common->Printf( "[DC] decl %s %s: %d bytes\n", declManager->GetDeclNameFromType( type ), GetName(), ( int )( dcmi1.uordblks - dcmi0.uordblks ) );
+	}
+#endif
 
 	// free generated text
 	if ( generatedDefaultText ) {

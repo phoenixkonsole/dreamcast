@@ -27,6 +27,9 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#ifdef DC_HOST_ANALYSIS
+#include <malloc.h>
+#endif
 #include "framework/FileSystem.h"
 #include "framework/DemoFile.h"
 #include "framework/KeyInput.h"
@@ -203,9 +206,17 @@ idUserInterface *idUserInterfaceManagerLocal::FindGui( const char *qpath, bool a
 	}
 
 	if ( autoLoad ) {
+#ifdef DC_HOST_ANALYSIS
+		size_t dcm0 = mallinfo2().uordblks;
+#endif
 		idUserInterface *gui = Alloc();
 		if ( gui->InitFromFile( qpath ) ) {
 			gui->SetUniqued( forceNOTUnique ? false : needUnique );
+#ifdef DC_HOST_ANALYSIS
+			if ( getenv( "DC_MEMLOG" ) ) {
+				common->Printf( "[DC] gui %s: %d bytes%s\n", qpath, ( int )( mallinfo2().uordblks - dcm0 ), gui->IsInteractive() ? " interactive" : "" );
+			}
+#endif
 			return gui;
 		} else {
 			delete gui;

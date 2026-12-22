@@ -207,7 +207,9 @@ Spielerstart, alle Segmente zusätzlich als `<karte>_seg<n>`, die sich zum
 Testen einzeln laden lassen (`+map game/demo_mars_city1_seg3`).
 Daneben schreibt es KI-Daten (`.aas48.dcb`, pro Segment) und alle
 Animationen (`.md5anim.dca`, 16 Bit, Bilddaten werden erst beim Abspielen
-geladen) binär.
+geladen) und alle Figuren-Meshes (`.md5mesh.dmb`, stückweise gelesen, die
+Gewichte schon skaliert) binär. `DC_MD5CHECK=1` vergleicht im Analyse-Build
+jedes `.dmb` mit dem Text und gibt den Fehler der gepackten Gewichte aus.
 
 Der Analyse-Build prüft die Kollision gegen die Originalstrukturen:
 `DC_TRACETEST=<n>` führt nach jedem Kartenstart n zufällige Abfragen aus und

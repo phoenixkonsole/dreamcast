@@ -623,6 +623,30 @@ void R_ResizeStaticTriSurfIndexes( srfTriangles_t *tri, int numIndexes ) {
 #endif
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+=================
+R_DC_TrimTriSurfIndexes
+
+The model loaders allocate indexes for the worst case (all polygons of
+an LWO layer for each of its surfaces). Copy them to a block of the
+used size, so the large one becomes free and FreeEmptyBaseBlocks can
+return it (mc_outside.lwo: 390 KB).
+=================
+*/
+void R_DC_TrimTriSurfIndexes( srfTriangles_t *tri ) {
+	glIndex_t *old = tri->indexes;
+	if ( old == NULL || tri->numIndexes <= 0 ) {
+		return;
+	}
+	tri->indexes = NULL;
+	R_AllocStaticTriSurfIndexes( tri, tri->numIndexes );
+	memcpy( tri->indexes, old, tri->numIndexes * sizeof( old[0] ) );
+	triIndexAllocator.Free( old );
+	triIndexAllocator.FreeEmptyBaseBlocks();
+}
+#endif
+
 /*
 =================
 R_ResizeStaticTriSurfShadowVerts

@@ -27,6 +27,9 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#ifdef DC_HOST_ANALYSIS
+#include <malloc.h>
+#endif
 #include "framework/CVarSystem.h"
 #include "framework/Session.h"
 #include "renderer/RenderWorld.h"
@@ -292,8 +295,23 @@ idRenderModel *idRenderModelManagerLocal::GetModel( const char *modelName, bool 
 	canonical.ExtractFileExtension( extension );
 
 	if ( ( extension.Icmp( "ase" ) == 0 ) || ( extension.Icmp( "lwo" ) == 0 ) || ( extension.Icmp( "flt" ) == 0 ) ) {
+#ifdef DC_HOST_ANALYSIS
+		struct mallinfo2 mi0 = mallinfo2();
+#endif
 		model = new idRenderModelStatic;
 		model->InitFromFile( modelName );
+#ifdef DC_HOST_ANALYSIS
+		if ( getenv( "DC_MEMLOG" ) ) {
+			struct mallinfo2 mi1 = mallinfo2();
+			int verts = 0, idx = 0, triMem = 0;
+			for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+				const srfTriangles_t *t = model->Surface( i )->geometry;
+				if ( t ) { verts += t->numVerts; idx += t->numIndexes; triMem += R_TriSurfMemory( t ); }
+			}
+			common->Printf( "[DC] static model %s: %d bytes, %d surfs %d verts %d indexes, %d in surfaces\n", modelName,
+				( int )( mi1.uordblks - mi0.uordblks ), model->NumSurfaces(), verts, idx, triMem );
+		}
+#endif
 	} else if ( extension.Icmp( "ma" ) == 0 ) {
 		model = new idRenderModelStatic;
 		model->InitFromFile( modelName );

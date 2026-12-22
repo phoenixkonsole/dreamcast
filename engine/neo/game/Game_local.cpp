@@ -1876,6 +1876,16 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 
 	kv = dict->MatchPrefix( "def", NULL );
 	while( kv ) {
+#ifdef ID_DREAMCAST_PORT
+		// Dreamcast: items, gibs and ragdolls dropped on death or damage
+		// (def_dropGibItem*, def_dropDeathItem*, def_drop*AF) are read when
+		// they drop, not with every character that can drop them (80-150 KB
+		// per character class, most of which never drop anything).
+		if ( !idStr::Icmpn( kv->GetKey(), "def_drop", 8 ) ) {
+			kv = dict->MatchPrefix( "def", kv );
+			continue;
+		}
+#endif
 		if ( kv->GetValue().Length() ) {
 			FindEntityDef( kv->GetValue().c_str(), false );
 		}

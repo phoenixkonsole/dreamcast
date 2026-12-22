@@ -283,7 +283,17 @@ public:
 	void						( idClass::*Restore )( idRestoreGame *savefile );
 
 	idEventFunc<idClass> *		eventCallbacks;
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast: per event an index into eventFuncs (0: no callback)
+	// instead of a member function pointer (2 instead of 8 bytes per event
+	// and class, 370 KB less)
+	unsigned short *			eventMap;
+	eventCallback_t *			eventFuncs;
+	eventCallback_t				EventCallback( int num ) const { return eventFuncs[ eventMap[ num ] ]; }
+#else
 	eventCallback_t *			eventMap;
+	eventCallback_t				EventCallback( int num ) const { return eventMap[ num ]; }
+#endif
 	idTypeInfo *				super;
 	idTypeInfo *				next;
 	bool						freeEventMap;

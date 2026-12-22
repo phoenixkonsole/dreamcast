@@ -990,6 +990,9 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 			textureCos = idMath::Cos( material->angle );
 		}
 
+#ifdef ID_DREAMCAST_PORT
+		R_DC_TrimTriSurfIndexes( tri );
+#endif
 		// now allocate and generate the combined vertexes
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
 		for ( j = 0; j < tri->numVerts; j++ ) {
@@ -1346,6 +1349,9 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 			common->FatalError( "ConvertLWOToModelSurfaces: vertex miscount in LWO file %s", name.c_str() );
 		}
 
+#ifdef ID_DREAMCAST_PORT
+		R_DC_TrimTriSurfIndexes( tri );
+#endif
 		// now allocate and generate the combined vertexes
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
 		for ( j = 0; j < tri->numVerts; j++ ) {
@@ -1838,6 +1844,9 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 		//	textureCos = idMath::Cos( material->angle );
 		//}
 
+#ifdef ID_DREAMCAST_PORT
+		R_DC_TrimTriSurfIndexes( tri );
+#endif
 		// now allocate and generate the combined vertexes
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
 		for ( j = 0; j < tri->numVerts; j++ ) {

@@ -71,6 +71,9 @@ idTypeInfo::idTypeInfo( const char *classname, const char *superclass, idEventFu
 	this->superclass		= superclass;
 	this->eventCallbacks	= eventCallbacks;
 	this->eventMap			= NULL;
+#ifdef ID_DREAMCAST_PORT
+	this->eventFuncs		= NULL;
+#endif
 	this->Spawn				= Spawn;
 	this->Save				= Save;
 	this->Restore			= Restore;
@@ -154,6 +157,9 @@ void idTypeInfo::Init( void ) {
 	// if we're not adding any new event callbacks, we can just use our superclass's table
 	if ( ( !eventCallbacks || !eventCallbacks->event ) && super ) {
 		eventMap = super->eventMap;
+#ifdef ID_DREAMCAST_PORT
+		eventFuncs = super->eventFuncs;
+#endif
 		return;
 	}
 
@@ -164,9 +170,27 @@ void idTypeInfo::Init( void ) {
 	// are events.  NOTE: could save some space by keeping track of the maximum
 	// event that the class responds to and doing range checking.
 	num = idEventDef::NumEventCommands();
+#ifdef ID_DREAMCAST_PORT
+	int numFuncs = 1;
+	for( c = this; c != NULL; c = c->super ) {
+		for( i = 0; c->eventCallbacks && c->eventCallbacks[ i ].event != NULL; i++ ) {
+			numFuncs++;
+		}
+	}
+	if ( numFuncs > 0xffff ) {
+		gameLocal.Error( "idTypeInfo::Init: too many event callbacks for %s", classname );
+	}
+	eventMap = new unsigned short[ num ];
+	memset( eventMap, 0, sizeof( eventMap[0] ) * num );
+	eventFuncs = new eventCallback_t[ numFuncs ];
+	eventFuncs[ 0 ] = NULL;
+	numFuncs = 1;
+	eventCallbackMemory += sizeof( eventMap[0] ) * num;
+#else
 	eventMap = new eventCallback_t[ num ];
 	memset( eventMap, 0, sizeof( eventCallback_t ) * num );
 	eventCallbackMemory += sizeof( eventCallback_t ) * num;
+#endif
 
 	// allocate temporary memory for flags so that the subclass's event callbacks
 	// override the superclass's event callback
@@ -190,7 +214,12 @@ void idTypeInfo::Init( void ) {
 				continue;
 			}
 			set[ ev ] = true;
+#ifdef ID_DREAMCAST_PORT
+			eventFuncs[ numFuncs ] = def[ i ].function;
+			eventMap[ ev ] = numFuncs++;
+#else
 			eventMap[ ev ] = def[ i ].function;
+#endif
 		}
 	}
 
@@ -211,8 +240,14 @@ void idTypeInfo::Shutdown() {
 	if ( eventMap ) {
 		if ( freeEventMap ) {
 			delete[] eventMap;
+#ifdef ID_DREAMCAST_PORT
+			delete[] eventFuncs;
+#endif
 		}
 		eventMap = NULL;
+#ifdef ID_DREAMCAST_PORT
+		eventFuncs = NULL;
+#endif
 	}
 	typeNum = 0;
 	lastChild = 0;
@@ -955,7 +990,7 @@ bool idClass::ProcessEventArgPtr( const idEventDef *ev, intptr_t *data ) {
 		return false;
 	}
 
-	callback = c->eventMap[ num ];
+	callback = c->EventCallback( num );
 
 	switch( ev->GetFormatspecIndex() ) {
 	case 1 << D_EVENT_MAXARGS :
