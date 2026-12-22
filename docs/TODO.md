@@ -141,8 +141,15 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Start (6,4 MB) plus Karte bis KI-Daten (9,2 MB) lässt zu wenig für die
   Entities: allein die ersten 50 brauchen 1,5 MB, ein NPC beim ersten
   Laden 250–570 KB (MD5-Mesh mit Gewichten, Deform-Info, Skript-Objekte).
-  Nächste Schritte: Segmente nach Entity-Kosten statt nur nach Geometrie
-  schneiden, MD5-Meshes binär und kompakt (Gewichte quantisiert),
+- [x] Segmente nach Entity-Kosten (Kostenmodell aus den Entity-Defs,
+  pro Segment im Median 12 % genau): `mars_city1` 23 Segmente, das
+  Startsegment hat 216 statt 437 Entities. Es ist eine einzige Portal-Area
+  (~3,1 MB Entities geschätzt) und lässt sich so nicht weiter teilen;
+  Flycast lädt bis ~48 Entities (10,35 MB). Segmente ohne Entity mit Ort
+  bekommen einen Startpunkt neben einem Portal. Alle 100 Karten und
+  Segmente laufen auf dem Host.
+  Nächste Schritte: Entities innerhalb einer Area nachladen (nach
+  Abstand oder Auslöser), MD5-Meshes binär und kompakt (Gewichte quantisiert),
   PDA-GUI erst beim Öffnen laden (375 KB), Grundlast weiter senken
   (Skript-Anweisungen 0,8 MB, Variablendefinitionen 0,54 MB,
   Decl-Objekte 0,76 MB, Namenspools 1 MB).
@@ -185,7 +192,10 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🔴 MD5-Modelle konvertieren, CPU-Skinning für echte Figuren
 - 🟠 Interaktive Konsole und Eingabe (Controller, Maus, Tastatur)
 - 🟠 Interaktive GUI-Flächen und PDA
-- 🟠 Speicherstände (VMU-Checkpoints, SD)
+- 🟠 Speicherstände (VMU-Checkpoints, SD). Spielstände werden Deflate-
+  komprimiert gespeichert (`com_compressSaveGames`, Standard an):
+  `mars_city1` 2,35 → 0,4 MB. Für die VMU (max. 100 KB) bleibt das zu
+  groß, dafür braucht es Checkpoints mit wenig Zustand.
 
 ## Werkzeuge und Tests
 

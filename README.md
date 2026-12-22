@@ -199,8 +199,10 @@ FLYCAST=... scripts/test-flycast.sh --map out/test-map/disc.gdi
 
 `convert.py engine` schreibt außerdem die Kollision jeder Karte binär
 (`.dcm`); die Engine nimmt sie statt der `.cm`, wenn die Geometrie-CRC passt.
-Es teilt jede Karte in Segmente (`--segment-mb`, Standard 1 MB Kollision,
-0 = nicht teilen). Unter dem Kartennamen liegt das Segment mit dem
+Es teilt jede Karte in Segmente (`--segment-mb`, Standard 2 MB für
+Kollision und Entities, 0 = nicht teilen). Den Speicher der Entities schätzt
+es aus ihren Definitionen (`def/*.def`): Spawn-Klasse, GUIs und Modelle,
+geeicht am Analyse-Build (`DC_MEMLOG=1` gibt die Kosten jeder Entity aus). Unter dem Kartennamen liegt das Segment mit dem
 Spielerstart, alle Segmente zusätzlich als `<karte>_seg<n>`, die sich zum
 Testen einzeln laden lassen (`+map game/demo_mars_city1_seg3`).
 Daneben schreibt es KI-Daten (`.aas48.dcb`, pro Segment) und alle

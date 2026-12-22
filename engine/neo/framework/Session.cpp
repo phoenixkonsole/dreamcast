@@ -36,6 +36,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 
 #include "framework/Session_local.h"
+#include "framework/File_Deflate.h"
+
+static idCVar com_compressSaveGames( "com_compressSaveGames", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE, "store savegames deflate compressed" );
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -2002,6 +2005,9 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 
 	// Open savegame file
 	idFile *fileOut = fileSystem->OpenFileWrite( gameFile );
+	if ( fileOut != NULL && com_compressSaveGames.GetBool() ) {
+		fileOut = DeflateFileWrite( fileOut );
+	}
 	if ( fileOut == NULL ) {
 		common->Warning( "Failed to open save file '%s'\n", gameFile.c_str() );
 		if ( pauseWorld ) {
@@ -2123,7 +2129,7 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 	// Open savegame file
 	// only allow loads from the game directory because we don't want a base game to load
 	idStr game = cvarSystem->GetCVarString( "fs_game" );
-	savegameFile = fileSystem->OpenFileRead( in, true, game.Length() ? game : NULL );
+	savegameFile = DeflateFileRead( fileSystem->OpenFileRead( in, true, game.Length() ? game : NULL ) );
 
 	if ( savegameFile == NULL ) {
 		common->Warning( "Couldn't open savegame file %s", in.c_str() );
