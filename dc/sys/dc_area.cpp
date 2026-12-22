@@ -141,10 +141,14 @@ bool bypassCache,bypassStrips;
 unsigned rotations;
 #endif
 
+inline float localLight(float x,float y,float z) {
+    return 1.3f/(1+(x*x+y*y+z*z)/30000);
+}
+
 inline float vertexLight(Point v,float x,float y,float z) {
     float dx=v.x-(second ? 240 : 320), dz=v.z-80;
     return 0.46f + 1.35f/(1+(dx*dx+v.y*v.y+dz*dz)/24000)
-                 + 1.3f/(1+(x*x+y*y+z*z)/30000);
+                 + localLight(x,y,z);
 }
 
 struct Corner { float x,y,z,u,v,light; };
@@ -394,7 +398,9 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
                     out.world=indexed->point(index);
                     float x=out.world.x-eye.x, y=out.world.y-eye.y, z=out.world.z-eye.z;
                     out.view=camera.rotate(x,y,z);
-                    out.light=vertexLight(out.world,x,y,z);
+                    out.light=indexed->lighting ?
+                        indexed->lighting[index]*(1.f/32768)+localLight(x,y,z) :
+                        vertexLight(out.world,x,y,z);
 #ifdef DC_VERTEX_PROBE
                     ++rotations;
 #endif
@@ -406,7 +412,10 @@ static void drawMesh(const dc::Camera &camera,const Triangle *mesh,unsigned coun
                 v=face->p[j];
                 float x=v.x-eye.x, y=v.y-eye.y, z=v.z-eye.z;
                 q=camera.rotate(x,y,z,dcReferenceGeometry);
-                light=luminous ? 1.3f : vertexLight(v,x,y,z);
+                if (luminous) light=1.3f;
+                else if (indexed && indexed->lighting)
+                    light=indexed->lighting[indexed->triangles[i].index[j]]*(1.f/32768)+localLight(x,y,z);
+                else light=vertexLight(v,x,y,z);
 #ifdef DC_VERTEX_PROBE
                 ++rotations;
 #endif

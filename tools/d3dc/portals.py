@@ -5,10 +5,21 @@ import struct
 import numpy as np
 from area import encode_model
 from d3dc.proc import parse_proc
+from d3dc.visibility import add_pvs
 from d3dc.stripify import order_faces, cache_order
 
 
-def pack_indexed(blob, strips=False):
+def bake_light(point, lights):
+    """Static diffuse intensity in unsigned Q1.15, in viewer coordinates."""
+    x, y, z = (v / 16 for v in point)
+    intensity = 0.46
+    for px, py, pz, power, falloff in lights:
+        distance2 = (x-px)**2 + (y-py)**2 + (z-pz)**2
+        intensity += power / (1 + distance2 / falloff)
+    return round(min(65535 / 32768, intensity) * 32768)
+
+
+def pack_indexed(blob, strips=False, lights=None):
     """Quantize on the world grid before choosing each room's local base."""
     vertices = {}
     faces = bytearray()
@@ -26,16 +37,20 @@ def pack_indexed(blob, strips=False):
         ids = [vertices.setdefault(p, len(vertices)) for p in points]
         faces.extend(struct.pack("<3HI", *ids, color))
     base = tuple(map(min, zip(*vertices)))
-    result = bytearray(struct.pack("<4sII3i", b"DCA2", len(faces)//10, len(vertices), *base))
+    tag = b"DCA2" if lights is None else b"DCA3"
+    result = bytearray(struct.pack("<4sII3i", tag, len(faces)//10, len(vertices), *base))
     for point in vertices:
         delta = tuple(v - lo for v, lo in zip(point, base))
         if max(delta) > 65535:
             raise ValueError("Room spans more than 65535 grid steps, use DCA1")
         result.extend(struct.pack("<3H", *delta))
+    if lights is not None:
+        for point in vertices:
+            result.extend(struct.pack("<H", bake_light(point, lights)))
     return result + faces
 
 
-def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False):
+def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False, lights=None, pvs=False):
     world = parse_proc(data)
     models = world.areas()
     n = len(models)
@@ -62,8 +77,10 @@ def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=F
         doors.extend(struct.pack("<5fI", x, y0, y1, z0, z1, int(i in closed)))
         last = float(x)+16
     blobs = [encode_model(rooms[f"_area{i}"], origin) for i in range(n)]
-    if indexed or strips:
-        blobs = [pack_indexed(blob, strips) for blob in blobs]
+    if indexed or strips or lights is not None:
+        blobs = [pack_indexed(blob, strips, lights) for blob in blobs]
+    if pvs:
+        doors = add_pvs(doors)
     directory.mkdir(parents=True, exist_ok=False)
     for i, blob in enumerate(blobs):
         (directory / f"r{i:02}.bin").write_bytes(blob)
@@ -101,7 +118,7 @@ def corridor():
             + " ".join(links) + " }").encode()
 
 
-def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False):
+def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False, lights=None, pvs=False):
     """DCP2 uses the portal's first area on the lower-X side."""
     world = parse_proc(data)
     rooms = {m.name: m for m in world.areas()}
@@ -140,8 +157,10 @@ def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False, st
         if (i, "exit") in planes and planes[i, "exit"][0][0] <= planes[i, "entry"][0][0]+16:
             raise ValueError("Exit must be more than 16 units beyond entry")
     blobs = [encode_model(rooms[f"_area{i}"], origin) for i in range(n)]
-    if indexed or strips:
-        blobs = [pack_indexed(blob, strips) for blob in blobs]
+    if indexed or strips or lights is not None:
+        blobs = [pack_indexed(blob, strips, lights) for blob in blobs]
+    if pvs:
+        doors = add_pvs(doors)
     directory.mkdir(parents=True, exist_ok=False)
     for i, blob in enumerate(blobs):
         (directory / f"r{i:02}.bin").write_bytes(blob)
@@ -205,6 +224,11 @@ if __name__ == "__main__":
     parser.add_argument("--graph", action="store_true", help="DCP2 directed branch graph")
     parser.add_argument("--indexed", action="store_true", help="DCA2 rooms on a shared 1/16-unit grid")
     parser.add_argument("--strips", action="store_true", help="order DCA2 triangles for strips (implies --indexed)")
+    parser.add_argument("--pvs", action="store_true", help="precompute conservative room visibility")
+    parser.add_argument("--bake", action="store_true", help="bake the default static light into DCA3")
+    parser.add_argument("--light", type=float, nargs=5, action="append",
+                        metavar=("X", "Y", "Z", "POWER", "FALLOFF"),
+                        help="replace default light with one or more viewer-space lights")
     parser.add_argument("--origin", nargs=3, type=float, default=(0,0,0))
     parser.add_argument("--closed", type=int, action="append", default=[])
     parser.add_argument("directory", type=Path)
@@ -213,4 +237,9 @@ if __name__ == "__main__":
         parser.error("--stairs requires --test-fork")
     data = args.proc.read_bytes() if args.proc else fork(args.stairs) if args.test_fork else corridor()
     writer = export_graph if args.graph or args.test_fork else export
-    writer(data, args.directory, args.origin, args.closed, args.indexed, args.strips)
+    lights = args.light or ([(320, 0, 80, 1.35, 24000)] if args.bake else None)
+    if any(not np.isfinite(light).all() or max(map(abs, light[:3])) > 65536
+           or light[3] < 0 or light[4] <= 0
+           for light in lights or []):
+        parser.error("Expected finite lights within +/-65536 with nonnegative power and positive falloff")
+    writer(data, args.directory, args.origin, args.closed, args.indexed, args.strips, lights, args.pvs)

@@ -9,7 +9,7 @@ struct Slot {
     IndexedMesh indexed;
     unsigned bytes() const {
         unsigned geometry=faces ? size*sizeof(Triangle) :
-            indexed.count*sizeof(GridPoint)+size*sizeof(IndexedFace);
+            indexed.count*(sizeof(GridPoint)+(indexed.lighting ? 2 : 0))+size*sizeof(IndexedFace);
         return geometry+((size+groupSize-1)/groupSize)*sizeof(visibility::Bounds);
     }
     visibility::Bounds *boxes=nullptr;
@@ -37,8 +37,9 @@ struct Slot {
         file=fopen(path,"rb");
         if (!file || fread(tag,1,4,file)!=4 ||
             fread(&size,4,1,file)!=1 || !size || size>maxFaces) return fail();
-        if (!memcmp(tag,"DCA2",4)) {
-            if (!indexed.begin(file,size)) return fail();
+        bool baked=!memcmp(tag,"DCA3",4);
+        if (baked || !memcmp(tag,"DCA2",4)) {
+            if (!indexed.begin(file,size,baked)) return fail();
         } else if (!memcmp(tag,"DCA1",4)) {
             faces=new(std::nothrow) Triangle[size];
             if (!faces) return fail();
@@ -118,6 +119,8 @@ void stream(const bool *wanted,const unsigned *order,unsigned count) {
 portal::Door doors[portal::maxDoors];
 portal::Link links[portal::maxDoors];
 unsigned doorCount;
+uint16_t pvs[portal::maxRooms];
+bool hasPvs;
 int current;
 struct Motion {
     float velocity=0;
@@ -150,24 +153,37 @@ void close() {
     for (auto &s:slots) s.clear();
     current=0;
     motion=Motion();
+    hasPvs=false;
     doorCount=viewCount=0;
 }
 bool open(FILE *f) {
     char tag[4];
     unsigned n=0;
     bool ok=fread(tag,1,4,f)==4 && fread(&n,4,1,f)==1 && n && n<=portal::maxDoors;
+    hasPvs=ok && !memcmp(tag,"DCP3",4);
     if (ok && !memcmp(tag,"DCP1",4)) {
         ok=n<portal::maxRooms && fread(doors,sizeof(portal::Door),n,f)==n;
         for (unsigned i=0;i<n;++i) links[i]={i,i+1};
-    } else if (ok && !memcmp(tag,"DCP2",4)) {
+    } else if (ok && (hasPvs || !memcmp(tag,"DCP2",4))) {
         for (unsigned i=0;ok && i<n;++i)
             ok=fread(&links[i],sizeof(portal::Link),1,f)==1 &&
                fread(&doors[i],sizeof(portal::Door),1,f)==1;
     } else ok=false;
+    if (ok && hasPvs) ok=fread(pvs,sizeof(pvs),1,f)==1;
     ok=ok && fgetc(f)==EOF && !ferror(f) && portal::validGraph(links,doors,n);
     fclose(f);
+    if (ok && hasPvs) {
+        for (unsigned i=0;i<portal::maxRooms;++i) {
+            if (!(pvs[i]&(1u<<i))) return false;
+            for (unsigned j=0;j<i;++j)
+                if (bool(pvs[i]&(1u<<j))!=bool(pvs[j]&(1u<<i))) return false;
+        }
+        for (unsigned i=0;i<n;++i)
+            if (!(pvs[links[i].from]&(1u<<links[i].to))) return false;
+    }
     if (!ok || !initPanels() || !slot(0).begin(0)) return false;
     while (!slot(0).ready()) if (!slot(0).step()) return false;
+    printf("[portal] pvs=%d baked=%d\n",hasPvs,slot(0).indexed.lighting!=nullptr);
     doorCount=n;
     return true;
 }
@@ -218,6 +234,7 @@ void traverse(float c,float s,float cp,float sp) {
             int dir=parent.room==link.from ? 1 : parent.room==link.to ? -1 : 0;
             if (!dir || (k && dir!=parent.direction)) continue;
             unsigned dest=dir>0 ? link.to : link.from;
+            if (hasPvs && !(pvs[current]&(1u<<dest))) continue;
             portal::Door window=doors[i];
             if (k && !window.narrow(parent.window,eye)) continue;
             bool visible=window.visible(eye,c,s,cp,sp);
