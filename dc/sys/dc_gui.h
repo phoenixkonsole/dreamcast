@@ -8,3 +8,8 @@ struct MenuItem {
 bool DC_ReadLayout(MenuItem *items, int count);
 bool DC_ReadTexture(const char *path, unsigned w, unsigned h, void *target);
 void DC_SetSkill(int skill);
+// first map with converted geometry, false: none on the disc
+bool DC_StartGame();
+void DC_RestartMap();
+void DC_Command(const char *text);
+bool DC_ToggleInvertLook(bool toggle);

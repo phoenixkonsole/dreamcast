@@ -242,6 +242,22 @@ Verzeichnissuche öffnet; ohne ihn läuft alles über KOS, nur langsamer.
 Stichproben des Programmzählers; `dc/tools/profile.py ELF LOG VON BIS`
 summiert sie nach Funktionen.
 
+### Steuerung
+
+| Taste | Funktion |
+|---|---|
+| Stick | Umsehen |
+| Y / A / X / B | vor / zurück / links / rechts; Y zweimal: rennen |
+| R | Schießen, Bildschirme bedienen (dort auch A) |
+| L | Springen |
+| Steuerkreuz | hoch: Taschenlampe, runter: ducken, links: nachladen, rechts: nächste Waffe |
+| L + Steuerkreuz | hoch: PDA, runter: Zoom, links: vorige Waffe, rechts: Fäuste |
+| Start | Pausenmenü, Zwischensequenz überspringen |
+
+Die Belegung sind gewöhnliche Engine-Bindungen (`bind JOY_DPAD_UP "_impulse11"`)
+und lässt sich in `dc_startup.cfg` ändern. In Flycast liegen die Tasten auf der
+Tastatur: X/C/S/D = A/B/X/Y, Enter = Start, Pfeile, I/J/K/L = Stick, F/V = L/R.
+
 ### Analyse-Build für Speicherprofile
 
 `make -C dc analysis` baut dieselbe Engine mit denselben Einstellungen als

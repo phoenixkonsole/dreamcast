@@ -1120,6 +1120,7 @@ bool DC_WorldActive() {
 }
 
 void DC_WorldRelease() {
+	mapName.Clear();		// the next map starts with a full load
 	for ( int i = 0; i < MAX_BLOBS; i++ ) {
 		if ( blobs[i].mem ) {
 			pvr_mem_free( blobs[i].mem );
@@ -1134,7 +1135,7 @@ void DC_WorldRelease() {
 	memset( textures, 0, sizeof( textures ) );
 }
 
-void DC_WorldFrame() {
+void DC_WorldFrame( void (*overlay)() ) {
 	const renderView_t *rv = DC_PlayerView();
 	idRenderWorldLocal *world = static_cast<idRenderWorldLocal *>( gameRenderWorld );
 	const int start = Sys_Milliseconds();
@@ -1190,6 +1191,9 @@ void DC_WorldFrame() {
 				DrawEntity( e, rv->viewID );
 			}
 		}
+	}
+	if ( overlay ) {
+		overlay();
 	}
 	pvr_list_finish();
 	if ( numDeferred[1] ) {

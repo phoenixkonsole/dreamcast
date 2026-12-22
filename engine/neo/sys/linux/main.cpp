@@ -612,6 +612,8 @@ int main(int argc, char **argv) {
 	}
 
 #ifdef ID_DREAMCAST_PORT
+	extern void DC_BindController();
+	DC_BindController();
 	// no command line on the Dreamcast: an optional dc_startup.cfg next to
 	// the game data takes its place (e.g. "map demo_mars_city1" for tests)
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec dc_startup.cfg\n" );

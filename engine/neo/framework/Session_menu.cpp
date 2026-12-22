@@ -60,6 +60,9 @@ idSessionLocal::StartMainMenu
 void idSessionLocal::StartMenu( bool playIntro ) {
 #ifdef ID_DREAMCAST_PORT
 	if ( !guiMainMenu ) {
+		// the frontend of dc/sys/dc_menu.cpp takes the place of the PC menu
+		extern bool dc_paused;
+		dc_paused = mapSpawned;
 		return;
 	}
 #endif

@@ -6,6 +6,7 @@
 #include "dc_area.h"
 #include "dc_bench.h"
 #include "dc_world.h"
+#include "dc_input.h"
 #include <arch/arch.h>
 #include <cstring>
 #include <cmath>
@@ -47,6 +48,8 @@ void rect(int x, int y, int w, int h, unsigned color, float z = 2) {
     vertex(x,y+h,z,color); vertex(x+w,y+h,z,color,true);
 }
 
+float textZ = 3;
+
 void text(int x, int y, int scale, const char *s, unsigned color) {
     for (; *s; ++s, x += 6 * scale) {
         int i = *s >= 'A' && *s <= 'Z' ? *s - 'A' :
@@ -57,7 +60,7 @@ void text(int x, int y, int scale, const char *s, unsigned color) {
                 if (!(font[i][col] & (1 << row))) { ++row; continue; }
                 int start = row++;
                 while (font[i][col] & (1 << row)) ++row;
-                rect(x+col*scale,y+start*scale,scale,(row-start)*scale,color,3);
+                rect(x+col*scale,y+start*scale,scale,(row-start)*scale,color,textZ);
             }
         }
     }
@@ -200,7 +203,7 @@ void pcInput(unsigned buttons) {
     } else if (page == Difficulty) {
         if (hit & CONT_DPAD_UP) skill = (skill+2)%3;
         if (hit & CONT_DPAD_DOWN) skill = (skill+1)%3;
-        if (hit & CONT_A) { switchFailed=false; DC_SetSkill(skill); page = DC_OpenArea() ? Area : Unavailable; }
+        if (hit & CONT_A) { switchFailed=false; DC_SetSkill(skill); page = DC_StartGame() ? Home : DC_OpenArea() ? Area : Unavailable; }
     } else if (page == Area && !DC_IsRoute() && (hit & CONT_A)) {
         switchFailed = !DC_SwitchArea();
     } else if (page == Options) {
@@ -254,6 +257,58 @@ void pcDraw() {
 }
 }
 
+// Pause menu in front of the running map
+namespace {
+int pauseItem;
+bool pauseControls;
+
+void pauseInput(unsigned buttons) {
+    unsigned hit = buttons & ~previous;
+    previous = buttons;
+    if (pauseControls) {
+        if (hit & (CONT_A|CONT_B|CONT_START)) pauseControls = false;
+        return;
+    }
+    if (hit & CONT_DPAD_UP) pauseItem = (pauseItem+4)%5;
+    if (hit & CONT_DPAD_DOWN) pauseItem = (pauseItem+1)%5;
+    if (hit & (CONT_B|CONT_START)) dc_paused = false;
+    else if (hit & CONT_A) {
+        if (pauseItem == 1) pauseControls = true;
+        else if (pauseItem == 2) DC_ToggleInvertLook(true);
+        else {
+            dc_paused = false;
+            if (pauseItem == 3) DC_RestartMap();
+            if (pauseItem == 4) DC_Command("disconnect\n");
+        }
+    }
+}
+
+void pauseDraw() {
+    const float back = 100, front = 101, top = 102;     // nearer than the world
+    pvr_prim(&header,sizeof(header));
+    rect(150,90,340,300,0xff101924,back);
+    rect(150,90,340,3,0xff9eddf8,front);
+    textZ = top;
+    if (pauseControls) {
+        static const char *lines[] = {
+            "STICK       LOOK", "Y A X B     MOVE", "Y TWICE     RUN", "R           FIRE  USE", "L           JUMP",
+            "UP          FLASHLIGHT", "DOWN        CROUCH", "LEFT        RELOAD", "RIGHT       NEXT WEAPON",
+            "L   UP      PDA", "L   DOWN    ZOOM", "L   LEFT    LAST WEAPON", "L   RIGHT   FISTS"
+        };
+        for (unsigned i=0; i<sizeof(lines)/sizeof(lines[0]); ++i) text(168,108+int(i)*21,2,lines[i],white);
+    } else {
+        const char *labels[] = {"CONTINUE", "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
+            "RESTART MAP", "MAIN MENU"};
+        text(170,108,3,"PAUSE",0xff9eddf8);
+        for (int i=0; i<5; ++i) {
+            if (i == pauseItem) rect(160,152+i*44,320,34,0xff345a71,front);
+            text(176,162+i*44,2,labels[i],i == pauseItem ? white : muted);
+        }
+    }
+    textZ = 3;
+}
+}
+
 bool DC_BenchScene(int scene) {
     if (page == Area) DC_CloseArea();
     page=Home;
@@ -302,14 +357,23 @@ void DC_MenuFrame() {
             logo.release();
             inWorld = true;
         }
-        DC_WorldFrame();
+        if (dc_paused) {
+            dcPad_t pad;
+            DC_PadState(pad);
+            pauseInput(pad.buttons);
+        } else {
+            previous = ~0u;     // a button has to be released before the menu takes it
+            pauseItem = 0;
+        }
+        DC_WorldFrame(dc_paused ? pauseDraw : nullptr);
         return;
     }
     if (inWorld) {
         // back to the menu: load its textures again
         pvr_wait_render_done();
         DC_WorldRelease();
-        inWorld = started = false;
+        inWorld = started = dc_paused = false;
+        previous = ~0u;
         return;
     }
     maple_device_t *pad = maple_enum_type(0,MAPLE_FUNC_CONTROLLER);

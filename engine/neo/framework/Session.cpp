@@ -2686,6 +2686,10 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	insideUpdateScreen = false;
 }
 
+#ifdef ID_DREAMCAST_PORT
+bool dc_paused = false;		// the pause menu of dc/sys/dc_menu.cpp is open
+#endif
+
 /*
 ===============
 idSessionLocal::Frame
@@ -2819,6 +2823,12 @@ void idSessionLocal::Frame() {
 
 	//------------ single player game tics --------------
 
+#ifdef ID_DREAMCAST_PORT
+	if ( mapSpawned && dc_paused ) {
+		lastGameTic = latchedTicNumber;
+		return;
+	}
+#endif
 	if ( !mapSpawned || guiActive ) {
 		// early exit, won't do RunGameTic .. but still need to update mouse position for GUIs
 		usercmdGen->GetDirectUsercmd();

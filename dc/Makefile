@@ -44,7 +44,7 @@ DC_SRC := $(wildcard sys/*.cpp)
 
 # host analysis build (make analysis): engine plus the portable platform files
 ANA_BUILD ?= ../build/analysis
-ANA_SRC   := sys/dc_sys.cpp sys/dc_threads.cpp sys/dc_net.cpp tests/host_analysis.cpp
+ANA_SRC   := sys/dc_sys.cpp sys/dc_input.cpp sys/dc_threads.cpp sys/dc_net.cpp tests/host_analysis.cpp
 
 IDLIB_OBJ  := $(patsubst $(ENGINE)/%.cpp,$(BUILD)/%.o,$(IDLIB_SRC))
 ENGINE_OBJ := $(patsubst $(ENGINE)/%.cpp,$(BUILD)/%.o,$(ENGINE_SRC)) \
