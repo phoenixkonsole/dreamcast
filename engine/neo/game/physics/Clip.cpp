@@ -33,7 +33,13 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "physics/Clip.h"
 
+#ifdef ID_DREAMCAST_PORT
+// Dreamcast: 512 instead of 4096 leaf sectors (20 instead of 160 KB) and
+// fewer links per clip model; the demo maps link a few hundred models
+#define	MAX_SECTOR_DEPTH				9
+#else
 #define	MAX_SECTOR_DEPTH				12
+#endif
 #define MAX_SECTORS						((1<<(MAX_SECTOR_DEPTH+1))-1)
 
 typedef struct clipSector_s {

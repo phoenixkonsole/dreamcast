@@ -355,6 +355,11 @@ void idRenderWorldLocal::ParseNodes( idLexer *src ) {
 	if ( numAreaNodes < 0 ) {
 		src->Error( "R_ParseNodes: bad numAreaNodes" );
 	}
+#ifdef ID_DREAMCAST_PORT
+	if ( numAreaNodes > 32767 ) {
+		src->Error( "R_ParseNodes: %d area nodes, at most 32767", numAreaNodes );
+	}
+#endif
 	areaNodes = (areaNode_t *)R_ClearedStaticAlloc( numAreaNodes * sizeof( areaNodes[0] ) );
 
 	for ( i = 0 ; i < numAreaNodes ; i++ ) {

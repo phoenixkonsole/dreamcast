@@ -522,7 +522,11 @@ int dc_spawnIndex;	// map entity being spawned, 0 outside of SpawnMapEntities
 
 // for operator new of libstdc++ (dc/sys, containers), which would abort
 // with bad_alloc: no size here, the sbrk line before it has it
+extern bool (*dc_reclaimMemory)(void);	// idlib/Heap.cpp
 static void DC_NewFailed(void) {
+	if (dc_reclaimMemory && dc_reclaimMemory()) {
+		return;		// operator new tries again
+	}
 	DC_OutOfMemory(0);
 }
 

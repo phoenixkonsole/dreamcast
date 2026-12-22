@@ -59,7 +59,6 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   - [x] Decl-Namen im Pool (−0,33 MB), Sprachtabelle im Pool (−0,24 MB)
   - [x] `idSmokeParticles`: 512 statt 10.000 Partikel (−0,61 MB)
 - 🟠 Grundbedarf weiter senken (Ziel ≤ 6 MB)
-  - Decl-Objekte (~1 MB für ~10.800 Decls): Felder kompakter
   - Klassentypen `idTypeInfo` (0,38 MB), Skripttypen (0,2 MB)
   - Blockcache der Disc (128 KB) bleibt, Karten laden auch danach
 - [x] Binäres Kollisionsformat `.dcm` (Konverter `convert.py engine`) und
@@ -208,15 +207,36 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 - [x] Aufbau der Kollisionsmodelle ohne Speicherspitze: keine
   Winding-Listen (492 KB) für Modelle ohne Brushes, Hashtabellen nach dem
   Verschmelzen freigegeben, Felder an Ort und Stelle gekürzt.
-  Stand Flycast: demo_mars_city1 kommt bis Entity 181 von 216, dann ist
-  der Heap voll (11,17 von 11,33 MB belegt). Es fehlen etwa 0,3 MB für
-  die restlichen Entities und rund 2 MB für Spieler und die ersten
-  Frames (Host: 11,17 → 13,15 MB).
-  Nächste Schritte:
-  Skript-Parameter (jeder ein eigenes `idWinStr`,
-  56 Byte), Fensterobjekte (600–1000 Byte),
-  Kollision aus Render-Modellen (mc_outside.lwo 442 KB), Grundlast weiter
-  senken (Variablendefinitionen 0,54 MB, Decl-Objekte 0,76 MB).
+- [x] Spieler und erste Frames (Host 13,18 → 10,99 MB nach 10 Frames):
+  - MD5-Meshes erst beim ersten Zeichnen, beim Laden nur Gelenke und
+    Bounds (`.dmb` Version 2, Overlay neu erzeugen). Sie bleiben danach
+    bis zum Kartenwechsel im Speicher.
+  - Waffen (Modell, Animationen, Sounds) erst, wenn der Spieler sie besitzt
+  - Decl-Objekte 40 statt 64 Byte plus malloc-Kopf, aus Blöcken zu 128
+    (Quelltext-Prüfsumme je Decl entfällt, die Disc ist unveränderlich)
+  - Sprachtabelle als sortierte Liste mit Zahlenschlüsseln (298 → 202 KB)
+  - `idClip`: 1.024 statt 8.192 Sektoren (−140 KB)
+  - Seite des ungenutzten `idHeap` entfällt (−64 KB), BSP-Knoten 24 Byte
+  - Bei vollem Heap gibt der Animations-Cache Frames frei, bevor die
+    Engine anhält
+- [x] **`demo_mars_city1` lädt in Flycast** (alle 216 Entities, Spieler)
+  und rechnet 10 Spiel-Frames: 11,17 von 11,33 MB belegt, etwa 80 KB frei.
+- 🔴 Danach läuft die Karte noch nicht weiter: Kurz nach dem ersten Frame
+  der Hauptschleife fehlen 143 KB am Stück für die Animationsdaten einer
+  langen Zwischensequenz (`window.md5anim` von Betruger). Solche
+  Animationen in Stücken von der Disc lesen statt ganz.
+- 🔴 Die Karte wird auf der Dreamcast noch nicht gezeichnet: Die
+  Hauptschleife zeigt nach dem Laden das Menü (`DC_MenuFrame`). Die
+  Render-Welt der Engine an den PVR-Pfad anschließen.
+- 🔴 Ladezeit: 182 s für `demo_mars_city1` in Flycast, obwohl die
+  Disc-Zeiten dort übersprungen werden. Zeitverteilung messen.
+- 🔴 Reserve schaffen: Zeichnen lädt weitere Meshes, dazu Waffen, GUIs und
+  Figuren im Spielverlauf. Größte Posten (Host): Skript 2,4 MB
+  (Anweisungen 0,8, Variablendefinitionen 0,54), Decls 1,2, KI-Daten 0,85,
+  Kollision 0,8, statische Modelle 0,7, GUIs 0,5, pk4-Index 0,43,
+  BSP-Knoten der Render-Welt 0,27
+- 🟠 Ruckler beim Nachladen (Waffe aufnehmen, erstes Zeichnen einer Figur)
+  auf der Dreamcast messen
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
 - 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker

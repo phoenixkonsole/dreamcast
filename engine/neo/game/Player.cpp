@@ -1184,6 +1184,13 @@ void idPlayer::SetupWeaponEntity( void ) {
 	}
 
 	for( w = 0; w < MAX_WEAPONS; w++ ) {
+#ifdef ID_DREAMCAST_PORT
+		// only the weapons the player has; one picked up later is read when
+		// it is raised (demo_mars_city1 allows nothing but the fists)
+		if ( !( inventory.weapons & ( 1 << w ) ) ) {
+			continue;
+		}
+#endif
 		weap = spawnArgs.GetString( va( "def_weapon%d", w ) );
 		if ( weap && *weap ) {
 			idWeapon::CacheWeapon( weap );

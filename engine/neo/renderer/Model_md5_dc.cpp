@@ -52,7 +52,7 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
-static const int DMB_VERSION = 1;
+static const int DMB_VERSION = 2;
 static const unsigned short DC_WEIGHT_LAST = 0x8000;
 
 /*
@@ -239,11 +239,18 @@ bool idMD5Mesh::LoadBinary( idFile *f, int numJoints, const idJointMat *joints )
 /*
 ====================
 idRenderModelMD5::LoadBinary
+
+Spawning a character or a weapon needs its joints, default pose and bounds.
+The meshes (1.1 MB on demo_mars_city1) are read when the model is drawn for
+the first time and then stay: the surfaces of cached dynamic models share
+the indexes of their deformInfo. The game keeps pointers to the joints, so
+reading the meshes leaves them alone.
 ====================
 */
-bool idRenderModelMD5::LoadBinary( void ) {
+bool idRenderModelMD5::LoadBinary( bool meshesOnly ) {
 	char magic[ 4 ];
 	unsigned int header[ 3 ];
+	float fileBounds[ 6 ];
 	int i;
 
 #ifdef DC_HOST_ANALYSIS
@@ -259,54 +266,73 @@ bool idRenderModelMD5::LoadBinary( void ) {
 		return false;
 	}
 	bool ok = DMB_Read( f, magic, 4 ) && !memcmp( magic, "DMB1", 4 ) && DMB_Read( f, header, sizeof( header ) )
-		&& header[0] == ( unsigned int )DMB_VERSION && header[1] < 1024 && header[2] < 256;
+		&& header[0] == ( unsigned int )DMB_VERSION && header[1] < 1024 && header[2] < 256
+		&& DMB_Read( f, fileBounds, sizeof( fileBounds ) )
+		&& ( !meshesOnly || header[1] == ( unsigned int )joints.Num() );
 	if ( ok ) {
 		int numJoints = header[1];
-		joints.SetGranularity( 1 );
-		joints.SetNum( numJoints );
-		defaultPose.SetGranularity( 1 );
-		defaultPose.SetNum( numJoints );
-		meshes.SetGranularity( 1 );
-		meshes.SetNum( header[2] );
+		if ( !meshesOnly ) {
+			joints.SetGranularity( 1 );
+			joints.SetNum( numJoints );
+			defaultPose.SetGranularity( 1 );
+			defaultPose.SetNum( numJoints );
+		} else {
+			meshes.SetGranularity( 1 );
+			meshes.SetNum( header[2] );
+		}
 		idJointMat *poseMat3 = ( idJointMat * )_alloca16( numJoints * sizeof( *poseMat3 ) );
 
 		for ( i = 0; i < numJoints && ok; i++ ) {
-			idMD5Joint *joint = &joints[ i ];
-			idJointQuat *pose = &defaultPose[ i ];
+			idJointQuat pose;
+			idStr jointName;
 			int parent;
 			float tq[ 6 ];
-			ok = DMB_ReadString( f, joint->name ) && DMB_Read( f, &parent, 4 ) && DMB_Read( f, tq, sizeof( tq ) )
+			ok = DMB_ReadString( f, jointName ) && DMB_Read( f, &parent, 4 ) && DMB_Read( f, tq, sizeof( tq ) )
 				&& parent < i;
 			if ( !ok ) {
 				break;
 			}
-			joint->parent = parent < 0 ? NULL : &joints[ parent ];
-			pose->t.Set( tq[0], tq[1], tq[2] );
-			pose->q.Set( tq[3], tq[4], tq[5], 0.0f );
-			pose->q.w = pose->q.CalcW();
+			pose.t.Set( tq[0], tq[1], tq[2] );
+			pose.q.Set( tq[3], tq[4], tq[5], 0.0f );
+			pose.q.w = pose.q.CalcW();
 			// as in LoadModel: the file holds the pose in model space
-			poseMat3[ i ].SetRotation( pose->q.ToMat3() );
-			poseMat3[ i ].SetTranslation( pose->t );
-			if ( joint->parent ) {
-				pose->q = ( poseMat3[ i ].ToMat3() * poseMat3[ parent ].ToMat3().Transpose() ).ToQuat();
-				pose->t = ( poseMat3[ i ].ToVec3() - poseMat3[ parent ].ToVec3() ) * poseMat3[ parent ].ToMat3().Transpose();
+			poseMat3[ i ].SetRotation( pose.q.ToMat3() );
+			poseMat3[ i ].SetTranslation( pose.t );
+			if ( meshesOnly ) {
+				continue;
 			}
+			joints[ i ].name = jointName;
+			joints[ i ].parent = parent < 0 ? NULL : &joints[ parent ];
+			if ( parent >= 0 ) {
+				pose.q = ( poseMat3[ i ].ToMat3() * poseMat3[ parent ].ToMat3().Transpose() ).ToQuat();
+				pose.t = ( poseMat3[ i ].ToVec3() - poseMat3[ parent ].ToVec3() ) * poseMat3[ parent ].ToMat3().Transpose();
+			}
+			defaultPose[ i ] = pose;
 		}
 		for ( i = 0; i < meshes.Num() && ok; i++ ) {
 			ok = meshes[ i ].LoadBinary( f, numJoints, poseMat3 );
 		}
-		if ( ok ) {
-			CalculateBounds( poseMat3 );
+		if ( ok && !meshesOnly ) {
+			bounds[0].Set( fileBounds[0], fileBounds[1], fileBounds[2] );
+			bounds[1].Set( fileBounds[3], fileBounds[4], fileBounds[5] );
 		}
 	}
 	fileSystem->CloseFile( f );
+	dcMeshesPending = ok && !meshesOnly;
+	if ( !ok && meshesOnly ) {
+		common->Warning( "%s.dmb: could not read the meshes", name.c_str() );
+		meshes.Clear();
+		return false;
+	}
 	if ( !ok ) {
 		common->Warning( "%s.dmb is damaged, loading the text form", name.c_str() );
 		PurgeModel();
 		purged = false;
 		return false;
 	}
-	fileSystem->ReadFile( name, NULL, &timeStamp );
+	if ( !meshesOnly ) {
+		fileSystem->ReadFile( name, NULL, &timeStamp );
+	}
 #ifdef DC_HOST_ANALYSIS
 	if ( getenv( "DC_MEMLOG" ) ) {
 		int verts = 0, weights = 0;
@@ -317,7 +343,8 @@ bool idRenderModelMD5::LoadBinary( void ) {
 		common->Printf( "[DC] md5 mesh %s: %d bytes, %d joints %d meshes %d verts %d weights\n", name.c_str(),
 			( int )( mallinfo2().uordblks - dcm0 ), joints.Num(), meshes.Num(), verts, weights );
 	}
-	if ( getenv( "DC_MD5CHECK" ) ) {
+	if ( getenv( "DC_MD5CHECK" ) && !meshesOnly ) {
+		LoadBinary( true );
 		CompareWithText();
 	}
 #endif

@@ -199,7 +199,10 @@ public:
 	virtual void				PurgeModel();
 	virtual void				LoadModel();
 #ifdef ID_DREAMCAST_PORT
-	bool						LoadBinary( void );
+	// Reads the .dmb: joints and bounds when the model is loaded, the meshes
+	// when it is drawn for the first time (InstantiateDynamicModel).
+	bool						LoadBinary( bool meshesOnly = false );
+	bool						dcMeshesPending = false;
 #ifdef DC_HOST_ANALYSIS
 	void						CompareWithText( void );
 #endif

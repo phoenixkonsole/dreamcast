@@ -45,3 +45,12 @@ def test_write_layout():
     assert data[:4] == b"DMB1"
     assert struct.unpack_from("<III", data, 4) == (md5mesh.DMB_VERSION, 2, 1)
     assert len(data) % 4 == 0
+
+
+def test_bind_bounds():
+    m = md5mesh.parse_md5mesh(SAMPLE.replace(b"( 0.5 0 0 )", b"( 0 0 0 )"))
+    # vertices: (1 0 0), 0.25*(0 4 0) + 0.75*((1 2 3) + (0 0 8)), (3 4 5)
+    np.testing.assert_allclose(md5mesh.bind_bounds(m), [[0.75, 0, 0], [3, 4, 8.25]])
+    # 90 degrees about x: (0 4 0) turns to (0 0 4) or (0 0 -4), lengths stay
+    m = md5mesh.parse_md5mesh(SAMPLE)
+    assert np.isfinite(md5mesh.bind_bounds(m)).all()

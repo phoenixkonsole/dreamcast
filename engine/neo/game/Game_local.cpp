@@ -1213,6 +1213,10 @@ void idGameLocal::MapPopulate( void ) {
 	// parse the key/value pairs and spawn entities
 	SpawnMapEntities();
 #ifdef ID_DREAMCAST_PORT
+#ifndef DC_HOST_ANALYSIS
+	extern int dc_spawnIndex;
+	dc_spawnIndex = 0;
+#endif
 	DC_HeapStats( "map: entities spawned" );
 #endif
 
@@ -1744,6 +1748,16 @@ merging the entitydef.  It could be done post-merge, but that would
 avoid the fast pre-cache check associated with each entityDef
 ===================
 */
+#ifdef ID_DREAMCAST_PORT
+static bool dcCacheWeapon;
+
+void idGameLocal::DC_CacheWeaponMedia( const idDict *dict ) {
+	dcCacheWeapon = true;
+	CacheDictionaryMedia( dict );
+	dcCacheWeapon = false;
+}
+#endif
+
 void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 	const idKeyValue *kv;
 
@@ -1757,6 +1771,16 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 	if ( cvarSystem->GetCVarBool( "com_makingBuild" ) ) {
 		GetShakeSounds( dict );
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast: a weapon's view model, animations, sounds, projectile and
+	// brass are read when the player owns it (idWeapon::CacheWeapon) or
+	// raises it, not because the player's def lists every weapon. The world
+	// model of a weapon lying in the map is loaded by the item itself.
+	if ( !dcCacheWeapon && dict->FindKey( "weapon_scriptobject" ) ) {
+		return;
+	}
+#endif
 
 	kv = dict->MatchPrefix( "model" );
 	while( kv ) {
