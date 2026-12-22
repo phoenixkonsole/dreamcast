@@ -57,6 +57,9 @@ typedef enum {
 } etype_t;
 
 class function_t {
+#ifdef ID_DREAMCAST_PORT
+	friend class idProgram;
+#endif
 public:
 						function_t();
 
@@ -97,6 +100,9 @@ Contains type information for variables and functions.
 ***********************************************************************/
 
 class idTypeDef {
+#ifdef ID_DREAMCAST_PORT
+	friend class idProgram;
+#endif
 private:
 	etype_t						type;
 	idStr						name;
@@ -318,6 +324,9 @@ class idVarDefName;
 
 class idVarDef {
 	friend class idVarDefName;
+#ifdef ID_DREAMCAST_PORT
+	friend class idProgram;
+#endif
 
 public:
 	int						num;			// global index/ID of variable
@@ -481,6 +490,14 @@ private:
 
 	void										CompileStats( void );
 	byte										*ReserveMem(int size);
+#ifdef ID_DREAMCAST_PORT
+	// Script_Precompiled.cpp: the compiled base program as a binary file,
+	// written on the PC and loaded on the Dreamcast instead of compiling
+	bool										LoadPrecompiled( const char *defaultScript );
+#ifdef DC_HOST_ANALYSIS
+	bool										WritePrecompiled( const char *defaultScript, const char *path ) const;
+#endif
+#endif
 	idVarDef									*AllocVarDef(idTypeDef *type, const char *name, idVarDef *scope);
 
 public:

@@ -134,7 +134,7 @@ FLYCAST=/pfad/zu/flycast scripts/test-flycast.sh
 Der Test startet ohne Disc und prüft, ob die Engine nach der Systeminitialisierung
 die fehlende Datei `default.cfg` meldet. Das Skript beendet Flycast, sobald
 das Log Erfolg oder einen Fehler zeigt, und lädt mit `FastGDRomLoad`.
-Dauer: ohne Disc 2 s, Demo-Menü ~60 s, Karte ~55 s. `FLYCAST_TIMEOUT`
+Dauer: ohne Disc 2 s, Demo-Menü ~42 s, Karte ~34 s. `FLYCAST_TIMEOUT`
 begrenzt nur hängende Läufe (Standard 30 s, mit Disc 120 s).
 
 Für den Sitzungstest muss ein lokales, bootfähiges Disc-Image den aktuellen
@@ -192,9 +192,16 @@ Engine-Kartendateien des Konverters über die pk4:
 
 ```sh
 python3 tools/d3dc/convert.py engine /pfad/zu/demo out/engine
+python3 tools/d3dc/convert.py scripts /pfad/zu/demo out/engine   # braucht make -C dc analysis
 scripts/make-test-disc.sh --map game/demo_mars_city1 --overlay out/engine /pfad/zu/demo/demo00.pk4 out/test-map
 FLYCAST=... scripts/test-flycast.sh --map out/test-map/disc.gdi
 ```
+
+`convert.py scripts` kompiliert die Spielskripte mit dem Analyse-Build
+auf dem PC und schreibt `script/doom_main.script.dcbin`. Die Engine lädt das
+fertige Programm in 2 s, statt 21 s zu kompilieren. Haben sich Spielcode oder
+Skripte geändert, kompiliert sie wie bisher. Auch der Demo-Test profitiert
+davon: `make-test-disc.sh --overlay out/engine …`.
 
 Der Test gibt die Heap-Marken `[DC] map: …` aus. Noch reicht der Speicher
 nicht für eine ganze Karte, siehe [Architektur](docs/ARCHITEKTUR.md).

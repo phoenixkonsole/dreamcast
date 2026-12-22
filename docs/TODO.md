@@ -51,11 +51,21 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 
 ## Ladezeit
 
-Gemessen in Flycast (SH-4 in Echtzeit) bis zum Menü: 56 s.
+Gemessen in Flycast bis zum Menü: 45 s (vorher 56 s).
 
-- 🔴 Skripte vorkompilieren (Kompilieren dauert 21 s)
-- 🟠 Disc-Index statt pk4-Verzeichnis (Einlesen der 11.152 Einträge dauert 9 s)
-- 🟠 Menütexturen schneller laden (9 s)
+Der größte Bremser ist das Lesen von der Disc: `idFile` liest über
+newlib-`FILE` in 1-KB-Stücken, KOS schickt dann für jeden Sektor einen
+eigenen GD-ROM-Befehl (~120 KB/s). Mit 32-Byte-ausgerichtetem Ziel und
+Lesen ab Sektorgrenze nutzt KOS DMA über viele Sektoren.
+
+- [x] Skripte vorkompiliert (`convert.py scripts`): 21 s → 2,1 s
+- 🔴 Ausgerichtetes Lesen für alle Dateien und pk4 (Filesystem 10 s,
+  Decls 5 s, Menü 9 s bestehen größtenteils aus Lesen)
+- 🟠 Prüfung der vorkompilierten Skripte schneller: 1,4 s für die Länge
+  von ~100 Skriptdateien in der pk4
+- 🟠 Disc-Index statt pk4-Verzeichnis (11.152 Einträge)
+- 🔴 Skript-VM kompakter: Anweisungen mit 16-Bit-Verweisen statt
+  Zeigern (1,36 MB → ~0,9 MB), Namen der Variablen nur bei Bedarf
 
 ## Grafik
 
@@ -79,5 +89,5 @@ Gemessen in Flycast (SH-4 in Echtzeit) bis zum Menü: 56 s.
 - 🟢 Disc-Image für echte Hardware (CDI für CD-R, GDI für GDEMU/MODE)
 - 🟢 Alle Karten der Vollversion segmentieren und testen
 
-Testdauer in Flycast: ohne Disc 2 s, Demo-Menü ~60 s, Karte ~55 s.
+Testdauer in Flycast: ohne Disc 2 s, Demo-Menü ~42 s, Karte ~34 s.
 Das Skript beendet Flycast, sobald Erfolg oder Fehler im Log steht.
