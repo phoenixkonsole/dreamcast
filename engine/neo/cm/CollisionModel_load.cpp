@@ -1857,16 +1857,25 @@ static int CM_FindSplitter( const cm_node_t *node, const idBounds &bounds, int *
 	// Dreamcast: a node with few polygons and brushes of its own is a leaf.
 	// The original also splits on the bounds of the items its parents keep,
 	// which every trace through the node tests anyway: demo_mars_city1's
-	// outside model got 25862 nodes for 2313 polygons (1.2 MB).
+	// outside model got 25862 nodes for 2313 polygons (1.2 MB). With
+	// leaves of up to 32 items it gets 598 nodes and 4673 polygon references
+	// (8: 2716 and 8176, 88 KB more); a trace tests the bounds of up to 32
+	// polygons in a leaf it reaches.
 	{
+#ifdef DC_HOST_ANALYSIS
+		static int leafItems = getenv( "DC_CMLEAF" ) ? atoi( getenv( "DC_CMLEAF" ) ) : CM_LEAF_ITEMS;
+#define CM_LEAF_ITEMS_ leafItems
+#else
+#define CM_LEAF_ITEMS_ CM_LEAF_ITEMS
+#endif
 		int items = 0;
-		for ( pref = node->polygons; pref && items <= CM_LEAF_ITEMS; pref = pref->next ) {
+		for ( pref = node->polygons; pref && items <= CM_LEAF_ITEMS_; pref = pref->next ) {
 			items++;
 		}
-		for ( bref = node->brushes; bref && items <= CM_LEAF_ITEMS; bref = bref->next ) {
+		for ( bref = node->brushes; bref && items <= CM_LEAF_ITEMS_; bref = bref->next ) {
 			items++;
 		}
-		if ( items <= CM_LEAF_ITEMS ) {
+		if ( items <= CM_LEAF_ITEMS_ ) {
 			return false;
 		}
 	}
@@ -3081,6 +3090,89 @@ void idCollisionModelManagerLocal::OptimizeArrays( cm_model_t *model ) {
 	}
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+CM_DC_CompactPolygons
+
+Dreamcast: a model built here (render models, maps without a .dcm) got
+each polygon from its own allocation, and merging freed many of them
+again: copy the polygons into one block, as the .cm and .dcm loaders
+allocate them. A polygon linked into several nodes is copied once; its
+old copy keeps the new address in its first bytes until it is freed.
+================
+*/
+static void CM_DC_CompactPolygons_r( cm_node_t *node, byte **next, int count ) {
+	while ( node ) {
+		for ( cm_polygonRef_t *pref = node->polygons; pref; pref = pref->next ) {
+			cm_polygon_t *p = pref->p;
+			if ( p->checkcount == count ) {
+				pref->p = *( cm_polygon_t ** )p;
+				continue;
+			}
+			const int size = sizeof( cm_polygon_t ) + ( p->numEdges - 1 ) * sizeof( p->edges[0] );
+			cm_polygon_t *n = ( cm_polygon_t * )*next;
+			memcpy( n, p, size );
+			*next += size;
+			p->checkcount = count;
+			*( cm_polygon_t ** )p = n;
+			pref->p = n;
+		}
+		if ( node->planeType == -1 ) {
+			break;
+		}
+		CM_DC_CompactPolygons_r( node->children[1], next, count );
+		node = node->children[0];
+	}
+}
+
+static void CM_DC_CollectPolygons_r( cm_node_t *node, idList<cm_polygon_t *> &list, int count ) {
+	while ( node ) {
+		for ( cm_polygonRef_t *pref = node->polygons; pref; pref = pref->next ) {
+			if ( pref->p->checkcount != count ) {
+				pref->p->checkcount = count;
+				list.Append( pref->p );
+			}
+		}
+		if ( node->planeType == -1 ) {
+			break;
+		}
+		CM_DC_CollectPolygons_r( node->children[1], list, count );
+		node = node->children[0];
+	}
+}
+
+static void CM_DC_CompactPolygons( cm_model_t *model, int &checkCount ) {
+	if ( model->polygonBlock != NULL || model->numPolygons == 0 || model->node == NULL ) {
+		return;
+	}
+	// the old polygons, each once
+	idList<cm_polygon_t *> old;
+	old.SetGranularity( 1024 );
+	checkCount++;
+	CM_DC_CollectPolygons_r( model->node, old, checkCount );
+
+	int memory = 0;
+	for ( int i = 0; i < old.Num(); i++ ) {
+		memory += sizeof( cm_polygon_t ) + ( old[i]->numEdges - 1 ) * sizeof( old[i]->edges[0] );
+	}
+	model->polygonBlock = ( cm_polygonBlock_t * )Mem_Alloc( sizeof( cm_polygonBlock_t ) + memory );
+	byte *next = ( ( byte * )model->polygonBlock ) + sizeof( cm_polygonBlock_t );
+
+	checkCount++;
+	CM_DC_CompactPolygons_r( model->node, &next, checkCount );
+	assert( next == ( ( byte * )model->polygonBlock ) + sizeof( cm_polygonBlock_t ) + memory );
+	model->polygonBlock->bytesRemaining = 0;
+	model->polygonBlock->next = next;
+
+	// the copies must not look checked by a trace with this count
+	checkCount++;
+	for ( int i = 0; i < old.Num(); i++ ) {
+		Mem_Free( old[i] );
+	}
+}
+#endif
+
 /*
 ================
 idCollisionModelManagerLocal::FinishModel
@@ -3102,6 +3194,9 @@ void idCollisionModelManagerLocal::FinishModel( cm_model_t *model ) {
 
 	// remove all unused vertices and edges
 	OptimizeArrays( model );
+#ifdef ID_DREAMCAST_PORT
+	CM_DC_CompactPolygons( model, checkCount );
+#endif
 	// get model bounds from brush and polygon bounds
 	CM_GetNodeBounds( &model->bounds, model->node );
 	// get model contents
@@ -3715,6 +3810,8 @@ cmHandle_t idCollisionModelManagerLocal::LoadModel( const char *modelName, const
 		cm_model_t *m = models[numModels];
 		common->Printf( "[DC] cm from render model %s: %d bytes, %d polys %d verts %d edges %d nodes\n", modelName,
 			( int )( mallinfo2().uordblks - mi0.uordblks ), m->numPolygons, m->numVertices, m->numEdges, m->numNodes );
+		common->Printf( "[DC]   cm detail: maxVerts %d maxEdges %d polyMem %d polyRefs %d brushes %d brushMem %d brushRefs %d\n",
+			m->maxVertices, m->maxEdges, m->polygonMemory, m->numPolygonRefs, m->numBrushes, m->brushMemory, m->numBrushRefs );
 	}
 #endif
 	if ( models[numModels] != NULL ) {

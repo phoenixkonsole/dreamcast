@@ -188,7 +188,17 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   4,18 → 3,50 MB (Host), in Flycast bei Entity 100 9,85 statt 10,40 MB.
   Offen: Timeline-Animationen einer neu eingelesenen GUI beginnen von
   vorn; Ruckler beim Neueinlesen auf der Dreamcast noch nicht gemessen.
-  Nächste Schritte: Skript-Parameter (jeder ein eigenes `idWinStr`,
+- [x] Kollisionsmodelle aus Rendermodellen: Polygone nach dem Aufbau in
+  einen Block kopiert (vorher je eine Allokation, Löcher durch das
+  Verschmelzen), Blätter des BSP-Baums bis 32 statt 8 Einträge
+  (`DC_CMLEAF=<n>` im Analyse-Build zum Vergleichen). mc_outside.lwo
+  442 → 329 KB (2716 → 598 Knoten, 8176 → 4673 Polygon-Referenzen),
+  alle Rendermodell-Kollisionen der Karte 605 → 478 KB. Flycast kommt
+  bei demo_mars_city1 erstmals über Entity 150 (10,53 MB belegt, 11,31 MB
+  vom System, also 0,8 MB in Löchern); es fehlen noch die Entities ab 150
+  (Host 662 KB, davon Sentry 265 KB) und der Spieler.
+  Nächste Schritte: Fragmentierung (Pools für kleine Blöcke),
+  Skript-Parameter (jeder ein eigenes `idWinStr`,
   56 Byte), Fensterobjekte (600–1000 Byte),
   Kollision aus Render-Modellen (mc_outside.lwo 442 KB), Grundlast weiter
   senken (Variablendefinitionen 0,54 MB, Decl-Objekte 0,76 MB).
