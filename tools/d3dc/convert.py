@@ -207,25 +207,43 @@ def cmd_engine(a):
         print(f"{e.name}: {mb(len(raw))} -> {mb(len(skel))} ({st['models']} Modelle, "
               f"{st['surfaces_dropped']} Flächen und {st['shadow_models_dropped']} Schattenmodelle entfernt)")
         mapname = name + ".map"
-        if vfs.exists(mapname) and vfs.exists(name + ".cm"):
-            crc = engine_maps.cm_geometry_crc(vfs.read(name + ".cm")[:256])
-            raw = vfs.read(mapname)
-            ents, st = engine_maps.strip_map(raw, crc)
-            with open(os.path.join(a.overlay, mapname), "wb") as f:
-                f.write(ents)
-            total_in += len(raw)
-            total_out += len(ents)
-            print(f"{mapname}: {mb(len(raw))} -> {mb(len(ents))} ({st['entities']} Entities, "
-                  f"{st['primitives_dropped']} Brushes/Patches entfernt, CRC {crc})")
-        if vfs.exists(name + ".cm"):
-            from d3dc import collision
-            raw = vfs.read(name + ".cm")
-            dcm = collision.write_dcm(collision.parse_cm(raw))
-            with open(os.path.join(a.overlay, name + ".dcm"), "wb") as f:
-                f.write(dcm)
-            total_in += len(raw)
-            total_out += len(dcm)
-            print(f"{name}.cm: {mb(len(raw))} -> {name}.dcm {mb(len(dcm))} (binär)")
+        if not (vfs.exists(mapname) and vfs.exists(name + ".cm")):
+            continue
+        from d3dc import collision, mapsegments, proc as procmod
+        map_raw = vfs.read(mapname)
+        cm_raw = vfs.read(name + ".cm")
+        total_in += len(map_raw) + len(cm_raw)
+        if a.segment_mb > 0:
+            # one set of files per segment; the segment with the player
+            # start also under the map's own name
+            proc = procmod.parse_proc(raw, keep_geometry=False)
+            segs, start, info = mapsegments.split(map_raw, cm_raw, proc, int(a.segment_mb * 1024 * 1024))
+            print(f"{name}: {len(segs)} Segmente bis {a.segment_mb} MB Kollision, Start in Segment {start} "
+                  f"({info['placeless']} Entities und {info['items_placeless']} Kollisionsteile ohne Area "
+                  f"in allen Segmenten)")
+            outputs = [(f"{name}_seg{n}", sg) for n, sg in enumerate(segs)] + [(name, segs[start])]
+            for n, sg in enumerate(segs):
+                print(f"  Segment {n}: {len(sg.areas):>3} Areas, {len(sg.entities):>4} Entities, "
+                      f"Kollision {mb(sg.collision_bytes)} im Speicher, .map {mb(len(sg.map_data))}")
+            for out_name, sg in outputs:
+                for ext, data in ((".map", sg.map_data), (".dcm", sg.dcm_data)):
+                    with open(os.path.join(a.overlay, out_name + ext), "wb") as f:
+                        f.write(data)
+                    total_out += len(data)
+                if out_name != name:
+                    with open(os.path.join(a.overlay, out_name + ".proc"), "wb") as f:
+                        f.write(skel)
+        else:
+            crc = engine_maps.cm_geometry_crc(cm_raw[:256])
+            ents, st = engine_maps.strip_map(map_raw, crc)
+            dcm = collision.write_dcm(collision.parse_cm(cm_raw))
+            for ext, data in ((".map", ents), (".dcm", dcm)):
+                with open(os.path.join(a.overlay, name + ext), "wb") as f:
+                    f.write(data)
+                total_out += len(data)
+            print(f"{mapname}: {mb(len(map_raw))} -> {mb(len(ents))} ({st['entities']} Entities, "
+                  f"{st['primitives_dropped']} Brushes/Patches entfernt, CRC {crc}); "
+                  f".cm {mb(len(cm_raw))} -> .dcm {mb(len(dcm))}")
     print(f"Engine-Overlay in {a.overlay}: {mb(total_in)} -> {mb(total_out)}")
 
 
@@ -292,6 +310,8 @@ def main(argv=None):
     s.add_argument("gamedir")
     s.add_argument("overlay", help="Ausgabeordner, wird auf der Disc über das Spielverzeichnis gelegt")
     s.add_argument("--map", help="nur diese Karte, z. B. demo_mars_city1")
+    s.add_argument("--segment-mb", type=float, default=1.0,
+                   help="Karten in Segmente mit höchstens so viel Kollision (MB) teilen, 0 = nicht teilen")
     s.set_defaults(fn=cmd_engine)
     s = sub.add_parser("scripts", help="Skripte vorkompilieren (braucht make -C dc analysis)")
     s.add_argument("gamedir")

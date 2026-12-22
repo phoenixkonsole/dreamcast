@@ -131,8 +131,9 @@ def _quote(b: bytes) -> bytes:
     return b'"' + b + b'"'
 
 
-def strip_map(data: bytes, geometry_crc: int) -> tuple[bytes, dict]:
-    """Entities with their key/value pairs, without brushes and patches."""
+def parse_entities(data: bytes) -> tuple[list[bytes], list[list[tuple[bytes, bytes]]], int]:
+    """Header tokens, the key/value pairs of every entity, and the number of
+    brushes and patches skipped."""
     data = _strip_comments(data)
     toks = list(_TOKEN.finditer(data))
     i = 0
@@ -141,8 +142,8 @@ def strip_map(data: bytes, geometry_crc: int) -> tuple[bytes, dict]:
     while i < len(toks) and toks[i].group(2) != b"{":
         header.append(toks[i].group(0))
         i += 1
-    out = [b" ".join(header) + b"\n"]
-    stats = {"entities": 0, "primitives_dropped": 0}
+    ents = []
+    dropped = 0
     while i < len(toks):
         if toks[i].group(2) != b"{":
             raise SyntaxError("expected entity at %r" % toks[i].group(0))
@@ -153,17 +154,30 @@ def strip_map(data: bytes, geometry_crc: int) -> tuple[bytes, dict]:
             t = toks[j]
             if t.group(2) == b"{":          # brushDef3 / patchDef2 / old brush
                 j = _block_end(toks, j) + 1
-                stats["primitives_dropped"] += 1
+                dropped += 1
                 continue
             if t.group(1) is None or toks[j + 1].group(1) is None:
                 raise SyntaxError("bad key/value pair near %r" % t.group(0))
             pairs.append((t.group(1), toks[j + 1].group(1)))
             j += 2
-        if stats["entities"] == 0:
-            pairs.append((b"dc_geometryCRC", b"%d" % geometry_crc))
-        out.append(b"// entity %d\n{\n" % stats["entities"])
+        ents.append(pairs)
+        i = end + 1
+    return header, ents, dropped
+
+
+def write_map(header: list[bytes], ents: list[list[tuple[bytes, bytes]]], geometry_crc: int) -> bytes:
+    """A .map with only entities; the first gets the collision CRC."""
+    out = [b" ".join(header) + b"\n"]
+    for n, pairs in enumerate(ents):
+        if n == 0:
+            pairs = pairs + [(b"dc_geometryCRC", b"%d" % geometry_crc)]
+        out.append(b"// entity %d\n{\n" % n)
         out.extend(_quote(k) + b" " + _quote(v) + b"\n" for k, v in pairs)
         out.append(b"}\n")
-        stats["entities"] += 1
-        i = end + 1
-    return b"".join(out), stats
+    return b"".join(out)
+
+
+def strip_map(data: bytes, geometry_crc: int) -> tuple[bytes, dict]:
+    """Entities with their key/value pairs, without brushes and patches."""
+    header, ents, dropped = parse_entities(data)
+    return write_map(header, ents, geometry_crc), {"entities": len(ents), "primitives_dropped": dropped}

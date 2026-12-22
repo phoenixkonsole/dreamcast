@@ -1,0 +1,175 @@
+"""Split a map into segments the Dreamcast can hold one at a time.
+
+A segment is a connected set of portal areas (see segment.py). Each segment
+gets its own engine files:
+
+  .map  only the entities inside the segment, plus those without a place
+        (worldspawn, entities in solid space)
+  .dcm  the world collision of its areas plus the collision models of its
+        entities (doors, movers, ...)
+
+The cost of an area is the heap its collision takes on the Dreamcast: world
+polygons and brushes in it plus the inline models of the entities standing
+in it. Entities bound to another entity ("bind") follow their master.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from d3dc import collision, engine_maps, segment as segmod
+
+
+@dataclass
+class MapSegment:
+    areas: list[int]
+    entities: list[int]          # indices into the map's entity list
+    map_data: bytes
+    dcm_data: bytes
+    collision_bytes: int         # heap of the collision on the Dreamcast
+
+
+def _vec(s: bytes):
+    try:
+        v = [float(x) for x in s.split()]
+    except ValueError:
+        return None
+    return v if len(v) == 3 else None
+
+
+def _model_bounds(m: collision.Model):
+    b = collision.item_bounds(m)
+    if not b:
+        return None
+    a = np.array(b, np.float32)
+    return np.concatenate([a[:, :3].min(0), a[:, 3:].max(0)])
+
+
+def _probe(proc, pts: np.ndarray) -> np.ndarray:
+    """Area per point; points in solid space try small offsets."""
+    area = proc.point_in_area(pts) if len(pts) else np.zeros(0, np.int64)
+    for off in ((0, 0, 16), (0, 0, -16), (16, 0, 0), (-16, 0, 0), (0, 16, 0), (0, -16, 0),
+                (0, 0, 48), (0, 0, -48)):
+        todo = np.nonzero(area < 0)[0]
+        if not len(todo):
+            break
+        a = proc.point_in_area(pts[todo] + np.array(off, np.float32))
+        area[todo] = np.where(a >= 0, a, area[todo])
+    return area
+
+
+def split(map_raw: bytes, cm_raw: bytes, proc, budget: int):
+    """Returns (segments, start_index, info)."""
+    header, ents, _ = engine_maps.parse_entities(map_raw)
+    cf = collision.parse_cm(cm_raw)
+    crc = cf.crc
+    world = cf.models[0]
+    models = {m.name: m for m in cf.models[1:]}
+    kv = [dict(p) for p in ents]
+    names = {d.get(b"name"): i for i, d in enumerate(kv) if d.get(b"name")}
+
+    # entity positions: origin, plus the centre of its collision model
+    pos = np.zeros((len(ents), 3), np.float32)
+    has_pos = np.zeros(len(ents), bool)
+    for i, d in enumerate(kv):
+        if i == 0:
+            continue                                        # worldspawn
+        o = _vec(d.get(b"origin", b""))
+        m = models.get(d.get(b"model", b"")) or models.get(d.get(b"name", b""))
+        mb = _model_bounds(m) if m else None
+        if o is None and mb is None:
+            continue
+        p = np.array(o if o is not None else (0, 0, 0), np.float32)
+        if mb is not None:
+            p = p + (mb[:3] + mb[3:]) / 2
+        pos[i] = p
+        has_pos[i] = True
+    ent_area = np.full(len(ents), -1, np.int64)
+    idx = np.nonzero(has_pos)[0]
+    ent_area[idx] = _probe(proc, pos[idx])
+
+    # bind masters: an entity goes where its master goes
+    master = {}
+    for i, d in enumerate(kv):
+        b = d.get(b"bind")
+        if b and b in names and names[b] != i:
+            master[i] = names[b]
+
+    def root(i):
+        seen = set()
+        while i in master and i not in seen:
+            seen.add(i)
+            i = master[i]
+        return i
+
+    for i in master:
+        r = root(i)
+        if ent_area[r] >= 0:
+            ent_area[i] = ent_area[r]
+
+    # entity -> owned collision model
+    ent_model = {}
+    for i, d in enumerate(kv):
+        for key in (d.get(b"model"), d.get(b"name")):
+            if key in models:
+                ent_model[i] = key
+                break
+    owned = set(ent_model.values())
+
+    # area costs: world items plus entity models
+    bounds = np.array(collision.item_bounds(world), np.float32).reshape(-1, 6)
+    item_cost = collision.item_cost(world)
+    item_area = segmod.assign_to_areas(proc, bounds) if len(bounds) else np.zeros(0, np.int64)
+    cost: dict[int, int] = {}
+    for a, c in zip(item_area, item_cost):
+        if a >= 0:
+            cost[int(a)] = cost.get(int(a), 0) + c
+    for i, name in ent_model.items():
+        a = int(ent_area[i])
+        if a >= 0:
+            cost[a] = cost.get(a, 0) + collision.runtime_bytes(collision.CollisionFile(crc, [models[name]]))
+    segs = segmod.plan(proc, cost, budget)
+
+    start = 0
+    st = collision.player_start(map_raw)
+    if st is not None:
+        sa = int(_probe(proc, np.array([st], np.float32))[0])
+        for n, s in enumerate(segs):
+            if sa in s.areas:
+                start = n
+
+    shared_models = [m for m in cf.models[1:] if m.name not in owned]
+    npoly = len(world.polygons)
+    out = []
+    for s in segs:
+        areas = set(s.areas)
+        keep = [i for i in range(len(ents)) if ent_area[i] < 0 or int(ent_area[i]) in areas]
+        sel = [i for i, a in enumerate(item_area) if a < 0 or int(a) in areas]
+        sub = collision.subset_model(world, [i for i in sel if i < npoly],
+                                     [i - npoly for i in sel if i >= npoly])
+        sub.nodes = collision.prune_nodes(world.nodes, collision.item_bounds(sub))
+        seg_models = [models[ent_model[i]] for i in keep if i in ent_model]
+        cfs = collision.CollisionFile(crc, [sub] + seg_models + shared_models)
+        seg_ents = [ents[i] for i in keep]
+        if not any(kv[i].get(b"classname") == b"info_player_start" for i in keep):
+            # loading the segment on its own (tests) needs a start: the place
+            # of a path or info entity in it, else of any entity in it
+            spot = None
+            for i in keep:
+                if ent_area[i] >= 0 and has_pos[i] and kv[i].get(b"origin"):
+                    cls = kv[i].get(b"classname", b"")
+                    if cls.startswith((b"path_", b"info_")):
+                        spot = i
+                        break
+                    if spot is None:
+                        spot = i
+            if spot is not None:
+                seg_ents.append([(b"classname", b"info_player_start"), (b"name", b"dc_segment_start"),
+                                 (b"origin", kv[spot][b"origin"])])
+        out.append(MapSegment(sorted(areas), keep,
+                              engine_maps.write_map(header, seg_ents, crc),
+                              collision.write_dcm(cfs), collision.runtime_bytes(cfs)))
+    info = {"entities": len(ents), "placeless": int((ent_area < 0).sum()),
+            "items_placeless": int((item_area < 0).sum()), "items": len(item_area)}
+    return out, start, info

@@ -199,6 +199,10 @@ FLYCAST=... scripts/test-flycast.sh --map out/test-map/disc.gdi
 
 `convert.py engine` schreibt außerdem die Kollision jeder Karte binär
 (`.dcm`); die Engine nimmt sie statt der `.cm`, wenn die Geometrie-CRC passt.
+Es teilt jede Karte in Segmente (`--segment-mb`, Standard 1 MB Kollision,
+0 = nicht teilen). Unter dem Kartennamen liegt das Segment mit dem
+Spielerstart, alle Segmente zusätzlich als `<karte>_seg<n>`, die sich zum
+Testen einzeln laden lassen (`+map game/demo_mars_city1_seg3`).
 
 Der Analyse-Build prüft die Kollision gegen die Originalstrukturen:
 `DC_TRACETEST=<n>` führt nach jedem Kartenstart n zufällige Abfragen aus und

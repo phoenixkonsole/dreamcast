@@ -47,6 +47,19 @@ def assign_to_areas(proc: ProcFile, bounds: np.ndarray) -> np.ndarray:
             a = proc.point_in_area(pts)
             hit = (a >= 0) & (area[todo] < 0)
             area[todo[hit]] = a[hit]
+    # large items (a wall slab through a room) may touch an area only
+    # between their corners: sample a 4x4x4 grid in the expanded bounds
+    todo = np.nonzero(area < 0)[0]
+    if len(todo):
+        lo, hi = bounds[todo, :3] - 2, bounds[todo, 3:] + 2
+        steps = np.linspace(0.0, 1.0, 4, dtype=np.float32)
+        for fx in steps:
+            for fy in steps:
+                for fz in steps:
+                    f = np.array([fx, fy, fz], np.float32)
+                    a = proc.point_in_area(lo + (hi - lo) * f)
+                    hit = (a >= 0) & (area[todo] < 0)
+                    area[todo[hit]] = a[hit]
     return area
 
 

@@ -82,7 +82,8 @@ Emulator (Flycast) prüfen lässt.
 
 ## M4 – Spielbar
 - [x] Binäres Kollisionsformat schreiben + Engine-Loader dafür
-- [ ] Kollision pro Segment (setzt segmentierte Entities voraus)
+- [x] Karten in Segmente geteilt: Entities und Kollision pro Segment
+- [ ] KI-Daten pro Segment, Kartenskripte segmentfest
 - [ ] Segmentübergänge in der Engine (Laden, Entity-Zustand sichern)
 - [ ] MD5-Modelle/Animationen konvertiert, CPU-Skinning mit SH-4-Vektorbefehlen
 - [ ] Spiellogik mit 30 Hz, Gegner-KI, Waffen
