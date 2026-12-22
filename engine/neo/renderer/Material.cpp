@@ -63,11 +63,23 @@ same texture matrix calculations a half dozen times.
 */
 
 // keep all of these on the stack, when they are static it makes material parsing non-reentrant
+#ifdef ID_DREAMCAST_PORT
+// Lives on the stack while a material is parsed, 114 KB with the original
+// limits. Warnings below tell when a material needs more.
+const int MTR_MAX_REGISTERS		= 1024;
+const int MTR_MAX_OPS			= 1024;
+const int MTR_MAX_STAGES		= 64;
+#else
+const int MTR_MAX_REGISTERS		= MAX_EXPRESSION_REGISTERS;
+const int MTR_MAX_OPS			= MAX_EXPRESSION_OPS;
+const int MTR_MAX_STAGES		= MAX_SHADER_STAGES;
+#endif
+
 typedef struct mtrParsingData_s {
-	bool			registerIsTemporary[MAX_EXPRESSION_REGISTERS];
-	float			shaderRegisters[MAX_EXPRESSION_REGISTERS];
-	expOp_t			shaderOps[MAX_EXPRESSION_OPS];
-	shaderStage_t	parseStages[MAX_SHADER_STAGES];
+	bool			registerIsTemporary[MTR_MAX_REGISTERS];
+	float			shaderRegisters[MTR_MAX_REGISTERS];
+	expOp_t			shaderOps[MTR_MAX_OPS];
+	shaderStage_t	parseStages[MTR_MAX_STAGES];
 
 	bool			registersAreConstant;
 	bool			forceOverlays;
@@ -401,7 +413,7 @@ int idMaterial::GetExpressionConstant( float f ) {
 			return i;
 		}
 	}
-	if ( numRegisters == MAX_EXPRESSION_REGISTERS ) {
+	if ( numRegisters == MTR_MAX_REGISTERS ) {
 		common->Warning( "GetExpressionConstant: material '%s' hit MAX_EXPRESSION_REGISTERS", GetName() );
 		SetMaterialFlag( MF_DEFAULTED );
 		return 0;
@@ -419,7 +431,7 @@ idMaterial::GetExpressionTemporary
 =============
 */
 int idMaterial::GetExpressionTemporary( void ) {
-	if ( numRegisters == MAX_EXPRESSION_REGISTERS ) {
+	if ( numRegisters == MTR_MAX_REGISTERS ) {
 		common->Warning( "GetExpressionTemporary: material '%s' hit MAX_EXPRESSION_REGISTERS", GetName() );
 		SetMaterialFlag( MF_DEFAULTED );
 		return 0;
@@ -435,7 +447,7 @@ idMaterial::GetExpressionOp
 =============
 */
 expOp_t	*idMaterial::GetExpressionOp( void ) {
-	if ( numOps == MAX_EXPRESSION_OPS ) {
+	if ( numOps == MTR_MAX_OPS ) {
 		common->Warning( "GetExpressionOp: material '%s' hit MAX_EXPRESSION_OPS", GetName() );
 		SetMaterialFlag( MF_DEFAULTED );
 		return &pd->shaderOps[0];
@@ -1096,9 +1108,9 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 	int					matrix[2][3];
 	newShaderStage_t	newStage;
 
-	if ( numStages >= MAX_SHADER_STAGES ) {
+	if ( numStages >= MTR_MAX_STAGES ) {
 		SetMaterialFlag( MF_DEFAULTED );
-		common->Warning( "material '%s' exceeded %i stages", GetName(), MAX_SHADER_STAGES );
+		common->Warning( "material '%s' exceeded %i stages", GetName(), MTR_MAX_STAGES );
 	}
 
 	tf = TF_DEFAULT;
@@ -1581,6 +1593,11 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 	}
 
 	// now load the image with all the parms we parsed
+#ifdef ID_DREAMCAST_PORT
+	if ( imageName[0] && ss->lighting != SL_AMBIENT ) {
+		ts->image = globalImages->defaultImage;		// the converted textures go by material (dc_world.cpp)
+	} else
+#endif
 	if ( imageName[0] ) {
 		ts->image = globalImages->ImageFromFile( imageName, tf, allowPicmip, trp, td, cubeMap );
 		if ( !ts->image ) {
@@ -1720,7 +1737,7 @@ void idMaterial::AddImplicitStages( const textureRepeat_t trpDefault /* = TR_REP
 		return;
 	}
 
-	if ( numStages == MAX_SHADER_STAGES ) {
+	if ( numStages == MTR_MAX_STAGES ) {
 		return;
 	}
 
@@ -2302,6 +2319,26 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 		sort += hash * 0.01;
 	}
 */
+
+#ifdef ID_DREAMCAST_PORT
+	// There is no per-pixel lighting: bump and specular stages have done
+	// their part above (coverage, sort). Two of three stages of most
+	// materials.
+	{
+		int kept = 0;
+		for ( i = 0; i < numStages; i++ ) {
+			const shaderStage_t &s = pd->parseStages[i];
+			if ( ( s.lighting == SL_BUMP || s.lighting == SL_SPECULAR ) && !s.newStage && !s.texture.cinematic && !s.texture.matrix ) {
+				continue;
+			}
+			if ( kept != i ) {
+				pd->parseStages[kept] = s;
+			}
+			kept++;
+		}
+		numStages = kept;
+	}
+#endif
 
 	if (numStages) {
 		stages = (shaderStage_t *)R_StaticAlloc( numStages * sizeof( stages[0] ) );

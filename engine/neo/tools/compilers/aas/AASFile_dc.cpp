@@ -176,6 +176,86 @@ private:
 
 /*
 ================
+ReadReachabilities
+================
+*/
+static void ReadReachabilities( dasReader &r, aasArea_t &area, int i ) {
+	int numReach = r.Count();
+	for ( int j = 0; j < numReach && !r.Failed(); j++ ) {
+		idReachability reach, *newReach;
+		reach.travelType = r.Int();
+		reach.toAreaNum = r.Int();
+		reach.start.x = r.Float(); reach.start.y = r.Float(); reach.start.z = r.Float();
+		reach.end.x = r.Float(); reach.end.y = r.Float(); reach.end.z = r.Float();
+		reach.edgeNum = r.Int();
+		reach.travelTime = r.Int();
+		if ( reach.travelType == TFL_SPECIAL ) {
+			idReachability_Special *special = new idReachability_Special();
+			int pairs = r.Count();
+			for ( int k = 0; k < pairs; k++ ) {
+				idStr key, value;
+				r.String( key );
+				r.String( value );
+				special->dict.Set( key, value );
+			}
+			newReach = special;
+		} else {
+			newReach = new idReachability();
+		}
+		newReach->CopyBase( reach );
+		newReach->fromAreaNum = i;
+		newReach->next = area.reach;
+		area.reach = newReach;
+	}
+}
+
+/*
+================
+idAASFileLocal::DC_FreeReachabilities
+================
+*/
+void idAASFileLocal::DC_FreeReachabilities( void ) {
+	DeleteReachabilities();
+	for ( int i = 0; i < areas.Num(); i++ ) {
+		areas[i].travelFlags = AreaContentsTravelFlags( i );
+	}
+}
+
+/*
+================
+idAASFileLocal::DC_LoadReachabilities
+
+The segments of a map differ in nothing else.
+================
+*/
+bool idAASFileLocal::DC_LoadReachabilities( const idStr &fileName, unsigned int mapFileCRC ) {
+	idFile *f = fileSystem->OpenFileRead( fileName + ".dcr" );
+	if ( !f ) {
+		return false;
+	}
+	dasReader *r = new dasReader( f );
+	char id[4];
+	r->Read( id, 4 );
+	const int version = r->Int();
+	const unsigned int c = (unsigned int)r->Int();
+	bool ok = memcmp( id, "DCR1", 4 ) == 0 && version == DAS_VERSION && c == mapFileCRC && c == crc && r->Count() == areas.Num();
+	for ( int i = 0; ok && i < areas.Num(); i++ ) {
+		ReadReachabilities( *r, areas[i], i );
+		ok = !r->Failed();
+	}
+	delete r;
+	fileSystem->CloseFile( f );
+	if ( !ok ) {
+		common->Warning( "%s.dcr does not fit", fileName.c_str() );
+		return false;
+	}
+	LinkReversedReachability();
+	name = fileName;
+	return true;
+}
+
+/*
+================
 idAASFileLocal::LoadBinary
 ================
 */
@@ -264,33 +344,7 @@ bool idAASFileLocal::LoadBinary( const idStr &fileName, unsigned int mapFileCRC 
 		area.bounds.Zero();
 		area.center.Zero();
 		area.travelFlags = AreaContentsTravelFlags( i );
-		int numReach = r.Count();
-		for ( int j = 0; j < numReach && !r.Failed(); j++ ) {
-			idReachability reach, *newReach;
-			reach.travelType = r.Int();
-			reach.toAreaNum = r.Int();
-			reach.start.x = r.Float(); reach.start.y = r.Float(); reach.start.z = r.Float();
-			reach.end.x = r.Float(); reach.end.y = r.Float(); reach.end.z = r.Float();
-			reach.edgeNum = r.Int();
-			reach.travelTime = r.Int();
-			if ( reach.travelType == TFL_SPECIAL ) {
-				idReachability_Special *special = new idReachability_Special();
-				int pairs = r.Count();
-				for ( int k = 0; k < pairs; k++ ) {
-					idStr key, value;
-					r.String( key );
-					r.String( value );
-					special->dict.Set( key, value );
-				}
-				newReach = special;
-			} else {
-				newReach = new idReachability();
-			}
-			newReach->CopyBase( reach );
-			newReach->fromAreaNum = i;
-			newReach->next = area.reach;
-			area.reach = newReach;
-		}
+		ReadReachabilities( r, area, i );
 	}
 	n = r.Count();
 	nodes.SetNum( n );

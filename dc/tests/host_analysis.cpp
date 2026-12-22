@@ -19,9 +19,13 @@ The PowerVR front end (dc_menu, dc_gui, dc_area) is not part of it.
 
 extern int DC_EngineMain( int argc, char **argv );
 
+extern void DC_SegmentTest( void );	// game/Segments_dc.cpp
 extern void DC_ViewLog( int seconds );	// game/Player.cpp
 
 void DC_MenuFrame() {
+	if ( getenv( "DC_SEGTEST" ) ) {
+		DC_SegmentTest();
+	}
 	static const char *seconds = getenv( "DC_VIEWLOG" );
 	if ( seconds ) {
 		DC_ViewLog( atoi( seconds ) );
@@ -44,7 +48,18 @@ static void *StoreNothing( const srfTriangles_s * ) {
 	return malloc( 4 );
 }
 
+// swap memory for the scripts, outside of the heap like on the Dreamcast
+#include <string.h>
+#include "../../engine/neo/game/script/PagedStatements.h"
+extern const dcSwap_t *dc_scriptSwap;
+static char swapMem[1 << 20];
+static bool SwapOpen( int bytes ) { return bytes <= (int)sizeof( swapMem ); }
+static void SwapWrite( int offset, const void *from, int bytes ) { memcpy( swapMem + offset, from, bytes ); }
+static void SwapRead( void *to, int offset, int bytes ) { memcpy( to, swapMem + offset, bytes ); }
+static const dcSwap_t hostSwap = { SwapOpen, SwapWrite, SwapRead };
+
 int main( int argc, char **argv ) {
+	dc_scriptSwap = &hostSwap;
 	if ( getenv( "DC_MOVEGEOMETRY" ) ) {
 		dc_videoStore = StoreNothing;
 		dc_videoFree = free;

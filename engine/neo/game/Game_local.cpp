@@ -53,6 +53,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h" // DG: for ID__DATE__
 
 #include "Game_local.h"
+#include "Segments_dc.h"
 
 #ifndef GAME_DLL
 #include "tools/compilers/aas/AASFileManager.h"
@@ -514,6 +515,9 @@ void idGameLocal::SaveGame( idFile *f ) {
 
 	program.Save( &savegame );
 
+#ifdef ID_DREAMCAST_PORT
+	dcSegments.Save( &savegame );
+#endif
 	savegame.WriteInt( g_skill.GetInteger() );
 
 	savegame.WriteDict( &serverInfo );
@@ -905,6 +909,12 @@ extern void DC_HeapStats( const char *stage );	// sys/linux/main.cpp
 void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	int i;
 	bool sameMap = (mapFile && idStr::Icmp(mapFileName, mapName) == 0);
+#ifdef ID_DREAMCAST_PORT
+	const idStr segmentFile = dcSegments.Begin( mapName );
+	if ( dcSegments.Active() ) {
+		sameMap = false;
+	}
+#endif
 
 	// clear the sound system
 	gameSoundWorld->ClearAllSoundEmitters();
@@ -917,13 +927,22 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 			delete mapFile;
 		}
 		mapFile = new idMapFile;
+#ifdef ID_DREAMCAST_PORT
+		if ( !mapFile->Parse( segmentFile + ".map" ) ) {
+#else
 		if ( !mapFile->Parse( idStr( mapName ) + ".map" ) ) {
+#endif
 			delete mapFile;
 			mapFile = NULL;
 			Error( "Couldn't load %s", mapName );
 		}
 	}
 	mapFileName = mapFile->GetName();
+#ifdef ID_DREAMCAST_PORT
+	if ( dcSegments.Active() ) {
+		mapFileName = dcSegments.MapName();
+	}
+#endif
 #ifdef ID_DREAMCAST_PORT
 	DC_HeapStats( "map: .map parsed" );
 #endif
@@ -959,6 +978,10 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	// range are NEVER anything but clients
 	num_entities	= MAX_CLIENTS;
 	firstFreeIndex	= MAX_CLIENTS;
+#ifdef ID_DREAMCAST_PORT
+	// the named entities of all segments have fixed numbers
+	num_entities	= firstFreeIndex = dcSegments.FirstDynamic();
+#endif
 
 	// reset the random number generator.
 	random.SetSeed( isMultiplayer ? randseed : 0 );
@@ -999,9 +1022,13 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	playerConnectedAreas.i = -1;
 
 	// load navigation system for all the different monster sizes
+#ifdef ID_DREAMCAST_PORT
+	LoadAAS();
+#else
 	for( i = 0; i < aasNames.Num(); i++ ) {
 		aasList[ i ]->Init( idStr( mapFileName ).SetFileExtension( aasNames[ i ] ).c_str(), mapFile->GetGeometryCRC() );
 	}
+#endif
 #ifdef ID_DREAMCAST_PORT
 	DC_HeapStats( "map: AAS loaded" );
 #endif
@@ -1016,6 +1043,14 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 		mapFile->RemovePrimitiveData();
 	}
 }
+
+#ifdef ID_DREAMCAST_PORT
+void idGameLocal::LoadAAS( void ) {
+	for ( int i = 0; i < aasNames.Num(); i++ ) {
+		aasList[ i ]->Init( idStr( mapFile->GetName() ).SetFileExtension( aasNames[ i ] ).c_str(), mapFile->GetGeometryCRC() );
+	}
+}
+#endif
 
 /*
 ===================
@@ -1217,6 +1252,7 @@ void idGameLocal::MapPopulate( void ) {
 	extern int dc_spawnIndex;
 	dc_spawnIndex = 0;
 #endif
+	dcSegments.StripMap( mapFile );
 	DC_HeapStats( "map: entities spawned" );
 #endif
 
@@ -1345,8 +1381,16 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		return false;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( savegame.GetInternalSavegameVersion() >= 2 ) {
+		dcSegments.Restore( &savegame );
+	}
+#endif
 	// load the map needed for this savegame
 	LoadMap( mapName, 0 );
+#ifdef ID_DREAMCAST_PORT
+	dcSegments.StripMap( mapFile );
+#endif
 
 	savegame.ReadInt( i );
 	g_skill.SetInteger( i );
@@ -1599,6 +1643,9 @@ void idGameLocal::MapShutdown( void ) {
 
 	clip.Shutdown();
 	idClipModel::ClearTraceModelCache();
+#ifdef ID_DREAMCAST_PORT
+	dcSegments.End();
+#endif
 
 	ShutdownAsyncNetwork();
 
@@ -1951,6 +1998,10 @@ void idGameLocal::InitScriptForMap( void ) {
 	frameCommandThread = new idThread();
 	frameCommandThread->ManualDelete();
 	frameCommandThread->SetThreadName( "frameCommands" );
+
+#ifdef ID_DREAMCAST_PORT
+	program.DC_SetSegmentEntities();
+#endif
 
 	// run the main game script function (not the level specific main)
 	const function_t *func = program.FindFunction( SCRIPT_DEFAULTFUNC );
@@ -2339,6 +2390,11 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 			player->Think();
 		}
 	} else do {
+#ifdef ID_DREAMCAST_PORT
+		idClipModel::dcReuseTraceModels = true;
+		dcSegments.Frame();
+		program.DC_TrimStatements( DC_SCRIPT_PAGES );
+#endif
 		// update the game time
 		framenum++;
 		previousTime = time;
@@ -3102,6 +3158,12 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
 	if ( spawn_entnum >= num_entities ) {
 		num_entities++;
 	}
+#ifdef ID_DREAMCAST_PORT
+	if ( dcSegments.Active() ) {
+		// entities made from a copy of these arguments need their own number
+		ent->spawnArgs.Delete( "spawn_entnum" );
+	}
+#endif
 }
 
 /*
@@ -3120,7 +3182,7 @@ void idGameLocal::UnregisterEntity( idEntity *ent ) {
 		ent->spawnNode.Remove();
 		entities[ ent->entityNumber ] = NULL;
 		spawnIds[ ent->entityNumber ] = -1;
-		if ( ent->entityNumber >= MAX_CLIENTS && ent->entityNumber < firstFreeIndex ) {
+		if ( ent->entityNumber >= dcSegments.FirstDynamic() && ent->entityNumber < firstFreeIndex ) {
 			firstFreeIndex = ent->entityNumber;
 		}
 		ent->entityNumber = ENTITYNUM_NONE;
@@ -3379,6 +3441,16 @@ void idGameLocal::SpawnMapEntities( void ) {
 	for ( i = 1 ; i < numEntities ; i++ ) {
 		mapEnt = mapFile->GetEntity( i );
 		args = mapEnt->epairs;
+#ifdef ID_DREAMCAST_PORT
+		if ( dcSegments.Active() ) {
+			const int n = dcSegments.EntityNum( args.GetString( "name" ) );
+			dcSegments.InFile( args.GetString( "name" ) );
+			if ( n && !InhibitEntitySpawn( args ) ) {
+				args.SetInt( "spawn_entnum", n );
+				dcSegments.Spawned( n );
+			}
+		}
+#endif
 
 		if ( !InhibitEntitySpawn( args ) ) {
 #ifdef ID_DREAMCAST_PORT

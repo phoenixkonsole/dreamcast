@@ -80,6 +80,11 @@ public:
 	virtual						~idAAS( void ) = 0;
 								// Initialize for the given map.
 	virtual bool				Init( const idStr &mapName, unsigned int mapFileCRC ) = 0;
+#ifdef ID_DREAMCAST_PORT
+	virtual void				Shutdown( void ) = 0;
+								// frees what belongs to one map segment; the next Init loads it for another
+	virtual void				DC_LeaveSegment( void ) = 0;
+#endif
 								// Print AAS stats.
 	virtual void				Stats( void ) const = 0;
 								// Test from the given origin.

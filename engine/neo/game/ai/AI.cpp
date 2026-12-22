@@ -4419,8 +4419,8 @@ idAI::PushWithAF
 */
 void idAI::PushWithAF( void ) {
 	int i, j;
-	afTouch_t touchList[ MAX_GENTITIES ];
-	idEntity *pushed_ents[ MAX_GENTITIES ];
+	afTouch_t touchList[ MAX_AF_TOUCH ];
+	idEntity *pushed_ents[ MAX_AF_TOUCH ];
 	idEntity *ent;
 	idVec3 vel;
 	int num_pushed;

@@ -11,7 +11,10 @@ struct EngineArgs {
     int status;
 };
 
+static void PaintStack();
+
 static void *RunEngine(void *data) {
+    PaintStack();
     EngineArgs *args = static_cast<EngineArgs *>(data);
     args->status = DC_EngineMain(args->argc, args->argv);
     return NULL;
@@ -50,10 +53,28 @@ static void *Sample(void *thread) {
 }
 #endif
 
+// how deep the engine ever got into its stack, for the heap report
+static unsigned char *stackBase;
+static unsigned stackSize;
+
+static void PaintStack() {
+    stackBase = static_cast<unsigned char *>(thd_get_current()->stack);
+    stackSize = thd_get_current()->stack_size;
+    unsigned char *here = static_cast<unsigned char *>(__builtin_frame_address(0)) - 256;
+    for (unsigned char *p = stackBase; p < here; ++p) *const_cast<volatile unsigned char *>(p) = 0xa5;
+}
+
+unsigned int DC_StackUsed(unsigned int *size) {
+    unsigned n = 0;
+    while (n < stackSize && stackBase[n] == 0xa5) ++n;
+    *size = stackSize;
+    return stackSize - n;
+}
+
 int main(int argc, char **argv) {
     EngineArgs args = { argc, argv, 1 };
     kthread_attr_t attr = {};
-    attr.stack_size = 256 * 1024;
+    attr.stack_size = 128 * 1024;  // 87 KB used, see "stack:" in the heap report
     attr.label = "doom3";
     kthread_t *engine = thd_create_ex(&attr, RunEngine, &args);
     if (!engine) {

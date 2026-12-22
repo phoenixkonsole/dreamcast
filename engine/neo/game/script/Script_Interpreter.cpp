@@ -37,6 +37,7 @@ int dc_maxLocalStack, dc_maxLocals, dc_maxDepth;
 #include "script/Script_Interpreter.h"
 
 #include "framework/FileSystem.h"
+#include "Segments_dc.h"
 
 // HvG: Debugger support
 extern bool updateGameDebugger( idInterpreter *interpreter, idProgram *program, int instructionPointer );
@@ -810,6 +811,51 @@ static void ReturnSafeValue( const idEventDef *evdef ) {
 	}
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+QueueForSegment
+
+A call for an entity of a map segment that is not loaded waits for it.
+params: the arguments on the script stack
+================
+*/
+static void QueueForSegment( int entnum, const idEventDef *evdef, const function_t *func, int parm, byte *params ) {
+	if ( entnum <= 0 || !dcSegments.IsAway( entnum - 1 ) ) {
+		return;
+	}
+	intptr_t data[ D_EVENT_MAXARGS ];
+	memset( data, 0, sizeof( data ) );
+	const char *format = evdef->GetArgFormat();
+	for ( int i = 0; format[ i ]; i++ ) {
+		switch ( format[ i ] ) {
+		case D_EVENT_INTEGER :
+			data[ i ] = int( *( float * )params );
+			break;
+		case D_EVENT_FLOAT :
+			*( float * )&data[ i ] = *( float * )params;
+			break;
+		case D_EVENT_VECTOR :
+			*( idVec3 ** )&data[ i ] = ( idVec3 * )params;
+			break;
+		case D_EVENT_STRING :
+			*( const char ** )&data[ i ] = ( const char * )params;
+			break;
+		case D_EVENT_ENTITY :
+		case D_EVENT_ENTITY_NULL : {
+			const int n = *( int * )params;
+			*( idEntity ** )&data[ i ] = n > 0 && n <= MAX_GENTITIES ? gameLocal.entities[ n - 1 ] : NULL;
+			break;
+		}
+		default :
+			return;
+		}
+		params += func->parmSize[ parm++ ];
+	}
+	dcSegments.QueueEvent( entnum - 1, evdef, data );
+}
+#endif
+
 /*
 ================
 idInterpreter::CallEvent
@@ -836,6 +882,11 @@ void idInterpreter::CallEvent( const function_t *func, int argsize ) {
 	var.intPtr = ( int * )&localstack[ start ];
 	eventEntity = GetEntity( *var.entityNumberPtr );
 
+	#ifdef ID_DREAMCAST_PORT
+	if ( !eventEntity ) {
+		QueueForSegment( *var.entityNumberPtr, evdef, func, 0, &localstack[ start + type_object.Size() ] );
+	}
+#endif
 	if ( !eventEntity || !eventEntity->RespondsTo( *evdef ) ) {
 		if ( eventEntity && developer.GetBool() ) {
 			// give a warning in developer mode
@@ -1067,6 +1118,19 @@ void idInterpreter::CallSysEvent( const function_t *func, int argsize ) {
 			*( idEntity ** )&data[ i ] = GetEntity( *source.entityNumberPtr );
 			if ( !*( idEntity ** )&data[ i ] ) {
 #ifdef ID_DREAMCAST_PORT
+				if ( dcSegments.IsAway( *source.entityNumberPtr - 1 ) ) {
+					if ( evdef == &EV_Thread_Trigger ) {
+						intptr_t none[ D_EVENT_MAXARGS ] = { 0 };
+						dcSegments.QueueEvent( *source.entityNumberPtr - 1, &EV_Activate, none );
+					}
+					ReturnSafeValue( evdef );
+					PopParms( argsize );
+					if ( evdef == &EV_Thread_WaitFor ) {
+						// machines moving in a loop: as if a move took a second
+						thread->WaitSec( 1.0f );
+					}
+					return;
+				}
 				// map segments: see CallEvent
 #ifndef DC_HOST_ANALYSIS
 				if ( developer.GetBool() )

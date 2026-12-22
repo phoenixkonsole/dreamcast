@@ -52,6 +52,9 @@ idSoundShader::idSoundShader
 ===============
 */
 idSoundShader::idSoundShader( void ) {
+#ifdef ID_DREAMCAST_PORT
+	leadins = entries = NULL;
+#endif
 	Init();
 }
 
@@ -61,6 +64,9 @@ idSoundShader::~idSoundShader
 ===============
 */
 idSoundShader::~idSoundShader( void ) {
+#ifdef ID_DREAMCAST_PORT
+	Mem_Free( leadins );
+#endif
 }
 
 /*
@@ -78,6 +84,10 @@ idSoundShader::idSoundShader::FreeData
 ===============
 */
 void idSoundShader::FreeData() {
+#ifdef ID_DREAMCAST_PORT
+	Mem_Free( leadins );
+	leadins = entries = NULL;
+#endif
 	numEntries = 0;
 	numLeadins = 0;
 }
@@ -137,7 +147,26 @@ bool idSoundShader::Parse( const char *text, const int textLength ) {
 	// deeper functions can set this, which will cause MakeDefault() to be called at the end
 	errorDuringParse = false;
 
+#ifdef ID_DREAMCAST_PORT
+	// two lists for 32 samples took 256 of 348 bytes, most have one sample
+	idSoundSample *lists[2][SOUND_MAX_LIST_WAVS];
+	Mem_Free( leadins );
+	leadins = lists[0];
+	entries = lists[1];
+	const bool ok = ParseShader( src );
+	leadins = entries = NULL;
+	if ( ok && !errorDuringParse ) {
+		const int n = Max( 1, Max( numLeadins, numEntries ) );
+		leadins = (idSoundSample **)Mem_Alloc( 2 * n * sizeof( leadins[0] ) );
+		entries = leadins + n;
+		memcpy( leadins, lists[0], n * sizeof( leadins[0] ) );
+		memcpy( entries, lists[1], n * sizeof( entries[0] ) );
+	}
+	if ( !ok || errorDuringParse ) {
+		numLeadins = numEntries = 0;
+#else
 	if ( !ParseShader( src ) || errorDuringParse ) {
+#endif
 		MakeDefault();
 		return false;
 	}

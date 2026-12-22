@@ -206,7 +206,13 @@ Kollision und Entities, 0 = nicht teilen). Den Speicher der Entities schätzt
 es aus ihren Definitionen (`def/*.def`): Spawn-Klasse, GUIs und Modelle,
 geeicht am Analyse-Build (`DC_MEMLOG=1` gibt die Kosten jeder Entity aus). Unter dem Kartennamen liegt das Segment mit dem
 Spielerstart, alle Segmente zusätzlich als `<karte>_seg<n>`, die sich zum
-Testen einzeln laden lassen (`+map game/demo_mars_city1_seg3`).
+Testen einzeln laden lassen (`+map game/demo_mars_city1_seg3`). Beim Laufen
+über eine Grenze lädt die Engine das nächste Segment; dafür stehen in
+`<karte>.dcs` die Segmente der Areas und die Namen aller Entities. Overlays
+ohne `.dcs` (Format `DCS2`) und `.dcr` (KI-Wege) müssen neu erzeugt werden.
+`DC_SEGTEST=20` lässt den Analyse-Build alle Segmente zweimal besuchen und
+vergleicht die Zustände; `make -C dc OPT="-Os -DDC_SEGTOUR"` baut dieselbe
+Rundreise für die Dreamcast.
 Daneben schreibt es KI-Daten (`.aas48.dcb`, pro Segment) und alle
 Animationen (`.md5anim.dca`, 16 Bit, Bilddaten werden erst beim Abspielen
 geladen) und alle Figuren-Meshes (`.md5mesh.dmb`, stückweise gelesen, die
@@ -223,7 +229,10 @@ bauen; bitgleiche Summen gibt es nur mit SSE-Arithmetik
 
 `convert.py scripts` kompiliert die Spielskripte mit dem Analyse-Build
 auf dem PC und schreibt `script/doom_main.script.dcbin`. Die Engine lädt das
-fertige Programm in 0,8 s, statt 21 s zu kompilieren. Haben sich Spielcode oder
+fertige Programm in 0,8 s, statt 21 s zu kompilieren. Der Lauf schreibt auch
+alle statischen Modelle (`.lwo.dsm`, `.ase.dsm`) und ihre Kollision
+(`.lwo.dcm`, `.ase.dcm`) fertig ins Overlay, sonst müsste die Dreamcast sie
+beim Segmentwechsel aus den Originalen berechnen. Haben sich Spielcode oder
 Skripte geändert, kompiliert sie wie bisher. Auch der Demo-Test profitiert
 davon: `make-test-disc.sh --overlay out/engine …`.
 

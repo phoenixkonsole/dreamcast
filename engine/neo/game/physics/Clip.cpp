@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "gamesys/SaveGame.h"
 #include "Entity.h"
 #include "Game_local.h"
+#include "Segments_dc.h"
 
 #include "physics/Clip.h"
 
@@ -57,6 +58,152 @@ typedef struct clipLink_s {
 	struct clipLink_s *		nextLink;
 } clipLink_t;
 
+#ifdef ID_DREAMCAST_PORT
+// An idTraceModel has room for 32 points, 32 edges and 16 sides: 2.9 KB, and
+// most are boxes. Stored with what they have; the last few are unpacked.
+struct trmCache_t {
+	int						refCount;
+	float					volume;
+	idVec3					centerOfMass;
+	idMat3					inertiaTensor;
+
+							trmCache_t( void ) { memset( this, 0, sizeof( *this ) ); }
+							~trmCache_t( void ) { Forget(); Mem_Free( packed ); }
+							// stays valid until three others were asked for
+	idTraceModel &			Trm( void ) const;
+							// for a look at one of many, leaves those alone
+	const idTraceModel &	Look( void ) const;
+	void					Set( const idTraceModel &trm );
+
+private:
+	struct head_t {
+		idVec3				offset;
+		idBounds			bounds;
+		byte				type, isConvex, numVerts, numEdges, numPolys;
+	};
+	struct edge_t {
+		idVec3				normal;
+		short				v[2];
+	};
+	struct poly_t {
+		idVec3				normal;
+		float				dist;
+		idBounds			bounds;
+		int					numEdges;
+		signed char			edges[MAX_TRACEMODEL_POLYEDGES];
+	};
+	enum { UNPACKED = 4 };
+	byte *					packed;
+	static struct open_t {
+		const trmCache_t *	owner;
+		idTraceModel		trm;
+	}						open[UNPACKED];
+	static int				next;
+
+	void					Forget( void ) const;
+	void					Unpack( idTraceModel &trm ) const;
+};
+
+trmCache_t::open_t	trmCache_t::open[trmCache_t::UNPACKED];
+int					trmCache_t::next;
+
+void trmCache_t::Forget( void ) const {
+	for ( int i = 0; i < UNPACKED; i++ ) {
+		if ( open[i].owner == this ) {
+			open[i].owner = NULL;
+		}
+	}
+}
+
+void trmCache_t::Set( const idTraceModel &trm ) {
+	Forget();
+	Mem_Free( packed );
+	packed = (byte *)Mem_Alloc( sizeof( head_t ) + trm.numVerts * sizeof( idVec3 )
+		+ ( trm.numEdges + 1 ) * sizeof( edge_t ) + trm.numPolys * sizeof( poly_t ) );
+	head_t *h = (head_t *)packed;
+	h->offset = trm.offset;
+	h->bounds = trm.bounds;
+	h->type = trm.type;
+	h->isConvex = trm.isConvex;
+	h->numVerts = trm.numVerts;
+	h->numEdges = trm.numEdges;
+	h->numPolys = trm.numPolys;
+	idVec3 *v = (idVec3 *)( h + 1 );
+	memcpy( v, trm.verts, trm.numVerts * sizeof( idVec3 ) );
+	edge_t *e = (edge_t *)( v + trm.numVerts );
+	e[0].normal.Zero();
+	e[0].v[0] = e[0].v[1] = 0;
+	for ( int i = 1; i <= trm.numEdges; i++ ) {			// 0 is not used
+		e[i].normal = trm.edges[i].normal;
+		e[i].v[0] = trm.edges[i].v[0];
+		e[i].v[1] = trm.edges[i].v[1];
+	}
+	poly_t *p = (poly_t *)( e + trm.numEdges + 1 );
+	for ( int i = 0; i < trm.numPolys; i++ ) {
+		const traceModelPoly_t &from = trm.polys[i];
+		p[i].normal = from.normal;
+		p[i].dist = from.dist;
+		p[i].bounds = from.bounds;
+		p[i].numEdges = from.numEdges;
+		for ( int j = 0; j < from.numEdges; j++ ) {
+			p[i].edges[j] = from.edges[j];
+		}
+	}
+}
+
+idTraceModel &trmCache_t::Trm( void ) const {
+	for ( int i = 0; i < UNPACKED; i++ ) {
+		if ( open[i].owner == this ) {
+			return open[i].trm;
+		}
+	}
+	open_t &o = open[next];
+	next = ( next + 1 ) % UNPACKED;
+	o.owner = this;
+	Unpack( o.trm );
+	return o.trm;
+}
+
+const idTraceModel &trmCache_t::Look( void ) const {
+	static idTraceModel trm;
+	Unpack( trm );
+	return trm;
+}
+
+void trmCache_t::Unpack( idTraceModel &trm ) const {
+	memset( &trm, 0, sizeof( trm ) );
+	if ( !packed ) {
+		return;
+	}
+	const head_t *h = (const head_t *)packed;
+	trm.offset = h->offset;
+	trm.bounds = h->bounds;
+	trm.type = (traceModel_t)h->type;
+	trm.isConvex = h->isConvex != 0;
+	trm.numVerts = h->numVerts;
+	trm.numEdges = h->numEdges;
+	trm.numPolys = h->numPolys;
+	const idVec3 *v = (const idVec3 *)( h + 1 );
+	memcpy( trm.verts, v, trm.numVerts * sizeof( idVec3 ) );
+	const edge_t *e = (const edge_t *)( v + trm.numVerts );
+	for ( int i = 1; i <= trm.numEdges; i++ ) {
+		trm.edges[i].normal = e[i].normal;
+		trm.edges[i].v[0] = e[i].v[0];
+		trm.edges[i].v[1] = e[i].v[1];
+	}
+	const poly_t *p = (const poly_t *)( e + trm.numEdges + 1 );
+	for ( int i = 0; i < trm.numPolys; i++ ) {
+		traceModelPoly_t &to = trm.polys[i];
+		to.normal = p[i].normal;
+		to.dist = p[i].dist;
+		to.bounds = p[i].bounds;
+		to.numEdges = p[i].numEdges;
+		for ( int j = 0; j < to.numEdges; j++ ) {
+			to.edges[j] = p[i].edges[j];
+		}
+	}
+}
+#else
 typedef struct trmCache_s {
 	idTraceModel			trm;
 	int						refCount;
@@ -64,6 +211,8 @@ typedef struct trmCache_s {
 	idVec3					centerOfMass;
 	idMat3					inertiaTensor;
 } trmCache_t;
+#endif
+
 
 idVec3 vec3_boxEpsilon( CM_BOX_EPSILON, CM_BOX_EPSILON, CM_BOX_EPSILON );
 
@@ -78,8 +227,11 @@ idBlockAlloc<clipLink_t, 1024>	clipLinkAllocator;
 ===============================================================
 */
 
-static idList<trmCache_s*>		traceModelCache;
+static idList<trmCache_t*>		traceModelCache;
 static idHashIndex				traceModelHash;
+#ifdef ID_DREAMCAST_PORT
+bool							idClipModel::dcReuseTraceModels = false;
+#endif
 
 /*
 ===============
@@ -111,21 +263,74 @@ int idClipModel::AllocTraceModel( const idTraceModel &trm ) {
 
 	hashKey = GetTraceModelHashKey( trm );
 	for ( i = traceModelHash.First( hashKey ); i >= 0; i = traceModelHash.Next( i ) ) {
+		#ifdef ID_DREAMCAST_PORT
+		if ( traceModelCache[i]->Look() == trm ) {
+#else
 		if ( traceModelCache[i]->trm == trm ) {
+#endif
 			traceModelCache[i]->refCount++;
 			return i;
 		}
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	// take the place of one that nobody uses any more
+	entry = NULL;
+	for ( i = 0; i < traceModelCache.Num() && traceModelCache[i]; i++ ) {
+	}
+	if ( i < traceModelCache.Num() ) {
+		entry = new trmCache_t;
+		entry->Set( trm );
+		trm.GetMassProperties( 1.0f, entry->volume, entry->centerOfMass, entry->inertiaTensor );
+		entry->refCount = 1;
+		traceModelCache[i] = entry;
+		traceModelHash.Add( hashKey, i );
+		return i;
+	}
+	for ( i = 0; dcReuseTraceModels && i < traceModelCache.Num(); i++ ) {
+		if ( traceModelCache[i]->refCount == 0 ) {
+			entry = traceModelCache[i];
+			traceModelHash.Remove( GetTraceModelHashKey( entry->Look() ), i );
+			entry->Set( trm );
+			trm.GetMassProperties( 1.0f, entry->volume, entry->centerOfMass, entry->inertiaTensor );
+			entry->refCount = 1;
+			traceModelHash.Add( hashKey, i );
+			return i;
+		}
+	}
+	entry = new trmCache_t;
+	entry->Set( trm );
+	trm.GetMassProperties( 1.0f, entry->volume, entry->centerOfMass, entry->inertiaTensor );
+	entry->refCount = 1;
+#else
 	entry = new trmCache_t;
 	entry->trm = trm;
 	entry->trm.GetMassProperties( 1.0f, entry->volume, entry->centerOfMass, entry->inertiaTensor );
 	entry->refCount = 1;
+#endif
 
 	traceModelIndex = traceModelCache.Append( entry );
 	traceModelHash.Add( hashKey, traceModelIndex );
 	return traceModelIndex;
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+===============
+idClipModel::DC_FreeUnusedTraceModels
+===============
+*/
+void idClipModel::DC_FreeUnusedTraceModels( void ) {
+	for ( int i = 0; i < traceModelCache.Num(); i++ ) {
+		trmCache_t *entry = traceModelCache[i];
+		if ( entry && entry->refCount == 0 ) {
+			traceModelHash.Remove( GetTraceModelHashKey( entry->Look() ), i );
+			delete entry;
+			traceModelCache[i] = NULL;
+		}
+	}
+}
+#endif
 
 /*
 ===============
@@ -146,7 +351,11 @@ idClipModel::GetCachedTraceModel
 ===============
 */
 idTraceModel *idClipModel::GetCachedTraceModel( int traceModelIndex ) {
+#ifdef ID_DREAMCAST_PORT
+	return &traceModelCache[traceModelIndex]->Trm();
+#else
 	return &traceModelCache[traceModelIndex]->trm;
+#endif
 }
 
 /*
@@ -170,8 +379,15 @@ void idClipModel::SaveTraceModels( idSaveGame *savefile ) {
 	savefile->WriteInt( traceModelCache.Num() );
 	for ( i = 0; i < traceModelCache.Num(); i++ ) {
 		trmCache_t *entry = traceModelCache[i];
-
+#ifdef ID_DREAMCAST_PORT
+		static trmCache_t none;
+		if ( !entry ) {
+			entry = &none;
+		}
+		savefile->WriteTraceModel( entry->Look() );
+#else
 		savefile->WriteTraceModel( entry->trm );
+#endif
 		savefile->WriteFloat( entry->volume );
 		savefile->WriteVec3( entry->centerOfMass );
 		savefile->WriteMat3( entry->inertiaTensor );
@@ -187,6 +403,9 @@ void idClipModel::RestoreTraceModels( idRestoreGame *savefile ) {
 	int i, num;
 
 	ClearTraceModelCache();
+#ifdef ID_DREAMCAST_PORT
+	dcReuseTraceModels = false;		// until everything has found its own again
+#endif
 
 	savefile->ReadInt( num );
 	traceModelCache.SetNum( num );
@@ -194,7 +413,13 @@ void idClipModel::RestoreTraceModels( idRestoreGame *savefile ) {
 	for ( i = 0; i < num; i++ ) {
 		trmCache_t *entry = new trmCache_t;
 
+#ifdef ID_DREAMCAST_PORT
+		static idTraceModel trm;
+		savefile->ReadTraceModel( trm );
+		entry->Set( trm );
+#else
 		savefile->ReadTraceModel( entry->trm );
+#endif
 
 		savefile->ReadFloat( entry->volume );
 		savefile->ReadVec3( entry->centerOfMass );
@@ -202,7 +427,7 @@ void idClipModel::RestoreTraceModels( idRestoreGame *savefile ) {
 		entry->refCount = 0;
 
 		traceModelCache[i] = entry;
-		traceModelHash.Add( GetTraceModelHashKey( entry->trm ), i );
+		traceModelHash.Add( GetTraceModelHashKey( entry->Look() ), i );
 	}
 }
 
@@ -701,6 +926,11 @@ void idClip::Init( void ) {
 	// get world map bounds
 	h = collisionModelManager->LoadModel( "worldMap", false );
 	collisionModelManager->GetModelBounds( h, worldBounds );
+#ifdef ID_DREAMCAST_PORT
+	if ( dcSegments.Active() ) {
+		worldBounds = dcSegments.WorldBounds();	// of the whole map
+	}
+#endif
 	// create world sectors
 	CreateClipSectors_r( 0, worldBounds, maxSector );
 
@@ -714,6 +944,24 @@ void idClip::Init( void ) {
 	// set counters to zero
 	numRotations = numTranslations = numMotions = numRenderModelTraces = numContents = numContacts = 0;
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+===============
+idClip::DC_MarkModels
+===============
+*/
+void idClip::DC_MarkModels( idList<bool> &used ) const {
+	for ( int i = 0; i < numClipSectors; i++ ) {
+		for ( const clipLink_t *link = clipSectors[i].clipLinks; link; link = link->nextInSector ) {
+			const idClipModel *m = link->clipModel;
+			if ( !m->IsTraceModel() && !m->IsRenderModel() && m->collisionModelHandle > 0 && m->collisionModelHandle < used.Num() ) {
+				used[m->collisionModelHandle] = true;
+			}
+		}
+	}
+}
+#endif
 
 /*
 ===============
@@ -839,10 +1087,10 @@ idClip::EntitiesTouchingBounds
 ================
 */
 int idClip::EntitiesTouchingBounds( const idBounds &bounds, int contentMask, idEntity **entityList, int maxCount ) const {
-	idClipModel *clipModelList[MAX_GENTITIES];
+	idClipModel *clipModelList[MAX_CLIP_LIST];
 	int i, j, count, entCount;
 
-	count = idClip::ClipModelsTouchingBounds( bounds, contentMask, clipModelList, MAX_GENTITIES );
+	count = idClip::ClipModelsTouchingBounds( bounds, contentMask, clipModelList, MAX_CLIP_LIST );
 	entCount = 0;
 	for ( i = 0; i < count; i++ ) {
 		// entity could already be in the list because an entity can use multiple clip models
@@ -880,7 +1128,7 @@ int idClip::GetTraceClipModels( const idBounds &bounds, int contentMask, const i
 	idClipModel	*cm;
 	idEntity *passOwner;
 
-	num = ClipModelsTouchingBounds( bounds, contentMask, clipModelList, MAX_GENTITIES );
+	num = ClipModelsTouchingBounds( bounds, contentMask, clipModelList, MAX_CLIP_LIST );
 
 	if ( !passEntity ) {
 		return num;
@@ -1001,7 +1249,7 @@ idClip::TranslationEntities
 void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const idVec3 &end,
 						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
 	int i, num;
-	idClipModel *touch, *clipModelList[MAX_GENTITIES];
+	idClipModel *touch, *clipModelList[MAX_CLIP_LIST];
 	idBounds traceBounds;
 	float radius;
 	trace_t trace;
@@ -1062,7 +1310,7 @@ idClip::Translation
 bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &end,
 						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
 	int i, num;
-	idClipModel *touch, *clipModelList[MAX_GENTITIES];
+	idClipModel *touch, *clipModelList[MAX_CLIP_LIST];
 	idBounds traceBounds;
 	float radius;
 	trace_t trace;
@@ -1136,7 +1384,7 @@ idClip::Rotation
 bool idClip::Rotation( trace_t &results, const idVec3 &start, const idRotation &rotation,
 					const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
 	int i, num;
-	idClipModel *touch, *clipModelList[MAX_GENTITIES];
+	idClipModel *touch, *clipModelList[MAX_CLIP_LIST];
 	idBounds traceBounds;
 	trace_t trace;
 	const idTraceModel *trm;
@@ -1203,7 +1451,7 @@ idClip::Motion
 bool idClip::Motion( trace_t &results, const idVec3 &start, const idVec3 &end, const idRotation &rotation,
 					const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
 	int i, num;
-	idClipModel *touch, *clipModelList[MAX_GENTITIES];
+	idClipModel *touch, *clipModelList[MAX_CLIP_LIST];
 	idVec3 dir, endPosition;
 	idBounds traceBounds;
 	float radius;
@@ -1364,7 +1612,7 @@ idClip::Contacts
 int idClip::Contacts( contactInfo_t *contacts, const int maxContacts, const idVec3 &start, const idVec6 &dir, const float depth,
 					 const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
 	int i, j, num, n, numContacts;
-	idClipModel *touch, *clipModelList[MAX_GENTITIES];
+	idClipModel *touch, *clipModelList[MAX_CLIP_LIST];
 	idBounds traceBounds;
 	const idTraceModel *trm;
 
@@ -1434,7 +1682,7 @@ idClip::Contents
 */
 int idClip::Contents( const idVec3 &start, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
 	int i, num, contents;
-	idClipModel *touch, *clipModelList[MAX_GENTITIES];
+	idClipModel *touch, *clipModelList[MAX_CLIP_LIST];
 	idBounds traceBounds;
 	const idTraceModel *trm;
 
@@ -1623,12 +1871,12 @@ idClip::DrawClipModels
 void idClip::DrawClipModels( const idVec3 &eye, const float radius, const idEntity *passEntity ) {
 	int				i, num;
 	idBounds		bounds;
-	idClipModel		*clipModelList[MAX_GENTITIES];
+	idClipModel		*clipModelList[MAX_CLIP_LIST];
 	idClipModel		*clipModel;
 
 	bounds = idBounds( eye ).Expand( radius );
 
-	num = idClip::ClipModelsTouchingBounds( bounds, -1, clipModelList, MAX_GENTITIES );
+	num = idClip::ClipModelsTouchingBounds( bounds, -1, clipModelList, MAX_CLIP_LIST );
 
 	for ( i = 0; i < num; i++ ) {
 		clipModel = clipModelList[i];

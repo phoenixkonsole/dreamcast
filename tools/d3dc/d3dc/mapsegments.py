@@ -14,14 +14,65 @@ in it. With a cost model (entitydefs.CostModel) the estimated spawn heap of
 the entities standing in it counts as well; entities without a place are in
 every segment, so they reduce the budget. Entities bound to another entity
 ("bind") follow their master.
+
+Neighbours overlap at their common portals: the world collision within
+MARGIN units of the portal and the entities with a collision model there
+(the door in the portal) are in both, so the player can walk across before
+the engine changes segments (engine/neo/game/Segments_dc.cpp). The engine
+finds the segment of a place in the map's .dcs file (directory()).
 """
 from __future__ import annotations
 
+import struct
 from dataclasses import dataclass
 
 import numpy as np
 
 from d3dc import aas as aasmod, collision, engine_maps, segment as segmod
+
+
+MARGIN = 192.0          # units of world collision beyond a border portal
+DOOR_MARGIN = 48.0      # entities with a collision model this close to it
+
+
+def name_hash(name: bytes) -> int:
+    """FNV-1a of the lower-case name, as in Segments_dc.cpp"""
+    h = 0x811C9DC5
+    for c in name.lower():
+        h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def directory(num_areas: int, segs, start: int, bounds, names, seg_names) -> bytes:
+    """.dcs: the segment of every portal area, the bounds of the whole world
+    collision, the hashed names of all entities of the map, and for every
+    segment one bit per name: is it in the .map of the segment"""
+    area = [0xFFFF] * num_areas
+    for n, s in enumerate(segs):
+        for a in s.areas:
+            area[a] = n
+    hashes = sorted({name_hash(n) for n in names})
+    if len(hashes) != len({n.lower() for n in names}):
+        raise ValueError("two entity names with the same hash")
+    place = {h: i for i, h in enumerate(hashes)}
+    bits = []
+    for own in seg_names:
+        row = bytearray((len(hashes) + 7) // 8)
+        for n in own:
+            i = place[name_hash(n)]
+            row[i >> 3] |= 1 << (i & 7)
+        bits.append(bytes(row))
+    return (b"DCS2" + struct.pack("<iiii", num_areas, len(segs), start, len(hashes))
+            + struct.pack("<6f", *bounds) + struct.pack(f"<{num_areas}H", *area) + b"\0" * (num_areas % 2 * 2)
+            + struct.pack(f"<{len(hashes)}I", *hashes) + b"".join(bits))
+
+
+def _near(bounds: np.ndarray, boxes: list, margin: float) -> np.ndarray:
+    """which of the (n, 6) bounds touch one of the boxes grown by margin"""
+    hit = np.zeros(len(bounds), bool)
+    for b in boxes:
+        hit |= ((bounds[:, :3] <= b[3:] + margin) & (bounds[:, 3:] >= b[:3] - margin)).all(1)
+    return hit
 
 
 @dataclass
@@ -31,7 +82,7 @@ class MapSegment:
     map_data: bytes
     dcm_data: bytes
     collision_bytes: int         # heap of the collision on the Dreamcast
-    aas: dict = None             # file extension (aas48, ...) -> .dcb bytes
+    aas: dict = None             # file extension (aas48.dcb, aas48.dcr, ...) -> bytes
     reachabilities: int = 0
     entity_bytes: int = 0        # estimated spawn heap (with a cost model)
 
@@ -103,6 +154,7 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
 
     # entity positions: origin, plus the centre of its collision model
     pos = np.zeros((len(ents), 3), np.float32)
+    ent_bounds = np.full((len(ents), 6), np.nan, np.float32)     # of its collision model
     has_pos = np.zeros(len(ents), bool)
     for i, d in enumerate(kv):
         if i == 0:
@@ -114,6 +166,7 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
             continue
         p = np.array(o if o is not None else (0, 0, 0), np.float32)
         if mb is not None:
+            ent_bounds[i] = np.concatenate([p + mb[:3], p + mb[3:]])
             p = p + (mb[:3] + mb[3:]) / 2
         pos[i] = p
         has_pos[i] = True
@@ -148,6 +201,14 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
                 ent_model[i] = key
                 break
     owned = set(ent_model.values())
+
+    # doors and lifts of one team hold pointers to each other: all or none
+    # (monsters have a "team" too, their side; they have no collision model)
+    teams: dict[bytes, set] = {}
+    for i in ent_model:
+        if kv[i].get(b"team"):
+            teams.setdefault(kv[i][b"team"], set()).add(root(i))
+    team_of = {i: t for t in teams.values() for i in t}
 
     # area costs: world items plus entity models
     bounds = np.array(collision.item_bounds(world), np.float32).reshape(-1, 6)
@@ -204,11 +265,22 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         # a little above the floor faces' mean, inside the area's space
         aas_files[ext] = (af, _probe(proc, centres + np.array((0, 0, 8), np.float32)))
     npoly = len(world.polygons)
+    portal_box = []
+    for p in proc.portals:
+        q = np.asarray(p.points, np.float32).reshape(-1, 3)
+        portal_box.append((p.areas, np.concatenate([q.min(0), q.max(0)])) if len(q) else (p.areas, None))
     out = []
     for s in segs:
         areas = set(s.areas)
-        keep = [i for i in range(len(ents)) if ent_area[i] < 0 or int(ent_area[i]) in areas]
-        sel = [i for i, a in enumerate(item_area) if a < 0 or int(a) in areas]
+        border = [b for ar, b in portal_box if b is not None and (ar[0] in areas) != (ar[1] in areas)]
+        near = _near(ent_bounds, border, DOOR_MARGIN)
+        near = {root(i) for i in np.nonzero(near)[0]}
+        for i, t in team_of.items():
+            if i in near or int(ent_area[i]) in areas:
+                near |= t
+        keep = [i for i in range(len(ents)) if ent_area[i] < 0 or int(ent_area[i]) in areas or root(i) in near]
+        near_item = _near(bounds, border, MARGIN)
+        sel = [i for i, a in enumerate(item_area) if a < 0 or int(a) in areas or near_item[i]]
         sub = collision.subset_model(world, [i for i in sel if i < npoly],
                                      [i - npoly for i in sel if i >= npoly])
         sub.nodes = collision.prune_nodes(world.nodes, collision.item_bounds(sub))
@@ -237,7 +309,8 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
             keep_area = [a < 0 or int(a) in areas for a in aarea]
             sub_aas = aasmod.keep_reach(af, keep_area)
             nreach += aasmod.num_reach(sub_aas)
-            seg_aas[ext] = aasmod.write_dcb(sub_aas)
+            seg_aas[ext + ".dcb"] = aasmod.write_dcb(sub_aas)
+            seg_aas[ext + ".dcr"] = aasmod.write_dcr(sub_aas)
         ebytes = 0
         if costs is not None:
             ebytes = int(ent_cost[keep].sum()) + sum(costs.mesh(m) for m in {m for i in keep for m in ent_meshes[i]})
@@ -249,4 +322,8 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
             "aas_placeless": {e: int((ar < 0).sum()) for e, (_, ar) in aas_files.items()},
             "items_placeless": int((item_area < 0).sum()), "items": len(item_area),
             "placeless_bytes": int(placeless_cost)}
+    lo_hi = np.concatenate([bounds[:, :3].min(0), bounds[:, 3:].max(0)]) if len(bounds) else np.zeros(6)
+    info["directory"] = directory(proc.num_areas, segs, start, [float(x) for x in lo_hi],
+                                  [d[b"name"] for d in kv if d.get(b"name")],
+                                  [[kv[i][b"name"] for i in s.entities if kv[i].get(b"name")] for s in out])
     return out, start, info

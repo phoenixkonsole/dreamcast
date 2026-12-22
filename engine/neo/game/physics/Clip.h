@@ -46,6 +46,12 @@ class idRestoreGame;
 #define CLIPMODEL_ID_TO_JOINT_HANDLE( id )	( ( id ) >= 0 ? INVALID_JOINT : ((jointHandle_t) ( -1 - id )) )
 #define JOINT_HANDLE_TO_CLIPMODEL_ID( id )	( -1 - id )
 
+#ifdef ID_DREAMCAST_PORT
+const int MAX_CLIP_LIST = 1024;			// lists on the stack, several functions deep
+#else
+const int MAX_CLIP_LIST = MAX_GENTITIES;
+#endif
+
 class idClip;
 class idEntity;
 
@@ -106,6 +112,11 @@ public:
 	const idTraceModel *	GetTraceModel( void ) const;
 	void					GetMassProperties( const float density, float &mass, idVec3 &centerOfMass, idMat3 &inertiaTensor ) const;
 
+#ifdef ID_DREAMCAST_PORT
+							// set once a savegame is read completely (idGameLocal::RunFrame)
+	static bool				dcReuseTraceModels;
+	static void				DC_FreeUnusedTraceModels( void );
+#endif
 	static cmHandle_t		CheckModel( const char *name );
 	static void				ClearTraceModelCache( void );
 	static int				TraceModelCacheSize( void );
@@ -259,6 +270,10 @@ public:
 
 	void					Init( void );
 	void					Shutdown( void );
+#ifdef ID_DREAMCAST_PORT
+							// collision models of everything linked into the world
+	void					DC_MarkModels( idList<bool> &used ) const;
+#endif
 
 	// clip versus the rest of the world
 	bool					Translation( trace_t &results, const idVec3 &start, const idVec3 &end,

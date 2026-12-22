@@ -637,6 +637,11 @@ void idSoundEmitterLocal::Free( bool immediate ) {
 		soundWorld->writeDemo->WriteInt( immediate );
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( !playing ) {
+		immediate = true;		// nothing to wait for
+	}
+#endif
 	if ( !immediate ) {
 		removeStatus = REMOVE_STATUS_WAITSAMPLEFINISHED;
 	} else {

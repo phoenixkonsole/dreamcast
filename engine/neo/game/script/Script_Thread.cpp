@@ -725,6 +725,22 @@ void idThread::CallFunction( idEntity *self, const function_t *func, bool clearS
 	interpreter.EnterObjectFunction( self, func, clearStack );
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+idThread::DC_EntityGone
+================
+*/
+void idThread::DC_EntityGone( int entityNum ) {
+	for ( int i = 0; i < threadList.Num(); i++ ) {
+		if ( threadList[i]->waitingFor == entityNum ) {
+			threadList[i]->waitingFor = ENTITYNUM_NONE;
+			threadList[i]->DelayedStart( 0 );
+		}
+	}
+}
+#endif
+
 /*
 ================
 idThread::ClearWaitFor

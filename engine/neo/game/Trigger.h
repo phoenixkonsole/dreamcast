@@ -79,6 +79,9 @@ protected:
 */
 
 class idTrigger_Multi : public idTrigger {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idTrigger_Multi );
 
@@ -188,6 +191,9 @@ private:
 */
 
 class idTrigger_Count : public idTrigger {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idTrigger_Count );
 

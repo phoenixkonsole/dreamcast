@@ -77,6 +77,11 @@ bool idAASLocal::Init( const idStr &mapName, unsigned int mapFileCRC ) {
 		common->Printf( "Keeping %s\n", file->GetName() );
 		RemoveAllObstacles();
 	}
+#ifdef ID_DREAMCAST_PORT
+	else if ( file && !areaCacheIndex && file->DC_LoadReachabilities( mapName, mapFileCRC ) ) {
+		SetupRouting();
+	}
+#endif
 	else {
 		Shutdown();
 
@@ -90,6 +95,21 @@ bool idAASLocal::Init( const idStr &mapName, unsigned int mapFileCRC ) {
 	return true;
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+============
+idAASLocal::DC_LeaveSegment
+============
+*/
+void idAASLocal::DC_LeaveSegment( void ) {
+	if ( file ) {
+		RemoveAllObstacles();
+		ShutdownRouting();
+		file->DC_FreeReachabilities();
+	}
+}
+#endif
+
 /*
 ============
 idAASLocal::Shutdown
@@ -97,6 +117,9 @@ idAASLocal::Shutdown
 */
 void idAASLocal::Shutdown( void ) {
 	if ( file ) {
+#ifdef ID_DREAMCAST_PORT
+		if ( areaCacheIndex )
+#endif
 		ShutdownRouting();
 		RemoveAllObstacles();
 		AASFileManager->FreeAAS( file );

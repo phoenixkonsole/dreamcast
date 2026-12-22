@@ -293,7 +293,7 @@ int idPush::GetPushableEntitiesForTranslation( idEntity *pusher, idEntity *initi
 	pushBounds.ExpandSelf( 2.0f );
 
 	// get all entities within the push bounds
-	n = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_GENTITIES );
+	n = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_CLIP_LIST );
 
 	for ( l = i = 0; i < n; i++ ) {
 		if ( entityList[i] == pusher || entityList[i] == initialPusher ) {
@@ -317,7 +317,7 @@ idPush::ClipTranslationalPush
 float idPush::ClipTranslationalPush( trace_t &results, idEntity *pusher, const int flags,
 										const idVec3 &newOrigin, const idVec3 &translation ) {
 	int i, j, numListedEntities;
-	idEntity *curPusher, *ent, *entityList[ MAX_GENTITIES ];
+	idEntity *curPusher, *ent, *entityList[ MAX_CLIP_LIST ];
 	float fraction;
 	bool groundContact, blocked = false;
 	float totalMass;
@@ -338,7 +338,7 @@ float idPush::ClipTranslationalPush( trace_t &results, idEntity *pusher, const i
 	// clip against all non-pushable physics objects
 	if ( flags & PUSHFL_CLIP ) {
 
-		numListedEntities = GetPushableEntitiesForTranslation( pusher, pusher, flags, translation, entityList, MAX_GENTITIES );
+		numListedEntities = GetPushableEntitiesForTranslation( pusher, pusher, flags, translation, entityList, MAX_CLIP_LIST );
 		// disable pushable entities for collision detection
 		for ( i = 0; i < numListedEntities; i++ ) {
 			entityList[i]->GetPhysics()->DisableClip();
@@ -377,7 +377,7 @@ float idPush::ClipTranslationalPush( trace_t &results, idEntity *pusher, const i
 		groundContact = pushedGroup[i].groundContact;
 		i = 0;
 
-		numListedEntities = GetPushableEntitiesForTranslation( curPusher, pusher, flags, realTranslation, entityList, MAX_GENTITIES );
+		numListedEntities = GetPushableEntitiesForTranslation( curPusher, pusher, flags, realTranslation, entityList, MAX_CLIP_LIST );
 
 		for ( j = 0; j < numListedEntities; j++ ) {
 			ent = entityList[ j ];
@@ -489,7 +489,7 @@ int idPush::GetPushableEntitiesForRotation( idEntity *pusher, idEntity *initialP
 	pushBounds.ExpandSelf( 2.0f );
 
 	// get all entities within the push bounds
-	n = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_GENTITIES );
+	n = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_CLIP_LIST );
 
 	for ( l = i = 0; i < n; i++ ) {
 		if ( entityList[i] == pusher || entityList[i] == initialPusher ) {
@@ -513,7 +513,7 @@ idPush::ClipRotationalPush
 float idPush::ClipRotationalPush( trace_t &results, idEntity *pusher, const int flags,
 									const idMat3 &newAxis, const idRotation &rotation ) {
 	int i, j, numListedEntities;
-	idEntity *curPusher, *ent, *entityList[ MAX_GENTITIES ];
+	idEntity *curPusher, *ent, *entityList[ MAX_CLIP_LIST ];
 	float fraction;
 	bool groundContact, blocked = false;
 	float totalMass;
@@ -535,7 +535,7 @@ float idPush::ClipRotationalPush( trace_t &results, idEntity *pusher, const int 
 	// clip against all non-pushable physics objects
 	if ( flags & PUSHFL_CLIP ) {
 
-		numListedEntities = GetPushableEntitiesForRotation( pusher, pusher, flags, rotation, entityList, MAX_GENTITIES );
+		numListedEntities = GetPushableEntitiesForRotation( pusher, pusher, flags, rotation, entityList, MAX_CLIP_LIST );
 		// disable pushable entities for collision detection
 		for ( i = 0; i < numListedEntities; i++ ) {
 			entityList[i]->GetPhysics()->DisableClip();
@@ -574,7 +574,7 @@ float idPush::ClipRotationalPush( trace_t &results, idEntity *pusher, const int 
 		groundContact = pushedGroup[i].groundContact;
 		i = 0;
 
-		numListedEntities = GetPushableEntitiesForRotation( curPusher, pusher, flags, realRotation, entityList, MAX_GENTITIES );
+		numListedEntities = GetPushableEntitiesForRotation( curPusher, pusher, flags, realRotation, entityList, MAX_CLIP_LIST );
 
 		for ( j = 0; j < numListedEntities; j++ ) {
 			ent = entityList[ j ];
@@ -1045,7 +1045,7 @@ idPush::ClipTranslationalPush
 float idPush::ClipTranslationalPush( trace_t &results, idEntity *pusher, const int flags,
 										const idVec3 &newOrigin, const idVec3 &translation ) {
 	int			i, listedEntities, res;
-	idEntity	*check, *entityList[ MAX_GENTITIES ];
+	idEntity	*check, *entityList[ MAX_CLIP_LIST ];
 	idBounds	bounds, pushBounds;
 	idVec3		clipMove, clipOrigin, oldOrigin, dir, impulse;
 	trace_t		pushResults;
@@ -1083,7 +1083,7 @@ float idPush::ClipTranslationalPush( trace_t &results, idEntity *pusher, const i
 	// make sure we don't get the pushing clip model in the list
 	clipModel->Disable();
 
-	listedEntities = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_GENTITIES );
+	listedEntities = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_CLIP_LIST );
 
 	// discard entities we cannot or should not push
 	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher );
@@ -1225,7 +1225,7 @@ idPush::ClipRotationalPush
 float idPush::ClipRotationalPush( trace_t &results, idEntity *pusher, const int flags,
 									const idMat3 &newAxis, const idRotation &rotation ) {
 	int			i, listedEntities, res;
-	idEntity	*check, *entityList[ MAX_GENTITIES ];
+	idEntity	*check, *entityList[ MAX_CLIP_LIST ];
 	idBounds	bounds, pushBounds;
 	idRotation	clipRotation;
 	idMat3		clipAxis, oldAxis;
@@ -1259,7 +1259,7 @@ float idPush::ClipRotationalPush( trace_t &results, idEntity *pusher, const int 
 	// make sure we don't get the pushing clip model in the list
 	clipModel->Disable();
 
-	listedEntities = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_GENTITIES );
+	listedEntities = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_CLIP_LIST );
 
 	// discard entities we cannot or should not push
 	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher );

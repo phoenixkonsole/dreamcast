@@ -98,7 +98,8 @@ def _slim_pack(vfs, overlay: str, target: str):
         for e in sorted(vfs.files("", ""), key=lambda e: e.name.lower()):
             low = e.name.replace("\\", "/").lower()
             if low.endswith(UNUSED) or low in have or low.startswith("maps/") \
-                    or low + ".dca" in have or low + ".dmb" in have or low.endswith((".pk4", ".exe", ".dll")):
+                    or low + ".dca" in have or low + ".dmb" in have \
+                    or low + ".dsm" in have or low.endswith((".pk4", ".exe", ".dll")):
                 continue
             # the precompiled scripts are checked against these times
             info = zipfile.ZipInfo(e.name.replace("\\", "/"), (2004, 8, 3, 0, 0, 0))
@@ -127,13 +128,16 @@ def _compile_scripts(work: str, folder: str, overlay: str):
             os.path.join(RESOURCES, "doomscript.wasm"),
             ["doom3", "+set", "fs_basepath", "/game", *(["+set", "fs_game", folder] if folder != "base" else []),
              "+set", "fs_savepath", "/out", "+quit"],
-            {"/game": work, "/out": out}, {"DC_WRITE_SCRIPT": "/out/scripts.dcbin", "HOME": "/out"})
+            {"/game": work, "/out": out}, {"DC_WRITE_SCRIPT": "/out/scripts.dcbin", "DC_WRITE_MODELS": "/out", "HOME": "/out"})
         result = os.path.join(out, "scripts.dcbin")
         if not os.path.exists(result):
             raise DataError(tr("The game scripts could not be compiled (code {}):", code) + "\n" + log[-1500:])
         target = os.path.join(overlay, "script", "doom_main.script.dcbin")
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(result, target)
+        # the finished static models of the same run
+        if os.path.isdir(os.path.join(out, "models")):
+            shutil.copytree(os.path.join(out, "models"), os.path.join(overlay, "models"), dirs_exist_ok=True)
 
 
 def _disc_files(work: str, folder: str, maps: list[str], all_maps: list[str]) -> dict:
@@ -216,9 +220,13 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
         convert.cmd_render(args)
         step(.85, .88, tr("Packing game data"))
         _menu_images(vfs, overlay)
-        _slim_pack(vfs, overlay, os.path.join(overlay, "demo00.pk4" if folder == "demo" else "pak000.pk4"))
+        pack = os.path.join(overlay, "demo00.pk4" if folder == "demo" else "pak000.pk4")
+        _slim_pack(vfs, overlay, pack)
         step(.88, .9, tr("Compiling game scripts"))
         _compile_scripts(disc, folder, overlay)
+        # again without the models that this step finished
+        os.remove(pack)
+        _slim_pack(vfs, overlay, pack)
         results = []
         formats = [f for f in FORMATS if f in formats]
         name = "Doom3Demo" if folder == "demo" else "Doom3"

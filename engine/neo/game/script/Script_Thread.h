@@ -45,6 +45,7 @@ extern const idEventDef EV_Thread_Print;
 extern const idEventDef EV_Thread_PrintLn;
 extern const idEventDef EV_Thread_Say;
 extern const idEventDef EV_Thread_Assert;
+extern const idEventDef EV_Thread_WaitFor;
 extern const idEventDef EV_Thread_Trigger;
 extern const idEventDef EV_Thread_SetCvar;
 extern const idEventDef EV_Thread_GetCvar;
@@ -241,6 +242,10 @@ public:
 	void						EndThread( void ) { interpreter.threadDying = true; };
 	bool						IsWaiting( void );
 	void						ClearWaitFor( void );
+#ifdef ID_DREAMCAST_PORT
+								// nobody waits any longer for an entity that is taken away
+	static void					DC_EntityGone( int entityNum );
+#endif
 	bool						IsWaitingFor( idEntity *obj );
 	void						ObjectMoveDone( idEntity *obj );
 	void						ThreadCallback( idThread *thread );

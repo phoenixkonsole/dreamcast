@@ -94,6 +94,12 @@ public:
 
 	// print memory info
 	virtual	void			PrintMemInfo( MemInfo_t *mi ) = 0;
+
+#ifdef ID_DREAMCAST_PORT
+							// purges the models nobody points to (framework/HeapScan_dc.h);
+							// FindModel reads them again
+	virtual int				DC_PurgeUnusedModels( void ) = 0;
+#endif
 };
 
 // this will be statically pointed at a private implementation

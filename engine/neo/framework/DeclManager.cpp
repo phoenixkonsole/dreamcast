@@ -34,6 +34,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/HashIndex.h"
 #include "idlib/hashing/MD5.h"
 #include "idlib/BitMsg.h"
+#include "framework/HeapScan_dc.h"
+#include "renderer/ModelManager.h"
 #include "framework/FileSystem.h"
 #include "framework/CVarSystem.h"
 #include "framework/DeclAF.h"
@@ -254,6 +256,11 @@ public:
 	virtual declType_t			GetDeclTypeFromName( const char *typeName ) const;
 	virtual const idDecl *		FindType( declType_t type, const char *name, bool makeDefault = true );
 	virtual const idDecl *		DeclByIndex( declType_t type, int index, bool forceParse = true );
+#ifdef ID_DREAMCAST_PORT
+	virtual idDecl *			DC_ParsedDecl( declType_t type, int index );
+	virtual int					DC_FreeUnusedDecls( bool materials );
+	static bool					DC_OwnPointer( uintptr_t at, const dcHeapObject_t &object );
+#endif
 
 	virtual const idDecl*		FindDeclWithoutParsing( declType_t type, const char *name, bool makeDefault = true );
 	virtual void				ReloadFile( const char* filename, bool force );
@@ -1259,6 +1266,83 @@ int idDeclManagerLocal::GetNumDecls( declType_t type ) {
 	return linearLists[ typeIndex ].Num();
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+=================
+idDeclManagerLocal::DC_ParsedDecl
+=================
+*/
+idDecl *idDeclManagerLocal::DC_ParsedDecl( declType_t type, int index ) {
+	idDeclLocal *decl = linearLists[(int)type][index];
+	return decl->self && decl->declState == DS_PARSED ? decl->self : NULL;
+}
+
+/*
+=================
+idDeclManagerLocal::DC_FreeUnusedDecls
+=================
+*/
+static idList<idDeclLocal *> *scanDecls;
+
+bool idDeclManagerLocal::DC_OwnPointer( uintptr_t at, const dcHeapObject_t &object ) {
+	return at == (uintptr_t)&(*scanDecls)[object.index]->self;
+}
+
+int idDeclManagerLocal::DC_FreeUnusedDecls( bool materials ) {
+	// the others point to materials: those come in a second search
+	static const declType_t types[2][5] = {
+		{ DECL_SKIN, DECL_SOUND, DECL_ENTITYDEF, DECL_FX, DECL_PARTICLE },
+		{ DECL_MATERIAL }
+	};
+	idList<idDeclLocal *> decls;
+	decls.SetGranularity( 1024 );
+	for ( int t = 0; t < ( materials ? 1 : 5 ); t++ ) {
+		const idList<idDeclLocal *> &list = linearLists[types[materials][t]];
+		for ( int i = 0; i < list.Num(); i++ ) {
+			if ( list[i]->self ) {
+				decls.Append( list[i] );
+			}
+		}
+	}
+	if ( !decls.Num() ) {
+		return 0;
+	}
+	dcHeapObject_t *objects = (dcHeapObject_t *)malloc( decls.Num() * sizeof( dcHeapObject_t ) );
+	if ( !objects ) {
+		return 0;
+	}
+	for ( int i = 0; i < decls.Num(); i++ ) {
+		objects[i].start = (uintptr_t)decls[i]->self;
+		// Size() counts what they allocate as well
+		switch( decls[i]->type ) {
+			case DECL_MATERIAL:		objects[i].size = sizeof( idMaterial ); break;
+			case DECL_SKIN:			objects[i].size = sizeof( idDeclSkin ); break;
+			case DECL_SOUND:		objects[i].size = sizeof( idSoundShader ); break;
+			case DECL_ENTITYDEF:	objects[i].size = sizeof( idDeclEntityDef ); break;
+			case DECL_FX:			objects[i].size = sizeof( idDeclFX ); break;
+			default:				objects[i].size = sizeof( idDeclParticle ); break;
+		}
+		objects[i].index = i;
+		objects[i].found = false;
+	}
+	scanDecls = &decls;
+	DC_FindReferences( objects, decls.Num(), DC_OwnPointer );
+	int freed = 0;
+	for ( int i = 0; i < decls.Num(); i++ ) {
+		if ( !objects[i].found ) {
+			idDeclLocal *decl = decls[objects[i].index];
+			decl->self->FreeData();
+			delete decl->self;
+			decl->self = NULL;
+			decl->declState = DS_UNPARSED;
+			freed++;
+		}
+	}
+	free( objects );
+	return freed;
+}
+#endif
+
 /*
 ===================
 idDeclManagerLocal::DeclByIndex
@@ -1976,6 +2060,11 @@ int idDeclLocal::GetLineNum( void ) const {
 idDeclLocal::GetFileName
 =================
 */
+#ifdef ID_DREAMCAST_PORT
+extern bool (*dc_reclaimMemory)( void );		// idlib/Heap.cpp
+extern void DC_HeapStats( const char *stage );
+#endif
+
 const char *idDeclLocal::GetFileName( void ) const {
 	return ( sourceFile ) ? sourceFile->fileName.c_str() : "*invalid*";
 }
@@ -2001,14 +2090,19 @@ void idDeclLocal::GetText( char *text ) const {
 		if ( !sourceTextLength ) {
 			return;
 		}
-		idFile *input = fileSystem->OpenFileRead( sourceFile->fileName, false );
-		const bool ok = input && input->Seek( sourceTextOffset, FS_SEEK_CUR ) == 0
-			&& input->Read( text, textLength ) == (int)textLength;
-		if ( input ) {
-			fileSystem->CloseFile( input );
-		}
+		bool ok;
+		do {
+			idFile *input = fileSystem->OpenFileRead( sourceFile->fileName, false );
+			ok = input && input->Seek( sourceTextOffset, FS_SEEK_CUR ) == 0
+				&& input->Read( text, textLength ) == (int)textLength;
+			if ( input ) {
+				fileSystem->CloseFile( input );
+			}
+			// the buffers of the file do not come from Mem_Alloc
+		} while ( !ok && dc_reclaimMemory && dc_reclaimMemory() );
 		text[textLength] = 0;
 		if ( !ok ) {
+			DC_HeapStats( "no declaration" );
 			common->FatalError( "Unable to reload declaration %s from %s", name.c_str(), sourceFile->fileName.c_str() );
 		}
 		return;
@@ -2397,3 +2491,22 @@ idDeclLocal::EverReferenced
 bool idDeclLocal::EverReferenced( void ) const {
 	return everReferenced;
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+=================
+DC_FreeUnusedMedia
+
+Between two map segments: definitions, and the images of their materials
+=================
+*/
+void DC_FreeUnusedMedia( void ) {
+	extern int R_DC_FreeUnusedImages( void );
+	const int start = Sys_Milliseconds();
+	const int models = renderModelManager->DC_PurgeUnusedModels();
+	int decls = declManager->DC_FreeUnusedDecls( false );
+	decls += declManager->DC_FreeUnusedDecls( true );
+	const int images = R_DC_FreeUnusedImages();
+	common->Printf( "[DC] freed %d models, %d definitions and %d images nobody uses, %d ms\n", models, decls, images, Sys_Milliseconds() - start );
+}
+#endif

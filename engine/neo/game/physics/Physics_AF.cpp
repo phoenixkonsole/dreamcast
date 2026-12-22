@@ -5068,8 +5068,21 @@ void idPhysics_AF::AuxiliaryForces( float timeStep ) {
 	}
 
 	// allocate memory to store the body response to auxiliary constraint forces
+#ifdef ID_DREAMCAST_PORT
+	// tens of KB for a ragdoll that lies on something: not on the stack
+	const int numForces = bodies.Num() * numAuxConstraints;
+	const int numCells = numAuxConstraints * ( ( numAuxConstraints + 3 ) & ~3 );
+	struct scratch_t {
+		float *			p;
+						scratch_t( int num ) { p = (float *)Mem_Alloc16( num * sizeof( float ) ); }
+						~scratch_t( void ) { Mem_Free16( p ); }
+	} scratch( ( ( numForces * 9 + 3 ) & ~3 ) + numCells );
+	forcePtr = scratch.p + numCells;
+	index = (int *)( forcePtr + numForces * 8 );
+#else
 	forcePtr = (float *) _alloca16( bodies.Num() * numAuxConstraints * 8 * sizeof( float ) );
 	index = (int *) _alloca16( bodies.Num() * numAuxConstraints * sizeof( int ) );
+#endif
 	for ( i = 0; i < bodies.Num(); i++ ) {
 		body = bodies[i];
 		body->response = forcePtr;
@@ -5115,7 +5128,11 @@ void idPhysics_AF::AuxiliaryForces( float timeStep ) {
 	}
 
 	// NOTE: the rows are 16 byte padded
+#ifdef ID_DREAMCAST_PORT
+	jmk.SetData( numAuxConstraints, ((numAuxConstraints+3)&~3), scratch.p );
+#else
 	jmk.SetData( numAuxConstraints, ((numAuxConstraints+3)&~3), MATX_ALLOCA( numAuxConstraints * ((numAuxConstraints+3)&~3) ) );
+#endif
 	tmp.SetData( 6, VECX_ALLOCA( 6 ) );
 
 	// create constraint matrix for auxiliary constraints using a mass matrix adjusted for the primary constraints

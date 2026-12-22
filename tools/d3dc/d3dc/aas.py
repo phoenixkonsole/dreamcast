@@ -15,6 +15,10 @@ are used everywhere), but AI cannot route into segments that are not loaded.
     numPairs and u16-length strings key, value
   nodes: n, i32 x3 | portals: n, i32 x5 | portalIndex: n, i32
   clusters: n, i32 x4
+
+<file>.dcr: only the reachabilities, for the change to another segment while
+playing ("DCR1" u32 version u32 crc, u32 number of areas, per area u32 numReach
+and the reachabilities as above).
 """
 from __future__ import annotations
 
@@ -211,6 +215,25 @@ def num_reach(a: AASFile) -> int:
     return sum(len(r) for r in a.reach)
 
 
+_REACH = struct.Struct("<2i6f2i")
+
+
+def _reach_bytes(rl) -> bytes:
+    out = [struct.pack("<I", len(rl))]
+    for r in rl:
+        out.append(_REACH.pack(r.travel_type, r.to_area, *r.start, *r.end, r.edge, r.time))
+        if r.travel_type == TFL_SPECIAL:
+            out.append(struct.pack("<I", len(r.special)))
+            for k, v in r.special:
+                out.append(struct.pack("<H", len(k)) + k + struct.pack("<H", len(v)) + v)
+    return b"".join(out)
+
+
+def write_dcr(a: AASFile) -> bytes:
+    return b"".join([b"DCR1", struct.pack("<III", DAS_VERSION, a.crc & 0xFFFFFFFF, len(a.areas))]
+                    + [_reach_bytes(rl) for rl in a.reach])
+
+
 def write_dcb(a: AASFile) -> bytes:
     out = [b"DAS1", struct.pack("<III", DAS_VERSION, a.crc & 0xFFFFFFFF, len(a.settings)), a.settings]
 
@@ -226,15 +249,9 @@ def write_dcb(a: AASFile) -> bytes:
     sec(a.faces, "6i")
     sec(a.face_index, "i")
     out.append(struct.pack("<I", len(a.areas)))
-    rs = struct.Struct("<2i6f2i")
     for area, rl in zip(a.areas, a.reach):
-        out.append(struct.pack("<6iI", *area, len(rl)))
-        for r in rl:
-            out.append(rs.pack(r.travel_type, r.to_area, *r.start, *r.end, r.edge, r.time))
-            if r.travel_type == TFL_SPECIAL:
-                out.append(struct.pack("<I", len(r.special)))
-                for k, v in r.special:
-                    out.append(struct.pack("<H", len(k)) + k + struct.pack("<H", len(v)) + v)
+        out.append(struct.pack("<6i", *area))
+        out.append(_reach_bytes(rl))
     sec(a.nodes, "3i")
     sec(a.portals, "5i")
     sec(a.portal_index, "i")

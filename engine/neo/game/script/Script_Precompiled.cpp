@@ -396,8 +396,12 @@ bool idProgram::LoadPrecompiled( const char *defaultScript ) {
 		return false;
 	}
 
-	gameLocal.Printf( "Loaded precompiled scripts %s: %d functions, %d statements, %d ms\n",
-		path.c_str(), functions.Num(), statements.Num(), Sys_Milliseconds() - tStart );
+	if ( !statements.SwapOut( dc_scriptSwap ) ) {
+		gameLocal.Printf( "[DC] no swap memory for the scripts\n" );
+	}
+
+	gameLocal.Printf( "Loaded precompiled scripts %s: %d functions, %d statements (%d in swap memory), %d ms\n",
+		path.c_str(), functions.Num(), statements.Num(), statements.Swapped(), Sys_Milliseconds() - tStart );
 	return true;
 }
 
