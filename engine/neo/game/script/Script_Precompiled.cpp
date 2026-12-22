@@ -105,11 +105,7 @@ unsigned int EventSignature( void ) {
 // reads the file in blocks, all values little endian
 class BlockReader {
 public:
-	BlockReader( idFile *f ) : file( f ), pos( 0 ), len( 0 ), failed( false ) {
-		raw = ( byte * )Mem_Alloc( BLOCK + 32 );
-		buffer = ( byte * )( ( ( uintptr_t )raw + 31 ) & ~( uintptr_t )31 );
-	}
-	~BlockReader() { Mem_Free( raw ); }
+	BlockReader( idFile *f ) : file( f ), pos( 0 ), len( 0 ), failed( false ) {}
 
 	unsigned int U32( void ) {
 		byte b[ 4 ];
@@ -157,11 +153,9 @@ public:
 
 private:
 	idFile *	file;
-	// 32 byte aligned and read in whole sectors: KOS then reads many
-	// sectors with one DMA transfer instead of one command per sector
-	static const int BLOCK = 65536;
-	byte *		raw;
-	byte *		buffer;
+	// disc reads are aligned and batched below stdio, see dc/sys/dc_discio.cpp
+	static const int BLOCK = 8192;
+	byte		buffer[ BLOCK ];
 	int			pos;
 	int			len;
 	bool		failed;
@@ -181,12 +175,6 @@ bool idProgram::LoadPrecompiled( const char *defaultScript ) {
 		return false;
 	}
 
-#if defined( _arch_dreamcast ) && !defined( DC_HOST_ANALYSIS )
-	// without the stdio buffer the reads go straight to the disc driver
-	if ( idFile_Permanent *loose = dynamic_cast<idFile_Permanent *>( f ) ) {
-		setvbuf( loose->GetFilePtr(), NULL, _IONBF, 0 );
-	}
-#endif
 	BlockReader *in = new BlockReader( f );
 	int tStart = Sys_Milliseconds();
 	const char *problem = NULL;
@@ -261,6 +249,7 @@ bool idProgram::LoadPrecompiled( const char *defaultScript ) {
 		for ( i = 0; i < numDefs; i++ ) {
 			idVarDef *def = new idVarDef( NULL );
 			def->num = varDefs.Append( def );
+			AssignSlot( def );
 		}
 		functions.SetNum( numFunctions );
 	}

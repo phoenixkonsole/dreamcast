@@ -183,7 +183,10 @@ def cmd_engine(a):
         if a.map and not name.endswith("/" + a.map) and name != a.map:
             continue
         raw = vfs.read(e.name)
-        skel, st = engine_maps.strip_proc(raw)
+        keep = set()
+        if vfs.exists(name + ".map"):
+            keep = engine_maps.surface_models(vfs.read(name + ".map"))
+        skel, st = engine_maps.strip_proc(raw, keep)
         dst = os.path.join(a.overlay, e.name)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, "wb") as f:

@@ -38,9 +38,14 @@ Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
 Nach dem Start sind 8,7 MB Heap belegt, frei sind nur ~0,7 MB.
 Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 
-- 🔴 Grundbedarf nach dem Start senken (8,7 MB, Ziel ≤ 6 MB)
+- 🔴 Grundbedarf nach dem Start senken (8,3 MB, Ziel ≤ 6 MB)
   - Decl-Verwaltung (3,4 MB): Namen und Kopfdaten kompakter, Entity-Defs bei Bedarf
-  - Skript-VM (3 MB): Skripte im Konverter vorkompilieren, Compiler-Daten entfallen
+  - [x] Skript-VM 2,9 → 2,4 MB: Anweisungen mit 16-Bit-Slots statt Zeigern
+    (20 → 12 Byte, 1,36 → 0,81 MB)
+  - Skript-VM weiter: Variablendefinitionen (0,46 MB, 14.500 Stück) und
+    ihre Namen kompakter, Typen (0,19 MB)
+  - `idSmokeParticles` reserviert pauschal 640 KB
+  - Blockcache der Disc belegt 128 KB, nach dem Laden verkleinerbar
 - 🔴 Kompaktes Kollisionsformat (`.cm` 6,8 MB → ≤ 2 MB pro Segment) und Engine-Loader
 - 🔴 Segmente begrenzen auch Entities, Animationen und Modelle
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
@@ -51,21 +56,22 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 
 ## Ladezeit
 
-Gemessen in Flycast bis zum Menü: 45 s (vorher 56 s).
+Gemessen in Flycast bis zum Menü: 14 s (vorher 56 s).
 
-Der größte Bremser ist das Lesen von der Disc: `idFile` liest über
-newlib-`FILE` in 1-KB-Stücken, KOS schickt dann für jeden Sektor einen
-eigenen GD-ROM-Befehl (~120 KB/s). Mit 32-Byte-ausgerichtetem Ziel und
-Lesen ab Sektorgrenze nutzt KOS DMA über viele Sektoren.
+`idFile` und minizip lasen über newlib-`FILE` in 1-KB-Stücken, KOS schickte
+für jeden Sektor einen eigenen GD-ROM-Befehl (~120 KB/s in Flycast). Jetzt
+laufen alle Lesezugriffe auf `/cd` über einen Blockcache
+(`dc/sys/dc_discio.cpp`, 128 KB): ausgerichtete Ziele ab Sektorgrenze, damit
+KOS per DMA mehrere Sektoren am Stück liest. Kleine verstreute Zugriffe
+holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
+5,9 MB Nutzdaten in 318 Lesevorgängen.
 
-- [x] Skripte vorkompiliert (`convert.py scripts`): 21 s → 2,1 s
-- 🔴 Ausgerichtetes Lesen für alle Dateien und pk4 (Filesystem 10 s,
-  Decls 5 s, Menü 9 s bestehen größtenteils aus Lesen)
-- 🟠 Prüfung der vorkompilierten Skripte schneller: 1,4 s für die Länge
-  von ~100 Skriptdateien in der pk4
+- [x] Skripte vorkompiliert (`convert.py scripts`): 21 s → 0,8 s
+- [x] Ausgerichtetes Lesen für alle Dateien und pk4: Dateisystem 10 → 3 s,
+  Decls 5 → 2 s, Menü 9 → 0,5 s
+- 🟠 Auf echter Hardware messen (Flycast emuliert die Laufwerkszeiten nur
+  ungefähr)
 - 🟠 Disc-Index statt pk4-Verzeichnis (11.152 Einträge)
-- 🔴 Skript-VM kompakter: Anweisungen mit 16-Bit-Verweisen statt
-  Zeigern (1,36 MB → ~0,9 MB), Namen der Variablen nur bei Bedarf
 
 ## Grafik
 
@@ -89,5 +95,5 @@ Lesen ab Sektorgrenze nutzt KOS DMA über viele Sektoren.
 - 🟢 Disc-Image für echte Hardware (CDI für CD-R, GDI für GDEMU/MODE)
 - 🟢 Alle Karten der Vollversion segmentieren und testen
 
-Testdauer in Flycast: ohne Disc 2 s, Demo-Menü ~42 s, Karte ~34 s.
+Testdauer in Flycast: ohne Disc 2 s, Demo-Menü ~21 s, Karte ~17 s.
 Das Skript beendet Flycast, sobald Erfolg oder Fehler im Log steht.

@@ -54,8 +54,39 @@ def _block_end(toks, i: int) -> int:
     raise SyntaxError("unbalanced braces in .proc")
 
 
-def strip_proc(data: bytes) -> tuple[bytes, dict]:
-    """Return the .proc skeleton and counts of what was kept and dropped."""
+# Entities whose game code reads the surfaces of their render model
+# (idBrittleFracture builds its shards from them).
+SURFACE_CLASSES = (b"func_fracture",)
+
+
+def surface_models(map_data: bytes) -> set[bytes]:
+    """Names of brush models whose surfaces the engine needs, from a .map."""
+    names = set()
+    depth = 0
+    pairs: dict[bytes, bytes] = {}
+    key = None
+    for t in _TOKEN.finditer(_strip_comments(map_data)):
+        if t.group(2) == b"{":
+            depth += 1
+            if depth == 1:
+                pairs, key = {}, None
+        elif t.group(2) == b"}":
+            if depth == 1 and pairs.get(b"classname") in SURFACE_CLASSES:
+                names.update(v for k, v in pairs.items() if k in (b"name", b"model"))
+            depth -= 1
+        elif depth == 1 and t.group(1) is not None:
+            if key is None:
+                key = t.group(1)
+            else:
+                pairs[key] = t.group(1)
+                key = None
+    return names
+
+
+def strip_proc(data: bytes, keep: set[bytes] = frozenset()) -> tuple[bytes, dict]:
+    """Return the .proc skeleton and counts of what was kept and dropped.
+
+    Models named in keep stay complete."""
     data = _strip_comments(data)
     toks = list(_TOKEN.finditer(data))
     if not toks or toks[0].group(3) != PROC_FILE_ID:
@@ -73,8 +104,11 @@ def strip_proc(data: bytes) -> tuple[bytes, dict]:
             if name is None:
                 name = toks[i + 2].group(3)
             stats["models"] += 1
-            stats["surfaces_dropped"] += int(toks[i + 3].group(0))
-            out.append(b'model { "%s" 0 }\n' % name)
+            if name in keep:
+                out.append(b"\n" + data[toks[i].start():toks[end].end()] + b"\n")
+            else:
+                stats["surfaces_dropped"] += int(toks[i + 3].group(0))
+                out.append(b'model { "%s" 0 }\n' % name)
         elif word == b"shadowModel":
             stats["shadow_models_dropped"] += 1
         elif word in (b"interAreaPortals", b"nodes"):

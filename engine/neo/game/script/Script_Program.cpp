@@ -564,12 +564,62 @@ void idTypeDef::AddFunction( const function_t *func ) {
 
 ***********************************************************************/
 
+#ifdef ID_DREAMCAST_PORT
+idVarDef **scriptDefSlots = NULL;
+
+/*
+============
+idProgram::ResetSlots
+
+Keeps the first keep slots. 0 starts over with NULL and the static defs.
+The static defs get their slot here and not in a constructor: the program
+is a global itself and may be constructed before them.
+============
+*/
+void idProgram::ResetSlots( int keep ) {
+	static idVarDef *const statics[] = {
+		&def_void, &def_scriptevent, &def_namespace, &def_string, &def_float,
+		&def_vector, &def_entity, &def_field, &def_function, &def_virtualfunction,
+		&def_pointer, &def_object, &def_jumpoffset, &def_argsize, &def_boolean
+	};
+	if ( keep <= 0 ) {
+		defSlots.Clear();
+		defSlots.SetGranularity( 1024 );
+		defSlots.Append( NULL );
+		for ( int i = 0; i < ( int )( sizeof( statics ) / sizeof( statics[ 0 ] ) ); i++ ) {
+			statics[ i ]->slot = defSlots.Append( statics[ i ] );
+		}
+	} else {
+		defSlots.SetNum( keep, false );
+	}
+	scriptDefSlots = defSlots.Ptr();
+}
+
+/*
+============
+idProgram::AssignSlot
+============
+*/
+void idProgram::AssignSlot( idVarDef *def ) {
+	if ( defSlots.Num() >= 0x10000 ) {
+		throw idCompileError( "Exceeded 65536 script definitions" );
+	}
+	def->slot = defSlots.Append( def );
+	scriptDefSlots = defSlots.Ptr();
+}
+
+static_assert( sizeof( statement_t ) == 12, "compact Dreamcast statements" );
+#endif
+
 /*
 ================
 idVarDef::idVarDef()
 ================
 */
 idVarDef::idVarDef( idTypeDef *typeptr ) {
+#ifdef ID_DREAMCAST_PORT
+	slot		= 0;
+#endif
 	typeDef		= typeptr;
 	num			= 0;
 	scope		= NULL;
@@ -1265,6 +1315,9 @@ idVarDef *idProgram::AllocVarDef(idTypeDef *type, const char *name, idVarDef *sc
 	def->scope		= scope;
 	def->numUsers	= 1;
 	def->num		= varDefs.Append( def );
+#ifdef ID_DREAMCAST_PORT
+	AssignSlot( def );
+#endif
 
 	// add the def to the list with defs with this name and set the name pointer
 	AddDefToNameList( def, name );
@@ -1464,6 +1517,9 @@ void idProgram::FreeDef( idVarDef *def, const idVarDef *scope ) {
 		varDefs[ i ]->num = i;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	defSlots[ def->slot ] = NULL;
+#endif
 	delete def;
 }
 
@@ -1757,6 +1813,9 @@ void idProgram::FinishCompilation( void ) {
 	top_types		= types.Num();
 	top_defs		= varDefs.Num();
 	top_files		= fileList.Num();
+#ifdef ID_DREAMCAST_PORT
+	top_slots		= defSlots.Num();
+#endif
 
 	variableDefaults.Clear();
 	variableDefaults.SetNum( numVariables );
@@ -1922,6 +1981,10 @@ void idProgram::FreeData( void ) {
 
 	// free the defs
 	varDefs.DeleteContents( true );
+#ifdef ID_DREAMCAST_PORT
+	ResetSlots( 0 );
+	top_slots = defSlots.Num();
+#endif
 	varDefNames.DeleteContents( true );
 	varDefNameHash.Free();
 
@@ -2176,6 +2239,10 @@ void idProgram::Restart( void ) {
 		delete varDefs[ i ];
 	}
 	varDefs.SetNum( top_defs, false );
+#ifdef ID_DREAMCAST_PORT
+	// every def allocated after FinishCompilation was just deleted
+	ResetSlots( top_slots );
+#endif
 
 	for( i = top_functions; i < functions.Num(); i++ ) {
 		functions[ i ].Clear();

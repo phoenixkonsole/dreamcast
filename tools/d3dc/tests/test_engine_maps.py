@@ -59,6 +59,16 @@ class EngineMapsTest(unittest.TestCase):
         self.assertIn(b"nodes { 1", out)
         self.assertEqual(st, {"models": 2, "surfaces_dropped": 1, "shadow_models_dropped": 1})
 
+    def test_fracture_model_keeps_surfaces(self):
+        mp = (b'Version 2\n{\n"classname" "worldspawn"\n{\nbrushDef3\n{\n}\n}\n}\n'
+              b'{\n"classname" "func_fracture"\n"name" "_area0"\n{\nbrushDef3\n{\n}\n}\n}\n')
+        keep = engine_maps.surface_models(mp)
+        self.assertEqual(keep, {b"_area0"})
+        out, st = engine_maps.strip_proc(PROC, keep)
+        self.assertNotIn(b'model { "_area0" 0 }', out)
+        self.assertIn(b'"textures/a"', out)
+        self.assertEqual(st, {"models": 2, "surfaces_dropped": 0, "shadow_models_dropped": 1})
+
     def test_cm_crc(self):
         self.assertEqual(engine_maps.cm_geometry_crc(b'CM "1.00"\n\n3487349886\n\ncollisionModel'), 3487349886)
 

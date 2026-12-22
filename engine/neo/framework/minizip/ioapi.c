@@ -28,6 +28,14 @@
 
 #include "ioapi.h"
 
+#if defined(_arch_dreamcast) && !defined(DC_HOST_ANALYSIS)
+/* Dreamcast port: read pk4 files through the aligned block cache */
+#include "../../../../dc/sys/dc_discio.h"
+#undef FOPEN_FUNC
+#define FOPEN_FUNC(filename, mode) DC_fopen(filename, mode)
+#define fopen DC_fopen
+#endif
+
 voidpf call_zopen64 (const zlib_filefunc64_32_def* pfilefunc, const void*filename, int mode) {
     if (pfilefunc->zfile_func64.zopen64_file != NULL)
         return (*(pfilefunc->zfile_func64.zopen64_file)) (pfilefunc->zfile_func64.opaque,filename,mode);

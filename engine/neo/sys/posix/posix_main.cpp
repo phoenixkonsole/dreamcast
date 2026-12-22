@@ -385,9 +385,19 @@ void Sys_ShowConsole( int visLevel, bool quitOnClose ) { }
 
 // ---------------------------------------------------------------------------
 
+#if defined( _arch_dreamcast ) && !defined( DC_HOST_ANALYSIS )
+#include "../../../../dc/sys/dc_discio.h"
+#endif
+
 ID_TIME_T Sys_FileTimeStamp(FILE * fp) {
 	struct stat st;
+#if defined( _arch_dreamcast ) && !defined( DC_HOST_ANALYSIS )
+	// Dreamcast port: disc files are streams on the block cache (dc_discio.cpp)
+	memset( &st, 0, sizeof( st ) );
+	fstat( DC_FileDescriptor( fp ), &st );
+#else
 	fstat(fileno(fp), &st);
+#endif
 	return st.st_mtime;
 }
 
