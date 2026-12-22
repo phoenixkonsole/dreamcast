@@ -85,9 +85,14 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   dem Kartennamen, die übrigen als `<karte>_seg<n>` mit Teststartpunkt.
   `mars_city1` 7, `mars_city2` 12, `mc_underground` 16 Segmente mit
   0,4–1,6 MB Kollision. Alle 35 laufen auf dem Host.
-- 🔴 Kartenskripte erwarten Entities anderer Segmente: Der Hauptthread von
-  `map_marscity1`/`map_mc_underground` bricht mit „Entity not found“ ab.
-  Skripte müssen fehlende Entities überspringen oder Segmente kennen.
+- [x] Kartenskripte laufen in Segmenten weiter: Ein Ereignis mit einer
+  Entity aus einem nicht geladenen Segment wird übersprungen (sicherer
+  Rückgabewert wie bei Aufrufen auf fehlende Objekte), der Thread wartet
+  einen Frame, damit Warteschleifen nicht durchdrehen. Vorher brachen die
+  Hauptthreads von `map_marscity1` und `map_mc_underground` ab. Alle 35
+  Segmente laufen ohne abgebrochenen Thread.
+- 🟠 Mit Segmentübergängen müssen übersprungene Ereignisse nachgeholt
+  werden (z. B. `waitFor` auf eine Tür im Nachbarsegment).
 - [x] KI-Daten binär (`<datei>.aas48.dcb`, gestreamt über 16 KB) und pro
   Segment nur mit den Erreichbarkeiten innerhalb des Segments
   (`mars_city1`: 3.509 statt 10.985). Text- und Binärlader ergeben auf
