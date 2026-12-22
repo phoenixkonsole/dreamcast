@@ -1716,6 +1716,11 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	}
 	uiManager->EndLevelLoad();
 #ifdef ID_DREAMCAST_PORT
+#ifndef DC_HOST_ANALYSIS
+	extern void DC_WorldInit();		// dc/sys/dc_world.cpp
+	DC_WorldInit();
+#endif
+	R_DC_MoveAllGeometry();
 	DC_HeapStats( "map: media loaded" );
 #endif
 

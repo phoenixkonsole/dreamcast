@@ -300,6 +300,50 @@ def cmd_engine(a):
     print(f"Engine-Overlay in {a.overlay}: {mb(total_in)} -> {mb(total_out)}")
 
 
+def _world_job(args):
+    from d3dc import proc as procmod, world
+    gamedir, name, index, dst = args
+    vfs = GameVFS(gamedir)
+    data, st = world.write_dcw(procmod.parse_proc(vfs.read(name + ".proc")), vfs.read(name + ".map"),
+                               pipeline.load_materials(vfs), index, world.LightImages(vfs))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    with open(dst, "wb") as f:
+        f.write(data)
+    return name, len(data), st
+
+
+def _skin_job(args):
+    from d3dc import md5mesh, world
+    gamedir, names, index = args
+    vfs = GameVFS(gamedir)
+    return [(world.path_hash(n), world.skin_blob(md5mesh.parse_md5mesh(vfs.read(n)), index)) for n in names]
+
+
+def cmd_render(a):
+    """textures.dcp, materials.dct and a .dcw per map for dc/sys/dc_world.cpp"""
+    from concurrent.futures import ProcessPoolExecutor
+    from d3dc import world
+    vfs = GameVFS(a.gamedir)
+    with open(os.path.join(a.textures, "textures_manifest.json")) as f:
+        tex = json.load(f)["textures"]
+    index, size = world.write_materials(pipeline.load_materials(vfs), os.path.join(a.textures, "textures"), tex,
+                                        os.path.join(a.overlay, "dcworld"))
+    print(f"{len(index)} Materialien, Texturen {mb(size)}")
+    skins = [e.name for e in vfs.files("models/", ".md5mesh")]
+    with ProcessPoolExecutor(max_workers=min(3, os.cpu_count() or 1)) as ex:
+        blobs = [b for part in ex.map(_skin_job, [(a.gamedir, skins[i::12], index) for i in range(12)]) for b in part]
+    data = world.pack(blobs)
+    with open(os.path.join(a.overlay, "dcworld", "models.dcw"), "wb") as f:
+        f.write(data)
+    print(f"{len(skins)} animierte Modelle: {mb(len(data))}, größtes {mb(max((len(b[1]) for b in blobs), default=0))}")
+    names = [os.path.splitext(e.name)[0] for e in vfs.files("maps/", ".proc")]
+    jobs = [(a.gamedir, n, index, os.path.join(a.overlay, n + ".dcw")) for n in names
+            if vfs.exists(n + ".map") and (not a.map or n == a.map or n.endswith("/" + a.map))]
+    with ProcessPoolExecutor(max_workers=min(3, os.cpu_count() or 1)) as ex:
+        for name, n, st in ex.map(_world_job, jobs):
+            print(f"{name}: {mb(n)}, {st}")
+
+
 def cmd_scripts(a):
     """Compile the game scripts with the PC build of the engine (make -C dc analysis)."""
     import subprocess, tempfile
@@ -367,6 +411,12 @@ def main(argv=None):
                    help="Karten in Segmente teilen, die höchstens so viel Speicher (MB) für Kollision und "
                         "Entities brauchen (geschätzt), 0 = nicht teilen")
     s.set_defaults(fn=cmd_engine)
+    s = sub.add_parser("render", help="Weltgeometrie mit Licht und Texturpaket (nach textures)")
+    s.add_argument("gamedir")
+    s.add_argument("textures", help="Ausgabeordner von 'textures'")
+    s.add_argument("overlay")
+    s.add_argument("--map")
+    s.set_defaults(fn=cmd_render)
     s = sub.add_parser("scripts", help="Skripte vorkompilieren (braucht make -C dc analysis)")
     s.add_argument("gamedir")
     s.add_argument("overlay")

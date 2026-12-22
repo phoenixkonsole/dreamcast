@@ -84,6 +84,7 @@ $(BUILD)/doom3.elf: $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a
 AREA_OPT ?= $(if $(filter -Os,$(OPT)),-O3)
 $(BUILD)/dc/sys/dc_area.o $(BUILD)/dc/tests/crowdprobe.o: Makefile
 $(BUILD)/dc/sys/dc_area.o $(BUILD)/dc/tests/crowdprobe.o: D3_FLAGS += $(AREA_OPT)
+$(BUILD)/dc/sys/dc_world.o: D3_FLAGS += $(AREA_OPT)
 
 $(BUILD)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)

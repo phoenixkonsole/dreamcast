@@ -537,6 +537,18 @@ void DC_OutOfMemory(int bytes) {
 		bytes, __builtin_return_address(0), dc_spawnIndex);
 	if (!recursive) {
 		recursive = true;
+		// words of the stack that point into the code: for sh-elf-addr2line
+		extern char _etext;
+		const uintptr_t lo = 0x8c010000, hi = (uintptr_t)&_etext;
+		const uintptr_t *sp = (const uintptr_t *)__builtin_frame_address(0);
+		printf("[STACK]");
+		for (int i = 0, n = 0; i < 1500 && n < 60; i++) {
+			if (sp[i] >= lo && sp[i] < hi) {
+				printf(" %08lx", (unsigned long)sp[i]);
+				n++;
+			}
+		}
+		printf("\n");
 		DC_HeapStats("out of memory");
 	}
 	fflush(stdout);

@@ -19,7 +19,13 @@ The PowerVR front end (dc_menu, dc_gui, dc_area) is not part of it.
 
 extern int DC_EngineMain( int argc, char **argv );
 
+extern void DC_ViewLog( int seconds );	// game/Player.cpp
+
 void DC_MenuFrame() {
+	static const char *seconds = getenv( "DC_VIEWLOG" );
+	if ( seconds ) {
+		DC_ViewLog( atoi( seconds ) );
+	}
 }
 
 void DC_BenchBegin() {
@@ -28,6 +34,20 @@ void DC_BenchBegin() {
 void DC_BenchEnd() {
 }
 
+// DC_MOVEGEOMETRY=1: drop the geometry of static models after the map load,
+// as the renderer on the Dreamcast does (it moves it to video memory)
+struct srfTriangles_s;
+extern void *( *dc_videoStore )( const srfTriangles_s *tri );
+extern void ( *dc_videoFree )( void *video );
+
+static void *StoreNothing( const srfTriangles_s * ) {
+	return malloc( 4 );
+}
+
 int main( int argc, char **argv ) {
+	if ( getenv( "DC_MOVEGEOMETRY" ) ) {
+		dc_videoStore = StoreNothing;
+		dc_videoFree = free;
+	}
 	return DC_EngineMain( argc, argv );
 }

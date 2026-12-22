@@ -386,6 +386,12 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 
 	R_FreeStaticTriSurfVertexCaches( tri );
 
+#ifdef ID_DREAMCAST_PORT
+	if ( tri->dcVideo != NULL ) {
+		dc_videoFree( tri->dcVideo );
+	}
+#endif
+
 	if ( tri->verts != NULL ) {
 		// R_CreateLightTris points tri->verts at the verts of the ambient surface
 		if ( tri->ambientSurface == NULL || tri->verts != tri->ambientSurface->verts ) {
@@ -699,6 +705,69 @@ static void R_DC_DropLoadData( srfTriangles_t *tri ) {
 	triVertexAllocator.FreeEmptyBaseBlocks();
 	triIndexAllocator.FreeEmptyBaseBlocks();
 	triPlaneAllocator.FreeEmptyBaseBlocks();
+}
+#endif
+
+#ifdef ID_DREAMCAST_PORT
+void *	(*dc_videoStore)( const srfTriangles_t *tri );
+void	(*dc_videoFree)( void *video );
+
+/*
+=================
+R_DC_MoveGeometry
+
+60 bytes per vertex and 640 KB on demo_mars_city1 for models only the
+renderer reads. GUI surfaces stay: the game traces against them.
+=================
+*/
+void R_DC_MoveGeometry( idRenderModel *model ) {
+	if ( dc_videoStore == NULL || model == NULL || model->IsDynamicModel() != DM_STATIC || !model->IsReloadable() ) {
+		return;
+	}
+	bool moved = false;
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const modelSurface_t *surf = model->Surface( i );
+		srfTriangles_t *tri = surf->geometry;
+		if ( tri == NULL || tri->dcVideo != NULL || tri->verts == NULL || tri->indexes == NULL || tri->numIndexes <= 0
+				|| tri->ambientSurface != NULL || tri->deformedSurface || surf->shader == NULL || surf->shader->HasGui() ) {
+			continue;
+		}
+		tri->dcVideo = dc_videoStore( tri );
+		if ( tri->dcVideo == NULL ) {
+			break;
+		}
+		triVertexAllocator.Free( tri->verts );
+		triIndexAllocator.Free( tri->indexes );
+		if ( tri->dupVerts != NULL ) {
+			triDupVertAllocator.Free( tri->dupVerts );
+		}
+		if ( tri->facePlanes != NULL ) {
+			triPlaneAllocator.Free( tri->facePlanes );
+		}
+		tri->verts = NULL;
+		tri->indexes = NULL;
+		tri->dupVerts = NULL;
+		tri->facePlanes = NULL;
+		tri->facePlanesCalculated = false;
+		tri->numVerts = tri->numIndexes = tri->numDupVerts = 0;
+		moved = true;
+	}
+	if ( moved ) {
+		triVertexAllocator.FreeEmptyBaseBlocks();
+		triIndexAllocator.FreeEmptyBaseBlocks();
+		triDupVertAllocator.FreeEmptyBaseBlocks();
+		triPlaneAllocator.FreeEmptyBaseBlocks();
+	}
+}
+
+void R_DC_NeedGeometry( idRenderModel *model ) {
+	for ( int i = 0; model != NULL && i < model->NumSurfaces(); i++ ) {
+		const srfTriangles_t *tri = model->Surface( i )->geometry;
+		if ( tri != NULL && tri->dcVideo != NULL ) {
+			model->LoadModel();		// reads the file again
+			return;
+		}
+	}
 }
 #endif
 

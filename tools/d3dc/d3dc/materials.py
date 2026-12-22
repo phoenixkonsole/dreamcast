@@ -48,6 +48,7 @@ class Stage:
     blend: str = "opaque"     # diffusemap/bumpmap/specularmap/blend mode
     image: ImageExpr | None = None
     alpha_test: bool = False
+    mask_color: bool = False  # writes the alpha of the frame buffer only
     extra: list[str] = field(default_factory=list)
 
 
@@ -122,6 +123,8 @@ def _parse_stage(tokens: list[Token]) -> Stage:
             st.extra.append(tok)
         elif tok == "alphatest":
             st.alpha_test = True
+        elif tok == "maskcolor":
+            st.mask_color = True
         # other stage keywords (rgb, scroll, colored ...) are evaluated later
         # by the runtime-side material compiler; we only need the images here.
     return st

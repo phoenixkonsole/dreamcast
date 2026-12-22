@@ -10,8 +10,8 @@ Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
 
 | Optimierung | Potenzial | Priorität | Stand |
 |---|---|---|---|
-| Offline berechnete Beleuchtung | Hoch | 🔴 | Prototyp: Vertex-Licht in den Testräumen (DCA3). Fehlt: Lichter der echten Karten backen, Normal-Maps einbeziehen, animierte Lichter als Ebenen |
-| Sichtbarkeitsberechnung mittels PVS | Hoch | 🔴 | Prototyp: Raumsichtbarkeit (DCP3) im Viewer. Fehlt: PVS aus dem `.proc`-Portalgraphen echter Karten, Nutzung auch für KI und Entity-Updates |
+| Offline berechnete Beleuchtung | Hoch | 🔴 | Prototyp: Vertex-Licht in den Testräumen (DCA3). Echte Karten: Vertex-Licht mit Schatten (`convert.py render`). Fehlt: Normal-Maps einbeziehen, animierte Lichter als Ebenen |
+| Sichtbarkeitsberechnung mittels PVS | Hoch | 🔴 | Prototyp: Raumsichtbarkeit (DCP3) im Viewer. Echte Karten: Portale zur Laufzeit. Fehlt: vorberechnetes PVS, Nutzung auch für KI und Entity-Updates |
 | LOD für Modelle und Geometrie | Hoch | 🔴 | Prototyp: Geometrie-LOD für rechteckige Flächen und Textur-LOD für Portalräume. Fehlt: LOD für MD5-/LWO-Modelle, Übergänge ohne Springen |
 | Komprimierte Skelettanimationen | Hoch | 🔴 | Prototyp: adaptive, zeitversetzte Posenraten. Fehlt: quantisiertes MD5-Animationsformat. Demo-Karte 1 lädt 18,6 MB Animationen, Ziel unter 2 MB pro Segment |
 | ADPCM-Audio über AICA | Hoch | 🔴 | Nicht begonnen (`wav2adpcm` ist gebaut). Konverter für Sounds, AICA-Backend für `idSoundSystem`, Streaming für Sprache und Musik |
@@ -221,19 +221,18 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
     Engine anhält
 - [x] **`demo_mars_city1` lädt in Flycast** (alle 216 Entities, Spieler)
   und rechnet 10 Spiel-Frames: 11,17 von 11,33 MB belegt, etwa 80 KB frei.
-- 🔴 Danach läuft die Karte noch nicht weiter: Kurz nach dem ersten Frame
-  der Hauptschleife fehlen 143 KB am Stück für die Animationsdaten einer
-  langen Zwischensequenz (`window.md5anim` von Betruger). Solche
-  Animationen in Stücken von der Disc lesen statt ganz.
-- 🔴 Die Karte wird auf der Dreamcast noch nicht gezeichnet: Die
-  Hauptschleife zeigt nach dem Laden das Menü (`DC_MenuFrame`). Die
-  Render-Welt der Engine an den PVR-Pfad anschließen.
-- 🔴 Ladezeit: 182 s für `demo_mars_city1` in Flycast, obwohl die
-  Disc-Zeiten dort übersprungen werden. Zeitverteilung messen.
-- 🔴 Reserve schaffen: Zeichnen lädt weitere Meshes, dazu Waffen, GUIs und
+- [x] Lange Animationen (über 48 KB Bilddaten) lesen zwei Fenster von
+  12 KB von der Disc statt der ganzen Datei
+- [x] Geometrie statischer Modelle liegt nach dem Laden im VRAM (24 statt
+  60 Byte pro Vertex, `R_DC_MoveGeometry`), Puffer der Schattenvolumen
+  entfallen (272 KB). Nach dem Laden sind etwa 630 KB frei, die sich der
+  Animations-Cache beim Spielen teilt. Vorher verdrängten sich die
+  Animationen der Zwischensequenz gegenseitig, und die Hauptschleife stand.
+- [x] **Die Karte wird gezeichnet** (`dc/sys/dc_world.cpp`), siehe Grafik
+- 🔴 Reserve schaffen für Waffen, GUIs und
   Figuren im Spielverlauf. Größte Posten (Host): Skript 2,4 MB
   (Anweisungen 0,8, Variablendefinitionen 0,54), Decls 1,2, KI-Daten 0,85,
-  Kollision 0,8, statische Modelle 0,7, GUIs 0,5, pk4-Index 0,43,
+  Kollision 0,8, GUIs 0,5, pk4-Index 0,43,
   BSP-Knoten der Render-Welt 0,27
 - 🟠 Ruckler beim Nachladen (Waffe aufnehmen, erstes Zeichnen einer Figur)
   auf der Dreamcast messen
@@ -260,12 +259,29 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   Decls 5 → 2 s, Menü 9 → 0,5 s
 - 🟠 Auf echter Hardware messen (Flycast emuliert die Laufwerkszeiten nur
   ungefähr)
+- [x] `demo_mars_city1`: 182 → 12 s in Flycast. Jede Suche nach einer
+  fehlenden Datei listete das Verzeichnis auf. Ein Index auf der Disc
+  (`scripts/disc_index.py`, `DCFILES.IDX`) ersetzt die Suche. Partikelgrenzen
+  werden einmal statt 1000-mal mit gleichem Ergebnis berechnet.
+- 🟠 Rest laut Profil (`make -C dc PROFILE=1`): Entpacken 34 %, CRC 10 %,
+  serielle Ausgabe 8 %
 - 🟠 Disc-Index statt pk4-Verzeichnis (11.152 Einträge)
 
 ## Grafik
 
-- 🔴 Konverter: `.proc` → Weltgeometrie pro Area für echte Karten (bisher Testräume)
-- 🔴 Freie Kamera durch die erste Demo-Karte
+- [x] Echte Karten auf dem PVR (`convert.py render`, `dc/sys/dc_world.cpp`):
+  Weltgeometrie pro Area als Strips, Licht der Karte mit Lichtbildern und
+  Schatten in die Vertices gebacken, Portale und Türen begrenzen die Sicht,
+  Figuren mit CPU-Skinning und den vier stärksten Lichtern, Texturen und
+  Geometrie nach Bedarf im VRAM. `demo_mars_city1` in Flycast: 9.300
+  Dreiecke, 26 ms pro Bild (keine Messung auf echter Hardware)
+- 🔴 GUI-Flächen (Monitore, PDA), HUD: Bildschirme sind schwarz
+- 🔴 Himmel, Partikel, Decals, Sprites und Strahlen
+- 🔴 Bewegte und schaltbare Lichter in der Welt (bisher nur auf Figuren),
+  Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
+- 🟠 Aufwand auf echter Hardware messen; LOD und Strips für statische
+  Modelle (liegen als einzelne Dreiecke vor)
+- 🟠 Nebel
 - 🟠 Taschenlampe: Projektionstextur mit PVR-Bumpmapping
 - 🟠 Modifier-Volume-Schatten für Figuren der echten Karten
 - 🟢 Videotexturen (RoQ) im Level, derzeit stillgelegt
@@ -273,8 +289,8 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 ## Spiel
 
 - 🔴 Spiellogik mit 30 Hz, Gegner-KI, Waffen auf echten Karten
-- 🔴 MD5-Modelle konvertieren, CPU-Skinning für echte Figuren
-- 🟠 Interaktive Konsole und Eingabe (Controller, Maus, Tastatur)
+- 🔴 Eingabe: Controller ist im Spiel noch nicht angeschlossen, dazu Maus und Tastatur
+- 🟠 Interaktive Konsole
 - 🟠 Interaktive GUI-Flächen und PDA
 - 🟠 Speicherstände (VMU-Checkpoints, SD). Spielstände werden Deflate-
   komprimiert gespeichert (`com_compressSaveGames`, Standard an):
@@ -283,7 +299,6 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 ## Werkzeuge und Tests
 
-- 🟠 Kartentest erst grün, wenn eine Karte in den Speicher passt (`test-flycast.sh --map`)
 - 🟢 Disc-Image für echte Hardware (CDI für CD-R, GDI für GDEMU/MODE)
 - 🟢 Alle Karten der Vollversion segmentieren und testen
 

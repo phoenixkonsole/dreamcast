@@ -1091,6 +1091,9 @@ void idBrittleFracture::CreateFractures( const idRenderModel *renderModel ) {
 	if ( !renderModel ) {
 		return;
 	}
+#ifdef ID_DREAMCAST_PORT
+	R_DC_NeedGeometry( const_cast<idRenderModel *>( renderModel ) );
+#endif
 
 	physicsObj.SetSelf( this );
 	physicsObj.SetOrigin( GetPhysics()->GetOrigin(), 0 );
