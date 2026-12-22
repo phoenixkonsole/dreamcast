@@ -284,6 +284,12 @@ Den Blockspeicher kann man unabhängig von KOS auf dem Host testen.
 c++ -std=c++11 dc/tests/paged_statements.cpp -o /tmp/pages && /tmp/pages
 ```
 
+## Disc-Image erstellen
+
+Am einfachsten mit dem [Image Creator](tools/gdicreator/README.md) (Windows,
+macOS, Linux): Er macht aus den eigenen Spieldaten in einem Schritt ein GDI
+oder ein brennbares CDI. Die folgenden Abschnitte beschreiben die Einzelschritte.
+
 ## Konverter benutzen
 
 Voraussetzungen: Python 3.10+, `numpy`, `Pillow` und `pvrtex` aus KallistiOS

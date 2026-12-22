@@ -1,0 +1,29 @@
+# pyinstaller tools/gdicreator/gdicreator.spec - (c) 2026 Pascal Papara, GPL v3
+import os
+import sys
+import wasmtime
+
+here = SPECPATH
+d3dc = os.path.join(here, "..", "d3dc")
+sys.path.insert(0, d3dc)
+hidden = []
+# wasmtime loads its library from a folder named after the system
+root = os.path.dirname(wasmtime.__file__)
+binaries = [(os.path.join(r, f), os.path.join("wasmtime", os.path.relpath(r, root)))
+            for r, _, fs in os.walk(root) for f in fs if f.endswith((".so", ".dll", ".dylib"))]
+assert binaries, "no wasmtime library"
+datas = []
+datas += [(os.path.join(here, "resources", f), "resources")
+          for f in ("1ST_READ.BIN", "IP.BIN", "pvrtex.wasm", "doomscript.wasm")]
+hidden += ["convert", "creator.selftest", "creator.gui"]
+hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
+a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc], datas=datas, binaries=binaries,
+             hiddenimports=hidden)
+pyz = PYZ(a.pure)
+mac = sys.platform == "darwin"
+exe = EXE(pyz, a.scripts, exclude_binaries=True, name="Doom3DC-Creator", console=not mac,
+          hide_console="hide-early" if sys.platform == "win32" else None)
+coll = COLLECT(exe, a.binaries, a.datas, name="Doom3DC-Creator")
+if mac:
+    app = BUNDLE(coll, name="Doom3DC-Creator.app", bundle_identifier="org.doom3dc.creator",
+                 info_plist={"NSHumanReadableCopyright": "© 2026 Pascal Papara"})

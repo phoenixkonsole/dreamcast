@@ -28,6 +28,14 @@ def mb(n: int) -> str:
     return f"{n / (1024 * 1024):.1f} MB"
 
 
+def wanted(a, name):
+    """--map NAME (one map) or --maps A,B (several), all without them"""
+    several = getattr(a, "maps", None)
+    if several:
+        return name in several or name.rsplit("/", 1)[-1] in several
+    return not a.map or name == a.map or name.endswith("/" + a.map)
+
+
 def cmd_scan(a):
     vfs = GameVFS(a.gamedir)
     r = pipeline.scan(vfs)
@@ -192,7 +200,7 @@ def cmd_engine(a):
     costs = None
     for e in vfs.files("maps/", ".proc"):
         name = os.path.splitext(e.name)[0]
-        if a.map and not name.endswith("/" + a.map) and name != a.map:
+        if not wanted(a, name):
             continue
         raw = vfs.read(e.name)
         keep = set()
@@ -338,9 +346,9 @@ def cmd_render(a):
     print(f"{len(skins)} animierte Modelle: {mb(len(data))}, größtes {mb(max((len(b[1]) for b in blobs), default=0))}")
     names = [os.path.splitext(e.name)[0] for e in vfs.files("maps/", ".proc")]
     jobs = [(a.gamedir, n, index, os.path.join(a.overlay, n + ".dcw")) for n in names
-            if vfs.exists(n + ".map") and (not a.map or n == a.map or n.endswith("/" + a.map))]
+            if vfs.exists(n + ".map") and wanted(a, n)]
     with ProcessPoolExecutor(max_workers=min(3, os.cpu_count() or 1)) as ex:
-        for name, n, st in ex.map(_world_job, jobs):
+        for name, n, st in pipeline.cancellable(ex, ex.map(_world_job, jobs)):
             print(f"{name}: {mb(n)}, {st}")
 
 
@@ -407,6 +415,7 @@ def main(argv=None):
     s.add_argument("gamedir")
     s.add_argument("overlay", help="Ausgabeordner, wird auf der Disc über das Spielverzeichnis gelegt")
     s.add_argument("--map", help="nur diese Karte, z. B. demo_mars_city1")
+    s.add_argument("--maps", type=lambda v: v.split(","), help="nur diese Karten, durch Komma getrennt, dazu alle Modelle")
     s.add_argument("--segment-mb", type=float, default=2.0,
                    help="Karten in Segmente teilen, die höchstens so viel Speicher (MB) für Kollision und "
                         "Entities brauchen (geschätzt), 0 = nicht teilen")
@@ -416,6 +425,7 @@ def main(argv=None):
     s.add_argument("textures", help="Ausgabeordner von 'textures'")
     s.add_argument("overlay")
     s.add_argument("--map")
+    s.add_argument("--maps", type=lambda v: v.split(","))
     s.set_defaults(fn=cmd_render)
     s = sub.add_parser("scripts", help="Skripte vorkompilieren (braucht make -C dc analysis)")
     s.add_argument("gamedir")

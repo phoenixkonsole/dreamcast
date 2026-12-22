@@ -179,6 +179,18 @@ $(WASM)/%.o: $(ENGINE)/%.c
 	@mkdir -p $(dir $@)
 	$(ZIG) cc -c $(W_ENG) $< -o $@
 
+# ------------------------------------------------- image creator
+# what tools/gdicreator ships: this build, the boot block and the helpers
+CREATOR := ../tools/gdicreator/resources
+
+.PHONY: creator
+creator: $(BUILD)/doom3.elf wasm
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack $(BUILD)/doom3.elf $(CREATOR)/1ST_READ.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "DOOM 3" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	cp $(WASM)/pvrtex.wasm $(WASM)/doomscript.wasm $(CREATOR)/
+	chmod 644 $(CREATOR)/*
+
 clean:
 	rm -rf $(BUILD)
 

@@ -311,7 +311,12 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 ## Werkzeuge und Tests
 
-- 🟢 Disc-Image für echte Hardware (CDI für CD-R, GDI für GDEMU/MODE)
+- ✅ Image Creator (`tools/gdicreator`): GDI, CDI und CD-Tracks aus Demo oder
+  Vollversion, Fenster und Kommandozeile. GDI und CDI der Demo in Flycast bis ins
+  Spiel getestet
+- 🟠 Image Creator mit der Vollversion testen (bisher nur Demo-Daten als
+  `base/pak000.pk4`: Image und Menü gehen, das Spiel braucht die echten Skripte)
+- 🟠 CDI auf CD-R und GDI im GDEMU auf echter Hardware testen
 - 🟢 Alle Karten der Vollversion segmentieren und testen
 
 Testdauer in Flycast: ohne Disc 2 s, Demo-Menü ~21 s, Karte ~17 s.
