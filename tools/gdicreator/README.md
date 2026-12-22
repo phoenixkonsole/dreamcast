@@ -2,10 +2,63 @@
 
 © 2026 Pascal Papara, GPL v3
 
+[English](#english) · [Deutsch](#deutsch)
+
+## English
+
+Makes a disc image for the Dreamcast from your own Doom 3 data. Runs on
+Windows, macOS and Linux. Game data is not included.
+
+1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
+   switch it at the top right, or on the command line with `--lang en` or `de`.
+2. Choose the folder with the game data: `Doom 3/base` of the full version
+   (with patch 1.3.1) or `demo` of the demo. The BFG Edition does not work.
+3. Choose the output folder and formats, then "Create image". The demo takes a
+   good three minutes on four cores, the full version much longer.
+
+| Output | Use |
+|---|---|
+| GDI | Emulators (Flycast, Redream) and optical drive emulators (GDEMU, MODE). Cannot be burned. |
+| CDI | Burning to an 80 minute CD-R, on Windows with DiscJuggler or ImgBurn (with the CDI plugin) |
+| CD tracks | Burning with `cdrecord`/`wodim` (Linux, macOS) |
+
+If not everything fits on one disc, you get several (`…_Disc1`, `…_Disc2`).
+"New Game" then starts the first map of that disc.
+
+To burn the tracks, without ejecting the CD in between:
+
+```sh
+wodim dev=/dev/sr0 speed=8 -multi -audio Doom3_audio.raw
+wodim dev=/dev/sr0 speed=8 -multi -xa Doom3_data.iso
+```
+
+**Which consoles boot CD-Rs?** Most of them. Units built from about November
+2000 on lack the necessary MIL-CD support.
+
+**Warning at the first start:** The program is not signed. Windows: "More
+info", "Run anyway". macOS: System Settings, Privacy & Security, "Open Anyway".
+
+**Sharing:** The images contain data by id Software and are only for yourself.
+
+### Command line and source code
+
+```sh
+pip install -r tools/gdicreator/requirements.txt
+python tools/gdicreator/gdicreator.py                      # window
+python tools/gdicreator/gdicreator.py DATA OUTPUT --cdi --maps mars_city1,mc_underground
+```
+
+`resources/` holds the Dreamcast program and the helper programs. After changes
+to the engine, make them again with `make -C dc creator`. The finished programs
+are built by `.github/workflows/gdicreator.yml`.
+
+## Deutsch
+
 Erzeugt aus deinen eigenen Doom-3-Daten ein Disc-Image für den Dreamcast.
 Läuft unter Windows, macOS und Linux. Spieldaten sind nicht enthalten.
 
-1. Programm starten (`Doom3DC-Creator`).
+1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
+   sich oben rechts umschalten, in der Kommandozeile mit `--lang de` oder `en`.
 2. Ordner mit den Spieldaten wählen: `Doom 3/base` der Vollversion (mit
    Patch 1.3.1) oder `demo` der Demo. Die BFG Edition geht nicht.
 3. Zielordner und Ausgabe wählen, „Image erstellen“. Die Demo braucht auf vier
@@ -37,7 +90,7 @@ Datenschutz & Sicherheit, „Dennoch öffnen“.
 **Weitergabe:** Die Images enthalten Daten von id Software und sind nur für
 dich selbst.
 
-## Kommandozeile und Quelltext
+### Kommandozeile und Quelltext
 
 ```sh
 pip install -r tools/gdicreator/requirements.txt

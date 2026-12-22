@@ -1,4 +1,21 @@
-# Enthaltene Software anderer
+# Third-party software
+
+- **Doom 3 GPL Source Code**, id Software, and **dhewm3**, Daniel Gibson and
+  others: GPL v3 with additional terms. `1ST_READ.BIN`, `doomscript.wasm`.
+  Source code: this repository.
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`.
+- **pvrtex**, TapamN, with parts of **FFmpeg** (LGPL 2.1 or later) and the
+  **stb** libraries by Sean Barrett: `pvrtex.wasm`. Source code: KallistiOS,
+  `utils/pvrtex`; build with `make -C dc wasm`.
+- **IP.BIN**: free boot block by Jacob Alberty (LiENUS), made with `makeip`
+  from KallistiOS (BSD 2-Clause).
+- **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
+  model for the layout of the CDI file (`creator/image.py`).
+- **scramble**, Marcus Comstedt: method in `creator/image.py`.
+- **Python**, **NumPy**, **Pillow**, **wasmtime**, **Tcl/Tk** under their
+  respective free licenses.
+
+## Enthaltene Software anderer
 
 - **Doom 3 GPL Source Code**, id Software, und **dhewm3**, Daniel Gibson und
   andere: GPL v3 mit Zusatzbedingungen. `1ST_READ.BIN`, `doomscript.wasm`.

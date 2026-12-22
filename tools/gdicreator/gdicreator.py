@@ -10,6 +10,8 @@ import sys
 
 
 def main():
+    from creator import lang
+    lang.use(lang.system_language())
     if len(sys.argv) == 1:
         from creator.gui import App
         App().mainloop()
@@ -19,14 +21,24 @@ def main():
         selftest.run()
         return
     from creator import COPYRIGHT, VERSION, build
+    from creator.lang import tr
+    first = argparse.ArgumentParser(add_help=False)     # the help needs the language already
+    first.add_argument("--lang", choices=lang.NAMES)
+    chosen = first.parse_known_args()[0].lang
+    if chosen:
+        lang.use(chosen)
+    for stream in (sys.stdout, sys.stderr):
+        if stream:
+            stream.reconfigure(errors="replace")        # Windows consoles without Unicode
     p = argparse.ArgumentParser(description=f"Doom 3 Dreamcast Image Creator {VERSION}  {COPYRIGHT}")
-    p.add_argument("gamedata", help="Ordner mit pak000.pk4 oder demo00.pk4")
-    p.add_argument("output", help="Zielordner")
-    p.add_argument("--gdi", action="store_true", help="Emulatoren und Laufwerksersatz")
-    p.add_argument("--cdi", action="store_true", help="zum Brennen auf CD-R")
-    p.add_argument("--tracks", action="store_true", help="CD-Tracks für cdrecord/wodim")
-    p.add_argument("--maps", type=lambda v: v.split(","), help="nur diese Karten, durch Komma getrennt")
-    p.add_argument("--keep", action="store_true", help="Zwischendateien behalten")
+    p.add_argument("gamedata", help=tr("folder with pak000.pk4 or demo00.pk4"))
+    p.add_argument("output", help=tr("output folder"))
+    p.add_argument("--gdi", action="store_true", help=tr("for emulators and optical drive emulators"))
+    p.add_argument("--cdi", action="store_true", help=tr("for burning to a CD-R"))
+    p.add_argument("--tracks", action="store_true", help=tr("CD tracks for cdrecord/wodim"))
+    p.add_argument("--maps", type=lambda v: v.split(","), help=tr("only these maps, separated by commas"))
+    p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
+    p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]

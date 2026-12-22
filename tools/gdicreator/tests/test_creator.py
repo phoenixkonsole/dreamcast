@@ -119,3 +119,36 @@ def test_selftest():
         pytest.skip("resources not built")
     from creator import selftest
     selftest.run()
+
+
+def test_every_text_is_translated():
+    import ast
+    from creator import lang
+    folder = os.path.dirname(os.path.abspath(lang.__file__))
+    used = set()
+    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                used.add(node.value)
+                assert not set(node.value) & set("äöüßÄÖÜ"), node.value
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr" \
+                    and isinstance(node.args[0], ast.Constant):
+                assert node.args[0].value in lang.GERMAN, node.args[0].value
+    assert set(lang.GERMAN) <= used, set(lang.GERMAN) - used
+    for en, de in lang.GERMAN.items():
+        assert en.count("{}") == de.count("{}")
+
+
+def test_language_of_messages(tmp_path):
+    from creator import lang
+    try:
+        for code, word in (("de", "keine Doom-3-Daten"), ("en", "no Doom 3 data")):
+            lang.use(code)
+            with pytest.raises(build.DataError, match=word):
+                build.find_game(str(tmp_path))
+        assert lang.converter_line("83 animierte Modelle: 2.3 MB, größtes 0.1 MB") \
+            == "83 animated models: 2.3 MB, largest 0.1 MB"
+    finally:
+        lang.use("en")
