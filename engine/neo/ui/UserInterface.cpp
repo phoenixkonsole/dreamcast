@@ -90,7 +90,11 @@ void idUserInterfaceManagerLocal::SetSize( float width, float height ) {
 void idUserInterfaceManagerLocal::BeginLevelLoad() {
 	int c = guis.Num();
 	for ( int i = 0; i < c; i++ ) {
+#ifdef ID_DREAMCAST_PORT
+		if ( !guis[ i ]->DC_IsMenu() ) {
+#else
 		if ( (guis[ i ]->GetDesktop()->GetFlags() & WIN_MENUGUI) == 0 ) {
+#endif
 			guis[ i ]->ClearRefs();
 			/*
 			delete guis[ i ];
@@ -160,7 +164,7 @@ void idUserInterfaceManagerLocal::ListGuis() const {
 		} else {
 			copies++;
 		}
-		common->Printf( "%6.1fk %4i (%s) %s ( %i transitions )\n", sz / 1024.0f, guis[i]->GetRefs(), isUnique ? "unique" : "copy", guis[i]->GetSourceFile(), guis[i]->desktop->NumTransitions() );
+		common->Printf( "%6.1fk %4i (%s) %s ( %i transitions )\n", sz / 1024.0f, guis[i]->GetRefs(), isUnique ? "unique" : "copy", guis[i]->GetSourceFile(), guis[i]->desktop ? guis[i]->desktop->NumTransitions() : 0 );
 		total += sz;
 	}
 	common->Printf( "===========\n  %i total Guis ( %i copies, %i unique ), %.2f total Mbytes", c, copies, unique, total / ( 1024.0f * 1024.0f ) );
@@ -212,6 +216,10 @@ idUserInterface *idUserInterfaceManagerLocal::FindGui( const char *qpath, bool a
 		idUserInterface *gui = Alloc();
 		if ( gui->InitFromFile( qpath ) ) {
 			gui->SetUniqued( forceNOTUnique ? false : needUnique );
+#ifdef ID_DREAMCAST_PORT
+			// the windows are parsed again when the GUI is used
+			static_cast<idUserInterfaceLocal *>( gui )->DC_Unload();
+#endif
 #ifdef DC_HOST_ANALYSIS
 			if ( getenv( "DC_MEMLOG" ) ) {
 				common->Printf( "[DC] gui %s: %d bytes%s\n", qpath, ( int )( mallinfo2().uordblks - dcm0 ), gui->IsInteractive() ? " interactive" : "" );
@@ -264,7 +272,74 @@ idUserInterfaceLocal::idUserInterfaceLocal() {
 	refs = 1;
 	timeStamp = 0;
 	lastGlWidth = lastGlHeight = 0;
+#ifdef ID_DREAMCAST_PORT
+	dcLastUse = 0;
+	dcTouched = false;
+	dcMenuGui = false;
+	dcReloading = false;
+#endif
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+==============
+Dreamcast: in-game GUIs without their windows while unused
+
+An in-game GUI is parsed when it is found (that tells whether it is
+interactive) and its windows are freed again; the next use (drawing,
+input, a named event, activation, a trigger) parses them again. GUIs that
+were only drawn (no input, named event, activation or trigger since they
+were parsed) and not drawn for DC_GUI_KEEP_MS are freed again: scripts can
+keep state in window variables, which a GUI with events must not lose. The state dict always stays: the
+game sets state on GUIs that are not drawn (consoles, doors, elevators),
+and the windows read it when they are parsed. Timeline animations of a
+reparsed GUI start again from its time 0. Menus stay loaded.
+On demo_mars_city1 the GUIs of the start segment took 1.5 MB.
+==============
+*/
+static const int DC_GUI_KEEP_MS = 5000;
+
+void idUserInterfaceLocal::DC_Unload( void ) {
+	if ( dcMenuGui || loading || desktop == NULL ) {
+		return;
+	}
+	bindHandler = NULL;
+	delete desktop;
+	desktop = NULL;
+}
+
+bool idUserInterfaceLocal::DC_Use( void ) {
+	dcLastUse = Sys_Milliseconds();
+	if ( desktop ) {
+		return true;
+	}
+	if ( !source.Length() || loading ) {
+		return false;
+	}
+	const bool wasInteractive = interactive;
+	dcReloading = true;
+	const bool ok = InitFromFile( source, true );
+	dcReloading = false;
+	interactive = wasInteractive;
+	if ( desktop ) {
+		desktop->StateChanged( false );
+	}
+	return ok && desktop != NULL;
+}
+
+void idUserInterfaceManagerLocal::DC_Sweep( void ) {
+	const int now = Sys_Milliseconds();
+	if ( now - dcLastSweep < 1000 ) {
+		return;
+	}
+	dcLastSweep = now;
+	for ( int i = 0; i < guis.Num(); i++ ) {
+		if ( guis[i]->DC_Loaded() && !guis[i]->dcTouched && now - guis[i]->dcLastUse > DC_GUI_KEEP_MS ) {
+			guis[i]->DC_Unload();
+		}
+	}
+}
+#endif
 
 idUserInterfaceLocal::~idUserInterfaceLocal() {
 	delete desktop;
@@ -303,6 +378,9 @@ bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool c
 	}
 
 	source = qpath;
+#ifdef ID_DREAMCAST_PORT
+	if ( !dcReloading )
+#endif
 	state.Set( "text", "Test Text!" );
 
 	idParser src( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
@@ -344,7 +422,14 @@ bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool c
 		return false;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( !dcReloading )
+#endif
 	interactive = desktop->Interactive();
+#ifdef ID_DREAMCAST_PORT
+	dcMenuGui = ( desktop->GetFlags() & WIN_MENUGUI ) != 0;
+	dcLastUse = Sys_Milliseconds();
+#endif
 
 	if ( uiManagerLocal.guis.Find( this ) == NULL ) {
 		uiManagerLocal.guis.Append( this );
@@ -383,6 +468,12 @@ bool idUserInterface::IsUserInterfaceScaledTo43( const idUserInterface* ui_ )
 const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _time, bool *updateVisuals ) {
 
 	time = _time;
+#ifdef ID_DREAMCAST_PORT
+	dcTouched = true;
+	if ( !DC_Use() ) {
+		return "";
+	}
+#endif
 
 	if ( bindHandler && event->evType == SE_KEY && event->evValue2 == 1 ) {
 		const char *ret = bindHandler->HandleEvent( event, updateVisuals );
@@ -535,6 +626,12 @@ const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _tim
 }
 
 void idUserInterfaceLocal::HandleNamedEvent ( const char* eventName ) {
+#ifdef ID_DREAMCAST_PORT
+	dcTouched = true;
+	if ( !DC_Use() ) {
+		return;
+	}
+#endif
 	desktop->RunNamedEvent( eventName );
 }
 
@@ -542,6 +639,12 @@ void idUserInterfaceLocal::Redraw( int _time ) {
 	if ( r_skipGuiShaders.GetInteger() > 5 ) {
 		return;
 	}
+#ifdef ID_DREAMCAST_PORT
+	if ( !loading ) {
+		DC_Use();
+		uiManagerLocal.DC_Sweep();
+	}
+#endif
 	if ( !loading && desktop ) {
 		if ( desktop->GetFlags() & WIN_MENUGUI ) {
 			// if the (SDL) window size has changed, calculate and set the
@@ -641,7 +744,9 @@ void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
 		if (desktop) {
 			interactive = desktop->Interactive();
 		} else {
+#ifndef ID_DREAMCAST_PORT	// unloaded, see DC_Unload: keeps the flag of the last load
 			interactive = false;
+#endif
 		}
 	}
 }
@@ -649,6 +754,15 @@ void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
 const char *idUserInterfaceLocal::Activate(bool activate, int _time) {
 	time = _time;
 	active = activate;
+#ifdef ID_DREAMCAST_PORT
+	if ( activate ) {
+		dcTouched = true;
+		DC_Use();
+	} else if ( !desktop ) {
+		Sys_SetInteractiveIngameGuiActive( false, this );
+		return "";
+	}
+#endif
 	if ( desktop ) {
 		// DG: added this hack for gamepad input - Note that it can happen that
 		//     a UI has been made non-interactive before Activate(false, ..) is called
@@ -671,6 +785,10 @@ const char *idUserInterfaceLocal::Activate(bool activate, int _time) {
 
 void idUserInterfaceLocal::Trigger(int _time) {
 	time = _time;
+#ifdef ID_DREAMCAST_PORT
+	dcTouched = true;
+	DC_Use();
+#endif
 	if ( desktop ) {
 		desktop->Trigger();
 	}
@@ -758,6 +876,15 @@ bool idUserInterfaceLocal::WriteToSaveGame( idFile *savefile ) const {
 	savefile->Write( &cursorX, sizeof( cursorX ) );
 	savefile->Write( &cursorY, sizeof( cursorY ) );
 
+#ifdef ID_DREAMCAST_PORT
+	// an unloaded GUI is saved without its windows: they are parsed from
+	// the state again when it is used
+	bool loaded = desktop != NULL;
+	savefile->Write( &loaded, sizeof( loaded ) );
+	if ( !loaded ) {
+		return true;
+	}
+#endif
 	desktop->WriteToSaveGame( savefile );
 
 	return true;
@@ -802,6 +929,17 @@ bool idUserInterfaceLocal::ReadFromSaveGame( idFile *savefile ) {
 	savefile->Read( &cursorX, sizeof( cursorX ) );
 	savefile->Read( &cursorY, sizeof( cursorY ) );
 
+#ifdef ID_DREAMCAST_PORT
+	bool loaded = false;
+	savefile->Read( &loaded, sizeof( loaded ) );
+	if ( !loaded ) {
+		DC_Unload();
+		return true;
+	}
+	if ( !DC_Use() ) {
+		return false;
+	}
+#endif
 	desktop->ReadFromSaveGame( savefile );
 
 	return true;

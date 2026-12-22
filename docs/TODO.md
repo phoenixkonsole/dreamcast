@@ -178,6 +178,16 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Multiplayer- und Debug-Fenster kosten unter 10 KB; das HUD inhaltlich
   zu kürzen bringt wenig. Der LWO-Loader legt seine Hilfstabellen pro
   Oberfläche an (vorher 241 KB pro Oberfläche bei mc_outside.lwo).
+- [x] GUIs in der Welt (Konsolen, Monitore, Türen, Aufzüge) ohne
+  Fensterbaum, solange sie nicht benutzt werden: nach dem Laden werden die
+  Fenster wieder freigegeben, beim Zeichnen, bei Eingaben, benannten
+  Ereignissen, Aktivierung oder Trigger neu eingelesen. Nur gezeichnete
+  GUIs werden nach 5 s ohne Zeichnen wieder freigegeben; GUIs mit
+  Ereignissen bleiben, weil Skripte Zustand in Fenstervariablen halten.
+  Der Zustand (`idDict`) bleibt immer. Entities von demo_mars_city1
+  4,18 → 3,50 MB (Host), in Flycast bei Entity 100 9,85 statt 10,40 MB.
+  Offen: Timeline-Animationen einer neu eingelesenen GUI beginnen von
+  vorn; Ruckler beim Neueinlesen auf der Dreamcast noch nicht gemessen.
   Nächste Schritte: Skript-Parameter (jeder ein eigenes `idWinStr`,
   56 Byte), Fensterobjekte (600–1000 Byte),
   Kollision aus Render-Modellen (mc_outside.lwo 442 KB), Grundlast weiter
