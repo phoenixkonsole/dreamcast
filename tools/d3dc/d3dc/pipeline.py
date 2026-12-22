@@ -105,9 +105,17 @@ def _convert_one(args):
     return out, "ok", info
 
 
+def cancellable(executor, results):
+    """The results, but drop the waiting jobs if the consumer stops early."""
+    try:
+        yield from results
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+
 def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
                      only: str | None = None, limit: int | None = None,
-                     log=print, jobs_n: int | None = None) -> dict:
+                     log=print, jobs_n: int | None = None, progress=None) -> dict:
     """Convert every image referenced by a material, and the fonts and all
     images of the GUIs, which the engine uses by file name. Images converted
     before with the same settings are kept."""
@@ -153,9 +161,11 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
             del jobs[out]
     work = [(out, expr, kind, outdir, policy)
             for out, (expr, kind) in sorted(jobs.items())][:limit]
-    with ProcessPoolExecutor(max_workers=jobs_n or os.cpu_count(),
+    with ProcessPoolExecutor(max_workers=jobs_n or min(61, os.cpu_count() or 1),
                              initializer=_worker_init, initargs=(vfs.gamedir,)) as ex:
-        for out, status, payload in ex.map(_convert_one, work, chunksize=8):
+        for done, (out, status, payload) in enumerate(cancellable(ex, ex.map(_convert_one, work, chunksize=8)), 1):
+            if progress:
+                progress(done, len(work))
             if status == "missing":
                 manifest["missing"].append(payload)
             elif status == "failed":

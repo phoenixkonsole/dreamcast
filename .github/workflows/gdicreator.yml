@@ -1,0 +1,45 @@
+# Builds the image creator for Windows, macOS and Linux. No game data involved.
+name: GDI Creator
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/epic-noether-em14jp", main]
+    paths: ["tools/gdicreator/**", ".github/workflows/gdicreator.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, name: Windows}
+          - {os: macos-latest, name: macOS-AppleSilicon}
+          - {os: macos-15-intel, name: macOS-Intel}
+          - {os: ubuntu-22.04, name: Linux}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r tools/gdicreator/requirements.txt pytest pyinstaller
+      - run: python -m pytest -q tools/gdicreator/tests
+      - run: pyinstaller --noconfirm tools/gdicreator/gdicreator.spec
+      - name: Test the finished program
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then dist/Doom3DC-Creator.app/Contents/MacOS/Doom3DC-Creator --selftest
+          else dist/Doom3DC-Creator/Doom3DC-Creator --selftest; fi
+      - name: Pack
+        shell: bash
+        run: |
+          cp tools/gdicreator/README.md tools/gdicreator/THIRD-PARTY.md dist/
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "../Doom3DC-Creator-${{ matrix.name }}.zip" Doom3DC-Creator README.md THIRD-PARTY.md
+          elif [ "$RUNNER_OS" = macOS ]; then rm -rf Doom3DC-Creator; zip -qry "../Doom3DC-Creator-${{ matrix.name }}.zip" .
+          else tar czf "../Doom3DC-Creator-${{ matrix.name }}.tar.gz" Doom3DC-Creator README.md THIRD-PARTY.md; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Doom3DC-Creator-${{ matrix.name }}
+          path: Doom3DC-Creator-*.*

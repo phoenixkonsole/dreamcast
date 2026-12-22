@@ -1,0 +1,36 @@
+"""Checks a finished program without game data: gdicreator --selftest"""
+
+import os
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+
+
+def _texture(path):
+    import numpy as np
+    from d3dc import pvr
+    img = np.zeros((64, 64, 4)) + 255.0
+    img[:32, :, 0] = 20
+    return pvr.encode(img, path, "diffuse", pvr.TexturePolicy())["bytes"]
+
+
+def run():
+    from . import build, image
+    from d3dc import wasmtool
+    os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
+    with tempfile.TemporaryDirectory() as tmp:
+        with ProcessPoolExecutor(max_workers=2) as ex:
+            sizes = list(ex.map(_texture, [os.path.join(tmp, f"{i}.dt") for i in range(4)]))
+        assert min(sizes) > 100 and len(set(sizes)) == 1, sizes
+        # without game data the engine has to stop with a message of its own
+        os.mkdir(os.path.join(tmp, "game"))
+        code, log = wasmtool.run(os.path.join(build.RESOURCES, "doomscript.wasm"),
+                                 ["doom3", "+set", "fs_basepath", "/game", "+set", "fs_savepath", "/game", "+quit"],
+                                 {"/game": os.path.join(tmp, "game")})
+        assert code == 1 and "default.cfg" in log, (code, log[-500:])
+        with open(os.path.join(build.RESOURCES, "1ST_READ.BIN"), "rb") as f:
+            boot = f.read()
+        with open(os.path.join(build.RESOURCES, "IP.BIN"), "rb") as f:
+            ip = f.read()
+        image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
+        image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
+    print("selftest ok")

@@ -1,0 +1,241 @@
+"""From the user's game data to disc images.
+
+(c) 2026 Pascal Papara. Licensed under the GPL v3.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import os
+import shutil
+import sys
+import tempfile
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FROZEN = getattr(sys, "_MEIPASS", None)
+RESOURCES = os.path.join(FROZEN or os.path.dirname(HERE), "resources")
+if not FROZEN:
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "d3dc"))
+
+from . import image  # noqa: E402
+
+FORMATS = ("gdi", "cdi", "tracks")
+# order of the story; other maps follow by name
+STORY = """mars_city1 mc_underground mars_city2 admin alphalabs1 alphalabs2 alphalabs3 alphalabs4 enpro commoutside
+commoutside_lq comm1 recycling1 recycling2 monorail delta1 delta2a delta2b delta3 delta4 hell1 delta5 cpu cpuboss
+site3 caverns1 caverns2 hellhole""".split()
+# replaced by converted files, or (sound, video) not played by the port yet
+UNUSED = (".tga", ".dds", ".jpg", ".png", ".roq", ".ogg", ".wav", ".proc")
+MENU_IMAGES = {"guis/assets/mainmenu/stars.tga": (256, 256), "guis/assets/mainmenu/marshighlight.tga": (256, 256),
+               "guis/assets/mainmenu/doom3.tga": (256, 128), "models/wipes/hst_mars.tga": (1024, 512)}
+
+
+class Cancelled(Exception):
+    pass
+
+
+class DataError(Exception):
+    """something is wrong with the game data; the text is for the user"""
+
+
+def find_game(path: str) -> str:
+    """the folder with the .pk4 files, at or a little below the given one"""
+    if os.path.isfile(path):
+        path = os.path.dirname(os.path.abspath(path))
+    hits = []
+    for root, dirs, files in os.walk(path):
+        if os.path.relpath(root, path).count(os.sep) >= 3:
+            dirs[:] = []
+        low = [f.lower() for f in files]
+        if "pak000.pk4" in low or "demo00.pk4" in low:
+            hits.append((os.path.basename(root).lower() == "d3xp", root))
+        elif any(f.endswith(".resources") for f in low):
+            raise DataError("Das ist die BFG Edition. Gebraucht wird das ursprüngliche Doom 3 (pak000.pk4 …) "
+                            "oder die Demo (demo00.pk4).")
+    if not hits or min(hits)[0]:
+        raise DataError("In diesem Ordner sind keine Doom-3-Daten (pak000.pk4 oder demo00.pk4).")
+    return min(hits)[1]
+
+
+def list_maps(game: str) -> list[str]:
+    from d3dc.vfs import GameVFS
+    vfs = GameVFS(game)
+    names = [os.path.splitext(e.name)[0] for e in vfs.files("maps/", ".proc")]
+    names = [n for n in names if vfs.exists(n + ".map") and "/mp/" not in n.lower()]
+
+    def key(n):
+        short = n.rsplit("/", 1)[-1].lower().removeprefix("demo_")
+        return (STORY.index(short) if short in STORY else len(STORY), n.lower())
+    return sorted(names, key=key)
+
+
+class _Log(io.TextIOBase):
+    """what the converter prints; also the place where a cancelled build stops"""
+
+    def __init__(self, line, cancelled):
+        self.line, self.cancelled, self.rest = line, cancelled, ""
+
+    def write(self, s):
+        if self.cancelled():
+            raise Cancelled()
+        self.rest += s
+        *lines, self.rest = self.rest.split("\n")
+        for text in lines:
+            if text.strip():
+                self.line(text)
+        return len(s)
+
+
+def _slim_pack(vfs, overlay: str, target: str):
+    """everything the engine still reads from the packs, in one file"""
+    have = {os.path.relpath(os.path.join(r, f), overlay).replace(os.sep, "/").lower()
+            for r, _, fs in os.walk(overlay) for f in fs}
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
+        for e in sorted(vfs.files("", ""), key=lambda e: e.name.lower()):
+            low = e.name.replace("\\", "/").lower()
+            if low.endswith(UNUSED) or low in have or low.startswith("maps/") \
+                    or low + ".dca" in have or low + ".dmb" in have or low.endswith((".pk4", ".exe", ".dll")):
+                continue
+            # the precompiled scripts are checked against these times
+            info = zipfile.ZipInfo(e.name.replace("\\", "/"), (2004, 8, 3, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            out.writestr(info, vfs.read(e.name))
+
+
+def _menu_images(vfs, overlay: str):
+    """as the menu reads them: uncompressed, fixed size"""
+    from PIL import Image
+    for name, size in MENU_IMAGES.items():
+        if vfs.exists(name):
+            with Image.open(io.BytesIO(vfs.read(name))) as im:
+                im = im.convert("RGBA")
+                if im.size != size:
+                    im = im.resize(size, Image.LANCZOS)
+                path = os.path.join(overlay, *name.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                im.save(path, format="TGA", compression=None)
+
+
+def _compile_scripts(work: str, folder: str, overlay: str):
+    from d3dc import wasmtool
+    with tempfile.TemporaryDirectory() as out:
+        code, log = wasmtool.run(
+            os.path.join(RESOURCES, "doomscript.wasm"),
+            ["doom3", "+set", "fs_basepath", "/game", *(["+set", "fs_game", folder] if folder != "base" else []),
+             "+set", "fs_savepath", "/out", "+quit"],
+            {"/game": work, "/out": out}, {"DC_WRITE_SCRIPT": "/out/scripts.dcbin", "HOME": "/out"})
+        result = os.path.join(out, "scripts.dcbin")
+        if not os.path.exists(result):
+            raise DataError(f"Die Spielskripte ließen sich nicht übersetzen (Code {code}):\n{log[-1500:]}")
+        target = os.path.join(overlay, "script", "doom_main.script.dcbin")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(result, target)
+
+
+def _disc_files(work: str, folder: str, maps: list[str], all_maps: list[str]) -> dict:
+    """disc path -> file, without the maps that are not on this disc"""
+    root = os.path.join(work, folder)
+    skip = [m.lower() for m in all_maps if m not in maps]
+    files = {}
+    for r, _, names in os.walk(root):
+        for n in names:
+            full = os.path.join(r, n)
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            stem = rel.lower().split(".")[0]
+            stem = stem.rpartition("_seg")[0] if stem.rpartition("_seg")[2].isdigit() and "_seg" in stem else stem
+            if stem not in skip:
+                files[f"{folder}/{rel}"] = full
+    files[f"{folder}/dcworld/start.txt"] = maps[0].split("/", 1)[1].encode()
+    return files
+
+
+def _split(work, folder, maps, base, end, boot, ip_bin) -> list[dict]:
+    """as many discs as needed, the maps in the order of the story"""
+    discs, current = [], []
+    for m in maps:
+        files = _disc_files(work, folder, current + [m], maps)
+        if base + image.Iso({"1ST_READ.BIN": boot, **files}, base, ip_bin=ip_bin).sectors > end:
+            if not current:
+                raise DataError(f"Die Karte {m} passt nicht auf eine Disc.")
+            discs.append(current)
+            current = []
+        current.append(m)
+    discs.append(current)
+    return [_disc_files(work, folder, d, maps) for d in discs]
+
+
+def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | None = None, keep: bool = False,
+          progress=lambda part, text: None, line=print, cancelled=lambda: False) -> list[str]:
+    """progress( 0..1, step ). Returns the images."""
+    import convert
+    from d3dc import pipeline, pvr
+    from d3dc.vfs import GameVFS
+    game = find_game(source)
+    vfs = GameVFS(game)
+    folder = "demo" if vfs.flavour == "demo" else "base"
+    every = list_maps(game)
+    maps = [m for m in every if not maps or m in maps or m.rsplit("/", 1)[-1] in maps]
+    if not maps:
+        raise DataError("Keine der gewählten Karten ist in den Daten.")
+    if os.path.abspath(target).startswith(os.path.abspath(game) + os.sep) or \
+            os.path.abspath(target) == os.path.abspath(game):
+        raise DataError("Bitte einen Zielordner außerhalb der Spieldaten wählen.")
+    os.makedirs(target, exist_ok=True)
+    work = os.path.join(target, f"doom3dc-work-{folder}")
+    textures, disc = os.path.join(work, "textures"), os.path.join(work, "disc")
+    shutil.rmtree(disc, ignore_errors=True)
+    overlay = os.path.join(disc, folder)
+    os.makedirs(overlay)
+    os.environ["PVRTEX_WASM"] = os.path.join(RESOURCES, "pvrtex.wasm")
+    with open(os.path.join(RESOURCES, "1ST_READ.BIN"), "rb") as f:
+        boot = f.read()
+    with open(os.path.join(RESOURCES, "IP.BIN"), "rb") as f:
+        ip_bin = f.read()
+
+    def step(a, b, text):
+        def report(done, total):
+            if cancelled():
+                raise Cancelled()
+            progress(a + (b - a) * done / max(total, 1), text)
+        report(0, 1)
+        return report
+
+    with contextlib.redirect_stdout(_Log(line, cancelled)):
+        report = step(0, .45, "Texturen umwandeln")
+        man = pipeline.convert_textures(vfs, textures, pvr.TexturePolicy(), log=lambda *_: None, progress=report)
+        if man["failed"]:
+            print(f"{len(man['failed'])} Texturen fehlerhaft, zum Beispiel {next(iter(man['failed'].items()))}")
+        step(.45, .55, "Karten, Modelle und Animationen umwandeln")
+        args = argparse.Namespace(gamedir=game, overlay=overlay, textures=textures, map=None, maps=maps, segment_mb=2.0)
+        convert.cmd_engine(args)
+        step(.55, .85, "Licht der Karten berechnen")
+        convert.cmd_render(args)
+        step(.85, .88, "Spieldaten packen")
+        _menu_images(vfs, overlay)
+        _slim_pack(vfs, overlay, os.path.join(overlay, "demo00.pk4" if folder == "demo" else "pak000.pk4"))
+        step(.88, .9, "Spielskripte übersetzen")
+        _compile_scripts(disc, folder, overlay)
+        results = []
+        formats = [f for f in FORMATS if f in formats]
+        name = "Doom3Demo" if folder == "demo" else "Doom3"
+        for n, fmt in enumerate(formats):
+            a = .9 + .1 * n / len(formats)
+            report = step(a, a + .1 / len(formats), f"{fmt.upper()} schreiben")
+            gd = fmt == "gdi"
+            parts = _split(disc, folder, maps, *((image.GD_START, image.GD_END) if gd else
+                                                 (image.CD_START, image.CD_END)), boot, ip_bin)
+            for i, files in enumerate(parts, 1):
+                base = os.path.join(target, name + (f"_Disc{i}" if len(parts) > 1 else ""))
+                if gd:
+                    results.append(image.write_gdi(base + "_GDI", files, boot, ip_bin, report))
+                elif fmt == "cdi":
+                    results.append(image.write_cdi(base + ".cdi", files, boot, ip_bin, report))
+                else:
+                    results += image.write_cd_tracks(base, files, boot, ip_bin, report)
+    if not keep:
+        shutil.rmtree(work, ignore_errors=True)
+    progress(1, "Fertig")
+    return results

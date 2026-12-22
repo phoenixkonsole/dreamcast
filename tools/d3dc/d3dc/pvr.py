@@ -1,7 +1,8 @@
 """PowerVR2 (CLX2) texture encoding.
 
 Uses KallistiOS' `pvrtex` for the actual VQ compression / twiddling, which is
-well tested on real hardware. This module decides the target size and pixel
+well tested on real hardware, either the native program or, with PVRTEX_WASM
+set to its WebAssembly build, on any system (see wasmtool.py). This module decides the target size and pixel
 format, and writes the intermediate PNG.
 """
 
@@ -126,7 +127,8 @@ def encode(img: np.ndarray, out_path: str, kind: str, policy: TexturePolicy,
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "src.png")
         pil.save(src)
-        cmd = [find_pvrtex(), "-i", src, "-o", out_path]
+        wasm = os.environ.get("PVRTEX_WASM")
+        cmd = ["pvrtex", "-i", "/t/src.png", "-o", "/t/out.dt"] if wasm else [find_pvrtex(), "-i", src, "-o", out_path]
         cmd += ["-f", "NORMAL" if fmt == "NORMAL" else fmt]
         if mipmaps:
             cmd += ["-m"]
@@ -134,6 +136,15 @@ def encode(img: np.ndarray, out_path: str, kind: str, policy: TexturePolicy,
             cmd += ["-c"] + (["small"] if tw <= 128 else [])
         if fmt in ("RGB565", "ARGB4444"):
             cmd += ["-d", "0.4"]
+        if wasm:
+            from . import wasmtool
+            code, log = wasmtool.run(wasm, cmd, {"/t": tmp})
+            result = os.path.join(tmp, "out.dt")
+            if code != 0 or not os.path.exists(result):
+                raise RuntimeError(f"pvrtex failed for {out_path}: {log.strip()[-500:]}")
+            shutil.copyfile(result, out_path)
+            return {"w": tw, "h": th, "format": fmt, "bytes": os.path.getsize(out_path),
+                    "vq": policy.vq, "mip": mipmaps}
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"pvrtex failed for {out_path}: {r.stderr.strip() or r.stdout.strip()}")
