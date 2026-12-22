@@ -172,6 +172,17 @@ def cmd_segments(a):
         for i, sg in enumerate(segs):
             print(f"  Segment {i}: {len(sg.areas):>3} Areas, Kollision {mb(sg.cost)}, "
                   f"{sg.cut_portals} Schnitt-Portal(e)")
+        # what a segment would really take with the engine's structures:
+        # world subset plus all inline models (doors, movers), which only
+        # shrink once entities are segmented as well
+        from d3dc import collision
+        cf = collision.parse_cm(cm)
+        files, start, _ = collision.split_world(
+            cf, p, budget, collision.player_start(vfs.read(base + ".map")) if vfs.exists(base + ".map") else None)
+        inline = collision.runtime_bytes(collision.CollisionFile(cf.crc, cf.models[1:]))
+        print(f"  Engine-Strukturen je Segment: "
+              + ", ".join(mb(collision.runtime_bytes(f)) for f in files)
+              + f" (davon Inline-Modelle {mb(inline)}, Start in Segment {start})")
 
 
 def cmd_engine(a):
@@ -206,6 +217,15 @@ def cmd_engine(a):
             total_out += len(ents)
             print(f"{mapname}: {mb(len(raw))} -> {mb(len(ents))} ({st['entities']} Entities, "
                   f"{st['primitives_dropped']} Brushes/Patches entfernt, CRC {crc})")
+        if vfs.exists(name + ".cm"):
+            from d3dc import collision
+            raw = vfs.read(name + ".cm")
+            dcm = collision.write_dcm(collision.parse_cm(raw))
+            with open(os.path.join(a.overlay, name + ".dcm"), "wb") as f:
+                f.write(dcm)
+            total_in += len(raw)
+            total_out += len(dcm)
+            print(f"{name}.cm: {mb(len(raw))} -> {name}.dcm {mb(len(dcm))} (binär)")
     print(f"Engine-Overlay in {a.overlay}: {mb(total_in)} -> {mb(total_out)}")
 
 

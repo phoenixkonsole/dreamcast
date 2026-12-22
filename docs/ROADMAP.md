@@ -61,7 +61,8 @@ Emulator (Flycast) prüfen lässt.
   - [x] Grundbedarf nach dem Start 8,7 → 6,3 MB (Namenspools, kompakte
     Skript-VM, kleinerer Partikelpuffer); `.map` lädt jetzt in Flycast
   - [ ] Grundbedarf weiter senken (Ziel ≤ 6 MB)
-  - [ ] Kompaktes Kollisionsformat (`.cm` 6,8 MB → Segment ≤ 2 MB)
+  - [x] Binäres Kollisionsformat `.dcm` mit Streaming-Loader (Text 7,4 MB entfällt)
+  - [ ] Kompakte Kollisionsstrukturen in der Engine (5,5 → ~2 MB)
   - [ ] Segmente begrenzen auch Entities, Animationen und Modelle
 
 ## M2 – Erste Bilder
@@ -79,7 +80,8 @@ Emulator (Flycast) prüfen lässt.
 - [ ] Modifier-Volume-Schatten für dynamische Objekte
 
 ## M4 – Spielbar
-- [ ] Kompaktes Kollisionsformat schreiben + Engine-Loader dafür
+- [x] Binäres Kollisionsformat schreiben + Engine-Loader dafür
+- [ ] Kollision pro Segment (setzt segmentierte Entities voraus)
 - [ ] Segmentübergänge in der Engine (Laden, Entity-Zustand sichern)
 - [ ] MD5-Modelle/Animationen konvertiert, CPU-Skinning mit SH-4-Vektorbefehlen
 - [ ] Spiellogik mit 30 Hz, Gegner-KI, Waffen

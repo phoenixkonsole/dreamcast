@@ -3398,7 +3398,14 @@ void idCollisionModelManagerLocal::BuildModels( const idMapFile *mapFile ) {
 	idTimer timer;
 	timer.Start();
 
+#ifdef ID_DREAMCAST_PORT
+	// the converter writes a binary .dcm next to the .cm
+	bool loadedFile = LoadBinaryCollisionModelFile( mapFile->GetName(), mapFile->GetGeometryCRC() )
+		|| LoadCollisionModelFile( mapFile->GetName(), mapFile->GetGeometryCRC() );
+	if ( !loadedFile ) {
+#else
 	if ( !LoadCollisionModelFile( mapFile->GetName(), mapFile->GetGeometryCRC() ) ) {
+#endif
 
 		if ( !mapFile->GetNumEntities() ) {
 			return;

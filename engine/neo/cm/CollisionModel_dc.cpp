@@ -1,0 +1,280 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+/*
+===============================================================================
+
+	Dreamcast port: binary collision models (.dcm).
+
+	The converter (tools/d3dc/d3dc/collision.py) writes the content of a .cm
+	file in binary. Loading the text needs the whole file in memory (7.4 MB
+	for demo_mars_city1) plus the lexer; this reader streams it through a
+	16 KB buffer and builds the same structures as ParseCollisionModel.
+
+===============================================================================
+*/
+
+#include "sys/platform.h"
+#include "framework/FileSystem.h"
+#include "framework/DeclManager.h"
+#include "renderer/Material.h"
+
+#include "cm/CollisionModel_local.h"
+
+#ifdef ID_DREAMCAST_PORT
+
+#define DCM_FILE_EXT		"dcm"
+#define DCM_VERSION			1
+
+class dcmReader {
+public:
+	dcmReader( idFile *file ) : f( file ), pos( 0 ), len( 0 ), failed( false ) {}
+
+	void Read( void *dst, int n ) {
+		byte *d = ( byte * )dst;
+		while ( n > 0 ) {
+			if ( pos == len ) {
+				len = failed ? 0 : f->Read( buf, sizeof( buf ) );
+				pos = 0;
+				if ( len <= 0 ) {
+					len = 0;
+					failed = true;
+					memset( d, 0, n );
+					return;
+				}
+			}
+			int c = Min( n, len - pos );
+			memcpy( d, buf + pos, c );
+			d += c; pos += c; n -= c;
+		}
+	}
+	int Int( void ) { int v; Read( &v, 4 ); return LittleInt( v ); }
+	float Float( void ) { float v; Read( &v, 4 ); return LittleFloat( v ); }
+	int Short( void ) { unsigned short v; Read( &v, 2 ); return ( unsigned short )LittleShort( v ); }
+	void Vec( float *v, int n ) { for ( int i = 0; i < n; i++ ) { v[i] = Float(); } }
+	bool Failed( void ) const { return failed; }
+
+private:
+	idFile *	f;
+	int			pos, len;
+	bool		failed;
+	byte		buf[16384];
+};
+
+/*
+================
+idCollisionModelManagerLocal::ReadBinaryNodes
+================
+*/
+cm_node_t *idCollisionModelManagerLocal::ReadBinaryNodes( dcmReader &r, cm_model_t *model, cm_node_t *parent ) {
+	model->numNodes++;
+	cm_node_t *node = AllocNode( model, model->numNodes < NODE_BLOCK_SIZE_SMALL ? NODE_BLOCK_SIZE_SMALL : NODE_BLOCK_SIZE_LARGE );
+	node->brushes = NULL;
+	node->polygons = NULL;
+	node->parent = parent;
+	node->planeType = r.Int();
+	node->planeDist = r.Float();
+	if ( node->planeType != -1 && !r.Failed() ) {
+		node->children[0] = ReadBinaryNodes( r, model, node );
+		node->children[1] = ReadBinaryNodes( r, model, node );
+	}
+	return node;
+}
+
+/*
+================
+idCollisionModelManagerLocal::LoadBinaryCollisionModelFile
+================
+*/
+bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *name, unsigned int mapFileCRC ) {
+	idStr fileName = name;
+	fileName.SetFileExtension( DCM_FILE_EXT );
+	idFile *f = fileSystem->OpenFileRead( fileName );
+	if ( !f ) {
+		return false;
+	}
+	dcmReader *rp = new dcmReader( f );		// 16 KB buffer: not on the stack
+	dcmReader &r = *rp;
+	char id[4];
+	r.Read( id, 4 );
+	int version = r.Int();
+	unsigned int crc = ( unsigned int )r.Int();
+	if ( memcmp( id, "DCM1", 4 ) != 0 || version != DCM_VERSION ) {
+		common->Warning( "%s is not a DCM%d file", fileName.c_str(), DCM_VERSION );
+		delete rp;
+		fileSystem->CloseFile( f );
+		return false;
+	}
+	if ( mapFileCRC && crc != mapFileCRC ) {
+		common->Printf( "%s is out of date\n", fileName.c_str() );
+		delete rp;
+		fileSystem->CloseFile( f );
+		return false;
+	}
+
+	// strings: names, materials and contents; materials and contents are
+	// resolved when first used
+	int numStrings = r.Int();
+	idList<idStr> strings;
+	idList<const idMaterial *> materials;
+	idList<int> contents;
+	strings.SetNum( numStrings );
+	materials.AssureSize( numStrings, NULL );
+	contents.AssureSize( numStrings, -1 );
+	for ( int i = 0; i < numStrings && !r.Failed(); i++ ) {
+		int n = r.Short();
+		char tmp[MAX_STRING_CHARS];
+		if ( n >= ( int )sizeof( tmp ) ) {
+			common->Error( "%s: string too long", fileName.c_str() );
+		}
+		r.Read( tmp, n );
+		tmp[n] = '\0';
+		strings[i] = tmp;
+	}
+
+	int numFileModels = r.Int();
+	for ( int m = 0; m < numFileModels && !r.Failed(); m++ ) {
+		if ( numModels >= MAX_SUBMODELS ) {
+			common->Error( "LoadModel: no free slots" );
+		}
+		cm_model_t *model = AllocModel();
+		models[numModels] = model;
+		numModels++;
+		int nameIndex = r.Short();
+		model->name = nameIndex < numStrings ? strings[nameIndex].c_str() : "";
+
+		model->numVertices = model->maxVertices = r.Int();
+		model->vertices = ( cm_vertex_t * )Mem_Alloc( model->maxVertices * sizeof( cm_vertex_t ) );
+		for ( int i = 0; i < model->numVertices; i++ ) {
+			cm_vertex_t &v = model->vertices[i];
+			r.Vec( v.p.ToFloatPtr(), 3 );
+			v.checkcount = 0;
+			v.side = 0;
+			v.sideSet = 0;
+		}
+
+		model->numEdges = model->maxEdges = r.Int();
+		model->edges = ( cm_edge_t * )Mem_Alloc( model->maxEdges * sizeof( cm_edge_t ) );
+		for ( int i = 0; i < model->numEdges; i++ ) {
+			cm_edge_t &e = model->edges[i];
+			e.vertexNum[0] = r.Int();
+			e.vertexNum[1] = r.Int();
+			e.internal = r.Short();
+			e.numUsers = r.Short();
+			e.side = 0;
+			e.sideSet = 0;
+			e.normal = vec3_origin;
+			e.checkcount = 0;
+			model->numInternalEdges += e.internal;
+		}
+
+		int numNodes = r.Int();
+		model->node = ReadBinaryNodes( r, model, NULL );
+		if ( model->numNodes != numNodes ) {
+			common->Error( "%s: model %s has %d nodes instead of %d", fileName.c_str(), model->name.c_str(), model->numNodes, numNodes );
+		}
+
+		int polygonMemory = r.Int();
+		int numPolygons = r.Int();
+		if ( polygonMemory >= 0 ) {
+			model->polygonBlock = ( cm_polygonBlock_t * )Mem_Alloc( sizeof( cm_polygonBlock_t ) + polygonMemory );
+			model->polygonBlock->bytesRemaining = polygonMemory;
+			model->polygonBlock->next = ( ( byte * )model->polygonBlock ) + sizeof( cm_polygonBlock_t );
+		}
+		for ( int i = 0; i < numPolygons && !r.Failed(); i++ ) {
+			int numEdges = r.Short();
+			int mat = r.Short();
+			cm_polygon_t *p = AllocPolygon( model, numEdges );
+			p->numEdges = numEdges;
+			for ( int k = 0; k < numEdges; k++ ) {
+				p->edges[k] = r.Int();
+			}
+			float pl[4];
+			r.Vec( pl, 4 );
+			p->plane.SetNormal( idVec3( pl[0], pl[1], pl[2] ) );
+			p->plane.SetDist( pl[3] );
+			r.Vec( p->bounds[0].ToFloatPtr(), 3 );
+			r.Vec( p->bounds[1].ToFloatPtr(), 3 );
+			if ( mat >= numStrings ) {
+				common->Error( "%s: bad material index", fileName.c_str() );
+			}
+			if ( !materials[mat] ) {
+				materials[mat] = declManager->FindMaterial( strings[mat] );
+			}
+			p->material = materials[mat];
+			p->contents = p->material->GetContentFlags();
+			p->checkcount = 0;
+			R_FilterPolygonIntoTree( model, model->node, NULL, p );
+		}
+
+		int brushMemory = r.Int();
+		int numBrushes = r.Int();
+		if ( brushMemory >= 0 ) {
+			model->brushBlock = ( cm_brushBlock_t * )Mem_Alloc( sizeof( cm_brushBlock_t ) + brushMemory );
+			model->brushBlock->bytesRemaining = brushMemory;
+			model->brushBlock->next = ( ( byte * )model->brushBlock ) + sizeof( cm_brushBlock_t );
+		}
+		for ( int i = 0; i < numBrushes && !r.Failed(); i++ ) {
+			int numPlanes = r.Short();
+			int kind = r.Short() & 0xff;
+			int value = r.Int();
+			cm_brush_t *b = AllocBrush( model, numPlanes );
+			b->numPlanes = numPlanes;
+			for ( int k = 0; k < numPlanes; k++ ) {
+				float pl[4];
+				r.Vec( pl, 4 );
+				b->planes[k].SetNormal( idVec3( pl[0], pl[1], pl[2] ) );
+				b->planes[k].SetDist( pl[3] );
+			}
+			r.Vec( b->bounds[0].ToFloatPtr(), 3 );
+			r.Vec( b->bounds[1].ToFloatPtr(), 3 );
+			if ( kind == 1 ) {
+				b->contents = value;		// old .cm files use a single integer
+			} else {
+				if ( value >= numStrings ) {
+					common->Error( "%s: bad contents index", fileName.c_str() );
+				}
+				if ( contents[value] == -1 ) {
+					contents[value] = ContentsFromString( strings[value] );
+				}
+				b->contents = contents[value];
+			}
+			b->checkcount = 0;
+			b->primitiveNum = 0;
+			R_FilterBrushIntoTree( model, model->node, NULL, b );
+		}
+
+		FinishLoadedModel( model );
+	}
+
+	bool ok = !r.Failed();
+	delete rp;
+	fileSystem->CloseFile( f );
+	if ( !ok ) {
+		common->Error( "%s is truncated", fileName.c_str() );
+	}
+	return true;
+}
+
+#endif

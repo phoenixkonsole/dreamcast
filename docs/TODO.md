@@ -36,8 +36,9 @@ Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
 ## Speicher (Blocker für die erste Karte)
 
 Nach dem Start sind 6,3 MB Heap belegt (vorher 8,7 MB), frei sind ~3 MB.
-In Flycast lädt `demo_mars_city1` jetzt Render-Welt und `.map` (8,4 MB) und
-scheitert dann an der Kollisionsdatei, die am Stück 7,4 MB anfordert.
+In Flycast lädt `demo_mars_city1` Render-Welt und `.map` (7,9 MB belegt) und
+scheitert dann an der Kollision: Die Engine-Strukturen der Welt brauchen
+5,5 MB, allein das Kantenfeld fordert am Stück 1,76 MB an.
 Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 
 - [x] Grundbedarf nach dem Start 8,7 → 6,3 MB (Flycast)
@@ -51,8 +52,19 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   - Decl-Objekte (~1 MB für ~10.800 Decls): Felder kompakter
   - Klassentypen `idTypeInfo` (0,38 MB), Skripttypen (0,2 MB)
   - Blockcache der Disc (128 KB) bleibt, Karten laden auch danach
-- 🔴 Kompaktes Kollisionsformat (`.cm` 6,8 MB → ≤ 2 MB pro Segment) und Engine-Loader
-- 🔴 Segmente begrenzen auch Entities, Animationen und Modelle
+- [x] Binäres Kollisionsformat `.dcm` (Konverter `convert.py engine`) und
+  Engine-Loader mit 16-KB-Puffer: Die 7,4 MB Text am Stück entfallen,
+  Laden 217 → 130 ms (Host), Ergebnis identisch zum Text
+- [x] `idDict`-Hashes kleiner (32 statt 128 Buckets, Kartenentities 16 statt 64):
+  `.map` 1,5 → 1,1 MB
+- 🔴 Kompakte Kollisionsstrukturen in der Engine (5,5 MB → ~2 MB für
+  `mars_city1`): Kanten 36 B, Vertices 24 B und Polygone 60 B tragen
+  Zwischenstände der Trace-Berechnung, die nur für wenige Elemente gleichzeitig
+  gebraucht werden
+- 🔴 Segmente begrenzen auch Entities, Animationen und Modelle.
+  `convert.py segments` zeigt: Die Inline-Modelle (Türen, Mover) aller
+  Entities belegen 0,5 / 1,1 / 2,4 MB und stecken in jedem Segment.
+  Kollision pro Segment lohnt erst, wenn die Entities mitsegmentiert werden.
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
 - 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker

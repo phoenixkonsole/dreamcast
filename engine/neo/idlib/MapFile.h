@@ -170,7 +170,12 @@ public:
 	idDict					epairs;
 
 public:
+#ifdef ID_DREAMCAST_PORT
+							// ~10 keys per entity: 16 buckets save 192 bytes per entity
+							idMapEntity( void ) { epairs.SetHashSize( 16 ); }
+#else
 							idMapEntity( void ) { epairs.SetHashSize( 64 ); }
+#endif
 							~idMapEntity( void ) { primitives.DeleteContents( true ); }
 	static idMapEntity *	Parse( idLexer &src, bool worldSpawn = false, float version = CURRENT_MAP_VERSION );
 	bool					Write( idFile *fp, int entityNum ) const;
