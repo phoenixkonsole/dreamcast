@@ -11,6 +11,13 @@
 // Files on an ISO 9660 disc start on a sector boundary, so a block at a
 // multiple of 32 KB in the file is also sector aligned on the disc.
 
+//
+// scripts/disc_index.py puts an index of all files (hash of the path, first
+// sector, size) on the disc. With it opening a file, or finding that it does
+// not exist, needs no directory search on the disc, and blocks are read by
+// sector without KOS' file system. Without the index everything goes through
+// KOS.
+
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE 1  // fopencookie
 #endif
@@ -21,6 +28,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <dc/cdrom.h>
 
 #include "dc_discio.h"
 
@@ -32,7 +40,8 @@ const int NUM_BLOCKS = 4;  // shared by all open files: 128 KB
 struct DiscFile {
     FILE *fp;
     DiscFile *next;
-    int fd;
+    int fd;        // -1: read by sector
+    unsigned lba;
     unsigned id;  // cache key: the same for every open of one path
     long size;
     long pos;
@@ -50,6 +59,88 @@ struct Block {
 };
 
 const int SECTOR = 2048;
+
+struct IndexEntry {
+    unsigned hash, lba, size;
+};
+IndexEntry *fileIndex;
+unsigned indexCount;
+bool indexTried;
+const unsigned INDEX_ID = 0x80000000u;  // cache keys of indexed files
+
+void loadIndex() {
+    indexTried = true;
+    FILE *f = fopen("/cd/DCFILES.IDX", "rb");
+    if (!f) return;
+    char magic[4];
+    unsigned count;
+    if (fread(magic, 4, 1, f) == 1 && fread(&count, 4, 1, f) == 1 &&
+        memcmp(magic, "DCX1", 4) == 0 && count > 0 && count < 100000) {
+        fileIndex = static_cast<IndexEntry *>(malloc(count * sizeof(IndexEntry)));
+        if (fileIndex && fread(fileIndex, sizeof(IndexEntry), count, f) == count) {
+            indexCount = count;
+        } else {
+            free(fileIndex);
+            fileIndex = nullptr;
+        }
+    }
+    fclose(f);
+    printf("[DC] disc index: %u files\n", indexCount);
+}
+
+// Reads by sector use CD streams: KOS sees the end of a plain read command
+// only at the next vertical blank, that of a stream request at once. A
+// sequential reader keeps its stream, so the drive can read ahead.
+unsigned streamNext;  // next sector
+unsigned streamLeft;  // sectors, 0: no stream
+
+void stopStream() {
+    if (streamLeft) cdrom_stream_stop(false);
+    streamLeft = 0;
+}
+
+bool readSectors(void *buffer, unsigned lba, unsigned count, unsigned ahead) {
+    if (streamLeft < count || streamNext != lba) {
+        stopStream();
+        if (cdrom_stream_start(lba + 150, ahead, true) == ERR_OK) {
+            streamNext = lba;
+            streamLeft = ahead;
+        }
+    }
+    if (streamLeft) {
+        if (cdrom_stream_request(buffer, count * SECTOR, true) == ERR_OK) {
+            streamNext += count;
+            streamLeft -= count;
+            if (!streamLeft) cdrom_stream_stop(false);
+            return true;
+        }
+        stopStream();
+    }
+    for (int tries = 0; tries < 3; ++tries) {
+        if (cdrom_read_sectors_ex(buffer, lba + 150, count, true) == ERR_OK) return true;
+    }
+    return false;
+}
+
+// path is relative to /cd/
+const IndexEntry *findInIndex(const char *path) {
+    unsigned hash = 0x811c9dc5u;
+    char last = '/';
+    for (; *path; ++path) {
+        char c = *path == '\\' ? '/' : *path;
+        if (c == '/' && last == '/') continue;
+        last = c;
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        hash = (hash ^ static_cast<unsigned char>(c)) * 0x01000193u;
+    }
+    unsigned lo = 0, hi = indexCount;
+    while (lo < hi) {
+        const unsigned mid = (lo + hi) / 2;
+        if (fileIndex[mid].hash < hash) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo < indexCount && fileIndex[lo].hash == hash ? &fileIndex[lo] : nullptr;
+}
 const int MIN_READ = 2 * SECTOR;
 
 Block blocks[NUM_BLOCKS];
@@ -103,22 +194,29 @@ Block *getBlock(DiscFile *f, long pos, size_t wanted) {
     if (want < MIN_READ) want = MIN_READ;
     if (want > BLOCK) want = BLOCK;
     if (want > f->size - start) want = f->size - start;
-    if (want <= 0 || lseek(f->fd, start, SEEK_SET) != start) return nullptr;
+    if (want <= 0) return nullptr;
     victim->file = 0;
     int got = 0;
+    if (f->fd < 0) {
+        const unsigned lba = f->lba + start / SECTOR;
+        const unsigned count = (want + SECTOR - 1) / SECTOR;
+        const unsigned ahead = sequential ? (f->size - start + SECTOR - 1) / SECTOR : count;
+        if (readSectors(victim->data, lba, count, ahead)) got = want;
+    }
+    else if (lseek(f->fd, start, SEEK_SET) != start) return nullptr;
     // KOS reads 32 byte aligned buffers through a CD stream and fetches a
     // rest of less than 32 bytes with a 32 byte stream request, which in
     // Flycast never completes when the stream has exactly 32 bytes left
     // (a 2036 byte file hung). So read the multiple of 32 first, then move
     // the position away and back, which ends the stream, and the rest comes
     // from KOS' sector cache.
-    const long body = want & ~31L;
+    const long body = f->fd < 0 ? 0 : want & ~31L;
     while (got < body) {
         const ssize_t n = read(f->fd, victim->data + got, body - got);
         if (n <= 0) break;
         got += n;
     }
-    if (got == body && want > body) {
+    if (f->fd >= 0 && got == body && want > body) {
         lseek(f->fd, start + got + 1, SEEK_SET);
         lseek(f->fd, start + got, SEEK_SET);
         while (got < want) {
@@ -181,7 +279,8 @@ int closeFn(void *cookie) {
             break;
         }
     }
-    close(f->fd);
+    if (f->fd >= 0) close(f->fd);
+    else if (streamLeft && streamNext >= f->lba && streamNext < f->lba + (f->size + SECTOR - 1) / SECTOR) stopStream();
     delete f;
     return 0;
 }
@@ -196,25 +295,40 @@ extern "C" FILE *DC_fopen(const char *path, const char *mode) {
     if (!path || !mode || strncmp(path, "/cd/", 4) != 0 || !readOnly(mode) || !initCache()) {
         return fopen(path, mode);
     }
-    const int fd = open(path, O_RDONLY);
-    if (fd < 0) return nullptr;
-    struct stat st;
+    if (!indexTried) loadIndex();
+    int fd = -1;
+    unsigned lba = 0, id;
     long size = -1;
-    if (fstat(fd, &st) == 0 && S_ISDIR(st.st_mode)) {
-        close(fd);
-        errno = EISDIR;
-        return nullptr;
+    if (fileIndex) {
+        const IndexEntry *entry = findInIndex(path + 4);
+        if (!entry) {
+            errno = ENOENT;
+            return nullptr;
+        }
+        lba = entry->lba;
+        size = entry->size;
+        id = INDEX_ID + (entry - fileIndex);
+    } else {
+        fd = open(path, O_RDONLY);
+        if (fd < 0) return nullptr;
+        struct stat st;
+        if (fstat(fd, &st) == 0 && S_ISDIR(st.st_mode)) {
+            close(fd);
+            errno = EISDIR;
+            return nullptr;
+        }
+        size = lseek(fd, 0, SEEK_END);
+        if (size < 0) {
+            close(fd);
+            return fopen(path, mode);
+        }
+        id = idForPath(path);
     }
-    size = lseek(fd, 0, SEEK_END);
-    if (size < 0) {
-        close(fd);
-        return fopen(path, mode);
-    }
-    DiscFile *f = new DiscFile{nullptr, nullptr, fd, idForPath(path), size, 0};
+    DiscFile *f = new DiscFile{nullptr, nullptr, fd, lba, id, size, 0};
     cookie_io_functions_t io = {readFn, nullptr, seekFn, closeFn};
     FILE *fp = fopencookie(f, "r", io);
     if (!fp) {
-        close(fd);
+        if (fd >= 0) close(fd);
         delete f;
         return nullptr;
     }
@@ -225,6 +339,10 @@ extern "C" FILE *DC_fopen(const char *path, const char *mode) {
     openFiles = f;
     stats.filesOpened++;
     return fp;
+}
+
+void DC_ReleaseDisc() {
+    stopStream();
 }
 
 int DC_FileDescriptor(FILE *fp) {

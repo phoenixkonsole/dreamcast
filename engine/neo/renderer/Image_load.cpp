@@ -1650,6 +1650,13 @@ void	idImage::ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd ) 
 		return;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	// The renderer of the port takes converted textures from the disc, see
+	// dc/sys/dc_world.cpp. A material that is parsed while the map runs would
+	// read the PC image into main memory here (256 KB for 256x256).
+	return;
+#endif
+
 	// if we are a partial image, we are only going to load from a compressed file
 	if ( isPartialImage ) {
 		if ( CheckPrecompressedImage( false ) ) {

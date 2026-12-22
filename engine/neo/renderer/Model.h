@@ -140,7 +140,22 @@ typedef struct srfTriangles_s {
 	struct vertCache_s *		ambientCache;			// idDrawVert
 	struct vertCache_s *		lightingCache;			// lightingCache_t
 	struct vertCache_s *		shadowCache;			// shadowCache_t
+#ifdef ID_DREAMCAST_PORT
+	void *						dcVideo;				// geometry moved to video memory, see R_DC_MoveGeometry
+#endif
 } srfTriangles_t;
+
+#ifdef ID_DREAMCAST_PORT
+// Dreamcast: the geometry of static models moves from main to video memory
+// after the map load (dc/sys/dc_world.cpp). Code that reads verts or indexes
+// of a model later calls R_DC_NeedGeometry first.
+class idRenderModel;
+extern void *		(*dc_videoStore)( const srfTriangles_t *tri );	// NULL: no memory
+extern void			(*dc_videoFree)( void *video );
+void				R_DC_MoveGeometry( idRenderModel *model );
+void				R_DC_MoveAllGeometry( void );					// ModelManager.cpp
+void				R_DC_NeedGeometry( idRenderModel *model );
+#endif
 
 typedef idList<srfTriangles_t *> idTriList;
 

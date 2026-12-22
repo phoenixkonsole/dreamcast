@@ -8583,3 +8583,41 @@ bool idPlayer::NeedsIcon( void ) {
 	// local clients don't render their own icons... they're only info for other clients
 	return entityNumber != gameLocal.localClientNum && ( isLagged || isChatting );
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+===============
+DC_PlayerView
+
+What the local player sees, including cinematic cameras; NULL while no map
+runs. For dc/sys/dc_world.cpp.
+===============
+*/
+const renderView_t *DC_PlayerView( void ) {
+	if ( gameLocal.GameState() != GAMESTATE_ACTIVE ) {
+		return NULL;
+	}
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player ) {
+		return NULL;
+	}
+	player->CalculateRenderView();
+	return player->GetRenderView();
+}
+
+#ifdef DC_HOST_ANALYSIS
+// DC_VIEWLOG=<seconds>: what the player sees while the map runs, then quit
+void DC_ViewLog( int seconds ) {
+	static int next;
+	const renderView_t *v = DC_PlayerView();
+	if ( v && v->time >= next ) {
+		next = v->time + 500;
+		common->Printf( "[VIEW] %d camera %s org %s dir %s fov %.1f\n", v->time, gameLocal.GetCamera() ? gameLocal.GetCamera()->name.c_str() : "-",
+			v->vieworg.ToString( 1 ), v->viewaxis[0].ToString( 2 ), v->fov_x );
+		if ( v->time > seconds * 1000 ) {
+			common->Quit();
+		}
+	}
+}
+#endif
+#endif

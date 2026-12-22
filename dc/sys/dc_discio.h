@@ -21,6 +21,8 @@ FILE *DC_fopen(const char *path, const char *mode);
 
 // file number for fstat, also for streams on the block cache
 int DC_FileDescriptor(FILE *fp);
+// before using KOS' file system on /cd: ends a stream that is kept open
+void DC_ReleaseDisc();
 DcDiscStats DC_DiscStats();
 #endif
 

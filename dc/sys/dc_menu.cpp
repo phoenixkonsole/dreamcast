@@ -5,6 +5,7 @@
 #include "dc_gui.h"
 #include "dc_area.h"
 #include "dc_bench.h"
+#include "dc_world.h"
 #include <arch/arch.h>
 #include <cstring>
 #include <cmath>
@@ -287,6 +288,29 @@ void DC_MenuFrame() {
         }
         printf("[DC] %s menu ready, %lu VRAM bytes free\n",pc ? "PC" : "native", (unsigned long)pvr_mem_available());
         started = true;
+    }
+    static bool inWorld = false;
+    if (DC_WorldActive()) {
+        if (!inWorld) {
+            // the last menu frame has to leave the PVR before its textures go
+            if (page == Area) DC_CloseArea();
+            page = Home;
+            pvr_wait_render_done();
+            stars.release();
+            planet.release();
+            halo.release();
+            logo.release();
+            inWorld = true;
+        }
+        DC_WorldFrame();
+        return;
+    }
+    if (inWorld) {
+        // back to the menu: load its textures again
+        pvr_wait_render_done();
+        DC_WorldRelease();
+        inWorld = started = false;
+        return;
     }
     maple_device_t *pad = maple_enum_type(0,MAPLE_FUNC_CONTROLLER);
     cont_state_t *state = pad ? static_cast<cont_state_t *>(maple_dev_status(pad)) : nullptr;

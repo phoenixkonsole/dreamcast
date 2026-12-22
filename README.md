@@ -193,6 +193,8 @@ Engine-Kartendateien des Konverters über die pk4:
 ```sh
 python3 tools/d3dc/convert.py engine /pfad/zu/demo out/engine
 python3 tools/d3dc/convert.py scripts /pfad/zu/demo out/engine   # braucht make -C dc analysis
+python3 tools/d3dc/convert.py textures /pfad/zu/demo out/textures
+python3 tools/d3dc/convert.py render  /pfad/zu/demo out/textures out/engine
 scripts/make-test-disc.sh --map game/demo_mars_city1 --overlay out/engine /pfad/zu/demo/demo00.pk4 out/test-map
 FLYCAST=... scripts/test-flycast.sh --map out/test-map/disc.gdi
 ```
@@ -225,8 +227,20 @@ fertige Programm in 0,8 s, statt 21 s zu kompilieren. Haben sich Spielcode oder
 Skripte geändert, kompiliert sie wie bisher. Auch der Demo-Test profitiert
 davon: `make-test-disc.sh --overlay out/engine …`.
 
-Der Test gibt die Heap-Marken `[DC] map: …` aus. Noch reicht der Speicher
-nicht für eine ganze Karte, siehe [Architektur](docs/ARCHITEKTUR.md).
+`convert.py render` schreibt, was der Renderer (`dc/sys/dc_world.cpp`) zeichnet:
+pro Karte `<karte>.dcw` mit der Geometrie aller Areas und dem gebackenen
+Licht, dazu `dcworld/` mit Figuren, Materialtabelle und allen Texturen in
+einer Datei. Ohne diese Dateien bleibt nach dem Laden das Menü stehen. Noch
+nicht gezeichnet werden GUI-Flächen, Himmel und Partikel, siehe
+[TODO](docs/TODO.md).
+
+Der Test gibt die Heap-Marken `[DC] map: …` aus. Test-Discs enthalten einen
+Dateiindex (`scripts/disc_index.py`), mit dem die Engine Dateien ohne
+Verzeichnissuche öffnet; ohne ihn läuft alles über KOS, nur langsamer.
+
+`make -C dc PROFILE=1 BUILD=../build/prof ../build/prof/doom3.elf` baut mit
+Stichproben des Programmzählers; `dc/tools/profile.py ELF LOG VON BIS`
+summiert sie nach Funktionen.
 
 ### Analyse-Build für Speicherprofile
 

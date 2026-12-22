@@ -200,6 +200,10 @@ void Sys_Mkdir( const char *path ) {
 	mkdir(path, 0777);
 }
 
+#if defined( _arch_dreamcast ) && !defined( DC_HOST_ANALYSIS )
+#include "../../../../dc/sys/dc_discio.h"
+#endif
+
 /*
 ================
 Sys_ListFiles
@@ -228,6 +232,9 @@ int Sys_ListFiles( const char *directory, const char *extension, idStrList &list
 
 	// search
 	// NOTE: case sensitivity of directory path can screw us up here
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+	DC_ReleaseDisc();
+#endif
 	if ((fdir = opendir(directory)) == NULL) {
 		if (debug) {
 			common->Printf("Sys_ListFiles: opendir %s failed\n", directory);
@@ -237,8 +244,13 @@ int Sys_ListFiles( const char *directory, const char *extension, idStrList &list
 
 	while ((d = readdir(fdir)) != NULL) {
 		idStr::snPrintf(search, sizeof(search), "%s/%s", directory, d->d_name);
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+		// a stat searches the whole directory on the disc again
+		st.st_mode = d->d_type == DT_DIR ? S_IFDIR : S_IFREG;
+#else
 		if (stat(search, &st) == -1)
 			continue;
+#endif
 		if (!dironly) {
 			idStr look(search);
 			idStr ext;

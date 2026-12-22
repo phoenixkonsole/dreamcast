@@ -1,0 +1,1211 @@
+/*
+===============================================================================
+
+	Draws the running map with the PowerVR.
+
+	The converter (tools/d3dc world.py, "convert.py render") splits areas,
+	brush models and animated models into chunks and bakes the static light
+	of the map into the vertices. Geometry and textures are kept in video
+	memory only, the CPU reads the vertices from there through its cache;
+	what was not used longest is dropped when space is needed.
+
+===============================================================================
+*/
+
+#include "sys/platform.h"
+#include "idlib/geometry/JointTransform.h"
+#include "framework/FileSystem.h"
+#include "framework/DeclManager.h"
+#include "framework/DeclSkin.h"
+#include "framework/Session.h"
+#include "renderer/tr_local.h"
+#include "renderer/RenderWorld_local.h"
+
+#include <dc/pvr.h>
+#include <dc/matrix.h>
+#include <arch/cache.h>
+
+#include "dc_area.h"
+#include "dc_world.h"
+
+extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
+extern idRenderWorld *gameRenderWorld;
+
+namespace {
+
+const int	MAX_CHUNK_VERTS = 120;
+const float	NEAR_Z = 2.0f;
+const int	LOAD_PER_FRAME = 256 * 1024;	// after the first frame of a map
+const int	MAX_BLOBS = 160;
+const int	MAX_TEXTURES = 320;
+const int	MAX_LIGHTS = 4;
+
+enum { OPAQUE_MODE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS };
+enum { FULLBRIGHT = 1, TWOSIDED = 2 };
+
+// ----------------------------------------------------------- file formats
+
+struct Entry { unsigned hash, offset, size; };
+
+struct Material {
+	unsigned	hash, texture, glow;
+	byte		mode, flags, glowMode, glowFlags;
+};
+
+struct Chunk {
+	float			origin[3];
+	short			extent[3];
+	unsigned short	material, numVerts, stripBytes;
+	unsigned		data, numTris;
+};
+
+struct Vertex { short xyz[3], pad, st[2]; unsigned color; };
+
+struct SkinChunk {
+	unsigned short	material, numVerts, stripBytes, numTris;
+	unsigned		verts, weights, strips, name;
+	float			scale;
+	unsigned		pad;
+};
+
+struct SkinVertex { short st[2]; signed char normal[3]; byte numWeights; unsigned short joint, pad; };
+struct SkinWeight { short xyz[3]; unsigned short bias, joint, pad; };
+
+static_assert( sizeof( Chunk ) == 32 && sizeof( Vertex ) == 16 && sizeof( SkinChunk ) == 32 &&
+	sizeof( SkinVertex ) == 12 && sizeof( SkinWeight ) == 12 && sizeof( Material ) == 16, "layout of world.py" );
+
+// --------------------------------------------------------------- resources
+
+struct Container {
+	idFile *	file;
+	Entry *		entries;
+	int			num;
+};
+
+struct Resource {
+	unsigned	key;		// 0: free
+	pvr_ptr_t	mem;		// NULL: could not be read, not tried again
+	int			size;
+	int			lastUsed;
+	pvr_ptr_t	base;		// textures: start of the code book
+	int			format, side;
+};
+
+Container	mapFile, modelFile;
+idFile *	textureFile;
+Material *	materials;
+int			numMaterials;
+Resource	blobs[MAX_BLOBS], textures[MAX_TEXTURES];
+idList<short> materialOfDecl;	// index of the decl to index in materials, -2: not looked up
+idStr		mapName;
+int			frame, firstFrame;
+int			loadBudget;
+bool		missing;			// something did not get loaded in this frame
+
+unsigned HashName( const char *s ) {
+	unsigned h = 0x811C9DC5u;
+	for ( ; *s; s++ ) {
+		h = ( h ^ (byte)idStr::ToLower( *s ) ) * 0x01000193u;
+	}
+	return h;
+}
+
+void CloseContainer( Container &c ) {
+	if ( c.file ) {
+		fileSystem->CloseFile( c.file );
+	}
+	Mem_Free( c.entries );
+	c.file = NULL;
+	c.entries = NULL;
+	c.num = 0;
+}
+
+bool OpenContainer( Container &c, const char *name ) {
+	char magic[4];
+	CloseContainer( c );
+	c.file = fileSystem->OpenFileRead( name );
+	if ( !c.file ) {
+		return false;
+	}
+	if ( c.file->Read( magic, 4 ) != 4 || memcmp( magic, "DCW1", 4 ) || c.file->Read( &c.num, 4 ) != 4 || c.num < 0 || c.num > 8192 ) {
+		common->Warning( "%s is damaged", name );
+		c.num = 0;
+		CloseContainer( c );
+		return false;
+	}
+	c.entries = (Entry *)Mem_Alloc( c.num * sizeof( Entry ) + 4 );
+	if ( c.file->Read( c.entries, c.num * sizeof( Entry ) ) != c.num * (int)sizeof( Entry ) ) {
+		CloseContainer( c );
+		return false;
+	}
+	return true;
+}
+
+template<class T>
+const T *Find( const T *list, int num, unsigned hash ) {
+	int lo = 0, hi = num;
+	while ( lo < hi ) {
+		int mid = ( lo + hi ) >> 1;
+		if ( list[mid].hash < hash ) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+	return lo < num && list[lo].hash == hash ? &list[lo] : NULL;
+}
+
+// The PVR may still draw the previous frame, so its resources stay.
+bool DropOldest( void ) {
+	Resource *oldest = NULL;
+	for ( int pass = 0; pass < 2; pass++ ) {
+		Resource *list = pass ? textures : blobs;
+		int num = pass ? MAX_TEXTURES : MAX_BLOBS;
+		for ( int i = 0; i < num; i++ ) {
+			if ( list[i].mem && list[i].lastUsed < frame - 2 && ( !oldest || list[i].lastUsed < oldest->lastUsed ) ) {
+				oldest = &list[i];
+			}
+		}
+	}
+	if ( !oldest ) {
+		return false;
+	}
+	pvr_mem_free( oldest->mem );
+	memset( oldest, 0, sizeof( *oldest ) );
+	return true;
+}
+
+pvr_ptr_t AllocVideo( int size ) {
+	pvr_ptr_t mem;
+	while ( !( mem = pvr_mem_malloc( size ) ) && DropOldest() ) {
+	}
+	return mem;
+}
+
+// Reads size bytes at the position of the file. size is a multiple of 32.
+bool ReadToVideo( idFile *f, pvr_ptr_t dst, int size ) {
+	static byte buffer[4096] __attribute__( ( aligned( 32 ) ) );
+	for ( int pos = 0; pos < size; ) {
+		int n = Min( size - pos, (int)sizeof( buffer ) );
+		if ( f->Read( buffer, n ) != n ) {
+			return false;
+		}
+		pvr_txr_load( buffer, (byte *)dst + pos, n );
+		pos += n;
+	}
+	return true;
+}
+
+Resource *Slot( Resource *list, int num, unsigned key, bool &found ) {
+	Resource *slot = NULL;
+	int start = ( key * 2654435761u ) >> 16;
+	found = false;
+	// no early end at a free slot: dropping leaves holes
+	for ( int i = 0; i < num; i++ ) {
+		Resource &r = list[( start + i ) % num];
+		if ( r.key == key ) {
+			found = true;
+			return &r;
+		}
+		if ( !slot && !r.key ) {
+			slot = &r;
+		}
+	}
+	if ( slot ) {
+		return slot;
+	}
+	for ( int i = 0; i < num; i++ ) {
+		if ( list[i].lastUsed < frame - 2 && ( !slot || list[i].lastUsed < slot->lastUsed ) ) {
+			slot = &list[i];
+		}
+	}
+	if ( slot ) {
+		if ( slot->mem ) {
+			pvr_mem_free( slot->mem );
+		}
+		memset( slot, 0, sizeof( *slot ) );
+	}
+	return slot;
+}
+
+// The CPU reads video memory through its cache: whole lines at once
+// instead of single words.
+const byte *Cached( pvr_ptr_t p ) {
+	return (const byte *)( (uintptr_t)p & ~0x20000000u );
+}
+
+const byte *Blob( Container &c, unsigned hash ) {
+	const Entry *e = Find( c.entries, c.num, hash );
+	bool found;
+	if ( !e ) {
+		return NULL;
+	}
+	Resource *r = Slot( blobs, MAX_BLOBS, hash, found );
+	if ( !r ) {
+		missing = true;
+		return NULL;
+	}
+	if ( !found ) {
+		if ( loadBudget <= 0 ) {
+			missing = true;
+			return NULL;
+		}
+		loadBudget -= e->size;
+		pvr_ptr_t mem = AllocVideo( e->size );
+		if ( !mem ) {
+			missing = true;
+			return NULL;
+		}
+		if ( c.file->Seek( e->offset, FS_SEEK_SET ) != 0 || !ReadToVideo( c.file, mem, e->size ) ) {
+			common->Warning( "world geometry: read error" );
+			pvr_mem_free( mem );
+			mem = NULL;
+		} else {
+			dcache_inval_range( (uintptr_t)Cached( mem ), e->size );
+		}
+		r->key = hash;
+		r->mem = mem;
+		r->size = e->size;
+	}
+	r->lastUsed = frame;
+	return r->mem ? Cached( r->mem ) : NULL;
+}
+
+// DcTx files with VQ and mipmaps, see dc_vq.h
+Resource *Texture( unsigned offset ) {
+	struct { char magic[4]; unsigned size; byte version, extra, lastEntry, palette; unsigned short w, h; unsigned type, pad[3]; } head;
+	bool found;
+	if ( !offset || !textureFile ) {
+		return NULL;
+	}
+	Resource *r = Slot( textures, MAX_TEXTURES, offset, found );
+	if ( !r ) {
+		missing = true;
+		return NULL;
+	}
+	if ( !found ) {
+		if ( loadBudget <= 0 ) {
+			missing = true;
+			return NULL;
+		}
+		if ( textureFile->Seek( offset, FS_SEEK_SET ) != 0 || textureFile->Read( &head, sizeof( head ) ) != sizeof( head ) ||
+				memcmp( head.magic, "DcTx", 4 ) || head.size <= 32 || head.size > 0x100000 || ( head.size & 31 ) ||
+				head.w != head.h || head.w < 8 || head.w > 1024 || !( head.type & 0x40000000u ) ) {
+			common->Warning( "texture at %u is damaged", offset );
+			r->key = offset;
+			r->mem = NULL;
+			r->lastUsed = frame;
+			return NULL;
+		}
+		int size = head.size - 32;
+		loadBudget -= size;
+		pvr_ptr_t mem = AllocVideo( size );
+		if ( !mem ) {
+			missing = true;
+			return NULL;
+		}
+		bool ok = ReadToVideo( textureFile, mem, size );
+		r->key = offset;
+		r->size = size;
+		r->side = head.w;
+		r->format = head.type & ( ( 7u << 27 ) | ( 1u << 31 ) | ( 1u << 30 ) );
+		// a small code book is stored without its unused first entries
+		r->base = (byte *)mem - ( 255 - head.lastEntry ) * 8;
+		r->mem = mem;
+		if ( !ok ) {
+			pvr_mem_free( mem );
+			r->mem = NULL;
+		}
+	}
+	r->lastUsed = frame;
+	return r->mem ? r : NULL;
+}
+
+int MaterialIndex( const idMaterial *m ) {
+	int i = m->Index();
+	while ( materialOfDecl.Num() <= i ) {
+		materialOfDecl.Append( -2 );
+	}
+	if ( materialOfDecl[i] == -2 ) {
+		const Material *found = Find( materials, numMaterials, HashName( m->GetName() ) );
+		materialOfDecl[i] = found ? found - materials : -1;
+	}
+	return materialOfDecl[i];
+}
+
+// -------------------------------------------------------------------- lists
+
+// Opaque surfaces go to the PVR while the scene is walked. The other two
+// lists are drawn afterwards from these notes.
+struct Deferred {
+	const byte *		blob;		// Chunk or SkinChunk, NULL: surface
+	const void *		item;
+	const idRenderEntityLocal *entity;
+	short				material;
+	byte				kind;		// 0 chunk, 1 skin, 2 surface
+	byte				glow;
+};
+
+const int MAX_DEFERRED = 768;
+Deferred deferred[2][MAX_DEFERRED];		// punch-through, translucent
+int		numDeferred[2];
+
+// ------------------------------------------------------------------- output
+
+struct View {
+	idVec3	origin;
+	idMat3	axis;
+	float	sx, sy;			// focal lengths in pixels
+	idPlane	planes[4];
+} view;
+
+struct Out { float x, y, w, u, v; unsigned color; };	// x and y not divided by w
+
+Out		work[MAX_CHUNK_VERTS + 8];
+unsigned	brightColor;		// of surfaces without lighting
+float	depthScale;			// the weapon is drawn before the world
+int		statTris;
+
+ID_INLINE void Emit( const Out &o, bool last ) {
+	pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
+	const float inv = 1.0f / o.w;
+	v->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+	v->x = o.x * inv;
+	v->y = o.y * inv;
+	v->z = inv * depthScale;
+	v->u = o.u;
+	v->v = o.v;
+	v->argb = o.color;
+	v->oargb = 0;
+	pvr_dr_commit( v );
+}
+
+unsigned LerpColor( unsigned a, unsigned b, float t ) {
+	unsigned r = 0;
+	for ( int s = 0; s < 32; s += 8 ) {
+		int x = ( a >> s ) & 255, y = ( b >> s ) & 255;
+		r |= (unsigned)( x + (int)( ( y - x ) * t ) ) << s;
+	}
+	return r;
+}
+
+Out Cut( const Out &a, const Out &b ) {
+	const float t = ( NEAR_Z - a.w ) / ( b.w - a.w );
+	Out o;
+	o.x = a.x + ( b.x - a.x ) * t;
+	o.y = a.y + ( b.y - a.y ) * t;
+	o.w = NEAR_Z;
+	o.u = a.u + ( b.u - a.u ) * t;
+	o.v = a.v + ( b.v - a.v ) * t;
+	o.color = LerpColor( a.color, b.color, t );
+	return o;
+}
+
+// one triangle that may cross the near plane, keeps the winding
+void EmitClipped( const Out &a, const Out &b, const Out &c ) {
+	const Out *in[3] = { &a, &b, &c };
+	Out poly[4];
+	int n = 0;
+	for ( int i = 0; i < 3; i++ ) {
+		const Out &p = *in[i], &q = *in[( i + 1 ) % 3];
+		if ( p.w >= NEAR_Z ) {
+			poly[n++] = p;
+		}
+		if ( ( p.w >= NEAR_Z ) != ( q.w >= NEAR_Z ) ) {
+			poly[n++] = Cut( p, q );
+		}
+	}
+	if ( n < 3 ) {
+		return;
+	}
+	Emit( poly[0], false );
+	Emit( poly[1], false );
+	if ( n == 3 ) {
+		Emit( poly[2], true );
+	} else {
+		Emit( poly[3], false );
+		Emit( poly[2], true );
+	}
+}
+
+void EmitStrips( const byte *s, int bytes, bool clip ) {
+	const byte *end = s + bytes;
+	while ( s < end ) {
+		int n = *s++;
+		if ( n < 3 || s + n > end ) {
+			return;
+		}
+		if ( !clip ) {
+			for ( int i = 0; i < n; i++ ) {
+				Emit( work[s[i]], i == n - 1 );
+			}
+		} else {
+			for ( int i = 2; i < n; i++ ) {
+				if ( i & 1 ) {
+					EmitClipped( work[s[i - 1]], work[s[i - 2]], work[s[i]] );
+				} else {
+					EmitClipped( work[s[i - 2]], work[s[i - 1]], work[s[i]] );
+				}
+			}
+		}
+		s += n;
+	}
+}
+
+// Loads the matrix from model space to screen x * w, screen y * w, w.
+void LoadMatrix( const idVec3 &origin, const idMat3 &axis, float scale ) {
+	matrix_t m __attribute__( ( aligned( 8 ) ) );
+	const idVec3 d = origin - view.origin;
+	for ( int i = 0; i < 4; i++ ) {
+		const idVec3 &v = i < 3 ? axis[i] : d;
+		const float s = i < 3 ? scale : 1.0f;
+		const float z = ( v * view.axis[0] ) * s;
+		m[i][0] = 320.0f * z - view.sx * s * ( v * view.axis[1] );
+		m[i][1] = 240.0f * z - view.sy * s * ( v * view.axis[2] );
+		m[i][2] = z;
+		m[i][3] = 0.0f;
+	}
+	mat_load( &m );
+}
+
+bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
+	const int mode = glow ? m.glowMode : m.mode;
+	const int flags = glow ? m.glowFlags : m.flags;
+	Resource *t = Texture( glow ? m.glow : m.texture );
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+
+	if ( !t ) {
+		if ( glow || mode != OPAQUE_MODE ) {
+			return false;
+		}
+		pvr_poly_cxt_col( &ctx, list );
+	} else {
+		pvr_poly_cxt_txr( &ctx, list, t->format & ~( 1u << 31 ), t->side, t->side, t->base, PVR_FILTER_BILINEAR );
+		ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
+	}
+	ctx.gen.culling = ( flags & TWOSIDED ) ? PVR_CULLING_NONE : PVR_CULLING_CCW;
+	if ( list == PVR_LIST_TR_POLY ) {
+		ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+		if ( mode == ADD ) {
+			ctx.txr.env = PVR_TXRENV_MODULATE;
+			ctx.blend.src = PVR_BLEND_ONE;
+			ctx.blend.dst = PVR_BLEND_ONE;
+		} else if ( mode == FILTER ) {
+			ctx.txr.env = PVR_TXRENV_MODULATE;
+			ctx.blend.src = PVR_BLEND_DESTCOLOR;
+			ctx.blend.dst = PVR_BLEND_ZERO;
+		} else if ( mode == DARKEN ) {
+			ctx.txr.env = PVR_TXRENV_MODULATE;
+			ctx.blend.src = PVR_BLEND_ZERO;
+			ctx.blend.dst = PVR_BLEND_INVDESTCOLOR;		// "destination" is the source here
+		} else if ( mode == GLASS ) {
+			ctx.blend.src = PVR_BLEND_SRCALPHA;
+			ctx.blend.dst = PVR_BLEND_ONE;
+		}
+	}
+	brightColor = mode == GLASS ? 0xff202c34u : 0xffffffffu;
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
+	return true;
+}
+
+int ListOf( int mode ) {
+	return mode == OPAQUE_MODE ? -1 : mode == PUNCH ? 0 : 1;
+}
+
+void Defer( int list, int kind, const byte *blob, const void *item, const idRenderEntityLocal *entity, int material, bool glow ) {
+	if ( numDeferred[list] < MAX_DEFERRED ) {
+		Deferred &d = deferred[list][numDeferred[list]++];
+		d.blob = blob;
+		d.item = item;
+		d.entity = entity;
+		d.material = material;
+		d.kind = kind;
+		d.glow = glow;
+	}
+}
+
+// ------------------------------------------------------------------- lights
+
+struct EntityLights {
+	int		num;
+	idVec3	dir[MAX_LIGHTS];		// in the space of the entity
+	idVec3	color[MAX_LIGHTS];		// 0..255
+	idVec3	ambient;
+} lights;
+const idRenderEntityLocal *lightsOf;
+
+void AddLight( const idVec3 &dir, const idVec3 &color, float strength ) {
+	int i;
+	static float strengths[MAX_LIGHTS];
+	if ( lights.num < MAX_LIGHTS ) {
+		i = lights.num++;
+	} else {
+		i = 0;
+		for ( int j = 1; j < MAX_LIGHTS; j++ ) {
+			if ( strengths[j] < strengths[i] ) {
+				i = j;
+			}
+		}
+		if ( strengths[i] >= strength ) {
+			// too weak for a direction of its own
+			lights.ambient += color * 0.25f;
+			return;
+		}
+		lights.ambient += lights.color[i] * 0.25f;
+	}
+	strengths[i] = strength;
+	lights.dir[i] = dir;
+	lights.color[i] = color;
+}
+
+// The strongest lights at the center of the entity, without shadows.
+void SetupLights( const idRenderEntityLocal *e ) {
+	if ( lightsOf == e ) {
+		return;
+	}
+	lightsOf = e;
+	lights.num = 0;
+	lights.ambient.Set( 20.0f, 20.0f, 22.0f );
+	const idVec3 center = e->parms.origin + e->referenceBounds.GetCenter() * e->parms.axis;
+	const int stamp = ++tr.viewCount;
+	for ( const areaReference_t *ref = e->entityRefs; ref; ref = ref->ownerNext ) {
+		const portalArea_t *area = ref->area;
+		for ( const areaReference_t *lref = area->lightRefs.areaNext; lref != &area->lightRefs; lref = lref->areaNext ) {
+			idRenderLightLocal *l = lref->light;
+			if ( l->viewCount == stamp ) {
+				continue;
+			}
+			l->viewCount = stamp;
+			const renderLight_t &p = l->parms;
+			const idVec3 delta = l->globalLightOrigin - center;
+			float fall;
+			if ( p.pointLight ) {
+				const idVec3 local = ( center - p.origin ) * p.axis.Transpose();
+				const float x = local.x / p.lightRadius.x, y = local.y / p.lightRadius.y, z = local.z / p.lightRadius.z;
+				const float r = x * x + y * y;
+				if ( r >= 1.0f || idMath::Fabs( z ) >= 1.0f ) {
+					continue;
+				}
+				fall = ( 1.0f - r ) * ( 1.0f - idMath::Fabs( z ) );
+			} else {
+				bool inside = true;
+				for ( int i = 0; i < 6 && inside; i++ ) {
+					inside = l->frustum[i].Distance( center ) <= 0.0f;
+				}
+				if ( !inside ) {
+					continue;
+				}
+				fall = 0.6f;
+			}
+			idVec3 color( p.shaderParms[0], p.shaderParms[1], p.shaderParms[2] );
+			color *= fall * 2.0f * 255.0f;
+			const float strength = color.x + color.y + color.z;
+			if ( strength < 6.0f ) {
+				continue;
+			}
+			idVec3 dir = delta * e->parms.axis.Transpose();
+			dir.Normalize();
+			AddLight( dir, color, strength );
+		}
+	}
+}
+
+byte gammaTable[256];		// as GAMMA in world.py
+
+unsigned Shade( const idVec3 &n ) {
+	idVec3 c = lights.ambient;
+	for ( int i = 0; i < lights.num; i++ ) {
+		const float d = n * lights.dir[i];
+		if ( d > 0.0f ) {
+			c += lights.color[i] * d;
+		}
+	}
+	return 0xff000000u | gammaTable[Min( (int)c.x, 255 )] << 16 | gammaTable[Min( (int)c.y, 255 )] << 8 | gammaTable[Min( (int)c.z, 255 )];
+}
+
+// --------------------------------------------------------------- primitives
+
+void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
+	const Vertex *v = (const Vertex *)( blob + c.data );
+	const int n = Min( (int)c.numVerts, MAX_CHUNK_VERTS );
+	bool clip = false;
+	for ( int i = 0; i < n; i++, v++ ) {
+		Out &o = work[i];
+		const float x = c.origin[0] + v->xyz[0] * 0.125f;
+		const float y = c.origin[1] + v->xyz[1] * 0.125f;
+		const float z = c.origin[2] + v->xyz[2] * 0.125f;
+		mat_trans_single3_nodiv_nomod( x, y, z, o.x, o.y, o.w );
+		clip |= o.w < NEAR_Z;
+		o.u = v->st[0] * ( 1.0f / 1024.0f );
+		o.v = v->st[1] * ( 1.0f / 1024.0f );
+		o.color = bright ? brightColor : 0xff000000u | v->color;
+	}
+	EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, clip );
+	statTris += c.numTris;
+}
+
+void DrawSkinChunk( const byte *blob, const SkinChunk &c, const idRenderEntityLocal *e, bool bright ) {
+	const SkinVertex *v = (const SkinVertex *)( blob + c.verts );
+	const SkinWeight *w = (const SkinWeight *)( blob + c.weights );
+	const idJointMat *joints = e->parms.joints;
+	const int n = Min( (int)c.numVerts, MAX_CHUNK_VERTS );
+	bool clip = false;
+	if ( !bright ) {
+		SetupLights( e );
+	}
+	for ( int i = 0; i < n; i++, v++ ) {
+		float x = 0.0f, y = 0.0f, z = 0.0f;
+		for ( int j = 0; j < v->numWeights; j++, w++ ) {
+			const float *m = joints[w->joint].ToFloatPtr();
+			const float wx = w->xyz[0] * c.scale, wy = w->xyz[1] * c.scale, wz = w->xyz[2] * c.scale, ww = w->bias * ( 1.0f / 65535.0f );
+			x += m[0] * wx + m[1] * wy + m[2] * wz + m[3] * ww;
+			y += m[4] * wx + m[5] * wy + m[6] * wz + m[7] * ww;
+			z += m[8] * wx + m[9] * wy + m[10] * wz + m[11] * ww;
+		}
+		Out &o = work[i];
+		mat_trans_single3_nodiv_nomod( x, y, z, o.x, o.y, o.w );
+		clip |= o.w < NEAR_Z;
+		o.u = v->st[0] * ( 1.0f / 1024.0f );
+		o.v = v->st[1] * ( 1.0f / 1024.0f );
+		if ( bright ) {
+			o.color = brightColor;
+		} else {
+			const float *m = joints[v->joint].ToFloatPtr();
+			const float nx = v->normal[0] * ( 1.0f / 127.0f ), ny = v->normal[1] * ( 1.0f / 127.0f ), nz = v->normal[2] * ( 1.0f / 127.0f );
+			o.color = Shade( idVec3( m[0] * nx + m[1] * ny + m[2] * nz, m[4] * nx + m[5] * ny + m[6] * nz, m[8] * nx + m[9] * ny + m[10] * nz ) );
+		}
+	}
+	EmitStrips( blob + c.strips, c.stripBytes, clip );
+	statTris += c.numTris;
+}
+
+// static models: triangles from main memory, the last vertices are kept
+void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool bright );
+
+void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool bright ) {
+	if ( tri->dcVideo ) {
+		DrawVideoSurface( tri, e, bright );
+		return;
+	}
+	if ( !tri->verts ) {
+		return;
+	}
+	const int CACHE = 64;
+	int tags[CACHE];
+	memset( tags, -1, sizeof( tags ) );
+	if ( !bright ) {
+		SetupLights( e );
+	}
+	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
+		Out t[3];
+		for ( int k = 0; k < 3; k++ ) {
+			const int index = tri->indexes[i + k];
+			Out &o = work[index & ( CACHE - 1 )];
+			if ( tags[index & ( CACHE - 1 )] != index ) {
+				const idDrawVert &v = tri->verts[index];
+				tags[index & ( CACHE - 1 )] = index;
+				mat_trans_single3_nodiv_nomod( v.xyz.x, v.xyz.y, v.xyz.z, o.x, o.y, o.w );
+				o.u = v.st.x;
+				o.v = v.st.y;
+				o.color = bright ? brightColor : Shade( v.normal );
+			}
+			t[k] = o;
+		}
+		EmitClipped( t[0], t[1], t[2] );
+	}
+	statTris += tri->numIndexes / 3;
+}
+
+// Geometry of a static model that moved out of main memory: this header,
+// the vertices, 16 bit indexes. Not on the disc in this form, so it stays
+// until the model is freed.
+struct VideoVertex { float xyz[3]; float st[2]; signed char normal[3]; byte pad; };
+struct VideoSurface { int numVerts, numIndexes; float bounds[6]; };
+static_assert( sizeof( VideoVertex ) == 24 && sizeof( VideoSurface ) == 32, "written in 32 byte blocks" );
+
+struct VideoWriter {
+	byte		block[2048] __attribute__( ( aligned( 32 ) ) );
+	byte *		dst;
+	int			used;
+
+	void Add( const void *data, int size ) {
+		memcpy( block + used, data, size );
+		used += size;
+		if ( used > (int)sizeof( block ) - 32 ) {
+			const int whole = used & ~31;
+			pvr_txr_load( block, dst, whole );
+			dst += whole;
+			used -= whole;
+			memmove( block, block + whole, used );
+		}
+	}
+	void Finish( void ) {
+		if ( used ) {
+			memset( block + used, 0, -used & 31 );
+			pvr_txr_load( block, dst, ( used + 31 ) & ~31 );
+		}
+	}
+};
+
+void *StoreVideo( const srfTriangles_t *tri ) {
+	if ( tri->numVerts > 65535 ) {
+		return NULL;
+	}
+	const int size = ( sizeof( VideoSurface ) + tri->numVerts * sizeof( VideoVertex ) + tri->numIndexes * 2 + 31 ) & ~31;
+	pvr_ptr_t mem = AllocVideo( size );
+	if ( !mem ) {
+		return NULL;
+	}
+	static VideoWriter w;
+	w.dst = (byte *)mem;
+	w.used = 0;
+	VideoSurface head = { tri->numVerts, tri->numIndexes, {} };
+	memcpy( head.bounds, &tri->bounds, sizeof( head.bounds ) );
+	w.Add( &head, sizeof( head ) );
+	for ( int i = 0; i < tri->numVerts; i++ ) {
+		const idDrawVert &v = tri->verts[i];
+		VideoVertex o;
+		memset( &o, 0, sizeof( o ) );
+		for ( int k = 0; k < 3; k++ ) {
+			o.xyz[k] = v.xyz[k];
+			o.normal[k] = (signed char)( idMath::ClampFloat( -1.0f, 1.0f, v.normal[k] ) * 127.0f );
+		}
+		o.st[0] = v.st[0];
+		o.st[1] = v.st[1];
+		w.Add( &o, sizeof( o ) );
+	}
+	for ( int i = 0; i < tri->numIndexes; i++ ) {
+		const unsigned short index = tri->indexes[i];
+		w.Add( &index, 2 );
+	}
+	w.Finish();
+	dcache_inval_range( (uintptr_t)Cached( mem ), size );
+	return mem;
+}
+
+void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool bright ) {
+	const byte *p = Cached( tri->dcVideo );
+	const VideoSurface &head = *(const VideoSurface *)p;
+	const VideoVertex *verts = (const VideoVertex *)( p + sizeof( head ) );
+	const unsigned short *indexes = (const unsigned short *)( verts + head.numVerts );
+	const int CACHE = 64;
+	int tags[CACHE];
+	memset( tags, -1, sizeof( tags ) );
+	if ( !bright ) {
+		SetupLights( e );
+	}
+	for ( int i = 0; i + 2 < head.numIndexes; i += 3 ) {
+		Out t[3];
+		for ( int k = 0; k < 3; k++ ) {
+			const int index = indexes[i + k];
+			Out &o = work[index & ( CACHE - 1 )];
+			if ( tags[index & ( CACHE - 1 )] != index ) {
+				const VideoVertex &v = verts[index];
+				tags[index & ( CACHE - 1 )] = index;
+				mat_trans_single3_nodiv_nomod( v.xyz[0], v.xyz[1], v.xyz[2], o.x, o.y, o.w );
+				o.u = v.st[0];
+				o.v = v.st[1];
+				o.color = bright ? brightColor : Shade( idVec3( v.normal[0], v.normal[1], v.normal[2] ) * ( 1.0f / 127.0f ) );
+			}
+			t[k] = o;
+		}
+		EmitClipped( t[0], t[1], t[2] );
+	}
+	statTris += head.numIndexes / 3;
+}
+
+// ----------------------------------------------------------------- entities
+
+bool CulledBox( const idVec3 &center, const idVec3 &extents ) {
+	for ( int i = 0; i < 4; i++ ) {
+		const idPlane &p = view.planes[i];
+		const float r = idMath::Fabs( p[0] ) * extents.x + idMath::Fabs( p[1] ) * extents.y + idMath::Fabs( p[2] ) * extents.z;
+		if ( p.Distance( center ) < -r ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// every material pass of an item: opaque now, the rest later
+template<class DrawFn>
+void Passes( int material, int kind, const byte *blob, const void *item, const idRenderEntityLocal *entity, DrawFn draw ) {
+	const Material &m = materials[material];
+	const int list = ListOf( m.mode );
+	if ( list < 0 ) {
+		if ( SubmitHeader( m, false, PVR_LIST_OP_POLY ) ) {
+			draw( ( m.flags & FULLBRIGHT ) != 0 );
+		}
+	} else {
+		Defer( list, kind, blob, item, entity, material, false );
+	}
+	if ( m.glow ) {
+		Defer( 1, kind, blob, item, entity, material, true );
+	}
+}
+
+void DrawBlob( const byte *blob, const idRenderEntityLocal *e ) {
+	const int num = *(const int *)blob;
+	const Chunk *c = (const Chunk *)( blob + 32 );
+	for ( int i = 0; i < num; i++, c++ ) {
+		if ( c->material >= numMaterials ) {
+			continue;
+		}
+		const idVec3 ext( c->extent[0] * 0.0625f, c->extent[1] * 0.0625f, c->extent[2] * 0.0625f );
+		idVec3 center( c->origin[0] + ext.x, c->origin[1] + ext.y, c->origin[2] + ext.z );
+		if ( e ) {
+			center = e->parms.origin + center * e->parms.axis;
+			const float r = ext.Length();
+			if ( CulledBox( center, idVec3( r, r, r ) ) ) {
+				continue;
+			}
+		} else if ( CulledBox( center, ext ) ) {
+			continue;
+		}
+		Passes( c->material, 0, blob, c, e, [&]( bool bright ) { DrawChunk( blob, *c, bright ); } );
+	}
+}
+
+void SetEntityMatrix( const idRenderEntityLocal *e ) {
+	depthScale = 1.0f;
+	if ( !e ) {
+		LoadMatrix( vec3_origin, mat3_identity, 1.0f );
+		return;
+	}
+	if ( e->parms.weaponDepthHack ) {
+		depthScale = 8.0f;
+	}
+	LoadMatrix( e->parms.origin, e->parms.axis, 1.0f );
+}
+
+void DrawEntity( idRenderEntityLocal *e, int viewID ) {
+	renderEntity_t &p = e->parms;
+	if ( ( p.suppressSurfaceInViewID && p.suppressSurfaceInViewID == viewID ) ||
+			( p.allowSurfaceInViewID && p.allowSurfaceInViewID != viewID ) || !p.hModel ) {
+		return;
+	}
+	const idVec3 center = p.origin + e->referenceBounds.GetCenter() * p.axis;
+	const float radius = ( e->referenceBounds[1] - e->referenceBounds[0] ).Length() * 0.5f;
+	if ( !p.weaponDepthHack && CulledBox( center, idVec3( radius, radius, radius ) ) ) {
+		return;
+	}
+	if ( p.callback ) {
+		R_IssueEntityDefCallback( e );
+		if ( !p.hModel ) {
+			return;
+		}
+	}
+	const unsigned hash = HashName( p.hModel->Name() );
+	if ( Find( mapFile.entries, mapFile.num, hash ) ) {
+		const byte *blob = Blob( mapFile, hash );
+		if ( blob ) {
+			SetEntityMatrix( e );
+			DrawBlob( blob, e );
+		}
+		return;
+	}
+	if ( p.joints && Find( modelFile.entries, modelFile.num, hash ) ) {
+		const byte *blob = Blob( modelFile, hash );
+		if ( !blob ) {
+			return;
+		}
+		SetEntityMatrix( e );
+		const int num = *(const int *)blob;
+		const SkinChunk *c = (const SkinChunk *)( blob + 32 );
+		for ( int i = 0; i < num; i++, c++ ) {
+			int material = c->material;
+			if ( p.customSkin || p.customShader ) {
+				const idMaterial *m = declManager->FindMaterial( (const char *)( blob + c->name ) );
+				m = R_RemapShaderBySkin( m, p.customSkin, p.customShader );
+				material = m && m->IsDrawn() ? MaterialIndex( m ) : -1;
+			}
+			if ( material < 0 || material >= numMaterials ) {
+				continue;
+			}
+			Passes( material, 1, blob, c, e, [&]( bool bright ) { DrawSkinChunk( blob, *c, e, bright ); } );
+		}
+		return;
+	}
+	if ( p.hModel->IsDynamicModel() != DM_STATIC ) {
+		return;		// particles, beams, sprites, liquids: not yet
+	}
+	R_DC_MoveGeometry( p.hModel );		// loaded after the map
+	SetEntityMatrix( e );
+	for ( int i = 0; i < p.hModel->NumSurfaces(); i++ ) {
+		const modelSurface_t *s = p.hModel->Surface( i );
+		if ( !s->geometry || !s->shader ) {
+			continue;
+		}
+		const idMaterial *m = R_RemapShaderBySkin( s->shader, p.customSkin, p.customShader );
+		const int material = m && m->IsDrawn() ? MaterialIndex( m ) : -1;
+		if ( material < 0 ) {
+			continue;
+		}
+		const srfTriangles_t *tri = s->geometry;
+		Passes( material, 2, NULL, tri, e, [&]( bool bright ) { DrawSurface( tri, e, bright ); } );
+	}
+}
+
+void DrawDeferred( int n, pvr_list_t list ) {
+	const idRenderEntityLocal *current = (const idRenderEntityLocal *)-1;
+	for ( int i = 0; i < numDeferred[n]; i++ ) {
+		const Deferred &d = deferred[n][i];
+		const Material &m = materials[d.material];
+		if ( !SubmitHeader( m, d.glow, list ) ) {
+			continue;
+		}
+		if ( d.entity != current ) {
+			current = d.entity;
+			SetEntityMatrix( current );
+		}
+		const bool bright = ( ( d.glow ? m.glowFlags : m.flags ) & FULLBRIGHT ) != 0;
+		if ( d.kind == 0 ) {
+			DrawChunk( d.blob, *(const Chunk *)d.item, bright );
+		} else if ( d.kind == 1 ) {
+			DrawSkinChunk( d.blob, *(const SkinChunk *)d.item, d.entity, bright );
+		} else {
+			DrawSurface( (const srfTriangles_t *)d.item, d.entity, bright );
+		}
+	}
+}
+
+// ------------------------------------------------------------------ portals
+
+struct Rect { float x0, y0, x1, y1; };
+
+const int MAX_AREAS = 512;
+byte	areaVisible[MAX_AREAS];
+int		portalSteps;
+
+void FloodArea( idRenderWorldLocal *world, int areaNum, const Rect &rect, const int *stack, int depth ) {
+	areaVisible[areaNum] = 1;
+	if ( depth >= 32 ) {
+		return;
+	}
+	int path[33];
+	memcpy( path, stack, depth * sizeof( int ) );
+	path[depth] = areaNum;
+	for ( const portal_t *p = world->portalAreas[areaNum].portals; p; p = p->next ) {
+		if ( ( p->doublePortal->blockingBits & PS_BLOCK_VIEW ) || p->intoArea >= MAX_AREAS || ++portalSteps > 4000 ) {
+			continue;
+		}
+		const float dist = p->plane.Distance( view.origin );
+		if ( dist < -0.1f ) {
+			continue;		// seen from behind
+		}
+		bool loop = false;
+		for ( int i = 0; i <= depth && !loop; i++ ) {
+			loop = path[i] == p->intoArea;
+		}
+		if ( loop ) {
+			continue;
+		}
+		Rect r = rect;
+		if ( dist > 1.0f ) {
+			// outline of the part in front of the viewer
+			Rect box = { 1e10f, 1e10f, -1e10f, -1e10f };
+			const int n = p->w->GetNumPoints();
+			idVec3 prev;
+			for ( int i = 0; i <= n; i++ ) {
+				const idVec3 d = ( *p->w )[i % n].ToVec3() - view.origin;
+				const idVec3 c( d * view.axis[0], d * view.axis[1], d * view.axis[2] );
+				idVec3 pts[2];
+				int num = 0;
+				if ( i && ( prev.x < 0.5f ) != ( c.x < 0.5f ) ) {
+					pts[num++] = prev + ( c - prev ) * ( ( 0.5f - prev.x ) / ( c.x - prev.x ) );
+				}
+				if ( c.x >= 0.5f ) {
+					pts[num++] = c;
+				}
+				for ( int k = 0; k < num; k++ ) {
+					const float x = 320.0f - view.sx * pts[k].y / pts[k].x, y = 240.0f - view.sy * pts[k].z / pts[k].x;
+					box.x0 = Min( box.x0, x );
+					box.x1 = Max( box.x1, x );
+					box.y0 = Min( box.y0, y );
+					box.y1 = Max( box.y1, y );
+				}
+				prev = c;
+			}
+			r.x0 = Max( r.x0, box.x0 - 1.0f );
+			r.y0 = Max( r.y0, box.y0 - 1.0f );
+			r.x1 = Min( r.x1, box.x1 + 1.0f );
+			r.y1 = Min( r.y1, box.y1 + 1.0f );
+			if ( r.x0 >= r.x1 || r.y0 >= r.y1 ) {
+				continue;
+			}
+		}
+		FloodArea( world, p->intoArea, r, path, depth + 1 );
+	}
+}
+
+// -------------------------------------------------------------------- setup
+
+bool LoadMaterials( void ) {
+	char magic[4];
+	if ( materials ) {
+		return true;
+	}
+	idFile *f = fileSystem->OpenFileRead( "dcworld/materials.dct" );
+	if ( !f ) {
+		return false;
+	}
+	bool ok = f->Read( magic, 4 ) == 4 && !memcmp( magic, "DCM1", 4 ) && f->Read( &numMaterials, 4 ) == 4 && numMaterials > 0 && numMaterials < 32768;
+	if ( ok ) {
+		materials = (Material *)Mem_Alloc( numMaterials * sizeof( Material ) );
+		ok = f->Read( materials, numMaterials * sizeof( Material ) ) == numMaterials * (int)sizeof( Material );
+	}
+	fileSystem->CloseFile( f );
+	if ( !ok ) {
+		common->Warning( "dcworld/materials.dct is damaged" );
+		Mem_Free( materials );
+		materials = NULL;
+		numMaterials = 0;
+		return false;
+	}
+	for ( int i = 0; i < 256; i++ ) {
+		gammaTable[i] = (byte)( idMath::Pow( i / 255.0f, 1.0f / 1.25f ) * 255.0f + 0.5f );
+	}
+	textureFile = fileSystem->OpenFileRead( "dcworld/textures.dcp" );
+	OpenContainer( modelFile, "dcworld/models.dcw" );
+	return true;
+}
+
+void SetupView( const renderView_t &rv ) {
+	view.origin = rv.vieworg;
+	view.axis = rv.viewaxis;
+	view.sx = 320.0f / idMath::Tan( DEG2RAD( rv.fov_x * 0.5f ) );
+	view.sy = 240.0f / idMath::Tan( DEG2RAD( rv.fov_y * 0.5f ) );
+	const idVec3 &f = view.axis[0], &l = view.axis[1], &u = view.axis[2];
+	idVec3 n[4] = { f * 320.0f + l * view.sx, f * 320.0f - l * view.sx, f * 240.0f + u * view.sy, f * 240.0f - u * view.sy };
+	for ( int i = 0; i < 4; i++ ) {
+		n[i].Normalize();
+		view.planes[i].SetNormal( n[i] );
+		view.planes[i].FitThroughPoint( view.origin );
+	}
+}
+
+}	// namespace
+
+void DC_WorldInit() {
+	if ( DC_InitPVR() >= 0 ) {
+		dc_videoStore = StoreVideo;
+		dc_videoFree = pvr_mem_free;
+	}
+}
+
+bool DC_WorldActive() {
+	const renderView_t *rv = gameRenderWorld ? DC_PlayerView() : NULL;
+	if ( !rv ) {
+		return false;
+	}
+	idRenderWorldLocal *world = static_cast<idRenderWorldLocal *>( gameRenderWorld );
+	if ( mapName != world->mapName ) {
+		mapName = world->mapName;
+		idStr name = mapName;
+		// segments of a map show the same world
+		const int segment = name.Find( "_seg" );
+		if ( segment >= 0 ) {
+			name.CapLength( segment );
+		}
+		name.SetFileExtension( "dcw" );
+		materialOfDecl.Clear();
+		if ( !LoadMaterials() || !OpenContainer( mapFile, name ) ) {
+			common->Printf( "[DC] no converted geometry for %s\n", mapName.c_str() );
+		}
+		firstFrame = frame + 1;
+	}
+	return mapFile.num > 0;
+}
+
+void DC_WorldRelease() {
+	for ( int i = 0; i < MAX_BLOBS; i++ ) {
+		if ( blobs[i].mem ) {
+			pvr_mem_free( blobs[i].mem );
+		}
+	}
+	for ( int i = 0; i < MAX_TEXTURES; i++ ) {
+		if ( textures[i].mem ) {
+			pvr_mem_free( textures[i].mem );
+		}
+	}
+	memset( blobs, 0, sizeof( blobs ) );
+	memset( textures, 0, sizeof( textures ) );
+}
+
+void DC_WorldFrame() {
+	const renderView_t *rv = DC_PlayerView();
+	idRenderWorldLocal *world = static_cast<idRenderWorldLocal *>( gameRenderWorld );
+	const int start = Sys_Milliseconds();
+
+	frame++;
+	loadBudget = frame <= firstFrame ? 0x7fffffff : LOAD_PER_FRAME;
+	missing = false;
+	statTris = 0;
+	numDeferred[0] = numDeferred[1] = 0;
+	lightsOf = NULL;
+	SetupView( *rv );
+
+	const int numAreas = Min( world->numPortalAreas, MAX_AREAS );
+	memset( areaVisible, 0, sizeof( areaVisible ) );
+	portalSteps = 0;
+	const int viewArea = world->PointInArea( view.origin );
+	if ( viewArea >= 0 && viewArea < numAreas ) {
+		const Rect full = { 0.0f, 0.0f, 640.0f, 480.0f };
+		FloodArea( world, viewArea, full, NULL, 0 );
+	} else {
+		memset( areaVisible, 1, numAreas );		// outside of the map, like the PC version
+	}
+
+	pvr_wait_ready();
+	pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
+	pvr_scene_begin();
+	pvr_list_begin( PVR_LIST_OP_POLY );
+	int seen = 0, ents = 0;
+	SetEntityMatrix( NULL );
+	for ( int i = 0; i < numAreas; i++ ) {
+		if ( areaVisible[i] ) {
+			char name[16];
+			seen++;
+			idStr::snPrintf( name, sizeof( name ), "_area%d", i );
+			const byte *blob = Blob( mapFile, HashName( name ) );
+			if ( blob ) {
+				DrawBlob( blob, NULL );
+			}
+		}
+	}
+	// a stamp of its own per entity, SetupLights counts viewCount up
+	const int stamp = -frame;
+	for ( int i = 0; i < numAreas; i++ ) {
+		if ( !areaVisible[i] ) {
+			continue;
+		}
+		const portalArea_t &area = world->portalAreas[i];
+		for ( const areaReference_t *ref = area.entityRefs.areaNext; ref != &area.entityRefs; ref = ref->areaNext ) {
+			idRenderEntityLocal *e = ref->entity;
+			if ( e->visibleCount != stamp ) {
+				e->visibleCount = stamp;
+				ents++;
+				DrawEntity( e, rv->viewID );
+			}
+		}
+	}
+	pvr_list_finish();
+	if ( numDeferred[1] ) {
+		pvr_list_begin( PVR_LIST_TR_POLY );
+		DrawDeferred( 1, PVR_LIST_TR_POLY );
+		pvr_list_finish();
+	}
+	if ( numDeferred[0] ) {
+		pvr_list_begin( PVR_LIST_PT_POLY );
+		DrawDeferred( 0, PVR_LIST_PT_POLY );
+		pvr_list_finish();
+	}
+	pvr_scene_finish();
+
+	if ( frame == firstFrame || frame % 300 == 0 ) {
+		common->Printf( "[DC] world frame %d: area %d, %d areas, %d entities, %d triangles, %d ms, %lu VRAM bytes free%s\n",
+			frame, viewArea, seen, ents, statTris, Sys_Milliseconds() - start, (unsigned long)pvr_mem_available(), missing ? ", incomplete" : "" );
+	}
+}

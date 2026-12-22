@@ -314,7 +314,14 @@ polyhedron PolyhedronFromBounds( const idBounds & b )
 
 polyhedron make_sv(const polyhedron & oc, idVec4 light)
 {
+#ifdef ID_DREAMCAST_PORT
+	static polyhedron *lut;		// 64 KB, only for shadow volumes
+	if ( !lut ) {
+		lut = new polyhedron[64];
+	}
+#else
 	static polyhedron lut[64];
+#endif
 	int index = 0;
 
 	for(unsigned int i = 0; i < 6; i++) {

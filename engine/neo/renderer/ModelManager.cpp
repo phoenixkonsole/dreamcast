@@ -60,6 +60,10 @@ public:
 
 	virtual	void			PrintMemInfo( MemInfo_t *mi );
 
+#ifdef ID_DREAMCAST_PORT
+	void					MoveAllGeometry( void );
+#endif
+
 private:
 	idList<idRenderModel*>	models;
 	idHashIndex				hash;
@@ -645,3 +649,15 @@ void idRenderModelManagerLocal::PrintMemInfo( MemInfo_t *mi ) {
 	f->Printf( "\nTotal model bytes allocated: %s\n", idStr::FormatNumber( totalMem ).c_str() );
 	fileSystem->CloseFile( f );
 }
+
+#ifdef ID_DREAMCAST_PORT
+void idRenderModelManagerLocal::MoveAllGeometry( void ) {
+	for ( int i = 0; i < models.Num(); i++ ) {
+		R_DC_MoveGeometry( models[i] );
+	}
+}
+
+void R_DC_MoveAllGeometry( void ) {
+	localModelManager.MoveAllGeometry();
+}
+#endif

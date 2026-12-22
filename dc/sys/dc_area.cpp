@@ -621,11 +621,15 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
 
 // Reserve modifier bins only on the target calibration disc.
 int DC_InitPVR() {
+    static bool started=false;
+    if (started) return 0;
+    started=true;
     FILE *test=fopen("/cd/target.flag","rb");
     modifierBins=false;
-    if (!test) return pvr_init_defaults();
-    fclose(test);
     pvr_init_params_t params=pvr_default_params;
+    params.opb_sizes[PVR_LIST_PT_POLY]=PVR_BINSIZE_16;  // grates of the maps
+    if (!test) return pvr_init(&params);
+    fclose(test);
     params.opb_sizes[PVR_LIST_OP_MOD]=PVR_BINSIZE_16;
     int result=pvr_init(&params);
     if (!result) {

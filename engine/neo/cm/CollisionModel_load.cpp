@@ -3271,6 +3271,9 @@ cm_model_t *idCollisionModelManagerLocal::LoadRenderModel( const char *fileName 
 	}
 
 	renderModel = renderModelManager->FindModel( fileName );
+#ifdef ID_DREAMCAST_PORT
+	R_DC_NeedGeometry( renderModel );
+#endif
 
 	model = AllocModel();
 	model->name = fileName;

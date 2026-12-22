@@ -61,6 +61,9 @@ idMD5Anim::idMD5Anim() {
 	dcDataSize = 0;
 	dcData = NULL;
 	dcPrev = dcNext = NULL;
+	dcWinFrames = 0;
+	dcWinFirst[0] = dcWinFirst[1] = -1;
+	dcWinLast = 0;
 #endif
 }
 
@@ -489,10 +492,11 @@ count components of a frame from first on; on the Dreamcast decoded into tmp.
 const float *idMD5Anim::FrameComponents( int frame, int first, int count, float *tmp ) const {
 #ifdef ID_DREAMCAST_PORT
 	if ( dcDataSize ) {
+		// FrameWords reads frames of long animations, but keeps dcData
 		const byte *data = FrameData();
 		const float *compMin = ( const float * )( data + numFrames * 6 * sizeof( short ) + numJoints * sizeof( idJointQuat ) );
 		const float *compScale = compMin + numAnimatedComponents;
-		const unsigned short *q = ( const unsigned short * )( compScale + numAnimatedComponents ) + frame * numAnimatedComponents;
+		const unsigned short *q = FrameWords( frame );
 		if ( first + count > numAnimatedComponents ) {
 			count = numAnimatedComponents - first;
 		}

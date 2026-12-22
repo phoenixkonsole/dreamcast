@@ -1,0 +1,119 @@
+"""World geometry for the renderer: strips, splitting, containers."""
+import os
+import struct
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from d3dc import world  # noqa: E402
+from d3dc.materials import parse_materials  # noqa: E402
+
+
+def grid(n, step=16.0):
+    v = np.zeros((n * n, 8), np.float32)
+    for y in range(n):
+        for x in range(n):
+            v[y * n + x] = (x * step, y * step, 0, x / 4, y / 4, 0, 0, 1)
+    t = []
+    for y in range(n - 1):
+        for x in range(n - 1):
+            a, b, c, d = y * n + x, y * n + x + 1, (y + 1) * n + x, (y + 1) * n + x + 1
+            t += [(a, c, b), (b, c, d)]
+    return v, np.array(t, np.int32)
+
+
+def rolled(t):
+    k = t.index(min(t))
+    return tuple(t[k:] + t[:k])
+
+
+def unstrip(s):
+    return [rolled([s[i - 1], s[i - 2], s[i]] if i & 1 else [s[i - 2], s[i - 1], s[i]]) for i in range(2, len(s))]
+
+
+def test_strips_keep_triangles_and_winding():
+    _, t = grid(9)
+    out = world.strips([tuple(int(i) for i in x) for x in t])
+    got = sorted(x for s in out for x in unstrip(s))
+    assert got == sorted(rolled([int(i) for i in x]) for x in t)
+    assert len(out) < len(t) / 3
+
+
+def test_split_edges_limits_length_without_changing_the_area():
+    v = np.array([(0, 0, 0, 0, 0, 0, 0, 1), (500, 0, 0, 1, 0, 0, 0, 1), (0, 300, 0, 0, 1, 0, 0, 1)], np.float32)
+    w, t = world.split_edges(v, np.array([0, 1, 2]))
+    p = w[t, :3]
+    for k in range(3):
+        assert np.linalg.norm(p[:, k] - p[:, (k + 1) % 3], axis=1).max() <= world.MAX_EDGE + 0.01
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    assert (n[:, 2] > 0).all()                               # winding kept
+    assert abs(n[:, 2].sum() / 2 - 75000) < 1
+
+
+def test_blob_round_trip():
+    v, t = grid(20)
+    v[:, 0] -= 1234.5
+    rgb = np.full((len(v), 3), 0.5)
+    data, st = world.blob([(7, v, t, rgb)])
+    num, = struct.unpack_from("<I", data)
+    assert num == st["chunks"] > 1 and st["tris"] == len(t) and len(data) % 32 == 0
+    tris = 0
+    seen = set()
+    for i in range(num):
+        *org, ex, ey, ez, mat, nv, sb, ofs, nt = struct.unpack_from("<3f3h3HII", data, 32 + 32 * i)
+        assert mat == 7 and nv <= world.MAX_VERTS and ofs % 16 == 0
+        for k in range(nv):
+            x, y, z, _, s, u, c = struct.unpack_from("<6hI", data, ofs + 16 * k)
+            assert 0 <= x <= ex and 0 <= y <= ey and c == 0x808080
+            seen.add((org[0] + x / 8, org[1] + y / 8))
+        strips = data[ofs + 16 * nv:ofs + 16 * nv + sb]
+        pos = 0
+        while pos < sb:
+            n = strips[pos]
+            assert max(strips[pos + 1:pos + 1 + n]) < nv
+            tris += n - 2
+            pos += 1 + n
+    assert tris == len(t)
+    assert seen == {(float(a), float(b)) for a, b in v[:, :2]}
+
+
+def test_container_is_sorted_and_aligned():
+    blobs = [(world.path_hash(n), n.encode() * 50) for n in ("_area0", "_area1", "func_door_1")]
+    data = world.pack(blobs)
+    assert data[:4] == b"DCW1"
+    table = [struct.unpack_from("<III", data, 8 + 12 * i) for i in range(3)]
+    assert table == sorted(table)
+    for h, ofs, size in table:
+        assert ofs % 2048 == 0 and data[ofs:ofs + size] == dict(blobs)[h]
+
+
+def test_passes():
+    text = """
+    a { diffusemap a.tga { blend add map a_glow.tga } }
+    b { twosided { blend diffusemap map b.tga alphatest 0.5 } }
+    c { translucent { maskcolor map makealpha(c.tga) } { blend gl_dst_alpha, gl_one cubemap env/x } }
+    d { { blend gl_zero, gl_one_minus_src_color map d.tga } }
+    """
+    m = {x.name: x for x in parse_materials(text)}
+    tex = {n: {"format": "RGB565"} for n in ("a.dt", "a_glow.dt", "b.dt", "prog/makealpha/c.dt", "d.dt")}
+    assert world.draw_passes(m["a"], tex) == (("a.dt", world.OPAQUE, 0), ("a_glow.dt", world.ADD, world.FULLBRIGHT))
+    assert world.draw_passes(m["b"], tex) == (("b.dt", world.PUNCH, world.TWOSIDED), None)
+    assert world.draw_passes(m["c"], tex)[0][1] == world.GLASS
+    assert world.draw_passes(m["d"], tex)[0][1] == world.DARKEN
+
+
+def test_light_falls_off_and_casts_shadows():
+    class Lib:
+        def get(self, name):
+            return None, None
+    light = world.Light({"origin": "0 0 100", "light_radius": "200 200 200", "_color": "1 1 1"}, Lib())
+    pts = np.array([(0, 0, 0), (100, 0, 0), (300, 0, 0)], np.float32)
+    up = np.tile(np.array([(0, 0, 1)], np.float32), (3, 1))
+    free = world.bake(pts, up, [light], None)
+    dark = world.AMBIENT ** (1 / world.GAMMA)
+    assert free[0, 0] > free[1, 0] > dark and abs(free[2, 0] - dark) < 1e-5
+    tri = np.array([[(-50, -50, 50), (50, -50, 50), (0, 80, 50)]], np.float32)
+    casters = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0], tri.min(1), tri.max(1)
+    shadow = world.bake(pts, up, [light], casters)
+    assert abs(shadow[0, 0] - dark) < 1e-5 and abs(shadow[1, 0] - free[1, 0]) < 1e-5
