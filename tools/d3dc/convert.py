@@ -189,6 +189,7 @@ def cmd_engine(a):
     from d3dc import engine_maps
     vfs = GameVFS(a.gamedir)
     total_in = total_out = 0
+    costs = None
     for e in vfs.files("maps/", ".proc"):
         name = os.path.splitext(e.name)[0]
         if a.map and not name.endswith("/" + a.map) and name != a.map:
@@ -219,14 +220,20 @@ def cmd_engine(a):
             proc = procmod.parse_proc(raw, keep_geometry=False)
             aas_raw = {f.name.rsplit(".", 1)[1]: vfs.read(f.name) for f in vfs.files(os.path.dirname(name) + "/", "")
                        if f.name.startswith(name + ".aas")}
-            segs, start, info = mapsegments.split(map_raw, cm_raw, proc, int(a.segment_mb * 1024 * 1024), aas_raw)
-            print(f"{name}: {len(segs)} Segmente bis {a.segment_mb} MB Kollision, Start in Segment {start} "
-                  f"({info['placeless']} Entities und {info['items_placeless']} Kollisionsteile ohne Area "
+            if costs is None:
+                from d3dc import entitydefs
+                costs = entitydefs.CostModel(vfs, entitydefs.load(vfs))
+            segs, start, info = mapsegments.split(map_raw, cm_raw, proc, int(a.segment_mb * 1024 * 1024), aas_raw,
+                                                  costs)
+            print(f"{name}: {len(segs)} Segmente bis {a.segment_mb} MB Kollision und Entities, Start in Segment {start} "
+                  f"(Entities ohne Area kosten in jedem Segment {mb(info['placeless_bytes'])}; "
+                  f"{info['placeless']} Entities und {info['items_placeless']} Kollisionsteile ohne Area "
                   f"in allen Segmenten; KI-Erreichbarkeiten {info['reachabilities']}, "
                   f"KI-Areas ohne Area {info['aas_placeless']})")
             outputs = [(f"{name}_seg{n}", sg) for n, sg in enumerate(segs)] + [(name, segs[start])]
             for n, sg in enumerate(segs):
-                print(f"  Segment {n}: {len(sg.areas):>3} Areas, {len(sg.entities):>4} Entities, "
+                print(f"  Segment {n}: {len(sg.areas):>3} Areas, {len(sg.entities):>4} Entities "
+                      f"(~{mb(sg.entity_bytes)}), "
                       f"Kollision {mb(sg.collision_bytes)} im Speicher, .map {mb(len(sg.map_data))}, "
                       f"{sg.reachabilities} KI-Erreichbarkeiten")
             for out_name, sg in outputs:
@@ -340,8 +347,9 @@ def main(argv=None):
     s.add_argument("gamedir")
     s.add_argument("overlay", help="Ausgabeordner, wird auf der Disc über das Spielverzeichnis gelegt")
     s.add_argument("--map", help="nur diese Karte, z. B. demo_mars_city1")
-    s.add_argument("--segment-mb", type=float, default=1.0,
-                   help="Karten in Segmente mit höchstens so viel Kollision (MB) teilen, 0 = nicht teilen")
+    s.add_argument("--segment-mb", type=float, default=2.0,
+                   help="Karten in Segmente teilen, die höchstens so viel Speicher (MB) für Kollision und "
+                        "Entities brauchen (geschätzt), 0 = nicht teilen")
     s.set_defaults(fn=cmd_engine)
     s = sub.add_parser("scripts", help="Skripte vorkompilieren (braucht make -C dc analysis)")
     s.add_argument("gamedir")

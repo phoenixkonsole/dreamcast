@@ -10,7 +10,10 @@ gets its own engine files:
 
 The cost of an area is the heap its collision takes on the Dreamcast: world
 polygons and brushes in it plus the inline models of the entities standing
-in it. Entities bound to another entity ("bind") follow their master.
+in it. With a cost model (entitydefs.CostModel) the estimated spawn heap of
+the entities standing in it counts as well; entities without a place are in
+every segment, so they reduce the budget. Entities bound to another entity
+("bind") follow their master.
 """
 from __future__ import annotations
 
@@ -30,6 +33,7 @@ class MapSegment:
     collision_bytes: int         # heap of the collision on the Dreamcast
     aas: dict = None             # file extension (aas48, ...) -> .dcb bytes
     reachabilities: int = 0
+    entity_bytes: int = 0        # estimated spawn heap (with a cost model)
 
 
 def _vec(s: bytes):
@@ -61,7 +65,31 @@ def _probe(proc, pts: np.ndarray) -> np.ndarray:
     return area
 
 
-def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None = None):
+def _portal_spot(proc, areas: set[int]) -> bytes | None:
+    """A point just inside the segment next to one of its portals, for
+    segments where no entity has a place of its own."""
+    for p in proc.portals:
+        if p.areas[0] not in areas and p.areas[1] not in areas:
+            continue
+        pts = np.asarray(p.points, np.float32)
+        if len(pts) < 3:
+            continue
+        c = pts.mean(0)
+        n = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+        ln = float(np.linalg.norm(n))
+        if ln == 0:
+            continue
+        n /= ln
+        steps = (16, -16, 8, -8, 4, -4, 32, -32, 64, -64)    # thin areas need short steps
+        cand = np.array([c + d * n for d in steps], np.float32)
+        for q, a in zip(cand, _probe(proc, cand)):
+            if int(a) in areas:
+                return ("%g %g %g" % tuple(float(x) for x in q)).encode()
+    return None
+
+
+def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None = None,
+          costs=None):
     """Returns (segments, start_index, info). aas_raw: extension -> AAS text;
     each segment keeps only the reachabilities between its areas (AAS areas
     without a portal area count as inside every segment)."""
@@ -133,7 +161,32 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         a = int(ent_area[i])
         if a >= 0:
             cost[a] = cost.get(a, 0) + collision.runtime_bytes(collision.CollisionFile(crc, [models[name]]))
-    segs = segmod.plan(proc, cost, budget)
+    ent_cost = np.zeros(len(ents), np.int64)
+    ent_meshes: list[list[str]] = [[] for _ in ents]
+    placeless_cost = 0
+    if costs is not None:
+        seen_placeless = set()
+        for i, d in enumerate(kv):
+            c, ms = costs.entity({k.decode("latin-1"): v.decode("latin-1") for k, v in d.items()})
+            ent_cost[i] = c
+            ent_meshes[i] = ms
+            a = int(ent_area[i])
+            if a >= 0:
+                # a mesh counts once per area; segments of several areas
+                # may count it twice, which errs on the safe side
+                cost[a] = cost.get(a, 0) + c
+            else:
+                placeless_cost += c
+                seen_placeless.update(ms)
+        area_meshes: dict[int, set] = {}
+        for i, ms in enumerate(ent_meshes):
+            a = int(ent_area[i])
+            if a >= 0:
+                area_meshes.setdefault(a, set()).update(m for m in ms if m not in seen_placeless)
+        for a, ms in area_meshes.items():
+            cost[a] = cost.get(a, 0) + sum(costs.mesh(m) for m in ms)
+        placeless_cost += sum(costs.mesh(m) for m in seen_placeless)
+    segs = segmod.plan(proc, cost, max(budget - placeless_cost, budget // 4))
 
     start = 0
     st = collision.player_start(map_raw)
@@ -174,9 +227,10 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
                         break
                     if spot is None:
                         spot = i
-            if spot is not None:
+            origin = kv[spot][b"origin"] if spot is not None else _portal_spot(proc, areas)
+            if origin is not None:
                 seg_ents.append([(b"classname", b"info_player_start"), (b"name", b"dc_segment_start"),
-                                 (b"origin", kv[spot][b"origin"])])
+                                 (b"origin", origin)])
         seg_aas = {}
         nreach = 0
         for ext, (af, aarea) in aas_files.items():
@@ -184,11 +238,15 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
             sub_aas = aasmod.keep_reach(af, keep_area)
             nreach += aasmod.num_reach(sub_aas)
             seg_aas[ext] = aasmod.write_dcb(sub_aas)
+        ebytes = 0
+        if costs is not None:
+            ebytes = int(ent_cost[keep].sum()) + sum(costs.mesh(m) for m in {m for i in keep for m in ent_meshes[i]})
         out.append(MapSegment(sorted(areas), keep,
                               engine_maps.write_map(header, seg_ents, crc),
-                              collision.write_dcm(cfs), collision.runtime_bytes(cfs), seg_aas, nreach))
+                              collision.write_dcm(cfs), collision.runtime_bytes(cfs), seg_aas, nreach, ebytes))
     info = {"entities": len(ents), "placeless": int((ent_area < 0).sum()),
             "reachabilities": {e: aasmod.num_reach(a) for e, (a, _) in aas_files.items()},
             "aas_placeless": {e: int((ar < 0).sum()) for e, (_, ar) in aas_files.items()},
-            "items_placeless": int((item_area < 0).sum()), "items": len(item_area)}
+            "items_placeless": int((item_area < 0).sum()), "items": len(item_area),
+            "placeless_bytes": int(placeless_cost)}
     return out, start, info
