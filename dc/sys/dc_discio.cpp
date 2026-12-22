@@ -106,10 +106,26 @@ Block *getBlock(DiscFile *f, long pos, size_t wanted) {
     if (want <= 0 || lseek(f->fd, start, SEEK_SET) != start) return nullptr;
     victim->file = 0;
     int got = 0;
-    while (got < want) {
-        const ssize_t n = read(f->fd, victim->data + got, want - got);
+    // KOS reads 32 byte aligned buffers through a CD stream and fetches a
+    // rest of less than 32 bytes with a 32 byte stream request, which in
+    // Flycast never completes when the stream has exactly 32 bytes left
+    // (a 2036 byte file hung). So read the multiple of 32 first, then move
+    // the position away and back, which ends the stream, and the rest comes
+    // from KOS' sector cache.
+    const long body = want & ~31L;
+    while (got < body) {
+        const ssize_t n = read(f->fd, victim->data + got, body - got);
         if (n <= 0) break;
         got += n;
+    }
+    if (got == body && want > body) {
+        lseek(f->fd, start + got + 1, SEEK_SET);
+        lseek(f->fd, start + got, SEEK_SET);
+        while (got < want) {
+            const ssize_t n = read(f->fd, victim->data + got, want - got);
+            if (n <= 0) break;
+            got += n;
+        }
     }
     if (got <= 0) return nullptr;
     stats.blockReads++;

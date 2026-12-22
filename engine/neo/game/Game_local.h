@@ -499,7 +499,11 @@ private:
 	idEventQueue			eventQueue;
 	idEventQueue			savedEventQueue;
 
+#ifdef ID_DREAMCAST_PORT
+	idStaticList<spawnSpot_t, 256> spawnSpots;	// multiplayer spawn points; Append drops the rest
+#else
 	idStaticList<spawnSpot_t, MAX_GENTITIES> spawnSpots;
+#endif
 	idStaticList<idEntity *, MAX_GENTITIES> initialSpots;
 	int						currentInitialSpot;
 

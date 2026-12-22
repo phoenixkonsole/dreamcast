@@ -52,6 +52,12 @@ class idEntity;
 
 //#define NEW_PUSH
 
+#ifdef ID_DREAMCAST_PORT
+#define MAX_PUSHED		512		// Dreamcast: 112 KB -> 14 KB of static memory
+#else
+#define MAX_PUSHED		MAX_GENTITIES
+#endif
+
 class idPush {
 public:
 					// Try to push other entities by moving the given entity.
@@ -80,7 +86,7 @@ private:
 	struct pushed_s {
 		idEntity *	ent;					// pushed entity
 		idAngles	deltaViewAngles;		// actor delta view angles
-	}				pushed[MAX_GENTITIES];	// pushed entities
+	}				pushed[MAX_PUSHED];	// pushed entities
 	int				numPushed;				// number of pushed entities
 
 	struct pushedGroup_s {
@@ -88,7 +94,7 @@ private:
 		float		fraction;
 		bool		groundContact;
 		bool		test;
-	}				pushedGroup[MAX_GENTITIES];
+	}				pushedGroup[MAX_PUSHED];
 	int				pushedGroupSize;
 
 private:

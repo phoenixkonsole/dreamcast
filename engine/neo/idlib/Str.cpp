@@ -433,7 +433,11 @@ idStr::FloatArrayToString
 */
 const char *idStr::FloatArrayToString( const float *array, const int length, const int precision ) {
 	static int index = 0;
+#ifdef ID_DREAMCAST_PORT
+	static char str[4][2048];	// in case called by nested functions; Dreamcast: 56 KB less
+#else
 	static char str[4][16384];	// in case called by nested functions
+#endif
 	int i, n;
 	char format[16], *s;
 
@@ -1612,14 +1616,22 @@ NOTE: not thread safe
 char *va( const char *fmt, ... ) {
 	va_list argptr;
 	static int index = 0;
+#ifdef ID_DREAMCAST_PORT
+	static char string[4][4096];	// in case called by nested functions; Dreamcast: 48 KB less
+#else
 	static char string[4][16384];	// in case called by nested functions
+#endif
 	char *buf;
 
 	buf = string[index];
 	index = (index + 1) & 3;
 
 	va_start( argptr, fmt );
+#ifdef ID_DREAMCAST_PORT
+	idStr::vsnPrintf( buf, sizeof( string[0] ), fmt, argptr );	// smaller buffers: bounded
+#else
 	vsprintf( buf, fmt, argptr );
+#endif
 	va_end( argptr );
 
 	return buf;

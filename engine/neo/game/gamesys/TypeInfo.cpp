@@ -195,7 +195,11 @@ idTypeInfoTools::OutputString
 */
 const char *idTypeInfoTools::OutputString( const char *string ) {
 	static int index = 0;
+#ifdef ID_DREAMCAST_PORT
+	static char buffers[4][1024];	// Dreamcast: debug output only
+#else
 	static char buffers[4][16384];
+#endif
 	char *out;
 	int i, c;
 

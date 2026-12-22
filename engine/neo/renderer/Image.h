@@ -248,7 +248,13 @@ public:
 	idImage				*partialImage;			// shrunken, space-saving version
 	bool				isPartialImage;			// true if this is pointed to by another image
 	bool				backgroundLoadInProgress;	// true if another thread is reading the complete d3t file
+#ifdef ID_DREAMCAST_PORT
+	backgroundDownload_t	*bgl;				// Dreamcast: only while a load runs (1.1 KB per image)
+#define BGL					( *bgl )
+#else
 	backgroundDownload_t	bgl;
+#define BGL					bgl
+#endif
 	idImage *			bglNext;				// linked from tr.backgroundImageLoads
 
 	// parameters that define this image
@@ -289,8 +295,12 @@ ID_INLINE idImage::idImage() {
 	frameUsed = 0;
 	classification = 0;
 	backgroundLoadInProgress = false;
+#ifdef ID_DREAMCAST_PORT
+	bgl = NULL;
+#else
 	bgl.opcode = DLTYPE_FILE;
 	bgl.f = NULL;
+#endif
 	bglNext = NULL;
 	imgName[0] = '\0';
 	generatorFunction = NULL;

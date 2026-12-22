@@ -3344,6 +3344,15 @@ void idGameLocal::SpawnMapEntities( void ) {
 		args = mapEnt->epairs;
 
 		if ( !InhibitEntitySpawn( args ) ) {
+#ifdef ID_DREAMCAST_PORT
+			// progress on the serial console: where a map load stops
+			if ( developer.GetBool() || ( i % 50 ) == 0 ) {
+				Printf( "[DC] spawn %d/%d %s (%s)\n", i, numEntities, args.GetString( "name" ), args.GetString( "classname" ) );
+				if ( ( i % 50 ) == 0 ) {
+					DC_HeapStats( "map: spawning" );
+				}
+			}
+#endif
 			// precache any media specified in the map entity
 			CacheDictionaryMedia( &args );
 

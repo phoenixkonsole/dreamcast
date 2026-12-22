@@ -41,7 +41,11 @@ If you have questions concerning this license or the applicable additional terms
 
 // MAX_CHALLENGES is made large to prevent a denial of service attack that could cycle
 // all of them out before legitimate users connected
+#ifdef ID_DREAMCAST_PORT
+const int MAX_CHALLENGES				= 16;		// Dreamcast: no network server (90 KB)
+#else
 const int MAX_CHALLENGES				= 1024;
+#endif
 
 // if we don't hear from authorize server, assume it is down
 const int AUTHORIZE_TIMEOUT				= 5000;
