@@ -12,7 +12,8 @@ und sie läuft mit den **Originaldaten**: Vollversion oder Demo.
 > werden. Fertige Disc-Images mit Spieldaten verteilt dieses Projekt daher nie.
 
 **Status:** Frühe Entwicklung, erstes PowerVR2-Menü in Flycast. Noch nicht
-spielbar. Siehe [docs/ROADMAP.md](docs/ROADMAP.md).
+spielbar. Siehe [docs/ROADMAP.md](docs/ROADMAP.md) und die offenen Punkte in
+[docs/TODO.md](docs/TODO.md).
 
 ## Hauptmenü auf der Dreamcast
 
@@ -100,7 +101,7 @@ an PowerVR2 gesendet. Bei Erreichen der Grenze können Flächen fehlen.
 |---|---|
 | `engine/` | id-Tech-4-Engine (dhewm3, GPLv3), wird für den SH-4 angepasst |
 | `tools/d3dc/` | PC-Konverter: Originaldaten → Dreamcast-Daten |
-| `docs/` | [Architektur](docs/ARCHITEKTUR.md) und [Roadmap](docs/ROADMAP.md) |
+| `docs/` | [Architektur](docs/ARCHITEKTUR.md), [Roadmap](docs/ROADMAP.md) und [TODO](docs/TODO.md) |
 | `dc/` | Dreamcast-Build (KallistiOS): `source $KOS_BASE/environ.sh && make -C dc` |
 | `scripts/` | Toolchain-Einrichtung |
 
@@ -131,8 +132,10 @@ FLYCAST=/pfad/zu/flycast scripts/test-flycast.sh
 ```
 
 Der Test startet ohne Disc und prüft, ob die Engine nach der Systeminitialisierung
-die fehlende Datei `default.cfg` meldet. Das Zeitlimit beträgt standardmäßig
-30 Sekunden und lässt sich mit `FLYCAST_TIMEOUT` anpassen.
+die fehlende Datei `default.cfg` meldet. Das Skript beendet Flycast, sobald
+das Log Erfolg oder einen Fehler zeigt, und lädt mit `FastGDRomLoad`.
+Dauer: ohne Disc 2 s, Demo-Menü ~60 s, Karte ~55 s. `FLYCAST_TIMEOUT`
+begrenzt nur hängende Läufe (Standard 30 s, mit Disc 120 s).
 
 Für den Sitzungstest muss ein lokales, bootfähiges Disc-Image den aktuellen
 SH-4-Build als `1ST_READ.BIN` und die eigene `demo/demo00.pk4` enthalten.
@@ -141,7 +144,6 @@ Ein früher erstelltes Image wird durch `make` nicht aktualisiert.
 (braucht `genisoimage` und `makeip` aus KOS). Das Image enthält die
 Demo-Daten und darf laut Demo-Lizenz nicht weitergegeben werden. `out/`
 ist deshalb von git ausgeschlossen.
-Das Zeitlimit für diesen Test beträgt standardmäßig 180 Sekunden.
 
 ```sh
 make -C dc flycast

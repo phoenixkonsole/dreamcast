@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # Linux, Flycast standalone. Exercise ELF startup or a local demo disc with HLE BIOS.
+#
+# Flycast is stopped as soon as the log shows the final marker of the test
+# or an error, so a test takes only as long as the engine needs.
+# FLYCAST_TIMEOUT is just the upper limit for a hanging run.
 set -eu
 cd "$(dirname "$0")/.."
 demo=false
 map=false
 seconds=30
+done_re='Couldn.t load default.cfg'
+fail_re='Out of memory|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc'
 if [[ ${1:-} == --demo || ${1:-} == --map ]]; then
     demo=true
     [[ $1 == --map ]] && map=true
-    seconds=180
-    $map && seconds=900
+    seconds=120
+    done_re='\[DC\] 300 frames returned'
+    $map && done_re='\[DC\] map: 10 game frames run'
     shift
     : "${1:?Supply the path to your local demo disc image}"
 fi
@@ -25,15 +32,31 @@ trap 'rm -rf -- "$tmp"' EXIT
 export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_RUNTIME_DIR=$tmp
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
-rc=0
-timeout -k 3 "${FLYCAST_TIMEOUT:-$seconds}" "$runner" \
-    -config config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,audio:backend=null \
-    "$(realpath "$image")" >"$log" 2>&1 || rc=$?
+# FastGDRomLoad skips the emulated seek and read times of the GD-ROM
+start=$SECONDS
+"$runner" \
+    -config config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes,audio:backend=null \
+    "$(realpath "$image")" >"$log" 2>&1 &
+pid=$!
+limit=$(( SECONDS + ${FLYCAST_TIMEOUT:-$seconds} ))
+outcome=timeout
+while kill -0 "$pid" 2>/dev/null; do
+    if grep -qE "$done_re" "$log" 2>/dev/null; then outcome=done; break; fi
+    if grep -qE "$fail_re" "$log" 2>/dev/null; then outcome=failed; break; fi
+    (( SECONDS >= limit )) && break
+    sleep 0.5
+done
+if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    sleep 1
+    kill -9 "$pid" 2>/dev/null || true
+else
+    [[ $outcome == timeout ]] && outcome=exited
+fi
+wait "$pid" 2>/dev/null || true
 tail -n 25 "$log"
-case "$rc" in
-    0|124) ;;
-    *) echo "Flycast exited with status $rc" >&2; exit 1 ;;
-esac
+echo "Flycast stopped after $(( SECONDS - start )) s ($outcome)"
+[[ $outcome == exited ]] && { echo "Flycast exited before the test finished" >&2; exit 1; }
 if [[ $map == true ]]; then
     # disc made with scripts/make-test-disc.sh --map NAME
     grep -E "^\[DC\] map: |^in use bytes|msec to load|Sys_Error|Out of memory" "$log" || true

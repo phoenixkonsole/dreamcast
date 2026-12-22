@@ -1,0 +1,70 @@
+# TODO
+
+Offene Arbeiten am Port, nach Priorität. Stand: Dezember 2026.
+Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
+[ARCHITEKTUR.md](ARCHITEKTUR.md) und [PERFORMANCE.md](PERFORMANCE.md).
+
+🔴 hoch · 🟠 mittel · 🟢 niedrig
+
+## Optimierungen
+
+| Optimierung | Potenzial | Priorität | Stand |
+|---|---|---|---|
+| Offline berechnete Beleuchtung | Hoch | 🔴 | Prototyp: Vertex-Licht in den Testräumen (DCA3). Fehlt: Lichter der echten Karten backen, Normal-Maps einbeziehen, animierte Lichter als Ebenen |
+| Sichtbarkeitsberechnung mittels PVS | Hoch | 🔴 | Prototyp: Raumsichtbarkeit (DCP3) im Viewer. Fehlt: PVS aus dem `.proc`-Portalgraphen echter Karten, Nutzung auch für KI und Entity-Updates |
+| LOD für Modelle und Geometrie | Hoch | 🔴 | Prototyp: Geometrie-LOD für rechteckige Flächen und Textur-LOD für Portalräume. Fehlt: LOD für MD5-/LWO-Modelle, Übergänge ohne Springen |
+| Komprimierte Skelettanimationen | Hoch | 🔴 | Prototyp: adaptive, zeitversetzte Posenraten. Fehlt: quantisiertes MD5-Animationsformat. Demo-Karte 1 lädt 18,6 MB Animationen, Ziel unter 2 MB pro Segment |
+| ADPCM-Audio über AICA | Hoch | 🔴 | Nicht begonnen (`wav2adpcm` ist gebaut). Konverter für Sounds, AICA-Backend für `idSoundSystem`, Streaming für Sprache und Musik |
+| Speicherpools gegen Fragmentierung | Mittel | 🟠 | Teilweise: blockweise Skriptanweisungen, newlib-malloc statt idHeap. Fehlt: Pool pro Segment, der beim Segmentwechsel komplett freigegeben wird |
+| DMA-Streaming vom GD-ROM | Mittel | 🟠 | Teilweise: KOS-Lesethread mit Vorhersage für VQ-Panels. Fehlt: DMA-Lesen direkt in Zielpuffer, Segmentdaten im Hintergrund |
+| Dynamische Renderauflösung | Mittel | 🟠 | Nicht begonnen. PVR-Ausgabe kleiner rendern und skalieren, wenn die Bildzeit über 33 ms steigt |
+| SH-4-Assembler für kritische Routinen | Mittel | 🟠 | Teilweise: KOS-Intrinsics (`mat_trans`, `fipr`) in Kamera und Skinning. Fehlt: Store-Queue-Übergabe an den TA, Skinning- und Clipping-Schleifen in Assembler |
+
+## Speicher (Blocker für die erste Karte)
+
+Nach dem Start sind 8,7 MB Heap belegt, frei sind nur ~0,7 MB.
+Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
+
+- 🔴 Grundbedarf nach dem Start senken (8,7 MB, Ziel ≤ 6 MB)
+  - Decl-Verwaltung (3,4 MB): Namen und Kopfdaten kompakter, Entity-Defs bei Bedarf
+  - Skript-VM (3 MB): Skripte im Konverter vorkompilieren, Compiler-Daten entfallen
+- 🔴 Kompaktes Kollisionsformat (`.cm` 6,8 MB → ≤ 2 MB pro Segment) und Engine-Loader
+- 🔴 Segmente begrenzen auch Entities, Animationen und Modelle
+- 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
+- 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
+- 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker
+- 🟠 AAS als Binärformat (1,7 MB Text)
+- 🟢 ~8 % der Kollisionsteile ohne Area der nächsten Area zuordnen
+
+## Ladezeit
+
+Gemessen in Flycast (SH-4 in Echtzeit) bis zum Menü: 56 s.
+
+- 🔴 Skripte vorkompilieren (Kompilieren dauert 21 s)
+- 🟠 Disc-Index statt pk4-Verzeichnis (Einlesen der 11.152 Einträge dauert 9 s)
+- 🟠 Menütexturen schneller laden (9 s)
+
+## Grafik
+
+- 🔴 Konverter: `.proc` → Weltgeometrie pro Area für echte Karten (bisher Testräume)
+- 🔴 Freie Kamera durch die erste Demo-Karte
+- 🟠 Taschenlampe: Projektionstextur mit PVR-Bumpmapping
+- 🟠 Modifier-Volume-Schatten für Figuren der echten Karten
+- 🟢 Videotexturen (RoQ) im Level, derzeit stillgelegt
+
+## Spiel
+
+- 🔴 Spiellogik mit 30 Hz, Gegner-KI, Waffen auf echten Karten
+- 🔴 MD5-Modelle konvertieren, CPU-Skinning für echte Figuren
+- 🟠 Interaktive Konsole und Eingabe (Controller, Maus, Tastatur)
+- 🟠 Interaktive GUI-Flächen und PDA
+- 🟠 Speicherstände (VMU-Checkpoints, SD)
+
+## Werkzeuge und Tests
+
+- 🟠 Kartentest erst grün, wenn eine Karte in den Speicher passt (`test-flycast.sh --map`)
+- 🟢 Disc-Image für echte Hardware (CDI für CD-R, GDI für GDEMU/MODE)
+- 🟢 Alle Karten der Vollversion segmentieren und testen
+
+Testdauer in Flycast: ohne Disc 2 s, Demo-Menü ~60 s, Karte ~55 s.
+Das Skript beendet Flycast, sobald Erfolg oder Fehler im Log steht.
