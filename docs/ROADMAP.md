@@ -49,6 +49,16 @@ Emulator (Flycast) prüfen lässt.
 - [x] Decls und Skripte der Demo laden (zunächst noch vom Text, RAM-Messung)
 - [x] Speicherbelegung der Sitzung in ARCHITEKTUR.md dokumentieren
 - [ ] Speicher für das erste Kartensegment freigeben
+  - [x] Kartentest in Flycast: `make-test-disc.sh --map … --overlay …`,
+    `test-flycast.sh --map`, Startdatei `dc_startup.cfg`
+  - [x] Analyse-Build (`make -C dc analysis`) für massif-Profile
+  - [x] Engine-Overlay im Konverter (`convert.py engine`): `.proc`-Skelett,
+    `.map` nur mit Entities. Render-Welt lädt in Flycast mit 0,4 MB.
+  - [x] Unnötige Lasten beim Levelstart entfernt (Bilder, Videos,
+    GUI-Vorladen, Silhouettenkanten): Spitze 89 → 69 MB
+  - [ ] Grundbedarf nach dem Start senken (8,7 MB, Ziel ≤ 6 MB)
+  - [ ] Kompaktes Kollisionsformat (`.cm` 6,8 MB → Segment ≤ 2 MB)
+  - [ ] Segmente begrenzen auch Entities, Animationen und Modelle
 
 ## M2 – Erste Bilder
 - [x] Testhalle und Frachtbucht mit Metalltextur, Vertex-Beleuchtung und manuellem Wechsel

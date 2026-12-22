@@ -3,10 +3,13 @@
 set -eu
 cd "$(dirname "$0")/.."
 demo=false
+map=false
 seconds=30
-if [[ ${1:-} == --demo ]]; then
+if [[ ${1:-} == --demo || ${1:-} == --map ]]; then
     demo=true
+    [[ $1 == --map ]] && map=true
     seconds=180
+    $map && seconds=900
     shift
     : "${1:?Supply the path to your local demo disc image}"
 fi
@@ -31,6 +34,17 @@ case "$rc" in
     0|124) ;;
     *) echo "Flycast exited with status $rc" >&2; exit 1 ;;
 esac
+if [[ $map == true ]]; then
+    # disc made with scripts/make-test-disc.sh --map NAME
+    grep -E "^\[DC\] map: |^in use bytes|msec to load|Sys_Error|Out of memory" "$log" || true
+    awk '
+        /Out of memory|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc/ { failed=1 }
+        /\[DC\] map: 10 game frames run/ { loaded=1 }
+        END { exit (failed || !loaded) }
+    ' "$log" || { echo "Map load failed or incomplete. See $log" >&2; exit 1; }
+    echo "Map loaded and ran 10 game frames."
+    exit 0
+fi
 if [[ $demo == true ]]; then
     awk '
         /Out of memory|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc/ { failed=1 }

@@ -151,6 +151,52 @@ noch keine Area. Sie sollen der nächstgelegenen Area zugeordnet werden.
 Die Schnitte müssen außerdem noch auf spielerisch sinnvolle Portale
 gelenkt werden (Türen statt offener Gänge).
 
+### Karte laden: Messung mit `demo_mars_city1`
+
+Gemessen mit dem Analyse-Build (`make -C dc analysis`, 32 Bit wie der SH-4,
+`valgrind --tool=massif`). Bis zum Engine-Start stimmt er mit Flycast
+überein (8,50 MB gegenüber 8,66 MB). Mit dem Engine-Overlay des Konverters
+(`.proc`-Skelett, `.map` nur mit Entities):
+
+| Stufe | Heap kumuliert |
+|---|---|
+| Engine gestartet | 8,5 MB |
+| Render-Welt (`.proc`-Skelett: Areas, Portale, BSP) | 9,0 MB |
+| `.map` (nur Entities) | 10,5 MB |
+| Kollision (`.cm`, Text) | 17,3 MB |
+| KI (`.aas48`) | 18,9 MB |
+| Entities gespawnt | 64,1 MB |
+| Medien, 10 Spielbilder | 72,6 MB |
+
+Spitze 69 MB (vorher 89 MB), aufgeteilt nach Verursacher:
+
+| Verursacher | MB | Weg |
+|---|---|---|
+| MD5-Animationen (`idMD5Anim::LoadAnim`) | 18,6 | quantisiertes Format, nur Animationen des Segments |
+| Kollision (Datei, BSP, Optimierung) | ~8,3 | kompaktes Binärformat pro Segment |
+| Statische Modelle und MD5-Meshes | ~6 | Engine-seitig nur Bounds/Gelenke, Geometrie im PVR-Pfad |
+| GUIs im Level | ~3,5 | erst mit den PVR-GUI-Flächen (M5) |
+| Bildbeschreibungen (`idImage`) | 2,4 | schlankere Einträge |
+| Rest (Entities, Skripte, Decls) | ~30 | Segment lädt nur seine Entities |
+
+Schon umgesetzt (nur im Dreamcast-Build):
+* Engine-Overlay: `.proc` 12,7 → 0,3 MB, `.map` 5,1 → 0,4 MB. Die
+  `.map` behält die Geometrie-Prüfsumme für `.cm`/`.aas` (`dc_geometryCRC`).
+* Bilder werden beim Levelstart nicht mehr in die CPU geladen. Der PVR-Pfad
+  bringt eigene VQ-Texturen mit.
+* Videotexturen im Level erzeugen keinen RoQ-Decoder mehr (je ~1 MB).
+* Das Vorladen der GUIs aus Entity-Definitionen entfällt. GUIs laden bei
+  der ersten Benutzung.
+* Silhouettenkanten und gespiegelte Vertices für Stencil-Schatten entfallen.
+  Schatten entstehen im PVR-Pfad als Modifier Volumes.
+* `newlib-malloc` statt idHeap (−150 KB Grundbedarf).
+
+Folgerung: Auf dem Dreamcast bleiben nach dem Start nur ~0,7 MB Heap frei
+(16 MB − 6,6 MB Image − 8,7 MB). Eine ganze Karte passt auch nach allen
+Formatverbesserungen nicht. Segmente müssen deshalb neben der Kollision
+auch **Entities und deren Medien** begrenzen, und der Grundbedarf
+(Decls 3,4 MB, Skript-VM 3 MB) muss weiter sinken.
+
 ## 5. Renderer: Doom-3-Optik auf PowerVR2
 
 Doom 3 rendert pro Licht: Tiefenpass, Stencil-Schatten, Interaktion

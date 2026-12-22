@@ -181,6 +181,32 @@ Die ältere Meldung `headless session` bezieht sich auf den Engine-Teil ohne
 OpenGL. Die separate PowerVR-Ausgabe startet danach. Der Test lädt keine
 Karte und prüft keinen Ton.
 
+### Karte laden
+
+Auf der Dreamcast gibt es keine Kommandozeile. Stattdessen führt die Engine
+nach dem Start `dc_startup.cfg` aus dem Spielverzeichnis aus.
+`make-test-disc.sh --map` schreibt sie, `--overlay` legt die
+Engine-Kartendateien des Konverters über die pk4:
+
+```sh
+python3 tools/d3dc/convert.py engine /pfad/zu/demo out/engine
+scripts/make-test-disc.sh --map game/demo_mars_city1 --overlay out/engine /pfad/zu/demo/demo00.pk4 out/test-map
+FLYCAST=... scripts/test-flycast.sh --map out/test-map/disc.gdi
+```
+
+Der Test gibt die Heap-Marken `[DC] map: …` aus. Noch reicht der Speicher
+nicht für eine ganze Karte, siehe [Architektur](docs/ARCHITEKTUR.md).
+
+### Analyse-Build für Speicherprofile
+
+`make -C dc analysis` baut dieselbe Engine mit denselben Einstellungen als
+32-Bit-Linux-Programm (braucht `g++-multilib`). Es dient nicht als Test,
+sondern für `valgrind --tool=massif`, das unter KOS fehlt:
+
+```sh
+valgrind --tool=massif build/analysis/doom3-analysis +set fs_basepath /pfad +set fs_game demo +map game/demo_mars_city1 +quit
+```
+
 Den Blockspeicher kann man unabhängig von KOS auf dem Host testen.
 
 ```sh

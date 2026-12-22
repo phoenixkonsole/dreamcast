@@ -764,6 +764,15 @@ bool idMapFile::Parse( const char *filename, bool ignoreRegion, bool osPath ) {
 
 	SetGeometryCRC();
 
+#ifdef ID_DREAMCAST_PORT
+	// the converter strips brushes and patches from the .map (tools/d3dc,
+	// engine_maps.py) and keeps the CRC of the original geometry, which the
+	// .cm and .aas files are checked against
+	if ( entities.Num() && entities[0]->epairs.FindKey( "dc_geometryCRC" ) ) {
+		geometryCRC = (unsigned int)strtoul( entities[0]->epairs.GetString( "dc_geometryCRC" ), NULL, 10 );
+	}
+#endif
+
 	// if the map has a worldspawn
 	if ( entities.Num() ) {
 

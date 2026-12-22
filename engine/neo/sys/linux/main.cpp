@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "framework/Licensee.h"
 #include "framework/FileSystem.h"
+#include "framework/CmdSystem.h"
 #include "sys/posix/posix_public.h"
 #include "sys/sys_local.h"
 
@@ -490,6 +491,9 @@ int main(int argc, char **argv) {
 	}
 
 #ifdef ID_DREAMCAST_PORT
+	// no command line on the Dreamcast: an optional dc_startup.cfg next to
+	// the game data takes its place (e.g. "map demo_mars_city1" for tests)
+	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec dc_startup.cfg\n" );
 	DC_HeapStats("engine initialized");
 	extern void DC_MenuFrame();
 	extern void DC_BenchBegin();

@@ -42,6 +42,10 @@ ENGINE_CSRC := \
 
 DC_SRC := $(wildcard sys/*.cpp)
 
+# host analysis build (make analysis): engine plus the portable platform files
+ANA_BUILD := ../build/analysis
+ANA_SRC   := sys/dc_sys.cpp sys/dc_threads.cpp sys/dc_net.cpp tests/host_analysis.cpp
+
 IDLIB_OBJ  := $(patsubst $(ENGINE)/%.cpp,$(BUILD)/%.o,$(IDLIB_SRC))
 ENGINE_OBJ := $(patsubst $(ENGINE)/%.cpp,$(BUILD)/%.o,$(ENGINE_SRC)) \
               $(patsubst $(ENGINE)/%.c,$(BUILD)/%.o,$(ENGINE_CSRC))
@@ -51,7 +55,7 @@ DC_OBJ     := $(patsubst %.cpp,$(BUILD)/dc/%.o,$(DC_SRC))
 
 D3_DEFS   := -DD3_IS_BIG_ENDIAN=0 -DID_DREAMCAST_PORT=1 -DIMGUI_DISABLE \
              -DD3_OSTYPE=\"dreamcast\" -DD3_ARCH=\"sh4\" -DD3_SIZEOFPTR=4 \
-             -DIOAPI_NO_64 -DUSE_FILE32API
+             -DIOAPI_NO_64 -DUSE_FILE32API -DUSE_LIBC_MALLOC=1
 D3_INC    := -I$(ENGINE) -I$(ENGINE)/game -Iinclude
 OPT       ?= -Os
 D3_FLAGS  := $(OPT) -MMD -MP -fno-strict-aliasing -Wno-deprecated-declarations $(D3_INC) $(D3_DEFS)
@@ -89,11 +93,39 @@ $(BUILD)/%.o: $(ENGINE)/%.c
 	@mkdir -p $(dir $@)
 	kos-cc -c $(D3_FLAGS) $< -o $@
 
+# ------------------------------------------------- host analysis build
+# 32-bit Linux build of the same engine for valgrind/massif, see
+# tests/host_analysis.cpp. Needs g++-multilib.
+
+ANA_OBJ := $(patsubst $(ENGINE)/%.cpp,$(ANA_BUILD)/%.o,$(IDLIB_SRC) $(ENGINE_SRC)) \
+           $(patsubst $(ENGINE)/%.c,$(ANA_BUILD)/%.o,$(ENGINE_CSRC)) \
+           $(patsubst %.cpp,$(ANA_BUILD)/dc/%.o,$(ANA_SRC))
+ANA_FLAGS = -m32 -O1 -g -MMD -MP -fno-strict-aliasing -Wno-deprecated-declarations \
+            -D_arch_dreamcast -DDC_HOST_ANALYSIS $(D3_INC) $(D3_DEFS)
+
+.PHONY: analysis
+analysis: $(ANA_BUILD)/doom3-analysis
+
+$(ANA_BUILD)/doom3-analysis: $(ANA_OBJ)
+	g++ -m32 -o $@ $^ -lpthread -lm
+
+$(ANA_BUILD)/dc/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	g++ -c $(ANA_FLAGS) $(CXX_STD) $< -o $@
+
+$(ANA_BUILD)/%.o: $(ENGINE)/%.cpp
+	@mkdir -p $(dir $@)
+	g++ -c $(ANA_FLAGS) $(CXX_STD) $< -o $@
+
+$(ANA_BUILD)/%.o: $(ENGINE)/%.c
+	@mkdir -p $(dir $@)
+	gcc -c $(ANA_FLAGS) $< -o $@
+
 clean:
 	rm -rf $(BUILD)
 
 # header dependencies written by -MMD
--include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
+-include $(shell find $(BUILD) $(ANA_BUILD) -name '*.d' 2>/dev/null)
 
 .PHONY: all idlib clean
 

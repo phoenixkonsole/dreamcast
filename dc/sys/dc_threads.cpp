@@ -14,7 +14,9 @@
 
 #include <pthread.h>
 #include <unistd.h>
+#ifndef DC_HOST_ANALYSIS
 #include <kos/thread.h>
+#endif
 
 #include "sys/platform.h"
 #include "framework/Common.h"
@@ -36,7 +38,11 @@ static unsigned long ThreadIdOf( pthread_t t ) {
 }
 
 void Sys_Sleep( int msec ) {
+#ifdef DC_HOST_ANALYSIS
+	usleep( msec * 1000 );
+#else
 	thd_sleep( msec );
+#endif
 }
 
 void Sys_InitThreads() {

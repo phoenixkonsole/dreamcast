@@ -2176,12 +2176,14 @@ void R_CleanupTriangles( srfTriangles_t *tri, bool createNormals, bool identifyS
 
 //	R_RemoveUnusedVerts( tri );
 
+#ifndef ID_DREAMCAST_PORT	// stencil shadows and PC tangent space only, see R_BuildDeformInfo
 	if ( identifySilEdges ) {
 		R_IdentifySilEdges( tri, true );	// assume it is non-deformable, and omit coplanar edges
 	}
 
 	// bust vertexes that share a mirrored edge into separate vertexes
 	R_DuplicateMirroredVertexes( tri );
+#endif
 
 	// optimize the index order (not working?)
 //	R_OrderIndexes( tri->numIndexes, tri->indexes );
@@ -2241,10 +2243,13 @@ deformInfo_t *R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numI
 //	R_RemoveDuplicatedTriangles( &tri );
 //	R_RemoveDegenerateTriangles( &tri );
 //	R_RemoveUnusedVerts( &tri );
+#ifndef ID_DREAMCAST_PORT	// stencil shadows and PC tangent space only; the PowerVR path
+							// builds its own modifier volumes (~3 MB on demo_mars_city1)
 	R_IdentifySilEdges( &tri, false );			// we cannot remove coplanar edges, because
 												// they can deform to silhouettes
 
 	R_DuplicateMirroredVertexes( &tri );		// split mirror points into multiple points
+#endif
 
 	R_CreateDupVerts( &tri );
 
