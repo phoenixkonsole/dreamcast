@@ -436,6 +436,14 @@ protected:
 
 	idUserInterfaceLocal *gui;
 
+#ifdef ID_DREAMCAST_PORT
+public:
+	// After parsing: every idList grows in steps of 16, a script command
+	// with one parameter kept room for 16 (128 bytes), a window with one
+	// expression room for 16 operations (320 bytes).
+	void DC_Condense( void );
+protected:
+#endif
 	static idCVar gui_debug;
 	static idCVar gui_edit;
 

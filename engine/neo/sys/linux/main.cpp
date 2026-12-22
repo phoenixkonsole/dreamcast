@@ -38,6 +38,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h"
 #include "framework/FileSystem.h"
 #include "framework/CmdSystem.h"
+#include "framework/Common.h"
+#include "ui/UserInterface.h"
 #include "sys/posix/posix_public.h"
 #include "sys/sys_local.h"
 
@@ -503,6 +505,15 @@ int main(int argc, char **argv) {
 	// the game data takes its place (e.g. "map demo_mars_city1" for tests)
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec dc_startup.cfg\n" );
 	DC_HeapStats("engine initialized");
+#ifdef DC_HOST_ANALYSIS
+	// DC_GUITEST=<gui>: load one GUI after the engine start and quit (for
+	// heap profiles of a single GUI)
+	if ( getenv( "DC_GUITEST" ) ) {
+		uiManager->FindGui( getenv( "DC_GUITEST" ), true, true );
+		DC_HeapStats( "gui loaded" );
+		common->Quit();
+	}
+#endif
 	extern void DC_MenuFrame();
 	extern void DC_BenchBegin();
 	extern void DC_BenchEnd();

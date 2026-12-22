@@ -320,6 +320,9 @@ bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool c
 				if ( desktop->Parse( &src, rebuild ) ) {
 					desktop->SetFlag( WIN_DESKTOP );
 					desktop->FixupParms();
+#ifdef ID_DREAMCAST_PORT
+					desktop->DC_Condense();
+#endif
 				}
 				continue;
 			}
