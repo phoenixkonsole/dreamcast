@@ -137,10 +137,25 @@ die fehlende Datei `default.cfg` meldet. Das Zeitlimit beträgt standardmäßig
 Für den Sitzungstest muss ein lokales, bootfähiges Disc-Image den aktuellen
 SH-4-Build als `1ST_READ.BIN` und die eigene `demo/demo00.pk4` enthalten.
 Ein früher erstelltes Image wird durch `make` nicht aktualisiert.
+`scripts/make-test-disc.sh` baut das GDI in wenigen Sekunden neu
+(braucht `genisoimage` und `makeip` aus KOS). Das Image enthält die
+Demo-Daten und darf laut Demo-Lizenz nicht weitergegeben werden. `out/`
+ist deshalb von git ausgeschlossen.
 Das Zeitlimit für diesen Test beträgt standardmäßig 180 Sekunden.
 
 ```sh
-FLYCAST=/pfad/zu/flycast scripts/test-flycast.sh --demo /pfad/zur/test.gdi
+make -C dc flycast
+scripts/make-test-disc.sh /pfad/zu/demo/demo00.pk4      # → out/test-disc/disc.gdi
+FLYCAST=/pfad/zu/flycast scripts/test-flycast.sh --demo out/test-disc/disc.gdi
+```
+
+Auf Linux-Rechnern oder Containern ohne Bildschirm und ohne D-Bus kann
+Flycast von Flathub dienen. `scripts/flycast-flatpak.sh` startet es außerhalb
+der Sandbox mit Runtime und Mesa-Erweiterung:
+
+```sh
+flatpak install flathub org.flycast.Flycast runtime/org.freedesktop.Platform.GL.default/x86_64/26.08
+FLYCAST=scripts/flycast-flatpak.sh scripts/test-flycast.sh --demo out/test-disc/disc.gdi
 ```
 
 Im Test mit 16 MiB RAM erreicht Flycast 2.7 die Meldung
