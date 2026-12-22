@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/List.h"
 #include "idlib/containers/HashIndex.h"
 #include "idlib/Str.h"
+#include "idlib/DC_NamePool.h"
 
 /*
 ===============================================================================
@@ -43,8 +44,14 @@ If you have questions concerning this license or the applicable additional terms
 
 class idLangKeyValue {
 public:
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast port: strings in idLangDict::names (5,151 pairs in the demo)
+	dcPooledName			key;
+	dcPooledName			value;
+#else
 	idStr					key;
 	idStr					value;
+#endif
 };
 
 class idLangDict {
@@ -70,6 +77,9 @@ public:
 private:
 	idList<idLangKeyValue>	args;
 	idHashIndex				hash;
+#ifdef ID_DREAMCAST_PORT
+	dcNamePool				names;
+#endif
 
 	bool					ExcludeString( const char *str ) const;
 	int						GetNextId( void ) const;

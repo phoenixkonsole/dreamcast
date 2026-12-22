@@ -96,6 +96,18 @@ public:
 
 class idDeclFile;
 
+#ifdef ID_DREAMCAST_PORT
+#include "idlib/DC_NamePool.h"
+// Names of all decls (about 10,800 in the demo). Decls live until shutdown;
+// a renamed decl leaves its old name behind.
+static dcNamePool declNames;
+
+class dcDeclName : public dcPooledName {
+public:
+	dcDeclName &operator=( const char *text ) { Set( declNames, text ); return *this; }
+};
+#endif
+
 class idDeclLocal : public idDeclBase {
 	friend class idDeclFile;
 	friend class idDeclManagerLocal;
@@ -155,7 +167,11 @@ protected:
 private:
 	idDecl *					self;
 
+#ifdef ID_DREAMCAST_PORT
+	dcDeclName					name;					// name of the decl, in declNames
+#else
 	idStr						name;					// name of the decl
+#endif
 	char *						textSource;				// decl text definition
 	int							textLength;				// length of textSource
 	int							compressedLength;		// compressed length
@@ -1780,7 +1796,11 @@ idDeclLocal::idDeclLocal
 =================
 */
 idDeclLocal::idDeclLocal( void ) {
+#ifdef ID_DREAMCAST_PORT
+	name.s = "unnamed";		// not pooled, every decl starts with it
+#else
 	name = "unnamed";
+#endif
 	textSource = NULL;
 	textLength = 0;
 	compressedLength = 0;

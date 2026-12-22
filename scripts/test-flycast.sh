@@ -34,6 +34,7 @@ mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
 # FastGDRomLoad skips the emulated seek and read times of the GD-ROM
 start=$SECONDS
+: >"$log"  # empty before the loop reads it, the redirection below may come later
 "$runner" \
     -config config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes,audio:backend=null \
     "$(realpath "$image")" >"$log" 2>&1 &

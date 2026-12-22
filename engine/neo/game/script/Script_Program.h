@@ -343,6 +343,11 @@ public:
 public:
 							idVarDef( idTypeDef *typeptr = NULL );
 							~idVarDef();
+#ifdef ID_DREAMCAST_PORT
+	// ~14,500 defs in the demo: from a pool without per-block heap overhead
+	static void *			operator new( size_t size );
+	static void				operator delete( void *ptr );
+#endif
 
 	const char *			Name( void ) const;
 	const char *			GlobalName( void ) const;
@@ -378,10 +383,19 @@ public:
 
 ***********************************************************************/
 
+#ifdef ID_DREAMCAST_PORT
+#include "idlib/DC_NamePool.h"
+extern dcNamePool scriptDefNames;	// cleared with the program's data
+#endif
+
 class idVarDefName {
 public:
 							idVarDefName( void ) { defs = NULL; }
+#ifdef ID_DREAMCAST_PORT
+							idVarDefName( const char *n ) { name.Set( scriptDefNames, n ); defs = NULL; }
+#else
 							idVarDefName( const char *n ) { name = n; defs = NULL; }
+#endif
 
 	const char *			Name( void ) const { return name; }
 	idVarDef *				GetDefs( void ) const { return defs; }
@@ -390,7 +404,11 @@ public:
 	void					RemoveDef( idVarDef *def );
 
 private:
+#ifdef ID_DREAMCAST_PORT
+	dcPooledName			name;
+#else
 	idStr					name;
+#endif
 	idVarDef *				defs;
 };
 

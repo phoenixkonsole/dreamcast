@@ -35,17 +35,22 @@ Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
 
 ## Speicher (Blocker für die erste Karte)
 
-Nach dem Start sind 8,7 MB Heap belegt, frei sind nur ~0,7 MB.
+Nach dem Start sind 6,3 MB Heap belegt (vorher 8,7 MB), frei sind ~3 MB.
+In Flycast lädt `demo_mars_city1` jetzt Render-Welt und `.map` (8,4 MB) und
+scheitert dann an der Kollisionsdatei, die am Stück 7,4 MB anfordert.
 Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 
-- 🔴 Grundbedarf nach dem Start senken (8,3 MB, Ziel ≤ 6 MB)
-  - Decl-Verwaltung (3,4 MB): Namen und Kopfdaten kompakter, Entity-Defs bei Bedarf
-  - [x] Skript-VM 2,9 → 2,4 MB: Anweisungen mit 16-Bit-Slots statt Zeigern
-    (20 → 12 Byte, 1,36 → 0,81 MB)
-  - Skript-VM weiter: Variablendefinitionen (0,46 MB, 14.500 Stück) und
-    ihre Namen kompakter, Typen (0,19 MB)
-  - `idSmokeParticles` reserviert pauschal 640 KB
-  - Blockcache der Disc belegt 128 KB, nach dem Laden verkleinerbar
+- [x] Grundbedarf nach dem Start 8,7 → 6,3 MB (Flycast)
+  - [x] Skript-VM 2,9 → 2,3 MB: Anweisungen mit 16-Bit-Slots statt Zeigern
+    (20 → 12 Byte), Variablendefinitionen aus einem Blockpool, ihre Namen
+    in einem Namenspool
+  - [x] pk4-Index: Namen im Pool, 12 statt 44 Byte je Eintrag (−0,67 MB)
+  - [x] Decl-Namen im Pool (−0,33 MB), Sprachtabelle im Pool (−0,24 MB)
+  - [x] `idSmokeParticles`: 512 statt 10.000 Partikel (−0,61 MB)
+- 🟠 Grundbedarf weiter senken (Ziel ≤ 6 MB)
+  - Decl-Objekte (~1 MB für ~10.800 Decls): Felder kompakter
+  - Klassentypen `idTypeInfo` (0,38 MB), Skripttypen (0,2 MB)
+  - Blockcache der Disc (128 KB) bleibt, Karten laden auch danach
 - 🔴 Kompaktes Kollisionsformat (`.cm` 6,8 MB → ≤ 2 MB pro Segment) und Engine-Loader
 - 🔴 Segmente begrenzen auch Entities, Animationen und Modelle
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)

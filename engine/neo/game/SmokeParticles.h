@@ -93,7 +93,13 @@ private:
 	renderEntity_t				renderEntity;			// used to present a model to the renderer
 	int							renderEntityHandle;		// handle to static renderer model
 
+#ifdef ID_DREAMCAST_PORT
+	// 64 bytes each: the original 10,000 took 640 KB of the heap. The PowerVR
+	// path draws only a few hundred, emitters stop early when the pool is empty.
+	static const int			MAX_SMOKE_PARTICLES = 512;
+#else
 	static const int			MAX_SMOKE_PARTICLES = 10000;
+#endif
 	singleSmoke_t				smokes[MAX_SMOKE_PARTICLES];
 
 	idList<activeSmokeStage_t>	activeStages;
