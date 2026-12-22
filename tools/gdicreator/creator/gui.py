@@ -9,7 +9,8 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, build
+from . import COPYRIGHT, VERSION, build, lang
+from .lang import tr
 
 
 class App(tk.Tk):
@@ -25,45 +26,63 @@ class App(tk.Tk):
         self.formats = {"gdi": tk.BooleanVar(value=True), "cdi": tk.BooleanVar(value=True),
                         "tracks": tk.BooleanVar(value=False)}
         self.keep = tk.BooleanVar(value=False)
+        self.texts: list = []       # widget, English text
         f = ttk.Frame(self, padding=14)
         f.pack(fill="both", expand=True)
         f.columnconfigure(1, weight=1)
-        ttk.Label(f, text="Doom 3 für Dreamcast", font=("TkDefaultFont", 16, "bold")).grid(columnspan=3, sticky="w")
-        ttk.Label(f, text="Erstellt aus deinen eigenen Spieldaten (Vollversion oder Demo) ein Disc-Image.").grid(
+        self.label(ttk.Label(f, font=("TkDefaultFont", 16, "bold")), "Doom 3 for Dreamcast").grid(
+            columnspan=2, sticky="w")
+        self.language = ttk.Combobox(f, values=list(lang.NAMES.values()), state="readonly", width=9)
+        self.language.set(lang.NAMES[lang.current])
+        self.language.bind("<<ComboboxSelected>>", self.switch)
+        self.language.grid(row=0, column=2, sticky="e")
+        self.label(ttk.Label(f), "Makes a disc image from your own game data (full version or demo).").grid(
             columnspan=3, sticky="w", pady=(0, 10))
-        for row, (label, var, pick) in enumerate((("Spieldaten", self.source, self.pick_source),
-                                                  ("Zielordner", self.target, self.pick_target)), 2):
-            ttk.Label(f, text=label).grid(row=row, sticky="w", pady=3)
+        for row, (text, var, pick) in enumerate((("Game data", self.source, self.pick_source),
+                                                 ("Output folder", self.target, self.pick_target)), 2):
+            self.label(ttk.Label(f), text).grid(row=row, sticky="w", pady=3)
             ttk.Entry(f, textvariable=var).grid(row=row, column=1, sticky="ew", padx=6)
-            ttk.Button(f, text="Auswählen …", command=pick).grid(row=row, column=2)
-        box = ttk.LabelFrame(f, text="Ausgabe", padding=8)
+            self.label(ttk.Button(f, command=pick), "Choose …").grid(row=row, column=2, sticky="e")
+        box = self.label(ttk.LabelFrame(f, padding=8), "Output")
         box.grid(row=4, columnspan=3, sticky="ew", pady=8)
-        for key, text in (("gdi", "GDI: für Emulatoren und Laufwerksersatz (GDEMU, MODE)"),
-                          ("cdi", "CDI: zum Brennen auf CD-R (80 Minuten)"),
-                          ("tracks", "Einzelne CD-Tracks: zum Brennen mit cdrecord/wodim")):
-            ttk.Checkbutton(box, text=text, variable=self.formats[key]).pack(anchor="w")
-        ttk.Checkbutton(box, text="Zwischendateien behalten (nächster Lauf geht schneller)",
-                        variable=self.keep).pack(anchor="w", pady=(6, 0))
-        box = ttk.LabelFrame(f, text="Karten (keine Auswahl: alle)", padding=8)
+        for key, text in (("gdi", "GDI: for emulators and optical drive emulators (GDEMU, MODE)"),
+                          ("cdi", "CDI: for burning to a CD-R (80 minutes)"),
+                          ("tracks", "Separate CD tracks: for burning with cdrecord/wodim")):
+            self.label(ttk.Checkbutton(box, variable=self.formats[key]), text).pack(anchor="w")
+        self.label(ttk.Checkbutton(box, variable=self.keep),
+                   "Keep intermediate files (makes the next run faster)").pack(anchor="w", pady=(6, 0))
+        box = self.label(ttk.LabelFrame(f, padding=8), "Maps (none selected: all)")
         box.grid(row=5, columnspan=3, sticky="nsew")
         self.list = tk.Listbox(box, selectmode="extended", height=6, exportselection=False)
         self.list.pack(fill="both", expand=True)
         f.rowconfigure(5, weight=1)
         self.bar = ttk.Progressbar(f, maximum=1)
         self.bar.grid(row=6, columnspan=3, sticky="ew", pady=(10, 2))
-        self.status = ttk.Label(f, text="Bereit")
+        self.status = self.label(ttk.Label(f), "Ready")
         self.status.grid(row=7, columnspan=3, sticky="w")
         self.log = tk.Text(f, height=7, state="disabled", wrap="word")
         self.log.grid(row=8, columnspan=3, sticky="nsew", pady=6)
         f.rowconfigure(8, weight=1)
         ttk.Label(f, text=f"{COPYRIGHT}   ·   Version {VERSION}   ·   GPL v3").grid(row=9, columnspan=2, sticky="w")
-        self.button = ttk.Button(f, text="Image erstellen", command=self.start)
+        self.button = self.label(ttk.Button(f, command=self.start), "Create image")
         self.button.grid(row=9, column=2, sticky="e")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(100, self.poll)
 
+    def label(self, widget, text):
+        """sets a text that follows the language"""
+        self.texts = [t for t in self.texts if t[0] is not widget] + [(widget, text)]
+        widget["text"] = tr(text)
+        return widget
+
+    def switch(self, _event=None):
+        lang.use(next(k for k, v in lang.NAMES.items() if v == self.language.get()))
+        self.language.selection_clear()
+        for widget, text in self.texts:
+            widget["text"] = tr(text)
+
     def pick_source(self):
-        path = filedialog.askdirectory(title="Ordner mit den Doom-3-Daten")
+        path = filedialog.askdirectory(title=tr("Folder with the Doom 3 data"))
         if path:
             self.load(path)
 
@@ -79,24 +98,25 @@ class App(tk.Tk):
             self.list.insert("end", m.split("/", 1)[1])
 
     def pick_target(self):
-        path = filedialog.askdirectory(title="Zielordner")
+        path = filedialog.askdirectory(title=tr("Output folder"))
         if path:
             self.target.set(path)
 
     def start(self):
         if self.running:
             self.stop.set()
-            self.status["text"] = "Wird abgebrochen …"
+            self.label(self.status, "Cancelling …")
             return
         formats = [k for k, v in self.formats.items() if v.get()]
         if not self.source.get() or not self.target.get() or not formats:
-            messagebox.showinfo("Doom 3 Dreamcast", "Bitte Spieldaten, Zielordner und mindestens eine Ausgabe wählen.")
+            messagebox.showinfo("Doom 3 Dreamcast",
+                                tr("Please choose the game data, an output folder and at least one output."))
             return
         args = (self.source.get(), self.target.get(), formats,
                 [self.maps[i] for i in self.list.curselection()] or None, self.keep.get())
         self.stop.clear()
         self.running = True
-        self.button["text"] = "Abbrechen"
+        self.label(self.button, "Cancel")
         threading.Thread(target=self.work, args=args, daemon=True).start()
 
     def work(self, *args):
@@ -104,14 +124,14 @@ class App(tk.Tk):
         try:
             made = build.build(*args, progress=lambda p, t: put(("progress", p, t)), line=lambda s: put(("line", s)),
                                cancelled=self.stop.is_set)
-            put(("done", "Fertig:\n" + "\n".join(made)))
+            put(("done", tr("Done") + ":\n" + "\n".join(made)))
         except build.Cancelled:
             put(("cancelled",))
         except (build.DataError, OSError) as e:
             put(("error", str(e)))
         except Exception as e:
             put(("line", traceback.format_exc()))
-            put(("error", f"Unerwarteter Fehler: {e}"))
+            put(("error", tr("Unexpected error: {}", e)))
 
     def poll(self):
         while not self.messages.empty():
@@ -126,15 +146,16 @@ class App(tk.Tk):
                 self.log["state"] = "disabled"
             if kind != "line":
                 self.running = False
-                self.button["text"] = "Image erstellen"
-                self.status["text"] = {"done": "Fertig", "error": "Fehler", "cancelled": "Abgebrochen"}[kind]
+                self.label(self.button, "Create image")
+                self.label(self.status, {"done": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
                 if kind == "done":
-                    messagebox.showinfo("Doom 3 Dreamcast", rest[0] + "\n\nNur für dich: Das Image enthält Spieldaten.")
+                    messagebox.showinfo("Doom 3 Dreamcast",
+                                        rest[0] + "\n\n" + tr("Only for you: the image contains game data."))
                 elif kind == "error":
                     messagebox.showerror("Doom 3 Dreamcast", rest[0])
         self.after(100, self.poll)
 
     def close(self):
-        if not self.running or messagebox.askokcancel("Doom 3 Dreamcast", "Erstellung abbrechen und beenden?"):
+        if not self.running or messagebox.askokcancel("Doom 3 Dreamcast", tr("Cancel the build and quit?")):
             self.stop.set()
             self.destroy()

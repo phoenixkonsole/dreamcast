@@ -21,6 +21,7 @@ if not FROZEN:
     sys.path.insert(0, os.path.join(HERE, "..", "..", "d3dc"))
 
 from . import image  # noqa: E402
+from .lang import converter_line, tr  # noqa: E402
 
 FORMATS = ("gdi", "cdi", "tracks")
 # order of the story; other maps follow by name
@@ -53,10 +54,10 @@ def find_game(path: str) -> str:
         if "pak000.pk4" in low or "demo00.pk4" in low:
             hits.append((os.path.basename(root).lower() == "d3xp", root))
         elif any(f.endswith(".resources") for f in low):
-            raise DataError("Das ist die BFG Edition. Gebraucht wird das ursprüngliche Doom 3 (pak000.pk4 …) "
-                            "oder die Demo (demo00.pk4).")
+            raise DataError(tr("This is the BFG Edition. The original Doom 3 (pak000.pk4 …) or the demo (demo00.pk4) "
+                               "is needed."))
     if not hits or min(hits)[0]:
-        raise DataError("In diesem Ordner sind keine Doom-3-Daten (pak000.pk4 oder demo00.pk4).")
+        raise DataError(tr("There is no Doom 3 data in this folder (pak000.pk4 or demo00.pk4)."))
     return min(hits)[1]
 
 
@@ -85,7 +86,7 @@ class _Log(io.TextIOBase):
         *lines, self.rest = self.rest.split("\n")
         for text in lines:
             if text.strip():
-                self.line(text)
+                self.line(converter_line(text))
         return len(s)
 
 
@@ -129,7 +130,7 @@ def _compile_scripts(work: str, folder: str, overlay: str):
             {"/game": work, "/out": out}, {"DC_WRITE_SCRIPT": "/out/scripts.dcbin", "HOME": "/out"})
         result = os.path.join(out, "scripts.dcbin")
         if not os.path.exists(result):
-            raise DataError(f"Die Spielskripte ließen sich nicht übersetzen (Code {code}):\n{log[-1500:]}")
+            raise DataError(tr("The game scripts could not be compiled (code {}):", code) + "\n" + log[-1500:])
         target = os.path.join(overlay, "script", "doom_main.script.dcbin")
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(result, target)
@@ -159,7 +160,7 @@ def _split(work, folder, maps, base, end, boot, ip_bin) -> list[dict]:
         files = _disc_files(work, folder, current + [m], maps)
         if base + image.Iso({"1ST_READ.BIN": boot, **files}, base, ip_bin=ip_bin).sectors > end:
             if not current:
-                raise DataError(f"Die Karte {m} passt nicht auf eine Disc.")
+                raise DataError(tr("The map {} does not fit on a disc.", m))
             discs.append(current)
             current = []
         current.append(m)
@@ -179,10 +180,10 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
     every = list_maps(game)
     maps = [m for m in every if not maps or m in maps or m.rsplit("/", 1)[-1] in maps]
     if not maps:
-        raise DataError("Keine der gewählten Karten ist in den Daten.")
+        raise DataError(tr("None of the chosen maps is in the data."))
     if os.path.abspath(target).startswith(os.path.abspath(game) + os.sep) or \
             os.path.abspath(target) == os.path.abspath(game):
-        raise DataError("Bitte einen Zielordner außerhalb der Spieldaten wählen.")
+        raise DataError(tr("Please choose an output folder outside the game data."))
     os.makedirs(target, exist_ok=True)
     work = os.path.join(target, f"doom3dc-work-{folder}")
     textures, disc = os.path.join(work, "textures"), os.path.join(work, "disc")
@@ -204,26 +205,26 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
         return report
 
     with contextlib.redirect_stdout(_Log(line, cancelled)):
-        report = step(0, .45, "Texturen umwandeln")
+        report = step(0, .45, tr("Converting textures"))
         man = pipeline.convert_textures(vfs, textures, pvr.TexturePolicy(), log=lambda *_: None, progress=report)
         if man["failed"]:
-            print(f"{len(man['failed'])} Texturen fehlerhaft, zum Beispiel {next(iter(man['failed'].items()))}")
-        step(.45, .55, "Karten, Modelle und Animationen umwandeln")
+            line(tr("{} textures failed, for example {}", len(man["failed"]), next(iter(man["failed"].items()))))
+        step(.45, .55, tr("Converting maps, models and animations"))
         args = argparse.Namespace(gamedir=game, overlay=overlay, textures=textures, map=None, maps=maps, segment_mb=2.0)
         convert.cmd_engine(args)
-        step(.55, .85, "Licht der Karten berechnen")
+        step(.55, .85, tr("Computing the lighting of the maps"))
         convert.cmd_render(args)
-        step(.85, .88, "Spieldaten packen")
+        step(.85, .88, tr("Packing game data"))
         _menu_images(vfs, overlay)
         _slim_pack(vfs, overlay, os.path.join(overlay, "demo00.pk4" if folder == "demo" else "pak000.pk4"))
-        step(.88, .9, "Spielskripte übersetzen")
+        step(.88, .9, tr("Compiling game scripts"))
         _compile_scripts(disc, folder, overlay)
         results = []
         formats = [f for f in FORMATS if f in formats]
         name = "Doom3Demo" if folder == "demo" else "Doom3"
         for n, fmt in enumerate(formats):
             a = .9 + .1 * n / len(formats)
-            report = step(a, a + .1 / len(formats), f"{fmt.upper()} schreiben")
+            report = step(a, a + .1 / len(formats), tr("Writing {}", fmt.upper()))
             gd = fmt == "gdi"
             parts = _split(disc, folder, maps, *((image.GD_START, image.GD_END) if gd else
                                                  (image.CD_START, image.CD_END)), boot, ip_bin)
@@ -237,5 +238,5 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
                     results += image.write_cd_tracks(base, files, boot, ip_bin, report)
     if not keep:
         shutil.rmtree(work, ignore_errors=True)
-    progress(1, "Fertig")
+    progress(1, tr("Done"))
     return results

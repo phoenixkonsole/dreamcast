@@ -1,0 +1,119 @@
+"""English and German texts. (c) 2026 Pascal Papara. GPL v3.
+
+The English text is the key: tr("Ready"). Starts in the language of the
+system, German or else English.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+
+NAMES = {"en": "English", "de": "Deutsch"}
+current = "en"
+
+GERMAN = {
+    # window
+    "Doom 3 for Dreamcast": "Doom 3 für Dreamcast",
+    "Makes a disc image from your own game data (full version or demo).":
+        "Erstellt aus deinen eigenen Spieldaten (Vollversion oder Demo) ein Disc-Image.",
+    "Game data": "Spieldaten",
+    "Output folder": "Zielordner",
+    "Choose …": "Auswählen …",
+    "Output": "Ausgabe",
+    "GDI: for emulators and optical drive emulators (GDEMU, MODE)":
+        "GDI: für Emulatoren und Laufwerksersatz (GDEMU, MODE)",
+    "CDI: for burning to a CD-R (80 minutes)": "CDI: zum Brennen auf CD-R (80 Minuten)",
+    "Separate CD tracks: for burning with cdrecord/wodim":
+        "Einzelne CD-Tracks: zum Brennen mit cdrecord/wodim",
+    "Keep intermediate files (makes the next run faster)":
+        "Zwischendateien behalten (nächster Lauf geht schneller)",
+    "Maps (none selected: all)": "Karten (keine Auswahl: alle)",
+    "Create image": "Image erstellen",
+    "Cancel": "Abbrechen",
+    "Ready": "Bereit",
+    "Done": "Fertig",
+    "Error": "Fehler",
+    "Cancelled": "Abgebrochen",
+    "Cancelling …": "Wird abgebrochen …",
+    "Folder with the Doom 3 data": "Ordner mit den Doom-3-Daten",
+    "Please choose the game data, an output folder and at least one output.":
+        "Bitte Spieldaten, Zielordner und mindestens eine Ausgabe wählen.",
+    "Only for you: the image contains game data.": "Nur für dich: Das Image enthält Spieldaten.",
+    "Unexpected error: {}": "Unerwarteter Fehler: {}",
+    "Cancel the build and quit?": "Erstellung abbrechen und beenden?",
+    # steps
+    "Converting textures": "Texturen umwandeln",
+    "Converting maps, models and animations": "Karten, Modelle und Animationen umwandeln",
+    "Computing the lighting of the maps": "Licht der Karten berechnen",
+    "Packing game data": "Spieldaten packen",
+    "Compiling game scripts": "Spielskripte übersetzen",
+    "Writing {}": "{} schreiben",
+    # messages
+    "This is the BFG Edition. The original Doom 3 (pak000.pk4 …) or the demo (demo00.pk4) is needed.":
+        "Das ist die BFG Edition. Gebraucht wird das ursprüngliche Doom 3 (pak000.pk4 …) oder die Demo (demo00.pk4).",
+    "There is no Doom 3 data in this folder (pak000.pk4 or demo00.pk4).":
+        "In diesem Ordner sind keine Doom-3-Daten (pak000.pk4 oder demo00.pk4).",
+    "The game scripts could not be compiled (code {}):": "Die Spielskripte ließen sich nicht übersetzen (Code {}):",
+    "The map {} does not fit on a disc.": "Die Karte {} passt nicht auf eine Disc.",
+    "None of the chosen maps is in the data.": "Keine der gewählten Karten ist in den Daten.",
+    "Please choose an output folder outside the game data.":
+        "Bitte einen Zielordner außerhalb der Spieldaten wählen.",
+    "{} textures failed, for example {}": "{} Texturen fehlerhaft, zum Beispiel {}",
+    # command line
+    "folder with pak000.pk4 or demo00.pk4": "Ordner mit pak000.pk4 oder demo00.pk4",
+    "output folder": "Zielordner",
+    "for emulators and optical drive emulators": "für Emulatoren und Laufwerksersatz",
+    "for burning to a CD-R": "zum Brennen auf CD-R",
+    "CD tracks for cdrecord/wodim": "CD-Tracks für cdrecord/wodim",
+    "only these maps, separated by commas": "nur diese Karten, durch Komma getrennt",
+    "keep intermediate files": "Zwischendateien behalten",
+    "language of the messages": "Sprache der Meldungen",
+}
+
+# the converter in tools/d3dc reports in German
+CONVERTER = {
+    "Kollision und Entities": "collision and entities", "Start in Segment": "start in segment",
+    "Engine-Overlay in": "Engine files in", "animierte Modelle": "animated models", "vorkompilierte": "precompiled",
+    "Animationen": "animations", "Materialien": "materials", "Kollision": "collision", "Dreiecke": "triangles",
+    "Texturen": "textures", "Segmente": "segments", "Segment": "segment", "Modelle": "models", "größtes": "largest",
+    "größte": "largest", "Portale": "portals", "Polygone": "polygons", "Skripte": "scripts", "bis": "up to",
+}
+_words = re.compile(r"\b(" + "|".join(sorted(map(re.escape, CONVERTER), key=len, reverse=True)) + r")\b")
+
+
+def tr(text: str, *values) -> str:
+    if current == "de":
+        text = GERMAN[text]
+    return text.format(*values) if values else text
+
+
+def converter_line(text: str) -> str:
+    return text if current == "de" else _words.sub(lambda m: CONVERTER[m[0]], text)
+
+
+def use(code: str):
+    global current
+    if code not in NAMES:
+        raise ValueError(code)
+    current = code
+
+
+def system_language() -> str:
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            return "de" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 7 else "en"
+        if sys.platform == "darwin":        # programs started from the Finder have no LANG
+            out = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True,
+                                 timeout=5).stdout
+            first = re.search(r"[a-z]{2}", out)
+            return "de" if first and first[0] == "de" else "en"
+    except (OSError, AttributeError, subprocess.SubprocessError):
+        pass
+    for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        if os.environ.get(name):
+            return "de" if os.environ[name].lower().startswith("de") else "en"
+    return "en"
