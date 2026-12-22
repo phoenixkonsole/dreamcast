@@ -629,3 +629,38 @@ Die Werte lassen sich daher nicht auf einen kompletten Frame übertragen.
 
 Beide Fahrten aktivierten die Ferngeometrie der Räume 3 und 4. Gegenüber
 59,79 FPS bei reinem Textur-LOD blieb die Bildrate praktisch gleich.
+
+## Animationsraten und schräge Deckenleuchten
+
+Der SH-4-Schattentest misst für das animierte Kalibrierungsziel je eine
+simulierte Sekunde bei drei festen Kamerapositionen. Die Dreieckszahl
+beschreibt die letzte Pose vor dem Clipping.
+
+| Kamera-X | Posen pro Sekunde | Dreiecke |
+|---:|---:|---:|
+| 0 | 30 | 60 |
+| −28 | 15 | 38 |
+| −56 | 10 | 38 |
+
+Der Schuss in Tick 181 traf die Brust. Im Bildpuffertest verdunkelte der
+Modifier 4.636 Pixel. Der Test verwendet die bisherige Treppenszene.
+
+Für die folgenden Messungen erweitert `--facets` die fünf Räume um zehn
+schräge sechseckige Leuchten. Die Leuchten allein benötigen in der Ferne
+40 statt 60 Dreiecke. Die gesamte Raumgeometrie mit beiden LOD-Verfahren
+umfasst 1.024 Dreiecke in der Nähe und 514 in der Ferne.
+
+| 80 isolierte Fernansichten in Flycast | Voll | Reduziert |
+|---|---:|---:|
+| Eingereichte Dreiecke | 16.384 | 8.224 |
+| Vertex-Transformationen | 10.496 | 5.936 |
+| Zeichenroutine inklusive RAM-Kopie, gesamt (µs) | 65.544 | 34.668 |
+
+| Strecke mit Leuchten, je 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard | 59,81 | 18,913 | 22,975 |
+| Belastungstest | 59,81 | 19,222 | 25,837 |
+
+Die Fernansichten messen die Raumgeometrie ohne das animierte Ziel.
+Die vollständigen Strecken enthalten das Ziel und beide LOD-Verfahren.
+Die Messungen isolieren keinen FPS-Gewinn durch die Animationsrate.

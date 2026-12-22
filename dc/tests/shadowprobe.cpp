@@ -8,6 +8,23 @@ uint32_t dcVertexHash;
 static uint16_t ref[480*640];
 int main() {
     if (DC_InitPVR()<0 || !DC_OpenArea() || !dummy::enabled) return 1;
+    // Exercise the real update loop at all three distances before rendering.
+    for (unsigned level=0;level<3;++level) {
+        eye={level==0 ? 0.f : level==1 ? -28.f : -56.f,0,0};
+        dummy::update(0,false,1,0,1,0);
+        unsigned poses=0;
+        for (int step=0;step<100;++step) {
+            float previous=dummy::rig.corners[target::Head][0].y;
+            dummy::update(.01f,false,1,0,1,0);
+            if (previous!=dummy::rig.corners[target::Head][0].y) ++poses;
+        }
+        printf("[pose] level=%u updates=%u faces=%u\n",level,poses,dummy::faceCount);
+        if (poses!=60/(2+2*level) || !dummy::faceCount ||
+            (level && dummy::faceCount>=60)) return 2;
+    }
+    dummy::update(.017f,true,1,0,1,0);
+    if (dummy::selected!=target::Chest) return 3;
+    dummy::start();
     eye.x=-40;
     pitch=-0.26f;
     for (int f=0;f<=58;f++) {

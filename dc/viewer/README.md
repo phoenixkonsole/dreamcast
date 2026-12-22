@@ -188,14 +188,22 @@ aim with the stick and press Y. A hit flashes the selected zone for about
 200 ms. Move backwards and tilt down to see the shadow on the floor.
 The target is a nonblocking calibration object in room zero. It has no
 health, pathfinding or damage simulation. Y casts a centre ray against
-its five posed boxes, without a separate world occlusion test.
+its five posed boxes, without a separate world occlusion test. Firing
+refreshes the pose at the current simulation tick before testing the ray.
 
 Add `fork.flag` and `jump.flag` for the automatic test. The first shot
 should report zone 1 (chest). Other zone indices are 0 for head, 2 for
 pelvis and 3/4 for legs. Remove both flags for manual control.
 
 * The viewer compares XMTRX/FTRV with scalar rotation for 32 camera angles
-  at startup. The two-bone target uses FTRV and FIPR on SH-4 at 30 Hz.
+  at startup. The two-bone target uses FTRV and FIPR on SH-4. Its normal
+  pose rate drops from 30 to 15 and 10 Hz at distances of 56 and 88 units
+  from the torso. It switches back below 80 and 48 units. Simulation and
+  flash timing retain the 60 Hz clock while the target is active. The
+  slower levels skip back-facing triangles with an eight-unit margin.
+  Camera travel beyond that margin rebuilds the visible mesh even between
+  poses. The shadow probe logs one simulated second at each level before
+  checking an off-cycle shot and starting its framebuffer comparison.
 * The panel loader accepts square twiddled RGB565 VQ DcTx files with
   sides of 64, 128, 256 or 512 pixels. The generator defaults to 64
   without mipmaps. Larger samples repeat the original texels to test
@@ -416,7 +424,13 @@ python3 tools/d3dc/portals.py --test-fork --stairs --strips --bake --pvs --geome
 This works independently of texture LOD. Before strip ordering the
 converter looks for consecutive axis-aligned rectangular tiles, each
 triangulated as ABC and ACD. It merges matching full edges with identical
-colour and winding, extending a span up to 64 world units. It keeps a
+colour and winding, extending a span up to 64 world units. A second pass removes interior
+vertices of closed triangle fans on any plane. It accepts four to eight
+triangles with identical colour, consistent winding and a strictly convex
+rim at most 64 units across. The test uses integer grid coordinates and
+rejects holes, folds and self-crossings. This preserves the rim but may
+change lighting inside it. Add `--facets` to the test fork command to
+exercise ten sloped hexagonal ceiling lights. The converter keeps a
 second index list only if it saves at least 25% of the faces. Arbitrary
 meshes without eligible runs keep the original indexed format.
 

@@ -63,3 +63,34 @@ class GeometryLodTests(unittest.TestCase):
                 faces = list(struct.iter_unpack("<3HI", data[pos+8+2*count:]))
                 self.assertEqual(len(faces), near+far)
                 self.assertEqual(boundary(points, faces[:near]), boundary(points, faces[near:]))
+
+    def test_sloped_fan(self):
+        center = (0, 0, 0)
+        ring = [(x, y, x+y) for x, y in
+                [(8, 0), (4, 8), (-4, 8), (-8, 0), (-4, -8), (4, -8)]]
+
+        def fan(vertices):
+            return [([center, p, q], 7) for p, q in zip(vertices, vertices[1:]+vertices[:1])]
+
+        faces = fan(ring)
+        for vertices in (ring, ring[::-1]):
+            source = fan(vertices)
+            result = list(simplify(source[::2] + source[1::2]))
+            self.assertEqual(len(result), 4)
+            self.assertEqual(result, [([vertices[0], vertices[j], vertices[j+1]], 7)
+                                      for j in range(1, 5)])
+        for invalid in (faces[:-1], faces+[faces[0]], faces[:-1]+[(faces[-1][0], 8)],
+                        fan([(8, 0, 9)]+ring[1:]), fan([(1, 0, 1)]+ring[1:]),
+                        fan(ring[::2]+ring[1::2]), fan([(1024, 0, 1024)]+ring[1:])):
+            self.assertEqual(list(simplify(invalid)), invalid)
+
+    def test_faceted_room(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/"rooms"
+            portals.export_graph(portals.fork(True, True), root, strips=True, lod=True)
+            data = (root/"r00.bin").read_bytes()
+            tag, near, count = struct.unpack_from("<4sII", data)
+            self.assertEqual(tag, b"DCA4")
+            faces = list(struct.iter_unpack("<3HI", data[32+count*6:]))
+            for group, expected in ((faces[:near], 12), (faces[near:], 8)):
+                self.assertEqual(sum(f[-1] == 0xfff3cf86 for f in group), expected)

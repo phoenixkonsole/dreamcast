@@ -582,7 +582,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
                      here.faces ? nullptr : &here.indexed);
         if (dummy::visible) {
             bind(&panelHeader);
-            drawMesh(camera,dummy::faces,target::Zones*12,dummy::boxes,-1,batch,submitted,skipped);
+            drawMesh(camera,dummy::faces,dummy::faceCount,dummy::boxes,-1,batch,submitted,skipped);
         }
         bool drawn[portal::maxRooms]={};
         for (unsigned k=1;k<rooms::viewCount;++k) {
