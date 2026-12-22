@@ -1495,6 +1495,9 @@ void				R_AllocStaticTriSurfShadowVerts( srfTriangles_t *tri, int numVerts );
 void				R_AllocStaticTriSurfPlanes( srfTriangles_t *tri, int numIndexes );
 void				R_ResizeStaticTriSurfVerts( srfTriangles_t *tri, int numVerts );
 void				R_ResizeStaticTriSurfIndexes( srfTriangles_t *tri, int numIndexes );
+#ifdef ID_DREAMCAST_PORT
+void				R_DC_TrimTriSurfIndexes( srfTriangles_t *tri );
+#endif
 void				R_ResizeStaticTriSurfShadowVerts( srfTriangles_t *tri, int numVerts );
 void				R_ReferenceStaticTriSurfVerts( srfTriangles_t *tri, const srfTriangles_t *reference );
 void				R_ReferenceStaticTriSurfIndexes( srfTriangles_t *tri, const srfTriangles_t *reference );

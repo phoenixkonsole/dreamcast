@@ -264,6 +264,9 @@ public:
 	idUserInterface *		hud;				// MP: is NULL if not local player
 	idUserInterface *		objectiveSystem;
 	bool					objectiveSystemOpen;
+#ifdef ID_DREAMCAST_PORT
+	idStr					missionObjective;	// set on the PDA when it opens
+#endif
 
 	int						weapon_soulcube;
 	int						weapon_pda;

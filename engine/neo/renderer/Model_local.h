@@ -146,6 +146,11 @@ public:
 								~idMD5Mesh();
 
 	void						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints );
+#ifdef ID_DREAMCAST_PORT
+								// binary .md5mesh.dmb, see Model_md5_dc.cpp
+	bool						LoadBinary( idFile *f, int numJoints, const idJointMat *joints );
+#endif
+	void						FinishMesh( const int *tris, int numIndexes, const idJointMat *joints );
 	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf );
 	idBounds					CalcBounds( const idJointMat *joints );
 	int							NearestJoint( int a, int b, int c ) const;
@@ -158,6 +163,22 @@ private:
 	int							numWeights;			// number of weights
 	idVec4 *					scaledWeights;		// joint weights
 	int *						weightIndex;		// pairs of: joint offset + bool true if next weight is for next vertex
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast: the weights packed after loading (10 instead of 24 bytes),
+	// scaledWeights and weightIndex are freed then. See Model_md5_dc.cpp.
+	struct dcWeight_t {
+		short					xyz[3];				// offset * bias, in units of weightScale
+		unsigned short			bias;				// bias * 65535
+	};
+	dcWeight_t *				packedWeights;
+	unsigned short *			packedJoints;		// joint number, DC_WEIGHT_LAST on the last weight of a vertex
+	float						weightScale;
+	void						PackWeights( void );
+	void						TransformPacked( idDrawVert *verts, const idJointMat *joints, float scale ) const;
+	int							WeightJoint( int i ) const;
+	float						WeightBias( int i ) const;
+	bool						WeightLast( int i ) const;
+#endif
 	const idMaterial *			shader;				// material applied to mesh
 	int							numTris;			// number of triangles
 	struct deformInfo_s *		deformInfo;			// used to create srfTriangles_t from base frames and new vertexes
@@ -177,6 +198,12 @@ public:
 	virtual void				TouchData();
 	virtual void				PurgeModel();
 	virtual void				LoadModel();
+#ifdef ID_DREAMCAST_PORT
+	bool						LoadBinary( void );
+#ifdef DC_HOST_ANALYSIS
+	void						CompareWithText( void );
+#endif
+#endif
 	virtual int					Memory() const;
 	virtual idRenderModel *		InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel );
 	virtual int					NumJoints( void ) const;

@@ -1474,7 +1474,13 @@ void idPlayer::Spawn( void ) {
 			cursor->Activate( true, gameLocal.time );
 		}
 
+#ifdef ID_DREAMCAST_PORT
+		// Dreamcast: the PDA GUI (775 KB) is loaded when the PDA opens and
+		// freed when it closes, see TogglePDA. Its state is set on opening.
+		objectiveSystem = NULL;
+#else
 		objectiveSystem = uiManager->FindGui( "guis/pda.gui", true, false, true );
+#endif
 		objectiveSystemOpen = false;
 	}
 
@@ -1648,6 +1654,9 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	savefile->WriteUserInterface( hud, false );
 	savefile->WriteUserInterface( objectiveSystem, false );
 	savefile->WriteBool( objectiveSystemOpen );
+#ifdef ID_DREAMCAST_PORT
+	savefile->WriteString( missionObjective );
+#endif
 
 	savefile->WriteInt( weapon_soulcube );
 	savefile->WriteInt( weapon_pda );
@@ -1872,6 +1881,9 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	savefile->ReadUserInterface( hud );
 	savefile->ReadUserInterface( objectiveSystem );
 	savefile->ReadBool( objectiveSystemOpen );
+#ifdef ID_DREAMCAST_PORT
+	savefile->ReadString( missionObjective );
+#endif
 
 	savefile->ReadInt( weapon_soulcube );
 	savefile->ReadInt( weapon_pda );
@@ -3405,7 +3417,9 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 			if ( !objectiveSystemOpen ) {
 				TogglePDA();
 			}
-			objectiveSystem->HandleNamedEvent( "showPDATip" );
+			if ( objectiveSystem ) {
+				objectiveSystem->HandleNamedEvent( "showPDATip" );
+			}
 			//ShowTip( spawnArgs.GetString( "text_infoTitle" ), spawnArgs.GetString( "text_firstPDA" ), true );
 		}
 
@@ -5377,6 +5391,11 @@ idPlayer::TogglePDA
 ==============
 */
 void idPlayer::TogglePDA( void ) {
+#ifdef ID_DREAMCAST_PORT
+	if ( objectiveSystem == NULL && !gameLocal.isMultiplayer && inventory.pdas.Num() > 0 && !objectiveSystemOpen ) {
+		objectiveSystem = uiManager->FindGui( "guis/pda.gui", true, false, true );
+	}
+#endif
 	if ( objectiveSystem == NULL ) {
 		return;
 	}
@@ -5431,6 +5450,11 @@ void idPlayer::TogglePDA( void ) {
 		objectiveSystem->SetStateInt( "listPDAEmail_sel_0", inventory.selEMail );
 		UpdatePDAInfo( false );
 		UpdateObjectiveInfo();
+#ifdef ID_DREAMCAST_PORT
+		if ( missionObjective.Length() ) {
+			objectiveSystem->SetStateString( "missionobjective", missionObjective );
+		}
+#endif
 		objectiveSystem->Activate( true, gameLocal.time );
 		hud->HandleNamedEvent( "pdaPickupHide" );
 		hud->HandleNamedEvent( "videoPickupHide" );
@@ -5440,6 +5464,12 @@ void idPlayer::TogglePDA( void ) {
 		inventory.selAudio = objectiveSystem->State().GetInt( "listPDAAudio_sel_0" );
 		inventory.selEMail = objectiveSystem->State().GetInt( "listPDAEmail_sel_0" );
 		objectiveSystem->Activate( false, gameLocal.time );
+#ifdef ID_DREAMCAST_PORT
+		if ( !gameLocal.isMultiplayer ) {
+			uiManager->DeAlloc( objectiveSystem );
+			objectiveSystem = NULL;
+		}
+#endif
 	}
 	objectiveSystemOpen ^= 1;
 }

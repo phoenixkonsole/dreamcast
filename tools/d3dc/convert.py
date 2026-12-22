@@ -281,6 +281,22 @@ def cmd_engine(a):
         total_in += a_in
         total_out += a_out
         print(f"{n} Animationen: {mb(a_in)} Text -> {mb(a_out)} (.dca)")
+        # meshes: read in pieces, weights in vertex order (Model_md5_dc.cpp)
+        from d3dc import md5mesh
+        n = a_in = a_out = 0
+        for e in vfs.files("models/", ".md5mesh"):
+            raw = vfs.read(e.name)
+            data = md5mesh.write_dmb(md5mesh.parse_md5mesh(raw))
+            dst = os.path.join(a.overlay, e.name + ".dmb")
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(data)
+            n += 1
+            a_in += len(raw)
+            a_out += len(data)
+        total_in += a_in
+        total_out += a_out
+        print(f"{n} Meshes: {mb(a_in)} Text -> {mb(a_out)} (.dmb)")
     print(f"Engine-Overlay in {a.overlay}: {mb(total_in)} -> {mb(total_out)}")
 
 

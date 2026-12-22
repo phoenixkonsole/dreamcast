@@ -155,10 +155,23 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Grundlast 6,43 → 6,16 MB). Die Winding-Listen der Kollision (490 KB)
   entstehen erst beim Zerschneiden von Brushes, nicht mehr für jedes
   Render-Modell. Flycast spawnt jetzt über 50 Entities.
-  Nächste Schritte: MD5-Meshes binär und kompakt (Gewichte quantisiert),
-  PDA-GUI erst beim Öffnen laden (375 KB), Grundlast weiter senken
-  (Skript-Anweisungen 0,8 MB, Variablendefinitionen 0,54 MB,
-  Decl-Objekte 0,76 MB, Namenspools 1 MB).
+- [x] MD5-Meshes binär (`.md5mesh.dmb`, 9,4 MB Text → 3,1 MB), auf dem PC
+  bitgleich zum Text. Die Gewichte liegen gepackt im Speicher (10 statt
+  24 Byte, Fehler in der Grundpose höchstens 0,02 Einheiten beim großen
+  Raumschiff): die Meshes von demo_mars_city1 1,53 → 0,88 MB.
+- [x] LWO-Modelle behielten für jede Oberfläche Indizes für alle Polygone
+  der Ebene (Außenkulisse mc_outside.lwo 720 → 307 KB).
+- [x] PDA-GUI (775 KB) nur geladen, solange das PDA offen ist; der
+  Missionstext eines Ziel-Triggers wird beim Öffnen gesetzt.
+- [x] Fallengelassene Gegenstände, Gibs und Ragdolls (`def_drop*`) werden
+  nicht mehr mit jeder Figur vorgeladen, sondern beim Fallenlassen.
+- [x] Grundlast: Event-Tabellen der Klassen mit 16-Bit-Indizes (−238 KB),
+  pk4-Verzeichnisse einmal statt in jedem Dateinamen (−261 KB). In
+  Flycast 6,16 → 5,72 MB nach dem Engine-Start, 7,88 MB nach dem Laden
+  der Karte; demo_mars_city1 spawnt über 100 von 216 Entities.
+  Nächste Schritte: GUIs schlanker (HUD 659 KB, 2,7 KB pro Fenster),
+  Kollision aus Render-Modellen (mc_outside.lwo 442 KB), Grundlast weiter
+  senken (Variablendefinitionen 0,54 MB, Decl-Objekte 0,76 MB).
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
 - 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker

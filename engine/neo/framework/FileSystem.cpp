@@ -270,10 +270,32 @@ static idInitExclusions	initExclusions;
 Dreamcast port: the demo pk4 has 11,152 files. With an idStr (32 bytes, most
 names longer than its 20 byte buffer) and a 64 bit position the index took
 about 1.2 MB of the heap. The names now sit back to back in a pool owned by
-the pack and an entry takes 12 bytes.
+the pack and an entry takes 16 bytes. Each directory is stored once (1,082
+directories in the demo pk4): the names take 230 instead of 480 KB.
 */
+class dcPakName {
+public:
+	// the full name, in one of a few rotating buffers: valid until a few
+	// more names are asked for
+	const char *	c_str( void ) const {
+		static char buf[ 4 ][ MAX_ZIPPED_FILE_NAME ];
+		static int next;
+		if ( !dir[0] ) {
+			return base;
+		}
+		char *out = buf[ next++ & 3 ];
+		idStr::snPrintf( out, MAX_ZIPPED_FILE_NAME, "%s/%s", dir, base );
+		return out;
+	}
+	operator const char *( void ) const { return c_str(); }
+	int				Length( void ) const { return dir[0] ? idStr::Length( dir ) + 1 + idStr::Length( base ) : idStr::Length( base ); }
+
+	const char *	dir;		// pooled once per directory, "" for the root
+	const char *	base;
+};
+
 typedef struct fileInPack_s {
-	dcPooledName		name;						// name of the file, in pack_t::names
+	dcPakName			name;						// name of the file, in pack_t::names
 	unsigned int		pos;						// file info position in zip, pk4 files stay below 4 GB
 	struct fileInPack_s * next;						// next file in the hash
 } fileInPack_t;
@@ -1355,6 +1377,11 @@ pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile ) {
 	pack->length = len;
 
 	unzGoToFirstFile(uf);
+#ifdef ID_DREAMCAST_PORT
+	idHashIndex dirHash( 1024, 1024 );
+	idList<const char *> dirs;
+	const char *lastDir = NULL;
+#endif
 	fs_headerLongs = (int *)Mem_ClearedAlloc( gi.number_entry * sizeof(int) );
 	for ( i = 0; i < (int)gi.number_entry; i++ ) {
 		err = unzGetCurrentFileInfo64( uf, &file_info, filename_inzip, sizeof(filename_inzip), NULL, 0, NULL, 0 );
@@ -1369,7 +1396,34 @@ pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile ) {
 		for ( char *c = filename_inzip; *c; c++ ) {
 			*c = ( *c == '\\' ) ? '/' : idStr::ToLower( *c );
 		}
-		buildBuffer[i].name.Set( pack->names, filename_inzip );
+		{
+			// directories come in runs in a zip; look them up for the rest
+			char *slash = strrchr( filename_inzip, '/' );
+			const char *base = slash ? slash + 1 : filename_inzip;
+			const char *dir = "";
+			if ( slash ) {
+				*slash = '\0';
+				if ( lastDir && !idStr::Cmp( lastDir, filename_inzip ) ) {
+					dir = lastDir;
+				} else {
+					int h = dirHash.GenerateKey( filename_inzip, true );
+					for ( int d = dirHash.First( h ); d != -1; d = dirHash.Next( d ) ) {
+						if ( !idStr::Cmp( dirs[ d ], filename_inzip ) ) {
+							dir = dirs[ d ];
+							break;
+						}
+					}
+					if ( !dir[0] ) {
+						dir = pack->names.Add( filename_inzip );
+						dirHash.Add( h, dirs.Append( dir ) );
+					}
+					lastDir = dir;
+				}
+				*slash = '/';
+			}
+			buildBuffer[i].name.dir = dir;
+			buildBuffer[i].name.base = pack->names.Add( base );
+		}
 #else
 		buildBuffer[i].name = filename_inzip;
 		buildBuffer[i].name.ToLower();
