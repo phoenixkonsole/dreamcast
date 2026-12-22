@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/StrList.h"
 #include "idlib/containers/HashTable.h"
 #include "idlib/Dict.h"
+#include "idlib/geometry/JointTransform.h"
 #include "renderer/Model.h"
 
 #include "physics/Clip.h"
@@ -72,12 +73,22 @@ typedef struct {
 	float	backlerp;
 } frameBlend_t;
 
+#ifdef ID_DREAMCAST_PORT
+// resident for every loaded animation: as small as possible
+typedef struct {
+	short					nameIndex;
+	short					parentNum;
+	short					animBits;
+	short					firstComponent;
+} jointAnimInfo_t;
+#else
 typedef struct {
 	int						nameIndex;
 	int						parentNum;
 	int						animBits;
 	int						firstComponent;
 } jointAnimInfo_t;
+#endif
 
 typedef struct {
 	jointHandle_t			num;
@@ -238,6 +249,28 @@ private:
 	idStr					name;
 	idVec3					totaldelta;
 	mutable int				ref_count;
+	idJointQuat				baseRoot;			// root joint of the base frame
+
+	const idJointQuat *		BaseFrame( void ) const;
+	const float *			FrameComponents( int frame, int first, int count, float *tmp ) const;
+	void					FrameBounds( int frame, idBounds &b ) const;
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast port: frame data of a binary animation (<name>.dca) is
+	// loaded on demand into a cache with a fixed budget (Anim_dc.cpp)
+	friend class			dcAnimCache;
+	int						dcDataOffset;		// of the frame data in the .dca
+	int						dcDataSize;			// 0: loaded from text
+	mutable byte *			dcData;				// NULL while not cached
+	mutable idMD5Anim *		dcPrev;
+	mutable idMD5Anim *		dcNext;
+
+	bool					LoadBinary( const char *filename );
+	const byte *			FrameData( void ) const;
+	void					FreeFrameData( void );
+#ifdef DC_HOST_ANALYSIS
+	void					CompareWithText( const char *filename ) const;
+#endif
+#endif
 
 public:
 							idMD5Anim();

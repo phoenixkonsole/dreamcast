@@ -717,6 +717,43 @@ void idInterpreter::LeaveFunction( idVarDef *returnDef ) {
 
 /*
 ================
+ReturnSafeValue
+
+what a script call on an object that doesn't exist returns
+================
+*/
+static void ReturnSafeValue( const idEventDef *evdef ) {
+	switch( evdef->GetReturnType() ) {
+	case D_EVENT_INTEGER :
+		gameLocal.program.ReturnInteger( 0 );
+		break;
+
+	case D_EVENT_FLOAT :
+		gameLocal.program.ReturnFloat( 0 );
+		break;
+
+	case D_EVENT_VECTOR :
+		gameLocal.program.ReturnVector( vec3_zero );
+		break;
+
+	case D_EVENT_STRING :
+		gameLocal.program.ReturnString( "" );
+		break;
+
+	case D_EVENT_ENTITY :
+	case D_EVENT_ENTITY_NULL :
+		gameLocal.program.ReturnEntity( ( idEntity * )NULL );
+		break;
+
+	case D_EVENT_TRACE :
+	default:
+		// unsupported data type
+		break;
+	}
+}
+
+/*
+================
 idInterpreter::CallEvent
 ================
 */
@@ -817,10 +854,29 @@ void idInterpreter::CallEvent( const function_t *func, int argsize ) {
 			var.intPtr = ( int * )&localstack[ start + pos ];
 			( *( idEntity ** )&data[ i ] ) = GetEntity( *var.entityNumberPtr );
 			if ( !( *( idEntity ** )&data[ i ] ) ) {
+#ifdef ID_DREAMCAST_PORT
+				// map segments: the entity can be in a segment that is not
+				// loaded. Skip the event like a call on a missing object
+				// instead of ending the thread (the map's main thread), and
+				// wait a frame.
+#ifndef DC_HOST_ANALYSIS
+				if ( developer.GetBool() )
+#endif
+				{
+					Warning( "Entity not found for event '%s'. Skipping the event.", evdef->GetName() );
+				}
+				ReturnSafeValue( evdef );
+				PopParms( argsize );
+				// a loop waiting on the entity must not spin
+				thread->WaitFrame();
+				eventEntity = NULL;
+				return;
+#else
 				Warning( "Entity not found for event '%s'. Terminating thread.", evdef->GetName() );
 				threadDying = true;
 				PopParms( argsize );
 				return;
+#endif
 			}
 			break;
 
@@ -952,10 +1008,25 @@ void idInterpreter::CallSysEvent( const function_t *func, int argsize ) {
 			source.intPtr = ( int * )&localstack[ start + pos ];
 			*( idEntity ** )&data[ i ] = GetEntity( *source.entityNumberPtr );
 			if ( !*( idEntity ** )&data[ i ] ) {
+#ifdef ID_DREAMCAST_PORT
+				// map segments: see CallEvent
+#ifndef DC_HOST_ANALYSIS
+				if ( developer.GetBool() )
+#endif
+				{
+					Warning( "Entity not found for event '%s'. Skipping the event.", evdef->GetName() );
+				}
+				ReturnSafeValue( evdef );
+				PopParms( argsize );
+				// a loop waiting on the entity must not spin
+				thread->WaitFrame();
+				return;
+#else
 				Warning( "Entity not found for event '%s'. Terminating thread.", evdef->GetName() );
 				threadDying = true;
 				PopParms( argsize );
 				return;
+#endif
 			}
 			break;
 

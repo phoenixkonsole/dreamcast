@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from d3dc import collision, engine_maps, segment as segmod
+from d3dc import aas as aasmod, collision, engine_maps, segment as segmod
 
 
 @dataclass
@@ -28,6 +28,8 @@ class MapSegment:
     map_data: bytes
     dcm_data: bytes
     collision_bytes: int         # heap of the collision on the Dreamcast
+    aas: dict = None             # file extension (aas48, ...) -> .dcb bytes
+    reachabilities: int = 0
 
 
 def _vec(s: bytes):
@@ -59,8 +61,10 @@ def _probe(proc, pts: np.ndarray) -> np.ndarray:
     return area
 
 
-def split(map_raw: bytes, cm_raw: bytes, proc, budget: int):
-    """Returns (segments, start_index, info)."""
+def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None = None):
+    """Returns (segments, start_index, info). aas_raw: extension -> AAS text;
+    each segment keeps only the reachabilities between its areas (AAS areas
+    without a portal area count as inside every segment)."""
     header, ents, _ = engine_maps.parse_entities(map_raw)
     cf = collision.parse_cm(cm_raw)
     crc = cf.crc
@@ -140,6 +144,12 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int):
                 start = n
 
     shared_models = [m for m in cf.models[1:] if m.name not in owned]
+    aas_files = {}
+    for ext, raw in (aas_raw or {}).items():
+        af = aasmod.parse_aas(raw)
+        centres = aasmod.area_centres(af)
+        # a little above the floor faces' mean, inside the area's space
+        aas_files[ext] = (af, _probe(proc, centres + np.array((0, 0, 8), np.float32)))
     npoly = len(world.polygons)
     out = []
     for s in segs:
@@ -167,9 +177,18 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int):
             if spot is not None:
                 seg_ents.append([(b"classname", b"info_player_start"), (b"name", b"dc_segment_start"),
                                  (b"origin", kv[spot][b"origin"])])
+        seg_aas = {}
+        nreach = 0
+        for ext, (af, aarea) in aas_files.items():
+            keep_area = [a < 0 or int(a) in areas for a in aarea]
+            sub_aas = aasmod.keep_reach(af, keep_area)
+            nreach += aasmod.num_reach(sub_aas)
+            seg_aas[ext] = aasmod.write_dcb(sub_aas)
         out.append(MapSegment(sorted(areas), keep,
                               engine_maps.write_map(header, seg_ents, crc),
-                              collision.write_dcm(cfs), collision.runtime_bytes(cfs)))
+                              collision.write_dcm(cfs), collision.runtime_bytes(cfs), seg_aas, nreach))
     info = {"entities": len(ents), "placeless": int((ent_area < 0).sum()),
+            "reachabilities": {e: aasmod.num_reach(a) for e, (a, _) in aas_files.items()},
+            "aas_placeless": {e: int((ar < 0).sum()) for e, (_, ar) in aas_files.items()},
             "items_placeless": int((item_area < 0).sum()), "items": len(item_area)}
     return out, start, info

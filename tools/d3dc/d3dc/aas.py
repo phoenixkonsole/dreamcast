@@ -1,0 +1,242 @@
+"""AI navigation files (.aas48, ...) of compiled Doom 3 maps.
+
+Parses the text format and writes the binary form the Dreamcast engine
+loads instead (<file>.dcb, see AASFile_dc.cpp). For map segments only the
+reachabilities inside the segment are kept: the areas stay (their numbers
+are used everywhere), but AI cannot route into segments that are not loaded.
+
+<file>.dcb layout, little endian, counts as u32:
+  "DAS1" u32 version u32 crc, u32 length + settings block text ("{ ... }")
+  planes: n, f32 x4 | vertices: n, f32 x3 | edges: n, i32 x2
+  edgeIndex: n, i32 | faces: n, i32 x6 | faceIndex: n, i32
+  areas: n, per area i32 x6 (flags contents firstFace numFaces cluster
+    clusterAreaNum), u32 numReach, per reach: i32 travelType toArea,
+    f32 start[3] end[3], i32 edgeNum travelTime; for TFL_SPECIAL also u32
+    numPairs and u16-length strings key, value
+  nodes: n, i32 x3 | portals: n, i32 x5 | portalIndex: n, i32
+  clusters: n, i32 x4
+"""
+from __future__ import annotations
+
+import re
+import struct
+from dataclasses import dataclass, field
+
+DAS_VERSION = 1
+TFL_SPECIAL = 1 << 12
+
+_TOKEN = re.compile(rb'"([^"]*)"|([{}()])|([^\s{}()"]+)')
+
+
+@dataclass
+class Reach:
+    travel_type: int
+    to_area: int
+    start: tuple
+    end: tuple
+    edge: int
+    time: int
+    special: list = field(default_factory=list)   # [(key, value)]
+
+
+@dataclass
+class AASFile:
+    crc: int
+    settings: bytes
+    planes: list
+    vertices: list
+    edges: list
+    edge_index: list
+    faces: list
+    face_index: list
+    areas: list           # (flags, contents, firstFace, numFaces, cluster, clusterAreaNum)
+    reach: list           # per area: list[Reach]
+    nodes: list
+    portals: list
+    portal_index: list
+    clusters: list
+
+
+class _T:
+    def __init__(self, data: bytes, pos: int):
+        self.toks = [(m.group(1), m.group(2) or m.group(3)) for m in _TOKEN.finditer(data, pos)]
+        self.i = 0
+
+    def w(self) -> bytes:
+        s, w = self.toks[self.i]
+        self.i += 1
+        if w is None:
+            raise SyntaxError("unexpected string %r" % s)
+        return w
+
+    def s(self) -> bytes:
+        s, w = self.toks[self.i]
+        self.i += 1
+        if s is None:
+            raise SyntaxError("expected string, got %r" % w)
+        return s
+
+    def peek(self):
+        return self.toks[self.i][1] if self.i < len(self.toks) else None
+
+    def expect(self, x: bytes):
+        got = self.w()
+        if got != x:
+            raise SyntaxError("expected %r, got %r" % (x, got))
+
+    def i_(self) -> int:
+        return int(self.w())
+
+    def f(self) -> float:
+        return float(self.w())
+
+    def tup(self, n, conv):
+        self.expect(b"(")
+        v = tuple(conv() for _ in range(n))
+        self.expect(b")")
+        return v
+
+    def done(self):
+        return self.i >= len(self.toks)
+
+
+def parse_aas(data: bytes) -> AASFile:
+    m = re.match(rb'\s*DewmAAS\s+"1\.07"\s+(\d+)\s+', data)
+    if not m:
+        raise SyntaxError("not a DewmAAS 1.07 file")
+    crc = int(m.group(1))
+    # settings block, kept as text
+    s0 = data.index(b"settings", m.end())
+    b0 = data.index(b"{", s0)
+    depth, j = 0, b0
+    while True:
+        c = data[j:j + 1]
+        if c == b"{":
+            depth += 1
+        elif c == b"}":
+            depth -= 1
+            if depth == 0:
+                break
+        j += 1
+    settings = data[b0:j + 1]
+    t = _T(data, j + 1)
+    out = AASFile(crc, settings, [], [], [], [], [], [], [], [], [], [], [], [])
+
+    def section(n_fields, conv, target):
+        n = t.i_()
+        t.expect(b"{")
+        for _ in range(n):
+            t.i_()
+            v = t.tup(n_fields, conv)
+            target.append(v[0] if n_fields == 1 else v)
+        t.expect(b"}")
+
+    while not t.done():
+        name = t.w()
+        if name == b"planes":
+            section(4, t.f, out.planes)
+        elif name == b"vertices":
+            section(3, t.f, out.vertices)
+        elif name == b"edges":
+            section(2, t.i_, out.edges)
+        elif name == b"edgeIndex":
+            section(1, t.i_, out.edge_index)
+        elif name == b"faces":
+            section(6, t.i_, out.faces)
+        elif name == b"faceIndex":
+            section(1, t.i_, out.face_index)
+        elif name == b"nodes":
+            section(3, t.i_, out.nodes)
+        elif name == b"portals":
+            section(5, t.i_, out.portals)
+        elif name == b"portalIndex":
+            section(1, t.i_, out.portal_index)
+        elif name == b"clusters":
+            section(4, t.i_, out.clusters)
+        elif name == b"areas":
+            n = t.i_()
+            t.expect(b"{")
+            for _ in range(n):
+                t.i_()
+                out.areas.append(t.tup(6, t.i_))
+                nr = t.i_()
+                t.expect(b"{")
+                rl = []
+                for _ in range(nr):
+                    tt, to = t.i_(), t.i_()
+                    st, en = t.tup(3, t.f), t.tup(3, t.f)
+                    r = Reach(tt, to, st, en, t.i_(), t.i_())
+                    if tt == TFL_SPECIAL:
+                        t.expect(b"{")
+                        while t.peek() != b"}":
+                            # keys are plain words or strings
+                            s, w = t.toks[t.i]
+                            t.i += 1
+                            r.special.append((s if s is not None else w, t.s()))
+                        t.expect(b"}")
+                    rl.append(r)
+                t.expect(b"}")
+                out.reach.append(rl)
+            t.expect(b"}")
+        else:
+            raise SyntaxError("unknown AAS section %r" % name)
+    return out
+
+
+def area_centres(a: AASFile):
+    """Mean of the vertices of each area's faces (area 0 stays at 0)."""
+    import numpy as np
+    verts = np.array(a.vertices, np.float32).reshape(-1, 3)
+    out = np.zeros((len(a.areas), 3), np.float32)
+    for n, (_, _, first_face, num_faces, _, _) in enumerate(a.areas):
+        idx = []
+        for k in range(first_face, first_face + num_faces):
+            f = a.faces[abs(a.face_index[k])]
+            for e in range(f[4], f[4] + f[5]):
+                idx.extend(a.edges[abs(a.edge_index[e])])
+        if idx:
+            out[n] = verts[idx].mean(0)
+    return out
+
+
+def keep_reach(a: AASFile, keep_area) -> AASFile:
+    """A copy with only the reachabilities between areas keep_area[i] is true for."""
+    import copy
+    b = copy.copy(a)
+    b.reach = [[r for r in rl if keep_area[i] and keep_area[r.to_area]] for i, rl in enumerate(a.reach)]
+    return b
+
+
+def num_reach(a: AASFile) -> int:
+    return sum(len(r) for r in a.reach)
+
+
+def write_dcb(a: AASFile) -> bytes:
+    out = [b"DAS1", struct.pack("<III", DAS_VERSION, a.crc & 0xFFFFFFFF, len(a.settings)), a.settings]
+
+    def sec(rows, fmt):
+        out.append(struct.pack("<I", len(rows)))
+        st = struct.Struct("<" + fmt)
+        out.append(b"".join(st.pack(*r) if isinstance(r, tuple) else st.pack(r) for r in rows))
+
+    sec(a.planes, "4f")
+    sec(a.vertices, "3f")
+    sec(a.edges, "2i")
+    sec(a.edge_index, "i")
+    sec(a.faces, "6i")
+    sec(a.face_index, "i")
+    out.append(struct.pack("<I", len(a.areas)))
+    rs = struct.Struct("<2i6f2i")
+    for area, rl in zip(a.areas, a.reach):
+        out.append(struct.pack("<6iI", *area, len(rl)))
+        for r in rl:
+            out.append(rs.pack(r.travel_type, r.to_area, *r.start, *r.end, r.edge, r.time))
+            if r.travel_type == TFL_SPECIAL:
+                out.append(struct.pack("<I", len(r.special)))
+                for k, v in r.special:
+                    out.append(struct.pack("<H", len(k)) + k + struct.pack("<H", len(v)) + v)
+    sec(a.nodes, "3i")
+    sec(a.portals, "5i")
+    sec(a.portal_index, "i")
+    sec(a.clusters, "4i")
+    return b"".join(out)

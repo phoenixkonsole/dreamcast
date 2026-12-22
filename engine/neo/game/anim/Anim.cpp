@@ -54,6 +54,14 @@ idMD5Anim::idMD5Anim() {
 	frameRate	= 24;
 	animLength	= 0;
 	totaldelta.Zero();
+	baseRoot.q.Set( 0.0f, 0.0f, 0.0f, 1.0f );
+	baseRoot.t.Zero();
+#ifdef ID_DREAMCAST_PORT
+	dcDataOffset = 0;
+	dcDataSize = 0;
+	dcData = NULL;
+	dcPrev = dcNext = NULL;
+#endif
 }
 
 /*
@@ -81,7 +89,15 @@ void idMD5Anim::Free( void ) {
 
 	jointInfo.Clear();
 	bounds.Clear();
+	baseFrame.Clear();
 	componentFrames.Clear();
+	baseRoot.q.Set( 0.0f, 0.0f, 0.0f, 1.0f );
+	baseRoot.t.Zero();
+#ifdef ID_DREAMCAST_PORT
+	FreeFrameData();
+	dcDataOffset = 0;
+	dcDataSize = 0;
+#endif
 }
 
 /*
@@ -164,6 +180,20 @@ bool idMD5Anim::LoadAnim( const char *filename ) {
 	idToken	token;
 	int		i, j;
 	int		num;
+
+#ifdef ID_DREAMCAST_PORT
+	// the converter writes <file>.dca next to the text file
+#ifdef DC_HOST_ANALYSIS
+	extern bool dcAnimForceText;
+	if ( !dcAnimForceText && LoadBinary( filename ) ) {
+		return true;
+	}
+#else
+	if ( LoadBinary( filename ) ) {
+		return true;
+	}
+#endif
+#endif
 
 	if ( !parser.LoadFile( filename ) ) {
 		return false;
@@ -322,9 +352,15 @@ bool idMD5Anim::LoadAnim( const char *filename ) {
 		}
 	}
 	baseFrame[ 0 ].t.Zero();
+	baseRoot = baseFrame[ 0 ];
 
 	// we don't count last frame because it would cause a 1 frame pause at the end
 	animLength = ( ( numFrames - 1 ) * 1000 + frameRate - 1 ) / frameRate;
+
+#ifdef DC_HOST_ANALYSIS
+	common->Printf( "[DC] anim %s: %d frames %d joints %d components %d bytes\n", filename, numFrames, numJoints,
+		numAnimatedComponents, ( int )Allocated() );
+#endif
 
 	// done
 	return true;
@@ -431,13 +467,70 @@ void idMD5Anim::ConvertTimeToFrame( int time, int cyclecount, frameBlend_t &fram
 
 /*
 ====================
+idMD5Anim::BaseFrame
+====================
+*/
+const idJointQuat *idMD5Anim::BaseFrame( void ) const {
+#ifdef ID_DREAMCAST_PORT
+	if ( dcDataSize ) {
+		return ( const idJointQuat * )( FrameData() + numFrames * 6 * sizeof( short ) );
+	}
+#endif
+	return baseFrame.Ptr();
+}
+
+/*
+====================
+idMD5Anim::FrameComponents
+
+count components of a frame from first on; on the Dreamcast decoded into tmp.
+====================
+*/
+const float *idMD5Anim::FrameComponents( int frame, int first, int count, float *tmp ) const {
+#ifdef ID_DREAMCAST_PORT
+	if ( dcDataSize ) {
+		const byte *data = FrameData();
+		const float *compMin = ( const float * )( data + numFrames * 6 * sizeof( short ) + numJoints * sizeof( idJointQuat ) );
+		const float *compScale = compMin + numAnimatedComponents;
+		const unsigned short *q = ( const unsigned short * )( compScale + numAnimatedComponents ) + frame * numAnimatedComponents;
+		if ( first + count > numAnimatedComponents ) {
+			count = numAnimatedComponents - first;
+		}
+		for ( int i = first; i < first + count; i++ ) {
+			tmp[i - first] = compMin[i] + ( float )q[i] * compScale[i];
+		}
+		return tmp;
+	}
+#endif
+	return &componentFrames[ numAnimatedComponents * frame + first ];
+}
+
+/*
+====================
+idMD5Anim::FrameBounds
+====================
+*/
+void idMD5Anim::FrameBounds( int frame, idBounds &b ) const {
+#ifdef ID_DREAMCAST_PORT
+	if ( dcDataSize ) {
+		const short *s = ( const short * )FrameData() + frame * 6;
+		b[0].Set( s[0], s[1], s[2] );
+		b[1].Set( s[3], s[4], s[5] );
+		return;
+	}
+#endif
+	b = bounds[ frame ];
+}
+
+/*
+====================
 idMD5Anim::GetOrigin
 ====================
 */
 void idMD5Anim::GetOrigin( idVec3 &offset, int time, int cyclecount ) const {
 	frameBlend_t frame;
 
-	offset = baseFrame[ 0 ].t;
+	offset = baseRoot.t;
 	if ( !( jointInfo[ 0 ].animBits & ( ANIM_TX | ANIM_TY | ANIM_TZ ) ) ) {
 		// just use the baseframe
 		return;
@@ -445,8 +538,10 @@ void idMD5Anim::GetOrigin( idVec3 &offset, int time, int cyclecount ) const {
 
 	ConvertTimeToFrame( time, cyclecount, frame );
 
-	const float *componentPtr1 = &componentFrames[ numAnimatedComponents * frame.frame1 + jointInfo[ 0 ].firstComponent ];
-	const float *componentPtr2 = &componentFrames[ numAnimatedComponents * frame.frame2 + jointInfo[ 0 ].firstComponent ];
+	float root1[6];
+	const float *componentPtr1 = FrameComponents( frame.frame1, jointInfo[ 0 ].firstComponent, 6, root1 );
+	float root2[6];
+	const float *componentPtr2 = FrameComponents( frame.frame2, jointInfo[ 0 ].firstComponent, 6, root2 );
 
 	if ( jointInfo[ 0 ].animBits & ANIM_TX ) {
 		offset.x = *componentPtr1 * frame.frontlerp + *componentPtr2 * frame.backlerp;
@@ -481,14 +576,16 @@ void idMD5Anim::GetOriginRotation( idQuat &rotation, int time, int cyclecount ) 
 	animBits = jointInfo[ 0 ].animBits;
 	if ( !( animBits & ( ANIM_QX | ANIM_QY | ANIM_QZ ) ) ) {
 		// just use the baseframe
-		rotation = baseFrame[ 0 ].q;
+		rotation = baseRoot.q;
 		return;
 	}
 
 	ConvertTimeToFrame( time, cyclecount, frame );
 
-	const float	*jointframe1 = &componentFrames[ numAnimatedComponents * frame.frame1 + jointInfo[ 0 ].firstComponent ];
-	const float	*jointframe2 = &componentFrames[ numAnimatedComponents * frame.frame2 + jointInfo[ 0 ].firstComponent ];
+	float root1[6];
+	const float	*jointframe1 = FrameComponents( frame.frame1, jointInfo[ 0 ].firstComponent, 6, root1 );
+	float root2[6];
+	const float	*jointframe2 = FrameComponents( frame.frame2, jointInfo[ 0 ].firstComponent, 6, root2 );
 
 	if ( animBits & ANIM_TX ) {
 		jointframe1++;
@@ -512,9 +609,9 @@ void idMD5Anim::GetOriginRotation( idQuat &rotation, int time, int cyclecount ) 
 		case ANIM_QX:
 			q1.x = jointframe1[0];
 			q2.x = jointframe2[0];
-			q1.y = baseFrame[ 0 ].q.y;
+			q1.y = baseRoot.q.y;
 			q2.y = q1.y;
-			q1.z = baseFrame[ 0 ].q.z;
+			q1.z = baseRoot.q.z;
 			q2.z = q1.z;
 			q1.w = q1.CalcW();
 			q2.w = q2.CalcW();
@@ -522,9 +619,9 @@ void idMD5Anim::GetOriginRotation( idQuat &rotation, int time, int cyclecount ) 
 		case ANIM_QY:
 			q1.y = jointframe1[0];
 			q2.y = jointframe2[0];
-			q1.x = baseFrame[ 0 ].q.x;
+			q1.x = baseRoot.q.x;
 			q2.x = q1.x;
-			q1.z = baseFrame[ 0 ].q.z;
+			q1.z = baseRoot.q.z;
 			q2.z = q1.z;
 			q1.w = q1.CalcW();
 			q2.w = q2.CalcW();
@@ -532,9 +629,9 @@ void idMD5Anim::GetOriginRotation( idQuat &rotation, int time, int cyclecount ) 
 		case ANIM_QZ:
 			q1.z = jointframe1[0];
 			q2.z = jointframe2[0];
-			q1.x = baseFrame[ 0 ].q.x;
+			q1.x = baseRoot.q.x;
 			q2.x = q1.x;
-			q1.y = baseFrame[ 0 ].q.y;
+			q1.y = baseRoot.q.y;
 			q2.y = q1.y;
 			q1.w = q1.CalcW();
 			q2.w = q2.CalcW();
@@ -544,7 +641,7 @@ void idMD5Anim::GetOriginRotation( idQuat &rotation, int time, int cyclecount ) 
 			q1.y = jointframe1[1];
 			q2.x = jointframe2[0];
 			q2.y = jointframe2[1];
-			q1.z = baseFrame[ 0 ].q.z;
+			q1.z = baseRoot.q.z;
 			q2.z = q1.z;
 			q1.w = q1.CalcW();
 			q2.w = q2.CalcW();
@@ -554,7 +651,7 @@ void idMD5Anim::GetOriginRotation( idQuat &rotation, int time, int cyclecount ) 
 			q1.z = jointframe1[1];
 			q2.x = jointframe2[0];
 			q2.z = jointframe2[1];
-			q1.y = baseFrame[ 0 ].q.y;
+			q1.y = baseRoot.q.y;
 			q2.y = q1.y;
 			q1.w = q1.CalcW();
 			q2.w = q2.CalcW();
@@ -564,7 +661,7 @@ void idMD5Anim::GetOriginRotation( idQuat &rotation, int time, int cyclecount ) 
 			q1.z = jointframe1[1];
 			q2.y = jointframe2[0];
 			q2.z = jointframe2[1];
-			q1.x = baseFrame[ 0 ].q.x;
+			q1.x = baseRoot.q.x;
 			q2.x = q1.x;
 			q1.w = q1.CalcW();
 			q2.w = q2.CalcW();
@@ -595,14 +692,18 @@ void idMD5Anim::GetBounds( idBounds &bnds, int time, int cyclecount ) const {
 
 	ConvertTimeToFrame( time, cyclecount, frame );
 
-	bnds = bounds[ frame.frame1 ];
-	bnds.AddBounds( bounds[ frame.frame2 ] );
+	idBounds bnds2;
+	FrameBounds( frame.frame1, bnds );
+	FrameBounds( frame.frame2, bnds2 );
+	bnds.AddBounds( bnds2 );
 
 	// origin position
-	offset = baseFrame[ 0 ].t;
+	offset = baseRoot.t;
 	if ( jointInfo[ 0 ].animBits & ( ANIM_TX | ANIM_TY | ANIM_TZ ) ) {
-		const float *componentPtr1 = &componentFrames[ numAnimatedComponents * frame.frame1 + jointInfo[ 0 ].firstComponent ];
-		const float *componentPtr2 = &componentFrames[ numAnimatedComponents * frame.frame2 + jointInfo[ 0 ].firstComponent ];
+		float root1[6];
+		const float *componentPtr1 = FrameComponents( frame.frame1, jointInfo[ 0 ].firstComponent, 6, root1 );
+		float root2[6];
+		const float *componentPtr2 = FrameComponents( frame.frame2, jointInfo[ 0 ].firstComponent, 6, root2 );
 
 		if ( jointInfo[ 0 ].animBits & ANIM_TX ) {
 			offset.x = *componentPtr1 * frame.frontlerp + *componentPtr2 * frame.backlerp;
@@ -644,19 +745,25 @@ void idMD5Anim::GetInterpolatedFrame( frameBlend_t &frame, idJointQuat *joints, 
 	int						*lerpIndex;
 
 	// copy the baseframe
-	SIMDProcessor->Memcpy( joints, baseFrame.Ptr(), baseFrame.Num() * sizeof( baseFrame[ 0 ] ) );
+	SIMDProcessor->Memcpy( joints, BaseFrame(), numJoints * sizeof( idJointQuat ) );
 
 	if ( !numAnimatedComponents ) {
 		// just use the base frame
 		return;
 	}
 
-	blendJoints = (idJointQuat *)_alloca16( baseFrame.Num() * sizeof( blendPtr[ 0 ] ) );
-	lerpIndex = (int *)_alloca16( baseFrame.Num() * sizeof( lerpIndex[ 0 ] ) );
+	blendJoints = (idJointQuat *)_alloca16( numJoints * sizeof( blendPtr[ 0 ] ) );
+	lerpIndex = (int *)_alloca16( numJoints * sizeof( lerpIndex[ 0 ] ) );
 	numLerpJoints = 0;
 
-	frame1 = &componentFrames[ frame.frame1 * numAnimatedComponents ];
-	frame2 = &componentFrames[ frame.frame2 * numAnimatedComponents ];
+#ifdef ID_DREAMCAST_PORT
+	float *tmp1 = dcDataSize ? ( float * )_alloca16( numAnimatedComponents * sizeof( float ) ) : NULL;
+	float *tmp2 = dcDataSize ? ( float * )_alloca16( numAnimatedComponents * sizeof( float ) ) : NULL;
+#else
+	float *tmp1 = NULL, *tmp2 = NULL;
+#endif
+	frame1 = FrameComponents( frame.frame1, 0, numAnimatedComponents, tmp1 );
+	frame2 = FrameComponents( frame.frame2, 0, numAnimatedComponents, tmp2 );
 
 	for ( i = 0; i < numIndexes; i++ ) {
 		int j = index[i];
@@ -829,14 +936,19 @@ void idMD5Anim::GetSingleFrame( int framenum, idJointQuat *joints, const int *in
 	const jointAnimInfo_t	*infoPtr;
 
 	// copy the baseframe
-	SIMDProcessor->Memcpy( joints, baseFrame.Ptr(), baseFrame.Num() * sizeof( baseFrame[ 0 ] ) );
+	SIMDProcessor->Memcpy( joints, BaseFrame(), numJoints * sizeof( idJointQuat ) );
 
 	if ( ( framenum == 0 ) || !numAnimatedComponents ) {
 		// just use the base frame
 		return;
 	}
 
-	frame = &componentFrames[ framenum * numAnimatedComponents ];
+#ifdef ID_DREAMCAST_PORT
+	float *tmp = dcDataSize ? ( float * )_alloca16( numAnimatedComponents * sizeof( float ) ) : NULL;
+#else
+	float *tmp = NULL;
+#endif
+	frame = FrameComponents( framenum, 0, numAnimatedComponents, tmp );
 
 	for ( i = 0; i < numIndexes; i++ ) {
 		int j = index[i];
