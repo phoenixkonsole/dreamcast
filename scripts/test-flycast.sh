@@ -10,7 +10,8 @@ demo=false
 map=false
 seconds=30
 done_re='Couldn.t load default.cfg'
-fail_re='Out of memory|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc'
+# KOS' sbrk also prints "Out of memory" when malloc then finds a free block
+fail_re='malloc failure|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc'
 if [[ ${1:-} == --demo || ${1:-} == --map ]]; then
     demo=true
     [[ $1 == --map ]] && map=true
@@ -60,9 +61,9 @@ echo "Flycast stopped after $(( SECONDS - start )) s ($outcome)"
 [[ $outcome == exited ]] && { echo "Flycast exited before the test finished" >&2; exit 1; }
 if [[ $map == true ]]; then
     # disc made with scripts/make-test-disc.sh --map NAME
-    grep -E "^\[DC\] map: |^in use bytes|msec to load|Sys_Error|Out of memory" "$log" || true
+    grep -E "^\[DC\] map: |^in use bytes|msec to load|Sys_Error|malloc failure" "$log" || true
     awk '
-        /Out of memory|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc/ { failed=1 }
+        /malloc failure|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc/ { failed=1 }
         /\[DC\] map: 10 game frames run/ { loaded=1 }
         END { exit (failed || !loaded) }
     ' "$log" || { echo "Map load failed or incomplete. See $log" >&2; exit 1; }
@@ -71,7 +72,7 @@ if [[ $map == true ]]; then
 fi
 if [[ $demo == true ]]; then
     awk '
-        /Out of memory|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc/ { failed=1 }
+        /malloc failure|ASSERTION FAILURE|Sys_Error:|Flycast has stopped|bad_alloc/ { failed=1 }
         /\[DC\] main/ { if (stage) failed=1; stage=1 }
         /\[DC\] script VM ready/ && stage==1 { stage=2 }
         /\[DC\] headless session \(demo\)/ && stage==2 { stage=3 }

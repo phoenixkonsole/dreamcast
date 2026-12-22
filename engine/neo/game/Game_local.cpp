@@ -3359,6 +3359,10 @@ void idGameLocal::SpawnMapEntities( void ) {
 		if ( !InhibitEntitySpawn( args ) ) {
 #ifdef ID_DREAMCAST_PORT
 			// progress on the serial console: where a map load stops
+#ifndef DC_HOST_ANALYSIS
+			extern int dc_spawnIndex;
+			dc_spawnIndex = i;
+#endif
 			if ( developer.GetBool() || ( i % 50 ) == 0 ) {
 				Printf( "[DC] spawn %d/%d %s (%s)\n", i, numEntities, args.GetString( "name" ), args.GetString( "classname" ) );
 				if ( ( i % 50 ) == 0 ) {

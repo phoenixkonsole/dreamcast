@@ -2655,6 +2655,11 @@ void idCollisionModelManagerLocal::PolygonFromWinding( cm_model_t *model, idFixe
 	}
 
 	// get one winding that is not or only partly contained in brushes
+#ifdef ID_DREAMCAST_PORT
+	// without brushes (render models) nothing is chopped: do not allocate
+	// the winding lists (492 KB) for it
+	if ( model->numBrushes )
+#endif
 	w = WindingOutsideBrushes( w, plane, contents, primitiveNum, model->node );
 
 	// if the polygon is fully contained within a brush
@@ -3018,6 +3023,17 @@ void idCollisionModelManagerLocal::RemapEdges( cm_node_t *node, int *edgeRemap )
 	}
 }
 
+#ifdef ID_DREAMCAST_PORT
+// Mem_Alloc is malloc here (USE_LIBC_MALLOC)
+static void *CM_DC_Shrink( void *p, int size ) {
+	if ( !p || !size ) {
+		return p;
+	}
+	void *n = realloc( p, size );
+	return n ? n : p;
+}
+#endif
+
 /*
 ==================
 idCollisionModelManagerLocal::OptimizeArrays
@@ -3072,6 +3088,15 @@ void idCollisionModelManagerLocal::OptimizeArrays( cm_model_t *model ) {
 	model->numEdges = newNumEdges;
 
 	Mem_Free( remap );
+
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast: shrink in place, a copy needs both arrays at once
+	model->vertices = (cm_vertex_t *) CM_DC_Shrink( model->vertices, model->numVertices * sizeof(cm_vertex_t) );
+	model->edges = (cm_edge_t *) CM_DC_Shrink( model->edges, model->numEdges * sizeof(cm_edge_t) );
+	model->maxVertices = model->numVertices;
+	model->maxEdges = model->numEdges;
+	return;
+#endif
 
 	// realloc vertices
 	oldVertices = model->vertices;
@@ -3182,6 +3207,13 @@ void idCollisionModelManagerLocal::FinishModel( cm_model_t *model ) {
 	// try to merge polygons
 	checkCount++;
 	MergeTreePolygons( model, model->node );
+#ifdef ID_DREAMCAST_PORT
+	// a render model is built on its own and its hash (120 KB) is not needed
+	// any more; the models of a map share theirs
+	if ( loaded ) {
+		ShutdownHash();
+	}
+#endif
 	// find internal edges (no mesh can ever collide with internal edges)
 	checkCount++;
 	FindInternalEdges( model, model->node );
@@ -3275,6 +3307,10 @@ cm_model_t *idCollisionModelManagerLocal::LoadRenderModel( const char *fileName 
 		model->maxVertices += surf->geometry->numVerts;
 		model->maxEdges += surf->geometry->numIndexes;
 	}
+#ifdef ID_DREAMCAST_PORT
+	// most edges are shared by two triangles; GetEdge grows the array if not
+	model->maxEdges = model->maxEdges * 2 / 3 + 16;
+#endif
 
 	model->vertices = (cm_vertex_t *) Mem_ClearedAlloc( model->maxVertices * sizeof(cm_vertex_t) );
 	model->edges = (cm_edge_t *) Mem_ClearedAlloc( model->maxEdges * sizeof(cm_edge_t) );
@@ -3640,8 +3676,8 @@ void idCollisionModelManagerLocal::LoadMap( const idMapFile *mapFile ) {
 	// shutdown the hash
 	ShutdownHash();
 #ifdef DC_HOST_ANALYSIS
-	extern void CM_TraceTest( idCollisionModelManager *cm );
-	CM_TraceTest( this );
+	extern void CM_TraceTest( idCollisionModelManager *cm, cmHandle_t model );
+	CM_TraceTest( this, 0 );
 #endif
 }
 
@@ -3816,6 +3852,10 @@ cmHandle_t idCollisionModelManagerLocal::LoadModel( const char *modelName, const
 #endif
 	if ( models[numModels] != NULL ) {
 		numModels++;
+#ifdef DC_HOST_ANALYSIS
+		extern void CM_TraceTest( idCollisionModelManager *cm, cmHandle_t model );
+		CM_TraceTest( this, numModels - 1 );
+#endif
 		return ( numModels - 1 );
 	}
 
