@@ -1331,11 +1331,19 @@ reserves memory for global variables and returns the starting pointer
 ==============
 */
 byte *idProgram::ReserveMem(int size) {
+#ifdef ID_DREAMCAST_PORT
+	if ( numVariables + size > maxVariables ) {
+		throw idCompileError( va( "Exceeded global memory size (%d bytes)", maxVariables ) );
+	}
+	byte *res = &variables[ numVariables ];
+	numVariables += size;
+#else
 	byte *res = &variables[ numVariables ];
 	numVariables += size;
 	if ( numVariables > sizeof( variables ) ) {
 		throw idCompileError( va( "Exceeded global memory size (%zd bytes)", sizeof( variables ) ) );
 	}
+#endif
 
 	memset( res, 0, size );
 
@@ -1745,6 +1753,11 @@ void idProgram::BeginCompilation( void ) {
 	statement_t	*statement;
 
 	FreeData();
+#ifdef ID_DREAMCAST_PORT
+	// compiling from text: the full limits
+	SetMaxVariables( MAX_GLOBALS );
+	functions.Reserve( MAX_FUNCS );
+#endif
 
 	try {
 		// make the first statement a return for a "NULL" function
@@ -1856,12 +1869,25 @@ void idProgram::FinishCompilation( void ) {
 	top_slots		= defSlots.Num();
 #endif
 
+#ifdef ID_DREAMCAST_PORT
+	variableDefaults.Set( variables, numVariables );
+#else
 	variableDefaults.Clear();
 	variableDefaults.SetNum( numVariables );
 
 	for( i = 0; i < numVariables; i++ ) {
 		variableDefaults[ i ] = variables[ i ];
 	}
+#endif
+#ifdef DC_HOST_ANALYSIS
+	{
+		int nz = 0, runs = 0;
+		for ( i = 0; i < numVariables; i++ ) {
+			if ( variables[i] ) { nz++; if ( i == 0 || !variables[i-1] ) runs++; }
+		}
+		gameLocal.Printf( "[DC] script globals: %d bytes, %d not zero in %d runs\n", numVariables, nz, runs );
+	}
+#endif
 }
 
 /*
@@ -1905,7 +1931,11 @@ void idProgram::CompileStats( void ) {
 
 	memused += statements.MemoryUsed();
 	memused += functions.MemoryUsed();	// name and filename of functions are shared, so no need to include them
+#ifdef ID_DREAMCAST_PORT
+	memused += maxVariables + variableDefaults.Allocated();
+#else
 	memused += sizeof( variables );
+#endif
 
 	gameLocal.Printf( "Memory usage:\n" );
 	gameLocal.Printf( "     Strings: %d, %d bytes\n", fileList.Num(), stringspace );
@@ -2043,7 +2073,14 @@ void idProgram::FreeData( void ) {
 	filenum = 0;
 
 	numVariables = 0;
+#ifdef ID_DREAMCAST_PORT
+	if ( variables ) {
+		memset( variables, 0, maxVariables );
+	}
+	variableDefaults.Clear();
+#else
 	memset( variables, 0, sizeof( variables ) );
+#endif
 
 	// clear all the strings in the functions so that it doesn't look like we're leaking memory.
 	for( i = 0; i < functions.Num(); i++ ) {
@@ -2129,7 +2166,11 @@ void idProgram::Save( idSaveGame *savefile ) const {
 	}
 
 	for ( i = 0; i < variableDefaults.Num(); i++ ) {
+#ifdef ID_DREAMCAST_PORT
+		if ( variables[i] != variableDefaults.Get( i ) ) {
+#else
 		if ( variables[i] != variableDefaults[i] ) {
+#endif
 			savefile->WriteInt( i );
 			savefile->WriteByte( variables[i] );
 		}
@@ -2164,6 +2205,11 @@ bool idProgram::Restore( idRestoreGame *savefile ) {
 
 	savefile->ReadInt( index );
 	while( index >= 0 ) {
+#ifdef ID_DREAMCAST_PORT
+		if ( index >= maxVariables ) {
+			savefile->Error( "idProgram::Restore: global %d outside of %d bytes", index, maxVariables );
+		}
+#endif
 		savefile->ReadByte( variables[index] );
 		savefile->ReadInt( index );
 	}
@@ -2300,9 +2346,13 @@ void idProgram::Restart( void ) {
 
 	// reset the variables to their default values
 	numVariables = variableDefaults.Num();
+#ifdef ID_DREAMCAST_PORT
+	variableDefaults.CopyTo( variables );
+#else
 	for( i = 0; i < numVariables; i++ ) {
 		variables[ i ] = variableDefaults[ i ];
 	}
+#endif
 }
 
 /*
@@ -2336,6 +2386,10 @@ idProgram::idProgram
 ================
 */
 idProgram::idProgram() {
+#ifdef ID_DREAMCAST_PORT
+	variables = NULL;
+	maxVariables = 0;
+#endif
 	FreeData();
 }
 
@@ -2346,7 +2400,89 @@ idProgram::~idProgram
 */
 idProgram::~idProgram() {
 	FreeData();
+#ifdef ID_DREAMCAST_PORT
+	Mem_Free( variables );
+	variables = NULL;
+	maxVariables = 0;
+#endif
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+idProgram::SetMaxVariables
+
+only while no globals are allocated
+================
+*/
+void idProgram::SetMaxVariables( int size ) {
+	assert( numVariables == 0 );
+	if ( size != maxVariables ) {
+		Mem_Free( variables );
+		variables = ( byte * )Mem_Alloc( size );
+		maxVariables = size;
+	}
+	memset( variables, 0, size );
+}
+
+/*
+================
+dcSparseBytes
+================
+*/
+void dcSparseBytes::Set( const byte *src, int n ) {
+	Clear();
+	num = n;
+	int i = 0;
+	while ( i < n ) {
+		while ( i < n && !src[i] ) {
+			i++;
+		}
+		if ( i >= n ) {
+			break;
+		}
+		// a run ends at 12 zero bytes in a row: a span costs 12 bytes
+		int start = i, zeros = 0;
+		while ( i < n && zeros < 12 ) {
+			zeros = src[i] ? 0 : zeros + 1;
+			i++;
+		}
+		int end = i - zeros;
+		span_t span;
+		span.start = start;
+		span.length = end - start;
+		span.offset = data.Num();
+		spans.Append( span );
+		data.SetNum( span.offset + span.length );
+		memcpy( data.Ptr() + span.offset, src + start, span.length );
+	}
+	spans.Condense();
+	data.Condense();
+}
+
+void dcSparseBytes::CopyTo( byte *dst ) const {
+	memset( dst, 0, num );
+	for ( int i = 0; i < spans.Num(); i++ ) {
+		memcpy( dst + spans[i].start, data.Ptr() + spans[i].offset, spans[i].length );
+	}
+}
+
+byte dcSparseBytes::Get( int i ) const {
+	int lo = 0, hi = spans.Num() - 1;
+	while ( lo <= hi ) {
+		int mid = ( lo + hi ) >> 1;
+		const span_t &s = spans[mid];
+		if ( i < s.start ) {
+			hi = mid - 1;
+		} else if ( i >= s.start + s.length ) {
+			lo = mid + 1;
+		} else {
+			return data[s.offset + i - s.start];
+		}
+	}
+	return 0;
+}
+#endif
 
 /*
 ================

@@ -56,7 +56,11 @@ void SCR_DrawTextRightAlign( float &y, const char *text, ... ) id_attribute((for
 #define CONSOLE_FIRSTREPEAT		200
 #define CONSOLE_REPEAT			100
 
+#ifdef ID_DREAMCAST_PORT
+#define	COMMAND_HISTORY			8		// Dreamcast: 800 bytes each
+#else
 #define	COMMAND_HISTORY			64
+#endif
 
 // the console will query the cvar and command systems for
 // command completion information

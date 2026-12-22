@@ -110,10 +110,24 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   ~10.000 Einheiten Weg). Host-Spitze des Startsegments 33,3 → 22,3 MB.
 - 🔴 Animationen beim Abspielen vom GD-ROM: lange Sequenzen (bis 0,7 MB)
   laden synchron. Vorab laden, wenn ein Skript eine Sequenz ankündigt.
-- 🔴 Grundlast nach dem Start (6,3 MB) und Karte bis KI-Daten (3 MB)
-  passen nicht neben Entities und Modelle. Größte Posten auf dem Host:
-  Render-Modelle 3 MB, GUI-Fenster 1,6 MB, Entities 1,25 MB,
-  Bildobjekte 1,2 MB, Skript-VM 2,3 MB, `.bss` 2,74 MB.
+- [x] `.bss` 2,74 → 1,43 MB: Netzwerk-Server/-Client auf einen Client
+  (`MAX_ASYNC_CLIENTS` 1, 16 Challenges), Befehls-Demo-Log aus,
+  Schiebetabellen 512 statt 4096 Einträge (mit Fehlerprüfung),
+  Multiplayer-Spawnpunkte 256, Konsolenhistorie 8, Befehlspuffer 16 KB,
+  `va`/`FloatArrayToString` kleiner (`va` jetzt mit Längenprüfung).
+  Skript-VM: globale Variablen und Funktionsliste in der Größe des
+  vorkompilierten Programms (+4 KB/+64 Reserve), Startwerte der Variablen
+  dünn besetzt (147 → 26 KB). Vorkompilierte Skripte bleiben byte-gleich.
+- [x] `idImage` ohne eingebetteten Hintergrund-Ladepuffer (1.232 → 132
+  Byte pro Bild, der Puffer entsteht nur beim Hintergrundladen).
+- [x] Hänger beim Lesen kleiner Dateien behoben: KOS holt den Rest unter
+  32 Byte am Ende eines CD-Streams mit einer Anfrage, die in Flycast nie
+  fertig wird (2.036-Byte-Datei). `dc_discio` beendet den Stream vor dem
+  Rest.
+- 🔴 `demo_mars_city1` (Startsegment) spawnt in Flycast ~50 von 437
+  Entities, dann ist der Heap voll (11,0 MB). Bis zu den KI-Daten sind
+  9,2 MB belegt. Größte Posten auf dem Host: Render-Modelle 3 MB,
+  GUI-Fenster 1,6 MB, Entities 1,25 MB.
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
 - 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker

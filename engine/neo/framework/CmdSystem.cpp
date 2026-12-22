@@ -80,7 +80,11 @@ public:
 	commandDef_t *			GetCommands( void ) const { return commands; }
 
 private:
+#ifdef ID_DREAMCAST_PORT
+	static const int		MAX_CMD_BUFFER = 0x4000;	// Dreamcast: default.cfg is 6 KB
+#else
 	static const int		MAX_CMD_BUFFER = 0x10000;
+#endif
 
 	commandDef_t *			commands;
 

@@ -109,7 +109,7 @@ dhewm WIP		42
 #define ASYNC_PROTOCOL_VERSION	(( ASYNC_PROTOCOL_MAJOR << 16 ) + ASYNC_PROTOCOL_MINOR)
 
 #ifdef ID_DREAMCAST_PORT
-#define MAX_ASYNC_CLIENTS		(4)		// Dreamcast: 16 MB RAM, single player
+#define MAX_ASYNC_CLIENTS		(1)		// Dreamcast: single player, no network server (250 KB)
 #else
 #define MAX_ASYNC_CLIENTS		(32)
 #endif

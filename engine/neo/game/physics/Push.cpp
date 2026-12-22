@@ -60,8 +60,8 @@ void idPush::SaveEntityPosition( idEntity *ent ) {
 	}
 
 	// don't overflow
-	if ( numPushed >= MAX_GENTITIES ) {
-		gameLocal.Error( "more than MAX_GENTITIES pushed entities" );
+	if ( numPushed >= MAX_PUSHED ) {
+		gameLocal.Error( "more than MAX_PUSHED pushed entities" );
 		return;
 	}
 
@@ -214,6 +214,9 @@ void idPush::AddEntityToPushedGroup( idEntity *ent, float fraction, bool groundC
 	}
 
 	// put the entity in the group
+	if ( pushedGroupSize >= MAX_PUSHED ) {
+		gameLocal.Error( "more than MAX_PUSHED entities in a pushed group" );
+	}
 	pushedGroupSize++;
 	pushedGroup[i].ent = ent;
 	pushedGroup[i].fraction = fraction;

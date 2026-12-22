@@ -516,6 +516,69 @@ single idProgram.
 
 ***********************************************************************/
 
+#ifdef ID_DREAMCAST_PORT
+/*
+Dreamcast port: the initial values of the script globals. Only 14 KB of the
+147 KB the demo needs are not zero, so only the runs that are not are kept.
+*/
+class dcSparseBytes {
+public:
+						dcSparseBytes( void ) : num( 0 ) {}
+	void				Set( const byte *src, int n );
+	void				CopyTo( byte *dst ) const;		// Num() bytes
+	byte				Get( int i ) const;
+	int					Num( void ) const { return num; }
+	void				Clear( void ) { spans.Clear(); data.Clear(); num = 0; }
+	size_t				Allocated( void ) const { return spans.Allocated() + data.Allocated(); }
+
+private:
+	struct span_t {
+		int				start;
+		int				length;
+		int				offset;		// in data
+	};
+	idList<span_t>		spans;
+	idList<byte>		data;
+	int					num;
+};
+
+/*
+Dreamcast port: a list that never moves its elements (function_t pointers
+are kept everywhere) with a capacity set at run time: the precompiled
+program knows how many functions it has.
+*/
+template< class type >
+class dcFixedList {
+public:
+						dcFixedList( void ) : list( NULL ), num( 0 ), size( 0 ) {}
+						~dcFixedList( void ) { delete[] list; }
+	void				Reserve( int capacity ) {
+							assert( num == 0 );
+							if ( capacity != size ) {
+								delete[] list;
+								list = capacity ? new type[capacity] : NULL;
+								size = capacity;
+							}
+						}
+	int					Num( void ) const { return num; }
+	int					Max( void ) const { return size; }
+	void				SetNum( int n ) { assert( n >= 0 && n <= size ); num = n; }
+	void				Clear( void ) { num = 0; }
+	type *				Alloc( void ) { return num < size ? &list[num++] : NULL; }
+	size_t				MemoryUsed( void ) const { return num * sizeof( type ); }
+	type &				operator[]( int index ) { assert( index >= 0 && index < num ); return list[index]; }
+	const type &		operator[]( int index ) const { assert( index >= 0 && index < num ); return list[index]; }
+
+private:
+	type *				list;
+	int					num;
+	int					size;
+};
+
+#define DC_SPARE_FUNCS		64		// functions and bytes of globals a precompiled
+#define DC_SPARE_GLOBALS	4096	// program leaves for scripts compiled later
+#endif
+
 class idProgram {
 private:
 	idStrList									fileList;
@@ -523,13 +586,18 @@ private:
 	int											filenum;
 
 	int											numVariables;
-	byte										variables[ MAX_GLOBALS ];
 #ifdef ID_DREAMCAST_PORT
-	idList<byte> variableDefaults;
+	// sized for the program: 196 KB static -> 151 KB (demo), defaults 147 -> 26 KB
+	byte *										variables;
+	int											maxVariables;
+	void										SetMaxVariables( int size );
+	dcSparseBytes								variableDefaults;
+	dcFixedList<function_t>						functions;		// 245 KB static -> 174 KB (demo)
 #else
+	byte										variables[ MAX_GLOBALS ];
 	idStaticList<byte,MAX_GLOBALS>				variableDefaults;
-#endif
 	idStaticList<function_t,MAX_FUNCS>			functions;
+#endif
 #ifdef ID_DREAMCAST_PORT
 	PagedStatements<statement_t, MAX_STATEMENTS> statements;
 #else

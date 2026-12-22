@@ -184,7 +184,7 @@ bool idProgram::LoadPrecompiled( const char *defaultScript ) {
 		problem = "unknown format";
 	} else if ( in->U32() != EventSignature() ) {
 		problem = "built for other game code";
-	} else if ( in->U32() != MAX_STRING_LEN || in->U32() != sizeof( variables ) ) {
+	} else if ( in->U32() != MAX_STRING_LEN || in->U32() != MAX_GLOBALS ) {
 		problem = "other program limits";
 	}
 
@@ -222,10 +222,15 @@ bool idProgram::LoadPrecompiled( const char *defaultScript ) {
 
 	// global memory
 	numVariables = in->I32();
-	if ( numVariables < 0 || numVariables > ( int )sizeof( variables ) ) {
+	if ( numVariables < 0 || numVariables > MAX_GLOBALS ) {
 		numVariables = 0;
 		problem = "global memory";
 	} else {
+		// sized for this program plus scripts compiled later
+		const int n = numVariables;
+		numVariables = 0;
+		SetMaxVariables( Min( n + DC_SPARE_GLOBALS, MAX_GLOBALS ) );
+		numVariables = n;
 		in->Bytes( variables, numVariables );
 	}
 
@@ -251,6 +256,7 @@ bool idProgram::LoadPrecompiled( const char *defaultScript ) {
 			def->num = varDefs.Append( def );
 			AssignSlot( def );
 		}
+		functions.Reserve( Min( numFunctions + DC_SPARE_FUNCS, MAX_FUNCS ) );
 		functions.SetNum( numFunctions );
 	}
 
@@ -483,7 +489,7 @@ bool idProgram::WritePrecompiled( const char *defaultScript, const char *path ) 
 	out.U32( PRECOMPILED_VERSION );
 	out.U32( EventSignature() );
 	out.U32( MAX_STRING_LEN );
-	out.U32( sizeof( variables ) );
+	out.U32( MAX_GLOBALS );
 
 	out.U32( fileList.Num() );
 	for ( i = 0; i < fileList.Num(); i++ ) {
@@ -523,7 +529,7 @@ bool idProgram::WritePrecompiled( const char *defaultScript, const char *path ) 
 	}
 
 	const byte *globalStart = variables;
-	const byte *globalEnd = variables + sizeof( variables );
+	const byte *globalEnd = variables + maxVariables;
 	for ( i = 0; i < varDefs.Num(); i++ ) {
 		const idVarDef *def = varDefs[ i ];
 		out.Str( def->Name() );

@@ -1821,28 +1821,34 @@ void idImage::StartBackgroundImageLoad() {
 		return;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( !bgl ) {
+		bgl = new backgroundDownload_t();	// value-initialized
+		bgl->opcode = DLTYPE_FILE;
+	}
+#endif
 	bglNext = globalImages->backgroundImageLoads;
 	globalImages->backgroundImageLoads = this;
 
 	char	filename[MAX_IMAGE_NAME];
 	ImageProgramStringToCompressedFileName( imgName, filename );
 
-	bgl.completed = false;
-	bgl.f = fileSystem->OpenFileRead( filename );
-	if ( !bgl.f ) {
+	BGL.completed = false;
+	BGL.f = fileSystem->OpenFileRead( filename );
+	if ( !BGL.f ) {
 		common->Warning( "idImageManager::StartBackgroundImageLoad: Couldn't load %s", imgName.c_str() );
 		return;
 	}
-	bgl.file.position = 0;
-	bgl.file.length = bgl.f->Length();
-	if ( bgl.file.length < sizeof( ddsFileHeader_t ) ) {
+	BGL.file.position = 0;
+	BGL.file.length = BGL.f->Length();
+	if ( BGL.file.length < sizeof( ddsFileHeader_t ) ) {
 		common->Warning( "idImageManager::StartBackgroundImageLoad: %s had a bad file length", imgName.c_str() );
 		return;
 	}
 
-	bgl.file.buffer = R_StaticAlloc( bgl.file.length );
+	BGL.file.buffer = R_StaticAlloc( BGL.file.length );
 
-	fileSystem->BackgroundDownload( &bgl );
+	fileSystem->BackgroundDownload( &BGL );
 
 	imageManager.numActiveBackgroundImageLoads++;
 
@@ -1884,12 +1890,21 @@ void idImageManager::CompleteBackgroundImageLoads() {
 
 	for ( idImage *image = backgroundImageLoads ; image ; image = next ) {
 		next = image->bglNext;
-		if ( image->bgl.completed ) {
+#ifdef ID_DREAMCAST_PORT
+		backgroundDownload_t &dl = *image->bgl;
+#else
+		backgroundDownload_t &dl = image->bgl;
+#endif
+		if ( dl.completed ) {
 			numActiveBackgroundImageLoads--;
-			fileSystem->CloseFile( image->bgl.f );
+			fileSystem->CloseFile( dl.f );
 			// upload the image
-			image->UploadPrecompressedImage( (byte *)image->bgl.file.buffer, image->bgl.file.length );
-			R_StaticFree( image->bgl.file.buffer );
+			image->UploadPrecompressedImage( (byte *)dl.file.buffer, dl.file.length );
+			R_StaticFree( dl.file.buffer );
+#ifdef ID_DREAMCAST_PORT
+			delete image->bgl;
+			image->bgl = NULL;
+#endif
 			if ( image_showBackgroundLoads.GetBool() ) {
 				common->Printf( "R_CompleteBackgroundImageLoad: %s\n", image->imgName.c_str() );
 			}
