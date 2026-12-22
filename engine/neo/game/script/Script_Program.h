@@ -366,6 +366,10 @@ private:
 	idTypeDef *				typeDef;
 	idVarDefName *			name;		// name of this var
 	idVarDef *				next;		// next var with the same name
+#ifdef ID_DREAMCAST_PORT
+public:
+	unsigned short			slot;		// index in scriptDefSlots, see scriptDefRef
+#endif
 };
 
 /***********************************************************************
@@ -428,9 +432,35 @@ extern	idVarDef	def_jumpoffset;		// only used for jump opcodes
 extern	idVarDef	def_argsize;		// only used for function call and thread opcodes
 extern	idVarDef	def_boolean;
 
+#ifdef ID_DREAMCAST_PORT
+/*
+Dreamcast port: statements refer to their operands by a 16 bit slot instead
+of a pointer (12 instead of 20 bytes per statement, ~67,000 statements in the
+demo). Slots are stable: varDefs renumbers defs when the compiler frees one,
+slots never move. Slot 0 is NULL, the static def_* follow, then every def in
+the order it was allocated. scriptDefRef behaves like an idVarDef pointer.
+*/
+extern idVarDef **scriptDefSlots;
+
+class scriptDefRef {
+public:
+	operator idVarDef *() const { return scriptDefSlots[ slot ]; }
+	idVarDef *operator->() const { return scriptDefSlots[ slot ]; }
+	scriptDefRef &operator=( idVarDef *def ) { slot = def ? def->slot : 0; return *this; }
+	unsigned short Slot( void ) const { return slot; }
+private:
+	unsigned short slot;
+};
+#endif
+
 typedef struct statement_s {
+#ifdef ID_DREAMCAST_PORT
+	unsigned char	op;
+	unsigned char	flags;
+#else
 	unsigned short	op;
 	unsigned short	flags; // DG: added this for ugly hacks
+#endif
 	enum {
 		// op is OP_OBJECTCALL and when the statement was created the function/method
 		// implementation hasn't been parsed yet (only the declaration/prototype)
@@ -440,9 +470,15 @@ typedef struct statement_s {
 	// DG: moved linenumber and file up here to prevent wasting 8 bytes of padding on 64bit
 	unsigned short	linenumber;
 	unsigned short	file;
+#ifdef ID_DREAMCAST_PORT
+	scriptDefRef	a;
+	scriptDefRef	b;
+	scriptDefRef	c;
+#else
 	idVarDef		*a;
 	idVarDef		*b;
 	idVarDef		*c;
+#endif
 } statement_t;
 
 /***********************************************************************
@@ -479,6 +515,12 @@ private:
 	idList<idVarDefName *>						varDefNames;
 	idHashIndex									varDefNameHash;
 	idList<idVarDef *>							varDefs;
+#ifdef ID_DREAMCAST_PORT
+	idList<idVarDef *>							defSlots;		// see scriptDefRef
+	int											top_slots;
+	void										ResetSlots( int keep );
+	void										AssignSlot( idVarDef *def );
+#endif
 
 	idVarDef									*sysDef;
 

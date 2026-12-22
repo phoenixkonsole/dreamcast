@@ -249,6 +249,7 @@ bool idProgram::LoadPrecompiled( const char *defaultScript ) {
 		for ( i = 0; i < numDefs; i++ ) {
 			idVarDef *def = new idVarDef( NULL );
 			def->num = varDefs.Append( def );
+			AssignSlot( def );
 		}
 		functions.SetNum( numFunctions );
 	}

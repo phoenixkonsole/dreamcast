@@ -38,9 +38,14 @@ Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
 Nach dem Start sind 8,7 MB Heap belegt, frei sind nur ~0,7 MB.
 Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 
-- 🔴 Grundbedarf nach dem Start senken (8,7 MB, Ziel ≤ 6 MB)
+- 🔴 Grundbedarf nach dem Start senken (8,3 MB, Ziel ≤ 6 MB)
   - Decl-Verwaltung (3,4 MB): Namen und Kopfdaten kompakter, Entity-Defs bei Bedarf
-  - Skript-VM (3 MB): Skripte im Konverter vorkompilieren, Compiler-Daten entfallen
+  - [x] Skript-VM 2,9 → 2,4 MB: Anweisungen mit 16-Bit-Slots statt Zeigern
+    (20 → 12 Byte, 1,36 → 0,81 MB)
+  - Skript-VM weiter: Variablendefinitionen (0,46 MB, 14.500 Stück) und
+    ihre Namen kompakter, Typen (0,19 MB)
+  - `idSmokeParticles` reserviert pauschal 640 KB
+  - Blockcache der Disc belegt 128 KB, nach dem Laden verkleinerbar
 - 🔴 Kompaktes Kollisionsformat (`.cm` 6,8 MB → ≤ 2 MB pro Segment) und Engine-Loader
 - 🔴 Segmente begrenzen auch Entities, Animationen und Modelle
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
@@ -67,8 +72,6 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🟠 Auf echter Hardware messen (Flycast emuliert die Laufwerkszeiten nur
   ungefähr)
 - 🟠 Disc-Index statt pk4-Verzeichnis (11.152 Einträge)
-- 🔴 Skript-VM kompakter: Anweisungen mit 16-Bit-Verweisen statt
-  Zeigern (1,36 MB → ~0,9 MB), Namen der Variablen nur bei Bedarf
 
 ## Grafik
 
