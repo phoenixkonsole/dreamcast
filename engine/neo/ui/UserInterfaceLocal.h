@@ -92,6 +92,20 @@ public:
 	void						RecurseSetKeyBindingNames( idWindow *window );
 	idStr						&GetPendingCmd() { return pendingCmd; };
 	idStr						&GetReturnCmd() { return returnCmd; };
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast: the window tree of an in-game GUI is only kept while it
+	// is used (drawn, events, activation). The state dict stays, so the
+	// game can set state on it at any time; the windows are parsed again
+	// from it on the next use. See UserInterface.cpp.
+	void						DC_Unload( void );
+	bool						DC_Use( void );			// false if it could not be loaded
+	bool						DC_Loaded( void ) const { return desktop != NULL; }
+	bool						DC_IsMenu( void ) const { return dcMenuGui; }
+	int							dcLastUse;
+	bool						dcTouched;		// had events: keeps window state, not swept
+	bool						dcMenuGui;
+	bool						dcReloading;
+#endif
 
 private:
 	bool						active;
@@ -135,6 +149,10 @@ public:
 	virtual void				Init();
 	virtual void				Shutdown();
 	virtual void				Touch( const char *name );
+#ifdef ID_DREAMCAST_PORT
+	void						DC_Sweep( void );	// unload GUIs not used for a while
+	int							dcLastSweep;
+#endif
 	virtual void				WritePrecacheCommands( idFile *f );
 	virtual void				SetSize( float width, float height );
 	virtual void				BeginLevelLoad();
