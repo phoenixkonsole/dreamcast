@@ -95,8 +95,20 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   jetzt auch die KI-Daten (+1,1 MB, 9,34 MB belegt) und scheitert am
   ersten Charaktermodell. Die KI-Areas selbst (Flächen, Knoten) liegen
   noch vollständig in jedem Segment.
-- 🔴 Animationen komprimiert und nur bei Bedarf geladen (10,6 MB im
-  Startsegment, siehe Tabelle)
+- [x] Animationen binär (`<datei>.md5anim.dca`, 97,6 MB Text → 15,3 MB):
+  Komponenten auf 16 Bit mit Wertebereich pro Komponente, Bounds auf ganze
+  Einheiten nach außen gerundet. Im Speicher bleiben nur Kopf und
+  Gelenktabelle (8 Byte pro Gelenk); die Bilddaten werden beim Abspielen
+  in einen LRU-Cache geladen (`dc_animCacheKB`, Standard 1024).
+  `DC_ANIMCHECK` vergleicht im Host-Build jede Animation mit dem Text:
+  größte Abweichung 0,006 (Quaternion) und 0,075 Einheiten (Raumschiff mit
+  ~10.000 Einheiten Weg). Host-Spitze des Startsegments 33,3 → 22,3 MB.
+- 🔴 Animationen beim Abspielen vom GD-ROM: lange Sequenzen (bis 0,7 MB)
+  laden synchron. Vorab laden, wenn ein Skript eine Sequenz ankündigt.
+- 🔴 Grundlast nach dem Start (6,3 MB) und Karte bis KI-Daten (3 MB)
+  passen nicht neben Entities und Modelle. Größte Posten auf dem Host:
+  Render-Modelle 3 MB, GUI-Fenster 1,6 MB, Entities 1,25 MB,
+  Bildobjekte 1,2 MB, Skript-VM 2,3 MB, `.bss` 2,74 MB.
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
 - 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker

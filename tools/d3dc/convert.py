@@ -257,6 +257,23 @@ def cmd_engine(a):
             print(f"{mapname}: {mb(len(map_raw))} -> {mb(len(ents))} ({st['entities']} Entities, "
                   f"{st['primitives_dropped']} Brushes/Patches entfernt, CRC {crc}); "
                   f".cm {mb(len(cm_raw))} -> .dcm {mb(len(dcm))}")
+    if not a.map:
+        # animations: header in memory, frames on demand (Anim_dc.cpp)
+        from d3dc import anims
+        n = a_in = a_out = 0
+        for e in vfs.files("models/", ".md5anim"):
+            raw = vfs.read(e.name)
+            data = anims.write_dca(anims.parse_md5anim(raw))
+            dst = os.path.join(a.overlay, e.name + ".dca")
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(data)
+            n += 1
+            a_in += len(raw)
+            a_out += len(data)
+        total_in += a_in
+        total_out += a_out
+        print(f"{n} Animationen: {mb(a_in)} Text -> {mb(a_out)} (.dca)")
     print(f"Engine-Overlay in {a.overlay}: {mb(total_in)} -> {mb(total_out)}")
 
 
