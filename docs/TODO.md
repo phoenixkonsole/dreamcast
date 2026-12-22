@@ -36,9 +36,19 @@ Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
 ## Speicher (Blocker für die erste Karte)
 
 Der Heap reicht in Flycast bis 16 MB und fasst ~8,5 MB. Nach dem Start sind
-6,3 MB belegt (vorher 8,7 MB). `demo_mars_city1` lädt Render-Welt und `.map`
-(dann 7,9 MB belegt) und scheitert an der Kollision, die 4,3 MB braucht.
-Danach kämen noch KI-Daten (1,2 MB), Entities und Modelle.
+6,3 MB belegt. Mit Kartensegmenten lädt `demo_mars_city1` in Flycast
+Render-Welt, `.map` (0,27 MB) und Kollision (0,64 MB, mit Materialien
++1,15 MB, dann 8,2 MB belegt) und scheitert an den KI-Daten (`.aas48`,
+1,9 MB Text). Auf dem Host braucht das Startsegment in der Spitze 33 MB:
+
+| Posten (Host, Startsegment `mars_city1`) | MB |
+|---|---|
+| MD5-Animationen (`idMD5Anim::LoadAnim`) | 10,6 |
+| Render-Modelle (Indizes, Vertices, MD5-Meshes) | 2,9 |
+| GUI-Fenster | 1,6 |
+| Entity-Objekte (`idClass`), davon Animationszustände 0,58 | 1,25 |
+| Bildbeschreibungen (`idImage`) | 1,2 |
+| KI-Erreichbarkeiten | 0,56 |
 Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 
 - [x] Grundbedarf nach dem Start 8,7 → 6,3 MB (Flycast)
@@ -68,10 +78,20 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   `mars_city1`, 60 B + Kantenliste) mit gemeinsamer Ebenentabelle und
   16-Bit-Bounds, Brushes (0,56 MB) ebenso, Knotenverweise (0,45 MB) als Felder
 - [x] Skript-Globals 290 → 192 KB (Originalwert; die Demo braucht 147 KB)
-- 🔴 Segmente begrenzen auch Entities, Animationen und Modelle.
-  `convert.py segments` zeigt: Die Inline-Modelle (Türen, Mover) aller
-  Entities belegen 0,5 / 1,1 / 2,4 MB und stecken in jedem Segment.
-  Kollision pro Segment lohnt erst, wenn die Entities mitsegmentiert werden.
+- [x] Karten in Segmente geteilt (`convert.py engine --segment-mb 1`):
+  Pro Segment eine `.map` mit seinen Entities und eine `.dcm` mit der
+  Weltkollision seiner Areas und den Kollisionsmodellen seiner Entities,
+  Knotenbaum beschnitten. Das Segment mit dem Spielerstart liegt auch unter
+  dem Kartennamen, die übrigen als `<karte>_seg<n>` mit Teststartpunkt.
+  `mars_city1` 7, `mars_city2` 12, `mc_underground` 16 Segmente mit
+  0,4–1,6 MB Kollision. Alle 35 laufen auf dem Host.
+- 🔴 Kartenskripte erwarten Entities anderer Segmente: Der Hauptthread von
+  `map_marscity1`/`map_mc_underground` bricht mit „Entity not found“ ab.
+  Skripte müssen fehlende Entities überspringen oder Segmente kennen.
+- 🔴 KI-Daten (`.aas48`) binär und pro Segment (Erreichbarkeiten nur
+  innerhalb des Segments)
+- 🔴 Animationen komprimiert und nur bei Bedarf geladen (10,6 MB im
+  Startsegment, siehe Tabelle)
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
 - 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker

@@ -1472,6 +1472,13 @@ void idSessionLocal::LoadLoadingGui( const char *mapName ) {
 	idStr stripped = mapName;
 	stripped.StripFileExtension();
 	stripped.StripPath();
+#ifdef ID_DREAMCAST_PORT
+	// map segments (<map>_seg<n>, see tools/d3dc/d3dc/mapsegments.py) use the map's gui
+	int seg = stripped.Find( "_seg" );
+	if ( seg > 0 ) {
+		stripped.CapLength( seg );
+	}
+#endif
 
 	char guiMap[ MAX_STRING_CHARS ];
 	idStr::Copynz( guiMap, va( "guis/map/%s.gui", stripped.c_str() ), MAX_STRING_CHARS );
@@ -1483,7 +1490,9 @@ void idSessionLocal::LoadLoadingGui( const char *mapName ) {
 	} else {
 		guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
 	}
-	guiLoading->SetStateFloat( "map_loading", 0.0f );
+	if ( guiLoading ) {
+		guiLoading->SetStateFloat( "map_loading", 0.0f );
+	}
 }
 
 /*

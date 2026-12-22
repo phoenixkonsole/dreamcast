@@ -340,3 +340,44 @@ def split_world(cf: CollisionFile, proc, budget: int, start=None):
     info = {"segments": len(segs), "unassigned": int((area < 0).sum()), "items": len(area),
             "cost": [s.cost for s in segs]}
     return files, start_seg, info
+
+
+def prune_nodes(nodes: list[tuple[int, float]], bounds) -> list[tuple[int, float]]:
+    """The node tree (preorder) without subtrees that no item reaches.
+
+    A child whose region no item bounds touch is dropped and its parent
+    replaced by the other child. The engine filters the items into whatever
+    tree it gets, so the result stays correct; only empty space is merged."""
+    import numpy as np
+    b = np.asarray(bounds, np.float32).reshape(-1, 6)
+    # tree from preorder
+    children = {}
+    stack = []
+    for i, (ptype, _) in enumerate(nodes):
+        if stack:
+            parent = stack[-1]
+            children.setdefault(parent, []).append(i)
+            if len(children[parent]) == 2:
+                stack.pop()
+        if ptype != -1:
+            stack.append(i)
+    out: list[tuple[int, float]] = []
+
+    def walk(i, idx):
+        # returns the subtree for items idx as a preorder list
+        ptype, dist = nodes[i]
+        if ptype == -1 or not len(idx):
+            return [(-1, 0.0)]
+        c0, c1 = children[i]
+        front = idx[b[idx, 3 + ptype] >= dist]     # touches children[0] (>= dist side)
+        back = idx[b[idx, ptype] <= dist]          # touches children[1]
+        if not len(front):
+            return walk(c1, back)
+        if not len(back):
+            return walk(c0, front)
+        return [(ptype, dist)] + walk(c0, front) + walk(c1, back)
+
+    import sys
+    sys.setrecursionlimit(max(10000, sys.getrecursionlimit()))
+    out = walk(0, np.arange(len(b))) if nodes else []
+    return out
