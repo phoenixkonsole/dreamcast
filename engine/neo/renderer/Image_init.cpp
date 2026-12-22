@@ -2102,7 +2102,13 @@ void idImageManager::EndLevelLoad() {
 	}
 
 	// load the ones we do need, if we are preloading
+#ifdef ID_DREAMCAST_PORT
+	// the PowerVR front end streams its own VQ textures; images for the
+	// engine's renderer are never uploaded on the Dreamcast
+	for ( int i = 0 ; false ; i++ ) {
+#else
 	for ( int i = 0 ; i < images.Num() ; i++ ) {
+#endif
 		idImage	*image = images[ i ];
 		if ( image->generatorFunction ) {
 			continue;

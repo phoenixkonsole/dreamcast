@@ -290,6 +290,7 @@ void CleanupOptimizedShadowTris( srfTriangles_t *tri ) {
 #include <sys/types.h>
 #include <unistd.h>
 
+#ifndef DC_HOST_ANALYSIS	// the analysis build links against glibc
 extern "C" {
 
 // newlib declares these, KallistiOS does not implement them. There are no
@@ -321,3 +322,5 @@ int execl( const char *path, const char *arg, ... ) {
 }
 
 }
+
+#endif // DC_HOST_ANALYSIS

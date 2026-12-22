@@ -1198,7 +1198,14 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 					continue;
 				}
 			}
+#ifdef ID_DREAMCAST_PORT
+			// Dreamcast: no video textures in the world yet. A RoQ decoder per
+			// material costs ~1 MB and decodes the first frame at parse time;
+			// the base class is a silent stand-in.
+			ts->cinematic = new idCinematic;
+#else
 			ts->cinematic = idCinematic::Alloc();
+#endif
 			ts->cinematic->InitFromFile( token.c_str(), loop );
 			continue;
 		}

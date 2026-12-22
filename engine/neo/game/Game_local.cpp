@@ -895,6 +895,10 @@ idGameLocal::LoadMap
 Initializes all map variables common to both save games and spawned games.
 ===================
 */
+#ifdef ID_DREAMCAST_PORT
+extern void DC_HeapStats( const char *stage );	// sys/linux/main.cpp
+#endif
+
 void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	int i;
 	bool sameMap = (mapFile && idStr::Icmp(mapFileName, mapName) == 0);
@@ -917,9 +921,15 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 		}
 	}
 	mapFileName = mapFile->GetName();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats( "map: .map parsed" );
+#endif
 
 	// load the collision map
 	collisionModelManager->LoadMap( mapFile );
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats( "map: collision loaded" );
+#endif
 
 	numClients = 0;
 
@@ -989,6 +999,9 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	for( i = 0; i < aasNames.Num(); i++ ) {
 		aasList[ i ]->Init( idStr( mapFileName ).SetFileExtension( aasNames[ i ] ).c_str(), mapFile->GetGeometryCRC() );
 	}
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats( "map: AAS loaded" );
+#endif
 
 	// clear the smoke particle free list
 	smokeParticles->Init();
@@ -1196,6 +1209,9 @@ void idGameLocal::MapPopulate( void ) {
 	}
 	// parse the key/value pairs and spawn entities
 	SpawnMapEntities();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats( "map: entities spawned" );
+#endif
 
 	// mark location entities in all connected areas
 	SpreadLocations();
@@ -1777,6 +1793,12 @@ void idGameLocal::CacheDictionaryMedia( const idDict *dict ) {
 				// unfortunate flag names, they aren't actually a gui
 			} else {
 				declManager->MediaPrint( "Precaching gui %s\n", kv->GetValue().c_str() );
+#ifdef ID_DREAMCAST_PORT
+				// precaching only warms caches (fonts, materials, images that stay
+				// resident, ~5 MB on demo_mars_city1); GUIs load on first use
+				kv = dict->MatchPrefix( "gui", kv );
+				continue;
+#endif
 				idUserInterface *gui = uiManager->Alloc();
 				if ( gui ) {
 					gui->InitFromFile( kv->GetValue() );

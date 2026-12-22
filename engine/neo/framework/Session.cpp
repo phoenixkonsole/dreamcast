@@ -1544,6 +1544,10 @@ create a game at all.
 Exits with mapSpawned = true
 ===============
 */
+#ifdef ID_DREAMCAST_PORT
+extern void DC_HeapStats( const char *stage );	// sys/linux/main.cpp
+#endif
+
 void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	int		i;
 	bool	reloadingSameMap;
@@ -1645,9 +1649,15 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	common->Printf( "Map: %s\n", mapString.c_str() );
 
 	// let the renderSystem load all the geometry
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats( "map: loading render world" );
+#endif
 	if ( !rw->InitFromMap( fullMapName ) ) {
 		common->Error( "couldn't load %s", fullMapName.c_str() );
 	}
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats( "map: render world loaded" );
+#endif
 
 	// for the synchronous networking we needed to roll the angles over from
 	// level to level, but now we can just clear everything
@@ -1693,6 +1703,9 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		SetBytesNeededForMapLoad( mapString.c_str(), fileSystem->GetReadCount() );
 	}
 	uiManager->EndLevelLoad();
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats( "map: media loaded" );
+#endif
 
 	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
 		// run a few frames to allow everything to settle
@@ -1700,6 +1713,9 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 			game->RunFrame( mapSpawnData.mapSpawnUsercmd );
 		}
 	}
+#ifdef ID_DREAMCAST_PORT
+	DC_HeapStats( "map: 10 game frames run" );
+#endif
 
 	int	msec = Sys_Milliseconds() - start;
 	common->Printf( "%6d msec to load %s\n", msec, mapString.c_str() );
@@ -2504,7 +2520,7 @@ void idSessionLocal::Draw() {
 		if ( guiLoading ) {
 			guiLoading->Redraw( com_frameTime );
 		}
-		if ( guiActive == guiMsg ) {
+		if ( guiMsg && guiActive == guiMsg ) {	// headless Dreamcast session: both are NULL
 			guiMsg->Redraw( com_frameTime );
 		}
 	} else if ( guiTest ) {

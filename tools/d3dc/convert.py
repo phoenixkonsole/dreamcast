@@ -4,6 +4,7 @@
     convert.py scan      <gamedir>               inventory of the data
     convert.py materials <gamedir>               material statistics
     convert.py textures  <gamedir> <outdir>      convert textures to PVR VQ
+    convert.py engine    <gamedir> <overlay>     engine-side map files (see d3dc/engine_maps.py)
 
 <gamedir> is the directory that holds the .pk4 files, e.g. ".../Doom 3/base"
 or ".../Doom 3 Demo/demo".
@@ -173,6 +174,38 @@ def cmd_segments(a):
                   f"{sg.cut_portals} Schnitt-Portal(e)")
 
 
+def cmd_engine(a):
+    from d3dc import engine_maps
+    vfs = GameVFS(a.gamedir)
+    total_in = total_out = 0
+    for e in vfs.files("maps/", ".proc"):
+        name = os.path.splitext(e.name)[0]
+        if a.map and not name.endswith("/" + a.map) and name != a.map:
+            continue
+        raw = vfs.read(e.name)
+        skel, st = engine_maps.strip_proc(raw)
+        dst = os.path.join(a.overlay, e.name)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "wb") as f:
+            f.write(skel)
+        total_in += len(raw)
+        total_out += len(skel)
+        print(f"{e.name}: {mb(len(raw))} -> {mb(len(skel))} ({st['models']} Modelle, "
+              f"{st['surfaces_dropped']} Flächen und {st['shadow_models_dropped']} Schattenmodelle entfernt)")
+        mapname = name + ".map"
+        if vfs.exists(mapname) and vfs.exists(name + ".cm"):
+            crc = engine_maps.cm_geometry_crc(vfs.read(name + ".cm")[:256])
+            raw = vfs.read(mapname)
+            ents, st = engine_maps.strip_map(raw, crc)
+            with open(os.path.join(a.overlay, mapname), "wb") as f:
+                f.write(ents)
+            total_in += len(raw)
+            total_out += len(ents)
+            print(f"{mapname}: {mb(len(raw))} -> {mb(len(ents))} ({st['entities']} Entities, "
+                  f"{st['primitives_dropped']} Brushes/Patches entfernt, CRC {crc})")
+    print(f"Engine-Overlay in {a.overlay}: {mb(total_in)} -> {mb(total_out)}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -208,6 +241,11 @@ def main(argv=None):
     s.add_argument("gamedir")
     s.add_argument("--budget", type=float, default=2.0, help="MB Kollision pro Segment")
     s.set_defaults(fn=cmd_segments)
+    s = sub.add_parser("engine", help="Engine-Overlay: Kartendateien für den Engine-Teil")
+    s.add_argument("gamedir")
+    s.add_argument("overlay", help="Ausgabeordner, wird auf der Disc über das Spielverzeichnis gelegt")
+    s.add_argument("--map", help="nur diese Karte, z. B. demo_mars_city1")
+    s.set_defaults(fn=cmd_engine)
     a = p.parse_args(argv)
     a.fn(a)
 
