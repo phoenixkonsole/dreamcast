@@ -87,8 +87,8 @@ Collision model
 
 #ifdef CM_COMPACT
 /*
-	Dreamcast port: vertices and edges hold only geometry (12 and 24 instead
-	of 24 and 36 bytes, 1.2 MB less for demo_mars_city1). The per-trace state
+	Dreamcast port: vertices and edges hold only geometry (12 bytes each
+	instead of 24 and 36, 1.4 MB less for demo_mars_city1). The per-trace state
 	(checkcount, side, sideSet) of the few vertices and edges a trace touches
 	lives in cm_scratch; CM_S( v ) returns it. A vertex or edge that has no
 	entry yet looks like one not touched in this trace: checkcount differs
@@ -102,11 +102,27 @@ typedef struct cm_vertex_s {
 typedef unsigned short		cmVertexIndex_t;
 #define CM_MAX_VERTICES		0x10000
 
+// The normal only moves an edge by CM_CLIP_EPSILON (0.25). Steps of 1/8192
+// do; at a sharp edge it is 3.3 long.
+struct cmEdgeNormal_t {
+	short					v[3];
+
+	void					operator=( const idVec3 &n ) {
+								for ( int i = 0; i < 3; i++ ) {
+									const float f = idMath::ClampFloat( -3.99f, 3.99f, n[i] ) * 8192.0f;
+									v[i] = (short)( f < 0.0f ? f - 0.5f : f + 0.5f );
+								}
+							}
+							operator idVec3( void ) const { return idVec3( v[0], v[1], v[2] ) * ( 1.0f / 8192.0f ); }
+	idVec3					operator*( float f ) const { return idVec3( *this ) * f; }
+	void					Zero( void ) { v[0] = v[1] = v[2] = 0; }
+};
+
 typedef struct cm_edge_s {
 	cmVertexIndex_t			vertexNum[2];		// start and end point of edge
-	unsigned short			internal;			// a trace model can never collide with internal edges
-	unsigned short			numUsers;			// number of polygons using this edge
-	idVec3					normal;				// edge normal
+	unsigned short			internal : 1;		// a trace model can never collide with internal edges
+	unsigned short			numUsers : 15;		// number of polygons using this edge
+	cmEdgeNormal_t			normal;				// edge normal
 } cm_edge_t;
 
 typedef struct cm_scratch_s {
@@ -194,6 +210,10 @@ typedef int					cmVertexIndex_t;
 typedef struct cm_polygonBlock_s {
 	int						bytesRemaining;
 	byte *					next;
+#ifdef ID_DREAMCAST_PORT
+	struct cm_polygonBlock_s *older;			// block before this one
+	int						bytesLater;			// still to come in further blocks
+#endif
 } cm_polygonBlock_t;
 
 typedef struct cm_polygon_s {
@@ -219,7 +239,42 @@ typedef struct cm_polygonRefBlock_s {
 typedef struct cm_brushBlock_s {
 	int						bytesRemaining;
 	byte *					next;
+#ifdef ID_DREAMCAST_PORT
+	struct cm_brushBlock_s *older;			// block before this one
+	int						bytesLater;			// still to come in further blocks
+#endif
 } cm_brushBlock_t;
+
+#ifdef ID_DREAMCAST_PORT
+// Polygons and brushes of the world in pieces: after some map segments the
+// heap has no single hole of half a megabyte.
+#define CM_BLOCK_SIZE		( 16384 - 32 )		// with both headers
+
+template< class block_t >
+void CM_DC_NextBlock( block_t *&block, int size ) {
+	const int left = block->bytesLater + block->bytesRemaining;
+	if ( !block->bytesLater || left < size ) {
+		return;
+	}
+	const int bytes = Max( size, Min( left, CM_BLOCK_SIZE ) );
+	block_t *b = (block_t *)Mem_Alloc( sizeof( block_t ) + bytes );
+	b->bytesRemaining = bytes;
+	b->next = (byte *)( b + 1 );
+	b->older = block;
+	b->bytesLater = left - bytes;
+	block = b;
+}
+
+template< class block_t >
+void CM_DC_NewBlocks( block_t *&block, int memory ) {
+	const int bytes = Min( memory, CM_BLOCK_SIZE );
+	block = (block_t *)Mem_Alloc( sizeof( block_t ) + bytes );
+	block->bytesRemaining = bytes;
+	block->next = (byte *)( block + 1 );
+	block->older = NULL;
+	block->bytesLater = memory - bytes;
+}
+#endif
 
 typedef struct cm_brush_s {
 	int						checkcount;			// for multi-check avoidance
@@ -392,6 +447,15 @@ public:
 	void			LoadMap( const idMapFile *mapFile );
 	// frees all the collision models
 	void			FreeMap( void );
+#ifdef ID_DREAMCAST_PORT
+	int				DC_NumModels( void ) const { return numModels; }
+	void			DC_FreeModels( const bool *used );
+	void			DC_LoadSegment( const char *name, unsigned int crc );
+#ifdef DC_HOST_ANALYSIS
+	bool			DC_WriteModel( const char *modelName, const char *path );
+#endif
+	int				ModelSlot( void );		// a free place in models, maybe between others
+#endif
 
 	// get clip handle for model
 	cmHandle_t		LoadModel( const char *modelName, const bool precache );
@@ -586,7 +650,7 @@ private:			// CollisionMap_files.cpp
 	bool			ParseCollisionModel( idLexer *src );
 	bool			LoadCollisionModelFile( const char *name, unsigned int mapFileCRC );
 #ifdef ID_DREAMCAST_PORT
-	bool			LoadBinaryCollisionModelFile( const char *name, unsigned int mapFileCRC );
+	bool			LoadBinaryCollisionModelFile( const char *name, unsigned int mapFileCRC, const char *modelName = NULL );
 	cm_node_t *		ReadBinaryNodes( class dcmReader &r, cm_model_t *model, cm_node_t *parent );
 #endif
 	void			FinishLoadedModel( cm_model_t *model );

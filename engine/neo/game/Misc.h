@@ -316,6 +316,9 @@ private:
 */
 
 class idStaticEntity : public idEntity {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idStaticEntity );
 
@@ -356,6 +359,9 @@ idFuncEmitter
 */
 
 class idFuncEmitter : public idStaticEntity {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idFuncEmitter );
 

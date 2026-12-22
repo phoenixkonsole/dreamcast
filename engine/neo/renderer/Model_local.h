@@ -90,6 +90,9 @@ public:
 
 	void						MakeDefaultModel();
 
+#ifdef ID_DREAMCAST_PORT
+	bool						DC_LoadFinished( void );		// Model_static_dc.cpp
+#endif
 	bool						LoadASE( const char *fileName );
 	bool						LoadLWO( const char *fileName );
 	bool						LoadFLT( const char *fileName );
@@ -340,6 +343,9 @@ public:
 
 	virtual void				InitFromFile( const char *fileName );
 	virtual void				TouchData();
+#ifdef ID_DREAMCAST_PORT
+	virtual void				PurgeModel() { idRenderModelStatic::PurgeModel(); particleSystem = NULL; }
+#endif
 	virtual dynamicModel_t		IsDynamicModel() const;
 	virtual idRenderModel *		InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel );
 	virtual idBounds			Bounds( const struct renderEntity_s *ent ) const;

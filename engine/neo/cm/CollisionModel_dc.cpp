@@ -248,7 +248,7 @@ cm_node_t *idCollisionModelManagerLocal::ReadBinaryNodes( dcmReader &r, cm_model
 idCollisionModelManagerLocal::LoadBinaryCollisionModelFile
 ================
 */
-bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *name, unsigned int mapFileCRC ) {
+bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *name, unsigned int mapFileCRC, const char *modelName ) {
 	idStr fileName = name;
 	fileName.SetFileExtension( DCM_FILE_EXT );
 	idFile *f = fileSystem->OpenFileRead( fileName );
@@ -296,14 +296,14 @@ bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *nam
 
 	int numFileModels = r.Int();
 	for ( int m = 0; m < numFileModels && !r.Failed(); m++ ) {
-		if ( numModels >= MAX_SUBMODELS ) {
-			common->Error( "LoadModel: no free slots" );
-		}
 		cm_model_t *model = AllocModel();
-		models[numModels] = model;
-		numModels++;
 		int nameIndex = r.Short();
-		model->name = nameIndex < numStrings ? strings[nameIndex].c_str() : "";
+		model->name = modelName ? modelName : nameIndex < numStrings ? strings[nameIndex].c_str() : "";
+		// a door between two segments is already there
+		const bool have = loaded && FindModel( model->name ) >= 0;
+		if ( !have ) {
+			models[ModelSlot()] = model;
+		}
 
 		model->numVertices = model->maxVertices = r.Int();
 #ifdef CM_COMPACT
@@ -338,9 +338,7 @@ bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *nam
 		int polygonMemory = r.Int();
 		int numPolygons = r.Int();
 		if ( polygonMemory >= 0 ) {
-			model->polygonBlock = ( cm_polygonBlock_t * )Mem_Alloc( sizeof( cm_polygonBlock_t ) + polygonMemory );
-			model->polygonBlock->bytesRemaining = polygonMemory;
-			model->polygonBlock->next = ( ( byte * )model->polygonBlock ) + sizeof( cm_polygonBlock_t );
+			CM_DC_NewBlocks( model->polygonBlock, polygonMemory );
 		}
 		for ( int i = 0; i < numPolygons && !r.Failed(); i++ ) {
 			int numEdges = r.Short();
@@ -371,9 +369,7 @@ bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *nam
 		int brushMemory = r.Int();
 		int numBrushes = r.Int();
 		if ( brushMemory >= 0 ) {
-			model->brushBlock = ( cm_brushBlock_t * )Mem_Alloc( sizeof( cm_brushBlock_t ) + brushMemory );
-			model->brushBlock->bytesRemaining = brushMemory;
-			model->brushBlock->next = ( ( byte * )model->brushBlock ) + sizeof( cm_brushBlock_t );
+			CM_DC_NewBlocks( model->brushBlock, brushMemory );
 		}
 		for ( int i = 0; i < numBrushes && !r.Failed(); i++ ) {
 			int numPlanes = r.Short();
@@ -406,6 +402,9 @@ bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *nam
 		}
 
 		FinishLoadedModel( model );
+		if ( have ) {
+			FreeModel( model );
+		}
 	}
 
 	bool ok = !r.Failed();
@@ -416,5 +415,143 @@ bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *nam
 	}
 	return true;
 }
+
+/*
+================
+Map segments, see game/Segments_dc.h
+================
+*/
+int idCollisionModelManagerLocal::ModelSlot( void ) {
+	for ( int i = 0; i < numModels; i++ ) {
+		if ( !models[i] ) {
+			return i;
+		}
+	}
+	if ( numModels >= MAX_SUBMODELS ) {
+		common->Error( "LoadModel: no free slots" );
+	}
+	return numModels++;
+}
+
+void idCollisionModelManagerLocal::DC_FreeModels( const bool *used ) {
+	for ( int i = 0; i < numModels; i++ ) {
+		if ( models[i] && ( i == 0 || !used[i] ) ) {
+			FreeModel( models[i] );
+			models[i] = NULL;
+		}
+	}
+	while ( numModels > 0 && !models[numModels - 1] ) {
+		numModels--;
+	}
+}
+
+void idCollisionModelManagerLocal::DC_LoadSegment( const char *name, unsigned int crc ) {
+	// the world comes first in the file and gets handle 0 again
+	if ( !LoadBinaryCollisionModelFile( name, crc ) || !models[0] || models[0]->name.Icmp( "worldMap" ) != 0 ) {
+		common->Error( "couldn't load the collision of %s", name );
+	}
+	mapName = name;
+	mapFileTime = 0;
+}
+
+#ifdef DC_HOST_ANALYSIS
+/*
+================
+idCollisionModelManagerLocal::DC_WriteModel
+
+As collision.py write_dcm, with one model.
+================
+*/
+void CM_DC_CollectPolygons_r( cm_node_t *node, idList<cm_polygon_t *> &list, int count );
+
+static void WriteNodes_r( FILE *f, const cm_node_t *node ) {
+	fwrite( &node->planeType, 4, 1, f );
+	fwrite( &node->planeDist, 4, 1, f );
+	if ( node->planeType != -1 ) {
+		WriteNodes_r( f, node->children[0] );
+		WriteNodes_r( f, node->children[1] );
+	}
+}
+
+// the count of a model that was just built lacks the first node
+static int CountNodes_r( const cm_node_t *node ) {
+	return node->planeType == -1 ? 1 : 1 + CountNodes_r( node->children[0] ) + CountNodes_r( node->children[1] );
+}
+
+static void WriteInt( FILE *f, int v ) {
+	fwrite( &v, 4, 1, f );
+}
+
+static void WriteShort( FILE *f, int v ) {
+	const unsigned short s = v;
+	fwrite( &s, 2, 1, f );
+}
+
+bool idCollisionModelManagerLocal::DC_WriteModel( const char *modelName, const char *path ) {
+	cm_model_t *model = LoadRenderModel( modelName );
+	if ( !model ) {
+		return false;
+	}
+	idList<cm_polygon_t *> polygons;
+	checkCount++;
+	CM_DC_CollectPolygons_r( model->node, polygons, checkCount );
+	FILE *f = polygons.Num() && model->numBrushes == 0 ? fopen( path, "wb" ) : NULL;
+	if ( !f ) {
+		FreeModel( model );
+		return false;
+	}
+	idStrList strings;
+	strings.Append( modelName );
+	int memory = 0;
+	for ( int i = 0; i < polygons.Num(); i++ ) {
+		strings.AddUnique( polygons[i]->material->GetName() );
+		memory += sizeof( cm_polygon_t ) + ( polygons[i]->numEdges - 1 ) * sizeof( polygons[i]->edges[0] );
+	}
+	fwrite( "DCM1", 1, 4, f );
+	WriteInt( f, DCM_VERSION );
+	WriteInt( f, 0 );
+	WriteInt( f, strings.Num() );
+	for ( int i = 0; i < strings.Num(); i++ ) {
+		WriteShort( f, strings[i].Length() );
+		fwrite( strings[i].c_str(), 1, strings[i].Length(), f );
+	}
+	WriteInt( f, 1 );
+	WriteShort( f, 0 );
+	WriteInt( f, model->numVertices );
+	for ( int i = 0; i < model->numVertices; i++ ) {
+		fwrite( model->vertices[i].p.ToFloatPtr(), 4, 3, f );
+	}
+	WriteInt( f, model->numEdges );
+	for ( int i = 0; i < model->numEdges; i++ ) {
+		const cm_edge_t &e = model->edges[i];
+		WriteInt( f, e.vertexNum[0] );
+		WriteInt( f, e.vertexNum[1] );
+		WriteShort( f, e.internal );
+		WriteShort( f, e.numUsers );
+	}
+	WriteInt( f, CountNodes_r( model->node ) );
+	WriteNodes_r( f, model->node );
+	WriteInt( f, memory );
+	WriteInt( f, polygons.Num() );
+	// a node lists the last one first
+	for ( int i = polygons.Num() - 1; i >= 0; i-- ) {
+		const cm_polygon_t *p = polygons[i];
+		WriteShort( f, p->numEdges );
+		WriteShort( f, strings.FindIndex( p->material->GetName() ) );
+		for ( int k = 0; k < p->numEdges; k++ ) {
+			WriteInt( f, p->edges[k] );
+		}
+		const float plane[4] = { p->plane.Normal().x, p->plane.Normal().y, p->plane.Normal().z, p->plane.Dist() };
+		fwrite( plane, 4, 4, f );
+		fwrite( p->bounds[0].ToFloatPtr(), 4, 3, f );
+		fwrite( p->bounds[1].ToFloatPtr(), 4, 3, f );
+	}
+	WriteInt( f, -1 );		// no brushes
+	WriteInt( f, 0 );
+	fclose( f );
+	FreeModel( model );
+	return true;
+}
+#endif
 
 #endif

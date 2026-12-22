@@ -90,8 +90,32 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   einen Frame, damit Warteschleifen nicht durchdrehen. Vorher brachen die
   Hauptthreads von `map_marscity1` und `map_mc_underground` ab. Alle 35
   Segmente laufen ohne abgebrochenen Thread.
-- 🟠 Mit Segmentübergängen müssen übersprungene Ereignisse nachgeholt
-  werden (z. B. `waitFor` auf eine Tür im Nachbarsegment).
+- [x] Übergänge zwischen Segmenten (`game/Segments_dc.cpp`): Verlässt der
+  Spieler das Segment um mehr als eine Türtiefe, zeigt das Bild „LOADING“ und
+  das Nachbarsegment kommt. Spieler, Waffen, der Aufzug unter dem Spieler und
+  alles, was hinübergelaufen oder -gerollt ist, bleibt. Tote, Entferntes und
+  der Zustand von Türen, Licht und Auslösern steht in wenigen Bytes je Entity
+  und auch im Spielstand. Skriptaufrufe an Entities eines nicht geladenen
+  Segments warten, bis es kommt.
+  - Rundreise im Analyse-Build (`DC_SEGTEST=20`): alle 97 Segmente der drei
+    Karten zweimal, in der Mitte gespeichert und geladen, kein Zustand weicht
+    ab, der Adress-Prüfer meldet nichts.
+  - Dieselbe Rundreise auf der Dreamcast (Build mit `-DDC_SEGTOUR`, Flycast):
+    alle drei Karten zweimal, 194 Wechsel, kein Abbruch, kein Zustand weicht
+    ab, 1,8–6,5 s je Wechsel.
+  - Speicher: Skriptanweisungen liegen seitenweise im Tonspeicher (~540 KB),
+    Dateinamen der PC-Bilder und -Töne werden nicht mehr gemerkt,
+    statische Modelle (`.dsm`) und ihre Kollision (`.lwo.dcm`) kommen fertig von
+    der Disc, `.dcs` nennt vorab die Entities jedes Segments. Kanten der
+    Kollision 12 statt 20 Byte, Kollisionskörper gepackt (2,9 KB → ~0,7 KB),
+    Stack der Engine 128 statt 256 KB (74 KB benutzt, Zeile `stack:` im
+    Speicherbericht).
+- 🟠 `mc_underground` Segment 1 und 22 (je eine Portal-Area) lassen nach dem
+  Laden nur wenig Heap frei. Weitere Kandidaten: Namen und Objekte der
+  Deklarationen (~1,3 MB), Variablen der Skripte (~0,55 MB).
+- 🟠 Wechsel auf echter Hardware messen: Texte der Deklarationen werden einzeln
+  nachgelesen, das kostet auf einem echten Laufwerk viele Kopfbewegungen.
+  Abhilfe: die Texte je Karte gesammelt ablegen.
 - [x] KI-Daten binär (`<datei>.aas48.dcb`, gestreamt über 16 KB) und pro
   Segment nur mit den Erreichbarkeiten innerhalb des Segments
   (`mars_city1`: 3.509 statt 10.985). Text- und Binärlader ergeben auf

@@ -392,6 +392,8 @@ public:
 #ifdef ID_DREAMCAST_PORT
 #include "idlib/DC_NamePool.h"
 extern dcNamePool scriptDefNames;	// cleared with the program's data
+extern const dcSwap_t *dc_scriptSwap;
+const int DC_SCRIPT_PAGES = 16;		// of 4 KB, in the heap at a time
 #endif
 
 class idVarDefName {
@@ -683,6 +685,11 @@ public:
 	void										FreeDef( idVarDef *d, const idVarDef *scope );
 	idVarDef									*FindFreeResultDef( idTypeDef *type, const char *name, idVarDef *scope, const idVarDef *a, const idVarDef *b );
 	idVarDef									*GetDefList( const char *name ) const;
+#ifdef ID_DREAMCAST_PORT
+												// $name of every entity of the map gets its fixed number,
+												// see Segments_dc.h
+	void										DC_SetSegmentEntities( void );
+#endif
 	void										AddDefToNameList( idVarDef *def, const char *name );
 
 	function_t									*FindFunction( const char *name ) const;						// returns NULL if function not found
@@ -696,6 +703,11 @@ public:
 	statement_t									*AllocStatement( void );
 	statement_t									&GetStatement( int index );
 	int											NumStatements( void ) { return statements.Num(); }
+#ifdef ID_DREAMCAST_PORT
+	// between frames, when no thread runs
+	void										DC_TrimStatements( int keep ) { statements.Trim( keep ); }
+	int											DC_ResidentStatements( void ) const { return statements.Resident(); }
+#endif
 
 	int											GetReturnedInteger( void );
 

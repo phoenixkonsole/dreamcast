@@ -470,6 +470,9 @@ public:
 	float				textureLODBias;
 
 	idImage *			imageHashTable[FILE_HASH_SIZE];
+#ifdef ID_DREAMCAST_PORT
+	int					DC_FreeUnusedImages( void );	// see framework/HeapScan_dc.h
+#endif
 
 	idImage *			backgroundImageLoads;		// chain of images that have background file loads active
 	idImage				cacheLRU;					// head/tail of doubly linked list

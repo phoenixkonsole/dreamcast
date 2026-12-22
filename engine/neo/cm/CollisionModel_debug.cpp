@@ -188,9 +188,9 @@ void idCollisionModelManagerLocal::DrawEdge( cm_model_t *model, int edgeNum, con
 	if ( cm_drawNormals.GetBool() ) {
 		mid = (start + end) * 0.5f;
 		if ( isRotated ) {
-			end = mid + 5 * (axis * edge->normal);
+			end = mid + 5 * (axis * idVec3( edge->normal ));
 		} else {
-			end = mid + 5 * edge->normal;
+			end = mid + edge->normal * 5;
 		}
 		session->rw->DebugArrow( colorCyan, mid, end, 1 );
 	}

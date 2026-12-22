@@ -27,6 +27,7 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#include "framework/HeapScan_dc.h"
 #include "framework/async/AsyncNetwork.h"
 #include "framework/Session.h"
 #include "renderer/tr_local.h"
@@ -2042,6 +2043,72 @@ void idImageManager::Shutdown() {
 	images.DeleteContents( true );
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+===============
+idImageManager::DC_FreeUnusedImages
+===============
+*/
+static bool OwnImagePointer( uintptr_t at, const dcHeapObject_t &object ) {
+	const idList<idImage *> &images = globalImages->images;
+	if ( at >= (uintptr_t)images.Ptr() && at < (uintptr_t)( images.Ptr() + images.Num() ) ) {
+		return true;
+	}
+	if ( at >= (uintptr_t)globalImages->imageHashTable && at < (uintptr_t)( globalImages->imageHashTable + FILE_HASH_SIZE ) ) {
+		return true;
+	}
+	// the chain of the hash table
+	const idImage *image = (const idImage *)object.start;
+	for ( const idImage *i = globalImages->imageHashTable[idStr( image->imgName ).FileNameHash()]; i; i = i->hashNext ) {
+		if ( at == (uintptr_t)&i->hashNext ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+int idImageManager::DC_FreeUnusedImages( void ) {
+	dcHeapObject_t *objects = (dcHeapObject_t *)malloc( images.Num() * sizeof( dcHeapObject_t ) );
+	int num = 0;
+	for ( int i = 0; objects && i < images.Num(); i++ ) {
+		if ( !images[i]->generatorFunction && images[i]->imgName[0] != '_' && !images[i]->isPartialImage && !images[i]->partialImage ) {
+			objects[num].start = (uintptr_t)images[i];
+			objects[num].size = sizeof( idImage );
+			objects[num].index = i;
+			objects[num++].found = false;
+		}
+	}
+	DC_FindReferences( objects, num, OwnImagePointer );
+	int freed = 0;
+	for ( int i = 0; i < num; i++ ) {
+		if ( objects[i].found ) {
+			continue;
+		}
+		idImage *image = images[objects[i].index];
+		idImage **prev = &imageHashTable[idStr( image->imgName ).FileNameHash()];
+		while ( *prev && *prev != image ) {
+			prev = &(*prev)->hashNext;
+		}
+		if ( *prev ) {
+			*prev = image->hashNext;
+		}
+		image->PurgeImage();
+		delete image;
+		images[objects[i].index] = NULL;
+		freed++;
+	}
+	free( objects );
+	int n = 0;
+	for ( int i = 0; i < images.Num(); i++ ) {
+		if ( images[i] ) {
+			images[n++] = images[i];
+		}
+	}
+	images.SetNum( n, false );
+	return freed;
+}
+#endif
+
 /*
 ====================
 BeginLevelLoad
@@ -2272,3 +2339,9 @@ void idImageManager::PrintMemInfo( MemInfo_t *mi ) {
 	f->Printf( "\nTotal image bytes allocated: %s\n", idStr::FormatNumber( total ).c_str() );
 	fileSystem->CloseFile( f );
 }
+
+#ifdef ID_DREAMCAST_PORT
+int R_DC_FreeUnusedImages( void ) {
+	return globalImages->DC_FreeUnusedImages();
+}
+#endif

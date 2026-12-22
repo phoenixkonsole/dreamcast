@@ -53,6 +53,12 @@ typedef struct jointConversion_s {
 	idMat3					jointBodyAxis;		// axis of body relative to joint
 } jointConversion_t;
 
+#ifdef ID_DREAMCAST_PORT
+const int MAX_AF_TOUCH = 256;			// lists of them are on the stack
+#else
+const int MAX_AF_TOUCH = MAX_GENTITIES;
+#endif
+
 typedef struct afTouch_s {
 	idEntity *				touchedEnt;
 	idClipModel *			touchedClipModel;
@@ -73,7 +79,7 @@ public:
 	const char *			GetName( void ) const { return name.c_str(); }
 	void					SetupPose( idEntity *ent, int time );
 	void					ChangePose( idEntity *ent, int time );
-	int						EntitiesTouchingAF( afTouch_t touchList[ MAX_GENTITIES ] ) const;
+	int						EntitiesTouchingAF( afTouch_t touchList[ MAX_AF_TOUCH ] ) const;
 	void					Start( void );
 	void					StartFromCurrentPose( int inheritVelocityTime );
 	void					Stop( void );

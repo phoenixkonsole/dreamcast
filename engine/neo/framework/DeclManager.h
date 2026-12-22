@@ -296,6 +296,13 @@ public:
 							// If forceParse is set false, you can get the decl to check name / filename / etc.
 							// without causing it to parse the source and load media.
 	virtual const idDecl *	DeclByIndex( declType_t type, int index, bool forceParse = true ) = 0;
+#ifdef ID_DREAMCAST_PORT
+							// NULL if it is not in memory (DeclByIndex creates it)
+	virtual idDecl *		DC_ParsedDecl( declType_t type, int index ) = 0;
+							// frees what nobody points to any more (HeapScan_dc.h);
+							// it is read again when somebody asks for it by name
+	virtual int				DC_FreeUnusedDecls( bool materials ) = 0;
+#endif
 
 							// List and print decls.
 	virtual void			ListType( const idCmdArgs &args, declType_t type ) = 0;

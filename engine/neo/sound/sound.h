@@ -127,10 +127,17 @@ private:
 	bool					errorDuringParse;
 	float					leadinVolume;				// allows light breaking leadin sounds to be much louder than the broken loop
 
+#ifdef ID_DREAMCAST_PORT
+	idSoundSample **		leadins;					// as many of both as the longer list has, at least one
+	int						numLeadins;
+	idSoundSample **		entries;					// behind the leadins
+	int						numEntries;
+#else
 	idSoundSample *	leadins[SOUND_MAX_LIST_WAVS];
 	int						numLeadins;
 	idSoundSample *	entries[SOUND_MAX_LIST_WAVS];
 	int						numEntries;
+#endif
 
 private:
 	void					Init( void );

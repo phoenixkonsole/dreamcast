@@ -2126,6 +2126,9 @@ void idDeclModelDef::CopyDecl( const idDeclModelDef *decl ) {
 	FreeData();
 
 	offset = decl->offset;
+#ifdef ID_DREAMCAST_PORT
+	decl->ModelHandle();		// loads it again when purged with a map segment
+#endif
 	modelHandle = decl->modelHandle;
 	skin = decl->skin;
 
@@ -2198,6 +2201,12 @@ idDeclModelDef::ModelHandle
 =====================
 */
 idRenderModel *idDeclModelDef::ModelHandle( void ) const {
+#ifdef ID_DREAMCAST_PORT
+	// purged when its last user left with a map segment
+	if ( modelHandle && !modelHandle->IsLoaded() ) {
+		modelHandle->LoadModel();
+	}
+#endif
 	return ( idRenderModel * )modelHandle;
 }
 

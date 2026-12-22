@@ -244,6 +244,9 @@ private:
 };
 
 class idAI : public idActor {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idAI );
 

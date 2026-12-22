@@ -88,6 +88,9 @@ public:
 	virtual						~idAASLocal( void );
 	virtual bool				Init( const idStr &mapName, unsigned int mapFileCRC );
 	virtual void				Shutdown( void );
+#ifdef ID_DREAMCAST_PORT
+	virtual void				DC_LeaveSegment( void );
+#endif
 	virtual void				Stats( void ) const;
 	virtual void				Test( const idVec3 &origin );
 	virtual const idAASSettings *GetSettings( void ) const;

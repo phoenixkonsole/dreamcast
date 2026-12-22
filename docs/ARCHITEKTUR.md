@@ -131,7 +131,7 @@ Selbst die Xbox-Version (64 MB) musste die Karten teilen. Bei 16 MB zerlegt
 der Konverter jede Karte entlang des Portalgraphen (`.proc`-Areas) in
 **Segmente**. Die Schnitte liegen an Türen, Schleusen und Aufzügen, wo das
 Original ohnehin Engstellen hat. Beim Übergang gibt es einen kurzen
-Ladeschritt (Ziel: < 3 s, Stream im Hintergrund vorbereitet). Der
+Ladeschritt (in Flycast 2–6 s mit „LOADING“ im Bild; Ziel: < 3 s). Der
 Entity-Zustand der verlassenen Segmente wird kompakt gesichert, sodass
 Zurückgehen funktioniert.
 

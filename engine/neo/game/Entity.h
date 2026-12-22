@@ -115,6 +115,9 @@ public:
 
 
 class idEntity : public idClass {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	static const int		MAX_PVS_AREAS = 4;
 

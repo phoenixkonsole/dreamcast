@@ -97,3 +97,19 @@ def test_keep_reach_only_inside():
     assert aas.num_reach(a) == 3           # original unchanged
     b = aas.keep_reach(a, [True, True, True])
     assert aas.num_reach(b) == 3
+
+
+def test_dcr_holds_the_reachabilities_only():
+    a = aas.parse_aas(SAMPLE)
+    d = aas.write_dcr(a)
+    assert d[:4] == b"DCR1"
+    assert struct.unpack_from("<III", d, 4) == (aas.DAS_VERSION, 1234, 3)
+    # the same bytes as in the whole file, without the areas' own numbers
+    b = aas.write_dcb(a)
+    pos = 16
+    for rl in a.reach:
+        n = len(aas._reach_bytes(rl))
+        assert struct.unpack_from("<I", d, pos)[0] == len(rl)
+        assert d[pos:pos + n] in b
+        pos += n
+    assert pos == len(d)

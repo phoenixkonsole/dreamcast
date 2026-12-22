@@ -100,6 +100,18 @@ public:
 	virtual void			LoadMap( const idMapFile *mapFile ) = 0;
 	// Frees all the collision models.
 	virtual void			FreeMap( void ) = 0;
+#ifdef ID_DREAMCAST_PORT
+							// Exchanges the models of a map segment: frees all but the used
+							// ones (by handle; the world, 0, always), then loads a .dcm
+							// next to what is left. Handles of the used models stay valid.
+	virtual int				DC_NumModels( void ) const = 0;
+	virtual void			DC_FreeModels( const bool *used ) = 0;
+	virtual void			DC_LoadSegment( const char *name, unsigned int crc ) = 0;
+#ifdef DC_HOST_ANALYSIS
+							// the collision model of a .lwo or .ase as a file; false if it has none
+	virtual bool			DC_WriteModel( const char *modelName, const char *path ) = 0;
+#endif
+#endif
 
 	// Gets the clip handle for a model.
 	virtual cmHandle_t		LoadModel( const char *modelName, const bool precache ) = 0;

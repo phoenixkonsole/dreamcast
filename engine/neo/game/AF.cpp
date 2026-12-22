@@ -334,11 +334,11 @@ void idAF::ChangePose( idEntity *ent, int time ) {
 idAF::EntitiesTouchingAF
 ================
 */
-int idAF::EntitiesTouchingAF( afTouch_t touchList[ MAX_GENTITIES ] ) const {
+int idAF::EntitiesTouchingAF( afTouch_t touchList[ MAX_AF_TOUCH ] ) const {
 	int i, j, numClipModels;
 	idAFBody *body;
 	idClipModel *cm;
-	idClipModel *clipModels[ MAX_GENTITIES ];
+	idClipModel *clipModels[ MAX_CLIP_LIST ];
 	int numTouching;
 
 	if ( !IsLoaded() ) {
@@ -346,7 +346,7 @@ int idAF::EntitiesTouchingAF( afTouch_t touchList[ MAX_GENTITIES ] ) const {
 	}
 
 	numTouching = 0;
-	numClipModels = gameLocal.clip.ClipModelsTouchingBounds( physicsObj.GetAbsBounds(), -1, clipModels, MAX_GENTITIES );
+	numClipModels = gameLocal.clip.ClipModelsTouchingBounds( physicsObj.GetAbsBounds(), -1, clipModels, MAX_CLIP_LIST );
 
 	for ( i = 0; i < jointMods.Num(); i++ ) {
 		body = physicsObj.GetBody( jointMods[i].bodyId );
@@ -367,6 +367,9 @@ int idAF::EntitiesTouchingAF( afTouch_t touchList[ MAX_GENTITIES ] ) const {
 			}
 
 			if ( gameLocal.clip.ContentsModel( body->GetWorldOrigin(), body->GetClipModel(), body->GetWorldAxis(), -1, cm->Handle(), cm->GetOrigin(), cm->GetAxis() ) ) {
+				if ( numTouching >= MAX_AF_TOUCH ) {
+					return numTouching;
+				}
 				touchList[ numTouching ].touchedByBody = body;
 				touchList[ numTouching ].touchedClipModel = cm;
 				touchList[ numTouching ].touchedEnt  = cm->GetEntity();

@@ -333,6 +333,11 @@ public:
 	virtual void				PushPointIntoAreaNum( int areaNum, idVec3 &point ) const = 0;
 	virtual bool				Trace( aasTrace_t &trace, const idVec3 &start, const idVec3 &end ) const = 0;
 	virtual void				PrintInfo( void ) const = 0;
+#ifdef ID_DREAMCAST_PORT
+								// another segment of the same map (AASFile_dc.cpp)
+	virtual void				DC_FreeReachabilities( void ) = 0;
+	virtual bool				DC_LoadReachabilities( const idStr &fileName, unsigned int mapFileCRC ) = 0;
+#endif
 
 protected:
 	idStr						name;

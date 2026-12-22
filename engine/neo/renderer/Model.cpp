@@ -287,6 +287,17 @@ void idRenderModelStatic::InitFromFile( const char *fileName ) {
 
 	name.ExtractFileExtension( extension );
 
+#ifdef ID_DREAMCAST_PORT
+#ifdef DC_HOST_ANALYSIS
+	extern bool dcReadModelText;
+	if ( !dcReadModelText )
+#endif
+	if ( ( extension.Icmp( "ase" ) == 0 || extension.Icmp( "lwo" ) == 0 ) && DC_LoadFinished() ) {
+		reloadable	= true;
+		return;
+	}
+#endif
+
 	if ( extension.Icmp( "ase" ) == 0 ) {
 		loaded		= LoadASE( name );
 		reloadable	= true;
@@ -644,6 +655,7 @@ void idRenderModelStatic::FinishSurfaces() {
 
 			modelSurface_t	newSurf;
 
+			newSurf.id = surf->id;
 			newSurf.shader = surf->shader;
 			newSurf.geometry = newTri;
 

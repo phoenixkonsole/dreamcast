@@ -26,6 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include <malloc.h>
 #include "sys/platform.h"
 #include "framework/Common.h"
 
@@ -37,9 +38,9 @@ If you have questions concerning this license or the applicable additional terms
 
 #if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
 void DC_OutOfMemory( int bytes );	// sys/linux/main.cpp, does not return
+extern bool (*dc_reclaimMemory)( void );
 // frees something that can be read again (animation frames, Anim_dc.cpp),
 // false if there is nothing left
-bool (*dc_reclaimMemory)( void );
 #endif
 
 #ifndef CRASH_ON_STATIC_ALLOCATION
@@ -301,6 +302,24 @@ void *idHeap::Allocate( const dword bytes ) {
 #endif
 }
 
+#ifdef ID_DREAMCAST_PORT
+bool (*dc_reclaimMemory)( void );	// frees a cache, false: nothing left
+
+// no old pointers in free memory, for the search between two map segments (framework/HeapScan_dc.h)
+static void DC_Free( void *p ) {
+	if ( p ) {
+		memset( p, 0, malloc_usable_size( p ) );
+		free( p );
+	}
+}
+
+// new and delete go to malloc past idHeap
+void operator delete( void *p ) noexcept { DC_Free( p ); }
+void operator delete[]( void *p ) noexcept { DC_Free( p ); }
+void operator delete( void *p, size_t ) noexcept { DC_Free( p ); }
+void operator delete[]( void *p, size_t ) noexcept { DC_Free( p ); }
+#endif
+
 /*
 ================
 idHeap::Free
@@ -313,7 +332,11 @@ void idHeap::Free( void *p ) {
 	c_heapAllocRunningCount--;
 
 #if USE_LIBC_MALLOC
+#ifdef ID_DREAMCAST_PORT
+	DC_Free( p );
+#else
 	free( p );
+#endif
 #else
 	switch( ((byte *)(p))[-1] ) {
 		case SMALL_ALLOC: {

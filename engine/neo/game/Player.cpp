@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "WorldSpawn.h"
 #include "Player.h"
+#include "Segments_dc.h"
 #include "Camera.h"
 #include "Fx.h"
 #include "Misc.h"
@@ -6030,17 +6031,19 @@ void idPlayer::Move( void ) {
 
 #ifdef ID_DREAMCAST_PORT
 	if ( physicsObj.GetMovementType() == PM_NORMAL ) {
-		// Only the collision of one map segment is loaded: stop at its edge
-		// instead of falling out of the world.
+		// Only the collision of one map segment is loaded. Until the next one
+		// is there (Segments_dc.cpp) stop at the edge instead of falling out
+		// of the world; not in a real shaft and not after a teleport.
 		static idVec3 lastGood;
 		static int lastGoodTime = -1000;
 		trace_t down;
 		const idVec3 org = physicsObj.GetOrigin();
 		gameLocal.clip.TracePoint( down, org + idVec3( 0, 0, 8 ), org - idVec3( 0, 0, 4096 ), MASK_PLAYERSOLID, this );
-		if ( down.fraction < 1.0f ) {
+		if ( down.fraction < 1.0f || ( dcSegments.Active() && dcSegments.SegmentForPoint( org + idVec3( 0, 0, 16 ) ) == dcSegments.Current() ) ) {
 			lastGood = org;
 			lastGoodTime = gameLocal.time;
-		} else if ( gameLocal.time >= lastGoodTime && gameLocal.time - lastGoodTime < 100 ) {
+		} else if ( gameLocal.time >= lastGoodTime && gameLocal.time - lastGoodTime < 100
+			&& ( org - lastGood ).LengthSqr() < Square( 64.0f ) ) {
 			physicsObj.SetOrigin( lastGood );
 			physicsObj.SetLinearVelocity( vec3_origin );
 			lastGoodTime = gameLocal.time;

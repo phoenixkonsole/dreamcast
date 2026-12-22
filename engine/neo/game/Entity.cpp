@@ -50,6 +50,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "Entity.h"
 #ifdef ID_DREAMCAST_PORT
 #include "Moveable.h"
+#include "Game_local.h"
+#include "Segments_dc.h"
 static unsigned char dcPendingPhysics[MAX_GENTITIES];
 #endif
 
@@ -3581,6 +3583,9 @@ void idEntity::ActivateTargets( idEntity *activator ) const {
 	idEntity	*ent;
 	int			i, j;
 
+#ifdef ID_DREAMCAST_PORT
+	dcSegments.QueueActivate( this );
+#endif
 	for( i = 0; i < targets.Num(); i++ ) {
 		ent = targets[ i ].GetEntity();
 		if ( !ent ) {
@@ -3626,7 +3631,7 @@ idEntity::TouchTriggers
 bool idEntity::TouchTriggers( void ) const {
 	int				i, numClipModels, numEntities;
 	idClipModel *	cm;
-	idClipModel *	clipModels[ MAX_GENTITIES ];
+	idClipModel *	clipModels[ MAX_CLIP_LIST ];
 	idEntity *		ent;
 	trace_t			trace;
 
@@ -3634,7 +3639,7 @@ bool idEntity::TouchTriggers( void ) const {
 	trace.endpos = GetPhysics()->GetOrigin();
 	trace.endAxis = GetPhysics()->GetAxis();
 
-	numClipModels = gameLocal.clip.ClipModelsTouchingBounds( GetPhysics()->GetAbsBounds(), CONTENTS_TRIGGER, clipModels, MAX_GENTITIES );
+	numClipModels = gameLocal.clip.ClipModelsTouchingBounds( GetPhysics()->GetAbsBounds(), CONTENTS_TRIGGER, clipModels, MAX_CLIP_LIST );
 	numEntities = 0;
 
 	for ( i = 0; i < numClipModels; i++ ) {

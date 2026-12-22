@@ -46,6 +46,9 @@ extern const idEventDef EV_ReachedAng;
 */
 
 class idMover : public idEntity {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idMover );
 
@@ -215,6 +218,9 @@ struct floorInfo_s {
 };
 
 class idElevator : public idMover {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idElevator );
 
@@ -284,6 +290,9 @@ typedef enum {
 } moverState_t;
 
 class idMover_Binary : public idEntity {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idMover_Binary );
 
@@ -371,6 +380,9 @@ protected:
 };
 
 class idDoor : public idMover_Binary {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idDoor );
 

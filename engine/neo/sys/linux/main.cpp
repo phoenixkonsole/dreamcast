@@ -439,6 +439,29 @@ main
 #include <new>
 #include <arch/arch.h>
 #include <arch/stack.h>
+#include <assert.h>
+
+// The released versions of the game leave assertions out, and the code goes on
+// from a failed one. Log each place once. Others (KallistiOS) stop the program.
+static assert_handler_t dc_kosAssert;
+static void DC_Assert( const char *file, int line, const char *expr, const char *msg, const char *func ) {
+	static struct { const char *file; int line; } seen[32];
+	static int num = 0;
+	if ( !strstr( file, "engine/neo/" ) ) {
+		dc_kosAssert( file, line, expr, msg, func );
+		return;
+	}
+	for ( int i = 0; i < num; i++ ) {
+		if ( seen[i].line == line && seen[i].file == file ) {
+			return;
+		}
+	}
+	if ( num < 32 ) {
+		seen[num].file = file;
+		seen[num++].line = line;
+		printf( "[DC] ASSERT %s failed at %s:%d in %s\n", expr, file, line, func );
+	}
+}
 #include <unistd.h>
 #endif
 #ifndef DC_HOST_ANALYSIS
@@ -487,6 +510,10 @@ static void DC_HeapWalk(void) {
 		}
 		p += size;
 	}
+	extern unsigned int DC_StackUsed(unsigned int *size);	// dc/sys/dc_main.cpp
+	unsigned int stackSize;
+	const unsigned int stackUsed = DC_StackUsed(&stackSize);
+	printf("stack: %u of %u used at most\n", stackUsed, stackSize);
 	printf("heap: top %u, largest hole %u, left for sbrk %d\n", top, largest,
 		(int)(_arch_mem_top - THD_KERNEL_STACK_SIZE - brk));
 	for (int c = 0; c < CLASSES; c++) {
@@ -567,6 +594,9 @@ int main(int argc, char **argv) {
 	D3_snprintfC99(save_path, sizeof(save_path), "/ram");
 #ifndef DC_HOST_ANALYSIS
 	std::set_new_handler(DC_NewFailed);
+	dc_kosAssert = assert_set_handler( DC_Assert );
+	extern void DC_SwapInit();		// dc/sys/dc_swap.cpp
+	DC_SwapInit();
 #endif
 	DC_HeapStats("main");
 #else

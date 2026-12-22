@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 #include "framework/CVarSystem.h"
 #include "framework/Session.h"
+#include "framework/HeapScan_dc.h"
 #include "renderer/RenderWorld.h"
 #include "renderer/Model_local.h"
 #include "renderer/tr_local.h"	// just for R_FreeWorldInteractions and R_CreateWorldInteractions
@@ -62,6 +63,8 @@ public:
 
 #ifdef ID_DREAMCAST_PORT
 	void					MoveAllGeometry( void );
+	virtual int				DC_PurgeUnusedModels( void );
+	static bool				DC_OwnPointer( uintptr_t at, const dcHeapObject_t &object );
 #endif
 
 private:
@@ -659,5 +662,39 @@ void idRenderModelManagerLocal::MoveAllGeometry( void ) {
 
 void R_DC_MoveAllGeometry( void ) {
 	localModelManager.MoveAllGeometry();
+}
+#endif
+
+#ifdef ID_DREAMCAST_PORT
+/*
+=================
+idRenderModelManagerLocal::DC_PurgeUnusedModels
+=================
+*/
+bool idRenderModelManagerLocal::DC_OwnPointer( uintptr_t at, const dcHeapObject_t &object ) {
+	const idList<idRenderModel *> &models = localModelManager.models;
+	return at >= (uintptr_t)models.Ptr() && at < (uintptr_t)( models.Ptr() + models.Num() );
+}
+
+int idRenderModelManagerLocal::DC_PurgeUnusedModels( void ) {
+	dcHeapObject_t *objects = (dcHeapObject_t *)malloc( models.Num() * sizeof( dcHeapObject_t ) );
+	int num = 0, purged = 0;
+	for ( int i = 0; objects && i < models.Num(); i++ ) {
+		if ( models[i]->IsReloadable() && models[i]->IsLoaded() && !models[i]->IsDefaultModel() ) {
+			objects[num].start = (uintptr_t)models[i];
+			objects[num].size = sizeof( idRenderModelStatic );
+			objects[num].index = i;
+			objects[num++].found = false;
+		}
+	}
+	DC_FindReferences( objects, num, DC_OwnPointer );
+	for ( int i = 0; i < num; i++ ) {
+		if ( !objects[i].found ) {
+			models[objects[i].index]->PurgeModel();
+			purged++;
+		}
+	}
+	free( objects );
+	return purged;
 }
 #endif

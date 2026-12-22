@@ -45,6 +45,9 @@ extern const idEventDef EV_Light_SetLightParm;
 extern const idEventDef EV_Light_SetLightParms;
 
 class idLight : public idEntity {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	CLASS_PROTOTYPE( idLight );
 

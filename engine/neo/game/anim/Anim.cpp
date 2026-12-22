@@ -1005,6 +1005,11 @@ idMD5Anim::CheckModelHierarchy
 ====================
 */
 void idMD5Anim::CheckModelHierarchy( const idRenderModel *model ) const {
+#ifdef ID_DREAMCAST_PORT
+	if ( !model->IsLoaded() ) {
+		return;			// purged with a map segment
+	}
+#endif
 	int	i;
 	int	jointNum;
 	int	parent;

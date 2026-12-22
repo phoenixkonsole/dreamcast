@@ -1327,7 +1327,11 @@ idFile_InZip::Seek
   returns zero on success and -1 on failure
 =================
 */
+#ifdef ID_DREAMCAST_PORT
+#define ZIP_SEEK_BUF_SIZE	(1<<12)			// on the stack
+#else
 #define ZIP_SEEK_BUF_SIZE	(1<<15)
+#endif
 
 int idFile_InZip::Seek( long offset, fsOrigin_t origin ) {
 	int res, i;

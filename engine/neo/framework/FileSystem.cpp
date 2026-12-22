@@ -1319,6 +1319,28 @@ addonInfo_t *idFileSystemLocal::ParseAddonDef( const char *buf, const int len ) 
 	return NULL;
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+=================
+DC_NeverRead
+
+Pictures and sounds of the PC. The converter makes others from them, only the
+menu reads some. 10,000 of the 12,000 files of the demo; the names and
+positions of all took 330 KB.
+=================
+*/
+static bool DC_NeverRead( const char *name ) {
+	static const char *const types[] = { ".tga", ".dds", ".jpg", ".ogg", ".wav", ".roq" };
+	const char *type = strrchr( name, '.' );
+	for ( int i = 0; type && i < 6; i++ ) {
+		if ( idStr::Icmp( type, types[i] ) == 0 ) {
+			return idStr::Icmpn( name, "guis/", 5 ) != 0 && idStr::Icmpn( name, "models/wipes/", 13 ) != 0;
+		}
+	}
+	return false;
+}
+#endif
+
 /*
 =================
 idFileSystemLocal::LoadZipFile
@@ -1382,6 +1404,7 @@ pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile ) {
 	idHashIndex dirHash( 1024, 1024 );
 	idList<const char *> dirs;
 	const char *lastDir = NULL;
+	int numKept = 0;
 #endif
 	fs_headerLongs = (int *)Mem_ClearedAlloc( gi.number_entry * sizeof(int) );
 	for ( i = 0; i < (int)gi.number_entry; i++ ) {
@@ -1392,6 +1415,15 @@ pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile ) {
 		if ( file_info.uncompressed_size > 0 ) {
 			fs_headerLongs[fs_numHeaderLongs++] = LittleInt( file_info.crc );
 		}
+#ifdef ID_DREAMCAST_PORT
+		if ( DC_NeverRead( filename_inzip ) ) {
+			unzGoToNextFile(uf);
+			continue;
+		}
+		const int slot = numKept++;
+#else
+		const int slot = i;
+#endif
 		hash = HashFileName( filename_inzip );
 #ifdef ID_DREAMCAST_PORT
 		for ( char *c = filename_inzip; *c; c++ ) {
@@ -1422,22 +1454,43 @@ pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile ) {
 				}
 				*slash = '/';
 			}
-			buildBuffer[i].name.dir = dir;
-			buildBuffer[i].name.base = pack->names.Add( base );
+			buildBuffer[slot].name.dir = dir;
+			buildBuffer[slot].name.base = pack->names.Add( base );
 		}
 #else
-		buildBuffer[i].name = filename_inzip;
-		buildBuffer[i].name.ToLower();
-		buildBuffer[i].name.BackSlashesToSlashes();
+		buildBuffer[slot].name = filename_inzip;
+		buildBuffer[slot].name.ToLower();
+		buildBuffer[slot].name.BackSlashesToSlashes();
 #endif
 		// store the file position in the zip
-		buildBuffer[i].pos = unzGetOffset64( uf );
+		buildBuffer[slot].pos = unzGetOffset64( uf );
 		// add the file to the hash
-		buildBuffer[i].next = pack->hashTable[hash];
-		pack->hashTable[hash] = &buildBuffer[i];
+		buildBuffer[slot].next = pack->hashTable[hash];
+		pack->hashTable[hash] = &buildBuffer[slot];
 		// go to the next file in the zip
 		unzGoToNextFile(uf);
 	}
+#ifdef ID_DREAMCAST_PORT
+	if ( numKept < (int)gi.number_entry ) {
+		// a list of the right size
+		fileInPack_t *kept = new fileInPack_t[Max( numKept, 1 )];
+		for ( i = 0; i < numKept; i++ ) {
+			kept[i] = buildBuffer[i];
+			if ( kept[i].next ) {
+				kept[i].next = kept + ( kept[i].next - buildBuffer );
+			}
+		}
+		for ( i = 0; i < FILE_HASH_SIZE; i++ ) {
+			if ( pack->hashTable[i] ) {
+				pack->hashTable[i] = kept + ( pack->hashTable[i] - buildBuffer );
+			}
+		}
+		delete[] buildBuffer;
+		buildBuffer = kept;
+		pack->buildBuffer = kept;
+		pack->numfiles = numKept;
+	}
+#endif
 
 	// ignore all binary paks
 	confHash = HashFileName(BINARY_CONFIG);

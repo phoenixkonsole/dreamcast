@@ -207,6 +207,9 @@ typedef struct {
 } aasLocation_t;
 
 class idPlayer : public idActor {
+#ifdef ID_DREAMCAST_PORT
+	friend class idSegments;
+#endif
 public:
 	enum {
 		EVENT_IMPULSE = idEntity::EVENT_MAXEVENTS,

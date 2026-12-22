@@ -113,7 +113,7 @@ ANA_FLAGS = -m32 -O1 -g -MMD -MP -fno-strict-aliasing -Wno-deprecated-declaratio
 analysis: $(ANA_BUILD)/doom3-analysis
 
 $(ANA_BUILD)/doom3-analysis: $(ANA_OBJ)
-	g++ -m32 -o $@ $^ -lpthread -lm
+	g++ -m32 $(ANA_EXTRA) -o $@ $^ -lpthread -lm
 
 $(ANA_BUILD)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)

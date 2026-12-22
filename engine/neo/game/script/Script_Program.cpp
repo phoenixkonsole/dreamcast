@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 
 #include "script/Script_Program.h"
+#include "Segments_dc.h"
 
 // simple types.  function types are dynamically allocated
 idTypeDef	type_void( ev_void, &def_void, "void", 0, NULL );
@@ -567,6 +568,7 @@ void idTypeDef::AddFunction( const function_t *func ) {
 #ifdef ID_DREAMCAST_PORT
 idVarDef **scriptDefSlots = NULL;
 dcNamePool scriptDefNames;
+const dcSwap_t *dc_scriptSwap;		// set by the system layer
 
 /*
 ============
@@ -1710,6 +1712,30 @@ function_t &idProgram::AllocFunction( idVarDef *def ) {
 	return func;
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+idProgram::DC_SetSegmentEntities
+================
+*/
+void idProgram::DC_SetSegmentEntities( void ) {
+	if ( !dcSegments.Active() ) {
+		return;
+	}
+	for ( int i = 0; i < varDefs.Num(); i++ ) {
+		idVarDef *def = varDefs[i];
+		if ( !def || def->TypeDef() != &type_entity || def->scope != &def_namespace || def->initialized == idVarDef::stackVariable
+			|| def->Name()[0] != '$' ) {
+			continue;
+		}
+		const int n = dcSegments.EntityNum( def->Name() + 1 );
+		if ( n ) {
+			*def->value.entityNumberPtr = n + 1;
+		}
+	}
+}
+#endif
+
 /*
 ================
 idProgram::SetEntity
@@ -2120,6 +2146,10 @@ void idProgram::Startup( const char *defaultScript ) {
 	// DC_WRITE_SCRIPT=<file> forces compiling and writes it there
 #ifdef DC_HOST_ANALYSIS
 	const char *writePath = getenv( "DC_WRITE_SCRIPT" );
+	extern void DC_WriteModels( const char *folder );		// renderer/Model_static_dc.cpp
+	if ( getenv( "DC_WRITE_MODELS" ) ) {
+		DC_WriteModels( getenv( "DC_WRITE_MODELS" ) );
+	}
 #else
 	const char *writePath = NULL;
 #endif
@@ -2245,6 +2275,22 @@ idProgram::CalculateChecksum
 ================
 */
 int idProgram::CalculateChecksum( bool forOldSavegame ) const {
+#ifdef ID_DREAMCAST_PORT
+	// The list below takes 1.3 MB for the demo scripts. Saves of this port are
+	// only read by it, a running sum does; one page at a time.
+	unsigned int sum = 2166136261u;
+	for ( int n = 0; n < statements.Num(); n++ ) {
+		const statement_t &s = statements[n];
+		const int v[4] = { s.op, s.a ? s.a->num : -1, s.b ? s.b->num : -1, s.c ? s.c->num : -1 };
+		for ( int k = 0; k < 4; k++ ) {
+			sum = ( sum ^ (unsigned int)v[k] ) * 16777619u;
+		}
+		if ( ( n & 511 ) == 511 ) {
+			const_cast<idProgram *>( this )->DC_TrimStatements( DC_SCRIPT_PAGES );
+		}
+	}
+	return (int)sum;
+#else
 	int i, result;
 
 	typedef struct {
@@ -2308,6 +2354,7 @@ int idProgram::CalculateChecksum( bool forOldSavegame ) const {
 	delete [] statementList;
 
 	return result;
+#endif
 }
 
 /*

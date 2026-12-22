@@ -85,8 +85,8 @@ Emulator (Flycast) prüfen lässt.
 - [x] Karten in Segmente geteilt: Entities und Kollision pro Segment
 - [x] KI-Daten binär und pro Segment
 - [x] Animationen binär, Bilddaten bei Bedarf in einen Cache
-- [ ] Kartenskripte segmentfest
-- [ ] Segmentübergänge in der Engine (Laden, Entity-Zustand sichern)
+- [x] Kartenskripte segmentfest
+- [x] Segmentübergänge in der Engine (Laden, Entity-Zustand sichern)
 - [ ] MD5-Modelle/Animationen konvertiert, CPU-Skinning mit SH-4-Vektorbefehlen
 - [ ] Spiellogik mit 30 Hz, Gegner-KI, Waffen
 - [ ] Controller, Maus und Tastatur

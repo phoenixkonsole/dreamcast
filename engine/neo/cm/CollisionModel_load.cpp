@@ -399,8 +399,22 @@ void idCollisionModelManagerLocal::FreeModel( cm_model_t *model ) {
 		Mem_Free( nodeBlock );
 	}
 	// free block allocated polygons
+#ifdef ID_DREAMCAST_PORT
+	while ( model->polygonBlock && model->polygonBlock->older ) {
+		cm_polygonBlock_t *older = model->polygonBlock->older;
+		Mem_Free( model->polygonBlock );
+		model->polygonBlock = older;
+	}
+#endif
 	Mem_Free( model->polygonBlock );
 	// free block allocated brushes
+#ifdef ID_DREAMCAST_PORT
+	while ( model->brushBlock && model->brushBlock->older ) {
+		cm_brushBlock_t *older = model->brushBlock->older;
+		Mem_Free( model->brushBlock );
+		model->brushBlock = older;
+	}
+#endif
 	Mem_Free( model->brushBlock );
 	// free edges
 	Mem_Free( model->edges );
@@ -498,30 +512,32 @@ void idCollisionModelManagerLocal::CalculateEdgeNormals( cm_model_t *model, cm_n
 			for ( i = 0; i < p->numEdges; i++ ) {
 				edgeNum = p->edges[i];
 				edge = model->edges + abs( edgeNum );
-				if ( edge->normal[0] == 0.0f && edge->normal[1] == 0.0f && edge->normal[2] == 0.0f ) {
+				idVec3 normal = edge->normal;
+				if ( normal[0] == 0.0f && normal[1] == 0.0f && normal[2] == 0.0f ) {
 					// if the edge is only used by this polygon
 					if ( edge->numUsers == 1 ) {
 						dir = model->vertices[ edge->vertexNum[edgeNum < 0]].p - model->vertices[ edge->vertexNum[edgeNum > 0]].p;
-						edge->normal = p->plane.Normal().Cross( dir );
-						edge->normal.Normalize();
+						normal = p->plane.Normal().Cross( dir );
+						normal.Normalize();
 					} else {
 						// the edge is used by more than one polygon
-						edge->normal = p->plane.Normal();
+						normal = p->plane.Normal();
 					}
 				} else {
-					dot = edge->normal * p->plane.Normal();
+					dot = normal * p->plane.Normal();
 					// if the two planes make a very sharp edge
 					if ( dot < SHARP_EDGE_DOT ) {
 						// max length normal pointing outside both polygons
 						dir = model->vertices[ edge->vertexNum[edgeNum > 0]].p - model->vertices[ edge->vertexNum[edgeNum < 0]].p;
-						edge->normal = edge->normal.Cross( dir ) + p->plane.Normal().Cross( -dir );
-						edge->normal *= ( 0.5f / ( 0.5f + 0.5f * SHARP_EDGE_DOT ) ) / edge->normal.Length();
+						normal = normal.Cross( dir ) + p->plane.Normal().Cross( -dir );
+						normal *= ( 0.5f / ( 0.5f + 0.5f * SHARP_EDGE_DOT ) ) / normal.Length();
 						model->numSharpEdges++;
 					} else {
 						s = 0.5f / ( 0.5f + 0.5f * dot );
-						edge->normal = s * ( edge->normal + p->plane.Normal() );
+						normal = s * ( normal + p->plane.Normal() );
 					}
 				}
+				edge->normal = normal;
 			}
 		}
 		// if leaf node
@@ -674,6 +690,11 @@ cm_polygon_t *idCollisionModelManagerLocal::AllocPolygon( cm_model_t *model, int
 	size = sizeof( cm_polygon_t ) + ( numEdges - 1 ) * sizeof( poly->edges[0] );
 	model->numPolygons++;
 	model->polygonMemory += size;
+#ifdef ID_DREAMCAST_PORT
+	if ( model->polygonBlock && model->polygonBlock->bytesRemaining < size ) {
+		CM_DC_NextBlock( model->polygonBlock, size );
+	}
+#endif
 	if ( model->polygonBlock && model->polygonBlock->bytesRemaining >= size ) {
 		poly = (cm_polygon_t *) model->polygonBlock->next;
 		model->polygonBlock->next += size;
@@ -696,6 +717,11 @@ cm_brush_t *idCollisionModelManagerLocal::AllocBrush( cm_model_t *model, int num
 	size = sizeof( cm_brush_t ) + ( numPlanes - 1 ) * sizeof( brush->planes[0] );
 	model->numBrushes++;
 	model->brushMemory += size;
+#ifdef ID_DREAMCAST_PORT
+	if ( model->brushBlock && model->brushBlock->bytesRemaining < size ) {
+		CM_DC_NextBlock( model->brushBlock, size );
+	}
+#endif
 	if ( model->brushBlock && model->brushBlock->bytesRemaining >= size ) {
 		brush = (cm_brush_t *) model->brushBlock->next;
 		model->brushBlock->next += size;
@@ -3151,7 +3177,7 @@ static void CM_DC_CompactPolygons_r( cm_node_t *node, byte **next, int count ) {
 	}
 }
 
-static void CM_DC_CollectPolygons_r( cm_node_t *node, idList<cm_polygon_t *> &list, int count ) {
+void CM_DC_CollectPolygons_r( cm_node_t *node, idList<cm_polygon_t *> &list, int count ) {
 	while ( node ) {
 		for ( cm_polygonRef_t *pref = node->polygons; pref; pref = pref->next ) {
 			if ( pref->p->checkcount != count ) {
@@ -3188,6 +3214,8 @@ static void CM_DC_CompactPolygons( cm_model_t *model, int &checkCount ) {
 	CM_DC_CompactPolygons_r( model->node, &next, checkCount );
 	assert( next == ( ( byte * )model->polygonBlock ) + sizeof( cm_polygonBlock_t ) + memory );
 	model->polygonBlock->bytesRemaining = 0;
+	model->polygonBlock->older = NULL;
+	model->polygonBlock->bytesLater = 0;
 	model->polygonBlock->next = next;
 
 	// the copies must not look checked by a trace with this count
@@ -3469,7 +3497,7 @@ cmHandle_t idCollisionModelManagerLocal::FindModel( const char *name ) {
 
 	// check if this model is already loaded
 	for ( i = 0; i < numModels; i++ ) {
-		if ( !models[i]->name.Icmp( name ) ) {
+		if ( models[i] && !models[i]->name.Icmp( name ) ) {
 			break;
 		}
 	}
@@ -3511,6 +3539,9 @@ void idCollisionModelManagerLocal::AccumulateModelInfo( cm_model_t *model ) {
 	memset( model, 0, sizeof( *model ) );
 	// accumulate statistics of all loaded models
 	for ( i = 0; i < numModels; i++ ) {
+		if ( !models[i] ) {
+			continue;
+		}
 		model->numVertices += models[i]->numVertices;
 		model->numEdges += models[i]->numEdges;
 		model->numPolygons += models[i]->numPolygons;
@@ -3563,6 +3594,9 @@ void idCollisionModelManagerLocal::ListModels( void ) {
 
 	totalMemory = 0;
 	for ( i = 0; i < numModels; i++ ) {
+		if ( !models[i] ) {
+			continue;
+		}
 		common->Printf( "%4d: %5d KB   %s\n", i, (models[i]->usedMemory>>10), models[i]->name.c_str() );
 		totalMemory += models[i]->usedMemory;
 	}
@@ -3843,23 +3877,43 @@ cmHandle_t idCollisionModelManagerLocal::LoadModel( const char *modelName, const
 #ifdef DC_HOST_ANALYSIS
 	struct mallinfo2 mi0 = mallinfo2();
 #endif
-	models[numModels] = LoadRenderModel( modelName );
+#ifdef ID_DREAMCAST_PORT
+	// made from it on the PC, see DC_WriteModels
 #ifdef DC_HOST_ANALYSIS
-	if ( models[numModels] && getenv( "DC_MEMLOG" ) ) {
-		cm_model_t *m = models[numModels];
+	extern bool dcReadModelText;
+	if ( !dcReadModelText )
+#endif
+	if ( LoadBinaryCollisionModelFile( va( "%s.x", modelName ), 0, modelName ) ) {
+		handle = FindModel( modelName );
+		if ( handle >= 0 ) {
+#ifdef DC_HOST_ANALYSIS
+			extern void CM_TraceTest( idCollisionModelManager *cm, cmHandle_t model );
+			CM_TraceTest( this, handle );
+#endif
+			return handle;
+		}
+	}
+#endif
+	cm_model_t *built = LoadRenderModel( modelName );
+	const int slot = built ? ModelSlot() : 0;
+	if ( built ) {
+		models[slot] = built;
+	}
+#ifdef DC_HOST_ANALYSIS
+	if ( built && getenv( "DC_MEMLOG" ) ) {
+		cm_model_t *m = built;
 		common->Printf( "[DC] cm from render model %s: %d bytes, %d polys %d verts %d edges %d nodes\n", modelName,
 			( int )( mallinfo2().uordblks - mi0.uordblks ), m->numPolygons, m->numVertices, m->numEdges, m->numNodes );
 		common->Printf( "[DC]   cm detail: maxVerts %d maxEdges %d polyMem %d polyRefs %d brushes %d brushMem %d brushRefs %d\n",
 			m->maxVertices, m->maxEdges, m->polygonMemory, m->numPolygonRefs, m->numBrushes, m->brushMemory, m->numBrushRefs );
 	}
 #endif
-	if ( models[numModels] != NULL ) {
-		numModels++;
+	if ( built != NULL ) {
 #ifdef DC_HOST_ANALYSIS
 		extern void CM_TraceTest( idCollisionModelManager *cm, cmHandle_t model );
-		CM_TraceTest( this, numModels - 1 );
+		CM_TraceTest( this, slot );
 #endif
-		return ( numModels - 1 );
+		return slot;
 	}
 
 	return 0;

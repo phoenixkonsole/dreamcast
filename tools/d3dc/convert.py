@@ -238,6 +238,8 @@ def cmd_engine(a):
                   f"{info['placeless']} Entities und {info['items_placeless']} Kollisionsteile ohne Area "
                   f"in allen Segmenten; KI-Erreichbarkeiten {info['reachabilities']}, "
                   f"KI-Areas ohne Area {info['aas_placeless']})")
+            with open(os.path.join(a.overlay, name + ".dcs"), "wb") as f:
+                f.write(info["directory"])
             outputs = [(f"{name}_seg{n}", sg) for n, sg in enumerate(segs)] + [(name, segs[start])]
             for n, sg in enumerate(segs):
                 print(f"  Segment {n}: {len(sg.areas):>3} Areas, {len(sg.entities):>4} Entities "
@@ -250,7 +252,7 @@ def cmd_engine(a):
                         f.write(data)
                     total_out += len(data)
                 for ext, data in sg.aas.items():
-                    with open(os.path.join(a.overlay, f"{out_name}.{ext}.dcb"), "wb") as f:
+                    with open(os.path.join(a.overlay, f"{out_name}.{ext}"), "wb") as f:
                         f.write(data)
                     total_out += len(data)
                 if out_name != name:
@@ -353,7 +355,8 @@ def cmd_render(a):
 
 
 def cmd_scripts(a):
-    """Compile the game scripts with the PC build of the engine (make -C dc analysis)."""
+    """Compile the game scripts and finish the static models (.lwo, .ase -> .dsm)
+    with the PC build of the engine (make -C dc analysis)."""
     import subprocess, tempfile
     gamedir = os.path.abspath(a.gamedir)
     engine = os.path.abspath(a.engine)
@@ -364,7 +367,7 @@ def cmd_scripts(a):
     if os.path.exists(dst):
         os.remove(dst)
     with tempfile.TemporaryDirectory() as save:
-        env = dict(os.environ, DC_WRITE_SCRIPT=dst)
+        env = dict(os.environ, DC_WRITE_SCRIPT=dst, DC_WRITE_MODELS=os.path.abspath(a.overlay))
         r = subprocess.run([engine, "+set", "fs_basepath", os.path.dirname(gamedir),
                             "+set", "fs_game", os.path.basename(gamedir),
                             "+set", "fs_savepath", save, "+quit"],
@@ -374,6 +377,7 @@ def cmd_scripts(a):
         print(r.stdout[-3000:])
         sys.exit("Skripte konnten nicht kompiliert werden")
     print(f"{os.path.relpath(dst)}: {mb(os.path.getsize(dst))} (vorkompilierte Skripte)")
+    print("\n".join(ln[5:] for ln in r.stdout.splitlines() if "static models written" in ln))
 
 
 def main(argv=None):
