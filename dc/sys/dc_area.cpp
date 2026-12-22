@@ -577,6 +577,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
             pvr_prim(bound,sizeof(*bound));
         };
         auto &here=rooms::slot(rooms::current);
+        here.distant=false;
         drawMesh(camera,here.faces,here.size,here.boxes,-1,batch,submitted,skipped,
                      here.faces ? nullptr : &here.indexed);
         if (dummy::visible) {
@@ -590,8 +591,13 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
             drawn[id]=true;
             bind(textures::header(id));
             auto &next=rooms::slot(id);
-            drawMesh(camera,next.faces,next.size,next.boxes,id,batch,submitted,skipped,
-                     next.faces ? nullptr : &next.indexed);
+            if (!dcReferenceGeometry && next.useDistant()) {
+                auto farMesh=next.farMesh();
+                drawMesh(camera,nullptr,next.farCount,next.farBoxes,id,batch,submitted,skipped,&farMesh);
+            } else {
+                drawMesh(camera,next.faces,next.size,next.boxes,id,batch,submitted,skipped,
+                         next.faces ? nullptr : &next.indexed);
+            }
         }
         for (unsigned i=0;i<rooms::doorCount;++i) {
             if (!rooms::panel[i]) continue;

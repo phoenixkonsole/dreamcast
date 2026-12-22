@@ -22,7 +22,7 @@ struct IndexedMesh {
         *this=IndexedMesh();
     }
 
-    bool begin(FILE *file,unsigned size,bool baked) {
+    bool begin(FILE *file,unsigned size,bool baked,bool lod,unsigned &farCount) {
         if (fread(&count,4,1,file)!=1 || count<3 || count>3*size ||
             fread(base,4,3,file)!=3) return false;
         constexpr int limit=65536*16;
@@ -33,6 +33,12 @@ struct IndexedMesh {
         for (unsigned i=0;i<count;++i) {
             const GridPoint &v=vertices[i];
             if (base[0]+v.x>limit || base[1]+v.y>limit || base[2]+v.z>limit) return false;
+        }
+        if (lod) {
+            uint32_t flags;
+            if (fread(&farCount,4,1,file)!=1 || !farCount || farCount>=size ||
+                fread(&flags,4,1,file)!=1 || flags>1) return false;
+            baked=flags!=0;
         }
         // DCA3 inserts one unsigned Q1.15 static light sample per position.
         if (baked) {

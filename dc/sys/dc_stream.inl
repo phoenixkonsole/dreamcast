@@ -2,14 +2,46 @@
 namespace rooms {
 unsigned reads;
 #include "dc_indexed.inl"
+struct View {
+    unsigned room;
+    int direction;
+    portal::Door window;
+};
+constexpr unsigned maxViews=64;
+View views[maxViews];
+unsigned viewCount;
 struct Slot {
     int id=-1;
     FILE *file=nullptr;
     Triangle *faces=nullptr;
     IndexedMesh indexed;
+    IndexedFace *farFaces=nullptr;
+    visibility::Bounds *farBoxes=nullptr;
+    unsigned farCount=0,farUsed=0;
+    bool distant=false;
+
+    // Non-owning view. Only indexed owns the shared positions and lighting.
+    IndexedMesh farMesh() const {
+        IndexedMesh view=indexed;
+        view.triangles=farFaces;
+        return view;
+    }
+
+    bool useDistant() {
+        if (!farCount) return false;
+        // A rejoining room can be seen through more than one opening.
+        // Every visible path must be distant before reducing detail.
+        float threshold=distant ? 128.f : 160.f;
+        for (unsigned k=1;k<viewCount;++k)
+            if (views[k].room==unsigned(id) && fabsf(views[k].window.x-eye.x)<threshold)
+                return distant=false;
+        if (!distant) printf("[lod] room=%d faces=%u distant=%u\n",id,size,farCount);
+        return distant=true;
+    }
     unsigned bytes() const {
         unsigned geometry=faces ? size*sizeof(Triangle) :
             indexed.count*(sizeof(GridPoint)+(indexed.lighting ? 2 : 0))+size*sizeof(IndexedFace);
+        geometry+=farCount*sizeof(IndexedFace)+((farCount+groupSize-1)/groupSize)*sizeof(visibility::Bounds);
         return geometry+((size+groupSize-1)/groupSize)*sizeof(visibility::Bounds);
     }
     visibility::Bounds *boxes=nullptr;
@@ -18,6 +50,8 @@ struct Slot {
     void clear() {
         if (file) fclose(file);
         indexed.clear();
+        delete[] farFaces;
+        delete[] farBoxes;
         delete[] faces;
         delete[] boxes;
         *this=Slot();
@@ -38,8 +72,14 @@ struct Slot {
         if (!file || fread(tag,1,4,file)!=4 ||
             fread(&size,4,1,file)!=1 || !size || size>maxFaces) return fail();
         bool baked=!memcmp(tag,"DCA3",4);
-        if (baked || !memcmp(tag,"DCA2",4)) {
-            if (!indexed.begin(file,size,baked)) return fail();
+        bool lod=!memcmp(tag,"DCA4",4);
+        if (lod || baked || !memcmp(tag,"DCA2",4)) {
+            if (!indexed.begin(file,size,baked,lod,farCount)) return fail();
+            if (farCount) {
+                farFaces=new(std::nothrow) IndexedFace[farCount];
+                farBoxes=new(std::nothrow) visibility::Bounds[(farCount+groupSize-1)/groupSize];
+                if (!farFaces || !farBoxes) return fail();
+            }
         } else if (!memcmp(tag,"DCA1",4)) {
             faces=new(std::nothrow) Triangle[size];
             if (!faces) return fail();
@@ -53,7 +93,12 @@ struct Slot {
         if (!file) return ready();
         unsigned n=size-used;
         if (n>64) n=64;
-        if (indexed.triangles) {
+        if (used==size) {
+            unsigned chunk=farCount-farUsed;
+            if (chunk>64) chunk=64;
+            if (!farMesh().read(file,farUsed,chunk,farBoxes)) return fail();
+            farUsed+=chunk;
+        } else if (indexed.triangles) {
             if (!indexed.read(file,used,n,boxes)) return fail();
         } else {
             if (fread(faces+used,sizeof(Triangle),n,file)!=n) return fail();
@@ -65,7 +110,7 @@ struct Slot {
             prepareFaces(faces+used,n,boxes+used/groupSize);
         }
         used+=n;
-        if (used==size) {
+        if (used==size && farUsed==farCount) {
             if (fgetc(file)!=EOF || ferror(file)) return fail();
             fclose(file);
             file=nullptr;
@@ -130,14 +175,6 @@ Motion motion;
 constexpr float eyeHeight=48, stepHeight=16, gravity=800, jumpSpeed=220;
 Slot &slot(int id) { return slots[id]; }
 
-struct View {
-    unsigned room;
-    int direction;
-    portal::Door window;
-};
-constexpr unsigned maxViews=64;
-View views[maxViews];
-unsigned viewCount;
 bool panel[portal::maxDoors];
 
 

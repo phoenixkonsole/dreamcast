@@ -5,6 +5,7 @@ import struct
 import numpy as np
 from area import encode_model
 from d3dc.proc import parse_proc
+from d3dc.geometry_lod import simplify
 from d3dc.visibility import add_pvs
 from d3dc.stripify import order_faces, cache_order
 
@@ -19,7 +20,7 @@ def bake_light(point, lights):
     return round(min(65535 / 32768, intensity) * 32768)
 
 
-def pack_indexed(blob, strips=False, lights=None):
+def pack_indexed(blob, strips=False, lights=None, lod=False):
     """Quantize on the world grid before choosing each room's local base."""
     vertices = {}
     faces = bytearray()
@@ -30,7 +31,11 @@ def pack_indexed(blob, strips=False, lights=None):
         if not np.any(np.cross(b - a, c - a)):
             raise ValueError("Degenerate triangle on 1/16-unit grid")
         quantized.append((points, face[-1]))
+    distant = list(simplify(quantized)) if lod else []
+    if len(distant)*4 > len(quantized)*3:
+        distant = []
     if strips:
+        distant = list(order_faces(distant))
         quantized = list(order_faces(quantized))
         vertices = {p: i for i, p in enumerate(cache_order(quantized))}
     for points, color in quantized:
@@ -38,19 +43,26 @@ def pack_indexed(blob, strips=False, lights=None):
         faces.extend(struct.pack("<3HI", *ids, color))
     base = tuple(map(min, zip(*vertices)))
     tag = b"DCA2" if lights is None else b"DCA3"
+    if distant:
+        tag = b"DCA4"
     result = bytearray(struct.pack("<4sII3i", tag, len(faces)//10, len(vertices), *base))
     for point in vertices:
         delta = tuple(v - lo for v, lo in zip(point, base))
         if max(delta) > 65535:
             raise ValueError("Room spans more than 65535 grid steps, use DCA1")
         result.extend(struct.pack("<3H", *delta))
+    if distant:
+        result.extend(struct.pack("<II", len(distant), int(lights is not None)))
     if lights is not None:
         for point in vertices:
             result.extend(struct.pack("<H", bake_light(point, lights)))
-    return result + faces
+    result.extend(faces)
+    for points, color in distant:
+        result.extend(struct.pack("<3HI", *(vertices[p] for p in points), color))
+    return result
 
 
-def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False, lights=None, pvs=False):
+def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False, lights=None, pvs=False, lod=False):
     world = parse_proc(data)
     models = world.areas()
     n = len(models)
@@ -77,8 +89,8 @@ def export(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=F
         doors.extend(struct.pack("<5fI", x, y0, y1, z0, z1, int(i in closed)))
         last = float(x)+16
     blobs = [encode_model(rooms[f"_area{i}"], origin) for i in range(n)]
-    if indexed or strips or lights is not None:
-        blobs = [pack_indexed(blob, strips, lights) for blob in blobs]
+    if indexed or strips or lod or lights is not None:
+        blobs = [pack_indexed(blob, strips, lights, lod) for blob in blobs]
     if pvs:
         doors = add_pvs(doors)
     directory.mkdir(parents=True, exist_ok=False)
@@ -118,7 +130,7 @@ def corridor():
             + " ".join(links) + " }").encode()
 
 
-def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False, lights=None, pvs=False):
+def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False, strips=False, lights=None, pvs=False, lod=False):
     """DCP2 uses the portal's first area on the lower-X side."""
     world = parse_proc(data)
     rooms = {m.name: m for m in world.areas()}
@@ -157,8 +169,8 @@ def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False, st
         if (i, "exit") in planes and planes[i, "exit"][0][0] <= planes[i, "entry"][0][0]+16:
             raise ValueError("Exit must be more than 16 units beyond entry")
     blobs = [encode_model(rooms[f"_area{i}"], origin) for i in range(n)]
-    if indexed or strips or lights is not None:
-        blobs = [pack_indexed(blob, strips, lights) for blob in blobs]
+    if indexed or strips or lod or lights is not None:
+        blobs = [pack_indexed(blob, strips, lights, lod) for blob in blobs]
     if pvs:
         doors = add_pvs(doors)
     directory.mkdir(parents=True, exist_ok=False)
@@ -224,6 +236,7 @@ if __name__ == "__main__":
     parser.add_argument("--graph", action="store_true", help="DCP2 directed branch graph")
     parser.add_argument("--indexed", action="store_true", help="DCA2 rooms on a shared 1/16-unit grid")
     parser.add_argument("--strips", action="store_true", help="order DCA2 triangles for strips (implies --indexed)")
+    parser.add_argument("--geometry-lod", action="store_true", help="merge distant rectangular tiles (implies --indexed)")
     parser.add_argument("--pvs", action="store_true", help="precompute conservative room visibility")
     parser.add_argument("--bake", action="store_true", help="bake the default static light into DCA3")
     parser.add_argument("--light", type=float, nargs=5, action="append",
@@ -242,4 +255,4 @@ if __name__ == "__main__":
            or light[3] < 0 or light[4] <= 0
            for light in lights or []):
         parser.error("Expected finite lights within +/-65536 with nonnegative power and positive falloff")
-    writer(data, args.directory, args.origin, args.closed, args.indexed, args.strips, lights, args.pvs)
+    writer(data, args.directory, args.origin, args.closed, args.indexed, args.strips, lights, args.pvs, args.geometry_lod)
