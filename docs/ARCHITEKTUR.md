@@ -197,6 +197,25 @@ Formatverbesserungen nicht. Segmente müssen deshalb neben der Kollision
 auch **Entities und deren Medien** begrenzen, und der Grundbedarf
 (Decls 3,4 MB, Skript-VM 3 MB) muss weiter sinken.
 
+## 4a. Tricks der Xbox-Fassung
+
+Vicarious Visions hat Doom 3 2005 auf die Xbox gebracht (64 MB, 733 MHz).
+Technische Details sind kaum veröffentlicht. Belegt sind:
+
+| Xbox-Fassung | Umsetzung hier |
+|---|---|
+| Karten geteilt, die Hölle in drei Karten | Segmente entlang des Portalgraphen (Abschnitt 4) |
+| Einige Karten gekürzt oder leicht umgebaut | Konverter-Option: Areas abseits des Hauptwegs weglassen, Liste pro Karte |
+| Niedriger aufgelöste Texturen | VQ, Fernstufe, höchstens 256² außer Ausnahmen |
+| Deutlich heller als die PC-Fassung | Helligkeit beim Backen der Lightmaps anheben, Mindestumgebungslicht. Auf einem Röhrenfernseher ist das Original zu dunkel |
+| Zwei-Spieler-Koop | Nicht geplant |
+
+Die Konsolenfassung von id selbst (Doom 3 BFG, GPL) zeigt weitere Mittel,
+die zum Speicherproblem passen: vorab erzeugte Binärdateien statt Text
+(Bilder, MD5-Meshes und -Animationen, Kollision) und kompakte Vertices.
+Sie sind hier schon geplant: kompaktes Kollisionsformat, quantisierte
+Animationen, vorkompilierte Skripte.
+
 ## 5. Renderer: Doom-3-Optik auf PowerVR2
 
 Doom 3 rendert pro Licht: Tiefenpass, Stencil-Schatten, Interaktion

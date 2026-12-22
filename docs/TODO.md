@@ -20,6 +20,19 @@ Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
 | Dynamische Renderauflösung | Mittel | 🟠 | Nicht begonnen. PVR-Ausgabe kleiner rendern und skalieren, wenn die Bildzeit über 33 ms steigt |
 | SH-4-Assembler für kritische Routinen | Mittel | 🟠 | Teilweise: KOS-Intrinsics (`mat_trans`, `fipr`) in Kamera und Skinning. Fehlt: Store-Queue-Übergabe an den TA, Skinning- und Clipping-Schleifen in Assembler |
 
+## Tricks der Xbox-Fassung
+
+Belegt sind: Karten geteilt, Karten gekürzt, Texturen kleiner, Bild heller.
+Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
+
+- 🔴 Karten teilen: siehe Segmente unter „Speicher“
+- 🟠 Karten kürzen: Konverter-Liste pro Karte mit Areas, die entfallen
+  (Nebenräume ohne Spielinhalt), inklusive ihrer Entities
+- 🟠 Bild heller: Helligkeitsfaktor und Mindestumgebungslicht beim
+  Lightmap-Backen, Gammakurve für Röhrenfernseher
+- 🟢 Texturen kleiner: bereits über VQ und Fernstufen, Obergrenze pro
+  Karte im Konverter einstellbar machen
+
 ## Speicher (Blocker für die erste Karte)
 
 Nach dem Start sind 8,7 MB Heap belegt, frei sind nur ~0,7 MB.
