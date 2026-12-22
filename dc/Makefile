@@ -60,6 +60,10 @@ D3_INC    := -I$(ENGINE) -I$(ENGINE)/game -Iinclude
 OPT       ?= -Os
 D3_FLAGS  := $(OPT) -MMD -MP -fno-strict-aliasing -Wno-deprecated-declarations $(D3_INC) $(D3_DEFS)
 CXX_STD   := -std=gnu++11
+# make PROFILE=1 BUILD=../build/prof: samples the program counter, see sys/dc_main.cpp
+ifdef PROFILE
+D3_FLAGS  += -DDC_PROFILE
+endif
 
 # ----------------------------------------------------------------- rules
 

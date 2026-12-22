@@ -263,6 +263,14 @@ private:
 	mutable byte *			dcData;				// NULL while not cached
 	mutable idMD5Anim *		dcPrev;
 	mutable idMD5Anim *		dcNext;
+	// long animations keep two windows of dcWinFrames frames instead of all
+	int						dcWinFrames;		// 0: all frames are in dcData
+	mutable int				dcWinFirst[2];		// first frame of each window, -1: empty
+	mutable int				dcWinLast;			// the window used last
+
+	int						CacheSize( void ) const;
+	int						HeadSize( void ) const;
+	const unsigned short *	FrameWords( int frame ) const;
 
 	bool					LoadBinary( const char *filename );
 	const byte *			FrameData( void ) const;

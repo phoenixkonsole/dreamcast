@@ -36,6 +36,10 @@ If you have questions concerning this license or the applicable additional terms
 	quantized to 16 bits) is read from the file when the animation is
 	played and kept in a cache with a budget of dc_animCacheKB. The least
 	recently used animations are dropped from the cache when it is full.
+	Of long animations (cinematics, up to 0.7 MB) only the bounds, the base
+	frame and two windows of frames are cached, the windows follow the
+	playback. Two, because a blend at the loop point needs the last and the
+	first frame.
 	No pointer into the cache is kept across calls: idMD5Anim decodes the
 	frames it needs into the caller's buffers (FrameComponents).
 
@@ -54,6 +58,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #define DCA_VERSION			1
 #define DCA_HEADER_MAX		16384
+#define DCA_STREAM_SIZE		( 48 * 1024 )	// longer frame data is read in windows
+#define DCA_WINDOW_SIZE		( 12 * 1024 )
 
 static idCVar dc_animCacheKB( "dc_animCacheKB", "1024", CVAR_GAME | CVAR_INTEGER, "Dreamcast: memory for the frames of animations being played, in KB" );
 
@@ -66,6 +72,7 @@ public:
 
 	static idMD5Anim *	head;		// most recently used
 	static idMD5Anim *	tail;
+	static const idMD5Anim *busy;	// being read, not to be dropped by Reclaim
 	static int			used;
 	static int			loads;
 	static int			loadedBytes;
@@ -73,6 +80,7 @@ public:
 
 idMD5Anim *	dcAnimCache::head = NULL;
 idMD5Anim *	dcAnimCache::tail = NULL;
+const idMD5Anim *dcAnimCache::busy = NULL;
 int			dcAnimCache::used = 0;
 int			dcAnimCache::loads = 0;
 int			dcAnimCache::loadedBytes = 0;
@@ -124,10 +132,14 @@ extern bool (*dc_reclaimMemory)( void );	// idlib/Heap.cpp
 // The heap is full: give up the least recently used frames. The readers copy
 // what they need out of FrameData() before they allocate anything.
 bool dcAnimCache::Reclaim( void ) {
-	if ( !tail ) {
+	idMD5Anim *victim = tail;
+	if ( victim && victim == busy ) {
+		victim = victim->dcPrev;
+	}
+	if ( !victim ) {
 		return false;
 	}
-	tail->FreeFrameData();
+	victim->FreeFrameData();
 	return true;
 }
 
@@ -141,8 +153,61 @@ void idMD5Anim::FreeFrameData( void ) {
 		dcAnimCache::Unlink( this );
 		Mem_Free( dcData );
 		dcData = NULL;
-		dcAnimCache::used -= dcDataSize;
+		dcAnimCache::used -= CacheSize();
 	}
+}
+
+// bounds, base frame, minimum and scale of the components
+int idMD5Anim::HeadSize( void ) const {
+	return numFrames * 6 * sizeof( short ) + numJoints * sizeof( idJointQuat ) + numAnimatedComponents * 2 * sizeof( float );
+}
+
+int idMD5Anim::CacheSize( void ) const {
+	return dcWinFrames ? HeadSize() + 2 * dcWinFrames * numAnimatedComponents * ( int )sizeof( short ) : dcDataSize;
+}
+
+/*
+====================
+idMD5Anim::FrameWords
+
+The quantized components of a frame. A pointer into the cache, valid until
+the next call.
+====================
+*/
+const unsigned short *idMD5Anim::FrameWords( int frame ) const {
+	const byte *data = FrameData();
+	unsigned short *words = ( unsigned short * )( const_cast<byte *>( data ) + HeadSize() );
+	if ( !dcWinFrames ) {
+		return words + frame * numAnimatedComponents;
+	}
+	for ( int i = 0; i < 2; i++ ) {
+		int w = dcWinLast ^ i;
+		if ( dcWinFirst[w] >= 0 && frame >= dcWinFirst[w] && frame < dcWinFirst[w] + dcWinFrames ) {
+			dcWinLast = w;
+			return words + ( w * dcWinFrames + frame - dcWinFirst[w] ) * numAnimatedComponents;
+		}
+	}
+	// read the frames from this one on, at the end the last ones
+	int w = dcWinLast ^ 1;
+	int first = Min( frame, numFrames - dcWinFrames );
+	int frameBytes = numAnimatedComponents * sizeof( short );
+	unsigned short *dest = words + w * dcWinFrames * numAnimatedComponents;
+	const idMD5Anim *oldBusy = dcAnimCache::busy;
+	dcAnimCache::busy = this;
+	idFile *f = fileSystem->OpenFileRead( name + ".dca" );
+	if ( !f || f->Seek( dcDataOffset + HeadSize() + first * frameBytes, FS_SEEK_SET ) != 0
+			|| f->Read( dest, dcWinFrames * frameBytes ) != dcWinFrames * frameBytes ) {
+		gameLocal.Warning( "could not read frame %d of %s", first, name.c_str() );
+		memset( dest, 0, dcWinFrames * frameBytes );
+	}
+	if ( f ) {
+		fileSystem->CloseFile( f );
+	}
+	dcAnimCache::busy = oldBusy;
+	dcAnimCache::loadedBytes += dcWinFrames * frameBytes;
+	dcWinFirst[w] = first;
+	dcWinLast = w;
+	return dest + ( frame - first ) * numAnimatedComponents;
 }
 
 /*
@@ -164,23 +229,28 @@ const byte *idMD5Anim::FrameData( void ) const {
 #ifndef DC_HOST_ANALYSIS
 	dc_reclaimMemory = dcAnimCache::Reclaim;
 #endif
-	dcAnimCache::MakeRoom( dcDataSize, this );
-	dcData = ( byte * )Mem_Alloc( dcDataSize );
-	dcAnimCache::used += dcDataSize;
+	const int size = CacheSize();
+	const int readSize = dcWinFrames ? HeadSize() : dcDataSize;
+	dcAnimCache::MakeRoom( size, this );
+	dcData = ( byte * )Mem_Alloc( size );
+	dcWinFirst[0] = dcWinFirst[1] = -1;
+	dcAnimCache::used += size;
 	dcAnimCache::Link( this );
 	dcAnimCache::loads++;
-	dcAnimCache::loadedBytes += dcDataSize;
+	dcAnimCache::loadedBytes += readSize;
 
+	const idMD5Anim *oldBusy = dcAnimCache::busy;
+	dcAnimCache::busy = this;
 	idStr fileName = name + ".dca";
 	idFile *f = fileSystem->OpenFileRead( fileName );
-	bool ok = f && f->Seek( dcDataOffset, FS_SEEK_SET ) == 0 && f->Read( dcData, dcDataSize ) == dcDataSize;
+	bool ok = f && f->Seek( dcDataOffset, FS_SEEK_SET ) == 0 && f->Read( dcData, readSize ) == readSize;
 	if ( f ) {
 		fileSystem->CloseFile( f );
 	}
 	if ( !ok ) {
 		// keep going with a still base pose rather than garbage
 		gameLocal.Warning( "could not read the frames of %s", fileName.c_str() );
-		memset( dcData, 0, dcDataSize );
+		memset( dcData, 0, size );
 		short *b = ( short * )dcData;
 		for ( int i = 0; i < numFrames; i++ ) {
 			b[i * 6 + 0] = b[i * 6 + 1] = b[i * 6 + 2] = -16;
@@ -191,9 +261,10 @@ const byte *idMD5Anim::FrameData( void ) const {
 			base[i].q.Set( 0.0f, 0.0f, 0.0f, 1.0f );
 		}
 	}
+	dcAnimCache::busy = oldBusy;
 #ifdef DC_HOST_ANALYSIS
 	if ( getenv( "DC_ANIMCACHE_LOG" ) ) {
-		common->Printf( "[DC] anim cache: load %s %d bytes, %d in use, %d loads %d bytes\n", name.c_str(), dcDataSize,
+		common->Printf( "[DC] anim cache: load %s %d bytes, %d in use, %d loads %d bytes\n", name.c_str(), size,
 			dcAnimCache::used, dcAnimCache::loads, dcAnimCache::loadedBytes );
 	}
 #endif
@@ -293,6 +364,14 @@ bool idMD5Anim::LoadBinary( const char *filename ) {
 		gameLocal.Warning( "%s is damaged", fileName.c_str() );
 		Free();
 		return false;
+	}
+
+	dcWinFrames = 0;
+	if ( dcDataSize > DCA_STREAM_SIZE && numAnimatedComponents ) {
+		int n = Max( 2, DCA_WINDOW_SIZE / ( numAnimatedComponents * ( int )sizeof( short ) ) );
+		if ( n * 2 < numFrames ) {
+			dcWinFrames = n;
+		}
 	}
 
 	// we don't count last frame because it would cause a 1 frame pause at the end

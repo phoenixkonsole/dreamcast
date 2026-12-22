@@ -107,7 +107,13 @@ void idDeclParticle::GetStageBounds( idParticleStage *stage ) {
 	steppingRandom.SetSeed( 0 );
 
 	// just step through a lot of possible particles as a representative sampling
+#ifdef ID_DREAMCAST_PORT
+	// steppingRandom is never stepped: all 1000 passes see the same particle.
+	// One gives the same bounds (a quarter of the map load time).
+	for ( int i = 0 ; i < 1 ; i++ ) {
+#else
 	for ( int i = 0 ; i < 1000 ; i++ ) {
+#endif
 		g.random = g.originalRandom = steppingRandom;
 
 		int	maxMsec = stage->particleLife * 1000;

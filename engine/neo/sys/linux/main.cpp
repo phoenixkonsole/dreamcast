@@ -497,6 +497,7 @@ static void DC_HeapWalk(void) {
 void DC_HeapStats(const char *stage) {
 	printf("[DC] %s\n", stage);
 #ifndef DC_HOST_ANALYSIS
+	printf("time: %d ms\n", Sys_Milliseconds());
 	const DcDiscStats disc = DC_DiscStats();
 	printf("disc: %u files, %u blocks, %llu KB read, %llu KB served\n", disc.filesOpened,
 		disc.blockReads, disc.bytesRead / 1024, disc.bytesServed / 1024);

@@ -54,9 +54,11 @@ if [[ -n $map ]]; then
 fi
 "$makeip" -f -g "DOOM 3 DREAMCAST TEST" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null
 
+python3 scripts/disc_index.py reserve "$work/hd"
 # track 3: ISO 9660 whose sectors start at LBA 45000, IP.BIN in the system area
 genisoimage -quiet -f -l -r -C 0,45000 -V DOOM3_DC -G "$work/IP.BIN" \
     -o "$out/track03.iso" "$work/hd"
+python3 scripts/disc_index.py fill "$out/track03.iso" 45000
 
 # track 1: small data track for the low-density area
 echo "Doom 3 Dreamcast port - local test disc" > "$work/ld/README.TXT"
