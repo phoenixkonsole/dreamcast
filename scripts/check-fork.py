@@ -30,9 +30,13 @@ def check_motion(log):
     return stairs/100, jump/100, final/100
 
 
-def check_cache(log, mixed=False):
+def check_cache(log, mixed=False, lod=False):
     """The mixed test replaces panel 4 with a non-mipmapped 512px panel."""
-    sizes = [23904] * 5
+    sizes = dict.fromkeys(range(5), 23904)
+    if lod:
+        if "[material] mapping=1" not in log:
+            raise ValueError("Missing material table")
+        sizes.update(dict.fromkeys(range(16, 21), 7520))
     if mixed:
         sizes[4] = 67584
     pending, hits = set(), set()
@@ -58,7 +62,7 @@ def check_cache(log, mixed=False):
         action, room, used, limit = event.groups()
         room, used = int(room), int(used)
         if action == "ready":
-            if room >= len(sizes) or room in resident or limit != "98304":
+            if room not in sizes or room in resident or limit != "98304":
                 raise ValueError(f"Invalid load {line}")
             loads += 1
             resident.add(room)
@@ -72,7 +76,10 @@ def check_cache(log, mixed=False):
         if used != sum(sizes[i] for i in resident) or used > 98304:
             raise ValueError(f"Invalid VRAM accounting {line}")
         peak = max(peak, used)
-    if seen != set(range(5)) or loads <= 5 or peak != 95616:
+    if lod:
+        if not set(range(5)) <= seen or not seen.intersection(range(16, 21)):
+            raise ValueError("Expected five near materials and at least one distant material")
+    elif seen != set(range(5)) or loads <= 5 or peak != 95616:
         raise ValueError("Expected five rooms, a full cache and a reload")
     if mixed and not hits:
         raise ValueError("No requested panel was resident before entry")
@@ -86,6 +93,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--mixed", action="store_true", help="check 512px room 4 and prefetch before entry")
     mode.add_argument("--cache", action="store_true", help="verify the five-panel 256px cache test")
+    parser.add_argument("--lod", action="store_true", help="check the 128px distant panels")
     args = parser.parse_args()
     log = args.log.read_text(errors="replace")
     print("fps mean_ms p95_ms worst_ms")
@@ -93,6 +101,6 @@ if __name__ == "__main__":
     if args.motion:
         print("stairs jump landing")
         print("%.2f %.2f %.2f" % check_motion(log))
-    if args.cache or args.mixed:
+    if args.cache or args.mixed or args.lod:
         print("loads evictions peak_bytes")
-        print(*check_cache(log, args.mixed))
+        print(*check_cache(log, args.mixed, args.lod))

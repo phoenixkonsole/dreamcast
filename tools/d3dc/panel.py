@@ -18,6 +18,11 @@ def panel():
     return np.stack((rgb, rgb, rgb, np.full_like(x, 255)), axis=-1)
 
 
+def material_table(count):
+    return b"DCM1" + bytes(value for i in range(16)
+                           for value in (i, i+16 if i<count else i))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output")
@@ -25,7 +30,11 @@ if __name__ == "__main__":
     parser.add_argument("--mipmaps", action="store_true")
     parser.add_argument("--room-panels", type=int, choices=range(1, 17),
                         help="also create this many tinted rNN.dt panels beside the output")
+    parser.add_argument("--lod-size", type=int, choices=(64, 128, 256),
+                        help="also export smaller distant panels and mats.bin")
     args = parser.parse_args()
+    if args.lod_size and (not args.room_panels or args.lod_size >= args.size):
+        parser.error("--lod-size requires --room-panels and must be smaller than --size")
     scale = args.size // 64
     pixels = panel().repeat(scale, axis=0).repeat(scale, axis=1)
     print(encode(pixels, args.output, "diffuse", TexturePolicy(max_diffuse=args.size),
@@ -36,3 +45,11 @@ if __name__ == "__main__":
         path = Path(args.output).with_name(f"r{room:02d}.dt")
         print(encode(tinted, str(path), "diffuse", TexturePolicy(max_diffuse=args.size),
                      mipmaps=args.mipmaps))
+        if args.lod_size:
+            step = args.size // args.lod_size
+            small = tinted[::step, ::step].copy()
+            far = path.with_name(f"r{room+16:02d}.dt")
+            print(encode(small, str(far), "diffuse", TexturePolicy(max_diffuse=args.lod_size),
+                         mipmaps=args.mipmaps))
+    if args.lod_size:
+        Path(args.output).with_name("mats.bin").write_bytes(material_table(args.room_panels))

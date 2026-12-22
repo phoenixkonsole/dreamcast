@@ -2,6 +2,7 @@
 #include "../sys/dc_vq.h"
 #include <cassert>
 #include <cstdlib>
+#include <initializer_list>
 #include "../sys/dc_portal.h"
 #include <malloc.h>
 #include "host_disc.h"
@@ -33,7 +34,7 @@ FILE *openRoom(const char *path,const char *) {
 using pvr_ptr_t=void *;
 using pvr_poly_hdr_t=void *;
 pvr_poly_hdr_t panelHeader;
-unsigned allocated,writes,opens[16],waits;
+unsigned allocated,writes,opens[32],waits;
 bool busy;
 int pvr_wait_render_done() { ++waits; return busy ? -1 : 0; }
 void *pvr_mem_malloc(unsigned n) {
@@ -84,7 +85,57 @@ void tick(unsigned n,float dx=0,float dy=0) {
         assert(allocated==textures::used);
     }
 }
+void testMaterials() {
+    using namespace textures;
+    unsigned char table[37]={'D','C','M','1'};
+    table[5]=16;
+    table[7]=31;
+    for (unsigned n:{35u,37u,36u}) {
+        FILE *f=tmpfile();
+        assert(f);
+        fwrite(table,1,n,f);
+        rewind(f);
+        assert(readMapping(f)==(n==36));
+        fclose(f);
+    }
+    rooms::viewCount=2;
+    rooms::views[0].room=0;
+    rooms::views[1].room=1;
+    rooms::views[1].window.x=140;
+    tick(8);
+    assert(header(0)==header(1) && allocated==23904 && opens[0]==1);
+    rooms::views[1].window.x=160;
+    tick(1);
+    assert(header(1)==header(0) && job.id==31);
+    tick(6);
+    assert(header(1)==&entries[31].poly && allocated==47808);
+    rooms::views[1].window.x=140;
+    tick(1);
+    assert(selected(1)==31);
+    rooms::views[2]=rooms::views[1];
+    rooms::views[2].window.x=127;
+    rooms::viewCount=3;
+    tick(1);
+    assert(selected(1)==0);
+    rooms::viewCount=2;
+    rooms::views[1].window.x=170;
+    selectLevels(1);
+    assert(selected(1)==0);
+    textures::close();
+    assert(!mapping.enabled && selected(1)==1 && !allocated);
+    table[7]=32;
+    FILE *f=tmpfile();
+    assert(f);
+    fwrite(table,1,36,f);
+    rewind(f);
+    assert(!readMapping(f) && selected(1)==1);
+    fclose(f);
+    memset(opens,0,sizeof(opens));
+    waits=0;
+}
+
 int main() {
+    testMaterials();
     using namespace textures;
     rooms::viewCount=5;
     for (unsigned i=0;i<5;++i) rooms::views[i].room=i;

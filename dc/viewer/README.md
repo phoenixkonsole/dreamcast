@@ -380,3 +380,29 @@ allows room j during traversal from room i. The exporter checks whether
 a line can cross successive portal rectangles along X with all doors open.
 Runtime door state and window clipping still apply. Regenerate the masks
 after editing any portal geometry. DCP1 and DCP2 skip this filter.
+
+## Optional texture LOD and shared materials
+
+Generate lower-resolution VQ variants for the same five rooms with
+
+```sh
+python3 tools/d3dc/panel.py range/panel.dt --size 256 --mipmaps --room-panels 5 --lod-size 128
+```
+
+This adds `r16.dt` through `r20.dt` and a 36-byte `mats.bin`. The table
+starts with ASCII `DCM1` followed by 16 pairs of unsigned bytes in room
+order. Each pair selects a near and distant texture ID (0–31). IDs refer
+to `rNN.dt` and can be shared across rooms. Equal IDs disable switching
+for that room. Remove `mats.bin` to return to the original one-to-one
+mapping. Invalid tables also select the original mapping.
+
+The current and predicted rooms request near textures. Other visible
+rooms switch to distant textures when the closest visible entry plane
+is at least 160 units away along X and switch back below 128 units.
+During streaming, the renderer can use the other resident level before
+falling back to the common panel. Geometry and collision stay unchanged.
+The cache log's `room` field identifies the texture ID when mapping is on.
+
+Check the five-room run with `python3 scripts/check-fork.py --motion --lod
+walk.log`. Add `--mixed` for the 512px room 4 test. Use a fresh output
+directory when changing the material layout to avoid stale tables.
