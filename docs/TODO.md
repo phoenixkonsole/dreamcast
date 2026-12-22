@@ -148,8 +148,14 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Flycast lädt bis ~48 Entities (10,35 MB). Segmente ohne Entity mit Ort
   bekommen einen Startpunkt neben einem Portal. Alle 100 Karten und
   Segmente laufen auf dem Host.
-  Nächste Schritte: Entities innerhalb einer Area nachladen (nach
-  Abstand oder Auslöser), MD5-Meshes binär und kompakt (Gewichte quantisiert),
+- [x] Geprüft und verworfen: Figuren fern vom Spielerstart später
+  spawnen. In den Startsegmenten aller drei Demo-Karten steht keine Figur
+  weiter als 1024 Einheiten entfernt (Intro-Szenen), der Gewinn war 32 KB.
+- [x] Skript-Anweisungen ohne Zeilen-/Dateinummer (8 statt 12 Byte,
+  Grundlast 6,43 → 6,16 MB). Die Winding-Listen der Kollision (490 KB)
+  entstehen erst beim Zerschneiden von Brushes, nicht mehr für jedes
+  Render-Modell. Flycast spawnt jetzt über 50 Entities.
+  Nächste Schritte: MD5-Meshes binär und kompakt (Gewichte quantisiert),
   PDA-GUI erst beim Öffnen laden (375 KB), Grundlast weiter senken
   (Skript-Anweisungen 0,8 MB, Variablendefinitionen 0,54 MB,
   Decl-Objekte 0,76 MB, Namenspools 1 MB).

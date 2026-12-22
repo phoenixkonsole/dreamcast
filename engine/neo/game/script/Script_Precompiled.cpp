@@ -359,8 +359,11 @@ bool idProgram::LoadPrecompiled( const char *defaultScript ) {
 		statement_t *st = AllocStatement();
 		st->op = in->U16();
 		st->flags = in->U16();
-		st->linenumber = in->U16();
-		st->file = in->U16();
+		{
+			unsigned short line = in->U16();
+			unsigned short file = in->U16();
+			DC_SET_STATEMENT_LINE( st, line, file );
+		}
 		unsigned int r = in->U32();
 		st->a = DEF_REF( r );
 		r = in->U32();

@@ -589,8 +589,7 @@ idVarDef *idCompiler::EmitOpcode( const opcode_t *op, idVarDef *var_a, idVarDef 
 	}
 
 	statement = gameLocal.program.AllocStatement();
-	statement->linenumber	= currentLineNumber;
-	statement->file			= currentFileNumber;
+	DC_SET_STATEMENT_LINE( statement, currentLineNumber, currentFileNumber );
 
 	if ( ( op->type_c == &def_void ) || op->rightAssociative ) {
 		// ifs, gotos, and assignments don't need vars allocated

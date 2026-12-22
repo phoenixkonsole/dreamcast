@@ -62,6 +62,9 @@ idCollisionModelManager *		collisionModelManager = &collisionModelManagerLocal;
 cm_windingList_t *				cm_windingList;
 cm_windingList_t *				cm_outList;
 cm_windingList_t *				cm_tmpList;
+#ifdef ID_DREAMCAST_PORT
+static void CM_DC_AllocWindingLists( void );
+#endif
 
 idHashIndex *					cm_vertexHash;
 idHashIndex *					cm_edgeHash;
@@ -1180,6 +1183,9 @@ idCollisionModelManagerLocal::WindingOutsideBrushes
 ============
 */
 idFixedWinding *idCollisionModelManagerLocal::WindingOutsideBrushes( idFixedWinding *w, const idPlane &plane, int contents, int primitiveNum, cm_node_t *headNode ) {
+#ifdef ID_DREAMCAST_PORT
+	CM_DC_AllocWindingLists();
+#endif
 	int i, windingLeft;
 
 	cm_windingList->bounds.Clear();
@@ -2212,6 +2218,13 @@ void idCollisionModelManagerLocal::SetupHash( void ) {
 	if ( !cm_edgeHash ) {
 		cm_edgeHash = new idHashIndex( EDGE_HASH_SIZE, 1024 );
 	}
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast: the three winding lists (3 x 164 KB) only serve chopping
+	// brush sides, see WindingOutsideBrushes; render models never need them
+}
+
+static void CM_DC_AllocWindingLists( void ) {
+#endif
 	// init variables used during loading and optimization
 	if ( !cm_windingList ) {
 		cm_windingList = new cm_windingList_t;
