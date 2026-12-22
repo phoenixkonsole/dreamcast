@@ -197,6 +197,9 @@ scripts/make-test-disc.sh --map game/demo_mars_city1 --overlay out/engine /pfad/
 FLYCAST=... scripts/test-flycast.sh --map out/test-map/disc.gdi
 ```
 
+`convert.py engine` schreibt außerdem die Kollision jeder Karte binär
+(`.dcm`); die Engine nimmt sie statt der `.cm`, wenn die Geometrie-CRC passt.
+
 `convert.py scripts` kompiliert die Spielskripte mit dem Analyse-Build
 auf dem PC und schreibt `script/doom_main.script.dcbin`. Die Engine lädt das
 fertige Programm in 0,8 s, statt 21 s zu kompilieren. Haben sich Spielcode oder

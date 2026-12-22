@@ -529,6 +529,16 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( idLexer *src ) {
 
 		src->Error( "ParseCollisionModel: bad token \"%s\"", token.c_str() );
 	}
+	FinishLoadedModel( model );
+	return true;
+}
+
+/*
+================
+idCollisionModelManagerLocal::FinishLoadedModel
+================
+*/
+void idCollisionModelManagerLocal::FinishLoadedModel( cm_model_t *model ) {
 	// calculate edge normals
 	checkCount++;
 	CalculateEdgeNormals( model, model->node );
@@ -545,7 +555,6 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( idLexer *src ) {
 						model->numPolygonRefs * sizeof(cm_polygonRef_t) +
 						model->numBrushRefs * sizeof(cm_brushRef_t);
 
-	return true;
 }
 
 /*

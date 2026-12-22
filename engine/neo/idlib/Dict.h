@@ -167,9 +167,17 @@ private:
 
 
 ID_INLINE idDict::idDict( void ) {
+#ifdef ID_DREAMCAST_PORT
+	// a dict holds ~10-30 keys: 32 hash buckets instead of 128 save 384 bytes
+	// per dict (1,969 map entities in demo_mars_city1, ~10,000 decl dicts)
+	args.SetGranularity( 16 );
+	argHash.SetGranularity( 16 );
+	argHash.Clear( 32, 16 );
+#else
 	args.SetGranularity( 16 );
 	argHash.SetGranularity( 16 );
 	argHash.Clear( 128, 16 );
+#endif
 }
 
 ID_INLINE idDict::idDict( const idDict &other ) {

@@ -490,6 +490,11 @@ private:			// CollisionMap_files.cpp
 	void			ParseBrushes( idLexer *src, cm_model_t *model );
 	bool			ParseCollisionModel( idLexer *src );
 	bool			LoadCollisionModelFile( const char *name, unsigned int mapFileCRC );
+#ifdef ID_DREAMCAST_PORT
+	bool			LoadBinaryCollisionModelFile( const char *name, unsigned int mapFileCRC );
+	cm_node_t *		ReadBinaryNodes( class dcmReader &r, cm_model_t *model, cm_node_t *parent );
+#endif
+	void			FinishLoadedModel( cm_model_t *model );
 
 private:			// CollisionMap_debug
 	int				ContentsFromString( const char *string ) const;
