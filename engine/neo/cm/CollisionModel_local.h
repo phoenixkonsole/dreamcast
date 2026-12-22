@@ -39,7 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #define MIN_NODE_SIZE						64.0f
 #define MAX_NODE_POLYGONS					128
-#define CM_LEAF_ITEMS						8		// Dreamcast: see CM_FindSplitter
+#define CM_LEAF_ITEMS						32		// Dreamcast: see CM_FindSplitter (analysis: DC_CMLEAF)
 #define CM_MAX_POLYGON_EDGES				64
 #define CIRCLE_APPROXIMATION_LENGTH			64.0f
 
