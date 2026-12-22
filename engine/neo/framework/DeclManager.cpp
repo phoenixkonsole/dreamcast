@@ -171,10 +171,30 @@ private:
 	idDecl *					self;
 
 #ifdef ID_DREAMCAST_PORT
+public:
+	static void *				operator new( size_t size );
+	static void					operator delete( void *p );
+private:
+	// Dreamcast: 40 instead of 64 bytes plus a malloc header, there is one
+	// for each of the 12,350 decls of the demo, parsed or not
 	dcDeclName					name;					// name of the decl, in declNames
+	char *						textSource;				// decl text definition, only after SetText
+	idDeclFile *				sourceFile;				// source file in which the decl was defined
+	idDeclLocal *				nextInFile;				// next decl in the decl file
+	unsigned int				sourceTextOffset : 24;	// offset in source file to decl text
+	unsigned int				type : 6;				// declType_t
+	unsigned int				parsedOutsideLevelLoad : 1;
+	unsigned int				everReferenced : 1;
+	unsigned int				textLength : 24;		// length of textSource
+	unsigned int				declState : 2;			// declState_t
+	unsigned int				referencedThisLevel : 1;
+	unsigned int				redefinedInReload : 1;
+	unsigned int				sourceTextLength : 24;	// length of decl text in source file
+	unsigned short				index;					// index in the per-type list
+	unsigned short				sourceLine;				// for messages, at most 65535
+};
 #else
 	idStr						name;					// name of the decl
-#endif
 	char *						textSource;				// decl text definition
 	int							textLength;				// length of textSource
 	int							compressedLength;		// compressed length
@@ -194,6 +214,7 @@ private:
 														// its source removed will be defaulted
 	idDeclLocal *				nextInFile;				// next decl in the decl file
 };
+#endif
 
 class idDeclFile {
 public:
@@ -786,18 +807,20 @@ int idDeclFile::LoadAndParse() {
 		}
 
 #ifdef ID_DREAMCAST_PORT
-		// The disc is read-only. Keep the range and checksum instead of a
+		// The disc is read-only. Keep the range instead of a
 		// compressed copy of every declaration in the archive.
 		newDecl->textLength = size;
-		newDecl->checksum = MD5_BlockChecksum( buffer + startMarker, size );
-		newDecl->compressedLength = 0;
 #else
 		newDecl->SetTextLocal( buffer + startMarker, size );
 #endif
 		newDecl->sourceFile = this;
 		newDecl->sourceTextOffset = startMarker;
 		newDecl->sourceTextLength = size;
+#ifdef ID_DREAMCAST_PORT
+		newDecl->sourceLine = Min( sourceLine, 65535 );
+#else
 		newDecl->sourceLine = sourceLine;
+#endif
 		newDecl->declState = DS_UNPARSED;
 
 		// if it is currently in use, reparse it immedaitely
@@ -1104,7 +1127,11 @@ int idDeclManagerLocal::GetChecksum( void ) const {
 			}
 
 			checksumData[total*2+0] = total;
+#ifdef ID_DREAMCAST_PORT
+			checksumData[total*2+1] = decl->textLength;		// no network games with a PC
+#else
 			checksumData[total*2+1] = decl->checksum;
+#endif
 			total++;
 		}
 	}
@@ -1777,6 +1804,11 @@ idDeclLocal *idDeclManagerLocal::FindTypeWithoutParsing( declType_t type, const 
 	decl->everReferenced = false;
 	decl->parsedOutsideLevelLoad = !insideLevelLoad;
 
+#ifdef ID_DREAMCAST_PORT
+	if ( linearLists[typeIndex].Num() > 65535 ) {
+		common->FatalError( "more than 65536 decls of type %i", typeIndex );
+	}
+#endif
 	// add it to the linear list and hash table
 	decl->index = linearLists[typeIndex].Num();
 	hashTables[typeIndex].Add( hash, linearLists[typeIndex].Append( decl ) );
@@ -1793,6 +1825,37 @@ idDeclLocal *idDeclManagerLocal::FindTypeWithoutParsing( declType_t type, const 
 ====================================================================================
 */
 
+#ifdef ID_DREAMCAST_PORT
+/*
+=================
+idDeclLocal::operator new
+
+Decls stay until the engine ends: take them from blocks of 128.
+=================
+*/
+static void *dcFreeDecls;
+
+void *idDeclLocal::operator new( size_t size ) {
+	assert( size == sizeof( idDeclLocal ) );
+	if ( !dcFreeDecls ) {
+		byte *block = (byte *)Mem_Alloc( 128 * sizeof( idDeclLocal ) );
+		for ( int i = 127; i >= 0; i-- ) {
+			operator delete( block + i * sizeof( idDeclLocal ) );
+		}
+	}
+	void *p = dcFreeDecls;
+	dcFreeDecls = *(void **)p;
+	return p;
+}
+
+void idDeclLocal::operator delete( void *p ) {
+	if ( p ) {
+		*(void **)p = dcFreeDecls;
+		dcFreeDecls = p;
+	}
+}
+#endif
+
 /*
 =================
 idDeclLocal::idDeclLocal
@@ -1806,12 +1869,14 @@ idDeclLocal::idDeclLocal( void ) {
 #endif
 	textSource = NULL;
 	textLength = 0;
+#ifndef ID_DREAMCAST_PORT
 	compressedLength = 0;
+	checksum = 0;
+#endif
 	sourceFile = NULL;
 	sourceTextOffset = 0;
 	sourceTextLength = 0;
 	sourceLine = 0;
-	checksum = 0;
 	type = DECL_ENTITYDEF;
 	index = 0;
 	declState = DS_UNPARSED;
@@ -1838,7 +1903,7 @@ idDeclLocal::GetType
 =================
 */
 declType_t idDeclLocal::GetType( void ) const {
-	return type;
+	return (declType_t)type;
 }
 
 /*
@@ -1847,7 +1912,7 @@ idDeclLocal::GetState
 =================
 */
 declState_t idDeclLocal::GetState( void ) const {
-	return declState;
+	return (declState_t)declState;
 }
 
 /*
@@ -1938,18 +2003,21 @@ void idDeclLocal::GetText( char *text ) const {
 		}
 		idFile *input = fileSystem->OpenFileRead( sourceFile->fileName, false );
 		const bool ok = input && input->Seek( sourceTextOffset, FS_SEEK_CUR ) == 0
-			&& input->Read( text, textLength ) == textLength;
+			&& input->Read( text, textLength ) == (int)textLength;
 		if ( input ) {
 			fileSystem->CloseFile( input );
 		}
 		text[textLength] = 0;
-		if ( !ok || (int)MD5_BlockChecksum( text, textLength ) != checksum ) {
+		if ( !ok ) {
 			common->FatalError( "Unable to reload declaration %s from %s", name.c_str(), sourceFile->fileName.c_str() );
 		}
 		return;
 	}
 #endif
 #ifdef USE_COMPRESSED_DECLS
+#ifdef ID_DREAMCAST_PORT
+	const int compressedLength = textLength * ( ( maxHuffmanBits + 7 ) >> 3 );	// upper bound, only a read limit
+#endif
 	HuffmanDecompressText( text, textLength, (byte *)textSource, compressedLength );
 #else
 	memcpy( text, textSource, textLength+1 );
@@ -1983,7 +2051,9 @@ void idDeclLocal::SetTextLocal( const char *text, const int length ) {
 
 	Mem_Free( textSource );
 
+#ifndef ID_DREAMCAST_PORT
 	checksum = MD5_BlockChecksum( text, length );
+#endif
 
 #ifdef GET_HUFFMAN_FREQUENCIES
 	for( int i = 0; i < length; i++ ) {
@@ -2001,8 +2071,7 @@ void idDeclLocal::SetTextLocal( const char *text, const int length ) {
 	}
 	const int bytes = ( bits + 7 ) / 8;
 	textSource = (char *)Mem_Alloc( bytes );
-	compressedLength = HuffmanCompressText( text, length, (byte *)textSource, bytes );
-	assert( compressedLength == bytes );
+	HuffmanCompressText( text, length, (byte *)textSource, bytes );
 #else
 	int maxBytesPerCode = ( maxHuffmanBits + 7 ) >> 3;
 	byte *compressed = (byte *)_alloca( length * maxBytesPerCode );
@@ -2287,7 +2356,7 @@ void idDeclLocal::ParseLocal( void ) {
 #ifdef DC_HOST_ANALYSIS
 	if ( getenv( "DC_MEMLOG" ) ) {
 		struct mallinfo2 dcmi1 = mallinfo2();
-		common->Printf( "[DC] decl %s %s: %d bytes\n", declManager->GetDeclNameFromType( type ), GetName(), ( int )( dcmi1.uordblks - dcmi0.uordblks ) );
+		common->Printf( "[DC] decl %s %s: %d bytes\n", declManager->GetDeclNameFromType( (declType_t)type ), GetName(), ( int )( dcmi1.uordblks - dcmi0.uordblks ) );
 	}
 #endif
 

@@ -62,6 +62,7 @@ public:
 	static void			Link( const idMD5Anim *anim );
 	static void			Unlink( const idMD5Anim *anim );
 	static void			MakeRoom( int size, const idMD5Anim *keep );
+	static bool			Reclaim( void );
 
 	static idMD5Anim *	head;		// most recently used
 	static idMD5Anim *	tail;
@@ -116,6 +117,20 @@ void dcAnimCache::MakeRoom( int size, const idMD5Anim *keep ) {
 	}
 }
 
+#ifndef DC_HOST_ANALYSIS
+extern bool (*dc_reclaimMemory)( void );	// idlib/Heap.cpp
+#endif
+
+// The heap is full: give up the least recently used frames. The readers copy
+// what they need out of FrameData() before they allocate anything.
+bool dcAnimCache::Reclaim( void ) {
+	if ( !tail ) {
+		return false;
+	}
+	tail->FreeFrameData();
+	return true;
+}
+
 /*
 ====================
 idMD5Anim::FreeFrameData
@@ -146,6 +161,9 @@ const byte *idMD5Anim::FrameData( void ) const {
 		return dcData;
 	}
 
+#ifndef DC_HOST_ANALYSIS
+	dc_reclaimMemory = dcAnimCache::Reclaim;
+#endif
 	dcAnimCache::MakeRoom( dcDataSize, this );
 	dcData = ( byte * )Mem_Alloc( dcDataSize );
 	dcAnimCache::used += dcDataSize;

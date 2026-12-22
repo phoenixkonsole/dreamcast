@@ -1704,6 +1704,19 @@ void idCommonLocal::InitLanguageDict( void ) {
 	}
 
 	fileSystem->FreeFileList(langFiles);
+#ifdef DC_HOST_ANALYSIS
+	// DC_LANGDUMP=<file>: all strings through GetString, to compare with the .lang files
+	if ( getenv( "DC_LANGDUMP" ) ) {
+		FILE *f = fopen( getenv( "DC_LANGDUMP" ), "w" );
+		for ( int i = 0; f && i < languageDict.GetNumKeyVals(); i++ ) {
+			const char *key = languageDict.GetKeyVal( i )->key;
+			fprintf( f, "%s %s%c", key, languageDict.GetString( key ), 0 );
+		}
+		if ( f ) {
+			fclose( f );
+		}
+	}
+#endif
 
 	Sys_InitScanTable();
 }

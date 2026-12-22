@@ -74,8 +74,14 @@ static const int	CHILDREN_HAVE_MULTIPLE_AREAS = -2;
 static const int	AREANUM_SOLID = -1;
 typedef struct {
 	idPlane			plane;
+#ifdef ID_DREAMCAST_PORT
+	short			children[2];		// 24 instead of 28 bytes, see ParseNodes
+	short			commonChildrenArea;
+#else
 	int				children[2];		// negative numbers are (-1 - areaNumber), 0 = solid
-	int				commonChildrenArea;	// if all children are either solid or a single area,
+	int				commonChildrenArea;
+#endif
+										// commonChildrenArea: if all children are either solid or a single area,
 										// this is the area number, else CHILDREN_HAVE_MULTIPLE_AREAS
 } areaNode_t;
 

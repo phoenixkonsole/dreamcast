@@ -37,12 +37,19 @@ If you have questions concerning this license or the applicable additional terms
 idLangDict::idLangDict
 ============
 */
+#ifndef ID_DREAMCAST_PORT
 idLangDict::idLangDict( void ) {
 	args.SetGranularity( 256 );
 	hash.SetGranularity( 256 );
 	hash.Clear( 4096, 8192 );
 	baseID = 0;
 }
+#else
+idLangDict::idLangDict( void ) {
+	strings.SetGranularity( 256 );
+	baseID = 0;
+}
+#endif
 
 /*
 ============
@@ -58,6 +65,7 @@ idLangDict::~idLangDict( void ) {
 idLangDict::Clear
 ============
 */
+#ifndef ID_DREAMCAST_PORT
 void idLangDict::Clear( void ) {
 	args.Clear();
 	hash.Clear();
@@ -65,6 +73,12 @@ void idLangDict::Clear( void ) {
 	names.Clear();
 #endif
 }
+#else
+void idLangDict::Clear( void ) {
+	strings.Clear();
+	names.Clear();
+}
+#endif
 
 /*
 ============
@@ -100,25 +114,23 @@ bool idLangDict::Load( const char *fileName, bool clear /* _D3XP */ ) {
 			if ( tok2 == "}" ) {
 				break;
 			}
-			idLangKeyValue kv;
 #ifdef ID_DREAMCAST_PORT
-			if ( tok.Cmpn( "#font_", 6 ) == 0 ) {
-				continue;
+			if ( tok.Cmpn( "#font_", 6 ) != 0 ) {
+				Insert( tok, tok2 );
 			}
-			kv.key.Set( names, tok );
-			kv.value.Set( names, tok2 );
 #else
+			idLangKeyValue kv;
 			kv.key = tok;
 			kv.value = tok2;
-#endif
 			// DG: D3LE has #font_ entries in english.lang, maybe from D3BFG? not supported here, just skip them
 			if(kv.key.Cmpn("#font_", 6) != 0) {
 				assert( kv.key.Cmpn( STRTABLE_ID, STRTABLE_ID_LENGTH ) == 0 );
 				hash.Add( GetHashKey( kv.key ), args.Append( kv ) );
 			}
+#endif
 		}
 	}
-	idLib::common->Printf( "%i strings read from %s\n", args.Num(), fileName );
+	idLib::common->Printf( "%i strings read from %s\n", GetNumKeyVals(), fileName );
 	idLib::fileSystem->FreeFile( (void*)buffer );
 
 	return true;
@@ -132,14 +144,15 @@ idLangDict::Save
 void idLangDict::Save( const char *fileName ) {
 	idFile *outFile = idLib::fileSystem->OpenFileWrite( fileName );
 	outFile->WriteFloatString( "// string table\n// english\n//\n\n{\n" );
-	for ( int j = 0; j < args.Num(); j++ ) {
-		outFile->WriteFloatString( "\t\"%s\"\t\"", args[j].key.c_str() );
-		int l = args[j].value.Length();
+	for ( int j = 0; j < GetNumKeyVals(); j++ ) {
+		const idLangKeyValue &kv = *GetKeyVal( j );
+		outFile->WriteFloatString( "\t\"%s\"\t\"", kv.key.c_str() );
+		int l = kv.value.Length();
 		char slash = '\\';
 		char tab = 't';
 		char nl = 'n';
 		for ( int k = 0; k < l; k++ ) {
-			char ch = args[j].value[k];
+			char ch = kv.value[k];
 			if ( ch == '\t' ) {
 				outFile->Write( &slash, 1 );
 				outFile->Write( &tab, 1 );
@@ -161,6 +174,7 @@ void idLangDict::Save( const char *fileName ) {
 idLangDict::GetString
 ============
 */
+#ifndef ID_DREAMCAST_PORT
 const char *idLangDict::GetString( const char *str ) const {
 
 	if ( str == NULL || str[0] == '\0' ) {
@@ -181,12 +195,83 @@ const char *idLangDict::GetString( const char *str ) const {
 	idLib::common->Warning( "Unknown string id %s", str );
 	return str;
 }
+#else
+const char *idLangDict::GetString( const char *str ) const {
+	unsigned int key;
+	bool found;
+
+	if ( str == NULL || str[0] == '\0' ) {
+		return "";
+	}
+	if ( idStr::Cmpn( str, STRTABLE_ID, STRTABLE_ID_LENGTH ) != 0 ) {
+		return str;
+	}
+	if ( PackKey( str, key ) ) {
+		int i = FindKey( key, found );
+		if ( found ) {
+			return strings[i].value;
+		}
+	}
+	idLib::common->Warning( "Unknown string id %s", str );
+	return str;
+}
+
+/*
+============
+idLangDict::PackKey
+============
+*/
+bool idLangDict::PackKey( const char *str, unsigned int &key ) {
+	unsigned int value = 0;
+	int digits = 0;
+	for ( const char *s = str + STRTABLE_ID_LENGTH; *s; s++, digits++ ) {
+		if ( *s < '0' || *s > '9' || digits >= 8 ) {
+			return false;
+		}
+		value = value * 10 + *s - '0';
+	}
+	key = ( digits << 27 ) | value;		// 99,999,999 needs 27 bits
+	return digits > 0;
+}
+
+// the position of the key, or where to insert it
+int idLangDict::FindKey( unsigned int key, bool &found ) const {
+	int lo = 0, hi = strings.Num();
+	while ( lo < hi ) {
+		int mid = ( lo + hi ) >> 1;
+		if ( strings[mid].key < key ) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+	found = lo < strings.Num() && strings[lo].key == key;
+	return lo;
+}
+
+void idLangDict::Insert( const char *keyText, const char *value ) {
+	dcString_t s;
+	bool found;
+	if ( idStr::Cmpn( keyText, STRTABLE_ID, STRTABLE_ID_LENGTH ) != 0 || !PackKey( keyText, s.key ) ) {
+		idLib::common->Warning( "string id %s is not a number, ignored", keyText );
+		return;
+	}
+	int i = FindKey( s.key, found );
+	s.value = names.Add( value );
+	if ( found ) {
+		strings[i] = s;		// a file loaded later (english001.lang) replaces strings
+	} else {
+		strings.Insert( s, i );
+	}
+}
+#endif
 
 /*
 ============
 idLangDict::AddString
 ============
 */
+#ifndef ID_DREAMCAST_PORT
 const char *idLangDict::AddString( const char *str ) {
 
 	if ( ExcludeString( str ) ) {
@@ -216,30 +301,66 @@ const char *idLangDict::AddString( const char *str ) {
 	hash.Add( GetHashKey( kv.key ), c );
 	return args[c].key;
 }
+#else
+const char *idLangDict::AddString( const char *str ) {
+	// only for the localization tools of the PC
+	if ( ExcludeString( str ) ) {
+		return str;
+	}
+	for ( int j = 0; j < strings.Num(); j++ ) {
+		if ( idStr::Cmp( strings[j].value, str ) == 0 ) {
+			return GetKeyVal( j )->key.c_str();
+		}
+	}
+	static char key[32];
+	idStr::snPrintf( key, sizeof( key ), "#str_%08i", GetNextId() );
+	Insert( key, str );
+	return key;
+}
+#endif
 
 /*
 ============
 idLangDict::GetNumKeyVals
 ============
 */
+#ifndef ID_DREAMCAST_PORT
 int idLangDict::GetNumKeyVals( void ) const {
 	return args.Num();
 }
+#else
+int idLangDict::GetNumKeyVals( void ) const {
+	return strings.Num();
+}
+#endif
 
 /*
 ============
 idLangDict::GetKeyVal
 ============
 */
+#ifndef ID_DREAMCAST_PORT
 const idLangKeyValue * idLangDict::GetKeyVal( int i ) const {
 	return &args[i];
 }
+#else
+const idLangKeyValue * idLangDict::GetKeyVal( int i ) const {
+	// built for the caller, valid until the next call
+	static char key[32];
+	static idLangKeyValue kv;
+	idStr::snPrintf( key, sizeof( key ), "#str_%0*u", ( int )( strings[i].key >> 27 ), strings[i].key & ( ( 1u << 27 ) - 1 ) );
+	kv.key.s = key;
+	kv.value.s = strings[i].value;
+	return &kv;
+}
+#endif
 
 /*
 ============
 idLangDict::AddKeyVal
 ============
 */
+#ifndef ID_DREAMCAST_PORT
 void idLangDict::AddKeyVal( const char *key, const char *val ) {
 	idLangKeyValue kv;
 #ifdef ID_DREAMCAST_PORT
@@ -252,6 +373,11 @@ void idLangDict::AddKeyVal( const char *key, const char *val ) {
 	assert( kv.key.Cmpn( STRTABLE_ID, STRTABLE_ID_LENGTH ) == 0 );
 	hash.Add( GetHashKey( kv.key ), args.Append( kv ) );
 }
+#else
+void idLangDict::AddKeyVal( const char *key, const char *val ) {
+	Insert( key, val );
+}
+#endif
 
 /*
 ============
@@ -298,6 +424,7 @@ bool idLangDict::ExcludeString( const char *str ) const {
 idLangDict::GetNextId
 ============
 */
+#ifndef ID_DREAMCAST_PORT
 int idLangDict::GetNextId( void ) const {
 	int c = args.Num();
 
@@ -319,12 +446,22 @@ int idLangDict::GetNextId( void ) const {
 	}
 	return id + 1;
 }
+#else
+int idLangDict::GetNextId( void ) const {
+	int id = baseID;
+	for ( int j = 0; j < strings.Num(); j++ ) {
+		id = Max( id, ( int )( strings[j].key & ( ( 1u << 27 ) - 1 ) ) );
+	}
+	return strings.Num() ? id + 1 : id;
+}
+#endif
 
 /*
 ============
 idLangDict::GetHashKey
 ============
 */
+#ifndef ID_DREAMCAST_PORT
 int idLangDict::GetHashKey( const char *str ) const {
 	int hashKey = 0;
 	// DG: Replace assertion for invalid entries with a warning that's shown only once
@@ -345,3 +482,4 @@ int idLangDict::GetHashKey( const char *str ) const {
 	}
 	return hashKey;
 }
+#endif

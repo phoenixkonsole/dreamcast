@@ -37,6 +37,9 @@ If you have questions concerning this license or the applicable additional terms
 
 #if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
 void DC_OutOfMemory( int bytes );	// sys/linux/main.cpp, does not return
+// frees something that can be read again (animation frames, Anim_dc.cpp),
+// false if there is nothing left
+bool (*dc_reclaimMemory)( void );
 #endif
 
 #ifndef CRASH_ON_STATIC_ALLOCATION
@@ -165,8 +168,12 @@ void idHeap::Init () {
 
 	memset( smallFirstFree, 0, sizeof(smallFirstFree) );	// init small heap manager
 	smallFirstUsedPage	= NULL;
+#if USE_LIBC_MALLOC
+	smallCurPage		= NULL;								// 64 KB nobody would use
+#else
 	smallCurPage		= AllocatePage( pageSize );
 	assert( smallCurPage );
+#endif
 	smallCurPageOffset	= SMALL_ALIGN( 0 );
 
 	defragBlock = NULL;
@@ -273,6 +280,9 @@ void *idHeap::Allocate( const dword bytes ) {
 #if USE_LIBC_MALLOC
 	void *mem = malloc( bytes );
 #if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+	while ( !mem && dc_reclaimMemory && dc_reclaimMemory() ) {
+		mem = malloc( bytes );
+	}
 	// nothing faults on address 0 here: without this check the engine went
 	// on with a NULL buffer after the heap was full
 	if ( !mem ) {
@@ -335,6 +345,11 @@ void *idHeap::Allocate16( const dword bytes ) {
 	byte *ptr, *alignedPtr;
 
 	ptr = (byte *) malloc( bytes + 16 + sizeof(intptr_t) );
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+	while ( !ptr && dc_reclaimMemory && dc_reclaimMemory() ) {
+		ptr = (byte *) malloc( bytes + 16 + sizeof(intptr_t) );
+	}
+#endif
 	if ( !ptr ) {
 		if ( defragBlock ) {
 			idLib::common->Printf( "Freeing defragBlock on alloc of %i.\n", bytes );

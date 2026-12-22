@@ -826,6 +826,11 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		common->DWarning( "model %s instantiated while purged", Name() );
 		LoadModel();
 	}
+#ifdef ID_DREAMCAST_PORT
+	if ( dcMeshesPending ) {
+		LoadBinary( true );
+	}
+#endif
 
 	if ( !ent->joints ) {
 		common->Printf( "idRenderModelMD5::InstantiateDynamicModel: NULL joints on renderEntity for '%s'\n", Name() );
@@ -1019,6 +1024,9 @@ which can regenerate the data with LoadModel()
 ===================
 */
 void idRenderModelMD5::PurgeModel() {
+#ifdef ID_DREAMCAST_PORT
+	dcMeshesPending = false;
+#endif
 	purged = true;
 	joints.Clear();
 	defaultPose.Clear();

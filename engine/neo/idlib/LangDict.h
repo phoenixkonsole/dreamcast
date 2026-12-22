@@ -45,7 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 class idLangKeyValue {
 public:
 #ifdef ID_DREAMCAST_PORT
-	// Dreamcast port: strings in idLangDict::names (5,151 pairs in the demo)
+	// Dreamcast port: strings in a pool, see idLangDict
 	dcPooledName			key;
 	dcPooledName			value;
 #else
@@ -75,10 +75,23 @@ public:
 	void					SetBaseID(int id) { baseID = id; };
 
 private:
+#ifdef ID_DREAMCAST_PORT
+	// Dreamcast: "#str_01234" is kept as a number (digits << 27 | value) in a
+	// sorted list, without the text of the key and a hash. 5,151 pairs in the
+	// demo: 195 instead of 298 KB.
+	struct dcString_t {
+		unsigned int		key;
+		const char *		value;				// in names
+	};
+	idList<dcString_t>		strings;
+	dcNamePool				names;
+
+	static bool				PackKey( const char *str, unsigned int &key );
+	int						FindKey( unsigned int key, bool &found ) const;
+	void					Insert( const char *key, const char *value );
+#else
 	idList<idLangKeyValue>	args;
 	idHashIndex				hash;
-#ifdef ID_DREAMCAST_PORT
-	dcNamePool				names;
 #endif
 
 	bool					ExcludeString( const char *str ) const;

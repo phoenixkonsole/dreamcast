@@ -10,6 +10,8 @@ idMD5Mesh::ParseMesh computes them.
 <file>.dmb layout, little endian:
   "DMB1" u32 version
   u32 numJoints numMeshes
+  f32 bounds[2][3] of the bind pose: the engine reads the meshes only when
+      the model is drawn, but needs the bounds before
   per joint: u16 length + name, i32 parent, f32 t[3], f32 q[3] (x y z;
       w follows from them, as in the text)
   per mesh:
@@ -29,7 +31,7 @@ import numpy as np
 
 from d3dc import lexer
 
-DMB_VERSION = 1
+DMB_VERSION = 2
 
 
 @dataclass
@@ -138,8 +140,34 @@ def _str(s: str) -> bytes:
     return struct.pack("<H", len(b)) + b
 
 
+def bind_bounds(m: MD5Mesh) -> np.ndarray:
+    """Bounds of all vertices in the bind pose, as idMD5Mesh::CalcBounds."""
+    mats = np.zeros((len(m.joints), 3, 4))
+    for i, (_, _, t, q) in enumerate(m.joints):
+        x, y, z = q
+        w = abs(1.0 - (x * x + y * y + z * z)) ** 0.5
+        # idQuat::ToMat3, transposed by idJointMat::SetRotation
+        mats[i, :, :3] = np.array([
+            [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+            [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+            [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]).T
+        mats[i, :, 3] = t
+    lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+    for me in m.meshes:
+        if not len(me.st):
+            continue
+        part = np.einsum("nij,nj->ni", mats[me.joint], me.scaled.astype(np.float64))
+        start = np.concatenate([[0], np.cumsum(me.per_vertex.astype(np.int64))[:-1]])
+        verts = np.add.reduceat(part, start, axis=0)
+        lo, hi = np.minimum(lo, verts.min(0)), np.maximum(hi, verts.max(0))
+    if not np.isfinite(lo).all():
+        lo = hi = np.zeros(3)
+    return np.array([lo, hi])
+
+
 def write_dmb(m: MD5Mesh) -> bytes:
-    out = [b"DMB1", struct.pack("<III", DMB_VERSION, len(m.joints), len(m.meshes))]
+    out = [b"DMB1", struct.pack("<III", DMB_VERSION, len(m.joints), len(m.meshes)),
+           bind_bounds(m).astype("<f4").tobytes()]
     for name, parent, t, q in m.joints:
         out.append(_str(name))
         out.append(struct.pack("<i6f", parent, *t, *q))

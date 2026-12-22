@@ -234,6 +234,9 @@ void idWeapon::CacheWeapon( const char *weaponName ) {
 	if ( !weaponDef ) {
 		return;
 	}
+#ifdef ID_DREAMCAST_PORT
+	gameLocal.DC_CacheWeaponMedia( &weaponDef->dict );
+#endif
 
 	// precache the brass collision model
 	brassDefName = weaponDef->dict.GetString( "def_ejectBrass" );
