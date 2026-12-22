@@ -264,11 +264,26 @@ static idInitExclusions	initExclusions;
 #define MAX_ZIPPED_FILE_NAME	2048
 #define FILE_HASH_SIZE			1024
 
+#ifdef ID_DREAMCAST_PORT
+#include "idlib/DC_NamePool.h"
+/*
+Dreamcast port: the demo pk4 has 11,152 files. With an idStr (32 bytes, most
+names longer than its 20 byte buffer) and a 64 bit position the index took
+about 1.2 MB of the heap. The names now sit back to back in a pool owned by
+the pack and an entry takes 12 bytes.
+*/
+typedef struct fileInPack_s {
+	dcPooledName		name;						// name of the file, in pack_t::names
+	unsigned int		pos;						// file info position in zip, pk4 files stay below 4 GB
+	struct fileInPack_s * next;						// next file in the hash
+} fileInPack_t;
+#else
 typedef struct fileInPack_s {
 	idStr				name;						// name of the file
 	ZPOS64_T			pos;						// file info position in zip
 	struct fileInPack_s * next;						// next file in the hash
 } fileInPack_t;
+#endif
 
 typedef enum {
 	PURE_UNKNOWN = 0,	// need to run the pak through GetPackStatus
@@ -296,6 +311,9 @@ typedef struct {
 	bool				isNew;						// for downloaded paks
 	fileInPack_t		*hashTable[FILE_HASH_SIZE];
 	fileInPack_t		*buildBuffer;
+#ifdef ID_DREAMCAST_PORT
+	dcNamePool			names;
+#endif
 } pack_t;
 
 typedef struct {
@@ -1347,9 +1365,16 @@ pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile ) {
 			fs_headerLongs[fs_numHeaderLongs++] = LittleInt( file_info.crc );
 		}
 		hash = HashFileName( filename_inzip );
+#ifdef ID_DREAMCAST_PORT
+		for ( char *c = filename_inzip; *c; c++ ) {
+			*c = ( *c == '\\' ) ? '/' : idStr::ToLower( *c );
+		}
+		buildBuffer[i].name.Set( pack->names, filename_inzip );
+#else
 		buildBuffer[i].name = filename_inzip;
 		buildBuffer[i].name.ToLower();
 		buildBuffer[i].name.BackSlashesToSlashes();
+#endif
 		// store the file position in the zip
 		buildBuffer[i].pos = unzGetOffset64( uf );
 		// add the file to the hash
@@ -2895,7 +2920,7 @@ pureStatus_t idFileSystemLocal::GetPackStatus( pack_t *pak ) {
 			abrt = true;
 			l = file->name.Length();
 			for ( int j = 0; pureExclusions[j].func != NULL; j++ ) {
-				if ( pureExclusions[j].func( pureExclusions[j], l, file->name ) ) {
+				if ( pureExclusions[j].func( pureExclusions[j], l, idStr( file->name.c_str() ) ) ) {
 					abrt = false;
 					break;
 				}

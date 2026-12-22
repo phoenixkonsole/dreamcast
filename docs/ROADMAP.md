@@ -58,7 +58,9 @@ Emulator (Flycast) prüfen lässt.
     GUI-Vorladen, Silhouettenkanten): Spitze 89 → 69 MB
   - [x] Skripte vorkompiliert, Skript-VM 2,9 → 2,4 MB, Disc-Blockcache:
     Start bis Menü in Flycast 56 → 14 s
-  - [ ] Grundbedarf nach dem Start senken (8,3 MB, Ziel ≤ 6 MB)
+  - [x] Grundbedarf nach dem Start 8,7 → 6,3 MB (Namenspools, kompakte
+    Skript-VM, kleinerer Partikelpuffer); `.map` lädt jetzt in Flycast
+  - [ ] Grundbedarf weiter senken (Ziel ≤ 6 MB)
   - [ ] Kompaktes Kollisionsformat (`.cm` 6,8 MB → Segment ≤ 2 MB)
   - [ ] Segmente begrenzen auch Entities, Animationen und Modelle
 

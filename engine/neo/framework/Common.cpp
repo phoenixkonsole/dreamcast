@@ -1726,7 +1726,7 @@ void idCommonLocal::LocalizeSpecificMapData( const char *fileName, idLangDict &l
 					const idLangKeyValue *kv = replaceArgs.GetKeyVal( j );
 					const char *temp = ent->epairs.GetString( kv->key );
 					if ( temp && *temp ) {
-						idStr val = kv->value;
+						idStr val( kv->value.c_str() );
 						if ( val == temp ) {
 							ent->epairs.Set( kv->key, langDict.AddString( temp ) );
 						}

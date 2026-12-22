@@ -566,6 +566,45 @@ void idTypeDef::AddFunction( const function_t *func ) {
 
 #ifdef ID_DREAMCAST_PORT
 idVarDef **scriptDefSlots = NULL;
+dcNamePool scriptDefNames;
+
+/*
+============
+idVarDef::operator new
+
+Fixed size pool: chunks of 1024 defs, freed defs go to a free list and are
+reused by the next map. The chunks stay allocated.
+============
+*/
+namespace {
+	struct varDefFree { varDefFree *next; };
+	varDefFree *varDefFreeList = NULL;
+	const int VARDEF_CHUNK = 1024;
+}
+
+void *idVarDef::operator new( size_t size ) {
+	assert( size == sizeof( idVarDef ) );
+	if ( !varDefFreeList ) {
+		const size_t stride = ( sizeof( idVarDef ) + 3 ) & ~3;
+		byte *chunk = ( byte * )Mem_Alloc( stride * VARDEF_CHUNK );
+		for ( int i = VARDEF_CHUNK - 1; i >= 0; i-- ) {
+			varDefFree *f = ( varDefFree * )( chunk + i * stride );
+			f->next = varDefFreeList;
+			varDefFreeList = f;
+		}
+	}
+	varDefFree *f = varDefFreeList;
+	varDefFreeList = f->next;
+	return f;
+}
+
+void idVarDef::operator delete( void *ptr ) {
+	if ( ptr ) {
+		varDefFree *f = ( varDefFree * )ptr;
+		f->next = varDefFreeList;
+		varDefFreeList = f;
+	}
+}
 
 /*
 ============
@@ -1986,6 +2025,9 @@ void idProgram::FreeData( void ) {
 	top_slots = defSlots.Num();
 #endif
 	varDefNames.DeleteContents( true );
+#ifdef ID_DREAMCAST_PORT
+	scriptDefNames.Clear();
+#endif
 	varDefNameHash.Free();
 
 	returnDef		= NULL;

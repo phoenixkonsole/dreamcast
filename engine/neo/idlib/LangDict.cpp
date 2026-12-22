@@ -61,6 +61,9 @@ idLangDict::Clear
 void idLangDict::Clear( void ) {
 	args.Clear();
 	hash.Clear();
+#ifdef ID_DREAMCAST_PORT
+	names.Clear();
+#endif
 }
 
 /*
@@ -98,8 +101,16 @@ bool idLangDict::Load( const char *fileName, bool clear /* _D3XP */ ) {
 				break;
 			}
 			idLangKeyValue kv;
+#ifdef ID_DREAMCAST_PORT
+			if ( tok.Cmpn( "#font_", 6 ) == 0 ) {
+				continue;
+			}
+			kv.key.Set( names, tok );
+			kv.value.Set( names, tok2 );
+#else
 			kv.key = tok;
 			kv.value = tok2;
+#endif
 			// DG: D3LE has #font_ entries in english.lang, maybe from D3BFG? not supported here, just skip them
 			if(kv.key.Cmpn("#font_", 6) != 0) {
 				assert( kv.key.Cmpn( STRTABLE_ID, STRTABLE_ID_LENGTH ) == 0 );
@@ -192,9 +203,14 @@ const char *idLangDict::AddString( const char *str ) {
 	int id = GetNextId();
 	idLangKeyValue kv;
 	// _D3XP
+#ifdef ID_DREAMCAST_PORT
+	kv.key.Set( names, va( "#str_%08i", id ) );
+	kv.value.Set( names, str );
+#else
 	kv.key = va( "#str_%08i", id );
 	// kv.key = va( "#str_%05i", id );
 	kv.value = str;
+#endif
 	c = args.Append( kv );
 	assert( kv.key.Cmpn( STRTABLE_ID, STRTABLE_ID_LENGTH ) == 0 );
 	hash.Add( GetHashKey( kv.key ), c );
@@ -226,8 +242,13 @@ idLangDict::AddKeyVal
 */
 void idLangDict::AddKeyVal( const char *key, const char *val ) {
 	idLangKeyValue kv;
+#ifdef ID_DREAMCAST_PORT
+	kv.key.Set( names, key );
+	kv.value.Set( names, val );
+#else
 	kv.key = key;
 	kv.value = val;
+#endif
 	assert( kv.key.Cmpn( STRTABLE_ID, STRTABLE_ID_LENGTH ) == 0 );
 	hash.Add( GetHashKey( kv.key ), args.Append( kv ) );
 }
