@@ -324,7 +324,7 @@ bool DC_OpenArea() {
         mission=second=report=false;
         eye={};
         pitch=yaw=0;
-        if (rooms::open(portals)) { dummy::start(); return true; }
+        if (rooms::open(portals)) { textures::loadMapping(); dummy::start(); return true; }
         rooms::close();
         return false;
     }

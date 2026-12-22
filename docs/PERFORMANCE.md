@@ -584,3 +584,23 @@ nachweisbar. Die kurze Verzweigung bietet kaum zusätzliche Gelegenheiten
 zum Aussortieren von Räumen. Im Test mit 160 Blickwinkeln waren alle
 691.200 Ausgabebytes mit und ohne Vertex-Cache identisch. Der Strip-Pfad
 benötigte 516.224 Byte. Die Messwerte stammen aus dem Emulator.
+
+## Optionale Textur-LOD für Portalräume
+
+Die Testszene verwendet 256er-VQ-Texturen und 128er-Fernvarianten mit
+Mipmaps. Im Belastungstest hat Raum 4 eine 512er-Nahtextur ohne Mipmaps.
+Die Werte betreffen den Cache für die Raumtexturen ohne das gemeinsame
+Panel. Jeder Flycast-Lauf umfasst 645 Bilder.
+
+| Variante | FPS | P95 (ms) | Maximum (ms) | Ladevorgänge | VRAM-Spitze (Byte) |
+|---|---:|---:|---:|---:|---:|
+| Standard | 59,79 | 18,461 | 22,836 | 7 | 95.616 |
+| Standard mit LOD | 59,79 | 18,887 | 22,997 | 15 | 95.616 |
+| Belastungstest | 59,79 | 18,695 | 23,294 | 11 | 95.616 |
+| Belastungstest mit LOD | 59,79 | 19,261 | 25,828 | 17 | 91.488 |
+
+Eine Ferntextur benötigt inklusive VQ-Codebuch 7.520 Byte gegenüber
+23.904 Byte für eine 256er-Textur. Am Start passen drei Nah- und zwei
+Ferntexturen gleichzeitig in 86.752 Byte. Der Wechsel zwischen den
+Stufen erhöht die Zahl der Ladevorgänge auf dieser kurzen Strecke.
+Die P95-Zeiten stiegen in beiden Läufen. Die Funktion bleibt optional.

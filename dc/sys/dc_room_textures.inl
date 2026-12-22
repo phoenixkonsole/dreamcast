@@ -7,7 +7,58 @@ struct Entry {
     unsigned bytes,last;
     bool failed;
 };
-Entry entries[portal::maxRooms];
+constexpr unsigned materialCount=32;
+static_assert(materialCount<=sizeof(unsigned)*8,"material mask overflow");
+Entry entries[materialCount];
+
+struct Material { uint8_t nearId,farId; };
+struct Mapping {
+    Material room[portal::maxRooms];
+    unsigned distant;
+    bool enabled;
+};
+Mapping mapping;
+
+bool readMapping(FILE *f) {
+    mapping={};
+    char tag[4];
+    if (fread(tag,1,4,f)!=4 || memcmp(tag,"DCM1",4) ||
+        fread(mapping.room,sizeof(mapping.room),1,f)!=1 ||
+        fgetc(f)!=EOF || ferror(f)) return false;
+    for (auto m:mapping.room)
+        if (m.nearId>=materialCount || m.farId>=materialCount) return false;
+    mapping.enabled=true;
+    return true;
+}
+
+void loadMapping() {
+    FILE *f=fopen("/cd/mats.bin","rb");
+    if (!f) return;
+    printf("[material] mapping=%d\n",readMapping(f));
+    fclose(f);
+}
+
+// All windows lie on X planes. The closest path wins for rejoining views.
+// Keep the previous level inside the 32-unit transition band.
+void selectLevels(unsigned predicted) {
+    unsigned far=0,near=1u<<rooms::views[0].room;
+    if (predicted<portal::maxRooms) near|=1u<<predicted;
+    for (unsigned k=1;k<rooms::viewCount;++k) {
+        const auto &v=rooms::views[k];
+        unsigned bit=1u<<v.room;
+        float limit=(mapping.distant&bit) ? 128.f : 160.f;
+        if (fabsf(v.window.x-eye.x)>=limit) far|=bit;
+        else near|=bit;
+    }
+    mapping.distant=far&~near;
+}
+
+unsigned selected(unsigned room,bool alternate=false) {
+    if (!mapping.enabled) return room;
+    auto m=mapping.room[room];
+    bool far=(mapping.distant&(1u<<room))!=0;
+    return far!=alternate ? m.farId : m.nearId;
+}
 unsigned used,frame,retiring;
 // One producer and one consumer. The reader owns layout and data between
 // the request and completion signals. Only the render thread touches VRAM.
@@ -44,11 +95,17 @@ void discard() {
     job={};
 }
 
-pvr_poly_hdr_t *header(unsigned id) {
+pvr_poly_hdr_t *lookup(unsigned id) {
     Entry &e=entries[id];
     if (retiring&(1u<<id)) return &panelHeader;
     e.last=frame;
     return !e.failed && e.texture && !(job.phase==Uploading && job.id==id) ? &e.poly : &panelHeader;
+}
+
+pvr_poly_hdr_t *header(unsigned room) {
+    auto *poly=lookup(selected(room));
+    if (mapping.enabled && poly==&panelHeader) return lookup(selected(room,true));
+    return poly;
 }
 
 void release(Entry &e) {
@@ -58,6 +115,7 @@ void release(Entry &e) {
 }
 
 void close() {
+    mapping={};
     disc::drain(readPanel);
     if (job.phase==Uploading) release(entries[job.id]);
     discard();
@@ -81,7 +139,7 @@ bool reserve(unsigned bytes,const bool *pinned) {
     unsigned remaining=used, victims=0;
     while (remaining+bytes>budget) {
         int victim=-1;
-        for (unsigned i=0;i<portal::maxRooms;++i) {
+        for (unsigned i=0;i<materialCount;++i) {
             if (pinned[i] || (victims&(1u<<i)) || !entries[i].texture) continue;
             if (victim<0 || frame-entries[i].last>frame-entries[victim].last) victim=i;
         }
@@ -94,7 +152,7 @@ bool reserve(unsigned bytes,const bool *pinned) {
         printf("[pvr] defer mask=%x\n",retiring);
         return false;
     }
-    for (unsigned i=0;i<portal::maxRooms;++i) {
+    for (unsigned i=0;i<materialCount;++i) {
         if (!(victims&(1u<<i))) continue;
         release(entries[i]);
         printf("[cache] evict room=%u used=%u\n",i,used);
@@ -157,19 +215,24 @@ void update(float dx,float dy) {
     // Re-evaluate the whole working set after I/O. Never evict a protected
     // neighbour for a stale prediction or a panel that no longer fits.
     unsigned ahead=predict(dx,dy);
-    bool pinned[portal::maxRooms]={};
-    unsigned available=budget,first=portal::maxRooms;
+    if (mapping.enabled) selectLevels(ahead);
+    bool pinned[materialCount]={};
+    unsigned available=budget,first=materialCount;
     for (unsigned k=0;k<=rooms::viewCount;++k) {
-        unsigned id=k==1 ? ahead : rooms::views[k ? k-1 : 0].room;
-        if (id==portal::maxRooms || pinned[id]) continue;
+        unsigned room=k==1 ? ahead : rooms::views[k ? k-1 : 0].room;
+        if (room==portal::maxRooms) continue;
+        unsigned id=selected(room);
+        if (pinned[id]) continue;
+        if (entries[id].failed || (entries[id].bytes>available && !(mapping.distant&(1u<<room)))) id=selected(room,true);
+        if (pinned[id]) continue;
         Entry &e=entries[id];
         if (e.failed || e.bytes>available) continue;
         pinned[id]=true;
         available-=e.bytes;
-        if (!e.texture && first==portal::maxRooms) first=id;
+        if (!e.texture && first==materialCount) first=id;
     }
     if (job.phase==Staged && first!=job.id) discard();
-    if (first==portal::maxRooms) return;
+    if (first==materialCount) return;
     Entry &e=entries[first];
     if (job.phase==Idle) {
         if (disc::active) return;
@@ -178,7 +241,7 @@ void update(float dx,float dy) {
             printf("[cache] reader unavailable room=%u\n",first);
             return;
         }
-        if (first==ahead) printf("[stream] prefetch room=%u\n",first);
+        if (ahead<portal::maxRooms && first==selected(ahead)) printf("[stream] prefetch room=%u\n",first);
         job.id=first;
         job.phase=Reading;
         ++rooms::reads;
