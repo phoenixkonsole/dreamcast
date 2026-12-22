@@ -492,8 +492,18 @@ typedef struct statement_s {
 		FLAG_OBJECTCALL_IMPL_NOT_PARSED_YET = 1,
 	};
 	// DG: moved linenumber and file up here to prevent wasting 8 bytes of padding on 64bit
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+	// Dreamcast: no source positions, they only serve messages (8 instead of
+	// 12 bytes per statement, 270 KB for the demo scripts). The host build
+	// keeps them: it compiles the scripts. See DC_SET_STATEMENT_LINE.
+	static const unsigned short	linenumber = 0;
+	static const unsigned short	file = 0;
+#define DC_SET_STATEMENT_LINE( st, l, f )	( ( void )( l ), ( void )( f ) )
+#else
 	unsigned short	linenumber;
 	unsigned short	file;
+#define DC_SET_STATEMENT_LINE( st, l, f )	( ( st )->linenumber = ( l ), ( st )->file = ( f ) )
+#endif
 #ifdef ID_DREAMCAST_PORT
 	scriptDefRef	a;
 	scriptDefRef	b;

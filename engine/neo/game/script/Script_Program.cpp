@@ -647,7 +647,11 @@ void idProgram::AssignSlot( idVarDef *def ) {
 	scriptDefSlots = defSlots.Ptr();
 }
 
+#ifdef DC_HOST_ANALYSIS
 static_assert( sizeof( statement_t ) == 12, "compact Dreamcast statements" );
+#else
+static_assert( sizeof( statement_t ) == 8, "compact Dreamcast statements without source positions" );
+#endif
 #endif
 
 /*
@@ -1762,8 +1766,7 @@ void idProgram::BeginCompilation( void ) {
 	try {
 		// make the first statement a return for a "NULL" function
 		statement = AllocStatement();
-		statement->linenumber	= 0;
-		statement->file			= 0;
+		DC_SET_STATEMENT_LINE( statement, 0, 0 );
 		statement->op			= OP_RETURN;
 		statement->a			= NULL;
 		statement->b			= NULL;
