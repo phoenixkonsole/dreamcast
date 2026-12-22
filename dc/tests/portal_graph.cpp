@@ -60,9 +60,9 @@ void testStripEdges() {
     assert(!mesh.extendsStrip(2,2));
 }
 
-void testIndexed() {
+void testIndexed(bool baked) {
     using namespace rooms;
-    for (unsigned fault=0;fault<=7;++fault) {
+    for (unsigned fault=0;fault<=(baked ? 8u : 7u);++fault) {
         fixture=tmpfile();
         assert(fixture);
         unsigned size=65,vertices=fault==1 ? 196 : 3;
@@ -70,20 +70,24 @@ void testIndexed() {
         if (fault==2) base[0]=65536*16;
         GridPoint points[]={{0,0,0},{320,0,0},{0,320,0}};
         IndexedFace face={{0,1,2},0x1234,0xff56};
-        fwrite("DCA2",1,4,fixture);
+        fwrite(baked ? "DCA3" : "DCA2",1,4,fixture);
         fwrite(&size,4,1,fixture);
         fwrite(&vertices,4,1,fixture);
         fwrite(base,sizeof(base),1,fixture);
         fwrite(points,sizeof(points),1,fixture);
-        for (unsigned i=0;i<64;++i) fwrite(&face,sizeof(face),1,fixture);
-        if (fault==3) face.index[2]=3;
-        if (fault==4) face.index[2]=1;
-        fwrite(&face,1,sizeof(face)-(fault==5),fixture);
-        if (fault==6) fputc(0,fixture);
-        if (fault==7) {
-            fseek(fixture,8,SEEK_SET);
-            unsigned zero=0;
-            fwrite(&zero,4,1,fixture);
+        uint16_t samples[]={0,32768,65535};
+        if (baked) fwrite(samples,2,fault==8 ? 2 : 3,fixture);
+        if (fault!=8) {
+            for (unsigned i=0;i<64;++i) fwrite(&face,sizeof(face),1,fixture);
+            if (fault==3) face.index[2]=3;
+            if (fault==4) face.index[2]=1;
+            fwrite(&face,1,sizeof(face)-(fault==5),fixture);
+            if (fault==6) fputc(0,fixture);
+            if (fault==7) {
+                fseek(fixture,8,SEEK_SET);
+                unsigned zero=0;
+                fwrite(&zero,4,1,fixture);
+            }
         }
         rewind(fixture);
         Slot r;
@@ -93,15 +97,41 @@ void testIndexed() {
         }
         assert(r.ready()==(fault==0));
         if (!fault) {
-            assert(!r.faces && r.bytes()==18+650+9*sizeof(visibility::Bounds));
+            assert(!r.faces && r.bytes()==18+(baked ? 6 : 0)+650+9*sizeof(visibility::Bounds));
+            if (baked) assert(!memcmp(r.indexed.lighting,samples,sizeof(samples)));
+            else assert(!r.indexed.lighting);
             Triangle t;
             r.indexed.decode(64,t);
             assert(t.p[0].x==-10 && t.p[1].x==10 && t.p[2].y==10);
             assert(t.color==0xff561234);
             assert(blocked(r,{{-6,-6,-49},{-4,-4,-47}}));
             assert(!blocked(r,{{4,4,-49},{6,6,-47}}));
-        } else assert(!r.file && !r.indexed.vertices && !r.indexed.triangles && !r.boxes);
+        } else assert(!r.file && !r.indexed.lighting && !r.indexed.vertices && !r.indexed.triangles && !r.boxes);
         r.clear();
+    }
+}
+
+void testPvs() {
+    for (unsigned fault=0;fault<5;++fault) {
+        FILE *f=tmpfile();
+        assert(f);
+        unsigned n=1;
+        portal::Link link={0,1};
+        portal::Door door={48,8,88,-48,48,1};
+        uint16_t masks[portal::maxRooms];
+        for (unsigned i=0;i<portal::maxRooms;++i) masks[i]=1u<<i;
+        if (fault!=1) masks[0]=masks[1]=3;
+        if (fault==2) masks[1]=2;
+        if (fault==3) masks[0]=2;
+        fwrite("DCP3",1,4,f);
+        fwrite(&n,4,1,f);
+        fwrite(&link,sizeof(link),1,f);
+        fwrite(&door,sizeof(door),1,f);
+        fwrite(masks,1,sizeof(masks)-(fault==4),f);
+        rewind(f);
+        assert(rooms::open(f)==(fault==0));
+        if (!fault) assert(rooms::hasPvs && rooms::pvs[0]==3);
+        rooms::close();
     }
 }
 
@@ -223,4 +253,4 @@ void run() {
     rooms::close();
 }
 }
-int main() { test::testStripEdges(); test::testIndexed(); test::run(); test::testMotion(); disc::stop(); }
+int main() { test::testStripEdges(); test::testIndexed(false); test::testIndexed(true); test::testPvs(); test::run(); test::testMotion(); disc::stop(); }

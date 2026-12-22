@@ -355,3 +355,28 @@ extending an unclipped strip. Each additional triangle costs one vertex.
 Strips end at the group boundary or earlier on a seam or clipping.
 No extra index list is stored. The probe reports the number of strips
 longer than two triangles and the largest triangle count in a strip.
+
+## Baked lighting and potential visibility
+
+```sh
+python3 tools/d3dc/portals.py --test-fork --stairs --strips --bake --pvs range
+```
+
+Use either option independently. `--bake` implies indexed geometry. DCA3
+inserts a little-endian uint16 per vertex between the DCA2 positions and
+faces. Divide by 32768 to recover the static intensity. The converter
+samples ambient 0.46 plus the default point light at (320, 0, 80) on
+the quantized grid. The camera light still moves at runtime. Emissive
+surfaces keep their own intensity.
+
+To replace the default, repeat `--light X Y Z POWER FALLOFF` in viewer
+coordinates. This also enables baking. Each light contributes
+`POWER / (1 + distance_squared / FALLOFF)`. The static sum saturates
+at 65535/32768. This does not bake shadows.
+
+`--pvs` converts either corridor or branch data to DCP3. It appends
+16 little-endian 16-bit masks to the DCP2 link records. Bit j of row i
+allows room j during traversal from room i. The exporter checks whether
+a line can cross successive portal rectangles along X with all doors open.
+Runtime door state and window clipping still apply. Regenerate the masks
+after editing any portal geometry. DCP1 and DCP2 skip this filter.

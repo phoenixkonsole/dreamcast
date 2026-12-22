@@ -13,14 +13,16 @@ struct IndexedMesh {
     int32_t base[3]={};
     GridPoint *vertices=nullptr;
     IndexedFace *triangles=nullptr;
+    uint16_t *lighting=nullptr;
 
     void clear() {
         delete[] vertices;
         delete[] triangles;
+        delete[] lighting;
         *this=IndexedMesh();
     }
 
-    bool begin(FILE *file,unsigned size) {
+    bool begin(FILE *file,unsigned size,bool baked) {
         if (fread(&count,4,1,file)!=1 || count<3 || count>3*size ||
             fread(base,4,3,file)!=3) return false;
         constexpr int limit=65536*16;
@@ -31,6 +33,11 @@ struct IndexedMesh {
         for (unsigned i=0;i<count;++i) {
             const GridPoint &v=vertices[i];
             if (base[0]+v.x>limit || base[1]+v.y>limit || base[2]+v.z>limit) return false;
+        }
+        // DCA3 inserts one unsigned Q1.15 static light sample per position.
+        if (baked) {
+            lighting=new(std::nothrow) uint16_t[count];
+            if (!lighting || fread(lighting,sizeof(uint16_t),count,file)!=count) return false;
         }
         return true;
     }

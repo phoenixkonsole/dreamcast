@@ -565,3 +565,22 @@ Die Bildrate blieb gleich. Der Dreiecksvergleich prüfte die neue
 Reihenfolge mit und ohne Strips. Beim statischen RGB565-Vergleich
 unterschieden sich acht von 307.200 Pixeln um höchstens eine Stufe
 pro Farbkanal. Der Modifier-Schatten verdunkelte 4.636 Pixel.
+
+## Vorberechnetes Licht und Raumsichtbarkeit
+
+Im Treppentest mit fünf Räumen belegen die Lichtwerte für 580 Vertices
+zusätzlich 1.160 Byte. Die Geometrie inklusive Begrenzungsboxen belegt
+damit 17.232 Byte. Die Sichtbarkeitstabelle benötigt weitere 32 Byte.
+Der Renderer spart pro beleuchtetem Vertex die Distanzberechnung und
+Division für das statische Licht. Das Kameralicht bleibt dynamisch.
+
+| Flycast mit DCA3 und DCP3, je 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard | 59,79 | 18,461 | 22,836 |
+| Belastungstest | 59,79 | 18,695 | 23,294 |
+
+Gegenüber 59,81 FPS im vorherigen Test ist kein Bildratengewinn
+nachweisbar. Die kurze Verzweigung bietet kaum zusätzliche Gelegenheiten
+zum Aussortieren von Räumen. Im Test mit 160 Blickwinkeln waren alle
+691.200 Ausgabebytes mit und ohne Vertex-Cache identisch. Der Strip-Pfad
+benötigte 516.224 Byte. Die Messwerte stammen aus dem Emulator.
