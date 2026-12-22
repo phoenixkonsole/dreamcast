@@ -664,3 +664,29 @@ umfasst 1.024 Dreiecke in der Nähe und 514 in der Ferne.
 Die Fernansichten messen die Raumgeometrie ohne das animierte Ziel.
 Die vollständigen Strecken enthalten das Ziel und beide LOD-Verfahren.
 Die Messungen isolieren keinen FPS-Gewinn durch die Animationsrate.
+
+## Neun animierte Figuren in Flycast
+
+`make -C dc crowdprobe` baut den separaten Test. Aufbau und Start stehen
+in `dc/viewer/README.md`. Die neun Figuren belegen mit ihren unabhängigen
+Posen, Trefferboxen und Zeichenpuffern insgesamt 29.016 Byte. Die Kamera
+bleibt fest. Jede Variante umfasst 60 Aufwärmbilder und 240 Messbilder.
+Für zwei nahe, drei mittlere und vier entfernte Figuren gelten dieselben
+Regeln zur Entfernung rückseitiger Dreiecke.
+
+| Verfahren | Posen gesamt | Max. Posen pro Bild | Animation Ø (µs) | P95 (µs) | Maximum (µs) |
+|---|---:|---:|---:|---:|---:|
+| Fest 30 Hz | 1.080 | 9 | 438,3 | 856 | 3.356 |
+| 30/15/10 Hz synchron | 580 | 9 | 236,8 | 851 | 859 |
+| 30/15/10 Hz zeitversetzt | 580 | 3 | 237,8 | 302 | 306 |
+
+Die Animationszeit umfasst die Auswahl der fälligen Figuren, die
+Posenberechnung und den Neuaufbau ihrer Dreiecke. Die zeitversetzte
+Variante verteilt dieselben 580 Aktualisierungen wie die synchrone.
+Dadurch sinkt das 95. Perzentil der Animationszeit um 64,5 Prozent.
+Das Maximum des festen Laufs ist ein einzelner Spitzenwert.
+
+Alle drei Varianten erreichten 59,80 FPS. Die P95-Zeit des gesamten
+Bildes inklusive PVR-Wartezeit lag zwischen 16,684 und 16,685 ms.
+Der Test enthält weder KI noch Schatten, Kämpfe oder Raumwechsel.
+Er misst die Arbeit an den zweiknochigen Testfiguren im Emulator.

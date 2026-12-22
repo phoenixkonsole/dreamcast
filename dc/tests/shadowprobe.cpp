@@ -14,13 +14,13 @@ int main() {
         dummy::update(0,false,1,0,1,0);
         unsigned poses=0;
         for (int step=0;step<100;++step) {
-            float previous=dummy::rig.corners[target::Head][0].y;
+            float previous=dummy::actor.rig.corners[target::Head][0].y;
             dummy::update(.01f,false,1,0,1,0);
-            if (previous!=dummy::rig.corners[target::Head][0].y) ++poses;
+            if (previous!=dummy::actor.rig.corners[target::Head][0].y) ++poses;
         }
-        printf("[pose] level=%u updates=%u faces=%u\n",level,poses,dummy::faceCount);
-        if (poses!=60/(2+2*level) || !dummy::faceCount ||
-            (level && dummy::faceCount>=60)) return 2;
+        printf("[pose] level=%u updates=%u faces=%u\n",level,poses,dummy::actor.faceCount);
+        if (poses!=60/(2+2*level) || !dummy::actor.faceCount ||
+            (level && dummy::actor.faceCount>=60)) return 2;
     }
     dummy::update(.017f,true,1,0,1,0);
     if (dummy::selected!=target::Chest) return 3;
@@ -55,8 +55,8 @@ int main() {
         pvr_list_begin(PVR_LIST_OP_POLY);
         dummy::tick=0;
         dummy::clock.phase=0;
-        dummy::rig.pose(0);
-        dummy::build();
+        dummy::actor.rig.pose(0);
+        dummy::actor.build();
         lastTick=timer_ms_gettime64();
         DC_DrawArea(0,0,0,0,0);
         pvr_list_finish();

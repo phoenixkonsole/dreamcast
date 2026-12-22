@@ -74,8 +74,8 @@ $(BUILD)/doom3.elf: $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a
 
 # Favor speed in the per-vertex loop while keeping the rest of the engine small.
 AREA_OPT ?= $(if $(filter -Os,$(OPT)),-O3)
-$(BUILD)/dc/sys/dc_area.o: Makefile
-$(BUILD)/dc/sys/dc_area.o: D3_FLAGS += $(AREA_OPT)
+$(BUILD)/dc/sys/dc_area.o $(BUILD)/dc/tests/crowdprobe.o: Makefile
+$(BUILD)/dc/sys/dc_area.o $(BUILD)/dc/tests/crowdprobe.o: D3_FLAGS += $(AREA_OPT)
 
 $(BUILD)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -111,3 +111,9 @@ viewer: $(BUILD)/viewer.elf
 $(BUILD)/viewer.elf: $(BUILD)/dc/viewer/main.o $(BUILD)/dc/sys/dc_area.o
 	kos-c++ -o $@ $^ -lm
 	@sh-elf-size $@
+
+.PHONY: crowdprobe
+crowdprobe: $(BUILD)/crowdprobe.elf
+
+$(BUILD)/crowdprobe.elf: $(BUILD)/dc/tests/crowdprobe.o
+	kos-c++ -o $@ $^ -lm
