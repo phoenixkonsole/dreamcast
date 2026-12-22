@@ -15,7 +15,7 @@ Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
 | LOD für Modelle und Geometrie | Hoch | 🔴 | Prototyp: Geometrie-LOD für rechteckige Flächen und Textur-LOD für Portalräume. Fehlt: LOD für MD5-/LWO-Modelle, Übergänge ohne Springen |
 | Komprimierte Skelettanimationen | Hoch | 🔴 | Prototyp: adaptive, zeitversetzte Posenraten. Fehlt: quantisiertes MD5-Animationsformat. Demo-Karte 1 lädt 18,6 MB Animationen, Ziel unter 2 MB pro Segment |
 | ADPCM-Audio über AICA | Hoch | 🔴 | Nicht begonnen (`wav2adpcm` ist gebaut). Konverter für Sounds, AICA-Backend für `idSoundSystem`, Streaming für Sprache und Musik |
-| Speicherpools gegen Fragmentierung | Mittel | 🟠 | Teilweise: blockweise Skriptanweisungen, newlib-malloc statt idHeap. Fehlt: Pool pro Segment, der beim Segmentwechsel komplett freigegeben wird |
+| Speicherpools gegen Fragmentierung | Mittel | 🟠 | Teilweise: blockweise Skriptanweisungen, malloc statt idHeap. Beim Laden gemessen: unter 1 % des Heaps in Löchern. Offen für Segmentwechsel: Pool pro Segment, der beim Segmentwechsel komplett freigegeben wird |
 | DMA-Streaming vom GD-ROM | Mittel | 🟠 | Teilweise: KOS-Lesethread mit Vorhersage für VQ-Panels. Fehlt: DMA-Lesen direkt in Zielpuffer, Segmentdaten im Hintergrund |
 | Dynamische Renderauflösung | Mittel | 🟠 | Nicht begonnen. PVR-Ausgabe kleiner rendern und skalieren, wenn die Bildzeit über 33 ms steigt |
 | SH-4-Assembler für kritische Routinen | Mittel | 🟠 | Teilweise: KOS-Intrinsics (`mat_trans`, `fipr`) in Kamera und Skinning. Fehlt: Store-Queue-Übergabe an den TA, Skinning- und Clipping-Schleifen in Assembler |
@@ -193,11 +193,26 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Verschmelzen), Blätter des BSP-Baums bis 32 statt 8 Einträge
   (`DC_CMLEAF=<n>` im Analyse-Build zum Vergleichen). mc_outside.lwo
   442 → 329 KB (2716 → 598 Knoten, 8176 → 4673 Polygon-Referenzen),
-  alle Rendermodell-Kollisionen der Karte 605 → 478 KB. Flycast kommt
-  bei demo_mars_city1 erstmals über Entity 150 (10,53 MB belegt, 11,31 MB
-  vom System, also 0,8 MB in Löchern); es fehlen noch die Entities ab 150
-  (Host 662 KB, davon Sentry 265 KB) und der Spieler.
-  Nächste Schritte: Fragmentierung (Pools für kleine Blöcke),
+  alle Rendermodell-Kollisionen der Karte 605 → 478 KB.
+  Nachgemessen mit 20000 Traces je Modell (`DC_TRACETEST`, jetzt auch für
+  Rendermodelle): gleich schnell; 96 von 800000 Ergebnissen weichen um
+  mehr als 1 % der Strecke ab, weil andere Polygone verschmolzen werden.
+- [x] Speichermangel wird gemeldet: `Mem_Alloc` gab NULL zurück, und ohne
+  MMU lief die Engine damit weiter. Der frühere Stand „über Entity 150“
+  war so entstanden (Kantenfeld von mc_outside.lwo = NULL). Jetzt hält sie
+  an und druckt Größe, Aufrufer, Karten-Entity und die Belegung des Heaps
+  nach Blockgröße (`DC_HeapWalk`). `scripts/test-flycast.sh` bricht nur
+  noch bei echten Fehlern ab, nicht bei der Meldung von KOS' `sbrk`.
+- [x] Fragmentierung gemessen: beim Laden von demo_mars_city1 liegen nur
+  30–90 KB in Löchern. Pools für kleine Blöcke lohnen sich dort nicht.
+- [x] Aufbau der Kollisionsmodelle ohne Speicherspitze: keine
+  Winding-Listen (492 KB) für Modelle ohne Brushes, Hashtabellen nach dem
+  Verschmelzen freigegeben, Felder an Ort und Stelle gekürzt.
+  Stand Flycast: demo_mars_city1 kommt bis Entity 181 von 216, dann ist
+  der Heap voll (11,17 von 11,33 MB belegt). Es fehlen etwa 0,3 MB für
+  die restlichen Entities und rund 2 MB für Spieler und die ersten
+  Frames (Host: 11,17 → 13,15 MB).
+  Nächste Schritte:
   Skript-Parameter (jeder ein eigenes `idWinStr`,
   56 Byte), Fensterobjekte (600–1000 Byte),
   Kollision aus Render-Modellen (mc_outside.lwo 442 KB), Grundlast weiter

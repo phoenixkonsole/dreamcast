@@ -436,6 +436,63 @@ main
 #include <malloc.h>
 #ifndef DC_HOST_ANALYSIS
 #include "../../../../dc/sys/dc_discio.h"
+#include <new>
+#include <arch/arch.h>
+#include <arch/stack.h>
+#include <unistd.h>
+#endif
+#ifndef DC_HOST_ANALYSIS
+/*
+===============
+DC_HeapWalk
+
+Walks the chunks of KOS' malloc (dlmalloc 2.7: size word with the
+in-use bit of the previous chunk, 8 byte granularity) from the end of the
+program to the top chunk and prints free and used memory by chunk size.
+Chunks in the fast bins (up to 64 bytes) count as used, as malloc sees them.
+===============
+*/
+extern "C" char end[];
+static void DC_HeapWalk(void) {
+	enum { CLASSES = 9 };
+	static const unsigned limit[CLASSES] = { 32, 64, 128, 256, 1024, 4096, 16384, 65536, 0xffffffffu };
+	unsigned freeNum[CLASSES] = {}, freeBytes[CLASSES] = {}, usedNum[CLASSES] = {}, usedBytes[CLASSES] = {};
+	unsigned largest = 0, top = 0;
+	const uintptr_t brk = (uintptr_t)sbrk(0);
+	uintptr_t p = ((uintptr_t)end + 7) & ~7;
+	while (p + 8 <= brk) {
+		const unsigned size = ((unsigned *)p)[1] & ~7u;
+		if (size < 16 || p + size > brk) {
+			printf("heap walk stopped at %p, size %u\n", (void *)p, size);
+			return;
+		}
+		if (p + size + 8 > brk) {
+			top = size;
+			break;
+		}
+		const bool used = ((unsigned *)(p + size))[1] & 1;
+		int c = 0;
+		while (size > limit[c]) {
+			c++;
+		}
+		if (used) {
+			usedNum[c]++;
+			usedBytes[c] += size;
+		} else {
+			freeNum[c]++;
+			freeBytes[c] += size;
+			if (size > largest) {
+				largest = size;
+			}
+		}
+		p += size;
+	}
+	printf("heap: top %u, largest hole %u, left for sbrk %d\n", top, largest,
+		(int)(_arch_mem_top - THD_KERNEL_STACK_SIZE - brk));
+	for (int c = 0; c < CLASSES; c++) {
+		printf("heap: <=%-10u used %6u %8u  free %5u %7u\n", limit[c], usedNum[c], usedBytes[c], freeNum[c], freeBytes[c]);
+	}
+}
 #endif
 void DC_HeapStats(const char *stage) {
 	printf("[DC] %s\n", stage);
@@ -446,7 +503,41 @@ void DC_HeapStats(const char *stage) {
 #endif
 	fflush(stdout);
 	malloc_stats();
+#ifndef DC_HOST_ANALYSIS
+	DC_HeapWalk();
+#endif
 }
+
+#ifndef DC_HOST_ANALYSIS
+void DC_OutOfMemory(int bytes);
+/*
+===============
+DC_OutOfMemory
+
+The message matches the failure pattern of scripts/test-flycast.sh; the
+"Out of memory" line of KOS' sbrk alone does not mean that malloc failed.
+===============
+*/
+int dc_spawnIndex;	// map entity being spawned, 0 outside of SpawnMapEntities
+
+// for operator new of libstdc++ (dc/sys, containers), which would abort
+// with bad_alloc: no size here, the sbrk line before it has it
+static void DC_NewFailed(void) {
+	DC_OutOfMemory(0);
+}
+
+void DC_OutOfMemory(int bytes) {
+	static bool recursive = false;
+	printf("[DC] malloc failure for %d bytes, caller %p, map entity %d\n",
+		bytes, __builtin_return_address(0), dc_spawnIndex);
+	if (!recursive) {
+		recursive = true;
+		DC_HeapStats("out of memory");
+	}
+	fflush(stdout);
+	common->FatalError("malloc failure for %i", bytes);
+}
+#endif
 #endif
 
 #ifdef ID_DREAMCAST_PORT
@@ -457,6 +548,9 @@ int main(int argc, char **argv) {
 #ifdef ID_DREAMCAST_PORT
 	// KOS mounts read-only discs at /cd and a volatile RAM disk at /ram.
 	D3_snprintfC99(save_path, sizeof(save_path), "/ram");
+#ifndef DC_HOST_ANALYSIS
+	std::set_new_handler(DC_NewFailed);
+#endif
 	DC_HeapStats("main");
 #else
 	// Prevent running Doom 3 as root

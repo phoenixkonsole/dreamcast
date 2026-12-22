@@ -35,6 +35,10 @@ If you have questions concerning this license or the applicable additional terms
 	#define USE_LIBC_MALLOC		0
 #endif
 
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+void DC_OutOfMemory( int bytes );	// sys/linux/main.cpp, does not return
+#endif
+
 #ifndef CRASH_ON_STATIC_ALLOCATION
 //	#define CRASH_ON_STATIC_ALLOCATION
 #endif
@@ -267,7 +271,15 @@ void *idHeap::Allocate( const dword bytes ) {
 	c_heapAllocRunningCount++;
 
 #if USE_LIBC_MALLOC
-	return malloc( bytes );
+	void *mem = malloc( bytes );
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+	// nothing faults on address 0 here: without this check the engine went
+	// on with a NULL buffer after the heap was full
+	if ( !mem ) {
+		DC_OutOfMemory( bytes );
+	}
+#endif
+	return mem;
 #else
 	if ( !(bytes & ~255) ) {
 		return SmallAllocate( bytes );
@@ -332,6 +344,9 @@ void *idHeap::Allocate16( const dword bytes ) {
 			AllocDefragBlock();
 		}
 		if ( !ptr ) {
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+			DC_OutOfMemory( bytes );
+#endif
 			common->FatalError( "malloc failure for %i", bytes );
 		}
 	}

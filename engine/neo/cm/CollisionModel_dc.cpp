@@ -120,14 +120,14 @@ static void CM_HashFloat( unsigned int &h, float f ) {
 	h = ( h ^ u ) * 16777619u;
 }
 
-void CM_TraceTest( idCollisionModelManager *cm ) {
+void CM_TraceTest( idCollisionModelManager *cm, cmHandle_t model ) {
 	const char *env = getenv( "DC_TRACETEST" );
 	if ( !env ) {
 		return;
 	}
 	int n = atoi( env );
 	idBounds world;
-	cm->GetModelBounds( 0, world );
+	cm->GetModelBounds( model, world );
 	idRandom rnd( 12345 );
 	idTraceModel box( idBounds( idVec3( -16, -16, 0 ), idVec3( 16, 16, 72 ) ) );
 	idTraceModel oct;
@@ -136,7 +136,7 @@ void CM_TraceTest( idCollisionModelManager *cm ) {
 	unsigned int h = 2166136261u;
 	int hits = 0, contents = 0;
 	int start = Sys_Milliseconds();
-	FILE *dump = getenv( "DC_TRACEDUMP" ) ? fopen( getenv( "DC_TRACEDUMP" ), "w" ) : NULL;
+	FILE *dump = getenv( "DC_TRACEDUMP" ) ? fopen( getenv( "DC_TRACEDUMP" ), model ? "a" : "w" ) : NULL;
 	for ( int i = 0; i < n; i++ ) {
 		idVec3 a, b;
 		for ( int k = 0; k < 3; k++ ) {
@@ -147,7 +147,7 @@ void CM_TraceTest( idCollisionModelManager *cm ) {
 		idMat3 axis = idAngles( 0, rnd.RandomFloat() * 360.0f, 0 ).ToMat3();
 		trace_t tr;
 		memset( &tr, 0, sizeof( tr ) );
-		cm->Translation( &tr, a, b, trm, axis, CONTENTS_SOLID | CONTENTS_PLAYERCLIP, 0, vec3_origin, mat3_identity );
+		cm->Translation( &tr, a, b, trm, axis, CONTENTS_SOLID | CONTENTS_PLAYERCLIP, model, vec3_origin, mat3_identity );
 		CM_HashFloat( h, tr.fraction );
 		for ( int k = 0; k < 3; k++ ) {
 			CM_HashFloat( h, tr.endpos[k] );
@@ -161,7 +161,7 @@ void CM_TraceTest( idCollisionModelManager *cm ) {
 		if ( trm ) {
 			idRotation rot( a, idVec3( 0, 0, 1 ), rnd.CRandomFloat() * 90.0f );
 			memset( &tr, 0, sizeof( tr ) );
-			cm->Rotation( &tr, a, rot, trm, axis, CONTENTS_SOLID | CONTENTS_PLAYERCLIP, 0, vec3_origin, mat3_identity );
+			cm->Rotation( &tr, a, rot, trm, axis, CONTENTS_SOLID | CONTENTS_PLAYERCLIP, model, vec3_origin, mat3_identity );
 			CM_HashFloat( h, tr.fraction );
 			hits += tr.fraction < 1.0f;
 			for ( int k = 0; k < 3; k++ ) {
@@ -173,15 +173,15 @@ void CM_TraceTest( idCollisionModelManager *cm ) {
 			fprintf( dump, "%d %08x f=%.9g n=%.9g %.9g %.9g e=%.9g %.9g %.9g\n", i, h, tr.fraction,
 				tr.c.normal[0], tr.c.normal[1], tr.c.normal[2], tr.endpos[0], tr.endpos[1], tr.endpos[2] );
 		}
-		int c = cm->Contents( a, trm, axis, -1, 0, vec3_origin, mat3_identity );
+		int c = cm->Contents( a, trm, axis, -1, model, vec3_origin, mat3_identity );
 		contents += c != 0;
 		h = ( h ^ ( unsigned int )c ) * 16777619u;
 	}
 	if ( dump ) {
 		fclose( dump );
 	}
-	common->Printf( "[DC] tracetest: %d traces, %d hits, %d in contents, checksum %08x, %d ms\n",
-		n, hits, contents, h, Sys_Milliseconds() - start );
+	common->Printf( "[DC] tracetest %s: %d traces, %d hits, %d in contents, checksum %08x, %d ms\n",
+		cm->GetModelName( model ), n, hits, contents, h, Sys_Milliseconds() - start );
 }
 #endif
 
