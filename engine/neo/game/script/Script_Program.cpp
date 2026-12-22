@@ -1967,6 +1967,25 @@ void idProgram::Startup( const char *defaultScript ) {
 	// make sure all data is freed up
 	idThread::Restart();
 
+#ifdef ID_DREAMCAST_PORT
+	// the PC tool (make -C dc analysis) writes the compiled program,
+	// DC_WRITE_SCRIPT=<file> forces compiling and writes it there
+#ifdef DC_HOST_ANALYSIS
+	const char *writePath = getenv( "DC_WRITE_SCRIPT" );
+#else
+	const char *writePath = NULL;
+#endif
+	if ( !writePath && defaultScript && *defaultScript && LoadPrecompiled( defaultScript ) ) {
+		FinishCompilation();
+#ifdef DC_HOST_ANALYSIS
+		if ( getenv( "DC_DISASM_SCRIPT" ) ) {
+			Disassemble();	// to compare with a compiled run
+		}
+#endif
+		return;
+	}
+#endif
+
 	// get ready for loading scripts
 	BeginCompilation();
 
@@ -1976,6 +1995,14 @@ void idProgram::Startup( const char *defaultScript ) {
 	}
 
 	FinishCompilation();
+#if defined( ID_DREAMCAST_PORT ) && defined( DC_HOST_ANALYSIS )
+	if ( getenv( "DC_DISASM_SCRIPT" ) ) {
+		Disassemble();
+	}
+	if ( writePath && *writePath && defaultScript && *defaultScript ) {
+		WritePrecompiled( defaultScript, writePath );
+	}
+#endif
 }
 
 /*

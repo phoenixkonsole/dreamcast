@@ -206,6 +206,30 @@ def cmd_engine(a):
     print(f"Engine-Overlay in {a.overlay}: {mb(total_in)} -> {mb(total_out)}")
 
 
+def cmd_scripts(a):
+    """Compile the game scripts with the PC build of the engine (make -C dc analysis)."""
+    import subprocess, tempfile
+    gamedir = os.path.abspath(a.gamedir)
+    engine = os.path.abspath(a.engine)
+    if not os.access(engine, os.X_OK):
+        sys.exit(f"Engine nicht gefunden: {engine} (make -C dc analysis)")
+    dst = os.path.abspath(os.path.join(a.overlay, "script", "doom_main.script.dcbin"))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    if os.path.exists(dst):
+        os.remove(dst)
+    with tempfile.TemporaryDirectory() as save:
+        env = dict(os.environ, DC_WRITE_SCRIPT=dst)
+        r = subprocess.run([engine, "+set", "fs_basepath", os.path.dirname(gamedir),
+                            "+set", "fs_game", os.path.basename(gamedir),
+                            "+set", "fs_savepath", save, "+quit"],
+                           cwd=save, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, errors="replace", timeout=600)
+    if not os.path.exists(dst):
+        print(r.stdout[-3000:])
+        sys.exit("Skripte konnten nicht kompiliert werden")
+    print(f"{os.path.relpath(dst)}: {mb(os.path.getsize(dst))} (vorkompilierte Skripte)")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -246,6 +270,12 @@ def main(argv=None):
     s.add_argument("overlay", help="Ausgabeordner, wird auf der Disc über das Spielverzeichnis gelegt")
     s.add_argument("--map", help="nur diese Karte, z. B. demo_mars_city1")
     s.set_defaults(fn=cmd_engine)
+    s = sub.add_parser("scripts", help="Skripte vorkompilieren (braucht make -C dc analysis)")
+    s.add_argument("gamedir")
+    s.add_argument("overlay")
+    s.add_argument("--engine", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                     "..", "..", "build", "analysis", "doom3-analysis"))
+    s.set_defaults(fn=cmd_scripts)
     a = p.parse_args(argv)
     a.fn(a)
 
