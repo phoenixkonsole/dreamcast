@@ -7,6 +7,9 @@
  * buttons for are made here: a double tap on "forward" holds the run key,
  * and the left trigger gives the D-pad a second set of functions.
  *
+ * Dreamcast keyboard and mouse work next to it, with the bindings of the PC
+ * version (in_keyboardMouse 0 switches them off in the game).
+ *
  * Licensed under the GPL v3 like the engine it belongs to.
  */
 
@@ -14,12 +17,17 @@
 #include "idlib/containers/List.h"
 #include "framework/Common.h"
 #include "framework/CmdSystem.h"
+#include "framework/CVarSystem.h"
 #include "framework/KeyInput.h"
 #include "sys/sys_public.h"
 
 #ifndef DC_HOST_ANALYSIS
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
+#include <dc/maple/keyboard.h>
+#include <dc/maple/mouse.h>
+#include <dc/vblank.h>
+#include <kos/irq.h>
 #endif
 
 #include "dc_input.h"
@@ -97,7 +105,156 @@ static void Trigger( int n, int value, bool down ) {
 	}
 }
 
+/* --------------------------------------------------- keyboard and mouse */
+
+static idCVar in_keyboardMouse( "in_keyboardMouse", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "use a Dreamcast keyboard and mouse in the game" );
+
+// Keys and mouse buttons as K_* numbers. The player command generator gets
+// the difference to what it saw at its last poll, so nothing sticks when it
+// did not poll for a while (menu, map load).
+static bool			keyDown[K_LAST_KEY + 1];
+static bool			keySeen[K_LAST_KEY + 1];
+static short		keyChanges[K_LAST_KEY + 1];
+static int			mouseMoved[3];			// x, y, wheel (up is positive)
+static int			mouseSeen[3];
+static int			lastMousePoll;
+static dcPad_t		padNow, menuNow;		// as of the last Sys_GenerateEvents
+
+static void KeyState( int key, bool down ) {
+	if ( key && keyDown[key] != down ) {
+		keyDown[key] = down;
+		QueEvent( SE_KEY, key, down );
+	}
+}
+
+#ifndef DC_HOST_ANALYSIS
+
+// The mouse reports its movement since the last request and KOS asks at every
+// vertical blank, but a game frame takes longer: add the reports up.
+static volatile int			mouseSum[3];
+static volatile unsigned	mouseClicked;
+
+static void SumMouse( uint32_t, void * ) {
+	maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_MOUSE );
+	mouse_state_t *s = dev ? (mouse_state_t *)maple_dev_status( dev ) : NULL;
+	if ( s ) {
+		mouseSum[0] += s->dx;
+		mouseSum[1] += s->dy;
+		mouseSum[2] -= s->dz;
+		mouseClicked |= s->buttons;
+		s->dx = s->dy = s->dz = 0;		// count every report once
+	}
+}
+
+// position of the key on a US keyboard, as the PC version binds them
+static int KeyNumber( int k ) {
+	static const unsigned char other[] = {
+		K_ENTER, 0 /* escape: see below */, K_BACKSPACE, K_TAB, K_SPACE, '-', '=', '[', ']', '\\',
+		0, ';', '\'', 0 /* console */, ',', '.', '/', K_CAPSLOCK,
+		K_F1, K_F2, K_F3, K_F4, K_F5, K_F6, K_F7, K_F8, K_F9, K_F10, K_F11, K_F12,
+		0, K_SCROLL, K_PAUSE, K_INS, K_HOME, K_PGUP, K_DEL, K_END, K_PGDN,
+		K_RIGHTARROW, K_LEFTARROW, K_DOWNARROW, K_UPARROW,
+		K_KP_NUMLOCK, K_KP_SLASH, K_KP_STAR, K_KP_MINUS, K_KP_PLUS, K_KP_ENTER,
+		K_KP_END, K_KP_DOWNARROW, K_KP_PGDN, K_KP_LEFTARROW, K_KP_5, K_KP_RIGHTARROW,
+		K_KP_HOME, K_KP_UPARROW, K_KP_PGUP, K_KP_INS, K_KP_DEL
+	};
+	if ( k >= KBD_KEY_A && k <= KBD_KEY_Z ) {
+		return 'a' + k - KBD_KEY_A;
+	}
+	if ( k >= KBD_KEY_1 && k <= KBD_KEY_0 ) {
+		return k == KBD_KEY_0 ? '0' : '1' + k - KBD_KEY_1;
+	}
+	k -= KBD_KEY_ENTER;
+	return k >= 0 && k < (int)sizeof( other ) ? other[k] : 0;
+}
+
+// also makes the menu buttons, which work with the option switched off
+static void KeyboardAndMouse( dcPad_t &menu, bool &escape ) {
+	const bool use = in_keyboardMouse.GetBool() && !dc_paused;
+	maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_KEYBOARD );
+	kbd_state_t *kbd = dev ? kbd_get_state( dev ) : NULL;
+	static const struct { unsigned char key; unsigned short button; } menuKeys[] = {
+		{ KBD_KEY_UP, CONT_DPAD_UP }, { KBD_KEY_DOWN, CONT_DPAD_DOWN }, { KBD_KEY_LEFT, CONT_DPAD_LEFT },
+		{ KBD_KEY_RIGHT, CONT_DPAD_RIGHT }, { KBD_KEY_W, CONT_DPAD_UP }, { KBD_KEY_S, CONT_DPAD_DOWN },
+		{ KBD_KEY_A, CONT_DPAD_LEFT }, { KBD_KEY_D, CONT_DPAD_RIGHT }, { KBD_KEY_ENTER, CONT_A },
+		{ KBD_KEY_SPACE, CONT_A }, { KBD_KEY_ESCAPE, CONT_B }, { KBD_KEY_BACKSPACE, CONT_B }
+	};
+	for ( int k = KBD_KEY_A; k <= KBD_KEY_PAD_PERIOD; k++ ) {
+		KeyState( KeyNumber( k ), use && kbd && kbd->key_states[k].is_down );
+	}
+	const unsigned mods = use && kbd ? kbd->cond.modifiers.raw : 0;		// ctrl, shift, alt, S; left and right
+	KeyState( K_CTRL, ( mods & 0x11 ) != 0 );
+	KeyState( K_SHIFT, ( mods & 0x22 ) != 0 );
+	KeyState( K_ALT, ( mods & 0x44 ) != 0 );
+	if ( kbd ) {
+		menu.connected = true;
+		for ( unsigned i = 0; i < sizeof( menuKeys ) / sizeof( menuKeys[0] ); i++ ) {
+			if ( kbd->key_states[menuKeys[i].key].is_down ) {
+				menu.buttons |= menuKeys[i].button;
+			}
+		}
+		escape |= kbd->key_states[KBD_KEY_ESCAPE].is_down;
+	}
+
+	static bool summing = false;
+	if ( !summing ) {
+		summing = vblank_handler_add( SumMouse, NULL ) != NULL;
+	}
+	dev = maple_enum_type( 0, MAPLE_FUNC_MOUSE );
+	const mouse_state_t *mouse = dev ? (const mouse_state_t *)maple_dev_status( dev ) : NULL;
+	const int irq = irq_disable();
+	const int moved[3] = { mouseSum[0], mouseSum[1], mouseSum[2] };
+	const unsigned clicked = mouseClicked | ( mouse ? mouse->buttons : 0 );
+	mouseSum[0] = mouseSum[1] = mouseSum[2] = 0;
+	mouseClicked = 0;
+	irq_restore( irq );
+	KeyState( K_MOUSE1, use && ( clicked & MOUSE_LEFTBUTTON ) );
+	KeyState( K_MOUSE2, use && ( clicked & MOUSE_RIGHTBUTTON ) );
+	KeyState( K_MOUSE3, use && ( clicked & MOUSE_MIDDLEBUTTON ) );
+	KeyState( K_MOUSE4, use && ( clicked & MOUSE_SIDEBUTTON ) );
+	if ( use ) {
+		for ( int i = 0; i < 3; i++ ) {
+			mouseMoved[i] += moved[i];
+		}
+		for ( int n = abs( moved[2] ); n > 0; n-- ) {
+			const int key = moved[2] > 0 ? K_MWHEELUP : K_MWHEELDOWN;
+			QueEvent( SE_KEY, key, true );
+			QueEvent( SE_KEY, key, false );
+		}
+	}
+	menu.buttons |= ( clicked & MOUSE_LEFTBUTTON ? CONT_A : 0 ) | ( clicked & MOUSE_RIGHTBUTTON ? CONT_B : 0 )
+		| ( moved[2] > 0 ? CONT_DPAD_UP : moved[2] < 0 ? CONT_DPAD_DOWN : 0 );
+}
+#endif
+
+bool DC_ToggleKeyboardMouse( bool toggle ) {
+	if ( toggle ) {
+		in_keyboardMouse.SetBool( !in_keyboardMouse.GetBool() );
+	}
+	return in_keyboardMouse.GetBool();
+}
+
+// 1 to 10, then 1 again
+int DC_MouseSpeed( bool next ) {
+	int speed = idMath::ClampInt( 1, 10, idMath::Ftoi( cvarSystem->GetCVarFloat( "sensitivity" ) ) );
+	if ( next ) {
+		speed = speed % 10 + 1;
+		cvarSystem->SetCVarFloat( "sensitivity", speed );
+	}
+	return speed;
+}
+
+// Both show the state Sys_GenerateEvents worked with. A button read again
+// later in the frame could be a new one, which would then count twice.
 void DC_PadState( dcPad_t &pad ) {
+	pad = padNow;
+}
+
+void DC_MenuState( dcPad_t &pad ) {
+	pad = menuNow;
+}
+
+static void ReadPad( dcPad_t &pad ) {
 	memset( &pad, 0, sizeof( pad ) );
 #ifndef DC_HOST_ANALYSIS
 	maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_CONTROLLER );
@@ -120,9 +277,11 @@ void Sys_GenerateEvents( void ) {
 	static int lastForward = -1000;
 	static bool forward, run;
 	const unsigned DPAD = CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT;
-	dcPad_t pad;
-	DC_PadState( pad );
-	const bool start = ( pad.buttons & CONT_START ) != 0;
+	ReadPad( padNow );
+	menuNow = padNow;
+	bool start = ( padNow.buttons & CONT_START ) != 0;
+	KeyboardAndMouse( menuNow, start );
+	dcPad_t pad = padNow;
 	if ( start != escape ) {
 		escape = start;
 		if ( !dc_paused ) {		// there it closes the menu
@@ -197,7 +356,8 @@ void DC_BindController( void ) {
 	for ( unsigned i = 0; i < sizeof( binds ) / sizeof( binds[0] ); i++ ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "bind %s \"%s\"\n", binds[i][0], binds[i][1] ) );
 	}
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "seta in_toggleCrouch 1\nseta joy_triggerThreshold 0.25\nseta joy_deadZone 0.15\n" );
+	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "unbind F5\nunbind F9\nunbind F12\nunbind t\nunbind y\n"		// no quick saves, screenshots and chat
+		"seta in_toggleCrouch 1\nseta joy_triggerThreshold 0.25\nseta joy_deadZone 0.15\n" );
 }
 
 /* ----------------------------------------------------- engine interface */
@@ -254,22 +414,42 @@ const char *Sys_GetLocalizedJoyKeyName( int key ) {
 }
 
 int Sys_PollKeyboardInputEvents( void ) {
-	return 0;
+	int num = 0;
+	for ( int i = 0; i <= K_LAST_KEY; i++ ) {	// mouse buttons are keys here, too
+		if ( keyDown[i] != keySeen[i] ) {
+			keySeen[i] = keyDown[i];
+			keyChanges[num++] = i;
+		}
+	}
+	return num;
 }
 
 int Sys_ReturnKeyboardInputEvent( const int n, int &ch, bool &state ) {
-	return 0;
+	ch = keyChanges[n];
+	state = keySeen[ch];
+	return 1;
 }
 
 void Sys_EndKeyboardInputEvents( void ) {
 }
 
 int Sys_PollMouseInputEvents( void ) {
-	return 0;
+	const int now = Sys_Milliseconds();
+	const bool stale = now - lastMousePoll > 500;	// moved in a menu or while loading
+	lastMousePoll = now;
+	int any = 0;
+	for ( int i = 0; i < 3; i++ ) {
+		mouseSeen[i] = stale ? 0 : mouseMoved[i];
+		mouseMoved[i] = 0;
+		any |= mouseSeen[i];
+	}
+	return any ? 3 : 0;
 }
 
 int Sys_ReturnMouseInputEvent( const int n, int &action, int &value ) {
-	return 0;
+	action = M_DELTAX + n;
+	value = mouseSeen[n];
+	return value != 0;
 }
 
 void Sys_EndMouseInputEvents( void ) {

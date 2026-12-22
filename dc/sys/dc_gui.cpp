@@ -20,8 +20,15 @@ void DC_Command(const char *text) {
 }
 
 bool DC_StartGame() {
-    static const char *maps[] = {"game/mars_city1", "game/demo_mars_city1"};
-    for (int i = 0; i < 2; ++i) {
+    // the image creator names the first map if the disc does not hold all of them
+    char first[128] = "";
+    idFile *file = fileSystem->OpenFileRead("dcworld/start.txt", false);
+    if (file) {
+        first[Max(0, file->Read(first, sizeof(first) - 1))] = 0;
+        fileSystem->CloseFile(file);
+    }
+    const char *maps[] = {first, "game/mars_city1", "game/demo_mars_city1"};
+    for (int i = first[0] ? 0 : 1; i < 3; ++i) {
         if (fileSystem->ReadFile(va("maps/%s.dcw", maps[i]), NULL, NULL) > 0) {
             DC_Command(va("map %s\n", maps[i]));
             return true;
@@ -35,7 +42,11 @@ void DC_RestartMap() {
 }
 
 bool DC_ToggleInvertLook(bool toggle) {
-    if (toggle) cvarSystem->SetCVarBool("joy_invertLook", !cvarSystem->GetCVarBool("joy_invertLook"));
+    if (toggle) {
+        const bool invert = !cvarSystem->GetCVarBool("joy_invertLook");
+        cvarSystem->SetCVarBool("joy_invertLook", invert);
+        cvarSystem->SetCVarInteger("m_invertLook", invert);
+    }
     return cvarSystem->GetCVarBool("joy_invertLook");
 }
 

@@ -135,6 +135,9 @@ static void *ThreadTrampoline( void *arg ) {
 }
 
 void Sys_CreateThread( xthread_t function, void *parms, xthreadInfo &info, const char *name ) {
+#ifdef DC_WASM
+	return;		// WASI has no threads, the script compiler needs none
+#endif
 	Sys_EnterCriticalSection();
 
 	pthread_t *t = new pthread_t;
