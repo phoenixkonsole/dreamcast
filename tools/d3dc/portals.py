@@ -179,7 +179,7 @@ def export_graph(data, directory, origin=(0, 0, 0), closed=(), indexed=False, st
     (directory / "portals.bin").write_bytes(doors)
 
 
-def fork(stairs=False):
+def fork(stairs=False, facets=False):
     """Two parallel passages, a shared junction and a final chamber."""
     models = []
     links = [(0, 1, 48, 8, 88), (0, 2, 48, -88, -8),
@@ -201,6 +201,14 @@ def fork(stairs=False):
             for y in (lo, hi):
                 quad((x,y,-48), (x+16,y,-48), (x,y,80), color)
             quad((x,lo,80), (x+16,lo,80), (x,hi,80), "293544")
+        if facets:
+            # Sloped hexagonal ceiling lights with a shared interior vertex.
+            for x in (start+32, end-32):
+                y = (lo+hi)//2
+                offsets = [(0,0), (-16,0), (-8,16), (8,16), (16,0), (8,-16), (-8,-16)]
+                vs = " ".join(f"({x+u} {y+v} {68+u//4} 0 0 0 0 -1)" for u,v in offsets)
+                indices = " ".join(f"0 {j} {j%6+1}" for j in range(1,7))
+                faces.append(f'{{ "rgb/f3cf86" 7 18 {vs} {indices} }}')
         if stairs and i == 1:
             heights = [0, 8, 16, 24, 16, 8, 0]
             for j, height in enumerate(heights[1:], 1):
@@ -232,11 +240,12 @@ if __name__ == "__main__":
     source.add_argument("--proc", type=Path)
     source.add_argument("--test-corridor", action="store_true")
     source.add_argument("--test-fork", action="store_true")
+    parser.add_argument("--facets", action="store_true", help="add sloped hexagonal lights to the test fork")
     parser.add_argument("--stairs", action="store_true", help="add steps to the green test passage")
     parser.add_argument("--graph", action="store_true", help="DCP2 directed branch graph")
     parser.add_argument("--indexed", action="store_true", help="DCA2 rooms on a shared 1/16-unit grid")
     parser.add_argument("--strips", action="store_true", help="order DCA2 triangles for strips (implies --indexed)")
-    parser.add_argument("--geometry-lod", action="store_true", help="merge distant rectangular tiles (implies --indexed)")
+    parser.add_argument("--geometry-lod", action="store_true", help="simplify distant tiles and convex fans (implies --indexed)")
     parser.add_argument("--pvs", action="store_true", help="precompute conservative room visibility")
     parser.add_argument("--bake", action="store_true", help="bake the default static light into DCA3")
     parser.add_argument("--light", type=float, nargs=5, action="append",
@@ -248,7 +257,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.stairs and not args.test_fork:
         parser.error("--stairs requires --test-fork")
-    data = args.proc.read_bytes() if args.proc else fork(args.stairs) if args.test_fork else corridor()
+    if args.facets and not args.test_fork:
+        parser.error("--facets requires --test-fork")
+    data = args.proc.read_bytes() if args.proc else fork(args.stairs, args.facets) if args.test_fork else corridor()
     writer = export_graph if args.graph or args.test_fork else export
     lights = args.light or ([(320, 0, 80, 1.35, 24000)] if args.bake else None)
     if any(not np.isfinite(light).all() or max(map(abs, light[:3])) > 65536

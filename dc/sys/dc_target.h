@@ -15,6 +15,29 @@ constexpr Bounds bind[Zones]={
     {{-5,-5,4},{5,5,15}},{{-6,-8,-16},{6,8,4}},{{-5,-7,-24},{5,7,-16}},
     {{-4,1,-48},{4,7,-24}},{{-4,-7,-48},{4,-1,-24}}
 };
+// Hysteresis avoids repeatedly changing cadence near a distance boundary.
+inline unsigned posePeriod(float distanceSquared,unsigned previous) {
+    float farLimit=previous==6 ? 80.f : 88.f;
+    float midLimit=previous>=4 ? 48.f : 56.f;
+    return distanceSquared>=farLimit*farLimit ? 6 : distanceSquared>=midLimit*midLimit ? 4 : 2;
+}
+
+inline float distance2(Point a,Point b) {
+    float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z;
+    return x*x+y*y+z*z;
+}
+
+// Omit only outward-wound faces that stay back-facing throughout the
+// eight-unit camera movement allowed between mesh rebuilds.
+inline bool behind(const Point *p,Point eye) {
+    Point a=p[0],b=p[1],c=p[2];
+    float u=b.x-a.x,v=b.y-a.y,w=b.z-a.z;
+    float i=c.x-a.x,j=c.y-a.y,k=c.z-a.z;
+    float x=v*k-w*j,y=w*i-u*k,z=u*j-v*i;
+    float dot=x*(eye.x-a.x)+y*(eye.y-a.y)+z*(eye.z-a.z);
+    return dot<0 && dot*dot>64*(x*x+y*y+z*z);
+}
+
 // Two-bone rig. The base is fixed and the upper bone rotates about the hip.
 inline Point skin(Point p,float weight,float c,float s) {
     Point q;

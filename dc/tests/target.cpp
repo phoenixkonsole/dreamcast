@@ -1,7 +1,50 @@
 #include "../sys/dc_target.h"
 #include "../sys/dc_camera.h"
 #include <cassert>
+#include <cstdio>
+namespace calibration {
+using visibility::Point;
+struct Triangle { Point p[3]; unsigned color; };
+constexpr unsigned groupSize=8;
+Point eye;
+namespace rooms { int current; }
+void prepareFaces(Triangle *,unsigned,visibility::Bounds *) {}
+#include "../sys/dc_dummy.inl"
+
+void testCadence() {
+    dummy::reset();
+    dummy::enabled=true;
+    for (unsigned level=0;level<3;++level) {
+        eye={level==0 ? 0.f : level==1 ? -28.f : -56.f,0,0};
+        dummy::update(0,false,1,0,1,0);
+        unsigned poses=0;
+        for (int step=0;step<100;++step) {
+            float previous=dummy::rig.corners[target::Head][0].y;
+            dummy::update(.01f,false,1,0,1,0);
+            if (previous!=dummy::rig.corners[target::Head][0].y) ++poses;
+        }
+        assert(poses==60/(2+2*level));
+        assert(level ? dummy::faceCount>0 && dummy::faceCount<60 : dummy::faceCount==60);
+    }
+    assert(target::posePeriod(52*52,2)==2 && target::posePeriod(52*52,4)==4);
+    assert(target::posePeriod(84*84,4)==4 && target::posePeriod(84*84,6)==6);
+    float previous=dummy::rig.corners[target::Head][0].y;
+    dummy::update(.017f,true,1,0,1,0);
+    assert(dummy::tick==181 && dummy::selected==target::Chest && dummy::flash==12);
+    assert(dummy::rig.corners[target::Head][0].y!=previous);
+    eye.y=9;
+    dummy::update(0,false,1,0,1,0);
+    assert(dummy::builtAt.y==9);
+    dummy::update(.2f,false,1,0,1,0);
+    assert(!dummy::flash);
+    rooms::current=1;
+    dummy::update(.1f,false,1,0,1,0);
+    assert(!dummy::visible && dummy::tick==193);
+}
+}
+
 int main() {
+    calibration::testCadence();
     target::Rig rig;
     rig.pose(0);
     for (int i=0;i<target::Zones;++i) {
