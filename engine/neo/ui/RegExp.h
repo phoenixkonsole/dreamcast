@@ -99,6 +99,9 @@ public:
 	void				WriteToDemoFile( idDemoFile *f );
 	void				WriteToSaveGame( idFile *savefile );
 	void				ReadFromSaveGame( idFile *savefile );
+#ifdef ID_DREAMCAST_PORT
+	void				Condense( void ) { regs.Condense(); }
+#endif
 
 private:
 	idList<idRegister*>	regs;

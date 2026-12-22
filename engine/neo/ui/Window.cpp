@@ -4405,3 +4405,38 @@ bool idWindow::UpdateFromDictionary ( idDict& dict ) {
 
 	return true;
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+idWindow::DC_Condense
+================
+*/
+void idWindow::DC_Condense( void ) {
+	int i;
+
+	definedVars.Condense();
+	updateVars.Condense();
+	children.Condense();
+	drawWindows.Condense();
+	timeLineEvents.Condense();
+	ops.Condense();
+	expressionRegisters.Condense();
+	namedEvents.Condense();
+	regList.Condense();
+	for ( i = 0; i < SCRIPT_COUNT; i++ ) {
+		if ( scripts[ i ] ) {
+			scripts[ i ]->Condense();
+		}
+	}
+	for ( i = 0; i < timeLineEvents.Num(); i++ ) {
+		timeLineEvents[ i ]->event->Condense();
+	}
+	for ( i = 0; i < namedEvents.Num(); i++ ) {
+		namedEvents[ i ]->mEvent->Condense();
+	}
+	for ( i = 0; i < children.Num(); i++ ) {
+		children[ i ]->DC_Condense();
+	}
+}
+#endif

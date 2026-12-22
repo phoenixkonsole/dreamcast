@@ -1223,8 +1223,22 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 
 		// we need to find out how many unique vertex / texcoord combinations there are
 
+#ifdef ID_DREAMCAST_PORT
+		// Dreamcast: size the tables for the polygons of this surface, not
+		// for all of the layer (mc_outside.lwo: 241 KB per surface)
+		int surfPolys = 0;
+		for ( j = 0; j < layer->polygon.count; j++ ) {
+			if ( layer->polygon.pol[j].surf == lwoSurf ) {
+				surfPolys++;
+			}
+		}
+		const int maxIndexes = Max( surfPolys, 1 ) * 3;
+#else
+		const int maxIndexes = layer->polygon.count * 3;
+#endif
+
 		// the maximum possible number of combined vertexes is the number of indexes
-		mvTable = (matchVert_t *)R_ClearedStaticAlloc( layer->polygon.count * 3 * sizeof( mvTable[0] ) );
+		mvTable = (matchVert_t *)R_ClearedStaticAlloc( maxIndexes * sizeof( mvTable[0] ) );
 
 		// we will have a hash chain based on the xyz values
 		mvHash = (matchVert_t **)R_ClearedStaticAlloc( layer->point.count * sizeof( mvHash[0] ) );
@@ -1233,7 +1247,7 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 		tri = R_AllocStaticTriSurf();
 		tri->numVerts = 0;
 		tri->numIndexes = 0;
-		R_AllocStaticTriSurfIndexes( tri, layer->polygon.count * 3 );
+		R_AllocStaticTriSurfIndexes( tri, maxIndexes );
 		tri->generateNormals = !normalsParsed;
 
 		// find all the unique combinations
@@ -1342,10 +1356,10 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 		}
 
 		// allocate space for the indexes and copy them
-		if ( tri->numIndexes > layer->polygon.count * 3 ) {
+		if ( tri->numIndexes > maxIndexes ) {
 			common->FatalError( "ConvertLWOToModelSurfaces: index miscount in LWO file %s", name.c_str() );
 		}
-		if ( tri->numVerts > layer->polygon.count * 3 ) {
+		if ( tri->numVerts > maxIndexes ) {
 			common->FatalError( "ConvertLWOToModelSurfaces: vertex miscount in LWO file %s", name.c_str() );
 		}
 

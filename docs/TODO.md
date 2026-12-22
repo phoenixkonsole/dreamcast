@@ -169,7 +169,17 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   pk4-Verzeichnisse einmal statt in jedem Dateinamen (−261 KB). In
   Flycast 6,16 → 5,72 MB nach dem Engine-Start, 7,88 MB nach dem Laden
   der Karte; demo_mars_city1 spawnt über 100 von 216 Entities.
-  Nächste Schritte: GUIs schlanker (HUD 659 KB, 2,7 KB pro Fenster),
+- [x] GUIs: Glyphen der Schriften 36 statt 80 Byte (241 → 109 KB für die
+  vier Schriften des HUD), Listen nach dem Einlesen auf ihre Größe
+  gekürzt (jede `idList` reserviert 16 Plätze). GUIs der Karte
+  1,72 → 1,54 MB, HUD 659 → 577 KB. Gemessen (Analyse-Build,
+  `DC_GUITEST=<gui>` lädt nur ein GUI): alle 145 Fenster des HUD zusammen
+  269 KB, die Ereignis-Skripte des Desktops 130 KB, Schriften 109 KB.
+  Multiplayer- und Debug-Fenster kosten unter 10 KB; das HUD inhaltlich
+  zu kürzen bringt wenig. Der LWO-Loader legt seine Hilfstabellen pro
+  Oberfläche an (vorher 241 KB pro Oberfläche bei mc_outside.lwo).
+  Nächste Schritte: Skript-Parameter (jeder ein eigenes `idWinStr`,
+  56 Byte), Fensterobjekte (600–1000 Byte),
   Kollision aus Render-Modellen (mc_outside.lwo 442 KB), Grundlast weiter
   senken (Variablendefinitionen 0,54 MB, Decl-Objekte 0,76 MB).
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)

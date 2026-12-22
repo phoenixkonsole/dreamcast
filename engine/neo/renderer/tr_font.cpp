@@ -351,8 +351,23 @@ bool idRenderSystemLocal::RegisterFont( const char *fontName, fontInfoEx_t &font
 			outFont->glyphs[i].s2			= readFloat();
 			outFont->glyphs[i].t2			= readFloat();
 			/* font.glyphs[i].glyph			= */ readInt();
+#if defined( ID_DREAMCAST_PORT ) && !defined( BUILD_FREETYPE )
+			{
+				// the name is not kept, see glyphInfo_t
+				char shaderName[ 32 ];
+				memset( shaderName, 0, sizeof( shaderName ) );
+				memcpy( shaderName, &fdFile[fdOffset + 6], 32 - 6 );
+				outFont->glyphs[i].glyph = NULL;
+				if ( i >= GLYPH_START && i < GLYPH_END ) {
+					idStr::snPrintf( name, sizeof( name ), "%s/%s", fontName, shaderName );
+					outFont->glyphs[i].glyph = declManager->FindMaterial( name );
+					outFont->glyphs[i].glyph->SetSort( SS_GUI );
+				}
+			}
+#else
 			//FIXME: the +6, -6 skips the embedded fonts/
 			memcpy( outFont->glyphs[i].shaderName, &fdFile[fdOffset + 6], 32 - 6 );
+#endif
 			fdOffset += 32;
 		}
 		outFont->glyphScale = readFloat();
@@ -360,9 +375,11 @@ bool idRenderSystemLocal::RegisterFont( const char *fontName, fontInfoEx_t &font
 		int mw = 0;
 		int mh = 0;
 		for (i = GLYPH_START; i < GLYPH_END; i++) {
+#if !defined( ID_DREAMCAST_PORT ) || defined( BUILD_FREETYPE )
 			idStr::snPrintf(name, sizeof(name), "%s/%s", fontName, outFont->glyphs[i].shaderName);
 			outFont->glyphs[i].glyph = declManager->FindMaterial(name);
 			outFont->glyphs[i].glyph->SetSort( SS_GUI );
+#endif
 			if (mh < outFont->glyphs[i].height) {
 				mh = outFont->glyphs[i].height;
 			}

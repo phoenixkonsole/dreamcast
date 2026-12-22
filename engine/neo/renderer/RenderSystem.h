@@ -125,20 +125,31 @@ const int GLYPH_CHARSTART		= 32;
 const int GLYPH_CHAREND			= 127;
 const int GLYPHS_PER_FONT		= GLYPH_END - GLYPH_START + 1;
 
+#if defined( ID_DREAMCAST_PORT ) && !defined( BUILD_FREETYPE )
+// Dreamcast: 36 instead of 80 bytes per glyph (256 glyphs in 3 sizes per
+// font, the HUD alone uses 4 fonts: 241 -> 109 KB). The pixel sizes fit in
+// 16 bits, the material name is only needed while the font is read.
+typedef short glyphMetric_t;
+#else
+typedef int glyphMetric_t;
+#endif
+
 typedef struct {
-	int					height;			// number of scan lines
-	int					top;			// top of glyph in buffer
-	int					bottom;			// bottom of glyph in buffer
-	int					pitch;			// width for copying
-	int					xSkip;			// x adjustment
-	int					imageWidth;		// width of actual image
-	int					imageHeight;	// height of actual image
+	glyphMetric_t		height;			// number of scan lines
+	glyphMetric_t		top;			// top of glyph in buffer
+	glyphMetric_t		bottom;			// bottom of glyph in buffer
+	glyphMetric_t		pitch;			// width for copying
+	glyphMetric_t		xSkip;			// x adjustment
+	glyphMetric_t		imageWidth;		// width of actual image
+	glyphMetric_t		imageHeight;	// height of actual image
 	float				s;				// x offset in image where glyph starts
 	float				t;				// y offset in image where glyph starts
 	float				s2;
 	float				t2;
 	const idMaterial *	glyph;			// shader with the glyph
+#if !defined( ID_DREAMCAST_PORT ) || defined( BUILD_FREETYPE )
 	char				shaderName[32];
+#endif
 } glyphInfo_t;
 
 typedef struct {

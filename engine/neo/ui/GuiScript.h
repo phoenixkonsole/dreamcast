@@ -67,6 +67,9 @@ public:
 
 	void WriteToSaveGame( idFile *savefile );
 	void ReadFromSaveGame( idFile *savefile );
+#ifdef ID_DREAMCAST_PORT
+	void Condense( void );
+#endif
 
 protected:
 	int conditionReg;
@@ -95,11 +98,32 @@ public:
 		return sz;
 	}
 	void FixupParms(idWindow *win);
+#ifdef ID_DREAMCAST_PORT
+	// lists sized to their contents after parsing, see idWindow::DC_Condense
+	void Condense( void ) {
+		list.Condense();
+		for ( int i = 0; i < list.Num(); i++ ) {
+			list[i]->Condense();
+		}
+	}
+#endif
 	void ReadFromDemoFile( class idDemoFile *f ) {};
 	void WriteToDemoFile( class idDemoFile *f ) {};
 
 	void WriteToSaveGame( idFile *savefile );
 	void ReadFromSaveGame( idFile *savefile );
 };
+
+#ifdef ID_DREAMCAST_PORT
+ID_INLINE void idGuiScript::Condense( void ) {
+	parms.Condense();
+	if ( ifList ) {
+		ifList->Condense();
+	}
+	if ( elseList ) {
+		elseList->Condense();
+	}
+}
+#endif
 
 #endif // __GUISCRIPT_H
