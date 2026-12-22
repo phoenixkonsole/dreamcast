@@ -432,8 +432,16 @@ main
 */
 #ifdef ID_DREAMCAST_PORT
 #include <malloc.h>
+#ifndef DC_HOST_ANALYSIS
+#include "../../../../dc/sys/dc_discio.h"
+#endif
 void DC_HeapStats(const char *stage) {
 	printf("[DC] %s\n", stage);
+#ifndef DC_HOST_ANALYSIS
+	const DcDiscStats disc = DC_DiscStats();
+	printf("disc: %u files, %u blocks, %llu KB read, %llu KB served\n", disc.filesOpened,
+		disc.blockReads, disc.bytesRead / 1024, disc.bytesServed / 1024);
+#endif
 	fflush(stdout);
 	malloc_stats();
 }

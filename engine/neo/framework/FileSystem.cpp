@@ -49,6 +49,14 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "framework/FileSystem.h"
 
+#if defined( _arch_dreamcast ) && !defined( DC_HOST_ANALYSIS )
+// Dreamcast port: reads from the disc go through the aligned block cache
+#include "../../../dc/sys/dc_discio.h"
+#define DC_OS_FOPEN DC_fopen
+#else
+#define DC_OS_FOPEN fopen
+#endif
+
 /*
 =============================================================================
 
@@ -595,7 +603,7 @@ FILE *idFileSystemLocal::OpenOSFile( const char *fileName, const char *mode, idS
 		return NULL;
 	}
 #endif
-	fp = fopen( fileName, mode );
+	fp = DC_OS_FOPEN( fileName, mode );
 	if ( !fp && fs_caseSensitiveOS.GetBool() ) {
 		fpath = fileName;
 		fpath.StripFilename();
@@ -607,7 +615,7 @@ FILE *idFileSystemLocal::OpenOSFile( const char *fileName, const char *mode, idS
 		for ( i = 0; i < list.Num(); i++ ) {
 			entry = fpath + PATHSEPERATOR_CHAR + list[i];
 			if ( !entry.Icmp( fileName ) ) {
-				fp = fopen( entry, mode );
+				fp = DC_OS_FOPEN( entry, mode );
 				if ( fp ) {
 					if ( caseSensitiveName ) {
 						*caseSensitiveName = entry;
