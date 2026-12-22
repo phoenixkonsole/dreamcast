@@ -88,8 +88,13 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 - 🔴 Kartenskripte erwarten Entities anderer Segmente: Der Hauptthread von
   `map_marscity1`/`map_mc_underground` bricht mit „Entity not found“ ab.
   Skripte müssen fehlende Entities überspringen oder Segmente kennen.
-- 🔴 KI-Daten (`.aas48`) binär und pro Segment (Erreichbarkeiten nur
-  innerhalb des Segments)
+- [x] KI-Daten binär (`<datei>.aas48.dcb`, gestreamt über 16 KB) und pro
+  Segment nur mit den Erreichbarkeiten innerhalb des Segments
+  (`mars_city1`: 3.509 statt 10.985). Text- und Binärlader ergeben auf
+  allen drei Karten dieselbe Prüfsumme. In Flycast lädt `demo_mars_city1`
+  jetzt auch die KI-Daten (+1,1 MB, 9,34 MB belegt) und scheitert am
+  ersten Charaktermodell. Die KI-Areas selbst (Flächen, Knoten) liegen
+  noch vollständig in jedem Segment.
 - 🔴 Animationen komprimiert und nur bei Bedarf geladen (10,6 MB im
   Startsegment, siehe Tabelle)
 - 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen)

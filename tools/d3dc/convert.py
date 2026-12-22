@@ -217,17 +217,25 @@ def cmd_engine(a):
             # one set of files per segment; the segment with the player
             # start also under the map's own name
             proc = procmod.parse_proc(raw, keep_geometry=False)
-            segs, start, info = mapsegments.split(map_raw, cm_raw, proc, int(a.segment_mb * 1024 * 1024))
+            aas_raw = {f.name.rsplit(".", 1)[1]: vfs.read(f.name) for f in vfs.files(os.path.dirname(name) + "/", "")
+                       if f.name.startswith(name + ".aas")}
+            segs, start, info = mapsegments.split(map_raw, cm_raw, proc, int(a.segment_mb * 1024 * 1024), aas_raw)
             print(f"{name}: {len(segs)} Segmente bis {a.segment_mb} MB Kollision, Start in Segment {start} "
                   f"({info['placeless']} Entities und {info['items_placeless']} Kollisionsteile ohne Area "
-                  f"in allen Segmenten)")
+                  f"in allen Segmenten; KI-Erreichbarkeiten {info['reachabilities']}, "
+                  f"KI-Areas ohne Area {info['aas_placeless']})")
             outputs = [(f"{name}_seg{n}", sg) for n, sg in enumerate(segs)] + [(name, segs[start])]
             for n, sg in enumerate(segs):
                 print(f"  Segment {n}: {len(sg.areas):>3} Areas, {len(sg.entities):>4} Entities, "
-                      f"Kollision {mb(sg.collision_bytes)} im Speicher, .map {mb(len(sg.map_data))}")
+                      f"Kollision {mb(sg.collision_bytes)} im Speicher, .map {mb(len(sg.map_data))}, "
+                      f"{sg.reachabilities} KI-Erreichbarkeiten")
             for out_name, sg in outputs:
                 for ext, data in ((".map", sg.map_data), (".dcm", sg.dcm_data)):
                     with open(os.path.join(a.overlay, out_name + ext), "wb") as f:
+                        f.write(data)
+                    total_out += len(data)
+                for ext, data in sg.aas.items():
+                    with open(os.path.join(a.overlay, f"{out_name}.{ext}.dcb"), "wb") as f:
                         f.write(data)
                     total_out += len(data)
                 if out_name != name:
@@ -237,7 +245,12 @@ def cmd_engine(a):
             crc = engine_maps.cm_geometry_crc(cm_raw[:256])
             ents, st = engine_maps.strip_map(map_raw, crc)
             dcm = collision.write_dcm(collision.parse_cm(cm_raw))
-            for ext, data in ((".map", ents), (".dcm", dcm)):
+            from d3dc import aas as aasmod
+            outs = [(".map", ents), (".dcm", dcm)]
+            for f_ in vfs.files(os.path.dirname(name) + "/", ""):
+                if f_.name.startswith(name + ".aas"):
+                    outs.append((f_.name[len(name):] + ".dcb", aasmod.write_dcb(aasmod.parse_aas(vfs.read(f_.name)))))
+            for ext, data in outs:
                 with open(os.path.join(a.overlay, name + ext), "wb") as f:
                     f.write(data)
                 total_out += len(data)

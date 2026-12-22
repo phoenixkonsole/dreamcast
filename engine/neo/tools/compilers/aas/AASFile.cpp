@@ -26,6 +26,8 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include <stdlib.h>
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/DeclEntityDef.h"
@@ -1112,6 +1114,18 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 	common->Printf( "[Load AAS]\n" );
 	common->Printf( "loading %s\n", name.c_str() );
 
+#ifdef ID_DREAMCAST_PORT
+	// the converter writes <file>.dcb next to the text file
+	if ( !getenv( "DC_AAS_TEXT" ) && LoadBinary( name + ".dcb", mapFileCRC ) ) {
+		common->Printf( "done (binary).\n" );
+#ifdef DC_HOST_ANALYSIS
+		extern void AAS_PrintChecksum( idAASFile *file );
+		AAS_PrintChecksum( this );
+#endif
+		return true;
+	}
+#endif
+
 	if ( !src.LoadFile( name ) ) {
 		return false;
 	}
@@ -1196,6 +1210,10 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 	}
 
 	common->Printf( "done.\n" );
+#ifdef DC_HOST_ANALYSIS
+	extern void AAS_PrintChecksum( idAASFile *file );
+	AAS_PrintChecksum( this );
+#endif
 
 	return true;
 }

@@ -78,6 +78,9 @@ public:
 	void						DeleteClusters( void );
 
 private:
+#ifdef ID_DREAMCAST_PORT
+	bool						LoadBinary( const idStr &fileName, unsigned int mapFileCRC );
+#endif
 	bool						ParseIndex( idLexer &src, idList<aasIndex_t> &indexes );
 	bool						ParsePlanes( idLexer &src );
 	bool						ParseVertices( idLexer &src );
