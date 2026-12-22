@@ -298,7 +298,9 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🔴 Spiellogik mit 30 Hz, Gegner-KI, Waffen auf echten Karten
 - [x] Controller (`dc/sys/dc_input.cpp`), Belegung über `bind JOY_…`,
   Pausenmenü auf Start, „New Game“ startet die erste konvertierte Karte
-- 🟠 Maus, Tastatur und Rumble-Pack
+- [x] Tastatur und Maus, abschaltbar, Mausgeschwindigkeit einstellbar
+- 🟠 Einstellungen auf der VMU speichern (gelten bisher bis zum Ausschalten)
+- 🟠 Rumble-Pack
 - 🟠 Interaktive Konsole
 - [x] PDA mit dem Stick bedienbar
 - 🟠 Interaktive Bildschirme im Level im Spielverlauf testen

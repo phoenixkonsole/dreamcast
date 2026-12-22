@@ -4,6 +4,7 @@
 # Targets:
 #   all (default)  build/dc/doom3.elf  - the whole engine, headless (milestone M1)
 #   idlib          build/dc/libidlib.a - idlib only
+#   wasm           build/wasm/*.wasm - converter helpers for every system
 #   clean
 
 ENGINE  := ../engine/neo
@@ -126,11 +127,63 @@ $(ANA_BUILD)/%.o: $(ENGINE)/%.c
 	@mkdir -p $(dir $@)
 	gcc -c $(ANA_FLAGS) $< -o $@
 
+# ------------------------------------------------- WebAssembly helpers
+# The two native helpers of the converter as WASI programs, which run on
+# Windows, macOS and Linux alike (tools/d3dc needs neither KOS nor g++ then):
+#   pvrtex.wasm      KallistiOS' texture compressor (utils/pvrtex)
+#   doomscript.wasm  this engine, up to the compiled game scripts
+# Needs zig (pip install ziglang).
+
+WASM    ?= ../build/wasm
+ZIG     ?= python3 -m ziglang
+W_DIR   := ../tools/gdicreator/wasm
+W_FLAGS := -target wasm32-wasi -w -fno-strict-aliasing -fno-sanitize=undefined -MMD -MP
+W_ENG   := $(W_FLAGS) -O1 -D_arch_dreamcast -DDC_HOST_ANALYSIS -DDC_WASM -include $(W_DIR)/compat.h \
+           -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_GETPID \
+           $(D3_INC) $(D3_DEFS)
+W_LIBS  := -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-mman -lwasi-emulated-getpid
+W_OBJ   := $(patsubst $(ANA_BUILD)/%,$(WASM)/%,$(ANA_OBJ))
+W_PVR   := $(KOS_BASE)/utils/pvrtex
+W_PVROBJ := $(addprefix $(WASM)/pvrtex/,elbg.o mem.o log.o bprint.o avstring.o lfg.o crc.o md5.o stb_image_impl.o \
+           stb_image_write_impl.o stb_image_resize_impl.o optparse_impl.o pvr_texture.o dither.o tddither.o \
+           vqcompress.o mycommon.o palette.o file_common.o file_pvr.o file_tex.o file_dctex.o \
+           pvr_texture_encoder.o pvr_texture_decoder.o main.o)
+W_PVRFLAGS := $(W_FLAGS) -O3 -msimd128 -I$(W_PVR)/libavutil -I$(W_PVR) -DCONFIG_MEMORY_POISONING=0 -DHAVE_FAST_UNALIGNED=0
+
+.PHONY: wasm
+wasm: $(WASM)/pvrtex.wasm $(WASM)/doomscript.wasm
+
+$(WASM)/doomscript.wasm: $(W_OBJ) $(W_DIR)/runtime.cpp
+	$(ZIG) c++ -target wasm32-wasi -O2 -s -o $@ $^ $(W_LIBS) -Wl,-z,stack-size=8388608
+
+$(WASM)/pvrtex.wasm: $(W_PVROBJ)
+	$(ZIG) c++ -target wasm32-wasi -O3 -s -o $@ $^
+
+$(WASM)/pvrtex/%.o: $(W_PVR)/%.c
+	@mkdir -p $(dir $@)
+	$(ZIG) cc -c $(W_PVRFLAGS) -std=gnu17 $< -o $@
+
+$(WASM)/pvrtex/%.o: $(W_PVR)/%.cpp
+	@mkdir -p $(dir $@)
+	$(ZIG) c++ -c $(W_PVRFLAGS) $< -o $@
+
+$(WASM)/dc/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(ZIG) c++ -c $(W_ENG) -fignore-exceptions $(CXX_STD) $< -o $@
+
+$(WASM)/%.o: $(ENGINE)/%.cpp
+	@mkdir -p $(dir $@)
+	$(ZIG) c++ -c $(W_ENG) -fignore-exceptions $(CXX_STD) $< -o $@
+
+$(WASM)/%.o: $(ENGINE)/%.c
+	@mkdir -p $(dir $@)
+	$(ZIG) cc -c $(W_ENG) $< -o $@
+
 clean:
 	rm -rf $(BUILD)
 
 # header dependencies written by -MMD
--include $(shell find $(BUILD) $(ANA_BUILD) -name '*.d' 2>/dev/null)
+-include $(shell find $(BUILD) $(ANA_BUILD) $(WASM) -name '*.d' 2>/dev/null)
 
 .PHONY: all idlib clean
 
