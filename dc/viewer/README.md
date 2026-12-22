@@ -406,3 +406,30 @@ The cache log's `room` field identifies the texture ID when mapping is on.
 Check the five-room run with `python3 scripts/check-fork.py --motion --lod
 walk.log`. Add `--mixed` for the 512px room 4 test. Use a fresh output
 directory when changing the material layout to avoid stale tables.
+
+## Optional geometry LOD
+
+```sh
+python3 tools/d3dc/portals.py --test-fork --stairs --strips --bake --pvs --geometry-lod range
+```
+
+This works independently of texture LOD. Before strip ordering the
+converter looks for consecutive axis-aligned rectangular tiles, each
+triangulated as ABC and ACD. It merges matching full edges with identical
+colour and winding, extending a span up to 64 world units. It keeps a
+second index list only if it saves at least 25% of the faces. Arbitrary
+meshes without eligible runs keep the original indexed format.
+
+DCA4 adds two little-endian uint32 fields immediately after the DCA2 grid
+points, giving the distant face count and a 0/1 baked-light flag. Optional
+DCA3 light samples precede the full and then distant indexed face arrays.
+Both levels share positions and light samples. Each has its own bounds.
+The loader validates both lists before publishing a room.
+
+The renderer switches when all visible entrances to a room are at least
+160 units away along X and returns to full detail below 128 units. The
+current room, reference path and collision always use full detail.
+Coarser triangles can change interpolated lighting. The vertex probe
+compares submitted triangles, transforms and runtime over 16 distant
+views per reduced room. This isolated comparison omits portal clipping,
+hardware submission and display waits.

@@ -604,3 +604,28 @@ Eine Ferntextur benötigt inklusive VQ-Codebuch 7.520 Byte gegenüber
 Ferntexturen gleichzeitig in 86.752 Byte. Der Wechsel zwischen den
 Stufen erhöht die Zahl der Ladevorgänge auf dieser kurzen Strecke.
 Die P95-Zeiten stiegen in beiden Läufen. Die Funktion bleibt optional.
+
+## Geometrisches LOD für rechteckige Flächen
+
+Die fünf Testräume enthalten zusammen 964 Dreiecke in der Nahansicht
+und 474 in der Fernansicht. Die zusätzlichen Indexlisten und
+Begrenzungsboxen erhöhen den Speicherbedarf von 17.232 auf 23.436 Byte.
+Positionen und vorberechnete Lichtwerte werden gemeinsam genutzt.
+
+| SH-4-Test in Flycast, 80 Fernansichten | Voll | Reduziert |
+|---|---:|---:|
+| Eingereichte Dreiecke | 15.424 | 7.584 |
+| Vertex-Transformationen | 9.312 | 4.880 |
+| Zeichenroutine inklusive RAM-Kopie, gesamt (µs) | 61.734 | 31.777 |
+
+Der Test zeichnet dieselben Ansichten abwechselnd in beiden Stufen.
+Er misst die Zeichenroutine ohne Portalbegrenzung, TA und Bildausgabe.
+Die Werte lassen sich daher nicht auf einen kompletten Frame übertragen.
+
+| Strecke mit Textur- und Geometrie-LOD, je 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard | 59,81 | 18,904 | 22,964 |
+| Belastungstest | 59,81 | 19,204 | 25,824 |
+
+Beide Fahrten aktivierten die Ferngeometrie der Räume 3 und 4. Gegenüber
+59,79 FPS bei reinem Textur-LOD blieb die Bildrate praktisch gleich.

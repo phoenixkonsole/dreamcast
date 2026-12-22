@@ -102,6 +102,7 @@ int main() {
     unsigned pairs=0,stripBytes=0,stripTime=0;
     const Point starts[]={{-24,0,0},{68,48,0},{68,-48,0},{184,0,0},{288,0,0}};
     unsigned time[2]={},transforms[2]={},views=0,bytes=0;
+    unsigned lodViews=0,lodRotations[2]={},lodSubmitted[2]={},lodTime[2]={};
     for (unsigned id=0;id<5;++id) {
         rooms::Slot room;
         if (!room.begin(id)) return 1;
@@ -151,8 +152,38 @@ int main() {
             bytes+=expected;
             ++views;
         }
+        // Measure the two levels from identical distant viewpoints without
+        // portal clipping or vertical sync. Alternate order to balance warmup.
+        if (room.farCount) {
+            auto reduced=room.farMesh();
+            for (unsigned n=0;n<16;++n) {
+                eye=starts[id];
+                eye.x=room.indexed.base[0]/16.f-176.f-(n%4)*16;
+                dc::Camera camera((int(n%5)-2)*0.1f,(int(n%3)-1)*0.12f);
+                for (unsigned pass=0;pass<2;++pass) {
+                    unsigned far=pass^(n&1);
+                    captured=rotations=0;
+                    unsigned submitted=0,skipped=0;
+                    VertexBatch batch;
+                    camera.load();
+                    uint64_t start=timer_us_gettime64();
+                    drawMesh(camera,nullptr,far ? room.farCount : room.size,
+                             far ? room.farBoxes : room.boxes,-1,batch,submitted,skipped,
+                             far ? &reduced : &room.indexed);
+                    batch.flush();
+                    lodTime[far]+=unsigned(timer_us_gettime64()-start);
+                    if (!submitted || !rotations) return 7;
+                    lodSubmitted[far]+=submitted;
+                    lodRotations[far]+=rotations;
+                }
+                ++lodViews;
+            }
+        }
         room.clear();
     }
+    if (lodViews) printf("[lod] views=%u submitted=%u far_submitted=%u rotations=%u far_rotations=%u us=%u far_us=%u\n",
+                         lodViews,lodSubmitted[0],lodSubmitted[1],lodRotations[0],lodRotations[1],
+                         lodTime[0],lodTime[1]);
     printf("[vertex] views=%u identical_bytes=%u rotations=%u cached_rotations=%u us=%u cached_us=%u\n",
            views,bytes,transforms[0],transforms[1],time[0],time[1]);
     printf("[strip] views=%u pairs=%u original_bytes=%u strip_bytes=%u us=%u\n",

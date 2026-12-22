@@ -111,6 +111,51 @@ void testIndexed(bool baked) {
     }
 }
 
+void testGeometryLod() {
+    using namespace rooms;
+    for (unsigned fault=0;fault<6;++fault) {
+        fixture=tmpfile();
+        assert(fixture);
+        unsigned header[]={2,4,0,0,0};
+        GridPoint points[]={{0,0,0},{320,0,0},{320,320,0},{0,320,0}};
+        IndexedFace faces[]={{{0,1,2},1,2},{{0,2,3},1,2},{{0,1,2},1,2}};
+        unsigned lod[]={fault==1 ? 0u : fault==2 ? 2u : 1u,fault==3 ? 2u : 0u};
+        if (fault==4) faces[2].index[2]=4;
+        fwrite("DCA4",1,4,fixture);
+        fwrite(header,1,sizeof(header),fixture);
+        fwrite(points,1,sizeof(points),fixture);
+        fwrite(lod,1,sizeof(lod),fixture);
+        fwrite(faces,1,sizeof(faces)-(fault==5),fixture);
+        rewind(fixture);
+        Slot r;
+        if (r.begin(1)) {
+            assert(r.step() && !r.ready());
+            r.step();
+        }
+        assert(r.ready()==(fault==0));
+        if (!fault) {
+            assert(r.bytes()==24+30+2*sizeof(visibility::Bounds));
+            assert(r.farMesh().vertices==r.indexed.vertices && !r.indexed.lighting);
+            viewCount=2;
+            views[1].room=1;
+            views[1].window.x=160;
+            assert(r.useDistant());
+            views[1].window.x=130;
+            assert(r.useDistant());
+            views[2]=views[1];
+            views[2].window.x=127;
+            viewCount=3;
+            assert(!r.useDistant());
+            viewCount=2;
+            assert(!r.useDistant());
+            viewCount=0;
+            // Only the second full-detail triangle covers this corner.
+            assert(blocked(r,{{1,17,-1},{3,19,1}}));
+        } else assert(!r.file && !r.farFaces && !r.farBoxes && !r.indexed.vertices);
+        r.clear();
+    }
+}
+
 void testPvs() {
     for (unsigned fault=0;fault<5;++fault) {
         FILE *f=tmpfile();
@@ -253,4 +298,4 @@ void run() {
     rooms::close();
 }
 }
-int main() { test::testStripEdges(); test::testIndexed(false); test::testIndexed(true); test::testPvs(); test::run(); test::testMotion(); disc::stop(); }
+int main() { test::testStripEdges(); test::testIndexed(false); test::testIndexed(true); test::testGeometryLod(); test::testPvs(); test::run(); test::testMotion(); disc::stop(); }
