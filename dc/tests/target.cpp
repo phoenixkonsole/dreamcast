@@ -11,6 +11,29 @@ namespace rooms { int current; }
 void prepareFaces(Triangle *,unsigned,visibility::Bounds *) {}
 #include "../sys/dc_dummy.inl"
 
+void testInstances() {
+    dummy::Actor a,b;
+    eye={-60,0,-15};
+    a.origin={-12,-20,0};
+    b.origin={38,83,0};
+    a.selectPeriod();
+    b.selectPeriod();
+    assert(a.period==2 && b.period==6);
+    a.pose(0);
+    a.build();
+    b.pose(0);
+    b.build();
+    assert(a.faceCount==60 && b.faceCount>0 && b.faceCount<60);
+    assert(a.rig.hit({-60,-20,-6},{1,0,0})==target::Chest);
+    assert(b.rig.hit({-60,-20,-6},{1,0,0})==-1);
+    assert(b.rig.hit({-60,83,-6},{1,0,0})==target::Chest);
+    auto before=a.rig.corners[target::Head][0];
+    b.pose(30,8);
+    b.build(target::Chest);
+    assert(a.rig.corners[target::Head][0].y==before.y);
+    assert(a.faces[12].color==0x459aaa);
+}
+
 void testCadence() {
     dummy::reset();
     dummy::enabled=true;
@@ -19,22 +42,22 @@ void testCadence() {
         dummy::update(0,false,1,0,1,0);
         unsigned poses=0;
         for (int step=0;step<100;++step) {
-            float previous=dummy::rig.corners[target::Head][0].y;
+            float previous=dummy::actor.rig.corners[target::Head][0].y;
             dummy::update(.01f,false,1,0,1,0);
-            if (previous!=dummy::rig.corners[target::Head][0].y) ++poses;
+            if (previous!=dummy::actor.rig.corners[target::Head][0].y) ++poses;
         }
         assert(poses==60/(2+2*level));
-        assert(level ? dummy::faceCount>0 && dummy::faceCount<60 : dummy::faceCount==60);
+        assert(level ? dummy::actor.faceCount>0 && dummy::actor.faceCount<60 : dummy::actor.faceCount==60);
     }
     assert(target::posePeriod(52*52,2)==2 && target::posePeriod(52*52,4)==4);
     assert(target::posePeriod(84*84,4)==4 && target::posePeriod(84*84,6)==6);
-    float previous=dummy::rig.corners[target::Head][0].y;
+    float previous=dummy::actor.rig.corners[target::Head][0].y;
     dummy::update(.017f,true,1,0,1,0);
     assert(dummy::tick==181 && dummy::selected==target::Chest && dummy::flash==12);
-    assert(dummy::rig.corners[target::Head][0].y!=previous);
+    assert(dummy::actor.rig.corners[target::Head][0].y!=previous);
     eye.y=9;
     dummy::update(0,false,1,0,1,0);
-    assert(dummy::builtAt.y==9);
+    assert(dummy::actor.builtAt.y==9);
     dummy::update(.2f,false,1,0,1,0);
     assert(!dummy::flash);
     rooms::current=1;
@@ -44,6 +67,7 @@ void testCadence() {
 }
 
 int main() {
+    calibration::testInstances();
     calibration::testCadence();
     target::Rig rig;
     rig.pose(0);

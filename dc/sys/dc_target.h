@@ -50,13 +50,13 @@ inline Point skin(Point p,float weight,float c,float s) {
     q.y=(1-weight)*p.y+weight*(p.y*c-(p.z+24)*s);
     q.z=(1-weight)*p.z+weight*(p.y*s+(p.z+24)*c-24);
 #endif
-    return {p.x+36,q.y,q.z};
+    return {p.x,q.y,q.z};
 }
 
 struct Rig {
     Point corners[Zones][8];
     Bounds zones[Zones];
-    void pose(float angle) {
+    void pose(float angle,Point origin={36,0,0}) {
         float c=cosf(angle),s=sinf(angle);
 #ifdef __sh__
         matrix_t bone={{1,0,0,0},{0,c,s,0},{0,-s,c,0},{0,-24*s,24*c-24,1}};
@@ -68,6 +68,7 @@ struct Rig {
                 Point p={j&1?b.hi.x:b.lo.x,j&2?b.hi.y:b.lo.y,j&4?b.hi.z:b.lo.z};
                 float w=p.z<=-24 ? 0 : p.z<=-16 ? 0.5f : 1;
                 Point q=skin(p,w,c,s);
+                q.x+=origin.x; q.y+=origin.y; q.z+=origin.z;
                 corners[i][j]=q;
                 if (!j) zones[i]={q,q};
                 else zones[i].include(q);

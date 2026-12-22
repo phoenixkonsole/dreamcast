@@ -447,3 +447,33 @@ Coarser triangles can change interpolated lighting. The vertex probe
 compares submitted triangles, transforms and runtime over 16 distant
 views per reduced room. This isolated comparison omits portal clipping,
 hardware submission and display waits.
+
+## Nine-actor SH-4 benchmark
+
+With KallistiOS active, build and prepare the disc with
+
+```sh
+make -C dc crowdprobe
+python3 tools/d3dc/portals.py --test-fork --stairs --facets --strips --bake --pvs --geometry-lod crowd
+python3 tools/d3dc/panel.py crowd/panel.dt --size 256 --mipmaps
+sh-elf-objcopy -O binary -R .stack build/dc/crowdprobe.elf crowd/1ST_READ.BIN
+```
+
+Package the crowd directory as a GDI using the same workflow as the
+viewer. No flags are needed. Capture the serial output until
+`[crowd] complete` and run `python3 scripts/check-crowd.py crowd.log`.
+The last frame stays on screen after the test.
+
+The fixed camera looks at two near, three middle and four distant
+two-bone actors in the first room. All nine maintain independent poses,
+hit boxes and draw buffers. Each pass starts from the same animation
+phases and runs 60 warmup frames followed by 240 measured frames. One
+simulation tick advances per frame. The first pass updates every actor
+at 30 Hz. The second uses 30/15/10 Hz with aligned update ticks. The
+third offsets each schedule by actor ID. All passes apply the same
+distance-based backface rules. A frame fails if any actor submits no
+triangles or the scene reaches the submission limit.
+
+The update timer covers scheduling, posing and rebuilding actor meshes.
+Frame timing also includes drawing the room and actors and waiting for
+the PVR. The benchmark excludes AI, shadows, combat and room streaming.

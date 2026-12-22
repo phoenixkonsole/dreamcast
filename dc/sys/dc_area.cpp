@@ -582,7 +582,7 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
                      here.faces ? nullptr : &here.indexed);
         if (dummy::visible) {
             bind(&panelHeader);
-            drawMesh(camera,dummy::faces,dummy::faceCount,dummy::boxes,-1,batch,submitted,skipped);
+            drawMesh(camera,dummy::actor.faces,dummy::actor.faceCount,dummy::actor.boxes,-1,batch,submitted,skipped);
         }
         bool drawn[portal::maxRooms]={};
         for (unsigned k=1;k<rooms::viewCount;++k) {
@@ -642,7 +642,7 @@ void DC_DrawModifiers() {
     dc::Camera camera(yaw,pitch);
     camera.load();
     Point screen[8];
-    const auto &head=dummy::rig.zones[target::Head];
+    const auto &head=dummy::actor.rig.zones[target::Head];
     float lean=(head.lo.y+head.hi.y)*0.5f;
     for (unsigned i=0;i<8;++i) {
         float x=(i&1 ? 43 : 29)+(i&2 ? lean*0.5f : 0);
