@@ -12,6 +12,7 @@
 # --tdm makes a disc of The Dark Mod: the archive is the one of convert.py
 # lean, goes to base/, and with --map its name is also the mission's.
 # --menu starts in the menu instead of the map.
+# --commands FILE: console commands to run after "map NAME".
 #
 # The image contains id Software's demo data. Its license does not allow
 # passing it on: keep the image to yourself. out/ is excluded from git.
@@ -25,10 +26,12 @@ map=
 overlay=
 game=demo
 menu=
+commands=
 while [[ ${1:-} == --* ]]; do
     case $1 in
         --map) map="${2:?--map needs a map name, e.g. game/demo_mars_city1}" ;;
         --overlay) overlay="${2:?--overlay needs the output folder of convert.py engine}" ;;
+        --commands) commands="${2:?--commands needs a file}" ;;
         --tdm) game=base; shift; continue ;;
         --menu) menu=1; shift; continue ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
@@ -62,6 +65,7 @@ if [[ -n $overlay ]]; then
 fi
 if [[ -n $map ]]; then
     [[ -n $menu ]] || printf 'map %s\n' "$map" > "$work/hd/$game/dc_startup.cfg"
+    [[ -z $commands ]] || cat "$commands" >> "$work/hd/$game/dc_startup.cfg"
     if [[ $game == base ]]; then echo "$map" > "$work/hd/base/currentfm.txt"; fi
 fi
 "$makeip" -f -g "$title" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null

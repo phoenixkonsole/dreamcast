@@ -23,6 +23,21 @@ static bool versioned = RegisterVersionedFile("$Id$");
 
 #include "ButtonStateTracker.h"
 
+#if defined( DC_HOST_ANALYSIS ) || defined( DC_PLAYTEST )
+int dc_testImpulse, dc_testImpulseEnd;		// dcImpulse <number> <ms>
+#endif
+
+static bool Held( int impulse )
+{
+#if defined( DC_HOST_ANALYSIS ) || defined( DC_PLAYTEST )
+	if ( impulse == dc_testImpulse && gameLocal.time < dc_testImpulseEnd )
+	{
+		return true;
+	}
+#endif
+	return common->ButtonState(KEY_FROM_IMPULSE(impulse)) != 0;
+}
+
 ButtonStateTracker::ButtonStateTracker(idPlayer* owner) :
 	_owner(owner),
 	_lastCheckTime(0)
@@ -39,7 +54,7 @@ void ButtonStateTracker::Update()
 	{
 		int impulse = i->first;
 
-		if (common->ButtonState(KEY_FROM_IMPULSE(impulse)))
+		if (Held(impulse))
 		{
 			// Key is still held down, increase the hold time
 			i->second += timeSinceLastCheck;
@@ -80,7 +95,7 @@ void ButtonStateTracker::StartTracking(int impulse)
 
 bool ButtonStateTracker::ButtonIsHeld(int impulse)
 {
-	return (common->ButtonState(KEY_FROM_IMPULSE(impulse)) != 0);
+	return Held(impulse);
 }
 
 void ButtonStateTracker::StopTracking(int impulse)

@@ -420,7 +420,7 @@ void idGameLocal::Init( void ) {
 	idAAS *aas;
 
 #ifndef GAME_DLL
-
+	g_Global.Init();		// otherwise a job of GetGameAPI()
 #else
 	// initialize idLib
 	idLib::Init();

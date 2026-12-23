@@ -879,7 +879,17 @@ void idInterpreter::CallEvent( const function_t *func, int argsize ) {
 			break;
 
 		case D_EVENT_VECTOR :
+#ifdef ID_DREAMCAST_PORT
+			{
+				idVec3 origin = vec3_zero;
+				if ( !eventEntity && ( evdef == &EV_GetWorldOrigin || evdef == &EV_GetOrigin ) && dcSegments.IsAway( *var.entityNumberPtr - 1 ) ) {
+					dcSegments.OriginOf( *var.entityNumberPtr - 1, origin );
+				}
+				gameLocal.program.ReturnVector( origin );
+			}
+#else
 			gameLocal.program.ReturnVector( vec3_zero );
+#endif
 			break;
 
 		case D_EVENT_STRING :

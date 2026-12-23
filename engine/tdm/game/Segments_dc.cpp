@@ -37,9 +37,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "Moveable.h"
 #include "Mover.h"
 #include "Player.h"
+#include "Grabber.h"
 #include "Projectile.h"
 #include "Trigger.h"
 #include "Weapon.h"
+#include "Inventory/Inventory.h"
 #include "WorldSpawn.h"
 #include "Game_local.h"
 #include "SmokeParticles.h"
@@ -892,6 +894,26 @@ bool idSegments::Keep( idEntity *ent, const idList<byte> &wanted, int to, const 
 	if ( root->IsType( idPlayer::Type ) || ent->IsType( idPlayer::Type ) || ent->IsType( idWeapon::Type ) || ent == gameLocal.world ) {
 		return true;
 	}
+	// not bound to the player while the weapon has none to show, but needed for the next one
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( player && player->weapon.GetEntity() && player->weapon.GetEntity()->IsWorldModel( ent ) ) {
+		return true;
+	}
+	// what the player has in the hands or on the shoulder
+	if ( gameLocal.m_Grabber && ( root == gameLocal.m_Grabber->GetSelected() || root == gameLocal.m_Grabber->GetEquipped() ) ) {
+		return true;
+	}
+	// things in the inventory stay entities at the place they come from
+	const CInventoryPtr inventory = player ? player->Inventory() : CInventoryPtr();
+	for ( int i = 0; inventory && i < inventory->GetNumCategories(); i++ ) {
+		const CInventoryCategoryPtr category = inventory->GetCategory( i );
+		for ( int j = 0; category && j < category->GetNumItems(); j++ ) {
+			const CInventoryItemPtr item = category->GetItem( j );
+			if ( item && item->GetItemEntity() == ent ) {
+				return true;
+			}
+		}
+	}
 	// the elevator under the player, with its doors
 	if ( ground && ( root == ground || ( ground->GetTeamMaster() && root->GetTeamMaster() == ground->GetTeamMaster() ) ) ) {
 		return true;
@@ -1015,6 +1037,55 @@ bool idSegments::ReadWanted( int segment, idList<byte> &wanted ) const {
 	return ok;
 }
 
+/*
+================
+idSegments::OriginOf
+
+For scripts that ask for the position of something in another segment, such
+as a place to put the player. Rare, so it searches the map files.
+================
+*/
+bool idSegments::OriginOf( int entityNum, idVec3 &origin ) const {
+	const int n = entityNum - MAX_CLIENTS;
+	if ( n < 0 || n >= numNames ) {
+		return false;
+	}
+	for ( int i = 0; i < numSegments; i++ ) {
+		idList<byte> wanted;
+		if ( !ReadWanted( i, wanted ) || !wanted[n] ) {
+			continue;
+		}
+		char *text;
+		if ( fileSystem->ReadFile( SegmentFile( i ) + ".map", ( void ** )&text ) <= 0 ) {
+			continue;
+		}
+		bool found = false;
+		for ( const char *p = text; !found && ( p = strstr( p, "\"name\" \"" ) ) != NULL; ) {
+			p += 8;
+			const char *end = strchr( p, '"' );
+			if ( !end ) {
+				break;
+			}
+			if ( NameHash( idStr( p, 0, end - p ) ) == names[n] ) {
+				// from the start of the entity to its end
+				const char *from = p;
+				while ( from > text && *from != '{' ) {
+					from--;
+				}
+				const char *at = strstr( from, "\"origin\" \"" ), *close = strchr( p, '}' );
+				found = at && ( !close || at < close ) && sscanf( at + 10, "%f %f %f", &origin.x, &origin.y, &origin.z ) == 3;
+				break;
+			}
+			p = end;
+		}
+		fileSystem->FreeFile( text );
+		if ( found ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // only monsters and weapons keep pointers to entity definitions
 void idSegments::FreeEntityDefs( size_t minSize ) {
 	idList<const void *> used;
@@ -1068,6 +1139,11 @@ bool idSegments::Switch( int to ) {
 		}
 #endif
 		if ( !Keep( ent, wanted, to, ground ) ) {
+#ifdef DC_HOST_ANALYSIS
+			if ( getenv( "DC_SEGLOG" ) && ( num < 0 || num >= numNames ) ) {
+				common->Printf( "[SEGLOG] %d drops %s (%s) at %s\n", to, ent->name.c_str(), ent->GetClassname(), ent->GetPhysics()->GetOrigin().ToString( 0 ) );
+			}
+#endif
 			idEntityPtr<idEntity> p;
 			p = ent;
 			leaving.Append( p );
@@ -1570,6 +1646,173 @@ void DC_SegmentTest( void ) {
 	target = to;
 	player->GetPhysics()->SetOrigin( to );
 	player->GetPhysics()->SetLinearVelocity( vec3_origin );
+}
+#endif
+
+#if defined( DC_HOST_ANALYSIS ) || defined( DC_PLAYTEST )
+/*
+================
+Commands for repeatable play tests: scripts/make-test-disc.sh --commands,
+make OPT="-Os -DDC_PLAYTEST"
+================
+*/
+static void DC_LookAt( idPlayer *player, const idVec3 &eye, const idVec3 &at ) {
+	const idAngles angles = ( at - eye ).ToAngles();
+	player->SetViewAngles( idAngles( angles.pitch, angles.yaw, 0.0f ) );
+}
+
+// dcGoto <entity> [distance]: stands in front of it and looks at it
+static void DC_Goto_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	idEntity *ent = gameLocal.FindEntity( args.Argv( 1 ) );
+	if ( !player || !ent ) {
+		gameLocal.Printf( "[TEST] goto: no %s\n", args.Argv( 1 ) );
+		return;
+	}
+	const float distance = args.Argc() > 2 ? atof( args.Argv( 2 ) ) : 48.0f;
+	const idBounds bounds = ent->GetPhysics()->GetAbsBounds();
+	const idVec3 center = bounds.IsCleared() ? ent->GetPhysics()->GetOrigin() : bounds.GetCenter();
+	for ( int i = 0; i < 64; i++ ) {
+		const idVec3 dir = idAngles( 0.0f, i * 22.5f, 0.0f ).ToForward() * ( i < 16 ? 1.0f : i < 32 ? 0.7f : i < 48 ? 1.3f : 0.4f );
+		trace_t tr;
+		// a little above the floor below, there is room, and it can be seen
+		const idVec3 from = center + dir * distance;
+		gameLocal.clip.TracePoint( tr, from, from - idVec3( 0, 0, 200 ), MASK_PLAYERSOLID, player );
+		const idVec3 org = tr.endpos + idVec3( 0, 0, 1 );
+		if ( tr.fraction <= 0.0f || tr.fraction >= 1.0f ||
+				gameLocal.clip.Contents( org, player->GetPhysics()->GetClipModel(), mat3_identity, MASK_PLAYERSOLID, player ) ) {
+			continue;
+		}
+		const idVec3 eye = org + idVec3( 0, 0, pm_normalviewheight.GetFloat() );
+		gameLocal.clip.TracePoint( tr, eye, center, MASK_SOLID | CONTENTS_OPAQUE, player );
+		if ( tr.fraction < 1.0f && gameLocal.entities[tr.c.entityNum] != ent ) {
+			continue;
+		}
+		player->GetPhysics()->SetOrigin( org );
+		player->GetPhysics()->SetLinearVelocity( vec3_origin );
+		DC_LookAt( player, eye, center );
+		gameLocal.Printf( "[TEST] at %s, %s\n", ent->name.c_str(), org.ToString( 0 ) );
+		return;
+	}
+	gameLocal.Printf( "[TEST] goto: no place at %s\n", ent->name.c_str() );
+}
+
+// dcBehind <character> [distance]: behind its back or, negative, in front; looks at the head
+static void DC_Behind_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	idEntity *ent = gameLocal.FindEntity( args.Argv( 1 ) );
+	if ( !player || !ent || !ent->IsType( idAI::Type ) ) {
+		gameLocal.Printf( "[TEST] behind: no %s\n", args.Argv( 1 ) );
+		return;
+	}
+	idAI *ai = static_cast<idAI *>( ent );
+	const idVec3 dir = idAngles( 0.0f, ai->viewAxis[0].ToYaw(), 0.0f ).ToForward();
+	const idVec3 org = ai->GetPhysics()->GetOrigin() - dir * ( args.Argc() > 2 ? atof( args.Argv( 2 ) ) : 45.0f ) + idVec3( 0, 0, 1 );
+	player->GetPhysics()->SetOrigin( org );
+	player->GetPhysics()->SetLinearVelocity( vec3_origin );
+	DC_LookAt( player, org + idVec3( 0, 0, pm_normalviewheight.GetFloat() ), ai->GetEyePosition() );
+}
+
+// dcLook <entity>: from where the player is
+static void DC_Look_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	idEntity *ent = gameLocal.FindEntity( args.Argv( 1 ) );
+	if ( player && ent ) {
+		const idBounds bounds = ent->GetPhysics()->GetAbsBounds();
+		DC_LookAt( player, player->GetEyePosition(), bounds.IsCleared() ? ent->GetPhysics()->GetOrigin() : bounds.GetCenter() );
+	}
+}
+
+// dcTake <entity>: into the inventory, wherever it lies
+static void DC_Take_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	idEntity *ent = gameLocal.FindEntity( args.Argv( 1 ) );
+	if ( player && ent ) {
+		player->AddToInventory( ent );
+	}
+}
+
+// dcPlace x y z [yaw] [pitch]: the feet, also into another segment
+static void DC_Place_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( player && args.Argc() > 3 ) {
+		player->GetPhysics()->SetOrigin( idVec3( atof( args.Argv( 1 ) ), atof( args.Argv( 2 ) ), atof( args.Argv( 3 ) ) ) );
+		player->GetPhysics()->SetLinearVelocity( vec3_origin );
+		player->SetViewAngles( idAngles( atof( args.Argv( 5 ) ), atof( args.Argv( 4 ) ), 0.0f ) );
+	}
+}
+
+// dcImpulse <number> [ms it is held]
+static void DC_Impulse_f( const idCmdArgs &args ) {
+	extern int dc_testImpulse, dc_testImpulseEnd;
+	dc_testImpulse = atoi( args.Argv( 1 ) );
+	dc_testImpulseEnd = gameLocal.time + atoi( args.Argv( 2 ) );
+	if ( gameLocal.GetLocalPlayer() ) {
+		gameLocal.GetLocalPlayer()->PerformImpulse( atoi( args.Argv( 1 ) ) );
+	}
+}
+
+// dcHold <buttons> <frames>: 1 = attack, 32 = parry or creep, see BUTTON_*
+int dc_testButtons, dc_testFrames;
+static void DC_Hold_f( const idCmdArgs &args ) {
+	dc_testButtons = atoi( args.Argv( 1 ) );
+	dc_testFrames = atoi( args.Argv( 2 ) );
+}
+
+// dcState [text]: what the test wants to know
+static void DC_State_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player ) {
+		return;
+	}
+	int gold, jewels, goods;
+	const int loot = player->Inventory()->GetLoot( gold, jewels, goods );
+	idEntity *frob = player->m_FrobEntity.GetEntity();
+	const CInventoryCursorPtr cursor = player->InventoryCursor();
+	const CInventoryItemPtr item = cursor ? cursor->GetCurrentItem() : CInventoryItemPtr();
+	const CInventoryItemPtr weapon = player->m_WeaponCursor ? player->m_WeaponCursor->GetCurrentItem() : CInventoryItemPtr();
+	gameLocal.Printf( "[TEST] %s: segment %d, at %s, health %d, light %d, frob %s, item %s, weapon %s, loot %d\n", args.Args(),
+		dcSegments.Current(), player->GetPhysics()->GetOrigin().ToString( 0 ), player->health, player->GetCurrentLightgemValue(), frob ? frob->name.c_str() : "-",
+		item ? item->GetName().c_str() : "-", weapon ? weapon->GetName().c_str() : "-", loot );
+	if ( gameLocal.m_Grabber && ( gameLocal.m_Grabber->GetSelected() || gameLocal.m_Grabber->GetEquipped() ) ) {
+		const idEntity *held = gameLocal.m_Grabber->GetSelected(), *equipped = gameLocal.m_Grabber->GetEquipped();
+		gameLocal.Printf( "[TEST]   holds %s, carries %s\n", held ? held->name.c_str() : "-", equipped ? equipped->name.c_str() : "-" );
+	}
+	trace_t tr;
+	const idVec3 eye = player->GetEyePosition();
+	gameLocal.clip.TracePoint( tr, eye, eye + player->viewAngles.ToForward() * 100.0f, CONTENTS_SOLID | CONTENTS_OPAQUE | CONTENTS_BODY
+		| CONTENTS_CORPSE | CONTENTS_RENDERMODEL | CONTENTS_FROBABLE, player );
+	if ( tr.fraction < 1.0f && gameLocal.entities[tr.c.entityNum] ) {
+		const idEntity *hit = gameLocal.entities[tr.c.entityNum];
+		gameLocal.Printf( "[TEST]   aims at %s, %.0f units, %s, to use from %d, material %s\n", hit->name.c_str(), tr.fraction * 100.0f,
+			hit->m_bFrobable ? "usable" : "not usable", hit->m_FrobDistance, tr.c.material ? tr.c.material->GetName() : "-" );
+	}
+	if ( frob && frob->IsType( CFrobDoor::Type ) && static_cast<CFrobDoor *>( frob )->IsLocked() ) {
+		gameLocal.Printf( "[TEST]   %s is locked\n", frob->name.c_str() );
+	}
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+		if ( ent->IsType( idAI::Type ) ) {
+			idAI *ai = static_cast<idAI *>( ent );
+			gameLocal.Printf( "[TEST]   %s at %s, health %d, alert %.1f, %s\n", ai->name.c_str(), ai->GetPhysics()->GetOrigin().ToString( 0 ),
+				ai->health, (float)ai->AI_AlertLevel, ai->AI_KNOCKEDOUT ? "knocked out" : ai->AI_DEAD ? "dead" : "awake" );
+		} else if ( ent->IsType( CFrobDoor::Type ) ) {
+			CFrobDoor *door = static_cast<CFrobDoor *>( ent );
+			if ( door->IsOpen() ) {
+				gameLocal.Printf( "[TEST]   %s is open\n", door->name.c_str() );
+			}
+		}
+	}
+}
+
+void DC_AddTestCommands( void ) {
+	cmdSystem->AddCommand( "dcGoto", DC_Goto_f, CMD_FL_GAME, "test: stands in front of an entity" );
+	cmdSystem->AddCommand( "dcBehind", DC_Behind_f, CMD_FL_GAME, "test: stands behind a character" );
+	cmdSystem->AddCommand( "dcLook", DC_Look_f, CMD_FL_GAME, "test: looks at an entity" );
+	cmdSystem->AddCommand( "dcTake", DC_Take_f, CMD_FL_GAME, "test: puts an entity in the inventory" );
+	cmdSystem->AddCommand( "dcPlace", DC_Place_f, CMD_FL_GAME, "test: x y z yaw pitch" );
+	cmdSystem->AddCommand( "dcImpulse", DC_Impulse_f, CMD_FL_GAME, "test: number of the impulse" );
+	cmdSystem->AddCommand( "dcHold", DC_Hold_f, CMD_FL_GAME, "test: buttons and frames" );
+	cmdSystem->AddCommand( "dcState", DC_State_f, CMD_FL_GAME, "test: prints the state" );
 }
 #endif
 

@@ -1861,11 +1861,8 @@ void CTarget_SetObjectiveComponentState::Event_Activate( idEntity *activator )
 			std::vector<std::string> substrings; // will hold the separated substrings
 			std::string ids = StringID.c_str();
 			boost::algorithm::split(substrings, ids, boost::algorithm::is_any_of(","));
-			const char* objective = idStr(substrings[0].c_str());
-			const char* component = idStr(substrings[1].c_str());
-
-			int objId = atoi( objective );
-			int compId = atoi( component );
+			int objId = atoi( substrings[0].c_str() );
+			int compId = atoi( substrings[1].c_str() );
 
 			if ( ( objId > 0 ) && ( compId > 0) )
 			{

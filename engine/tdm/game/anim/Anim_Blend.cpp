@@ -1617,10 +1617,10 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to, idAnimBlend *ca
 				}
 				case FC_MELEE_ATTACK_START:
 				{
-					const char *WeapName, *AttName;
+					// not pointers: the results of Left() and Mid() are gone after the line
 					int spcind = command.string->Find(" ");
-					WeapName = command.string->Left( spcind ).c_str();
-					AttName = command.string->Mid( spcind+1, command.string->Length() );
+					const idStr WeapName = command.string->Left( spcind );
+					const idStr AttName = command.string->Mid( spcind+1, command.string->Length() );
 
 					idEntity *AttEnt = ent->GetAttachment( WeapName );
 					if( AttEnt && AttEnt->IsType(CMeleeWeapon::Type) )

@@ -71,6 +71,9 @@ public:
 	void					GetWeaponDef( const char *objectname, int ammoinclip );
 	bool					IsLinked( void );
 	bool					IsWorldModelReady( void );
+#ifdef ID_DREAMCAST_PORT
+	bool					IsWorldModel( const idEntity *ent ) const { return ent == worldModel.GetEntity(); }
+#endif
 
 	// GUIs
 	const char *			Icon( void ) const;

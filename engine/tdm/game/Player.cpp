@@ -5641,6 +5641,13 @@ void idPlayer::PerformImpulse( int impulse ) {
 		case IMPULSE_41:		// TDM Use/Frob
 		{
 			// Register the button for tracking
+#ifdef ID_DREAMCAST_PORT
+			// the button that opened a book closes it as well
+			if ( GetImmobilization( "readable" ) ) {
+				m_overlays.broadcastNamedEvent( "inventoryUseItem" );
+				break;
+			}
+#endif
 			m_ButtonStateTracker.StartTracking(impulse);
 			// Perform the frob
 			PerformFrob();
@@ -7082,6 +7089,13 @@ void idPlayer::Think( void )
 	// grab out usercmd
 	usercmd_t oldCmd = usercmd;
 	usercmd = gameLocal.usercmds[ entityNumber ];
+#if defined( DC_HOST_ANALYSIS ) || defined( DC_PLAYTEST )
+	extern int dc_testButtons, dc_testFrames;
+	if ( dc_testFrames > 0 ) {
+		dc_testFrames--;
+		usercmd.buttons |= dc_testButtons;
+	}
+#endif
 	buttonMask &= usercmd.buttons;
 	usercmd.buttons &= ~buttonMask;
 

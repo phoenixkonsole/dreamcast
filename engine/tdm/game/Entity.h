@@ -70,6 +70,8 @@ static const float VISIBILTIY_LIGHTING_THRESHOLD = 0.2f;
 
 extern const idEventDef EV_PostSpawn;
 extern const idEventDef EV_FindTargets;
+extern const idEventDef EV_GetWorldOrigin;
+extern const idEventDef EV_GetOrigin;
 extern const idEventDef EV_RemoveTarget;
 extern const idEventDef EV_AddTarget;
 extern const idEventDef EV_Touch;
