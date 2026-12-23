@@ -56,6 +56,8 @@ public:
 						// for entities of segments that are not loaded
 	void				QueueEvent( int entityNum, const idEventDef *ev, const intptr_t *data );
 	void				QueueActivate( const idEntity *from );
+						// where the map file puts them
+	bool				OriginOf( int entityNum, idVec3 &origin ) const;
 
 						// every game frame before the entities think
 	void				Frame( void );

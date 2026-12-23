@@ -856,6 +856,11 @@ bool idSegments::Keep( idEntity *ent, const idList<byte> &wanted, int to, const 
 	if ( root->IsType( idPlayer::Type ) || ent->IsType( idPlayer::Type ) || ent->IsType( idWeapon::Type ) || ent == gameLocal.world ) {
 		return true;
 	}
+	// not bound to the player while the weapon has none to show, but needed for the next one
+	const idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( player && player->weapon.GetEntity() && player->weapon.GetEntity()->IsWorldModel( ent ) ) {
+		return true;
+	}
 	// the elevator under the player, with its doors
 	if ( ground && ( root == ground || ( ground->GetTeamMaster() && root->GetTeamMaster() == ground->GetTeamMaster() ) ) ) {
 		return true;
@@ -979,6 +984,55 @@ bool idSegments::ReadWanted( int segment, idList<byte> &wanted ) const {
 	return ok;
 }
 
+/*
+================
+idSegments::OriginOf
+
+For scripts that ask for the position of something in another segment, such
+as a place to put the player. Rare, so it searches the map files.
+================
+*/
+bool idSegments::OriginOf( int entityNum, idVec3 &origin ) const {
+	const int n = entityNum - MAX_CLIENTS;
+	if ( n < 0 || n >= numNames ) {
+		return false;
+	}
+	for ( int i = 0; i < numSegments; i++ ) {
+		idList<byte> wanted;
+		if ( !ReadWanted( i, wanted ) || !wanted[n] ) {
+			continue;
+		}
+		char *text;
+		if ( fileSystem->ReadFile( SegmentFile( i ) + ".map", ( void ** )&text ) <= 0 ) {
+			continue;
+		}
+		bool found = false;
+		for ( const char *p = text; !found && ( p = strstr( p, "\"name\" \"" ) ) != NULL; ) {
+			p += 8;
+			const char *end = strchr( p, '"' );
+			if ( !end ) {
+				break;
+			}
+			if ( NameHash( idStr( p, 0, end - p ) ) == names[n] ) {
+				// from the start of the entity to its end
+				const char *from = p;
+				while ( from > text && *from != '{' ) {
+					from--;
+				}
+				const char *at = strstr( from, "\"origin\" \"" ), *close = strchr( p, '}' );
+				found = at && ( !close || at < close ) && sscanf( at + 10, "%f %f %f", &origin.x, &origin.y, &origin.z ) == 3;
+				break;
+			}
+			p = end;
+		}
+		fileSystem->FreeFile( text );
+		if ( found ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // only monsters and weapons keep pointers to entity definitions
 static void FreeEntityDefs( size_t minSize ) {
 	idList<const void *> used;
@@ -1029,6 +1083,11 @@ bool idSegments::Switch( int to ) {
 		}
 #endif
 		if ( !Keep( ent, wanted, to, ground ) ) {
+#ifdef DC_HOST_ANALYSIS
+			if ( getenv( "DC_SEGLOG" ) && ( num < 0 || num >= numNames ) ) {
+				common->Printf( "[SEGLOG] %d drops %s (%s) at %s\n", to, ent->name.c_str(), ent->GetClassname(), ent->GetPhysics()->GetOrigin().ToString( 0 ) );
+			}
+#endif
 			idEntityPtr<idEntity> p;
 			p = ent;
 			leaving.Append( p );
