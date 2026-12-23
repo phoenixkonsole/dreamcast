@@ -126,7 +126,7 @@ def test_every_text_is_translated():
     from creator import lang
     folder = os.path.dirname(os.path.abspath(lang.__file__))
     used = set()
-    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py", "demo.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
@@ -194,3 +194,81 @@ def test_the_dark_mod_missions(tmp_path):
     assert (vfs.read("a.txt"), vfs.read("b.txt"), vfs.flavour) == (b"mission", b"game", "tdm")
     assert not vfs.exists(PAKS)
     vfs.close()
+
+
+@pytest.fixture
+def demo_server(tmp_path, monkeypatch):
+    """a small installer like that of the demo, on servers that behave differently"""
+    import hashlib
+    import http.server
+    import io
+    import tarfile
+    import threading
+    from creator import demo
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+        for name, content in (("License.txt", b"Terms \xa9\r\n"), ("../evil", b"x"), ("demo/demo00.pk4", os.urandom(300000)),
+                              ("setup.sh", b"exit 1")):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    script = b"#!/bin/sh\nexit 1\n"
+    whole = script + packed.getvalue()
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            start = int((self.headers["Range"] or "bytes=0-")[6:-1])
+            asked.append((self.path, start))
+            if self.path == "/gone":
+                return self.send_error(503)
+            body = whole[start:]
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write({"/short": body[:1000], "/wrong": bytes(len(body))}.get(self.path, body))
+
+        def log_message(self, *args):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setattr(demo, "SIZE", len(whole))
+    monkeypatch.setattr(demo, "ARCHIVE", len(script))
+    monkeypatch.setattr(demo, "SHA256", hashlib.sha256(whole).hexdigest())
+    monkeypatch.setattr(demo, "BLOCK", 512)
+
+    def sources(*names):
+        monkeypatch.setattr(demo, "SOURCES", [f"http://127.0.0.1:{server.server_port}/{n}" for n in names])
+    yield demo, sources, asked
+    server.shutdown()
+
+
+def test_demo_goes_on_at_the_next_server(tmp_path, demo_server):
+    demo, sources, asked = demo_server
+    sources("gone", "short", "good")
+    seen = []
+    data = demo.fetch(str(tmp_path / "d"), lambda text: seen.append(text) or True, line=lambda s: None)
+    assert asked == [("/gone", 0), ("/short", 0), ("/good", 1000)]
+    assert seen == ["Terms ©\n"]
+    assert sorted(os.listdir(data)) == ["License.txt", "demo00.pk4"] and os.listdir(tmp_path / "d") == ["demo"]
+    assert build.find_game(str(tmp_path / "d")) == data and os.listdir(tmp_path) == ["d"]
+    assert demo.fetch(str(tmp_path / "d"), None) == data and len(asked) == 3       # there already
+
+
+def test_demo_with_wrong_content_is_refused(tmp_path, demo_server):
+    demo, sources, _ = demo_server
+    sources("wrong")
+    with pytest.raises(build.DataError):
+        demo.fetch(str(tmp_path), lambda text: True, line=lambda s: None)
+    assert os.listdir(tmp_path / "demo") == [] and os.listdir(tmp_path) == ["demo"]
+
+
+def test_demo_needs_the_licence_and_can_be_cancelled(tmp_path, demo_server):
+    demo, sources, asked = demo_server
+    sources("good")
+    with pytest.raises(build.Cancelled):
+        demo.fetch(str(tmp_path), lambda text: True, line=lambda s: None, cancelled=lambda: len(asked) > 0)
+    with pytest.raises(build.Cancelled):
+        demo.fetch(str(tmp_path), lambda text: False, line=lambda s: None)
+    assert os.listdir(tmp_path / "demo") == []

@@ -3,6 +3,7 @@
 
     gdicreator.py                                   window
     gdicreator.py GAMEDATA OUTPUT [--gdi] [--cdi]   command line
+    gdicreator.py --get-demo FOLDER                 the free demo as game data
 """
 import argparse
 import multiprocessing
@@ -20,7 +21,7 @@ def main():
         from creator import selftest
         selftest.run()
         return
-    from creator import COPYRIGHT, VERSION, build
+    from creator import COPYRIGHT, VERSION, build, demo
     from creator.lang import tr
     first = argparse.ArgumentParser(add_help=False)     # the help needs the language already
     first.add_argument("--lang", choices=lang.NAMES)
@@ -31,17 +32,21 @@ def main():
         if stream:
             stream.reconfigure(errors="replace")        # Windows consoles without Unicode
     p = argparse.ArgumentParser(description=f"Doom 3 Dreamcast Image Creator {VERSION}  {COPYRIGHT}")
-    p.add_argument("gamedata", help=tr("folder with pak000.pk4, demo00.pk4 or tdm_base01.pk4"))
-    p.add_argument("output", help=tr("output folder"))
+    p.add_argument("gamedata", nargs="?", help=tr("folder with pak000.pk4, demo00.pk4 or tdm_base01.pk4"))
+    p.add_argument("output", nargs="?", help=tr("output folder"))
     p.add_argument("--gdi", action="store_true", help=tr("for emulators and optical drive emulators"))
     p.add_argument("--cdi", action="store_true", help=tr("for burning to a CD-R"))
     p.add_argument("--tracks", action="store_true", help=tr("CD tracks for cdrecord/wodim"))
     p.add_argument("--maps", type=lambda v: v.split(","), help=tr("only these maps, separated by commas"))
     p.add_argument("--mission", action="append", default=[], metavar="FILE",
                    help=tr("file with a mission of The Dark Mod, can be repeated"))
+    p.add_argument("--get-demo", metavar="FOLDER", help=tr("download the free Doom 3 demo to this folder"))
+    p.add_argument("--accept-licence", action="store_true", help=tr("accept the licence of the demo without asking"))
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
+    if not a.get_demo and not (a.gamedata and a.output):
+        p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]
 
@@ -49,10 +54,24 @@ def main():
         if text != last[0]:
             last[0] = text
             print(f"[{part:4.0%}] {text}", file=sys.stderr, flush=True)
+
+    def accept(text):
+        if a.accept_licence:
+            return True
+        print(text, flush=True)
+        try:
+            return input(tr("Accept this licence? (yes/no)") + " ").strip().lower() in ("y", "yes", "j", "ja")
+        except EOFError:
+            return False
     try:
+        if a.get_demo:
+            print(demo.fetch(a.get_demo, accept, progress, lambda s: print(s, file=sys.stderr)))
+            return
         for path in build.build(a.gamedata, a.output, formats, a.maps, a.keep, progress,
                                 line=lambda s: print(s, file=sys.stderr), missions=a.mission):
             print(path)
+    except build.Cancelled:
+        sys.exit(tr("Cancelled"))
     except (build.DataError, OSError) as e:
         sys.exit(str(e))
 

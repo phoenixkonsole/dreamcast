@@ -14,6 +14,7 @@
 - **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
   model for the layout of the CDI file (`creator/image.py`).
 - **scramble**, Marcus Comstedt: method in `creator/image.py`.
+- **certifi**: Mozilla's list of certificate authorities, MPL 2.0.
 - **Python**, **NumPy**, **Pillow**, **wasmtime**, **Tcl/Tk** under their
   respective free licenses.
 
@@ -33,5 +34,6 @@
 - **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
   Vorlage für den Aufbau der CDI-Datei (`creator/image.py`).
 - **scramble**, Marcus Comstedt: Verfahren in `creator/image.py`.
+- **certifi**: Mozillas Liste der Zertifizierungsstellen, MPL 2.0.
 - **Python**, **NumPy**, **Pillow**, **wasmtime**, **Tcl/Tk** unter ihren
   jeweiligen freien Lizenzen.

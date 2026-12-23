@@ -48,6 +48,17 @@ GERMAN = {
     "Only for you: the image contains game data.": "Nur für dich: Das Image enthält Spieldaten.",
     "Unexpected error: {}": "Unerwarteter Fehler: {}",
     "Cancel the build and quit?": "Erstellung abbrechen und beenden?",
+    "Download the free Doom 3 demo …": "Kostenlose Doom-3-Demo herunterladen …",
+    "Folder for the demo (1 GB of free space needed)": "Ordner für die Demo (1 GB freier Platz nötig)",
+    "Licence of the demo": "Lizenz der Demo",
+    "Accept": "Annehmen",
+    "Decline": "Ablehnen",
+    "Downloading the demo": "Demo herunterladen",
+    "Downloading the demo from {}": "Demo wird geladen von {}",
+    "Unpacking the demo": "Demo auspacken",
+    "the checksum is wrong": "die Prüfsumme stimmt nicht",
+    "the connection broke off": "die Verbindung ist abgebrochen",
+    "The demo could not be downloaded: {}": "Die Demo ließ sich nicht herunterladen: {}",
     # steps
     "Converting textures": "Texturen umwandeln",
     "Converting sounds": "Klänge umwandeln",
@@ -89,6 +100,9 @@ GERMAN = {
     "only these maps, separated by commas": "nur diese Karten, durch Komma getrennt",
     "file with a mission of The Dark Mod, can be repeated":
         "Datei mit einer Mission für The Dark Mod, mehrfach möglich",
+    "download the free Doom 3 demo to this folder": "die kostenlose Doom-3-Demo in diesen Ordner laden",
+    "accept the licence of the demo without asking": "die Lizenz der Demo ohne Rückfrage annehmen",
+    "Accept this licence? (yes/no)": "Diese Lizenz annehmen? (ja/nein)",
     "keep intermediate files": "Zwischendateien behalten",
     "language of the messages": "Sprache der Meldungen",
 }
