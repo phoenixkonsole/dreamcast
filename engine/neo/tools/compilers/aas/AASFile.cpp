@@ -1092,6 +1092,13 @@ void idAASFileLocal::FinishAreas( void ) {
 	int i;
 
 	for ( i = 0; i < areas.Num(); i++ ) {
+#ifdef ID_DREAMCAST_PORT
+		if ( !areas[i].numFaces ) {		// outside of the map segment
+			areas[i].center.Zero();
+			areas[i].bounds.Clear();
+			continue;
+		}
+#endif
 		areas[i].center = AreaReachableGoal( i );
 		areas[i].bounds = AreaBounds( i );
 	}

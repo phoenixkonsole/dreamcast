@@ -335,8 +335,8 @@ public:
 	virtual void				PrintInfo( void ) const = 0;
 #ifdef ID_DREAMCAST_PORT
 								// another segment of the same map (AASFile_dc.cpp)
-	virtual void				DC_FreeReachabilities( void ) = 0;
-	virtual bool				DC_LoadReachabilities( const idStr &fileName, unsigned int mapFileCRC ) = 0;
+	virtual void				DC_LeaveSegment( void ) = 0;
+	virtual bool				DC_EnterSegment( const idStr &fileName, unsigned int mapFileCRC ) = 0;
 #endif
 
 protected:

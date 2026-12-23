@@ -204,7 +204,22 @@ void idAASLocal::SetupRoutingCache( void ) {
 	portalCacheIndexSize = file->GetNumAreas();
 	portalCacheIndex = (idRoutingCache **) Mem_ClearedAlloc( portalCacheIndexSize * sizeof( idRoutingCache * ) );
 
+#ifdef ID_DREAMCAST_PORT
+	// one per area of a cluster, or per area in this map segment (FindNearestGoal)
+	areaSlot = (unsigned short *) Mem_ClearedAlloc( file->GetNumAreas() * sizeof( unsigned short ) );
+	int numSlots = 1;
+	for ( i = 0; i < file->GetNumAreas(); i++ ) {
+		if ( file->GetArea( i ).numFaces ) {
+			areaSlot[i] = numSlots++;
+		}
+	}
+	for ( i = 0; i < file->GetNumClusters(); i++ ) {
+		numSlots = Max( numSlots, file->GetCluster( i ).numReachableAreas );
+	}
+	areaUpdate = (idRoutingUpdate *) Mem_ClearedAlloc( numSlots * sizeof( idRoutingUpdate ) );
+#else
 	areaUpdate = (idRoutingUpdate *) Mem_ClearedAlloc( file->GetNumAreas() * sizeof( idRoutingUpdate ) );
+#endif
 	portalUpdate = (idRoutingUpdate *) Mem_ClearedAlloc( (file->GetNumPortals()+1) * sizeof( idRoutingUpdate ) );
 
 	goalAreaTravelTimes = (unsigned short *) Mem_ClearedAlloc( file->GetNumAreas() * sizeof( unsigned short ) );
@@ -271,6 +286,10 @@ void idAASLocal::ShutdownRoutingCache( void ) {
 	portalCacheIndexSize = 0;
 	Mem_Free( areaUpdate );
 	areaUpdate = NULL;
+#ifdef ID_DREAMCAST_PORT
+	Mem_Free( areaSlot );
+	areaSlot = NULL;
+#endif
 	Mem_Free( portalUpdate );
 	portalUpdate = NULL;
 	Mem_Free( goalAreaTravelTimes );
@@ -1199,7 +1218,7 @@ bool idAASLocal::FindNearestGoal( aasGoal_t &goal, int areaNum, const idVec3 ori
 	targetDist = (target - origin).Length();
 
 	// initialize first update
-	curUpdate = &areaUpdate[areaNum];
+	curUpdate = &areaUpdate[DC_AREA_SLOT( areaNum )];
 	curUpdate->areaNum = areaNum;
 	curUpdate->tmpTravelTime = 0;
 	curUpdate->start = origin;
@@ -1296,7 +1315,7 @@ bool idAASLocal::FindNearestGoal( aasGoal_t &goal, int areaNum, const idVec3 ori
 			}
 
 			goalAreaTravelTimes[nextAreaNum] = t;
-			nextUpdate = &areaUpdate[nextAreaNum];
+			nextUpdate = &areaUpdate[DC_AREA_SLOT( nextAreaNum )];
 			nextUpdate->areaNum = nextAreaNum;
 			nextUpdate->tmpTravelTime = t;
 			nextUpdate->start = reach->end;

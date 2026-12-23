@@ -1,9 +1,10 @@
 """AI navigation files (.aas48, ...) of compiled Doom 3 maps.
 
 Parses the text format and writes the binary form the Dreamcast engine
-loads instead (<file>.dcb, see AASFile_dc.cpp). For map segments only the
-reachabilities inside the segment are kept: the areas stay (their numbers
-are used everywhere), but AI cannot route into segments that are not loaded.
+loads instead (<file>.dcb, see AASFile_dc.cpp). For map segments only what
+lies inside the segment is kept: all areas stay in the list (their numbers
+are used everywhere), but outside they have no faces, reachabilities and
+places in the tree. AI cannot route into segments that are not loaded.
 
 <file>.dcb layout, little endian, counts as u32:
   "DAS1" u32 version u32 crc, u32 length + settings block text ("{ ... }")
@@ -15,10 +16,6 @@ are used everywhere), but AI cannot route into segments that are not loaded.
     numPairs and u16-length strings key, value
   nodes: n, i32 x3 | portals: n, i32 x5 | portalIndex: n, i32
   clusters: n, i32 x4
-
-<file>.dcr: only the reachabilities, for the change to another segment while
-playing ("DCR1" u32 version u32 crc, u32 number of areas, per area u32 numReach
-and the reachabilities as above).
 """
 from __future__ import annotations
 
@@ -26,7 +23,7 @@ import re
 import struct
 from dataclasses import dataclass, field
 
-DAS_VERSION = 1
+DAS_VERSION = 2
 TFL_SPECIAL = 1 << 12
 
 _TOKEN = re.compile(rb'"([^"]*)"|([{}()])|([^\s{}()"]+)')
@@ -203,11 +200,104 @@ def area_centres(a: AASFile):
     return out
 
 
-def keep_reach(a: AASFile, keep_area) -> AASFile:
-    """A copy with only the reachabilities between areas keep_area[i] is true for."""
+def assign(a: AASFile, place) -> list[int]:
+    """The render area of each AAS area. place[i] is the one its centre lies
+    in, -1 for none: those get the one of the nearest connected area that has
+    one. -2: not connected to any place, such as the areas around the outside
+    of a map."""
+    from collections import deque
+    out = [int(p) if p >= 0 else -2 for p in place]
+    links: list[list[int]] = [[] for _ in out]
+    for i, rl in enumerate(a.reach):
+        for r in rl:
+            links[i].append(r.to_area)
+            links[r.to_area].append(i)
+    todo = deque(i for i, p in enumerate(out) if p >= 0)
+    while todo:
+        i = todo.popleft()
+        for k in links[i]:
+            if out[k] == -2:
+                out[k] = out[i]
+                todo.append(k)
+    return out
+
+
+def prune(a: AASFile, keep) -> AASFile:
+    """A copy with only what belongs to the areas keep[i] is true for. The
+    other areas stay in the list, empty; places in them count as solid."""
     import copy
+    keep = [bool(k) and i > 0 for i, k in enumerate(keep)]
     b = copy.copy(a)
-    b.reach = [[r for r in rl if keep_area[i] and keep_area[r.to_area]] for i, rl in enumerate(a.reach)]
+
+    # tree: children > 0 nodes, < 0 areas, 0 solid
+    new_nodes = [a.nodes[0] if a.nodes else (0, 0, 0)]
+
+    def child(c):
+        if c <= 0:
+            return c if c and keep[-c] else 0
+        plane, x, y = a.nodes[c]
+        at = len(new_nodes)
+        new_nodes.append(None)
+        kids = child(x), child(y)
+        if kids == (0, 0) and at > 1:
+            del new_nodes[at:]
+            return 0
+        new_nodes[at] = (plane, *kids)
+        return at
+
+    if len(a.nodes) > 1:
+        child(1)
+    b.nodes = new_nodes
+
+    class Pick:                                     # number 0 is never used
+        def __init__(self, src):
+            self.src, self.new, self.out = src, {0: 0}, list(src[:1])
+
+        def __call__(self, n):
+            k = abs(n)
+            if k not in self.new:
+                self.new[k] = len(self.out)
+                self.out.append(self.src[k])
+            return self.new[k] if n >= 0 else -self.new[k]
+
+    faces, edges, verts = Pick(a.faces), Pick(a.edges), Pick(a.vertices)
+    b.face_index = list(a.face_index[:1])
+    b.areas = []
+    for i, (flags, contents, first, num, cluster, cnum) in enumerate(a.areas):
+        if keep[i]:
+            b.areas.append((flags, contents, len(b.face_index), num, cluster, cnum))
+            b.face_index += [faces(n) for n in a.face_index[first:first + num]]
+        else:
+            b.areas.append((flags, contents, 0, 0, cluster, cnum))
+    b.edge_index = list(a.edge_index[:1])
+    out = []
+    for n, (plane, flags, a0, a1, first, num) in enumerate(faces.out):
+        out.append((plane, flags, a0, a1, len(b.edge_index), num))
+        b.edge_index += [edges(e) for e in a.edge_index[first:first + num]]
+    b.reach = [[Reach(r.travel_type, r.to_area, r.start, r.end, edges(r.edge), r.time, r.special)
+                for r in rl if keep[r.to_area]] if keep[i] else [] for i, rl in enumerate(a.reach)]
+    # edge 0 is unused, some files have garbage there
+    b.edges = [(0, 0)] * min(1, len(edges.out)) + [(verts(x), verts(y)) for x, y in edges.out[1:]]
+    b.vertices = verts.out
+
+    # planes come in pairs, the second one is the first turned round
+    pairs: dict[int, int] = {}
+
+    def plane(n):
+        return pairs.setdefault(n >> 1, len(pairs)) * 2 + (n & 1)
+
+    b.faces = [(plane(f[0]), *f[1:]) for f in out]
+    b.nodes = [(plane(n[0]), *n[1:]) for n in b.nodes]
+    b.planes = [p for k in pairs for p in a.planes[2 * k:2 * k + 2]]
+    return b
+
+
+def empty(a: AASFile) -> AASFile:
+    """No areas at all, for a type nobody uses in a map segment."""
+    import copy
+    b = copy.copy(prune(a, [False] * len(a.areas)))
+    b.areas, b.reach = a.areas[:1], [[]]
+    b.portals, b.portal_index, b.clusters = a.portals[:1], [], a.clusters[:1]
     return b
 
 
@@ -227,11 +317,6 @@ def _reach_bytes(rl) -> bytes:
             for k, v in r.special:
                 out.append(struct.pack("<H", len(k)) + k + struct.pack("<H", len(v)) + v)
     return b"".join(out)
-
-
-def write_dcr(a: AASFile) -> bytes:
-    return b"".join([b"DCR1", struct.pack("<III", DAS_VERSION, a.crc & 0xFFFFFFFF, len(a.areas))]
-                    + [_reach_bytes(rl) for rl in a.reach])
 
 
 def write_dcb(a: AASFile) -> bytes:
