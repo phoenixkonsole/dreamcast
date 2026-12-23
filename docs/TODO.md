@@ -317,6 +317,12 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🟠 Modifier-Volume-Schatten für Figuren der echten Karten
 - 🟢 Videotexturen (RoQ) im Level, derzeit stillgelegt
 
+- [x] Hände und Waffen des Spielers (`d3dc/viewmodels.py`): Texturen bis
+  512×512, Normal-Map und Glanz in die Farben gerechnet, Haut mit runden
+  Umrissen (Fäuste 724 → 1616 Dreiecke). Kosten: rund 0,1 MB Grafikspeicher
+  je Textur, unter 2 ms je Bild
+- 🟢 Dasselbe für Gesichter der Figuren
+
 ## Spiel
 
 - 🔴 Spiellogik mit 30 Hz, Gegner-KI, Waffen auf echten Karten

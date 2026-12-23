@@ -333,10 +333,14 @@ def _world_job(args):
 
 
 def _skin_job(args):
-    from d3dc import md5mesh, world
+    from d3dc import md5mesh, viewmodels, world
     gamedir, names, index = args
     vfs = GameVFS(gamedir)
-    return [(world.path_hash(n), world.skin_blob(md5mesh.parse_md5mesh(vfs.read(n)), index)) for n in names]
+    out = []
+    for n in names:
+        m = md5mesh.parse_md5mesh(vfs.read(n))
+        out.append((world.path_hash(n), world.skin_blob(viewmodels.smooth_skin(m) if viewmodels.is_view(n) else m, index)))
+    return out
 
 
 def cmd_render(a):

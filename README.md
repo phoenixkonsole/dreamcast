@@ -242,7 +242,8 @@ pro Karte `<karte>.dcw` mit der Geometrie aller Areas und dem gebackenen
 Licht, dazu `dcworld/` mit Figuren, Materialtabelle und allen Texturen in
 einer Datei. Ohne diese Dateien bleibt nach dem Laden das Menü stehen.
 `convert.py textures` wandelt auch Schriften und GUI-Bilder um und behält beim
-nächsten Lauf, was schon fertig ist. Noch nicht gezeichnet werden Himmel und
+nächsten Lauf, was schon fertig ist. Hände und Waffen des Spielers werden größer
+und bekommen das Relief ihrer Normal-Maps (`d3dc/viewmodels.py`). Noch nicht gezeichnet werden Himmel und
 Partikel, siehe
 [TODO](docs/TODO.md).
 

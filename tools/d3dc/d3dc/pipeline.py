@@ -6,8 +6,9 @@ import json
 import os
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 
-from . import images, pvr
+from . import images, pvr, viewmodels
 from .materials import ImageExpr, Material, parse_materials
 from .vfs import GameVFS
 
@@ -90,9 +91,13 @@ def _worker_init(gamedir: str):
 
 
 def _convert_one(args):
-    out, expr, kind, outdir, policy = args
+    out, expr, kind, outdir, policy, view = args
     try:
-        img = images.evaluate_with_precompressed(_worker_vfs, expr)
+        if view:
+            img = viewmodels.convert(_worker_vfs, expr, view)
+            policy = replace(policy, max_diffuse=max(policy.max_diffuse, viewmodels.SIZE))
+        else:
+            img = images.evaluate_with_precompressed(_worker_vfs, expr)
     except images.MissingImage as ex:
         return out, "missing", str(ex)
     try:
@@ -102,6 +107,8 @@ def _convert_one(args):
         return out, "failed", str(ex)
     info["kind"] = kind
     info["source"] = str(expr)
+    if view:
+        info["view"] = viewmodels.VERSION
     return out, "ok", info
 
 
@@ -152,14 +159,16 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
         old = old["textures"] if old.get("policy", manifest["policy"]) == manifest["policy"] else {}
     except (OSError, ValueError):
         old = {}
+    view = viewmodels.detail_jobs(vfs, mats)
     for out, (expr, kind) in list(jobs.items()):
         info = old.get(out)
         if info and info["kind"] == kind and info["source"] == str(expr) and \
+                info.get("view", 0) == (viewmodels.VERSION if str(expr) in view else 0) and \
                 os.path.exists(os.path.join(outdir, "textures", out)):
             manifest["textures"][out] = info
             totals[kind] += info["bytes"]
             del jobs[out]
-    work = [(out, expr, kind, outdir, policy)
+    work = [(out, expr, kind, outdir, policy, view.get(str(expr)))
             for out, (expr, kind) in sorted(jobs.items())][:limit]
     with ProcessPoolExecutor(max_workers=jobs_n or min(61, os.cpu_count() or 1),
                              initializer=_worker_init, initargs=(vfs.gamedir,)) as ex:
