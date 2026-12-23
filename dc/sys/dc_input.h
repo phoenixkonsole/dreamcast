@@ -1,0 +1,18 @@
+#pragma once
+
+// first controller; x and y -128..127, triggers 0..255, buttons CONT_*
+struct dcPad_t {
+	bool		connected;
+	unsigned	buttons;
+	int			x, y, left, right;
+};
+void DC_PadState( dcPad_t &pad );
+void DC_MenuState( dcPad_t &pad );		// the same plus keyboard and mouse as pad buttons
+bool DC_ToggleKeyboardMouse( bool toggle );
+int DC_MouseSpeed( bool next );
+void DC_BindController( void );
+
+extern bool dc_paused;		// Session.cpp: no game frames while the pause menu is open
+#ifdef DC_TDM
+void DC_TapObjectives( void );
+#endif

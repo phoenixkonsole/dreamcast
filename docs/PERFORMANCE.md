@@ -1,0 +1,726 @@
+# Performance der PowerVR-Vorschau
+
+Flycast 2.7, 16 MiB emulierter RAM, 640 × 480, Mesa llvmpipe, KOS und
+SH-4 GCC 15.2.0. Die Zeit kommt aus der emulierten KOS-Uhr. Die Werte
+beschreiben die Engine-Schleife in Flycast. Sie sagen weder aus, wie schnell
+der Host emuliert, noch wie viele Bilder echte Hardware ausgibt.
+
+## Clipping (Stand fa5a898)
+
+| Szene | Verfahren | Bilder | FPS | Ø Bild ms | P95 ms | Maximum ms | Ø Renderbefehle ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Menü | unverändert | 90 | 59,85 | 16,709 | 17,219 | 19,197 | 5,128 |
+| Halle | Referenz | 180 | 59,85 | 16,709 | 16,699 | 19,197 | 8,528 |
+| Halle | optimiert | 180 | 59,95 | 16,682 | 17,641 | 19,468 | 5,837 |
+| Frachtbucht | Referenz | 180 | 59,76 | 16,733 | 17,669 | 19,184 | 6,740 |
+| Frachtbucht | optimiert | 180 | 59,85 | 16,709 | 17,838 | 19,201 | 4,781 |
+
+Jeder Durchlauf überspringt 15 Aufwärmbilder und misst 90 Bilder an der
+Startposition. Die beiden Räume werden je zweimal mit umgekehrter Reihenfolge
+verglichen. P95 ist der höhere der beiden Einzelwerte. Die Bildzeit umfasst
+`common->Frame()` und die Menü- oder Raumdarstellung einschließlich Wartezeiten.
+Die letzte Spalte misst die Zeit nach `pvr_wait_ready()` bis zur Rückkehr aus
+der Darstellung, einschließlich möglicher Unterbrechungen. Sie erfasst keine
+asynchrone GPU-Laufzeit. Ladezeiten und Raumwechsel sind ausgeschlossen.
+
+Die neue Prüfung verwirft Dreiecke vollständig außerhalb einer gemeinsamen
+Sichtfeldebene und überspringt Ebenen, vor denen alle drei Eckpunkte liegen.
+Die Zeit für Renderbefehle sinkt um 31,6 % bzw. 29,1 %. Das schafft Zeit
+innerhalb eines Bildes. Die Bildrate bleibt um 60 FPS und die P95-Werte
+verbessern sich nicht. Für ein Aufwärmbild je Durchlauf stimmen die
+Prüfsummen des Vertexstroms überein (Halle 1a9e427f, Bucht 69cb468f).
+Bewegte Kameras, Gegner und vollständige Spielkarten sind nicht abgedeckt.
+
+## Gebündelte PowerVR-Übergabe
+
+Der Benchmark in 1bfdfdc nutzt in beiden Modi die optimierte Sichtfeldprüfung.
+`base` leert den Puffer nach jedem Vertex, `fast` nach 48 Vertices und am
+Raumende. Die 48 Einträge belegen 1.536 Byte auf dem Stack zuzüglich
+Zähler und Ausrichtung. Im normalen Spiel ist die Bündelung aktiv.
+
+| Szene | Modus | Bilder | FPS | Ø Bild ms | P95 ms | Maximum ms | Ø Renderbefehle ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Menü | unverändert | 90 | 59,85 | 16,709 | 17,125 | 19,197 | 5,119 |
+| Halle | base | 180 | 59,85 | 16,709 | 16,699 | 19,197 | 5,507 |
+| Halle | fast | 180 | 59,95 | 16,682 | 17,494 | 19,189 | 5,156 |
+| Frachtbucht | base | 180 | 59,76 | 16,733 | 17,429 | 19,185 | 4,516 |
+| Frachtbucht | fast | 180 | 59,85 | 16,709 | 16,943 | 19,200 | 4,214 |
+
+Bei 479 bzw. 360 Dreiecken sinkt die Zahl der Aufrufe von `pvr_prim` für
+Vertices von 1.437 auf 30 bzw. von 1.080 auf 23 pro Bild. Die gemessene
+Zeit für Renderbefehle sinkt im selben Build um 6,4 % bzw. 6,7 %.
+Das P95 steigt in der Halle und sinkt in der Frachtbucht. Die Prüfsummen
+der Aufwärmbilder entsprechen in beiden Modi den Werten aus dem Clipping-Test.
+
+## Gemeinsame Eckpunkte und Farbwerte
+
+Beide Modi bündeln die PowerVR-Übergabe. Im Modus `base` berechnet die CPU
+die Projektionsachse pro Dreieck und Bild, transformiert alle Eckpunkte
+einzeln und begrenzt die Farbkanäle mit `fminf`. Im Modus `fast` wird die
+Achse beim Laden bestimmt. Die Metadaten passen in das bisher ungenutzte
+Alpha-Byte der opaken Flächen. Das Dateiformat bleibt unverändert.
+
+Bei identischen Positionen und passender Projektion übernimmt das folgende
+Dreieck zwei bereits transformierte Eckpunkte samt Licht, UV-Koordinaten
+und Sichtfeldmasken. Das trifft in der Halle auf 312 von 624 Dreiecken zu,
+in der Bucht auf 242 von 484. So entfallen jeweils ein Drittel der
+Transformationen. Die Farbbegrenzung verwendet einen direkten Vergleich.
+
+Der temporäre Upload-Puffer für die 64 × 64 große RGB565-Textur schrumpft
+von 8.192 auf 512 Byte (vier Zeilen pro Aufruf). Die Textur belegt weiter
+8.192 Byte im Videospeicher. Die Messung schließt den Upload beim Laden aus.
+
+| Szene | Modus | Bilder | FPS | Ø Bild ms | P95 ms | Maximum ms | Ø Renderbefehle ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Menü | unverändert | 90 | 59,85 | 16,709 | 17,231 | 19,197 | 5,129 |
+| Halle | base | 180 | 59,85 | 16,709 | 17,374 | 19,197 | 5,445 |
+| Halle | fast | 180 | 59,95 | 16,681 | 16,698 | 19,198 | 3,529 |
+| Frachtbucht | base | 180 | 59,76 | 16,733 | 17,474 | 19,185 | 4,462 |
+| Frachtbucht | fast | 180 | 59,85 | 16,709 | 17,154 | 19,201 | 3,007 |
+
+Im selben Build sinkt die Zeit für Renderbefehle um 35,2 % bzw. 32,6 %.
+Ohne die vereinfachte Farbbegrenzung lag der Vorteil im separaten Test
+bei nur 1,0 % bzw. 1,5 %. Die maximale Bildzeit bleibt bei rund 19,2 ms.
+Die Vertex-Prüfsummen stimmen mit den früheren Messungen überein.
+
+## Compiler-Optimierung und Sichtfeld
+
+Für den Raumrenderer setzt der Standardbuild zusätzlich `-O3`. Alle
+anderen Module behalten `-Os`. Zum Vergleich mit der bisherigen
+Größenoptimierung kann man `make -C dc AREA_OPT=-Os flycast` verwenden.
+Bei einem Wechsel der Flags vorher `touch dc/sys/dc_area.cpp` ausführen,
+damit Make das Objekt neu baut.
+
+Die folgende Tabelle vergleicht den Modus `fast` aus getrennten Builds.
+Jeder Wert für Renderbefehle ist der Mittelwert aus 180 Bildern je Raum.
+P95 bezeichnet wieder den höheren der beiden Einzelwerte. Die Spalte
+`text` stammt von `sh-elf-size` für die gesamte ELF-Datei.
+
+| Build | text (Byte) | Halle ms | Bucht ms | P95 Halle ms | P95 Bucht ms |
+|---|---:|---:|---:|---:|---:|
+| 7cadc37 mit -Os | 3.746.656 | 3,529 | 3,007 | 16,698 | 17,154 |
+| Nur Raumrenderer mit -O3 | 3.752.048 | 2,850 | 2,513 | 16,698 | 17,250 |
+| -O3 und spätere Lichtberechnung (Versuch) | 3.751.792 | 2,895 | 2,535 | 16,697 | 17,331 |
+
+Die gewählte Variante mit `-O3` spart gegenüber 7cadc37 rund 19,2 % bzw.
+16,4 % der Zeit für Renderbefehle und benötigt 5.392 Byte mehr Code.
+Die Größen von `data` und `bss` bleiben gleich. Die Bildrate beträgt
+59,95 bzw. 59,85 FPS. Die Prüfsummen der Aufwärmbilder bleiben gleich.
+Beim Versuch wurden Beleuchtung und UV-Koordinaten erst nach der
+Sichtfeldprüfung berechnet. Dafür zeigte sich in keinem der beiden Räume
+ein zusätzlicher Vorteil, daher bleibt die bisherige Reihenfolge erhalten.
+
+## Wiederholen
+
+1. Beide Testräume gemäß README erzeugen und mit dem aktuellen Build und
+   den lokalen Demo-Daten ins Disc-Image aufnehmen. Zusätzlich eine leere
+   Datei `bench.flag` im Stammverzeichnis der Disc anlegen.
+2. Ohne Controller-Eingaben starten. Unter Linux kann das vorhandene Skript
+   die serielle Ausgabe speichern.
+   ```sh
+   FLYCAST=/pfad/zu/flycast scripts/test-flycast.sh --demo /pfad/test.gdi /tmp/bench.log
+   python3 scripts/benchmark.py /tmp/bench.log
+   ```
+3. Die Auswertung erwartet genau eine vollständige Messreihe. Für den
+   normalen Menüstart das Image ohne `bench.flag` erzeugen.
+
+## Wiederverwendung fertiger PowerVR-Eckpunkte
+
+Bei übereinstimmender Projektion, Position und RGB-Farbe kann ein
+Nachbardreieck zwei fertige Eckpunkte übernehmen. Das gilt nur, wenn beide
+Dreiecke vollständig im Sichtfeld liegen. Der zweite übernommene Eckpunkt
+verliert die Endmarkierung. Auch nach einer Übergabe bleiben die letzten drei
+Einträge im Puffer bis zur nächsten Überschreibung lesbar. Die Prüfsumme
+wird beim Übergeben des gesamten Puffers gebildet und umfasst beide Pfade.
+
+Vergleich des Modus `fast` mit dem vorherigen -O3-Build in Flycast,
+je 180 Messbilder pro Raum und Build.
+
+| Raum | Renderbefehle vorher ms | jetzt ms | Ersparnis | FPS jetzt | P95 jetzt ms |
+|---|---:|---:|---:|---:|---:|
+| Halle | 2,850 | 2,635 | 7,5 % | 59,95 | 16,699 |
+| Frachtbucht | 2,513 | 2,389 | 4,9 % | 59,75 | 16,698 |
+
+Die Bildrate steigt dabei nicht. Die Größe von `text` nimmt um 516 Byte
+zu, `data` und `bss` bleiben gleich. Die beiden Vertex-Prüfsummen bleiben
+1a9e427f und 69cb468f. Ein zusätzlicher Host-Vergleich mit e3085ce ergab
+für 600 Kameraansichten bytegleiche Ausgaben. Separate Tests mit 15, 16,
+17, 31, 32, 33 und 2.400 zusammenhängenden Dreiecken prüften den Übergang
+über die Puffergrenzen gegen die Einzelberechnung.
+
+## Beleuchtung und Farbumwandlung auf dem SH-4
+
+Selbstleuchtende Flächen verwenden direkt ihre konstanten UV- und
+Lichtwerte. Die RGB-Umwandlung nutzt vor der Multiplikation und nach
+der Begrenzung auf 255 vorzeichenbehaftete Ganzzahlen. Für das Packen
+der Farbkanäle wird wieder in einen vorzeichenlosen Wert umgewandelt.
+
+Vergleich des Modus `fast` in Flycast mit jeweils 180 Messbildern pro Raum.
+Alle Zeiten beziehen sich auf die Renderbefehle in Millisekunden.
+
+| Raum | fe53b51 | Lichtpuffer (Versuch) | Direkte Umwandlung und Leuchtflächen | Ersparnis gegenüber fe53b51 |
+|---|---:|---:|---:|---:|
+| Halle | 2,635 | 2,617 | 2,506 | 4,9 % |
+| Frachtbucht | 2,389 | 2,374 | 2,273 | 4,9 % |
+
+Der Versuch mit einem Lichtpuffer benötigte zusätzlich 3.936 bzw. 3.392
+Byte RAM. Die gewählte Variante kommt ohne diesen Puffer aus und reduziert
+`text` um 1.144 Byte. Die Vertex-Prüfsummen bleiben unverändert. Die
+Bildraten liegen bei 59,95 bzw. 59,85 FPS. Das P95 der gesamten Bildzeit
+bleibt in der Halle nahezu gleich (16,697 ms) und steigt in der Bucht
+von 16,698 auf 16,844 ms.
+
+## Sichtfeldprüfung für Dreiecksgruppen
+
+Beim Laden erhält jede Gruppe aus bis zu acht aufeinanderfolgenden
+Dreiecken einen achsenparallelen Begrenzungsquader. Nur wenn der ganze
+Quader außerhalb einer gemeinsamen Sichtfeldebene liegt, überspringt der
+Renderer die Gruppe. Die erste Fläche jeder Gruppe berechnet alle Eckpunkte
+selbst, damit sie keine Werte einer verworfenen Gruppe übernimmt. Die
+Reihenfolge der Dreiecke und das Dateiformat bleiben erhalten.
+
+Die 300 Quader belegen zusammen 7.200 Byte statischen RAM. Der Code wächst
+um 996 Byte. Das Limit von 2.400 Dreiecken pro Raum bleibt bestehen.
+Die Wirkung hängt davon ab, wie nah aufeinanderfolgende Flächen räumlich
+beieinanderliegen. Verdeckung durch Wände wird nicht geprüft.
+
+Vergleich mit 62b1352 im Modus `fast` am festen Startpunkt in Flycast.
+Je Raum und Build wurden 180 Bilder gemessen.
+
+| Raum | Vor Transformation verworfen | Renderbefehle vorher ms | jetzt ms | FPS jetzt | P95 Bild ms |
+|---|---:|---:|---:|---:|---:|
+| Halle | 96 von 624 | 2,506 | 2,437 | 59,95 | 16,699 |
+| Frachtbucht | 80 von 484 | 2,273 | 2,215 | 59,75 | 16,698 |
+
+Die Vertex-Prüfsummen bleiben 1a9e427f und 69cb468f. Ein separater
+Host-Vergleich mit je 200 wechselnden Kamerapositionen pro Raum und 200
+weiteren Ansichten eines synthetischen Testmodells lieferte bytegleiche
+Ausgaben. In den beiden Räumen entfielen dabei 60.736 von 124.800 bzw.
+42.900 von 96.800 Dreiecken vor der Transformation. Diese Anteile sind
+keine Zeitmessungen.
+
+Der Host-Test prüft die Sichtfeldgrenzen und 50.000 zufällige Quader.
+Für jeden abgewiesenen Quader müssen alle acht Ecken außerhalb derselben
+Ebene liegen.
+
+```sh
+c++ -std=c++11 -O3 dc/tests/visibility.cpp -o /tmp/dc-visibility
+/tmp/dc-visibility
+```
+
+## Bewegte Kamera mit Kollision in fünf Portalräumen
+
+Der eigenständige Viewer in Flycast durchläuft beide Wege des DCP2-Tests
+jeweils hin und zurück. Nach zehn Aufwärmbildern misst die KOS-Uhr 645
+Bildintervalle inklusive Kollision, Streaming und Wartezeiten. Die Messung
+beginnt nach dem Start des Viewers und umfasst alle zwölf Raumwechsel.
+
+| Bilder | Zeit gesamt | FPS | Mittel ms | P95 ms | Maximum ms |
+|---:|---:|---:|---:|---:|---:|
+| 645 | 10,837434 s | 59,52 | 16,802 | 18,834 | 52,644 |
+
+Die längste Bildzeit übersteigt drei Intervalle bei 60 Hz. Die Messung
+trennt die Ursachen dieser Verzögerung nicht auf. Die Werte gelten für
+die fünf selbst erstellten Räume im Emulator. Die früheren Messungen am
+festen Startpunkt im Hauptprogramm sind damit nicht direkt vergleichbar.
+Zum Wiederholen die [Viewer-Anleitung](../dc/viewer/README.md) verwenden.
+
+## Schwerkraft und Wiederverwendung geladener Räume
+
+Der Viewer zählt pro Bild, ob mindestens ein Raum geöffnet oder ein Block
+mit Dreiecken gelesen wurde. Diese Zählung umfasst keine separaten
+Laufwerkszeiten. Die ersten zehn Bilder einschließlich eines Teils der
+anfänglichen Ladevorgänge liegen außerhalb der Messung.
+
+| Rundgang (645 Bilder) | FPS | Mittel ms | P95 ms | Maximum ms | Bilder mit Raumzugriff |
+|---|---:|---:|---:|---:|---:|
+| Flach, bisheriger Code mit Messung | 59,52 | 16,802 | 18,834 | 52,644 | 37 |
+| Flach, neue Physik und Cache | 59,79 | 16,725 | 16,775 | 21,368 | 1 |
+| Mit Treppe und Sprung | 59,79 | 16,724 | 16,861 | 21,370 | 1 |
+
+Beim bisherigen Rundgang war Bild 330 mit Raumzugriff das langsamste.
+Das Maximum ohne Raumzugriff betrug 19,194 ms. Im neuen flachen Lauf
+betrug die längste Bildzeit mit Raumzugriff 19,601 ms. Der langsamste
+Frame lag bei Bild 631 ohne Raumzugriff. Alle drei Durchläufe absolvierten
+zwölf Raumwechsel. Auf der Treppenstrecke stieg die Augenposition um
+24 Einheiten, der Sprung erreichte 30,22 Einheiten und der Lauf endete
+wieder auf der Ausgangshöhe.
+
+Im fünf Räume umfassenden Test passten alle Räume in die sechs vorhandenen
+Plätze. Die Zahl der Dateiöffnungen für Raumgeometrie sank über den
+gesamten flachen Durchlauf von 15 auf 5. Maximal 64 KiB für unsichtbare
+Räume zählen zum bestehenden Geometriebudget. Bei größeren Karten und auf
+echter Hardware können die synchronen Lesezugriffe weiterhin länger dauern.
+
+## SH-4, VQ und Modifier-Volumes
+
+Die Testszene verwendet die native PVR-API. Die Kamera lädt einmal pro
+Bild die Rotationsmatrix in XMTRX. Die perspektivische Division bleibt
+hinter dem Clipping. Auf dem SH-4 führen FTRV und FIPR die Transformation
+und Gewichtung der Testfigur aus. Die PowerVR2 erhält fertige Eckpunkte.
+
+| Flycast, 645 Intervalle | FPS | Mittel ms | P95 ms | Maximum ms |
+|---|---:|---:|---:|---:|
+| Flache Strecke mit FTRV | 59,79 | 16,725 | 16,779 | 21,369 |
+| Treppe, Sprung, VQ, Testfigur und Schatten | 59,79 | 16,724 | 16,859 | 21,382 |
+
+Das Bildintervall umfasst die Wartezeit auf die PVR. Aus der nahezu
+gleichen Bildrate lässt sich kein isolierter FTRV-Geschwindigkeitsgewinn
+ableiten. Der VQ-Test belegt für ein Panel 3.072 statt 8.192 Byte VRAM
+(2.048 Byte Codebuch und 1.024 Indizes). Die Testdatei mit verkürztem
+Codebuch ist 1.408 Byte groß. Die Ersparnis gilt nur für die Textur.
+Die Modifier-Liste beansprucht zusätzlich Speicher für ihre Tile-Bins.
+
+Beim separaten Pixeltest mit feststehender Kamera und Pose wurden 4.636
+von 307.200 Pixeln durch das Modifier-Volumen verändert. Alle 4.636 wurden
+dunkler. Die [Viewer-Anleitung](../dc/viewer/README.md) beschreibt den Test.
+
+### Taktung des vollständigen Engine-Builds
+
+Die Dreamcast-Anpassungen setzen 60 Spielticks pro Sekunde voraus.
+Die Spielersteuerung und die Spieluhr behalten ihre bisherige Taktung.
+
+* Ungebundene einzelne `idMoveable`-Objekte mit `idPhysics_RigidBody`
+  sammeln die verstrichenen Millisekunden über zwei Ticks. Spieler,
+  Physikteams und Geschosse verwenden weiter die bisherige Simulation.
+* Automatisch geplante Aufrufe von `idThread::Event_Execute` werden im
+  aktiven Spiel auf gerade Ticks verschoben. Direkte Interpreteraufrufe
+  und manuell gesteuerte Threads bleiben synchron.
+* Die KI-Skriptentscheidung läuft regulär alle vier Ticks, oberhalb
+  von 1.024 Einheiten Entfernung alle zwölf Ticks. Treffer und Filmsequenzen
+  umgehen die Drosselung. Die Animationszustände dieser KI werden regulär
+  alle zwei Ticks bedient. Das ist keine Drosselung der gesamten KI.
+
+Diese Hooks wurden für SH-4 kompiliert. Der Host-Test prüft die Teilung
+und die Zeitsumme. Der Viewer besitzt keine vollständige idTech-Spielwelt,
+daher liefern seine Messwerte keine Aussage zur tatsächlichen Last oder
+Spiellogik von Physik, Skript-VM und KI in einer vollständigen Mission.
+
+Der vollständige Engine-Benchmark ohne `panel.dt` bestätigte die
+RGB565-Rückfallvariante mit 8.192 Byte und beide bisherigen Vertex-Prüfsummen.
+Im Modus `fast` lagen die Renderbefehle der Halle bei 2,473 ms, die der
+Bucht bei 2,224 ms. Der frühere Lauf d43d707 lag bei 2,414 bzw. 2,191 ms.
+Auch P95 stieg von 16,698 bzw. 16,783 auf 17,555 bzw. 17,526 ms.
+Die Builds unterscheiden sich in weiteren Punkten. Ein isolierter
+Geschwindigkeitsvorteil der neuen Matrixberechnung ist damit nicht belegt.
+
+### VQ-Panel mit Mipmaps im Viewer
+
+Die Tabelle zeigt die angeforderten VRAM-Bytes einschließlich des
+2.048-Byte-Codebuchs und der Ausrichtung auf 32 Byte. Für alle acht
+Varianten wurden Dateien aus KOS pvrtex mit dem Host-Lader geprüft.
+Der Upload verwendet einen festen 1.024-Byte-Puffer, vorher 3.072 Byte.
+
+| Kantenlänge | ohne Mipmaps | mit Mipmaps |
+|---:|---:|---:|
+| 64 | 3.072 | 3.424 |
+| 128 | 6.144 | 7.520 |
+| 256 | 18.432 | 23.904 |
+| 512 | 67.584 | 89.440 |
+
+Bei 256×256 mit Mipmaps benötigt RGB565 rechnerisch 174.762 Byte
+reine Texeldaten. Die VQ-Anforderung liegt rund 86,3 % darunter.
+Das Testmuster ist eine Vergrößerung des 64×64-Panels.
+
+Flycast meldete für 256×256 mit Mipmaps auf der automatischen Route
+mit Treppe, Sprung und Testziel über 645 Frames 59,79 FPS, P95
+16,862 ms und maximal 20,791 ms. Beim vorherigen 64×64-Panel ohne
+Mipmaps waren es 59,79 FPS, P95 16,859 ms und maximal 21,382 ms.
+Die Einzelmessungen zeigen keinen belastbaren Geschwindigkeitsgewinn.
+Sie erfassen weder die Startzeit noch die Leistung auf echter Hardware.
+
+Im separaten Flycast-Bildvergleich mit 128×128 und Mipmaps wurden
+7.520 Byte angefordert. Das Modifier Volume verdunkelte 4.639 Pixel.
+
+### Raumabhängiger Texturcache
+
+Die fünf Räume der verzweigten Teststrecke haben jetzt jeweils ein eigenes
+eingefärbtes 256×256-VQ-Panel mit Mipmaps. Der Cache belegte maximal
+95.616 von 98.304 Byte. Zusammen mit der separaten Ersatztextur von
+23.904 Byte ergibt das 119.520 Byte angeforderten Texturspeicher ohne
+Allocator-Overhead. Auf der Route bis zur Abschlussmeldung erfasste der
+Prüfer acht abgeschlossene Ladevorgänge und vier Verdrängungen.
+
+| Flycast, 645 Frames | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Gemeinsames Panel | 59,79 | 16,862 | 20,791 |
+| Fünf Raumtexturen plus gemeinsames Panel | 59,78 | 18,607 | 35,295 |
+
+Die 39 Bilder mit Lesezugriffen umfassen Geometrie und Texturen. Das
+langsamste Bild (380) fiel in diese Gruppe. Ohne Lesezugriffe lag das
+Maximum bei 20,642 ms. Die Begrenzung auf 4 KiB Upload pro Bild begrenzt
+die Dauer synchroner Dateizugriffe und der PVR-Wartezeit nicht. Die
+Messung gilt für den Viewer in Flycast mit Software-Rendering. Die
+Latenz eines echten GD-ROM-Laufwerks wurde nicht gemessen.
+
+### Asynchrones Laden und Vorhersage
+
+Ein KOS-Thread liest jeweils ein Raum-Panel und prüft das VQ-Format.
+Die Bewegung zum nächsten offenen Portal hat nach dem aktuellen Raum
+Vorrang. Der Renderer prüft nach dem Lesen erneut, ob die Textur noch
+gebraucht wird. Pro Bild lädt er bis zu 4 KiB in den VRAM. Die 96 KiB
+Cache-Budget bleiben unverändert. Im Hauptspeicher kommen 32 KiB
+Thread-Stack und ein temporäres Panel hinzu (23.904 Byte auf der
+Standardstrecke, bis zu 89.440 Byte bei 512×512 mit Mipmaps).
+
+Flycast, jeweils 645 Bilder auf derselben Route mit fünf 256×256-Panels
+und Mipmaps. Die beiden Zwischenvarianten dienen dem Vergleich.
+
+| Variante | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Synchron, bisheriger Stand | 59,78 | 18,607 | 35,295 |
+| Hintergrundthread mit Pausen nach 4 KiB | 59,79 | 17,326 | 35,303 |
+| Hintergrundthread mit 4 KiB Dateipuffer | 59,81 | 17,358 | 35,355 |
+| Hintergrundthread mit Standardpuffer, final | 59,82 | 17,154 | 32,596 |
+
+Der Wiederholungslauf mit Standardpuffer ergab dieselben Werte. Bis zum
+Ende der Route gab es sieben abgeschlossene Ladevorgänge und drei
+Verdrängungen. Das Maximum von 95.616 Byte blieb unverändert. Der
+Zähler `read_frames` erfasst jetzt auch Bilder mit ausstehendem
+Texturauftrag und ist daher mit den alten Lesezahlen nur bedingt
+vergleichbar. Bild 367 dauerte 32,596 ms. Geometriezugriffe und das
+Warten auf den PVR beim Freigeben bleiben synchron. Die Messung
+erlaubt keine Aussage zur tatsächlichen GD-ROM-Latenz.
+
+Im zweiten Test ersetzte ein 512×512-Panel ohne Mipmaps die Textur
+von Raum 4 (67.584 Byte). Bei allen sechs Vorhersagen war das Panel
+vor dem Betreten bereit, in der Reihenfolge 4, 1, 0, 4, 2, 0. Die
+elf Ladevorgänge und acht Verdrängungen ergaben 59,73 FPS, P95
+18,842 ms und maximal 37,083 ms. Der Spitzenbedarf des Raumcaches
+blieb bei 95.616 Byte. Die Befehle für beide Läufe stehen in
+`dc/viewer/README.md`.
+
+### Gemeinsamer Lesethread und verzögerte PVR-Freigabe
+
+Der vorhandene KOS-Thread lädt nun auch die Raumgeometrie nach dem
+Start. Er prüft das Mesh und berechnet die Begrenzungsboxen in einem
+der sechs Raumplätze. Der Renderer übernimmt die fertigen Daten ohne
+eine zweite Kopie. Der Texturleser verwendet einen ausgerichteten
+4-KiB-Dateipuffer auf demselben Stack.
+
+Im laufenden Cache wartet der Renderer beim Verdrängen nicht mehr
+explizit auf das Ende des vorherigen Renderdurchgangs. War eine Textur
+im letzten Bild gebunden, setzt der Renderer ihre Nutzung ein Bild aus
+und prüft den Bedarf erneut. Die reguläre Synchronisation am Szenenanfang
+und die Prüfung beim Schließen bleiben erhalten.
+
+Flycast, jeweils 645 Bilder. Die Standardroute verwendet fünf 256×256-
+Panels mit Mipmaps. Im Belastungstest ersetzt eine 512×512-Textur ohne
+Mipmaps das Panel von Raum 4.
+
+| Test | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard vor der Änderung | 59,82 | 17,154 | 32,596 |
+| Standard mit gemeinsamem Lesethread und verzögerter Freigabe | 59,79 | 17,832 | 22,807 |
+| Belastungstest vor der Änderung | 59,73 | 18,842 | 37,083 |
+| Belastungstest mit gemeinsamem Lesethread und verzögerter Freigabe | 59,79 | 18,690 | 23,214 |
+
+Die längste Bildzeit sank in diesen Läufen um rund 30 bzw. 37 Prozent.
+P95 stieg auf der Standardroute um 0,678 ms. Die Standardroute hatte
+sechs Texturladevorgänge, zwei Verdrängungen und eine verzögerte
+Freigabe. Unter Last waren es zehn, sieben und zwei. Alle sechs
+vorhergesagten Panels waren vor dem Betreten bereit. Der Spitzenbedarf
+des Raumtexturcaches blieb bei 95.616 Byte. Die Messung erfasst die
+Änderungen zusammen und gilt für den Viewer im Emulator.
+
+### Indizierte Raumgeometrie mit 16-Bit-Koordinaten
+
+Der optionale Export mit `--indexed` speichert die 964 Dreiecke der
+Teststrecke mit 580 raumweise eindeutigen Positionen. Auf dem Raster
+von 1/16 Einheit stimmen die zurückgerechneten Koordinaten und Farben
+dieser Strecke bytegenau mit DCA1 überein. Das gilt auch für die
+Reihenfolge der Eckpunkte. Bei anderen Karten kann die Rundung bis zu
+1/32 Einheit pro Achse betragen.
+
+| Fünf Räume | DCA1 | DCA2 | Ersparnis |
+|---|---:|---:|---:|
+| Raumdateien einschließlich Header | 38.600 B | 13.240 B | 65,7 % |
+| Geometrie im RAM | 38.560 B | 13.120 B | 66,0 % |
+| Geometrie mit Begrenzungsboxen | 41.512 B | 16.072 B | 61,3 % |
+
+Die fünf im Viewer protokollierten Allokationen einschließlich Boxen
+betrugen 3.684, 2.704, 2.316, 3.772 und 3.596 Byte. Die Zahlen schließen
+Allocator-Overhead und Stack aus. Die statische Größe des Viewer-ELF
+(text + data + bss) stieg von 448.084 auf 452.324 Byte. Das ergibt bei
+fünf geladenen Räumen rechnerisch 21.200 Byte Ersparnis nach Abzug
+des zusätzlichen Codes und der statischen Daten. Beim Vorbereiten
+der Geometrie belegt eine Gruppe von acht Dreiecken temporär 320 Byte.
+
+| Flycast, 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard DCA1 | 59,79 | 17,832 | 22,807 |
+| Standard DCA2 | 59,81 | 18,479 | 21,091 |
+| Belastungstest DCA1 | 59,79 | 18,690 | 23,214 |
+| Belastungstest DCA2 | 59,81 | 18,694 | 23,272 |
+
+Beide Läufe bestätigten die Raumfolge, Türereignisse, Treppenhöhe
+(24,00), Sprunghöhe (30,22) und Landung (0,00). Im Belastungstest
+waren alle sechs vorhergesagten Panels rechtzeitig verfügbar. Aus den
+Einzelmessungen ergibt sich kein allgemeiner Geschwindigkeitsgewinn.
+
+### Cache für transformierte DCA2-Eckpunkte
+
+Der Renderer verwendet 64 Einträge à 32 Byte für Weltposition,
+Kameraposition, Lichtwert und Schlüssel. Der Cache gilt jeweils für
+einen Raum und eine Ansicht. Bei einer Kollision berechnet der SH-4
+den verdrängten Eckpunkt bei Bedarf erneut. Die statische BSS-Größe
+steigt einschließlich Zähler und Ausrichtung um 2.080 Byte. Die
+Codegröße des Viewers steigt um 2.716 Byte.
+
+Der separate SH-4-Test verglich in Flycast 32 Ansichten jedes der fünf
+Räume. Beide Pfade nutzten die bisherige Wiederverwendung benachbarter
+Dreiecke. Alle 691.200 erfassten Vertex-Bytes stimmten überein.
+
+| 160 Ansichten insgesamt | Ohne Cache | Mit Cache |
+|---|---:|---:|
+| Kameratransformationen | 35.652 | 13.886 |
+| Geometrieberechnung einschließlich Kopie in RAM | 73,623 ms | 70,055 ms |
+
+Die Zahl der Transformationen sank um 61,1 %, die gemessene Zeit um
+4,8 %. Der Vergleich erfasst weder die Übergabe an den Tile Accelerator
+noch die Wartezeit auf die Bildausgabe. Der Testcode und seine beiden
+Vergleichspuffer sind nur im separaten Prüfprogramm enthalten.
+
+| Flycast, 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard vorher | 59,81 | 18,479 | 21,091 |
+| Standard mit Cache | 59,81 | 18,477 | 21,128 |
+| Belastungstest vorher | 59,81 | 18,694 | 23,272 |
+| Belastungstest mit Cache | 59,81 | 18,696 | 23,271 |
+
+Die Bildzeiten auf beiden Strecken blieben praktisch gleich. Die
+Messungen gelten für die synthetischen Testdaten im Emulator.
+
+### Triangle Strips für die PowerVR
+
+Zwei passende Dreiecke ABC und ACD benötigen als Strip B, C, A, D vier
+statt sechs Vertices. Der Renderer verbindet nur Flächen mit passender
+Projektion und Farbe. Beim Clipping fasst er jeweils zwei Dreiecke des
+entstehenden Fächers zusammen. Der Puffer bleibt bei 48 Vertices, die
+Codegröße des Viewers steigt um 6.092 Byte.
+
+Der SH-4-Prüflauf verglich 160 Ansichten der fünf indizierten Räume.
+Nach Auflösen der Strips stimmten alle 7.200 Dreiecke einschließlich
+Reihenfolge, Orientierung, Texturkoordinaten und Farben überein. Der
+Test akzeptiert zyklisch gedrehte Eckpunkte mit identischer Orientierung.
+Zusätzlich prüft er 20 Kombinationen aus Clipping, Farbwechsel und
+verbleibendem Dreiecksbudget.
+
+| Messwert über 160 Ansichten | Einzelne Dreiecke | Strips |
+|---|---:|---:|
+| Vertices | 21.600 | 16.346 |
+| Vertex-Daten ohne Polygon-Header | 691.200 B | 523.072 B |
+| Geometrieberechnung mit Kopie in RAM | 75,636 ms | 69,997 ms |
+
+2.627 Paare sparen 168.128 Byte (24,3 %). Der separate Prüflauf
+verwendet für beide Varianten den Vertex-Cache und erfasst die Daten
+vor der TA-Übergabe. Die Zeit enthält keine GPU-Messung.
+
+| Flycast, 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard vorher | 59,81 | 18,477 | 21,128 |
+| Standard mit Strips | 59,81 | 18,478 | 21,044 |
+| Belastungstest vorher | 59,81 | 18,696 | 23,271 |
+| Belastungstest mit Strips | 59,81 | 18,699 | 23,272 |
+
+Auf den beiden Teststrecken blieben die Bildzeiten praktisch gleich.
+
+Der statische Flycast-Bildvergleich mit gemeinsamem 128×128-VQ-Panel,
+Mipmaps und aktivierter Framebuffer-Emulation ergab bei zwei identischen
+Listen null Unterschiede. Beim Wechsel zu Strips änderten sich 8 von
+307.200 Pixeln um höchstens eine RGB565-Stufe je Farbkanal. Mit
+Modifier-Schatten wurden danach 4.636 Pixel dunkler. Die Übereinstimmung
+der Vertex-Attribute garantiert also keine pixelgleiche Rasterisierung.
+
+### Offline-Reihenfolge für längere Strips und den Vertex-Cache
+
+Der Konverter ordnet mit `--strips` die Dreiecke innerhalb der bestehenden
+Achtergruppen um. Er erhält die Orientierung, Farbe und Gruppenzugehörigkeit.
+Die fünf DCA2-Dateien bleiben zusammen 13.240 Byte groß. Der Renderer
+kann einen Strip bis zur Gruppengrenze auf acht Dreiecke verlängern.
+
+| SH-4-Prüflauf, 160 Ansichten | Bisherige Paare | Neue Reihenfolge |
+|---|---:|---:|
+| Vertices | 16.346 | 16.132 |
+| Vertex-Daten ohne Polygon-Header | 523.072 B | 516.224 B |
+| Kameratransformationen mit Cache | 13.886 | 13.513 |
+| Geometrieberechnung mit Kopie in RAM | 69,997 ms | 69,425 ms |
+
+Die 7.200 Dreiecke ergaben 2.185 Paare und 156 längere Strips mit
+bis zu sieben Dreiecken sowie einzelne Dreiecke. Gegenüber dem bisherigen
+Paarverfahren sank die Datenmenge um 1,3 %. Gegenüber der Einzelübertragung
+mit 691.200 Byte beträgt die Ersparnis 25,3 %. Die Nummerierung nach erster
+Verwendung allein ergab nach der Umordnung 13.924 Transformationen. Die
+Verteilung auf 64 Cache-Plätze senkte diesen Wert auf 13.513, rund 2,7 %
+unter dem Stand vor der Umordnung. Die Zeiten sind Einzelmessungen.
+
+| Flycast, 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard mit Paaren | 59,81 | 18,478 | 21,044 |
+| Standard mit neuer Reihenfolge | 59,81 | 18,474 | 20,998 |
+| Belastungstest mit Paaren | 59,81 | 18,699 | 23,272 |
+| Belastungstest mit neuer Reihenfolge | 59,81 | 18,700 | 23,277 |
+
+Die Bildrate blieb gleich. Der Dreiecksvergleich prüfte die neue
+Reihenfolge mit und ohne Strips. Beim statischen RGB565-Vergleich
+unterschieden sich acht von 307.200 Pixeln um höchstens eine Stufe
+pro Farbkanal. Der Modifier-Schatten verdunkelte 4.636 Pixel.
+
+## Vorberechnetes Licht und Raumsichtbarkeit
+
+Im Treppentest mit fünf Räumen belegen die Lichtwerte für 580 Vertices
+zusätzlich 1.160 Byte. Die Geometrie inklusive Begrenzungsboxen belegt
+damit 17.232 Byte. Die Sichtbarkeitstabelle benötigt weitere 32 Byte.
+Der Renderer spart pro beleuchtetem Vertex die Distanzberechnung und
+Division für das statische Licht. Das Kameralicht bleibt dynamisch.
+
+| Flycast mit DCA3 und DCP3, je 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard | 59,79 | 18,461 | 22,836 |
+| Belastungstest | 59,79 | 18,695 | 23,294 |
+
+Gegenüber 59,81 FPS im vorherigen Test ist kein Bildratengewinn
+nachweisbar. Die kurze Verzweigung bietet kaum zusätzliche Gelegenheiten
+zum Aussortieren von Räumen. Im Test mit 160 Blickwinkeln waren alle
+691.200 Ausgabebytes mit und ohne Vertex-Cache identisch. Der Strip-Pfad
+benötigte 516.224 Byte. Die Messwerte stammen aus dem Emulator.
+
+## Optionale Textur-LOD für Portalräume
+
+Die Testszene verwendet 256er-VQ-Texturen und 128er-Fernvarianten mit
+Mipmaps. Im Belastungstest hat Raum 4 eine 512er-Nahtextur ohne Mipmaps.
+Die Werte betreffen den Cache für die Raumtexturen ohne das gemeinsame
+Panel. Jeder Flycast-Lauf umfasst 645 Bilder.
+
+| Variante | FPS | P95 (ms) | Maximum (ms) | Ladevorgänge | VRAM-Spitze (Byte) |
+|---|---:|---:|---:|---:|---:|
+| Standard | 59,79 | 18,461 | 22,836 | 7 | 95.616 |
+| Standard mit LOD | 59,79 | 18,887 | 22,997 | 15 | 95.616 |
+| Belastungstest | 59,79 | 18,695 | 23,294 | 11 | 95.616 |
+| Belastungstest mit LOD | 59,79 | 19,261 | 25,828 | 17 | 91.488 |
+
+Eine Ferntextur benötigt inklusive VQ-Codebuch 7.520 Byte gegenüber
+23.904 Byte für eine 256er-Textur. Am Start passen drei Nah- und zwei
+Ferntexturen gleichzeitig in 86.752 Byte. Der Wechsel zwischen den
+Stufen erhöht die Zahl der Ladevorgänge auf dieser kurzen Strecke.
+Die P95-Zeiten stiegen in beiden Läufen. Die Funktion bleibt optional.
+
+## Geometrisches LOD für rechteckige Flächen
+
+Die fünf Testräume enthalten zusammen 964 Dreiecke in der Nahansicht
+und 474 in der Fernansicht. Die zusätzlichen Indexlisten und
+Begrenzungsboxen erhöhen den Speicherbedarf von 17.232 auf 23.436 Byte.
+Positionen und vorberechnete Lichtwerte werden gemeinsam genutzt.
+
+| SH-4-Test in Flycast, 80 Fernansichten | Voll | Reduziert |
+|---|---:|---:|
+| Eingereichte Dreiecke | 15.424 | 7.584 |
+| Vertex-Transformationen | 9.312 | 4.880 |
+| Zeichenroutine inklusive RAM-Kopie, gesamt (µs) | 61.734 | 31.777 |
+
+Der Test zeichnet dieselben Ansichten abwechselnd in beiden Stufen.
+Er misst die Zeichenroutine ohne Portalbegrenzung, TA und Bildausgabe.
+Die Werte lassen sich daher nicht auf einen kompletten Frame übertragen.
+
+| Strecke mit Textur- und Geometrie-LOD, je 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard | 59,81 | 18,904 | 22,964 |
+| Belastungstest | 59,81 | 19,204 | 25,824 |
+
+Beide Fahrten aktivierten die Ferngeometrie der Räume 3 und 4. Gegenüber
+59,79 FPS bei reinem Textur-LOD blieb die Bildrate praktisch gleich.
+
+## Animationsraten und schräge Deckenleuchten
+
+Der SH-4-Schattentest misst für das animierte Kalibrierungsziel je eine
+simulierte Sekunde bei drei festen Kamerapositionen. Die Dreieckszahl
+beschreibt die letzte Pose vor dem Clipping.
+
+| Kamera-X | Posen pro Sekunde | Dreiecke |
+|---:|---:|---:|
+| 0 | 30 | 60 |
+| −28 | 15 | 38 |
+| −56 | 10 | 38 |
+
+Der Schuss in Tick 181 traf die Brust. Im Bildpuffertest verdunkelte der
+Modifier 4.636 Pixel. Der Test verwendet die bisherige Treppenszene.
+
+Für die folgenden Messungen erweitert `--facets` die fünf Räume um zehn
+schräge sechseckige Leuchten. Die Leuchten allein benötigen in der Ferne
+40 statt 60 Dreiecke. Die gesamte Raumgeometrie mit beiden LOD-Verfahren
+umfasst 1.024 Dreiecke in der Nähe und 514 in der Ferne.
+
+| 80 isolierte Fernansichten in Flycast | Voll | Reduziert |
+|---|---:|---:|
+| Eingereichte Dreiecke | 16.384 | 8.224 |
+| Vertex-Transformationen | 10.496 | 5.936 |
+| Zeichenroutine inklusive RAM-Kopie, gesamt (µs) | 65.544 | 34.668 |
+
+| Strecke mit Leuchten, je 645 Bilder | FPS | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Standard | 59,81 | 18,913 | 22,975 |
+| Belastungstest | 59,81 | 19,222 | 25,837 |
+
+Die Fernansichten messen die Raumgeometrie ohne das animierte Ziel.
+Die vollständigen Strecken enthalten das Ziel und beide LOD-Verfahren.
+Die Messungen isolieren keinen FPS-Gewinn durch die Animationsrate.
+
+## Neun animierte Figuren in Flycast
+
+`make -C dc crowdprobe` baut den separaten Test. Aufbau und Start stehen
+in `dc/viewer/README.md`. Die neun Figuren belegen mit ihren unabhängigen
+Posen, Trefferboxen und Zeichenpuffern insgesamt 29.016 Byte. Die Kamera
+bleibt fest. Jede Variante umfasst 60 Aufwärmbilder und 240 Messbilder.
+Für zwei nahe, drei mittlere und vier entfernte Figuren gelten dieselben
+Regeln zur Entfernung rückseitiger Dreiecke.
+
+| Verfahren | Posen gesamt | Max. Posen pro Bild | Animation Ø (µs) | P95 (µs) | Maximum (µs) |
+|---|---:|---:|---:|---:|---:|
+| Fest 30 Hz | 1.080 | 9 | 438,3 | 856 | 3.356 |
+| 30/15/10 Hz synchron | 580 | 9 | 236,8 | 851 | 859 |
+| 30/15/10 Hz zeitversetzt | 580 | 3 | 237,8 | 302 | 306 |
+
+Die Animationszeit umfasst die Auswahl der fälligen Figuren, die
+Posenberechnung und den Neuaufbau ihrer Dreiecke. Die zeitversetzte
+Variante verteilt dieselben 580 Aktualisierungen wie die synchrone.
+Dadurch sinkt das 95. Perzentil der Animationszeit um 64,5 Prozent.
+Das Maximum des festen Laufs ist ein einzelner Spitzenwert.
+
+Alle drei Varianten erreichten 59,80 FPS. Die P95-Zeit des gesamten
+Bildes inklusive PVR-Wartezeit lag zwischen 16,684 und 16,685 ms.
+Der Test enthält weder KI noch Schatten, Kämpfe oder Raumwechsel.
+Er misst die Arbeit an den zweiknochigen Testfiguren im Emulator.
+
+## Belastungstest mit 16, 32 und 64 Figuren
+
+Die größere Halle hält drei nahe und fünf mittlere Figuren an festen
+Positionen. Die übrigen 8, 24 oder 56 Figuren stehen in den hinteren
+Reihen. Jede Variante umfasst 60 Aufwärmbilder und 240 Messbilder.
+Das Programm prüft für jede Figur, ob alle nach der Rückseitenprüfung
+verbliebenen Dreiecke eingereicht wurden. Figuren können sich gegenseitig
+verdecken. Die Messung schließt KI, Schatten und Raumwechsel aus.
+
+| Figuren | Verfahren | Posen pro Bild max. | Animation Ø (ms) | P95 (ms) | Maximum (ms) |
+|---:|---|---:|---:|---:|---:|
+| 16 | Fest 30 Hz | 16 | 0,753 | 1,502 | 1,506 |
+| 16 | Adaptiv | 16 | 0,394 | 1,502 | 1,506 |
+| 16 | Adaptiv zeitversetzt | 5 | 0,407 | 0,482 | 2,885 |
+| 32 | Fest 30 Hz | 32 | 1,491 | 2,974 | 2,975 |
+| 32 | Adaptiv | 32 | 0,644 | 2,971 | 2,975 |
+| 32 | Adaptiv zeitversetzt | 7 | 0,647 | 0,671 | 0,673 |
+| 64 | Fest 30 Hz | 64 | 2,973 | 5,925 | 5,925 |
+| 64 | Adaptiv | 64 | 1,146 | 5,923 | 5,925 |
+| 64 | Adaptiv zeitversetzt | 13 | 1,149 | 1,242 | 1,246 |
+
+Bei 64 Figuren sank die Anzahl der Posenberechnungen von 7.680 auf
+2.900 pro Messlauf. Der Zeitversatz senkte das 95. Perzentil der
+Animationszeit gegenüber der synchronen adaptiven Variante um 79 Prozent.
+Bei 16 Figuren fiel ein einzelner hoher Messwert von 2,885 ms auf.
+
+Alle neun Läufe erreichten in Flycast 59,80 FPS. Das 95. Perzentil für
+das gesamte Bild lag bei 16,684 bis 16,685 ms. Einschließlich der Halle
+wurden maximal 953, 1.481 und 2.545 Dreiecke pro Bild eingereicht.
+Das Limit von 3.600 wurde nie erreicht. Der Test reserviert in allen
+Stufen 206.336 Byte für 64 Figuren. Die Leistungsgrenze liegt für diese
+Szene außerhalb der getesteten Stufen. Die Werte erlauben keine Aussage
+über die maximale Zahl aktiver Gegner auf einer echten Dreamcast.

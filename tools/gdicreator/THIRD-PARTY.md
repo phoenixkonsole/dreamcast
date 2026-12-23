@@ -1,0 +1,39 @@
+# Third-party software
+
+- **Doom 3 GPL Source Code**, id Software, and **dhewm3**, Daniel Gibson and
+  others: GPL v3 with additional terms. `1ST_READ.BIN`, `doomscript.wasm`.
+  Source code: this repository.
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`.
+- **pvrtex**, TapamN, with parts of **FFmpeg** (LGPL 2.1 or later) and the
+  **stb** libraries by Sean Barrett: `pvrtex.wasm`. Source code: KallistiOS,
+  `utils/pvrtex`; build with `make -C dc wasm`.
+- **stb_vorbis** by Sean Barrett (public domain or MIT): `adpcm.wasm`. Source
+  code: this repository, `tools/gdicreator/wasm/adpcm.cpp`.
+- **IP.BIN**: free boot block by Jacob Alberty (LiENUS), made with `makeip`
+  from KallistiOS (BSD 2-Clause).
+- **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
+  model for the layout of the CDI file (`creator/image.py`).
+- **scramble**, Marcus Comstedt: method in `creator/image.py`.
+- **certifi**: Mozilla's list of certificate authorities, MPL 2.0.
+- **Python**, **NumPy**, **Pillow**, **wasmtime**, **Tcl/Tk** under their
+  respective free licenses.
+
+## Enthaltene Software anderer
+
+- **Doom 3 GPL Source Code**, id Software, und **dhewm3**, Daniel Gibson und
+  andere: GPL v3 mit Zusatzbedingungen. `1ST_READ.BIN`, `doomscript.wasm`.
+  Quelltext: dieses Repository.
+- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`.
+- **pvrtex**, TapamN, mit Teilen von **FFmpeg** (LGPL 2.1 oder neuer) und den
+  **stb**-Bibliotheken von Sean Barrett: `pvrtex.wasm`. Quelltext: KallistiOS,
+  `utils/pvrtex`; Bau mit `make -C dc wasm`.
+- **stb_vorbis** von Sean Barrett (Public Domain oder MIT): `adpcm.wasm`.
+  Quelltext: dieses Repository, `tools/gdicreator/wasm/adpcm.cpp`.
+- **IP.BIN**: freier Bootblock von Jacob Alberty (LiENUS), erzeugt mit `makeip`
+  aus KallistiOS (BSD 2-Clause).
+- **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
+  Vorlage für den Aufbau der CDI-Datei (`creator/image.py`).
+- **scramble**, Marcus Comstedt: Verfahren in `creator/image.py`.
+- **certifi**: Mozillas Liste der Zertifizierungsstellen, MPL 2.0.
+- **Python**, **NumPy**, **Pillow**, **wasmtime**, **Tcl/Tk** unter ihren
+  jeweiligen freien Lizenzen.

@@ -1,0 +1,668 @@
+"""World geometry for the PowerVR renderer (dc/sys/dc_world.cpp).
+
+For every map one .dcw file with the surfaces of all portal areas and brush
+models of the .proc, split into chunks of at most MAX_VERTS vertices, as
+triangle strips with the static light of the map baked into the vertex
+colours. The engine copies the blob of an area or model into video memory
+and reads it from there, so it takes no main memory.
+
+    char  "DCW1"
+    int32 number of blobs
+    blob table, sorted by hash:
+        uint32 hash of the model name (path_hash), uint32 offset, uint32 size
+
+    blob: int32 number of chunks, 28 bytes 0, then per chunk 32 bytes
+        float  origin[3]
+        int16  extent[3]     in 1/8 units, the minimum is the origin
+        uint16 material      index in materials.dct
+        uint16 numVerts, uint16 stripBytes
+        uint32 data          offset in the blob: vertices, then strips
+        uint32 numTris
+    vertex: int16 xyz in 1/8 units, int16 0, int16 st in 1/1024, uint32 0x00RRGGBB
+    strips: uint8 number of vertices, then their indices
+
+materials.dct and textures.dcp hold the materials of all maps, see
+write_materials().
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import struct
+from collections import defaultdict
+
+import numpy as np
+
+from . import entitydefs, images, pipeline
+from .lexer import TokenStream, tokenize
+from .materials import parse_image_expr
+
+MAX_VERTS = 120
+MAX_EXTENT = 3800.0     # units, int16 / 8 minus a margin
+PART = 96 * 1024                # bytes of merged decoration in one piece
+MAX_EDGE = 128.0        # longer edges are split for the light
+AMBIENT = 0.05
+LIGHT_SCALE = 2.0       # r_lightScale
+GAMMA = 1.25            # brighter midtones, TV sets show dark scenes darker than monitors
+
+OPAQUE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS = range(7)
+FULLBRIGHT, TWOSIDED = 1, 2
+BLENDS = {"add": ADD, "gl_one,gl_one": ADD, "gl_src_alpha,gl_one": ADD,
+          "blend": BLEND, "gl_src_alpha,gl_one_minus_src_alpha": BLEND,
+          "gl_zero,gl_one_minus_src_color": DARKEN,
+          "filter": FILTER, "modulate": FILTER, "gl_dst_color,gl_zero": FILTER, "gl_zero,gl_src_color": FILTER,
+          "gl_one,gl_zero": OPAQUE, "opaque": OPAQUE}
+
+
+def path_hash(name: str) -> int:
+    h = 0x811C9DC5
+    for c in name.lower().encode("latin-1", "replace"):
+        h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+# ----------------------------------------------------------------- materials
+
+def draw_passes(mat, textures: dict):
+    """(texture, mode, flags) of the base pass and of a glow pass, or None"""
+    two = TWOSIDED if "twosided" in mat.flags else 0
+    base = glow = None
+    for st in mat.stages:
+        if st.image is None or st.blend in ("bumpmap", "specularmap"):
+            continue
+        name = pipeline._out_name(st.image)
+        info = textures.get(name)
+        if info is None:
+            continue
+        if st.mask_color:
+            # Glass: the alpha mask of a reflection the PowerVR cannot compute,
+            # drawn as a faint shine instead.
+            if base is None and "translucent" in mat.flags:
+                base = (name, GLASS, two | FULLBRIGHT)
+            continue
+        if st.blend == "diffusemap":
+            if base is None or base[2] & FULLBRIGHT:
+                if base is not None and base[1] == ADD:
+                    glow = glow or base
+                mode = OPAQUE
+                if st.alpha_test:
+                    mode = PUNCH
+                elif info["format"] != "RGB565" and "translucent" in mat.flags | {
+                        "translucent" if "decal_macro" in mat.flags else ""}:
+                    mode = BLEND
+                base = (name, mode, two)
+            continue
+        mode = BLENDS.get(st.blend)
+        if mode is None:
+            continue
+        if mode == OPAQUE and st.alpha_test:
+            mode = PUNCH
+        entry = (name, mode, two | FULLBRIGHT)
+        if base is None:
+            base = entry
+        elif glow is None and mode == ADD:
+            glow = entry
+    return base, glow
+
+
+def image_hash(name: str) -> int:
+    """Independent of the spelling of image programs: no blanks, no .tga"""
+    return path_hash(name.lower().replace(".tga", "").replace(" ", "").replace("\t", ""))
+
+
+def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[dict, int]:
+    """textures.dcp: all .dt files used, each on a 32 byte boundary.
+    images.dct: "DCI1", count, then sorted by hash the uint32 hash of each
+    image name (see image_hash) and its uint32 offset, for the GUIs, whose
+    materials the engine evaluates itself.
+    materials.dct: "DCM1", count, then sorted by hash 16 bytes each:
+    uint32 hash, uint32 offset and uint32 glow offset (0: none) in
+    textures.dcp, uint8 mode, flags, glow mode, glow flags.
+    Returns the index of each material name."""
+    os.makedirs(out, exist_ok=True)
+    offsets: dict[str, int] = {}
+    entries = []
+    with open(os.path.join(out, "textures.dcp"), "wb") as f:
+        f.write(b"DCT1" + bytes(28))
+
+        def place(p):
+            if p is None:
+                return 0
+            if p[0] not in offsets:
+                with open(os.path.join(texdir, p[0]), "rb") as t:
+                    data = t.read()
+                offsets[p[0]] = f.tell()
+                f.write(data + bytes(-len(data) % 32))
+            return offsets[p[0]]
+
+        for name, mat in mats.items():
+            base, glow = draw_passes(mat, textures)
+            if base is None:
+                continue
+            entries.append((path_hash(name), name, place(base), place(glow), base[1], base[2],
+                            glow[1] if glow else 0, glow[2] if glow else 0))
+        images = sorted((image_hash(i["source"]), place((n,))) for n, i in textures.items()
+                        if i["kind"] in ("gui", "font", "diffuse"))
+        size = f.tell()
+    if len({i[0] for i in images}) != len(images):
+        raise ValueError("two images with the same hash")
+    with open(os.path.join(out, "images.dct"), "wb") as f:
+        f.write(b"DCI1" + struct.pack("<I", len(images)))
+        for i in images:
+            f.write(struct.pack("<II", *i))
+    entries.sort()
+    if len({e[0] for e in entries}) != len(entries):
+        raise ValueError("two materials with the same hash")
+    with open(os.path.join(out, "materials.dct"), "wb") as f:
+        f.write(b"DCM1" + struct.pack("<I", len(entries)))
+        for e in entries:
+            f.write(struct.pack("<III4B", e[0], *e[2:]))
+    return {e[1]: i for i, e in enumerate(entries)}, size
+
+
+# -------------------------------------------------------------------- lights
+
+def parse_entities(map_raw: bytes) -> list[dict]:
+    text = map_raw.decode("latin-1")
+    return [dict(re.findall(r'^\s*"([^"]+)"\s+"([^"]*)"', part, re.M))
+            for part in re.split(r"^// entity", text, flags=re.M)[1:]]
+
+
+def _vec(s, default=(0.0, 0.0, 0.0)):
+    try:
+        v = [float(x) for x in s.split()]
+    except (AttributeError, ValueError):
+        v = []
+    return np.array(v[:3] if len(v) >= 3 else default, np.float32)
+
+
+def _axis(ent) -> np.ndarray:
+    if ent.get("rotation"):
+        m = np.array([float(x) for x in ent["rotation"].split()], np.float32)
+        if m.size == 9:
+            return m.reshape(3, 3)
+    a = np.radians(float(ent.get("angle", 0) or 0))
+    return np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]], np.float32)
+
+
+class LightImages:
+    """projection and falloff image of the light materials"""
+    def __init__(self, vfs):
+        self.vfs = vfs
+        self.defs = {}
+        for e in vfs.files("materials/", ".mtr"):
+            text = re.sub(r"//[^\n]*|/\*.*?\*/", "", vfs.read(e.name).decode("latin-1"), flags=re.S)
+            for m in re.finditer(r"(?m)^\s*(?:material\s+)?(lights/[^\s{]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", text):
+                self.defs.setdefault(m[1].lower(), m[2])
+        self.cache = {}
+        self.entities = entitydefs.load(vfs)
+
+    def ambient(self, name: str | None) -> bool:
+        return "ambientlight" in self.defs.get((name or "").lower(), "").lower().split()
+
+    def _image(self, text: str):
+        try:
+            img = images.evaluate_with_precompressed(self.vfs, parse_image_expr(TokenStream(tokenize(text))))
+        except Exception:       # an image the data does not have: plain light
+            return None
+        step = max(1, max(img.shape[:2]) // 64)
+        return np.asarray(img[::step, ::step, :3], np.float32) / 255.0
+
+    def get(self, name: str | None):
+        name = (name or "lights/defaultpointlight").lower()
+        if name not in self.cache:
+            body = self.defs.get(name, "")
+            fall = re.search(r"(?i)lightfalloffimage\s+([^\n]+)", body)
+            proj = re.search(r"(?i)(?<![a-z])map\s+([^\n]+)", body)
+            self.cache[name] = (self._image(proj[1]) if proj else None, self._image(fall[1]) if fall else None)
+        return self.cache[name]
+
+
+def _sample(img, s, t):
+    """bilinear, black outside"""
+    if img is None:     # round spot
+        r = 1.0 - np.minimum(1.0, ((s * 2 - 1) ** 2 + (t * 2 - 1) ** 2))
+        return np.repeat(r[:, None], 3, 1)
+    h, w = img.shape[:2]
+    x, y = s * w - 0.5, t * h - 0.5
+    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = (x - x0)[:, None], (y - y0)[:, None]
+
+    def at(yy, xx):
+        return img[np.clip(yy, 0, h - 1), np.clip(xx, 0, w - 1)]
+    c = (at(y0, x0) * (1 - fx) + at(y0, x0 + 1) * fx) * (1 - fy) + (at(y0 + 1, x0) * (1 - fx) + at(y0 + 1, x0 + 1) * fx) * fy
+    return c * ((s >= 0) & (s <= 1) & (t >= 0) & (t <= 1))[:, None]
+
+
+class Light:
+    def __init__(self, ent, lib: LightImages):
+        self.origin = _vec(ent.get("light_origin") or ent.get("origin"))
+        self.color = _vec(ent.get("_color"), (1.0, 1.0, 1.0))
+        rot = dict(ent)
+        if ent.get("light_rotation"):
+            rot["rotation"] = ent["light_rotation"]
+        self.axis = _axis(rot)
+        self.shadows = ent.get("noshadows", "0") != "1"
+        self.proj, self.fall = lib.get(ent.get("texture"))
+        self.ambient = lib.ambient(ent.get("texture"))      # from everywhere, without shadows
+        self.target = None
+        if ent.get("light_target"):
+            self.target = _vec(ent["light_target"])
+            self.right, self.up = _vec(ent.get("light_right")), _vec(ent.get("light_up"))
+            self.start = _vec(ent.get("light_start"), self.target * 0)
+            self.end = _vec(ent.get("light_end"), self.target)
+            self.source = self.origin
+            reach = float(np.linalg.norm(self.end) + np.linalg.norm(self.right) + np.linalg.norm(self.up))
+            self.reach = np.full(3, reach, np.float32)
+        else:
+            r = float(ent.get("light", 300) or 300)
+            self.radius = np.maximum(_vec(ent.get("light_radius"), (r, r, r)), 1.0)
+            self.source = self.origin + _vec(ent.get("light_center")) @ self.axis
+            self.reach = np.abs(self.axis).T @ self.radius
+
+    def intensity(self, pts: np.ndarray) -> np.ndarray:
+        p = (pts - self.origin) @ self.axis.T
+        if self.target is None:
+            q = p / self.radius * 0.5 + 0.5
+            s, t, f = q[:, 0], q[:, 1], q[:, 2]
+        else:
+            dist = max(float(np.linalg.norm(self.target)), 1.0)
+            z = p @ (self.target / dist)
+            scale = dist / np.maximum(z, 0.1) * 0.5
+            s = p @ self.right / max(float(self.right @ self.right), 1.0) * scale + 0.5
+            t = p @ -self.up / max(float(self.up @ self.up), 1.0) * scale + 0.5
+            a, b = float(np.linalg.norm(self.start)), float(np.linalg.norm(self.end))
+            f = np.where(z > 0, (z - a) / max(b - a, 1.0), -1.0)
+        if self.fall is None:
+            edge = np.clip(1.0 - np.abs(f * 2 - 1), 0, 1) if self.target is None else np.clip(1.0 - f, 0, 1) * (f >= 0)
+            fall = np.repeat(edge[:, None], 3, 1)
+        else:
+            fall = _sample(self.fall, f, np.full(len(f), 0.5, np.float32))
+        return _sample(self.proj, s, t) * fall * self.color
+
+
+def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
+    out = []
+    for e in entities:
+        if (name := e.get("classname", "")) != "light":
+            base = lib.entities.resolve(name)       # torches, lamps
+            if base.get("spawnclass") != "idLight":
+                continue
+            e = base | e
+        if any(e.get(k, "0") == "1" for k in ("start_off", "nodiffuse", "extinguished")):
+            continue
+        light = Light(e, lib)
+        if light.color.max() > 0:
+            out.append(light)
+    return out
+
+
+def _hits(o, v, tris):
+    """which segments o + v hit a triangle"""
+    a, e1, e2 = tris
+    o, v = o[:, None], v[:, None]
+    p = np.cross(v, e2[None])
+    det = (e1[None] * p).sum(2)
+    inv = np.where(np.abs(det) > 1e-6, 1.0 / np.where(det == 0, 1, det), 0)
+    s = o - a[None]
+    u = (s * p).sum(2) * inv
+    q = np.cross(s, np.broadcast_to(e1[None], s.shape))
+    w = (v * q).sum(2) * inv
+    t = (e2[None] * q).sum(2) * inv
+    return ((inv != 0) & (u >= 0) & (w >= 0) & (u + w <= 1) & (t > 0) & (t < 0.995)).any(1)
+
+
+def _blocked(start, source, tris):
+    """which of the points can't see the light at source
+
+    Seen from the light, on the six faces of a cube: neighbouring points are
+    only tested against the triangles that overlap them there."""
+    a, e1, e2 = tris
+    hit = np.zeros(len(start), bool)
+    rel = start - source
+    corners = np.stack([a, a + e1, a + e2], 1) - source
+    face = np.abs(rel).argmax(1) * 2 + (np.take_along_axis(rel, np.abs(rel).argmax(1)[:, None], 1)[:, 0] < 0)
+    for f in np.unique(face):
+        axis, sign = f // 2, -1 if f % 2 else 1
+        others = [i for i in range(3) if i != axis]
+        depth = corners[:, :, axis] * sign
+        front = np.nonzero((depth > 0).any(1))[0]
+        if not len(front):
+            continue
+        depth = depth[front]
+        flat = corners[front][:, :, others] / np.maximum(depth, 1e-3)[:, :, None]
+        lo, hi, near = flat.min(1) - 1e-3, flat.max(1) + 1e-3, depth.min(1) - 1.0
+        across = (depth <= 1e-3).any(1)           # goes past the light
+        lo[across], hi[across] = -np.inf, np.inf
+        idx = np.nonzero(face == f)[0]
+        far = rel[idx, axis] * sign
+        spot = rel[idx][:, others] / np.maximum(far, 1e-3)[:, None]
+        cell = np.clip((spot + 1) * 16, 0, 31).astype(int)
+        order = np.lexsort((far, cell[:, 0], cell[:, 1]))
+        idx, far, spot = idx[order], far[order], spot[order]
+        for i in range(0, len(idx), 64):
+            part = spot[i:i + 64]
+            t = front[((lo <= part.max(0)) & (hi >= part.min(0))).all(1) & (near < far[i:i + 64].max())]
+            if len(t):
+                k = idx[i:i + 64]
+                hit[k] = _hits(start[k], source - start[k], (a[t], e1[t], e2[t]))
+    return hit
+
+
+def bake(pts, normals, lights: list[Light], casters) -> np.ndarray:
+    """light on the points, 0..1"""
+    total = np.full((len(pts), 3), AMBIENT, np.float32)
+    for light in lights:
+        idx = np.nonzero((np.abs(pts - light.origin) <= light.reach).all(1))[0]
+        if not len(idx):
+            continue
+        d = light.source - pts[idx]
+        ndl = (d * normals[idx]).sum(1) / np.maximum(np.linalg.norm(d, axis=1), 1e-3)
+        if light.ambient:
+            ndl[:] = 1.0
+        idx, ndl = idx[ndl > 0], ndl[ndl > 0]
+        if not len(idx):
+            continue
+        c = light.intensity(pts[idx]) * ndl[:, None] * LIGHT_SCALE
+        on = c.max(1) > 0.004
+        idx, c = idx[on], c[on]
+        if light.shadows and not light.ambient and len(idx) and casters is not None:
+            a, e1, e2, lo, hi = casters
+            near = ((lo <= light.origin + light.reach) & (hi >= light.origin - light.reach)).all(1)
+            if near.any():
+                s = pts[idx] + normals[idx] * 1.0
+                c[_blocked(s, light.source, (a[near], e1[near], e2[near]))] = 0
+        total[idx] += c
+    return np.clip(total, 0, 1) ** (1 / GAMMA)
+
+
+# ------------------------------------------------------------------ geometry
+
+def split_edges(v: np.ndarray, idx: np.ndarray, limit: float = MAX_EDGE):
+    """Halve edges longer than the limit. The decision depends on the edge
+    alone, so triangles that share it stay without cracks."""
+    verts = [tuple(x) for x in v]
+    lookup = {x: i for i, x in enumerate(verts)}
+    tris = [tuple(t) for t in idx.reshape(-1, 3)]
+    out = []
+    while tris:
+        t = tris.pop()
+        p = [np.array(verts[i][:3]) for i in t]
+        lengths = [float(((p[k] - p[(k + 1) % 3]) ** 2).sum()) for k in range(3)]
+        k = max(range(3), key=lengths.__getitem__)
+        if lengths[k] <= limit * limit:
+            out.append(t)
+            continue
+        a, b, c = t[k], t[(k + 1) % 3], t[(k + 2) % 3]
+        # the same rounding from both sides of the edge
+        lo, hi = sorted((verts[a], verts[b]))
+        mid = tuple(np.float32((np.float64(x) + np.float64(y)) / 2) for x, y in zip(lo, hi))
+        m = lookup.setdefault(mid, len(verts))
+        if m == len(verts):
+            verts.append(mid)
+        tris += [(a, m, c), (m, b, c)]
+    return np.array(verts, np.float32).reshape(-1, 8), np.array(out, np.int32).reshape(-1, 3)
+
+
+def strips(tris) -> list[list[int]]:
+    """greedy triangle strips that keep the winding"""
+    edges = defaultdict(list)
+    for n, (a, b, c) in enumerate(tris):
+        for x, y, z in ((a, b, c), (b, c, a), (c, a, b)):
+            edges[x, y].append((n, z))
+    left = set(range(len(tris)))
+    out = []
+
+    def grow(path, used):
+        while len(path) < 250:
+            a, b = path[-2:]
+            if len(path) % 2:   # the next triangle is seen from the other side
+                a, b = b, a
+            for n, c in edges.get((a, b), ()):
+                if n in left and n not in used:
+                    used.add(n)
+                    path.append(c)
+                    break
+            else:
+                return path, used
+        return path, used
+
+    for first in range(len(tris)):
+        if first not in left:
+            continue
+        a, b, c = tris[first]
+        best = max((grow([x, y, z], {first}) for x, y, z in ((a, b, c), (b, c, a), (c, a, b))), key=lambda r: len(r[1]))
+        left -= best[1]
+        out.append(best[0])
+    return out
+
+
+def _chunks(v, tris):
+    """split until every chunk is small enough"""
+    todo = [tris]
+    while todo:
+        t = todo.pop()
+        if not len(t):
+            continue
+        used = np.unique(t)
+        p = v[used, :3]
+        size = p.max(0) - p.min(0)
+        if (len(used) <= MAX_VERTS and size.max() < MAX_EXTENT) or len(t) == 1:
+            yield used, t
+            continue
+        centers = v[t, :3].mean(1)
+        spread = centers.max(0) - centers.min(0)
+        order = np.argsort(centers[:, int(spread.argmax())], kind="stable")
+        half = len(t) // 2
+        todo += [t[order[:half]], t[order[half:]]]
+
+
+def blob(surfaces) -> tuple[bytes, dict]:
+    """surfaces: (material index, verts (n, 8), triangles (m, 3), rgb (n, 3) 0..1)"""
+    heads, data = [], bytearray()
+    stats = {"chunks": 0, "verts": 0, "tris": 0, "strip_verts": 0}
+    for mat, v, tris, rgb in surfaces:
+        for used, t in _chunks(v, tris):
+            remap = {int(g): i for i, g in enumerate(used)}
+            pos, st = v[used, :3], v[used, 3:5]
+            org = np.floor(pos.min(0) / 8) * 8
+            q = np.rint((pos - org) * 8).astype(np.int64)
+            shift = np.floor((st.min(0) + st.max(0)) / 2)
+            uv = np.clip(np.rint((st - shift) * 1024), -32768, 32767).astype(np.int64)
+            col = np.rint(rgb[used] * 255).astype(np.int64)
+            local = [tuple(remap[int(i)] for i in tri) for tri in t]
+            st_bytes = bytearray()
+            for s in strips(local):
+                st_bytes.append(len(s))
+                st_bytes += bytes(s)
+                stats["strip_verts"] += len(s)
+            heads.append((org, q.max(0), mat, len(used), len(st_bytes), len(data), len(t)))
+            for i in range(len(used)):
+                data += struct.pack("<6hI", *q[i], 0, *uv[i], int(col[i, 0]) << 16 | int(col[i, 1]) << 8 | int(col[i, 2]))
+            data += st_bytes + bytes(-len(st_bytes) % 16)
+            stats["chunks"] += 1
+            stats["verts"] += len(used)
+            stats["tris"] += len(t)
+    base = 32 + 32 * len(heads)
+    out = struct.pack("<I28x", len(heads))
+    for org, ext, mat, nv, sb, ofs, nt in heads:
+        out += struct.pack("<3f3h3HII", *org, *ext, mat, nv, sb, base + ofs, nt)
+    out += bytes(data)
+    return out + bytes(-len(out) % 32), stats
+
+
+def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: LightImages,
+              merged=()) -> tuple[bytes, dict]:
+    """merged: decoration drawn with its area, see statics.py: "_area<n>.<k>",
+    k = 0, 1, ... without a gap"""
+    entities = parse_entities(map_raw)
+    lights = map_lights(entities, lib)
+    by_name = {e["name"]: e for e in entities if "name" in e}
+
+    corners = []
+    for m in proc.areas():
+        for s in m.surfaces:
+            mat = mats.get(s.material.lower())
+            if mat is None or not {"translucent", "noshadows", "decal_macro"} & mat.flags:
+                corners.append(s.verts[s.indexes.reshape(-1, 3)][:, :, :3])
+    casters = None
+    if corners:
+        t = np.concatenate(corners).astype(np.float32)
+        casters = t[:, 0], t[:, 1] - t[:, 0], t[:, 2] - t[:, 0], t.min(1), t.max(1)
+
+    blobs = []
+    total = defaultdict(int)
+    extra = defaultdict(list)
+    for s in merged:
+        for area, parts in s.split(proc).items():
+            extra[area].append((tuple(np.floor((s.bounds[:3] + s.bounds[3:]) / 1024)), parts))
+    for area, found in sorted(extra.items()):
+        # neighbours in one blob, up to a size that loads without a stop
+        found.sort(key=lambda f: f[0])
+        groups, size = [defaultdict(list)], 0
+        for _, parts in found:
+            n = sum(len(v) * 16 + len(t) * 2 for _, v, t in parts)
+            if size and size + n > PART:
+                groups.append(defaultdict(list))
+                size = 0
+            size += n
+            for mat, v, t in parts:
+                if mat in index:
+                    groups[-1][mat].append((v, t))
+        k = 0
+        for g in groups:
+            surfaces = []
+            for mat, parts in sorted(g.items()):
+                ofs = np.cumsum([0] + [len(v) for v, _ in parts])
+                v, tris = split_edges(np.concatenate([v for v, _ in parts]),
+                                      np.concatenate([t + o for (_, t), o in zip(parts, ofs)]))
+                surfaces.append((index[mat], v, tris, bake(v[:, :3], v[:, 5:8], lights, casters)))
+            if surfaces:
+                data, st = blob(surfaces)
+                blobs.append((path_hash(f"_area{area}.{k}"), data))
+                k += 1
+                total["merged_tris"] += st["tris"]
+                total["merged_bytes"] += len(data)
+    gone = {s.name for s in merged if s.inline}
+    total["merged"] = len(merged)
+    for m in proc.models:
+        if m.name in gone:
+            continue
+        ent = by_name.get(m.name, {})
+        area = m.name.startswith("_area")
+        origin, axis = (np.zeros(3, np.float32), np.eye(3, dtype=np.float32)) if area else (_vec(ent.get("origin")), _axis(ent))
+        surfaces = []
+        for s in m.surfaces:
+            n = index.get(s.material.lower())
+            if n is None or not len(s.indexes):
+                total["surfaces_without_texture"] += 1
+                continue
+            v, tris = split_edges(s.verts, s.indexes)
+            rgb = bake(v[:, :3] @ axis + origin, v[:, 5:8] @ axis, lights, casters)
+            surfaces.append((n, v, tris, rgb))
+        if surfaces:
+            data, st = blob(surfaces)
+            blobs.append((path_hash(m.name), data))
+            for k, x in st.items():
+                total[k] += x
+            total["largest"] = max(total["largest"], len(data))
+    total["lights"] = len(lights)
+    return pack(blobs), dict(total)
+
+
+# ------------------------------------------------------------ animated models
+
+def _joint_mats(m) -> np.ndarray:
+    """bind pose, as md5mesh.bind_bounds"""
+    mats = np.zeros((len(m.joints), 3, 4))
+    for i, (_, _, t, (x, y, z)) in enumerate(m.joints):
+        w = -(abs(1.0 - (x * x + y * y + z * z)) ** 0.5)
+        mats[i, :, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                          [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                          [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]
+        mats[i, :, 3] = t
+    return mats
+
+
+def smooth_normals(pos: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    """front faces of the engine are clockwise"""
+    a, b, c = (pos[tris[:, k]] for k in range(3))
+    face = np.cross(a - b, c - b)
+    _, same = np.unique(np.round(pos, 3), axis=0, return_inverse=True)
+    same = same.reshape(-1)
+    total = np.zeros((same.max() + 1, 3))
+    for k in range(3):
+        np.add.at(total, same[tris[:, k]], face)
+    n = total[same]
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+def skin_blob(m, index: dict[str, int]) -> bytes:
+    """MD5 meshes for the renderer: int32 chunks, 28 bytes 0, then per chunk
+        uint16 material (0xffff: no texture), numVerts, stripBytes, numTris
+        uint32 vertices, weights, strips, name of the material (offsets in the blob)
+        float  weightScale, 4 bytes 0
+    vertex: int16 st in 1/1024, int8 normal[3] in the space of its joint,
+        uint8 number of weights, uint16 joint of the normal, uint16 0
+    weight: int16 offset * bias / weightScale, uint16 bias * 65535, uint16 joint, uint16 0"""
+    mats = _joint_mats(m)
+    heads, data = [], bytearray()
+    for me in m.meshes:
+        if not len(me.tris):
+            continue
+        count = me.per_vertex.astype(np.int64)
+        start = np.concatenate([[0], np.cumsum(count)[:-1]])
+        pos = np.add.reduceat(np.einsum("nij,nj->ni", mats[me.joint], me.scaled.astype(np.float64)), start, axis=0)
+        tris = me.tris.astype(np.int64)
+        normals = smooth_normals(pos, tris)
+        for used, t in _chunks(pos, tris):
+            remap = {int(g): i for i, g in enumerate(used)}
+            weights = np.concatenate([np.arange(start[g], start[g] + count[g]) for g in used])
+            scale = max(float(np.abs(me.scaled[weights, :3]).max()) / 32767, 1e-9)
+            vofs = len(data)
+            st = me.st[used]
+            shift = np.floor((st.min(0) + st.max(0)) / 2)
+            uv = np.clip(np.rint((st - shift) * 1024), -32768, 32767).astype(int)
+            for i, g in enumerate(used):
+                w = np.arange(start[g], start[g] + count[g])
+                j = int(me.joint[w[int(me.scaled[w, 3].argmax())]])
+                n = np.rint(mats[j, :, :3].T @ normals[g] * 127).astype(int)
+                data += struct.pack("<2h3bBHH", *uv[i], *n, len(w), j, 0)
+            data += bytes(-len(data) % 16)
+            wofs = len(data)
+            for w in weights:
+                q = np.rint(me.scaled[w, :3] / scale).astype(int)
+                data += struct.pack("<3hHHH", *q, int(np.clip(np.rint(me.scaled[w, 3] * 65535), 0, 65535)), int(me.joint[w]), 0)
+            sofs = len(data)
+            for s in strips([tuple(remap[int(i)] for i in tri) for tri in t]):
+                data += bytes([len(s)]) + bytes(s)
+            sb = len(data) - sofs
+            data += bytes(-len(data) % 16)
+            heads.append((index.get(me.shader.lower(), 0xFFFF), len(used), sb, len(t), vofs, wofs, sofs, me.shader, scale))
+    base = 32 + 32 * len(heads)
+    out = struct.pack("<I28x", len(heads))
+    names: dict[str, int] = {}
+    for h in heads:
+        if h[7] not in names:
+            names[h[7]] = len(data)
+            data += h[7].lower().encode("latin-1") + b"\0"
+    for mat, nv, sb, nt, v, w, s, name, scale in heads:
+        out += struct.pack("<4H4If4x", mat, nv, sb, nt, base + v, base + w, base + s, base + names[name], scale)
+    out += bytes(data)
+    return out + bytes(-len(out) % 32)
+
+
+def pack(blobs: list[tuple[int, bytes]]) -> bytes:
+    """the DCW1 container"""
+    blobs = sorted(blobs)
+    if len({b[0] for b in blobs}) != len(blobs):
+        raise ValueError("two models with the same hash")
+    head = b"DCW1" + struct.pack("<I", len(blobs))
+    pos = (len(head) + 12 * len(blobs) + 2047) & ~2047
+    table, body = b"", bytearray()
+    for h, data in blobs:
+        table += struct.pack("<III", h, pos + len(body), len(data))
+        body += data + bytes(-len(data) % 2048)
+    out = head + table
+    return out + bytes(pos - len(out)) + bytes(body)

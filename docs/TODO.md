@@ -1,0 +1,395 @@
+# TODO
+
+Offene Arbeiten am Port, nach Priorität. Stand: Dezember 2026.
+Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
+[ARCHITEKTUR.md](ARCHITEKTUR.md) und [PERFORMANCE.md](PERFORMANCE.md).
+
+🔴 hoch · 🟠 mittel · 🟢 niedrig
+
+## Optimierungen
+
+| Optimierung | Potenzial | Priorität | Stand |
+|---|---|---|---|
+| Offline berechnete Beleuchtung | Hoch | 🔴 | Prototyp: Vertex-Licht in den Testräumen (DCA3). Echte Karten: Vertex-Licht mit Schatten (`convert.py render`). Fehlt: Normal-Maps einbeziehen, animierte Lichter als Ebenen |
+| Sichtbarkeitsberechnung mittels PVS | Hoch | 🔴 | Prototyp: Raumsichtbarkeit (DCP3) im Viewer. Echte Karten: Portale zur Laufzeit. Fehlt: vorberechnetes PVS, Nutzung auch für KI und Entity-Updates |
+| LOD für Modelle und Geometrie | Hoch | 🔴 | Prototyp: Geometrie-LOD für rechteckige Flächen und Textur-LOD für Portalräume. Fehlt: LOD für MD5-/LWO-Modelle, Übergänge ohne Springen |
+| Komprimierte Skelettanimationen | Hoch | 🔴 | Prototyp: adaptive, zeitversetzte Posenraten. Fehlt: quantisiertes MD5-Animationsformat. Demo-Karte 1 lädt 18,6 MB Animationen, Ziel unter 2 MB pro Segment |
+| ADPCM-Audio über AICA | Hoch | ✅ | Konverter (`convert.py sounds`), Backend mit 28 Stimmen und 6 Streams, Menümusik. Fehlt: Hall über den DSP, Test auf echter Hardware |
+| Speicherpools gegen Fragmentierung | Mittel | 🟠 | Teilweise: blockweise Skriptanweisungen, malloc statt idHeap. Beim Laden gemessen: unter 1 % des Heaps in Löchern. Offen für Segmentwechsel: Pool pro Segment, der beim Segmentwechsel komplett freigegeben wird |
+| DMA-Streaming vom GD-ROM | Mittel | 🟠 | Teilweise: KOS-Lesethread mit Vorhersage für VQ-Panels. Fehlt: DMA-Lesen direkt in Zielpuffer, Segmentdaten im Hintergrund |
+| Dynamische Renderauflösung | Mittel | 🟠 | Nicht begonnen. PVR-Ausgabe kleiner rendern und skalieren, wenn die Bildzeit über 33 ms steigt |
+| SH-4-Assembler für kritische Routinen | Mittel | 🟠 | Teilweise: KOS-Intrinsics (`mat_trans`, `fipr`) in Kamera und Skinning. Fehlt: Store-Queue-Übergabe an den TA, Skinning- und Clipping-Schleifen in Assembler |
+
+## Tricks der Xbox-Fassung
+
+Belegt sind: Karten geteilt, Karten gekürzt, Texturen kleiner, Bild heller.
+Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
+
+- 🔴 Karten teilen: siehe Segmente unter „Speicher“
+- 🟠 Karten kürzen: Konverter-Liste pro Karte mit Areas, die entfallen
+  (Nebenräume ohne Spielinhalt), inklusive ihrer Entities
+- 🟠 Bild heller: Helligkeitsfaktor und Mindestumgebungslicht beim
+  Lightmap-Backen, Gammakurve für Röhrenfernseher
+- 🟢 Texturen kleiner: bereits über VQ und Fernstufen, Obergrenze pro
+  Karte im Konverter einstellbar machen
+
+## Speicher (Blocker für die erste Karte)
+
+Der Heap reicht in Flycast bis 16 MB und fasst ~8,5 MB. Nach dem Start sind
+6,3 MB belegt. Mit Kartensegmenten lädt `demo_mars_city1` in Flycast
+Render-Welt, `.map` (0,27 MB) und Kollision (0,64 MB, mit Materialien
++1,15 MB, dann 8,2 MB belegt) und scheitert an den KI-Daten (`.aas48`,
+1,9 MB Text). Auf dem Host braucht das Startsegment in der Spitze 33 MB:
+
+| Posten (Host, Startsegment `mars_city1`) | MB |
+|---|---|
+| MD5-Animationen (`idMD5Anim::LoadAnim`) | 10,6 |
+| Render-Modelle (Indizes, Vertices, MD5-Meshes) | 2,9 |
+| GUI-Fenster | 1,6 |
+| Entity-Objekte (`idClass`), davon Animationszustände 0,58 | 1,25 |
+| Bildbeschreibungen (`idImage`) | 1,2 |
+| KI-Erreichbarkeiten | 0,56 |
+Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
+
+- [x] Grundbedarf nach dem Start 8,7 → 6,3 MB (Flycast)
+  - [x] Skript-VM 2,9 → 2,3 MB: Anweisungen mit 16-Bit-Slots statt Zeigern
+    (20 → 12 Byte), Variablendefinitionen aus einem Blockpool, ihre Namen
+    in einem Namenspool
+  - [x] pk4-Index: Namen im Pool, 12 statt 44 Byte je Eintrag (−0,67 MB)
+  - [x] Decl-Namen im Pool (−0,33 MB), Sprachtabelle im Pool (−0,24 MB)
+  - [x] `idSmokeParticles`: 512 statt 10.000 Partikel (−0,61 MB)
+- 🟠 Grundbedarf weiter senken (Ziel ≤ 6 MB)
+  - Klassentypen `idTypeInfo` (0,38 MB), Skripttypen (0,2 MB)
+  - Blockcache der Disc (128 KB) bleibt, Karten laden auch danach
+- [x] Binäres Kollisionsformat `.dcm` (Konverter `convert.py engine`) und
+  Engine-Loader mit 16-KB-Puffer: Die 7,4 MB Text am Stück entfallen,
+  Laden 217 → 130 ms (Host), Ergebnis identisch zum Text
+- [x] `idDict`-Hashes kleiner (32 statt 128 Buckets, Kartenentities 16 statt 64):
+  `.map` 1,5 → 1,1 MB
+- [x] Kompakte Kollisionsstrukturen, Stufe 1 (`mars_city1` 5,55 → 4,34 MB,
+  `mc_underground` 12,5 → 9,6 MB): Vertices 24 → 12 B, Kanten 36 → 20 B.
+  Die Zwischenstände der Trace-Berechnung (`checkcount`, `side`, `sideSet`)
+  liegen in einer Tabelle nur für die Elemente des laufenden Traces (`CM_S`),
+  Kanten nutzen 16-Bit-Vertexnummern. Geprüft mit `DC_TRACETEST`: 300.000
+  Abfragen auf allen Demo-Karten bitgleich zu den Originalstrukturen
+  (SSE-Host-Build mit `DC_CM_ORIGINAL`), ~4 % langsamer
+- 🔴 Kompakte Kollisionsstrukturen, Stufe 2: Polygone (1,56 MB für
+  `mars_city1`, 60 B + Kantenliste) mit gemeinsamer Ebenentabelle und
+  16-Bit-Bounds, Brushes (0,56 MB) ebenso, Knotenverweise (0,45 MB) als Felder
+- [x] Skript-Globals 290 → 192 KB (Originalwert; die Demo braucht 147 KB)
+- [x] Karten in Segmente geteilt (`convert.py engine --segment-mb 1`):
+  Pro Segment eine `.map` mit seinen Entities und eine `.dcm` mit der
+  Weltkollision seiner Areas und den Kollisionsmodellen seiner Entities,
+  Knotenbaum beschnitten. Das Segment mit dem Spielerstart liegt auch unter
+  dem Kartennamen, die übrigen als `<karte>_seg<n>` mit Teststartpunkt.
+  `mars_city1` 7, `mars_city2` 12, `mc_underground` 16 Segmente mit
+  0,4–1,6 MB Kollision. Alle 35 laufen auf dem Host.
+- [x] Kartenskripte laufen in Segmenten weiter: Ein Ereignis mit einer
+  Entity aus einem nicht geladenen Segment wird übersprungen (sicherer
+  Rückgabewert wie bei Aufrufen auf fehlende Objekte), der Thread wartet
+  einen Frame, damit Warteschleifen nicht durchdrehen. Vorher brachen die
+  Hauptthreads von `map_marscity1` und `map_mc_underground` ab. Alle 35
+  Segmente laufen ohne abgebrochenen Thread.
+- [x] Übergänge zwischen Segmenten (`game/Segments_dc.cpp`): Verlässt der
+  Spieler das Segment um mehr als eine Türtiefe, zeigt das Bild „LOADING“ und
+  das Nachbarsegment kommt. Spieler, Waffen, der Aufzug unter dem Spieler und
+  alles, was hinübergelaufen oder -gerollt ist, bleibt. Tote, Entferntes und
+  der Zustand von Türen, Licht und Auslösern steht in wenigen Bytes je Entity
+  und auch im Spielstand. Skriptaufrufe an Entities eines nicht geladenen
+  Segments warten, bis es kommt.
+  - Kameras und Teleports holen den Spieler: Löst etwas eine Kamera oder einen
+    Teleport in einem anderen Segment aus, wird es sofort geladen (schwarzes
+    Bild mit „LOADING“). Vorher blieb das Intro von `mars_city1` nach der
+    Fensterszene stehen. Darsteller, die mit einer Kamera starten, liegen auch
+    in deren Segment. `.dcs` (DCS3) nennt Kameras und Teleports
+  - Rundreise im Analyse-Build (`DC_SEGTEST=20`): alle 97 Segmente der drei
+    Karten zweimal, in der Mitte gespeichert und geladen, kein Zustand weicht
+    ab, der Adress-Prüfer meldet nichts.
+  - Dieselbe Rundreise auf der Dreamcast (Build mit `-DDC_SEGTOUR`, Flycast):
+    alle drei Karten zweimal, 194 Wechsel, kein Abbruch, kein Zustand weicht
+    ab, 1,8–6,5 s je Wechsel.
+  - Speicher: Skriptanweisungen liegen seitenweise im Tonspeicher (~540 KB),
+    Dateinamen der PC-Bilder und -Töne werden nicht mehr gemerkt,
+    statische Modelle (`.dsm`) und ihre Kollision (`.lwo.dcm`) kommen fertig von
+    der Disc, `.dcs` nennt vorab die Entities jedes Segments. Kanten der
+    Kollision 12 statt 20 Byte, Kollisionskörper gepackt (2,9 KB → ~0,7 KB),
+    Stack der Engine 128 statt 256 KB (74 KB benutzt, Zeile `stack:` im
+    Speicherbericht).
+- [x] Speicher über viele Wechsel: Dauergeräusche enden mit ihrem Objekt (nach
+  37 Wechseln liefen über 200 verwaiste Klangquellen weiter), freie Klangquellen
+  und Entity-Definitionen werden beim Wechsel freigegeben. Offen: Materialien,
+  auf die Partikel, Skins und GUIs zeigen, wachsen weiter (~0,3 MB je Rundreise)
+- 🟠 `mc_underground` Segment 1 und 22 (je eine Portal-Area) lassen nach dem
+  Laden nur wenig Heap frei. Weitere Kandidaten: Namen und Objekte der
+  Deklarationen (~1,3 MB), Variablen der Skripte (~0,55 MB).
+- 🟠 Wechsel auf echter Hardware messen: Texte der Deklarationen werden einzeln
+  nachgelesen, das kostet auf einem echten Laufwerk viele Kopfbewegungen.
+  Abhilfe: die Texte je Karte gesammelt ablegen.
+- [x] KI-Daten binär (`<datei>.aas48.dcb`, gestreamt über 16 KB) und pro
+  Segment nur mit den Erreichbarkeiten innerhalb des Segments
+  (`mars_city1`: 3.509 statt 10.985). Text- und Binärlader ergeben auf
+  allen drei Karten dieselbe Prüfsumme. In Flycast lädt `demo_mars_city1`
+  jetzt auch die KI-Daten (+1,1 MB, 9,34 MB belegt) und scheitert am
+  ersten Charaktermodell. Die KI-Areas selbst (Flächen, Knoten) liegen
+  noch vollständig in jedem Segment.
+- [x] Animationen binär (`<datei>.md5anim.dca`, 97,6 MB Text → 15,3 MB):
+  Komponenten auf 16 Bit mit Wertebereich pro Komponente, Bounds auf ganze
+  Einheiten nach außen gerundet. Im Speicher bleiben nur Kopf und
+  Gelenktabelle (8 Byte pro Gelenk); die Bilddaten werden beim Abspielen
+  in einen LRU-Cache geladen (`dc_animCacheKB`, Standard 1024).
+  `DC_ANIMCHECK` vergleicht im Host-Build jede Animation mit dem Text:
+  größte Abweichung 0,006 (Quaternion) und 0,075 Einheiten (Raumschiff mit
+  ~10.000 Einheiten Weg). Host-Spitze des Startsegments 33,3 → 22,3 MB.
+- [x] KI-Gebiete außerhalb des Kartenteils teilen sich einen Eintrag (vorher
+  60 Byte für jedes der bis zu 10.000 Gebiete einer Karte, am Stück). Routen
+  von 4.000 Gebietspaaren je Teil sind gleich geblieben. Der Zwischenspeicher
+  für Routen darf 256 KB statt 2 MB groß werden.
+- 🔴 Animationen beim Abspielen vom GD-ROM: lange Sequenzen (bis 0,7 MB)
+  laden synchron. Vorab laden, wenn ein Skript eine Sequenz ankündigt.
+- [x] `.bss` 2,74 → 1,43 MB: Netzwerk-Server/-Client auf einen Client
+  (`MAX_ASYNC_CLIENTS` 1, 16 Challenges), Befehls-Demo-Log aus,
+  Schiebetabellen 512 statt 4096 Einträge (mit Fehlerprüfung),
+  Multiplayer-Spawnpunkte 256, Konsolenhistorie 8, Befehlspuffer 16 KB,
+  `va`/`FloatArrayToString` kleiner (`va` jetzt mit Längenprüfung).
+  Skript-VM: globale Variablen und Funktionsliste in der Größe des
+  vorkompilierten Programms (+4 KB/+64 Reserve), Startwerte der Variablen
+  dünn besetzt (147 → 26 KB). Vorkompilierte Skripte bleiben byte-gleich.
+- [x] `idImage` ohne eingebetteten Hintergrund-Ladepuffer (1.232 → 132
+  Byte pro Bild, der Puffer entsteht nur beim Hintergrundladen).
+- [x] Hänger beim Lesen kleiner Dateien behoben: KOS holt den Rest unter
+  32 Byte am Ende eines CD-Streams mit einer Anfrage, die in Flycast nie
+  fertig wird (2.036-Byte-Datei). `dc_discio` beendet den Stream vor dem
+  Rest.
+- [x] Kollisionsbäume aus Render-Modellen: Knoten mit höchstens 8
+  eigenen Polygonen/Brushes werden nicht weiter geteilt. Das Außengelände
+  von `mars_city1` hatte 25.862 Knoten für 2.313 Polygone (1,19 → 0,44 MB,
+  alle 28 Modelle 1,45 → 0,70 MB).
+- [x] Silhouetten-Indizes der Modelle werden nach dem Laden freigegeben
+  (nur für Stencil-Schatten), leere Blöcke der Dreieckspools gehen an den
+  Heap zurück (Spitze auf dem Host −0,75 MB).
+- [x] Mehrspieler-GUIs (Menü, Scoreboard, Chat, Zuschauer) werden im
+  Einzelspieler nicht geladen (0,7 MB).
+- [x] Skript-Threads mit wachsendem Stack (1,5 KB Start statt fest 12 KB;
+  alle 38 Demo-Karten brauchen höchstens 1,3 KB). Jeder NPC hat drei
+  Animations-Threads.
+- 🔴 `demo_mars_city1` (Startsegment) spawnt in Flycast weiterhin nur
+  ~50 von 437 Entities (10,7 MB belegt nach 50). Die Grundlast nach dem
+  Start (6,4 MB) plus Karte bis KI-Daten (9,2 MB) lässt zu wenig für die
+  Entities: allein die ersten 50 brauchen 1,5 MB, ein NPC beim ersten
+  Laden 250–570 KB (MD5-Mesh mit Gewichten, Deform-Info, Skript-Objekte).
+- [x] Segmente nach Entity-Kosten (Kostenmodell aus den Entity-Defs,
+  pro Segment im Median 12 % genau): `mars_city1` 23 Segmente, das
+  Startsegment hat 216 statt 437 Entities. Es ist eine einzige Portal-Area
+  (~3,1 MB Entities geschätzt) und lässt sich so nicht weiter teilen;
+  Flycast lädt bis ~48 Entities (10,35 MB). Segmente ohne Entity mit Ort
+  bekommen einen Startpunkt neben einem Portal. Alle 100 Karten und
+  Segmente laufen auf dem Host.
+- [x] Geprüft und verworfen: Figuren fern vom Spielerstart später
+  spawnen. In den Startsegmenten aller drei Demo-Karten steht keine Figur
+  weiter als 1024 Einheiten entfernt (Intro-Szenen), der Gewinn war 32 KB.
+- [x] Skript-Anweisungen ohne Zeilen-/Dateinummer (8 statt 12 Byte,
+  Grundlast 6,43 → 6,16 MB). Die Winding-Listen der Kollision (490 KB)
+  entstehen erst beim Zerschneiden von Brushes, nicht mehr für jedes
+  Render-Modell. Flycast spawnt jetzt über 50 Entities.
+- [x] MD5-Meshes binär (`.md5mesh.dmb`, 9,4 MB Text → 3,1 MB), auf dem PC
+  bitgleich zum Text. Die Gewichte liegen gepackt im Speicher (10 statt
+  24 Byte, Fehler in der Grundpose höchstens 0,02 Einheiten beim großen
+  Raumschiff): die Meshes von demo_mars_city1 1,53 → 0,88 MB.
+- [x] LWO-Modelle behielten für jede Oberfläche Indizes für alle Polygone
+  der Ebene (Außenkulisse mc_outside.lwo 720 → 307 KB).
+- [x] PDA-GUI (775 KB) nur geladen, solange das PDA offen ist; der
+  Missionstext eines Ziel-Triggers wird beim Öffnen gesetzt.
+- [x] Fallengelassene Gegenstände, Gibs und Ragdolls (`def_drop*`) werden
+  nicht mehr mit jeder Figur vorgeladen, sondern beim Fallenlassen.
+- [x] Grundlast: Event-Tabellen der Klassen mit 16-Bit-Indizes (−238 KB),
+  pk4-Verzeichnisse einmal statt in jedem Dateinamen (−261 KB). In
+  Flycast 6,16 → 5,72 MB nach dem Engine-Start, 7,88 MB nach dem Laden
+  der Karte; demo_mars_city1 spawnt über 100 von 216 Entities.
+- [x] GUIs: Glyphen der Schriften 36 statt 80 Byte (241 → 109 KB für die
+  vier Schriften des HUD), Listen nach dem Einlesen auf ihre Größe
+  gekürzt (jede `idList` reserviert 16 Plätze). GUIs der Karte
+  1,72 → 1,54 MB, HUD 659 → 577 KB. Gemessen (Analyse-Build,
+  `DC_GUITEST=<gui>` lädt nur ein GUI): alle 145 Fenster des HUD zusammen
+  269 KB, die Ereignis-Skripte des Desktops 130 KB, Schriften 109 KB.
+  Multiplayer- und Debug-Fenster kosten unter 10 KB; das HUD inhaltlich
+  zu kürzen bringt wenig. Der LWO-Loader legt seine Hilfstabellen pro
+  Oberfläche an (vorher 241 KB pro Oberfläche bei mc_outside.lwo).
+- [x] GUIs in der Welt (Konsolen, Monitore, Türen, Aufzüge) ohne
+  Fensterbaum, solange sie nicht benutzt werden: nach dem Laden werden die
+  Fenster wieder freigegeben, beim Zeichnen, bei Eingaben, benannten
+  Ereignissen, Aktivierung oder Trigger neu eingelesen. Nur gezeichnete
+  GUIs werden nach 5 s ohne Zeichnen wieder freigegeben; GUIs mit
+  Ereignissen bleiben, weil Skripte Zustand in Fenstervariablen halten.
+  Der Zustand (`idDict`) bleibt immer. Entities von demo_mars_city1
+  4,18 → 3,50 MB (Host), in Flycast bei Entity 100 9,85 statt 10,40 MB.
+  Offen: Timeline-Animationen einer neu eingelesenen GUI beginnen von
+  vorn; Ruckler beim Neueinlesen auf der Dreamcast noch nicht gemessen.
+- [x] Kollisionsmodelle aus Rendermodellen: Polygone nach dem Aufbau in
+  einen Block kopiert (vorher je eine Allokation, Löcher durch das
+  Verschmelzen), Blätter des BSP-Baums bis 32 statt 8 Einträge
+  (`DC_CMLEAF=<n>` im Analyse-Build zum Vergleichen). mc_outside.lwo
+  442 → 329 KB (2716 → 598 Knoten, 8176 → 4673 Polygon-Referenzen),
+  alle Rendermodell-Kollisionen der Karte 605 → 478 KB.
+  Nachgemessen mit 20000 Traces je Modell (`DC_TRACETEST`, jetzt auch für
+  Rendermodelle): gleich schnell; 96 von 800000 Ergebnissen weichen um
+  mehr als 1 % der Strecke ab, weil andere Polygone verschmolzen werden.
+- [x] Speichermangel wird gemeldet: `Mem_Alloc` gab NULL zurück, und ohne
+  MMU lief die Engine damit weiter. Der frühere Stand „über Entity 150“
+  war so entstanden (Kantenfeld von mc_outside.lwo = NULL). Jetzt hält sie
+  an und druckt Größe, Aufrufer, Karten-Entity und die Belegung des Heaps
+  nach Blockgröße (`DC_HeapWalk`). `scripts/test-flycast.sh` bricht nur
+  noch bei echten Fehlern ab, nicht bei der Meldung von KOS' `sbrk`.
+- [x] Fragmentierung gemessen: beim Laden von demo_mars_city1 liegen nur
+  30–90 KB in Löchern. Pools für kleine Blöcke lohnen sich dort nicht.
+- [x] Aufbau der Kollisionsmodelle ohne Speicherspitze: keine
+  Winding-Listen (492 KB) für Modelle ohne Brushes, Hashtabellen nach dem
+  Verschmelzen freigegeben, Felder an Ort und Stelle gekürzt.
+- [x] Spieler und erste Frames (Host 13,18 → 10,99 MB nach 10 Frames):
+  - MD5-Meshes erst beim ersten Zeichnen, beim Laden nur Gelenke und
+    Bounds (`.dmb` Version 2, Overlay neu erzeugen). Sie bleiben danach
+    bis zum Kartenwechsel im Speicher.
+  - Waffen (Modell, Animationen, Sounds) erst, wenn der Spieler sie besitzt
+  - Decl-Objekte 40 statt 64 Byte plus malloc-Kopf, aus Blöcken zu 128
+    (Quelltext-Prüfsumme je Decl entfällt, die Disc ist unveränderlich)
+  - Sprachtabelle als sortierte Liste mit Zahlenschlüsseln (298 → 202 KB)
+  - `idClip`: 1.024 statt 8.192 Sektoren (−140 KB)
+  - Seite des ungenutzten `idHeap` entfällt (−64 KB), BSP-Knoten 24 Byte
+  - Bei vollem Heap gibt der Animations-Cache Frames frei, bevor die
+    Engine anhält
+- [x] **`demo_mars_city1` lädt in Flycast** (alle 216 Entities, Spieler)
+  und rechnet 10 Spiel-Frames: 11,17 von 11,33 MB belegt, etwa 80 KB frei.
+- [x] Lange Animationen (über 48 KB Bilddaten) lesen zwei Fenster von
+  12 KB von der Disc statt der ganzen Datei
+- [x] Geometrie statischer Modelle liegt nach dem Laden im VRAM (24 statt
+  60 Byte pro Vertex, `R_DC_MoveGeometry`), Puffer der Schattenvolumen
+  entfallen (272 KB). Nach dem Laden sind etwa 630 KB frei, die sich der
+  Animations-Cache beim Spielen teilt. Vorher verdrängten sich die
+  Animationen der Zwischensequenz gegenseitig, und die Hauptschleife stand.
+- [x] **Die Karte wird gezeichnet** (`dc/sys/dc_world.cpp`), siehe Grafik
+- 🔴 Reserve schaffen für Waffen, GUIs und
+  Figuren im Spielverlauf. Größte Posten (Host): Skript 2,4 MB
+  (Anweisungen 0,8, Variablendefinitionen 0,54), Decls 1,2, KI-Daten 0,85,
+  Kollision 0,8, GUIs 0,5, pk4-Index 0,43,
+  BSP-Knoten der Render-Welt 0,27
+- 🟠 Ruckler beim Nachladen (Waffe aufnehmen, erstes Zeichnen einer Figur)
+  auf der Dreamcast messen
+- 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen). Bis
+  dahin hält die Spielfigur am Rand des geladenen Segments an, wo der Boden
+  der Kollision endet (`idPlayer::Move`); vorher fiel sie aus der Welt.
+- 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
+- 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker
+- 🟠 AAS als Binärformat (1,7 MB Text)
+- 🟢 ~8 % der Kollisionsteile ohne Area der nächsten Area zuordnen
+
+## Ladezeit
+
+Gemessen in Flycast bis zum Menü: 14 s (vorher 56 s).
+
+`idFile` und minizip lasen über newlib-`FILE` in 1-KB-Stücken, KOS schickte
+für jeden Sektor einen eigenen GD-ROM-Befehl (~120 KB/s in Flycast). Jetzt
+laufen alle Lesezugriffe auf `/cd` über einen Blockcache
+(`dc/sys/dc_discio.cpp`, 128 KB): ausgerichtete Ziele ab Sektorgrenze, damit
+KOS per DMA mehrere Sektoren am Stück liest. Kleine verstreute Zugriffe
+holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
+5,9 MB Nutzdaten in 318 Lesevorgängen.
+
+- [x] Skripte vorkompiliert (`convert.py scripts`): 21 s → 0,8 s
+- [x] Ausgerichtetes Lesen für alle Dateien und pk4: Dateisystem 10 → 3 s,
+  Decls 5 → 2 s, Menü 9 → 0,5 s
+- 🟠 Auf echter Hardware messen (Flycast emuliert die Laufwerkszeiten nur
+  ungefähr)
+- [x] `demo_mars_city1`: 182 → 12 s in Flycast. Jede Suche nach einer
+  fehlenden Datei listete das Verzeichnis auf. Ein Index auf der Disc
+  (`scripts/disc_index.py`, `DCFILES.IDX`) ersetzt die Suche. Partikelgrenzen
+  werden einmal statt 1000-mal mit gleichem Ergebnis berechnet.
+- 🟠 Rest laut Profil (`make -C dc PROFILE=1`): Entpacken 34 %, CRC 10 %,
+  serielle Ausgabe 8 %
+- 🟠 Disc-Index statt pk4-Verzeichnis (11.152 Einträge)
+
+## Grafik
+
+- [x] Echte Karten auf dem PVR (`convert.py render`, `dc/sys/dc_world.cpp`):
+  Weltgeometrie pro Area als Strips, Licht der Karte mit Lichtbildern und
+  Schatten in die Vertices gebacken, Portale und Türen begrenzen die Sicht,
+  Figuren mit CPU-Skinning und den vier stärksten Lichtern, Texturen und
+  Geometrie nach Bedarf im VRAM. `demo_mars_city1` in Flycast: 9.300
+  Dreiecke, 26 ms pro Bild (keine Messung auf echter Hardware)
+- [x] Monitore, HUD, PDA, Einblendungen: Die Engine wertet die Materialien
+  selbst aus (Farben, Bedingungen, Scrollen), `DrawPicture` gibt jedes Bild
+  sofort an den PVR. Schriften mit 4 Bit pro Pixel, 32 KB pro Seite.
+- 🟠 GUIs: Stufen mit Alpha-Maske verlieren die Form der Maske (nur ihre
+  Stärke bleibt), Videos fehlen, Anzeigen auf Waffen fehlen
+- 🟠 Effekte über das ganze Bild (Berserk, Doppelsicht, Hitzeflimmern)
+- 🔴 Himmel, Partikel, Decals, Sprites und Strahlen
+- 🔴 Bewegte und schaltbare Lichter in der Welt (bisher nur auf Figuren),
+  Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
+- 🟠 Aufwand auf echter Hardware messen; LOD und Strips für statische
+  Modelle (liegen als einzelne Dreiecke vor)
+- 🟠 Nebel
+- 🟠 Taschenlampe: Projektionstextur mit PVR-Bumpmapping
+- 🟠 Modifier-Volume-Schatten für Figuren der echten Karten
+- 🟢 Videotexturen (RoQ) im Level, derzeit stillgelegt
+
+- [x] Hände und Waffen des Spielers (`d3dc/viewmodels.py`): Texturen bis
+  512×512, Normal-Map und Glanz in die Farben gerechnet, Haut mit runden
+  Umrissen (Fäuste 724 → 1616 Dreiecke). Kosten: rund 0,1 MB Grafikspeicher
+  je Textur, unter 2 ms je Bild
+- [x] Dasselbe für NPCs und Gegner, auch für die Varianten aus den Skins:
+  Relief für alle, 512×512 für Köpfe und Gegner (NPC-Körper bleiben bei 256),
+  Köpfe mit runderen Umrissen (rund 350 → 600 Dreiecke). Das eingerechnete Licht
+  kommt von oben, links wie rechts gleich
+
+## Spiel
+
+- 🔴 Spiellogik mit 30 Hz, Gegner-KI, Waffen auf echten Karten
+- [x] Controller (`dc/sys/dc_input.cpp`), Belegung über `bind JOY_…`,
+  Pausenmenü auf Start, „New Game“ startet die erste konvertierte Karte
+- [x] Tastatur und Maus, abschaltbar, Mausgeschwindigkeit einstellbar
+- [x] Einstellungen (Blick umkehren, Tastatur und Maus, Mausgeschwindigkeit)
+  auf der VMU (`dc/sys/dc_vmu.cpp`)
+- 🟠 Rumble-Pack
+- 🟠 Interaktive Konsole
+- [x] PDA mit dem Stick bedienbar
+- 🟠 Interaktive Bildschirme im Level im Spielverlauf testen
+- [x] Speichern und Laden auf der VMU, im Pausenmenü und im Titelmenü, ein
+  Spielstand je Speicherkarte. Von den Schlüsseln der Objekte steht nur im
+  Spielstand, was von der Definition abweicht, der Rest ist LZMA-komprimiert
+  (`engine/neo/framework/File_Lzma.cpp`, 128 KB Fenster im Videospeicher).
+  Demokarten nach einem Rundgang durch alle Abschnitte: 48, 81 und 93 KB,
+  eine VMU fasst 100 KB. Größere Karten der Vollversion sind nicht gemessen;
+  passt ein Stand nicht, sagt es das Menü und der alte bleibt erhalten.
+- 🟠 Speichern dauert im Emulator rund 19 s, davon 14 s Schreiben auf die VMU;
+  auf echter Hardware nicht gemessen
+
+## Ton
+
+- [x] Klänge, die schon laufen, behalten ihre Stimme, solange nichts deutlich
+  Lauteres kommt. Vorher nahmen sich etwa gleich laute lange Klänge die 6
+  Streams gegenseitig weg (Hangar in `mars_city1`: 51 → 31 Starts im Intro)
+- [x] `convert.py sounds`: alle Klänge als Yamaha-ADPCM, mono, höchstens
+  22,05 kHz, in `dcsound.bnk` (Demo: 1475 Klänge, 99 Minuten, 65 MB)
+- [x] `engine/neo/sound/snd_dc.cpp`: die Engine rechnet Lautstärke, Richtung
+  und Verdeckung wie bisher, der AICA mischt. Die lautesten Klänge bekommen
+  die Stimmen. Kosten: rund 0,2 ms je Bild, kein Mischpuffer im Hauptspeicher
+- [x] `dc/sys/dc_sound.cpp`: Klänge über 3 s laufen direkt von der Disc,
+  gelesen von einem eigenen Thread. Kurze liegen im Sound-RAM (rund 1,1 MB neben den
+  Skriptseiten), die am längsten unbenutzten weichen
+- 🟠 Hall (EFX) über den DSP des AICA
+- 🟠 Beim Wechsel des Kartenteils schweigt der Ton bis zum Weiterspielen
+- 🟠 Vollversion: Größe von `dcsound.bnk` messen. Die Datei kommt ganz auf jede
+  Disc, für CD-R wäre eine Auswahl je Karte besser
+- 🟠 Laufwerk auf echter Hardware: reichen 1,3 s Vorrat je Stream, wenn die
+  Engine gleichzeitig liest?
+
+## Werkzeuge und Tests
+
+- ✅ Image Creator (`tools/gdicreator`): GDI, CDI und CD-Tracks aus Demo oder
+  Vollversion, Fenster und Kommandozeile. GDI und CDI der Demo in Flycast bis ins
+  Spiel getestet
+- 🟠 Image Creator mit der Vollversion testen (bisher nur Demo-Daten als
+  `base/pak000.pk4`: Image und Menü gehen, das Spiel braucht die echten Skripte)
+- 🟠 CDI auf CD-R und GDI im GDEMU auf echter Hardware testen
+- 🟢 Alle Karten der Vollversion segmentieren und testen
+
+Testdauer in Flycast: ohne Disc 2 s, Demo-Menü ~21 s, Karte ~17 s.
+Das Skript beendet Flycast, sobald Erfolg oder Fehler im Log steht.
