@@ -16,10 +16,13 @@
 #include "dc_gui.h"
 #include "dc_input.h"
 #include "dc_world.h"
+#include "dc_vmu.h"
 
 namespace {
-enum { HOME, START, CONTROLS, OPTIONS, CREDITS, LOADING } page;
+enum { HOME, START, LOAD, CONTROLS, OPTIONS, CREDITS, LOADING } page;
 int item, skill = 1;
+const char *saved;			// on the memory card
+bool load;
 unsigned previous = ~0u;
 fontInfoEx_t *font;
 idStr mission, title, description, authors;
@@ -128,10 +131,10 @@ float Paragraph( float x, float y, float width, float size, float line, int line
 	return y;
 }
 
-const char *const homeItems[] = { "Start Mission", "Controls", "Options", "Credits" };
+const char *const homeItems[] = { "Start Mission", "Load Game", "Controls", "Options", "Credits" };
 
 void Input( unsigned hit ) {
-	const int count[] = { 4, 3, 1, 3, 1, 1 };
+	const int count[] = { 5, 3, 1, 1, 3, 1, 1 };
 	if ( hit ) {
 		DC_MenuSound( "guisounds_menuclickup", 1 );
 	}
@@ -146,17 +149,26 @@ void Input( unsigned hit ) {
 		row = ( row + 1 ) % count[page];
 	}
 	if ( page != HOME && ( hit & CONT_B ) ) {
+		DC_StoreSettings();
 		item = 0;
 		page = HOME;
 	} else if ( hit & ( CONT_A | CONT_START ) ) {
 		switch ( page ) {
 			case HOME:
-				page = item == 0 ? START : item == 1 ? CONTROLS : item == 2 ? OPTIONS : CREDITS;
+				page = item == 0 ? START : item == 1 ? LOAD : item == 2 ? CONTROLS : item == 3 ? OPTIONS : CREDITS;
+				if ( page == LOAD ) {
+					saved = DC_SavedGame();
+				}
 				item = 0;
 				break;
 			case START:
 				cvarSystem->SetCVarInteger( "tdm_difficulty", skill );
 				page = LOADING;
+				load = false;
+				break;
+			case LOAD:
+				page = saved ? LOADING : HOME;
+				load = true;
 				break;
 			case OPTIONS:
 				if ( item == 0 ) {
@@ -206,14 +218,17 @@ void DC_TdmMenu( unsigned buttons ) {
 		Centered( 300, 0.4f, "Loading", RED );
 	} else if ( page == HOME ) {
 		Centered( 208, 0.34f, title, FADED );
-		for ( int i = 0; i < 4; i++ ) {
-			Row( i, item, 252 + i * 36, homeItems[i] );
+		for ( int i = 0; i < 5; i++ ) {
+			Row( i, item, 248 + i * 34, homeItems[i] );
 		}
 	} else if ( page == START ) {
 		const float y = Paragraph( 80, 212, 480, 0.26f, 20, 5, description, INK );
 		for ( int i = 0; i < 3; i++ ) {
 			Row( i, skill, Max( y + 24, 262.0f ) + i * 34, skills[i] );
 		}
+	} else if ( page == LOAD ) {
+		Centered( 250, 0.36f, saved ? "Load this game?" : "No saved game on a memory card", INK );
+		Centered( 300, 0.36f, saved ? saved : "", RED );
 	} else if ( page == CONTROLS ) {
 		for ( int i = 0; i < 13 && dc_tdmControls[i][0]; i++ ) {
 			Text( 90, 196 + i * 18, 0.24f, dc_tdmControls[i][0], RED );
@@ -237,6 +252,10 @@ void DC_TdmMenu( unsigned buttons ) {
 		pvr_wait_render_done();
 		Mem_Free( font );
 		font = NULL;
+		if ( load ) {
+			DC_LoadGame();
+			return;
+		}
 		idStr map = mission;
 		char *buffer;
 		if ( fileSystem->ReadFile( "startingmap.txt", (void **)&buffer ) > 0 ) {

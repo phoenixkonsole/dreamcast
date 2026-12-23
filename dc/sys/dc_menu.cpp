@@ -6,6 +6,7 @@
 #include "dc_area.h"
 #include "dc_bench.h"
 #include "dc_world.h"
+#include "dc_vmu.h"
 #include "dc_input.h"
 #include <arch/arch.h>
 #include <cstring>
@@ -176,6 +177,7 @@ Texture stars, planet, halo, logo;
 bool pc;
 bool switchFailed;
 int skill = 1;
+const char *savedGame;     // on the memory card, for LOAD GAME
 
 void globe() {
     pvr_prim(&planet.poly,sizeof(planet.poly));
@@ -204,6 +206,7 @@ void pcInput(unsigned buttons) {
     previous = buttons;
     if (!hit) return;
     DC_MenuSound("guisounds_menuclickup", 1);
+    if (page == Options && (hit & CONT_B)) DC_StoreSettings();
     if (hit & CONT_B) {
         if (page == Area) DC_CloseArea();
         page = Home;
@@ -215,6 +218,7 @@ void pcInput(unsigned buttons) {
         if (hit & (CONT_A|CONT_START)) {
             const Page actions[] = {Difficulty,Unavailable,Unavailable,Options,Credits,Exit};
             page = actions[selected];
+            if (selected == 1) savedGame = DC_SavedGame();
         }
     } else if (page == Difficulty) {
         if (hit & CONT_DPAD_UP) skill = (skill+2)%3;
@@ -230,6 +234,9 @@ void pcInput(unsigned buttons) {
             else if (setting == 1) DC_ToggleKeyboardMouse(true);
             else DC_MouseSpeed(true);
         }
+    } else if (page == Unavailable && selected == 1 && savedGame && (hit & CONT_A)) {
+        page = Home;
+        DC_LoadGame();
     } else if (page == Exit && (hit & CONT_A)) {
         arch_exit();
     } else if (page != Area && (hit & CONT_A)) page = Home;
@@ -270,7 +277,8 @@ void pcDraw() {
             text(55,271,2,"KALLISTIOS",muted);
         } else if (page == Exit) text(55,218,2,"A  CONFIRM EXIT",white);
         else text(55,218,2,selected==0 ? "AREA FILE MISSING OR INVALID" :
-            selected==1 ? "NO SAVED GAMES" : "SINGLE PLAYER BUILD",white);
+            selected==1 ? savedGame ? savedGame : "NO SAVED GAMES" : "SINGLE PLAYER BUILD",white);
+        if (page == Unavailable && selected == 1 && savedGame) text(55,322,2,"A  LOAD",muted);
         text(445,322,2,"B  BACK",muted);
     }
     pvr_list_finish();
@@ -284,16 +292,32 @@ void pcDraw() {
 namespace {
 int pauseItem;
 #ifdef DC_TDM
-enum { P_CONTINUE, P_OBJECTIVES, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RESTART, P_MENU, pauseItems };
+enum { P_CONTINUE, P_OBJECTIVES, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RESTART, P_MENU, pauseItems };
 #else
-enum { P_CONTINUE, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RESTART, P_MENU, pauseItems };
+enum { P_CONTINUE, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RESTART, P_MENU, pauseItems };
 #endif
 int pauseControls;     // 1 controller, 2 keyboard and mouse
+int saving;            // frames since SAVE GAME, 0: not saving
+const char *question;  // LOAD GAME: what is on the card
 
 void pauseInput(unsigned buttons) {
     unsigned hit = buttons & ~previous;
     previous = buttons;
     if (hit) DC_MenuSound("guisounds_menuclickup", 1);
+    if (saving) {
+        // the text has to be on the screen before everything stops
+        if (++saving == 5) DC_SaveGame();
+        if (saving > 5 && DC_SaveResult() && hit) saving = 0;
+        return;
+    }
+    if (question) {
+        if ((hit & CONT_A) && question[0]) {
+            DC_SetPaused(false);
+            DC_LoadGame();
+        }
+        if (hit) question = nullptr;
+        return;
+    }
     if (pauseControls) {
         if (hit & (CONT_B|CONT_START)) pauseControls = 0;
         else if (hit & CONT_A) pauseControls = (pauseControls+1)%3;
@@ -303,7 +327,12 @@ void pauseInput(unsigned buttons) {
     if (hit & CONT_DPAD_DOWN) pauseItem = (pauseItem+1)%pauseItems;
     if (hit & (CONT_B|CONT_START)) DC_SetPaused(false);
     else if (hit & CONT_A) {
-        if (pauseItem == P_CONTROLS) pauseControls = 1;
+        if (pauseItem == P_SAVE) saving = 1;
+        else if (pauseItem == P_LOAD) {
+            question = DC_SavedGame();
+            if (!question) question = "";
+        }
+        else if (pauseItem == P_CONTROLS) pauseControls = 1;
         else if (pauseItem == P_INVERT) DC_ToggleInvertLook(true);
         else if (pauseItem == P_KEYS) DC_ToggleKeyboardMouse(true);
         else if (pauseItem == P_SPEED) DC_MouseSpeed(true);
@@ -321,14 +350,27 @@ void pauseInput(unsigned buttons) {
 void pauseDraw() {
     const float back = DC_WORLD_DEPTH*100, front = DC_WORLD_DEPTH*101, top = DC_WORLD_DEPTH*102;     // nearer than the world
     pvr_prim(&header,sizeof(header));
-    rect(150,90,340,60+34*pauseItems,0xff101924,back);
-    rect(150,90,340,3,0xff9eddf8,front);
+    if (saving || question) {
+        const char *result = saving > 5 ? DC_SaveResult() : nullptr;
+        const char *line = question ? question[0] ? "LOAD THIS GAME" : "NO SAVED GAMES" : result ? result : "SAVING";
+        const char *below = question ? question : result ? "" : "DO NOT REMOVE THE CARD";
+        rect(100,180,440,120,0xff101924,back);
+        rect(100,180,440,3,0xff9eddf8,front);
+        textZ = top;
+        text(120,200,2,line,0xff9eddf8);
+        text(120,230,2,below,white);
+        text(120,268,2,question && question[0] ? "A  LOAD     B  BACK" : question || result ? "A  OK" : "",muted);
+        textZ = 3;
+        return;
+    }
+    rect(150,44,340,58+34*pauseItems,0xff101924,back);
+    rect(150,44,340,3,0xff9eddf8,front);
     textZ = top;
 #ifdef DC_TDM
     if (pauseControls == 1) {
         for (int i=0; i<13 && dc_tdmControls[i][0]; ++i) {
-            text(162,108+i*21,2,dc_tdmControls[i][0],0xff9eddf8);
-            text(162+12*14,108+i*21,1,dc_tdmControls[i][1],white);
+            text(162,66+i*21,2,dc_tdmControls[i][0],0xff9eddf8);
+            text(162+12*14,66+i*21,1,dc_tdmControls[i][1],white);
         }
     } else
 #endif
@@ -347,7 +389,7 @@ void pauseDraw() {
             "F           FLASHLIGHT", "R           RELOAD", "TAB         PDA", "0 TO 9      WEAPONS"
 #endif
         };
-        for (int i=0; i<13; ++i) text(168,108+i*21,2,(pauseControls == 1 ? lines : keys)[i],white);
+        for (int i=0; i<13; ++i) text(168,66+i*21,2,(pauseControls == 1 ? lines : keys)[i],white);
     } else {
         char speed[24];
         sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(false));
@@ -355,13 +397,13 @@ void pauseDraw() {
 #ifdef DC_TDM
             "OBJECTIVES",
 #endif
-            "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
+            "SAVE GAME", "LOAD GAME", "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
             DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF", speed,
             "RESTART MAP", "MAIN MENU"};
-        text(170,108,3,"PAUSE",0xff9eddf8);
+        text(170,60,3,"PAUSE",0xff9eddf8);
         for (int i=0; i<pauseItems; ++i) {
-            if (i == pauseItem) rect(160,144+i*34,320,30,0xff345a71,front);
-            text(176,152+i*34,2,labels[i],i == pauseItem ? white : muted);
+            if (i == pauseItem) rect(160,94+i*34,320,30,0xff345a71,front);
+            text(176,102+i*34,2,labels[i],i == pauseItem ? white : muted);
         }
     }
     textZ = 3;
@@ -391,6 +433,9 @@ bool DC_BenchScene(int scene) {
 void DC_MenuFrame() {
     static bool started = false;
     if (!started) {
+        static bool vmu = false;
+        if (!vmu) DC_VmuInit();
+        vmu = true;
         if (DC_InitPVR() < 0) {
             printf("[DC] PVR initialization failed\n");
             return;
@@ -445,6 +490,9 @@ void DC_MenuFrame() {
         } else {
             previous = ~0u;     // a button has to be released before the menu takes it
             pauseItem = 0;
+            saving = 0;
+            question = nullptr;
+            DC_StoreSettings();
         }
         const int loading = DC_SegmentLoading();
         loadingScene = loading == 2;

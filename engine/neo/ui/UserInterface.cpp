@@ -114,7 +114,15 @@ void idUserInterfaceManagerLocal::EndLevelLoad() {
 			// use this to make sure no materials still reference this gui
 			bool remove = true;
 			for ( int j = 0; j < declManager->GetNumDecls( DECL_MATERIAL ); j++ ) {
+#ifdef ID_DREAMCAST_PORT
+				// not another 600 KB for materials nobody uses
+				const idMaterial *material = static_cast<const idMaterial *>(declManager->DC_ParsedDecl( DECL_MATERIAL, j ));
+				if ( !material ) {
+					continue;
+				}
+#else
 				const idMaterial *material = static_cast<const idMaterial *>(declManager->DeclByIndex( DECL_MATERIAL, j, false ));
+#endif
 				if ( material->GlobalGui() == guis[i] ) {
 					remove = false;
 					break;

@@ -598,10 +598,11 @@ void idAFAttachment::Damage( idEntity *inflictor, idEntity *attacker, const idVe
 	const char *damageDefName, const float damageScale, const int location, trace_t *tr )
 {
 	trace_t *pTrace = NULL;
+	trace_t TraceCopy;		// port: was gone when Damage read it
 
 	if( tr )
 	{
-		trace_t TraceCopy = *tr;
+		TraceCopy = *tr;
 
 		//TDM Fix: Propagate the trace.
 		// Also, some things like KO check the endpoint of the trace rather than the "location" for the joint hit

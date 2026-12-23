@@ -26,17 +26,36 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-#ifndef __FILE_DEFLATE_H__
-#define __FILE_DEFLATE_H__
+#ifndef __FILE_LZMA_H__
+#define __FILE_LZMA_H__
 
-class idFile;
+/*
+===============================================================================
 
-// Wraps a file opened for writing: what is written to the returned file is
-// stored deflate compressed. Closing the returned file closes the wrapped one.
-idFile *	DeflateFileWrite( idFile *file );
+	Compressed savegames, see File_Lzma.cpp. Both take over the given file.
 
-// Returns a file that reads a file written through DeflateFileWrite, or the
-// file itself, rewound, if it is not compressed.
-idFile *	DeflateFileRead( idFile *file );
+===============================================================================
+*/
 
-#endif /* !__FILE_DEFLATE_H__ */
+// Returns a file that compresses what is written to it into file, or file
+// itself if there is no memory for that.
+idFile *	LzmaFileWrite( idFile *file );
+
+// Returns a file that reads a file written through LzmaFileWrite, or the
+// file itself if it is not compressed.
+idFile *	LzmaFileRead( idFile *file );
+
+#ifdef ID_DREAMCAST_PORT
+// Where savegames go and where the compressor works (850 KB), NULL: files and
+// main memory. See dc/sys/dc_vmu.cpp.
+struct dcSaveStore_t {
+	void *		(*Alloc)( int bytes );
+	void		(*Free)( void *mem );
+	idFile *	(*OpenWrite)( const char *title );	// closing it stores it
+	idFile *	(*OpenRead)( void );
+	bool		(*Stored)( void );					// did the last one get stored?
+};
+extern const dcSaveStore_t *dc_saveStore;
+#endif
+
+#endif /* !__FILE_LZMA_H__ */

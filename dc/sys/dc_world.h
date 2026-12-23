@@ -14,6 +14,10 @@ bool DC_WorldActive();
 void DC_WorldFrame( void (*overlay)() );
 // Frees all video memory of the world. No frame may be in flight.
 void DC_WorldRelease();
+// Video memory for the CPU (through its cache), textures make room for it.
+// NULL: not enough
+void *DC_WorldAlloc( int size );
+void DC_WorldFree( void *mem );
 #ifdef DC_TDM
 // Pictures of the menu, within the translucent list, each on top of the one
 // before. The name is that of the image, color is argb.
