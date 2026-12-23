@@ -326,6 +326,19 @@ Resource *Texture( unsigned offset ) {
 	return r->mem ? r : NULL;
 }
 
+// stands in for a texture that is still on the disc
+pvr_ptr_t DarkTexture( void ) {
+	static pvr_ptr_t mem;
+	if ( !mem && ( mem = AllocVideo( 8 * 8 * 2 ) ) != NULL ) {
+		static unsigned short texels[64] __attribute__( ( aligned( 32 ) ) );
+		for ( int i = 0; i < 64; i++ ) {
+			texels[i] = 0x18e3;		// an eighth of white
+		}
+		pvr_txr_load( texels, mem, sizeof( texels ) );
+	}
+	return mem;
+}
+
 int MaterialIndex( const idMaterial *m ) {
 	int i = m->Index();
 	while ( materialOfDecl.Num() <= i ) {
@@ -500,7 +513,13 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 		if ( glow || mode != OPAQUE_MODE ) {
 			return false;
 		}
-		pvr_poly_cxt_col( &ctx, list );
+		// Not loaded yet: dark for a few frames. Without a texture the light
+		// alone would show, nearly white.
+		pvr_ptr_t dark = DarkTexture();
+		if ( !dark ) {
+			return false;
+		}
+		pvr_poly_cxt_txr( &ctx, list, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, 8, 8, dark, PVR_FILTER_NONE );
 	} else {
 		pvr_poly_cxt_txr( &ctx, list, t->format & ~( 1u << 31 ), t->side, t->side, t->base, PVR_FILTER_BILINEAR );
 		ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
