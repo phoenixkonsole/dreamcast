@@ -1,7 +1,14 @@
 # Builds the image creator for Windows, macOS and Linux. No game data involved.
+# Started by hand with the tag of an existing release, it builds that version
+# and puts the packages and their checksums into the release.
 name: GDI Creator
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Tag of an existing release to put the packages into, such as v1.4. Empty: only build"
+        type: string
+        default: ""
   push:
     branches: ["claude/epic-noether-em14jp", the-dark-mod-dc, main]
     paths: ["tools/gdicreator/**", ".github/workflows/gdicreator.yml"]
@@ -18,9 +25,11 @@ jobs:
           - {os: macos-15-intel, name: macOS-Intel}
           - {os: ubuntu-22.04, name: Linux}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release && format('refs/tags/{0}', inputs.release) || github.sha }}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -r tools/gdicreator/requirements.txt pytest pyinstaller
@@ -43,3 +52,22 @@ jobs:
         with:
           name: Doom3DC-Creator-${{ matrix.name }}
           path: Doom3DC-Creator-*.*
+  release:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.release != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.release }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: packages, pattern: Doom3DC-Creator-*, merge-multiple: true}
+      - name: Put the packages into the release
+        run: |
+          cd packages
+          test "$(ls Doom3DC-Creator-* | wc -l)" = 4
+          sha256sum Doom3DC-Creator-* | tee SHA256SUMS.txt
+          gh release upload "$TAG" --clobber -- Doom3DC-Creator-* SHA256SUMS.txt
