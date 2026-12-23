@@ -1189,6 +1189,11 @@ void R_ListRenderEntityDefs_f( const idCmdArgs &args );
 
 bool R_IssueEntityDefCallback( idRenderEntityLocal *def );
 idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def );
+#ifdef ID_DREAMCAST_PORT
+// Traces against animated models without their engine surfaces, in the space
+// of the entity. NULL or false: the engine does it. See dc/sys/dc_world.cpp.
+extern bool (*dc_modelTrace)( modelTrace_t &trace, idRenderEntityLocal *def, const idVec3 &start, const idVec3 &end, float radius );
+#endif
 
 viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def );
 viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *def );
