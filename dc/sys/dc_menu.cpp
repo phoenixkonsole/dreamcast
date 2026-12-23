@@ -12,6 +12,10 @@
 #include <cmath>
 #include <cstdio>
 int DC_SegmentLoading();     // game/Segments_dc.cpp
+#ifdef DC_TDM
+void DC_TdmMenu(unsigned buttons);              // dc_menu_tdm.cpp
+extern const char *const dc_tdmControls[13][2];
+#endif
 
 namespace {
 enum Page { Home, Preview, Options, Controls, Difficulty, Unavailable, Credits, Exit, Area };
@@ -279,8 +283,12 @@ void pcDraw() {
 // Pause menu in front of the running map
 namespace {
 int pauseItem;
+#ifdef DC_TDM
+enum { P_CONTINUE, P_OBJECTIVES, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RESTART, P_MENU, pauseItems };
+#else
+enum { P_CONTINUE, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RESTART, P_MENU, pauseItems };
+#endif
 int pauseControls;     // 1 controller, 2 keyboard and mouse
-const int pauseItems = 7;
 
 void pauseInput(unsigned buttons) {
     unsigned hit = buttons & ~previous;
@@ -295,14 +303,17 @@ void pauseInput(unsigned buttons) {
     if (hit & CONT_DPAD_DOWN) pauseItem = (pauseItem+1)%pauseItems;
     if (hit & (CONT_B|CONT_START)) DC_SetPaused(false);
     else if (hit & CONT_A) {
-        if (pauseItem == 1) pauseControls = 1;
-        else if (pauseItem == 2) DC_ToggleInvertLook(true);
-        else if (pauseItem == 3) DC_ToggleKeyboardMouse(true);
-        else if (pauseItem == 4) DC_MouseSpeed(true);
+        if (pauseItem == P_CONTROLS) pauseControls = 1;
+        else if (pauseItem == P_INVERT) DC_ToggleInvertLook(true);
+        else if (pauseItem == P_KEYS) DC_ToggleKeyboardMouse(true);
+        else if (pauseItem == P_SPEED) DC_MouseSpeed(true);
         else {
             DC_SetPaused(false);
-            if (pauseItem == 5) DC_RestartMap();
-            if (pauseItem == 6) DC_Command("disconnect\n");
+#ifdef DC_TDM
+            if (pauseItem == P_OBJECTIVES) DC_TapObjectives();
+#endif
+            if (pauseItem == P_RESTART) DC_RestartMap();
+            if (pauseItem == P_MENU) DC_Command("disconnect\n");
         }
     }
 }
@@ -313,6 +324,14 @@ void pauseDraw() {
     rect(150,90,340,300,0xff101924,back);
     rect(150,90,340,3,0xff9eddf8,front);
     textZ = top;
+#ifdef DC_TDM
+    if (pauseControls == 1) {
+        for (int i=0; i<13 && dc_tdmControls[i][0]; ++i) {
+            text(162,108+i*21,2,dc_tdmControls[i][0],0xff9eddf8);
+            text(162+12*14,108+i*21,1,dc_tdmControls[i][1],white);
+        }
+    } else
+#endif
     if (pauseControls) {
         static const char *lines[] = {
             "STICK       LOOK", "Y A X B     MOVE", "Y TWICE     RUN", "R           FIRE  USE", "L           JUMP",
@@ -322,13 +341,21 @@ void pauseDraw() {
         static const char *keys[] = {
             "MOUSE       LOOK", "W A S D     MOVE", "SHIFT       RUN", "LEFT        FIRE  USE", "RIGHT       JUMP",
             "WHEEL       WEAPON", "MIDDLE  Z   ZOOM", "SPACE       JUMP", "C           CROUCH",
+#ifdef DC_TDM
+            "RIGHT  F    USE", "Q E         LEAN", "TAB         OBJECTIVES", "0 TO 9      WEAPONS"
+#else
             "F           FLASHLIGHT", "R           RELOAD", "TAB         PDA", "0 TO 9      WEAPONS"
+#endif
         };
         for (int i=0; i<13; ++i) text(168,108+i*21,2,(pauseControls == 1 ? lines : keys)[i],white);
     } else {
         char speed[24];
         sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(false));
-        const char *labels[] = {"CONTINUE", "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
+        const char *labels[] = {"CONTINUE",
+#ifdef DC_TDM
+            "OBJECTIVES",
+#endif
+            "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
             DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF", speed,
             "RESTART MAP", "MAIN MENU"};
         text(170,108,3,"PAUSE",0xff9eddf8);
@@ -373,6 +400,7 @@ void DC_MenuFrame() {
         ctx.gen.culling = PVR_CULLING_NONE;
         pvr_poly_compile(&header,&ctx);
         pvr_set_bg_color(0.035f,0.055f,0.075f);
+#ifndef DC_TDM
         if (!DC_ReadLayout(items,9)) {
             // another menu script than expected: own positions, English texts
             static const char *labels[] = {"NEW GAME","LOAD GAME","MULTIPLAYER","OPTIONS","CREDITS","EXIT",
@@ -394,6 +422,7 @@ void DC_MenuFrame() {
         }
         printf("[DC] %s menu ready, %lu VRAM bytes free\n",pc ? "PC" : "native", (unsigned long)pvr_mem_available());
         if (!DC_WorldActive()) DC_MenuSound("guisounds_menu", 2);
+#endif
         started = true;
     }
     static bool inWorld = false;
@@ -433,6 +462,10 @@ void DC_MenuFrame() {
     }
     dcPad_t pad;
     DC_MenuState(pad);
+#ifdef DC_TDM
+    DC_TdmMenu(pad.buttons);
+    return;
+#endif
     (pc ? pcInput : input)(pad.buttons);
     if (!paused) angle = fmodf(angle+(pc ? 0.0007f : 0.013f),6.283185f);
     if (page == Preview) angle += pad.x * 0.0007f;

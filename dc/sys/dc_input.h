@@ -13,3 +13,6 @@ int DC_MouseSpeed( bool next );
 void DC_BindController( void );
 
 extern bool dc_paused;		// Session.cpp: no game frames while the pause menu is open
+#ifdef DC_TDM
+void DC_TapObjectives( void );
+#endif

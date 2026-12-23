@@ -1551,3 +1551,55 @@ void DC_WorldFrame( void (*overlay)() ) {
 			frame, statArea, statAreas, statEnts, statGuis, statTris, Sys_Milliseconds() - start, (unsigned long)pvr_mem_available(), missing ? ", incomplete" : "" );
 	}
 }
+
+#ifdef DC_TDM
+namespace {
+float	menuLayer;
+}
+
+void DC_PicturesBegin() {
+	LoadMaterials();
+	frame++;
+	loadBudget = 0x7fffffff;
+	menuLayer = 1.0f;
+}
+
+void DC_Picture( const char *image, float x, float y, float w, float h, float s1, float t1, float s2, float t2, unsigned color ) {
+	char name[256];
+	idStr::Copynz( name, image, sizeof( name ) );
+	char *ext = strstr( name, ".tga" );
+	if ( ext ) {
+		*ext = '\0';
+	}
+	const ImageEntry *e = Find( images, numImages, HashName( name ) );
+	const Resource *t = e ? Texture( e->offset ) : NULL;
+	if ( !t ) {
+		return;
+	}
+	const bool vq = ( t->format & ( 1u << 30 ) ) != 0;
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+	pvr_poly_cxt_txr( &ctx, PVR_LIST_TR_POLY, t->format & ~( 1u << 31 ), t->side, t->side, vq ? t->base : t->mem, PVR_FILTER_BILINEAR );
+	ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
+	ctx.txr.env = PVR_TXRENV_MODULATEALPHA;
+	ctx.gen.culling = PVR_CULLING_NONE;
+	ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+	ctx.blend.src = PVR_BLEND_SRCALPHA;
+	ctx.blend.dst = PVR_BLEND_INVSRCALPHA;
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
+	menuLayer += 0.001f;
+	for ( int i = 0; i < 4; i++ ) {
+		pvr_vertex_t v;
+		v.flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+		v.x = i & 1 ? x + w : x;
+		v.y = i & 2 ? y + h : y;
+		v.z = menuLayer;
+		v.u = i & 1 ? s2 : s1;
+		v.v = i & 2 ? t2 : t1;
+		v.argb = color;
+		v.oargb = 0;
+		pvr_prim( &v, sizeof( v ) );
+	}
+}
+#endif

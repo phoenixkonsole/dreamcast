@@ -270,6 +270,14 @@ static void ReadPad( dcPad_t &pad ) {
 #endif
 }
 
+#ifdef DC_TDM
+static int tapObjectives;
+
+void DC_TapObjectives( void ) {
+	tapObjectives = Sys_Milliseconds() + 150;
+}
+#endif
+
 void Sys_GenerateEvents( void ) {
 #ifndef DC_HOST_ANALYSIS
 	static bool escape, shifted;
@@ -327,6 +335,26 @@ void Sys_GenerateEvents( void ) {
 	Button( J_BTN_RPADDLE1, ( second & CONT_DPAD_LEFT ) != 0 );
 	Button( J_BTN_RPADDLE2, ( second & CONT_DPAD_RIGHT ) != 0 );
 
+#ifdef DC_TDM
+	// The left trigger: held to creep and to choose with the D-pad, a short
+	// press without the D-pad jumps. Jumps are loud, none must slip in.
+	static int pressed, jump;
+	static bool left, used;
+	const int now = Sys_Milliseconds();
+	if ( pad.left > 64 ) {
+		if ( !left ) {
+			pressed = now;
+			used = false;
+		}
+		used |= dpad != 0;
+	} else if ( left && !used && now - pressed < 250 ) {
+		jump = now + 150;
+	}
+	left = pad.left > 64;
+	Button( J_BTN_LSHOULDER, now < jump );
+	Button( J_BTN_RSHOULDER, now < tapObjectives );
+#endif
+
 	Axis( AXIS_RIGHT_X, idMath::ClampInt( -32767, 32767, pad.x * 258 ) );
 	Axis( AXIS_RIGHT_Y, idMath::ClampInt( -32767, 32767, pad.y * 258 ) );
 	// A clicks in the PDA and on monitors, like the fire trigger
@@ -343,6 +371,18 @@ void DC_BindController( void ) {
 		{ "JOY_BTN_NORTH", "_forward" }, { "JOY_BTN_SOUTH", "_back" },
 		{ "JOY_BTN_WEST", "_moveleft" }, { "JOY_BTN_EAST", "_moveright" },
 		{ "JOY_BTN_LSTICK", "_speed" },
+#ifdef DC_TDM
+		{ "JOY_TRIGGER2", "_attack" }, { "JOY_TRIGGER1", "_button5" },		// creep
+		{ "JOY_BTN_LSHOULDER", "_moveup" },		// short press of the left trigger
+		{ "JOY_BTN_RSHOULDER", "_impulse19" },	// objectives, from the pause menu
+		{ "JOY_DPAD_UP", "_impulse41" },		// use
+		{ "JOY_DPAD_DOWN", "_impulse23" },		// crouch
+		{ "JOY_DPAD_LEFT", "_impulse45" }, { "JOY_DPAD_RIGHT", "_impulse46" },			// lean
+		{ "JOY_BTN_LPADDLE1", "_impulse51" },	// left trigger and up: use item
+		{ "JOY_BTN_LPADDLE2", "_impulse14" },	// next weapon
+		{ "JOY_BTN_RPADDLE1", "_impulse48" }, { "JOY_BTN_RPADDLE2", "_impulse47" },	// choose item
+		{ "c", "_impulse23" }, { "f", "_impulse41" }, { "TAB", "_impulse19" }, { "SPACE", "_moveup" },
+#else
 		{ "JOY_TRIGGER2", "_attack" }, { "JOY_TRIGGER1", "_moveup" },
 		{ "JOY_DPAD_UP", "_impulse11" },		// flashlight
 		{ "JOY_DPAD_DOWN", "_movedown" },
@@ -352,6 +392,7 @@ void DC_BindController( void ) {
 		{ "JOY_BTN_LPADDLE2", "_zoom" },
 		{ "JOY_BTN_RPADDLE1", "_impulse15" },	// previous weapon
 		{ "JOY_BTN_RPADDLE2", "_impulse0" },	// fists
+#endif
 	};
 	for ( unsigned i = 0; i < sizeof( binds ) / sizeof( binds[0] ); i++ ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "bind %s \"%s\"\n", binds[i][0], binds[i][1] ) );

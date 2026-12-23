@@ -1725,6 +1725,16 @@ void idCommonLocal::InitLanguageDict( void ) {
 	}
 
 	fileSystem->FreeFileList(langFiles);
+#ifdef DC_TDM
+	// the texts of the mission
+	fileName = va( "strings/fm/%s.lang", langName.c_str() );
+	if ( fileSystem->ReadFile( fileName, NULL, NULL ) <= 0 ) {
+		fileName = "strings/fm/english.lang";
+	}
+	if ( fileSystem->ReadFile( fileName, NULL, NULL ) > 0 ) {
+		languageDict.Load( fileName, false );
+	}
+#endif
 #ifdef DC_HOST_ANALYSIS
 	// DC_LANGDUMP=<file>: all strings through GetString, to compare with the .lang files
 	if ( getenv( "DC_LANGDUMP" ) ) {
