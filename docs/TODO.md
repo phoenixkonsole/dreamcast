@@ -353,6 +353,9 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 ## Ton
 
+- [x] Klänge, die schon laufen, behalten ihre Stimme, solange nichts deutlich
+  Lauteres kommt. Vorher nahmen sich etwa gleich laute lange Klänge die 6
+  Streams gegenseitig weg (Hangar in `mars_city1`: 51 → 31 Starts im Intro)
 - [x] `convert.py sounds`: alle Klänge als Yamaha-ADPCM, mono, höchstens
   22,05 kHz, in `dcsound.bnk` (Demo: 1475 Klänge, 99 Minuten, 65 MB)
 - [x] `engine/neo/sound/snd_dc.cpp`: die Engine rechnet Lautstärke, Richtung

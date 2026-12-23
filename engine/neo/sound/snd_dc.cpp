@@ -215,6 +215,7 @@ struct audible_t {
 	int					rate;
 	short				volume;
 	short				pan;
+	short				rank;			// who gets a voice
 };
 
 struct voice_t {
@@ -300,7 +301,7 @@ void DC_AddVoice( idSoundChannel *chan, float volume, const float ears[2], float
 }
 
 static int Louder( const void *a, const void *b ) {
-	return ( (const audible_t *)b )->volume - ( (const audible_t *)a )->volume;
+	return ( (const audible_t *)b )->rank - ( (const audible_t *)a )->rank;
 }
 
 static sndPart_t PartOf( const idSoundSample *s ) {
@@ -323,6 +324,14 @@ static void PlayVoices( void ) {
 	int count[2] = { 0, 0 };
 	bool keep[SND_VOICES + SND_STREAMS];
 
+	for ( int i = 0; i < numAudible; i++ ) {
+		// what sounds already stays unless something is clearly louder: two
+		// that are about as loud would take the voice from each other again
+		// and again, a stream with a gap each time
+		audible_t &a = audible[i];
+		const int v = a.chan->voice;
+		a.rank = v >= 0 && voices[v].chan == a.chan ? a.volume * 3 / 2 + 8 : a.volume;
+	}
 	qsort( audible, numAudible, sizeof( audible[0] ), Louder );
 	memset( keep, 0, sizeof( keep ) );
 
