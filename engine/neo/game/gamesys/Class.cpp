@@ -72,7 +72,8 @@ idTypeInfo::idTypeInfo( const char *classname, const char *superclass, idEventFu
 	this->eventCallbacks	= eventCallbacks;
 	this->eventMap			= NULL;
 #ifdef ID_DREAMCAST_PORT
-	this->eventFuncs		= NULL;
+	this->numEvents			= 0;
+	this->eventClass		= NULL;
 #endif
 	this->Spawn				= Spawn;
 	this->Save				= Save;
@@ -125,11 +126,13 @@ table for fast lookups of event functions.  Should only be called once.
 */
 void idTypeInfo::Init( void ) {
 	idTypeInfo				*c;
-	idEventFunc<idClass>	*def;
 	int						ev;
 	int						i;
+#ifndef ID_DREAMCAST_PORT
+	idEventFunc<idClass>	*def;
 	bool					*set;
 	int						num;
+#endif
 
 	if ( eventMap ) {
 		// we've already been initialized by a subclass
@@ -158,7 +161,8 @@ void idTypeInfo::Init( void ) {
 	if ( ( !eventCallbacks || !eventCallbacks->event ) && super ) {
 		eventMap = super->eventMap;
 #ifdef ID_DREAMCAST_PORT
-		eventFuncs = super->eventFuncs;
+		numEvents = super->numEvents;
+		eventClass = super->eventClass;
 #endif
 		return;
 	}
@@ -169,28 +173,27 @@ void idTypeInfo::Init( void ) {
 	// Allocate our new table.  It has to have as many entries as there
 	// are events.  NOTE: could save some space by keeping track of the maximum
 	// event that the class responds to and doing range checking.
-	num = idEventDef::NumEventCommands();
 #ifdef ID_DREAMCAST_PORT
-	int numFuncs = 1;
-	for( c = this; c != NULL; c = c->super ) {
-		for( i = 0; c->eventCallbacks && c->eventCallbacks[ i ].event != NULL; i++ ) {
-			numFuncs++;
+	// sorted by number; of two for the same event the first one counts
+	for ( numEvents = 0; eventCallbacks && eventCallbacks[ numEvents ].event != NULL; numEvents++ ) {
+	}
+	eventMap = new dcEvent_t[ numEvents + 1 ];
+	eventClass = this;
+	for ( i = 0; i < numEvents; i++ ) {
+		ev = eventCallbacks[ i ].event->GetEventNum();
+		int at = i;
+		for ( ; at > 0 && eventMap[ at - 1 ].num > ev; at-- ) {
+			eventMap[ at ] = eventMap[ at - 1 ];
 		}
+		eventMap[ at ].num = ev;
+		eventMap[ at ].index = i;
 	}
-	if ( numFuncs > 0xffff ) {
-		gameLocal.Error( "idTypeInfo::Init: too many event callbacks for %s", classname );
-	}
-	eventMap = new unsigned short[ num ];
-	memset( eventMap, 0, sizeof( eventMap[0] ) * num );
-	eventFuncs = new eventCallback_t[ numFuncs ];
-	eventFuncs[ 0 ] = NULL;
-	numFuncs = 1;
-	eventCallbackMemory += sizeof( eventMap[0] ) * num;
+	eventCallbackMemory += sizeof( eventMap[0] ) * ( numEvents + 1 );
 #else
+	num = idEventDef::NumEventCommands();
 	eventMap = new eventCallback_t[ num ];
 	memset( eventMap, 0, sizeof( eventCallback_t ) * num );
 	eventCallbackMemory += sizeof( eventCallback_t ) * num;
-#endif
 
 	// allocate temporary memory for flags so that the subclass's event callbacks
 	// override the superclass's event callback
@@ -214,17 +217,55 @@ void idTypeInfo::Init( void ) {
 				continue;
 			}
 			set[ ev ] = true;
-#ifdef ID_DREAMCAST_PORT
-			eventFuncs[ numFuncs ] = def[ i ].function;
-			eventMap[ ev ] = numFuncs++;
-#else
 			eventMap[ ev ] = def[ i ].function;
-#endif
 		}
 	}
 
 	delete[] set;
+#endif
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+idTypeInfo::DC_FindEvent
+
+What the class or the nearest one above it does with an event. The last
+answers are kept, the same few events are asked for all the time.
+================
+*/
+const idEventFunc<idClass> *idTypeInfo::DC_FindEvent( int num ) const {
+	static struct {
+		const idTypeInfo *			type;
+		int							num;
+		const idEventFunc<idClass> *func;
+	} last[ 256 ];
+
+	const int slot = ( typeNum * 37 + num ) & 255;
+	if ( last[ slot ].type == this && last[ slot ].num == num ) {
+		return last[ slot ].func;
+	}
+	const idEventFunc<idClass> *func = NULL;
+	for ( const idTypeInfo *c = eventClass; c && !func; c = c->super ? c->super->eventClass : NULL ) {
+		int lo = 0, hi = c->numEvents;
+		while ( lo < hi ) {
+			const int mid = ( lo + hi ) >> 1;
+			if ( c->eventMap[ mid ].num < num ) {
+				lo = mid + 1;
+			} else {
+				hi = mid;
+			}
+		}
+		if ( lo < c->numEvents && c->eventMap[ lo ].num == num ) {
+			func = &c->eventCallbacks[ c->eventMap[ lo ].index ];
+		}
+	}
+	last[ slot ].type = this;
+	last[ slot ].num = num;
+	last[ slot ].func = func;
+	return func;
+}
+#endif
 
 /*
 ================
@@ -240,14 +281,8 @@ void idTypeInfo::Shutdown() {
 	if ( eventMap ) {
 		if ( freeEventMap ) {
 			delete[] eventMap;
-#ifdef ID_DREAMCAST_PORT
-			delete[] eventFuncs;
-#endif
 		}
 		eventMap = NULL;
-#ifdef ID_DREAMCAST_PORT
-		eventFuncs = NULL;
-#endif
 	}
 	typeNum = 0;
 	lastChild = 0;
@@ -671,7 +706,7 @@ bool idClass::PostEventArgs( const idEventDef *ev, int time, int numargs, ... ) 
 	}
 
 	c = GetType();
-	if ( !c->eventMap[ ev->GetEventNum() ] ) {
+	if ( !c->HasCallback( ev->GetEventNum() ) ) {
 		// we don't respond to this event, so ignore it
 		return false;
 	}
@@ -870,7 +905,7 @@ bool idClass::ProcessEventArgs( const idEventDef *ev, int numargs, ... ) {
 
 	c = GetType();
 	num = ev->GetEventNum();
-	if ( !c->eventMap[ num ] ) {
+	if ( !c->HasCallback( num ) ) {
 		// we don't respond to this event, so ignore it
 		return false;
 	}
@@ -985,7 +1020,7 @@ bool idClass::ProcessEventArgPtr( const idEventDef *ev, intptr_t *data ) {
 
 	c = GetType();
 	num = ev->GetEventNum();
-	if ( !c->eventMap[ num ] ) {
+	if ( !c->HasCallback( num ) ) {
 		// we don't respond to this event, so ignore it
 		return false;
 	}

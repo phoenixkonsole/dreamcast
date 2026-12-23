@@ -49,7 +49,7 @@ Event are used for scheduling tasks and for linking script commands.
 
 ***********************************************************************/
 
-idEventDef *idEventDef::eventDefList[MAX_EVENTS];
+idEventDef *idEventDef::eventDefList[MAX_EVENT_DEFS];
 int idEventDef::numEventDefs = 0;
 
 static bool eventError = false;
@@ -154,9 +154,9 @@ idEventDef::idEventDef( const char *command, const char *formatspec, char return
 
 	ev = this;
 
-	if ( numEventDefs >= MAX_EVENTS ) {
+	if ( numEventDefs >= MAX_EVENT_DEFS ) {
 		eventError = true;
-		sprintf( eventErrorMsg, "numEventDefs >= MAX_EVENTS" );
+		sprintf( eventErrorMsg, "numEventDefs >= MAX_EVENT_DEFS" );
 		return;
 	}
 	eventDefList[numEventDefs] = ev;
