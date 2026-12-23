@@ -94,8 +94,8 @@ def _convert_one(args):
     out, expr, kind, outdir, policy, view = args
     try:
         if view:
-            img = viewmodels.convert(_worker_vfs, expr, view)
-            policy = replace(policy, max_diffuse=max(policy.max_diffuse, viewmodels.SIZE))
+            img, limit = viewmodels.convert(_worker_vfs, expr, view)
+            policy = replace(policy, max_diffuse=limit)
         else:
             img = images.evaluate_with_precompressed(_worker_vfs, expr)
     except images.MissingImage as ex:
@@ -159,16 +159,16 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
         old = old["textures"] if old.get("policy", manifest["policy"]) == manifest["policy"] else {}
     except (OSError, ValueError):
         old = {}
-    view = viewmodels.detail_jobs(vfs, mats)
+    view = viewmodels.detail_jobs(vfs, mats, policy.max_diffuse)
     for out, (expr, kind) in list(jobs.items()):
         info = old.get(out)
         if info and info["kind"] == kind and info["source"] == str(expr) and \
-                info.get("view", 0) == (viewmodels.VERSION if str(expr) in view else 0) and \
+                info.get("view", 0) == (viewmodels.VERSION if str(expr).lower() in view else 0) and \
                 os.path.exists(os.path.join(outdir, "textures", out)):
             manifest["textures"][out] = info
             totals[kind] += info["bytes"]
             del jobs[out]
-    work = [(out, expr, kind, outdir, policy, view.get(str(expr)))
+    work = [(out, expr, kind, outdir, policy, view.get(str(expr).lower()) if kind == "diffuse" else None)
             for out, (expr, kind) in sorted(jobs.items())][:limit]
     with ProcessPoolExecutor(max_workers=jobs_n or min(61, os.cpu_count() or 1),
                              initializer=_worker_init, initargs=(vfs.gamedir,)) as ex:

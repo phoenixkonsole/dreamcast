@@ -321,7 +321,10 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   512×512, Normal-Map und Glanz in die Farben gerechnet, Haut mit runden
   Umrissen (Fäuste 724 → 1616 Dreiecke). Kosten: rund 0,1 MB Grafikspeicher
   je Textur, unter 2 ms je Bild
-- 🟢 Dasselbe für Gesichter der Figuren
+- [x] Dasselbe für NPCs und Gegner, auch für die Varianten aus den Skins:
+  Relief für alle, 512×512 für Köpfe und Gegner (NPC-Körper bleiben bei 256),
+  Köpfe mit runderen Umrissen (rund 350 → 600 Dreiecke). Das eingerechnete Licht
+  kommt von oben, links wie rechts gleich
 
 ## Spiel
 
