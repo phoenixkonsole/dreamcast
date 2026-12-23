@@ -283,6 +283,61 @@ private:
 */
 
 
+#ifdef ID_DREAMCAST_PORT
+/*
+The areas keep their numbers in all segments of a map, 10,000 on the largest,
+but a segment holds only some of them. The others are empty and look like the
+first one with the same flags: 2 instead of 60 bytes each. In blocks, because
+one piece of 600 KB is rarely free.
+*/
+class dcAreaList {
+public:
+								dcAreaList( void ) {}
+								~dcAreaList( void ) { Clear(); }
+
+	int							Num( void ) const { return index.Num(); }
+	size_t						Size( void ) const { return index.Allocated() + blocks.Num() * BLOCK * sizeof( aasArea_t ); }
+	void						SetGranularity( int ) {}
+	void						Resize( int num ) { index.Resize( num ); }
+	void						Clear( void ) { blocks.DeleteContents( true ); index.Clear(); used = 0; }
+	aasArea_t &					operator[]( int i ) { return Entry( index[i] ); }
+	const aasArea_t &			operator[]( int i ) const { return Entry( index[i] ); }
+
+	int							Append( const aasArea_t &area ) {
+									if ( used == blocks.Num() * BLOCK ) {
+										blocks.Append( new block_t );
+									}
+									Entry( used ) = area;
+									return index.Append( used++ );
+								}
+								// for an area outside: -1 without one that looks the same
+	int							AppendShared( const aasArea_t &area ) {
+									for ( int i = 0; i < shared.Num(); i++ ) {
+										const aasArea_t &a = Entry( shared[i] );
+										if ( a.flags == area.flags && a.contents == area.contents ) {
+											return index.Append( shared[i] );
+										}
+									}
+									shared.Append( used );
+									return Append( area );
+								}
+	void						ForgetShared( void ) { shared.Clear(); }
+
+private:
+	enum { BLOCK = 64 };
+	struct block_t { aasArea_t a[BLOCK]; };
+
+	idList<unsigned short>		index;
+	idList<unsigned short>		shared;
+	idList<block_t *>			blocks;
+	int							used = 0;
+
+	aasArea_t &					Entry( int i ) const { return blocks[i / BLOCK]->a[i % BLOCK]; }
+								dcAreaList( const dcAreaList & );
+	void						operator=( const dcAreaList & );
+};
+#endif
+
 class idAASFile {
 public:
 	virtual						~idAASFile( void ) {}
@@ -316,8 +371,15 @@ public:
 	const idAASSettings &		GetSettings( void ) const { return settings; }
 
 	void						SetPortalMaxTravelTime( int index, int time ) { portals[index].maxAreaTravelTime = time; }
+#ifdef ID_DREAMCAST_PORT
+								// areas outside of the segment share their data
+	bool						DC_HasArea( int index ) const { return areas[index].numFaces > 0; }
+	void						SetAreaTravelFlag( int index, int flag ) { if ( DC_HasArea( index ) ) { areas[index].travelFlags |= flag; } }
+	void						RemoveAreaTravelFlag( int index, int flag ) { if ( DC_HasArea( index ) ) { areas[index].travelFlags &= ~flag; } }
+#else
 	void						SetAreaTravelFlag( int index, int flag ) { areas[index].travelFlags |= flag; }
 	void						RemoveAreaTravelFlag( int index, int flag ) { areas[index].travelFlags &= ~flag; }
+#endif
 
 	virtual idVec3				EdgeCenter( int edgeNum ) const = 0;
 	virtual idVec3				FaceCenter( int faceNum ) const = 0;
@@ -349,7 +411,11 @@ protected:
 	idList<aasIndex_t>			edgeIndex;
 	idList<aasFace_t>			faces;
 	idList<aasIndex_t>			faceIndex;
+#ifdef ID_DREAMCAST_PORT
+	dcAreaList					areas;
+#else
 	idList<aasArea_t>			areas;
+#endif
 	idList<aasNode_t>			nodes;
 	idList<aasPortal_t>			portals;
 	idList<aasIndex_t>			portalIndex;

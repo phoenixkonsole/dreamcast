@@ -34,7 +34,11 @@ If you have questions concerning this license or the applicable additional terms
 #define CACHETYPE_AREA				1
 #define CACHETYPE_PORTAL			2
 
+#ifdef ID_DREAMCAST_PORT
+#define MAX_ROUTING_CACHE_MEMORY	(256*1024)
+#else
 #define MAX_ROUTING_CACHE_MEMORY	(2*1024*1024)
+#endif
 
 #define LEDGE_TRAVELTIME_PANALTY	250
 
@@ -358,6 +362,11 @@ idAASLocal::RemoveRoutingCacheUsingArea
 void idAASLocal::RemoveRoutingCacheUsingArea( int areaNum ) {
 	int clusterNum;
 
+#ifdef ID_DREAMCAST_PORT
+	if ( !file->DC_HasArea( areaNum ) ) {
+		return;				// in another segment of the map
+	}
+#endif
 	clusterNum = file->GetArea( areaNum ).cluster;
 	if ( clusterNum > 0 ) {
 		// remove all the cache in the cluster the area is in
@@ -1036,6 +1045,11 @@ bool idAASLocal::RouteToGoalArea( int areaNum, const idVec3 origin, int goalArea
 		gameLocal.Printf( "RouteToGoalArea: goalAreaNum %d out of range\n", goalAreaNum );
 		return false;
 	}
+#ifdef ID_DREAMCAST_PORT
+	if ( !file->DC_HasArea( areaNum ) || !file->DC_HasArea( goalAreaNum ) ) {
+		return false;		// in another segment of the map
+	}
+#endif
 
 	while( totalCacheMemory > MAX_ROUTING_CACHE_MEMORY ) {
 		DeleteOldestCache();

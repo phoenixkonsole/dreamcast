@@ -310,9 +310,14 @@ bool idAASFileLocal::LoadBinary( const idStr &fileName, unsigned int mapFileCRC 
 	}
 
 	n = r.Count();
-	areas.SetNum( n );
+	areas.Resize( n );
+#ifdef DC_HOST_ANALYSIS
+	static const bool full = getenv( "DC_FULLAREAS" ) != NULL;		// to compare
+#else
+	const bool full = false;
+#endif
 	for ( int i = 0; i < n && !r.Failed(); i++ ) {
-		aasArea_t &area = areas[i];
+		aasArea_t area;
 		area.flags = r.Int();
 		area.contents = r.Int();
 		area.firstFace = r.Int();
@@ -323,9 +328,18 @@ bool idAASFileLocal::LoadBinary( const idStr &fileName, unsigned int mapFileCRC 
 		area.rev_reach = NULL;
 		area.bounds.Zero();
 		area.center.Zero();
-		area.travelFlags = AreaContentsTravelFlags( i );
+		area.travelFlags = 0;
 		ReadReachabilities( r, area, i );
+		// those of portals have to stay, routes go through their cluster numbers
+		if ( i == 0 || area.numFaces || area.reach || area.cluster < 0 || full ) {
+			areas.Append( area );
+		} else {
+			area.cluster = area.clusterAreaNum = 0;
+			areas.AppendShared( area );
+		}
+		areas[i].travelFlags = AreaContentsTravelFlags( i );
 	}
+	areas.ForgetShared();
 	n = r.Count();
 	nodes.SetNum( n );
 	for ( int i = 0; i < n; i++ ) {
@@ -342,6 +356,7 @@ bool idAASFileLocal::LoadBinary( const idStr &fileName, unsigned int mapFileCRC 
 		p.clusters[1] = r.Int();
 		p.clusterAreaNum[0] = r.Int();
 		p.clusterAreaNum[1] = r.Int();
+		p.maxAreaTravelTime = 0;
 	}
 	n = r.Count();
 	portalIndex.SetNum( n );
