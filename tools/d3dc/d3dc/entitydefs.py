@@ -88,6 +88,12 @@ GUI_FACTOR = 7.0          # parsed windows per byte of .gui text, per entity
 MESH_FACTOR = 0.3         # per byte of .md5mesh text, once per mesh
 
 
+def view_classes(defs: EntityDefs) -> frozenset[str]:
+    """cameras and teleports: triggered, they take the player's view or place"""
+    return frozenset(n for n in defs.raw if defs.resolve(n).get("spawnclass", "").lower() in ("idcameraanim", "idcameraview")
+                     or n == "info_player_teleport")
+
+
 class CostModel:
     """Estimates the spawn heap of map entities (see SPAWN_COST)."""
 

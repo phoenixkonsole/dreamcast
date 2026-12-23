@@ -11,7 +11,7 @@
 #include <cstring>
 #include <cmath>
 #include <cstdio>
-bool DC_SegmentLoading();    // game/Segments_dc.cpp
+int DC_SegmentLoading();     // game/Segments_dc.cpp
 
 namespace {
 enum Page { Home, Preview, Options, Controls, Difficulty, Unavailable, Credits, Exit, Area };
@@ -341,9 +341,11 @@ void pauseDraw() {
 }
 
 // the next part of the map comes from the disc (game/Segments_dc.cpp)
+bool loadingScene;      // between two parts of a cutscene: nothing of the place in between
 void loadingDraw() {
     pvr_prim(&header,sizeof(header));
-    rect(244,222,152,34,0xff101924,100);
+    if (loadingScene) rect(0,0,640,480,0xff000000,100);
+    rect(244,222,152,34,0xff101924,101);
     textZ = 102;
     text(257,229,3,"LOADING",0xff9eddf8);
     textZ = 3;
@@ -415,7 +417,9 @@ void DC_MenuFrame() {
             previous = ~0u;     // a button has to be released before the menu takes it
             pauseItem = 0;
         }
-        DC_WorldFrame(dc_paused ? pauseDraw : DC_SegmentLoading() ? loadingDraw : nullptr);
+        const int loading = DC_SegmentLoading();
+        loadingScene = loading == 2;
+        DC_WorldFrame(dc_paused ? pauseDraw : loading ? loadingDraw : nullptr);
         return;
     }
     if (inWorld) {

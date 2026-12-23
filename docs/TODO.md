@@ -97,6 +97,11 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   der Zustand von Türen, Licht und Auslösern steht in wenigen Bytes je Entity
   und auch im Spielstand. Skriptaufrufe an Entities eines nicht geladenen
   Segments warten, bis es kommt.
+  - Kameras und Teleports holen den Spieler: Löst etwas eine Kamera oder einen
+    Teleport in einem anderen Segment aus, wird es sofort geladen (schwarzes
+    Bild mit „LOADING“). Vorher blieb das Intro von `mars_city1` nach der
+    Fensterszene stehen. Darsteller, die mit einer Kamera starten, liegen auch
+    in deren Segment. `.dcs` (DCS3) nennt Kameras und Teleports
   - Rundreise im Analyse-Build (`DC_SEGTEST=20`): alle 97 Segmente der drei
     Karten zweimal, in der Mitte gespeichert und geladen, kein Zustand weicht
     ab, der Adress-Prüfer meldet nichts.

@@ -27,7 +27,8 @@ the Free Software Foundation, either version 3 of the License, or
 	variables stay valid while it is not there. What changed about an entity
 	(taken, dead, locked, open, moved, ...) is kept in a small dictionary and
 	applied when it returns. Script calls and triggers for an entity of
-	another segment wait until that segment is loaded.
+	another segment wait until that segment is loaded; cameras and teleports
+	take the player's view or place, their segment is loaded at once.
 */
 
 class idSegments {
@@ -61,6 +62,8 @@ public:
 	bool				Switch( int to );
 						// a switch follows with the next game frame
 	bool				Pending( void ) { shown = true; return pending >= 0; }
+						// the segment of a triggered camera or teleport, -1 = none
+	int					Called( void ) const;
 	int					Current( void ) const { return current; }
 	int					NumSegments( void ) const { return numSegments; }
 	int					SegmentForPoint( const idVec3 &p ) const;
@@ -97,6 +100,11 @@ private:
 	idList<char *>		states;				// per name, NULL = as in the map
 	idList<queued_t>	queue;
 	idVec3				lastInside;
+	struct call_t {
+		unsigned short	entity;				// index of the name
+		unsigned short	segment;
+	};
+	idList<call_t>		calls;				// cameras and teleports
 
 	idStr				SegmentFile( int n ) const;
 	void				Clear( void );
