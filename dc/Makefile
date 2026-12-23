@@ -194,7 +194,7 @@ creator: $(BUILD)/doom3.elf wasm
 	sh-elf-objcopy -O binary -R .stack $(BUILD)/doom3.elf $(CREATOR)/1ST_READ.BIN
 	$(KOS_BASE)/utils/makeip/makeip -f -g "DOOM 3" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
 	cp $(WASM)/pvrtex.wasm $(WASM)/doomscript.wasm $(WASM)/adpcm.wasm $(CREATOR)/
-	chmod 644 $(CREATOR)/*
+	chmod 644 $(CREATOR)/*.*
 
 clean:
 	rm -rf $(BUILD)
