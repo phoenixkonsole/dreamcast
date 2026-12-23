@@ -219,6 +219,10 @@ public:
 
 	// get a new emitter that can play sounds in this world
 	virtual idSoundEmitter *AllocSoundEmitter( void ) = 0;
+#ifdef ID_DREAMCAST_PORT
+	// gives back the memory of the freed ones at the end of the list
+	virtual void			DC_TrimEmitters( void ) = 0;
+#endif
 
 	// for load games, index 0 will return NULL
 	virtual idSoundEmitter *EmitterForIndex( int index ) = 0;

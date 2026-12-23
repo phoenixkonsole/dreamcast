@@ -252,6 +252,9 @@ public:
 
 							idAI();
 							~idAI();
+#ifdef ID_DREAMCAST_PORT
+	const idDict *			DC_ProjectileDef( void ) const { return projectileDef; }
+#endif
 
 	void					Save( idSaveGame *savefile ) const;
 	void					Restore( idRestoreGame *savefile );

@@ -585,6 +585,9 @@ public:
 
 	// get a new emitter that can play sounds in this world
 	virtual idSoundEmitter *AllocSoundEmitter( void );
+#ifdef ID_DREAMCAST_PORT
+	virtual void			DC_TrimEmitters( void );
+#endif
 
 	// for load games
 	virtual idSoundEmitter *EmitterForIndex( int index );

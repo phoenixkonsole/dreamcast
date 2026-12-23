@@ -911,6 +911,19 @@ bool idSegments::ReadWanted( int segment, idList<byte> &wanted ) const {
 	return ok;
 }
 
+// only monsters and weapons keep pointers to entity definitions
+static void FreeEntityDefs( size_t minSize ) {
+	idList<const void *> used;
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+		if ( ent->IsType( idAI::Type ) ) {
+			used.Append( static_cast<idAI *>( ent )->DC_ProjectileDef() );
+		} else if ( ent->IsType( idWeapon::Type ) ) {
+			static_cast<idWeapon *>( ent )->DC_UsedDefs( used );
+		}
+	}
+	declManager->DC_FreeEntityDefs( used, minSize );
+}
+
 bool idSegments::Switch( int to ) {
 	pending = -1;
 	if ( !Active() || to < 0 || to >= numSegments || to == current ) {
@@ -1098,6 +1111,10 @@ bool idSegments::Switch( int to ) {
 	// system: the search would not see that
 	gameLocal.smokeParticles->Shutdown();
 	gameLocal.smokeParticles->Init();
+	FreeEntityDefs( 0 );
+	if ( gameSoundWorld ) {
+		gameSoundWorld->DC_TrimEmitters();
+	}
 	extern void DC_FreeUnusedMedia( void );
 	DC_FreeUnusedMedia();
 	DC_HeapStats( "segment: old one freed" );
@@ -1179,6 +1196,9 @@ bool idSegments::Switch( int to ) {
 		}
 	}
 	RunQueue();
+	// monsters and people need theirs only to spawn; those of damage and
+	// projectiles stay, to read them in a fight would take too long
+	FreeEntityDefs( 16 * 1024 );
 	R_DC_MoveAllGeometry();
 
 	if ( player ) {

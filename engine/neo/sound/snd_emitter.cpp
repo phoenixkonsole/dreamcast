@@ -651,8 +651,22 @@ void idSoundEmitterLocal::Free( bool immediate ) {
 	}
 
 #ifdef ID_DREAMCAST_PORT
-	if ( !playing ) {
-		immediate = true;		// nothing to wait for
+	if ( !immediate ) {
+		// a sound that repeats would never end: over with its entity
+		bool wait = false;
+		for ( int i = 0; i < SOUND_MAX_CHANNELS; i++ ) {
+			idSoundChannel *chan = &channels[i];
+			if ( !chan->triggerState ) {
+				continue;
+			}
+			if ( chan->parms.soundShaderFlags & SSF_LOOPING ) {
+				chan->Stop();
+				chan->ALStop();
+			} else {
+				wait = true;
+			}
+		}
+		immediate = !playing || !wait;
 	}
 #endif
 	if ( !immediate ) {

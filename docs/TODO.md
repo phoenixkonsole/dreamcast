@@ -115,6 +115,10 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
     Kollision 12 statt 20 Byte, Kollisionskörper gepackt (2,9 KB → ~0,7 KB),
     Stack der Engine 128 statt 256 KB (74 KB benutzt, Zeile `stack:` im
     Speicherbericht).
+- [x] Speicher über viele Wechsel: Dauergeräusche enden mit ihrem Objekt (nach
+  37 Wechseln liefen über 200 verwaiste Klangquellen weiter), freie Klangquellen
+  und Entity-Definitionen werden beim Wechsel freigegeben. Offen: Materialien,
+  auf die Partikel, Skins und GUIs zeigen, wachsen weiter (~0,3 MB je Rundreise)
 - 🟠 `mc_underground` Segment 1 und 22 (je eine Portal-Area) lassen nach dem
   Laden nur wenig Heap frei. Weitere Kandidaten: Namen und Objekte der
   Deklarationen (~1,3 MB), Variablen der Skripte (~0,55 MB).

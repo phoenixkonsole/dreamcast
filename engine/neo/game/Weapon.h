@@ -67,6 +67,9 @@ public:
 
 							idWeapon();
 	virtual					~idWeapon();
+#ifdef ID_DREAMCAST_PORT
+	void					DC_UsedDefs( idList<const void *> &defs ) const { defs.Append( weaponDef ); defs.Append( meleeDef ); }
+#endif
 
 	// Init
 	void					Spawn( void );

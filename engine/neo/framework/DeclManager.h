@@ -302,6 +302,9 @@ public:
 							// frees what nobody points to any more (HeapScan_dc.h);
 							// it is read again when somebody asks for it by name
 	virtual int				DC_FreeUnusedDecls( bool materials ) = 0;
+							// frees the entity definitions of at least minSize bytes
+							// that none of the pointers in "used" points into
+	virtual int				DC_FreeEntityDefs( const idList<const void *> &used, size_t minSize ) = 0;
 #endif
 
 							// List and print decls.

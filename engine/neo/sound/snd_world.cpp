@@ -269,6 +269,24 @@ idSoundEmitterLocal *idSoundWorldLocal::AllocLocalSoundEmitter() {
 	return def;
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+===================
+idSoundWorldLocal::DC_TrimEmitters
+
+New sounds take the first free place, so the places at the end are free soon
+after a segment with many sounds. Index 0 stays.
+===================
+*/
+void idSoundWorldLocal::DC_TrimEmitters( void ) {
+	int num = emitters.Num();
+	while ( num > 1 && emitters[num - 1]->removeStatus >= REMOVE_STATUS_SAMPLEFINISHED ) {
+		delete emitters[--num];
+	}
+	emitters.SetNum( num, false );
+}
+#endif
+
 /*
 ===================
 idSoundWorldLocal::AllocSoundEmitter
