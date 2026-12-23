@@ -1795,6 +1795,10 @@ static void DC_State_f( const idCmdArgs &args ) {
 			idAI *ai = static_cast<idAI *>( ent );
 			gameLocal.Printf( "[TEST]   %s at %s, health %d, alert %.1f, %s\n", ai->name.c_str(), ai->GetPhysics()->GetOrigin().ToString( 0 ),
 				ai->health, (float)ai->AI_AlertLevel, ai->AI_KNOCKEDOUT ? "knocked out" : ai->AI_DEAD ? "dead" : "awake" );
+		} else if ( ent->IsType( idAFAttachment::Type ) && ent->GetBindMaster() && ent->GetBindMaster()->IsType( idAI::Type )
+			&& static_cast<idAI *>( ent->GetBindMaster() )->AI_KNOCKEDOUT ) {
+			gameLocal.Printf( "[TEST]   %s at %s, drawn at %s, hidden %d, shown %d\n", ent->name.c_str(), ent->GetPhysics()->GetOrigin().ToString( 0 ),
+				ent->GetRenderEntity()->origin.ToString( 0 ), ent->IsHidden(), ent->GetModelDefHandle() != -1 );
 		} else if ( ent->IsType( CFrobDoor::Type ) ) {
 			CFrobDoor *door = static_cast<CFrobDoor *>( ent );
 			if ( door->IsOpen() ) {
