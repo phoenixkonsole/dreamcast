@@ -701,6 +701,10 @@ void idSegments::Capture( idEntity *ent, const idDict &original, idDict &d ) con
 static bool segTest;
 static int segTestBad;
 
+bool DC_SegmentTesting( void ) {
+	return segTest;
+}
+
 void idSegments::PrintStates( const char *what ) const {
 	int n = 0, gone = 0;
 	unsigned int sum = 0;

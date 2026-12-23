@@ -36,6 +36,7 @@ static bool versioned = RegisterVersionedFile("$Id$");
 #include "CampaignStatistics.h"
 #include "ObjectiveLocation.h"
 #include "ObjectiveCondition.h"
+#include "../Segments_dc.h"
 
 /**
 * Add in new specification types here.  Must be in exact same order as
@@ -812,6 +813,11 @@ void CMissionData::Event_NewObjective()
 
 void CMissionData::Event_MissionComplete()
 {
+#if defined( DC_HOST_ANALYSIS ) || defined( DC_SEGTOUR )
+	if ( DC_SegmentTesting() ) {
+		return;
+	}
+#endif
 	DM_LOG(LC_OBJECTIVES,LT_DEBUG)LOGSTRING("Objectives: MISSION COMPLETED.\r");
 	gameLocal.Printf("MISSION COMPLETED\n");
 
@@ -854,6 +860,11 @@ void CMissionData::Event_MissionComplete()
 
 void CMissionData::Event_MissionFailed( void )
 {
+#if defined( DC_HOST_ANALYSIS ) || defined( DC_SEGTOUR )
+	if ( DC_SegmentTesting() ) {
+		return;
+	}
+#endif
 	DM_LOG(LC_OBJECTIVES,LT_DEBUG)LOGSTRING("Objectives: MISSION FAILED. \r");
 	gameLocal.Printf("MISSION FAILED\n");
 
