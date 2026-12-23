@@ -1285,7 +1285,9 @@ void idCollisionModelManagerLocal::Rotation180( trace_t *results, const idVec3 &
 	tw.axisIntersectsTrm = false;
 	tw.quickExit = false;
 	tw.angle = endAngle - startAngle;
+#ifndef ID_DREAMCAST_PORT		// happens with fast objects at a low frame rate, the next line handles it
 	assert( tw.angle > -180.0f && tw.angle < 180.0f );
+#endif
 	tw.angle = idMath::ClampFloat(-180.0f, 180.0f, tw.angle); // DG: enforce it for the rare cases the assert would trigger
 	tw.maxTan = initialTan = idMath::Fabs( tan( ( idMath::PI / 360.0f ) * tw.angle ) );
 	tw.model = idCollisionModelManagerLocal::models[model];
