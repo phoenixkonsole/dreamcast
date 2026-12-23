@@ -51,7 +51,7 @@ class EngineMapsTest(unittest.TestCase):
     def test_proc_skeleton(self):
         out, st = engine_maps.strip_proc(PROC)
         self.assertTrue(out.startswith(b"mapProcFile003"))
-        self.assertIn(b'model { "_area0" 0 }', out)
+        self.assertRegex(out, rb'model { "_area0" -1 \( \S+ \S+ \S+ \S+ \S+ \S+ \) }')
         self.assertIn(b'model { "func_static_1" 0 }', out)
         self.assertNotIn(b"shadowModel", out)
         self.assertNotIn(b"textures/a", out)
@@ -65,7 +65,7 @@ class EngineMapsTest(unittest.TestCase):
         keep = engine_maps.surface_models(mp)
         self.assertEqual(keep, {b"_area0"})
         out, st = engine_maps.strip_proc(PROC, keep)
-        self.assertNotIn(b'model { "_area0" 0 }', out)
+        self.assertNotIn(b'model { "_area0" -1', out)
         self.assertIn(b'"textures/a"', out)
         self.assertEqual(st, {"models": 2, "surfaces_dropped": 0, "shadow_models_dropped": 1})
 

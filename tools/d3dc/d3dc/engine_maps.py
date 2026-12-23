@@ -83,6 +83,20 @@ def surface_models(map_data: bytes) -> set[bytes]:
     return names
 
 
+def _model_bounds(toks, i: int, end: int) -> list[float] | None:
+    """mins and maxs of the vertices ( x y z s t nx ny nz ): where the engine
+    looks for the entity that shows the model"""
+    lo, hi = [float("inf")] * 3, [float("-inf")] * 3
+    while i < end:
+        if toks[i].group(0) == b"(":
+            for k in range(3):
+                v = float(toks[i + 1 + k].group(0))
+                lo[k], hi[k] = min(lo[k], v), max(hi[k], v)
+            i += 9
+        i += 1
+    return lo + hi if lo[0] <= hi[0] else None
+
+
 def strip_proc(data: bytes, keep: set[bytes] = frozenset()) -> tuple[bytes, dict]:
     """Return the .proc skeleton and counts of what was kept and dropped.
 
@@ -108,7 +122,9 @@ def strip_proc(data: bytes, keep: set[bytes] = frozenset()) -> tuple[bytes, dict
                 out.append(b"\n" + data[toks[i].start():toks[end].end()] + b"\n")
             else:
                 stats["surfaces_dropped"] += int(toks[i + 3].group(0))
-                out.append(b'model { "%s" 0 }\n' % name)
+                box = _model_bounds(toks, i + 4, end)
+                out.append(b'model { "%s" 0 }\n' % name if box is None else
+                           b'model { "%s" -1 ( %s ) }\n' % (name, b" ".join(b"%g" % v for v in box)))
         elif word == b"shadowModel":
             stats["shadow_models_dropped"] += 1
         elif word in (b"interAreaPortals", b"nodes"):
