@@ -15,7 +15,7 @@ from .vfs import GameVFS
 # converted, or for the PC and the editors only
 DROP = {".tga", ".dds", ".jpg", ".png", ".bmp", ".ogg", ".wav", ".roq", ".avi",
         ".lwo", ".ase", ".ma", ".md5mesh", ".md5anim", ".md5camera_txt",
-        ".map", ".proc", ".cm", ".bak", ".darkradiant", ".lin", ".pfb",
+        ".map", ".proc", ".bak", ".darkradiant", ".lin", ".pfb",
         ".psd", ".ttf", ".zip", ".vfp", ".vp", ".vfp_prev", "", ".exe", ".dll", ".so", ".pdf", ".html", ".doc", ".vmap", ".pk4"}
 
 
@@ -23,6 +23,8 @@ def wanted(name: str) -> bool:
     low = name.lower()
     ext = os.path.splitext(low)[1]
     if low in ("binary.conf", "addon.conf"):         # mark special archives
+        return False
+    if ext == ".cm" and low.startswith("maps/"):     # those of models are small and stay
         return False
     return ext not in DROP and not ext.startswith(".aas") and not low.startswith(("dds/", "env/", "savegames/"))
 

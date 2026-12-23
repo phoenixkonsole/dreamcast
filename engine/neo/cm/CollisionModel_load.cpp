@@ -590,6 +590,17 @@ cm_model_t *idCollisionModelManagerLocal::AllocModel( void ) {
 	return model;
 }
 
+#ifdef ID_DREAMCAST_PORT
+// hundreds of small models: a quarter more each time instead of 2 KB
+static int CM_RefBlockSize( int have ) {
+	return idMath::ClampInt( 4, REFERENCE_BLOCK_SIZE_LARGE, have >> 2 );
+}
+#else
+static int CM_RefBlockSize( int have ) {
+	return have < REFERENCE_BLOCK_SIZE_SMALL ? REFERENCE_BLOCK_SIZE_SMALL : REFERENCE_BLOCK_SIZE_LARGE;
+}
+#endif
+
 /*
 ================
 idCollisionModelManagerLocal::AllocNode
@@ -740,7 +751,7 @@ idCollisionModelManagerLocal::AddPolygonToNode
 void idCollisionModelManagerLocal::AddPolygonToNode( cm_model_t *model, cm_node_t *node, cm_polygon_t *p ) {
 	cm_polygonRef_t *pref;
 
-	pref = AllocPolygonReference( model, model->numPolygonRefs < REFERENCE_BLOCK_SIZE_SMALL ? REFERENCE_BLOCK_SIZE_SMALL : REFERENCE_BLOCK_SIZE_LARGE );
+	pref = AllocPolygonReference( model, CM_RefBlockSize( model->numPolygonRefs ) );
 	pref->p = p;
 	pref->next = node->polygons;
 	node->polygons = pref;
@@ -755,7 +766,7 @@ idCollisionModelManagerLocal::AddBrushToNode
 void idCollisionModelManagerLocal::AddBrushToNode( cm_model_t *model, cm_node_t *node, cm_brush_t *b ) {
 	cm_brushRef_t *bref;
 
-	bref = AllocBrushReference( model, model->numBrushRefs < REFERENCE_BLOCK_SIZE_SMALL ? REFERENCE_BLOCK_SIZE_SMALL : REFERENCE_BLOCK_SIZE_LARGE );
+	bref = AllocBrushReference( model, CM_RefBlockSize( model->numBrushRefs ) );
 	bref->b = b;
 	bref->next = node->brushes;
 	node->brushes = bref;

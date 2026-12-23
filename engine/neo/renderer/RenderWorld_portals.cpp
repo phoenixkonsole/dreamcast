@@ -653,6 +653,11 @@ bool idRenderWorldLocal::CullLightByPortals( const idRenderLightLocal *light, co
 		return false;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( !light->frustumTris ) {
+		return false;
+	}
+#endif
 	if ( r_useLightCulling.GetInteger() >= 2 ) {
 		// exact clip of light faces against all planes
 		for ( i = 0; i < 6; i++ ) {

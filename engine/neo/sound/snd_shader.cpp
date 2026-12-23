@@ -390,6 +390,11 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 				entries[ numEntries ] = soundSystemLocal.soundCache->FindSound( token.c_str(), onDemand );
 				numEntries++;
 			}
+		}
+		// for the editor of The Dark Mod, in every sound: hundreds of
+		// warnings would slow down loading
+		else if ( !token.Icmp( "editor_displayFolder" ) ) {
+			src.SkipRestOfLine();
 		} else {
 			src.Warning( "unknown token '%s'", token.c_str() );
 			return false;

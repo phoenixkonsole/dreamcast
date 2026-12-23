@@ -216,7 +216,8 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
             line(tr("{} textures failed, for example {}", len(man["failed"]), next(iter(man["failed"].items()))))
         convert.cmd_sounds(argparse.Namespace(gamedir=game, overlay=overlay), step(.42, .45, tr("Converting sounds")))
         step(.45, .55, tr("Converting maps, models and animations"))
-        args = argparse.Namespace(gamedir=game, overlay=overlay, textures=textures, map=None, maps=maps, segment_mb=2.0)
+        args = argparse.Namespace(gamedir=game, overlay=overlay, textures=textures, map=None, maps=maps, segment_mb=2.0,
+                                  statics=False)
         convert.cmd_engine(args)
         step(.55, .85, tr("Computing the lighting of the maps"))
         convert.cmd_render(args)

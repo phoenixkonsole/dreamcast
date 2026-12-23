@@ -210,7 +210,7 @@ Spielerstart, alle Segmente zusätzlich als `<karte>_seg<n>`, die sich zum
 Testen einzeln laden lassen (`+map game/demo_mars_city1_seg3`). Beim Laufen
 über eine Grenze lädt die Engine das nächste Segment; dafür stehen in
 `<karte>.dcs` die Segmente der Areas und die Namen aller Entities. Overlays
-ohne `.dcs` (Format `DCS3`) und `.dcr` (KI-Wege) müssen neu erzeugt werden.
+ohne `.dcs` (Format `DCS3`) müssen neu erzeugt werden.
 `DC_SEGTEST=20` lässt den Analyse-Build alle Segmente zweimal besuchen und
 vergleicht die Zustände; `make -C dc OPT="-Os -DDC_SEGTOUR"` baut dieselbe
 Rundreise für die Dreamcast.

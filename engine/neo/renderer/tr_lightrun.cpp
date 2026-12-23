@@ -492,6 +492,9 @@ void R_CreateLightRefs( idRenderLightLocal *light ) {
 		// push these points down the BSP tree into areas
 		light->world->PushVolumeIntoTree( NULL, light, tri->numVerts, points );
 	}
+#ifdef ID_DREAMCAST_PORT
+	R_FreeLightDefFrustum( light );		// 2 KB each, only for interactions and shadows
+#endif
 }
 
 /*

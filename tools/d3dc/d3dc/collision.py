@@ -25,6 +25,8 @@ import re
 import struct
 from dataclasses import dataclass, field
 
+from . import simplify
+
 DCM_VERSION = 1
 
 _COMMENT = re.compile(rb'"[^"]*"|/\*.*?\*/|//[^\n]*', re.S)
@@ -278,6 +280,11 @@ def item_cost(m: Model) -> list[int]:
     return cost
 
 
+def polygon_memory(m: Model) -> int:
+    """Has to be exact: the engine loses what does not fit in the block."""
+    return sum(POLYGON_BYTES + 4 * (len(p.edges) - 1) for p in m.polygons)
+
+
 def subset_model(m: Model, polys: list[int], brushes: list[int]) -> Model:
     """The model with only the given polygons and brushes, its edges and
     vertices renumbered. Edge 0 stays the unused edge the engine expects."""
@@ -302,7 +309,7 @@ def subset_model(m: Model, polys: list[int], brushes: list[int]) -> Model:
     if not out.vertices and m.vertices:
         out.vertices.append(m.vertices[0])
     out.brushes = [m.brushes[i] for i in brushes]
-    out.polygon_memory = sum(POLYGON_BYTES + 4 * (len(p.edges) - 1) for p in out.polygons)
+    out.polygon_memory = polygon_memory(out)
     out.brush_memory = sum(BRUSH_BYTES + 16 * (len(b.planes) - 1) for b in out.brushes)
     return out
 
@@ -342,8 +349,11 @@ def split_world(cf: CollisionFile, proc, budget: int, start=None):
     return files, start_seg, info
 
 
-def prune_nodes(nodes: list[tuple[int, float]], bounds) -> list[tuple[int, float]]:
-    """The node tree (preorder) without subtrees that no item reaches.
+LEAF_ITEMS = 24     # so many are quicker to test than to spread over more nodes
+
+
+def prune_nodes(nodes: list[tuple[int, float]], bounds, leaf: int = LEAF_ITEMS) -> list[tuple[int, float]]:
+    """The node tree (preorder) without subtrees that no item or few reach.
 
     A child whose region no item bounds touch is dropped and its parent
     replaced by the other child. The engine filters the items into whatever
@@ -366,7 +376,7 @@ def prune_nodes(nodes: list[tuple[int, float]], bounds) -> list[tuple[int, float
     def walk(i, idx):
         # returns the subtree for items idx as a preorder list
         ptype, dist = nodes[i]
-        if ptype == -1 or not len(idx):
+        if ptype == -1 or len(idx) <= leaf:
             return [(-1, 0.0)]
         c0, c1 = children[i]
         front = idx[b[idx, 3 + ptype] >= dist]     # touches children[0] (>= dist side)
@@ -381,3 +391,176 @@ def prune_nodes(nodes: list[tuple[int, float]], bounds) -> list[tuple[int, float
     sys.setrecursionlimit(max(10000, sys.getrecursionlimit()))
     out = walk(0, np.arange(len(b))) if nodes else []
     return out
+
+
+# ---------------------------------------------------------------------------
+# Round little things as boxes
+
+BOX_FROM = 100          # polygons of a model
+BOX_EXTENT = 80.0
+CLOTH_EXTENT, CLOTH_DEPTH = 200.0, 8.0
+
+
+def _covers(m: Model, polys: list[int], axis: int) -> float:
+    """Area seen from the better side of the axis: is it cloth or a frame?"""
+    u, v = (axis + 1) % 3, (axis + 2) % 3
+    side = [0.0, 0.0]
+    for i in polys:
+        ring = []
+        for e in m.polygons[i].edges:
+            a = m.edges[abs(e)]
+            ring.append(m.vertices[a[0] if e >= 0 else a[1]])
+        area = sum(a[u] * b[v] - b[u] * a[v] for a, b in zip(ring, ring[1:] + ring[:1])) / 2
+        side[area > 0] += abs(area)
+    return max(side)
+
+
+def coarsen(m: Model) -> Model:
+    """Sacks, chain links, pots: a connected part that nearly fills its
+    bounding box becomes that box. The Dark Mod has one entity with 4000
+    collision polygons for a pile of sacks, 700 KB. Arches, stairs and hollow
+    things have surfaces far from the box and stay. Curtains are flat boxes."""
+    if len(m.polygons) < BOX_FROM:
+        return m
+    parent = list(range(len(m.vertices)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for p in m.polygons:
+        a = find(m.edges[abs(p.edges[0])][0])
+        for e in p.edges:
+            for v in m.edges[abs(e)][:2]:
+                parent[find(v)] = a
+    parts: dict[int, list[int]] = {}
+    for i, p in enumerate(m.polygons):
+        parts.setdefault(find(m.edges[abs(p.edges[0])][0]), []).append(i)
+    keep, boxes = [], []
+    for polys in parts.values():
+        b = [m.polygons[i].bounds for i in polys]
+        lo = [min(x[k] for x in b) for k in range(3)]
+        hi = [max(x[k + 3] for x in b) for k in range(3)]
+        size = [h - l for l, h in zip(lo, hi)]
+        near = max(0.22 * min(size), 4.0)     # a ball has 0.21
+        thin = size.index(min(size))
+        u, v = (thin + 1) % 3, (thin + 2) % 3
+        fits = len(polys) > 12 and min(size) >= 1.0 and (max(size) <= BOX_EXTENT or (
+            max(size) <= CLOTH_EXTENT and size[thin] <= CLOTH_DEPTH
+            and _covers(m, polys, thin) >= 0.8 * size[u] * size[v]))
+        for x in b if fits else ():
+            c = [(x[k] + x[k + 3]) / 2 for k in range(3)]
+            fits &= min(min(c[k] - lo[k], hi[k] - c[k]) for k in range(3)) <= near
+        if fits:
+            names = [m.polygons[i].material for i in polys]
+            boxes.append((lo, hi, max(sorted(set(names)), key=names.count)))
+        else:
+            keep += polys
+    if not boxes:
+        return m
+    out = subset_model(m, sorted(keep), list(range(len(m.brushes))))
+    for lo, hi, material in boxes:
+        first, edge = len(out.vertices), {}
+        out.vertices += [tuple((lo, hi)[i >> k & 1][k] for k in range(3)) for i in range(8)]
+        for axis in range(3):
+            u, v = (axis + 1) % 3, (axis + 2) % 3
+            for side in range(2):
+                ring = [side << axis, side << axis | 1 << u, side << axis | 1 << u | 1 << v, side << axis | 1 << v]
+                if side == 0:
+                    ring.reverse()
+                edges = []
+                for a, b in zip(ring, ring[1:] + ring[:1]):
+                    if (b, a) in edge:
+                        edges.append(-edge[b, a])
+                        continue
+                    edge[a, b] = len(out.edges)
+                    edges.append(len(out.edges))
+                    out.edges.append((first + a, first + b, 0, 2))
+                n = [0.0, 0.0, 0.0]
+                n[axis] = 1.0 if side else -1.0
+                lo2, hi2 = list(lo), list(hi)
+                lo2[axis] = hi2[axis] = (lo, hi)[side][axis]
+                out.polygons.append(Polygon(edges, (*n, hi[axis] if side else -lo[axis]), (*lo2, *hi2), material))
+    out.polygon_memory = polygon_memory(out)
+    if len(m.nodes) > 1:
+        out.nodes = prune_nodes(m.nodes, item_bounds(out))
+    return out
+
+
+CURVE_ERROR = 2.5       # units, see simplify.py
+CURVE_FROM = 16
+
+
+def flatten_curves(m: Model, limit: float = CURVE_ERROR) -> Model:
+    """Patches with fewer polygons. The faces of brushes stay as they are."""
+    if len(m.polygons) < CURVE_FROM:
+        return m
+    boxes = [(b.bounds, b.planes) for b in m.brushes]
+
+    def of_brush(p):
+        for b, planes in boxes:
+            if all(p.bounds[k] >= b[k] - 1 and p.bounds[k + 3] <= b[k + 3] + 1 for k in range(3)):
+                if any(abs(q[3] - p.plane[3]) < 0.1 and q[0] * p.plane[0] + q[1] * p.plane[1] + q[2] * p.plane[2] > 0.999
+                       for q in planes):
+                    return True
+        return False
+
+    keep, curved = [], {}
+    for i, p in enumerate(m.polygons):
+        if of_brush(p):
+            keep.append(i)
+        else:
+            curved.setdefault(p.material, []).append(i)
+    out = None
+    for material in sorted(curved):
+        polys = curved[material]
+        if len(polys) < CURVE_FROM:
+            keep += polys
+            continue
+        lookup, verts, tris = {}, [], []
+        for i in polys:
+            ring = []
+            for e in m.polygons[i].edges:
+                p = m.vertices[m.edges[abs(e)][0 if e >= 0 else 1]]
+                if p not in lookup:
+                    lookup[p] = len(verts)
+                    verts.append(p)
+                ring.append(lookup[p])
+            tris += [(ring[0], ring[k], ring[k + 1]) for k in range(1, len(ring) - 1)]
+        rings = [r for r in simplify.polygons(verts, simplify.collapse(verts, tris, limit))
+                 if simplify.ring_normal(verts, r)]
+        if len(rings) >= len(polys):
+            keep += polys
+            continue
+        out = out or []
+        out.append((material, verts, rings))
+    if not out:
+        return m
+    new = subset_model(m, sorted(keep), list(range(len(m.brushes))))
+    for material, verts, rings in out:
+        place, edge = {}, {}
+        for r in rings:
+            for v in r:
+                if v not in place:
+                    place[v] = len(new.vertices)
+                    new.vertices.append(verts[v])
+            edges = []
+            for a, b in zip(r, r[1:] + r[:1]):
+                if (b, a) in edge:
+                    e = edge[b, a]
+                    edges.append(-e)
+                    new.edges[e] = (*new.edges[e][:3], 2)
+                    continue
+                edge[a, b] = len(new.edges)
+                edges.append(len(new.edges))
+                new.edges.append((place[a], place[b], 0, 1))
+            p = [verts[v] for v in r]
+            n = simplify.ring_normal(verts, r)
+            bounds = [min(x[k] for x in p) for k in range(3)] + [max(x[k] for x in p) for k in range(3)]
+            new.polygons.append(Polygon(edges, (*n, sum(a * b for a, b in zip(n, p[0]))), tuple(bounds), material))
+    new.polygon_memory = polygon_memory(new)
+    if len(m.nodes) > 1:
+        new.nodes = prune_nodes(m.nodes, item_bounds(new))
+    return new

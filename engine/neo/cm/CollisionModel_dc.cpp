@@ -223,6 +223,8 @@ private:
 	byte		buf[16384];
 };
 
+static int dcNodesLeft;		// of the model being read, for blocks that fit
+
 /*
 ================
 idCollisionModelManagerLocal::ReadBinaryNodes
@@ -230,7 +232,8 @@ idCollisionModelManagerLocal::ReadBinaryNodes
 */
 cm_node_t *idCollisionModelManagerLocal::ReadBinaryNodes( dcmReader &r, cm_model_t *model, cm_node_t *parent ) {
 	model->numNodes++;
-	cm_node_t *node = AllocNode( model, model->numNodes < NODE_BLOCK_SIZE_SMALL ? NODE_BLOCK_SIZE_SMALL : NODE_BLOCK_SIZE_LARGE );
+	cm_node_t *node = AllocNode( model, Max( 1, Min( dcNodesLeft, NODE_BLOCK_SIZE_LARGE ) ) );
+	dcNodesLeft--;
 	node->brushes = NULL;
 	node->polygons = NULL;
 	node->parent = parent;
@@ -330,6 +333,7 @@ bool idCollisionModelManagerLocal::LoadBinaryCollisionModelFile( const char *nam
 		}
 
 		int numNodes = r.Int();
+		dcNodesLeft = numNodes;
 		model->node = ReadBinaryNodes( r, model, NULL );
 		if ( model->numNodes != numNodes ) {
 			common->Error( "%s: model %s has %d nodes instead of %d", fileName.c_str(), model->name.c_str(), model->numNodes, numNodes );
@@ -495,6 +499,16 @@ bool idCollisionModelManagerLocal::DC_WriteModel( const char *modelName, const c
 	idList<cm_polygon_t *> polygons;
 	checkCount++;
 	CM_DC_CollectPolygons_r( model->node, polygons, checkCount );
+	// what is simple enough for a trace model (moveables) stays closed
+	if ( polygons.Num() > MAX_TRACEMODEL_POLYS && getenv( "DC_SIMPLIFY_MODELS" ) ) {
+		extern void DC_SimplifyCollision( const char *name );		// renderer/Model_static_dc.cpp
+		DC_SimplifyCollision( modelName );
+		FreeModel( model );
+		model = LoadRenderModel( modelName );
+		polygons.Clear();
+		checkCount++;
+		CM_DC_CollectPolygons_r( model->node, polygons, checkCount );
+	}
 	FILE *f = polygons.Num() && model->numBrushes == 0 ? fopen( path, "wb" ) : NULL;
 	if ( !f ) {
 		FreeModel( model );

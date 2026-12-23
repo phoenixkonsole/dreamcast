@@ -1027,6 +1027,12 @@ void idMaterial::ParseFragmentMap( idLexer &src, newShaderStage_t *newStage ) {
 	}
 	str = R_ParsePastImageProgram( src );
 
+#ifdef ID_DREAMCAST_PORT
+	if ( idStr::Icmp( str, "_currentRender" ) != 0 ) {	// that one decides the sort
+		newStage->fragmentProgramImages[unit] = globalImages->defaultImage;
+		return;
+	}
+#endif
 	newStage->fragmentProgramImages[unit] =
 		globalImages->ImageFromFile( str, tf, allowPicmip, trp, td, cubeMap );
 	if ( !newStage->fragmentProgramImages[unit] ) {
@@ -2326,8 +2332,27 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 	// materials.
 	{
 		int kept = 0;
+#ifdef DC_TDM
+		bool dropped = false;
+#endif
 		for ( i = 0; i < numStages; i++ ) {
 			const shaderStage_t &s = pd->parseStages[i];
+#ifdef DC_TDM
+			// the highlight (parm11) and the two ambient methods (global5)
+			// that nearly every material has: dc/sys/dc_world.cpp does it
+			bool skip = false;
+			for ( int j = 0; j < numOps && !skip; j++ ) {
+				const expOp_t &op = pd->shaderOps[j];
+				skip = op.c == s.conditionRegister && ( op.a == EXP_REG_PARM11 || op.a == EXP_REG_GLOBAL5 );
+			}
+			if ( skip ) {
+				if ( s.newStage ) {
+					Mem_Free( s.newStage );
+				}
+				dropped = true;
+				continue;
+			}
+#endif
 			if ( ( s.lighting == SL_BUMP || s.lighting == SL_SPECULAR ) && !s.newStage && !s.texture.cinematic && !s.texture.matrix ) {
 				continue;
 			}
@@ -2337,6 +2362,30 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 			kept++;
 		}
 		numStages = kept;
+#ifdef DC_TDM
+		if ( dropped ) {
+			bool used = false;
+			for ( int j = 0; j < numOps && !used; j++ ) {
+				const int c = pd->shaderOps[j].c;
+				for ( i = 0; i < 4; i++ ) {
+					used |= deformRegisters[i] == c || ( i < MAX_TEXGEN_REGISTERS && texGenRegisters[i] == c );
+				}
+				for ( i = 0; i < numStages && !used; i++ ) {
+					const shaderStage_t &s = pd->parseStages[i];
+					used = s.newStage || s.conditionRegister == c || s.alphaTestRegister == c;
+					for ( int k = 0; k < 4; k++ ) {
+						used |= s.color.registers[k] == c;
+					}
+					for ( int k = 0; k < 6; k++ ) {
+						used |= s.texture.matrix[k / 3][k % 3] == c;
+					}
+				}
+			}
+			if ( !used ) {
+				numOps = 0;
+			}
+		}
+#endif
 	}
 #endif
 

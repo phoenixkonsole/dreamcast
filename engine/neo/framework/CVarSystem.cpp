@@ -118,8 +118,12 @@ idInternalCVar::idInternalCVar( const idCVar *cvar ) {
 	valueString = cvar->GetString();
 	value = valueString.c_str();
 	resetString = cvar->GetString();
+#ifdef ID_DREAMCAST_PORT
+	description = cvar->GetDescription();	// a constant in the program: 100 KB in all
+#else
 	descriptionString = cvar->GetDescription();
 	description = descriptionString.c_str();
+#endif
 	flags = cvar->GetFlags() | CVAR_MODIFIED;
 	valueMin = cvar->GetMinValue();
 	valueMax = cvar->GetMaxValue();
