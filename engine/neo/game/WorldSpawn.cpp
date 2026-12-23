@@ -73,6 +73,10 @@ void idWorldspawn::Spawn( void ) {
 	scriptname.SetFileExtension( ".script" );
 	if ( fileSystem->ReadFile( scriptname, NULL, NULL ) > 0 ) {
 		gameLocal.program.CompileFile( scriptname );
+#ifdef ID_DREAMCAST_PORT
+		// only now the script's names for entities of other segments exist
+		gameLocal.program.DC_SetSegmentEntities();
+#endif
 
 		// call the main function by default
 		func = gameLocal.program.FindFunction( "main" );

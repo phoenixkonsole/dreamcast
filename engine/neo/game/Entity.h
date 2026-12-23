@@ -51,6 +51,8 @@ static const int DELAY_DORMANT_TIME = 3000;
 
 extern const idEventDef EV_PostSpawn;
 extern const idEventDef EV_FindTargets;
+extern const idEventDef EV_GetWorldOrigin;
+extern const idEventDef EV_GetOrigin;
 extern const idEventDef EV_Touch;
 extern const idEventDef EV_Use;
 extern const idEventDef EV_Activate;
