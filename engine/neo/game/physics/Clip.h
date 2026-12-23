@@ -271,6 +271,9 @@ public:
 	void					Init( void );
 	void					Shutdown( void );
 #ifdef ID_DREAMCAST_PORT
+	void					DC_TraceModelsRestored( void );
+#endif
+#ifdef ID_DREAMCAST_PORT
 							// collision models of everything linked into the world
 	void					DC_MarkModels( idList<bool> &used ) const;
 #endif

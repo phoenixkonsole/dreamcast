@@ -83,10 +83,14 @@ def _mission_maps(packs: list[str]) -> list[str]:
         with zipfile.ZipFile(p) as z:
             names = {n.replace("\\", "/").lower(): n for n in z.namelist()}
             for low, n in names.items():
-                if low.startswith("maps/") and low.endswith(".proc") and low[:-5] + ".map" in names:
+                if low.startswith("maps/") and low.endswith(".proc") and {low[:-5] + ".map", low[:-5] + ".cm"} <= names.keys():
                     maps[low[:-5]] = os.path.splitext(n.replace("\\", "/"))[0]
             if "startingmap.txt" in names:
                 first = "maps/" + z.read(names["startingmap.txt"]).decode("latin-1").strip().lower()
+            elif "tdm_mapsequence.txt" in names:
+                hit = re.search(r"^\s*Mission\s+1\s*:\s*(\S+)", z.read(names["tdm_mapsequence.txt"]).decode("latin-1"),
+                                re.I | re.M)
+                first = "maps/" + hit[1].lower() if hit else ""
     return sorted(maps.values(), key=lambda m: m.lower() != first)
 
 
@@ -183,16 +187,24 @@ def _menu_images(vfs, overlay: str):
                 im.save(path, format="TGA", compression=None)
 
 
-def _compile_scripts(work: str, folder: str, overlay: str, tdm: bool = False):
+def _compile_scripts(work: str, folder: str, overlay: str, line, tdm: bool = False):
     from d3dc import wasmtool
+    leave_out: list[str] = []
     with tempfile.TemporaryDirectory() as out:
-        code, log = wasmtool.run(
-            os.path.join(RESOURCES, "tdm" if tdm else "", "doomscript.wasm"),
-            ["doom3", "+set", "fs_basepath", "/game", *(["+set", "fs_game", folder] if folder != "base" else []),
-             "+set", "fs_savepath", "/out", "+quit"],
-            {"/game": work, "/out": out},
-            {"DC_WRITE_SCRIPT": "/out/scripts.dcbin", "DC_WRITE_MODELS": "/out", "HOME": "/out",
-             **({"DC_SIMPLIFY_MODELS": "1"} if tdm else {})})
+        while True:
+            code, log = wasmtool.run(
+                os.path.join(RESOURCES, "tdm" if tdm else "", "doomscript.wasm"),
+                ["doom3", "+set", "fs_basepath", "/game", *(["+set", "fs_game", folder] if folder != "base" else []),
+                 "+set", "fs_savepath", "/out", "+quit"],
+                {"/game": work, "/out": out},
+                {"DC_WRITE_SCRIPT": "/out/scripts.dcbin", "DC_WRITE_MODELS": "/out", "HOME": "/out",
+                 "DC_LEAVE_OUT": ",".join(leave_out), **({"DC_SIMPLIFY_MODELS": "1"} if tdm else {})})
+            # a function of a mission that needs a newer version of the game: go on without it
+            found = re.search(r"DC_LEAVE_OUT (\S+): (.*)", log)
+            if not found or found[1] in leave_out or len(leave_out) == 50:
+                break
+            leave_out.append(found[1])
+            line(tr("Warning:") + " " + tr("The script function {} is left out: {}", *found.groups()))
         result = os.path.join(out, "scripts.dcbin")
         if not os.path.exists(result):
             raise DataError(tr("The game scripts could not be compiled (code {}):", code) + "\n" + log[-1500:])
@@ -312,7 +324,7 @@ def _build_tdm(game, mission, packs, target, formats, keep, step, line, cancelle
         with tempfile.TemporaryDirectory(dir=work) as tmp:
             os.mkdir(os.path.join(tmp, "base"))
             lean.write(vfs, os.path.join(tmp, "base", "tdm_dc.pk4"), models=True)
-            _compile_scripts(tmp, "base", overlay, True)
+            _compile_scripts(tmp, "base", overlay, line, True)
         step(.56, .66, tr("Converting maps, models and animations"))
         args = argparse.Namespace(gamedir=source, overlay=overlay, textures=textures, map=None, maps=maps,
                                   segment_mb=1.4, statics=True)
@@ -327,6 +339,8 @@ def _build_tdm(game, mission, packs, target, formats, keep, step, line, cancelle
         lean.write(vfs, os.path.join(overlay, "tdm_dc.pk4"))
         with open(os.path.join(overlay, "currentfm.txt"), "w") as f:
             f.write(mission + "\n")
+        with open(os.path.join(overlay, "startingmap.txt"), "w") as f:      # newer missions have none
+            f.write(maps[0].split("/", 1)[1] + "\n")
         results = _write_images(disc, "base", maps, formats, os.path.join(target, "TheDarkMod_" + mission), boot,
                                 ip_bin, step)
     vfs.close()
@@ -404,7 +418,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
         pack = os.path.join(overlay, "demo00.pk4" if folder == "demo" else "pak000.pk4")
         _slim_pack(vfs, overlay, pack)
         step(.88, .9, tr("Compiling game scripts"))
-        _compile_scripts(disc, folder, overlay)
+        _compile_scripts(disc, folder, overlay, line)
         # again without the models that this step finished
         os.remove(pack)
         _slim_pack(vfs, overlay, pack)

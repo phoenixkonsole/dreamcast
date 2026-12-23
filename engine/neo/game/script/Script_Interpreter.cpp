@@ -187,6 +187,19 @@ idInterpreter::~idInterpreter() {
 
 /*
 ================
+idInterpreter::DC_Object
+================
+*/
+int idInterpreter::DC_Object( void ) const {
+	const function_t *func = callStackDepth > 1 ? callStack[1].f : currentFunction;
+	if ( !callStackDepth || !func || !func->def || !func->def->scope || func->def->scope->Type() != ev_object ) {
+		return 0;
+	}
+	return *( const int * )localstack;		// self is the first argument
+}
+
+/*
+================
 idInterpreter::GrowLocalStack
 ================
 */

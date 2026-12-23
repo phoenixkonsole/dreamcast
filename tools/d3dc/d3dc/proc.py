@@ -170,6 +170,8 @@ def parse_proc(data: bytes, keep_geometry: bool = True) -> ProcFile:
             ts.expect(b"}")
         else:
             raise SyntaxError(f"unknown .proc section {tok!r}")
+    # dmap leaves out the section for the portals when there are none
+    num_areas = max(num_areas, sum(m.name.startswith("_area") for m in models))
     pf = ProcFile(models, portals, num_areas, num_nodes, shadow_tris)
     if num_nodes:
         pf.node_planes, pf.node_children = planes, children

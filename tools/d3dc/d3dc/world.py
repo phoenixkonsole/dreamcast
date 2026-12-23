@@ -298,22 +298,55 @@ def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
     return out
 
 
-def _blocked(start, end, tris):
-    """which segments hit a triangle"""
+def _hits(o, v, tris):
+    """which segments o + v hit a triangle"""
+    a, e1, e2 = tris
+    o, v = o[:, None], v[:, None]
+    p = np.cross(v, e2[None])
+    det = (e1[None] * p).sum(2)
+    inv = np.where(np.abs(det) > 1e-6, 1.0 / np.where(det == 0, 1, det), 0)
+    s = o - a[None]
+    u = (s * p).sum(2) * inv
+    q = np.cross(s, np.broadcast_to(e1[None], s.shape))
+    w = (v * q).sum(2) * inv
+    t = (e2[None] * q).sum(2) * inv
+    return ((inv != 0) & (u >= 0) & (w >= 0) & (u + w <= 1) & (t > 0) & (t < 0.995)).any(1)
+
+
+def _blocked(start, source, tris):
+    """which of the points can't see the light at source
+
+    Seen from the light, on the six faces of a cube: neighbouring points are
+    only tested against the triangles that overlap them there."""
     a, e1, e2 = tris
     hit = np.zeros(len(start), bool)
-    d = end - start
-    for lo in range(0, len(start), 256):
-        o, v = start[lo:lo + 256, None], d[lo:lo + 256, None]
-        p = np.cross(v, e2[None])
-        det = (e1[None] * p).sum(2)
-        inv = np.where(np.abs(det) > 1e-6, 1.0 / np.where(det == 0, 1, det), 0)
-        s = o - a[None]
-        u = (s * p).sum(2) * inv
-        q = np.cross(s, np.broadcast_to(e1[None], s.shape))
-        w = (v * q).sum(2) * inv
-        t = (e2[None] * q).sum(2) * inv
-        hit[lo:lo + 256] = ((inv != 0) & (u >= 0) & (w >= 0) & (u + w <= 1) & (t > 0) & (t < 0.995)).any(1)
+    rel = start - source
+    corners = np.stack([a, a + e1, a + e2], 1) - source
+    face = np.abs(rel).argmax(1) * 2 + (np.take_along_axis(rel, np.abs(rel).argmax(1)[:, None], 1)[:, 0] < 0)
+    for f in np.unique(face):
+        axis, sign = f // 2, -1 if f % 2 else 1
+        others = [i for i in range(3) if i != axis]
+        depth = corners[:, :, axis] * sign
+        front = np.nonzero((depth > 0).any(1))[0]
+        if not len(front):
+            continue
+        depth = depth[front]
+        flat = corners[front][:, :, others] / np.maximum(depth, 1e-3)[:, :, None]
+        lo, hi, near = flat.min(1) - 1e-3, flat.max(1) + 1e-3, depth.min(1) - 1.0
+        across = (depth <= 1e-3).any(1)           # goes past the light
+        lo[across], hi[across] = -np.inf, np.inf
+        idx = np.nonzero(face == f)[0]
+        far = rel[idx, axis] * sign
+        spot = rel[idx][:, others] / np.maximum(far, 1e-3)[:, None]
+        cell = np.clip((spot + 1) * 16, 0, 31).astype(int)
+        order = np.lexsort((far, cell[:, 0], cell[:, 1]))
+        idx, far, spot = idx[order], far[order], spot[order]
+        for i in range(0, len(idx), 64):
+            part = spot[i:i + 64]
+            t = front[((lo <= part.max(0)) & (hi >= part.min(0))).all(1) & (near < far[i:i + 64].max())]
+            if len(t):
+                k = idx[i:i + 64]
+                hit[k] = _hits(start[k], source - start[k], (a[t], e1[t], e2[t]))
     return hit
 
 
@@ -339,7 +372,7 @@ def bake(pts, normals, lights: list[Light], casters) -> np.ndarray:
             near = ((lo <= light.origin + light.reach) & (hi >= light.origin - light.reach)).all(1)
             if near.any():
                 s = pts[idx] + normals[idx] * 1.0
-                c[_blocked(s, np.broadcast_to(light.source, s.shape), (a[near], e1[near], e2[near]))] = 0
+                c[_blocked(s, light.source, (a[near], e1[near], e2[near]))] = 0
         total[idx] += c
     return np.clip(total, 0, 1) ** (1 / GAMMA)
 

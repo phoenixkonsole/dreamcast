@@ -170,19 +170,23 @@ def test_the_dark_mod_missions(tmp_path):
     assert found == str(game) and build.is_tdm(found)
     assert build.list_maps(found) == ["fms/training_mission", "fms/saintlucia"]
     # missions that the player adds
-    def mission(name, maps, info=""):
+    def mission(name, maps, info="", first=("startingmap.txt", "second\r\n"), without_cm=()):
         with zipfile.ZipFile(tmp_path / name, "w") as z:
             z.writestr("darkmod.txt", info)
-            z.writestr("startingmap.txt", "second\r\n")
+            z.writestr(*first)
             for m in maps:
-                z.writestr(f"maps/{m}.proc", "")
-                z.writestr(f"maps/{m}.map", "")
+                for kind in ("proc", "map", *(() if m in without_cm else ("cm",))):
+                    z.writestr(f"maps/{m}.{kind}", "")
         return str(tmp_path / name)
     new = mission("My Heist_0123456789abcdef.pk4", ["first", "second"], "Required TDM Version: v2.05")
     assert build.mission_name(new) == "my_heist" and build.check_mission(new) == "v2.05"
     assert build.check_mission(mission("old.pk4", ["a"], "Required TDM Version: 2.00")) == ""
     assert build._mission_maps([new]) == ["maps/second", "maps/first"]
     assert build.list_maps(found, [new]) == ["fms/training_mission", "fms/saintlucia", "fms/my_heist"]
+    # newer missions name their maps in another file; a map without collision can't be played
+    newer = mission("newer.pk4", ["one", "two", "zero"], first=("tdm_mapsequence.txt", "// x\nMission 1: two\nMission 2: one"))
+    assert build._mission_maps([newer]) == ["maps/two", "maps/one", "maps/zero"]
+    assert build._mission_maps([mission("half.pk4", ["second", "third"], without_cm=["second"])]) == ["maps/third"]
     (tmp_path / "text.pk4").write_text("no archive")
     for bad in (mission("nomap.pk4", []), str(tmp_path / "text.pk4")):
         with pytest.raises(build.DataError):
@@ -272,3 +276,28 @@ def test_demo_needs_the_licence_and_can_be_cancelled(tmp_path, demo_server):
     with pytest.raises(build.Cancelled):
         demo.fetch(str(tmp_path), lambda text: False, line=lambda s: None)
     assert os.listdir(tmp_path / "demo") == []
+
+
+def test_script_functions_that_do_not_compile_are_left_out(tmp_path, monkeypatch):
+    from creator import lang
+    from d3dc import wasmtool
+    runs = []
+
+    def run(program, args, folders, env):
+        runs.append(env["DC_LEAVE_OUT"])
+        for bad in ("one", "two::init"):
+            if bad not in env["DC_LEAVE_OUT"].split(","):
+                return 1, f'DC_LEAVE_OUT {bad}: Unknown value "newer"\nError'
+        with open(os.path.join(folders["/out"], "scripts.dcbin"), "wb") as f:
+            f.write(b"compiled")
+        return 0, ""
+    monkeypatch.setattr(wasmtool, "run", run)
+    lang.use("en")
+    said = []
+    build._compile_scripts(str(tmp_path), "base", str(tmp_path / "o"), said.append, True)
+    assert runs == ["", "one", "one,two::init"]
+    assert said[0] == 'Warning: The script function one is left out: Unknown value "newer"' and len(said) == 2
+    assert (tmp_path / "o/script/tdm_main.script.dcbin").read_bytes() == b"compiled"
+    monkeypatch.setattr(wasmtool, "run", lambda *a: (1, "Error: something else"))
+    with pytest.raises(build.DataError):
+        build._compile_scripts(str(tmp_path), "base", str(tmp_path / "o"), said.append, True)

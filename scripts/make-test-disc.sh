@@ -65,7 +65,7 @@ fi
 
 python3 scripts/disc_index.py reserve "$work/hd"
 # track 3: ISO 9660 whose sectors start at LBA 45000, IP.BIN in the system area
-genisoimage -quiet -f -l -r -C 0,45000 -V "$volume" -G "$work/IP.BIN" \
+genisoimage -quiet -f -l -r -D -C 0,45000 -V "$volume" -G "$work/IP.BIN" \
     -o "$out/track03.iso" "$work/hd"
 python3 scripts/disc_index.py fill "$out/track03.iso" 45000
 

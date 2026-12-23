@@ -131,6 +131,9 @@ public:
 	void				EnterFunction( const function_t *func, bool clearStack );
 	void				EnterObjectFunction( idEntity *self, const function_t *func, bool clearStack );
 
+#ifdef ID_DREAMCAST_PORT
+	int					DC_Object( void ) const;	// number + 1 of the entity whose script object runs here, or 0
+#endif
 	bool				Execute( void );
 	void				Reset( void );
 
