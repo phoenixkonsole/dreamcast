@@ -259,6 +259,7 @@ public:
 #ifdef ID_DREAMCAST_PORT
 	virtual idDecl *			DC_ParsedDecl( declType_t type, int index );
 	virtual int					DC_FreeUnusedDecls( bool materials );
+	virtual int					DC_FreeEntityDefs( const idList<const void *> &used, size_t minSize );
 	static bool					DC_OwnPointer( uintptr_t at, const dcHeapObject_t &object );
 #endif
 
@@ -1290,13 +1291,13 @@ bool idDeclManagerLocal::DC_OwnPointer( uintptr_t at, const dcHeapObject_t &obje
 
 int idDeclManagerLocal::DC_FreeUnusedDecls( bool materials ) {
 	// the others point to materials: those come in a second search
-	static const declType_t types[2][5] = {
-		{ DECL_SKIN, DECL_SOUND, DECL_ENTITYDEF, DECL_FX, DECL_PARTICLE },
+	static const declType_t types[2][4] = {
+		{ DECL_SKIN, DECL_SOUND, DECL_FX, DECL_PARTICLE },
 		{ DECL_MATERIAL }
 	};
 	idList<idDeclLocal *> decls;
 	decls.SetGranularity( 1024 );
-	for ( int t = 0; t < ( materials ? 1 : 5 ); t++ ) {
+	for ( int t = 0; t < ( materials ? 1 : 4 ); t++ ) {
 		const idList<idDeclLocal *> &list = linearLists[types[materials][t]];
 		for ( int i = 0; i < list.Num(); i++ ) {
 			if ( list[i]->self ) {
@@ -1318,7 +1319,6 @@ int idDeclManagerLocal::DC_FreeUnusedDecls( bool materials ) {
 			case DECL_MATERIAL:		objects[i].size = sizeof( idMaterial ); break;
 			case DECL_SKIN:			objects[i].size = sizeof( idDeclSkin ); break;
 			case DECL_SOUND:		objects[i].size = sizeof( idSoundShader ); break;
-			case DECL_ENTITYDEF:	objects[i].size = sizeof( idDeclEntityDef ); break;
 			case DECL_FX:			objects[i].size = sizeof( idDeclFX ); break;
 			default:				objects[i].size = sizeof( idDeclParticle ); break;
 		}
@@ -2493,6 +2493,40 @@ bool idDeclLocal::EverReferenced( void ) const {
 }
 
 #ifdef ID_DREAMCAST_PORT
+/*
+=================
+idDeclManagerLocal::DC_FreeEntityDefs
+
+Up to 40 KB each. Not searched for like the others: something always looks
+like a pointer to them, and the game knows which ones it holds on to.
+=================
+*/
+int idDeclManagerLocal::DC_FreeEntityDefs( const idList<const void *> &used, size_t minSize ) {
+	const idList<idDeclLocal *> &list = linearLists[DECL_ENTITYDEF];
+	int freed = 0;
+	for ( int i = 0; i < list.Num(); i++ ) {
+		idDeclLocal *decl = list[i];
+		if ( !decl->self || ( minSize && decl->self->Size() < minSize ) ) {
+			continue;
+		}
+		int j;
+		for ( j = 0; j < used.Num(); j++ ) {
+			if ( (uintptr_t)used[j] - (uintptr_t)decl->self < sizeof( idDeclEntityDef ) ) {
+				break;
+			}
+		}
+		if ( j < used.Num() ) {
+			continue;
+		}
+		decl->self->FreeData();
+		delete decl->self;
+		decl->self = NULL;
+		decl->declState = DS_UNPARSED;
+		freed++;
+	}
+	return freed;
+}
+
 /*
 =================
 DC_FreeUnusedMedia
