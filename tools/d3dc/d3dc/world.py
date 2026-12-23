@@ -627,7 +627,9 @@ def skin_blob(m, index: dict[str, int]) -> bytes:
             for i, g in enumerate(used):
                 w = np.arange(start[g], start[g] + count[g])
                 j = int(me.joint[w[int(me.scaled[w, 3].argmax())]])
-                n = np.rint(mats[j, :, :3].T @ normals[g] * 127).astype(int)
+                n = mats[j, :, :3].T @ normals[g]
+                # joints whose rotation is not quite one make it longer than 1
+                n = np.rint(n / max(1.0, float(np.linalg.norm(n))) * 127).astype(int)
                 data += struct.pack("<2h3bBHH", *uv[i], *n, len(w), j, 0)
             data += bytes(-len(data) % 16)
             wofs = len(data)
