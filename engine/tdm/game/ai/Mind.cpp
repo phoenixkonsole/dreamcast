@@ -104,6 +104,13 @@ void Mind::Think()
 	}
 }
 
+#ifdef ID_DREAMCAST_PORT
+void Mind::PushDefaultState()
+{
+	PushState(_owner.GetEntity()->backboneStates[ai::ERelaxed]);
+}
+#endif
+
 void Mind::PushState(const idStr& stateName)
 {
 	// Get a new state with the given name

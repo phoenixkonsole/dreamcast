@@ -606,3 +606,17 @@ void COverlaySys::setGlobalStateFloat(const char* varName, const float value)
 		oNode = oNode->NextNode();
 	}
 }
+
+#ifdef ID_DREAMCAST_PORT
+bool COverlaySys::DC_Uses( const idUserInterface *gui )
+{
+	for ( idLinkList<SOverlay> *node = m_overlays.NextNode(); node; node = node->NextNode() )
+	{
+		if ( node->Owner()->m_gui == gui )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+#endif

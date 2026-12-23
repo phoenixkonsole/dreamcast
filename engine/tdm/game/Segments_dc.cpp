@@ -49,6 +49,32 @@ the Free Software Foundation, either version 3 of the License, or
 
 extern void DC_HeapStats( const char *stage );
 
+// DC_MEMLOG: what was allocated since the last call
+#ifdef DC_HOST_ANALYSIS
+#include <malloc.h>
+static void DC_MemLog( const char *what, const char *name ) {
+	static size_t last = 0;
+	static const bool on = getenv( "DC_MEMLOG" ) != NULL;
+	if ( on ) {
+		if ( what ) {
+			gameLocal.Printf( "[DC] added %s %s: %d bytes\n", what, name, (int)( mallinfo2().uordblks - last ) );
+		}
+		last = mallinfo2().uordblks;
+	}
+}
+#elif defined( DC_SEGTOUR )
+#include <malloc.h>
+static void DC_MemLog( const char *what, const char *name ) {
+	static int last = 0;
+	if ( what && mallinfo().uordblks - last > 20000 ) {
+		gameLocal.Printf( "[DC] added %s %s: %d bytes\n", what, name, (int)mallinfo().uordblks - last );
+	}
+	last = mallinfo().uordblks;
+}
+#else
+#define DC_MemLog( what, name )
+#endif
+
 idSegments dcSegments;
 
 enum {
@@ -902,6 +928,74 @@ void idSegments::StripMap( idMapFile *map ) const {
 	}
 }
 
+/*
+================
+idSegments::LoadPlaces
+
+<map>_seg<n>.dcl, see tools/d3dc/d3dc/statics.py. The models belong to the
+world as if they were part of its collision.
+================
+*/
+void idSegments::LoadPlaces( void ) {
+	FreePlaces();
+	if ( !Active() ) {
+		return;
+	}
+	idFile *f = fileSystem->OpenFileRead( SegmentFile( current ) + ".dcl" );
+	if ( !f ) {
+		return;
+	}
+	char id[4];
+	int numModels = 0, count = 0;
+	bool ok = f->Read( id, 4 ) == 4 && memcmp( id, "DCL1", 4 ) == 0;
+	f->ReadInt( numModels );
+	f->ReadInt( count );
+	ok &= numModels >= 0 && numModels <= 4096 && count >= 0 && count <= 16384;
+	idStrList models;
+	for ( int i = 0; ok && i < numModels; i++ ) {
+		int length = 0;
+		char name[MAX_STRING_CHARS];
+		f->ReadInt( length );
+		ok = length > 0 && length < ( int )sizeof( name ) && f->Read( name, length ) == length;
+		if ( ok ) {
+			name[length] = 0;
+			models.Append( idClipModel::CheckModel( name ) ? name : "" );
+		}
+	}
+	places.SetGranularity( 1 );
+	places.Resize( ok ? count : 0 );
+	for ( int i = 0; ok && i < count; i++ ) {
+		int model;
+		float v[12];
+		ok = f->Read( &model, 4 ) == 4 && f->Read( v, sizeof( v ) ) == sizeof( v );
+		model = LittleInt( model );
+		ok &= model >= 0 && model < numModels;
+		if ( !ok || !models[model].Length() ) {
+			continue;
+		}
+		for ( int j = 0; j < 12; j++ ) {
+			v[j] = LittleFloat( v[j] );
+		}
+		idClipModel *m = new idClipModel( models[model] );
+#ifdef DC_TDM
+		m->SetContents( CONTENTS_SOLID | CONTENTS_OPAQUE );
+#else
+		m->SetContents( CONTENTS_SOLID );
+#endif
+		m->Link( gameLocal.clip, gameLocal.world, 0, idVec3( v[0], v[1], v[2] ),
+			idMat3( idVec3( v[3], v[4], v[5] ), idVec3( v[6], v[7], v[8] ), idVec3( v[9], v[10], v[11] ) ) );
+		places.Append( m );
+	}
+	fileSystem->CloseFile( f );
+	if ( !ok ) {
+		gameLocal.Warning( "%s.dcl is damaged", SegmentFile( current ).c_str() );
+	}
+}
+
+void idSegments::FreePlaces( void ) {
+	places.DeleteContents( true );
+}
+
 bool idSegments::ReadWanted( int segment, idList<byte> &wanted ) const {
 	idFile *f = fileSystem->OpenFileRead( mapName + ".dcs" );
 	if ( !f ) {
@@ -1060,6 +1154,11 @@ bool idSegments::Switch( int to ) {
 		for ( j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 			guis.Remove( re->gui[j] );
 		}
+		for ( j = guis.Num() - 1; j >= 0; j-- ) {
+			if ( ent->m_overlays.DC_Uses( guis[j] ) ) {
+				guis.RemoveIndex( j );
+			}
+		}
 	}
 	for ( i = 0; i < guis.Num(); i++ ) {
 		for ( j = 0; j < declManager->GetNumDecls( DECL_MATERIAL ); j++ ) {
@@ -1072,6 +1171,8 @@ bool idSegments::Switch( int to ) {
 			uiManager->DeAlloc( guis[i] );
 		}
 	}
+
+	FreePlaces();
 
 	// collision models nobody uses, the world and the AI data; then the new ones
 	idList<bool> used;
@@ -1125,14 +1226,20 @@ bool idSegments::Switch( int to ) {
 	DC_HeapStats( "segment: old one freed" );
 
 	current = to;
+	DC_MemLog( NULL, "" );
 	idMapFile *newMap = new idMapFile;
 	gameLocal.mapFile = newMap;
 	if ( !newMap->Parse( SegmentFile( to ) + ".map" ) ) {
 		gameLocal.Error( "Couldn't load segment %d of %s", to, mapName.c_str() );
 	}
 	newMap->RemovePrimitiveData();
+	DC_MemLog( "map", mapName );
 	collisionModelManager->DC_LoadSegment( newMap->GetName(), newMap->GetGeometryCRC() );
+	DC_MemLog( "collision", mapName );
+	LoadPlaces();
+	DC_MemLog( "places", mapName );
 	gameLocal.LoadAAS();
+	DC_MemLog( "aas", mapName );
 
 	// doors that stayed mark their AI areas again
 	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
@@ -1164,11 +1271,16 @@ bool idSegments::Switch( int to ) {
 			Spawned( n );
 			spawned.Append( n );
 		}
+		DC_MemLog( NULL, "" );
 		gameLocal.CacheDictionaryMedia( &args );
 		gameLocal.SpawnEntityDef( args );
+		DC_MemLog( args.GetString( "classname" ), args.GetString( "name" ) );
 		StripEntity( newMap->GetEntity( i ) );
 		if ( ( i & 3 ) == 0 ) {
 			R_DC_MoveAllGeometry();		// not all of it in main memory at once
+		}
+		if ( n && gameLocal.entities[n] && gameLocal.entities[n]->IsType( idAI::Type ) ) {
+			FreeEntityDefs( 16 * 1024 );	// theirs take 800 KB together
 		}
 	}
 	gameLocal.gamestate = oldState;
@@ -1178,6 +1290,7 @@ bool idSegments::Switch( int to ) {
 
 	// they find their targets and masters
 	idEvent::ServiceEvents();
+	gameLocal.SetupEAS();		// the routes over elevators went with the AI data
 
 	for ( i = 0; i < spawned.Num(); i++ ) {
 		const int n = spawned[i] - MAX_CLIENTS;

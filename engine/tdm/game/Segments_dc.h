@@ -71,6 +71,9 @@ public:
 						// what the map file says about the entities is in them now;
 						// keeps only what Capture compares with
 	void				StripMap( idMapFile *map ) const;
+						// collision of the decoration that is drawn with the map
+	void				LoadPlaces( void );
+	void				FreePlaces( void );
 
 	void				Save( idSaveGame *savefile ) const;
 	void				Restore( idRestoreGame *savefile );
@@ -105,6 +108,7 @@ private:
 		unsigned short	entity;				// index of the name
 		unsigned short	segment;
 	};
+	idList<idClipModel *>	places;
 	idList<call_t>		calls;				// cameras and teleports
 
 	idStr				SegmentFile( int n ) const;

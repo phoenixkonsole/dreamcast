@@ -141,6 +141,12 @@ class COverlaySys
 
 	/// Returns the overlay associated with a handle.
 	SOverlay*				findOverlay( int handle, bool updateCache = true );
+#ifdef ID_DREAMCAST_PORT
+public:
+	/// Is this GUI in one of the overlays?
+	bool					DC_Uses( const idUserInterface *gui );
+protected:
+#endif
 	/// Returns the highest opaque overlay.
 	idLinkList<SOverlay>*	findOpaque();
 

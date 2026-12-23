@@ -139,6 +139,9 @@ void tdmEAS::AssignElevatorsToClusters()
 		{
 			CMultiStateMoverPosition* positionEnt = positionList[positionIdx].positionEnt.GetEntity();
 
+#ifdef ID_DREAMCAST_PORT
+			if (positionEnt == NULL) continue;	// in another segment of the map
+#endif
 			int areaNum = GetAreaNumForPosition(positionEnt->GetPhysics()->GetOrigin());
 
 			if (areaNum == 0)
@@ -831,6 +834,9 @@ int tdmEAS::GetElevatorStationIndex(CMultiStateMoverPosition* positionEnt)
 bool tdmEAS::FindRouteToGoal(aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags, idActor* actor, int &elevatorTravelTime) // grayman #3029
 {
 	assert(_aas != NULL);
+#ifdef ID_DREAMCAST_PORT
+	if (_clusterInfo.empty()) return false;	// while a segment of the map is loaded
+#endif
 	int startCluster = _aas->file->GetArea(areaNum).cluster;
 	int goalCluster = _aas->file->GetArea(goalAreaNum).cluster;
 

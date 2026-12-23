@@ -93,10 +93,20 @@ public:
 		return _stateQueue.empty();
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	void PushDefaultState();
+#endif
 	/**
 	 * Returns the reference to the current state (can be NULL).
 	 */
 	ID_INLINE const StatePtr& GetState() const {
+#ifdef ID_DREAMCAST_PORT
+		if (_stateQueue.empty())
+		{
+			// touched or hit before its first Think(): just spawned with its segment
+			const_cast<Mind*>(this)->PushDefaultState();
+		}
+#endif
 		assert(_stateQueue.size() > 0);
 		return _stateQueue.front();
 	}
