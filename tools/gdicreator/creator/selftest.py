@@ -26,14 +26,13 @@ def run():
         assert (rate, samples, len(data)) == (22050, 11025, 5513), (rate, samples, len(data))
         # without game data the engine has to stop with a message of its own
         os.mkdir(os.path.join(tmp, "game"))
-        code, log = wasmtool.run(os.path.join(build.RESOURCES, "doomscript.wasm"),
-                                 ["doom3", "+set", "fs_basepath", "/game", "+set", "fs_savepath", "/game", "+quit"],
-                                 {"/game": os.path.join(tmp, "game")})
-        assert code == 1 and "default.cfg" in log, (code, log[-500:])
-        with open(os.path.join(build.RESOURCES, "1ST_READ.BIN"), "rb") as f:
-            boot = f.read()
-        with open(os.path.join(build.RESOURCES, "IP.BIN"), "rb") as f:
-            ip = f.read()
+        for part in ("", "tdm"):
+            code, log = wasmtool.run(os.path.join(build.RESOURCES, part, "doomscript.wasm"),
+                                     ["doom3", "+set", "fs_basepath", "/game", "+set", "fs_savepath", "/game", "+quit"],
+                                     {"/game": os.path.join(tmp, "game")})
+            assert code == 1 and "default.cfg" in log, (part, code, log[-500:])
+        boot, ip = build._boot(True)
+        boot, ip = build._boot(False)
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
     print("selftest ok")
