@@ -43,7 +43,7 @@ static bool versioned = RegisterVersionedFile("$Id$");
 
 ***********************************************************************/
 
-idEventDef *idEventDef::eventDefList[MAX_EVENTS];
+idEventDef *idEventDef::eventDefList[MAX_EVENT_DEFS];
 int idEventDef::numEventDefs = 0;
 
 static bool eventError = false;
@@ -184,9 +184,9 @@ void idEventDef::Construct()
 
 	ev = this;
 
-	if ( numEventDefs >= MAX_EVENTS ) {
+	if ( numEventDefs >= MAX_EVENT_DEFS ) {
 		eventError = true;
-		sprintf( eventErrorMsg, "numEventDefs >= MAX_EVENTS" );
+		sprintf( eventErrorMsg, "numEventDefs >= MAX_EVENT_DEFS" );
 		return;
 	}
 	eventDefList[numEventDefs] = ev;

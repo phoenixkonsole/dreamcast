@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from d3dc import mapsegments
+from d3dc import images, mapsegments, segment
 
 
 class SegmentDirectoryTests(unittest.TestCase):
@@ -52,3 +52,26 @@ class SegmentDirectoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlannerTests(unittest.TestCase):
+    def test_sealed_rooms_go_to_the_cheapest_part(self):
+        # 0-1-2-3 in a row, 4 and 5 without portals
+        proc = SimpleNamespace(num_areas=6, portals=[SimpleNamespace(areas=(i, i + 1)) for i in range(3)])
+        segs = segment.plan(proc, {0: 90, 1: 10, 2: 40, 3: 10, 4: 45, 5: 5}, 100)
+        parts = {tuple(s.areas): s.cost for s in segs}
+        self.assertEqual(sum(parts.values()), 200)
+        self.assertEqual(max(parts.values()), 105)      # not 90 + 45 + 5
+        self.assertEqual(sorted(a for p in parts for a in p), list(range(6)))
+
+
+class DDSTests(unittest.TestCase):
+    def test_normal_map_with_two_channels(self):
+        head = bytearray(128)
+        head[:4] = b"DDS "
+        struct.pack_into("<II", head, 12, 4, 4)
+        struct.pack_into("<I4sI", head, 80, 4, b"ATI2", 0)
+        flat = bytes([128, 127]) + bytes(6)                             # all the first value
+        n = images.decode_dds(bytes(head) + flat * 2)
+        self.assertEqual(n.shape, (4, 4, 4))
+        self.assertTrue((abs(n[0, 0] - (128, 128, 255, 255)) < 1).all(), n[0, 0])

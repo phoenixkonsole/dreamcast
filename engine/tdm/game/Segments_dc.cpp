@@ -229,9 +229,11 @@ idStr idSegments::Begin( const char *name ) {
 	f->Read( b, sizeof( b ) );
 	const int numAreas = LittleInt( head[0] );
 	const int count = LittleInt( head[3] );
-	if ( memcmp( id, "DCS3", 4 ) != 0 || numAreas < 0 || numAreas > 65535 || count < 0
-		|| MAX_CLIENTS + count > ENTITYNUM_MAX_NORMAL - 256 ) {
+	if ( memcmp( id, "DCS3", 4 ) != 0 || numAreas < 0 || numAreas > 65535 || count < 0 ) {
 		gameLocal.Error( "%s.dcs is damaged", base.c_str() );
+	}
+	if ( MAX_CLIENTS + count > ENTITYNUM_MAX_NORMAL - 256 ) {
+		gameLocal.Error( "%s has too many entities: %d", base.c_str(), count );
 	}
 	mapName = base;
 	numSegments = LittleInt( head[1] );

@@ -1010,8 +1010,8 @@ void idAFEntity_Base::Think( void )
 		af.ChangePose( this, gameLocal.time );
 
 		// copied from idAI::PushWithAF
-		afTouch_t touchList[ MAX_GENTITIES ];
-		idEntity *pushed_ents[ MAX_GENTITIES ];
+		afTouch_t touchList[ MAX_ENTITY_LIST ];
+		idEntity *pushed_ents[ MAX_ENTITY_LIST ];
 		idEntity *ent;
 		idVec3 vel( vec3_origin );
 		int num_pushed(0), i, j;

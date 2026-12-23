@@ -216,7 +216,12 @@ typedef struct {
 } frameLookup_t;
 
 typedef struct {
+#ifdef ID_DREAMCAST_PORT
+	unsigned short			type;			// frameCommandType_t
+	unsigned short			frame;			// instead of a table over all frames of the animation
+#else
 	frameCommandType_t		type;
+#endif
 	idStr					*string;
 
 	union {
@@ -377,7 +382,11 @@ private:
 	int							numAnims;
 	idStr						name;
 	idStr						realname;
+#ifdef ID_DREAMCAST_PORT
+	frameLookup_t				DC_FrameLookup( int frame ) const;
+#else
 	idList<frameLookup_t>		frameLookup;
+#endif
 	idList<frameCommand_t>		frameCommands;
 	animFlags_t					flags;
 

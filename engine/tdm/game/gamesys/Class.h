@@ -272,15 +272,22 @@ public:
 
 	idEventFunc<idClass> *		eventCallbacks;
 #ifdef ID_DREAMCAST_PORT
-	// Dreamcast: per event an index into eventFuncs (0: no callback)
-	// instead of a member function pointer (2 instead of 8 bytes per event
-	// and class, 370 KB less)
-	unsigned short *			eventMap;
-	eventCallback_t *			eventFuncs;
-	eventCallback_t				EventCallback( int num ) const { return eventFuncs[ eventMap[ num ] ]; }
+	// Dreamcast: only the events the class itself adds, sorted, instead of a
+	// table over all events for every class (370 KB less)
+	struct dcEvent_t {
+		unsigned short			num;			// of the event
+		unsigned short			index;			// into eventCallbacks
+	};
+	dcEvent_t *					eventMap;
+	int							numEvents;
+	const idTypeInfo *			eventClass;		// owner of eventMap: this one or the next above that adds events
+	const idEventFunc<idClass> *DC_FindEvent( int num ) const;
+	eventCallback_t				EventCallback( int num ) const { const idEventFunc<idClass> *f = DC_FindEvent( num ); return f ? f->function : NULL; }
+	bool						HasCallback( int num ) const { const idEventFunc<idClass> *f = DC_FindEvent( num ); return f && f->function; }
 #else
 	eventCallback_t *			eventMap;
 	eventCallback_t				EventCallback( int num ) const { return eventMap[ num ]; }
+	bool						HasCallback( int num ) const { return eventMap[ num ] != 0; }
 #endif
 	idTypeInfo *				super;
 	idTypeInfo *				next;
@@ -321,7 +328,7 @@ idTypeInfo::RespondsTo
 */
 ID_INLINE bool idTypeInfo::RespondsTo( const idEventDef &ev ) const {
 	assert( idEvent::initialized );
-	if ( !eventMap[ ev.GetEventNum() ] ) {
+	if ( !HasCallback( ev.GetEventNum() ) ) {
 		// we don't respond to this event
 		return false;
 	}

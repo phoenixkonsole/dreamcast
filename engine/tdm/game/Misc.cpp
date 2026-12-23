@@ -387,7 +387,7 @@ idPathCorner *idPathCorner::RandomPath( const idEntity *source, const idEntity *
 		return NULL;
 	}
 
-	idPathCorner *path[ MAX_GENTITIES ];
+	idPathCorner *path[ MAX_ENTITY_LIST ];
 
 	int num(0);
 	float rand(gameLocal.random.RandomFloat());
@@ -439,7 +439,7 @@ idPathCorner *idPathCorner::RandomPath( const idEntity *source, const idEntity *
 				// path doesn't have chance spawn arg set
 				// add to list
 				path[ num++ ] = static_cast<idPathCorner *>( ent );
-				if ( num >= MAX_GENTITIES ) {
+				if ( num >= MAX_ENTITY_LIST ) {
 					break;
 				}
 			}
@@ -2102,8 +2102,8 @@ void idPortalEntity::Event_PostSpawn( void )
 	if ( !m_EntityLocationDone )
 	{
 		idBounds b = idBounds( spawnArgs.GetVector( "origin" ) ).Expand( 16 );
-		idClipModel* clipModelList[MAX_GENTITIES];
-		int numListedClipModels = gameLocal.clip.ClipModelsTouchingBounds( b, CONTENTS_SOLID, clipModelList, MAX_GENTITIES );
+		idClipModel* clipModelList[ MAX_ENTITY_LIST ];
+		int numListedClipModels = gameLocal.clip.ClipModelsTouchingBounds( b, CONTENTS_SOLID, clipModelList, MAX_ENTITY_LIST );
 
 		for ( int i = 0 ; i < numListedClipModels ; i++ )
 		{

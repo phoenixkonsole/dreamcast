@@ -95,9 +95,11 @@ class idLocationEntity;
 // Tels: If you change this value, make sure that LUDICROUS_INDEX
 // in renderer/RenderWorld_local.h is higher than MAX_GENTITIES:
 #ifdef ID_DREAMCAST_PORT
-#define	GENTITYNUM_BITS			12		// with map segments fewer exist at a time
+#define	GENTITYNUM_BITS			13		// every entity of the map has its number
+#define	MAX_ENTITY_LIST			1024	// that exist at a time, for lists of what is touched
 #else
 #define	GENTITYNUM_BITS			13
+#define	MAX_ENTITY_LIST			MAX_GENTITIES
 #endif
 #define	MAX_GENTITIES			(1<<GENTITYNUM_BITS)
 #define	ENTITYNUM_NONE			(MAX_GENTITIES-1)
@@ -445,7 +447,7 @@ public:
 	int						spawnIds[MAX_GENTITIES];// for use in idEntityPtr
 
 	// greebo: For use in Stim/Response system (gets invalidated each frame)
-	idEntity*				srEntities[MAX_GENTITIES];
+	idEntity*				srEntities[ MAX_ENTITY_LIST ];
 
 	int						firstFreeIndex;			// first free index in the entities array
 	int						num_entities;			// current number <= MAX_GENTITIES
@@ -1052,9 +1054,9 @@ private:
 #ifdef ID_DREAMCAST_PORT
 	idStaticList<spawnSpot_t, 256> spawnSpots;	// multiplayer spawn points; Append drops the rest
 #else
-	idStaticList<spawnSpot_t, MAX_GENTITIES> spawnSpots;
+	idStaticList<spawnSpot_t, MAX_ENTITY_LIST> spawnSpots;
 #endif
-	idStaticList<idEntity *, MAX_GENTITIES> initialSpots;
+	idStaticList<idEntity *, MAX_ENTITY_LIST> initialSpots;
 	int						currentInitialSpot;
 
 	idDict					newInfo;

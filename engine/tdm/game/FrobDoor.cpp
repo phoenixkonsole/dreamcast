@@ -682,12 +682,12 @@ void CFrobDoor::UpdateSoundLoss()
 
 void CFrobDoor::FindDoubleDoor()
 {
-	idClipModel* clipModelList[MAX_GENTITIES];
+	idClipModel* clipModelList[ MAX_ENTITY_LIST ];
 
 	idBounds clipBounds = physicsObj.GetAbsBounds();
 	clipBounds.ExpandSelf( 10.0f );
 
-	int numListedClipModels = gameLocal.clip.ClipModelsTouchingBounds( clipBounds, CONTENTS_SOLID, clipModelList, MAX_GENTITIES );
+	int numListedClipModels = gameLocal.clip.ClipModelsTouchingBounds( clipBounds, CONTENTS_SOLID, clipModelList, MAX_ENTITY_LIST );
 
 	for ( int i = 0 ; i < numListedClipModels ; i++ )
 	{

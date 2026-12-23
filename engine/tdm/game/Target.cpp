@@ -858,7 +858,7 @@ idTarget_SetInfluence::Event_GatherEntities
 */
 void idTarget_SetInfluence::Event_GatherEntities() {
 	int i, listedEntities;
-	idEntity *entityList[ MAX_GENTITIES ];
+	idEntity *entityList[ MAX_ENTITY_LIST ];
 
 //	bool demonicOnly = spawnArgs.GetBool( "effect_demonic" );
 	bool lights = spawnArgs.GetBool( "effect_lights" );
@@ -883,7 +883,7 @@ void idTarget_SetInfluence::Event_GatherEntities() {
 		}
 	} else {
 		float radius = spawnArgs.GetFloat( "radius" );
-		listedEntities = gameLocal.EntitiesWithinRadius( GetPhysics()->GetOrigin(), radius, entityList, MAX_GENTITIES );
+		listedEntities = gameLocal.EntitiesWithinRadius( GetPhysics()->GetOrigin(), radius, entityList, MAX_ENTITY_LIST );
 	}
 
 	for( i = 0; i < listedEntities; i++ ) {
@@ -1967,7 +1967,7 @@ void CTarget_SetFrobable::Spawn( void )
 
 void CTarget_SetFrobable::Event_Activate( idEntity *activator )
 {
-	idEntity *Ents[MAX_GENTITIES];
+	idEntity *Ents[ MAX_ENTITY_LIST ];
 	bool bOnList(false);
 
 	// Contents mask:
@@ -1975,7 +1975,7 @@ void CTarget_SetFrobable::Event_Activate( idEntity *activator )
 
 	// bounding box test to get entities inside
 	GetPhysics()->EnableClip();
-	int numEnts = gameLocal.clip.EntitiesTouchingBounds(GetPhysics()->GetAbsBounds(), cm, Ents, MAX_GENTITIES);
+	int numEnts = gameLocal.clip.EntitiesTouchingBounds(GetPhysics()->GetAbsBounds(), cm, Ents, MAX_ENTITY_LIST );
 	GetPhysics()->DisableClip();
 
 	// toggle frobability

@@ -350,7 +350,7 @@ void idGameLocal::Clear( void )
 	locationEntities = NULL;
 	smokeParticles = NULL;
 	editEntities = NULL;
-	entityHash.Clear( 1024, MAX_GENTITIES );
+	entityHash.Clear( 1024, MAX_ENTITY_LIST );
 	inCinematic = false;
 	cinematicSkipTime = 0;
 	cinematicStopTime = 0;
@@ -2239,7 +2239,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 		spawnIds[ i ] = -1;
 	}
 
-	entityHash.Clear( 1024, MAX_GENTITIES );
+	entityHash.Clear( 1024, MAX_ENTITY_LIST );
 
 	if ( !clearClients ) {
 		// add back the hashes of the clients
@@ -5642,7 +5642,7 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
 	int			num;
 	idEntity *	hit;
 	idClipModel *cm;
-	idClipModel *clipModels[ MAX_GENTITIES ];
+	idClipModel *clipModels[ MAX_ENTITY_LIST ];
 	idPhysics	*phys;
 
 	phys = ent->GetPhysics();
@@ -5650,7 +5650,7 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
 		return;
 	}
 
-	num = clip.ClipModelsTouchingBounds( phys->GetAbsBounds(), phys->GetClipMask(), clipModels, MAX_GENTITIES );
+	num = clip.ClipModelsTouchingBounds( phys->GetAbsBounds(), phys->GetClipMask(), clipModels, MAX_ENTITY_LIST );
 	for ( i = 0; i < num; i++ ) {
 		cm = clipModels[ i ];
 
@@ -5714,7 +5714,7 @@ idGameLocal::RadiusDamage
 void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEntity *attacker, idEntity *ignoreDamage, idEntity *ignorePush, const char *damageDefName, float dmgPower ) {
 	float		dist, damageScale, attackerDamageScale, attackerPushScale;
 	idEntity *	ent;
-	idEntity *	entityList[ MAX_GENTITIES ];
+	idEntity *	entityList[ MAX_ENTITY_LIST ];
 	int			numListedEntities;
 	idBounds	bounds;
 	idVec3 		v, damagePoint, dir;
@@ -5738,7 +5738,7 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 
 	bounds = idBounds( origin ).Expand( radius );
 	// get all entities touching the bounds
-	numListedEntities = clip.EntitiesTouchingBounds( bounds, -1, entityList, MAX_GENTITIES );
+	numListedEntities = clip.EntitiesTouchingBounds( bounds, -1, entityList, MAX_ENTITY_LIST );
 
 	if ( inflictor && inflictor->IsType( idAFAttachment::Type ) ) {
 		inflictor = static_cast<idAFAttachment*>(inflictor)->GetBody();
@@ -5818,7 +5818,7 @@ idGameLocal::RadiusPush
 void idGameLocal::RadiusPush( const idVec3 &origin, const float radius, const float push, const idEntity *inflictor, const idEntity *ignore, float inflictorScale, const bool quake ) {
 	int i, numListedClipModels;
 	idClipModel *clipModel;
-	idClipModel *clipModelList[ MAX_GENTITIES ];
+	idClipModel *clipModelList[ MAX_ENTITY_LIST ];
 	idVec3 dir;
 	idBounds bounds;
 	modelTrace_t result;
@@ -5830,7 +5830,7 @@ void idGameLocal::RadiusPush( const idVec3 &origin, const float radius, const fl
 	bounds = idBounds( origin ).Expand( radius );
 
 	// get all clip models touching the bounds
-	numListedClipModels = clip.ClipModelsTouchingBounds( bounds, -1, clipModelList, MAX_GENTITIES );
+	numListedClipModels = clip.ClipModelsTouchingBounds( bounds, -1, clipModelList, MAX_ENTITY_LIST );
 
 	if ( inflictor && inflictor->IsType( idAFAttachment::Type ) ) {
 		inflictor = static_cast<const idAFAttachment*>(inflictor)->GetBody();
@@ -7443,7 +7443,7 @@ void idGameLocal::ProcessStimResponse(unsigned long ticks)
 				else
 				{
 					// Radius based stims
-					n = clip.EntitiesTouchingBounds(bounds, CONTENTS_RESPONSE, srEntities, MAX_GENTITIES);
+					n = clip.EntitiesTouchingBounds(bounds, CONTENTS_RESPONSE, srEntities, MAX_ENTITY_LIST );
 					//DM_LOG(LC_STIM_RESPONSE, LT_INFO)LOGSTRING("Entities touching bounds: %d\r", n);
 				}
 

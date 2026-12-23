@@ -4415,7 +4415,7 @@ the focus and sending it a mouse move event
 */
 #if 0
 void idPlayer::UpdateFocus( void ) {
-	idClipModel *clipModelList[ MAX_GENTITIES ];
+	idClipModel *clipModelList[ MAX_ENTITY_LIST ];
 	idClipModel *clip;
 	int			listedClipModels;
 	idEntity	*oldFocus;
@@ -4481,7 +4481,7 @@ void idPlayer::UpdateFocus( void ) {
 	idBounds bounds( start );
 	bounds.AddPoint( end );
 
-	listedClipModels = gameLocal.clip.ClipModelsTouchingBounds( bounds, -1, clipModelList, MAX_GENTITIES );
+	listedClipModels = gameLocal.clip.ClipModelsTouchingBounds( bounds, -1, clipModelList, MAX_ENTITY_LIST );
 
 	// no pretense at sorting here, just assume that there will only be one active
 	// gui within range along the trace
@@ -10670,9 +10670,9 @@ void idPlayer::PerformFrobCheck()
 		gameRenderWorld->DebugBounds( colorBlue, frobBounds );
 	}
 
-	static idEntity* frobRangeEnts[MAX_GENTITIES];
+	static idEntity* frobRangeEnts[ MAX_ENTITY_LIST ];
 
-	int numFrobEnt = gameLocal.clip.EntitiesTouchingBounds(frobBounds, -1, frobRangeEnts, MAX_GENTITIES);
+	int numFrobEnt = gameLocal.clip.EntitiesTouchingBounds(frobBounds, -1, frobRangeEnts, MAX_ENTITY_LIST );
 
 	idVec3 vecForward = viewAngles.ToForward();
 	float bestDot = 0;

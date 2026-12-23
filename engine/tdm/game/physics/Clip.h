@@ -38,7 +38,7 @@
 #ifdef ID_DREAMCAST_PORT
 const int MAX_CLIP_LIST = 1024;			// lists on the stack, several functions deep
 #else
-const int MAX_CLIP_LIST = MAX_GENTITIES;
+const int MAX_CLIP_LIST = MAX_ENTITY_LIST;
 #endif
 
 class idClip;

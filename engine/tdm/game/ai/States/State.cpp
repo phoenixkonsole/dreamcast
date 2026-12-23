@@ -3894,13 +3894,13 @@ bool State::SomeoneNearDoor(idAI* owner, CFrobDoor* door)
 {
 	int num;
 	idEntity* candidate;
-	idClipModel* clipModels[ MAX_GENTITIES ];
+	idClipModel* clipModels[ MAX_ENTITY_LIST ];
 
 	idVec3 doorCenter = door->GetClosedBox().GetCenter();
 	idBounds doorBounds(idVec3(doorCenter.x - PERSON_NEAR_DOOR, doorCenter.y - PERSON_NEAR_DOOR, doorCenter.z - 50),
 						idVec3(doorCenter.x + PERSON_NEAR_DOOR, doorCenter.y + PERSON_NEAR_DOOR, doorCenter.z + 50));
 
-	num = gameLocal.clip.ClipModelsTouchingBounds( doorBounds, MASK_MONSTERSOLID, clipModels, MAX_GENTITIES );
+	num = gameLocal.clip.ClipModelsTouchingBounds( doorBounds, MASK_MONSTERSOLID, clipModels, MAX_ENTITY_LIST );
 	for ( int i = 0 ; i < num ; i++ )
 	{
 		candidate = clipModels[i]->GetEntity();

@@ -40,7 +40,7 @@
 #ifdef ID_DREAMCAST_PORT
 #define MAX_PUSHED		512		// Dreamcast: 112 KB -> 14 KB of static memory
 #else
-#define MAX_PUSHED		MAX_GENTITIES
+#define MAX_PUSHED		MAX_ENTITY_LIST
 #endif
 
 class idPush {

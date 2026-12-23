@@ -2664,14 +2664,14 @@ void idAI::Event_GetRandomTarget( const char *type ) {
 	int	num;
 	int which;
 	idEntity *ent;
-	idEntity *ents[ MAX_GENTITIES ];
+	idEntity *ents[ MAX_ENTITY_LIST ];
 
 	num = 0;
 	for( i = 0; i < targets.Num(); i++ ) {
 		ent = targets[ i ].GetEntity();
 		if ( ent && idStr::Cmp( ent->GetEntityDefName(), type ) == 0 ) {
 			ents[ num++ ] = ent;
-			if ( num >= MAX_GENTITIES ) {
+			if ( num >= MAX_ENTITY_LIST ) {
 				break;
 			}
 		}
@@ -3079,11 +3079,11 @@ idAI::Event_FindActorsInBounds
 */
 void idAI::Event_FindActorsInBounds( const idVec3 &mins, const idVec3 &maxs ) {
 	idEntity *	ent;
-	idEntity *	entityList[ MAX_GENTITIES ];
+	idEntity *	entityList[ MAX_ENTITY_LIST ];
 	int			numListedEntities;
 	int			i;
 
-	numListedEntities = gameLocal.clip.EntitiesTouchingBounds( idBounds( mins, maxs ), CONTENTS_BODY, entityList, MAX_GENTITIES );
+	numListedEntities = gameLocal.clip.EntitiesTouchingBounds( idBounds( mins, maxs ), CONTENTS_BODY, entityList, MAX_ENTITY_LIST );
 	for( i = 0; i < numListedEntities; i++ ) {
 		ent = entityList[ i ];
 		if ( ent != this && !ent->IsHidden() && ( ent->health > 0 ) && ent->IsType( idActor::Type ) ) {

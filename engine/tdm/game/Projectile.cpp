@@ -617,14 +617,14 @@ void idProjectile::Think( void ) {
 		{
 			// Any AI around? For AI who manage to avoid a collision with the mine, catch them here if they're close enough and moving/rotating.
 
-			idEntity* entityList[ MAX_GENTITIES ];
+			idEntity* entityList[ MAX_ENTITY_LIST ];
 			idVec3 org = GetPhysics()->GetOrigin();
 			idBounds bounds = GetPhysics()->GetAbsBounds();
 			float closeEnough = Square(23);
 
 			// get all entities touching the bounds
 
-			int numListedEntities = gameLocal.clip.EntitiesTouchingBounds( bounds, -1, entityList, MAX_GENTITIES );
+			int numListedEntities = gameLocal.clip.EntitiesTouchingBounds( bounds, -1, entityList, MAX_ENTITY_LIST );
 
 			for ( int i = 0 ; i < numListedEntities ; i++ )
 			{

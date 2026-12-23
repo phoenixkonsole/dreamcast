@@ -1463,9 +1463,9 @@ void CMeleeWeapon::CheckAICMSwaps( )
 	b.ExpandSelf(50.0f);
 	b.TranslateSelf( GetPhysics()->GetOrigin() + m_ClipOffset );
 
-	idEntity *ents[MAX_GENTITIES];
+	idEntity *ents[ MAX_ENTITY_LIST ];
 	int numEnts;
-	numEnts = gameLocal.clip.EntitiesTouchingBounds( b, CONTENTS_BODY, ents, MAX_GENTITIES );
+	numEnts = gameLocal.clip.EntitiesTouchingBounds( b, CONTENTS_BODY, ents, MAX_ENTITY_LIST );
 
 	for( int i = 0; i < numEnts; i++ )
 	{

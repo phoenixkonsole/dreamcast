@@ -76,8 +76,10 @@ idAnim::idAnim( const idDeclModelDef *modelDef, const idAnim *anim ) {
 		anims[ i ]->IncreaseRefs();
 	}
 
+#ifndef ID_DREAMCAST_PORT
 	frameLookup.SetNum( anim->frameLookup.Num() );
 	memcpy( frameLookup.Ptr(), anim->frameLookup.Ptr(), frameLookup.MemoryUsed() );
+#endif
 
 	frameCommands.SetNum( anim->frameCommands.Num() );
 	for( i = 0; i < frameCommands.Num(); i++ ) {
@@ -136,7 +138,9 @@ void idAnim::SetAnim( const idDeclModelDef *modelDef, const char *sourcename, co
 		delete frameCommands[ i ].string;
 	}
 
+#ifndef ID_DREAMCAST_PORT
 	frameLookup.Clear();
+#endif
 	frameCommands.Clear();
 }
 
@@ -893,6 +897,11 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 		return va( "Unknown command '%s'", token.c_str() );
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	frameCommands.SetGranularity( 4 );
+	fc.frame = framenum;
+	const frameLookup_t lookup = DC_FrameLookup( framenum );		// before there is a new, empty one
+#else
 	// check if we've initialized the frame loopup table
 	if ( !frameLookup.Num() ) {
 		// we haven't, so allocate the table and initialize it
@@ -904,31 +913,59 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 		}
 	}
 
+#endif
 	// allocate space for a new command
 	frameCommands.Alloc();
 
 	// calculate the index of the new command
+#ifdef ID_DREAMCAST_PORT
+	index = lookup.firstCommand + lookup.num;
+#else
 	index = frameLookup[ framenum ].firstCommand + frameLookup[ framenum ].num;
+#endif
 
 	// move all commands from our index onward up one to give us space for our new command
 	for( i = frameCommands.Num() - 1; i > index; i-- ) {
 		frameCommands[ i ] = frameCommands[ i - 1 ];
 	}
 
+#ifndef ID_DREAMCAST_PORT
 	// fix the indices of any later frames to account for the inserted command
 	for( i = framenum + 1; i < frameLookup.Num(); i++ ) {
 		frameLookup[ i ].firstCommand++;
 	}
 
+#endif
 	// store the new command
 	frameCommands[ index ] = fc;
 
+#ifndef ID_DREAMCAST_PORT
 	// increase the number of commands on this frame
 	frameLookup[ framenum ].num++;
 
+#endif
 	// return with no error
 	return NULL;
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+=====================
+idAnim::DC_FrameLookup
+
+The commands are sorted by frame.
+=====================
+*/
+frameLookup_t idAnim::DC_FrameLookup( int frame ) const {
+	frameLookup_t l;
+	const int num = frameCommands.Num();
+	for ( l.firstCommand = 0; l.firstCommand < num && frameCommands[ l.firstCommand ].frame < frame; l.firstCommand++ ) {
+	}
+	for ( l.num = 0; l.firstCommand + l.num < num && frameCommands[ l.firstCommand + l.num ].frame == frame; l.num++ ) {
+	}
+	return l;
+}
+#endif
 
 /*
 =====================
@@ -951,8 +988,14 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to, idAnimBlend *ca
 			frame = 0;
 		}
 
+#ifdef ID_DREAMCAST_PORT
+		const frameLookup_t lookup = DC_FrameLookup( frame );
+		index = lookup.firstCommand;
+		end = index + lookup.num;
+#else
 		index = frameLookup[ frame ].firstCommand;
 		end = index + frameLookup[ frame ].num;
+#endif
 		while( index < end ) {
 			const frameCommand_t &command = frameCommands[ index++ ];
 
@@ -1717,15 +1760,28 @@ idAnim::FindFrameForFrameCommand
 =====================
 */
 int	idAnim::FindFrameForFrameCommand( frameCommandType_t framecommand, const frameCommand_t **command ) const {
-	int frame;
 	int index;
+#ifndef ID_DREAMCAST_PORT
+	int frame;
 	int numframes;
 	int end;
+#endif
 
 	if ( !frameCommands.Num() ) {
 		return -1;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	for( index = 0; index < frameCommands.Num(); index++ ) {
+		if ( frameCommands[ index ].type == framecommand ) {
+			if ( command ) {
+				*command = &frameCommands[ index ];
+			}
+			return frameCommands[ index ].frame;
+		}
+	}
+
+#else
 	numframes = anims[ 0 ]->NumFrames();
 	for( frame = 0; frame < numframes; frame++ ) {
 		end = frameLookup[ frame ].firstCommand + frameLookup[ frame ].num;
@@ -1739,6 +1795,7 @@ int	idAnim::FindFrameForFrameCommand( frameCommandType_t framecommand, const fra
 		}
 	}
 
+#endif
 	if ( command ) {
 		*command = NULL;
 	}

@@ -2800,7 +2800,7 @@ void idAI::KickObstacles( const idVec3 &dir, float force, idEntity *alwaysKick )
 	idBounds clipBounds;
 	idEntity *obEnt;
 	idClipModel *clipModel;
-	idClipModel *clipModelList[ MAX_GENTITIES ];
+	idClipModel *clipModelList[ MAX_ENTITY_LIST ];
 	int clipmask;
 	idVec3 org;
 	idVec3 forceVec;
@@ -2816,7 +2816,7 @@ void idAI::KickObstacles( const idVec3 &dir, float force, idEntity *alwaysKick )
 	clipBounds.ExpandSelf( 8.0f );
 	clipBounds.AddPoint( org );
 	clipmask = physicsObj.GetClipMask();
-	numListedClipModels = gameLocal.clip.ClipModelsTouchingBounds( clipBounds, clipmask, clipModelList, MAX_GENTITIES );
+	numListedClipModels = gameLocal.clip.ClipModelsTouchingBounds( clipBounds, clipmask, clipModelList, MAX_ENTITY_LIST );
 	for ( i = 0; i < numListedClipModels; i++ ) {
 		clipModel = clipModelList[i];
 		obEnt = clipModel->GetEntity();
@@ -8513,9 +8513,9 @@ idAI::CanBecomeSolid
 ================
 */
 bool idAI::CanBecomeSolid( void ) {
-	idClipModel* clipModels[ MAX_GENTITIES ];
+	idClipModel* clipModels[ MAX_ENTITY_LIST ];
 
-	int num = gameLocal.clip.ClipModelsTouchingBounds( physicsObj.GetAbsBounds(), MASK_MONSTERSOLID, clipModels, MAX_GENTITIES );
+	int num = gameLocal.clip.ClipModelsTouchingBounds( physicsObj.GetAbsBounds(), MASK_MONSTERSOLID, clipModels, MAX_ENTITY_LIST );
 	for ( int i = 0; i < num; i++ ) {
 		idClipModel* cm = clipModels[ i ];
 

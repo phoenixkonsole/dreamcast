@@ -310,6 +310,18 @@ def num_reach(a: AASFile) -> int:
 _REACH = struct.Struct("<2i6f2i")
 
 
+def area_bytes(a: AASFile) -> list[int]:
+    """What each area takes on the heap of the Dreamcast, about: itself, its
+    part of the tree, faces with their edges and planes, reachabilities and
+    the table of travel times from each way in to each way out"""
+    ways_in = [0] * len(a.areas)
+    for rl in a.reach:
+        for r in rl:
+            ways_in[r.to_area] += 1
+    return [90 + 45 * ar[3] + 56 * len(rl) + 2 * n * len(rl)
+            for ar, rl, n in ((ar, rl, max(1, w)) for ar, rl, w in zip(a.areas, a.reach, ways_in))]
+
+
 def _reach_bytes(rl) -> bytes:
     out = [struct.pack("<I", len(rl))]
     for r in rl:

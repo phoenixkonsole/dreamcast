@@ -5060,11 +5060,11 @@ void idPhysics_Player::UpdateLeanDoor( void )
 /** More precise test (Not currently used)
 
 		int numEnts = 0;
-		idEntity *ents[MAX_GENTITIES];
+		idEntity *ents[ MAX_ENTITY_LIST ];
 		idEntity *ent = NULL;
 		bool bMatchedDoor(false);
 
-		numEnts = gameLocal.clip.EntitiesTouchingBounds( TestBounds, CONTENTS_SOLID, ents, MAX_GENTITIES);
+		numEnts = gameLocal.clip.EntitiesTouchingBounds( TestBounds, CONTENTS_SOLID, ents, MAX_ENTITY_LIST );
 		for( int i=0; i < numEnts; i++ )
 		{
 			if( ents[i] == (idEntity *) door )

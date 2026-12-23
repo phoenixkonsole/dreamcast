@@ -48,6 +48,11 @@ Event are used for scheduling tasks and for linking script commands.
 #define D_EVENT_TRACE				't'
 
 #define MAX_EVENTS					8192		// we can have so many different events (functions) overall
+#ifdef ID_DREAMCAST_PORT
+#define MAX_EVENT_DEFS				1024		// different ones, there are some 830 in The Dark Mod
+#else
+#define MAX_EVENT_DEFS				MAX_EVENTS
+#endif
 
 #define EV_RETURNS_VOID				D_EVENT_VOID
 
@@ -72,7 +77,7 @@ private:
 
 	const idEventDef *			next;
 
-	static idEventDef *			eventDefList[MAX_EVENTS];
+	static idEventDef *			eventDefList[MAX_EVENT_DEFS];
 	static int					numEventDefs;
 
 public:

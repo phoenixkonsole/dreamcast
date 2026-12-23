@@ -45,7 +45,7 @@ typedef struct jointConversion_s {
 #ifdef ID_DREAMCAST_PORT
 const int MAX_AF_TOUCH = 256;			// lists of them are on the stack
 #else
-const int MAX_AF_TOUCH = MAX_GENTITIES;
+const int MAX_AF_TOUCH = MAX_ENTITY_LIST;
 #endif
 
 typedef struct afTouch_s {

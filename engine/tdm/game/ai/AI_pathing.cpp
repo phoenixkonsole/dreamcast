@@ -453,8 +453,8 @@ int GetObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ig
 	}
 
 	// find all obstacles touching the clip bounds
-	static idClipModel* clipModelList[ MAX_GENTITIES ];
-	int numListedClipModels = gameLocal.clip.ClipModelsTouchingBounds( clipBounds, clipMask, clipModelList, MAX_GENTITIES );
+	static idClipModel* clipModelList[ MAX_ENTITY_LIST ];
+	int numListedClipModels = gameLocal.clip.ClipModelsTouchingBounds( clipBounds, clipMask, clipModelList, MAX_ENTITY_LIST );
 
 	int numObstacles = 0; // no obstacles so far
 

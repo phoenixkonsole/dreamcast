@@ -129,11 +129,11 @@ void CObjectiveLocation::Think()
 	{
 		// angua: This is adapted from trigger_touch to allow more precise detection
 		idBounds bounds;
-		idClipModel *cm, *clipModelList[ MAX_GENTITIES ];
+		idClipModel *cm, *clipModelList[ MAX_ENTITY_LIST ];
 
 		bounds.FromTransformedBounds( clipModel->GetBounds(), clipModel->GetOrigin(), clipModel->GetAxis() );
 
-		int numClipModels = gameLocal.clip.ClipModelsTouchingBounds( bounds, -1, clipModelList, MAX_GENTITIES );
+		int numClipModels = gameLocal.clip.ClipModelsTouchingBounds( bounds, -1, clipModelList, MAX_ENTITY_LIST );
 		for (int k = 0; k < numClipModels; k++ )
 		{
 			cm = clipModelList[ k ];
@@ -167,9 +167,9 @@ void CObjectiveLocation::Think()
 	{
 		// bounding box test
 		int NumEnts(0);
-		idEntity *Ents[MAX_GENTITIES];
+		idEntity *Ents[ MAX_ENTITY_LIST ];
 
-		NumEnts = gameLocal.clip.EntitiesTouchingBounds(GetPhysics()->GetAbsBounds(), -1, Ents, MAX_GENTITIES);
+		NumEnts = gameLocal.clip.EntitiesTouchingBounds(GetPhysics()->GetAbsBounds(), -1, Ents, MAX_ENTITY_LIST );
 		for( int i = 0; i < NumEnts; i++ )
 		{
 			if( Ents[i] && Ents[i]->m_bIsObjective )

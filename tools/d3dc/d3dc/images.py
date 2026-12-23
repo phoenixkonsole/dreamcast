@@ -93,6 +93,11 @@ def decode_dds(data: bytes) -> np.ndarray:
                 # Doom 3 compressed normal maps keep X in alpha
                 px[:, :, 0] = px[:, :, 3]
                 px[:, :, 3] = 255
+        elif fourcc in (b"ATI2", b"BC5U"):      # normal maps with X and Y only
+            blk = np.frombuffer(data, np.uint8, n * 16, off).reshape(n, 16)
+            x, y = _decode_dxt5_alpha(blk[:, :8]), _decode_dxt5_alpha(blk[:, 8:])
+            z = np.sqrt(np.maximum(0, 1 - (x / 127.5 - 1) ** 2 - (y / 127.5 - 1) ** 2))
+            px = np.stack([x, y, (z + 1) * 127.5, np.full_like(x, 255)], -1)
         else:
             raise ValueError(f"unsupported DDS fourcc {fourcc!r}")
         img = px.reshape(bh, bw, 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(bh * 4, bw * 4, 4)
