@@ -232,6 +232,7 @@ bool idProgram::LoadPrecompiled( const char *defaultScript ) {
 		numVariables = 0;
 		SetMaxVariables( Min( n + DC_SPARE_GLOBALS, MAX_GLOBALS ) );
 		numVariables = n;
+		dcPrecompiled = true;
 		in->Bytes( variables, numVariables );
 	}
 

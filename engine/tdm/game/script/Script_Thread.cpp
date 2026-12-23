@@ -65,6 +65,9 @@ const idEventDef EV_Thread_Random( "random", EventArgs('f', "range", ""), 'f', "
 const idEventDef EV_Thread_GetTime( "getTime", EventArgs(), 'f', "Returns the current game time in seconds." );
 const idEventDef EV_Thread_KillThread( "killthread", EventArgs('s', "threadName", ""), EV_RETURNS_VOID, "Kills all threads with the specified name");
 const idEventDef EV_Thread_SetThreadName( "threadname", EventArgs('s', "name", ""), EV_RETURNS_VOID, "Sets the name of the current thread.");
+// Dreamcast port: of newer versions, used by many missions
+const idEventDef EV_Thread_GetNextEntity( "getNextEntity", EventArgs('s', "key", "", 's', "value", "", 'E', "lastMatch", ""), 'e', "Returns the next entity whose spawnarg has this value, or $null_entity. Pass $null_entity to start.");
+const idEventDef EV_Thread_StrFind( "strFind", EventArgs('s', "text", "", 's', "find", "", 'd', "casesensitive", "", 'd', "start", "", 'd', "end", ""), 'f', "Returns the position of a text in another one, -1 if it isn't there.");
 const idEventDef EV_Thread_GetEntity( "getEntity", EventArgs('s', "name", ""), 'e', "Returns a reference to the entity with the specified name.");
 const idEventDef EV_Thread_Spawn( "spawn", EventArgs('s', "classname", ""), 'e', "Creates an entity of the specified classname and returns a reference to the entity.");
 const idEventDef EV_Thread_CopySpawnArgs( "copySpawnArgs", EventArgs('e', "ent", ""), EV_RETURNS_VOID, "copies the spawn args from an entity");
@@ -252,6 +255,8 @@ CLASS_DECLARATION( idClass, idThread )
 	EVENT( EV_Thread_KillThread,			idThread::Event_KillThread )
 	EVENT( EV_Thread_SetThreadName,			idThread::Event_SetThreadName )
 	EVENT( EV_Thread_GetEntity,				idThread::Event_GetEntity )
+	EVENT( EV_Thread_GetNextEntity,			idThread::Event_GetNextEntity )
+	EVENT( EV_Thread_StrFind,				idThread::Event_StrFind )
 	EVENT( EV_Thread_Spawn,					idThread::Event_Spawn )
 	EVENT( EV_Thread_CopySpawnArgs,			idThread::Event_CopySpawnArgs )
 	EVENT( EV_Thread_SetSpawnArg,			idThread::Event_SetSpawnArg )
@@ -880,16 +885,32 @@ void idThread::CallFunction( idEntity *self, const function_t *func, bool clearS
 }
 
 #ifdef ID_DREAMCAST_PORT
+void idThread::DC_Abort( void ) {
+	End();
+	if ( interpreter.terminateOnExit ) {
+		PostEventMS( &EV_Remove, 0 );
+	}
+}
+
 /*
 ================
 idThread::DC_EntityGone
+
+The entity leaves with its map segment. What runs in its script object ends:
+the object starts again when the entity comes back, and the number of an
+entity without a name goes to another one.
 ================
 */
 void idThread::DC_EntityGone( int entityNum ) {
 	for ( int i = 0; i < threadList.Num(); i++ ) {
-		if ( threadList[i]->waitingFor == entityNum ) {
-			threadList[i]->waitingFor = ENTITYNUM_NONE;
-			threadList[i]->DelayedStart( 0 );
+		idThread *thread = threadList[i];
+		if ( !thread->manualControl && !thread->interpreter.threadDying && thread->interpreter.DC_Object() == entityNum + 1 ) {
+			thread->DC_Abort();
+			continue;
+		}
+		if ( thread->waitingFor == entityNum ) {
+			thread->waitingFor = ENTITYNUM_NONE;
+			thread->DelayedStart( 0 );
 		}
 	}
 }
@@ -1287,6 +1308,22 @@ idThread::Event_KillThread
 */
 void idThread::Event_KillThread( const char *name ) {
 	KillThread( name );
+}
+
+void idThread::Event_GetNextEntity( const char *key, const char *value, idEntity *lastMatch ) {
+	for ( int i = lastMatch ? lastMatch->entityNumber + 1 : 0; i < gameLocal.num_entities; i++ ) {
+		idEntity *ent = gameLocal.entities[ i ];
+		const idKeyValue *kv = ent ? ent->spawnArgs.FindKey( key ) : NULL;
+		if ( kv && !kv->GetValue().Icmp( value ) ) {
+			ReturnEntity( ent );
+			return;
+		}
+	}
+	ReturnEntity( NULL );
+}
+
+void idThread::Event_StrFind( const char *text, const char *find, int casesensitive, int start, int end ) {
+	ReturnFloat( idStr::FindText( text, find, casesensitive != 0, start, end ) );
 }
 
 /*

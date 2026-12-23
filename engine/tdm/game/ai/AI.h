@@ -2055,6 +2055,9 @@ public:
 	void					Event_TurnToEntity( idEntity *ent );
 	void					Event_MoveStatus( void );
 	void					Event_StopMove( void );
+	void					Event_GetAttacker( void );
+	void					Event_IsPlayerResponsibleForDeath( void );
+	void					Event_StopPatrol( void );
 	void					Event_MoveToCover( void );
 	void					Event_MoveToCoverFrom( idEntity *enemyEnt );
 	void					Event_MoveToEnemy( void );

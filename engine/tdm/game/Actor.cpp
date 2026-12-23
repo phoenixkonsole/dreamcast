@@ -1059,7 +1059,17 @@ void idActor::SetupHead()
 		idStr jointName = spawnArgs.GetString( "head_joint" );
 		jointHandle_t joint = animator.GetJointHandle( jointName );
 		if ( joint == INVALID_JOINT ) {
+#ifdef ID_DREAMCAST_PORT
+			// a body that isn't in TDM 2.0, for example
+			gameLocal.Warning( "Joint '%s' not found for 'head_joint' on '%s'", jointName.c_str(), name.c_str() );
+			if ( animator.NumJoints() > 0 ) {
+				joint = ( jointHandle_t )0;
+			} else {
+				return;
+			}
+#else
 			gameLocal.Error( "Joint '%s' not found for 'head_joint' on '%s'", jointName.c_str(), name.c_str() );
+#endif
 		}
 
 		// set the damage joint to be part of the head damage group (if possible)
@@ -1083,6 +1093,12 @@ void idActor::SetupHead()
 			gameLocal.Warning("Could not find head entityDef %s!", headModelDefName.c_str());
 
 			// Try to fallback on the default head entityDef
+#ifdef ID_DREAMCAST_PORT
+			// missions for newer versions name heads that TDM 2.0 doesn't have,
+			// and the default head's own model is the name of this entityDef
+			def = gameLocal.FindEntityDef("atdm:ai_head08_commoner", false);
+			if (def == NULL)
+#endif
 			def = gameLocal.FindEntityDef(TDM_HEAD_ENTITYDEF, false);
 		}
 

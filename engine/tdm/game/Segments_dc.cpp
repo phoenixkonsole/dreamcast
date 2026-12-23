@@ -1370,7 +1370,7 @@ bool idSegments::Switch( int to ) {
 		}
 		DC_MemLog( NULL, "" );
 		gameLocal.CacheDictionaryMedia( &args );
-		gameLocal.SpawnEntityDef( args );
+		gameLocal.DC_SpawnMapEntity( args );
 		DC_MemLog( args.GetString( "classname" ), args.GetString( "name" ) );
 		StripEntity( newMap->GetEntity( i ) );
 		if ( ( i & 3 ) == 0 ) {

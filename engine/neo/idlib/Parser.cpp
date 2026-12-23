@@ -1030,6 +1030,11 @@ int idParser::Directive_include( void ) {
 		return false;
 	}
 	if (!script) {
+#ifdef DC_TDM
+		// a mission for a newer version: only what uses it is missing
+		idParser::Warning( "file '%s' not found", path.c_str() );
+		return true;
+#endif
 		idParser::Error( "file '%s' not found", path.c_str() );
 		return false;
 	}

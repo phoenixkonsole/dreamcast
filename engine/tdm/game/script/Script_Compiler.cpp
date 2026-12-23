@@ -231,6 +231,10 @@ idCompiler::idCompiler() {
 	}
 }
 
+#ifdef __wasm__
+static const char *dcFunction;	// being compiled, for the converter
+#endif
+
 /*
 ============
 idCompiler::Error
@@ -246,6 +250,11 @@ void idCompiler::Error( const char *message, ... ) const {
 	vsprintf( string, message, argptr );
 	va_end( argptr );
 
+#ifdef __wasm__
+	if ( dcFunction ) {
+		gameLocal.Printf( "DC_LEAVE_OUT %s: %s\n", dcFunction, string );
+	}
+#endif
 	D3_THROW( idCompileError, string );
 }
 
@@ -458,12 +467,18 @@ idVarDef *idCompiler::GetImmediate( idTypeDef *type, const eval_t *eval, const c
 		def->numUsers++;
 	} else {
 		// allocate a new def
+#ifdef ID_DREAMCAST_PORT
+		gameLocal.program.dcConstantSize = type->Type() == ev_string ? Min( idStr::Length( string ) + 1, MAX_STRING_LEN ) : MAX_STRING_LEN;
+#endif
 		def = gameLocal.program.AllocDef( type, "<IMMEDIATE>", &def_namespace, true );
 		if ( type->Type() == ev_string ) {
 			def->SetString( string, true );
 		} else {
 			def->SetValue( *eval, true );
 		}
+#ifdef ID_DREAMCAST_PORT
+		gameLocal.program.dcConstantSize = 0;
+#endif
 	}
 
 	return def;
@@ -976,7 +991,14 @@ idVarDef *idCompiler::EmitFunctionParms( int op, idVarDef *func, int startarg, i
 
 		// need arg size seperate since script object may be NULL
 		statement_t &statement = gameLocal.program.GetStatement( gameLocal.program.NumStatements() - 1 );
+#ifdef ID_DREAMCAST_PORT
+		// parmTotal is 0 as long as only the prototype is known. With map
+		// segments objects are missing more often, and then what was pushed
+		// stayed on the stack.
+		statement.c = SizeConstant( op == OP_OBJECTCALL ? size + type_object.Size() : size );
+#else
 		statement.c = SizeConstant( func->value.functionPtr->parmTotal );
+#endif
 	} else {
 		EmitOpcode( op, func, SizeConstant( size ) );
 	}
@@ -2138,6 +2160,9 @@ void idCompiler::ParseFunctionDef( idTypeDef *returnType, const char *name ) {
 	}
 
 	// check if this is a prototype or declaration
+#ifdef ID_DREAMCAST_PORT
+	dcDepth = braceDepth - 1;
+#endif
 	if ( !CheckToken( "{" ) ) {
 		// it's just a prototype, so get the ; and move on
 		ExpectToken( ";" );
@@ -2193,9 +2218,14 @@ void idCompiler::ParseFunctionDef( idTypeDef *returnType, const char *name ) {
 	}
 
 	// parse regular statements
+#ifdef ID_DREAMCAST_PORT
+	DC_ParseBody( def );
+	scope = def;
+#else
 	while( !CheckToken( "}" ) ) {
 		ParseStatement();
 	}
+#endif
 
 	// check if we should call the super class destructor
 	if ( oldscope->TypeDef()->Inherits( &type_object ) && !idStr::Icmp( name, "destroy" ) ) {
@@ -2247,6 +2277,67 @@ void idCompiler::ParseFunctionDef( idTypeDef *returnType, const char *name ) {
 
 	scope = oldscope;
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+idCompiler::DC_ParseBody
+
+The statements of a function. Missions for newer versions call script events
+that TDM 2.0 doesn't have. Such a function does nothing, the rest of the
+mission works. The converter's compiler (WebAssembly) can't catch errors, it
+names the function and is started again with DC_LEAVE_OUT.
+================
+*/
+void idCompiler::DC_LeaveOut( const idVarDef *def, int firstStatement, const char *why ) {
+	gameLocal.Printf( "WARNING: script function '%s' (%s) is left out: %s\n", def->GlobalName(), gameLocal.program.GetFilename( currentFileNumber ), why );
+	while( !eof && !( token == "}" && braceDepth <= dcDepth ) ) {
+		NextToken();
+	}
+	for( int i = firstStatement; i < gameLocal.program.NumStatements(); i++ ) {
+		statement_t &st = gameLocal.program.GetStatement( i );
+		st.op = OP_RETURN;
+		st.a = NULL;
+		st.b = NULL;
+		st.c = NULL;
+	}
+	scope = const_cast<idVarDef *>( def );
+	basetype = NULL;
+	callthread = false;
+	loopDepth = 0;
+	if ( !eof ) {
+		NextToken();
+	}
+}
+
+void idCompiler::DC_ParseBody( const idVarDef *def ) {
+	const int firstStatement = gameLocal.program.NumStatements();
+
+#ifdef __wasm__
+	static const idStr list = va( ",%s,", getenv( "DC_LEAVE_OUT" ) ? getenv( "DC_LEAVE_OUT" ) : "" );
+	if ( list.Find( va( ",%s,", def->GlobalName() ) ) >= 0 ) {
+		DC_LeaveOut( def, firstStatement, "needs a newer version" );
+		return;
+	}
+	static idStr function;
+	function = def->GlobalName();
+	dcFunction = function.c_str();
+	while( !CheckToken( "}" ) ) {
+		ParseStatement();
+	}
+	dcFunction = NULL;
+#else
+	D3_TRY( idCompileError ) {
+		while( !CheckToken( "}" ) ) {
+			ParseStatement();
+		}
+	}
+	D3_CATCH( idCompileError ) {
+		DC_LeaveOut( def, firstStatement, D3_ERROR_TEXT );
+	}
+#endif
+}
+#endif
 
 /*
 ================

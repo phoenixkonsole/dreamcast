@@ -4089,7 +4089,9 @@ bool idEntity::StartSound( const char *soundName, const s_channelType channel, i
 
 	// we should ALWAYS be playing sounds from the def.
 	// hardcoded sounds MUST be avoided at all times because they won't get precached.
+#ifndef ID_DREAMCAST_PORT	// missions do it
 	assert( idStr::Icmpn( soundName, "snd_", 4 ) == 0 );
+#endif
 
 	if ( !spawnArgs.GetString( soundName, "", &sound ) )
 	{
@@ -7275,6 +7277,13 @@ void idEntity::Event_SpawnBind( void )
 					gameLocal.Error( "Cannot bind to joint '%s' on '%s'.  Entity does not support skeletal models.", joint, name.c_str() );
 
 				bindJoint = parentAnimator->GetJointHandle( joint );
+#ifdef ID_DREAMCAST_PORT
+				if ( bindJoint == INVALID_JOINT ) {
+					// a skeleton of a newer version: at least keep it with its owner
+					gameLocal.Warning( "Joint '%s' not found for bind on '%s'", joint, name.c_str() );
+					bindJoint = (jointHandle_t)0;
+				}
+#endif
 				if ( bindJoint == INVALID_JOINT )
 					gameLocal.Error( "Joint '%s' not found for bind on '%s'", joint, name.c_str() );
 
@@ -8962,6 +8971,14 @@ void idAnimatedEntity::Attach( idEntity *ent, const char *PosName, const char *A
 			joint = animator.GetJointHandle( jointName );
 			if ( joint == INVALID_JOINT )
 			{
+#ifdef ID_DREAMCAST_PORT
+				// missing in this version: better there than no character
+				gameLocal.Warning( "Joint '%s' not found for attaching '%s' on '%s'", jointName.c_str(), ent->GetClassname(), name.c_str() );
+				joint = (jointHandle_t)0;
+			}
+			if ( joint == INVALID_JOINT )
+			{
+#endif
 				gameLocal.Error( "Joint '%s' not found for attaching '%s' on '%s'", jointName.c_str(), ent->GetClassname(), name.c_str() );
 			}
 		}
@@ -12211,7 +12228,11 @@ void idEntity::ProcCollisionStims( idEntity *other, int body )
 		return;
 	}
 
-	if (other->IsType(idAFEntity_Base::Type) && body >= 0)
+	if (other->IsType(idAFEntity_Base::Type) && body >= 0
+#ifdef ID_DREAMCAST_PORT
+		&& static_cast<idAFEntity_Base*>(other)->GetAFPhysics()->GetNumBodies() > 0	// no .af for it in this version
+#endif
+		)
 	{
 		idAFEntity_Base* otherAF = static_cast<idAFEntity_Base*>(other);
 		int bodID = otherAF->BodyForClipModelId( body );
@@ -12612,7 +12633,14 @@ void idEntity::ParseAttachPositions( void )
 			if ( pos.joint == INVALID_JOINT )
 			{
 				// TODO: Turn this into a warning and attach relative to entity origin instead?
+#ifdef ID_DREAMCAST_PORT
+				gameLocal.Warning( "Joint '%s' not found for attachment position '%s' on entity '%s'", jointname.c_str(), pos.name.c_str(), name.c_str() );
+				if ( GetAnimator()->NumJoints() > 0 ) {
+					pos.joint = ( jointHandle_t )0;
+				}
+#else
 				gameLocal.Error( "Joint '%s' not found for attachment position '%s' on entity '%s'", jointname.c_str(), pos.name.c_str(), name.c_str() );
+#endif
 			}
 		}
 		else

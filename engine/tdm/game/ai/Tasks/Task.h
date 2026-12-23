@@ -61,6 +61,11 @@ public:
 	// Returns TRUE if the task is finished, FALSE if it should continue.
 	virtual bool Perform(Subsystem& subsystem) = 0;
 
+#ifdef ID_DREAMCAST_PORT
+	// FALSE: what it is about is gone (removed, or in another map segment)
+	virtual bool CanStart() const { return true; }
+#endif
+
 	// Let the task perform some initialisation. This is called
 	// right after the task is installed into the subsystem.
 	virtual void Init(idAI* owner, Subsystem& subsystem)

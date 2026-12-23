@@ -96,6 +96,10 @@ const idEventDef AI_TurnTo( "turnTo", EventArgs('f', "yaw", ""), EV_RETURNS_VOID
 const idEventDef AI_TurnToPos( "turnToPos", EventArgs('v', "pos", ""), EV_RETURNS_VOID, "no description");
 const idEventDef AI_TurnToEntity( "turnToEntity", EventArgs('E', "ent", ""), EV_RETURNS_VOID, "no description");
 const idEventDef AI_MoveStatus( "moveStatus", EventArgs(), 'd', "no description");
+// Dreamcast port: of newer versions, used by many missions
+const idEventDef AI_GetAttacker( "getAttacker", EventArgs(), 'e', "Returns who killed this AI." );
+const idEventDef AI_IsPlayerResponsibleForDeath( "isPlayerResponsibleForDeath", EventArgs(), 'd', "Returns 1 if the player killed this AI." );
+const idEventDef AI_StopPatrol( "stopPatrol", EventArgs(), EV_RETURNS_VOID, "Ends the patrol." );
 const idEventDef AI_StopMove( "stopMove", EventArgs(), EV_RETURNS_VOID, "no description" );
 const idEventDef AI_MoveToCover( "moveToCover", EventArgs(), EV_RETURNS_VOID, "no description" );
 const idEventDef AI_MoveToCoverFrom( "moveToCoverFrom", EventArgs('E', "ent", ""), EV_RETURNS_VOID, "no description");
@@ -493,6 +497,9 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_TurnToPos,						idAI::Event_TurnToPos )
 	EVENT( AI_TurnToEntity,						idAI::Event_TurnToEntity )
 	EVENT( AI_MoveStatus,						idAI::Event_MoveStatus )
+	EVENT( AI_GetAttacker,						idAI::Event_GetAttacker )
+	EVENT( AI_IsPlayerResponsibleForDeath,		idAI::Event_IsPlayerResponsibleForDeath )
+	EVENT( AI_StopPatrol,						idAI::Event_StopPatrol )
 	EVENT( AI_StopMove,							idAI::Event_StopMove )
 	EVENT( AI_MoveToCover,						idAI::Event_MoveToCover )
 	EVENT( AI_MoveToCoverFrom,					idAI::Event_MoveToCoverFrom )
@@ -1354,6 +1361,21 @@ void idAI::Event_MoveStatus( void ) {
 idAI::Event_StopMove
 =====================
 */
+void idAI::Event_GetAttacker( void ) {
+	const char *name = spawnArgs.GetString( "dc_attacker" );
+	idThread::ReturnEntity( *name ? gameLocal.FindEntity( name ) : NULL );
+}
+
+void idAI::Event_IsPlayerResponsibleForDeath( void ) {
+	idThread::ReturnInt( AI_DEAD && m_deckedByPlayer );
+}
+
+void idAI::Event_StopPatrol( void ) {
+	GetMemory().currentPath = NULL;
+	movementSubsystem->ClearTasks();
+	StopMove( MOVE_STATUS_DONE );
+}
+
 void idAI::Event_StopMove( void ) {
 	StopMove( MOVE_STATUS_DONE );
 }

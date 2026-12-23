@@ -995,7 +995,9 @@ int idRenderWorldLocal::BoundsInAreas( const idBounds &bounds, int *areas, int m
 		return numAreas;
 	}
 
+#ifndef ID_DREAMCAST_PORT	// some missions have larger things
 	assert( bounds[1][0] - bounds[0][0] < 1e4f && bounds[1][1] - bounds[0][1] < 1e4f && bounds[1][2] - bounds[0][2] < 1e4f );
+#endif
 
 	if ( !areaNodes ) {
 		return numAreas;

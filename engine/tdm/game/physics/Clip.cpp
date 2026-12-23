@@ -962,6 +962,23 @@ void idClip::DC_MarkModels( idList<bool> &used ) const {
 }
 #endif
 
+#ifdef ID_DREAMCAST_PORT
+/*
+===============
+idClip::DC_TraceModelsRestored
+
+A savegame replaces the cache of trace models. Take new ones for the two
+models that are not in it: the old numbers mean something else now, and what
+nobody seems to use is freed at the next map segment.
+===============
+*/
+void idClip::DC_TraceModelsRestored( void ) {
+	temporaryClipModel.traceModelIndex = -1;
+	defaultClipModel.traceModelIndex = -1;
+	defaultClipModel.LoadModel( idTraceModel( idBounds( idVec3( 0, 0, 0 ) ).Expand( 8 ) ) );
+}
+#endif
+
 /*
 ===============
 idClip::Shutdown

@@ -712,6 +712,8 @@ public:
 	virtual void			CacheDictionaryMedia( const idDict *dict );
 #ifdef ID_DREAMCAST_PORT
 	void					DC_CacheWeaponMedia( const idDict *dict );
+	void					DC_SpawnMapEntity( const idDict &args );
+	mutable bool			dcTrapped;				// an error only costs the entity or the event
 #endif
 	virtual void			SpawnPlayer( int clientNum );
 	virtual gameReturn_t	RunFrame( const usercmd_t *clientCmds );

@@ -197,7 +197,7 @@ private:
 
 	idList<idRectangle>	clipRects;
 
-	static idList<fontInfoEx_t> fonts;
+	static idList<fontInfoEx_t *> fonts;		// 27 KB each, never in one piece
 	idStr fontLang;
 
 	bool				enableClipping;

@@ -46,12 +46,12 @@ idCVar gui_smallFontLimit( "gui_smallFontLimit", "0.30", CVAR_GUI | CVAR_ARCHIVE
 idCVar gui_mediumFontLimit( "gui_mediumFontLimit", "0.60", CVAR_GUI | CVAR_ARCHIVE, "" );
 
 
-idList<fontInfoEx_t> idDeviceContext::fonts;
+idList<fontInfoEx_t *> idDeviceContext::fonts;
 
 int idDeviceContext::FindFont( const char *name ) {
 	int c = fonts.Num();
 	for (int i = 0; i < c; i++) {
-		if (idStr::Icmp(name, fonts[i].name) == 0) {
+		if (idStr::Icmp(name, fonts[i]->name) == 0) {
 			return i;
 		}
 	}
@@ -60,10 +60,10 @@ int idDeviceContext::FindFont( const char *name ) {
 	idStr fileName = name;
 	fileName.Replace("fonts", va("fonts/%s", fontLang.c_str()) );
 
-	fontInfoEx_t fontInfo = {}; // DG: initialize this
-	int index = fonts.Append( fontInfo );
-	if ( renderSystem->RegisterFont( fileName, fonts[index] ) ){
-		idStr::Copynz( fonts[index].name, name, sizeof( fonts[index].name ) );
+	fontInfoEx_t *font = new fontInfoEx_t(); // DG: initialize this
+	int index = fonts.Append( font );
+	if ( renderSystem->RegisterFont( fileName, *font ) ){
+		idStr::Copynz( font->name, name, sizeof( font->name ) );
 		return index;
 	} else {
 		common->Printf( "Could not register font %s [%s]\n", name, fileName.c_str() );
@@ -91,9 +91,9 @@ void idDeviceContext::SetupFonts() {
 
 void idDeviceContext::SetFont( int num ) {
 	if ( num >= 0 && num < fonts.Num() ) {
-		activeFont = &fonts[num];
+		activeFont = fonts[num];
 	} else {
-		activeFont = &fonts[0];
+		activeFont = fonts[0];
 	}
 }
 
@@ -105,7 +105,7 @@ void idDeviceContext::Init() {
 	whiteImage->SetSort( SS_GUI );
 	mbcs = false;
 	SetupFonts();
-	activeFont = &fonts[0];
+	activeFont = fonts[0];
 	colorPurple = idVec4(1, 0, 1, 1);
 	colorOrange = idVec4(1, 1, 0, 1);
 	colorYellow = idVec4(0, 1, 1, 1);
@@ -148,7 +148,7 @@ void idDeviceContext::Init() {
 void idDeviceContext::Shutdown() {
 	fontName.Clear();
 	clipRects.Clear();
-	fonts.Clear();
+	fonts.DeleteContents( true );
 	Clear();
 }
 

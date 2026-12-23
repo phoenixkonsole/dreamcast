@@ -589,7 +589,26 @@ void idEvent::ServiceEvents( void ) {
 		// is deleted, the event won't be freed twice
 		event->eventNode.Remove();
 		assert( event->object );
+#ifdef ID_DREAMCAST_PORT
+		// what a mission for a newer version asks for and TDM 2.0 doesn't
+		// have ends the event, not the game
+		const bool outer = !gameLocal.dcTrapped;
+		D3_TRY( idException ) {
+			gameLocal.dcTrapped = true;
+			event->object->ProcessEventArgPtr( ev, args );
+			gameLocal.dcTrapped = !outer;
+		}
+		D3_CATCH( idException ) {
+			gameLocal.dcTrapped = !outer;
+			idThread::DC_SetCurrent( NULL );
+			gameLocal.Warning( "event '%s' ended: %s", ev->GetName(), D3_ERROR_TEXT );
+			if ( event->object && event->object->IsType( idThread::Type ) ) {
+				static_cast<idThread *>( event->object )->DC_Abort();
+			}
+		}
+#else
 		event->object->ProcessEventArgPtr( ev, args );
+#endif
 
 #if 0
 		// event functions may never leave return values on the FPU stack
@@ -603,6 +622,14 @@ void idEvent::ServiceEvents( void ) {
 		// of events being processed is evidence of an infinite loop of events.
 		num++;
 		if ( num > MAX_EVENTSPERFRAME ) {
+#ifdef ID_DREAMCAST_PORT
+			static int warned;
+			if ( warned < 5 ) {
+				warned++;
+				gameLocal.Printf( "WARNING: more than %d events in a frame, the last one is '%s'\n", MAX_EVENTSPERFRAME, ev->GetName() );
+			}
+			return;		// the rest waits for the next frame
+#endif
 			gameLocal.Error( "Event overflow.  Possible infinite loop in script." );
 		}
 	}
@@ -704,6 +731,10 @@ void idEvent::Save( idSaveGame *savefile ) {
 					savefile->WriteVec3( *reinterpret_cast<idVec3 *>( dataPtr ) );
 					size += sizeof( idVec3 );
 					break;
+				case D_EVENT_STRING :
+					savefile->Write( dataPtr, MAX_STRING_LEN );
+					size += MAX_STRING_LEN;
+					break;
 				case D_EVENT_TRACE :
 					validTrace = *reinterpret_cast<bool *>( dataPtr );
 					savefile->WriteBool( validTrace );
@@ -796,6 +827,10 @@ void idEvent::Restore( idRestoreGame *savefile ) {
 					case D_EVENT_VECTOR :
 						savefile->ReadVec3( *reinterpret_cast<idVec3 *>( dataPtr ) );
 						size += sizeof( idVec3 );
+						break;
+					case D_EVENT_STRING :
+						savefile->Read( dataPtr, MAX_STRING_LEN );
+						size += MAX_STRING_LEN;
 						break;
 					case D_EVENT_TRACE :
 						savefile->ReadBool( *reinterpret_cast<bool *>( dataPtr ) );

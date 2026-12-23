@@ -1363,6 +1363,13 @@ void idPhysics_RigidBody::SetClipModel( idClipModel *model, const float density,
 		inertiaTensor.Identity();
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	// flat models have no inertia about some axis
+	if ( !( inertiaTensor[0][0] > 0.0f && inertiaTensor[1][1] > 0.0f && inertiaTensor[2][2] > 0.0f ) ) {
+		inertiaTensor = mass * mat3_identity;
+	}
+#endif
+
 #ifdef MOD_WATERPHYSICS
 	this->volume = mass / density;
 #endif
@@ -1384,7 +1391,15 @@ void idPhysics_RigidBody::SetClipModel( idClipModel *model, const float density,
 	}
 
 	inverseMass = 1.0f / mass;
+#ifdef ID_DREAMCAST_PORT
+	inverseInertiaTensor = inertiaTensor;
+	if ( !inverseInertiaTensor.InverseSelf() ) {
+		inverseInertiaTensor = inverseMass * mat3_identity;
+	}
+	inverseInertiaTensor *= 1.0f / 6.0f;
+#else
 	inverseInertiaTensor = inertiaTensor.Inverse() * ( 1.0f / 6.0f );
+#endif
 
 	current.i.linearMomentum.Zero();
 	current.i.angularMomentum.Zero();
@@ -1414,6 +1429,12 @@ idPhysics_RigidBody::SetMass
 ================
 */
 void idPhysics_RigidBody::SetMass( float mass, int id ) {
+#ifdef ID_DREAMCAST_PORT
+	if ( !( mass > 0.0f ) ) {
+		gameLocal.Warning( "mass %g for '%s' ignored", mass, self ? self->name.c_str() : "" );
+		return;
+	}
+#endif
 	assert( mass > 0.0f );
 	inertiaTensor *= mass / this->mass;
 	inverseInertiaTensor = inertiaTensor.Inverse() * (1.0f / 6.0f);

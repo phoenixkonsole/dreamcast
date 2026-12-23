@@ -96,6 +96,14 @@ bool Subsystem::PerformTask()
 		// New task, let's initialise it
 		_initTask = false;
 
+#ifdef ID_DREAMCAST_PORT
+		if (!task->CanStart())
+		{
+			FinishTask();
+			return true;
+		}
+#endif
+
 		// Initialise the newcomer
 		task->Init(_owner.GetEntity(), *this);
 

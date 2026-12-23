@@ -49,6 +49,10 @@ public:
 	// Override the base Init method
 	virtual void Init(idAI* owner, Subsystem& subsystem);
 
+#ifdef ID_DREAMCAST_PORT
+	virtual bool CanStart() const { return _path.GetEntity() != NULL; }
+#endif
+
 	virtual bool Perform(Subsystem& subsystem) = 0;
 
 	// Save/Restore methods

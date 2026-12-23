@@ -255,6 +255,9 @@ private:
 	void			ParseStatement( void );
 	void			ParseObjectDef( const char *objname );
 	idTypeDef		*ParseFunction( idTypeDef *returnType, const char *name );
+	int				dcDepth;		// of the braces around the current function
+	void			DC_ParseBody( const idVarDef *def );
+	void			DC_LeaveOut( const idVarDef *def, int firstStatement, const char *why );
 	void			ParseFunctionDef( idTypeDef *returnType, const char *name );
 	void			ParseVariableDef( idTypeDef *type, const char *name );
 	void			ParseEventDef( idTypeDef *type, const char *name );

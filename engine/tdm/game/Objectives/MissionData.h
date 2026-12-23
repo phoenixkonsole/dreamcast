@@ -157,6 +157,7 @@ public:
 	* Get completion state.  Uses "internal" index (starts at 0)
 	**/
 	int GetCompletionState( int ObjIndex );
+	bool DC_IsVisible( int ObjIndex );
 
 	/**
 	* Get component state.  Uses "internal" index (starts at 0)

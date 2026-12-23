@@ -73,7 +73,12 @@ bool PathWaitTask::Perform(Subsystem& subsystem)
 	idAI* owner = _owner.GetEntity();
 
 	// This task may not be performed with empty entity pointers
+#ifdef ID_DREAMCAST_PORT
+	// the path entity can be gone (removed, or in another map segment)
+	if (path == NULL || owner == NULL) return true;
+#else
 	assert(path != NULL && owner != NULL);
+#endif
 
 	if (gameLocal.time >= _endtime)
 	{

@@ -75,6 +75,7 @@ GERMAN = {
         "Achtung: {} verlangt The Dark Mod {}. Der Port basiert auf 2.0, die Mission läuft vielleicht nicht.",
     "There is no map in the mission {}.": "In der Mission {} ist keine Karte.",
     "The game scripts could not be compiled (code {}):": "Die Spielskripte ließen sich nicht übersetzen (Code {}):",
+    "The script function {} is left out: {}": "Die Skriptfunktion {} wird weggelassen: {}",
     "The map {} does not fit on a disc.": "Die Karte {} passt nicht auf eine Disc.",
     "None of the chosen maps is in the data.": "Keine der gewählten Karten ist in den Daten.",
     "Please choose an output folder outside the game data.":

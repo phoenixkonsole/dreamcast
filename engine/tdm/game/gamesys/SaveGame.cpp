@@ -636,6 +636,9 @@ void idRestoreGame::RestoreObjects( void ) {
 
 	// read trace models
 	idClipModel::RestoreTraceModels( this );
+#ifdef ID_DREAMCAST_PORT
+	gameLocal.clip.DC_TraceModelsRestored();
+#endif
 
 	// restore all the objects
 	for( i = 1; i < objects.Num(); i++ ) {

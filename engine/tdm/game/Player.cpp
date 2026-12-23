@@ -183,6 +183,8 @@ const idEventDef EV_Player_SetObjectiveState( "setObjectiveState", EventArgs('d'
 		"Choose from the following for the second argument: OBJ_INCOMPLETE, OBJ_COMPLETE, OBJ_INVALID, OBJ_FAILED.\n" \
 		"Use this on $player1 like $player1.setObjectiveState(1, OBJ_COMPLETE);" );
 
+// Dreamcast port: of newer versions, used by many missions
+const idEventDef EV_Player_GetObjectiveVisible( "getObjectiveVisible", EventArgs('d', "ObjNum", ""), 'd', "Returns 1 if the objective is visible." );
 const idEventDef EV_Player_GetObjectiveState( "getObjectiveState", EventArgs('d', "ObjNum", ""), 'd',
 		"returns the current state of the objective with the number ObjNum (taking 'user' objective indices, starting at 1 instead of 0)\n" \
 		"State is one of the following: OBJ_INCOMPLETE = 0, OBJ_COMPLETE = 1, OBJ_INVALID = 2, OBJ_FAILED = 3");
@@ -353,6 +355,7 @@ CLASS_DECLARATION( idActor, idPlayer )
 	EVENT( EV_Player_HeldEntity,			idPlayer::Event_HeldEntity )
 	EVENT( EV_Player_RopeRemovalCleanup,	idPlayer::Event_RopeRemovalCleanup )
 	EVENT( EV_Player_SetObjectiveState,		idPlayer::Event_SetObjectiveState )
+	EVENT( EV_Player_GetObjectiveVisible,	idPlayer::Event_GetObjectiveVisible )
 	EVENT( EV_Player_GetObjectiveState,		idPlayer::Event_GetObjectiveState )
 	EVENT( EV_Player_SetObjectiveComp,		idPlayer::Event_SetObjectiveComp )
 	EVENT( EV_Player_GetObjectiveComp,		idPlayer::Event_GetObjectiveComp )
@@ -10446,6 +10449,11 @@ void idPlayer::Event_SetObjectiveState( int ObjIndex, int State )
 	// when calling this function externally, the "user" indices are
 	// used, so subtract one from the index
 	gameLocal.m_MissionData->SetCompletionState( ObjIndex - 1, State );
+}
+
+void idPlayer::Event_GetObjectiveVisible( int ObjIndex )
+{
+	idThread::ReturnInt( gameLocal.m_MissionData->DC_IsVisible( ObjIndex - 1 ) );
 }
 
 void idPlayer::Event_GetObjectiveState( int ObjIndex )

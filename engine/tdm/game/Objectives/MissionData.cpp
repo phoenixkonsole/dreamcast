@@ -1163,6 +1163,11 @@ void CMissionData::SetCompletionState( int ObjIndex, int State, bool fireEvents 
 
 // for scripters:
 
+bool CMissionData::DC_IsVisible( int ObjIndex )
+{
+	return ObjIndex >= 0 && ObjIndex < m_Objectives.Num() && m_Objectives[ObjIndex].m_bVisible;
+}
+
 int CMissionData::GetCompletionState( int ObjIndex )
 {
 	if( ObjIndex >= m_Objectives.Num() || ObjIndex < 0 )

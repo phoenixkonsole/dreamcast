@@ -79,6 +79,8 @@ private:
 	void						Event_GetTime( void );
 	void						Event_KillThread( const char *name );
 	void						Event_GetEntity( const char *name );
+	void						Event_GetNextEntity( const char *key, const char *value, idEntity *lastMatch );
+	void						Event_StrFind( const char *text, const char *find, int casesensitive, int start, int end );
 	void						Event_Spawn( const char *classname );
 	void						Event_CopySpawnArgs( idEntity *ent );
 	void						Event_SetSpawnArg( const char *key, const char *value );
@@ -258,6 +260,8 @@ public:
 #ifdef ID_DREAMCAST_PORT
 								// nobody waits any longer for an entity that is taken away
 	static void					DC_EntityGone( int entityNum );
+	void						DC_Abort( void );
+	static void					DC_SetCurrent( idThread *thread ) { currentThread = thread; }
 #endif
 	bool						IsWaitingFor( idEntity *obj );
 	void						ObjectMoveDone( idEntity *obj );

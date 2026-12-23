@@ -31,6 +31,21 @@ int dc_maxLocalStack, dc_maxLocals, dc_maxDepth;
 extern const idEventDef EV_Thread_WaitFor;
 extern const idEventDef EV_Thread_Trigger;
 
+#ifdef ID_DREAMCAST_PORT
+// a script may take an entity for one of another class, whose object is smaller
+static byte *DC_Field( const idScriptObject *obj, int offset ) {
+	static byte none[ 16 ];
+	if ( offset < 0 || offset + 4 > (int)obj->GetTypeDef()->Size() ) {
+		memset( none, 0, sizeof( none ) );
+		return none;
+	}
+	return &obj->data[ offset ];
+}
+#define DC_FIELD( obj, offset )	DC_Field( obj, offset )
+#else
+#define DC_FIELD( obj, offset )	&obj->data[ offset ]
+#endif
+
 /*
 ================
 idInterpreter::idInterpreter()
@@ -178,6 +193,19 @@ idInterpreter::~idInterpreter
 idInterpreter::~idInterpreter() {
 	Mem_Free( localstack );
 	Mem_Free( localstackOld );
+}
+
+/*
+================
+idInterpreter::DC_Object
+================
+*/
+int idInterpreter::DC_Object( void ) const {
+	const function_t *func = callStackDepth > 1 ? callStack[1].f : currentFunction;
+	if ( !callStackDepth || !func || !func->def || !func->def->scope || func->def->scope->Type() != ev_object ) {
+		return 0;
+	}
+	return *( const int * )localstack;		// self is the first argument
 }
 
 /*
@@ -354,11 +382,11 @@ bool idInterpreter::GetRegisterValue( const char *name, idStr &out, int scopeDep
 
 		switch ( field->Type() ) {
 		case ev_boolean:
-			out = va( "%d", *( reinterpret_cast<int *>( &obj->data[ reg.ptrOffset ] ) ) );
+			out = va( "%d", *( reinterpret_cast<int *>( DC_FIELD( obj, reg.ptrOffset ) ) ) );
 			return true;
 
 		case ev_float:
-			out = va( "%g", *( reinterpret_cast<float *>( &obj->data[ reg.ptrOffset ] ) ) );
+			out = va( "%g", *( reinterpret_cast<float *>( DC_FIELD( obj, reg.ptrOffset ) ) ) );
 			return true;
 
 		default:
@@ -503,6 +531,12 @@ void idInterpreter::Error( const char *fmt, ... ) const {
 	va_end( argptr );
 
 	StackTrace();
+
+#ifdef ID_DREAMCAST_PORT
+	if ( gameLocal.dcTrapped ) {
+		D3_THROW( idException, text );
+	}
+#endif
 
 	if ( ( instructionPointer >= 0 ) && ( instructionPointer < gameLocal.program.NumStatements() ) ) {
 		statement_t &line = gameLocal.program.GetStatement( instructionPointer );
@@ -1244,6 +1278,12 @@ bool idInterpreter::Execute( void ) {
 		case OP_OBJTHREAD:
 			var_a = GetVariable( st->a );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
+#ifdef ID_DREAMCAST_PORT
+			// the object may be of another class than the script expects
+			if ( obj && ( !obj->GetTypeDef() || st->b->value.virtualFunction >= obj->GetTypeDef()->NumFunctions() ) ) {
+				obj = NULL;
+			}
+#endif
 			if ( obj ) {
 				func = obj->GetTypeDef()->GetFunction( st->b->value.virtualFunction );
 				assert( st->c->value.argSize == func->parmTotal );
@@ -1292,6 +1332,12 @@ bool idInterpreter::Execute( void ) {
 		case OP_OBJECTCALL:
 			var_a = GetVariable( st->a );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
+#ifdef ID_DREAMCAST_PORT
+			// the object may be of another class than the script expects
+			if ( obj && ( !obj->GetTypeDef() || st->b->value.virtualFunction >= obj->GetTypeDef()->NumFunctions() ) ) {
+				obj = NULL;
+			}
+#endif
 			if ( obj ) {
 				func = obj->GetTypeDef()->GetFunction( st->b->value.virtualFunction );
 
@@ -1761,7 +1807,7 @@ bool idInterpreter::Execute( void ) {
 			var_a = GetVariable( st->a );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
 			if ( obj ) {
-				var.bytePtr = &obj->data[ st->b->value.ptrOffset ];
+				var.bytePtr = DC_FIELD( obj, st->b->value.ptrOffset );
 				( *var.floatPtr )++;
 			}
 			break;
@@ -1775,7 +1821,7 @@ bool idInterpreter::Execute( void ) {
 			var_a = GetVariable( st->a );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
 			if ( obj ) {
-				var.bytePtr = &obj->data[ st->b->value.ptrOffset ];
+				var.bytePtr = DC_FIELD( obj, st->b->value.ptrOffset );
 				( *var.floatPtr )--;
 			}
 			break;
@@ -1994,7 +2040,7 @@ bool idInterpreter::Execute( void ) {
 			var_c = GetVariable( st->c );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
 			if ( obj ) {
-				var_c.evalPtr->bytePtr = &obj->data[ st->b->value.ptrOffset ];
+				var_c.evalPtr->bytePtr = DC_FIELD( obj, st->b->value.ptrOffset );
 			} else {
 				var_c.evalPtr->bytePtr = NULL;
 			}
@@ -2005,7 +2051,7 @@ bool idInterpreter::Execute( void ) {
 			var_c = GetVariable( st->c );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
 			if ( obj ) {
-				var.bytePtr = &obj->data[ st->b->value.ptrOffset ];
+				var.bytePtr = DC_FIELD( obj, st->b->value.ptrOffset );
 				*var_c.floatPtr = *var.floatPtr;
 			} else {
 				*var_c.floatPtr = 0.0f;
@@ -2017,7 +2063,7 @@ bool idInterpreter::Execute( void ) {
 			var_c = GetVariable( st->c );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
 			if ( obj ) {
-				var.bytePtr = &obj->data[ st->b->value.ptrOffset ];
+				var.bytePtr = DC_FIELD( obj, st->b->value.ptrOffset );
 				*var_c.entityNumberPtr = *var.entityNumberPtr;
 			} else {
 				*var_c.entityNumberPtr = 0;
@@ -2029,7 +2075,7 @@ bool idInterpreter::Execute( void ) {
 			var_c = GetVariable( st->c );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
 			if ( obj ) {
-				var.bytePtr = &obj->data[ st->b->value.ptrOffset ];
+				var.bytePtr = DC_FIELD( obj, st->b->value.ptrOffset );
 				*var_c.intPtr = *var.intPtr;
 			} else {
 				*var_c.intPtr = 0;
@@ -2040,7 +2086,7 @@ bool idInterpreter::Execute( void ) {
 			var_a = GetVariable( st->a );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
 			if ( obj ) {
-				var.bytePtr = &obj->data[ st->b->value.ptrOffset ];
+				var.bytePtr = DC_FIELD( obj, st->b->value.ptrOffset );
 				SetString( st->c, var.stringPtr );
 			} else {
 				SetString( st->c, "" );
@@ -2052,7 +2098,7 @@ bool idInterpreter::Execute( void ) {
 			var_c = GetVariable( st->c );
 			obj = GetScriptObject( *var_a.entityNumberPtr );
 			if ( obj ) {
-				var.bytePtr = &obj->data[ st->b->value.ptrOffset ];
+				var.bytePtr = DC_FIELD( obj, st->b->value.ptrOffset );
 				*var_c.vectorPtr = *var.vectorPtr;
 			} else {
 				var_c.vectorPtr->Zero();
@@ -2066,7 +2112,7 @@ bool idInterpreter::Execute( void ) {
 			if ( !obj ) {
 				*var_c.entityNumberPtr = 0;
 			} else {
-				var.bytePtr = &obj->data[ st->b->value.ptrOffset ];
+				var.bytePtr = DC_FIELD( obj, st->b->value.ptrOffset );
 				*var_c.entityNumberPtr = *var.entityNumberPtr;
 			}
 			break;

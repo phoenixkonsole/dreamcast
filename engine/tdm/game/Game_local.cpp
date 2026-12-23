@@ -324,6 +324,9 @@ void idGameLocal::Clear( void )
 	memset( entities, 0, sizeof( entities ) );
 	memset( spawnIds, -1, sizeof( spawnIds ) );
 	firstFreeIndex = 0;
+#ifdef ID_DREAMCAST_PORT
+	dcTrapped = false;
+#endif
 	num_entities = 0;
 	spawnedEntities.Clear();
 	activeEntities.Clear();
@@ -1129,6 +1132,12 @@ void idGameLocal::Error( const char *fmt, ... ) const {
 	va_start( argptr, fmt );
 	idStr::vsnPrintf( text, sizeof( text ), fmt, argptr );
 	va_end( argptr );
+
+#ifdef ID_DREAMCAST_PORT
+	if ( dcTrapped ) {
+		D3_THROW( idException, text );
+	}
+#endif
 
 	// Send this error message to the GUI queue
 	m_guiError = text;
@@ -4945,7 +4954,13 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
 		Error( "idGameLocal::RegisterEntity: spawn count overflow" );
 	}
 
-	if ( !spawnArgs.GetInt( "spawn_entnum", "0", spawn_entnum ) ) {
+	bool numbered = spawnArgs.GetInt( "spawn_entnum", "0", spawn_entnum );
+#ifdef ID_DREAMCAST_PORT
+	if ( numbered && entities[ spawn_entnum ] ) {
+		numbered = false;	// two names in the map that only differ in case
+	}
+#endif
+	if ( !numbered ) {
 		while( entities[firstFreeIndex] && firstFreeIndex < ENTITYNUM_MAX_NORMAL ) {
 			firstFreeIndex++;
 		}
@@ -5116,6 +5131,39 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 	return false;
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+===================
+idGameLocal::DC_SpawnMapEntity
+
+Missions for newer versions use models, animations and joints that TDM 2.0
+doesn't have. Leaves out the entity that can't be spawned instead of ending
+the game.
+===================
+*/
+void idGameLocal::DC_SpawnMapEntity( const idDict &args ) {
+	idThread *thread = idThread::CurrentThread();
+	D3_TRY( idException ) {
+		dcTrapped = true;
+		SpawnEntityDef( args );
+		dcTrapped = false;
+	}
+	D3_CATCH( idException ) {
+		dcTrapped = false;
+		idThread::DC_SetCurrent( thread );
+		const char *name = args.GetString( "name" );
+		Warning( "'%s' (%s) is left out: %s", name, args.GetString( "classname" ), D3_ERROR_TEXT );
+		idEntity *ent = FindEntity( name );
+		if ( ent && ent != world ) {
+			ent->idEntity::Hide();
+			ent->BecomeInactive( TH_ALL );
+			ent->PostEventMS( &EV_Remove, 0 );
+		}
+		spawnArgs.Clear();
+	}
+}
+#endif
+
 /*
 ================
 idGameLocal::FindEntityDef
@@ -5285,7 +5333,11 @@ void idGameLocal::SpawnMapEntities( void ) {
 #endif
 			CacheDictionaryMedia(&args);
 
+#ifdef ID_DREAMCAST_PORT
+			DC_SpawnMapEntity( args );
+#else
 			SpawnEntityDef(args);
+#endif
 			num++;
 #ifdef DC_HOST_ANALYSIS
 			struct mallinfo2 mi1 = mallinfo2();

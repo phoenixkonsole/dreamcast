@@ -1331,6 +1331,7 @@ private:
 	**/
 	void					Event_SetObjectiveState( int ObjIndex, int State );
 	void					Event_GetObjectiveState( int ObjIndex );
+	void					Event_GetObjectiveVisible( int ObjIndex );
 	void					Event_SetObjectiveComp( int ObjIndex, int CompIndex, int bState );
 	void					Event_GetObjectiveComp( int ObjIndex, int CompIndex );
 	void					Event_ObjectiveUnlatch( int ObjIndex );

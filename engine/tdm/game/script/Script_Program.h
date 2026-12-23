@@ -573,7 +573,7 @@ private:
 	int					size;
 };
 
-#define DC_SPARE_FUNCS		64		// functions and bytes of globals a precompiled
+#define DC_SPARE_FUNCS		192		// functions and bytes of globals a precompiled
 #define DC_SPARE_GLOBALS	4096	// program leaves for scripts compiled later
 #endif
 
@@ -589,6 +589,15 @@ private:
 	byte *										variables;
 	int											maxVariables;
 	void										SetMaxVariables( int size );
+	// constants of scripts compiled later, in blocks of their own: 128 bytes
+	// per string would soon use up the spare bytes
+	idList<byte *>								dcConstants;
+	int											dcConstantsUsed;	// of the last block
+	byte *										DC_ReserveConstant( int size );
+public:
+	bool										dcPrecompiled;
+	int											dcConstantSize;		// > 0: AllocDef is for a constant
+private:
 	dcSparseBytes								variableDefaults;
 	dcFixedList<function_t>						functions;		// 245 KB static -> 174 KB (demo)
 #else

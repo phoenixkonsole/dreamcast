@@ -5454,6 +5454,9 @@ idAnimator::GetChannelForJoint
 */
 int idAnimator::GetChannelForJoint( jointHandle_t joint ) const {
 	if ( !modelDef ) {
+#ifdef ID_DREAMCAST_PORT
+		return 0;	// attached to a head without animation
+#endif
 		gameLocal.Error( "idAnimator::GetChannelForJoint: NULL model" );
 	}
 

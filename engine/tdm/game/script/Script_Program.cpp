@@ -816,6 +816,12 @@ void idVarDef::SetString( const char *string, bool constant ) {
 	}
 
 	assert( typeDef && ( typeDef->Type() == ev_string ) );
+#ifdef ID_DREAMCAST_PORT
+	if ( gameLocal.program.dcConstantSize > 0 && gameLocal.program.dcPrecompiled ) {
+		memcpy( value.stringPtr, string, gameLocal.program.dcConstantSize - 1 );	// the block is cleared
+		return;
+	}
+#endif
 	idStr::Copynz( value.stringPtr, string, MAX_STRING_LEN );
 }
 
@@ -1316,6 +1322,20 @@ void idProgram::AddDefToNameList( idVarDef *def, const char *name ) {
 	varDefNames[i]->AddDef( def );
 }
 
+#ifdef ID_DREAMCAST_PORT
+byte *idProgram::DC_ReserveConstant( int size ) {
+	const int BLOCK = 1024;
+	size = ( size + 3 ) & ~3;
+	if ( !dcConstants.Num() || dcConstantsUsed + size > BLOCK ) {
+		dcConstants.Append( ( byte * )Mem_ClearedAlloc( BLOCK ) );
+		dcConstantsUsed = 0;
+	}
+	byte *res = dcConstants[ dcConstants.Num() - 1 ] + dcConstantsUsed;
+	dcConstantsUsed += size;
+	return res;
+}
+#endif
+
 /*
 ==============
 idProgram::ReserveMem
@@ -1325,6 +1345,9 @@ reserves memory for global variables and returns the starting pointer
 */
 byte *idProgram::ReserveMem(int size) {
 #ifdef ID_DREAMCAST_PORT
+	if ( dcConstantSize > 0 && dcPrecompiled ) {
+		return DC_ReserveConstant( Min( size, dcConstantSize ) );
+	}
 	if ( numVariables + size > maxVariables ) {
 		D3_THROW( idCompileError, va( "Exceeded global memory size (%d bytes)", maxVariables ) );
 	}
@@ -2100,6 +2123,12 @@ void idProgram::FreeData( void ) {
 		memset( variables, 0, maxVariables );
 	}
 	variableDefaults.Clear();
+	for( i = 0; i < dcConstants.Num(); i++ ) {
+		Mem_Free( dcConstants[ i ] );
+	}
+	dcConstants.Clear();
+	dcPrecompiled = false;
+	dcConstantSize = 0;
 #else
 	memset( variables, 0, sizeof( variables ) );
 #endif
@@ -2437,6 +2466,10 @@ void idProgram::Restart( void ) {
 	numVariables = variableDefaults.Num();
 #ifdef ID_DREAMCAST_PORT
 	variableDefaults.CopyTo( variables );
+	for( i = 0; i < dcConstants.Num(); i++ ) {
+		Mem_Free( dcConstants[ i ] );
+	}
+	dcConstants.Clear();
 #else
 	for( i = 0; i < numVariables; i++ ) {
 		variables[ i ] = variableDefaults[ i ];

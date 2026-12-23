@@ -6515,6 +6515,9 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 	}
 
 	// Update TDM objective system
+	if ( attacker ) {
+		spawnArgs.Set( "dc_attacker", attacker->name );		// for scripts of newer missions
+	}
 	gameLocal.m_MissionData->MissionEvent( COMP_KILL, this, attacker, bPlayerResponsible );
 
 	// Mark the body as last moved by the player
