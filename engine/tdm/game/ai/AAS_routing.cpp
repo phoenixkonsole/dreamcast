@@ -242,7 +242,22 @@ void idAASLocal::SetupRoutingCache( void ) {
 	portalCacheIndex = (idRoutingCache**) Mem_ClearedAlloc( portalCacheIndexSize * sizeof(idRoutingCache*) );
 
 	// greebo: Allocate as many idRoutingUpdate structures as there are AREAS in the map, and set everything to 0
+#ifdef ID_DREAMCAST_PORT
+	// one per area of a cluster, or per area in this map segment (FindNearestGoal)
+	areaSlot = (unsigned short *) Mem_ClearedAlloc( file->GetNumAreas() * sizeof( unsigned short ) );
+	int numSlots = 1;
+	for ( int i = 0; i < file->GetNumAreas(); i++ ) {
+		if ( file->GetArea( i ).numFaces ) {
+			areaSlot[i] = numSlots++;
+		}
+	}
+	for ( int i = 0; i < file->GetNumClusters(); i++ ) {
+		numSlots = Max( numSlots, file->GetCluster( i ).numReachableAreas );
+	}
+	areaUpdate = (idRoutingUpdate *) Mem_ClearedAlloc( numSlots * sizeof( idRoutingUpdate ) );
+#else
 	areaUpdate = (idRoutingUpdate*) Mem_ClearedAlloc( file->GetNumAreas() * sizeof(idRoutingUpdate) );
+#endif
 
 	// greebo: Allocate as many idRoutingUpdate structures as there are PORTALS+1 in the map, and set everything to 0
 	portalUpdate = (idRoutingUpdate*) Mem_ClearedAlloc( (file->GetNumPortals()+1) * sizeof(idRoutingUpdate) );
@@ -312,6 +327,10 @@ void idAASLocal::ShutdownRoutingCache( void ) {
 	portalCacheIndexSize = 0;
 	Mem_Free( areaUpdate );
 	areaUpdate = NULL;
+#ifdef ID_DREAMCAST_PORT
+	Mem_Free( areaSlot );
+	areaSlot = NULL;
+#endif
 	Mem_Free( portalUpdate );
 	portalUpdate = NULL;
 	Mem_Free( goalAreaTravelTimes );
@@ -1311,7 +1330,7 @@ bool idAASLocal::FindNearestGoal( aasGoal_t &goal, int areaNum, const idVec3 ori
 	targetDist = (target - origin).Length();
 
 	// initialize first update
-	curUpdate = &areaUpdate[areaNum];
+	curUpdate = &areaUpdate[DC_AREA_SLOT( areaNum )];
 	curUpdate->areaNum = areaNum;
 	curUpdate->tmpTravelTime = 0;
 	curUpdate->start = origin;
@@ -1413,7 +1432,7 @@ bool idAASLocal::FindNearestGoal( aasGoal_t &goal, int areaNum, const idVec3 ori
 			}
 
 			goalAreaTravelTimes[nextAreaNum] = t;
-			nextUpdate = &areaUpdate[nextAreaNum];
+			nextUpdate = &areaUpdate[DC_AREA_SLOT( nextAreaNum )];
 			nextUpdate->areaNum = nextAreaNum;
 			nextUpdate->tmpTravelTime = t;
 			nextUpdate->start = reach->end;
@@ -1515,12 +1534,12 @@ bool idAASLocal::FindGoalClosestToTarget( aasGoal_t &goal, int areaNum, const id
 	int numAreas = file->GetNumAreas();
 	for (int ai = 0; ai < numAreas; ai ++)
 	{
-		areaUpdate[ai].tmpTravelTime = 0;
+		areaUpdate[DC_AREA_SLOT( ai )].tmpTravelTime = 0;
 	}
 
 
 	// initialize first update
-	curUpdate = &areaUpdate[areaNum];
+	curUpdate = &areaUpdate[DC_AREA_SLOT( areaNum )];
 	curUpdate->areaNum = areaNum;
 	curUpdate->tmpTravelTime = 0;
 	curUpdate->start = origin;
@@ -1622,7 +1641,7 @@ bool idAASLocal::FindGoalClosestToTarget( aasGoal_t &goal, int areaNum, const id
 				continue;
 			}
 
-			nextUpdate = &areaUpdate[nextAreaNum];
+			nextUpdate = &areaUpdate[DC_AREA_SLOT( nextAreaNum )];
 			nextUpdate->areaNum = nextAreaNum;
 			nextUpdate->start = reach->end;
 

@@ -193,6 +193,12 @@ private:	// routing data
 	idRoutingCache **			portalCacheIndex;		// for each area in the world the travel times from each portal
 	int							portalCacheIndexSize;	// number of portal cache entries
 	idRoutingUpdate *			areaUpdate;				// memory used to update the area routing cache
+#ifdef ID_DREAMCAST_PORT
+	unsigned short *			areaSlot;				// place of an area in areaUpdate, 0 outside of the map segment
+#define DC_AREA_SLOT( areaNum )	areaSlot[ areaNum ]
+#else
+#define DC_AREA_SLOT( areaNum )	areaNum
+#endif
 	idRoutingUpdate *			portalUpdate;			// memory used to update the portal routing cache
 	unsigned short *			goalAreaTravelTimes;	// travel times to goal areas
 	unsigned short *			areaTravelTimes;		// travel times through the areas

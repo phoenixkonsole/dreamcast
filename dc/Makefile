@@ -118,7 +118,7 @@ $(BUILD)/dc/%.o: %.cpp
 
 $(BUILD)/tdm/%.o: ../engine/tdm/%.cpp
 	@mkdir -p $(dir $@)
-	kos-c++ -c $(D3_FLAGS) -w $(CXX_STD) $< -o $@
+	kos-c++ -c $(D3_FLAGS) $(NO_EXC) -w $(CXX_STD) $< -o $@
 
 $(BUILD)/%.o: $(ENGINE)/%.cpp
 	@mkdir -p $(dir $@)
@@ -151,7 +151,7 @@ $(ANA_BUILD)/dc/%.o: %.cpp
 
 $(ANA_BUILD)/tdm/%.o: ../engine/tdm/%.cpp
 	@mkdir -p $(dir $@)
-	g++ -c $(ANA_FLAGS) -w $(CXX_STD) $< -o $@
+	g++ -c $(ANA_FLAGS) $(NO_EXC) -w $(CXX_STD) $< -o $@
 
 $(ANA_BUILD)/%.o: $(ENGINE)/%.cpp
 	@mkdir -p $(dir $@)

@@ -81,7 +81,7 @@ bool idAASLocal::Init( const idStr &mapName, const unsigned int mapFileCRC ) {
 		RemoveAllObstacles();
 	}
 #ifdef ID_DREAMCAST_PORT
-	else if ( file && !areaCacheIndex && file->DC_LoadReachabilities( mapName, mapFileCRC ) ) {
+	else if ( file && !areaCacheIndex && file->DC_EnterSegment( mapName, mapFileCRC ) ) {
 		SetupRouting();
 	}
 #endif
@@ -110,7 +110,7 @@ void idAASLocal::DC_LeaveSegment( void ) {
 	if ( file ) {
 		RemoveAllObstacles();
 		ShutdownRouting();
-		file->DC_FreeReachabilities();
+		file->DC_LeaveSegment();
 	}
 }
 #endif
