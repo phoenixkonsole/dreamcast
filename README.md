@@ -267,6 +267,11 @@ summiert sie nach Funktionen.
 | L + Steuerkreuz | hoch: PDA, runter: Zoom, links: vorige Waffe, rechts: Fäuste |
 | Start | Pausenmenü, Zwischensequenz überspringen |
 
+**Speichern** geht im Pausenmenü auf eine Speicherkarte (VMU), laden dort oder
+über „Load Game“ im Titelmenü. Ein Spielstand braucht je nach Karte 100 bis
+190 der 200 Blöcke, also passt einer auf jede VMU; ein neuer ersetzt den alten.
+Speichern dauert knapp 20 Sekunden. Die Einstellungen landen ebenfalls dort.
+
 Die Belegung sind gewöhnliche Engine-Bindungen (`bind JOY_DPAD_UP "_impulse11"`)
 und lässt sich in `dc_startup.cfg` ändern. In Flycast liegen die Tasten auf der
 Tastatur: X/C/S/D = A/B/X/Y, Enter = Start, Pfeile, I/J/K/L = Stick, F/V = L/R.

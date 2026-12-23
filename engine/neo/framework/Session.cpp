@@ -36,9 +36,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 
 #include "framework/Session_local.h"
-#include "framework/File_Deflate.h"
+#include "framework/File_Lzma.h"
 
-static idCVar com_compressSaveGames( "com_compressSaveGames", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE, "store savegames deflate compressed" );
+static idCVar com_compressSaveGames( "com_compressSaveGames", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE, "store savegames LZMA compressed" );
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -1605,7 +1605,12 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	UnloadMap();
 
 	// don't do the deferred caching if we are reloading the same map
+#ifdef ID_DREAMCAST_PORT
+	// nothing of it is left, see idSegments::End
+	if ( false ) {
+#else
 	if ( fullMapName == currentMapName ) {
+#endif
 		reloadingSameMap = true;
 	} else {
 		reloadingSameMap = false;
@@ -1979,12 +1984,21 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	}
 
 	if ( game->GetPersistentPlayerInfo( 0 ).GetInt( "health" ) <= 0 ) {
+#ifdef ID_DREAMCAST_PORT
+		if ( dc_saveStore ) {		// the menu says it
+			return false;
+		}
+#endif
 		MessageBox( MSG_OK, common->GetLanguageDict()->GetString ( "#str_04311" ), common->GetLanguageDict()->GetString ( "#str_04312" ), true );
 		common->Printf( "You must be alive to save the game\n" );
 		return false;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( !dc_saveStore && Sys_GetDriveFreeSpace( cvarSystem->GetCVarString( "fs_savepath" ) ) < 25 ) {
+#else
 	if ( Sys_GetDriveFreeSpace( cvarSystem->GetCVarString( "fs_savepath" ) ) < 25 ) {
+#endif
 		MessageBox( MSG_OK, common->GetLanguageDict()->GetString ( "#str_04313" ), common->GetLanguageDict()->GetString ( "#str_04314" ), true );
 		common->Printf( "Not enough drive space to save the game\n" );
 		return false;
@@ -2009,9 +2023,13 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	descriptionFile.SetFileExtension( ".txt" );
 
 	// Open savegame file
+#ifdef ID_DREAMCAST_PORT
+	idFile *fileOut = dc_saveStore ? dc_saveStore->OpenWrite( saveName ) : fileSystem->OpenFileWrite( gameFile );
+#else
 	idFile *fileOut = fileSystem->OpenFileWrite( gameFile );
+#endif
 	if ( fileOut != NULL && com_compressSaveGames.GetBool() ) {
-		fileOut = DeflateFileWrite( fileOut );
+		fileOut = LzmaFileWrite( fileOut );
 	}
 	if ( fileOut == NULL ) {
 		common->Warning( "Failed to open save file '%s'\n", gameFile.c_str() );
@@ -2047,6 +2065,18 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 
 	// close the sava game file
 	fileSystem->CloseFile( fileOut );
+
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_saveStore ) {
+		// a memory card: no screenshot, the description is in its header
+		if ( pauseWorld ) {
+			soundSystem->SetPlayingSoundWorld( pauseWorld );
+			pauseWorld->UnPause();
+		}
+		syncNextGameFrame = true;
+		return dc_saveStore->Stored();
+	}
+#endif
 
 	// Write screenshot
 	if ( !autosave ) {
@@ -2134,7 +2164,11 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 	// Open savegame file
 	// only allow loads from the game directory because we don't want a base game to load
 	idStr game = cvarSystem->GetCVarString( "fs_game" );
-	savegameFile = DeflateFileRead( fileSystem->OpenFileRead( in, true, game.Length() ? game : NULL ) );
+#ifdef ID_DREAMCAST_PORT
+	savegameFile = LzmaFileRead( dc_saveStore ? dc_saveStore->OpenRead() : fileSystem->OpenFileRead( in, true, game.Length() ? game : NULL ) );
+#else
+	savegameFile = LzmaFileRead( fileSystem->OpenFileRead( in, true, game.Length() ? game : NULL ) );
+#endif
 
 	if ( savegameFile == NULL ) {
 		common->Warning( "Couldn't open savegame file %s", in.c_str() );

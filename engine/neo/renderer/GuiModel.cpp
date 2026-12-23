@@ -421,6 +421,7 @@ void idGuiModel::DrawStretchPic( const idDrawVert *dverts, const glIndex_t *dind
 									   bool clip, float min_x, float min_y, float max_x, float max_y ) {
 #ifdef ID_DREAMCAST_PORT
 	if ( dc_drawPic && dverts && dindexes && hShader ) {
+		const_cast<idMaterial *>(hShader)->EnsureNotPurged();	// a font from the map before
 		DC_DrawPic( dverts, dindexes, indexCount, hShader, clip, min_x, min_y, max_x, max_y );
 		return;
 	}

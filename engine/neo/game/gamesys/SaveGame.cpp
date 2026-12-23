@@ -33,6 +33,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "physics/Clip.h"
 #include "Entity.h"
+#include "ai/AI.h"
+#include "Weapon.h"
 #include "Game_local.h"
 
 #include "SaveGame.h"
@@ -63,6 +65,31 @@ variables that weren't in previous versions with safe information.
 At the head of the save game is enough information to restore the player to the beginning of the level should the
 file be unloadable in some way (for example, due to script changes).
 */
+
+#ifdef ID_DREAMCAST_PORT
+// The definitions that WriteDict and ReadDict need are parsed for that: up to
+// 40 KB each. Some of the objects hold on to theirs.
+template<class T>
+static void DC_FreeDefs( const idList<T> &objects ) {
+	static int calls;
+	if ( ++calls % 16 != 0 ) {
+		return;
+	}
+	idList<const void *> used;
+	for( int i = 1; i < objects.Num(); i++ ) {
+		if ( !objects[i] ) {
+			continue;
+		}
+		if ( objects[i]->IsType( idAI::Type ) ) {
+			used.Append( static_cast<const idAI *>( objects[i] )->DC_ProjectileDef() );
+		}
+		if ( objects[i]->IsType( idWeapon::Type ) ) {
+			static_cast<const idWeapon *>( objects[i] )->DC_UsedDefs( used );
+		}
+	}
+	declManager->DC_FreeEntityDefs( used, 0 );
+}
+#endif
 
 /*
 ================
@@ -367,6 +394,41 @@ void idSaveGame::WriteDict( const idDict *dict ) {
 		WriteInt( -1 );
 	} else {
 		num = dict->GetNumKeyVals();
+#ifdef ID_DREAMCAST_PORT
+		// Most of it is in the definition of the entity: only what differs.
+		// A third of a compressed savegame.
+		const char *className = dict->GetString( "classname" );
+		const idDict *base = *className ? gameLocal.FindEntityDefDict( className, false ) : NULL;
+		if ( base ) {
+			idList<int> own, gone;
+			for( i = 0; i < num; i++ ) {
+				kv = dict->GetKeyVal( i );
+				const idKeyValue *old = base->FindKey( kv->GetKey() );
+				if ( !old || idStr::Cmp( old->GetValue(), kv->GetValue() ) != 0 ) {
+					own.Append( i );
+				}
+			}
+			for( i = 0; i < base->GetNumKeyVals(); i++ ) {
+				if ( !dict->FindKey( base->GetKeyVal( i )->GetKey() ) ) {
+					gone.Append( i );
+				}
+			}
+			WriteInt( -2 );
+			WriteString( className );
+			WriteInt( own.Num() );
+			for( i = 0; i < own.Num(); i++ ) {
+				kv = dict->GetKeyVal( own[i] );
+				WriteString( kv->GetKey() );
+				WriteString( kv->GetValue() );
+			}
+			WriteInt( gone.Num() );
+			for( i = 0; i < gone.Num(); i++ ) {
+				WriteInt( gone[i] );
+			}
+			DC_FreeDefs( objects );
+			return;
+		}
+#endif
 		WriteInt( num );
 		for( i = 0; i < num; i++ ) {
 			kv = dict->GetKeyVal( i );
@@ -1112,6 +1174,43 @@ void idRestoreGame::ReadDict( idDict *dict ) {
 
 	ReadInt( num );
 
+#ifdef ID_DREAMCAST_PORT
+	if ( num == -2 ) {
+		// see WriteDict
+		idStr className;
+		int n;
+		ReadString( className );
+		const idDict *base = gameLocal.FindEntityDefDict( className, false );
+		if ( !base ) {
+			gameLocal.Error( "savegame: unknown entity definition '%s'", className.c_str() );
+			return;
+		}
+		dict->Clear();
+		ReadInt( n );
+		for( i = 0; i < n; i++ ) {
+			ReadString( key );
+			ReadString( value );
+			dict->Set( key, value );
+		}
+		idList<int> gone;
+		ReadInt( n );
+		for( i = 0; i < n; i++ ) {
+			int index;
+			ReadInt( index );
+			gone.Append( index );
+		}
+		for( i = 0, n = 0; i < base->GetNumKeyVals(); i++ ) {
+			const idKeyValue *kv = base->GetKeyVal( i );
+			if ( n < gone.Num() && gone[n] == i ) {
+				n++;
+			} else if ( !dict->FindKey( kv->GetKey() ) ) {
+				dict->Set( kv->GetKey(), kv->GetValue() );
+			}
+		}
+		DC_FreeDefs( objects );
+		return;
+	}
+#endif
 	if ( num < 0 ) {
 		dict = NULL;
 	} else {

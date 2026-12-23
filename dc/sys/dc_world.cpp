@@ -1684,6 +1684,35 @@ bool DC_WorldActive() {
 	return mapFile.num > 0;
 }
 
+static struct { void *mem; int size; } cpuMem[8];
+
+void *DC_WorldAlloc( int size ) {
+	pvr_wait_render_done();
+	frame += 3;			// nothing is in use now
+	for ( auto &c : cpuMem ) {
+		if ( !c.mem ) {
+			pvr_ptr_t mem = AllocVideo( size );
+			if ( mem ) {
+				c.mem = (void *)Cached( mem );
+				c.size = size;
+				dcache_inval_range( (uintptr_t)c.mem, size );
+			}
+			return c.mem;
+		}
+	}
+	return NULL;
+}
+
+void DC_WorldFree( void *mem ) {
+	for ( auto &c : cpuMem ) {
+		if ( mem && c.mem == mem ) {
+			dcache_inval_range( (uintptr_t)mem, c.size );
+			pvr_mem_free( (pvr_ptr_t)( (uintptr_t)mem | 0x20000000u ) );
+			c.mem = NULL;
+		}
+	}
+}
+
 void DC_WorldRelease() {
 	mapName.Clear();		// the next map starts with a full load
 	for ( int i = 0; i < MAX_BLOBS; i++ ) {

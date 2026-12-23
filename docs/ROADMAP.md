@@ -95,7 +95,7 @@ Emulator (Flycast) prüfen lässt.
 ## M5 – Ton & GUI
 - [x] AICA-Backend, ADPCM-Konvertierung, Streaming von Sprache/Musik
 - [ ] Interaktive GUI-Flächen und PDA
-- [ ] Menüs, Speicherstände (VMU-Checkpoints, SD)
+- [x] Menüs, Speicherstände auf der VMU
 
 ## M6 – Vollversion & Feinschliff
 - [ ] Alle Karten der Vollversion segmentiert und getestet
