@@ -26,6 +26,8 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#ifndef ID_DREAMCAST_PORT		// see snd_dc.cpp
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 
@@ -353,3 +355,5 @@ int idWaveFile::Seek( int offset ) {
 	}
 	return -1;
 }
+
+#endif

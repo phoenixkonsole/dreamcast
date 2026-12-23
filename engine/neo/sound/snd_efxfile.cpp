@@ -26,6 +26,8 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#ifndef ID_DREAMCAST_PORT		// see snd_dc.cpp
+
 #include "sys/platform.h"
 #include "idlib/math/Math.h"
 
@@ -303,3 +305,5 @@ bool idEFXFile::LoadFile( const char *filename, bool OSPath ) {
 
 	return true;
 }
+
+#endif

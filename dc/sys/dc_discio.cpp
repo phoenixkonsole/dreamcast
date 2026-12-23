@@ -99,7 +99,11 @@ void stopStream() {
     streamLeft = 0;
 }
 
+// the sound thread reads as well
+mutex_t driveMutex = MUTEX_INITIALIZER;
+
 bool readSectors(void *buffer, unsigned lba, unsigned count, unsigned ahead) {
+    mutex_lock_scoped(&driveMutex);
     if (streamLeft < count || streamNext != lba) {
         stopStream();
         if (cdrom_stream_start(lba + 150, ahead, true) == ERR_OK) {
@@ -280,7 +284,10 @@ int closeFn(void *cookie) {
         }
     }
     if (f->fd >= 0) close(f->fd);
-    else if (streamLeft && streamNext >= f->lba && streamNext < f->lba + (f->size + SECTOR - 1) / SECTOR) stopStream();
+    else {
+        mutex_lock_scoped(&driveMutex);
+        if (streamLeft && streamNext >= f->lba && streamNext < f->lba + (f->size + SECTOR - 1) / SECTOR) stopStream();
+    }
     delete f;
     return 0;
 }
@@ -341,7 +348,22 @@ extern "C" FILE *DC_fopen(const char *path, const char *mode) {
     return fp;
 }
 
+bool DC_FileSectors(const char *path, unsigned *lba, unsigned *size) {
+    if (strncmp(path, "/cd/", 4) != 0) return false;
+    if (!indexTried) loadIndex();
+    const IndexEntry *entry = fileIndex ? findInIndex(path + 4) : nullptr;
+    if (!entry) return false;
+    *lba = entry->lba;
+    *size = entry->size;
+    return true;
+}
+
+bool DC_ReadSectors(void *buffer, unsigned lba, unsigned count) {
+    return readSectors(buffer, lba, count, count);
+}
+
 void DC_ReleaseDisc() {
+    mutex_lock_scoped(&driveMutex);
     stopStream();
 }
 

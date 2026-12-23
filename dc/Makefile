@@ -32,20 +32,18 @@ ENGINE_SRC := \
 	$(ENGINE)/sys/sys_local.cpp \
 	$(ENGINE)/sys/posix/posix_main.cpp \
 	$(ENGINE)/sys/linux/main.cpp \
-	$(ENGINE)/sys/stub/stub_gl.cpp \
-	$(ENGINE)/sys/stub/openal_stub.cpp
+	$(ENGINE)/sys/stub/stub_gl.cpp
 
 ENGINE_CSRC := \
 	$(ENGINE)/framework/minizip/ioapi.c \
 	$(ENGINE)/framework/miniz/miniz.c \
-	$(ENGINE)/renderer/stblib_impls.c \
-	$(ENGINE)/sound/stbvorbis_impl.c
+	$(ENGINE)/renderer/stblib_impls.c
 
 DC_SRC := $(wildcard sys/*.cpp)
 
 # host analysis build (make analysis): engine plus the portable platform files
 ANA_BUILD ?= ../build/analysis
-ANA_SRC   := sys/dc_sys.cpp sys/dc_input.cpp sys/dc_threads.cpp sys/dc_net.cpp tests/host_analysis.cpp
+ANA_SRC   := sys/dc_sys.cpp sys/dc_input.cpp sys/dc_threads.cpp sys/dc_net.cpp sys/dc_sound.cpp tests/host_analysis.cpp
 
 IDLIB_OBJ  := $(patsubst $(ENGINE)/%.cpp,$(BUILD)/%.o,$(IDLIB_SRC))
 ENGINE_OBJ := $(patsubst $(ENGINE)/%.cpp,$(BUILD)/%.o,$(ENGINE_SRC)) \
@@ -131,6 +129,7 @@ $(ANA_BUILD)/%.o: $(ENGINE)/%.c
 # The two native helpers of the converter as WASI programs, which run on
 # Windows, macOS and Linux alike (tools/d3dc needs neither KOS nor g++ then):
 #   pvrtex.wasm      KallistiOS' texture compressor (utils/pvrtex)
+#   adpcm.wasm       sounds for the AICA
 #   doomscript.wasm  this engine, up to the compiled game scripts
 # Needs zig (pip install ziglang).
 
@@ -151,7 +150,11 @@ W_PVROBJ := $(addprefix $(WASM)/pvrtex/,elbg.o mem.o log.o bprint.o avstring.o l
 W_PVRFLAGS := $(W_FLAGS) -O3 -msimd128 -I$(W_PVR)/libavutil -I$(W_PVR) -DCONFIG_MEMORY_POISONING=0 -DHAVE_FAST_UNALIGNED=0
 
 .PHONY: wasm
-wasm: $(WASM)/pvrtex.wasm $(WASM)/doomscript.wasm
+wasm: $(WASM)/pvrtex.wasm $(WASM)/doomscript.wasm $(WASM)/adpcm.wasm
+
+$(WASM)/adpcm.wasm: $(W_DIR)/adpcm.cpp
+	@mkdir -p $(@D)
+	$(ZIG) c++ $(W_FLAGS) -fno-exceptions -O3 -s -o $@ $<
 
 $(WASM)/doomscript.wasm: $(W_OBJ) $(W_DIR)/runtime.cpp
 	$(ZIG) c++ -target wasm32-wasi -O2 -s -o $@ $^ $(W_LIBS) -Wl,-z,stack-size=8388608
@@ -188,7 +191,7 @@ creator: $(BUILD)/doom3.elf wasm
 	@mkdir -p $(CREATOR)
 	sh-elf-objcopy -O binary -R .stack $(BUILD)/doom3.elf $(CREATOR)/1ST_READ.BIN
 	$(KOS_BASE)/utils/makeip/makeip -f -g "DOOM 3" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
-	cp $(WASM)/pvrtex.wasm $(WASM)/doomscript.wasm $(CREATOR)/
+	cp $(WASM)/pvrtex.wasm $(WASM)/doomscript.wasm $(WASM)/adpcm.wasm $(CREATOR)/
 	chmod 644 $(CREATOR)/*
 
 clean:

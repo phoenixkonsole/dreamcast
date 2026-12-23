@@ -199,6 +199,7 @@ void pcInput(unsigned buttons) {
     unsigned hit = buttons & ~previous;
     previous = buttons;
     if (!hit) return;
+    DC_MenuSound("guisounds_menuclickup", 1);
     if (hit & CONT_B) {
         if (page == Area) DC_CloseArea();
         page = Home;
@@ -284,6 +285,7 @@ const int pauseItems = 7;
 void pauseInput(unsigned buttons) {
     unsigned hit = buttons & ~previous;
     previous = buttons;
+    if (hit) DC_MenuSound("guisounds_menuclickup", 1);
     if (pauseControls) {
         if (hit & (CONT_B|CONT_START)) pauseControls = 0;
         else if (hit & CONT_A) pauseControls = (pauseControls+1)%3;
@@ -291,14 +293,14 @@ void pauseInput(unsigned buttons) {
     }
     if (hit & CONT_DPAD_UP) pauseItem = (pauseItem+pauseItems-1)%pauseItems;
     if (hit & CONT_DPAD_DOWN) pauseItem = (pauseItem+1)%pauseItems;
-    if (hit & (CONT_B|CONT_START)) dc_paused = false;
+    if (hit & (CONT_B|CONT_START)) DC_SetPaused(false);
     else if (hit & CONT_A) {
         if (pauseItem == 1) pauseControls = 1;
         else if (pauseItem == 2) DC_ToggleInvertLook(true);
         else if (pauseItem == 3) DC_ToggleKeyboardMouse(true);
         else if (pauseItem == 4) DC_MouseSpeed(true);
         else {
-            dc_paused = false;
+            DC_SetPaused(false);
             if (pauseItem == 5) DC_RestartMap();
             if (pauseItem == 6) DC_Command("disconnect\n");
         }
@@ -389,6 +391,7 @@ void DC_MenuFrame() {
             logo.release();
         }
         printf("[DC] %s menu ready, %lu VRAM bytes free\n",pc ? "PC" : "native", (unsigned long)pvr_mem_available());
+        if (!DC_WorldActive()) DC_MenuSound("guisounds_menu", 2);
         started = true;
     }
     static bool inWorld = false;
@@ -419,7 +422,8 @@ void DC_MenuFrame() {
         // back to the menu: load its textures again
         pvr_wait_render_done();
         DC_WorldRelease();
-        inWorld = started = dc_paused = false;
+        inWorld = started = false;
+        DC_SetPaused(false);
         previous = ~0u;
         return;
     }

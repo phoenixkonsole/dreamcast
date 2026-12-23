@@ -24,7 +24,7 @@ Emulator (Flycast) prüfen lässt.
 - [x] Kompilier-Bestandsaufnahme: **184 von 191** Engine-Dateien kompilieren für den SH-4
   (Framework, Spiellogik, KI, Physik, Skript-VM, Kollision, Renderer-Frontend, GUI, Sound)
   - OpenGL- und OpenAL-Typen über eigene Header in `dc/include` (keine Implementierung)
-  - Headless-Modus über die upstream-Stubs `stub_gl.cpp` / `openal_stub.cpp` / `edit_stub.cpp`
+  - Headless-Modus über die upstream-Stubs `stub_gl.cpp` / `edit_stub.cpp` (OpenAL ist seit M5 durch den AICA ersetzt)
 - [x] Plattformschicht `dc/sys` statt SDL: `dc_threads.cpp` (pthreads/KOS-Threads),
   `dc_sys.cpp` (CPU, Ereigniswarteschlange, GLimp 640×480, Werkzeug-Stubs), `dc_net.cpp`
   (nur `localhost`). Eingabe über Maple und GD-ROM/SD folgen mit dem Startvorgang.
@@ -93,7 +93,7 @@ Emulator (Flycast) prüfen lässt.
 - [ ] Ergebnis: Die Demo ist von Anfang bis Ende spielbar
 
 ## M5 – Ton & GUI
-- [ ] AICA-Backend, ADPCM-Konvertierung, Streaming von Sprache/Musik
+- [x] AICA-Backend, ADPCM-Konvertierung, Streaming von Sprache/Musik
 - [ ] Interaktive GUI-Flächen und PDA
 - [ ] Menüs, Speicherstände (VMU-Checkpoints, SD)
 

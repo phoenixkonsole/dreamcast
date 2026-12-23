@@ -84,6 +84,7 @@ idCVar idSoundSystemLocal::s_scaleDownAndClamp( "s_scaleDownAndClamp", "1", CVAR
 idCVar idSoundSystemLocal::s_alOutputLimiter( "s_alOutputLimiter", "-1", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE, "Configure OpenAL's output-limiter. 0: Disable, 1: Enable, -1: Let OpenAL decide (default)" );
 idCVar idSoundSystemLocal::s_alHRTF( "s_alHRTF", "-1", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE, "Enable HRTF for better surround sound with stereo *headphones*. 0: Disable, 1: Enable, -1: Let OpenAL decide (default)" );
 
+#ifndef ID_DREAMCAST_PORT
 bool idSoundSystemLocal::useEFXReverb = false;
 int idSoundSystemLocal::EFXAvailable = -1;
 
@@ -92,11 +93,12 @@ bool idSoundSystemLocal::alOutputLimiterAvailable = false;
 bool idSoundSystemLocal::alEnumerateAllAvailable = false;
 bool idSoundSystemLocal::alIsDisconnectAvailable = false;
 bool idSoundSystemLocal::alOutputModeAvailable = false;
-
+#endif
 
 idSoundSystemLocal	soundSystemLocal;
 idSoundSystem	*soundSystem  = &soundSystemLocal;
 
+#ifndef ID_DREAMCAST_PORT
 enum { D3_ALC_ATTRLIST_LEN = 6 }; // currently we set at most two setting-pairs + terminating 0, 0
 
 static ALCint cvarToAlcBoolish( const idCVar& cvar )
@@ -751,6 +753,7 @@ bool idSoundSystemLocal::CheckDeviceAndRecoverIfNeeded()
 
 	return resetRetryCount == 0; // if it's 0, state on last check was ok
 }
+#endif
 
 /*
 ===============
@@ -767,6 +770,7 @@ int idSoundSystemLocal::GetCurrent44kHzTime( void ) const {
 	}
 }
 
+#ifndef ID_DREAMCAST_PORT
 /*
 ===================
 idSoundSystemLocal::AsyncMix
@@ -920,6 +924,7 @@ int idSoundSystemLocal::AsyncUpdateWrite( int inTime ) {
 
 	return Sys_Milliseconds() - inTime;
 }
+#endif
 
 /*
 ===================
@@ -938,6 +943,7 @@ float idSoundSystemLocal::dB2Scale( const float val ) const {
 	return volumesDB[ival];
 }
 
+#ifndef ID_DREAMCAST_PORT
 /*
 ===================
 idSoundSystemLocal::ImageForTime
@@ -1152,6 +1158,7 @@ int idSoundSystemLocal::GetSoundDecoderInfo( int index, soundDecoderInfo_t &deco
 	}
 	return -1;
 }
+#endif
 
 /*
 ===================
@@ -1213,6 +1220,7 @@ idSoundWorld *idSoundSystemLocal::GetPlayingSoundWorld( void ) {
 	return currentSoundWorld;
 }
 
+#ifndef ID_DREAMCAST_PORT
 /*
 ===================
 idSoundSystemLocal::BeginLevelLoad
@@ -1540,3 +1548,4 @@ int idSoundSystemLocal::IsEFXAvailable( void ) {
 	return EFXAvailable;
 #endif
 }
+#endif

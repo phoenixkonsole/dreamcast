@@ -21,6 +21,10 @@ FILE *DC_fopen(const char *path, const char *mode);
 
 // file number for fstat, also for streams on the block cache
 int DC_FileDescriptor(FILE *fp);
+// where a file of the disc index lies; false: not there or no index
+bool DC_FileSectors(const char *path, unsigned *lba, unsigned *size);
+// for other threads than the engine's: whole sectors, buffer 32 byte aligned
+bool DC_ReadSectors(void *buffer, unsigned lba, unsigned count);
 // before using KOS' file system on /cd: ends a stream that is kept open
 void DC_ReleaseDisc();
 DcDiscStats DC_DiscStats();

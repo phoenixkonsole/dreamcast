@@ -14,7 +14,7 @@ Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
 | Sichtbarkeitsberechnung mittels PVS | Hoch | 🔴 | Prototyp: Raumsichtbarkeit (DCP3) im Viewer. Echte Karten: Portale zur Laufzeit. Fehlt: vorberechnetes PVS, Nutzung auch für KI und Entity-Updates |
 | LOD für Modelle und Geometrie | Hoch | 🔴 | Prototyp: Geometrie-LOD für rechteckige Flächen und Textur-LOD für Portalräume. Fehlt: LOD für MD5-/LWO-Modelle, Übergänge ohne Springen |
 | Komprimierte Skelettanimationen | Hoch | 🔴 | Prototyp: adaptive, zeitversetzte Posenraten. Fehlt: quantisiertes MD5-Animationsformat. Demo-Karte 1 lädt 18,6 MB Animationen, Ziel unter 2 MB pro Segment |
-| ADPCM-Audio über AICA | Hoch | 🔴 | Nicht begonnen (`wav2adpcm` ist gebaut). Konverter für Sounds, AICA-Backend für `idSoundSystem`, Streaming für Sprache und Musik |
+| ADPCM-Audio über AICA | Hoch | ✅ | Konverter (`convert.py sounds`), Backend mit 28 Stimmen und 6 Streams, Menümusik. Fehlt: Hall über den DSP, Test auf echter Hardware |
 | Speicherpools gegen Fragmentierung | Mittel | 🟠 | Teilweise: blockweise Skriptanweisungen, malloc statt idHeap. Beim Laden gemessen: unter 1 % des Heaps in Löchern. Offen für Segmentwechsel: Pool pro Segment, der beim Segmentwechsel komplett freigegeben wird |
 | DMA-Streaming vom GD-ROM | Mittel | 🟠 | Teilweise: KOS-Lesethread mit Vorhersage für VQ-Panels. Fehlt: DMA-Lesen direkt in Zielpuffer, Segmentdaten im Hintergrund |
 | Dynamische Renderauflösung | Mittel | 🟠 | Nicht begonnen. PVR-Ausgabe kleiner rendern und skalieren, wenn die Bildzeit über 33 ms steigt |
@@ -332,6 +332,23 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   komprimiert gespeichert (`com_compressSaveGames`, Standard an):
   `mars_city1` 2,35 → 0,4 MB. Für die VMU (max. 100 KB) bleibt das zu
   groß, dafür braucht es Checkpoints mit wenig Zustand.
+
+## Ton
+
+- [x] `convert.py sounds`: alle Klänge als Yamaha-ADPCM, mono, höchstens
+  22,05 kHz, in `dcsound.bnk` (Demo: 1475 Klänge, 99 Minuten, 65 MB)
+- [x] `engine/neo/sound/snd_dc.cpp`: die Engine rechnet Lautstärke, Richtung
+  und Verdeckung wie bisher, der AICA mischt. Die lautesten Klänge bekommen
+  die Stimmen. Kosten: rund 0,2 ms je Bild, kein Mischpuffer im Hauptspeicher
+- [x] `dc/sys/dc_sound.cpp`: Klänge über 3 s laufen direkt von der Disc,
+  gelesen von einem eigenen Thread. Kurze liegen im Sound-RAM (rund 1,1 MB neben den
+  Skriptseiten), die am längsten unbenutzten weichen
+- 🟠 Hall (EFX) über den DSP des AICA
+- 🟠 Beim Wechsel des Kartenteils schweigt der Ton bis zum Weiterspielen
+- 🟠 Vollversion: Größe von `dcsound.bnk` messen. Die Datei kommt ganz auf jede
+  Disc, für CD-R wäre eine Auswahl je Karte besser
+- 🟠 Laufwerk auf echter Hardware: reichen 1,3 s Vorrat je Stream, wenn die
+  Engine gleichzeitig liest?
 
 ## Werkzeuge und Tests
 

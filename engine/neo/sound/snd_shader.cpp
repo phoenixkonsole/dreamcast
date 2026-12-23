@@ -371,6 +371,11 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 					work.ToLower();
 					work.StripLeading( "sound/vo/" );
 					work = va( "sound/vo/%s/%s", lang.c_str(), work.c_str() );
+#ifdef ID_DREAMCAST_PORT
+					if ( soundSystemLocal.soundCache->HasSound( work ) ) {
+						token = work;
+					}
+#else
 					if ( fileSystem->ReadFile( work, NULL, NULL ) > 0 ) {
 						token = work;
 					} else {
@@ -380,6 +385,7 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 							token = work;
 						}
 					}
+#endif
 				}
 				entries[ numEntries ] = soundSystemLocal.soundCache->FindSound( token.c_str(), onDemand );
 				numEntries++;
@@ -397,6 +403,15 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 	return true;
 }
 
+#ifdef ID_DREAMCAST_PORT
+bool idSoundShader::CheckShakesAndOgg( void ) const {
+	return false;
+}
+
+void idSoundShader::List() const {
+	common->Printf( "%4i: %s\n", Index(), GetName() );
+}
+#else
 /*
 ===============
 idSoundShader::CheckShakesAndOgg
@@ -450,6 +465,7 @@ void idSoundShader::List() const {
 		}
 	}
 }
+#endif
 
 /*
 ===============
@@ -525,6 +541,7 @@ idSoundShader::GetSound
 ===============
 */
 const char *idSoundShader::GetSound( int index ) const {
+#ifndef ID_DREAMCAST_PORT
 	if ( index >= 0 ) {
 		if ( index < numLeadins ) {
 			return leadins[index]->name.c_str();
@@ -534,5 +551,6 @@ const char *idSoundShader::GetSound( int index ) const {
 			return entries[index]->name.c_str();
 		}
 	}
+#endif
 	return "";
 }

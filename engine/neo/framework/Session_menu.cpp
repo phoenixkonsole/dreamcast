@@ -52,6 +52,40 @@ idUserInterface *idSessionLocal::GetActiveMenu( void ) {
 	return guiActive;
 }
 
+#ifdef ID_DREAMCAST_PORT
+extern bool dc_paused;
+
+// the pause menu: the sounds of the map wait, those of the menu can be heard
+void DC_SetPaused( bool pause ) {
+	if ( pause == dc_paused ) {
+		return;
+	}
+	dc_paused = pause;
+	idSoundWorld *world = sessLocal.sw;
+	if ( !world ) {
+		return;
+	}
+	if ( pause ) {
+		if ( !world->IsPaused() ) {
+			world->Pause();
+		}
+		soundSystem->SetPlayingSoundWorld( sessLocal.menuSoundWorld );
+	} else {
+		soundSystem->SetPlayingSoundWorld( world );
+		if ( world->IsPaused() ) {
+			world->UnPause();
+		}
+	}
+}
+
+void DC_MenuSound( const char *name, int channel ) {
+	if ( sessLocal.menuSoundWorld ) {
+		soundSystem->SetPlayingSoundWorld( sessLocal.menuSoundWorld );
+		sessLocal.menuSoundWorld->PlayShaderDirectly( name, channel );
+	}
+}
+#endif
+
 /*
 ==============
 idSessionLocal::StartMainMenu
@@ -61,8 +95,7 @@ void idSessionLocal::StartMenu( bool playIntro ) {
 #ifdef ID_DREAMCAST_PORT
 	if ( !guiMainMenu ) {
 		// the frontend of dc/sys/dc_menu.cpp takes the place of the PC menu
-		extern bool dc_paused;
-		dc_paused = mapSpawned;
+		DC_SetPaused( mapSpawned );
 		return;
 	}
 #endif

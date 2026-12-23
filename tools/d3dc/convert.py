@@ -5,6 +5,7 @@
     convert.py materials <gamedir>               material statistics
     convert.py textures  <gamedir> <outdir>      convert textures to PVR VQ
     convert.py engine    <gamedir> <overlay>     engine-side map files (see d3dc/engine_maps.py)
+    convert.py sounds    <gamedir> <overlay>     all sounds as ADPCM for the AICA (see d3dc/sounds.py)
 
 <gamedir> is the directory that holds the .pk4 files, e.g. ".../Doom 3/base"
 or ".../Doom 3 Demo/demo".
@@ -191,6 +192,15 @@ def cmd_segments(a):
         print(f"  Engine-Strukturen je Segment: "
               + ", ".join(mb(collision.runtime_bytes(f)) for f in files)
               + f" (davon Inline-Modelle {mb(inline)}, Start in Segment {start})")
+
+
+def cmd_sounds(a, progress=None):
+    from d3dc import sounds
+    st = sounds.write_bank(GameVFS(a.gamedir), os.path.join(a.overlay, "dcsound.bnk"), progress)
+    print(f"{st['sounds']} Klänge, {st['seconds'] / 60:.0f} Minuten, {mb(st['bytes'])}, "
+          f"{st['long']} werden von der Disc gespielt")
+    if st["failed"]:
+        print(f"{len(st['failed'])} Klänge nicht lesbar, zum Beispiel {st['failed'][0]}")
 
 
 def cmd_engine(a):
@@ -431,6 +441,10 @@ def main(argv=None):
     s.add_argument("--map")
     s.add_argument("--maps", type=lambda v: v.split(","))
     s.set_defaults(fn=cmd_render)
+    s = sub.add_parser("sounds", help="alle Klänge als ADPCM in eine Datei (dcsound.bnk)")
+    s.add_argument("gamedir")
+    s.add_argument("overlay")
+    s.set_defaults(fn=cmd_sounds)
     s = sub.add_parser("scripts", help="Skripte vorkompilieren (braucht make -C dc analysis)")
     s.add_argument("gamedir")
     s.add_argument("overlay")

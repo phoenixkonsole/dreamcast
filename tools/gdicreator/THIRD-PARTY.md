@@ -7,6 +7,8 @@
 - **pvrtex**, TapamN, with parts of **FFmpeg** (LGPL 2.1 or later) and the
   **stb** libraries by Sean Barrett: `pvrtex.wasm`. Source code: KallistiOS,
   `utils/pvrtex`; build with `make -C dc wasm`.
+- **stb_vorbis** by Sean Barrett (public domain or MIT): `adpcm.wasm`. Source
+  code: this repository, `tools/gdicreator/wasm/adpcm.cpp`.
 - **IP.BIN**: free boot block by Jacob Alberty (LiENUS), made with `makeip`
   from KallistiOS (BSD 2-Clause).
 - **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
@@ -24,6 +26,8 @@
 - **pvrtex**, TapamN, mit Teilen von **FFmpeg** (LGPL 2.1 oder neuer) und den
   **stb**-Bibliotheken von Sean Barrett: `pvrtex.wasm`. Quelltext: KallistiOS,
   `utils/pvrtex`; Bau mit `make -C dc wasm`.
+- **stb_vorbis** von Sean Barrett (Public Domain oder MIT): `adpcm.wasm`.
+  Quelltext: dieses Repository, `tools/gdicreator/wasm/adpcm.cpp`.
 - **IP.BIN**: freier Bootblock von Jacob Alberty (LiENUS), erzeugt mit `makeip`
   aus KallistiOS (BSD 2-Clause).
 - **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:

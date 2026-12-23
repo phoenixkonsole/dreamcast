@@ -46,6 +46,7 @@ GERMAN = {
     "Cancel the build and quit?": "Erstellung abbrechen und beenden?",
     # steps
     "Converting textures": "Texturen umwandeln",
+    "Converting sounds": "Klänge umwandeln",
     "Converting maps, models and animations": "Karten, Modelle und Animationen umwandeln",
     "Computing the lighting of the maps": "Licht der Karten berechnen",
     "Packing game data": "Spieldaten packen",
@@ -80,6 +81,8 @@ CONVERTER = {
     "Animationen": "animations", "Materialien": "materials", "Kollision": "collision", "Dreiecke": "triangles",
     "Texturen": "textures", "Segmente": "segments", "Segment": "segment", "Modelle": "models", "größtes": "largest",
     "größte": "largest", "Portale": "portals", "Polygone": "polygons", "Skripte": "scripts", "bis": "up to",
+    "Klänge": "sounds", "Minuten": "minutes", "werden von der Disc gespielt": "are played from the disc",
+    "nicht lesbar": "not readable", "zum Beispiel": "for example",
 }
 _words = re.compile(r"\b(" + "|".join(sorted(map(re.escape, CONVERTER), key=len, reverse=True)) + r")\b")
 

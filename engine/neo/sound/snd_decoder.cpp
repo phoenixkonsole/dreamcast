@@ -34,6 +34,8 @@ If you have questions concerning this license or the applicable additional terms
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.h"
 
+#ifndef ID_DREAMCAST_PORT		// see snd_dc.cpp
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 
@@ -633,3 +635,5 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int sampleOffset44k,
 
 	return ( readSamples << shift );
 }
+
+#endif

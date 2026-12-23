@@ -112,6 +112,9 @@ public:
 	virtual bool			CheckShakesAndOgg( void ) const;
 
 private:
+#ifdef ID_DREAMCAST_PORT
+	friend void DC_AddVoice( class idSoundChannel *chan, float volume, const float ears[2], float speed );
+#endif
 	friend class idSoundWorldLocal;
 	friend class idSoundEmitterLocal;
 	friend class idSoundChannel;

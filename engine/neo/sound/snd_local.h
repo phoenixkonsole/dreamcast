@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __SND_LOCAL_H__
 #define __SND_LOCAL_H__
 
+#ifndef ID_DREAMCAST_PORT
 #ifdef ID_DEDICATED
 // stub-only mode: AL_API and ALC_API shouldn't refer to any dll-stuff
 // because the implemenations are in openal_stub.cpp
@@ -81,8 +82,12 @@ If you have questions concerning this license or the applicable additional terms
   #define ALC_OUTPUT_LIMITER_SOFT                  0x199A
 #endif
 
+#endif
+
 #include "framework/UsercmdGen.h"
+#ifndef ID_DREAMCAST_PORT
 #include "sound/efxlib.h"
+#endif
 #include "sound/sound.h"
 
 // demo sound commands
@@ -299,6 +304,7 @@ public:
 	float				FadeDbAt44kHz( int current44kHz );
 };
 
+#ifndef ID_DREAMCAST_PORT
 class SoundFX {
 protected:
 	bool				initialized;
@@ -404,6 +410,8 @@ public:
 	FracTime				GetCurrentPosition()	{ return curPosition; };
 };
 
+#endif
+
 class idSoundChannel {
 public:
 						idSoundChannel( void );
@@ -422,16 +430,25 @@ public:
 	idSoundSample *		leadinSample;			// if not looped, this is the only sample
 	s_channelType		triggerChannel;
 	const idSoundShader *soundShader;
+#ifndef ID_DREAMCAST_PORT
 	idSampleDecoder *	decoder;
+#endif
 	float				diversity;
 	float				lastVolume;				// last calculated volume based on distance
+#ifndef ID_DREAMCAST_PORT
 	float				lastV[6];				// last calculated volume for each speaker, so we can smoothly fade
+#endif
 	idSoundFade			channelFade;
 	bool				triggered;
+#ifdef ID_DREAMCAST_PORT
+	signed char			voice;					// of the sound chip, -1: silent at the moment
+	bool				waiting;				// for its data from the disc
+#else
 	ALuint				openalSource;
 	ALuint				openalStreamingOffset;
 	ALuint				openalStreamingBuffer[3];
 	ALuint				lastopenalStreamingBuffer[3];
+#endif
 	bool				stopped;
 
 	bool				paused;					// DG: currently paused, but generally still playing - for when menu is open etc
@@ -510,11 +527,13 @@ public:
 	// a single soundEmitter can have many channels playing from the same point
 	idSoundChannel		channels[SOUND_MAX_CHANNELS];
 
+#ifndef ID_DREAMCAST_PORT
 	idSlowChannel		slowChannels[SOUND_MAX_CHANNELS];
 
 	idSlowChannel		GetSlowChannel( const idSoundChannel *chan );
 	void				SetSlowChannel( const idSoundChannel *chan, idSlowChannel slow );
 	void				ResetSlowChannel( const idSoundChannel *chan );
+#endif
 
 	// this is just used for feedback to the game or rendering system:
 	// flashing lights and screen shakes.  Because the material expression
@@ -644,11 +663,13 @@ public:
 	idVec3					listenerQU;			// position in "quake units"
 	int						listenerArea;
 	idStr					listenerAreaName;
+#ifndef ID_DREAMCAST_PORT
 	ALuint					listenerEffect;
 	ALuint					listenerSlot;
 	bool					listenerAreFiltersInitialized;
 	ALuint					listenerFilters[2]; // 0 - direct; 1 - send.
 	float					listenerSlotReverbGain;
+#endif
 
 	int						gameMsec;
 	int						game44kHz;
@@ -679,6 +700,7 @@ idSoundSystemLocal
 ===================================================================================
 */
 
+#ifndef ID_DREAMCAST_PORT
 typedef struct {
 	ALuint			handle;
 	int				startTime;
@@ -687,6 +709,8 @@ typedef struct {
 	bool			looping;
 	bool			stereo;
 } openalSource_t;
+
+#endif
 
 class idSoundSystemLocal : public idSoundSystem {
 public:
@@ -741,6 +765,7 @@ public:
 	int						SamplesToMilliseconds( int samples ) const;
 	int						MillisecondsToSamples( int ms ) const;
 
+#ifndef ID_DREAMCAST_PORT
 	void					DoEnviroSuit( float* samples, int numSamples, int numSpeakers );
 
 	ALuint					AllocOpenALSource( idSoundChannel *chan, bool looping, bool stereo );
@@ -754,6 +779,8 @@ public:
 	// returns false if that failed, or the necessary OpenAL extension isn't available
 	bool					ResetALDevice();
 
+#endif
+
 	idSoundCache *			soundCache;
 
 	idSoundWorldLocal *		currentSoundWorld;	// the one to mix each async tic
@@ -764,8 +791,10 @@ public:
 
 	unsigned int			nextWriteBlock;
 
+#ifndef ID_DREAMCAST_PORT
 	float					realAccum[6*MIXBUFFER_SAMPLES+16];
 	float *					finalMixBuffer;			// points inside realAccum at a 16 byte aligned boundary
+#endif
 
 	bool					isInitialized;
 	bool					muted;
@@ -773,13 +802,17 @@ public:
 
 	s_stats					soundStats;				// NOTE: updated throughout the code, not displayed anywhere
 
+#ifndef ID_DREAMCAST_PORT
 	int						meterTops[256];
 	int						meterTopsTime[256];
 
 	dword *					graph;
 
+#endif
+
 	float					volumesDB[1200];		// dB to float volume conversion
 
+#ifndef ID_DREAMCAST_PORT
 	idList<SoundFX*>		fxList;
 
 	ALCdevice				*openalDevice;
@@ -821,6 +854,8 @@ public:
 	LPALCRESETDEVICESOFT	alcResetDeviceSOFT; // needs ALC_SOFT_HRTF extension
 	int						resetRetryCount;
 	unsigned int			lastCheckTime;
+
+#endif
 
 	static idCVar			s_noSound;
 	static idCVar			s_device;
@@ -883,6 +918,32 @@ extern	idSoundSystemLocal	soundSystemLocal;
 
 const int SCACHE_SIZE = MIXBUFFER_SAMPLES*20;	// 1/2 of a second (aroundabout)
 
+#ifdef ID_DREAMCAST_PORT
+
+// One sound of dcsound.bnk (tools/d3dc/d3dc/sounds.py): mono ADPCM and the
+// loudness curve that lights flicker by. Short ones are kept in the memory of
+// the sound chip as long as there is room, long ones are read while they play.
+class idSoundSample {
+public:
+	idSoundSample *			next;						// with the same hash key
+	unsigned int			hash;						// of the name without extension
+	unsigned int			sector;						// in the file, 0: there is no such sound
+	int						objectSize;					// samples
+	unsigned int			data;						// address in sound memory: curve, ADPCM
+	int						lastUse;					// Sys_Milliseconds
+	unsigned short			rate;
+	bool					defaultSound;				// missing
+	volatile bool			loading;
+
+	int						LengthIn44kHzSamples() const;
+	bool					Long( void ) const			{ return objectSize > 65534; }	// for one voice
+	int						CurveBytes( void ) const;	// with the space behind it
+	int						MemoryBytes( void ) const;
+	idStr					Name( void ) const			{ return va( "#%08x", hash ); }
+};
+
+#else
+
 class idSoundSample {
 public:
 							idSoundSample();
@@ -913,6 +974,8 @@ public:
 	bool					FetchFromCache( int offset, const byte **output, int *position, int *size, const bool allowIO );
 };
 
+
+#endif
 
 /*
 ===================================================================================
@@ -947,6 +1010,34 @@ public:
 ===================================================================================
 */
 
+#ifdef ID_DREAMCAST_PORT
+
+class idSoundCache {
+public:
+							idSoundCache( int count );
+
+	// also takes the names of idSoundSample::Name
+	idSoundSample *			FindSound( const idStr &fname, bool loadOnDemandOnly );
+	bool					HasSound( const char *fname );
+	// true if the data is there; reads it otherwise
+	bool					Use( idSoundSample *sample );
+	// one sound that may be needed soon, only into free memory
+	void					LoadAhead( void );
+	void					Print( void ) const;
+
+private:
+	bool					Load( idSoundSample *sample, bool makeRoom );
+	bool					FindEntry( unsigned int hash, unsigned int entry[4] ) const;
+
+	int						numEntries;
+	int						aheadKey;
+	idSoundSample *			aheadNext;
+	idSoundSample *			table[256];
+	idBlockAlloc<idSoundSample, 32>	pool;
+};
+
+#else
+
 class idSoundCache {
 public:
 							idSoundCache();
@@ -968,5 +1059,7 @@ private:
 	bool					insideLevelLoad;
 	idList<idSoundSample*>	listCache;
 };
+
+#endif
 
 #endif /* !__SND_LOCAL_H__ */
