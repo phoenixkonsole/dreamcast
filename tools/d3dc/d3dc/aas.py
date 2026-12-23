@@ -286,8 +286,10 @@ def prune(a: AASFile, keep) -> AASFile:
     def plane(n):
         return pairs.setdefault(n >> 1, len(pairs)) * 2 + (n & 1)
 
-    b.faces = [(plane(f[0]), *f[1:]) for f in out]
-    b.nodes = [(plane(n[0]), *n[1:]) for n in b.nodes]
+    # face 0 and node 0 are unused as well. A plane number that does not exist would move all others.
+    plane(0)
+    b.faces = [(0, 0, 0, 0, 0, 0)] * min(1, len(out)) + [(plane(f[0]), *f[1:]) for f in out[1:]]
+    b.nodes = b.nodes[:1] + [(plane(n[0]), *n[1:]) for n in b.nodes[1:]]
     b.planes = [p for k in pairs for p in a.planes[2 * k:2 * k + 2]]
     return b
 

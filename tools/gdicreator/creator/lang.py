@@ -16,9 +16,9 @@ current = "en"
 
 GERMAN = {
     # window
-    "Doom 3 for Dreamcast": "Doom 3 für Dreamcast",
-    "Makes a disc image from your own game data (full version or demo).":
-        "Erstellt aus deinen eigenen Spieldaten (Vollversion oder Demo) ein Disc-Image.",
+    "Doom 3 and The Dark Mod for Dreamcast": "Doom 3 und The Dark Mod für Dreamcast",
+    "Makes a disc image from your own game data (full version, demo or The Dark Mod).":
+        "Erstellt aus deinen eigenen Spieldaten (Vollversion, Demo oder The Dark Mod) ein Disc-Image.",
     "Game data": "Spieldaten",
     "Output folder": "Zielordner",
     "Choose …": "Auswählen …",
@@ -30,7 +30,11 @@ GERMAN = {
         "Einzelne CD-Tracks: zum Brennen mit cdrecord/wodim",
     "Keep intermediate files (makes the next run faster)":
         "Zwischendateien behalten (nächster Lauf geht schneller)",
-    "Maps (none selected: all)": "Karten (keine Auswahl: alle)",
+    "Maps (none selected: all) or missions": "Karten (keine Auswahl: alle) oder Missionen",
+    "Add mission …": "Mission hinzufügen …",
+    "Missions of The Dark Mod": "Missionen für The Dark Mod",
+    "Missions": "Missionen",
+    "All files": "Alle Dateien",
     "Create image": "Image erstellen",
     "Cancel": "Abbrechen",
     "Ready": "Bereit",
@@ -38,7 +42,7 @@ GERMAN = {
     "Error": "Fehler",
     "Cancelled": "Abgebrochen",
     "Cancelling …": "Wird abgebrochen …",
-    "Folder with the Doom 3 data": "Ordner mit den Doom-3-Daten",
+    "Folder with the game data": "Ordner mit den Spieldaten",
     "Please choose the game data, an output folder and at least one output.":
         "Bitte Spieldaten, Zielordner und mindestens eine Ausgabe wählen.",
     "Only for you: the image contains game data.": "Nur für dich: Das Image enthält Spieldaten.",
@@ -55,8 +59,21 @@ GERMAN = {
     # messages
     "This is the BFG Edition. The original Doom 3 (pak000.pk4 …) or the demo (demo00.pk4) is needed.":
         "Das ist die BFG Edition. Gebraucht wird das ursprüngliche Doom 3 (pak000.pk4 …) oder die Demo (demo00.pk4).",
-    "There is no Doom 3 data in this folder (pak000.pk4 or demo00.pk4).":
-        "In diesem Ordner sind keine Doom-3-Daten (pak000.pk4 oder demo00.pk4).",
+    "There is no game data in this folder (pak000.pk4, demo00.pk4 or tdm_base01.pk4).":
+        "In diesem Ordner sind keine Spieldaten (pak000.pk4, demo00.pk4 oder tdm_base01.pk4).",
+    "There is no mission in the folder fms of The Dark Mod. Please add one.":
+        "Im Ordner fms von The Dark Mod ist keine Mission. Bitte eine hinzufügen.",
+    "Missions need the data of The Dark Mod (tdm_base01.pk4).":
+        "Missionen brauchen die Daten von The Dark Mod (tdm_base01.pk4).",
+    "{} is not a mission of The Dark Mod.": "{} ist keine Mission für The Dark Mod.",
+    "Warning:": "Achtung:",
+    "Warning: the mission {} has an open area that is too large for the memory of the Dreamcast. "
+    "It will probably not start.":
+        "Achtung: Die Mission {} hat ein offenes Gebiet, das zu groß für den Speicher des Dreamcast ist. "
+        "Sie startet wahrscheinlich nicht.",
+    "Warning: {} asks for The Dark Mod {}. The port is based on 2.0, the mission may not work.":
+        "Achtung: {} verlangt The Dark Mod {}. Der Port basiert auf 2.0, die Mission läuft vielleicht nicht.",
+    "There is no map in the mission {}.": "In der Mission {} ist keine Karte.",
     "The game scripts could not be compiled (code {}):": "Die Spielskripte ließen sich nicht übersetzen (Code {}):",
     "The map {} does not fit on a disc.": "Die Karte {} passt nicht auf eine Disc.",
     "None of the chosen maps is in the data.": "Keine der gewählten Karten ist in den Daten.",
@@ -64,12 +81,14 @@ GERMAN = {
         "Bitte einen Zielordner außerhalb der Spieldaten wählen.",
     "{} textures failed, for example {}": "{} Texturen fehlerhaft, zum Beispiel {}",
     # command line
-    "folder with pak000.pk4 or demo00.pk4": "Ordner mit pak000.pk4 oder demo00.pk4",
+    "folder with pak000.pk4, demo00.pk4 or tdm_base01.pk4": "Ordner mit pak000.pk4, demo00.pk4 oder tdm_base01.pk4",
     "output folder": "Zielordner",
     "for emulators and optical drive emulators": "für Emulatoren und Laufwerksersatz",
     "for burning to a CD-R": "zum Brennen auf CD-R",
     "CD tracks for cdrecord/wodim": "CD-Tracks für cdrecord/wodim",
     "only these maps, separated by commas": "nur diese Karten, durch Komma getrennt",
+    "file with a mission of The Dark Mod, can be repeated":
+        "Datei mit einer Mission für The Dark Mod, mehrfach möglich",
     "keep intermediate files": "Zwischendateien behalten",
     "language of the messages": "Sprache der Meldungen",
 }

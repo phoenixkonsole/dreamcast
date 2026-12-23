@@ -36,6 +36,13 @@ class SegmentDirectoryTests(unittest.TestCase):
         names = {d[b"name"]: i for i, d in enumerate(kv)}
         self.assertEqual(mapsegments.cast(kv, names, {1}), {1: {2}})
 
+    def test_what_rules_the_whole_map(self):
+        for name in (b"atdm:location_settings", b"info_location", b"info_locationSeparator",
+                     b"atdm:target_addobjectives", b"atdm:target_setobjective_state"):
+            self.assertTrue(mapsegments.EVERYWHERE.match(name), name)
+        for name in (b"atdm:target_set_frobable", b"info_player_start", b"atdm:ai_guard"):
+            self.assertFalse(mapsegments.EVERYWHERE.match(name), name)
+
     def test_near(self):
         b = np.array([[0, 0, 0, 1, 1, 1], [60, 0, 0, 61, 1, 1], [np.nan] * 6], np.float32)
         door = np.array([10, 0, 0, 12, 1, 1], np.float32)

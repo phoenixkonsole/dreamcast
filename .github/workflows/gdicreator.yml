@@ -3,7 +3,7 @@ name: GDI Creator
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/epic-noether-em14jp", main]
+    branches: ["claude/epic-noether-em14jp", the-dark-mod-dc, main]
     paths: ["tools/gdicreator/**", ".github/workflows/gdicreator.yml"]
 permissions:
   contents: read

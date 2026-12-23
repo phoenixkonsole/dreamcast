@@ -129,3 +129,12 @@ def test_empty():
     assert len(b.areas) == len(b.reach) == len(b.clusters) == 1
     assert len(b.nodes) == 2 and b.nodes[1][1:] == (0, 0)
     assert len(aas.write_dcb(b)) < len(aas.write_dcb(a))
+
+
+def test_garbage_in_the_unused_face():
+    """some compilers leave anything in face 0, the planes of all others moved"""
+    a = aas.parse_aas(SAMPLE)
+    a.faces[0] = (49512, 13023, 0, 0, 15, 719287184)
+    b = aas.prune(a, [True, True, True])
+    assert b.planes == a.planes and b.nodes[1][0] == a.nodes[1][0]
+    assert max(f[0] for f in b.faces) < len(b.planes)

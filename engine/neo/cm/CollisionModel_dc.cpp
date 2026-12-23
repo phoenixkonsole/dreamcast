@@ -451,7 +451,7 @@ void idCollisionModelManagerLocal::DC_FreeModels( const bool *used ) {
 
 void idCollisionModelManagerLocal::DC_LoadSegment( const char *name, unsigned int crc ) {
 	// the world comes first in the file and gets handle 0 again
-	if ( !LoadBinaryCollisionModelFile( name, crc ) || !models[0] || models[0]->name.Icmp( "worldMap" ) != 0 ) {
+	if ( !LoadBinaryCollisionModelFile( name, crc ) || !models[0] ) {
 		common->Error( "couldn't load the collision of %s", name );
 	}
 	mapName = name;
