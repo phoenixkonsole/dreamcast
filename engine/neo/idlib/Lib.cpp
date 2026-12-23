@@ -91,6 +91,30 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 idSys *			idLib::sys			= NULL;
+#ifdef DC_NO_EXCEPTIONS
+idErrorTrap *	idErrorTrap::current	= NULL;
+char			idErrorTrap::text[MAX_STRING_CHARS];
+
+/*
+================
+idErrorTrap::Throw
+================
+*/
+void idErrorTrap::Throw( kind_t k, const char *message ) {
+	idStr::snPrintf( text, sizeof( text ), "%s", message );
+	idErrorTrap *trap = current;
+	while ( trap && trap->kind != kind_idException && trap->kind != k ) {
+		trap = trap->prev;
+	}
+	if ( !trap ) {
+		Sys_Error( "%s", text );
+		abort();
+	}
+	current = trap->prev;
+	longjmp( trap->env, 1 );
+}
+#endif
+
 idCommon *		idLib::common		= NULL;
 idCVarSystem *	idLib::cvarSystem	= NULL;
 idFileSystem *	idLib::fileSystem	= NULL;

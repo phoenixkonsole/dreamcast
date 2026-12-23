@@ -57,6 +57,8 @@ D3_DEFS   := -DD3_IS_BIG_ENDIAN=0 -DID_DREAMCAST_PORT=1 -DIMGUI_DISABLE \
              -DIOAPI_NO_64 -DUSE_FILE32API -DUSE_LIBC_MALLOC=1
 D3_INC    := -I$(ENGINE) -I$(ENGINE)/game -Iinclude
 OPT       ?= -Os
+# saves 0.9 MB, see D3_TRY in idlib/Lib.h
+NO_EXC    := -fno-exceptions -fno-asynchronous-unwind-tables -DDC_NO_EXCEPTIONS
 D3_FLAGS  := $(OPT) -MMD -MP -fno-strict-aliasing -Wno-deprecated-declarations $(D3_INC) $(D3_DEFS)
 CXX_STD   := -std=gnu++11
 # make PROFILE=1 BUILD=../build/prof: samples the program counter, see sys/dc_main.cpp
@@ -87,11 +89,11 @@ $(BUILD)/dc/sys/dc_world.o: D3_FLAGS += $(AREA_OPT)
 
 $(BUILD)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)
-	kos-c++ -c $(D3_FLAGS) $(CXX_STD) $< -o $@
+	kos-c++ -c $(D3_FLAGS) $(NO_EXC) $(CXX_STD) $< -o $@
 
 $(BUILD)/%.o: $(ENGINE)/%.cpp
 	@mkdir -p $(dir $@)
-	kos-c++ -c $(D3_FLAGS) $(CXX_STD) $< -o $@
+	kos-c++ -c $(D3_FLAGS) $(NO_EXC) $(CXX_STD) $< -o $@
 
 $(BUILD)/%.o: $(ENGINE)/%.c
 	@mkdir -p $(dir $@)
@@ -115,11 +117,11 @@ $(ANA_BUILD)/doom3-analysis: $(ANA_OBJ)
 
 $(ANA_BUILD)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)
-	g++ -c $(ANA_FLAGS) $(CXX_STD) $< -o $@
+	g++ -c $(ANA_FLAGS) $(NO_EXC) $(CXX_STD) $< -o $@
 
 $(ANA_BUILD)/%.o: $(ENGINE)/%.cpp
 	@mkdir -p $(dir $@)
-	g++ -c $(ANA_FLAGS) $(CXX_STD) $< -o $@
+	g++ -c $(ANA_FLAGS) $(NO_EXC) $(CXX_STD) $< -o $@
 
 $(ANA_BUILD)/%.o: $(ENGINE)/%.c
 	@mkdir -p $(dir $@)

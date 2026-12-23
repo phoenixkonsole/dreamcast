@@ -105,6 +105,10 @@ private:
 public:
 	static bool					initialized;
 
+#ifdef ID_DREAMCAST_PORT
+								idEvent() : eventdef( NULL ), data( NULL ), time( 0 ), object( NULL ), typeinfo( NULL ) {}
+	static void					DC_MoreEvents( void );
+#endif
 								~idEvent();
 
 	static idEvent				*Alloc( const idEventDef *evdef, int numargs, va_list args );

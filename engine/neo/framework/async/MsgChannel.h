@@ -48,12 +48,20 @@ class idCompressor;
 ===============================================================================
 */
 
+#ifdef ID_DREAMCAST_PORT
+#define	MAX_MESSAGE_SIZE				1024		// single player, nothing is sent (120 KB)
+#else
 #define	MAX_MESSAGE_SIZE				16384		// max length of a message, which may
 													// be fragmented into multiple packets
+#endif
 #define CONNECTIONLESS_MESSAGE_ID		-1			// id for connectionless messages
 #define CONNECTIONLESS_MESSAGE_ID_MASK	0x7FFF		// value to mask away connectionless message id
 
+#ifdef ID_DREAMCAST_PORT
+#define MAX_MSG_QUEUE_SIZE				1024
+#else
 #define MAX_MSG_QUEUE_SIZE				16384		// must be a power of 2
+#endif
 
 
 class idMsgQueue {

@@ -499,7 +499,11 @@ private:
 
 	idList<int>				clientDeclRemap[MAX_CLIENTS][DECL_MAX_TYPES];
 
+#ifdef ID_DREAMCAST_PORT
+	entityState_t *			clientEntityStates[1][1];	// no network games: Game_network.cpp is not used
+#else
 	entityState_t *			clientEntityStates[MAX_CLIENTS][MAX_GENTITIES];
+#endif
 	int						clientPVS[MAX_CLIENTS][ENTITY_PVS_SIZE];
 	snapshot_t *			clientSnapshots[MAX_CLIENTS];
 	idBlockAlloc<entityState_t,256>entityStateAllocator;
@@ -520,7 +524,11 @@ private:
 
 	idStrList				shakeSounds;
 
+#ifdef ID_DREAMCAST_PORT
+	byte					lagometer[ 1 ][ 1 ][ 4 ];
+#else
 	byte					lagometer[ LAGO_IMG_HEIGHT ][ LAGO_IMG_WIDTH ][ 4 ];
+#endif
 
 	void					Clear( void );
 							// returns true if the entity shouldn't be spawned at all in this game type or difficulty level
