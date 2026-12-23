@@ -214,3 +214,14 @@ class SegmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_stage_conditions():
+    from d3dc.materials import parse_materials
+    text = """x { diffusemap a
+      { if ( parm11 > 0 ) blend add map a }
+      { if ( global5 == 1 ) blend add map a }
+      { if parm7 blend add map burn }
+      { if ( parm7 == 0 && parm3 >= 1.0 ) blend add map lamp }
+      { if ( time * 2 < 1.0 ) blend add map blink } }"""
+    assert [str(s.image) for s in parse_materials(text)[0].stages] == ["a", "lamp", "blink"]

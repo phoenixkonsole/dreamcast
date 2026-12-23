@@ -8,6 +8,7 @@ report what had to be simplified.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from .lexer import Token, TokenStream, tokenize
@@ -103,11 +104,40 @@ def normalize_image_name(name: str) -> str:
     return name
 
 
-def _parse_stage(tokens: list[Token]) -> Stage:
+def _condition(ts: TokenStream) -> bool:
+    """`if ( ... )` of a stage for an entity whose parms were never set. What
+    depends on the time, a table or the sound counts as fulfilled."""
+    text, depth = [], 0
+    while not ts.eof():
+        tok = ts.next().lower()
+        depth += (tok == "(") - (tok == ")")
+        if m := re.fullmatch(r"parm(\d+)", tok):
+            text.append("1.0" if int(m[1]) < 4 else "0.0")
+        elif re.fullmatch(r"global\d+", tok):
+            text.append("0.0")
+        elif re.fullmatch(r"[-()+*/%<>=!&|]+", tok):
+            text.append(tok)
+        elif re.fullmatch(r"\d+\.?\d*|\.\d+", tok):
+            text.append(repr(float(tok)))
+        else:
+            text.append("?")
+        if depth == 0:
+            break
+    expr = "".join(text).replace("&&", " and ").replace("||", " or ")
+    try:
+        return bool(eval(expr, {"__builtins__": {}}))   # numbers and operators only
+    except (SyntaxError, ArithmeticError, TypeError):
+        return True
+
+
+def _parse_stage(tokens: list[Token]) -> Stage | None:
+    """None: a stage that is only drawn once the game asks for it"""
     st = Stage()
     ts = TokenStream(tokens)
     while not ts.eof():
         tok = ts.next().lower()
+        if tok == "if" and not _condition(ts):
+            return None
         if tok == "blend":
             a = ts.next().lower()
             if ts.peek() == ",":
@@ -158,7 +188,8 @@ def _parse_material_body(name: str, body: list[Token], source: str) -> Material:
         low = tok.lower()
         if tok == "{":
             ts.i -= 1
-            m.stages.append(_parse_stage(ts.skip_braced()))
+            if stage := _parse_stage(ts.skip_braced()):
+                m.stages.append(stage)
         elif low in ("diffusemap", "bumpmap", "specularmap"):
             m.stages.append(Stage(blend=low, image=parse_image_expr(ts)))
         elif low in GLOBAL_FLAGS:

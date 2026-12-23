@@ -107,6 +107,9 @@ def test_light_falls_off_and_casts_shadows():
     class Lib:
         def get(self, name):
             return None, None
+
+        def ambient(self, name):
+            return name == "ambient"
     light = world.Light({"origin": "0 0 100", "light_radius": "200 200 200", "_color": "1 1 1"}, Lib())
     pts = np.array([(0, 0, 0), (100, 0, 0), (300, 0, 0)], np.float32)
     up = np.tile(np.array([(0, 0, 1)], np.float32), (3, 1))
@@ -116,6 +119,9 @@ def test_light_falls_off_and_casts_shadows():
     tri = np.array([[(-50, -50, 50), (50, -50, 50), (0, 80, 50)]], np.float32)
     casters = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0], tri.min(1), tri.max(1)
     shadow = world.bake(pts, up, [light], casters)
+    light = world.Light({"origin": "0 0 100", "light_radius": "200 200 200", "texture": "ambient"}, Lib())
+    assert np.allclose(world.bake(pts, -up, [light], casters), world.bake(pts, up, [light], None))
+    assert world.bake(pts, -up, [light], casters)[0, 0] > 0.5
     assert abs(shadow[0, 0] - dark) < 1e-5 and abs(shadow[1, 0] - free[1, 0]) < 1e-5
 
 

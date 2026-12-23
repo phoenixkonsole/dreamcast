@@ -1,6 +1,10 @@
 #ifndef DC_WORLD_H
 #define DC_WORLD_H
 
+// Factor of all depth values (1 / distance) of the world. Emulators round
+// them to steps that are too large for small numbers.
+#define DC_WORLD_DEPTH 64.0f
+
 // Before the geometry of static models moves to video memory.
 void DC_WorldInit();
 // A map runs and there is something to draw.
