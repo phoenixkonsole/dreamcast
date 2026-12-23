@@ -13,6 +13,8 @@ Makes a disc image for the Dreamcast from your own data of Doom 3 or
    switch it at the top right, or on the command line with `--lang en` or `de`.
 2. Choose the folder with the game data: `Doom 3/base` of the full version
    (with patch 1.3.1) or `demo` of the demo. The BFG Edition does not work.
+   No game at hand? **Download the free Doom 3 demo …** fetches it for you, see
+   [below](#the-doom-3-demo).
 3. Choose the output folder and formats, then "Create image". The demo takes a
    good three minutes on four cores, the full version much longer.
 
@@ -39,6 +41,24 @@ wodim dev=/dev/sr0 speed=8 -multi -xa Doom3_data.iso
 info", "Run anyway". macOS: System Settings, Privacy & Security, "Open Anyway".
 
 **Sharing:** The images contain data by id Software and are only for yourself.
+
+### The Doom 3 demo
+
+id Software published the demo for free in 2004. The button downloads the unchanged
+installer for Linux (version 1.1.1286, 485 MB) to your computer, checks its SHA-256,
+shows the licence in it and unpacks the data after you have accepted it. It works
+the same on Windows and macOS, nothing in the installer is run. Sources, in this order:
+
+- [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/doom3/linux/), a mirror of id Software's former FTP server
+- [Internet Archive](https://archive.org/details/doom3-linux-1.1.1286-demo.x86)
+
+A download that broke off goes on where it stopped. This project does not contain
+or pass on the demo.
+
+```sh
+python tools/gdicreator/gdicreator.py --get-demo FOLDER
+python tools/gdicreator/gdicreator.py FOLDER OUTPUT --gdi
+```
 
 ### Command line and source code
 
@@ -80,6 +100,8 @@ Läuft unter Windows, macOS und Linux. Spieldaten sind nicht enthalten.
    sich oben rechts umschalten, in der Kommandozeile mit `--lang de` oder `en`.
 2. Ordner mit den Spieldaten wählen: `Doom 3/base` der Vollversion (mit
    Patch 1.3.1) oder `demo` der Demo. Die BFG Edition geht nicht.
+   Kein Spiel zur Hand? **Kostenlose Doom-3-Demo herunterladen …** holt sie,
+   siehe [unten](#die-doom-3-demo).
 3. Zielordner und Ausgabe wählen, „Image erstellen“. Die Demo braucht auf vier
    Kernen gut drei Minuten, die Vollversion deutlich länger.
 
@@ -108,6 +130,25 @@ Datenschutz & Sicherheit, „Dennoch öffnen“.
 
 **Weitergabe:** Die Images enthalten Daten von id Software und sind nur für
 dich selbst.
+
+### Die Doom-3-Demo
+
+id Software hat die Demo 2004 kostenlos veröffentlicht. Der Knopf lädt das unveränderte
+Installationsprogramm für Linux (Version 1.1.1286, 485 MB) auf deinen Rechner, prüft die
+SHA-256-Summe, zeigt die enthaltene Lizenz und packt die Daten aus, sobald du sie
+angenommen hast. Das geht genauso unter Windows und macOS, ausgeführt wird daraus nichts.
+Quellen, in dieser Reihenfolge:
+
+- [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/doom3/linux/), ein Spiegel des früheren FTP-Servers von id Software
+- [Internet Archive](https://archive.org/details/doom3-linux-1.1.1286-demo.x86)
+
+Ein abgebrochener Download geht an derselben Stelle weiter. Dieses Projekt enthält die
+Demo nicht und gibt sie nicht weiter.
+
+```sh
+python tools/gdicreator/gdicreator.py --get-demo ORDNER
+python tools/gdicreator/gdicreator.py ORDNER ZIEL --gdi
+```
 
 ### Kommandozeile und Quelltext
 

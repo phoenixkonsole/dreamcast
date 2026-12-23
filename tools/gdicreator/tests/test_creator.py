@@ -126,7 +126,7 @@ def test_every_text_is_translated():
     from creator import lang
     folder = os.path.dirname(os.path.abspath(lang.__file__))
     used = set()
-    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py", "demo.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
@@ -170,19 +170,23 @@ def test_the_dark_mod_missions(tmp_path):
     assert found == str(game) and build.is_tdm(found)
     assert build.list_maps(found) == ["fms/training_mission", "fms/saintlucia"]
     # missions that the player adds
-    def mission(name, maps, info=""):
+    def mission(name, maps, info="", first=("startingmap.txt", "second\r\n"), without_cm=()):
         with zipfile.ZipFile(tmp_path / name, "w") as z:
             z.writestr("darkmod.txt", info)
-            z.writestr("startingmap.txt", "second\r\n")
+            z.writestr(*first)
             for m in maps:
-                z.writestr(f"maps/{m}.proc", "")
-                z.writestr(f"maps/{m}.map", "")
+                for kind in ("proc", "map", *(() if m in without_cm else ("cm",))):
+                    z.writestr(f"maps/{m}.{kind}", "")
         return str(tmp_path / name)
     new = mission("My Heist_0123456789abcdef.pk4", ["first", "second"], "Required TDM Version: v2.05")
     assert build.mission_name(new) == "my_heist" and build.check_mission(new) == "v2.05"
     assert build.check_mission(mission("old.pk4", ["a"], "Required TDM Version: 2.00")) == ""
     assert build._mission_maps([new]) == ["maps/second", "maps/first"]
     assert build.list_maps(found, [new]) == ["fms/training_mission", "fms/saintlucia", "fms/my_heist"]
+    # newer missions name their maps in another file; a map without collision can't be played
+    newer = mission("newer.pk4", ["one", "two", "zero"], first=("tdm_mapsequence.txt", "// x\nMission 1: two\nMission 2: one"))
+    assert build._mission_maps([newer]) == ["maps/two", "maps/one", "maps/zero"]
+    assert build._mission_maps([mission("half.pk4", ["second", "third"], without_cm=["second"])]) == ["maps/third"]
     (tmp_path / "text.pk4").write_text("no archive")
     for bad in (mission("nomap.pk4", []), str(tmp_path / "text.pk4")):
         with pytest.raises(build.DataError):
@@ -194,3 +198,106 @@ def test_the_dark_mod_missions(tmp_path):
     assert (vfs.read("a.txt"), vfs.read("b.txt"), vfs.flavour) == (b"mission", b"game", "tdm")
     assert not vfs.exists(PAKS)
     vfs.close()
+
+
+@pytest.fixture
+def demo_server(tmp_path, monkeypatch):
+    """a small installer like that of the demo, on servers that behave differently"""
+    import hashlib
+    import http.server
+    import io
+    import tarfile
+    import threading
+    from creator import demo
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+        for name, content in (("License.txt", b"Terms \xa9\r\n"), ("../evil", b"x"), ("demo/demo00.pk4", os.urandom(300000)),
+                              ("setup.sh", b"exit 1")):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    script = b"#!/bin/sh\nexit 1\n"
+    whole = script + packed.getvalue()
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            start = int((self.headers["Range"] or "bytes=0-")[6:-1])
+            asked.append((self.path, start))
+            if self.path == "/gone":
+                return self.send_error(503)
+            body = whole[start:]
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write({"/short": body[:1000], "/wrong": bytes(len(body))}.get(self.path, body))
+
+        def log_message(self, *args):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setattr(demo, "SIZE", len(whole))
+    monkeypatch.setattr(demo, "ARCHIVE", len(script))
+    monkeypatch.setattr(demo, "SHA256", hashlib.sha256(whole).hexdigest())
+    monkeypatch.setattr(demo, "BLOCK", 512)
+
+    def sources(*names):
+        monkeypatch.setattr(demo, "SOURCES", [f"http://127.0.0.1:{server.server_port}/{n}" for n in names])
+    yield demo, sources, asked
+    server.shutdown()
+
+
+def test_demo_goes_on_at_the_next_server(tmp_path, demo_server):
+    demo, sources, asked = demo_server
+    sources("gone", "short", "good")
+    seen = []
+    data = demo.fetch(str(tmp_path / "d"), lambda text: seen.append(text) or True, line=lambda s: None)
+    assert asked == [("/gone", 0), ("/short", 0), ("/good", 1000)]
+    assert seen == ["Terms ©\n"]
+    assert sorted(os.listdir(data)) == ["License.txt", "demo00.pk4"] and os.listdir(tmp_path / "d") == ["demo"]
+    assert build.find_game(str(tmp_path / "d")) == data and os.listdir(tmp_path) == ["d"]
+    assert demo.fetch(str(tmp_path / "d"), None) == data and len(asked) == 3       # there already
+
+
+def test_demo_with_wrong_content_is_refused(tmp_path, demo_server):
+    demo, sources, _ = demo_server
+    sources("wrong")
+    with pytest.raises(build.DataError):
+        demo.fetch(str(tmp_path), lambda text: True, line=lambda s: None)
+    assert os.listdir(tmp_path / "demo") == [] and os.listdir(tmp_path) == ["demo"]
+
+
+def test_demo_needs_the_licence_and_can_be_cancelled(tmp_path, demo_server):
+    demo, sources, asked = demo_server
+    sources("good")
+    with pytest.raises(build.Cancelled):
+        demo.fetch(str(tmp_path), lambda text: True, line=lambda s: None, cancelled=lambda: len(asked) > 0)
+    with pytest.raises(build.Cancelled):
+        demo.fetch(str(tmp_path), lambda text: False, line=lambda s: None)
+    assert os.listdir(tmp_path / "demo") == []
+
+
+def test_script_functions_that_do_not_compile_are_left_out(tmp_path, monkeypatch):
+    from creator import lang
+    from d3dc import wasmtool
+    runs = []
+
+    def run(program, args, folders, env):
+        runs.append(env["DC_LEAVE_OUT"])
+        for bad in ("one", "two::init"):
+            if bad not in env["DC_LEAVE_OUT"].split(","):
+                return 1, f'DC_LEAVE_OUT {bad}: Unknown value "newer"\nError'
+        with open(os.path.join(folders["/out"], "scripts.dcbin"), "wb") as f:
+            f.write(b"compiled")
+        return 0, ""
+    monkeypatch.setattr(wasmtool, "run", run)
+    lang.use("en")
+    said = []
+    build._compile_scripts(str(tmp_path), "base", str(tmp_path / "o"), said.append, True)
+    assert runs == ["", "one", "one,two::init"]
+    assert said[0] == 'Warning: The script function one is left out: Unknown value "newer"' and len(said) == 2
+    assert (tmp_path / "o/script/tdm_main.script.dcbin").read_bytes() == b"compiled"
+    monkeypatch.setattr(wasmtool, "run", lambda *a: (1, "Error: something else"))
+    with pytest.raises(build.DataError):
+        build._compile_scripts(str(tmp_path), "base", str(tmp_path / "o"), said.append, True)

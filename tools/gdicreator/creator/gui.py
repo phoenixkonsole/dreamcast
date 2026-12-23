@@ -9,7 +9,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, build, lang
+from . import COPYRIGHT, VERSION, build, demo, lang
 from .lang import tr
 
 
@@ -44,8 +44,10 @@ class App(tk.Tk):
             self.label(ttk.Label(f), text).grid(row=row, sticky="w", pady=3)
             ttk.Entry(f, textvariable=var).grid(row=row, column=1, sticky="ew", padx=6)
             self.label(ttk.Button(f, command=pick), "Choose …").grid(row=row, column=2, sticky="e")
+        self.fetch = self.label(ttk.Button(f, command=self.start_demo), "Download the free Doom 3 demo …")
+        self.fetch.grid(row=4, column=1, columnspan=2, sticky="w", padx=6)
         box = self.label(ttk.LabelFrame(f, padding=8), "Output")
-        box.grid(row=4, columnspan=3, sticky="ew", pady=8)
+        box.grid(row=5, columnspan=3, sticky="ew", pady=8)
         for key, text in (("gdi", "GDI: for emulators and optical drive emulators (GDEMU, MODE)"),
                           ("cdi", "CDI: for burning to a CD-R (80 minutes)"),
                           ("tracks", "Separate CD tracks: for burning with cdrecord/wodim")):
@@ -53,22 +55,22 @@ class App(tk.Tk):
         self.label(ttk.Checkbutton(box, variable=self.keep),
                    "Keep intermediate files (makes the next run faster)").pack(anchor="w", pady=(6, 0))
         box = self.label(ttk.LabelFrame(f, padding=8), "Maps (none selected: all) or missions")
-        box.grid(row=5, columnspan=3, sticky="nsew")
+        box.grid(row=6, columnspan=3, sticky="nsew")
         self.add = self.label(ttk.Button(box, command=self.pick_missions, state="disabled"), "Add mission …")
         self.add.pack(side="bottom", anchor="w", pady=(6, 0))
         self.list = tk.Listbox(box, selectmode="extended", height=6, exportselection=False)
         self.list.pack(fill="both", expand=True)
-        f.rowconfigure(5, weight=1)
+        f.rowconfigure(6, weight=1)
         self.bar = ttk.Progressbar(f, maximum=1)
-        self.bar.grid(row=6, columnspan=3, sticky="ew", pady=(10, 2))
+        self.bar.grid(row=7, columnspan=3, sticky="ew", pady=(10, 2))
         self.status = self.label(ttk.Label(f), "Ready")
-        self.status.grid(row=7, columnspan=3, sticky="w")
+        self.status.grid(row=8, columnspan=3, sticky="w")
         self.log = tk.Text(f, height=7, state="disabled", wrap="word")
-        self.log.grid(row=8, columnspan=3, sticky="nsew", pady=6)
-        f.rowconfigure(8, weight=1)
-        ttk.Label(f, text=f"{COPYRIGHT}   ·   Version {VERSION}   ·   GPL v3").grid(row=9, columnspan=2, sticky="w")
+        self.log.grid(row=9, columnspan=3, sticky="nsew", pady=6)
+        f.rowconfigure(9, weight=1)
+        ttk.Label(f, text=f"{COPYRIGHT}   ·   Version {VERSION}   ·   GPL v3").grid(row=10, columnspan=2, sticky="w")
         self.button = self.label(ttk.Button(f, command=self.start), "Create image")
-        self.button.grid(row=9, column=2, sticky="e")
+        self.button.grid(row=10, column=2, sticky="e")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(100, self.poll)
 
@@ -148,10 +150,56 @@ class App(tk.Tk):
         args = (self.source.get(), self.target.get(), formats,
                 [self.maps[i] for i in self.list.curselection()] or None, self.keep.get(),
                 self.missions if str(self.add["state"]) == "normal" else [])
+        self.begin(self.work, *args)
+
+    def begin(self, work, *args):
         self.stop.clear()
         self.running = True
+        self.fetch["state"] = "disabled"
         self.label(self.button, "Cancel")
-        threading.Thread(target=self.work, args=args, daemon=True).start()
+        threading.Thread(target=self.guarded, args=(work, *args), daemon=True).start()
+
+    def start_demo(self):
+        path = filedialog.askdirectory(title=tr("Folder for the demo (1 GB of free space needed)"))
+        if path:
+            self.begin(self.work_demo, os.path.join(path, "Doom3Demo"))
+
+    def work_demo(self, folder):
+        put = self.messages.put
+
+        def accept(text):
+            answer: queue.Queue = queue.Queue()
+            put(("licence", text, answer))
+            while not self.stop.is_set():
+                try:
+                    return answer.get(timeout=.2)
+                except queue.Empty:
+                    pass
+            return False
+        put(("demo", demo.fetch(folder, accept, lambda p, t: put(("progress", p, t)), lambda t: put(("line", t)),
+                                self.stop.is_set)))
+
+    def ask_licence(self, text, answer):
+        top = tk.Toplevel(self)
+        top.title(tr("Licence of the demo"))
+        top.transient(self)
+
+        def close(yes):
+            answer.put(yes)
+            top.destroy()
+        row = ttk.Frame(top, padding=8)
+        row.pack(side="bottom", fill="x")
+        ttk.Button(row, text=tr("Decline"), command=lambda: close(False)).pack(side="right")
+        ttk.Button(row, text=tr("Accept"), command=lambda: close(True)).pack(side="right", padx=6)
+        bar = ttk.Scrollbar(top)
+        bar.pack(side="right", fill="y")
+        box = tk.Text(top, wrap="word", width=90, height=28, yscrollcommand=bar.set)
+        box.insert("end", text)
+        box["state"] = "disabled"
+        box.pack(fill="both", expand=True)
+        bar["command"] = box.yview
+        top.protocol("WM_DELETE_WINDOW", lambda: close(False))
+        return top
 
     def work(self, *args):
         *args, missions = args
@@ -162,10 +210,14 @@ class App(tk.Tk):
             put(("line", text))
             if text.startswith(tr("Warning:")):
                 warnings.append(text)
+        made = build.build(*args, progress=lambda p, t: put(("progress", p, t)), line=line,
+                           cancelled=self.stop.is_set, missions=missions)
+        put(("done", tr("Done") + ":\n" + "\n".join(made + warnings)))
+
+    def guarded(self, work, *args):
+        put = self.messages.put
         try:
-            made = build.build(*args, progress=lambda p, t: put(("progress", p, t)), line=line,
-                               cancelled=self.stop.is_set, missions=missions)
-            put(("done", tr("Done") + ":\n" + "\n".join(made + warnings)))
+            work(*args)
         except build.Cancelled:
             put(("cancelled",))
         except (build.DataError, OSError) as e:
@@ -180,6 +232,9 @@ class App(tk.Tk):
             if kind == "progress":
                 self.bar["value"], self.status["text"] = rest[0], f"{rest[1]} ({rest[0]:.0%})"
                 continue
+            if kind == "licence":
+                self.licence = self.ask_licence(*rest)
+                continue
             if kind != "cancelled":
                 self.log["state"] = "normal"
                 self.log.insert("end", rest[0] + "\n")
@@ -187,11 +242,14 @@ class App(tk.Tk):
                 self.log["state"] = "disabled"
             if kind != "line":
                 self.running = False
+                self.fetch["state"] = "normal"
                 self.label(self.button, "Create image")
-                self.label(self.status, {"done": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
+                self.label(self.status, {"done": "Done", "demo": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
                 if kind == "done":
                     messagebox.showinfo("Doom 3 Dreamcast",
                                         rest[0] + "\n\n" + tr("Only for you: the image contains game data."))
+                elif kind == "demo":
+                    self.load(rest[0])
                 elif kind == "error":
                     messagebox.showerror("Doom 3 Dreamcast", rest[0])
         self.after(100, self.poll)

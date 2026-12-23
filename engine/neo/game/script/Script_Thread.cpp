@@ -729,13 +729,25 @@ void idThread::CallFunction( idEntity *self, const function_t *func, bool clearS
 /*
 ================
 idThread::DC_EntityGone
+
+The entity leaves with its map segment. What runs in its script object ends:
+the object starts again when the entity comes back, and the number of an
+entity without a name goes to another one.
 ================
 */
 void idThread::DC_EntityGone( int entityNum ) {
 	for ( int i = 0; i < threadList.Num(); i++ ) {
-		if ( threadList[i]->waitingFor == entityNum ) {
-			threadList[i]->waitingFor = ENTITYNUM_NONE;
-			threadList[i]->DelayedStart( 0 );
+		idThread *thread = threadList[i];
+		if ( !thread->manualControl && !thread->interpreter.threadDying && thread->interpreter.DC_Object() == entityNum + 1 ) {
+			thread->End();
+			if ( thread->interpreter.terminateOnExit ) {
+				thread->PostEventMS( &EV_Remove, 0 );
+			}
+			continue;
+		}
+		if ( thread->waitingFor == entityNum ) {
+			thread->waitingFor = ENTITYNUM_NONE;
+			thread->DelayedStart( 0 );
 		}
 	}
 }
