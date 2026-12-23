@@ -28,7 +28,7 @@ FORMATS = ("gdi", "cdi", "tracks")
 STORY = """mars_city1 mc_underground mars_city2 admin alphalabs1 alphalabs2 alphalabs3 alphalabs4 enpro commoutside
 commoutside_lq comm1 recycling1 recycling2 monorail delta1 delta2a delta2b delta3 delta4 hell1 delta5 cpu cpuboss
 site3 caverns1 caverns2 hellhole""".split()
-# replaced by converted files, or (sound, video) not played by the port yet
+# replaced by converted files, or (video) not played by the port yet
 UNUSED = (".tga", ".dds", ".jpg", ".png", ".roq", ".ogg", ".wav", ".proc")
 MENU_IMAGES = {"guis/assets/mainmenu/stars.tga": (256, 256), "guis/assets/mainmenu/marshighlight.tga": (256, 256),
                "guis/assets/mainmenu/doom3.tga": (256, 128), "models/wipes/hst_mars.tga": (1024, 512)}
@@ -195,6 +195,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
     overlay = os.path.join(disc, folder)
     os.makedirs(overlay)
     os.environ["PVRTEX_WASM"] = os.path.join(RESOURCES, "pvrtex.wasm")
+    os.environ["ADPCM_WASM"] = os.path.join(RESOURCES, "adpcm.wasm")
     with open(os.path.join(RESOURCES, "1ST_READ.BIN"), "rb") as f:
         boot = f.read()
     with open(os.path.join(RESOURCES, "IP.BIN"), "rb") as f:
@@ -209,10 +210,11 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
         return report
 
     with contextlib.redirect_stdout(_Log(line, cancelled)):
-        report = step(0, .45, tr("Converting textures"))
+        report = step(0, .42, tr("Converting textures"))
         man = pipeline.convert_textures(vfs, textures, pvr.TexturePolicy(), log=lambda *_: None, progress=report)
         if man["failed"]:
             line(tr("{} textures failed, for example {}", len(man["failed"]), next(iter(man["failed"].items()))))
+        convert.cmd_sounds(argparse.Namespace(gamedir=game, overlay=overlay), step(.42, .45, tr("Converting sounds")))
         step(.45, .55, tr("Converting maps, models and animations"))
         args = argparse.Namespace(gamedir=game, overlay=overlay, textures=textures, map=None, maps=maps, segment_mb=2.0)
         convert.cmd_engine(args)

@@ -7,6 +7,9 @@ struct MenuItem {
 };
 bool DC_ReadLayout(MenuItem *items, int count);
 bool DC_ReadTexture(const char *path, unsigned w, unsigned h, void *target);
+// engine/neo/framework/Session_menu.cpp
+void DC_SetPaused(bool pause);
+void DC_MenuSound(const char *name, int channel);
 void DC_SetSkill(int skill);
 // first map with converted geometry, false: none on the disc
 bool DC_StartGame();

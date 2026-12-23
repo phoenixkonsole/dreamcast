@@ -26,6 +26,8 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#ifndef ID_DREAMCAST_PORT		// see snd_dc.cpp
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 
@@ -652,3 +654,5 @@ bool idSoundSample::FetchFromCache( int offset, const byte **output, int *positi
 	}
 	return true;
 }
+
+#endif

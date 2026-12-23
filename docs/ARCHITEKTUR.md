@@ -244,7 +244,7 @@ Ziel: **30 fps** bei 640×480, Spiellogik mit 30 Hz statt 60 Hz.
 | Materialien (.mtr) | Binäres Materialformat, nur nutzbare Stufen | Parser **umgesetzt** |
 | .proc / .cm / .aas | Segmentierte Weltgeometrie, Lightmaps, quantisierte Kollision/AAS | offen |
 | MD5mesh/anim, LWO, ASE | Dezimierte Meshes, 2 Bone-Einflüsse, 15 Hz Animationen | offen |
-| OGG/WAV | AICA-ADPCM 22 kHz; Sprache/Musik als Stream | offen |
+| OGG/WAV | AICA-ADPCM bis 22 kHz in `dcsound.bnk`; Klänge über 3 s als Stream | `d3dc/sounds.py` |
 | .script | Vorkompilierter Bytecode (Host-Build des Engine-Compilers) | offen |
 | Decls (.def, .sndshd, .skin, .prt, .af, .pda) | Binär, vorgeparst | offen |
 | RoQ-Videos | Stark verkleinert oder Standbilder | offen |
@@ -257,7 +257,7 @@ Ziel: **30 fps** bei 640×480, Spiellogik mit 30 Hz statt 60 Hz.
 - **Renderer:** Das OpenGL-Backend fällt komplett weg. Das Frontend
   (Portal-Culling, Entity-/Licht-Verwaltung) bleibt und füttert ein neues
   PVR-Backend.
-- **Sound:** Eigenes AICA-Backend statt OpenAL, mit Lautstärke- und
+- **Sound:** Eigenes AICA-Backend (`engine/neo/sound/snd_dc.cpp`, `dc/sys/dc_sound.cpp`) statt OpenAL, mit Lautstärke- und
   Panning-Positionierung, ohne EAX.
 - **Speicher:** Feste Pools, kein Heap-Wildwuchs, keine Laufzeit-Parser.
 - **Gleitkomma:** `-m4-single-only` (Double wird zu Float). Zeitzähler werden

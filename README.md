@@ -192,6 +192,7 @@ Engine-Kartendateien des Konverters über die pk4:
 
 ```sh
 python3 tools/d3dc/convert.py engine /pfad/zu/demo out/engine
+python3 tools/d3dc/convert.py sounds /pfad/zu/demo out/engine    # ohne dcsound.bnk bleibt es still
 python3 tools/d3dc/convert.py scripts /pfad/zu/demo out/engine   # braucht make -C dc analysis
 python3 tools/d3dc/convert.py textures /pfad/zu/demo out/textures
 python3 tools/d3dc/convert.py render  /pfad/zu/demo out/textures out/engine

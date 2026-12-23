@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "sound/snd_local.h"
+#include "sound/snd_dc.h"
 
 /*
 ==================
@@ -49,6 +50,7 @@ void idSoundWorldLocal::Init( idRenderWorld *renderWorld ) {
 	listenerArea = 0;
 	listenerAreaName = "Undefined";
 
+#ifndef ID_DREAMCAST_PORT
 	if (idSoundSystemLocal::useEFXReverb) {
 		if (!soundSystemLocal.alIsAuxiliaryEffectSlot(listenerSlot)) {
 			alGetError();
@@ -98,6 +100,7 @@ void idSoundWorldLocal::Init( idRenderWorld *renderWorld ) {
 			soundSystemLocal.alAuxiliaryEffectSlotf(listenerSlot, AL_EFFECTSLOT_GAIN, listenerSlotReverbGain);
 		}
 	}
+#endif
 
 	gameMsec = 0;
 	game44kHz = 0;
@@ -130,10 +133,13 @@ idSoundWorldLocal::idSoundWorldLocal
 ===============
 */
 idSoundWorldLocal::idSoundWorldLocal() {
+#ifndef ID_DREAMCAST_PORT
 	listenerEffect                = 0;
 	listenerSlot                  = 0;
 	listenerAreFiltersInitialized = false;
 	listenerSlotReverbGain = 1.0f;
+#endif
+
 }
 
 /*
@@ -170,6 +176,7 @@ void idSoundWorldLocal::Shutdown() {
 		}
 	}
 
+#ifndef ID_DREAMCAST_PORT
 	if (idSoundSystemLocal::useEFXReverb) {
 		if (soundSystemLocal.alIsAuxiliaryEffectSlot(listenerSlot)) {
 			soundSystemLocal.alAuxiliaryEffectSloti(listenerSlot, AL_EFFECTSLOT_EFFECT, AL_EFFECTSLOT_NULL);
@@ -188,6 +195,7 @@ void idSoundWorldLocal::Shutdown() {
 		}
 		listenerSlotReverbGain = 1.0f;
 	}
+#endif
 
 	localSound = NULL;
 }
@@ -498,6 +506,7 @@ void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *final
 	int i, j;
 	idSoundEmitterLocal *sound;
 
+#ifndef ID_DREAMCAST_PORT
 	// if noclip flying outside the world, leave silence
 	if ( listenerArea == -1 ) {
 		alListenerf( AL_GAIN, 0.0f );
@@ -553,6 +562,12 @@ void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *final
 			soundSystemLocal.alAuxiliaryEffectSloti(listenerSlot, AL_EFFECTSLOT_EFFECT, effect);
 		}
 	}
+#else
+	// outside the world: silence
+	if ( listenerArea == -1 ) {
+		return;
+	}
+#endif
 
 	// debugging option to mute all but a single soundEmitter
 	if ( idSoundSystemLocal::s_singleEmitter.GetInteger() > 0 && idSoundSystemLocal::s_singleEmitter.GetInteger() < emitters.Num() ) {
@@ -599,14 +614,22 @@ void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *final
 		}
 	}
 
+#ifndef ID_DREAMCAST_PORT
 	// TODO port to OpenAL
 	if ( false && enviroSuitActive ) {
 		soundSystemLocal.DoEnviroSuit( finalMixBuffer, MIXBUFFER_SAMPLES, numSpeakers );
 	}
+#endif
+
 }
 
 //==============================================================================
 
+#ifdef ID_DREAMCAST_PORT
+void idSoundWorldLocal::AVIOpen( const char *path, const char *name ) {}
+void idSoundWorldLocal::AVIUpdate() {}
+void idSoundWorldLocal::AVIClose( void ) {}
+#else
 /*
 ===================
 idSoundWorldLocal::AVIOpen
@@ -776,6 +799,7 @@ void idSoundWorldLocal::AVIClose( void ) {
 
 	soundSystemLocal.SetMute( false );
 }
+#endif
 
 //==============================================================================
 
@@ -1095,7 +1119,7 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 					char	text[1024];
 					float	min = chan->parms.minDistance;
 					float	max = chan->parms.maxDistance;
-					const char	*defaulted = chan->leadinSample->defaultSound ? "(DEFAULTED)" : "";
+					const char	*defaulted = chan->leadinSample && chan->leadinSample->defaultSound ? "(DEFAULTED)" : "";
 					sprintf( text, "%s (%i/%i %i/%i)%s", chan->soundShader->GetName(), (int)def->distance,
 						(int)def->realDistance, (int)min, (int)max, defaulted );
 					rw->DrawText( text, textPos, 0.1f, idVec4(1,0,0,1), listenerAxis );
@@ -1220,8 +1244,12 @@ void idSoundWorldLocal::WriteToSaveGame( idFile *savefile ) {
 				name = chan->soundShader->GetName();
 				savefile->WriteString( name );
 
+#ifdef ID_DREAMCAST_PORT
+				savefile->WriteString( chan->leadinSample->Name() );
+#else
 				name = chan->leadinSample->name;
 				savefile->WriteString( name );
+#endif
 			}
 		}
 
@@ -1270,7 +1298,11 @@ void idSoundWorldLocal::WriteToSaveGameSoundChannel( idFile *saveGame, idSoundCh
 	saveGame->WriteFloat(ch->diversity );
 	saveGame->WriteFloat(ch->lastVolume );
 	for (int m = 0; m < 6; m++)
+#ifdef ID_DREAMCAST_PORT
+		saveGame->WriteFloat( 0.0f );
+#else
 		saveGame->WriteFloat( ch->lastV[m] );
+#endif
 	saveGame->WriteInt( ch->channelFade.fadeStart44kHz );
 	saveGame->WriteInt( ch->channelFade.fadeEnd44kHz );
 	saveGame->WriteFloat( ch->channelFade.fadeStartVolume );
@@ -1361,10 +1393,12 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 
 			idSoundChannel *chan = &def->channels[channel];
 
+#ifndef ID_DREAMCAST_PORT
 			if ( !chan->decoder ) {
 				// The pointer in the save file is not valid, so we grab a new one
 				chan->decoder = idSampleDecoder::Alloc();
 			}
+#endif
 
 			savefile->ReadString( soundShader );
 			chan->soundShader = declManager->FindSound( soundShader );
@@ -1382,12 +1416,14 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 
 			// make sure we start up the hardware voice if needed
 			chan->triggered = chan->triggerState;
+#ifndef ID_DREAMCAST_PORT
 			chan->openalStreamingOffset = currentSoundTime - chan->trigger44kHzTime;
 			// DG: round up openalStreamingOffset to multiple of 8, so it still has an even number
 			//  if we calculate "how many 11kHz stereo samples do we need to decode" and don't
 			//  run into a "I need one more sample apparently, so decode 0 stereo samples"
 			//  situation that could cause an endless loop.. (44kHz/11kHz = 4; *2 for stereo => 8)
 			chan->openalStreamingOffset = (chan->openalStreamingOffset+7) & ~7;
+#endif
 
 			// adjust the hardware fade time
 			if ( chan->channelFade.fadeStart44kHz != 0 ) {
@@ -1446,11 +1482,20 @@ void idSoundWorldLocal::ReadFromSaveGameSoundChannel( idFile *saveGame, idSoundC
 	saveGame->ReadInt( i );
 	ch->soundShader = NULL;
 	saveGame->ReadInt( i );
+#ifndef ID_DREAMCAST_PORT
 	ch->decoder = NULL;
+#endif
 	saveGame->ReadFloat(ch->diversity );
 	saveGame->ReadFloat(ch->lastVolume );
 	for (int m = 0; m < 6; m++)
+#ifdef ID_DREAMCAST_PORT
+	{
+		float unused;
+		saveGame->ReadFloat( unused );
+	}
+#else
 		saveGame->ReadFloat( ch->lastV[m] );
+#endif
 	saveGame->ReadInt( ch->channelFade.fadeStart44kHz );
 	saveGame->ReadInt( ch->channelFade.fadeEnd44kHz );
 	saveGame->ReadFloat( ch->channelFade.fadeStartVolume );
@@ -1708,10 +1753,12 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 		maxd *= slowmoSpeed;
 	}
 
+#ifndef ID_DREAMCAST_PORT
 	// stereo samples are always omni
 	if ( sample->objectInfo.nChannels == 2 ) {
 		omni = true;
 	}
+#endif
 
 	// if the sound is playing from the current listener, it will not be spatialized at all
 	if ( sound->listenerId == listenerPrivateId ) {
@@ -1809,7 +1856,11 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			volume = 1.0f;
 		}
 
+#ifdef ID_DREAMCAST_PORT
+		volume *= 0.5f;		// the AICA clips, but does not turn everything down
+#else
 		volume *= 0.333f; // (0.333 worked fine, 0.5 didn't)
+#endif
 	}
 
 	// global volume scale - DG: now done after clamping to 1.0, so reducing the
@@ -1819,6 +1870,23 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 	//
 	// do we have anything to add?
 	//
+#ifdef ID_DREAMCAST_PORT
+	chan->lastVolume = volume;
+	if ( volume >= 1.0f / 256 ) {
+		float ears[6] = { 1, 1 };
+		if ( !global && !omni ) {
+			CalcEars( 2, spatializedOriginInMeters, listenerPos, listenerAxis, ears, spatialize );
+		}
+		// 0 means every speaker
+		if ( mask && !( mask & ( 1 << SPEAKER_LEFT ) ) ) {
+			ears[0] = 0;
+		}
+		if ( mask && !( mask & ( 1 << SPEAKER_RIGHT ) ) ) {
+			ears[1] = 0;
+		}
+		DC_AddVoice( chan, volume, ears, slowmoActive && !chan->disallowSlow ? slowmoSpeed : 1.0f );
+	}
+#else
 	if ( volume < SND_EPSILON && chan->lastVolume < SND_EPSILON ) {
 		return;
 	}
@@ -2036,6 +2104,7 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 #endif // 1/0
 
 	soundSystemLocal.soundStats.activeSounds++;
+#endif
 
 }
 
@@ -2154,6 +2223,19 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 
 			int offset = (localTime - localTriggerTimes);	// offset in samples
 			int size = sample->LengthIn44kHzSamples();
+#ifdef ID_DREAMCAST_PORT
+			// half of the distance between the highest and the lowest sample
+			float level = 0.0f;
+			if ( looping && size ) {
+				offset %= size;
+			}
+			if ( offset >= 0 && offset < size ) {
+				level = DC_Loudness( sample, offset ) * 128.0f;
+			}
+			for ( j = 0 ; j < (AMPLITUDE_SAMPLES); j++ ) {
+				sourceBuffer[j] = j & 1 ? level : -level;
+			}
+#else
 			short *amplitudeData = (short *)( sample->amplitudeData );
 			if ( amplitudeData ) {
 				// when the amplitudeData is present use that fill a dummy sourceBuffer
@@ -2168,6 +2250,7 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 				// get actual sample data
 				chan->GatherChannelSamples( offset, AMPLITUDE_SAMPLES, sourceBuffer );
 			}
+#endif
 		}
 		activeChannelCount++;
 		if ( activeChannelCount == 1 ) {

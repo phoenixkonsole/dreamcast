@@ -14,7 +14,7 @@ binaries = [(os.path.join(r, f), os.path.join("wasmtime", os.path.relpath(r, roo
 assert binaries, "no wasmtime library"
 datas = []
 datas += [(os.path.join(here, "resources", f), "resources")
-          for f in ("1ST_READ.BIN", "IP.BIN", "pvrtex.wasm", "doomscript.wasm")]
+          for f in ("1ST_READ.BIN", "IP.BIN", "pvrtex.wasm", "doomscript.wasm", "adpcm.wasm")]
 hidden += ["convert", "creator.selftest", "creator.gui"]
 hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
 a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc], datas=datas, binaries=binaries,

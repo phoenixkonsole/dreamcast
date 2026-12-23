@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "sound/snd_local.h"
+#include "sound/snd_dc.h"
 
 /*
 ===================
@@ -144,6 +145,7 @@ void TestPermutations( void ) {
 
 //=====================================================================================
 
+#ifndef ID_DREAMCAST_PORT		// see snd_dc.cpp
 /*
 ===================
 idSoundChannel::idSoundChannel
@@ -333,7 +335,7 @@ void idSoundChannel::GatherChannelSamples( int sampleOffset44k, int sampleCount4
 		sampleOffset44k += len;
 	}
 }
-
+#endif
 
 //=====================================================================================
 
@@ -453,6 +455,7 @@ void idSoundEmitterLocal::CheckForCompletion( int current44kHzTime ) {
 
 			// see if this channel has completed
 			if ( !( chan->parms.soundShaderFlags & SSF_LOOPING ) ) {
+#ifndef ID_DREAMCAST_PORT
 				ALint state = AL_PLAYING;
 
 				if ( alIsSource( chan->openalSource ) ) {
@@ -468,23 +471,33 @@ void idSoundEmitterLocal::CheckForCompletion( int current44kHzTime ) {
 							chan->leadinSample->PurgeSoundSample();
 						}
 					}
-				} else if ( ( chan->trigger44kHzTime + chan->leadinSample->LengthIn44kHzSamples() < current44kHzTime ) || ( chan->stopped ) ) {
+				} else
+#else
+				// one that waits for the disc starts later
+				if ( chan->waiting && !chan->stopped && current44kHzTime - chan->trigger44kHzTime < PRIMARYFREQ ) {
+				} else
+#endif
+				if ( ( chan->trigger44kHzTime + chan->leadinSample->LengthIn44kHzSamples() < current44kHzTime ) || ( chan->stopped ) ) {
 					chan->Stop();
 
 					// free hardware resources
 					chan->ALStop();
 
+#ifndef ID_DREAMCAST_PORT
 					// if this was an onDemand sound, purge the sample now
 					if ( chan->leadinSample->onDemand ) {
 						chan->leadinSample->PurgeSoundSample();
 					}
+#endif
 				}
 			}
 
+#ifndef ID_DREAMCAST_PORT
 			// free decoder memory if no sound was decoded for a while
 			if ( chan->decoder != NULL && chan->decoder->GetLastDecodeTime() < current44kHzTime - SOUND_DECODER_FREE_DELAY ) {
 				chan->decoder->ClearDecoder();
 			}
+#endif
 
 			hasActive = true;
 
@@ -697,7 +710,11 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 		// if we are recording an AVI demo, don't use hardware time
 		start44kHz = soundWorld->lastAVI44kHz + MIXBUFFER_SAMPLES;
 	} else {
+#ifdef ID_DREAMCAST_PORT
+		start44kHz = soundSystemLocal.GetCurrent44kHzTime();	// begins with this frame
+#else
 		start44kHz = soundSystemLocal.GetCurrent44kHzTime() + MIXBUFFER_SAMPLES;
+#endif
 	}
 
 	//
@@ -773,10 +790,12 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 				chan->Stop();
 
 				// if this was an onDemand sound, purge the sample now
+#ifndef ID_DREAMCAST_PORT
 				if ( chan->leadinSample->onDemand ) {
 					chan->ALStop();
 					chan->leadinSample->PurgeSoundSample();
 				}
+#endif
 				break;
 			}
 		}
@@ -808,6 +827,7 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 		chan->leadinSample = shader->entries[ choice ];
 	}
 
+#ifndef ID_DREAMCAST_PORT
 	// if the sample is onDemand (voice mails, etc), load it now
 	if ( chan->leadinSample->purged ) {
 		int		start = Sys_Milliseconds();
@@ -823,6 +843,7 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 	if ( idSoundSystemLocal::s_showStartSound.GetInteger() ) {
 		common->Printf( "'%s'\n", chan->leadinSample->name.c_str() );
 	}
+#endif
 
 	if ( idSoundSystemLocal::s_skipHelltimeFX.GetBool() ) {
 		chan->disallowSlow = true;
@@ -830,11 +851,14 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 		chan->disallowSlow = !allowSlow;
 	}
 
-	ResetSlowChannel( chan );
-
 	// the sound will start mixing in the next async mix block
 	chan->triggered = true;
+#ifdef ID_DREAMCAST_PORT
+	chan->waiting = false;
+#else
+	ResetSlowChannel( chan );
 	chan->openalStreamingOffset = 0;
+#endif
 	chan->trigger44kHzTime = start44kHz;
 	chan->parms = chanParms;
 	chan->triggerGame44kHzTime = soundWorld->game44kHz;
@@ -853,9 +877,11 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 	// return length of sound in milliseconds
 	int length = chan->leadinSample->LengthIn44kHzSamples();
 
+#ifndef ID_DREAMCAST_PORT
 	if ( chan->leadinSample->objectInfo.nChannels == 2 ) {
 		length /= 2;	// stereo samples
 	}
+#endif
 
 	// adjust the start time based on diversity for looping sounds, so they don't all start
 	// at the same point
@@ -958,9 +984,11 @@ void idSoundEmitterLocal::StopSound( const s_channelType channel ) {
 
 		// if this was an onDemand sound, purge the sample now
 		// Note: if sound is disabled (s_noSound 1), leadinSample can be NULL
+#ifndef ID_DREAMCAST_PORT
 		if ( chan->leadinSample && chan->leadinSample->onDemand ) {
 			chan->leadinSample->PurgeSoundSample();
 		}
+#endif
 
 		chan->leadinSample = NULL;
 		chan->soundShader = NULL;
@@ -969,6 +997,11 @@ void idSoundEmitterLocal::StopSound( const s_channelType channel ) {
 	Sys_LeaveCriticalSection();
 }
 
+#ifdef ID_DREAMCAST_PORT
+// the sound chip is silent while the world is paused, see snd_dc.cpp
+void idSoundEmitterLocal::PauseAll( void ) {}
+void idSoundEmitterLocal::UnPauseAll( void ) {}
+#else
 // DG: to pause active OpenAL sources when entering menu etc
 void idSoundEmitterLocal::PauseAll( void ) {
 
@@ -1011,6 +1044,7 @@ void idSoundEmitterLocal::UnPauseAll( void ) {
 
 	Sys_LeaveCriticalSection();
 }
+#endif
 
 /*
 ===================
@@ -1119,6 +1153,7 @@ float idSoundEmitterLocal::CurrentAmplitude( void ) {
 	return amplitude;
 }
 
+#ifndef ID_DREAMCAST_PORT
 /*
 ===================
 idSoundEmitterLocal::GetSlowChannel
@@ -1281,3 +1316,4 @@ void idSlowChannel::GatherChannelSamples( int sampleOffset44k, int sampleCount44
 	if ( state == PLAYBACK_ADVANCING )
 		curPosition = newPosition;
 }
+#endif

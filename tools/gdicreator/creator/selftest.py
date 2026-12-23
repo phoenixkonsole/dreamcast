@@ -15,12 +15,15 @@ def _texture(path):
 
 def run():
     from . import build, image
-    from d3dc import wasmtool
+    from d3dc import sounds, wasmtool
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
+    os.environ["ADPCM_WASM"] = os.path.join(build.RESOURCES, "adpcm.wasm")
     with tempfile.TemporaryDirectory() as tmp:
         with ProcessPoolExecutor(max_workers=2) as ex:
             sizes = list(ex.map(_texture, [os.path.join(tmp, f"{i}.dt") for i in range(4)]))
         assert min(sizes) > 100 and len(set(sizes)) == 1, sizes
+        rate, samples, _, data = sounds.encode([sounds.test_wave()])[0]
+        assert (rate, samples, len(data)) == (22050, 11025, 5513), (rate, samples, len(data))
         # without game data the engine has to stop with a message of its own
         os.mkdir(os.path.join(tmp, "game"))
         code, log = wasmtool.run(os.path.join(build.RESOURCES, "doomscript.wasm"),
