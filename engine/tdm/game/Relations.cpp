@@ -182,7 +182,8 @@ CRelations::SEntryData CRelations::ParseEntryData(const idKeyValue* kv)
 
 	if (end < 0 )
 	{
-		throw std::runtime_error(std::string("Could not find comma in spawnarg: ") + tempKey.c_str());
+		gameLocal.Warning( "Parse error: Could not find comma in spawnarg: %s", tempKey.c_str() );
+		return SEntryData( -1, -1, 0 );
 	}
 
 	idStr row = tempKey.Mid( start, (end - start + 1) );
@@ -191,7 +192,8 @@ CRelations::SEntryData CRelations::ParseEntryData(const idKeyValue* kv)
 
 	if( start > keylen )
 	{
-		throw std::runtime_error(std::string("Could not find second team in spawnarg: ") + tempKey.c_str());
+		gameLocal.Warning( "Parse error: Could not find second team in spawnarg: %s", tempKey.c_str() );
+		return SEntryData( -1, -1, 0 );
 	}
 
 	idStr col = tempKey.Mid( start, keylen - start + 1 );
@@ -200,7 +202,8 @@ CRelations::SEntryData CRelations::ParseEntryData(const idKeyValue* kv)
 
 	if( !row.IsNumeric() || !col.IsNumeric() || !val.IsNumeric() )
 	{
-		throw std::runtime_error(std::string("One of these values is not numeric: ") + tempKey.c_str());
+		gameLocal.Warning( "Parse error: One of these values is not numeric: %s", tempKey.c_str() );
+		return SEntryData( -1, -1, 0 );
 	}
 
 	return SEntryData( atoi(row.c_str()), atoi(col.c_str()), atoi(val.c_str()) );
@@ -213,10 +216,13 @@ bool CRelations::SetFromArgs(const idDict& args)
 
 	for (const idKeyValue* kv = args.MatchPrefix("rel ", NULL ); kv != NULL; kv = args.MatchPrefix("rel ", kv))
 	{
-		try
 		{
-			// Try to parse the entry, this will throw on errors
+			// Try to parse the entry, a negative row marks an error
 			SEntryData entry = ParseEntryData(kv);
+			if (entry.row < 0)
+			{
+				continue;
+			}
 
 			// Successfully parsed, add to list
 			entries.Append(entry);
@@ -269,10 +275,6 @@ bool CRelations::SetFromArgs(const idDict& args)
 
 				DM_LOG(LC_AI, LT_DEBUG)LOGSTRING("Relmat Parser: Added missing asymmetric element %d, %d\r", entry.row, entry.col );
 			}
-		}
-		catch (std::runtime_error e)
-		{
-			gameLocal.Warning("Parse error: %s", e.what());
 		}
 	}
 

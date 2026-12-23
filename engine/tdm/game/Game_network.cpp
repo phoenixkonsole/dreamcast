@@ -53,6 +53,7 @@ idGameLocal::InitAsyncNetwork
 ================
 */
 void idGameLocal::InitAsyncNetwork( void ) {
+#ifndef ID_DREAMCAST_PORT
 	int i, type;
 
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
@@ -60,6 +61,7 @@ void idGameLocal::InitAsyncNetwork( void ) {
 			clientDeclRemap[i][type].Clear();
 		}
 	}
+#endif
 
 	memset( clientEntityStates, 0, sizeof( clientEntityStates ) );
 	memset( clientPVS, 0, sizeof( clientPVS ) );

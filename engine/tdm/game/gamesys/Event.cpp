@@ -242,7 +242,13 @@ const idEventDef *idEventDef::FindEvent( const char *name ) {
 
 static idLinkList<idEvent> FreeEvents;
 static idLinkList<idEvent> EventQueue;
+#ifdef ID_DREAMCAST_PORT
+// events are allocated as they are needed, in blocks that stay
+#define EVENTS_PER_BLOCK	128
+static idList<idEvent *> EventBlocks;
+#else
 static idEvent EventPool[ MAX_EVENTS ];
+#endif
 
 bool idEvent::initialized = false;
 
@@ -256,6 +262,26 @@ idEvent::~idEvent()
 idEvent::~idEvent() {
 	Free();
 }
+
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+DC_MoreEvents
+================
+*/
+void idEvent::DC_MoreEvents( void ) {
+	if ( FreeEvents.IsListEmpty() && ( EventBlocks.Num() + 1 ) * EVENTS_PER_BLOCK <= MAX_EVENTS ) {
+		idEvent *block = new idEvent[ EVENTS_PER_BLOCK ];
+		EventBlocks.Append( block );
+		for( int i = 0; i < EVENTS_PER_BLOCK; i++ ) {
+			block[ i ].Free();
+		}
+	}
+}
+#define DC_MORE_EVENTS()	DC_MoreEvents()
+#else
+#define DC_MORE_EVENTS()
+#endif
 
 /*
 ================
@@ -271,6 +297,7 @@ idEvent *idEvent::Alloc( const idEventDef *evdef, int numargs, va_list args ) {
 	int			i;
 	const char	*materialName;
 
+	DC_MORE_EVENTS();
 	if ( FreeEvents.IsListEmpty() ) {
 		gameLocal.Error( "idEvent::Alloc : No more free events" );
 	}
@@ -474,9 +501,15 @@ void idEvent::ClearEventList( void ) {
 	//
 	// add the events to the free list
 	//
+#ifdef ID_DREAMCAST_PORT
+	for( i = 0; i < EventBlocks.Num() * EVENTS_PER_BLOCK; i++ ) {
+		EventBlocks[ i / EVENTS_PER_BLOCK ][ i % EVENTS_PER_BLOCK ].Free();
+	}
+#else
 	for( i = 0; i < MAX_EVENTS; i++ ) {
 		EventPool[ i ].Free();
 	}
+#endif
 }
 
 /*
@@ -711,6 +744,7 @@ void idEvent::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( num );
 
 	for ( i = 0; i < num; i++ ) {
+		DC_MORE_EVENTS();
 		if ( FreeEvents.IsListEmpty() ) {
 			gameLocal.Error( "idEvent::Restore : No more free events" );
 		}

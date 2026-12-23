@@ -55,7 +55,6 @@ static bool versioned = RegisterVersionedFile("$Id$");
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string/classification.hpp>
 
-#include <iostream>
 
 CGlobal g_Global;
 TRandomCombined<TRanrotWGenerator,TRandomMersenne> rnd(time(0));
@@ -170,9 +169,7 @@ extern "C" gameExport_t *GetGameAPI( gameImport_t *import ) {
 		// stuff initialised and getting segfaults.
 		// The old dll (pre v1.08) will output something like:
 		// "Ensure the correct Doom 3 patches are installed." which is misleading.
-		std::cerr << "FATAL: Incorrect game version: required "
-			<< GAME_API_VERSION << ", got " << import->version << "\n"
-			<< "Use the latest TheDarkMod executable with the latest game DLL." << std::endl;
+common->FatalError( "Incorrect game version: required %d, got %d", GAME_API_VERSION, import->version );
 		abort();
 	}
 
@@ -5012,19 +5009,13 @@ idEntity *idGameLocal::SpawnEntityType( const idTypeInfo &classdef, const idDict
 		Error( "Attempted to spawn non-entity class '%s'", classdef.classname );
 	}
 
-	try {
-		if ( args ) {
-			spawnArgs = *args;
-		} else {
-			spawnArgs.Clear();
-		}
-		obj = classdef.CreateInstance();
-		obj->CallSpawn();
+	if ( args ) {
+		spawnArgs = *args;
+	} else {
+		spawnArgs.Clear();
 	}
-
-	catch( idAllocError & ) {
-		obj = NULL;
-	}
+	obj = classdef.CreateInstance();
+	obj->CallSpawn();
 	spawnArgs.Clear();
 
 	return static_cast<idEntity *>(obj);

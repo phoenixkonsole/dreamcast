@@ -110,14 +110,9 @@ incorrect.  Use this on concrete classes only.
 		( idEventFunc<idClass> * )nameofclass::eventCallbacks,	nameofclass::CreateInstance, ( void ( idClass::* )( void ) )&nameofclass::Spawn,	\
 		( void ( idClass::* )( idSaveGame * ) const )&nameofclass::Save, ( void ( idClass::* )( idRestoreGame * ) )&nameofclass::Restore );	\
 	idClass *nameofclass::CreateInstance( void ) {													\
-		try {																						\
-			nameofclass *ptr = new nameofclass;														\
-			ptr->FindUninitializedMemory();															\
-			return ptr;																				\
-		}																							\
-		catch( idAllocError & ) {																	\
-			return NULL;																			\
-		}																							\
+		nameofclass *ptr = new nameofclass;															\
+		ptr->FindUninitializedMemory();																\
+		return ptr;																					\
 	}																								\
 	idTypeInfo *nameofclass::GetType( void ) const {												\
 		return &( nameofclass::Type );																\

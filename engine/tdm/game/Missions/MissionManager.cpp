@@ -363,66 +363,39 @@ bool CMissionManager::DoCopyFile(const fs::path& source, const fs::path& dest, b
 {
 	if (overwrite)
 	{
-		try
 		{
 			// According to docs, remove() doesn't throw if file doesn't exist
 			fs::remove(dest);
 			DM_LOG(LC_MAINMENU, LT_INFO)LOGSTRING("Destination file %s already exists, has been removed before copying.\r", dest.string().c_str());
 		}
-		catch (fs::filesystem_error& e)
-		{
-			// Don't care about removal error
-			DM_LOG(LC_MAINMENU, LT_DEBUG)LOGSTRING("Caught exception while removing destination file %s: %s\r", dest.string().c_str(), e.what());
-		}
 	}
 
 	// Copy the source file to the destination
-	try
 	{
 		fs::copy_file(source, dest);
 		DM_LOG(LC_MAINMENU, LT_INFO)LOGSTRING("File successfully copied to %s.\r", dest.string().c_str());
 
 		return true;
 	}
-	catch (fs::filesystem_error& e)
-	{
-		DM_LOG(LC_MAINMENU, LT_ERROR)LOGSTRING("Exception while coyping file from %s to %s: %s\r",
-			source.string().c_str(), dest.string().c_str(), e.what());
-
-		return false;
-	}
 }
 
 bool CMissionManager::DoRemoveFile(const fs::path& fileToRemove)
 {
-	try
 	{
 		fs::remove(fileToRemove);
 		DM_LOG(LC_MAINMENU, LT_DEBUG)LOGSTRING("Removed file in %s\r", fileToRemove.string().c_str());
 
 		return true;
 	}
-	catch (fs::filesystem_error& e)
-	{
-		DM_LOG(LC_MAINMENU, LT_DEBUG)LOGSTRING("Exception while removing file: %s\r", e.what());
-		return false;
-	}
 }
 
 bool CMissionManager::DoMoveFile(const fs::path& fromPath, const fs::path& toPath)
 {
-	try
 	{
 		fs::rename(fromPath, toPath);
 		DM_LOG(LC_MAINMENU, LT_DEBUG)LOGSTRING("Moved %s to %s\r", fromPath.string().c_str(), toPath.string().c_str());
 
 		return true;
-	}
-	catch (fs::filesystem_error& e)
-	{
-		DM_LOG(LC_MAINMENU, LT_DEBUG)LOGSTRING("Exception while moving file: %s\r", e.what());
-
-		return false;
 	}
 }
 

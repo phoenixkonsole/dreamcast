@@ -288,7 +288,7 @@ Adds a new parameter for a function type.
 */
 void idTypeDef::AddFunctionParm( idTypeDef *parmtype, const char *name ) {
 	if ( type != ev_function ) {
-		throw idCompileError( "idTypeDef::AddFunctionParm : tried to add parameter on non-function type" );
+		D3_THROW( idCompileError, "idTypeDef::AddFunctionParm : tried to add parameter on non-function type" );
 	}
 
 	parmTypes.Append( parmtype );
@@ -305,7 +305,7 @@ Adds a new field to an object type.
 */
 void idTypeDef::AddField( idTypeDef *fieldtype, const char *name ) {
 	if ( type != ev_object ) {
-		throw idCompileError( "idTypeDef::AddField : tried to add field to non-object type" );
+		D3_THROW( idCompileError, "idTypeDef::AddField : tried to add field to non-object type" );
 	}
 
 	parmTypes.Append( fieldtype );
@@ -364,7 +364,7 @@ If type is an object, then returns the object's superclass
 */
 idTypeDef *idTypeDef::SuperClass( void ) const {
 	if ( type != ev_object ) {
-		throw idCompileError( "idTypeDef::SuperClass : tried to get superclass of a non-object type" );
+		D3_THROW( idCompileError, "idTypeDef::SuperClass : tried to get superclass of a non-object type" );
 	}
 
 	return auxType;
@@ -379,7 +379,7 @@ If type is a function, then returns the function's return type
 */
 idTypeDef *idTypeDef::ReturnType( void ) const {
 	if ( type != ev_function ) {
-		throw idCompileError( "idTypeDef::ReturnType: tried to get return type on non-function type" );
+		D3_THROW( idCompileError, "idTypeDef::ReturnType: tried to get return type on non-function type" );
 	}
 
 	return auxType;
@@ -394,7 +394,7 @@ If type is a function, then sets the function's return type
 */
 void idTypeDef::SetReturnType( idTypeDef *returntype ) {
 	if ( type != ev_function ) {
-		throw idCompileError( "idTypeDef::SetReturnType: tried to set return type on non-function type" );
+		D3_THROW( idCompileError, "idTypeDef::SetReturnType: tried to set return type on non-function type" );
 	}
 
 	auxType = returntype;
@@ -409,7 +409,7 @@ If type is a field, then returns it's type
 */
 idTypeDef *idTypeDef::FieldType( void ) const {
 	if ( type != ev_field ) {
-		throw idCompileError( "idTypeDef::FieldType: tried to get field type on non-field type" );
+		D3_THROW( idCompileError, "idTypeDef::FieldType: tried to get field type on non-field type" );
 	}
 
 	return auxType;
@@ -424,7 +424,7 @@ If type is a field, then sets the function's return type
 */
 void idTypeDef::SetFieldType( idTypeDef *fieldtype ) {
 	if ( type != ev_field ) {
-		throw idCompileError( "idTypeDef::SetFieldType: tried to set return type on non-function type" );
+		D3_THROW( idCompileError, "idTypeDef::SetFieldType: tried to set return type on non-function type" );
 	}
 
 	auxType = fieldtype;
@@ -439,7 +439,7 @@ If type is a pointer, then returns the type it points to
 */
 idTypeDef *idTypeDef::PointerType( void ) const {
 	if ( type != ev_pointer ) {
-		throw idCompileError( "idTypeDef::PointerType: tried to get pointer type on non-pointer" );
+		D3_THROW( idCompileError, "idTypeDef::PointerType: tried to get pointer type on non-pointer" );
 	}
 
 	return auxType;
@@ -454,7 +454,7 @@ If type is a pointer, then sets the pointer's type
 */
 void idTypeDef::SetPointerType( idTypeDef *pointertype ) {
 	if ( type != ev_pointer ) {
-		throw idCompileError( "idTypeDef::SetPointerType: tried to set type on non-pointer" );
+		D3_THROW( idCompileError, "idTypeDef::SetPointerType: tried to set type on non-pointer" );
 	}
 
 	auxType = pointertype;
@@ -630,7 +630,7 @@ idProgram::AssignSlot
 */
 void idProgram::AssignSlot( idVarDef *def ) {
 	if ( defSlots.Num() >= 0x10000 ) {
-		throw idCompileError( "Exceeded 65536 script definitions" );
+		D3_THROW( idCompileError, "Exceeded 65536 script definitions" );
 	}
 	def->slot = defSlots.Append( def );
 	scriptDefSlots = defSlots.Ptr();
@@ -798,7 +798,7 @@ void idVarDef::SetValue( const eval_t &_value, bool constant ) {
 		break;
 
 	default :
-		throw idCompileError( va( "weird type on '%s'", Name() ) );
+		D3_THROW( idCompileError, va( "weird type on '%s'", Name() ) );
 		break;
 	}
 }
@@ -1326,7 +1326,7 @@ reserves memory for global variables and returns the starting pointer
 byte *idProgram::ReserveMem(int size) {
 #ifdef ID_DREAMCAST_PORT
 	if ( numVariables + size > maxVariables ) {
-		throw idCompileError( va( "Exceeded global memory size (%d bytes)", maxVariables ) );
+		D3_THROW( idCompileError, va( "Exceeded global memory size (%d bytes)", maxVariables ) );
 	}
 	byte *res = &variables[ numVariables ];
 	numVariables += size;
@@ -1334,7 +1334,7 @@ byte *idProgram::ReserveMem(int size) {
 	byte *res = &variables[ numVariables ];
 	numVariables += size;
 	if ( numVariables > sizeof( variables ) ) {
-		throw idCompileError( va( "Exceeded global memory size (%zd bytes)", sizeof( variables ) ) );
+		D3_THROW( idCompileError, va( "Exceeded global memory size (%zd bytes)", sizeof( variables ) ) );
 	}
 #endif
 
@@ -1515,7 +1515,7 @@ idVarDef *idProgram::GetDef( const idTypeDef *type, const char *name, const idVa
 
 	// see if the name is already in use for another type
 	if ( bestDef && type && ( bestDef->TypeDef() != type ) ) {
-		throw idCompileError( va( "Type mismatch on redeclaration of %s", name ) );
+		D3_THROW( idCompileError, va( "Type mismatch on redeclaration of %s", name ) );
 	}
 
 	return bestDef;
@@ -1678,7 +1678,7 @@ idProgram::AllocFunction
 */
 function_t &idProgram::AllocFunction( idVarDef *def ) {
 	if ( functions.Num() >= functions.Max() ) {
-		throw idCompileError( va( "Exceeded maximum allowed number of functions (%d)", functions.Max() ) );
+		D3_THROW( idCompileError, va( "Exceeded maximum allowed number of functions (%d)", functions.Max() ) );
 	}
 
 	// fill in the dfunction
@@ -1752,7 +1752,7 @@ idProgram::AllocStatement
 */
 statement_t *idProgram::AllocStatement( void ) {
 	if ( statements.Num() >= statements.Max() ) {
-		throw idCompileError( va( "Exceeded maximum allowed number of statements (%d)", statements.Max() ) );
+		D3_THROW( idCompileError, va( "Exceeded maximum allowed number of statements (%d)", statements.Max() ) );
 	}
 	return statements.Alloc();
 }
@@ -1774,7 +1774,7 @@ void idProgram::BeginCompilation( void ) {
 	functions.Reserve( MAX_FUNCS );
 #endif
 
-	try {
+	D3_TRY( idCompileError ) {
 		// make the first statement a return for a "NULL" function
 		statement = AllocStatement();
 		DC_SET_STATEMENT_LINE( statement, 0, 0 );
@@ -1796,8 +1796,8 @@ void idProgram::BeginCompilation( void ) {
 		sysDef = AllocDef( &type_void, "sys", &def_namespace, true );
 	}
 
-	catch( idCompileError &err ) {
-		gameLocal.Error( "%s", err.error );
+	D3_CATCH( idCompileError ) {
+		gameLocal.Error( "%s", D3_ERROR_TEXT );
 	}
 }
 
@@ -1979,7 +1979,7 @@ bool idProgram::CompileText( const char *source, const char *text, bool console 
 	ospath = fileSystem->RelativePathToOSPath( source );
 	filenum = GetFilenum( ospath );
 
-	try {
+	D3_TRY( idCompileError ) {
 		compiler.CompileFile( text, filename, console );
 
 		// check to make sure all functions prototyped have code
@@ -1987,18 +1987,18 @@ bool idProgram::CompileText( const char *source, const char *text, bool console 
 			def = varDefs[ i ];
 			if ( ( def->Type() == ev_function ) && ( ( def->scope->Type() == ev_namespace ) || def->scope->TypeDef()->Inherits( &type_object ) ) ) {
 				if ( !def->value.functionPtr->eventdef && !def->value.functionPtr->firstStatement ) {
-					throw idCompileError( va( "function %s was not defined\n", def->GlobalName() ) );
+					D3_THROW( idCompileError, va( "function %s was not defined\n", def->GlobalName() ) );
 				}
 			}
 		}
 	}
 
-	catch( idCompileError &err ) {
+	D3_CATCH( idCompileError ) {
 		if ( console ) {
-			gameLocal.Printf( "%s\n", err.error );
+			gameLocal.Printf( "%s\n", D3_ERROR_TEXT );
 			return false;
 		} else {
-			gameLocal.Error( "%s\n", err.error );
+			gameLocal.Error( "%s\n", D3_ERROR_TEXT );
 		}
 	};
 

@@ -87,10 +87,18 @@ class idThread;
 class idEditEntities;
 class idLocationEntity;
 
+#ifdef ID_DREAMCAST_PORT
+#define	MAX_CLIENTS				4		// as in engine/neo/game
+#else
 #define	MAX_CLIENTS				32
+#endif
 // Tels: If you change this value, make sure that LUDICROUS_INDEX
 // in renderer/RenderWorld_local.h is higher than MAX_GENTITIES:
+#ifdef ID_DREAMCAST_PORT
+#define	GENTITYNUM_BITS			12		// with map segments fewer exist at a time
+#else
 #define	GENTITYNUM_BITS			13
+#endif
 #define	MAX_GENTITIES			(1<<GENTITYNUM_BITS)
 #define	ENTITYNUM_NONE			(MAX_GENTITIES-1)
 #define	ENTITYNUM_WORLD			(MAX_GENTITIES-2)
@@ -1020,9 +1028,17 @@ private:
 	bool					influenceActive;		// true when a phantasm is happening
 	int						nextGibTime;
 
+#ifdef ID_DREAMCAST_PORT
+	idList<int>				clientDeclRemap[1][1];
+#else
 	idList<int>				clientDeclRemap[MAX_CLIENTS][DECL_MAX_TYPES];
+#endif
 
+#ifdef ID_DREAMCAST_PORT
+	entityState_t *			clientEntityStates[1][1];	// no network games: Game_network.cpp is not used
+#else
 	entityState_t *			clientEntityStates[MAX_CLIENTS][MAX_GENTITIES];
+#endif
 	int						clientPVS[MAX_CLIENTS][ENTITY_PVS_SIZE];
 	snapshot_t *			clientSnapshots[MAX_CLIENTS];
 	idBlockAlloc<entityState_t,256>entityStateAllocator;
@@ -1043,7 +1059,11 @@ private:
 
 	idStrList				shakeSounds;
 
+#ifdef ID_DREAMCAST_PORT
+	byte					lagometer[ 1 ][ 1 ][ 4 ];
+#else
 	byte					lagometer[ LAGO_IMG_HEIGHT ][ LAGO_IMG_WIDTH ][ 4 ];
+#endif
 
 	bool					m_DoLightgem;		// Signal when the lightgem may be processed.
 	LightGem				m_lightGem;

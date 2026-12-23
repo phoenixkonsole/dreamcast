@@ -23,7 +23,7 @@
 #include "../DarkModGlobals.h"
 
 #include <list>
-#include <sstream>
+#include <string>
 
 #include "Library.h"
 
@@ -60,15 +60,15 @@ public:
 	*/
 	const std::string DebuggingInfo() const
 	{
-		std::stringstream debugInfo;
+		std::string debugInfo;
 		for (typename ListType::const_iterator i = ListType::begin();
 			 i != ListType::end();
 			 ++i)
 		{
-			debugInfo << (*i)->GetName();
-			debugInfo << " \n";
+			debugInfo += (*i)->GetName().c_str();
+			debugInfo += " \n";
 		}
-		return debugInfo.str();
+		return debugInfo;
 	}
 
 	/**
