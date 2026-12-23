@@ -1611,6 +1611,7 @@ void DC_SegmentTest( void ) {
 	}
 	segTest = true;
 	player->fl.takedamage = false;
+	player->health = Max( player->health, 1 );	// scripts kill who leaves the way
 	if ( gameLocal.inCinematic ) {
 		gameLocal.SkipCinematic();
 		return;
@@ -1621,7 +1622,8 @@ void DC_SegmentTest( void ) {
 	const int n = dcSegments.NumSegments();
 	if ( step > 0 && dcSegments.Current() != ( step - 1 ) % n ) {
 		bad++;
-		common->Printf( "[SEGTEST] segment %d not reached, in %d, at %s from %s\n", ( step - 1 ) % n, dcSegments.Current(),
+		common->Printf( "[SEGTEST] segment %d not reached, in %d%s%s, at %s from %s\n", ( step - 1 ) % n, dcSegments.Current(),
+			gameLocal.inCinematic ? " (cinematic)" : "", player->health <= 0 ? " (dead)" : "",
 			player->GetPhysics()->GetOrigin().ToString( 0 ), target.ToString( 0 ) );
 	}
 	static bool saved = false;
