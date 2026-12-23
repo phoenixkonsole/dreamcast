@@ -784,15 +784,15 @@ void idCommonLocal::Error( const char *fmt, ... ) {
 
 	if ( code == ERP_DISCONNECT ) {
 		com_errorEntered = 0;
-		throw idException( errorMessage );
+		D3_THROW( idException, errorMessage );
 	// The gui editor doesnt want thing to com_error so it handles exceptions instead
 	} else if( com_editors & ( EDITOR_GUI | EDITOR_DEBUGGER ) ) {
 		com_errorEntered = 0;
-		throw idException( errorMessage );
+		D3_THROW( idException, errorMessage );
 	} else if ( code == ERP_DROP ) {
 		Printf( "********************\nERROR: %s\n********************\n", errorMessage );
 		com_errorEntered = 0;
-		throw idException( errorMessage );
+		D3_THROW( idException, errorMessage );
 	} else {
 		Printf( "********************\nERROR: %s\n********************\n", errorMessage );
 	}
@@ -894,7 +894,11 @@ doom set test blah + map test
 ============================================================================
 */
 
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+#define		MAX_CONSOLE_LINES	2		// no command line on the disc, 2 KB each
+#else
 #define		MAX_CONSOLE_LINES	32
+#endif
 int			com_numConsoleLines;
 idCmdArgs	com_consoleLines[MAX_CONSOLE_LINES];
 
@@ -910,6 +914,9 @@ void idCommonLocal::ParseCommandLine( int argc, char **argv ) {
 	// API says no program path
 	for ( i = 0; i < argc; i++ ) {
 		if ( argv[ i ][ 0 ] == '+' ) {
+			if ( com_numConsoleLines == MAX_CONSOLE_LINES ) {
+				break;
+			}
 			com_numConsoleLines++;
 			com_consoleLines[ com_numConsoleLines-1 ].AppendArg( argv[ i ] + 1 );
 		} else {
@@ -2524,7 +2531,7 @@ idCommonLocal::Frame
 */
 void idCommonLocal::Frame( void ) {
 	D3P_ScopedCPUSample(Common_Frame);
-	try {
+	D3_TRY( idException ) {
 		// DG: update tic number here for ticNumAtStart (used below to decide whether to sleep before next frame)
 		Com_UpdateTicNumber();
 		int ticNumAtStart = com_ticNumber;
@@ -2611,7 +2618,7 @@ void idCommonLocal::Frame( void ) {
 		D3P_FRAMEMARK // tell profiler (tracy) that this is the end of a frame
 	}
 
-	catch( idException & ) {
+	D3_CATCH( idException ) {
 		return;			// an ERP_DROP was thrown
 	}
 }
@@ -3099,7 +3106,7 @@ void idCommonLocal::Init( int argc, char **argv ) {
 #endif
 #endif // !_arch_dreamcast
 
-	try {
+	D3_TRY( idException ) {
 
 		// set interface pointers used by idLib
 		idLib::sys			= sys;
@@ -3219,7 +3226,7 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		com_fullyInitialized = true;
 	}
 
-	catch( idException & ) {
+	D3_CATCH( idException ) {
 		Sys_Error( "Error during initialization" );
 	}
 

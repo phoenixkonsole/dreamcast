@@ -257,7 +257,7 @@ void idCompiler::Error( const char *message, ... ) const {
 	vsprintf( string, message, argptr );
 	va_end( argptr );
 
-	throw idCompileError( string );
+	D3_THROW( idCompileError, string );
 }
 
 /*
@@ -2661,7 +2661,7 @@ void idCompiler::CompileFile( const char *text, const char *filename, bool toCon
 	token.line = 1;
 
 	error = false;
-	try {
+	D3_TRY( idCompileError ) {
 		// read first token
 		NextToken();
 		while( !eof && !error ) {
@@ -2670,19 +2670,19 @@ void idCompiler::CompileFile( const char *text, const char *filename, bool toCon
 		}
 	}
 
-	catch( idCompileError &err ) {
+	D3_CATCH( idCompileError ) {
 		idStr error;
 
 		if ( console ) {
 			// don't print line number of an error if were calling script from the console using the "script" command
-			sprintf( error, "Error: %s\n", err.error );
+			sprintf( error, "Error: %s\n", D3_ERROR_TEXT );
 		} else {
-			sprintf( error, "Error: file %s, line %d: %s\n", gameLocal.program.GetFilename( currentFileNumber ), currentLineNumber, err.error );
+			sprintf( error, "Error: file %s, line %d: %s\n", gameLocal.program.GetFilename( currentFileNumber ), currentLineNumber, D3_ERROR_TEXT );
 		}
 
 		parser.FreeSource();
 
-		throw idCompileError( error );
+		D3_THROW( idCompileError, error );
 	}
 
 	parser.FreeSource();

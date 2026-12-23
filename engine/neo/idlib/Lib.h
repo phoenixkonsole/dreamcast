@@ -136,6 +136,59 @@ public:
 	idException( const char *text = "" ) { strcpy( error, text ); }
 };
 
+/*
+Dreamcast port: the engine builds with -fno-exceptions there. The tables for
+unwinding and the code of the landing pads would take 0.9 MB of the 16 MB.
+Errors return with longjmp instead. Destructors of the functions left that
+way do not run, what they would free is lost; errors are rare.
+
+	D3_TRY( idException ) {
+		...
+	}
+	D3_CATCH( idException ) {
+		... D3_ERROR_TEXT ...
+	}
+*/
+#ifdef DC_NO_EXCEPTIONS
+
+#include <setjmp.h>
+
+class idErrorTrap {
+public:
+	enum kind_t { kind_idException, kind_idCompileError };
+
+	explicit					idErrorTrap( kind_t k ) : kind( k ), prev( current ) { current = this; }
+								~idErrorTrap() { if ( current == this ) { current = prev; } }
+
+	// to the innermost trap for this kind; idException takes all kinds
+	static void					Throw( kind_t k, const char *message ) __attribute__(( noreturn ));
+
+	jmp_buf						env;
+	static char					text[MAX_STRING_CHARS];
+
+private:
+	kind_t						kind;
+	idErrorTrap *				prev;
+	static idErrorTrap *		current;
+};
+
+// the loop runs once and keeps the trap alive until the end of both blocks
+#define D3_TRY( type )			for ( bool dcOnce = true; dcOnce; )													\
+									for ( idErrorTrap dcTrap( idErrorTrap::kind_##type ); dcOnce; dcOnce = false )	\
+										if ( !setjmp( dcTrap.env ) )
+#define D3_CATCH( type )				else
+#define D3_ERROR_TEXT			idErrorTrap::text
+#define D3_THROW( type, message )	idErrorTrap::Throw( idErrorTrap::kind_##type, message )
+
+#else
+
+#define D3_TRY( type )			try
+#define D3_CATCH( type )		catch( type &dcError )
+#define D3_ERROR_TEXT			dcError.error
+#define D3_THROW( type, message )	throw type( message )
+
+#endif
+
 // move from Math.h to keep gcc happy
 template<class T> ID_INLINE T	Max( T x, T y ) { return ( x > y ) ? x : y; }
 template<class T> ID_INLINE T	Min( T x, T y ) { return ( x < y ) ? x : y; }

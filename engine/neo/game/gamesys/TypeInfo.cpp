@@ -1372,14 +1372,14 @@ void TestSaveGame_f( const idCmdArgs &args ) {
 
 	name = args.Argv( 1 );
 
-	try {
+	D3_TRY( idException ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "map %s", name.c_str() ) );
 		name.Replace( "\\", "_" );
 		name.Replace( "/", "_" );
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "saveGame test_%s", name.c_str() ) );
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "loadGame test_%s", name.c_str() ) );
 	}
-	catch( idException & ) {
+	D3_CATCH( idException ) {
 		// an ERR_DROP was thrown
 	}
 	cmdSystem->BufferCommandText( CMD_EXEC_NOW, "quit" );
