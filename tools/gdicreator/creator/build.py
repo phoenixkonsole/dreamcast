@@ -10,6 +10,7 @@ import contextlib
 import functools
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -68,8 +69,43 @@ def is_tdm(game: str) -> bool:
     return any(f.lower() == "tdm_base01.pk4" for f in os.listdir(game))
 
 
-def _missions(game: str) -> dict[str, list[str]]:
-    """The Dark Mod: name of the mission -> its archives"""
+def mission_name(path: str) -> str:
+    """The name of a mission in the file the player added. The servers of The
+    Dark Mod append a part of the checksum to it."""
+    name = re.sub(r"_[0-9a-f]{16}$", "", os.path.splitext(os.path.basename(path))[0].lower())
+    return re.sub(r"[^a-z0-9_-]+", "_", name).strip("_") or "mission"
+
+
+def _mission_maps(packs: list[str]) -> list[str]:
+    """its maps, the first one to play in front"""
+    maps, first = {}, ""
+    for p in packs:
+        with zipfile.ZipFile(p) as z:
+            names = {n.replace("\\", "/").lower(): n for n in z.namelist()}
+            for low, n in names.items():
+                if low.startswith("maps/") and low.endswith(".proc") and low[:-5] + ".map" in names:
+                    maps[low[:-5]] = os.path.splitext(n.replace("\\", "/"))[0]
+            if "startingmap.txt" in names:
+                first = "maps/" + z.read(names["startingmap.txt"]).decode("latin-1").strip().lower()
+    return sorted(maps.values(), key=lambda m: m.lower() != first)
+
+
+def check_mission(path: str) -> str:
+    """Is this file a mission? Returns the version of The Dark Mod it asks for, if that is newer than 2.0."""
+    try:
+        if not _mission_maps([path]):
+            raise DataError(tr("There is no map in the mission {}.", os.path.basename(path)))
+        with zipfile.ZipFile(path) as z:
+            info = next((z.read(n).decode("latin-1") for n in z.namelist() if n.lower() == "darkmod.txt"), "")
+    except zipfile.BadZipFile:
+        raise DataError(tr("{} is not a mission of The Dark Mod.", os.path.basename(path))) from None
+    wanted = re.search(r"Required TDM Version:\s*v?(\d+)\.(\d+)", info, re.I)
+    # 2.0 and 2.00 are the same, 2.1 is 2.10
+    return wanted[0].split(":")[1].strip() if wanted and (int(wanted[1]), int(wanted[2].ljust(2, "0"))) > (2, 0) else ""
+
+
+def _missions(game: str, added=()) -> dict[str, list[str]]:
+    """The Dark Mod: name of the mission -> its archives. An added file replaces the installed mission."""
     root = os.path.join(game, "fms")
     found = {}
     for name in sorted(os.listdir(root) if os.path.isdir(root) else [], key=str.lower):
@@ -78,16 +114,16 @@ def _missions(game: str) -> dict[str, list[str]]:
             if os.path.isdir(folder) else []
         if packs:
             found[name.lower()] = [os.path.join(folder, f) for f in packs]
+    for path in added:
+        found[mission_name(path)] = [os.path.abspath(path)]
     return found
 
 
-def list_maps(game: str) -> list[str]:
+def list_maps(game: str, added=()) -> list[str]:
     """the maps, or the missions of The Dark Mod"""
     from d3dc.vfs import GameVFS
     if is_tdm(game):
-        names = [f"fms/{n}" for n in _missions(game)]
-        if not names:
-            raise DataError(tr("There is no mission in the folder fms of The Dark Mod."))
+        names = [f"fms/{n}" for n in _missions(game, added)]
         return sorted(names, key=lambda n: n != "fms/training_mission")
     vfs = GameVFS(game)
     names = [os.path.splitext(e.name)[0] for e in vfs.files("maps/", ".proc")]
@@ -236,7 +272,19 @@ def _convert_textures(vfs, textures, report, line):
         line(tr("{} textures failed, for example {}", len(man["failed"]), next(iter(man["failed"].items()))))
 
 
-def _build_tdm(game, mission, target, formats, keep, step, line, cancelled) -> list[str]:
+PART_LIMIT = 2_800_000      # bytes in files of one part of a map, about half of what it takes in memory
+
+
+def _largest_part(overlay: str) -> int:
+    parts: dict[str, int] = {}
+    for f in os.scandir(os.path.join(overlay, "maps")):
+        name, _, kind = f.name.partition(".")
+        if re.search(r"_seg\d+$", name) and kind != "proc":
+            parts[name] = parts.get(name, 0) + f.stat().st_size
+    return max(parts.values(), default=0)
+
+
+def _build_tdm(game, mission, packs, target, formats, keep, step, line, cancelled) -> list[str]:
     """One mission of The Dark Mod. Other order than for Doom 3: decoration is
     lit and merged with the map, which needs the finished models."""
     import convert
@@ -250,16 +298,11 @@ def _build_tdm(game, mission, target, formats, keep, step, line, cancelled) -> l
     overlay = os.path.join(disc, "base")
     os.makedirs(source)
     os.makedirs(overlay)
-    packs = _missions(game)[mission]
     everything = [os.path.join(game, f) for f in sorted(os.listdir(game), key=str.lower) if f.lower().endswith(".pk4")]
     with open(os.path.join(source, PAKS), "w", encoding="utf-8") as f:
         f.write("\n".join(map(os.path.abspath, everything + packs)) + "\n")
     vfs = GameVFS(source)
-    maps = []
-    for p in packs:
-        with zipfile.ZipFile(p) as z:
-            maps += [os.path.splitext(n)[0] for n in z.namelist() if n.lower().startswith("maps/") and
-                     n.lower().endswith(".proc")]
+    maps = _mission_maps(packs)
     if not maps:
         raise DataError(tr("There is no map in the mission {}.", mission))
     boot, ip_bin = _boot(True)
@@ -274,6 +317,9 @@ def _build_tdm(game, mission, target, formats, keep, step, line, cancelled) -> l
         args = argparse.Namespace(gamedir=source, overlay=overlay, textures=textures, map=None, maps=maps,
                                   segment_mb=1.4, statics=True)
         convert.cmd_engine(args)
+        if _largest_part(overlay) > PART_LIMIT:
+            line(tr("Warning: the mission {} has an open area that is too large for the memory of the Dreamcast. "
+                    "It will probably not start.", mission))
         step(.66, .84, tr("Computing the lighting of the maps"))
         convert.cmd_render(args)
         convert.cmd_sounds(args, step(.84, .88, tr("Converting sounds")))
@@ -290,17 +336,26 @@ def _build_tdm(game, mission, target, formats, keep, step, line, cancelled) -> l
 
 
 def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | None = None, keep: bool = False,
-          progress=lambda part, text: None, line=print, cancelled=lambda: False) -> list[str]:
-    """progress( 0..1, step ). Returns the images."""
+          progress=lambda part, text: None, line=print, cancelled=lambda: False, missions=()) -> list[str]:
+    """progress( 0..1, step ). missions: files with more missions of The Dark Mod. Returns the images."""
     import convert
     from d3dc.vfs import GameVFS
     game = find_game(source)
     tdm = is_tdm(game)
     vfs = None if tdm else GameVFS(game)
     folder = "demo" if vfs and vfs.flavour == "demo" else "base"
-    every = list_maps(game)
+    if missions and not tdm:
+        raise DataError(tr("Missions need the data of The Dark Mod (tdm_base01.pk4)."))
+    for path in missions:
+        newer = check_mission(path)
+        if newer:
+            line(tr("Warning: {} asks for The Dark Mod {}. The port is based on 2.0, the mission may not work.",
+                    mission_name(path), newer))
+    every = list_maps(game, missions)
+    if tdm and not every:
+        raise DataError(tr("There is no mission in the folder fms of The Dark Mod. Please add one."))
     if tdm and not maps:
-        maps = every[:1]
+        maps = ["fms/" + mission_name(p) for p in missions] or every[:1]
     maps = [m for m in every if not maps or m in maps or m.rsplit("/", 1)[-1] in maps]
     if not maps:
         raise DataError(tr("None of the chosen maps is in the data."))
@@ -323,7 +378,8 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
         results = []
         for n, m in enumerate(maps):
             part = functools.partial(step, first=n / len(maps), share=1 / len(maps))
-            results += _build_tdm(game, m.split("/", 1)[1], target, formats, keep, part, line, cancelled)
+            name = m.split("/", 1)[1]
+            results += _build_tdm(game, name, _missions(game, missions)[name], target, formats, keep, part, line, cancelled)
         progress(1, tr("Done"))
         return results
 

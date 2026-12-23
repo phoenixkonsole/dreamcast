@@ -27,6 +27,7 @@ together with a camera are in its segment too.
 """
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass
 
@@ -107,6 +108,12 @@ class MapSegment:
 
 # The Dark Mod: only few entities use these navigation files
 RARE_AAS = {"aas_rat", "aas100", "aas_elemental"}
+
+
+# The Dark Mod: they rule the whole map from the place where the mapper put
+# them: names, sounds and light of its zones, the goals of the mission
+EVERYWHERE = re.compile(rb"atdm:(location_settings|ambient_world|difficulty_settings|shop|target_addobjectives|"
+                        rb"target_setobjective_\w+)$|info_location(separator)?$", re.I)
 
 
 def _vec(s: bytes):
@@ -221,6 +228,11 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         if ent_area[r] >= 0:
             ent_area[i] = ent_area[r]
 
+    if costs is not None and costs.defs.resolve("atdm:location_settings"):
+        for i, d in enumerate(kv):
+            if EVERYWHERE.match(d.get(b"classname", b"")) or d.get(b"name", b"").lower() == b"ambient_world":
+                ent_area[i] = -1
+
     # entity -> owned collision model
     ent_model = {}
     for i, d in enumerate(kv):
@@ -324,7 +336,11 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         sub = collision.subset_model(world, [i for i in sel if i < npoly],
                                      [i - npoly for i in sel if i >= npoly])
         sub.nodes = collision.prune_nodes(world.nodes, collision.item_bounds(sub))
-        seg_models = [models[ent_model[i]] for i in keep if i in ent_model]
+        own = [ent_model[i] for i in keep if i in ent_model]
+        # the shape of another entity, which may be elsewhere ("clipmodel")
+        lent = {v for i in keep for k, v in kv[i].items() if v in owned and k.lower() not in (b"name", b"model")
+                and k.lower().startswith(b"clipmodel")} - set(own)
+        seg_models = [models[n] for n in own + sorted(lent)]
         near_place = _near(place_box, border, MARGIN)
         here = [p for n, p in enumerate(places) if near_place[n] or p.areas & areas]
         seg_models += [models[n] for n in sorted({p.model.encode("latin-1") for p in here if p.inline})]

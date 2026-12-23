@@ -1220,7 +1220,14 @@ bool idInterpreter::Execute( void ) {
 		instructionPointer++;
 
 		if ( !--runaway ) {
+#ifdef ID_DREAMCAST_PORT
+			// waits of an object in another part of the map return at once
+			Warning( "runaway loop in thread '%s', ended", thread->GetThreadName() );
+			threadDying = true;
+			break;
+#else
 			Error( "runaway loop error" );
+#endif
 		}
 
 		// next statement

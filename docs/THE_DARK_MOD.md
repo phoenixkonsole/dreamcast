@@ -1,7 +1,7 @@
 # The Dark Mod auf dem Dreamcast
 
 The Dark Mod 2.0 ist ein eigenständiges Schleichspiel auf Basis der Engine von
-Doom 3. Dieser Branch (`the-dark-mod-dc`) enthält seine Spiellogik in
+Doom 3. Der Branch `the-dark-mod-dc` enthält seine Spiellogik in
 `engine/tdm` und dieselbe Dreamcast-Engine wie der Doom-Port.
 
 > **Keine Spieldaten enthalten.** The Dark Mod gibt es kostenlos auf
@@ -25,8 +25,19 @@ eigenes Image (GDI, oder CDI mit rund 630 MB für eine 80-Minuten-CD-R).
 python tools/gdicreator/gdicreator.py DARKMOD ZIEL --maps training_mission
 ```
 
-Es sind nur Daten der Version 2.0 getestet. Andere Missionen gehören nach
-`fms/NAME/NAME.pk4`; ob sie laufen, ist offen.
+Weitere Missionen nimmt der Creator mit **Mission hinzufügen …** auf, in der
+Kommandozeile mit `--mission DATEI.pk4`. Der Spielordner bleibt unverändert.
+Es gibt sie auf [thedarkmod.com](https://www.thedarkmod.com/missions/), oft
+für neuere Versionen als 2.0. Dann warnt der Creator, ebenso bei offenen
+Gebieten, die zu groß für den Speicher sind.
+
+Damit getestet, Stand Dezember 2026:
+
+| Mission | Ergebnis in Flycast |
+|---|---|
+| In a Time of Need | startet, alle 8 Kartenteile zweimal durchlaufen |
+| The Builder Roads | startet, alle 13 Kartenteile zweimal durchlaufen |
+| Window of Opportunity (verlangt 2.06) | startet nicht, der Speicher reicht nicht |
 
 ## Steuerung
 
@@ -86,3 +97,4 @@ bekommen. Die Dateien des Creators erneuert `make -C dc GAME=tdm creator`.
   Den Ton hat noch niemand abgehört
 - KI hört nicht durch Portale zwischen Kartenteilen
 - Missionen neuerer Versionen als 2.0
+- Gras ist auf 300 Büschel je Fläche begrenzt

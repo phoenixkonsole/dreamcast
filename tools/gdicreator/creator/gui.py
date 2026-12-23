@@ -22,6 +22,7 @@ class App(tk.Tk):
         self.stop = threading.Event()
         self.running = False
         self.maps: list[str] = []
+        self.missions: list[str] = []       # files the player added
         self.source, self.target = tk.StringVar(), tk.StringVar(value=os.path.join(os.path.expanduser("~"), "Doom3DC"))
         self.formats = {"gdi": tk.BooleanVar(value=True), "cdi": tk.BooleanVar(value=True),
                         "tracks": tk.BooleanVar(value=False)}
@@ -30,7 +31,7 @@ class App(tk.Tk):
         f = ttk.Frame(self, padding=14)
         f.pack(fill="both", expand=True)
         f.columnconfigure(1, weight=1)
-        self.label(ttk.Label(f, font=("TkDefaultFont", 16, "bold")), "Doom 3 for Dreamcast").grid(
+        self.label(ttk.Label(f, font=("TkDefaultFont", 16, "bold")), "Doom 3 and The Dark Mod for Dreamcast").grid(
             columnspan=2, sticky="w")
         self.language = ttk.Combobox(f, values=list(lang.NAMES.values()), state="readonly", width=9)
         self.language.set(lang.NAMES[lang.current])
@@ -53,6 +54,8 @@ class App(tk.Tk):
                    "Keep intermediate files (makes the next run faster)").pack(anchor="w", pady=(6, 0))
         box = self.label(ttk.LabelFrame(f, padding=8), "Maps (none selected: all) or missions")
         box.grid(row=5, columnspan=3, sticky="nsew")
+        self.add = self.label(ttk.Button(box, command=self.pick_missions, state="disabled"), "Add mission …")
+        self.add.pack(side="bottom", anchor="w", pady=(6, 0))
         self.list = tk.Listbox(box, selectmode="extended", height=6, exportselection=False)
         self.list.pack(fill="both", expand=True)
         f.rowconfigure(5, weight=1)
@@ -89,15 +92,43 @@ class App(tk.Tk):
     def load(self, path):
         try:
             self.source.set(build.find_game(path))
-            self.maps = build.list_maps(self.source.get())
+            self.maps = build.list_maps(self.source.get(), self.missions)
+            tdm = build.is_tdm(self.source.get())
         except (build.DataError, OSError, ValueError) as e:
             messagebox.showerror("Doom 3 Dreamcast", str(e))
             return
+        self.add["state"] = "normal" if tdm else "disabled"
+        self.show_maps(self.maps[:1] if tdm else [])        # one mission makes one image
+
+    def show_maps(self, selected):
         self.list.delete(0, "end")
-        for m in self.maps:
+        for i, m in enumerate(self.maps):
             self.list.insert("end", m.split("/", 1)[1])
-        if build.is_tdm(self.source.get()):
-            self.list.selection_set(0)      # one mission makes one image
+            if m in selected:
+                self.list.selection_set(i)
+                self.list.see(i)
+
+    def pick_missions(self):
+        self.add_missions(filedialog.askopenfilenames(
+            title=tr("Missions of The Dark Mod"), filetypes=[(tr("Missions"), "*.pk4 *.zip"), (tr("All files"), "*")]))
+
+    def add_missions(self, paths):
+        new = []
+        for path in paths:
+            try:
+                newer = build.check_mission(path)
+            except (build.DataError, OSError) as e:
+                messagebox.showerror("Doom 3 Dreamcast", str(e))
+                continue
+            name = build.mission_name(path)
+            if newer:
+                messagebox.showwarning("Doom 3 Dreamcast", tr(
+                    "Warning: {} asks for The Dark Mod {}. The port is based on 2.0, the mission may not work.", name, newer))
+            self.missions = [m for m in self.missions if build.mission_name(m) != name] + [path]
+            new.append("fms/" + name)
+        if new:
+            self.maps = build.list_maps(self.source.get(), self.missions)
+            self.show_maps(new)
 
     def pick_target(self):
         path = filedialog.askdirectory(title=tr("Output folder"))
@@ -115,18 +146,26 @@ class App(tk.Tk):
                                 tr("Please choose the game data, an output folder and at least one output."))
             return
         args = (self.source.get(), self.target.get(), formats,
-                [self.maps[i] for i in self.list.curselection()] or None, self.keep.get())
+                [self.maps[i] for i in self.list.curselection()] or None, self.keep.get(),
+                self.missions if str(self.add["state"]) == "normal" else [])
         self.stop.clear()
         self.running = True
         self.label(self.button, "Cancel")
         threading.Thread(target=self.work, args=args, daemon=True).start()
 
     def work(self, *args):
+        *args, missions = args
         put = self.messages.put
+        warnings = []
+
+        def line(text):
+            put(("line", text))
+            if text.startswith(tr("Warning:")):
+                warnings.append(text)
         try:
-            made = build.build(*args, progress=lambda p, t: put(("progress", p, t)), line=lambda s: put(("line", s)),
-                               cancelled=self.stop.is_set)
-            put(("done", tr("Done") + ":\n" + "\n".join(made)))
+            made = build.build(*args, progress=lambda p, t: put(("progress", p, t)), line=line,
+                               cancelled=self.stop.is_set, missions=missions)
+            put(("done", tr("Done") + ":\n" + "\n".join(made + warnings)))
         except build.Cancelled:
             put(("cancelled",))
         except (build.DataError, OSError) as e:

@@ -6,8 +6,8 @@
 
 ## English
 
-Makes a disc image for the Dreamcast from your own Doom 3 data. Runs on
-Windows, macOS and Linux. Game data is not included.
+Makes a disc image for the Dreamcast from your own data of Doom 3 or
+[The Dark Mod](#the-dark-mod). Runs on Windows, macOS and Linux. Game data is not included.
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
    switch it at the top right, or on the command line with `--lang en` or `de`.
@@ -54,16 +54,26 @@ are built by `.github/workflows/gdicreator.yml`.
 
 ### The Dark Mod
 
-Choose the folder with `tdm_base01.pk4` instead, and one of the missions from
-its folder `fms`. Without a choice you get the training mission. Every mission
-makes an image of its own, in about five minutes. Tested with version 2.0 and
-its two missions. The data is free of charge but has its own licences: do not
+Choose the folder with `tdm_base01.pk4` instead. The list then shows the
+missions from its folder `fms`. **Add mission …** adds more of them: pick the
+`.pk4` files, for example from [thedarkmod.com](https://www.thedarkmod.com/missions/).
+The game folder stays as it is. Every selected mission makes an image of its
+own, in about five minutes.
+
+```sh
+python tools/gdicreator/gdicreator.py DARKMOD OUTPUT --gdi --mission my_mission.pk4
+```
+
+The port is based on version 2.0. The program warns about missions that ask for
+a newer one; they may not work. The data is free of charge but has its own licences: do not
 share the images. Details (German): [docs/THE_DARK_MOD.md](../../docs/THE_DARK_MOD.md).
-After changes to the engine: `make -C dc GAME=tdm creator`.
+The source code of `resources/tdm` is in the branch `the-dark-mod-dc`; after
+changes there: `make -C dc GAME=tdm creator`.
 
 ## Deutsch
 
-Erzeugt aus deinen eigenen Doom-3-Daten ein Disc-Image für den Dreamcast.
+Erzeugt aus deinen eigenen Daten von Doom 3 oder [The Dark Mod](#the-dark-mod-1)
+ein Disc-Image für den Dreamcast.
 Läuft unter Windows, macOS und Linux. Spieldaten sind nicht enthalten.
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
@@ -113,10 +123,20 @@ Programme baut `.github/workflows/gdicreator.yml`.
 
 ### The Dark Mod
 
-Stattdessen den Ordner mit `tdm_base01.pk4` wählen und eine der Missionen aus
-dessen Ordner `fms`. Ohne Auswahl entsteht die Trainingsmission. Jede Mission
-bekommt ein eigenes Image, das dauert etwa fünf Minuten. Getestet mit Version
-2.0 und ihren beiden Missionen. Die Daten sind kostenlos, haben aber eigene
+Stattdessen den Ordner mit `tdm_base01.pk4` wählen. Die Liste zeigt dann die
+Missionen aus dessen Ordner `fms`. **Mission hinzufügen …** nimmt weitere auf:
+einfach die `.pk4`-Dateien auswählen, zum Beispiel von
+[thedarkmod.com](https://www.thedarkmod.com/missions/). Der Spielordner bleibt
+unverändert. Jede gewählte Mission bekommt ein eigenes Image, das dauert jeweils
+etwa fünf Minuten.
+
+```sh
+python tools/gdicreator/gdicreator.py DARKMOD ZIEL --gdi --mission meine_mission.pk4
+```
+
+Der Port basiert auf Version 2.0. Verlangt eine Mission eine neuere, warnt das
+Programm; sie läuft dann vielleicht nicht. Die Daten sind kostenlos, haben aber eigene
 Lizenzen: Images nicht weitergeben. Mehr in
-[docs/THE_DARK_MOD.md](../../docs/THE_DARK_MOD.md). Nach Änderungen an der Engine:
+[docs/THE_DARK_MOD.md](../../docs/THE_DARK_MOD.md). Der Quelltext
+zu `resources/tdm` liegt im Branch `the-dark-mod-dc`, nach Änderungen dort:
 `make -C dc GAME=tdm creator`.

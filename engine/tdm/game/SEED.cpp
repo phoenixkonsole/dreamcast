@@ -1796,6 +1796,23 @@ void Seed::ComputeEntityCount( void )
 		m_iNumEntities = max_entities;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	// one tuft of grass takes about 2 KB in the combined models
+	const int DC_MAX_SEED_ENTITIES = 300;
+	if (m_iNumEntities > DC_MAX_SEED_ENTITIES)
+	{
+		const float share = (float)DC_MAX_SEED_ENTITIES / m_iNumEntities;
+		for( int i = 0; i < n; i++ )
+		{
+			if (!m_Classes[i].pseudo && !m_Classes[i].watch && m_Classes[i].numEntities > 0)
+			{
+				m_Classes[i].numEntities = Max( 1, (int)(m_Classes[i].numEntities * share) );
+			}
+		}
+		m_iNumEntities = DC_MAX_SEED_ENTITIES;
+	}
+#endif
+
 	if (m_iDebug > 0)
 	{
 		gameLocal.Printf( "SEED %s: Entity count: %i.\n", GetName(), m_iNumEntities );
