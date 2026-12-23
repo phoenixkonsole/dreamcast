@@ -29,7 +29,7 @@ def radius(m):
 
 def test_skin_gets_round():
     old = tube("models/weapons/berserk/fist")
-    new = viewmodels.smooth_skin(old)
+    new = viewmodels.smooth_skin(old, "models/md5/weapons/fists_view/fists.md5mesh")
     r, p = radius(new)
     a, b = old.meshes[0], new.meshes[0]
     assert len(b.tris) > len(a.tris) and np.array_equal(b.scaled[:len(a.scaled)], a.scaled)
@@ -46,7 +46,7 @@ def test_skin_gets_round():
     assert len(open_edges) == 16
     # weapons keep their edges
     metal = tube("models/weapons/pistol/pistol")
-    assert viewmodels.smooth_skin(metal).meshes[0] is metal.meshes[0]
+    assert viewmodels.smooth_skin(metal, "models/md5/weapons/pistol_view/p.md5mesh").meshes[0] is metal.meshes[0]
 
 
 def test_relief():
@@ -75,3 +75,23 @@ def test_first_frame():
     a = anims.MD5Anim(24, [(b"origin", -1, 0, 0), (b"a", 0, 1, 0), (b"b", 1, 0, 1)], np.zeros((1, 6), np.float32),
                       np.array([[0] * 6, [0] * 6, [0, 2, 0, 0, 0, 0]], np.float32), np.array([[5]], np.float32))
     assert np.allclose(viewmodels.first_frame(a)[2, :, 3], (5, 2, 0))
+
+
+def test_people_and_skins():
+    class Files:
+        def files(self, prefix, ext):
+            return [type("E", (), {"name": "skins/a.skin"})]
+
+        def read(self, name):
+            return b'skin a { // text\n model "x"\n a/b "a/c"\n } skin b { a/b a/d /* no */ }'
+
+    assert viewmodels.skins(Files()) == {"a/b": {"a/c", "a/d"}}
+    assert viewmodels.is_person("models/md5/monsters/imp/imp.md5mesh")
+    assert not viewmodels.is_person("models/md5/props/pistol.md5mesh")
+    head = tube("models/characters/x/face", sides=10, length=12)
+    assert len(viewmodels.smooth_skin(head, "models/md5/heads/x/x.md5mesh").meshes[0].tris) > len(head.meshes[0].tris)
+    assert viewmodels.smooth_skin(head, "models/md5/monsters/x/x.md5mesh") is head
+
+
+def test_people_look_the_same_from_both_sides():
+    assert viewmodels.PEOPLE.light[1] == viewmodels.PEOPLE.eye[1] == 0
