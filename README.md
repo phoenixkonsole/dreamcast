@@ -11,9 +11,10 @@ und sie läuft mit den **Originaldaten**: Vollversion oder Demo.
 > Demo-Lizenz dürfen aus der Demo erzeugte Daten nicht weitergegeben
 > werden. Fertige Disc-Images mit Spieldaten verteilt dieses Projekt daher nie.
 
-**Status:** Frühe Entwicklung, erstes PowerVR2-Menü in Flycast. Noch nicht
-spielbar. Siehe [docs/ROADMAP.md](docs/ROADMAP.md) und die offenen Punkte in
-[docs/TODO.md](docs/TODO.md).
+**Status:** Spielbar im Emulator Flycast, getestet mit den drei Karten der Demo.
+Auf echter Hardware noch nicht getestet. Offene Punkte: [docs/TODO.md](docs/TODO.md),
+Stand: [docs/ROADMAP.md](docs/ROADMAP.md). Ein Disc-Image aus deinen Daten baut
+der [Image Creator](tools/gdicreator/README.md).
 
 ## Hauptmenü auf der Dreamcast
 

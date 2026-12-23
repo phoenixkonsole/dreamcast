@@ -140,6 +140,10 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   `DC_ANIMCHECK` vergleicht im Host-Build jede Animation mit dem Text:
   größte Abweichung 0,006 (Quaternion) und 0,075 Einheiten (Raumschiff mit
   ~10.000 Einheiten Weg). Host-Spitze des Startsegments 33,3 → 22,3 MB.
+- [x] KI-Gebiete außerhalb des Kartenteils teilen sich einen Eintrag (vorher
+  60 Byte für jedes der bis zu 10.000 Gebiete einer Karte, am Stück). Routen
+  von 4.000 Gebietspaaren je Teil sind gleich geblieben. Der Zwischenspeicher
+  für Routen darf 256 KB statt 2 MB groß werden.
 - 🔴 Animationen beim Abspielen vom GD-ROM: lange Sequenzen (bis 0,7 MB)
   laden synchron. Vorab laden, wenn ein Skript eine Sequenz ankündigt.
 - [x] `.bss` 2,74 → 1,43 MB: Netzwerk-Server/-Client auf einen Client
