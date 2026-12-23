@@ -614,6 +614,9 @@ void idRenderWorldLocal::ClearPortalStates() {
 	// all portals start off open
 	for ( i = 0 ; i < numInterAreaPortals ; i++ ) {
 		doublePortals[i].blockingBits = PS_BLOCK_NONE;
+#ifdef DC_TDM
+		doublePortals[i].lossPlayer = 0.0f;
+#endif
 	}
 
 	// flood fill all area connections

@@ -206,6 +206,11 @@ public:
 
 								// Returns a pointer to the dictionary with language specific strings.
 	virtual const idLangDict *	GetLanguageDict( void ) = 0;
+#ifdef DC_TDM
+								// The Dark Mod: its own translations, with those of the mission
+	virtual class I18N *		GetI18N( void ) = 0;
+	virtual const char *		Translate( const char *str ) = 0;
+#endif
 
 								// Returns key bound to the command
 	virtual const char *		KeysFromBinding( const char *bind ) = 0;

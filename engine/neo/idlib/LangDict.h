@@ -65,6 +65,11 @@ public:
 
 	const char *			AddString( const char *str );
 	const char *			GetString( const char *str ) const;
+#ifdef DC_TDM
+	bool					Load( const char *fileName, bool clear, unsigned int remapCount, const char *remap );	// pairs of characters: from, to
+	const char *			GetString( const char *str, bool warn ) const;	// a missing string without a warning
+	void					Print( void ) const;
+#endif
 
 							// adds the value and key as passed (doesn't generate a "#str_xxxxx" key or ensure the key/value pair is unique)
 	void					AddKeyVal( const char *key, const char *val );

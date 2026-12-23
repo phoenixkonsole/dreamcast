@@ -56,6 +56,9 @@ public:
 	void				AddToFront( idLinkList &node );
 
 	void				Remove( void );
+	void				RemoveHeadsafe( void );				// the next node becomes the head if this one was it
+	idLinkList *		NextNodeCircular( void ) const;		// may return the head
+	idLinkList *		PrevNodeCircular( void ) const;
 
 	type *				Next( void ) const;
 	type *				Prev( void ) const;
@@ -338,6 +341,43 @@ Sets the object that this node is associated with.
 template< class type >
 void idLinkList<type>::SetOwner( type *object ) {
 	owner = object;
+}
+
+template< class type >
+void idLinkList<type>::RemoveHeadsafe( void ) {
+
+	// If this is the head, must walk list and tell all our little buddies
+	// that we are no longer the head, and that the next node now is.
+	if (head == this)
+	{
+		idLinkList<type>* p_cursor = next;
+
+		while ((p_cursor != NULL) && (p_cursor != this))
+		{
+			p_cursor->head = next;
+			p_cursor = p_cursor->next;
+		}
+	}
+
+	// Now back to ID's original code
+	prev->next = next;
+	next->prev = prev;
+
+	next = this;
+	prev = this;
+	head = this;
+
+
+}
+
+template< class type >
+idLinkList<type> *idLinkList<type>::NextNodeCircular( void ) const {
+	return next;
+}
+
+template< class type >
+idLinkList<type> *idLinkList<type>::PrevNodeCircular( void ) const {
+	return prev;
 }
 
 #endif /* !__LINKLIST_H__ */

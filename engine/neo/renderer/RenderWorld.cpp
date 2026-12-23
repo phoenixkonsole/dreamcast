@@ -870,6 +870,9 @@ exitPortal_t idRenderWorldLocal::GetPortal( int areaNum, int portalNum ) {
 			ret.areas[1] = portal->intoArea;
 			ret.w = portal->w;
 			ret.blockingBits = portal->doublePortal->blockingBits;
+#ifdef DC_TDM
+			ret.lossPlayer = portal->doublePortal->lossPlayer;
+#endif
 			ret.portalHandle = portal->doublePortal - doublePortals + 1;
 			return ret;
 		}
@@ -2176,3 +2179,20 @@ const idMaterial *R_RemapShaderBySkin( const idMaterial *shader, const idDeclSki
 
 	return skin->RemapShaderBySkin( shader );
 }
+
+#ifdef DC_TDM
+/*
+===================
+idRenderWorldLocal::SetPortalPlayerLoss
+===================
+*/
+void idRenderWorldLocal::SetPortalPlayerLoss( qhandle_t portal, float loss ) {
+	if ( portal == 0 ) {
+		return;
+	}
+	if ( portal < 1 || portal > numInterAreaPortals ) {
+		common->Error( "SetPortalPlayerLoss: bad portal number %i", portal );
+	}
+	doublePortals[portal - 1].lossPlayer = loss;
+}
+#endif

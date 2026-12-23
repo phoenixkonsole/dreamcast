@@ -28,6 +28,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 
+#include "idlib/Str.h"
 #include "idlib/bv/Box.h"
 
 idBox box_zero( vec3_zero, vec3_zero, mat3_identity );
@@ -847,4 +848,11 @@ int idBox::GetParallelProjectionSilhouetteVerts( const idVec3 &projectionDir, id
 	}
 
 	return index[0];
+}
+
+// from The Dark Mod
+const char * idBox::ToString( const int precision ) const {
+	idVec3 min = center - extents;
+	idVec3 max = center + extents;
+	return idStr( min.ToString( precision ) ) + " -> " + idStr( max.ToString( precision ) ) + " (" + idStr( axis.ToString() ) + ")";
 }

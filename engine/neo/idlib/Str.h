@@ -221,6 +221,17 @@ public:
 	void				Fill( const char ch, int newlen );
 
 	int					Find( const char c, int start = 0, int end = -1 ) const;
+	// from The Dark Mod
+	int					Count( const char c, int start = 0, int end = -1 ) const;
+	idStr				RandomPart( const float rand, const char c = ',' ) const;	// one part of a list "a,b,c", 0 < rand <= 1
+	bool				StripLeadingOnce( const char c );
+	void				StripLeadingWhitespace( void );
+	void				StripWhitespace( void );
+	void				Replace( const char old, const char nw );
+	void				Remove( const char *old );
+	void				Remove( const char rem );
+	void				Remap( const unsigned int tablesize, const char *table );	// pairs of characters: from, to
+	static int			CountChar( const char *str, const char c, int start = 0, int end = -1 );
 	int					Find( const char *text, bool casesensitive = true, int start = 0, int end = -1 ) const;
 	bool				Filter( const char *filter, bool casesensitive ) const;
 	int					Last( const char c ) const;						// return the index to the last occurance of 'c', returns -1 if not found
@@ -1102,5 +1113,12 @@ size_t D3_UTF8CountCodepoints( const char *str, size_t n = -1 );
 // if str contains <= n codepoints, it's not modified and the number of bytes in it
 // is still returned (excluding terminating \0)
 size_t D3_UTF8CutOffAfterNCodepoints( char *str, size_t n );
+
+ID_INLINE int idStr::Count( const char c, int start, int end ) const {
+	if ( end == -1 ) {
+		end = len;
+	}
+	return idStr::CountChar( data, c, start, end );
+}
 
 #endif /* !__STR_H__ */

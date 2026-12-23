@@ -357,6 +357,8 @@ public:
 
 	idVec3			Cross( const idVec3 &a ) const;
 	idVec3 &		Cross( const idVec3 &a, const idVec3 &b );
+	idVec3 &		MulCW( const idVec3 &a );		// component by component
+	idVec3 &		DivCW( const idVec3 &a );
 	float			Length( void ) const;
 	float			LengthSqr( void ) const;
 	float			LengthFast( void ) const;
@@ -394,7 +396,26 @@ public:
 extern idVec3 vec3_origin;
 #define vec3_zero vec3_origin
 
+ID_INLINE idVec3 &idVec3::MulCW( const idVec3 &a ) {
+	x *= a.x;
+	y *= a.y;
+	z *= a.z;
+
+	return *this;
+}
+
+ID_INLINE idVec3 &idVec3::DivCW( const idVec3 &a ) {
+	x /= a.x;
+	y /= a.y;
+	z /= a.z;
+
+	return *this;
+}
+
 ID_INLINE idVec3::idVec3( void ) {
+#ifdef DC_TDM
+	x = y = z = 0.0f;		// The Dark Mod relies on it
+#endif
 }
 
 ID_INLINE idVec3::idVec3( const float x, const float y, const float z ) {
@@ -1933,6 +1954,7 @@ public:
 
 					idPolar3( void );
 					explicit idPolar3( const float radius, const float theta, const float phi );
+					explicit idPolar3( const idVec3 vec3 );
 
 	void			Set( const float radius, const float theta, const float phi );
 
@@ -1945,6 +1967,13 @@ public:
 };
 
 ID_INLINE idPolar3::idPolar3( void ) {
+}
+
+ID_INLINE idPolar3::idPolar3( const idVec3 vec3 ) {
+	assert( vec3.x > 0 );
+	this->radius = vec3.x;
+	this->theta = vec3.y;
+	this->phi = vec3.z;
 }
 
 ID_INLINE idPolar3::idPolar3( const float radius, const float theta, const float phi ) {

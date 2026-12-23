@@ -50,6 +50,9 @@ typedef struct portal_s {
 typedef struct doublePortal_s {
 	struct portal_s	*		portals[2];
 	int						blockingBits;	// PS_BLOCK_VIEW, PS_BLOCK_AIR, etc, set by doors that shut them off
+#ifdef DC_TDM
+	float					lossPlayer;
+#endif
 
 	// A portal will be considered closed if it is past the
 	// fog-out point in a fog volume.  We only support a single
@@ -222,6 +225,9 @@ public:
 	qhandle_t				FindPortal( const idBounds &b ) const;
 	void					SetPortalState( qhandle_t portal, int blockingBits );
 	int						GetPortalState( qhandle_t portal );
+#ifdef DC_TDM
+	void					SetPortalPlayerLoss( qhandle_t portal, float loss );
+#endif
 	bool					AreasAreConnected( int areaNum1, int areaNum2, portalConnection_t connection );
 	void					FloodConnectedAreas( portalArea_t *area, int portalAttributeIndex );
 	idScreenRect &			GetAreaScreenRect( int areaNum ) const { return areaScreenRect[areaNum]; }

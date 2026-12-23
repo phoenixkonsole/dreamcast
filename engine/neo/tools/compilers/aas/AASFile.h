@@ -60,6 +60,10 @@ If you have questions concerning this license or the applicable additional terms
 #define TFL_SPECIAL					BIT(12)		// special
 #define TFL_WATER					BIT(21)		// travel through water
 #define TFL_AIR						BIT(22)		// travel through air
+#ifdef DC_TDM
+#define TFL_DOOR					BIT(23)		// travel through a not-open door
+#define AREA_DOOR					BIT(8)		// area contains one or more doors
+#endif
 
 // face flags
 #define FACE_SOLID					BIT(0)		// solid at the other side

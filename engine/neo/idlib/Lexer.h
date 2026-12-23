@@ -197,6 +197,7 @@ public:
 	float			ParseFloat( bool *errorFlag = NULL );
 					// parse matrices with floats
 	int				Parse1DMatrix( int x, float *m );
+	int				Parse1DMatrix( int x, int *m );
 	int				Parse2DMatrix( int y, int x, float *m );
 	int				Parse3DMatrix( int z, int y, int x, float *m );
 					// parse a braced section into a string
@@ -304,5 +305,7 @@ ID_INLINE void idLexer::SetFlags( int flags ) {
 ID_INLINE int idLexer::GetFlags( void ) {
 	return idLexer::flags;
 }
+
+
 
 #endif /* !__LEXER_H__ */

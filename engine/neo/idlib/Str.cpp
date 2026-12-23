@@ -2066,3 +2066,178 @@ size_t D3_UTF8CutOffAfterNCodepoints( char *str, size_t n )
 	}
 	return (size_t)(str - t);
 }
+
+// from The Dark Mod
+idStr idStr::RandomPart( const float rand, const char c ) const {
+	idStr part;
+
+	// check for list and if found, use random part
+	int seps = Count(c);
+	if (seps > 0) {
+		// if we have X commata, we have X+1 pieces, so select one at random
+		seps ++;
+		//gameLocal.Printf("Found random list with %i parts.\n", seps);
+
+		int idx = (int) (rand * (float)seps);
+		//gameLocal.Printf("random part #%i\n", idx);
+		// split string into pieces, and select idx
+		int i = 0; int d = 0;
+		int start = 0; int end = len;
+		while (d < len) {
+			if (data[d] == c) {
+					i++;
+			}
+			if (i == idx) {
+				// found start, find end
+				start = d;
+				if (i > 0)
+				{
+					// on first part, start at 0, other parts skip "c"
+					start ++;
+				}
+				end = start;
+				while (end < len && data[end] != c)
+				{
+					end++;
+				}
+				break;
+			}
+			d++;
+		}
+		//gameLocal.Printf("Cutting %s between %i and %i.\n", data, start, end);
+		part = Mid(start, end - start);
+		// left-over separator
+		part.Strip(c);
+		// and spaces
+		part.Strip(' ');
+		if (part == "''") {
+			// default
+			part = "";
+		}
+		//gameLocal.Printf("Result: '%s'.\n", part.c_str() );
+	// end for random
+	}
+	else {
+		// copy
+		part.Append( data );
+	}
+
+	return part;
+}
+
+int idStr::CountChar( const char *str, const char c, int start, int end ) {
+	int i;
+	int count = 0;
+
+	if ( end == -1 ) {
+		end = strlen( str ) - 1;
+	}
+
+	for ( i = start; i <= end; i++ ) {
+		if ( str[i] == c ) {
+			count++;
+		}
+	}
+	return count;
+}
+
+void idStr::StripLeadingWhitespace( void ) {
+	// Tels: first count how many chars to remove, then move the data only once
+	int remove = 0;
+	// cast to unsigned char to prevent stripping off high-ASCII characters
+	while( (unsigned char)data[ remove ] <= ' ' ) {
+		remove ++;
+	}
+	len -= remove;
+	// +1 to copy the 0x00 at the end
+	memmove( &data[ 0 ], &data[ remove ], len + 1 );
+}
+
+bool idStr::StripLeadingOnce( const char c ) {
+	// Tels: The string is zero-terminated, so ignore if trying to remove zeros
+	if (c != 0x00 && len > 0 && data[0] == c)
+	{
+		// len => copy the 0x00 at the end
+		memmove( &data[ 0 ], &data[ 1 ], len );
+		len--;
+		return true;
+	}
+	return false;
+}
+
+void idStr::Replace( const char old, const char nw ) {
+	// cannot replace 0x00 or swap 0xXX to 0x00
+	assert(old);
+	assert(nw);
+
+	for( int i = 0; i < len; i++ ) {
+		if (data[i] == old) { data[i] = nw; }
+	}
+}
+
+void idStr::Remove( const char *old ) {
+	int		oldLen, i, j;
+	idStr	oldString( data );
+
+	assert(old);
+
+	oldLen = strlen( old );
+
+	// Remove the old data
+	for( i = 0, j = 0; i < len; i++ ) {
+		if( (i <= len - oldLen) && !idStr::Cmpn( &oldString[i], old, oldLen ) ) {
+			// continue after the string to be removed
+			i += oldLen - 1;
+		} else {
+			data[j] = oldString[i];
+			j++;
+		}
+	}
+	// zero-terminate
+	data[j] = 0;
+	// set new length
+	len = j;
+}
+
+void idStr::Remove( const char rem ) {
+	int		i, j;
+
+	idStr	oldString( data );
+
+	// Remove the old data
+	for( i = 0, j = 0; i < len; i++ ) {
+		if (oldString[i] != rem) {
+			data[j] = oldString[i]; j++;
+		}
+	}
+	// zero-terminate
+	data[j] = 0;
+	// set new length
+	len = j;
+}
+
+void idStr::Remap( const unsigned int count, const char *table ) {
+	assert(table);
+	assert(count < 256);
+
+	// ignore tables larger than that
+	unsigned int num = count > 256 ? 512 : 2 * count;
+
+	// this nested loop is still faster than calling Replace() "count" times when
+	// count is large, esp. as this is correct, while repeated Replace() are not,
+	// as you cannot then swap A and B (replacing in "AB" first all A with B and
+	// then all B with A will end you up with "AA" instead of "BA").
+	for (int c = 0; c < len; c++) {
+		for (unsigned int i = 0; i < num; i += 2) {
+			if (data[c] == table[i]) {
+				data[c] = table[i+1];
+				break; // abort the search once we find the replacement
+			}
+		}
+	}
+}
+
+void idStr::StripWhitespace( void ) {
+	StripLeadingWhitespace();
+	StripTrailingWhitespace();
+}

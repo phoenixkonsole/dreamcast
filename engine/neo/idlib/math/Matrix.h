@@ -389,6 +389,7 @@ public:
 	idMat3 &		OrthoNormalizeSelf( void );
 	idMat3			Transpose( void ) const;	// returns transpose
 	idMat3 &		TransposeSelf( void );
+	void			GetMat3Params( idVec3 &a, idVec3 &b, idVec3 &c ) const { a = mat[0]; b = mat[1]; c = mat[2]; }
 	idMat3			Inverse( void ) const;		// returns the inverse ( m * m.Inverse() = identity )
 	bool			InverseSelf( void );		// returns false if determinant is zero
 	idMat3			InverseFast( void ) const;	// returns the inverse ( m * m.Inverse() = identity )

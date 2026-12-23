@@ -115,8 +115,10 @@ public:
 	int				Side( const idVec3 &v, const float epsilon = 0.0f ) const;
 
 	bool			LineIntersection( const idVec3 &start, const idVec3 &end ) const;
+	bool			LineIntersection( const idVec3 &start, const idVec3 &end, float *fraction ) const;	// The Dark Mod's own version
 					// intersection point is start + dir * scale
 	bool			RayIntersection( const idVec3 &start, const idVec3 &dir, float &scale ) const;
+	void			GetPlaneParams( float &a, float &b, float &c, float &d ) const;
 	bool			PlaneIntersection( const idPlane &plane, idVec3 &start, idVec3 &dir ) const;
 
 	int				GetDimension( void ) const;
@@ -389,6 +391,43 @@ ID_INLINE const float *idPlane::ToFloatPtr( void ) const {
 
 ID_INLINE float *idPlane::ToFloatPtr( void ) {
 	return reinterpret_cast<float *>(&a);
+}
+
+ID_INLINE void idPlane::GetPlaneParams(float &fa, float &fb, float &fc, float &fd) const
+{
+	fa = a;
+	fb = b;
+	fc = c;
+	fd = d;
+}
+
+ID_INLINE bool idPlane::LineIntersection( const idVec3 &start, const idVec3 &end, float *fract ) const{
+	float d1, d2, fraction;
+
+	// This code is a copy of the lineintersection code from Id. Because of a bug
+	// Because of a bug in the calcualtion it doesn't always correctly report the intersection. Until
+	// it is confirmed that it can be fixed in the plane.h file, without braking any existing code that
+	// might rely on the current behaviour I keep this code here as a copy.
+	// Update: According to a mail from Brian (id) he says that the code is correct and is based on
+	// a slightly different assumption. I don't think so, because the exact same code doesn't work in
+	// some cases while my fix does, so I keep my version instead.
+	// d1 = Normal() * start + d;
+	d1 = -(Normal() * start + d);
+	d2 = Normal() * end + d;
+	if ( d1 == d2 ) {
+		return false;
+	}
+	if ( d1 > 0.0f && d2 > 0.0f ) {
+		return false;
+	}
+	if ( d1 < 0.0f && d2 < 0.0f ) {
+		return false;
+	}
+	fraction = ( d1 / ( d1 - d2 ) );
+	if(fract != NULL)
+		*fract = fraction;
+
+	return ( fraction >= 0.0f && fraction <= 1.0f );
 }
 
 #endif /* !__MATH_PLANE_H__ */

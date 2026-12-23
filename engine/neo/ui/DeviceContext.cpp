@@ -82,7 +82,11 @@ void idDeviceContext::SetupFonts() {
 	}
 
 	// Default font has to be added first
+#ifdef DC_TDM
+	FindFont( "fonts/stone" );
+#else
 	FindFont( "fonts" );
+#endif
 }
 
 void idDeviceContext::SetFont( int num ) {

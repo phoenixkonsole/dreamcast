@@ -292,6 +292,11 @@ typedef enum {
 	CONTENTS_FLASHLIGHT_TRIGGER	= BIT(15),	// used for triggers that are activated by the flashlight
 
 	// contents used by utils
+#ifdef DC_TDM
+	CONTENTS_FROBABLE			= BIT(16),	// only for frobbing
+	CONTENTS_RESPONSE			= BIT(17),	// stim/response
+	CONTENTS_MELEEWEAP			= BIT(18),	// melee weapons and shields
+#endif
 	CONTENTS_AREAPORTAL			= BIT(20),	// portal separating renderer areas
 	CONTENTS_NOCSG				= BIT(21),	// don't cut this brush with CSG operations in the editor
 
@@ -379,6 +384,10 @@ public:
 						// etc, will not have anything to draw.  A not drawn surface can still castShadow,
 						// which can be used to make a simplified shadow hull for a complex object set
 						// as noShadow
+#ifdef DC_TDM
+	bool				IsSlick( void ) const { return ( surfaceFlags & SURF_SLICK ) != 0; }
+	bool				IsLadder( void ) const { return ( surfaceFlags & SURF_LADDER ) != 0; }
+#endif
 	bool				IsDrawn( void ) const { return ( numStages > 0 || entityGui != 0 || gui != NULL ); }
 
 						// returns true if the material will draw any non light interaction stages

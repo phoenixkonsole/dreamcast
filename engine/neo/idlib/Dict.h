@@ -88,6 +88,8 @@ public:
 	bool				Parse( idParser &parser );
 						// copy key/value pairs from other dict not present in this dict
 	void				SetDefaults( const idDict *dict );
+	void				PrintMemory( void ) const {}
+	void				SetDefaults( const idDict *dict, const idStr &skip );	// but no keys that start with skip
 						// clear dict freeing up memory
 	void				Clear( void );
 						// print the dict

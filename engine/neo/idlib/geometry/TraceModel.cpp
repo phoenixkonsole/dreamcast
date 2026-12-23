@@ -1495,3 +1495,66 @@ void idTraceModel::GetMassProperties( const float density, float &mass, idVec3 &
 	inertiaTensor[1][2] = inertiaTensor[2][1] += mass * centerOfMass[1] * centerOfMass[2];
 	inertiaTensor[2][0] = inertiaTensor[0][2] += mass * centerOfMass[2] * centerOfMass[0];
 }
+
+// from The Dark Mod
+void idTraceModel::Rotate( const idMat3 &rotation, bool isRotationOrthogonal ) {
+	int i, j, edgeNum;
+
+	idMat3 normalRotation = rotation;
+	if (!isRotationOrthogonal) {
+		bool nonSingular = normalRotation.InverseSelf();
+		nonSingular;	//eliminates "never used" warning in release
+		assert(nonSingular);
+		normalRotation.TransposeSelf();
+	}
+
+	for ( i = 0; i < numVerts; i++ ) {
+		verts[i] *= rotation;
+	}
+
+	bounds.Clear();
+	for ( i = 0; i < numPolys; i++ ) {
+		polys[i].normal *= normalRotation;
+		if (!isRotationOrthogonal)
+			polys[i].normal.Normalize();
+		polys[i].bounds.Clear();
+		edgeNum = 0;
+		for ( j = 0; j < polys[i].numEdges; j++ ) {
+			edgeNum = polys[i].edges[j];
+			polys[i].bounds.AddPoint( verts[edges[abs(edgeNum)].v[INTSIGNBITSET(edgeNum)]] );
+		}
+		polys[i].dist = polys[i].normal * verts[edges[abs(edgeNum)].v[INTSIGNBITSET(edgeNum)]];
+		bounds += polys[i].bounds;
+	}
+
+	GenerateEdgeNormals();
+}
+
+void idTraceModel::Scale( const idVec3 &scale ) {
+	int i, j, edgeNum, d;
+	const float *scalePtr = scale.ToFloatPtr();
+	for ( d = 0; d < 3; d++ )
+		assert(scalePtr[d] != 0.0f);
+
+	for ( i = 0; i < numVerts; i++ ) {
+		for ( d = 0; d < 3; d++ )
+			verts[i].ToFloatPtr()[d] *= scalePtr[d];
+	}
+
+	bounds.Clear();
+	for ( i = 0; i < numPolys; i++ ) {
+		for ( d = 0; d < 3; d++ )
+			polys[i].normal.ToFloatPtr()[d] /= scalePtr[d];
+		polys[i].normal.Normalize();
+		polys[i].bounds.Clear();
+		edgeNum = 0;
+		for ( j = 0; j < polys[i].numEdges; j++ ) {
+			edgeNum = polys[i].edges[j];
+			polys[i].bounds.AddPoint( verts[edges[abs(edgeNum)].v[INTSIGNBITSET(edgeNum)]] );
+		}
+		polys[i].dist = polys[i].normal * verts[edges[abs(edgeNum)].v[INTSIGNBITSET(edgeNum)]];
+		bounds += polys[i].bounds;
+	}
+
+	GenerateEdgeNormals();
+}

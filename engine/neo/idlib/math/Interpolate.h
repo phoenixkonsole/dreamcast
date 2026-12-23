@@ -43,6 +43,10 @@ template< class type >
 class idInterpolate {
 public:
 						idInterpolate();
+#ifdef DC_TDM
+	bool				Enabled( void ) const { return enabled; }
+	void				SetEnabled( bool isEnabled ) { enabled = isEnabled; }
+#endif
 
 	void				Init( const float startTime, const float duration, const type &startValue, const type &endValue );
 	void				SetStartTime( float time ) { this->startTime = time; }
@@ -60,6 +64,9 @@ public:
 	const type &		GetEndValue( void ) const { return endValue; }
 
 private:
+#ifdef DC_TDM
+	bool				enabled;
+#endif
 	float				startTime;
 	float				duration;
 	type				startValue;
@@ -75,6 +82,9 @@ idInterpolate::idInterpolate
 */
 template< class type >
 ID_INLINE idInterpolate<type>::idInterpolate() {
+#ifdef DC_TDM
+	enabled = true;
+#endif
 	currentTime = startTime = duration = 0;
 	memset( &currentValue, 0, sizeof( currentValue ) );
 	startValue = endValue = currentValue;
@@ -87,6 +97,9 @@ idInterpolate::Init
 */
 template< class type >
 ID_INLINE void idInterpolate<type>::Init( const float startTime, const float duration, const type &startValue, const type &endValue ) {
+#ifdef DC_TDM
+	enabled = true;
+#endif
 	this->startTime = startTime;
 	this->duration = duration;
 	this->startValue = startValue;

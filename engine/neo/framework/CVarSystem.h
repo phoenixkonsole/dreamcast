@@ -29,6 +29,10 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __CVARSYSTEM_H__
 #define __CVARSYSTEM_H__
 
+#ifdef DC_TDM
+#include <functional>
+#endif
+
 #include "idlib/Dict.h"
 #include "idlib/CmdArgs.h"
 #include "framework/CmdSystem.h"
@@ -153,6 +157,11 @@ public:
 	void					SetFloat( const float value ) { internalVar->InternalSetFloat( value ); }
 
 	void					SetInternalVar( idCVar *cvar ) { internalVar = cvar; }
+#ifdef DC_TDM
+	typedef std::function<void ()> OnModifiedFunc;
+	int						AddOnModifiedCallback( const OnModifiedFunc &f ) { return internalVar->InternalAddOnModifiedCallback( f ); }
+	void					RemoveOnModifiedCallback( int handle ) { internalVar->InternalRemoveOnModifiedCallback( handle ); }
+#endif
 
 	static void				RegisterStaticVars( void );
 
@@ -178,6 +187,10 @@ private:
 	virtual void			InternalSetBool( const bool newValue ) {}
 	virtual void			InternalSetInteger( const int newValue ) {}
 	virtual void			InternalSetFloat( const float newValue ) {}
+#ifdef DC_TDM
+	virtual int				InternalAddOnModifiedCallback( const OnModifiedFunc & ) { return -1; }
+	virtual void			InternalRemoveOnModifiedCallback( int ) {}
+#endif
 
 	static idCVar *			staticVars;
 };

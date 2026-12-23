@@ -67,6 +67,8 @@ public:
 	void			Zero( void );									// single point at origin
 
 	idVec3			GetCenter( void ) const;						// returns center of bounds
+	idVec3			GetSize( void ) const;
+	const char *	ToString( const int precision = 2 ) const;
 	float			GetRadius( void ) const;						// returns the radius relative to the bounds origin
 	float			GetRadius( const idVec3 &center ) const;		// returns the radius relative to the given center
 	float			GetVolume( void ) const;						// returns the volume of the bounds
@@ -408,6 +410,10 @@ ID_INLINE void idBounds::AxisProjection( const idVec3 &origin, const idMat3 &axi
 
 	min = d1 - d2;
 	max = d1 + d2;
+}
+
+ID_INLINE idVec3 idBounds::GetSize( void ) const {
+	return idVec3( b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2] );
 }
 
 #endif /* !__BV_BOUNDS_H__ */

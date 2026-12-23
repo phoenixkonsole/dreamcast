@@ -69,6 +69,11 @@ private:
 	virtual void			InternalSetBool( const bool newValue );
 	virtual void			InternalSetInteger( const int newValue );
 	virtual void			InternalSetFloat( const float newValue );
+#ifdef DC_TDM
+	virtual int				InternalAddOnModifiedCallback( const OnModifiedFunc &f ) { return callbacks.Append( f ); }
+	virtual void			InternalRemoveOnModifiedCallback( int handle ) { callbacks[handle] = OnModifiedFunc(); }
+	idList<OnModifiedFunc>	callbacks;
+#endif
 };
 
 /*
@@ -354,6 +359,13 @@ void idInternalCVar::Set( const char *newValue, bool force, bool fromServer ) {
 
 	SetModified();
 	cvarSystem->SetModifiedFlags( flags );
+#ifdef DC_TDM
+	for ( int i = 0; i < callbacks.Num(); i++ ) {
+		if ( callbacks[i] ) {
+			callbacks[i]();
+		}
+	}
+#endif
 }
 
 /*

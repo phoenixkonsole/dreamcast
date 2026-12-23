@@ -1798,3 +1798,16 @@ idLexer::HadError
 bool idLexer::HadError( void ) const {
 	return hadError;
 }
+
+// from The Dark Mod
+int idLexer::Parse1DMatrix( int x, int *m ) {
+	int i;
+
+	if ( !ExpectTokenString( "(" ) ) {
+		return false;
+	}
+	for ( i = 0; i < x; i++ ) {
+		m[i] = ParseInt();
+	}
+	return ExpectTokenString( ")" );
+}

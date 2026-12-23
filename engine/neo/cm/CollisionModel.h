@@ -65,7 +65,7 @@ typedef enum {
 } contactType_t;
 
 // contact info
-typedef struct {
+typedef struct contactInfo_t {
 	contactType_t			type;			// contact type
 	idVec3					point;			// point of contact
 	idVec3					normal;			// contact plane normal

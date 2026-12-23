@@ -58,7 +58,7 @@ enum {
 //
 // single fx structure
 //
-typedef struct {
+typedef struct idFXSingleAction {
 	int						type;
 	int						sibling;
 

@@ -7,14 +7,32 @@
 #   wasm           build/wasm/*.wasm - converter helpers for every system
 #   clean
 
+# make GAME=tdm: The Dark Mod (engine/tdm) in place of the game of Doom 3,
+# the same engine otherwise. Its files go to build/tdm and build/tdm-analysis.
+
 ENGINE  := ../engine/neo
-BUILD   := ../build/dc
+GAME    ?= doom3
+ifeq ($(GAME),tdm)
+BUILD     := ../build/tdm
+ANA_BUILD ?= ../build/tdm-analysis
+else
+BUILD     := ../build/dc
+endif
 
 # --------------------------------------------------------------- sources
 
 IDLIB_SRC := $(filter-out %Simd_3DNow.cpp %Simd_AltiVec.cpp %Simd_MMX.cpp %Simd_SSE.cpp %Simd_SSE2.cpp %Simd_SSE3.cpp \
              %Surface_Polytope.cpp %math/Complex.cpp, \
              $(wildcard $(ENGINE)/idlib/*.cpp $(ENGINE)/idlib/*/*.cpp))
+
+ifeq ($(GAME),tdm)
+TDM      := ../engine/tdm
+TDM_SRC  := $(filter-out %/TypeInfo.cpp %/Callbacks.cpp %/precompiled_game.cpp %/userintf.cpp %/mother.cpp %/ranrotb.cpp, \
+            $(shell find $(TDM) -name '*.cpp' | sort))
+else
+GAME_SRC := $(filter-out %EndLevel.cpp %Callbacks.cpp, \
+            $(wildcard $(ENGINE)/game/*.cpp) $(wildcard $(ENGINE)/game/*/*.cpp))
+endif
 
 # engine modules (the SDL/OpenAL platform files are replaced by dc/sys)
 ENGINE_SRC := \
@@ -25,8 +43,7 @@ ENGINE_SRC := \
 	$(wildcard $(ENGINE)/renderer/*.cpp) \
 	$(wildcard $(ENGINE)/sound/*.cpp) \
 	$(filter-out %GameWindow.cpp, $(wildcard $(ENGINE)/ui/*.cpp)) \
-	$(filter-out %EndLevel.cpp %Callbacks.cpp, \
-		$(wildcard $(ENGINE)/game/*.cpp) $(wildcard $(ENGINE)/game/*/*.cpp)) \
+	$(GAME_SRC) \
 	$(wildcard $(ENGINE)/tools/compilers/aas/*.cpp) \
 	$(ENGINE)/tools/edit_stub.cpp \
 	$(ENGINE)/sys/sys_local.cpp \
@@ -48,6 +65,8 @@ ANA_SRC   := sys/dc_sys.cpp sys/dc_input.cpp sys/dc_threads.cpp sys/dc_net.cpp s
 IDLIB_OBJ  := $(patsubst $(ENGINE)/%.cpp,$(BUILD)/%.o,$(IDLIB_SRC))
 ENGINE_OBJ := $(patsubst $(ENGINE)/%.cpp,$(BUILD)/%.o,$(ENGINE_SRC)) \
               $(patsubst $(ENGINE)/%.c,$(BUILD)/%.o,$(ENGINE_CSRC))
+TDM_OBJ    := $(patsubst $(TDM)/%.cpp,$(BUILD)/tdm/%.o,$(TDM_SRC))
+ENGINE_OBJ += $(TDM_OBJ)
 DC_OBJ     := $(patsubst %.cpp,$(BUILD)/dc/%.o,$(DC_SRC))
 
 # ----------------------------------------------------------------- flags
@@ -55,7 +74,13 @@ DC_OBJ     := $(patsubst %.cpp,$(BUILD)/dc/%.o,$(DC_SRC))
 D3_DEFS   := -DD3_IS_BIG_ENDIAN=0 -DID_DREAMCAST_PORT=1 -DIMGUI_DISABLE \
              -DD3_OSTYPE=\"dreamcast\" -DD3_ARCH=\"sh4\" -DD3_SIZEOFPTR=4 \
              -DIOAPI_NO_64 -DUSE_FILE32API -DUSE_LIBC_MALLOC=1
+ifeq ($(GAME),tdm)
+D3_DEFS   += -DDC_TDM
+D3_INC    := -I$(TDM) -I$(TDM)/game -I$(TDM)/idlib -I$(TDM)/compat \
+             -I$(ENGINE) -I$(ENGINE)/framework -I$(ENGINE)/framework/async -Iinclude
+else
 D3_INC    := -I$(ENGINE) -I$(ENGINE)/game -Iinclude
+endif
 OPT       ?= -Os
 D3_FLAGS  := $(OPT) -MMD -MP -fno-strict-aliasing -Wno-deprecated-declarations $(D3_INC) $(D3_DEFS)
 CXX_STD   := -std=gnu++11
@@ -89,6 +114,10 @@ $(BUILD)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)
 	kos-c++ -c $(D3_FLAGS) $(CXX_STD) $< -o $@
 
+$(BUILD)/tdm/%.o: ../engine/tdm/%.cpp
+	@mkdir -p $(dir $@)
+	kos-c++ -c $(D3_FLAGS) -w $(CXX_STD) $< -o $@
+
 $(BUILD)/%.o: $(ENGINE)/%.cpp
 	@mkdir -p $(dir $@)
 	kos-c++ -c $(D3_FLAGS) $(CXX_STD) $< -o $@
@@ -103,6 +132,7 @@ $(BUILD)/%.o: $(ENGINE)/%.c
 
 ANA_OBJ := $(patsubst $(ENGINE)/%.cpp,$(ANA_BUILD)/%.o,$(IDLIB_SRC) $(ENGINE_SRC)) \
            $(patsubst $(ENGINE)/%.c,$(ANA_BUILD)/%.o,$(ENGINE_CSRC)) \
+           $(patsubst $(TDM)/%.cpp,$(ANA_BUILD)/tdm/%.o,$(TDM_SRC)) \
            $(patsubst %.cpp,$(ANA_BUILD)/dc/%.o,$(ANA_SRC))
 ANA_FLAGS = -m32 -O1 -g -MMD -MP -fno-strict-aliasing -Wno-deprecated-declarations \
             -D_arch_dreamcast -DDC_HOST_ANALYSIS $(D3_INC) $(D3_DEFS) $(ANA_EXTRA)
@@ -116,6 +146,10 @@ $(ANA_BUILD)/doom3-analysis: $(ANA_OBJ)
 $(ANA_BUILD)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)
 	g++ -c $(ANA_FLAGS) $(CXX_STD) $< -o $@
+
+$(ANA_BUILD)/tdm/%.o: ../engine/tdm/%.cpp
+	@mkdir -p $(dir $@)
+	g++ -c $(ANA_FLAGS) -w $(CXX_STD) $< -o $@
 
 $(ANA_BUILD)/%.o: $(ENGINE)/%.cpp
 	@mkdir -p $(dir $@)

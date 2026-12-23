@@ -28,6 +28,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 
+#include "idlib/Str.h"
 #include "idlib/bv/Bounds.h"
 
 idBounds bounds_zero( vec3_zero, vec3_zero );
@@ -422,4 +423,9 @@ void idBounds::ToPoints( idVec3 points[8] ) const {
 		points[i][1] = b[(i>>1)&1][1];
 		points[i][2] = b[(i>>2)&1][2];
 	}
+}
+
+// from The Dark Mod
+const char * idBounds::ToString( const int precision ) const {
+	return idStr( b[0].ToString( precision ) ) + " -> " + idStr( b[1].ToString( precision ) );
 }

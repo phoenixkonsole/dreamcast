@@ -161,6 +161,11 @@ idGameEdit *	gameEdit = NULL;
 extern void DC_HeapStats(const char *stage);
 #endif
 
+#ifdef DC_TDM
+#include "../../tdm/framework/I18N.h"
+extern I18N *i18n;
+#endif
+
 class idCommonLocal : public idCommon {
 public:
 								idCommonLocal( void );
@@ -190,6 +195,10 @@ public:
 	virtual void				Error( const char *fmt, ... ) id_attribute((format(printf,2,3)));
 	virtual void				FatalError( const char *fmt, ... ) id_attribute((format(printf,2,3)));
 	virtual const idLangDict *	GetLanguageDict( void );
+#ifdef DC_TDM
+	virtual class I18N *		GetI18N( void ) { return i18n; }
+	virtual const char *		Translate( const char *str ) { return i18n->Translate( str ); }
+#endif
 
 	virtual const char *		KeysFromBinding( const char *bind );
 	virtual const char *		BindingFromKey( const char *key );

@@ -58,6 +58,7 @@ public:
 	void			LerpAll( const idDrawVert &a, const idDrawVert &b, const float f );
 
 	void			Normalize( void );
+	void			ScaleToUnitNormal( void );		// the tangents by the same factor, from The Dark Mod
 
 	void			SetColor( dword color );
 	dword			GetColor( void ) const;
@@ -104,6 +105,14 @@ ID_INLINE void idDrawVert::SetColor( dword color ) {
 
 ID_INLINE dword idDrawVert::GetColor( void ) const {
 	return *reinterpret_cast<const dword *>(this->color);
+}
+
+ID_INLINE void idDrawVert::ScaleToUnitNormal( void ) {
+	const float scale = idMath::RSqrt( normal.LengthSqr() );
+
+	normal *= scale;
+	tangents[0] *= scale;
+	tangents[1] *= scale;
 }
 
 #endif /* !__DRAWVERT_H__ */

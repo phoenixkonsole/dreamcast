@@ -210,7 +210,7 @@ extern idGame *					game;
 ===============================================================================
 */
 
-typedef struct {
+typedef struct refSound_t {
 	idSoundEmitter *			referenceSound;	// this is the interface to the sound system, created
 												// with idSoundWorld::AllocSoundEmitter() when needed
 	idVec3						origin;

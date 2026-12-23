@@ -82,6 +82,22 @@ const int IMPULSE_27			= 27;			// <unused>
 const int IMPULSE_28			= 28;			// vote yes
 const int IMPULSE_29			= 29;			// vote no
 const int IMPULSE_40			= 40;			// use vehicle
+#ifdef DC_TDM
+const int IMPULSE_41			= 41;			// use/frob key
+const int IMPULSE_42			= 42;			// inventory prev (unused)
+const int IMPULSE_43			= 43;			// inventory next (unused)
+const int IMPULSE_44			= 44;			// lean forward
+const int IMPULSE_45			= 45;			// lean left
+const int IMPULSE_46			= 46;			// lean right
+const int IMPULSE_47			= 47;			// inventory prev item
+const int IMPULSE_48			= 48;			// inventory next item
+const int IMPULSE_49			= 49;			// inventory prev group
+const int IMPULSE_50			= 50;			// inventory next group
+const int IMPULSE_51			= 51;			// inventory use item
+const int IMPULSE_52			= 52;			// inventory drop item
+const int IMPULSE_BUTTON_BASE	= 25;
+#define KEY_FROM_IMPULSE(n)		(n + IMPULSE_BUTTON_BASE)
+#endif
 
 // usercmd_t->flags
 const int UCF_IMPULSE_SEQUENCE	= 0x0001;		// toggled every time an impulse command is sent

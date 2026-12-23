@@ -126,6 +126,7 @@ public:
 	int				FindNull( void ) const;								// find the index for the first NULL pointer in the list
 	int				IndexOf( const type *obj ) const;					// returns the index for the pointer to an element in the list
 	bool			RemoveIndex( int index );							// remove the element at the given index
+	bool			RemoveIndex( const int index, bool keepSorted );	// not sorted: the last element fills the gap
 	bool			Remove( const type & obj );							// remove the element
 	void			Sort( cmp_t *compare = ( cmp_t * )&idListSortCompare<type> );
 	void			SortSubSection( int startIndex, int endIndex, cmp_t *compare = ( cmp_t * )&idListSortCompare<type> );
@@ -977,5 +978,42 @@ ID_INLINE void idList<type>::Swap( idList<type> &other ) {
 	idSwap( granularity, other.granularity );
 	idSwap( list, other.list );
 }
+
+template< class type >
+ID_INLINE bool idList<type>::RemoveIndex( const int index, const bool keepSorted ) {
+
+	assert( list != NULL );
+	assert( index >= 0 );
+	assert( index < num );
+
+	if ( ( index < 0 ) || ( index >= num ) ) {
+		return false;
+	}
+
+	num--;
+	if (keepSorted)
+	{
+		//gameLocal.Printf("Moving %i list entries (index = %i)\n", num - index, index );
+		for( int i = index; i < num; i++ ) {
+			list[ i ] = list[ i + 1 ];
+		}
+	}
+	else
+	{
+		// [1,2,3,4] (remove 2, num was 4, is now 3, index = 1) => (num = 2), [1,4,3]
+		// if index == num, we removed the last element, so nothing to do
+		if ( index < num )
+		{
+			list[ index ] = list[ num ];
+		}
+	}
+
+	return true;
+}
+
+#ifdef DC_TDM
+class idStr;
+typedef idList<idStr> idStringList;
+#endif
 
 #endif /* !__LIST_H__ */

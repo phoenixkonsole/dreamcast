@@ -701,3 +701,25 @@ void idDict::ListValues_f( const idCmdArgs &args ) {
 	}
 	idLib::common->Printf( "%5d values\n", valueStrings.Num() );
 }
+
+// from The Dark Mod
+void idDict::SetDefaults( const idDict *dict, const idStr &skip ) {
+	const idKeyValue *kv, *def;
+	idKeyValue newkv;
+
+	const int l = skip.Length();
+	for( int i = 0; i < dict->args.Num() ; i++ ) {
+		def = &dict->args[i];
+
+		if (def->GetKey().Icmpn(skip, l) == 0) {
+			continue;
+		}
+
+		kv = FindKey( def->GetKey() );
+		if ( !kv ) {
+			newkv.key = globalKeys.CopyString( def->key );
+			newkv.value = globalValues.CopyString( def->value );
+			argHash.Add( argHash.GenerateKey( newkv.GetKey(), false ), args.Append( newkv ) );
+		}
+	}
+}

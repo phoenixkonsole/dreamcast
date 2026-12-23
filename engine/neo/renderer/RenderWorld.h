@@ -239,6 +239,9 @@ typedef struct {
 	int					areas[2];		// areas connected by this portal
 	const idWinding	*	w;				// winding points have counter clockwise ordering seen from areas[0]
 	int					blockingBits;	// PS_BLOCK_VIEW, PS_BLOCK_AIR, etc
+#ifdef DC_TDM
+	float				lossPlayer;		// sound loss in dB for what the player hears
+#endif
 	qhandle_t			portalHandle;
 } exitPortal_t;
 
@@ -261,7 +264,11 @@ typedef struct modelTrace_s {
 } modelTrace_t;
 
 
+#ifdef DC_TDM
+static const int NUM_PORTAL_ATTRIBUTES = 4;
+#else
 static const int NUM_PORTAL_ATTRIBUTES = 3;
+#endif
 
 typedef enum {
 	PS_BLOCK_NONE = 0,
@@ -269,6 +276,9 @@ typedef enum {
 	PS_BLOCK_VIEW = 1,
 	PS_BLOCK_LOCATION = 2,		// game map location strings often stop in hallways
 	PS_BLOCK_AIR = 4,			// windows between pressurized and unpresurized areas
+#ifdef DC_TDM
+	PS_BLOCK_SOUND = 8,			// a closed door does not have to stop sound
+#endif
 
 	PS_BLOCK_ALL = (1<<NUM_PORTAL_ATTRIBUTES)-1
 } portalConnection_t;
@@ -348,6 +358,9 @@ public:
 	// multiple bits can be set to block multiple things, ie: ( PS_VIEW | PS_LOCATION | PS_AIR )
 	virtual	void			SetPortalState( qhandle_t portal, int blockingBits ) = 0;
 	virtual int				GetPortalState( qhandle_t portal ) = 0;
+#ifdef DC_TDM
+	virtual void			SetPortalPlayerLoss( qhandle_t portal, float loss ) = 0;
+#endif
 
 	// returns true only if a chain of portals without the given connection bits set
 	// exists between the two areas (a door doesn't separate them, etc)

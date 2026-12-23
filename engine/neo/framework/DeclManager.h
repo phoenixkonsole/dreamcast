@@ -79,6 +79,11 @@ typedef enum {
 	DECL_PDA,
 	DECL_VIDEO,
 	DECL_AUDIO,
+#ifdef DC_TDM
+	DECL_XDATA,					// texts and other data for scripts and readables
+	DECL_TDM_MATINFO,			// surface types of materials
+	DECL_TDM_MISSIONINFO,		// missions that were played
+#endif
 	DECL_EMAIL,
 	DECL_MODELEXPORT,
 	DECL_MAPDEF,

@@ -80,6 +80,12 @@ void idLangDict::Clear( void ) {
 }
 #endif
 
+#ifdef DC_TDM
+// characters that Load exchanges, for languages whose letters are elsewhere in the fonts
+static unsigned int	dcRemapCount;
+static const char *	dcRemap;
+#endif
+
 /*
 ============
 idLangDict::Load
@@ -116,6 +122,11 @@ bool idLangDict::Load( const char *fileName, bool clear /* _D3XP */ ) {
 			}
 #ifdef ID_DREAMCAST_PORT
 			if ( tok.Cmpn( "#font_", 6 ) != 0 ) {
+#ifdef DC_TDM
+				if ( dcRemapCount > 0 ) {
+					tok2.Remap( dcRemapCount, dcRemap );
+				}
+#endif
 				Insert( tok, tok2 );
 			}
 #else
@@ -215,6 +226,35 @@ const char *idLangDict::GetString( const char *str ) const {
 	idLib::common->Warning( "Unknown string id %s", str );
 	return str;
 }
+
+#ifdef DC_TDM
+const char *idLangDict::GetString( const char *str, bool warn ) const {
+	unsigned int key;
+	bool found = false;
+
+	if ( !warn && str != NULL && idStr::Cmpn( str, STRTABLE_ID, STRTABLE_ID_LENGTH ) == 0 ) {
+		if ( PackKey( str, key ) ) {
+			FindKey( key, found );
+		}
+		if ( !found ) {
+			return str;
+		}
+	}
+	return GetString( str );
+}
+
+bool idLangDict::Load( const char *fileName, bool clear, unsigned int remapCount, const char *remap ) {
+	dcRemapCount = remapCount;
+	dcRemap = remap;
+	const bool loaded = Load( fileName, clear );
+	dcRemapCount = 0;
+	return loaded;
+}
+
+void idLangDict::Print( void ) const {
+	idLib::common->Printf( "%d strings\n", strings.Num() );
+}
+#endif
 
 /*
 ============
