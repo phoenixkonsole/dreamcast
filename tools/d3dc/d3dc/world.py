@@ -34,7 +34,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from . import images, pipeline
+from . import entitydefs, images, pipeline
 from .lexer import TokenStream, tokenize
 from .materials import parse_image_expr
 
@@ -195,6 +195,10 @@ class LightImages:
             for m in re.finditer(r"(?m)^\s*(?:material\s+)?(lights/[^\s{]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", text):
                 self.defs.setdefault(m[1].lower(), m[2])
         self.cache = {}
+        self.entities = entitydefs.load(vfs)
+
+    def ambient(self, name: str | None) -> bool:
+        return "ambientlight" in self.defs.get((name or "").lower(), "").lower().split()
 
     def _image(self, text: str):
         try:
@@ -240,6 +244,7 @@ class Light:
         self.axis = _axis(rot)
         self.shadows = ent.get("noshadows", "0") != "1"
         self.proj, self.fall = lib.get(ent.get("texture"))
+        self.ambient = lib.ambient(ent.get("texture"))      # from everywhere, without shadows
         self.target = None
         if ent.get("light_target"):
             self.target = _vec(ent["light_target"])
@@ -279,7 +284,12 @@ class Light:
 def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
     out = []
     for e in entities:
-        if e.get("classname") != "light" or e.get("start_off", "0") == "1" or e.get("nodiffuse", "0") == "1":
+        if (name := e.get("classname", "")) != "light":
+            base = lib.entities.resolve(name)       # torches, lamps
+            if base.get("spawnclass") != "idLight":
+                continue
+            e = base | e
+        if any(e.get(k, "0") == "1" for k in ("start_off", "nodiffuse", "extinguished")):
             continue
         light = Light(e, lib)
         if light.color.max() > 0:
@@ -315,13 +325,15 @@ def bake(pts, normals, lights: list[Light], casters) -> np.ndarray:
             continue
         d = light.source - pts[idx]
         ndl = (d * normals[idx]).sum(1) / np.maximum(np.linalg.norm(d, axis=1), 1e-3)
+        if light.ambient:
+            ndl[:] = 1.0
         idx, ndl = idx[ndl > 0], ndl[ndl > 0]
         if not len(idx):
             continue
         c = light.intensity(pts[idx]) * ndl[:, None] * LIGHT_SCALE
         on = c.max(1) > 0.004
         idx, c = idx[on], c[on]
-        if light.shadows and len(idx) and casters is not None:
+        if light.shadows and not light.ambient and len(idx) and casters is not None:
             a, e1, e2, lo, hi = casters
             near = ((lo <= light.origin + light.reach) & (hi >= light.origin - light.reach)).all(1)
             if near.any():
