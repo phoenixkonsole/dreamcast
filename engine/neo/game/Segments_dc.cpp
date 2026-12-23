@@ -250,6 +250,27 @@ idStr idSegments::Begin( const char *name ) {
 
 void idSegments::End( void ) {
 	Clear();
+	if ( !gameRenderWorld ) {
+		return;		// there was no map
+	}
+	// Everything of the map goes now, not when the next one is there: there is
+	// no room for both, not even for the same one twice.
+	collisionModelManager->FreeMap();
+	static const declType_t purge[] = { DECL_MODELDEF, DECL_AF };
+	for ( int i = 0; i < 2; i++ ) {
+		for ( int j = 0; j < declManager->GetNumDecls( purge[i] ); j++ ) {
+			idDecl *decl = declManager->DC_ParsedDecl( purge[i], j );
+			if ( decl ) {
+				decl->FreeData();
+				decl->Invalidate();
+			}
+		}
+	}
+	animationLib.FlushUnusedAnims();
+	declManager->DC_FreeEntityDefs( idList<const void *>(), 0 );
+	extern void DC_FreeUnusedMedia( void );
+	DC_FreeUnusedMedia();
+	DC_HeapStats( "map: old one freed" );
 }
 
 int idSegments::SegmentForPoint( const idVec3 &p ) const {

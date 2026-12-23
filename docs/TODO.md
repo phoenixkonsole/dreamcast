@@ -341,15 +341,21 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - [x] Controller (`dc/sys/dc_input.cpp`), Belegung über `bind JOY_…`,
   Pausenmenü auf Start, „New Game“ startet die erste konvertierte Karte
 - [x] Tastatur und Maus, abschaltbar, Mausgeschwindigkeit einstellbar
-- 🟠 Einstellungen auf der VMU speichern (gelten bisher bis zum Ausschalten)
+- [x] Einstellungen (Blick umkehren, Tastatur und Maus, Mausgeschwindigkeit)
+  auf der VMU (`dc/sys/dc_vmu.cpp`)
 - 🟠 Rumble-Pack
 - 🟠 Interaktive Konsole
 - [x] PDA mit dem Stick bedienbar
 - 🟠 Interaktive Bildschirme im Level im Spielverlauf testen
-- 🟠 Speicherstände (VMU-Checkpoints, SD). Spielstände werden Deflate-
-  komprimiert gespeichert (`com_compressSaveGames`, Standard an):
-  `mars_city1` 2,35 → 0,4 MB. Für die VMU (max. 100 KB) bleibt das zu
-  groß, dafür braucht es Checkpoints mit wenig Zustand.
+- [x] Speichern und Laden auf der VMU, im Pausenmenü und im Titelmenü, ein
+  Spielstand je Speicherkarte. Von den Schlüsseln der Objekte steht nur im
+  Spielstand, was von der Definition abweicht, der Rest ist LZMA-komprimiert
+  (`engine/neo/framework/File_Lzma.cpp`, 128 KB Fenster im Videospeicher).
+  Demokarten nach einem Rundgang durch alle Abschnitte: 48, 81 und 93 KB,
+  eine VMU fasst 100 KB. Größere Karten der Vollversion sind nicht gemessen;
+  passt ein Stand nicht, sagt es das Menü und der alte bleibt erhalten.
+- 🟠 Speichern dauert im Emulator rund 19 s, davon 14 s Schreiben auf die VMU;
+  auf echter Hardware nicht gemessen
 
 ## Ton
 
