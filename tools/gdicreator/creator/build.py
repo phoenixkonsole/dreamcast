@@ -327,7 +327,7 @@ def _build_tdm(game, mission, packs, target, formats, keep, step, line, cancelle
             _compile_scripts(tmp, "base", overlay, line, True)
         step(.56, .66, tr("Converting maps, models and animations"))
         args = argparse.Namespace(gamedir=source, overlay=overlay, textures=textures, map=None, maps=maps,
-                                  segment_mb=1.4, statics=True)
+                                  segment_mb=1.6, statics=True)
         convert.cmd_engine(args)
         if _largest_part(overlay) > PART_LIMIT:
             line(tr("Warning: the mission {} has an open area that is too large for the memory of the Dreamcast. "
