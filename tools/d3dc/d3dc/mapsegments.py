@@ -20,6 +20,10 @@ MARGIN units of the portal and the entities with a collision model there
 (the door in the portal) are in both, so the player can walk across before
 the engine changes segments (engine/neo/game/Segments_dc.cpp). The engine
 finds the segment of a place in the map's .dcs file (directory()).
+
+Cameras and teleports take the player elsewhere: the directory has their
+segments, the engine goes there when one is triggered. The actors that start
+together with a camera are in its segment too.
 """
 from __future__ import annotations
 
@@ -43,10 +47,11 @@ def name_hash(name: bytes) -> int:
     return h
 
 
-def directory(num_areas: int, segs, start: int, bounds, names, seg_names) -> bytes:
+def directory(num_areas: int, segs, start: int, bounds, names, seg_names, calls=()) -> bytes:
     """.dcs: the segment of every portal area, the bounds of the whole world
     collision, the hashed names of all entities of the map, and for every
-    segment one bit per name: is it in the .map of the segment"""
+    segment one bit per name: is it in the .map of the segment. calls: (name,
+    segment) of the cameras and teleports"""
     area = [0xFFFF] * num_areas
     for n, s in enumerate(segs):
         for a in s.areas:
@@ -62,9 +67,21 @@ def directory(num_areas: int, segs, start: int, bounds, names, seg_names) -> byt
             i = place[name_hash(n)]
             row[i >> 3] |= 1 << (i & 7)
         bits.append(bytes(row))
-    return (b"DCS2" + struct.pack("<iiii", num_areas, len(segs), start, len(hashes))
+    return (b"DCS3" + struct.pack("<iiii", num_areas, len(segs), start, len(hashes))
             + struct.pack("<6f", *bounds) + struct.pack(f"<{num_areas}H", *area) + b"\0" * (num_areas % 2 * 2)
-            + struct.pack(f"<{len(hashes)}I", *hashes) + b"".join(bits))
+            + struct.pack(f"<{len(hashes)}I", *hashes) + b"".join(bits)
+            + struct.pack("<i", len(calls)) + b"".join(struct.pack("<HH", place[name_hash(n)], s) for n, s in calls))
+
+
+def cast(kv: list, names: dict, views: set) -> dict[int, set]:
+    """camera -> the actors that something triggers together with it"""
+    out: dict[int, set] = {}
+    for d in kv:
+        targets = {names[v] for k, v in d.items() if k.lower().startswith(b"target") and v in names}
+        actors = {i for i in targets if kv[i].get(b"cinematic", b"0") != b"0" and i not in views}
+        for i in targets & views:
+            out.setdefault(i, set()).update(actors)
+    return out
 
 
 def _near(bounds: np.ndarray, boxes: list, margin: float) -> np.ndarray:
@@ -140,10 +157,11 @@ def _portal_spot(proc, areas: set[int]) -> bytes | None:
 
 
 def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None = None,
-          costs=None):
+          costs=None, view_classes=frozenset()):
     """Returns (segments, start_index, info). aas_raw: extension -> AAS text;
     each segment keeps only the reachabilities between its areas (AAS areas
-    without a portal area count as inside every segment)."""
+    without a portal area count as inside every segment). view_classes: the
+    entity classes that take the player's view or place, cameras and teleports."""
     header, ents, _ = engine_maps.parse_entities(map_raw)
     cf = collision.parse_cm(cm_raw)
     crc = cf.crc
@@ -264,6 +282,8 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         centres = aasmod.area_centres(af)
         # a little above the floor faces' mean, inside the area's space
         aas_files[ext] = (af, _probe(proc, centres + np.array((0, 0, 8), np.float32)))
+    views = {i for i, d in enumerate(kv) if d.get(b"classname", b"").decode("latin-1").lower() in view_classes}
+    actors = cast(kv, names, views)
     npoly = len(world.polygons)
     portal_box = []
     for p in proc.portals:
@@ -278,6 +298,9 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         for i, t in team_of.items():
             if i in near or int(ent_area[i]) in areas:
                 near |= t
+        for i, who in actors.items():
+            if int(ent_area[i]) in areas:
+                near |= {root(k) for k in who}
         keep = [i for i in range(len(ents)) if ent_area[i] < 0 or int(ent_area[i]) in areas or root(i) in near]
         near_item = _near(bounds, border, MARGIN)
         sel = [i for i, a in enumerate(item_area) if a < 0 or int(a) in areas or near_item[i]]
@@ -325,5 +348,7 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
     lo_hi = np.concatenate([bounds[:, :3].min(0), bounds[:, 3:].max(0)]) if len(bounds) else np.zeros(6)
     info["directory"] = directory(proc.num_areas, segs, start, [float(x) for x in lo_hi],
                                   [d[b"name"] for d in kv if d.get(b"name")],
-                                  [[kv[i][b"name"] for i in s.entities if kv[i].get(b"name")] for s in out])
+                                  [[kv[i][b"name"] for i in s.entities if kv[i].get(b"name")] for s in out],
+                                  [(kv[i][b"name"], n) for i in sorted(views) for n, s in enumerate(segs)
+                                   if kv[i].get(b"name") and int(ent_area[i]) in s.areas])
     return out, start, info

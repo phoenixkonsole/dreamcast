@@ -240,9 +240,10 @@ def cmd_engine(a):
                        if f.name.startswith(name + ".aas")}
             if costs is None:
                 from d3dc import entitydefs
-                costs = entitydefs.CostModel(vfs, entitydefs.load(vfs))
+                defs = entitydefs.load(vfs)
+                costs, views = entitydefs.CostModel(vfs, defs), entitydefs.view_classes(defs)
             segs, start, info = mapsegments.split(map_raw, cm_raw, proc, int(a.segment_mb * 1024 * 1024), aas_raw,
-                                                  costs)
+                                                  costs, views)
             print(f"{name}: {len(segs)} Segmente bis {a.segment_mb} MB Kollision und Entities, Start in Segment {start} "
                   f"(Entities ohne Area kosten in jedem Segment {mb(info['placeless_bytes'])}; "
                   f"{info['placeless']} Entities und {info['items_placeless']} Kollisionsteile ohne Area "

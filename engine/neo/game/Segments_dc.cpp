@@ -115,6 +115,7 @@ void idSegments::Clear( void ) {
 	restored = false;
 	areaSegment.Clear();
 	names.Clear();
+	calls.Clear();
 	flags.Clear();
 	ClearStates();
 	mapName.Clear();
@@ -196,7 +197,7 @@ idStr idSegments::Begin( const char *name ) {
 	f->Read( b, sizeof( b ) );
 	const int numAreas = LittleInt( head[0] );
 	const int count = LittleInt( head[3] );
-	if ( memcmp( id, "DCS2", 4 ) != 0 || numAreas < 0 || numAreas > 65535 || count < 0
+	if ( memcmp( id, "DCS3", 4 ) != 0 || numAreas < 0 || numAreas > 65535 || count < 0
 		|| MAX_CLIENTS + count > ENTITYNUM_MAX_NORMAL - 256 ) {
 		gameLocal.Error( "%s.dcs is damaged", base.c_str() );
 	}
@@ -209,7 +210,19 @@ idStr idSegments::Begin( const char *name ) {
 	areaSegment.SetNum( ( numAreas + 1 ) & ~1 );
 	f->Read( areaSegment.Ptr(), areaSegment.Num() * 2 );
 	names.SetNum( count );
-	const int got = f->Read( names.Ptr(), count * 4 );
+	int got = f->Read( names.Ptr(), count * 4 );
+	int numCalls = 0;
+	f->Seek( numSegments * ( ( count + 7 ) >> 3 ), FS_SEEK_CUR );
+	f->Read( &numCalls, 4 );
+	numCalls = LittleInt( numCalls );
+	if ( numCalls < 0 || numCalls > count ) {
+		got = -1;
+	} else {
+		calls.SetNum( numCalls );
+		if ( f->Read( calls.Ptr(), numCalls * 4 ) != numCalls * 4 ) {
+			got = -1;
+		}
+	}
 	fileSystem->CloseFile( f );
 	if ( got != count * 4 ) {
 		gameLocal.Error( "%s.dcs is truncated", base.c_str() );
@@ -396,6 +409,27 @@ void idSegments::QueueActivate( const idEntity *from ) {
 			QueueEvent( n, &EV_Activate, data );
 		}
 	}
+}
+
+/*
+================
+idSegments::Called
+
+The segment of a camera or teleport that waits for being triggered, -1 = none
+================
+*/
+int idSegments::Called( void ) const {
+	for ( int i = 0; i < queue.Num(); i++ ) {
+		if ( queue[i].ev != &EV_Activate || !IsAway( queue[i].entityNum ) ) {
+			continue;
+		}
+		for ( int j = 0; j < calls.Num(); j++ ) {
+			if ( calls[j].entity == queue[i].entityNum - MAX_CLIENTS && calls[j].segment != current && calls[j].segment < numSegments ) {
+				return calls[j].segment;
+			}
+		}
+	}
+	return -1;
 }
 
 void idSegments::RunQueue( void ) {
@@ -1149,6 +1183,11 @@ bool idSegments::Switch( int to ) {
 
 	if ( player ) {
 		lastInside = player->GetPhysics()->GetOrigin();
+		const int at = SegmentForPoint( lastInside + idVec3( 0, 0, 16 ) );
+		if ( at >= 0 && at != current && gameLocal.inCinematic ) {
+			// only the camera is here: back as soon as it is done
+			lastInside.z += 2.0f * LEAVE_DISTANCE;
+		}
 	}
 	int numStates = 0, bytes = 0;
 	for ( i = 0; i < numNames; i++ ) {
@@ -1188,6 +1227,17 @@ void idSegments::Frame( void ) {
 		if ( shown || ++pendingFrames > 10 ) {
 			Switch( pending );
 		}
+		return;
+	}
+#if defined( DC_HOST_ANALYSIS ) || defined( DC_SEGTOUR )
+	const int called = segTest ? -1 : Called();		// the tour goes its own way
+#else
+	const int called = Called();
+#endif
+	if ( called >= 0 ) {
+		pending = called;
+		pendingFrames = 0;
+		shown = false;
 		return;
 	}
 	const idVec3 org = player->GetPhysics()->GetOrigin();
@@ -1389,11 +1439,13 @@ void DC_SegmentTest( void ) {
 ================
 DC_SegmentLoading
 
-For the platform code: write "Loading" over the picture
+For the platform code: 1 = write "Loading" over the picture, 2 = on black,
+a camera or a teleport waits for its segment
 ================
 */
-bool DC_SegmentLoading( void ) {
-	return dcSegments.Pending();
+int DC_SegmentLoading( void ) {
+	const bool pending = dcSegments.Pending();
+	return dcSegments.Called() >= 0 && !gameLocal.inCinematic ? 2 : pending;
 }
 
 #endif
