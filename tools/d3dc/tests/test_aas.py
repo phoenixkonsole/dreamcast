@@ -90,26 +90,42 @@ def test_write_dcb_layout():
     assert struct.unpack_from("<I", d, 16 + n)[0] == 2        # planes
 
 
-def test_keep_reach_only_inside():
+def test_prune_nothing():
     a = aas.parse_aas(SAMPLE)
-    b = aas.keep_reach(a, [True, True, False])
+    b = aas.prune(a, [True, True, True])
+    assert aas.num_reach(b) == 3
+    assert b.nodes == a.nodes and b.planes == a.planes
+    assert [x[3] for x in b.areas] == [x[3] for x in a.areas]
+    first, num = b.areas[2][2:4]
+    face = b.faces[abs(b.face_index[first])]
+    assert num == 1 and face[:4] == a.faces[1][:4]
+    assert b.edge_index[face[4]] == -1
+    assert [b.vertices[v] for v in b.edges[1]] == [a.vertices[v] for v in a.edges[1]]
+
+
+def test_prune_outside():
+    a = aas.parse_aas(SAMPLE)
+    b = aas.prune(a, [True, True, False])
     assert aas.num_reach(b) == 0           # all reachabilities touch area 2
     assert aas.num_reach(a) == 3           # original unchanged
-    b = aas.keep_reach(a, [True, True, True])
-    assert aas.num_reach(b) == 3
+    assert len(b.areas) == 3 and b.areas[2][3] == 0
+    assert b.nodes[1] == (0, -1, 0)        # solid where area 2 was
+    assert len(b.faces) == 2               # shared with area 1
+    empty = aas.prune(a, [False] * 3)
+    assert len(empty.faces) == 1 and empty.nodes[1][1:] == (0, 0) and len(empty.areas) == 3
+    aas.write_dcb(empty)
 
 
-def test_dcr_holds_the_reachabilities_only():
+def test_assign():
     a = aas.parse_aas(SAMPLE)
-    d = aas.write_dcr(a)
-    assert d[:4] == b"DCR1"
-    assert struct.unpack_from("<III", d, 4) == (aas.DAS_VERSION, 1234, 3)
-    # the same bytes as in the whole file, without the areas' own numbers
-    b = aas.write_dcb(a)
-    pos = 16
-    for rl in a.reach:
-        n = len(aas._reach_bytes(rl))
-        assert struct.unpack_from("<I", d, pos)[0] == len(rl)
-        assert d[pos:pos + n] in b
-        pos += n
-    assert pos == len(d)
+    assert aas.assign(a, [-1, 5, -1]) == [-2, 5, 5]
+    a.reach = [[], [], []]
+    assert aas.assign(a, [-1, 5, -1]) == [-2, 5, -2]
+
+
+def test_empty():
+    a = aas.parse_aas(SAMPLE)
+    b = aas.empty(a)
+    assert len(b.areas) == len(b.reach) == len(b.clusters) == 1
+    assert len(b.nodes) == 2 and b.nodes[1][1:] == (0, 0)
+    assert len(aas.write_dcb(b)) < len(aas.write_dcb(a))

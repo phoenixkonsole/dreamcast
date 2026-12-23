@@ -1824,6 +1824,24 @@ idFileList *idFileSystemLocal::ListFilesTree( const char *relativePath, const ch
 
 	GetFileListTree( relativePath, extensionList, fileList->list, hashIndex, gamedir );
 
+#ifdef DC_HOST_ANALYSIS
+	// the search above needs entries for the folders in the archives, those
+	// of The Dark Mod have none
+	const int length = strlen( relativePath );
+	for ( searchpath_t *search = searchPaths; search != NULL; search = search->next ) {
+		for ( int i = 0; search->pack && i < search->pack->numfiles; i++ ) {
+			idStr name = search->pack->buildBuffer[i].name.c_str();
+			if ( name.Icmpn( relativePath, length ) == 0 && name[length] == '/' ) {
+				for ( int j = 0; j < extensionList.Num(); j++ ) {
+					if ( extensionList[j] != "/" && name.Right( extensionList[j].Length() ).Icmp( extensionList[j] ) == 0 ) {
+						AddUnique( name, fileList->list, hashIndex );
+					}
+				}
+			}
+		}
+	}
+#endif
+
 	if ( sort ) {
 		idStrListSortPaths( fileList->list );
 	}

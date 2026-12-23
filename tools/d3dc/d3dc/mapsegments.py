@@ -99,9 +99,13 @@ class MapSegment:
     map_data: bytes
     dcm_data: bytes
     collision_bytes: int         # heap of the collision on the Dreamcast
-    aas: dict = None             # file extension (aas48.dcb, aas48.dcr, ...) -> bytes
+    aas: dict = None             # file extension (aas48.dcb, ...) -> bytes
     reachabilities: int = 0
     entity_bytes: int = 0        # estimated spawn heap (with a cost model)
+
+
+# The Dark Mod: only few entities use these navigation files
+RARE_AAS = {"aas_rat", "aas100", "aas_elemental"}
 
 
 def _vec(s: bytes):
@@ -159,8 +163,7 @@ def _portal_spot(proc, areas: set[int]) -> bytes | None:
 def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None = None,
           costs=None, view_classes=frozenset()):
     """Returns (segments, start_index, info). aas_raw: extension -> AAS text;
-    each segment keeps only the reachabilities between its areas (AAS areas
-    without a portal area count as inside every segment). view_classes: the
+    each segment keeps only what lies in its areas. view_classes: the
     entity classes that take the player's view or place, cameras and teleports."""
     header, ents, _ = engine_maps.parse_entities(map_raw)
     cf = collision.parse_cm(cm_raw)
@@ -281,7 +284,11 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         af = aasmod.parse_aas(raw)
         centres = aasmod.area_centres(af)
         # a little above the floor faces' mean, inside the area's space
-        aas_files[ext] = (af, _probe(proc, centres + np.array((0, 0, 8), np.float32)))
+        place = _probe(proc, centres + np.array((0, 0, 8), np.float32))
+        aas_files[ext] = (af, np.array(aasmod.assign(af, place)))
+    use_aas = [(d.get(b"use_aas") or b"").decode("latin-1") or
+               (costs.defs.resolve(d.get(b"classname", b"").decode("latin-1")).get("use_aas", "") if costs else "")
+               for d in kv]
     views = {i for i, d in enumerate(kv) if d.get(b"classname", b"").decode("latin-1").lower() in view_classes}
     actors = cast(kv, names, views)
     npoly = len(world.polygons)
@@ -329,11 +336,12 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         seg_aas = {}
         nreach = 0
         for ext, (af, aarea) in aas_files.items():
-            keep_area = [a < 0 or int(a) in areas for a in aarea]
-            sub_aas = aasmod.keep_reach(af, keep_area)
+            if costs is not None and ext in RARE_AAS and not any(use_aas[i] == ext for i in keep):
+                sub_aas = aasmod.empty(af)
+            else:
+                sub_aas = aasmod.prune(af, [int(a) in areas for a in aarea])
             nreach += aasmod.num_reach(sub_aas)
             seg_aas[ext + ".dcb"] = aasmod.write_dcb(sub_aas)
-            seg_aas[ext + ".dcr"] = aasmod.write_dcr(sub_aas)
         ebytes = 0
         if costs is not None:
             ebytes = int(ent_cost[keep].sum()) + sum(costs.mesh(m) for m in {m for i in keep for m in ent_meshes[i]})

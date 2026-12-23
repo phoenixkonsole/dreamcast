@@ -330,6 +330,15 @@ bool idRenderSystemLocal::RegisterFont( const char *fontName, fontInfoEx_t &font
 		idStr::Copynz( outFont->name, name, sizeof( outFont->name ) );
 
 		len = fileSystem->ReadFile( name, NULL, &ftime );
+#ifdef DC_TDM
+		// some fonts of The Dark Mod do not have all sizes, the next one does
+		// it as well: the glyph scale comes from the file
+		static const int otherSizes[3][2] = { { 24, 48 }, { 48, 12 }, { 24, 12 } };
+		for ( i = 0; i < 2 && len != FILESIZE_fontInfo_t; i++ ) {
+			idStr::snPrintf( name, sizeof( name ), "%s/fontImage_%i.dat", fontName, otherSizes[fontCount][i] );
+			len = fileSystem->ReadFile( name, NULL, &ftime );
+		}
+#endif
 		if ( len != FILESIZE_fontInfo_t ) {
 			common->Warning( "RegisterFont: couldn't find font: '%s'", name );
 			return false;

@@ -126,6 +126,8 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
     """Convert every image referenced by a material, and the fonts and all
     images of the GUIs, which the engine uses by file name. Images converted
     before with the same settings are kept."""
+    if not os.environ.get("PVRTEX_WASM"):
+        pvr.find_pvrtex()          # missing: say so now, not once per texture
     mats = load_materials(vfs)
     jobs: dict[str, tuple] = {}
     builtin: set[str] = set()
@@ -145,8 +147,10 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
             if m.is_light or m.name.lower().startswith("lights/"):
                 kind = "light"
             jobs.setdefault(_out_name(st.image), (st.image, kind))
-    for e in [*vfs.files("guis/", ".tga"), *vfs.files("ui/", ".tga"), *vfs.files("fonts/", ".tga")]:
-        expr = ImageExpr(None, os.path.splitext(e.name)[0])
+    # The Dark Mod has them only compressed, in dds/
+    for e in [*vfs.files("guis/", ".tga"), *vfs.files("ui/", ".tga"), *vfs.files("fonts/", ".tga"),
+              *vfs.files("dds/guis/", ".dds"), *vfs.files("dds/fonts/", ".dds")]:
+        expr = ImageExpr(None, os.path.splitext(e.name)[0].removeprefix("dds/"))
         if not only or expr.name.lower().startswith(only.lower()):
             jobs.setdefault(_out_name(expr), (expr, "font" if expr.name.lower().startswith("fonts/") else "gui"))
     manifest: dict = {"textures": {}, "missing": [], "failed": {},

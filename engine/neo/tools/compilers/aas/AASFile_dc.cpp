@@ -34,8 +34,8 @@ If you have questions concerning this license or the applicable additional terms
 	tools/d3dc/d3dc/aas.py writes the content of the text file in binary.
 	The text loader needs the whole file in memory (1.9 MB for
 	demo_mars_city1) plus the lexer; this reader streams it through a 16 KB
-	buffer. For map segments the file holds only the reachabilities inside
-	the segment.
+	buffer. For map segments the file holds only what lies inside the
+	segment; all of them have the same areas and clusters.
 
 ===============================================================================
 */
@@ -49,7 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #ifdef ID_DREAMCAST_PORT
 
-#define DAS_VERSION		1
+#define DAS_VERSION		2
 
 #ifdef DC_HOST_ANALYSIS
 /*
@@ -211,45 +211,25 @@ static void ReadReachabilities( dasReader &r, aasArea_t &area, int i ) {
 
 /*
 ================
-idAASFileLocal::DC_FreeReachabilities
+idAASFileLocal::DC_LeaveSegment
+
+Makes room for the other data of the next segment. DC_EnterSegment follows.
 ================
 */
-void idAASFileLocal::DC_FreeReachabilities( void ) {
+void idAASFileLocal::DC_LeaveSegment( void ) {
 	DeleteReachabilities();
-	for ( int i = 0; i < areas.Num(); i++ ) {
-		areas[i].travelFlags = AreaContentsTravelFlags( i );
-	}
+	Clear();
 }
 
 /*
 ================
-idAASFileLocal::DC_LoadReachabilities
-
-The segments of a map differ in nothing else.
+idAASFileLocal::DC_EnterSegment
 ================
 */
-bool idAASFileLocal::DC_LoadReachabilities( const idStr &fileName, unsigned int mapFileCRC ) {
-	idFile *f = fileSystem->OpenFileRead( fileName + ".dcr" );
-	if ( !f ) {
+bool idAASFileLocal::DC_EnterSegment( const idStr &fileName, unsigned int mapFileCRC ) {
+	if ( mapFileCRC != crc || !LoadBinary( fileName + ".dcb", mapFileCRC ) ) {
 		return false;
 	}
-	dasReader *r = new dasReader( f );
-	char id[4];
-	r->Read( id, 4 );
-	const int version = r->Int();
-	const unsigned int c = (unsigned int)r->Int();
-	bool ok = memcmp( id, "DCR1", 4 ) == 0 && version == DAS_VERSION && c == mapFileCRC && c == crc && r->Count() == areas.Num();
-	for ( int i = 0; ok && i < areas.Num(); i++ ) {
-		ReadReachabilities( *r, areas[i], i );
-		ok = !r->Failed();
-	}
-	delete r;
-	fileSystem->CloseFile( f );
-	if ( !ok ) {
-		common->Warning( "%s.dcr does not fit", fileName.c_str() );
-		return false;
-	}
-	LinkReversedReachability();
 	name = fileName;
 	return true;
 }
