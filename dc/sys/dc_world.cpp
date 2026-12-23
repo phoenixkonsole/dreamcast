@@ -742,6 +742,100 @@ void DrawSkinChunk( const byte *blob, const SkinChunk &c, const idRenderEntityLo
 	statTris += c.numTris;
 }
 
+bool WithinEdge( const idVec3 &p, const idVec3 &a, const idVec3 &b, float radiusSqr ) {
+	const idVec3 edge = b - a;
+	const float len = edge.LengthSqr();
+	const float t = len > 0.0f ? idMath::ClampFloat( 0.0f, 1.0f, ( p - a ) * edge / len ) : 0.0f;
+	return ( a + edge * t - p ).LengthSqr() <= radiusSqr;
+}
+
+// Shots and the view of the player against animated models. The engine builds
+// the surfaces of the original model for this, with 60 bytes per vertex, and
+// keeps them; what is drawn is in video memory already.
+// Returns false if the engine has to do it.
+bool SkinModelTrace( modelTrace_t &trace, idRenderEntityLocal *e, const idVec3 &start, const idVec3 &end, float radius ) {
+	const renderEntity_t &p = e->parms;
+	const unsigned hash = HashName( p.hModel->Name() );
+	if ( !p.joints || !Find( modelFile.entries, modelFile.num, hash ) ) {
+		return false;
+	}
+	const int budget = loadBudget;
+	loadBudget = LOAD_PER_FRAME;
+	const byte *blob = Blob( modelFile, hash );
+	loadBudget = budget;
+	if ( !blob ) {
+		return false;
+	}
+	static idVec3 pos[MAX_CHUNK_VERTS];
+	const idVec3 dir = end - start;
+	const int num = *(const int *)blob;
+	const SkinChunk *c = (const SkinChunk *)( blob + 32 );
+	for ( int i = 0; i < num; i++, c++ ) {
+		const SkinVertex *verts = (const SkinVertex *)( blob + c->verts );
+		const SkinWeight *w = (const SkinWeight *)( blob + c->weights );
+		const int n = Min( (int)c->numVerts, MAX_CHUNK_VERTS );
+		idBounds bounds;
+		bounds.Clear();
+		for ( int j = 0; j < n; j++ ) {
+			pos[j].Zero();
+			for ( int k = 0; k < verts[j].numWeights; k++, w++ ) {
+				const float *m = p.joints[w->joint].ToFloatPtr();
+				const float wx = w->xyz[0] * c->scale, wy = w->xyz[1] * c->scale, wz = w->xyz[2] * c->scale, ww = w->bias * ( 1.0f / 65535.0f );
+				pos[j].x += m[0] * wx + m[1] * wy + m[2] * wz + m[3] * ww;
+				pos[j].y += m[4] * wx + m[5] * wy + m[6] * wz + m[7] * ww;
+				pos[j].z += m[8] * wx + m[9] * wy + m[10] * wz + m[11] * ww;
+			}
+			bounds.AddPoint( pos[j] );
+		}
+		if ( !bounds.Expand( radius + 0.1f ).LineIntersection( start, end ) ) {
+			continue;
+		}
+		const idMaterial *material = declManager->FindMaterial( (const char *)( blob + c->name ) );
+		material = R_RemapShaderBySkin( material, p.customSkin, p.customShader );
+		if ( !material || !material->IsDrawn() || ( material->Coverage() != MC_OPAQUE && material->Coverage() != MC_PERFORATED ) ) {
+			continue;
+		}
+		const byte *s = blob + c->strips, *stop = s + c->stripBytes;
+		while ( s < stop ) {
+			const int len = *s++;
+			if ( len < 3 || s + len > stop ) {
+				break;
+			}
+			for ( int j = 2; j < len; j++ ) {
+				const int ia = s[j & 1 ? j - 1 : j - 2], ib = s[j & 1 ? j - 2 : j - 1], ic = s[j];
+				const idVec3 &a = pos[ia], &b = pos[ib], &d = pos[ic];
+				const idVec3 normal = ( a - b ).Cross( d - b );
+				const float d1 = normal * ( start - b ), d2 = normal * ( end - b );
+				if ( d1 <= d2 || d1 < 0.0f || d2 > 0.0f ) {
+					continue;		// from behind, or it does not get there
+				}
+				const float f = d1 / ( d1 - d2 );
+				if ( f >= trace.fraction ) {
+					continue;
+				}
+				const idVec3 point = start + dir * f;
+				const bool inside = normal * ( a - point ).Cross( b - point ) <= 0.0f &&
+					normal * ( b - point ).Cross( d - point ) <= 0.0f && normal * ( d - point ).Cross( a - point ) <= 0.0f;
+				if ( !inside && ( radius <= 0.0f || !( WithinEdge( point, a, b, radius * radius ) ||
+						WithinEdge( point, b, d, radius * radius ) || WithinEdge( point, d, a, radius * radius ) ) ) ) {
+					continue;
+				}
+				trace.fraction = f;
+				trace.point = p.origin + point * p.axis;
+				trace.normal = normal * p.axis;
+				trace.material = material;
+				trace.entity = &p;
+				trace.jointNumber = verts[ia].joint;
+			}
+			s += len;
+		}
+	}
+	if ( trace.fraction < 1.0f ) {
+		trace.normal.Normalize();
+	}
+	return true;
+}
+
 // static models: triangles from main memory, the last vertices are kept
 void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool bright );
 
@@ -1562,6 +1656,7 @@ void DC_WorldInit() {
 	if ( DC_InitPVR() >= 0 ) {
 		dc_videoStore = StoreVideo;
 		dc_videoFree = pvr_mem_free;
+		dc_modelTrace = SkinModelTrace;
 	}
 }
 

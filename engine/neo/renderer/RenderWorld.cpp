@@ -625,6 +625,9 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 	if ( model->IsDynamicModel() != DM_CACHED ) {	// FIXME: probably should be MD5 only
 		return;
 	}
+#ifdef ID_DREAMCAST_PORT
+	return;		// wounds on characters are not drawn, their surfaces take memory
+#endif
 	model = R_EntityDefDynamicModel( def );
 
 	if ( def->overlay == NULL ) {
@@ -1080,6 +1083,10 @@ guiPoint_t	idRenderWorldLocal::GuiTrace( qhandle_t entityHandle, const idVec3 st
 	return pt;
 }
 
+#ifdef ID_DREAMCAST_PORT
+bool (*dc_modelTrace)( modelTrace_t &trace, idRenderEntityLocal *def, const idVec3 &start, const idVec3 &end, float radius );
+#endif
+
 /*
 ===================
 idRenderWorldLocal::ModelTrace
@@ -1108,6 +1115,20 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 	}
 
 	renderEntity_t *refEnt = &def->parms;
+
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_modelTrace && refEnt->hModel && refEnt->hModel->IsDynamicModel() == DM_CACHED ) {
+		if ( refEnt->callback && R_IssueEntityDefCallback( def ) ) {
+			R_ClearEntityDefDynamicModel( def );
+		}
+		R_AxisToModelMatrix( refEnt->axis, refEnt->origin, modelMatrix );
+		R_GlobalPointToLocal( modelMatrix, start, localStart );
+		R_GlobalPointToLocal( modelMatrix, end, localEnd );
+		if ( dc_modelTrace( trace, def, localStart, localEnd, radius ) ) {
+			return ( trace.fraction < 1.0f );
+		}
+	}
+#endif
 
 	model = R_EntityDefDynamicModel( def );
 	if ( !model ) {
