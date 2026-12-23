@@ -157,13 +157,15 @@ def plan(proc: ProcFile, area_cost: dict[int, int], budget: int) -> list[Segment
         x, y = _bisect(g, part, cost)
         work.extend(c for half in (x, y) for c in _components(g, half))
     # isolated areas without portals (sky boxes, sealed rooms) are not worth
-    # a segment of their own: they join the most expensive segment
+    # a segment of their own: they join the cheapest segments
     big = [p for p in done if len(p) > 1 or any(g[i] for i in p)]
     small = [p for p in done if p not in big]
     if big and small:
-        target = max(big, key=lambda p: sum(cost[i] for i in p))
-        for p in small:
-            target |= p
+        total = [sum(cost[i] for i in p) for p in big]
+        for p in sorted(small, key=lambda p: -sum(cost[i] for i in p)):
+            k = total.index(min(total))
+            big[k] |= p
+            total[k] += sum(cost[i] for i in p)
         done = big
     segs = []
     for part in done:

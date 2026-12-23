@@ -123,6 +123,14 @@ def test_assign():
     assert aas.assign(a, [-1, 5, -1]) == [-2, 5, -2]
 
 
+def test_area_bytes():
+    a = aas.parse_aas(SAMPLE)
+    c = aas.area_bytes(a)
+    assert len(c) == 3 and min(c) > 0
+    assert c[1] > c[0]                      # faces and reachabilities cost more than an empty area
+    assert aas.area_bytes(aas.empty(a)) == [c[0]]
+
+
 def test_empty():
     a = aas.parse_aas(SAMPLE)
     b = aas.empty(a)

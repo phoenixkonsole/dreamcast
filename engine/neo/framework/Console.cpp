@@ -48,7 +48,7 @@ void SCR_DrawTextRightAlign( float &y, const char *text, ... ) id_attribute((for
 #define	LINE_WIDTH				78
 #define	NUM_CON_TIMES			4
 #ifdef ID_DREAMCAST_PORT
-#define	CON_TEXTSIZE			0x6000		// Dreamcast: ~315 lines of scrollback
+#define	CON_TEXTSIZE			0x2000		// Dreamcast: ~105 lines of scrollback
 #else
 #define	CON_TEXTSIZE			0x30000
 #endif

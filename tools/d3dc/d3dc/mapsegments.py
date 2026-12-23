@@ -109,6 +109,11 @@ class MapSegment:
 # The Dark Mod: only few entities use these navigation files
 RARE_AAS = {"aas_rat", "aas100", "aas_elemental"}
 
+# heap of the collision of merged decoration, as measured: a clip model with
+# its links, and the collision model built from the mesh
+PLACE_BYTES = 500
+PLACE_MODEL_BYTES = 7000
+
 
 # The Dark Mod: they rule the whole map from the place where the mapper put
 # them: names, sounds and light of its zones, the goals of the mission
@@ -287,6 +292,30 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         for a, ms in area_meshes.items():
             cost[a] = cost.get(a, 0) + sum(costs.mesh(m) for m in ms)
         placeless_cost += sum(costs.mesh(m) for m in seen_placeless)
+    aas_files = {}
+    for ext, raw in (aas_raw or {}).items():
+        af = aasmod.parse_aas(raw)
+        centres = aasmod.area_centres(af)
+        # a little above the floor faces' mean, inside the area's space
+        place = _probe(proc, centres + np.array((0, 0, 8), np.float32))
+        aas_files[ext] = (af, np.array(aasmod.assign(af, place)))
+    use_aas = [(d.get(b"use_aas") or b"").decode("latin-1") or
+               (costs.defs.resolve(d.get(b"classname", b"").decode("latin-1")).get("use_aas", "") if costs else "")
+               for d in kv]
+    if merged:                      # The Dark Mod, the parts of Doom 3 fit as they are
+        for ext, (af, aarea) in aas_files.items():
+            rare = costs is not None and ext in RARE_AAS
+            users = {int(ent_area[i]) for i in range(len(ents)) if use_aas[i] == ext} if rare else None
+            for a, c in zip(aarea, aasmod.area_bytes(af)):
+                if a >= 0 and (users is None or int(a) in users):
+                    cost[int(a)] = cost.get(int(a), 0) + c
+        place_models = set()
+        for m in merged:
+            if m.solid and m.home >= 0:
+                cost[m.home] = cost.get(m.home, 0) + PLACE_BYTES
+                if not m.inline and (m.home, m.model) not in place_models:
+                    place_models.add((m.home, m.model))
+                    cost[m.home] += PLACE_MODEL_BYTES
     segs = segmod.plan(proc, cost, max(budget - placeless_cost, budget // 4))
 
     start = 0
@@ -301,16 +330,6 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
     place_box = np.array([s.bounds for s in places], np.float32).reshape(-1, 6)
     drawn = {s.model.encode("latin-1") for s in merged if s.inline}
     shared_models = [m for m in cf.models[1:] if m.name not in owned and m.name not in drawn]
-    aas_files = {}
-    for ext, raw in (aas_raw or {}).items():
-        af = aasmod.parse_aas(raw)
-        centres = aasmod.area_centres(af)
-        # a little above the floor faces' mean, inside the area's space
-        place = _probe(proc, centres + np.array((0, 0, 8), np.float32))
-        aas_files[ext] = (af, np.array(aasmod.assign(af, place)))
-    use_aas = [(d.get(b"use_aas") or b"").decode("latin-1") or
-               (costs.defs.resolve(d.get(b"classname", b"").decode("latin-1")).get("use_aas", "") if costs else "")
-               for d in kv]
     views = {i for i, d in enumerate(kv) if d.get(b"classname", b"").decode("latin-1").lower() in view_classes}
     actors = cast(kv, names, views)
     npoly = len(world.polygons)
