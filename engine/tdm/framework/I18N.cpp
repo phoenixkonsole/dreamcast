@@ -108,7 +108,12 @@ private:
 	bool				m_bMoveArticles;
 
 	// A dictionary consisting of the current language + the current FM dict.
+#ifdef ID_DREAMCAST_PORT
+	// The engine has loaded all texts, with those of the mission (Common.cpp)
+#define m_Dict			( *const_cast<idLangDict *>( common->GetLanguageDict() ) )
+#else
 	idLangDict			m_Dict;
+#endif
 
 	// reverse dictionary for TemplateFromEnglish
 	idDict				m_ReverseDict;
@@ -146,7 +151,9 @@ void I18NLocal::Init()
 	m_fontPath = "fonts/english";
 	m_bMoveArticles = (m_lang != "polish" && m_lang != "italian") ? true : false;
 
+#ifndef ID_DREAMCAST_PORT
 	m_Dict.Clear();
+#endif
 
 	// build the reverse dictionary for TemplateFromEnglish
 	// TODO: Do this by looking them up in lang/english.lang?
@@ -243,7 +250,9 @@ void I18NLocal::Shutdown()
 	m_fontPath = "";
 	m_ReverseDict.Clear();
 	m_ArticlesDict.Clear();
+#ifndef ID_DREAMCAST_PORT
 	m_Dict.Clear();
+#endif
 }
 
 /*
@@ -422,6 +431,10 @@ bool I18NLocal::SetLanguage( const char* lang, bool firstTime ) {
 	cvarSystem->SetCVarString("sys_lang", lang);
 	m_bMoveArticles = (m_lang != "polish" && m_lang != "italian") ? true : false;
 
+#ifdef ID_DREAMCAST_PORT
+	m_fontPath = "fonts/english";
+	return false;
+#endif
 	// If we need to remap some characters upon loading one of these languages:
 	LoadCharacterMapping(m_lang);
 

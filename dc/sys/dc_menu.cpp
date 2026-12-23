@@ -321,7 +321,7 @@ void pauseInput(unsigned buttons) {
 void pauseDraw() {
     const float back = 100, front = 101, top = 102;     // nearer than the world
     pvr_prim(&header,sizeof(header));
-    rect(150,90,340,300,0xff101924,back);
+    rect(150,90,340,60+34*pauseItems,0xff101924,back);
     rect(150,90,340,3,0xff9eddf8,front);
     textZ = top;
 #ifdef DC_TDM
