@@ -1754,7 +1754,13 @@ statement_t *idProgram::AllocStatement( void ) {
 	if ( statements.Num() >= statements.Max() ) {
 		D3_THROW( idCompileError, va( "Exceeded maximum allowed number of statements (%d)", statements.Max() ) );
 	}
+#ifdef ID_DREAMCAST_PORT
+	statement_t *ret = statements.Alloc();
+	ret->flags = 0;		// written to the precompiled scripts
+	return ret;
+#else
 	return statements.Alloc();
+#endif
 }
 
 /*

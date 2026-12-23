@@ -167,7 +167,7 @@ ID_INLINE void idInterpreter::PopParms( int numParms ) {
 idInterpreter::Push
 ====================
 */
-ID_INLINE void idInterpreter::Push( intptr_t value ) {
+ID_INLINE void idInterpreter::Push( int value ) {
 	DC_STACK_ROOM( ( int )sizeof( intptr_t ), "Push: locals stack overflow\n" );
 	// DG: fix for 64bit Big Endian machines
 	//*( intptr_t * )&localstack[ localstackUsed ]	= value;

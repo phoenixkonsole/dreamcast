@@ -36,7 +36,7 @@ class App(tk.Tk):
         self.language.set(lang.NAMES[lang.current])
         self.language.bind("<<ComboboxSelected>>", self.switch)
         self.language.grid(row=0, column=2, sticky="e")
-        self.label(ttk.Label(f), "Makes a disc image from your own game data (full version or demo).").grid(
+        self.label(ttk.Label(f), "Makes a disc image from your own game data (full version, demo or The Dark Mod).").grid(
             columnspan=3, sticky="w", pady=(0, 10))
         for row, (text, var, pick) in enumerate((("Game data", self.source, self.pick_source),
                                                  ("Output folder", self.target, self.pick_target)), 2):
@@ -51,7 +51,7 @@ class App(tk.Tk):
             self.label(ttk.Checkbutton(box, variable=self.formats[key]), text).pack(anchor="w")
         self.label(ttk.Checkbutton(box, variable=self.keep),
                    "Keep intermediate files (makes the next run faster)").pack(anchor="w", pady=(6, 0))
-        box = self.label(ttk.LabelFrame(f, padding=8), "Maps (none selected: all)")
+        box = self.label(ttk.LabelFrame(f, padding=8), "Maps (none selected: all) or missions")
         box.grid(row=5, columnspan=3, sticky="nsew")
         self.list = tk.Listbox(box, selectmode="extended", height=6, exportselection=False)
         self.list.pack(fill="both", expand=True)
@@ -82,7 +82,7 @@ class App(tk.Tk):
             widget["text"] = tr(text)
 
     def pick_source(self):
-        path = filedialog.askdirectory(title=tr("Folder with the Doom 3 data"))
+        path = filedialog.askdirectory(title=tr("Folder with the game data"))
         if path:
             self.load(path)
 
@@ -96,6 +96,8 @@ class App(tk.Tk):
         self.list.delete(0, "end")
         for m in self.maps:
             self.list.insert("end", m.split("/", 1)[1])
+        if build.is_tdm(self.source.get()):
+            self.list.selection_set(0)      # one mission makes one image
 
     def pick_target(self):
         path = filedialog.askdirectory(title=tr("Output folder"))

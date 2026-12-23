@@ -52,6 +52,15 @@ python tools/gdicreator/gdicreator.py DATA OUTPUT --cdi --maps mars_city1,mc_und
 to the engine, make them again with `make -C dc creator`. The finished programs
 are built by `.github/workflows/gdicreator.yml`.
 
+### The Dark Mod
+
+Choose the folder with `tdm_base01.pk4` instead, and one of the missions from
+its folder `fms`. Without a choice you get the training mission. Every mission
+makes an image of its own, in about five minutes. Tested with version 2.0 and
+its two missions. The data is free of charge but has its own licences: do not
+share the images. Details (German): [docs/THE_DARK_MOD.md](../../docs/THE_DARK_MOD.md).
+After changes to the engine: `make -C dc GAME=tdm creator`.
+
 ## Deutsch
 
 Erzeugt aus deinen eigenen Doom-3-Daten ein Disc-Image für den Dreamcast.
@@ -101,3 +110,13 @@ python tools/gdicreator/gdicreator.py DATEN ZIEL --cdi --maps mars_city1,mc_unde
 `resources/` enthält das Dreamcast-Programm und die Hilfsprogramme. Nach
 Änderungen an der Engine neu erzeugen: `make -C dc creator`. Die fertigen
 Programme baut `.github/workflows/gdicreator.yml`.
+
+### The Dark Mod
+
+Stattdessen den Ordner mit `tdm_base01.pk4` wählen und eine der Missionen aus
+dessen Ordner `fms`. Ohne Auswahl entsteht die Trainingsmission. Jede Mission
+bekommt ein eigenes Image, das dauert etwa fünf Minuten. Getestet mit Version
+2.0 und ihren beiden Missionen. Die Daten sind kostenlos, haben aber eigene
+Lizenzen: Images nicht weitergeben. Mehr in
+[docs/THE_DARK_MOD.md](../../docs/THE_DARK_MOD.md). Nach Änderungen an der Engine:
+`make -C dc GAME=tdm creator`.

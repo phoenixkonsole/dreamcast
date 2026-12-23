@@ -535,7 +535,7 @@ void idSegments::RunQueue( void ) {
 			ent->Signal( SIG_TRIGGER );
 		}
 		if ( ent->RespondsTo( *q.ev ) ) {
-			ent->ProcessEventArgPtr( q.ev, data );
+			ent->ProcessEventArgPtr( q.ev, reinterpret_cast<int *>( data ) );
 		}
 	}
 }
@@ -1386,8 +1386,11 @@ bool idSegments::Switch( int to ) {
 	gameLocal.SpreadLocations();
 
 	// they find their targets and masters
+	DC_MemLog( NULL, "" );
 	idEvent::ServiceEvents();
+	DC_MemLog( "first events", mapName );
 	gameLocal.SetupEAS();		// the routes over elevators went with the AI data
+	DC_MemLog( "elevator routes", mapName );
 
 	for ( i = 0; i < spawned.Num(); i++ ) {
 		const int n = spawned[i] - MAX_CLIENTS;
@@ -1411,6 +1414,7 @@ bool idSegments::Switch( int to ) {
 		}
 	}
 	RunQueue();
+	DC_MemLog( "states", mapName );
 	// monsters and people need theirs only to spawn; those of damage and
 	// projectiles stay, to read them in a fight would take too long
 	FreeEntityDefs( 16 * 1024 );

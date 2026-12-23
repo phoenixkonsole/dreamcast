@@ -502,6 +502,98 @@ bool SimplifySurface( std::vector<idDrawVert> &verts, std::vector<int> &indexes,
 }
 }
 
+namespace {
+void AddBox( std::vector<idDrawVert> &verts, std::vector<int> &indexes, const idBounds &box, idDrawVert v ) {
+	static const int faces[36] = { 0,2,1, 1,2,3, 4,5,6, 5,7,6, 0,1,4, 1,5,4, 2,6,3, 3,6,7, 0,4,2, 2,4,6, 1,3,5, 3,7,5 };
+	const int first = verts.size();
+	for ( int j = 0; j < 8; j++ ) {
+		v.xyz.Set( box[j & 1].x, box[( j >> 1 ) & 1].y, box[j >> 2].z );
+		verts.push_back( v );
+	}
+	for ( int j = 0; j < 36; j++ ) {
+		indexes.push_back( first + faces[j] );
+	}
+}
+
+/*
+A chain is 32 links of 80 triangles, a tree 337 branches. Small parts become
+boxes. Of what is still more than 300 triangles, the parts with the least
+surface go: twigs, never anything above one percent of the whole.
+*/
+void SimplifyParts( std::vector<idDrawVert> &verts, std::vector<int> &indexes ) {
+	std::map<std::vector<float>, int> places;
+	std::vector<int> part( verts.size() );			// union-find over the vertices
+	auto find = [&]( int i ) {
+		while ( part[i] != i ) {
+			i = part[i] = part[part[i]];
+		}
+		return i;
+	};
+	for ( size_t i = 0; i < verts.size(); i++ ) {
+		const float key[3] = { verts[i].xyz.x, verts[i].xyz.y, verts[i].xyz.z };
+		part[i] = places.insert( std::make_pair( std::vector<float>( key, key + 3 ), ( int )i ) ).first->second;
+	}
+	for ( size_t i = 0; i < indexes.size(); i += 3 ) {
+		part[find( indexes[i] )] = find( indexes[i + 1] );
+		part[find( indexes[i + 1] )] = find( indexes[i + 2] );
+	}
+	struct part_t {
+		double				area;
+		idBounds			box;
+		std::vector<int>	indexes;
+	};
+	std::map<int, part_t> parts;
+	double total = 0;
+	for ( size_t i = 0; i < indexes.size(); i += 3 ) {
+		std::pair<std::map<int, part_t>::iterator, bool> at = parts.insert( std::make_pair( find( indexes[i] ), part_t() ) );
+		part_t &p = at.first->second;
+		if ( at.second ) {
+			p.area = 0;
+			p.box.Clear();
+		}
+		const double area = TriNormal( verts[indexes[i]].xyz, verts[indexes[i + 1]].xyz, verts[indexes[i + 2]].xyz ).Length();
+		p.area += area;
+		total += area;
+		for ( int j = 0; j < 3; j++ ) {
+			p.box.AddPoint( verts[indexes[i + j]].xyz );
+			p.indexes.push_back( indexes[i + j] );
+		}
+	}
+	std::vector<const part_t *> order;
+	for ( std::map<int, part_t>::const_iterator i = parts.begin(); i != parts.end(); ++i ) {
+		order.push_back( &i->second );
+	}
+	std::stable_sort( order.begin(), order.end(), []( const part_t *a, const part_t *b ) { return a->area > b->area; } );
+	std::vector<idDrawVert> outVerts;
+	std::vector<int> outIndexes;
+	for ( size_t i = 0; i < order.size(); i++ ) {
+		const part_t &p = *order[i];
+		if ( outIndexes.size() >= 3 * 300 && p.area < 0.01 * total ) {
+			break;
+		}
+		const idVec3 size = p.box[1] - p.box[0];
+		int thin = 0;
+		for ( int j = 0; j < 3; j++ ) {
+			thin += size[j] <= 14.0f;
+		}
+		if ( p.indexes.size() > 36 && thin >= 2 && size.x + size.y + size.z < 64.0f ) {
+			AddBox( outVerts, outIndexes, p.box, verts[p.indexes[0]] );
+			continue;
+		}
+		std::map<int, int> number;
+		for ( size_t j = 0; j < p.indexes.size(); j++ ) {
+			std::pair<std::map<int, int>::iterator, bool> at = number.insert( std::make_pair( p.indexes[j], ( int )outVerts.size() ) );
+			if ( at.second ) {
+				outVerts.push_back( verts[p.indexes[j]] );
+			}
+			outIndexes.push_back( at.first->second );
+		}
+	}
+	verts.swap( outVerts );
+	indexes.swap( outIndexes );
+}
+}
+
 // the collision is made from the render model: coarser still
 void DC_SimplifyCollision( const char *name ) {
 	idRenderModel *model = renderModelManager->CheckModel( name );
@@ -536,12 +628,13 @@ void DC_SimplifyCollision( const char *name ) {
 			thin += size[j] <= 8.0f;
 		}
 		if ( indexes.size() > 3 * 200 && thin >= 2 && tri->numVerts >= 8 ) {
-			static const int faces[36] = { 0,2,1, 1,2,3, 4,5,6, 5,7,6, 0,1,4, 1,5,4, 2,6,3, 3,6,7, 0,4,2, 2,4,6, 1,3,5, 3,7,5 };
-			verts.resize( 8 );
-			for ( int j = 0; j < 8; j++ ) {
-				verts[j].xyz.Set( box[j & 1].x, box[( j >> 1 ) & 1].y, box[j >> 2].z );
-			}
-			indexes.assign( faces, faces + 36 );
+			verts.resize( 1 );
+			indexes.clear();
+			AddBox( verts, indexes, box, verts[0] );
+		}
+		SimplifyParts( verts, indexes );
+		if ( ( int )verts.size() > tri->numVerts || ( int )indexes.size() > tri->numIndexes ) {
+			continue;		// no room, cannot be: a part has at least 8 corners
 		}
 		tri->numVerts = verts.size();
 		tri->numIndexes = indexes.size();

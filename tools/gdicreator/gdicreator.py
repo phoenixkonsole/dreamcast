@@ -31,7 +31,7 @@ def main():
         if stream:
             stream.reconfigure(errors="replace")        # Windows consoles without Unicode
     p = argparse.ArgumentParser(description=f"Doom 3 Dreamcast Image Creator {VERSION}  {COPYRIGHT}")
-    p.add_argument("gamedata", help=tr("folder with pak000.pk4 or demo00.pk4"))
+    p.add_argument("gamedata", help=tr("folder with pak000.pk4, demo00.pk4 or tdm_base01.pk4"))
     p.add_argument("output", help=tr("output folder"))
     p.add_argument("--gdi", action="store_true", help=tr("for emulators and optical drive emulators"))
     p.add_argument("--cdi", action="store_true", help=tr("for burning to a CD-R"))

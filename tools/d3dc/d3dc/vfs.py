@@ -6,6 +6,9 @@ Mirrors the lookup rules of idFileSystem (engine/neo/framework/FileSystem.cpp):
   * loose files on disk override everything inside archives
   * lookups are case-insensitive and use forward slashes
 
+A folder can also name archives that lie elsewhere, in PAKS, one per line and
+the later ones win: the archives of The Dark Mod and those of one mission.
+
 No game data ships with this project. The user points the converter at their
 own retail ("base") or demo ("demo") directory.
 """
@@ -15,6 +18,9 @@ from __future__ import annotations
 import os
 import zipfile
 from dataclasses import dataclass
+
+
+PAKS = "dcpaks.txt"
 
 
 @dataclass
@@ -35,6 +41,10 @@ class GameVFS:
             (f for f in os.listdir(self.gamedir) if f.lower().endswith(".pk4")),
             key=str.lower,
         )
+        listed = os.path.join(self.gamedir, PAKS)
+        if os.path.exists(listed):
+            with open(listed, encoding="utf-8") as f:
+                self.paks += [line.rstrip("\n") for line in f if line.strip()]
         # ascending order, later entries override earlier ones
         for pak in self.paks:
             path = os.path.join(self.gamedir, pak)
@@ -47,7 +57,7 @@ class GameVFS:
                 self._index[key] = Entry(info.filename, info.file_size, path)
         for root, _dirs, files in os.walk(self.gamedir):
             for f in files:
-                if f.lower().endswith(".pk4"):
+                if f.lower().endswith(".pk4") or f == PAKS:
                     continue
                 full = os.path.join(root, f)
                 rel = os.path.relpath(full, self.gamedir).replace(os.sep, "/")
@@ -56,8 +66,10 @@ class GameVFS:
     # ------------------------------------------------------------------
     @property
     def flavour(self) -> str:
-        """'demo' or 'retail', judged from the directory and pak names."""
+        """'demo', 'retail' or 'tdm' (The Dark Mod), judged from the directory and pak names."""
         base = os.path.basename(self.gamedir).lower()
+        if any(os.path.basename(p).lower().startswith("tdm_base") for p in self.paks):
+            return "tdm"
         if base == "demo" or any(p.lower().startswith("demo") for p in self.paks):
             return "demo"
         return "retail"

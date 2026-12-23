@@ -1,5 +1,8 @@
 # The Dark Mod auf Dreamcast – Geometrievorschau
 
+> Das spielbare The Dark Mod steht in [THE_DARK_MOD.md](THE_DARK_MOD.md). Diese
+> Seite beschreibt nur den alten Geometrie-Viewer.
+
 Dieser Branch enthält einen experimentellen Import für lokale Missions-PK4s
 mit textbasierten id-Tech-4-Dateien unter `maps/*.proc`. Voraussetzung ist
 Python 3 mit NumPy. Die folgenden Befehle im Projektstamm zeigen zuerst

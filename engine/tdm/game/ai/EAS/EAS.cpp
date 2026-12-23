@@ -83,6 +83,18 @@ void tdmEAS::Compile()
 		gameLocal.Error("Cannot Compile EAS, no AAS available.");
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	// An elevator route needs two stations. Without them only the walking
+	// routes from each cluster to each other one would be stored, up to 2 MB,
+	// and FindRouteToGoal ignores those.
+	_clusterInfo.clear();
+	AssignElevatorsToClusters();
+	if (_elevatorStations.size() < 2)
+	{
+		return;
+	}
+#endif
+
 	// First, allocate the memory for the cluster info structures
 	SetupClusterInfoStructures();
 
@@ -152,6 +164,9 @@ void tdmEAS::AssignElevatorsToClusters()
 			}
 
 			const aasArea_t& area = _aas->file->GetArea(areaNum);
+#ifdef ID_DREAMCAST_PORT
+			if (!_clusterInfo.empty())
+#endif
 			_clusterInfo[area.cluster]->numElevatorStations++;
 
 			// Allocate a new ElevatorStationStructure for this station and fill in the data
@@ -910,6 +925,9 @@ void tdmEAS::DrawRoute(int startArea, int goalArea)
 		return;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if (_clusterInfo.empty()) return;	// no elevator here
+#endif
 	const RouteInfoList& routes = _clusterInfo[startCluster]->routeToCluster[goalCluster];
 
 	// Draw all routes to the target area

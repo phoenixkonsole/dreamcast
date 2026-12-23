@@ -169,7 +169,7 @@ $(ANA_BUILD)/%.o: $(ENGINE)/%.c
 #   doomscript.wasm  this engine, up to the compiled game scripts
 # Needs zig (pip install ziglang).
 
-WASM    ?= ../build/wasm
+WASM    ?= $(if $(filter tdm,$(GAME)),../build/tdm-wasm,../build/wasm)
 ZIG     ?= python3 -m ziglang
 W_DIR   := ../tools/gdicreator/wasm
 W_FLAGS := -target wasm32-wasi -w -fno-strict-aliasing -fno-sanitize=undefined -MMD -MP
@@ -210,6 +210,10 @@ $(WASM)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)
 	$(ZIG) c++ -c $(W_ENG) -fignore-exceptions $(CXX_STD) $< -o $@
 
+$(WASM)/tdm/%.o: $(TDM)/%.cpp
+	@mkdir -p $(dir $@)
+	$(ZIG) c++ -c $(W_ENG) -fignore-exceptions $(CXX_STD) $< -o $@
+
 $(WASM)/%.o: $(ENGINE)/%.cpp
 	@mkdir -p $(dir $@)
 	$(ZIG) c++ -c $(W_ENG) -fignore-exceptions $(CXX_STD) $< -o $@
@@ -223,12 +227,21 @@ $(WASM)/%.o: $(ENGINE)/%.c
 CREATOR := ../tools/gdicreator/resources
 
 .PHONY: creator
+ifeq ($(GAME),tdm)
+creator: $(BUILD)/doom3.elf $(WASM)/doomscript.wasm
+	@mkdir -p $(CREATOR)/tdm
+	sh-elf-objcopy -O binary -R .stack $(BUILD)/doom3.elf $(CREATOR)/tdm/1ST_READ.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "THE DARK MOD" -c "PASCAL PAPARA" $(CREATOR)/tdm/IP.BIN
+	cp $(WASM)/doomscript.wasm $(CREATOR)/tdm/
+	chmod 644 $(CREATOR)/tdm/*
+else
 creator: $(BUILD)/doom3.elf wasm
 	@mkdir -p $(CREATOR)
 	sh-elf-objcopy -O binary -R .stack $(BUILD)/doom3.elf $(CREATOR)/1ST_READ.BIN
 	$(KOS_BASE)/utils/makeip/makeip -f -g "DOOM 3" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
 	cp $(WASM)/pvrtex.wasm $(WASM)/doomscript.wasm $(WASM)/adpcm.wasm $(CREATOR)/
 	chmod 644 $(CREATOR)/*
+endif
 
 clean:
 	rm -rf $(BUILD)

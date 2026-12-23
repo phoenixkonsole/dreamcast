@@ -12,6 +12,26 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#if defined( DC_TDM ) && defined( __cplusplus )
+// before idlib turns strcmp and others into macros
+#include <algorithm>
+#include <climits>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <functional>
+#include <iostream>
+#include <list>
+#include <map>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <stack>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

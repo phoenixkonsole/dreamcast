@@ -144,7 +144,7 @@ def test_every_text_is_translated():
 def test_language_of_messages(tmp_path):
     from creator import lang
     try:
-        for code, word in (("de", "keine Doom-3-Daten"), ("en", "no Doom 3 data")):
+        for code, word in (("de", "keine Spieldaten"), ("en", "no game data")):
             lang.use(code)
             with pytest.raises(build.DataError, match=word):
                 build.find_game(str(tmp_path))
@@ -152,3 +152,27 @@ def test_language_of_messages(tmp_path):
             == "83 animated models: 2.3 MB, largest 0.1 MB"
     finally:
         lang.use("en")
+
+
+def test_the_dark_mod_missions(tmp_path):
+    """archives of the game and of one mission as one file system, the mission wins"""
+    from d3dc.vfs import PAKS, GameVFS
+    game = tmp_path / "darkmod"
+    for name, content in (("tdm_base01.pk4", {"a.txt": "game", "b.txt": "game"}),
+                          ("fms/saintlucia/s.pk4", {"a.txt": "other"}),
+                          ("fms/training_mission/t.pk4", {"a.txt": "mission"})):
+        (game / name).parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(game / name, "w") as z:
+            for k, v in content.items():
+                z.writestr(k, v)
+    (game / "fms" / "empty").mkdir()
+    found = build.find_game(str(tmp_path))
+    assert found == str(game) and build.is_tdm(found)
+    assert build.list_maps(found) == ["fms/training_mission", "fms/saintlucia"]
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / PAKS).write_text("\n".join([str(game / "tdm_base01.pk4"), *build._missions(found)["training_mission"]]))
+    vfs = GameVFS(str(source))
+    assert (vfs.read("a.txt"), vfs.read("b.txt"), vfs.flavour) == (b"mission", b"game", "tdm")
+    assert not vfs.exists(PAKS)
+    vfs.close()
