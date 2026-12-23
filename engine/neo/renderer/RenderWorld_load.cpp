@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Session.h"
 #include "renderer/ModelManager.h"
 #include "renderer/RenderWorld_local.h"
+#include "renderer/Model_local.h"
 
 #include "renderer/tr_local.h"
 
@@ -132,6 +133,17 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 	model->InitEmpty( token );
 
 	int numSurfaces = src->ParseInt();
+#ifdef ID_DREAMCAST_PORT
+	// drawn from the .dcw file, only the bounds are here
+	if ( numSurfaces == -1 ) {
+		float box[6];
+		src->Parse1DMatrix( 6, box );
+		src->ExpectTokenString( "}" );
+		model->FinishSurfaces();
+		static_cast<idRenderModelStatic *>( model )->bounds = idBounds( idVec3( box[0], box[1], box[2] ), idVec3( box[3], box[4], box[5] ) );
+		return model;
+	}
+#endif
 	if ( numSurfaces < 0 ) {
 		src->Error( "R_ParseModel: bad numSurfaces" );
 	}
