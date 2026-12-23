@@ -384,6 +384,7 @@ void SndHw_Stop( int voice ) {
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 
 namespace {
 FILE	*file;
@@ -416,7 +417,7 @@ unsigned int SndHw_Alloc( int bytes ) {
 	if ( bytes > available ) {
 		return 0;
 	}
-	int *p = (int *)malloc( bytes + 16 );
+	int *p = (int *)mmap( NULL, bytes + 16, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );	// not in the heap statistics
 	p[0] = bytes;
 	available -= bytes;
 	return (unsigned)(uintptr_t)( p + 4 );
@@ -425,7 +426,7 @@ unsigned int SndHw_Alloc( int bytes ) {
 void SndHw_Free( unsigned int address ) {
 	int *p = (int *)(uintptr_t)address - 4;
 	available += p[0];
-	free( p );
+	munmap( p, p[0] + 16 );
 }
 
 int SndHw_Available( void ) {

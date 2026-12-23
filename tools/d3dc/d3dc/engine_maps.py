@@ -97,10 +97,10 @@ def _model_bounds(toks, i: int, end: int) -> list[float] | None:
     return lo + hi if lo[0] <= hi[0] else None
 
 
-def strip_proc(data: bytes, keep: set[bytes] = frozenset()) -> tuple[bytes, dict]:
+def strip_proc(data: bytes, keep: set[bytes] = frozenset(), drop: set[bytes] = frozenset()) -> tuple[bytes, dict]:
     """Return the .proc skeleton and counts of what was kept and dropped.
 
-    Models named in keep stay complete."""
+    Models named in keep stay complete, those in drop go."""
     data = _strip_comments(data)
     toks = list(_TOKEN.finditer(data))
     if not toks or toks[0].group(3) != PROC_FILE_ID:
@@ -118,7 +118,9 @@ def strip_proc(data: bytes, keep: set[bytes] = frozenset()) -> tuple[bytes, dict
             if name is None:
                 name = toks[i + 2].group(3)
             stats["models"] += 1
-            if name in keep:
+            if name in drop:
+                stats["surfaces_dropped"] += int(toks[i + 3].group(0))
+            elif name in keep:
                 out.append(b"\n" + data[toks[i].start():toks[end].end()] + b"\n")
             else:
                 stats["surfaces_dropped"] += int(toks[i + 3].group(0))

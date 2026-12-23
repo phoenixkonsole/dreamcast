@@ -1555,6 +1555,9 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	idEvent::Restore( &savegame );
 
 	savegame.RestoreObjects();
+#ifdef ID_DREAMCAST_PORT
+	dcSegments.LoadPlaces();
+#endif
 
 	mpGame.Reset();
 
@@ -1630,6 +1633,9 @@ void idGameLocal::MapShutdown( void ) {
 		inCinematic = false;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	dcSegments.FreePlaces();
+#endif
 	MapClear( true );
 
 	// reset the script to the state it was before the map was started
@@ -3428,6 +3434,9 @@ void idGameLocal::SpawnMapEntities( void ) {
 	if ( !SpawnEntityDef( args ) || !entities[ ENTITYNUM_WORLD ] || !entities[ ENTITYNUM_WORLD ]->IsType( idWorldspawn::Type ) ) {
 		Error( "Problem spawning world entity" );
 	}
+#ifdef ID_DREAMCAST_PORT
+	dcSegments.LoadPlaces();
+#endif
 
 	num = 1;
 	inhibit = 0;

@@ -1291,13 +1291,20 @@ bool idDeclManagerLocal::DC_OwnPointer( uintptr_t at, const dcHeapObject_t &obje
 
 int idDeclManagerLocal::DC_FreeUnusedDecls( bool materials ) {
 	// the others point to materials: those come in a second search
-	static const declType_t types[2][4] = {
-		{ DECL_SKIN, DECL_SOUND, DECL_FX, DECL_PARTICLE },
+	static const declType_t types[2][5] = {
+#ifdef DC_TDM
+		{ DECL_SKIN, DECL_SOUND, DECL_FX, DECL_PARTICLE, DECL_TDM_MATINFO },
+#else
+		{ DECL_SKIN, DECL_SOUND, DECL_FX, DECL_PARTICLE, DECL_MAX_TYPES },
+#endif
 		{ DECL_MATERIAL }
 	};
 	idList<idDeclLocal *> decls;
 	decls.SetGranularity( 1024 );
-	for ( int t = 0; t < ( materials ? 1 : 4 ); t++ ) {
+	for ( int t = 0; t < ( materials ? 1 : 5 ); t++ ) {
+		if ( types[materials][t] == DECL_MAX_TYPES ) {
+			continue;
+		}
 		const idList<idDeclLocal *> &list = linearLists[types[materials][t]];
 		for ( int i = 0; i < list.Num(); i++ ) {
 			if ( list[i]->self ) {
@@ -1320,6 +1327,9 @@ int idDeclManagerLocal::DC_FreeUnusedDecls( bool materials ) {
 			case DECL_SKIN:			objects[i].size = sizeof( idDeclSkin ); break;
 			case DECL_SOUND:		objects[i].size = sizeof( idSoundShader ); break;
 			case DECL_FX:			objects[i].size = sizeof( idDeclFX ); break;
+#ifdef DC_TDM
+			case DECL_TDM_MATINFO:	objects[i].size = decls[i]->self->Size(); break;
+#endif
 			default:				objects[i].size = sizeof( idDeclParticle ); break;
 		}
 		objects[i].index = i;

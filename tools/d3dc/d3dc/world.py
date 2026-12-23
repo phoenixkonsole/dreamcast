@@ -40,6 +40,7 @@ from .materials import parse_image_expr
 
 MAX_VERTS = 120
 MAX_EXTENT = 3800.0     # units, int16 / 8 minus a margin
+PART = 96 * 1024                # bytes of merged decoration in one piece
 MAX_EDGE = 128.0        # longer edges are split for the light
 AMBIENT = 0.05
 LIGHT_SCALE = 2.0       # r_lightScale
@@ -458,7 +459,10 @@ def blob(surfaces) -> tuple[bytes, dict]:
     return out + bytes(-len(out) % 32), stats
 
 
-def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: LightImages) -> tuple[bytes, dict]:
+def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: LightImages,
+              merged=()) -> tuple[bytes, dict]:
+    """merged: decoration drawn with its area, see statics.py: "_area<n>.<k>",
+    k = 0, 1, ... without a gap"""
     entities = parse_entities(map_raw)
     lights = map_lights(entities, lib)
     by_name = {e["name"]: e for e in entities if "name" in e}
@@ -476,7 +480,42 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
 
     blobs = []
     total = defaultdict(int)
+    extra = defaultdict(list)
+    for s in merged:
+        for area, parts in s.split(proc).items():
+            extra[area].append((tuple(np.floor((s.bounds[:3] + s.bounds[3:]) / 1024)), parts))
+    for area, found in sorted(extra.items()):
+        # neighbours in one blob, up to a size that loads without a stop
+        found.sort(key=lambda f: f[0])
+        groups, size = [defaultdict(list)], 0
+        for _, parts in found:
+            n = sum(len(v) * 16 + len(t) * 2 for _, v, t in parts)
+            if size and size + n > PART:
+                groups.append(defaultdict(list))
+                size = 0
+            size += n
+            for mat, v, t in parts:
+                if mat in index:
+                    groups[-1][mat].append((v, t))
+        k = 0
+        for g in groups:
+            surfaces = []
+            for mat, parts in sorted(g.items()):
+                ofs = np.cumsum([0] + [len(v) for v, _ in parts])
+                v, tris = split_edges(np.concatenate([v for v, _ in parts]),
+                                      np.concatenate([t + o for (_, t), o in zip(parts, ofs)]))
+                surfaces.append((index[mat], v, tris, bake(v[:, :3], v[:, 5:8], lights, casters)))
+            if surfaces:
+                data, st = blob(surfaces)
+                blobs.append((path_hash(f"_area{area}.{k}"), data))
+                k += 1
+                total["merged_tris"] += st["tris"]
+                total["merged_bytes"] += len(data)
+    gone = {s.name for s in merged if s.inline}
+    total["merged"] = len(merged)
     for m in proc.models:
+        if m.name in gone:
+            continue
         ent = by_name.get(m.name, {})
         area = m.name.startswith("_area")
         origin, axis = (np.zeros(3, np.float32), np.eye(3, dtype=np.float32)) if area else (_vec(ent.get("origin")), _axis(ent))

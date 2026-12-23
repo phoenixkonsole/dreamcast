@@ -1633,12 +1633,24 @@ void DrawScene( const renderView_t *rv ) {
 	SetEntityMatrix( NULL );
 	for ( int i = 0; i < numAreas; i++ ) {
 		if ( areaVisible[i] ) {
-			char name[16];
+			char name[24];
 			statAreas++;
 			idStr::snPrintf( name, sizeof( name ), "_area%d", i );
 			const byte *blob = Blob( mapFile, HashName( name ) );
 			if ( blob ) {
 				DrawBlob( blob, NULL );
+			}
+			// decoration that became part of the map, tools/d3dc/d3dc/statics.py
+			for ( int k = 0; ; k++ ) {
+				idStr::snPrintf( name, sizeof( name ), "_area%d.%d", i, k );
+				const unsigned hash = HashName( name );
+				if ( !Find( mapFile.entries, mapFile.num, hash ) ) {
+					break;
+				}
+				blob = Blob( mapFile, hash );
+				if ( blob ) {
+					DrawBlob( blob, NULL );
+				}
 			}
 		}
 	}

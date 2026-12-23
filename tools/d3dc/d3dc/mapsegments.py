@@ -32,7 +32,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from d3dc import aas as aasmod, collision, engine_maps, segment as segmod
+from d3dc import aas as aasmod, collision, engine_maps, segment as segmod, statics
 
 
 MARGIN = 192.0          # units of world collision beyond a border portal
@@ -102,6 +102,7 @@ class MapSegment:
     aas: dict = None             # file extension (aas48.dcb, ...) -> bytes
     reachabilities: int = 0
     entity_bytes: int = 0        # estimated spawn heap (with a cost model)
+    places: bytes = b""          # collision of merged decoration, statics.py
 
 
 # The Dark Mod: only few entities use these navigation files
@@ -161,12 +162,18 @@ def _portal_spot(proc, areas: set[int]) -> bytes | None:
 
 
 def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None = None,
-          costs=None, view_classes=frozenset()):
+          costs=None, view_classes=frozenset(), merged=()):
     """Returns (segments, start_index, info). aas_raw: extension -> AAS text;
     each segment keeps only what lies in its areas. view_classes: the
-    entity classes that take the player's view or place, cameras and teleports."""
+    entity classes that take the player's view or place, cameras and teleports.
+    merged: decoration that is no entity any more, see statics.py."""
     header, ents, _ = engine_maps.parse_entities(map_raw)
+    gone = {m.index for m in merged}
+    ents = [e for i, e in enumerate(ents) if i not in gone]
     cf = collision.parse_cm(cm_raw)
+    if merged:                      # a budget as tight as in The Dark Mod
+        cf.models[0] = collision.flatten_curves(cf.models[0], 1.0)
+        cf.models[1:] = [collision.flatten_curves(collision.coarsen(m)) for m in cf.models[1:]]
     crc = cf.crc
     world = cf.models[0]
     models = {m.name: m for m in cf.models[1:]}
@@ -278,7 +285,10 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
             if sa in s.areas:
                 start = n
 
-    shared_models = [m for m in cf.models[1:] if m.name not in owned]
+    places = [s for s in merged if s.solid and (not s.inline or s.model.encode("latin-1") in models)]
+    place_box = np.array([s.bounds for s in places], np.float32).reshape(-1, 6)
+    drawn = {s.model.encode("latin-1") for s in merged if s.inline}
+    shared_models = [m for m in cf.models[1:] if m.name not in owned and m.name not in drawn]
     aas_files = {}
     for ext, raw in (aas_raw or {}).items():
         af = aasmod.parse_aas(raw)
@@ -315,6 +325,9 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
                                      [i - npoly for i in sel if i >= npoly])
         sub.nodes = collision.prune_nodes(world.nodes, collision.item_bounds(sub))
         seg_models = [models[ent_model[i]] for i in keep if i in ent_model]
+        near_place = _near(place_box, border, MARGIN)
+        here = [p for n, p in enumerate(places) if near_place[n] or p.areas & areas]
+        seg_models += [models[n] for n in sorted({p.model.encode("latin-1") for p in here if p.inline})]
         cfs = collision.CollisionFile(crc, [sub] + seg_models + shared_models)
         seg_ents = [ents[i] for i in keep]
         if not any(kv[i].get(b"classname") == b"info_player_start" for i in keep):
@@ -347,7 +360,8 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
             ebytes = int(ent_cost[keep].sum()) + sum(costs.mesh(m) for m in {m for i in keep for m in ent_meshes[i]})
         out.append(MapSegment(sorted(areas), keep,
                               engine_maps.write_map(header, seg_ents, crc),
-                              collision.write_dcm(cfs), collision.runtime_bytes(cfs), seg_aas, nreach, ebytes))
+                              collision.write_dcm(cfs), collision.runtime_bytes(cfs), seg_aas, nreach, ebytes,
+                              statics.write_dcl(here)))
     info = {"entities": len(ents), "placeless": int((ent_area < 0).sum()),
             "reachabilities": {e: aasmod.num_reach(a) for e, (a, _) in aas_files.items()},
             "aas_placeless": {e: int((ar < 0).sum()) for e, (_, ar) in aas_files.items()},

@@ -109,12 +109,13 @@ def test_prune_nodes_drops_empty_children():
     # children[0] splits y at 0 again
     nodes = [(0, 0.0), (1, 0.0), (-1, 0.0), (-1, 0.0), (-1, 0.0)]
     # one item at x 10..20, y 5..6: only the root's front, then y front
-    pruned = collision.prune_nodes(nodes, [(10, 5, 0, 20, 6, 1)])
+    pruned = collision.prune_nodes(nodes, [(10, 5, 0, 20, 6, 1)], 0)
     assert pruned == [(-1, 0.0)]
     # an item on each side of the root keeps the root, the front's y split
     # collapses into its only used child
-    pruned = collision.prune_nodes(nodes, [(10, 5, 0, 20, 6, 1), (-20, 0, 0, -10, 1, 1)])
+    pruned = collision.prune_nodes(nodes, [(10, 5, 0, 20, 6, 1), (-20, 0, 0, -10, 1, 1)], 0)
     assert pruned == [(0, 0.0), (-1, 0.0), (-1, 0.0)]
     # items on both sides of the y split keep the whole tree
     items = [(10, 5, 0, 20, 6, 1), (10, -6, 0, 20, -5, 1), (-20, 0, 0, -10, 1, 1)]
-    assert collision.prune_nodes(nodes, items) == nodes
+    assert collision.prune_nodes(nodes, items, 0) == nodes
+    assert collision.prune_nodes(nodes, items) == [(-1, 0.0)]     # few items: one leaf

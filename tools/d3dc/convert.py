@@ -217,7 +217,8 @@ def cmd_engine(a):
         keep = set()
         if vfs.exists(name + ".map"):
             keep = engine_maps.surface_models(vfs.read(name + ".map"))
-        skel, st = engine_maps.strip_proc(raw, keep)
+        merged = _merged(a.overlay, vfs, name, a.statics)
+        skel, st = engine_maps.strip_proc(raw, keep, {s.model.encode("latin-1") for s in merged if s.inline})
         dst = os.path.join(a.overlay, e.name)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, "wb") as f:
@@ -244,7 +245,7 @@ def cmd_engine(a):
                 defs = entitydefs.load(vfs)
                 costs, views = entitydefs.CostModel(vfs, defs), entitydefs.view_classes(defs)
             segs, start, info = mapsegments.split(map_raw, cm_raw, proc, int(a.segment_mb * 1024 * 1024), aas_raw,
-                                                  costs, views)
+                                                  costs, views, merged)
             print(f"{name}: {len(segs)} Segmente bis {a.segment_mb} MB Kollision und Entities, Start in Segment {start} "
                   f"(Entities ohne Area kosten in jedem Segment {mb(info['placeless_bytes'])}; "
                   f"{info['placeless']} Entities und {info['items_placeless']} Kollisionsteile ohne Area "
@@ -259,7 +260,9 @@ def cmd_engine(a):
                       f"Kollision {mb(sg.collision_bytes)} im Speicher, .map {mb(len(sg.map_data))}, "
                       f"{sg.reachabilities} KI-Erreichbarkeiten")
             for out_name, sg in outputs:
-                for ext, data in ((".map", sg.map_data), (".dcm", sg.dcm_data)):
+                for ext, data in ((".map", sg.map_data), (".dcm", sg.dcm_data), (".dcl", sg.places)):
+                    if ext == ".dcl" and not merged:
+                        continue
                     with open(os.path.join(a.overlay, out_name + ext), "wb") as f:
                         f.write(data)
                     total_out += len(data)
@@ -322,12 +325,23 @@ def cmd_engine(a):
     print(f"Engine-Overlay in {a.overlay}: {mb(total_in)} -> {mb(total_out)}")
 
 
+def _merged(overlay, vfs, name, on):
+    """Decoration that becomes part of the map; the engine and render steps
+    have to find the same: both need the models of the scripts step."""
+    if not on or not vfs.exists(name + ".map"):
+        return []
+    from d3dc import proc as procmod, statics
+    return statics.find(vfs, name, vfs.read(name + ".map"), procmod.parse_proc(vfs.read(name + ".proc")),
+                        overlay, pipeline.load_materials(vfs))
+
+
 def _world_job(args):
     from d3dc import proc as procmod, world
-    gamedir, name, index, dst = args
+    gamedir, name, index, dst, overlay, merge = args
     vfs = GameVFS(gamedir)
     data, st = world.write_dcw(procmod.parse_proc(vfs.read(name + ".proc")), vfs.read(name + ".map"),
-                               pipeline.load_materials(vfs), index, world.LightImages(vfs))
+                               pipeline.load_materials(vfs), index, world.LightImages(vfs),
+                               _merged(overlay, vfs, name, merge))
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     with open(dst, "wb") as f:
         f.write(data)
@@ -363,7 +377,7 @@ def cmd_render(a):
         f.write(data)
     print(f"{len(skins)} animierte Modelle: {mb(len(data))}, größtes {mb(max((len(b[1]) for b in blobs), default=0))}")
     names = [os.path.splitext(e.name)[0] for e in vfs.files("maps/", ".proc")]
-    jobs = [(a.gamedir, n, index, os.path.join(a.overlay, n + ".dcw")) for n in names
+    jobs = [(a.gamedir, n, index, os.path.join(a.overlay, n + ".dcw"), a.overlay, a.statics) for n in names
             if vfs.exists(n + ".map") and wanted(a, n)]
     with ProcessPoolExecutor(max_workers=min(3, os.cpu_count() or 1)) as ex:
         for name, n, st in pipeline.cancellable(ex, ex.map(_world_job, jobs)):
@@ -385,6 +399,8 @@ def cmd_scripts(a):
         os.remove(dst)
     with tempfile.TemporaryDirectory() as save:
         env = dict(os.environ, DC_WRITE_SCRIPT=dst, DC_WRITE_MODELS=os.path.abspath(a.overlay))
+        if main_script == "tdm_main":
+            env["DC_SIMPLIFY_MODELS"] = "1"
         r = subprocess.run([engine, "+set", "fs_basepath", os.path.dirname(gamedir),
                             "+set", "fs_game", os.path.basename(gamedir),
                             "+set", "fs_savepath", save, "+quit"],
@@ -446,6 +462,8 @@ def main(argv=None):
     s.add_argument("--segment-mb", type=float, default=2.0,
                    help="Karten in Segmente teilen, die höchstens so viel Speicher (MB) für Kollision und "
                         "Entities brauchen (geschätzt), 0 = nicht teilen")
+    s.add_argument("--statics", action="store_true",
+                   help="reine Dekoration (func_static) in die Karte einrechnen (nach scripts; für engine und render gleich)")
     s.set_defaults(fn=cmd_engine)
     s = sub.add_parser("render", help="Weltgeometrie mit Licht und Texturpaket (nach textures)")
     s.add_argument("gamedir")
@@ -453,6 +471,8 @@ def main(argv=None):
     s.add_argument("overlay")
     s.add_argument("--map")
     s.add_argument("--maps", type=lambda v: v.split(","))
+    s.add_argument("--statics", action="store_true",
+                   help="reine Dekoration (func_static) in die Karte einrechnen (nach scripts; für engine und render gleich)")
     s.set_defaults(fn=cmd_render)
     s = sub.add_parser("sounds", help="alle Klänge als ADPCM in eine Datei (dcsound.bnk)")
     s.add_argument("gamedir")
