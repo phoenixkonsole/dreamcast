@@ -5,6 +5,7 @@
     convert.py materials <gamedir>               material statistics
     convert.py textures  <gamedir> <outdir>      convert textures to PVR VQ
     convert.py engine    <gamedir> <overlay>     engine-side map files (see d3dc/engine_maps.py)
+    convert.py lean      <gamedir> <pk4>         the files that are not converted (see d3dc/lean.py)
     convert.py sounds    <gamedir> <overlay>     all sounds as ADPCM for the AICA (see d3dc/sounds.py)
 
 <gamedir> is the directory that holds the .pk4 files, e.g. ".../Doom 3/base"
@@ -377,7 +378,8 @@ def cmd_scripts(a):
     engine = os.path.abspath(a.engine)
     if not os.access(engine, os.X_OK):
         sys.exit(f"Engine nicht gefunden: {engine} (make -C dc analysis)")
-    dst = os.path.abspath(os.path.join(a.overlay, "script", "doom_main.script.dcbin"))
+    main_script = "tdm_main" if GameVFS(gamedir).exists("script/tdm_main.script") else "doom_main"
+    dst = os.path.abspath(os.path.join(a.overlay, "script", main_script + ".script.dcbin"))
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     if os.path.exists(dst):
         os.remove(dst)
@@ -393,6 +395,12 @@ def cmd_scripts(a):
         sys.exit("Skripte konnten nicht kompiliert werden")
     print(f"{os.path.relpath(dst)}: {mb(os.path.getsize(dst))} (vorkompilierte Skripte)")
     print("\n".join(ln[5:] for ln in r.stdout.splitlines() if "static models written" in ln))
+
+
+def cmd_lean(a):
+    from d3dc import lean
+    st = lean.write(GameVFS(a.gamedir), a.pk4)
+    print(f"{a.pk4}: {st['files']} Dateien, {mb(st['bytes'])}, gepackt {mb(st['packed'])}")
 
 
 def main(argv=None):
@@ -450,6 +458,10 @@ def main(argv=None):
     s.add_argument("gamedir")
     s.add_argument("overlay")
     s.set_defaults(fn=cmd_sounds)
+    s = sub.add_parser("lean", help="ein kleines Archiv mit allem, was nicht konvertiert wird (für The Dark Mod)")
+    s.add_argument("gamedir")
+    s.add_argument("pk4")
+    s.set_defaults(fn=cmd_lean)
     s = sub.add_parser("scripts", help="Skripte vorkompilieren (braucht make -C dc analysis)")
     s.add_argument("gamedir")
     s.add_argument("overlay")

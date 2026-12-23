@@ -9,6 +9,8 @@
 # ("map NAME"); scripts/test-flycast.sh --map then checks the map load.
 # --overlay DIR adds the converter's engine overlay (convert.py engine) on top
 # of demo/: loose files there take precedence over the ones in the pk4.
+# --tdm makes a disc of The Dark Mod: the archive is the one of convert.py
+# lean, goes to base/, and with --map its name is also the mission's.
 #
 # The image contains id Software's demo data. Its license does not allow
 # passing it on: keep the image to yourself. out/ is excluded from git.
@@ -20,17 +22,23 @@ set -eu
 cd "$(dirname "$0")/.."
 map=
 overlay=
+game=demo
 while [[ ${1:-} == --* ]]; do
     case $1 in
         --map) map="${2:?--map needs a map name, e.g. game/demo_mars_city1}" ;;
         --overlay) overlay="${2:?--overlay needs the output folder of convert.py engine}" ;;
+        --tdm) game=base; shift; continue ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
     esac
     shift 2
 done
 pk4="${1:?Supply the path to your own demo/demo00.pk4}"
 out="${2:-out/test-disc}"
-elf="${ELF:-build/dc/doom3.elf}"
+if [[ $game == base ]]; then
+    elf="${ELF:-build/tdm/doom3.elf}"; archive=tdm_dc.pk4; volume=TDM_DC; title="THE DARK MOD DC TEST"
+else
+    elf="${ELF:-build/dc/doom3.elf}"; archive=demo00.pk4; volume=DOOM3_DC; title="DOOM 3 DREAMCAST TEST"
+fi
 test -s "$pk4" || { echo "Missing demo data: $pk4" >&2; exit 1; }
 test -s "$elf" || { echo "Missing $elf: run make -C dc first" >&2; exit 1; }
 : "${KOS_BASE:?Source the KOS environ.sh first}"
@@ -43,26 +51,27 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 # boot files: the GD-ROM area boots an unscrambled binary
-mkdir -p "$work/hd/demo" "$work/ld"
+mkdir -p "$work/hd/$game" "$work/ld"
 sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
-ln -s "$(realpath "$pk4")" "$work/hd/demo/demo00.pk4"
+ln -s "$(realpath "$pk4")" "$work/hd/$game/$archive"
 if [[ -n $overlay ]]; then
-    cp -rL "$overlay"/. "$work/hd/demo/"
+    cp -rL "$overlay"/. "$work/hd/$game/"
 fi
 if [[ -n $map ]]; then
-    printf 'map %s\n' "$map" > "$work/hd/demo/dc_startup.cfg"
+    printf 'map %s\n' "$map" > "$work/hd/$game/dc_startup.cfg"
+    if [[ $game == base ]]; then echo "$map" > "$work/hd/base/currentfm.txt"; fi
 fi
-"$makeip" -f -g "DOOM 3 DREAMCAST TEST" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null
+"$makeip" -f -g "$title" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null
 
 python3 scripts/disc_index.py reserve "$work/hd"
 # track 3: ISO 9660 whose sectors start at LBA 45000, IP.BIN in the system area
-genisoimage -quiet -f -l -r -C 0,45000 -V DOOM3_DC -G "$work/IP.BIN" \
+genisoimage -quiet -f -l -r -C 0,45000 -V "$volume" -G "$work/IP.BIN" \
     -o "$out/track03.iso" "$work/hd"
 python3 scripts/disc_index.py fill "$out/track03.iso" 45000
 
 # track 1: small data track for the low-density area
-echo "Doom 3 Dreamcast port - local test disc" > "$work/ld/README.TXT"
-genisoimage -quiet -l -V DOOM3_DC -o "$out/track01.iso" "$work/ld"
+echo "$title - local test disc" > "$work/ld/README.TXT"
+genisoimage -quiet -l -V "$volume" -o "$out/track01.iso" "$work/ld"
 t1=$(( $(stat -c %s "$out/track01.iso") / 2048 ))
 
 # track 2: four seconds of silence

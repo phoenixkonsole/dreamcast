@@ -147,6 +147,13 @@ def surfaces(vfs) -> dict[str, list]:
     return out
 
 
+def _repeats(part) -> bool:
+    """Cloth and chain mail whose picture repeats all over the body: one
+    texel lies at many places, there is no light that suits all of them."""
+    uv = part[2][part[1]]
+    return ((uv.max(1) - uv.min(1)).max(1) > 1).mean() > 0.1
+
+
 def detail_jobs(vfs, mats: dict, normal_size: int = 256) -> dict[str, Job]:
     """by the diffuse image in lower case"""
     found: dict[str, tuple] = {}
@@ -162,6 +169,9 @@ def detail_jobs(vfs, mats: dict, normal_size: int = 256) -> dict[str, Job]:
         big = view or any(_HEAD.search(n.lower()) or "/monsters/" in image for n, _ in parts)
         # the same surface may come from many models
         same = {(len(p[0]), len(p[1])): p for p in (view or [p for _, p in parts])}
+        same = {k: p for k, p in same.items() if not _repeats(p)}
+        if not same:
+            continue
         jobs[image] = Job(bump, specular, list(same.values()), VIEW if view else PEOPLE,
                           max(SIZE, normal_size) if big else normal_size)
     return jobs
