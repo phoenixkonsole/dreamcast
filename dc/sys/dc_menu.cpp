@@ -308,7 +308,7 @@ void pauseInput(unsigned buttons) {
 }
 
 void pauseDraw() {
-    const float back = 100, front = 101, top = 102;     // nearer than the world
+    const float back = DC_WORLD_DEPTH*100, front = DC_WORLD_DEPTH*101, top = DC_WORLD_DEPTH*102;     // nearer than the world
     pvr_prim(&header,sizeof(header));
     rect(150,90,340,300,0xff101924,back);
     rect(150,90,340,3,0xff9eddf8,front);
@@ -344,9 +344,9 @@ void pauseDraw() {
 bool loadingScene;      // between two parts of a cutscene: nothing of the place in between
 void loadingDraw() {
     pvr_prim(&header,sizeof(header));
-    if (loadingScene) rect(0,0,640,480,0xff000000,100);
-    rect(244,222,152,34,0xff101924,101);
-    textZ = 102;
+    if (loadingScene) rect(0,0,640,480,0xff000000,DC_WORLD_DEPTH*100);
+    rect(244,222,152,34,0xff101924,DC_WORLD_DEPTH*101);
+    textZ = DC_WORLD_DEPTH*102;
     text(257,229,3,"LOADING",0xff9eddf8);
     textZ = 3;
 }
@@ -437,6 +437,7 @@ void DC_MenuFrame() {
     if (!paused) angle = fmodf(angle+(pc ? 0.0007f : 0.013f),6.283185f);
     if (page == Preview) angle += pad.x * 0.0007f;
     pvr_wait_ready();
+    pvr_set_presort_mode(false);
     DC_BenchDraw();
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);

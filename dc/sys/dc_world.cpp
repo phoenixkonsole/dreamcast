@@ -17,11 +17,13 @@
 #include "framework/FileSystem.h"
 #include "framework/DeclManager.h"
 #include "framework/DeclSkin.h"
+#include "framework/DeclParticle.h"
 #include "framework/Session.h"
 #include "framework/Game.h"
 #include "ui/UserInterface.h"
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
+#include "renderer/Model_local.h"
 
 #include <dc/pvr.h>
 #include <dc/matrix.h>
@@ -360,7 +362,7 @@ struct Deferred {
 	const void *		item;
 	const idRenderEntityLocal *entity;
 	short				material;
-	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface)
+	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles
 	byte				glow;
 };
 
@@ -381,6 +383,7 @@ struct Out { float x, y, w, u, v; unsigned color; };	// x and y not divided by w
 
 Out		work[MAX_CHUNK_VERTS + 8];
 unsigned	brightColor;		// of surfaces without lighting
+int		highlight;			// 0..256, what the player of The Dark Mod aims at
 float	depthScale;			// the weapon is drawn before the world
 int		statTris, statGuis;
 
@@ -390,7 +393,7 @@ ID_INLINE void Emit( const Out &o, bool last ) {
 	v->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
 	v->x = o.x * inv;
 	v->y = o.y * inv;
-	v->z = inv * depthScale;
+	v->z = inv * depthScale * DC_WORLD_DEPTH;
 	v->u = o.u;
 	v->v = o.v;
 	v->argb = o.color;
@@ -645,11 +648,25 @@ void SetupLights( const idRenderEntityLocal *e ) {
 			if ( strength < 6.0f ) {
 				continue;
 			}
+			if ( l->lightShader && l->lightShader->IsAmbientLight() ) {
+				lights.ambient += color;
+				continue;
+			}
 			idVec3 dir = delta * e->parms.axis.Transpose();
 			dir.Normalize();
 			AddLight( dir, color, strength );
 		}
 	}
+}
+
+// as the stages of The Dark Mod for parm11: 40 % brighter plus 15 % white
+unsigned Highlight( unsigned color ) {
+	unsigned out = color & 0xff000000u;
+	for ( int shift = 0; shift < 24; shift += 8 ) {
+		const int c = ( color >> shift ) & 255;
+		out |= (unsigned)Min( c + ( ( c * 102 + 38 * 256 ) * highlight >> 16 ), 255 ) << shift;
+	}
+	return out;
 }
 
 byte gammaTable[256];		// as GAMMA in world.py
@@ -662,7 +679,8 @@ unsigned Shade( const idVec3 &n ) {
 			c += lights.color[i] * d;
 		}
 	}
-	return 0xff000000u | gammaTable[Min( (int)c.x, 255 )] << 16 | gammaTable[Min( (int)c.y, 255 )] << 8 | gammaTable[Min( (int)c.z, 255 )];
+	const unsigned color = 0xff000000u | gammaTable[Min( (int)c.x, 255 )] << 16 | gammaTable[Min( (int)c.y, 255 )] << 8 | gammaTable[Min( (int)c.z, 255 )];
+	return highlight ? Highlight( color ) : color;
 }
 
 // --------------------------------------------------------------- primitives
@@ -681,6 +699,9 @@ void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 		o.u = v->st[0] * ( 1.0f / 1024.0f );
 		o.v = v->st[1] * ( 1.0f / 1024.0f );
 		o.color = bright ? brightColor : 0xff000000u | v->color;
+		if ( highlight && !bright ) {
+			o.color = Highlight( o.color );
+		}
 	}
 	EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, clip );
 	statTris += c.numTris;
@@ -910,6 +931,7 @@ void DrawBlob( const byte *blob, const idRenderEntityLocal *e ) {
 
 void SetEntityMatrix( const idRenderEntityLocal *e ) {
 	depthScale = 1.0f;
+	highlight = 0;
 	if ( !e ) {
 		LoadMatrix( vec3_origin, mat3_identity, 1.0f );
 		return;
@@ -917,6 +939,9 @@ void SetEntityMatrix( const idRenderEntityLocal *e ) {
 	if ( e->parms.weaponDepthHack ) {
 		depthScale = 8.0f;
 	}
+#ifdef DC_TDM
+	highlight = (int)( idMath::ClampFloat( 0.0f, 1.0f, e->parms.shaderParms[11] ) * 256.0f );
+#endif
 	LoadMatrix( e->parms.origin, e->parms.axis, 1.0f );
 }
 
@@ -968,8 +993,21 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		}
 		return;
 	}
+	if ( const idDeclParticle *system = p.hModel->DC_ParticleSystem() ) {
+		for ( int i = 0; i < system->stages.Num(); i++ ) {
+			const idParticleStage *stage = system->stages[i];
+			if ( stage->hidden || !stage->cycleMsec || !stage->material || !stage->material->IsDrawn() ) {
+				continue;
+			}
+			const int material = MaterialIndex( stage->material );
+			if ( material >= 0 ) {
+				Defer( 1, 4, NULL, stage, e, material, false );
+			}
+		}
+		return;
+	}
 	if ( p.hModel->IsDynamicModel() != DM_STATIC ) {
-		return;		// particles, beams, sprites, liquids: not yet
+		return;		// beams, sprites, liquids: not yet
 	}
 	R_DC_MoveGeometry( p.hModel );		// loaded after the map
 	SetEntityMatrix( e );
@@ -1242,22 +1280,138 @@ void DrawGui( idUserInterface *gui, const srfTriangles_t *tri, const idRenderEnt
 	gui->Redraw( picView.renderView.time );
 }
 
+// As idRenderModelPrt::InstantiateDynamicModel, but every particle goes to
+// the PowerVR at once, nothing is kept.
+void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e ) {
+	static idDrawVert verts[4 * 32];
+	const float *parms = e->parms.shaderParms;
+	const int time = picView.renderView.time;
+	if ( stage->NumQuadsPerParticle() > 32 ) {
+		return;
+	}
+	particleGen_t g;
+	g.renderEnt = &e->parms;
+	g.renderView = &picView.renderView;
+	g.origin.Zero();
+	g.axis.Identity();
+	const int stageAge = time + parms[SHADERPARM_TIMEOFFSET] * 1000 - stage->timeOffset * 1000;
+	const int stageCycle = stageAge / stage->cycleMsec;
+	const int diversity = (int)( parms[SHADERPARM_DIVERSITY] * idRandom::MAX_RAND );
+	idRandom random, random2;
+	random.SetSeed( ( ( stageCycle << 10 ) & idRandom::MAX_RAND ) ^ diversity );
+	random2.SetSeed( ( ( ( stageCycle - 1 ) << 10 ) & idRandom::MAX_RAND ) ^ diversity );
+	for ( int index = 0; index < stage->totalParticles; index++ ) {
+		g.index = index;
+		random.RandomInt();
+		random2.RandomInt();
+		const int age = stageAge - (int)( stage->particleLife * 1000 * stage->spawnBunching * index / stage->totalParticles );
+		const int cycle = age / stage->cycleMsec;
+		if ( cycle < 0 || ( stage->cycles && cycle >= stage->cycles ) ) {
+			continue;
+		}
+		g.random = cycle == stageCycle ? random : random2;
+		const int inCycle = age - cycle * stage->cycleMsec;
+		if ( parms[SHADERPARM_PARTICLE_STOPTIME] && time - inCycle >= parms[SHADERPARM_PARTICLE_STOPTIME] * 1000 ) {
+			continue;
+		}
+		g.frac = (float)inCycle / ( stage->particleLife * 1000 );
+		if ( g.frac < 0.0f || g.frac > 1.0f ) {
+			continue;
+		}
+		g.originalRandom = g.random;
+		g.age = g.frac * stage->particleLife;
+		const int num = stage->CreateParticle( &g, verts );
+		for ( int i = 0; i + 3 < num; i += 4 ) {
+			Out o[4];
+			bool clip = false;
+			for ( int k = 0; k < 4; k++ ) {
+				const idDrawVert &v = verts[i + k];
+				mat_trans_single3_nodiv_nomod( v.xyz.x, v.xyz.y, v.xyz.z, o[k].x, o[k].y, o[k].w );
+				o[k].u = v.st.x;
+				o[k].v = v.st.y;
+				o[k].color = (unsigned)v.color[3] << 24 | v.color[0] << 16 | v.color[1] << 8 | v.color[2];
+				clip |= o[k].w < NEAR_Z;
+			}
+			if ( clip ) {
+				EmitClipped( o[0], o[1], o[2] );
+				EmitClipped( o[2], o[1], o[3] );
+			} else {
+				Emit( o[0], false );
+				Emit( o[1], false );
+				Emit( o[2], false );
+				Emit( o[3], true );
+			}
+			statTris += 2;
+		}
+	}
+}
+
+// The PowerVR draws the translucent list in the order of submission: first
+// the glow of opaque surfaces, then what lies on walls and only darkens
+// them, then the rest from far to near.
+struct SortKey { float distance; short index; };
+SortKey	keys[MAX_DEFERRED];
+
+void SortDeferred( void ) {
+	const int num = numDeferred[1];
+	for ( int i = 0; i < num; i++ ) {
+		const Deferred &d = deferred[1][i];
+		const int mode = d.kind == 3 ? BLEND : d.glow ? materials[d.material].glowMode : materials[d.material].mode;
+		float distance = 1e20f;
+		if ( d.kind != 3 && d.glow && materials[d.material].mode == OPAQUE_MODE ) {
+			distance = 2e20f;		// belongs to the wall below the dirt
+		} else if ( mode != FILTER && mode != DARKEN ) {
+			idVec3 center;
+			if ( d.kind == 0 ) {
+				const Chunk &c = *(const Chunk *)d.item;
+				center.Set( c.origin[0] + c.extent[0] * 0.0625f, c.origin[1] + c.extent[1] * 0.0625f, c.origin[2] + c.extent[2] * 0.0625f );
+			} else if ( d.kind == 4 || d.kind == 1 ) {
+				center = d.entity->referenceBounds.GetCenter();
+			} else {
+				center = ( (const srfTriangles_t *)d.item )->bounds.GetCenter();
+			}
+			if ( d.entity ) {
+				center = d.entity->parms.origin + center * d.entity->parms.axis;
+				if ( d.entity->parms.weaponDepthHack ) {
+					center = view.origin;
+				}
+			}
+			distance = ( center - view.origin ).LengthSqr();
+		}
+		keys[i].distance = distance;
+		keys[i].index = i;
+	}
+	qsort( keys, num, sizeof( keys[0] ), []( const void *a, const void *b ) {
+		const SortKey &x = *(const SortKey *)a, &y = *(const SortKey *)b;
+		return x.distance > y.distance ? -1 : x.distance < y.distance ? 1 : x.index - y.index;
+	} );
+}
+
 void DrawDeferred( int n, pvr_list_t list ) {
 	const idRenderEntityLocal *current = (const idRenderEntityLocal *)-1;
 	for ( int i = 0; i < numDeferred[n]; i++ ) {
-		const Deferred &d = deferred[n][i];
+		const Deferred &d = deferred[n][n ? keys[i].index : i];
 		if ( d.kind == 3 ) {
 			DrawGui( (idUserInterface *)d.blob, (const srfTriangles_t *)d.item, d.entity );
 			current = (const idRenderEntityLocal *)-1;
 			continue;
 		}
-		const Material &m = materials[d.material];
+		Material m = materials[d.material];
+		if ( d.kind == 4 ) {
+			m.flags |= TWOSIDED;
+		}
 		if ( !SubmitHeader( m, d.glow, list ) ) {
 			continue;
 		}
 		if ( d.entity != current ) {
 			current = d.entity;
 			SetEntityMatrix( current );
+			// dirt and posters lie in the wall, not in front of it
+			depthScale *= 1.001f;
+		}
+		if ( d.kind == 4 ) {
+			DrawParticles( (const idParticleStage *)d.item, d.entity );
+			continue;
 		}
 		const bool bright = ( ( d.glow ? m.glowFlags : m.flags ) & FULLBRIGHT ) != 0;
 		if ( d.kind == 0 ) {
@@ -1497,7 +1651,8 @@ void DrawScene( const renderView_t *rv ) {
 		const portalArea_t &area = world->portalAreas[i];
 		for ( const areaReference_t *ref = area.entityRefs.areaNext; ref != &area.entityRefs; ref = ref->areaNext ) {
 			idRenderEntityLocal *e = ref->entity;
-			if ( e->visibleCount != stamp ) {
+			// the first ones show the areas again, AddWorldModelEntities()
+			if ( e->visibleCount != stamp && e->index >= world->numPortalAreas ) {
 				e->visibleCount = stamp;
 				statEnts++;
 				DrawEntity( e, rv->viewID );
@@ -1505,6 +1660,7 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 	OpenTranslucent();
+	SortDeferred();
 	DrawDeferred( 1, PVR_LIST_TR_POLY );
 	StartPictures( true );
 }
@@ -1525,6 +1681,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 
 	pvr_wait_ready();
 	pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
+	pvr_set_presort_mode( true );
 	pvr_scene_begin();
 	pvr_list_begin( PVR_LIST_OP_POLY );
 	StartPictures( true );

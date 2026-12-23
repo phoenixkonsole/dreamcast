@@ -351,6 +351,9 @@ public:
 	virtual idBounds			Bounds( const struct renderEntity_s *ent ) const;
 	virtual float				DepthHack() const;
 	virtual int					Memory() const;
+#ifdef ID_DREAMCAST_PORT
+	virtual const idDeclParticle *DC_ParticleSystem() const { return particleSystem; }
+#endif
 
 	float						SofteningRadius( const int stage ) const;	// #3878 soft particles
 

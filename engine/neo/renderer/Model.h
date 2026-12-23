@@ -286,6 +286,10 @@ public:
 
 	// md3, md5, particles, etc
 	virtual dynamicModel_t		IsDynamicModel() const = 0;
+#ifdef ID_DREAMCAST_PORT
+	// particles: drawn directly by dc/sys/dc_world.cpp
+	virtual const class idDeclParticle *DC_ParticleSystem() const { return NULL; }
+#endif
 
 	// if the load failed for any reason, this will return true
 	virtual bool				IsDefaultModel() const = 0;
