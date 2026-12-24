@@ -85,8 +85,9 @@ python tools/gdicreator/gdicreator.py DARKMOD OUTPUT --gdi --mission my_mission.
 ```
 
 The port is based on version 2.0. The program warns about missions that ask for
-a newer one; they may not work. The data is free of charge but has its own licences: do not
-share the images. Details (German): [docs/THE_DARK_MOD.md](../../docs/THE_DARK_MOD.md).
+a newer one; they may not work. All missions of the official list were tried:
+[docs/TDM_COMPATIBILITY.md](../../docs/TDM_COMPATIBILITY.md). The data is free of
+charge but has its own licences: do not share the images. Details (German): [docs/THE_DARK_MOD.md](../../docs/THE_DARK_MOD.md).
 The source code of `resources/tdm` is in the branch `the-dark-mod-dc`; after
 changes there: `make -C dc GAME=tdm creator`.
 
@@ -176,8 +177,9 @@ python tools/gdicreator/gdicreator.py DARKMOD ZIEL --gdi --mission meine_mission
 ```
 
 Der Port basiert auf Version 2.0. Verlangt eine Mission eine neuere, warnt das
-Programm; sie läuft dann vielleicht nicht. Die Daten sind kostenlos, haben aber eigene
-Lizenzen: Images nicht weitergeben. Mehr in
+Programm; sie läuft dann vielleicht nicht. Alle Missionen der offiziellen Liste
+sind ausprobiert: [docs/TDM_COMPATIBILITY.md](../../docs/TDM_COMPATIBILITY.md). Die Daten sind
+kostenlos, haben aber eigene Lizenzen: Images nicht weitergeben. Mehr in
 [docs/THE_DARK_MOD.md](../../docs/THE_DARK_MOD.md). Der Quelltext
 zu `resources/tdm` liegt im Branch `the-dark-mod-dc`, nach Änderungen dort:
 `make -C dc GAME=tdm creator`.
