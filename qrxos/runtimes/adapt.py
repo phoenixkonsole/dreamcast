@@ -150,7 +150,7 @@ gone = ('usergroup tinygl powersdl powersdl_mixer sdl2 sdl2_image sdl2_mixer sdl
 chip = 'extern uint8_t *qrx_dc_chip(uint32_t a, uint32_t n);\n'
 os3 = {
     'qrx_mos.h': [('(96u * 1024u * 1024u)', '(2u * 1024u * 1024u)'), ('#define QRX_MOS_STACK_SIZE (2048u * 1024u)', '#define QRX_MOS_STACK_SIZE (64u * 1024u)'),
-                  ('MAX_FILES 64u', 'MAX_FILES 32u'), ('MAX_LOCKS 256u', 'MAX_LOCKS 64u'), ('MAX_ASSIGNS 32u', 'MAX_ASSIGNS 16u'),
+                  ('MAX_FILES 64u', 'MAX_FILES 32u'), ('MAX_LOCKS 256u', 'MAX_LOCKS 64u'), ('MAX_ASSIGNS 32u', 'MAX_ASSIGNS 24u'),
                   ('MAX_LIBS 160u', 'MAX_LIBS 64u'), ('MAX_EXTRA 64u', 'MAX_EXTRA 8u'), ('MAX_TASKS 128u', 'MAX_TASKS 16u')],
     'qrx_mos.c': [('8u * 1024u * 1024u', '1024u * 1024u'), ('#define PERM_SIZE (1024u * 1024u)', '#define PERM_SIZE (192u * 1024u)'),
                   ('callstat[4096]', 'callstat[64]'), ('i < 4096; i++)\n            if (callstat', 'i < 64; i++)\n            if (callstat'),
@@ -166,7 +166,22 @@ os3 = {
     'qrx_mos_libs.c': [(f'    &qrx_mos_{n}_lib,\n', '') for n in gone] +
                       [('    &qrx_mos_muimaster_lib,   /* Zune: only in QRX OS One */\n', ''), ('    &qrx_mos_maggie_lib,        /* qrx_os3_maggie.c */\n', '')],
     'qrx_mos_icon.c': [('#define MAX_PARTS 512', '#define MAX_PARTS 48')],
-    'qrx_mos_dos.c': [('#define MAX_PIPES 32', '#define MAX_PIPES 4')],
+    # AROS' own "%iu": the size of a pointer
+    'qrx_mos_exec.c': [("        if (c == 'l' || c == 'L') {\n            lng = 1;", "        if (c == 'l' || c == 'L' || (c == 'i' && strchr(\"duxX\", qrx_mos_rd8(m, p)) && qrx_mos_rd8(m, p))) {\n            lng = 1;"),
+                       ("        while (c == 'l' || c == 'L' ||", "        while ((c == 'i' && qrx_mos_rd8(m, p) && strchr(\"duxX\", qrx_mos_rd8(m, p))) || c == 'l' || c == 'L' ||")],
+    # a path that names a file system of this machine ("/ram/x") is not the parent of the drawer
+    'qrx_mos_dos.c': [('    const char *colon = strchr(amiga, \':\');\n\n    /* Unix devices', '''    const char *colon = strchr(amiga, ':');
+    static const char *const own[] = { "/cd", "/ram", "/vmu", "/sd", "/pc", NULL };
+    int k;
+    for (k = 0; own[k]; k++) {
+        size_t n = strlen(own[k]);
+        if (!strncasecmp(amiga, own[k], n) && (!amiga[n] || amiga[n] == '/')) {
+            snprintf(out, size, "%s", amiga);
+            return 1;
+        }
+    }
+
+    /* Unix devices'''), ('#define MAX_PIPES 32', '#define MAX_PIPES 4')],
     'qrx_mos_ahi.c': [('#include <string.h>', '#include <string.h>\n#include "../win32/sound_dc.h"'), ('#define OUT_HZ 48000u', '#define OUT_HZ 22050u'),
                       ('#if defined(__AROS__) && defined(__m68k64__)', '#if 1'), ('#define BOARD_Q(off) (*(volatile uint64_t *)(0xFFFFFFFF00000000UL + (off)))\n', ''),
                       ('#define BOARD_L(off) (*(volatile uint32_t *)(0xFFFFFFFF00000000UL + (off)))\n', ''),
@@ -192,11 +207,34 @@ os3 = {
 '''), ('#define MAX_REQ 64', '#define MAX_REQ 16'), ('n < 4096u ? 4096u : n', 'n < 512u ? 512u : n')],
     'qrx_os3_audio.c': [('#define OUT_HZ 48000u', '#define OUT_HZ 22050u'), ('#define LEAD 4800u ', '#define LEAD 3000u '), ('#define CHUNK 4800u', '#define CHUNK 1500u')],
     'qrx-os3.c': [('mem_mb < 8 ||', 'mem_mb < 1 ||'), ('--mem must be 8..2048', '--mem must be at least 1'), ('char args[4096]', 'static char args[1024]'),
+                  ('    for (i = 0; i < nassigns; i++) {\n        char name[64];', '''    {   /* the volumes and assigns of this machine */
+        static const char *const own[][2] = { { "SYS", "/cd" }, { "RAM", "/ram" }, { "T", "/ram" }, { "VMU", "/vmu/a1" }, { "SD0", "/sd" }, { "PC", "/pc" },
+            { "LIBS", "/cd/Amiga/Libs" }, { "C", "/cd/Amiga/C" }, { "S", "/cd/Amiga/S" }, { "FONTS", "/cd/Amiga/Fonts" }, { "ENV", "/ram" }, { "DEVS", "/cd/Amiga/Devs" } };
+        for (i = 0; i < (int)(sizeof own / sizeof own[0]); i++)
+            qrx_mos_assign(&m, own[i][0], own[i][1]);
+    }
+    for (i = 0; i < nassigns; i++) {\n        char name[64];'''),
                   ('mount_handler[512], mount_startup[1024]', 'mount_handler[256], mount_startup[256]')],
     'qrx_os3.c': [('    if (m->mem_size < CHIP_HI || getenv("QRX_OS3_NOCHIPS") ||\n        qrx_mos_alloc_abs(m, CHIP_LO, CHIP_HI - CHIP_LO) != CHIP_LO)\n        return;\n', ''),
                   ('o->cpu.amiga_chips = !getenv("QRX_OS3_NOBLITTER");', 'o->cpu.amiga_chips = 0;'), ('memcpy(m->mem + 0xDFF004u, b, 4);', '(void)b;'),
                   ('    memcpy(m->mem + 0xDFE000u, m->mem + 0xDFF000u, 0x200u);\n', ''), ('o->cpu.ac68080 = !getenv("QRX_OS3_NO68080");', 'o->cpu.ac68080 = 0;')],
-    'qrx_mos_gui.c': [('#ifdef __AROS__', '#if 1'), ('#define MAX_OBJ 2048', '#define MAX_OBJ 512')],
+    'qrx_mos_gui.c': [('#ifdef __AROS__', '#if 1'), ('#define MAX_OBJ 2048', '#define MAX_OBJ 512'),
+                      # a buffer smaller than the structure gets the part that fits (HippoPlayer asks for 40 bytes)
+                      ('static uint32_t g_getdisplayinfodata(qrx_mos_t *m)', 'static uint32_t displayinfodata(qrx_mos_t *m)'),
+                      ('    { -756, "GetDisplayInfoData", g_getdisplayinfodata', '    { -756, "GetDisplayInfoData", g_displayinfopart'),
+                      ('static const qrx_mos_func_t graphics_funcs[] = {', '''static uint32_t g_displayinfopart(qrx_mos_t *m)
+{
+    uint32_t buf = QRX_A(1), size = QRX_D(0), r;
+    uint8_t keep[160];
+    if (size >= sizeof keep || !qrx_mos_valid(m, buf, size + sizeof keep))
+        return displayinfodata(m);
+    memcpy(keep, m->mem + buf + size, sizeof keep);
+    qrx_mos_setreg(m, QRX_MOS_EH_D(0), sizeof keep);
+    r = displayinfodata(m);
+    memcpy(m->mem + buf + size, keep, sizeof keep);
+    return r > size ? size : r;
+}
+static const qrx_mos_func_t graphics_funcs[] = {''')],
 }
 for n in ('qrx_mos_exec.c qrx_mos_native.c qrx_mos_stubs.c qrx_mos_math.c qrx_mos_iffparse.c qrx_mos_datatypes.c qrx_mos_rexxbridge.c '
           'qrx_os3_math.c qrx_os3_ocs.c qrx_os3_libs68.c qrx_os3_handler.c').split():

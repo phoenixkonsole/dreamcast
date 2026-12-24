@@ -348,9 +348,9 @@ ULONG GetDisplayInfoData(DisplayInfoHandle h, UBYTE *buf, ULONG size, ULONG tag,
     ULONG n;
     memset(&u, 0, sizeof u);
     switch (tag) {
-    case DTAG_DISP: n = sizeof u.d; u.d.PropertyFlags = DIPF_IS_WB | DIPF_IS_FOREIGN; u.d.Resolution.x = u.d.Resolution.y = 22; u.d.PaletteRange = 65535; u.d.RedBits = u.d.BlueBits = 5; u.d.GreenBits = 6; break;
+    case DTAG_DISP: n = sizeof u.d; u.d.PropertyFlags = DIPF_IS_WB | DIPF_IS_FOREIGN; u.d.Resolution.x = u.d.Resolution.y = 22; u.d.PixelSpeed = 35; u.d.PaletteRange = 65535; u.d.RedBits = u.d.BlueBits = 5; u.d.GreenBits = 6; break;
     case DTAG_DIMS: n = sizeof u.m; u.m.MaxDepth = 16; u.m.MinRasterWidth = 32; u.m.MinRasterHeight = 32; u.m.MaxRasterWidth = 640; u.m.MaxRasterHeight = 480; u.m.Nominal = u.m.MaxOScan = u.m.VideoOScan = u.m.TxtOScan = u.m.StdOScan = full; break;
-    case DTAG_MNTR: n = sizeof u.o; u.o.ViewPositionRange = full; u.o.TotalRows = 525; u.o.TotalColorClocks = 226; u.o.PreferredModeID = MODE; break;
+    case DTAG_MNTR: n = sizeof u.o; u.o.ViewPositionRange = full; u.o.TotalRows = 525; u.o.TotalColorClocks = 114; u.o.PreferredModeID = MODE; break;
     case DTAG_NAME: n = sizeof u.n; strcpy((char *)u.n.Name, "Dreamcast: 640x480 16bit"); break;
     default: return 0;
     }

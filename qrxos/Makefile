@@ -27,7 +27,7 @@ $(O)/k/data.o: $(O)/assets/fonts.bin | $(O)/k
 	printf '.section .rodata\n.align 5\n.globl _font_data\n_font_data: .incbin "$(O)/assets/fonts.bin"\n.align 5\n.globl _icon_data\n_icon_data: .incbin "$(O)/assets/icons.bin"\n' > $(O)/k/data.s
 	kos-as $(O)/k/data.s -o $@
 $(O)/qrxos.elf: $(KOBJ)
-	$(CC) -o $@ $(KOBJ) -L$(KOS_BASE)/addons/lib/dreamcast -lppp -lkosutils -lm
+	$(CC) -Wl,--wrap=fs_read -o $@ $(KOBJ) -L$(KOS_BASE)/addons/lib/dreamcast -lppp -lkosutils -lm
 	sh-elf-size $@
 
 # ---- the disc's files: $(D)/sys is SYS:

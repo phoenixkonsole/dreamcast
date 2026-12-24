@@ -39,7 +39,9 @@ static void list(QConsole *c, const char *dir, int details)
     while (n < 256 && (e = readdir(d))) {
         char b[300];
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        snprintf(b, sizeof b, "%s%s\t%ld", e->d_name, e->d_type == DT_DIR ? "/" : "", (long)((dirent_t *)e)->size);
+        struct stat st = { 0 };
+        if (details && e->d_type != DT_DIR) { char p[600]; snprintf(p, sizeof p, "%s/%s", dir, e->d_name); stat(p, &st); }
+        snprintf(b, sizeof b, "%s%s\t%ld", e->d_name, e->d_type == DT_DIR ? "/" : "", (long)st.st_size);
         if ((names[n] = strdup(b))) n++;
     }
     closedir(d);

@@ -78,3 +78,30 @@ void krn_service(void *(*fn)(void *))
     kthread_attr_t at = { .stack_size = 8192, .prio = 7, .label = "timer.device", .create_detached = 1 };
     thd_create_ex(&at, fn, NULL);
 }
+
+/* ------------------------------------------------------------------ files on the disc
+ * KOS reads files of the disc as a stream into 32-byte aligned memory. The rest of less than 32
+ * bytes takes a way of its own that can wait forever; here the stream is ended before (a seek does
+ * it) and the rest comes from the sector cache. Linked with --wrap=fs_read. */
+#include <kos/fs.h>
+ssize_t __real_fs_read(file_t f, void *buf, size_t n);
+ssize_t __wrap_fs_read(file_t f, void *buf, size_t n)
+{
+    vfs_handler_t *h = fs_get_handler(f);
+    size_t left, tail;
+    off_t pos;
+    ssize_t r = 0, t;
+    if (!h || strcmp(h->nmmgr.pathname, "/cd") || !n) return __real_fs_read(f, buf, n);
+    pos = fs_tell(f); left = fs_total(f);
+    if (pos < 0 || left == (size_t)-1) return __real_fs_read(f, buf, n);    /* a directory */
+    left = left > (size_t)pos ? left - pos : 0;
+    if (left > n) left = n;
+    tail = left & 31;
+    if (left > tail) { r = __real_fs_read(f, buf, left - tail); if (r != (ssize_t)(left - tail)) return r; }
+    if (!tail) return r;
+    pos += r;
+    fs_seek(f, pos ? pos - 1 : pos + 1, SEEK_SET);
+    fs_seek(f, pos, SEEK_SET);
+    t = __real_fs_read(f, (char *)buf + r, tail);
+    return t < 0 ? (r ? r : t) : r + t;
+}

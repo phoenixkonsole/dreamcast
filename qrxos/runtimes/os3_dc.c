@@ -24,6 +24,15 @@ uint8_t *qrx_dc_chip(uint32_t a, uint32_t n)
         }
         return p;
     }
+    if (a - 0xDC0000u < 0x40u && a - 0xDC0000u + n <= 0x40u) {      /* the battery clock: a digit per long word */
+        static uint8_t clock[0x40];
+        time_t now = time(NULL);
+        struct tm *t = localtime(&now);
+        int v[7] = { t->tm_sec, t->tm_min, t->tm_hour, t->tm_mday, t->tm_mon + 1, t->tm_year % 100, t->tm_wday }, i;
+        for (i = 0; i < 6; i++) { clock[i * 8 + 3] = (uint8_t)(v[i] % 10); clock[i * 8 + 7] = (uint8_t)(v[i] / 10); }
+        clock[51] = (uint8_t)v[6]; clock[63] = 4;
+        return clock + (a - 0xDC0000u);
+    }
     return NULL;
 }
 
