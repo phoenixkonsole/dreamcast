@@ -619,21 +619,20 @@ void DC_DrawArea(unsigned buttons, int stickX, int stickY, int left, int right) 
     }
 }
 
-// Reserve modifier bins only on the target calibration disc.
 int DC_InitPVR() {
     static bool started=false;
     if (started) return 0;
     started=true;
-    FILE *test=fopen("/cd/target.flag","rb");
-    modifierBins=false;
     pvr_init_params_t params=pvr_default_params;
     params.opb_sizes[PVR_LIST_PT_POLY]=PVR_BINSIZE_16;  // grates of the maps
-    if (!test) return pvr_init(&params);
-    fclose(test);
-    params.opb_sizes[PVR_LIST_OP_MOD]=PVR_BINSIZE_16;
+    params.opb_sizes[PVR_LIST_OP_MOD]=PVR_BINSIZE_16;   // shadows
+    params.vertex_buf_size=640*1024;                    // busy rooms came close to the default of 512 KB
     int result=pvr_init(&params);
     if (!result) {
-        modifierBins=true;
+        // polygons of the test viewer ask for shadows on its calibration disc only
+        FILE *test=fopen("/cd/target.flag","rb");
+        modifierBins=test!=NULL;
+        if (test) fclose(test);
         pvr_set_shadow_scale(true,0.5f);
     }
     return result;

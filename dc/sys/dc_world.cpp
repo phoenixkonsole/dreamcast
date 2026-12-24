@@ -24,16 +24,20 @@
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
 #include "renderer/Model_local.h"
+#include "cm/CollisionModel.h"
 
 #include <dc/pvr.h>
 #include <dc/matrix.h>
 #include <arch/cache.h>
+#include <arch/timer.h>
 
 #include "dc_area.h"
 #include "dc_world.h"
 
 extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
 extern idRenderWorld *gameRenderWorld;
+
+static idCVar r_dcWorldLight( "r_dcWorldLight", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "the flashlight and muzzle flashes light the map" );
 
 namespace {
 
@@ -386,8 +390,30 @@ unsigned	brightColor;		// of surfaces without lighting
 int		highlight;			// 0..256, what the player of The Dark Mod aims at
 float	depthScale;			// the weapon is drawn before the world
 int		statTris, statGuis;
+int		statShadowTris, statLitTris;
+bool	shadowsOn;			// in this frame
+bool	receivesShadow;		// what is drawn now
+
+#ifdef DC_FRAMESTATS
+int		statStrip, statSeen, statBytes, statShadowUs, statLitUs;	// what the TA keeps of it: 24 bytes per corner, 12 per piece of up to 6 triangles
+#endif
 
 ID_INLINE void Emit( const Out &o, bool last ) {
+#ifdef DC_FRAMESTATS
+	static float px[2], py[2];
+	const float sx = o.x / o.w, sy = o.y / o.w;
+	if ( statStrip >= 2 && Min3( px[0], px[1], sx ) < 640.0f && Max3( px[0], px[1], sx ) > 0.0f &&
+			Min3( py[0], py[1], sy ) < 480.0f && Max3( py[0], py[1], sy ) > 0.0f ) {
+		statSeen++;
+	}
+	px[statStrip & 1] = sx;
+	py[statStrip & 1] = sy;
+	statStrip++;
+	if ( last ) {
+		statBytes += ( statSeen + 5 ) / 6 * 60 + statSeen * 24;
+		statStrip = statSeen = 0;
+	}
+#endif
 	pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
 	const float inv = 1.0f / o.w;
 	v->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
@@ -493,6 +519,8 @@ void LoadMatrix( const idVec3 &origin, const idMat3 &axis, float scale ) {
 // the first translucent polygon.
 bool	translucentOpen;
 void	(*overlayFn)();
+void	DrawShadows( void );
+void	SetEntityMatrix( const idRenderEntityLocal *e );
 
 void OpenTranslucent( void ) {
 	if ( !translucentOpen ) {
@@ -500,6 +528,13 @@ void OpenTranslucent( void ) {
 			overlayFn();
 		}
 		pvr_list_finish();
+#ifdef DC_FRAMESTATS
+		const uint64_t begin = timer_us_gettime64();
+#endif
+		DrawShadows();
+#ifdef DC_FRAMESTATS
+		statShadowUs += (int)( timer_us_gettime64() - begin );
+#endif
 		pvr_list_begin( PVR_LIST_TR_POLY );
 		translucentOpen = true;
 	}
@@ -528,6 +563,10 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 		ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
 	}
 	ctx.gen.culling = ( flags & TWOSIDED ) ? PVR_CULLING_NONE : PVR_CULLING_CCW;
+	if ( list == PVR_LIST_OP_POLY && shadowsOn && receivesShadow && !( flags & FULLBRIGHT ) ) {
+		ctx.fmt.modifier = true;
+		ctx.gen.modifier_mode = false;		// darker inside of the volumes
+	}
 	if ( list == PVR_LIST_TR_POLY ) {
 		ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
 		if ( mode == ADD ) {
@@ -576,10 +615,11 @@ struct EntityLights {
 	idVec3	dir[MAX_LIGHTS];		// in the space of the entity
 	idVec3	color[MAX_LIGHTS];		// 0..255
 	idVec3	ambient;
+	idVec3	origin[MAX_LIGHTS];		// in the world
 } lights;
 const idRenderEntityLocal *lightsOf;
 
-void AddLight( const idVec3 &dir, const idVec3 &color, float strength ) {
+void AddLight( const idVec3 &dir, const idVec3 &color, float strength, const idVec3 &origin ) {
 	int i;
 	static float strengths[MAX_LIGHTS];
 	if ( lights.num < MAX_LIGHTS ) {
@@ -601,6 +641,7 @@ void AddLight( const idVec3 &dir, const idVec3 &color, float strength ) {
 	strengths[i] = strength;
 	lights.dir[i] = dir;
 	lights.color[i] = color;
+	lights.origin[i] = origin;
 }
 
 // The strongest lights at the center of the entity, without shadows.
@@ -654,7 +695,7 @@ void SetupLights( const idRenderEntityLocal *e ) {
 			}
 			idVec3 dir = delta * e->parms.axis.Transpose();
 			dir.Normalize();
-			AddLight( dir, color, strength );
+			AddLight( dir, color, strength, l->globalLightOrigin );
 		}
 	}
 }
@@ -971,6 +1012,643 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 	statTris += head.numIndexes / 3;
 }
 
+// ----------------------------------------------------------------- shadows
+
+// Characters throw shadows on the map: every larger limb is a box around the
+// vertices that follow its joint, drawn out along the light down to the floor.
+// The PVR darkens the opaque surfaces inside of these volumes by itself, the
+// CPU only sends them. Convex volumes stay closed when the near plane cuts them.
+const int	MAX_LIMBS = 14;
+const int	MAX_CASTERS = 6;		// a head is an entity of its own
+const float	SHADOW_REACH = 320.0f;
+
+struct ShadowBox { short joint; idVec3 center, extent; };
+struct ShadowModel { unsigned hash; int num, lastUsed; ShadowBox box[MAX_LIMBS]; };
+struct Caster { const idRenderEntityLocal *entity; const ShadowModel *model; float distance; };
+struct ShadowLight { const idRenderEntityLocal *entity; int lastUsed, nextLook; bool lit; idVec3 dir; };
+
+ShadowModel	shadowModels[10];
+Caster		casters[MAX_CASTERS];
+int			numCasters;
+ShadowLight	shadowLights[16];
+pvr_modifier_vol_t	volume[64] __attribute__( ( aligned( 32 ) ) );
+int			volumeTris;
+
+// The boxes come from the weights of the model, once.
+const ShadowModel *LimbsOf( unsigned hash, const byte *blob, int numJoints ) {
+	ShadowModel *m = &shadowModels[0];
+	for ( ShadowModel &x : shadowModels ) {
+		if ( x.hash == hash ) {
+			x.lastUsed = frame;
+			return &x;
+		}
+		if ( x.lastUsed < m->lastUsed ) {
+			m = &x;
+		}
+	}
+	if ( numJoints > 256 ) {
+		return NULL;
+	}
+	idBounds *bounds = (idBounds *)Mem_Alloc( numJoints * sizeof( idBounds ) );
+	for ( int i = 0; i < numJoints; i++ ) {
+		bounds[i].Clear();
+	}
+	const int num = *(const int *)blob;
+	const SkinChunk *c = (const SkinChunk *)( blob + 32 );
+	for ( int i = 0; i < num; i++, c++ ) {
+		const SkinVertex *v = (const SkinVertex *)( blob + c->verts );
+		const SkinWeight *w = (const SkinWeight *)( blob + c->weights );
+		for ( int k = 0; k < c->numVerts; k++, v++ ) {
+			for ( int j = 0; j < v->numWeights; j++, w++ ) {
+				if ( w->bias > 26000 && w->joint < numJoints ) {
+					const float f = c->scale * 65535.0f / w->bias;
+					bounds[w->joint].AddPoint( idVec3( w->xyz[0] * f, w->xyz[1] * f, w->xyz[2] * f ) );
+				}
+			}
+		}
+	}
+	m->hash = hash;
+	m->num = 0;
+	m->lastUsed = frame;
+	float sizes[MAX_LIMBS];
+	for ( int i = 0; i < numJoints; i++ ) {
+		if ( bounds[i].IsCleared() ) {
+			continue;
+		}
+		const idVec3 e = ( bounds[i][1] - bounds[i][0] ) * 0.5f;
+		const float size = e.x * e.y + e.y * e.z + e.z * e.x;
+		if ( size < 6.0f ) {
+			continue;			// fingers, eyes
+		}
+		int at = m->num;
+		if ( at < MAX_LIMBS ) {
+			m->num++;
+		} else {
+			at = 0;
+			for ( int k = 1; k < MAX_LIMBS; k++ ) {
+				if ( sizes[k] < sizes[at] ) {
+					at = k;
+				}
+			}
+			if ( sizes[at] >= size ) {
+				continue;
+			}
+		}
+		sizes[at] = size;
+		m->box[at].joint = i;
+		m->box[at].center = bounds[i].GetCenter();
+		m->box[at].extent = e * 0.85f;		// the box is wider than the limb
+	}
+	Mem_Free( bounds );
+	return m;
+}
+
+void AddCaster( const idRenderEntityLocal *e, const byte *blob, unsigned hash ) {
+	const renderEntity_t &p = e->parms;
+	if ( !shadowsOn || p.noShadow || p.weaponDepthHack || p.numJoints <= 0 ) {
+		return;
+	}
+	const float distance = ( p.origin - view.origin ).LengthSqr();
+	if ( distance > 900.0f * 900.0f ) {
+		return;
+	}
+	int at = numCasters;
+	if ( at < MAX_CASTERS ) {
+		numCasters++;
+	} else {
+		at = 0;
+		for ( int i = 1; i < MAX_CASTERS; i++ ) {
+			if ( casters[i].distance > casters[at].distance ) {
+				at = i;
+			}
+		}
+		if ( casters[at].distance <= distance ) {
+			return;
+		}
+	}
+	casters[at].entity = e;
+	casters[at].distance = distance;
+	casters[at].model = LimbsOf( hash, blob, p.numJoints );
+}
+
+// The strongest light that reaches the entity. Looks again a few times per
+// second, in between the shadow turns slowly.
+const ShadowLight *LightOf( const idRenderEntityLocal *e, const idVec3 &center ) {
+	ShadowLight *s = &shadowLights[0];
+	bool found = false;
+	for ( ShadowLight &x : shadowLights ) {
+		if ( x.entity == e && x.lastUsed >= frame - 2 ) {
+			s = &x;
+			found = true;
+			break;
+		}
+		if ( x.lastUsed < s->lastUsed ) {
+			s = &x;
+		}
+	}
+	s->lastUsed = frame;
+	if ( found && !s->lit && frame < s->nextLook ) {
+		return s;
+	}
+	SetupLights( e );
+	float total = lights.ambient.x + lights.ambient.y + lights.ambient.z, best = 0.0f;
+	idVec3 dir( 0.0f, 0.0f, -1.0f );
+	if ( found && frame < s->nextLook ) {
+		// the same light as before: the one closest to its direction
+		for ( int i = 0; i < lights.num; i++ ) {
+			const idVec3 d = -( lights.dir[i] * e->parms.axis );
+			if ( d * s->dir > best ) {
+				best = d * s->dir;
+				dir = d;
+			}
+		}
+		if ( best <= 0.0f ) {
+			dir = s->dir;
+		}
+	} else {
+		s->nextLook = frame + 10 + ( e->index & 3 );
+		for ( int i = 0; i < lights.num; i++ ) {
+			const float strength = lights.color[i].x + lights.color[i].y + lights.color[i].z;
+			total += strength;
+			if ( strength <= best ) {
+				continue;
+			}
+			trace_t tr;
+			collisionModelManager->Translation( &tr, center, lights.origin[i], NULL, mat3_identity, CONTENTS_SOLID, 0, vec3_origin, mat3_identity );
+			// lamps are often inside of their housing
+			if ( tr.fraction < 1.0f && ( tr.endpos - lights.origin[i] ).LengthSqr() > 32.0f * 32.0f ) {
+				continue;
+			}
+			best = strength;
+			dir = -( lights.dir[i] * e->parms.axis );
+		}
+		s->lit = best > 45.0f && best > total * 0.3f;
+	}
+	if ( !found || s->entity != e ) {
+		s->dir = dir;
+	} else {
+		s->dir += ( dir - s->dir ) * 0.2f;
+	}
+	s->entity = e;
+	s->dir.Normalize();
+	return s;
+}
+
+ID_INLINE void AddVolumeTri( const Out &a, const Out &b, const Out &c ) {
+	pvr_modifier_vol_t &t = volume[volumeTris++];
+	const float ia = 1.0f / a.w, ib = 1.0f / b.w, ic = 1.0f / c.w;
+	t.flags = PVR_CMD_VERTEX_EOL;
+	t.ax = a.x * ia; t.ay = a.y * ia; t.az = ia * DC_WORLD_DEPTH;
+	t.bx = b.x * ib; t.by = b.y * ib; t.bz = ib * DC_WORLD_DEPTH;
+	t.cx = c.x * ic; t.cy = c.y * ic; t.cz = ic * DC_WORLD_DEPTH;
+}
+
+// a box drawn out from its 8 corners near to those far, both on the screen
+void SubmitVolume( const Out *nearer, const Out *farther, const int *away ) {
+	const Out *quads[12][4];
+	int num = 0;
+	bool in = false, clip = false;
+	for ( int i = 0; i < 8; i++ ) {
+		in |= nearer[i].w >= NEAR_Z || farther[i].w >= NEAR_Z;
+		clip |= nearer[i].w < NEAR_Z || farther[i].w < NEAR_Z;
+	}
+	if ( !in ) {
+		return;
+	}
+	for ( int k = 0; k < 3; k++ ) {
+		const int i = ( k + 1 ) % 3, j = ( k + 2 ) % 3, bk = 1 << k, bi = 1 << i, bj = 1 << j;
+		// the side of this axis that faces the light stays, the other one moves
+		for ( int side = 0; side < 2; side++ ) {
+			const int at = side ? bk : 0;
+			const Out *v = side == away[k] ? farther : nearer;
+			const Out **q = quads[num++];
+			q[0] = &v[at];
+			q[1] = &v[at | bi];
+			q[2] = &v[at | bi | bj];
+			q[3] = &v[at | bj];
+		}
+		// between a side that stays and one that moves
+		for ( int side = 0; side < 2; side++ ) {
+			const int at = ( away[i] == side ? bi : 0 ) | ( away[j] == side ? 0 : bj );
+			const Out **q = quads[num++];
+			q[0] = &nearer[at];
+			q[1] = &nearer[at | bk];
+			q[2] = &farther[at | bk];
+			q[3] = &farther[at];
+		}
+	}
+	volumeTris = 0;
+	if ( !clip ) {
+		for ( int i = 0; i < num; i++ ) {
+			AddVolumeTri( *quads[i][0], *quads[i][1], *quads[i][2] );
+			AddVolumeTri( *quads[i][0], *quads[i][2], *quads[i][3] );
+		}
+	} else {
+		Out cut[24];
+		int cuts = 0;
+		for ( int i = 0; i < num; i++ ) {
+			Out poly[6];
+			int n = 0;
+			for ( int k = 0; k < 4; k++ ) {
+				const Out &p = *quads[i][k], &q = *quads[i][( k + 1 ) & 3];
+				if ( p.w >= NEAR_Z ) {
+					poly[n++] = p;
+				}
+				if ( ( p.w >= NEAR_Z ) != ( q.w >= NEAR_Z ) ) {
+					poly[n] = p.w < q.w ? Cut( p, q ) : Cut( q, p );	// the same point from both sides
+					if ( cuts < 24 ) {
+						cut[cuts++] = poly[n];
+					}
+					n++;
+				}
+			}
+			for ( int k = 2; k < n; k++ ) {
+				AddVolumeTri( poly[0], poly[k - 1], poly[k] );
+			}
+		}
+		if ( cuts >= 3 ) {
+			// the hole in the near plane: convex, so its corners go around the middle
+			float mx = 0.0f, my = 0.0f, angle[24];
+			for ( int i = 0; i < cuts; i++ ) {
+				mx += cut[i].x;
+				my += cut[i].y;
+			}
+			mx /= cuts;
+			my /= cuts;
+			for ( int i = 0; i < cuts; i++ ) {
+				const Out o = cut[i];
+				const float a = atan2f( o.y - my, o.x - mx );
+				int k = i;
+				for ( ; k > 0 && angle[k - 1] > a; k-- ) {
+					angle[k] = angle[k - 1];
+					cut[k] = cut[k - 1];
+				}
+				angle[k] = a;
+				cut[k] = o;
+			}
+			for ( int i = 2; i < cuts; i++ ) {
+				if ( cut[i].x != cut[i - 1].x || cut[i].y != cut[i - 1].y ) {
+					AddVolumeTri( cut[0], cut[i - 1], cut[i] );
+				}
+			}
+		}
+	}
+	if ( volumeTris < 4 ) {
+		return;
+	}
+	pvr_mod_hdr_t header __attribute__( ( aligned( 32 ) ) );
+	pvr_mod_compile( &header, PVR_LIST_OP_MOD, PVR_MODIFIER_OTHER_POLY, PVR_CULLING_NONE );
+	pvr_prim( &header, sizeof( header ) );
+	pvr_prim( volume, ( volumeTris - 1 ) * sizeof( volume[0] ) );
+	pvr_mod_compile( &header, PVR_LIST_OP_MOD, PVR_MODIFIER_INCLUDE_LAST_POLY, PVR_CULLING_NONE );
+	pvr_prim( &header, sizeof( header ) );
+	pvr_prim( &volume[volumeTris - 1], sizeof( volume[0] ) );
+	statShadowTris += volumeTris;
+}
+
+void DrawShadows( void ) {
+	if ( !numCasters ) {
+		return;
+	}
+	pvr_list_begin( PVR_LIST_OP_MOD );
+	for ( int i = 0; i < numCasters; i++ ) {
+		const idRenderEntityLocal *e = casters[i].entity;
+		const ShadowModel *model = casters[i].model;
+		if ( !model || !model->num ) {
+			continue;
+		}
+		const renderEntity_t &p = e->parms;
+		const idVec3 center = p.origin + e->referenceBounds.GetCenter() * p.axis;
+		const ShadowLight *light = LightOf( e, center );
+		if ( !light->lit ) {
+			continue;
+		}
+		trace_t tr;
+		collisionModelManager->Translation( &tr, center, center + light->dir * SHADOW_REACH, NULL, mat3_identity, CONTENTS_SOLID, 0, vec3_origin, mat3_identity );
+		if ( tr.fraction >= 1.0f || tr.fraction <= 0.0f ) {
+			continue;
+		}
+		const float slope = -( tr.c.normal * light->dir );
+		const float level = tr.c.normal * tr.endpos;
+		const idVec3 dir = light->dir * p.axis.Transpose();
+		LoadMatrix( p.origin, p.axis, 1.0f );
+		for ( int k = 0; k < model->num; k++ ) {
+			const ShadowBox &b = model->box[k];
+			if ( b.joint >= p.numJoints ) {
+				continue;
+			}
+			const float *m = p.joints[b.joint].ToFloatPtr();
+			const idVec3 mid( m[0] * b.center.x + m[1] * b.center.y + m[2] * b.center.z + m[3],
+				m[4] * b.center.x + m[5] * b.center.y + m[6] * b.center.z + m[7],
+				m[8] * b.center.x + m[9] * b.center.y + m[10] * b.center.z + m[11] );
+			idVec3 axis[3];
+			int away[3];
+			for ( int a = 0; a < 3; a++ ) {
+				axis[a].Set( m[a] * b.extent[a], m[4 + a] * b.extent[a], m[8 + a] * b.extent[a] );
+				away[a] = axis[a] * dir > 0.0f;
+			}
+			// to the surface below, and a little through it
+			float length = tr.fraction * SHADOW_REACH;
+			if ( slope > 0.2f ) {
+				length = ( tr.c.normal * ( p.origin + mid * p.axis ) - level ) / slope;
+			}
+			length = idMath::ClampFloat( 0.0f, SHADOW_REACH, length ) + b.extent.Length() + 6.0f;
+			Out nearer[8], farther[8];
+			for ( int c = 0; c < 8; c++ ) {
+				const idVec3 v = mid + ( c & 1 ? axis[0] : -axis[0] ) + ( c & 2 ? axis[1] : -axis[1] ) + ( c & 4 ? axis[2] : -axis[2] );
+				const idVec3 f = v + dir * length;
+				mat_trans_single3_nodiv_nomod( v.x, v.y, v.z, nearer[c].x, nearer[c].y, nearer[c].w );
+				mat_trans_single3_nodiv_nomod( f.x, f.y, f.z, farther[c].x, farther[c].y, farther[c].w );
+				nearer[c].u = nearer[c].v = farther[c].u = farther[c].v = 0.0f;
+				nearer[c].color = farther[c].color = 0;
+			}
+			SubmitVolume( nearer, farther, away );
+		}
+	}
+	pvr_list_finish();
+}
+
+// ------------------------------------------- flashlight and muzzle flashes
+
+// The light of the map is in its vertices. What the player carries lights the
+// map in a second pass: the triangles inside of its cone are drawn again, cut
+// into pieces small enough for a round spot, and added with their texture.
+const int	MAX_BEAMS = 2;
+const int	MAX_LIT = 96;
+const int	MAX_LIT_TRIS = 700;		// per frame
+
+struct Beam {
+	bool	point;
+	idVec3	origin, dir, right, up;		// right and up: 1 at the edge of the cone, distance 1
+	idVec3	color;						// 0..255
+	float	end, tangent;
+} beams[MAX_BEAMS], beam;				// beam: in the space of the item
+int		numBeams;
+struct Lit { const byte *blob; const Chunk *chunk; const idRenderEntityLocal *entity; int beam; float key; };
+Lit		lit[MAX_LIT];
+int		numLit;
+struct LitVertex { idVec3 p, n, c; float u, v, light; int out; Out o; };	// c: place in the light, out: beyond its sides
+int		litBudget;
+
+void FindBeams( const idRenderWorldLocal *world, int viewID ) {
+	numBeams = 0;
+	numLit = 0;
+	if ( !r_dcWorldLight.GetBool() ) {
+		return;
+	}
+	for ( int i = 0; i < world->lightDefs.Num() && numBeams < MAX_BEAMS; i++ ) {
+		const idRenderLightLocal *l = world->lightDefs[i];
+		if ( !l || !l->parms.lightId || ( l->parms.allowLightInViewID && l->parms.allowLightInViewID != viewID ) ||
+				( l->parms.suppressLightInViewID && l->parms.suppressLightInViewID == viewID ) ) {
+			continue;
+		}
+		const renderLight_t &p = l->parms;
+		Beam &b = beams[numBeams];
+		b.point = p.pointLight;
+		b.origin = l->globalLightOrigin;
+		b.color.Set( p.shaderParms[0], p.shaderParms[1], p.shaderParms[2] );
+		b.color *= 330.0f;
+		if ( b.point ) {
+			b.end = Min( p.lightRadius.x, 500.0f );
+			b.tangent = 1.0f;
+			b.dir = b.right = b.up = vec3_origin;
+		} else {
+			const float length = p.target.Length(), right = p.right.Length(), up = p.up.Length();
+			if ( length < 1.0f || right < 1.0f || up < 1.0f ) {
+				continue;
+			}
+			b.origin = p.origin;
+			b.dir = ( p.target * p.axis ) / length;
+			b.right = ( p.right * p.axis ) * ( length / ( right * right ) );
+			b.up = ( p.up * p.axis ) * ( length / ( up * up ) );
+			b.end = Min( length, 1000.0f );
+			b.tangent = Max( right, up ) / length;
+		}
+		if ( b.end > 1.0f && b.color.x + b.color.y + b.color.z > 10.0f ) {
+			numBeams++;
+		}
+	}
+}
+
+void AddLit( const byte *blob, const Chunk *c, const idRenderEntityLocal *e, const idVec3 &center, float radius ) {
+	for ( int i = 0; i < numBeams; i++ ) {
+		const Beam &b = beams[i];
+		const idVec3 d = center - b.origin;
+		float key;		// the middle of the light and what is near first
+		if ( b.point ) {
+			key = d.LengthFast() - radius;
+			if ( key > b.end ) {
+				continue;
+			}
+		} else {
+			const float depth = d * b.dir;
+			const float aside = idMath::Sqrt( Max( d.LengthSqr() - depth * depth, 0.0f ) ) - radius;
+			if ( depth < -radius || depth > b.end + radius || aside * 0.9f > ( Max( depth, 0.0f ) + radius ) * b.tangent ) {
+				continue;
+			}
+			key = Max( depth - radius, 0.0f ) + Max( aside, 0.0f ) * 2.0f;
+		}
+		int at = numLit;
+		if ( at < MAX_LIT ) {
+			numLit++;
+		} else {
+			at = 0;
+			for ( int k = 1; k < MAX_LIT; k++ ) {
+				if ( lit[k].key > lit[at].key ) {
+					at = k;
+				}
+			}
+			if ( lit[at].key <= key ) {
+				continue;
+			}
+		}
+		Lit &l = lit[at];
+		l.key = key;
+		l.blob = blob;
+		l.chunk = c;
+		l.entity = e;
+		l.beam = i;
+	}
+}
+
+// where it is in the light
+void PlaceVertex( LitVertex &v ) {
+	const idVec3 d = v.p - beam.origin;
+	if ( beam.point ) {
+		v.c = d;
+		v.out = ( d.x > beam.end ) | ( d.x < -beam.end ) << 1 | ( d.y > beam.end ) << 2 | ( d.y < -beam.end ) << 3 |
+			( d.z > beam.end ) << 4 | ( d.z < -beam.end ) << 5;
+	} else {
+		const float s = d * beam.right, t = d * beam.up, w = d * beam.dir;
+		v.c.Set( s, t, w );
+		v.out = ( s > w ) | ( -s > w ) << 1 | ( t > w ) << 2 | ( -t > w ) << 3 | ( w >= beam.end ) << 4;
+	}
+}
+
+// light and place on the screen of a corner
+void LightVertex( LitVertex &v ) {
+	const idVec3 d = v.p - beam.origin;
+	const float lengthSqr = d.LengthSqr();
+	const float facing = idMath::Fabs( d * v.n ) * idMath::InvSqrt( Max( lengthSqr, 1.0f ) );
+	float light = 0.0f;
+	if ( beam.point ) {
+		const float r = lengthSqr / ( beam.end * beam.end );
+		if ( r < 1.0f ) {
+			light = ( 1.0f - r ) * ( 1.0f - r ) * facing;
+		}
+	} else {
+		const float depth = v.c.z;
+		if ( depth > 0.0f && depth < beam.end ) {
+			const float inv = 1.0f / depth, s = v.c.x * inv, t = v.c.y * inv, r = s * s + t * t;
+			if ( r < 1.0f ) {
+				const float away = depth / beam.end;
+				light = Min( ( 1.0f - r ) * 1.6f, 1.0f ) * ( 1.0f - away * away ) * ( 0.35f + 0.65f * facing );
+			}
+		}
+	}
+	v.light = light;
+	mat_trans_single3_nodiv_nomod( v.p.x, v.p.y, v.p.z, v.o.x, v.o.y, v.o.w );
+	v.o.u = v.u;
+	v.o.v = v.v;
+	v.o.color = 0xff000000u | Min( (int)( beam.color.x * light ), 255 ) << 16 |
+		Min( (int)( beam.color.y * light ), 255 ) << 8 | Min( (int)( beam.color.z * light ), 255 );
+}
+
+void LitTriangle( const LitVertex &a, const LitVertex &b, const LitVertex &c, int depth ) {
+	const LitVertex *v[3] = { &a, &b, &c };
+	if ( litBudget <= 0 || ( a.out & b.out & c.out ) ) {
+		return;
+	}
+	// the longest side, compared with the width of the cone there
+	int longest = 0;
+	float side = 0.0f;
+	for ( int i = 0; i < 3; i++ ) {
+		const float l = ( v[i == 2 ? 0 : i + 1]->p - v[i]->p ).LengthSqr();
+		if ( l > side ) {
+			side = l;
+			longest = i;
+		}
+	}
+	if ( depth < 8 && side > 24.0f * 24.0f ) {
+		const float nearest = beam.point ? Min3( a.c.LengthSqr(), b.c.LengthSqr(), c.c.LengthSqr() ) : Min3( a.c.z, b.c.z, c.c.z );
+		const float reach = beam.point ? Max( idMath::Sqrt( nearest ) * 0.8f, 50.0f ) : Max( nearest * beam.tangent * 0.8f, 24.0f );
+		if ( side > reach * reach ) {
+			const LitVertex &p = *v[longest], &q = *v[( longest + 1 ) % 3], &r = *v[( longest + 2 ) % 3];
+			LitVertex m;
+			m.p = ( p.p + q.p ) * 0.5f;
+			m.n = p.n;
+			m.u = ( p.u + q.u ) * 0.5f;
+			m.v = ( p.v + q.v ) * 0.5f;
+			PlaceVertex( m );
+			LightVertex( m );
+			litBudget--;
+			LitTriangle( p, m, r, depth + 1 );
+			LitTriangle( m, q, r, depth + 1 );
+			return;
+		}
+	}
+	if ( a.light + b.light + c.light > 0.01f ) {
+		EmitClipped( a.o, b.o, c.o );
+		litBudget--;
+		statLitTris++;
+	}
+}
+
+void DrawLit( void ) {
+	static LitVertex verts[MAX_CHUNK_VERTS];
+	const idRenderEntityLocal *current = (const idRenderEntityLocal *)-1;
+	int currentBeam = -1;
+	litBudget = MAX_LIT_TRIS;
+#ifdef DC_FRAMESTATS
+	if ( numBeams && frame % 60 == 0 ) {
+		{ const Beam &b = beams[0]; const idVec3 o = ( b.origin - view.origin ) * view.axis.Transpose(), d = b.dir * view.axis.Transpose(); common->Printf( "[STATS] beam in view space at %.1f %.1f %.1f to %.2f %.2f %.2f, %d chunks\n", o.x, o.y, o.z, d.x, d.y, d.z, numLit ); }
+	}
+#endif
+	qsort( lit, numLit, sizeof( lit[0] ), []( const void *a, const void *b ) {
+		const float x = ( (const Lit *)a )->key, y = ( (const Lit *)b )->key;
+		return x < y ? -1 : x > y;
+	} );
+	for ( int i = 0; i < numLit && litBudget > 0; i++ ) {
+		const Lit &l = lit[i];
+		const Chunk &c = *l.chunk;
+		if ( l.entity != current || l.beam != currentBeam ) {
+			current = l.entity;
+			currentBeam = l.beam;
+			SetEntityMatrix( current );
+			beam = beams[currentBeam];
+			if ( current ) {
+				const idMat3 back = current->parms.axis.Transpose();
+				beam.origin = ( beam.origin - current->parms.origin ) * back;
+				beam.dir *= back;
+				beam.right *= back;
+				beam.up *= back;
+			}
+		}
+		// nearly the depth of the surface below, so it is not hidden by it
+		depthScale = 1.0008f;
+		const Vertex *v = (const Vertex *)( l.blob + c.data );
+		const int n = Min( (int)c.numVerts, MAX_CHUNK_VERTS );
+		for ( int k = 0; k < n; k++, v++ ) {
+			verts[k].p.Set( c.origin[0] + v->xyz[0] * 0.125f, c.origin[1] + v->xyz[1] * 0.125f, c.origin[2] + v->xyz[2] * 0.125f );
+			verts[k].n.Zero();
+			verts[k].u = v->st[0] * ( 1.0f / 1024.0f );
+			verts[k].v = v->st[1] * ( 1.0f / 1024.0f );
+			PlaceVertex( verts[k] );
+		}
+		const byte *strips = l.blob + c.data + c.numVerts * sizeof( Vertex ), *end = strips + c.stripBytes;
+		bool reached = false;
+		for ( const byte *s = strips; s < end && *s >= 3; s += *s + 1 ) {
+			for ( int k = 3; k <= *s; k++ ) {
+				LitVertex &x = verts[s[k - 2]], &y = verts[s[k - 1]], &z = verts[s[k]];
+				if ( x.out & y.out & z.out ) {
+					continue;
+				}
+				reached = true;
+				idVec3 normal = ( y.p - x.p ).Cross( z.p - x.p );
+				if ( !( k & 1 ) ) {
+					normal = -normal;
+				}
+				x.n += normal;
+				y.n += normal;
+				z.n += normal;
+			}
+		}
+		if ( !reached ) {
+			continue;
+		}
+		bool header = false;
+		for ( int k = 0; k < n; k++ ) {
+			verts[k].n.NormalizeFast();
+			LightVertex( verts[k] );
+		}
+		for ( const byte *s = strips; s < end && *s >= 3; s += *s + 1 ) {
+			for ( int k = 3; k <= *s; k++ ) {
+				if ( verts[s[k - 2]].out & verts[s[k - 1]].out & verts[s[k]].out ) {
+					continue;
+				}
+				if ( !header ) {
+					Material m = materials[c.material];
+					m.flags &= ~FULLBRIGHT;
+					m.mode = m.mode == PUNCH ? GLASS : ADD;		// GLASS: the holes of a grate stay dark
+					if ( !SubmitHeader( m, false, PVR_LIST_TR_POLY ) ) {
+						s = end;
+						break;
+					}
+					header = true;
+				}
+				if ( k & 1 ) {
+					LitTriangle( verts[s[k - 2]], verts[s[k - 1]], verts[s[k]], 0 );
+				} else {
+					LitTriangle( verts[s[k - 1]], verts[s[k - 2]], verts[s[k]], 0 );
+				}
+			}
+			if ( s == end ) {
+				break;
+			}
+		}
+	}
+}
+
 // ----------------------------------------------------------------- entities
 
 bool CulledBox( const idVec3 &center, const idVec3 &extents ) {
@@ -989,6 +1667,7 @@ template<class DrawFn>
 void Passes( int material, int kind, const byte *blob, const void *item, const idRenderEntityLocal *entity, DrawFn draw ) {
 	const Material &m = materials[material];
 	const int list = ListOf( m.mode );
+	receivesShadow = kind != 1 && !( entity && entity->parms.weaponDepthHack );
 	if ( list < 0 ) {
 		if ( SubmitHeader( m, false, PVR_LIST_OP_POLY ) ) {
 			draw( ( m.flags & FULLBRIGHT ) != 0 );
@@ -1018,6 +1697,9 @@ void DrawBlob( const byte *blob, const idRenderEntityLocal *e ) {
 			}
 		} else if ( CulledBox( center, ext ) ) {
 			continue;
+		}
+		if ( numBeams && materials[c->material].mode <= PUNCH && !( materials[c->material].flags & FULLBRIGHT ) ) {
+			AddLit( blob, c, e, center, ext.Length() );
 		}
 		Passes( c->material, 0, blob, c, e, [&]( bool bright ) { DrawChunk( blob, *c, bright ); } );
 	}
@@ -1071,6 +1753,7 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 			return;
 		}
 		SetEntityMatrix( e );
+		AddCaster( e, blob, hash );
 		const int num = *(const int *)blob;
 		const SkinChunk *c = (const SkinChunk *)( blob + 32 );
 		for ( int i = 0; i < num; i++, c++ ) {
@@ -1754,6 +2437,7 @@ void DrawScene( const renderView_t *rv ) {
 		memset( areaVisible, 1, numAreas );		// outside of the map, like the PC version
 	}
 
+	FindBeams( world, rv->viewID );
 	SetEntityMatrix( NULL );
 	for ( int i = 0; i < numAreas; i++ ) {
 		if ( areaVisible[i] ) {
@@ -1796,6 +2480,13 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 	OpenTranslucent();
+#ifdef DC_FRAMESTATS
+	const uint64_t litBegin = timer_us_gettime64();
+#endif
+	DrawLit();
+#ifdef DC_FRAMESTATS
+	statLitUs += (int)( timer_us_gettime64() - litBegin );
+#endif
 	SortDeferred();
 	DrawDeferred( 1, PVR_LIST_TR_POLY );
 	StartPictures( true );
@@ -1811,11 +2502,17 @@ void DC_WorldFrame( void (*overlay)() ) {
 	missing = false;
 	statTris = statGuis = statAreas = statEnts = 0;
 	numDeferred[0] = numDeferred[1] = 0;
+	statShadowTris = statLitTris = 0;
+	numCasters = numBeams = numLit = 0;
+	shadowsOn = r_shadows.GetBool();
 	lightsOf = NULL;
 	translucentOpen = false;
 	overlayFn = overlay;
 
 	pvr_wait_ready();
+#ifdef DC_FRAMESTATS
+	const uint64_t startUs = timer_us_gettime64();
+#endif
 	pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
 	pvr_set_presort_mode( true );
 	pvr_scene_begin();
@@ -1839,9 +2536,28 @@ void DC_WorldFrame( void (*overlay)() ) {
 	}
 	pvr_scene_finish();
 
+#ifdef DC_FRAMESTATS		// make OPT="-Os -DDC_FRAMESTATS"
+	{
+		static int draw, frames, slowest, most, shadows, lits;
+		static uint64_t begin;
+		const uint64_t now = timer_us_gettime64();
+		draw += (int)( now - startUs );
+		shadows += statShadowTris;
+		lits += statLitTris;
+		slowest = Max( slowest, (int)( now - startUs ) );
+		most = Max( most, statBytes + statShadowTris * 48 );
+		statBytes = 0;
+		if ( ++frames == 60 ) {
+			common->Printf( "[STATS] %d us per frame, drawing %d, most %d, %d shadow (%d us), %d lit triangles (%d us), %d vertex bytes, shadows %d, light %d\n",
+				(int)( now - begin ) / 60, draw / 60, slowest, shadows / 60, statShadowUs / 60, lits / 60, statLitUs / 60, most, r_shadows.GetInteger(), r_dcWorldLight.GetInteger() );
+			begin = now;
+			frames = draw = slowest = shadows = lits = most = statShadowUs = statLitUs = 0;
+		}
+	}
+#endif
 	if ( frame == firstFrame || frame % 300 == 0 ) {
-		common->Printf( "[DC] world frame %d: area %d, %d areas, %d entities, %d GUIs, %d triangles, %d ms, %lu VRAM bytes free%s\n",
-			frame, statArea, statAreas, statEnts, statGuis, statTris, Sys_Milliseconds() - start, (unsigned long)pvr_mem_available(), missing ? ", incomplete" : "" );
+		common->Printf( "[DC] world frame %d: area %d, %d areas, %d entities, %d GUIs, %d triangles, %d of shadows, %d lit, %d ms, %lu VRAM bytes free%s\n",
+			frame, statArea, statAreas, statEnts, statGuis, statTris, statShadowTris, statLitTris, Sys_Milliseconds() - start, (unsigned long)pvr_mem_available(), missing ? ", incomplete" : "" );
 	}
 }
 
