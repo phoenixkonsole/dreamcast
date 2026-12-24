@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from d3dc import images, mapsegments, segment
+from d3dc import collision, images, mapsegments, segment
 
 
 class SegmentDirectoryTests(unittest.TestCase):
@@ -29,6 +29,16 @@ class SegmentDirectoryTests(unittest.TestCase):
         bits = [1 << names.index(mapsegments.name_hash(b"a")), 3]
         self.assertEqual(list(d[64:66]), bits)
         self.assertEqual(struct.unpack_from("<iHH", d, 66), (1, names.index(mapsegments.name_hash(b"b")), 1))
+
+        more = mapsegments.directory(5, segs, 1, (-1, -2, -3, 4, 5, 6), [b"b", b"A", b"a"],
+                                     [[b"a"], [b"B", b"A"]], [(b"B", 1)], [1, 0, 1])
+        self.assertEqual(more, d + struct.pack("<3H", 1, 0, 1))
+
+    def test_start_of_each_difficulty(self):
+        ent = b'{\n"classname" "info_player_start"\n%b"origin" "%d 0 0"\n}\n'
+        one = ent % (b'"diff_0_nospawn" "1"\n"diff_2_nospawn" "1"\n', 5) + ent % (b'"diff_1_nospawn" "1"\n', 7)
+        self.assertEqual(collision.player_starts(one), [(7, 0, 0), (5, 0, 0), (7, 0, 0)])
+        self.assertEqual(collision.player_starts(ent % (b"", 3)), [(3, 0, 0)] * 3)
 
     def test_actors_go_with_the_camera(self):
         kv = [{b"name": b"relay", b"target": b"cam", b"target1": b"actor", b"target2": b"door"},

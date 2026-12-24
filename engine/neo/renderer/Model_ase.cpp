@@ -654,7 +654,9 @@ static void ASE_KeyMESH( const char *token )
 	else if ( !strcmp( token, "*MESH_TFACELIST" ) )
 	{
 		if ( !pMesh->faces ) {
-			common->Error( "*MESH_TFACELIST before *MESH_FACE_LIST" );
+			common->Warning( "*MESH_TFACELIST before *MESH_FACE_LIST" );
+			ASE_SkipEnclosingBraces();
+			return;
 		}
 		ase.currentFace = 0;
 		VERBOSE( ( ".....parsing MESH_TFACE_LIST\n" ) );
@@ -663,7 +665,9 @@ static void ASE_KeyMESH( const char *token )
 	else if ( !strcmp( token, "*MESH_CFACELIST" ) )
 	{
 		if ( !pMesh->faces ) {
-			common->Error( "*MESH_CFACELIST before *MESH_FACE_LIST" );
+			common->Warning( "*MESH_CFACELIST before *MESH_FACE_LIST" );
+			ASE_SkipEnclosingBraces();
+			return;
 		}
 		ase.currentFace = 0;
 		VERBOSE( ( ".....parsing MESH_CFACE_LIST\n" ) );

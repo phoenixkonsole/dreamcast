@@ -19,3 +19,10 @@ def test_joint_longer_than_one():
     head = struct.unpack_from("<4H4If", blob, 32)
     n = np.array(struct.unpack_from("<3b", blob, head[4] + 4), float)
     assert 125 < np.linalg.norm(n) < 129
+
+
+def test_numbers_as_the_engine_reads_them():
+    assert world.number("1-1.11022e-16") == 1
+    assert world.number("-.5x") == -0.5
+    assert world.number("") == world.number("abc") == 0
+    assert world.number("2e3") == 2000

@@ -48,11 +48,12 @@ def name_hash(name: bytes) -> int:
     return h
 
 
-def directory(num_areas: int, segs, start: int, bounds, names, seg_names, calls=()) -> bytes:
+def directory(num_areas: int, segs, start: int, bounds, names, seg_names, calls=(), starts=()) -> bytes:
     """.dcs: the segment of every portal area, the bounds of the whole world
     collision, the hashed names of all entities of the map, and for every
     segment one bit per name: is it in the .map of the segment. calls: (name,
-    segment) of the cameras and teleports"""
+    segment) of the cameras and teleports. starts: the first segment of each
+    difficulty of The Dark Mod if they differ"""
     area = [0xFFFF] * num_areas
     for n, s in enumerate(segs):
         for a in s.areas:
@@ -71,7 +72,8 @@ def directory(num_areas: int, segs, start: int, bounds, names, seg_names, calls=
     return (b"DCS3" + struct.pack("<iiii", num_areas, len(segs), start, len(hashes))
             + struct.pack("<6f", *bounds) + struct.pack(f"<{num_areas}H", *area) + b"\0" * (num_areas % 2 * 2)
             + struct.pack(f"<{len(hashes)}I", *hashes) + b"".join(bits)
-            + struct.pack("<i", len(calls)) + b"".join(struct.pack("<HH", place[name_hash(n)], s) for n, s in calls))
+            + struct.pack("<i", len(calls)) + b"".join(struct.pack("<HH", place[name_hash(n)], s) for n, s in calls)
+            + struct.pack(f"<{len(starts)}H", *starts))
 
 
 def cast(kv: list, names: dict, views: set) -> dict[int, set]:
@@ -318,13 +320,18 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
                     cost[m.home] += PLACE_MODEL_BYTES
     segs = segmod.plan(proc, cost, max(budget - placeless_cost, budget // 4))
 
-    start = 0
-    st = collision.player_start(map_raw)
-    if st is not None:
-        sa = int(_probe(proc, np.array([st], np.float32))[0])
-        for n, s in enumerate(segs):
-            if sa in s.areas:
-                start = n
+    def segment_at(place):
+        if place is not None:
+            sa = int(_probe(proc, np.array([place], np.float32))[0])
+            for n, s in enumerate(segs):
+                if sa in s.areas:
+                    return n
+        return 0
+
+    start = segment_at(collision.player_start(map_raw))
+    starts = [segment_at(p) for p in collision.player_starts(map_raw)]
+    if len(set(starts)) == 1:
+        starts = []
 
     places = [s for s in merged if s.solid and (not s.inline or s.model.encode("latin-1") in models)]
     place_box = np.array([s.bounds for s in places], np.float32).reshape(-1, 6)
@@ -407,5 +414,5 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
                                   [d[b"name"] for d in kv if d.get(b"name")],
                                   [[kv[i][b"name"] for i in s.entities if kv[i].get(b"name")] for s in out],
                                   [(kv[i][b"name"], n) for i in sorted(views) for n, s in enumerate(segs)
-                                   if kv[i].get(b"name") and int(ent_area[i]) in s.areas])
+                                   if kv[i].get(b"name") and int(ent_area[i]) in s.areas], starts)
     return out, start, info

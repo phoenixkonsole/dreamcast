@@ -169,9 +169,18 @@ def parse_entities(map_raw: bytes) -> list[dict]:
             for part in re.split(r"^// entity", text, flags=re.M)[1:]]
 
 
+_NUMBER = re.compile(r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)")
+
+
+def number(s: str) -> float:
+    """as atof: the number at the start, else 0"""
+    m = _NUMBER.match(s)
+    return float(m.group(1)) if m else 0.0
+
+
 def _vec(s, default=(0.0, 0.0, 0.0)):
     try:
-        v = [float(x) for x in s.split()]
+        v = [number(x) for x in s.split()]
     except (AttributeError, ValueError):
         v = []
     return np.array(v[:3] if len(v) >= 3 else default, np.float32)
@@ -179,10 +188,10 @@ def _vec(s, default=(0.0, 0.0, 0.0)):
 
 def _axis(ent) -> np.ndarray:
     if ent.get("rotation"):
-        m = np.array([float(x) for x in ent["rotation"].split()], np.float32)
+        m = np.array([number(x) for x in ent["rotation"].split()], np.float32)
         if m.size == 9:
             return m.reshape(3, 3)
-    a = np.radians(float(ent.get("angle", 0) or 0))
+    a = np.radians(number(str(ent.get("angle", 0))))
     return np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]], np.float32)
 
 
