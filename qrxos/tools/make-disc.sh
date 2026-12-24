@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the disc: dist/qrxos/disc.gdi (emulators, GDEMU) and disc.cdi with --cdi (CD-R).
+# Makes the disc: dist/qrxos/disc.gdi (for emulators and GDEMU).
 # usage: make-disc.sh KERNEL.elf TREE OUTDIR [STARTUP]      TREE: what becomes SYS:
 set -euo pipefail
 elf=$1 tree=$2 out=$3 start=${4:-}

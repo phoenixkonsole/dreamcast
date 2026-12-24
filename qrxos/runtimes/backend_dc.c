@@ -32,7 +32,7 @@ static void dc_create(qwin *w, qwnd *t)
         if (t->x < 0 || t->x + t->cw > QRX_SCREEN_W) t->x = t->cw < QRX_SCREEN_W ? (QRX_SCREEN_W - t->cw) / 2 : 0;
         if (t->y < 0 || t->y + t->ch > QRX_SCREEN_H - 40) t->y = t->ch < QRX_SCREEN_H - 90 ? (QRX_SCREEN_H - 40 - t->ch) / 2 : 24 + b->mbh;
         b->q = qwin_open(popup ? t->x : t->x > 4 ? t->x - 4 : 0, popup ? t->y - b->mbh : t->y - b->mbh > 24 ? t->y - b->mbh - 24 : 0,
-                         t->cw, t->ch + b->mbh, title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup ? QWF_BORDERLESS : 0);
+                         t->cw, t->ch + b->mbh, title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
     }
     if (!b->q) { free(b); qw_log(w, "no memory for a window of %dx%d", t->cw, t->ch); return; }
     b->q->icon = 0x3B82F6;

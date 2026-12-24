@@ -94,9 +94,18 @@ $(SYS)/Linux/x11demo: $(X11SRC)
 $(SYS)/Linux/bench: apps/linux/bench.c
 	@mkdir -p $(@D)
 	gcc -m32 -nostdlib -static -fno-pie -no-pie -fno-stack-protector -O1 -s -o $@ $<
+$(SYS)/Amiga/HippoPlayer/HiP: tools/extras.sh tools/makemod.py
+	tools/extras.sh $(QRXOSONE) $(SYS) $(O)/extras
+	touch $@
+$(SYS)/readme.txt: disc/readme.txt
+	@mkdir -p $(@D)
+	cp $< $@
 runtimes: $(SYS)/Runtimes/QRXOS3 $(SYS)/Runtimes/qrx-win32 $(SYS)/Windows/qrxclock.exe $(SYS)/Windows/dxtest.exe $(SYS)/Runtimes/qrx-i386 $(SYS)/Linux/busybox $(SYS)/Linux/x11demo $(SYS)/Linux/bench
-.PHONY: runtimes
-sys: $(CCMD) $(DEMO) $(APPS) $(SYS)/Wallpapers/Horizon.565
+.PHONY: runtimes extras disc
+extras: $(SYS)/Amiga/HippoPlayer/HiP
+sys: $(CCMD) $(DEMO) $(APPS) $(SYS)/Wallpapers/Horizon.565 $(SYS)/readme.txt
+disc: all sys runtimes extras
+	tools/make-disc.sh $(O)/qrxos.elf $(SYS) $(D)/disc
 clean:
 	rm -rf $(O)
 .PHONY: all sys clean

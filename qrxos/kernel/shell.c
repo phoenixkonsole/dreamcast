@@ -174,6 +174,12 @@ void open_file(const char *path)
         terminal_open(b);
         return;
     }
+    if (ends(path, ".mod") || !strncasecmp(n, "mod.", 4)) {
+        char b[300];
+        snprintf(b, sizeof b, "\"%s\"", path);
+        terminal_run("HippoPlayer", "/cd/Amiga/HippoPlayer/HiP", b);
+        return;
+    }
     terminal_run(n, path, NULL);
 }
 
@@ -440,7 +446,13 @@ static void files_read(QWin *w, const char *path)
         while (f->n < 200 && (e = readdir(d))) {
             if (e->d_name[0] == '.') continue;
             snprintf(f->e[f->n].name, 64, "%s", e->d_name);
-            f->e[f->n].dir = e->d_type == DT_DIR; f->e[f->n].size = ((dirent_t *)e)->size;
+            f->e[f->n].dir = e->d_type == DT_DIR; f->e[f->n].size = 0;
+            {
+                char full[400];
+                struct stat st;
+                snprintf(full, sizeof full, "%s/%s", f->path, e->d_name);
+                if (!f->e[f->n].dir && stat(full, &st) == 0) f->e[f->n].size = st.st_size;
+            }
             f->n++;
         }
         closedir(d);

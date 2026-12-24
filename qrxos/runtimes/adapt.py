@@ -134,7 +134,58 @@ const qhle qw_extra[] = {
     { "comdlg32", "ChooseFontW", 1, x_ok0 }, { "comdlg32", "PrintDlgW", 1, x_ok0 }, { "comdlg32", "PageSetupDlgW", 1, x_ok0 },
     { "comdlg32", "FindTextW", 1, x_ok0 }, { "comdlg32", "ReplaceTextW", 1, x_ok0 },''')], 'dplay.c': [('#define DP_QUEUE_MAX 2048', '#define DP_QUEUE_MAX 64')],
     'modern.c': [('static char names[1024][SH_PATH];', 'static char names[128][SH_PATH];'), ('names, 1024);', 'names, 128);')],
-    'user.c': [('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
+    # the status bar places itself at the bottom of its parent and shows its parts' texts
+    'kernel.c': [("static const wchar16 st[] = { 'S', 'T', 'A', 'T', 'I', 'C', 0 };", "static const wchar16 st[] = { 'm','s','c','t','l','s','_','s','t','a','t','u','s','b','a','r','3','2', 0 };"),
+                 ('cls = qw_alloc(w, 16), rc = qw_alloc(w, 16), b[16], h;', 'cls = qw_alloc(w, 48), rc = qw_alloc(w, 16), b[16], h;'), ('qw_wr_wstr(w, cls, st, 8);', 'qw_wr_wstr(w, cls, st, 20);'),
+                 ('    b[0] = 0x00020000u;                               /* WS_EX_STATICEDGE */\n', '')],
+    'user.c': [('static struct { uint32_t h; int n; int32_t right[16]; } sb[4];', 'static struct { uint32_t h; int n; int32_t right[16]; wchar16 text[16][64]; } sb[4];'),
+               ('    case 0x0002: if (t >= 0) sb[t].h = 0; break;                       /* WM_DESTROY */', '''    case 0x0002: if (t >= 0) sb[t].h = 0; break;                       /* WM_DESTROY */
+    case 0x0005: {                                                    /* WM_SIZE, also sent by the parent */
+        qwnd *p = x ? W(w, x->parent) : NULL;
+        if (p && !(x->style & 8u) && (x->x != 0 || x->y != p->ch - 20 || x->cw != p->cw || x->ch != 20)) {
+            x->nl = x->nr = x->nt = x->nb = 0;
+            x->x = 0; x->y = p->ch - 20; x->cw = p->cw; x->ch = 20;
+            win_invalidate(w, x, 1);
+        }
+        return 0; }
+    case 0x000F: {                                                    /* WM_PAINT */
+        uint32_t ps = qw_alloc(w, 64);
+        uint32_t dc = qw_call(w, qw_thunk(w, "user32", "BeginPaint"), 2, a[0], ps, 0, 0);
+        qdc *d = DCP(w, dc);
+        if (d && x) {
+            int l = 0, k, n = t >= 0 && sb[t].n ? sb[t].n : 1;
+            gdi_fill(d, 0, 0, x->cw, x->ch, sys_color(15));
+            for (k = 0; k < n; k++) {
+                int r = t >= 0 && sb[t].n && sb[t].right[k] >= 0 && sb[t].right[k] < x->cw ? sb[t].right[k] : x->cw;
+                const wchar16 *s = t >= 0 && sb[t].text[k][0] ? sb[t].text[k] : k ? NULL : x->text;
+                int rc[4] = { l + 4, 3, r - 2, x->ch - 1 };
+                gdi_frame3d(d, l, 2, r, x->ch, 1, 1);
+                d->textcol = 0; d->bkmode = 1;
+                if (s) gdi_drawtext(d, s, wlen16(s), rc, 0x24);
+                l = r + 2;
+            }
+        }
+        qw_call(w, qw_thunk(w, "user32", "EndPaint"), 2, a[0], ps, 0, 0);
+        qw_free(w, ps);
+        return 0; }
+    case 0x0400 + 1: case 0x0400 + 11: {                              /* SB_SETTEXT A/W */
+        uint32_t k = a[2] & 0xFF;
+        if (t < 0 || k > 15) return 0;
+        memset(sb[t].text[k], 0, sizeof sb[t].text[k]);
+        if (a[3] >= 0x10000u) {
+            if (a[1] == 0x0400 + 11) qw_rd_wstr(w, a[3], sb[t].text[k], 64);
+            else { char c[64]; qw_rd_str(w, a[3], c, 64); a2w(sb[t].text[k], c, 64); }
+        }
+        if (x) win_invalidate(w, x, 1);
+        return 1; }'''),
+               ('    case 0x0400 + 1: case 0x0400 + 11: case 0x0400 + 8:', '    case 0x0400 + 8:'),
+               # as Windows does with its largest track size: a sizable window is not larger than the screen
+               ('        n->x = x + n->nl; n->y = y + n->nt;\n        n->cw = cx - n->nl - n->nr; n->ch = cy - n->nt - n->nb;\n    } else {', '''        if (style & 0x00040000u) { if (cx > 636) { cx = 636; x = 0; } if (cy > 440) { cy = 440; y = 0; } }
+        n->x = x + n->nl; n->y = y + n->nt;
+        n->cw = cx - n->nl - n->nr; n->ch = cy - n->nt - n->nb;
+    } else {'''),
+               ('    if (*ow > mxw) *ow = mxw;', '    if (x->style & 0x00040000u) { if (mxw > 636) mxw = 636; if (mxh > 440) mxh = 440; }\n    if (*ow > mxw) *ow = mxw;'),
+               ('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
                ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),
                ('x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);', 'if (!g_vga) g_vga = calloc(4, 65536);\n    if (g_vga) x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);')],
     'gdi.c': [('#define NDIB 4096u', '#define NDIB 128u')],
