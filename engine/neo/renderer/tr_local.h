@@ -197,6 +197,8 @@ public:
 	bool					lightHasMoved;			// the light has changed its position since it was
 #ifdef ID_DREAMCAST_PORT
 	idVec3					dcRefOrigin;			// where it was when its areas were found
+	idVec3					dcColor;				// what its material makes of its colour,
+	int						dcColorFrame;			// in this frame of dc_world.cpp
 #endif
 													// first added, so the prelight model is not valid
 
