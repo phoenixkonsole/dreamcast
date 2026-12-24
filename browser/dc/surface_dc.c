@@ -6,10 +6,12 @@
  *
  * NetSurf draws into main memory, where reading back is fast. Only the changed
  * rectangle goes to a texture. The pointer is a polygon of its own: moving it
- * redraws nothing of the page. Replaces surface/ram.c.
+ * redraws nothing of the page.
  */
 #include <stdbool.h>
 #include <malloc.h>
+#include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -31,6 +33,7 @@
 
 static pvr_ptr_t page_tex, pointer_tex;
 static bool ready, need_frame;
+static uint32_t frames;
 static float px, py;            /* pointer, in pixels */
 
 /* ------------------------------------------------------------ event queue */
@@ -243,6 +246,7 @@ static void draw(nsfb_t *nsfb)
 	pvr_list_finish();
 	pvr_scene_finish();
 	need_frame = false;
+	frames++;
 }
 
 /* ---------------------------------------------------------------- surface */
@@ -332,12 +336,30 @@ static int dc_cursor(nsfb_t *nsfb, struct nsfb_cursor_s *cursor)
 	return 0;
 }
 
+extern bool dc_report;          /* main_dc.c */
+
+/* every five seconds: what the page takes, see scripts/test-browser.sh. Not in
+ * a thread of its own: output of two threads at once crashes. */
+static void report(void)
+{
+	static uint64_t next;
+	uint64_t now = timer_ms_gettime64();
+
+	if (dc_report && now >= next) {
+		struct mallinfo m = mallinfo();
+		printf("[DC] heap used %d top %d, %lu frames, vram free %u\n", (int)m.uordblks, (int)m.arena,
+		       (unsigned long)frames, (unsigned)pvr_mem_available());
+		next = now + 5000;
+	}
+}
+
 static bool dc_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 {
 	static uint32_t last_vbl;
 	uint64_t end = timer_ms_gettime64() + (timeout > 0 ? timeout : 0);
 	pvr_stats_t stats;
 
+	report();
 	for (;;) {
 		pvr_get_stats(&stats);
 		if (stats.vbl_count != last_vbl) {
@@ -368,4 +390,4 @@ const nsfb_surface_rtns_t dc_rtns = {
 	.geometry = dc_geometry,
 };
 
-NSFB_SURFACE_DEF(dc, NSFB_SURFACE_RAM, &dc_rtns)
+NSFB_SURFACE_DEF(dc, NSFB_SURFACE_LINUX, &dc_rtns)

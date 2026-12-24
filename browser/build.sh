@@ -21,8 +21,20 @@ set +u; . "$KOS_DIR/environ.sh"; set -u
 export KOS_PORTS=$ports
 
 [ -d "$ports" ] || git clone --depth 1 https://github.com/KallistiOS/kos-ports "$ports"
-for port in zlib libjpeg libpng mbedtls curl; do
-    [ -e "$out/.port-$port" ] || { make -C "$ports" "$port"; touch "$out/.port-$port"; }
+# One configuration of mbedTLS for the library and everything that includes its
+# headers. The port installs another one than it builds with, and has no source
+# of random numbers (see mbedtls_hardware_poll in dc/compat_dc.c).
+conf=$out/mbedtls_config.h
+sed -e 's|^//#define MBEDTLS_ENTROPY_HARDWARE_ALT|#define MBEDTLS_ENTROPY_HARDWARE_ALT|' \
+    -e 's|^//#define MBEDTLS_SSL_OUT_CONTENT_LEN .*|#define MBEDTLS_SSL_OUT_CONTENT_LEN 4096|' \
+    "$ports/mbedtls/files/mbedtls_config.h" >"$conf"
+for port in zlib expat libjpeg libpng mbedtls curl; do
+    [ -e "$out/.port-$port" ] && continue
+    make -C "$ports" "distclean-$port" || true
+    make -C "$ports" "$port" mbedtls_CMAKE_ARGS="-DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF \
+        -DMBEDTLS_FATAL_WARNINGS=OFF -DMBEDTLS_CONFIG_FILE=$conf"
+    [ $port != mbedtls ] || cp "$conf" "$KOS_SYSROOT/include/mbedtls/mbedtls_config.h"
+    touch "$out/.port-$port"
 done
 
 src=$out/netsurf-all-$version
@@ -57,19 +69,26 @@ char *realpath(const char *path, char *resolved_path);
 H
     fb=$src/netsurf/frontends/framebuffer
     sed -i 's/^main(int argc, char\*\* argv)/netsurf_main(int argc, char** argv)/' "$fb/gui.c"
-    sed -i 's/^S_FRONTEND := gui.c /&main_dc.c /' "$fb/Makefile"
+    sed -i 's/^S_FRONTEND := gui.c /&main_dc.c compat_dc.c /' "$fb/Makefile"
     grep -q '^netsurf_main' "$fb/gui.c" && grep -q main_dc.c "$fb/Makefile"
+    sed -i 's/^SURFACE_HANDLER_yes := surface.c ram.c/& surface_dc.c/' "$src/libnsfb/src/surface/Makefile"
+    # no small pictures of the pages in the history, each takes 1.3 MB for a moment
+    sed -i '/^bitmap_render(/,/^{/s/^{/{\n#ifdef __DREAMCAST__\n\treturn NSERROR_NOT_IMPLEMENTED;\n#endif/' "$fb/bitmap.c"
+    grep -q NOT_IMPLEMENTED "$fb/bitmap.c" && grep -q surface_dc "$src/libnsfb/src/surface/Makefile"
+    sed -i "s/^#define MINIMUM_MEMORY_CACHE_SIZE .*/#define MINIMUM_MEMORY_CACHE_SIZE (256 * 1024)/" "$src/netsurf/desktop/netsurf.c"
     touch "$src/.patched"
 fi
-cp "$here/dc/surface_dc.c" "$src/libnsfb/src/surface/ram.c"
-cp "$here/dc/main_dc.c" "$src/netsurf/frontends/framebuffer/"
+cp "$here/dc/surface_dc.c" "$src/libnsfb/src/surface/"
+cp "$here/dc/main_dc.c" "$here/dc/compat_dc.c" "$src/netsurf/frontends/framebuffer/"
 cp "$here/netsurf.config" "$src/netsurf/Makefile.config"
 
 inst=$src/inst-framebuffer
 export PKG_CONFIG_PATH=$inst/lib/pkgconfig
 export PKG_CONFIG_LIBDIR=$KOS_SYSROOT/lib/pkgconfig
 export PATH=$PATH:$inst/bin
-args=(-j"$jobs" HOST=sh-elf BUILD=x86_64-linux-gnu TARGET=framebuffer CC=kos-cc AR=kos-ar BUILD_CC=gcc Q=@)
+# int32_t is "long" here, NetSurf mixes it with int; both have 32 bits
+export KOS_CFLAGS="$KOS_CFLAGS -Wno-error=incompatible-pointer-types -I$here/dc/include"
+args=(${MAKE_ARGS:-} -j"$jobs" HOST=sh-elf BUILD=x86_64-linux-gnu TARGET=framebuffer CC=kos-cc AR=kos-ar BUILD_CC=gcc Q=@)
 libs="buildsystem libnslog libwapcaplet libparserutils libcss libhubbub libdom libnsbmp libnsgif libnsutils
       libutf8proc libnspsl libsvgtiny libnsfb"
 mkdir -p "$inst/include" "$inst/lib" "$inst/bin"

@@ -1,6 +1,19 @@
 # Browser für die Dreamcast
 
-Stand: Machbarkeit geprüft, noch kein lauffähiges Programm.
+Stand: NetSurf läuft in Flycast und zeigt Seiten von der Disc an. Netzwerk,
+Eingabegeräte und echte Hardware sind noch nicht getestet, YouTube fehlt noch.
+
+## Bauen und testen
+
+```sh
+scripts/setup-toolchain.sh
+browser/build.sh                                  # → build/browser/netsurf.elf
+source ~/kallistios/environ.sh
+FLYCAST=scripts/flycast-flatpak.sh PICTURE=bild.png scripts/test-browser.sh file:///cd/res/welcome.html 25
+```
+
+`EXTRA=ordner` legt eigene Seiten auf die Test-Disc, `NET=yes` schaltet den
+emulierten Netzwerkadapter ein.
 
 ## Vorgaben
 
@@ -39,6 +52,27 @@ nicht geprüft. In den Werten stecken rund 2 MB OpenSSL, 1,3 MB für eine Miniat
 im Verlauf und 0,6 MB Bildspeicher. Auf der Dreamcast entfallen sie weitgehend
 (mbedTLS, keine Miniaturen, Bild im VRAM).
 
+### In Flycast (16 MB RAM)
+
+Programm: 3,76 MB. Ohne Netz, also ohne die Bilder und externen Stylesheets der Seite.
+
+| Seite | Heap | Größter Heap | Ladezeit laut NetSurf |
+|---|---:|---:|---:|
+| Willkommensseite mit Bild | 1,5 MB | 1,6 MB | 0,7 s |
+| Wikipedia „Dreamcast“ (275 KB HTML) | 7,5 MB | 8,0 MB | 5,7 s |
+
+Die Zeiten gelten für Flycast mit schnellem Laufwerk (`FastGDRomLoad`). Der
+Heap wird alle fünf Sekunden gemessen, kurze Spitzen dazwischen fehlen.
+
+## Hinweise
+
+- NetSurf braucht mehr als die 64 KB Stack des Hauptthreads und läuft deshalb
+  in einem eigenen Thread mit 256 KB.
+- Ausgaben zweier Threads gleichzeitig führten zum Absturz.
+- TLS: Die Konsole hat keine echte Zufallsquelle. `mbedtls_hardware_poll`
+  mischt Speicherinhalt und Schwankungen der Zugriffszeiten. Für Bankgeschäfte
+  und Ähnliches ist der Browser nicht gedacht.
+
 ## YouTube
 
 - Die Suche antwortet ohne Schlüssel und ohne JavaScript (geprüft, 21 Treffer).
@@ -50,7 +84,9 @@ im Verlauf und 0,6 MB Bildspeicher. Auf der Dreamcast entfallen sie weitgehend
 
 ## Nächste Schritte
 
-- [ ] NetSurf und Bibliotheken für den SH-4 bauen, Seite in Flycast anzeigen
+- [x] NetSurf und Bibliotheken für den SH-4 bauen, Seite in Flycast anzeigen
+- [ ] Netzwerk und HTTPS (Zertifikate) testen
+- [ ] HTML nach dem Einlesen freigeben, Bilder nur bei Bedarf entpacken
 - [ ] H.264 in 144p auf dem SH-4 messen
 - [ ] Oberfläche und Eingabe
 - [ ] YouTube-Suche und Wiedergabe
