@@ -1626,7 +1626,9 @@ void DC_SegmentTest( void ) {
 	segTest = true;
 	player->fl.takedamage = false;
 	player->health = Max( player->health, 1 );	// scripts kill who leaves the way
-	if ( gameLocal.inCinematic ) {
+	static int scenes = 0;
+	if ( gameLocal.inCinematic && scenes < 600 ) {	// some start again and again
+		scenes++;
 		gameLocal.SkipCinematic();
 		return;
 	}
