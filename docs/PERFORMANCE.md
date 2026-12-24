@@ -797,6 +797,35 @@ Zur Kontrolle liefen zwei Wachen von The Dark Mod im alten und im neuen
 Stand 48 Sekunden lang nebeneinander. Ihre Wege wichen um höchstens 6
 Einheiten ab. Auch Alarmstufe und Angriffe traten in beiden Ständen auf.
 
+## Flackernde und schaltbare Lampen
+
+Das Licht der Karte steht als Farbe an den Eckpunkten. Lampen, die flackern,
+geschaltet oder zerstört werden können, haben dort eine eigene Ebene mit
+ihrer Stärke. Die Engine wertet das Material der Lampe aus, bei manchen auch
+die Lautstärke ihres Tons, und addiert das Ergebnis beim Zeichnen
+(`AddLamps` in `dc/sys/dc_world.cpp`, Format in `tools/d3dc/d3dc/world.py`).
+
+Zwei Ebenen pro Kartenstück passen in Bytes, die vorher leer waren. Nur wo
+sich mehr Lampen überlappen, kommt Speicher dazu:
+
+| Karte | Eigene Lampen | Zusätzlich für die ganze Karte |
+|---|---:|---:|
+| `demo_mars_city1` | 48 von 429 | 6 KB |
+| `demo_mars_city2` | 156 von 584 | 14 KB |
+| `demo_mc_underground` | 279 von 595 | 153 KB |
+| TDM `training_mission` | 72 von 313 | 8 KB |
+
+| Stelle | Eckpunkte mit Lampen | Zeit pro Bild |
+|---|---:|---:|
+| `demo_mc_underground`, zwei Zombies | 924 | 0,1–0,4 ms |
+| `demo_mc_underground`, Gang | 3.873 | 1,3 ms |
+| `demo_mars_city2`, große Halle | 4.400–6.500 | 0,9–1,7 ms |
+| TDM `training_mission`, Start | 3.641 | 0,9 ms |
+| TDM `training_mission`, sitzende Gäste | 6.384 | 1,5 ms |
+
+Pro Kartenstück sind es höchstens sechs Lampen, weitere bleiben wie bisher im
+festen Licht. Lampen, die nur um 10 % schwanken, gelten als fest.
+
 ## Licht von Geschossen und Explosionen
 
 Geschosse, Explosionen und das Mündungsfeuer der Gegner beleuchten Wände,

@@ -10,7 +10,7 @@ Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
 
 | Optimierung | Potenzial | Priorität | Stand |
 |---|---|---|---|
-| Offline berechnete Beleuchtung | Hoch | 🔴 | Prototyp: Vertex-Licht in den Testräumen (DCA3). Echte Karten: Vertex-Licht mit Schatten (`convert.py render`). Fehlt: Normal-Maps einbeziehen, animierte Lichter als Ebenen |
+| Offline berechnete Beleuchtung | Hoch | 🔴 | Prototyp: Vertex-Licht in den Testräumen (DCA3). Echte Karten: Vertex-Licht mit Schatten (`convert.py render`). Flackernde und schaltbare Lampen als eigene Ebenen. Fehlt: Normal-Maps einbeziehen |
 | Sichtbarkeitsberechnung mittels PVS | Hoch | 🔴 | Prototyp: Raumsichtbarkeit (DCP3) im Viewer. Echte Karten: Portale zur Laufzeit. Fehlt: vorberechnetes PVS, Nutzung auch für KI und Entity-Updates |
 | LOD für Modelle und Geometrie | Hoch | 🔴 | Prototyp: Geometrie-LOD für rechteckige Flächen und Textur-LOD für Portalräume. Fehlt: LOD für MD5-/LWO-Modelle, Übergänge ohne Springen |
 | Komprimierte Skelettanimationen | Hoch | 🔴 | Prototyp: adaptive, zeitversetzte Posenraten. Fehlt: quantisiertes MD5-Animationsformat. Demo-Karte 1 lädt 18,6 MB Animationen, Ziel unter 2 MB pro Segment |
@@ -333,9 +333,12 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🔴 Vertex-Puffer des PVR: Volle Szenen brauchen rechnerisch bis zu
   1,2 MB, reserviert sind 640 KB pro Bild. Flycast bildet diese Grenze
   nicht nach. Auf echter Hardware könnten dort Teile des Bildes fehlen
-- 🔴 Flackernde und schaltbare Lampen der Karte auch auf Wänden (bisher nur
-  auf Figuren; der Konverter müsste ihr Licht getrennt speichern),
-  Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
+- [x] Flackernde, schaltbare und zerstörbare Lampen der Karte ändern ihr Licht
+  auch auf Wänden und Gegenständen, siehe [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Lampen an beweglichen Dingen: ihr Licht auf der Karte bleibt am
+  Startplatz. In The Dark Mod fehlt es bei Lampen, die erst das Spiel an ein
+  Objekt hängt (`def_attach`)
+- 🔴 Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
 - 🟠 Aufwand auf echter Hardware messen; LOD und Strips für statische
   Modelle (liegen als einzelne Dreiecke vor)
 - 🟠 Nebel

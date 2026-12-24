@@ -57,8 +57,9 @@ Spielstand je Speicherkarte.
 ## Was anders ist als auf dem PC
 
 - Karten laden in Teilen. Ein Wechsel dauert im Emulator 3 bis 11 Sekunden.
-- Licht ist in die Karte eingerechnet. Eine gelöschte Fackel macht den
-  Spieler schwerer sichtbar, die Wände bleiben aber hell.
+- Licht ist in die Karte eingerechnet. Fackeln und Lampen, die sich löschen
+  lassen, sind getrennt gespeichert: Wände und Boden werden mit ihnen dunkel.
+  Das gilt noch nicht für Lampen, die erst das Spiel an ein Objekt hängt.
 - Modelle, Kollisionskörper und Texturen sind vereinfacht, reine Dekoration ist
   Teil der Karte.
 
@@ -87,7 +88,6 @@ bekommen. Die Dateien des Creators erneuert `make -C dc GAME=tdm creator`.
 ## Offen
 
 - Missionen ganz durchspielen, echte Hardware
-- Gelöschte Lichter sollten auch das eingerechnete Licht ändern
 - Himmel fehlt (schwarz), Lichter an beweglichen Dingen beleuchten nichts
 - Einige Klänge fehlen, zum Beispiel Kleiderrascheln und Schritte auf Teppich.
   Den Ton hat noch niemand abgehört
