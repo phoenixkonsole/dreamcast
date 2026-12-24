@@ -195,6 +195,9 @@ public:
 	renderLight_t			parms;					// specification
 
 	bool					lightHasMoved;			// the light has changed its position since it was
+#ifdef ID_DREAMCAST_PORT
+	idVec3					dcRefOrigin;			// where it was when its areas were found
+#endif
 													// first added, so the prelight model is not valid
 
 	float					modelMatrix[16];		// this is just a rearrangement of parms.axis and parms.origin

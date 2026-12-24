@@ -2252,6 +2252,23 @@ void VPCALL idSIMD_Generic::BlendJoints( idJointQuat *joints, const idJointQuat 
 
 	for ( i = 0; i < numJoints; i++ ) {
 		int j = index[i];
+#ifdef ID_DREAMCAST_PORT
+		// nearly the same direction, as between two frames of an animation:
+		// a straight line is as good (below 0.03 degrees) and much faster
+		const idQuat &a = joints[j].q, &b = blendJoints[j].q;
+		if ( a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w > 0.99f ) {
+			idQuat &q = joints[j].q;
+			q.x += lerp * ( b.x - q.x );
+			q.y += lerp * ( b.y - q.y );
+			q.z += lerp * ( b.z - q.z );
+			q.w += lerp * ( b.w - q.w );
+			const float s = idMath::InvSqrt( q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w );
+			q.x *= s;
+			q.y *= s;
+			q.z *= s;
+			q.w *= s;
+		} else
+#endif
 		joints[j].q.Slerp( joints[j].q, blendJoints[j].q, lerp );
 		joints[j].t.Lerp( joints[j].t, blendJoints[j].t, lerp );
 	}

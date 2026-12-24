@@ -791,6 +791,9 @@ protected:
 	float					eyeHorizontalOffset;
 	float					eyeFocusRate;
 	float					headFocusRate;
+#ifdef ID_DREAMCAST_PORT
+	int						dcLookFrame;				// game frame of the last UpdateAnimationControllers
+#endif
 	int						focusAlignTime;
 
 	// special fx

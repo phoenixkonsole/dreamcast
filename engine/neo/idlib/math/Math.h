@@ -265,6 +265,16 @@ ID_INLINE float idMath::InvSqrt16( float x ) {
 }
 
 ID_INLINE float idMath::InvSqrt( float x ) {
+#if defined( ID_DREAMCAST_PORT ) && ( defined( __SH4_SINGLE_ONLY__ ) || defined( __SH4_SINGLE__ ) )
+	// the SH4 has an instruction for it, the table costs more
+	float r;
+	if ( !( x > 0.0f ) ) {
+		return 1e19f;
+	}
+	r = x;
+	__asm__( "fsqrt %0" : "+f"( r ) );
+	return 1.0f / r;
+#else
 
 	dword a = ((union _flint*)(&x))->i;
 	union _flint seed;
@@ -277,6 +287,7 @@ ID_INLINE float idMath::InvSqrt( float x ) {
 	r = r * ( 1.5f - r * r * y );
 	r = r * ( 1.5f - r * r * y );
 	return (float) r;
+#endif
 }
 
 ID_INLINE double idMath::InvSqrt64( float x ) {
@@ -299,6 +310,13 @@ ID_INLINE float idMath::Sqrt16( float x ) {
 }
 
 ID_INLINE float idMath::Sqrt( float x ) {
+#if defined( ID_DREAMCAST_PORT ) && ( defined( __SH4_SINGLE_ONLY__ ) || defined( __SH4_SINGLE__ ) )
+	if ( !( x > 0.0f ) ) {
+		return 0.0f;
+	}
+	__asm__( "fsqrt %0" : "+f"( x ) );
+	return x;
+#endif
 	return x * InvSqrt( x );
 }
 

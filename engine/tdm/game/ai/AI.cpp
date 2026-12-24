@@ -476,6 +476,7 @@ idAI::idAI()
 	fleeingEvent = false; // grayman #3317
 
 	memset( &worldMuzzleFlash, 0, sizeof ( worldMuzzleFlash ) );
+	worldMuzzleFlash.lightId = DC_LIGHTID_MOVING;
 	worldMuzzleFlashHandle = -1;
 
 	enemy				= NULL;
@@ -522,6 +523,9 @@ idAI::idAI()
 	eyeHorizontalOffset = 0.0f;
 	eyeFocusRate		= 0.0f;
 	headFocusRate		= 0.0f;
+#ifdef ID_DREAMCAST_PORT
+	dcLookFrame			= 0;
+#endif
 	focusAlignTime		= 0;
 	m_tactileEntity		= NULL;  // grayman #2345
 	m_canResolveBlock	= true;	 // grayman #2345
@@ -2138,6 +2142,7 @@ void idAI::InitMuzzleFlash( void ) {
 	flashTime = SEC2MS( spawnArgs.GetFloat( "flashTime", "0.25" ) );
 
 	memset( &worldMuzzleFlash, 0, sizeof ( worldMuzzleFlash ) );
+	worldMuzzleFlash.lightId = DC_LIGHTID_MOVING;
 
 	worldMuzzleFlash.pointLight = true;
 	worldMuzzleFlash.shader = declManager->FindMaterial( shader, false );
@@ -2529,7 +2534,14 @@ idAI::ThinkingIsAllowed
 bool idAI::ThinkingIsAllowed()
 {
 	int frameNum = gameLocal.framenum;
+#ifdef ID_DREAMCAST_PORT
+	// A step without a picture (see dc_stepsLeft) can do without it: the next
+	// one catches up, as with interleaved thinking. At most three in a row.
+	const bool dcSkip = dc_stepsLeft > 0 && gameLocal.time - m_lastThinkTime < 60 && m_earlyThinkCounter <= 0;
+	if (frameNum < m_nextThinkFrame || dcSkip)
+#else
 	if (frameNum < m_nextThinkFrame)
+#endif
 	{
 		// Ragdolls think every frame to avoid physics weirdness.
 		if ( ( health <= 0 ) || IsKnockedOut() ) // grayman #2840 - you're also a ragdoll if you're KO'ed
@@ -2546,6 +2558,13 @@ bool idAI::ThinkingIsAllowed()
 		{
 			return true;
 		}
+
+#ifdef ID_DREAMCAST_PORT
+		if (dcSkip)
+		{
+			return false;
+		}
+#endif
 
 		// skips PVS check, AI will also do interleaved thinking when in player view.
 		bool skipPVScheck = cv_ai_opt_interleavethinkskippvscheck.GetBool();
@@ -2637,6 +2656,12 @@ void idAI::SetNextThinkFrame()
 			m_earlyThinkCounter--; // grayman #2654
 		}
 	}
+#ifdef ID_DREAMCAST_PORT
+	else if (m_earlyThinkCounter > 0)
+	{
+		m_earlyThinkCounter--;	// for ThinkingIsAllowed
+	}
+#endif
 
 	m_nextThinkFrame = frameNum + thinkDelta;
 }
@@ -8629,6 +8654,18 @@ bool idAI::UpdateAnimationControllers( void ) {
 	{
 		return idActor::UpdateAnimationControllers();
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft > 0 && !af.IsActive() ) {
+		return true;		// the last step before the picture does it, for all of them
+	}
+	float eyeFocusRate = this->eyeFocusRate, headFocusRate = this->headFocusRate;
+	for ( i = Min( gameLocal.framenum - dcLookFrame, 6 ); i > 1; i-- ) {
+		eyeFocusRate += ( 1.0f - eyeFocusRate ) * this->eyeFocusRate;
+		headFocusRate += ( 1.0f - headFocusRate ) * this->headFocusRate;
+	}
+	dcLookFrame = gameLocal.framenum;
+#endif
 
 	if ( orientationJoint == INVALID_JOINT ) {
 		orientationJointAxis = viewAxis;

@@ -739,7 +739,8 @@ der Welt. Die Werte gelten für den Emulator, nicht für echte Hardware.
 | `demo_mars_city2`, Taschenlampe in großer Halle | 13,8 ms | 18,7 ms | rund 360 Dreiecke, 4,9 ms |
 
 Die Tabelle wurde ohne HUD gemessen. Wie im Spiel, also mit HUD, ergeben
-sich diese Bildraten:
+sich diese Bildraten (Stand vor den Änderungen an der Spiellogik, siehe
+unten):
 
 | Stelle, mit HUD | Ohne Schatten und Lampe | Mit Schatten und Lampe |
 |---|---:|---:|
@@ -761,3 +762,50 @@ HUD nicht hinein, wird es wie früher in jedem Bild berechnet.
 Vorher fielen die Kosten einer Berechnung in jedem Bild an. Die Halle lief
 damit mit 21–25 statt 26–27 FPS, der Raum mit den Zombies mit 19–21 statt
 22 FPS (jeweils mit Schatten und Taschenlampe).
+
+## Spiellogik
+
+Das Spiel rechnet in festen Schritten von 1/60 Sekunde. Dauert ein Bild
+länger, folgen mehrere Schritte pro Bild, und jede Millisekunde pro Schritt
+zählt doppelt oder mehrfach. Folgendes macht die Schritte billiger:
+
+- Posen, Fußplatzierung und Blickrichtung der Gegner entstehen nur im
+  letzten Schritt vor dem Bild (`dc_stepsLeft`). Die Glättung gleicht die
+  ausgelassenen Schritte aus. Bewegung, KI-Skripte, Treffer und
+  Animationsereignisse von Doom 3 laufen weiter in jedem Schritt.
+- In The Dark Mod dürfen Figuren in Schritten ohne Bild aussetzen, höchstens
+  drei hintereinander. Der nächste Schritt holt die Zeit nach. Das Spiel
+  kennt dieses Verfahren schon für entfernte Figuren.
+- Flammen, die sich nur leicht bewegen, berechnen ihr Lichtvolumen nicht mehr
+  neu. Der Zeichner braucht davon nur den Ort des Lichts.
+- Die lange Kollisionsabfrage nach unten, die vor dem Sturz aus der Karte
+  schützt, läuft nur noch, wenn der Spieler keinen Boden berührt.
+- Wurzeln rechnet der SH4 mit `fsqrt`. Posen und Kollisionen werden mit `-O2`
+  statt `-Os` übersetzt, das kostet 12 KB.
+
+Zeit für ein ganzes Bild, mit HUD und Schatten:
+
+| Stelle | Vorher | Jetzt | Bildrate jetzt |
+|---|---:|---:|---:|
+| `demo_mc_underground`, zwei Zombies | 37,6 ms | 30,0 ms | 33 FPS |
+| dasselbe mit Taschenlampe | 44,8 ms | 32,8 ms | 30 FPS |
+| `demo_mars_city2`, große Halle, Taschenlampe | 36–38 ms | 34–36 ms | 28–29 FPS |
+| TDM `training_mission`, Start | 88 ms | 42 ms | 24 FPS |
+| TDM `training_mission`, sitzende Gäste | 235 ms | 94 ms | 11 FPS |
+
+Zur Kontrolle liefen zwei Wachen von The Dark Mod im alten und im neuen
+Stand 48 Sekunden lang nebeneinander. Ihre Wege wichen um höchstens 6
+Einheiten ab. Auch Alarmstufe und Angriffe traten in beiden Ständen auf.
+
+## Licht von Geschossen und Explosionen
+
+Geschosse, Explosionen und das Mündungsfeuer der Gegner beleuchten Wände,
+Boden und Gegenstände im selben Durchgang wie die Taschenlampe
+(`FindBeams` in `dc/sys/dc_world.cpp`), höchstens vier Lichter gleichzeitig.
+Die Lichter des Spielers haben Vorrang. Ein Feuerball kostet 2 bis 4 ms pro
+Bild, eine große Explosion mit Taschenlampe kurzzeitig bis 9 ms. Bei 1.000
+Dreiecken ist Schluss, dann bleiben die entferntesten Flächen dunkel.
+
+Die Demo enthält keine Gegner mit Feuerbällen. Getestet wurde mit
+`testProjectile projectile_impfireball`, einem Befehl der Messversion
+(`-DDC_FRAMESTATS`), der das Geschoss über den normalen Spielcode abfeuert.

@@ -2483,6 +2483,12 @@ bool idActor::UpdateAnimationControllers( void ) {
 		animator.ClearAFPose();
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft > 0 && IsType( idAI::Type ) ) {
+		return walkIK.IsInitialized();
+	}
+#endif
+
 	if ( walkIK.IsInitialized() ) {
 		walkIK.Evaluate();
 		return true;
