@@ -771,6 +771,28 @@ Jedes Ding wirft nur den Schatten seines stärksten Lichts. Liegt es im
 Dunkeln oder ist dieses Licht verdeckt, wirft es keinen. Das gilt in der
 Demo für viele Türen; ihr Schatten fällt deshalb selten auf.
 
+### Relief im Licht der Taschenlampe
+
+Der PVR kann Normal-Maps selbst beleuchten. Jedes beleuchtete Dreieck in
+der Nähe geht dafür zweimal an ihn: erst die Normal-Map, deren Helligkeit
+im Alpha-Kanal des Bildes landet, dann das Licht, multipliziert damit.
+Gleichzeitig wurde das Licht selbst billiger: Abgewandte Dreiecke werden
+nicht mehr beleuchtet und zerteilt, und Kartenteile neben dem Lichtkegel
+fallen vorher weg. Beides hebt sich ungefähr auf:
+
+| Stelle, CPU-Zeit für das Licht | Vorher, ohne Relief | Jetzt, mit Relief |
+|---|---:|---:|
+| `demo_mc_underground`, Regal und zwei Zombies | 2,7 ms | 2,8 ms |
+| `demo_mc_underground`, Gang mit Tür | 8,8 ms | 9,3 ms |
+| `demo_mars_city2`, große Halle | 8,7 ms | 7,8 ms |
+
+Die Normal-Maps sind höchstens 128 × 128 Texel groß und ungefiltert, denn
+filtern kann der PVR sie nicht. Sie kosten auf der Disc 4 MB (Demo) oder
+8 MB (`training_mission`) und je bis zu 7 KB Videospeicher, aber nur,
+solange das Licht auf sie fällt. Die Messung stammt aus Flycast; die Zeit,
+die der Grafikchip einer echten Konsole für den zweiten Durchgang braucht,
+ist darin nicht enthalten.
+
 ## HUD
 
 Das HUD wird höchstens alle 100 ms neu berechnet (`HudHook` in

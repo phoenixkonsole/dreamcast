@@ -329,8 +329,20 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - [x] Schatten von Türen, Kisten, Regalen und anderen Gegenständen
   (`MeasureThing`, `AddThing`), höchstens sechs gleichzeitig. Messung in
   [PERFORMANCE.md](PERFORMANCE.md)
-- 🟠 Schatten im Licht der Taschenlampe; Normal-Maps im Licht der
-  Taschenlampe
+- 🟡 Relief der Oberflächen (Normal-Maps) im Licht der Taschenlampe, sonst
+  im Licht des stärksten Geschosses (`FlushRelief`, `r_dcBump`). Messung in
+  [PERFORMANCE.md](PERFORMANCE.md). Offen ist die Bestätigung auf einer
+  echten Konsole.
+- 🟠 Relief auf Figuren und Gittern
+- 🟠 Schatten im Licht der Taschenlampe: versucht und nicht übernommen. Die
+  Schattenkörper der Figuren und Kisten gingen, vom Licht weg verlängert, in
+  `PVR_LIST_TR_MOD`, die Dreiecke von `DrawLit` waren dafür markiert. In
+  Flycast hat die Liste nichts abgedunkelt, auch nicht mit dem Renderer „Per
+  Pixel“ und einem Körper über dem halben Bild; in `PVR_LIST_OP_MOD` waren
+  dieselben Körper richtig. Ob die Konsole es kann, ist also offen. Kosten:
+  0,7 ms CPU-Zeit und 45 KB Vertex-Speicher (Regal und zwei Zombies). Die
+  Lampe sitzt 19 Einheiten unter dem Auge, die Schatten lägen deshalb
+  größtenteils hinter den Figuren
 - [x] HUD: höchstens zehnmal pro Sekunde neu berechnet, dazwischen aus dem
   Speicher gezeichnet
 - 🟡 Vertex-Puffer des PVR: Volle Szenen brauchten bis zu 1,6 MB bei 640 KB
