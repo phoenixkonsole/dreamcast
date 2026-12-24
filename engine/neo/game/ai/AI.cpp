@@ -341,6 +341,7 @@ idAI::idAI() {
 
 	wakeOnFlashlight	= false;
 	memset( &worldMuzzleFlash, 0, sizeof ( worldMuzzleFlash ) );
+	worldMuzzleFlash.lightId = DC_LIGHTID_MOVING;
 	worldMuzzleFlashHandle = -1;
 
 	enemy				= NULL;
@@ -386,6 +387,9 @@ idAI::idAI() {
 	eyeHorizontalOffset = 0.0f;
 	eyeFocusRate		= 0.0f;
 	headFocusRate		= 0.0f;
+#ifdef ID_DREAMCAST_PORT
+	dcLookFrame			= 0;
+#endif
 	focusAlignTime		= 0;
 }
 
@@ -952,6 +956,7 @@ void idAI::InitMuzzleFlash( void ) {
 	flashTime = SEC2MS( spawnArgs.GetFloat( "flashTime", "0.25" ) );
 
 	memset( &worldMuzzleFlash, 0, sizeof ( worldMuzzleFlash ) );
+	worldMuzzleFlash.lightId = DC_LIGHTID_MOVING;
 
 	worldMuzzleFlash.pointLight = true;
 	worldMuzzleFlash.shader = declManager->FindMaterial( shader, false );
@@ -4741,6 +4746,18 @@ bool idAI::UpdateAnimationControllers( void ) {
 	if ( AI_DEAD ) {
 		return idActor::UpdateAnimationControllers();
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft > 0 && !af.IsActive() ) {
+		return true;		// the last step before the picture does it, for all of them
+	}
+	float eyeFocusRate = this->eyeFocusRate, headFocusRate = this->headFocusRate;
+	for ( i = Min( gameLocal.framenum - dcLookFrame, 6 ); i > 1; i-- ) {
+		eyeFocusRate += ( 1.0f - eyeFocusRate ) * this->eyeFocusRate;
+		headFocusRate += ( 1.0f - headFocusRate ) * this->headFocusRate;
+	}
+	dcLookFrame = gameLocal.framenum;
+#endif
 
 	if ( orientationJoint == INVALID_JOINT ) {
 		orientationJointAxis = viewAxis;

@@ -34,6 +34,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "Projectile.h"
 #include "WorldSpawn.h"
 
+#ifdef ID_DREAMCAST_PORT
+#include "ai/AI.h"
+#endif
 #include "Actor.h"
 
 
@@ -1680,6 +1683,12 @@ bool idActor::UpdateAnimationControllers( void ) {
 	} else {
 		animator.ClearAFPose();
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft > 0 && IsType( idAI::Type ) ) {
+		return walkIK.IsInitialized();
+	}
+#endif
 
 	if ( walkIK.IsInitialized() ) {
 		walkIK.Evaluate();

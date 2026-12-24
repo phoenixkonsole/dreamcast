@@ -163,6 +163,10 @@ typedef struct renderEntity_s {
 } renderEntity_t;
 
 
+// lightId of what the converter does not know: projectiles, explosions, flashes.
+// These light the map too, see FindBeams in dc/sys/dc_world.cpp
+const int DC_LIGHTID_MOVING = 10000;
+
 typedef struct renderLight_s {
 	idMat3					axis;				// rotation vectors, must be unit length
 	idVec3					origin;

@@ -111,6 +111,9 @@ AREA_OPT ?= $(if $(filter -Os,$(OPT)),-O3)
 $(BUILD)/dc/sys/dc_area.o $(BUILD)/dc/tests/crowdprobe.o: Makefile
 $(BUILD)/dc/sys/dc_area.o $(BUILD)/dc/tests/crowdprobe.o: D3_FLAGS += $(AREA_OPT)
 $(BUILD)/dc/sys/dc_world.o: D3_FLAGS += $(AREA_OPT)
+# the same for poses and collisions of the monsters
+HOT := idlib/math/Simd_Generic idlib/math/Quat game/anim/Anim cm/CollisionModel_translate cm/CollisionModel_trace
+$(HOT:%=$(BUILD)/%.o): D3_FLAGS += $(if $(filter -Os,$(OPT)),-O2)
 
 $(BUILD)/dc/%.o: %.cpp
 	@mkdir -p $(dir $@)

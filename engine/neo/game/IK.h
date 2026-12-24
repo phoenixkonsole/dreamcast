@@ -136,6 +136,9 @@ private:
 	float					pivotYaw;
 	idVec3					pivotPos;
 	bool					oldHeightsValid;
+#ifdef ID_DREAMCAST_PORT
+	int						dcFrame;					// game frame of the last Evaluate
+#endif
 	float					oldWaistHeight;
 	float					oldAnkleHeights[MAX_LEGS];
 	idVec3					waistOffset;

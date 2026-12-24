@@ -819,6 +819,32 @@ void Cmd_Spawn_f( const idCmdArgs &args ) {
 	gameLocal.SpawnEntityDef( dict );
 }
 
+#ifdef DC_FRAMESTATS
+/*
+==================
+Cmd_TestProjectile_f
+
+A projectile from the player, as shot by a monster: testProjectile NAME [LEFT]
+==================
+*/
+void Cmd_TestProjectile_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	const idDict *def = gameLocal.FindEntityDefDict( args.Argv( 1 ), false );
+	idEntity *ent = NULL;
+	if ( !player || !def ) {
+		gameLocal.Printf( "no player or no %s\n", args.Argv( 1 ) );
+		return;
+	}
+	gameLocal.SpawnEntityDef( *def, &ent, false );
+	if ( ent && ent->IsType( idProjectile::Type ) ) {
+		const idVec3 dir = player->viewAngles.ToForward();
+		const idVec3 start = player->GetEyePosition() + dir * 24.0f + player->viewAngles.ToMat3()[1] * atoi( args.Argv( 2 ) );
+		static_cast<idProjectile *>( ent )->Create( player, start, dir );
+		static_cast<idProjectile *>( ent )->Launch( start, dir, vec3_origin );
+	}
+}
+#endif
+
 /*
 ==================
 Cmd_Damage_f
@@ -2329,6 +2355,9 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "setviewpos",			Cmd_SetViewpos_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"sets the current view position" );
 	cmdSystem->AddCommand( "teleport",				Cmd_Teleport_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"teleports the player to an entity location", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "trigger",				Cmd_Trigger_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"triggers an entity", idGameLocal::ArgCompletion_EntityName );
+#ifdef DC_FRAMESTATS
+	cmdSystem->AddCommand( "testProjectile",		Cmd_TestProjectile_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"shoots a projectile" );
+#endif
 	cmdSystem->AddCommand( "spawn",					Cmd_Spawn_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"spawns a game entity", idCmdSystem::ArgCompletion_Decl<DECL_ENTITYDEF> );
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "remove",				Cmd_Remove_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes an entity", idGameLocal::ArgCompletion_EntityName );

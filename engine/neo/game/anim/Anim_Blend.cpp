@@ -3080,6 +3080,9 @@ idAnimator::idAnimator() {
 	numJoints				= 0;
 	joints					= NULL;
 	lastTransformTime		= -1;
+#ifdef ID_DREAMCAST_PORT
+	dcPoseTime				= -1;
+#endif
 	stoppedAnimatingUpdate	= false;
 	removeOriginOffset		= false;
 	forceUpdate				= false;
@@ -3228,6 +3231,9 @@ void idAnimator::Restore( idRestoreGame *savefile ) {
 	}
 
 	savefile->ReadInt( lastTransformTime );
+#ifdef ID_DREAMCAST_PORT
+	dcPoseTime = -1;
+#endif
 	savefile->ReadBool( stoppedAnimatingUpdate );
 	savefile->ReadBool( forceUpdate );
 	savefile->ReadBounds( frameBounds );
@@ -3298,6 +3304,9 @@ void idAnimator::FreeData( void ) {
 	numJoints = 0;
 
 	modelDef = NULL;
+#ifdef ID_DREAMCAST_PORT
+	dcPoseTime = -1;
+#endif
 
 	ForceUpdate();
 }
@@ -4271,6 +4280,15 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 			return false;
 		}
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	// a step without a picture: the pose of a monster may be a moment old
+	if ( dc_stepsLeft > 0 && !force && dcPoseTime != -1 && currentTime >= dcPoseTime && currentTime - dcPoseTime < 120 &&
+			entity && ( entity->IsType( idAI::Type ) || entity->IsType( idAFAttachment::Type ) ) ) {
+		return false;
+	}
+	dcPoseTime = currentTime;
+#endif
 
 	lastTransformTime = currentTime;
 	stoppedAnimatingUpdate = false;
