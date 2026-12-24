@@ -1,0 +1,169 @@
+--- a/netsurf/frontends/framebuffer/gui.c
++++ b/netsurf/frontends/framebuffer/gui.c
+@@ -55,6 +55,9 @@
+ #include "framebuffer/fetch.h"
+ #include "framebuffer/bitmap.h"
+ #include "framebuffer/local_history.h"
++#ifdef __DREAMCAST__
++#include "dc_ui.h"
++#endif
+ 
+ 
+ #define NSFB_TOOLBAR_DEFAULT_LAYOUT "blfsrutc"
+@@ -181,6 +184,9 @@
+ 	fbtk_request_redraw(gw->browser);
+ 
+ 	fbtk_set_scroll_position(gw->vscroll, bwidget->scrolly + bwidget->pany);
++#ifdef __DREAMCAST__
++	dc_ui_extent(bwidget->scrolly + bwidget->pany, content_height);
++#endif
+ }
+ 
+ /* queue a window scroll */
+@@ -1046,6 +1052,10 @@
+ {
+ 	struct browser_window *bw = gw->bw;
+ 
++#ifdef __DREAMCAST__
++	dc_ui_history(browser_window_back_available(bw),
++			browser_window_forward_available(bw));
++#endif
+ 	fbtk_set_bitmap(gw->back,
+ 			(browser_window_back_available(bw)) ?
+ 			&left_arrow : &left_arrow_g);
+@@ -1651,6 +1661,14 @@
+ 
+ 	gw->window = fbtk_create_window(fbtk, 0, 0, 0, 0, 0);
+ 
++#ifdef __DREAMCAST__
++	/* The page has the whole screen, see ui_dc.c for the rest. All other
++	 * widgets stay NULL, the toolkit ignores calls with them. */
++	create_browser_widget(gw, 0, 0);
++	fbtk_set_focus(gw->browser);
++	return;
++#endif
++
+ 	statusbar_width = nsoption_int(toolbar_status_size) *
+ 		fbtk_get_width(gw->window) / 10000;
+ 
+@@ -1944,6 +1962,12 @@
+ 	int w, h;
+ 	browser_window_get_extents(gw->bw, true, &w, &h);
+ 
++#ifdef __DREAMCAST__
++	{
++		struct browser_widget_s *bwidget = fbtk_get_userpw(gw->browser);
++		dc_ui_extent(bwidget->scrolly + bwidget->pany, h);
++	}
++#endif
+ 	fbtk_set_scroll_parameters(gw->hscroll, 0, w,
+ 			fbtk_get_width(gw->browser), 100);
+ 
+@@ -1954,12 +1978,18 @@
+ static void
+ gui_window_set_status(struct gui_window *g, const char *text)
+ {
++#ifdef __DREAMCAST__
++	dc_ui_status(text);
++#endif
+ 	fbtk_set_text(g->status, text);
+ }
+ 
+ static void
+ gui_window_set_pointer(struct gui_window *g, gui_pointer_shape shape)
+ {
++#ifdef __DREAMCAST__
++	dc_ui_link(shape == GUI_POINTER_POINT);
++#endif
+ 	switch (shape) {
+ 	case GUI_POINTER_POINT:
+ 		framebuffer_set_cursor(&hand_image);
+@@ -1990,6 +2020,10 @@
+ static nserror
+ gui_window_set_url(struct gui_window *g, nsurl *url)
+ {
++#ifdef __DREAMCAST__
++	dc_ui_url(nsurl_access(url));
++	dc_ui_caret(false, 0);
++#endif
+ 	fbtk_set_text(g->url, nsurl_access(url));
+ 	return NSERROR_OK;
+ }
+@@ -2054,6 +2088,10 @@
+ static void
+ gui_window_start_throbber(struct gui_window *g)
+ {
++#ifdef __DREAMCAST__
++	dc_ui_loading(true);
++	return;
++#endif
+ 	g->throbber_index = 0;
+ 	framebuffer_schedule(100, throbber_advance, g);
+ }
+@@ -2061,6 +2099,9 @@
+ static void
+ gui_window_stop_throbber(struct gui_window *gw)
+ {
++#ifdef __DREAMCAST__
++	dc_ui_loading(false);
++#endif
+ 	gw->throbber_index = -1;
+ 	fbtk_set_bitmap(gw->throbber, &throbber0);
+ 
+@@ -2094,6 +2135,9 @@
+ 	/* set new pos */
+ 	fbtk_set_caret(g->browser, true, x, y, height,
+ 			gui_window_remove_caret_cb);
++#ifdef __DREAMCAST__
++	dc_ui_caret(true, y + height);
++#endif
+ 
+ 	/* redraw new caret pos */
+ 	fb_queue_redraw(g->browser,
+@@ -2112,6 +2156,9 @@
+ 		/* browser window owns the caret, so can remove it */
+ 		fbtk_set_caret(g->browser, false, 0, 0, 0, NULL);
+ 	}
++#ifdef __DREAMCAST__
++	dc_ui_caret(false, 0);
++#endif
+ }
+ 
+ /**
+@@ -2147,6 +2194,26 @@
+ 	return NSERROR_OK;
+ }
+ 
++#ifdef __DREAMCAST__
++static void gui_window_set_title(struct gui_window *gw, const char *title)
++{
++	dc_ui_title(title);
++}
++
++struct browser_window *dc_gui_window(void)
++{
++	return window_list != NULL ? window_list->bw : NULL;
++}
++
++void dc_gui_scroll(int x, int y)
++{
++	if (x != 0)
++		widget_scroll_x(window_list, x, false);
++	if (y != 0)
++		widget_scroll_y(window_list, y, false);
++}
++#endif
++
+ static struct gui_window_table framebuffer_window_table = {
+ 	.create = gui_window_create,
+ 	.destroy = gui_window_destroy,
+@@ -2156,6 +2223,9 @@
+ 	.get_dimensions = gui_window_get_dimensions,
+ 	.event = gui_window_event,
+ 
++#ifdef __DREAMCAST__
++	.set_title = gui_window_set_title,
++#endif
+ 	.set_url = gui_window_set_url,
+ 	.set_status = gui_window_set_status,
+ 	.set_pointer = gui_window_set_pointer,

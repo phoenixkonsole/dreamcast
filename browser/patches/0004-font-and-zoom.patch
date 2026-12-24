@@ -1,0 +1,156 @@
+Smoothed letters and the zoom, see browser/dc/font_dc.c.
+
+--- a/libcss/src/select/unit.c
++++ b/libcss/src/select/unit.c
+@@ -348,6 +348,11 @@
+ 			unit,
+ 			ctx->pw);
+ 
++#ifdef __DREAMCAST__
++	/* zoom: 90 dpi are 100 %, a pixel of the page is one of the screen */
++	if (unit == CSS_UNIT_PX && ctx->device_dpi != F_90)
++		return TRUNCATEFIX(FDIV(FMUL(length, ctx->device_dpi), F_90) + F_0_5);
++#endif
+ 	px_per_unit = css_unit_css2device_px(px_per_unit, ctx->device_dpi);
+ 
+ 	/* Ensure we round px_per_unit to the nearest whole number of pixels:
+--- a/netsurf/content/handlers/html/html.c
++++ b/netsurf/content/handlers/html/html.c
+@@ -1050,6 +1050,25 @@
+  * Reformat a CONTENT_HTML to a new width.
+  */
+ 
++#ifdef __DREAMCAST__
++/* the zoom changed: measure everything again */
++static void html_forget_widths(struct box *box)
++{
++	for (; box != NULL; box = box->next) {
++		box->max_width = UNKNOWN_MAX_WIDTH;
++		box->flags &= ~MEASURED;
++		box->col = NULL;
++		if (box->text != NULL)
++			box->width = UNKNOWN_WIDTH;
++		if (box->space != 0)
++			box->space = UNKNOWN_WIDTH;
++		if (box->list_marker != NULL)
++			html_forget_widths(box->list_marker);
++		html_forget_widths(box->children);
++	}
++}
++#endif
++
+ static void html_reformat(struct content *c, int width, int height)
+ {
+ 	html_content *htmlc = (html_content *) c;
+@@ -1062,6 +1081,12 @@
+ 
+ 	htmlc->reflowing = true;
+ 
++#ifdef __DREAMCAST__
++	if (htmlc->unit_len_ctx.device_dpi != nscss_screen_dpi) {
++		htmlc->unit_len_ctx.device_dpi = nscss_screen_dpi;
++		html_forget_widths(htmlc->layout);
++	}
++#endif
+ 	htmlc->unit_len_ctx.viewport_width = css_unit_device2css_px(
+ 			INTTOFIX(width), htmlc->unit_len_ctx.device_dpi);
+ 	htmlc->unit_len_ctx.viewport_height = css_unit_device2css_px(
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -70,6 +70,18 @@
+ #include "html/layout_internal.h"
+ #include "html/table.h"
+ 
++#ifdef __DREAMCAST__
++/* zoom: pictures without a size grow with the text, see dc_zoom_use() */
++static int zoomed(struct hlcache_handle *h, int size)
++{
++	const int dpi = FIXTOINT(nscss_screen_dpi);
++
++	return dpi == 90 || content_get_type(h) != CONTENT_IMAGE ? size : size * dpi / 90;
++}
++#define content_get_width(h) zoomed(h, content_get_width(h))
++#define content_get_height(h) zoomed(h, content_get_height(h))
++#endif
++
+ /** Array of per-side access functions for computed style margins. */
+ const css_len_func margin_funcs[4] = {
+ 	[TOP]    = css_computed_margin_top,
+--- a/netsurf/frontends/framebuffer/font_internal.c
++++ b/netsurf/frontends/framebuffer/font_internal.c
+@@ -30,6 +30,9 @@
+ 
+ #include "framebuffer/gui.h"
+ #include "framebuffer/font.h"
++#ifdef __DREAMCAST__
++#include "font_dc.h"
++#endif
+ 
+ #include <font-ns-sans.h>
+ 
+@@ -186,6 +189,9 @@
+ 
+ bool fb_font_init(void)
+ {
++#ifdef __DREAMCAST__
++	dc_font_init();
++#endif
+ 	return true;
+ }
+ 
+@@ -357,6 +363,10 @@
+ {
+         size_t nxtchr = 0;
+ 
++#ifdef __DREAMCAST__
++	if (dc_font_width(fstyle, string, length, width))
++		return NSERROR_OK;
++#endif
+ 	*width = 0;
+         while (nxtchr < length) {
+ 		uint32_t ucs4;
+@@ -386,6 +396,10 @@
+         size_t nxtchr = 0;
+ 	int x_pos = 0;
+ 
++#ifdef __DREAMCAST__
++	if (dc_font_position(fstyle, string, length, x, char_offset, actual_x))
++		return NSERROR_OK;
++#endif
+         while (nxtchr < length) {
+ 		uint32_t ucs4;
+                 if (abs(x_pos - x) <= (width / 2))
+@@ -441,6 +455,10 @@
+         int last_space_x = 0;
+         int last_space_idx = 0;
+ 
++#ifdef __DREAMCAST__
++	if (dc_font_split(fstyle, string, length, x, char_offset, actual_x))
++		return NSERROR_OK;
++#endif
+         *actual_x = 0;
+         while (nxtchr < length) {
+ 		uint32_t ucs4;
+--- a/netsurf/frontends/framebuffer/framebuffer.c
++++ b/netsurf/frontends/framebuffer/framebuffer.c
+@@ -39,6 +39,9 @@
+ #include "framebuffer/fbtk.h"
+ #include "framebuffer/framebuffer.h"
+ #include "framebuffer/font.h"
++#ifdef __DREAMCAST__
++#include "font_dc.h"
++#endif
+ #include "framebuffer/bitmap.h"
+ 
+ /* netsurf framebuffer library handle */
+@@ -492,6 +495,10 @@
+     int w = FB_FONT_WIDTH * size;
+     int h = FB_FONT_HEIGHT * size;
+ 
++#ifdef __DREAMCAST__
++    if (dc_font_plot(nsfb, fstyle, x, y, text, length))
++	return NSERROR_OK;
++#endif
+     y -= ((h * 3) / 4);
+     /* the coord is the bottom-left of the pixels offset by 1 to make
+      * it work since fb coords are the top-left of pixels */

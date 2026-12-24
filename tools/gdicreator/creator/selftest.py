@@ -14,7 +14,7 @@ def _texture(path):
 
 
 def run():
-    from . import build, image
+    from . import browser, build, image
     from d3dc import sounds, wasmtool
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
     os.environ["ADPCM_WASM"] = os.path.join(build.RESOURCES, "adpcm.wasm")
@@ -33,6 +33,7 @@ def run():
             assert code == 1 and "default.cfg" in log, (part, code, log[-500:])
         boot, ip = build._boot(True)
         boot, ip = build._boot(False)
+        assert len(browser.build(os.path.join(tmp, "browser"))) == 2
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
     print("selftest ok")
