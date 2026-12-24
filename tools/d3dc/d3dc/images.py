@@ -75,6 +75,9 @@ def decode_dds(data: bytes) -> np.ndarray:
     pf_flags, fourcc, bitcount = struct.unpack_from("<I4sI", data, 80)
     off = 128
     if pf_flags & 0x4:  # FOURCC
+        if fourcc == b"DX10":                   # BC7 and the like, from newer missions
+            img = Image.open(io.BytesIO(data)).convert("RGBA")
+            return np.asarray(img).astype(np.float32)
         bw, bh = max(1, (w + 3) // 4), max(1, (h + 3) // 4)
         n = bw * bh
         if fourcc == b"DXT1":
