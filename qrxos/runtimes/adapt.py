@@ -55,7 +55,28 @@ tree('core', {
                     ("    uint32_t yield_left;                /* without a door: instructions until yield_hook runs again */\n", ''),
                     ("    int hostrun;                        /* QRX OS One 64: x86 code runs on the host (board service 17), nothing else */\n", ''),
                     ('    uint64_t (*tsc_hook)(x86cpu *c);\n', '    uint64_t (*tsc_hook)(x86cpu *c);\n' + tables + '    x86page *dir[1024];\n')],
+    'qrx86core.c': [
+        ('static int run_loop(x86cpu *c, uint32_t stop_eip, int single)', '#include "fast86.h"\nstatic int run_loop(x86cpu *c, uint32_t stop_eip, int single)'),
+        # little-endian words at even addresses in one access; the SH-4 faults on odd ones
+        ('X86_INLINE uint32_t ld32(const uint8_t *q) { uint32_t v; memcpy(&v, q, 4); return v; }', 'X86_INLINE uint32_t ld32(const uint8_t *q) { uint32_t v; if (!((uintptr_t)q & 3)) return *(const uint32_t *)q; memcpy(&v, q, 4); return v; }'),
+        ('X86_INLINE void st32(uint8_t *q, uint32_t v) { memcpy(q, &v, 4); }', 'X86_INLINE void st32(uint8_t *q, uint32_t v) { if (!((uintptr_t)q & 3)) *(uint32_t *)q = v; else memcpy(q, &v, 4); }'),
+        ('''            c->left--;                        /* counts the instruction: before exec_one, never wraps */
+''', '''#ifndef QRX_NO_FAST86
+            {
+                uint32_t n = c->left, k;
+                if (c->yield_hook && c->yield_left < n) n = c->yield_left;
+                if ((k = fast86(c, stop_eip, n))) {
+                    c->left -= k;
+                    if (c->yield_hook) c->yield_left -= k;
+                    if (c->eip == stop_eip) break;
+                    if (k == n) continue;
+                }
+            }
+#endif
+            c->left--;                        /* counts the instruction: before exec_one, never wraps */
+''')],
 })
+copy(here + '/fast86.h', 'core/fast86.h')
 tree('qmath', {})
 for f in glob.glob(x86 + '/qmath/include/*'):
     copy(f, 'qmath/include/' + os.path.basename(f))
