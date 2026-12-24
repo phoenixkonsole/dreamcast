@@ -103,7 +103,34 @@ tree('win32', {
                 # the disc cannot be written: a file that is not there is one of the RAM disk
                 ('    host_path(rel, host, max);\n}', '    host_path(rel, host, max);\n    { struct stat st; const char *b = strrchr(host, \'/\'); if (!strncmp(host, "/cd/", 4) && b && b[1] && stat(host, &st)) { char t[256]; snprintf(t, sizeof t, "/ram/%s", b + 1); snprintf(host, max, "%s", t); } }\n}')],
     'com.c': [('#define EXP_MAX 4096', '#define EXP_MAX 128'), ('#define PRX_MAX 4096', '#define PRX_MAX 128'), ('#define TH_MAX 8192', '#define TH_MAX 512')],
-    'extra.c': [('#define QW_MAXENV 128', '#define QW_MAXENV 40')], 'dplay.c': [('#define DP_QUEUE_MAX 2048', '#define DP_QUEUE_MAX 64')],
+    'extra.c': [('#define QW_MAXENV 128', '#define QW_MAXENV 40'), ('U("SetWindowPlacement", x_ok1, 2)', 'U("SetWindowPlacement", x_SetWindowPlacement, 2)'),
+                # Notepad asks for a file's title, and the file dialogs exist as Unicode functions too (cancelled at once)
+                ('const qhle qw_extra[] = {', '''FN(x_GetFileTitleW) {
+    uint32_t p = a[0], b = a[0], i;
+    for (; x86_rd16(C, p); p += 2) { uint32_t c = x86_rd16(C, p); if (c == '\\\\' || c == '/' || c == ':') b = p + 2; }
+    if (a[2] <= (p - b) / 2) return (p - b) / 2 + 1;
+    for (i = 0; i <= p - b; i += 2) x86_wr16(C, a[1] + i, x86_rd16(C, b + i));
+    return 0;
+}
+/* Notepad shows its window with this call only */
+FN(x_SetWindowPlacement) {
+    const qhle *mv = qw_find_hle("user32", "MoveWindow"), *sh = qw_find_hle("user32", "ShowWindow");
+    uint32_t b[16], l = x86_rd32(C, a[1] + 28), t = x86_rd32(C, a[1] + 32), r = x86_rd32(C, a[1] + 36), d = x86_rd32(C, a[1] + 40);
+    memset(b, 0, sizeof b);
+    if (mv && (int32_t)(r - l) > 0 && (int32_t)(d - t) > 0) {
+        b[0] = a[0]; b[1] = l; b[2] = t; b[3] = r - l; b[4] = d - t; b[5] = 1;
+        if (b[3] > 620) b[3] = 620;
+        if (b[4] > 420) b[4] = 420;
+        mv->fn(w, b);
+    }
+    b[0] = a[0]; b[1] = x86_rd32(C, a[1] + 8);
+    if (sh) sh->fn(w, b);
+    return 1;
+}
+const qhle qw_extra[] = {
+    { "comdlg32", "GetFileTitleW", 3, x_GetFileTitleW }, { "comdlg32", "GetOpenFileNameW", 1, x_ok0 }, { "comdlg32", "GetSaveFileNameW", 1, x_ok0 },
+    { "comdlg32", "ChooseFontW", 1, x_ok0 }, { "comdlg32", "PrintDlgW", 1, x_ok0 }, { "comdlg32", "PageSetupDlgW", 1, x_ok0 },
+    { "comdlg32", "FindTextW", 1, x_ok0 }, { "comdlg32", "ReplaceTextW", 1, x_ok0 },''')], 'dplay.c': [('#define DP_QUEUE_MAX 2048', '#define DP_QUEUE_MAX 64')],
     'modern.c': [('static char names[1024][SH_PATH];', 'static char names[128][SH_PATH];'), ('names, 1024);', 'names, 128);')],
     'user.c': [('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
                ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),

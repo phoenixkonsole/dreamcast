@@ -104,7 +104,7 @@ static void upload(void *tex, const uint16_t *pix, int spitch, int x, int y, int
 }
 
 /* ------------------------------------------------------------------ windows */
-int wm_listed(QWin *w) { return !(w->flags & (QWF_SHELL | QWF_DESKTOP | QWF_HIDDEN)); }
+int wm_listed(QWin *w) { return !(w->flags & (QWF_SHELL | QWF_DESKTOP | QWF_HIDDEN | QWF_POPUP)); }
 
 static int win_memory(QWin *w, int nw, int nh)
 {
@@ -194,6 +194,7 @@ QWin *qwin_open(int x, int y, int cw, int ch, const char *title, uint32_t flags)
     QWin *w = calloc(1, sizeof *w);
     if (!w) return NULL;
     if (flags & QWF_FULLSCREEN) flags |= QWF_BORDERLESS;
+    if (flags & QWF_POPUP) flags |= QWF_BORDERLESS | QWF_NOFOCUS | QWF_TOPMOST;
     w->flags = flags;
     w->alpha = 255;
     w->min_w = 80; w->min_h = 40;

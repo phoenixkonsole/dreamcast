@@ -33,7 +33,8 @@ typedef struct QEvent {
 /* ------------------------------------------------------------------ windows */
 enum { QWF_BORDERLESS = 1, QWF_TOPMOST = 2, QWF_NOFOCUS = 4, QWF_RESIZE = 8, QWF_NOCLOSE = 16,
        QWF_DESKTOP = 32, QWF_SHELL = 64, QWF_HIDDEN = 128, QWF_NOBACKING = 256, QWF_NODRAG = 512,
-       QWF_FULLSCREEN = 1024, QWF_SCALED = 2048, QWF_NODEPTH = 4096 };
+       QWF_FULLSCREEN = 1024, QWF_SCALED = 2048, QWF_NODEPTH = 4096,
+       QWF_POPUP = 8192 /* menus: no frame, no focus, not in the taskbar */ };
 struct QProc;
 struct QConsole;
 typedef struct QBitmap { uint16_t *pix; int w, h, pitch; /* pixels */ } QBitmap;
