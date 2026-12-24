@@ -520,6 +520,9 @@ struct Window *OpenWindowTagList(struct NewWindow *nw, struct TagItem *tags)
     if (h <= 0 || h > QRX_SCREEN_H - 32) h = QRX_SCREEN_H - 32;
     if (iw < 0) iw = b ? w - 2 : w;
     if (ih < 0) ih = b ? h - 21 : h;
+    /* as WA_AutoAdjust: a window made for a larger screen opens as large as this one allows */
+    if (iw > QRX_SCREEN_W - 2 * !!b) iw = QRX_SCREEN_W - 2 * !!b;
+    if (ih > QRX_SCREEN_H - 32 - 21 * !!b && !cs) ih = QRX_SCREEN_H - 32 - 21 * !!b;
     a = krn_malloc(sizeof *a);
     if (!a) return NULL;
     a->proc = krn_proc();
@@ -539,7 +542,7 @@ struct Window *OpenWindowTagList(struct NewWindow *nw, struct TagItem *tags)
     a->q = qwin_open(x < 0 ? 0 : x, y < 0 ? 0 : y, iw, ih, title ? title : "", qf | QWF_HIDDEN);
     if (!a->q) { krn_free(a); return NULL; }
     a->q->user = a; a->q->icon = 0xF59E0B;
-    a->q->min_w = minw > 0 ? minw : 60; a->q->min_h = minh > 0 ? minh : 40;
+    a->q->min_w = minw > 0 ? (minw < a->q->w ? minw : a->q->w) : 60; a->q->min_h = minh > 0 ? (minh < a->q->h ? minh : a->q->h) : 40;
     InitRastPort(&a->rp);
     a->rp.BitMap = &a->bm;
     rebind(a);

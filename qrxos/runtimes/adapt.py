@@ -487,6 +487,24 @@ os3['qrx_mos_dos.c'] += [('static uint32_t d_read(qrx_mos_t *m)\n', 'void qrx_co
                       ('        return 0;\n    if (args_left(m, QRX_D(1))) {\n        uint32_t k = 0;\n        for (; k < (uint32_t)total', '        return 0;\n    qrx_code_written(buf, (uint32_t)total);\n    if (args_left(m, QRX_D(1))) {\n        uint32_t k = 0;\n        for (; k < (uint32_t)total')]
 os3['qrx_mos.c'] += [('uint32_t qrx_mos_alloc(qrx_mos_t *m, uint32_t size, uint32_t flags)\n{\n', 'void qrx_code_written(uint32_t a, uint32_t n);\nuint32_t qrx_mos_alloc(qrx_mos_t *m, uint32_t size, uint32_t flags)\n{\n'),
                      ('            if (flags & MEMF_CLEAR)\n                memset(m->mem + cur + HDR', '            qrx_code_written(cur, bsize);      /* what was there before is over */\n            if (flags & MEMF_CLEAR)\n                memset(m->mem + cur + HDR')]
+# a class library starts its clipboard process while it is opened: the wait inside that call lets the others run
+os3['qrx_mos.c'] += [('    uint32_t top = m->ext_magic ? 1u : 0u, depth = m->depth;', '    uint32_t top = m->ext_magic && !m->cpu68_run ? 1u : 0u, depth = m->depth;'),
+                     ('    if (m->cpu68_run || m->ntasks < 2 || depth <= top', '    if (m->ntasks < 2 || depth <= top')]
+# intuition's other classes (the scroll bars and models are kept, not shown)
+os3['qrx_os4_boopsi.c'] += [('    qrx_os4_reaction_init(m);\n}', '''    new_class(m, "propgclass", classes[B_GADGET].cl, 24, entry0 + 4u * B_BUTTON, B_BUTTON);
+    new_class(m, "strgclass", classes[B_GADGET].cl, 0, entry0 + 4u * B_BUTTON, B_BUTTON);
+    new_class(m, "groupgclass", classes[B_GADGET].cl, 0, entry0 + 4u * B_BUTTON, B_BUTTON);
+    new_class(m, "frameiclass", classes[B_IMAGE].cl, 0, entry0 + 4u * B_SYSI, B_SYSI);
+    new_class(m, "fillrectclass", classes[B_IMAGE].cl, 0, entry0 + 4u * B_SYSI, B_SYSI);
+    new_class(m, "itexticlass", classes[B_IMAGE].cl, 0, entry0 + 4u * B_SYSI, B_SYSI);
+    new_class(m, "icclass", root, 0, entry0 + 4u * B_POINTER, B_POINTER);
+    new_class(m, "modelclass", root, 0, entry0 + 4u * B_POINTER, B_POINTER);
+    qrx_os4_reaction_init(m);
+}''')]
+os3['qrx_os3_bridge.c'] += [('!strcmp(nm, "gadgetclass") || !strcmp(nm, "buttongclass") ||', '!strcmp(nm, "gadgetclass") || !strcmp(nm, "buttongclass") || '
+    '!strcmp(nm, "propgclass") || !strcmp(nm, "strgclass") || !strcmp(nm, "groupgclass") || !strcmp(nm, "frameiclass") || !strcmp(nm, "fillrectclass") || '
+    '!strcmp(nm, "itexticlass") || !strcmp(nm, "icclass") || !strcmp(nm, "modelclass") ||')]
+os3['qrx_mos_gui.c'] += [('        if (!(h = import_gadget(m, g)))\n            break;', '        if (!(h = import_gadget(m, g)))\n            continue;                     /* the program draws that one itself */')]
 for n, c in os3.items():
     copy(q3 + n, 'os3/' + n, *c)
 copy(q3 + 'qrx_mos_os3libs.c', 'os3/qrx_mos_os3libs.c', end='/* ------------------------------------------------------------------ z.library */')    # needs zlib
