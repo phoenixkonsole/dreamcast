@@ -929,3 +929,47 @@ das alte Bild Räume im Nichts oder lief ohne Weglassen in die Speichergrenze. Z
 
 Flycast rechnet die Zeit für die Übertragung zur PowerVR kaum mit. Auf der
 Konsole sollte das Weglassen mehr bringen, gemessen ist das nicht.
+
+## Volle Szenen: das Intro mit dem Fenster zum Mars
+
+Im Intro von `demo_mars_city1` fliegt das Schiff am Fenster des Kontrollraums
+vorbei: drei Personen, zehn Monitore, Partikel und ein Schiff mit 5.424
+Dreiecken. Das waren rund 12 Bilder pro Sekunde. Zeit pro Bild in Flycast,
+Mittel über je 60 Bilder:
+
+| | vorher | nachher |
+| --- | ---: | ---: |
+| Monitor am Anfang (Landeanflug) | 28–32 ms | 20–21 ms |
+| Fensterszene, gesamt | 78–84 ms | 39–44 ms |
+| davon Zeichnen | 58 ms | 28–31 ms |
+| davon Monitore | 24–32 ms | 5–8 ms |
+| davon Figuren und Schiff | 12–15 ms | 8–10 ms |
+| längstes Bild am Kameraschnitt | 177–255 ms | rund 80 ms |
+
+- **Monitore:** Ein GUI in der Welt wird nur noch einige Male pro Sekunde
+  ausgewertet, dazwischen kommen seine Bilder aus einer Aufzeichnung
+  (`GuiRecord`, 80 KB, belegt beim ersten Monitor). Auf dem Schirm große
+  kommen öfter dran, teure seltener, und pro Bild nur das, das am längsten
+  wartet. Bewegt sich der Zeiger darauf, wird es sofort ausgewertet.
+  Buchstaben unter einem halben Pixel fallen weg. `r_dcGuiRecords 0` schaltet
+  das ab.
+- **Figuren:** Gelenke und Licht laufen über die Vektorbefehle des SH4
+  (`fipr`, `ftrv`). Zwei Zombies am Regal: 7,9 → 6,9 ms, ohne die nächste
+  Zeile.
+- **Grobe Fassung:** Der Konverter legt zu animierten Modellen eine zweite
+  mit rund einem Drittel bis der Hälfte der Dreiecke an (`skinlod.py`), 49
+  von 83 Modellen der Demo haben eine. Gezeichnet wird sie, sobald sie um
+  höchstens 1,3 Pixel abweicht, bei Schiffen 2,6 (`r_dcCoarse`, 0: nie).
+  Waffen in der Hand haben keine. `models.dcw` der Demo wächst von 2,7 auf
+  3,6 MB. Eine Disc ohne sie läuft weiter.
+- **Materialien der Modelle** wurden beim ersten Anblick von der Disc
+  gelesen, beim Schiff rund ein Dutzend in einem Bild. Das geschieht jetzt
+  beim Laden der Karte und dauert dort rund 0,3 s.
+- **Bewegte und flackernde Lampen** bauen kein Polyeder mehr auf, um ihre
+  Räume zu finden: Eine Punktlampe ist ein Kasten (rund 1 ms).
+
+In The Dark Mod wurde das aufgeschlagene Buch am Anfang der Trainingsmission in
+jedem Bild neu gesetzt: 10,5 → 1,8 ms, das ganze Bild 38 → 24 ms.
+
+Der Rest der Fensterszene sind rund 13 ms Spiellogik für die Figuren und
+ihre Animationen und 6 ms für kleine Gegenstände.
