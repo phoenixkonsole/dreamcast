@@ -81,3 +81,35 @@ tree('linux', {
 })
 copy(here + '/qrx_x11_dc.h', 'linux/qrx_x11_dc.h')
 copy(here + '/share_dc.h', 'linux/share_dc.h')
+# ---- Windows
+tree('win32', {
+    'qrxwin.h': [('#define QW_THUNK_MAX    4096u', '#define QW_THUNK_MAX    1536u'), ('#define QW_STACK_SIZE   0x00100000u', '#define QW_STACK_SIZE   0x00030000u'),
+                 ('#define QW_WTEXT 4096', '#define QW_WTEXT 1024'), ('#define QW_MAXWND 512', '#define QW_MAXWND 160'), ('#define QW_MAXOBJ 2048', '#define QW_MAXOBJ 768'),
+                 ('#define QW_MAXCLS 256', '#define QW_MAXCLS 96'), ('#define QW_MAXMENU 64', '#define QW_MAXMENU 40'), ('#define QW_MAXQ 512', '#define QW_MAXQ 256'),
+                 ('#define QW_MAXMOD 64', '#define QW_MAXMOD 32')],
+    'qrx_win32_main.c': [('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
+    'backend_headless.c': [('uint64_t qw_real_us(void) { struct', 'static uint64_t hl_real_us(void) { struct')],
+    'sound_ec64.c': [('#if defined(__m68k64__)\n', '#include "sound_dc.h"\n#if defined(QRX_DC)\n'), ('#define MIX_RATE 48000u', '#define MIX_RATE 22050u'),
+                     ('if (g_board < 0) g_board = R64(0) == BOARD_ID_MAGIC;', 'if (g_board < 0) g_board = dcs_open();'), ('R32(AUDIO_QUEUED)', 'dcs_queued()'),
+                     ('    R64(AUDIO_ADDR) = (uint64_t)(uintptr_t)g_out;\n    R32(AUDIO_FRAMES) = n;\n    R32(AUDIO_GO) = 1;', '    dcs_put(g_out, n);')],
+    'threads.c': [('#include <ucontext.h>', ''), ('#elif defined(__m68k64__)', '#elif defined(QRX_DC)\n#include "co_dc.h"\n#elif defined(__m68k64__)'),
+                  ('#define QT_CSTACK (256u * 1024u)', '#define QT_CSTACK (64u * 1024u)'), ('#define QT_GUEST_STACK (1024u * 1024u)', '#define QT_GUEST_STACK (64u * 1024u)'),
+                  ('if (!stack_bytes || stack_bytes < 64u * 1024u) stack_bytes', 'if (stack_bytes < 64u * 1024u || stack_bytes > 256u * 1024u) stack_bytes')],
+    'compat.c': [('#elif defined(__linux__)\n    /* a host build', '#elif defined(QRX_DC)\n    { char cmd[120], err[160]; extern void *qrx_launch(const char *, const char *, void *, char *, int); extern void *qcon_current(void);\n    snprintf(cmd, sizeof cmd, "-P \\"%s\\"", p->file);\n    if (!qrx_launch("/cd/Runtimes/qrx-win32", cmd, qcon_current(), err, sizeof err)) { qw_log(w, "%s", err); return 0; }\n    p->started = 1; return 1; }\n#elif defined(__linux__)\n    /* a host build'),
+                 ('"qrxp.%ld.%d", (long)getpid()', '"/ram/qrxp.%lx.%d", (long)(uintptr_t)&g_p'),
+                 ('    if (!c || !*c) return REG_FILE_OLD;', '    return "/ram/" REG_FILE_OLD;'), ('#define MAXSYNC 1024', '#define MAXSYNC 256'),
+                 ('static char g_atom[256][256];', 'static char g_atom[64][256];'), ('#define PROP_MAX 512', '#define PROP_MAX 128')],
+    'files.c': [('#if !defined(__AROS__) && !defined(__m68k64__)', '#if !defined(__AROS__) && !defined(__m68k64__) && !defined(QRX_DC)'), ('#define QF_MAX 512', '#define QF_MAX 48'),
+                # the disc cannot be written: a file that is not there is one of the RAM disk
+                ('    host_path(rel, host, max);\n}', '    host_path(rel, host, max);\n    { struct stat st; const char *b = strrchr(host, \'/\'); if (!strncmp(host, "/cd/", 4) && b && b[1] && stat(host, &st)) { char t[256]; snprintf(t, sizeof t, "/ram/%s", b + 1); snprintf(host, max, "%s", t); } }\n}')],
+    'com.c': [('#define EXP_MAX 4096', '#define EXP_MAX 128'), ('#define PRX_MAX 4096', '#define PRX_MAX 128'), ('#define TH_MAX 8192', '#define TH_MAX 512')],
+    'extra.c': [('#define QW_MAXENV 128', '#define QW_MAXENV 40')], 'dplay.c': [('#define DP_QUEUE_MAX 2048', '#define DP_QUEUE_MAX 64')],
+    'modern.c': [('static char names[1024][SH_PATH];', 'static char names[128][SH_PATH];'), ('names, 1024);', 'names, 128);')],
+    'user.c': [('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
+               ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),
+               ('x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);', 'if (!g_vga) g_vga = calloc(4, 65536);\n    if (g_vga) x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);')],
+    'gdi.c': [('#define NDIB 4096u', '#define NDIB 128u')],
+    'storage.c': [('#define SOBJ_MAX 1024', '#define SOBJ_MAX 64')],
+})
+for f in ('backend_dc.c', 'co_dc.h', 'sound_dc.h'):
+    copy(here + '/' + f, 'win32/' + f)

@@ -68,6 +68,14 @@ $(R)/%.o: $(R)/.adapted $(SDK)
 $(SYS)/Runtimes/qrx-i386: $(LINUX:%=$(R)/%.o) $(R)/libqmath.a
 	@mkdir -p $(@D)
 	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^
+WIN := core/qrx86core $(addprefix win32/,hle ne pe kernel user gdi ansi files dx extra threads compat com storage crypt mcifile net dplay sound_ec64 backend_headless backend_dc qrx_win32_main modern wbridge)
+$(SYS)/Runtimes/qrx-win32: $(WIN:%=$(R)/%.o) $(R)/libqmath.a
+	@mkdir -p $(@D)
+	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^
+WAPP := $(wildcard $(QRXOSONE)/qrx-os-one/*/x86-runtime-22.5.12/win32/apps/prebuilt)
+$(SYS)/Windows/%.exe: $(WAPP)/%.exe
+	@mkdir -p $(@D)
+	cp $< $@
 $(SYS)/Linux/busybox: $(wildcard $(QRXOSONE)/upstream/busybox/busybox-static_*_i386.deb)
 	@mkdir -p $(@D) $(O)/bb
 	dpkg-deb -x $< $(O)/bb
@@ -79,7 +87,7 @@ $(SYS)/Linux/x11demo: $(X11SRC)
 $(SYS)/Linux/bench: apps/linux/bench.c
 	@mkdir -p $(@D)
 	gcc -m32 -nostdlib -static -fno-pie -no-pie -fno-stack-protector -O1 -s -o $@ $<
-runtimes: $(SYS)/Runtimes/qrx-i386 $(SYS)/Linux/busybox $(SYS)/Linux/x11demo $(SYS)/Linux/bench
+runtimes: $(SYS)/Runtimes/qrx-win32 $(SYS)/Windows/qrxclock.exe $(SYS)/Windows/dxtest.exe $(SYS)/Runtimes/qrx-i386 $(SYS)/Linux/busybox $(SYS)/Linux/x11demo $(SYS)/Linux/bench
 .PHONY: runtimes
 sys: $(CCMD) $(DEMO) $(APPS) $(SYS)/Wallpapers/Horizon.565
 clean:
