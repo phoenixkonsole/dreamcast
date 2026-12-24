@@ -77,8 +77,8 @@ Emulator (Flycast) prüfen lässt.
 ## M3 – Licht
 - [ ] Konverter: Lightmap-Backen der statischen Lichter (mit Normal-Maps)
 - [ ] Animierte Lichter als Vertex-Ebenen
-- [ ] Taschenlampe: Projektionstextur + PVR-Hardware-Bumpmapping
-- [ ] Modifier-Volume-Schatten für dynamische Objekte
+- [x] Taschenlampe und Mündungsfeuer (pro Vertex, addierender Durchgang, ohne Bumpmapping)
+- [x] Modifier-Volume-Schatten für Figuren
 
 ## M4 – Spielbar
 - [x] Binäres Kollisionsformat schreiben + Engine-Loader dafür

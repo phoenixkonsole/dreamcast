@@ -321,13 +321,19 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   Stärke bleibt), Videos fehlen, Anzeigen auf Waffen fehlen
 - 🟠 Effekte über das ganze Bild (Berserk, Doppelsicht, Hitzeflimmern)
 - 🔴 Himmel, Partikel, Decals, Sprites und Strahlen
-- 🔴 Bewegte und schaltbare Lichter in der Welt (bisher nur auf Figuren),
-  Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
+- [x] Taschenlampe und Mündungsfeuer beleuchten Welt und Figuren
+  (`r_dcWorldLight`), Echtzeitschatten der Figuren mit Modifier Volumes
+  (`r_shadows`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Schatten von Türen, Kisten und anderen bewegten Dingen; Schatten im
+  Licht der Taschenlampe; Normal-Maps im Licht der Taschenlampe
+- 🔴 Vertex-Puffer des PVR: Volle Szenen brauchen rechnerisch bis zu
+  1,2 MB, reserviert sind 640 KB pro Bild. Flycast bildet diese Grenze
+  nicht nach. Auf echter Hardware könnten dort Teile des Bildes fehlen
+- 🔴 Übrige bewegte und schaltbare Lichter in der Welt (bisher nur auf
+  Figuren), Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
 - 🟠 Aufwand auf echter Hardware messen; LOD und Strips für statische
   Modelle (liegen als einzelne Dreiecke vor)
 - 🟠 Nebel
-- 🟠 Taschenlampe: Projektionstextur mit PVR-Bumpmapping
-- 🟠 Modifier-Volume-Schatten für Figuren der echten Karten
 - 🟢 Videotexturen (RoQ) im Level, derzeit stillgelegt
 
 - [x] Hände und Waffen des Spielers (`d3dc/viewmodels.py`): Texturen bis
