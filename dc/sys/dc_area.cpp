@@ -1,5 +1,6 @@
 // One offline-converted portal area. Coordinates are relative to the camera spawn.
 #include "dc_area.h"
+#include "dc_world.h"
 #include "dc_camera.h"
 #include "dc_vertex_cache.h"
 #include "dc_target.h"
@@ -626,7 +627,10 @@ int DC_InitPVR() {
     pvr_init_params_t params=pvr_default_params;
     params.opb_sizes[PVR_LIST_PT_POLY]=PVR_BINSIZE_16;  // grates of the maps
     params.opb_sizes[PVR_LIST_OP_MOD]=PVR_BINSIZE_16;   // shadows
-    params.vertex_buf_size=640*1024;                    // busy rooms came close to the default of 512 KB
+    // Of the 3600 blocks for full tile lists that 3 would give, busy rooms took
+    // 1000: the vertices get the memory of 1200. dc_world.cpp counts them.
+    params.opb_overflow_count=2;
+    params.vertex_buf_size=DC_VERTEX_MEMORY;
     int result=pvr_init(&params);
     if (!result) {
         // polygons of the test viewer ask for shadows on its calibration disc only
