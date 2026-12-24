@@ -31,13 +31,9 @@ Es gibt sie auf [thedarkmod.com](https://www.thedarkmod.com/missions/), oft
 für neuere Versionen als 2.0. Dann warnt der Creator, ebenso bei offenen
 Gebieten, die zu groß für den Speicher sind.
 
-Damit getestet, Stand Dezember 2026:
-
-| Mission | Ergebnis in Flycast |
-|---|---|
-| In a Time of Need | startet, alle 8 Kartenteile zweimal durchlaufen |
-| The Builder Roads | startet, alle 13 Kartenteile zweimal durchlaufen |
-| Window of Opportunity (verlangt 2.06) | startet nicht, der Speicher reicht nicht |
+Welche Missionen laufen, steht in der
+[Kompatibilitätsliste](TDM_COMPATIBILITY.md): Alle Missionen der offiziellen
+Seite sind ausprobiert, Stand Dezember 2026.
 
 ## Steuerung
 
@@ -77,7 +73,7 @@ make -C dc GAME=tdm analysis
 cd tools/d3dc
 python3 convert.py textures DATEN TEX
 python3 convert.py scripts  DATEN AUS --engine ../../build/tdm-analysis/doom3-analysis
-python3 convert.py engine   DATEN AUS --statics --maps training_mission --segment-mb 1.4
+python3 convert.py engine   DATEN AUS --statics --maps training_mission --segment-mb 1.6
 python3 convert.py render   DATEN TEX AUS --statics --map training_mission
 python3 convert.py sounds   DATEN AUS
 python3 convert.py lean     DATEN tdm_dc.pk4
