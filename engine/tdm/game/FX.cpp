@@ -107,6 +107,7 @@ void idEntityFx::Restore( idRestoreGame *savefile ) {
 			actions[i].lightDefHandle = gameRenderWorld->AddLightDef( &actions[i].renderLight );
 		} else {
 			memset( &actions[i].renderLight, 0, sizeof( renderLight_t ) );
+			actions[i].renderLight.lightId = DC_LIGHTID_MOVING;
 			actions[i].lightDefHandle = -1;
 		}
 
@@ -402,6 +403,7 @@ void idEntityFx::Run( int time ) {
 				if ( useAction->lightDefHandle == -1 ) {
 					if ( fxaction.type == FX_LIGHT ) {
 						memset( &useAction->renderLight, 0, sizeof( renderLight_t ) );
+						useAction->renderLight.lightId = DC_LIGHTID_MOVING;
 						useAction->renderLight.origin = GetPhysics()->GetOrigin() + fxaction.offset;
 						useAction->renderLight.axis = GetPhysics()->GetAxis();
 						useAction->renderLight.lightRadius[0] = fxaction.lightRadius;

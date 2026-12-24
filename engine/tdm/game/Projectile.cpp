@@ -89,6 +89,7 @@ idProjectile::idProjectile( void ) {
 	damagePower			= 1.0f;
 	memset( &projectileFlags, 0, sizeof( projectileFlags ) );
 	memset( &renderLight, 0, sizeof( renderLight ) );
+	renderLight.lightId = DC_LIGHTID_MOVING;
 
 	// note: for net_instanthit projectiles, we will force this back to false at spawn time
 
@@ -278,6 +279,7 @@ void idProjectile::Create( idEntity *owner, const idVec3 &start, const idVec3 &d
 	this->owner = owner;
 
 	memset( &renderLight, 0, sizeof( renderLight ) );
+	renderLight.lightId = DC_LIGHTID_MOVING;
 	shaderName = spawnArgs.GetString( "mtr_light_shader" );
 	if ( *(const char*)shaderName ) {
 		renderLight.shader = declManager->FindMaterial( shaderName, false );

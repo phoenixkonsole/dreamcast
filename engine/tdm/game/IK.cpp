@@ -229,6 +229,9 @@ idIK_Walk::idIK_Walk
 ================
 */
 idIK_Walk::idIK_Walk() {
+#ifdef ID_DREAMCAST_PORT
+	dcFrame = 0;
+#endif
 	int i;
 
 	initialized = false;
@@ -579,6 +582,16 @@ void idIK_Walk::Evaluate( void ) {
 	modelHeight = modelOrigin * normal;
 
 	modelOrigin += modelOffset * modelAxis;
+
+#ifdef ID_DREAMCAST_PORT
+	// steps left out in between (see dc_stepsLeft): the smoothing makes up for them
+	float smoothing = this->smoothing, waistSmoothing = this->waistSmoothing;
+	for ( i = Min( gameLocal.framenum - dcFrame, 6 ); i > 1; i-- ) {
+		smoothing *= this->smoothing;
+		waistSmoothing *= this->waistSmoothing;
+	}
+	dcFrame = gameLocal.framenum;
+#endif
 
 	// create frame without joint mods
 	animator->CreateFrame( gameLocal.time, false );
