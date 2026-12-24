@@ -747,6 +747,30 @@ unten):
 | `demo_mars_city2`, große Halle | 30–38 FPS | 26–27 FPS |
 | `demo_mc_underground`, zwei Zombies | 25–28 FPS | 22 FPS |
 
+### Schatten von Gegenständen
+
+Türen, Kisten, Regale und Möbel werfen ebenfalls Schatten. Das Spiel misst
+jedes Modell beim ersten Anblick, höchstens eines pro Bild, und merkt sich
+bis zu vier Quader dafür. Teile, die weniger als die Hälfte ihrer Fläche
+füllen (Türrahmen, Geländer), werfen keinen Schatten, sonst entstünde aus
+der Öffnung eine dunkle Wand. Ganze Aufzugkabinen und Dinge mit weniger als
+9 Einheiten Radius bleiben ebenfalls außen vor.
+
+Verglichen mit dem Stand, in dem nur Figuren Schatten warfen, ohne
+Taschenlampe:
+
+| Stelle | Zeichnen vorher | Zeichnen jetzt |
+|---|---:|---:|
+| `demo_mc_underground`, Regal und zwei Zombies | 14,1 ms | 14,6 ms |
+| `demo_mc_underground`, Gang mit Tür | 25,6 ms | 26,0 ms |
+| `demo_mars_city2`, Labor mit Geräten | 23,0 ms | 23,8 ms |
+| TDM `training_mission`, Start | 22,1 ms | 22,4 ms |
+| TDM `training_mission`, sitzende Gäste | 42,5 ms | 42,8 ms |
+
+Jedes Ding wirft nur den Schatten seines stärksten Lichts. Liegt es im
+Dunkeln oder ist dieses Licht verdeckt, wirft es keinen. Das gilt in der
+Demo für viele Türen; ihr Schatten fällt deshalb selten auf.
+
 ## HUD
 
 Das HUD wird höchstens alle 100 ms neu berechnet (`HudHook` in

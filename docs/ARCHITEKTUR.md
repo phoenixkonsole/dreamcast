@@ -226,7 +226,7 @@ Doom 3 rendert pro Licht: Tiefenpass, Stencil-Schatten, Interaktion
 | Statische Lichter | **Im Konverter gebacken:** Lightmaps (VQ) inkl. korrekter Schatten der Weltgeometrie, Normal-Maps fließen ins Backen ein |
 | Animierte Lichter (flackern, pulsieren) | Pro Licht eigene Vertex-Farbebene, zur Laufzeit gewichtet addiert |
 | **Taschenlampe**, Mündungsfeuer, bewegte Lichter | Echtes dynamisches Licht: Die CPU berechnet es pro Vertex, teilt große Dreiecke im Lichtkegel bei Bedarf und zeichnet sie mit ihrer Textur ein zweites Mal addierend darüber (`DrawLit`, höchstens 700 Dreiecke). Gilt für Lichter der Waffe; ohne Normal-Maps |
-| Stencil-Schatten | **PVR-Modifier-Volumes**: Jede Figur besteht dafür aus bis zu 14 Quadern an ihren Knochen, die vom stärksten sichtbaren Licht weg verlängert werden (`DrawShadows`). Höchstens 6 Figuren im Umkreis von 900 Einheiten; der Schatten halbiert die Helligkeit |
+| Stencil-Schatten | **PVR-Modifier-Volumes**: Jede Figur besteht dafür aus bis zu 14 Quadern an ihren Knochen, die vom stärksten sichtbaren Licht weg verlängert werden (`DrawShadows`). Höchstens 6 Figuren im Umkreis von 900 Einheiten; der Schatten halbiert die Helligkeit. Dazu kommen höchstens 6 Gegenstände im Umkreis von 700 Einheiten (Türen, Kisten, Regale, Möbel), jeder aus bis zu 4 Quadern, die das Spiel beim ersten Anblick aus dem Modell misst |
 | Specular | Vereinfacht: Glanz aus der Specular-Map in den Bump-Pass gefaltet; auf schwachen Flächen weggelassen |
 | Transparenz, Partikel | Ordnungsunabhängige Transparenz des PVR (Hardware-Sortierung) |
 | GUI-Flächen (Terminals, PDA) | Interaktiv wie im Original, gerendert in 256²-Textur mit reduzierter Rate |
