@@ -222,6 +222,26 @@ os3 = {
                       # a buffer smaller than the structure gets the part that fits (HippoPlayer asks for 40 bytes)
                       ('static uint32_t g_getdisplayinfodata(qrx_mos_t *m)', 'static uint32_t displayinfodata(qrx_mos_t *m)'),
                       ('    { -756, "GetDisplayInfoData", g_getdisplayinfodata', '    { -756, "GetDisplayInfoData", g_displayinfopart'),
+                      ('    { -444, "RemoveGList", i_removeglist, 0 },', '    { -444, "RemoveGList", i_removeglist, 0 },\n    { -228, "RemoveGadget", i_removegadget, 0 },'),
+                      ('/* the program\'s string gadgets from guest gadget g on (count, -1 all): their text to the host */', '''static uint32_t i_removegadget(qrx_mos_t *m)
+{
+    struct Window *w = host_win(m, QRX_A(0));
+    struct Gadget *g = host_gad(m, QRX_A(1));
+    return w && g ? (uint32_t)RemoveGList(w, g, 1) : (uint32_t)-1;
+}
+/* the program\'s string gadgets from guest gadget g on (count, -1 all): their text to the host */'''),
+                      ('static uint32_t g_writepixel(qrx_mos_t *m)', '''static uint32_t g_cleareol(qrx_mos_t *m)
+{
+    RP_OR_RET(rp);
+    ULONG pen = GetAPen(rp);
+    LONG y = rp->cp_y - rp->TxBaseline, r = rp->BitMap ? (LONG)GetBitMapAttr(rp->BitMap, BMA_WIDTH) - 1 : -1;
+    if (r < rp->cp_x) return 0;
+    SetAPen(rp, GetBPen(rp));
+    RectFill(rp, rp->cp_x, y, r, y + rp->TxHeight - 1);
+    SetAPen(rp, pen);
+    return 0;
+}
+static uint32_t g_writepixel(qrx_mos_t *m)'''),
                       ('static const qrx_mos_func_t graphics_funcs[] = {', '''static uint32_t g_displayinfopart(qrx_mos_t *m)
 {
     uint32_t buf = QRX_A(1), size = QRX_D(0), r;
@@ -234,7 +254,8 @@ os3 = {
     memcpy(m->mem + buf + size, keep, sizeof keep);
     return r > size ? size : r;
 }
-static const qrx_mos_func_t graphics_funcs[] = {''')],
+static const qrx_mos_func_t graphics_funcs[] = {
+    { -42, "ClearEOL", g_cleareol, 0 },''')],
 }
 for n in ('qrx_mos_exec.c qrx_mos_native.c qrx_mos_stubs.c qrx_mos_math.c qrx_mos_iffparse.c qrx_mos_datatypes.c qrx_mos_rexxbridge.c '
           'qrx_os3_math.c qrx_os3_ocs.c qrx_os3_libs68.c qrx_os3_handler.c').split():

@@ -274,6 +274,8 @@ ssize_t qrx_write(int fd, const void *b, size_t n)
     if (fd < 3) { QConsole *c = qcon_current(); return c ? qcon_write(c, b, n) : (ssize_t)n; }
     return write(fd - 3, b, n);
 }
+/* a program's own descriptors are KallistiOS' plus 3; its console streams are 0, 1 and 2 */
+int qrx_fileno(FILE *f) { int fd = fileno(f); return f == stdin ? 0 : f == stdout ? 1 : f == stderr ? 2 : fd < 0 ? fd : fd + 3; }
 off_t qrx_lseek(int fd, off_t o, int w) { if (fd < 3) { errno = ESPIPE; return -1; } return lseek(fd - 3, o, w); }
 int qrx_fstat(int fd, struct stat *st)
 {

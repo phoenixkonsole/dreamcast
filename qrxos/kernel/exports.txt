@@ -12,7 +12,7 @@ memcpy memmove memset memcmp memchr memmem strlen strnlen strcpy strncpy strcat 
 strspn strcspn strtok strtok_r strcasecmp strncasecmp strcasestr stpcpy strerror strlcpy strlcat strcoll strsep
 atoi atol atoll setenv atof strtol strtoul strtoll strtoull strtod strtof abs labs qsort bsearch rand srand random srandom rand_r getenv
 printf vprintf fprintf vfprintf sprintf vsprintf snprintf vsnprintf sscanf vsscanf fscanf scanf puts fputs putchar fputc putc
-fgets fgetc getc getchar ungetc fread=qrx_fread fwrite fseek ftell rewind fseeko ftello feof ferror clearerr fflush setvbuf setbuf perror fileno
+fgets fgetc getc getchar ungetc fread=qrx_fread fwrite fseek ftell rewind fseeko ftello feof ferror clearerr fflush setvbuf setbuf perror fileno=qrx_fileno
 __getreent __errno
 sin cos tan asin acos atan atan2 sinh cosh tanh exp log log10 log2 exp2 pow sqrt cbrt floor ceil fabs fmod modf ldexp frexp hypot rint nearbyint round trunc
 lrint llrint lround copysign scalbn fmax fmin remainder log1p expm1

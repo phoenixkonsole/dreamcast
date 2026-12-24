@@ -210,6 +210,7 @@ ULONG SetSoftStyle(struct RastPort *rp, ULONG st, ULONG en) { rp->AlgoStyle = (r
 static void copy(QBitmap *s, int sx, int sy, QBitmap *d, int dx, int dy, int w, int h, int mt)
 {
     int i, up;
+    uint16_t no = PEN565(0);
     if (!s || !d) return;
     if (sx < 0) { dx -= sx; w += sx; sx = 0; }
     if (sy < 0) { dy -= sy; h += sy; sy = 0; }
@@ -225,7 +226,13 @@ static void copy(QBitmap *s, int sx, int sy, QBitmap *d, int dx, int dy, int w, 
         int k = up ? h - 1 - i : i, x;
         uint16_t *q = d->pix + (dy + k) * d->pitch + dx, *p = s->pix + (sy + k) * s->pitch + sx;
         if ((mt & 0xF0) == 0xC0) memmove(q, p, w * 2);
-        else for (x = 0; x < w; x++) q[x] = (mt & 0xF0) == 0x50 ? ~q[x] : (mt & 0xF0) == 0x60 ? q[x] ^ p[x] : (mt & 0xF0) == 0x30 ? ~p[x] : (mt & 0xF0) == 0x80 ? q[x] & p[x] : (mt & 0xF0) == 0xE0 ? q[x] | p[x] : 0;
+        else if ((mt & 0xF0) == 0x50) for (x = 0; x < w; x++) q[x] = ~q[x];
+        else if ((mt & 0xF0) == 0x60) for (x = 0; x < w; x++) q[x] ^= p[x];
+        else if ((mt & 0xF0) == 0x30) for (x = 0; x < w; x++) q[x] = ~p[x];
+        else for (x = 0; x < w; x++) {                  /* pen 0 counts as no bit set, as with planes */
+            int a = p[x] != no, b = q[x] != no, on = mt >> (a * 2 + b + 4) & 1;
+            q[x] = !on ? no : a ? p[x] : b ? q[x] : PEN565(1);
+        }
     }
 }
 void ClipBlit(struct RastPort *s, LONG sx, LONG sy, struct RastPort *d, LONG dx, LONG dy, LONG w, LONG h, UBYTE mt)
