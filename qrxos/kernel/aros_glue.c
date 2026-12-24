@@ -83,17 +83,16 @@ void krn_service(void *(*fn)(void *))
  * KOS reads files of the disc as a stream into 32-byte aligned memory. The rest of less than 32
  * bytes takes a way of its own that can wait forever; here the stream is ended before (a seek does
  * it) and the rest comes from the sector cache. Linked with --wrap=fs_read. */
+#include <kos/mutex.h>
 #include <kos/fs.h>
 ssize_t __real_fs_read(file_t f, void *buf, size_t n);
-ssize_t __wrap_fs_read(file_t f, void *buf, size_t n)
+static ssize_t cd_read(file_t f, void *buf, size_t n)
 {
-    vfs_handler_t *h = fs_get_handler(f);
     size_t left, tail;
     off_t pos;
     ssize_t r = 0, t;
-    if (!h || strcmp(h->nmmgr.pathname, "/cd") || !n) return __real_fs_read(f, buf, n);
     pos = fs_tell(f); left = fs_total(f);
-    if (pos < 0 || left == (size_t)-1) return __real_fs_read(f, buf, n);    /* a directory */
+    if (pos < 0 || left == (size_t)-1) return __real_fs_read(f, buf, n);
     left = left > (size_t)pos ? left - pos : 0;
     if (left > n) left = n;
     tail = left & 31;
@@ -104,4 +103,50 @@ ssize_t __wrap_fs_read(file_t f, void *buf, size_t n)
     fs_seek(f, pos, SEEK_SET);
     t = __real_fs_read(f, (char *)buf + r, tail);
     return t < 0 ? (r ? r : t) : r + t;
+}
+/* Small or unaligned reads otherwise cost the drive one command a sector: they are served from 16 KB read ahead */
+#define RA_SIZE 16384
+static uint8_t ra_buf[RA_SIZE] __attribute__((aligned(32)));
+static file_t ra_f = -1;
+static size_t ra_pos, ra_len;
+static mutex_t ra_lock = MUTEX_INITIALIZER;
+ssize_t __wrap_fs_read(file_t f, void *buf, size_t n)
+{
+    vfs_handler_t *h = fs_get_handler(f);
+    size_t total, pos, done = 0;
+    off_t at;
+    if (!h || strcmp(h->nmmgr.pathname, "/cd") || !n) return __real_fs_read(f, buf, n);
+    at = fs_tell(f); total = fs_total(f);
+    if (at < 0 || total == (size_t)-1) return __real_fs_read(f, buf, n);    /* a directory */
+    if (n >= RA_SIZE && !(((uintptr_t)buf | at) & 31)) return cd_read(f, buf, n);
+    pos = at;
+    mutex_lock(&ra_lock);
+    while (done < n && pos < total) {
+        size_t k;
+        if (ra_f != f || pos < ra_pos || pos >= ra_pos + ra_len) {
+            ssize_t r;
+            ra_f = -1; ra_pos = pos & ~(size_t)2047;
+            if (fs_seek(f, ra_pos, SEEK_SET) < 0 || (r = cd_read(f, ra_buf, RA_SIZE)) <= 0 || ra_pos + r <= pos) {
+                fs_seek(f, pos, SEEK_SET);
+                mutex_unlock(&ra_lock);
+                return done ? (ssize_t)done : -1;
+            }
+            ra_len = r; ra_f = f;
+        }
+        k = ra_pos + ra_len - pos;
+        if (k > n - done) k = n - done;
+        memcpy((char *)buf + done, ra_buf + (pos - ra_pos), k);
+        done += k; pos += k;
+    }
+    fs_seek(f, pos, SEEK_SET);
+    mutex_unlock(&ra_lock);
+    return done;
+}
+int __real_fs_close(file_t f);
+int __wrap_fs_close(file_t f)
+{
+    mutex_lock(&ra_lock);
+    if (ra_f == f) ra_f = -1;
+    mutex_unlock(&ra_lock);
+    return __real_fs_close(f);
 }
