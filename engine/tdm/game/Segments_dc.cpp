@@ -257,6 +257,16 @@ idStr idSegments::Begin( const char *name ) {
 			got = -1;
 		}
 	}
+	// some missions start at another place on each difficulty
+	unsigned short starts[3];
+	int level = cv_tdm_difficulty.GetInteger();
+	if ( level < 0 ) {
+		level = gameLocal.m_DifficultyManager.GetDifficultyLevel();
+	}
+	if ( got == count * 4 && level >= 0 && level < 3 && f->Tell() + (int)sizeof( starts ) <= f->Length()
+			&& f->Read( starts, sizeof( starts ) ) == sizeof( starts ) ) {
+		start = LittleShort( starts[level] );
+	}
 	fileSystem->CloseFile( f );
 	if ( got != count * 4 ) {
 		gameLocal.Error( "%s.dcs is truncated", base.c_str() );

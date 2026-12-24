@@ -697,18 +697,21 @@ int idAASLocal::GetWallEdges( int areaNum, const idBounds &bounds, int travelFla
 	int numEdges = 0;
 	int numAreas = file->GetNumAreas();
 
-	byte *areasVisited = (byte *) _alloca16( numAreas);
-	memset( areasVisited, 0, numAreas * sizeof( byte ) );
-	int *areaQueue = (int *) _alloca16( numAreas * sizeof( int ) );
+	// large maps have 200000 areas, too many for the stack
+	idList<int> visited, queue;
+	visited.SetNum( ( numAreas + 31 ) >> 5 );
+	memset( visited.Ptr(), 0, visited.Num() * sizeof( int ) );
+	queue.SetGranularity( 256 );
+	queue.SetNum( 256 );
 
 	int queueStart = -1;
 	int queueEnd = 0;
-	areaQueue[0] = areaNum;
-	areasVisited[areaNum] = true;
+	queue[0] = areaNum;
+	visited[areaNum >> 5] |= 1 << ( areaNum & 31 );
 
 	idReachability *reach;
 
-	for (int curArea = areaNum; queueStart < queueEnd; curArea = areaQueue[++queueStart] ) {
+	for (int curArea = areaNum; queueStart < queueEnd; curArea = queue[++queueStart] ) {
 
 		const aasArea_t *area = &file->GetArea( curArea );
 
@@ -785,9 +788,12 @@ int idAASLocal::GetWallEdges( int areaNum, const idBounds &bounds, int travelFla
 		for ( reach = area->reach; reach; reach = reach->next ) {
 			if ( reach->travelType & travelFlags ) {
 				// if the area the reachability leads to hasn't been visited yet and the area bounds touch the search bounds
-				if ( !areasVisited[reach->toAreaNum] && bounds.IntersectsBounds( file->GetArea( reach->toAreaNum ).bounds ) ) {
-					areaQueue[queueEnd++] = reach->toAreaNum;
-					areasVisited[reach->toAreaNum] = true;
+				if ( !( visited[reach->toAreaNum >> 5] & ( 1 << ( reach->toAreaNum & 31 ) ) ) && bounds.IntersectsBounds( file->GetArea( reach->toAreaNum ).bounds ) ) {
+					if ( queueEnd + 1 >= queue.Num() ) {
+						queue.SetNum( queue.Num() * 2 );
+					}
+					queue[queueEnd++] = reach->toAreaNum;
+					visited[reach->toAreaNum >> 5] |= 1 << ( reach->toAreaNum & 31 );
 				}
 			}
 		}
