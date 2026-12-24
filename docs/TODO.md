@@ -329,8 +329,11 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - [x] Schatten von Türen, Kisten, Regalen und anderen Gegenständen
   (`MeasureThing`, `AddThing`), höchstens sechs gleichzeitig. Messung in
   [PERFORMANCE.md](PERFORMANCE.md)
-- 🟠 Schatten im Licht der Taschenlampe; Normal-Maps im Licht der
-  Taschenlampe
+- 🟡 Relief der Oberflächen (Normal-Maps) im Licht der Taschenlampe, sonst
+  im Licht des stärksten Geschosses (`FlushRelief`, `r_dcBump`). Messung in
+  [PERFORMANCE.md](PERFORMANCE.md). Offen ist die Bestätigung auf einer
+  echten Konsole.
+- 🟠 Schatten im Licht der Taschenlampe; Relief auf Figuren und Gittern
 - [x] HUD: höchstens zehnmal pro Sekunde neu berechnet, dazwischen aus dem
   Speicher gezeichnet
 - 🟡 Vertex-Puffer des PVR: Volle Szenen brauchten bis zu 1,6 MB bei 640 KB
