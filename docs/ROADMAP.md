@@ -77,7 +77,7 @@ Emulator (Flycast) prüfen lässt.
 ## M3 – Licht
 - [ ] Konverter: Lightmap-Backen der statischen Lichter (mit Normal-Maps)
 - [x] Animierte Lichter als Vertex-Ebenen
-- [x] Taschenlampe und Mündungsfeuer (pro Vertex, addierender Durchgang, ohne Bumpmapping)
+- [x] Taschenlampe und Mündungsfeuer (pro Vertex, addierender Durchgang, mit Bumpmapping des PVR)
 - [x] Modifier-Volume-Schatten für Figuren, Türen, Kisten und andere Gegenstände
 
 ## M4 – Spielbar

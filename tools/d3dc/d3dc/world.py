@@ -121,6 +121,15 @@ def draw_passes(mat, textures: dict):
     return base, glow
 
 
+def bump_image(mat, textures: dict):
+    """file of the normal map, or None"""
+    for st in mat.stages:
+        if st.blend == "bumpmap" and st.image is not None:
+            name = pipeline._out_name(st.image)
+            return name if textures.get(name, {}).get("format") == "NORMAL" else None
+    return None
+
+
 def image_hash(name: str) -> int:
     """Independent of the spelling of image programs: no blanks, no .tga"""
     return path_hash(name.lower().replace(".tga", "").replace(" ", "").replace("\t", ""))
@@ -131,13 +140,16 @@ def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[
     images.dct: "DCI1", count, then sorted by hash the uint32 hash of each
     image name (see image_hash) and its uint32 offset, for the GUIs, whose
     materials the engine evaluates itself.
-    materials.dct: "DCM1", count, then sorted by hash 16 bytes each:
+    materials.dct: "DCM2", count, then sorted by hash 16 bytes each:
     uint32 hash, uint32 offset and uint32 glow offset (0: none) in
-    textures.dcp, uint8 mode, flags, glow mode, glow flags.
+    textures.dcp, uint8 mode | glow mode << 4, uint8 flags | glow flags << 4,
+    uint16 number of the normal map + 1 (0: none). After them the number of
+    normal maps and their uint32 offsets in textures.dcp.
     Returns the index of each material name."""
     os.makedirs(out, exist_ok=True)
     offsets: dict[str, int] = {}
     entries = []
+    bumps: dict[int, int] = {}
     with open(os.path.join(out, "textures.dcp"), "wb") as f:
         f.write(b"DCT1" + bytes(28))
 
@@ -155,8 +167,11 @@ def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[
             base, glow = draw_passes(mat, textures)
             if base is None:
                 continue
-            entries.append((path_hash(name), name, place(base), place(glow), base[1], base[2],
-                            glow[1] if glow else 0, glow[2] if glow else 0))
+            where, over = place(base), place(glow)
+            bump = bump_image(mat, textures) if base[1] == OPAQUE and not base[2] & FULLBRIGHT else None
+            number = bumps.setdefault(place((bump,)), len(bumps) + 1) if bump else 0
+            entries.append((path_hash(name), name, where, over, base[1] | (glow[1] if glow else 0) << 4,
+                            base[2] | (glow[2] if glow else 0) << 4, number))
         images = sorted((image_hash(i["source"]), place((n,))) for n, i in textures.items()
                         if i["kind"] in ("gui", "font", "diffuse"))
         size = f.tell()
@@ -170,9 +185,10 @@ def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[
     if len({e[0] for e in entries}) != len(entries):
         raise ValueError("two materials with the same hash")
     with open(os.path.join(out, "materials.dct"), "wb") as f:
-        f.write(b"DCM1" + struct.pack("<I", len(entries)))
+        f.write(b"DCM2" + struct.pack("<I", len(entries)))
         for e in entries:
-            f.write(struct.pack("<III4B", e[0], *e[2:]))
+            f.write(struct.pack("<III2BH", e[0], *e[2:]))
+        f.write(struct.pack(f"<I{len(bumps)}I", len(bumps), *bumps))
     return {e[1]: i for i, e in enumerate(entries)}, size
 
 

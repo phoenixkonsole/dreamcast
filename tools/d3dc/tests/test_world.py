@@ -103,6 +103,32 @@ def test_passes():
     assert world.draw_passes(m["d"], tex)[0][1] == world.DARKEN
 
 
+def test_materials_name_their_normal_maps(tmp_path):
+    text = """
+    a { diffusemap a.tga bumpmap n.tga }
+    b { diffusemap b.tga bumpmap n.tga }
+    c { diffusemap c.tga }
+    d { { blend diffusemap map d.tga alphatest 0.5 } bumpmap n.tga }
+    e { diffusemap a.tga bumpmap _flat { blend add map glow.tga } }
+    """
+    mats = {x.name: x for x in parse_materials(text)}
+    tex = {n: {"format": "NORMAL" if n == "n.dt" else "RGB565", "kind": "bump" if n == "n.dt" else "diffuse",
+               "source": n[:-3]} for n in ("a.dt", "b.dt", "c.dt", "d.dt", "n.dt", "glow.dt")}
+    (tmp_path / "tex").mkdir()
+    for n in tex:
+        (tmp_path / "tex" / n).write_bytes(n.encode().ljust(32, b"\0"))
+    index, _ = world.write_materials(mats, str(tmp_path / "tex"), tex, str(tmp_path / "out"))
+    data = (tmp_path / "out" / "materials.dct").read_bytes()
+    assert data[:8] == b"DCM2" + struct.pack("<I", 5)
+    rows = {n: struct.unpack_from("<III2BH", data, 8 + 16 * i) for n, i in index.items()}
+    count, where = struct.unpack_from("<II", data, 8 + 16 * 5)
+    assert count == 1 and len(data) == 8 + 16 * 5 + 8
+    assert (tmp_path / "out" / "textures.dcp").read_bytes()[where:where + 4] == b"n.dt"
+    assert [rows[n][5] for n in "abcde"] == [1, 1, 0, 0, 0]
+    assert rows["d"][3:5] == (world.PUNCH, 0)
+    assert rows["e"][3:5] == (world.OPAQUE | world.ADD << 4, world.FULLBRIGHT << 4)
+
+
 def test_light_falls_off_and_casts_shadows():
     class Lib:
         def get(self, name):
