@@ -38,6 +38,7 @@ extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
 extern idRenderWorld *gameRenderWorld;
 
 static idCVar r_dcWorldLight( "r_dcWorldLight", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "the flashlight and muzzle flashes light the map" );
+static idCVar r_dcBump( "r_dcBump", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "that light shows the relief of the surfaces" );
 
 namespace {
 
@@ -57,7 +58,8 @@ struct Entry { unsigned hash, offset, size; };
 
 struct Material {
 	unsigned	hash, texture, glow;
-	byte		mode, flags, glowMode, glowFlags;
+	byte		mode : 4, glowMode : 4, flags : 4, glowFlags : 4;
+	unsigned short bump;		// index in bumps + 1, 0: none
 };
 
 struct Chunk {
@@ -113,6 +115,8 @@ Container	mapFile, modelFile;
 idFile *	textureFile;
 Material *	materials;
 int			numMaterials;
+unsigned *	bumps;				// normal maps in textures.dcp
+int			numBumps;
 struct ImageEntry { unsigned hash, offset; };
 ImageEntry *	images;			// textures by image name, for GUIs
 int			numImages;
@@ -524,6 +528,8 @@ ID_INLINE float Turn( const Out &a, const Out &b, const Out &c ) {
 	return ( b.x - a.x ) * ( c.y - a.y ) - ( b.y - a.y ) * ( c.x - a.x );
 }
 
+// BUMP: black, the colour of the corner is for the relief, see BumpColors
+template<bool BUMP = false>
 ID_INLINE void Emit( const Out &o, bool last ) {
 #ifdef DC_FRAMESTATS
 	if ( counting ) {
@@ -540,7 +546,10 @@ ID_INLINE void Emit( const Out &o, bool last ) {
 	const unsigned f4 = from[4], f5 = from[5], f6 = from[6];
 	to[4] = f4;
 	to[5] = f5;
-	to[6] = f6;
+	to[6] = BUMP ? 0 : f6;
+	if ( BUMP ) {
+		to[7] = f6;
+	}
 	pvr_dr_commit( to );
 }
 
@@ -566,6 +575,7 @@ Out Cut( const Out &a, const Out &b ) {
 }
 
 // one triangle that may cross the near plane, keeps the winding
+template<bool BUMP = false>
 __attribute__( ( optimize( "O2" ) ) ) void EmitClipped( const Out &a, const Out &b, const Out &c ) {
 	// half of them end here, before anything is divided or copied
 	if ( !twoSided && a.x * ( b.y * c.w - c.y * b.w ) + a.y * ( c.x * b.w - b.x * c.w ) + a.w * ( b.x * c.y - c.x * b.y ) <= 0.0f ) {
@@ -581,9 +591,9 @@ __attribute__( ( optimize( "O2" ) ) ) void EmitClipped( const Out &a, const Out 
 			return;
 		}
 		Keep( 1 );
-		Emit( p[0], false );
-		Emit( p[1], false );
-		Emit( p[2], true );
+		Emit<BUMP>( p[0], false );
+		Emit<BUMP>( p[1], false );
+		Emit<BUMP>( p[2], true );
 		return;
 	}
 	const Out *in[3] = { &a, &b, &c };
@@ -610,12 +620,12 @@ __attribute__( ( optimize( "O2" ) ) ) void EmitClipped( const Out &a, const Out 
 		return;
 	}
 	Keep( n - 2 );
-	Emit( poly[0], false );
-	Emit( poly[1], false );
+	Emit<BUMP>( poly[0], false );
+	Emit<BUMP>( poly[1], false );
 	if ( n == 4 ) {
-		Emit( poly[3], false );
+		Emit<BUMP>( poly[3], false );
 	}
-	Emit( poly[2], true );
+	Emit<BUMP>( poly[2], true );
 }
 
 // of the first corners of work
@@ -728,6 +738,11 @@ void OpenTranslucent( void ) {
 	}
 }
 
+// The opaque list leaves 0 in the alpha of the picture where a chunk of the map
+// is: DrawLit puts the relief there.
+unsigned	chunkAlpha;
+enum { NOT_LIT, LIT, LIT_RELIEF } litPass;		// LIT_RELIEF: times the alpha of the picture
+
 bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 	const int mode = glow ? m.glowMode : m.mode;
 	const int flags = glow ? m.glowFlags : m.flags;
@@ -751,6 +766,12 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 		ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
 	}
 	ctx.gen.culling = PVR_CULLING_NONE;		// what is turned away does not come this far
+	chunkAlpha = 0xff000000u;
+	if ( list == PVR_LIST_OP_POLY ) {
+		ctx.gen.alpha = PVR_ALPHA_ENABLE;
+		ctx.txr.env = PVR_TXRENV_MODULATEALPHA;
+		chunkAlpha = 0;
+	}
 	twoSided = ( flags & TWOSIDED ) != 0;
 #ifdef DC_FRAMESTATS
 	if ( !r_dcCull.GetBool() && !twoSided ) {
@@ -765,8 +786,8 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 	if ( list == PVR_LIST_TR_POLY ) {
 		ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
 		if ( mode == ADD ) {
-			ctx.txr.env = PVR_TXRENV_MODULATE;
-			ctx.blend.src = PVR_BLEND_ONE;
+			ctx.txr.env = litPass ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_MODULATE;
+			ctx.blend.src = litPass == LIT_RELIEF ? PVR_BLEND_DESTALPHA : PVR_BLEND_ONE;
 			ctx.blend.dst = PVR_BLEND_ONE;
 		} else if ( mode == FILTER ) {
 			ctx.txr.env = PVR_TXRENV_MODULATE;
@@ -1079,7 +1100,7 @@ void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 		clip |= o.w < NEAR_Z;
 		o.u = v->st[0] * ( 1.0f / 1024.0f );
 		o.v = v->st[1] * ( 1.0f / 1024.0f );
-		o.color = bright ? brightColor : 0xff000000u | v->color;
+		o.color = bright ? brightColor : chunkAlpha | v->color;
 	}
 	if ( !bright ) {
 		if ( c.lamp0 ) {
@@ -1759,7 +1780,7 @@ bool AddThing( const idRenderEntityLocal *e, unsigned hash, const byte *blob, in
 	}
 	if ( !found ) {
 		if ( newThing == frame || m->lastUsed == frame ) {
-			return false;		// one per frame
+			return false;		// one per frame, only what is seen counts
 		}
 		newThing = frame;
 		m->hash = hash;
@@ -2036,8 +2057,10 @@ void DrawShadows( void ) {
 // and explosions light the map in a second pass: the triangles inside of it are drawn again, cut
 // into pieces small enough for a round spot, and added with their texture.
 const int	MAX_BEAMS = 4;
-const int	MAX_LIT = 128;
-const int	MAX_LIT_TRIS = 1000;		// per frame
+const int	MAX_LIT = 80;
+const int	MAX_LIT_TRIS = 600;		// per frame, only what is seen counts
+const float	RELIEF_REACH = 350.0f;		// too fine to be seen beyond
+const float	RELIEF_DEPTH = 1.5f;		// 1: as steep as the normal map says
 
 struct Beam {
 	bool	point;
@@ -2047,12 +2070,24 @@ struct Beam {
 	float	rank;						// the player's own first, then what is bright on the screen
 	idVec3	eye;						// the view
 } beams[MAX_BEAMS], beam;				// beam: in the space of the item
-int		numBeams;
+int		numBeams, bumpBeam;			// the one that shows the relief
 struct Lit { const byte *blob; const Chunk *chunk; const idRenderEntityLocal *entity; int beam; float key; };
 Lit		lit[MAX_LIT];
 int		numLit;
 struct LitVertex { idVec3 p, n, c; float u, v, light; int out; Out o; };	// c: place in the light, out: beyond its sides
 int		litBudget;
+
+// Triangles that show the relief are drawn twice. First their normal map, for
+// which the PVR computes how bright each texel is, into the alpha of the
+// picture; then the light, times that alpha.
+struct Relief { Out o[3]; unsigned bump[3]; bool near; };	// near: not projected yet, may cross the near plane
+const int	MAX_RELIEF = 48;
+Relief		relief[MAX_RELIEF];
+int			numRelief;
+bool		bumped;					// this chunk
+Resource *	bumpTexture;
+const Material *bumpMaterial;
+idVec3		faceS, faceT, faceN;	// directions of the texture on the triangle, and out of it
 
 void FindBeams( const idRenderWorldLocal *world, int viewID ) {
 	numBeams = 0;
@@ -2121,9 +2156,30 @@ void FindBeams( const idRenderWorldLocal *world, int viewID ) {
 		}
 		beams[at] = b;
 	}
+	bumpBeam = r_dcBump.GetBool() ? 0 : -1;
+	for ( int i = 1; i < numBeams && bumpBeam >= 0; i++ ) {
+		const Beam &a = beams[i], &b = beams[bumpBeam];
+		if ( a.rank > b.rank || ( a.rank == b.rank && b.point && !a.point ) ) {
+			bumpBeam = i;
+		}
+	}
 }
 
-void AddLit( const byte *blob, const Chunk *c, const idRenderEntityLocal *e, const idVec3 &center, float radius ) {
+// is a box beyond one side of the cone?
+bool OutsideCone( const Beam &b, const idVec3 &center, const idVec3 &ext ) {
+	const idVec3 d = center - b.origin;
+	for ( int i = 0; i < 4; i++ ) {
+		const idVec3 &side = i & 2 ? b.up : b.right;
+		const idVec3 out = i & 1 ? -side - b.dir : side - b.dir;
+		if ( d * out > idMath::Fabs( out.x ) * ext.x + idMath::Fabs( out.y ) * ext.y + idMath::Fabs( out.z ) * ext.z ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void AddLit( const byte *blob, const Chunk *c, const idRenderEntityLocal *e, const idVec3 &center, const idVec3 &ext ) {
+	const float radius = ext.Length();
 	for ( int i = 0; i < numBeams; i++ ) {
 		const Beam &b = beams[i];
 		const idVec3 d = center - b.origin;
@@ -2139,7 +2195,8 @@ void AddLit( const byte *blob, const Chunk *c, const idRenderEntityLocal *e, con
 		} else {
 			const float depth = d * b.dir;
 			const float aside = idMath::Sqrt( Max( d.LengthSqr() - depth * depth, 0.0f ) ) - radius;
-			if ( depth < -radius || depth > b.end + radius || aside * 0.9f > ( Max( depth, 0.0f ) + radius ) * b.tangent ) {
+			if ( depth < -radius || depth > b.end + radius || aside * 0.9f > ( Max( depth, 0.0f ) + radius ) * b.tangent ||
+					OutsideCone( b, center, e ? idVec3( radius, radius, radius ) : ext ) ) {
 				continue;
 			}
 			key = Max( depth - radius, 0.0f ) + Max( aside, 0.0f ) * 2.0f;
@@ -2167,8 +2224,136 @@ void AddLit( const byte *blob, const Chunk *c, const idRenderEntityLocal *e, con
 	}
 }
 
+ID_INLINE float RootInv( float x ) {		// 1 / sqrt( x )
+	__asm__( "fsrra %0" : "+f" ( x ) );
+	return x;
+}
+
+ID_INLINE void Unit( idVec3 &v ) {
+	v *= RootInv( Max( v.LengthSqr(), 1e-12f ) );
+}
+
+unsigned	litAlpha;
+
+// How the PVR gets the light of a texel: with S and R, the height and the
+// direction of its normal, K1 + K2 * sin( S ) + K3 * cos( S ) * cos( R - Q ).
+// The corners hold K1, K2, K3 and Q, from the top byte to the lowest.
+__attribute__( ( optimize( "O2" ) ) ) void BumpColors( const LitVertex *const v[3], unsigned color[3] ) {
+	const float base = beam.point ? 0.0f : 0.35f, rest = 1.0f - base;
+	float x[3], y[3], z[3], flat[3], q[3];
+	float sx = 0.0f, sy = 0.0f;
+	for ( int i = 0; i < 3; i++ ) {
+		const idVec3 d = beam.origin - v[i]->p;
+		const float inv = RootInv( Max( d.LengthSqr(), 1.0f ) );
+		x[i] = ( d * faceS ) * inv;
+		y[i] = ( d * faceT ) * inv;
+		z[i] = idMath::Fabs( d * faceN ) * inv;
+		sx += x[i];
+		sy += y[i];
+	}
+	float low = 1e9f, high = -1e9f;
+	for ( int i = 0; i < 3; i++ ) {
+		const float square = Max( x[i] * x[i] + y[i] * y[i], 1e-6f );
+		flat[i] = square * RootInv( square );
+		q[i] = idMath::ATan16( y[i], x[i] ) * ( 128.0f / idMath::PI );
+		if ( i ) {
+			q[i] += q[i] - q[0] > 128.0f ? -256.0f : q[i] - q[0] < -128.0f ? 256.0f : 0.0f;
+		}
+		low = Min( low, q[i] );
+		high = Max( high, q[i] );
+	}
+	float turn = low < 0.0f ? 256.0f : high > 255.0f ? -256.0f : 0.0f;
+	if ( high - low > 80.0f || low + turn < 0.0f || high + turn > 255.0f ) {
+		// one direction for all three
+		const float inv = RootInv( Max( sx * sx + sy * sy, 1e-6f ) );
+		q[0] = q[1] = q[2] = idMath::ATan16( sy, sx ) * ( 128.0f / idMath::PI );
+		turn = q[0] < 0.0f ? 256.0f : 0.0f;
+		for ( int i = 0; i < 3; i++ ) {
+			flat[i] = Max( ( x[i] * sx + y[i] * sy ) * inv, 0.0f );
+		}
+	}
+	for ( int i = 0; i < 3; i++ ) {
+		color[i] = (unsigned)( base * 255.0f ) << 24 | (unsigned)( Min( z[i], 1.0f ) * rest * 255.0f ) << 16 |
+			(unsigned)Min( flat[i] * rest * RELIEF_DEPTH * 255.0f, 255.0f ) << 8 | ( (unsigned)(int)( q[i] + turn ) & 255 );
+	}
+}
+
+// the directions in which s and t grow, false: the texture has none there
+bool FaceDirections( const LitVertex &a, const LitVertex &b, const LitVertex &c ) {
+	const idVec3 p = b.p - a.p, q = c.p - a.p;
+	const float pu = b.u - a.u, pv = b.v - a.v, qu = c.u - a.u, qv = c.v - a.v;
+	const float area = pu * qv - pv * qu;
+	if ( idMath::Fabs( area ) < 1e-9f ) {
+		return false;
+	}
+	const float sign = area < 0.0f ? -1.0f : 1.0f;
+	faceS = ( p * qv - q * pv ) * sign;
+	faceT = ( q * pu - p * qu ) * sign;
+	faceN = p.Cross( q );
+	Unit( faceS );
+	Unit( faceT );
+	Unit( faceN );
+	return true;
+}
+
+template<bool BUMP>
+void EmitRelief( const Relief &r ) {
+	if ( r.near ) {
+		EmitClipped<BUMP>( r.o[0], r.o[1], r.o[2] );
+	} else {
+		Keep( 1 );
+		kept += BUMP ? 12 : 0;		// the second colour
+		Emit<BUMP>( r.o[0], false );
+		Emit<BUMP>( r.o[1], false );
+		Emit<BUMP>( r.o[2], true );
+	}
+}
+
+void FlushRelief( void ) {
+	if ( !numRelief ) {
+		return;
+	}
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+	// The PVR cannot filter normal maps.
+	pvr_poly_cxt_txr( &ctx, PVR_LIST_TR_POLY, bumpTexture->format & ~( 1u << 31 ), bumpTexture->side, bumpTexture->side, bumpTexture->base, PVR_FILTER_NONE );
+	ctx.txr.mipmap = ( (unsigned)bumpTexture->format >> 31 ) != 0;
+	ctx.txr.env = PVR_TXRENV_MODULATE;
+	ctx.gen.specular = PVR_SPECULAR_ENABLE;
+	ctx.gen.culling = PVR_CULLING_NONE;
+	ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+	ctx.blend.src = PVR_BLEND_ONE;
+	ctx.blend.dst = PVR_BLEND_ONE;
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
+	twoSided = ( bumpMaterial->flags & TWOSIDED ) != 0;
+	for ( int i = 0; i < numRelief; i++ ) {
+		Relief &r = relief[i];
+		for ( int k = 0; k < 3; k++ ) {
+			const unsigned light = r.o[k].color;
+			r.o[k].color = r.bump[k];
+			r.bump[k] = light;
+		}
+		EmitRelief<true>( r );
+	}
+	Material m = *bumpMaterial;
+	m.mode = ADD;
+	litPass = LIT_RELIEF;
+	if ( SubmitHeader( m, false, PVR_LIST_TR_POLY ) ) {
+		for ( int i = 0; i < numRelief; i++ ) {
+			Relief &r = relief[i];
+			for ( int k = 0; k < 3; k++ ) {
+				r.o[k].color = r.bump[k];
+			}
+			EmitRelief<false>( r );
+		}
+	}
+	litPass = LIT;
+	numRelief = 0;
+}
+
 // where it is in the light
-void PlaceVertex( LitVertex &v ) {
+ID_INLINE void PlaceVertex( LitVertex &v ) {
 	const idVec3 d = v.p - beam.origin;
 	if ( beam.point ) {
 		v.c = d;
@@ -2182,17 +2367,17 @@ void PlaceVertex( LitVertex &v ) {
 }
 
 // light and place on the screen of a corner
-void LightVertex( LitVertex &v ) {
+__attribute__( ( optimize( "O2" ) ) ) void LightVertex( LitVertex &v ) {
 	const idVec3 d = v.p - beam.origin;
 	const float lengthSqr = d.LengthSqr();
 	const float side = d * v.n;
-	const float facing = idMath::Fabs( side ) * idMath::InvSqrt( Max( lengthSqr, 1.0f ) );
+	const float facing = idMath::Fabs( side ) * RootInv( Max( lengthSqr, 1.0f ) );
 	float light = 0.0f;
 	if ( beam.point ) {
 		const float r = lengthSqr / ( beam.end * beam.end );
 		// not from behind: what we see of the wall is the other side
 		if ( r < 1.0f && side * ( ( v.p - beam.eye ) * v.n ) >= 0.0f ) {
-			light = ( 1.0f - r ) * ( 1.0f - r ) * facing;
+			light = ( 1.0f - r ) * ( 1.0f - r ) * ( bumped ? 1.0f : facing );
 		}
 	} else {
 		const float depth = v.c.z;
@@ -2200,7 +2385,7 @@ void LightVertex( LitVertex &v ) {
 			const float inv = 1.0f / depth, s = v.c.x * inv, t = v.c.y * inv, r = s * s + t * t;
 			if ( r < 1.0f ) {
 				const float away = depth / beam.end;
-				light = Min( ( 1.0f - r ) * 1.6f, 1.0f ) * ( 1.0f - away * away ) * ( 0.35f + 0.65f * facing );
+				light = Min( ( 1.0f - r ) * 1.6f, 1.0f ) * ( 1.0f - away * away ) * ( bumped ? 1.0f : 0.35f + 0.65f * facing );
 			}
 		}
 	}
@@ -2208,7 +2393,7 @@ void LightVertex( LitVertex &v ) {
 	mat_trans_single3_nodiv_nomod( v.p.x, v.p.y, v.p.z, v.o.x, v.o.y, v.o.w );
 	v.o.u = v.u;
 	v.o.v = v.v;
-	v.o.color = 0xff000000u | Min( (int)( beam.color.x * light ), 255 ) << 16 |
+	v.o.color = litAlpha | Min( (int)( beam.color.x * light ), 255 ) << 16 |
 		Min( (int)( beam.color.y * light ), 255 ) << 8 | Min( (int)( beam.color.z * light ), 255 );
 }
 
@@ -2245,7 +2430,16 @@ float TriangleDistanceSqr( const idVec3 &a, const idVec3 &b, const idVec3 &c ) {
 
 void LitTriangle( const LitVertex &a, const LitVertex &b, const LitVertex &c, int depth ) {
 	const LitVertex *v[3] = { &a, &b, &c };
-	if ( litBudget <= 0 || kept > FOR_EFFECTS || ( a.out & b.out & c.out ) ) {
+	if ( litBudget <= 0 || kept + numRelief * 180 > FOR_EFFECTS || ( a.out & b.out & c.out ) ) {
+		return;
+	}
+	// beyond an edge of the picture or turned away: before it is cut into pieces
+	const Out &p0 = a.o, &p1 = b.o, &p2 = c.o;
+	if ( ( p0.x < clipRect.x0 * p0.w && p1.x < clipRect.x0 * p1.w && p2.x < clipRect.x0 * p2.w ) ||
+			( p0.x > clipRect.x1 * p0.w && p1.x > clipRect.x1 * p1.w && p2.x > clipRect.x1 * p2.w ) ||
+			( p0.y < clipRect.y0 * p0.w && p1.y < clipRect.y0 * p1.w && p2.y < clipRect.y0 * p2.w ) ||
+			( p0.y > clipRect.y1 * p0.w && p1.y > clipRect.y1 * p1.w && p2.y > clipRect.y1 * p2.w ) ||
+			( p0.w < NEAR_Z && p1.w < NEAR_Z && p2.w < NEAR_Z ) ) {
 		return;
 	}
 	// the longest side, compared with the width of the cone there
@@ -2279,7 +2473,30 @@ void LitTriangle( const LitVertex &a, const LitVertex &b, const LitVertex &c, in
 		}
 	}
 	if ( a.light + b.light + c.light > ( beam.point ? 0.1f : 0.01f ) ) {
-		EmitClipped( a.o, b.o, c.o );
+		if ( bumped ) {
+			if ( numRelief == MAX_RELIEF ) {
+				FlushRelief();
+			}
+			Relief &to = relief[numRelief++];
+			to.o[0] = a.o;
+			to.o[1] = b.o;
+			to.o[2] = c.o;
+			to.near = a.o.w < NEAR_Z || b.o.w < NEAR_Z || c.o.w < NEAR_Z;
+			if ( !to.near ) {
+				const float scale = depthScale * DC_WORLD_DEPTH;
+				Project( to.o[0], scale, clipRect );
+				Project( to.o[1], scale, clipRect );
+				Project( to.o[2], scale, clipRect );
+				if ( ( to.o[0].out & to.o[1].out & to.o[2].out ) ||
+						( !( bumpMaterial->flags & TWOSIDED ) && Turn( to.o[0], to.o[1], to.o[2] ) <= leastTurn ) ) {
+					numRelief--;
+					return;
+				}
+			}
+			BumpColors( v, to.bump );
+		} else {
+			EmitClipped( a.o, b.o, c.o );
+		}
 		litBudget--;
 		statLitTris++;
 	}
@@ -2328,19 +2545,30 @@ void DrawLit( void ) {
 			PlaceVertex( verts[k] );
 		}
 		const byte *strips = l.blob + c.data + c.numVerts * sizeof( Vertex ), *end = strips + c.stripBytes;
+		// only the corners of what we see and the light reaches are worth it
+		static bool used[MAX_CHUNK_VERTS], seen[2048];		// numTris has 11 bits
+		memset( used, 0, n );
+		const bool both = ( materials[c.material].flags & TWOSIDED ) != 0;
 		bool reached = false;
+		int tri = 0;
 		for ( const byte *s = strips; s < end && *s >= 3; s += *s + 1 ) {
-			for ( int k = 3; k <= *s; k++ ) {
+			for ( int k = 3; k <= *s && tri < 2048; k++, tri++ ) {
+				seen[tri] = false;
 				LitVertex &x = verts[s[k - 2]], &y = verts[s[k - 1]], &z = verts[s[k]];
 				if ( x.out & y.out & z.out ) {
 					continue;
 				}
-				reached = true;
 				idVec3 normal = ( y.p - x.p ).Cross( z.p - x.p );
 				// the strips turn both ways: take the side we see
-				if ( normal * ( x.p - beam.eye ) > 0.0f ) {
+				const float side = normal * ( x.p - beam.eye );
+				if ( !both && ( k & 1 ? side <= 0.0f : side >= 0.0f ) ) {
+					continue;
+				}
+				if ( side > 0.0f ) {
 					normal = -normal;
 				}
+				reached = seen[tri] = true;
+				used[s[k - 2]] = used[s[k - 1]] = used[s[k]] = true;
 				x.n += normal;
 				y.n += normal;
 				z.n += normal;
@@ -2350,16 +2578,30 @@ void DrawLit( void ) {
 			continue;
 		}
 		bool header = false;
+		bumpMaterial = &materials[c.material];
+		bumpTexture = l.beam == bumpBeam && l.key < RELIEF_REACH && bumpMaterial->bump && bumpMaterial->mode == OPAQUE_MODE && Texture( bumpMaterial->texture ) ?
+			Texture( bumps[bumpMaterial->bump - 1] ) : NULL;
+		bumped = bumpTexture != NULL;
+		litAlpha = bumpMaterial->mode == PUNCH ? 0xff000000u : 0;
+		litPass = LIT;
 		for ( int k = 0; k < n; k++ ) {
-			verts[k].n.NormalizeFast();
-			LightVertex( verts[k] );
+			if ( used[k] ) {
+				Unit( verts[k].n );
+				LightVertex( verts[k] );
+			}
 		}
+		const int numTris = tri;
+		tri = 0;
 		for ( const byte *s = strips; s < end && *s >= 3; s += *s + 1 ) {
-			for ( int k = 3; k <= *s; k++ ) {
-				if ( verts[s[k - 2]].out & verts[s[k - 1]].out & verts[s[k]].out ) {
+			for ( int k = 3; k <= *s && tri < numTris; k++ ) {
+				if ( !seen[tri++] ) {
 					continue;
 				}
-				if ( !header ) {
+				if ( bumped ) {
+					if ( !FaceDirections( verts[s[k - 2]], verts[s[k - 1]], verts[s[k]] ) ) {
+						continue;
+					}
+				} else if ( !header ) {
 					Material m = materials[c.material];
 					m.flags &= ~FULLBRIGHT;
 					m.mode = m.mode == PUNCH ? GLASS : ADD;		// GLASS: the holes of a grate stay dark
@@ -2379,7 +2621,9 @@ void DrawLit( void ) {
 				break;
 			}
 		}
+		FlushRelief();
 	}
+	litPass = NOT_LIT;
 #ifdef DC_FRAMESTATS
 	statLitFull += litBudget <= 0;
 	statLitMost = Max( statLitMost, MAX_LIT_TRIS - litBudget );
@@ -2455,7 +2699,7 @@ void DrawBlob( const byte *blob, const idRenderEntityLocal *e, const portalArea_
 			continue;
 		}
 		if ( numBeams && materials[c->material].mode <= PUNCH && !( materials[c->material].flags & FULLBRIGHT ) ) {
-			AddLit( blob, c, e, center, ext.Length() );
+			AddLit( blob, c, e, center, ext );
 		}
 		Passes( c->material, 0, blob, c, e, [&]( bool bright ) { DrawChunk( blob, *c, bright ); } );
 	}
@@ -3232,17 +3476,24 @@ bool LoadMaterials( void ) {
 	if ( !f ) {
 		return false;
 	}
-	bool ok = f->Read( magic, 4 ) == 4 && !memcmp( magic, "DCM1", 4 ) && f->Read( &numMaterials, 4 ) == 4 && numMaterials > 0 && numMaterials < 32768;
+	bool ok = f->Read( magic, 4 ) == 4 && !memcmp( magic, "DCM2", 4 ) && f->Read( &numMaterials, 4 ) == 4 && numMaterials > 0 && numMaterials < 32768;
 	if ( ok ) {
 		materials = (Material *)Mem_Alloc( numMaterials * sizeof( Material ) );
-		ok = f->Read( materials, numMaterials * sizeof( Material ) ) == numMaterials * (int)sizeof( Material );
+		ok = f->Read( materials, numMaterials * sizeof( Material ) ) == numMaterials * (int)sizeof( Material ) &&
+			f->Read( &numBumps, 4 ) == 4 && numBumps >= 0 && numBumps < 65536;
+	}
+	if ( ok && numBumps ) {
+		bumps = (unsigned *)Mem_Alloc( numBumps * sizeof( bumps[0] ) );
+		ok = f->Read( bumps, numBumps * sizeof( bumps[0] ) ) == numBumps * (int)sizeof( bumps[0] );
 	}
 	fileSystem->CloseFile( f );
 	if ( !ok ) {
 		common->Warning( "dcworld/materials.dct is damaged" );
 		Mem_Free( materials );
+		Mem_Free( bumps );
 		materials = NULL;
-		numMaterials = 0;
+		bumps = NULL;
+		numMaterials = numBumps = 0;
 		return false;
 	}
 	for ( int i = 0; i < 256; i++ ) {
