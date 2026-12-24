@@ -85,7 +85,7 @@ bleiben flüssig, während NetSurf eine Seite aufbaut.
 |---|---|
 | Joypad | Stick: Zeiger, A: klicken, B: zurück, X: tippen, Y: neu laden oder anhalten, Steuerkreuz: rollen, L/R: Seite zurück/vor, START: Menü |
 | Maus | links: klicken, rechts: Menü, Rad: rollen |
-| Tastatur | deutsch oder US (Menü), F1/Esc: Menü, F5: neu laden, F6 oder Strg+L: Adresse, Alt+Links/Rechts: zurück/vor |
+| Tastatur | deutsch oder US (Menü), F1/Esc: Menü, F5: neu laden, F6 oder Strg+L: Adresse, Alt+Links/Rechts: zurück/vor, Strg und + - 0: Zoom |
 
 - Ohne angeschlossene Tastatur öffnet ein Klick in ein Textfeld die
   Bildschirmtastatur. Die Seite rückt so weit hoch, dass das Feld sichtbar bleibt.
@@ -93,8 +93,7 @@ bleiben flüssig, während NetSurf eine Seite aufbaut.
 - „TV-Rand“ zeigt die Seite in 92,5 % der Größe, für Fernseher, die den Rand
   abschneiden.
 - Rollen auf dem Wikipedia-Artikel: 7,7 ms je Schritt (Flycast).
-- Zoom fehlt: Die eingebaute Schrift hat nur feste Größen, beim Verkleinern
-  überlappen die Texte.
+- Zoom: Tasten „Größer“ und „Kleiner“ im Menü, siehe „Schrift und Zoom“.
 
 ## Sprache und Einstellungen
 
@@ -167,6 +166,23 @@ kommen noch dazu.
   mischt Speicherinhalt und Schwankungen der Zugriffszeiten. Für Bankgeschäfte
   und Ähnliches ist der Browser nicht gedacht.
 
+## Schrift und Zoom
+
+- `browser/ui/page_font.py` malt Liberation Sans und Mono (Maße wie Arial und
+  Courier) einmal auf dem PC, geglättet und in 14 Größen: `page.bin`, 2 MB. Auf
+  der Konsole läuft dafür keine Schriftbibliothek.
+- `browser/dc/font_dc.c` lädt eine Größe erst, wenn eine Seite sie braucht (höchstens
+  64 KB, in den Videospeicher). Höchstens 24 bleiben geladen.
+- Latein, Griechisch und Kyrillisch sind enthalten. Was fehlt, zeigt die alte
+  Pixelschrift von NetSurf, etwa Japanisch als Kästchen mit der Nummer.
+- Zoom 80, 100, 125, 150 und 200 %: Der Browser ändert die Auflösung (dpi) und
+  ordnet die Seite neu an, der Text bricht also um. Die Stufe liegt auf der Memory Card.
+- Scrollen im Wikipedia-Artikel „Dreamcast“ in Flycast: 6,1 ms je Schritt, mit der
+  Pixelschrift 6,4 ms. Der Videospeicher ist auf der Konsole beim Lesen langsamer
+  als in Flycast, das ist dort noch zu messen.
+- Dateien von der Disc mit `setvbuf(f, NULL, _IONBF, 0)` und in großen Stücken lesen:
+  Mit dem Puffer der C-Bibliothek dauerte `ui.bin` 4,4 s statt 0,05 s.
+
 ## Prüfung des Anschlusses für YouTube
 
 - Die Suche antwortet ohne Schlüssel und ohne JavaScript (geprüft, 21 Treffer).
@@ -189,5 +205,5 @@ kommen noch dazu.
 - [x] Englisch und Deutsch, Einstellungen auf der Memory Card
 - [x] YouTube: Suche und Player
 - [ ] Film von YouTube auf der Konsole prüfen
-- [ ] Geglättete Schrift in Seiten, Zoom
+- [x] Geglättete Schrift in Seiten, Zoom
 - [x] Image Creator

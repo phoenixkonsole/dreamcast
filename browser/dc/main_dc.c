@@ -96,7 +96,7 @@ static void status_page(bool check)
 
 /* ---------------------------------------------------- settings and language */
 
-struct dc_settings dc_settings;
+struct dc_settings dc_settings = { .zoom = 1 };
 #define FILE_NAME "DCBROWSER"
 
 static bool card(char *path)
@@ -110,16 +110,18 @@ static bool card(char *path)
 
 static void settings_load(void)
 {
-	char path[32], data[8] = "";
+	char path[32], data[9] = "";
 	file_t f;
 
 	dc_german = dc_settings.keys_german = access("/cd/res/german", F_OK) == 0;
 	if (!card(path) || (f = fs_open(path, O_RDONLY)) == FILEHND_INVALID)
 		return;
-	if (fs_read(f, data, 7) == 7 && memcmp(data, "DCB1", 4) == 0) {
+	if (fs_read(f, data, 8) >= 7 && memcmp(data, "DCB1", 4) == 0) {
 		dc_german = data[4] == '1';
 		dc_settings.keys_german = data[5] == '1';
 		dc_settings.edge = data[6] == '1';
+		if (data[7] >= '0' && data[7] < '0' + DC_ZOOMS)          /* not in old files */
+			dc_settings.zoom = data[7] - '0';
 	}
 	fs_close(f);
 	printf("[DC] settings %s\n", data);
@@ -143,12 +145,12 @@ void dc_settings_save(void)
 				(e > 700 && e < 880) ? 2 : 1;
 			icon[y * 16 + x / 2] = x & 1 ? icon[y * 16 + x / 2] | c : c << 4;
 		}
-	sprintf(data, "DCB1%d%d%d", dc_german, dc_settings.keys_german, dc_settings.edge);
+	sprintf(data, "DCB1%d%d%d%d", dc_german, dc_settings.keys_german, dc_settings.edge, dc_settings.zoom);
 	f = fs_open(path, O_WRONLY | O_CREAT | O_TRUNC);
 	if (f == FILEHND_INVALID)
 		return;
 	fs_vmu_set_header(f, &p);
-	fs_write(f, data, 7);
+	fs_write(f, data, 8);
 	printf("[DC] settings saved %s: %d\n", data, fs_close(f));
 }
 

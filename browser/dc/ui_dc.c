@@ -19,6 +19,7 @@
 #include "netsurf/browser_window.h"
 #include "netsurf/keypress.h"
 #include "desktop/browser_history.h"
+#include "desktop/browser_private.h"
 
 #include "dc_ui.h"
 #include "yt_net.h"
@@ -45,7 +46,7 @@ static volatile bool changed;
 
 void dc_ui_changed(void) { changed = true; }
 
-enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_SAVE };
+enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE };
 static struct { uint8_t what; int value; char *text; } commands[64];
 static unsigned c_in, c_out;
 static int scroll_x, scroll_y;
@@ -195,6 +196,32 @@ static void key(struct browser_window *bw, int code)
 	}
 }
 
+static void layout_again(struct browser_window *bw)
+{
+	if (bw->parent == NULL)
+		browser_window_reformat(bw, false, W, H);
+	else
+		browser_window_reformat(bw, false, bw->width, bw->height);
+	for (int i = 0; bw->children != NULL && i < bw->rows * bw->cols; i++)
+		layout_again(&bw->children[i]);
+	for (int i = 0; bw->iframes != NULL && i < bw->iframe_count; i++)
+		layout_again(&bw->iframes[i]);
+}
+
+/* the text at the top of the screen stays there */
+static void zoom(struct browser_window *bw)
+{
+	const int top = page.top;
+	int w, before = 0, after = 0;
+
+	dc_zoom_use();
+	browser_window_get_extents(bw, false, &w, &before);
+	layout_again(bw);
+	browser_window_get_extents(bw, false, &w, &after);
+	if (top > 0 && before > 0)
+		dc_gui_scroll(0, (int)((int64_t)top * after / before) - page.top);
+}
+
 bool dc_ui_commands(void)
 {
 	struct browser_window *bw = dc_gui_window();
@@ -236,6 +263,7 @@ bool dc_ui_commands(void)
 			if (strncmp(page.url, "file:///ram/", 12) == 0)
 				browser_window_reload(bw, true);
 			break;
+		case C_ZOOM: zoom(bw); break;
 		case C_SAVE: dc_settings_save(); break;
 		}
 		free(text);
@@ -406,21 +434,23 @@ static bool by_pad;             /* the last choice was made with it */
 static int menu_at;
 static bool unsaved;            /* settings changed in the menu */
 
-enum { M_BACK, M_FORWARD, M_RELOAD, M_ADDRESS, M_YOUTUBE, M_HOME, M_NETWORK, M_LANGUAGE, M_LAYOUT, M_EDGE, M_COUNT };
+enum { M_BACK, M_FORWARD, M_RELOAD, M_ADDRESS, M_YOUTUBE, M_LARGER, M_HOME, M_NETWORK, M_LANGUAGE, M_LAYOUT, M_EDGE,
+       M_SMALLER, M_COUNT };
 
 #define ROW (M_COUNT / 2)
 
 static void tile_box(int i, int *x, int *y)
 {
-	*x = MARGIN + (i % ROW) * 120;
+	*x = MARGIN + (i % ROW) * 100;
 	*y = 80 + (i / ROW) * 92;
 }
-#define TILE_W 112
+#define TILE_W 92
 #define TILE_H 84
 
 static bool tile_active(int i)
 {
-	return i == M_BACK ? page.back : i == M_FORWARD ? page.forward : true;
+	return i == M_BACK ? page.back : i == M_FORWARD ? page.forward :
+		i == M_LARGER ? dc_settings.zoom < DC_ZOOMS - 1 : i == M_SMALLER ? dc_settings.zoom > 0 : true;
 }
 
 static void open_panel(int m)
@@ -441,6 +471,22 @@ static void close_panel(void)
 
 static void open_keys(bool address);
 
+/* step 0: back to 100 % */
+static void zoom_by(int step)
+{
+	const int to = step == 0 ? 1 : clamp(dc_settings.zoom + step, 0, DC_ZOOMS - 1);
+
+	if (to == dc_settings.zoom)
+		return;
+	dc_settings.zoom = to;
+	order(C_ZOOM, 0, NULL);
+	changed = unsaved = true;
+	if (mode == PAGE) {             /* with the keyboard */
+		order(C_SAVE, 0, NULL);
+		unsaved = false;
+	}
+}
+
 static void choose(int i)
 {
 	if (!tile_active(i))
@@ -459,6 +505,8 @@ static void choose(int i)
 		changed = unsaved = true;
 		return;
 	case M_LAYOUT: dc_settings.keys_german = !dc_settings.keys_german; changed = unsaved = true; return;        /* the menu stays */
+	case M_LARGER: zoom_by(1); return;
+	case M_SMALLER: zoom_by(-1); return;
 	case M_EDGE: dc_settings.edge = !dc_settings.edge; changed = unsaved = true; return;
 	}
 	close_panel();
@@ -466,16 +514,20 @@ static void choose(int i)
 
 static void draw_menu(int top)
 {
-	static const uint16_t symbols[M_COUNT] = { S_BACK, S_FORWARD, S_RELOAD, S_KEYBOARD, S_YOUTUBE, S_HOME, S_NETWORK,
-						    S_LANGUAGE, S_LAYOUT, S_EDGE };
+	static const uint16_t symbols[M_COUNT] = { S_BACK, S_FORWARD, S_RELOAD, S_KEYBOARD, S_YOUTUBE, S_LARGER, S_HOME, S_NETWORK,
+						    S_LANGUAGE, S_LAYOUT, S_EDGE, S_SMALLER };
 	const char *names[M_COUNT] = {
 		T("Back", "Zurück"), T("Forward", "Vor"), page.loading ? T("Stop", "Anhalten") : T("Reload", "Neu laden"),
-		T("Address", "Adresse"), "YouTube", T("Home", "Startseite"),
+		T("Address", "Adresse"), "YouTube", T("Larger", "Größer"), T("Home", "Startseite"),
 		T("Network", "Netzwerk"), T("English", "Deutsch"), dc_settings.keys_german ? T("Keys: DE", "Tasten: DE") : T("Keys: US", "Tasten: US"),
-		dc_settings.edge ? T("TV edge: on", "TV-Rand: an") : T("TV edge: off", "TV-Rand: aus") };
+		dc_settings.edge ? T("Edge: on", "Rand: an") : T("Edge: off", "Rand: aus"),
+		T("Smaller", "Kleiner") };
+	char percent[16];
 
 	ui_text(UI_BOLD, MARGIN, top + 16, UI_WHITE, page.title[0] ? page.title :
-	     page.loading ? T("Loading ...", "Lädt ...") : T("No title", "Ohne Titel"), W - 2 * MARGIN);
+	     page.loading ? T("Loading ...", "Lädt ...") : T("No title", "Ohne Titel"), W - 2 * MARGIN - 110);
+	sprintf(percent, "Zoom %d %%", dc_zoom());
+	ui_text(UI_TEXT, W - MARGIN - ui_width(UI_TEXT, percent), top + 19, UI_GREY, percent, 0);
 	ui_text(UI_TEXT, MARGIN, top + 46, UI_GREY, page.url, W - 2 * MARGIN);
 	for (int i = 0; i < M_COUNT; i++) {
 		int x, y;
@@ -963,6 +1015,10 @@ void dc_ui_key(int k, uint8_t mods, int region)
 		if (ctrl && !altgr) {
 			switch (code) {
 			case 'l': open_keys(true); return;
+			case '+': case '=': case '-': case '0':
+				if (!dc_yt_active())
+					zoom_by(code == '0' ? 0 : code == '-' ? -1 : 1);
+				return;
 			case 'a': code = NS_KEY_SELECT_ALL; break;
 			case 'c': code = NS_KEY_COPY_SELECTION; break;
 			case 'v': code = NS_KEY_PASTE; break;
@@ -1122,6 +1178,8 @@ bool dc_ui_init(void)
 
 	if (dc_german)
 		order(C_LANGUAGE, 0, NULL);
+	if (f != NULL)                  /* the buffer is small, with it this takes four seconds */
+		setvbuf(f, NULL, _IONBF, 0);
 	if (f == NULL || fread(head, 1, 8, f) != 8 || memcmp(head, "DCUI", 4) != 0) {
 		printf("[DC] no /cd/res/ui.bin\n");
 		return false;

@@ -9,6 +9,8 @@
   **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
   (Independent JPEG Group), **libpng**, **zlib**, **Expat** (MIT);
   letters of the menu from **DejaVu Sans** (Bitstream Vera license);
+  letters of web pages from **Liberation Sans** and **Mono** (SIL Open Font License
+  1.1, text in `page_font_licence.txt`);
   decoders from **FFmpeg** 7.1.1 (LGPL 2.1 or later). Source code:
   `browser/build.sh` of this repository fetches it and applies the changes.
 - **pvrtex**, TapamN, with parts of **FFmpeg** (LGPL 2.1 or later) and the
@@ -36,6 +38,8 @@
   **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**
   (Independent JPEG Group), **libpng**, **zlib**, **Expat** (MIT);
   Schrift des Menüs aus **DejaVu Sans** (Bitstream-Vera-Lizenz);
+  Schrift der Webseiten aus **Liberation Sans** und **Mono** (SIL Open Font License
+  1.1, Text in `page_font_licence.txt`);
   Decoder aus **FFmpeg** 7.1.1 (LGPL 2.1 oder neuer). Quelltext:
   `browser/build.sh` in diesem Repository lädt ihn und wendet die Änderungen an.
 - **pvrtex**, TapamN, mit Teilen von **FFmpeg** (LGPL 2.1 oder neuer) und den

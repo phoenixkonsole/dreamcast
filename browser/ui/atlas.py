@@ -125,8 +125,17 @@ def flag(d, p, k):
     d.polygon(p(6, 4, 28, 4, 23, 11, 28, 18, 6, 18), 255)
 
 
+def lens_sign(d, p, k, more):
+    d.ellipse(p(3, 3, 22, 22), None, 255, int(2.8 * k))
+    d.line(p(20, 20, 29, 29), 255, int(4 * k))
+    d.rectangle(p(8, 11.4, 17, 13.6), 255)
+    if more:
+        d.rectangle(p(11.4, 8, 13.6, 17), 255)
+
+
 for i, f in enumerate((arrow, lambda d, p, k: arrow(d, p, k, True), reload, keyboard, home, screen, globe, letters, cross, lens, play,
-                       youtube, flag)):
+                       youtube, flag, lambda d, p, k: lens_sign(d, p, k, False),
+                       lambda d, p, k: lens_sign(d, p, k, True))):
     symbol(0x100 + i, 36, f)
 symbol(0x110, 24, lambda d, p, k: d.ellipse(p(0, 0, 31.8, 31.8), 255))      # corners of rounded areas
 symbol(0x112, 24, lambda d, p, k: [d.pieslice(p(0, 0, 32, 32), a, a + 30, int(255 * (a + 30) / 360))

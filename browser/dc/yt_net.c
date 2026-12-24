@@ -74,6 +74,8 @@ static bool start_file(struct yt_get *g, const char *url, int64_t from, int64_t 
 	while (i < 4 && files[i] != NULL)
 		i++;
 	g->file = i < 4 ? fopen(name, "rb") : NULL;
+	if (g->file != NULL)
+		setvbuf(g->file, NULL, _IONBF, 0);
 	if (g->file == NULL) {
 		finish(g, "no such file");
 		return false;

@@ -16,4 +16,4 @@ for f in default.css internal.css quirks.css adblock.css licence.html credits.ht
 done
 install -m 644 "$(realpath "$res/en/Messages")" "$to/Messages"
 install -m 644 "$(realpath "$res/de/Messages")" "$to/Messages.de"
-install -m 644 "$here/Choices" "$here"/pages/start.*.html "$here/ui/ui.bin" "$to/"
+install -m 644 "$here/Choices" "$here"/pages/start.*.html "$here/ui/ui.bin" "$here/ui/page.bin" "$here/ui/page_font_licence.txt" "$to/"

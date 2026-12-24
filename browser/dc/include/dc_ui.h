@@ -50,12 +50,17 @@ void dc_wake(void);
 void dc_wait(int ms);
 
 /* ---- main_dc.c: settings, on the first memory card */
-struct dc_settings { bool german, keys_german, edge; };
+struct dc_settings { bool german, keys_german, edge; uint8_t zoom; };
 extern struct dc_settings dc_settings;
 #define dc_german dc_settings.german
 #define T(en, de) (dc_german ? (de) : (en))
 void dc_settings_save(void);
 void dc_language(void);                 /* texts of NetSurf and pages, after a change */
+
+/* ---- font_dc.c: the zoom of pages, dc_settings.zoom is a step of it */
+#define DC_ZOOMS 5
+int dc_zoom(void);                      /* per cent */
+void dc_zoom_use(void);                 /* in the thread of NetSurf, pages need a new layout then */
 
 /* ---- yt_dc.c: YouTube. The first one returns when the person leaves it. */
 void dc_youtube(const char *text);      /* words, or "=" and the number of a video */
@@ -75,7 +80,7 @@ bool dc_navigate(const char *url);      /* true: a link to YouTube, it opens the
 /* ---- drawing with letters and symbols, between ui_begin() and another texture */
 enum { UI_TEXT, UI_BOLD, UI_SYMBOL };
 enum { S_BACK = 0x100, S_FORWARD, S_RELOAD, S_KEYBOARD, S_HOME, S_EDGE, S_NETWORK, S_LAYOUT, S_CLOSE, S_LENS, S_PLAY,
-       S_YOUTUBE, S_LANGUAGE, S_DISC = 0x110, S_PLAIN, S_SPINNER, S_ARROW = 0x120, S_HAND };
+       S_YOUTUBE, S_LANGUAGE, S_SMALLER, S_LARGER, S_DISC = 0x110, S_PLAIN, S_SPINNER, S_ARROW = 0x120, S_HAND };
 #define UI_ACCENT 0xffe85d04
 #define UI_TILE 0xff263340
 #define UI_WHITE 0xffffffff
