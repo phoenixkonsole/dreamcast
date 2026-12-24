@@ -1,0 +1,289 @@
+/* A translator from 80386 user code to SH-4 code (included by qrx86core.c behind fast86.h).
+ *
+ * jit86() runs blocks from c->eip until the instruction count is used up or something comes that
+ * it leaves to the interpreter: that instruction is then untouched, so faults, hooks and the
+ * structured exception handling see the same state as without a translator.
+ *
+ * R8-R14 hold EAX ECX EDX EBX ESP EBP ESI, R7 EDI, R6 the CPU, R5 0xFFFFF003, R3 the instructions
+ * left. R0-R2 and R4 are free. A memory access keeps the page it last met beside the code and
+ * needs six instructions as long as it stays there and is aligned. Flags are stored only when
+ * something may read them; a comparison and its jump become one. */
+#include "sh4emit.h"
+#ifndef J86_LIMIT
+#define J86_LIMIT (768u * 1024)         /* code of one program at most */
+#endif
+#define J86_CHUNK (64u * 1024)
+#define J86_HASH 1024u                  /* the table for indirect jumps */
+#define J86_BLOCKS 2048u
+#ifndef J86_SYNC
+#ifdef __linux__
+#include <sys/mman.h>
+#define J86_SYNC(p, n) __builtin___clear_cache((char *)(p), (char *)(p) + (n))
+#define J86_NEW(n) mmap(NULL, n, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+#define J86_FREE(p) munmap(p, J86_CHUNK)
+#else
+extern void qrx_sync_code(void *p, size_t n);
+#define J86_SYNC(p, n) qrx_sync_code(p, n)
+#define J86_NEW(n) memalign(32, n)
+#define J86_FREE(p) free(p)
+#endif
+#endif
+#include <malloc.h>
+#define J86_WARM 3                      /* runs in the interpreter before a block is translated */
+
+typedef struct j86_site { uint32_t tag, delta, eip; struct j86_site *next; } j86_site;
+typedef struct j86_exit { uint8_t *code, *stub; struct j86_exit *next; uint32_t eip; } j86_exit;
+typedef struct j86_block {
+    uint32_t eip, end;
+    uint8_t *code;
+    struct j86_block *hnext;
+    j86_exit *in;                       /* links that lead here */
+} j86_block;
+typedef struct j86_pref { j86_block *b; struct j86_pref *next; } j86_pref;     /* a block on a page */
+typedef struct { uint32_t eip; uint8_t *code; } j86_jump;
+typedef struct j86_state {
+    j86_jump jump[J86_HASH];            /* first: the code below looks here */
+    j86_block *hash[J86_BLOCKS];
+    j86_pref *page[256];
+    j86_site *sites;
+    uint32_t seen[128];                 /* pages that may be in a site, by the low 12 bits of their number */
+    uint8_t warm[4096], churn[256];
+    uint8_t *chunk, *all[J86_LIMIT / J86_CHUNK + 1];
+    unsigned used, nall;
+    uint32_t blocks, bytes, flushes, killed;
+    se_t e;
+} j86_state;
+#define J86_HOST(a) ((uint32_t)(uintptr_t)(a))
+
+_Static_assert(offsetof(x86cpu, eip) == 32 && offsetof(x86cpu, lf_op) == 40 && offsetof(x86cpu, lf_sz) == 42 && offsetof(x86cpu, lf_res) == 44
+    && offsetof(x86cpu, lf_a) == 48 && offsetof(x86cpu, lf_b) == 52 && offsetof(x86cpu, lf_cf) == 56 && offsetof(x86cpu, j_left) == 60
+    && offsetof(x86cpu, j_tab) == 64 && offsetof(x86cpu, j_bail) == 68 && offsetof(x86cpu, j_link) == 72, "the code below knows these places");
+
+
+/* empties the table of jumps: an address that belongs in the slot after never matches */
+#define J86_EMPTY(j) do { unsigned i_; for (i_ = 0; i_ < J86_HASH; i_++) (j)->jump[i_].eip = i_ + 1; } while (0)
+#define J86_DEAD 0xFFFFFFFFu
+#define J86_NOPAGE 0x9A7C5001u           /* "no page yet": odd, and a page nobody has */
+static uint32_t j86_flags_at(x86cpu *c, uint32_t eip, int depth);
+/* ---------------------------------------------------------------- pages, and code that changes */
+static void j86_forget_page(x86cpu *c, uint32_t a)              /* no access may take the page of a for known */
+{
+    j86_state *j = c->j_state;
+    uint32_t pn = a >> 12, bit = 1u << (pn & 31), *seen;
+    j86_site *s;
+    if (!j || !(*(seen = &j->seen[pn >> 5 & 127]) & bit)) return;
+    for (s = j->sites; s; s = s->next) if (s->tag == pn << 12) s->tag = J86_NOPAGE;
+    if (!(pn >> 12)) *seen &= ~bit;                             /* (higher pages share the bit) */
+}
+static void j86_kill(j86_state *j, j86_block *b)
+{
+    j86_block **p = &j->hash[(b->eip ^ b->eip >> 11) & (J86_BLOCKS - 1)];
+    j86_exit *x;
+    j86_jump *t = &j->jump[b->eip & (J86_HASH - 1)];
+    for (; *p; p = &(*p)->hnext) if (*p == b) { *p = b->hnext; break; }
+    for (x = b->in; x; x = x->next) x->code = x->stub;
+    b->in = NULL;
+    if (t->eip == b->eip) t->eip = b->eip + 1;
+    b->eip = J86_DEAD;
+    j->killed++;
+}
+/* does a block hold one of the bytes [a, a + n) of one page? kill: and it goes */
+static int j86_holds(x86cpu *c, uint32_t a, uint32_t n, int kill)
+{
+    j86_state *j = c->j_state;
+    j86_pref **p, *r;
+    int hit = 0;
+    if (!j) return 0;
+    for (p = &j->page[a >> 12 & 255]; (r = *p); ) {
+        if (r->b->eip == J86_DEAD) { *p = r->next; continue; }
+        if (r->b->eip < a + n && r->b->end > a) { hit = 1; if (!kill) return 1; j86_kill(j, r->b); }
+        p = &r->next;
+    }
+    if (hit && j->churn[a >> 12 & 255] < 255) j->churn[a >> 12 & 255]++;
+    return hit;
+}
+/* is there still a block on the page of a? If not, it is an ordinary page again */
+static int j86_code_left(x86cpu *c, uint32_t a, x86page *p)
+{
+    j86_pref *r = c->j_state ? c->j_state->page[a >> 12 & 255] : NULL;
+    for (; r; r = r->next) if (r->b->eip != J86_DEAD && (r->b->eip >> 12 == a >> 12 || (r->b->end - 1) >> 12 == a >> 12)) return 1;
+    p->flags &= ~X86_PG_CODE;
+    return 0;
+}
+/* somebody writes n bytes at a (they may go on into the next pages) */
+static void j86_written(x86cpu *c, uint32_t a, uint32_t n)
+{
+    while (n) {
+        uint32_t k = X86_PAGE_SIZE - (a & X86_PAGE_MASK);
+        x86page *p = pg(c, a);
+        if (k > n) k = n;
+        if (p && (p->flags & X86_PG_CODE)) j86_holds(c, a, k, 1);
+        a += k; n -= k;
+    }
+}
+/* the page of a goes away or is no longer writable */
+static void j86_page_lost(x86cpu *c, uint32_t a, x86page *p)
+{
+    j86_forget_page(c, a);
+    if (p->flags & X86_PG_CODE) j86_holds(c, a & ~X86_PAGE_MASK, X86_PAGE_SIZE, 1);
+}
+static void j86_drop(x86cpu *c)                                 /* all translations */
+{
+    j86_state *j = c->j_state;
+    unsigned i;
+    J86_EMPTY(j);
+    memset(j->hash, 0, sizeof j->hash); memset(j->page, 0, sizeof j->page); memset(j->seen, 0, sizeof j->seen);
+    j->sites = NULL; j->used = J86_CHUNK; j->chunk = NULL;
+    for (i = 0; i < j->nall; i++) J86_FREE(j->all[i]);
+    j->nall = 0; j->bytes = 0; j->flushes++;
+}
+static void j86_free(x86cpu *c)
+{
+    if (!c->j_state) return;
+    j86_drop(c);
+    free(c->j_state);
+    c->j_state = NULL;
+}
+
+/* ---------------------------------------------------------------- what the code calls */
+/* a value in the lower word, 1 in the upper one; 0: the interpreter has to do it */
+#define J86_OK(v) ((uint64_t)1 << 32 | (uint32_t)(v))
+static uint8_t *j86_known(x86cpu *c, uint32_t a, j86_site *s, unsigned n, int write)
+{
+    unsigned i = a >> 12 & 63u, o = a & X86_PAGE_MASK;
+    uint8_t *m;
+    if (o > X86_PAGE_SIZE - n) return NULL;
+    if (!write && c->tlb_rtag[i] == ((a - o) | 1u)) m = c->tlb_rptr[i];
+    else if (write && c->tlb_wtag[i] == ((a - o) | 1u)) m = c->tlb_wptr[i];
+    else {
+        x86page *p = pg(c, a);
+        if (!p || (write && !(p->flags & X86_PG_W))) return NULL;
+        m = p->mem;
+        if (write && (p->flags & X86_PG_CODE)) { if (j86_holds(c, a, n, 0)) return NULL; if (j86_code_left(c, a, p)) return m + o; }
+        if (write) { c->tlb_wtag[i] = (a - o) | 1u; c->tlb_wptr[i] = m; } else { c->tlb_rtag[i] = (a - o) | 1u; c->tlb_rptr[i] = m; }
+    }
+    c->j_state->seen[a >> 17 & 127] |= 1u << (a >> 12 & 31);
+    s->delta = J86_HOST(m) - (a - o); s->tag = a - o;
+    return m + o;
+}
+__attribute__((used)) uint64_t j86h_ld1(uint32_t a, j86_site *s, x86cpu *c) { uint8_t *p = j86_known(c, a, s, 1, 0); return p ? J86_OK(*p) : 0; }
+__attribute__((used)) uint64_t j86h_ld2(uint32_t a, j86_site *s, x86cpu *c) { uint8_t *p = j86_known(c, a, s, 2, 0); return p ? J86_OK(ld16(p)) : 0; }
+__attribute__((used)) uint64_t j86h_ld4(uint32_t a, j86_site *s, x86cpu *c) { uint8_t *p = j86_known(c, a, s, 4, 0); return p ? J86_OK(ld32(p)) : 0; }
+__attribute__((used)) uint64_t j86h_st1(uint32_t a, j86_site *s, x86cpu *c, uint32_t v) { uint8_t *p = j86_known(c, a, s, 1, 1); if (!p) return 0; *p = (uint8_t)v; return J86_OK(0); }
+__attribute__((used)) uint64_t j86h_st2(uint32_t a, j86_site *s, x86cpu *c, uint32_t v) { uint8_t *p = j86_known(c, a, s, 2, 1); if (!p) return 0; st16(p, (uint16_t)v); return J86_OK(0); }
+__attribute__((used)) uint64_t j86h_st4(uint32_t a, j86_site *s, x86cpu *c, uint32_t v) { uint8_t *p = j86_known(c, a, s, 4, 1); if (!p) return 0; st32(p, v); return J86_OK(0); }
+/* the host address for a read and a write; the size is in the site's eip entry of the caller: aligned only */
+__attribute__((used)) uint64_t j86h_rw(uint32_t a, j86_site *s, x86cpu *c, uint32_t n) { uint8_t *p = a & (n - 1) ? NULL : j86_known(c, a, s, n, 1); return p ? J86_OK(J86_HOST(p)) : 0; }
+/* one instruction by the interpreter; 1: go on behind it */
+__attribute__((used)) uint32_t j86h_exec(x86cpu *c, uint32_t next)
+{
+    uint32_t k = c->j_state->killed;
+    exec_one(c);
+    return c->eip == next && c->j_state->killed == k;
+}
+static uint32_t j86c_cond(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)a; (void)b; return (uint32_t)cond(c, (int)k); }
+static uint32_t j86c_alu(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { return alu(c, (int)(k & 7), a, b, (int)(k >> 8)); }
+static uint32_t j86c_incdec(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)b; return incdec(c, a, (int)(k >> 8), (int)(k & 1)); }
+static uint32_t j86c_shift(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { return shift(c, (int)(k & 7), a, b, (int)(k >> 8)); }
+/* a product: flags as the interpreter leaves them. k: bit 0 signed */
+static uint32_t j86c_mulfl(x86cpu *c, uint32_t lo, uint32_t hi, uint32_t k)
+{
+    int over = k & 1 ? hi != (uint32_t)((int32_t)lo >> 31) : hi != 0;
+    lf_set(c, LF_LOGIC, 32, lo, 0, 0);
+    set_arith(c, X86_CF | X86_OF, over ? (X86_CF | X86_OF) : 0);
+    return 0;
+}
+/* 32-bit divisions whose dividend is the extended EAX: quotient; the caller computes the rest */
+static uint32_t j86c_divu(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)c; (void)k; return a / b; }
+static uint32_t j86c_divs(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)c; (void)k; return (uint32_t)((int32_t)a / (int32_t)b); }
+
+/* the floating point instructions met most: no decoding. a: the operand's guest address, k: group or register */
+#define J86F(n) static uint32_t j86f_##n(x86cpu *c, uint32_t a, uint32_t b, uint32_t k)
+#define J86M() (c->cur_eip = c->eip)
+static inline void j86_arith(double *d, double s, uint32_t op)
+{
+    double a = *d, r;
+    switch (op) {
+    case 0: r = a + s; break;
+    case 1: r = a * s; break;
+    case 4: r = a - s; break;
+    case 5: r = s - a; break;
+    case 6: r = a / s; break;
+    default: r = s / a; break;
+    }
+    *d = r == r ? r : nanfix(r, a, s);
+}
+static void j86_fop(x86cpu *c, double v, uint32_t k) { if (k == 2 || k == 3) { fcompare(c, ST(0), v); if (k == 3) fpop(c); } else j86_arith(&ST(0), v, k); }
+J86F(d8) { (void)b; J86M(); j86_fop(c, u2f(m_r32(c, a)), k); return 0; }
+J86F(dc) { (void)b; J86M(); j86_fop(c, u2d(m_r64(c, a)), k); return 0; }
+J86F(da) { (void)b; J86M(); j86_fop(c, (double)(int32_t)m_r32(c, a), k); return 0; }
+J86F(fld4) { (void)b; J86M(); (void)k; fpush(c, u2f(m_r32(c, a))); return 0; }
+J86F(fld8) { (void)b; J86M(); (void)k; fpush(c, u2d(m_r64(c, a))); return 0; }
+J86F(fild4) { (void)b; J86M(); (void)k; fpush(c, (double)(int32_t)m_r32(c, a)); return 0; }
+J86F(fst4) { (void)b; J86M(); m_w32(c, a, f2u((float)ST(0))); if (k & 1) fpop(c); return 0; }
+J86F(fst8) { (void)b; J86M(); m_w64(c, a, d2u(ST(0))); if (k & 1) fpop(c); return 0; }
+J86F(r_d8) { (void)a; j86_fop(c, ST(b), k); return 0; }
+J86F(r_dc) { (void)a; j86_arith(&ST(b), ST(0), k & 7); if (k & 8) fpop(c); return 0; }        /* k with the direction already changed */
+J86F(r_fld) { double v = ST(b); (void)a; (void)k; fpush(c, v); return 0; }
+static uint32_t j86c_sahf(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)b; (void)k; c->eflags = (x86_get_flags(c) & ~0xD5u) | (a >> 8 & 0xD5u); return 0; }
+static uint32_t j86c_fsw(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)a; (void)b; (void)k; return (c->fsw & ~0x3800u) | (uint32_t)c->top << 11; }
+J86F(r_fst) { (void)a; ST(b) = ST(0); if (k & 1) fpop(c); return 0; }
+typedef uint32_t (*j86_fn)(x86cpu *, uint32_t, uint32_t, uint32_t);
+
+/* ---------------------------------------------------------------- the ways in and out */
+#ifdef __sh__
+extern int j86_enter(uint8_t *code, x86cpu *c) __asm__("j86_enter");
+extern uint8_t j86_x_exit[] __asm__("j86_exit"), j86_x_jump[] __asm__("j86_jump"), j86_x_unlinked[] __asm__("j86_unlinked"), j86_x_exec[] __asm__("j86_exec"), j86_x_quit[] __asm__("j86_quit"),
+    j86_x_call[] __asm__("j86_call"), j86_x_callm[] __asm__("j86_callm"), j86_x_ld1[] __asm__("j86_ld1"), j86_x_ld2[] __asm__("j86_ld2"), j86_x_ld4[] __asm__("j86_ld4"),
+    j86_x_st1[] __asm__("j86_st1"), j86_x_st2[] __asm__("j86_st2"), j86_x_st4[] __asm__("j86_st4"), j86_x_rw1[] __asm__("j86_rw1"), j86_x_rw2[] __asm__("j86_rw2"), j86_x_rw4[] __asm__("j86_rw4");
+#define J86_STR2(x) #x
+#define J86_STR(x) J86_STR2(x)
+#define J86_C(n) J86_STR(__USER_LABEL_PREFIX__) #n
+/* a slow access: R0 the site, R4 the address, R2 the value; back with R2 (load) or R4 (rw), all else kept */
+#define J86_SLOW(name, fn, before, after) \
+    ".align 2\n" name ":\n sts.l pr,@-r15\n mov.l r3,@-r15\n mov.l r4,@-r15\n mov.l r6,@-r15\n mov.l r7,@-r15\n mov.l r2,@-r15\n mov.l r0,@-r15\n" \
+    before " mov.l 1f,r1\n jsr @r1\n mov r0,r5\n tst r1,r1\n bf 3f\n bra j86_give\n nop\n3:" \
+    " mov.l @r15+,r1\n mov.l @r15+,r2\n mov.l @r15+,r7\n mov.l @r15+,r6\n mov.l @r15+,r4\n mov.l @r15+,r3\n lds.l @r15+,pr\n" \
+    " mov.l 2f,r5\n rts\n " after "\n .align 2\n1: .long " J86_C(fn) "\n2: .long 0xFFFFF003\n"
+__asm__(".text\n .align 2\n"
+"j86_enter:\n mov.l r8,@-r15\n mov.l r9,@-r15\n mov.l r10,@-r15\n mov.l r11,@-r15\n mov.l r12,@-r15\n mov.l r13,@-r15\n mov.l r14,@-r15\n sts.l pr,@-r15\n"
+" mov r5,r6\n mov.l @(0,r6),r8\n mov.l @(4,r6),r9\n mov.l @(8,r6),r10\n mov.l @(12,r6),r11\n mov.l @(16,r6),r12\n mov.l @(20,r6),r13\n mov.l @(24,r6),r14\n"
+" mov.l @(28,r6),r7\n mov.l @(60,r6),r3\n mov.l 1f,r5\n jmp @r4\n nop\n .align 2\n1: .long 0xFFFFF003\n"
+/* R1: the address to go on at */
+"j86_exit:\n mov.l r1,@(32,r6)\n"
+"j86_leave:\n mov.l r8,@(0,r6)\n mov.l r9,@(4,r6)\n mov.l r10,@(8,r6)\n mov.l r11,@(12,r6)\n mov.l r12,@(16,r6)\n mov.l r13,@(20,r6)\n mov.l r14,@(24,r6)\n mov.l r7,@(28,r6)\n"
+"j86_out:\n mov.l r3,@(60,r6)\n lds.l @r15+,pr\n mov.l @r15+,r14\n mov.l @r15+,r13\n mov.l @r15+,r12\n mov.l @r15+,r11\n mov.l @r15+,r10\n mov.l @r15+,r9\n rts\n mov.l @r15+,r8\n"
+/* R1: the target, looked up among the blocks met by such jumps */
+" .align 2\nj86_jump:\n mov.w 1f,r0\n mov r1,r2\n and r1,r0\n mov r6,r2\n add #64,r2\n shll2 r0\n mov.l @r2,r2\n shll r0\n add r0,r2\n mov.l @r2+,r0\n cmp/eq r0,r1\n bf j86_exit\n mov.l @r2,r0\n jmp @r0\n nop\n"
+"1: .word 1023\n"
+/* R0: an exit that is not linked yet */
+" .align 2\nj86_unlinked:\n mov r6,r1\n add #72,r1\n mov.l r0,@r1\n bra j86_exit\n mov.l @(12,r0),r1\n"
+/* the interpreter has to do the instruction: undo J86_SLOW's stack */
+/* R1: the address of an instruction for the interpreter */
+" .align 2\nj86_quit:\n mov r6,r0\n add #68,r0\n bra j86_exit\n mov.l r0,@r0\n"
+" .align 2\nj86_give:\n mov.l @r15+,r0\n mov.l @r15+,r2\n mov.l @r15+,r7\n mov.l @r15+,r6\n mov.l @r15+,r4\n mov.l @r15+,r3\n add #4,r15\n"
+" mov r6,r1\n add #68,r1\n mov.l r1,@r1\n bra j86_exit\n mov.l @(8,r0),r1\n"
+/* R4: the address of an instruction for exec_one, R1: of the next one */
+" .align 2\nj86_exec:\n mov.l r4,@(32,r6)\n mov.l r8,@(0,r6)\n mov.l r9,@(4,r6)\n mov.l r10,@(8,r6)\n mov.l r11,@(12,r6)\n mov.l r12,@(16,r6)\n mov.l r13,@(20,r6)\n mov.l r14,@(24,r6)\n mov.l r7,@(28,r6)\n"
+" sts.l pr,@-r15\n mov.l r6,@-r15\n mov.l r3,@-r15\n mov.l 1f,r0\n mov r6,r4\n jsr @r0\n mov r1,r5\n"
+" mov.l @r15+,r3\n mov.l @r15+,r6\n tst r0,r0\n lds.l @r15+,pr\n bt j86_out\n"
+" mov.l @(0,r6),r8\n mov.l @(4,r6),r9\n mov.l @(8,r6),r10\n mov.l @(12,r6),r11\n mov.l @(16,r6),r12\n mov.l @(20,r6),r13\n mov.l @(24,r6),r14\n mov.l @(28,r6),r7\n mov.l 2f,r5\n rts\n nop\n"
+" .align 2\n1: .long " J86_C(j86h_exec) "\n2: .long 0xFFFFF003\n"
+/* fn R0 (cpu, R4, R2, R1); its result in R2. It may not look at the registers */
+" .align 2\nj86_call:\n sts.l pr,@-r15\n mov.l r3,@-r15\n mov.l r6,@-r15\n mov.l r7,@-r15\n mov r4,r5\n mov r6,r4\n mov r2,r6\n jsr @r0\n mov r1,r7\n"
+" mov.l @r15+,r7\n mov.l @r15+,r6\n mov.l @r15+,r3\n lds.l @r15+,pr\n mov.l 1f,r5\n rts\n mov r0,r2\n .align 2\n1: .long 0xFFFFF003\n"
+/* the same for a function that uses memory and so may never come back; the instruction's address is in @(32,R6) already */
+" .align 2\nj86_callm:\n mov.l r8,@(0,r6)\n mov.l r9,@(4,r6)\n mov.l r10,@(8,r6)\n mov.l r11,@(12,r6)\n mov.l r12,@(16,r6)\n mov.l r13,@(20,r6)\n mov.l r14,@(24,r6)\n bra j86_call\n mov.l r7,@(28,r6)\n"
+J86_SLOW("j86_ld1", j86h_ld1, "", "mov r0,r2")
+J86_SLOW("j86_ld2", j86h_ld2, "", "mov r0,r2")
+J86_SLOW("j86_ld4", j86h_ld4, "", "mov r0,r2")
+J86_SLOW("j86_st1", j86h_st1, " mov r2,r7\n", "nop")
+J86_SLOW("j86_st2", j86h_st2, " mov r2,r7\n", "nop")
+J86_SLOW("j86_st4", j86h_st4, " mov r2,r7\n", "nop")
+J86_SLOW("j86_rw1", j86h_rw, " mov #1,r7\n", "mov r0,r4")
+J86_SLOW("j86_rw2", j86h_rw, " mov #2,r7\n", "mov r0,r4")
+J86_SLOW("j86_rw4", j86h_rw, " mov #4,r7\n", "mov r0,r4")
+);
+#endif
+#include "jit86dec.h"
+#include "jit86gen.h"

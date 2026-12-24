@@ -48,7 +48,9 @@ tables = '''    uint32_t tlb_rtag[64], tlb_wtag[64];
     uint8_t *tlb_rptr[64], *tlb_wptr[64];
 '''
 tree('core', {
-    'qrx86core.h': [(hot, ''), (flags, flags + hot + '    uint32_t yield_left;\n    void (*yield_hook)(x86cpu *c);\n    int door, hostrun;\n'),
+    'qrx86core.h': [(hot, ''), ('    int lf_op, lf_sz;\n', '    int16_t lf_op, lf_sz;\n'),
+                    ('int      x86_push(x86cpu *c, uint32_t v);', '/* the host writes n bytes at a itself: translated code there goes */\nvoid     x86_host_writes(x86cpu *c, uint32_t a, uint32_t n);\nvoid     x86_page_moves(x86cpu *c, uint32_t a);\nint      x86_push(x86cpu *c, uint32_t v);'),
+                    (flags, flags + '    /* the translator (jit86.h): its code reaches these */\n    int32_t j_left; uint32_t *j_tab, j_bail, j_link; struct j86_state *j_state; int j_off;\n' + hot + '    uint32_t yield_left;\n    void (*yield_hook)(x86cpu *c);\n    int door, hostrun;\n'),
                     ('    x86page *dir[1024];\n', ''), (tables, ''),
                     ('    int door;\n    uint32_t (*door_alloc)', '    uint32_t (*door_alloc)'),
                     ('    void (*yield_hook)(x86cpu *c);       /* lets other guest threads run between door quanta */\n', ''),
@@ -56,7 +58,27 @@ tree('core', {
                     ("    int hostrun;                        /* QRX OS One 64: x86 code runs on the host (board service 17), nothing else */\n", ''),
                     ('    uint64_t (*tsc_hook)(x86cpu *c);\n', '    uint64_t (*tsc_hook)(x86cpu *c);\n' + tables + '    x86page *dir[1024];\n')],
     'qrx86core.c': [
-        ('static int run_loop(x86cpu *c, uint32_t stop_eip, int single)', '#include "fast86.h"\nstatic int run_loop(x86cpu *c, uint32_t stop_eip, int single)'),
+        # what the translator has to hear about: pages that go, and code that changes
+        ('static void tlb_flush(x86cpu *c) {', '''static void j86_page_lost(x86cpu *c, uint32_t a, x86page *p);
+static void j86_written(x86cpu *c, uint32_t a, uint32_t n);
+static int j86_holds(x86cpu *c, uint32_t a, uint32_t n, int kill);
+static void j86_free(x86cpu *c);
+void x86_host_writes(x86cpu *c, uint32_t a, uint32_t n) { if (c->j_state) j86_written(c, a, n); }
+void x86_page_moves(x86cpu *c, uint32_t a) { x86page *p = c->dir[a >> 22]; if (p) j86_page_lost(c, a, p + ((a >> 12) & 1023u)); }
+static void tlb_flush(x86cpu *c) {'''),
+        ('    x86_jit_disable(c);\n    tlb_flush(c);', '    x86_jit_disable(c);\n    j86_free(c);\n    tlb_flush(c);'),
+        ('        t->flags = (t->flags & X86_PG_EXT) | (writable', '        if (!writable && (t->flags & X86_PG_W)) j86_page_lost(c, a, t);\n        t->flags = (t->flags & (X86_PG_EXT | X86_PG_CODE)) | (writable'),
+        ('        if (t->mem && !(t->flags & X86_PG_EXT)) free(t->mem);\n', '        if (t->mem) j86_page_lost(c, a, t);\n        if (t->mem && !(t->flags & X86_PG_EXT)) free(t->mem);\n'),
+        ('        if (p) p->flags = (p->flags & X86_PG_EXT) | (writable', '        if (p && !writable && (p->flags & X86_PG_W)) j86_forget_page(c, a);\n        if (p) p->flags = (p->flags & (X86_PG_EXT | X86_PG_CODE)) | (writable'),
+        ('        if (p) { if (!(p->flags & X86_PG_EXT)) free(p->mem);', '        if (p) { j86_page_lost(c, a, p); if (!(p->flags & X86_PG_EXT)) free(p->mem);'),
+        ('static void j86_free(x86cpu *c);\n', 'static void j86_free(x86cpu *c);\nstatic int j86_code_left(x86cpu *c, uint32_t a, x86page *p);\nstatic void j86_forget_page(x86cpu *c, uint32_t a);\n'),
+        ('    const uint8_t *s = (const uint8_t *)src;\n', '    const uint8_t *s = (const uint8_t *)src;\n    x86_host_writes(c, addr, n);\n'),
+        ('if (!p) return 0; p->mem[a & X86_PAGE_MASK] = v; return 1; }', 'if (!p) return 0; if (p->flags & X86_PG_CODE) j86_written(c, a, 1); p->mem[a & X86_PAGE_MASK] = v; return 1; }'),
+        ('''    c->tlb_wtag[i] = (a & ~X86_PAGE_MASK) | 1u;
+''', '''    if ((p->flags & X86_PG_CODE) && (j86_holds(c, a, 4, 1), j86_code_left(c, a, p))) { return p->mem + (a & X86_PAGE_MASK); }
+    c->tlb_wtag[i] = (a & ~X86_PAGE_MASK) | 1u;
+'''),
+        ('static int run_loop(x86cpu *c, uint32_t stop_eip, int single)', '#include "fast86.h"\n#include "jit86.h"\n#if defined(__sh__) && !defined(QRX_NO_JIT86)\n#define RUN86 jit86\n#else\n#define RUN86 fast86\n#endif\nstatic int run_loop(x86cpu *c, uint32_t stop_eip, int single)'),
         # little-endian words at even addresses in one access; the SH-4 faults on odd ones
         ('X86_INLINE uint32_t ld32(const uint8_t *q) { uint32_t v; memcpy(&v, q, 4); return v; }', 'X86_INLINE uint32_t ld32(const uint8_t *q) { uint32_t v; if (!((uintptr_t)q & 3)) return *(const uint32_t *)q; memcpy(&v, q, 4); return v; }'),
         ('X86_INLINE void st32(uint8_t *q, uint32_t v) { memcpy(q, &v, 4); }', 'X86_INLINE void st32(uint8_t *q, uint32_t v) { if (!((uintptr_t)q & 3)) *(uint32_t *)q = v; else memcpy(q, &v, 4); }'),
@@ -65,7 +87,7 @@ tree('core', {
             {
                 uint32_t n = c->left, k;
                 if (c->yield_hook && c->yield_left < n) n = c->yield_left;
-                if ((k = fast86(c, stop_eip, n))) {
+                if ((k = RUN86(c, stop_eip, n))) {
                     c->left -= k;
                     if (c->yield_hook) c->yield_left -= k;
                     if (c->eip == stop_eip) break;
@@ -76,13 +98,17 @@ tree('core', {
             c->left--;                        /* counts the instruction: before exec_one, never wraps */
 ''')],
 })
-copy(here + '/fast86.h', 'core/fast86.h')
+for f in ('fast86.h', 'jit86.h', 'jit86dec.h', 'jit86gen.h', 'sh4emit.h'):
+    copy(here + '/' + f, 'core/' + f)
 tree('qmath', {})
 for f in glob.glob(x86 + '/qmath/include/*'):
     copy(f, 'qmath/include/' + os.path.basename(f))
 # ---- Linux i386
 tree('linux', {
-    'qrx86linux.c': [('#define LX_STACK_SIZE (2u * 1024u * 1024u)', '#define LX_STACK_SIZE (128u * 1024u)'),
+    'qrx86linux.c': [
+                     ('c->cpu.jit = NULL;', 'c->cpu.jit = NULL; c->cpu.j_state = NULL;'),
+                     ('        r = read(f->hfd, h, k);\n', '        x86_host_writes(&p->cpu, buf + done, k);\n        r = read(f->hfd, h, k);\n'),
+                     ('        { uint32_t x; for (x = 0; x < len; x += X86_PAGE_SIZE) memset', '        x86_host_writes(c, base, len);\n        { uint32_t x; for (x = 0; x < len; x += X86_PAGE_SIZE) memset'),('#define LX_STACK_SIZE (2u * 1024u * 1024u)', '#define LX_STACK_SIZE (128u * 1024u)'),
                      ('#define LX_PIPE_MAX 65536u', '#define LX_PIPE_MAX 16384u'),
                      # the kernel's struct termios has 36 bytes; 60 overwrote the caller's stack in glibc's tcgetattr()
                      ('for (i = 0; i < 60; i++) x86_wr8(c, a3 + i, 0);', 'for (i = 0; i < 36; i++) x86_wr8(c, a3 + i, 0); x86_wr8(c, a3 + 23, 1); x86_wr8(c, a3 + 21, 4); x86_wr8(c, a3 + 19, 8); x86_wr8(c, a3 + 17, 3);'),

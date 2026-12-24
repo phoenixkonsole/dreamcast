@@ -42,6 +42,7 @@ static void own_pages(x86cpu *c, uint32_t addr, uint32_t size)
         m = malloc(X86_PAGE_SIZE);
         if (!m) return;
         memcpy(m, t[(a >> 12) & 1023].mem, X86_PAGE_SIZE);
+        x86_page_moves(c, a);
         t[(a >> 12) & 1023].mem = m; t[(a >> 12) & 1023].flags = 0;
     }
 }
