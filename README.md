@@ -16,6 +16,9 @@ Auf echter Hardware noch nicht getestet. Offene Punkte: [docs/TODO.md](docs/TODO
 Stand: [docs/ROADMAP.md](docs/ROADMAP.md). Ein Disc-Image aus deinen Daten baut
 der [Image Creator](tools/gdicreator/README.md).
 
+> **Weiteres Projekt in diesem Zweig:** [QRX OS One für Dreamcast](qrxos/README.md), ein nativer
+> Desktop für den SH-4 mit AROS-, Amiga-, Windows- und Linux-Programmen.
+
 ## Hauptmenü auf der Dreamcast
 
 Der SH-4 liest die Positionen und Textschlüssel von sechs Schaltflächen und
