@@ -3,6 +3,7 @@
 #include "kernel.h"
 #include "qrx/qgl.h"
 #include <arch/cache.h>
+#include <kos/dbgio.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -30,8 +31,9 @@ void qrx_log(const char *fmt, ...)
 {
     char b[256];
     va_list a;
-    va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a);
-    dbglog(DBG_INFO, "qrx: %s\n", b);
+    va_start(a, fmt); vsnprintf(b, sizeof b - 1, fmt, a); va_end(a);
+    strcat(b, "\n");
+    dbgio_write_str("qrx: "); dbgio_write_str(b);
 }
 
 /* ------------------------------------------------------------------ memory */

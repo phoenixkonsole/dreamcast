@@ -76,6 +76,7 @@ enum { GL_POINTS, GL_LINES, GL_LINE_LOOP, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANG
 #define GL_LIGHT_MODEL_AMBIENT 0x0B53
 #define GL_UNSIGNED_BYTE 0x1401
 #define GL_UNSIGNED_SHORT 0x1403
+#define GL_UNSIGNED_SHORT_5_6_5 0x8363   /* with GL_RGB: textures without a conversion */
 #define GL_UNSIGNED_INT 0x1405
 #define GL_FLOAT 0x1406
 #define GL_MODELVIEW 0x1700
@@ -111,6 +112,8 @@ void glVertex3f(GLfloat x, GLfloat y, GLfloat z);
 void glVertex3fv(const GLfloat *v);
 void glNormal3f(GLfloat x, GLfloat y, GLfloat z);
 void glTexCoord2f(GLfloat s, GLfloat t);
+void glNormal3fv(const GLfloat *v);
+void glColor3fv(const GLfloat *v);
 void glColor3f(GLfloat r, GLfloat g, GLfloat b);
 void glColor4f(GLfloat r, GLfloat g, GLfloat b, GLfloat a);
 void glColor3ub(GLubyte r, GLubyte g, GLubyte b);

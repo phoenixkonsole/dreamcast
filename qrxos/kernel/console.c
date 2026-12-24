@@ -1,6 +1,7 @@
 /* Terminal windows. Programs write from their own threads into a grid of characters, the desktop's
  * thread draws what changed. The usual ANSI sequences work (Linux programs expect them). */
 #include "kernel.h"
+#include <kos/dbgio.h>
 #include <dc/maple/keyboard.h>
 #include <dirent.h>
 #include <string.h>
@@ -175,6 +176,7 @@ int qcon_write(QConsole *c, const char *s, int n)
 {
     int i;
     if (!c) return n;
+    if (input_debug) { char t[200]; for (i = 0; i < n; i += 199) { snprintf(t, sizeof t, "%.*s", n - i > 199 ? 199 : n - i, s + i); dbgio_write_str(t); } }
     mutex_lock(&c->lock);
     for (i = 0; i < n; i++) {
         int ch = (uint8_t)s[i];

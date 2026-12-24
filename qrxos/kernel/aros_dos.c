@@ -1,6 +1,8 @@
 /* dos.library on the C library's files */
 #include "aros_int.h"
 #include <dos/dosasl.h>
+#include <proto/locale.h>
+#include <proto/arossupport.h>
 
 typedef struct { FILE *f; int con, own, unget, last; } FH;
 typedef struct { char path[256]; void *dir; } LK;
@@ -115,6 +117,7 @@ BPTR ParentDir(BPTR b)
     *q = 0;
     return Lock(p, SHARED_LOCK);
 }
+BPTR OpenFromLock(BPTR b) { BPTR f = Open(((LK *)b)->path, MODE_OLDFILE); if (f) UnLock(b); return f; }
 LONG SameLock(BPTR a, BPTR b) { return !strcmp(((LK *)a)->path, ((LK *)b)->path) ? LOCK_SAME : LOCK_DIFFERENT; }
 static void stamp(long long t, struct DateStamp *d)
 {
@@ -316,6 +319,129 @@ LONG ParsePattern(CONST_STRPTR s, STRPTR d, LONG n) { if ((LONG)strlen(s) >= n) 
 LONG ParsePatternNoCase(CONST_STRPTR s, STRPTR d, LONG n) { return ParsePattern(s, d, n); }
 LONG MatchPattern(CONST_STRPTR p, CONST_STRPTR s) { return match(p, s, 0, p + strlen(p)) ? DOSTRUE : DOSFALSE; }
 LONG MatchPatternNoCase(CONST_STRPTR p, CONST_STRPTR s) { return match(p, s, 1, p + strlen(p)) ? DOSTRUE : DOSFALSE; }
+
+/* ------------------------------------------------------------------ MatchFirst: wildcards in the last part of the path */
+struct AChain2 { struct AChain c; void *dir; char path[200], pat[110]; };
+static void chain_free(struct AnchorPath *ap)
+{ struct AChain2 *k = (struct AChain2 *)ap->ap_Last; if (!k) return; ap->ap_Last = k->c.an_Parent; if (!ap->ap_Last) ap->ap_Base = NULL; if (k->dir) krn_closedir(k->dir); if (k->c.an_Lock) UnLock(k->c.an_Lock); FreeVec(k); }
+static struct AChain2 *chain_new(struct AnchorPath *ap, const char *path, const char *pat)
+{
+    struct AChain2 *k = AllocVec(sizeof *k, MEMF_CLEAR);
+    if (!k) return NULL;
+    snprintf(k->path, sizeof k->path, "%s", path); snprintf(k->pat, sizeof k->pat, "%s", pat);
+    k->c.an_Lock = Lock(*path ? path : "", SHARED_LOCK);
+    k->c.an_Parent = ap->ap_Last; if (ap->ap_Last) ap->ap_Last->an_Child = &k->c;
+    ap->ap_Last = &k->c; if (!ap->ap_Base) ap->ap_Base = &k->c;
+    return k;
+}
+static void found(struct AnchorPath *ap, struct AChain2 *k)
+{
+    k->c.an_Info = ap->ap_Info;
+    if (ap->ap_Strlen) { snprintf(ap->ap_Buf, ap->ap_Strlen, "%s", k->path); AddPart(ap->ap_Buf, ap->ap_Info.fib_FileName, ap->ap_Strlen); }
+}
+static LONG next(struct AnchorPath *ap)
+{
+    struct AChain2 *k;
+    const char *n;
+    int dir;
+    long size;
+    long long t;
+    if (CheckSignal(ap->ap_BreakBits)) { ap->ap_FoundBreak = ap->ap_BreakBits; SetIoErr(ERROR_BREAK); return ERROR_BREAK; }
+    ap->ap_Flags &= ~APF_DIDDIR;
+    while ((k = (struct AChain2 *)ap->ap_Last)) {
+        if (!k->dir) k->dir = krn_opendir(*k->path ? k->path : ".");
+        while (k->dir && (n = krn_readdir(k->dir, &dir, &size, &t)))
+            if (MatchPatternNoCase(k->pat, n)) { fill(&ap->ap_Info, n, dir, size, t); found(ap, k); return 0; }
+        if (!k->c.an_Parent) break;
+        chain_free(ap);
+        k = (struct AChain2 *)ap->ap_Last;
+        ap->ap_Info = k->c.an_Info; found(ap, k);
+        ap->ap_Flags |= APF_DIDDIR;
+        return 0;
+    }
+    SetIoErr(ERROR_NO_MORE_ENTRIES);
+    return ERROR_NO_MORE_ENTRIES;
+}
+LONG MatchFirst(CONST_STRPTR pat, struct AnchorPath *ap)
+{
+    char dir[200], *q;
+    struct AChain2 *k;
+    int d;
+    long size;
+    long long t;
+    ap->ap_Base = ap->ap_Last = NULL; ap->ap_FoundBreak = 0;
+    snprintf(dir, sizeof dir, "%s", pat);
+    q = PathPart(dir); if (q > dir && q[-1] == ':') ; else if (*q == '/') ;
+    *q = 0;
+    k = chain_new(ap, dir, strpbrk(FilePart(pat), "#?()|~[]%'") ? FilePart(pat) : "");
+    if (!k) { SetIoErr(ERROR_NO_FREE_STORE); return ERROR_NO_FREE_STORE; }
+    if (*k->pat) { LONG e; ap->ap_Flags |= APF_ITSWILD; e = next(ap); if (e == ERROR_NO_MORE_ENTRIES) { SetIoErr(e); } return e; }
+    if (!krn_exists(pat, &d, &size, &t)) { MatchEnd(ap); SetIoErr(ERROR_OBJECT_NOT_FOUND); return ERROR_OBJECT_NOT_FOUND; }
+    fill(&ap->ap_Info, FilePart(pat), d, size, t);
+    found(ap, k);
+    if (!*FilePart(pat) && ap->ap_Strlen) snprintf(ap->ap_Buf, ap->ap_Strlen, "%s", pat);
+    return 0;
+}
+LONG MatchNext(struct AnchorPath *ap)
+{
+    if ((ap->ap_Flags & APF_DODIR) && ap->ap_Info.fib_DirEntryType >= 0 && ap->ap_Last) {
+        char p[200];
+        ap->ap_Flags &= ~APF_DODIR;
+        snprintf(p, sizeof p, "%s", ((struct AChain2 *)ap->ap_Last)->path);
+        AddPart(p, ap->ap_Info.fib_FileName, sizeof p);
+        if (!chain_new(ap, p, "#?")) { SetIoErr(ERROR_NO_FREE_STORE); return ERROR_NO_FREE_STORE; }
+        return next(ap);
+    }
+    if (ap->ap_Last && !*((struct AChain2 *)ap->ap_Last)->pat) { SetIoErr(ERROR_NO_MORE_ENTRIES); return ERROR_NO_MORE_ENTRIES; }
+    return next(ap);
+}
+void MatchEnd(struct AnchorPath *ap) { while (ap->ap_Last) chain_free(ap); }
+LONG ChangeMode(ULONG type, BPTR o, ULONG mode) { return DOSTRUE; }
+LONG SetFileDate(CONST_STRPTR n, const struct DateStamp *d) { if (krn_exists(n, NULL, NULL, NULL)) return DOSTRUE; SetIoErr(ERROR_OBJECT_NOT_FOUND); return DOSFALSE; }
+struct DosList *LockDosList(ULONG f) { return NULL; }
+void UnLockDosList(ULONG f) { }
+struct DosList *FindDosEntry(struct DosList *l, CONST_STRPTR n, ULONG f) { return NULL; }
+struct DosList *NextDosEntry(struct DosList *l, ULONG f) { return NULL; }
+LONG StrToDate(struct DateTime *d)
+{
+    static const char mon[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    struct ClockData c = { 0 };
+    int a, b, e = 0;
+    char m[4] = "";
+    if (d->dat_StrTime && *d->dat_StrTime) {
+        if (sscanf(d->dat_StrTime, "%d:%d:%d", &a, &b, &e) < 2 || a < 0 || a > 23 || b < 0 || b > 59) return DOSFALSE;
+        d->dat_Stamp.ds_Minute = a * 60 + b; d->dat_Stamp.ds_Tick = e * TICKS_PER_SECOND;
+    }
+    if (d->dat_StrDate && *d->dat_StrDate) {
+        int i;
+        if (sscanf(d->dat_StrDate, "%d-%3[A-Za-z]-%d", &a, m, &e) == 3) { for (i = 0; i < 12 && Strnicmp(mon + i * 3, m, 3); i++) ; if (i == 12) return DOSFALSE; c.mday = a; c.month = i + 1; c.year = e; }
+        else if (sscanf(d->dat_StrDate, "%d-%d-%d", &a, &b, &e) == 3) {
+            if (d->dat_Format == FORMAT_INT) { c.year = a; c.month = b; c.mday = e; } else if (d->dat_Format == FORMAT_USA) { c.month = a; c.mday = b; c.year = e; } else { c.mday = a; c.month = b; c.year = e; }
+        } else return DOSFALSE;
+        if (c.year < 100) c.year += c.year < 78 ? 2000 : 1900;
+        if (c.month < 1 || c.month > 12 || c.mday < 1 || c.mday > 31) return DOSFALSE;
+        d->dat_Stamp.ds_Days = Date2Amiga(&c) / 86400;
+    }
+    return DOSTRUE;
+}
+/* locale.library and arossupport */
+struct Catalog *OpenCatalogA(const struct Locale *l, CONST_STRPTR n, const struct TagItem *t) { return NULL; }
+struct Catalog *OpenCatalog(const struct Locale *l, CONST_STRPTR n, Tag t, ...) { return NULL; }
+void CloseCatalog(struct Catalog *c) { }
+CONST_STRPTR GetCatalogStr(const struct Catalog *c, ULONG n, CONST_STRPTR s) { return s; }
+ULONG ConvToUpper(const struct Locale *l, ULONG c) { return ToUpper(c); }
+ULONG ConvToLower(const struct Locale *l, ULONG c) { return ToLower(c); }
+ULONG IsPrint(const struct Locale *l, ULONG c) { return (c >= 32 && c < 127) || c >= 160; }
+ULONG IsLower(const struct Locale *l, ULONG c) { return ToUpper(c) != c; }
+ULONG IsUpper(const struct Locale *l, ULONG c) { return ToLower(c) != c; }
+ULONG IsAlpha(const struct Locale *l, ULONG c) { return IsLower(l, c) || IsUpper(l, c); }
+ULONG IsDigit(const struct Locale *l, ULONG c) { return c >= '0' && c <= '9'; }
+ULONG IsSpace(const struct Locale *l, ULONG c) { return c == 32 || (c >= 9 && c <= 13) || c == 160; }
+LONG StrnCmp(const struct Locale *l, CONST_STRPTR a, CONST_STRPTR b, LONG n, ULONG t) { return t == SC_ASCII ? strncmp(a, b, n < 0 ? 0x7FFFFFFF : n) : Strnicmp(a, b, n < 0 ? 0x7FFFFFFF : n); }
+struct Locale *OpenLocale(CONST_STRPTR n) { return NULL; }
+void CloseLocale(struct Locale *l) { }
+int bug(const char *f, ...) { char t[200]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); t[strcspn(t, "\n")] = 0; qrx_log("%s", t); return 0; }
+int kprintf(const char *f, ...) { char t[200]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); t[strcspn(t, "\n")] = 0; qrx_log("%s", t); return 0; }
 
 /* ------------------------------------------------------------------ ReadArgs */
 typedef struct { char names[64]; int a, k, s, n, m, f, t; } Tm;

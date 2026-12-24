@@ -89,6 +89,7 @@ static const char help[] =
     "Files      dir [-l] [DIR]  cd DIR  type FILE  copy A B  delete FILE\n"
     "           makedir DIR  rename A B  volumes: SYS: RAM: VMU: SD0: PC:\n"
     "Programs   NAME [ARGS]     SH-4, Windows, Linux i386 or AmigaOS 3.x, by the file\n"
+    "           execute FILE runs the commands of a file\n"
     "           run NAME [ARGS] in the background   open FILE   status   break N   kill N\n"
     "System     avail  version  date  clear  echo TEXT  exit\n"
     "Sound      play FILE.wav   beep [HZ]   volume [0-100]\n"
@@ -114,6 +115,15 @@ int shell_command(QConsole *c, char *line, char *cwd, int cwdn)
     else if (IS("exit", "endcli")) return -1;
     else if (IS("clear", "cls")) qcon_clear(c);
     else if (IS("echo", "echo")) P("%s\n", rest);
+    else if (IS("execute", "source") && n > 1) {
+        FILE *f = fopen(full(cwd, v[1], b), "r");
+        char l[256];
+        int r = 0;
+        if (!f) { P("%s: not found\n", b); return 0; }
+        while (!r && !c->closing && fgets(l, sizeof l, f)) r = shell_command(c, l, cwd, cwdn);
+        fclose(f);
+        return r;
+    } else if (IS("wait", "sleep")) thd_sleep(atoi(rest) * 1000);
     else if (IS("cd", "chdir")) {
         DIR *h;
         full(cwd, n > 1 ? v[1] : "/cd", b);

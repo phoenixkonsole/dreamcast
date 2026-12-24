@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Builds a program for QRX OS One on the Dreamcast from C sources, with KallistiOS's compiler.
+#   sdk/qrx-cc -o OUT [compiler options] FILE.c...        qrx-cc -c FILE.c -o FILE.o also works
+# The program is a relocatable SH-4 ELF file; the system binds what it takes from the kernel by name.
+set -eu
+sdk=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+cc=${KOS_CC:-sh-elf-gcc}
+flags=(-O2 -ml -m4-single -mfsrra -mfsca -ffunction-sections -fdata-sections -fno-pic -fno-common -fno-strict-aliasing -matomic-model=soft-imask -ftls-model=local-exec
+       -D__QRXOS__ -D__DREAMCAST__ -D_arch_dreamcast -I"$sdk/include" -isystem "${KOS_BASE:?source environ.sh of KallistiOS first}/include"
+       -isystem "$KOS_BASE/kernel/arch/dreamcast/include" -isystem "$KOS_BASE/addons/include")
+out=a.out compile= args=() objs=() srcs=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        -o) out=$2; shift ;;
+        -c) compile=1 ;;
+        *.c) srcs+=("$1") ;;
+        *.o|*.a) objs+=("$1") ;;
+        *) args+=("$1") ;;
+    esac
+    shift
+done
+if [ -n "$compile" ]; then exec "$cc" "${flags[@]}" "${args[@]}" -c "${srcs[@]}" -o "$out"; fi
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+n=0
+for s in "${srcs[@]}"; do n=$((n + 1)); "$cc" "${flags[@]}" "${args[@]}" -c "$s" -o "$tmp/$n.o"; objs+=("$tmp/$n.o"); done
+"${cc%gcc}ld" -EL -r -d --gc-sections -e _main -u _main -o "$tmp/out" "${objs[@]}" "$("$cc" -ml -m4-single -print-libgcc-file-name)"
+"${cc%gcc}strip" --strip-unneeded -R .comment -K _main "$tmp/out"
+mv "$tmp/out" "$out"

@@ -377,6 +377,8 @@ void glVertex3fv(const GLfloat *v) { vertex(cur(), v[0], v[1], v[2]); }
 void glNormal3f(GLfloat x, GLfloat y, GLfloat z) { Ctx *c = cur(); c->n[0] = x; c->n[1] = y; c->n[2] = z; }
 void glTexCoord2f(GLfloat s, GLfloat t) { Ctx *c = cur(); c->uv[0] = s; c->uv[1] = t; }
 void glColor4f(GLfloat r, GLfloat g, GLfloat b, GLfloat a) { Ctx *c = cur(); c->col[0] = r; c->col[1] = g; c->col[2] = b; c->col[3] = a; }
+void glNormal3fv(const GLfloat *v) { glNormal3f(v[0], v[1], v[2]); }
+void glColor3fv(const GLfloat *v) { glColor4f(v[0], v[1], v[2], 1); }
 void glColor3f(GLfloat r, GLfloat g, GLfloat b) { glColor4f(r, g, b, 1); }
 void glColor4ub(GLubyte r, GLubyte g, GLubyte b, GLubyte a) { glColor4f(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f); }
 void glColor3ub(GLubyte r, GLubyte g, GLubyte b) { glColor4ub(r, g, b, 255); }
@@ -550,10 +552,12 @@ void glTexImage2D(GLenum target, GLint level, GLint ifmt, GLsizei w, GLsizei h, 
     Tex *t = c->cur;
     const uint8_t *s = pix;
     uint16_t *d;
-    int i, n = w * h, bpp = fmt == GL_RGBA ? 4 : fmt == GL_RGB ? 3 : 1;
+    int i, n, bpp = fmt == GL_RGBA ? 4 : fmt == GL_RGB ? 3 : 1;
     (void)target; (void)border; (void)ifmt;
     if (level || !t) return;
-    if (type != GL_UNSIGNED_BYTE || w < 8 || h < 8 || w > 1024 || h > 1024 || (w & (w - 1)) || (h & (h - 1))) { c->err = GL_INVALID_VALUE; return; }
+    if (fmt == GL_RGB && type == GL_UNSIGNED_SHORT_5_6_5) bpp = 2; else if (type != GL_UNSIGNED_BYTE) w = 0;
+    if (w < 8 || h < 8 || w > 1024 || h > 1024 || (w & (w - 1)) || (h & (h - 1))) { c->err = GL_INVALID_VALUE; return; }
+    n = w * h;
     if (t->mem && (t->w != w || t->h != h)) { while (c->pending) sem_wait_timed(&c->done, 50); tex_unload(t); }
     if (!t->mem) { qrx_lock(); t->mem = pvr_mem_malloc(n * 2); qrx_unlock(); }
     d = memalign(32, n * 2);
@@ -561,7 +565,7 @@ void glTexImage2D(GLenum target, GLint level, GLint ifmt, GLsizei w, GLsizei h, 
     t->w = w; t->h = h; t->alpha = fmt == GL_RGBA; t->fmt = t->alpha ? PVR_TXRFMT_ARGB4444 : PVR_TXRFMT_RGB565;
     for (i = 0; s && i < n; i++, s += bpp)
         d[i] = t->alpha ? (s[3] >> 4) << 12 | (s[0] >> 4) << 8 | (s[1] >> 4) << 4 | s[2] >> 4
-             : bpp == 3 ? QRX_RGB(s[0], s[1], s[2]) : QRX_RGB(s[0], s[0], s[0]);
+             : bpp == 3 ? QRX_RGB(s[0], s[1], s[2]) : bpp == 2 ? *(const uint16_t *)s : QRX_RGB(s[0], s[0], s[0]);
     if (!s) memset(d, 0, n * 2);
     qrx_lock();
     pvr_txr_load_ex(d, t->mem, w, h, PVR_TXRLOAD_16BPP);

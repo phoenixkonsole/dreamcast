@@ -3,6 +3,9 @@
 #define PROTO_DOS_H
 #include <exec/types.h>
 #include <dos/dos.h>
+#include <dos/dosasl.h>
+#include <dos/exall.h>
+#include <dos/filehandler.h>
 #include <dos/dosextens.h>
 #include <dos/dostags.h>
 #include <dos/datetime.h>
@@ -16,6 +19,17 @@ extern "C" {
 #ifndef __NOLIBBASE__
 extern struct DosLibrary *DOSBase;
 #endif
+BPTR OpenFromLock(BPTR lock);
+LONG MatchFirst(CONST_STRPTR pat, struct AnchorPath *ap);
+LONG MatchNext(struct AnchorPath *ap);
+void MatchEnd(struct AnchorPath *ap);
+LONG StrToDate(struct DateTime *d);
+LONG ChangeMode(ULONG type, BPTR obj, ULONG mode);
+LONG SetFileDate(CONST_STRPTR name, const struct DateStamp *d);
+struct DosList *LockDosList(ULONG flags);
+void UnLockDosList(ULONG flags);
+struct DosList *FindDosEntry(struct DosList *l, CONST_STRPTR name, ULONG flags);
+struct DosList *NextDosEntry(struct DosList *l, ULONG flags);
 BPTR Open(CONST_STRPTR name, LONG mode);
 LONG Close(BPTR f);
 LONG Read(BPTR f, APTR buf, LONG n);

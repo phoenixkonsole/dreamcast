@@ -89,6 +89,7 @@
 #  define __GNUC_PREREQ(maj, min) 0
 #endif
 
+#undef __GNUC_PREREQ__
 #define __GNUC_PREREQ__ __GNUC_PREREQ
 
 /*
@@ -233,6 +234,7 @@
 #endif
 #endif
 
+#undef __pure2
 #define __pure2 __const
 
 /* 4. Macros for debugging and development */
@@ -255,6 +257,8 @@
 #   define __section(x)
 #endif
 #if defined(__GNUC__) && __GNUC__ > 2
+#   undef __deprecated
+#   undef __section
 #   define __deprecated    __attribute__((__deprecated__))
 #   define __section(x)    __attribute__((__section__(x)))
 #endif

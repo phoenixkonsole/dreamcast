@@ -29,6 +29,30 @@ $(O)/k/data.o: $(O)/assets/fonts.bin | $(O)/k
 $(O)/qrxos.elf: $(KOBJ)
 	$(CC) -o $@ $(KOBJ) -L$(KOS_BASE)/addons/lib/dreamcast -lppp -lkosutils -lm
 	sh-elf-size $@
+
+# ---- the disc's files: $(D)/sys is SYS:
+SYS := $(D)/sys
+CCMD := $(patsubst c/aros/%.c,$(SYS)/C/%,$(wildcard c/aros/*.c))
+APPS := $(SYS)/Apps/Cube3D $(SYS)/Apps/Paint
+DEMO := $(patsubst apps/aros/%.c,$(SYS)/Apps/AROS/%,$(wildcard apps/aros/*.c))
+SDK := sdk/qrx-cc $(PROTO) sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h
+$(CCMD): $(SYS)/C/%: c/aros/%.c $(SDK)
+	@mkdir -p $(@D)
+	sdk/qrx-cc -w -DADATE='"24.12.2026"' -o $@ $<
+$(DEMO): $(SYS)/Apps/AROS/%: apps/aros/%.c $(SDK)
+	@mkdir -p $(@D)
+	sdk/qrx-cc -w -o $@ $<
+$(SYS)/Apps/Cube3D: apps/cube3d.c $(SDK)
+	@mkdir -p $(@D)
+	sdk/qrx-cc -Wall -o $@ $<
+$(SYS)/Apps/Paint: apps/paint.c $(SDK)
+	@mkdir -p $(@D)
+	sdk/qrx-cc -Wall -Wno-pointer-sign -o $@ $<
+$(SYS)/Wallpapers/Horizon.565: $(O)/assets/fonts.bin
+	@mkdir -p $(@D)
+	cp $(O)/assets/Wallpapers/*.565 $(@D)/
+	touch $@
+sys: $(CCMD) $(DEMO) $(APPS) $(SYS)/Wallpapers/Horizon.565
 clean:
 	rm -rf $(O)
-.PHONY: all clean
+.PHONY: all sys clean
