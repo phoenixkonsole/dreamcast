@@ -1,0 +1,26 @@
+# What programs find in the system, beside the functions of the SDK's headers. NAME=TARGET binds NAME to TARGET.
+malloc=qrx_malloc calloc=qrx_calloc realloc=qrx_realloc free=qrx_free memalign=qrx_memalign aligned_alloc=qrx_memalign
+posix_memalign=qrx_posix_memalign malloc_usable_size=qrx_malloc_usable
+strdup=qrx_strdup strndup=qrx_strndup asprintf=qrx_asprintf vasprintf=qrx_vasprintf
+exit=qrx_exit _exit=qrx_exit _Exit=qrx_exit abort=qrx_abort __assert_func=qrx_assert
+fopen=qrx_fopen fclose=qrx_fclose open=qrx_open close=qrx_close read=qrx_read write=qrx_write lseek=qrx_lseek
+fstat=qrx_fstat stat=qrx_stat lstat=qrx_stat access=qrx_access isatty=qrx_isatty unlink=qrx_unlink remove=qrx_unlink mkdir=qrx_mkdir
+rmdir=qrx_rmdir rename=qrx_rename opendir=qrx_opendir chdir=qrx_chdir getcwd=qrx_getcwd
+qrx_thread qrx_memalign
+readdir closedir rewinddir
+memcpy memmove memset memcmp memchr memmem strlen strnlen strcpy strncpy strcat strncat strcmp strncmp strchr strrchr strstr strpbrk
+strspn strcspn strtok strtok_r strcasecmp strncasecmp strcasestr stpcpy strerror strlcpy strlcat strcoll strsep
+atoi atol atof strtol strtoul strtoll strtoull strtod strtof abs labs qsort bsearch rand srand random srandom rand_r getenv
+printf vprintf fprintf vfprintf sprintf vsprintf snprintf vsnprintf sscanf vsscanf fscanf scanf puts fputs putchar fputc putc
+fgets fgetc getc getchar ungetc fread fwrite fseek ftell rewind fseeko ftello feof ferror clearerr fflush setvbuf setbuf perror fileno
+__getreent __errno
+sin cos tan asin acos atan atan2 sinh cosh tanh exp log log10 log2 exp2 pow sqrt cbrt floor ceil fabs fmod modf ldexp frexp hypot rint nearbyint round trunc
+lrint llrint lround copysign scalbn fmax fmin remainder log1p expm1
+sinf cosf tanf asinf acosf atanf atan2f expf logf log10f log2f powf sqrtf floorf ceilf fabsf fmodf hypotf rintf roundf truncf
+lrintf lroundf copysignf fmaxf fminf ldexpf frexpf modff sinhf coshf tanhf exp2f cbrtf
+isalpha isdigit isalnum isspace isupper islower isprint ispunct isxdigit iscntrl isgraph toupper tolower _ctype_
+time clock gettimeofday localtime localtime_r gmtime gmtime_r mktime strftime asctime ctime difftime usleep sleep nanosleep
+setjmp longjmp
+socket connect bind listen accept send recv sendto recvfrom shutdown setsockopt getsockopt getsockname getpeername fcntl poll select
+gethostbyname getaddrinfo freeaddrinfo inet_addr inet_aton inet_ntoa inet_pton inet_ntop
+wcslen wcscpy mbstowcs wcstombs towupper towlower iswalpha
