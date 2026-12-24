@@ -5,6 +5,9 @@
 // them to steps that are too large for small numbers.
 #define DC_WORLD_DEPTH 64.0f
 
+// Bytes for the triangles of a frame, there are two of these buffers.
+#define DC_VERTEX_MEMORY ( 712 * 1024 )
+
 // Before the geometry of static models moves to video memory.
 void DC_WorldInit();
 // A map runs and there is something to draw.

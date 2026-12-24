@@ -838,3 +838,48 @@ Dreiecken ist Schluss, dann bleiben die entferntesten Flächen dunkel.
 Die Demo enthält keine Gegner mit Feuerbällen. Getestet wurde mit
 `testProjectile projectile_impfireball`, einem Befehl der Messversion
 (`-DDC_FRAMESTATS`), der das Geschoss über den normalen Spielcode abfeuert.
+
+## Speicher für die Dreiecke eines Bildes
+
+Der Tile Accelerator legt jedes Dreieck eines Bildes im Videospeicher ab:
+60 Byte pro Streifenstück von bis zu 6 Dreiecken und 24 Byte pro Dreieck, auch
+wenn es dem Betrachter den Rücken zukehrt. Ist der Puffer voll, fehlt auf der
+Konsole der Rest des Bildes. Flycast bildet das nicht nach, deshalb zählt der
+Mess-Build mit (`-DDC_FRAMESTATS`, Zeile `[STATS] tile lists`), und
+`r_dcSweep 1` blickt von beiden Seiten jedes Portals einer Karte in drei
+Richtungen. Mit 640 KB pro Bild sah das so aus:
+
+| Karte | Blicke | größter Bedarf vorher | davon über 640 KB | ohne Begrenzung | mit Begrenzung |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| demo_mars_city1 | 330 | mindestens 1.218 KB | mindestens 4 | 778 KB | 698 KB |
+| demo_mars_city2 | 732 | 1.239 KB | 15 | 497 KB | 497 KB |
+| demo_mc_underground | 402 | 1.640 KB | 50 | 833 KB | 675 KB |
+| training_mission (TDM) | 546 | nicht gemessen | | | 677 KB |
+
+Vier Änderungen in `dc/sys/dc_world.cpp`:
+
+- Abgewandte Dreiecke und solche neben dem Bild gehen nicht mehr an die
+  PowerVR. Die Streifen werden dort geteilt.
+- Von einem Raum wird nur gezeichnet, was durch seine Portale zu sehen ist,
+  mit 48 Einheiten Zugabe: Manche Öffnung ist größer als ihr Portal. Vorher
+  zählte jeder Raum mit dem ganzen Sichtfeld. Räume, die im schwarzen Himmel
+  zu schweben schienen, sind damit auch weg.
+- Der Puffer hat jetzt 712 KB. Die 72 KB kommen von den Kachel-Listen: Von
+  3.600 Reserveblöcken waren höchstens rund 2.000 nötig, jetzt noch rund
+  1.100 von 2.400. Texturen verlieren nichts.
+- Ab 592 KB fallen in den nächsten Bildern winzige Dreiecke weg, dann kleine
+  ferne Teile, bis es passt. Sofort greift eine feste Grenze: zuerst für die
+  Karte, dann für Figuren, dann für Effekte. HUD und Text behalten immer Platz.
+
+Der Vergleich mit und ohne Weglassen (`r_dcCull 0`, `r_dcSweepStep N`) ergab in
+60 Ansichten der Demo keine fehlende Stelle. 8 davon weichen ab: Dort zeigte
+das alte Bild Räume im Nichts oder lief ohne Weglassen in die Speichergrenze. Zeichenzeit in Flycast:
+
+| Stelle | vorher | nachher |
+| --- | ---: | ---: |
+| demo_mc_underground, Gang mit Räumen dahinter | 35,1 ms | 27,6 ms |
+| demo_mc_underground, zwei Zombies | 13,9 ms | 14,1 ms |
+| demo_mars_city2, Halle | 30,9 ms | 32,3 ms |
+
+Flycast rechnet die Zeit für die Übertragung zur PowerVR kaum mit. Auf der
+Konsole sollte das Weglassen mehr bringen, gemessen ist das nicht.
