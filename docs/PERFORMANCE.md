@@ -724,3 +724,20 @@ Das Limit von 3.600 wurde nie erreicht. Der Test reserviert in allen
 Stufen 206.336 Byte für 64 Figuren. Die Leistungsgrenze liegt für diese
 Szene außerhalb der getesteten Stufen. Die Werte erlauben keine Aussage
 über die maximale Zahl aktiver Gegner auf einer echten Dreamcast.
+
+## Schatten und Taschenlampe in den echten Karten
+
+Gemessen in Flycast mit `make -C dc flycast OPT="-Os -DDC_FRAMESTATS"`,
+Mittel über je 60 Bilder. „Zeichnen“ ist die CPU-Zeit für das ganze Bild
+der Welt. Die Werte gelten für den Emulator, nicht für echte Hardware.
+
+| Stelle | Zeichnen ohne | Zeichnen mit | Anteil |
+|---|---:|---:|---|
+| `demo_mc_underground`, zwei Zombies, Schatten | 15,5 ms | 16,3 ms | 792 Dreiecke, 0,8 ms |
+| `demo_mars_city1`, Kontrollraum im Intro, Schatten | | | bis 915 Dreiecke, bis 1,6 ms |
+| TDM `training_mission`, sitzende Gäste, Schatten | 48,2 ms | 49,0 ms | 816 Dreiecke, 0,8 ms |
+| `demo_mars_city2`, Taschenlampe in großer Halle | 13,8 ms | 18,7 ms | rund 360 Dreiecke, 4,9 ms |
+
+In der großen Halle sinkt die Bildrate mit Taschenlampe von rund 50 auf
+rund 34 Bilder pro Sekunde. Der Fall ist der teuerste der geprüften
+Stellen, weil dort viele Teile der Karte im Kegel liegen.
