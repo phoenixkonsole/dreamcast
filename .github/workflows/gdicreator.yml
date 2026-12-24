@@ -14,6 +14,9 @@ on:
     paths: ["tools/gdicreator/**", ".github/workflows/gdicreator.yml"]
 permissions:
   contents: read
+concurrency:       # a newer push replaces the build of the one before
+  group: creator-${{ github.ref }}-${{ inputs.release }}
+  cancel-in-progress: true
 jobs:
   build:
     strategy:
@@ -54,7 +57,9 @@ jobs:
           path: Doom3DC-Creator-*.*
   release:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.release != ''
+    # Also with a package missing: GitHub does not always have a free Mac.
+    # "Re-run failed jobs" builds that one and runs this job again.
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.release != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -68,6 +73,8 @@ jobs:
       - name: Put the packages into the release
         run: |
           cd packages
-          test "$(ls Doom3DC-Creator-* | wc -l)" = 4
+          n=$(ls Doom3DC-Creator-* | wc -l)
+          test "$n" -ge 1
+          test "$n" = 4 || echo "::warning::Only $n of 4 packages, use Re-run failed jobs for the rest"
           sha256sum Doom3DC-Creator-* | tee SHA256SUMS.txt
           gh release upload "$TAG" --clobber -- Doom3DC-Creator-* SHA256SUMS.txt
