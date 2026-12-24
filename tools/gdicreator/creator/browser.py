@@ -15,7 +15,8 @@ from .lang import tr
 
 FOLDER = os.path.join(RESOURCES, "browser")
 START = "file:///cd/res/start.html"
-FILES = ("default.css", "internal.css", "quirks.css", "adblock.css", "licence.html", "credits.html", "netsurf.png")
+FILES = ("default.css", "internal.css", "quirks.css", "adblock.css", "licence.html", "credits.html", "netsurf.png",
+         "ui.bin")
 NOTE = b"NetSurf for Dreamcast, GPL v2. Its source code is made by browser/build.sh of the project.\r\n"
 
 

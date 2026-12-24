@@ -5,8 +5,8 @@
  * (c) 2026 Pascal Papara. MIT license, as libnsfb.
  *
  * NetSurf draws into main memory, where reading back is fast. Only the changed
- * rectangle goes to a texture. The pointer is a polygon of its own: moving it
- * redraws nothing of the page.
+ * rectangle goes to a texture. Pointer, menu and keyboard are polygons above it
+ * (ui_dc.c): moving them redraws nothing of the page.
  */
 #include <stdbool.h>
 #include <malloc.h>
@@ -19,7 +19,10 @@
 #include <dc/maple/controller.h>
 #include <dc/maple/keyboard.h>
 #include <dc/maple/mouse.h>
+#include <dc/vblank.h>
+#include <kos/sem.h>
 
+#include "dc_ui.h"
 #include "libnsfb.h"
 #include "libnsfb_plot.h"
 #include "libnsfb_event.h"
@@ -29,10 +32,9 @@
 
 #define TEX_W 1024
 #define TEX_H 512
-#define POINTER 16
 
-static pvr_ptr_t page_tex, pointer_tex;
-static bool ready, need_frame;
+static pvr_ptr_t page_tex;
+static volatile bool ready, need_frame;
 static uint32_t frames;
 static float px, py;            /* pointer, in pixels */
 
@@ -48,6 +50,7 @@ static void push(nsfb_event_t e)
 	if (q_in - q_out < QUEUE)
 		queue[q_in++ % QUEUE] = e;
 	irq_restore(old);
+	dc_wake();
 }
 
 static void push_key(bool down, enum nsfb_key_code_e code)
@@ -69,60 +72,21 @@ static bool pop(nsfb_event_t *e)
 	return got;
 }
 
-/* --------------------------------------------------------------- keyboard */
+/* ---------------------------------------------------------------- devices */
 
-/* from KBD_KEY_ENTER on, positions of a US keyboard */
-static const uint16_t keys[] = {
-	NSFB_KEY_RETURN, NSFB_KEY_ESCAPE, NSFB_KEY_BACKSPACE, NSFB_KEY_TAB, NSFB_KEY_SPACE, NSFB_KEY_MINUS,
-	NSFB_KEY_EQUALS, NSFB_KEY_LEFTBRACKET, NSFB_KEY_RIGHTBRACKET, NSFB_KEY_BACKSLASH, NSFB_KEY_HASH,
-	NSFB_KEY_SEMICOLON, NSFB_KEY_QUOTE, NSFB_KEY_BACKQUOTE, NSFB_KEY_COMMA, NSFB_KEY_PERIOD, NSFB_KEY_SLASH,
-	NSFB_KEY_CAPSLOCK, NSFB_KEY_F1, NSFB_KEY_F2, NSFB_KEY_F3, NSFB_KEY_F4, NSFB_KEY_F5, NSFB_KEY_F6,
-	NSFB_KEY_F7, NSFB_KEY_F8, NSFB_KEY_F9, NSFB_KEY_F10, NSFB_KEY_F11, NSFB_KEY_F12, NSFB_KEY_PRINT,
-	NSFB_KEY_SCROLLOCK, NSFB_KEY_PAUSE, NSFB_KEY_INSERT, NSFB_KEY_HOME, NSFB_KEY_PAGEUP, NSFB_KEY_DELETE,
-	NSFB_KEY_END, NSFB_KEY_PAGEDOWN, NSFB_KEY_RIGHT, NSFB_KEY_LEFT, NSFB_KEY_DOWN, NSFB_KEY_UP,
-	NSFB_KEY_NUMLOCK, NSFB_KEY_KP_DIVIDE, NSFB_KEY_KP_MULTIPLY, NSFB_KEY_KP_MINUS, NSFB_KEY_KP_PLUS,
-	NSFB_KEY_KP_ENTER, NSFB_KEY_KP1, NSFB_KEY_KP2, NSFB_KEY_KP3, NSFB_KEY_KP4, NSFB_KEY_KP5, NSFB_KEY_KP6,
-	NSFB_KEY_KP7, NSFB_KEY_KP8, NSFB_KEY_KP9, NSFB_KEY_KP0, NSFB_KEY_KP_PERIOD,
-};
-
-static enum nsfb_key_code_e keycode(unsigned k)
-{
-	if (k >= KBD_KEY_A && k <= KBD_KEY_Z)
-		return NSFB_KEY_a + (k - KBD_KEY_A);
-	if (k >= KBD_KEY_1 && k <= KBD_KEY_9)
-		return NSFB_KEY_1 + (k - KBD_KEY_1);
-	if (k == KBD_KEY_0)
-		return NSFB_KEY_0;
-	if (k >= KBD_KEY_ENTER && k - KBD_KEY_ENTER < sizeof(keys) / sizeof(keys[0]))
-		return keys[k - KBD_KEY_ENTER];
-	return NSFB_KEY_UNKNOWN;
-}
+static struct { uint8_t key, mods, region; } typed[32];         /* filled by an interrupt */
+static volatile unsigned t_in, t_out;
 
 static void on_key(maple_device_t *dev, kbd_key_t key, key_state_t state, kbd_mods_t mods, kbd_leds_t leds, void *ud)
 {
-	static const uint16_t mod_keys[8] = { NSFB_KEY_LCTRL, NSFB_KEY_LSHIFT, NSFB_KEY_LALT, NSFB_KEY_LSUPER,
-		NSFB_KEY_RCTRL, NSFB_KEY_RSHIFT, NSFB_KEY_RALT, NSFB_KEY_RSUPER };
-	static uint8_t before;
-	enum nsfb_key_code_e code = keycode(key);
-
-	(void)dev; (void)leds; (void)ud;
-	for (int i = 0; i < 8; i++)
-		if ((before ^ mods.raw) & (1 << i))
-			push_key(mods.raw & (1 << i), mod_keys[i]);
-	before = mods.raw;
-	if (code != NSFB_KEY_UNKNOWN)
-		push_key(state.is_down, code);
+	(void)leds; (void)ud;
+	if (state.is_down && t_in - t_out < 32) {
+		typed[t_in % 32].key = key;
+		typed[t_in % 32].mods = mods.raw;
+		typed[t_in % 32].region = kbd_get_state(dev)->region;
+		t_in++;
+	}
 }
-
-/* --------------------------------------------------- controller and mouse */
-
-static const struct { uint32_t pad; uint16_t key; bool repeat; } pad_keys[] = {
-	{ CONT_A, NSFB_KEY_MOUSE_1, false },
-	{ CONT_DPAD_UP, NSFB_KEY_UP, true },
-	{ CONT_DPAD_DOWN, NSFB_KEY_DOWN, true },
-	{ CONT_DPAD_LEFT, NSFB_KEY_LEFT, true },
-	{ CONT_DPAD_RIGHT, NSFB_KEY_RIGHT, true },
-};
 
 static float axis(int v)
 {
@@ -137,14 +101,18 @@ static void poll_devices(nsfb_t *nsfb)
 {
 	static uint32_t pad_before, mouse_before;
 	static int held;
-	uint32_t pad = 0, buttons = 0;
+	static bool down;               /* the page has got a click and waits for the end of it */
+	struct dc_input in = { 0 };
+	uint32_t buttons = 0;
 	float dx = 0, dy = 0;
-	int wheel = 0;
+
+	for (; t_out != t_in; t_out++)
+		dc_ui_key(typed[t_out % 32].key, typed[t_out % 32].mods, typed[t_out % 32].region);
 
 	MAPLE_FOREACH_BEGIN(MAPLE_FUNC_CONTROLLER, cont_state_t, st)
-		pad |= st->buttons;
-		if (st->ltrig > 100) pad |= 1u << 30;
-		if (st->rtrig > 100) pad |= 1u << 31;
+		in.pad |= st->buttons;
+		if (st->ltrig > 100) in.pad |= DC_PAD_L;
+		if (st->rtrig > 100) in.pad |= DC_PAD_R;
 		dx += axis(st->joyx);
 		dy += axis(st->joyy);
 	MAPLE_FOREACH_END()
@@ -152,101 +120,112 @@ static void poll_devices(nsfb_t *nsfb)
 		buttons |= st->buttons;
 		dx += st->dx;
 		dy += st->dy;
-		wheel += st->dz;
+		in.wheel += st->dz;
 	MAPLE_FOREACH_END()
 
-	if (dx != 0 || dy != 0) {
-		nsfb_event_t e = { .type = NSFB_EVENT_MOVE_ABSOLUTE };
+	in.moved = dx != 0 || dy != 0;
+	if (in.moved) {
 		px += dx;
 		py += dy;
 		px = px < 0 ? 0 : px > nsfb->width - 1 ? nsfb->width - 1 : px;
 		py = py < 0 ? 0 : py > nsfb->height - 1 ? nsfb->height - 1 : py;
-		e.value.vector.x = px;
-		e.value.vector.y = py;
-		push(e);
-		need_frame = true;
 	}
-
-	held = pad && pad == pad_before ? held + 1 : 0;
-	for (unsigned i = 0; i < sizeof(pad_keys) / sizeof(pad_keys[0]); i++) {
-		bool now = pad & pad_keys[i].pad, old = pad_before & pad_keys[i].pad;
-		if (now != old)
-			push_key(now, pad_keys[i].key);
-		else if (now && pad_keys[i].repeat && held > 20 && held % 4 == 0)
-			push_key(true, pad_keys[i].key);
-	}
-	for (int i = 0; i < 2; i++)     /* triggers: a page up or down */
-		if ((pad & ~pad_before) & (1u << (30 + i))) {
-			push_key(true, i ? NSFB_KEY_PAGEDOWN : NSFB_KEY_PAGEUP);
-			push_key(false, i ? NSFB_KEY_PAGEDOWN : NSFB_KEY_PAGEUP);
-		}
-	pad_before = pad;
-
-	if ((buttons ^ mouse_before) & MOUSE_LEFTBUTTON)
-		push_key(buttons & MOUSE_LEFTBUTTON, NSFB_KEY_MOUSE_1);
-	if ((buttons ^ mouse_before) & MOUSE_RIGHTBUTTON)
-		push_key(buttons & MOUSE_RIGHTBUTTON, NSFB_KEY_MOUSE_3);
+	held = in.pad && in.pad == pad_before ? held + 1 : 0;
+	in.pressed = in.pad & ~pad_before;
+	in.repeat = in.pressed | (held > 20 && held % 5 == 0 ? in.pad : 0);
+	in.click = buttons & ~mouse_before & MOUSE_LEFTBUTTON;
+	in.right = buttons & ~mouse_before & MOUSE_RIGHTBUTTON;
+	in.keyboard = maple_enum_type(0, MAPLE_FUNC_KEYBOARD) != NULL;
+	in.x = px;
+	in.y = py;
+	pad_before = in.pad;
 	mouse_before = buttons;
-	for (; wheel < 0; wheel++) {
-		push_key(true, NSFB_KEY_MOUSE_4);
-		push_key(false, NSFB_KEY_MOUSE_4);
+
+	const bool taken = dc_ui_input(&in);
+	if (in.moved && (!taken || down)) {
+		nsfb_event_t e = { .type = NSFB_EVENT_MOVE_ABSOLUTE };
+		float scale, left, top;
+		dc_ui_view(&scale, &left, &top);
+		int x = (in.x - left) / scale, y = (in.y - top) / scale;
+		e.value.vector.x = x < 0 ? 0 : x >= nsfb->width ? nsfb->width - 1 : x;
+		e.value.vector.y = y < 0 ? 0 : y >= nsfb->height ? nsfb->height - 1 : y;
+		push(e);
 	}
-	for (; wheel > 0; wheel--) {
-		push_key(true, NSFB_KEY_MOUSE_5);
-		push_key(false, NSFB_KEY_MOUSE_5);
+	if (!taken && !down && (in.click || in.pressed & CONT_A)) {
+		push_key(true, NSFB_KEY_MOUSE_1);
+		down = true;
+	} else if (down && !(buttons & MOUSE_LEFTBUTTON) && !(in.pad & CONT_A)) {
+		push_key(false, NSFB_KEY_MOUSE_1);
+		down = false;
 	}
 }
 
 /* ---------------------------------------------------------------- picture */
 
-static void make_pointer(void)
-{
-	static const char *art[POINTER] = {
-		"X", "XX", "X.X", "X..X", "X...X", "X....X", "X.....X", "X......X", "X.......X", "X........X",
-		"X.....XXXXX", "X..X..X", "X.X X..X", "XX  X..X", "X    X..X", "     XXX" };
-	static uint16_t img[POINTER * POINTER] __attribute__((aligned(32)));
-
-	for (int y = 0; y < POINTER; y++)
-		for (int x = 0; x < (int)strlen(art[y]); x++)
-			img[y * POINTER + x] = art[y][x] == 'X' ? 0x8000 : art[y][x] == '.' ? 0xffff : 0;
-	pvr_txr_load(img, pointer_tex, sizeof(img));
-}
-
-static void quad(pvr_list_t list, uint32_t format, pvr_ptr_t tex, int tw, int th, float x, float y, float w, float h,
-		 float z)
+static void draw(nsfb_t *nsfb)
 {
 	pvr_poly_cxt_t cxt;
 	pvr_poly_hdr_t hdr;
-	pvr_vertex_t v = { .argb = 0xffffffff, .z = z };
+	pvr_vertex_t v = { .argb = 0xffffffff, .z = 1 };
+	float scale, left, top;
 
-	pvr_poly_cxt_txr(&cxt, list, format, tw, th, tex, PVR_FILTER_NONE);
+	dc_ui_view(&scale, &left, &top);
+
+	pvr_wait_ready();
+	pvr_scene_begin();
+	pvr_list_begin(PVR_LIST_OP_POLY);
+	pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, TEX_W, TEX_H, page_tex,
+			 scale == 1 ? PVR_FILTER_NONE : PVR_FILTER_BILINEAR);
 	pvr_poly_compile(&hdr, &cxt);
 	pvr_prim(&hdr, sizeof(hdr));
 	for (int i = 0; i < 4; i++) {
 		v.flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-		v.x = x + (i & 1 ? w : 0);
-		v.y = y + (i & 2 ? h : 0);
-		v.u = i & 1 ? w / tw : 0;
-		v.v = i & 2 ? h / th : 0;
+		v.u = i & 1 ? (float)nsfb->width / TEX_W : 0;
+		v.v = i & 2 ? (float)nsfb->height / TEX_H : 0;
+		v.x = left + (i & 1 ? nsfb->width * scale : 0);
+		v.y = top + (i & 2 ? nsfb->height * scale : 0);
 		pvr_prim(&v, sizeof(v));
 	}
-}
-
-static void draw(nsfb_t *nsfb)
-{
-	pvr_wait_ready();
-	pvr_scene_begin();
-	pvr_list_begin(PVR_LIST_OP_POLY);
-	quad(PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, page_tex, TEX_W, TEX_H, 0, 0, nsfb->width,
-	     nsfb->height, 1);
 	pvr_list_finish();
-	pvr_list_begin(PVR_LIST_PT_POLY);
-	quad(PVR_LIST_PT_POLY, PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_NONTWIDDLED, pointer_tex, POINTER, POINTER, (int)px,
-	     (int)py, POINTER, POINTER, 2);
+	pvr_list_begin(PVR_LIST_TR_POLY);
+	dc_ui_draw(px, py);
 	pvr_list_finish();
 	pvr_scene_finish();
-	need_frame = false;
 	frames++;
+}
+
+static semaphore_t vblank = SEM_INITIALIZER(0), work = SEM_INITIALIZER(0);
+
+static void on_vblank(uint32_t code, void *data)
+{
+	(void)code; (void)data;
+	if (sem_count(&vblank) <= 0)          /* -1: a thread waits */
+		sem_signal(&vblank);
+}
+
+void dc_wake(void)
+{
+	if (sem_count(&work) <= 0)          /* -1: a thread waits */
+		sem_signal(&work);
+}
+
+static kthread_t *picture;
+static vblhnd_t *vblank_handle;
+
+/* Goes on while NetSurf reads or lays out a page: the pointer never stands still. */
+static void *picture_thread(void *arg)
+{
+	nsfb_t *nsfb = arg;
+
+	while (ready) {
+		sem_wait(&vblank);
+		poll_devices(nsfb);
+		if (need_frame || dc_ui_dirty()) {
+			need_frame = false;
+			draw(nsfb);
+		}
+	}
+	return NULL;
 }
 
 /* ---------------------------------------------------------------- surface */
@@ -278,8 +257,8 @@ static int dc_geometry(nsfb_t *nsfb, int width, int height, enum nsfb_format_e f
 static int dc_initialise(nsfb_t *nsfb)
 {
 	static const pvr_init_params_t params = {
-		{ PVR_BINSIZE_8, PVR_BINSIZE_0, PVR_BINSIZE_0, PVR_BINSIZE_0, PVR_BINSIZE_8 },
-		64 * 1024, 0, 0, 0, 0 };
+		.opb_sizes = { PVR_BINSIZE_8, PVR_BINSIZE_0, PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_0 },
+		.vertex_buf_size = 256 * 1024, .autosort_disabled = 1, .opb_overflow_count = 3 };
 
 	nsfb->linelen = nsfb->width * 2;
 	nsfb->ptr = memalign(32, nsfb->linelen * nsfb->height);
@@ -287,14 +266,16 @@ static int dc_initialise(nsfb_t *nsfb)
 		return -1;
 	memset(nsfb->ptr, 0xff, nsfb->linelen * nsfb->height);
 	page_tex = pvr_mem_malloc(TEX_W * TEX_H * 2);
-	pointer_tex = pvr_mem_malloc(POINTER * POINTER * 2);
-	if (page_tex == NULL || pointer_tex == NULL)
+	if (page_tex == NULL)
 		return -1;
-	make_pointer();
+	dc_ui_init();
 	px = nsfb->width / 2;
 	py = nsfb->height / 2;
 	kbd_set_event_handler(on_key, NULL);
 	ready = need_frame = true;
+	const kthread_attr_t attr = { .stack_size = 32 * 1024, .prio = PRIO_DEFAULT - 2, .label = "picture" };
+	picture = thd_create_ex(&attr, picture_thread, nsfb);
+	vblank_handle = vblank_handler_add(on_vblank, NULL);
 	return 0;
 }
 
@@ -302,6 +283,8 @@ static int dc_finalise(nsfb_t *nsfb)
 {
 	kbd_set_event_handler(NULL, NULL);
 	ready = false;
+	thd_join(picture, NULL);
+	vblank_handler_remove(vblank_handle);
 	pvr_shutdown();
 	free(nsfb->ptr);
 	nsfb->ptr = NULL;
@@ -336,6 +319,8 @@ static int dc_cursor(nsfb_t *nsfb, struct nsfb_cursor_s *cursor)
 	return 0;
 }
 
+static uint64_t busy_since;     /* NetSurf carries out commands of the interface */
+static uint32_t busy_time, busy_count;
 extern bool dc_report;          /* main_dc.c */
 
 /* every five seconds: what the page takes, see scripts/test-browser.sh. Not in
@@ -349,30 +334,36 @@ static void report(void)
 		struct mallinfo m = mallinfo();
 		printf("[DC] heap used %d top %d, %lu frames, vram free %u\n", (int)m.uordblks, (int)m.arena,
 		       (unsigned long)frames, (unsigned)pvr_mem_available());
+		if (busy_count > 0)
+			printf("[DC] %lu commands, %.1f ms each\n", (unsigned long)busy_count, busy_time / 1000.0 / busy_count);
+		busy_time = busy_count = 0;
 		next = now + 5000;
 	}
 }
 
 static bool dc_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 {
-	static uint32_t last_vbl;
-	uint64_t end = timer_ms_gettime64() + (timeout > 0 ? timeout : 0);
-	pvr_stats_t stats;
+	const uint64_t end = timer_ms_gettime64() + (timeout > 0 ? timeout : 0);
 
+	(void)nsfb;
+	if (busy_since != 0) {
+		busy_time += timer_us_gettime64() - busy_since;
+		busy_count++;
+		busy_since = 0;
+	}
 	report();
 	for (;;) {
-		pvr_get_stats(&stats);
-		if (stats.vbl_count != last_vbl) {
-			last_vbl = stats.vbl_count;
-			poll_devices(nsfb);
-			if (need_frame)
-				draw(nsfb);
-		}
 		if (pop(event))
 			return true;
-		if (timeout >= 0 && timer_ms_gettime64() >= end)
+		const uint64_t start = timer_us_gettime64();
+		if (dc_ui_commands()) {
+			busy_since = start;
+			break;          /* NetSurf redraws, then comes back */
+		}
+		const uint64_t now = timer_ms_gettime64();
+		if (timeout >= 0 && now >= end)
 			break;
-		thd_sleep(2);           /* the network runs meanwhile */
+		sem_wait_timed(&work, timeout < 0 || end - now > 1000 ? 1000 : end - now);
 	}
 	event->type = NSFB_EVENT_CONTROL;
 	event->value.controlcode = NSFB_CONTROL_TIMEOUT;

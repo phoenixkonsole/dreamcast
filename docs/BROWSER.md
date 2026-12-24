@@ -72,14 +72,28 @@ HTML und CSS liegen nach dem Einlesen gepackt im RAM (zlib): 275 KB HTML werden
 Spitze während des Ladens ändert das nicht. Bilder bleiben als JPEG oder PNG im
 RAM und werden erst zum Zeichnen entpackt, das macht NetSurf von sich aus.
 
-## Bedienung
+## Oberfläche und Bedienung
 
-| Gerät | Belegung | In Flycast geprüft |
-|---|---|---|
-| Joypad | Stick: Zeiger, A: klicken, Steuerkreuz: rollen | ja |
-| Joypad | L/R: Seite zurück/vor, Y beim Start: YouTube prüfen | ja |
-| Maus | Zeiger, linke Taste, Rad | ja |
-| Tastatur | Text und Enter, US-Belegung | ja |
+Die Seite hat den ganzen Bildschirm. Menü, Bildschirmtastatur, Meldungen und
+Zeiger zeichnet der PowerVR darüber (`browser/dc/ui_dc.c`), aus einer Textur mit
+Schrift und Symbolen (`browser/ui/ui.bin`, erzeugt von `browser/ui/atlas.py`). Das
+läuft in einem eigenen Thread, der auch die Geräte abfragt: Zeiger und Menü
+bleiben flüssig, während NetSurf eine Seite aufbaut.
+
+| Gerät | Belegung |
+|---|---|
+| Joypad | Stick: Zeiger, A: klicken, B: zurück, X: tippen, Y: neu laden oder anhalten, Steuerkreuz: rollen, L/R: Seite zurück/vor, START: Menü |
+| Maus | links: klicken, rechts: Menü, Rad: rollen |
+| Tastatur | deutsch oder US (Menü), F1/Esc: Menü, F5: neu laden, F6 oder Strg+L: Adresse, Alt+Links/Rechts: zurück/vor |
+
+- Ohne angeschlossene Tastatur öffnet ein Klick in ein Textfeld die
+  Bildschirmtastatur. Die Seite rückt so weit hoch, dass das Feld sichtbar bleibt.
+- Adresse: Eingaben mit Leerzeichen oder ohne Punkt gehen an die Suche.
+- „TV-Rand“ zeigt die Seite in 92,5 % der Größe, für Fernseher, die den Rand
+  abschneiden.
+- Rollen auf dem Wikipedia-Artikel: 7,7 ms je Schritt (Flycast).
+- Zoom fehlt: Die eingebaute Schrift hat nur feste Größen, beim Verkleinern
+  überlappen die Texte.
 
 ## Video
 
@@ -133,6 +147,7 @@ kommen noch dazu.
 - [ ] Spitze beim Laden großer Seiten senken
 - [x] H.264 in 144p messen (Flycast)
 - [x] Joypad, Maus und Tastatur
-- [ ] Eigene Oberfläche, deutsche Tastatur
+- [x] Eigene Oberfläche, Bildschirmtastatur, deutsche Tastatur
+- [ ] Geglättete Schrift in Seiten, Zoom
 - [ ] YouTube-Suche und Wiedergabe
 - [x] Image Creator
