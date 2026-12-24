@@ -330,9 +330,9 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   Licht der Taschenlampe; Normal-Maps im Licht der Taschenlampe
 - [x] HUD: höchstens zehnmal pro Sekunde neu berechnet, dazwischen aus dem
   Speicher gezeichnet
-- 🔴 Vertex-Puffer des PVR: Volle Szenen brauchen rechnerisch bis zu
-  1,2 MB, reserviert sind 640 KB pro Bild. Flycast bildet diese Grenze
-  nicht nach. Auf echter Hardware könnten dort Teile des Bildes fehlen
+- 🟡 Vertex-Puffer des PVR: Volle Szenen brauchten bis zu 1,6 MB bei 640 KB
+  pro Bild. Jetzt sind es höchstens 698 von 712 KB, mit fester Grenze (siehe
+  `PERFORMANCE.md`). Offen ist die Bestätigung auf einer echten Konsole.
 - [x] Flackernde, schaltbare und zerstörbare Lampen der Karte ändern ihr Licht
   auch auf Wänden und Gegenständen, siehe [PERFORMANCE.md](PERFORMANCE.md)
 - 🟠 Lampen an beweglichen Dingen: ihr Licht auf der Karte bleibt am

@@ -396,11 +396,39 @@ struct View {
 	idPlane	planes[4];
 } view;
 
-struct Out { float x, y, w, u, v; unsigned color; };	// x and y not divided by w
+struct Rect { float x0, y0, x1, y1; };
+const Rect	fullScreen = { 0.0f, 0.0f, 640.0f, 480.0f };
+#ifdef DC_FRAMESTATS
+idCVar r_dcCull( "r_dcCull", "1", CVAR_RENDERER | CVAR_BOOL, "leave out what doors hide and what is turned away" );
+#endif
+Rect		clipRect = fullScreen;		// triangles outside of it are not sent
+idPlane		clipPlanes[4];				// what can be seen of the area drawn now
 
-Out		work[MAX_CHUNK_VERTS + 8];
+// A corner as the TA takes it, apart from this: x and y are not divided by w
+// until Project, which puts the depth into w and notes in the last word, which
+// the TA ignores, beyond which edges of the screen it is.
+struct Out { unsigned flags; float x, y, w, u, v; unsigned color; int out; };
+static_assert( sizeof( Out ) == sizeof( pvr_vertex_t ), "sent as it is" );
+
+Out		work[MAX_CHUNK_VERTS + 8] __attribute__( ( aligned( 32 ) ) );
 unsigned	brightColor;		// of surfaces without lighting
 int		highlight;			// 0..256, what the player of The Dark Mod aims at
+bool	twoSided;			// of the material: nothing is turned away
+float	leastTurn;			// twice the pixels a triangle must have, see BalanceMemory
+
+// What the frame takes of the vertex buffer. If it runs full the rest of the
+// picture is missing on a Dreamcast, so what matters less stops earlier.
+const int	FOR_WORLD = DC_VERTEX_MEMORY - 112 * 1024, FOR_ENTITIES = DC_VERTEX_MEMORY - 72 * 1024, FOR_EFFECTS = DC_VERTEX_MEMORY - 40 * 1024;
+int		kept, keepAtMost;
+
+// 60 bytes per piece of up to 6 triangles, 24 per triangle
+ID_INLINE void Keep( int triangles ) {
+	kept += triangles * 24 + 60;
+	while ( triangles > 6 ) {
+		kept += 60;
+		triangles -= 6;
+	}
+}
 float	depthScale;			// the weapon is drawn before the world
 int		statTris, statGuis;
 int		statShadowTris, statLitTris, statLitFull, statLitMost;
@@ -408,36 +436,111 @@ bool	shadowsOn;			// in this frame
 bool	receivesShadow;		// what is drawn now
 
 #ifdef DC_FRAMESTATS
-int		statStrip, statSeen, statBytes, statShadowUs, statLitUs, statLampUs, statLampVerts;	// what the TA keeps of it: 24 bytes per corner, 12 per piece of up to 6 triangles
+int		statBytes, statShadowUs, statLitUs, statLampUs, statLampVerts;
 #endif
+
+#ifdef DC_FRAMESTATS
+// What the tile accelerator keeps of a frame: 24 bytes per corner and 12 per
+// piece of up to 6 triangles, and in every tile a piece touches (here: its
+// box) a word in a list. A list has blocks of 16 words, the last is a link.
+unsigned short	statTiles[3][20 * 15];		// opaque, translucent, punch-through
+int				statList;
+bool			counting;		// takes a while: not in every frame
+
+void CountCorner( float x, float y, bool last ) {
+	static float px[2], py[2], x0, y0, x1, y1;
+	static int corners, seen;
+	if ( !corners ) {
+		x0 = y0 = 1e9f;
+		x1 = y1 = -1e9f;
+	}
+	if ( corners >= 2 ) {
+		const float ax = Min3( px[0], px[1], x ), bx = Max3( px[0], px[1], x ), ay = Min3( py[0], py[1], y ), by = Max3( py[0], py[1], y );
+		if ( ax < 640.0f && bx > 0.0f && ay < 480.0f && by > 0.0f ) {
+			seen++;
+			x0 = Min( x0, ax );
+			x1 = Max( x1, bx );
+			y0 = Min( y0, ay );
+			y1 = Max( y1, by );
+		}
+	}
+	px[corners & 1] = x;
+	py[corners & 1] = y;
+	corners++;
+	if ( last || seen == 6 ) {
+		if ( seen ) {
+			statBytes += 60 + seen * 24;
+			const int tx1 = Min( (int)x1 >> 5, 19 ), ty1 = Min( (int)y1 >> 5, 14 );
+			for ( int ty = Max( (int)y0 >> 5, 0 ); ty <= ty1; ty++ ) {
+				for ( int tx = Max( (int)x0 >> 5, 0 ); tx <= tx1; tx++ ) {
+					statTiles[statList][ty * 20 + tx]++;
+				}
+			}
+		}
+		x0 = y0 = 1e9f;
+		x1 = y1 = -1e9f;
+		seen = 0;
+		if ( last ) {
+			corners = 0;
+		}
+	}
+}
+
+int CountBlocks() {
+	int blocks = 0;
+	for ( int l = 0; l < 3; l++ ) {
+		for ( int i = 0; i < 300; i++ ) {
+			blocks += Max( 0, ( statTiles[l][i] + 1 - 16 + 14 ) / 15 );
+		}
+	}
+	memset( statTiles, 0, sizeof( statTiles ) );
+	return blocks;
+}
+#endif
+
+// The TA keeps every triangle that touches the picture, also what is turned
+// away: only the renderer drops that. The vertex buffer has no room for it, so
+// it does not go there.
+ID_INLINE void Project( Out &o, float depth, const Rect &clip ) {
+	float inv = o.w;
+	__asm__( "fsrra %0" : "+f" ( inv ) );		// w is never negative here, and fdiv takes 12 cycles
+	inv *= inv;
+	const float x = o.x * inv, y = o.y * inv;
+	int out;
+	__asm__( "mov #0,%0\n"
+			 "fcmp/gt %1,%3\n rotcl %0\n"
+			 "fcmp/gt %2,%4\n rotcl %0\n"
+			 "fcmp/gt %5,%1\n rotcl %0\n"
+			 "fcmp/gt %6,%2\n rotcl %0" : "=&r" ( out ) : "f" ( x ), "f" ( y ), "f" ( clip.x0 ), "f" ( clip.y0 ), "f" ( clip.x1 ), "f" ( clip.y1 ) : "t" );
+	o.flags = PVR_CMD_VERTEX;
+	o.x = x;
+	o.y = y;
+	o.w = inv * depth;
+	o.out = out;
+}
+
+ID_INLINE float Turn( const Out &a, const Out &b, const Out &c ) {
+	return ( b.x - a.x ) * ( c.y - a.y ) - ( b.y - a.y ) * ( c.x - a.x );
+}
 
 ID_INLINE void Emit( const Out &o, bool last ) {
 #ifdef DC_FRAMESTATS
-	static float px[2], py[2];
-	const float sx = o.x / o.w, sy = o.y / o.w;
-	if ( statStrip >= 2 && Min3( px[0], px[1], sx ) < 640.0f && Max3( px[0], px[1], sx ) > 0.0f &&
-			Min3( py[0], py[1], sy ) < 480.0f && Max3( py[0], py[1], sy ) > 0.0f ) {
-		statSeen++;
-	}
-	px[statStrip & 1] = sx;
-	py[statStrip & 1] = sy;
-	statStrip++;
-	if ( last ) {
-		statBytes += ( statSeen + 5 ) / 6 * 60 + statSeen * 24;
-		statStrip = statSeen = 0;
+	if ( counting ) {
+		CountCorner( o.x, o.y, last );
 	}
 #endif
-	pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
-	const float inv = 1.0f / o.w;
-	v->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-	v->x = o.x * inv;
-	v->y = o.y * inv;
-	v->z = inv * depthScale * DC_WORLD_DEPTH;
-	v->u = o.u;
-	v->v = o.v;
-	v->argb = o.color;
-	v->oargb = 0;
-	pvr_dr_commit( v );
+	unsigned *to = (unsigned *)pvr_dr_target();
+	const unsigned *from = (const unsigned *)&o;
+	const unsigned f0 = last ? PVR_CMD_VERTEX_EOL : from[0], f1 = from[1], f2 = from[2], f3 = from[3];
+	to[0] = f0;
+	to[1] = f1;
+	to[2] = f2;
+	to[3] = f3;
+	const unsigned f4 = from[4], f5 = from[5], f6 = from[6];
+	to[4] = f4;
+	to[5] = f5;
+	to[6] = f6;
+	pvr_dr_commit( to );
 }
 
 unsigned LerpColor( unsigned a, unsigned b, float t ) {
@@ -462,7 +565,26 @@ Out Cut( const Out &a, const Out &b ) {
 }
 
 // one triangle that may cross the near plane, keeps the winding
-void EmitClipped( const Out &a, const Out &b, const Out &c ) {
+__attribute__( ( optimize( "O2" ) ) ) void EmitClipped( const Out &a, const Out &b, const Out &c ) {
+	// half of them end here, before anything is divided or copied
+	if ( !twoSided && a.x * ( b.y * c.w - c.y * b.w ) + a.y * ( c.x * b.w - b.x * c.w ) + a.w * ( b.x * c.y - c.x * b.y ) <= 0.0f ) {
+		return;
+	}
+	if ( a.w >= NEAR_Z && b.w >= NEAR_Z && c.w >= NEAR_Z ) {
+		Out p[3] = { a, b, c };
+		const float depth = depthScale * DC_WORLD_DEPTH;
+		Project( p[0], depth, clipRect );
+		Project( p[1], depth, clipRect );
+		Project( p[2], depth, clipRect );
+		if ( ( p[0].out & p[1].out & p[2].out ) || ( !twoSided && Turn( p[0], p[1], p[2] ) <= leastTurn ) ) {
+			return;
+		}
+		Keep( 1 );
+		Emit( p[0], false );
+		Emit( p[1], false );
+		Emit( p[2], true );
+		return;
+	}
 	const Out *in[3] = { &a, &b, &c };
 	Out poly[4];
 	int n = 0;
@@ -478,26 +600,75 @@ void EmitClipped( const Out &a, const Out &b, const Out &c ) {
 	if ( n < 3 ) {
 		return;
 	}
+	int out = 15;
+	for ( int i = 0; i < n; i++ ) {
+		Project( poly[i], depthScale * DC_WORLD_DEPTH, clipRect );
+		out &= poly[i].out;
+	}
+	if ( out ) {
+		return;
+	}
+	Keep( n - 2 );
 	Emit( poly[0], false );
 	Emit( poly[1], false );
-	if ( n == 3 ) {
-		Emit( poly[2], true );
-	} else {
+	if ( n == 4 ) {
 		Emit( poly[3], false );
-		Emit( poly[2], true );
 	}
+	Emit( poly[2], true );
 }
 
-void EmitStrips( const byte *s, int bytes, bool clip ) {
+// of the first corners of work
+__attribute__( ( optimize( "O2" ) ) ) void EmitStrips( const byte *s, int bytes, int corners, bool clip ) {
 	const byte *end = s + bytes;
+	const bool both = twoSided;
+	const float least = leastTurn;
+#ifdef DC_FRAMESTATS
+	const bool whole = !r_dcCull.GetBool();		// for the hardware to cull
+#else
+	const bool whole = false;
+#endif
+	if ( !clip ) {
+		const float depth = depthScale * DC_WORLD_DEPTH;
+		const Rect rect = clipRect;
+		for ( int i = 0; i < corners; i++ ) {
+			Project( work[i], depth, rect );
+		}
+	}
 	while ( s < end ) {
 		int n = *s++;
 		if ( n < 3 || s + n > end ) {
 			return;
 		}
 		if ( !clip ) {
-			for ( int i = 0; i < n; i++ ) {
-				Emit( work[s[i]], i == n - 1 );
+			const Out *a = &work[s[0]], *b = &work[s[1]];
+			const Out *waiting = NULL;		// not sent yet, may be the last of its piece
+			int first = 0;
+			for ( int i = 2; i < n; i++ ) {
+				const Out *c = &work[s[i]];
+				bool seen = !( a->out & b->out & c->out );
+				seen |= whole;
+				if ( seen && !both ) {
+					const float turn = Turn( *a, *b, *c );
+					seen = i & 1 ? turn < -least : turn > least;
+				}
+				if ( seen ) {
+					if ( !waiting ) {
+						Emit( *a, false );
+						first = i;
+					}
+					Emit( *b, false );
+					waiting = c;
+				} else if ( waiting ) {
+					Emit( *waiting, true );
+					waiting = NULL;
+					Keep( i - first );
+				}
+				a = b;
+				b = c;
+			}
+			if ( waiting ) {
+				Emit( *waiting, true );
+				Keep( n - first );
 			}
 		} else {
 			for ( int i = 2; i < n; i++ ) {
@@ -550,6 +721,9 @@ void OpenTranslucent( void ) {
 #endif
 		pvr_list_begin( PVR_LIST_TR_POLY );
 		translucentOpen = true;
+#ifdef DC_FRAMESTATS
+		statList = 1;
+#endif
 	}
 }
 
@@ -575,7 +749,14 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 		pvr_poly_cxt_txr( &ctx, list, t->format & ~( 1u << 31 ), t->side, t->side, t->base, PVR_FILTER_BILINEAR );
 		ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
 	}
-	ctx.gen.culling = ( flags & TWOSIDED ) ? PVR_CULLING_NONE : PVR_CULLING_CCW;
+	ctx.gen.culling = PVR_CULLING_NONE;		// what is turned away does not come this far
+	twoSided = ( flags & TWOSIDED ) != 0;
+#ifdef DC_FRAMESTATS
+	if ( !r_dcCull.GetBool() && !twoSided ) {
+		twoSided = true;
+		ctx.gen.culling = PVR_CULLING_CCW;
+	}
+#endif
 	if ( list == PVR_LIST_OP_POLY && shadowsOn && receivesShadow && !( flags & FULLBRIGHT ) ) {
 		ctx.fmt.modifier = true;
 		ctx.gen.modifier_mode = false;		// darker inside of the volumes
@@ -916,7 +1097,7 @@ void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 			}
 		}
 	}
-	EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, clip );
+	EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, n, clip );
 	statTris += c.numTris;
 }
 
@@ -951,7 +1132,7 @@ void DrawSkinChunk( const byte *blob, const SkinChunk &c, const idRenderEntityLo
 			o.color = Shade( idVec3( m[0] * nx + m[1] * ny + m[2] * nz, m[4] * nx + m[5] * ny + m[6] * nz, m[8] * nx + m[9] * ny + m[10] * nz ) );
 		}
 	}
-	EmitStrips( blob + c.strips, c.stripBytes, clip );
+	EmitStrips( blob + c.strips, c.stripBytes, n, clip );
 	statTris += c.numTris;
 }
 
@@ -1067,11 +1248,18 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 		SetupLights( e );
 	}
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
-		Out t[3];
+		const Out *t[3];
+		Out before[2];
 		for ( int k = 0; k < 3; k++ ) {
 			const int index = tri->indexes[i + k];
 			Out &o = work[index & ( CACHE - 1 )];
 			if ( tags[index & ( CACHE - 1 )] != index ) {
+				for ( int j = 0; j < k; j++ ) {
+					if ( t[j] == &o ) {		// a corner of this triangle was there
+						before[j] = o;
+						t[j] = &before[j];
+					}
+				}
 				const idDrawVert &v = tri->verts[index];
 				tags[index & ( CACHE - 1 )] = index;
 				mat_trans_single3_nodiv_nomod( v.xyz.x, v.xyz.y, v.xyz.z, o.x, o.y, o.w );
@@ -1079,9 +1267,9 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 				o.v = v.st.y;
 				o.color = bright ? brightColor : Shade( v.normal );
 			}
-			t[k] = o;
+			t[k] = &o;
 		}
-		EmitClipped( t[0], t[1], t[2] );
+		EmitClipped( *t[0], *t[1], *t[2] );
 	}
 	statTris += tri->numIndexes / 3;
 }
@@ -1165,11 +1353,18 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 		SetupLights( e );
 	}
 	for ( int i = 0; i + 2 < head.numIndexes; i += 3 ) {
-		Out t[3];
+		const Out *t[3];
+		Out before[2];
 		for ( int k = 0; k < 3; k++ ) {
 			const int index = indexes[i + k];
 			Out &o = work[index & ( CACHE - 1 )];
 			if ( tags[index & ( CACHE - 1 )] != index ) {
+				for ( int j = 0; j < k; j++ ) {
+					if ( t[j] == &o ) {		// a corner of this triangle was there
+						before[j] = o;
+						t[j] = &before[j];
+					}
+				}
 				const VideoVertex &v = verts[index];
 				tags[index & ( CACHE - 1 )] = index;
 				mat_trans_single3_nodiv_nomod( v.xyz[0], v.xyz[1], v.xyz[2], o.x, o.y, o.w );
@@ -1177,9 +1372,9 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 				o.v = v.st[1];
 				o.color = bright ? brightColor : Shade( idVec3( v.normal[0], v.normal[1], v.normal[2] ) * ( 1.0f / 127.0f ) );
 			}
-			t[k] = o;
+			t[k] = &o;
 		}
-		EmitClipped( t[0], t[1], t[2] );
+		EmitClipped( *t[0], *t[1], *t[2] );
 	}
 	statTris += head.numIndexes / 3;
 }
@@ -1476,6 +1671,7 @@ void SubmitVolume( const Out *nearer, const Out *farther, const int *away ) {
 	pvr_prim( &header, sizeof( header ) );
 	pvr_prim( &volume[volumeTris - 1], sizeof( volume[0] ) );
 	statShadowTris += volumeTris;
+	kept += volumeTris * 48;
 }
 
 void DrawShadows( void ) {
@@ -1486,7 +1682,7 @@ void DrawShadows( void ) {
 	for ( int i = 0; i < numCasters; i++ ) {
 		const idRenderEntityLocal *e = casters[i].entity;
 		const ShadowModel *model = casters[i].model;
-		if ( !model || !model->num ) {
+		if ( !model || !model->num || kept > FOR_EFFECTS ) {
 			continue;
 		}
 		const renderEntity_t &p = e->parms;
@@ -1755,7 +1951,7 @@ float TriangleDistanceSqr( const idVec3 &a, const idVec3 &b, const idVec3 &c ) {
 
 void LitTriangle( const LitVertex &a, const LitVertex &b, const LitVertex &c, int depth ) {
 	const LitVertex *v[3] = { &a, &b, &c };
-	if ( litBudget <= 0 || ( a.out & b.out & c.out ) ) {
+	if ( litBudget <= 0 || kept > FOR_EFFECTS || ( a.out & b.out & c.out ) ) {
 		return;
 	}
 	// the longest side, compared with the width of the cone there
@@ -1898,9 +2094,9 @@ void DrawLit( void ) {
 
 // ----------------------------------------------------------------- entities
 
-bool CulledBox( const idVec3 &center, const idVec3 &extents ) {
+bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *planes = clipPlanes ) {
 	for ( int i = 0; i < 4; i++ ) {
-		const idPlane &p = view.planes[i];
+		const idPlane &p = planes[i];
 		const float r = idMath::Fabs( p[0] ) * extents.x + idMath::Fabs( p[1] ) * extents.y + idMath::Fabs( p[2] ) * extents.z;
 		if ( p.Distance( center ) < -r ) {
 			return true;
@@ -1914,6 +2110,9 @@ template<class DrawFn>
 void Passes( int material, int kind, const byte *blob, const void *item, const idRenderEntityLocal *entity, DrawFn draw ) {
 	const Material &m = materials[material];
 	const int list = ListOf( m.mode );
+	if ( kept > keepAtMost ) {
+		return;
+	}
 	receivesShadow = kind != 1 && !( entity && entity->parms.weaponDepthHack );
 	if ( list < 0 ) {
 		if ( SubmitHeader( m, false, PVR_LIST_OP_POLY ) ) {
@@ -1927,7 +2126,19 @@ void Passes( int material, int kind, const byte *blob, const void *item, const i
 	}
 }
 
-void DrawBlob( const byte *blob, const idRenderEntityLocal *e ) {
+// Decoration belongs to the area of its middle and may stick through a portal.
+bool InPortal( const portalArea_t &area, const idVec3 &center, const idVec3 &extents ) {
+	for ( const portal_t *p = area.portals; p; p = p->next ) {
+		const idPlane &l = p->plane;
+		if ( idMath::Fabs( l.Distance( center ) ) <= idMath::Fabs( l[0] ) * extents.x + idMath::Fabs( l[1] ) * extents.y + idMath::Fabs( l[2] ) * extents.z ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// of an entity, an area or, with decor, the decoration of one
+void DrawBlob( const byte *blob, const idRenderEntityLocal *e, const portalArea_t *decor = NULL ) {
 	const int num = *(const int *)blob;
 	const Chunk *c = (const Chunk *)( blob + 32 );
 	for ( int i = 0; i < num; i++, c++ ) {
@@ -1942,7 +2153,11 @@ void DrawBlob( const byte *blob, const idRenderEntityLocal *e ) {
 			if ( CulledBox( center, idVec3( r, r, r ) ) ) {
 				continue;
 			}
-		} else if ( CulledBox( center, ext ) ) {
+		} else if ( CulledBox( center, ext ) && ( !decor || CulledBox( center, ext, view.planes ) || !InPortal( *decor, center, ext ) ) ) {
+			continue;
+		}
+		// memory is very short: without what is small there
+		if ( leastTurn > 4.0f && ext.Length() * view.sx < leastTurn * ( center - view.origin ).LengthFast() ) {
 			continue;
 		}
 		if ( numBeams && materials[c->material].mode <= PUNCH && !( materials[c->material].flags & FULLBRIGHT ) ) {
@@ -2166,6 +2381,7 @@ void SendBatch( const Batch &b, const Corner *c, float layer ) {
 		pics.sent = true;
 	}
 	const float z = ( 1.0f / NEAR_Z ) * depthScale * layer * DC_WORLD_DEPTH;
+	kept += b.num * 28;
 	for ( int i = 0; i < b.num; i++, c++ ) {
 		pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
 		v->flags = ( b.strip ? i % 4 == 3 : i % 3 == 2 ) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
@@ -2176,6 +2392,11 @@ void SendBatch( const Batch &b, const Corner *c, float layer ) {
 		v->v = c->v;
 		v->argb = b.argb;
 		v->oargb = 0;
+#ifdef DC_FRAMESTATS
+		if ( counting ) {
+			CountCorner( c->x * ( 1.0f / 32.0f ), c->y * ( 1.0f / 32.0f ), ( b.strip ? i % 4 == 3 : i % 3 == 2 ) );
+		}
+#endif
 		pvr_dr_commit( v );
 	}
 	statTris += b.strip ? b.num / 2 : b.num / 3;
@@ -2296,6 +2517,7 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 			pvr_poly_cxt_col( &ctx, PVR_LIST_TR_POLY );
 		}
 		ctx.gen.culling = PVR_CULLING_NONE;
+		twoSided = true;
 		ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
 		ctx.blend.src = (pvr_blend_mode_t)src;
 		ctx.blend.dst = (pvr_blend_mode_t)dst;
@@ -2506,10 +2728,18 @@ void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e )
 				EmitClipped( o[0], o[1], o[2] );
 				EmitClipped( o[2], o[1], o[3] );
 			} else {
-				Emit( o[0], false );
-				Emit( o[1], false );
-				Emit( o[2], false );
-				Emit( o[3], true );
+				int out = 15;
+				for ( int k = 0; k < 4; k++ ) {
+					Project( o[k], depthScale * DC_WORLD_DEPTH, clipRect );
+					out &= o[k].out;
+				}
+				if ( out ) {
+					continue;
+				}
+				Keep( 2 );
+				for ( int k = 0; k < 4; k++ ) {
+					Emit( o[k], k == 3 );
+				}
 			}
 			statTris += 2;
 		}
@@ -2561,6 +2791,9 @@ void DrawDeferred( int n, pvr_list_t list ) {
 	const idRenderEntityLocal *current = (const idRenderEntityLocal *)-1;
 	for ( int i = 0; i < numDeferred[n]; i++ ) {
 		const Deferred &d = deferred[n][n ? keys[i].index : i];
+		if ( kept > FOR_EFFECTS ) {
+			return;
+		}
 		if ( d.kind == 3 ) {
 			DrawGui( (idUserInterface *)d.blob, (const srfTriangles_t *)d.item, d.entity );
 			current = (const idRenderEntityLocal *)-1;
@@ -2596,14 +2829,40 @@ void DrawDeferred( int n, pvr_list_t list ) {
 
 // ------------------------------------------------------------------ portals
 
-struct Rect { float x0, y0, x1, y1; };
 
 const int MAX_AREAS = 512;
 byte	areaVisible[MAX_AREAS];
+// What can be seen past the edges of a portal: walls behind it may leave more
+// open than the portal, up to 24 units and more in demo_mars_city2.
+const float PORTAL_SLACK = 48.0f;
+Rect	areaRect[MAX_AREAS];		// the part of the screen in which it can be seen
+
+void Join( Rect &a, const Rect &b ) {
+	a.x0 = Min( a.x0, b.x0 );
+	a.y0 = Min( a.y0, b.y0 );
+	a.x1 = Max( a.x1, b.x1 );
+	a.y1 = Max( a.y1, b.y1 );
+}
+
+void PlanesOf( const Rect &r, idPlane *planes ) {
+	const idVec3 &f = view.axis[0], l = view.axis[1] * view.sx, u = view.axis[2] * view.sy;
+	const idVec3 n[4] = { f * ( 320.0f - r.x0 ) - l, f * ( r.x1 - 320.0f ) + l, f * ( 240.0f - r.y0 ) - u, f * ( r.y1 - 240.0f ) + u };
+	for ( int i = 0; i < 4; i++ ) {
+		idVec3 normal = n[i];
+		normal.Normalize();
+		planes[i].SetNormal( normal );
+		planes[i].FitThroughPoint( view.origin );
+	}
+}
 int		portalSteps;
 
 void FloodArea( idRenderWorldLocal *world, int areaNum, const Rect &rect, const int *stack, int depth ) {
-	areaVisible[areaNum] = 1;
+	if ( !areaVisible[areaNum] ) {
+		areaVisible[areaNum] = 1;
+		areaRect[areaNum] = rect;
+	} else {
+		Join( areaRect[areaNum], rect );
+	}
 	if ( depth >= 32 ) {
 		return;
 	}
@@ -2644,17 +2903,18 @@ void FloodArea( idRenderWorldLocal *world, int areaNum, const Rect &rect, const 
 				}
 				for ( int k = 0; k < num; k++ ) {
 					const float x = 320.0f - view.sx * pts[k].y / pts[k].x, y = 240.0f - view.sy * pts[k].z / pts[k].x;
-					box.x0 = Min( box.x0, x );
-					box.x1 = Max( box.x1, x );
-					box.y0 = Min( box.y0, y );
-					box.y1 = Max( box.y1, y );
+					const float slack = PORTAL_SLACK * view.sx / pts[k].x;
+					box.x0 = Min( box.x0, x - slack );
+					box.x1 = Max( box.x1, x + slack );
+					box.y0 = Min( box.y0, y - slack );
+					box.y1 = Max( box.y1, y + slack );
 				}
 				prev = c;
 			}
-			r.x0 = Max( r.x0, box.x0 - 1.0f );
-			r.y0 = Max( r.y0, box.y0 - 1.0f );
-			r.x1 = Min( r.x1, box.x1 + 1.0f );
-			r.y1 = Min( r.y1, box.y1 + 1.0f );
+			r.x0 = Max( r.x0, box.x0 );
+			r.y0 = Max( r.y0, box.y0 );
+			r.x1 = Min( r.x1, box.x1 );
+			r.y1 = Min( r.y1, box.y1 );
 			if ( r.x0 >= r.x1 || r.y0 >= r.y1 ) {
 				continue;
 			}
@@ -2721,13 +2981,8 @@ void SetupView( const renderView_t &rv ) {
 	view.axis = rv.viewaxis;
 	view.sx = 320.0f / idMath::Tan( DEG2RAD( rv.fov_x * 0.5f ) );
 	view.sy = 240.0f / idMath::Tan( DEG2RAD( rv.fov_y * 0.5f ) );
-	const idVec3 &f = view.axis[0], &l = view.axis[1], &u = view.axis[2];
-	idVec3 n[4] = { f * 320.0f + l * view.sx, f * 320.0f - l * view.sx, f * 240.0f + u * view.sy, f * 240.0f - u * view.sy };
-	for ( int i = 0; i < 4; i++ ) {
-		n[i].Normalize();
-		view.planes[i].SetNormal( n[i] );
-		view.planes[i].FitThroughPoint( view.origin );
-	}
+	PlanesOf( fullScreen, view.planes );
+	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
 }
 
 }	// namespace
@@ -2816,12 +3071,92 @@ namespace {
 
 int		statAreas, statEnts, statArea;
 
+#ifdef DC_FRAMESTATS
+idCVar r_dcSweep( "r_dcSweep", "0", CVAR_RENDERER | CVAR_BOOL, "look from every portal of the map and count what the PowerVR has to keep" );
+idCVar r_dcSweepHold( "r_dcSweepHold", "1", CVAR_RENDERER | CVAR_INTEGER, "frames per view, the last counts" );
+idCVar r_dcSweepStep( "r_dcSweepStep", "0", CVAR_RENDERER | CVAR_INTEGER, "stay at this view, for screenshots" );
+idCVar r_dcLeast( "r_dcLeast", "-1", CVAR_RENDERER | CVAR_FLOAT, "leave out triangles of half as many pixels, -1: when the memory is short" );
+int		sweep = -1;			// views so far
+
+// from both sides of every portal in 3 directions, two metres above its foot
+const renderView_t *SweepView( const idRenderWorldLocal *world, const renderView_t *rv ) {
+	static renderView_t v;
+	v = *rv;
+	for ( ; ; sweep++ ) {
+		const int n = sweep / 6;
+		if ( n >= world->numInterAreaPortals ) {
+			common->Printf( "[SWEEP] done, %d views\n", sweep );
+			r_dcSweep.SetBool( false );
+			sweep = -1;
+			return rv;
+		}
+		const portal_t *p = world->doublePortals[n].portals[sweep / 3 & 1];
+		idBounds b;
+		b.Clear();
+		for ( int i = 0; i < p->w->GetNumPoints(); i++ ) {
+			b.AddPoint( (*p->w)[i].ToVec3() );
+		}
+		idVec3 dir = -p->plane.Normal();
+		v.vieworg = b.GetCenter() + dir * 8.0f;
+		if ( idMath::Fabs( dir.z ) < 0.7f ) {
+			v.vieworg.z = b[0].z + Min( 68.0f, ( b[1].z - b[0].z ) * 0.8f );
+		} else {
+			dir.Set( 1.0f, 0.0f, 0.0f );
+		}
+		v.viewaxis = idAngles( 0.0f, dir.ToYaw() + ( sweep % 3 - 1 ) * 45.0f, 0.0f ).ToMat3();
+		if ( world->PointInArea( v.vieworg ) >= 0 ) {
+			break;
+		}
+	}
+	loadBudget = 0x7fffffff;
+	return &v;
+}
+
+void SweepResult( int bytes, int blocks ) {
+	static int over[4], mostBytes, mostBlocks;
+	static int held;
+	if ( sweep < 0 || ++held < r_dcSweepHold.GetInteger() ) {
+		return;
+	}
+	held = 0;
+	if ( sweep == 0 ) {
+		memset( over, 0, sizeof( over ) );
+		mostBytes = mostBlocks = 0;
+	}
+	over[0] += bytes > 512 * 1024;
+	over[1] += bytes > 640 * 1024;
+	over[2] += bytes > 1024 * 1024;
+	over[3] += bytes > 1240 * 1024;
+	if ( bytes > mostBytes || blocks > mostBlocks || bytes > 640 * 1024 ) {
+		common->Printf( "[SWEEP] %d: %d KB, %d blocks at %s, %d areas, %d triangles, from %g pixels\n", sweep, bytes >> 10, blocks, view.origin.ToString( 0 ), statAreas, statTris, leastTurn * 0.5f );
+	}
+	mostBytes = Max( mostBytes, bytes );
+	mostBlocks = Max( mostBlocks, blocks );
+	sweep++;
+	if ( sweep % 60 == 0 ) {
+		common->Printf( "[SWEEP] %d views: at most %d KB and %d blocks, %d over 512 KB, %d over 640, %d over 1024, %d over 1240\n",
+			sweep, mostBytes >> 10, mostBlocks, over[0], over[1], over[2], over[3] );
+	}
+}
+#endif
+
 // idRenderWorld::RenderScene, called by the player view of the game
 void DrawScene( const renderView_t *rv ) {
 	idRenderWorldLocal *world = static_cast<idRenderWorldLocal *>( gameRenderWorld );
 	if ( translucentOpen ) {
 		return;			// a second view in one frame
 	}
+#ifdef DC_FRAMESTATS
+	if ( r_dcSweep.GetBool() ) {
+		sweep = r_dcSweepStep.GetInteger() ? r_dcSweepStep.GetInteger() : Max( sweep, 0 );
+		rv = SweepView( world, rv );
+	}
+#endif
+#ifdef DC_FRAMESTATS
+	if ( r_dcLeast.GetFloat() >= 0.0f ) {
+		leastTurn = r_dcLeast.GetFloat();
+	}
+#endif
 	SetupView( *rv );
 	picView.renderView = *rv;
 	picView.floatTime = rv->time * 0.001f;
@@ -2831,26 +3166,55 @@ void DrawScene( const renderView_t *rv ) {
 	lampTime = rv->time;
 
 	const int numAreas = Min( world->numPortalAreas, MAX_AREAS );
-	memset( areaVisible, 0, sizeof( areaVisible ) );
 	portalSteps = 0;
 	statArea = world->PointInArea( view.origin );
+#ifdef DC_FRAMESTATS
+	if ( r_dcSweepStep.GetInteger() && frame % 60 == 0 ) {
+		common->Printf( "[VIEW] %d in area %d at %s\n", sweep, statArea, view.origin.ToString( 0 ) );
+		for ( int i = 0; i < numAreas; i++ ) {
+			if ( areaVisible[i] ) {
+				common->Printf( "[VIEW]   area %d %g %g %g %g\n", i, areaRect[i].x0, areaRect[i].y0, areaRect[i].x1, areaRect[i].y1 );
+			}
+		}
+		for ( const portal_t *p = statArea >= 0 ? world->portalAreas[statArea].portals : NULL; p; p = p->next ) {
+			idBounds b;
+			b.Clear();
+			for ( int k = 0; k < p->w->GetNumPoints(); k++ ) {
+				b.AddPoint( ( *p->w )[k].ToVec3() );
+			}
+			common->Printf( "[VIEW]   portal to %d, %g, blocked %d: %s - %s\n", p->intoArea, p->plane.Distance( view.origin ), p->doublePortal->blockingBits, b[0].ToString( 0 ), b[1].ToString( 0 ) );
+		}
+	}
+#endif
 	if ( statArea >= 0 && statArea < numAreas ) {
-		const Rect full = { 0.0f, 0.0f, 640.0f, 480.0f };
-		FloodArea( world, statArea, full, NULL, 0 );
+		memset( areaVisible, 0, sizeof( areaVisible ) );
+		FloodArea( world, statArea, fullScreen, NULL, 0 );
+#ifdef DC_FRAMESTATS
+		for ( int i = 0; i < numAreas && !r_dcCull.GetBool(); i++ ) {
+			areaRect[i] = fullScreen;
+		}
+#endif
 	} else {
 		memset( areaVisible, 1, numAreas );		// outside of the map, like the PC version
+		for ( int i = 0; i < numAreas; i++ ) {
+			areaRect[i] = fullScreen;
+		}
 	}
 
 	FindBeams( world, rv->viewID );
 	SetEntityMatrix( NULL );
+	keepAtMost = FOR_WORLD;
 	for ( int i = 0; i < numAreas; i++ ) {
 		if ( areaVisible[i] ) {
 			char name[24];
 			statAreas++;
 			idStr::snPrintf( name, sizeof( name ), "_area%d", i );
 			const byte *blob = Blob( mapFile, HashName( name ) );
+			PlanesOf( areaRect[i], clipPlanes );
 			if ( blob ) {
+				clipRect = areaRect[i];
 				DrawBlob( blob, NULL );
+				clipRect = fullScreen;
 			}
 			// decoration that became part of the map, tools/d3dc/d3dc/statics.py
 			for ( int k = 0; ; k++ ) {
@@ -2861,11 +3225,12 @@ void DrawScene( const renderView_t *rv ) {
 				}
 				blob = Blob( mapFile, hash );
 				if ( blob ) {
-					DrawBlob( blob, NULL );
+					DrawBlob( blob, NULL, &world->portalAreas[i] );
 				}
 			}
 		}
 	}
+	keepAtMost = FOR_ENTITIES;
 	// a stamp of its own per entity, SetupLights counts viewCount up
 	const int stamp = -frame;
 	for ( int i = 0; i < numAreas; i++ ) {
@@ -2879,10 +3244,19 @@ void DrawScene( const renderView_t *rv ) {
 			if ( e->visibleCount != stamp && e->index >= world->numPortalAreas ) {
 				e->visibleCount = stamp;
 				statEnts++;
+				Rect rect = areaRect[i];
+				for ( const areaReference_t *at = e->entityRefs; at; at = at->ownerNext ) {
+					const int n = (int)( at->area - world->portalAreas );
+					if ( n < numAreas && areaVisible[n] ) {
+						Join( rect, areaRect[n] );
+					}
+				}
+				PlanesOf( rect, clipPlanes );
 				DrawEntity( e, rv->viewID );
 			}
 		}
 	}
+	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
 	OpenTranslucent();
 #ifdef DC_FRAMESTATS
 	const uint64_t litBegin = timer_us_gettime64();
@@ -2897,6 +3271,17 @@ void DrawScene( const renderView_t *rv ) {
 }
 
 }	// namespace
+
+// Triangles, later also groups of them, below a size that grows while the
+// memory is short are left out.
+static void BalanceMemory() {
+	if ( kept > DC_VERTEX_MEMORY - 120 * 1024 ) {
+		leastTurn = Min( leastTurn * 1.5f + 1.0f, 24.0f );
+	} else if ( kept < DC_VERTEX_MEMORY - 300 * 1024 ) {
+		leastTurn = leastTurn < 0.5f ? 0.0f : leastTurn * 0.8f;
+	}
+	kept = 0;
+}
 
 void DC_WorldFrame( void (*overlay)() ) {
 	const int start = Sys_Milliseconds();
@@ -2937,6 +3322,9 @@ void DC_WorldFrame( void (*overlay)() ) {
 	pvr_list_finish();
 	if ( numDeferred[0] ) {
 		pvr_list_begin( PVR_LIST_PT_POLY );
+#ifdef DC_FRAMESTATS
+		statList = 2;
+#endif
 		DrawDeferred( 0, PVR_LIST_PT_POLY );
 		pvr_list_finish();
 	}
@@ -2951,11 +3339,25 @@ void DC_WorldFrame( void (*overlay)() ) {
 		shadows += statShadowTris;
 		lits += statLitTris;
 		slowest = Max( slowest, (int)( now - startUs ) );
-		most = Max( most, statBytes + statShadowTris * 48 );
-		statBytes = 0;
+		static int blocks, keptThen, keptMost;
+		const int bytes = statBytes + statShadowTris * 48;
+		if ( counting ) {
+			keptThen = kept;
+			keptMost = Max( keptMost, bytes - kept );
+		}
+		most = Max( most, bytes );
+		statBytes = statList = 0;
+		if ( counting ) {
+			const int blocksNow = CountBlocks();
+			blocks = Max( blocks, blocksNow );
+			SweepResult( bytes, blocksNow );
+		}
+		counting = r_dcSweep.GetBool() || frames % 60 == 0;
 		if ( ++frames == 60 ) {
 			common->Printf( "[STATS] %d us per frame, drawing %d, most %d, %d shadow (%d us), %d lit triangles (%d us), %d vertex bytes, shadows %d, light %d\n",
 				(int)( now - begin ) / 60, draw / 60, slowest, shadows / 60, statShadowUs / 60, lits / 60, statLitUs / 60, most, r_shadows.GetInteger(), r_dcWorldLight.GetInteger() );
+			common->Printf( "[STATS] tile lists: at most %d more blocks of %d; memory %d of %d bytes, %d more counted, triangles from %g pixels\n", blocks, 2 * 300 * 4, keptThen, DC_VERTEX_MEMORY, keptMost, leastTurn * 0.5f );
+			blocks = 0;
 			common->Printf( "[STATS] lamps: %d vertices, %d us\n", statLampVerts / 60, statLampUs / 60 );
 			statLampVerts = statLampUs = 0;
 			common->Printf( "[STATS] lit: at most %d, %d pictures over the limit\n", statLitMost, statLitFull );
@@ -2967,6 +3369,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 		}
 	}
 #endif
+	BalanceMemory();
 	if ( frame == firstFrame || frame % 300 == 0 ) {
 		common->Printf( "[DC] world frame %d: area %d, %d areas, %d entities, %d GUIs, %d triangles, %d of shadows, %d lit, %d ms, %lu VRAM bytes free%s\n",
 			frame, statArea, statAreas, statEnts, statGuis, statTris, statShadowTris, statLitTris, Sys_Milliseconds() - start, (unsigned long)pvr_mem_available(), missing ? ", incomplete" : "" );
