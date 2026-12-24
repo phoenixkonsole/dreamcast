@@ -36,9 +36,33 @@ if [ ! -e "$src/.patched" ]; then
     for p in "$here"/patches/*.patch; do
         [ -e "$p" ] && patch -d "$src" -p1 <"$p"
     done
+    # KallistiOS has no mmap, no *at functions and no working scandir
+    sed -i '$d' "$src/netsurf/utils/config.h"       # the closing #endif
+    cat >>"$src/netsurf/utils/config.h" <<'H'
+#ifdef __DREAMCAST__
+#undef HAVE_MMAP
+#undef WITH_MMAP
+#undef HAVE_DIRFD
+#undef HAVE_UNLINKAT
+#undef HAVE_FSTATAT
+#undef HAVE_SCANDIR
+#undef HAVE_SIGPIPE
+#undef HAVE_REALPATH
+char *realpath(const char *path, char *resolved_path);
+#ifndef NO_IPV6
+#define NO_IPV6
+#endif
+#endif
+#endif
+H
+    fb=$src/netsurf/frontends/framebuffer
+    sed -i 's/^main(int argc, char\*\* argv)/netsurf_main(int argc, char** argv)/' "$fb/gui.c"
+    sed -i 's/^S_FRONTEND := gui.c /&main_dc.c /' "$fb/Makefile"
+    grep -q '^netsurf_main' "$fb/gui.c" && grep -q main_dc.c "$fb/Makefile"
     touch "$src/.patched"
 fi
 cp "$here/dc/surface_dc.c" "$src/libnsfb/src/surface/ram.c"
+cp "$here/dc/main_dc.c" "$src/netsurf/frontends/framebuffer/"
 cp "$here/netsurf.config" "$src/netsurf/Makefile.config"
 
 inst=$src/inst-framebuffer
