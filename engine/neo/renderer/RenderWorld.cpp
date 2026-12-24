@@ -411,6 +411,16 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 			 rlight->target == light->parms.target && rlight->up == light->parms.up &&
 			 rlight->shader == light->lightShader && rlight->prelightModel == light->parms.prelightModel ) {
 			justUpdate = true;
+#ifdef ID_DREAMCAST_PORT
+		} else if ( rlight->pointLight && light->parms.pointLight && !rlight->parallel && !light->parms.parallel &&
+					rlight->lightRadius == light->parms.lightRadius && rlight->shader == light->lightShader &&
+					( rlight->axis == light->parms.axis || ( rlight->lightRadius.x == rlight->lightRadius.y && rlight->lightRadius.x == rlight->lightRadius.z ) ) &&
+					( rlight->origin - light->dcRefOrigin ).LengthSqr() < 16.0f * 16.0f ) {
+			// A flame that moves a little. dc_world.cpp needs only its place, not
+			// its volume, and the areas it reaches stay the same.
+			light->globalLightOrigin = rlight->origin + rlight->axis * rlight->lightCenter;
+			justUpdate = true;
+#endif
 		} else {
 			// if we are updating shadows, the prelight model is no longer valid
 			light->lightHasMoved = true;
@@ -437,6 +447,9 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 	}
 
 	if (!justUpdate) {
+#ifdef ID_DREAMCAST_PORT
+		light->dcRefOrigin = light->parms.origin;
+#endif
 		R_DeriveLightData( light );
 		R_CreateLightRefs( light );
 		R_CreateLightDefFogPortals( light );
