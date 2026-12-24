@@ -133,9 +133,14 @@ def lens_sign(d, p, k, more):
         d.rectangle(p(11.4, 8, 13.6, 17), 255)
 
 
+def star(d, p, k):
+    d.polygon([v for i in range(10) for v in p(16 + (14 if i % 2 == 0 else 6) * math.sin(i * math.pi / 5),
+                                               17 - (14 if i % 2 == 0 else 6) * math.cos(i * math.pi / 5))], 255)
+
+
 for i, f in enumerate((arrow, lambda d, p, k: arrow(d, p, k, True), reload, keyboard, home, screen, globe, letters, cross, lens, play,
                        youtube, flag, lambda d, p, k: lens_sign(d, p, k, False),
-                       lambda d, p, k: lens_sign(d, p, k, True))):
+                       lambda d, p, k: lens_sign(d, p, k, True), star)):
     symbol(0x100 + i, 36, f)
 symbol(0x110, 24, lambda d, p, k: d.ellipse(p(0, 0, 31.8, 31.8), 255))      # corners of rounded areas
 symbol(0x112, 24, lambda d, p, k: [d.pieslice(p(0, 0, 32, 32), a, a + 30, int(255 * (a + 30) / 360))

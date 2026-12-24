@@ -365,6 +365,7 @@ static bool dc_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 	for (;;) {
 		if (pop(event))
 			return true;
+		dc_store_tick();
 		const uint64_t start = timer_us_gettime64();
 		if (dc_ui_commands()) {
 			busy_since = start;

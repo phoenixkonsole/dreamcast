@@ -12,3 +12,5 @@ background_images:1
 font_size:120
 font_min_size:90
 target_blank:0
+cookie_file:/ram/cookies
+cookie_jar:/ram/cookies.old

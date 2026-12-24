@@ -46,7 +46,7 @@ static volatile bool changed;
 
 void dc_ui_changed(void) { changed = true; }
 
-enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE };
+enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE, C_MARK, C_MARKS_SAVE, C_FORGET };
 static struct { uint8_t what; int value; char *text; } commands[64];
 static unsigned c_in, c_out;
 static int scroll_x, scroll_y;
@@ -113,7 +113,12 @@ static void flag(bool *f, bool on)
 	}
 }
 
-void dc_ui_loading(bool on) { flag(&page.loading, on); }
+void dc_ui_loading(bool on)
+{
+	if (page.loading && !on)
+		dc_store_soon();
+	flag(&page.loading, on);
+}
 void dc_ui_link(bool on) { flag(&page.link, on); }
 
 void dc_ui_caret(bool on, int bottom)
@@ -146,6 +151,11 @@ bool dc_navigate(const char *url)
 	char what[128];
 	const int kind = yt_link(url, what + 1, sizeof(what) - 1);
 
+	/* only from a page of the browser, others must not do that */
+	if (strcmp(url, "file:///ram/forget") == 0 && strncmp(page.url, "file:///ram/", 12) == 0) {
+		order(C_FORGET, 0, NULL);
+		return true;
+	}
 	if (kind == 0)
 		return false;
 	what[0] = '=';
@@ -208,6 +218,29 @@ static void layout_again(struct browser_window *bw)
 		layout_again(&bw->iframes[i]);
 }
 
+/* sets a bookmark, or takes it away if there is one */
+static void mark_page(struct browser_window *bw)
+{
+	const char *url = nsurl_access(browser_window_access_url(bw));
+	const int at = dc_mark_find(url);
+	const char *what;
+
+	if (at >= 0) {
+		dc_mark_remove(at);
+		what = T("Bookmark deleted", "Lesezeichen gelöscht");
+	} else if (dc_mark_add(url, page.title)) {
+		what = T("Bookmark saved", "Lesezeichen gespeichert");
+	} else {
+		dc_ui_status(T("The list is full or the address too long", "Die Liste ist voll oder die Adresse zu lang"));
+		return;
+	}
+	if (!dc_marks_save())
+		what = T("No (free) memory card: kept until switched off",
+			 "Keine (freie) Memory Card: nur bis zum Ausschalten");
+	dc_ui_status(what);
+	changed = true;
+}
+
 /* the text at the top of the screen stays there */
 static void zoom(struct browser_window *bw)
 {
@@ -265,6 +298,17 @@ bool dc_ui_commands(void)
 			break;
 		case C_ZOOM: zoom(bw); break;
 		case C_SAVE: dc_settings_save(); break;
+		case C_MARK: mark_page(bw); break;
+		case C_MARKS_SAVE:
+			if (!dc_marks_save())
+				dc_ui_status(T("Not saved: no (free) memory card", "Nicht gespeichert: keine (freie) Memory Card"));
+			break;
+		case C_FORGET: {
+			char done[64];
+			sprintf(done, T("%d cookies deleted", "%d Cookies gelöscht"), dc_cookies_forget());
+			dc_ui_status(done);
+			break;
+		}
 		}
 		free(text);
 	}
@@ -425,7 +469,7 @@ void ui_centred(int font, float x, float w, float y, uint32_t colour, const char
 
 /* ------------------------------------------------------------------- menu */
 
-static enum { PAGE, MENU, KEYS } mode;
+static enum { PAGE, MENU, KEYS, MARKS } mode;
 static float shown;             /* 0..1 how far the panel is up */
 static int drawn_mode = MENU;   /* what the panel shows while it leaves */
 static int px, py;              /* pointer */
@@ -434,17 +478,17 @@ static bool by_pad;             /* the last choice was made with it */
 static int menu_at;
 static bool unsaved;            /* settings changed in the menu */
 
-enum { M_BACK, M_FORWARD, M_RELOAD, M_ADDRESS, M_YOUTUBE, M_LARGER, M_HOME, M_NETWORK, M_LANGUAGE, M_LAYOUT, M_EDGE,
+enum { M_BACK, M_FORWARD, M_RELOAD, M_ADDRESS, M_YOUTUBE, M_LARGER, M_HOME, M_MARKS, M_LANGUAGE, M_LAYOUT, M_EDGE,
        M_SMALLER, M_COUNT };
 
 #define ROW (M_COUNT / 2)
 
 static void tile_box(int i, int *x, int *y)
 {
-	*x = MARGIN + (i % ROW) * 100;
+	*x = MARGIN + (i % ROW) * 99;
 	*y = 80 + (i / ROW) * 92;
 }
-#define TILE_W 92
+#define TILE_W 95
 #define TILE_H 84
 
 static bool tile_active(int i)
@@ -470,6 +514,7 @@ static void close_panel(void)
 }
 
 static void open_keys(bool address);
+static void open_marks(void);
 
 /* step 0: back to 100 % */
 static void zoom_by(int step)
@@ -497,7 +542,7 @@ static void choose(int i)
 	case M_RELOAD: order(page.loading ? C_STOP : C_RELOAD, 0, NULL); break;
 	case M_ADDRESS: open_keys(true); return;
 	case M_HOME: order(C_HOME, 0, NULL); break;
-	case M_NETWORK: order(C_OPEN, 0, strdup("file:///ram/status.html")); break;
+	case M_MARKS: open_marks(); return;
 	case M_YOUTUBE: order(C_YOUTUBE, 0, NULL); break;
 	case M_LANGUAGE:                /* a German keyboard is likely then */
 		dc_settings.german = dc_settings.keys_german = !dc_settings.german;
@@ -514,12 +559,12 @@ static void choose(int i)
 
 static void draw_menu(int top)
 {
-	static const uint16_t symbols[M_COUNT] = { S_BACK, S_FORWARD, S_RELOAD, S_KEYBOARD, S_YOUTUBE, S_LARGER, S_HOME, S_NETWORK,
+	static const uint16_t symbols[M_COUNT] = { S_BACK, S_FORWARD, S_RELOAD, S_KEYBOARD, S_YOUTUBE, S_LARGER, S_HOME, S_MARKS,
 						    S_LANGUAGE, S_LAYOUT, S_EDGE, S_SMALLER };
 	const char *names[M_COUNT] = {
 		T("Back", "Zurück"), T("Forward", "Vor"), page.loading ? T("Stop", "Anhalten") : T("Reload", "Neu laden"),
 		T("Address", "Adresse"), "YouTube", T("Larger", "Größer"), T("Home", "Startseite"),
-		T("Network", "Netzwerk"), T("English", "Deutsch"), dc_settings.keys_german ? T("Keys: DE", "Tasten: DE") : T("Keys: US", "Tasten: US"),
+		T("Bookmarks", "Lesezeichen"), T("English", "Deutsch"), dc_settings.keys_german ? T("Keys: DE", "Tasten: DE") : T("Keys: US", "Tasten: US"),
 		dc_settings.edge ? T("Edge: on", "Rand: an") : T("Edge: off", "Rand: aus"),
 		T("Smaller", "Kleiner") };
 	char percent[16];
@@ -537,7 +582,7 @@ static void draw_menu(int top)
 		ui_area(x, y, TILE_W, TILE_H, 10, i == menu_at ? (on ? UI_ACCENT : 0xff5a3a22) : on ? UI_TILE : DISABLED);
 		ui_symbol(page.loading && i == M_RELOAD ? S_CLOSE : symbols[i], x + (TILE_W - 36) / 2, y + 12,
 		       on ? UI_WHITE : 0xff556370);
-		ui_centred(UI_TEXT, x + 2, TILE_W - 4, y + 56, on ? UI_WHITE : 0xff556370, names[i]);
+		ui_centred(UI_TEXT, x, TILE_W, y + 56, on ? UI_WHITE : 0xff556370, names[i]);
 	}
 }
 
@@ -551,6 +596,141 @@ static int tile_under(void)
 			return i;
 	}
 	return -1;
+}
+
+/* -------------------------------------------------------------- bookmarks */
+
+#define ROWS 5
+#define ROW_H 42
+#define ROWS_TOP 48
+static int mark_at, mark_top;           /* 0: this page, then the bookmarks */
+static int mark_delete = -1;            /* asked for once, the second time it goes */
+
+static bool page_marked(void) { return dc_mark_find(page.url) >= 0; }
+
+static void mark_move(int to)
+{
+	mark_at = clamp(to, 0, dc_marks());
+	mark_top = clamp(mark_top, mark_at - ROWS + 1, mark_at);
+	mark_top = clamp(mark_top, 0, clamp(dc_marks() + 1 - ROWS, 0, DC_MARKS));
+	changed = true;
+}
+
+static void open_marks(void)
+{
+	mark_delete = -1;
+	mark_top = 0;
+	mark_move(dc_marks() > 0 ? 1 : 0);
+	open_panel(MARKS);
+}
+
+static void mark_choose(void)
+{
+	char title[96], url[DC_MARK_URL];
+
+	if (mark_at == 0)
+		order(C_MARK, 0, NULL);
+	else if (dc_mark_get(mark_at - 1, title, sizeof(title), url, sizeof(url)))
+		order(C_OPEN, 0, strdup(url));
+	close_panel();
+}
+
+static void mark_erase(void)
+{
+	if (mark_at == 0)
+		return;
+	if (mark_delete != mark_at) {
+		mark_delete = mark_at;
+	} else {
+		dc_mark_remove(mark_at - 1);
+		order(C_MARKS_SAVE, 0, NULL);
+		mark_delete = -1;
+		mark_move(mark_at);
+	}
+	changed = true;
+}
+
+static void draw_marks(int top)
+{
+	char title[96], url[DC_MARK_URL], number[16];
+
+	ui_text(UI_BOLD, MARGIN, top + 16, UI_WHITE, T("Bookmarks", "Lesezeichen"), 0);
+	sprintf(number, "%d / %d", dc_marks(), DC_MARKS);
+	ui_text(UI_TEXT, W - MARGIN - ui_width(UI_TEXT, number), top + 19, UI_GREY, number, 0);
+	for (int r = 0; r < ROWS; r++) {
+		const int i = mark_top + r, y = top + ROWS_TOP + r * ROW_H;
+		if (i > dc_marks())
+			break;
+		ui_area(MARGIN, y, W - 2 * MARGIN, ROW_H - 4, 8, i == mark_at ? UI_ACCENT : UI_TILE);
+		if (i == 0) {
+			const bool on = page_marked();
+			ui_text(UI_TEXT, MARGIN + 12, y + 10, UI_WHITE, on ? T("Delete the bookmark of this page", "Lesezeichen dieser Seite löschen") :
+				T("+  Add this page", "+  Diese Seite hinzufügen"), 0);
+			if (!on)
+				ui_text(UI_TEXT, MARGIN + 260, y + 10, i == mark_at ? 0xffffd9bf : UI_GREY, page.title, W - 2 * MARGIN - 272);
+			continue;
+		}
+		if (!dc_mark_get(i - 1, title, sizeof(title), url, sizeof(url)))
+			break;
+		if (i == mark_delete) {
+			ui_text(UI_TEXT, MARGIN + 12, y + 10, UI_WHITE, T("Delete? Once more X or the cross", "Löschen? Noch einmal X oder das Kreuz"), 0);
+		} else {
+			char *host = strstr(url, "://"), *end;
+			host = host != NULL ? host + 3 : url;
+			if (strncmp(host, "www.", 4) == 0)
+				host += 4;
+			if ((end = strchr(host, '/')) != NULL && end != host)
+				*end = 0;
+			ui_text(UI_TEXT, MARGIN + 12, y + 10, UI_WHITE, title, 350);
+			ui_text(UI_TEXT, MARGIN + 376, y + 10, i == mark_at ? 0xffffd9bf : UI_GREY, host, 170);
+		}
+		ui_symbol(S_CLOSE, W - MARGIN - 38, y + 1, i == mark_delete ? UI_WHITE : 0x80ffffff);
+	}
+	if (dc_marks() + 1 > ROWS)
+		ui_plain(W - 12, top + ROWS_TOP + (float)mark_top / (dc_marks() + 1) * ROWS * ROW_H, 4,
+			 (float)ROWS / (dc_marks() + 1) * ROWS * ROW_H - 4, UI_ACCENT);
+}
+
+static bool marks_input(const struct dc_input *in, int dy)
+{
+	const int y = py - (H - PANEL + ROWS_TOP), old = mark_at;
+	bool hit = in->pressed & CONT_A, erase = in->pressed & CONT_X;
+
+	if (dy != 0)
+		mark_move(mark_at + dy);
+	if (in->pressed & DC_PAD_L)
+		mark_move(mark_at - ROWS);
+	if (in->pressed & DC_PAD_R)
+		mark_move(mark_at + ROWS);
+	if (in->wheel != 0) {
+		mark_top = clamp(mark_top + in->wheel, 0, clamp(dc_marks() + 1 - ROWS, 0, DC_MARKS));
+		mark_at = clamp(mark_at, mark_top, mark_top + ROWS - 1);
+		changed = true;
+	}
+	if (!pointer_hidden && (in->moved || in->click || hit)) {
+		const int r = y / ROW_H;
+		const bool on = y >= 0 && r < ROWS && mark_top + r <= dc_marks() && px >= MARGIN && px < W - MARGIN;
+		if (on) {
+			mark_at = mark_top + r;
+			hit |= in->click;
+			if (hit && mark_at > 0 && px >= W - MARGIN - 42) {
+				hit = false;
+				erase = true;
+			}
+		} else if (in->click || hit) {
+			hit = false;
+			if (py < H - PANEL)
+				close_panel();
+		}
+		changed = true;
+	}
+	if (mark_at != old)
+		mark_delete = -1;
+	if (erase)
+		mark_erase();
+	else if (hit)
+		mark_choose();
+	return true;
 }
 
 /* ------------------------------------------------- keyboard on the screen */
@@ -896,12 +1076,14 @@ bool dc_ui_input(const struct dc_input *in)
 	}
 	if (mode == PAGE)
 		return dc_yt_active() ? dc_yt_input(in, &pointer_hidden) : page_input(in);
-	if (in->pressed & (CONT_B | (mode == MENU ? CONT_START : 0)) || in->right) {
+	if (in->pressed & (CONT_B | (mode != KEYS ? CONT_START : 0)) || in->right) {
 		close_panel();
 		return true;
 	}
 	if (dx != 0 || dy != 0)
 		pointer_hidden = true;
+	if (mode == MARKS)
+		return marks_input(in, dy);
 	if (!pointer_hidden && (in->moved || in->click || hit)) {
 		int under = mode == MENU ? tile_under() : cap_under();
 		if (under >= 0) {
@@ -1015,6 +1197,8 @@ void dc_ui_key(int k, uint8_t mods, int region)
 		if (ctrl && !altgr) {
 			switch (code) {
 			case 'l': open_keys(true); return;
+			case 'b': if (!dc_yt_active()) open_marks(); return;
+			case 'd': if (!dc_yt_active()) order(C_MARK, 0, NULL); return;
 			case '+': case '=': case '-': case '0':
 				if (!dc_yt_active())
 					zoom_by(code == '0' ? 0 : code == '-' ? -1 : 1);
@@ -1054,7 +1238,20 @@ void dc_ui_key(int k, uint8_t mods, int region)
 		changed = true;
 	} else if (mode == KEYS)
 		type(code);
-	else
+	else if (mode == MARKS) {
+		pointer_hidden = true;
+		const int old = mark_at;
+		if (code == NS_KEY_UP || code == NS_KEY_DOWN)
+			mark_move(mark_at + (code == NS_KEY_UP ? -1 : 1));
+		else if (code == NS_KEY_PAGE_UP || code == NS_KEY_PAGE_DOWN)
+			mark_move(mark_at + (code == NS_KEY_PAGE_UP ? -ROWS : ROWS));
+		if (mark_at != old)
+			mark_delete = -1;
+		if (code == NS_KEY_CR)
+			mark_choose();
+		else if (code == NS_KEY_DELETE_RIGHT || code == NS_KEY_DELETE_LEFT)
+			mark_erase();
+	} else
 		order(C_KEY, code, NULL);
 }
 
@@ -1156,9 +1353,13 @@ void dc_ui_draw(int x, int y)
 		ui_plain(0, top, W, 3, UI_ACCENT);
 		if (drawn_mode == MENU)
 			draw_menu(top);
+		else if (drawn_mode == MARKS)
+			draw_marks(top);
 		else
 			draw_keys(top);
-		ui_text(UI_TEXT, MARGIN, top + PANEL - (drawn_mode == MENU ? 38 : 35), UI_GREY, drawn_mode == MENU ?
+		ui_text(UI_TEXT, MARGIN, top + PANEL - (drawn_mode == MENU ? 38 : 35), UI_GREY,
+		     drawn_mode == MARKS ? T("A  Open     X  Delete     L/R  Page     B  Close",
+					     "A  Öffnen     X  Löschen     L/R  Blättern     B  Schließen") : drawn_mode == MENU ?
 		     T("A  Choose     B  Close", "A  Auswählen     B  Schließen") :
 		     T("A Type  X Delete  Y Space  L Shift  R Symbols  START Done  B Close",
 		       "A Tippen  X Löschen  Y Leer  L Groß  R Zeichen  START Fertig  B Zu"), W - 2 * MARGIN);

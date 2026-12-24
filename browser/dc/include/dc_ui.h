@@ -57,6 +57,22 @@ extern struct dc_settings dc_settings;
 void dc_settings_save(void);
 void dc_language(void);                 /* texts of NetSurf and pages, after a change */
 
+/* ---- store_dc.c: the memory card, bookmarks and cookies */
+#define DC_MARKS 50
+#define DC_MARK_URL 512
+int dc_card_read(const char *name, void *data, size_t size);
+bool dc_card_write(const char *name, const char *what, const void *data, size_t size);
+void dc_store_load(void);               /* before NetSurf starts */
+void dc_store_soon(void);               /* a page is loaded, there may be new cookies */
+void dc_store_tick(void);               /* now and then, in the thread of NetSurf */
+int dc_cookies_forget(void);
+int dc_marks(void);
+bool dc_mark_get(int i, char *title, size_t title_size, char *url, size_t url_size);
+int dc_mark_find(const char *url);
+bool dc_mark_add(const char *url, const char *title);
+void dc_mark_remove(int i);
+bool dc_marks_save(void);
+
 /* ---- font_dc.c: the zoom of pages, dc_settings.zoom is a step of it */
 #define DC_ZOOMS 5
 int dc_zoom(void);                      /* per cent */
@@ -80,7 +96,7 @@ bool dc_navigate(const char *url);      /* true: a link to YouTube, it opens the
 /* ---- drawing with letters and symbols, between ui_begin() and another texture */
 enum { UI_TEXT, UI_BOLD, UI_SYMBOL };
 enum { S_BACK = 0x100, S_FORWARD, S_RELOAD, S_KEYBOARD, S_HOME, S_EDGE, S_NETWORK, S_LAYOUT, S_CLOSE, S_LENS, S_PLAY,
-       S_YOUTUBE, S_LANGUAGE, S_SMALLER, S_LARGER, S_DISC = 0x110, S_PLAIN, S_SPINNER, S_ARROW = 0x120, S_HAND };
+       S_YOUTUBE, S_LANGUAGE, S_SMALLER, S_LARGER, S_MARKS, S_DISC = 0x110, S_PLAIN, S_SPINNER, S_ARROW = 0x120, S_HAND };
 #define UI_ACCENT 0xffe85d04
 #define UI_TILE 0xff263340
 #define UI_WHITE 0xffffffff

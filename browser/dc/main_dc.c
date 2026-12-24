@@ -16,8 +16,6 @@
 #include <dc/maple/controller.h>
 #include <kos/fs_ramdisk.h>
 #include <kos/net.h>
-#include <dc/fs_vmu.h>
-#include <dc/maple/vmu.h>
 
 #include "utils/messages.h"
 #include "utils/nsoption.h"
@@ -99,59 +97,27 @@ static void status_page(bool check)
 struct dc_settings dc_settings = { .zoom = 1 };
 #define FILE_NAME "DCBROWSER"
 
-static bool card(char *path)
-{
-	maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_MEMCARD);
-
-	if (dev != NULL)
-		sprintf(path, "/vmu/%c%d/" FILE_NAME, 'a' + dev->port, dev->unit);
-	return dev != NULL;
-}
-
 static void settings_load(void)
 {
-	char path[32], data[9] = "";
-	file_t f;
+	char data[9] = "";
 
 	dc_german = dc_settings.keys_german = access("/cd/res/german", F_OK) == 0;
-	if (!card(path) || (f = fs_open(path, O_RDONLY)) == FILEHND_INVALID)
+	if (dc_card_read(FILE_NAME, data, 8) < 7 || memcmp(data, "DCB1", 4) != 0)
 		return;
-	if (fs_read(f, data, 8) >= 7 && memcmp(data, "DCB1", 4) == 0) {
-		dc_german = data[4] == '1';
-		dc_settings.keys_german = data[5] == '1';
-		dc_settings.edge = data[6] == '1';
-		if (data[7] >= '0' && data[7] < '0' + DC_ZOOMS)          /* not in old files */
-			dc_settings.zoom = data[7] - '0';
-	}
-	fs_close(f);
+	dc_german = data[4] == '1';
+	dc_settings.keys_german = data[5] == '1';
+	dc_settings.edge = data[6] == '1';
+	if (data[7] >= '0' && data[7] < '0' + DC_ZOOMS)          /* not in old files */
+		dc_settings.zoom = data[7] - '0';
 	printf("[DC] settings %s\n", data);
 }
 
 void dc_settings_save(void)
 {
-	static uint8_t icon[512];
-	char path[32], data[16];
-	vmu_pkg_t p = { .desc_short = "Browser", .desc_long = "Dreamcast Browser settings", .app_id = "DCBROWSER",
-			.icon_cnt = 1, .icon_data = icon, .icon_pal = { 0, 0xfe50, 0xffff } };
-	file_t f;
+	char data[16];
 
-	if (!card(path))
-		return;
-	/* a globe */
-	for (int y = 0; y < 32; y++)
-		for (int x = 0; x < 32; x++) {
-			const int dx = x * 2 - 31, dy = y * 2 - 31, r = dx * dx + dy * dy, e = dx * dx * 5 + dy * dy;
-			const int c = r > 841 ? 0 : y == 8 || y == 15 || y == 16 || y == 23 || x == 15 || x == 16 ||
-				(e > 700 && e < 880) ? 2 : 1;
-			icon[y * 16 + x / 2] = x & 1 ? icon[y * 16 + x / 2] | c : c << 4;
-		}
 	sprintf(data, "DCB1%d%d%d%d", dc_german, dc_settings.keys_german, dc_settings.edge, dc_settings.zoom);
-	f = fs_open(path, O_WRONLY | O_CREAT | O_TRUNC);
-	if (f == FILEHND_INVALID)
-		return;
-	fs_vmu_set_header(f, &p);
-	fs_write(f, data, 8);
-	printf("[DC] settings saved %s: %d\n", data, fs_close(f));
+	dc_card_write(FILE_NAME, "settings", data, 8);
 }
 
 static void start_page(void)
@@ -188,6 +154,7 @@ int main(int argc, char **argv)
 	setenv("HOME", "/ram", 1);
 	setenv("NETSURFRES", "/cd/res/", 1);
 	settings_load();
+	dc_store_load();
 	start_page();
 	status_page(check);
 	if (check)

@@ -85,7 +85,7 @@ bleiben flüssig, während NetSurf eine Seite aufbaut.
 |---|---|
 | Joypad | Stick: Zeiger, A: klicken, B: zurück, X: tippen, Y: neu laden oder anhalten, Steuerkreuz: rollen, L/R: Seite zurück/vor, START: Menü |
 | Maus | links: klicken, rechts: Menü, Rad: rollen |
-| Tastatur | deutsch oder US (Menü), F1/Esc: Menü, F5: neu laden, F6 oder Strg+L: Adresse, Alt+Links/Rechts: zurück/vor, Strg und + - 0: Zoom |
+| Tastatur | deutsch oder US (Menü), F1/Esc: Menü, F5: neu laden, F6 oder Strg+L: Adresse, Alt+Links/Rechts: zurück/vor, Strg und + - 0: Zoom, Strg+B: Lesezeichen, Strg+D: Seite merken oder vergessen |
 
 - Ohne angeschlossene Tastatur öffnet ein Klick in ein Textfeld die
   Bildschirmtastatur. Die Seite rückt so weit hoch, dass das Feld sichtbar bleibt.
@@ -100,6 +100,22 @@ bleiben flüssig, während NetSurf eine Seite aufbaut.
 Der Browser startet auf Englisch. Deutsch, Tastaturbelegung und TV-Rand stellt man
 im Menü um; beim Schließen landet die Wahl auf der ersten Memory Card (Datei
 `DCBROWSER`). Beide Sprachen sind auf jeder Disc.
+
+## Lesezeichen und Cookies
+
+`browser/dc/store_dc.c` legt beides gepackt (zlib) auf die erste Memory Card.
+
+- Lesezeichen: höchstens 50, Datei `DCBOOKMARKS`. Liste im Menü oder mit Strg+B,
+  A öffnet, zweimal X (oder das Kreuz) löscht. Gespeichert wird sofort.
+- Cookies: Datei `DCCOOKIES`, höchstens 12 KB; die am längsten unbenutzten fallen
+  zuerst weg. Gespeichert wird 2 s nach dem Laden einer Seite, wenn sich etwas Wesentliches
+  geändert hat, und höchstens alle 20 s. Speicher der Karte nutzt sich beim Schreiben ab.
+- Cookies ohne Ablaufdatum gelten wie in jedem Browser nur bis zum Ausschalten.
+  Anmeldungen bleiben also nur, wenn die Seite das vorsieht („Angemeldet bleiben“).
+- Alles liegt unverschlüsselt auf der Karte. „Alle Cookies löschen“ steht auf der
+  Startseite; der Verweis wirkt nur von Seiten des Browsers aus.
+- Tests: Die Datei `res/cookies` auf einer Testdisc (`EXTRA`) ersetzt die der Karte.
+  Mit einer echten Anmeldung im Netz ist das noch nicht geprüft.
 
 ## YouTube
 
@@ -206,4 +222,6 @@ kommen noch dazu.
 - [x] YouTube: Suche und Player
 - [ ] Film von YouTube auf der Konsole prüfen
 - [x] Geglättete Schrift in Seiten, Zoom
+- [x] Lesezeichen und Cookies auf der Memory Card
+- [ ] Anmeldung auf einer echten Seite prüfen
 - [x] Image Creator
