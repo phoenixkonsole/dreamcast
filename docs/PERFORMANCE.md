@@ -738,6 +738,10 @@ der Welt. Die Werte gelten für den Emulator, nicht für echte Hardware.
 | TDM `training_mission`, sitzende Gäste, Schatten | 48,2 ms | 49,0 ms | 816 Dreiecke, 0,8 ms |
 | `demo_mars_city2`, Taschenlampe in großer Halle | 13,8 ms | 18,7 ms | rund 360 Dreiecke, 4,9 ms |
 
-In der großen Halle sinkt die Bildrate mit Taschenlampe von rund 50 auf
-rund 34 Bilder pro Sekunde. Der Fall ist der teuerste der geprüften
-Stellen, weil dort viele Teile der Karte im Kegel liegen.
+Die Tabelle wurde ohne HUD gemessen. Wie im Spiel, also mit HUD, ergeben
+sich diese Bildraten (das HUD kostet zusätzlich rund 8 ms Zeichenzeit):
+
+| Stelle, mit HUD | Ohne Schatten und Lampe | Mit Schatten und Lampe |
+|---|---:|---:|
+| `demo_mars_city2`, große Halle | 27–32 FPS | 21–25 FPS |
+| `demo_mc_underground`, zwei Zombies | 22–24 FPS | 19–21 FPS |
