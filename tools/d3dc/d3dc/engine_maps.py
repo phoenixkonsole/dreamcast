@@ -97,6 +97,37 @@ def _model_bounds(toks, i: int, end: int) -> list[float] | None:
     return lo + hi if lo[0] <= hi[0] else None
 
 
+def merge_nodes(children: list[tuple[int, int]]) -> tuple[list[int], list[tuple[int, int]]]:
+    """Leave out the nodes that only tell the solid from one area.
+
+    children as in the .proc: > 0 a node, 0 solid, < 0 area -1 - n. A place
+    in the solid is then in the area next to it, as BoundsInAreas has it for
+    everything with a size. Most nodes go, each takes 24 bytes. Returns the
+    nodes that stay and their children."""
+    n = len(children)
+    if any(c >= n or 0 < c <= i for i, pair in enumerate(children) for c in pair):
+        return list(range(n)), children
+    leaf: list[int | None] = [None] * n
+    for i in range(n - 1, -1, -1):
+        a, b = (leaf[c] if c > 0 else c for c in children[i])
+        if a is not None and b is not None and (a == b or not a or not b):
+            leaf[i] = a or b
+    if n:
+        leaf[0] = None          # the engine starts there
+    keep = [i for i in range(n) if leaf[i] is None]
+    place = {i: k for k, i in enumerate(keep)}
+    return keep, [tuple(c if c <= 0 else place[c] if leaf[c] is None else leaf[c] for c in children[i]) for i in keep]
+
+
+def _nodes(toks, i: int) -> bytes:
+    """toks[i] is the word nodes"""
+    count = int(toks[i + 2].group(0))
+    rows = [toks[k:k + 8] for k in range(i + 3, i + 3 + 8 * count, 8)]      # ( a b c d ) front back
+    keep, children = merge_nodes([(int(r[6].group(0)), int(r[7].group(0))) for r in rows])
+    return b"\nnodes { %d\n" % len(keep) + b"".join(
+        b"( %s ) %d %d\n" % (b" ".join(t.group(0) for t in rows[k][1:5]), *c) for k, c in zip(keep, children)) + b"}\n"
+
+
 def strip_proc(data: bytes, keep: set[bytes] = frozenset(), drop: set[bytes] = frozenset()) -> tuple[bytes, dict]:
     """Return the .proc skeleton and counts of what was kept and dropped.
 
@@ -129,7 +160,9 @@ def strip_proc(data: bytes, keep: set[bytes] = frozenset(), drop: set[bytes] = f
                            b'model { "%s" -1 ( %s ) }\n' % (name, b" ".join(b"%g" % v for v in box)))
         elif word == b"shadowModel":
             stats["shadow_models_dropped"] += 1
-        elif word in (b"interAreaPortals", b"nodes"):
+        elif word == b"nodes":
+            out.append(_nodes(toks, i))
+        elif word == b"interAreaPortals":
             out.append(b"\n" + data[toks[i].start():toks[end].end()] + b"\n")
         else:
             raise SyntaxError("unknown .proc section %r" % word)
