@@ -97,12 +97,18 @@ $(SYS)/Linux/bench: apps/linux/bench.c
 $(SYS)/Amiga/HippoPlayer/HiP: tools/extras.sh tools/makemod.py
 	tools/extras.sh $(QRXOSONE) $(SYS) $(O)/extras
 	touch $@
+# MUI for the Amiga programs (AROS Public License)
+$(SYS)/Amiga/Libs/muimaster.library: $(wildcard third_party/zune68/Libs/* third_party/zune68/Libs/MUI/*)
+	@mkdir -p $(@D)
+	cp -r third_party/zune68/Libs/. $(@D)/
+	cp third_party/zune68/LICENSE $(@D)/Zune68.licence
+	touch $@
 $(SYS)/readme.txt: disc/readme.txt
 	@mkdir -p $(@D)
 	cp $< $@
 runtimes: $(SYS)/Runtimes/QRXOS3 $(SYS)/Runtimes/qrx-win32 $(SYS)/Windows/qrxclock.exe $(SYS)/Windows/dxtest.exe $(SYS)/Runtimes/qrx-i386 $(SYS)/Linux/busybox $(SYS)/Linux/x11demo $(SYS)/Linux/bench
 .PHONY: runtimes extras disc
-extras: $(SYS)/Amiga/HippoPlayer/HiP
+extras: $(SYS)/Amiga/HippoPlayer/HiP $(SYS)/Amiga/Libs/muimaster.library
 sys: $(CCMD) $(DEMO) $(APPS) $(SYS)/Wallpapers/Horizon.565 $(SYS)/readme.txt
 disc: all sys runtimes extras
 	tools/check-exports.sh $(O)/k/exports.c $(SYS)/Runtimes/* $(SYS)/Apps/Cube3D $(SYS)/Apps/Paint $(CCMD) $(DEMO)

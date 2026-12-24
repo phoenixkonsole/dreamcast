@@ -61,6 +61,47 @@ GERMAN = {
     "The demo could not be downloaded: {}": "Die Demo ließ sich nicht herunterladen: {}",
     "Make a browser disc": "Browser-Disc erstellen",
     "Please choose an output folder and at least one output.": "Bitte Zielordner und mindestens eine Ausgabe wählen.",
+    # QRX OS One
+    "Make a QRX OS One disc …": "QRX-OS-One-Disc erstellen …",
+    "QRX OS One disc": "QRX-OS-One-Disc",
+    "Programs for the disc. Files, folders and archives (.zip, .lha) go to the folders Windows, Amiga and Linux.":
+        "Programme für die Disc. Dateien, Ordner und Archive (.zip, .lha) kommen in die Ordner Windows, Amiga und Linux.",
+    "Program": "Programm",
+    "Folder": "Ordner",
+    "Add files …": "Dateien hinzufügen …",
+    "Add folder …": "Ordner hinzufügen …",
+    "Remove": "Entfernen",
+    "Put into": "Nach",
+    "Programs and archives": "Programme und Archive",
+    "Folder with a program": "Ordner mit einem Programm",
+    "Create disc": "Disc erstellen",
+    "Close": "Schließen",
+    "Reading the programs": "Programme lesen",
+    "Only pass on images with software that you may pass on.":
+        "Gib nur Images mit Software weiter, die du weitergeben darfst.",
+    "{} has a password.": "{} hat ein Passwort.",
+    "{} does not exist.": "{} gibt es nicht.",
+    "{} could not be unpacked: {}": "{} ließ sich nicht entpacken: {}",
+    "There is no file in {}.": "In {} ist keine Datei.",
+    "There is no program for Windows, the Amiga or Linux in {}.":
+        "In {} ist kein Programm für Windows, Amiga oder Linux.",
+    "{} is {}, QRX OS One does not run it.": "{} ist {}, das startet QRX OS One nicht.",
+    "a Windows program for another processor": "ein Windows-Programm für einen anderen Prozessor",
+    "a 16-bit Windows program": "ein 16-Bit-Windows-Programm",
+    "a DOS program": "ein DOS-Programm",
+    "a program for PowerPC": "ein Programm für PowerPC",
+    "a Linux program for another processor": "ein Linux-Programm für einen anderen Prozessor",
+    "Warning: {}": "Achtung: {}",
+    "QRX OS One is not part of this copy of the program.": "QRX OS One ist in dieser Ausgabe des Programms nicht dabei.",
+    "The disc could not be made: {}": "Die Disc ließ sich nicht erstellen: {}",
+    "make a disc with QRX OS One in this folder, no game data needed":
+        "eine Disc mit QRX OS One in diesem Ordner erstellen, ohne Spieldaten",
+    "program for the folder {} of the QRX disc: file, folder, .zip or .lha, can be repeated":
+        "Programm für den Ordner {} der QRX-Disc: Datei, Ordner, .zip oder .lha, mehrfach möglich",
+    "program for the QRX disc, the creator finds the system":
+        "Programm für die QRX-Disc, das System wird erkannt",
+    "commands QRX OS One runs at the start, separated by semicolons":
+        "Befehle, die QRX OS One beim Start ausführt, durch Semikolon getrennt",
     # steps
     "Converting textures": "Texturen umwandeln",
     "Converting sounds": "Klänge umwandeln",

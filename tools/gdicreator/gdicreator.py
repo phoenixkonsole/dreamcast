@@ -4,6 +4,8 @@
     gdicreator.py                                   window
     gdicreator.py GAMEDATA OUTPUT [--gdi] [--cdi]   command line
     gdicreator.py --browser FOLDER [--gdi] [--cdi]  disc with the web browser
+    gdicreator.py --qrx FOLDER [--windows PATH] [--amiga PATH] [--linux PATH] [--gdi] [--cdi]
+                                                    disc with QRX OS One and these programs
     gdicreator.py --get-demo FOLDER                 the free demo as game data
 """
 import argparse
@@ -45,11 +47,21 @@ def main():
     p.add_argument("--browser", metavar="FOLDER",
                    help=tr("make a disc with the web browser in this folder, no game data needed"))
     p.add_argument("--homepage", default="", metavar="URL", help=tr("home page of the browser"))
+    p.add_argument("--qrx", metavar="FOLDER",
+                   help=tr("make a disc with QRX OS One in this folder, no game data needed"))
+    for system in ("windows", "amiga", "linux"):
+        p.add_argument("--" + system, action="append", default=[], metavar="PATH",
+                       help=tr("program for the folder {} of the QRX disc: file, folder, .zip or .lha, can be repeated",
+                               system.capitalize()))
+    p.add_argument("--payload", action="append", default=[], metavar="PATH",
+                   help=tr("program for the QRX disc, the creator finds the system"))
+    p.add_argument("--startup", default="", metavar="COMMANDS",
+                   help=tr("commands QRX OS One runs at the start, separated by semicolons"))
     p.add_argument("--accept-licence", action="store_true", help=tr("accept the licence of the demo without asking"))
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    if not (a.get_demo or a.browser) and not (a.gamedata and a.output):
+    if not (a.get_demo or a.browser or a.qrx) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]
@@ -74,6 +86,11 @@ def main():
         if a.browser:
             from creator import browser
             print(*browser.build(a.browser, formats, a.homepage, progress), sep="\n")
+            return
+        if a.qrx:
+            from creator import qrx
+            items = [(s, path) for s in qrx.SYSTEMS for path in getattr(a, s)] + [("", path) for path in a.payload]
+            print(*qrx.build(a.qrx, formats, items, a.startup, progress, line=lambda s: print(s, file=sys.stderr)), sep="\n")
             return
         for path in build.build(a.gamedata, a.output, formats, a.maps, a.keep, progress,
                                 line=lambda s: print(s, file=sys.stderr), missions=a.mission):

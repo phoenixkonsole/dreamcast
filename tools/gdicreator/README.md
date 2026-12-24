@@ -90,6 +90,27 @@ The browser does not check whether certificates have expired. After changes in
 `browser/`: `browser/build.sh && browser/creator.sh`. More in
 [docs/BROWSER.md](../../docs/BROWSER.md).
 
+### QRX OS One with your own programs
+
+"Make a QRX OS One disc …" makes a disc with [QRX OS One for Dreamcast](../../qrxos/README.md),
+a desktop that runs programs for Windows (32 bit), the Amiga (68k) and Linux (i386).
+Add your programs there: files, folders or archives (`.zip`, `.lha`, `.exe` files
+that are zip archives). The creator looks at them and puts them into `Windows`,
+`Amiga` or `Linux` on the disc, each in a folder of its own; "Put into" changes
+that. It warns about programs for DOS, 16-bit Windows, 64 bit and PowerPC, which do not run.
+Setup programs have no hard disk to install to: install or unpack such software
+on a computer first and add the folder. The console has 16 MB of memory, which
+limits what runs.
+
+```sh
+python tools/gdicreator/gdicreator.py --qrx OUTPUT --gdi --windows doom95.zip --amiga iGame.lha
+python tools/gdicreator/gdicreator.py --qrx OUTPUT --cdi --payload FOLDER --startup "Windows/calc.exe"
+```
+
+`--payload` finds the system itself. `--startup` starts something with the console.
+Images with software of others are for you only, unless its licence allows passing it on.
+After changes in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
+
 ### The Dark Mod
 
 Choose the folder with `tdm_base01.pk4` instead. The list then shows the
@@ -200,6 +221,27 @@ python tools/gdicreator/gdicreator.py --browser ZIEL --gdi --homepage example.co
 Ob Zertifikate abgelaufen sind, prüft der Browser nicht. Nach Änderungen in
 `browser/`: `browser/build.sh && browser/creator.sh`. Mehr in
 [docs/BROWSER.md](../../docs/BROWSER.md).
+
+### QRX OS One mit eigenen Programmen
+
+„QRX-OS-One-Disc erstellen …“ macht eine Disc mit [QRX OS One für Dreamcast](../../qrxos/README.md),
+einem Desktop, der Programme für Windows (32 Bit), Amiga (68k) und Linux (i386) ausführt.
+Dort fügst du deine Programme hinzu: Dateien, Ordner oder Archive (`.zip`, `.lha`,
+`.exe`-Dateien, die Zip-Archive sind). Der Creator erkennt, wofür sie sind, und legt
+sie auf der Disc in `Windows`, `Amiga` oder `Linux` ab, jedes in einem eigenen Ordner.
+„Nach“ ändert das. Vor Programmen für DOS, 16-Bit-Windows, 64 Bit und PowerPC
+warnt er, denn die laufen nicht. Setup-Programme haben keine Festplatte, auf die sie
+installieren könnten: Solche Software vorher am Rechner installieren oder entpacken und den
+Ordner hinzufügen. Die Konsole hat 16 MB Speicher, das begrenzt, was läuft.
+
+```sh
+python tools/gdicreator/gdicreator.py --qrx ZIEL --gdi --windows doom95.zip --amiga iGame.lha
+python tools/gdicreator/gdicreator.py --qrx ZIEL --cdi --payload ORDNER --startup "Windows/calc.exe"
+```
+
+`--payload` erkennt das System selbst. `--startup` startet etwas gleich mit der Konsole.
+Images mit fremder Software sind nur für dich, außer ihre Lizenz erlaubt die Weitergabe.
+Nach Änderungen in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 
 ### The Dark Mod
 
