@@ -1115,6 +1115,12 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 	newShaderStage_t	newStage;
 
 	if ( numStages >= MTR_MAX_STAGES ) {
+#ifdef ID_DREAMCAST_PORT
+		// there is no room for ClearStage below; the material does without the rest
+		common->DPrintf( "material '%s' has more than %i stages\n", GetName(), MTR_MAX_STAGES );
+		src.SkipBracedSection( false );
+		return;
+#endif
 		SetMaterialFlag( MF_DEFAULTED );
 		common->Warning( "material '%s' exceeded %i stages", GetName(), MTR_MAX_STAGES );
 	}

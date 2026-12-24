@@ -2221,6 +2221,16 @@ void idProgram::Startup( const char *defaultScript )
 {
 	gameLocal.Printf( "Initializing scripts\n" );
 
+#ifdef ID_DREAMCAST_PORT
+	// newer missions ask for it: 214010969 is 2.14, revision 10969
+	static bool defined = false;
+	if ( !defined ) {
+		defined = true;
+		idParser::AddGlobalDefine( "TDM_VERSION_FULL 200000000" );
+		idParser::AddGlobalDefine( "TDM_VERSION 200" );
+	}
+#endif
+
 	// make sure all data is freed up
 	idThread::Restart();
 

@@ -36,6 +36,7 @@ static bool versioned = RegisterVersionedFile("$Id$");
 #include "CampaignStatistics.h"
 #include "ObjectiveLocation.h"
 #include "ObjectiveCondition.h"
+#include "../Segments_dc.h"
 
 /**
 * Add in new specification types here.  Must be in exact same order as
@@ -812,6 +813,11 @@ void CMissionData::Event_NewObjective()
 
 void CMissionData::Event_MissionComplete()
 {
+#if defined( DC_HOST_ANALYSIS ) || defined( DC_SEGTOUR )
+	if ( DC_SegmentTesting() ) {
+		return;
+	}
+#endif
 	DM_LOG(LC_OBJECTIVES,LT_DEBUG)LOGSTRING("Objectives: MISSION COMPLETED.\r");
 	gameLocal.Printf("MISSION COMPLETED\n");
 
@@ -854,6 +860,11 @@ void CMissionData::Event_MissionComplete()
 
 void CMissionData::Event_MissionFailed( void )
 {
+#if defined( DC_HOST_ANALYSIS ) || defined( DC_SEGTOUR )
+	if ( DC_SegmentTesting() ) {
+		return;
+	}
+#endif
 	DM_LOG(LC_OBJECTIVES,LT_DEBUG)LOGSTRING("Objectives: MISSION FAILED. \r");
 	gameLocal.Printf("MISSION FAILED\n");
 
@@ -1993,6 +2004,33 @@ Quit:
 
 bool CMissionData::EvalBoolLogic( SBoolParseNode *StartNode, bool bObjComp, int ObjNum )
 {
+#ifdef ID_DREAMCAST_PORT
+	// The links back to the parent are wrong once an objective was copied, so
+	// they are not used: every column needs one row that is true.
+	if ( !StartNode )
+	{
+		return false;
+	}
+	if ( StartNode->Cols.Num() <= 0 )
+	{
+		const bool result = bObjComp ? GetCompletionState( StartNode->Ident ) == STATE_COMPLETE
+			: GetComponentState( ObjNum, StartNode->Ident );
+		return result != StartNode->bNotted;
+	}
+	for ( int col = 0; col < StartNode->Cols.Num(); col++ )
+	{
+		bool any = false;
+		for ( int row = 0; row < StartNode->Cols[col].Num() && !any; row++ )
+		{
+			any = EvalBoolLogic( &StartNode->Cols[col][row], bObjComp, ObjNum );
+		}
+		if ( !any )
+		{
+			return false;
+		}
+	}
+	return true;
+#else
 
 	int level(0); // current level of branching
 	bool bReturnVal(false);
@@ -2133,6 +2171,7 @@ When we advance to the next matrix spot, it can happen in two ways:
 
 Quit:
 	return bReturnVal;
+#endif
 }
 
 void CMissionData::UpdateGUIState(idUserInterface* ui)

@@ -255,6 +255,18 @@ _START = re.compile(rb'\{[^{}]*"classname"\s+"info_player_start"[^{}]*\}')
 _ORIGIN = re.compile(rb'"origin"\s+"([^"]*)"')
 
 
+def player_starts(map_data: bytes) -> list:
+    """The Dark Mod: origin of the info_player_start of each of the three
+    difficulties, or None"""
+    out = [None] * 3
+    for m in _START.finditer(map_data):
+        o = _ORIGIN.search(m.group(0))
+        for n in range(3):
+            if o and out[n] is None and not re.search(rb'"diff_%d_nospawn"\s+"[^"0]' % n, m.group(0)):
+                out[n] = tuple(float(x) for x in o.group(1).split())
+    return out
+
+
 def player_start(map_data: bytes):
     """Origin of the first info_player_start, or None."""
     m = _START.search(map_data)

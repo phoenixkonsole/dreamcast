@@ -257,6 +257,16 @@ idStr idSegments::Begin( const char *name ) {
 			got = -1;
 		}
 	}
+	// some missions start at another place on each difficulty
+	unsigned short starts[3];
+	int level = cv_tdm_difficulty.GetInteger();
+	if ( level < 0 ) {
+		level = gameLocal.m_DifficultyManager.GetDifficultyLevel();
+	}
+	if ( got == count * 4 && level >= 0 && level < 3 && f->Tell() + (int)sizeof( starts ) <= f->Length()
+			&& f->Read( starts, sizeof( starts ) ) == sizeof( starts ) ) {
+		start = LittleShort( starts[level] );
+	}
 	fileSystem->CloseFile( f );
 	if ( got != count * 4 ) {
 		gameLocal.Error( "%s.dcs is truncated", base.c_str() );
@@ -700,6 +710,10 @@ void idSegments::Capture( idEntity *ent, const idDict &original, idDict &d ) con
 #if defined( DC_HOST_ANALYSIS ) || defined( DC_SEGTOUR )
 static bool segTest;
 static int segTestBad;
+
+bool DC_SegmentTesting( void ) {
+	return segTest;
+}
 
 void idSegments::PrintStates( const char *what ) const {
 	int n = 0, gone = 0;
@@ -1611,7 +1625,10 @@ void DC_SegmentTest( void ) {
 	}
 	segTest = true;
 	player->fl.takedamage = false;
-	if ( gameLocal.inCinematic ) {
+	player->health = Max( player->health, 1 );	// scripts kill who leaves the way
+	static int scenes = 0;
+	if ( gameLocal.inCinematic && scenes < 600 ) {	// some start again and again
+		scenes++;
 		gameLocal.SkipCinematic();
 		return;
 	}
@@ -1621,7 +1638,8 @@ void DC_SegmentTest( void ) {
 	const int n = dcSegments.NumSegments();
 	if ( step > 0 && dcSegments.Current() != ( step - 1 ) % n ) {
 		bad++;
-		common->Printf( "[SEGTEST] segment %d not reached, in %d, at %s from %s\n", ( step - 1 ) % n, dcSegments.Current(),
+		common->Printf( "[SEGTEST] segment %d not reached, in %d%s%s, at %s from %s\n", ( step - 1 ) % n, dcSegments.Current(),
+			gameLocal.inCinematic ? " (cinematic)" : "", player->health <= 0 ? " (dead)" : "",
 			player->GetPhysics()->GetOrigin().ToString( 0 ), target.ToString( 0 ) );
 	}
 	static bool saved = false;

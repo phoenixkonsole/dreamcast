@@ -477,6 +477,18 @@ void R_CreateLightRefs( idRenderLightLocal *light ) {
 	if ( light->areaNum == -1 ) {
 		light->areaNum = light->world->PointInArea( light->parms.origin );
 	}
+#ifdef ID_DREAMCAST_PORT
+	// The converter leaves out the nodes that find the solid (merge_nodes), a
+	// lamp in a wall is then in the area on either side of it. It must not go
+	// out with the door of the wrong one.
+	for ( int k = 0; k < 6 && light->areaNum != -1; k++ ) {
+		idVec3 beside = light->globalLightOrigin;
+		beside[k >> 1] += ( k & 1 ) ? 24.0f : -24.0f;
+		if ( light->world->PointInArea( beside ) != light->areaNum ) {
+			light->areaNum = -1;
+		}
+	}
+#endif
 
 	// bump the view count so we can tell if an
 	// area already has a reference

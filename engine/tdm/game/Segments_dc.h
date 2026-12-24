@@ -134,6 +134,7 @@ private:
 extern idSegments		dcSegments;
 #if defined( DC_HOST_ANALYSIS ) || defined( DC_SEGTOUR )
 void					DC_SegmentTest( void );
+bool					DC_SegmentTesting( void );	// the tour of the map breaks rules of missions
 #endif
 
 #endif /* !__SEGMENTS_DC_H__ */
