@@ -326,6 +326,7 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   (`r_shadows`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
 - 🟠 Schatten von Türen, Kisten und anderen bewegten Dingen; Schatten im
   Licht der Taschenlampe; Normal-Maps im Licht der Taschenlampe
+- 🟠 HUD kostet im laufenden Spiel rund 8 ms Zeichenzeit pro Bild
 - 🔴 Vertex-Puffer des PVR: Volle Szenen brauchen rechnerisch bis zu
   1,2 MB, reserviert sind 640 KB pro Bild. Flycast bildet diese Grenze
   nicht nach. Auf echter Hardware könnten dort Teile des Bildes fehlen
