@@ -434,6 +434,7 @@ int		statTris, statGuis;
 int		statShadowTris, statLitTris, statLitFull, statLitMost;
 bool	shadowsOn;			// in this frame
 bool	receivesShadow;		// what is drawn now
+bool	throwsShadow;		// the entity drawn now, see AddThing
 
 #ifdef DC_FRAMESTATS
 int		statBytes, statShadowUs, statLitUs, statLampUs, statLampVerts;
@@ -1391,13 +1392,23 @@ const float	SHADOW_REACH = 320.0f;
 
 struct ShadowBox { short joint; idVec3 center, extent; };
 struct ShadowModel { unsigned hash; int num, lastUsed; ShadowBox box[MAX_LIMBS]; };
-struct Caster { const idRenderEntityLocal *entity; const ShadowModel *model; float distance; };
-struct ShadowLight { const idRenderEntityLocal *entity; int lastUsed, nextLook; bool lit; idVec3 dir; };
+struct Caster { const idRenderEntityLocal *entity; const ShadowBox *box; int num; float distance; };
+struct ShadowLight { const idRenderEntityLocal *entity; int lastUsed, nextLook; bool lit; idVec3 dir, to, origin; };
 
 ShadowModel	shadowModels[10];
 Caster		casters[MAX_CASTERS];
 int			numCasters;
-ShadowLight	shadowLights[16];
+
+// Doors, crates and other things: a few boxes around the parts of the model.
+const int	MAX_PARTS = 4;
+const int	MAX_THINGS = 6;
+const float	THING_REACH = 700.0f;		// from the viewer
+struct ShadowThing { unsigned hash; int num, lastUsed; ShadowBox box[MAX_PARTS]; };
+
+ShadowThing	shadowThings[32];
+Caster		things[MAX_THINGS];
+int			numThings, newThing;		// newThing: the frame that measured one
+ShadowLight	shadowLights[24];
 pvr_modifier_vol_t	volume[64] __attribute__( ( aligned( 32 ) ) );
 int			volumeTris;
 
@@ -1470,6 +1481,26 @@ const ShadowModel *LimbsOf( unsigned hash, const byte *blob, int numJoints ) {
 	return m;
 }
 
+// room for one more, or that of the most distant if it is closer
+Caster *NextCaster( Caster *list, int &num, int most, float distance ) {
+	int at = num;
+	if ( at < most ) {
+		num++;
+	} else {
+		at = 0;
+		for ( int i = 1; i < most; i++ ) {
+			if ( list[i].distance > list[at].distance ) {
+				at = i;
+			}
+		}
+		if ( list[at].distance <= distance ) {
+			return NULL;
+		}
+	}
+	list[at].distance = distance;
+	return &list[at];
+}
+
 void AddCaster( const idRenderEntityLocal *e, const byte *blob, unsigned hash ) {
 	const renderEntity_t &p = e->parms;
 	if ( !shadowsOn || p.noShadow || p.weaponDepthHack || p.numJoints <= 0 ) {
@@ -1479,28 +1510,284 @@ void AddCaster( const idRenderEntityLocal *e, const byte *blob, unsigned hash ) 
 	if ( distance > 900.0f * 900.0f ) {
 		return;
 	}
-	int at = numCasters;
-	if ( at < MAX_CASTERS ) {
-		numCasters++;
-	} else {
-		at = 0;
-		for ( int i = 1; i < MAX_CASTERS; i++ ) {
-			if ( casters[i].distance > casters[at].distance ) {
-				at = i;
+	if ( Caster *c = NextCaster( casters, numCasters, MAX_CASTERS, distance ) ) {
+		const ShadowModel *m = LimbsOf( hash, blob, p.numJoints );
+		c->entity = e;
+		c->box = m ? m->box : NULL;
+		c->num = m ? m->num : 0;
+	}
+}
+
+// Every triangle that throws a shadow, in the space of the model: of a model
+// in the map file, otherwise of one in memory.
+template<class F>
+void EachSolid( const byte *blob, const idRenderModel *model, F use ) {
+	if ( blob ) {
+		const int num = *(const int *)blob;
+		const Chunk *c = (const Chunk *)( blob + 32 );
+		for ( int i = 0; i < num; i++, c++ ) {
+			if ( c->material >= numMaterials || materials[c->material].mode != OPAQUE_MODE ) {
+				continue;
+			}
+			const Vertex *v = (const Vertex *)( blob + c->data );
+			const byte *s = (const byte *)( v + c->numVerts ), *end = s + c->stripBytes;
+			for ( ; s < end && *s >= 3; s += *s + 1 ) {
+				for ( int k = 3; k <= *s; k++ ) {
+					idVec3 t[3];
+					for ( int n = 0; n < 3; n++ ) {
+						const short *p = v[s[k - n]].xyz;
+						t[n].Set( c->origin[0] + p[0] * 0.125f, c->origin[1] + p[1] * 0.125f, c->origin[2] + p[2] * 0.125f );
+					}
+					use( t );
+				}
 			}
 		}
-		if ( casters[at].distance <= distance ) {
-			return;
+		return;
+	}
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const modelSurface_t *s = model->Surface( i );
+		const srfTriangles_t *tri = s->geometry;
+		if ( !tri || !s->shader || !s->shader->IsDrawn() || !s->shader->SurfaceCastsShadow() || s->shader->Coverage() != MC_OPAQUE ) {
+			continue;
+		}
+		idVec3 t[3];
+		if ( tri->dcVideo ) {
+			const byte *p = Cached( tri->dcVideo );
+			const VideoSurface &head = *(const VideoSurface *)p;
+			const VideoVertex *verts = (const VideoVertex *)( p + sizeof( head ) );
+			const unsigned short *indexes = (const unsigned short *)( verts + head.numVerts );
+			for ( int k = 0; k + 2 < head.numIndexes; k += 3 ) {
+				for ( int n = 0; n < 3; n++ ) {
+					const float *xyz = verts[indexes[k + n]].xyz;
+					t[n].Set( xyz[0], xyz[1], xyz[2] );
+				}
+				use( t );
+			}
+		} else if ( tri->verts ) {
+			for ( int k = 0; k + 2 < tri->numIndexes; k += 3 ) {
+				for ( int n = 0; n < 3; n++ ) {
+					t[n] = tri->verts[tri->indexes[k + n]].xyz;
+				}
+				use( t );
+			}
 		}
 	}
-	casters[at].entity = e;
-	casters[at].distance = distance;
-	casters[at].model = LimbsOf( hash, blob, p.numJoints );
+}
+
+// Splits the model where that leaves out the most air. What a person fits in
+// (the cabin of a lift) and what one looks through (railings) has no shadow.
+void MeasureThing( ShadowThing &m, const byte *blob, const idRenderModel *model ) {
+	const int MAX_TRIS = 4096;
+	struct Tri { short b[2][3]; byte part; };
+	int count = 0;
+	EachSolid( blob, model, [&]( const idVec3 * ) { count++; } );
+	m.num = 0;
+	if ( !count || count > MAX_TRIS ) {
+		return;
+	}
+	Tri *tris = (Tri *)malloc( count * sizeof( Tri ) );
+	if ( !tris ) {
+		return;
+	}
+	int at = 0;
+	EachSolid( blob, model, [&]( const idVec3 *t ) {
+		for ( int a = 0; a < 3; a++ ) {
+			tris[at].b[0][a] = (short)idMath::ClampFloat( -32000.0f, 32000.0f, Min3( t[0][a], t[1][a], t[2][a] ) * 8.0f );
+			tris[at].b[1][a] = (short)idMath::ClampFloat( -32000.0f, 32000.0f, Max3( t[0][a], t[1][a], t[2][a] ) * 8.0f );
+		}
+		tris[at++].part = 0;
+	} );
+	struct Box {
+		int lo[3], hi[3];
+		void Clear() { lo[0] = lo[1] = lo[2] = 1 << 20; hi[0] = hi[1] = hi[2] = -( 1 << 20 ); }
+		void Add( const Tri &t ) {
+			for ( int a = 0; a < 3; a++ ) {
+				lo[a] = Min( lo[a], (int)t.b[0][a] );
+				hi[a] = Max( hi[a], (int)t.b[1][a] );
+			}
+		}
+		float Volume() const { return hi[0] < lo[0] ? 0.0f : ( hi[0] - lo[0] + 8.0f ) * ( hi[1] - lo[1] + 8.0f ) * ( hi[2] - lo[2] + 8.0f ); }
+	};
+	Box part[MAX_PARTS];
+	part[0].Clear();
+	for ( int i = 0; i < count; i++ ) {
+		part[0].Add( tris[i] );
+	}
+	int num = 1;
+	while ( num < MAX_PARTS ) {
+		float best = 0.0f;
+		int bestPart = 0, bestAxis = 0, bestAt = 0;
+		for ( int n = 0; n < num; n++ ) {
+			const float all = part[n].Volume();
+			for ( int a = 0; a < 3; a++ ) {
+				for ( int q = 1; q < 6; q++ ) {
+					const int where = part[n].lo[a] * 2 + ( part[n].hi[a] - part[n].lo[a] ) * 2 * q / 6;
+					Box half[2];
+					half[0].Clear();
+					half[1].Clear();
+					for ( int i = 0; i < count; i++ ) {
+						if ( tris[i].part == n ) {
+							half[tris[i].b[0][a] + tris[i].b[1][a] > where].Add( tris[i] );
+						}
+					}
+					const float saved = all - half[0].Volume() - half[1].Volume();
+					if ( saved > all * 0.35f && saved > best ) {
+						best = saved;
+						bestPart = n;
+						bestAxis = a;
+						bestAt = where;
+					}
+				}
+			}
+		}
+		if ( best <= 0.0f ) {
+			break;
+		}
+		part[bestPart].Clear();
+		part[num].Clear();
+		for ( int i = 0; i < count; i++ ) {
+			if ( tris[i].part == bestPart ) {
+				if ( tris[i].b[0][bestAxis] + tris[i].b[1][bestAxis] > bestAt ) {
+					tris[i].part = num;
+				}
+				part[tris[i].part].Add( tris[i] );
+			}
+		}
+		num++;
+	}
+	// how much of its sides a part fills, and how round it is
+	const int GRID = 12;
+	byte seen[MAX_PARTS][GRID][GRID];
+	float corner[MAX_PARTS][3];
+	int broad[MAX_PARTS];			// the axis across the largest side
+	for ( int n = 0; n < num; n++ ) {
+		broad[n] = 0;
+		for ( int a = 1; a < 3; a++ ) {
+			if ( part[n].hi[a] - part[n].lo[a] < part[n].hi[broad[n]] - part[n].lo[broad[n]] ) {
+				broad[n] = a;
+			}
+		}
+	}
+	memset( seen, 0, sizeof( seen ) );
+	memset( corner, 0, sizeof( corner ) );
+	at = 0;
+	EachSolid( blob, model, [&]( const idVec3 *t ) {
+		const int n = tris[at++].part;
+		const int u = ( broad[n] + 1 ) % 3, w = ( broad[n] + 2 ) % 3;
+		float x[3], y[3];
+		for ( int k = 0; k < 3; k++ ) {
+			x[k] = ( t[k][u] * 8.0f - part[n].lo[u] ) * GRID / ( part[n].hi[u] - part[n].lo[u] + 1 ) - 0.5f;
+			y[k] = ( t[k][w] * 8.0f - part[n].lo[w] ) * GRID / ( part[n].hi[w] - part[n].lo[w] + 1 ) - 0.5f;
+		}
+		const float turn = ( x[1] - x[0] ) * ( y[2] - y[0] ) - ( y[1] - y[0] ) * ( x[2] - x[0] );
+		for ( int gy = Max( (int)Min3( y[0], y[1], y[2] ), 0 ); gy < GRID && gy <= Max3( y[0], y[1], y[2] ) && turn; gy++ ) {
+			for ( int gx = Max( (int)Min3( x[0], x[1], x[2] ), 0 ); gx < GRID && gx <= Max3( x[0], x[1], x[2] ); gx++ ) {
+				bool in = true;
+				for ( int k = 0; k < 3 && in; k++ ) {
+					const int o = ( k + 1 ) % 3;
+					in = ( ( x[o] - x[k] ) * ( gy - y[k] ) - ( y[o] - y[k] ) * ( gx - x[k] ) ) * turn >= 0.0f;
+				}
+				seen[n][gy][gx] |= in;
+			}
+		}
+		for ( int k = 0; k < 3; k++ ) {
+			float d[3];
+			for ( int a = 0; a < 3; a++ ) {
+				d[a] = idMath::Fabs( t[k][a] * 16.0f - ( part[n].lo[a] + part[n].hi[a] ) ) / ( part[n].hi[a] - part[n].lo[a] + 1 );
+			}
+			for ( int a = 0; a < 3; a++ ) {
+				corner[n][a] = Max( corner[n][a], d[( a + 1 ) % 3] + d[( a + 2 ) % 3] );
+			}
+		}
+	} );
+	free( tris );
+	for ( int n = 0; n < num; n++ ) {
+		ShadowBox &b = m.box[m.num];
+		b.joint = -1;
+		for ( int a = 0; a < 3; a++ ) {
+			b.center[a] = ( part[n].lo[a] + part[n].hi[a] ) * ( 1.0f / 16.0f );
+			b.extent[a] = ( part[n].hi[a] - part[n].lo[a] ) * ( 1.0f / 16.0f );
+		}
+		if ( Max3( b.extent.x, b.extent.y, b.extent.z ) < 4.0f || Min3( b.extent.x, b.extent.y, b.extent.z ) > 32.0f ) {
+			continue;
+		}
+		int filled = 0;
+		for ( int k = 0; k < GRID * GRID; k++ ) {
+			filled += seen[n][0][k];
+		}
+		if ( filled < GRID * GRID / 2 ) {
+			continue;
+		}
+		for ( int a = 0; a < 3; a++ ) {
+			if ( corner[n][a] < 1.6f ) {		// a barrel, not a crate
+				b.extent[( a + 1 ) % 3] *= 0.89f;
+				b.extent[( a + 2 ) % 3] *= 0.89f;
+				break;
+			}
+		}
+		for ( int a = 0; a < 3; a++ ) {
+			b.extent[a] = Max( b.extent[a], 0.5f );
+		}
+		m.num++;
+	}
+}
+
+// Returns true if the entity throws a shadow. It takes none then: its sides
+// are those of the volume.
+bool AddThing( const idRenderEntityLocal *e, unsigned hash, const byte *blob, int viewID ) {
+	const renderEntity_t &p = e->parms;
+	if ( !shadowsOn || p.noShadow || p.weaponDepthHack || ( p.suppressShadowInViewID && p.suppressShadowInViewID == viewID ) ) {
+		return false;
+	}
+	const float radius = ( e->referenceBounds[1] - e->referenceBounds[0] ).Length() * 0.5f;
+	const float distance = ( p.origin + e->referenceBounds.GetCenter() * p.axis - view.origin ).LengthSqr();
+	// small on the screen, or the side of a room
+	if ( radius < 9.0f || radius > 220.0f || distance > THING_REACH * THING_REACH || distance > radius * radius * 40.0f * 40.0f ) {
+		return false;
+	}
+	ShadowThing *m = &shadowThings[0];
+	bool found = false;
+	for ( ShadowThing &x : shadowThings ) {
+		if ( x.hash == hash && x.lastUsed ) {
+			m = &x;
+			found = true;
+			break;
+		}
+		if ( x.lastUsed < m->lastUsed ) {
+			m = &x;
+		}
+	}
+	if ( !found ) {
+		if ( newThing == frame || m->lastUsed == frame ) {
+			return false;		// one per frame
+		}
+		newThing = frame;
+		m->hash = hash;
+		MeasureThing( *m, blob, p.hModel );
+	}
+#ifdef DC_FRAMESTATS
+	if ( !found ) {
+		common->Printf( "[SHADOW] %s: %d boxes, first %s\n", p.hModel->Name(), m->num, m->num ? m->box[0].extent.ToString( 0 ) : "-" );
+	}
+#endif
+	m->lastUsed = frame;
+	if ( !m->num ) {
+		return false;
+	}
+	Caster *c = NextCaster( things, numThings, MAX_THINGS, distance );
+	if ( !c ) {
+		return false;
+	}
+	c->entity = e;
+	c->box = m->box;
+	c->num = m->num;
+	return true;
 }
 
 // The strongest light that reaches the entity. Looks again a few times per
 // second, in between the shadow turns slowly.
-const ShadowLight *LightOf( const idRenderEntityLocal *e, const idVec3 &center ) {
+const ShadowLight *LightOf( const idRenderEntityLocal *e, const idVec3 &center, bool thing ) {
+	const float radius = ( e->referenceBounds[1] - e->referenceBounds[0] ).Length() * 0.5f;
 	ShadowLight *s = &shadowLights[0];
 	bool found = false;
 	for ( ShadowLight &x : shadowLights ) {
@@ -1514,9 +1801,14 @@ const ShadowLight *LightOf( const idRenderEntityLocal *e, const idVec3 &center )
 		}
 	}
 	s->lastUsed = frame;
-	if ( found && !s->lit && frame < s->nextLook ) {
+	if ( found && frame < s->nextLook && ( !s->lit || center.Compare( s->origin, 0.1f ) ) ) {
+		if ( s->lit ) {			// it rests, so does the light
+			s->dir += ( s->to - s->dir ) * 0.2f;
+			s->dir.Normalize();
+		}
 		return s;
 	}
+	s->origin = center;
 	SetupLights( e );
 	float total = lights.ambient.x + lights.ambient.y + lights.ambient.z, best = 0.0f;
 	idVec3 dir( 0.0f, 0.0f, -1.0f );
@@ -1537,8 +1829,8 @@ const ShadowLight *LightOf( const idRenderEntityLocal *e, const idVec3 &center )
 		for ( int i = 0; i < lights.num; i++ ) {
 			const float strength = lights.color[i].x + lights.color[i].y + lights.color[i].z;
 			total += strength;
-			if ( strength <= best ) {
-				continue;
+			if ( strength <= best || ( thing && ( lights.origin[i] - center ).LengthSqr() < Square( radius + 8.0f ) ) ) {
+				continue;		// weaker, or it is the lamp itself
 			}
 			trace_t tr;
 			collisionModelManager->Translation( &tr, center, lights.origin[i], NULL, mat3_identity, CONTENTS_SOLID, 0, vec3_origin, mat3_identity );
@@ -1557,6 +1849,7 @@ const ShadowLight *LightOf( const idRenderEntityLocal *e, const idVec3 &center )
 		s->dir += ( dir - s->dir ) * 0.2f;
 	}
 	s->entity = e;
+	s->to = dir;
 	s->dir.Normalize();
 	return s;
 }
@@ -1675,19 +1968,19 @@ void SubmitVolume( const Out *nearer, const Out *farther, const int *away ) {
 }
 
 void DrawShadows( void ) {
-	if ( !numCasters ) {
+	if ( !numCasters && !numThings ) {
 		return;
 	}
 	pvr_list_begin( PVR_LIST_OP_MOD );
-	for ( int i = 0; i < numCasters; i++ ) {
-		const idRenderEntityLocal *e = casters[i].entity;
-		const ShadowModel *model = casters[i].model;
-		if ( !model || !model->num || kept > FOR_EFFECTS ) {
+	for ( int i = 0; i < numCasters + numThings; i++ ) {
+		const Caster &c = i < numCasters ? casters[i] : things[i - numCasters];
+		const idRenderEntityLocal *e = c.entity;
+		if ( !c.num || kept > FOR_EFFECTS ) {
 			continue;
 		}
 		const renderEntity_t &p = e->parms;
 		const idVec3 center = p.origin + e->referenceBounds.GetCenter() * p.axis;
-		const ShadowLight *light = LightOf( e, center );
+		const ShadowLight *light = LightOf( e, center, i >= numCasters );
 		if ( !light->lit ) {
 			continue;
 		}
@@ -1700,12 +1993,13 @@ void DrawShadows( void ) {
 		const float level = tr.c.normal * tr.endpos;
 		const idVec3 dir = light->dir * p.axis.Transpose();
 		LoadMatrix( p.origin, p.axis, 1.0f );
-		for ( int k = 0; k < model->num; k++ ) {
-			const ShadowBox &b = model->box[k];
+		for ( int k = 0; k < c.num; k++ ) {
+			const ShadowBox &b = c.box[k];
 			if ( b.joint >= p.numJoints ) {
 				continue;
 			}
-			const float *m = p.joints[b.joint].ToFloatPtr();
+			static const float still[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
+			const float *m = b.joint < 0 ? still : p.joints[b.joint].ToFloatPtr();
 			const idVec3 mid( m[0] * b.center.x + m[1] * b.center.y + m[2] * b.center.z + m[3],
 				m[4] * b.center.x + m[5] * b.center.y + m[6] * b.center.z + m[7],
 				m[8] * b.center.x + m[9] * b.center.y + m[10] * b.center.z + m[11] );
@@ -2113,7 +2407,7 @@ void Passes( int material, int kind, const byte *blob, const void *item, const i
 	if ( kept > keepAtMost ) {
 		return;
 	}
-	receivesShadow = kind != 1 && !( entity && entity->parms.weaponDepthHack );
+	receivesShadow = kind != 1 && !throwsShadow && !( entity && entity->parms.weaponDepthHack );
 	if ( list < 0 ) {
 		if ( SubmitHeader( m, false, PVR_LIST_OP_POLY ) ) {
 			draw( ( m.flags & FULLBRIGHT ) != 0 );
@@ -2204,8 +2498,10 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 	if ( Find( mapFile.entries, mapFile.num, hash ) ) {
 		const byte *blob = Blob( mapFile, hash );
 		if ( blob ) {
+			throwsShadow = AddThing( e, hash, blob, viewID );
 			SetEntityMatrix( e );
 			DrawBlob( blob, e );
+			throwsShadow = false;
 		}
 		return;
 	}
@@ -2249,6 +2545,7 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		return;		// beams, sprites, liquids: not yet
 	}
 	R_DC_MoveGeometry( p.hModel );		// loaded after the map
+	throwsShadow = AddThing( e, hash, NULL, viewID );
 	SetEntityMatrix( e );
 	for ( int i = 0; i < p.hModel->NumSurfaces(); i++ ) {
 		const modelSurface_t *s = p.hModel->Surface( i );
@@ -2273,6 +2570,7 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		}
 		Passes( material, 2, NULL, tri, e, [&]( bool bright ) { DrawSurface( tri, e, bright ); } );
 	}
+	throwsShadow = false;
 }
 
 // --------------------------------------------------------- GUIs and HUD
@@ -3018,6 +3316,7 @@ bool DC_WorldActive() {
 			LoadLamps( name );
 		}
 		firstFrame = frame + 1;
+		memset( shadowThings, 0, sizeof( shadowThings ) );		// func_door_1 is another one now
 	}
 	return mapFile.num > 0;
 }
@@ -3292,7 +3591,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 	statTris = statGuis = statAreas = statEnts = 0;
 	numDeferred[0] = numDeferred[1] = 0;
 	statShadowTris = statLitTris = 0;
-	numCasters = numBeams = numLit = 0;
+	numCasters = numThings = numBeams = numLit = 0;
 	shadowsOn = r_shadows.GetBool();
 	lightsOf = NULL;
 	translucentOpen = false;
