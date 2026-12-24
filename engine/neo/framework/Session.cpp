@@ -2941,7 +2941,13 @@ void idSessionLocal::Frame() {
 	int	gameTicsToRun = latchedTicNumber - lastGameTic;
 	int i;
 	for ( i = 0 ; i < gameTicsToRun ; i++ ) {
+#ifdef ID_DREAMCAST_PORT
+		dc_stepsLeft = gameTicsToRun - 1 - i;
+#endif
 		RunGameTic();
+#ifdef ID_DREAMCAST_PORT
+		dc_stepsLeft = 0;
+#endif
 		if ( !mapSpawned ) {
 			// exited game play
 			break;
@@ -3051,6 +3057,10 @@ void idSessionLocal::RunGameTic() {
 		}
 	}
 }
+
+#ifdef ID_DREAMCAST_PORT
+int dc_stepsLeft = 0;
+#endif
 
 /*
 ===============

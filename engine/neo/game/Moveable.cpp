@@ -751,6 +751,7 @@ idExplodingBarrel::idExplodingBarrel() {
 	lightDefHandle = -1;
 	memset( &particleRenderEntity, 0, sizeof( particleRenderEntity ) );
 	memset( &light, 0, sizeof( light ) );
+	light.lightId = DC_LIGHTID_MOVING;
 	particleTime = 0;
 	lightTime = 0;
 	time = 0.0f;
@@ -839,6 +840,7 @@ void idExplodingBarrel::Spawn( void ) {
 	time = spawnArgs.GetFloat( "time" );
 	memset( &particleRenderEntity, 0, sizeof( particleRenderEntity ) );
 	memset( &light, 0, sizeof( light ) );
+	light.lightId = DC_LIGHTID_MOVING;
 }
 
 /*
@@ -929,6 +931,7 @@ void idExplodingBarrel::AddLight( const char *name, bool burn ) {
 		gameRenderWorld->FreeLightDef( lightDefHandle );
 	}
 	memset( &light, 0, sizeof ( light ) );
+	light.lightId = DC_LIGHTID_MOVING;
 	light.axis = mat3_identity;
 	light.lightRadius.x = spawnArgs.GetFloat( "light_radius" );
 	light.lightRadius.y = light.lightRadius.z = light.lightRadius.x;

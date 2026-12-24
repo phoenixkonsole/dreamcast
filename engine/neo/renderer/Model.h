@@ -343,6 +343,9 @@ extern void (*dc_drawScene)( const struct renderView_s *view );
 // true: the HUD of a moment ago was drawn again. Else the game draws it and
 // calls this once more with done.
 extern bool (*dc_hud)( int time, bool done );
+// game steps still to come before the next picture. Poses of monsters are only
+// worked out in the last one
+extern int dc_stepsLeft;
 #endif
 
 #endif /* !__MODEL_H__ */

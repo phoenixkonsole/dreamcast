@@ -390,7 +390,7 @@ unsigned	brightColor;		// of surfaces without lighting
 int		highlight;			// 0..256, what the player of The Dark Mod aims at
 float	depthScale;			// the weapon is drawn before the world
 int		statTris, statGuis;
-int		statShadowTris, statLitTris;
+int		statShadowTris, statLitTris, statLitFull, statLitMost;
 bool	shadowsOn;			// in this frame
 bool	receivesShadow;		// what is drawn now
 
@@ -1368,20 +1368,22 @@ void DrawShadows( void ) {
 	pvr_list_finish();
 }
 
-// ------------------------------------------- flashlight and muzzle flashes
+// ------------------------- flashlight, muzzle flashes, projectiles, explosions
 
-// The light of the map is in its vertices. What the player carries lights the
-// map in a second pass: the triangles inside of its cone are drawn again, cut
+// The light of the map is in its vertices. What the player carries, projectiles
+// and explosions light the map in a second pass: the triangles inside of it are drawn again, cut
 // into pieces small enough for a round spot, and added with their texture.
-const int	MAX_BEAMS = 2;
-const int	MAX_LIT = 96;
-const int	MAX_LIT_TRIS = 700;		// per frame
+const int	MAX_BEAMS = 4;
+const int	MAX_LIT = 128;
+const int	MAX_LIT_TRIS = 1000;		// per frame
 
 struct Beam {
 	bool	point;
 	idVec3	origin, dir, right, up;		// right and up: 1 at the edge of the cone, distance 1
 	idVec3	color;						// 0..255
 	float	end, tangent;
+	float	rank;						// the player's own first, then what is bright on the screen
+	idVec3	eye;						// the view
 } beams[MAX_BEAMS], beam;				// beam: in the space of the item
 int		numBeams;
 struct Lit { const byte *blob; const Chunk *chunk; const idRenderEntityLocal *entity; int beam; float key; };
@@ -1396,18 +1398,21 @@ void FindBeams( const idRenderWorldLocal *world, int viewID ) {
 	if ( !r_dcWorldLight.GetBool() ) {
 		return;
 	}
-	for ( int i = 0; i < world->lightDefs.Num() && numBeams < MAX_BEAMS; i++ ) {
+	for ( int i = 0; i < world->lightDefs.Num(); i++ ) {
 		const idRenderLightLocal *l = world->lightDefs[i];
 		if ( !l || !l->parms.lightId || ( l->parms.allowLightInViewID && l->parms.allowLightInViewID != viewID ) ||
 				( l->parms.suppressLightInViewID && l->parms.suppressLightInViewID == viewID ) ) {
 			continue;
 		}
 		const renderLight_t &p = l->parms;
-		Beam &b = beams[numBeams];
+		Beam b;
+		b.eye = view.origin;
+		b.rank = p.lightId == DC_LIGHTID_MOVING ? 0.0f : 1e9f;
 		b.point = p.pointLight;
 		b.origin = l->globalLightOrigin;
 		b.color.Set( p.shaderParms[0], p.shaderParms[1], p.shaderParms[2] );
-		b.color *= 330.0f;
+		// some are three times as bright, which would leave a flat white spot
+		b.color *= 330.0f / Max( 1.0f, Max3( b.color.x, b.color.y, b.color.z ) );
 		if ( b.point ) {
 			b.end = Min( p.lightRadius.x, 500.0f );
 			b.tangent = 1.0f;
@@ -1424,9 +1429,35 @@ void FindBeams( const idRenderWorldLocal *world, int viewID ) {
 			b.end = Min( length, 1000.0f );
 			b.tangent = Max( right, up ) / length;
 		}
-		if ( b.end > 1.0f && b.color.x + b.color.y + b.color.z > 10.0f ) {
-			numBeams++;
+		const float bright = b.color.x + b.color.y + b.color.z;
+		if ( b.end <= 1.0f || bright <= 10.0f ) {
+			continue;
 		}
+		if ( b.rank == 0.0f ) {
+			bool outside = false;
+			for ( int k = 0; k < 4; k++ ) {
+				outside |= view.planes[k].Distance( b.origin ) < -b.end;
+			}
+			if ( outside ) {
+				continue;
+			}
+			b.rank = bright * b.end / Max( ( b.origin - view.origin ).LengthFast(), 50.0f );
+		}
+		int at = numBeams;
+		if ( at < MAX_BEAMS ) {
+			numBeams++;
+		} else {
+			at = 0;
+			for ( int k = 1; k < MAX_BEAMS; k++ ) {
+				if ( beams[k].rank < beams[at].rank ) {
+					at = k;
+				}
+			}
+			if ( beams[at].rank >= b.rank ) {
+				continue;
+			}
+		}
+		beams[at] = b;
 	}
 }
 
@@ -1439,6 +1470,9 @@ void AddLit( const byte *blob, const Chunk *c, const idRenderEntityLocal *e, con
 			key = d.LengthFast() - radius;
 			if ( key > b.end ) {
 				continue;
+			}
+			if ( b.rank < 1e9f ) {
+				key += 5000.0f;		// after what the player carries
 			}
 		} else {
 			const float depth = d * b.dir;
@@ -1489,11 +1523,13 @@ void PlaceVertex( LitVertex &v ) {
 void LightVertex( LitVertex &v ) {
 	const idVec3 d = v.p - beam.origin;
 	const float lengthSqr = d.LengthSqr();
-	const float facing = idMath::Fabs( d * v.n ) * idMath::InvSqrt( Max( lengthSqr, 1.0f ) );
+	const float side = d * v.n;
+	const float facing = idMath::Fabs( side ) * idMath::InvSqrt( Max( lengthSqr, 1.0f ) );
 	float light = 0.0f;
 	if ( beam.point ) {
 		const float r = lengthSqr / ( beam.end * beam.end );
-		if ( r < 1.0f ) {
+		// not from behind: what we see of the wall is the other side
+		if ( r < 1.0f && side * ( ( v.p - beam.eye ) * v.n ) >= 0.0f ) {
 			light = ( 1.0f - r ) * ( 1.0f - r ) * facing;
 		}
 	} else {
@@ -1514,6 +1550,37 @@ void LightVertex( LitVertex &v ) {
 		Min( (int)( beam.color.y * light ), 255 ) << 8 | Min( (int)( beam.color.z * light ), 255 );
 }
 
+// squared distance of the origin from a triangle
+float TriangleDistanceSqr( const idVec3 &a, const idVec3 &b, const idVec3 &c ) {
+	const idVec3 ab = b - a, ac = c - a;
+	const float d1 = -( ab * a ), d2 = -( ac * a );
+	if ( d1 <= 0.0f && d2 <= 0.0f ) {
+		return a.LengthSqr();
+	}
+	const float d3 = -( ab * b ), d4 = -( ac * b );
+	if ( d3 >= 0.0f && d4 <= d3 ) {
+		return b.LengthSqr();
+	}
+	const float vc = d1 * d4 - d3 * d2;
+	if ( vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f ) {
+		return ( a + ab * ( d1 / Max( d1 - d3, 1e-6f ) ) ).LengthSqr();
+	}
+	const float d5 = -( ab * c ), d6 = -( ac * c );
+	if ( d6 >= 0.0f && d5 <= d6 ) {
+		return c.LengthSqr();
+	}
+	const float vb = d5 * d2 - d1 * d6;
+	if ( vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f ) {
+		return ( a + ac * ( d2 / Max( d2 - d6, 1e-6f ) ) ).LengthSqr();
+	}
+	const float va = d3 * d6 - d5 * d4;
+	if ( va <= 0.0f && d4 - d3 >= 0.0f && d5 - d6 >= 0.0f ) {
+		return ( b + ( c - b ) * ( ( d4 - d3 ) / Max( ( d4 - d3 ) + ( d5 - d6 ), 1e-6f ) ) ).LengthSqr();
+	}
+	const float inv = 1.0f / ( va + vb + vc );
+	return ( a + ab * ( vb * inv ) + ac * ( vc * inv ) ).LengthSqr();
+}
+
 void LitTriangle( const LitVertex &a, const LitVertex &b, const LitVertex &c, int depth ) {
 	const LitVertex *v[3] = { &a, &b, &c };
 	if ( litBudget <= 0 || ( a.out & b.out & c.out ) ) {
@@ -1530,8 +1597,11 @@ void LitTriangle( const LitVertex &a, const LitVertex &b, const LitVertex &c, in
 		}
 	}
 	if ( depth < 8 && side > 24.0f * 24.0f ) {
-		const float nearest = beam.point ? Min3( a.c.LengthSqr(), b.c.LengthSqr(), c.c.LengthSqr() ) : Min3( a.c.z, b.c.z, c.c.z );
-		const float reach = beam.point ? Max( idMath::Sqrt( nearest ) * 0.8f, 50.0f ) : Max( nearest * beam.tangent * 0.8f, 24.0f );
+		const float nearest = beam.point ? idMath::Sqrt( TriangleDistanceSqr( a.c, b.c, c.c ) ) : Min3( a.c.z, b.c.z, c.c.z );
+		if ( beam.point && nearest >= beam.end ) {
+			return;
+		}
+		const float reach = beam.point ? Max( nearest * 0.8f, beam.end * 0.35f ) : Max( nearest * beam.tangent * 0.8f, 24.0f );
 		if ( side > reach * reach ) {
 			const LitVertex &p = *v[longest], &q = *v[( longest + 1 ) % 3], &r = *v[( longest + 2 ) % 3];
 			LitVertex m;
@@ -1541,13 +1611,12 @@ void LitTriangle( const LitVertex &a, const LitVertex &b, const LitVertex &c, in
 			m.v = ( p.v + q.v ) * 0.5f;
 			PlaceVertex( m );
 			LightVertex( m );
-			litBudget--;
 			LitTriangle( p, m, r, depth + 1 );
 			LitTriangle( m, q, r, depth + 1 );
 			return;
 		}
 	}
-	if ( a.light + b.light + c.light > 0.01f ) {
+	if ( a.light + b.light + c.light > ( beam.point ? 0.1f : 0.01f ) ) {
 		EmitClipped( a.o, b.o, c.o );
 		litBudget--;
 		statLitTris++;
@@ -1579,6 +1648,7 @@ void DrawLit( void ) {
 			if ( current ) {
 				const idMat3 back = current->parms.axis.Transpose();
 				beam.origin = ( beam.origin - current->parms.origin ) * back;
+				beam.eye = ( beam.eye - current->parms.origin ) * back;
 				beam.dir *= back;
 				beam.right *= back;
 				beam.up *= back;
@@ -1605,7 +1675,8 @@ void DrawLit( void ) {
 				}
 				reached = true;
 				idVec3 normal = ( y.p - x.p ).Cross( z.p - x.p );
-				if ( !( k & 1 ) ) {
+				// the strips turn both ways: take the side we see
+				if ( normal * ( x.p - beam.eye ) > 0.0f ) {
 					normal = -normal;
 				}
 				x.n += normal;
@@ -1647,6 +1718,10 @@ void DrawLit( void ) {
 			}
 		}
 	}
+#ifdef DC_FRAMESTATS
+	statLitFull += litBudget <= 0;
+	statLitMost = Max( statLitMost, MAX_LIT_TRIS - litBudget );
+#endif
 }
 
 // ----------------------------------------------------------------- entities
@@ -2698,6 +2773,8 @@ void DC_WorldFrame( void (*overlay)() ) {
 		if ( ++frames == 60 ) {
 			common->Printf( "[STATS] %d us per frame, drawing %d, most %d, %d shadow (%d us), %d lit triangles (%d us), %d vertex bytes, shadows %d, light %d\n",
 				(int)( now - begin ) / 60, draw / 60, slowest, shadows / 60, statShadowUs / 60, lits / 60, statLitUs / 60, most, r_shadows.GetInteger(), r_dcWorldLight.GetInteger() );
+			common->Printf( "[STATS] lit: at most %d, %d pictures over the limit\n", statLitMost, statLitFull );
+			statLitMost = statLitFull = 0;
 			common->Printf( "[STATS] HUD %d us, %d times new, %d bytes, %d batches\n", statHudUs / 60, statHudNew, statHudBytes, statHudBatches / Max( statHudNew, 1 ) );
 			statHudUs = statHudNew = statHudBytes = statHudBatches = 0;
 			begin = now;

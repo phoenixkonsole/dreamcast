@@ -630,6 +630,9 @@ private:
 	idJointMat *				joints;
 
 	mutable int					lastTransformTime;		// mutable because the value is updated in CreateFrame
+#ifdef ID_DREAMCAST_PORT
+	int							dcPoseTime;				// time of the pose in joints, -1 without one
+#endif
 	mutable bool				stoppedAnimatingUpdate;
 	bool						removeOriginOffset;
 	bool						forceUpdate;
