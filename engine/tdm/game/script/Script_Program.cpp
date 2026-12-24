@@ -2227,6 +2227,7 @@ void idProgram::Startup( const char *defaultScript )
 	if ( !defined ) {
 		defined = true;
 		idParser::AddGlobalDefine( "TDM_VERSION_FULL 200000000" );
+		idParser::AddGlobalDefine( "TDM_VERSION 200" );
 	}
 #endif
 

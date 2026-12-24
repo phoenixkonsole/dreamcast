@@ -52,6 +52,13 @@ void CMultiStateMover::FindPositionEntities()
 	{
 		idEntity* target = targets[i].GetEntity();
 
+#ifdef ID_DREAMCAST_PORT
+		// a target may be gone already
+		if (!target)
+		{
+			continue;
+		}
+#endif
 		if (!target->IsType(CMultiStateMoverPosition::Type))
 		{
 			continue;

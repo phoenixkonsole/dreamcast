@@ -991,6 +991,12 @@ void idMover::BeginRotation( idThread *thread, bool stopwhendone ) {
 	moveTime += dt - deceltime;
 	deceltime = dt;
 	moveTime = idPhysics::SnapTimeToPhysicsFrame( moveTime );
+#ifdef ID_DREAMCAST_PORT
+	// a door that is there already has no time left, and nothing can be divided by that
+	if ( moveTime <= 0 ) {
+		moveTime = idPhysics::SnapTimeToPhysicsFrame( 1 );
+	}
+#endif
 
 	if ( acceltime ) {
 		stage = ACCELERATION_STAGE;
