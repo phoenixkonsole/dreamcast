@@ -9,10 +9,10 @@ static struct ExecBase execbase;
 struct ExecBase *SysBase = &execbase;
 extern struct IntuitionBase *IntuitionBase;
 extern struct GfxBase *GfxBase;
-static struct Library dosbase, utilbase, cgxbase, timerbase;
+static struct Library dosbase, utilbase, cgxbase, timerbase, gtbase, dfbase, laybase, kmbase;
 struct DosLibrary *DOSBase = (struct DosLibrary *)&dosbase;
 struct UtilityBase *UtilityBase = (struct UtilityBase *)&utilbase;
-struct Library *CyberGfxBase = &cgxbase;
+struct Library *CyberGfxBase = &cgxbase, *GadToolsBase = &gtbase, *DiskfontBase = &dfbase, *LayersBase = &laybase, *KeymapBase = &kmbase;
 struct Device *TimerBase = (struct Device *)&timerbase;
 static struct List pubports;
 
@@ -213,12 +213,12 @@ void ReleaseSemaphore(struct SignalSemaphore *s) { int i = krn_lock(); if (s->ss
 /* ------------------------------------------------------------------ libraries, devices */
 struct Library *OpenLibrary(CONST_STRPTR n, ULONG v)
 {
-    static const char *const names[] = { "exec.library", "dos.library", "intuition.library", "graphics.library", "utility.library", "cybergraphics.library", "timer.device" };
-    struct Library *b[] = { (struct Library *)SysBase, &dosbase, (struct Library *)IntuitionBase, (struct Library *)GfxBase, &utilbase, &cgxbase, &timerbase };
+    static const char *const names[] = { "exec.library", "dos.library", "intuition.library", "graphics.library", "utility.library", "cybergraphics.library", "timer.device", "gadtools.library", "diskfont.library", "layers.library", "keymap.library" };
+    struct Library *b[] = { (struct Library *)SysBase, &dosbase, (struct Library *)IntuitionBase, (struct Library *)GfxBase, &utilbase, &cgxbase, &timerbase, &gtbase, &dfbase, &laybase, &kmbase };
     int i;
     const char *q = strrchr(n, '/');
     if (q) n = q + 1;
-    for (i = 0; i < 7; i++) if (!strcmp(n, names[i])) return v <= b[i]->lib_Version ? b[i]->lib_OpenCnt++, b[i] : NULL;
+    for (i = 0; i < 11; i++) if (!strcmp(n, names[i])) return v <= b[i]->lib_Version ? b[i]->lib_OpenCnt++, b[i] : NULL;
     qrx_log("%s asks for %s: not there", krn_name(), n);
     return NULL;
 }
@@ -456,10 +456,10 @@ struct TagItem *aros_tags(Tag t, va_list a, struct TagItem *out, int max)
 
 void aros_init(void)
 {
-    struct Library *b[] = { (struct Library *)&execbase, &dosbase, &utilbase, &cgxbase, &timerbase };
-    static char *const n[] = { "exec.library", "dos.library", "utility.library", "cybergraphics.library", "timer.device" };
+    struct Library *b[] = { (struct Library *)&execbase, &dosbase, &utilbase, &cgxbase, &timerbase, &gtbase, &dfbase, &laybase, &kmbase };
+    static char *const n[] = { "exec.library", "dos.library", "utility.library", "cybergraphics.library", "timer.device", "gadtools.library", "diskfont.library", "layers.library", "keymap.library" };
     int i;
-    for (i = 0; i < 5; i++) { b[i]->lib_Node.ln_Type = NT_LIBRARY; b[i]->lib_Node.ln_Name = n[i]; b[i]->lib_Version = 45; }
+    for (i = 0; i < 9; i++) { b[i]->lib_Node.ln_Type = NT_LIBRARY; b[i]->lib_Node.ln_Name = n[i]; b[i]->lib_Version = 45; }
     execbase.VBlankFrequency = 60;
     execbase.PowerSupplyFrequency = 50;
     NEWLIST(&pubports);

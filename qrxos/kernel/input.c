@@ -164,6 +164,21 @@ static void key_event(int key, int down, int rep, unsigned kmods, int leds, int 
     if (wm_active) qwin_post(wm_active, &e);
 }
 
+/* a key's character in the layout in use, for keymap.library; KBD_KEY_*, QMOD_* */
+int input_char(int key, unsigned mods)
+{
+    int r = cfg.kbd_layout ? cfg.kbd_layout : input_kbd_region;
+    kbd_mods_t m = { .raw = (mods & QMOD_SHIFT ? KBD_MOD_LSHIFT : 0) | (mods & QMOD_ALT ? KBD_MOD_RALT : 0) };
+    kbd_leds_t l = { .raw = mods & QMOD_CAPS ? KBD_LED_CAPSLOCK : 0 };
+    if (r < 1 || r > 7) r = KBD_REGION_US;
+    if (key == KBD_KEY_ENTER || key == KBD_KEY_PAD_ENTER) return 13;
+    if (key == KBD_KEY_BACKSPACE) return 8;
+    if (key == KBD_KEY_TAB) return 9;
+    if (key == KBD_KEY_ESCAPE) return 27;
+    if ((mods & QMOD_CTRL) && key >= KBD_KEY_A && key <= KBD_KEY_Z) return kbd_key_to_ascii(key, r, (kbd_mods_t){ 0 }, (kbd_leds_t){ 0 }) & 31;
+    return (uint8_t)kbd_key_to_ascii(key, r, m, l);
+}
+
 static void pad(void)
 {
     static uint32_t was;

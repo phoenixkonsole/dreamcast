@@ -15,8 +15,10 @@ here = os.path.dirname(os.path.abspath(__file__))
 x86 = glob.glob(src + '/qrx-os-one/*/x86-runtime-22.5.12')[0]
 
 
-def copy(path, to, *subs):
+def copy(path, to, *subs, end=None):
     s = open(path, encoding='latin1').read()
+    if end:
+        s = s[:s.index(end)]
     for a, b in subs:
         if a not in s:
             sys.exit(f'{path}: the text to change is gone: {a!r}')
@@ -140,3 +142,75 @@ const qhle qw_extra[] = {
 })
 for f in ('backend_dc.c', 'co_dc.h', 'sound_dc.h'):
     copy(here + '/' + f, 'win32/' + f)
+# ---- AmigaOS 3.x (QRXOS3 without MorphOS, PowerPC, MUI, SDL and the AmigaOS 4 classes)
+q3, ec = src + '/tools/qrxppc/', src + '/upstream/armithlon/2.6/engine/'
+gone = ('usergroup tinygl powersdl powersdl_mixer sdl2 sdl2_image sdl2_mixer sdl2_ttf ixemul xadmaster objdata openssl4 openssl3 '
+        'multimedia reggae_audio_output reggae_memory_stream reggae_file_stream reggae_rawaudio jfif png vorbisfile fluidsynth '
+        'ttengine z openurl bsdsocket charsets screennotify').split()
+chip = 'extern uint8_t *qrx_dc_chip(uint32_t a, uint32_t n);\n'
+os3 = {
+    'qrx_mos.h': [('(96u * 1024u * 1024u)', '(2u * 1024u * 1024u)'), ('#define QRX_MOS_STACK_SIZE (2048u * 1024u)', '#define QRX_MOS_STACK_SIZE (64u * 1024u)'),
+                  ('MAX_FILES 64u', 'MAX_FILES 32u'), ('MAX_LOCKS 256u', 'MAX_LOCKS 64u'), ('MAX_ASSIGNS 32u', 'MAX_ASSIGNS 16u'),
+                  ('MAX_LIBS 160u', 'MAX_LIBS 64u'), ('MAX_EXTRA 64u', 'MAX_EXTRA 8u'), ('MAX_TASKS 128u', 'MAX_TASKS 16u')],
+    'qrx_mos.c': [('8u * 1024u * 1024u', '1024u * 1024u'), ('#define PERM_SIZE (1024u * 1024u)', '#define PERM_SIZE (192u * 1024u)'),
+                  ('callstat[4096]', 'callstat[64]'), ('i < 4096; i++)\n            if (callstat', 'i < 64; i++)\n            if (callstat'),
+                  ('>> 20 & 4095u, n;\n    for (n = 0; n < 4096; n++, h = (h + 1) & 4095u)', '>> 20 & 63u, n;\n    for (n = 0; n < 64; n++, h = (h + 1) & 63u)'),
+                  ('int qrx_mos_env_on(', chip + 'int qrx_mos_env_on('),
+                  ('    if (!qrx_mos_valid(m, a, 4))\n        return 0;\n    p = m->mem + a;', '    p = m->mem + a;\n    if (!qrx_mos_valid(m, a, 4) && !(p = qrx_dc_chip(a, 4)))\n        return 0;'),
+                  ('    if (!qrx_mos_valid(m, a, 2))\n        return 0;\n    return (uint16_t)', '    if (!qrx_mos_valid(m, a, 2)) {\n        const uint8_t *p = qrx_dc_chip(a, 2);\n        return p ? (uint16_t)(p[0] << 8 | p[1]) : 0;\n    }\n    return (uint16_t)'),
+                  ('    if (!qrx_mos_valid(m, a, 1))\n        return 0;\n    return m->mem[a];', '    if (!qrx_mos_valid(m, a, 1)) {\n        const uint8_t *p = qrx_dc_chip(a, 1);\n        return p ? *p : 0;\n    }\n    return m->mem[a];'),
+                  ('    if (!qrx_mos_valid(m, a, 4))\n        return;\n    p = m->mem + a;', '    p = m->mem + a;\n    if (!qrx_mos_valid(m, a, 4) && !(p = qrx_dc_chip(a, 4)))\n        return;'),
+                  ('    if (!qrx_mos_valid(m, a, 2))\n        return;\n', '    if (!qrx_mos_valid(m, a, 2)) {\n        uint8_t *p = qrx_dc_chip(a, 2);\n        if (p) p[0] = (uint8_t)(v >> 8), p[1] = (uint8_t)v;\n        return;\n    }\n'),
+                  ('    if (qrx_mos_valid(m, a, 1))\n        m->mem[a] = v;', '    uint8_t *p = qrx_mos_valid(m, a, 1) ? m->mem + a : qrx_dc_chip(a, 1);\n    if (p) *p = v;'),
+                  ('        if (stack_size < 64u * 1024u)\n            stack_size = 64u * 1024u;', '        if (stack_size < 24u * 1024u)\n            stack_size = 24u * 1024u;')],
+    'qrx_mos_libs.c': [(f'    &qrx_mos_{n}_lib,\n', '') for n in gone] +
+                      [('    &qrx_mos_muimaster_lib,   /* Zune: only in QRX OS One */\n', ''), ('    &qrx_mos_maggie_lib,        /* qrx_os3_maggie.c */\n', '')],
+    'qrx_mos_icon.c': [('#define MAX_PARTS 512', '#define MAX_PARTS 48')],
+    'qrx_mos_dos.c': [('#define MAX_PIPES 32', '#define MAX_PIPES 4')],
+    'qrx_mos_ahi.c': [('#include <string.h>', '#include <string.h>\n#include "../win32/sound_dc.h"'), ('#define OUT_HZ 48000u', '#define OUT_HZ 22050u'),
+                      ('#if defined(__AROS__) && defined(__m68k64__)', '#if 1'), ('#define BOARD_Q(off) (*(volatile uint64_t *)(0xFFFFFFFF00000000UL + (off)))\n', ''),
+                      ('#define BOARD_L(off) (*(volatile uint32_t *)(0xFFFFFFFF00000000UL + (off)))\n', ''),
+                      ('static uint32_t stage[4096] __attribute__((aligned(16)));\n', ''),
+                      ('board = !getenv("QRX_MOS_NOAUDIO") && BOARD_Q(0) == BOARD_MAGIC && BOARD_L(AUDIO_RATE) == OUT_HZ;', 'board = dcs_open();'),
+                      ('BOARD_L(AUDIO_QUEUED)', 'dcs_queued()'),
+                      ('''        uint32_t done = 0;
+        while (done < n) {
+            uint32_t k = n - done < 4096u ? n - done : 4096u, i, took;
+            for (i = 0; i < k; i++)
+                stage[i] = f[done + i];       /* (big-endian guest: the ring's word as is) */
+            BOARD_Q(AUDIO_ADDR) = (uint64_t)(uintptr_t)stage;
+            BOARD_L(AUDIO_FRAMES) = k;
+            BOARD_L(AUDIO_GO) = 1;
+            took = BOARD_L(AUDIO_GO);
+            done += took;
+            if (took < k)
+                break;                          /* the ring is full: later */
+        }
+''', '''        uint32_t done = RING - dcs_queued();
+        if (done > n) done = n;
+        dcs_put(f, done);
+'''), ('#define MAX_REQ 64', '#define MAX_REQ 16'), ('n < 4096u ? 4096u : n', 'n < 512u ? 512u : n')],
+    'qrx_os3_audio.c': [('#define OUT_HZ 48000u', '#define OUT_HZ 22050u'), ('#define LEAD 4800u ', '#define LEAD 3000u '), ('#define CHUNK 4800u', '#define CHUNK 1500u')],
+    'qrx-os3.c': [('mem_mb < 8 ||', 'mem_mb < 1 ||'), ('--mem must be 8..2048', '--mem must be at least 1'), ('char args[4096]', 'static char args[1024]'),
+                  ('mount_handler[512], mount_startup[1024]', 'mount_handler[256], mount_startup[256]')],
+    'qrx_os3.c': [('    if (m->mem_size < CHIP_HI || getenv("QRX_OS3_NOCHIPS") ||\n        qrx_mos_alloc_abs(m, CHIP_LO, CHIP_HI - CHIP_LO) != CHIP_LO)\n        return;\n', ''),
+                  ('o->cpu.amiga_chips = !getenv("QRX_OS3_NOBLITTER");', 'o->cpu.amiga_chips = 0;'), ('memcpy(m->mem + 0xDFF004u, b, 4);', '(void)b;'),
+                  ('    memcpy(m->mem + 0xDFE000u, m->mem + 0xDFF000u, 0x200u);\n', ''), ('o->cpu.ac68080 = !getenv("QRX_OS3_NO68080");', 'o->cpu.ac68080 = 0;')],
+    'qrx_mos_gui.c': [('#ifdef __AROS__', '#if 1'), ('#define MAX_OBJ 2048', '#define MAX_OBJ 512')],
+}
+for n in ('qrx_mos_exec.c qrx_mos_native.c qrx_mos_stubs.c qrx_mos_math.c qrx_mos_iffparse.c qrx_mos_datatypes.c qrx_mos_rexxbridge.c '
+          'qrx_os3_math.c qrx_os3_ocs.c qrx_os3_libs68.c qrx_os3_handler.c').split():
+    os3.setdefault(n, [])
+for n, c in os3.items():
+    copy(q3 + n, 'os3/' + n, *c)
+copy(q3 + 'qrx_mos_os3libs.c', 'os3/qrx_mos_os3libs.c', end='/* ------------------------------------------------------------------ z.library */')    # needs zlib
+for f in glob.glob(q3 + '*.h') + glob.glob(ec + 'include/*.h') + glob.glob(ec + 'full68k/*.h'):
+    if os.path.basename(f) != 'qrx_mos.h':
+        copy(f, 'os3/' + os.path.basename(f))
+copy(ec + 'full68k/qrx68100ec64.c', 'os3/qrx68100ec64.c',
+     ('_longjmp(', 'longjmp('), ('_setjmp(', 'setjmp('), ('#include <setjmp.h>', '#include <setjmp.h>\n' + chip.strip()),
+     ('    if (a >= c->ram_size || n > c->ram_size - a) { c->fault_addr', '    if (a >= c->ram_size || n > c->ram_size - a) { uint8_t *p = a < 0x1000000u ? qrx_dc_chip((uint32_t)a, n) : NULL; if (p) return p; c->fault_addr'),
+     ('        unsigned __int128 r;\n', '        uint64_t r;\n'),
+     ('            r = is_signed ? (unsigned __int128)((__int128)(int64_t)src * (int64_t)c->d[dl])\n                          : (unsigned __int128)src * c->d[dl];\n', '            unimpl(x);\n'),
+     ('(uint64_t)(r >> 64)', '0'))
+copy(here + '/os3_dc.c', 'os3/os3_dc.c')

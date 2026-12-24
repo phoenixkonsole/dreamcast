@@ -65,6 +65,25 @@ BOOL DoubleClick(ULONG s0, ULONG u0, ULONG s1, ULONG u1);
 void ReportMouse(BOOL on, struct Window *w);
 IPTR LockIBase(IPTR n);
 void UnlockIBase(IPTR n);
+BOOL ResetMenuStrip(struct Window *w, struct Menu *m);
+void OnMenu(struct Window *w, UWORD number);
+void OffMenu(struct Window *w, UWORD number);
+struct Window *BuildEasyRequestArgs(struct Window *w, const struct EasyStruct *es, ULONG idcmp, APTR args);
+LONG SysReqHandler(struct Window *w, ULONG *idcmp, BOOL wait);
+void FreeSysRequest(struct Window *w);
+struct ScreenBuffer *AllocScreenBuffer(struct Screen *s, struct BitMap *bm, ULONG flags);
+void FreeScreenBuffer(struct Screen *s, struct ScreenBuffer *b);
+ULONG ChangeScreenBuffer(struct Screen *s, struct ScreenBuffer *b);
+struct List *LockPubScreenList(void);
+void UnlockPubScreenList(void);
+void GetDefaultPubScreen(UBYTE *name);
+void SetDefaultPubScreen(CONST_STRPTR name);
+UWORD PubScreenStatus(struct Screen *s, UWORD flags);
+UWORD SetPubScreenModes(UWORD modes);
+void ShowTitle(struct Screen *s, BOOL on);
+IPTR GetDrawInfoAttr(struct DrawInfo *d, ULONG attr, IPTR *err);
+IPTR WindowAction(struct Window *w, ULONG action, struct TagItem *tags);
+void ZipWindow(struct Window *w);
 #ifdef __cplusplus
 }
 #endif

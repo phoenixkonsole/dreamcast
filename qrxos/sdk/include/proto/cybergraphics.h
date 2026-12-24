@@ -18,6 +18,9 @@ ULONG ReadPixelArray(APTR dst, UWORD dx, UWORD dy, UWORD mod, struct RastPort *r
 LONG WriteLUTPixelArray(APTR src, UWORD sx, UWORD sy, UWORD mod, struct RastPort *rp, APTR clut, UWORD x, UWORD y, UWORD w, UWORD h, UBYTE fmt);
 IPTR GetCyberMapAttr(struct BitMap *bm, ULONG attr);
 BOOL IsCyberModeID(ULONG id);
+IPTR GetCyberIDAttr(ULONG attr, ULONG id);
+ULONG BestCModeIDTagList(struct TagItem *tags);
+ULONG WritePixelArrayAlpha(APTR src, UWORD sx, UWORD sy, UWORD mod, struct RastPort *rp, UWORD x, UWORD y, UWORD w, UWORD h, ULONG alpha);
 #ifdef __cplusplus
 }
 #endif

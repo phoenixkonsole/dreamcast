@@ -9,7 +9,6 @@ struct GfxBase *GfxBase = &gfxbase;
 struct TextFont aros_font, aros_ui_font;
 uint32_t aros_pal[256];
 static UBYTE pen_used[256];
-struct TagItem *aros_tags(Tag t, va_list a, struct TagItem *out, int max);
 
 void aros_bind_bm(struct BitMap *b, QBitmap *q, QWin *w)
 { b->BytesPerRow = q->pitch * 2; b->Rows = q->h; b->Depth = 16; b->Flags = 0; b->pad = 0x5158; b->Planes[0] = (PLANEPTR)q; b->Planes[1] = (PLANEPTR)w; }
@@ -20,7 +19,8 @@ QBitmap *aros_bm(struct RastPort *rp, QWin **w)
     if (w) *w = (QWin *)b->Planes[1];
     return (QBitmap *)b->Planes[0];
 }
-static void dmg(QWin *w, int x, int y, int cw, int ch) { if (w) qwin_damage(w, x, y, cw, ch); }
+/* on a full screen the picture may be a part of the window, see aros_intui.c */
+static void dmg(QWin *w, int x, int y, int cw, int ch) { if (w) { if (w->flags & QWF_FULLSCREEN) qwin_damage(w, 0, 0, w->bm.w, w->bm.h); else qwin_damage(w, x, y, cw, ch); } }
 static uint16_t apen(struct RastPort *rp) { return PEN565(rp->DrawMode & INVERSVID ? rp->BgPen : rp->FgPen); }
 
 /* ------------------------------------------------------------------ rastports */
@@ -105,7 +105,7 @@ ULONG WritePixel(struct RastPort *rp, LONG x, LONG y)
     return 0;
 }
 static uint32_t rgb(uint16_t c) { return ((c >> 8) & 0xF8) << 16 | ((c >> 3) & 0xFC) << 8 | ((c << 3) & 0xF8); }
-static int nearest(uint32_t c)
+int aros_nearest(uint32_t c)
 {
     int i, best = 0, bd = 1 << 30;
     for (i = 0; i < 256; i++) {
@@ -122,7 +122,7 @@ LONG ReadPixel(struct RastPort *rp, LONG x, LONG y)
     if (!b || (unsigned)x >= (unsigned)b->w || (unsigned)y >= (unsigned)b->h) return -1;
     c = b->pix[y * b->pitch + x];
     for (i = 0; i < 256; i++) if (PEN565(i) == c) return i;
-    return nearest(rgb(c));
+    return aros_nearest(rgb(c));
 }
 static int isq(int v) { int r = 0, k = 1 << 14; for (; k; k >>= 1) if ((r + k) * (r + k) <= v) r += k; return r; }
 void DrawEllipse(struct RastPort *rp, LONG cx, LONG cy, LONG a, LONG b)
@@ -308,7 +308,7 @@ LONG ObtainBestPenA(struct ColorMap *cm, ULONG r, ULONG g, ULONG b, struct TagIt
     int i;
     for (i = 0; i < 256; i++) if (pen_used[i] && aros_pal[i] == c) return i;
     for (i = 255; i > 7; i--) if (!pen_used[i]) { setpen(i, c); return i; }
-    return nearest(c);
+    return aros_nearest(c);
 }
 LONG ObtainBestPen(struct ColorMap *cm, ULONG r, ULONG g, ULONG b, ULONG t, ...) { return ObtainBestPenA(cm, r, g, b, NULL); }
 ULONG ObtainPen(struct ColorMap *cm, ULONG n, ULONG r, ULONG g, ULONG b, ULONG f)

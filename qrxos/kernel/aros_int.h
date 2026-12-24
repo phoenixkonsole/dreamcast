@@ -14,6 +14,12 @@ typedef const char *CONST_STRPTR;
 #include <proto/timer.h>
 #include <proto/cybergraphics.h>
 #include <proto/alib.h>
+#include <proto/gadtools.h>
+#include <proto/diskfont.h>
+#include <proto/layers.h>
+#include <proto/keymap.h>
+int input_char(int key, unsigned mods);
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,7 +69,12 @@ extern uint32_t aros_pal[256];
 QBitmap *aros_bm(struct RastPort *rp, QWin **w);
 void aros_bind(struct RastPort *rp, struct BitMap *bm, QWin *w);
 void aros_bind_bm(struct BitMap *bm, QBitmap *q, QWin *w);
-extern struct TextFont aros_font;
+extern struct TextFont aros_font, aros_ui_font;
+int aros_nearest(uint32_t rgb);
+struct TagItem *aros_tags(Tag t, va_list a, struct TagItem *out, int max);
+/* aros_gadtools.c. aros_gt_mouse: 1 draw again, 2 tell GADGETDOWN, 4 MOUSEMOVE, 8 GADGETUP */
+void aros_gt_draw(struct RastPort *rp, struct Gadget *g, int x, int y, int w, int h, int hl);
+int aros_gt_mouse(struct Gadget *g, int phase, int x, int y, int w, int h, UWORD *code);
 void aros_gfx_init(void);
 void aros_intui_init(void);
 void aros_dos_init(void);

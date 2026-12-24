@@ -6,7 +6,7 @@ CC := kos-cc
 INC := -Isdk/include
 WARN := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation -Wno-misleading-indentation
 KSRC := main video qgl draw input sound net proc loader console cmds shell aros_glue
-ASRC := aros_exec aros_dos aros_gfx aros_intui
+ASRC := aros_exec aros_dos aros_gfx aros_intui aros_gadtools aros_gfx2
 KOBJ := $(KSRC:%=$(O)/k/%.o) $(ASRC:%=$(O)/k/%.o) $(O)/k/exports.o $(O)/k/data.o
 PROTO := $(wildcard sdk/include/proto/*.h)
 
@@ -72,6 +72,13 @@ WIN := core/qrx86core $(addprefix win32/,hle ne pe kernel user gdi ansi files dx
 $(SYS)/Runtimes/qrx-win32: $(WIN:%=$(R)/%.o) $(R)/libqmath.a
 	@mkdir -p $(@D)
 	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^
+OS3 := qrx-os3 qrx_mos qrx_mos_exec qrx_mos_dos qrx_mos_libs qrx_mos_gui qrx_mos_native qrx_mos_stubs qrx_mos_ahi qrx_mos_math qrx_mos_icon qrx_mos_iffparse \
+	qrx_mos_os3libs qrx_mos_datatypes qrx_mos_rexxbridge qrx_os3 qrx_os3_math qrx_os3_audio qrx_os3_ocs qrx_os3_libs68 qrx_os3_handler qrx68100ec64 os3_dc
+$(R)/os3/%.o: $(R)/.adapted $(SDK)
+	$(RCC) -D__thread= -std=gnu99 -I$(R)/os3 -c $(R)/os3/$*.c -o $@
+$(SYS)/Runtimes/QRXOS3: $(OS3:%=$(R)/os3/%.o)
+	@mkdir -p $(@D)
+	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^
 WAPP := $(wildcard $(QRXOSONE)/qrx-os-one/*/x86-runtime-22.5.12/win32/apps/prebuilt)
 $(SYS)/Windows/%.exe: $(WAPP)/%.exe
 	@mkdir -p $(@D)
@@ -87,7 +94,7 @@ $(SYS)/Linux/x11demo: $(X11SRC)
 $(SYS)/Linux/bench: apps/linux/bench.c
 	@mkdir -p $(@D)
 	gcc -m32 -nostdlib -static -fno-pie -no-pie -fno-stack-protector -O1 -s -o $@ $<
-runtimes: $(SYS)/Runtimes/qrx-win32 $(SYS)/Windows/qrxclock.exe $(SYS)/Windows/dxtest.exe $(SYS)/Runtimes/qrx-i386 $(SYS)/Linux/busybox $(SYS)/Linux/x11demo $(SYS)/Linux/bench
+runtimes: $(SYS)/Runtimes/QRXOS3 $(SYS)/Runtimes/qrx-win32 $(SYS)/Windows/qrxclock.exe $(SYS)/Windows/dxtest.exe $(SYS)/Runtimes/qrx-i386 $(SYS)/Linux/busybox $(SYS)/Linux/x11demo $(SYS)/Linux/bench
 .PHONY: runtimes
 sys: $(CCMD) $(DEMO) $(APPS) $(SYS)/Wallpapers/Horizon.565
 clean:
