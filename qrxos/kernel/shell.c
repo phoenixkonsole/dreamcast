@@ -1,6 +1,8 @@
 /* The desktop: icons, taskbar, home menu, overview, previews, mixer, files, settings.
  * After tools/armithlon/desktop/qrx_shell.c of QRX OS One, for 640 x 480 and 16 MB. */
 #include "kernel.h"
+#include <fcntl.h>
+#include <kos/fs.h>
 #include <dc/maple/keyboard.h>
 #include <dc/maple/vmu.h>
 #include <dc/vmu_pkg.h>
@@ -32,17 +34,17 @@ static void vmu_name(char *b, int n) { maple_device_t *d = vmu(); snprintf(b, n,
 void cfg_load(void)
 {
     char b[40];
-    FILE *f;
+    file_t f;
     long n;
     uint8_t *p;
     vmu_pkg_t k;
     if (!vmu()) return;
     vmu_name(b, sizeof b);
-    if (!(f = fopen(b, "rb"))) return;
-    fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+    if ((f = fs_open(b, O_RDONLY | O_META)) < 0) return;            /* O_META: with the VMU header, which carries the checksum */
+    n = fs_total(f);
     p = n > 0 && n < 65536 ? malloc(n) : NULL;
-    if (p && (long)fread(p, 1, n, f) == n && vmu_pkg_parse(p, n, &k) == 0 && k.data_len == sizeof cfg && !memcmp(k.data, cfg.magic, 4)) memcpy(&cfg, k.data, sizeof cfg);
-    free(p); fclose(f);
+    if (p && fs_read(f, p, n) == n && vmu_pkg_parse(p, n, &k) == 0 && k.data_len == sizeof cfg && !memcmp(k.data, cfg.magic, 4)) memcpy(&cfg, k.data, sizeof cfg);
+    free(p); fs_close(f);
 }
 int cfg_save(void)
 {
@@ -52,15 +54,15 @@ int cfg_save(void)
     char b[40];
     uint8_t *out;
     int n, ok, i;
-    FILE *f;
+    file_t f;
     if (!vmu()) return 0;
     k.icon_pal[0] = 0xF127; k.icon_pal[1] = 0xF38F; k.icon_pal[2] = 0xFFFF;
     for (i = 0; i < 512; i++) { int y = i / 16, x = i % 16; icon[i] = y > 7 && y < 24 && x > 3 && x < 12 ? 0x11 : 0; }
     if (vmu_pkg_build(&k, &out, &n) < 0) return 0;
     vmu_name(b, sizeof b);
-    f = fopen(b, "wb");
-    ok = f && (int)fwrite(out, 1, n, f) == n;
-    if (f && fclose(f)) ok = 0;
+    f = fs_open(b, O_WRONLY | O_CREAT | O_TRUNC | O_META);
+    ok = f >= 0 && fs_write(f, out, n) == n;
+    if (f >= 0 && fs_close(f)) ok = 0;
     free(out);
     return ok;
 }

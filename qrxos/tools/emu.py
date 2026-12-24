@@ -3,7 +3,7 @@
 
   emu.py DISC.gdi OUTDIR STEP...
 Steps: wait:SEC  until:REGEX[:SEC]  shot:NAME  move:X,Y  click:X,Y  dclick:X,Y  rclick:X,Y  down  up
-       type:TEXT  key:NAME (xdotool)  log:TEXT
+       type:TEXT  key:NAME (xdotool)  hold:KEY,SEC  log:TEXT
 Screen coordinates are the Dreamcast's 640 x 480. Needs Xvfb, xdotool, ImageMagick and
 FLYCAST (default: ../scripts/flycast-flatpak.sh). The console goes to OUTDIR/console.log.
 Environment: EMU_DEVICES=kbd,mouse,pad (ports A..), EMU_CFG=more Flycast options, EMU_DISPLAY.
@@ -124,6 +124,9 @@ try:
                     xdo('keyup', 'Shift_L'); time.sleep(0.03)
         elif op == 'key':
             xdo('keydown', arg); time.sleep(0.08); xdo('keyup', arg); time.sleep(0.08)
+        elif op == 'hold':          # hold:KEY,SEC
+            k, sec = arg.split(',')
+            xdo('keydown', k); time.sleep(float(sec)); xdo('keyup', k); time.sleep(0.1)
         else:
             sys.exit('unknown step ' + s)
 finally:
