@@ -271,5 +271,17 @@ copy(ec + 'full68k/qrx68100ec64.c', 'os3/qrx68100ec64.c',
      ('    if (a >= c->ram_size || n > c->ram_size - a) { c->fault_addr', '    if (a >= c->ram_size || n > c->ram_size - a) { uint8_t *p = a < 0x1000000u ? qrx_dc_chip((uint32_t)a, n) : NULL; if (p) return p; c->fault_addr'),
      ('        unsigned __int128 r;\n', '        uint64_t r;\n'),
      ('            r = is_signed ? (unsigned __int128)((__int128)(int64_t)src * (int64_t)c->d[dl])\n                          : (unsigned __int128)src * c->d[dl];\n', '            unimpl(x);\n'),
-     ('(uint64_t)(r >> 64)', '0'))
+     ('(uint64_t)(r >> 64)', '0'),
+     # the common instructions on a way of their own
+     ('enum qec64_status qec64_run(qec64_cpu *c, uint64_t max)', '#include "fast68.h"\nenum qec64_status qec64_run(qec64_cpu *c, uint64_t max)'),
+     ('        if (c->waiting) return QEC64_WAITING;\n        c->budget--;', '''        if (c->waiting) return QEC64_WAITING;
+#ifndef QRX_NO_FAST68
+        if (!c->m64) {
+            unsigned n = fast68(c, c->budget > 1000000u ? 1000000u : (unsigned)c->budget);
+            c->budget -= n; c->instructions += n;
+            if (!c->budget) break;
+        }
+#endif
+        c->budget--;'''))
+copy(here + '/fast68.h', 'os3/fast68.h')
 copy(here + '/os3_dc.c', 'os3/os3_dc.c')
