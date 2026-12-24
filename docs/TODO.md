@@ -324,6 +324,8 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - [x] Taschenlampe und Mündungsfeuer beleuchten Welt und Figuren
   (`r_dcWorldLight`), Echtzeitschatten der Figuren mit Modifier Volumes
   (`r_shadows`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
+- [x] Geschosse, Explosionen und Mündungsfeuer der Gegner beleuchten Wände,
+  Boden und Gegenstände (höchstens vier Lichter gleichzeitig)
 - 🟠 Schatten von Türen, Kisten und anderen bewegten Dingen; Schatten im
   Licht der Taschenlampe; Normal-Maps im Licht der Taschenlampe
 - [x] HUD: höchstens zehnmal pro Sekunde neu berechnet, dazwischen aus dem
@@ -331,8 +333,9 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🔴 Vertex-Puffer des PVR: Volle Szenen brauchen rechnerisch bis zu
   1,2 MB, reserviert sind 640 KB pro Bild. Flycast bildet diese Grenze
   nicht nach. Auf echter Hardware könnten dort Teile des Bildes fehlen
-- 🔴 Übrige bewegte und schaltbare Lichter in der Welt (bisher nur auf
-  Figuren), Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
+- 🔴 Flackernde und schaltbare Lampen der Karte auch auf Wänden (bisher nur
+  auf Figuren; der Konverter müsste ihr Licht getrennt speichern),
+  Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
 - 🟠 Aufwand auf echter Hardware messen; LOD und Strips für statische
   Modelle (liegen als einzelne Dreiecke vor)
 - 🟠 Nebel
@@ -349,6 +352,9 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 ## Spiel
 
+- [x] Spiellogik beschleunigt: Posen und Blickrichtung nur einmal pro Bild,
+  siehe [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 The Dark Mod: Räume mit vielen Figuren (sieben Gäste: 11 FPS)
 - 🔴 Spiellogik mit 30 Hz, Gegner-KI, Waffen auf echten Karten
 - [x] Controller (`dc/sys/dc_input.cpp`), Belegung über `bind JOY_…`,
   Pausenmenü auf Start, „New Game“ startet die erste konvertierte Karte
