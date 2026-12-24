@@ -78,7 +78,7 @@ Emulator (Flycast) prüfen lässt.
 - [ ] Konverter: Lightmap-Backen der statischen Lichter (mit Normal-Maps)
 - [x] Animierte Lichter als Vertex-Ebenen
 - [x] Taschenlampe und Mündungsfeuer (pro Vertex, addierender Durchgang, ohne Bumpmapping)
-- [x] Modifier-Volume-Schatten für Figuren
+- [x] Modifier-Volume-Schatten für Figuren, Türen, Kisten und andere Gegenstände
 
 ## M4 – Spielbar
 - [x] Binäres Kollisionsformat schreiben + Engine-Loader dafür
