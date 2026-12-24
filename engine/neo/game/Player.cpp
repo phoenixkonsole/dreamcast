@@ -2653,6 +2653,13 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 		return;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	const bool keep = dc_hud && !GuiActive();		// at an active GUI the crosshair is its mouse pointer
+	if ( keep && dc_hud( gameLocal.realClientTime, false ) ) {
+		return;
+	}
+#endif
+
 	UpdateHudStats( _hud );
 
 	_hud->SetStateString( "weapicon", weapon.GetEntity()->Icon() );
@@ -2672,6 +2679,11 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 			cursor->Redraw( gameLocal.realClientTime );
 		}
 	}
+#ifdef ID_DREAMCAST_PORT
+	if ( keep ) {
+		dc_hud( gameLocal.realClientTime, true );
+	}
+#endif
 }
 
 /*
