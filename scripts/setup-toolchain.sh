@@ -28,7 +28,9 @@ cd "$KOS_DIR"
 [ -f environ.sh ] || cp doc/environ.sh.sample environ.sh
 sed -i "s|^export KOS_BASE=.*|export KOS_BASE=\"$KOS_DIR\"|" environ.sh
 # shellcheck disable=SC1091
+set +u     # environ.sh tests variables that are not set
 source environ.sh
+set -u
 make -j"$JOBS"
 
 make -C utils/bin2c
