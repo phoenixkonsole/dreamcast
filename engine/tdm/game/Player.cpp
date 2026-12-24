@@ -2919,6 +2919,11 @@ void idPlayer::DrawHUD(idUserInterface *_hud)
 		return;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	const bool keep = dc_hud && !m_overlays.findInteractive();	// menus follow the pointer at once
+	if ( !keep || !dc_hud( gameLocal.realClientTime, false ) ) {
+#endif
+
 	UpdateHudStats( _hud );
 
 	//_hud->SetStateString( "weapicon", weapon.GetEntity()->Icon() );
@@ -2932,6 +2937,13 @@ void idPlayer::DrawHUD(idUserInterface *_hud)
 
 	//_hud->Redraw( gameLocal.realClientTime );
 	m_overlays.drawOverlays();
+
+#ifdef ID_DREAMCAST_PORT
+		if ( keep ) {
+			dc_hud( gameLocal.realClientTime, true );
+		}
+	}
+#endif
 
 	// weapon targeting crosshair
 
