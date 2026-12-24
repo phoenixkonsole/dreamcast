@@ -438,7 +438,14 @@ ULONG IsAlpha(const struct Locale *l, ULONG c) { return IsLower(l, c) || IsUpper
 ULONG IsDigit(const struct Locale *l, ULONG c) { return c >= '0' && c <= '9'; }
 ULONG IsSpace(const struct Locale *l, ULONG c) { return c == 32 || (c >= 9 && c <= 13) || c == 160; }
 LONG StrnCmp(const struct Locale *l, CONST_STRPTR a, CONST_STRPTR b, LONG n, ULONG t) { return t == SC_ASCII ? strncmp(a, b, n < 0 ? 0x7FFFFFFF : n) : Strnicmp(a, b, n < 0 ? 0x7FFFFFFF : n); }
-struct Locale *OpenLocale(CONST_STRPTR n) { return NULL; }
+struct Locale *OpenLocale(CONST_STRPTR n)
+{
+    static struct Locale l;
+    l.loc_LocaleName = l.loc_LanguageName = "english"; l.loc_PrefLanguages[0] = "english";
+    l.loc_DateTimeFormat = "%A %B %e %Y %q:%M%p"; l.loc_DateFormat = l.loc_ShortDateFormat = "%d-%b-%y"; l.loc_TimeFormat = l.loc_ShortTimeFormat = "%H:%M:%S";
+    l.loc_DecimalPoint = "."; l.loc_GroupSeparator = ",";
+    return &l;
+}
 void CloseLocale(struct Locale *l) { }
 int bug(const char *f, ...) { char t[200]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); t[strcspn(t, "\n")] = 0; qrx_log("%s", t); return 0; }
 int kprintf(const char *f, ...) { char t[200]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); t[strcspn(t, "\n")] = 0; qrx_log("%s", t); return 0; }

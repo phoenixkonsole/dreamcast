@@ -27,13 +27,21 @@ void *qrx_mutex_new(void) { mutex_t *m = qrx_malloc(sizeof *m); if (m) mutex_ini
 void qrx_mutex_lock(void *m) { mutex_lock(m); }
 void qrx_mutex_unlock(void *m) { mutex_unlock(m); }
 void qrx_mutex_free(void *m) { qrx_free(m); }
+/* two threads at the serial port at once would lose its "ready" bit, and KallistiOS then switches it off */
+void serial_write(const char *s)
+{
+    static mutex_t m = MUTEX_INITIALIZER;
+    mutex_lock(&m); dbgio_write_str(s); mutex_unlock(&m);
+}
 void qrx_log(const char *fmt, ...)
 {
     char b[256];
     va_list a;
     va_start(a, fmt); vsnprintf(b, sizeof b - 1, fmt, a); va_end(a);
+    char t[272];
     strcat(b, "\n");
-    dbgio_write_str("qrx: "); dbgio_write_str(b);
+    snprintf(t, sizeof t, "qrx: %s", b);
+    serial_write(t);
 }
 
 /* ------------------------------------------------------------------ memory */

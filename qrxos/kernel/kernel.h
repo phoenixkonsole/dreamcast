@@ -54,6 +54,7 @@ int  wm_listed(QWin *w);                  /* has a button in the taskbar */
 void input_init(void);
 void input_poll(void);
 extern int input_have_mouse, input_have_kbd, input_have_pad;
+void serial_write(const char *s);
 extern int input_kbd_region, input_debug;
 /* draw.c */
 int draw_init(void);
