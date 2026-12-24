@@ -55,7 +55,8 @@ mkdir -p "$work/hd/$game" "$work/ld"
 sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
 ln -s "$(realpath "$pk4")" "$work/hd/$game/$archive"
 if [[ -n $overlay ]]; then
-    cp -rL "$overlay"/. "$work/hd/$game/"
+    # the archive is a link to your own data: replace it, never write through it
+    cp -rL --remove-destination "$overlay"/. "$work/hd/$game/"
 fi
 if [[ -n $map ]]; then
     printf 'map %s\n' "$map" > "$work/hd/$game/dc_startup.cfg"
