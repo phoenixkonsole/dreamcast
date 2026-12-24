@@ -1,0 +1,13 @@
+window_width:640
+window_height:480
+memory_cache_size:524288
+disc_cache_size:0
+max_fetchers:4
+max_fetchers_per_host:2
+max_cached_fetch_handles:2
+animate_images:0
+enable_javascript:0
+author_level_css:1
+background_images:1
+font_size:120
+font_min_size:90

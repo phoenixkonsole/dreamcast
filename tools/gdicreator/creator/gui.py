@@ -9,7 +9,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, build, demo, lang
+from . import COPYRIGHT, VERSION, browser, build, demo, lang
 from .lang import tr
 
 
@@ -44,8 +44,12 @@ class App(tk.Tk):
             self.label(ttk.Label(f), text).grid(row=row, sticky="w", pady=3)
             ttk.Entry(f, textvariable=var).grid(row=row, column=1, sticky="ew", padx=6)
             self.label(ttk.Button(f, command=pick), "Choose …").grid(row=row, column=2, sticky="e")
-        self.fetch = self.label(ttk.Button(f, command=self.start_demo), "Download the free Doom 3 demo …")
-        self.fetch.grid(row=4, column=1, columnspan=2, sticky="w", padx=6)
+        extra = ttk.Frame(f)
+        extra.grid(row=4, column=1, columnspan=2, sticky="ew", padx=(6, 0))
+        self.fetch = self.label(ttk.Button(extra, command=self.start_demo), "Download the free Doom 3 demo …")
+        self.fetch.pack(side="left")
+        self.web = self.label(ttk.Button(extra, command=self.start_browser), "Make a browser disc")
+        self.web.pack(side="right")
         box = self.label(ttk.LabelFrame(f, padding=8), "Output")
         box.grid(row=5, columnspan=3, sticky="ew", pady=8)
         for key, text in (("gdi", "GDI: for emulators and optical drive emulators (GDEMU, MODE)"),
@@ -155,9 +159,21 @@ class App(tk.Tk):
     def begin(self, work, *args):
         self.stop.clear()
         self.running = True
-        self.fetch["state"] = "disabled"
+        self.fetch["state"] = self.web["state"] = "disabled"
         self.label(self.button, "Cancel")
         threading.Thread(target=self.guarded, args=(work, *args), daemon=True).start()
+
+    def start_browser(self):
+        formats = [k for k, v in self.formats.items() if v.get()]
+        if not self.target.get() or not formats:
+            messagebox.showinfo("Dreamcast", tr("Please choose an output folder and at least one output."))
+            return
+        self.begin(self.work_browser, self.target.get(), formats)
+
+    def work_browser(self, target, formats):
+        put = self.messages.put
+        made = browser.build(target, formats, progress=lambda p, t: put(("progress", p, t)), cancelled=self.stop.is_set)
+        put(("browser", tr("Done") + ":\n" + "\n".join(made)))
 
     def start_demo(self):
         path = filedialog.askdirectory(title=tr("Folder for the demo (1 GB of free space needed)"))
@@ -242,12 +258,14 @@ class App(tk.Tk):
                 self.log["state"] = "disabled"
             if kind != "line":
                 self.running = False
-                self.fetch["state"] = "normal"
+                self.fetch["state"] = self.web["state"] = "normal"
                 self.label(self.button, "Create image")
-                self.label(self.status, {"done": "Done", "demo": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
+                self.label(self.status, {"done": "Done", "demo": "Done", "browser": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
                 if kind == "done":
                     messagebox.showinfo("Doom 3 Dreamcast",
                                         rest[0] + "\n\n" + tr("Only for you: the image contains game data."))
+                elif kind == "browser":
+                    messagebox.showinfo("Dreamcast", rest[0])
                 elif kind == "demo":
                     self.load(rest[0])
                 elif kind == "error":

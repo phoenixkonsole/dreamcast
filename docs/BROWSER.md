@@ -10,7 +10,9 @@ getestet, YouTube fehlt noch.
 scripts/setup-toolchain.sh
 browser/build.sh                                  # → build/browser/netsurf.elf
 source ~/kallistios/environ.sh
-FLYCAST=scripts/flycast-flatpak.sh PICTURE=bild.png scripts/test-browser.sh file:///cd/res/welcome.html 25
+FLYCAST=scripts/flycast-flatpak.sh PICTURE=bild.png scripts/test-browser.sh "" 25
+browser/creator.sh                                # → tools/gdicreator/resources/browser
+python tools/gdicreator/gdicreator.py --browser ZIEL       # GDI und CDI
 ```
 
 `EXTRA=ordner` legt eigene Seiten auf die Test-Disc, `NET=yes` schaltet den
@@ -75,7 +77,7 @@ RAM und werden erst zum Zeichnen entpackt, das macht NetSurf von sich aus.
 | Gerät | Belegung | In Flycast geprüft |
 |---|---|---|
 | Joypad | Stick: Zeiger, A: klicken, Steuerkreuz: rollen | ja |
-| Joypad | L/R: Seite zurück/vor | nein |
+| Joypad | L/R: Seite zurück/vor, Y beim Start: YouTube prüfen | ja |
 | Maus | Zeiger, linke Taste, Rad | ja |
 | Tastatur | Text und Enter, US-Belegung | ja |
 
@@ -98,6 +100,13 @@ kommen noch dazu.
 
 ## Hinweise
 
+- Zertifikate: 117 Stellen von Mozilla (certifi) in `/cd/res/ca.pem`. curl liest
+  sie für jede Verbindung neu, in Flycast 0,26 s und 250 KB Heap, ohne das Lesen
+  von der Disc. mbedTLS prüft keine Ablaufdaten, weil die Uhr der Konsole oft
+  nicht stimmt.
+- `stat()` meldet für Dateien, die nach `/ram` geschrieben wurden, die Größe des
+  Puffers. Eigene Seiten deshalb mit `fs_ramdisk_attach` einhängen.
+
 - NetSurf braucht mehr als die 64 KB Stack des Hauptthreads und läuft deshalb
   in einem eigenen Thread mit 256 KB.
 - Ausgaben zweier Threads gleichzeitig führten zum Absturz.
@@ -112,6 +121,9 @@ kommen noch dazu.
   confirm you're not a bot“. Von einem privaten Anschluss ist das noch zu prüfen.
 - Die Schnittstelle ist nicht offiziell. YouTube kann sie jederzeit ändern.
 - 144p ist das Ziel, siehe „Video“.
+- Prüfung auf der Konsole: Y beim Start halten (`browser/dc/status_dc.c`). Auf dem
+  PC: `browser/tests/status.sh`, mit `FAKE=yes` für den Fall, dass YouTube die
+  Adressen herausgibt.
 
 ## Nächste Schritte
 
@@ -123,4 +135,4 @@ kommen noch dazu.
 - [x] Joypad, Maus und Tastatur
 - [ ] Eigene Oberfläche, deutsche Tastatur
 - [ ] YouTube-Suche und Wiedergabe
-- [ ] Image Creator
+- [x] Image Creator

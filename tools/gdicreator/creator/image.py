@@ -325,12 +325,16 @@ def _gap_sector() -> bytes:
 
 # --------------------------------------------------------------------- images
 
-def write_gdi(folder: str, files: dict, boot: bytes, ip_bin: bytes, progress=None) -> str:
+GAME_NOTE = b"Doom 3 for Dreamcast. Do not distribute: contains game data.\r\n"
+
+
+def write_gdi(folder: str, files: dict, boot: bytes, ip_bin: bytes, progress=None, label: str = "DOOM3_DC",
+              note: bytes = GAME_NOTE) -> str:
     os.makedirs(folder, exist_ok=True)
-    iso = Iso({"1ST_READ.BIN": boot, **files}, GD_START, ip_bin=ip_bin)
+    iso = Iso({"1ST_READ.BIN": boot, **files}, GD_START, label, ip_bin)
     if GD_START + iso.sectors > GD_END:
         raise ValueError("too much data for a GD-ROM")
-    low = Iso({"README.TXT": b"Doom 3 for Dreamcast. Do not distribute: contains game data.\r\n"}, 0)
+    low = Iso({"README.TXT": note}, 0, label)
     with open(os.path.join(folder, "track01.iso"), "wb") as f:
         low.write(f)
         f.write(bytes(max(0, 300 - low.sectors) * SECTOR))      # a track has at least 4 seconds
@@ -345,20 +349,21 @@ def write_gdi(folder: str, files: dict, boot: bytes, ip_bin: bytes, progress=Non
     return path
 
 
-def cd_iso(files: dict, boot: bytes, ip_bin: bytes) -> Iso:
-    iso = Iso({"1ST_READ.BIN": scramble(boot), **files}, CD_START, ip_bin=ip_bin)
+def cd_iso(files: dict, boot: bytes, ip_bin: bytes, label: str = "DOOM3_DC") -> Iso:
+    iso = Iso({"1ST_READ.BIN": scramble(boot), **files}, CD_START, label, ip_bin)
     if CD_START + iso.sectors > CD_END:
         raise ValueError("too much data for a CD-R")
     return iso
 
 
-def write_cd_tracks(base: str, files: dict, boot: bytes, ip_bin: bytes, progress=None) -> list[str]:
+def write_cd_tracks(base: str, files: dict, boot: bytes, ip_bin: bytes, progress=None,
+                    label: str = "DOOM3_DC") -> list[str]:
     """the two tracks for cdrecord/wodim and similar programs"""
     audio, data = base + "_audio.raw", base + "_data.iso"
     with open(audio, "wb") as f:
         f.write(bytes(AUDIO_SECTORS * 2352))
     with open(data, "wb") as f:
-        cd_iso(files, boot, ip_bin).write(f, progress)
+        cd_iso(files, boot, ip_bin, label).write(f, progress)
     return [audio, data]
 
 
@@ -399,8 +404,8 @@ def _track(session: int, number: int, audio: bool, lba: int, length: int) -> byt
     return d
 
 
-def write_cdi(path: str, files: dict, boot: bytes, ip_bin: bytes, progress=None) -> str:
-    iso = cd_iso(files, boot, ip_bin)
+def write_cdi(path: str, files: dict, boot: bytes, ip_bin: bytes, progress=None, label: str = "DOOM3_DC") -> str:
+    iso = cd_iso(files, boot, ip_bin, label)
     name = os.path.basename(path)
     with open(path, "wb") as f:
         f.write(bytes((150 + AUDIO_SECTORS) * 2352))

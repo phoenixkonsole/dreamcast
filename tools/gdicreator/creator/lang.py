@@ -59,6 +59,8 @@ GERMAN = {
     "the checksum is wrong": "die Prüfsumme stimmt nicht",
     "the connection broke off": "die Verbindung ist abgebrochen",
     "The demo could not be downloaded: {}": "Die Demo ließ sich nicht herunterladen: {}",
+    "Make a browser disc": "Browser-Disc erstellen",
+    "Please choose an output folder and at least one output.": "Bitte Zielordner und mindestens eine Ausgabe wählen.",
     # steps
     "Converting textures": "Texturen umwandeln",
     "Converting sounds": "Klänge umwandeln",
@@ -92,7 +94,11 @@ GERMAN = {
     "Please choose an output folder outside the game data.":
         "Bitte einen Zielordner außerhalb der Spieldaten wählen.",
     "{} textures failed, for example {}": "{} Texturen fehlerhaft, zum Beispiel {}",
+    "This is not an address of a web page: {}": "Das ist keine Adresse einer Webseite: {}",
     # command line
+    "make a disc with the web browser in this folder, no game data needed":
+        "eine Disc mit dem Webbrowser in diesem Ordner erstellen, ohne Spieldaten",
+    "home page of the browser": "Startseite des Browsers",
     "folder with pak000.pk4, demo00.pk4 or tdm_base01.pk4": "Ordner mit pak000.pk4, demo00.pk4 oder tdm_base01.pk4",
     "output folder": "Zielordner",
     "for emulators and optical drive emulators": "für Emulatoren und Laufwerksersatz",

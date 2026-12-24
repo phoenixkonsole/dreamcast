@@ -3,6 +3,7 @@
 
     gdicreator.py                                   window
     gdicreator.py GAMEDATA OUTPUT [--gdi] [--cdi]   command line
+    gdicreator.py --browser FOLDER [--gdi] [--cdi]  disc with the web browser
     gdicreator.py --get-demo FOLDER                 the free demo as game data
 """
 import argparse
@@ -41,11 +42,14 @@ def main():
     p.add_argument("--mission", action="append", default=[], metavar="FILE",
                    help=tr("file with a mission of The Dark Mod, can be repeated"))
     p.add_argument("--get-demo", metavar="FOLDER", help=tr("download the free Doom 3 demo to this folder"))
+    p.add_argument("--browser", metavar="FOLDER",
+                   help=tr("make a disc with the web browser in this folder, no game data needed"))
+    p.add_argument("--homepage", default="", metavar="URL", help=tr("home page of the browser"))
     p.add_argument("--accept-licence", action="store_true", help=tr("accept the licence of the demo without asking"))
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    if not a.get_demo and not (a.gamedata and a.output):
+    if not (a.get_demo or a.browser) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]
@@ -66,6 +70,10 @@ def main():
     try:
         if a.get_demo:
             print(demo.fetch(a.get_demo, accept, progress, lambda s: print(s, file=sys.stderr)))
+            return
+        if a.browser:
+            from creator import browser
+            print(*browser.build(a.browser, formats, a.homepage, progress), sep="\n")
             return
         for path in build.build(a.gamedata, a.output, formats, a.maps, a.keep, progress,
                                 line=lambda s: print(s, file=sys.stderr), missions=a.mission):

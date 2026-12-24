@@ -4,6 +4,11 @@
   others: GPL v3 with additional terms. `1ST_READ.BIN`, `doomscript.wasm`.
   Source code: this repository.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`.
+- **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
+  `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
+  **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
+  (Independent JPEG Group), **libpng**, **zlib**, **Expat** (MIT). Source code:
+  `browser/build.sh` of this repository fetches it and applies the changes.
 - **pvrtex**, TapamN, with parts of **FFmpeg** (LGPL 2.1 or later) and the
   **stb** libraries by Sean Barrett: `pvrtex.wasm`. Source code: KallistiOS,
   `utils/pvrtex`; build with `make -C dc wasm`.
@@ -24,6 +29,11 @@
   andere: GPL v3 mit Zusatzbedingungen. `1ST_READ.BIN`, `doomscript.wasm`.
   Quelltext: dieses Repository.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`.
+- **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
+  `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
+  **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**
+  (Independent JPEG Group), **libpng**, **zlib**, **Expat** (MIT). Quelltext:
+  `browser/build.sh` in diesem Repository lädt ihn und wendet die Änderungen an.
 - **pvrtex**, TapamN, mit Teilen von **FFmpeg** (LGPL 2.1 oder neuer) und den
   **stb**-Bibliotheken von Sean Barrett: `pvrtex.wasm`. Quelltext: KallistiOS,
   `utils/pvrtex`; Bau mit `make -C dc wasm`.

@@ -72,6 +72,22 @@ python tools/gdicreator/gdicreator.py DATA OUTPUT --cdi --maps mars_city1,mc_und
 to the engine, make them again with `make -C dc creator`. The finished programs
 are built by `.github/workflows/gdicreator.yml`.
 
+### Web browser
+
+"Make a browser disc" makes a disc with a web browser (NetSurf, no JavaScript)
+from the output folder and formats above. It needs no game data. The console
+needs a broadband or LAN adapter; the modem is not supported. YouTube videos do
+not play yet: hold Y while the console starts to check whether your connection
+gets their addresses.
+
+```sh
+python tools/gdicreator/gdicreator.py --browser OUTPUT --gdi --homepage example.com
+```
+
+The browser does not check whether certificates have expired. After changes in
+`browser/`: `browser/build.sh && browser/creator.sh`. More in
+[docs/BROWSER.md](../../docs/BROWSER.md).
+
 ### The Dark Mod
 
 Choose the folder with `tdm_base01.pk4` instead. The list then shows the
@@ -162,6 +178,22 @@ python tools/gdicreator/gdicreator.py DATEN ZIEL --cdi --maps mars_city1,mc_unde
 `resources/` enthält das Dreamcast-Programm und die Hilfsprogramme. Nach
 Änderungen an der Engine neu erzeugen: `make -C dc creator`. Die fertigen
 Programme baut `.github/workflows/gdicreator.yml`.
+
+### Webbrowser
+
+„Browser-Disc erstellen“ macht mit Zielordner und Ausgabe von oben eine Disc mit
+einem Webbrowser (NetSurf, ohne JavaScript). Spieldaten braucht sie nicht. Die
+Konsole braucht einen Breitband- oder LAN-Adapter, das Modem geht nicht. YouTube
+spielt noch nicht: Wer beim Start der Konsole Y hält, prüft, ob der eigene
+Anschluss die Adressen der Videos bekommt.
+
+```sh
+python tools/gdicreator/gdicreator.py --browser ZIEL --gdi --homepage example.com
+```
+
+Ob Zertifikate abgelaufen sind, prüft der Browser nicht. Nach Änderungen in
+`browser/`: `browser/build.sh && browser/creator.sh`. Mehr in
+[docs/BROWSER.md](../../docs/BROWSER.md).
 
 ### The Dark Mod
 
