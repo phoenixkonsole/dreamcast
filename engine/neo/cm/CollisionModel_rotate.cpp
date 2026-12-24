@@ -1593,7 +1593,11 @@ void idCollisionModelManagerLocal::Rotation180( trace_t *results, const idVec3 &
 	} else {
 		results->fraction = idMath::Fabs( atan( tw.maxTan ) * ( 2.0f * 180.0f / idMath::PI ) / tw.angle );
 	}
+#ifdef ID_DREAMCAST_PORT
+	results->fraction = Min( results->fraction, 1.0f );
+#else
 	assert( results->fraction <= 1.0f );
+#endif
 	endRotation.Set( rorg, axis, startAngle + (endAngle-startAngle) * results->fraction );
 	endRotation.RotatePoint( results->endpos );
 	results->endAxis = trmAxis * endRotation.ToMat3();

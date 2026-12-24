@@ -62,3 +62,10 @@ def test_cost_model():
     assert cm.mesh("models/base.md5mesh") == int(entitydefs.MESH_FACTOR * 10000)
     cost, meshes = cm.entity({"classname": "nothing_known"})
     assert cost == entitydefs.OTHER_COST and meshes == []
+
+
+def test_missing_brace():
+    """A def without its last brace ends the file, what came before stays."""
+    d = entitydefs.EntityDefs()
+    d.parse('entityDef a { "k" "v" }\nentityDef b { "k" "w"')
+    assert d.resolve("a") == {"k": "v"} and "b" not in d.raw

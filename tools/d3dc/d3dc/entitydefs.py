@@ -24,7 +24,10 @@ class EntityDefs:
             name = ts.next()
             if ts.peek() != "{":
                 continue
-            body = ts.skip_braced()
+            try:
+                body = ts.skip_braced()
+            except EOFError:                          # a brace is missing: the engine drops it too
+                break
             low = kind.lower()
             if low == "entitydef":
                 kv = {}

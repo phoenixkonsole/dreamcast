@@ -299,9 +299,21 @@ define_t *idParser::DefineFromString( const char *string ) {
 	idParser src;
 	define_t *def;
 
+#ifdef ID_DREAMCAST_PORT
+	// the global defines would go into the source as well, and the first one
+	// found there would come back instead of the new one
+	define_t *globals = globaldefines;
+	globaldefines = NULL;
+	const int ok = src.LoadMemory( string, strlen( string ), "*defineString" );
+	globaldefines = globals;
+	if ( !ok ) {
+		return NULL;
+	}
+#else
 	if ( !src.LoadMemory(string, strlen(string), "*defineString") ) {
 		return NULL;
 	}
+#endif
 	// create a define from the source
 	if ( !src.Directive_define() ) {
 		src.FreeSource();
