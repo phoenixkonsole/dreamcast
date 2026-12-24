@@ -214,6 +214,9 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Multiplayer- und Debug-Fenster kosten unter 10 KB; das HUD inhaltlich
   zu kürzen bringt wenig. Der LWO-Loader legt seine Hilfstabellen pro
   Oberfläche an (vorher 241 KB pro Oberfläche bei mc_outside.lwo).
+- [x] Volle Szenen, vor allem das Intro mit dem Fenster zum Mars: 78–84 → 39–44 ms
+  pro Bild (Monitore aus einer Aufzeichnung, grobe Fassung ferner Figuren,
+  Materialien beim Laden), siehe `docs/PERFORMANCE.md`
 - [x] GUIs in der Welt (Konsolen, Monitore, Türen, Aufzüge) ohne
   Fensterbaum, solange sie nicht benutzt werden: nach dem Laden werden die
   Fenster wieder freigegeben, beim Zeichnen, bei Eingaben, benannten

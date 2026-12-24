@@ -434,6 +434,14 @@ void R_DeriveLightData( idRenderLightLocal *light ) {
 
 	R_FreeLightDefFrustum( light );
 
+#ifdef ID_DREAMCAST_PORT
+	// Only R_CreateLightRefs needs them here, and it knows the corners of a
+	// box. Moving and flickering lights come here in every frame.
+	if ( light->parms.pointLight ) {
+		return;
+	}
+#endif
+
 	light->frustumTris = R_PolytopeSurface( 6, light->frustum, light->frustumWindings );
 
 	// a projected light will have one shadowFrustum, a point light will have
@@ -454,6 +462,15 @@ void R_CreateLightRefs( idRenderLightLocal *light ) {
 
 	tri = light->frustumTris;
 
+#ifdef ID_DREAMCAST_PORT
+	idVec3	box[8];
+	if ( !tri ) {
+		for ( i = 0; i < 8; i++ ) {
+			const idVec3 &r = light->parms.lightRadius;
+			box[i] = light->parms.origin + idVec3( i & 1 ? r[0] : -r[0], i & 2 ? r[1] : -r[1], i & 4 ? r[2] : -r[2] ) * light->parms.axis;
+		}
+	} else {
+#endif
 	// because a light frustum is made of only six intersecting planes,
 	// we should never be able to get a stupid number of points...
 	if ( tri->numVerts > MAX_LIGHT_VERTS ) {
@@ -468,6 +485,9 @@ void R_CreateLightRefs( idRenderLightLocal *light ) {
 		common->Printf( "big lightRef: %f,%f\n", tri->bounds[1][0] - tri->bounds[0][0]
 			,tri->bounds[1][1] - tri->bounds[0][1] );
 	}
+#ifdef ID_DREAMCAST_PORT
+	}
+#endif
 
 	// determine the areaNum for the light origin, which may let us
 	// cull the light if it is behind a closed door
@@ -502,7 +522,11 @@ void R_CreateLightRefs( idRenderLightLocal *light ) {
 		light->world->FlowLightThroughPortals( light );
 	} else {
 		// push these points down the BSP tree into areas
+#ifdef ID_DREAMCAST_PORT
+		light->world->PushVolumeIntoTree( NULL, light, tri ? tri->numVerts : 8, tri ? points : box );
+#else
 		light->world->PushVolumeIntoTree( NULL, light, tri->numVerts, points );
+#endif
 	}
 #ifdef ID_DREAMCAST_PORT
 	R_FreeLightDefFrustum( light );		// 2 KB each, only for interactions and shadows

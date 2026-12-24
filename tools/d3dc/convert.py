@@ -355,7 +355,7 @@ def _skin_job(args):
     out = []
     for n in names:
         m = md5mesh.parse_md5mesh(vfs.read(n))
-        out.append((world.path_hash(n), world.skin_blob(viewmodels.smooth_skin(m, n), index)))
+        out.append((world.path_hash(n), world.skin_blob(viewmodels.smooth_skin(m, n), index, not viewmodels.is_view(n))))
     return out
 
 
