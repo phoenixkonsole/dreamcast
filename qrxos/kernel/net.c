@@ -77,6 +77,7 @@ static void *dial_thread(void *a)
     ppp_set_login(net_cfg.user, net_cfg.pass);
     if (ppp_connect() < 0) { ppp_shutdown(); modem_shutdown(); state(NET_FAILED, "The login failed (PPP)"); busy = 0; return NULL; }
     ppp_on = 1;
+    net_init(0);        /* without a network card the first call gave up before UDP and TCP; does nothing the second time */
     up("Modem");
     busy = 0;
     return NULL;
@@ -118,7 +119,7 @@ int net_http_get(const char *url, FILE *out, char *err, int errn)
     if (net_state != NET_UP) { snprintf(err, errn, "not connected (dial first)"); return -1; }
     if (getaddrinfo(host, port, &hints, &ai) || !ai) { snprintf(err, errn, "%s: unknown host", host); return -1; }
     s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s < 0 || connect(s, ai->ai_addr, ai->ai_addrlen) < 0) { snprintf(err, errn, "%s does not answer", host); freeaddrinfo(ai); if (s >= 0) close(s); return -1; }
+    if (s < 0 || connect(s, ai->ai_addr, ai->ai_addrlen) < 0) { snprintf(err, errn, "%s does not answer (%s)", host, strerror(errno)); freeaddrinfo(ai); if (s >= 0) close(s); return -1; }
     freeaddrinfo(ai);
     n = snprintf(line, sizeof line, "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: QRXOSOne\r\nConnection: close\r\n\r\n", path ? path : "/", host);
     send(s, line, n, 0);
