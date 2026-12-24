@@ -125,6 +125,73 @@ def test_light_falls_off_and_casts_shadows():
     assert abs(shadow[0, 0] - dark) < 1e-5 and abs(shadow[1, 0] - free[1, 0]) < 1e-5
 
 
+def test_lamps_get_layers():
+    class Lib:
+        def get(self, name):
+            return None, None
+
+        def ambient(self, name):
+            return False
+    v, t = grid(8)
+    lights = []
+    for i in range(5):
+        e = {"name": f"lamp{i}", "origin": f"{20 * i} 50 60", "light_radius": "200 200 200", "_color": "1 .5 .25"}
+        lights.append(world.Light(e, Lib()))
+        lights[-1].lamp = i > 0
+    lights[2].start = np.zeros(3, np.float32)
+    lamps = world.Lamps(lights)
+    baked = world.bake_linear(v[:, :3], v[:, 5:8], lights, None)
+    data, st = world.blob([(3, v, t, baked)], lamps)
+    assert st["chunks"] == 1 and st["layers"] == 4
+    *_, nv, sb, ofs, bits = struct.unpack_from("<3f3h3HII", data, 32)
+    assert bits & 0x7FF == len(t) and bits >> 11 & 1 and sb % 4 == 0
+    pairs = [(bits >> 12 & 1023, bits >> 22, [data[ofs + 16 * k + 6:ofs + 16 * k + 8] for k in range(nv)])]
+    pos = ofs + 16 * nv + sb
+    a, b = struct.unpack_from("<HH", data, pos)
+    assert not a & 0x8000                                    # the last pair
+    pairs.append((a, b, [data[pos + 4 + 2 * k:pos + 6 + 2 * k] for k in range(nv)]))
+    assert sorted(x for p in pairs for x in p[:2]) == [1, 2, 3, 4]
+    table = [struct.unpack_from("<I6f4x", lamps.table(), 32 * i) for i in range(4)]
+    assert table[0][0] == world.path_hash("lamp1") and table[1][4:] == (0, 0, 0)
+    # what the engine does with all lamps on gives the light of bake()
+    order = np.unique(t)
+    want = world.bake(v[:, :3], v[:, 5:8], lights, None)[order]
+    for k in range(nv):
+        c = struct.unpack_from("<I", data, ofs + 16 * k + 12)[0]
+        rgb = np.array([c >> 16 & 255, c >> 8 & 255, c & 255]) / 255
+        total = rgb ** world.GAMMA
+        for a, b, s in pairs:
+            for n, x in ((a, s[k][0]), (b, s[k][1])):
+                total = total + (x / 255) ** 2 * np.array(table[n - 1][1:4]) * (1, .5, .25)
+        assert np.abs(np.clip(total, 0, 1) ** (1 / world.GAMMA) - want[k]).max() < 0.02
+
+
+def test_switched_lights_become_lamps():
+    class Lib:
+        scripted = {"by_script"}
+
+        class entities:
+            @staticmethod
+            def resolve(name):
+                return {}
+
+        def get(self, name):
+            return None, None
+
+        def ambient(self, name):
+            return False
+
+        def flickers(self, name):
+            return name == "flicker"
+    base = {"classname": "light", "origin": "0 0 0"}
+    ents = [base | {"name": "plain"}, base | {"name": "off", "start_off": "1"},
+            base | {"name": "by_trigger", "start_off": "1"}, base | {"name": "by_script"},
+            base | {"name": "f", "texture": "flicker"}, {"classname": "trigger_once", "name": "t", "target0": "by_trigger"}]
+    got = {x.name: x for x in world.map_lights(ents, Lib())}
+    assert {n: x.lamp for n, x in got.items()} == {"plain": False, "by_trigger": True, "by_script": True, "f": True}
+    assert got["by_trigger"].start.max() == 0 and got["f"].start is None
+
+
 def test_image_hash_ignores_the_spelling_of_programs():
     # the engine writes "makealpha( guis/a.tga )", the converter "makealpha(guis/a)"
     assert world.image_hash("makealpha( Guis/A.tga )") == world.image_hash("makealpha(guis/a)")

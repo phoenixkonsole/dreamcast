@@ -64,10 +64,20 @@ struct Chunk {
 	float			origin[3];
 	short			extent[3];
 	unsigned short	material, numVerts, stripBytes;
-	unsigned		data, numTris;
+	unsigned		data;
+	unsigned		numTris : 11, more : 1, lamp0 : 10, lamp1 : 10;	// lamp: number + 1
 };
 
-struct Vertex { short xyz[3], pad, st[2]; unsigned color; };
+// a light of the map that flickers or is switched
+struct Lamp {
+	unsigned		hash;			// name of the entity
+	float			tint[3];
+	float			color[3];		// now, or when it was last here
+	short			def;			// index in idRenderWorldLocal::lightDefs
+	unsigned short	frame;			// of color
+};
+
+struct Vertex { short xyz[3]; byte layer[2]; short st[2]; unsigned color; };
 
 struct SkinChunk {
 	unsigned short	material, numVerts, stripBytes, numTris;
@@ -80,7 +90,7 @@ struct SkinVertex { short st[2]; signed char normal[3]; byte numWeights; unsigne
 struct SkinWeight { short xyz[3]; unsigned short bias, joint, pad; };
 
 static_assert( sizeof( Chunk ) == 32 && sizeof( Vertex ) == 16 && sizeof( SkinChunk ) == 32 &&
-	sizeof( SkinVertex ) == 12 && sizeof( SkinWeight ) == 12 && sizeof( Material ) == 16, "layout of world.py" );
+	sizeof( SkinVertex ) == 12 && sizeof( SkinWeight ) == 12 && sizeof( Material ) == 16 && sizeof( Lamp ) == 32, "layout of world.py" );
 
 // --------------------------------------------------------------- resources
 
@@ -109,6 +119,9 @@ int			numImages;
 Resource	blobs[MAX_BLOBS], textures[MAX_TEXTURES];
 idList<short> materialOfDecl;	// index of the decl to index in materials, -2: not looked up
 idStr		mapName;
+Lamp *		lamps;
+int			numLamps, lampTime;
+idStr		lampsOf;			// the map of lamps, without the segment
 int			frame, firstFrame;
 int			loadBudget;
 bool		missing;			// something did not get loaded in this frame
@@ -395,7 +408,7 @@ bool	shadowsOn;			// in this frame
 bool	receivesShadow;		// what is drawn now
 
 #ifdef DC_FRAMESTATS
-int		statStrip, statSeen, statBytes, statShadowUs, statLitUs;	// what the TA keeps of it: 24 bytes per corner, 12 per piece of up to 6 triangles
+int		statStrip, statSeen, statBytes, statShadowUs, statLitUs, statLampUs, statLampVerts;	// what the TA keeps of it: 24 bytes per corner, 12 per piece of up to 6 triangles
 #endif
 
 ID_INLINE void Emit( const Out &o, bool last ) {
@@ -610,6 +623,93 @@ void Defer( int list, int kind, const byte *blob, const void *item, const idRend
 
 // ------------------------------------------------------------------- lights
 
+extern viewDef_t picView;
+
+// what the material of the light makes of its colour now, 1 = full
+const idVec3 &LightColor( idRenderLightLocal *l ) {
+	if ( l->dcColorFrame == frame ) {
+		return l->dcColor;
+	}
+	l->dcColorFrame = frame;
+	const float *parms = l->parms.shaderParms;
+	l->dcColor.Set( parms[0], parms[1], parms[2] );
+	const idMaterial *m = l->lightShader;
+	if ( !m || l->dcColor.Compare( vec3_origin ) || m->GetNumRegisters() > 256 || m->GetNumStages() < 1 ) {
+		return l->dcColor;
+	}
+	static float evaluated[256];
+	const float *regs = m->ConstantRegisters();
+	const bool constant = regs != NULL;
+	if ( !constant ) {
+		m->EvaluateRegisters( evaluated, parms, &picView, l->parms.referenceSound );
+		regs = evaluated;
+	}
+	for ( int i = 0; i < m->GetNumStages(); i++ ) {
+		const shaderStage_t &s = *m->GetStage( i );
+		if ( regs[s.conditionRegister] == 0.0f ) {
+			continue;
+		}
+		const idVec3 c( regs[s.color.registers[0]], regs[s.color.registers[1]], regs[s.color.registers[2]] );
+		if ( !constant || c.Compare( vec3_origin ) ) {
+			l->dcColor.Set( Max( c.x, 0.0f ), Max( c.y, 0.0f ), Max( c.z, 0.0f ) );
+		}
+		return l->dcColor;
+	}
+	l->dcColor.Zero();
+	return l->dcColor;
+}
+
+void LoadLamps( const idStr &map ) {
+	Mem_Free( lamps );
+	lamps = NULL;
+	numLamps = 0;
+	lampTime = 0;
+	lampsOf = map;
+	const Entry *e = Find( mapFile.entries, mapFile.num, HashName( "_lights" ) );
+	if ( !e || !e->size ) {
+		return;
+	}
+	lamps = (Lamp *)Mem_Alloc( e->size );
+	if ( mapFile.file->Seek( e->offset, FS_SEEK_SET ) == 0 && mapFile.file->Read( lamps, e->size ) == (int)e->size ) {
+		numLamps = e->size / sizeof( Lamp );
+	}
+	for ( int i = 0; i < numLamps; i++ ) {
+		lamps[i].def = -1;
+		lamps[i].frame = (unsigned short)( frame - 1 );
+	}
+}
+
+// Light of a lamp on a vertex with the full strength. The entity may be in a
+// segment that is not loaded: then the lamp stays as it was.
+idVec3 LampLight( int n ) {
+	if ( n < 0 || n >= numLamps ) {
+		return vec3_origin;
+	}
+	Lamp &l = lamps[n];
+	if ( l.frame != (unsigned short)frame ) {
+		l.frame = (unsigned short)frame;
+		const idList<idRenderLightLocal *> &defs = static_cast<idRenderWorldLocal *>( gameRenderWorld )->lightDefs;
+		if ( l.def < 0 || l.def >= defs.Num() || !defs[l.def] || defs[l.def]->parms.dcName != l.hash ) {
+			l.def = -1;
+			if ( frame <= firstFrame || !( ( frame + n ) & 15 ) ) {
+				for ( int i = 0; i < defs.Num(); i++ ) {
+					if ( defs[i] && defs[i]->parms.dcName == l.hash ) {
+						l.def = i;
+						break;
+					}
+				}
+			}
+		}
+		if ( l.def >= 0 ) {
+			const idVec3 &c = LightColor( defs[l.def] );
+			l.color[0] = c.x;
+			l.color[1] = c.y;
+			l.color[2] = c.z;
+		}
+	}
+	return idVec3( l.tint[0] * l.color[0], l.tint[1] * l.color[1], l.tint[2] * l.color[2] );
+}
+
 struct EntityLights {
 	int		num;
 	idVec3	dir[MAX_LIGHTS];		// in the space of the entity
@@ -683,7 +783,7 @@ void SetupLights( const idRenderEntityLocal *e ) {
 				}
 				fall = 0.6f;
 			}
-			idVec3 color( p.shaderParms[0], p.shaderParms[1], p.shaderParms[2] );
+			idVec3 color = LightColor( l );
 			color *= fall * 2.0f * 255.0f;
 			const float strength = color.x + color.y + color.z;
 			if ( strength < 6.0f ) {
@@ -726,6 +826,64 @@ unsigned Shade( const idVec3 &n ) {
 
 // --------------------------------------------------------------- primitives
 
+float	linearTable[256];			// the light of a colour of world.py, 0..1023
+byte	lampGamma[1024];			// and back
+
+// Adds the lamps to the colours in work[].
+void AddLamps( const byte *blob, const Chunk &c, int n ) {
+	struct { const byte *strength; int stride; idVec3 a, b; } pairs[4];
+	int num = 0;
+	const Vertex *v = (const Vertex *)( blob + c.data );
+	const byte *more = blob + c.data + c.numVerts * sizeof( Vertex ) + c.stripBytes;
+	int lamp[2] = { c.lamp0, c.lamp1 };
+	bool next = c.more;
+	const byte *strength = v->layer;
+	int stride = sizeof( Vertex );
+	while ( num < 4 ) {
+		const float scale = 1023.0f / ( 255.0f * 255.0f );
+		pairs[num].a = LampLight( lamp[0] - 1 ) * scale;
+		pairs[num].b = LampLight( lamp[1] - 1 ) * scale;
+		if ( !pairs[num].a.Compare( vec3_origin ) || !pairs[num].b.Compare( vec3_origin ) ) {
+			pairs[num].strength = strength;
+			pairs[num++].stride = stride;
+		}
+		if ( !next ) {
+			break;
+		}
+		const unsigned short *head = (const unsigned short *)more;
+		lamp[0] = head[0] & 0x7fff;
+		lamp[1] = head[1];
+		next = ( head[0] & 0x8000 ) != 0;
+		strength = more + 4;
+		stride = 2;
+		more += ( 4 + c.numVerts * 2 + 3 ) & ~3;
+	}
+	if ( !num ) {
+		return;				// all are dark
+	}
+	for ( int i = 0; i < n; i++ ) {
+		float r = 0.5f, g = 0.5f, b = 0.5f;
+		bool lit = false;
+		for ( int k = 0; k < num; k++ ) {
+			const byte *s = pairs[k].strength + i * pairs[k].stride;
+			if ( s[0] | s[1] ) {
+				const float x = (float)( s[0] * s[0] ), y = (float)( s[1] * s[1] );
+				r += pairs[k].a.x * x + pairs[k].b.x * y;
+				g += pairs[k].a.y * x + pairs[k].b.y * y;
+				b += pairs[k].a.z * x + pairs[k].b.z * y;
+				lit = true;
+			}
+		}
+		if ( lit ) {
+			const unsigned color = work[i].color;
+			r += linearTable[( color >> 16 ) & 255];
+			g += linearTable[( color >> 8 ) & 255];
+			b += linearTable[color & 255];
+			work[i].color = 0xff000000u | lampGamma[Min( (int)r, 1023 )] << 16 | lampGamma[Min( (int)g, 1023 )] << 8 | lampGamma[Min( (int)b, 1023 )];
+		}
+	}
+}
+
 void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 	const Vertex *v = (const Vertex *)( blob + c.data );
 	const int n = Min( (int)c.numVerts, MAX_CHUNK_VERTS );
@@ -740,8 +898,22 @@ void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 		o.u = v->st[0] * ( 1.0f / 1024.0f );
 		o.v = v->st[1] * ( 1.0f / 1024.0f );
 		o.color = bright ? brightColor : 0xff000000u | v->color;
-		if ( highlight && !bright ) {
-			o.color = Highlight( o.color );
+	}
+	if ( !bright ) {
+		if ( c.lamp0 ) {
+#ifdef DC_FRAMESTATS
+			const uint64_t begin = timer_us_gettime64();
+			AddLamps( blob, c, n );
+			statLampUs += (int)( timer_us_gettime64() - begin );
+			statLampVerts += n;
+#else
+			AddLamps( blob, c, n );
+#endif
+		}
+		if ( highlight ) {
+			for ( int i = 0; i < n; i++ ) {
+				work[i].color = Highlight( work[i].color );
+			}
 		}
 	}
 	EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, clip );
@@ -2517,6 +2689,10 @@ bool LoadMaterials( void ) {
 	}
 	for ( int i = 0; i < 256; i++ ) {
 		gammaTable[i] = (byte)( idMath::Pow( i / 255.0f, 1.0f / 1.25f ) * 255.0f + 0.5f );
+		linearTable[i] = idMath::Pow( i / 255.0f, 1.25f ) * 1023.0f;
+	}
+	for ( int i = 0; i < 1024; i++ ) {
+		lampGamma[i] = (byte)( idMath::Pow( i / 1023.0f, 1.0f / 1.25f ) * 255.0f + 0.5f );
 	}
 	textureFile = fileSystem->OpenFileRead( "dcworld/textures.dcp" );
 	f = fileSystem->OpenFileRead( "dcworld/images.dct" );
@@ -2583,6 +2759,9 @@ bool DC_WorldActive() {
 		if ( !LoadMaterials() || !OpenContainer( mapFile, name ) ) {
 			common->Printf( "[DC] no converted geometry for %s\n", mapName.c_str() );
 		}
+		if ( lampsOf != name ) {
+			LoadLamps( name );
+		}
 		firstFrame = frame + 1;
 	}
 	return mapFile.num > 0;
@@ -2646,6 +2825,10 @@ void DrawScene( const renderView_t *rv ) {
 	SetupView( *rv );
 	picView.renderView = *rv;
 	picView.floatTime = rv->time * 0.001f;
+	if ( rv->time < lampTime ) {
+		LoadLamps( idStr( lampsOf ) );		// another game: as at the start of the map
+	}
+	lampTime = rv->time;
 
 	const int numAreas = Min( world->numPortalAreas, MAX_AREAS );
 	memset( areaVisible, 0, sizeof( areaVisible ) );
@@ -2773,6 +2956,8 @@ void DC_WorldFrame( void (*overlay)() ) {
 		if ( ++frames == 60 ) {
 			common->Printf( "[STATS] %d us per frame, drawing %d, most %d, %d shadow (%d us), %d lit triangles (%d us), %d vertex bytes, shadows %d, light %d\n",
 				(int)( now - begin ) / 60, draw / 60, slowest, shadows / 60, statShadowUs / 60, lits / 60, statLitUs / 60, most, r_shadows.GetInteger(), r_dcWorldLight.GetInteger() );
+			common->Printf( "[STATS] lamps: %d vertices, %d us\n", statLampVerts / 60, statLampUs / 60 );
+			statLampVerts = statLampUs = 0;
 			common->Printf( "[STATS] lit: at most %d, %d pictures over the limit\n", statLitMost, statLitFull );
 			statLitMost = statLitFull = 0;
 			common->Printf( "[STATS] HUD %d us, %d times new, %d bytes, %d batches\n", statHudUs / 60, statHudNew, statHudBytes, statHudBatches / Max( statHudNew, 1 ) );

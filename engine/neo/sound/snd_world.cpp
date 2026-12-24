@@ -2142,13 +2142,18 @@ idSoundWorldLocal::FindAmplitude
 */
 float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int localTime, const idVec3 *listenerPosition,
 									   const s_channelType channel, bool shakesOnly ) {
-	int		i, j;
+	int		i;
 	soundShaderParms_t *parms;
 	float	volume;
+#ifdef ID_DREAMCAST_PORT
+	float	dcLevel = 0.0f;
+#else
+	int		j;
 	int		activeChannelCount;
 	static const int AMPLITUDE_SAMPLES = MIXBUFFER_SAMPLES/8;
 	float	sourceBuffer[AMPLITUDE_SAMPLES];
 	float	sumBuffer[AMPLITUDE_SAMPLES];
+#endif
 	// work out the distance from the listener to the emitter
 	float	dlen;
 
@@ -2165,7 +2170,9 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 		dlen = 1;
 	}
 
+#ifndef ID_DREAMCAST_PORT
 	activeChannelCount = 0;
+#endif
 
 	for ( i = 0; i < SOUND_MAX_CHANNELS ; i++ ) {
 		idSoundChannel	*chan = &sound->channels[ i ];
@@ -2224,6 +2231,30 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 			continue;
 		}
 
+#ifdef ID_DREAMCAST_PORT
+		// half of the distance between the highest and the lowest sample comes
+		// from the converter: no buffers to fill and to search
+		{
+			float level = 32767.0f;
+			if ( listenerPosition || !( chan->parms.soundShaderFlags & SSF_NO_FLICKER ) ) {
+				idSoundSample *sample = looping ? chan->soundShader->entries[0] : chan->leadinSample;
+				if ( sample == NULL ) {
+					continue;
+				}
+				int offset = localTime - localTriggerTimes;
+				const int size = sample->LengthIn44kHzSamples();
+				level = 0.0f;
+				if ( looping && size ) {
+					offset %= size;
+				}
+				if ( offset >= 0 && offset < size ) {
+					level = DC_Loudness( sample, offset ) * 128.0f;
+				}
+			}
+			dcLevel += volume * level;
+			continue;
+		}
+#else
 		//
 		// fetch the sound from the cache
 		// this doesn't handle stereo samples correctly...
@@ -2241,19 +2272,6 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 
 			int offset = (localTime - localTriggerTimes);	// offset in samples
 			int size = sample->LengthIn44kHzSamples();
-#ifdef ID_DREAMCAST_PORT
-			// half of the distance between the highest and the lowest sample
-			float level = 0.0f;
-			if ( looping && size ) {
-				offset %= size;
-			}
-			if ( offset >= 0 && offset < size ) {
-				level = DC_Loudness( sample, offset ) * 128.0f;
-			}
-			for ( j = 0 ; j < (AMPLITUDE_SAMPLES); j++ ) {
-				sourceBuffer[j] = j & 1 ? level : -level;
-			}
-#else
 			short *amplitudeData = (short *)( sample->amplitudeData );
 			if ( amplitudeData ) {
 				// when the amplitudeData is present use that fill a dummy sourceBuffer
@@ -2268,7 +2286,6 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 				// get actual sample data
 				chan->GatherChannelSamples( offset, AMPLITUDE_SAMPLES, sourceBuffer );
 			}
-#endif
 		}
 		activeChannelCount++;
 		if ( activeChannelCount == 1 ) {
@@ -2282,8 +2299,12 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 				sumBuffer[ j ] += volume * sourceBuffer[ j ];
 			}
 		}
+#endif
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	return atan( dcLevel * 2.0f / 32767.0f ) / DEG2RAD( 45 );
+#else
 	if ( activeChannelCount == 0 ) {
 		return 0.0;
 	}
@@ -2306,6 +2327,7 @@ float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int lo
 	sout = atan( (high - low) / 32767.0f) / DEG2RAD(45);
 
 	return sout;
+#endif
 }
 
 /*

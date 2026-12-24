@@ -17,9 +17,22 @@ and reads it from there, so it takes no main memory.
         uint16 material      index in materials.dct
         uint16 numVerts, uint16 stripBytes
         uint32 data          offset in the blob: vertices, then strips
-        uint32 numTris
-    vertex: int16 xyz in 1/8 units, int16 0, int16 st in 1/1024, uint32 0x00RRGGBB
-    strips: uint8 number of vertices, then their indices
+        uint32 numTris       bits 0-10, bit 11: more layers follow the strips,
+                             bits 12-21 and 22-31: layers in the vertices,
+                             number of the lamp in "_lights" + 1, 0: none
+    vertex: int16 xyz in 1/8 units, uint8 strength[2], int16 st in 1/1024,
+        uint32 0x00RRGGBB
+    strips: uint8 number of vertices, then their indices, filled up to 4 bytes
+    more layers: per pair uint16 lamp[2] as above, then uint8 strength[2] per
+        vertex, filled up to 4 bytes; bit 15 of lamp[0]: another pair follows
+
+    The colour of a vertex holds the lights that never change. Lamps that
+    flicker or are switched have a layer of their own: the engine adds
+    (strength / 255)^2 * tint * colour of the lamp before the gamma curve.
+    "_lights": per lamp 32 bytes
+        uint32 hash of the name of its entity
+        float  tint[3], float start[3]      colour at the start of the map
+        4 bytes 0
 
 materials.dct and textures.dcp hold the materials of all maps, see
 write_materials().
@@ -44,6 +57,8 @@ PART = 96 * 1024                # bytes of merged decoration in one piece
 MAX_EDGE = 128.0        # longer edges are split for the light
 AMBIENT = 0.05
 LIGHT_SCALE = 2.0       # r_lightScale
+MAX_LAMPS = 1023        # flickering and switched ones per map
+MAX_LAYERS = 6          # lamps per chunk, two take no space
 GAMMA = 1.25            # brighter midtones, TV sets show dark scenes darker than monitors
 
 OPAQUE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS = range(7)
@@ -206,6 +221,18 @@ class LightImages:
                 self.defs.setdefault(m[1].lower(), m[2])
         self.cache = {}
         self.entities = entitydefs.load(vfs)
+        self.scripted = set()       # $names in scripts
+        for e in vfs.files("", ".script"):
+            self.scripted.update(re.findall(r"\$(\w+)", vfs.read(e.name).decode("latin-1").lower()))
+
+    def flickers(self, name: str | None) -> bool:
+        """changes the material its colour on its own?"""
+        for m in re.finditer(r"(?im)^\s*(?:rgba?|red|green|blue|color|if)\b([^\n]*)",
+                             self.defs.get((name or "").lower(), "")):
+            # a hum of 10 % is not worth a layer: ((.1 * sintable[...]) + .9)
+            if re.search(r"(?i)\btime\b|\bsound\b|parm[4-9]", m[1]) and not re.search(r"\+\s*0?\.9\d*\s*\)", m[1]):
+                return True
+        return False
 
     def ambient(self, name: str | None) -> bool:
         return "ambientlight" in self.defs.get((name or "").lower(), "").lower().split()
@@ -245,7 +272,11 @@ def _sample(img, s, t):
 
 
 class Light:
+    lamp = False            # flickers or is switched
+    start = None            # colour at the start of the map, if not self.color
+
     def __init__(self, ent, lib: LightImages):
+        self.name = ent.get("name", "")
         self.origin = _vec(ent.get("light_origin") or ent.get("origin"))
         self.color = _vec(ent.get("_color"), (1.0, 1.0, 1.0))
         rot = dict(ent)
@@ -293,17 +324,33 @@ class Light:
 
 def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
     out = []
+    # whoever is named by another entity can be switched by it
+    named = {v.lower() for e in entities for k, v in e.items() if k not in ("name", "bind", "model", "classname")}
+    lamps = 0
     for e in entities:
         if (name := e.get("classname", "")) != "light":
             base = lib.entities.resolve(name)       # torches, lamps
             if base.get("spawnclass") != "idLight":
                 continue
             e = base | e
-        if any(e.get(k, "0") == "1" for k in ("start_off", "nodiffuse", "extinguished")):
+        if e.get("nodiffuse", "0") == "1":
+            continue
+        off = any(e.get(k, "0") == "1" for k in ("start_off", "extinguished"))
+        own = e.get("name", "").lower()
+        switched = own and (own in named or own in lib.scripted or "extinguished" in e or e.get("break", "0") == "1"
+                            or e.get("health", "0") not in ("", "0"))
+        if off and not switched:
             continue
         light = Light(e, lib)
-        if light.color.max() > 0:
-            out.append(light)
+        if light.color.max() <= 0:
+            continue
+        light.lamp = bool(own and (switched or lib.flickers(e.get("texture")))) and lamps < MAX_LAMPS
+        if off:
+            if not light.lamp:
+                continue
+            light.start = np.zeros(3, np.float32)
+        lamps += light.lamp
+        out.append(light)
     return out
 
 
@@ -359,31 +406,97 @@ def _blocked(start, source, tris):
     return hit
 
 
-def bake(pts, normals, lights: list[Light], casters) -> np.ndarray:
-    """light on the points, 0..1"""
-    total = np.full((len(pts), 3), AMBIENT, np.float32)
-    for light in lights:
-        idx = np.nonzero((np.abs(pts - light.origin) <= light.reach).all(1))[0]
-        if not len(idx):
-            continue
+def _shine(light: Light, pts, normals, casters):
+    """indices of the points the light reaches, and its light there"""
+    idx = np.nonzero((np.abs(pts - light.origin) <= light.reach).all(1))[0]
+    if len(idx):
         d = light.source - pts[idx]
         ndl = (d * normals[idx]).sum(1) / np.maximum(np.linalg.norm(d, axis=1), 1e-3)
         if light.ambient:
             ndl[:] = 1.0
         idx, ndl = idx[ndl > 0], ndl[ndl > 0]
-        if not len(idx):
-            continue
-        c = light.intensity(pts[idx]) * ndl[:, None] * LIGHT_SCALE
-        on = c.max(1) > 0.004
-        idx, c = idx[on], c[on]
-        if light.shadows and not light.ambient and len(idx) and casters is not None:
-            a, e1, e2, lo, hi = casters
-            near = ((lo <= light.origin + light.reach) & (hi >= light.origin - light.reach)).all(1)
-            if near.any():
-                s = pts[idx] + normals[idx] * 1.0
-                c[_blocked(s, light.source, (a[near], e1[near], e2[near]))] = 0
-        total[idx] += c
+    if not len(idx):
+        return idx, np.zeros((0, 3), np.float32)
+    c = light.intensity(pts[idx]) * ndl[:, None] * LIGHT_SCALE
+    on = c.max(1) > 0.004
+    idx, c = idx[on], c[on]
+    if light.shadows and not light.ambient and len(idx) and casters is not None:
+        a, e1, e2, lo, hi = casters
+        near = ((lo <= light.origin + light.reach) & (hi >= light.origin - light.reach)).all(1)
+        if near.any():
+            s = pts[idx] + normals[idx] * 1.0
+            c[_blocked(s, light.source, (a[near], e1[near], e2[near]))] = 0
+    return idx, c
+
+
+def to_colour(total: np.ndarray) -> np.ndarray:
     return np.clip(total, 0, 1) ** (1 / GAMMA)
+
+
+def bake_linear(pts, normals, lights: list[Light], casters) -> tuple[np.ndarray, dict[int, np.ndarray]]:
+    """sum of the lights that never change, and the light of every lamp by its number"""
+    total = np.full((len(pts), 3), AMBIENT, np.float32)
+    lamps = {}
+    number = -1
+    for light in lights:
+        number += light.lamp
+        idx, c = _shine(light, pts, normals, casters)
+        if light.lamp:
+            if len(idx) and c.max() > 0.01:
+                lamps[number] = full = np.zeros((len(pts), 3), np.float32)
+                full[idx] = c
+        else:
+            total[idx] += c
+    return total, lamps
+
+
+def bake(pts, normals, lights: list[Light], casters) -> np.ndarray:
+    """light on the points, 0..1"""
+    total, lamps = bake_linear(pts, normals, lights, casters)
+    return to_colour(total + sum(lamps.values()))
+
+
+class Lamps:
+    """the table "_lights" and the layers of the chunks"""
+    def __init__(self, lights: list[Light]):
+        self.lights = [x for x in lights if x.lamp]
+        self.tint = [self._tint(x) for x in self.lights]
+
+    @staticmethod
+    def _tint(light: Light) -> np.ndarray:
+        """what the brightest point gets with a white lamp, in the mean colour of its image"""
+        img = [x for x in (light.proj, light.fall) if x is not None]
+        colour = np.ones(3, np.float32)
+        for x in img:
+            mean = x.reshape(-1, 3).mean(0)
+            colour = colour * mean / max(float(mean.max()), 1e-6)
+        return colour / max(float(colour.max()), 1e-6) * LIGHT_SCALE
+
+    def table(self) -> bytes:
+        return b"".join(struct.pack("<I6f4x", path_hash(x.name), *t, *(x.color if x.start is None else x.start))
+                        for x, t in zip(self.lights, self.tint))
+
+    def layers(self, total: np.ndarray, lamps: dict[int, np.ndarray], used) -> tuple[np.ndarray, list]:
+        """(light that stays, [(number, strengths)]) for a chunk"""
+        total = total[used]
+        found = []
+        for n, c in lamps.items():
+            c = c[used]
+            peak = float(c.max())
+            if peak > 0.01:
+                found.append((float(c.sum()) + peak * len(used) * 0.2, n, c, peak))
+        found.sort(key=lambda f: -f[0])
+        out = []
+        for k, (_, n, c, peak) in enumerate(found):
+            light = self.lights[n]
+            # the third and further ones take space: only what can be seen
+            if k < 2 or (k < MAX_LAYERS and peak > 0.06):
+                full = self.tint[n] * light.color
+                ch = int(np.argmax(full))
+                out.append((n, np.rint(np.sqrt(np.clip(c[:, ch] / full[ch], 0, 1)) * 255).astype(np.int64)))
+            elif light.start is None:
+                total = total + c
+        return total, out
 
 
 # ------------------------------------------------------------------ geometry
@@ -467,10 +580,11 @@ def _chunks(v, tris):
         todo += [t[order[:half]], t[order[half:]]]
 
 
-def blob(surfaces) -> tuple[bytes, dict]:
-    """surfaces: (material index, verts (n, 8), triangles (m, 3), rgb (n, 3) 0..1)"""
+def blob(surfaces, lamps: Lamps | None = None) -> tuple[bytes, dict]:
+    """surfaces: (material index, verts (n, 8), triangles (m, 3), light), light:
+    rgb (n, 3) 0..1, or (sum, lamps) of bake_linear() with the Lamps in lamps"""
     heads, data = [], bytearray()
-    stats = {"chunks": 0, "verts": 0, "tris": 0, "strip_verts": 0}
+    stats = {"chunks": 0, "verts": 0, "tris": 0, "strip_verts": 0, "layers": 0, "layer_bytes": 0}
     for mat, v, tris, rgb in surfaces:
         for used, t in _chunks(v, tris):
             remap = {int(g): i for i, g in enumerate(used)}
@@ -479,16 +593,37 @@ def blob(surfaces) -> tuple[bytes, dict]:
             q = np.rint((pos - org) * 8).astype(np.int64)
             shift = np.floor((st.min(0) + st.max(0)) / 2)
             uv = np.clip(np.rint((st - shift) * 1024), -32768, 32767).astype(np.int64)
-            col = np.rint(rgb[used] * 255).astype(np.int64)
+            layers = []
+            if lamps is None:
+                light = rgb[used]
+            else:
+                light, layers = lamps.layers(*rgb, used)
+                light = to_colour(light)
+            col = np.rint(light * 255).astype(np.int64)
             local = [tuple(remap[int(i)] for i in tri) for tri in t]
             st_bytes = bytearray()
             for s in strips(local):
                 st_bytes.append(len(s))
                 st_bytes += bytes(s)
                 stats["strip_verts"] += len(s)
-            heads.append((org, q.max(0), mat, len(used), len(st_bytes), len(data), len(t)))
+            pairs = []
+            for k in range(0, len(layers), 2):
+                (n0, s0), (n1, s1) = (layers[k:k + 2] + [(-1, np.zeros(len(used), np.int64))])[:2]
+                pairs.append((n0 + 1, n1 + 1, s0, s1))
+            n0, n1, s0, s1 = pairs[0] if pairs else (0, 0, [0] * len(used), [0] * len(used))
+            tail = b""
+            for k, (a, b, x, y) in enumerate(pairs[1:], 2):
+                tail += struct.pack("<HH", a | (k < len(pairs)) << 15, b) + np.stack([x, y], 1).astype(np.uint8).tobytes()
+                tail += bytes(-len(tail) % 4)
+            if tail:
+                st_bytes += bytes(-len(st_bytes) % 4)       # the engine stops at a strip of length 0
+            heads.append((org, q.max(0), mat, len(used), len(st_bytes), len(data),
+                          min(len(t), 0x7FF) | bool(tail) << 11 | n0 << 12 | n1 << 22))
+            st_bytes += tail
+            stats["layers"] += len(layers)
+            stats["layer_bytes"] += len(tail)
             for i in range(len(used)):
-                data += struct.pack("<6hI", *q[i], 0, *uv[i], int(col[i, 0]) << 16 | int(col[i, 1]) << 8 | int(col[i, 2]))
+                data += struct.pack("<3h2B2hI", *q[i], int(s0[i]), int(s1[i]), *uv[i], int(col[i, 0]) << 16 | int(col[i, 1]) << 8 | int(col[i, 2]))
             data += st_bytes + bytes(-len(st_bytes) % 16)
             stats["chunks"] += 1
             stats["verts"] += len(used)
@@ -507,6 +642,7 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
     k = 0, 1, ... without a gap"""
     entities = parse_entities(map_raw)
     lights = map_lights(entities, lib)
+    lamps = Lamps(lights)
     by_name = {e["name"]: e for e in entities if "name" in e}
 
     corners = []
@@ -546,9 +682,9 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
                 ofs = np.cumsum([0] + [len(v) for v, _ in parts])
                 v, tris = split_edges(np.concatenate([v for v, _ in parts]),
                                       np.concatenate([t + o for (_, t), o in zip(parts, ofs)]))
-                surfaces.append((index[mat], v, tris, bake(v[:, :3], v[:, 5:8], lights, casters)))
+                surfaces.append((index[mat], v, tris, bake_linear(v[:, :3], v[:, 5:8], lights, casters)))
             if surfaces:
-                data, st = blob(surfaces)
+                data, st = blob(surfaces, lamps)
                 blobs.append((path_hash(f"_area{area}.{k}"), data))
                 k += 1
                 total["merged_tris"] += st["tris"]
@@ -568,15 +704,18 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
                 total["surfaces_without_texture"] += 1
                 continue
             v, tris = split_edges(s.verts, s.indexes)
-            rgb = bake(v[:, :3] @ axis + origin, v[:, 5:8] @ axis, lights, casters)
+            rgb = bake_linear(v[:, :3] @ axis + origin, v[:, 5:8] @ axis, lights, casters)
             surfaces.append((n, v, tris, rgb))
         if surfaces:
-            data, st = blob(surfaces)
+            data, st = blob(surfaces, lamps)
             blobs.append((path_hash(m.name), data))
             for k, x in st.items():
                 total[k] += x
             total["largest"] = max(total["largest"], len(data))
+    if lamps.lights:
+        blobs.append((path_hash("_lights"), lamps.table()))
     total["lights"] = len(lights)
+    total["lamps"] = len(lamps.lights)
     return pack(blobs), dict(total)
 
 

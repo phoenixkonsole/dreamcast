@@ -213,7 +213,21 @@ typedef struct renderLight_s {
 	const idMaterial *		shader;				// NULL = either lights/defaultPointLight or lights/defaultProjectedLight
 	float					shaderParms[MAX_ENTITY_SHADER_PARMS];		// can be used in any way by shader
 	idSoundEmitter *		referenceSound;		// for shader sound tables, allowing effects to vary with sounds
+#ifdef ID_DREAMCAST_PORT
+	unsigned int			dcName;				// DC_NameHash() of the entity: its light on the map is a layer
+#endif
 } renderLight_t;
+
+#ifdef ID_DREAMCAST_PORT
+// path_hash() in tools/d3dc/d3dc/world.py
+inline unsigned int DC_NameHash( const char *s ) {
+	unsigned int h = 0x811C9DC5u;
+	for ( ; *s; s++ ) {
+		h = ( h ^ (unsigned char)( *s >= 'A' && *s <= 'Z' ? *s + 32 : *s ) ) * 0x01000193u;
+	}
+	return h;
+}
+#endif
 
 
 typedef struct renderView_s {

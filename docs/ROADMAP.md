@@ -76,7 +76,7 @@ Emulator (Flycast) prüfen lässt.
 
 ## M3 – Licht
 - [ ] Konverter: Lightmap-Backen der statischen Lichter (mit Normal-Maps)
-- [ ] Animierte Lichter als Vertex-Ebenen
+- [x] Animierte Lichter als Vertex-Ebenen
 - [x] Taschenlampe und Mündungsfeuer (pro Vertex, addierender Durchgang, ohne Bumpmapping)
 - [x] Modifier-Volume-Schatten für Figuren
 

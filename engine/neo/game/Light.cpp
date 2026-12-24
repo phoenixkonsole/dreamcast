@@ -708,6 +708,11 @@ idLight::PresentLightDefChange
 ================
 */
 void idLight::PresentLightDefChange( void ) {
+#ifdef ID_DREAMCAST_PORT
+	if ( !renderLight.dcName ) {
+		renderLight.dcName = DC_NameHash( name.c_str() );
+	}
+#endif
 	// let the renderer apply it to the world
 	if ( ( lightDefHandle != -1 ) ) {
 		gameRenderWorld->UpdateLightDef( lightDefHandle, &renderLight );
