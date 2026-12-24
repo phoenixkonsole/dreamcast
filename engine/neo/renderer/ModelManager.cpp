@@ -68,6 +68,9 @@ public:
 #endif
 
 private:
+#ifdef ID_DREAMCAST_PORT
+	friend void				DC_AnimatedModels( void (*found)( const char *name ) );
+#endif
 	idList<idRenderModel*>	models;
 	idHashIndex				hash;
 	idRenderModel *			defaultModel;
@@ -599,6 +602,18 @@ void idRenderModelManagerLocal::EndLevelLoad() {
 		common->Printf( "%5i new models loaded in %5.1f seconds\n", loadCount, (end-start) * 0.001 );
 	}
 }
+
+#ifdef ID_DREAMCAST_PORT
+// for dc_world.cpp: all animated models of the map
+void DC_AnimatedModels( void (*found)( const char *name ) ) {
+	for ( int i = 0; i < localModelManager.models.Num(); i++ ) {
+		idRenderModel *model = localModelManager.models[i];
+		if ( model->IsLoaded() && !model->IsDefaultModel() && model->NumJoints() ) {
+			found( model->Name() );
+		}
+	}
+}
+#endif
 
 /*
 =================
