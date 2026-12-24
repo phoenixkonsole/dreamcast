@@ -91,11 +91,16 @@ static const char help[] =
     "Programs   NAME [ARGS]     SH-4, Windows, Linux i386 or AmigaOS 3.x, by the file\n"
     "           execute FILE runs the commands of a file\n"
     "           run NAME [ARGS] in the background   open FILE   status   break N   kill N\n"
-    "System     avail  version  date  clear  echo TEXT  exit\n"
+    "System     avail  threads  version  date  clear  echo TEXT  exit\n"
     "Sound      play FILE.wav   beep [HZ]   volume [0-100]\n"
     "Network    dial   hangup   netstat   ping HOST   wget URL [FILE]\n"
     "Look       wallpaper FILE.565   overscan 0-12\n";
 
+static int show_thread(kthread_t *t, void *c)
+{
+    P("%4d  priority %2d  %7lu ms  %s\n", (int)t->tid, (int)t->prio, (unsigned long)t->cpu_time.total, t->label);
+    return 0;
+}
 /* -1 closes the terminal */
 int shell_command(QConsole *c, char *line, char *cwd, int cwdn)
 {
@@ -115,7 +120,10 @@ int shell_command(QConsole *c, char *line, char *cwd, int cwdn)
     else if (IS("exit", "endcli")) return -1;
     else if (IS("clear", "cls")) qcon_clear(c);
     else if (IS("echo", "echo")) P("%s\n", rest);
-    else if (IS("execute", "source") && n > 1) {
+    else if (IS("prof", "prof")) proc_prof(n > 1);
+    else if (IS("threads", "ps")) {
+        thd_each(show_thread, c);
+    } else if (IS("execute", "source") && n > 1) {
         FILE *f = fopen(full(cwd, v[1], b), "r");
         char l[256];
         int r = 0;

@@ -20,13 +20,16 @@ static uint32_t find_export(const char *n)
     }
     return 0;
 }
-static int rd(FILE *f, uint32_t off, void *p, uint32_t n) { return !n || (fseek(f, off, SEEK_SET) == 0 && fread(p, 1, n, f) == n); }
+typedef struct { uint8_t *p; uint32_t n; } Mem;
+static int rd(const Mem *f, uint32_t off, void *p, uint32_t n) { if (off > f->n || n > f->n - off) return 0; memcpy(p, f->p + off, n); return 1; }
 static inline uint32_t get32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static inline void put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
 
 int loader_load(QProc *p, const char *path, char *err, int errn)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *fp = fopen(path, "rb");
+    Mem mem = { 0 }, *f = &mem;
+    long size;
     Ehdr h;
     Shdr *s = NULL, *symsec = NULL;
     Sym *sym = NULL;
@@ -37,8 +40,12 @@ int loader_load(QProc *p, const char *path, char *err, int errn)
     Rela *r = NULL;
     void (**ctors)(void) = NULL, (**inits)(void) = NULL;
     int nctors = 0, ninits = 0;
-    if (!f) { snprintf(err, errn, "%s: file not found", path); return 0; }
-    setvbuf(f, NULL, _IONBF, 0);
+    if (!fp) { snprintf(err, errn, "%s: file not found", path); return 0; }
+    fseek(fp, 0, SEEK_END); size = ftell(fp); fseek(fp, 0, SEEK_SET);
+    mem.p = memalign(32, (size + 31) & ~31);
+    mem.n = mem.p ? qrx_fread(mem.p, 1, size, fp) : 0;
+    fclose(fp);
+    if (mem.n != (uint32_t)size) { snprintf(err, errn, mem.p ? "%s: read error" : "not enough memory", path); free(mem.p); return 0; }
     if (!rd(f, 0, &h, sizeof h) || memcmp(h.id, "\177ELF\1\1", 6) || h.machine != 42) { snprintf(err, errn, "not an SH-4 program"); goto out; }
     if (h.type != 1) { snprintf(err, errn, "not relocatable: link the program with the SDK (sh-elf-ld -r)"); goto out; }
     s = malloc(h.shnum * sizeof *s);
@@ -118,7 +125,7 @@ int loader_load(QProc *p, const char *path, char *err, int errn)
 broken:
     snprintf(err, errn, "the program file is damaged or memory is short");
 out:
-    fclose(f);
+    free(mem.p);
     free(r); free(s); free(sym); free(str); free(shstr); free(img);
     return ok;
 }

@@ -24,5 +24,6 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 n=0
 for s in "${srcs[@]}"; do n=$((n + 1)); "$cc" "${flags[@]}" "${args[@]}" -c "$s" -o "$tmp/$n.o"; objs+=("$tmp/$n.o"); done
 "${cc%gcc}ld" -EL -r -d --gc-sections -e _main -u _main -o "$tmp/out" "${objs[@]}" "$("$cc" -ml -m4-single -print-libgcc-file-name)"
+[ -z "${QRX_UNSTRIPPED:-}" ] || cp "$tmp/out" "$QRX_UNSTRIPPED"
 "${cc%gcc}strip" --strip-unneeded -R .comment -K _main "$tmp/out"
 mv "$tmp/out" "$out"

@@ -3,6 +3,7 @@
 #include "kernel.h"
 #include "qrx/qgl.h"
 #include <arch/cache.h>
+#include <dc/vblank.h>
 #include <kos/dbgio.h>
 #include <dirent.h>
 #include <errno.h>
@@ -40,7 +41,7 @@ void qrx_log(const char *fmt, ...)
     va_start(a, fmt); vsnprintf(b, sizeof b - 1, fmt, a); va_end(a);
     char t[272];
     strcat(b, "\n");
-    snprintf(t, sizeof t, "qrx: %s", b);
+    if (input_debug) snprintf(t, sizeof t, "qrx: [%lu ms] %s", (unsigned long)qrx_ms(), b); else snprintf(t, sizeof t, "qrx: %s", b);
     serial_write(t);
 }
 
@@ -189,7 +190,12 @@ FILE *qrx_fopen(const char *path, const char *mode)
     int i;
     if (!strcmp(path, "*") || !strcasecmp(path, "CONSOLE:")) return me ? me->std : stdout;
     f = fopen(qrx_path(path, b, sizeof b), mode);
-    if (f && me) for (i = 0; i < 24; i++) if (!me->files[i]) { me->files[i] = f; break; }
+    if (f && me) for (i = 0; i < 24; i++) if (!me->files[i]) {
+        me->files[i] = f;
+        /* the drive answers once per frame at worst: fetch 8 KB at a time, to an address its DMA takes */
+        if (mode[0] == 'r' && !strchr(mode, '+') && (me->fbuf[i] = memalign(32, 8192))) setvbuf(f, me->fbuf[i], _IOFBF, 8192);
+        break;
+    }
     return f;
 }
 int qrx_fclose(FILE *f)
@@ -197,8 +203,50 @@ int qrx_fclose(FILE *f)
     int i;
     if (!f) return EOF;
     if (me && (f == me->std || f == me->in)) return 0;
-    if (me) for (i = 0; i < 24; i++) if (me->files[i] == f) me->files[i] = NULL;
-    return fclose(f);
+    void *b = NULL;
+    if (me) for (i = 0; i < 24; i++) if (me->files[i] == f) { me->files[i] = NULL; b = me->fbuf[i]; me->fbuf[i] = NULL; break; }
+    i = fclose(f);
+    free(b);
+    return i;
+}
+/* Large reads past the C library's buffer: aligned, in long runs of sectors. Its own way takes a disc
+ * sector per frame, 120 KB a second. */
+size_t qrx_fread(void *p, size_t size, size_t n, FILE *f)
+{
+    size_t want = size * n, got = 0;
+    int fd;
+    if (want < 4096 || !f || f->_cookie != f || (f->_flags & __SWR) || (fd = fileno(f)) < 0) return fread(p, size, n, f);
+    if (f->_r > 0) {                                    /* what is in the buffer first */
+        got = (size_t)f->_r < want ? (size_t)f->_r : want;
+        got = fread(p, 1, got, f);
+    }
+    if (want - got >= 2048 && f->_r <= 0) {
+        uint8_t *d = (uint8_t *)p + got, *b = NULL;
+        int k = 0;
+        long pos = ftell(f), off;
+        lseek(fd, pos, SEEK_SET);
+        off = pos & 2047;
+        if (((uintptr_t)d & 31) || off) b = memalign(32, 65536);
+        while (got < want) {
+            size_t m = want - got;
+            if (b) {                                    /* from a sector's start */
+                lseek(fd, pos - off, SEEK_SET);
+                if (m > 65536 - (size_t)off) m = 65536 - off;
+                k = read(fd, b, (off + m + 2047) & ~2047);
+                k = k - off < 0 ? 0 : (size_t)(k - off) > m ? (int)m : k - off;
+                memcpy(d, b + off, k);
+                pos += k; off = pos & 2047;
+            } else { k = read(fd, d, m); pos += k > 0 ? k : 0; }
+            if (k <= 0) break;
+            got += k; d += k;
+        }
+        free(b);
+        f->_flags &= ~__SOFF;
+        f->_r = 0; f->_p = f->_bf._base;
+        lseek(fd, pos, SEEK_SET);
+        if (k <= 0) f->_flags |= __SEOF;
+    } else if (got < want) got += fread((uint8_t *)p + got, 1, want - got, f);
+    return got / size;
 }
 /* 0, 1 and 2 are the program's console; the others are the system's own numbers, moved by 3 */
 int qrx_open(const char *path, int flags, ...)
@@ -232,8 +280,16 @@ int qrx_fstat(int fd, struct stat *st)
     if (fd < 3) { memset(st, 0, sizeof *st); st->st_mode = S_IFCHR | 0666; return 0; }
     return fstat(fd - 3, st);
 }
+int qrx_ftruncate(int fd, off_t n) { struct stat st; (void)n; if (qrx_fstat(fd, &st) == 0 && st.st_size == n) return 0; errno = ENOSYS; return -1; }
+ssize_t qrx_readlink(const char *p, char *b, size_t n) { (void)p; (void)b; (void)n; errno = EINVAL; return -1; }
 int qrx_isatty(int fd) { return fd < 3; }
-int qrx_stat(const char *p, struct stat *st) { char b[256]; return stat(qrx_path(p, b, sizeof b), st); }
+int qrx_stat(const char *p, struct stat *st)
+{
+    char b[256];
+    int r = stat(qrx_path(p, b, sizeof b), st);
+    if (!r && S_ISDIR(st->st_mode)) st->st_size = 0;    /* KallistiOS says -1 */
+    return r;
+}
 int qrx_access(const char *p, int m) { struct stat st; (void)m; return qrx_stat(p, &st); }
 int qrx_unlink(const char *p) { char b[256]; return unlink(qrx_path(p, b, sizeof b)); }
 int qrx_mkdir(const char *p, mode_t m) { char b[256]; return mkdir(qrx_path(p, b, sizeof b), m); }
@@ -287,7 +343,7 @@ static void cleanup(QProc *p)
     qgl_proc_gone(p);
     video_proc_gone(p);
     thd_sleep(25);                                      /* the mixer lets go of the voices */
-    for (i = 0; i < 24; i++) { if (p->files[i]) fclose(p->files[i]); if (p->fds[i] >= 0) close(p->fds[i]); }
+    for (i = 0; i < 24; i++) { if (p->files[i]) fclose(p->files[i]); free(p->fbuf[i]); if (p->fds[i] >= 0) close(p->fds[i]); }
     if (p->std) fclose(p->std);
     if (p->in) fclose(p->in);
     p->std = p->in = NULL;
@@ -481,4 +537,25 @@ static void *killer(void *a)
     return NULL;
 }
 void qrx_kill(QProc *p) { qrx_break(p); thd_create(1, killer, (void *)(intptr_t)p->id); }
+/* For developers: "prof" clears, "prof show" prints where the programs' threads were, 60 times a second */
+static struct { uint32_t pc, pr; } prof[2048];
+static volatile int nprof;
+static uint32_t prof_base;
+static void prof_tick(uint32_t code, void *d)
+{
+    irq_context_t *c = irq_get_context();
+    QProc *p;
+    (void)code; (void)d;
+    if (nprof >= 2048 || thd_current == thd_get_idle()) return;
+    for (p = proc_list; p; p = p->next) if (c && c->pc - (uint32_t)p->image < p->image_size) { prof_base = (uint32_t)p->image; break; }
+    prof[nprof].pc = p ? c->pc - prof_base : c->pc; prof[nprof].pr = c->pr; nprof++;
+}
+void proc_prof(int show)
+{
+    static int on;
+    int i;
+    if (!on) { on = 1; nprof = 2048; vblank_handler_add(prof_tick, NULL); }
+    if (!show) { nprof = 0; return; }
+    for (i = 0; i < nprof && i < 2048; i++) { char t[40]; snprintf(t, sizeof t, "PC %lx %lx\n", (unsigned long)prof[i].pc, (unsigned long)(prof[i].pr - prof_base)); serial_write(t); }
+}
 void proc_init(void) { }

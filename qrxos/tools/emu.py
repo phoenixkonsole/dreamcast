@@ -60,7 +60,7 @@ def shot(name):
 
 
 def pointer():
-    m = re.findall(r'qrx: pointer (-?\d+) (-?\d+)', text())
+    m = re.findall(r'pointer (-?\d+) (-?\d+)', text())
     return tuple(map(int, m[-1])) if m else (320, 240)
 
 
@@ -115,8 +115,8 @@ try:
         elif op == 'type':
             for ch in arg:
                 n = {' ': 'space', '-': 'minus', '.': 'period', '/': 'slash', ',': 'comma', ':': 'colon', '"': 'quotedbl', '>': 'greater',
-                     '#': 'numbersign', '?': 'question', '=': 'equal', '_': 'underscore', '*': 'asterisk', '+': 'plus', '(': 'parenleft', ')': 'parenright'}.get(ch, ch)
-                shift = ch.isupper() or ch in ':"?_*+()>#'
+                     '#': 'numbersign', '?': 'question', '=': 'equal', '_': 'underscore', '*': 'asterisk', '+': 'plus', '|': 'bar', ';': 'semicolon', '$': 'dollar', '&': 'ampersand', "'": 'apostrophe', '(': 'parenleft', ')': 'parenright'}.get(ch, ch)
+                shift = ch.isupper() or ch in ':"?_*+()>#|$&'
                 if shift:
                     xdo('keydown', 'Shift_L'); time.sleep(0.03)
                 xdo('keydown', n); time.sleep(0.04); xdo('keyup', n); time.sleep(0.03)

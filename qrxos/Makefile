@@ -52,6 +52,35 @@ $(SYS)/Wallpapers/Horizon.565: $(O)/assets/fonts.bin
 	@mkdir -p $(@D)
 	cp $(O)/assets/Wallpapers/*.565 $(@D)/
 	touch $@
+# ---- the runtimes for Linux, Windows and AmigaOS 3.x, from the sources of QRX OS One
+R := $(O)/rt
+RCC := sdk/qrx-cc -w -DQRX_DC
+$(R)/.adapted: runtimes/adapt.py $(wildcard runtimes/*.h runtimes/*.c)
+	python3 runtimes/adapt.py $(QRXOSONE) $(R)
+	touch $@
+$(R)/libqmath.a: $(R)/.adapted
+	@mkdir -p $(R)/qm
+	ls $(R)/qmath/*.c | xargs -P4 -I{} sh -c '$(RCC) -std=gnu99 -fno-builtin -I$(R)/qmath/include -I$(R)/qmath -c {} -o $(R)/qm/$$(basename {} .c).o'
+	sh-elf-ar rcs $@ $(R)/qm/*.o
+LINUX := core/qrx86core linux/qrx86linux linux/qrx_i386_main linux/qrx_x11
+$(R)/%.o: $(R)/.adapted $(SDK)
+	$(RCC) -I$(R)/qmath -c $(R)/$*.c -o $@
+$(SYS)/Runtimes/qrx-i386: $(LINUX:%=$(R)/%.o) $(R)/libqmath.a
+	@mkdir -p $(@D)
+	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^
+$(SYS)/Linux/busybox: $(wildcard $(QRXOSONE)/upstream/busybox/busybox-static_*_i386.deb)
+	@mkdir -p $(@D) $(O)/bb
+	dpkg-deb -x $< $(O)/bb
+	cp $(O)/bb/usr/bin/busybox $@
+X11SRC = $(wildcard $(QRXOSONE)/qrx-os-one/*/x86-runtime-22.5.12/tests/x11-guest.c)
+$(SYS)/Linux/x11demo: $(X11SRC)
+	@mkdir -p $(@D)
+	gcc -m32 -nostdlib -static -fno-pie -no-pie -fno-stack-protector -O1 -s -DQRX_X11_HOLD -o $@ $<
+$(SYS)/Linux/bench: apps/linux/bench.c
+	@mkdir -p $(@D)
+	gcc -m32 -nostdlib -static -fno-pie -no-pie -fno-stack-protector -O1 -s -o $@ $<
+runtimes: $(SYS)/Runtimes/qrx-i386 $(SYS)/Linux/busybox $(SYS)/Linux/x11demo $(SYS)/Linux/bench
+.PHONY: runtimes
 sys: $(CCMD) $(DEMO) $(APPS) $(SYS)/Wallpapers/Horizon.565
 clean:
 	rm -rf $(O)

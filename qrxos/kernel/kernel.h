@@ -55,6 +55,8 @@ void input_init(void);
 void input_poll(void);
 extern int input_have_mouse, input_have_kbd, input_have_pad;
 void serial_write(const char *s);
+void proc_prof(int show);
+size_t qrx_fread(void *p, size_t size, size_t n, FILE *f);
 extern int input_kbd_region, input_debug;
 /* draw.c */
 int draw_init(void);
@@ -97,7 +99,7 @@ struct QProc {
     void (*on_break)(struct QProc *);
     void (*on_exit)(struct QProc *);
     char cwd[256];
-    FILE *files[24];
+    FILE *files[24]; void *fbuf[24];
     int fds[24];
     kthread_t *threads[16];
     FILE *std, *in;                       /* stdout and stderr, stdin: the console */
