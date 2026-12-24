@@ -1000,6 +1000,11 @@ DM_LOG(LC_FUNCTION, LT_DEBUG)LOGSTRING("this: %08lX [%s] Radius ( %0.3f / %0.3f 
 		renderLight.lightRadius[2]);	// z
 */
 
+#ifdef ID_DREAMCAST_PORT
+	if ( !renderLight.dcName ) {
+		renderLight.dcName = DC_NameHash( name.c_str() );
+	}
+#endif
 	// let the renderer apply it to the world
 	if ( ( lightDefHandle != -1 ) ) {
 		gameRenderWorld->UpdateLightDef( lightDefHandle, &renderLight );
