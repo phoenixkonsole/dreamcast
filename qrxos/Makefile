@@ -73,9 +73,9 @@ $(SYS)/Runtimes/qrx-win32: $(WIN:%=$(R)/%.o) $(R)/libqmath.a
 	@mkdir -p $(@D)
 	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^
 OS3 := qrx-os3 qrx_mos qrx_mos_exec qrx_mos_dos qrx_mos_libs qrx_mos_gui qrx_mos_native qrx_mos_stubs qrx_mos_ahi qrx_mos_math qrx_mos_icon qrx_mos_iffparse \
-	qrx_mos_os3libs qrx_mos_datatypes qrx_mos_rexxbridge qrx_os3 qrx_os3_math qrx_os3_audio qrx_os3_ocs qrx_os3_libs68 qrx_os3_handler qrx68100ec64 os3_dc
+	qrx_mos_os3libs qrx_mos_datatypes qrx_mos_rexxbridge qrx_mos_socket qrx_os3_bridge qrx_os4_boopsi qrx_os4_reaction qrx_os4_gfx qrx_os4_png qrx_os4_jpeg qrx_os4_ilbm qrx_os3 qrx_os3_math qrx_os3_audio qrx_os3_ocs qrx_os3_libs68 qrx_os3_handler qrx68100ec64 os3_dc
 $(R)/os3/%.o: $(R)/.adapted $(SDK)
-	$(RCC) -D__thread= -std=gnu99 -I$(R)/os3 -c $(R)/os3/$*.c -o $@
+	$(RCC) -D__thread= -std=gnu99 -Wno-incompatible-pointer-types -I$(R)/os3 -c $(R)/os3/$*.c -o $@
 $(SYS)/Runtimes/QRXOS3: $(OS3:%=$(R)/os3/%.o)
 	@mkdir -p $(@D)
 	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^
@@ -105,6 +105,7 @@ runtimes: $(SYS)/Runtimes/QRXOS3 $(SYS)/Runtimes/qrx-win32 $(SYS)/Windows/qrxclo
 extras: $(SYS)/Amiga/HippoPlayer/HiP
 sys: $(CCMD) $(DEMO) $(APPS) $(SYS)/Wallpapers/Horizon.565 $(SYS)/readme.txt
 disc: all sys runtimes extras
+	tools/check-exports.sh $(O)/k/exports.c $(SYS)/Runtimes/* $(SYS)/Apps/Cube3D $(SYS)/Apps/Paint $(CCMD) $(DEMO)
 	tools/make-disc.sh $(O)/qrxos.elf $(SYS) $(D)/disc
 clean:
 	rm -rf $(O)

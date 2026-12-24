@@ -21,7 +21,7 @@ lrintf lroundf copysignf fmaxf fminf ldexpf frexpf modff sinhf coshf tanhf exp2f
 isalpha isdigit isalnum isspace isupper islower isprint ispunct isxdigit iscntrl isgraph toupper tolower _ctype_
 time clock gettimeofday localtime localtime_r gmtime gmtime_r mktime strftime asctime ctime difftime usleep sleep nanosleep
 setjmp longjmp
-socket connect bind listen accept send recv sendto recvfrom shutdown setsockopt getsockopt getsockname getpeername fcntl poll select
+dup socket connect bind listen accept send recv sendto recvfrom shutdown setsockopt getsockopt getsockname getpeername fcntl poll select
 gethostbyname getaddrinfo freeaddrinfo inet_addr inet_aton inet_ntoa inet_pton inet_ntop
 wcslen wcscpy mbstowcs wcstombs towupper towlower iswalpha
 _impure_ptr clock_gettime ftruncate=qrx_ftruncate readlink=qrx_readlink

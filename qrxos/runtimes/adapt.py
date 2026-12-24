@@ -244,12 +244,12 @@ for f in ('backend_dc.c', 'co_dc.h', 'sound_dc.h'):
 q3, ec = src + '/tools/qrxppc/', src + '/upstream/armithlon/2.6/engine/'
 gone = ('usergroup tinygl powersdl powersdl_mixer sdl2 sdl2_image sdl2_mixer sdl2_ttf ixemul xadmaster objdata openssl4 openssl3 '
         'multimedia reggae_audio_output reggae_memory_stream reggae_file_stream reggae_rawaudio jfif png vorbisfile fluidsynth '
-        'ttengine z openurl bsdsocket charsets screennotify').split()
+        'ttengine z openurl charsets screennotify').split()
 chip = 'extern uint8_t *qrx_dc_chip(uint32_t a, uint32_t n);\n'
 os3 = {
-    'qrx_mos.h': [('(96u * 1024u * 1024u)', '(2u * 1024u * 1024u)'), ('#define QRX_MOS_STACK_SIZE (2048u * 1024u)', '#define QRX_MOS_STACK_SIZE (64u * 1024u)'),
+    'qrx_mos.h': [('(96u * 1024u * 1024u)', '(2u * 1024u * 1024u)'), ('#define QRX_MOS_STACK_SIZE (2048u * 1024u)', 'extern uint32_t qrx_dc_stack;       /* the main program\'s: qrx-os3.c */\n#define QRX_MOS_STACK_SIZE qrx_dc_stack'),
                   ('MAX_FILES 64u', 'MAX_FILES 32u'), ('MAX_LOCKS 256u', 'MAX_LOCKS 64u'), ('MAX_ASSIGNS 32u', 'MAX_ASSIGNS 24u'),
-                  ('MAX_LIBS 160u', 'MAX_LIBS 64u'), ('MAX_EXTRA 64u', 'MAX_EXTRA 8u'), ('MAX_TASKS 128u', 'MAX_TASKS 16u')],
+                  ('MAX_LIBS 160u', 'MAX_LIBS 112u'), ('MAX_EXTRA 64u', 'MAX_EXTRA 48u'), ('MAX_TASKS 128u', 'MAX_TASKS 16u')],
     'qrx_mos.c': [('8u * 1024u * 1024u', '1024u * 1024u'), ('#define PERM_SIZE (1024u * 1024u)', '#define PERM_SIZE (192u * 1024u)'),
                   ('callstat[4096]', 'callstat[64]'), ('i < 4096; i++)\n            if (callstat', 'i < 64; i++)\n            if (callstat'),
                   ('>> 20 & 4095u, n;\n    for (n = 0; n < 4096; n++, h = (h + 1) & 4095u)', '>> 20 & 63u, n;\n    for (n = 0; n < 64; n++, h = (h + 1) & 63u)'),
@@ -304,7 +304,31 @@ os3 = {
         dcs_put(f, done);
 '''), ('#define MAX_REQ 64', '#define MAX_REQ 16'), ('n < 4096u ? 4096u : n', 'n < 512u ? 512u : n')],
     'qrx_os3_audio.c': [('#define OUT_HZ 48000u', '#define OUT_HZ 22050u'), ('#define LEAD 4800u ', '#define LEAD 3000u '), ('#define CHUNK 4800u', '#define CHUNK 1500u')],
-    'qrx-os3.c': [('mem_mb < 8 ||', 'mem_mb < 1 ||'), ('--mem must be 8..2048', '--mem must be at least 1'), ('char args[4096]', 'static char args[1024]'),
+    'qrx-os3.c': [('int main(int argc, char **argv)', '''uint32_t qrx_dc_stack = 64u * 1024u;
+/* the stack the program's icon asks for (struct DiskObject: do_StackSize at 74) */
+static uint32_t icon_stack(const char *path, uint32_t have, uint32_t most)
+{
+    char name[300];
+    uint8_t b[78];
+    FILE *f;
+    snprintf(name, sizeof name, "%s.info", path);
+    if ((f = fopen(name, "rb"))) {
+        if (fread(b, 1, 78, f) == 78 && b[0] == 0xE3 && b[1] == 0x10) {
+            uint32_t want = (uint32_t)b[74] << 24 | b[75] << 16 | b[76] << 8 | b[77];
+            if (want > most) want = most;
+            if (want > have) have = (want + 4095u) & ~4095u;
+        }
+        fclose(f);
+    }
+    return have;
+}
+int main(int argc, char **argv)'''),
+                  ('uint32_t mem_mb = QRX_MOS_DEFAULT_MEM >> 20;', 'uint32_t mem_mb = 0;'),
+                  # without --mem: by the size of the program, less if there is not that much
+                  ('    if (mem_mb < 8 ||', '    if (!mem_mb)\n        mem_mb = size < 100000 ? 2 : size < 400000 ? 4 : 8;\n    if (mem_mb >= 8) qrx_dc_stack = 512u * 1024u;\n    else if (mem_mb >= 4) qrx_dc_stack = 128u * 1024u;\n    qrx_dc_stack = icon_stack(path, qrx_dc_stack, mem_mb << 18);\n    if (mem_mb < 8 ||'), ('    st = qrx_mos_init(&m, mem_mb << 20);\n', '''    while ((st = qrx_mos_init(&m, mem_mb << 20)) != QRX_MOS_OK && mem_mb > 1)
+        mem_mb /= 2;
+'''),
+                  ('mem_mb < 8 ||', 'mem_mb < 1 ||'), ('--mem must be 8..2048', '--mem must be at least 1'), ('char args[4096]', 'static char args[1024]'),
                   ('    for (i = 0; i < nassigns; i++) {\n        char name[64];', '''    {   /* the volumes and assigns of this machine */
         static const char *const own[][2] = { { "SYS", "/cd" }, { "RAM", "/ram" }, { "T", "/ram" }, { "VMU", "/vmu/a1" }, { "SD0", "/sd" }, { "PC", "/pc" },
             { "LIBS", "/cd/Amiga/Libs" }, { "C", "/cd/Amiga/C" }, { "S", "/cd/Amiga/S" }, { "FONTS", "/cd/Amiga/Fonts" }, { "ENV", "/ram" }, { "DEVS", "/cd/Amiga/Devs" } };
@@ -317,7 +341,83 @@ os3 = {
                   ('    if (m->mem_size < CHIP_HI || getenv("QRX_OS3_NOCHIPS") ||\n        qrx_mos_alloc_abs(m, CHIP_LO, CHIP_HI - CHIP_LO) != CHIP_LO)\n        return;\n', ''),
                   ('o->cpu.amiga_chips = !getenv("QRX_OS3_NOBLITTER");', 'o->cpu.amiga_chips = 0;'), ('memcpy(m->mem + 0xDFF004u, b, 4);', '(void)b;'),
                   ('    memcpy(m->mem + 0xDFE000u, m->mem + 0xDFF000u, 0x200u);\n', ''), ('o->cpu.ac68080 = !getenv("QRX_OS3_NO68080");', 'o->cpu.ac68080 = 0;')],
-    'qrx_mos_gui.c': [('#ifdef __AROS__', '#if 1'), ('#define MAX_OBJ 2048', '#define MAX_OBJ 512'),
+    'qrx_mos_gui.c': [
+                      # colour tables lie in the program's memory, high byte first
+                      ('        LoadRGB32(vp, (const ULONG *)G(QRX_A(1)));', '''        for (t = QRX_A(1); (n = RD32(t) >> 16) != 0;) {
+            uint32_t i = RD32(t) & 0xFFFFu;
+            for (t += 4; n--; t += 12) SetRGB32(vp, i++, RD32(t), RD32(t + 4), RD32(t + 8));
+        }'''),
+                      ('        LoadRGB4(vp, (UWORD *)G(QRX_A(1)), (WORD)QRX_D(0));', '''    {
+        uint32_t i;
+        for (i = 0; i < QRX_D(0); i++) {
+            unsigned c = RD16(QRX_A(1) + i * 2);
+            SetRGB4(vp, i, c >> 8 & 15, c >> 4 & 15, c & 15);
+        }
+    }'''),
+                      ('        GetRGB32(cm, QRX_D(0), QRX_D(1), (ULONG *)G(QRX_A(1)));', '''    {
+        uint32_t i, j;
+        ULONG v[3];
+        for (i = 0; i < QRX_D(1); i++) {
+            GetRGB32(cm, QRX_D(0) + i, 1, v);
+            for (j = 0; j < 3; j++) WR32(QRX_A(1) + i * 12 + j * 4, v[j]);
+        }
+    }'''),
+                      ('    ht[n].ti_Tag = SA_ErrorCode;\n', '''    {
+        uint32_t k, t, c = 0, z = 0;
+        for (k = 0; k < n; k++)
+            if (ht[k].ti_Tag == SA_Colors32 && ht[k].ti_Data) {
+                for (t = z = (uint32_t)((uint8_t *)ht[k].ti_Data - m->mem); qrx_mos_valid(m, t, 4) && (c = RD32(t) >> 16); t += 4 + c * 12) ;
+                free(c32);
+                if ((c32 = (ULONG *)malloc(t - z + 4)))
+                    for (c = 0; c <= (t - z) / 4; c++) {
+                        c32[c] = RD32(z + c * 4);
+                    }
+                ht[k].ti_Data = (IPTR)c32;
+            }
+    }
+    ht[n].ti_Tag = SA_ErrorCode;
+'''),
+                      ('static uint32_t open_screen(qrx_mos_t *m, uint32_t ns, uint32_t tags)\n{\n', 'static uint32_t open_screen(qrx_mos_t *m, uint32_t ns, uint32_t tags)\n{\n    ULONG *c32 = NULL;\n'),
+                      ('    free(cs);\n    if (errstore)', '    free(cs);\n    free(c32);\n    if (errstore)'),
+                      ('    { -588, "EasyRequestArgs", i_easyrequestargs, 0 },', '''    { -588, "EasyRequestArgs", i_easyrequestargs, 0 },
+    { -594, "BuildEasyRequestArgs", i_buildeasy, 0 },
+    { -600, "SysReqHandler", i_sysreq, 0 },
+    { -372, "FreeSysRequest", i_freesysreq, 0 },
+    { -474, "QueryOverscan", i_queryoverscan, 0 },'''),
+                      ('static uint32_t g_getrgb32(qrx_mos_t *m)', '''static uint32_t g_getrgb4(qrx_mos_t *m)
+{
+    struct ColorMap *cm = host_cm(m, QRX_A(0));
+    return cm ? (uint32_t)GetRGB4(cm, (LONG)QRX_D(0)) : 0xFFFFFFFFu;
+}
+static uint32_t g_askfont(qrx_mos_t *m)
+{
+    uint32_t f = RD32(QRX_A(1) + 52), ta = QRX_A(0);
+    WR32(ta, f ? RD32(f + 10) : 0);
+    WR32(ta + 4, f ? RD32(f + 20) : 0);         /* YSize, Style, Flags */
+    return 0;
+}
+/* the requester is answered while it is built: SysReqHandler tells the answer */
+static uint32_t easy_win, easy_answer;
+static uint32_t i_easyrequestargs(qrx_mos_t *m);
+static uint32_t i_buildeasy(qrx_mos_t *m)
+{
+    easy_answer = i_easyrequestargs(m);
+    if (!easy_win) easy_win = qrx_mos_perm(m, 256, 4);
+    return easy_win;
+}
+static uint32_t i_sysreq(qrx_mos_t *m) { (void)m; return easy_answer; }
+static uint32_t i_freesysreq(qrx_mos_t *m) { (void)m; return 0; }
+static uint32_t i_queryoverscan(qrx_mos_t *m)
+{
+    uint32_t id = QRX_A(0), r = QRX_A(1);
+    if (!qrx_mos_valid(m, r, 8)) return 0;
+    WR32(r, 0);
+    WR32(r + 4, (id & 0x8000u ? 639u : 319u) << 16 | (id & 4u ? 479u : 239u));
+    return 1;
+}
+static uint32_t g_getrgb32(qrx_mos_t *m)'''),
+                      ('    { -900, "GetRGB32", g_getrgb32, 0 },', '    { -900, "GetRGB32", g_getrgb32, 0 },\n    { -582, "GetRGB4", g_getrgb4, 0 },\n    { -474, "AskFont", g_askfont, 0 },\n    { -480, "AddFont", g_nop, 0 },\n    { -486, "RemFont", g_nop, 0 },'),
+('#ifdef __AROS__', '#if 1'), ('#define MAX_OBJ 2048', '#define MAX_OBJ 512'),
                       # a buffer smaller than the structure gets the part that fits (HippoPlayer asks for 40 bytes)
                       ('static uint32_t g_getdisplayinfodata(qrx_mos_t *m)', 'static uint32_t displayinfodata(qrx_mos_t *m)'),
                       ('    { -756, "GetDisplayInfoData", g_getdisplayinfodata', '    { -756, "GetDisplayInfoData", g_displayinfopart'),
@@ -356,8 +456,28 @@ static uint32_t g_writepixel(qrx_mos_t *m)'''),
 static const qrx_mos_func_t graphics_funcs[] = {
     { -42, "ClearEOL", g_cleareol, 0 },''')],
 }
+# ReAction, BOOPSI, datatypes and Picasso96, sockets
+os3['qrx_mos_socket.c'] = [('            h->ss_family = AF_UNIX;', '            h->ss_family = 255;'), ('AF_UNIX', '255'), ('        case 0x0200: *hn = SO_REUSEPORT; return 1;\n', ''),
+    ('    if (hl == SOL_SOCKET && hn == SO_LINGER && D(3) >= 8) {', '    if (0) {\n        struct linger { int l_onoff, l_linger; };'),
+    ('        ioctl((int)fd, FIONREAD, &n);', '        { static uint8_t peek[2048]; int k = (int)recv((int)fd, peek, sizeof peek, MSG_PEEK | MSG_DONTWAIT); n = k > 0 ? k : 0; }'),
+    ('getservbyname(name, proto[0] ? proto : NULL)', 'dc_service(name, 0)'), ('getservbyport((int)htons((uint16_t)D(0)), proto[0] ? proto : NULL)', 'dc_service(NULL, (uint16_t)D(0))'),
+    ('static uint32_t put_servent(', '''struct servent { const char *s_name; int s_port; const char *s_proto; };
+static struct servent *dc_service(const char *name, unsigned port)
+{
+    static const struct { const char *n; uint16_t p; } known[] = { { "http", 80 }, { "https", 443 }, { "ftp", 21 }, { "telnet", 23 }, { "ssh", 22 }, { "smtp", 25 }, { "domain", 53 }, { "pop3", 110 }, { "imap", 143 }, { "ntp", 123 }, { "irc", 6667 } };
+    static struct servent s;
+    unsigned i;
+    for (i = 0; i < sizeof known / sizeof known[0]; i++)
+        if (name ? !strcasecmp(name, known[i].n) : port == known[i].p) {
+            s.s_name = known[i].n; s.s_port = htons(known[i].p); s.s_proto = "tcp";
+            return &s;
+        }
+    return NULL;
+}
+static uint32_t put_servent('''),]
+os3['qrx_os4_png.c'] = [('#include <zlib.h>', '#include "dc_inflate.h"')]
 for n in ('qrx_mos_exec.c qrx_mos_native.c qrx_mos_stubs.c qrx_mos_math.c qrx_mos_iffparse.c qrx_mos_datatypes.c qrx_mos_rexxbridge.c '
-          'qrx_os3_math.c qrx_os3_ocs.c qrx_os3_libs68.c qrx_os3_handler.c').split():
+          'qrx_os3_bridge.c qrx_os4_boopsi.c qrx_os4_reaction.c qrx_os4_gfx.c qrx_os4_ilbm.c qrx_os4_jpeg.c qrx_os3_math.c qrx_os3_ocs.c qrx_os3_libs68.c qrx_os3_handler.c').split():
     os3.setdefault(n, [])
 # the translator has to hear where the libraries write what may be code
 os3['qrx_mos_exec.c'] += [('static uint32_t f_copymem(qrx_mos_t *m)\n', 'void qrx_code_written(uint32_t a, uint32_t n);\nvoid qrx_code_all_written(void);\nstatic uint32_t f_copymem(qrx_mos_t *m)\n'),
@@ -391,6 +511,6 @@ copy(ec + 'full68k/qrx68100ec64.c', 'os3/qrx68100ec64.c',
         }
 #endif
         c->budget--;'''))
-for f in ('fast68.h', 'jit68.h', 'jit68gen.h', 'sh4emit.h'):
+for f in ('dc_inflate.h', 'fast68.h', 'jit68.h', 'jit68gen.h', 'sh4emit.h'):
     copy(here + '/' + f, 'os3/' + f)
 copy(here + '/os3_dc.c', 'os3/os3_dc.c')

@@ -1,5 +1,5 @@
 /* AmigaOS 3.x programs on the Dreamcast: what QRXOS3 takes from parts that are not built here
- * (PowerPC, MUI, Reggae, sockets, AmigaOS 4 bridges), and the chip registers. */
+ * (PowerPC, MUI, Reggae), and the chip registers. */
 #include <stdio.h>
 #include <math.h>
 #include "qrx_mos.h"
@@ -33,6 +33,13 @@ uint8_t *qrx_dc_chip(uint32_t a, uint32_t n)
         clock[51] = (uint8_t)v[6]; clock[63] = 4;
         return clock + (a - 0xDC0000u);
     }
+    if (a >= 0xA00000u && a + n <= 0x1000000u) {        /* the Kickstart's version; elsewhere nothing answers */
+        static const uint8_t rom[16] = { 0x11, 0x14, 0x4E, 0xF9, 0, 0xF8, 0, 0xD2, 0, 0, 0xFF, 0xFF, 0, 47, 0, 96 };
+        static uint8_t none[16];
+        memset(none, 0, sizeof none);
+        if ((a & 0xFFFFFu) >= 0x80000u && (a & 0x7FFFFu) + n <= 16u) memcpy(none, rom + (a & 0x7FFFFu), n);
+        return none;
+    }
     return NULL;
 }
 
@@ -47,7 +54,7 @@ void qrx_ppc_door_flush(void) { }
 void qrx_ppc_door_invalidate(uint32_t a, uint32_t n) { (void)a; (void)n; }
 void qrx_ppc_door_fast(void *f) { (void)f; }
 
-/* ---- MUI, Reggae, sockets, ixemul, xadmaster: none */
+/* ---- MUI, Reggae, ixemul, xadmaster: none */
 uint32_t qrx_mos_mui_sigmask(qrx_mos_t *m) { (void)m; return 0; }
 int64_t qrx_mos_mui_timer_ms(qrx_mos_t *m) { (void)m; return -1; }
 void qrx_mos_mui_timer_wake(qrx_mos_t *m) { (void)m; }
@@ -58,17 +65,14 @@ uint32_t qrx_mos_mui_process_entry(qrx_mos_t *m) { (void)m; return 0; }
 uint32_t qrx_mos_boopsi_dispatch(qrx_mos_t *m, uint32_t c, uint32_t o, uint32_t g) { (void)m; (void)c; (void)o; (void)g; return 0; }
 uint64_t qrx_mos_reggae_pump(qrx_mos_t *m) { (void)m; return 0; }
 void qrx_mos_reggae_cleanup(qrx_mos_t *m) { (void)m; }
-void qrx_mos_socket_cleanup(qrx_mos_t *m) { (void)m; }
 void qrx_mos_ixemul_init(qrx_mos_t *m, uint32_t b, uint32_t i) { (void)m; (void)b; (void)i; }
 void qrx_mos_xad_init(qrx_mos_t *m) { (void)m; }
 const qrx_mos_func_t *qrx_mos_direct_func(const char *lib, int32_t lvo) { (void)lib; (void)lvo; return NULL; }
 
-/* ---- AmigaOS 4 classes, Maggie: none */
-qrx_mos_libdef_t qrx_os3_blib_defs[1];
-const unsigned qrx_os3_nblibs = 0;
-void qrx_os3_bridge_defs(void) { }
-void qrx_os3_bridge_init(qrx_mos_t *m) { (void)m; }
-int qrx_os3_bridge_call(qrx_mos_t *m, uint32_t l, int32_t v, uint32_t *r) { (void)m; (void)l; (void)v; (void)r; return 0; }
+/* ---- AmigaOS 4's outline fonts, Maggie: none */
+int qrx_os4_font_text() { return 0; }
+unsigned qrx_os4_font_length() { return 0; }
+int gethostname(char *n, size_t k) { snprintf(n, k, "dreamcast"); return 0; }
 void qrx_os3_maggie_reset(void) { }
 
 /* ---- Ogg Vorbis: none */
