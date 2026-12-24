@@ -106,7 +106,27 @@ def cross(d, p, k):
     d.line(p(25, 7, 7, 25), 255, int(4 * k))
 
 
-for i, f in enumerate((arrow, lambda d, p, k: arrow(d, p, k, True), reload, keyboard, home, screen, globe, letters, cross)):
+def lens(d, p, k):
+    d.ellipse(p(7, 7, 21, 21), None, 255, int(2.6 * k))
+    d.line(p(19.5, 19.5, 26, 26), 255, int(3.2 * k))
+
+
+def play(d, p, k):
+    d.polygon(p(8, 4, 28, 16, 8, 28), 255)
+
+
+def youtube(d, p, k):
+    d.rounded_rectangle(p(1, 5, 31, 27), 6 * k, 255)
+    d.polygon(p(12.5, 10.5, 22, 16, 12.5, 21.5), 0)
+
+
+def flag(d, p, k):
+    d.line(p(6, 3, 6, 30), 255, int(2.8 * k))
+    d.polygon(p(6, 4, 28, 4, 23, 11, 28, 18, 6, 18), 255)
+
+
+for i, f in enumerate((arrow, lambda d, p, k: arrow(d, p, k, True), reload, keyboard, home, screen, globe, letters, cross, lens, play,
+                       youtube, flag)):
     symbol(0x100 + i, 36, f)
 symbol(0x110, 24, lambda d, p, k: d.ellipse(p(0, 0, 31.8, 31.8), 255))      # corners of rounded areas
 symbol(0x112, 24, lambda d, p, k: [d.pieslice(p(0, 0, 32, 32), a, a + 30, int(255 * (a + 30) / 360))

@@ -45,8 +45,50 @@ void dc_ui_caret(bool on, int bottom);   /* a text field of the page has the foc
 void dc_ui_extent(int top, int height);
 void dc_ui_history(bool back, bool forward);
 
-/* surface_dc.c: wakes the thread of NetSurf */
+/* surface_dc.c: wakes the thread of NetSurf; waits for that, at most so many ms */
 void dc_wake(void);
+void dc_wait(int ms);
+
+/* ---- main_dc.c: settings, on the first memory card */
+struct dc_settings { bool german, keys_german, edge; };
+extern struct dc_settings dc_settings;
+#define dc_german dc_settings.german
+#define T(en, de) (dc_german ? (de) : (en))
+void dc_settings_save(void);
+void dc_language(void);                 /* texts of NetSurf and pages, after a change */
+
+/* ---- yt_dc.c: YouTube. The first one returns when the person leaves it. */
+void dc_youtube(const char *text);      /* words, or "=" and the number of a video */
+bool dc_yt_active(void);
+bool dc_yt_input(const struct dc_input *in, bool *hide_pointer);
+bool dc_yt_key(int code);
+bool dc_yt_dirty(uint64_t now);
+bool dc_yt_pointer(void);
+void dc_yt_back(void);
+void dc_yt_draw(uint64_t now);
+void dc_yt_search(const char *words);
+const char *dc_yt_words(void);
+void dc_ui_ask_search(void);
+void dc_ui_changed(void);
+bool dc_navigate(const char *url);      /* true: a link to YouTube, it opens there */
+
+/* ---- drawing with letters and symbols, between ui_begin() and another texture */
+enum { UI_TEXT, UI_BOLD, UI_SYMBOL };
+enum { S_BACK = 0x100, S_FORWARD, S_RELOAD, S_KEYBOARD, S_HOME, S_EDGE, S_NETWORK, S_LAYOUT, S_CLOSE, S_LENS, S_PLAY,
+       S_YOUTUBE, S_LANGUAGE, S_DISC = 0x110, S_PLAIN, S_SPINNER, S_ARROW = 0x120, S_HAND };
+#define UI_ACCENT 0xffe85d04
+#define UI_TILE 0xff263340
+#define UI_WHITE 0xffffffff
+#define UI_GREY 0xff9fb0c0
+void ui_begin(void);
+void ui_part_of(float x, float y, float w, float h, float u, float v, float uw, float vh, int tw, int th);
+void ui_plain(float x, float y, float w, float h, uint32_t colour);
+void ui_symbol(int code, float x, float y, uint32_t colour);
+void ui_area(float x, float y, float w, float h, int r, uint32_t colour);
+int ui_width(int font, const char *s);
+float ui_text(int font, float x, float y, uint32_t colour, const char *s, int max);
+void ui_centred(int font, float x, float w, float y, uint32_t colour, const char *s);
+void ui_spinner(float x, float y, uint64_t now);
 
 /* gui.c */
 struct browser_window;

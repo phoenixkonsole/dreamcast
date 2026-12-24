@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #include <kos.h>
@@ -15,6 +16,12 @@
 #include <dc/maple/controller.h>
 #include <kos/fs_ramdisk.h>
 #include <kos/net.h>
+#include <dc/fs_vmu.h>
+#include <dc/maple/vmu.h>
+
+#include "utils/messages.h"
+#include "utils/nsoption.h"
+#include "dc_ui.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);
 
@@ -50,10 +57,21 @@ static bool y_held(void)
 	return false;
 }
 
+/* attached: a file written to /ram has the size of its buffer for stat() */
+static void put_page(const char *name, char *page, size_t size)
+{
+	void *old = NULL;
+	size_t n;
+
+	if (fs_ramdisk_detach(name, &old, &n) == 0)
+		free(old);
+	fs_ramdisk_attach(name, page, size);
+}
+
 static void status_page(bool check)
 {
 	static char table[512];
-	const bool de = access("/cd/res/german", F_OK) == 0;
+	const bool de = dc_german;
 	const netif_t *d = net_default_dev;
 	bool online = false;
 
@@ -70,11 +88,88 @@ static void status_page(bool check)
 			 "No broadband or LAN adapter found.");
 		printf("[DC] no network adapter\n");
 	}
-	/* attached: a file written to /ram has the size of its buffer for stat() */
 	size_t size;
 	char *page = dc_status(&size, table, online, check, de, tell);
 	if (page != NULL)
-		fs_ramdisk_attach("status.html", page, size);
+		put_page("status.html", page, size);
+}
+
+/* ---------------------------------------------------- settings and language */
+
+struct dc_settings dc_settings;
+#define FILE_NAME "DCBROWSER"
+
+static bool card(char *path)
+{
+	maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_MEMCARD);
+
+	if (dev != NULL)
+		sprintf(path, "/vmu/%c%d/" FILE_NAME, 'a' + dev->port, dev->unit);
+	return dev != NULL;
+}
+
+static void settings_load(void)
+{
+	char path[32], data[8] = "";
+	file_t f;
+
+	dc_german = dc_settings.keys_german = access("/cd/res/german", F_OK) == 0;
+	if (!card(path) || (f = fs_open(path, O_RDONLY)) == FILEHND_INVALID)
+		return;
+	if (fs_read(f, data, 7) == 7 && memcmp(data, "DCB1", 4) == 0) {
+		dc_german = data[4] == '1';
+		dc_settings.keys_german = data[5] == '1';
+		dc_settings.edge = data[6] == '1';
+	}
+	fs_close(f);
+	printf("[DC] settings %s\n", data);
+}
+
+void dc_settings_save(void)
+{
+	static uint8_t icon[512];
+	char path[32], data[16];
+	vmu_pkg_t p = { .desc_short = "Browser", .desc_long = "Dreamcast Browser settings", .app_id = "DCBROWSER",
+			.icon_cnt = 1, .icon_data = icon, .icon_pal = { 0, 0xfe50, 0xffff } };
+	file_t f;
+
+	if (!card(path))
+		return;
+	/* a globe */
+	for (int y = 0; y < 32; y++)
+		for (int x = 0; x < 32; x++) {
+			const int dx = x * 2 - 31, dy = y * 2 - 31, r = dx * dx + dy * dy, e = dx * dx * 5 + dy * dy;
+			const int c = r > 841 ? 0 : y == 8 || y == 15 || y == 16 || y == 23 || x == 15 || x == 16 ||
+				(e > 700 && e < 880) ? 2 : 1;
+			icon[y * 16 + x / 2] = x & 1 ? icon[y * 16 + x / 2] | c : c << 4;
+		}
+	sprintf(data, "DCB1%d%d%d", dc_german, dc_settings.keys_german, dc_settings.edge);
+	f = fs_open(path, O_WRONLY | O_CREAT | O_TRUNC);
+	if (f == FILEHND_INVALID)
+		return;
+	fs_vmu_set_header(f, &p);
+	fs_write(f, data, 7);
+	printf("[DC] settings saved %s: %d\n", data, fs_close(f));
+}
+
+static void start_page(void)
+{
+	FILE *f = fopen(dc_german ? "/cd/res/start.de.html" : "/cd/res/start.en.html", "rb");
+	char *page = malloc(8192);
+	const size_t n = f != NULL && page != NULL ? fread(page, 1, 8192, f) : 0;
+
+	if (f != NULL)
+		fclose(f);
+	put_page("start.html", page, n);
+}
+
+/* in the thread of NetSurf */
+void dc_language(void)
+{
+	messages_add_from_file(dc_german ? "/cd/res/Messages.de" : "/cd/res/Messages");
+	nsoption_set_charp(accept_language, strdup(dc_german ? "de, en;q=0.5" : "en"));
+	start_page();
+	status_page(false);
 }
 
 int main(int argc, char **argv)
@@ -90,6 +185,8 @@ int main(int argc, char **argv)
 		args[n++] = *a;
 	setenv("HOME", "/ram", 1);
 	setenv("NETSURFRES", "/cd/res/", 1);
+	settings_load();
+	start_page();
 	status_page(check);
 	if (check)
 		args[n++] = "file:///ram/status.html";

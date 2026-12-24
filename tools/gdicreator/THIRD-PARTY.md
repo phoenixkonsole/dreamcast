@@ -8,7 +8,8 @@
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
   **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
   (Independent JPEG Group), **libpng**, **zlib**, **Expat** (MIT);
-  letters of the menu from **DejaVu Sans** (Bitstream Vera license). Source code:
+  letters of the menu from **DejaVu Sans** (Bitstream Vera license);
+  decoders from **FFmpeg** 7.1.1 (LGPL 2.1 or later). Source code:
   `browser/build.sh` of this repository fetches it and applies the changes.
 - **pvrtex**, TapamN, with parts of **FFmpeg** (LGPL 2.1 or later) and the
   **stb** libraries by Sean Barrett: `pvrtex.wasm`. Source code: KallistiOS,
@@ -34,7 +35,8 @@
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
   **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**
   (Independent JPEG Group), **libpng**, **zlib**, **Expat** (MIT);
-  Schrift des Menüs aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Quelltext:
+  Schrift des Menüs aus **DejaVu Sans** (Bitstream-Vera-Lizenz);
+  Decoder aus **FFmpeg** 7.1.1 (LGPL 2.1 oder neuer). Quelltext:
   `browser/build.sh` in diesem Repository lädt ihn und wendet die Änderungen an.
 - **pvrtex**, TapamN, mit Teilen von **FFmpeg** (LGPL 2.1 oder neuer) und den
   **stb**-Bibliotheken von Sean Barrett: `pvrtex.wasm`. Quelltext: KallistiOS,

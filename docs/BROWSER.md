@@ -1,8 +1,9 @@
 # Browser für die Dreamcast
 
 Stand: NetSurf läuft in Flycast, zeigt Seiten von der Disc an und lässt sich mit
-Joypad, Maus und Tastatur bedienen. Netzwerk und echte Hardware sind noch nicht
-getestet, YouTube fehlt noch.
+Joypad, Maus und Tastatur bedienen. YouTube-Suche und Player laufen dort mit
+gespeicherten Antworten und einem Testfilm. Netzwerk und echte Hardware sind noch
+nicht getestet.
 
 ## Bauen und testen
 
@@ -25,7 +26,7 @@ emulierten Netzwerkadapter ein.
 - YouTube: suchen und abspielen.
 - Der Image Creator (`tools/gdicreator`) baut auch Browser-Images.
 
-## Aufbau (geplant)
+## Aufbau
 
 | Teil | Grundlage |
 |---|---|
@@ -95,6 +96,42 @@ bleiben flüssig, während NetSurf eine Seite aufbaut.
 - Zoom fehlt: Die eingebaute Schrift hat nur feste Größen, beim Verkleinern
   überlappen die Texte.
 
+## Sprache und Einstellungen
+
+Der Browser startet auf Englisch. Deutsch, Tastaturbelegung und TV-Rand stellt man
+im Menü um; beim Schließen landet die Wahl auf der ersten Memory Card (Datei
+`DCBROWSER`). Beide Sprachen sind auf jeder Disc.
+
+## YouTube
+
+Im Menü, auf der Startseite oder über einen Link auf ein Video. Die Ansicht
+(`browser/dc/yt_dc.c`) läuft im Thread von NetSurf. Die Webseite steht solange still,
+die Rechenzeit gehört dem Film.
+
+| | Liste | Film |
+|---|---|---|
+| Joypad | A: abspielen, X/START: suchen, L/R: blättern, B: Browser | A: Pause, links/rechts: 10 s, L/R: 1 min, B: zurück |
+| Tastatur | tippen: suchen, Pfeile, Enter, Esc | Leertaste, Pfeile, Bild auf/ab, Esc |
+| Maus | Kachel oder Suchfeld anklicken | Klick: Pause, Klick auf den Balken: springen |
+
+- Suche und Vorschaubilder kommen direkt von YouTube, die Antwort wird beim Laden
+  zerlegt und nicht aufgehoben (888 KB).
+- Film: 144p H.264 und AAC, in Stücken von etwa fünf Sekunden (`yt_net.c`), Decoder
+  aus FFmpeg 7.1.1 (`browser/ffmpeg.sh`, nur 8 Bit und einfache Genauigkeit).
+- Ist die Konsole zu langsam, fällt erst das Glätten der Blockkanten weg, dann Bilder,
+  auf denen kein anderes aufbaut.
+- Gemessen in Flycast, Testfilm aus dem Speicher: 30 Bilder/s, 11 ms je Bild, höchstens
+  8 ms Versatz. Flycast kennt keine Cache-Fehlzugriffe, die Konsole ist langsamer.
+- Mit dem Wikipedia-Artikel im Hintergrund belegt der Heap 11,0 MB, etwa 0,5 MB
+  bleiben. Reicht der Speicher nicht, kommt eine Meldung.
+- Die Schnittstelle von YouTube ist nicht offiziell. Verweigert YouTube ein Video, steht
+  der Grund auf dem Schirm; der Browser umgeht das nicht. Livestreams gehen nicht.
+- **Noch nicht geprüft: ein Film über das Netzwerk.** Aus der Cloud verlangt YouTube
+  eine Anmeldung. Suche und Bilder sind mit demselben Code am PC getestet.
+
+Test: `browser/tests/youtube.sh SEARCH.json [WÖRTER]`, danach
+`EXTRA=build/browser/yt scripts/test-browser.sh` (Antworten und Film von der Disc).
+
 ## Video
 
 Decoder aus FFmpeg 7.1.1, 10 s „Big Buck Bunny“ als H.264 Main mit 30 Bildern/s,
@@ -116,7 +153,9 @@ kommen noch dazu.
 
 - Zertifikate: 117 Stellen von Mozilla (certifi) in `/cd/res/ca.pem`. curl liest
   sie für jede Verbindung neu, in Flycast 0,26 s und 250 KB Heap, ohne das Lesen
-  von der Disc. mbedTLS prüft keine Ablaufdaten, weil die Uhr der Konsole oft
+  von der Disc. YouTube nimmt
+  zuerst nur die 9 Stellen in `ca-google.pem`, das spart je Verbindung etwa 230 KB.
+  mbedTLS prüft keine Ablaufdaten, weil die Uhr der Konsole oft
   nicht stimmt.
 - `stat()` meldet für Dateien, die nach `/ram` geschrieben wurden, die Größe des
   Puffers. Eigene Seiten deshalb mit `fs_ramdisk_attach` einhängen.
@@ -128,13 +167,12 @@ kommen noch dazu.
   mischt Speicherinhalt und Schwankungen der Zugriffszeiten. Für Bankgeschäfte
   und Ähnliches ist der Browser nicht gedacht.
 
-## YouTube
+## Prüfung des Anschlusses für YouTube
 
 - Die Suche antwortet ohne Schlüssel und ohne JavaScript (geprüft, 21 Treffer).
 - Die Adressen der Videos ließen sich aus der Cloud nicht abrufen: „Sign in to
   confirm you're not a bot“. Von einem privaten Anschluss ist das noch zu prüfen.
 - Die Schnittstelle ist nicht offiziell. YouTube kann sie jederzeit ändern.
-- 144p ist das Ziel, siehe „Video“.
 - Prüfung auf der Konsole: Y beim Start halten (`browser/dc/status_dc.c`). Auf dem
   PC: `browser/tests/status.sh`, mit `FAKE=yes` für den Fall, dass YouTube die
   Adressen herausgibt.
@@ -148,6 +186,8 @@ kommen noch dazu.
 - [x] H.264 in 144p messen (Flycast)
 - [x] Joypad, Maus und Tastatur
 - [x] Eigene Oberfläche, Bildschirmtastatur, deutsche Tastatur
+- [x] Englisch und Deutsch, Einstellungen auf der Memory Card
+- [x] YouTube: Suche und Player
+- [ ] Film von YouTube auf der Konsole prüfen
 - [ ] Geglättete Schrift in Seiten, Zoom
-- [ ] YouTube-Suche und Wiedergabe
 - [x] Image Creator

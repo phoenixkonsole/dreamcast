@@ -174,6 +174,10 @@ static void draw(nsfb_t *nsfb)
 	pvr_wait_ready();
 	pvr_scene_begin();
 	pvr_list_begin(PVR_LIST_OP_POLY);
+	if (dc_yt_active()) {
+		dc_yt_back();
+		goto above;
+	}
 	pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, TEX_W, TEX_H, page_tex,
 			 scale == 1 ? PVR_FILTER_NONE : PVR_FILTER_BILINEAR);
 	pvr_poly_compile(&hdr, &cxt);
@@ -186,6 +190,7 @@ static void draw(nsfb_t *nsfb)
 		v.y = top + (i & 2 ? nsfb->height * scale : 0);
 		pvr_prim(&v, sizeof(v));
 	}
+above:
 	pvr_list_finish();
 	pvr_list_begin(PVR_LIST_TR_POLY);
 	dc_ui_draw(px, py);
@@ -207,6 +212,11 @@ void dc_wake(void)
 {
 	if (sem_count(&work) <= 0)          /* -1: a thread waits */
 		sem_signal(&work);
+}
+
+void dc_wait(int ms)
+{
+	sem_wait_timed(&work, ms);
 }
 
 static kthread_t *picture;

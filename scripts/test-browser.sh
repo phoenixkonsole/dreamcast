@@ -5,10 +5,10 @@
 # saves the screen at the end, EXTRA=folder adds files to the disc, NET=yes
 # connects the emulated network adapter (needs Xvfb and ImageMagick). STEPS=script runs
 # beside it on the same display (xdotool), CONFIG=... adds options of Flycast,
-# FORMAT=cdi, BROWSER_LANG=en, NOREPORT=yes: a disc as the creator makes it.
+# DATA=folder keeps the memory card, FORMAT=cdi, BROWSER_LANG=de, NOREPORT=yes: a disc as the creator makes it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-url=${1:-file:///cd/res/start.html}
+url=${1:-file:///ram/start.html}
 seconds=${2:-40}
 build=build/browser
 out=$build/${NAME:-test}        # NAME: several runs at the same time
@@ -18,10 +18,11 @@ browser/creator.sh $out/res
 OUT=$out URL=$url python3 - <<'P'
 import os, sys
 sys.path.insert(0, "tools/gdicreator")
-from creator import browser, lang
-lang.use(os.environ.get("BROWSER_LANG", "de"))
+from creator import browser
 out, more = os.environ["OUT"], os.environ.get("EXTRA")
 extra = {} if os.environ.get("NOREPORT") else {"res/report": b"1"}
+if os.environ.get("BROWSER_LANG") == "de":
+    extra["res/german"] = b"1"
 if more:
     extra |= {os.path.relpath(os.path.join(r, f), more): os.path.join(r, f) for r, _, fs in os.walk(more) for f in fs}
 print(*browser.build(out, [os.environ.get("FORMAT", "gdi")], os.environ["URL"], folder=out + "/res", extra=extra), sep="\n")
@@ -29,7 +30,7 @@ P
 log=$out/flycast.log
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 case ${FORMAT:-gdi} in cdi) disc=$(realpath $out/Browser.cdi) ;; *) disc=$(realpath $out/Browser_GDI/disc.gdi) ;; esac
-export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_RUNTIME_DIR=$tmp SDL_AUDIODRIVER=dummy \
+export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=${DATA:-$tmp/data} XDG_RUNTIME_DIR=$tmp SDL_AUDIODRIVER=dummy \
     LIBGL_ALWAYS_SOFTWARE=1
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
 # DCNet off: the emulated adapter uses the network of this computer directly

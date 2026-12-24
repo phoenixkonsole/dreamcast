@@ -9,21 +9,7 @@ video=$(realpath "${1:?VIDEO}")
 out=$here/../../build/browser/codec; mkdir -p "$out"; cd "$out"
 version=7.1.1
 set +u; . "${KOS_DIR:-$HOME/kallistios}/environ.sh"; set -u
-if [ ! -d ffmpeg-$version ]; then
-    curl -fLO https://ffmpeg.org/releases/ffmpeg-$version.tar.xz
-    tar xJf ffmpeg-$version.tar.xz
-    # tables for transforms of up to two million values take 17 MB, AAC needs 2048
-    sed -i -E '/^ *SR_TABLE\((8192|[0-9]{5,})\)/d; /^DECL_SR_CODELET\((8192|[0-9]{5,}),/d; /&TX_NAME\(ff_tx_fft(8192|[0-9]{5,})_ns_def\)/d' \
-        ffmpeg-$version/libavutil/tx_template.c
-fi
-[ -f config.mak ] || [ -f ffbuild/config.mak ] || ffmpeg-$version/configure --enable-cross-compile \
-    --cross-prefix=sh-elf- --cc=kos-cc --ar=sh-elf-ar --arch=sh4 --target-os=none --disable-everything \
-    --disable-programs --disable-doc --disable-network --disable-pthreads --disable-avdevice --disable-avformat \
-    --disable-swscale --disable-swresample --disable-avfilter --disable-postproc --disable-debug \
-    --disable-runtime-cpudetect --enable-small --enable-decoder=h264,aac --enable-parser=h264,aac \
-    --disable-iconv --disable-zlib --optflags=-O3 \
-    --extra-cflags="-Wno-error=incompatible-pointer-types -Wno-error=int-conversion"
-make -j"$(nproc)" libavcodec/libavcodec.a libavutil/libavutil.a
+"$here/../ffmpeg.sh"
 enc() {
     ffmpeg -loglevel error -y -t 10 -i "$video" -an -vf "scale=$1:$2" -c:v libx264 -profile:v main -b:v "$3" \
         -maxrate "$4" -bufsize "$4" -g 150 -f h264 "$5"

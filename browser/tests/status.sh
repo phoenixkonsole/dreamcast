@@ -73,7 +73,7 @@ CURLcode curl_global_init(long f) { (void)f; return CURLE_OK; }
 void curl_global_cleanup(void) {}
 C
 ${CC:-gcc} -Wall -Wextra -fsanitize=address,undefined -g \
-    -DSTATUS_CA="\"${CURL_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}\"" "$here/../dc/status_dc.c" "$tmp/main.c" ${FAKE:+"$tmp/fake.c"} -lcurl -o "$tmp/status"
+    -DSTATUS_CA="\"${CURL_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}\"" -iquote "$here/../dc/include" "$here/../dc/status_dc.c" "$here/../dc/yt_net.c" "$tmp/main.c" ${FAKE:+"$tmp/fake.c"} -lcurl -o "$tmp/status"
 "$tmp/status" "$1"
 if [ -n "${FAKE:-}" ]; then     # 160 has no address, 18 comes before 133
     grep -q '2 Videos gefunden' "$1" && grep -q 'Formate: 18 160 133' "$1" && grep -q 'Format 18, 250 KB' "$1" && echo "status: ok"

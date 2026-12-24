@@ -9,14 +9,14 @@ from __future__ import annotations
 import os
 import re
 
-from . import image, lang
+from . import image
 from .build import FORMATS, RESOURCES, Cancelled, DataError
 from .lang import tr
 
 FOLDER = os.path.join(RESOURCES, "browser")
-START = "file:///cd/res/start.html"
+START = "file:///ram/start.html"
 FILES = ("default.css", "internal.css", "quirks.css", "adblock.css", "licence.html", "credits.html", "netsurf.png",
-         "ui.bin")
+         "ui.bin", "Messages", "Messages.de", "start.en.html", "start.de.html")
 NOTE = b"NetSurf for Dreamcast, GPL v2. Its source code is made by browser/build.sh of the project.\r\n"
 
 
@@ -35,23 +35,18 @@ def address(text: str) -> str:
     return text or START
 
 
-def certificates() -> bytes:
-    """the certificate authorities for https, without the comments between them"""
+def certificates(only: bytes = b"") -> bytes:
+    """the certificate authorities for https, without the comments between them. only: names, a pattern"""
     import certifi
-    found = re.findall(rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", _read("", certifi.where()), re.S)
+    found = re.findall(rb'# Label: "' + only + rb'.*?(-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----)', _read("", certifi.where()), re.S)
     return b"\n".join(found) + b"\n"
 
 
 def disc_files(homepage: str = "", folder: str = FOLDER) -> dict:
-    code = lang.current
     files = {f"res/{n}": _read(folder, n) for n in FILES}
-    files["res/Messages"] = _read(folder, f"Messages.{code}")
-    files["res/start.html"] = _read(folder, f"start.{code}.html")
     files["res/ca.pem"] = certificates()
-    if code == "de":
-        files["res/german"] = b"1"
-    options = {"homepage_url": address(homepage), "ca_bundle": "/cd/res/ca.pem",
-               "accept_language": "de, en;q=0.5" if code == "de" else "en"}
+    files["res/ca-google.pem"] = certificates(b"(?:GTS Root|GlobalSign)")       # YouTube, saves memory
+    options = {"homepage_url": address(homepage), "ca_bundle": "/cd/res/ca.pem", "accept_language": "en"}
     files["res/Choices"] = _read(folder, "Choices") + "".join(f"{k}:{v}\n" for k, v in options.items()).encode()
     return files
 

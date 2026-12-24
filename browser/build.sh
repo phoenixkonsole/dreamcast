@@ -69,7 +69,7 @@ char *realpath(const char *path, char *resolved_path);
 H
     fb=$src/netsurf/frontends/framebuffer
     sed -i 's/^main(int argc, char\*\* argv)/netsurf_main(int argc, char** argv)/' "$fb/gui.c"
-    sed -i 's/^S_FRONTEND := gui.c /&main_dc.c compat_dc.c status_dc.c ui_dc.c /' "$fb/Makefile"
+    sed -i 's/^S_FRONTEND := gui.c /&main_dc.c compat_dc.c status_dc.c ui_dc.c yt_dc.c yt_net.c /' "$fb/Makefile"
     grep -q '^netsurf_main' "$fb/gui.c" && grep -q main_dc.c "$fb/Makefile"
     sed -i 's/^SURFACE_HANDLER_yes := surface.c ram.c/& surface_dc.c/' "$src/libnsfb/src/surface/Makefile"
     # no small pictures of the pages in the history, each takes 1.3 MB for a moment
@@ -79,15 +79,21 @@ H
     touch "$src/.patched"
 fi
 cp "$here/dc/surface_dc.c" "$src/libnsfb/src/surface/"
-cp "$here/dc/main_dc.c" "$here/dc/compat_dc.c" "$here/dc/status_dc.c" "$here/dc/ui_dc.c" "$src/netsurf/frontends/framebuffer/"
+cp "$here/dc/main_dc.c" "$here/dc/compat_dc.c" "$here/dc/status_dc.c" "$here/dc/ui_dc.c" \
+    "$here/dc/yt_dc.c" "$here/dc/yt_net.c" "$src/netsurf/frontends/framebuffer/"
 cp "$here/netsurf.config" "$src/netsurf/Makefile.config"
+
+echo "== decoders of FFmpeg"
+OUT=$out "$here/ffmpeg.sh"
+codec=$out/codec
+printf 'LDFLAGS += -L%s/libavcodec -L%s/libavutil -lavcodec -lavutil -lm\n' "$codec" "$codec" >>"$src/netsurf/Makefile.config"
 
 inst=$src/inst-framebuffer
 export PKG_CONFIG_PATH=$inst/lib/pkgconfig
 export PKG_CONFIG_LIBDIR=$KOS_SYSROOT/lib/pkgconfig
 export PATH=$PATH:$inst/bin
 # int32_t is "long" here, NetSurf mixes it with int; both have 32 bits
-export KOS_CFLAGS="$KOS_CFLAGS -Wno-error=incompatible-pointer-types -I$here/dc/include"
+export KOS_CFLAGS="$KOS_CFLAGS -Wno-error=incompatible-pointer-types -I$here/dc/include -idirafter $codec -idirafter $(ls -d "$codec"/ffmpeg-*/)"
 args=(${MAKE_ARGS:-} -j"$jobs" HOST=sh-elf BUILD=x86_64-linux-gnu TARGET=framebuffer CC=kos-cc AR=kos-ar BUILD_CC=gcc Q=@)
 libs="buildsystem libnslog libwapcaplet libparserutils libcss libhubbub libdom libnsbmp libnsgif libnsutils
       libutf8proc libnspsl libsvgtiny libnsfb"

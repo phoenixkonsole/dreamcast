@@ -14,5 +14,6 @@ sh-elf-objcopy -O binary -R .stack "$out/netsurf.elf" "$to/1ST_READ.BIN"
 for f in default.css internal.css quirks.css adblock.css licence.html credits.html netsurf.png; do
     install -m 644 "$(realpath "$res/$f")" "$to/$f"
 done
-for l in de en; do install -m 644 "$(realpath "$res/$l/Messages")" "$to/Messages.$l"; done
+install -m 644 "$(realpath "$res/en/Messages")" "$to/Messages"
+install -m 644 "$(realpath "$res/de/Messages")" "$to/Messages.de"
 install -m 644 "$here/Choices" "$here"/pages/start.*.html "$here/ui/ui.bin" "$to/"

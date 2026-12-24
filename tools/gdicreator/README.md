@@ -76,9 +76,10 @@ are built by `.github/workflows/gdicreator.yml`.
 
 "Make a browser disc" makes a disc with a web browser (NetSurf, no JavaScript)
 from the output folder and formats above. It needs no game data. The console
-needs a broadband or LAN adapter; the modem is not supported. YouTube videos do
-not play yet: hold Y while the console starts to check whether your connection
-gets their addresses.
+needs a broadband or LAN adapter; the modem is not supported. The browser starts
+in English, its menu switches to German. YouTube has a search and a player of its
+own (144p). It is untested with real videos over the network: if one does not play,
+hold Y while the console starts to check whether your connection gets the addresses.
 
 ```sh
 python tools/gdicreator/gdicreator.py --browser OUTPUT --gdi --homepage example.com
@@ -183,8 +184,10 @@ Programme baut `.github/workflows/gdicreator.yml`.
 
 „Browser-Disc erstellen“ macht mit Zielordner und Ausgabe von oben eine Disc mit
 einem Webbrowser (NetSurf, ohne JavaScript). Spieldaten braucht sie nicht. Die
-Konsole braucht einen Breitband- oder LAN-Adapter, das Modem geht nicht. YouTube
-spielt noch nicht: Wer beim Start der Konsole Y hält, prüft, ob der eigene
+Konsole braucht einen Breitband- oder LAN-Adapter, das Modem geht nicht. Der
+Browser startet auf Englisch, im Menü lässt er sich auf Deutsch umstellen. YouTube
+hat eine eigene Suche und einen Player (144p). Mit echten Videos über das Netzwerk
+ist er noch ungetestet: Spielt eines nicht, prüft Y beim Start der Konsole, ob der
 Anschluss die Adressen der Videos bekommt.
 
 ```sh

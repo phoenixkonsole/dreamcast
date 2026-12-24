@@ -16,9 +16,9 @@ def language():
     lang.use(before)
 
 
-@pytest.mark.parametrize("code,title", [("de", "Startseite"), ("en", "Start page")])
-def test_disc(tmp_path, code, title):
-    lang.use(code)
+@pytest.mark.parametrize("code", ["de", "en"])
+def test_disc(tmp_path, code):
+    lang.use(code)          # the browser has both languages, no matter which one the creator uses
     seen = []
     made = browser.build(str(tmp_path), ["gdi", "cdi", "tracks"], progress=lambda p, t: seen.append(p))
     assert [os.path.relpath(m, tmp_path) for m in made] == [
@@ -29,8 +29,10 @@ def test_disc(tmp_path, code, title):
     boot = open(os.path.join(browser.FOLDER, "1ST_READ.BIN"), "rb").read()
     assert files["1ST_READ.BIN"] == boot and track[:16] == b"SEGA SEGAKATANA "
     assert b"BROWSER_DC" in track[16 * 2048:17 * 2048]
-    assert title.encode() in files["res/start.html"] and ("res/german" in files) == (code == "de")
+    assert b"Start page" in files["res/start.en.html"] and b"Startseite" in files["res/start.de.html"]
+    assert files["res/Messages"] != files["res/Messages.de"] and "res/german" not in files
     assert files["res/ca.pem"].count(b"BEGIN CERT") == files["res/ca.pem"].count(b"END CERT") > 50
+    assert 4 <= files["res/ca-google.pem"].count(b"BEGIN CERT") < 20
     choices = dict(line.split(":", 1) for line in files["res/Choices"].decode().splitlines())
     assert choices["homepage_url"] == browser.START and choices["ca_bundle"] == "/cd/res/ca.pem"
     assert "res/report" not in files        # no log and no measurements on the discs of the player

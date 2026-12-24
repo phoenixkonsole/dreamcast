@@ -21,22 +21,15 @@
 #include "desktop/browser_history.h"
 
 #include "dc_ui.h"
+#include "yt_net.h"
 
 #define W 640
 #define H 480
 #define MARGIN 24               /* televisions hide the edge of the picture */
 #define PANEL 304
 
-enum { TEXT, BOLD, SYMBOL };
-enum { S_BACK = 0x100, S_FORWARD, S_RELOAD, S_KEYBOARD, S_HOME, S_EDGE, S_NETWORK, S_LAYOUT, S_CLOSE,
-       S_DISC = 0x110, S_PLAIN, S_SPINNER, S_ARROW = 0x120, S_HAND };
-
-#define ACCENT 0xffe85d04
 #define PANEL_COLOUR 0xfa141c26
-#define TILE 0xff263340
 #define DISABLED 0xff1b242e
-#define WHITE 0xffffffff
-#define GREY 0xff9fb0c0
 
 /* ------------------------------------------------------------- shared data */
 
@@ -50,7 +43,9 @@ static struct {
 } page;
 static volatile bool changed;
 
-enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY };
+void dc_ui_changed(void) { changed = true; }
+
+enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_SAVE };
 static struct { uint8_t what; int value; char *text; } commands[64];
 static unsigned c_in, c_out;
 static int scroll_x, scroll_y;
@@ -144,6 +139,19 @@ void dc_ui_extent(int top, int height)
 
 /* ----------------------------------------------------- thread of NetSurf */
 
+/* a click or an address: YouTube does not go to the page but to yt_dc.c */
+bool dc_navigate(const char *url)
+{
+	char what[128];
+	const int kind = yt_link(url, what + 1, sizeof(what) - 1);
+
+	if (kind == 0)
+		return false;
+	what[0] = '=';
+	order(C_YOUTUBE, 0, strdup(kind == 1 ? what : what + 1));
+	return true;
+}
+
 static void navigate(const char *text)
 {
 	char *full = malloc(strlen(text) * 3 + 64), *o = full;
@@ -222,6 +230,13 @@ bool dc_ui_commands(void)
 		case C_HOME: navigate(nsoption_charp(homepage_url)); break;
 		case C_OPEN: navigate(text); break;
 		case C_KEY: key(bw, value); break;
+		case C_YOUTUBE: dc_youtube(text != NULL ? text : ""); break;
+		case C_LANGUAGE:
+			dc_language();
+			if (strncmp(page.url, "file:///ram/", 12) == 0)
+				browser_window_reload(bw, true);
+			break;
+		case C_SAVE: dc_settings_save(); break;
 		}
 		free(text);
 	}
@@ -251,8 +266,6 @@ static struct glyph *glyphs;
 static int glyph_count;
 static pvr_ptr_t tex;
 static float z;
-static bool german;
-#define T(en, de) (german ? (de) : (en))
 
 static const struct glyph *find(int font, unsigned code)
 {
@@ -268,12 +281,27 @@ static const struct glyph *find(int font, unsigned code)
 		else
 			b = m - 1;
 	}
-	return code == '?' || font == SYMBOL ? NULL : find(font, '?');
+	return code == '?' || font == UI_SYMBOL ? NULL : find(font, '?');
 }
 
-static void part(float x, float y, float w, float h, float u, float v, float uw, float vh, uint32_t colour)
+/* the texture of letters and symbols for all that follows */
+void ui_begin(void)
 {
-	pvr_vertex_t p = { .argb = colour, .z = z };
+	pvr_poly_cxt_t cxt;
+	pvr_poly_hdr_t hdr;
+
+	pvr_poly_cxt_txr(&cxt, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_TWIDDLED, TEX, TEX, tex, PVR_FILTER_NONE);
+	cxt.gen.culling = PVR_CULLING_NONE;
+	pvr_poly_compile(&hdr, &cxt);
+	pvr_prim(&hdr, sizeof(hdr));
+}
+
+static uint32_t tint = UI_WHITE;
+
+/* a rectangle of the texture in use, which has tw x th pixels */
+void ui_part_of(float x, float y, float w, float h, float u, float v, float uw, float vh, int tw, int th)
+{
+	pvr_vertex_t p = { .argb = tint, .z = z };
 
 	if (w <= 0 || h <= 0)
 		return;
@@ -281,37 +309,44 @@ static void part(float x, float y, float w, float h, float u, float v, float uw,
 		p.flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
 		p.x = x + (i & 1 ? w : 0);
 		p.y = y + (i & 2 ? h : 0);
-		p.u = (u + (i & 1 ? uw : 0)) / TEX;
-		p.v = (v + (i & 2 ? vh : 0)) / TEX;
+		p.u = (u + (i & 1 ? uw : 0)) / tw;
+		p.v = (v + (i & 2 ? vh : 0)) / th;
 		pvr_prim(&p, sizeof(p));
 	}
 	z += 0.001f;
 }
 
-static void plain(float x, float y, float w, float h, uint32_t colour)
+static void part(float x, float y, float w, float h, float u, float v, float uw, float vh, uint32_t colour)
 {
-	const struct glyph *g = find(SYMBOL, S_PLAIN);
+	tint = colour;
+	ui_part_of(x, y, w, h, u, v, uw, vh, TEX, TEX);
+	tint = UI_WHITE;
+}
+
+void ui_plain(float x, float y, float w, float h, uint32_t colour)
+{
+	const struct glyph *g = find(UI_SYMBOL, S_PLAIN);
 	part(x, y, w, h, g->x + 1, g->y + 1, 1, 1, colour);
 }
 
-static void symbol(int code, float x, float y, uint32_t colour)
+void ui_symbol(int code, float x, float y, uint32_t colour)
 {
-	const struct glyph *g = find(SYMBOL, code);
+	const struct glyph *g = find(UI_SYMBOL, code);
 	part(x, y, g->w, g->h, g->x, g->y, g->w, g->h, colour);
 }
 
 /* with round corners, radius up to 12 */
-static void area(float x, float y, float w, float h, int r, uint32_t colour)
+void ui_area(float x, float y, float w, float h, int r, uint32_t colour)
 {
-	const struct glyph *g = find(SYMBOL, S_DISC);
+	const struct glyph *g = find(UI_SYMBOL, S_DISC);
 	const float half = g->w / 2.0f;
 
 	for (int i = 0; i < 4; i++)
 		part(i & 1 ? x + w - r : x, i & 2 ? y + h - r : y, r, r, g->x + (i & 1 ? half : 0),
 		     g->y + (i & 2 ? half : 0), half, half, colour);
-	plain(x + r, y, w - 2 * r, r, colour);
-	plain(x, y + r, w, h - 2 * r, colour);
-	plain(x + r, y + h - r, w - 2 * r, r, colour);
+	ui_plain(x + r, y, w - 2 * r, r, colour);
+	ui_plain(x, y + r, w, h - 2 * r, colour);
+	ui_plain(x + r, y + h - r, w - 2 * r, r, colour);
 }
 
 static unsigned next_char(const char **s)
@@ -328,7 +363,7 @@ static unsigned next_char(const char **s)
 	return c > 0xffff ? '?' : c;
 }
 
-static int width(int font, const char *s)
+int ui_width(int font, const char *s)
 {
 	int w = 0;
 	while (*s)
@@ -337,9 +372,9 @@ static int width(int font, const char *s)
 }
 
 /* cut with ... if longer than max; returns the end */
-static float text(int font, float x, float y, uint32_t colour, const char *s, int max)
+float ui_text(int font, float x, float y, uint32_t colour, const char *s, int max)
 {
-	const bool cut = max > 0 && width(font, s) > max;
+	const bool cut = max > 0 && ui_width(font, s) > max;
 	const float end = x + max - 16;
 
 	while (*s) {
@@ -354,10 +389,10 @@ static float text(int font, float x, float y, uint32_t colour, const char *s, in
 	return x;
 }
 
-static void centred(int font, float x, float w, float y, uint32_t colour, const char *s)
+void ui_centred(int font, float x, float w, float y, uint32_t colour, const char *s)
 {
-	int tw = width(font, s);
-	text(font, (int)(x + (tw < w ? (w - tw) / 2 : 0)), y, colour, s, w);
+	int tw = ui_width(font, s);
+	ui_text(font, (int)(x + (tw < w ? (w - tw) / 2 : 0)), y, colour, s, w);
 }
 
 /* ------------------------------------------------------------------- menu */
@@ -367,20 +402,20 @@ static float shown;             /* 0..1 how far the panel is up */
 static int drawn_mode = MENU;   /* what the panel shows while it leaves */
 static int px, py;              /* pointer */
 static bool pointer_hidden;     /* moved with the D-pad inside of a panel */
+static bool by_pad;             /* the last choice was made with it */
 static int menu_at;
-static bool layout_german;
-static bool edge;               /* page smaller, for televisions that hide the edge */
+static bool unsaved;            /* settings changed in the menu */
 
-enum { M_BACK, M_FORWARD, M_RELOAD, M_ADDRESS, M_HOME, M_NETWORK, M_LAYOUT, M_EDGE, M_COUNT };
+enum { M_BACK, M_FORWARD, M_RELOAD, M_ADDRESS, M_YOUTUBE, M_HOME, M_NETWORK, M_LANGUAGE, M_LAYOUT, M_EDGE, M_COUNT };
 
 #define ROW (M_COUNT / 2)
 
 static void tile_box(int i, int *x, int *y)
 {
-	*x = MARGIN + (i % ROW) * 150;
+	*x = MARGIN + (i % ROW) * 120;
 	*y = 80 + (i / ROW) * 92;
 }
-#define TILE_W 142
+#define TILE_W 112
 #define TILE_H 84
 
 static bool tile_active(int i)
@@ -397,8 +432,11 @@ static void open_panel(int m)
 static void close_panel(void)
 {
 	mode = PAGE;
-	pointer_hidden = false;
+	pointer_hidden = by_pad && dc_yt_active();
 	changed = true;
+	if (unsaved)
+		order(C_SAVE, 0, NULL);
+	unsaved = false;
 }
 
 static void open_keys(bool address);
@@ -414,33 +452,40 @@ static void choose(int i)
 	case M_ADDRESS: open_keys(true); return;
 	case M_HOME: order(C_HOME, 0, NULL); break;
 	case M_NETWORK: order(C_OPEN, 0, strdup("file:///ram/status.html")); break;
-	case M_LAYOUT: layout_german = !layout_german; changed = true; return;        /* the menu stays */
-	case M_EDGE: edge = !edge; changed = true; return;
+	case M_YOUTUBE: order(C_YOUTUBE, 0, NULL); break;
+	case M_LANGUAGE:                /* a German keyboard is likely then */
+		dc_settings.german = dc_settings.keys_german = !dc_settings.german;
+		order(C_LANGUAGE, 0, NULL);
+		changed = unsaved = true;
+		return;
+	case M_LAYOUT: dc_settings.keys_german = !dc_settings.keys_german; changed = unsaved = true; return;        /* the menu stays */
+	case M_EDGE: dc_settings.edge = !dc_settings.edge; changed = unsaved = true; return;
 	}
 	close_panel();
 }
 
 static void draw_menu(int top)
 {
-	static const uint16_t symbols[M_COUNT] = { S_BACK, S_FORWARD, S_RELOAD, S_KEYBOARD, S_HOME, S_NETWORK, S_LAYOUT, S_EDGE };
+	static const uint16_t symbols[M_COUNT] = { S_BACK, S_FORWARD, S_RELOAD, S_KEYBOARD, S_YOUTUBE, S_HOME, S_NETWORK,
+						    S_LANGUAGE, S_LAYOUT, S_EDGE };
 	const char *names[M_COUNT] = {
 		T("Back", "Zurück"), T("Forward", "Vor"), page.loading ? T("Stop", "Anhalten") : T("Reload", "Neu laden"),
-		T("Address", "Adresse"), T("Home", "Startseite"),
-		T("Network", "Netzwerk"), layout_german ? T("Keys: DE", "Tasten: DE") : T("Keys: US", "Tasten: US"),
-		edge ? T("TV edge: on", "TV-Rand: an") : T("TV edge: off", "TV-Rand: aus") };
+		T("Address", "Adresse"), "YouTube", T("Home", "Startseite"),
+		T("Network", "Netzwerk"), T("English", "Deutsch"), dc_settings.keys_german ? T("Keys: DE", "Tasten: DE") : T("Keys: US", "Tasten: US"),
+		dc_settings.edge ? T("TV edge: on", "TV-Rand: an") : T("TV edge: off", "TV-Rand: aus") };
 
-	text(BOLD, MARGIN, top + 16, WHITE, page.title[0] ? page.title :
+	ui_text(UI_BOLD, MARGIN, top + 16, UI_WHITE, page.title[0] ? page.title :
 	     page.loading ? T("Loading ...", "Lädt ...") : T("No title", "Ohne Titel"), W - 2 * MARGIN);
-	text(TEXT, MARGIN, top + 46, GREY, page.url, W - 2 * MARGIN);
+	ui_text(UI_TEXT, MARGIN, top + 46, UI_GREY, page.url, W - 2 * MARGIN);
 	for (int i = 0; i < M_COUNT; i++) {
 		int x, y;
 		const bool on = tile_active(i);
 		tile_box(i, &x, &y);
 		y += top;
-		area(x, y, TILE_W, TILE_H, 10, i == menu_at ? (on ? ACCENT : 0xff5a3a22) : on ? TILE : DISABLED);
-		symbol(page.loading && i == M_RELOAD ? S_CLOSE : symbols[i], x + (TILE_W - 36) / 2, y + 12,
-		       on ? WHITE : 0xff556370);
-		centred(TEXT, x + 2, TILE_W - 4, y + 56, on ? WHITE : 0xff556370, names[i]);
+		ui_area(x, y, TILE_W, TILE_H, 10, i == menu_at ? (on ? UI_ACCENT : 0xff5a3a22) : on ? UI_TILE : DISABLED);
+		ui_symbol(page.loading && i == M_RELOAD ? S_CLOSE : symbols[i], x + (TILE_W - 36) / 2, y + 12,
+		       on ? UI_WHITE : 0xff556370);
+		ui_centred(UI_TEXT, x + 2, TILE_W - 4, y + 56, on ? UI_WHITE : 0xff556370, names[i]);
 	}
 }
 
@@ -463,6 +508,8 @@ struct cap { float x, w; int row, code; };
 static struct cap caps[60];
 static int cap_count, cap_at;
 static bool shift, symbols, address;
+static bool for_search;                 /* the line is for the search of YouTube, not an address */
+static volatile bool ask_search;
 static uint16_t line[256];              /* the address being typed */
 static int line_len, line_at;
 static bool line_fresh;                 /* the first letter replaces the old address */
@@ -481,7 +528,7 @@ static void build_caps(void)
 
 	cap_count = 0;
 	for (int r = 0; r < 4; r++) {
-		const char *s = rows[symbols ? 2 : german ? 0 : 1][r];
+		const char *s = rows[symbols ? 2 : dc_german ? 0 : 1][r];
 		int c = 0;
 		if (r == 3)
 			caps[cap_count++] = (struct cap){ MARGIN + c++ * unit, unit - 4, r, K_SHIFT };
@@ -503,11 +550,12 @@ static void build_caps(void)
 static void open_keys(bool for_address)
 {
 	address = for_address;
+	for_search = address && dc_yt_active();
 	shift = symbols = false;
 	build_caps();
 	cap_at = 11;
 	if (address) {
-		const char *s = page.url;
+		const char *s = for_search ? dc_yt_words() : page.url;
 		mutex_lock(&lock);
 		for (line_len = 0; *s && line_len < 255;)
 			line[line_len++] = next_char(&s);
@@ -538,10 +586,13 @@ static void line_done(void)
 		}
 	}
 	*o = 0;
-	if (line_len > 0)
+	if (line_len > 0 && !for_search)
 		order(C_OPEN, 0, out);
-	else
+	else {
+		if (line_len > 0)
+			dc_yt_search(out);
 		free(out);
+	}
 	close_panel();
 }
 
@@ -628,27 +679,27 @@ static void draw_keys(int top)
 	if (address) {
 		int from = 0, w = 0, x = MARGIN + 10;
 		const int room = W - 2 * MARGIN - 20;
-		area(MARGIN, top + 14, W - 2 * MARGIN, 34, 8, 0xffffffff);
+		ui_area(MARGIN, top + 14, W - 2 * MARGIN, 34, 8, 0xffffffff);
 		for (int i = line_at - 1; i >= 0; i--)          /* the place of typing stays visible */
-			if ((w += find(TEXT, line[i])->advance) > room - 20) {
+			if ((w += find(UI_TEXT, line[i])->advance) > room - 20) {
 				from = i + 1;
 				break;
 			}
 		if (line_fresh)         /* selected */
-			plain(x - 2, top + 20, room + 4, 22, 0xffffd9bf);
+			ui_plain(x - 2, top + 20, room + 4, 22, 0xffffd9bf);
 		for (int i = from; i <= line_len; i++) {
 			if (i == line_at && !line_fresh)
-				plain(x, top + 20, 2, 22, ACCENT);
+				ui_plain(x, top + 20, 2, 22, UI_ACCENT);
 			if (i == line_len)
 				break;
-			const struct glyph *g = find(TEXT, line[i]);
+			const struct glyph *g = find(UI_TEXT, line[i]);
 			if (x + g->advance > MARGIN + 10 + room)
 				break;
 			part(x + g->dx, top + 22 + g->dy, g->w, g->h, g->x, g->y, g->w, g->h, 0xff102030);
 			x += g->advance;
 		}
 	} else
-		text(BOLD, MARGIN, top + 18, WHITE, T("Type into the page", "Text in die Seite eingeben"), 0);
+		ui_text(UI_BOLD, MARGIN, top + 18, UI_WHITE, T("Type into the page", "Text in die Seite eingeben"), 0);
 
 	for (int i = 0; i < cap_count; i++) {
 		const struct cap *c = &caps[i];
@@ -656,21 +707,21 @@ static void draw_keys(int top)
 		const bool special = c->code < 32 && c->code != ' ';
 		char s[8];
 		const char *name = s;
-		area(x, y, w, KEY_H, 7, i == cap_at ? ACCENT : (c->code == K_SHIFT && shift) || (c->code == K_SYMBOLS && symbols) ?
-		     0xff4d6478 : special ? 0xff1f2a35 : TILE);
+		ui_area(x, y, w, KEY_H, 7, i == cap_at ? UI_ACCENT : (c->code == K_SHIFT && shift) || (c->code == K_SYMBOLS && symbols) ?
+		     0xff4d6478 : special ? 0xff1f2a35 : UI_TILE);
 		switch (c->code) {
 		case K_SHIFT: name = "⇧"; break;
 		case K_SYMBOLS: name = symbols ? "abc" : "#+="; break;
 		case K_DOMAIN: name = T(".com", ".de"); break;
 		case K_DELETE: name = "⌫"; break;
-		case K_DONE: name = address ? T("Open", "Öffnen") : "Enter"; break;
+		case K_DONE: name = for_search ? T("Search", "Suchen") : address ? T("Open", "Öffnen") : "Enter"; break;
 		case ' ': name = T("Space", "Leertaste"); break;
 		default: encode(s, c->code);
 		}
 		if (special || c->code == ' ')
-			centred(TEXT, x, w, y + 10, WHITE, name);
+			ui_centred(UI_TEXT, x, w, y + 10, UI_WHITE, name);
 		else
-			centred(BOLD, x, w, y + 8, WHITE, name);
+			ui_centred(UI_BOLD, x, w, y + 8, UI_WHITE, name);
 	}
 }
 
@@ -777,12 +828,22 @@ bool dc_ui_input(const struct dc_input *in)
 	py = in->y;
 	if (glyphs == NULL)
 		return false;
+	if (in->moved || in->click)
+		by_pad = false;
+	else if (dx != 0 || dy != 0)
+		by_pad = true;
 	if (in->moved) {
 		pointer_hidden = false;
 		changed = true;
 	}
+	if (ask_search) {
+		ask_search = false;
+		pointer_hidden = by_pad;
+		open_keys(true);
+		return true;
+	}
 	if (mode == PAGE)
-		return page_input(in);
+		return dc_yt_active() ? dc_yt_input(in, &pointer_hidden) : page_input(in);
 	if (in->pressed & (CONT_B | (mode == MENU ? CONT_START : 0)) || in->right) {
 		close_panel();
 		return true;
@@ -846,8 +907,8 @@ static int letter(int k, bool up, bool alt)
 		{ 0x30, ']', '}' }, { 0x31, '\\', '|' }, { 0x32, '#', '~' }, { 0x33, ';', ':' }, { 0x34, '\'', '"' },
 		{ 0x35, '`', '~' }, { 0x36, ',', '<' }, { 0x37, '.', '>' }, { 0x38, '/', '?' }, { 0x64, '\\', '|' } };
 	static const char numbers[] = "/*-+\r1234567890.";
-	const uint16_t (*t)[4] = layout_german ? de : us;
-	const int n = layout_german ? sizeof(de) / sizeof(*de) : sizeof(us) / sizeof(*us);
+	const uint16_t (*t)[4] = dc_settings.keys_german ? de : us;
+	const int n = dc_settings.keys_german ? sizeof(de) / sizeof(*de) : sizeof(us) / sizeof(*us);
 
 	for (int i = 0; i < n; i++)
 		if (t[i][0] == k)
@@ -855,9 +916,11 @@ static int letter(int k, bool up, bool alt)
 	if (k >= KBD_KEY_A && k <= KBD_KEY_Z)
 		return (up ? 'A' : 'a') + (k - KBD_KEY_A);
 	if (k >= 0x54 && k < 0x54 + 16)
-		return numbers[k - 0x54] == '.' && layout_german ? ',' : numbers[k - 0x54];
+		return numbers[k - 0x54] == '.' && dc_settings.keys_german ? ',' : numbers[k - 0x54];
 	return k == 0x2c ? ' ' : 0;
 }
+
+void dc_ui_ask_search(void) { ask_search = true; }
 
 void dc_ui_key(int k, uint8_t mods, int region)
 {
@@ -873,13 +936,15 @@ void dc_ui_key(int k, uint8_t mods, int region)
 	case 0x3a:                                              /* F1 */
 		if (mode != PAGE)
 			close_panel();
+		else if (dc_yt_active())
+			dc_yt_key(NS_KEY_ESCAPE);
 		else {
 			menu_at = page.back ? M_BACK : M_ADDRESS;
 			pointer_hidden = true;
 			open_panel(MENU);
 		}
 		return;
-	case 0x3e: order(C_RELOAD, 0, NULL); return;             /* F5 */
+	case 0x3e: if (!dc_yt_active()) order(C_RELOAD, 0, NULL); return;             /* F5 */
 	case 0x3f: open_keys(true); return;                     /* F6 */
 	case 0x28: code = NS_KEY_CR; break;
 	case 0x2a: code = NS_KEY_DELETE_LEFT; break;
@@ -910,6 +975,14 @@ void dc_ui_key(int k, uint8_t mods, int region)
 	}
 	if (code == 0)
 		return;
+	if (mode == PAGE && dc_yt_active()) {
+		pointer_hidden = true;
+		if (!dc_yt_key(code)) {         /* a letter: the search begins with it */
+			open_keys(true);
+			type(code);
+		}
+		return;
+	}
 	if (alt && !altgr && (code == NS_KEY_LEFT || code == NS_KEY_RIGHT)) {
 		order(code == NS_KEY_LEFT ? C_BACK : C_FORWARD, 0, NULL);
 		return;
@@ -934,9 +1007,9 @@ void dc_ui_key(int k, uint8_t mods, int region)
 /* where the page is on the screen: x * scale + left, y * scale + top */
 void dc_ui_view(float *scale, float *left, float *top)
 {
-	*scale = edge ? 0.925f : 1;
-	*left = edge ? W * 0.0375f : 0;
-	*top = edge ? H * 0.0375f : 0;
+	*scale = dc_settings.edge ? 0.925f : 1;
+	*left = dc_settings.edge ? W * 0.0375f : 0;
+	*top = dc_settings.edge ? H * 0.0375f : 0;
 	if (drawn_mode == KEYS && !address && shown > 0) {      /* the text field above the keyboard */
 		int up = (page.caret_y - page.top) * *scale + *top - (H - PANEL - 20);
 		*top -= (int)(clamp(up, 0, PANEL) * shown);
@@ -957,7 +1030,28 @@ static bool moving(uint64_t now)
 
 bool dc_ui_dirty(void)
 {
-	return changed || moving(timer_ms_gettime64());
+	const uint64_t now = timer_ms_gettime64();
+	return changed || moving(now) || (dc_yt_active() && dc_yt_dirty(now));
+}
+
+/* turns in steps of a quarter, drawn as four corners */
+void ui_spinner(float x, float y, uint64_t now)
+{
+	static const uint8_t clockwise[4] = { 0, 1, 3, 2 };
+	const struct glyph *g = find(UI_SYMBOL, S_SPINNER);
+	const int turn = now / 90 % 4;
+	pvr_vertex_t p = { .argb = UI_ACCENT, .z = z };
+
+	for (int i = 0; i < 4; i++) {
+		const int c = clockwise[(clockwise[i] + 4 - turn) % 4];
+		p.flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+		p.x = x + (i & 1 ? 24 : 0);
+		p.y = y + (i & 2 ? 24 : 0);
+		p.u = (g->x + (c & 1 ? 24 : 0)) / (float)TEX;
+		p.v = (g->y + (c & 2 ? 24 : 0)) / (float)TEX;
+		pvr_prim(&p, sizeof(p));
+	}
+	z += 0.001f;
 }
 
 static void notice(uint64_t now)
@@ -968,72 +1062,55 @@ static void notice(uint64_t now)
 
 	if (!busy && !(page.link && s[0]) && !(s[0] && now - page.status_at < 2000))
 		return;
-	w = width(TEXT, s);
+	w = ui_width(UI_TEXT, s);
 	w = (w > 480 ? 480 : w) + 24 + (busy ? 30 : 0);
-	area(MARGIN - 8, H - MARGIN - 30, w, 32, 10, 0xe0141c26);
-	if (busy) {                     /* turns in steps of a quarter, drawn as four corners */
-		const struct glyph *g = find(SYMBOL, S_SPINNER);
-		const int turn = now / 90 % 4;
-		pvr_vertex_t p = { .argb = ACCENT, .z = z };
-		static const uint8_t around[4] = { 0, 1, 3, 2 };        /* corners clockwise */
-		static const uint8_t place[4] = { 0, 1, 3, 2 };
-		for (int i = 0; i < 4; i++) {
-			const int c = around[(place[i] + 4 - turn) % 4];
-			p.flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-			p.x = MARGIN + (i & 1 ? 24 : 0);
-			p.y = H - MARGIN - 26 + (i & 2 ? 24 : 0);
-			p.u = (g->x + (c & 1 ? 24 : 0)) / (float)TEX;
-			p.v = (g->y + (c & 2 ? 24 : 0)) / (float)TEX;
-			pvr_prim(&p, sizeof(p));
-		}
-		z += 0.001f;
-	}
-	text(TEXT, MARGIN + 4 + (busy ? 28 : 0), H - MARGIN - 23, WHITE, s, 480);
+	ui_area(MARGIN - 8, H - MARGIN - 30, w, 32, 10, 0xe0141c26);
+	if (busy)
+		ui_spinner(MARGIN, H - MARGIN - 26, now);
+	ui_text(UI_TEXT, MARGIN + 4 + (busy ? 28 : 0), H - MARGIN - 23, UI_WHITE, s, 480);
 }
 
 void dc_ui_draw(int x, int y)
 {
 	const uint64_t now = timer_ms_gettime64();
-	pvr_poly_cxt_t cxt;
-	pvr_poly_hdr_t hdr;
 
 	if (glyphs == NULL)
 		return;
 	changed = false;
 	z = 2;
-	pvr_poly_cxt_txr(&cxt, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_TWIDDLED, TEX, TEX, tex, PVR_FILTER_NONE);
-	cxt.gen.culling = PVR_CULLING_NONE;
-	pvr_poly_compile(&hdr, &cxt);
-	pvr_prim(&hdr, sizeof(hdr));
-
+	ui_begin();
 	mutex_lock(&lock);
-	if (page.height > H && now - page.scroll_at < 1000 && mode == PAGE) {
+	const bool yt = dc_yt_active();
+	if (!yt && page.height > H && now - page.scroll_at < 1000 && mode == PAGE) {
 		const int h = H * H / page.height < 24 ? 24 : H * H / page.height;
-		plain(W - 7, 0, 5, H, 0x30000000);
-		plain(W - 7, (float)(H - h) * page.top / (page.height - H), 5, h, 0xc0e85d04);
+		ui_plain(W - 7, 0, 5, H, 0x30000000);
+		ui_plain(W - 7, (float)(H - h) * page.top / (page.height - H), 5, h, 0xc0e85d04);
 	}
-	if (mode == PAGE)
+	if (yt)
+		dc_yt_draw(now);
+	else if (mode == PAGE)
 		notice(now);
 	shown += mode == PAGE ? -0.12f : 0.12f;
 	shown = shown < 0 ? 0 : shown > 1 ? 1 : shown;
 	if (shown > 0) {
 		const float left = 1 - shown;
 		const int top = H - PANEL + (int)(left * left * left * PANEL);
-		plain(0, 0, W, H, (uint32_t)(shown * 0x70) << 24);
-		plain(0, top, W, PANEL, PANEL_COLOUR);
-		plain(0, top, W, 3, ACCENT);
+		ui_plain(0, 0, W, H, (uint32_t)(shown * 0x70) << 24);
+		ui_plain(0, top, W, PANEL, PANEL_COLOUR);
+		ui_plain(0, top, W, 3, UI_ACCENT);
 		if (drawn_mode == MENU)
 			draw_menu(top);
 		else
 			draw_keys(top);
-		text(TEXT, MARGIN, top + PANEL - (drawn_mode == MENU ? 38 : 35), GREY, drawn_mode == MENU ?
+		ui_text(UI_TEXT, MARGIN, top + PANEL - (drawn_mode == MENU ? 38 : 35), UI_GREY, drawn_mode == MENU ?
 		     T("A  Choose     B  Close", "A  Auswählen     B  Schließen") :
 		     T("A Type  X Delete  Y Space  L Shift  R Symbols  START Done  B Close",
 		       "A Tippen  X Löschen  Y Leer  L Groß  R Zeichen  START Fertig  B Zu"), W - 2 * MARGIN);
 	}
 	mutex_unlock(&lock);
-	if (!pointer_hidden)
-		symbol(page.link && mode == PAGE ? S_HAND : S_ARROW, x - (page.link && mode == PAGE ? 9 : 2), y - 2, WHITE);
+	const bool hand = page.link && mode == PAGE && !yt;
+	if (!pointer_hidden && (!yt || mode != PAGE || dc_yt_pointer()))
+		ui_symbol(hand ? S_HAND : S_ARROW, x - (hand ? 9 : 2), y - 2, UI_WHITE);
 }
 
 bool dc_ui_init(void)
@@ -1043,7 +1120,8 @@ bool dc_ui_init(void)
 	void *part;
 	const int step = 16384;
 
-	german = layout_german = access("/cd/res/german", F_OK) == 0;
+	if (dc_german)
+		order(C_LANGUAGE, 0, NULL);
 	if (f == NULL || fread(head, 1, 8, f) != 8 || memcmp(head, "DCUI", 4) != 0) {
 		printf("[DC] no /cd/res/ui.bin\n");
 		return false;

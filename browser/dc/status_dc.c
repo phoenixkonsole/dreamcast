@@ -15,6 +15,8 @@
 
 #include <curl/curl.h>
 
+#include "yt_net.h"
+
 #ifndef STATUS_CA
 #define STATUS_CA "/cd/res/ca.pem"
 #endif
@@ -129,42 +131,11 @@ static void row(FILE *f, bool ok, const char *name)
 		ok ? "OK" : T("no", "nein"), name);
 }
 
-/* the string after key, up to the closing quote; NULL if there is none before end */
-static const char *value(const char *s, const char *end, const char *key, size_t *len)
-{
-	const char *p = strstr(s, key), *q;
-	if (p == NULL || (end != NULL && p >= end))
-		return NULL;
-	p += strlen(key);
-	for (q = p; *q != 0 && *q != '"'; q++)
-		if (*q == '\\' && q[1] != 0)
-			q++;
-	*len = q - p;
-	return p;
-}
-
-/* the addresses in the answer have \u0026 for & and \/ for / */
 static char *address(const char *s, size_t len)
 {
-	char *out = malloc(len + 1), *o = out;
-	if (out == NULL)
-		return NULL;
-	while (len > 0) {
-		if (len >= 6 && memcmp(s, "\\u", 2) == 0) {
-			char hex[5] = { s[2], s[3], s[4], s[5], 0 };
-			*o++ = (char)strtol(hex, NULL, 16);
-			s += 6;
-			len -= 6;
-			continue;
-		}
-		if (*s == '\\' && len > 1) {
-			s++;
-			len--;
-		}
-		*o++ = *s++;
-		len--;
-	}
-	*o = 0;
+	char *out = malloc(len + 1);
+	if (out != NULL)
+		yt_unescape(out, len + 1, s, len);
 	return out;
 }
 
@@ -201,8 +172,8 @@ static void youtube(FILE *f, void (*tell)(const char *))
 		size_t len, slen = 0, rlen = 0;
 		const char *play = strstr(a.data, "\"playabilityStatus\":{"), *s = NULL, *why = NULL;
 		if (play != NULL) {
-			s = value(play, NULL, "\"status\":\"", &slen);
-			why = value(play, play + 600, "\"reason\":\"", &rlen);
+			s = yt_value(play, NULL, "\"status\":\"", &slen);
+			why = yt_value(play, play + 600, "\"reason\":\"", &rlen);
 		}
 		ok = s != NULL && slen == 2 && memcmp(s, "OK", 2) == 0;
 		for (unsigned w = 0; ok && w < sizeof(wanted) / sizeof(*wanted) && url == NULL; w++) {
@@ -212,7 +183,7 @@ static void youtube(FILE *f, void (*tell)(const char *))
 			if (p == NULL)
 				continue;
 			const char *next = strstr(p + 1, "\"itag\":");
-			const char *u = value(p, next, "\"url\":\"", &len);
+			const char *u = yt_value(p, next, "\"url\":\"", &len);
 			if (u != NULL) {
 				url = address(u, len);
 				itag = wanted[w];
@@ -284,6 +255,6 @@ char *dc_status(size_t *size, const char *network, bool online, bool check, bool
 		fprintf(f, "<p>%s</p>", check ? T("YouTube was not checked: no network.", "YouTube nicht geprüft: kein Netzwerk.") :
 			T("To check YouTube: restart the console and hold Y on the joypad.",
 			  "YouTube prüfen: Konsole neu starten und dabei Y auf dem Joypad halten."));
-	fprintf(f, "<p><a href=\"file:///cd/res/start.html\">%s</a></p></body></html>", T("Start page", "Startseite"));
+	fprintf(f, "<p><a href=\"file:///ram/start.html\">%s</a></p></body></html>", T("Start page", "Startseite"));
 	return fclose(f) == 0 ? page : NULL;
 }
