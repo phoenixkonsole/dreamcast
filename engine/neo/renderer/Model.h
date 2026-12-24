@@ -340,6 +340,9 @@ struct renderView_s;
 class idMaterial;
 extern void (*dc_drawPic)( const idDrawVert *verts, const glIndex_t *indexes, int numIndexes, const idMaterial *material, const float color[4] );
 extern void (*dc_drawScene)( const struct renderView_s *view );
+// true: the HUD of a moment ago was drawn again. Else the game draws it and
+// calls this once more with done.
+extern bool (*dc_hud)( int time, bool done );
 #endif
 
 #endif /* !__MODEL_H__ */

@@ -1825,6 +1825,30 @@ struct Pictures {
 } pics;
 viewDef_t	picView;			// time and parameters for idMaterial
 
+// The HUD is evaluated about ten times a second. In between, its pictures
+// go to the PowerVR again as they were. The record is a row of batches:
+// Batch, then its corners.
+struct Batch {
+	pvr_poly_hdr_t	hdr;
+	unsigned		texture;	// offset in the file, 0: none
+	pvr_ptr_t		mem;		// where it was
+	unsigned		argb;
+	unsigned short	num;		// corners
+	bool			strip;		// strips of four, else single triangles
+};
+struct Corner { short x, y; float u, v; };		// 1/32 pixel
+const int	MAX_HUD_BYTES = 20 * 1024;
+const int	HUD_MSEC = 100;
+struct Hud {
+	alignas( 32 ) byte	data[MAX_HUD_BYTES];
+	int			used, last, time;	// last: where the last batch starts
+	bool		recording, valid;
+} hud;
+#ifdef DC_FRAMESTATS
+int			statHudUs, statHudNew, statHudBytes, statHudBatches;
+uint64_t	hudBegin;
+#endif
+
 void StartPictures( bool full ) {
 	pics.full = full;
 	pics.layer = 1.0f;
@@ -1885,6 +1909,72 @@ int DstBlend( int bits ) {
 		case GLS_DSTBLEND_ONE_MINUS_DST_ALPHA:	return PVR_BLEND_INVDESTALPHA;
 	}
 	return PVR_BLEND_ZERO;
+}
+
+// Pictures that face the screen as they are: no clipping, no matrix.
+void SendBatch( const Batch &b, const Corner *c, float layer ) {
+	if ( !pics.sent || memcmp( &b.hdr, &pics.header, sizeof( b.hdr ) ) ) {
+		pvr_prim( &b.hdr, sizeof( b.hdr ) );
+		pics.header = b.hdr;
+		pics.sent = true;
+	}
+	const float z = ( 1.0f / NEAR_Z ) * depthScale * layer * DC_WORLD_DEPTH;
+	for ( int i = 0; i < b.num; i++, c++ ) {
+		pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
+		v->flags = ( b.strip ? i % 4 == 3 : i % 3 == 2 ) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+		v->x = c->x * ( 1.0f / 32.0f );
+		v->y = c->y * ( 1.0f / 32.0f );
+		v->z = z;
+		v->u = c->u;
+		v->v = c->v;
+		v->argb = b.argb;
+		v->oargb = 0;
+		pvr_dr_commit( v );
+	}
+	statTris += b.strip ? b.num / 2 : b.num / 3;
+}
+
+const Batch *NextBatch( const Batch *b ) {
+	return (const Batch *)( (const byte *)( b + 1 ) + ( ( b->num * sizeof( Corner ) + 31 ) & ~31 ) );
+}
+
+// The game asks before it draws its HUD: true if that is done already.
+// Called with done when it has drawn it.
+bool HudHook( int time, bool done ) {
+	if ( done ) {
+		hud.valid = hud.recording && !missing;
+		hud.recording = false;
+#ifdef DC_FRAMESTATS
+		statHudUs += (int)( timer_us_gettime64() - hudBegin );
+		statHudNew++;
+#endif
+		return false;
+	}
+#ifdef DC_FRAMESTATS
+	hudBegin = timer_us_gettime64();
+#endif
+	const Batch *first = (const Batch *)hud.data, *end = (const Batch *)( hud.data + hud.used );
+	bool again = hud.valid && time >= hud.time && time - hud.time < HUD_MSEC;
+	for ( const Batch *b = first; again && b < end; b = NextBatch( b ) ) {
+		const Resource *t = b->texture ? Texture( b->texture ) : NULL;
+		again = !b->texture || ( t && t->mem == b->mem );
+	}
+	if ( !again ) {
+		hud.valid = false;
+		hud.recording = !missing;
+		hud.used = 0;
+		hud.time = time;
+		return false;
+	}
+	OpenTranslucent();
+	for ( const Batch *b = first; b < end; b = NextBatch( b ) ) {
+		SendBatch( *b, (const Corner *)( b + 1 ), pics.layer );
+		pics.layer += 0.0002f;
+	}
+#ifdef DC_FRAMESTATS
+	statHudUs += (int)( timer_us_gettime64() - hudBegin );
+#endif
+	return true;
 }
 
 void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numIndexes, const idMaterial *material, const float color[4] ) {
@@ -1963,6 +2053,62 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 		ctx.blend.src = (pvr_blend_mode_t)src;
 		ctx.blend.dst = (pvr_blend_mode_t)dst;
 		pvr_poly_compile( &hdr, &ctx );
+		if ( pics.full && numIndexes <= 48 ) {
+			static struct { Batch b; Corner c[48]; } own;
+			Batch *b = &own.b;
+			b->hdr = hdr;
+			b->texture = t ? ImageOffset( image ) : 0;
+			b->mem = t ? t->mem : NULL;
+			b->argb = argb;
+			// the two triangles of a rectangle, see DrawStretchPic
+			b->strip = numIndexes == 6 && indexes[1] == indexes[4] && indexes[2] == indexes[3];
+			b->num = b->strip ? 4 : numIndexes / 3 * 3;
+			Corner *c = own.c;
+			for ( int i = 0; i < b->num; i++, c++ ) {
+				const idDrawVert &v = verts[indexes[b->strip && i == 3 ? 5 : i]];
+				c->x = (short)( idMath::ClampFloat( -1000.0f, 1000.0f, v.xyz.x ) * 32.0f );
+				c->y = (short)( idMath::ClampFloat( -1000.0f, 1000.0f, v.xyz.y ) * 32.0f );
+				c->u = v.st.x;
+				c->v = v.st.y;
+				if ( s.texture.hasMatrix ) {
+					const int ( *m )[3] = s.texture.matrix;
+					c->u = v.st.x * regs[m[0][0]] + v.st.y * regs[m[0][1]] + regs[m[0][2]];
+					c->v = v.st.x * regs[m[1][0]] + v.st.y * regs[m[1][1]] + regs[m[1][2]];
+				}
+			}
+			SendBatch( *b, own.c, pics.layer );
+			pics.layer += 0.0002f;
+			if ( hud.recording ) {
+				// letters of one text follow each other: one batch
+				Batch *l = (Batch *)( hud.data + hud.last );
+				const bool more = hud.used && b->strip && l->strip && l->argb == argb && l->texture == b->texture && !memcmp( &l->hdr, &hdr, sizeof( hdr ) );
+				const int first = more ? l->num : 0;
+				if ( !more ) {
+					l = (Batch *)( hud.data + hud.used );
+				}
+				if ( (byte *)( l + 1 ) + ( first + b->num ) * sizeof( Corner ) + 31 > hud.data + MAX_HUD_BYTES ) {
+					hud.recording = false;
+					continue;
+				}
+				if ( !more ) {
+					*l = *b;
+					hud.last = (int)( (byte *)l - hud.data );
+#ifdef DC_FRAMESTATS
+					statHudBatches++;
+#endif
+				}
+				memcpy( (Corner *)( l + 1 ) + first, own.c, b->num * sizeof( Corner ) );
+				l->num = first + b->num;
+				hud.used = (int)( (const byte *)NextBatch( l ) - hud.data );
+#ifdef DC_FRAMESTATS
+				statHudBytes = Max( statHudBytes, hud.used );
+#endif
+			}
+			continue;
+		}
+		if ( pics.full ) {
+			hud.recording = false;
+		}
 		if ( !pics.sent || memcmp( &hdr, &pics.header, sizeof( hdr ) ) ) {
 			pvr_prim( &hdr, sizeof( hdr ) );
 			pics.header = hdr;
@@ -2523,9 +2669,11 @@ void DC_WorldFrame( void (*overlay)() ) {
 	// only the PDA.
 	dc_drawScene = DrawScene;
 	dc_drawPic = DrawPicture;
+	dc_hud = HudHook;
 	game->Draw( 0 );
 	dc_drawScene = NULL;
 	dc_drawPic = NULL;
+	dc_hud = NULL;
 
 	OpenTranslucent();
 	pvr_list_finish();
@@ -2550,6 +2698,8 @@ void DC_WorldFrame( void (*overlay)() ) {
 		if ( ++frames == 60 ) {
 			common->Printf( "[STATS] %d us per frame, drawing %d, most %d, %d shadow (%d us), %d lit triangles (%d us), %d vertex bytes, shadows %d, light %d\n",
 				(int)( now - begin ) / 60, draw / 60, slowest, shadows / 60, statShadowUs / 60, lits / 60, statLitUs / 60, most, r_shadows.GetInteger(), r_dcWorldLight.GetInteger() );
+			common->Printf( "[STATS] HUD %d us, %d times new, %d bytes, %d batches\n", statHudUs / 60, statHudNew, statHudBytes, statHudBatches / Max( statHudNew, 1 ) );
+			statHudUs = statHudNew = statHudBytes = statHudBatches = 0;
 			begin = now;
 			frames = draw = slowest = shadows = lits = most = statShadowUs = statLitUs = 0;
 		}

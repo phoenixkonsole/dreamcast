@@ -739,9 +739,25 @@ der Welt. Die Werte gelten für den Emulator, nicht für echte Hardware.
 | `demo_mars_city2`, Taschenlampe in großer Halle | 13,8 ms | 18,7 ms | rund 360 Dreiecke, 4,9 ms |
 
 Die Tabelle wurde ohne HUD gemessen. Wie im Spiel, also mit HUD, ergeben
-sich diese Bildraten (das HUD kostet zusätzlich rund 8 ms Zeichenzeit):
+sich diese Bildraten:
 
 | Stelle, mit HUD | Ohne Schatten und Lampe | Mit Schatten und Lampe |
 |---|---:|---:|
-| `demo_mars_city2`, große Halle | 27–32 FPS | 21–25 FPS |
-| `demo_mc_underground`, zwei Zombies | 22–24 FPS | 19–21 FPS |
+| `demo_mars_city2`, große Halle | 30–38 FPS | 26–27 FPS |
+| `demo_mc_underground`, zwei Zombies | 25–28 FPS | 22 FPS |
+
+## HUD
+
+Das HUD wird höchstens alle 100 ms neu berechnet (`HudHook` in
+`dc/sys/dc_world.cpp`). In den Bildern dazwischen gehen die gemerkten
+Rechtecke direkt an den PVR. Der Speicher dafür ist 20 KB groß. Passt ein
+HUD nicht hinein, wird es wie früher in jedem Bild berechnet.
+
+| HUD | Kosten pro Berechnung | Mittel pro Bild jetzt |
+|---|---:|---:|
+| Doom 3, normal | rund 5 ms | 1,9 ms |
+| Doom 3, mit neuem Auftrag eingeblendet | 8,6 ms | 3,2 ms |
+
+Vorher fielen die Kosten einer Berechnung in jedem Bild an. Die Halle lief
+damit mit 21–25 statt 26–27 FPS, der Raum mit den Zombies mit 19–21 statt
+22 FPS (jeweils mit Schatten und Taschenlampe).
