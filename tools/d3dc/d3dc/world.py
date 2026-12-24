@@ -47,7 +47,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from . import entitydefs, images, pipeline
+from . import entitydefs, images, pipeline, skinlod
 from .lexer import TokenStream, tokenize
 from .materials import parse_image_expr
 
@@ -762,8 +762,10 @@ def smooth_normals(pos: np.ndarray, tris: np.ndarray) -> np.ndarray:
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
-def skin_blob(m, index: dict[str, int]) -> bytes:
-    """MD5 meshes for the renderer: int32 chunks, 28 bytes 0, then per chunk
+def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
+    """MD5 meshes for the renderer: int32 chunks, int32 chunks of the coarse version
+    for far away (0: none, see skinlod.py), float how far that is off, in radii
+    of the model, 20 bytes 0, then per chunk of both
         uint16 material (0xffff: no texture), numVerts, stripBytes, numTris
         uint32 vertices, weights, strips, name of the material (offsets in the blob)
         float  weightScale, 4 bytes 0
@@ -772,6 +774,7 @@ def skin_blob(m, index: dict[str, int]) -> bytes:
     weight: int16 offset * bias / weightScale, uint16 bias * 65535, uint16 joint, uint16 0"""
     mats = _joint_mats(m)
     heads, data = [], bytearray()
+    parts = []
     for me in m.meshes:
         if not len(me.tris):
             continue
@@ -779,7 +782,15 @@ def skin_blob(m, index: dict[str, int]) -> bytes:
         start = np.concatenate([[0], np.cumsum(count)[:-1]])
         pos = np.add.reduceat(np.einsum("nij,nj->ni", mats[me.joint], me.scaled.astype(np.float64)), start, axis=0)
         tris = me.tris.astype(np.int64)
-        normals = smooth_normals(pos, tris)
+        parts.append((me, count, start, pos, tris, smooth_normals(pos, tris)))
+    deviation, coarse = skinlod.coarser([(p[3], p[4]) for p in parts]) if far else (0.0, None)
+    rows = [(*p[:4], p[4], p[5]) for p in parts]
+    if coarse:
+        rows += [(*p[:4], np.array(t, dtype=np.int64).reshape(-1, 3), p[5]) for p, t in zip(parts, coarse) if t]
+    fine = 0
+    for k, (me, count, start, pos, tris, normals) in enumerate(rows):
+        if k == len(parts):
+            fine = len(heads)
         for used, t in _chunks(pos, tris):
             remap = {int(g): i for i, g in enumerate(used)}
             weights = np.concatenate([np.arange(start[g], start[g] + count[g]) for g in used])
@@ -807,7 +818,7 @@ def skin_blob(m, index: dict[str, int]) -> bytes:
             data += bytes(-len(data) % 16)
             heads.append((index.get(me.shader.lower(), 0xFFFF), len(used), sb, len(t), vofs, wofs, sofs, me.shader, scale))
     base = 32 + 32 * len(heads)
-    out = struct.pack("<I28x", len(heads))
+    out = struct.pack("<IIf20x", *((fine, len(heads) - fine) if coarse else (len(heads), 0)), deviation)
     names: dict[str, int] = {}
     for h in heads:
         if h[7] not in names:
