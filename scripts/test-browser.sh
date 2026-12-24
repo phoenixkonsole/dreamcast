@@ -3,7 +3,8 @@
 #   scripts/test-browser.sh [ADDRESS] [SECONDS]      (after browser/build.sh)
 # Needs FLYCAST (see scripts/flycast-flatpak.sh) and numpy. PICTURE=file.png
 # saves the screen at the end, EXTRA=folder adds files to the disc, NET=yes
-# connects the emulated network adapter (needs Xvfb and ImageMagick).
+# connects the emulated network adapter (needs Xvfb and ImageMagick). STEPS=script runs
+# beside it on the same display (xdotool), CONFIG=... adds options of Flycast.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 url=${1:-file:///cd/res/welcome.html}
@@ -42,12 +43,13 @@ export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_RUNTIME
     LIBGL_ALWAYS_SOFTWARE=1
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
 # DCNet off: the emulated adapter uses the network of this computer directly
-run=("${FLYCAST:-flycast}" -config "config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes,audio:backend=null,network:EmulateBBA=${NET:-no},network:DCNet=no" "$gdi")
+run=("${FLYCAST:-flycast}" -config "config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes,audio:backend=null,network:EmulateBBA=${NET:-no},network:DCNet=no${CONFIG:+,$CONFIG}" "$gdi")
 if [ -n "${PICTURE:-}" ]; then
     display=:$((RANDOM % 500 + 100))
     Xvfb $display -screen 0 640x480x24 >/dev/null 2>&1 & xpid=$!
     sleep 1
     DISPLAY=$display SDL_VIDEODRIVER=x11 "${run[@]}" >$log 2>&1 & pid=$!
+    [ -z "${STEPS:-}" ] || DISPLAY=$display bash "$STEPS" >$out/steps.log 2>&1 &
     sleep "$seconds"
     DISPLAY=$display import -window root "$PICTURE" || true
 else
