@@ -313,7 +313,8 @@ os3 = {
     }
     for (i = 0; i < nassigns; i++) {\n        char name[64];'''),
                   ('mount_handler[512], mount_startup[1024]', 'mount_handler[256], mount_startup[256]')],
-    'qrx_os3.c': [('    if (m->mem_size < CHIP_HI || getenv("QRX_OS3_NOCHIPS") ||\n        qrx_mos_alloc_abs(m, CHIP_LO, CHIP_HI - CHIP_LO) != CHIP_LO)\n        return;\n', ''),
+    'qrx_os3.c': [('        case -636:     /* CacheClearU */\n        case -642:     /* CacheClearE */\n', '        case -636:     /* CacheClearU */\n        case -642: {   /* CacheClearE */\n            void qrx_code_all_written(void);\n            qrx_code_all_written();\n            }\n'),
+                  ('    if (m->mem_size < CHIP_HI || getenv("QRX_OS3_NOCHIPS") ||\n        qrx_mos_alloc_abs(m, CHIP_LO, CHIP_HI - CHIP_LO) != CHIP_LO)\n        return;\n', ''),
                   ('o->cpu.amiga_chips = !getenv("QRX_OS3_NOBLITTER");', 'o->cpu.amiga_chips = 0;'), ('memcpy(m->mem + 0xDFF004u, b, 4);', '(void)b;'),
                   ('    memcpy(m->mem + 0xDFE000u, m->mem + 0xDFF000u, 0x200u);\n', ''), ('o->cpu.ac68080 = !getenv("QRX_OS3_NO68080");', 'o->cpu.ac68080 = 0;')],
     'qrx_mos_gui.c': [('#ifdef __AROS__', '#if 1'), ('#define MAX_OBJ 2048', '#define MAX_OBJ 512'),
@@ -358,6 +359,14 @@ static const qrx_mos_func_t graphics_funcs[] = {
 for n in ('qrx_mos_exec.c qrx_mos_native.c qrx_mos_stubs.c qrx_mos_math.c qrx_mos_iffparse.c qrx_mos_datatypes.c qrx_mos_rexxbridge.c '
           'qrx_os3_math.c qrx_os3_ocs.c qrx_os3_libs68.c qrx_os3_handler.c').split():
     os3.setdefault(n, [])
+# the translator has to hear where the libraries write what may be code
+os3['qrx_mos_exec.c'] += [('static uint32_t f_copymem(qrx_mos_t *m)\n', 'void qrx_code_written(uint32_t a, uint32_t n);\nvoid qrx_code_all_written(void);\nstatic uint32_t f_copymem(qrx_mos_t *m)\n'),
+                       ('    if (n && qrx_mos_valid(m, src, n) && qrx_mos_valid(m, dst, n))\n        qrx_mos_copy(m->mem + dst', '    if (n && qrx_mos_valid(m, src, n) && qrx_mos_valid(m, dst, n))\n        qrx_code_written(dst, n), qrx_mos_copy(m->mem + dst')]
+os3['qrx_mos_dos.c'] += [('static uint32_t d_read(qrx_mos_t *m)\n', 'void qrx_code_written(uint32_t a, uint32_t n);\nstatic uint32_t d_read(qrx_mos_t *m)\n'),
+                      ('    if (len && f->ungot >= 0) {\n        m->mem[buf]', '    qrx_code_written(buf, len);\n    if (len && f->ungot >= 0) {\n        m->mem[buf]'),
+                      ('        return 0;\n    if (args_left(m, QRX_D(1))) {\n        uint32_t k = 0;\n        for (; k < (uint32_t)total', '        return 0;\n    qrx_code_written(buf, (uint32_t)total);\n    if (args_left(m, QRX_D(1))) {\n        uint32_t k = 0;\n        for (; k < (uint32_t)total')]
+os3['qrx_mos.c'] += [('uint32_t qrx_mos_alloc(qrx_mos_t *m, uint32_t size, uint32_t flags)\n{\n', 'void qrx_code_written(uint32_t a, uint32_t n);\nuint32_t qrx_mos_alloc(qrx_mos_t *m, uint32_t size, uint32_t flags)\n{\n'),
+                     ('            if (flags & MEMF_CLEAR)\n                memset(m->mem + cur + HDR', '            qrx_code_written(cur, bsize);      /* what was there before is over */\n            if (flags & MEMF_CLEAR)\n                memset(m->mem + cur + HDR')]
 for n, c in os3.items():
     copy(q3 + n, 'os3/' + n, *c)
 copy(q3 + 'qrx_mos_os3libs.c', 'os3/qrx_mos_os3libs.c', end='/* ------------------------------------------------------------------ z.library */')    # needs zlib
@@ -370,16 +379,18 @@ copy(ec + 'full68k/qrx68100ec64.c', 'os3/qrx68100ec64.c',
      ('        unsigned __int128 r;\n', '        uint64_t r;\n'),
      ('            r = is_signed ? (unsigned __int128)((__int128)(int64_t)src * (int64_t)c->d[dl])\n                          : (unsigned __int128)src * c->d[dl];\n', '            unimpl(x);\n'),
      ('(uint64_t)(r >> 64)', '0'),
-     # the common instructions on a way of their own
-     ('enum qec64_status qec64_run(qec64_cpu *c, uint64_t max)', '#include "fast68.h"\nenum qec64_status qec64_run(qec64_cpu *c, uint64_t max)'),
+     # the common instructions on a way of their own, and what the translator has to hear about
+     ('static void code_written(qec64_cpu *c, uint64_t a, unsigned n)\n{\n', 'void qrx_code_written(uint32_t a, uint32_t n);\nstatic void code_written(qec64_cpu *c, uint64_t a, unsigned n)\n{\n    qrx_code_written((uint32_t)a, n); return;\n'),
+     ('enum qec64_status qec64_run(qec64_cpu *c, uint64_t max)', '#include "fast68.h"\n#include "jit68.h"\n#if defined(__sh__) && !defined(QRX_NO_JIT68)\n#define RUN68 jit68\n#else\n#define RUN68 fast68\n#endif\nenum qec64_status qec64_run(qec64_cpu *c, uint64_t max)'),
      ('        if (c->waiting) return QEC64_WAITING;\n        c->budget--;', '''        if (c->waiting) return QEC64_WAITING;
 #ifndef QRX_NO_FAST68
         if (!c->m64) {
-            unsigned n = fast68(c, c->budget > 1000000u ? 1000000u : (unsigned)c->budget);
+            unsigned n = RUN68(c, c->budget > 1000000u ? 1000000u : (unsigned)c->budget);
             c->budget -= n; c->instructions += n;
             if (!c->budget) break;
         }
 #endif
         c->budget--;'''))
-copy(here + '/fast68.h', 'os3/fast68.h')
+for f in ('fast68.h', 'jit68.h', 'jit68gen.h', 'sh4emit.h'):
+    copy(here + '/' + f, 'os3/' + f)
 copy(here + '/os3_dc.c', 'os3/os3_dc.c')

@@ -3,11 +3,14 @@
  * program's memory (chip registers, library vectors); that one is left untouched for execute(). */
 typedef struct {
     uint32_t r[16];                     /* D0-D7, A0-A7 */
+    int32_t n, z;                       /* N: n < 0, Z: z == 0 */
+    uint32_t v, c, x;                   /* 0 or 1 */
+    uint32_t pc, left, link, bail;      /* for jit68.h, which counts on the places from here up */
     uint8_t *m;
     uint32_t top;                       /* memory size */
+    uint8_t *map;                       /* a byte for 256: translated code there */
+    uint32_t tmp;
     const uint8_t *p, *start;
-    int32_t n, z;                       /* N: n < 0, Z: z == 0 */
-    uint32_t v, c, x;
     int un;
     struct { uint32_t r, v; } u[4];     /* address registers as they were, for an instruction given up */
     jmp_buf out;
@@ -35,13 +38,15 @@ static inline uint32_t f_rd32(const uint8_t *p)
 { return !((uintptr_t)p & 3) ? FSW32(*(const uint32_t *)p) : (uint32_t)FSW16(*(const uint16_t *)p) << 16 | FSW16(*(const uint16_t *)(p + 2)); }
 static inline void f_wr32(uint8_t *p, uint32_t v)
 { if (!((uintptr_t)p & 3)) *(uint32_t *)p = FSW32(v); else { *(uint16_t *)p = FSW16((uint16_t)(v >> 16)); *(uint16_t *)(p + 2) = FSW16((uint16_t)v); } }
+static void f_dirty(F68 *s, uint32_t a, uint32_t n);
+#define F_DIRTY(s, a, n) do { if (s->map && (s->map[(a) >> 8] | s->map[((a) + (n) - 1) >> 8])) f_dirty(s, a, n); } while (0)
 /* sizes: 0 byte, 1 word, 2 long */
 static inline uint8_t *f_at(F68 *s, uint32_t a, unsigned z)
 { if (a >= s->top || (z && (a & 1))) f_give(s); return s->m + a; }        /* (top is 4 below the end) */
 static inline uint32_t f_load(F68 *s, uint32_t a, unsigned z)
 { const uint8_t *p = f_at(s, a, z); return z == 2 ? f_rd32(p) : z ? FSW16(*(const uint16_t *)p) : *p; }
 static inline void f_store(F68 *s, uint32_t a, unsigned z, uint32_t v)
-{ uint8_t *p = f_at(s, a, z); if (z == 2) f_wr32(p, v); else if (z) *(uint16_t *)p = FSW16((uint16_t)v); else *p = (uint8_t)v; }
+{ uint8_t *p = f_at(s, a, z); F_DIRTY(s, a, 1u << z); if (z == 2) f_wr32(p, v); else if (z) *(uint16_t *)p = FSW16((uint16_t)v); else *p = (uint8_t)v; }
 static uint32_t f_index(F68 *s, uint32_t base)
 {
     uint32_t e = f_w(s), i;
@@ -172,6 +177,7 @@ static FNOINL int f_movem(F68 *s, uint32_t op)
         if (op & 0x400) f_give(s);
         a = t - n;
         if (a >= s->top || t > s->top + 4 || (a & 1) || (list & (0x8000u >> r))) f_give(s);
+        if (n && s->map) f_dirty(s, a, n);
         for (i = 0, p = s->m + t; list; i++, list >>= 1) if (list & 1) { p -= st; if (z == 2) f_wr32(p, s->r[15 - i]); else *(uint16_t *)p = FSW16((uint16_t)s->r[15 - i]); }
         s->r[r] = a;
         return 1;
@@ -183,7 +189,8 @@ static FNOINL int f_movem(F68 *s, uint32_t op)
     if (op & 0x400) {
         for (i = 0; list; i++, list >>= 1) if (list & 1) { s->r[i] = z == 2 ? f_rd32(p) : (uint32_t)(int32_t)(int16_t)FSW16(*(uint16_t *)p); p += st; }
         if ((ea >> 3) == 3) s->r[(ea & 7) | 8] = a + n;
-    } else
+    } else if (n && s->map) f_dirty(s, a, n);
+    if (!(op & 0x400))
         for (i = 0; list; i++, list >>= 1) if (list & 1) { if (z == 2) f_wr32(p, s->r[i]); else *(uint16_t *)p = FSW16((uint16_t)s->r[i]); p += st; }
     return 1;
 }
@@ -203,6 +210,7 @@ static FNOINL void f_line0(F68 *s, uint32_t op)
             if (ea > (z ? 0x39 : 0x3B)) f_give(s);
             a = f_ea(s, ea, 0); v = f_load(s, a, 0);
             s->z = (v & bit) != 0;
+            if (z) F_DIRTY(s, a, 1);
             if (z) s->m[a] = (uint8_t)(z == 1 ? v ^ bit : z == 2 ? v & ~bit : v | bit);
         }
         return;
@@ -463,27 +471,13 @@ static FNOINL void f_field(F68 *s, uint32_t op)         /* the bit fields */
     }
     if (ea < 8) { v = (v & ~m) | t; s->r[ea] = o ? v >> o | v << (32 - o) : v; return; }
     v = ((v & ~m) | t) >> o; m >>= o;
+    F_DIRTY(s, a, n);
     for (i = 0; i < n; i++) { uint8_t mm = (uint8_t)(m >> (24 - 8 * i)); s->m[a + i] = (uint8_t)((s->m[a + i] & ~mm) | ((v >> (24 - 8 * i)) & mm)); }
 }
-static unsigned fast68(qec64_cpu *c, unsigned max)
+/* one instruction at s->p; 0: the program goes on outside the memory */
+static inline __attribute__((always_inline)) int f_step(F68 *s)
 {
-    F68 st, *const s = &st;
-    volatile unsigned left = max;
-    unsigned i;
-    if (c->pc >= c->ram_size - 64 || (c->pc & 1)) return 0;
-    for (i = 0; i < 8; i++) { s->r[i] = (uint32_t)c->d[i]; s->r[i + 8] = (uint32_t)c->a[i]; }
-    s->m = c->ram; s->top = (uint32_t)c->ram_size - 4; s->p = s->start = c->ram + (uint32_t)c->pc;
-    s->n = c->ccr & NF ? -1 : 0; s->z = !(c->ccr & ZF);
-    s->v = !!(c->ccr & VF); s->c = !!(c->ccr & CF); s->x = !!(c->ccr & XF);
-    s->un = 0;
-    if (setjmp(s->out)) { s->p = s->start; left = left + 1; goto out; }
-    {
-    unsigned n = left;
-    while (n) {
-        uint32_t op, v, z;
-        left = --n;
-        s->start = s->p; s->un = 0;
-        op = f_w(s);
+    uint32_t op = f_w(s), v, z;
         switch (op >> 12) {
         case 0: f_line0(s, op); break;
         case 1: case 2: case 3: {                       /* MOVE */
@@ -494,8 +488,8 @@ static unsigned fast68(qec64_cpu *c, unsigned max)
             else if (d < 16) { if (!z) f_give(s); s->r[d] = z == 2 ? v : (uint32_t)(int32_t)(int16_t)v; }
             else { if (d > 0x39) f_give(s); f_store(s, f_ea(s, d, z), z, v); f_logic(s, v, z); }
             break; }
-        case 4: if (!f_line4(s, op)) goto out; break;
-        case 5: { int j = 0; f_line5(s, op, &j); if (j) goto out; break; }
+        case 4: if (!f_line4(s, op)) return 0; break;
+        case 5: { int j = 0; f_line5(s, op, &j); if (j) return 0; break; }
         case 6: {
             unsigned cc = op >> 8 & 15;
             uint32_t at = (uint32_t)(s->p - s->m);
@@ -503,7 +497,7 @@ static unsigned fast68(qec64_cpu *c, unsigned max)
             if (cc > 1 && !f_cond(s, cc)) { if (!d) s->p += 2; else if (d == -1) s->p += 4; break; }
             if (!d) d = (int16_t)f_w(s); else if (d == -1) d = (int32_t)f_l(s);
             if (cc == 1) f_push(s, (uint32_t)(s->p - s->m));
-            if (!f_jump(s, at + (uint32_t)d)) goto out;
+            if (!f_jump(s, at + (uint32_t)d)) return 0;
             break; }
         case 7: if (op & 0x100) f_give(s); s->r[op >> 9 & 7] = (uint32_t)(int32_t)(int8_t)op; f_logic(s, op, 0); break;
         case 8: case 9: case 11: case 12: case 13: f_alu(s, op); break;
@@ -517,6 +511,26 @@ static unsigned fast68(qec64_cpu *c, unsigned max)
             break; }
         default: f_give(s);
         }
+    return 1;
+}
+static unsigned fast68(qec64_cpu *c, unsigned max)
+{
+    F68 st, *const s = &st;
+    volatile unsigned left = max;
+    unsigned i;
+    if (c->pc >= c->ram_size - 64 || (c->pc & 1)) return 0;
+    for (i = 0; i < 8; i++) { s->r[i] = (uint32_t)c->d[i]; s->r[i + 8] = (uint32_t)c->a[i]; }
+    s->m = c->ram; s->top = (uint32_t)c->ram_size - 4; s->p = s->start = c->ram + (uint32_t)c->pc;
+    s->n = c->ccr & NF ? -1 : 0; s->z = !(c->ccr & ZF);
+    s->v = !!(c->ccr & VF); s->c = !!(c->ccr & CF); s->x = !!(c->ccr & XF);
+    s->un = 0; s->map = c->code_map;
+    if (setjmp(s->out)) { s->p = s->start; left = left + 1; goto out; }
+    {
+    unsigned n = left;
+    while (n) {
+        left = --n;
+        s->start = s->p; s->un = 0;
+        if (!f_step(s)) goto out;
     }
     }
 out:
