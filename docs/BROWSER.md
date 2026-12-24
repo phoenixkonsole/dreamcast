@@ -1,7 +1,8 @@
 # Browser für die Dreamcast
 
-Stand: NetSurf läuft in Flycast und zeigt Seiten von der Disc an. Netzwerk,
-Eingabegeräte und echte Hardware sind noch nicht getestet, YouTube fehlt noch.
+Stand: NetSurf läuft in Flycast, zeigt Seiten von der Disc an und lässt sich mit
+Joypad, Maus und Tastatur bedienen. Netzwerk und echte Hardware sind noch nicht
+getestet, YouTube fehlt noch.
 
 ## Bauen und testen
 
@@ -64,6 +65,37 @@ Programm: 3,76 MB. Ohne Netz, also ohne die Bilder und externen Stylesheets der 
 Die Zeiten gelten für Flycast mit schnellem Laufwerk (`FastGDRomLoad`). Der
 Heap wird alle fünf Sekunden gemessen, kurze Spitzen dazwischen fehlen.
 
+HTML und CSS liegen nach dem Einlesen gepackt im RAM (zlib): 275 KB HTML werden
+79 KB, der Heap sinkt bei Wikipedia auf 7,3 MB. „Zurück“ entpackt sie wieder. Die
+Spitze während des Ladens ändert das nicht. Bilder bleiben als JPEG oder PNG im
+RAM und werden erst zum Zeichnen entpackt, das macht NetSurf von sich aus.
+
+## Bedienung
+
+| Gerät | Belegung | In Flycast geprüft |
+|---|---|---|
+| Joypad | Stick: Zeiger, A: klicken, Steuerkreuz: rollen | ja |
+| Joypad | L/R: Seite zurück/vor | nein |
+| Maus | Zeiger, linke Taste, Rad | ja |
+| Tastatur | Text und Enter, US-Belegung | ja |
+
+## Video
+
+Decoder aus FFmpeg 7.1.1, 10 s „Big Buck Bunny“ als H.264 Main mit 30 Bildern/s,
+gemessen in Flycast mit `browser/tests/bench_codec.sh`:
+
+| Format | Bilder/s | Rechenzeit bei 30 Bildern/s | Langsamstes Bild |
+|---|---:|---:|---:|
+| 256 × 144, 100 kbit/s | 80 | 38 % | 50 ms |
+| 256 × 144 ohne Deblocking | 99 | 30 % | 44 ms |
+| 426 × 240, 240 kbit/s | 27 | 112 % | 138 ms |
+| 426 × 240 ohne Deblocking | 35 | 86 % | 119 ms |
+| AAC, 44,1 kHz Stereo | | 6 % | |
+
+Flycast bildet Wartezeiten auf den Speicher kaum nach, die Konsole ist also
+langsamer. 144p hat dafür Reserve, 240p nicht. Netzwerk, TLS und die Ausgabe
+kommen noch dazu.
+
 ## Hinweise
 
 - NetSurf braucht mehr als die 64 KB Stack des Hauptthreads und läuft deshalb
@@ -79,15 +111,16 @@ Heap wird alle fünf Sekunden gemessen, kurze Spitzen dazwischen fehlen.
 - Die Adressen der Videos ließen sich aus der Cloud nicht abrufen: „Sign in to
   confirm you're not a bot“. Von einem privaten Anschluss ist das noch zu prüfen.
 - Die Schnittstelle ist nicht offiziell. YouTube kann sie jederzeit ändern.
-- 144p ist das Ziel, weil 360p für den SH-4 nach grober Rechnung zu viel ist.
-  Die Geschwindigkeit des Decoders ist noch nicht gemessen.
+- 144p ist das Ziel, siehe „Video“.
 
 ## Nächste Schritte
 
 - [x] NetSurf und Bibliotheken für den SH-4 bauen, Seite in Flycast anzeigen
 - [ ] Netzwerk und HTTPS (Zertifikate) testen
-- [ ] HTML nach dem Einlesen freigeben, Bilder nur bei Bedarf entpacken
-- [ ] H.264 in 144p auf dem SH-4 messen
-- [ ] Oberfläche und Eingabe
+- [x] Quelltext nach dem Einlesen packen
+- [ ] Spitze beim Laden großer Seiten senken
+- [x] H.264 in 144p messen (Flycast)
+- [x] Joypad, Maus und Tastatur
+- [ ] Eigene Oberfläche, deutsche Tastatur
 - [ ] YouTube-Suche und Wiedergabe
 - [ ] Image Creator
