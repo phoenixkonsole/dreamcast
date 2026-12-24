@@ -6050,7 +6050,10 @@ void idPlayer::Move( void ) {
 		static int lastGoodTime = -1000;
 		trace_t down;
 		const idVec3 org = physicsObj.GetOrigin();
-		gameLocal.clip.TracePoint( down, org + idVec3( 0, 0, 8 ), org - idVec3( 0, 0, 4096 ), MASK_PLAYERSOLID, this );
+		down.fraction = 0.0f;
+		if ( !physicsObj.HasGroundContacts() ) {		// the deep trace is slow
+			gameLocal.clip.TracePoint( down, org + idVec3( 0, 0, 8 ), org - idVec3( 0, 0, 4096 ), MASK_PLAYERSOLID, this );
+		}
 		if ( down.fraction < 1.0f || ( dcSegments.Active() && dcSegments.SegmentForPoint( org + idVec3( 0, 0, 16 ) ) == dcSegments.Current() ) ) {
 			lastGood = org;
 			lastGoodTime = gameLocal.time;
