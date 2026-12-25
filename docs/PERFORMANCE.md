@@ -1093,3 +1093,36 @@ Gemessen in Flycast am Regal in `demo_mc_underground`:
   `g_decals 0` sind es 12,7 ms, während des Feuerns rund 4 ms mehr.
 - Brandflecken haben erst mit einer neu erzeugten Disc ihren schwarzen Rand,
   vorher zeigen sie nur das Glühen.
+
+## Fallende Körper und Patronenhülsen
+
+Starb ein Zombie, lief das Spiel mehrere Sekunden lang mit rund 8 Bildern pro
+Sekunde. Ein Schritt der Gelenkphysik dauerte 20 ms, ein Spielschritt ist aber
+nur 16 ms lang: Das Spiel fiel zurück, holte immer mehr Schritte pro Bild nach
+und kam nicht mehr heraus. Bei Dauerfeuer kamen 14 Patronenhülsen mit
+zusammen 6 ms pro Schritt dazu.
+
+- Ein fallender Körper rechnet höchstens jeden zweiten Schritt, mit doppelter
+  Schrittweite, und pro Schritt nur einer (`DC_LateStep` in `Physics_AF.cpp`).
+  Hinkt das Spiel hinterher, einer pro Bild. Kein Schritt ist länger als 48 ms:
+  Viele Körper zugleich fallen dann langsamer, statt das Spiel aufzuhalten.
+  Gebundene Körper behalten ihren Takt. Hülsen rechnen ebenso seltener
+  (`dcRates::lateStep`).
+- Höchstens zwei statt drei Berührungspunkte je Körperteil und Fläche, und
+  Gliedmaßen stoßen nicht mehr aneinander (`af_skipSelfCollision 1`). Sie
+  können sich beim Liegen also leicht durchdringen.
+- In Doom bleiben höchstens acht Hülsen, die älteste macht Platz.
+- Gelenkphysik, Drehungen, Kontakte und der Gleichungslöser werden mit `-O2`
+  übersetzt.
+
+Flycast, schlechtester Abschnitt von 60 Bildern, Zeit pro Bild:
+
+| Szene | vorher | jetzt |
+|---|---|---|
+| Zombie am Regal, Pistole | 123 ms | 35 ms |
+| Zombie am Regal, Maschinengewehr | 114–121 ms | 35 ms |
+| Zombie am Regal, Schrotflinte | nicht gemessen | 41 ms |
+| The Dark Mod, zwei Wachen zugleich | rund 150 ms (nur Halbierung der Schritte) | 62 ms |
+
+In The Dark Mod braucht der Gleichungslöser (`Lcp.cpp`) bei liegenden Körpern
+noch bis zu 17 ms pro Schritt, das ist der nächste Ansatz.
