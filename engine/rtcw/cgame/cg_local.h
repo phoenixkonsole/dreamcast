@@ -645,7 +645,11 @@ typedef struct weaponInfo_s {
 	gitem_t         *item;
 
 //----(SA)	weapon animation sequences loaded from the weapon.cfg
+#ifdef RTCW_PORT	// for the weapons that are there
+	animation_t *weapAnimations;
+#else
 	animation_t weapAnimations[MAX_WP_ANIMATIONS];
+#endif
 //----(SA)	end
 
 	qhandle_t handsModel;               // the hands don't actually draw, they just position the weapon

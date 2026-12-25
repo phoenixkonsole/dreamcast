@@ -1210,7 +1210,11 @@ qboolean G_GetModelInfo( int clientNum, char *modelName, animModelInfo_t **model
 	return qtrue;
 }
 
+#ifdef RTCW_PORT
+static char text[32768];
+#else
 static char text[100000];                   // <- was causing callstacks >64k
+#endif
 
 /*
 =============

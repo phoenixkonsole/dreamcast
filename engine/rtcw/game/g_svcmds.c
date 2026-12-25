@@ -73,6 +73,10 @@ typedef struct ipFilter_s
 } ipFilter_t;
 
 #define MAX_IPFILTERS   1024
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_IPFILTERS
+#define MAX_IPFILTERS 1
+#endif
 
 static ipFilter_t ipFilters[MAX_IPFILTERS];
 static int numIPFilters;

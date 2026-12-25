@@ -33,7 +33,11 @@ If you have questions concerning this license or the applicable additional terms
  *
 */
 
+#ifdef RTCW_PORT	// the animations come from the game, here only small files are left
+static char text[8192];
+#else
 static char text[100000];
+#endif
 
 #include "cg_local.h"
 

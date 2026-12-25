@@ -40,8 +40,16 @@ If you have questions concerning this license or the applicable additional terms
 #define MAX_ITEMTEXT 64
 #define MAX_ITEMACTION 64
 #define MAX_MENUDEFFILE 4096
+#ifdef RTCW_PORT	// only lists of players
+#define MAX_MENUFILE 1024
+#else
 #define MAX_MENUFILE 32768
+#endif
 #define MAX_MENUS 64
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_MENUS
+#define MAX_MENUS 40
+#endif
 #define MAX_MENUITEMS 256
 #define MAX_COLOR_RANGES 10
 #define MAX_OPEN_MENUS 16

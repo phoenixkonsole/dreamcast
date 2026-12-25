@@ -232,6 +232,10 @@ typedef struct client_s {
 // of service attack that could cycle all of them
 // out before legitimate users connected
 #define	MAX_CHALLENGES	2048
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_CHALLENGES
+#define MAX_CHALLENGES 2
+#endif
 // Allow a certain amount of challenges to have the same IP address
 // to make it a bit harder to DOS one single IP address from connecting
 // while not allowing a single ip to grab all challenge resources

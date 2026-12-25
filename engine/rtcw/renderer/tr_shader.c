@@ -39,6 +39,10 @@ static shader_t shader;
 static texModInfo_t texMods[MAX_SHADER_STAGES][TR_MAX_TEXMODS];
 
 #define FILE_HASH_SIZE      4096
+#ifdef RTCW_PORT	// 16 MB console
+#undef FILE_HASH_SIZE
+#define FILE_HASH_SIZE 1024
+#endif
 
 static shader_t*       hashTable[FILE_HASH_SIZE];
 
@@ -3039,7 +3043,7 @@ void    R_ShaderList_f( void ) {
 #define MAX_SHADER_STRING_POINTERS  100000
 #ifdef RTCW_PORT	// 16 MB console
 #undef MAX_SHADER_STRING_POINTERS
-#define MAX_SHADER_STRING_POINTERS 4096
+#define MAX_SHADER_STRING_POINTERS 2048
 #endif
 shaderStringPointer_t shaderStringPointerList[MAX_SHADER_STRING_POINTERS];
 

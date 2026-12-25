@@ -93,6 +93,10 @@ typedef struct flare_s {
 } flare_t;
 
 #define     MAX_FLARES      256
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_FLARES
+#define MAX_FLARES 64
+#endif
 
 flare_t r_flareStructs[MAX_FLARES];
 flare_t     *r_activeFlares, *r_inactiveFlares;

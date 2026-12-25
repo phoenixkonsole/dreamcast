@@ -38,7 +38,7 @@ int cvar_modifiedFlags;
 #define MAX_CVARS   2048
 #ifdef RTCW_PORT	// 16 MB console
 #undef MAX_CVARS
-#define MAX_CVARS 1200
+#define MAX_CVARS 800
 #endif
 cvar_t cvar_indexes[MAX_CVARS];
 int cvar_numIndexes;

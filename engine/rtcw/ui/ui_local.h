@@ -644,6 +644,10 @@ typedef struct {
 #define MAX_SPMAPS 16
 #define PLAYERS_PER_TEAM 5
 #define MAX_PINGREQUESTS        32
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_PINGREQUESTS
+#define MAX_PINGREQUESTS 1
+#endif
 #define MAX_ADDRESSLENGTH       64
 #define MAX_HOSTNAMELENGTH      22
 #define MAX_MAPNAMELENGTH       16

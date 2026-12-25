@@ -45,6 +45,10 @@ void Field_Draw( field_t *edit, int x, int y, int width, qboolean showCursor, qb
 void Field_BigDraw( field_t *edit, int x, int y, int width, qboolean showCursor, qboolean noColorEscape );
 
 #define     COMMAND_HISTORY     32
+#ifdef RTCW_PORT	// 16 MB console
+#undef COMMAND_HISTORY
+#define COMMAND_HISTORY 2
+#endif
 extern field_t historyEditLines[COMMAND_HISTORY];
 
 extern field_t g_consoleField;

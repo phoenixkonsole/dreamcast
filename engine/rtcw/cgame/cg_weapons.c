@@ -998,6 +998,10 @@ static qboolean CG_ParseWeaponConfig( const char *filename, weaponInfo_t *wi, in
 }
 
 
+#ifdef RTCW_PORT
+#define WEAPONS_THERE 32
+#endif
+
 /*
 =================
 CG_RegisterWeapon
@@ -1037,7 +1041,25 @@ void CG_RegisterWeapon( int weaponNum ) {
 		return;
 	}
 
+#ifdef RTCW_PORT
+	{
+		static animation_t anims[WEAPONS_THERE][MAX_WP_ANIMATIONS];
+		static int used;
+		animation_t *a = weaponInfo->weapAnimations;
+
+		if ( !weaponInfo->registered ) {
+			if ( used == WEAPONS_THERE ) {
+				CG_Error( "CG_RegisterWeapon: too many weapons" );
+			}
+			a = anims[used++];
+		}
+		memset( weaponInfo, 0, sizeof( *weaponInfo ) );
+		memset( a, 0, sizeof( anims[0] ) );
+		weaponInfo->weapAnimations = a;
+	}
+#else
 	memset( weaponInfo, 0, sizeof( *weaponInfo ) );
+#endif
 	weaponInfo->registered = qtrue;
 
 	for ( item = bg_itemlist + 1 ; item->classname ; item++ ) {
@@ -1525,6 +1547,11 @@ qboolean CG_GetPartFramesFromWeap( centity_t *cent, refEntity_t *part, refEntity
 
 	// find part's start frame for this animation sequence
 	for ( i = 0; i < cent->pe.weap.animationNumber; i++ ) {
+#ifdef RTCW_PORT
+		if ( !wi->weapAnimations ) {
+			break;
+		}
+#endif
 		if ( wi->weapAnimations[i].moveSpeed & ( 1 << partid ) ) {     // this part has animation for this sequence
 			frameoffset += wi->weapAnimations[i].numFrames;
 		}
@@ -1558,6 +1585,12 @@ static void CG_SetWeapLerpFrameAnimation( weaponInfo_t *wi, lerpFrame_t *lf, int
 		CG_Error( "Bad animation number (CG_SWLFA): %i", newAnimation );
 	}
 
+#ifdef RTCW_PORT	// no weapon in the hands
+	if ( !wi->weapAnimations ) {
+		static animation_t none[MAX_WP_ANIMATIONS];
+		wi->weapAnimations = none;
+	}
+#endif
 	anim = &wi->weapAnimations[ newAnimation ];
 
 	lf->animation       = anim;

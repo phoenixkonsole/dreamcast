@@ -327,6 +327,11 @@ typedef struct {
 	char name[MAX_ZPATH];
 } fileHandleData_t;
 
+#ifdef RTCW_PORT	// one archive
+#define INFO_PAKS 1024
+#else
+#define INFO_PAKS BIG_INFO_STRING
+#endif
 static fileHandleData_t fsh[MAX_FILE_HANDLES];
 
 // TTimo - https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=540
@@ -3991,7 +3996,7 @@ Servers with sv_pure set will get this string and pass it to clients.
 =====================
 */
 const char *FS_LoadedPakChecksums( void ) {
-	static char info[BIG_INFO_STRING];
+	static char info[INFO_PAKS];
 	searchpath_t    *search;
 
 	info[0] = 0;
@@ -4017,7 +4022,7 @@ Servers with sv_pure set will get this string and pass it to clients.
 =====================
 */
 const char *FS_LoadedPakNames( void ) {
-	static char info[BIG_INFO_STRING];
+	static char info[INFO_PAKS];
 	searchpath_t    *search;
 
 	info[0] = 0;
@@ -4047,7 +4052,7 @@ back to the server.
 =====================
 */
 const char *FS_LoadedPakPureChecksums( void ) {
-	static char info[BIG_INFO_STRING];
+	static char info[INFO_PAKS];
 	searchpath_t    *search;
 
 	info[0] = 0;
@@ -4073,7 +4078,7 @@ The server will send this to the clients so they can check which files should be
 =====================
 */
 const char *FS_ReferencedPakChecksums( void ) {
-	static char info[BIG_INFO_STRING];
+	static char info[INFO_PAKS];
 	searchpath_t *search;
 
 	info[0] = 0;
@@ -4104,7 +4109,7 @@ pure checksums code is not relevant to SP binary anyway
 =====================
 */
 const char *FS_ReferencedPakPureChecksums( void ) {
-	static char info[BIG_INFO_STRING];
+	static char info[INFO_PAKS];
 	searchpath_t    *search;
 	int nFlags, numPaks, checksum;
 
@@ -4138,7 +4143,7 @@ The server will send this to the clients so they can check which files should be
 =====================
 */
 const char *FS_ReferencedPakNames( void ) {
-	static char info[BIG_INFO_STRING];
+	static char info[INFO_PAKS];
 	searchpath_t    *search;
 
 	info[0] = 0;

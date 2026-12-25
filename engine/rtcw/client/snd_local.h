@@ -27,6 +27,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "snd_public.h"
 
 #define	PAINTBUFFER_SIZE		4096					// this is in samples
+#ifdef RTCW_PORT	// 16 MB console
+#undef PAINTBUFFER_SIZE
+#define PAINTBUFFER_SIZE 2048
+#endif
 
 #define SND_CHUNK_SIZE			1024					// samples
 #define SND_CHUNK_SIZE_FLOAT	(SND_CHUNK_SIZE/2)		// floats
@@ -233,7 +237,7 @@ typedef struct {
 #define MAX_RAW_STREAMS (MAX_CLIENTS * 2 + 1)
 #ifdef RTCW_PORT	// 16 MB console
 #undef MAX_RAW_STREAMS
-#define MAX_RAW_STREAMS 3
+#define MAX_RAW_STREAMS 2
 #endif
 extern streamingSound_t streamingSounds[MAX_RAW_STREAMS];
 extern	portable_samplepair_t s_rawsamples[MAX_RAW_STREAMS][MAX_RAW_SAMPLES];

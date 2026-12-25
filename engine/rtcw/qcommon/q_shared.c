@@ -1193,7 +1193,11 @@ previous strings
 */
 char    * QDECL va( char *format, ... ) {
 	va_list argptr;
+#ifdef RTCW_PORT	// four copies, one for each module
+	#define MAX_VA_STRING   8192
+#else
 	#define MAX_VA_STRING   32000
+#endif
 	static char temp_buffer[MAX_VA_STRING];
 	static char string[MAX_VA_STRING];      // in case va is called by nested functions
 	static int index = 0;
@@ -1314,7 +1318,12 @@ FIXME: overflow check?
 */
 char *Info_ValueForKey( const char *s, const char *key ) {
 	char pkey[BIG_INFO_KEY];
-	static char value[2][BIG_INFO_VALUE];   // use two buffers so compares
+#ifdef RTCW_PORT	// four copies; longer values are cut
+#define KEEP_VALUE 1024
+#else
+#define KEEP_VALUE BIG_INFO_VALUE
+#endif
+	static char value[2][KEEP_VALUE];   // use two buffers so compares
 											// work without stomping on each other
 	static int valueindex = 0;
 	char    *o;
@@ -1348,7 +1357,10 @@ char *Info_ValueForKey( const char *s, const char *key ) {
 
 		while ( *s != '\\' && *s )
 		{
-			*o++ = *s++;
+			if ( o < value[valueindex] + KEEP_VALUE - 1 ) {
+				*o++ = *s;
+			}
+			s++;
 		}
 		*o = 0;
 

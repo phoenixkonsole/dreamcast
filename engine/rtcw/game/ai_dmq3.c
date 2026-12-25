@@ -64,6 +64,10 @@ If you have questions concerning this license or the applicable additional terms
 #define WEAPONINDEX_MACHINEGUN  2
 
 #define MAX_WAYPOINTS           128
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_WAYPOINTS
+#define MAX_WAYPOINTS 1
+#endif
 
 //////////////////
 // from aasfile.h

@@ -654,6 +654,10 @@ issues.
 #define NUM_SP_PAKS	4
 
 #define MAX_FILE_HANDLES    64
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_FILE_HANDLES
+#define MAX_FILE_HANDLES 24
+#endif
 
 #ifdef DEDICATED
 #	define Q3CONFIG_CFG "wolfconfig_server.cfg"

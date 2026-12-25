@@ -286,6 +286,10 @@ typedef int clipHandle_t;
 
 // RF, this is just here so different elements of the engine can be aware of this setting as it changes
 #define MAX_SP_CLIENTS      64      // increasing this will increase memory usage significantly
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_SP_CLIENTS
+#define MAX_SP_CLIENTS 64
+#endif
 
 // the game guarantees that no string from the network will ever
 // exceed MAX_STRING_CHARS
@@ -1791,7 +1795,7 @@ typedef enum _flag_status {
 #undef MAX_SERVERSTATUSREQUESTS
 #define MAX_GLOBAL_SERVERS          1
 #define MAX_OTHER_SERVERS           1
-#define MAX_PINGREQUESTS            32
+#define MAX_PINGREQUESTS            1
 #define MAX_SERVERSTATUSREQUESTS    1
 #endif
 

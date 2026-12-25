@@ -1609,6 +1609,7 @@ void CG_QueueMusic( void ) {
 }
 //----(SA)	end
 
+#ifndef RTCW_PORT	// not used
 char *CG_GetMenuBuffer( const char *filename ) {
 	int len;
 	fileHandle_t f;
@@ -1631,6 +1632,7 @@ char *CG_GetMenuBuffer( const char *filename ) {
 
 	return buf;
 }
+#endif
 
 //
 // ==============================

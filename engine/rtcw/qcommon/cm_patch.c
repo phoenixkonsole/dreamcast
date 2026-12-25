@@ -422,13 +422,19 @@ PATCH COLLIDE GENERATION
 */
 
 static int numPlanes;
+#ifdef RTCW_PORT
+extern byte r_pieces[];
+#define thePlanes ( (patchPlane_t *)( r_pieces + MAX_FACETS * sizeof( facet_t ) ) )
+#else
 static patchPlane_t planes[MAX_PATCH_PLANES];
+#define thePlanes planes
+#endif
 
 static int numFacets;
 #ifdef RTCW_PORT	// only while a level is loaded: the place for movements (tr_animation.c) is free then
 extern byte r_pieces[];
 #define theFacets ( (facet_t *)r_pieces )
-typedef char facetsFit[MAX_FACETS * sizeof( facet_t ) <= 640 * 1024 ? 1 : -1];
+typedef char facetsFit[MAX_FACETS * sizeof( facet_t ) + MAX_PATCH_PLANES * sizeof( patchPlane_t ) <= 640 * 1024 ? 1 : -1];
 #else
 static facet_t facets[MAX_FACETS];
 #define theFacets facets
@@ -502,7 +508,7 @@ int CM_FindPlane2( float plane[4], int *flipped ) {
 
 	// see if the points are close enough to an existing plane
 	for ( i = 0 ; i < numPlanes ; i++ ) {
-		if ( CM_PlaneEqual( &planes[i], plane, flipped ) ) {
+		if ( CM_PlaneEqual( &thePlanes[i], plane, flipped ) ) {
 			return i;
 		}
 	}
@@ -512,8 +518,8 @@ int CM_FindPlane2( float plane[4], int *flipped ) {
 		Com_Error( ERR_DROP, "MAX_PATCH_PLANES" );
 	}
 
-	Vector4Copy( plane, planes[numPlanes].plane );
-	planes[numPlanes].signbits = CM_SignbitsForNormal( plane );
+	Vector4Copy( plane, thePlanes[numPlanes].plane );
+	thePlanes[numPlanes].signbits = CM_SignbitsForNormal( plane );
 
 	numPlanes++;
 
@@ -538,21 +544,21 @@ static int CM_FindPlane( float *p1, float *p2, float *p3 ) {
 
 	// see if the points are close enough to an existing plane
 	for ( i = 0 ; i < numPlanes ; i++ ) {
-		if ( DotProduct( plane, planes[i].plane ) < 0 ) {
+		if ( DotProduct( plane, thePlanes[i].plane ) < 0 ) {
 			continue;   // allow backwards planes?
 		}
 
-		d = DotProduct( p1, planes[i].plane ) - planes[i].plane[3];
+		d = DotProduct( p1, thePlanes[i].plane ) - thePlanes[i].plane[3];
 		if ( d < -PLANE_TRI_EPSILON || d > PLANE_TRI_EPSILON ) {
 			continue;
 		}
 
-		d = DotProduct( p2, planes[i].plane ) - planes[i].plane[3];
+		d = DotProduct( p2, thePlanes[i].plane ) - thePlanes[i].plane[3];
 		if ( d < -PLANE_TRI_EPSILON || d > PLANE_TRI_EPSILON ) {
 			continue;
 		}
 
-		d = DotProduct( p3, planes[i].plane ) - planes[i].plane[3];
+		d = DotProduct( p3, thePlanes[i].plane ) - thePlanes[i].plane[3];
 		if ( d < -PLANE_TRI_EPSILON || d > PLANE_TRI_EPSILON ) {
 			continue;
 		}
@@ -566,8 +572,8 @@ static int CM_FindPlane( float *p1, float *p2, float *p3 ) {
 		Com_Error( ERR_DROP, "MAX_PATCH_PLANES" );
 	}
 
-	Vector4Copy( plane, planes[numPlanes].plane );
-	planes[numPlanes].signbits = CM_SignbitsForNormal( plane );
+	Vector4Copy( plane, thePlanes[numPlanes].plane );
+	thePlanes[numPlanes].signbits = CM_SignbitsForNormal( plane );
 
 	numPlanes++;
 
@@ -586,7 +592,7 @@ static int CM_PointOnPlaneSide( float *p, int planeNum ) {
 	if ( planeNum == -1 ) {
 		return SIDE_ON;
 	}
-	plane = planes[ planeNum ].plane;
+	plane = thePlanes[ planeNum ].plane;
 
 	d = DotProduct( p, plane ) - plane[3];
 
@@ -641,7 +647,7 @@ static int CM_EdgePlaneNum( cGrid_t *grid, int gridPlanes[MAX_GRID_SIZE][MAX_GRI
 		if ( p == -1 ) {
 			return -1;
 		}
-		VectorMA( p1, 4, planes[ p ].plane, up );
+		VectorMA( p1, 4, thePlanes[ p ].plane, up );
 		return CM_FindPlane( p1, p2, up );
 
 	case 2: // bottom border
@@ -651,7 +657,7 @@ static int CM_EdgePlaneNum( cGrid_t *grid, int gridPlanes[MAX_GRID_SIZE][MAX_GRI
 		if ( p == -1 ) {
 			return -1;
 		}
-		VectorMA( p1, 4, planes[ p ].plane, up );
+		VectorMA( p1, 4, thePlanes[ p ].plane, up );
 		return CM_FindPlane( p2, p1, up );
 
 	case 3: // left border
@@ -661,7 +667,7 @@ static int CM_EdgePlaneNum( cGrid_t *grid, int gridPlanes[MAX_GRID_SIZE][MAX_GRI
 		if ( p == -1 ) {
 			return -1;
 		}
-		VectorMA( p1, 4, planes[ p ].plane, up );
+		VectorMA( p1, 4, thePlanes[ p ].plane, up );
 		return CM_FindPlane( p2, p1, up );
 
 	case 1: // right border
@@ -671,7 +677,7 @@ static int CM_EdgePlaneNum( cGrid_t *grid, int gridPlanes[MAX_GRID_SIZE][MAX_GRI
 		if ( p == -1 ) {
 			return -1;
 		}
-		VectorMA( p1, 4, planes[ p ].plane, up );
+		VectorMA( p1, 4, thePlanes[ p ].plane, up );
 		return CM_FindPlane( p1, p2, up );
 
 	case 4: // diagonal out of triangle 0
@@ -681,7 +687,7 @@ static int CM_EdgePlaneNum( cGrid_t *grid, int gridPlanes[MAX_GRID_SIZE][MAX_GRI
 		if ( p == -1 ) {
 			return -1;
 		}
-		VectorMA( p1, 4, planes[ p ].plane, up );
+		VectorMA( p1, 4, thePlanes[ p ].plane, up );
 		return CM_FindPlane( p1, p2, up );
 
 	case 5: // diagonal out of triangle 1
@@ -691,7 +697,7 @@ static int CM_EdgePlaneNum( cGrid_t *grid, int gridPlanes[MAX_GRID_SIZE][MAX_GRI
 		if ( p == -1 ) {
 			return -1;
 		}
-		VectorMA( p1, 4, planes[ p ].plane, up );
+		VectorMA( p1, 4, thePlanes[ p ].plane, up );
 		return CM_FindPlane( p1, p2, up );
 
 	}
@@ -794,14 +800,14 @@ static qboolean CM_ValidateFacet( facet_t *facet ) {
 		return qfalse;
 	}
 
-	Vector4Copy( planes[ facet->surfacePlane ].plane, plane );
+	Vector4Copy( thePlanes[ facet->surfacePlane ].plane, plane );
 	w = BaseWindingForPlane( plane,  plane[3] );
 	for ( j = 0 ; j < facet->numBorders && w ; j++ ) {
 		if ( facet->borderPlanes[j] == -1 ) {
 			FreeWinding( w );
 			return qfalse;
 		}
-		Vector4Copy( planes[ facet->borderPlanes[j] ].plane, plane );
+		Vector4Copy( thePlanes[ facet->borderPlanes[j] ].plane, plane );
 		if ( !facet->borderInward[j] ) {
 			VectorSubtract( vec3_origin, plane, plane );
 			plane[3] = -plane[3];
@@ -844,14 +850,14 @@ void CM_AddFacetBevels( facet_t *facet ) {
 	winding_t *w, *w2;
 	vec3_t mins, maxs, vec, vec2;
 
-	Vector4Copy( planes[ facet->surfacePlane ].plane, plane );
+	Vector4Copy( thePlanes[ facet->surfacePlane ].plane, plane );
 
 	w = BaseWindingForPlane( plane,  plane[3] );
 	for ( j = 0 ; j < facet->numBorders && w ; j++ ) {
 		if ( facet->borderPlanes[j] == facet->surfacePlane ) {
 			continue;
 		}
-		Vector4Copy( planes[ facet->borderPlanes[j] ].plane, plane );
+		Vector4Copy( thePlanes[ facet->borderPlanes[j] ].plane, plane );
 
 		if ( !facet->borderInward[j] ) {
 			VectorSubtract( vec3_origin, plane, plane );
@@ -879,12 +885,12 @@ void CM_AddFacetBevels( facet_t *facet ) {
 				plane[3] = -mins[axis];
 			}
 			//if it's the surface plane
-			if ( CM_PlaneEqual( &planes[facet->surfacePlane], plane, &flipped ) ) {
+			if ( CM_PlaneEqual( &thePlanes[facet->surfacePlane], plane, &flipped ) ) {
 				continue;
 			}
 			// see if the plane is already present
 			for ( i = 0 ; i < facet->numBorders ; i++ ) {
-				if ( CM_PlaneEqual( &planes[facet->borderPlanes[i]], plane, &flipped ) ) {
+				if ( CM_PlaneEqual( &thePlanes[facet->borderPlanes[i]], plane, &flipped ) ) {
 					break;
 				}
 			}
@@ -950,12 +956,12 @@ void CM_AddFacetBevels( facet_t *facet ) {
 				}
 
 				//if it's the surface plane
-				if ( CM_PlaneEqual( &planes[facet->surfacePlane], plane, &flipped ) ) {
+				if ( CM_PlaneEqual( &thePlanes[facet->surfacePlane], plane, &flipped ) ) {
 					continue;
 				}
 				// see if the plane is already present
 				for ( i = 0 ; i < facet->numBorders ; i++ ) {
-					if ( CM_PlaneEqual( &planes[facet->borderPlanes[i]], plane, &flipped ) ) {
+					if ( CM_PlaneEqual( &thePlanes[facet->borderPlanes[i]], plane, &flipped ) ) {
 						break;
 					}
 				}
@@ -978,7 +984,7 @@ void CM_AddFacetBevels( facet_t *facet ) {
 					facet->borderInward[facet->numBorders] = flipped;
 					//
 					w2 = CopyWinding( w );
-					Vector4Copy( planes[facet->borderPlanes[facet->numBorders]].plane, newplane );
+					Vector4Copy( thePlanes[facet->borderPlanes[facet->numBorders]].plane, newplane );
 					if ( !facet->borderInward[facet->numBorders] ) {
 						VectorNegate( newplane, newplane );
 						newplane[3] = -newplane[3];
@@ -1180,7 +1186,7 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 	pf->facets = Hunk_Alloc( numFacets * sizeof( *pf->facets ), h_high );
 	Com_Memcpy( pf->facets, theFacets, numFacets * sizeof( *pf->facets ) );
 	pf->planes = Hunk_Alloc( numPlanes * sizeof( *pf->planes ), h_high );
-	Com_Memcpy( pf->planes, planes, numPlanes * sizeof( *pf->planes ) );
+	Com_Memcpy( pf->planes, thePlanes, numPlanes * sizeof( *pf->planes ) );
 }
 
 
