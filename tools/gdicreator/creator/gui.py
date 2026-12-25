@@ -189,7 +189,7 @@ class App(tk.Tk):
 
     def work_descent3(self, target, formats):
         put = self.messages.put
-        made = descent3.build(target, formats, progress=lambda p, t: put(("progress", p, t)),
+        made = descent3.build("", target, formats, progress=lambda p, t: put(("progress", p, t)),
                               line=lambda t: put(("line", t)), cancelled=self.stop.is_set)
         put(("done", tr("Done") + ":\n" + "\n".join(made)))
 

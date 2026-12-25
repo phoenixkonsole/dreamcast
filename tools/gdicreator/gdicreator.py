@@ -94,7 +94,7 @@ def main():
             return
         if a.descent3:
             from creator import descent3
-            print(*descent3.build(a.descent3, formats, a.gamedata or "", progress,
+            print(*descent3.build(a.gamedata or "", a.descent3, formats, progress=progress,
                                   line=lambda s: print(s, file=sys.stderr)), sep="\n")
             return
         if a.qrx:

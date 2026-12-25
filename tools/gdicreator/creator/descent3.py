@@ -35,6 +35,7 @@ from .lang import tr
 KIND_FILE, KIND_TEXTURE, KIND_SOUND, KIND_PICTURE = 0, 1, 2, 3
 VQ, MIPMAPS, HOLES = 0x10, 0x20, 0x40
 ARGB1555, RGB565, ARGB4444 = 0, 1, 2            # b bits 8..11
+NAME = "Descent 3"
 PACK = "d3.pak"
 # later ones win
 ARCHIVES = ("d3demo.hog", "extra13.hog", "d3-linux.hog")
@@ -399,11 +400,19 @@ def fetch(folder: str, progress=lambda part, text: None, line=print, cancelled=l
     return data
 
 
-def is_game(folder: str) -> bool:
-    try:
-        return set(ARCHIVES) <= {n.lower() for n in os.listdir(folder)}
-    except OSError:
-        return False
+def find(folder: str) -> str | None:
+    """the folder with the archives, the given one or one in it"""
+    for path in (folder, os.path.join(folder, "Descent3Demo")):
+        try:
+            if set(ARCHIVES) <= {n.lower() for n in os.listdir(path)}:
+                return path
+        except OSError:
+            pass
+    return None
+
+
+def list_maps(folder: str) -> list[str]:
+    return []           # the demo has one level for a single player
 
 
 def merge(folder: str) -> dict[str, bytes]:
@@ -424,9 +433,9 @@ def _read(name: str) -> bytes:
         return f.read()
 
 
-def build(target: str, formats=("gdi", "cdi"), source: str = "", progress=lambda part, text: None, line=print,
+def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=lambda part, text: None, line=print,
           cancelled=lambda: False) -> list[str]:
-    """Makes the images and returns them. source: folder with the demo, without it the demo is downloaded"""
+    """Makes the images and returns them. source: folder with the demo, "" downloads it. maps: the demo has one level"""
     start = 0.0
     if not source:
         start = .3

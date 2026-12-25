@@ -64,7 +64,7 @@ def directory(pack):
 
 def test_disc(tmp_path, folder):
     seen = []
-    made = descent3.build(str(tmp_path / "out"), ["gdi", "cdi", "tracks"], folder, progress=lambda p, t: seen.append(p))
+    made = descent3.build(folder, str(tmp_path / "out"), ["gdi", "cdi", "tracks"], progress=lambda p, t: seen.append(p))
     assert [os.path.relpath(m, tmp_path / "out") for m in made] == [
         os.path.join("Descent3_GDI", "disc.gdi"), "Descent3.cdi", "Descent3_audio.raw", "Descent3_data.iso"]
     assert seen == sorted(seen) and seen[-1] == 1
@@ -108,7 +108,7 @@ def test_damaged_data(tmp_path, folder):
     with pytest.raises(build.DataError, match="bad.ogf"):
         descent3.convert({"bad.ogf": ogf(64, 64)[:-30]})
     with pytest.raises(build.Cancelled):
-        descent3.build(str(tmp_path), source=folder, cancelled=lambda: True)
+        descent3.build(folder, str(tmp_path), cancelled=lambda: True)
 
 
 def test_demo(tmp_path, monkeypatch):
@@ -131,7 +131,9 @@ def test_demo(tmp_path, monkeypatch):
         with open(path, "wb") as f:
             f.write(whole)
     monkeypatch.setattr(demo, "_download", download)
+    assert descent3.find(str(tmp_path)) is None
     data = descent3.fetch(str(tmp_path))
+    assert descent3.find(str(tmp_path)) == descent3.find(data) == data
     assert sorted(os.listdir(data)) == sorted(descent3.ARCHIVES)
     assert descent3.merge(data)["text.txt"] == b"new"
     assert descent3.fetch(str(tmp_path)) == data and len(asked) == 1 and asked[0][2] == descent3.DEMO_SHA256
