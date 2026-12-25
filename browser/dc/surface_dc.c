@@ -333,12 +333,16 @@ static uint64_t busy_since;     /* NetSurf carries out commands of the interface
 static uint32_t busy_time, busy_count;
 extern bool dc_report;          /* main_dc.c */
 
+uint64_t dc_alive;             /* NetSurf last asked for input then, see main() */
+
 /* every five seconds: what the page takes, see scripts/test-browser.sh. Not in
  * a thread of its own: output of two threads at once crashes. */
 static void report(void)
 {
 	static uint64_t next;
 	uint64_t now = timer_ms_gettime64();
+
+	dc_alive = now;
 
 	if (dc_report && now >= next) {
 		struct mallinfo m = mallinfo();

@@ -150,6 +150,31 @@ void dc_language(void)
 	status_page(false);
 }
 
+/* On test discs: where is NetSurf when it does not answer for ten seconds?
+ * sh-elf-addr2line -f -e netsurf.elf makes names of the numbers. */
+static void watch(kthread_t *t, size_t size)
+{
+	extern uint64_t dc_alive;
+	const uint32_t text = 0x8c010000, etext = (uint32_t)&_etext;
+	uint64_t told = 0;
+
+	for (;;) {
+		thd_sleep(2000);
+		if (dc_alive == 0 || dc_alive == told || timer_ms_gettime64() < dc_alive + 10000)
+			continue;
+		told = dc_alive;
+		printf("[DC] stands still: pc %08lx pr %08lx, stack:", (unsigned long)CONTEXT_PC(t->context),
+		       (unsigned long)t->context.pr);
+		uint32_t *sp = (uint32_t *)CONTEXT_SP(t->context), *end = (uint32_t *)((char *)t->stack + size);
+		for (int n = 0; sp < end && n < 60; sp++)
+			if (*sp >= text && *sp < etext && !(*sp & 1)) {
+				printf(" %08lx", (unsigned long)*sp);
+				n++;
+			}
+		printf("\n");
+	}
+}
+
 int main(int argc, char **argv)
 {
 	char *args[14] = { "netsurf" };
@@ -176,6 +201,9 @@ int main(int argc, char **argv)
 	call.argc = n;
 	call.argv = args;
 	const kthread_attr_t attr = { .stack_size = 256 * 1024, .prio = PRIO_DEFAULT, .label = "netsurf" };
-	thd_join(thd_create_ex(&attr, run, NULL), NULL);
+	kthread_t *t = thd_create_ex(&attr, run, NULL);
+	if (dc_report)
+		watch(t, attr.stack_size);
+	thd_join(t, NULL);
 	return 0;
 }

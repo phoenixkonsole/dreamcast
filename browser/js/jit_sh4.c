@@ -1768,8 +1768,21 @@ static void stub_code(jgen *g, int id)
         if (x->mirror[i] >= 0)
             ld(g, loc_base(g, x->mirror[i]), loc_off(g, x->mirror[i]), i);
     for (i = 2; i < 12; i += 2)
-        if (x->fmirror[i] >= 0)
-            ld_dbl(g, loc_base(g, x->fmirror[i]), loc_off(g, x->fmirror[i]), i);
+        if (x->fmirror[i] >= 0) {
+            /* the variable itself may be an integer, its copy never is */
+            int base = loc_base(g, x->fmirror[i]), off = loc_off(g, x->fmirror[i]), j;
+            ld(g, base, off + 4, 1);
+            tst(1, 1);
+            k = skip(g, BF);
+            ld(g, base, off, 1);
+            lds_fpul(1);
+            ftof(i);
+            j = skip(g, 0xA000);
+            nop();
+            here(g, k);
+            ld_dbl(g, base, off, i);
+            here(g, j);
+        }
     if (x->rlo)
         ld(g, 12, x->res * 8, x->rlo);
     if (x->rhi)

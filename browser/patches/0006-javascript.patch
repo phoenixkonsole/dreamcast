@@ -108,6 +108,28 @@ index 7318653..a11fd66 100644
  bool _dom_validate_ncname(dom_string *name);
  
  #endif
+diff --git a/libnsfb/src/surface/surface_dc.c b/libnsfb/src/surface/surface_dc.c
+index b58aed7..f996299 100644
+--- a/libnsfb/src/surface/surface_dc.c
++++ b/libnsfb/src/surface/surface_dc.c
+@@ -333,6 +333,8 @@ static uint64_t busy_since;     /* NetSurf carries out commands of the interface
+ static uint32_t busy_time, busy_count;
+ extern bool dc_report;          /* main_dc.c */
+ 
++uint64_t dc_alive;             /* NetSurf last asked for input then, see main() */
++
+ /* every five seconds: what the page takes, see scripts/test-browser.sh. Not in
+  * a thread of its own: output of two threads at once crashes. */
+ static void report(void)
+@@ -340,6 +342,8 @@ static void report(void)
+ 	static uint64_t next;
+ 	uint64_t now = timer_ms_gettime64();
+ 
++	dc_alive = now;
++
+ 	if (dc_report && now >= next) {
+ 		struct mallinfo m = mallinfo();
+ 		printf("[DC] heap used %d top %d, %lu frames, vram free %u\n", (int)m.uordblks, (int)m.arena,
 diff --git a/netsurf/content/handlers/css/select.c b/netsurf/content/handlers/css/select.c
 index c77644b..eb5f979 100644
 --- a/netsurf/content/handlers/css/select.c
@@ -983,7 +1005,7 @@ index 8d1c779..86483ff 100644
 +
  #endif
 diff --git a/netsurf/content/handlers/html/interaction.c b/netsurf/content/handlers/html/interaction.c
-index 026ef1e..76e4dd7 100644
+index 026ef1e..75ec9b3 100644
 --- a/netsurf/content/handlers/html/interaction.c
 +++ b/netsurf/content/handlers/html/interaction.c
 @@ -802,6 +802,13 @@ get_mouse_action_node(html_content *html,
@@ -1000,7 +1022,18 @@ index 026ef1e..76e4dd7 100644
  
  	next_box:
  		/* iterate to next box */
-@@ -1331,6 +1338,7 @@ mouse_action_drag_none(html_content *html,
+@@ -916,6 +923,10 @@ gadget_mouse_action(html_content *html,
+ 				     BROWSER_MOUSE_CLICK_2)) {
+ 				mas->result.action = ACTION_SUBMIT;
+ 			}
++		} else if (html->jsthread != NULL) {
++			/* a script may wait for the click */
++			mas->result.pointer = get_pointer_shape(mas->gadget.box,
++								false);
+ 		} else {
+ 			mas->result.status = messages_get("FormBadSubmit");
+ 		}
+@@ -1331,6 +1342,7 @@ mouse_action_drag_none(html_content *html,
  	struct content *c = (struct content *)html;
  	union content_msg_data msg_data;
  	lwc_string *path;
@@ -1008,7 +1041,7 @@ index 026ef1e..76e4dd7 100644
  
  	/**
  	 * computed state
-@@ -1396,9 +1404,46 @@ mouse_action_drag_none(html_content *html,
+@@ -1396,9 +1408,46 @@ mouse_action_drag_none(html_content *html,
  		content_broadcast(c, CONTENT_MSG_POINTER, &msg_data);
  	}
  
@@ -1058,7 +1091,7 @@ index 026ef1e..76e4dd7 100644
  	}
  
  	/* deferred actions that can cause this browser_window to be destroyed
-@@ -1552,9 +1597,14 @@ bool html_keypress(struct content *c, uint32_t key)
+@@ -1552,9 +1601,14 @@ bool html_keypress(struct content *c, uint32_t key)
  	 * `event.preventDefault()` then we won't handle the event when
  	 * we're not supposed to.
  	 */
@@ -1076,7 +1109,7 @@ index 026ef1e..76e4dd7 100644
  	}
  
  	switch (html->focus_type) {
-@@ -1562,7 +1612,16 @@ bool html_keypress(struct content *c, uint32_t key)
+@@ -1562,7 +1616,16 @@ bool html_keypress(struct content *c, uint32_t key)
  		return content_keypress(html->focus_owner.content->object, key);
  
  	case HTML_FOCUS_TEXTAREA:
@@ -1093,7 +1126,7 @@ index 026ef1e..76e4dd7 100644
  			return true;
  		} else {
  			return false;
-@@ -1692,6 +1751,9 @@ void html_set_focus(html_content *html, html_focus_type focus_type,
+@@ -1692,6 +1755,9 @@ void html_set_focus(html_content *html, html_focus_type focus_type,
  	struct rect cr;
  	bool textarea_lost_focus = html->focus_type == HTML_FOCUS_TEXTAREA &&
  			focus_type != HTML_FOCUS_TEXTAREA;
@@ -1103,7 +1136,7 @@ index 026ef1e..76e4dd7 100644
  
  	assert(html != NULL);
  
-@@ -1737,6 +1799,24 @@ void html_set_focus(html_content *html, html_focus_type focus_type,
+@@ -1737,6 +1803,24 @@ void html_set_focus(html_content *html, html_focus_type focus_type,
  
  	/* Inform of the content's drag status change */
  	content_broadcast((struct content *)html, CONTENT_MSG_CARET, &msg_data);
@@ -1803,3 +1836,50 @@ index 23cbb4f..4041257 100644
  	return "text/html";
  }
  
+diff --git a/netsurf/frontends/framebuffer/main_dc.c b/netsurf/frontends/framebuffer/main_dc.c
+index 2ee15fc..2085802 100644
+--- a/netsurf/frontends/framebuffer/main_dc.c
++++ b/netsurf/frontends/framebuffer/main_dc.c
+@@ -150,6 +150,31 @@ void dc_language(void)
+ 	status_page(false);
+ }
+ 
++/* On test discs: where is NetSurf when it does not answer for ten seconds?
++ * sh-elf-addr2line -f -e netsurf.elf makes names of the numbers. */
++static void watch(kthread_t *t, size_t size)
++{
++	extern uint64_t dc_alive;
++	const uint32_t text = 0x8c010000, etext = (uint32_t)&_etext;
++	uint64_t told = 0;
++
++	for (;;) {
++		thd_sleep(2000);
++		if (dc_alive == 0 || dc_alive == told || timer_ms_gettime64() < dc_alive + 10000)
++			continue;
++		told = dc_alive;
++		printf("[DC] stands still: pc %08lx pr %08lx, stack:", (unsigned long)CONTEXT_PC(t->context),
++		       (unsigned long)t->context.pr);
++		uint32_t *sp = (uint32_t *)CONTEXT_SP(t->context), *end = (uint32_t *)((char *)t->stack + size);
++		for (int n = 0; sp < end && n < 60; sp++)
++			if (*sp >= text && *sp < etext && !(*sp & 1)) {
++				printf(" %08lx", (unsigned long)*sp);
++				n++;
++			}
++		printf("\n");
++	}
++}
++
+ int main(int argc, char **argv)
+ {
+ 	char *args[14] = { "netsurf" };
+@@ -176,6 +201,9 @@ int main(int argc, char **argv)
+ 	call.argc = n;
+ 	call.argv = args;
+ 	const kthread_attr_t attr = { .stack_size = 256 * 1024, .prio = PRIO_DEFAULT, .label = "netsurf" };
+-	thd_join(thd_create_ex(&attr, run, NULL), NULL);
++	kthread_t *t = thd_create_ex(&attr, run, NULL);
++	if (dc_report)
++		watch(t, attr.stack_size);
++	thd_join(t, NULL);
+ 	return 0;
+ }
