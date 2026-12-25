@@ -1138,6 +1138,17 @@ static uint32_t j86_flags_at(x86cpu *c, uint32_t eip, int depth)
 }
 
 #ifdef __sh__
+/* 1 MB of code on the machine as sold, all of J86_LIMIT with 32 MB */
+static unsigned j86_most(void)
+{
+#ifdef QRX_DC
+    static unsigned n;
+    if (!n) { uint32_t t; qrx_meminfo(NULL, &t, NULL); n = t > 16u << 20 ? J86_LIMIT / J86_CHUNK : (1u << 20) / J86_CHUNK; }
+    return n;
+#else
+    return J86_LIMIT / J86_CHUNK;
+#endif
+}
 static uint8_t *j86_space(j86_state *j, unsigned n)
 {
     if (j->used + n > J86_CHUNK || !j->chunk) {
@@ -1153,7 +1164,7 @@ static uint8_t *j86_space(j86_state *j, unsigned n)
             if (f < 900u * 1024) return NULL;
 #endif
         }
-        if (j->nall >= J86_LIMIT / J86_CHUNK || !(m = (uint8_t *)J86_NEW(J86_CHUNK))) return NULL;
+        if (j->nall >= j86_most() || !(m = (uint8_t *)J86_NEW(J86_CHUNK))) return NULL;
         j->all[j->nall++] = j->chunk = m; j->used = 0; j->have = j->nall;
     }
     return j->chunk + j->used;

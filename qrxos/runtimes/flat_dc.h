@@ -8,6 +8,7 @@
 #define FLAT_SYS 0x18000u               /* the pages below */
 struct qw_places qw_at = { 0x7F000000u, 0x00010000u, 0x00300000u, 0x00100000u, 0x7FFDE000u, 0x7FFD0000u, 0x00020000u, 0x00022000u, 0x01000000u };
 uint32_t qw_flat_image, qw_flat_room;   /* where the image goes, and how much it may be; 0: ordinary memory */
+int qw_mmx;                             /* --mmx: say that the CPU has MMX and SSE */
 int qw_paged;                           /* --paged: no flat memory. Slower, but every free page of the machine is the program's */
 static uint32_t flat_start, flat_end, code_end, flat_asked;
 static uint8_t *flat_mem;

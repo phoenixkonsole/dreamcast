@@ -29,6 +29,9 @@ typedef struct {
 } QRXHGState;
 void qrx_hg_state_default(QRXHGState *s);
 bool qrx_hg_open(unsigned width, unsigned height);
+/* The Dreamcast has no gamma table behind the picture: colours and textures are brightened on their way in.
+   1: as they are. For the textures and vertices from now on. */
+void qrx_hg_gamma(float g);
 void qrx_hg_clear(bool color, bool depth, float r, float g, float b, float a, float z);
 void qrx_hg_clear_rect(bool color, bool depth, float r, float g, float b, float a, float z, int x, int y, int w, int h);
 void qrx_hg_triangles(const QRXHGState *s, const QRXHGVertex *v, unsigned count);

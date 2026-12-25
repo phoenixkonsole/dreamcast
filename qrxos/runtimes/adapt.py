@@ -148,6 +148,7 @@ int      x86_push(x86cpu *c, uint32_t v);'''),
                     ("    int hostrun;                        /* QRX OS One 64: x86 code runs on the host (board service 17), nothing else */\n", ''),
                     ('    uint64_t (*tsc_hook)(x86cpu *c);\n', '    uint64_t (*tsc_hook)(x86cpu *c);\n' + tables + '    x86page *dir[1024];\n')],
     'qrx86core.c': [
+    ('if (!c->cpu_level && simd_exec(', 'if (c->cpu_level != 1 && simd_exec('),
         ('uint32_t x86_rd32(x86cpu *c, uint32_t a) { return', 'uint32_t x86_rd32(x86cpu *c, uint32_t a) { if (!(a & 3)) { x86page *p = pg(c, a); return p ? *(uint32_t *)(void *)(p->mem + (a & X86_PAGE_MASK)) : 0; } return'),
         ('int x86_wr32(x86cpu *c, uint32_t a, uint32_t v) { return', 'int x86_wr32(x86cpu *c, uint32_t a, uint32_t v) { if (!(a & 3)) { x86page *p = pg(c, a); if (p && !(p->flags & X86_PG_CODE) && p->mem != x86_nothing && pg_own(p)) { *(uint32_t *)(void *)(p->mem + (a & X86_PAGE_MASK)) = v; return 1; } } return'),
         # what the translator has to hear about: pages that go, and code that changes
@@ -262,7 +263,13 @@ static __typeof__({name}_p) {name}_get(void)
 
 
 tree('win32', {
-    'hle.c': [('    c->hle_count = QW_THUNK_MAX;', '    c->hle_count = qw_at.thunks;'), ('    x86_map(c, QW_THUNK_BASE, QW_THUNK_MAX, 0);', '    x86_map(c, QW_THUNK_BASE, qw_at.thunks, 0);'), ('} else trace_on = w->trace;', '} else trace_on = 0;'), ('''        if (w->trace && idx < QW_THUNK_MAX) {''', '''        if (w->trace && idx < QW_THUNK_MAX && qrx_ms() >= (unsigned)w->trace) {'''), ('#include <stdlib.h>\n', '#include <stdlib.h>\n#include <qrx/qrx.h>\n'),
+    'hle.c': [('{ "tomb2.exe", "1.8" }', '{ "tomb2.exe", "1.8" }, { "glquake.exe", "1.5" }'),
+              ('    x86_init(c);\n    c->user = w;\n', '''    { extern void qrx_hg_gamma(float); const char *g = getenv("QRX_GAMMA"); qrx_hg_gamma(g ? (float)atof(g) : 1.0f); }
+    x86_init(c);
+    /* MMX and SSE work, but are not translated: programs that ask take their plain code, which is */
+    { extern int qw_mmx; if (!c->cpu_level && !qw_mmx) c->cpu_level = 2; }
+    c->user = w;\n'''),
+              ('    c->hle_count = QW_THUNK_MAX;', '    c->hle_count = qw_at.thunks;'), ('    x86_map(c, QW_THUNK_BASE, QW_THUNK_MAX, 0);', '    x86_map(c, QW_THUNK_BASE, qw_at.thunks, 0);'), ('} else trace_on = w->trace;', '} else trace_on = 0;'), ('''        if (w->trace && idx < QW_THUNK_MAX) {''', '''        if (w->trace && idx < QW_THUNK_MAX && qrx_ms() >= (unsigned)w->trace) {'''), ('#include <stdlib.h>\n', '#include <stdlib.h>\n#include <qrx/qrx.h>\n'),
              # flat memory
              ('uint32_t qw_hole_lo, qw_hole_hi;\n', 'uint32_t qw_hole_lo, qw_hole_hi;\n#include "flat_dc.h"\n'),
              ('        w->heap_top = qw_hole_hi;\n        if (w->heap_mapped', '        flat_full(w);\n        w->heap_top = qw_hole_hi;\n        if (w->heap_mapped'),
@@ -299,7 +306,7 @@ struct qwin; uint32_t qw_flat_free(void *w);
                  ('#define QW_MAXCLS 256', '#define QW_MAXCLS 96'), ('#define QW_MAXMENU 64', '#define QW_MAXMENU 40'), ('#define QW_MAXQ 512', '#define QW_MAXQ 256'),
                  ('#define QW_MAXMOD 64', '#define QW_MAXMOD 32')],
     'qrx_win32_main.c': [('        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;', '        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;\n        else if (!strcmp(argv[i], "-fps")) setenv("QRX_FPS", "1", 1);'),
-             ('        else if (!strcmp(argv[i], "-T")) w->trace = 1;', '        else if (!strcmp(argv[i], "-T")) w->trace = 1;\n        else if (!strcmp(argv[i], "--paged")) { extern int qw_paged; qw_paged = 1; }\n        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) w->trace = atoi(argv[++i]);     /* ms since the start of the machine */'), ('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
+             ('        else if (!strcmp(argv[i], "-T")) w->trace = 1;', '        else if (!strcmp(argv[i], "-T")) w->trace = 1;\n        else if (!strcmp(argv[i], "--paged")) { extern int qw_paged; qw_paged = 1; }\n        else if (!strcmp(argv[i], "--mmx")) { extern int qw_mmx; qw_mmx = 1; }\n        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) w->trace = atoi(argv[++i]);     /* ms since the start of the machine */'), ('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
     'backend_headless.c': [('uint64_t qw_real_us(void) { struct', 'static uint64_t hl_real_us(void) { struct')],
     'sound_ec64.c': [('#if defined(__m68k64__)\n', '#include "sound_dc.h"\n#if defined(QRX_DC)\n'), ('#define MIX_RATE 48000u', '#define MIX_RATE 22050u'),
                      ('    case 4:\n        q[14] =', '    case 4:\n        qw_ec64_mix(w);                         /* programs wait for a position in a loop that calls nothing else */\n        q[14] ='),
@@ -1135,6 +1142,9 @@ copy(api + '_glide.c', 'win32/qrx_hostapi_glide.c', gpu,
      # a Voodoo Graphics: type, frame buffer MB, revision, texelfx, SLI, then revision and MB of the texture unit
      ('x86_wr32(c,a[0],1);x86_wr32(c,a[0]+4,1);\n    x86_wr32(c,a[0]+8,4);x86_wr32(c,a[0]+12,1);x86_wr32(c,a[0]+16,1);',
       'x86_wr32(c,a[0],1);x86_wr32(c,a[0]+4,0);\n    x86_wr32(c,a[0]+8,2);x86_wr32(c,a[0]+12,2);x86_wr32(c,a[0]+16,1);x86_wr32(c,a[0]+24,1);x86_wr32(c,a[0]+28,2);'),
+     ('API("grGammaCorrectionValue",1,gr_noop)', 'API("grGammaCorrectionValue",1,grGammaCorrectionValue)'),
+     ('GF(grSstOrigin){', '''GF(grGammaCorrectionValue){NOARGS;const char *e=getenv("QRX_GAMMA");float g=e?(float)atof(e):1.f;qrx_hg_gamma((g>0?g:1.f)*api_float(a[0]));return 0;}
+GF(grSstOrigin){'''),
      ('GF(grBufferSwap){NOARGS;', 'static uint32_t swaps;\nGF(grBufferSwap){NOARGS;swaps++;'),
      ('uint32_t hg; unsigned w,h; bool used; } Slot;', 'uint32_t hg,size,seen,sum; unsigned w,h; bool used; } Slot;'),
      ('static uint32_t palette[256];\n', '''static uint32_t palette[256];

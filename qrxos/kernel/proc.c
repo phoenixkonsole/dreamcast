@@ -2,6 +2,7 @@
  * threads - is noted, and given back when it ends or is stopped. */
 #include "kernel.h"
 #include "qrx/qgl.h"
+#include <arch/arch.h>
 #include <arch/cache.h>
 #include <dc/vblank.h>
 #include <kos/dbgio.h>
@@ -107,7 +108,7 @@ again:
     return u;
 }
 void *qrx_malloc(size_t n) { return qrx_memalign(16, n); }
-static int ram(const void *p) { return ((uintptr_t)p & 0xFF000003) == 0x8C000000; }
+static int ram(const void *p) { return (uintptr_t)p >= 0x8C000000 && (uintptr_t)p < _arch_mem_top && !((uintptr_t)p & 3); }
 /* Pointers from the C library itself (getcwd and the like) have no note in front of them. */
 static int noted(void *u)
 {
@@ -134,7 +135,7 @@ void *qrx_heap_bad(uint32_t *size)
     mutex_lock(&plock);
     for (h = p->mem.next; h != &p->mem && !bad; h = h->next) {
         uint32_t n, sz, *raw;
-        if ((uint32_t)h < 0x8C000000 || (uint32_t)h >= 0x8D000000 || ((uint32_t)h & 7) || h->p != p || h->next->prev != h) { bad = h; break; }
+        if ((uint32_t)h < 0x8C000000 || (uint32_t)h >= _arch_mem_top || ((uint32_t)h & 7) || h->p != p || h->next->prev != h) { bad = h; break; }
         n = h->size & 0xFFFFFF;
         raw = (uint32_t *)((uint8_t *)(h + 1) - (16u << (h->size >> 24)));
         sz = raw[-1] & ~7u;
@@ -193,9 +194,9 @@ int qrx_asprintf(char **o, const char *fmt, ...) { va_list a; int n; va_start(a,
 void qrx_meminfo(uint32_t *freeb, uint32_t *total, uint32_t *vfree)
 {
     struct mallinfo m = mallinfo();
-    uint32_t top = 0x8D000000 - 65536 - (uint32_t)sbrk(0);
+    uint32_t top = _arch_mem_top - 65536 - (uint32_t)sbrk(0);
     if (freeb) *freeb = m.fordblks + top;
-    if (total) *total = 16 * 1024 * 1024;
+    if (total) *total = HW_MEMSIZE;
     if (vfree) *vfree = video_sheet_free();
 }
 int qrx_cpu_load(void)                                  /* from the time of the idle thread */

@@ -25,7 +25,7 @@ enum { L_OP, L_PT, L_TR };
 typedef struct Tex {
     void *mem;
     uint16_t w, h, tw, th;              /* the program's size, that in texture memory */
-    uint8_t fmt, flat, linear, wrap_s, wrap_t, blank;    /* fmt 0: 565, 1: 1555, 4: 4444; flat: rows of the sheet */
+    uint8_t fmt, flat, linear, wrap_s, wrap_t, blank, inv;    /* fmt 0: 565, 1: 1555, 4: 4444; flat: rows of the sheet */
     int used;                           /* the last frame that shows it */
 } Tex;
 typedef struct Hg {
@@ -190,17 +190,45 @@ static void *vram(Hg *c, int bytes)
 }
 static int pot8(int n) { int p = 8; while (p < n) p <<= 1; return p; }
 
+/* gamma: out = in ^ (1 / g). The product of two brightened colours is the brightened product, so passes that
+   multiply come out right; one that multiplies by 1 - texel (GLQuake's light) needs its texels the other way. */
+static float gam = 1;
+static int gon;
+static uint8_t glut[256], gilut[256];
+void qrx_hg_gamma(float g)
+{
+    int i;
+    if (!(g > 0.2f && g < 5)) g = 1;
+    if (g == gam) return;
+    for (i = 0; i < 256; i++) glut[i] = (uint8_t)(255 * powf(i / 255.0f, 1 / g) + 0.5f);
+    for (i = 0; i < 256; i++) gilut[i] = 255 - glut[255 - i];
+    gam = g; gon = g != 1;
+}
+static inline float gf(float v) { return gon ? glut[v <= 0 ? 0 : v >= 1 ? 255 : (int)(v * 255 + 0.5f)] / 255.0f : v; }
+static uint32_t g16(uint32_t v, int fmt, const uint8_t *l)
+{
+    if (fmt == 4) return (v & 0xF000) | (l[(v >> 8 & 15) * 17] >> 4) << 8 | (l[(v >> 4 & 15) * 17] >> 4) << 4 | l[(v & 15) * 17] >> 4;
+#define G5(x) (l[(x) << 3 | (x) >> 2] >> 3)
+    if (fmt == 1) return (v & 0x8000) | G5(v >> 10 & 31) << 10 | G5(v >> 5 & 31) << 5 | G5(v & 31);
+    return G5(v >> 11) << 11 | (l[(v >> 5 & 63) << 2 | (v >> 9 & 3)] >> 2) << 5 | G5(v & 31);
+#undef G5
+}
 /* where texels come from */
-typedef struct { const uint8_t *p; int pitch, bpp; const uint16_t *pal; } Src;
+typedef struct { const uint8_t *p; int pitch, bpp; const uint16_t *pal; const uint8_t *g; } Src;
 static inline uint32_t texel(const Src *s, int fmt, int x, int y)
 {
     const uint8_t *q = s->p + y * s->pitch + x * s->bpp;
     if (s->bpp == 4) {
+        uint8_t n[4];
+        if (s->g) { n[0] = s->g[q[0]]; n[1] = s->g[q[1]]; n[2] = s->g[q[2]]; n[3] = q[3]; q = n; }
         if (fmt == 4) return (q[3] >> 4) << 12 | (q[0] >> 4) << 8 | (q[1] >> 4) << 4 | q[2] >> 4;
         if (fmt == 1) return (q[3] >> 7) << 15 | (q[0] >> 3) << 10 | (q[1] >> 3) << 5 | q[2] >> 3;
         return (q[0] >> 3) << 11 | (q[1] >> 2) << 5 | q[2] >> 3;
     }
-    return s->pal ? s->pal[*q] : *(const uint16_t *)(const void *)q;
+    {
+        uint32_t v = s->pal ? s->pal[*q] : *(const uint16_t *)(const void *)q;
+        return s->g ? g16(v, fmt, s->g) : v;
+    }
 }
 static uint32_t twid(unsigned x, unsigned y, int w, int h)
 {
@@ -248,6 +276,17 @@ static void load(Tex *t, const Src *s)
     }
     sq_unlock();
 }
+/* the texels are there already, brightened as colours: now as what is taken from 1 */
+static void invert(Hg *c, Tex *t)
+{
+    uint8_t l[256];
+    volatile uint16_t *d = (volatile uint16_t *)t->mem;
+    int i, x, y, w = t->flat ? t->w : t->tw, h = t->flat ? t->h : t->th;
+    (void)c;
+    for (i = 0; i < 256; i++) l[i] = gilut[(int)(255 * powf(i / 255.0f, gam) + 0.5f)];
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { volatile uint16_t *q = d + y * (t->flat ? 640 : w) + x; *q = g16(*q, t->fmt, l); }
+    t->inv = 1;
+}
 static uint32_t texture(uint32_t id, unsigned w, unsigned h, const Src *s, int fmt, bool linear, bool ws, bool wt)
 {
     Hg *c = need_cur();
@@ -278,7 +317,7 @@ static uint32_t texture(uint32_t id, unsigned w, unsigned h, const Src *s, int f
     }
     t->w = w; t->h = h; t->tw = tw; t->th = th; t->flat = flat; t->fmt = fmt; t->blank = !s->p;
     t->linear = linear; t->wrap_s = ws; t->wrap_t = wt; t->used = -9;
-    if (t->mem && s->p) load(t, s);
+    if (t->mem && s->p) { Src n = *s; n.g = !gon ? NULL : t->inv ? gilut : glut; load(t, &n); }
     c->hok[0] = c->hok[1] = c->hok[2] = 0;
     return id;
 }
@@ -304,6 +343,7 @@ static void tex_sub(Hg *c, uint32_t id, unsigned x, unsigned y, unsigned w, unsi
     Tex *t = get(c, id);
     unsigned i, j, x1, y1;
     if (!t || !t->mem || !s.p) return;
+    s.g = !gon ? NULL : t->inv ? gilut : glut;
     if (t->blank && s.bpp == 4) {
         const void *rgba = s.p; t->blank = 0; t->fmt = alpha_kind(rgba, w * h); c->hok[0] = c->hok[1] = c->hok[2] = 0; }
     if (x >= t->w || y >= t->h) return;
@@ -538,7 +578,7 @@ void qrx_hg_clear(bool color, bool depth, float r, float g, float b, float a, fl
     if (color) {
         fresh(c);
         c->empty = 0;
-        c->bg[c->fill][0] = r; c->bg[c->fill][1] = g; c->bg[c->fill][2] = b;
+        c->bg[c->fill][0] = gf(r); c->bg[c->fill][1] = gf(g); c->bg[c->fill][2] = gf(b);
     } else if (depth && l[0].n + l[1].n + l[2].n && c->layers < 2) {
         c->layers++; c->layer *= LAYER;
         /* no depth can be cleared twice in one picture: from here on everything lies nearer */
@@ -593,7 +633,7 @@ static int cmpf(int f, int flip)
     f &= 7;
     return t[flip ? back[f] : f];
 }
-typedef struct { Hg *c; Tex *t; int li, clip, persp, fogged, dt; float ox, oy, hx, hy, su, sv, fe, fk; const QRXHGState *s; } Draw;
+typedef struct { Hg *c; Tex *t; int li, clip, persp, fogged, dt, inv; float ox, oy, hx, hy, su, sv, fe, fk; const QRXHGState *s; } Draw;
 static int header(Draw *d)
 {
     Hg *c = d->c;
@@ -651,7 +691,8 @@ static inline void put(const Draw *d, Unit *o, const QRXHGVertex *v, float iw, i
         if (d->t) p->oargb = c8(f) << 24;
         else { r += (d->s->fog_rgb[0] - r) * f; g += (d->s->fog_rgb[1] - g) * f; b += (d->s->fog_rgb[2] - b) * f; }
     }
-    p->argb = c8(v->a) << 24 | c8(r) << 16 | c8(g) << 8 | c8(b);
+    if (gon) { const uint8_t *l = d->inv ? gilut : glut; p->argb = c8(v->a) << 24 | l[c8(r)] << 16 | l[c8(g)] << 8 | l[c8(b)]; }
+    else p->argb = c8(v->a) << 24 | c8(r) << 16 | c8(g) << 8 | c8(b);
 }
 static float dist(const QRXHGVertex *v, int k)
 {
@@ -750,6 +791,8 @@ void qrx_hg_draw(const QRXHGState *st, const QRXHGVertex *v, unsigned n, int kin
     vx = 0; vy = 0; vw = c->tw; vh = c->th;
     if (st->vw > 0 && st->vh > 0) { vx = st->vx; vy = st->vy; vw = st->vw; vh = st->vh; }
     d.c = c; d.s = &s;
+    d.inv = gon && s.blend && s.src == HG_BLEND_ZERO && s.dst == HG_BLEND_INV_SRC_COLOR;
+    if (d.inv && d.t && !d.t->inv) invert(c, d.t);
     d.dt = s.depth_test;
     d.clip = vx > 0 || vy > 0 || vx + vw < c->tw || vy + vh < c->th;
     d.hx = vw * 0.5f * c->kx; d.hy = vh * 0.5f * c->ky;
@@ -761,7 +804,7 @@ void qrx_hg_draw(const QRXHGState *st, const QRXHGVertex *v, unsigned n, int kin
     d.su = d.sv = 1;
     if (d.t && d.t->flat) { d.su = d.t->tw / 1024.0f; d.sv = (float)d.t->th / pot8(d.t->th); }
     d.fogged = s.fog;
-    if (s.fog) { d.fk = 1.0f / (s.fog_end - s.fog_start); memcpy(c->fog[c->fill], s.fog_rgb, sizeof s.fog_rgb); }
+    if (s.fog) { d.fk = 1.0f / (s.fog_end - s.fog_start); for (i = 0; i < 3; i++) c->fog[c->fill][i] = gf(s.fog_rgb[i]); }
     switch (kind) {
     case HG_TRIANGLES:
         for (i = 0; i + 2 < n; i += 3) { p[0] = v + i; p[1] = v + i + 1; p[2] = v + i + 2; poly(&d, p, 3); }

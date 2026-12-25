@@ -26,16 +26,20 @@ Stand 25.12.2026, Demos mit 3D-Ausgabe über die PowerVR2, gemessen mit Protokol
 
 | Spiel (Demo) | Schnittstelle | Ergebnis | Tempo |
 |---|---|---|---|
-| Tomb Raider II | Direct3D | Einrichtung, dann der erste Abschnitt mit Lara, wirkt dunkel | 11 bis 19 Bilder/s |
+| Tomb Raider II | Direct3D | Einrichtung, dann der erste Abschnitt mit Lara | 11 bis 19 Bilder/s |
 | GLQuake (`-nojoy -nosound -minmemory`) | OpenGL | Demolauf im Spiel | 2 bis 5,5 Bilder/s |
 | GLQuake mit der MiniGL von 3dfx (dazu `+gl_max_size 64`) | Glide | Demolauf im Spiel | 0,2 bis 4 Bilder/s |
-| Need for Speed II SE (`--paged`) | Glide | Titelbild; das Laden der Strecke bricht ab, die Strecke wird in die RAM-Disk entpackt und dort fehlt Platz | – |
+| Need for Speed II SE (`--paged`) | Glide | mit 16 MB nur das Titelbild, beim Laden der Strecke ist der Speicher voll. Mit 32 MB (umgebaute Konsole, im Emulator nachgestellt) fährt das Rennen, die Autos sind fast schwarz | etwa 1,4 Bilder/s mit 32 MB |
 | Hellbender (`--paged`) | – | Menü und Ladebild, dann ist der Speicher voll | – |
 | Turok (3dfx- und Direct3D-Ausgabe) | – | Titelbild und Menü; legt beim Start `TEXTURES.DAT` an, dafür reicht die RAM-Disk nicht | – |
 | Shadows of the Empire | – | nur das Startfenster, der neue Spieler wird nicht übernommen | – |
 | Rogue Squadron, Quake II, Monster Truck Madness 1 und 2 | – | laufen nicht: Speicher voll, bei Monster Truck Madness bleibt das Bild schwarz | – |
 
 `qrx-win32 --paged` nimmt den Speicher seitenweise statt am Stück. Das ist langsamer, aber jede freie Seite ist nutzbar.
+`qrx-win32` meldet eine CPU ohne MMX und SSE. Beides funktioniert, läuft aber nur im Interpreter; ohne die Meldung nehmen Spiele
+ihren normalen x86-Code, den der JIT übersetzt. Verlangt ein Programm MMX, hilft `--mmx`.
+Die Dreamcast hat keine Gammatabelle. Der 3D-Treiber hellt deshalb Texturen und Farben selbst auf: Tomb Raider II mit 1,8,
+GLQuake mit 1,5, andere Programme über die Umgebungsvariable `QRX_GAMMA` und bei Glide über `grGammaCorrectionValue`.
 Dateien, die ein Programm neben sich auf die Disc schreiben will, liegen in der RAM-Disk und sind nach dem Ausschalten weg.
 
 ## Windows-Anwendungen

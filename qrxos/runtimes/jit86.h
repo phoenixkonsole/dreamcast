@@ -16,7 +16,7 @@
  * does not fit (memory elsewhere, code where data is), x86_unflat() returns to the tests of every access. */
 #include "sh4emit.h"
 #ifndef J86_LIMIT
-#define J86_LIMIT (1024u * 1024)        /* code of one program at most, */
+#define J86_LIMIT (4096u * 1024)        /* code of one program at most, */
 #endif
 #ifndef J86_ENOUGH
 #define J86_ENOUGH (768u * 1024)        /* and as long as others may need the memory */
