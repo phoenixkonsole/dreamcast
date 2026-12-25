@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # A local disc image (GDI) for Flycast or an optical drive emulator:
 #
-#   rtcw/tools/make-disc.sh CONVERTED OUT [commands]
+#   rtcw/tools/make-disc.sh CONVERTED OUT [commands [steps]]
 #
 # CONVERTED is the folder with demomain/pak0.pk3 as convert.py wrote it, the
 # commands go to the command line of the engine, e.g. "+spdevmap escape1".
+# Steps are key presses by picture for tests, see RT_Steps().
 # The image contains data of id Software: keep it to yourself.
 # Needs the environment of KallistiOS and genisoimage.
 set -eu
@@ -24,6 +25,7 @@ mkdir -p "$work/hd/demomain" "$work/ld"
 sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
 ln -s "$data/demomain/pak0.pk3" "$work/hd/demomain/pak0.pk3"
 [[ -z ${3:-} ]] || echo "$3" > "$work/hd/rtcw.cmd"
+[[ -z ${4:-} ]] || echo -n "$4" > "$work/hd/rtcw.steps"
 "$makeip" -f -g "RTCW DREAMCAST TEST" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null
 genisoimage -quiet -f -l -r -D -C 0,45000 -V RTCW_DC -G "$work/IP.BIN" -o "$out/track03.iso" "$work/hd"
 echo "Local test disc" > "$work/ld/README.TXT"

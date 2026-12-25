@@ -36,6 +36,7 @@ void RTB_Init( int *w, int *h ) {
 		vid_set_mode( DM_640x480, PM_RGB565 );
 		pvr_init( &p );
 		pvr_set_bg_color( 0, 0, 0 );
+		pvr_set_zclip( 1e-20f );        /* the sky is further away than the usual background */
 		buffer = memalign( 32, RT_BLEND_KB * 1024 );
 		bufferEnd = buffer + RT_BLEND_KB * 256;
 		ready = 1;

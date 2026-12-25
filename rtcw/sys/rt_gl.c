@@ -126,7 +126,7 @@ static float sceneDepth = 1;
 static qboolean sceneUsed;
 void qglClear( GLbitfield m ) {
 	if ( ( m & GL_DEPTH_BUFFER_BIT ) && sceneUsed ) {
-		sceneDepth *= 1073741824.0f;
+		sceneDepth *= 16384.0f;
 		sceneUsed = qfalse;
 	}
 }
@@ -421,7 +421,7 @@ void qglEnd( void ) {
 static qboolean inFrame;
 static void beginFrame( void ) {
 	RTB_BeginFrame();
-	sceneDepth = 1.0f / 1073741824.0f;
+	sceneDepth = 1.0f / 128.0f;
 	sceneUsed = qfalse;
 }
 void GLimp_Init( qboolean fixed ) {

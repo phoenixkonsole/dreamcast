@@ -13,6 +13,7 @@ import argparse
 import binascii
 import collections
 import io
+import os
 import re
 import struct
 import sys

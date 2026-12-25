@@ -201,6 +201,7 @@ void IN_Frame( void ) {
 	maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_CONTROLLER );
 	cont_state_t *c = dev ? (cont_state_t *)maple_dev_status( dev ) : NULL;
 	before = now;
+	RT_Steps();
 	if ( ms > 100 ) {
 		ms = 100;
 	}

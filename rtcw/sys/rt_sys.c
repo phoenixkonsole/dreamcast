@@ -193,6 +193,52 @@ qboolean Sys_StringToAdr( const char *s, netadr_t *a, netadrtype_t f ) { return 
 qboolean Sys_IsLANAddress( netadr_t a ) { return qtrue; }
 void Sys_ShowIP( void ) { }
 
+/* For tests, RT_STEPS (PC) or a file rtcw.steps on the disc:
+ * "100:hunksmalllog;200:key 178;210:mouse 40 -3": console commands, keys and mouse by picture */
+void RT_Steps( void ) {
+	static int frame;
+	static char *next;
+	static int up;
+	if ( !frame++ ) {
+#ifdef __DREAMCAST__
+		static char text[1024];
+		FILE *f = fopen( RT_BASEPATH "/rtcw.steps", "r" );
+		if ( f ) {
+			fread( text, 1, sizeof( text ) - 1, f );
+			fclose( f );
+			next = text;
+		}
+#else
+		next = getenv( "RT_STEPS" );
+#endif
+	}
+	if ( up ) {
+		Com_QueueEvent( 0, SE_KEY, up, qfalse, 0, NULL );
+		up = 0;
+	}
+	while ( next && *next && atoi( next ) <= frame ) {
+		char cmd[256], *c = strchr( next, ':' ), *e = strchr( next, ';' );
+		int a, b;
+		if ( !c ) {
+			next = NULL;
+			break;
+		}
+		Q_strncpyz( cmd, c + 1, e ? MIN( (int)( e - c ), (int)sizeof( cmd ) ) : (int)sizeof( cmd ) );
+		next = e ? e + 1 : NULL;
+		if ( sscanf( cmd, "key %d", &a ) == 1 ) {
+			Com_QueueEvent( 0, SE_KEY, a, qtrue, 0, NULL );
+			up = a;
+			break;
+		} else if ( sscanf( cmd, "down %d", &a ) == 1 ) {
+			Com_QueueEvent( 0, SE_KEY, a, qtrue, 0, NULL );
+		} else if ( sscanf( cmd, "mouse %d %d", &a, &b ) == 2 ) {
+			Com_QueueEvent( 0, SE_MOUSE, a, b, 0, NULL );
+		} else {
+			Cbuf_AddText( va( "%s\n", cmd ) );
+		}
+	}
+}
+
 /* the loop */
 void RT_Memory( const char *what ) {
 	printf( "[RT] %s: hunk %i KB free, heap %i KB used\n", what, Hunk_MemoryRemaining() / 1024, RT_HeapUsed() / 1024 );
