@@ -29,11 +29,11 @@ die MIL-CDs starten) und `gdi/disc.gdi` für Emulatoren und Laufwerksersatz.
 Die Leiste füllen: Gegenverkehr, knappes Überholen, Driften, Sprünge, Rammen, Gratiskaffee.
 
 Sprachen: Englisch (Standard), Deutsch, Französisch, umschaltbar im Titelmenü.
-Texte: `src/lang.h`. Die Wahl gilt bis zum Ausschalten.
+Texte: `src/lang.h`.
 
 ## Modi
 
-- **Freie Fahrt**: 40 Becher Gratiskaffee suchen, sechs Leuchtsäulen starten Rennen.
+- **Freie Fahrt**: 40 Becher Gratiskaffee suchen, sieben Leuchtsäulen starten Rennen.
 - **Sprint**: gegen fünf Rivalen durch die Tore, jedes Tor gibt Zeit.
 - **Jagd**: fünf Rivalen in zwei Minuten rammen.
 - **Zeitfahren**: allein gegen die Uhr.
