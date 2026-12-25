@@ -608,6 +608,7 @@ for n in ('qrx_mos_exec.c qrx_mos_native.c qrx_mos_stubs.c qrx_mos_math.c qrx_mo
 # the translator has to hear where the libraries write what may be code
 os3['qrx_mos_exec.c'] += [('static uint32_t f_copymem(qrx_mos_t *m)\n', 'void qrx_code_written(uint32_t a, uint32_t n);\nvoid qrx_code_all_written(void);\nstatic uint32_t f_copymem(qrx_mos_t *m)\n'),
                        ('    if (n && qrx_mos_valid(m, src, n) && qrx_mos_valid(m, dst, n))\n        qrx_mos_copy(m->mem + dst', '    if (n && qrx_mos_valid(m, src, n) && qrx_mos_valid(m, dst, n))\n        qrx_code_written(dst, n), qrx_mos_copy(m->mem + dst')]
+os3['qrx_mos_dos.c'] += [('    if (!len)\n        return 0;\n    if (n + 1 > len) {', '    if (!len) { set_err(m, ERROR_LINE_TOO_LONG); return 0; }     /* getcwd() asks this way how long it is */\n    if (n + 1 > len) {')]
 os3['qrx_mos_dos.c'] += [('static uint32_t d_read(qrx_mos_t *m)\n', 'void qrx_code_written(uint32_t a, uint32_t n);\nstatic uint32_t d_read(qrx_mos_t *m)\n'),
                       ('    if (len && f->ungot >= 0) {\n        m->mem[buf]', '    qrx_code_written(buf, len);\n    if (len && f->ungot >= 0) {\n        m->mem[buf]'),
                       ('        return 0;\n    if (args_left(m, QRX_D(1))) {\n        uint32_t k = 0;\n        for (; k < (uint32_t)total', '        return 0;\n    qrx_code_written(buf, (uint32_t)total);\n    if (args_left(m, QRX_D(1))) {\n        uint32_t k = 0;\n        for (; k < (uint32_t)total')]
@@ -630,6 +631,66 @@ os3['qrx_os4_boopsi.c'] += [('    qrx_os4_reaction_init(m);\n}', '''    new_clas
 os3['qrx_os3_bridge.c'] += [('!strcmp(nm, "gadgetclass") || !strcmp(nm, "buttongclass") ||', '!strcmp(nm, "gadgetclass") || !strcmp(nm, "buttongclass") || '
     '!strcmp(nm, "propgclass") || !strcmp(nm, "strgclass") || !strcmp(nm, "groupgclass") || !strcmp(nm, "frameiclass") || !strcmp(nm, "fillrectclass") || '
     '!strcmp(nm, "itexticlass") || !strcmp(nm, "icclass") || !strcmp(nm, "modelclass") ||')]
+# programs that look for a Vampire's instructions with a tc_TrapCode of their own
+os3['qrx_os3.c'] += [('        qrx_mos_stop(m, "68k: instruction %04x %04x at 0x%08x is not supported",', '        if (trap_code(m, qrx_mos_rd16(m, (uint32_t)c->fault_pc) >> 12 == 15 ? 11u : 4u, (uint32_t)c->fault_pc)) return QRX_PPC_OK;\n'
+    '        qrx_mos_stop(m, "68k: instruction %04x %04x at 0x%08x is not supported",')]
+# the usual way to share a port between windows: open without IDCMP, set UserPort, ModifyIDCMP()
+os3['qrx_mos_gui.c'] += [('    if (QRX_D(0) && !o->b) {\n', '    if (QRX_D(0) && !o->b && RD32(o->guest + 86)) { o->b = RD32(o->guest + 86); o->flags |= OF_USERPORT; }\n    if (QRX_D(0) && !o->b) {\n')]
+# menus a program made of its own structures, without GadTools
+os3['qrx_mos_gui.c'] += [('static uint32_t gt_createmenus(qrx_mos_t *m)\n{', """/* Menus the program made itself: rebuilt here, and brought up to date whenever it sets them */
+typedef struct { struct MenuItem i; struct IntuiText t; } own_item;
+static struct MenuItem *own_items(qrx_mos_t *m, uint32_t g, int deep)
+{
+    struct MenuItem *first = NULL, **to = &first;
+    int n = 0;
+    for (; g && n < 200; g = RD32(g), n++) {
+        gobj_t *o = find_guest(m, K_ITEM, g);
+        own_item *h;
+        uint32_t t;
+        if (!qrx_mos_valid(m, g, GITEM_SIZE)) break;
+        if (o && !(o->flags & OF_IMPORT)) break;
+        if (!o) {
+            if (!(h = (own_item *)calloc(1, sizeof *h))) break;
+            if (!(o = add_obj(m, K_ITEM, g, h))) { free(h); break; }
+            o->flags |= OF_IMPORT;
+        }
+        h = (own_item *)o->host;
+        h->i.LeftEdge = (WORD)RD16(g + 4); h->i.TopEdge = (WORD)RD16(g + 6); h->i.Width = (WORD)RD16(g + 8); h->i.Height = (WORD)RD16(g + 10);
+        h->i.Flags = RD16(g + 12); h->i.MutualExclude = (LONG)RD32(g + 14); h->i.Command = (BYTE)qrx_mos_rd8(m, g + 26); h->i.NextSelect = MENUNULL;
+        t = RD32(g + 18); h->i.ItemFill = NULL; h->i.NextItem = NULL;
+        if ((h->i.Flags & ITEMTEXT) && t && qrx_mos_valid(m, t, 20)) { h->t.IText = (UBYTE *)G(RD32(t + 12)); if (h->t.IText) h->i.ItemFill = &h->t; }
+        h->i.SubItem = deep ? own_items(m, RD32(g + 28), 0) : NULL;
+        *to = &h->i; to = &h->i.NextItem;
+    }
+    return first;
+}
+static struct Menu *own_menus(qrx_mos_t *m, uint32_t g)
+{
+    struct Menu *first = NULL, **to = &first;
+    int n = 0;
+    for (; g && n < 32; g = RD32(g), n++) {
+        gobj_t *o = find_guest(m, K_MENU, g);
+        struct Menu *h;
+        if (!qrx_mos_valid(m, g, GMENU_SIZE)) break;
+        if (o && !(o->flags & OF_IMPORT)) return n ? first : (struct Menu *)o->host;    /* GadTools made it */
+        if (!o) {
+            if (!(h = (struct Menu *)calloc(1, sizeof *h))) break;
+            if (!(o = add_obj(m, K_MENU, g, h))) { free(h); break; }
+            o->flags |= OF_IMPORT;
+        }
+        h = (struct Menu *)o->host;
+        h->LeftEdge = (WORD)RD16(g + 4); h->TopEdge = (WORD)RD16(g + 6); h->Width = (WORD)RD16(g + 8); h->Height = (WORD)RD16(g + 10);
+        h->Flags = RD16(g + 12); h->MenuName = RD32(g + 14) ? (STRPTR)G(RD32(g + 14)) : (STRPTR)""; h->NextMenu = NULL;
+        h->FirstItem = own_items(m, RD32(g + 18), 1);
+        *to = h; to = &h->NextMenu;
+    }
+    return first;
+}
+
+static uint32_t gt_createmenus(qrx_mos_t *m)
+{"""),
+    ('    struct Menu *h = host_menu(m, QRX_A(1));\n    if (!w || !h)\n        return 0;\n    return SetMenuStrip', '    struct Menu *h = own_menus(m, QRX_A(1));\n    if (!w || !h)\n        return 0;\n    return SetMenuStrip'),
+    ('    struct Menu *h = host_menu(m, QRX_A(1));\n    if (!w || !h)\n        return 0;\n    return ResetMenuStrip', '    struct Menu *h = own_menus(m, QRX_A(1));\n    if (!w || !h)\n        return 0;\n    return ResetMenuStrip')]
 os3['qrx_mos_gui.c'] += [('        if (!(h = import_gadget(m, g)))\n            break;', '        if (!(h = import_gadget(m, g)))\n            continue;                     /* the program draws that one itself */')]
 for n, c in os3.items():
     copy(q3 + n, 'os3/' + n, *c)
