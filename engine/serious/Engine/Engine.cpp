@@ -565,7 +565,7 @@ ENGINE_API void SE_InitEngine(const char *argv0, CTString strGameID)
     // chop off end of Unix executable filename... --ryan.
     _strLogFile.ReplaceSubstr(CTString("-bin"), CTString(""));
   }
-  _pConsole->Initialize(_fnmUserDir+_strLogFile+".log", 90, 512);
+  _pConsole->Initialize(_fnmUserDir+_strLogFile+".log", 90, 128);  // 512 lines before, 34 KB more
 
   _pAnimStock        = new CStock_CAnimData;
   _pTextureStock     = new CStock_CTextureData;

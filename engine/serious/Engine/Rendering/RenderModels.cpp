@@ -597,10 +597,10 @@ void CRenderer::RenderModels( BOOL bBackground)
   // begin model rendering
   if( !re_bRenderingShadows) {
     BeginModelRenderingView( *papr, re_pdpDrawPort);
-    RM_BeginRenderingView(   *papr, re_pdpDrawPort);
+    /* no skeletal models in the first game: RM_BeginRenderingView(   *papr, re_pdpDrawPort); */
   } else {
     BeginModelRenderingMask(    *papr, re_pubShadow, re_slShadowWidth, re_slShadowHeight);
-    RM_BeginModelRenderingMask( *papr, re_pubShadow, re_slShadowWidth, re_slShadowHeight);
+    /* no skeletal models in the first game: RM_BeginModelRenderingMask( *papr, re_pubShadow, re_slShadowWidth, re_slShadowHeight); */
   }
 
 
@@ -682,10 +682,10 @@ void CRenderer::RenderModels( BOOL bBackground)
   // end model rendering
   if( !re_bRenderingShadows) {
     EndModelRenderingView(FALSE); // don't restore ortho projection for now
-    RM_EndRenderingView(FALSE);
+    re_pdpDrawPort->SetOrtho(); /* no skeletal models in the first game, but RM_EndRenderingView(FALSE) did this */
   } else {
     EndModelRenderingMask();
-    RM_EndModelRenderingMask();
+    /* no skeletal models in the first game: RM_EndModelRenderingMask(); */
   }
 
 

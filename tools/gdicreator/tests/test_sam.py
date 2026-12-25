@@ -61,3 +61,21 @@ def test_cancel_and_wrong_folder(tmp_path):
     assert os.listdir(tmp_path / "out") == []
     with pytest.raises(build.DataError):
         sam.build(source, source)
+
+
+def test_base_of_an_effect(tmp_path):
+    """The engine computes water from the pixels of another texture: that one must stay as it is."""
+    from sedc import convert
+    head = b"TVER" + struct.pack("<i", 4)
+    pixels = head + b"TDAT" + struct.pack("<I5i", 0, 32, 32, 1, 0, 1) + b"FRMS" + bytes(32 * 32 * 3)
+    name = b"Textures\\Base.tex"
+    water = head + b"TDAT" + struct.pack("<I5i", 0, 64, 64, 1, 0, 1) + b"FXDT" + bytes(8) + \
+        b"BAST" + b"DFNM" + struct.pack("<i", len(name)) + name
+    folder = tmp_path / "a"
+    folder.mkdir()
+    with zipfile.ZipFile(folder / "1_00c.gro", "w") as z:
+        z.writestr("Textures/Water.tex", water)
+        z.writestr("Textures/Base.tex", pixels)
+    convert.convert(str(folder), str(tmp_path / "out"), jobs=1)
+    z = zipfile.ZipFile(tmp_path / "out/SAM.GRO")
+    assert b"FRMS" in z.read("Textures/Base.tex") and b"DCTX" not in z.read("Textures/Base.tex")

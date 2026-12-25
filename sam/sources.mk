@@ -52,12 +52,9 @@ ENGINE_SRC := Engine/Graphics/Gfx_PVR.cpp Engine/Engine.cpp Engine/Base/Anim.cpp
   Engine/Network/PlayerSource.cpp Engine/Network/Compression.cpp Engine/Network/Network.cpp \
   Engine/Network/PlayerTarget.cpp Engine/Network/CPacket.cpp Engine/Network/ClientInterface.cpp \
   Engine/Network/CommunicationInterface.cpp Engine/Network/Diff.cpp Engine/GameAgent/GameAgent.cpp \
-  Engine/Terrain/ArrayHolder.cpp Engine/Terrain/Terrain.cpp Engine/Terrain/TerrainArchive.cpp \
-  Engine/Terrain/TerrainEditing.cpp Engine/Terrain/TerrainLayer.cpp Engine/Terrain/TerrainMisc.cpp \
-  Engine/Terrain/TerrainRayCasting.cpp Engine/Terrain/TerrainRender.cpp Engine/Terrain/TerrainTile.cpp \
+  Engine/Terrain/TerrainArchive.cpp \
   Engine/Rendering/Render.cpp Engine/Rendering/RenderProfile.cpp Engine/Rendering/SelectOnRender.cpp \
-  Engine/Ska/AnimSet.cpp Engine/Ska/RMRender.cpp Engine/Ska/Skeleton.cpp Engine/Ska/ModelInstance.cpp \
-  Engine/Ska/StringTable.cpp Engine/Ska/Mesh.cpp Engine/Ska/RMRenderMask.cpp \
+  Engine/Ska/StringTable.cpp \
   Engine/Sound/SoundDecoder.cpp Engine/Sound/SoundObject.cpp Engine/Sound/SoundLibrary.cpp \
   Engine/Sound/SoundProfile.cpp Engine/Sound/SoundData.cpp Engine/Sound/Wave.cpp \
   Engine/Sound/SoundMixer.cpp Engine/Templates/Stock_CAnimData.cpp Engine/Templates/Stock_CAnimSet.cpp \

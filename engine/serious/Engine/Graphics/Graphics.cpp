@@ -880,30 +880,21 @@ nextRowO:
   );
 
 #else
-  union uConv
-  {
-    ULONG val;
-    DWORD dwords[2];
-    UWORD words[4];
-    WORD  iwords[4];
-    UBYTE bytes[8];
-  };
-  for (int i=0; i<pixHeight; i++) {
-    int idx = i&3;
-    uConv dith;
-    dith.val = pulDitherTable[idx];
-    for (int j=0; j<4; j++) { dith.words[j] >>= mmShifter; }
-    dith.val &= mmMask;
-    uConv* src = (uConv*)(pulSrc+i*pixWidth);
-    uConv* dst = (uConv*)(pulDst+i*pixWidth);
-    for (int j=0; j<pixWidth; j+=2) {
-      uConv p=src[0];
-      for (int k=0; k<8; k++) {
-        IncrementByteWithClip(p.bytes[k], dith.bytes[k]);
+  { // one entry of the table for each pixel; the values are per byte, so shifting
+    // the whole and cutting off with the mask is the same as for each byte
+    const ULONG ulMask = (ULONG)mmMask;
+    const INDEX iShift = (INDEX)mmShifter;
+    for( PIX pixV=0; pixV<pixHeight; pixV++) {
+      const ULONG *pulDitherRow = &pulDitherTable[(pixV&3)*4];
+      const UBYTE *pubS = (const UBYTE*)(pulSrc +pixV*pixCanvasWidth);
+      UBYTE       *pubD = (UBYTE*)(pulDst +pixV*pixCanvasWidth);
+      for( PIX pixU=0; pixU<pixWidth; pixU++, pubS+=4, pubD+=4) {
+        const SLONG slAdd = ((pulDitherRow[pixU&3]>>iShift) &ulMask) &255;  // all four bytes are the same
+        for( INDEX i=0; i<4; i++) {
+          const SLONG sl = pubS[i]+slAdd;
+          pubD[i] = sl>255 ? 255 : sl;
+        }
       }
-      dst[0] = p;
-      src++;
-      dst++;
     }
   }
 
@@ -1124,6 +1115,7 @@ allDoneE:
   );
 
 #else
+  union uConv { UWORD words[4]; };
   #if 1 //SEB doesn't works....
   for (int i=0; i<pixHeight-1; i++) {
     int step = (i&1)?-4:+4;

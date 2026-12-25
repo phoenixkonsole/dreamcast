@@ -15,7 +15,7 @@ HOSTCXX ?= g++
 
 ENGINE_ES := BaseEvents MovableBrushEntity MovableEntity MovableModelEntity PlayerEntity
 GEN_CPP := $(ENGINE_ES:%=Engine/Classes/%.cpp) $(ENTITIES:%=Entities/%.cpp) \
-           Engine/Base/Parser.cpp Engine/Base/Scanner.cpp Engine/Ska/smcPars.cpp Engine/Ska/smcScan.cpp \
+           Engine/Base/Parser.cpp Engine/Base/Scanner.cpp \
            classes.cpp
 COMMON_SRC := $(addprefix Entities/Common/,Common.cpp Debris.cpp Particles.cpp Stats.cpp PathFinding.cpp HUD.cpp)
 SE_SRC  := $(ENGINE_SRC) $(COMMON_SRC) $(GAME_SRC)
@@ -55,11 +55,6 @@ $(GEN)/Engine/Base/Parser.cpp: $(SE)/Engine/Base/Parser.y
 	cd $(dir $@) && bison -oParser.cpp $(abspath $<) -d && cp Parser.hpp Parser.h
 $(GEN)/Engine/Base/Scanner.cpp: $(SE)/Engine/Base/Scanner.l $(GEN)/Engine/Base/Parser.cpp
 	cd $(dir $@) && flex -oScanner.cpp $(abspath $<)
-$(GEN)/Engine/Ska/smcPars.cpp: $(SE)/Engine/Ska/smcPars.y
-	@mkdir -p $(dir $@)
-	cd $(dir $@) && bison -osmcPars.cpp $(abspath $<) -d && cp smcPars.hpp smcPars.h
-$(GEN)/Engine/Ska/smcScan.cpp: $(SE)/Engine/Ska/smcScan.l $(GEN)/Engine/Ska/smcPars.cpp
-	cd $(dir $@) && flex -osmcScan.cpp $(abspath $<)
 
 ES_H := $(ENGINE_ES:%=$(GEN)/Engine/Classes/%.h) $(ENTITIES:%=$(GEN)/Entities/%.h)
 $(GEN)/classes.cpp: tools/gen_classes.py $(ES_H)
@@ -75,10 +70,10 @@ gen: $(GEN_CPP:%=$(GEN)/%) | $(GEN)/Entities/StdH
 
 ZLIB := $(addprefix Engine/zlib/,inflate.c adler32.c infblock.c inffast.c inftrees.c trees.c compress.c zutil.c deflate.c infcodes.c infutil.c uncompr.c)
 
-PARSERS := Engine/Base/Parser Engine/Base/Scanner Engine/Ska/smcPars Engine/Ska/smcScan
+PARSERS := Engine/Base/Parser Engine/Base/Scanner
 
 define platform
-$(PARSERS:%=$(OUT)/$(1)/gen/%.o): INC += -I$(SE)/Engine/Base -I$(SE)/Engine/Ska
+$(PARSERS:%=$(OUT)/$(1)/gen/%.o): INC += -I$(SE)/Engine/Base
 $(1)_OBJ := $$(SE_SRC:%.cpp=$(OUT)/$(1)/se/%.o) $$(ZLIB:%.c=$(OUT)/$(1)/se/%.o) \
             $$(GEN_CPP:%.cpp=$(OUT)/$(1)/gen/%.o) $$(SYS_SRC:%.cpp=$(OUT)/$(1)/%.o)
 $(OUT)/$(1)/se/%.o: $(SE)/%.cpp | gen
@@ -119,16 +114,20 @@ $(HOT:%=$(OUT)/dc/se/Engine/%.o) $(OUT)/dc/sys/sam_render.o $(OUT)/dc/sys/pvr_ba
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 
+# Skeletal models and terrain came after the first game. What the rest of the engine
+# calls of them (only if a level has some) is one function that says so.
+NOTTHERE := $(shell cat notthere.txt)
+
 host: $(OUT)/host/sam
 $(OUT)/host/sam: $(host_OBJ)
-	@$(host_CXX) -o $@ $^ -lm
+	@$(host_CXX) $(NOTTHERE:%=-Wl,--defsym=%=SamNotThere) -o $@ $^ -lm
 
 dc: $(OUT)/dc/sam.elf
 # the unwind tables get an address without memory, see tools/unwind.py
 $(OUT)/dc/sam.ld: $(KOS_BASE)/utils/ldscripts/shlelf.xc Makefile
 	python3 -c "import re,sys; s=sys.stdin.read(); s=re.sub(r'(?m)^  \.eh_frame +:[^}]*}\n', '', s); print(s.replace('  .stab  ', '  .eh_frame 0x90000000 : { KEEP (*crtbegin.o(.eh_frame)) KEEP (*(EXCLUDE_FILE (*crtend.o) .eh_frame)) KEEP (*crtend.o(.eh_frame)) }\n  .stab  ', 1))" < $< > $@
 $(OUT)/dc/sam.elf: $(dc_OBJ) $(OUT)/dc/sam.ld tools/unwind.py
-	@KOS_LDFLAGS='$(subst $(KOS_BASE)/utils/ldscripts/shlelf.xc,$(OUT)/dc/sam.ld,$(KOS_LDFLAGS))' kos-c++ -Wl,--gc-sections -o $@ $(dc_OBJ) -lm
+	@KOS_LDFLAGS='$(subst $(KOS_BASE)/utils/ldscripts/shlelf.xc,$(OUT)/dc/sam.ld,$(KOS_LDFLAGS))' kos-c++ -Wl,--gc-sections $(NOTTHERE:%=-Wl,--defsym=_%=_SamNotThere) -o $@ $(dc_OBJ) -lm
 	@python3 tools/unwind.py $@ $(OUT)/dc/SAM.EH
 	@sh-elf-size $@
 

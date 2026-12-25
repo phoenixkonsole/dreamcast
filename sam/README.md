@@ -15,20 +15,41 @@ Spiellogik von „The First Encounter“. Grundlage ist der portable Zweig von
 Getestet mit der **Demo** im Emulator Flycast. **Nicht getestet** sind die Vollversion
 und echte Hardware. Ziel ist eine unveränderte Dreamcast mit 16 MB, ohne
 Speichererweiterung. Größere Level der Vollversion können daran scheitern:
-`KarnakDemo` belegt im Spiel 12,9 der rund 13,1 MB.
+`KarnakDemo` belegt in den großen Kämpfen 13,0 der rund 13,2 MB.
 
 | Teil | Stand |
 |---|---|
 | Titel, Levelauswahl, Schwierigkeit, Pause | ✅ |
 | Level, Gegner, Waffen, Gegenstände, HUD | ✅ mit den Leveln der Demo |
 | Ton und Musik | ✅, Ende und Schleife der Musik ungeprüft |
-| Speichern auf der Speicherkarte | ✅ mitten im Level, mit Gegnern und Türen; 9 bis 42 Blöcke in den Leveln der Demo |
+| Speichern auf der Speicherkarte | ✅ mitten im Level, mit Gegnern und Türen; 9 bis 66 Blöcke in den Leveln der Demo |
 | Wechsel ins nächste Level | ✅ mit einem selbst gebauten Testlevel, die Demo hat keinen |
 | NETRICSA, Spiegel, Mehrspieler | fehlt |
 | The Second Encounter | geht nicht |
 
 Bildzeit in Flycast: `KarnakDemo` am Start etwa 21 ms, `DesertTemple` bis 71 ms.
 Auf der Konsole kann es langsamer sein.
+
+### Die großen Kämpfe in `KarnakDemo`
+
+Gemessen in Flycast mit 16 MB, die Kämpfe von einem Testprogramm ausgelöst, der Spieler
+dreht sich und schießt. „Frei“ ist der kleinste Wert freier Speicher, in Stücken.
+
+| Kampf | Gegner zugleich | Bildzeit im Mittel | längstes Mittel über 25 Bilder | Frei |
+|---|---|---|---|---|
+| Falle mit den 60 Kopflosen (Start 15) | 54 | 35 ms | 64 ms | 206 KB |
+| Kamikaze vor dem Tempel (Start 19) | 50 | 36 ms | 54 ms | 289 KB |
+| Knochenmänner und Skorpione (Start 19) | 54 | 37 ms | 52 ms | 287 KB |
+| Vögel im Tempel (Start 20) | 59 | 21 ms | 28 ms | 264 KB |
+| Hof mit dem Wasserbecken (Start 14) | 65 | 37 ms | 58 ms | 361 KB |
+| alle Kämpfe im Freien auf einmal, 4 Minuten | 167 | 66 ms | 114 ms | 136 KB |
+
+Beim ersten Anblick eines neuen Ortes steht das Bild bis zu 170 ms, dann werden
+Schatten berechnet. Speichern und Fortsetzen mitten im Kampf geht, mit 50 Gegnern
+66 Blöcke.
+
+Skelett-Modelle und Gelände der Engine kamen erst nach diesem Spiel. Sie sind nicht im
+Programm; was der Rest davon aufruft, steht in `notthere.txt`.
 
 ## Image erstellen
 
@@ -66,7 +87,7 @@ beginnt das Level von vorn. Liegen auf mehreren Karten Spielstände, gilt der ne
 
 Ein Spielstand der Engine hat bis zu 3 MB. Gespeichert werden deshalb nur die Objekte,
 die sich seit dem Levelstart geändert haben, gepackt als `.xz` (`sam_state.cpp`,
-`sam_xz.cpp`). Das Speichern dauert in `KarnakDemo` 1,2 s ohne das Schreiben auf die Karte.
+`sam_xz.cpp`). Das Speichern dauert in `KarnakDemo` bis 1,4 s ohne das Schreiben auf die Karte.
 
 ## Aufbau
 
