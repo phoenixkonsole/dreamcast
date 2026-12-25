@@ -1683,7 +1683,11 @@ typedef enum
 #define MAX_WEAPONS			64
 
 #define	MAX_CONFIGSTRINGS	2736
+#ifdef MOHAA_PORT
+#define MAX_HUDDRAW_ELEMENTS 64
+#else
 #define MAX_HUDDRAW_ELEMENTS 256
+#endif
 
 #define MAX_SUBTITLES 4
 

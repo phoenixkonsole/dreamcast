@@ -5,6 +5,10 @@
 #include "../../engine/mohaa/code/server/server.h"
 #include "moh_game.h"
 #include "moh_play.h"
+#include "../../engine/mohaa/code/tiki/tiki_shared.h"
+#include "../../engine/mohaa/code/tiki/tiki_files.h"
+#include "../../engine/mohaa/code/tiki/tiki_skel.h"
+#include "../../engine/mohaa/code/tiki/tiki_cache.h"
 #include <unistd.h>
 extern "C" void MOH_Profile(const char *file);
 
@@ -39,6 +43,17 @@ int main(int argc, char **argv) {
             fputc('\n', f);
         }
         fclose(f);
+    }
+    for (int i = 1; i < MAX_MODELS; ++i) {              // for tools/figures.py: all models, how many are there now
+        const char *name = sv.configstrings[CS_MODELS + i];
+        int used = 0;
+        for (int k = 0; k < ge->num_entities; ++k) used += SV_GentityNum(k)->inuse && !SV_GentityNum(k)->r.bmodel && SV_GentityNum(k)->s.modelindex == i;
+        if (!name || !name[0] || name[0] == '*') continue;
+        printf("[model] %d %d %s\n", i, used, name);
+        dtiki_t *tiki = strstr(name, ".tik") ? TIKI_RegisterTiki(name) : nullptr;
+        for (int k = 0; tiki && k < tiki->numMeshes; ++k) printf("[mesh] %s\n", TIKI_FindSkelByHeader(TIKI_GetSkel(tiki->mesh[k]))->path);
+        for (int k = 0; tiki && k < tiki->num_surfaces; ++k)
+            for (int n = 0; n < tiki->surfaces[k].numskins; ++n) printf("[skin] %s\n", tiki->surfaces[k].shader[n]);
     }
     if (const char *file = getenv("MOH_PROFILE")) MOH_Profile(file);
     fflush(stdout);

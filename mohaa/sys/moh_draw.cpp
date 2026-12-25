@@ -15,7 +15,7 @@ DrawStats drawStats;
 
 namespace {
 constexpr float kNear = 4, kWidth = 640, kHeight = 480;
-constexpr int kCache = 24000, kMaxSurfaces = 6000, kMaxModels = 400, kMaxMovers = 64, kVertexBuffer = 1408 * 1024;
+constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 64, kMaxBones = 1100, kMaxParts = 160, kVertexBuffer = 1408 * 1024;
 constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
 
 struct Point { float x, y, w; };        // screen position times w
@@ -32,6 +32,15 @@ VisibleModel models[kMaxModels];
 int modelCount;
 matrix_t movers[kMaxMovers] __attribute__((aligned(32)));    // camera and place in one
 int moverCount, loadedMover;
+struct FigurePart { uint16_t surface, material; int16_t bones; bool near; const uint8_t *map; uint8_t light[3]; };
+FigurePart parts[kMaxParts];
+matrix_t *bones;                        // to the screen; third column: the light, seen from the bone
+matrix_t owner __attribute__((aligned(32)));
+Vec ownerLight;                         // direction to the light in the axes of the figure
+bool ownerNear;
+int partCount, boneCount;
+float nearBy = kNear, depth = 1;        // for the weapon in the hands
+Vec normals[256];
 const Map *scene;
 Vec viewer;
 int16_t *first;                         // per material: chain of surfaces
@@ -114,11 +123,11 @@ void clipped(const Corner *c, bool odd) {
     int n = 0;
     for (int i = 0; i < 3; ++i) {
         const Corner &a = c[i], &b = c[(i + 1) % 3];
-        bool ia = a.p.w >= kNear, ib = b.p.w >= kNear;
+        bool ia = a.p.w >= nearBy, ib = b.p.w >= nearBy;
         if (ia) out[n++] = a;
         if (ia != ib) {
-            float t = (kNear - a.p.w) / (b.p.w - a.p.w);
-            out[n++] = {{a.p.x + (b.p.x - a.p.x) * t, a.p.y + (b.p.y - a.p.y) * t, kNear},
+            float t = (nearBy - a.p.w) / (b.p.w - a.p.w);
+            out[n++] = {{a.p.x + (b.p.x - a.p.x) * t, a.p.y + (b.p.y - a.p.y) * t, nearBy},
                         a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t, mix(a.argb, b.argb, t)};
         }
     }
@@ -128,7 +137,7 @@ void clipped(const Corner *c, bool odd) {
     for (int i = 0; i < n; ++i) {
         const Corner &v = out[order[i]];
         float z = 1 / v.p.w;
-        send(v.p.x * z, v.p.y * z, z, v.u, v.v, v.argb, i == n - 1);
+        send(v.p.x * z, v.p.y * z, z * depth, v.u, v.v, v.argb, i == n - 1);
     }
 }
 
@@ -139,7 +148,7 @@ template <class Get> void strips(const uint16_t *index, int count, const Point *
         int end = start;
         bool near = false, any = false;
         for (;; ++end) {
-            bool in = p[index[end] & 0x7fff].w >= kNear;
+            bool in = p[index[end] & 0x7fff].w >= nearBy;
             near |= !in;
             any |= in;
             if (index[end] & 0x8000) break;
@@ -150,7 +159,7 @@ template <class Get> void strips(const uint16_t *index, int count, const Point *
             for (int i = start; i <= end; ++i) {
                 Corner c = corner(index[i] & 0x7fff);
                 float z = 1 / c.p.w;
-                send(c.p.x * z, c.p.y * z, z, c.u, c.v, c.argb, i == end);
+                send(c.p.x * z, c.p.y * z, z * depth, c.u, c.v, c.argb, i == end);
             }
         } else if (any) {
             for (int i = 0; i + 2 < length; ++i) {
@@ -264,13 +273,15 @@ void drawLight(const Map &map) {
 }
 
 void drawModels(const Map &map, int list) {
-    static Point local[4096];
+    static_assert(sizeof(Point) == 12);
+    Point *local = points + usedPoints;          // the rest of the memory for corners
+    int room = kCache - usedPoints;
     for (int n = 0; n < modelCount; ++n) {
         const Placed &m = map.placed[models[n].placed];
         bool loaded = false;
         for (int k = 0; k < m.parts; ++k) {
             const Part &part = map.parts[m.part + k];
-            if (listOf(map.materials[part.material]) != list || part.verts > 4096) continue;
+            if (listOf(map.materials[part.material]) != list || part.verts > room) continue;
             if (!loaded) {
                 matrix_t own __attribute__((aligned(32))) = {
                     {m.axis[0].x, m.axis[0].y, m.axis[0].z, 0}, {m.axis[1].x, m.axis[1].y, m.axis[1].z, 0},
@@ -292,6 +303,60 @@ void drawModels(const Map &map, int list) {
             });
         }
     }
+}
+
+inline void loadBone(const FigurePart &f, int bone, Vec &light) {
+    const matrix_t &m = bones[f.bones + f.map[bone]];
+    mat_load(&m);
+    light = {m[0][2], m[1][2], m[2][2]};
+}
+
+void drawFigureParts(const Map &map, int list) {
+    Point *local = points + usedPoints;
+    static uint8_t shade[1000];
+    int room = kCache - usedPoints;
+    for (int n = 0; n < partCount; ++n) {
+        const FigurePart &f = parts[n];
+        const FigureSurface &s = map.figureSurfaces[f.surface];
+        if (listOf(map.materials[f.material]) != list || s.verts > room || s.verts > sizeof(shade)) continue;
+        const FigureVertex *v = &map.figureVerts[s.vert];
+        const Extra *e = &map.extras[s.extra];
+        int bone = -1, whole = s.verts - s.blended;
+        Vec light{0, 0, 0};
+        for (int i = 0; i < s.verts; ++i) {
+            if (v[i].bone != bone) loadBone(f, bone = v[i].bone, light);
+            float x = v[i].p[0], y = v[i].p[1], z = v[i].p[2], w = i < whole ? 1 : (255 - e[i - whole].weight) * (1 / 255.f);
+            mat_trans_nodiv(x, y, z, w);
+            local[i] = {x, y, w};
+            float d = dot(normals[v[i].normal], light);
+            shade[i] = uint8_t(d > 0 ? 8 + d * 23 : 8 + d * 5);
+        }
+        bone = -1;
+        for (int i = whole; i < s.verts; ++i) {
+            const Extra &q = e[i - whole];
+            if (q.bone != bone) loadBone(f, bone = q.bone, light);
+            float x = q.p[0], y = q.p[1], z = q.p[2], w = q.weight * (1 / 255.f);
+            mat_trans_nodiv(x, y, z, w);
+            local[i].x += x; local[i].y += y; local[i].w += w;
+        }
+        uint32_t colours[32];
+        for (int i = 0; i < 32; ++i) {
+            uint32_t c = 0xff000000u;
+            for (int k = 0; k < 3; ++k) {
+                int part = f.light[k] * (i + 9) >> 5;
+                c |= uint32_t(part > 255 ? 255 : part) << (16 - 8 * k);
+            }
+            colours[i] = c;
+        }
+        nearBy = f.near ? 1 : kNear;
+        depth = f.near ? 12 : 1;
+        send(headers[f.material]);
+        strips(&map.figureIndexes[s.index], s.indexes, local, [&](int i) {
+            return Corner{local[i], v[i].u * s.us, v[i].v * s.vs, colours[shade[i]]};
+        });
+    }
+    nearBy = kNear;
+    depth = 1;
 }
 
 // Six pictures around the eye, behind everything else.
@@ -328,6 +393,12 @@ bool drawInit(const Map &map, const char *textureFile) {
     params.opb_overflow_count = 3;
     if (pvr_init(&params) < 0) return false;
 
+    for (int i = 0; i < 256; ++i) {         // tools/figures.py, normal_table()
+        float z = 1 - (2 * i + 1) / 256.f, a = i * 2.399963229728653f, r = sqrtf(1 - z * z);
+        normals[i] = {r * cosf(a), r * sinf(a), z};
+    }
+    bones = static_cast<matrix_t *>(aligned_alloc(32, kMaxBones * sizeof(matrix_t)));
+    if (!bones) return false;
     size_t n = map.materials.count;
     memory = static_cast<pvr_ptr_t *>(calloc(n, sizeof(*memory)));
     headers = static_cast<pvr_poly_hdr_t *>(aligned_alloc(32, n * sizeof(*headers)));
@@ -380,7 +451,7 @@ void drawBegin(const Map &map, const Camera &c) {
     scene = &map;
     viewer = c.eye;
     drawStats = {};
-    visibleCount = modelCount = usedPoints = moverCount = 0;
+    visibleCount = modelCount = usedPoints = moverCount = partCount = boneCount = 0;
     ++frame;
     memset(first, -1, map.materials.count * sizeof(*first));
     setCamera(c);
@@ -421,6 +492,44 @@ void drawMover(int number, const Vec axis[3], Vec origin) {
     ++moverCount;
 }
 
+void drawFigure(const Vec axis[3], Vec o, bool near) {
+    matrix_t own __attribute__((aligned(32))) = {
+        {axis[0].x, axis[0].y, axis[0].z, 0}, {axis[1].x, axis[1].y, axis[1].z, 0}, {axis[2].x, axis[2].y, axis[2].z, 0}, {o.x, o.y, o.z, 1}};
+    mat_load(&camera);
+    mat_apply(&own);
+    mat_store(&owner);
+    const Vec sun{0.36f, 0.24f, 0.9f};
+    float size = 1 / sqrtf(dot(axis[0], axis[0]));
+    ownerLight = Vec{dot(axis[0], sun), dot(axis[1], sun), dot(axis[2], sun)} * size;
+    ownerNear = near;
+    ++drawStats.figures;
+}
+
+int drawBones(int count) {
+    if (boneCount + count > kMaxBones) return -1;
+    int first = boneCount;
+    boneCount += count;
+    return first;
+}
+
+void drawBone(int number, const float b[4][3]) {
+    constexpr float s = 1 / 32.f;           // SCALE in tools/figures.py
+    matrix_t own __attribute__((aligned(32))) = {
+        {b[0][0] * s, b[0][1] * s, b[0][2] * s, 0}, {b[1][0] * s, b[1][1] * s, b[1][2] * s, 0}, {b[2][0] * s, b[2][1] * s, b[2][2] * s, 0}, {b[3][0], b[3][1], b[3][2], 1}};
+    matrix_t &to = bones[number];
+    mat_load(&owner);
+    mat_apply(&own);
+    mat_store(&to);
+    for (int i = 0; i < 3; ++i) to[i][2] = b[i][0] * ownerLight.x + b[i][1] * ownerLight.y + b[i][2] * ownerLight.z;
+}
+
+void drawFigurePart(int surface, int material, int firstBone, const uint8_t *map, const float light[3]) {
+    if (partCount == kMaxParts || !scene->figureSurfaces[surface].indexes) return;
+    FigurePart &f = parts[partCount++];
+    f = {uint16_t(surface), uint16_t(material), int16_t(firstBone), ownerNear, map, {}};
+    for (int k = 0; k < 3; ++k) f.light[k] = uint8_t(light[k] < 0 ? 0 : light[k] > 255 ? 255 : light[k]);
+}
+
 void drawEnd() {
     const Map &map = *scene;
     budget = kVertexBuffer / 32 - 1500;
@@ -435,17 +544,20 @@ void drawEnd() {
     if (map.info[0].far <= 0) drawSky(map, viewer);      // otherwise the fog closes the view
     drawSurfaces(map, PVR_LIST_OP_POLY);
     drawModels(map, PVR_LIST_OP_POLY);
+    drawFigureParts(map, PVR_LIST_OP_POLY);
     pvr_list_finish();
 
     pvr_list_begin(PVR_LIST_PT_POLY);
     drawSurfaces(map, PVR_LIST_PT_POLY);
     drawModels(map, PVR_LIST_PT_POLY);
+    drawFigureParts(map, PVR_LIST_PT_POLY);
     pvr_list_finish();
 
     pvr_list_begin(PVR_LIST_TR_POLY);
     drawLight(map);
     drawSurfaces(map, PVR_LIST_TR_POLY);
     drawModels(map, PVR_LIST_TR_POLY);
+    drawFigureParts(map, PVR_LIST_TR_POLY);
     pvr_list_finish();
     pvr_scene_finish();
     drawStats.vertices = before - budget;

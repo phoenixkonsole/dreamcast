@@ -16,6 +16,8 @@
 #include "moh_game.h"
 #include "moh_play.h"
 #include "moh_view.h"
+#include "moh_events.h"
+#include "moh_sound.h"
 #include "moh_draw.h"
 #define matrix_t kos_matrix_t
 #include <kos.h>
@@ -92,8 +94,8 @@ PlayInput played(float seconds) {
     if (past >= s.seconds) {
         past = 0;
         const playerState_t *ps = SV_GameClientNum(0);
-        printf("[moh] place %d at %d %d %d turned %d %d: %d surfaces, %d models, %d movers, %d vertices, %d dropped\n", ++step,
-               int(ps->origin[0]), int(ps->origin[1]), int(ps->origin[2]), int(ps->viewangles[YAW]), int(ps->viewangles[PITCH]), drawStats.surfaces, drawStats.models, drawStats.movers, drawStats.vertices, drawStats.dropped);
+        printf("[moh] place %d at %d %d %d turned %d %d: %d surfaces, %d models, %d movers, %d figures, %d vertices, %d dropped\n", ++step,
+               int(ps->origin[0]), int(ps->origin[1]), int(ps->origin[2]), int(ps->viewangles[YAW]), int(ps->viewangles[PITCH]), drawStats.surfaces, drawStats.models, drawStats.movers, drawStats.figures, drawStats.vertices, drawStats.dropped);
         thd_sleep(300);
         if (step == stepCount) printf("[moh] tour complete\n");
     }
@@ -119,6 +121,8 @@ void *game(void *) {
     MOH_Memory("meshes ready");
     if (!drawInit(map, "/cd/map.tex")) stop("map.tex does not fit");
     MOH_Memory("picture ready");
+    soundInit("/cd/sounds.dat");
+    MOH_Memory("sounds ready");
     if (!playJoin()) stop("the player cannot join");
     if (FILE *f = fopen("/cd/walk.txt", "r")) {
         char text[128];
@@ -149,7 +153,7 @@ void *game(void *) {
         com_frameTime += ms;
         Cbuf_Execute(ms);
         SV_Frame(ms);
-        if (svs.time != tick) viewTick();
+        if (svs.time != tick) { viewTick(); eventsTick(); }
         while (const char *text = playCommand()) printf("[to player] %s\n", text);
         uint64_t a = timer_us_gettime64();
         playMove(stepCount ? played(passed * 1e-6f) : pad(passed * 1e-6f), svs.time + sv.timeResidual);

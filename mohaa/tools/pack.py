@@ -64,6 +64,26 @@ def small_map(data):
     return struct.pack('<4sii', ident, version, checksum) + b''.join(struct.pack('<ii', *t) for t in table) + body
 
 
+def sound_names(text, files, words):
+    """Leaves out the names of sounds that the demo does not have, unless a file
+    the game reads mentions them: then their subtitle counts."""
+    out, keep, quotes = [], True, 0
+    for line in text.decode('latin1').splitlines():
+        if quotes % 2 and not re.match(r'\s*alias', line, re.I):      # a subtitle over several lines
+            quotes += line.count('"')
+            if keep:
+                out[-1] += ' ' + line.strip()
+            continue
+        line = re.sub(r'^\s*//.*', '', line).strip()
+        quotes = line.count('"')
+        m = re.match(r'\s*alias(?:cache)?\s+(\S+)\s+(\S+)', line, re.I)
+        keep = bool(line) and (not m or m[2] in files or m[1].lower() in words)
+        if keep:
+            out.append(line)
+    print(f'names of sounds: {len(out)} lines, {len(text)} -> {sum(map(len, out))} bytes')
+    return '\n'.join(out + ['']).encode('latin1')
+
+
 def main():
     if len(sys.argv) not in (5, 6):
         raise SystemExit(__doc__)
@@ -77,6 +97,10 @@ def main():
     if len(sys.argv) == 6:
         for path in re.findall(r'FS_FOpenFileRead: (.+?) \(found', open(sys.argv[5], encoding='latin1').read()):
             order.setdefault(clean(path), len(order))
+    words = set()
+    for path in order:
+        if path.endswith(('.scr', '.tik', '.txt')) and path in files and not path.startswith('ubersound/'):
+            words |= set(re.findall(r'[\w-]+', files.text(path).lower()))
     count = 0
     with zipfile.ZipFile(f'{out}/main/pak0.pk3', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as pack:
         for path in sorted(files.names(''), key=lambda n: order.get(n, len(order))):
@@ -87,6 +111,8 @@ def main():
                 print(f'{path}: {len(files.read(path))} -> {len(data)} bytes')
             elif path.endswith(TEXTS) or path == f'maps/{name}.pth' or (path.endswith('.tga') and path.startswith(MASKS)):
                 data = files.read(path)
+                if path.startswith('ubersound/'):
+                    data = sound_names(data, files, words)
             else:
                 continue
             pack.writestr(zipfile.ZipInfo(path), data, zipfile.ZIP_DEFLATED, 9)

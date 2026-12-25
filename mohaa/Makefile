@@ -18,14 +18,15 @@ data:
 	@mkdir -p $(FULL)/main $(DATA)
 	find "$(realpath $(DEMO))" -iname '*.pk3' -exec ln -sf {} $(abspath $(FULL)/main)/ \;
 	$(PROGRAMS)/bake/mohbake $(FULL)/main +set fs_basepath $(abspath $(FULL))
-	tools/convert.py $(FULL) $(MAP) $(DATA)
 	$(PROGRAMS)/host/mohgame 60 +set dedicated 1 +set fs_debug 1 +set fs_basepath $(abspath $(FULL)) +map $(MAP) > $(DATA)/order.log
+	tools/convert.py $(FULL) $(MAP) $(DATA) $(DATA)/order.log
+	tools/sounds.py $(FULL) $(MAP) $(DATA)
 	tools/pack.py $(FULL) $(MAP) $(FULL)/main/anims.dat $(DATA) $(DATA)/order.log
 
 check:
 	$(MAKE) -f game.mk host
 	$(PROGRAMS)/host/mohgame 600 +set dedicated 1 +set fs_basepath $(abspath $(DATA)) +map $(MAP) > $(DATA)/check.log
-	@! grep -a 'Error:' $(DATA)/check.log && grep -a '^\[m' $(DATA)/check.log | tail -3
+	@! grep -a 'Error:' $(DATA)/check.log && grep -a '^\[mem\|^\[moh' $(DATA)/check.log | tail -3
 
 program:
 	$(MAKE) -f game.mk dc

@@ -21,6 +21,12 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
 #include "server.h"
+
+#ifdef MOHAA_PORT // the player sees the entities themselves
+#define SNAPSHOT_ENTITIES( clients ) 4
+#else
+#define SNAPSHOT_ENTITIES( clients ) ( ( clients ) * PACKET_BACKUP * MAX_CLIENTS )
+#endif
 #include "../client/client.h"
 #include "../corepp/tiki.h"
 #include "../qcommon/bg_compat.h"
@@ -438,9 +444,9 @@ void SV_ClientsAlloc( void )
 	svs.clients = Z_Malloc( svs.iNumClients * sizeof( client_t ) );
 	Com_Memset( svs.clients, 0, svs.iNumClients * sizeof( client_t ) );
 	if( g_gametype->integer != GT_SINGLE_PLAYER ) {
-		svs.numSnapshotEntities = svs.iNumClients * PACKET_BACKUP * MAX_CLIENTS;
+		svs.numSnapshotEntities = SNAPSHOT_ENTITIES( svs.iNumClients );
 	} else {
-		svs.numSnapshotEntities = 1 * PACKET_BACKUP * MAX_CLIENTS;
+		svs.numSnapshotEntities = SNAPSHOT_ENTITIES( 1 );
 	}
 
 	SV_InitAllCGMessages();
@@ -535,9 +541,9 @@ void SV_ChangeMaxClients( void ) {
 	Z_Free( oldClients );
 
 	if( g_gametype->integer != GT_SINGLE_PLAYER ) {
-		svs.numSnapshotEntities = svs.iNumClients * PACKET_BACKUP * MAX_CLIENTS;
+		svs.numSnapshotEntities = SNAPSHOT_ENTITIES( svs.iNumClients );
 	} else {
-		svs.numSnapshotEntities = 1 * PACKET_BACKUP * MAX_CLIENTS;
+		svs.numSnapshotEntities = SNAPSHOT_ENTITIES( 1 );
 	}
 }
 
@@ -938,6 +944,9 @@ void SV_SpawnServer( const char *server, qboolean loadgame, qboolean restart, qb
 
 		Hunk_SetMark();
 
+#ifdef MOHAA_PORT
+		ge->RegisterSounds();	// there is no client that would do it
+#endif
 		if( g_gametype->integer != GT_SINGLE_PLAYER ) {
 			ge->RegisterSounds();
 		}

@@ -637,13 +637,17 @@ LOOPBACK BUFFERS FOR LOCAL PLAYER
 // there needs to be enough loopback messages to hold a complete
 // gamestate of maximum size
 #ifdef MOHAA_PORT
-#define MAX_LOOPBACK 2
+#define MAX_LOOPBACK 1 // player and server are one program here, nothing is sent
 #else
 #define	MAX_LOOPBACK	32
 #endif
 
 typedef struct {
+#ifdef MOHAA_PORT
+	byte	data[64];
+#else
 	byte	data[MAX_PACKETLEN];
+#endif
 	size_t	datalen;
 } loopmsg_t;
 
@@ -686,6 +690,9 @@ void NET_SendLoopPacket (netsrc_t sock, size_t length, const void *data, netadr_
 	loopback_t	*loop;
 
 	loop = &loopbacks[sock^1];
+#ifdef MOHAA_PORT
+	if ( length > sizeof( loop->msgs[0].data ) ) return;
+#endif
 
 	i = loop->send & (MAX_LOOPBACK-1);
 	loop->send++;
