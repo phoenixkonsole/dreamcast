@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define STARS2 ((int)g.heat)
 #define CHECK(c) do { if (!(c)) { printf("FAILED %s:%d %s (t %.2f)\n", __FILE__, __LINE__, #c, (double)g.t); exit(1); } } while (0)
 static float vmax, airmax; static int crashes, wrecks;
 static void check(void) {
@@ -121,6 +122,29 @@ int main(int argc, char **argv) {
             printf("hill climb: %s, place %d, %.1f s, left %.1f, gate %d/%d, rivals' gates %d, crashes %d\n", g.won ? "won" : "lost", g.place, (double)g.clock, (double)g.limit, cars[0].cp, g.ncp, fin, crashes);
             CHECK(cars[0].cp == g.ncp && fin > g.ncp * 3); w += g.won;
         }
+    }
+    if (PART(3)) { /* people: all can be knocked over, two stars at once; no granny is ever touched */
+        int hits = 0, flown = 0, bumps = 0; float low = 99; static Prop keep[NPROP]; memcpy(keep, props, sizeof keep); memset(&in, 0, sizeof in);
+        for (int r = 0; r < 300; r++) {
+            Car *p = &cars[0]; int kind = r % NPK; float v = 5 + r * 0.28f;
+            game_start(G_FREE); g.autopilot = 0; g.heat = 0; p->x = 5 * CELL + 17.6f; p->z = 2 * CELL + 1; p->y = ground(p->x, p->z); p->yaw = 0; p->wreck = 0; p->safe = 0;      /* up to the first tree */
+            for (int i = 1; i < NCAR; i++) cars[i].kind = K_NONE;
+            for (int i = 0; i < NPROP; i++) if (hypotf(props[i].x - p->x, props[i].z - p->z) < 160) props[i].x = props[i].z = -9000;     /* a clear pavement */
+            for (int i = 0; i < NPED; i++) peds[i].state = PD_OFF;
+            peds[0] = (Ped){ .state = PD_WALK, .kind = kind, .ci = 5, .cj = 2, .side = 3, .dir = -1, .s = 126 - r % 7, .d = 17.6f, .d0 = 17.6f, .speed = 0.5f, .hop = 99, .x = 5 * CELL + 17.6f, .z = 3 * CELL - 126 + r % 7 };
+            int n = g.nped, hit = 0;
+            for (int f = 0; f < 60 * 8 && p->z < 2 * CELL + 58; f++) {
+                p->x = 5 * CELL + 17.6f; p->yaw = 0; p->vx = 0; p->vz = v; p->wreck = 0;
+                for (int i = 1; i < NPED; i++) peds[i].state = PD_OFF;       /* nobody else gets in the way */
+                game_frame(&in, DT); bumps += p->wreck > 0;
+                Ped *q = &peds[0];
+                if (g.nped > n && !hit) { hit = 1; CHECK(STARS2 >= 2); CHECK(kind != N_GRANNY); }
+                if (kind == N_GRANNY && fabsf(q->x - p->x) < 1.6f && fabsf(q->z - p->z) < 3 && q->state != PD_OFF) low = fminf(low, q->y - p->y);
+            }
+            if (kind == N_GRANNY) flown += peds[0].state == PD_FLY || peds[0].state == PD_OFF; else hits += hit;
+        }
+        memcpy(props, keep, sizeof keep); printf("people (%d bumps): %d of 250 hit, %d of 50 grannies took off, lowest %.1f m above the car's wheels\n", bumps, hits, flown, (double)low); CHECK(hits >= 245 && flown == 50 && low > 2.2f);
+        g.heat = 0; g.toast = 0; game_init();
     }
     if (PART(3)) { /* the Public Order Office finds the player, fines who stops, forgets who hides */
         CHECK(nprop > 500 && nprop < NPROP);

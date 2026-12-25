@@ -96,6 +96,21 @@ p.text(168, 42, "BEIGE", 40, (250, 240, 220), 4); p.text(168, 88, "NOW IN BEIGE!
 p = Pic(256, 128, (70, 110, 190)); p.box(0, 0, 256, 128, None, 5); p.dot(48, 64, 26, (170, 170, 190), 3); p.dot(42, 58, 6, (150, 150, 170)); p.dot(58, 70, 5, (150, 150, 170))
 p.text(162, 34, "MUSEUM", 32, (255, 255, 255), 4); p.text(162, 66, "OF LINT", 32, (255, 206, 60), 4); p.text(162, 102, "LAST VISITOR: 1987", 13, (220, 235, 255)); tex["SIGN3"] = p.done()
 p = Pic(256, 64, (255, 120, 170)); p.box(0, 0, 256, 64, None, 4); p.text(128, 23, "REGRET & RESPRAY", 20.5, (255, 255, 255), 4); p.text(128, 48, "NO QUESTIONS, NO REFUNDS", 13, (70, 30, 60)); tex["SPRAY"] = p.done()
+# --- the picture for the corner: photo/toasty.png (cut out, not in the repository) or a slice of toast
+photo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../photo/toasty.png")
+if os.path.exists(photo):
+    im = Image.open(photo).convert("RGBA").crop((60, 14, 700, 590)); im = im.resize((236, round(236 * im.height / im.width)), Image.LANCZOS)
+    a = np.array(im).astype(float); c = a[..., :3]; c = 255 * (np.clip(c * [1.26, 1.3, 1.42] / 255, 0, 1) ** .8); c = np.clip((c - 128) * 1.12 + 134, 0, 255)
+    dither = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) - 7.5          # 4 bits per colour
+    a[..., :3] = np.clip(c + np.tile(dither, (a.shape[0] // 4 + 1, 59))[:a.shape[0], :236, None], 0, 255)
+    im = Image.fromarray(a.astype(np.uint8)); full = Image.new("RGBA", (256, 256)); mask = Image.new("L", (256, 256)); mask.paste(im.getchannel("A"), (12, 256 - im.height))
+    for grow, col in ((13, INK), (9, (255, 255, 255))): full.paste(Image.new("RGBA", (256, 256), col + (255,)), (0, 0), mask.filter(ImageFilter.MaxFilter(grow)))
+    full.paste(im, (12, 256 - im.height), im.getchannel("A")); tex["TOASTY"] = full
+else:
+    p = Pic(256, 256, (0, 0, 0, 0))
+    for g, c in ((8, INK), (0, (190, 120, 60)), (-14, (244, 206, 140))): p.dot(84, 90, 52 + g, c); p.dot(172, 90, 52 + g, c); p.box(48 - g, 90, 208 + g, 240 + g, c)
+    for x in (98, 158): p.dot(x, 130, 14, INK)
+    p.dot(128, 182, 24, INK); p.dot(128, 176, 18, (230, 80, 80)); tex["TOASTY"] = p.done()
 p = Pic(128, 128, (190, 140, 92))
 for _ in range(26):
     x, y = rng.integers(4, 118), rng.integers(4, 122); p.box(x, y, x + rng.integers(3, 9), y + 2, (156, 108, 74) if _ % 2 else (214, 168, 116))
@@ -177,7 +192,7 @@ def twiddle(t):
     return np.concatenate(res)
 blob, table = b"", []
 for name, im in tex.items():
-    a = np.array(im.convert("RGBA")); h, w = a.shape[:2]; fmt = int(name in ("TREE", "PINE", "PALM", "FX", "FONT")); mip = int(w == h and not fmt)
+    a = np.array(im.convert("RGBA")); h, w = a.shape[:2]; fmt = int(name in ("TOASTY", "TREE", "PINE", "PALM", "FX", "FONT")); mip = int(w == h and not fmt)
     if mip:
         lv = [a.astype(np.float32)]
         while lv[-1].shape[0] > 1: l = lv[-1]; lv.append((l[::2, ::2] + l[1::2, ::2] + l[::2, 1::2] + l[1::2, 1::2]) / 4)
@@ -214,6 +229,15 @@ sfx["WIN"] = np.concatenate([tone(f, .13, 3, .4) for f in (523, 659, 784, 1046, 
 sfx["LOSE"] = np.concatenate([tone(f, .2, 3, .4) for f in (392, 349, 311)] + [tone(262, .7, 3, .4)]) * .5
 w = noise(.9); sfx["SPLASH"] = np.tanh(low(w, 4) * 4 * np.exp(-5 * T(.9)) * np.minimum(1, T(.9) * 40))
 t = T(.8); sfx["IGNITE"] = np.tanh(2.5 * np.sin(2 * np.pi * (42 * t + 9 * (1 - np.exp(-14 * t)))) * np.exp(-6 * t) + low(noise(.8), 4) * 5 * np.exp(-7 * t) + noise(.8) * .8 * np.exp(-45 * t)) * np.minimum(1, (.8 - t) * 30)
+t = T(.5); sfx["BOING"] = np.sin(2 * np.pi * (170 * t + 60 * t * t + 5 * np.sin(2 * np.pi * 13 * t))) * np.exp(-6 * t) * .8 + low(noise(.5), 5) * 3 * np.exp(-30 * t)
+t = T(.3); sfx["POP"] = np.sin(2 * np.pi * (300 * t + 900 * t * t)) * np.exp(-12 * t) * .6 + low(noise(.3), 3) * 2.5 * np.exp(-25 * t)
+def voice(f, F, s):                                 # a high silly voice: a buzz through two resonances
+    t = T(s); ph = np.cumsum(np.interp(t, [0, s], f)) / R; o = np.zeros(len(t))
+    for k in range(1, 24):
+        h = np.interp(t, [0, s], f) * k; A = sum(np.exp(-((h - np.interp(t, [0, s], c)) / w) ** 2) * g for c, w, g in F); o += np.sin(2 * np.pi * k * ph) * A
+    return o * np.minimum(1, np.minimum(t, s - t) * 40)
+hiss = noise(.09); hiss = (hiss - low(hiss, 4)) * .35
+sfx["TOASTY"] = np.tanh(np.concatenate([noise(.02) * .5, voice((520, 610), (((560, 420), 160, 1), ((950, 820), 180, .7)), .26), hiss, noise(.015) * .4, voice((760, 640), (((330, 320), 150, 1), ((2500, 2600), 350, .6)), .42)]) * .9)
 sfx["SIREN"] = np.concatenate([low(np.where((T(.5) * f) % 1 < .5, 1., -1.), 5) * np.minimum(1, np.minimum(T(.5), .5 - T(.5)) * 50) for f in (392, 330)]) * .5
 sfx["MENU"] = tone(880, .06, 20, .5) * .5
 sblob, stable = b"", []

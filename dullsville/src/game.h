@@ -138,7 +138,7 @@ typedef struct { float x, y, z, vx, vy, vz, life, max, size; uint32_t color; uin
 enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT, S_PAINT };
 enum { G_FREE, G_SPRINT, G_HUNT, G_TIME, G_HILL, NMODE };
 enum { E_CRASH = 1, E_HIT = 2, E_BOOST = 4, E_PICK = 8, E_BEEP = 16, E_GO = 32, E_CHECK = 64, E_WHOOSH = 128,
-       E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096, E_SPLASH = 8192 };
+       E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096, E_SPLASH = 8192, E_PED = 16384, E_TOASTY = 32768, E_POP = 65536 };
 #define NROUTE 40
 typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, left, right, y; } Input;   /* start..y: pressed now */
 typedef struct {
@@ -156,6 +156,8 @@ typedef struct {
     int lookback;
     float heat, calm, bust;             /* the Public Order Office: stars, seconds unseen, seconds caught */
     int paint, stripe, shop;            /* choice in the workshop; shop: has to leave first */
+    float toast;                        /* seconds left of the picture in the corner */
+    int nped;                           /* how many people were sent to the next life */
     int dirty;                          /* something to save */
     int near_event;                     /* event at this crossing, 0 = none */
     int oncoming;
@@ -164,6 +166,16 @@ typedef struct {
 extern Game g;
 extern Car cars[NCAR];
 extern Part parts[NPART];
+/* people: they walk around the blocks, some cross the street */
+enum { N_CLERK, N_WALKER, N_WOMAN, N_JOGGER, N_SKATER, N_GRANNY, NPK };
+enum { PD_OFF, PD_WALK, PD_CROSS, PD_FLY, PD_HIT, PD_GHOST };
+typedef struct {
+    float x, y, z, yaw, vx, vy, vz, a, b, sa, sb;       /* a, b: tumbling, sa, sb: its speed */
+    float s, d, d0, speed, phase, t, fear, hop;         /* s along the side of the block, d from the axis of the street */
+    uint8_t state, kind, ci, cj, side; int8_t dir; uint32_t color, color2;
+} Ped;
+#define NPED 40
+extern Ped peds[NPED];
 #define NEVENT 7
 extern const int event_at[NEVENT][3];        /* crossing x, z, mode */
 

@@ -7,7 +7,7 @@ CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -MMD -MP 
 
 all: $(B)/dullsville.cdi
 
-$(B)/data/assets.h: tools/make_assets.py src/lang.h
+$(B)/data/assets.h: tools/make_assets.py src/lang.h $(wildcard photo/toasty.png)
 	python3 $< $(B)/data
 
 $(B)/%.o: src/%.c $(B)/data/assets.h Makefile

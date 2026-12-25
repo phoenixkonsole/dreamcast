@@ -31,6 +31,7 @@ static void say(const char *m, const char *s) {
     snprintf(g.sub, sizeof g.sub, "%s", s); g.subt = 2.2f;
 }
 
+Ped peds[NPED];
 static Prop propsave[NPROP];
 static short moving[NPROP]; static int nmoving;
 
@@ -206,6 +207,10 @@ static void drive_ai(Car *c, int fast) {
         if (fast) {
             if (o->kind == K_TRAFFIC && fabsf(side + off - lane) < 3.2f) lane = side + off + (side + off > 0 ? -4.6f : 4.6f);
         } else if (fabsf(side) < 2.4f) want = fminf(want, fmaxf(0, (f - 7) * 0.8f));
+    }
+    if (!fast) for (int i = 0; i < NPED; i++) if (peds[i].state == PD_CROSS) {       /* lets people cross */
+        float ox = peds[i].x - c->x, oz = peds[i].z - c->z, f = ox * dx + oz * dz, side = ox * dz - oz * dx;
+        if (f > 1 && f < 9 + v * 0.8f && fabsf(side) < 3) want = fminf(want, fmaxf(0, (f - 6) * 0.8f));
     }
     lane = clampf(lane, -11, 11);
     if (fast) {
@@ -504,6 +509,119 @@ static void props_step(void) {
         }
         /* put back when nobody is looking */
         if (o->hit == 2 && fabsf(o->x - p->x) + fabsf(o->z - p->z) > 330) { *o = propsave[o - props]; moving[m--] = moving[--nmoving]; }
+    }
+}
+
+/* -------------------------------------------------------------- people */
+static int lively(int i, int j) {
+    if (i < 0 || j < 0 || i >= GRID || j >= GRID) return 0;
+    int d = city[i][j].district;
+    return d != D_CANAL && d != D_AIRPORT && d != D_MOUNTAIN && d != D_FOREST;
+}
+static void ped_place(Ped *p) {
+    static const float yaw[4] = { PI / 2, 0, -PI / 2, PI };
+    float x = p->ci * CELL, z = p->cj * CELL, s = p->s, d = p->d;
+    switch (p->side) {
+    case 0: x += s; z += d; break;
+    case 1: x += CELL - d; z += s; break;
+    case 2: x += CELL - s; z += CELL - d; break;
+    default: x += d; z += CELL - s;
+    }
+    p->x = x; p->z = z;
+    float want = p->state == PD_CROSS ? yaw[p->side] + PI / 2 : yaw[p->side] + (p->dir > 0 ? 0 : PI);
+    p->yaw = wrap(p->yaw + wrap(want - p->yaw) * 0.15f);
+    p->y = groundy(x, z, street_y(x, z) + 1);
+}
+static void ped_spawn(Ped *p, float near) {
+    static const uint8_t mix[12] = { N_CLERK, N_CLERK, N_WALKER, N_WALKER, N_WOMAN, N_WOMAN, N_WOMAN, N_JOGGER, N_SKATER, N_SKATER, N_GRANNY, N_GRANNY };
+    static const uint32_t cloth[8] = { 0xffe85038, 0xff38a0a8, 0xfff0c840, 0xff7868c8, 0xffe890b0, 0xff58b060, 0xfff0e8d8, 0xff4878c0 }, dull[4] = { 0xffa8a098, 0xff8890a0, 0xffb8a888, 0xff706c80 };
+    const Car *c = &cars[0];
+    for (int k = 0; k < 6; k++) {
+        int i = (int)floorf(c->x / CELL) + (int)(rnd() % 3) - 1, j = (int)floorf(c->z / CELL) + (int)(rnd() % 3) - 1;
+        if (!lively(i, j)) continue;
+        memset(p, 0, sizeof *p);
+        p->kind = mix[rnd() % 12]; p->ci = i; p->cj = j; p->side = rnd() & 3; p->dir = rnd() & 1 ? 1 : -1; p->state = PD_WALK;
+        p->d = p->d0 = p->kind == N_SKATER ? 9.6f : 16.6f + frnd() * 0.8f;
+        p->s = p->d + frnd() * (CELL - 2 * p->d);
+        p->speed = p->kind == N_SKATER ? 7 + frnd() * 2 : p->kind == N_JOGGER ? 3.4f : p->kind == N_GRANNY ? 0.8f : 1.3f + frnd() * 0.5f;
+        p->color = p->kind == N_CLERK ? dull[rnd() & 3] : cloth[rnd() & 7]; p->color2 = cloth[rnd() & 7]; p->phase = frnd() * 6; p->hop = 2 + frnd() * 6;
+        ped_place(p); p->yaw = 0; for (int n = 0; n < 30; n++) ped_place(p);
+        float d = hypotf(p->x - c->x, p->z - c->z), f = (p->x - g.cam[0]) * sinf(g.camyaw) + (p->z - g.cam[2]) * cosf(g.camyaw);
+        if (d < 165 && d > (f < 0 ? near * 0.5f : near)) return;
+        p->state = PD_OFF;
+    }
+}
+static void ped_hit(Ped *p, Car *c) {
+    p->state = PD_HIT; p->t = 0; p->vx = c->vx * 0.95f + (frnd() - 0.5f) * 4; p->vz = c->vz * 0.95f + (frnd() - 0.5f) * 4;
+    p->vy = 5 + hypotf(c->vx, c->vz) * 0.09f; p->sa = (frnd() - 0.5f) * 16; p->sb = 6 + frnd() * 6;
+    for (int i = 0; i < 9; i++) part(P_SPARK, p->x, p->y + 1, p->z, c->vx * 0.8f + (frnd() - 0.5f) * 9, 3 + frnd() * 6, c->vz * 0.8f + (frnd() - 0.5f) * 9, 0.6f + frnd() * 0.5f, 0.16f, 0xfffff080);
+    if (g.state != S_PLAY || g.autopilot) return;
+    g.events |= E_PED; g.shake = fmaxf(g.shake, 0.2f); g.nped++;
+    int free = g.mode == G_FREE, fresh = free && g.heat < 2;
+    if (free) { g.heat = fminf(5.99f, g.heat < 2 ? 2 : g.heat + 0.5f); g.calm = 0; }       /* two stars at once */
+    if (g.nped & 1) { g.toast = 1.8f; g.events |= E_TOASTY; if (fresh) say(L(WANTED), L(PEDSUB)); }
+    else { static int last; last = (last + 1 + rnd() % 4) % 5; if (g.nped == 2) last = 0; say(LN(PED0, last), fresh ? L(PEDSUB) : ""); g.msgt = g.subt = 2.8f; }
+}
+static void people(void) {
+    Car *c = &cars[0]; float cs = sinf(c->yaw), ck = cosf(c->yaw), v2 = c->vx * c->vx + c->vz * c->vz, v = sqrtf(v2); int crossing = 0;
+    static float said; said -= DT; g.toast = fmaxf(0, g.toast - DT);
+    for (int i = 0; i < NPED; i++) crossing += peds[i].state == PD_CROSS;
+    for (Ped *p = peds; p < peds + NPED; p++) {
+        if (p->state == PD_OFF) { if ((rnd() & 15) == 0) ped_spawn(p, 80); continue; }
+        float dx = p->x - c->x, dz = p->z - c->z, dist2 = dx * dx + dz * dz;
+        if (dist2 > 190 * 190) { p->state = PD_OFF; continue; }
+        p->t += DT;
+        if (p->state == PD_HIT) {
+            p->vy -= 17 * DT; p->x += p->vx * DT; p->y += p->vy * DT; p->z += p->vz * DT; p->a += p->sa * DT; p->b += p->sb * DT;
+            float h = groundy(p->x, p->z, p->y + 1);
+            if (p->y < h) { p->y = h; p->vy = p->vy < -4 ? p->vy * -0.4f : 0; p->vx *= 0.75f; p->vz *= 0.75f; p->sa *= 0.8f; p->sb *= 0.8f; }
+            if (p->t > 1.7f) {                      /* puff: off to the next life */
+                for (int i = 0; i < 6; i++) part(P_SMOKE, p->x, p->y + 0.6f, p->z, (frnd() - 0.5f) * 4, 1 + frnd() * 2, (frnd() - 0.5f) * 4, 0.7f, 0.5f, 0xffffffff);
+                p->state = PD_GHOST; p->t = p->a = p->b = 0;
+            }
+            continue;
+        }
+        if (p->state == PD_GHOST) { p->y += 2.4f * DT; p->yaw += 1.5f * DT; if (p->t > 4) p->state = PD_OFF; continue; }
+        if (p->state == PD_FLY) {
+            p->vy = fmaxf(4.2f, p->vy - 7 * DT); p->y += p->vy * DT; p->x += (1.5f + sinf(p->t * 1.3f)) * DT; p->z += 1.2f * DT;
+            p->a = 0.12f * sinf(p->t * 2.1f); p->b = 0.16f * sinf(p->t * 1.7f);
+            if (p->t > 14) p->state = PD_OFF;
+            continue;
+        }
+        /* does the car come this way? closest approach within the next second or so */
+        float when = v > 2.5f ? (dx * c->vx + dz * c->vz) / v2 : -1, off = v > 2.5f ? fabsf(dx * c->vz - dz * c->vx) / v : 99;
+        int danger = c->wreck <= 0 && fabsf(p->y - c->y) < 5 && ((when > 0 && when < 1.3f && off < 5) || (v > 1.5f && dist2 < 49));
+        if (p->kind == N_GRANNY) {
+            if (danger) {                           /* nobody runs over a granny */
+                p->state = PD_FLY; p->t = 0; p->vy = 9.5f;
+                if (g.state == S_PLAY && !g.autopilot && dist2 < 80 * 80) { g.events |= E_POP; if (said <= 0 && g.msgt <= 0) { say(L(GRANNY), L(GRANNYSUB)); said = 9; } }
+                continue;
+            }
+        } else {
+            if (danger) p->fear = 1.6f;
+            float f = dx * cs + dz * ck, r = dx * ck - dz * cs;
+            if (c->wreck <= 0 && v > 3 && fabsf(f) < 2.7f && fabsf(r) < 1.35f && fabsf(p->y - c->y) < 1.7f && f * c->vf > -2) { ped_hit(p, c); continue; }
+        }
+        p->fear = fmaxf(0, p->fear - DT);
+        float go = p->speed * (p->fear > 0 && p->kind != N_SKATER ? 2.6f : 1);
+        p->phase += go * DT * (p->kind == N_SKATER ? 0.5f : p->kind == N_JOGGER || p->fear > 0 ? 2.4f : 3.6f);
+        if (p->state == PD_CROSS) {
+            p->d -= go * 1.3f * DT;
+            if (p->d < -p->d0) {                    /* over there it is the opposite side of the next block */
+                static const int8_t X[4] = { 0, 1, 0, -1 }, Z[4] = { -1, 0, 1, 0 };
+                p->ci += X[p->side]; p->cj += Z[p->side]; p->side ^= 2; p->s = CELL - p->s; p->dir = -p->dir; p->d = p->d0; p->state = PD_WALK;
+            }
+        } else {
+            p->s += p->dir * go * DT;
+            if (p->s > CELL - p->d) { p->side = (p->side + 1) & 3; p->s = p->d; } else if (p->s < p->d) { p->side = (p->side + 3) & 3; p->s = CELL - p->d; }
+            if (p->kind != N_SKATER && p->kind != N_JOGGER && crossing < 5 && p->s > 32 && p->s < 128 && (rnd() & 1023) == 0 &&
+                lively(p->ci + (p->side == 1) - (p->side == 3), p->cj + (p->side == 2) - (p->side == 0))) { p->state = PD_CROSS; crossing++; }
+        }
+        ped_place(p);
+        if (p->kind == N_SKATER) {                  /* swings around parked cars and jumps now and then, with a full turn */
+            p->hop -= DT; p->d = p->d0 + 0.8f * sinf(p->t * 1.4f);
+            if (p->hop < 0) { float q = -p->hop / 0.8f; p->y += 5.2f * q * (1 - q); p->a = 0; p->b = q; if (q >= 1) { p->hop = 3 + frnd() * 6; p->b = 0; } }
+        }
     }
 }
 
@@ -843,6 +961,7 @@ static void step(const Input *in) {
     }
     parts_step();
     props_step();
+    people();
     if (rnd() % 8 == 0) {                       /* smoke over the industry */
         const float *q = chimneys[rnd() & 7];
         if (q[1] > 0 && hypotf(q[0] - p->x, q[2] - p->z) < 330) part(P_SMOKE, q[0], q[1], q[2], 2.5f, 3, 1, 3.2f, 1.6f, 0xffd8d0dc);
@@ -909,7 +1028,7 @@ static void title(void) {
 void game_init(void) {
     city_init();
     memcpy(propsave, props, sizeof props); nmoving = 0;
-    memset(cars, 0, sizeof cars); memset(parts, 0, sizeof parts); memset(&g, 0, sizeof g);
+    memset(peds, 0, sizeof peds); memset(cars, 0, sizeof cars); memset(parts, 0, sizeof parts); memset(&g, 0, sizeof g);
     Car *p = &cars[0];
     p->kind = K_PLAYER; p->model = M_COUPE; p->color = paints[0]; p->boost = 40;
     p->x = 5 * CELL + 5; p->z = 3 * CELL + 40;
@@ -917,6 +1036,7 @@ void game_init(void) {
     title();
     g.camyaw = p->yaw;
     for (int i = FIRSTT; i < NCAR; i++) spawn_traffic(&cars[i], 40, 400);
+    for (int i = 0; i < NPED; i++) ped_spawn(&peds[i], 25);
 }
 
 /* --------------------------------------------------------- saved game */

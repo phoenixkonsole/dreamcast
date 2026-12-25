@@ -57,6 +57,14 @@ enum { EN, DE, FR, NLANG };
     X(P4, "Blue Monday", "Montagsblau", "Bleu lundi") X(P5, "Office Plant", "Büropflanze", "Plante verte") X(P6, "Sticky Note", "Haftnotiz", "Pense-bête") \
     X(P7, "Aubergine", "Aubergine", "Aubergine") X(P8, "Printer Paper", "Druckerpapier", "Papier blanc") X(P9, "Black Coffee", "Schwarzer Kaffee", "Café noir") \
     X(S0, "None", "Keine", "Aucune") X(S1, "White", "Weiß", "Blanches") X(S2, "Black", "Schwarz", "Noires") X(S3, "Red", "Rot", "Rouges") X(S4, "Teal", "Türkis", "Turquoise") \
+    X(PED0, "Don't worry, you will be reincarnated.", "Keine Sorge, du wirst wiedergeboren.", "Pas de panique, tu seras réincarné.") \
+    X(PED1, "Next life: pigeon.", "Nächstes Leben: Taube.", "Prochaine vie : pigeon.") \
+    X(PED2, "Please take a cloud.", "Bitte eine Wolke ziehen.", "Prenez un nuage.") \
+    X(PED3, "Reincarnation office: 9 to 12.", "Wiedergeburtsamt: 9 bis 12 Uhr.", "Bureau de réincarnation : 9 h à 12 h.") \
+    X(PED4, "Back by Monday.", "Montag wieder da.", "De retour lundi.") \
+    X(PEDSUB, "Two stars, effective immediately", "Zwei Sterne, sofort vollstreckbar", "Deux étoiles, effet immédiat") \
+    X(GRANNY, "GRANNY AIRLINES", "OMA AIRLINES", "MAMIE AIRLINES") X(GRANNYSUB, "Departure without delay", "Abflug ohne Verspätung", "Départ sans retard") \
+    X(TOASTY, "TOASTY!", "TOASTY!", "TOASTY!") \
     X(WET, "SPLASH", "PLATSCH", "PLOUF") X(WETSUB, "No swimming on weekdays", "Baden werktags verboten", "Baignade interdite en semaine") \
     X(PLANE, "BOARDING FAILED", "BOARDING MISSLUNGEN", "EMBARQUEMENT RATÉ") X(PLANESUB, "Hand luggage only", "Nur Handgepäck erlaubt", "Bagage à main uniquement") \
     X(AREA1, "BEIGE BEACH", "BEIGER STRAND", "PLAGE BEIGE") X(AREA1S, "Sandcastles need a permit", "Sandburgen nur mit Genehmigung", "Châteaux de sable sur autorisation") \

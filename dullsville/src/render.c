@@ -20,7 +20,7 @@ typedef struct { Quad *q; int start[NTEX + 2]; float cx, cz, r; } Chunk;      /*
 #define MAXEXTRA 72
 static Chunk chunks[GRID + 1][GRID + 1], extra[MAXEXTRA]; static int nextra;
 static pvr_ptr_t vram[NTEX];
-static pvr_poly_hdr_t h_tex[NTEX], h_ink, h_flat, h_car, h_sky, h_tree[3], h_cloud, h_fx, h_font, h_trans;
+static pvr_poly_hdr_t h_tex[NTEX], h_ink, h_flat, h_car, h_sky, h_tree[3], h_cloud, h_fx, h_font, h_trans, h_toast;
 static matrix_t view __attribute__((aligned(32)));
 static float F, camr[3], camu[3], camf[3];
 
@@ -468,6 +468,70 @@ static void details(int k, const float (*s)[6], int n, const float *seam, int ns
         }
 }
 static void mirrors(int k, float x, float y, float z) { for (int s = -1; s <= 1; s += 2) bx(&model[k], s > 0 ? x : -x - 0.2f, y, z - 0.05f, s > 0 ? x + 0.2f : -x, y + 0.13f, z + 0.07f, C_PAINT); }
+/* people from boxes: six poses for walking, two with raised arms */
+static void limb(Mesh *m, float x0, float y0, float z0, float x1, float y1, float z1, float w, float d, int mat) {     /* from the lower to the upper end */
+    float dy = y1 - y0, dz = z1 - z0, l = 1 / sqrtf(dy * dy + dz * dz + 1e-6f); int a = m->nv;
+    for (int k = 0; k < 8; k++) { float s = k & 4 ? d : -d; mv(m, (k & 2 ? x1 : x0) + (k & 1 ? w : -w), (k & 2 ? y1 : y0) - dz * l * s, (k & 2 ? z1 : z0) + dy * l * s); }
+    static const uint8_t f[6][4] = { { 5, 7, 6, 4 }, { 0, 2, 3, 1 }, { 1, 3, 7, 5 }, { 4, 6, 2, 0 }, { 2, 6, 7, 3 }, { 4, 0, 1, 5 } };
+    for (int k = 0; k < 6; k++) mq(m, a + f[k][0], a + f[k][1], a + f[k][2], a + f[k][3], mat);
+}
+#define NPOSE 8
+static Mesh folk[NPK][NPOSE], ghost;
+static void person(Mesh *m, int kind, int pose) {      /* paint: top, glass: skin, dark: hair and shoes, rim: extra, trim: trousers, stripe: second colour */
+    int up = pose >= 6, sk = kind == N_SKATER, gr = kind == N_GRANNY, wo = kind == N_WOMAN;
+    float a = up ? (pose - 6) * PI + PI / 2 : pose * PI / 3, lean = sk ? 0.24f : kind == N_JOGGER || up ? 0.1f : gr ? 0.12f : 0, amp = kind == N_JOGGER || up ? 0.42f : gr ? 0.14f : 0.28f;
+    if (gr && up) { amp = 0.12f; lean = 0; }
+    for (int s = -1; s <= 1; s += 2) {
+        float q = sinf(a) * s, x = 0.11f * s, fx = x, fz = q * amp, fy = 0.1f + 0.12f * fmaxf(0, cosf(a) * s) * (amp > 0.2f);
+        if (sk) { fx = s * (0.13f + 0.22f * fmaxf(0, q)); fz = -0.34f * fmaxf(0, q); fy = 0.2f + 0.08f * fmaxf(0, q); }
+        if (gr) limb(m, fx, fy, fz, x, 0.4f, 0, 0.05f, 0.05f, C_GLASS);
+        else if (sk) { limb(m, fx, fy, fz, x * 1.1f, 0.6f, 0.08f, 0.06f, 0.06f, C_GLASS); limb(m, x * 1.1f, 0.55f, 0.08f, x, 0.95f, -0.02f, 0.13f, 0.13f, C_TRIM); }
+        else limb(m, fx, fy, fz, x, 0.88f, 0, wo ? 0.055f : 0.085f, wo ? 0.055f : 0.09f, wo ? C_GLASS : C_TRIM);
+        bx(m, fx - 0.075f, fy - 0.1f, fz - 0.1f, fx + 0.075f, fy + 0.03f, fz + 0.19f, sk ? C_RIM : C_DARK);
+        if (sk) bx(m, fx - 0.03f, fy - 0.2f, fz - 0.13f, fx + 0.03f, fy - 0.1f, fz + 0.22f, C_STRIPE);           /* a row of wheels */
+        float hx = 0.33f * s, hy = 0.92f, hz2 = lean - q * amp * 0.9f;
+        if (kind == N_JOGGER) { hy = 1.1f; hz2 = lean + 0.18f - q * 0.25f; }
+        if (sk) { hx = 0.5f * s; hy = 1.12f; hz2 = lean - q * 0.3f; }
+        if (up && !(gr && s < 0)) { hx = 0.36f * s; hy = gr ? 1.86f : 1.88f + 0.06f * q; hz2 = lean; if (gr) hx = 0.02f; }
+        if (hy > 1.36f) limb(m, 0.25f * s, 1.32f, lean, hx, hy, hz2, 0.055f, 0.055f, C_PAINT); else limb(m, hx, hy, hz2, 0.25f * s, 1.36f, lean, 0.055f, 0.06f, C_PAINT);
+        bx(m, hx - 0.06f, hy - 0.07f, hz2 - 0.06f, hx + 0.06f, hy + 0.06f, hz2 + 0.06f, C_GLASS);
+        if (s > 0 && !up && kind == N_CLERK) bx(m, hx - 0.05f, hy - 0.38f, hz2 - 0.22f, hx + 0.05f, hy - 0.06f, hz2 + 0.22f, C_DARK);                /* briefcase */
+        if (s > 0 && !up && wo) bx(m, hx - 0.06f, hy - 0.32f, hz2 - 0.14f, hx + 0.06f, hy - 0.08f, hz2 + 0.14f, C_STRIPE);                             /* shopping */
+        if (s > 0 && !up && gr) limb(m, hx, 0.12f, hz2 + 0.12f, hx, hy, hz2, 0.045f, 0.045f, C_STRIPE);                                               /* umbrella, still closed */
+    }
+    static const float skirt[][2] = { { 0.32f, 0.3f }, { 0.95f, 0.19f } }, mini[][2] = { { 0.58f, 0.25f }, { 0.95f, 0.17f } }; static const uint8_t cloth[] = { C_TRIM, C_TRIM };
+    if (gr) tube(m, skirt, cloth, 2, -1); else if (wo) tube(m, mini, cloth, 2, -1);
+    limb(m, 0, 0.86f, 0, 0, 1.42f, lean, wo ? 0.17f : 0.21f, 0.125f, C_PAINT);
+    float z = lean + 0.02f, big = gr ? 0.15f : 0.16f;
+    bx(m, -big, 1.45f, z - big, big, 1.79f, z + big, C_GLASS);
+    int hair = gr ? C_RIM : C_DARK;
+    bx(m, -big - 0.02f, 1.7f, z - big - 0.03f, big + 0.02f, 1.85f, z + big * 0.7f, hair); bx(m, -big - 0.02f, wo ? 1.4f : 1.58f, z - big - 0.03f, big + 0.02f, 1.72f, z - big * 0.4f, hair);
+    panel(m, -0.1f, 1.61f, -0.04f, 1.67f, z + big + 0.012f, C_DARK); panel(m, 0.04f, 1.61f, 0.1f, 1.67f, z + big + 0.012f, C_DARK);               /* eyes */
+    if (up && !gr) panel(m, -0.05f, 1.49f, 0.05f, 1.57f, z + big + 0.012f, C_DARK);
+    if (gr) { bx(m, -0.08f, 1.82f, z - 0.16f, 0.08f, 1.96f, z, C_RIM); panel(m, -0.13f, 1.58f, 0.13f, 1.6f, z + big + 0.02f, C_DARK); }            /* bun and glasses */
+    if (kind == N_CLERK) panel(m, -0.035f, 1.0f, 0.035f, 1.38f, lean + 0.15f, C_STRIPE);
+    if (kind == N_WALKER) { bx(m, -0.19f, 1.76f, z - 0.18f, 0.19f, 1.9f, z + 0.18f, C_STRIPE); bx(m, -0.15f, 1.76f, z + 0.16f, 0.15f, 1.8f, z + 0.34f, C_STRIPE); }
+    if (kind == N_JOGGER) bx(m, -0.18f, 1.7f, z - 0.19f, 0.18f, 1.76f, z + 0.18f, C_STRIPE);
+    if (sk) {                                          /* big headphones, goggles, rucksack */
+        for (int s = -1; s <= 1; s += 2) bx(m, s * 0.21f - 0.05f, 1.52f, z - 0.09f, s * 0.21f + 0.05f, 1.72f, z + 0.09f, C_RIM);
+        bx(m, -0.24f, 1.84f, z - 0.05f, 0.24f, 1.92f, z + 0.05f, C_RIM); bx(m, -0.17f, 1.6f, z + 0.1f, 0.17f, 1.7f, z + 0.2f, C_STRIPE); bx(m, -0.16f, 0.98f, lean - 0.38f, 0.16f, 1.36f, lean - 0.12f, C_STRIPE);
+    }
+    if (gr && up) {
+        static const float roof[][2] = { { 2.42f, 1.0f }, { 2.7f, 0.62f }, { 2.84f, 0.06f } }; static const uint8_t rm[] = { C_STRIPE, C_STRIPE, C_DARK };
+        limb(m, 0.02f, 1.7f, 0, 0.0f, 2.95f, 0, 0.025f, 0.025f, C_DARK); tube(m, roof, rm, 3, C_PAINT);
+        int v = m->nv; for (int k = 0; k < 8; k++) mv(m, 0.99f * cosf(k * PI / 4), 2.42f, 0.99f * sinf(k * PI / 4)); for (int k = 0; k < 3; k++) mq(m, v + 2 * k + 1, v + 2 * k + 2, v + ((2 * k + 3) & 7), v, C_TAIL);      /* the underside, never in the shade */
+    }
+    if (gr) for (int i = 0; i < m->nv; i++) m->v[i].p[1] *= 0.9f;
+    normals(m);
+}
+static void make_people(void) {
+    for (int k = 0; k < NPK; k++) for (int p = 0; p < NPOSE; p++) person(&folk[k][p], k, p);
+    static const float body[][2] = { { 0.1f, 0.36f }, { 0.35f, 0.27f }, { 1.15f, 0.26f }, { 1.45f, 0.1f } }; static const uint8_t bm[] = { C_RIM, C_RIM, C_RIM, C_RIM };
+    tube(&ghost, body, bm, 4, -1);
+    for (int s = -1; s <= 1; s += 2) { limb(&ghost, s * 0.25f, 0.8f, -0.1f, s * 0.62f, 1.3f, -0.25f, 0.16f, 0.03f, C_RIM); bx(&ghost, s * 0.09f - 0.03f, 1.0f, 0.22f, s * 0.09f + 0.03f, 1.12f, 0.29f, C_DARK); }
+    for (int s = -1; s <= 1; s += 2) { bx(&ghost, s * 0.2f - 0.03f, 1.66f, -0.23f, s * 0.2f + 0.03f, 1.7f, 0.23f, C_LIGHT); bx(&ghost, -0.23f, 1.66f, s * 0.2f - 0.03f, 0.23f, 1.7f, s * 0.2f + 0.03f, C_LIGHT); }
+    normals(&ghost);
+}
 static void make_things(void) {
     static const float cone[][2] = { { 0.05f, 0.2f }, { 0.25f, 0.15f }, { 0.42f, 0.11f }, { 0.72f, 0.04f } }, bin[][2] = { { 0, 0.26f }, { 0.8f, 0.32f }, { 0.82f, 0.36f }, { 0.98f, 0.26f } },
         hyd[][2] = { { 0, 0.22f }, { 0.1f, 0.15f }, { 0.55f, 0.15f }, { 0.6f, 0.2f }, { 0.8f, 0.08f } }, para[][2] = { { 2.05f, 1.6f }, { 2.45f, 0.9f }, { 2.65f, 0.08f } };
@@ -552,7 +616,7 @@ static void make_models(void) {
         RV(0.22f, a + 0.15f); RV(0.26f, a + 0.15f); RV(0.26f, a + 1.11f); RV(0.22f, a + 1.11f); mq(&rim, v + 4, v + 5, v + 6, v + 7, C_RIM);
     }
     { int v = rim.nv; for (int k = 0; k < 4; k++) RV(0.075f, k * PI / 2); mq(&rim, v, v + 1, v + 2, v + 3, C_RIM); }
-    normals(&rim); make_things();
+    normals(&rim); make_things(); make_people();
     /* a paper cup with a sleeve: eight sides, wider at the top */
     static const float ring[5][2] = { { 0, .5f }, { .5f, .58f }, { 1.1f, .68f }, { 1.5f, .74f }, { 1.62f, .8f } };
     for (int l = 0; l < 5; l++) for (int k = 0; k < 8; k++) mv(&cube, ring[l][1] * cosf(k * PI / 4), ring[l][0], ring[l][1] * sinf(k * PI / 4));
@@ -678,7 +742,24 @@ static void draw_things(int ink) {
         draw_mesh(&thing[o->kind], &f, p, 0, ink);
     }
 }
+static void draw_people(int ink) {
+    static const uint32_t skin[4] = { 0xfff0c8a0, 0xffd8a078, 0xffa87050, 0xff7c5040 }, hair[4] = { 0xff402c30, 0xff785038, 0xffd8a848, 0xff282838 };
+    for (int i = 0; i < NPED; i++) {
+        const Ped *p = &peds[i];
+        if (!p->state || !visible(p->x, p->z, 2, p->state == PD_FLY ? 200 : ink ? 45 : 120)) continue;
+        Car c = { .x = p->x, .y = p->y, .z = p->z, .yaw = p->yaw }; Frame f; const Mesh *m = &folk[p->kind][(int)(p->phase * 1.2f) % 6];
+        if (p->state == PD_FLY || p->state == PD_HIT) { c.pitch = p->a; c.roll = p->b; m = &folk[p->kind][p->state == PD_HIT ? 6 : 6 + ((int)(p->t * 3) & 1)]; }
+        else if (p->state == PD_GHOST) m = &ghost;
+        else if (p->kind == N_SKATER && p->b > 0) { c.yaw += p->b * 2 * PI; m = &folk[p->kind][6]; }
+        else if (p->fear > 0) m = &folk[p->kind][6 + ((int)p->phase & 1)];
+        car_frame(&c, &f);
+        if (p->state == PD_HIT) { for (int e = 0; e < 3; e++) f.o[e] -= f.m[1][e] * 0.9f; f.o[1] += 0.9f * fabsf(f.m[1][1]) + 0.25f; }
+        uint32_t pal[NMAT] = { p->color, skin[i & 3], hair[(i >> 2) & 3], 0xffffe860, p->color2, 0xffe8e8f4, p->kind == N_WOMAN || p->kind == N_GRANNY ? mul(p->color, 0xffa8a0c8) : i & 1 ? 0xff485888 : 0xff685c58, p->color2 };
+        draw_mesh(m, &f, pal, 0, ink);
+    }
+}
 static void draw_cars(int ink) {
+    draw_people(ink);
     if (!ink) find_things();
     draw_things(ink);
     for (int i = 0; i < NCAR; i++) {
@@ -974,6 +1055,17 @@ static void shadows(void) {
         }
         quad(t);
     }
+    for (int i = 0; i < NPED; i++) {
+        const Ped *p = &peds[i];
+        if (!p->state || p->state == PD_GHOST || !visible(p->x, p->z, 2, 60)) continue;
+        float h = groundy(p->x, p->z, p->y) + 0.05f; TV t[4];
+        if (p->y - h > 8) continue;
+        for (int e = 0; e < 4; e++) {
+            project(p->x + (e >= 2 ? 0.45f : -0.45f), h, p->z + (e == 1 || e == 2 ? 0.45f : -0.45f), &t[e]); t[e].x *= 0.997f; t[e].y *= 0.997f; t[e].w *= 0.997f;
+            t[e].u = e >= 2 ? 0.97f : 0.53f; t[e].v = e == 1 || e == 2 ? 0.52f : 0.98f; t[e].c = 0xffffffff;
+        }
+        quad(t);
+    }
 }
 static void particles(void) {
     head(&h_fx);
@@ -1146,6 +1238,16 @@ static void hud(void) {
     }
 }
 
+static void toasty(void) {                      /* leans in from the right, stays a moment, leans out */
+    if (g.toast <= 0 || g.state != S_PLAY) return;
+    float in = clampf(fminf((1.8f - g.toast) / 0.18f, g.toast / 0.22f), 0, 1); in = in * (2 - in);
+    float x = 640 - 270 * in, y = 480 - 250; hz += 1;
+    head(&h_toast);
+    vert(PVR_CMD_VERTEX, x, 480, hz, 0, 1, 0xffffffff); vert(PVR_CMD_VERTEX, x, y, hz, 0, 0, 0xffffffff); vert(PVR_CMD_VERTEX, x + 270, 480, hz, 1, 1, 0xffffffff); vert(PVR_CMD_VERTEX_EOL, x + 270, y, hz, 1, 0, 0xffffffff);
+    head(&h_font);
+    text(x + 20, 206, L(TOASTY), 1.7f, 0xffffd020, 0);
+}
+
 /* ------------------------------------------------------------------ frame */
 static void camera_matrix(void) {
     float f[3] = { g.look[0] - g.cam[0], g.look[1] - g.cam[1], g.look[2] - g.cam[2] }, l = 1 / sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
@@ -1194,7 +1296,7 @@ void render_frame(void) {
     pvr_list_finish();
 
     pvr_list_begin(PVR_LIST_TR_POLY);
-    tyre_marks(); shadows(); trails(); columns(); particles(); hud();
+    tyre_marks(); shadows(); trails(); columns(); particles(); hud(); toasty();
     pvr_list_finish();
     pvr_scene_finish();
 }
@@ -1230,6 +1332,7 @@ int render_init(const void *textures) {
     header(&h_cloud, PVR_LIST_PT_POLY, T_FX, PVR_CULLING_NONE, 0, PVR_FILTER_BILINEAR);
     header(&h_fx, PVR_LIST_TR_POLY, T_FX, PVR_CULLING_NONE, 0, PVR_FILTER_BILINEAR);
     header(&h_font, PVR_LIST_TR_POLY, T_FONT, PVR_CULLING_NONE, 0, PVR_FILTER_BILINEAR);
+    header(&h_toast, PVR_LIST_TR_POLY, T_TOASTY, PVR_CULLING_NONE, 0, PVR_FILTER_BILINEAR);
     header(&h_trans, PVR_LIST_TR_POLY, -1, PVR_CULLING_NONE, 0, 0);
     pvr_set_bg_color(0.78f, 0.94f, 0.97f);
     pvr_fog_table_color(1, 0.78f, 0.94f, 0.97f);
