@@ -26,9 +26,9 @@ Stand 25.12.2026, Demos mit 3D-Ausgabe über die PowerVR2, gemessen mit Protokol
 
 | Spiel (Demo) | Schnittstelle | Ergebnis | Tempo |
 |---|---|---|---|
-| Tomb Raider II | Direct3D | Einrichtung, dann der erste Abschnitt mit Lara, wirkt dunkel | 14 bis 19 Bilder/s |
-| GLQuake (`-nojoy -nosound -minmemory`) | OpenGL | Demolauf im Spiel, Texturen teils verkleinert | 2 bis 4 Bilder/s |
-| GLQuake mit der MiniGL von 3dfx (dazu `+gl_max_size 64`) | Glide | Demolauf im Spiel | 0,4 bis 4 Bilder/s |
+| Tomb Raider II | Direct3D | Einrichtung, dann der erste Abschnitt mit Lara, wirkt dunkel | 11 bis 19 Bilder/s |
+| GLQuake (`-nojoy -nosound -minmemory`) | OpenGL | Demolauf im Spiel | 2 bis 5,5 Bilder/s |
+| GLQuake mit der MiniGL von 3dfx (dazu `+gl_max_size 64`) | Glide | Demolauf im Spiel | 0,2 bis 4 Bilder/s |
 | Need for Speed II SE (`--paged`) | Glide | Titelbild; das Laden der Strecke bricht ab, die Strecke wird in die RAM-Disk entpackt und dort fehlt Platz | – |
 | Hellbender (`--paged`) | – | Menü und Ladebild, dann ist der Speicher voll | – |
 | Turok (3dfx- und Direct3D-Ausgabe) | – | Titelbild und Menü; legt beim Start `TEXTURES.DAT` an, dafür reicht die RAM-Disk nicht | – |

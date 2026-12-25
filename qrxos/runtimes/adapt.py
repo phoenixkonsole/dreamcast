@@ -1018,7 +1018,7 @@ copy(api + '_gl.c', 'win32/qrx_hostapi_gl.c', gpu,
      ('    uint32_t n=a[1]>IMM_MAX?IMM_MAX:a[1];\n    for(uint32_t i=0;i<n;i++){\n', '    uint32_t n=a[1];\n    for(uint32_t i=0;i<n;i++){\n        if(n_now==IMM_MAX)n_now=part(a[0],n_now);\n'),
      ('    if(!begun||imm_n>=IMM_MAX)return 0;\n', '    if(!begun)return 0;\n    if(imm_n==IMM_MAX)imm_n=part(prim,imm_n);\n'),
      ('GLF(gl_noop){UNUSED_ARGS;return 0;}\n', 'GLF(gl_noop){UNUSED_ARGS;return 0;}\n/* DepthRange: only which end is the near one */\nGLF(gl_DepthRange){UNUSED_ARGS;ensure();st.depth_flip=api_double(a)>api_double(a+2);return 0;}\n'),
-     ('    API("glGenLists",1,gl_GenLists)', '    API("glDepthRange",4,gl_DepthRange),API("glGenLists",1,gl_GenLists)'),
+     ('API("glDepthRange",4,gl_noop)', 'API("glDepthRange",4,gl_DepthRange)'),
      ('    uint8_t *px=a[8]?to_rgba(c,a[8],w,h,a[6],a[7]):NULL;\n', """    uint8_t *px;
     if(a[8]&&a[6]==0x1908&&a[7]==0x1401&&(px=(uint8_t *)(uintptr_t)dc_piece(c,a[8],(uint32_t)(w*h*4)))){
         GLTex *t=&gltex[bound_tex];
@@ -1119,6 +1119,16 @@ static void get_mvp(void){
 copy(api + '_glide.c', 'win32/qrx_hostapi_glide.c', gpu,
      ('static void draw(const QRXHGVertex *v,unsigned n){', 'static void draw(const QRXHGVertex *v,unsigned n,int kind){'), ('    qrx_hg_triangles(&st,v,n);\n', '    qrx_hg_draw(&st,v,n,kind);\n'),
      ('    draw(v,3);\n', '    draw(v,3,HG_TRIANGLES);\n'),
+     # whether ooz grows or falls with the distance is up to the program, and may change with every picture (gl_ztrick)
+     ('    st.texture=tex_on?cur_tex:0;\n', '''    st.texture=tex_on?cur_tex:0;
+    if(w_buffer)st.depth_flip=false;
+    else if(st.depth_test)for(unsigned i=1;i<n&&i<4;i++){
+        float dq=1.f/v[i].w-1.f/v[0].w,dz=v[i].z/v[i].w-v[0].z/v[0].w;
+        if(fabsf(dq)*v[0].w>0.01f&&dz!=0){st.depth_flip=(dz>0)==(dq>0);break;}
+    }
+'''),
+     ('GF(grDepthBufferFunction){NOARGS;st.depth_func=(uint8_t)(a[0]&7u);return 0;}',
+      'GF(grDepthBufferFunction){NOARGS;uint8_t f=(uint8_t)(a[0]&7u);if(f==4||f==6)st.depth_flip=true;else if(f==1||f==3)st.depth_flip=false;st.depth_func=f;return 0;}'),
      ('static QRXHGVertex fan[3u*4096u];', 'static QRXHGVertex fan[512];'), ('#define SLOTS 8192u', '#define SLOTS 1024u'), ('(k>>19)&(SLOTS-1u)', '(k>>22)&(SLOTS-1u)'),
      ('#define GU_MAX 4096u', '#define GU_MAX 1024u'), ('#define SAVED_MAX 64u', '#define SAVED_MAX 8u'),
      ('return 64u*1024u*1024u;}', 'return 2u*1024u*1024u-8u;}'), ('v[0]=64u<<20;break;', 'v[0]=2u<<20;break;'),
