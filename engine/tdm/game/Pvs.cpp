@@ -786,6 +786,9 @@ int idPVS::AreaPVSFromPortalPVS( void ) const {
 idPVS::Init
 ================
 */
+#ifdef ID_DREAMCAST_PORT
+extern int dc_portalChanges;
+#endif
 void idPVS::Init( void ) {
 	int totalVisibleAreas;
 
@@ -844,6 +847,9 @@ void idPVS::Init( void ) {
 	else {
 		gameLocal.Printf( "%5d KB PVS data\n", (numAreas * areaVisBytes) >> 10 );
 	}
+#ifdef ID_DREAMCAST_PORT
+	dc_portalChanges++;
+#endif
 }
 
 /*
@@ -1003,6 +1009,18 @@ pvsHandle_t idPVS::SetupCurrentPVS( const int sourceArea, const pvsType_t type )
 idPVS::SetupCurrentPVS
 ================
 */
+#ifdef ID_DREAMCAST_PORT
+// The game asks for the same areas in every step. The result only changes with
+// the areas and with doors (dc_portalChanges).
+extern int dc_portalChanges;
+static struct dcPvs_t {
+	enum { AREAS = 16, BYTES = 64 };
+	int		areas[AREAS], num, type, changes;
+	byte	pvs[BYTES];
+} dcPvs[4];
+static int dcPvsNext;
+
+#endif
 pvsHandle_t idPVS::SetupCurrentPVS( const int *sourceAreas, const int numSourceAreas, const pvsType_t type ) const {
 	int i, j;
 	unsigned int h;
@@ -1019,6 +1037,18 @@ pvsHandle_t idPVS::SetupCurrentPVS( const int *sourceAreas, const int numSourceA
 		memset( currentPVS[handle.i].pvs, 0, areaVisBytes );
 		return handle;
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	const bool dcFits = numSourceAreas <= dcPvs_t::AREAS && areaVisBytes <= dcPvs_t::BYTES;
+	for ( i = 0; dcFits && i < 4; i++ ) {
+		const dcPvs_t &c = dcPvs[i];
+		if ( c.num == numSourceAreas && c.type == type && c.changes == dc_portalChanges &&
+				!memcmp( c.areas, sourceAreas, numSourceAreas * sizeof( int ) ) ) {
+			memcpy( currentPVS[handle.i].pvs, c.pvs, areaVisBytes );
+			return handle;
+		}
+	}
+#endif
 
 	if ( type != PVS_CONNECTED_AREAS ) {
 		// merge PVS of all areas the source is in
@@ -1056,6 +1086,17 @@ pvsHandle_t idPVS::SetupCurrentPVS( const int *sourceAreas, const int numSourceA
 			currentPVS[handle.i].pvs[i>>3] &= ~(1 << (i&7));
 		}
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	if ( dcFits ) {
+		dcPvs_t &c = dcPvs[dcPvsNext++ & 3];
+		c.num = numSourceAreas;
+		c.type = type;
+		c.changes = dc_portalChanges;
+		memcpy( c.areas, sourceAreas, numSourceAreas * sizeof( int ) );
+		memcpy( c.pvs, currentPVS[handle.i].pvs, areaVisBytes );
+	}
+#endif
 
 	return handle;
 }

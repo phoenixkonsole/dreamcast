@@ -7228,6 +7228,9 @@ void idPlayer::Think( void )
 
 	if ( !af.IsActive() ) {
 		AdjustBodyAngles();
+#ifdef ID_DREAMCAST_PORT
+		if ( pm_thirdPerson.GetBool() )		// nobody sees the own head
+#endif
 		CopyJointsFromBodyToHead();
 	}
 

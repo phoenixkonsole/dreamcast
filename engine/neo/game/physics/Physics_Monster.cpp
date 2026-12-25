@@ -32,6 +32,10 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "physics/Physics_Monster.h"
 
+#ifdef ID_DREAMCAST_PORT
+extern int dc_stepsLeft;
+#endif
+
 CLASS_DECLARATION( idPhysics_Actor, idPhysics_Monster )
 END_CLASS
 
@@ -263,6 +267,10 @@ idPhysics_Monster::idPhysics_Monster( void ) {
 	useVelocityMove = false;
 	noImpact = false;
 	blockingEntity = NULL;
+#ifdef ID_DREAMCAST_PORT
+	dcPending.Zero();
+	dcFullTime = -1000;
+#endif
 }
 
 /*
@@ -476,6 +484,22 @@ bool idPhysics_Monster::Evaluate( int timeStepMSec, int endTimeMSec ) {
 
 	ActivateContactEntities();
 
+#ifdef ID_DREAMCAST_PORT
+	// Someone who only sways on the spot keeps the way for the next step
+	// before a step without a picture (see dc_stepsLeft), and the smallest
+	// ways for up to 50 ms. Ground and contacts are the same until then.
+	delta += dcPending;
+	dcPending.Zero();
+	if ( !fly && !useVelocityMove && current.onGround && contacts.Num() && current.pushVelocity == vec3_origin &&
+			current.velocity.LengthSqr() < Square( 30.0f ) && ( dc_stepsLeft > 0 ? delta.LengthSqr() < Square( 0.25f ) :
+			delta.LengthSqr() < Square( 0.1f ) && endTimeMSec >= dcFullTime && endTimeMSec - dcFullTime < 50 ) ) {
+		dcPending = delta;
+		delta.Zero();
+		return false;
+	}
+	dcFullTime = endTimeMSec;
+#endif
+
 	// move the monster velocity into the frame of a pusher
 	current.velocity -= current.pushVelocity;
 
@@ -529,6 +553,9 @@ bool idPhysics_Monster::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	clipModel->Link( gameLocal.clip, self, 0, current.origin, clipModel->GetAxis() );
 
 	// get all the ground contacts
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft == 0 || !contacts.Num() )		// the last step before the picture does it
+#endif
 	EvaluateContacts();
 
 	// move the monster velocity back into the world frame
@@ -634,6 +661,9 @@ void idPhysics_Monster::SetOrigin( const idVec3 &newOrigin, int id ) {
 	idVec3 masterOrigin;
 	idMat3 masterAxis;
 
+#ifdef ID_DREAMCAST_PORT
+	dcPending.Zero();
+#endif
 	current.localOrigin = newOrigin;
 	if ( masterEntity ) {
 		self->GetMasterPosition( masterOrigin, masterAxis );

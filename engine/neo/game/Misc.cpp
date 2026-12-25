@@ -57,6 +57,10 @@ that can be bound to other entities.  Should not be subclassed.
 ===============================================================================
 */
 
+#ifdef ID_DREAMCAST_PORT
+extern int dc_stepsLeft;
+#endif
+
 CLASS_DECLARATION( idEntity, idSpawnableEntity )
 END_CLASS
 
@@ -1538,10 +1542,15 @@ void idStaticEntity::ShowEditingDialog( void ) {
 idStaticEntity::Think
 ================
 */
+#ifdef ID_DREAMCAST_PORT
+#define DC_LAST_STEP	( dc_stepsLeft == 0 )	// before the next picture
+#else
+#define DC_LAST_STEP	true
+#endif
 void idStaticEntity::Think( void ) {
 	idEntity::Think();
 	if ( thinkFlags & TH_THINK ) {
-		if ( runGui && renderEntity.gui[0] ) {
+		if ( runGui && DC_LAST_STEP && renderEntity.gui[0] ) {
 			idPlayer *player = gameLocal.GetLocalPlayer();
 			if ( player ) {
 				if ( !player->objectiveSystemOpen ) {

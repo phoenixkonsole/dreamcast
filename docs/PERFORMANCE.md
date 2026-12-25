@@ -843,6 +843,43 @@ Zur Kontrolle liefen zwei Wachen von The Dark Mod im alten und im neuen
 Stand 48 Sekunden lang nebeneinander. Ihre Wege wichen um höchstens 6
 Einheiten ab. Auch Alarmstufe und Angriffe traten in beiden Ständen auf.
 
+### Volle Räume
+
+Eine Messung je Funktion zeigte, wohin die Zeit in vollen Räumen geht. In The
+Dark Mod war das teuerste nicht eine der Figuren, sondern der Spieler selbst:
+Zweimal pro Schritt prüfte er seinen Stand gegen jeden Körper in der Nähe.
+Geändert wurde:
+
+- Der Spieler prüft nur noch feste Dinge, und das nicht erneut, solange er
+  sich nicht bewegt hat (`idPhysics_Player::CheckGround`). Die Suche nach
+  Wasser fragt nur noch nach Wasser.
+- Beine und Kopf des eigenen Körpers werden nicht mehr nachgeführt. Man sieht
+  sie nur in der Ansicht von außen, dort geschieht es weiter.
+- Figuren, die auf der Stelle stehen und nur schwanken, prüfen den Boden vor
+  dem Bild und sonst höchstens alle 50 ms. Der Weg dazwischen wird
+  nachgeholt.
+- Orte, Lichter, Grenzen und Monitore gehen erst im letzten Schritt vor dem
+  Bild an den Zeichner. Alle Figuren außer der Waffe haben auch nur noch dort
+  eine neue Pose.
+- Die Sichtbarkeit der Räume wird wiederverwendet, bis der Spieler den Raum
+  wechselt oder eine Tür auf- oder zugeht.
+- In The Dark Mod rechnet das Skript der bewegten Fackeln nur noch vor einem
+  Bild und nur in sichtbaren Räumen. Der Ort hängt allein von der Zeit ab.
+- Körper, die eben nichts berührt haben, suchen erst nach 60 ms wieder nach
+  Dingen zum Anstoßen. Bei einem Angriff gilt das nicht.
+
+| Stelle (Flycast) | Bild vorher | Bild jetzt | davon Logik |
+|---|---:|---:|---:|
+| TDM `training_mission`, sitzende Gäste | 57 ms | 40 ms | 29 → 13 ms |
+| Intro, Fenster zum Mars | 39–44 ms | 36–40 ms | 11–13 → 7–8 ms |
+
+Der Raum mit den zwei Zombies in `demo_mc_underground` lief schon mit der
+vollen Bildrate.
+
+Zur Kontrolle liefen alter und neuer Stand nebeneinander: Laufen, Springen,
+Ducken und Schieben an Wänden, zwei angreifende Zombies, das Intro und eine
+Wache von The Dark Mod. Bilder und Verhalten stimmten überein.
+
 ## Flackernde und schaltbare Lampen
 
 Das Licht der Karte steht als Farbe an den Eckpunkten. Lampen, die flackern,
