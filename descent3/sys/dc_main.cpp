@@ -61,7 +61,10 @@ void dc_Frame() {
 
 static void *Run(void *) {
   static char *argv[16];
-  return (void *)(intptr_t)d3_main(test_Start(argv, 15), argv);
+  const int argc = test_Start(argv, 15);
+  if (!argc)
+    dbgio_disable(); // the serial port is slow
+  return (void *)(intptr_t)d3_main(argc, argv);
 }
 
 int main() {

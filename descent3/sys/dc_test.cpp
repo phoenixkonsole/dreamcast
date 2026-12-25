@@ -24,6 +24,8 @@
 
 extern void input_Push(const SDL_Event &e);
 
+extern "C" char etext;
+
 namespace {
 char *Text, *Line;
 int64_t Due;
@@ -32,22 +34,32 @@ PortJoy Joy;
 struct { uint32_t key; int64_t at; } Held;
 
 // A thread that wakes up all the time and looks where the game is.
-constexpr int kSamples = 8192;
+constexpr int kSamples = 4096, kDepth = 6;
 kthread_t *Watched;
-uint32_t (*Samples)[2];
+uint32_t (*Samples)[kDepth];
 int NumSamples;
+volatile bool Watching;
+
 void *Watch(void *) {
-  while (NumSamples < kSamples) {
+  while (Watching && NumSamples < kSamples) {
     thd_sleep(5);
-    Samples[NumSamples][0] = Watched->context.pc;
-    Samples[NumSamples][1] = Watched->context.pr;
+    uint32_t *s = Samples[NumSamples];
+    s[0] = Watched->context.pc;
+    s[1] = Watched->context.pr;
+    // what looks like return addresses on the stack
+    const uint32_t *stack = (const uint32_t *)Watched->context.r[15];
+    int n = 2;
+    for (int i = 0; i < 200 && n < kDepth; i++)
+      if (stack[i] >= 0x8c010000 && stack[i] < (uint32_t)&etext && !(stack[i] & 1))
+        s[n++] = stack[i];
     NumSamples++;
   }
   return nullptr;
 }
 void PrintProfile() {
   for (int i = 0; i < NumSamples; i++)
-    printf("[PC] %lx %lx\n", (unsigned long)Samples[i][0], (unsigned long)Samples[i][1]);
+    printf("[PC] %x %x %x %x %x %x\n", Samples[i][0], Samples[i][1], Samples[i][2], Samples[i][3], Samples[i][4],
+           Samples[i][5]);
 }
 
 uint32_t KeyCode(const char *s) {
@@ -87,7 +99,8 @@ void Do(const char *c) {
     printf("[SHOT] %s\n", a);
   } else if (!strncmp(c, "profile", 7)) {
     Watched = thd_get_current();
-    Samples = (uint32_t(*)[2])malloc(kSamples * 8);
+    Samples = (uint32_t(*)[kDepth])calloc(kSamples, sizeof(*Samples));
+    Watching = true;
     if (kthread_t *t = Samples ? thd_create(true, Watch, nullptr) : nullptr)
       thd_set_prio(t, 1);
   } else if (!strncmp(c, "bitmaps", 7)) {
@@ -96,6 +109,7 @@ void Do(const char *c) {
         printf("[BM] %d %dx%d %s%s%s %s\n", i, b.width, b.height, b.data16 ? ((uint32_t)b.data16 >> 24 == 0xa4 ? "video" : "main") : "-",
                b.pack ? " pack" : "", b.flags & BF_MIPMAPPED ? " mip" : "", b.name);
   } else if (!strncmp(c, "quit", 4)) {
+    Watching = false;
     PrintProfile();
     printf("[QUIT]\n");
     Line = nullptr;

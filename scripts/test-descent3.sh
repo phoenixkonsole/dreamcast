@@ -34,7 +34,7 @@ export DISPLAY=$display SDL_VIDEODRIVER=x11
 "${FLYCAST:-flycast}" -config "config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes,audio:backend=null${RAM32:+,config:Dreamcast.RamMod32MB=yes}${CONFIG:+,$CONFIG}" "$out/GDI/disc.gdi" >"$out/log" 2>&1 & pid=$!
 [ -z "${STEPS:-}" ] || bash "$STEPS" >"$out/steps.log" 2>&1 &
 start=$SECONDS
-[ -z "${SCRIPT:-}" ] || (tail -n +1 -F --pid=$pid "$out/log" 2>/dev/null | while read -r tag name; do
+[ -z "${SCRIPT:-}" ] || (tail -n +1 -F --pid=$pid "$out/log" 2>/dev/null | while read -r tag name; do name=${name%$'\r'}
     case $tag in \[SHOT\]) import -window root "$out/$name.png" ;; \[QUIT\]) break ;; esac; done) &
 for s in ${SHOTS:-} $seconds; do
     while (( SECONDS - start < s )) && ! grep -aq '^\[QUIT\]' "$out/log" && kill -0 $pid 2>/dev/null; do sleep 0.2; done

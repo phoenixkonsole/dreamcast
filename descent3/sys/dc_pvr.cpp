@@ -359,6 +359,7 @@ int grb_Init(int, int) {
   if (pvr_init(&params) < 0)
     return 0;
   pvr_set_zclip(0.000001f);
+  PVR_SET(PVR_PT_ALPHA_REF, 0x60); // KOS leaves it at 255, which thins out filtered cutouts
   Up = true;
   LOG_INFO.printf("Video memory for textures: %d KB", (int)(pvr_mem_available() / 1024));
   return 1;

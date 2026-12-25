@@ -119,6 +119,7 @@
  * $NoKeywords: $
  */
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -2258,6 +2259,19 @@ void ComputeAABB(bool f_full) {
           used[count1] = false;
         }
 
+        // The faces of each vertex: looking through all faces for them takes seconds.
+        int *first = mem_rmalloc<int>(rp->num_verts + 2);
+        std::fill_n(first, rp->num_verts + 2, 0);
+        for (count1 = 0; count1 < rp->num_faces; count1++)
+          for (count2 = 0; count2 < rp->faces[count1].num_verts; count2++)
+            first[rp->faces[count1].face_verts[count2] + 2]++;
+        for (count1 = 2; count1 < rp->num_verts + 2; count1++)
+          first[count1] += first[count1 - 1];
+        int16_t *users = mem_rmalloc<int16_t>(first[rp->num_verts + 1] + 1);
+        for (count1 = 0; count1 < rp->num_faces; count1++)
+          for (count2 = 0; count2 < rp->faces[count1].num_verts; count2++)
+            users[first[rp->faces[count1].face_verts[count2] + 1]++] = count1;
+
       next_struct:
 
         for (count1 = 0; count1 < rp->num_faces; count1++) {
@@ -2278,22 +2292,16 @@ void ComputeAABB(bool f_full) {
 
         while (n_new > 0) {
           int seed = nfaces[--n_new];
-          int count3;
 
           for (count1 = 0; count1 < rp->faces[seed].num_verts; count1++) {
             int c_vert = rp->faces[seed].face_verts[count1];
 
-            for (count2 = 0; count2 < rp->num_faces; count2++) {
-              if (used[count2] == false) {
-                for (count3 = 0; count3 < rp->faces[count2].num_verts; count3++) {
-                  if (c_vert == rp->faces[count2].face_verts[count3]) {
-                    nfaces[n_new++] = count2;
-                    used[count2] = true;
-                    r_struct_list[i][count2] = num_struct - 1;
-                    //									r_struct_list[i][count2] = 0;
-                    break;
-                  }
-                }
+            for (count2 = first[c_vert]; count2 < first[c_vert + 1]; count2++) {
+              const int f = users[count2];
+              if (!used[f]) {
+                nfaces[n_new++] = f;
+                used[f] = true;
+                r_struct_list[i][f] = num_struct - 1;
               }
             }
           }
@@ -2305,6 +2313,8 @@ void ComputeAABB(bool f_full) {
 
         mem_free(nfaces);
         mem_free(used);
+        mem_free(first);
+        mem_free(users);
 
         ASSERT(num_struct < MAX_REGIONS_PER_ROOM); // get chris
         num_structs_per_room[i] = num_struct;
