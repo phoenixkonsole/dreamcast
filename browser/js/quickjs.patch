@@ -1,0 +1,240 @@
+diff --git a/quickjs.c b/quickjs.c
+index 0004383..e79fc28 100644
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -68,7 +68,7 @@
+ 
+ /* define to include Atomics.* operations which depend on the OS
+    threads */
+-#if !defined(EMSCRIPTEN)
++#if !defined(EMSCRIPTEN) && !defined(__sh__)
+ #define CONFIG_ATOMICS
+ #endif
+ 
+@@ -610,6 +610,8 @@ typedef enum JSFunctionKindEnum {
+     JS_FUNC_ASYNC_GENERATOR = (JS_FUNC_GENERATOR | JS_FUNC_ASYNC),
+ } JSFunctionKindEnum;
+ 
++#include "jit_sh4.h"
++
+ typedef struct JSFunctionBytecode {
+     JSGCObjectHeader header; /* must come first */
+     uint8_t js_mode;
+@@ -648,6 +650,10 @@ typedef struct JSFunctionBytecode {
+         uint8_t *pc2line_buf;
+         char *source;
+     } debug;
++#ifdef JS_JIT
++    struct js_jit *jit;
++    int jit_count;              /* calls and rounds of loops until it is watched */
++#endif
+ } JSFunctionBytecode;
+ 
+ typedef struct JSBoundFunction {
+@@ -1669,7 +1675,7 @@ static size_t js_def_malloc_usable_size(const void *ptr)
+     return malloc_size(ptr);
+ #elif defined(_WIN32)
+     return _msize((void *)ptr);
+-#elif defined(EMSCRIPTEN)
++#elif defined(EMSCRIPTEN) || defined(__DREAMCAST__)
+     return 0;
+ #elif defined(__linux__) || defined(__GLIBC__)
+     return malloc_usable_size((void *)ptr);
+@@ -6223,6 +6229,9 @@ static void gc_free_cycles(JSRuntime *rt)
+ 
+ static void JS_RunGCInternal(JSRuntime *rt, BOOL remove_weak_objects)
+ {
++#ifdef JS_JIT
++    js_jit_gc(rt);
++#endif
+     if (remove_weak_objects) {
+         /* free the weakly referenced object or symbol structures, delete
+            the associated Map/Set entries and queue the finalization
+@@ -16814,6 +16823,14 @@ typedef enum {
+ #define FUNC_RET_INITIAL_YIELD 3
+ 
+ /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
++#ifdef JS_JIT
++#include "jit_sh4.c"
++/* a jump back by D: is the function to be translated? */
++#define JIT_LOOP(d) if ((d) < 0 && disp == dispatch_table && js_jit_hot(b)) disp = step_table;
++#else
++#define JIT_LOOP(d)
++#endif
++
+ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+                                JSValueConst this_obj, JSValueConst new_target,
+                                int argc, JSValue *argv, int flags)
+@@ -16845,12 +16862,40 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+ #include "quickjs-opcode.h"
+         [ OP_COUNT ... 255 ] = &&case_default
+     };
++#ifdef JS_JIT
++    /* every instruction by way of jit_step */
++    static const void * const step_table[256] = { [ 0 ... 255 ] = &&jit_step };
++    const void * const *disp = dispatch_table;
++    js_jit_state jst;
++#define SWITCH(pc)      goto *disp[opcode = *pc++];
++#else
+ #define SWITCH(pc)      goto *dispatch_table[opcode = *pc++];
++#endif
+ #define CASE(op)        case_ ## op
+ #define DEFAULT         case_default
+ #define BREAK           SWITCH(pc)
+ #endif
+ 
++#ifdef JS_JIT
++    if (unlikely(flags & JS_CALL_FLAG_JIT)) {
++        /* translated code called by js_jit_invoke() has left for the interpreter */
++        js_jit_frame *f = (js_jit_frame *)argv;
++        sf = f->sf;
++        p = JS_VALUE_GET_OBJ(func_obj);
++        b = p->u.func.function_bytecode;
++        ctx = b->realm;
++        var_refs = p->u.func.var_refs;
++        local_buf = f->local_buf;
++        arg_buf = sf->arg_buf;
++        var_buf = sf->var_buf;
++        stack_buf = var_buf + b->var_count;
++        argv = f->argv;
++        opcode = f->what;
++        jst = *f->st;
++        disp = step_table;
++        goto jit_left;
++    }
++#endif
+     if (js_poll_interrupts(caller_ctx))
+         return JS_EXCEPTION;
+     if (unlikely(JS_VALUE_GET_TAG(func_obj) != JS_TAG_OBJECT)) {
+@@ -16891,6 +16936,10 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+                          (JSValueConst *)argv, flags);
+     }
+     b = p->u.func.function_bytecode;
++#ifdef JS_JIT
++    if (js_jit_ready(b))
++        return js_jit_invoke(caller_ctx, func_obj, this_obj, new_target, argc, argv, flags);
++#endif
+ 
+     if (unlikely(argc < b->arg_count || (flags & JS_CALL_FLAG_COPY_ARGV))) {
+         arg_allocated_size = b->arg_count;
+@@ -16933,6 +16982,10 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+     sf->prev_frame = rt->current_stack_frame;
+     rt->current_stack_frame = sf;
+     ctx = b->realm; /* set the current realm */
++#ifdef JS_JIT
++    if (js_jit_hot(b))
++        disp = step_table;
++#endif
+ 
+  restart:
+     for(;;) {
+@@ -16940,6 +16993,50 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+         JSValue *call_argv;
+ 
+         SWITCH(pc) {
++#ifdef JS_JIT
++        jit_step:
++            {
++                js_jit *j = b->jit;
++                unsigned entry;
++                pc--;
++                if (j->again || j->learned >= JIT_LEARN) {
++                    j->again = 0;
++                    j->learned = 0;
++                    if (!js_jit_new(ctx, b) && !j->code)
++                        j->dead = 1;
++                }
++                if (j->dead) {
++                    disp = dispatch_table;
++                    BREAK;
++                }
++                if (j->code && (entry = j->entry[pc - b->byte_code_buf])) {
++                    jst.ctx = ctx;
++                    jst.var_buf = var_buf;
++                    jst.stack_buf = stack_buf;
++                    jst.arg_buf = arg_buf;
++                    jst.var_refs = var_refs;
++                    jst.poll = 5000;
++                    jst.sf = sf;
++                    jst.this_lo = this_obj;
++                    jst.this_hi = this_obj >> 32;
++                    opcode = js_jit_run(&jst, j->code, entry);
++                jit_left:
++                    sp = jst.sp;
++                    if (opcode == JIT_RETURN) {
++                        ret_val = (uint64_t)jst.ret_hi << 32 | jst.ret_lo;
++                        goto done;
++                    }
++                    pc = jst.pc;
++                    if (opcode == JIT_EXCEPTION)
++                        goto exception;
++                    if (opcode == JIT_GUESS)
++                        js_jit_missed(ctx, b);
++                }
++                js_jit_look(ctx, b, pc, sp, var_buf);
++                opcode = *pc++;
++                goto *dispatch_table[opcode];
++            }
++#endif
+         CASE(OP_push_i32):
+             *sp++ = JS_NewInt32(ctx, get_u32(pc));
+             pc += 4;
+@@ -17932,17 +18029,20 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+             BREAK;
+ 
+         CASE(OP_goto):
++            JIT_LOOP((int32_t)get_u32(pc))
+             pc += (int32_t)get_u32(pc);
+             if (unlikely(js_poll_interrupts(ctx)))
+                 goto exception;
+             BREAK;
+ #if SHORT_OPCODES
+         CASE(OP_goto16):
++            JIT_LOOP((int16_t)get_u16(pc))
+             pc += (int16_t)get_u16(pc);
+             if (unlikely(js_poll_interrupts(ctx)))
+                 goto exception;
+             BREAK;
+         CASE(OP_goto8):
++            JIT_LOOP((int8_t)pc[0])
+             pc += (int8_t)pc[0];
+             if (unlikely(js_poll_interrupts(ctx)))
+                 goto exception;
+@@ -17962,6 +18062,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+                 }
+                 sp--;
+                 if (res) {
++                    JIT_LOOP((int32_t)get_u32(pc - 4))
+                     pc += (int32_t)get_u32(pc - 4) - 4;
+                 }
+                 if (unlikely(js_poll_interrupts(ctx)))
+@@ -18004,6 +18105,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+                 }
+                 sp--;
+                 if (res) {
++                    JIT_LOOP((int8_t)pc[-1])
+                     pc += (int8_t)pc[-1] - 1;
+                 }
+                 if (unlikely(js_poll_interrupts(ctx)))
+@@ -34917,6 +35019,10 @@ static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b)
+ {
+     int i;
+ 
++#ifdef JS_JIT
++    js_jit_free(rt, b);
++#endif
++
+ #if 0
+     {
+         char buf[ATOM_GET_STR_BUF_SIZE];
+@@ -44661,7 +44767,9 @@ static int getTimezoneOffset(int64_t time)
+         }
+     }
+     ti = time;
+-#if defined(_WIN32)
++#if defined(__DREAMCAST__)
++    res = 0;                    /* the clock of the console has local time */
++#elif defined(_WIN32)
+     {
+         struct tm *tm;
+         time_t gm_ti, loc_ti;
