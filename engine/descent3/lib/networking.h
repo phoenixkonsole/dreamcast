@@ -216,6 +216,11 @@ static inline void INADDR_GET_SUN_SUNB(struct in_addr *st, uint8_t *s_b1, uint8_
 #define BOOL bool
 #define SOCKADDR_IN sockaddr_in
 #define SOCKADDR sockaddr
+#ifdef D3_PORT
+#define SOCKADDR_STORE sockaddr_in // sockaddr has no size of its own on the Dreamcast
+#else
+#define SOCKADDR_STORE sockaddr
+#endif
 #define INVALID_SOCKET (-1)
 
 #ifdef TRUE
@@ -431,7 +436,11 @@ int nw_psnet_buffer_get_next_by_packet_id(uint8_t *data, int *length, uint32_t p
 #define MIN_NET_RETRYTIME .2
 #define NETTIMEOUT 300        // Time after receiving the last packet before we drop that user
 #define NETHEARTBEATTIME 10   // How often to send a heartbeat
+#ifdef D3_PORT
+#define MAXRELIABLESOCKETS 12
+#else
 #define MAXRELIABLESOCKETS 40 // Max reliable sockets to open at once...
+#endif
 #define NETBUFFERSIZE 600     // Max size of a network packet
 
 // Network Types

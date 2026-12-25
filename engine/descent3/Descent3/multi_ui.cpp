@@ -375,6 +375,22 @@ void DisplayNetDLLHelp(const char *topic);
 
 #define PXO_NAME "Parallax Online"
 
+#ifdef D3_PORT
+#include "Mission.h"
+#include "port.h"
+extern uint16_t Gameport;
+static bool StartNetwork() {
+  if (!TCP_active) {
+    ShowProgressScreen("Looking for the network...");
+    if (!port_StartNetwork())
+      return false;
+    nw_InitNetworking();
+    nw_InitSockets(Gameport);
+  }
+  return TCP_active;
+}
+#endif
+
 int MainMultiplayerMenu() {
 
   LOG_INFO << "Entering MainMultiplayerMenu()";
@@ -407,6 +423,13 @@ int MainMultiplayerMenu() {
 #endif
     }
   }
+#ifdef D3_PORT
+  if (!StartNetwork()) {
+    DoMessageBox(TXT_MULTIPLAYER, "No network. Connect a broadband or LAN adapter and a router with DHCP.", MSGBOX_OK,
+                 UICOL_WINDOW_TITLE, UICOL_TEXT_NORMAL);
+    return 0;
+  }
+#endif
   // Clear out residual junk
   MultiFlushAllIncomingBuffers();
 
@@ -642,6 +665,10 @@ int AutoConnectPXO() {
 }
 
 int AutoConnectLANIP() {
+#ifdef D3_PORT
+  if ((FindArg("ip") || FindArg("-directip")) && !StartNetwork())
+    return 0;
+#endif
   // char seldll[_MAX_PATH];
   int iparg;
   int portarg;

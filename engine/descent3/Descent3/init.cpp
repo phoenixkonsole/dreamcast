@@ -1905,7 +1905,11 @@ void InitD3Systems1(bool editor) {
   InitGamefiles();
 
   //	network initialization
+#ifdef D3_PORT
+  if (false) { // MainMultiplayerMenu() does it
+#else
   if (!FindArg("-nonetwork")) {
+#endif
     nw_InitNetworking();
     nw_InitSockets(Gameport);
   }

@@ -34,7 +34,20 @@ anarchy_EXPORTS := DLLGetGameInfo DLLGameInit DLLGameCall DLLGameClose
 lanclient_OBJ := $(NOUT)/netcon/lanclient/lanclient.o
 lanclient_EXPORTS := DLLMultiInit DLLMultiCall DLLMultiClose
 NETMODS := anarchy lanclient
-SCRIPT_OBJ += $(NETMODS:%=$(NOUT)/%.mod.o)
+NETOBJ := $(NETMODS:%=$(NOUT)/%.mod.o)
+ifeq ($(TARGET),host)
+SCRIPT_OBJ += $(NETOBJ)
+else
+# Files of their own on the disc, loaded for a network game. The program keeps
+# whatever they need from it.
+OVERLAYS := $(OUT)/anarchy.ovl $(OUT)/lan.ovl
+$(OUT)/overlay.syms: $(NETOBJ)
+	@$(KOS_CC_PREFIX)-nm -u $^ | awk 'NF == 2 { print "-Wl,-u," $$2 }' | sort -u >$@
+$(OUT)/anarchy.ovl: $(OUT)/descent3.elf $(NOUT)/anarchy.mod.o $(PORT)/tools/overlay.py
+	@echo "  OVL  $@"; python3 $(PORT)/tools/overlay.py $< $(NOUT)/anarchy.mod.o $@ _anarchy_ $(anarchy_EXPORTS)
+$(OUT)/lan.ovl: $(OUT)/descent3.elf $(NOUT)/lanclient.mod.o $(PORT)/tools/overlay.py
+	@echo "  OVL  $@"; python3 $(PORT)/tools/overlay.py $< $(NOUT)/lanclient.mod.o $@ _lanclient_ $(lanclient_EXPORTS)
+endif
 $(anarchy_OBJ): CXXFLAGS += -I$(ENG)/netgames/includes -I$(ENG)/netgames/dmfc -DOUTRAGE_VERSION -fno-gnu-unique
 $(lanclient_OBJ): CXXFLAGS += -I$(ENG)/netcon/includes -fno-gnu-unique
 

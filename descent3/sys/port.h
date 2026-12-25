@@ -16,6 +16,7 @@ void port_Init();
 int64_t port_TimeUS();
 void port_SleepMS(int ms);
 const char *port_SaveError(); // why the last saved game could not be stored, or ""
+bool port_StartNetwork(); // finds the adapter and gets an address; may take seconds
 int port_FreeMemory(); // bytes of the heap still to be had, in many pieces
 
 // The controller as the engine's joystick 1. Axes -32767..32767.

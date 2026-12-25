@@ -159,4 +159,5 @@ void host_FrameDone(int frame) {
   }
 }
 
+bool port_StartNetwork() { return true; }
 int port_FreeMemory() { return 64 << 20; }

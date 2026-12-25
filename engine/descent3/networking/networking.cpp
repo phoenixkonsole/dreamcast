@@ -403,7 +403,11 @@ struct network_packet_buffer {
 
 #define MAX_PACKET_BUFFERS 96
 
+#ifdef D3_PORT // made by nw_InitSockets(): 180 KB a single player game has no use for
+static network_packet_buffer *Packet_buffers, *Psnet_buffers;
+#else
 static network_packet_buffer Packet_buffers[MAX_PACKET_BUFFERS]; // buffer to hold packets sent to us
+#endif
 static int16_t Packet_free_list[MAX_PACKET_BUFFERS];               // contains id's of free packet buffers
 static int Num_packet_buffers;
 static int Largest_packet_index = 0;
@@ -431,7 +435,9 @@ static int Net_connect_sequence = R_NET_SEQUENCE_NONE;
 //
 
 // a sequence number of -1 will indicate that this packet is not valid
+#ifndef D3_PORT
 static network_packet_buffer Psnet_buffers[MAX_PACKET_BUFFERS];
+#endif
 static int Psnet_seq_number = 0;
 static int Psnet_lowest_id = 0;
 static int Psnet_highest_id = 0;
@@ -497,13 +503,17 @@ struct reliable_socket {
   network_address net_addr;         // A D3 network address structure
   network_protocol connection_type; // IPX, IP, modem, etc.
   reliable_net_rcvbuffer *rbuffers[MAXNETBUFFERS];
-  SOCKADDR addr;                                    // SOCKADDR of our peer
+  SOCKADDR_STORE addr;                              // SOCKADDR of our peer
   reliable_net_sendbuffer *sbuffers[MAXNETBUFFERS]; // This is an array of pointers for quick sorting
   uint16_t ssequence[MAXNETBUFFERS];          // This is the sequence number of the given packet
   uint8_t send_urgent;
 };
 
+#ifdef D3_PORT
+static reliable_socket *reliable_sockets;
+#else
 static reliable_socket reliable_sockets[MAXRELIABLESOCKETS];
+#endif
 //*******************************
 #if defined(POSIX)
 #include <fcntl.h>
@@ -720,6 +730,19 @@ uint16_t nw_ListenPort = 0;
 // Inits the sockets that the application will be using
 void nw_InitSockets(uint16_t port) {
 
+#ifdef D3_PORT
+  if (!reliable_sockets) {
+    reliable_sockets = (reliable_socket *)calloc(MAXRELIABLESOCKETS, sizeof(reliable_socket));
+    Psnet_buffers = (network_packet_buffer *)calloc(MAX_PACKET_BUFFERS, sizeof(network_packet_buffer));
+    Packet_buffers = Psnet_buffers; // only nw_FreePacket() names it, and nobody calls that
+    if (!reliable_sockets || !Psnet_buffers) {
+      free(reliable_sockets);
+      free(Psnet_buffers);
+      reliable_sockets = nullptr;
+      return;
+    }
+  }
+#endif
   nw_ListenPort = port;
   // UDP/TCP socket structure
   SOCKADDR_IN sock_addr;
@@ -926,6 +949,10 @@ void nw_FreePacket(int id) {
 // nw_Recieve will call the above function to read data out of the socket.  It will then determine
 // which of the buffers we should use and pass to the routine which called us
 int nw_Receive(void *data, network_address *from_addr) {
+#ifdef D3_PORT
+  if (!reliable_sockets)
+    return 0;
+#endif
   // call the routine to read data out of the socket (which stuffs it into the packet buffers)
 
   if (Use_DirectPlay) {
@@ -955,6 +982,10 @@ int ExtraBufferTempHack = 0;
 // >0 Buffer filled with the number of bytes recieved
 
 int nw_ReceiveReliable(SOCKET socketid, uint8_t *buffer, int max_len) {
+#ifdef D3_PORT
+  if (!reliable_sockets)
+    return 0;
+#endif
 
   int i;
   if (Use_DirectPlay) {
@@ -1007,6 +1038,10 @@ int nw_ReceiveReliable(SOCKET socketid, uint8_t *buffer, int max_len) {
 // When is makes a link, it will return a SOCKET, and fill in from_addr.
 // if there is no waiting line, it returns -1
 int nw_CheckListenSocket(network_address *from_addr) {
+#ifdef D3_PORT
+  if (!reliable_sockets)
+    return -1;
+#endif
   SOCKADDR_IN *ip_addr; // UDP/TCP socket structure
 
 #ifdef WIN32
@@ -1067,6 +1102,10 @@ int nw_CheckListenSocket(network_address *from_addr) {
 }
 
 int nw_SendReliable(uint32_t socketid, uint8_t *data, int length, bool urgent) {
+#ifdef D3_PORT
+  if (!reliable_sockets)
+    return 0;
+#endif
   int i;
   int bytesout;
   int use_buffer = -1;
@@ -1247,7 +1286,7 @@ void nw_WorkReliable(uint8_t *data, int len, network_address *naddr) {
   int i;
   int16_t max_len = NETBUFFERSIZE;
   static reliable_header rcv_buff;
-  static SOCKADDR rcv_addr;
+  static SOCKADDR_STORE rcv_addr;
   uint32_t rcvid; // The id of who we actually received a packet from, as opposed to socketid parm
 
   if (NP_TCP == naddr->connection_type) {
@@ -1312,7 +1351,7 @@ void nw_WorkReliable(uint8_t *data, int len, network_address *naddr) {
               // We already have a reliable link to this user, so we will ignore it...
               LOG_WARNING.printf("Received duplicate connection request. %d", i);
               // reliable_sockets[i].last_packet_received = timer_GetTime();
-              nw_SendReliableAck(&reliable_sockets[i].addr, INTEL_SHORT(rcv_buff.seq), link_type,
+              nw_SendReliableAck((SOCKADDR *)&reliable_sockets[i].addr, INTEL_SHORT(rcv_buff.seq), link_type,
                                  INTEL_FLOAT(rcv_buff.send_time));
               // We will change this as a hack to prevent later code from hooking us up
               rcv_buff.type = 0xff;
@@ -1324,7 +1363,7 @@ void nw_WorkReliable(uint8_t *data, int len, network_address *naddr) {
             // Add the new connection here.
             reliable_sockets[i].connection_type = link_type;
             memcpy(&reliable_sockets[i].net_addr, naddr, sizeof(network_address));
-            memcpy(&reliable_sockets[i].addr, &rcv_addr, sizeof(SOCKADDR));
+            memcpy(&reliable_sockets[i].addr, &rcv_addr, sizeof(SOCKADDR_STORE));
             reliable_sockets[i].ping_pos = 0;
             reliable_sockets[i].num_ping_samples = 0;
             reliable_sockets[i].status = RNF_LIMBO;
@@ -1346,7 +1385,7 @@ void nw_WorkReliable(uint8_t *data, int len, network_address *naddr) {
           // Int3();//See Kevin
           continue;
         }
-        nw_SendReliableAck(&rsocket->addr, INTEL_SHORT(rcv_buff.seq), link_type, INTEL_FLOAT(rcv_buff.send_time));
+        nw_SendReliableAck((SOCKADDR *)&rsocket->addr, INTEL_SHORT(rcv_buff.seq), link_type, INTEL_FLOAT(rcv_buff.send_time));
       }
 
       // Find out if this is a packet from someone we were expecting a packet.
@@ -1385,7 +1424,7 @@ void nw_WorkReliable(uint8_t *data, int len, network_address *naddr) {
             }
           } else if (rcv_buff.type == RNT_I_AM_HERE) {
             rsocket->status = RNF_CONNECTING;
-            nw_SendReliableAck(&rsocket->addr, INTEL_SHORT(rcv_buff.seq), link_type, INTEL_FLOAT(rcv_buff.send_time));
+            nw_SendReliableAck((SOCKADDR *)&rsocket->addr, INTEL_SHORT(rcv_buff.seq), link_type, INTEL_FLOAT(rcv_buff.send_time));
             LOG_WARNING << "Got IAMHERE!";
             continue;
           }
@@ -1496,7 +1535,7 @@ void nw_WorkReliable(uint8_t *data, int len, network_address *naddr) {
             }
           }
         }
-        nw_SendReliableAck(&rsocket->addr, INTEL_SHORT(rcv_buff.seq), link_type, INTEL_FLOAT(rcv_buff.send_time));
+        nw_SendReliableAck((SOCKADDR *)&rsocket->addr, INTEL_SHORT(rcv_buff.seq), link_type, INTEL_FLOAT(rcv_buff.send_time));
       }
     }
   } while (0); // while((IPX_has_data>0) || (UDP_has_data>0));
@@ -1508,7 +1547,7 @@ void nw_HandleConnectResponse(uint8_t *data, int len, network_address *server_ad
   int i;
   static reliable_header ack_header;
   static reliable_header conn_header;
-  SOCKADDR rcv_addr;
+  SOCKADDR_STORE rcv_addr;
 
   memcpy(&ack_header, data, len);
 
@@ -1531,7 +1570,7 @@ void nw_HandleConnectResponse(uint8_t *data, int len, network_address *server_ad
             reliable_sockets[i].connection_type = server_addr->connection_type;
             memcpy(&reliable_sockets[i].net_addr, server_addr, sizeof(network_address));
             reliable_sockets[i].last_packet_received = timer_GetTime();
-            memcpy(&reliable_sockets[i].addr, &rcv_addr, sizeof(SOCKADDR));
+            memcpy(&reliable_sockets[i].addr, &rcv_addr, sizeof(SOCKADDR_STORE));
             reliable_sockets[i].status = RNF_LIMBO;
             Net_connect_socket_id = i;
             reliable_sockets[i].last_sent = timer_GetTime();
@@ -1657,6 +1696,10 @@ void nw_ConnectToServer(SOCKET *socket, network_address *server_addr) {
 }
 
 void nw_CloseSocket(SOCKET *sockp) {
+#ifdef D3_PORT
+  if (!reliable_sockets)
+    return;
+#endif
   reliable_header diss_conn_header;
 #ifdef WIN32
   if (DP_active) {
@@ -1712,6 +1755,10 @@ void nw_CloseSocket(SOCKET *sockp) {
 }
 
 int nw_CheckReliableSocket(int socknum) {
+#ifdef D3_PORT
+  if (!reliable_sockets)
+    return 0;
+#endif
   // Checks to see if a socket is connected or not.
   if (Use_DirectPlay) {
     return true;
@@ -2421,6 +2468,10 @@ int nw_SendWithID(uint8_t id, uint8_t *data, int len, network_address *who_to) {
 }
 
 int nw_DoReceiveCallbacks(void) {
+#ifdef D3_PORT
+  if (!reliable_sockets)
+    return 0;
+#endif
   SOCKADDR_IN ip_addr; // UDP/TCP socket structure
   socklen_t read_len, from_len;
   network_address from_addr;
@@ -2493,6 +2544,10 @@ int nw_DoReceiveCallbacks(void) {
 // MTS: only used in this file?
 // Resend any unack'd packets and send any buffered packets, heartbeats, etc.
 void nw_ReliableResend(void) {
+#ifdef D3_PORT
+  if (!reliable_sockets)
+    return;
+#endif
   int i, j;
   int rcode = -1;
   reliable_socket *rsocket = nullptr;

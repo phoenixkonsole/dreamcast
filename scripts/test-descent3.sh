@@ -22,7 +22,8 @@ sys.path.insert(0, "tools/gdicreator")
 from creator import image
 out = os.environ["OUT"]
 read = lambda p: open(p, "rb").read()
-image.write_gdi(out + "/GDI", dict({"d3.pak": os.environ["PAK"]}, **({"test.txt": read(os.environ["SCRIPT"])} if os.environ.get("SCRIPT") else {})), read(out + "/1ST_READ.BIN"), read(out + "/IP.BIN"), lambda a, b: None, "D3TEST", b"test")
+overlays = {n: read("build/descent3-dreamcast/" + n) for n in ("anarchy.ovl", "lan.ovl")}
+image.write_gdi(out + "/GDI", dict({"d3.pak": os.environ["PAK"], **overlays}, **({"test.txt": read(os.environ["SCRIPT"])} if os.environ.get("SCRIPT") else {})), read(out + "/1ST_READ.BIN"), read(out + "/IP.BIN"), lambda a, b: None, "D3TEST", b"test")
 P
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=${DATA:-$tmp/data} XDG_RUNTIME_DIR=$tmp SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
