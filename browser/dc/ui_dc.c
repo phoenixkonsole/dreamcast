@@ -27,7 +27,7 @@
 #define W 640
 #define H 480
 #define MARGIN 24               /* televisions hide the edge of the picture */
-#define PANEL 304
+#define PANEL (drawn_mode == MENU ? 346 : 304)      /* height */
 
 #define PANEL_COLOUR 0xfa141c26
 #define DISABLED 0xff1b242e
@@ -46,7 +46,7 @@ static volatile bool changed;
 
 void dc_ui_changed(void) { changed = true; }
 
-enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE, C_MARK, C_MARKS_SAVE, C_FORGET };
+enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE, C_MARK, C_MARKS_SAVE, C_FORGET, C_OPTIONS };
 static struct { uint8_t what; int value; char *text; } commands[64];
 static unsigned c_in, c_out;
 static int scroll_x, scroll_y;
@@ -115,6 +115,8 @@ static void flag(bool *f, bool on)
 
 void dc_ui_loading(bool on)
 {
+	if (!page.loading && on)
+		dc_ads_count(true);
 	if (page.loading && !on)
 		dc_store_soon();
 	flag(&page.loading, on);
@@ -297,6 +299,10 @@ bool dc_ui_commands(void)
 				browser_window_reload(bw, true);
 			break;
 		case C_ZOOM: zoom(bw); break;
+		case C_OPTIONS:
+			dc_options();
+			browser_window_reload(bw, true);
+			break;
 		case C_SAVE: dc_settings_save(); break;
 		case C_MARK: mark_page(bw); break;
 		case C_MARKS_SAVE:
@@ -479,17 +485,19 @@ static int menu_at;
 static bool unsaved;            /* settings changed in the menu */
 
 enum { M_BACK, M_FORWARD, M_RELOAD, M_ADDRESS, M_YOUTUBE, M_LARGER, M_HOME, M_MARKS, M_LANGUAGE, M_LAYOUT, M_EDGE,
-       M_SMALLER, M_COUNT };
+       M_SMALLER, M_ADS, M_SCRIPT, M_COUNT };
 
-#define ROW (M_COUNT / 2)
+#define ROW 6                           /* tiles in the first two rows, below them two switches */
 
 static void tile_box(int i, int *x, int *y)
 {
-	*x = MARGIN + (i % ROW) * 99;
+	*x = MARGIN + (i >= M_ADS ? (i - M_ADS) * 297 : (i % ROW) * 99);
 	*y = 80 + (i / ROW) * 92;
 }
 #define TILE_W 95
 #define TILE_H 84
+static int tile_w(int i) { return i >= M_ADS ? 293 : TILE_W; }
+static int tile_h(int i) { return i >= M_ADS ? 36 : TILE_H; }
 
 static bool tile_active(int i)
 {
@@ -553,6 +561,15 @@ static void choose(int i)
 	case M_LARGER: zoom_by(1); return;
 	case M_SMALLER: zoom_by(-1); return;
 	case M_EDGE: dc_settings.edge = !dc_settings.edge; changed = unsaved = true; return;
+	case M_ADS:
+	case M_SCRIPT:
+		if (i == M_ADS)
+			dc_settings.ads = !dc_settings.ads;
+		else
+			dc_settings.script = !dc_settings.script;
+		order(C_OPTIONS, 0, NULL);
+		changed = unsaved = true;
+		return;
 	}
 	close_panel();
 }
@@ -567,14 +584,26 @@ static void draw_menu(int top)
 		T("Bookmarks", "Lesezeichen"), T("English", "Deutsch"), dc_settings.keys_german ? T("Keys: DE", "Tasten: DE") : T("Keys: US", "Tasten: US"),
 		dc_settings.edge ? T("Edge: on", "Rand: an") : T("Edge: off", "Rand: aus"),
 		T("Smaller", "Kleiner") };
-	char percent[16];
+	char percent[16], ads[48];
+	const int refused = dc_ads_count(false);
 
 	ui_text(UI_BOLD, MARGIN, top + 16, UI_WHITE, page.title[0] ? page.title :
 	     page.loading ? T("Loading ...", "Lädt ...") : T("No title", "Ohne Titel"), W - 2 * MARGIN - 110);
 	sprintf(percent, "Zoom %d %%", dc_zoom());
 	ui_text(UI_TEXT, W - MARGIN - ui_width(UI_TEXT, percent), top + 19, UI_GREY, percent, 0);
 	ui_text(UI_TEXT, MARGIN, top + 46, UI_GREY, page.url, W - 2 * MARGIN);
-	for (int i = 0; i < M_COUNT; i++) {
+	if (dc_settings.ads && refused > 0)
+		sprintf(ads, T("Ad blocker: on (%d here)", "Werbeblocker: an (%d hier)"), refused);
+	else
+		strcpy(ads, dc_settings.ads ? T("Ad blocker: on", "Werbeblocker: an") : T("Ad blocker: off", "Werbeblocker: aus"));
+	for (int i = M_ADS; i < M_COUNT; i++) {
+		int x, y;
+		tile_box(i, &x, &y);
+		ui_area(x, y + top, tile_w(i), tile_h(i), 8, i == menu_at ? UI_ACCENT : UI_TILE);
+		ui_centred(UI_TEXT, x, tile_w(i), y + top + 9, UI_WHITE, i == M_ADS ? ads :
+			   dc_settings.script ? T("JavaScript: on", "JavaScript: an") : T("JavaScript: off", "JavaScript: aus"));
+	}
+	for (int i = 0; i < M_ADS; i++) {
 		int x, y;
 		const bool on = tile_active(i);
 		tile_box(i, &x, &y);
@@ -592,7 +621,7 @@ static int tile_under(void)
 	for (int i = 0; i < M_COUNT; i++) {
 		int x, y;
 		tile_box(i, &x, &y);
-		if (px >= x && px < x + TILE_W && py >= y + top && py < y + top + TILE_H)
+		if (px >= x && px < x + tile_w(i) && py >= y + top && py < y + top + tile_h(i))
 			return i;
 	}
 	return -1;
@@ -1098,9 +1127,18 @@ bool dc_ui_input(const struct dc_input *in)
 	}
 	if (mode == MENU) {
 		if (dx != 0)
-			menu_at = menu_at / ROW * ROW + (menu_at % ROW + dx + ROW) % ROW;
-		if (dy != 0)
-			menu_at = (menu_at + ROW) % M_COUNT;
+			menu_at = menu_at >= M_ADS ? M_ADS + M_SCRIPT - menu_at :
+				menu_at / ROW * ROW + (menu_at % ROW + dx + ROW) % ROW;
+		if (dy != 0) {
+			static int column;      /* to come back from the wide switches */
+			int row = menu_at / ROW;
+			if (row < 2)
+				column = menu_at % ROW;
+			else if (column / 3 != menu_at - M_ADS)
+				column = (menu_at - M_ADS) * 3 + 1;
+			row = (row + dy + 3) % 3;
+			menu_at = row < 2 ? row * ROW + column : M_ADS + column / 3;
+		}
 		changed |= dx != 0 || dy != 0;
 		if (hit)
 			choose(menu_at);

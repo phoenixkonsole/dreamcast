@@ -94,21 +94,23 @@ static void status_page(bool check)
 
 /* ---------------------------------------------------- settings and language */
 
-struct dc_settings dc_settings = { .zoom = 1 };
+struct dc_settings dc_settings = { .zoom = 1, .ads = true, .script = true };
 #define FILE_NAME "DCBROWSER"
 
 static void settings_load(void)
 {
-	char data[9] = "";
+	char data[11] = "";
 
 	dc_german = dc_settings.keys_german = access("/cd/res/german", F_OK) == 0;
-	if (dc_card_read(FILE_NAME, data, 8) < 7 || memcmp(data, "DCB1", 4) != 0)
+	if (dc_card_read(FILE_NAME, data, 10) < 7 || memcmp(data, "DCB1", 4) != 0)
 		return;
 	dc_german = data[4] == '1';
 	dc_settings.keys_german = data[5] == '1';
 	dc_settings.edge = data[6] == '1';
 	if (data[7] >= '0' && data[7] < '0' + DC_ZOOMS)          /* not in old files */
 		dc_settings.zoom = data[7] - '0';
+	dc_settings.ads = data[8] != '0';
+	dc_settings.script = data[9] != '0';
 	printf("[DC] settings %s\n", data);
 }
 
@@ -116,8 +118,9 @@ void dc_settings_save(void)
 {
 	char data[16];
 
-	sprintf(data, "DCB1%d%d%d%d", dc_german, dc_settings.keys_german, dc_settings.edge, dc_settings.zoom);
-	dc_card_write(FILE_NAME, "settings", data, 8);
+	sprintf(data, "DCB1%d%d%d%d%d%d", dc_german, dc_settings.keys_german, dc_settings.edge, dc_settings.zoom,
+		dc_settings.ads, dc_settings.script);
+	dc_card_write(FILE_NAME, "settings", data, 10);
 }
 
 static void start_page(void)
@@ -131,11 +134,18 @@ static void start_page(void)
 	put_page("start.html", page, n);
 }
 
+void dc_options(void)
+{
+	nsoption_set_bool(block_advertisements, dc_settings.ads);
+	nsoption_set_bool(enable_javascript, dc_settings.script);
+	nsoption_set_charp(accept_language, strdup(dc_german ? "de, en;q=0.5" : "en"));
+}
+
 /* in the thread of NetSurf */
 void dc_language(void)
 {
 	messages_add_from_file(dc_german ? "/cd/res/Messages.de" : "/cd/res/Messages");
-	nsoption_set_charp(accept_language, strdup(dc_german ? "de, en;q=0.5" : "en"));
+	dc_options();
 	start_page();
 	status_page(false);
 }
@@ -155,6 +165,7 @@ int main(int argc, char **argv)
 	setenv("NETSURFRES", "/cd/res/", 1);
 	settings_load();
 	dc_store_load();
+	dc_ads_load();
 	start_page();
 	status_page(check);
 	if (check)

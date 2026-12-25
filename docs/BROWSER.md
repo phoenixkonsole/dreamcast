@@ -117,6 +117,19 @@ im Menü um; beim Schließen landet die Wahl auf der ersten Memory Card (Datei
 - Tests: Die Datei `res/cookies` auf einer Testdisc (`EXTRA`) ersetzt die der Karte.
   Mit einer echten Anmeldung im Netz ist das noch nicht geprüft.
 
+## Werbeblocker
+
+Was gesperrt ist, wird gar nicht erst geladen: das spart Netz, Speicher und Rechenzeit.
+Schalter im Menü, dort steht auch, wie viel auf der Seite gesperrt wurde.
+
+- Grundlage: EasyList und EasyPrivacy, gekürzt auf Domains unter den 300.000 verbreitetsten Seiten
+  (`browser/ads/adblock.py`): 25.332 Domains und 4.143 Adressanfänge, 118 KB im RAM.
+- Gesperrt werden Skripte, Bilder, Stylesheets und Rahmen, nie die geöffnete Seite selbst. Für ein
+  gesperrtes Bild oder einen Rahmen bleibt kein Platz frei; `adblock.css` blendet übliche Werbekästen aus.
+- Regeln mit Platzhaltern und die 13.600 Ausblend-Regeln der EasyList fehlen, sie kosten zu viel Speicher.
+- Liste erneuern: die Dateien herunterladen (Adressen in `adblock.py`), dann `browser/ads/adblock.py
+  easylist.txt easyprivacy.txt top-1m.csv`. Test am PC: `browser/tests/ads.sh`.
+
 ## YouTube
 
 Im Menü, auf der Startseite oder über einen Link auf ein Video. Die Ansicht

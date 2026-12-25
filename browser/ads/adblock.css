@@ -1,0 +1,8 @@
+/* Places of adverts that stay empty: by class or id only, that is cheap to select. */
+.adsbygoogle, .ad-slot, .ad-container, .ad-wrapper, .ad-banner, .ad-unit, .ad-placeholder, .ad-box, .ad-leaderboard,
+.ad-label, .ad_container, .ad_wrapper, .ad_banner, .ad_box, .ad-block, .adbox, .adslot, .adunit, .ads-container,
+.ads-wrapper, .ads-banner, .ad-sidebar, .advert, .advertisement, .advertising, .banner-ad, .banner_ad, .dfp-ad,
+.dfp-slot, .google-ad, .google-ads, .gpt-ad, .sponsored-content, .sidebar-ad, .top-ad, .taboola, .trc_related_container,
+.OUTBRAIN, .ob-widget, #ad-container, #ad-wrapper, #ad_container, #ad-banner, #ad-top, #ad-header, #ad-footer,
+#ad-sidebar, #adBanner, #adContainer, #advert, #advertisement, #banner-ad, #banner_ad, #google_ads, #sidebar-ad,
+#top-ad, #taboola-below-article-thumbnails, #carbonads { display: none !important; }

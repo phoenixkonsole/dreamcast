@@ -50,12 +50,20 @@ void dc_wake(void);
 void dc_wait(int ms);
 
 /* ---- main_dc.c: settings, on the first memory card */
-struct dc_settings { bool german, keys_german, edge; uint8_t zoom; };
+struct dc_settings { bool german, keys_german, edge, ads, script; uint8_t zoom; };
 extern struct dc_settings dc_settings;
 #define dc_german dc_settings.german
 #define T(en, de) (dc_german ? (de) : (en))
 void dc_settings_save(void);
+void dc_options(void);                  /* settings for NetSurf, in its thread */
 void dc_language(void);                 /* texts of NetSurf and pages, after a change */
+
+extern bool dc_report;                  /* a test disc: tell what happens */
+
+/* ---- ads_dc.c: the ad blocker */
+void dc_ads_load(void);
+bool dc_ads_refuse(const char *url, const char *page);  /* true: page must not load url */
+int dc_ads_count(bool restart);
 
 /* ---- store_dc.c: the memory card, bookmarks and cookies */
 #define DC_MARKS 50
