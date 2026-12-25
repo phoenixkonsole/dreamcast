@@ -777,6 +777,10 @@ R_FreeEntityDefOverlay
 ===================
 */
 void R_FreeEntityDefOverlay( idRenderEntityLocal *def ) {
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+	extern void DC_FreeWounds( const idRenderEntityLocal *e );
+	DC_FreeWounds( def );
+#endif
 	if ( def->overlay ) {
 		idRenderModelOverlay::Free( def->overlay );
 		def->overlay = NULL;

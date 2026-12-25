@@ -244,8 +244,7 @@ Licht, dazu `dcworld/` mit Figuren, Materialtabelle und allen Texturen in
 einer Datei. Ohne diese Dateien bleibt nach dem Laden das Menü stehen.
 `convert.py textures` wandelt auch Schriften und GUI-Bilder um und behält beim
 nächsten Lauf, was schon fertig ist. Hände, Waffen, Köpfe und Gegner werden größer
-und bekommen wie alle Figuren das Relief ihrer Normal-Maps (`d3dc/viewmodels.py`). Noch nicht gezeichnet werden Himmel und
-Partikel, siehe
+und bekommen wie alle Figuren das Relief ihrer Normal-Maps (`d3dc/viewmodels.py`). Was noch fehlt, steht in
 [TODO](docs/TODO.md).
 
 Der Test gibt die Heap-Marken `[DC] map: …` aus. Test-Discs enthalten einen

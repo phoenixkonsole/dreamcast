@@ -53,6 +53,11 @@ class SegmentDirectoryTests(unittest.TestCase):
         for name in (b"atdm:target_set_frobable", b"info_player_start", b"atdm:ai_guard"):
             self.assertFalse(mapsegments.EVERYWHERE.match(name), name)
 
+    def test_sky_is_everywhere(self):
+        kv = [{b"classname": n} for n in (b"worldspawn", b"info_portalsky", b"func_static", b"light", b"func_static")]
+        self.assertEqual(mapsegments.sky_things(kv, np.array([-1, 2, 2, 2, 5])), [1, 2])
+        self.assertEqual(mapsegments.sky_things(kv[2:], np.array([-1, 2, 5])), [])
+
     def test_near(self):
         b = np.array([[0, 0, 0, 1, 1, 1], [60, 0, 0, 61, 1, 1], [np.nan] * 6], np.float32)
         door = np.array([10, 0, 0, 12, 1, 1], np.float32)
