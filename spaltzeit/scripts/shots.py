@@ -19,7 +19,7 @@ from PIL import ImageGrab
 root = Path(__file__).resolve().parents[2]
 image, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 wanted = set(sys.argv[3:]) or {"titel", "wrack", "strand", "dschungel", "rudel", "see", "anhoehe", "jaeger", "spalt",
-                                "whitlock", "ruiz", "gewehr", "zielen", "geschichte", "gefallen"}
+                                "whitlock", "ruiz", "gewehr", "zielen", "feder", "zahn", "hals", "geschichte", "gefallen"}
 out.mkdir(parents=True, exist_ok=True)
 display = f":{90 + os.getpid() % 900}"
 home = tempfile.mkdtemp()
@@ -41,6 +41,8 @@ try:
         time.sleep(.15)
         text = open(out / "flycast.log", errors="replace").read()
         names = re.findall(r"\[tour\] bereit (\w+)", text)
+        if len(names) > len(set(names)) + 2:      # Rundreise vorbei, es kommt nichts Neues
+            break
         if names and names[-1] in wanted - done:
             time.sleep(.35)
             ImageGrab.grab(xdisplay=display).save(out / f"{names[-1]}.png")

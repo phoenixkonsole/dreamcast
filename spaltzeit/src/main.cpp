@@ -120,10 +120,13 @@ const Stop STOPS[] = {
     {"see", Game::PLAY, story::CLIMB, {262, 246}, .75f, .10f},
     {"anhoehe", Game::PLAY, story::REACH_RIFT, {134, 330}, .45f, -.04f},
     {"jaeger", Game::PLAY, story::REACH_RIFT, {236, 371}, .45f, .10f},
-    {"whitlock", Game::PLAY, story::WAKE, {218.8f, 152.6f}, 2.2f, -.08f},
-    {"ruiz", Game::PLAY, story::CLIMB, {169, 231}, 2.1f, -.32f},
+    {"whitlock", Game::PLAY, story::WAKE, {217.9f, 153.9f}, 2.25f, -.10f},
+    {"ruiz", Game::PLAY, story::GET_RIFLE, {168.5f, 232.1f}, 2.2f, -.52f},
     {"gewehr", Game::PLAY, story::GET_RIFLE, {219.5f, 146}, .65f, -.5f},
     {"zielen", Game::PLAY, story::DEFEND, {164, 226}, 1.0f, -.03f},
+    {"feder", Game::PLAY, story::GET_RIFLE, {166, 228}, 1.0f, -.22f},
+    {"zahn", Game::PLAY, story::REACH_RIFT, {238, 371.5f}, .45f, .24f},
+    {"hals", Game::PLAY, story::CLIMB, {262, 246}, .75f, .22f},
     {"geschichte", Game::INTRO, story::WAKE, story::START, 0, 0},
     {"gefallen", Game::FALLEN, story::DEFEND, {164, 226}, 1.0f, -.05f},
     {"spalt", Game::PLAY, story::REACH_RIFT, {303, 432}, 1.28f, .02f},
@@ -160,6 +163,9 @@ void visit(const Stop &s) {
         put(4, RAPTOR, 4.2f, -.9f, 2.5f, CHARGE); put(5, RAPTOR, 7.5f, 2.6f, 2.0f, STALK);
         put(6, RAPTOR, 11, -4.5f, -1.8f, STALK); put(7, RAPTOR, 14, 1, 1.7f, STALK);
     }
+    if (!strcmp(s.name, "feder")) { put(4, RAPTOR, 2.5f, -.25f, 2.2f, CHARGE); game.dino[4].speed = 2; }
+    if (!strcmp(s.name, "zahn")) put(12, TYRANT, 7.5f, .8f, 2.5f, CHARGE);
+    if (!strcmp(s.name, "hals")) put(0, LONGNECK, 13, 2, 2.0f, ROAM);
     if (!strcmp(s.name, "see")) { put(0, LONGNECK, 24, 5, 1.9f, ROAM); put(1, LONGNECK, 44, -10, -1.2f, ROAM); }
     if (!strcmp(s.name, "jaeger")) { put(12, TYRANT, 11, 0, 2.3f, CHARGE); }
 }
@@ -169,7 +175,7 @@ void tour() {
         visit(s);
         unsigned build = 0, worst = 0, vertices = 0, dropped = 0;
         uint64_t begin = timer_us_gettime64();
-        constexpr int FRAMES = 60;
+        constexpr int FRAMES = 45;
         for (int f = 0; f < FRAMES; ++f) {
             // Rauch und Gang laufen weiter, der Spieler steht
             for (int k = 0; k < (f ? 1 : 60); ++k) {
@@ -196,7 +202,7 @@ void tour() {
         printf("[tour] %s cpu_us=%u max_us=%u bild_us=%u eckpunkte=%u verworfen=%u\n", s.name, build / FRAMES, worst,
                unsigned((timer_us_gettime64() - begin) / FRAMES), vertices, dropped);
         printf("[tour] bereit %s\n", s.name);
-        for (int f = 0; f < 60; ++f) gfx::frame(game);
+        for (int f = 0; f < 50; ++f) gfx::frame(game);
     }
 }
 #endif

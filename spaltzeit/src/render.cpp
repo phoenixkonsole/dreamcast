@@ -39,8 +39,6 @@ pvr_vertex_t *room(Mat m, int n) {
     return v;
 }
 
-struct Screen { float x, y, d; };       // vor der Teilung durch die Tiefe
-
 inline Screen project(Vec p) {
     Screen s;
     mat_trans_single3_nodiv_nomod(p.x, p.y, p.z, s.x, s.y, s.d);
@@ -69,8 +67,6 @@ inline uint32_t dim(uint32_t c, uint32_t k) {        // k 0..256
     return (c & 0xff000000) | ((((c & 0xff00ff) * k) >> 8) & 0xff00ff) | ((((c & 0xff00) * k) >> 8) & 0xff00);
 }
 
-struct Point { Screen s; float u, v; uint32_t c; };
-
 void clipped(Mat m, const Point &a, const Point &b, const Point &c) {
     const Point *in[3] = {&a, &b, &c};
     Point out[4];
@@ -90,6 +86,8 @@ void clipped(Mat m, const Point &a, const Point &b, const Point &c) {
     for (int i = 0; i < n; ++i) { const Point &p = out[order[n - 3][i]]; put(v + i, p.s, p.u, p.v, p.c, i == n - 1); }
 }
 
+}  // namespace
+
 void emit(Mat m, const Point *p, int n) {
     int behind = 0;
     // ganz außerhalb des Bildes: nichts übergeben
@@ -106,6 +104,9 @@ void emit(Mat m, const Point *p, int n) {
     if (v) for (int i = 0; i < n; ++i) put(v + i, p[i].s, p[i].u, p[i].v, p[i].c, i == n - 1);
 }
 
+Point place(const Corner &c) { return {project(c.p), c.u, c.v, c.c}; }
+
+namespace {
 // ---------------------------------------------------------------- Kamera
 
 struct View { Vec o, f, r, u; float focal; } view;
@@ -154,6 +155,13 @@ void drawMesh(const Mesh &m, uint32_t light, uint32_t parts = 9) {
             scratch[i] = {project({v[i].x, v[i].y, v[i].z}), v[i].u, v[i].v, dim(v[i].c, light)};
         Mat mat = Mat(MESH_MAT[p.texture]);
         for (uint32_t i = 0; i < p.triangles; ++i, t += 3) {
+            if (i + 1 < p.triangles && t[3] == t[0] && t[4] == t[2]) {        // zwei Dreiecke eines Vierecks
+                Point q[4] = {scratch[t[1]], scratch[t[2]], scratch[t[0]], scratch[t[5]]};
+                emit(mat, q, 4);
+                ++i;
+                t += 3;
+                continue;
+            }
             Point q[3] = {scratch[t[0]], scratch[t[1]], scratch[t[2]]};
             emit(mat, q, 3);
         }
@@ -633,8 +641,15 @@ bool visible(Vec c, float r) {
 void strip(Mat m, const Corner *c, int n) {
     Point p[18];
     if (n > 18) return;
-    for (int i = 0; i < n; ++i) p[i] = {project(c[i].p), c[i].u, c[i].v, c[i].c};
+    for (int i = 0; i < n; ++i) p[i] = place(c[i]);
     emit(m, p, n);
+}
+
+void weapon(Vec at, Vec f, Vec u) {
+    Vec l = unit(cross(u, f));
+    loadMatrix(view, f, l, cross(f, l), at);
+    drawMesh(rifle, 240, 1);
+    loadMatrix(view);
 }
 
 void tri(Mat m, const Corner &a, const Corner &b, const Corner &c) {
@@ -677,12 +692,12 @@ void frame(const Game &g) {
             billboard(M_GLOW, {RIFLE.x, RIFLE.y, z + .2f}, .5f + .1f * sinf(g.time * 4), 0x60ffe0a0);
         }
         loadMatrix(view);
-        auto soldier = [&](Vec at, Vec to, bool sits) {
+        auto soldier = [&](Vec at, Vec to, Trooper who) {
             at.z = world.height(at.x, at.y);
-            if (flat(at, view.o) < 110) drawSoldier(at, atan2f(to.y - at.y, to.x - at.x), sits, g.time);
+            if (flat(at, view.o) < 110) drawSoldier(at, atan2f(to.y - at.y, to.x - at.x), who, g.time);
         };
-        soldier(SERGEANT, g.screen == Game::TITLE ? START : g.me.pos, false);
-        soldier(OPERATOR, g.me.pos, true);
+        soldier(SERGEANT, g.screen == Game::TITLE ? START : g.me.pos, WHITLOCK);
+        soldier(OPERATOR, g.me.pos, RUIZ);
         for (const Dino &d : g.dino) if (d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
         for (const Puff &p : g.puff) if (p.age < p.life) {
             float k = p.age / p.life;
@@ -736,7 +751,7 @@ bool init() {
     pvr_fog_table_color(1, ((HORIZON >> 16) & 255) / 255.f, ((HORIZON >> 8) & 255) / 255.f, (HORIZON & 255) / 255.f);
     pvr_fog_table_linear(FOG_START, FAR);
 
-    static const char *const names[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "billboard", "smoke", "glow", "rift", "font"};
+    static const char *const names[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "billboard", "smoke", "glow", "rift", "font", "trooper", "feather"};
     for (int t = 0; t < T_COUNT; ++t) {
         char path[32];
         snprintf(path, sizeof path, "%s.tex", names[t]);
@@ -753,9 +768,9 @@ bool init() {
     enum { FOG = 1, NOFOG = 2, ADD = 4, NOWRITE = 8, ALWAYS = 16 };
     struct Desc { int list; int tex; int flags; };
     static const Desc desc[M_COUNT] = {
-        {0, T_GROUND, FOG}, {0, T_GRASS, FOG}, {0, T_ROCK, FOG}, {0, T_BARK, FOG}, {0, T_METAL, FOG}, {0, T_RAPTOR, FOG}, {0, T_LONGNECK, FOG}, {0, T_TYRANT, FOG}, {0, T_SOLDIER, FOG},
+        {0, T_GROUND, FOG}, {0, T_GRASS, FOG}, {0, T_ROCK, FOG}, {0, T_BARK, FOG}, {0, T_METAL, FOG}, {0, T_RAPTOR, FOG}, {0, T_LONGNECK, FOG}, {0, T_TYRANT, FOG}, {0, T_SOLDIER, FOG}, {0, T_TROOPER, FOG},
         {0, -1, FOG}, {0, -1, NOFOG}, {0, T_WATER, FOG},
-        {1, T_FOLIAGE, FOG}, {1, T_BILLBOARD, FOG},
+        {1, T_FOLIAGE, FOG}, {1, T_BILLBOARD, FOG}, {1, T_FEATHER, FOG},
         {2, T_GRASS, FOG}, {2, T_ROCK, FOG}, {2, T_WATER, FOG}, {2, T_SMOKE, NOFOG | NOWRITE}, {2, T_GLOW, NOFOG | ADD | NOWRITE}, {2, T_GLOW, NOFOG | ADD | NOWRITE},
         {2, T_GLOW, FOG | NOWRITE}, {2, T_RIFT, NOFOG | ADD | NOWRITE}, {2, T_FONT, NOFOG | ALWAYS}, {2, -1, NOFOG | ALWAYS}};
     static const pvr_list_t kind[3] = {PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY};
@@ -779,7 +794,7 @@ bool init() {
         pvr_poly_compile(&header[m], &c);
         listOf[m] = d.list;
     }
-    static const int capacity[3] = {11000, 7000, 5500};
+    static const int capacity[3] = {14000, 7000, 5500};
     for (int k = 0; k < 3; ++k) {
         lists[k].data = static_cast<pvr_vertex_t *>(aligned_alloc(32, capacity[k] * 32));
         lists[k].capacity = capacity[k];

@@ -61,11 +61,16 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 ## Stand und Messung
 
 Flycast (`shots.py` und `make pilot`): 60 Bilder pro Sekunde in allen
-Ansichten und im ganzen Kapitel. Die CPU braucht je Bild im Mittel 6–14 ms,
-in der Spitze 16 ms, bei höchstens rund 11.500 Eckpunkten. Frei bleiben
-3,1 MB Texturspeicher. Flycast bildet Cache, Speicherzugriffe und Füllrate
-nur ungefähr ab. Auf echter Hardware ist noch nichts gemessen, dort ist mit
-weniger zu rechnen.
+Ansichten und im ganzen Kapitel. Die CPU braucht je Bild im Mittel 6–16 ms,
+am meisten bei vier Räubern aus der Nähe (Spitze 18 ms), bei höchstens rund
+12.600 Eckpunkten. Frei bleiben 2,5 MB Texturspeicher. Flycast bildet Cache,
+Speicherzugriffe und Füllrate nur ungefähr ab. Auf echter Hardware ist noch
+nichts gemessen, dort ist mit weniger zu rechnen.
+
+Figuren haben drei Stufen nach Entfernung (`near`, `detail` in
+`creature.cpp`): Zwischenringe, Finger, Zahnreihen und gewölbte Augen gibt es
+nur in der Nähe. Die Zahl „verworfen“ der Rundreise muss 0 sein, sonst ist
+eine Eckpunktliste voll und Teile des Bildes fehlen.
 
 Offen:
 

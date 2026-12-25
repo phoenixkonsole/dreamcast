@@ -8,7 +8,7 @@ inline Vec operator*(Vec a, float k) { return {a.x * k, a.y * k, a.z * k}; }
 inline float dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline Vec cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 inline float length(Vec a) { return sqrtf(dot(a, a)); }
-inline Vec unit(Vec a) { float l = length(a); return l > 1e-6f ? a * (1 / l) : Vec{0, 0, 1}; }
+inline Vec unit(Vec a) { float d = dot(a, a); return d > 1e-12f ? a * (1 / sqrtf(d)) : Vec{0, 0, 1}; }
 inline Vec mix(Vec a, Vec b, float t) { return a + (b - a) * t; }
 inline float mix(float a, float b, float t) { return a + (b - a) * t; }
 inline float clamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }

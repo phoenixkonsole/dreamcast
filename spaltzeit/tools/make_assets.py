@@ -400,33 +400,228 @@ def textures():
     effects()
 
 
-def skins(m):
-    """u läuft um den Körper (0 Rücken, .5 Bauch, 1 Rücken), v von Schwanz bis Schnauze."""
+def feathered(body, r, count, length, width):
+    """Legt überlappende Federn über eine Grundfarbe, Spitzen zum Schwanz (oben)."""
+    n = body.shape[0]
+    im = Image.fromarray((np.clip(body * .55, 0, 1) * 255).astype("u1"), "RGB").resize((n * 2, n * 2), Image.BILINEAR)
+    dr = ImageDraw.Draw(im)
+    for y in np.sort(r.uniform(0, n * 1.06, count)):
+        x = r.uniform(0, n)
+        c = body[min(n - 1, int(y)), int(x)] * r.uniform(.78, 1.22)
+        l, w, lean = length * r.uniform(.8, 1.2), width * r.uniform(.8, 1.2), r.uniform(-1.5, 1.5)
+        col = tuple(int(v) for v in np.clip(c * 255, 0, 255))
+        rim = tuple(int(v * .5) for v in col)
+        for ox in (-n, 0, n):
+            q = [((x + ox + dx * w + lean * t) * 2, (y - l * t) * 2) for dx, t in ((-.35, 0), (-.5, .45), (-.3, .85), (0, 1), (.3, .85), (.5, .45), (.35, 0))]
+            dr.polygon(q, fill=col, outline=rim)
+            dr.line([q[0][0] + w * .7, q[0][1], q[3][0], q[3][1]], fill=rim)
+    return np.asarray(im.resize((n, n), Image.LANCZOS)) / 255
+
+
+def scaled(body, r, size, depth=.5):
+    """Schuppen als unregelmäßige Zellen mit dunklen Fugen und hellem Buckel."""
+    n = body.shape[0]
+    k = n // size
+    px, py = (np.arange(k) + r.uniform(.15, .85, (k, k))), (np.arange(k)[:, None] + r.uniform(.15, .85, (k, k)))
+    y, x = np.mgrid[0:n, 0:n] / size
+    d1, d2 = np.full((n, n), 9.), np.full((n, n), 9.)
+    for dj in (-1, 0, 1):
+        for di in (-1, 0, 1):
+            j, i = np.floor(y).astype(int) + dj, np.floor(x).astype(int) + di
+            d = np.hypot(px[j % k, i % k] + (i - i % k) - x, py[j % k, i % k] + (j - j % k) - y)
+            d2 = np.where(d < d1, d1, np.minimum(d2, d))
+            d1 = np.minimum(d1, d)
+    seam = smooth(0, .3, d2 - d1)
+    return body * ((1 - depth) + depth * seam * (1.35 - .45 * d1))[..., None]
+
+
+def paint_head(body, mask, lip, eye):
+    """Kopf im unteren Viertel: Lippenlinie, Nüstern, Maske um das Auge."""
+    n = body.shape[0]
+    top = int(n * .75)
+    im = Image.fromarray((np.clip(body, 0, 1) * 255).astype("u1"), "RGB")
+    over = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(over)
+    for m in (False, True):
+        X = lambda u: (1 - u if m else u) * n
+        V = lambda v: top + v * (n - top)
+        def spot(u, v, ru, rv, c):
+            dr.ellipse([X(u) - ru * n, V(v) - rv * (n - top), X(u) + ru * n, V(v) + rv * (n - top)], fill=c)
+        spot(.17, .30, .085, .20, mask + (190,))
+        spot(.18, .30, .05, .11, tuple(int(c * .5) for c in mask) + (255,))
+        dr.line([(X(.33), V(.18)), (X(.345), V(.45)), (X(.33), V(.8)), (X(.30), V(1))], fill=lip + (255,), width=3)
+        dr.line([(X(.315), V(.2)), (X(.33), V(.45)), (X(.315), V(.8))], fill=eye + (120,), width=2)
+        spot(.14, .87, .022, .045, (18, 12, 10, 255))
+    im.paste(over.filter(ImageFilter.GaussianBlur(.8)), (0, 0), over.filter(ImageFilter.GaussianBlur(.8)))
+    return im
+
+
+def skins(_):
+    """u läuft um den Körper (0 Rücken, .5 Bauch, 1 Rücken). v: bis .72 Körper
+    vom Schwanz an, ab .75 der Kopf bis zur Schnauze."""
+    m = 256
+    r = np.random.default_rng(61)
     u = np.abs(np.arange(m)[None, :] / m - .5) * 2          # 1 Rücken, 0 Bauch
     v = np.arange(m)[:, None] / m
-    fine, mid = noise(m, 32, 61, 3), noise(m, 10, 62, 3)
-    # Räuber im Federkleid: rostbraun, dunkle Bänder, heller Bauch
-    streak = noise(m, 4, 63, 2) * .3 + .7 * np.random.default_rng(5).random((1, m)).repeat(m, 0)
-    band = smooth(.35, .7, np.sin(v * 44 + mid * 3) * .5 + .5) * smooth(.25, .55, u)
-    body = ramp(u + (fine - .5) * .2, (.90, .80, .60), (.76, .46, .20), (.48, .24, .12))
-    body = body * (1 - .72 * band[..., None]) * (.8 + .4 * streak[..., None])
-    texture("raptor", rgb(body), 0)
-    # Langhals: schiefergrün, Netz aus Falten, große Flecken
-    net = np.abs(noise(m, 20, 64, 2) - .5) * 2
-    spots = smooth(.52, .6, noise(m, 7, 65, 2)) * smooth(.3, .6, u)
-    body = ramp(u + (mid - .5) * .3, (.74, .70, .54), (.46, .52, .42), (.27, .36, .35))
-    body = body * (.72 + .34 * smooth(0, .22, net)[..., None]) * (1 - .3 * spots[..., None])
-    texture("longneck", rgb(body), 0)
-    # Großer Räuber: fast schwarz, ziegelrote Flanken, vernarbt
-    scale = noise(m, 48, 66, 2)
-    body = ramp(u + (mid - .5) * .35, (.62, .52, .40), (.46, .20, .14), (.13, .13, .15), (.09, .10, .12))
-    scar = smooth(.03, 0, np.abs(noise(m, 6, 67, 4) - .47))
-    body = body * (.7 + .5 * scale[..., None]) + scar[..., None] * np.array([.2, .12, .1])
-    texture("tyrant", rgb(body), 0)
-    # Soldat: links Stoff, rechts Haut
-    cloth = ramp(noise(m, 8, 68, 4) * .6 + fine * .4, (.24, .27, .15), (.40, .43, .25))
-    skin = ramp(fine * .4 + .3, (.55, .36, .25), (.82, .60, .45))
-    texture("soldier", rgb(np.where((np.arange(m) < m // 2)[None, :, None], cloth, skin)), 0)
+    fine, mid = noise(m, 64, 61, 3), noise(m, 10, 62, 3)
+    head = smooth(.72, .77, v)
+    # Räuber im Federkleid: rostbraun, dunkle Bänder, heller Bauch, glatter Kopf
+    band = smooth(.35, .7, np.sin(v * 58 + mid * 3) * .5 + .5) * smooth(.25, .55, u) * (1 - head)
+    body = ramp(u + (fine - .5) * .15, (.93, .84, .66), (.78, .48, .22), (.50, .25, .12))
+    body = body * (1 - .74 * band[..., None])
+    bare = scaled(ramp(u + (mid - .5) * .2, (.88, .78, .58), (.80, .50, .26), (.56, .24, .13)), r, 5, .35)
+    plumed = feathered(body, r, 3600, 13, 6.5)
+    texture("raptor", paint_head(plumed * (1 - head[..., None]) + bare * head[..., None], (52, 26, 22), (44, 20, 18), (255, 214, 150)), 0)
+    # Langhals: schiefergrün, große Flecken, faltige Haut
+    fold = np.abs(noise(m, 14, 64, 3) - .5) * 2
+    spots = smooth(.50, .58, noise(m, 7, 65, 3)) * smooth(.3, .6, u)
+    body = ramp(u + (mid - .5) * .3, (.80, .76, .60), (.50, .56, .45), (.28, .38, .37))
+    body = body * (.7 + .34 * smooth(0, .16, fold)[..., None]) * (1 - .34 * spots[..., None])
+    texture("longneck", paint_head(scaled(body, r, 4, .20), (60, 66, 58), (40, 44, 40), (210, 206, 170)), 0)
+    # Großer Räuber: fast schwarz, ziegelrote Flanken, grobe Schuppen, Narben
+    body = ramp(u + (mid - .5) * .35, (.70, .60, .46), (.56, .25, .16), (.20, .17, .18), (.12, .14, .17))
+    stripe = smooth(.55, .75, np.sin(v * 40 + mid * 5) * .5 + .5) * smooth(.3, .5, u) * smooth(.95, .7, u)
+    body = body * (1 - .45 * stripe[..., None]) * (.85 + .4 * noise(m, 20, 66, 3)[..., None])
+    body = scaled(body, r, 6, .48)
+    scar = smooth(.012, 0, np.abs(noise(m, 5, 67, 3) - .47)) * smooth(.5, .62, noise(m, 4, 69, 2))
+    texture("tyrant", paint_head(body + scar[..., None] * np.array([.32, .2, .17]), (24, 18, 20), (22, 12, 12), (200, 120, 96)), 0)
+    # Arme des Spielers: links Stoff, rechts Haut
+    k = 128
+    f, w = noise(k, 32, 61, 3), noise(k, 64, 70, 1)
+    weave = .98 + .04 * ((np.arange(k)[None, :] + np.arange(k)[:, None]) % 2)
+    cloth = ramp(noise(k, 8, 68, 4) * .6 + f * .4, (.24, .27, .15), (.40, .43, .25)) * weave[..., None]
+    skin = ramp(f * .4 + .3 + (w - .5) * .12, (.55, .36, .25), (.82, .60, .45))
+    texture("soldier", rgb(np.where((np.arange(k) < k // 2)[None, :, None], cloth, skin)), 0)
+    feathers(r)
+    trooper()
+
+
+def feathers(r):
+    """Schwungfedern nebeneinander, Kiel unten, mit gestanzten Kanten."""
+    n = 512
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(im)
+    for k in range(9):
+        x, w, l = (k + .5) / 9 * n, n / 9 * 1.5, n * r.uniform(.86, .97)
+        for t in np.linspace(0, 1, 60):
+            y, half = n - l * t, w * .5 * min(1, .55 + t) * math.sqrt(max(0, 1 - max(0, t - .72) ** 2 / .0785))
+            dark = .34 if .52 < t < .64 or t > .86 else 1
+            for side, tone in ((-1, .86), (1, 1.0)):
+                c = tuple(int(q * tone * dark * (.9 + .2 * ((int(t * 60)) % 2))) for q in (236, 206, 170)) + (255,)
+                dr.polygon([(x, y), (x + side * half, y - 10), (x + side * half, y - 20), (x, y - 11)], fill=c)
+        dr.line([(x, n), (x, n - l * .95)], fill=(250, 236, 206, 255), width=5)
+        dr.line([(x + w * .5, n), (x + w * .5, n - l * .7)], fill=(70, 46, 34, 255), width=3)
+    texture("feather", im.resize((128, 128), Image.LANCZOS), 1)
+
+
+def trooper():
+    """Soldat, 256 x 256: Jacke, Hose, Helm links; zwei Gesichter, Stiefel, Haut rechts.
+    Die Mitte jedes Feldes liegt vorn."""
+    k = 2
+    n = 256 * k
+    r = np.random.default_rng(91)
+    weave = .93 + .14 * ((np.arange(n)[None, :] // 2 + np.arange(n)[:, None] // 2) % 2)
+    grain = noise(n, 64, 92, 3) * .35 + noise(n, 8, 93, 4) * .65
+    im = rgb(ramp(grain, (.25, .29, .16), (.45, .49, .30)) * weave[..., None])
+    dr = ImageDraw.Draw(im)
+    R = lambda x, y, w, h, **kw: dr.rectangle([x * k, y * k, (x + w) * k, (y + h) * k], **kw)
+    L = lambda pts, c, w=1: dr.line([(x * k, y * k) for x, y in pts], fill=c, width=int(w * k))
+    seam, webbing, brass, light = (44, 50, 28), (88, 84, 50), (150, 132, 70), (118, 126, 78)
+    # Jacke (0..128, 0..128), oben die Schultern
+    for x in (29, 83):
+        R(x, 38, 16, 20, outline=seam)
+        dr.polygon([(q * k, w * k) for q, w in ((x, 38), (x + 16, 38), (x + 16, 44), (x + 8, 48), (x, 44))], fill=(82, 90, 52), outline=seam)
+        dr.ellipse([(x + 7) * k, 43 * k, (x + 9) * k, 45 * k], fill=seam)
+    R(61, 8, 6, 96, fill=(84, 92, 54), outline=seam)
+    for y in range(16, 100, 14):
+        dr.ellipse([63 * k, y * k, 65.4 * k, (y + 2.4) * k], fill=seam)
+    dr.polygon([(q * k, w * k) for q, w in ((50, 4), (64, 18), (78, 4), (86, 12), (68, 30), (60, 30), (42, 12))], fill=(90, 98, 58), outline=seam)
+    for x in (50, 78, 16, 112):                       # Tragegurte
+        L([(x, 0), (x, 100)], (52, 50, 30), 7)
+        L([(x, 0), (x, 100)], webbing, 5)
+    R(0, 98, 128, 10, fill=webbing, outline=(48, 46, 28))   # Koppel
+    R(59, 97, 10, 12, fill=brass, outline=(70, 60, 30))
+    for x in range(4, 128, 7):
+        dr.ellipse([x * k, 102 * k, (x + 1.6) * k, 103.6 * k], fill=(40, 38, 24))
+    for _ in range(26):                              # Falten und Schmutz
+        x, y = r.uniform(0, 128), r.uniform(20, 126)
+        L([(x, y), (x + r.uniform(-9, 9), y + r.uniform(3, 9))], seam if r.random() < .6 else light, .7)
+    # Hose (0..128, 128..192)
+    L([(32, 128), (32, 192)], seam, 1)
+    L([(96, 128), (96, 192)], seam, 1)
+    for x in (22, 86):
+        R(x, 146, 20, 20, fill=(74, 82, 48), outline=seam)
+        R(x, 146, 20, 6, fill=(84, 92, 54), outline=seam)
+    dr.ellipse([50 * k, 158 * k, 78 * k, 178 * k], fill=(96, 90, 60))
+    for y in range(180, 192, 3):
+        L([(0, y), (128, y + 1)], seam, .8)
+    # Helmbezug (0..128, 192..256): Laubmuster, unten ein Band
+    for _ in range(170):
+        x, y = r.uniform(0, 128), r.uniform(192, 240)
+        c = [(56, 66, 34), (112, 118, 66), (92, 72, 44), (42, 46, 28)][int(r.integers(4))]
+        a, b = r.uniform(3, 8), r.uniform(2, 4)
+        dr.ellipse([(x - a) * k, (y - b) * k, (x + a) * k, (y + b) * k], fill=c)
+    R(0, 238, 128, 6, fill=(38, 42, 28))
+    R(84, 230, 9, 14, fill=(196, 188, 160), outline=(90, 84, 66))      # Verbandspäckchen im Band
+    R(0, 250, 128, 6, fill=(48, 52, 32))
+    # Gesichter (128..256, 0..96 und 96..192)
+    for y0, tone, hair, old in ((0, (205, 148, 112), (92, 76, 60), True), (96, (158, 102, 70), (26, 20, 18), False)):
+        cell = np.array(tone) / 255 * (.88 + .24 * noise(256, 32, 94 + y0, 4)[:192, :, None])
+        im.paste(rgb(cell), (256, y0 * k))
+        dr = ImageDraw.Draw(im)
+        dark, deep, warm = (tuple(int(c * q) for c in tone) for q in (.68, .42, 1.13))
+        F = lambda x, v: (192 + x, y0 + 96 * (1 - v))        # x Pixel ab Mitte, v 0 Hals .. 1 Stirn
+        def E(x, v, a, b, c):
+            px, py = F(x, v)
+            dr.ellipse([(px - a) * k, (py - b) * k, (px + a) * k, (py + b) * k], fill=c)
+        R(128, y0, 34, 60, fill=hair)
+        R(222, y0, 34, 60, fill=hair)
+        R(160, y0 + 36, 3, 20, fill=hair)
+        R(221, y0 + 36, 3, 20, fill=hair)
+        E(0, .22, 26, 7, dark)                               # Schatten unter dem Kinn
+        for sx in (-1, 1):
+            E(sx * 19, .50, 8, 9, warm)
+            E(sx * 11, .70, 7.5, 5.5, dark)                  # Augenhöhle
+            E(sx * 11, .700, 5.0, 2.0, (206, 196, 180))
+            E(sx * 11, .702, 2.4, 2.1, (72, 84, 78) if old else (50, 32, 20))
+            E(sx * 11, .705, 1.1, 1.3, (12, 10, 10))
+            E(sx * 11 + .8, .717, .6, .6, (255, 255, 255))
+            a, b = F(sx * 5, .712), F(sx * 17, .708)
+            L([a, F(sx * 11, .732), b], deep, 1.8)           # Oberlid
+            L([F(sx * 4, .762), F(sx * 12, .785), F(sx * 18, .758)], hair, 2.6)
+            L([F(sx * 5, .56), F(sx * 10, .46)], dark, 1)    # Wangenfalte
+            if old:
+                L([F(sx * 17, .72), F(sx * 23, .74)], dark, .8)
+                L([F(sx * 17, .69), F(sx * 23, .66)], dark, .8)
+                L([F(sx * 6, .645), F(sx * 15, .64)], dark, .8)
+        E(0, .60, 3, 11, warm)
+        E(-2.6, .515, 1.4, 1, deep)
+        E(2.6, .515, 1.4, 1, deep)
+        E(0, .405, 9.5, 3.4, tuple(int(c * q) for c, q in zip(tone, (.86, .66, .64))))
+        L([F(-9.5, .408), F(0, .418), F(9.5, .408)], deep, 1.2)
+        E(0, .345, 7, 1.4, dark)
+        if old:                                              # Schnurrbart, Stirnfalten, Stoppeln
+            dr.polygon([(q[0] * k, q[1] * k) for q in (F(-13, .39), F(-9, .465), F(0, .49), F(9, .465), F(13, .39), F(8, .43), F(0, .435), F(-8, .43))], fill=hair)
+            L([F(-13, .88), F(0, .895), F(13, .88)], dark, .9)
+            L([F(-11, .93), F(11, .93)], dark, .9)
+        else:
+            E(20, .60, 5, 1, (120, 34, 26))                  # Schramme
+            L([F(15, .62), F(25, .58)], (92, 22, 18), 1)
+        for _ in range(900 if old else 350):
+            x, q = r.uniform(-30, 30), r.uniform(.2, .47)
+            px, py = F(x, q)
+            dr.point([(px * k, py * k)], fill=dark)
+        for _ in range(7):                                   # Schlamm
+            E(r.uniform(-30, 30), r.uniform(.25, .95), r.uniform(1, 4), r.uniform(.6, 2), tuple(int(c * .8) for c in tone))
+    # Stiefel (128..192, 192..256) und Haut (192..256, 192..256)
+    R(128, 192, 64, 64, fill=(46, 38, 32))
+    R(152, 192, 16, 44, fill=(58, 60, 40))
+    for y in range(196, 236, 5):
+        L([(154, y), (166, y + 3)], (24, 20, 18), 1.2)
+        L([(166, y), (154, y + 3)], (24, 20, 18), 1.2)
+    R(128, 246, 64, 10, fill=(24, 22, 20))
+    im.paste(rgb(np.array((198, 142, 108)) / 255 * (.86 + .28 * noise(128, 16, 97, 4)[..., None])), (192 * k, 192 * k))
+    texture("trooper", im.resize((256, 256), Image.LANCZOS), 0)
 
 
 def effects():
@@ -668,10 +863,24 @@ def rifle():
     arms, white = Mesh(), (1, 1, 1)
     hand = lambda *a: arms.tube(*a, 6, white, 1, .4, True, .55)
     sleeve = lambda *a: arms.tube(*a, 8, white, 2, .4, False, .05)
-    hand([(-.07, -.04, -.07), (-.03, -.012, -.085), (.01, .03, -.075)], [(.034, .042), (.042, .048), (.022, .032)])
-    sleeve([(-.06, -.035, -.09), (-.42, -.12, -.28)], [.040, .068])
-    hand([(.30, .05, -.045), (.35, .022, -.045), (.41, .034, -.012), (.44, .036, .012)], [(.030, .034), (.042, .040), (.030, .034), (.012, .014)])
-    sleeve([(.32, .045, -.055), (.02, .22, -.27)], [.036, .062])
+    finger = lambda pts, w: arms.tube(pts, [w, w * 1.04, w * .92, w * .5], 5, white, 1, .4, True, .55)
+    # rechte Hand am Griff
+    hand([(-.085, -.040, -.080), (-.050, -.020, -.082), (-.015, .004, -.080)], [(.030, .042), (.036, .046), (.024, .040)])
+    for q in range(4):
+        z = -.052 - q * .021
+        finger([(-.030, -.034, z), (.004, -.032, z - .002), (.012, .004, z - .003), (-.012, .026, z - .002)], .0115)
+    finger([(-.075, -.012, -.050), (-.050, .022, -.036), (-.015, .034, -.034), (.015, .034, -.036)], .0125)
+    sleeve([(-.10, -.052, -.10), (-.13, -.060, -.115), (-.42, -.13, -.28)], [.050, .047, .070])
+    # linke Hand unter dem Vorderschaft
+    hand([(.270, .056, -.058), (.315, .040, -.052), (.370, .022, -.046), (.420, .012, -.042)], [(.026, .026), (.034, .030), (.037, .026), (.030, .020)])
+    for q in range(4):
+        x = .335 + q * .024
+        finger([(x, .000, -.050), (x + .003, -.034, -.044), (x + .003, -.046, -.014), (x, -.036, .012)], .0118)
+    finger([(.310, .052, -.040), (.345, .058, -.010), (.385, .050, .018), (.415, .038, .030)], .0130)
+    arms.tube([(.275, .056, -.060), (.225, .082, -.094)], [.026, .030], 8, white, 1, .4, False, .55)
+    sleeve([(.236, .076, -.088), (.200, .096, -.112), (.02, .22, -.27)], [.041, .040, .064])
+    m.tube([(.262, .062, -.069), (.247, .070, -.079)], [.0305, .031], 8, (.22, .17, .12), 1)
+    m.tube([(.250, .078, -.044), (.246, .083, -.038)], [.016, .014], 8, (.75, .72, .6), 1, 1, True)
     save_mesh("rifle", [(METAL, 0, m), (SOLDIER, 0, arms)])
 
 

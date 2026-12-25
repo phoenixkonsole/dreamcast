@@ -8,7 +8,7 @@ OUT  := ../build/spaltzeit
 RD   := $(OUT)/romdisk
 SRC  := main game world render creature
 HDR  := $(wildcard src/*.h)
-FLAGS := -std=gnu++20 -O2 -ffast-math -Wall -Wextra -Wno-missing-field-initializers
+FLAGS := -std=gnu++20 -O2 -ffast-math $(if $(KOS_BASE),-mfsrra -mfsca) -Wall -Wextra -Wno-missing-field-initializers
 
 all: $(OUT)/spaltzeit.elf
 tour: $(OUT)/tour.elf
