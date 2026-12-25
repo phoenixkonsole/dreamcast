@@ -205,6 +205,12 @@ bool idDeviceContext::ClippedCoords(float *x, float *y, float *w, float *h, floa
 		if ( ow <= 0.0f || oh <= 0.0f ) {
 			break;
 		}
+#ifdef ID_DREAMCAST_PORT
+		// most letters are inside: nothing to cut, no divisions
+		if ( ox >= clipRect->x && oy >= clipRect->y && ox + ow <= clipRect->x + clipRect->w && oy + oh <= clipRect->y + clipRect->h ) {
+			continue;
+		}
+#endif
 
 		if (*x < clipRect->x) {
 			*w -= clipRect->x - *x;
@@ -338,6 +344,7 @@ void idDeviceContext::DrawStretchPic(float x, float y, float w, float h, float s
 	verts[0].xyz[2] = 0;
 	verts[0].st[0] = s1;
 	verts[0].st[1] = t1;
+#ifndef ID_DREAMCAST_PORT
 	verts[0].normal[0] = 0;
 	verts[0].normal[1] = 0;
 	verts[0].normal[2] = 1;
@@ -347,11 +354,13 @@ void idDeviceContext::DrawStretchPic(float x, float y, float w, float h, float s
 	verts[0].tangents[1][0] = 0;
 	verts[0].tangents[1][1] = 1;
 	verts[0].tangents[1][2] = 0;
+#endif
 	verts[1].xyz[0] = x + w;
 	verts[1].xyz[1] = y;
 	verts[1].xyz[2] = 0;
 	verts[1].st[0] = s2;
 	verts[1].st[1] = t1;
+#ifndef ID_DREAMCAST_PORT
 	verts[1].normal[0] = 0;
 	verts[1].normal[1] = 0;
 	verts[1].normal[2] = 1;
@@ -361,11 +370,13 @@ void idDeviceContext::DrawStretchPic(float x, float y, float w, float h, float s
 	verts[1].tangents[1][0] = 0;
 	verts[1].tangents[1][1] = 1;
 	verts[1].tangents[1][2] = 0;
+#endif
 	verts[2].xyz[0] = x + w;
 	verts[2].xyz[1] = y + h;
 	verts[2].xyz[2] = 0;
 	verts[2].st[0] = s2;
 	verts[2].st[1] = t2;
+#ifndef ID_DREAMCAST_PORT
 	verts[2].normal[0] = 0;
 	verts[2].normal[1] = 0;
 	verts[2].normal[2] = 1;
@@ -375,11 +386,13 @@ void idDeviceContext::DrawStretchPic(float x, float y, float w, float h, float s
 	verts[2].tangents[1][0] = 0;
 	verts[2].tangents[1][1] = 1;
 	verts[2].tangents[1][2] = 0;
+#endif
 	verts[3].xyz[0] = x;
 	verts[3].xyz[1] = y + h;
 	verts[3].xyz[2] = 0;
 	verts[3].st[0] = s1;
 	verts[3].st[1] = t2;
+#ifndef ID_DREAMCAST_PORT
 	verts[3].normal[0] = 0;
 	verts[3].normal[1] = 0;
 	verts[3].normal[2] = 1;
@@ -389,6 +402,7 @@ void idDeviceContext::DrawStretchPic(float x, float y, float w, float h, float s
 	verts[3].tangents[1][0] = 0;
 	verts[3].tangents[1][1] = 1;
 	verts[3].tangents[1][2] = 0;
+#endif
 
 	bool ident = !mat.IsIdentity();
 	if ( ident ) {
