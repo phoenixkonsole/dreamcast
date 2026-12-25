@@ -2,6 +2,8 @@
  * An SH-4 Linux compiler and qemu-sh4 do for it (Debian: gcc-sh4-linux-gnu, qemu-user); RT is the folder adapt.py made:
  *   sh4-linux-gnu-gcc -static -O2 -w -fno-strict-aliasing -DFE_DOWNWARD=0 -DFE_UPWARD=0 -IRT/core -o t tests/jit86_test.c RT/qmath/... -lm && qemu-sh4 ./t [count] [seed] */
 static int ahead = 8;
+static unsigned softs;                  /* constants changed in translated code */
+#define J86_CHANGED() softs++
 #define J86_AHEAD ahead
 #include "qrx86core.c"
 #define CODE 0x10000u
@@ -16,7 +18,8 @@ static void make(void)
 {
     static const uint8_t often[] = { 0x89, 0x8B, 0x8B, 0x01, 0x03, 0x29, 0x2B, 0x39, 0x3B, 0x85, 0x83, 0x83, 0x81, 0x31, 0x33, 0x21, 0x0B, 0x88, 0x8A, 0x3A, 0x38, 0x80, 0x84, 0x04, 0x3C,
         0xFF, 0xFF, 0xF7, 0xF7, 0xC1, 0xD1, 0xD3, 0xC0, 0xC7, 0xC6, 0x8D, 0x69, 0x6B, 0x13, 0x1B, 0x11, 0x19, 0xFE, 0xD9, 0xD8, 0xDD, 0xDE, 0xDB, 0xA1, 0xA3, 0x9E, 0xDF };
-    unsigned n = 0;
+    static unsigned field[4000], store[4000];           /* places of constants, and of the addresses of stores */
+    unsigned n = 0, nf = 0, ns = 0, q;
     while (n < sizeof text - 32) {
         uint8_t w[20];
         j86_op o;
@@ -25,9 +28,10 @@ static void make(void)
         for (k = 0; k < sizeof w; k++) w[k] = rnd();
         k = rnd() % 16;
         if (k < 2) w[0] = 0x70 | (w[0] & 15);
-        else if (k == 2) { w[1] = w[0]; w[0] = 0x0F; i = 1; if (rnd() & 1) { static const uint8_t x[] = { 0x94, 0x9C, 0x92, 0x4C, 0x44, 0xAF, 0xB6, 0xB7, 0xBE, 0xBF, 0x9F, 0x47, 0xC9, 0x84, 0x8F }; w[1] = x[rnd() % sizeof x]; } }
+        else if (k == 2) { w[1] = w[0]; w[0] = 0x0F; i = 1; if (rnd() & 1) { static const uint8_t x[] = { 0x94, 0x9C, 0x92, 0x4C, 0x44, 0xAF, 0xB6, 0xB7, 0xBE, 0xBF, 0x9F, 0x47, 0xC9, 0x84, 0x8F, 0xA4, 0xA4, 0xAC, 0xA5, 0xAD }; w[1] = x[rnd() % sizeof x]; } }
         else if (k < 12) w[0] = often[rnd() % sizeof often];
         else if (k == 12) { w[1] = often[rnd() % 40]; w[0] = 0x66; i = 1; }
+        if (w[0] == 0x0F && (w[1] & 0xF6) == 0xA4 && rnd() % 4) w[2] |= 0xC0;
         if (rnd() % 2) { v = rnd() % 2 ? DATA + (rnd() % 0x5F00 & ~(rnd() % 4 ? 3u : 0u)) : rnd() % 128; memcpy(w + i + 2 + rnd() % 2, &v, 4); }
         if (rnd() % 8 && w[i] != 0x8D && (w[i + 1] >> 6) != 3 && ((w[0] & 0xF0) != 0x70)) {        /* a place that is there: absolute, or in the stack */
             if (rnd() % 3) { w[i + 1] = (w[i + 1] & 0x38) | 5; v = DATA + (rnd() % 0x5F00 & ~(rnd() % 6 ? 3u : 0u)); memcpy(w + i + 2, &v, 4); }
@@ -44,7 +48,17 @@ static void make(void)
         if (o.k >= J_JCC && o.k != J_JCC && rnd() % 3) continue;
         if (o.k == J_CALL || o.k == J_JMP || o.k == J_JCC) if (o.val - CODE >= 0x1F00) continue;
         if (!o.len) o.len = 1;
+        if (o.k == J_MOV && !o.dir && o.rm == J_NONE && o.base == J_NONE && o.idx == J_NONE && o.dpos) store[ns++] = n + o.dpos;
+        else { if (o.ipos) field[nf++] = n + o.ipos; if (o.dpos && rnd() % 5 == 0) field[nf++] = n + o.dpos; }
         memcpy(text + n, w, o.len); n += o.len;
+    }
+    /* programs that change constants of their own instructions, near by */
+    for (q = 0; q < ns; q++) if (rnd() % 2) {
+        unsigned k;
+        uint32_t v;
+        for (k = 0; k < nf && field[k] < store[q]; k++) {}
+        k += rnd() % 9; k = k < 4 ? 0 : k - 4;
+        if (k < nf) { v = CODE + field[k] + (rnd() % 16 == 0); memcpy(text + store[q], &v, 4); }
     }
 }
 static void print(const char *n, x86cpu *c)
@@ -86,14 +100,15 @@ int main(int argc, char **argv)
         a.top = rnd() & 7; a.fsw = 0; a.fcw = 0x37F; a.ftw = 0; memset(a.st_exact, 0, 8); memset(a.st_int, 0, 64); memset(a.st_was, 0, 64);
         memset(a.xmm, 0, sizeof a.xmm); memset(a.mmx, 0, sizeof a.mmx); a.mxcsr = 0x1F80; a.simd_live = 0;
         x86_set_flags(&a, rnd() & (X86_ARITH | (rnd() % 8 ? 0 : X86_DF)));
-        { uint32_t eip = rnd() % 0x1E00; a.eip = CODE + eip; }
+        { static uint32_t eip; if (i % 16 == 0 || rnd() % 4 == 0) eip = rnd() % 0x1E00; a.eip = CODE + eip; }      /* often the same place, whose constants have changed meanwhile */
+        if (a.j_state && i % 16 == 0) { j86_holds(&a, CODE, 0x1000, 1); j86_holds(&a, CODE + 0x1000, 0x1000, 1); memset(a.j_state->soft, 0, sizeof a.j_state->soft); a.j_state->nsoft = 0; }
         a.fault = 0; a.stop = 0; a.fault_eip = 0; memcpy(a.sreg, b.sreg, sizeof a.sreg);
         memcpy(b.r, a.r, 32); b.eip = a.eip; b.eflags = a.eflags; b.lf_op = 0; b.fault = 0; b.stop = 0; b.fault_eip = 0; b.f_lim = 0;
         memcpy(b.st, a.st, sizeof a.st); b.top = a.top; b.fsw = a.fsw; b.fcw = a.fcw; b.ftw = a.ftw; memset(b.st_exact, 0, 8); memset(b.st_int, 0, 64); memset(b.st_was, 0, 64);
         memset(b.xmm, 0, sizeof b.xmm); memset(b.mmx, 0, sizeof b.mmx); b.mxcsr = 0x1F80; b.simd_live = 0;
         s = b;
         if (a.j_state) memset(a.j_state->warm, 255, sizeof a.j_state->warm);
-        if (a.j_state && rnd() % 64 == 0) memset(a.j_state->churn, 0, 256);
+        if (a.j_state && rnd() % 32 == 0) memset(a.j_state->churn, 0, 256);
         a.left = 1u << 30; b.left = 1u << 30;
         killed = a.j_state ? a.j_state->killed : 0;
         a.jb = &jb;
@@ -113,6 +128,11 @@ int main(int argc, char **argv)
             exec_one(&b);
         }
         steps += n; native += did;
+        if (a.j_state) for (k = 0; k < J86_SOFT; k++) {         /* the literals are what memory holds */
+            j86_softw *w = &a.j_state->soft[k];
+            j86_patch *t;
+            for (t = w->l; t; t = t->next) if (t->b->eip != J86_DEAD && *t->lit != ld32(ma + w->a - CODE)) { printf("test %lu: literal of %x in block %x is %x, not %x\n", i, w->a, t->b->eip, *t->lit, ld32(ma + w->a - CODE)); ok = 0; }
+        }
         if (a.fault) faults++;
         if (a.fault && b.fault == a.fault && a.fault_eip == b.fault_eip && !memcmp(a.r, b.r, 32) && !memcmp(ma, image(&b, mb), SIZE)) ok = 1;
         if (!ok) {
@@ -125,6 +145,6 @@ int main(int argc, char **argv)
             for (k = 0, n = 0; k < SIZE && n < 6; k++) if (ma[k] != mb[k]) { printf(" mem %05x: %02x %02x\n", CODE + k, ma[k], mb[k]); n++; }
         }
     }
-    printf("%lu programs, %lu steps, %lu by the translator, %lu faults, %u blocks, %u killed, %u dropped: %lu differ\n", i, steps, native, faults, a.j_state->blocks, a.j_state->killed, a.j_state->flushes, bad);
+    printf("%lu programs, %lu steps, %lu by the translator, %lu faults, %u blocks, %u killed, %u dropped, %u constants changed: %lu differ\n", i, steps, native, faults, a.j_state->blocks, a.j_state->killed, a.j_state->flushes, softs, bad);
     return bad != 0;
 }
