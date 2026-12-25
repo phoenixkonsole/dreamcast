@@ -12,6 +12,7 @@
 #include "moh_events.h"
 #include "moh_sound.h"
 #include "moh_view.h"
+#include "moh_effects.h"
 
 extern "C" qboolean MOH_NextMessageValue(int *value);
 
@@ -85,7 +86,7 @@ struct Later { int time; short entity, count; const dtiki_t *tiki; char **args; 
 
 void run(gentity_t *e, const dtiki_t *tiki, char **args, int count, bool onlySteps, bool onlySounds) {
     const char *what = args[0];
-    if (!Q_stricmp(what, "commanddelay") && count > 2) {
+    if (!Q_stricmp(what, "commanddelay") && count > 2 && !strstr(args[2], "spawn")) {
         for (Later &l : later) if (!l.count) {
             l = {svs.time + int(atof(args[1]) * 1000), short(e->s.number), short(count - 2), tiki, args + 2};
             return;
@@ -93,6 +94,11 @@ void run(gentity_t *e, const dtiki_t *tiki, char **args, int count, bool onlySte
         return;
     }
     if (!onlySteps && count > 1) {
+        if (!Q_stricmp(what, "viewkick")) {
+            const gentity_t *g = SV_GentityNum(e->s.number);        // the weapon in the hands of the player
+            if (g->s.parent == 0) viewKick(args, count);
+            return;
+        }
         if (!Q_stricmp(what, "sound")) { playAlias(tiki, args[1], e->s.number, middle(e)); return; }
         if (!Q_stricmp(what, "stopaliaschannel")) {
             AliasListNode_t *a;
@@ -100,7 +106,7 @@ void run(gentity_t *e, const dtiki_t *tiki, char **args, int count, bool onlySte
             return;
         }
     }
-    if (onlySounds) return;
+    if (onlySounds || (!onlySteps && effectCommand(e->s.number, args, count))) return;
     if (!Q_stricmp(what, "footstep")) {
         const char *how = count > 2 ? args[2] : "run";
         if (!Q_stricmp(how, "walk")) return;            // silent, as in the single player game
@@ -187,12 +193,19 @@ void steps(gentity_t *e, Vec ears) {
     }
 }
 
+dtiki_t *started[MAX_GENTITIES];
+
 void animations(Vec ears) {
     static short step;
     if (++step <= 0) step = 1;
     for (int i = 0; i < ge->num_entities; ++i) {
         gentity_t *e = SV_GentityNum(i);
+        if (!e->inuse) started[i] = nullptr;
         if (!e->inuse || !e->r.linked || !e->tiki || !e->tiki->a || (e->r.svFlags & SVF_NOCLIENT)) continue;
+        if (started[i] != e->tiki) {                        // commands for its whole life: emitters
+            started[i] = e->tiki;
+            for (int k = 0; k < e->tiki->a->num_client_initcmds; ++k) { const dtikicmd_t &c = e->tiki->a->client_initcmds[k]; if (c.num_args && strcmp(c.args[0], "sfx")) effectCommand(i, c.args, c.num_args); }
+        }
         follow(e, e->tiki, e->s.frameInfo, i, step);
         steps(e, ears);
     }
@@ -217,6 +230,36 @@ Vec place() {
 }
 Vec direction() { vec3_t v; ByteToDir(value(), v); return vec(v); }
 
+void burst(const char *what, int large, Vec at, Vec normal) {
+    char name[MAX_QPATH];
+    if (!Q_stricmp(what, "grill")) what = "metal";
+    if (!Q_stricmp(what, "gravel")) what = "stone";
+    if (!Q_stricmp(what, "puddle")) what = "water";
+    Com_sprintf(name, sizeof(name), "models/fx/bh_%s_%s.tik", what, large ? "hard" : "lite");
+    effectAt(name, at, normal);
+}
+
+void explosion(bool rocket, Vec at) {
+    vec3_t from = {at.x, at.y, at.z}, to = {at.x, at.y, at.z - 64};
+    trace_t t;
+    Vec up{0, 0, 1};
+    playAlias(nullptr, rocket ? "bazooka_exp" : "grenade_explode", ENTITYNUM_NONE, at);
+    if (SV_PointContents(from, -1) & MASK_WATER) { effectAt("models/fx/grenexp_water.tik", at, up); return; }
+    SV_Trace(&t, from, vec3_origin, vec3_origin, to, ENTITYNUM_NONE, CONTENTS_SOLID, qfalse, qfalse);
+    if (t.fraction < 1 && !t.startsolid) {
+        char name[MAX_QPATH];
+        up = vec(t.plane.normal);
+        Vec ground = vec(t.endpos);
+        const char *what = surfaceName(t.surfaceFlags);
+        Com_sprintf(name, sizeof(name), "models/fx/grenexp_%s.tik", what);
+        effectAt(name, ground + up, up);
+        static const char *const hard[] = {"carpet", "gravel", "stone", "paper", "wood", "metal"};
+        for (const char *h : hard) if (!strcmp(h, what)) { effectHole("blastmark", ground, up, 64 * (0.9f + 0.2f * chance()), chance() * 6.28f); break; }
+        at = ground + up * 33;
+    }
+    effectAt(rocket ? "models/fx/bazookaexp_base.tik" : "models/fx/grenexp_base.tik", at, up);
+}
+
 void hit(Vec at, Vec normal, int large, const char *what) {
     if (!what) {
         Vec a = at + normal * 2, b = at - normal * 4;
@@ -229,9 +272,13 @@ void hit(Vec at, Vec normal, int large, const char *what) {
     char name[32];
     Com_sprintf(name, sizeof(name), "snd_bh_%s", what);
     playAlias(nullptr, name, ENTITYNUM_NONE, at, large ? 1 : 0.75f);
+    bool soft = !Q_stricmp(what, "foliage") || !Q_stricmp(what, "sand") || !Q_stricmp(what, "puddle") || !Q_stricmp(what, "gravel");
+    Com_sprintf(name, sizeof(name), "bhole_%s", what);
+    if (!soft) effectHole(name, at, normal, 2, 0);
+    burst(what, large, at + normal, normal);
 }
 
-void bullet(Vec from, Vec to, int large) {
+void bullet(Vec from, Vec to, int large, const Vec *barrel) {
     Vec way = to - from;
     float length = sqrtf(dot(way, way));
     if (length < 1) return;
@@ -242,6 +289,7 @@ void bullet(Vec from, Vec to, int large) {
     SV_Trace(&t, a, vec3_origin, vec3_origin, b, 0, CONTENTS_SOLID | CONTENTS_WATER, qfalse, qfalse);
     if (t.fraction < 1 && !t.startsolid && !(t.surfaceFlags & SURF_SKY))
         hit(vec(t.endpos), vec(t.plane.normal), large, t.contents & CONTENTS_WATER ? "puddle" : surfaceName(t.surfaceFlags));
+    if (barrel) effectTracer(*barrel, t.fraction < 1 ? vec(t.endpos) : to);
     // it whistles when it passes close by
     const playerState_t *ps = SV_GameClientNum(0);
     Vec ears{ps->origin[0], ps->origin[1], ps->origin[2] + ps->viewheight}, d = ears - from;
@@ -267,11 +315,13 @@ void messages() {
         int kind = newNumber(value());
         switch (kind) {
         case CGM_BULLET_1: case CGM_BULLET_2: case CGM_BULLET_NO_BARREL_1: case CGM_BULLET_NO_BARREL_2: {
-            if (kind == CGM_BULLET_1 || kind == CGM_BULLET_NO_BARREL_1) place();
+            bool bright = kind == CGM_BULLET_1 || kind == CGM_BULLET_NO_BARREL_1;
+            Vec barrel{0, 0, 0};
+            if (bright) barrel = place();
             Vec from = place(), to = place();
             int large = value();
             speed();
-            bullet(from, to, large);
+            bullet(from, to, large, bright ? &barrel : nullptr);
             break;
         }
         case CGM_BULLET_3: case CGM_BULLET_4: {
@@ -279,20 +329,20 @@ void messages() {
             Vec from = place();
             int large = value();
             speed();
-            for (int n = value(); n > 0; --n) bullet(from, place(), large);
+            for (int n = value(); n > 0; --n) bullet(from, place(), large, nullptr);
             break;
         }
         case CGM_BULLET_5: place(); place(); value(); speed(); break;
         case CGM_BULLET_6: case CGM_BULLET_7: case CGM_BULLET_8: case CGM_BULLET_9: case CGM_BULLET_10: case CGM_BULLET_11: {
             Vec at = place(), normal = direction();
             int large = value();
-            if (kind == CGM_BULLET_8 || kind == CGM_BULLET_9) playAlias(nullptr, "snd_bh_flesh", ENTITYNUM_NONE, at);
+            if (kind == CGM_BULLET_8 || kind == CGM_BULLET_9) { playAlias(nullptr, "snd_bh_flesh", ENTITYNUM_NONE, at); burst("human_uniform", large, at, normal); }
             else hit(at, normal, large, kind == CGM_BULLET_6 ? nullptr : kind == CGM_BULLET_7 ? "stone" : kind == CGM_BULLET_10 ? "wood" : "metal");
             break;
         }
         case CGM_MELEE_IMPACT: { place(); Vec at = place(); hit(at, {0, 0, 1}, 0, nullptr); break; }
         case CGM_EXPLOSION_EFFECT_1: case CGM_EXPLOSION_EFFECT_2: case CGM_EXPLOSION_EFFECT_3: case CGM_EXPLOSION_EFFECT_4:
-            playAlias(nullptr, kind == CGM_EXPLOSION_EFFECT_1 ? "grenade_explode" : "bazooka_exp", ENTITYNUM_NONE, place());
+            explosion(kind == CGM_EXPLOSION_EFFECT_2, place());
             break;
         case CGM_MAKE_EFFECT_1: case CGM_MAKE_EFFECT_2: case CGM_MAKE_EFFECT_3: case CGM_MAKE_EFFECT_4:
         case CGM_MAKE_EFFECT_5: case CGM_MAKE_EFFECT_6: case CGM_MAKE_EFFECT_7: case CGM_MAKE_EFFECT_8: place(); direction(); break;
@@ -343,6 +393,8 @@ void sounds() {
 }
 }
 
+void eventExplosion(bool rocket, Vec at) { explosion(rocket, at); }
+
 void eventsTick() {
 #ifdef MOH_SOUNDLOG
     static bool told;
@@ -361,5 +413,6 @@ void eventsTick() {
     sounds();
     animations(ears);
     messages();
+    effectsTick();
     soundTick(ears, camera ? ps->camera_angles[YAW] : ps->viewangles[YAW]);
 }

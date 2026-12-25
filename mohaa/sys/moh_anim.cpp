@@ -69,17 +69,31 @@ void TIKI_AnimList_f() { Com_Printf("%d animations, %d in memory with %u bytes, 
 skelAnimDataGameHeader_t *SkeletorCacheGetData(int index) { return index < 0 || index >= count ? nullptr : &anims[index]; }
 }
 
+// Throws away the movement that was not used for longest, but never the last one
+static bool Drop() {
+    skelAnimDataGameHeader_t *old = nullptr;
+    for (int i = 0; i < count; ++i) if (anims[i].data && anims[i].lastUse != use && (!old || anims[i].lastUse < old->lastUse)) old = &anims[i];
+    if (!old) return false;
+    free(old->data);
+    old->data = nullptr;
+    bytes -= old->size;
+    --loaded;
+    return true;
+}
+#ifdef __DREAMCAST__
+// Every other part of the program goes before the movements (--wrap in game.mk)
+extern "C" {
+void *__real_malloc(size_t), *__real_calloc(size_t, size_t), *__real_realloc(void *, size_t);
+void *__wrap_malloc(size_t n) { void *p; while (!(p = __real_malloc(n)) && n && Drop()) {} return p; }
+void *__wrap_calloc(size_t n, size_t each) { void *p; while (!(p = __real_calloc(n, each)) && n && each && Drop()) {} return p; }
+void *__wrap_realloc(void *old, size_t n) { void *p; while (!(p = __real_realloc(old, n)) && n && Drop()) {} return p; }
+}
+#endif
+
 static const byte *Load(skelAnimDataGameHeader_t *a) {
     a->lastUse = ++use;
     if (a->data) return a->data;
-    while (loaded && bytes + a->size > unsigned(MOH_animCache)) {       // the one not used for longest
-        skelAnimDataGameHeader_t *old = nullptr;
-        for (int i = 0; i < count; ++i) if (anims[i].data && (!old || anims[i].lastUse < old->lastUse)) old = &anims[i];
-        free(old->data);
-        old->data = nullptr;
-        bytes -= old->size;
-        --loaded;
-    }
+    while (loaded && bytes + a->size > unsigned(MOH_animCache) && Drop()) {}
     a->data = static_cast<byte *>(malloc(a->size));
     if (!a->data) Com_Error(ERR_FATAL, "no memory for an animation");
     file.at = a->offset;

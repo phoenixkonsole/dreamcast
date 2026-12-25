@@ -61,13 +61,14 @@ void stop(int voice) {
     voices[voice].sound = nullptr;
 }
 
+float everything = 1;
 void mix(const SoundPlace &p, int &volume, int &pan) {
     Vec d = p.at - listener;
     float distance = sqrtf(dot(d, d)), nearest = p.nearest > 1 ? p.nearest : 1, farthest = p.farthest > nearest ? p.farthest : 8000;
     float gain = distance <= nearest ? 1 : distance >= farthest ? 0 : nearest / distance;
     if (distance > farthest * 0.75f && gain > 0) gain *= (farthest - distance) / (farthest * 0.25f);
     if (nearest >= 9999) { gain = 1; distance = 0; }                    // everywhere in the level
-    volume = int(255 * gain * p.volume);
+    volume = int(255 * gain * p.volume * everything);
     if (volume > 255) volume = 255;
     pan = distance > 8 ? 128 + int(110 * (d.x * right[0] + d.y * right[1]) / distance) : 128;
 }
@@ -89,6 +90,8 @@ void begin(const Sound *s, const SoundPlace &place, bool loop) {
     command(best, AICA_CH_CMD_START);
 }
 }
+
+void soundVolume(float volume) { everything = volume; }
 
 bool soundInit(const char *path) {
     struct { char mark[4]; uint32_t count, bytes, pad; } head;

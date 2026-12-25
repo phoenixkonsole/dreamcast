@@ -71,7 +71,7 @@ dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 dc_OPT   ?= -Os -fstack-usage
 dc_COPT  := -fno-unwind-tables -fno-asynchronous-unwind-tables
-dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_map moh_draw moh_view moh_sound moh_events moh_dc moh_sample
+dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_map moh_draw moh_view moh_sound moh_effects moh_hud moh_events moh_dc moh_sample
 $(eval $(call platform,host))
 $(eval $(call platform,bake))
 $(eval $(call platform,dc))
@@ -83,5 +83,5 @@ $(OUT)/bake/mohbake: $(bake_ALL)
 	g++ -m32 -no-pie -Wl,--gc-sections -o $@ $^ -lm
 
 $(OUT)/dc/mohgame.elf: $(dc_ALL)
-	@kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+	@kos-c++ -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@

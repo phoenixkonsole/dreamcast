@@ -29,7 +29,7 @@ cvar_t		*cvar_cheats;
 int			cvar_modifiedFlags;
 
 #ifdef MOHAA_PORT
-#define	MAX_CVARS	1024
+#define	MAX_CVARS	640
 #else
 #define	MAX_CVARS	2048
 #endif

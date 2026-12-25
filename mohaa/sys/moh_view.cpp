@@ -14,6 +14,8 @@
 #include "../../engine/mohaa/code/tiki/tiki_surface.h"
 #include "moh_view.h"
 #include "moh_draw.h"
+#include "moh_play.h"
+#include "moh_hud.h"
 
 namespace {
 // Places at the last two steps of the server: the picture is drawn more often.
@@ -74,6 +76,9 @@ int16_t firstChild[MAX_GENTITIES], nextChild[MAX_GENTITIES];
 int16_t figures[TIKI_MAX_SKELCACHE];        // skeletal mesh of the engine -> FigureMesh + 1, -1: has none
 uint8_t boneMaps[4096];
 int boneMapsUsed;
+
+// what somebody carries, as in the last picture
+struct Held { int entity, time; Source place; } heldPlaces[40];
 
 struct Pose { const frameInfo_t *frames; int *tags; quat_t *turns; float action; };
 
@@ -144,6 +149,10 @@ void figure(const Map &map, gentity_t *e, dtiki_t *tiki, const Pose &pose, const
         now(held[i].number, c, part, o, angles);
         AnglesToAxis(angles, a);
         for (int k = 0; k < 3; ++k) own[k] = c->s.attach_use_angles ? turned[0] * a[k][0] + turned[1] * a[k][1] + turned[2] * a[k][2] : vec(a[k]);
+        Held *h = heldPlaces, *oldest = heldPlaces;
+        while (h < heldPlaces + 40 && h->entity != held[i].number) { if (h->time < oldest->time) oldest = h; ++h; }
+        if (h == heldPlaces + 40) h = oldest;
+        *h = {held[i].number, svs.time, {held[i].number, c->tiki, {own[0], own[1], own[2]}, place, c->s.scale * scale, near}};
         const Pose p = {c->s.frameInfo, c->s.bone_tag, c->s.bone_quat, c->s.actionWeight};
         figure(map, c, c->tiki, p, c->s.surfaces, own, place, c->s.scale * scale, light, near, part);
     }
@@ -272,6 +281,31 @@ void drawHands(const Map &map, const playerState_t *ps, const Camera &c, Vec swa
 
 const frameInfo_t *viewHands(dtiki_t *&tiki) { tiki = hands.tiki; return hands.tiki && hands.weapon >= 0 ? hands.frames : nullptr; }
 
+bool viewPlace(int entity, Source &to) {
+    const gentity_t *e = SV_GentityNum(entity);
+    if (!e->tiki || !e->tiki->a) return false;
+    for (const Held &h : heldPlaces) if (h.entity == entity && h.time >= svs.time - 150 && h.time) { to = h.place; return true; }
+    if (e->s.parent != ENTITYNUM_NONE) return false;        // carried, but not in sight
+    vec3_t axis[3];
+    AnglesToAxis(e->s.angles, axis);
+    to = {entity, e->tiki, {vec(axis[0]), vec(axis[1]), vec(axis[2])}, vec(e->s.origin), e->s.scale, false};
+    return true;
+}
+
+bool viewSees(int entity) { return inSight(entity); }
+
+bool viewTag(Source &from, const char *name) {
+    int tag = from.tiki && name ? TIKI_Tag_NameToNum(from.tiki, name) : -1;
+    if (tag < 0) return false;
+    gentity_t *e = SV_GentityNum(from.entity);
+    TIKI_SetPoseInternal(TIKI_GetSkeletor(from.tiki, ENTITYNUM_NONE), e->s.frameInfo, e->s.bone_tag, e->s.bone_quat, e->s.actionWeight);
+    orientation_t t = TIKI_OrientationInternal(from.tiki, ENTITYNUM_NONE, tag, from.scale);
+    const Vec a[3] = {from.axis[0], from.axis[1], from.axis[2]};
+    for (int k = 0; k < 3; ++k) from.at = from.at + a[k] * t.origin[k];
+    for (int k = 0; k < 3; ++k) from.axis[k] = a[0] * t.axis[k][0] + a[1] * t.axis[k][1] + a[2] * t.axis[k][2];
+    return true;
+}
+
 void viewTick() {
     for (int i = 0; i < ge->num_entities; ++i) {
         gentity_t *e = SV_GentityNum(i);
@@ -286,6 +320,25 @@ void viewTick() {
         if (VectorLengthSquared(way) > 200 * 200) VectorCopy(p.to, p.from);     // placed elsewhere, not moved
         p.known = true;
     }
+}
+
+namespace { float passed; void layers(const Vec camera[3], Vec eye) { effectsDraw(camera, eye, passed); hudDraw(); } }
+
+static float kickBack[3] = {1, 12, 25};     // part per second, at least and at most in degrees
+
+void viewKick(const char *const *a, int n) {
+    auto f = [&](int i, float other = 0) { return i < n ? float(atof(a[i])) : other; };
+    auto chance = [] { return (rand() & 0x7fff) / 32768.f; };
+    if (n < 10) return;
+    float yaw = f(3) + chance() * (f(4) - f(3)), wild = f(9);
+    kickBack[0] = f(5); kickBack[1] = f(10, 12); kickBack[2] = f(11, 25);
+    playKick[0] += f(1) + chance() * (f(2) - f(1));
+    playKick[1] += *a[6] == 'V' ? playKick[0] * yaw : *a[6] == 'T' ? yaw : 0;
+    if (fabsf(playKick[0]) >= wild) {
+        playKick[0] += (chance() - 0.5f) * 0.5f;
+        playKick[1] += (chance() - 0.5f) * (playKick[0] > 0 ? 7 : 0.5f);
+    }
+    for (int i = 0; i < 2; ++i) playKick[i] = fmaxf(-f(7 + i), fminf(f(7 + i), playKick[i]));
 }
 
 void viewFrame(const Map &map, float part) {
@@ -308,8 +361,8 @@ void viewFrame(const Map &map, float part) {
     if (ps->pm_flags & PMF_CAMERA_VIEW) {
         c = {{ps->camera_origin[0], ps->camera_origin[1], ps->camera_origin[2]}, ps->camera_angles[YAW], ps->camera_angles[PITCH], ps->camera_angles[ROLL], ps->fov};
     } else {
-        c = {{ps->origin[0], ps->origin[1], height + up}, ps->viewangles[YAW] + ps->damage_angles[YAW],
-             ps->viewangles[PITCH] + ps->damage_angles[PITCH], ps->viewangles[ROLL] + ps->damage_angles[ROLL], ps->fov};
+        c = {{ps->origin[0], ps->origin[1], height + up}, ps->viewangles[YAW] + ps->damage_angles[YAW] + playKick[1],
+             ps->viewangles[PITCH] + ps->damage_angles[PITCH] + playKick[0], ps->viewangles[ROLL] + ps->damage_angles[ROLL], ps->fov};
     }
     if (!(ps->pm_flags & PMF_CAMERA_VIEW)) {
         float yaw = c.yaw * float(M_PI) / 180;
@@ -317,6 +370,10 @@ void viewFrame(const Map &map, float part) {
         c.eye.y += cosf(yaw) * side;
     }
     if (c.fov < 5 || c.fov > 150) c.fov = 80;
+    for (float &k : playKick) {
+        float back = fminf(kickBack[2], fmaxf(kickBack[1], fabsf(k) * kickBack[0])) * seconds;
+        k = k > 0 ? fmaxf(0, k - back) : fminf(0, k + back);
+    }
     drawBegin(map, c);
     world(map, c.eye);
     entities(map, part);
@@ -324,5 +381,6 @@ void viewFrame(const Map &map, float part) {
         float sideways = sinf(phase + 0.314f) * swing * 0.005f;
         drawHands(map, ps, c, {sideways * 0.1f + speed * -0.004f, sideways + speed * 0.003f, sinf(2 * phase + 1.26f) * swing * 0.003f - speed * 0.008f}, seconds);
     }
-    drawEnd();
+    passed = seconds;
+    drawEnd(layers);
 }
