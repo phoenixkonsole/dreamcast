@@ -3774,7 +3774,8 @@ void DrawLit( void ) {
 
 const int	MAX_HAZE = 20;
 const int	HAZE_CELLS = 5;
-const float	LEAST_HAZE = 0.5f;		// weaker is hardly seen: the torches of The Dark Mod
+const float	LEAST_HAZE = 1.5f;		// less is not worth it, steam and torches: 2 ms, and Flycast keeps
+								// only 16 bits per pixel then, dark places turn coarse and green
 struct HazePiece { float x[4], y[4], strength; bool ring; };
 struct {
 	HazePiece	list[MAX_HAZE];
