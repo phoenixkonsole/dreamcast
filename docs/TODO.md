@@ -306,7 +306,9 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   dafür erst in eine Textur. Statt in Grau und dann Rot färbt die Vision nur
 - [x] Druckwellen und starke Verzerrungen der Partikel (`NoteHaze`, `DrawHaze`,
   abschaltbar mit `r_dcHaze 0`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
-- 🟠 Verzerrung auf Flächen und Modellen: Glasscheiben, Wasser, die
+- [x] Wasser: was darunter liegt, schwankt (`NoteWater`, `Sway`, abschaltbar mit
+  `r_dcWater 0`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Verzerrung auf Flächen und Modellen: Glasscheiben, Wasserfälle, die
   `vp1`-Flächen der Karten, unsichtbare Marines, das Geschoss der BFG
 - 🟠 The Dark Mod: Unschärfe unter Wasser
 - [x] Einschusslöcher, Blut und Brandflecken auf Wänden, Böden und Türen
