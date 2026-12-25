@@ -13,6 +13,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "attract.h"
 #include "joystick.h"
 #include "port.h"
 
@@ -26,6 +27,8 @@ unsigned Head, Tail;
 void Push(const SDL_Event &e) {
   if (test_Input)
     test_ShowEvent(e);
+  if (attract_Touched())
+    return;
   if (Head - Tail < 64)
     Queue[Head++ % 64] = e;
 }
@@ -203,7 +206,7 @@ bool SDL_PollEvent(SDL_Event *e) {
 }
 
 extern bool test_ReadJoy(PortJoy *j);
-void port_ReadJoy(PortJoy *j) {
+static void ReadJoy(PortJoy *j) {
   if (test_ReadJoy(j))
     return;
   const cont_state_t *s = Pad();
@@ -228,4 +231,14 @@ void port_ReadJoy(PortJoy *j) {
   if (d) j->pov = JOYPOV_DOWN;
   if (l) j->pov = JOYPOV_LEFT;
   if (r) j->pov = JOYPOV_RIGHT;
+}
+void port_ReadJoy(PortJoy *j) {
+  ReadJoy(j);
+  if (attract_On && (j->buttons || j->pov != JOYPOV_CENTER || j->left > 16000 || j->right > 16000 ||
+                     abs(j->x) > 16000 || abs(j->y) > 16000)) {
+    attract_Touched();
+    *j = PortJoy{};
+    j->pov = JOYPOV_CENTER;
+    j->present = true;
+  }
 }

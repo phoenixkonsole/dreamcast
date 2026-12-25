@@ -578,6 +578,9 @@
 #include <string>
 #include <vector>
 
+#ifdef D3_PORT
+#include "attract.h"
+#endif
 #include "Mission.h"
 #include "PilotPicsAPI.h"
 
@@ -1630,6 +1633,10 @@ void PltCreateDedicatedServerPilot(pilot *Pilot) {
 // writes a pilot out to file
 // make sure Pilot->filename and Pilot->name are filled in correctly!!!!
 int PltWriteFile(pilot *Pilot, bool newpilot) {
+#ifdef D3_PORT
+  if (attract_On)
+    return PLTW_NO_ERROR; // the player did not fly
+#endif
   if (Dedicated_server)
     return PLTW_NO_ERROR;
 

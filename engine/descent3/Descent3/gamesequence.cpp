@@ -1025,6 +1025,9 @@
 #include <profiler.h>
 #endif
 
+#ifdef D3_PORT
+#include "attract.h"
+#endif
 #include "gamesequence.h"
 
 #include "game.h"
@@ -1199,6 +1202,12 @@ bool GameSequencer() {
       break;
 
     case GAMESTATE_LVLPLAYING:
+#ifdef D3_PORT
+      if (attract_Over()) {
+        SetFunctionMode(MENU_MODE);
+        break;
+      }
+#endif
       //	must do to display main menu interfaces
       if (Last_game_state == GAMESTATE_LVLSTART) {
         // 1st frame resume sounds.
@@ -1238,6 +1247,12 @@ bool GameSequencer() {
       break;
 
     case GAMESTATE_LVLEND:
+#ifdef D3_PORT
+      if (attract_On) {
+        SetFunctionMode(MENU_MODE);
+        break;
+      }
+#endif
       SuspendControls();
       EndLevel(1);
       SetGameState(GAMESTATE_LVLNEXT);
@@ -1276,6 +1291,9 @@ bool GameSequencer() {
   //	free up scripts.
   PltWriteFile(&Current_pilot);
   FreeThisLevel();
+#ifdef D3_PORT
+  attract_End();
+#endif
 
   SetGameMode(GM_NONE);
 
@@ -1368,6 +1386,10 @@ bool DoLevelIntro() {
   LOG_DEBUG << "In DoLevelIntro()";
 
   // multiplayer stuff (we skip the movie and briefings)
+#ifdef D3_PORT
+  if (attract_On)
+    return true;
+#endif
   if (Game_mode & GM_MULTI) {
     if (Netgame.local_role == LR_CLIENT) {
       // Clear out residual junk
