@@ -29,7 +29,7 @@ extern int Join_response_strings[];
 
 // extern d3_net_game_data D3_tracker_info;
 
-#define MAX_CHANGED_OBJECTS 700
+#define MAX_CHANGED_OBJECTS LIMIT_MAX_CHANGED_OBJECTS
 
 extern int Changed_anim[MAX_CHANGED_OBJECTS][MAX_NET_PLAYERS];
 extern uint16_t Num_changed_anim[MAX_NET_PLAYERS];

@@ -517,8 +517,8 @@ void TCAMRenderRoom(int roomnum) {
         g3Point *p = &pointbuffer[t];
         pointlist[t] = p;
 
-        float u = fp->face_uvls[t].u2 * w;
-        float v = fp->face_uvls[t].v2 * h;
+        float u = fp->face_uvls[t].u2() * w;
+        float v = fp->face_uvls[t].v2() * h;
 
         int int_u = u;
         int int_v = v;

@@ -27,6 +27,7 @@
  * $NoKeywords: $
  */
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -101,6 +102,34 @@ void InitObjectInfo() {
   atexit(FreeObjectInfo);
 }
 
+void wb_table::resize(int n) {
+  otype_wb_info *old = list;
+  list = n ? mem_rmalloc<otype_wb_info>(n) : nullptr;
+  if (old) {
+    if (n)
+      memcpy(list, old, std::min(n, count) * sizeof(*list));
+    mem_free(old);
+  }
+  count = n;
+}
+
+void wb_table::expand() {
+  int used = count;
+  if (used == MAX_WBS_PER_OBJ || !list)
+    return;
+  resize(MAX_WBS_PER_OBJ);
+  for (int i = used; i < count; i++)
+    list[i] = list[used - 1];
+}
+
+void wb_table::shrink() {
+  int n = count;
+  while (n > 1 && !memcmp(&list[n - 1], &list[n - 2], sizeof(*list)))
+    n--;
+  if (n != count)
+    resize(n);
+}
+
 #define DEFAULT_OBJECT_SIZE 4.0f
 #define DEFAULT_OBJECT_MASS 1.0f
 #define DEFAULT_OBJECT_DRAG 0.1f
@@ -122,9 +151,9 @@ int AllocObjectID(int type, bool f_anim, bool f_weapons, bool f_ai) {
       }
       // Make sure the weapon battery info is cleared for a new object
       if (f_weapons) {
-        Object_info[i].static_wb = mem_rmalloc<otype_wb_info>(MAX_WBS_PER_OBJ);
-        memset(Object_info[i].static_wb, 0, sizeof(otype_wb_info) * MAX_WBS_PER_OBJ);
-        WBClearInfo(Object_info[i].static_wb);
+        Object_info[i].static_wb.resize(MAX_WBS_PER_OBJ);
+        memset(Object_info[i].static_wb.list, 0, sizeof(otype_wb_info) * MAX_WBS_PER_OBJ);
+        WBClearInfo(Object_info[i].static_wb.list);
       }
 
       if (f_anim) {
@@ -213,8 +242,7 @@ void FreeObjectID(int n) {
   }
   if (Object_info[n].static_wb) // DAJ LEAK FIX
   {
-    mem_free(Object_info[n].static_wb);
-    Object_info[n].static_wb = nullptr;
+    Object_info[n].static_wb.resize(0);
   }
 }
 

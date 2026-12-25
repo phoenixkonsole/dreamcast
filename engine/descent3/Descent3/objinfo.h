@@ -313,6 +313,19 @@
 #include "object.h"
 #include "manage.h"
 #include "DeathInfo.h"
+#include "robotfirestruct.h"
+
+// The weapon batteries of an object type. Batteries at the end that are all
+// alike are kept once.
+struct wb_table {
+  otype_wb_info *list;
+  int count;
+  explicit operator bool() const { return list != nullptr; }
+  otype_wb_info &operator[](int i) { return list[i < count ? i : count - 1]; }
+  void resize(int n);
+  void expand(); // to MAX_WBS_PER_OBJ, before all are assigned
+  void shrink(); // after that
+};
 
 #ifdef NEWEDITOR
 #include "..\neweditor\ned_Object.h"
@@ -506,7 +519,7 @@ struct object_info {
   t_ai_info *ai_info; // the AI info for this obj type
 
   // Valid for polygon models with weapons
-  otype_wb_info *static_wb;
+  wb_table static_wb;
   //	otype_wb_info static_wb[MAX_WBS_PER_OBJ];
 
   // Valid for polygon model objects only

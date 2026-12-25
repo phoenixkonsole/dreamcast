@@ -34,6 +34,10 @@ void port_Exit() {
     ;
 }
 
+int port_FreeMemory() {
+  return 0x8d000000 - 65536 - (unsigned)sbrk(0) + mallinfo().fordblks;
+}
+
 // Once per picture: every few seconds a line for the test log.
 void dc_Frame() {
   static int frames, lastFrames;
@@ -42,13 +46,10 @@ void dc_Frame() {
   const int64_t now = port_TimeUS();
   if (now - last < 5000000)
     return;
-  const struct mallinfo m = mallinfo();
-  extern char _end;
-  const unsigned top = (unsigned)sbrk(0);
   printf("[D3] frame %d, %d.%d fps, heap %d KB used, %d KB free, texture memory %d KB free, disc %u KB\n", frames,
          (int)((frames - lastFrames) * 1000000LL / (now - last)),
-         (int)((frames - lastFrames) * 10000000LL / (now - last) % 10), m.uordblks / 1024,
-         (int)((0x8d000000 - 65536 - top) + m.fordblks) / 1024, (int)(pvr_mem_available() / 1024),
+         (int)((frames - lastFrames) * 10000000LL / (now - last) % 10), mallinfo().uordblks / 1024,
+         port_FreeMemory() / 1024, (int)(pvr_mem_available() / 1024),
          pack_BytesRead / 1024);
   last = now;
   lastFrames = frames;

@@ -1235,8 +1235,8 @@ void RenderSpecularFaces(room *rp) {
       pointbuffer[vn] = World_point_buffer[rp->wpb_index + fp->face_verts[vn]];
       g3Point *p = &pointbuffer[vn];
       pointlist[vn] = p;
-      p->p3_uvl.u = fp->face_uvls[vn].u2;
-      p->p3_uvl.v = fp->face_uvls[vn].v2;
+      p->p3_uvl.u = fp->face_uvls[vn].u2();
+      p->p3_uvl.v = fp->face_uvls[vn].v2();
 
       p->p3_flags |= PF_UV;
     }
@@ -1332,8 +1332,8 @@ void RenderSpecularFacesFlat(room *rp) {
       int r, g, b;
       float vr, vg, vb;
 
-      u = fp->face_uvls[vn].u2 * w;
-      v = fp->face_uvls[vn].v2 * h;
+      u = fp->face_uvls[vn].u2() * w;
+      v = fp->face_uvls[vn].v2() * h;
       int_u = u;
       int_v = v;
       texel = data[int_v * w + int_u];
@@ -1657,8 +1657,8 @@ void RenderLightmapFace(room *rp, int facenum) {
       pointbuffer[vn] = World_point_buffer[rp->wpb_index + fp->face_verts[vn]];
       g3Point *p = &pointbuffer[vn];
       pointlist[vn] = p;
-      p->p3_uvl.u = fp->face_uvls[vn].u2 * xscalar;
-      p->p3_uvl.v = fp->face_uvls[vn].v2 * yscalar;
+      p->p3_uvl.u = fp->face_uvls[vn].u2() * xscalar;
+      p->p3_uvl.v = fp->face_uvls[vn].v2() * yscalar;
 
       p->p3_flags |= PF_UV + PF_L + PF_RGBA; // has uv and l set
       p->p3_uvl.l = 1.0;
@@ -1670,8 +1670,8 @@ void RenderLightmapFace(room *rp, int facenum) {
       pointbuffer[vn] = World_point_buffer[rp->wpb_index + fp->face_verts[vn]];
       g3Point *p = &pointbuffer[vn];
       pointlist[(fp->num_verts - 1) - vn] = p;
-      p->p3_uvl.u = fp->face_uvls[vn].u2 * xscalar;
-      p->p3_uvl.v = fp->face_uvls[vn].v2 * yscalar;
+      p->p3_uvl.u = fp->face_uvls[vn].u2() * xscalar;
+      p->p3_uvl.v = fp->face_uvls[vn].v2() * yscalar;
 
       p->p3_flags |= PF_UV + PF_L + PF_RGBA; // has uv and l set
       p->p3_uvl.l = 1.0;
@@ -1726,7 +1726,7 @@ void RenderFace(room *rp, int facenum) {
   }
   if (rp->flags & RF_TRIANGULATE)
     do_triangle_test = 1;
-  if (!Render_mirror_for_room && Detail_settings.Specular_lighting && (GameTextures[fp->tmap].flags & TF_SPECULAR) &&
+  if (!NO_SPECULAR_FACES && !Render_mirror_for_room && Detail_settings.Specular_lighting && (GameTextures[fp->tmap].flags & TF_SPECULAR) &&
       ((fp->special_handle != BAD_SPECIAL_FACE_INDEX) || (rp->flags & RF_EXTERNAL)))
     spec_face = 1;
   // Figure out if there is any texture sliding
@@ -1751,8 +1751,8 @@ void RenderFace(room *rp, int facenum) {
       pointlist[(fp->num_verts - 1) - vn] = p;
       p->p3_uvl.u = fp->face_uvls[vn].u;
       p->p3_uvl.v = fp->face_uvls[vn].v;
-      p->p3_uvl.u2 = fp->face_uvls[vn].u2;
-      p->p3_uvl.v2 = fp->face_uvls[vn].v2;
+      p->p3_uvl.u2 = fp->face_uvls[vn].u2();
+      p->p3_uvl.v2 = fp->face_uvls[vn].v2();
 
       p->p3_flags |= PF_UV + PF_L + PF_UV2; // has uv and l set
 #ifndef RELEASE
@@ -1778,8 +1778,8 @@ void RenderFace(room *rp, int facenum) {
       pointlist[vn] = p;
       p->p3_uvl.u = fp->face_uvls[vn].u;
       p->p3_uvl.v = fp->face_uvls[vn].v;
-      p->p3_uvl.u2 = fp->face_uvls[vn].u2;
-      p->p3_uvl.v2 = fp->face_uvls[vn].v2;
+      p->p3_uvl.u2 = fp->face_uvls[vn].u2();
+      p->p3_uvl.v2 = fp->face_uvls[vn].v2();
 
       p->p3_flags |= PF_UV + PF_L + PF_UV2; // has uv and l set
 #ifndef RELEASE
@@ -1824,8 +1824,8 @@ void RenderFace(room *rp, int facenum) {
       int h = lm_h(lm_handle);
 
       for (int i = 0; i < fp->num_verts; i++) {
-        float u = fp->face_uvls[i].u2 * (w - 1);
-        float v = fp->face_uvls[i].v2 * (h - 1);
+        float u = fp->face_uvls[i].u2() * (w - 1);
+        float v = fp->face_uvls[i].v2() * (h - 1);
         g3Point *p = &pointbuffer[i];
         int int_u = u;
         int int_v = v;
@@ -2233,7 +2233,7 @@ void RenderRoomUnsorted(room *rp) {
 
     if (!(fp->flags & FF_VISIBLE) || (fp->flags & FF_NOT_FACING)) {
       if (GameTextures[fp->tmap].flags & TF_SMOOTH_SPECULAR) {
-        if (!Render_mirror_for_room && Detail_settings.Specular_lighting &&
+        if (!NO_SPECULAR_FACES && !Render_mirror_for_room && Detail_settings.Specular_lighting &&
             (GameTextures[fp->tmap].flags & TF_SPECULAR) &&
             ((fp->special_handle != BAD_SPECIAL_FACE_INDEX) || (rp->flags & RF_EXTERNAL))) {
           fp->flags |= FF_SPEC_INVISIBLE;
@@ -2808,7 +2808,10 @@ void BuildMirroredRoomList() {
   BuildMirroredRoomListSub(Mirror_room, &new_wnd);
 }
 vector mirror_dest_vecs[MAX_VERTS_PER_ROOM];
-g3Point mirror_save_points[MAX_VERTS_PER_ROOM];
+// No model is drawn while a room is mirrored: use its points.
+extern g3Point Robot_points[];
+static_assert(MAX_VERTS_PER_ROOM <= MAX_POLYGON_VECS);
+static g3Point *const mirror_save_points = Robot_points;
 // Renders a mirror flipped about the mirrored plane
 void RenderMirroredRoom(room *rp) {
   int i;

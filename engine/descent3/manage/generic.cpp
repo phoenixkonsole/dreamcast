@@ -1913,15 +1913,16 @@ int mng_AssignGenericPageToObjInfo(mngs_generic_page *genericpage, int n, CFILE 
   //	memcpy (objinfopointer,&genericpage->objinfo_struct,sizeof(*objinfopointer));
   // Description pointer is simply moved
   memcpy(objinfopointer, &genericpage->objinfo_struct,
-         sizeof(*objinfopointer) - sizeof(anim_elem *) - sizeof(otype_wb_info *) - sizeof(t_ai_info *));
+         offsetof(object_info, ai_info)); // without the tables behind the pointers
   genericpage->objinfo_struct.description = nullptr;
 
   strcpy(objinfopointer->name, genericpage->objinfo_struct.name);
   if (objinfopointer->anim)
     memcpy(objinfopointer->anim, &genericpage->anim, sizeof(genericpage->anim));
 
+  objinfopointer->static_wb.expand();
   if (objinfopointer->static_wb)
-    memcpy(objinfopointer->static_wb, &genericpage->static_wb, sizeof(genericpage->static_wb));
+    memcpy(objinfopointer->static_wb.list, &genericpage->static_wb, sizeof(genericpage->static_wb));
 
   if (objinfopointer->ai_info)
     memcpy(objinfopointer->ai_info, &genericpage->ai_info, sizeof(genericpage->ai_info));
@@ -2069,6 +2070,7 @@ int mng_AssignGenericPageToObjInfo(mngs_generic_page *genericpage, int n, CFILE 
           objinfopointer->static_wb[i].fm_fire_sound_index[j] = SOUND_NONE_INDEX;
       }
     }
+    objinfopointer->static_wb.shrink();
   }
 
   // Try and load the various wb sounds
@@ -2107,8 +2109,9 @@ void mng_AssignObjInfoToGenericPage(int n, mngs_generic_page *genericpage) {
   if (objinfopointer->anim)
     memcpy(&genericpage->anim, objinfopointer->anim, sizeof(genericpage->anim));
 
+  objinfopointer->static_wb.expand();
   if (objinfopointer->static_wb)
-    memcpy(&genericpage->static_wb, objinfopointer->static_wb, sizeof(genericpage->static_wb));
+    memcpy(&genericpage->static_wb, objinfopointer->static_wb.list, sizeof(genericpage->static_wb));
 
   if (objinfopointer->ai_info)
     memcpy(&genericpage->ai_info, objinfopointer->ai_info, sizeof(genericpage->ai_info));

@@ -505,6 +505,7 @@
 #include "game.h"
 #include "cfile.h"
 #include "TelCom.h"
+#include "port.h"
 #include "TelComEffects.h"
 #include "Briefing.h"
 #include "TelComAutoMap.h"
@@ -574,8 +575,7 @@ void TelComInit(void) {
     return;
   }
 
-  if (!LoadTelcomBitmap(TELCOM_DISPLAY_OGF, &Telcom_bitmap))
-    Error("Unable to open %s in TelCom system.", TELCOM_DISPLAY_OGF);
+  // The background takes 640 KB: TelComShow loads it, and frees it at the end.
 
   TelCom_init = true;
 
@@ -588,7 +588,11 @@ void TelComInit(void) {
 }
 
 // Cleanup crew, don't worry about calling this guy, it's an atexit() in the init
-void TelComFree() { bm_DestroyChunkedBitmap(&Telcom_bitmap); }
+void TelComFree() {
+  if (Telcom_bitmap.bm_array)
+    bm_DestroyChunkedBitmap(&Telcom_bitmap);
+  memset(&Telcom_bitmap, 0, sizeof(Telcom_bitmap));
+}
 
 // This is the main loop for the active TelCom...think of it as a void main(void)
 void TelComMain(bool ingame, bool SelectShip) {
@@ -801,6 +805,11 @@ bool TelComShow(bool ingame, bool ShipSelect) {
     return false;
   }
 
+  // Loading needs the picture twice. Without the room for it the screens have no frame.
+  // It also uses the maps of hotspots and windows: before they are loaded.
+  if (port_FreeMemory() > 1400 * 1024 && !LoadTelcomBitmap(TELCOM_DISPLAY_OGF, &Telcom_bitmap))
+    Error("Unable to open %s in TelCom system.", TELCOM_DISPLAY_OGF);
+
   // Set Screen mode
   old_sm = GetScreenMode();
   SetScreenMode(SM_MENU);
@@ -848,6 +857,7 @@ bool TelComShow(bool ingame, bool ShipSelect) {
 
   // hang out in here until the user presses POWER
   TelComMain(ingame, ShipSelect);
+  TelComFree();
 
   // do some final deactivation
   TelComDeactivate();

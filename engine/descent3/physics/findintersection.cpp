@@ -883,7 +883,8 @@ int FVI_room_counter;
 // Defines and globals for fvi_FindIntersection
 //------------------------------------------------------------------------------------------
 
-#define MAX_CELLS_VISITED (TERRAIN_DEPTH * TERRAIN_WIDTH) // Maximum terrain cells visited in one fvi call
+#define MAX_CELLS_VISITED 4096 // beyond that, the whole bit field is cleared
+#define ALL_CELLS_VISITED (TERRAIN_DEPTH * TERRAIN_WIDTH) // Maximum terrain cells visited in one fvi call
 
 bool FVI_always_check_ceiling = false;
 
@@ -2873,13 +2874,19 @@ int fvi_FindIntersection(fvi_query *fq, fvi_info *hit_data, bool no_subdivision)
   }
 
   // Clean up the visit list bits
-  for (i = 0; i < fvi_num_cells_visited; i++) {
-    fvi_terrain_visit_list[fvi_cells_visited[i] >> 3] = 0;
-  }
+  if (fvi_num_cells_visited > MAX_CELLS_VISITED)
+    memset(fvi_terrain_visit_list, 0, sizeof(fvi_terrain_visit_list));
+  else
+    for (i = 0; i < fvi_num_cells_visited; i++) {
+      fvi_terrain_visit_list[fvi_cells_visited[i] >> 3] = 0;
+    }
 
-  for (i = 0; i < fvi_num_cells_obj_visited; i++) {
-    fvi_terrain_obj_visit_list[fvi_cells_obj_visited[i] >> 3] = 0;
-  }
+  if (fvi_num_cells_obj_visited > MAX_CELLS_VISITED)
+    memset(fvi_terrain_obj_visit_list, 0, sizeof(fvi_terrain_obj_visit_list));
+  else
+    for (i = 0; i < fvi_num_cells_obj_visited; i++) {
+      fvi_terrain_obj_visit_list[fvi_cells_obj_visited[i] >> 3] = 0;
+    }
 
   for (i = 0; i < fvi_num_rooms_visited; i++) {
     fvi_visit_list[fvi_rooms_visited[i] >> 3] = 0;
@@ -3817,9 +3824,10 @@ inline void check_terrain_node(int cur_node, bool f_check_local_nodes, bool f_ch
   // Object checks
   if ((fvi_terrain_obj_visit_list[cur_node >> 3] & (0x01 << (cur_node % 8))) == 0) {
     ASSERT(cur_node >= 0 && cur_node < TERRAIN_WIDTH * TERRAIN_DEPTH);
-    ASSERT(fvi_num_cells_obj_visited < MAX_CELLS_VISITED);
+    ASSERT(fvi_num_cells_obj_visited < ALL_CELLS_VISITED);
     fvi_terrain_obj_visit_list[cur_node >> 3] |= 0x01 << (cur_node % 8);
-    fvi_cells_obj_visited[fvi_num_cells_obj_visited] = cur_node;
+    if (fvi_num_cells_obj_visited < MAX_CELLS_VISITED)
+      fvi_cells_obj_visited[fvi_num_cells_obj_visited] = cur_node;
     fvi_num_cells_obj_visited++;
 
     if (fvi_query_ptr->flags & FQ_CHECK_OBJS) {
@@ -3846,11 +3854,12 @@ inline void check_terrain_node(int cur_node, bool f_check_local_nodes, bool f_ch
 
     ASSERT(cur_node >= 0 && cur_node < TERRAIN_WIDTH * TERRAIN_DEPTH);
     ASSERT((fvi_terrain_visit_list[cur_node >> 3] & (0x01 << (cur_node % 8))) == 0);
-    ASSERT(fvi_num_cells_visited < MAX_CELLS_VISITED);
+    ASSERT(fvi_num_cells_visited < ALL_CELLS_VISITED);
 
     // Mark the current node as visited
     fvi_terrain_visit_list[cur_node >> 3] |= 0x01 << (cur_node % 8);
-    fvi_cells_visited[fvi_num_cells_visited] = cur_node;
+    if (fvi_num_cells_visited < MAX_CELLS_VISITED)
+      fvi_cells_visited[fvi_num_cells_visited] = cur_node;
     fvi_num_cells_visited++;
 
     if (((float)Terrain_max_height_int[6][lod_z * (TERRAIN_WIDTH >> 2) + lod_x] * TERRAIN_HEIGHT_INCREMENT +
@@ -4595,8 +4604,8 @@ int fvi_room(int room_index, int from_portal, int room_obj) {
           cur_face = &cur_room->faces[*cur_face_index_ptr];
           cur_face_index_ptr++;
 
-          const vector *cf_max = &cur_face->max_xyz;
-          const vector *cf_min = &cur_face->min_xyz;
+          const auto *cf_max = &cur_face->max_xyz;
+          const auto *cf_min = &cur_face->min_xyz;
 
           if (cf_min->x() > fvi_wall_max_xyz.x() || cf_min->y() > fvi_wall_max_xyz.y() || cf_min->z() > fvi_wall_max_xyz.z() ||
               cf_max->x() < fvi_wall_min_xyz.x() || cf_max->y() < fvi_wall_min_xyz.y() || cf_max->z() < fvi_wall_min_xyz.z())

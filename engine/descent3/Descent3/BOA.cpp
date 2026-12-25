@@ -651,8 +651,8 @@ void compute_mine_info() {
 void add_terrain_cell(int cell, int t_region, char *checked) {
   int depth = 0;
   int i;
-  uint16_t stack[TERRAIN_WIDTH * TERRAIN_DEPTH];
-  char on_stack[TERRAIN_WIDTH * TERRAIN_DEPTH];
+  char *on_stack = checked + TERRAIN_WIDTH * TERRAIN_DEPTH;
+  uint16_t *stack = (uint16_t *)(on_stack + TERRAIN_WIDTH * TERRAIN_DEPTH);
 
   for (i = 0; i < TERRAIN_WIDTH * TERRAIN_DEPTH; i++)
     on_stack[i] = false;
@@ -703,7 +703,10 @@ void compute_terrain_region_info() {
   int i;
   bool done = false;
   bool f_warning = false;
-  char checked[TERRAIN_WIDTH * TERRAIN_DEPTH];
+  // Work space for this and add_terrain_cell, 256 KB: too much for the stack.
+  // Nothing is drawn meanwhile, so the points of the renderer are free.
+  static_assert(MAX_ROOM_POINTS * sizeof(g3Point) >= TERRAIN_WIDTH * TERRAIN_DEPTH * 4);
+  char *checked = (char *)World_point_buffer;
 
   for (i = 0; i < TERRAIN_WIDTH * TERRAIN_DEPTH; i++) {
     Terrain_seg[i].flags &= (~TFM_REGION_MASK);

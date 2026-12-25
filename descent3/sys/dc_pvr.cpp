@@ -22,6 +22,7 @@
 #include "gr_port.h"
 #include "lightmap.h"
 #include "log.h"
+#include "mem.h"
 #include "pack.h"
 #include "port.h"
 #include "renderer.h"
@@ -242,9 +243,18 @@ bool UploadPixels(Slot &s, const uint16_t *p, int w, int h, int format, bool gam
   return true;
 }
 
+bool InVideo(const void *p) { return ((uint32_t)p & 0xff000000) == 0xa4000000; }
+
 Slot *BitmapSlot(int handle) {
   Slot &s = Bm[handle];
   bms_bitmap &b = GameBitmaps[handle];
+  if (InVideo(b.data16)) { // it lives there, see grb_TextureMemory
+    s.size = (Log2(b.width) - 3) << 3 | (Log2(b.height) - 3);
+    s.us = s.vs = 1;
+    s.opaque4444 = false;
+    s.tcw = kFormat[b.format == BITMAP_FORMAT_4444 ? PACK_4444 : PACK_1555] | 1u << 26 | Address(b.data16);
+    return &s;
+  }
   if (!s.mem || (b.flags & (BF_CHANGED | BF_BRAND_NEW | BF_NOT_RESIDENT))) {
     bm_w(handle, 0); // pages it in
     b.flags &= ~(BF_CHANGED | BF_BRAND_NEW);
@@ -259,18 +269,23 @@ Slot *BitmapSlot(int handle) {
       if (!p || !UploadPixels(s, p, b.width, b.height, is4444 ? PACK_4444 : PACK_1555, true))
         return nullptr;
       s.opaque4444 = is4444 && (b.flags & BF_MIPMAPPED);
+      // A picture from a file can be read again: the texture is enough.
+      // bm_data does that.
+      if (b.name[0] && !e) {
+        mem_free(b.data16);
+        b.data16 = nullptr;
+        b.flags &= ~(BF_CHANGED | BF_BRAND_NEW);
+      }
     }
   }
   s.frame = Frame;
   return &s;
 }
 
-bool InVideo(const void *p) { return ((uint32_t)p & 0xff000000) == 0xa4000000; }
-
 Slot *LightmapSlot(int handle) {
   Slot &s = Lm[handle];
   bms_lightmap &l = GameLightmaps[handle];
-  if (InVideo(l.data)) { // it lives there, see grb_LightmapMemory
+  if (InVideo(l.data)) { // it lives there, see grb_TextureMemory
     const int bw = Log2(l.width) - 3, bh = Log2(l.height) - 3;
     s.size = bw << 3 | bh;
     s.tcw = PVR_TXRFMT_ARGB1555 | 1u << 26 | Address(l.data);
@@ -294,7 +309,7 @@ Slot *LightmapSlot(int handle) {
 
 // Lightmaps are changed by moving lights all the time. Their only copy is a
 // texture in video memory, which the engine reads and writes 16 bits at a time.
-uint16_t *grb_LightmapMemory(int w, int h) {
+uint16_t *grb_TextureMemory(int w, int h) {
   if (!Up || w < 8 || h < 8 || (w & (w - 1)) || (h & (h - 1)))
     return nullptr;
   void *p;
@@ -303,7 +318,7 @@ uint16_t *grb_LightmapMemory(int w, int h) {
       return nullptr;
   return (uint16_t *)(((uint32_t)p & 0x7fffff) | 0xa4000000);
 }
-bool grb_FreeLightmapMemory(uint16_t *p) {
+bool grb_FreeTextureMemory(uint16_t *p) {
   if (!InVideo(p))
     return false;
   pvr_wait_ready();

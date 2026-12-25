@@ -2052,19 +2052,8 @@ int ReadFace(CFILE *ifile, face *fp, int version) {
 
     // Read UV2s
     for (i = 0; i < fp->num_verts; i++) {
-      fp->face_uvls[i].u2 = cf_ReadFloat(ifile);
-      fp->face_uvls[i].v2 = cf_ReadFloat(ifile);
-
-      // Stupid fix for bad lightmap uvs
-      if (fp->face_uvls[i].u2 < 0)
-        fp->face_uvls[i].u2 = 0;
-      if (fp->face_uvls[i].u2 > 1)
-        fp->face_uvls[i].u2 = 1.0;
-
-      if (fp->face_uvls[i].v2 < 0)
-        fp->face_uvls[i].v2 = 0;
-      if (fp->face_uvls[i].v2 > 1)
-        fp->face_uvls[i].v2 = 1.0;
+      fp->face_uvls[i].lm_u = roomUVL::pack(cf_ReadFloat(ifile));
+      fp->face_uvls[i].lm_v = roomUVL::pack(cf_ReadFloat(ifile));
     }
   }
 
@@ -2114,32 +2103,18 @@ int ReadFace(CFILE *ifile, face *fp, int version) {
         if (version >= 117) {
           // Read if smoothed
           smooth = cf_ReadByte(ifile);
-          if (smooth) {
+          if (smooth)
             num_smooth_verts = cf_ReadByte(ifile);
-            fp->special_handle = AllocSpecialFace(type, num, true, num_smooth_verts);
-          } else
-            fp->special_handle = AllocSpecialFace(type, num);
+        }
 
-        } else
-          fp->special_handle = AllocSpecialFace(type, num);
-
-        ASSERT(fp->special_handle != BAD_SPECIAL_FACE_INDEX);
-
+        // The console draws no highlights on faces: skip their data.
         for (i = 0; i < num; i++) {
           cf_ReadVector(ifile, &center);
-          uint16_t color = cf_ReadShort(ifile);
-
-          SpecialFaces[fp->special_handle].spec_instance[i].bright_center = center;
-          SpecialFaces[fp->special_handle].spec_instance[i].bright_color = color;
+          cf_ReadShort(ifile);
         }
-
-        if (smooth) {
-          for (i = 0; i < num_smooth_verts; i++) {
-            vector vertnorm;
-            cf_ReadVector(ifile, &vertnorm);
-            SpecialFaces[fp->special_handle].vertnorms[i] = vertnorm;
-          }
-        }
+        for (i = 0; i < num_smooth_verts; i++)
+          cf_ReadVector(ifile, &center);
+        (void)type;
       }
     }
   }
@@ -3136,13 +3111,13 @@ void ReadRoomAABBChunk(CFILE *fp, int version) {
       ASSERT(Rooms[i].num_faces == n_faces);
 
       for (j = 0; j < Rooms[i].num_faces; j++) {
-        Rooms[i].faces[j].min_xyz.x() = cf_ReadFloat(fp);
-        Rooms[i].faces[j].min_xyz.y() = cf_ReadFloat(fp);
-        Rooms[i].faces[j].min_xyz.z() = cf_ReadFloat(fp);
+        vector min_edge;
+        cf_ReadVector(fp, &min_edge);
+        Rooms[i].faces[j].min_xyz = min_edge;
 
-        Rooms[i].faces[j].max_xyz.x() = cf_ReadFloat(fp);
-        Rooms[i].faces[j].max_xyz.y() = cf_ReadFloat(fp);
-        Rooms[i].faces[j].max_xyz.z() = cf_ReadFloat(fp);
+        vector max_edge;
+        cf_ReadVector(fp, &max_edge);
+        Rooms[i].faces[j].max_xyz = max_edge;
       }
 
       BOA_AABB_ROOM_checksum[i] = cf_ReadInt(fp);
@@ -4361,8 +4336,8 @@ int WriteFace(CFILE *ofile, face *fp) {
     cf_WriteShort(ofile, (uint16_t)LightmapInfoRemap[fp->lmi_handle]);
 
     for (i = 0; i < fp->num_verts; i++) {
-      cf_WriteFloat(ofile, fp->face_uvls[i].u2);
-      cf_WriteFloat(ofile, fp->face_uvls[i].v2);
+      cf_WriteFloat(ofile, fp->face_uvls[i].u2());
+      cf_WriteFloat(ofile, fp->face_uvls[i].v2());
     }
   }
 
@@ -5007,7 +4982,8 @@ void WriteLightmapChunk(CFILE *fp) {
       cf_WriteByte(fp, LightmapInfo[i].yspacing);
 
       cf_WriteVector(fp, &LightmapInfo[i].upper_left);
-      cf_WriteVector(fp, &LightmapInfo[i].normal);
+      vector normal = LightmapInfo[i].normal;
+      cf_WriteVector(fp, &normal);
     }
   }
 

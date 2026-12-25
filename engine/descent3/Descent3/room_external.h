@@ -130,8 +130,27 @@
 // UVLs for room verts
 struct roomUVL {
   float u, v; // texture coordinates
-  float u2, v2;
-  uint8_t alpha; // alpha for this vertex
+  uint32_t lm_u : 12, lm_v : 12; // lightmap coordinates, 0 to 1
+  uint32_t alpha : 8;            // alpha for this vertex
+  static uint32_t pack(float f) { return f <= 0.0f ? 0 : f >= 1.0f ? 4095 : (uint32_t)(f * 4095.0f + 0.5f); }
+  float u2() const { return lm_u * (1.0f / 4095.0f); }
+  float v2() const { return lm_v * (1.0f / 4095.0f); }
+};
+
+// The box around a face, in quarter units: Edge -1 rounds down, 1 rounds up.
+template <int Edge> struct face_bound {
+  int16_t c[3];
+  static int16_t pack(float f) {
+    f = Edge < 0 ? floorf(f * 4.0f) : ceilf(f * 4.0f);
+    return f < -32768.0f ? -32768 : f > 32767.0f ? 32767 : (int16_t)f;
+  }
+  float x() const { return c[0] * 0.25f; }
+  float y() const { return c[1] * 0.25f; }
+  float z() const { return c[2] * 0.25f; }
+  face_bound &operator=(const vector &v) {
+    c[0] = pack(v.x()), c[1] = pack(v.y()), c[2] = pack(v.z());
+    return *this;
+  }
 };
 
 // an n-sided polygon used as part of a room or portal
@@ -148,7 +167,8 @@ struct face {
   int16_t special_handle;    // the index into the special_faces array
   uint8_t renderframe;       // what frame this face was last rendered (for lighting)
   uint8_t light_multiple;    // what multiple to times by
-  vector min_xyz, max_xyz; // min & max extents of this face (for FVI)
+  face_bound<-1> min_xyz; // min & max extents of this face (for FVI)
+  face_bound<1> max_xyz;
 };
 
 // Portal flags

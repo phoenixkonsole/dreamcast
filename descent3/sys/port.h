@@ -15,6 +15,7 @@ void port_Init();
 [[noreturn]] void port_Exit();
 int64_t port_TimeUS();
 void port_SleepMS(int ms);
+int port_FreeMemory(); // bytes of the heap still to be had, in many pieces
 
 // The controller as the engine's joystick 1. Axes -32767..32767.
 struct PortJoy {

@@ -53,10 +53,22 @@
 #define LMI_EXTERNAL_ROOM 5
 #define LMI_EXTERNAL_ROOM_OBJECT 6
 
+// A unit vector in 6 bytes
+struct packed_normal {
+  int16_t c[3];
+  operator vector() const { return vector{c[0] * (1 / 32767.0f), c[1] * (1 / 32767.0f), c[2] * (1 / 32767.0f)}; }
+  vector operator-() const { return -(vector)*this; }
+  packed_normal &operator=(const vector &v) {
+    c[0] = (int16_t)lrintf(v.x() * 32767.0f), c[1] = (int16_t)lrintf(v.y() * 32767.0f), c[2] = (int16_t)lrintf(v.z() * 32767.0f);
+    return *this;
+  }
+};
+
 struct lightmap_info {
   uint8_t xspacing, yspacing;
   uint16_t lm_handle;
-  vector upper_left, normal;
+  vector upper_left;
+  packed_normal normal;
   uint8_t width, height, x1, y1;
   uint8_t used;
 

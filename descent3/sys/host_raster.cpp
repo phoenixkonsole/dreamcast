@@ -34,8 +34,8 @@ void grb_ClearZ() { std::fill(Zb.begin(), Zb.end(), 0.0f); }
 void grb_ForgetTextures() {}
 void grb_FreeTexture(int, bool) {}
 void grb_Preload(int) {}
-uint16_t *grb_LightmapMemory(int, int) { return nullptr; }
-bool grb_FreeLightmapMemory(uint16_t *) { return false; }
+uint16_t *grb_TextureMemory(int, int) { return nullptr; }
+bool grb_FreeTextureMemory(uint16_t *) { return false; }
 int grb_Uploads() { return 0; }
 
 void host_SavePicture(const char *name) {

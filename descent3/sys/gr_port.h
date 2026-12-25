@@ -35,10 +35,10 @@ void grb_ForgetTextures();
 void grb_FreeTexture(int handle, bool lightmap);
 int grb_Uploads();
 void grb_Preload(int handle); // a texture of d3.pak that will be needed
-// Video memory for a lightmap that the engine may read and write 16 bits at a
+// Video memory for a lightmap or bitmap that the engine may read and write 16 bits at a
 // time, or null if it has to be in main memory.
-uint16_t *grb_LightmapMemory(int w, int h);
-bool grb_FreeLightmapMemory(uint16_t *p);
+uint16_t *grb_TextureMemory(int w, int h);
+bool grb_FreeTextureMemory(uint16_t *p);
 
 // Gamma is baked into texels and vertex colours: the PVR has no ramp.
 extern uint8_t gr_Gamma8[256];

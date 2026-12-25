@@ -53,7 +53,7 @@
 // How much memory set aside for dynamic lightmaps
 // Currently 3 megs
 
-int DYNAMIC_LIGHTMAP_MEMORY = 1000000;
+int DYNAMIC_LIGHTMAP_MEMORY = LIMIT_DYNAMIC_LIGHTMAP_MEMORY;
 #define MAX_DYNAMIC_LIGHTMAPS LIMIT_MAX_DYNAMIC_LIGHTMAPS
 
 struct volume_object {
@@ -128,8 +128,7 @@ void InitDynamicLighting() {
     Light_component_scalar[i] = 1.0;
 
   for (cl = 0, size = 128; size >= 2; size >>= 1, cl++) {
-    Specular_maps[cl] = lm_AllocLightmap(size, size);
-    ASSERT(Specular_maps[cl] != BAD_LM_INDEX);
+    Specular_maps[cl] = BAD_LM_INDEX; // no highlights on faces, see NO_SPECULAR_FACES
   }
 
   // Init our dynamic memory
@@ -315,7 +314,7 @@ void ApplyLightingToExternalRoom(vector *pos, int roomnum, float light_dist, flo
 
     // Check for backfaces
     vector subvec = *pos - lmi_ptr->upper_left;
-    float dist_from_plane = fabs(vm_DotProduct(&subvec, &lmi_ptr->normal));
+    float dist_from_plane = fabs(vm_Dot3Product(subvec, (vector)lmi_ptr->normal));
 
     if (dist_from_plane > light_dist)
       continue;
@@ -324,7 +323,7 @@ void ApplyLightingToExternalRoom(vector *pos, int roomnum, float light_dist, flo
       // If this is a directional light, check for backfaces
       vector norm_vec = *pos - rp->verts[fp->face_verts[0]];
 
-      if (vm_Dot3Product(norm_vec, lmi_ptr->normal) < 0) {
+      if (vm_Dot3Product(norm_vec, (vector)lmi_ptr->normal) < 0) {
         // Backface, skip this light
         continue;
       }
@@ -350,7 +349,7 @@ void ApplyLightingToExternalRoom(vector *pos, int roomnum, float light_dist, flo
 
     // Get the area of effect for this light
     float area_of_effect = (1.0 - (dist_from_plane / light_dist)) * light_dist;
-    vector touch_vector = *pos - (lmi_ptr->normal * dist_from_plane);
+    vector touch_vector = *pos - ((vector)lmi_ptr->normal * dist_from_plane);
 
     subvec = touch_vector - base_vector;
     float rdist = vm_DotProduct(&subvec, &facematrix.rvec);
@@ -663,7 +662,7 @@ void ApplyLightingToSubmodel(object *obj, poly_model *pm, bsp_info *sm, float li
     // Get upper left vector of face
     vector base_vector = lmi_ptr->upper_left;
     vector subvec = light_pos - lmi_ptr->upper_left;
-    float dist_from_plane = fabs(vm_DotProduct(&subvec, &lmi_ptr->normal));
+    float dist_from_plane = fabs(vm_Dot3Product(subvec, (vector)lmi_ptr->normal));
 
     if (dist_from_plane > light_dist)
       continue;
@@ -672,7 +671,7 @@ void ApplyLightingToSubmodel(object *obj, poly_model *pm, bsp_info *sm, float li
       // If this is a directional light, check for backfaces
       vector norm_vec = light_pos - base_vector;
 
-      if (vm_Dot3Product(norm_vec, lmi_ptr->normal) < 0) {
+      if (vm_Dot3Product(norm_vec, (vector)lmi_ptr->normal) < 0) {
         // Backface, skip this face
         continue;
       }
@@ -697,7 +696,7 @@ void ApplyLightingToSubmodel(object *obj, poly_model *pm, bsp_info *sm, float li
 
     // Get the area of effect for this light
     float area_of_effect = (1.0 - (dist_from_plane / light_dist)) * light_dist;
-    vector touch_vector = light_pos - (lmi_ptr->normal * dist_from_plane);
+    vector touch_vector = light_pos - ((vector)lmi_ptr->normal * dist_from_plane);
 
     subvec = touch_vector - base_vector;
     float rdist = vm_DotProduct(&subvec, &facematrix.rvec);
@@ -1108,7 +1107,7 @@ void ApplyLightingToRooms(vector *pos, int roomnum, float light_dist, float red_
 
     // Check for backfaces
     vector subvec = *pos - lmi_ptr->upper_left;
-    float dist_from_plane = fabs(vm_DotProduct(&subvec, &lmi_ptr->normal));
+    float dist_from_plane = fabs(vm_Dot3Product(subvec, (vector)lmi_ptr->normal));
 
     if (dist_from_plane > light_dist)
       continue;
@@ -1117,7 +1116,7 @@ void ApplyLightingToRooms(vector *pos, int roomnum, float light_dist, float red_
       // If this is a directional light, check for backfaces
       vector norm_vec = *pos - rp->verts[fp->face_verts[0]];
 
-      if (vm_Dot3Product(norm_vec, lmi_ptr->normal) < 0) {
+      if (vm_Dot3Product(norm_vec, (vector)lmi_ptr->normal) < 0) {
         // Backface, skip this light
         continue;
       }
@@ -1149,7 +1148,7 @@ void ApplyLightingToRooms(vector *pos, int roomnum, float light_dist, float red_
 
     // Get the area of effect for this light
     float area_of_effect = (1.0 - (dist_from_plane / light_dist)) * light_dist;
-    vector touch_vector = *pos - (lmi_ptr->normal * dist_from_plane);
+    vector touch_vector = *pos - ((vector)lmi_ptr->normal * dist_from_plane);
 
     subvec = touch_vector - base_vector;
     float rdist = vm_DotProduct(&subvec, &facematrix.rvec);
@@ -2061,7 +2060,7 @@ void DestroyLight(int roomnum, int facenum) {
     int lmw = lm_w(lmi_ptr->lm_handle);
 
     vector subvec = center - lmi_ptr->upper_left;
-    float dist_from_plane = vm_DotProduct(&subvec, &lmi_ptr->normal);
+    float dist_from_plane = vm_Dot3Product(subvec, (vector)lmi_ptr->normal);
 
     // Check for backfaces
     if (dist_from_plane < 0)
@@ -2082,7 +2081,7 @@ void DestroyLight(int roomnum, int facenum) {
 
     // Get the area of effect for this light
     float area_of_effect = (1.0 - (dist_from_plane / sphere_dist)) * sphere_dist;
-    vector touch_vector = center - (lmi_ptr->normal * dist_from_plane);
+    vector touch_vector = center - ((vector)lmi_ptr->normal * dist_from_plane);
 
     subvec = touch_vector - base_vector;
     float rdist = vm_DotProduct(&subvec, &facematrix.rvec);

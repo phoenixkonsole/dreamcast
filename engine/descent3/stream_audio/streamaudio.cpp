@@ -182,8 +182,8 @@ static AudioStream User_audio_stream;
 llsSystem *AudioStream::m_ll_sndsys = nullptr;
 AudioStream *AudioStream::m_streams[STRM_LIMIT];
 int AudioStream::m_thisid = -1;
-#define SAMPLES_PER_STREAM_SHORT_BUF 22050
-#define SAMPLES_PER_STREAM_BUF 44100
+#define SAMPLES_PER_STREAM_SHORT_BUF 11025
+#define SAMPLES_PER_STREAM_BUF 22050
 //	sets the low-level sound object
 void AudioStream::InitSystem(llsSystem *sndsys) {
   int i;

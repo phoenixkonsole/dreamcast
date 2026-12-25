@@ -1058,7 +1058,7 @@ void BuildSingleBSPTree(int roomnum) {
 }
 
 // Returns true if the point is inside the min,max
-static inline int BSPInMinMax(vector *pos, vector *min_xyz, vector *max_xyz) {
+template <typename Low, typename High> static inline int BSPInMinMax(vector *pos, Low *min_xyz, High *max_xyz) {
   if (pos->x() < min_xyz->x() || pos->y() < min_xyz->y() || pos->z() < min_xyz->z() || pos->x() > max_xyz->x() || pos->y() > max_xyz->y() ||
       pos->z() > max_xyz->z())
     return 0;

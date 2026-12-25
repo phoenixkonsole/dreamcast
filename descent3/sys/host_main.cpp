@@ -127,3 +127,5 @@ void host_FrameDone(int frame) {
     }
   }
 }
+
+int port_FreeMemory() { return 64 << 20; }

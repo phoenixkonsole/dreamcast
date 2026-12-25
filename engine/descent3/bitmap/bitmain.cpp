@@ -485,13 +485,18 @@ int bm_AllocateMemoryForIndex(int n, int w, int h, int add_mem) {
   // If no go on the malloc, bail out with -1
 
   int size = (w * h * 2) + (add_mem) + 2;
-  GameBitmaps[n].data16 = (uint16_t *)mem_malloc(size);
+  // Pictures the game composes itself are textures from the start where possible.
+  GameBitmaps[n].data16 = add_mem ? nullptr : grb_TextureMemory(w, h);
+  const bool in_video = GameBitmaps[n].data16 != nullptr;
+  if (!in_video)
+    GameBitmaps[n].data16 = (uint16_t *)mem_malloc(size);
   if (!GameBitmaps[n].data16) {
     Int3(); // Ran out of memory!
     return -1;
   }
   Bitmap_memory_used += (size);
-  memset(GameBitmaps[n].data16, 0xAA, size);
+  for (int i = 0; i < (in_video ? w * h : size / 2); i++) // video memory takes no bytes
+    GameBitmaps[n].data16[i] = 0xAAAA;
 
   GameBitmaps[n].format = BITMAP_FORMAT_STANDARD;
   GameBitmaps[n].width = w;
@@ -611,7 +616,8 @@ void bm_FreeBitmapData(int handle) {
       if (GameBitmaps[handle].flags & BF_MIPMAPPED)
         Bitmap_memory_used -= (mem_used / 3);
     }
-    mem_free(GameBitmaps[handle].data16);
+    if (!grb_FreeTextureMemory(GameBitmaps[handle].data16))
+      mem_free(GameBitmaps[handle].data16);
   }
   GameBitmaps[handle].pack = 0;
   grb_FreeTexture(handle, false);
@@ -875,7 +881,7 @@ int bm_AllocLoadFileBitmap(const char *fname, int mipped, int format) {
       ASSERT(n >= 0);
       src_data = (uint16_t *)bm_data(src_bm, 0);
       dest_data = (uint16_t *)bm_data(n, 0);
-      memcpy(dest_data, src_data, w * h * 2);
+      std::copy_n(src_data, w * h, dest_data);
 
       bm_FreeBitmap(src_bm);
     }
@@ -994,7 +1000,7 @@ int bm_AllocLoadBitmap(CFILE *infile, int mipped, int format) {
       ASSERT(n >= 0);
       src_data = (uint16_t *)bm_data(src_bm, 0);
       dest_data = (uint16_t *)bm_data(n, 0);
-      memcpy(dest_data, src_data, w * h * 2);
+      std::copy_n(src_data, w * h, dest_data);
 
       bm_FreeBitmap(src_bm);
     }
@@ -1222,6 +1228,12 @@ uint16_t *bm_data(int handle, int miplevel) {
     if (!bm_MakeBitmapResident(handle))
       return nullptr;
 
+  if (!GameBitmaps[handle].data16 && !GameBitmaps[handle].pack && GameBitmaps[handle].name[0]) {
+    // the renderer has it as a texture and gave the pixels back
+    GameBitmaps[handle].flags |= BF_NOT_RESIDENT;
+    if (!bm_MakeBitmapResident(handle))
+      return nullptr;
+  }
   if (!GameBitmaps[handle].data16 && GameBitmaps[handle].pack) {
     // somebody wants to see the pixels
     bms_bitmap &b = GameBitmaps[handle];
@@ -1355,7 +1367,7 @@ void bm_ScaleBitmapToBitmap(int dest, int src) {
       ddata = (uint16_t *)bm_data(dest, i);
       dw = bm_w(dest, i);
       dh = bm_h(dest, i);
-      memcpy(ddata, sdata, dw * dh * sizeof(uint16_t));
+      std::copy_n(sdata, dw * dh, ddata); // 16 bits at a time
     }
     return;
   }
@@ -1580,7 +1592,8 @@ void bm_ChangeSize(int handle, int new_w, int new_h) {
 
   bm_ScaleBitmapToBitmap(n, handle);
   Bitmap_memory_used -= mem_used + (mipped * (mem_used / 3));
-  mem_free(GameBitmaps[handle].data16);
+  if (!grb_FreeTextureMemory(GameBitmaps[handle].data16))
+    mem_free(GameBitmaps[handle].data16);
   GameBitmaps[handle].data16 = GameBitmaps[n].data16;
   GameBitmaps[handle].width = new_w;
   GameBitmaps[handle].height = new_h;

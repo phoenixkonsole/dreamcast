@@ -80,9 +80,20 @@
 // Terrain cells are on a fixed grid so they have no x and z positions.  If you want the x and z
 // positions you must calculate them yourself: gridx*TERRAIN_SIZE and gridz*TERRAIN_SIZE
 
+// A height in 16 bits; whole steps of ypos are exact.
+struct terrain_height {
+  uint16_t v;
+  operator float() const { return v * (MAX_TERRAIN_HEIGHT / 65280.0f); }
+  terrain_height &operator=(float f) {
+    f = f * (65280.0f / MAX_TERRAIN_HEIGHT) + 0.5f;
+    v = f < 0.0f ? 0 : f > 65535.0f ? 65535 : (uint16_t)f;
+    return *this;
+  }
+};
+
 struct terrain_segment {
-  float y;    // Y position of the lower left corner of the terrain cell
-  float mody; // The modified y position of this cell - used for LOD
+  terrain_height y;    // Y position of the lower left corner of the terrain cell
+  terrain_height mody; // The modified y position of this cell - used for LOD
 
   uint8_t l, r, g, b;
 
