@@ -2808,6 +2808,14 @@ static CTextureObject _toSamD;
 static CTextureObject _toLeftU;
 static CTextureObject _toLeftD;
 
+// only copies of the second game have these
+static void LoadOrnament(CTextureObject &to, const CTFileName &fnm)
+{
+  if( !FileExists(fnm)) return;
+  to.SetData_t(fnm);
+  ((CTextureData*)to.GetData())->Force(TEX_CONSTANT);
+}
+
 static PIXaabbox2D _boxScreen_SE;
 static PIX _pixSizeI_SE;
 static PIX _pixSizeJ_SE;
@@ -2839,19 +2847,15 @@ void CGame::LCDInit(void)
 #endif
     // thoses are not in original TFE datas and must be added externaly (with SE1_10.gro or a minimal versio of it)
     _toBackdrop.SetData_t(CTFILENAME("TexturesMP\\General\\MenuBack.tex"));
-    _toSamU.SetData_t(CTFILENAME("TexturesMP\\General\\SamU.tex"));
-    _toSamD.SetData_t(CTFILENAME("TexturesMP\\General\\SamD.tex"));
-    _toLeftU.SetData_t(CTFILENAME("TexturesMP\\General\\LeftU.tex"));
-    _toLeftD.SetData_t(CTFILENAME("TexturesMP\\General\\LeftD.tex"));
+    LoadOrnament(_toSamU, CTFILENAME("TexturesMP\\General\\SamU.tex"));
+    LoadOrnament(_toSamD, CTFILENAME("TexturesMP\\General\\SamD.tex"));
+    LoadOrnament(_toLeftU, CTFILENAME("TexturesMP\\General\\LeftU.tex"));
+    LoadOrnament(_toLeftD, CTFILENAME("TexturesMP\\General\\LeftD.tex"));
     // force constant textures
     ((CTextureData*)_toBcgClouds.GetData())->Force(TEX_CONSTANT);
     ((CTextureData*)_toPointer  .GetData())->Force(TEX_CONSTANT);
     ((CTextureData*)_toBcgGrid  .GetData())->Force(TEX_CONSTANT);
     ((CTextureData*)_toBackdrop .GetData())->Force(TEX_CONSTANT);
-    ((CTextureData*)_toSamU     .GetData())->Force(TEX_CONSTANT);
-    ((CTextureData*)_toSamD     .GetData())->Force(TEX_CONSTANT);
-    ((CTextureData*)_toLeftU    .GetData())->Force(TEX_CONSTANT);
-    ((CTextureData*)_toLeftD    .GetData())->Force(TEX_CONSTANT);
 
   } catch (char *strError) {
     FatalError("%s\n", strError);
@@ -2927,10 +2931,10 @@ void CGame::LCDRenderClouds1(void)
     
     box = PIXaabbox2D( PIX2D( iXL*_pdp_SE->GetWidth()/640, iYU*_pdp_SE->GetHeight()/480) ,
                        PIX2D( iXR*_pdp_SE->GetWidth()/640, iYM*_pdp_SE->GetHeight()/480));
-    _pdp_SE->PutTexture(&_toSamU, box, SE_COL_BLUE_NEUTRAL|255);
+    if( _toSamU.GetData()!=NULL) _pdp_SE->PutTexture(&_toSamU, box, SE_COL_BLUE_NEUTRAL|255);
     box = PIXaabbox2D( PIX2D( iXL*_pdp_SE->GetWidth()/640, iYM*_pdp_SE->GetHeight()/480) ,
                        PIX2D( iXR*_pdp_SE->GetWidth()/640, iYB*_pdp_SE->GetHeight()/480));
-    _pdp_SE->PutTexture(&_toSamD, box, SE_COL_BLUE_NEUTRAL|255);
+    if( _toSamD.GetData()!=NULL) _pdp_SE->PutTexture(&_toSamD, box, SE_COL_BLUE_NEUTRAL|255);
 
     iSize = 120;
     iYU = 0;
@@ -2940,10 +2944,10 @@ void CGame::LCDRenderClouds1(void)
     iXR = iXL + iSize;
     box = PIXaabbox2D( PIX2D( iXL*_pdp_SE->GetWidth()/640, iYU*_pdp_SE->GetWidth()/640) ,
                        PIX2D( iXR*_pdp_SE->GetWidth()/640, iYM*_pdp_SE->GetWidth()/640));
-    _pdp_SE->PutTexture(&_toLeftU, box, SE_COL_BLUE_NEUTRAL|200);
+    if( _toLeftU.GetData()!=NULL) _pdp_SE->PutTexture(&_toLeftU, box, SE_COL_BLUE_NEUTRAL|200);
     box = PIXaabbox2D( PIX2D( iXL*_pdp_SE->GetWidth()/640, iYM*_pdp_SE->GetWidth()/640) ,
                        PIX2D( iXR*_pdp_SE->GetWidth()/640, iYB*_pdp_SE->GetWidth()/640));
-    _pdp_SE->PutTexture(&_toLeftD, box, SE_COL_BLUE_NEUTRAL|200);
+    if( _toLeftD.GetData()!=NULL) _pdp_SE->PutTexture(&_toLeftD, box, SE_COL_BLUE_NEUTRAL|200);
     iYU = iYB;
     iYM = iYU + iSize;
     iYB = iYM + iSize;
@@ -2951,10 +2955,10 @@ void CGame::LCDRenderClouds1(void)
     iXR = iXL + iSize;
     box = PIXaabbox2D( PIX2D( iXL*_pdp_SE->GetWidth()/640, iYU*_pdp_SE->GetWidth()/640) ,
                        PIX2D( iXR*_pdp_SE->GetWidth()/640, iYM*_pdp_SE->GetWidth()/640));
-    _pdp_SE->PutTexture(&_toLeftU, box, SE_COL_BLUE_NEUTRAL|200);
+    if( _toLeftU.GetData()!=NULL) _pdp_SE->PutTexture(&_toLeftU, box, SE_COL_BLUE_NEUTRAL|200);
     box = PIXaabbox2D( PIX2D( iXL*_pdp_SE->GetWidth()/640, iYM*_pdp_SE->GetWidth()/640) ,
                        PIX2D( iXR*_pdp_SE->GetWidth()/640, iYB*_pdp_SE->GetWidth()/640));
-    _pdp_SE->PutTexture(&_toLeftD, box, SE_COL_BLUE_NEUTRAL|200);
+    if( _toLeftD.GetData()!=NULL) _pdp_SE->PutTexture(&_toLeftD, box, SE_COL_BLUE_NEUTRAL|200);
   
   }
 

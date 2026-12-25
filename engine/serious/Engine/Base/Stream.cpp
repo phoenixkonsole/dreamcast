@@ -1637,6 +1637,35 @@ static void VerifyDirsExist(const char *_path)
 }
 
 // Expand a file's filename to full path
+#ifdef SAM_PORT
+// The code is that of the second game, which looks for its additions in
+// folders of their own ("TexturesMP\\"). A copy of the first game has the older
+// file without the MP, or something that can stand in.
+static BOOL SubstFirstEncounter(CTFileName &fnm)
+{
+  static const char *const astrInstead[][2] = {
+    { "Textures/General/MenuBack.tex",           "Textures/General/Background6.tex" },
+    { "Textures/Logo/sam_menulogo256a.tex",       "Textures/Logo/sam_menulogo256a_demo.tex" },
+    { "Textures/Logo/sam_menulogo256b.tex",       "Textures/Logo/sam_menulogo256b_demo.tex" },
+  };
+  const char *str = fnm;
+  const char *pstrSlash = strpbrk(str, "/\\");
+  if (pstrSlash!=NULL && pstrSlash-str>2 && pstrSlash[-1]=='P' && pstrSlash[-2]=='M') {
+    char strNew[256];
+    snprintf(strNew, sizeof(strNew), "%.*s%s", (int)(pstrSlash-str-2), str, pstrSlash);
+    fnm = CTString(strNew);
+    return TRUE;
+  }
+  char strUnix[256];
+  snprintf(strUnix, sizeof(strUnix), "%s", str);
+  for (char *p=strUnix; *p; p++) if (*p=='\\') *p = '/';
+  for (INDEX i=0; i<ARRAYCOUNT(astrInstead); i++) {
+    if (stricmp(strUnix, astrInstead[i][0])==0) { fnm = CTString(astrInstead[i][1]);  return TRUE; }
+  }
+  return FALSE;
+}
+#endif
+
 INDEX ExpandFilePath(ULONG ulType, const CTFileName &fnmFile, CTFileName &fnmExpanded)
 {
   CTFileName fnmFileAbsolute = fnmFile;
@@ -1674,6 +1703,12 @@ INDEX ExpandFilePath(ULONG ulType, const CTFileName &fnmFile, CTFileName &fnmExp
       }
     }
 
+#ifdef SAM_PORT
+    if (iRes==EFP_NONE) {
+      CTFileName fnmSubst = fnmFileAbsolute;
+      if (SubstFirstEncounter(fnmSubst)) return ExpandFilePath(ulType, fnmSubst, fnmExpanded);
+    }
+#endif
     fnmExpanded.SetAbsolutePath();
 
     if (iRes!=EFP_NONE) {
