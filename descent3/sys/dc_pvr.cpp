@@ -45,6 +45,7 @@ Slot *Bm, *Lm;
 int Frame, Uploads;
 bool Up, InScene, Overlaid, Tested;
 float Mul = 1.0f;
+bool ClearDue = false;
 uint32_t Background;
 uint32_t OpState[3];
 float FogDummy;
@@ -392,10 +393,8 @@ void grb_FreeTexture(int handle, bool lightmap) {
 // ------------------------------------------------------------- drawing
 
 void grb_ClearZ() {
-  if (!Tested && !Overlaid)
-    return; // nothing is in the way
-  Mul *= kEpoch;
-  Tested = Overlaid = false;
+  // Only noted: the menus clear for every line of text, and a dozen epochs is all a float has
+  ClearDue = Tested || Overlaid;
 }
 
 void grb_ClearColor(uint32_t rgb) {
@@ -466,6 +465,12 @@ void grb_Fan(const GrState &st, const GrVertex *v, int n) {
   case GRB_ADD: h.tsp |= 4u << 29 | 1u << 26; break;
   case GRB_MODULATE: h.tsp |= 2u << 29; break;
   }
+  if (ClearDue && (st.ztest || !see)) { // flat translucent ones lie in the order they come anyway
+    ClearDue = false;
+    if (Mul < 1e30f)
+      Mul *= kEpoch;
+    Tested = Overlaid = false;
+  }
   uint32_t depth = PVR_DEPTHCMP_GEQUAL;
   bool write = st.zwrite;
   float flat = 0;
@@ -524,7 +529,7 @@ void grb_Flip() {
     pvr_list_finish();
   }
   pvr_scene_finish();
-  InScene = Overlaid = Tested = false;
+  InScene = Overlaid = Tested = ClearDue = false;
   Mul = 1;
   Background = 0;
   Frame++;
