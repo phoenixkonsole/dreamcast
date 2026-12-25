@@ -140,9 +140,22 @@ static int dc_present_frame(qwin *w, qwnd *t, uint32_t guest, int pitch, int sw,
     static uint32_t row[1280];
     bew *b = t->be;
     int y;
-    (void)pal;
-    if (!b || (bpp != 16 && bpp != 32) || sw > 1280) return 0;
+    if (!b || (bpp != 8 && bpp != 16 && bpp != 32) || sw > 1280) return 0;
+    if (bpp == 8 && (!pal || (w->cpu.flat && pitch - sw < 64))) return 0;       /* dc_present8 takes it as it lies there */
     if (!b->own) { if (sw > t->cw) sw = t->cw; if (sh > t->ch) sh = t->ch; }
+    if (bpp == 8 && sw > 0) {                                   /* some rows at a time: often there is no room for a copy of it all */
+        uint16_t p[256];
+        int n = (int)sizeof row / sw, i;
+        for (i = 0; i < 256; i++) p[i] = QRX_HEX(pal[i]);
+        for (y = 0; y < sh; y += n) {
+            if (n > sh - y) n = sh - y;
+            for (i = 0; i < n; i++) x86_read_mem(&w->cpu, guest + (uint32_t)(y + i) * (uint32_t)pitch, (uint8_t *)row + i * sw, (uint32_t)sw);
+            qwin_blit8(b->q, b->q->bl, b->q->bt + b->mbh + y, (uint8_t *)row, sw, p, sw, n);
+        }
+        t->frame_direct = 1;
+        frame_only(t);
+        return 1;
+    }
     for (y = 0; y < sh; y++) {
         x86_read_mem(&w->cpu, guest + (uint32_t)y * (uint32_t)pitch, row, (uint32_t)sw * (uint32_t)bpp / 8u);
         if (bpp == 16) qwin_blit16(b->q, b->q->bl, b->q->bt + b->mbh + y, (uint16_t *)row, sw, sw, 1);

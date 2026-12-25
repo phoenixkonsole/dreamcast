@@ -25,11 +25,11 @@ Flüssig spielbar ist im Rennen keines.
 
 | Spiel (Demo) | Ergebnis | Tempo in der 3D-Szene |
 |---|---|---|
-| Ignition (`--paged`) | Vorspann, Menüs, Auto- und Streckenwahl, Rennen | 0,5 bis 1 Bild/s, Menüs 4 bis 8 |
-| Road Rash (`--paged`) | Titel, Menü, Rennen. Ohne `--paged` Absturz, weil der Speicher voll ist. Meldet einen MIDI-Fehler | etwa 1,6 Bilder/s |
-| Daytona USA | Vorführfahrt mit „Press Start Button“, ein eigenes Rennen wurde nicht erreicht | etwa 1,7 Bilder/s |
-| Sega Rally Championship | Vorführfahrt mit „Press Enter key“, ein eigenes Rennen wurde nicht erreicht | 0 bis 3 Bilder/s |
-| Manx TT SuperBike (`--paged`) | Vorführfahrt, ein eigenes Rennen wurde nicht erreicht | unter 1 Bild/s |
+| Ignition (`--paged`) | Vorspann, Menüs, Auto- und Streckenwahl, Rennen | 1,2 bis 1,6 Bilder/s, kurz nach dem Start 0,5; Menüs 5 bis 8 |
+| Road Rash (`--paged`) | Titel, Menü, Rennen. Ohne `--paged` Absturz, weil der Speicher voll ist. Meldet einen MIDI-Fehler | 3,5 bis 4,8 Bilder/s |
+| Daytona USA | Vorführfahrt mit „Press Start Button“, ein eigenes Rennen wurde nicht erreicht | 1,9 bis 2,8 Bilder/s |
+| Sega Rally Championship | Vorführfahrt mit „Press Enter key“, ein eigenes Rennen wurde nicht erreicht | Fahrt etwa 0,7 Bilder/s, Vorspann bis 7 |
+| Manx TT SuperBike (`--paged`) | Vorführfahrt, ein eigenes Rennen wurde nicht erreicht | 1,9 bis 2,5 Bilder/s |
 | Moto Racer (`--paged`) | mit 16 MB nur der Vorspann, dann ist der Speicher voll. Mit 32 MB Rennen | 1,5 bis 2 Bilder/s mit 32 MB |
 | CART Precision Racing (`--paged`) | mit 16 MB Menü ohne Hintergrund, mit 32 MB vollständige Menüs. Kein Rennen | – |
 | Monster Truck Madness 1 und 2 | Menü, teils ohne Hintergrund oder ganz schwarz. Kein Rennen | – |
