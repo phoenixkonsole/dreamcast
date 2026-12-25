@@ -52,6 +52,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "Moveable.h"
 #include "Game_local.h"
 #include "Segments_dc.h"
+#ifdef ID_DREAMCAST_PORT
+#include "Weapon.h"
+#endif
 static unsigned char dcPendingPhysics[MAX_GENTITIES];
 #endif
 
@@ -1412,6 +1415,12 @@ void idEntity::Present( void ) {
 	if ( !gameLocal.isNewFrame ) {
 		return;
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft > 0 && modelDefHandle != -1 ) {
+		return;		// the last step before the picture does it (TH_UPDATEVISUALS stays set)
+	}
+#endif
 
 	// don't present to the renderer if the entity hasn't changed
 	if ( !( thinkFlags & TH_UPDATEVISUALS ) ) {
@@ -4914,6 +4923,10 @@ const idEventDef EV_SetJointAngle( "setJointAngle", "ddv" );
 const idEventDef EV_GetJointPos( "getJointPos", "d", 'v' );
 const idEventDef EV_GetJointAngle( "getJointAngle", "d", 'v' );
 
+#ifdef ID_DREAMCAST_PORT
+extern int dc_stepsLeft;
+#endif
+
 CLASS_DECLARATION( idEntity, idAnimatedEntity )
 	EVENT( EV_GetJointHandle,		idAnimatedEntity::Event_GetJointHandle )
 	EVENT( EV_ClearAllJoints,		idAnimatedEntity::Event_ClearAllJoints )
@@ -5034,6 +5047,13 @@ void idAnimatedEntity::UpdateAnimation( void ) {
 		// still fine the way it was
 		return;
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	// no picture yet and it goes on changing: the last step before the picture does it
+	if ( dc_stepsLeft > 0 && modelDefHandle != -1 && !IsType( idWeapon::Type ) && animator.FrameHasChanged( gameLocal.time + 1 ) ) {
+		return;
+	}
+#endif
 
 	// get the latest frame bounds
 	animator.GetBounds( gameLocal.time, renderEntity.bounds );

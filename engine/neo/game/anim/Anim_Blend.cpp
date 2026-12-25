@@ -39,6 +39,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 
 #include "anim/Anim.h"
+#ifdef ID_DREAMCAST_PORT
+#include "Weapon.h"
+#endif
 
 static const char *channelNames[ ANIM_NumAnimChannels ] = {
 	"all", "torso", "legs", "head", "eyelids"
@@ -4282,9 +4285,9 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 	}
 
 #ifdef ID_DREAMCAST_PORT
-	// a step without a picture: the pose of a monster may be a moment old
+	// a step without a picture: except for the weapon the pose may be a moment old
 	if ( dc_stepsLeft > 0 && !force && dcPoseTime != -1 && currentTime >= dcPoseTime && currentTime - dcPoseTime < 120 &&
-			entity && ( entity->IsType( idAI::Type ) || entity->IsType( idAFAttachment::Type ) ) ) {
+			entity && entity->IsType( idAnimatedEntity::Type ) && !entity->IsType( idWeapon::Type ) ) {
 		return false;
 	}
 	dcPoseTime = currentTime;

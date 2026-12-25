@@ -377,6 +377,7 @@ protected:
 	float					headFocusRate;
 #ifdef ID_DREAMCAST_PORT
 	int						dcLookFrame;				// game frame of the last UpdateAnimationControllers
+	int						dcPushTime;		// last time PushWithAF touched nobody
 #endif
 	int						focusAlignTime;
 

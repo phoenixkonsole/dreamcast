@@ -193,6 +193,13 @@ private:
 	void					SetWaterLevel( void );
 	void					DropTimers( void );
 	void					MovePlayer( int msec );
+#ifdef ID_DREAMCAST_PORT
+private:
+	// the last look at the ground (see CheckGround)
+	int						dcGroundTime, dcGroundContacts, dcGroundMask, dcGroundContents;
+	float					dcGroundTop;
+	idVec3					dcGroundOrigin;
+#endif
 };
 
 #endif /* !__PHYSICS_PLAYER_H__ */
