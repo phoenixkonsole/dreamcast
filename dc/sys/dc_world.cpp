@@ -67,7 +67,9 @@ struct Material {
 struct Chunk {
 	float			origin[3];
 	short			extent[3];
-	unsigned short	material, numVerts, stripBytes;
+	unsigned short	material;
+	byte			numVerts, numCoarse;		// see CoarseChunk
+	unsigned short	stripBytes;
 	unsigned		data;
 	unsigned		numTris : 11, more : 1, lamp0 : 10, lamp1 : 10;	// lamp: number + 1
 };
@@ -643,74 +645,111 @@ __attribute__( ( optimize( "O2" ) ) ) void EmitClipped( const Out &a, const Out 
 	Emit<BUMP>( poly[2], true );
 }
 
+const int	BEHIND = 16;			// beside the four sides in Out::out
+Out			ahead[MAX_CHUNK_VERTS + 8] __attribute__( ( aligned( 32 ) ) );	// on the screen, work[] stays
+
+// All strips from at[]. CUT: with corners behind the viewer, those triangles
+// come from work[]. Two edges give the side a triangle shows, and the second is
+// the first of the next triangle.
+template<bool CUT>
+ID_INLINE void SendStrips( const byte *s, const byte *end, const Out *at, const bool whole ) {
+	const bool both = twoSided;
+	const float least = both ? -1e30f : leastTurn;
+	while ( s < end ) {
+		const int n = *s++;
+		const byte *stop = s + n;
+		if ( n < 3 || stop > end ) {
+			return;
+		}
+		const Out *a = &at[*s++], *b = &at[*s++];
+		int outA = a->out, outB = b->out;
+		float bx = b->x, by = b->y, ex = bx - a->x, ey = by - a->y;
+		float side = 1.0f;				// every other one is the other way round
+		const Out *waiting = NULL;		// not sent yet, may be the last of its piece
+		const byte *first = s;
+		do {
+			const Out *c = &at[*s++];
+			const float cx = c->x, cy = c->y, fx = cx - bx, fy = cy - by;
+			const int outC = c->out;
+			bool seen = !( outA & outB & outC );
+			const bool cut = CUT && ( ( outA | outB | outC ) & BEHIND );
+			if ( !cut ) {
+				seen &= ( ex * fy - ey * fx ) * side > least || whole;
+			}
+			if ( seen && !cut ) {
+				if ( !waiting ) {
+					Emit( *a, false );
+					first = s;
+				}
+				Emit( *b, false );
+				waiting = c;
+			} else {
+				if ( waiting ) {
+					Emit( *waiting, true );
+					waiting = NULL;
+					Keep( (int)( s - first ) );
+				}
+				if ( CUT && seen ) {			// through the plane before the viewer
+					if ( side < 0.0f ) {
+						EmitClipped( work[s[-2]], work[s[-3]], work[s[-1]] );
+					} else {
+						EmitClipped( work[s[-3]], work[s[-2]], work[s[-1]] );
+					}
+				}
+			}
+			a = b;
+			b = c;
+			outA = outB;
+			outB = outC;
+			bx = cx;
+			by = cy;
+			ex = fx;
+			ey = fy;
+			side = -side;
+		} while ( s < stop );
+		if ( waiting ) {
+			Emit( *waiting, true );
+			Keep( (int)( s + 1 - first ) );
+		}
+	}
+}
+
 // of the first corners of work
 __attribute__( ( optimize( "O2" ) ) ) void EmitStrips( const byte *s, int bytes, int corners, bool clip ) {
 	const byte *end = s + bytes;
-	const bool both = twoSided;
-	const float least = leastTurn;
 #ifdef DC_FRAMESTATS
 	const bool whole = !r_dcCull.GetBool();		// for the hardware to cull
 #else
 	const bool whole = false;
 #endif
+	const float depth = depthScale * DC_WORLD_DEPTH;
+	const Rect rect = clipRect;
+	const Out *at = work;
+	int out = BEHIND | 15;
 	if ( !clip ) {
-		const float depth = depthScale * DC_WORLD_DEPTH;
-		const Rect rect = clipRect;
-		int out = 15;
 		for ( int i = 0; i < corners; i++ ) {
 			Project( work[i], depth, rect );
 			out &= work[i].out;
 		}
-		if ( out ) {
-			return;			// beside the picture
+	} else {
+		at = ahead;
+		for ( int i = 0; i < corners; i++ ) {
+			if ( work[i].w >= NEAR_Z ) {
+				ahead[i] = work[i];
+				Project( ahead[i], depth, rect );
+			} else {
+				ahead[i].out = BEHIND;
+			}
+			out &= ahead[i].out;
 		}
 	}
-	while ( s < end ) {
-		int n = *s++;
-		if ( n < 3 || s + n > end ) {
-			return;
-		}
-		if ( !clip ) {
-			const Out *a = &work[s[0]], *b = &work[s[1]];
-			const Out *waiting = NULL;		// not sent yet, may be the last of its piece
-			int first = 0;
-			for ( int i = 2; i < n; i++ ) {
-				const Out *c = &work[s[i]];
-				bool seen = !( a->out & b->out & c->out );
-				seen |= whole;
-				if ( seen && !both ) {
-					const float turn = Turn( *a, *b, *c );
-					seen = i & 1 ? turn < -least : turn > least;
-				}
-				if ( seen ) {
-					if ( !waiting ) {
-						Emit( *a, false );
-						first = i;
-					}
-					Emit( *b, false );
-					waiting = c;
-				} else if ( waiting ) {
-					Emit( *waiting, true );
-					waiting = NULL;
-					Keep( i - first );
-				}
-				a = b;
-				b = c;
-			}
-			if ( waiting ) {
-				Emit( *waiting, true );
-				Keep( n - first );
-			}
-		} else {
-			for ( int i = 2; i < n; i++ ) {
-				if ( i & 1 ) {
-					EmitClipped( work[s[i - 1]], work[s[i - 2]], work[s[i]] );
-				} else {
-					EmitClipped( work[s[i - 2]], work[s[i - 1]], work[s[i]] );
-				}
-			}
-		}
-		s += n;
+	if ( out ) {
+		return;				// beside the picture
+	}
+	if ( clip ) {
+		SendStrips<true>( s, end, at, whole );
+	} else {
+		SendStrips<false>( s, end, at, whole );
 	}
 }
 
@@ -1124,7 +1163,7 @@ float	linearTable[256];			// the light of a colour of world.py, 0..1023
 byte	lampGamma[1024];			// and back
 
 // Adds the lamps to the colours in work[].
-void AddLamps( const byte *blob, const Chunk &c, int n ) {
+__attribute__( ( optimize( "O2" ) ) ) void AddLamps( const byte *blob, const Chunk &c, int n ) {
 	struct { const byte *strength; int stride; idVec3 a, b; } pairs[4];
 	int num = 0;
 	const Vertex *v = (const Vertex *)( blob + c.data );
@@ -1155,33 +1194,84 @@ void AddLamps( const byte *blob, const Chunk &c, int n ) {
 	if ( !num ) {
 		return;				// all are dark
 	}
-	for ( int i = 0; i < n; i++ ) {
-		float r = 0.5f, g = 0.5f, b = 0.5f;
-		bool lit = false;
-		for ( int k = 0; k < num; k++ ) {
-			const byte *s = pairs[k].strength + i * pairs[k].stride;
-			if ( s[0] | s[1] ) {
-				const float x = (float)( s[0] * s[0] ), y = (float)( s[1] * s[1] );
-				r += pairs[k].a.x * x + pairs[k].b.x * y;
-				g += pairs[k].a.y * x + pairs[k].b.y * y;
-				b += pairs[k].a.z * x + pairs[k].b.z * y;
-				lit = true;
+	// the light of two pairs with one instruction, the sums are in normals[]
+	for ( int k = 0; k < num; k += 2 ) {
+		matrix_t m __attribute__( ( aligned( 8 ) ) );
+		memset( &m, 0, sizeof( m ) );
+		const bool second = k + 1 < num;
+		for ( int j = 0; j < 3; j++ ) {
+			m[0][j] = pairs[k].a[j];
+			m[1][j] = pairs[k].b[j];
+			m[2][j] = second ? pairs[k + 1].a[j] : 0.0f;
+			m[3][j] = second ? pairs[k + 1].b[j] : 0.0f;
+		}
+		mat_load( &m );
+		const byte *s = pairs[k].strength, *t = second ? pairs[k + 1].strength : s;
+		const int strideS = pairs[k].stride, strideT = second ? pairs[k + 1].stride : strideS;
+		float *to = normals[0];
+		for ( int i = 0; i < n; i++, to += 4, s += strideS, t += strideT ) {
+			const int s0 = s[0], s1 = s[1], t0 = t[0], t1 = t[1];
+			if ( !( s0 | s1 | t0 | t1 ) ) {
+				if ( !k ) {
+					to[0] = to[1] = to[2] = 0.5f;
+				}
+				continue;
+			}
+			register float r __asm__( "fr0" ) = (float)s0;
+			register float g __asm__( "fr1" ) = (float)s1;
+			register float b __asm__( "fr2" ) = (float)t0;
+			register float x __asm__( "fr3" ) = (float)t1;
+			r *= r;
+			g *= g;
+			b *= b;
+			x *= x;
+			__asm__ __volatile__( "ftrv xmtrx, fv0" : "+f" ( r ), "+f" ( g ), "+f" ( b ), "+f" ( x ) );
+			if ( !k ) {
+				to[0] = r + 0.5f;
+				to[1] = g + 0.5f;
+				to[2] = b + 0.5f;
+			} else {
+				to[0] += r;
+				to[1] += g;
+				to[2] += b;
 			}
 		}
-		if ( lit ) {
-			const unsigned color = work[i].color;
-			r += linearTable[( color >> 16 ) & 255];
-			g += linearTable[( color >> 8 ) & 255];
-			b += linearTable[color & 255];
-			work[i].color = 0xff000000u | lampGamma[Min( (int)r, 1023 )] << 16 | lampGamma[Min( (int)g, 1023 )] << 8 | lampGamma[Min( (int)b, 1023 )];
+	}
+	mat_load( &modelMatrix );
+	const float *from = normals[0];
+	const float *linear = linearTable;
+	const byte *gamma = lampGamma;
+	for ( int i = 0; i < n; i++, from += 4 ) {
+		// too little to be seen: 0.5 is none
+		if ( from[0] + from[1] + from[2] < 2.0f ) {
+			continue;
 		}
+		const unsigned color = work[i].color;
+		const int r = (int)( from[0] + linear[( color >> 16 ) & 255] );
+		const int g = (int)( from[1] + linear[( color >> 8 ) & 255] );
+		const int b = (int)( from[2] + linear[color & 255] );
+		work[i].color = 0xff000000u | gamma[r < 1023 ? r : 1023] << 16 | gamma[g < 1023 ? g : 1023] << 8 | gamma[b < 1023 ? b : 1023];
 	}
 }
 
-void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
+// Small decoration far away has a version of its first vertices, once that is
+// off by about a pixel. What lies before the vertices, tools/d3dc/d3dc/world.py:
+struct CoarseChunk { float off; unsigned short bytes, before; };
+const CoarseChunk *Coarse( const byte *blob, const Chunk &c ) {
+	if ( !c.numCoarse ) {
+		return NULL;
+	}
+	const CoarseChunk *coarse = (const CoarseChunk *)( blob + c.data ) - 1;
+	const idVec3 d( c.origin[0] + c.extent[0] * 0.0625f - view.origin.x, c.origin[1] + c.extent[1] * 0.0625f - view.origin.y, c.origin[2] + c.extent[2] * 0.0625f - view.origin.z );
+	const float allowed = r_dcCoarse.GetFloat(), off = coarse->off * view.sx;
+	return off * off < allowed * allowed * d.LengthSqr() ? coarse : NULL;
+}
+
+__attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 	TIME_PART( PART_MAP );
 	const Vertex *v = (const Vertex *)( blob + c.data );
-	const int n = Min( (int)c.numVerts, MAX_CHUNK_VERTS );
+	const CoarseChunk *coarse = Coarse( blob, c );
+	const int n = coarse ? c.numCoarse : Min( (int)c.numVerts, MAX_CHUNK_VERTS );
 	bool clip = false;
 	for ( int i = 0; i < n; i++, v++ ) {
 		Out &o = work[i];
@@ -1211,7 +1301,11 @@ void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 			}
 		}
 	}
-	EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, n, clip );
+	if ( coarse ) {
+		EmitStrips( blob + c.data - coarse->before, coarse->bytes, n, clip );
+	} else {
+		EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, n, clip );
+	}
 	statTris += c.numTris;
 }
 
@@ -2797,7 +2891,8 @@ void DrawLit( void ) {
 		// nearly the depth of the surface below, so it is not hidden by it
 		depthScale = 1.0008f;
 		const Vertex *v = (const Vertex *)( l.blob + c.data );
-		const int n = Min( (int)c.numVerts, MAX_CHUNK_VERTS );
+		const CoarseChunk *coarse = Coarse( l.blob, c );
+		const int n = coarse ? c.numCoarse : Min( (int)c.numVerts, MAX_CHUNK_VERTS );
 		for ( int k = 0; k < n; k++, v++ ) {
 			verts[k].p.Set( c.origin[0] + v->xyz[0] * 0.125f, c.origin[1] + v->xyz[1] * 0.125f, c.origin[2] + v->xyz[2] * 0.125f );
 			verts[k].n.Zero();
@@ -2805,7 +2900,8 @@ void DrawLit( void ) {
 			verts[k].v = v->st[1] * ( 1.0f / 1024.0f );
 			PlaceVertex( verts[k] );
 		}
-		const byte *strips = l.blob + c.data + c.numVerts * sizeof( Vertex ), *end = strips + c.stripBytes;
+		const byte *strips = coarse ? l.blob + c.data - coarse->before : l.blob + c.data + c.numVerts * sizeof( Vertex );
+		const byte *end = strips + ( coarse ? coarse->bytes : c.stripBytes );
 		// only the corners of what we see and the light reaches are worth it
 		static bool used[MAX_CHUNK_VERTS], seen[2048];		// numTris has 11 bits
 		memset( used, 0, n );
@@ -3021,17 +3117,27 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		const SkinChunk *c = (const SkinChunk *)( blob + 32 );
 		// The coarse version, once it is off by about a pixel. Hands and faces
 		// show it sooner than the ships.
-		const int numCoarse = ( (const int *)blob )[1];
-		if ( numCoarse && !p.weaponDepthHack && ( (const float *)blob )[2] * radius * view.sx < r_dcCoarse.GetFloat() * ( radius > 150.0f ? 2.0f : 1.0f ) * ( center - view.origin ).LengthFast() ) {
+		const int numCoarse = ( (const int *)blob )[1], numFar = ( (const int *)blob )[3];
+		const float allowed = p.weaponDepthHack ? 0.0f : r_dcCoarse.GetFloat() * ( radius > 150.0f ? 2.0f : 1.0f ) * ( center - view.origin ).LengthFast() / ( radius * view.sx );
+		if ( numFar && ( (const float *)blob )[4] < allowed ) {
+			c += num + numCoarse;
+			num = numFar;
+		} else if ( numCoarse && ( (const float *)blob )[2] < allowed ) {
 			c += num;
 			num = numCoarse;
 		}
+		unsigned skinned = 0;			// the chunks of a material follow each other
+		int skin = -1;
 		for ( int i = 0; i < num; i++, c++ ) {
 			int material = c->material;
 			if ( p.customSkin || p.customShader ) {
-				const idMaterial *m = declManager->FindMaterial( (const char *)( blob + c->name ) );
-				m = R_RemapShaderBySkin( m, p.customSkin, p.customShader );
-				material = m && m->IsDrawn() ? MaterialIndex( m ) : -1;
+				if ( c->name != skinned ) {
+					skinned = c->name;
+					const idMaterial *m = declManager->FindMaterial( (const char *)( blob + c->name ) );
+					m = R_RemapShaderBySkin( m, p.customSkin, p.customShader );
+					skin = m && m->IsDrawn() ? MaterialIndex( m ) : -1;
+				}
+				material = skin;
 			}
 			if ( material < 0 || material >= numMaterials ) {
 				continue;

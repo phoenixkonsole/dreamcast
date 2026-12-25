@@ -377,7 +377,7 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 - [x] Spiellogik beschleunigt: Posen und Blickrichtung nur einmal pro Bild,
   siehe [PERFORMANCE.md](PERFORMANCE.md)
-- 🟠 The Dark Mod: Räume mit vielen Figuren (sieben Gäste: rund 25 FPS, vorher 17)
+- 🟠 The Dark Mod: Räume mit vielen Figuren (sieben Gäste: rund 33 FPS, vorher 17)
 - 🔴 Spiellogik mit 30 Hz, Gegner-KI, Waffen auf echten Karten
 - [x] Controller (`dc/sys/dc_input.cpp`), Belegung über `bind JOY_…`,
   Pausenmenü auf Start, „New Game“ startet die erste konvertierte Karte
