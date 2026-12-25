@@ -69,7 +69,7 @@ typedef uint32_t UINT;
 
   #define PLATFORM_64BIT 1
 
-#elif defined(__i386) || defined(_M_IX86) || defined(__arm__) || defined(_M_ARM) || defined(__POWERPC__) \
+#elif defined(__i386) || defined(_M_IX86) || defined(__arm__) || defined(__sh__) || defined(_M_ARM) || defined(__POWERPC__) \
       || defined(_M_PPC) || defined(_ARCH_PPC)
 
   #define PLATFORM_32BIT 1
@@ -224,6 +224,7 @@ MY_STATIC_ASSERT(size_tSize, sizeof(size_t) == sizeof(void*));
 
     // !!! FIXME : Should inline functions go somewhere else?
 
+    #ifndef __sh__ // newlib has one
     inline void _strupr(char *str)
     {
         if (str != NULL)
@@ -232,6 +233,7 @@ MY_STATIC_ASSERT(size_tSize, sizeof(size_t) == sizeof(void*));
                *ptr = toupper(*ptr);
         }
     }
+    #endif
 
     inline ULONG _rotl(ULONG ul, int bits)
     {

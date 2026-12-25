@@ -90,6 +90,7 @@ $(OUT)/$(1)/se/%.o: $(SE)/%.c
 $(OUT)/$(1)/gen/%.o: $(GEN)/%.cpp | gen
 	@mkdir -p $$(dir $$@)
 	@echo "$(1) $$*"; $$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $$< -o $$@
+$(OUT)/$(1)/sys/%.o: CXXSTD := -std=gnu++11
 $(OUT)/$(1)/sys/%.o: sys/%.cpp | gen
 	@mkdir -p $$(dir $$@)
 	@echo "$(1) $$*"; $$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $$< -o $$@
@@ -101,17 +102,19 @@ host_CC  := gcc -m32
 host_OPT ?= -O1 -g -msse2 -mfpmath=sse
 dc_CXX   := kos-c++
 dc_CC    := kos-cc
-dc_OPT   ?= -Os
+# int32_t is a long in newlib, the templates of the engine want an int
+dc_OPT   ?= -Os -g1 -U__INT32_TYPE__ -D__INT32_TYPE__=int -U__UINT32_TYPE__ '-D__UINT32_TYPE__=unsigned int' \
+            -ffunction-sections -fdata-sections
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 
 host: $(OUT)/host/sam
 $(OUT)/host/sam: $(host_OBJ)
-	$(host_CXX) -o $@ $^ -lm
+	@$(host_CXX) -o $@ $^ -lm
 
 dc: $(OUT)/dc/sam.elf
 $(OUT)/dc/sam.elf: $(dc_OBJ)
-	kos-c++ -Wl,--gc-sections -o $@ $^ -lm
+	@kos-c++ -Wl,--gc-sections -o $@ $^ -lm
 	@sh-elf-size $@
 
 clean:

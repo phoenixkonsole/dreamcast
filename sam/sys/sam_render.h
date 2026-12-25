@@ -27,10 +27,11 @@ struct SamVertex {             // on the screen
     uint32_t color;            // ARGB
 };
 
-struct SamStats { int triangles, drawn, clipped, batches, textures, textureBytes, failedUploads; };
+struct SamStats { int triangles, drawn, clipped, batches, textures, textureBytes, failedUploads, dropped, reloaded; };
 extern SamStats samStats;
 
 extern int samWidth, samHeight;
+extern int samLargestTexture;     // in pixels, larger ones are halved until they fit
 
 void SamR_Init();
 void SamR_Projection(const float *m);        // column by column like OpenGL, NULL: identity
@@ -50,16 +51,21 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
 unsigned SamR_NewTexture();
 void SamR_DeleteTexture(unsigned id);
 void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat format, bool mipmaps);
+// A texture as tools/sedc writes it: this header, then the data for the PowerVR.
+struct SamPacked { uint16_t w, h; uint8_t format, vq; uint16_t reserved; uint32_t bytes; };
+void SamR_UploadPacked(unsigned id, const SamPacked *packed);
+bool SamR_Loaded(unsigned id);
+void SamR_Reloadable(unsigned id);   // may be thrown out when video memory is full
 int SamR_TextureBytes(unsigned id);
 SamFormat SamR_TextureFormat(unsigned id);
 
 // back end: pvr_backend.cpp or soft_backend.cpp
 struct SamTexture {
     void *data;                // NULL: free or nothing uploaded
-    uint16_t w, h;
+    uint16_t w, h, storedW, storedH;
     uint8_t format;
-    bool used, mipmaps;
-    int bytes;
+    bool used, mipmaps, vq, reloadable;
+    int bytes, lastFrame;
 };
 SamTexture *SamR_GetTexture(unsigned id);
 void SamB_Init();
@@ -68,6 +74,7 @@ void SamB_EndFrame(uint32_t background);
 void SamB_State(SamList list, const SamState &state, const int scissor[4]);
 void SamB_Strip(SamList list, const SamVertex *const *vertices, int count);
 bool SamB_Upload(SamTexture &texture, const uint32_t *abgr, int w, int h, SamFormat format, bool mipmaps);
+bool SamB_UploadPacked(SamTexture &texture, const SamPacked *packed);
 void SamB_Free(SamTexture &texture);
 
 #endif

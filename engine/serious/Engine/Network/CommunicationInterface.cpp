@@ -124,7 +124,9 @@ static struct ErrorCode ErrorCodes[] = {
   ERRORCODE(EAFNOSUPPORT      , "EAFNOSUPPORT"),
   ERRORCODE(EADDRNOTAVAIL     , "EADDRNOTAVAIL"),
   ERRORCODE(ETIMEDOUT         , "ETIMEDOUT"),
+  #ifdef ESOCKTNOSUPPORT
   ERRORCODE(ESOCKTNOSUPPORT   , "ESOCKTNOSUPPORT"),
+  #endif
   ERRORCODE(ENAMETOOLONG      , "ENAMETOOLONG"),
   ERRORCODE(ENOTDIR           , "ENOTDIR"),
   ERRORCODE(ELOOP             , "ELOOP"),
@@ -195,7 +197,9 @@ CTString AddressToString(ULONG ulHost)
   // if DNS lookup is allowed
   if (net_bLookupHostNames) {
     // lookup the host
+#ifndef __sh__ // not in KallistiOS
 	  hostentry = gethostbyaddr ((char *)&ulHostNet, sizeof(ulHostNet), AF_INET);
+#endif
   }
 
   // if DNS lookup succeeded

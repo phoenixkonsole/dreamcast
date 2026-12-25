@@ -6,6 +6,7 @@
 
 int samWidth = 640, samHeight = 480;
 SamStats samStats;
+int samLargestTexture = 128 * 128;
 
 namespace {
 
@@ -15,10 +16,11 @@ float projection[16], view[16], combined[16], textureMatrix[16];
 bool combinedValid, textureIdentity = true, perspective;
 float clipPlane[4];           // in clip space of the eye
 bool clipPlaneOn;
-float depthScale = 1;
+float depthScale = 256;
 int viewport[4], scissor[4];
 uint32_t background;
 bool frameOpen;
+int frameNumber = 10;
 float overlay;                // depth for what is drawn without a depth test
 
 const int MAX_TEXTURES = 2048;
@@ -141,9 +143,9 @@ void SamR_ClipPlane(const double *plane, bool on) {
 // The engine separates sky, world and weapon by ranges of the depth buffer.
 // Factors do the same here and keep the perspective of the textures right.
 void SamR_DepthRange(float nearest, float farthest) {
-    if (farthest < 0.5f) depthScale = 1000;
-    else if (nearest > 0.5f) depthScale = 1e-3f;
-    else depthScale = 1;
+    if (farthest < 0.5f) depthScale = 25600;
+    else if (nearest > 0.5f) depthScale = 1e-2f;
+    else depthScale = 256;
 }
 
 void SamR_Viewport(int x, int y, int w, int h) {
@@ -171,7 +173,7 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
     if (!frameOpen) {
         SamB_BeginFrame();
         frameOpen = true;
-        overlay = 1e6f;
+        overlay = 1e7f;
         memset(&samStats, 0, offsetof(SamStats, textures));
     }
     if (!combinedValid) {
@@ -182,7 +184,7 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
     const bool flat = !state.depthTest || !perspective;
     if (flat) overlay *= 1.00001f;
     // flat but tested: the background behind everything that is there already
-    const float flatDepth = state.depthTest ? 1e-7f : overlay;
+    const float flatDepth = state.depthTest ? 1e-6f : overlay;
 
     const float *m = combined;
     const uint8_t *p = static_cast<const uint8_t *>(positions);
@@ -241,6 +243,7 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
     }
     samStats.triangles += indexCount / 3;
     if (all) return;
+    if (state.textured && state.texture < static_cast<unsigned>(MAX_TEXTURES)) textures[state.texture].lastFrame = frameNumber;
 
     const SamList list = state.blend ? SAM_BLENDED : state.alphaTest ? SAM_CUTOUT : SAM_OPAQUE;
     SamB_State(list, state, scissor);
@@ -335,6 +338,7 @@ void Sam_SwapBuffers(void) {
     if (!frameOpen) SamB_BeginFrame();
     SamB_EndFrame(background);
     frameOpen = false;
+    ++frameNumber;
 }
 
 // ---------------------------------------------------------------- textures
@@ -372,12 +376,55 @@ void SamR_DeleteTexture(unsigned id) {
     if (static_cast<int>(id) < firstFree) firstFree = id;
 }
 
+// Drops the texture that was not drawn for the longest time. The PowerVR may
+// still draw the last picture, so its textures stay.
+static bool MakeRoom() {
+    int oldest = 0;
+    for (int i = 1; i < MAX_TEXTURES; ++i) {
+        const SamTexture &t = textures[i];
+        if (t.used && t.data && t.reloadable && t.lastFrame < frameNumber - 1 && (!oldest || t.lastFrame < textures[oldest].lastFrame)) oldest = i;
+    }
+    if (!oldest) return false;
+    FreeData(textures[oldest]);
+    ++samStats.dropped;
+    return true;
+}
+
+void SamR_UploadPacked(unsigned id, const SamPacked *p) {
+    SamTexture *t = SamR_GetTexture(id);
+    if (!t) return;
+    FreeData(*t);
+    t->w = t->storedW = p->w;
+    t->h = t->storedH = p->h;
+    t->format = p->format;
+    t->vq = p->vq != 0;
+    t->mipmaps = false;
+    while (!SamB_UploadPacked(*t, p)) if (!MakeRoom()) {
+        ++samStats.failedUploads;
+        return;
+    }
+    t->lastFrame = frameNumber;
+    ++samStats.textures;
+    samStats.textureBytes += t->bytes;
+}
+
+bool SamR_Loaded(unsigned id) {
+    const SamTexture *t = SamR_GetTexture(id);
+    return t && t->data;
+}
+
+void SamR_Reloadable(unsigned id) {
+    SamTexture *t = SamR_GetTexture(id);
+    if (t) t->reloadable = true;
+}
+
 void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat format, bool mipmaps) {
     SamTexture *t = SamR_GetTexture(id);
     if (!t) return;
     if (t->data && (t->w != w || t->h != h || t->format != format || t->mipmaps != mipmaps)) FreeData(*t);
     const bool fresh = !t->data;
-    if (!SamB_Upload(*t, abgr, w, h, format, mipmaps)) {
+    t->vq = false;
+    while (!SamB_Upload(*t, abgr, w, h, format, mipmaps)) if (!MakeRoom()) {
         ++samStats.failedUploads;
         return;
     }

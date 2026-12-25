@@ -17,6 +17,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 //
 
 #include "Engine/StdH.h"
+#include <Engine/Base/Timer.h>
 #include <Engine/Base/Stream.h>
 #include <Engine/Base/FileName.h>
 #include <Engine/Base/Translation.h>
@@ -118,6 +119,9 @@ public:
   ULONG ze_ulCRC;               // checksum of the file
   BOOL ze_bStored;              // set if file is not compressed, but stored
   BOOL ze_bMod;                 // set if from a mod's archive
+#ifdef SAM_PORT
+  ULONG ze_ulHash;              // of the name, see HashName
+#endif
 
   void Clear(void)
   {
@@ -203,6 +207,25 @@ void CZipHandle::ThrowZLIBError_t(int ierr, const CTString &strDescription)
     (const char *) GetZlibError(ierr),
     (const char *) zh_zstream.msg);
 }
+
+#ifdef SAM_PORT
+// The archive of the console is stored without compression and stays open, so
+// that opening a file costs one read. Names are compared by their hash first.
+static FILE *_fStored = NULL;
+static CTFileName *_pfnmStored = NULL;
+
+static ULONG HashName( const char *str)
+{
+  ULONG ul = 0x811C9DC5;
+  for( ; *str; str++) {
+    int c = *str;
+    if( c=='/') c = '\\';
+    if( c>='A' && c<='Z') c += 32;
+    ul = (ul^(UBYTE)c) * 0x01000193;
+  }
+  return ul;
+}
+#endif
 
 // all files in all active zip archives
 static CStaticStackArray<CZipEntry>  _azeFiles;
@@ -364,6 +387,9 @@ void ReadZIPDirectory_t(CTFileName *pfnmZip)
       ze.ze_slDataOffset = fh.fh_slLocalHeaderOffset;
       ze.ze_ulCRC = fh.fh_slCRC32;
       ze.ze_bMod = bMod;
+#ifdef SAM_PORT
+      ze.ze_ulHash = HashName(strBuffer);
+#endif
       // check for compressopn
       if (fh.fh_swCompressionMethod==0) {
         ze.ze_bStored = TRUE;
@@ -505,7 +531,13 @@ void UNZIPReadDirectoriesReverse_t(void)
 BOOL UNZIPFileExists(const CTFileName &fnm)
 {
   // for each file
+#ifdef SAM_PORT
+  const ULONG ulHash = HashName(fnm);
+#endif
   for(INDEX iFile=0; iFile<_azeFiles.Count(); iFile++) {
+#ifdef SAM_PORT
+    if (_azeFiles[iFile].ze_ulHash != ulHash) continue;
+#endif
     // if it is that one
     if (_azeFiles[iFile].ze_fnm == fnm) {
       return TRUE;
@@ -533,7 +565,13 @@ BOOL UNZIPIsFileAtIndexMod(INDEX i)
 INDEX UNZIPGetFileIndex(const CTFileName &fnm)
 {
   // for each file
+#ifdef SAM_PORT
+  const ULONG ulHash = HashName(fnm);
+#endif
   for(INDEX iFile=0; iFile<_azeFiles.Count(); iFile++) {
+#ifdef SAM_PORT
+    if (_azeFiles[iFile].ze_ulHash != ulHash) continue;
+#endif
     // if it is that one
     if (_azeFiles[iFile].ze_fnm == fnm) {
       return iFile;
@@ -573,7 +611,13 @@ INDEX UNZIPOpen_t(const CTFileName &fnm)
 {
   CZipEntry *pze = NULL;
   // for each file
+#ifdef SAM_PORT
+  const ULONG ulHash = HashName(fnm);
+#endif
   for(INDEX iFile=0; iFile<_azeFiles.Count(); iFile++) {
+#ifdef SAM_PORT
+    if (_azeFiles[iFile].ze_ulHash != ulHash) continue;
+#endif
     // if it is that one
     if (_azeFiles[iFile].ze_fnm == fnm) {
       // stop searching
@@ -611,6 +655,24 @@ INDEX UNZIPOpen_t(const CTFileName &fnm)
   ASSERT(!zh.zh_bOpen);
   zh.zh_zeEntry = *pze;
 
+#ifdef SAM_PORT
+  extern int samTrace;
+  if (samTrace) printf("[SAM] %6u open %s (%d)\n", (unsigned)(_pTimer->GetHighPrecisionTimer().GetMilliseconds()), (const char*)(const CTString&)fnm, pze->ze_slUncompressedSize);
+  if (pze->ze_bStored) {
+    if (_pfnmStored!=pze->ze_pfnmArchive) {
+      if (_fStored!=NULL) fclose(_fStored);
+      _fStored = fopen(*pze->ze_pfnmArchive, "rb");
+      _pfnmStored = pze->ze_pfnmArchive;
+    }
+    UBYTE aub[30];
+    if (_fStored==NULL || fseek(_fStored, pze->ze_slDataOffset, SEEK_SET)!=0 || fread(aub, 1, 30, _fStored)!=30) {
+      ThrowF_t(TRANS("Cannot open '%s': %s"), (const char *) (const CTString&)*pze->ze_pfnmArchive, strerror(errno));
+    }
+    zh.zh_zeEntry.ze_slDataOffset += 30 + (aub[26]|aub[27]<<8) + (aub[28]|aub[29]<<8);
+    zh.zh_bOpen = TRUE;
+    return iHandle;
+  }
+#endif
   // open zip archive for reading
   zh.zh_fFile = fopen(*pze->ze_pfnmArchive, "rb");
   // if failed to open it
@@ -746,8 +808,14 @@ void UNZIPReadBlock_t(INDEX iHandle, UBYTE *pub, SLONG slStart, SLONG slLen)
   // if not compressed
   if (zh.zh_zeEntry.ze_bStored) {
     // just read from file
+#ifdef SAM_PORT
+    zh.zh_fFile = _fStored;
+#endif
     fseek(zh.zh_fFile, zh.zh_zeEntry.ze_slDataOffset+slStart, SEEK_SET);
     fread(pub, 1, slLen, zh.zh_fFile);
+#ifdef SAM_PORT
+    zh.zh_fFile = NULL;
+#endif
     return;
   }
 

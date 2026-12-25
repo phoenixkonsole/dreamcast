@@ -47,7 +47,14 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 ULONG _ulPageSize = 0;
 // maximum length of file that can be saved (default: 128Mb)
 ULONG _ulMaxLenghtOfSavingFile = (1UL<<20)*128;
+#ifdef SAM_PORT
+static const SLONG ZIP_WINDOW = 16*1024;
+#endif
+#ifdef SAM_PORT
+INDEX fil_bPreferZips = TRUE;   // looking for loose files on the disc is slow
+#else
 INDEX fil_bPreferZips = FALSE;
+#endif
 
 // set if current thread has currently enabled stream handling
 THREADLOCAL(BOOL, _bThreadCanHandleStreams, FALSE);
@@ -884,8 +891,15 @@ void CTFileStream::Open_t(const CTFileName &fnFileName, CTStream::OpenMode om/*=
       fstrm_iZipHandle = UNZIPOpen_t(fnmFullFileName);
       fstrm_slZipSize = UNZIPGetSize(fstrm_iZipHandle);
       // load the file from the zip in the buffer
+#ifdef SAM_PORT
+      // a level is too large to be in memory twice, so only a part is here
+      fstrm_slWindow = 0;
+      fstrm_slInWindow = 0;
+      fstrm_pubZipBuffer = new UBYTE[Min(fstrm_slZipSize, ZIP_WINDOW)];
+#else
       fstrm_pubZipBuffer = new UBYTE[fstrm_slZipSize];
       UNZIPReadBlock_t(fstrm_iZipHandle, fstrm_pubZipBuffer, 0, fstrm_slZipSize);
+#endif
     // if it is a physical file
     } else if (iFile==EFP_FILE) {
       // open file in read only mode
@@ -1025,8 +1039,32 @@ ULONG CTFileStream::GetStreamCRC32_t(void)
 void CTFileStream::Read_t(void *pvBuffer, SLONG slSize)
 {
   if(fstrm_iZipHandle != -1) {
+#ifdef SAM_PORT
+    UBYTE *pub = (UBYTE*)pvBuffer;
+    while( slSize>0) {
+      const SLONG slOffset = fstrm_iZipLocation-fstrm_slWindow;
+      if( slOffset>=0 && slOffset<fstrm_slInWindow) {
+        const SLONG sl = Min( slSize, fstrm_slInWindow-slOffset);
+        memcpy( pub, fstrm_pubZipBuffer+slOffset, sl);
+        pub += sl;  slSize -= sl;  fstrm_iZipLocation += sl;
+        continue;
+      }
+      const SLONG slLeft = fstrm_slZipSize-fstrm_iZipLocation;
+      if( slLeft<=0 || fstrm_iZipLocation<0) { memset( pub, 0, slSize);  fstrm_iZipLocation += slSize;  return; }
+      if( slSize>=ZIP_WINDOW) {
+        const SLONG sl = Min( slSize, slLeft);
+        UNZIPReadBlock_t( fstrm_iZipHandle, pub, fstrm_iZipLocation, sl);
+        pub += sl;  slSize -= sl;  fstrm_iZipLocation += sl;
+        continue;
+      }
+      fstrm_slWindow = fstrm_iZipLocation;
+      fstrm_slInWindow = Min( slLeft, Min( fstrm_slZipSize, ZIP_WINDOW));
+      UNZIPReadBlock_t( fstrm_iZipHandle, fstrm_pubZipBuffer, fstrm_slWindow, fstrm_slInWindow);
+    }
+#else
     memcpy(pvBuffer, fstrm_pubZipBuffer + fstrm_iZipLocation, slSize);
     fstrm_iZipLocation += slSize;
+#endif
     return;
   }
 
@@ -1127,9 +1165,13 @@ CTMemoryStream::CTMemoryStream(void)
   strm_strStreamDescription = "dynamic memory stream";
   // add this newly created memory stream into opened stream list
   _plhOpenedStreams->AddTail( strm_lnListNode);
+#ifdef SAM_PORT
+  mstrm_pubBuffer = mstrm_pubBufferEnd = NULL;
+#else
   // allocate amount of memory needed to hold maximum allowed file length (when saving)
   mstrm_pubBuffer = new UBYTE[_ulMaxLenghtOfSavingFile];
   mstrm_pubBufferEnd = mstrm_pubBuffer + _ulMaxLenghtOfSavingFile;
+#endif
   mstrm_pubBufferMax = mstrm_pubBuffer;
 }
 
@@ -1145,9 +1187,14 @@ CTMemoryStream::CTMemoryStream(void *pvBuffer, SLONG slSize,
     ::FatalError(TRANS("Can create memory stream, stream handling is not enabled for this thread"));
   }
 
+#ifdef SAM_PORT
+  mstrm_pubBuffer = new UBYTE[Max(slSize, (SLONG)1)];
+  mstrm_pubBufferEnd = mstrm_pubBuffer + slSize;
+#else
   // allocate amount of memory needed to hold maximum allowed file length (when saving)
   mstrm_pubBuffer = new UBYTE[_ulMaxLenghtOfSavingFile];
   mstrm_pubBufferEnd = mstrm_pubBuffer + _ulMaxLenghtOfSavingFile;
+#endif
   mstrm_pubBufferMax = mstrm_pubBuffer + slSize;
   // copy given block of memory into memory file
   memcpy( mstrm_pubBuffer, pvBuffer, slSize);
@@ -1220,9 +1267,28 @@ BOOL CTMemoryStream::IsSeekable(void)
   return TRUE;
 }
 
+#ifdef SAM_PORT
+// The buffer grows with what is written.
+void CTMemoryStream::Reserve(SLONG slSize)
+{
+  if( slSize<=mstrm_pubBufferEnd-mstrm_pubBuffer) return;
+  const SLONG slUsed = mstrm_pubBufferMax-mstrm_pubBuffer;
+  const SLONG slNew = Max( slSize+256, slUsed+slUsed/2);
+  UBYTE *pub = new UBYTE[slNew];
+  if( slUsed>0) memcpy( pub, mstrm_pubBuffer, slUsed);
+  delete[] mstrm_pubBuffer;
+  mstrm_pubBuffer = pub;
+  mstrm_pubBufferMax = pub+slUsed;
+  mstrm_pubBufferEnd = pub+slNew;
+}
+#endif
+
 /* Read a block of data from stream. */
 void CTMemoryStream::Read_t(void *pvBuffer, SLONG slSize)
 {
+#ifdef SAM_PORT
+  Reserve( mstrm_slLocation+slSize);
+#endif
   memcpy(pvBuffer, mstrm_pubBuffer + mstrm_slLocation, slSize);
   mstrm_slLocation += slSize;
 }
@@ -1230,6 +1296,9 @@ void CTMemoryStream::Read_t(void *pvBuffer, SLONG slSize)
 /* Write a block of data to stream. */
 void CTMemoryStream::Write_t(const void *pvBuffer, SLONG slSize)
 {
+#ifdef SAM_PORT
+  Reserve( mstrm_slLocation+slSize);
+#endif
   memcpy(mstrm_pubBuffer + mstrm_slLocation, pvBuffer, slSize);
   mstrm_slLocation += slSize;
 
@@ -1298,6 +1367,10 @@ BOOL FileExists(const CTFileName &fnmFile)
     // it doesn't exist
     return FALSE;
   }
+#ifdef SAM_PORT
+  CTFileName fnmFound;
+  return ExpandFilePath( EFP_READ, fnmFile, fnmFound)!=EFP_NONE;
+#endif
   // try to
   try {
     // open the file for reading

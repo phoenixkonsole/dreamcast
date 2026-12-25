@@ -14,6 +14,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 
 #include "Engine/StdH.h"
+#ifdef SAM_PORT
+#include "../../../../sam/sys/sam_render.h"
+#endif
 
 #include <Engine/Graphics/Texture.h>
 
@@ -209,6 +212,9 @@ CTextureData::CTextureData()
   td_pixBufferHeight = 0;
   td_ptdBaseTexture  = NULL; // no base texture by default
   td_ptegEffect      = NULL; // no effect data
+#ifdef SAM_PORT
+  td_bPacked = FALSE;
+#endif
 
   td_iRenderFrame = -1;
   CAnimData::DefaultAnimation();
@@ -779,6 +785,17 @@ void CTextureData::Read_t( CTStream *inFile)
       }
       bFramesLoaded = TRUE;
     }
+#ifdef SAM_PORT
+    // frames as tools/sedc packed them: each a SamPacked and its data
+    else if( idChunk == CChunkID("DCTX"))
+    {
+      *inFile >> td_slFrameSize;
+      const SLONG slTexSize = td_slFrameSize * td_ctFrames;
+      td_pulFrames = (ULONG*)AllocMemory( slTexSize);
+      inFile->Read_t( td_pulFrames, slTexSize);
+      td_bPacked = TRUE;
+    }
+#endif
     // if this is chunk containing texture animation data
     else if( idChunk == CChunkID("ANIM"))
     {
@@ -895,6 +912,14 @@ void CTextureData::Read_t( CTStream *inFile)
     AllocEffectBuffers(this);
   }
 
+#ifdef SAM_PORT
+  if( td_bPacked) {
+    const int eFormat = ((SamPacked*)td_pulFrames)->format;
+    td_ulInternalFormat = eFormat==SAM_RGB565 ? TS.ts_tfRGB5 : eFormat==SAM_ARGB1555 ? TS.ts_tfRGB5A1 : TS.ts_tfRGBA4;
+    if( bHasContext && !(td_ulFlags&TEX_STATIC)) SetAsCurrent();
+    return;
+  }
+#endif
   // were done if frames weren't loaded or effect texture has been read
   if( !bFramesLoaded || td_ptegEffect!=NULL) return;
 
@@ -1178,6 +1203,16 @@ void CTextureData::SetAsCurrent( INDEX iFrameNo/*=0*/, BOOL bForceUpload/*=FALSE
   const GfxAPIType eAPI = _pGfx->gl_eCurrentAPI;
   ASSERT(GfxValidApi(eAPI));
   ASSERT( iFrameNo<td_ctFrames);
+#ifdef SAM_PORT
+  // thrown out of video memory: load it again, that uploads all frames
+  if( td_ptegEffect==NULL) {
+    const ULONG ulObject = td_ctFrames>1 ? (td_pulObjects ? td_pulObjects[iFrameNo] : NONE) : td_ulObject;
+    if( ulObject!=NONE && !SamR_Loaded(ulObject)) {
+      if( td_pulFrames!=NULL) bForceUpload = TRUE;
+      else if( samStats.failedUploads==0) { Reload();  samStats.reloaded++; }
+    }
+  }
+#endif
   BOOL bNeedUpload = bForceUpload;
   BOOL bNoDiscard  = TRUE;
   PIX  pixWidth  = GetPixWidth();
@@ -1329,7 +1364,12 @@ void CTextureData::SetAsCurrent( INDEX iFrameNo/*=0*/, BOOL bForceUpload/*=FALSE
     }
     // generate probe texture (if needed)
     ASSERT( td_ulProbeObject==NONE);
-    if( td_ptegEffect==NULL && pixTextureSize>16*16) gfxGenerateTexture( td_ulProbeObject);
+#ifndef SAM_PORT // no memory for these
+    if( td_ptegEffect==NULL && pixTextureSize>16*16)
+#else
+    if( FALSE)
+#endif
+    gfxGenerateTexture( td_ulProbeObject);
     // must do initial uploading
     bNeedUpload = TRUE;
     bNoDiscard  = FALSE;
@@ -1370,11 +1410,21 @@ void CTextureData::SetAsCurrent( INDEX iFrameNo/*=0*/, BOOL bForceUpload/*=FALSE
       { // determine frame offset and upload texture frame
         ULONG *pulCurrentFrame = td_pulFrames + (iFr * td_slFrameSize/BYTES_PER_TEXEL);
         gfxSetTexture( td_pulObjects[iFr], td_tpLocal);
+#ifdef SAM_PORT
+        SamR_Reloadable( td_pulObjects[iFr]);
+        if( td_bPacked) SamR_UploadPacked( td_pulObjects[iFr], (const SamPacked*)pulCurrentFrame);
+        else
+#endif
         gfxUploadTexture( pulCurrentFrame, pixWidth, pixHeight, td_ulInternalFormat, bNoDiscard);
       }
     } else {
       // single-frame textures
       gfxSetTexture( td_ulObject, td_tpLocal);
+#ifdef SAM_PORT
+      if( td_ptegEffect==NULL) SamR_Reloadable( td_ulObject);
+      if( td_bPacked) SamR_UploadPacked( td_ulObject, (const SamPacked*)td_pulFrames);
+      else
+#endif
       gfxUploadTexture( td_pulFrames, pixWidth, pixHeight, td_ulInternalFormat, bNoDiscard);
     }
     // upload probe texture if exist
@@ -1502,6 +1552,9 @@ void CTextureData::Clear(void)
   td_ctFineMipLevels = 0;
   td_pixBufferWidth  = 0;
   td_pixBufferHeight = 0;
+#ifdef SAM_PORT
+  td_bPacked = FALSE;
+#endif
   td_ulInternalFormat = TEXFMT_NONE;
   td_iRenderFrame = -1;
   td_ulFlags &= TEX_CONSTANT|TEX_STATIC|TEX_KEEPCOLOR;
@@ -1757,6 +1810,9 @@ COLOR CTextureData::GetTexel( MEX mexU, MEX mexV)
 
   // make sure that the texture is static
   Force( TEX_STATIC|TEX_CONSTANT);
+#ifdef SAM_PORT
+  if( td_bPacked || td_pulFrames==NULL) return C_WHITE|CT_OPAQUE;
+#endif
   // convert dimensions to pixels
   PIX pixU = mexU >>td_iFirstMipLevel;
   PIX pixV = mexV >>td_iFirstMipLevel;

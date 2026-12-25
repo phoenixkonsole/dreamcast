@@ -1,20 +1,23 @@
+#ifdef _arch_dreamcast
+#include <kos.h>   // before the engine, both have a LIST_HEAD
+#undef LIST_HEAD
+KOS_INIT_FLAGS(INIT_DEFAULT);
+#endif
 // Start, title menu, pause menu and main loop. Takes the place of the
 // SeriousSam folder of the engine (window, mouse menu). GNU GPL v2.
 #include <Engine/Engine.h>
 #include <Engine/Base/KeyNames.h>
 #include <GameMP/Game.h>
 #include "SDL.h"
+#include <malloc.h>
 #include "sam_input.h"
 #include "sam_render.h"
 
-#ifdef _arch_dreamcast
-#include <kos.h>
-KOS_INIT_FLAGS(INIT_DEFAULT);
-#endif
 
 CGame *_pGame = NULL;
 HWND _hwndMain = NULL;
 unsigned long samFrame = 0;
+int samTrace = 0;      // SAM_TRACE: 1 tells which files are read
 
 // settings of SDLInput.cpp that the engine declares as variables
 INDEX inp_iMButton4Dn, inp_iMButton4Up, inp_iMButton5Dn, inp_iMButton5Up;
@@ -24,6 +27,13 @@ extern "C" CGame *GAME_Create(void);
 
 static CViewPort *_pvp = NULL;
 static CDrawPort *_pdp = NULL;
+
+// memory in use, to find out what takes it
+static void Memory( const char *strWhere)
+{
+  const struct mallinfo mi = mallinfo();
+  printf( "[SAM] memory %-12s %d KB\n", strWhere, int((mi.uordblks+mi.hblkhd)/1024));
+}
 
 // ------------------------------------------------------------------- controls
 
@@ -78,7 +88,9 @@ static BOOL StartLevel( const CTFileName &fnm)
   CUniversalSessionProperties sp;
   _pGame->SetSinglePlayerSession(sp);
   CPrintF( "level: %s\n", (const char*)fnm);
-  return _pGame->NewGame( fnm.FileName(), fnm, sp);
+  const BOOL bOk = _pGame->NewGame( fnm.FileName(), fnm, sp);
+  Memory("level");
+  return bOk;
 }
 
 // one picture with what `draw` adds to it
@@ -146,9 +158,12 @@ extern int MakeWorld(void);
 static int Run( int argc, char **argv)
 {
   CTStream::EnableStreamHandling();
+  if( getenv("SAM_TRACE")) samTrace = atoi( getenv("SAM_TRACE"));
+  Memory("start");
   SE_InitEngine( argc>0 ? argv[0] : "sam", CTString("SeriousSam"));
+  Memory("engine");
   SE_LoadDefaultFonts();
-  _pShell->Execute( CTString("con_bNoWarnings=1;"));
+  _pShell->Execute( CTString("con_bNoWarnings=1; fil_bPreferZips=1;"));
 
   _pGame = GAME_Create();
   _pGame->Initialize( CTString("Data\\SeriousSam.gms"));
@@ -167,6 +182,7 @@ static int Run( int argc, char **argv)
   if( getenv("SAM_MKWORLD")) return MakeWorld();
 #endif
 
+  Memory("game");
   ListLevels();
   Menu mTitle = { "SERIOUS SAM\nThe First Encounter", _astrLevels.Count() ? &_astrLevels[0] : NULL, _astrLevels.Count(), 0 };
   CTString astrPause[3];
@@ -183,6 +199,7 @@ static int Run( int argc, char **argv)
     if( StartLevel(fnmLevel)) eState = GAME;
   }
 
+  CTimerValue tvStatus = _pTimer->GetHighPrecisionTimer();
   unsigned ulLast = ~0u;
   FOREVER {
     _pTimer->HandleTimerHandlers();
@@ -230,13 +247,18 @@ static int Run( int argc, char **argv)
     _pvp->SwapBuffers();
     samFrame++;
     if( ctFrames && samFrame>=ctFrames) break;
+    if( samFrame%100==0) {
+      Memory("playing");
+      printf( "[SAM] picture %lu: %d ms, %d triangles, %d drawn, %d batches, textures %d (%d KB), %d dropped, %d reloaded, %d failed\n",
+              samFrame, INDEX((_pTimer->GetHighPrecisionTimer()-tvStatus).GetSeconds()*10), samStats.triangles, samStats.drawn,
+              samStats.batches, samStats.textures, samStats.textureBytes/1024, samStats.dropped, samStats.reloaded, samStats.failedUploads);
+      tvStatus = _pTimer->GetHighPrecisionTimer();
+    }
 #ifndef _arch_dreamcast
     static CTimerValue tvLast(-1.0f);     // about as many pictures as on the Dreamcast
     const FLOAT fPassed = (_pTimer->GetHighPrecisionTimer()-tvLast).GetSeconds();
     if( fPassed<0.033f) _pTimer->Sleep( DWORD((0.033f-Max(fPassed,0.0f))*1000));
     tvLast = _pTimer->GetHighPrecisionTimer();
-    if( samFrame%100==0) printf( "[SAM] picture %lu: %d triangles, %d drawn, %d batches, textures %d (%d KB)\n",
-                                 samFrame, samStats.triangles, samStats.drawn, samStats.batches, samStats.textures, samStats.textureBytes/1024);
 #endif
   }
   _pGame->StopGame();
@@ -245,7 +267,7 @@ static int Run( int argc, char **argv)
   return 0;
 }
 
-int main( int argc, char **argv)
+static int Guarded( int argc, char **argv)
 {
   try {
     return Run( argc, argv);
@@ -256,3 +278,46 @@ int main( int argc, char **argv)
   }
   return 1;
 }
+
+#ifdef _arch_dreamcast
+// Lines NAME=VALUE in SAM.INI on the disc take the place of the environment.
+static void ReadSettings(void)
+{
+  FILE *f = fopen( "/cd/SAM.INI", "r");
+  if( f==NULL) return;
+  char str[200];
+  while( fgets( str, sizeof(str), f)) {
+    str[strcspn( str, "\r\n")] = 0;
+    char *strValue = strchr( str, '=');
+    if( strValue==NULL) continue;
+    *strValue++ = 0;
+    setenv( str, strValue, 1);
+  }
+  fclose(f);
+}
+
+static void *Thread( void *)
+{
+  static char *astr[] = { (char*)"sam", NULL };
+  Guarded( 1, astr);
+  return NULL;
+}
+
+int main( int argc, char **argv)
+{
+  extern void Sam_CatchCrashes(void);
+  Sam_CatchCrashes();
+  ReadSettings();
+  kthread_attr_t attr = { 0 };
+  attr.stack_size = 192*1024;    // the engine keeps large arrays on the stack
+  attr.prio = PRIO_DEFAULT;
+  attr.label = "game";
+  kthread_t *pth = thd_create_ex( &attr, Thread, NULL);
+  if( pth!=NULL) thd_join( pth, NULL);
+  printf( "[SAM] end\n");
+  thd_sleep(1000);
+  return 0;
+}
+#else
+int main( int argc, char **argv) { return Guarded( argc, argv); }
+#endif

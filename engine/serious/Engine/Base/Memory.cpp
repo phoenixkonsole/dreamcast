@@ -65,6 +65,10 @@ int NewHandler(size_t size)
 #else
 void NewHandler(void)
 {
+#ifdef SAM_PORT
+  extern void Sam_Trace(void);
+  Sam_Trace();
+#endif
   // terminate program
   FatalError(TRANS("Not enough memory!"));
 }

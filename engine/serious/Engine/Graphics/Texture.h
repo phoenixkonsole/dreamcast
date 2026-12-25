@@ -75,6 +75,9 @@ public:
   class CTextureData *td_ptdBaseTexture;      // base texure for effects (if any)
   class CTextureEffectGlobal *td_ptegEffect;  // all data for effect textures
 
+#ifdef SAM_PORT
+  BOOL td_bPacked;       // td_pulFrames holds data for the PowerVR (written by tools/sedc)
+#endif
   INDEX td_iRenderFrame; // frame number currently rendering (for profiling)
 
   // constructor and destructor

@@ -1,4 +1,8 @@
 // The sound output behind the audio calls in compat/SDL.h. GNU GPL v2.
+#ifdef _arch_dreamcast
+#include <kos.h>
+#undef LIST_HEAD
+#endif
 #include "SDL.h"
 #include <string.h>
 #include <stdlib.h>

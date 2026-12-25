@@ -560,6 +560,23 @@ extern void PrepareModelForRendering( CModelData &md)
   _pfWorldEditingProfile.StartTimer(CWorldEditingProfile::PTI_TRISTRIPMODELS);
   // prepare each mip model
   for( INDEX iMip=0; iMip<md.md_MipCt; iMip++) PrepareModelMipForRendering( md, iMip);
+#ifdef SAM_PORT
+  // what only the modeler needs from here on
+  if( !md.md_bIsEdited) {
+    for( INDEX i=0; i<md.md_MipCt; i++) {
+      ModelMipInfo &mmi = md.md_MipInfos[i];
+      mmi.mmpi_Polygons.Clear();
+      mmi.mmpi_TextureVertices.Clear();
+      FOREACHINSTATICARRAY( mmi.mmpi_MappingSurfaces, MappingSurface, itms) {
+        itms->ms_aiPolygons.Clear();
+        itms->ms_aiTextureVertices.Clear();
+      }
+    }
+    md.md_TransformedVertices.Clear();
+    md.md_MainMipVertices.Clear();
+    md.md_VertexMipMask.Clear();
+  }
+#endif
   // mark as prepared
   md.md_bPreparedForRendering = TRUE;
   // all done

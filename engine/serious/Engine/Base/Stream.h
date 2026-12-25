@@ -230,6 +230,9 @@ private:
   INDEX fstrm_iZipHandle; // handle of zip-file entry
   INDEX fstrm_iZipLocation; // location in zip-file entry
   UBYTE* fstrm_pubZipBuffer; // buffer for zip-file entry
+#ifdef SAM_PORT
+  SLONG fstrm_slWindow, fstrm_slInWindow; // part of the entry in the buffer
+#endif
   SLONG fstrm_slZipSize; // size of the zip-file entry
 
   BOOL fstrm_bReadOnly;  // set if file is opened in read-only mode
@@ -286,6 +289,9 @@ public:
   UBYTE* mstrm_pubBufferEnd; // pointer to the end of the stream buffer
   SLONG mstrm_slLocation;    // location in the stream
   UBYTE* mstrm_pubBufferMax; // furthest that the stream location has ever gotten
+#ifdef SAM_PORT
+  void Reserve(SLONG slSize);
+#endif
 public:
   /* Create dynamically resizing stream for reading/writing. */
   CTMemoryStream(void);
