@@ -1,0 +1,135 @@
+# Kompatibilität von QRX OS One für Dreamcast
+
+Geprüft im Emulator Flycast mit 16 MB Speicher, nicht auf einer echten Konsole. Geprüft ist, ob ein
+Programm startet und was es dann zeigt, nicht jede Funktion.
+
+## Demos bekannter Windows-Spiele
+
+| Spiel (Demo) | Ergebnis | Tempo |
+|---|---|---|
+| Doom 95 | Demolauf im Spiel | 5 bis 6 Bilder/s in 640 × 480 |
+| WinQuake | Demolauf im Spiel, mit `-dibonly -nosound -nojoy -width 320 -height 240 -heapsize 6400` | etwa 5 Bilder/s |
+| Sonic 3D Blast | Titel, Menü, Beginn des ersten Levels | etwa 20 Bilder/s |
+| Road Rash | Vorspann und Hauptmenü, Rennen nicht geprüft | – |
+| Norse by Norse West | Titel, Menü, Geschichte | 16 bis 19 Bilder/s |
+| The Neverhood | erster Raum | etwa 20 Bilder/s, beim Laden Pausen |
+| Full Tilt! Space Cadet | Spielfenster mit Tisch | nicht gemessen |
+| Daytona USA | läuft nicht: braucht mehr als 11,7 MB für sich | – |
+| Lemmings Paintball | läuft nicht: findet seinen Registrierungseintrag nicht | – |
+
+Gemessen mit Protokollausgabe (`qrx-win32 -v`). Die Demos liegen nicht in diesem Repository.
+
+## Amiga-Programme von amiga-news.de, Seiten 1 bis 6
+
+Stand 24.12.2026. 88 Programme mit frei ladbarem 68k-Archiv: **56 laufen**, 8 nur teilweise, 24 nicht.
+Ein Klick auf den Namen zeigt das Bildschirmfoto.
+
+### Läuft
+
+| Programm | Beobachtung |
+|---|---|
+| [7zip](amiga-news/7zip.jpg) | Kommandozeile, startet und zeigt die Version |
+| [AmiCloser](amiga-news/AmiCloser.jpg) | Kommandozeile, fragt seine Argumente ab |
+| [AmiDevIDE](amiga-news/AmiDevIDE.jpg) | MUI-Oberfläche |
+| [AmiMAIL](amiga-news/AmiMAIL.jpg) | MUI, Kontoeinrichtung; Verbindungen brauchen AmiSSL |
+| [AmiNUT](amiga-news/AmiNUT.jpg) | läuft, ohne Server im Test |
+| [AmiPCEngine](amiga-news/AmiPCEngine.jpg) | Oberfläche; mit Spiel nicht geprüft |
+| [AmiSnip](amiga-news/AmiSnip.jpg) | Einstellungen |
+| [AmiVCS](amiga-news/AmiVCS.jpg) | Oberfläche und Rückfrage |
+| [AnotherWorld](amiga-news/AnotherWorld.jpg) | Einstellungen; das Spiel selbst verlangt 24 MB |
+| [Atlantis](amiga-news/Atlantis.jpg) | Animation, 23 Bilder/s |
+| [Blitz31](amiga-news/Blitz31.jpg) | spielbar |
+| [ChessAI](amiga-news/ChessAI.jpg) | Brett und Figuren |
+| [Chezy](amiga-news/Chezy.jpg) | spielbar |
+| [CrylicEdit](amiga-news/CrylicEdit.jpg) | Editor |
+| [CrylicShow](amiga-news/CrylicShow.jpg) | Fenster ohne Bild geöffnet |
+| [DiffMaster](amiga-news/DiffMaster.jpg) | Oberfläche |
+| [DruidFire](amiga-news/DruidFire.jpg) | Oberfläche, größer als der Bildschirm |
+| [EVO](amiga-news/EVO.jpg) | Compiler startet, ohne Quelltext im Test |
+| [Eddy](amiga-news/Eddy.jpg) | Editor |
+| [EnvInfo](amiga-news/EnvInfo.jpg) | Kommandozeile |
+| [Flashcards](amiga-news/Flashcards.jpg) | Startfenster |
+| [Gad123](amiga-news/Gad123.jpg) | Oberfläche |
+| [GameBoyRTG](amiga-news/GameBoyRTG.jpg) | Oberfläche; mit Spiel nicht geprüft |
+| [Grafx2](amiga-news/Grafx2.jpg) | Malprogramm, etwa 60 s Startzeit |
+| [Hangar](amiga-news/Hangar.jpg) | Oberfläche; kein Netz im Test |
+| [Kickdown](amiga-news/Kickdown.jpg) | mdtohtml wandelt Markdown um |
+| [LayView](amiga-news/LayView.jpg) | Oberfläche |
+| [LittleFile](amiga-news/LittleFile.jpg) | Dateimanager |
+| [LumiAMP](amiga-news/LumiAMP.jpg) | Oberfläche; Wiedergabe nicht geprüft |
+| [LumiDTPrefs](amiga-news/LumiDTPrefs.jpg) | Einstellungen, etwa 45 s Startzeit |
+| [LumiFTP](amiga-news/LumiFTP.jpg) | Oberfläche, etwa 80 s Startzeit; Verbindung nicht geprüft |
+| [LumiSMB](amiga-news/LumiSMB.jpg) | Oberfläche; Server nicht geprüft |
+| [MarkdownPrefs](amiga-news/MarkdownPrefs.jpg) | Einstellungen |
+| [MasterGearRTG](amiga-news/MasterGearRTG.jpg) | Oberfläche; mit Spiel nicht geprüft |
+| [NFSPrefs](amiga-news/NFSPrefs.jpg) | Oberfläche; der NFS-Handler fehlt |
+| [Notes](amiga-news/Notes.jpg) | Notizen (GadTools) |
+| [Rubik](amiga-news/Rubik.jpg) | Animation, 25 Bilder/s |
+| [SkinPrefs](amiga-news/SkinPrefs.jpg) | Einstellungen |
+| [Snakes](amiga-news/Snakes.jpg) | spielbar |
+| [StoneBench](amiga-news/StoneBench.jpg) | Oberfläche |
+| [ToDo](amiga-news/ToDo.jpg) | Oberfläche |
+| [TrasfondoPrefs](amiga-news/TrasfondoPrefs.jpg) | Einstellungen |
+| [VDTerminal](amiga-news/VDTerminal.jpg) | Zeichensatz und Farben |
+| [Velox](amiga-news/Velox.jpg) | Browser mit Startseite; Netz nicht geprüft |
+| [amibench](amiga-news/amibench.jpg) | Messung läuft |
+| [cabextract](amiga-news/cabextract.jpg) | Kommandozeile |
+| [devtest](amiga-news/devtest.jpg) | Kommandozeile |
+| [iGame](amiga-news/iGame.jpg) | MUI-Oberfläche |
+| [mruby](amiga-news/mruby.jpg) | führt ein Skript aus |
+| [nsfplayer](amiga-news/nsfplayer.jpg) | Oberfläche; Wiedergabe nicht geprüft |
+| [nvman](amiga-news/nvman.jpg) | Kommandozeile |
+| [oybED](amiga-news/oybED.jpg) | Editor |
+| [rjget](amiga-news/rjget.jpg) | Kommandozeile; Download nicht geprüft |
+| [saddle](amiga-news/saddle.jpg) | Animation, 10 Bilder/s, nur eine Farbe |
+| [untangle](amiga-news/untangle.jpg) | spielbar |
+| [NotesMUI](amiga-news/NotesMUI.jpg) | Notizen (MUI) |
+
+### Teilweise
+
+| Programm | Beobachtung |
+|---|---|
+| [IIe060](amiga-news/IIe060.jpg) | Fenster kommt, Beschriftungen überlappen |
+| [PolarClock](amiga-news/PolarClock.jpg) | Fenster kommt, bleibt schwarz |
+| [RetroFixManager](amiga-news/RetroFixManager.jpg) | Fenster kommt, bleibt leer |
+| [SysMon](amiga-news/SysMon.jpg) | Fenster kommt, Liste und Knöpfe überlappen |
+| [UAEClock](amiga-news/UAEClock.jpg) | startet, im Bild ist keine Uhr zu sehen |
+| [WBWinCloser](amiga-news/WBWinCloser.jpg) | läuft unsichtbar im Hintergrund, Wirkung nicht geprüft |
+| [WhatsAmi](amiga-news/WhatsAmi.jpg) | Fenster kommt, dann fehlt AmiSSL |
+| [Xtracker2](amiga-news/Xtracker2.jpg) | Bildschirm öffnet, bleibt schwarz |
+
+### Läuft nicht
+
+| Programm | Beobachtung |
+|---|---|
+| [ATcadMAX](amiga-news/ATcadMAX.jpg) | Archiv unvollständig heruntergeladen |
+| [AmiQuake](amiga-news/AmiQuake.jpg) | verlangt 16 MB Speicher |
+| [Amigram](amiga-news/Amigram.jpg) | beendet sich nach dem Start |
+| [Bruce](amiga-news/Bruce.jpg) | greift direkt auf Copper und Blitter zu |
+| [DangerousDave](amiga-news/DangerousDave.jpg) | greift direkt auf Copper und Blitter zu |
+| [DukeNukum1](amiga-news/DukeNukum1.jpg) | greift direkt auf Copper und Blitter zu |
+| [FAmiga](amiga-news/FAmiga.jpg) | greift direkt auf Copper und Blitter zu |
+| [FindPlus](amiga-news/FindPlus.jpg) | findet seinen Bildschirm nicht (layout.gadget unvollständig) |
+| [G3Ed](amiga-news/G3Ed.jpg) | verlangt installierte Bitmap-Schriften |
+| [Image2PDF](amiga-news/Image2PDF.jpg) | graphics.hwl lässt sich nicht laden (InternalLoadSeg fehlt) |
+| [LumiGram](amiga-news/LumiGram.jpg) | verlangt 16 MB Speicher |
+| [LumiSnap](amiga-news/LumiSnap.jpg) | braucht AmiSSL |
+| [Oasis](amiga-news/Oasis.jpg) | Speicherzugriff daneben (bus fault) |
+| [OpenDUNE](amiga-news/OpenDUNE.jpg) | braucht die Originaldaten von Dune II |
+| [OpenSSL](amiga-news/OpenSSL.jpg) | braucht AmiSSL |
+| [ProTracker](amiga-news/ProTracker.jpg) | greift direkt auf Copper und Blitter zu |
+| [RushHourBelow](amiga-news/RushHourBelow.jpg) | greift direkt auf Copper und Blitter zu |
+| [SNDHPaula](amiga-news/SNDHPaula.jpg) | findet die Systemschrift nicht |
+| [Sacked](amiga-news/Sacked.jpg) | 6 MB am Stück, im Test nur 4 MB zugeteilt |
+| [Solitude](amiga-news/Solitude.jpg) | lädt seine Kartenbilder nicht |
+| [Timebomb](amiga-news/Timebomb.jpg) | greift direkt auf Copper und Blitter zu |
+| [WidowsCrypt](amiga-news/WidowsCrypt.jpg) | greift direkt auf Copper und Blitter zu |
+| [geowars](amiga-news/geowars.jpg) | greift direkt auf Copper und Blitter zu |
+| [tilda](amiga-news/tilda.jpg) | die Spieldaten fehlen im Archiv |
+
+### Nicht geprüft
+
+- **Nicht ladbar** (Seite verlangt ein Konto oder lässt automatische Abrufe nicht zu, etwa itch.io und GitHub): OroCadeDemo,
+  Papio-Office, DeckCraft, GridCraft, Directory Opus 4.20, MCAmiga, Epsilon's Tools, WarpPNG, Bloody Rocks, Sandtrix.
+- **Keine eigenständigen Programme** oder Treiber und Systemteile: colorfield, drawingdt, wmfdt, LumiPNG, ltx-ccon, IconClip.
+- **Nicht ausgeführt:** arcomage-aga, operation-backstab.
