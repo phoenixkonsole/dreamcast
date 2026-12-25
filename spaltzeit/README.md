@@ -94,7 +94,9 @@ Flycast (`shots.py` und `make pilot`): fester Takt von 30 Bildern pro Sekunde.
 Die CPU braucht in den 42 Ansichten je Bild im Mittel höchstens 23 ms von
 33 ms. Am teuersten ist die Bucht mit Whitlock, Ruiz und drei Raptoren zugleich
 (Mittel 22,6 ms, 31.700 Eckpunkte), im Vorspiel das brennende Dorf (17,7 ms).
-Frei bleiben 0,4 MB Texturspeicher.
+Der Testspieler hält im ganzen Spiel im Mittel 30 Bilder, höchstens 29 ms je
+Bild; nur ein Abschnitt gegen Ende des Vorspiels enthält eine Spitze von
+37,6 ms. Frei bleiben 0,4 MB Texturspeicher.
 Flycast bildet Cache, Speicherzugriffe und Füllrate nur ungefähr ab. Auf
 echter Hardware ist noch nichts gemessen; dort kann das Bild unter 30 fallen,
 am ehesten vor großen Bränden, weil sich dort viele durchsichtige Flammen
