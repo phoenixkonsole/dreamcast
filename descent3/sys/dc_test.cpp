@@ -8,6 +8,7 @@
 //     shot <name>             asks the test script for a picture
 //     profile                 start to count where the time goes, print it at the end
 //     bitmaps                 list what the pictures take
+//     frame                   list what the next picture is made of
 //     quit
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +26,8 @@
 extern void input_Push(const SDL_Event &e);
 
 extern "C" char etext;
+
+int test_ListFrame;
 
 namespace {
 char *Text, *Line;
@@ -103,6 +106,8 @@ void Do(const char *c) {
     Watching = true;
     if (kthread_t *t = Samples ? thd_create(true, Watch, nullptr) : nullptr)
       thd_set_prio(t, 1);
+  } else if (!strncmp(c, "frame", 5)) {
+    test_ListFrame = 2;
   } else if (!strncmp(c, "bitmaps", 7)) {
     for (int i = 0; i < MAX_BITMAPS; i++)
       if (const bms_bitmap &b = GameBitmaps[i]; b.used)
@@ -138,6 +143,8 @@ int test_Start(char **argv, int max) {
 }
 
 void test_Frame() {
+  if (test_ListFrame)
+    test_ListFrame--;
   if (!Line)
     return;
   const int64_t now = port_TimeUS();

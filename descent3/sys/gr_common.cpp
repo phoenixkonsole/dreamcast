@@ -60,7 +60,10 @@ struct ClipVertex {
   float fog; // 0 = clear, 1 = fog colour only
 };
 
-inline uint32_t ToByte(float f) { return f <= 0 ? 0 : f >= 1 ? 255 : (uint32_t)(f * 255.0f + 0.5f); }
+inline uint32_t ToByte(float f) {
+  const int i = (int)(f * 255.0f + 0.5f);
+  return (unsigned)i <= 255 ? i : i < 0 ? 0 : 255;
+}
 inline uint32_t Pack(float r, float g, float b, float a) {
   return (ToByte(a) << 24) | (gr_Gamma8[ToByte(r)] << 16) | (gr_Gamma8[ToByte(g)] << 8) | gr_Gamma8[ToByte(b)];
 }
@@ -521,6 +524,7 @@ void *rend_RetrieveDirectDrawObj(void **front, void **back) {
 
 void rend_TransformSetToPassthru() { Passthru = true; }
 
+void rend_TransformSame() { Passthru = false; }
 void rend_TransformSetViewport(int lx, int ty, int width, int height) {
   Passthru = false;
   VpL = lx, VpT = ty, VpW = width, VpH = height;

@@ -79,6 +79,10 @@ static constexpr inline T VM_BIT_FLOOR(T x) noexcept { return x == 0 || VM_ISPOW
 #define VM_ALIGN(n) __attribute__((aligned(n)))
 #endif
 
+// The standard algorithms become calls when the compiler saves space.
+#define VM_UNROLL _Pragma("GCC unroll 4")
+#define VM_INLINE __attribute__((always_inline))
+
 enum class align
 {
 	none     = 0 << 0,
@@ -94,206 +98,206 @@ struct alignas(N==N_POW2 && A != align::scalar || A == align::vector ? alignof(T
 template<size_t N_DST = N, enum align A_DST = align::adaptive>
 operator vec<T,N_DST,A_DST>() { return *reinterpret_cast<vec<T,N_DST,A_DST>*>(this); }
 
-constexpr inline T& x() { return (*this)[0]; }
-constexpr inline T& y() { static_assert(N >= 2); return (*this)[1]; }
-constexpr inline T& z() { static_assert(N >= 3); return (*this)[2]; }
-constexpr inline T& w() { static_assert(N >= 4); return (*this)[3]; }
+VM_INLINE constexpr inline T& x() { return (*this)[0]; }
+VM_INLINE constexpr inline T& y() { static_assert(N >= 2); return (*this)[1]; }
+VM_INLINE constexpr inline T& z() { static_assert(N >= 3); return (*this)[2]; }
+VM_INLINE constexpr inline T& w() { static_assert(N >= 4); return (*this)[3]; }
 
-constexpr inline const T& x() const { return (*this)[0]; }
-constexpr inline const T& y() const { static_assert(N >= 2); return (*this)[1]; }
-constexpr inline const T& z() const { static_assert(N >= 3); return (*this)[2]; }
-constexpr inline const T& w() const { static_assert(N >= 4); return (*this)[3]; }
+VM_INLINE constexpr inline const T& x() const { return (*this)[0]; }
+VM_INLINE constexpr inline const T& y() const { static_assert(N >= 2); return (*this)[1]; }
+VM_INLINE constexpr inline const T& z() const { static_assert(N >= 3); return (*this)[2]; }
+VM_INLINE constexpr inline const T& w() const { static_assert(N >= 4); return (*this)[3]; }
 
-constexpr inline T& p() { return (*this)[0]; }
-constexpr inline T& h() { static_assert(N >= 2); return (*this)[1]; }
-constexpr inline T& b() { static_assert(N >= 3); return (*this)[2]; }
+VM_INLINE constexpr inline T& p() { return (*this)[0]; }
+VM_INLINE constexpr inline T& h() { static_assert(N >= 2); return (*this)[1]; }
+VM_INLINE constexpr inline T& b() { static_assert(N >= 3); return (*this)[2]; }
 
-constexpr inline const T& p() const { return (*this)[0]; }
-constexpr inline const T& h() const { static_assert(N >= 2); return (*this)[1]; }
-constexpr inline const T& b() const { static_assert(N >= 3); return (*this)[2]; }
+VM_INLINE constexpr inline const T& p() const { return (*this)[0]; }
+VM_INLINE constexpr inline const T& h() const { static_assert(N >= 2); return (*this)[1]; }
+VM_INLINE constexpr inline const T& b() const { static_assert(N >= 3); return (*this)[2]; }
 
-constexpr inline T&  u() { return (*this)[0]; }
-constexpr inline T&  v() { static_assert(N >= 2); return (*this)[1]; }
-constexpr inline T& u2() { static_assert(N >= 3); return (*this)[2]; }
-constexpr inline T& v2() { static_assert(N >= 4); return (*this)[3]; }
-constexpr inline T&  s() { static_assert(N >= 3); return (*this)[2]; }
-constexpr inline T&  t() { static_assert(N >= 4); return (*this)[3]; }
-constexpr inline const T&  u() const { return (*this)[0]; }
-constexpr inline const T&  v() const { static_assert(N >= 2); return (*this)[1]; }
-constexpr inline const T& u2() const { static_assert(N >= 3); return (*this)[2]; }
-constexpr inline const T& v2() const { static_assert(N >= 4); return (*this)[3]; }
-constexpr inline const T&  s() const { static_assert(N >= 3); return (*this)[2]; }
-constexpr inline const T&  t() const { static_assert(N >= 4); return (*this)[3]; }
+VM_INLINE constexpr inline T&  u() { return (*this)[0]; }
+VM_INLINE constexpr inline T&  v() { static_assert(N >= 2); return (*this)[1]; }
+VM_INLINE constexpr inline T& u2() { static_assert(N >= 3); return (*this)[2]; }
+VM_INLINE constexpr inline T& v2() { static_assert(N >= 4); return (*this)[3]; }
+VM_INLINE constexpr inline T&  s() { static_assert(N >= 3); return (*this)[2]; }
+VM_INLINE constexpr inline T&  t() { static_assert(N >= 4); return (*this)[3]; }
+VM_INLINE constexpr inline const T&  u() const { return (*this)[0]; }
+VM_INLINE constexpr inline const T&  v() const { static_assert(N >= 2); return (*this)[1]; }
+VM_INLINE constexpr inline const T& u2() const { static_assert(N >= 3); return (*this)[2]; }
+VM_INLINE constexpr inline const T& v2() const { static_assert(N >= 4); return (*this)[3]; }
+VM_INLINE constexpr inline const T&  s() const { static_assert(N >= 3); return (*this)[2]; }
+VM_INLINE constexpr inline const T&  t() const { static_assert(N >= 4); return (*this)[3]; }
 
-constexpr inline T& l() { return (*this)[0]; }
-constexpr inline T& r() { return (*this)[0]; }
-constexpr inline T& g() { static_assert(N >= 2); return (*this)[1]; }
-constexpr inline T& a() { static_assert(N >= 4); return (*this)[3]; }
-constexpr inline const T& l() const { return (*this)[0]; }
-constexpr inline const T& r() const { return (*this)[0]; }
-constexpr inline const T& g() const { static_assert(N >= 2); return (*this)[1]; }
-constexpr inline const T& a() const { static_assert(N >= 4); return (*this)[3]; }
+VM_INLINE constexpr inline T& l() { return (*this)[0]; }
+VM_INLINE constexpr inline T& r() { return (*this)[0]; }
+VM_INLINE constexpr inline T& g() { static_assert(N >= 2); return (*this)[1]; }
+VM_INLINE constexpr inline T& a() { static_assert(N >= 4); return (*this)[3]; }
+VM_INLINE constexpr inline const T& l() const { return (*this)[0]; }
+VM_INLINE constexpr inline const T& r() const { return (*this)[0]; }
+VM_INLINE constexpr inline const T& g() const { static_assert(N >= 2); return (*this)[1]; }
+VM_INLINE constexpr inline const T& a() const { static_assert(N >= 4); return (*this)[3]; }
 
-constexpr static inline const vec<T,N,A> id(ssize_t i = -1) { vec<T,N> dst = {}; if(i == -1) dst.fill(1); else dst[i % N] = (T)1; return dst; }
+VM_INLINE constexpr static inline const vec<T,N,A> id(ssize_t i = -1) { vec<T,N> dst = {}; if(i == -1) dst.fill(1); else dst[i % N] = (T)1; return dst; }
 
 template<enum align A_DST = align::adaptive>
-constexpr inline const vec<T,3,A_DST> yzx() const { return vec<T,3,A_DST>{ y(), z(), x() }; }
+VM_INLINE constexpr inline const vec<T,3,A_DST> yzx() const { return vec<T,3,A_DST>{ y(), z(), x() }; }
 template<enum align A_DST = align::adaptive>
-constexpr inline const vec<T,3,A_DST> zxy() const { return vec<T,3,A_DST>{ z(), x(), y() }; }
+VM_INLINE constexpr inline const vec<T,3,A_DST> zxy() const { return vec<T,3,A_DST>{ z(), x(), y() }; }
 template<enum align A_DST = align::adaptive>
-constexpr inline const vec<T,3,A_DST> hbp() const { return vec<T,3,A_DST>{ h(), b(), p() }; }
+VM_INLINE constexpr inline const vec<T,3,A_DST> hbp() const { return vec<T,3,A_DST>{ h(), b(), p() }; }
 template<enum align A_DST = align::adaptive>
-constexpr inline const vec<T,3,A_DST> bph() const { return vec<T,3,A_DST>{ b(), p(), h() }; }
+VM_INLINE constexpr inline const vec<T,3,A_DST> bph() const { return vec<T,3,A_DST>{ b(), p(), h() }; }
 
-constexpr inline T sum() const                    { return std::accumulate(this->cbegin(), this->cend(), T{}); }
-constexpr inline vec<T,N,A> operator-() const
+VM_INLINE constexpr inline T sum() const                    { T t = (*this)[0]; VM_UNROLL for (size_t i = 1; i < N; i++) t = t + (*this)[i]; return t; }
+VM_INLINE constexpr inline vec<T,N,A> operator-() const
 {
 	vec<T,N,A> dst;
-	std::transform(this->cbegin(), this->cbegin() + N, dst.begin(), std::negate<>{});
+	VM_UNROLL for (size_t i = 0; i < N; i++) dst[i] = -(*this)[i];
 	return dst;
 }
 
 /* arithmetic vector */
 template<typename T_OTHER, size_t N_OTHER, enum align A_OTHER = align::adaptive, typename T_DST = decltype((T)1 + (T_OTHER)1)>
-constexpr inline vec<T_DST,N,A> operator+(const vec<T_OTHER,N_OTHER,A_OTHER> &other) const
+VM_INLINE constexpr inline vec<T_DST,N,A> operator+(const vec<T_OTHER,N_OTHER,A_OTHER> &other) const
 {
 	vec<T_DST,N,A> dst = {};
-	std::transform(this->cbegin(), this->cbegin() + std::min<size_t>(N_OTHER,N), other.cbegin(), dst.begin(), std::plus<>{});
+	VM_UNROLL for (size_t i = 0; i < std::min<size_t>(N_OTHER,N); i++) dst[i] = (*this)[i] + other[i];
 	return dst;
 }
 template<typename T_OTHER, size_t N_OTHER, enum align A_OTHER = align::adaptive, typename T_DST = decltype((T)1 - (T_OTHER)1)>
-constexpr inline vec<T_DST,N,A> operator-(const vec<T_OTHER,N_OTHER,A_OTHER> &other) const
+VM_INLINE constexpr inline vec<T_DST,N,A> operator-(const vec<T_OTHER,N_OTHER,A_OTHER> &other) const
 {
 	vec<T_DST,N,A> dst = {};
-	std::transform(this->cbegin(), this->cbegin() + std::min<size_t>(N_OTHER,N), other.cbegin(), dst.begin(), std::minus<>{});
+	VM_UNROLL for (size_t i = 0; i < std::min<size_t>(N_OTHER,N); i++) dst[i] = (*this)[i] - other[i];
 	return dst;
 }
 template<typename T_OTHER, size_t N_OTHER, enum align A_OTHER = align::adaptive, typename T_DST = decltype((T)1 * (T_OTHER)1)>
-constexpr inline vec<T_DST,N,A> operator*(const vec<T_OTHER,N_OTHER,A_OTHER> &other) const
+VM_INLINE constexpr inline vec<T_DST,N,A> operator*(const vec<T_OTHER,N_OTHER,A_OTHER> &other) const
 {
 	vec<T_DST,N,A> dst = {};
-	std::transform(this->cbegin(), this->cbegin() + std::min<size_t>(N_OTHER,N), other.cbegin(), dst.begin(), std::multiplies<>{});
+	VM_UNROLL for (size_t i = 0; i < std::min<size_t>(N_OTHER,N); i++) dst[i] = (*this)[i] * other[i];
 	return dst;
 }
 template<typename T_OTHER, size_t N_OTHER, enum align A_OTHER = align::adaptive, typename T_DST = decltype((T)1 / (T_OTHER)1)>
-constexpr inline vec<T_DST,N,A> operator/(const vec<T_OTHER,N_OTHER,A_OTHER> &other) const
+VM_INLINE constexpr inline vec<T_DST,N,A> operator/(const vec<T_OTHER,N_OTHER,A_OTHER> &other) const
 {
 	vec<T_DST,N,A> dst = {};
-	std::transform(this->cbegin(), this->cbegin() + std::min<size_t>(N_OTHER,N), other.cbegin(), dst.begin(), [](const T& a, const T& b) { return (T)a*(T)1/b; });
+	VM_UNROLL for (size_t i = 0; i < std::min<size_t>(N_OTHER,N); i++) dst[i] = (T)(*this)[i]*(T)1/other[i];
 	return dst;
 }
 /* arithmetic scalar */
 template<typename T_OTHER, typename T_DST = decltype((T)1 + (T_OTHER)1)>
-constexpr inline vec<T_DST,N,A> operator+(const T_OTHER &other) const
+VM_INLINE constexpr inline vec<T_DST,N,A> operator+(const T_OTHER &other) const
 {
 	vec<T_DST,N,A> dst = {};
 	dst.fill((T)other);
-	std::transform(this->cbegin(), this->cend(), dst.cbegin(), dst.begin(), std::plus<>{});
+	VM_UNROLL for (size_t i = 0; i < N; i++) dst[i] = (*this)[i] + dst[i];
 	return dst;
 }
 template<typename T_OTHER, typename T_DST = decltype((T)1 - (T_OTHER)1)>
-constexpr inline vec<T_DST,N,A> operator-(const T_OTHER &other) const
+VM_INLINE constexpr inline vec<T_DST,N,A> operator-(const T_OTHER &other) const
 {
 	vec<T_DST,N,A> dst = {};
 	dst.fill((T)other);
-	std::transform(this->cbegin(), this->cend(), dst.cbegin(), dst.begin(), std::minus<>{});
+	VM_UNROLL for (size_t i = 0; i < N; i++) dst[i] = (*this)[i] - dst[i];
 	return dst;
 }
 template<typename T_OTHER, typename T_DST = decltype((T)1 * (T_OTHER)1)>
-constexpr inline vec<T_DST,N,A> operator*(const T_OTHER &other) const
+VM_INLINE constexpr inline vec<T_DST,N,A> operator*(const T_OTHER &other) const
 {
 	vec<T_DST,N,A> dst = {};
 	dst.fill((T)other);
-	std::transform(this->cbegin(), this->cend(), dst.cbegin(), dst.begin(), std::multiplies<>{});
+	VM_UNROLL for (size_t i = 0; i < N; i++) dst[i] = (*this)[i] * dst[i];
 	return dst;
 }
 template<typename T_OTHER, typename T_DST = decltype((T)1 / (T_OTHER)1)>
-constexpr inline vec<T_DST,N,A> operator/(const T_OTHER &other) const
+VM_INLINE constexpr inline vec<T_DST,N,A> operator/(const T_OTHER &other) const
 {
 	vec<T_DST,N,A> dst = {};
 	dst.fill((T)1/other);
-	std::transform(this->cbegin(), this->cend(), dst.cbegin(), dst.begin(), std::multiplies<>{});
+	VM_UNROLL for (size_t i = 0; i < N; i++) dst[i] = (*this)[i] * dst[i];
 	return dst;
 }
 
 /* arithmetic assign vector */
 template<typename T_OTHER, size_t N_OTHER, enum align A_OTHER = align::adaptive>
-constexpr inline vec<T,N,A> operator+=(const vec<T_OTHER,N_OTHER,A_OTHER> &other)
+VM_INLINE constexpr inline vec<T,N,A> operator+=(const vec<T_OTHER,N_OTHER,A_OTHER> &other)
 {
-	std::transform(this->cbegin(), this->cbegin() + std::min<size_t>(N_OTHER,N), other.cbegin(), this->begin(), std::plus<>{});
+	VM_UNROLL for (size_t i = 0; i < std::min<size_t>(N_OTHER,N); i++) (*this)[i] = (*this)[i] + other[i];
 	return (*this);
 }
 template<typename T_OTHER, size_t N_OTHER, enum align A_OTHER = align::adaptive>
-constexpr inline vec<T,N,A> operator-=(const vec<T_OTHER,N_OTHER,A_OTHER> &other)
+VM_INLINE constexpr inline vec<T,N,A> operator-=(const vec<T_OTHER,N_OTHER,A_OTHER> &other)
 {
-	std::transform(this->cbegin(), this->cbegin() + std::min<size_t>(N_OTHER,N), other.cbegin(), this->begin(), std::minus<>{});
+	VM_UNROLL for (size_t i = 0; i < std::min<size_t>(N_OTHER,N); i++) (*this)[i] = (*this)[i] - other[i];
 	return (*this);
 }
 template<typename T_OTHER, size_t N_OTHER, enum align A_OTHER = align::adaptive>
-constexpr inline vec<T,N,A> operator*=(const vec<T_OTHER,N_OTHER,A_OTHER> &other)
+VM_INLINE constexpr inline vec<T,N,A> operator*=(const vec<T_OTHER,N_OTHER,A_OTHER> &other)
 {
-	std::transform(this->cbegin(), this->cbegin() + std::min<size_t>(N_OTHER,N), other.cbegin(), this->begin(), std::multiplies<>{});
+	VM_UNROLL for (size_t i = 0; i < std::min<size_t>(N_OTHER,N); i++) (*this)[i] = (*this)[i] * other[i];
 	return (*this);
 }
 template<typename T_OTHER, size_t N_OTHER, enum align A_OTHER = align::adaptive>
-constexpr inline vec<T,N,A> operator/=(const vec<T_OTHER,N_OTHER,A_OTHER> &other)
+VM_INLINE constexpr inline vec<T,N,A> operator/=(const vec<T_OTHER,N_OTHER,A_OTHER> &other)
 {
-	std::transform(this->cbegin(), this->cbegin() + std::min<size_t>(N_OTHER,N), other.cbegin(), this->begin(), [](const T& a, const T& b) { return (T)a*(T)1/b; });
+	VM_UNROLL for (size_t i = 0; i < std::min<size_t>(N_OTHER,N); i++) (*this)[i] = (T)(*this)[i]*(T)1/other[i];
 	return (*this);
 }
 /* arithmetic assign scalar */
 template<typename T_OTHER>
-constexpr inline vec<T,N,A> operator+=(const T_OTHER &other)
+VM_INLINE constexpr inline vec<T,N,A> operator+=(const T_OTHER &other)
 {
 	vec<T,N,A> dst = {};
 	dst.fill((T)other);
-	std::transform(this->cbegin(), this->cend(), dst.cbegin(), this->begin(), std::plus<>{});
+	VM_UNROLL for (size_t i = 0; i < N; i++) (*this)[i] = (*this)[i] + dst[i];
 	return (*this);
 }
 template<typename T_OTHER>
-constexpr inline vec<T,N,A> operator-=(const T_OTHER &other)
+VM_INLINE constexpr inline vec<T,N,A> operator-=(const T_OTHER &other)
 {
 	vec<T,N,A> dst = {};
 	dst.fill((T)other);
-	std::transform(this->cbegin(), this->cend(), dst.cbegin(), this->begin(), std::minus<>{});
+	VM_UNROLL for (size_t i = 0; i < N; i++) (*this)[i] = (*this)[i] - dst[i];
 	return (*this);
 }
 template<typename T_OTHER>
-constexpr inline vec<T,N,A> operator*=(const T_OTHER &other)
+VM_INLINE constexpr inline vec<T,N,A> operator*=(const T_OTHER &other)
 {
 	vec<T,N,A> dst = {};
 	dst.fill((T)other);
-	std::transform(this->cbegin(), this->cend(), dst.cbegin(), this->begin(), std::multiplies<>{});
+	VM_UNROLL for (size_t i = 0; i < N; i++) (*this)[i] = (*this)[i] * dst[i];
 	return (*this);
 }
 template<typename T_OTHER>
-constexpr inline vec<T,N,A> operator/=(const T_OTHER &other)
+VM_INLINE constexpr inline vec<T,N,A> operator/=(const T_OTHER &other)
 {
 	vec<T,N,A> dst = {};
 	dst.fill((T)1/other);
-	std::transform(this->cbegin(), this->cend(), dst.cbegin(), this->begin(), std::multiplies<>{});
+	VM_UNROLL for (size_t i = 0; i < N; i++) (*this)[i] = (*this)[i] * dst[i];
 	return (*this);
 }
 
 /* commutative operators */
-friend inline vec<T,N,A> operator+(const scalar s, const vec<T,N,A> &rhs) { return  rhs + s; }
-friend inline vec<T,N,A> operator-(const scalar s, const vec<T,N,A> &rhs) { return -rhs + s; }
-friend inline vec<T,N,A> operator*(const scalar s, const vec<T,N,A> &rhs) { return  rhs * s; }
-friend inline vec<T,N,A> operator/(const scalar s, const vec<T,N,A> &rhs) { vec<T,N,A> tmp = {}; tmp.fill(s); return tmp/rhs; }
+VM_INLINE friend inline vec<T,N,A> operator+(const scalar s, const vec<T,N,A> &rhs) { return  rhs + s; }
+VM_INLINE friend inline vec<T,N,A> operator-(const scalar s, const vec<T,N,A> &rhs) { return -rhs + s; }
+VM_INLINE friend inline vec<T,N,A> operator*(const scalar s, const vec<T,N,A> &rhs) { return  rhs * s; }
+VM_INLINE friend inline vec<T,N,A> operator/(const scalar s, const vec<T,N,A> &rhs) { vec<T,N,A> tmp = {}; tmp.fill(s); return tmp/rhs; }
 
 template<size_t N_A = 3, size_t N_B = 3, enum align A_A = align::adaptive, enum align A_B = align::adaptive>
-constexpr static inline scalar dot(const vec<T,N_A,A_A> &a, const vec<T,N_B,A_B> &b) { return (a * b).sum(); }
+VM_INLINE constexpr static inline scalar dot(const vec<T,N_A,A_A> &a, const vec<T,N_B,A_B> &b) { return (a * b).sum(); }
 
 template<size_t N_A = 3, size_t N_B = 3, enum align A_A = align::adaptive, enum align A_B = align::adaptive>
-constexpr static inline vec<T,3> cross3(const vec<T,N_A,A_A> &a, const vec<T,N_B,A_B> &b)
+VM_INLINE constexpr static inline vec<T,3> cross3(const vec<T,N_A,A_A> &a, const vec<T,N_B,A_B> &b)
 {
   return vec<T,3,align::vector>{a.y()*b.z(), a.z()*b.x(), a.x()*b.y()}
        - vec<T,3,align::vector>{b.y()*a.z(), b.z()*a.x(), b.x()*a.y()};
 }
-constexpr inline scalar mag() const { return (scalar)sqrt(dot((*this),(*this))); }
+VM_INLINE constexpr inline scalar mag() const { return (scalar)sqrt(dot((*this),(*this))); }
 
 template<size_t N_A = 3, size_t N_B = 3, enum align A_A = align::adaptive, enum align A_B = align::adaptive>
-static constexpr inline scalar distance(const vec<T,N_A,A_A> &a, const vec<T,N_B,A_B> &b) { return (a - b).mag(); }
+VM_INLINE static constexpr inline scalar distance(const vec<T,N_A,A_A> &a, const vec<T,N_B,A_B> &b) { return (a - b).mag(); }
 
 
 };
@@ -326,11 +330,11 @@ struct {
   scalar a2d[3][3];
   scalar a1d[9];
 };
-constexpr static inline const matrix id()
+VM_INLINE constexpr static inline const matrix id()
 {
   return matrix{ vector::id(0), vector::id(1), vector::id(2) };
 }
-constexpr static inline const matrix ne()
+VM_INLINE constexpr static inline const matrix ne()
 {
   return matrix{ vector{}, vector{}, vector{} };
 }

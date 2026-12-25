@@ -71,7 +71,12 @@ void g3_TransformTrans(float res[4][4], float t[4][4]) {
   memcpy(res, temp, 16 * sizeof(float));
 }
 
+static int sVersion; // counts the changes of the matrices
 void g3_UpdateFullTransform() {
+#ifdef D3_PORT
+  sVersion++; // nobody reads gTransformFull
+  return;
+#endif
   // ModelView -> projection
   g3_TransformMult(gTransformFull, gTransformModelView, gTransformProjection);
 
@@ -97,9 +102,17 @@ void g3_RefreshTransforms(bool usePassthru) {
 
     // setup OpenGL to use full transform stack
     // TODO: in the future we only need to set those that have changed
-    rend_TransformSetViewport(viewportX, viewportY, viewportWidth, viewportHeight);
-    rend_TransformSetProjection(gTransformProjection);
-    rend_TransformSetModelView(gTransformModelView);
+    static int last[5] = {-1};
+    const int now[5] = {sVersion, viewportX, viewportY, viewportWidth, viewportHeight};
+    extern void rend_TransformSame();
+    if (!memcmp(last, now, sizeof(now))) {
+      rend_TransformSame();
+    } else {
+      memcpy(last, now, sizeof(now));
+      rend_TransformSetViewport(viewportX, viewportY, viewportWidth, viewportHeight);
+      rend_TransformSetProjection(gTransformProjection);
+      rend_TransformSetModelView(gTransformModelView);
+    }
   }
 
   // store the pass-thru

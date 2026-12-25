@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 pak=$(realpath "$1") seconds=${2:-60}
 out=$(pwd)/build/descent3-test/${NAME:-test}
-mkdir -p "$out"; rm -f "$out"/*.png
+mkdir -p "$out"; rm -f "$out"/*.png "$out/log"; : >"$out/log"
 : "${KOS_BASE:?Source the KOS environ.sh first}"
 makeip="$KOS_BASE/utils/makeip/makeip"
 [ -x "$makeip" ] || make -C "$KOS_BASE/utils/makeip" >/dev/null

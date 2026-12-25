@@ -101,14 +101,14 @@ inline void SendHeader(uint32_t cmd, uint32_t isp, uint32_t tsp, uint32_t tcw) {
   uint32_t *d = Sq(SqN++);
   d[0] = cmd, d[1] = isp, d[2] = tsp, d[3] = tcw;
   d[4] = d[5] = d[6] = d[7] = 0;
-  __asm__ __volatile__("pref @%0" : : "r"(d));
+  __asm__ __volatile__("pref @%0" : : "r"(d) : "memory");
 }
 
 inline void SendVertex(bool last, const uint32_t *v) {
   uint32_t *d = Sq(SqN++);
   d[0] = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
   d[1] = v[0], d[2] = v[1], d[3] = v[2], d[4] = v[3], d[5] = v[4], d[6] = v[5], d[7] = 0;
-  __asm__ __volatile__("pref @%0" : : "r"(d));
+  __asm__ __volatile__("pref @%0" : : "r"(d) : "memory");
 }
 
 void Waiting::send(uint32_t cmd) {
@@ -411,9 +411,22 @@ void grb_ClearColor(uint32_t rgb) {
   grb_ClearZ();
 }
 
+extern int test_ListFrame;
+static void ListFan(const GrState &st, const GrVertex *v, int n) {
+  const char *name = st.tex < 0 ? "-" : st.lightmap ? "lightmap" : GameBitmaps[st.tex].name;
+  uint32_t texel = 0;
+  if (st.tex >= 0 && st.lightmap && GameLightmaps[st.tex].data)
+    texel = GameLightmaps[st.tex].data[GameLightmaps[st.tex].width * 2 + 2];
+  printf("[FAN] %d %s tex %d %04x blend %d cut %d z %d%d ov %d same %d argb %08x (%d %d) z %.6f uv %.3f %.3f n %d\n", InScene,
+         name, st.tex, (unsigned)texel, st.blend, st.cutout, st.ztest, st.zwrite, st.overlay, st.same, (unsigned)v->argb,
+         (int)v->x, (int)v->y, v->z, v->u, v->v, n);
+}
+
 void grb_Fan(const GrState &st, const GrVertex *v, int n) {
   if (n < 3 || !Up)
     return;
+  if (test_ListFrame == 1)
+    ListFan(st, v, n);
   Header h;
   float us = 1, vs = 1;
   h.isp = 1u << 23;
