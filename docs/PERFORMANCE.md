@@ -1204,16 +1204,18 @@ Flycast bleibt das Bild daher etwas dunkler.
 Heiße Luft und Druckwellen verbiegen auf dem PC das fertige Bild mit einer
 Normal-Map. Hier geht das Bild wie bei Berserk erst in eine Textur (640 x 480,
 600 KB), und die betroffenen Stellen werden daraus versetzt noch einmal
-gezeichnet: Dampf als Gitter aus 5 x 5 Feldern mit Wellen, Druckwellen als Ring
+gezeichnet: heiße Luft als Gitter aus 5 x 5 Feldern mit Wellen, Druckwellen als Ring
 aus 160 Dreiecken mit dem Verlauf von `vpring2` mal `vpring1_alpha`. Gemessen in
 Flycast, nicht auf einer echten Konsole:
 
 | Stelle | ohne | mit |
 | --- | --- | --- |
-| Regal mit zwei Zombies, Druckwelle oder naher Dampf | 18,9 ms | 21–22 ms |
+| Regal mit zwei Zombies, Druckwelle | 18,9 ms | 21–22 ms |
 | The Dark Mod, Trainingsmission, Druckwelle | 17,6 ms | 21,7–22,2 ms |
 
-Das kostet nur, solange etwas zu sehen ist. Weggelassen wird, was weniger als 2
-bis 3 Bildpunkte verschiebt (Fackeln in The Dark Mod, ferner Dampf), was eine Wand
-verdeckt und alles, wenn der Videospeicher für die Textur nicht reicht. Figuren
+Das kostet nur, solange etwas zu sehen ist. Schwache Verzerrung (Dampf, Fackeln)
+bleibt weg: Flycast speichert das Zwischenbild nach jeder Schicht mit 16 Bit,
+dunkle Stellen werden dabei stufig und grünlich. Bei einer kurzen Druckwelle
+fällt das nicht auf, bei Dampf schon. Weg bleibt auch, was eine Wand verdeckt,
+und alles, wenn der Videospeicher für die Textur nicht reicht. Figuren
 und Gegenstände vor der heißen Luft werden mit verbogen.
