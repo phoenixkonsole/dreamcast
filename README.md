@@ -276,6 +276,9 @@ Die Belegung sind gewöhnliche Engine-Bindungen (`bind JOY_DPAD_UP "_impulse11"`
 und lässt sich in `dc_startup.cfg` ändern. In Flycast liegen die Tasten auf der
 Tastatur: X/C/S/D = A/B/X/Y, Enter = Start, Pfeile, I/J/K/L = Stick, F/V = L/R.
 
+Ein **Rumble-Pack** (Jump Pack) im Controller bebt bei Schüssen und Treffern,
+abschaltbar im Pausenmenü (`in_rumble`).
+
 **Tastatur und Maus** des Dreamcast funktionieren zusätzlich zum Controller,
 mit der Belegung der PC-Version: WASD, Maus, linke Taste schießt, rechte
 springt, Mausrad wechselt die Waffe, F Taschenlampe, R nachladen, C ducken,

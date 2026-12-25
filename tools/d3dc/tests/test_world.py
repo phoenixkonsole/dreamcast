@@ -204,12 +204,13 @@ def test_lamps_get_layers():
 
 def test_switched_lights_become_lamps():
     class Lib:
+        no_light = {"fogs/basicfog"}
         scripted = {"by_script"}
 
         class entities:
             @staticmethod
             def resolve(name):
-                return {}
+                return {"spawnclass": "idMover"} if name == "func_mover" else {}
 
         def get(self, name):
             return None, None
@@ -226,8 +227,11 @@ def test_switched_lights_become_lamps():
     ents = [base | {"name": "plain"}, base | {"name": "off", "start_off": "1"},
             base | {"name": "by_trigger", "start_off": "1"}, base | {"name": "by_script"},
             base | {"name": "f", "texture": "flicker"}, {"classname": "trigger_once", "name": "t", "target0": "by_trigger"}]
+    # the fog is no lamp, and what a mover carries is a layer, over others too
+    ents += [base | {"name": "mist", "texture": "fogs/basicFog"}, {"classname": "func_mover", "name": "lift"},
+             {"classname": "func_static", "name": "cage", "bind": "lift"}, base | {"name": "in_lift", "bind": "cage"}]
     got = {x.name: x for x in world.map_lights(ents, Lib())}
-    assert {n: x.lamp for n, x in got.items()} == {"plain": False, "by_trigger": True, "by_script": True, "f": True}
+    assert {n: x.lamp for n, x in got.items()} == {"plain": False, "by_trigger": True, "by_script": True, "f": True, "in_lift": True}
     assert got["by_trigger"].start.max() == 0 and got["f"].start is None
 
 
@@ -341,3 +345,27 @@ def test_stars_are_added():
     sky[500, 700] = 200, 210, 255, 90
     small = world.pipeline.fewer_stars(sky, 256)
     assert small.shape == (256, 256, 4) and small[125, 175].tolist() == [200, 210, 255, 90] and np.count_nonzero(small[..., 0]) == 1
+
+
+def test_walls_are_cut_where_the_fog_begins():
+    class Lib:
+        no_light = {"fog"}
+    boxes = world.fog_boxes([{"texture": "Fog", "origin": "0 0 -100", "light_radius": "64 64 100"}, {"texture": "lights/a"}], Lib())
+    assert len(boxes) == 1
+    # a wall from -200 to 200, the fog is below 0
+    v = np.zeros((4, 8), np.float32)
+    v[:, 1] = [0, 0, 50, 50]
+    v[:, 2] = v[:, 3] = [-200, 200, -200, 200]
+    tris = np.array([[0, 1, 2], [2, 1, 3]])
+    w, cut = world.cut_at_fog(v, tris, boxes)
+    height = w[cut][:, :, 2]
+    for h in (0, -60, -125):
+        assert not ((height.min(1) < h - 1) & (height.max(1) > h + 1)).any()
+
+    def area(p, t):
+        a, b = p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]
+        return a[:, 1] * b[:, 2] - a[:, 2] * b[:, 1]
+    assert np.isclose(area(w, cut).sum(), area(v, tris).sum()) and (area(w, cut) * area(v, tris)[0] >= 0).all()
+    assert np.allclose(w[:, 2], w[:, 3])
+    far = v + np.array([500, 0, 0, 0, 0, 0, 0, 0], np.float32)
+    assert len(world.cut_at_fog(far, tris, boxes)[1]) == 2
