@@ -592,6 +592,9 @@ FS_CorrectCase
 ===================
 */
 void FS_CorrectCase( char *path ) {
+#ifdef MOHAA_PORT
+	return;		// names on the disc are written as the engine asks for them
+#else
 	int		getOut;
 	char	*ptr;
 
@@ -626,6 +629,7 @@ void FS_CorrectCase( char *path ) {
 		*ptr++ = '/';
 
 	} while( !getOut );
+#endif
 }
 
 /*
@@ -1724,7 +1728,11 @@ void QDECL FS_Printf( fileHandle_t h, const char *fmt, ... ) {
 	FS_Write(msg, strlen(msg), h);
 }
 
+#ifdef MOHAA_PORT
+#define PK3_SEEK_BUFFER_SIZE 4096
+#else
 #define PK3_SEEK_BUFFER_SIZE 65536
+#endif
 
 /*
 =================

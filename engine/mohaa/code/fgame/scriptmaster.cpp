@@ -897,7 +897,9 @@ GameScript *ScriptMaster::GetGameScriptInternal(str& filename)
 
     scr->Load(sourceBuffer, sourceLength);
 
+#ifndef MOHAA_PORT // Load has done it
     gi.FS_FreeFile(sourceBuffer);
+#endif
 
     if (!scr->successCompile) {
         throw ScriptException("Script '%s' was not properly loaded", filename.c_str());

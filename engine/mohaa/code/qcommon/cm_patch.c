@@ -383,14 +383,17 @@ static	patchPlane_t	planes[MAX_PATCH_PLANES];
 static	int				numFacets;
 #ifdef MOHAA_PORT
 static	facet_t			*facets;
+static	cGrid_t			*patchGrid;
 
 void CM_PatchMemory( qboolean on ) {
 	if ( on ) {
 		planes = Z_Malloc( MAX_PATCH_PLANES * sizeof( *planes ) );
 		facets = Z_Malloc( MAX_FACETS * sizeof( *facets ) );
+		patchGrid = Z_Malloc( sizeof( *patchGrid ) );
 	} else {
 		Z_Free( planes );
 		Z_Free( facets );
+		Z_Free( patchGrid );
 	}
 }
 #else
@@ -1166,7 +1169,11 @@ Points is packed as concatenated rows.
 */
 patchCollide_t *CM_GeneratePatchCollide( int width, int height, vec3_t *points, float subdivisions ) {
 	patchCollide_t	*pf;
+#ifdef MOHAA_PORT
+#define grid (*patchGrid)			// too large for the stack
+#else
 	cGrid_t			grid;
+#endif
 	int				i, j;
 
 	if ( width <= 2 || height <= 2 || !points ) {

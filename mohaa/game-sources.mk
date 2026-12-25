@@ -148,7 +148,6 @@ GAME := \
 	fgame/fixedturret.cpp \
 	fgame/g_active.cpp \
 	fgame/g_arenas.cpp \
-	fgame/g_bot.cpp \
 	fgame/g_client.cpp \
 	fgame/g_items.cpp \
 	fgame/g_main.cpp \
@@ -183,20 +182,6 @@ GAME := \
 	fgame/mover.cpp \
 	fgame/nature.cpp \
 	fgame/navigate.cpp \
-	fgame/navigation_bsp.cpp \
-	fgame/navigation_bsp_load_brush.cpp \
-	fgame/navigation_bsp_load_curve.cpp \
-	fgame/navigation_bsp_load_terrain.cpp \
-	fgame/navigation_bsp_lump.cpp \
-	fgame/navigation_bsp_utils.cpp \
-	fgame/navigation_legacy_path.cpp \
-	fgame/navigation_path.cpp \
-	fgame/navigation_recast_debug.cpp \
-	fgame/navigation_recast_helpers.cpp \
-	fgame/navigation_recast_load.cpp \
-	fgame/navigation_recast_load_ext.cpp \
-	fgame/navigation_recast_obstacle.cpp \
-	fgame/navigation_recast_path.cpp \
 	fgame/object.cpp \
 	fgame/parm.cpp \
 	fgame/player.cpp \
@@ -204,11 +189,6 @@ GAME := \
 	fgame/player_combat.cpp \
 	fgame/player_conditionals.cpp \
 	fgame/player_util.cpp \
-	fgame/playerbot.cpp \
-	fgame/playerbot_master.cpp \
-	fgame/playerbot_movement.cpp \
-	fgame/playerbot_rotation.cpp \
-	fgame/playerbot_strategy.cpp \
 	fgame/playerstart.cpp \
 	fgame/portableturret.cpp \
 	fgame/portal.cpp \
@@ -260,27 +240,3 @@ GAME := \
 	corepp/mem_tempalloc.cpp \
 	corepp/script.cpp \
 	corepp/str.cpp \
-	thirdparty/recastnavigation/Detour/Source/DetourAlloc.cpp \
-	thirdparty/recastnavigation/Detour/Source/DetourAssert.cpp \
-	thirdparty/recastnavigation/Detour/Source/DetourCommon.cpp \
-	thirdparty/recastnavigation/Detour/Source/DetourNavMesh.cpp \
-	thirdparty/recastnavigation/Detour/Source/DetourNavMeshBuilder.cpp \
-	thirdparty/recastnavigation/Detour/Source/DetourNavMeshQuery.cpp \
-	thirdparty/recastnavigation/Detour/Source/DetourNode.cpp \
-	thirdparty/recastnavigation/DetourCrowd/Source/DetourCrowd.cpp \
-	thirdparty/recastnavigation/DetourCrowd/Source/DetourLocalBoundary.cpp \
-	thirdparty/recastnavigation/DetourCrowd/Source/DetourObstacleAvoidance.cpp \
-	thirdparty/recastnavigation/DetourCrowd/Source/DetourPathCorridor.cpp \
-	thirdparty/recastnavigation/DetourCrowd/Source/DetourPathQueue.cpp \
-	thirdparty/recastnavigation/DetourCrowd/Source/DetourProximityGrid.cpp \
-	thirdparty/recastnavigation/Recast/Source/Recast.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastAlloc.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastArea.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastAssert.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastContour.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastFilter.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastLayers.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastMesh.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastMeshDetail.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastRasterization.cpp \
-	thirdparty/recastnavigation/Recast/Source/RecastRegion.cpp

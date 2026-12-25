@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 // tiki_files.cpp : TIKI File Loader
 
+#include <memory>
 #include "q_shared.h"
 #include "qcommon.h"
 #include "../skeletor/skeletor.h"
@@ -166,7 +167,12 @@ qboolean loadtikicommands = true;
 
 dtikianim_t *TIKI_LoadTikiAnim(const char *path)
 {
+#ifdef MOHAA_PORT
+    std::unique_ptr<dloaddef_t> memory(new dloaddef_t); // too large for the stack
+    dloaddef_t                 &loaddef = *memory;
+#else
     dloaddef_t   loaddef;
+#endif
     dtikianim_t *tiki = NULL;
     const char  *token;
     float        tempVec[3];

@@ -376,6 +376,16 @@ public:
     Event(int index, int numArgs);
     Event(const char *command);
     Event(const char *command, int numArgs);
+#ifdef MOHAA_PORT
+    // the texts for the documentation stay out of the program
+    struct Plain {};
+    Event(const char *command, int flags, const char *formatspec, byte type, Plain);
+    __attribute__((always_inline)) inline Event(
+        const char *command, int flags, const char *formatspec, const char *, const char *, byte type = EV_NORMAL
+    )
+        : Event(command, flags, formatspec, type, Plain())
+    {}
+#else
     Event(
         const char *command,
         int         flags,
@@ -386,6 +396,7 @@ public:
         const char *documentation,
         byte        type = EV_NORMAL
     );
+#endif
 
     Event& operator=(const Event& ev);
     Event& operator=(Event&& ev);

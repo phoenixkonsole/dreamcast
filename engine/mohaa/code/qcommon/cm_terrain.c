@@ -369,7 +369,7 @@ void CM_GenerateTerrainCollide(cTerraPatch_t *patch, terrainCollide_t *tc)
     }
 }
 
-#define TERRAIN_CACHE 48
+#define TERRAIN_CACHE 24
 
 static terrainCollideSquare_t (*CM_TerrainSquares(terrainCollide_t *tc))[8]
 {

@@ -531,7 +531,11 @@ void str::SkipPath()
 
 void str::snprintf(char *dst, int size, const char *fmt, ...)
 {
+#ifdef MOHAA_PORT
+    char    buffer[4096];
+#else
     char    buffer[0x10000];
+#endif
     int     len;
     va_list argptr;
 

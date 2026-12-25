@@ -2193,6 +2193,9 @@ Event
 Creates an event command
 =======================
 */
+#ifdef MOHAA_PORT
+Event::Event(const char *command, int flags, const char *formatspec, byte type, Plain)
+#else
 Event::Event(
     const char *command,
     int         flags,
@@ -2201,6 +2204,7 @@ Event::Event(
     const char *documentation,
     uchar       type
 )
+#endif
 {
     DataNode *node = new DataNode();
 
@@ -2208,8 +2212,13 @@ Event::Event(
     node->command        = command;
     node->flags          = flags;
     node->formatspec     = formatspec;
+#ifdef MOHAA_PORT
+    node->argument_names = "";
+    node->documentation  = "";
+#else
     node->argument_names = argument_names;
     node->documentation  = documentation;
+#endif
     node->type           = type;
     node->next           = DataNodeList;
     DataNodeList         = node;

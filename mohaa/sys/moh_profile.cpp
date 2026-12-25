@@ -5,6 +5,7 @@
 #include <cstring>
 #include <execinfo.h>
 #include <new>
+#include <unistd.h>
 
 extern "C" {
 void *__real_malloc(size_t);
@@ -13,6 +14,7 @@ struct Head { unsigned size, magic; void *from[6]; };
 static constexpr unsigned kMagic = 0x4d4f4831;
 static Head *live[1 << 20];
 static unsigned count, bytes, most;
+void MOH_Profile(const char *file);
 
 void *__wrap_malloc(size_t n) {
     static bool inside;
@@ -26,6 +28,9 @@ void *__wrap_malloc(size_t n) {
     else abort();
     bytes += n;
     if (bytes > most) most = bytes;
+    static unsigned stop = ~0u;             // MOH_PEAK=bytes: the profile of the moment when so much is used
+    if (stop == ~0u) stop = getenv("MOH_PEAK") ? atoi(getenv("MOH_PEAK")) : 0;
+    if (stop && bytes >= stop) { stop = 0; MOH_Profile(getenv("MOH_PROFILE")); _exit(0); }
     return h + 1;
 }
 void __wrap_free(void *p) {

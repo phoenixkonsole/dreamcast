@@ -29,8 +29,14 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #  include "../client/client.h"
 #endif
 
+#ifdef MOHAA_PORT
+#define	ZONEID			0x73
+#define ZONEID_CONST	0xC0
+#define NO_TRASH_TESTER
+#else
 #define	ZONEID			0x7331
 #define ZONEID_CONST	0xC057
+#endif
 
 void Z_CheckHeap(void);
 
@@ -42,9 +48,14 @@ typedef struct zonedebug_s {
 } zonedebug_t;
 
 typedef struct memblock_s {
+#ifdef MOHAA_PORT
+	unsigned	id: 8, size: 24;
+	struct memblock_s	*next, *prev;
+#else
 	size_t	size;			// including the header and possibly tiny fragments
 	struct memblock_s		*next, *prev;
 	int     id;				// should be ZONEID
+#endif
 #ifdef ZONE_DEBUG
 	zonedebug_t d;
 #endif
@@ -55,19 +66,21 @@ typedef struct memconstant_s {
 	unsigned char mem[ 2 ];
 } memconstant_t;
 
-memconstant_t emptystring = { sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST, 0, 0 };
+#define CONSTANT( letter ) { { .size = sizeof( memconstant_t ), .id = ZONEID_CONST }, { letter, 0 } }
+
+memconstant_t emptystring = CONSTANT( 0 );
 memconstant_t numberstring[] =
 {
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'0', 0} },
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'1', 0} },
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'2', 0} },
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'3', 0} },
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'4', 0} },
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'5', 0} },
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'6', 0} },
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'7', 0} },
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'8', 0} },
-	{ {sizeof( memconstant_t ), NULL, NULL, ZONEID_CONST}, {'9', 0} },
+	CONSTANT( '0' ),
+	CONSTANT( '1' ),
+	CONSTANT( '2' ),
+	CONSTANT( '3' ),
+	CONSTANT( '4' ),
+	CONSTANT( '5' ),
+	CONSTANT( '6' ),
+	CONSTANT( '7' ),
+	CONSTANT( '8' ),
+	CONSTANT( '9' ),
 };
 
 static memblock_t mem_blocks[ TAG_NUM_TOTAL_TAGS ];
@@ -111,7 +124,7 @@ void Z_Free( void *ptr )
 	}
 
 	// check the memory trash tester
-#ifndef _DEBUG
+#if !defined(_DEBUG) && !defined(NO_TRASH_TESTER)
 	if( *( int * )( ( byte * )block + block->size - sizeof( int ) ) != ZONEID ) {
 		Com_Error( ERR_FATAL, "Z_Free: memory block wrote past end" );
 	}
@@ -137,12 +150,11 @@ void Z_Shrink( void *ptr, int size )
 {
 	memblock_t *block = ( memblock_t * )( ( byte * )ptr - sizeof( memblock_t ) );
 
-	size = PAD( size + sizeof( memblock_t ) + sizeof( int ), sizeof( intptr_t ) );
+	size = PAD( size + sizeof( memblock_t ), sizeof( intptr_t ) );
 	if( size + 32 > block->size || realloc( block, size ) != block ) {
 		return;
 	}
 	block->size = size;
-	*( int * )( ( byte * )block + size - sizeof( int ) ) = ZONEID;
 }
 #endif
 
@@ -190,12 +202,17 @@ void *Z_TagMalloc( int size, int tag ) {
 #endif
 
 	size += sizeof( memblock_t );				// account for size of block header
-#ifndef _DEBUG
+#if !defined(_DEBUG) && !defined(NO_TRASH_TESTER)
 	size += sizeof( int );						// space for memory trash tester
 #endif
 	size = PAD( size, sizeof( intptr_t ) );		// align to 32/64 bit boundary
 
 	block = ( memblock_t * )malloc( size );
+#ifdef MOHAA_PORT
+	if( !block ) {
+		Sys_Error( "No memory for %d bytes", size );
+	}
+#endif
 	block->id = ZONEID;
 	block->size = size;
 	block->next = &mem_blocks[ tag ];
@@ -210,7 +227,7 @@ void *Z_TagMalloc( int size, int tag ) {
 	block->d.allocSize = allocSize;
 #endif
 
-#ifndef _DEBUG
+#if !defined(_DEBUG) && !defined(NO_TRASH_TESTER)
 	// marker for memory trash testing
 	*( int * )( ( byte * )block + block->size - sizeof( int ) ) = ZONEID;
 #endif
@@ -225,7 +242,7 @@ Z_CheckHeap
 */
 void Z_CheckHeap( void )
 {
-#ifndef _DEBUG
+#if !defined(_DEBUG) && !defined(NO_TRASH_TESTER)
 	int k;
 	memblock_t *block;
 

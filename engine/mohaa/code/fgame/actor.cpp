@@ -12354,7 +12354,11 @@ Dump useful debug info.
 */
 const char *Actor::DumpCallTrace(const char *pszFmt, ...) const
 {
+#ifdef MOHAA_PORT
+    char    szTemp[2048];
+#else
     char    szTemp[65536];
+#endif
     int     i;
     int     i1, i2;
     char    szFile[MAX_QPATH];

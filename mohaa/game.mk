@@ -39,8 +39,11 @@ $(call rules,$(1),game,$$(GAME_DEFS))
 $(OUT)/$(1)/sys/%.o: sys/%.cpp
 	@mkdir -p $$(dir $$@)
 	$$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $$(MAIN_DEFS) $$< -o $$@
-$(OUT)/$(1)/game-all.o: $$(GAME:%=$(OUT)/$(1)/game/%.o)
-	$$($(1)_LD) -r --force-group-allocation -o $$@ $$^
+$(OUT)/$(1)/game/%.o: sys/%.cpp
+	@mkdir -p $$(dir $$@)
+	@$$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $$(GAME_DEFS) $$< -o $$@
+$(OUT)/$(1)/game-all.o: $$(GAME:%=$(OUT)/$(1)/game/%.o) $(OUT)/$(1)/game/moh_nobots.o
+	@$$($(1)_LD) -r --force-group-allocation -o $$@ $$^
 $(OUT)/$(1)/game.o: $(OUT)/$(1)/game-all.o
 	$$($(1)_OBJCOPY) --keep-global-symbol=$$($(1)_US)GetGameAPI $$< $$@
 $(1)_ALL := $$(MAIN:%=$(OUT)/$(1)/main/%.o) $$($(1)_SYS:%=$(OUT)/$(1)/sys/%.o) $(OUT)/$(1)/game.o
@@ -66,8 +69,8 @@ dc_CXX   := kos-c++
 dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
-dc_OPT   ?= -Os
-dc_SYS   := moh_sys moh_anim moh_pool
+dc_OPT   ?= -Os -fstack-usage
+dc_SYS   := moh_sys moh_anim moh_pool moh_dc
 $(eval $(call platform,host))
 $(eval $(call platform,bake))
 $(eval $(call platform,dc))
@@ -79,5 +82,5 @@ $(OUT)/bake/mohbake: $(bake_ALL)
 	g++ -m32 -no-pie -Wl,--gc-sections -o $@ $^ -lm
 
 $(OUT)/dc/mohgame.elf: $(dc_ALL)
-	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+	@kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@

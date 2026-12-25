@@ -10,3 +10,7 @@
 #define EXE_EXT ""
 #define Q3_LITTLE_ENDIAN
 #endif
+
+#ifndef __cplusplus
+void Com_InitGameSpy(void);
+#endif

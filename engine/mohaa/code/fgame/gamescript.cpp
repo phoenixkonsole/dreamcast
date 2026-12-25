@@ -738,6 +738,9 @@ void GameScript::Load(const void *sourceBuffer, size_t sourceLength)
     m_SourceBuffer[sourceLength + 1] = 0;
 
     memcpy(m_SourceBuffer, sourceBuffer, sourceLength);
+#ifdef MOHAA_PORT
+    gi.FS_FreeFile((void *)sourceBuffer);
+#endif
 
     Compiler.Reset();
 

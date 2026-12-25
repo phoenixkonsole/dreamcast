@@ -12,10 +12,11 @@
 #include <unistd.h>
 
 #ifdef __DREAMCAST__
+#define matrix_t kos_matrix_t          // the engine has another one
 #include <kos.h>
+#undef matrix_t
 #define BASE_PATH "/cd"
 #define HOME_PATH "/ram"
-extern "C" char end;                    // of code and static data
 #else
 #define BASE_PATH "."
 #define HOME_PATH "/tmp"
@@ -176,7 +177,7 @@ void MOH_Memory(const char *when) {
     struct mallinfo m = mallinfo();
     printf("[mem] %-28s heap in use %8lu, reserved %8lu", when, (unsigned long)(m.uordblks + m.hblkhd), (unsigned long)(m.arena + m.hblkhd));
 #ifdef __DREAMCAST__
-    printf(", program %8lu, free for more %8lu", (unsigned long)(&end - (char *)0x8c010000), (unsigned long)(mem_top - (uintptr_t)sbrk(0)));
+    printf(", program %8lu, free for more %8lu", (unsigned long)((uintptr_t)end - 0x8c010000), (unsigned long)(_arch_mem_top - THD_KERNEL_STACK_SIZE - (uintptr_t)sbrk(0)));
 #endif
     printf("\n");
     fflush(stdout);
