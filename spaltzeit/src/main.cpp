@@ -171,6 +171,9 @@ void visit(const Stop &s) {
 }
 
 void tour() {
+#ifdef OFFEN
+    gfx::culling = false;
+#endif
     for (;;) for (const Stop &s : STOPS) {
         visit(s);
         unsigned build = 0, worst = 0, vertices = 0, dropped = 0;
@@ -199,8 +202,8 @@ void tour() {
             if (gfx::stats.vertices > vertices) vertices = gfx::stats.vertices;
             dropped += gfx::stats.dropped;
         }
-        printf("[tour] %s cpu_us=%u max_us=%u bild_us=%u eckpunkte=%u verworfen=%u\n", s.name, build / FRAMES, worst,
-               unsigned((timer_us_gettime64() - begin) / FRAMES), vertices, dropped);
+        printf("[tour] %s cpu_us=%u max_us=%u bild_us=%u eckpunkte=%u verworfen=%u verdeckt=%u\n", s.name, build / FRAMES, worst,
+               unsigned((timer_us_gettime64() - begin) / FRAMES), vertices, dropped, gfx::stats.hidden);
         printf("[tour] bereit %s\n", s.name);
         for (int f = 0; f < 50; ++f) gfx::frame(game);
     }

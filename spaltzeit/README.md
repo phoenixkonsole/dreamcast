@@ -61,9 +61,9 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 ## Stand und Messung
 
 Flycast (`shots.py` und `make pilot`): 60 Bilder pro Sekunde in allen
-Ansichten und im ganzen Kapitel. Die CPU braucht je Bild im Mittel 7–16 ms,
-am meisten bei vier Räubern aus der Nähe (Mittel 16,4 ms, Spitze 19 ms), bei
-höchstens rund 13.200 Eckpunkten. Frei bleiben 1,2 MB Texturspeicher. Flycast
+Ansichten und im ganzen Kapitel. Die CPU braucht je Bild im Mittel 8–16 ms,
+am meisten bei Räubern aus der Nähe (Mittel 16,2 ms, Spitze knapp 20 ms), bei
+höchstens rund 13.900 Eckpunkten. Frei bleiben 1,2 MB Texturspeicher. Flycast
 bildet Cache, Speicherzugriffe und Füllrate nur ungefähr ab. Auf echter
 Hardware ist noch nichts gemessen, dort ist mit weniger zu rechnen, auch weil
 die Schatten eine weitere durchsichtige Schicht über den Boden legen.
@@ -74,6 +74,21 @@ einer Schattenkarte der ganzen Insel (`shadow_map` in `make_assets.py`,
 daraus entsteht jedes zweite Bild ein Umriss mit 32 oder 64 Texeln, der auf
 das Gelände gelegt wird. Pflanzen werden ab `Kind::near` in `render.cpp` zu
 Bildern, die zur Kamera zeigen.
+
+Verdecktes wird weggelassen (`horizon` in `render.cpp`): Je Bildstreifen von
+16 Punkten und Tiefenstufe von 4 m steht dort die Zeile, unter der Berge,
+Felsen und Büsche alles verdecken. Als dicht zählt beim Strauch nur der Kern,
+60 % der Breite und 68 % der Höhe, denn dort ist sein Bild zu rund 95 %
+deckend. Das spart bis zu 27 % der Eckpunkte und bis zu 1,6 ms. In offenen
+Ansichten kostet die Prüfung bis zu 0,4 ms. Ob nichts Sichtbares fehlt, zeigt
+der Vergleich mit einer Fassung ohne Verdeckung, der überall 0 melden muss:
+
+```sh
+make tour offen
+python3 scripts/shots.py ../build/spaltzeit/tour.elf bilder
+python3 scripts/shots.py ../build/spaltzeit/offen.elf bilder-offen
+python3 scripts/compare.py bilder bilder-offen unterschiede
+```
 
 Figuren haben drei Stufen nach Entfernung (`near`, `detail` in
 `creature.cpp`): Zwischenringe, Finger, Zahnreihen und gewölbte Augen gibt es

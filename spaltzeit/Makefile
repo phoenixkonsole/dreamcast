@@ -2,6 +2,7 @@
 #   make assets   Insel, Texturen, Modelle, Töne (Python mit numpy und Pillow)
 #   make          build/spaltzeit/spaltzeit.elf (KallistiOS-Umgebung nötig)
 #   make tour     dasselbe mit festen Ansichten für Bilder und Messungen
+#   make offen    Rundreise ohne Verdeckung, zum Bildvergleich
 #   make pilot    dasselbe mit Testspieler, für den Lauf in Flycast
 #   make test     spielt das Kapitel auf dem PC durch
 OUT  := ../build/spaltzeit
@@ -12,6 +13,7 @@ FLAGS := -std=gnu++20 -O2 -ffast-math $(if $(KOS_BASE),-mfsrra -mfsca) -Wall -We
 
 all: $(OUT)/spaltzeit.elf
 tour: $(OUT)/tour.elf
+offen: $(OUT)/offen.elf
 pilot: $(OUT)/pilot.elf
 assets: $(RD)/world.bin
 
@@ -31,6 +33,10 @@ $(OUT)/start.o: src/start.c
 $(OUT)/main-tour.o: src/main.cpp $(HDR)
 	kos-c++ $(FLAGS) -O1 -DTOUR -c $< -o $@
 
+# Rundreise ohne Verdeckung: die Bilder müssen denen von „tour“ gleichen
+$(OUT)/main-offen.o: src/main.cpp $(HDR)
+	kos-c++ $(FLAGS) -O1 -DTOUR -DOFFEN -c $< -o $@
+
 $(OUT)/main-pilot.o: src/main.cpp $(HDR) tests/pilot.h
 	kos-c++ $(FLAGS) -DPILOT -c $< -o $@
 
@@ -38,6 +44,8 @@ $(OUT)/spaltzeit.elf: $(SRC:%=$(OUT)/%.o) $(OUT)/start.o $(OUT)/romdisk.o
 	kos-c++ -o $@ $^ -lm
 	sh-elf-size $@
 $(OUT)/tour.elf: $(OUT)/main-tour.o $(filter-out $(OUT)/main.o,$(SRC:%=$(OUT)/%.o)) $(OUT)/start.o $(OUT)/romdisk.o
+	kos-c++ -o $@ $^ -lm
+$(OUT)/offen.elf: $(OUT)/main-offen.o $(filter-out $(OUT)/main.o,$(SRC:%=$(OUT)/%.o)) $(OUT)/start.o $(OUT)/romdisk.o
 	kos-c++ -o $@ $^ -lm
 $(OUT)/pilot.elf: $(OUT)/main-pilot.o $(filter-out $(OUT)/main.o,$(SRC:%=$(OUT)/%.o)) $(OUT)/start.o $(OUT)/romdisk.o
 	kos-c++ -o $@ $^ -lm
@@ -48,4 +56,4 @@ test: $(RD)/world.bin
 
 clean:
 	rm -rf $(OUT)
-.PHONY: all tour pilot assets test clean
+.PHONY: all tour offen pilot assets test clean

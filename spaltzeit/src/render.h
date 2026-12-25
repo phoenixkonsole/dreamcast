@@ -15,8 +15,9 @@ struct Corner { Vec p; float u, v; uint32_t c; };
 namespace gfx {
 bool init();
 void frame(const Game &g);
-struct Stats { unsigned vertices, dropped, buildUs, waitUs; };
+struct Stats { unsigned vertices, dropped, hidden, buildUs, waitUs; };
 extern Stats stats;
+extern bool culling;                    // Verdecktes weglassen, nur zum Vergleich abschaltbar
 
 // für creature.cpp
 extern Vec camera;
@@ -25,6 +26,13 @@ struct Point { Screen s; float u, v; uint32_t c; };
 Point place(const Corner &c);           // einmal rechnen, in zwei Streifen nutzen
 void emit(Mat m, const Point *p, int n);
 void weapon(Vec at, Vec f, Vec u);      // Gewehr ohne Arme
+// Schneller Weg für Figuren ganz vor der Kamera: Eckpunkte einmal fertig
+// rechnen und danach nur noch kopieren. `tube` verbindet zwei Ringe.
+struct Ready { uint32_t flags; float x, y, z, u, v; uint32_t c, o; };
+bool inFront(Vec c, float r);
+void ready(const Corner &c, Ready &out);
+void tube(Mat m, const Ready *a, const Ready *b, int n);
+bool hidden(Vec c, float r, float height); // Säule ab c ganz hinter Büschen oder Bergen?
 // Schatten einer Figur: zwischen Anfang und Ende gemeldete Glieder werden auf
 // den Boden projiziert. castBegin meldet 0, wenn kein Platz ist, 1, wenn die
 // Glieder gebraucht werden, und 2, wenn der letzte Umriss noch gut genug ist.

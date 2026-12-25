@@ -9,6 +9,7 @@ constexpr Vec SUN{-.5494f, -.3496f, .7592f};
 constexpr int SIDES = 12, RINGS = 26;
 
 float ambient = 1;                      // Licht am Ort der Figur
+bool ahead;                              // Figur ganz vor der Kamera: kein Beschneiden nötig
 bool casting;                           // Glieder melden gerade ihren Schatten
 
 uint32_t shade(Vec n, float k = 1, uint32_t base = 0xffffff) {
@@ -34,6 +35,7 @@ void loft(const Ring *r, int n, int sides, Vec right, const Skin &s, float v0, f
     if (casting && s.mat != M_PLAIN) for (int k = 1; k < n; ++k)
         gfx::cast(r[k - 1].p, (r[k - 1].w + r[k - 1].h) * .5f, r[k].p, (r[k].w + r[k].h) * .5f);
     gfx::Point rows[2][SIDES + 1], z[2 * SIDES + 2];
+    alignas(32) gfx::Ready fast[2][SIDES + 1];
     float iv = (v1 - v0) / (n - 1), iu = (s.u1 - s.u0) / sides;
     for (int k = 0; k < n; ++k) {
         Vec t = unit(r[k + 1 < n ? k + 1 : k].p - r[k ? k - 1 : 0].p);
@@ -43,8 +45,11 @@ void loft(const Ring *r, int n, int sides, Vec right, const Skin &s, float v0, f
         for (int q = 0; q <= sides; ++q) {
             float a = si[sides][q], b = co[sides][q];
             Vec nn = unit(side * (a * iw) + up * (b * ih));
-            row[q] = gfx::place({r[k].p + side * (a * r[k].w) + up * (b * r[k].h), s.u0 + iu * q, v0 + iv * k, shade(nn, s.light, s.color)});
+            Corner c{r[k].p + side * (a * r[k].w) + up * (b * r[k].h), s.u0 + iu * q, v0 + iv * k, shade(nn, s.light, s.color)};
+            if (ahead) gfx::ready(c, fast[k & 1][q]);
+            else row[q] = gfx::place(c);
         }
+        if (ahead) { if (k) gfx::tube(s.mat, fast[!(k & 1)], fast[k & 1], sides + 1); continue; }
         if (k) {
             for (int q = 0; q <= sides; ++q) { z[q * 2] = last[q]; z[q * 2 + 1] = row[q]; }
             gfx::emit(s.mat, z, 2 * sides + 2);
@@ -213,7 +218,7 @@ void drawHead(const Dino &d, float time, Vec h, Vec f, Vec l, Vec u, float s, co
 
 void drawDino(const Dino &d, float time) {
     float s = d.scale * (d.species == RAPTOR ? 1 : d.species == TYRANT ? 3.4f : 4.2f);
-    if (!gfx::visible(d.pos + Vec{0, 0, s}, s * (d.species == LONGNECK ? 3 : 1.9f))) return;
+    if (!gfx::visible(d.pos + Vec{0, 0, s}, s * (d.species == LONGNECK ? 3 : 1.9f)) || gfx::hidden(d.pos, s * (d.species == LONGNECK ? 3 : 1.9f), s * (d.species == LONGNECK ? 4 : 2))) return;
     float far = length(d.pos - gfx::camera) / s;
     bool near = far < 3.4f, detail = far < 7.5f;
     int sides = near ? 10 : far < 5 ? 8 : far < 12 ? 6 : 4, limb = near ? 6 : far < 6 ? 5 : 4;
@@ -234,6 +239,7 @@ void drawDino(const Dino &d, float time) {
     float sink = d.dead * d.dead * (d.species == LONGNECK ? .5f : .06f);
     b.o = d.pos + up * (d.lift + s * (bounce + sink * .3f)) + left * (roll * -.1f * s);
     ambient = gfx::lightAt(d.pos);
+    ahead = gfx::inFront(d.pos + Vec{0, 0, s}, s * (d.species == LONGNECK ? 3.4f : 2.2f));
     int state = gfx::castBegin(&d, {d.pos.x, d.pos.y, world.height(d.pos.x, d.pos.y)});
     casting = state == 1;
     if (!state) shadow(d.pos, b.f, left, s * 1.15f, s * .42f);
@@ -577,7 +583,7 @@ __attribute__((noinline)) void soldierArm(const Man &m, int k) {
 }  // namespace
 
 void drawSoldier(Vec at, float yaw, Trooper who, float time) {
-    if (!gfx::visible(at + Vec{0, 0, .9f}, 1.4f)) return;
+    if (!gfx::visible(at + Vec{0, 0, .9f}, 1.4f) || gfx::hidden(at, 1, 2.2f)) return;
     float far = length(at - gfx::camera);
     bool near = far < 6, detail = far < 18, sitting = who == RUIZ;
     int sides = near ? 12 : detail ? 8 : 4, limb = near ? 8 : detail ? 6 : 4;
@@ -586,6 +592,7 @@ void drawSoldier(Vec at, float yaw, Trooper who, float time) {
     Frame b{at, {c, s, 0}, {-s, c, 0}, {0, 0, 1}};
     Vec right = b.l * -1;
     ambient = gfx::lightAt(at);
+    ahead = gfx::inFront(at + Vec{0, 0, .9f}, 1.5f);
     static const char ids[8] = {};
     int state = gfx::castBegin(&ids[int(who) & 7], at);
     casting = state == 1;

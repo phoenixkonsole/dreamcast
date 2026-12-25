@@ -11,6 +11,7 @@
 
 namespace gfx {
 Stats stats;
+bool culling = true;
 Vec camera;
 
 namespace {
@@ -185,7 +186,7 @@ void place(const Mesh &m, Vec at, float yaw, float s, uint32_t light, float bend
 
 struct Tile { float lo, hi; uint8_t step; bool seen; };
 Tile *tiles;
-uint32_t *smallFrom;                    // je Kachel: ab hier nur noch Kleinpflanzen
+uint32_t *smallFrom;                    // je Kachel: ab hier nur noch Kleinpflanzen, die nichts verdecken
 uint32_t *farColor;                     // Boden, Gras und Fels zu einer Farbe gemischt
 
 uint32_t texel(Tex t) {                 // Durchschnittsfarbe aus der kleinsten Mipmap
@@ -218,7 +219,7 @@ void prepareTerrain() {
     smallFrom = new uint32_t[c * c];
     for (uint32_t k = 0; k < c * c; ++k) {
         uint32_t i = world.first[k];
-        auto small = [](uint8_t q) { return q == FERN || q == TUFT || q == BROADLEAF || q == SHRUB; };
+        auto small = [](uint8_t q) { return q == FERN || q == TUFT || q == BROADLEAF; };
         while (i < world.first[k + 1] && !small(world.plants[i].kind)) ++i;
         smallFrom[k] = i;
     }
@@ -380,39 +381,144 @@ const Kind KINDS[] = {
 struct Instance { const Plant *plant; bool inside; float grow; } nearby[420];
 int nearbyCount;
 
-// Die Kameramatrix ist geladen. Bilder gehen gleich raus, Modelle in die Liste.
-void collectPlants(int ci, int cj, float tileDistance) {
-    uint32_t c = cj * world.chunks + ci, end = tileDistance > 104 ? smallFrom[c] : world.first[c + 1];
-    for (uint32_t k = world.first[c]; k < end; ++k) {
+// ------------------------------------------------------------- Verdeckung
+//
+// Steht die Kamera über dem Gelände und ist nicht gekippt, dann ist in jedem
+// Bildstreifen alles vom unteren Rand bis zur höchsten Geländekante davor
+// verdeckt. Dichte Büsche und Felsen stehen auf dem Boden und verlängern
+// diesen Bereich nach oben. Je Streifen und Tiefenstufe genügt darum eine
+// Zahl: die Zeile, ab der abwärts nichts mehr zu sehen ist. Was in Stufe k
+// steht, verdeckt nur Dinge ab Stufe k + 1, die Reihenfolge ist also egal.
+constexpr int COLS = 40, STEPS = 32;
+constexpr float COL = 640.f / COLS, STEP = 4;
+float horizon[STEPS + 1][COLS];
+bool hiding;                            // Verdeckung in diesem Bild benutzbar
+
+void coverBegin() {
+    hiding = culling && fabsf(view.r.z) < .001f;
+    for (auto &row : horizon) for (float &y : row) y = 480;
+}
+
+void cover(float x0, float x1, float y, float depth) {
+    int k = int(depth * (1 / STEP)) + 1;
+    if (k > STEPS || y >= 480) return;
+    int a = int(ceilf(fmaxf(x0, 0) * (1 / COL))), b = int(fminf(x1, 640) * (1 / COL));
+    for (int c = a; c < b; ++c) horizon[k][c] = fminf(horizon[k][c], y);
+}
+
+// Ebene knapp unter der tiefsten Stelle einer Kachel: wer dahinter liegt, liegt
+// auch hinter dem Gelände. Lohnt nur für Hänge und Berge.
+void coverTile(int ci, int cj, float lo) {
+    if (lo < view.o.z - 1) return;
+    float s = world.cell * World::CHUNK, x[4], y[4], far = 0;
+    for (int k = 0; k < 4; ++k) {
+        Screen q = project({(ci + (k == 1 || k == 2)) * s, (cj + (k > 1)) * s, lo - .4f});
+        if (q.d < 1) return;
+        x[k] = q.x / q.d; y[k] = q.y / q.d;
+        far = fmaxf(far, q.d);
+    }
+    float x0 = fminf(fminf(x[0], x[1]), fminf(x[2], x[3])), x1 = fmaxf(fmaxf(x[0], x[1]), fmaxf(x[2], x[3]));
+    auto top = [&](float at) {
+        float best = 480;
+        for (int k = 0; k < 4; ++k) {
+            int n = (k + 1) & 3;
+            float w = x[n] - x[k], t = (at - x[k]) / w;
+            if (fabsf(w) > .01f && t >= 0 && t <= 1) best = fminf(best, mix(y[k], y[n], t));
+        }
+        return best;
+    };
+    int a = int(ceilf(fmaxf(x0, 0) * (1 / COL))), b = int(clamp(x1, 0, 640) * (1 / COL));
+    for (int c = a; c < b; ++c) cover(c * COL, (c + 1) * COL, fmaxf(top(c * COL), top((c + 1) * COL)), far);
+}
+
+void coverEnd() {
+    for (int k = 1; k <= STEPS; ++k) for (int c = 0; c < COLS; ++c) horizon[k][c] = fminf(horizon[k][c], horizon[k - 1][c]);
+}
+
+// Bildrechteck mit Oberkante y, nächster Punkt in Tiefe `depth`
+inline bool covered(float x0, float x1, float y, float depth) {
+    if (!hiding || depth < STEP) return false;
+    int k = int(depth * (1 / STEP));
+    const float *row = horizon[k > STEPS ? STEPS : k];
+    int a = int(fmaxf(x0, 0) * (1 / COL)), b = int(fminf(x1, 639) * (1 / COL));
+    for (int c = a; c <= b; ++c) if (y < row[c]) return false;
+    return true;
+}
+
+bool coveredBox(Vec lo, Vec hi) {
+    if (!hiding) return false;
+    float x0 = 1e9f, x1 = -1e9f, y = 1e9f, d = 1e9f;
+    for (int k = 0; k < 8; ++k) {
+        Screen q = project({k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z});
+        if (q.d < STEP) return false;
+        float i = 1 / q.d;
+        x0 = fminf(x0, q.x * i); x1 = fmaxf(x1, q.x * i); y = fminf(y, q.y * i); d = fminf(d, q.d);
+    }
+    return covered(x0, x1, y, d);
+}
+
+// Die Kameramatrix ist geladen. Erst Bäume, Felsen und Büsche sammeln und die
+// dichten als Verdecker eintragen, danach zeichnen, was übrig bleibt. Farn und
+// Gras verdecken nichts und werden nur in sichtbaren Kacheln angesehen.
+struct Candidate { const Plant *plant; Screen base, top; float grow, r; bool model, inside; } candidates[2000];
+int candidateCount;
+void drawPlant(const Candidate &q);
+
+void collectPlants(uint32_t from, uint32_t end, bool direct) {
+    for (uint32_t k = from; k < end; ++k) {
         const Plant &p = world.plants[k];
         const Kind &t = KINDS[p.kind];
+        float dx = p.x - view.o.x, dy = p.y - view.o.y, d2 = dx * dx + dy * dy;
+        if (d2 > t.reach * t.reach) continue;
         float s = p.scale * .01f, r = fmaxf(t.half, t.height * .5f) * s * 1.2f;
         bool tall = p.kind == TREE || p.kind == GIANT;
         Vec at{p.x, p.y, p.z - (tall ? .5f * s : .05f)};
         Screen b = project(at);
         float side = fabsf(b.x - 320 * b.d), wide = 320 * b.d, margin = r * view.focal * 1.25f;
         if (b.d < -r || side > wide + margin) continue;
-        float dx = p.x - view.o.x, dy = p.y - view.o.y, d2 = dx * dx + dy * dy;
-        if (d2 > t.reach * t.reach) continue;
         float d = sqrtf(d2), grow = t.reach < FAR ? clamp((t.reach - d) * (6 / t.reach), 0, 1) : 1;
         // hohes Kraut weicht vor der Kamera zurück, statt das Bild zu füllen
         if (p.kind == BROADLEAF || p.kind == SHRUB) grow *= clamp(d * .35f - .4f, .15f, 1);
-        if (d < t.near) {
-            if (nearbyCount < 420) nearby[nearbyCount++] = {&p, b.d > r + NEAR && side + margin < wide, grow};
-            continue;
-        }
+        bool model = d < t.near;
         Screen top = project({at.x, at.y, at.z + t.height * s * grow});
-        if (b.d < NEAR || top.d < NEAR || top.y > 480 * top.d || b.y < 0) continue;
-        pvr_vertex_t *v = room(M_BILLBOARD, 4);
-        if (!v) return;
-        float w = t.half * s * grow * view.focal, l = t.u + .003f, e = t.u + t.us - .003f, hi = t.v + .003f, lo = t.v + t.vs - .003f;
-        if (p.rot & 1) { float q = l; l = e; e = q; }
-        uint32_t col = 0xff000000 | p.light * 0x10101u;
-        put(v, {b.x - w, b.y, b.d}, l, lo, col, false);
-        put(v + 1, {top.x - w, top.y, top.d}, l, hi, col, false);
-        put(v + 2, {b.x + w, b.y, b.d}, e, lo, col, false);
-        put(v + 3, {top.x + w, top.y, top.d}, e, hi, col, true);
+        if (!model && (b.d < NEAR || top.d < NEAR || top.y > 480 * top.d || b.y < 0)) continue;
+        const Candidate found{&p, b, top, grow, r, model, b.d > r + NEAR && side + margin < wide};
+        if (direct) { drawPlant(found); continue; }
+        if (candidateCount == 2000) return;
+        candidates[candidateCount++] = found;
+        if (hiding && b.d > 1.5f && b.d < STEP * STEPS && (p.kind == SHRUB || p.kind == BOULDER)) {
+            // Kern: gemessen an den Bildern der Pflanzen, siehe README
+            float tall = p.kind == SHRUB ? .68f : .40f, broad = p.kind == SHRUB ? model ? .48f : .60f : .55f;
+            Screen q = project({at.x, at.y, at.z + t.height * s * grow * tall});
+            float i = 1 / q.d, w = t.half * s * grow * broad * view.focal * i, x = q.x * i;
+            cover(x - w, x + w, q.y * i, b.d + r * .5f);
+        }
     }
+}
+
+void drawPlant(const Candidate &q) {
+    const Plant &p = *q.plant;
+    const Kind &t = KINDS[p.kind];
+    const Screen &b = q.base, &top = q.top;
+    if (b.d > STEP + q.r) {
+        float i = 1 / b.d, j = 1 / top.d, w = t.half * p.scale * .01f * q.grow * view.focal * (q.model ? 1.5f : 1) * fmaxf(i, j);
+        // Modelle ragen etwas über ihr Bild hinaus
+        float y = top.y * j - (q.model ? .15f * fabsf(b.y * i - top.y * j) + 2 : 0);
+        if (covered(fminf(b.x * i, top.x * j) - w, fmaxf(b.x * i, top.x * j) + w, y, q.model ? b.d - q.r : b.d)) { ++stats.hidden; return; }
+    }
+    if (q.model) {
+        if (nearbyCount < 420) nearby[nearbyCount++] = {&p, q.inside, q.grow};
+        return;
+    }
+    pvr_vertex_t *v = room(M_BILLBOARD, 4);
+    if (!v) return;
+    float w = t.half * p.scale * .01f * q.grow * view.focal, l = t.u + .003f, e = t.u + t.us - .003f, hi = t.v + .003f, lo = t.v + t.vs - .003f;
+    if (p.rot & 1) { float o = l; l = e; e = o; }
+    uint32_t col = 0xff000000 | p.light * 0x10101u;
+    put(v, {b.x - w, b.y, b.d}, l, lo, col, false);
+    put(v + 1, {top.x - w, top.y, top.d}, l, hi, col, false);
+    put(v + 2, {b.x + w, b.y, b.d}, e, lo, col, false);
+    put(v + 3, {top.x + w, top.y, top.d}, e, hi, col, true);
 }
 
 void drawNearby(float time) {
@@ -740,6 +846,22 @@ bool visible(Vec c, float r) {
     return x < d * kx + r * 1.35f && y < d * ky + r * 1.3f;
 }
 
+bool inFront(Vec c, float r) { return dot(c - view.o, view.f) - r > NEAR; }
+
+void ready(const Corner &c, Ready &out) { put(reinterpret_cast<pvr_vertex_t *>(&out), project(c.p), c.u, c.v, c.c, false); }
+
+void tube(Mat m, const Ready *a, const Ready *b, int n) {
+    static_assert(sizeof(Ready) == sizeof(pvr_vertex_t));
+    Ready *v = reinterpret_cast<Ready *>(room(m, 2 * n));
+    if (!v) return;
+    for (int q = 0; q < n; ++q) { v[q * 2] = a[q]; v[q * 2 + 1] = b[q]; }
+    v[2 * n - 1].flags = PVR_CMD_VERTEX_EOL;
+}
+
+bool hidden(Vec c, float r, float height) {
+    return coveredBox(c - Vec{r, r, 0}, c + Vec{r, r, height}) && ++stats.hidden;
+}
+
 void strip(Mat m, const Corner *c, int n) {
     Point p[18];
     if (n > 18) return;
@@ -865,7 +987,7 @@ void tri(Mat m, const Corner &a, const Corner &b, const Corner &c) {
 
 void frame(const Game &g) {
     uint64_t begin = timer_us_gettime64();
-    stats.dropped = 0;
+    stats.dropped = stats.hidden = 0;
     for (List &l : lists) { l.used = 0; l.mat = -1; }
     ++frameCount;
     lookAt(g);
@@ -883,10 +1005,28 @@ void frame(const Game &g) {
             seen[count++] = {short(i), short(j), d};
         }
         loadMatrix(view);
-        for (int k = 0; k < count; ++k) drawTile(seen[k].i, seen[k].j);
-        for (int k = 0; k < count; ++k) if (tiles[seen[k].j * N + seen[k].i].lo < .1f) drawWater(seen[k].i, seen[k].j, g.time);
-        nearbyCount = 0;
-        for (int k = 0; k < count; ++k) collectPlants(seen[k].i, seen[k].j, seen[k].d);
+        coverBegin();
+        candidateCount = nearbyCount = 0;
+        for (int k = 0; k < count; ++k) {
+            if (hiding && seen[k].d < STEP * STEPS + s) coverTile(seen[k].i, seen[k].j, tiles[seen[k].j * N + seen[k].i].lo);
+            uint32_t c = seen[k].j * N + seen[k].i;
+            collectPlants(world.first[c], smallFrom[c], false);
+        }
+        coverEnd();
+        for (int k = 0; k < candidateCount; ++k) drawPlant(candidates[k]);
+        for (int k = 0; k < count; ++k) {
+            const Tile &t = tiles[seen[k].j * N + seen[k].i];
+            Vec lo{seen[k].i * s, seen[k].j * s, fmaxf(t.lo, -1)};
+            Vec hi{lo.x + s, lo.y + s, fmaxf(t.hi, .2f)};
+            bool ground = coveredBox(lo, hi);
+            if (!ground) drawTile(seen[k].i, seen[k].j);
+            if (seen[k].d < 60 + s * .72f && !(ground && coveredBox(lo - Vec{2, 2, 0}, hi + Vec{2, 2, 4}))) {
+                uint32_t c = seen[k].j * N + seen[k].i;
+                collectPlants(smallFrom[c], world.first[c + 1], true);
+            }
+            if (ground) { ++stats.hidden; seen[k].d = -1; }
+        }
+        for (int k = 0; k < count; ++k) if (seen[k].d >= 0 && tiles[seen[k].j * N + seen[k].i].lo < .1f) drawWater(seen[k].i, seen[k].j, g.time);
         drawNearby(g.time);
         drawSky(g.time);
         drawSea(g.time);

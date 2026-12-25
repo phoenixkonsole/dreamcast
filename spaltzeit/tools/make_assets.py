@@ -143,14 +143,16 @@ def place(X, Y, H, d, trail, n1, n2):
     deep = jungle & (trail > 7) & (clear > 17) & (slope < .5)
     under = (H > 1.6) & (d > 32) & (slope < .9) & (trail > 2.2) & (clear > 5)
     scatter(170, 0, lambda x, y, j, i: beach[j, i], 4.0, .8, 1.25, True)
-    scatter(95, 6, lambda x, y, j, i: deep[j, i], 11.0, .8, 1.15, True)
-    scatter(760, 1, lambda x, y, j, i: dense[j, i], 4.4, .7, 1.3, True)
+    scatter(120, 6, lambda x, y, j, i: deep[j, i], 11.0, .8, 1.15, True)
+    scatter(1000, 1, lambda x, y, j, i: dense[j, i], 3.9, .7, 1.3, True)
     scatter(46, 9, lambda x, y, j, i: deep[j, i] and slope[j, i] < .3, 5.0, .8, 1.2, True)
     scatter(120, 5, lambda x, y, j, i: H[j, i] > .5 and 34 < lake[j, i] < 62 and trail[j, i] > 3, 2.5, .7, 1.3, True)
     scatter(110, 3, lambda x, y, j, i: H[j, i] > -1 and trail[j, i] > 4 and clear[j, i] > 17, 3.0, .5, 1.9, True)
-    scatter(2100, 8, lambda x, y, j, i: under[j, i] and trail[j, i] > 5 and clear[j, i] > 13 and lake[j, i] > 46 and n2[j, i] > .34, 0, .7, 1.35, False)
-    scatter(1300, 7, lambda x, y, j, i: under[j, i] and trail[j, i] > 4.6 and clear[j, i] > 11 and lake[j, i] > 46 and n1[j, i] > .36, 0, .7, 1.4, False)
-    scatter(7600, 2, lambda x, y, j, i: under[j, i] and n1[j, i] > .3, 0, .7, 1.5, False)
+    # Dickicht: am Wegrand als Wand, dahinter in Gruppen. Verdeckt im Spiel viel (render.cpp)
+    scatter(2400, 8, lambda x, y, j, i: under[j, i] and 5 < trail[j, i] < 14 and clear[j, i] > 14 and lake[j, i] > 50 and n1[j, i] > .34, 0, .85, 1.4, False)
+    scatter(4200, 8, lambda x, y, j, i: under[j, i] and trail[j, i] > 5 and clear[j, i] > 13 and lake[j, i] > 46 and n2[j, i] > .34, 0, .7, 1.35, False)
+    scatter(2200, 7, lambda x, y, j, i: under[j, i] and trail[j, i] > 4.6 and clear[j, i] > 11 and lake[j, i] > 46 and n1[j, i] > .36, 0, .7, 1.4, False)
+    scatter(9500, 2, lambda x, y, j, i: under[j, i] and n1[j, i] > .3, 0, .7, 1.5, False)
     scatter(4600, 4, lambda x, y, j, i: H[j, i] > 1.3 and d[j, i] > 14 and slope[j, i] < .7 and trail[j, i] > 1.6, 0, .7, 1.4, False)
     return objs
 
@@ -211,7 +213,7 @@ def world(models):
     rec["g"][..., 3] = np.rint(cast * 255)          # Alpha des Bodens trägt die Beschattung
     # Pflanzen nach Kacheln von 8 Zellen sortiert
     chunk = lambda o: int(o[2] / (8 * CELL)) * (N // 8) + int(o[1] / (8 * CELL))
-    objs.sort(key=lambda o: (chunk(o), o[0] in (2, 4, 7, 8)))       # Großes zuerst
+    objs.sort(key=lambda o: (chunk(o), o[0] in (2, 4, 7)))       # was verdeckt, zuerst
     first = np.zeros((N // 8) ** 2 + 1, "<u4")
     for o in objs:
         first[chunk(o) + 1] += 1
