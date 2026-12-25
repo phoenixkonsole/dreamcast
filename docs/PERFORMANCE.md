@@ -1234,3 +1234,16 @@ still, unter Wasser ist der Effekt aus.
 | The Dark Mod, Kanal der Trainingsmission, Zeichnen | 33–34 ms | 35–36 ms |
 
 Ohne Wasser im Bild kostet es nichts.
+
+## Lange Bilder finden
+
+Der Mess-Build (`OPT="-Os -DDC_FRAMESTATS"`) meldet jedes Bild über 55 ms als
+`[SLOW]`: Spielschritte, Zeichnen, Lesezeit und die geöffneten Dateien und
+Deklarationen. Seine eigenen Ausgaben kosten alle 60 Bilder 60–175 ms, für Filme
+und Eindrücke taugt nur der normale Build.
+
+- Beim Lesen aus pk4-Dateien entfällt die Prüfsumme, die niemand auswertet
+  (3 % der Zeit in einem Kampf). Bis zum Spiel im Untergrund: 18,7 statt 22,6 s.
+- Flycast ohne Grafikkarte lässt Bilder aus: Von rund 30 Bildern pro Sekunde kamen
+  in Aufnahmen 11–23 an. `rend.ThreadedRendering=no` zeichnet jedes, läuft dann
+  aber langsamer als in Echtzeit.

@@ -1676,9 +1676,11 @@ extern int ZEXPORT unzReadCurrentFile(unzFile file, voidp buf, unsigned len) {
 
             pfile_in_zip_read_info->total_out_64 = pfile_in_zip_read_info->total_out_64 + uDoCopy;
 
+#ifndef ID_DREAMCAST_PORT /* nobody looks at the result, and the disc has its own check */
             pfile_in_zip_read_info->crc32 = crc32(pfile_in_zip_read_info->crc32,
                                 pfile_in_zip_read_info->stream.next_out,
                                 uDoCopy);
+#endif
             pfile_in_zip_read_info->rest_read_uncompressed-=uDoCopy;
             pfile_in_zip_read_info->stream.avail_in -= uDoCopy;
             pfile_in_zip_read_info->stream.avail_out -= uDoCopy;
@@ -1759,9 +1761,11 @@ extern int ZEXPORT unzReadCurrentFile(unzFile file, voidp buf, unsigned len) {
 
             pfile_in_zip_read_info->total_out_64 = pfile_in_zip_read_info->total_out_64 + uOutThis;
 
+#ifndef ID_DREAMCAST_PORT
             pfile_in_zip_read_info->crc32 =
                 crc32(pfile_in_zip_read_info->crc32,bufBefore,
                         (uInt)(uOutThis));
+#endif
 
             pfile_in_zip_read_info->rest_read_uncompressed -=
                 uOutThis;
@@ -1909,12 +1913,14 @@ extern int ZEXPORT unzCloseCurrentFile(unzFile file) {
         return UNZ_PARAMERROR;
 
 
+#ifndef ID_DREAMCAST_PORT
     if ((pfile_in_zip_read_info->rest_read_uncompressed == 0) &&
         (!pfile_in_zip_read_info->raw))
     {
         if (pfile_in_zip_read_info->crc32 != pfile_in_zip_read_info->crc32_wait)
             err=UNZ_CRCERROR;
     }
+#endif
 
 
     TRYFREE(pfile_in_zip_read_info->read_buffer);
