@@ -38,6 +38,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #endif
 #include "Actor.h"
+#ifdef ID_DREAMCAST_PORT
+#include "Player.h"
+#endif
 
 
 /***********************************************************************
@@ -1687,6 +1690,9 @@ bool idActor::UpdateAnimationControllers( void ) {
 #ifdef ID_DREAMCAST_PORT
 	if ( dc_stepsLeft > 0 && IsType( idAI::Type ) ) {
 		return walkIK.IsInitialized();
+	}
+	if ( IsType( idPlayer::Type ) && !pm_thirdPerson.GetBool() ) {
+		return walkIK.IsInitialized();		// nobody sees the own legs
 	}
 #endif
 

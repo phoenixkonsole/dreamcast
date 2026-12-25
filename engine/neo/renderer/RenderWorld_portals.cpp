@@ -981,6 +981,10 @@ bool	idRenderWorldLocal::AreasAreConnected( int areaNum1, int areaNum2, portalCo
 }
 
 
+#ifdef ID_DREAMCAST_PORT
+int dc_portalChanges = 1;		// for the game, which keeps its PVS until then
+#endif
+
 /*
 ==============
 SetPortalState
@@ -1001,6 +1005,9 @@ void		idRenderWorldLocal::SetPortalState( qhandle_t portal, int blockTypes ) {
 		return;
 	}
 	doublePortals[portal-1].blockingBits = blockTypes;
+#ifdef ID_DREAMCAST_PORT
+	dc_portalChanges++;
+#endif
 
 	// leave the connectedAreaGroup the same on one side,
 	// then flood fill from the other side with a new number for each changed attribute
