@@ -92,7 +92,7 @@ again:
     dbgio_disable();                                        /* (KallistiOS says every time that there is no more, at 57600 baud) */
     raw = al > 16 ? memalign(al, n + al) : malloc(n + 16);
     dbgio_enable();
-    if (!raw && n >= 0x10000 && video_gives()) goto again;
+    if (!raw && n >= 0x10000 && terminal_gives()) goto again;
     if (!raw && n < 0x30000 && proc_gives(n + al)) goto again;      /* (programs can do without the big ones) */
     if (!raw) { if (input_debug) mem_report(p, n); return NULL; }
     u = raw + (al > 16 ? al : 16);

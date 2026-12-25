@@ -366,6 +366,15 @@ static int con_event(QWin *w, const QEvent *e)
     }
     return 1;
 }
+int terminal_gives(void)
+{
+    int i, n = 0;
+    if (!video_whole()) return 0;
+    qrx_lock();
+    for (i = 0; i < 12; i++) if (cons[i] && cons[i]->win && cons[i]->win->bm.pix) { free(cons[i]->win->bm.pix); cons[i]->win->bm.pix = NULL; n++; }
+    qrx_unlock();
+    return n;
+}
 void terminal_tick(void)
 {
     static uint32_t last;
@@ -379,7 +388,10 @@ void terminal_tick(void)
         if (c->lazy == 2 && !c->win) { if (con_open(c)) c->lazy = 0; else c->lazy = 3; }
         if (!c->win) continue;
         if (blink && c->win->active) { c->blink ^= 1; c->dirty[c->cy] = 1; }
-        draw(c);
+        qrx_lock();
+        if (!c->win->bm.pix && !video_whole() && qwin_new_backing(c->win)) paint_all(c);
+        if (c->win->bm.pix) draw(c);
+        qrx_unlock();
     }
 }
 

@@ -33,7 +33,9 @@ int  video_load_wallpaper(const char *path);
 void video_no_wallpaper(void);
 const char *video_cable_text(void);
 void video_free_later(void *tex);
-int video_gives(void);                   /* no memory: the pictures of windows behind one that has the whole screen go */
+QWin *video_whole(void);                /* the window that has the whole screen */
+int qwin_new_backing(QWin *w);
+int terminal_gives(void);                /* no memory: terminals behind such a window let go of their pictures */
 void qwin_drop_picture(QWin *w);         /* what it shows comes from elsewhere from now on */
 int sheet_free_now(void *tex);
 extern int hg_debug;

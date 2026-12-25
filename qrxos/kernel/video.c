@@ -239,19 +239,6 @@ void qwin_drop_picture(QWin *w)
     free(w->bm.pix); w->bm.pix = NULL;
 }
 /* there again, when something is drawn */
-int video_gives(void)
-{
-    QWin *w;
-    int n = 0;
-    qrx_lock();
-    for (w = wm_top; w && !((w->flags & QWF_FULLSCREEN) && !w->minimized && !(w->flags & QWF_HIDDEN)); w = w->below) ;
-    if (w) for (w = w->below; w; w = w->below) if (w->bm.pix && !(w->flags & (QWF_SHELL | QWF_DESKTOP | QWF_NOBACKING))) {
-        uint32_t f = w->flags;
-        qwin_drop_picture(w); w->flags = f; n++;
-    }
-    qrx_unlock();
-    return n;
-}
 static int win_picture(QWin *w)
 {
     int i;
@@ -259,6 +246,26 @@ static int win_picture(QWin *w)
     if (!(w->tex = sheet_alloc(w->bm.pitch, w->bm.h))) return 0;
     for (i = 0; i < w->bm.h; i++) sq_set((uint8_t *)w->tex + i * SHEET_W * 2, 0, w->bm.pitch * 2);
     return 1;
+}
+QWin *video_whole(void)
+{
+    QWin *w;
+    qrx_lock();
+    for (w = wm_top; w && !((w->flags & QWF_FULLSCREEN) && !w->minimized && !(w->flags & QWF_HIDDEN)); w = w->below) ;
+    qrx_unlock();
+    return w;
+}
+/* the owner has let go of w's picture in memory and draws all of it again */
+int qwin_new_backing(QWin *w)
+{
+    int ok = 0;
+    qrx_lock();
+    if (win_picture(w) && (w->bm.pix = memalign(32, w->bm.pitch * w->bm.h * 2))) {
+        memset(w->bm.pix, 0, w->bm.pitch * w->bm.h * 2);
+        wm_draw_frame(w); ok = 1;
+    }
+    qrx_unlock();
+    return ok;
 }
 QWin *qwin_open(int x, int y, int cw, int ch, const char *title, uint32_t flags)
 {
