@@ -24,7 +24,7 @@ GLOBAL_FLAGS = {"translucent", "twosided", "nonsolid", "noshadows", "noselfshado
 
 # stage keywords the engine has to evaluate
 MOVING = {"rgb", "rgba", "red", "green", "blue", "alpha", "color", "colored",
-          "scroll", "translate", "scale", "centerscale", "shear", "rotate"}
+          "scroll", "translate", "scale", "centerscale", "shear", "rotate", "vertexcolor"}
 
 
 @dataclass
@@ -54,6 +54,9 @@ class Stage:
     blend: str = "opaque"     # diffusemap/bumpmap/specularmap/blend mode
     image: ImageExpr | None = None
     alpha_test: bool = False
+    cube: str = ""            # images of a cube map: env/sky
+    camera: bool = False      # it is named _forward, _back ..., not _px, _nx ...
+    sky: bool = False         # shown around the viewer
     mask_color: bool = False  # writes the alpha of the frame buffer only
     frames: int = 1           # of a strip of pictures, `scale 1 / frames , 1`
     moving: bool = False      # condition, color or texture matrix, see Animate in dc_world.cpp
@@ -69,6 +72,9 @@ class Material:
     is_light: bool = False
     unsupported: set[str] = field(default_factory=set)
     deform: str = ""
+    sort: str = ""
+    spectrum: str = "0"       # only lights with the same one shine on it
+    broken: Material | None = None   # with parm7 = 1, if that is another picture
     gui: str = ""             # guisurf: "entity", "entity2", "entity3" or a .gui file
 
     def map_of(self, kind: str) -> ImageExpr | None:
@@ -112,15 +118,15 @@ def normalize_image_name(name: str) -> str:
     return name
 
 
-def _condition(ts: TokenStream) -> bool:
-    """`if ( ... )` of a stage for an entity whose parms were never set. What
-    depends on the time, a table or the sound counts as fulfilled."""
+def _condition(ts: TokenStream, parm7: str) -> bool:
+    """`if ( ... )` of a stage for an entity whose parms were never set, but
+    parm7, which the game sets for what is broken or switched. What depends on the time, a table or the sound counts as fulfilled."""
     text, depth = [], 0
     while not ts.eof():
         tok = ts.next().lower()
         depth += (tok == "(") - (tok == ")")
         if m := re.fullmatch(r"parm(\d+)", tok):
-            text.append("1.0" if int(m[1]) < 4 else "0.0")
+            text.append("1.0" if int(m[1]) < 4 else parm7 if int(m[1]) == 7 else "0.0")
         elif re.fullmatch(r"global\d+", tok):
             text.append("0.0")
         elif re.fullmatch(r"[-()+*/%<>=!&|]+", tok):
@@ -138,14 +144,14 @@ def _condition(ts: TokenStream) -> bool:
         return True
 
 
-def _parse_stage(tokens: list[Token]) -> Stage | None:
+def _parse_stage(tokens: list[Token], parm7: str) -> Stage | None:
     """None: a stage that is only drawn once the game asks for it"""
     st = Stage()
     ts = TokenStream(tokens)
     while not ts.eof():
         tok = ts.next().lower()
         if tok == "if":
-            if not _condition(ts):
+            if not _condition(ts, parm7):
                 return None
             st.moving = True
         if tok == "blend":
@@ -158,9 +164,16 @@ def _parse_stage(tokens: list[Token]) -> Stage | None:
                 st.blend = a
         elif tok == "map":
             st.image = parse_image_expr(ts)
-        elif tok in ("cubemap", "cameracubemap", "videomap", "soundmap",
+        elif tok in ("cubemap", "cameracubemap"):
+            st.extra.append(tok)
+            st.camera = tok != "cubemap"
+            st.cube = normalize_image_name(ts.next()).lower()
+        elif tok == "texgen":
+            st.extra.append(tok)
+            st.sky |= str(ts.peek()).lower() in ("skybox", "wobblesky")
+        elif tok in ("videomap", "soundmap",
                      "remoteRenderMap".lower(), "mirrorrendermap", "fragmentprogram",
-                     "vertexprogram", "program", "texgen"):
+                     "vertexprogram", "program"):
             st.extra.append(tok)
         elif tok == "alphatest":
             st.alpha_test = True
@@ -189,11 +202,16 @@ def parse_materials(text: str, source: str = "") -> list[Material]:
         if ts.peek() != "{":
             continue                      # stray token, ignore like idDeclManager
         body = ts.skip_braced()
-        out.append(_parse_material_body(str(tok), body, source))
+        m = _parse_material_body(str(tok), body, source)
+        if any(t.lower() == "parm7" for t in body):
+            other = _parse_material_body(str(tok), body, source, "1.0")
+            if other.stages != m.stages:
+                m.broken = other
+        out.append(m)
     return out
 
 
-def _parse_material_body(name: str, body: list[Token], source: str) -> Material:
+def _parse_material_body(name: str, body: list[Token], source: str, parm7: str = "0.0") -> Material:
     m = Material(name=name.replace("\\", "/"), source=source)
     ts = TokenStream(body)
     while not ts.eof():
@@ -201,7 +219,7 @@ def _parse_material_body(name: str, body: list[Token], source: str) -> Material:
         low = tok.lower()
         if tok == "{":
             ts.i -= 1
-            if stage := _parse_stage(ts.skip_braced()):
+            if stage := _parse_stage(ts.skip_braced(), parm7):
                 m.stages.append(stage)
         elif low in ("diffusemap", "bumpmap", "specularmap"):
             m.stages.append(Stage(blend=low, image=parse_image_expr(ts)))
@@ -220,6 +238,10 @@ def _parse_material_body(name: str, body: list[Token], source: str) -> Material:
                 arg = ts.next()
                 if low == "guisurf":
                     m.gui = str(arg).lower()
+                elif low == "spectrum":
+                    m.spectrum = str(arg)
+                elif low == "sort":
+                    m.sort = str(arg).lower()
                 elif low == "deform":
                     m.deform = str(arg).lower()
             if low in ("deform", "guisurf"):
