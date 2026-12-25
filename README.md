@@ -22,6 +22,9 @@ der [Image Creator](tools/gdicreator/README.md).
 > **Weiterer Port in diesem Zweig:** [Medal of Honor: Allied Assault](mohaa/README.md),
 > bisher die begehbare Karte der Demo, ohne Gegner und Skripte.
 
+> **Weiterer Port in diesem Zweig:** [Serious Sam: The First Encounter](sam/README.md),
+> spielbar mit der Demo in Flycast. Image mit demselben Image Creator.
+
 ## Hauptmenü auf der Dreamcast
 
 Der SH-4 liest die Positionen und Textschlüssel von sechs Schaltflächen und
