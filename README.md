@@ -19,6 +19,9 @@ der [Image Creator](tools/gdicreator/README.md).
 > **Weiteres Projekt in diesem Zweig:** [QRX OS One für Dreamcast](qrxos/README.md), ein nativer
 > Desktop für den SH-4 mit AROS-, Amiga-, Windows- und Linux-Programmen.
 
+> **Weiteres Projekt in diesem Zweig:** [Kupferküste](kupferkueste/README.md), ein eigenständiges Rennspiel
+> im Comic-Stil, startet von CD-R.
+
 ## Hauptmenü auf der Dreamcast
 
 Der SH-4 liest die Positionen und Textschlüssel von sechs Schaltflächen und

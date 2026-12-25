@@ -1,6 +1,9 @@
 /* Start, controller, sound and the main loop. Everything is loaded from the CD at the start,
    afterwards the drive stays quiet. */
 #include <kos.h>
+#include <dc/sound/sound.h>
+#include <dc/sound/sfxmgr.h>
+#include <dc/sound/stream.h>
 #include <dc/sound/aica_comm.h>
 #include <stdlib.h>
 #include <string.h>

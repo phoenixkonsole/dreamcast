@@ -59,7 +59,7 @@ typedef struct {
     float finish;                       /* time, 0 = still racing */
 } Car;
 #define NRIVAL 5
-#define NTRAFFIC 16
+#define NTRAFFIC 26
 #define NCAR (1 + NRIVAL + NTRAFFIC)
 
 /* ------------------------------------------------------------- effects */

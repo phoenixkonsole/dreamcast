@@ -65,7 +65,7 @@ def windows(nx, ny, wall, glass, shine, wx, wy, lit=0.15, sill=None):
             if not on: p.poly([(x + w * .2, y + h - 2), (x + w * .55, y + 2), (x + w * .8, y + 2), (x + w * .45, y + h - 2)], shine)
             if sill: p.box(x - 2, y + h, x + w + 2, y + h + 3, sill, .8)
     return p
-p = windows(4, 4, (60, 74, 110), (64, 150, 200), (150, 220, 244), .94, .86, .05); tex["GLASS"] = p.done()
+p = windows(4, 4, (70, 96, 150), (72, 176, 226), (176, 236, 252), .94, .86, .05); tex["GLASS"] = p.done()
 p = windows(5, 5, (250, 246, 238), (58, 84, 130), (120, 168, 214), .66, .5); tex["OFFICE"] = p.done()
 p = windows(4, 4, (238, 214, 200), (66, 76, 116), (128, 160, 208), .48, .56, .2, (255, 255, 255))
 for y in range(0, 128, 8):

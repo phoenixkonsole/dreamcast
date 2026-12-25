@@ -326,7 +326,7 @@ static void wreck_step(Car *c) {
         /* come to rest on the wheels or on the roof */
         c->roll -= sinf(2 * c->roll) * 2.5f * DT; c->pitch -= sinf(2 * c->pitch) * 2.5f * DT;
     }
-    if ((rnd() & 7) == 0) part(P_SMOKE, c->x, c->y + 0.8f, c->z, c->vx * 0.2f, 2, c->vz * 0.2f, 1.2f, 0.7f, 0xff303030);
+    if ((rnd() & 7) == 0) part(P_SMOKE, c->x, c->y + 0.8f, c->z, c->vx * 0.2f, 2, c->vz * 0.2f, 0.9f, 0.45f, 0xff58546c);
     world_hits(c);
     if (c->wreck > 0) return;
     if (c->kind == K_PLAYER) { recover(c); g.slow = 1; }
@@ -559,12 +559,12 @@ static void step(const Input *in) {
         p->steer = in->steer; p->gas = in->gas; p->brake = in->brake; p->hand = in->hand; p->boostkey = in->boost;
     }
     if (!go) { p->gas = 0; p->brake = 0; p->boostkey = 0; p->hand = 0; }
-    if (p->stuck > 4 && g.autopilot) recover(p);
+    if (p->stuck > 4 && (g.autopilot || g.state == S_RESULT)) recover(p);
     for (int i = 1; i < NCAR; i++) {
         Car *c = &cars[i];
         if (i > NRIVAL) {
             float d = hypotf(c->x - p->x, c->z - p->z);
-            if (!c->kind || d > 430 || (c->stuck > 12 && d > 25)) { spawn_traffic(c, 170, 400); if (!c->kind) continue; }
+            if (!c->kind || d > 360 || (c->stuck > 12 && d > 25)) { spawn_traffic(c, 150, 340); if (!c->kind) continue; }
         }
         if (!c->kind || c->wreck > 0) continue;
         drive_ai(c, c->kind == K_RIVAL);

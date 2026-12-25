@@ -19,7 +19,7 @@ typedef struct { Quad *q; int start[NTEX + 2]; float cx, cz; } Chunk;      /* th
 #define T_INK NTEX
 static Chunk chunks[GRID + 1][GRID + 1];
 static pvr_ptr_t vram[NTEX];
-static pvr_poly_hdr_t h_tex[NTEX], h_ink, h_flat, h_car, h_sky, h_tree, h_cloud, h_fx, h_glow, h_font, h_trans;
+static pvr_poly_hdr_t h_tex[NTEX], h_ink, h_flat, h_car, h_sky, h_tree, h_cloud, h_fx, h_font, h_trans;
 static matrix_t view __attribute__((aligned(32)));
 static float F, camr[3], camu[3], camf[3];
 
@@ -109,7 +109,7 @@ static void building(const Box *b, int variant) {
             if (hi - b->y0 > 0.05f) wall(T_SHED, b, s, b->y0, hi, 16, 0, 0xff706888, 0);
             wall(T_SHOP, b, s, hi, y, 32, 0, 0xffffffff, 0);
         }
-        wall(tx[kind], b, s, y, b->y1, kind == B_CONTAINER ? 8 : 16, 16, b->tint, 0);
+        wall(tx[kind], b, s, y, b->y1, kind == B_CONTAINER ? 8 : 16, 16, kind == B_GLASS ? mixc(b->tint, 0xffffffff, 0.75f) : b->tint, 0);
         wall(T_INK, b, s, b->y0, b->y1 + 0.35f, 0, 0, INKC, kind == B_CONTAINER ? 0.12f : 0.35f);
     }
     floor4(T_ROOF, b->x0, b->z0, b->x1, b->z1, b->y1, b->y1, b->y1, b->y1, 16, 16, 0, kind >= B_SHED ? b->tint : 0xffffffff);
@@ -553,9 +553,9 @@ static void hud(void) {
 
     head(&h_font);
     if (play) {
-        sprintf(b, "%d", (int)(fabsf(p->vf) * 3.6f + 0.5f));
-        text(556, 342, b, 1.7f, 0xffffffff, 2); text(566, 372, "km/h", 0.75f, 0xffffffff, 0);
-        text(404, 380, p->boosting ? "BOOST!" : p->boost >= 100 ? "BOOST BEREIT" : g.oncoming ? "GEGENVERKEHR" : "BOOST", 0.66f, p->boost >= 100 || p->boosting ? 0xff80ffb0 : g.oncoming ? 0xffff9070 : 0xffffffff, 0);
+        sprintf(b, "%d", (int)((p->wreck > 0 ? hypotf(p->vx, p->vz) : fabsf(p->vf)) * 3.6f + 0.5f));
+        text(556, 326, b, 1.7f, 0xffffffff, 2); text(562, 354, "km/h", 0.75f, 0xffffffff, 0);
+        text(410, 381, p->boosting ? "BOOST!" : p->boost >= 100 ? "BOOST BEREIT" : g.oncoming ? "GEGENVERKEHR" : "BOOST", 0.66f, p->boost >= 100 || p->boosting ? 0xff80ffb0 : g.oncoming ? 0xffff9070 : 0xffffffff, 0);
         if (g.mode == G_SPRINT) { sprintf(b, "%d.", g.place); text(40, 26, b, 2, 0xffffd020, 0); text(98, 60, "von 6", 0.8f, 0xffffffff, 0); }
         if (g.mode == G_HUNT) { sprintf(b, "%d/%d", g.hunted, g.goal); text(40, 30, b, 1.6f, 0xffff6070, 0); }
         if (g.mode == G_TIME) { sprintf(b, "Tor %d/%d", p->cp < g.ncp ? p->cp + 1 : g.ncp, g.ncp); text(40, 34, b, 1, 0xffffffff, 0); }
