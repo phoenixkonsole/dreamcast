@@ -5691,10 +5691,12 @@ bool idEntity::RunPhysics( void ) {
 #ifdef ID_DREAMCAST_PORT
     // Keep players, projectiles, bound objects and push teams on their original clock.
     if (gameLocal.GameState()==GAMESTATE_ACTIVE && !teamMaster && !teamChain &&
-        !bindMaster && physics && IsType(idMoveable::Type) &&
+        !bindMaster && physics && (IsType(idMoveable::Type) || IsType(idDebris::Type)) &&
         physics->IsType(idPhysics_RigidBody::Type) && unsigned(entityNumber)<MAX_GENTITIES) {
-        int step=dcRates::rigidStep(gameLocal.GetFrameNum(),entityNumber,
-                                   endTime-startTime,dcPendingPhysics[entityNumber]);
+        // a dozen shell casings took as long as three monsters
+        int step=dcRates::lateStep(gameLocal.GetFrameNum(),entityNumber,
+                                  endTime-startTime,dcPendingPhysics[entityNumber],
+                                  IsType(idDebris::Type) && dc_stepsLeft>0);
         if (!step) return false;
         startTime=endTime-step;
     }
