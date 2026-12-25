@@ -70,7 +70,7 @@ typedef struct j86_state {
     uint8_t *chunk, *all[J86_LIMIT / J86_CHUNK + 1];
     unsigned used, nall, have, warmth;            /* warmth: J86_WARM, more once not all of the program fits */
     unsigned old, need;                           /* the chunk that goes next, see j86_evict(); so many are needed at least */
-    uint32_t born[J86_LIMIT / J86_CHUNK + 1];     /* when each came into use */
+    uint32_t gone[128]; unsigned back, made, zipin;      /* blocks that went with their chunk; how many of the last ones had */
     uint32_t blocks, bytes, flushes, evicts, killed;
     j86_softw soft[J86_SOFT];
     unsigned nsoft; int calm;
@@ -203,7 +203,7 @@ static int j86_evict(j86_state *j)
                 if (goes) j86_aim(*x, (*x)->stub);
                 x = &(*x)->next;
             }
-            if (goes) *p = b->hnext; else p = &b->hnext;
+            if (goes) { unsigned h = (b->eip ^ b->eip >> 12) & 4095; j->gone[h >> 5] |= 1u << (h & 31); *p = b->hnext; } else p = &b->hnext;
         }
     }
     for (i = 0; i < 256; i++) { j86_pref **p = &j->page[i]; while (*p) if (J86_IN(*p) || (*p)->b->eip == J86_DEAD) *p = (*p)->next; else p = &(*p)->next; }
@@ -211,8 +211,6 @@ static int j86_evict(j86_state *j)
     for (i = 0; i < J86_SOFT; i++) { j86_patch **l = &j->soft[i].l; while (*l) if (J86_IN(*l)) *l = (*l)->next; else l = &(*l)->next; }
     for (i = 0; i < J86_HASH; i++) if (J86_IN(j->jump[i].code)) j->jump[i].eip = i + 1;
 #undef J86_IN
-    for (i = 0; j->all[i] != m; i++) {}
-    j->born[i] = qrx_ms();
     j->chunk = m; j->used = 0; j->evicts++;
     if (j->warmth < 6) j->warmth = 6;
     return 1;
@@ -228,7 +226,7 @@ static void j86_shrink(x86cpu *c)
     while (j->nall > least && j86_evict(j)) {                   /* the oldest ones */
         for (k = 0; j->all[k] != j->chunk; k++) {}
         J86_FREE(j->chunk); j->chunk = NULL;
-        for (j->nall--, j->have--; k < j->nall; k++) { j->all[k] = j->all[k + 1]; j->born[k] = j->born[k + 1]; }
+        for (j->nall--, j->have--; k < j->nall; k++) j->all[k] = j->all[k + 1];
         if (j->old) j->old--;
     }
 }
@@ -280,7 +278,7 @@ static int j86_softwrite(x86cpu *c, uint32_t a, uint32_t v, unsigned n)
     return 1;
 }
 #ifdef J86_STAT                         /* for developers: what the translator leaves to others, every 5 s */
-static struct { uint32_t op[512], fp[2048], shift[64], fn[64], n[64], again[4096], slow[9], trans, retrans, run, miss; } j86_n;
+static struct { uint32_t op[512], fp[2048], shift[64], cond[256], fn[64], n[64], again[4096], slow[9], trans, retrans, run, miss; } j86_n;
 static void j86_stat_fn(void *f) { unsigned i; for (i = 0; i < 63 && j86_n.fn[i] && j86_n.fn[i] != (uint32_t)(uintptr_t)f; i++) {} j86_n.fn[i] = (uint32_t)(uintptr_t)f; j86_n.n[i]++; }
 static void j86_stat_top(const char *what, const uint32_t *v, unsigned n, const uint32_t *name)
 {
@@ -397,7 +395,7 @@ __attribute__((used)) uint32_t j86h_exec(x86cpu *c, uint32_t next)
     exec_one(c);
     return c->eip == next && c->j_state->killed == k && !(c->flat && c->r[X86_ESP] & 3);
 }
-static uint32_t j86c_cond(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)a; (void)b; return (uint32_t)cond(c, (int)k); }
+static uint32_t j86c_cond(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)a; (void)b; J86_COUNT(cond[(c->lf_op & 15) << 4 | (k & 15)]); return (uint32_t)cond(c, (int)k); }
 static uint32_t j86c_alu(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { return alu(c, (int)(k & 7), a, b, (int)(k >> 8)); }
 /* the carry to lf_cf, where INC and DEC keep it */
 static uint32_t j86c_carry(x86cpu *c, uint32_t a, uint32_t b, uint32_t k)

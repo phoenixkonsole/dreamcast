@@ -25,13 +25,15 @@ int main(int argc, char **argv)
     static uint8_t t1[5000], t2[4096];
     if (argc > 2) rs = (uint32_t)atoi(argv[2]) * 2654435761u | 1;
     for (i = 0; i < rounds * 20; i++) {              /* the packing alone */
-        unsigned kind = rnd() % 6, n;
+        unsigned kind = rnd() % 7, n;
+        if (kind == 6) for (k = 0; k < 4096; ) { unsigned q = 1 + rnd() % (i % 40 + 2); uint8_t v = (uint8_t)(rnd() & 3); while (q-- && k < 4096) t2[k++] = v; }      /* runs of a few bytes */
+        else
         for (k = 0; k < 4096; k++) t2[k] = (uint8_t)(kind == 0 ? rnd() : kind == 1 ? 0 : kind == 2 ? k >> 3 : kind == 3 ? rnd() & 3 : kind == 4 ? (k % (2 + i % 900)) * 7 : (rnd() & 15) ? 5 : rnd());
         memset(t1, 0xEE, sizeof t1);
         n = zip_pack(t2, t1, 4096 * 3 / 4);
         for (k = 3072; k < sizeof t1; k++) if (t1[k] != 0xEE) { printf("packing wrote too far\n"); bad++; break; }
         if (n) { uint8_t *o = malloc(4096); zip_unpack(t1, o); if (memcmp(o, t2, 4096)) { printf("kind %u unpacks wrong\n", kind); bad++; } free(o); }
-        else if (kind != 0 && kind != 3 && kind != 5) { printf("kind %u does not pack\n", kind); bad++; }
+        else if (kind != 0 && kind != 3 && kind != 5 && kind != 6) { printf("kind %u does not pack\n", kind); bad++; }
     }
     x86_init(&a);
     x86_map(&a, BASE, N * 4096, 1); x86_map(&a, CODE, 0x2000, 1); x86_map(&a, 0x20000, 0x2000, 1);

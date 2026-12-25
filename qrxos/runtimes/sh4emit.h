@@ -95,9 +95,11 @@ static unsigned se_own(se_t *e, uint32_t v)
 }
 static unsigned se_word(se_t *e, uint32_t v)
 {
-    unsigned i;
-    for (i = 0; i < e->np; i++) if (!e->own[i] && e->pool[i] == v) return i;
-    i = se_own(e, v); e->own[i] = 0;
+    static uint8_t last[64];                                    /* where such a word was last; mostly it still is */
+    unsigned i, h = (v * 2654435761u) >> 26;
+    i = last[h];
+    if (i < e->np && !e->own[i] && e->pool[i] == v) return i;
+    i = se_own(e, v); e->own[i] = 0; last[h] = (uint8_t)i;
     return i;
 }
 static void se_aim(se_t *e, unsigned lit) { if (e->nf < SE_FIX) { e->fix[e->nf].at = (uint16_t)e->n; e->fix[e->nf++].lit = (uint16_t)lit; } else e->bad = 1; }
@@ -255,42 +257,54 @@ static unsigned se_what(unsigned op, uint32_t *rd, uint32_t *wr)
     return SU_NO;
 }
 #define SE_RUN 24                       /* (its time goes with the square) */
+static struct { uint32_t rd, wr; uint8_t unit; } se_ops[SE_CODE + 2];     /* what se_order() found out */
 static void se_run(se_t *e, unsigned from, unsigned n, int branch)
 {
     static uint32_t rd[SE_RUN], wr[SE_RUN];
     static uint16_t was[SE_RUN], to[SE_RUN];
-    static uint8_t unit[SE_RUN], far_[SE_RUN], left[SE_RUN], when[SE_RUN], done[SE_RUN];
-    static int8_t lat[SE_RUN][SE_RUN];                          /* lat[i][j]: j starts that many cycles after i; -1: does not matter */
-    unsigned i, j, k, cycle = 0, first = 0, f;
-    for (i = 0; i < n; i++) { was[i] = e->code[from + i]; unit[i] = (uint8_t)se_what(was[i], &rd[i], &wr[i]); left[i] = done[i] = when[i] = 0; }
+    static uint8_t unit[SE_RUN], far_[SE_RUN], left[SE_RUN], when[SE_RUN], many[SE_RUN], edge[SE_RUN][SE_RUN];   /* edge: j << 2 | how many cycles after i it starts at least */
+    uint8_t ready[SE_RUN];
+    unsigned i, j, k, cycle = 0, nr = 0, f;
+    int moved = 0;
+    for (i = 0; i < n; i++) { was[i] = e->code[from + i]; rd[i] = se_ops[from + i].rd; wr[i] = se_ops[from + i].wr; unit[i] = se_ops[from + i].unit; left[i] = when[i] = 0; }
     for (i = n; i--; ) {
-        far_[i] = (uint8_t)(branch && (wr[i] & SR_T) ? 1 : 0);
+        uint32_t ri = rd[i], wi = wr[i];
+        unsigned far = branch && (wi & SR_T) ? 1 : 0, m = 0;
         for (j = i + 1; j < n; j++) {
-            int l = -1;
-            if (wr[i] & rd[j]) l = unit[i] == SU_LS && (wr[i] & rd[j] & 0xFFFF) && !((was[i] & 0xF00F) >= 0x6004 && (was[i] & 0xF00F) < 0x6007 && !(rd[j] & 1u << (was[i] >> 8 & 15))) ? 2 : unit[i] == SU_CO ? 3 : 1;
-            else if (wr[i] & wr[j]) l = 1;
-            else if (rd[i] & wr[j]) l = 0;
-            lat[i][j] = (int8_t)l;
-            if (l >= 0) { left[j]++; if (far_[j] + l > far_[i]) far_[i] = (uint8_t)(far_[j] + l); }
+            unsigned l;
+            if (!((wi & (rd[j] | wr[j])) | (ri & wr[j]))) continue;
+            if (wi & rd[j]) l = unit[i] == SU_LS && (wi & rd[j] & 0xFFFF) && !((was[i] & 0xF00F) >= 0x6004 && (was[i] & 0xF00F) < 0x6007 && !(rd[j] & 1u << (was[i] >> 8 & 15))) ? 2 : unit[i] == SU_CO ? 3 : 1;
+            else l = (wi & wr[j]) != 0;
+            edge[i][m++] = (uint8_t)(j << 2 | l); left[j]++;
+            if (far_[j] + l > far) far = far_[j] + l;
         }
+        far_[i] = (uint8_t)far; many[i] = (uint8_t)m;
     }
+    for (i = 0; i < n; i++) if (!left[i]) ready[nr++] = (uint8_t)i;
     for (k = 0; k < n; ) {
         int took = -1, slot;
         for (slot = 0; slot < 2 && k < n; slot++) {
             int best = -1;
-            for (i = first; i < n; i++) {
-                if (done[i] || left[i] || when[i] > cycle) continue;
+            unsigned at = 0;
+            for (f = 0; f < nr; f++) {
+                i = ready[f];
+                if (when[i] > cycle) continue;
                 if (slot && (unit[i] == SU_CO || (unit[i] == took && took != SU_MT))) continue;
-                if (best < 0 || far_[i] > far_[best] || (!slot && far_[i] == far_[best] && unit[best] == SU_MT && unit[i] != SU_MT)) best = (int)i;
+                if (best < 0 || far_[i] > far_[best] || (far_[i] == far_[best] && (!slot && (unit[best] == SU_MT) != (unit[i] == SU_MT) ? unit[best] == SU_MT : (int)i < best))) { best = (int)i; at = f; }
             }
             if (best < 0) break;
-            took = unit[best]; done[best] = 1; to[k++] = (uint16_t)best;
-            while (first < n && done[first]) first++;
-            for (j = (unsigned)best + 1; j < n; j++) if (lat[best][j] >= 0) { left[j]--; if (cycle + (unsigned)lat[best][j] > when[j]) when[j] = (uint8_t)(cycle + (unsigned)lat[best][j]); }
+            took = unit[best]; ready[at] = ready[--nr]; moved |= k != (unsigned)best; to[k++] = (uint16_t)best;
+            for (f = 0; f < many[best]; f++) {
+                unsigned l = edge[best][f] & 3;
+                j = edge[best][f] >> 2;
+                if (cycle + l > when[j]) when[j] = (uint8_t)(cycle + l);
+                if (!--left[j]) ready[nr++] = (uint8_t)j;
+            }
             if (took == SU_CO) break;
         }
         cycle++;
     }
+    if (!moved) return;
     for (k = 0; k < n; k++) e->code[from + k] = was[to[k]];
     for (f = 0; f < e->nf; f++) if (e->fix[f].at >= from && e->fix[f].at < from + n) { for (k = 0; to[k] != e->fix[f].at - from; k++) ; e->fix[f].at = (uint16_t)(from + k); }
 }
@@ -299,7 +313,6 @@ static void se_order(se_t *e, const unsigned *at, unsigned n)
 {
     static uint8_t mark[SE_CODE + 2];
     unsigned i, from;
-    uint32_t r, w;
     if (e->bad) return;
     memset(mark, 0, e->n + 2);
     for (i = 0; i < n; i++) mark[at[i] / 2] = 1;
@@ -313,7 +326,8 @@ static void se_order(se_t *e, const unsigned *at, unsigned n)
         int slot = op >> 12 == 0xA || op >> 12 == 0xB || k == 0x8D || k == 0x8F || (op & 0xF0DF) == 0x400B || (op & 0xF0DF) == 0x0003 || op == 0x000B;
         if (i > from && (mark[i] || i - from >= SE_RUN)) { if (i - from > 2) se_run(e, from, i - from, 0); from = i; }
         if (op >> 12 == 13 && i + 2 < e->n && e->code[i + 1] == 0x402B) { if (i - from > 2) se_run(e, from, i - from, 0); i += 2; from = i + 1; continue; }     /* this is changed later */
-        if (br || slot || se_what(op, &r, &w) == SU_NO) {
+        if (!br && !slot) se_ops[i].unit = (uint8_t)se_what(op, &se_ops[i].rd, &se_ops[i].wr);
+        if (br || slot || se_ops[i].unit == SU_NO) {
             if (i - from > 2) se_run(e, from, i - from, br);
             if (slot) i++;
             from = i + 1;

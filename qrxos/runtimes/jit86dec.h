@@ -1,5 +1,5 @@
 /* 80386 instructions for jit86.h: what they are, how long, which flags they read and write */
-enum { J_BAD, J_NOP, J_MOV, J_MOVX, J_ALU, J_TEST, J_LEA, J_INC, J_PUSH, J_POP, J_SH, J_IMUL, J_MUL, J_DIV, J_NOT, J_NEG, J_XCHG, J_CDQ, J_CWDE,
+enum { J_BAD, J_NOP, J_BT, J_MOV, J_MOVX, J_ALU, J_TEST, J_LEA, J_INC, J_PUSH, J_POP, J_SH, J_IMUL, J_MUL, J_DIV, J_NOT, J_NEG, J_XCHG, J_CDQ, J_CWDE,
        J_BSWAP, J_SHD, J_SETCC, J_CMOV, J_EXEC, J_FPM, J_FPR, J_FSW, J_SAHF, J_FTOL, J_LEAVE, J_PUSHA, J_POPA,
        J_JCC, J_LOOP, J_JMP, J_CALL, J_RET, J_JMPR, J_CALLR };          /* from J_JCC on: the end of a block */
 #define J_NONE 0xFF
@@ -55,6 +55,7 @@ static void j86_flagsof(j86_op *o)
     case J_TEST: case J_NEG: case J_IMUL: case J_MUL: o->fw = JF_ALL; break;
     case J_INC: o->fw = JF_R; break;
     case J_SH: if (o->alu < 4 || !o->imm) o->pass = 1; if (o->alu == 2 || o->alu == 3) o->fr = JF_C; o->fw = o->alu >= 4 && o->imm ? JF_ALL : 0; break;
+    case J_BT: o->fw = JF_C; o->pass = 1; break;
     case J_SHD: if (o->imm) o->fw = JF_ALL; else o->pass = 1; break;
     case J_SETCC: case J_CMOV: case J_JCC: o->fr = ccf[o->cc >> 1]; break;
     case J_SAHF: o->fr = JF_R; o->fw = JF_C; break;
@@ -205,7 +206,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
             o->k = o->imm && !o->val ? J_NOP : J_SHD;
             break;
         case 0xA3: case 0xAB: case 0xB3: case 0xBB: case 0xB0: case 0xB1: case 0xC0: case 0xC1: case 0xBC: case 0xBD: p = j86_modrm(p, o); goto exec;
-        case 0xBA: p = j86_modrm(p, o) + 1; goto exec;
+        case 0xBA: p = j86_modrm(p, o) + 1; if (z != 2 || o->reg != 4) goto exec; o->k = J_BT; o->imm = 1; o->val = p[-1]; break;
         case 0x10 ... 0x17: case 0x28 ... 0x2D: case 0x50 ... 0x6F: case 0x74 ... 0x76: case 0x7E: case 0x7F: case 0xD1 ... 0xEF: case 0xF1 ... 0xFE:
             p = j86_modrm(p, o); exec_fr = 0; goto exec;
         case 0x2E: case 0x2F: p = j86_modrm(p, o); goto exec;

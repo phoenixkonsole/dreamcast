@@ -2,7 +2,7 @@
  * An SH-4 Linux compiler and qemu-sh4 do for it (Debian: gcc-sh4-linux-gnu, qemu-user); -DJ86_KEEPDEAD -DJ86_NAN=0x7FF7FFFFFFFFFFFFull; the first keeps values that were popped; RT is the folder adapt.py made:
  *   sh4-linux-gnu-gcc -static -O2 -w -fno-strict-aliasing -DFE_DOWNWARD=0 -DFE_UPWARD=0 -IRT/core -o t tests/jit86_test.c RT/qmath/... -lm && qemu-sh4 ./t [count] [seed] [1: flat memory] [1: floating point] */
 #include <sys/mman.h>
-static int ahead = 8;
+static int ahead = 16;
 static unsigned softs;                  /* constants changed in translated code */
 #define J86_CHANGED() softs++
 #define J86_AHEAD ahead
@@ -33,7 +33,7 @@ static void make(void)
         if (rnd() % 24 == 0 && n < sizeof text - 80) {          /* what loops that draw textures are made of */
             static const uint8_t part[][9] = {                  /* length first; EBX is an index, ECX, EDX, EBP whatever they are */
                 { 3, 0xC1, 0xC5, 16 }, { 3, 0xC1, 0xCD, 16 }, { 3, 0xC1, 0xC0, 1 }, { 2, 0x01, 0xCD }, { 2, 0x01, 0xD5 }, { 2, 0x29, 0xCD }, { 3, 0x83, 0xDB, 0 }, { 3, 0x83, 0xD3, 0 }, { 2, 0x11, 0xC1 }, { 2, 0x19, 0xD1 },
-                { 2, 0x00, 0xF5 }, { 2, 0x28, 0xD1 }, { 3, 0x83, 0xF8, 0x20 }, { 3, 0x83, 0xEE, 2 }, { 2, 0x73, 3 }, { 2, 0x74, 2 }, { 2, 0x7D, 2 }, { 3, 0xC1, 0xD5, 1 }, { 3, 0xC1, 0xDD, 1 }, { 2, 0xD3, 0xC5 }, { 2, 0xD3, 0xE8 }, { 2, 0x11, 0xE9 }, { 2, 0x11, 0xF2 }, { 2, 0x88, 0xCB }, { 2, 0x88, 0xD7 }, { 2, 0x89, 0xDF }, { 3, 0x83, 0xD1, 0 }, { 2, 0x72, 2 }, { 1, 0x43 }, { 6, 0x13, 0x0D, 0x10, 0x20, 0x01, 0 },
+                { 2, 0x00, 0xF5 }, { 2, 0x28, 0xD1 }, { 3, 0x83, 0xF8, 0x20 }, { 3, 0x83, 0xEE, 2 }, { 2, 0x73, 3 }, { 2, 0x74, 2 }, { 2, 0x7D, 2 }, { 3, 0xC1, 0xD5, 1 }, { 3, 0xC1, 0xDD, 1 }, { 2, 0xD3, 0xC5 }, { 2, 0xD3, 0xE8 }, { 1, 0x49 }, { 1, 0x4E }, { 2, 0x7F, 2 }, { 2, 0x7E, 3 }, { 2, 0x7C, 2 }, { 4, 0x0F, 0xBA, 0xE1, 3 }, { 4, 0x0F, 0xBA, 0xE6, 17 }, { 8, 0x0F, 0xBA, 0x25, 0x20, 0x20, 0x01, 0, 5 }, { 6, 0xFF, 0x0D, 0x24, 0x20, 0x01, 0 }, { 6, 0xFF, 0x05, 0x24, 0x20, 0x01, 0 }, { 2, 0x11, 0xE9 }, { 2, 0x11, 0xF2 }, { 2, 0x88, 0xCB }, { 2, 0x88, 0xD7 }, { 2, 0x89, 0xDF }, { 3, 0x83, 0xD1, 0 }, { 2, 0x72, 2 }, { 1, 0x43 }, { 6, 0x13, 0x0D, 0x10, 0x20, 0x01, 0 },
                 { 3, 0x66, 0xD3, 0xE0 }, { 3, 0x0F, 0xA5, 0xC5 }, { 4, 0x66, 0xC1, 0xE0, 10 }, { 4, 0x66, 0xC1, 0xE8, 3 }, { 3, 0xC0, 0xE8, 3 }, { 4, 0x66, 0xC1, 0xC0, 8 } };
             for (k = 4 + rnd() % 12; k-- && n < sizeof text - 80; ) {
                 if (rnd() % 4 == 0) {                           /* AND EBX,0xFF8; MOV AL,[EBX*2+DATA]; maybe one more; MOV AH,[EBX*2+DATA+1] */
@@ -142,10 +142,10 @@ int main(int argc, char **argv)
         x86_read_mem(&a, CODE, ma, sizeof text);
         if (memcmp(ma, text, sizeof text)) x86_write_mem(&a, CODE, text, sizeof text);
         x86_write_mem(&a, DATA, back, sizeof back);
-        for (k = 0; k < 8; k++) { uint32_t t = rnd() % 5; a.r[k] = t == 0 ? rnd() : t == 1 ? rnd() % 70 : DATA + (rnd() % 0x5F00 & ~(rnd() % 6 ? 3u : 0u)); }
+        for (k = 0; k < 8; k++) { uint32_t t = rnd() % 5; a.r[k] = t == 0 ? (rnd() % 8 ? rnd() : 0x7FFFFFFE + rnd() % 5) : t == 1 ? rnd() % 70 - (rnd() % 4 == 0) * 60 : DATA + (rnd() % 0x5F00 & ~(rnd() % 6 ? 3u : 0u)); }
         a.r[X86_ESP] = DATA + 0x5800 + (rnd() % 0x400 & ~3u);
-        for (k = 0; k < 8; k++) a.st[k] = rnd() % 5 ? (double)(int32_t)rnd() / 65536.0 : (double)(rnd() % 9);
-        a.fp_rot = b.fp_rot = 0; a.top = rnd() & 7; a.fsw = 0; a.fcw = 0x37F; a.ftw = 0; memset(a.st_exact, 0, 8); memset(a.st_int, 0, 64); memset(a.st_was, 0, 64);
+        for (k = 0; k < 8; k++) a.st[k] = rnd() % 5 ? (double)(int32_t)rnd() / 65536.0 : fpu ? (double)((int)(rnd() % 40) - 20) * 0.5 : (double)(rnd() % 9);
+        a.fp_rot = b.fp_rot = 0; a.top = rnd() & 7; a.fsw = 0; a.fcw = 0x37F | (fpu && rnd() % 3 == 0 ? (rnd() & 3) << 10 : 0); a.ftw = 0; memset(a.st_exact, 0, 8); memset(a.st_int, 0, 64); memset(a.st_was, 0, 64);
         memset(a.xmm, 0, sizeof a.xmm); memset(a.mmx, 0, sizeof a.mmx); a.mxcsr = 0x1F80; a.simd_live = 0;
         x86_set_flags(&a, rnd() & (X86_ARITH | (rnd() % 8 ? 0 : X86_DF)));
         { static uint32_t eip; if (i % 16 == 0 || rnd() % 4 == 0) eip = rnd() % 0x1E00; a.eip = CODE + eip; }      /* often the same place, whose constants have changed meanwhile */

@@ -36,8 +36,20 @@ static unsigned zip_pack(const uint8_t *s, uint8_t *to, unsigned most)      /* 0
         uint32_t v = i & 3 ? w[i >> 2] >> (i & 3) * 8 | w[(i >> 2) + 1] << (32 - (i & 3) * 8) : w[i >> 2];
         unsigned h = (v * 2654435761u) >> 22, m = tab[h];
         tab[h] = (uint16_t)(i + 1);
-        if (!m-- || s[m] != s[i] || s[m + 1] != s[i + 1] || s[m + 2] != s[i + 2] || s[m + 3] != s[i + 3]) { i += 1 + (miss++ >> 6); continue; }
-        for (n = 4; i + n < X86_PAGE_SIZE && s[m + n] == s[i + n]; n++) {}
+        if (!m-- || s[m] != s[i] || s[m + 1] != s[i + 1] || s[m + 2] != s[i + 2] || s[m + 3] != s[i + 3]) { i += 1 + (miss++ >> 4); continue; }
+        n = 4;
+        if (!((i - m) & 3) || (i - m < 4 && v == (v << 8 | v >> 24))) {        /* by words; what repeats one byte compares with that */
+            unsigned at = (i + n) & ~3u, far = (i - m) & 3 ? 0 : (i - m) >> 2;
+            if (at >= i) {
+                while (i + n < at + 4 && s[m + n] == s[i + n]) n++;
+                if (i + n == at + 4) {
+                    const uint32_t *q = w + (at >> 2) + 1, *end = w + X86_PAGE_SIZE / 4;
+                    if (far) while (q < end && *q == q[-(int)far]) q++; else while (q < end && *q == v) q++;
+                    n = (unsigned)((q - w) << 2) - i;
+                }
+            }
+        }
+        while (i + n < X86_PAGE_SIZE && s[m + n] == s[i + n]) n++;
         l = i - lit; miss = 0;
         if ((unsigned)(o - to) + l + 24 + (n + l) / 255 > most) return 0;
         *o++ = (uint8_t)((l < 15 ? l : 15) << 4 | (n - 4 < 15 ? n - 4 : 15));
@@ -107,20 +119,28 @@ static unsigned zip_some(unsigned want, int hard)
 {
     x86cpu *c = x86_zip;
     unsigned got = 0, pass, n;
-    static int said;
+    static int said, vain; static uint32_t since;               /* when the last look for pages nobody uses found too few */
     if (!c || c->flat || zip_busy) return 0;
     zip_busy = 1;
     j86_forget_all(c);
     if (!said++) fprintf(stderr, "qrx: memory runs low: pages the program does not use get packed from here on\n");
-    for (pass = 0; pass <= (unsigned)hard && got < want; pass++) {
+    if (vain && qrx_ms() - since >= 500u) vain = 0;
+    for (pass = vain && hard; pass <= (hard ? 2u : 0u) && got < want; pass++)       /* 0: what nobody uses, 1: any, 2: all */ {
         for (n = 0; n < 1024u * 1024u && got < want; ) {
             x86page *d = c->dir[zip_hand >> 10];
             if (!d) { n += 1024u - (zip_hand & 1023u); zip_hand = ((zip_hand | 1023u) + 1) & 0xFFFFFu; continue; }
             d += zip_hand & 1023u;
-            if ((pass || !(d->flags & X86_PG_SEEN)) && !zip_keep(c, zip_hand << 12, d)) got += (unsigned)zip_one(c, zip_hand << 12, d);
+            if ((pass || !(d->flags & X86_PG_SEEN)) && !zip_keep(c, zip_hand << 12, d)) {
+                got += (unsigned)zip_one(c, zip_hand << 12, d);
+                if (pass == 1) {                                   /* all are in use, maybe one after the other, again and again: whoever goes in turn is needed next. So: any */
+                    static uint32_t any = 1;
+                    unsigned k = (any = any * 1103515245u + 12345u) >> 27;
+                    zip_hand = (zip_hand + k) & 0xFFFFFu; n += k;
+                }
+            }
             zip_hand = (zip_hand + 1) & 0xFFFFFu; n++;
         }
-        if (got < want) zip_age = 1;
+        if (got < want) { zip_age = 1; if (!pass) { vain = 1; since = qrx_ms(); } }
     }
     zip_busy = 0;
     return got;

@@ -280,7 +280,7 @@ static void j86_learn(j86_gen *g, const j86_op *o)
     unsigned d, s;
     int32_t v = (int32_t)o->val;
     switch (o->k) {
-    case J_NOP: case J_TEST: case J_PUSH: case J_PUSHA: case J_JCC: case J_SAHF: case J_FPM: case J_FPR: return;
+    case J_NOP: case J_BT: case J_TEST: case J_PUSH: case J_PUSHA: case J_JCC: case J_SAHF: case J_FPM: case J_FPR: return;
     case J_ALU: if (o->alu == 7) return;
         /* fall through */
     case J_MOV:
@@ -355,9 +355,11 @@ static void j86_callc(j86_gen *g, j86_fn fn, uint32_t k, int mem)
 /* ---- flags */
 static int j86_signed(unsigned cc) { return cc >= 12 || cc == 8 || cc == 9; }
 /* can the condition be had from the operation's operands (ab) or result alone (r)? */
+static unsigned j86_tz = 2;                 /* the size of the operation asked about */
 static int j86_fusable(int lf, unsigned cc, int *ab)
 {
     *ab = 0;
+    if ((lf == LF_INC || lf == LF_DEC) && cc >= 12) return j86_tz == 2;
     if (cc < 2 || cc == 10 || cc == 11) return 0;
     if (cc == 4 || cc == 5 || cc == 8 || cc == 9) { *ab = lf == LF_SUB && cc < 8; return 1; }
     if (lf == LF_SUB) { *ab = 1; return 1; }
@@ -379,6 +381,12 @@ static int j86_test(j86_gen *g, int lf, unsigned cc, int A, int B, int R)
         default: S_CMPGE(A, B); return !neg;
         }
     }
+    if (cc >= 12 && (lf == LF_INC || lf == LF_DEC)) {           /* signed: about the value before, in R1 */
+        S_MOV(R, 1); S_ADDI(lf == LF_DEC ? 1 : -1, 1);
+        if (lf == LF_DEC) { if (cc >= 14) S_SHAR(1); S_CMPPL(1); return neg; }      /* a > 1, a > 0 */
+        if (cc >= 14) { S_CMPPZ(1); return neg; }               /* a >= 0 */
+        S_NOT(1, 1); S_CMPPL(1); return !neg;                   /* a < -1 */
+    }
     if (lf == LF_ADD && cc < 4) { S_CMPHI(R, A); return !neg; }         /* A > R */
     if (cc >= 14) { S_CMPPL(R); return neg; }
     if (cc >= 12) { S_CMPPZ(R); return neg; }
@@ -395,6 +403,7 @@ static j86_want j86_wants(j86_gen *g, int lf)
     unsigned i = (unsigned)(g->o - g->op);
     const j86_op *x = &g->op[i + 1];
     int ab;
+    j86_tz = g->op[i].z;
     w.lf = lf; w.fuse = 0; w.cc = 0; w.later = w.tmp = 0; w.keep = g->live[i] != 0;
     if (w.keep && i + 1 < g->next && (x->k == J_JCC || ((x->k == J_SETCC || x->k == J_CMOV) && x->rm != J_NONE)) && j86_fusable(lf, x->cc, &ab)) {
         w.fuse = 1; w.cc = x->cc;
@@ -471,7 +480,7 @@ static unsigned j86_writes(const j86_op *o)
 {
     unsigned m = o->z ? 7 : 3;
     switch (o->k) {
-    case J_NOP: case J_TEST: case J_JCC: return 0;
+    case J_NOP: case J_BT: case J_TEST: case J_JCC: return 0;
     case J_PUSH: case J_PUSHA: return 1u << X86_ESP;
     case J_POP: return 1u << X86_ESP | 1u << o->rm;
     case J_LEAVE: return 1u << X86_ESP | 1u << X86_EBP;
@@ -507,6 +516,7 @@ static int j86_later(j86_gen *g, unsigned i)
     unsigned k, regs, mine = g->op[i].fw;
     int ab;
     if (!j86_writer(&g->op[i], &w)) return 0;
+    j86_tz = w.z;
     regs = j86_wregs(&w);
     if (g->op[i].k == J_INC && (g->live[i] & JF_C)) {
         const j86_wr *c = g->pf.f.lf == LF_INC || g->pf.f.lf == LF_DEC ? &g->pf.c : &g->pf.f;
@@ -604,8 +614,10 @@ static int j86_cond(j86_gen *g, unsigned cc, int keep4)
 {
     int ab, sx = j86_signed(cc);
     if (g->t >= 0) { int t = g->t; g->t = -1; return t; }
+    j86_tz = g->pf.f.z;
     if (g->pf.f.lf >= 0 && j86_fusable(g->pf.f.lf, cc, &ab)) return j86_pftest(g, &g->pf.f, cc);
     if (g->fs == LF_SUB && g->cw && (cc == 2 || cc == 3)) { S_LDL(6, 52, 0); S_CMPPL(0); return cc == 2; }
+    j86_tz = (unsigned)g->fsz;
     if (g->fs >= 0 && j86_fusable(g->fs, cc, &ab)) {
         if (!ab || g->fs == LF_ADD) { S_LDL(6, 44, 0); j86_ext(g, (unsigned)g->fsz, sx, 0); }
         if (ab) { S_LDL(6, 48, 1); S_LDL(6, 52, 2); j86_ext(g, (unsigned)g->fsz, sx, 1); j86_ext(g, (unsigned)g->fsz, sx, 2); }
@@ -712,6 +724,20 @@ static void j86_g_alu(j86_gen *g, j86_op *o, unsigned alu, int test)
     j86_set(g, (unsigned)dst, z, 0); j86_flags2(g, &w, z);
 }
 #define J86_TMP60 60                     /* a word of the cpu for the translator's own use, see j86_cond */
+static void j86_exec(j86_gen *g, j86_op *o);
+/* BT x,n: the carry is a bit, the other flags stay */
+static void j86_g_bt(j86_gen *g, j86_op *o)
+{
+    unsigned i = (unsigned)(o - g->op), r = 2, live = g->live[i], n = o->val & 31;
+    const j86_op *x = &g->op[i + 1];
+    if (live & JF_R) { j86_exec(g, o); return; }
+    if (o->rm == J_NONE) j86_loado(g, 2, o, 2); else r = j86_hr[o->rm];
+    if (!live) { g->fs = -1; return; }
+    if (n < 8) { S_MOV(r, 0); S_TSTI(1u << n); } else { se_const(e, 1u << n, 1); S_TST(1, r); }      /* T: it is 0 */
+    if (i + 1 < g->next && x->k == J_JCC && x->cc >> 1 == 1 && !((g->live[i + 1] | g->out[i + 1]) & JF_C)) { g->t = x->cc & 1; g->fs = -1; return; }
+    S_MOVT(0); S_TST(0, 0);
+    j86_carryword(g);
+}
 static void j86_g_adc(j86_gen *g, j86_op *o)                    /* ADC, SBB: the result to a register */
 {
     unsigned z = o->z, dst = o->dir ? o->reg : o->rm, sub = o->alu == 3, A, B, R;
@@ -1057,6 +1083,7 @@ static void j86_one(j86_gen *g, j86_op *o)
     case J_POPA: { static const uint8_t in[7] = { 7, 14, 13, 11, 10, 9, 8 }; for (r = 0; r < 7; r++) { if (r == 3) S_ADDI(4, 12); S_POPL(12, in[r]); } break; }
     case J_LEAVE: if (g->flat) { S_MOV(13, 12); S_POPL(12, 13); break; } j86_load(g, 2, 13, 2); S_MOV(13, 12); S_ADDI(4, 12); S_MOV(2, 13); break;
     case J_SH: j86_g_shift(g, o); break;
+    case J_BT: j86_g_bt(g, o); break;
     case J_SHD: j86_g_shd(g, o); break;
     case J_IMUL: {
         unsigned s = j86_src(g, o), t = o->imm ? 1 : j86_hr[o->reg];
@@ -1256,7 +1283,7 @@ static uint32_t j86_flags_in(x86cpu *c, uint32_t eip, int depth, uint32_t *passe
         const uint8_t *p = eip - c->hle_base < c->hle_count ? NULL : j86_fetch(c, eip, buf);
         if (!p) return want | (open & JF_ALL);
         j86_decode(p, eip, &o);
-        if (o.pass) { *passed |= open & JF_ALL; *own |= o.fr & open; open &= ~((uint32_t)o.fr * 5u); o.fr = 0; }     /* RCL, RCR: the carry for itself */
+        if (o.pass) { *passed |= open & JF_ALL; *own |= want | (o.fr & open); want = 0; open &= ~((uint32_t)o.fr * 5u); o.fr = 0; }     /* RCL, RCR: the carry for itself */
         if (o.fr & JF_ALL) { want |= o.fr & JF_ALL & open; open &= ~((uint32_t)(o.fr & JF_ALL) * 5u); }
         want |= o.fr & JF_FAR & open;
         open &= ~((uint32_t)o.fw * 5u);
@@ -1294,9 +1321,11 @@ static uint8_t *j86_space(j86_state *j, unsigned n)
 {
     if (j->used + n > J86_CHUNK || !j->chunk) {
         uint8_t *m;
-        int fast = j->nall >= 4 && j->nall == j->have && j->old < j->nall && qrx_ms() - j->born[j->old] < 6000u && j->evicts;    /* what goes was translated seconds ago: the program needs more */
+        int fast = j->nall >= 4 && j->nall == j->have && j->evicts && j->back * 3 > j->made && zip_in - j->zipin < 100;     /* a third of the last chunk had been there before: the program needs more, */
+        j->zipin = zip_in;                                      /* unless its data does, too */
+        j->back = j->made = 0;
         if (fast && j->need < J86_LIMIT / J86_CHUNK / 2) j->need = j->nall + 1;
-        if (j->nall < j->have) { j->born[j->nall] = qrx_ms(); j->chunk = j->all[j->nall++]; j->used = 0; return j->chunk; }
+        if (j->nall < j->have) { j->chunk = j->all[j->nall++]; j->used = 0; return j->chunk; }
         if (j->nall >= J86_ENOUGH / J86_CHUNK) {
 #ifdef __linux__
             return NULL;
@@ -1306,14 +1335,14 @@ static uint8_t *j86_space(j86_state *j, unsigned n)
             qrx_meminfo(&f, &a, &v);
             if (f < 900u * 1024 && !(f > 300u * 1024 && zip_cold(24, 0) >= 20)) {
                 unsigned got;
-                if (!fast || f < 300u * 1024) return NULL;
+                if (!fast) return NULL;
                 zip_main = 1; got = zip_some(24, 1); zip_main = 0;
                 if (got < 20) return NULL;
             }
 #endif
         }
         if (j->nall >= (j->need > j86_most() ? j->need : j86_most()) || !(m = (uint8_t *)J86_NEW(J86_CHUNK))) return NULL;
-        j->born[j->nall] = qrx_ms(); j->all[j->nall++] = j->chunk = m; j->used = 0; j->have = j->nall;
+        j->all[j->nall++] = j->chunk = m; j->used = 0; j->have = j->nall;
     }
     return j->chunk + j->used;
 }
@@ -1411,7 +1440,8 @@ again:
             if (g->op[i].k == J_INC) live &= ~(JF_FAR & 4u);
             g->live[i] = JF_NEAR(live); g->out[i] = 0;
             if (g->op[i].k == J_JCC || g->op[i].k == J_LOOP) { uint32_t l = g->op[i].val - eip - 1 < top - eip - 1 ? JF_ALL : j86_flags_at(c, g->op[i].val, 1); live |= l; g->out[i] = JF_NEAR(l); }  /* (a constant there may change) */
-            if (g->op[i].pass) g->op[i].fr = live ? JF_ALL : g->op[i].k == J_SH && (g->op[i].alu == 2 || g->op[i].alu == 3) ? JF_C : 0;
+            if (g->op[i].k == J_BT) g->op[i].fr = JF_NEAR(live) & JF_R ? JF_ALL : 0;
+            else if (g->op[i].pass) g->op[i].fr = live ? JF_ALL : g->op[i].k == J_SH && (g->op[i].alu == 2 || g->op[i].alu == 3) ? JF_C : 0;
             live = (live & ~((uint32_t)g->op[i].fw * 5u)) | g->op[i].fr;
         }
     }
@@ -1445,7 +1475,7 @@ again:
         g->stub[i] = e->n * 2;
         se_mova(e, g->ext[i]); se_ldlit(e, J86_LIT(j86_x_unlinked), 1); S_JMP(1); S_NOP();
     }
-    if (!e->nc) se_order(e, g->stub, exits);
+    { const j86_op *o = &g->op[n - 1]; if (!e->nc && (round || !j->evicts || o->k == J_LOOP || (o->k == J_JCC && o->val <= o->eip && o->val + 512 > o->eip))) se_order(e, g->stub, exits); }    /* takes a while: with little room only for loops */
     size = se_size(e);
     if (!(to = j86_space(j, size + sizeof *b + 2 * sizeof *r + g->npat * sizeof *t2 + 32)) && !(j86_evict(j) && (to = j->chunk))) {
         j86_drop(c, 1);
@@ -1460,7 +1490,8 @@ again:
         goto again;
     }
     j->used = (unsigned)((to + size - j->chunk + 7) & ~7u);
-    j->blocks++; j->bytes += size;
+    j->blocks++; j->bytes += size; j->made++;
+    { unsigned h = (eip ^ eip >> 12) & 4095; if (j->gone[h >> 5] >> (h & 31) & 1) { j->back++; j->gone[h >> 5] &= ~(1u << (h & 31)); } }
     b->eip = eip; for (b->end = eip, i = 0; i < n; i++) if (g->op[i].eip + g->op[i].len > b->end) b->end = g->op[i].eip + g->op[i].len; if (b->end == b->eip) b->end++;
     b->code = to + entry * 2; b->in = NULL;
     { j86_block **h = &j->hash[(eip ^ eip >> 11) & (J86_BLOCKS - 1)]; b->hnext = *h; *h = b; }
@@ -1528,7 +1559,7 @@ static unsigned jit86(x86cpu *c, uint32_t stop, unsigned max)
                 (unsigned long)j->blocks, (unsigned long)j->killed, (unsigned long)(j->flushes * 1000 + j->evicts), j->nall, j86_most(), j->warmth, zip_pages, zip_in, zip_out, (unsigned long)j86_n.miss);
             for (i = 0; i < 9; i++) fprintf(stderr, " %lu", (unsigned long)j86_n.slow[i]);
             fprintf(stderr, "\n");
-            j86_stat_top("exec", j86_n.op, 512, NULL); j86_stat_top("fp", j86_n.fp, 2048, NULL); j86_stat_top("shift", j86_n.shift, 64, NULL);
+            j86_stat_top("exec", j86_n.op, 512, NULL); j86_stat_top("fp", j86_n.fp, 2048, NULL); j86_stat_top("cond", j86_n.cond, 256, NULL); j86_stat_top("shift", j86_n.shift, 64, NULL);
             {                                                   /* the samples of the kernel's profile, by block */
                 extern int qrx_prof_at(int i, uint32_t *pc);
                 static struct { uint32_t eip, n, end; } hot[300]; unsigned nh = 0, k; uint32_t pc; int s; static int done;

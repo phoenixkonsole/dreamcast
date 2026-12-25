@@ -210,10 +210,10 @@ static uint32_t j86_ftolhi;
 static uint32_t j86c_ftol(x86cpu *c, uint32_t a, uint32_t b, uint32_t k)
 { uint64_t v = (uint64_t)fto_int(c, ST(0), 64, 1); (void)a; (void)b; (void)k; fpop(c); j86_ftolhi = (uint32_t)(v >> 32); return (uint32_t)v; }
 /* FIST: ST(0) as an integer of k & 0xFF bits, rounded as the control word wants it */
-static uint32_t j86c_fist(x86cpu *c, uint32_t a, uint32_t b, uint32_t k)
+static uint32_t j86c_fist(x86cpu *c, uint32_t a, uint32_t b, uint32_t k)     /* k: bits | which register << 8 */
 {
-    double v = ST(0);
-    (void)a; (void)b;
+    double v = c->st[k >> 8];
+    (void)a; (void)b; k &= 255;
     if (v > -2147483000.0 && v < 2147483000.0) {
         int32_t i = (int32_t)v;                                 /* towards 0 */
         double d = v - (double)i;
@@ -225,6 +225,29 @@ static uint32_t j86c_fist(x86cpu *c, uint32_t a, uint32_t b, uint32_t k)
         return k == 16 && i != (int16_t)i ? 0xFFFF8000u : (uint32_t)i;
     }
     return (uint32_t)(int32_t)fto_int(c, v, (int)k, 0);
+}
+/* R2 = ST(0), which is in register r, as a whole number. To the nearest one: added to 2^52 + 2^51 it is in the
+ * low word, and the high word tells whether it fits. Everything else is for j86c_fist */
+static void fp_fist(j86_gen *g, unsigned r, unsigned bits)
+{
+    unsigned q = fp_new(g, 1u << r), s1, s2 = 0, done, i, slot = (unsigned)g->fp.slot[r];
+    int own = !(j86_fpscr & 0x80000u);
+    fp_pr(g, 1);
+    se_const(e, offsetof(x86cpu, fcw), 0); S_LDX(1, 6, 1); S_MOVI(12, 0); S_SHLL8(0); S_TST(0, 1); s1 = se_br(e, 0);
+    S_MOVI(0, 0); S_LDFPUL(0); F_ONE(0, 2 * q + 1); se_const(e, 0x43380000u, 1); S_LDFPUL(1); F_ONE(0, 2 * q);
+    F_OP(0, 2 * r, 2 * q);
+    F_ONE(1, 2 * q + 1); S_STFPUL(2); F_ONE(1, 2 * q); S_STFPUL(0);
+    S_MOV(2, 4); S_SHLL(4); S_MOVI(0, 4); S_ADDC(4, 0); S_CMPEQ(1, 0);
+    if (bits == 16) { s2 = se_br(e, 0); S_EXTSW(2, 4); S_CMPEQ(2, 4); }
+    done = se_br(e, 1);
+    se_here(e, s1); if (s2) se_here(e, s2);
+    se_const(e, FP_ST(slot), 0); F_OP(7, 2 * r + 1, 6); S_ADDI(4, 0); F_OP(7, 2 * r, 6);
+    for (i = 0; i < 6; i++) if (g->fp.slot[i] >= 0) { F_OP(11, 2 * i, 15); F_OP(11, 2 * i + 1, 15); }
+    if (own) { se_ldlit(e, se_word(e, j86_fpscr), 0); S_LDFPSCR(0); }
+    j86_callc(g, j86c_fist, bits | slot << 8, 0);
+    if (own) { se_ldlit(e, se_word(e, j86_fpscr | 0x80000u), 0); S_LDFPSCR(0); }
+    for (i = 6; i--; ) if (g->fp.slot[i] >= 0) { F_OP(9, 15, 2 * i + 1); F_OP(9, 15, 2 * i); }
+    se_here(e, done);
 }
 /* 1: done here */
 static int fp_native(j86_gen *g, j86_op *o)
@@ -278,8 +301,7 @@ static int fp_native(j86_gen *g, j86_op *o)
                 F_ONE(1, 2 * r + 1); S_STFPUL(2); j86_storeo(g, 2, o, 2);
                 F_ONE(1, 2 * r); S_STFPUL(2); j86_storeo(g, 2, &h, 2);
             } else {
-                fp_sync(g); fp_lose(g);
-                j86_callc(g, j86c_fist, op == 3 ? 32 : 16, 0);
+                fp_fist(g, r, op == 3 ? 32 : 16);
                 j86_storeo(g, op == 3 ? 2 : 1, o, 2);
             }
             if (n == 3) fp_pop(g);
