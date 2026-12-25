@@ -1075,3 +1075,21 @@ jedem Bild neu gesetzt: 10,5 → 1,8 ms, das ganze Bild 38 → 24 ms.
 
 Der Rest der Fensterszene sind rund 13 ms Spiellogik für die Figuren und
 ihre Animationen und 6 ms für kleine Gegenstände.
+
+## Einschusslöcher, Blut und Brandflecken
+
+Die Engine schneidet solche Flecken aus den Dreiecken der Karte aus. Die liegen
+hier im Videospeicher, deshalb macht das `dc_world.cpp` selbst (`MakeDecal`):
+aus den Blöcken der Räume, den Türen und den Modellen, die der Fleck berührt.
+Platz ist für 64 Flecken mit zusammen 1536 Ecken (36 KB), danach verschwindet
+der älteste. Ein Fleck an derselben Stelle ersetzt den vorigen.
+
+Gemessen in Flycast am Regal in `demo_mc_underground`:
+
+- Ein Einschuss kostet einmalig 0,2–0,8 ms, ein Blutspritzer 2–5 ms. Pro Bild
+  entsteht mindestens einer und höchstens so viele, wie in 1,5 ms passen, eine
+  Schrotladung verteilt sich also auf mehrere Bilder.
+- Nach einer Salve mit dem Maschinengewehr dauert das Zeichnen 12,8 ms, mit
+  `g_decals 0` sind es 12,7 ms, während des Feuerns rund 4 ms mehr.
+- Brandflecken haben erst mit einer neu erzeugten Disc ihren schwarzen Rand,
+  vorher zeigen sie nur das Glühen.
