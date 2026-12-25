@@ -10,7 +10,7 @@ enum { EN, DE, FR, NLANG };
     X(HUNT, "Hunt", "Jagd", "Chasse") \
     X(TIME, "Time Trial", "Zeitfahren", "Contre-la-montre") \
     X(H_FREE, "Light column + Y starts a race", "Leuchtsäule + Y startet ein Rennen", "Colonne de lumière + Y : course") \
-    X(H_SPRINT, "Finish first, gates give time", "Als Erster ins Ziel, Tore geben Zeit", "Finissez premier, portes = temps") \
+    X(H_SPRINT, "Finish first, gates give time", "Als Erster ins Ziel, Tore geben Zeit", "Finissez premier, portes : +temps") \
     X(H_HUNT, "Ram the rivals into the walls", "Ramme die Rivalen in die Wände", "Poussez vos rivaux dans les murs") \
     X(H_TIME, "Every gate gives time", "Jedes Tor gibt Zeit", "Chaque porte donne du temps") \
     X(CAR, "Car: %s", "Wagen: %s", "Voiture : %s") \

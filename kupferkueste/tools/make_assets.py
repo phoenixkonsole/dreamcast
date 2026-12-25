@@ -118,6 +118,10 @@ tex["FX"] = p.done()
 
 # --- letters: slanted, white with an ink border
 chars = [chr(c) for c in range(33, 127) if chr(c) not in "\"#$&;<=>@[\\]^_`{|}~"] + list("ÄÖÜäöüßÀÇÈÉÊàâçèéêîôùû")
+import re
+lang = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src/lang.h"), encoding="utf-8").read().split("#define TEXTS")[1].split("enum {")[0]
+missing = set("".join(re.findall(r'"([^"]*)"', lang))) - set(chars) - {" "}
+if missing: sys.exit("src/lang.h uses letters the font does not have: " + " ".join(sorted(missing)))
 f = ImageFont.truetype(FONT, 26); H = 36
 sheet = Image.new("RGBA", (512, 256), (0, 0, 0, 0)); x = y = 0; glyph = {}
 for ch in chars:
