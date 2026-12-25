@@ -1219,3 +1219,18 @@ dunkle Stellen werden dabei stufig und grünlich. Bei einer kurzen Druckwelle
 fällt das nicht auf, bei Dampf schon. Weg bleibt auch, was eine Wand verdeckt,
 und alles, wenn der Videospeicher für die Textur nicht reicht. Figuren
 und Gegenstände vor der heißen Luft werden mit verbogen.
+
+## Wasser
+
+Auf dem PC verbiegt Wasser das Bild dahinter. Der Weg über eine Textur wie bei den
+Druckwellen kostete in der Gasse der Trainingsmission rund 4 ms und machte sie in
+Flycast stufig und grünlich. Stattdessen bewegen sich die Ecken von Wänden und
+Boden unter der Oberfläche selbst, je tiefer, desto mehr, höchstens 3 Einheiten
+und nur bis 800 Einheiten Entfernung. Gegenstände und Figuren im Wasser stehen
+still, unter Wasser ist der Effekt aus.
+
+| Stelle (Flycast) | ohne | mit |
+| --- | --- | --- |
+| The Dark Mod, Kanal der Trainingsmission, Zeichnen | 33–34 ms | 35–36 ms |
+
+Ohne Wasser im Bild kostet es nichts.
