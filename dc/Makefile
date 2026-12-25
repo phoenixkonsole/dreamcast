@@ -101,9 +101,12 @@ $(BUILD)/libidlib.a: $(IDLIB_OBJ)
 	@mkdir -p $(dir $@)
 	kos-ar rcs $@ $^
 
+# see dc_cdwait.cpp
+CD_WRAP := -Wl,--wrap=syscall_gdrom_dma_check
+
 $(BUILD)/doom3.elf: $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a
 	@mkdir -p $(dir $@)
-	kos-c++ -o $@ $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a -lpthread -lm
+	kos-c++ $(CD_WRAP) -o $@ $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a -lpthread -lm
 	@sh-elf-size $@
 
 # Favor speed in the per-vertex loop while keeping the rest of the engine small.
@@ -272,6 +275,12 @@ $(BUILD)/viewer.elf: $(BUILD)/dc/viewer/main.o $(BUILD)/dc/sys/dc_area.o
 
 .PHONY: crowdprobe
 crowdprobe: $(BUILD)/crowdprobe.elf
+
+# reads files that end just before a sector does, with and without dc_cdwait.cpp
+$(BUILD)/cdtail.elf: $(BUILD)/dc/tests/cdtail.o $(BUILD)/dc/sys/dc_cdwait.o
+	kos-c++ $(CD_WRAP) -o $@ $^
+$(BUILD)/cdtail-plain.elf: $(BUILD)/dc/tests/cdtail.o
+	kos-c++ -o $@ $^
 
 $(BUILD)/crowdprobe.elf: $(BUILD)/dc/tests/crowdprobe.o
 	kos-c++ -o $@ $^ -lm
