@@ -926,6 +926,21 @@ void PilotSelect() {
 
   std::string pfilename;
 
+#ifdef D3_PORT
+  if (PltGetPilots().empty()) {
+    pilot first;
+    if (PilotCreate(&first, true)) {
+      Default_pilot = first.get_filename();
+      Current_pilot.set_filename(Default_pilot);
+      PltReadFile(&Current_pilot, true, true);
+      if (VerifyPilotData(&Current_pilot))
+        PltWriteFile(&Current_pilot);
+      PltClearList();
+      return;
+    }
+  }
+#endif
+
   // open menu
   menu.Create();
 
@@ -1218,6 +1233,13 @@ bool PilotCreate(pilot *Pilot, bool forceselection) {
 
   while (!done) {
     pname[0] = 0;
+#ifdef D3_PORT
+    // The first pilot is made without asking: there may be no keyboard.
+    if (forceselection) {
+      strcpy(pname, "Pilot");
+      ret = true;
+    } else
+#endif
     ret = DoEditDialog(TXT_PLTENTERNAME1, pname, PILOT_STRING_SIZE - 1);
 
     if (!ret) {

@@ -792,7 +792,7 @@ bool DemoMission(int mode = 0) {
   tMission *msn = &Current_mission;
   msn->cur_level = 1;
   msn->num_levels = 1;
-  msn->levels.reserve(5);
+  msn->levels.assign(5, {}); // was only reserved, so the resize() below wiped the entries
 
   msn->multiplayable = true;
   msn->singleplayable = true;

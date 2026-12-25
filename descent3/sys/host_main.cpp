@@ -78,6 +78,15 @@ bool SDL_PollEvent(SDL_Event *e) {
   return true;
 }
 
+// The rasteriser is slow; only frames that end up in a picture are drawn.
+bool host_FrameWanted(int frame) {
+  static const bool all = getenv("D3_DRAWALL") != nullptr;
+  if (all) return true;
+  for (size_t i = NextCmd; i < Cmds.size() && Cmds[i].frame <= frame; i++)
+    if (Cmds[i].text.compare(0, 4, "shot") == 0) return true;
+  return false;
+}
+
 void host_FrameDone(int frame) {
   Now += 33333;
   static std::vector<std::pair<int, uint32_t>> release;

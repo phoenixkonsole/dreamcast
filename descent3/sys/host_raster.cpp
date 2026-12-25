@@ -16,6 +16,7 @@ static int W, H, Frame;
 static std::vector<uint32_t> Fb, Shown;
 static std::vector<float> Zb;
 extern void host_FrameDone(int frame);
+extern bool host_FrameWanted(int frame);
 
 int grb_Init(int w, int h) {
   W = w, H = h;
@@ -141,8 +142,10 @@ void Tri(const GrState &st, const Tex *tex, const GrVertex &a, const GrVertex &b
 } // namespace
 
 void grb_Fan(const GrState &st, const GrVertex *v, int n) {
-  static const bool off = getenv("D3_NODRAW") != nullptr;
-  if (off) return;
+  static int last = -1;
+  static bool wanted;
+  if (last != Frame) last = Frame, wanted = host_FrameWanted(Frame + 1);
+  if (!wanted) return;
   Tex t;
   if (st.tex >= 0) {
     if (st.lightmap) {
