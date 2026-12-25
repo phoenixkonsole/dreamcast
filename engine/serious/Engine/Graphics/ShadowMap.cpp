@@ -57,7 +57,6 @@ CShadowMap::CShadowMap()
   sm_ulObject = NONE;
   sm_bSingleMipmap = FALSE;
   sm_ulInternalFormat = NONE;
-  sm_iRenderFrame = -1;
   sm_ulFlags = NONE;
   Clear();
 }
@@ -288,7 +287,6 @@ SLONG CShadowMap::Uncache( void)
   sm_pulCachedShadowMap = NULL;
   sm_slMemoryUsed = 0;
   sm_tvLastDrawn = (__int64) 0;
-  sm_iRenderFrame = -1;
   sm_ulFlags = NONE;
   sm_bSingleMipmap = FALSE;
   // if added to list of all shadows,  remove from there
@@ -514,16 +512,6 @@ void CShadowMap::Prepare(void)
   if( sm_ulFlags&SMF_DYNAMICINVALID) {
     INDEX iRet = UpdateDynamicLayers();
     if( iRet<31) sm_iFirstUploadMipLevel = iRet;
-  }
-
-  // update statistics if not updated already for this frame
-  if( sm_iRenderFrame != _pGfx->gl_iFrameNumber) {
-    sm_iRenderFrame = _pGfx->gl_iFrameNumber;
-    // determine size and update
-    SLONG slBytes = pixShadowSize * gfxGetFormatPixRatio(sm_ulInternalFormat);
-    if( !sm_bSingleMipmap) slBytes = slBytes *4/3;
-    _sfStats.IncrementCounter( CStatForm::SCI_SHADOWBINDS, 1);
-    _sfStats.IncrementCounter( CStatForm::SCI_SHADOWBINDBYTES, slBytes);
   }
 
   // reduce allowed burst value if upload is required in non-probe mode

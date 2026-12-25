@@ -192,12 +192,16 @@ public:
   CListNode bsl_lnInLightSource;  // node in list of all layers of a light source
   class CBrushShadowMap *bsl_pbsmShadowMap; // the shadow map
   class CLightSource *bsl_plsLightSource;   // the light source
-  SWORD bsl_pixMinU;  // rectangle where the light influences the polygon
-  SWORD bsl_pixMinV;
-  SWORD bsl_pixSizeU;
-  SWORD bsl_pixSizeV;
+  ULONG bsl_pixMinU:12;  // rectangle where the light influences the polygon
+  ULONG bsl_uwLastAnimL:8;  // last animating color cached, 16 bits made of it
+  ULONG bsl_pixMinV:12;
+  ULONG bsl_pixSizeU:12;
+  ULONG bsl_uwLastAnimH:8;
+  ULONG bsl_pixSizeV:12;
   UBYTE *bsl_pubLayer;  // bit mask set where the polygon is lighted
-  COLOR bsl_colLastAnim;  // last animating color cached
+  static inline ULONG LastAnim(COLOR col) { return (col>>8) ^ (col>>19); }
+  inline void SetLastAnim(COLOR col) { const ULONG ul = LastAnim(col);  bsl_uwLastAnimL = ul&255;  bsl_uwLastAnimH = (ul>>8)&255; }
+  inline BOOL IsLastAnim(COLOR col) const { const ULONG ul = LastAnim(col);  return bsl_uwLastAnimL==(ul&255) && bsl_uwLastAnimH==((ul>>8)&255); }
 
 // interface:
   CBrushShadowLayer();
@@ -459,13 +463,13 @@ public:
   CStaticArray<CBrushVertex *> bpo_apbvxTriangleVertices; // triangle vertices
   CStaticArray<UWORD> bpo_aiTriangleElements; // element indices inside vertex arrays
   CPolygonTextures bpo_abptTextures;          // textures on this polygon, up to 3
-  COLOR bpo_colColor;                         // color of this polygon
-  ULONG bpo_ulFlags;                          // flags
+  static COLOR bpo_colColor;                  // for the editor only, so one is enough for all
   COLOR bpo_colShadow;                        // color of shadow on this polygon
+  ULONG bpo_ulFlags;                          // flags
   CBrushShadowMap bpo_smShadowMap;            // shadow map of this polygon
   CMappingDefinition bpo_mdShadow;            // mapping of shadow on polygon
   CBrushPolygonProperties bpo_bppProperties;  // additional properties
-  class CScreenPolygon *bpo_pspoScreenPolygon;  // used in rendering
+  static class CScreenPolygon *bpo_pspoScreenPolygon;  // never read
 
   FLOATaabbox3D bpo_boxBoundingBox;           // bounding box
   CBrushSector *bpo_pbscSector;               // sector of this polygon

@@ -234,7 +234,9 @@ void CLayerMixer::FindLayerMipmap( CBrushShadowLayer *pbsl, UBYTE *&pub, UBYTE &
   // find mip-mapping information for the layer
   MakeMipmapTable(pbsl->bsl_pixSizeU, pbsl->bsl_pixSizeV, mmtLayer);
   // get pixel offset of the mipmap
-  SLONG slPixOffset = mmtLayer.mmt_aslOffsets[lm_iMipLevel-lm_iFirstLevel];
+  // (a level smaller than one pixel has none, and then nothing is drawn)
+  const INDEX iLevel = lm_iMipLevel-lm_iFirstLevel;
+  SLONG slPixOffset = iLevel<mmtLayer.mmt_ctMipmaps ? mmtLayer.mmt_aslOffsets[iLevel] : 0;
   // convert offset to bits
   pub = pbsl->bsl_pubLayer + (slPixOffset>>3);
   ubMask = 1<<(slPixOffset&7);
@@ -1131,7 +1133,7 @@ BOOL CLayerMixer::PrepareOneLayerPoint( CBrushShadowLayer *pbsl, BOOL bNoMask)
   _ulLightFlags = lm_plsLight->ls_ulFlags;
   _ulPolyFlags  = lm_pbpoPolygon->bpo_ulFlags;
   lm_colLight   = lm_plsLight->GetLightColor();
-  pbsl->bsl_colLastAnim = lm_colLight;
+  pbsl->SetLastAnim( lm_colLight);
 
   // if there is no influence, do nothing
   if( (pbsl->bsl_pixSizeU>>lm_iMipShift)==0 || (pbsl->bsl_pixSizeV>>lm_iMipShift)==0
@@ -1722,7 +1724,7 @@ void CLayerMixer::AddOneLayerDirectional( CBrushShadowLayer *pbsl, UBYTE *pubMas
   }
   // calculate light color and ambient
   lm_colLight = lm_plsLight->GetLightColor();
-  pbsl->bsl_colLastAnim = lm_colLight;
+  pbsl->SetLastAnim( lm_colLight);
   ULONG ulIntensity = NormFloatToByte(fIntensity);
   ulIntensity = (ulIntensity<<CT_RSHIFT)|(ulIntensity<<CT_GSHIFT)|(ulIntensity<<CT_BSHIFT);
   lm_colLight = MulColors(   lm_colLight, ulIntensity);
@@ -2013,7 +2015,7 @@ CLayerMixer::CLayerMixer( CBrushShadowMap *pbsm, INDEX iFirstMip, INDEX iLastMip
       ASSERT( &ls!=NULL);
       if( !(ls.ls_ulFlags&LSF_DYNAMIC)) continue;
       COLOR colLight = ls.GetLightColor() & ~CT_AMASK;
-      itbsl->bsl_colLastAnim = colLight;
+      itbsl->SetLastAnim( colLight);
       if( !IsBlack(colLight)) bAllBlack = FALSE; // must continue because of layer info update (light anim and such stuff)
     }}
     // skip mixing if dynamic layers were all black

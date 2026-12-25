@@ -3447,6 +3447,10 @@ void CTextureEffectGlobal::Render( INDEX iWantedMipLevel, PIX pixTexWidth, PIX p
   _pixBufferWidth  = _ptdEffect->td_pixBufferWidth;
   _pixBufferHeight = _ptdEffect->td_pixBufferHeight;
 
+#ifdef SAM_PORT
+  // the pixels of the base are needed as they are, see tools/sedc
+  if( _ptdBase->td_bPacked || _ptdBase->td_pulFrames==NULL) return;
+#endif
   if( IsWater()) {
     // use water rendering routine
     _pixTexWidth  = pixTexWidth;

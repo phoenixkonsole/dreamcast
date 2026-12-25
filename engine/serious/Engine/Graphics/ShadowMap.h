@@ -52,10 +52,8 @@ public:
   SWORD sm_pixPolygonSizeU, sm_pixPolygonSizeV;  // dimensions of used part of shadowmap
   SWORD sm_pixUploadWidth,  sm_pixUploadHeight;  // dimensions of last upload size
   UWORD sm_ulInternalFormat;    // last format in which shadowmap was uploaded
-  ULONG sm_ulObject;            // for API
   UBYTE sm_bSingleMipmap;       // from the texture parameters, the rest is as usual
-
-  INDEX sm_iRenderFrame; // frame number currently rendering (for profiling)
+  ULONG sm_ulObject;            // for API
 
   // skip old shadows saved in stream
   void Read_old_t(CTStream *inFile); // throw char *
