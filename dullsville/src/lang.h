@@ -65,6 +65,19 @@ enum { EN, DE, FR, NLANG };
     X(PEDSUB, "Two stars, effective immediately", "Zwei Sterne, sofort vollstreckbar", "Deux étoiles, effet immédiat") \
     X(GRANNY, "GRANNY AIRLINES", "OMA AIRLINES", "MAMIE AIRLINES") X(GRANNYSUB, "Departure without delay", "Abflug ohne Verspätung", "Départ sans retard") \
     X(TOASTY, "TOASTY!", "TOASTY!", "TOASTY!") \
+    X(INTRO, "Intro", "Vorspann", "Intro") X(SKIP, "Start: Skip", "Start: Überspringen", "Start : Passer") \
+    X(IN0, "Nine to five. Day 4,015.", "Neun bis fünf. Tag 4.015.", "De neuf à cinq. Jour 4 015.") \
+    X(IN1, "Still nine to five.", "Immer noch neun bis fünf.", "Toujours de neuf à cinq.") \
+    X(IN2, "That is quite enough.", "Jetzt reicht es.", "Ça suffit.") \
+    X(IN3, "His colleagues noticed on Thursday.", "Den Kollegen fiel es am Donnerstag auf.", "Ses collègues l'ont remarqué jeudi.") \
+    X(IN4, "Please enjoy the music.", "Bitte genießen Sie die Musik.", "Veuillez apprécier la musique.") \
+    X(IN5, "His car. Technically.", "Sein Auto. Gewissermaßen.", "Sa voiture. En théorie.") \
+    X(IN6, "The board's cars. That was his bonus.", "Die Autos vom Vorstand. Das war sein Bonus.", "Les voitures de la direction. Sa prime.") \
+    X(IN7, "Which one is not yours?", "Welches gehört dir nicht?", "Laquelle n'est pas à vous ?") \
+    X(IN8, "Borrowed. Indefinitely.", "Geliehen. Auf unbestimmte Zeit.", "Empruntée. Pour toujours.") \
+    X(BORROW, "A: Borrow", "A: Ausleihen", "A : Emprunter") \
+    X(MAIL, "NEW MESSAGE (412)", "NEUE NACHRICHT (412)", "NOUVEAU MESSAGE (412)") X(MAILSUB, "Meeting about the meetings", "Meeting über die Meetings", "Réunion sur les réunions") \
+    X(AUTODJ, "AUTO DJ", "AUTO-DJ", "DJ AUTO") X(RADIOOFF, "RADIO OFF", "RADIO AUS", "RADIO ÉTEINTE") \
     X(WET, "SPLASH", "PLATSCH", "PLOUF") X(WETSUB, "No swimming on weekdays", "Baden werktags verboten", "Baignade interdite en semaine") \
     X(PLANE, "BOARDING FAILED", "BOARDING MISSLUNGEN", "EMBARQUEMENT RATÉ") X(PLANESUB, "Hand luggage only", "Nur Handgepäck erlaubt", "Bagage à main uniquement") \
     X(AREA1, "BEIGE BEACH", "BEIGER STRAND", "PLAGE BEIGE") X(AREA1S, "Sandcastles need a permit", "Sandburgen nur mit Genehmigung", "Châteaux de sable sur autorisation") \

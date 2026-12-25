@@ -18,7 +18,8 @@ die MIL-CDs starten) und `gdi/disc.gdi` für Emulatoren und Laufwerksersatz.
 
 | Taste | Funktion |
 |---|---|
-| Stick / Steuerkreuz | Lenken |
+| Stick / Steuerkreuz links, rechts | Lenken |
+| Steuerkreuz hoch, runter | Radio: Sender wechseln |
 | R / L | Gas / Bremse, rückwärts |
 | A | Boost, sobald die Leiste voll ist |
 | B | Handbremse: driften |
@@ -30,6 +31,22 @@ Die Leiste füllen: Gegenverkehr, knappes Überholen, Driften, Sprünge, Rammen,
 
 Sprachen: Englisch (Standard), Deutsch, Französisch, umschaltbar im Titelmenü.
 Texte: `src/lang.h`.
+
+## Vorspann
+
+Neun bis fünf, Tag 4.015: Ein Angestellter hat genug, verlässt seine Kabine im Großraumbüro, fährt mit dem
+Aufzug hinunter und „leiht“ sich statt seines Schrottautos einen der vier Sportwagen vom Vorstand. Welchen,
+entscheidet der Spieler. Der Vorspann läuft beim ersten Start von selbst, danach über „Vorspann“ im Titelmenü.
+A springt zur nächsten Szene, Start direkt zur Auswahl. Der Menüpunkt „Wagen“ führt ebenfalls auf den Parkplatz.
+
+## Musik und Radio
+
+Ohne Zutun (AUTO-DJ) passt die Musik zum Geschehen: je ein Titel für Titelbild, freie Fahrt, jede Rennart,
+Verfolgung durch das Ordnungsamt, Strand und Flughafen, Werkstatt und Ergebnis. Während der Fahrt schalten
+Steuerkreuz hoch und runter durch zehn Sender, danach kommt „Radio aus“. Ein Sender bleibt, bis man ihn
+wechselt, und jeder Titel läuft dort weiter, wo er aufgehört hat. Die Wahl wird gespeichert.
+
+Eigene Aufnahmen gehören in den Ordner [`music`](music/README.md); für fehlende spielt ein erzeugtes Stück.
 
 ## Modi
 
@@ -63,7 +80,7 @@ erscheint eine Scheibe Toast.
 **Ordnungsamt:** Rammen und Sachschaden bringen in der freien Fahrt bis zu fünf Sterne. Außer
 Sichtweite verfallen sie, in der Werkstatt sofort. Wer neben einem Dienstwagen steht, zahlt.
 
-Gespeichert wird automatisch auf der VMU in Port A (Sprache, Wagen, Lack, Punkte, Kaffee, Bestzeiten).
+Gespeichert wird automatisch auf der VMU in Port A (Sprache, Wagen, Lack, Radio, Punkte, Kaffee, Bestzeiten).
 
 Rennen und Verkehr nutzen die Straßen samt Tunnel und Brücken, das Bergrennen die Serpentinen; Parkhäuser,
 Strand, Waldpisten und Landebahn gehören zur freien Fahrt.
@@ -75,8 +92,10 @@ Strand, Waldpisten und Landebahn gehören zur freien Fahrt.
 | `src/city.c` | Stadtgenerator, Gelände und Bodenhöhe auf mehreren Ebenen |
 | `src/game.c` | Fahren, Verkehr, Rivalen, Crashes, Regeln, Kamera |
 | `src/render.c` | PowerVR2: Lichtrampe in drei Stufen, Konturen als umgestülpte Hüllen, Anzeigen |
-| `src/main.c` | Start, Controller, Ton |
-| `tools/make_assets.py` | Texturen, Geräusche, Musik |
+| `src/intro.c`, `src/intro_draw.h` | Vorspann und Wagenauswahl: Ablauf, Kulissen und Figur |
+| `src/main.c` | Start, Controller, Ton, Musik von der CD |
+| `tools/make_assets.py` | Texturen, Geräusche |
+| `tools/make_music.py` | Musik: Aufnahmen umwandeln, fehlende Stücke erzeugen |
 | `tools/make_disc.py` | CDI und GDI |
 
 `make TOUR=1` baut eine Fassung, die alle Orte der Reihe nach zeigt (für Bilder).

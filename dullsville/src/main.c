@@ -1,5 +1,4 @@
-/* Start, controller, sound and the main loop. Everything is loaded from the CD at the start,
-   afterwards the drive stays quiet. */
+/* Start, controller, sound and the main loop. Everything but the music is loaded from the CD at the start. */
 #include <kos.h>
 #include <dc/sound/sound.h>
 #include <dc/sound/sfxmgr.h>
@@ -39,15 +38,74 @@ static void fail(const char *why) {
 static sfxhnd_t snd[NSND];
 static int ch_engine = -1, ch_skid = -1, ch_boost = -1, ch_siren = -1;
 static snd_stream_hnd_t stream = SND_STREAM_INVALID;
-static char *music; static size_t musicsize, musicpos;
 
+/* The songs come from the CD while the game runs: a thread keeps a ring full, the sound driver empties it.
+   The files are described in tools/make_music.py. A song goes on where it was left. */
+#define RING 131072
+#define HEAD 32768
+#define CHUNK 32768
+static uint8_t ring[RING] __attribute__((aligned(32)));
+static volatile uint32_t rin, rout;             /* bytes ever written and read */
+static volatile int dj_want = -1, dj_have = -1; static volatile uint32_t dj_rate, dj_first;      /* first: position of rout = 0 */
+static uint32_t left_at[NSONG];                 /* where to go on */
+static void ring_put(const uint8_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) ring[(rin + i) % RING] = b[i]; rin += n; }
+static void *disc_jockey(void *arg) {
+    static uint8_t top[HEAD] __attribute__((aligned(32))); file_t f = -1; uint32_t pos = 0, size = 0; int cur = -1;
+    for (;;) {
+        if (dj_want != cur) {                   /* the stream stands still now */
+            char name[24]; cur = dj_want; rin = rout = 0; size = 0;
+            if (f >= 0) { fs_close(f); f = -1; }
+            if (cur < 0) { dj_have = cur; continue; }
+            sprintf(name, "/cd/MUS%02d.BIN", cur); f = fs_open(name, O_RDONLY);
+            if (f >= 0 && fs_read(f, top, HEAD) == HEAD && !memcmp(top, "DDM1", 4)) {
+                memcpy((void *)&dj_rate, top + 4, 4); memcpy(&size, top + 8, 4);
+                uint32_t k = size ? left_at[cur] % (size + 32) / CHUNK : 0; if (k * CHUNK >= size) k = 0;
+                pos = k * CHUNK; dj_first = pos; fs_seek(f, HEAD + pos, SEEK_SET); ring_put(top + 64 + 32 * k, 32);
+            } else printf("DD no song %s\n", name);
+        }
+        if (!size) { dj_have = cur; thd_sleep(30); continue; }
+        uint32_t n = size - pos, w = rin % RING;
+        if (n > 16384) n = 16384;
+        if (n > RING - w) n = RING - w;
+        if (rin - rout + n > RING) { dj_have = cur; thd_sleep(20); continue; }
+        ssize_t r = fs_read(f, ring + w, n);
+        if (r <= 0) { printf("DD cannot read song %d at %d\n", cur, (int)pos); thd_sleep(300); fs_seek(f, HEAD + pos, SEEK_SET); continue; }
+        rin += r; pos += r;
+        if (pos >= size) { pos = 0; fs_seek(f, HEAD, SEEK_SET); while (rin - rout + 32 > RING && dj_want == cur) thd_sleep(10); if (dj_want == cur) ring_put(top + 32, 32); }
+        if (rin - rout > 40000) dj_have = cur;
+    }
+    return arg;
+}
+static int starved;
 static void *music_cb(snd_stream_hnd_t h, int want, int *got) {
-    (void)h;
-    if (musicpos >= musicsize) musicpos = 0;
-    size_t n = musicsize - musicpos;
-    if (n > (size_t)want) n = want;
-    void *p = music + musicpos; musicpos += n; *got = n;
-    return p;
+    static uint8_t b[32768] __attribute__((aligned(32))); (void)h;
+    int n = want < (int)sizeof b ? want : (int)sizeof b, have = rin - rout, m = have < n ? have : n, w = rout % RING, a = RING - w < m ? RING - w : m;
+    memcpy(b, ring + w, a); memcpy(b + a, ring, m - a); rout += m;
+    if (m < n) { memset(b + m, 0x80, n - m); starved++; }      /* the CD is late: silence */
+    *got = n;
+    return b;
+}
+static void music_frame(float dt) {
+    static enum { QUIET, FADE, LOAD, PLAY } st; static int now = -1; static float vol, late; static int sent = -1;
+    if (stream == SND_STREAM_INVALID) return;
+    int want = song_wanted(); float full = g.state == S_PAUSE ? 70 : g.state == S_INTRO ? 120 : 150;
+    late = want != now ? late + dt : 0;
+    switch (st) {
+    case QUIET: if (want != now) { now = want; if (now >= 0) { dj_want = now; st = LOAD; } } break;
+    case PLAY:  vol = fminf(full, vol + 500 * dt); if (vol > full) vol = full; if (late > 0.15f) st = FADE; break;
+    case FADE:
+        if ((vol -= 600 * dt) > 0) break;
+        vol = 0; snd_stream_stop(stream); left_at[now] = dj_first + rout; now = want; dj_want = now; st = now < 0 ? QUIET : LOAD;
+        break;
+    case LOAD:
+        if (dj_have != now) break;
+        if (want != now) { now = want; dj_want = now; if (now < 0) st = QUIET; break; }
+        if (rin == rout) { st = QUIET; break; }                 /* there is no such song */
+        printf("DD song %d from %d s at %d Hz\n", now, (int)(dj_first * 2 / dj_rate), (int)dj_rate);
+        snd_stream_start_adpcm(stream, dj_rate, 0); snd_stream_volume(stream, 0); sent = 0; vol = 0; st = PLAY;
+        break;
+    }
+    if (st == PLAY || st == FADE) { if ((int)vol != sent) snd_stream_volume(stream, sent = (int)vol); snd_stream_poll(stream); }
 }
 static void channel(int ch, int rate, int vol) {
     if (ch < 0) return;
@@ -70,17 +128,16 @@ static void sound_init(void) {
     for (int i = 0; i < NSND; i++) if ((snd[i] = snd_sfx_load_raw_buf(b + sndinfo[i].off, sndinfo[i].size, SND_RATE, 16, 1)) == SFXHND_INVALID) printf("DD sound %d failed\n", i);
     free(b);
     ch_engine = looped(SND_ENGINE); ch_skid = looped(SND_SKID); ch_boost = looped(SND_BOOST); ch_siren = looped(SND_SIREN);
-    if (!(music = load("MUSIC.BIN", &musicsize))) return;
     stream = snd_stream_alloc(music_cb, 16384);
-    if (stream != SND_STREAM_INVALID) { snd_stream_start_adpcm(stream, SND_RATE, 0); snd_stream_volume(stream, 150); }
-    else printf("DD no stream\n");
+    if (stream == SND_STREAM_INVALID || !thd_create(1, disc_jockey, NULL)) { printf("DD no stream\n"); stream = SND_STREAM_INVALID; }
 }
-static void sound_frame(void) {
+static void sound_frame(float dt) {
     const Car *p = &cars[0];
     static float rev;
     static const struct { uint32_t e; uint8_t s, vol; } map[] = {
         { E_CRASH, SND_CRASH, 255 }, { E_WRECK, SND_CRASH, 170 }, { E_HIT, SND_HIT, 190 }, { E_PICK, SND_PICK, 200 }, { E_BEEP, SND_BEEP, 210 },
-        { E_GO, SND_GO, 210 }, { E_CHECK, SND_CHECK, 200 }, { E_WHOOSH, SND_WHOOSH, 230 }, { E_WIN, SND_WIN, 230 }, { E_LOSE, SND_LOSE, 230 }, { E_MENU, SND_MENU, 180 }, { E_LAND, SND_HIT, 150 }, { E_SPLASH, SND_SPLASH, 240 }, { E_BOOST, SND_IGNITE, 255 }, { E_PED, SND_BOING, 230 }, { E_TOASTY, SND_TOASTY, 240 }, { E_POP, SND_POP, 230 } };
+        { E_GO, SND_GO, 210 }, { E_CHECK, SND_CHECK, 200 }, { E_WHOOSH, SND_WHOOSH, 230 }, { E_WIN, SND_WIN, 230 }, { E_LOSE, SND_LOSE, 230 }, { E_MENU, SND_MENU, 180 }, { E_LAND, SND_HIT, 150 }, { E_SPLASH, SND_SPLASH, 240 }, { E_BOOST, SND_IGNITE, 255 }, { E_PED, SND_BOING, 230 }, { E_TOASTY, SND_TOASTY, 240 }, { E_POP, SND_POP, 230 },
+        { E_GLASS, SND_GLASS, 255 }, { E_HORN, SND_HORN, 200 }, { E_DING, SND_DING, 220 }, { E_TUNE, SND_TUNE, 170 } };
     for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++) if (g.events & map[i].e) snd_sfx_play(snd[map[i].s], map[i].vol, 128);
     /* five gears: the pitch falls back with every one */
     static const float top[6] = { 0, 16, 30, 46, 64, 96 };
@@ -89,16 +146,18 @@ static void sound_frame(void) {
     float want = 0.55f + 0.95f * (v - top[gear - 1] * 0.55f) / (top[gear] - top[gear - 1] * 0.55f) + (p->ground ? 0 : 0.25f);
     if (v < 2) want = 0.4f + p->gas * 0.7f;
     rev += (want - rev) * 0.2f;
-    int quiet = g.state == S_PAUSE || p->wreck > 0;
+    int quiet = g.state == S_PAUSE || g.state == S_INTRO || p->wreck > 0;
     float slow = 0.6f + 0.4f * g.slow;
-    channel(ch_engine, (int)(SND_RATE * rev * slow), quiet ? 0 : g.state == S_TITLE ? 40 : 75 + (int)(p->gas * 55));
+    int away = g.state == S_INTRO && intro.scene == IN_DRIVE;                       /* only the stolen one is heard */
+    if (away) rev = 0.6f + fminf(intro.carv, 30) * 0.035f;
+    channel(ch_engine, (int)(SND_RATE * rev * slow), away ? 130 : quiet ? 0 : g.state == S_TITLE ? 40 : 75 + (int)(p->gas * 55));
     float skid = p->ground && !quiet ? clampf((fabsf(p->vl) - 3) * 0.12f, 0, 1) : 0;
-    channel(ch_skid, (int)(SND_RATE * slow), (int)(skid * 110));
+    channel(ch_skid, (int)(SND_RATE * slow), away && intro.t > 0.5f && intro.t < 1.5f ? 120 : (int)(skid * 110));
     channel(ch_boost, (int)(SND_RATE * (p->boosting ? 1.25f : 0.7f) * slow), quiet ? 0 : p->boosting ? 200 : (int)clampf(v * 0.8f, 0, 70));
     float near = 1e9f;
     if (g.state == S_PLAY && g.heat >= 1) for (int i = FIRSTP; i < FIRSTT; i++) if (cars[i].kind && cars[i].wreck <= 0) near = fminf(near, hypotf(cars[i].x - p->x, cars[i].z - p->z));
     channel(ch_siren, (int)(SND_RATE * slow), near < 200 ? (int)(150 - near * 0.75f) : 0);
-    if (stream != SND_STREAM_INVALID) snd_stream_poll(stream);
+    music_frame(dt);
 }
 
 /* ---------------------------------------------------------- controller */
@@ -120,6 +179,7 @@ static void read_input(Input *in) {
     in->start = !!(p & CONT_START); in->a = !!(p & CONT_A); in->b = !!(p & CONT_B); in->y = !!(p & CONT_Y);
     static int stick;
     int sy = s->joyy < -60 ? -1 : s->joyy > 60 ? 1 : 0;
+    in->radio = !!(p & CONT_DPAD_UP) - !!(p & CONT_DPAD_DOWN);
     in->up = (p & CONT_DPAD_UP) || (sy < 0 && stick >= 0); in->down = (p & CONT_DPAD_DOWN) || (sy > 0 && stick <= 0);
     stick = sy;
     static int side;
@@ -178,6 +238,9 @@ int main(void) {
     free(tex);
     sound_init();
     vmu_load();
+#ifndef DD_TOUR
+    if (!g.seen) intro_start(IN_HALL, 0);
+#endif
     printf("DD ready\n");
     malloc_stats();
     uint64_t last = timer_us_gettime64(), mark = last, busy = 0, worst = 0; int frames = 0, maxq = 0, state = -1;
@@ -206,7 +269,7 @@ int main(void) {
         }
 #endif
         game_frame(&in, dt);
-        sound_frame();
+        sound_frame(dt);
         autosave(dt);
         uint64_t a = timer_us_gettime64();
         pvr_wait_ready();
@@ -217,8 +280,8 @@ int main(void) {
         if (stat_quads > maxq) maxq = stat_quads;
         if (g.state != state) { state = g.state; printf("DD state %d mode %d\n", g.state, g.mode); }
         if (++frames == 300) {
-            printf("DD fps %.1f cpu %.1f ms worst %.1f quads %d at %.0f %.0f v %.0f\n", 300e6 / (double)(now - mark), (double)busy / 300e3, (double)worst / 1e3, maxq,
-                   (double)cars[0].x, (double)cars[0].z, (double)cars[0].vf);
+            printf("DD fps %.1f cpu %.1f ms worst %.1f quads %d at %.0f %.0f v %.0f gaps %d\n", 300e6 / (double)(now - mark), (double)busy / 300e3, (double)worst / 1e3, maxq,
+                   (double)cars[0].x, (double)cars[0].z, (double)cars[0].vf, starved);
             mark = now; busy = worst = 0; frames = maxq = 0;
         }
     }

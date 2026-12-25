@@ -36,7 +36,7 @@ static Prop propsave[NPROP];
 static short moving[NPROP]; static int nmoving;
 
 /* ------------------------------------------------------------- effects */
-static void part(int kind, float x, float y, float z, float vx, float vy, float vz, float life, float size, uint32_t col) {
+void part(int kind, float x, float y, float z, float vx, float vy, float vz, float life, float size, uint32_t col) {
     static int next;
     parts[next] = (Part){ x, y, z, vx, vy, vz, life, life, size, col, (uint8_t)kind };
     next = (next + 1) % NPART;
@@ -1016,7 +1016,25 @@ static void camera(float dt) {
 }
 
 /* ---------------------------------------------------------- the frame */
-static void title(void) {
+const char *const songs[NSONG] = { "Dullsville Drift", "Forty Cups of Coffee", "Beige Alert", "Lunch Break Extended", "Overtime", "Uphill Paperwork", "Ordnungsamt", "Mamie Airlines", "Grey Paint Dries", "Back by Monday" };
+const char *const stations[NSONG] = { "DULL FM 88.1", "RADIO DECAF 90.4", "BEIGE ONE 92.2", "CANTEEN FM 94.7", "9 TO 5 FM 95.9", "MILD MOUNTAIN 97.3", "RADIO AMT 99.9", "GRANNY GOLD 101.4", "LIFT FM 104.0", "WEEKEND 107.7" };
+int song_wanted(void) {
+    static const uint8_t fits[NMODE] = { MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL };
+    static int coast; const Car *p = &cars[0];
+    if (g.state == S_INTRO) return intro.scene < IN_WRECK ? MU_SHOP : MU_TITLE;
+    if (g.state == S_TITLE) return MU_TITLE;
+    if (g.radio) return g.radio > NSONG ? -1 : g.radio - 1;
+    if (g.state == S_RESULT) return MU_RESULT;
+    if (g.state == S_PAINT) return MU_SHOP;
+    if (g.mode != G_FREE) return fits[g.mode];
+    if (STARS) return MU_CHASE;
+    /* the beach and the airport; a little further out before it changes back */
+    float m = coast ? 40 : 0;
+    coast = (p->z < -HROAD + m && p->x < BEACHX) || (p->x > 7 * CELL - m && p->z > 8 * CELL + HROAD - m);
+    return coast ? MU_COAST : MU_FREE;
+}
+
+void game_title(void) {
     Car *p = &cars[0];
     g.state = S_TITLE; g.mode = G_FREE; g.menu = 0; g.autopilot = 1; g.count = 0; g.slow = 1; g.nroute = g.ncp = 0;
     for (int i = 1; i <= NRIVAL; i++) cars[i].kind = K_NONE;
@@ -1033,7 +1051,7 @@ void game_init(void) {
     p->kind = K_PLAYER; p->model = M_COUPE; p->color = paints[0]; p->boost = 40;
     p->x = 5 * CELL + 5; p->z = 3 * CELL + 40;
     g.fov = 1.1f;
-    title();
+    game_title();
     g.camyaw = p->yaw;
     for (int i = FIRSTT; i < NCAR; i++) spawn_traffic(&cars[i], 40, 400);
     for (int i = 0; i < NPED; i++) ped_spawn(&peds[i], 25);
@@ -1048,15 +1066,16 @@ static uint32_t checksum(const Save *s) {
 }
 void game_save(Save *s) {
     memset(s, 0, sizeof *s);
-    s->magic = MAGIC; s->lang = g.lang; s->model = cars[0].model; s->paint = g.paint; s->stripe = g.stripe; s->score = g.score;
+    s->magic = MAGIC; s->lang = g.lang | g.radio << 8 | (g.seen != 0) << 16; s->model = cars[0].model; s->paint = g.paint; s->stripe = g.stripe; s->score = g.score;
     memcpy(s->best, g.best, sizeof s->best);
     for (int i = 0; i < NCRATE; i++) s->crate[i] = crates[i].taken;
     s->sum = checksum(s);
 }
 int game_load(const Save *s) {
     if (s->magic != MAGIC || s->sum != checksum(s)) return 0;
-    if (s->lang < 0 || s->lang >= NLANG || s->model < 0 || s->model > 3 || s->paint < 0 || s->paint >= NPAINT || s->stripe < 0 || s->stripe >= NSTRIPE) return 0;
-    g.lang = s->lang; g.paint = s->paint; g.stripe = s->stripe; g.score = s->score; memcpy(g.best, s->best, sizeof g.best);
+    int lang = s->lang & 255, radio = s->lang >> 8 & 255;       /* games saved before the radio have zeros there */
+    if (s->lang < 0 || lang >= NLANG || radio > NSONG + 1 || s->model < 0 || s->model > 3 || s->paint < 0 || s->paint >= NPAINT || s->stripe < 0 || s->stripe >= NSTRIPE) return 0;
+    g.lang = lang; g.radio = radio; g.seen = s->lang >> 16 & 1; g.paint = s->paint; g.stripe = s->stripe; g.score = s->score; memcpy(g.best, s->best, sizeof g.best);
     cars[0].model = s->model; cars[0].color = paints[g.paint]; cars[0].stripe = stripes[g.stripe];
     for (int i = g.ncrate = 0; i < NCRATE; i++) g.ncrate += crates[i].taken = s->crate[i] != 0;
     g.dirty = 0;
@@ -1070,12 +1089,19 @@ void game_frame(const Input *in, float dt) {
     g.t += 0;
     if (g.msgt > 0) g.msgt -= dt;
     if (g.subt > 0) g.subt -= dt;
+    if (g.radiot > 0) g.radiot -= dt;
+    if (g.state == S_INTRO) { intro_frame(in, dt); return; }
+    if (in->radio && g.state == S_PLAY) { g.radio = (g.radio + in->radio + NSONG + 2) % (NSONG + 2); g.radiot = 3; g.events |= E_TUNE; g.dirty = 1; }
+    static int heard = -2; int song = song_wanted();
+    if (song != heard) { heard = song; if (g.state == S_PLAY) g.radiot = 3; }
     switch (g.state) {
     case S_TITLE:
-        if (in->up || in->down) { g.menu = (g.menu + (in->up ? NMODE + 1 : 1)) % (NMODE + 2); g.events |= E_MENU; }
+        if (in->up || in->down) { g.menu = (g.menu + (in->up ? NMODE + 2 : 1)) % (NMODE + 3); g.events |= E_MENU; }
         if (g.menu == NMODE && (in->a || in->start)) {  /* another car */
-            cars[0].model = (cars[0].model + 1) % 4; g.events |= E_MENU; g.dirty = 1;
+            g.events |= E_MENU; intro_start(IN_PICK, 1); return;
         } else if (g.menu == NMODE + 1 && (in->a || in->start)) {
+            g.events |= E_MENU; intro_start(IN_HALL, 0); return;
+        } else if (g.menu == NMODE + 2 && (in->a || in->start)) {
             g.lang = (g.lang + 1) % NLANG; g.events |= E_MENU; g.dirty = 1;
         } else if (in->a || in->start) {
             g.autopilot = 0; g.events |= E_GO;
@@ -1090,7 +1116,7 @@ void game_frame(const Input *in, float dt) {
     case S_PAUSE:
         if (in->up || in->down) { g.menu ^= 1; g.events |= E_MENU; }
         if (in->start || in->b) g.state = S_PLAY;
-        else if (in->a) { if (g.menu) title(); else g.state = S_PLAY; }
+        else if (in->a) { if (g.menu) game_title(); else g.state = S_PLAY; }
         if (g.state == S_PAUSE) return;
         break;
     case S_PAINT: {

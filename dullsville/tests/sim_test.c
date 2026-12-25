@@ -123,6 +123,41 @@ int main(int argc, char **argv) {
             CHECK(cars[0].cp == g.ncp && fin > g.ncp * 3); w += g.won;
         }
     }
+    if (PART(1)) { /* the beginning, the car park and the radio */
+        Input no; memset(&no, 0, sizeof no); in = no; int f, seen = 0, ev = 0; float t0 = g.t;
+        intro_start(IN_HALL, 0);
+        for (f = 0; f < 60 * 60 && intro.scene != IN_PICK; f++) { seen |= 1 << intro.scene; game_frame(&in, DT); ev |= g.events; check(); CHECK(g.state == S_INTRO && intro.pose >= 0 && intro.pose < NMP); }
+        printf("intro: at the cars after %.1f s\n", f / 60.0); CHECK(seen == (1 << IN_PICK) - 1 && f < 60 * 45 && (ev & E_DING) && g.t == t0);
+        for (f = 0; f < 600; f++) game_frame(&in, DT);
+        CHECK(intro.scene == IN_PICK);                              /* waits for the choice */
+        for (int want = 0; want < 4; want++) for (int menu = 0; menu < 2; menu++) {
+            intro_start(IN_PICK, menu); in.right = 1; while (intro.pick != want) game_frame(&in, DT);
+            in = no; in.a = 1; game_frame(&in, DT); in = no; CHECK(intro.scene == IN_STEAL && cars[0].model == want && g.seen);
+            for (f = 0, ev = 0; f < 600 && g.state == S_INTRO; f++) { game_frame(&in, DT); ev |= g.events; }
+            CHECK((ev & E_GLASS) && (ev & E_HORN) && f < 480 && g.state == (menu ? S_TITLE : S_PLAY) && cars[0].model == want && (menu || g.mode == G_FREE));
+        }
+        int model = cars[0].model; uint32_t color = cars[0].color;
+        intro_start(IN_PICK, 1); in.left = 1; game_frame(&in, DT); in = no; in.b = 1; game_frame(&in, DT); in = no; CHECK(g.state == S_TITLE && cars[0].model == model && cars[0].color == color);
+        intro_start(IN_HALL, 0); in.start = 1; game_frame(&in, DT); CHECK(intro.scene == IN_PICK); in = no;
+        intro_start(IN_HALL, 0); in.a = 1; for (f = 0; f < IN_PICK; f++) game_frame(&in, DT);
+        CHECK(intro.scene == IN_PICK); in = no; game_title();
+        for (int e = NMODE; e <= NMODE + 1; e++) {                  /* both lines of the menu */
+            game_title(); in.down = 1; for (f = 0; f < 20 && g.menu != e; f++) game_frame(&in, DT);
+            in = no; in.a = 1; game_frame(&in, DT); in = no; CHECK(g.state == S_INTRO && intro.scene == (e == NMODE ? IN_PICK : IN_HALL));
+        }
+        static const int fits[NMODE] = { MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL };
+        g.radio = 0; g.heat = 0; game_title(); CHECK(song_wanted() == MU_TITLE);
+        for (int m = 0; m < NMODE; m++) { game_start(m); g.heat = 0; CHECK(song_wanted() == fits[m]); }
+        game_start(G_FREE); g.heat = 1; CHECK(song_wanted() == MU_CHASE); g.heat = 0; CHECK(song_wanted() == MU_FREE);
+        float x = cars[0].x, z = cars[0].z; cars[0].x = 400; cars[0].z = -60; CHECK(song_wanted() == MU_COAST); cars[0].x = x; cars[0].z = z; CHECK(song_wanted() == MU_FREE);
+        g.state = S_RESULT; CHECK(song_wanted() == MU_RESULT); g.state = S_PAINT; CHECK(song_wanted() == MU_SHOP); g.state = S_PLAY;
+        for (int k = 1; k <= NSONG + 2; k++) { in.radio = 1; game_frame(&in, DT); in = no; CHECK(g.radio == k % (NSONG + 2) && g.radiot > 2 && song_wanted() == (k <= NSONG ? k - 1 : k == NSONG + 1 ? -1 : MU_FREE)); }
+        in.radio = -1; game_frame(&in, DT); in = no; CHECK(g.radio == NSONG + 1);
+        Save s; g.seen = 1; g.radio = 7; game_save(&s); g.radio = 0; g.seen = 0; CHECK(game_load(&s) && g.radio == 7 && g.seen == 1);
+        g.radio = 0; g.seen = 0; g.lang = FR; game_save(&s); CHECK(s.lang == FR && game_load(&s) && g.lang == FR && !g.radio && !g.seen);      /* as before the radio */
+        g.radio = 99; game_save(&s); g.radio = 0; CHECK(!game_load(&s) && !g.radio);
+        g.lang = EN; game_init();
+    }
     if (PART(3)) { /* people: all can be knocked over, two stars at once; no granny is ever touched */
         int hits = 0, flown = 0, bumps = 0; float low = 99; static Prop keep[NPROP]; memcpy(keep, props, sizeof keep); memset(&in, 0, sizeof in);
         for (int r = 0; r < 300; r++) {
@@ -182,7 +217,7 @@ int main(int argc, char **argv) {
     g.autopilot = 0; srand(1);
     for (int f = 0; f < (PART(3) ? 60 * 900 : 0); f++) {
         if (f % 20 == 0) { in.steer = (rand() % 201 - 100) / 100.f; in.gas = rand() % 4 ? 1 : 0; in.brake = rand() % 6 ? 0 : 1; in.boost = rand() % 2; in.hand = rand() % 5 == 0; }
-        in.start = rand() % 900 == 0; in.a = rand() % 40 == 0; in.y = rand() % 60 == 0; in.up = rand() % 100 == 0;
+        in.start = rand() % 900 == 0; in.a = rand() % 40 == 0; in.y = rand() % 60 == 0; in.up = rand() % 100 == 0; in.radio = rand() % 200 ? 0 : rand() % 3 - 1; in.right = rand() % 150 == 0; in.b = rand() % 300 == 0;
         cars[0].boost = fmaxf(cars[0].boost, 20);
         game_frame(&in, (rand() % 5 + 1) * DT * 0.7f); check();
     }

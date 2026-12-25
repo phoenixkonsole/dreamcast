@@ -135,12 +135,16 @@ typedef struct { float x, y, z, vx, vy, vz, life, max, size; uint32_t color; uin
 #define NPART 220
 
 /* ---------------------------------------------------------------- game */
-enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT, S_PAINT };
+enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT, S_PAINT, S_INTRO };
 enum { G_FREE, G_SPRINT, G_HUNT, G_TIME, G_HILL, NMODE };
 enum { E_CRASH = 1, E_HIT = 2, E_BOOST = 4, E_PICK = 8, E_BEEP = 16, E_GO = 32, E_CHECK = 64, E_WHOOSH = 128,
-       E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096, E_SPLASH = 8192, E_PED = 16384, E_TOASTY = 32768, E_POP = 65536 };
+       E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096, E_SPLASH = 8192, E_PED = 16384, E_TOASTY = 32768, E_POP = 65536,
+       E_GLASS = 1 << 17, E_HORN = 1 << 18, E_DING = 1 << 19, E_TUNE = 1 << 20 };
+/* the songs, in the order of tools/make_music.py */
+enum { MU_TITLE, MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL, MU_CHASE, MU_COAST, MU_SHOP, MU_RESULT, NSONG };
+extern const char *const songs[NSONG], *const stations[NSONG];
 #define NROUTE 40
-typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, left, right, y; } Input;   /* start..y: pressed now */
+typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, left, right, y, radio; } Input;   /* start..radio: pressed now; radio -1, 0, 1 */
 typedef struct {
     int state, mode, menu, lang, area;
     float t, count, clock, limit;       /* count: countdown; clock: time in the event; limit: time left */
@@ -158,6 +162,8 @@ typedef struct {
     int paint, stripe, shop;            /* choice in the workshop; shop: has to leave first */
     float toast;                        /* seconds left of the picture in the corner */
     int nped;                           /* how many people were sent to the next life */
+    int radio; float radiot;            /* 0 the song that fits, 1..NSONG a station, NSONG + 1 off; seconds the name stays */
+    int seen;                           /* knows the beginning */
     int dirty;                          /* something to save */
     int near_event;                     /* event at this crossing, 0 = none */
     int oncoming;
@@ -186,11 +192,28 @@ typedef struct { uint32_t magic, sum; int32_t lang, model, paint, stripe, score;
 void game_save(Save *s);
 int game_load(const Save *s);
 void game_init(void);
+void game_title(void);
+int song_wanted(void);                  /* what should be heard now, -1: nothing */
+void part(int kind, float x, float y, float z, float vx, float vy, float vz, float life, float size, uint32_t color);
 void game_frame(const Input *in, float dt);     /* real time */
 void game_start(int mode);
 int green(int alongx);                  /* traffic light */
 uint32_t rnd(void);
 float frnd(void);
+
+/* -------------------------------------------------------------- intro.c */
+enum { IN_HALL, IN_DESK, IN_ENOUGH, IN_LEAVE, IN_LIFT, IN_WRECK, IN_CARS, IN_PICK, IN_STEAL, IN_DRIVE, NSCENE };
+enum { MP_STAND = 6, MP_BORED, MP_TYPE, MP_SIT, MP_RAGE, MP_SWING, MP_STRIKE, MP_ASLEEP, NMP };     /* 0..5: walking */
+typedef struct {
+    int scene, pick, menu, pose, hidden, alarm; /* menu: came from the title screen */
+    float clock, t, x, z, yaw, phase, door, camx, carz, carv;
+} Intro;
+extern Intro intro;
+#define LOTX 100.0f
+#define lotcar_x(k) (LOTX - 5.1f + 3.4f * (k))  /* the four cars; -2: his own */
+uint32_t lotcar_color(int k);
+void intro_start(int scene, int menu);
+void intro_frame(const Input *in, float dt);
 
 static inline float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 static inline float wrap(float a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }

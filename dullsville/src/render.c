@@ -347,7 +347,7 @@ static void bx(Mesh *m, float x0, float y0, float z0, float x1, float y1, float 
 static void tube(Mesh *m, const float (*ring)[2], const uint8_t *mat, int n, int alt) {              /* eight sides; height, radius; alt: every other side */
     int a = m->nv;
     for (int l = 0; l < n; l++) for (int k = 0; k < 8; k++) mv(m, ring[l][1] * cosf(k * PI / 4), ring[l][0], ring[l][1] * sinf(k * PI / 4));
-    for (int l = 0; l + 1 < n; l++) for (int k = 0; k < 8; k++) { int e = (k + 1) & 7; mq(m, a + l * 8 + e, a + l * 8 + 8 + e, a + l * 8 + 8 + k, a + l * 8 + k, alt >= 0 && (k & 1) ? alt : mat[l]); }
+    for (int l = 0; l + 1 < n; l++) for (int k = 0; k < 8; k++) { int e = (k + 1) & 7; mq(m, a + l * 8 + k, a + l * 8 + 8 + k, a + l * 8 + 8 + e, a + l * 8 + e, alt >= 0 && (k & 1) ? alt : mat[l]); }
     a += n * 8 - 8;
     for (int k = 0; k < 3; k++) mq(m, a, a + ((2 * k + 3) & 7), a + 2 * k + 2, a + 2 * k + 1, mat[n - 1]);
 }
@@ -620,7 +620,7 @@ static void make_models(void) {
     /* a paper cup with a sleeve: eight sides, wider at the top */
     static const float ring[5][2] = { { 0, .5f }, { .5f, .58f }, { 1.1f, .68f }, { 1.5f, .74f }, { 1.62f, .8f } };
     for (int l = 0; l < 5; l++) for (int k = 0; k < 8; k++) mv(&cube, ring[l][1] * cosf(k * PI / 4), ring[l][0], ring[l][1] * sinf(k * PI / 4));
-    for (int l = 0; l < 4; l++) for (int k = 0; k < 8; k++) { int n = (k + 1) & 7; mq(&cube, l * 8 + n, l * 8 + 8 + n, l * 8 + 8 + k, l * 8 + k, l == 1 ? C_PAINT : l == 3 ? C_DARK : C_RIM); }
+    for (int l = 0; l < 4; l++) for (int k = 0; k < 8; k++) { int n = (k + 1) & 7; mq(&cube, l * 8 + k, l * 8 + 8 + k, l * 8 + 8 + n, l * 8 + n, l == 1 ? C_PAINT : l == 3 ? C_DARK : C_RIM); }
     for (int k = 0; k < 3; k++) mq(&cube, 32, 32 + ((2 * k + 3) & 7), 32 + 2 * k + 2, 32 + 2 * k + 1, C_DARK);
     normals(&cube);
     static const float hull[][6] = { { -15, .5f, 3.4f, 4.0f, 4.3f, .3f }, { -9, 1.6f, 1.9f, 3.5f, 4.4f, 1.0f }, { 9, 1.9f, 1.2f, 3.2f, 4.4f, 1.1f }, { 13, 1.6f, 1.3f, 2.8f, 3.7f, .9f }, { 15.5f, .5f, 1.9f, 2.4f, 2.7f, .3f } };
@@ -854,6 +854,11 @@ static void dq(const float p[4][3], const float uv[4][2], uint32_t c) {
     for (int k = 0; k < 4; k++) { project(p[k][0], p[k][1], p[k][2], &t[k]); t[k].u = uv ? uv[k][0] : 0; t[k].v = uv ? uv[k][1] : 0; t[k].c = c; }
     quad(t);
 }
+static void dqc(const Quad *q) {
+    TV v[4];
+    for (int m = 0; m < 4; m++) { project(q->p[m][0], q->p[m][1], q->p[m][2], &v[m]); v[m].u = q->uv[m][0]; v[m].v = q->uv[m][1]; v[m].c = q->c[m]; }
+    quad(v);
+}
 static void bridges(void) {
     for (int pass = 0; pass < 2; pass++) {
         head(pass ? &h_flat : &h_tex[T_ROAD]);
@@ -1068,6 +1073,16 @@ static void shadows(void) {
     }
 }
 static void particles(void) {
+    if (g.state == S_INTRO && intro.scene < IN_LIFT) {              /* sheets of paper, tumbling */
+        head(&h_trans);
+        for (int i = 0; i < NPART; i++) {
+            const Part *p = &parts[i]; if (!p->kind) continue;
+            float a = i + p->life * 5, w = 0.1f, ux = cosf(a) * w, uz = sinf(a) * w, vy = 0.14f * cosf(a * 0.7f + i), vx = -0.14f * sinf(a * 0.7f + i) * sinf(a), vz = 0.14f * sinf(a * 0.7f + i) * cosf(a);
+            float q[4][3] = { { p->x - ux - vx, p->y - vy, p->z - uz - vz }, { p->x - ux + vx, p->y + vy, p->z - uz + vz }, { p->x + ux + vx, p->y + vy, p->z + uz + vz }, { p->x + ux - vx, p->y - vy, p->z + uz - vz } };
+            dq(q, 0, i & 1 ? 0xfffffff8 : 0xffe8e4dc);
+        }
+        return;
+    }
     head(&h_fx);
     for (int i = 0; i < NPART; i++) {
         const Part *p = &parts[i];
@@ -1178,6 +1193,8 @@ static void hud(void) {
             vert(PVR_CMD_VERTEX, 320 + sinf(a - w) * 480, 230 + cosf(a - w) * 400, hz, 0, 0, 0xb0ffffff);
             vert(PVR_CMD_VERTEX_EOL, 320 + sinf(a + w) * 480, 230 + cosf(a + w) * 400, hz, 0, 0, 0xb0ffffff);
         }
+    int radio = g.radiot > 0 && g.state == S_PLAY, song = song_wanted();
+    if (radio) { slab(38, 284, 262, 328, 0xe01a1628); arrow(52, 297, 0, 6, 0xffffd020); arrow(48, 316, PI, 6, 0xffffd020); }
     if (play) {
         map();
         slab(396, 404, 604, 432, INKC); slab(401, 408, 599, 428, 0xff58506c);
@@ -1197,10 +1214,11 @@ static void hud(void) {
         slab(130, 346, 510, 446, 0xe01a1628); slab(146, 354 + g.menu * 32, 494, 384 + g.menu * 32, 0xffe84838);
         for (int k = 0; k < 2; k++) for (int e = -1; e <= 1; e += 2) arrow(e < 0 ? 266 : 482, 369 + k * 32, e * PI / 2, 8, 0xffffd020);
     }
-    if (g.state == S_TITLE) { slab(44, 214, 330, 222, 0xffffd020); slab(40, 236 + g.menu * 29, 330, 263 + g.menu * 29, 0xe0e84838); }
+    if (g.state == S_TITLE) { slab(44, 214, 330, 222, 0xffffd020); slab(40, 236 + g.menu * 26, 330, 261 + g.menu * 26, 0xe0e84838); }
     if (g.state == S_PAUSE || g.state == S_RESULT) { slab(150, 150, 480, 344, 0xe01a1628); slab(170, 262 + g.menu * 36, 460, 294 + g.menu * 36, 0xffe84838); }
 
     head(&h_font);
+    if (radio) { text(68, 284, song < 0 ? L(RADIOOFF) : g.radio ? stations[song] : L(AUTODJ), 0.62f, 0xffffd020, 0); if (song >= 0) text(64, 305, songs[song], fminf(0.62f, 186 / textw(songs[song], 1)), 0xffffffff, 0); }
     if (play) {
         sprintf(b, "%d", (int)((p->wreck > 0 ? hypotf(p->vx, p->vz) : fabsf(p->vf)) * 3.6f + 0.5f));
         text(556, 326, b, 1.7f, 0xffffffff, 2); text(562, 354, "km/h", 0.75f, 0xffffffff, 0);
@@ -1218,9 +1236,10 @@ static void hud(void) {
     }
     if (g.state == S_TITLE) {
         text(44, 88, "DULLSVILLE", 2.5f, 0xffffe0a8, 0); text(72, 150, "DRIFT", 2.5f, 0xffff9838, 0);
-        for (int i = 0; i < NMODE; i++) text(56, 234 + i * 29, LN(FREE, i), 0.85f, 0xffffffff, 0);
-        sprintf(b, L(CAR), LN(CAR0, p->model & 3)); text(56, 234 + NMODE * 29, b, 0.85f, 0xffffffff, 0);
-        text(56, 234 + (NMODE + 1) * 29, L(LANGUAGE), 0.85f, 0xffffffff, 0);
+        for (int i = 0; i < NMODE; i++) text(56, 233 + i * 26, LN(FREE, i), 0.85f, 0xffffffff, 0);
+        sprintf(b, L(CAR), LN(CAR0, p->model & 3)); text(56, 233 + NMODE * 26, b, 0.85f, 0xffffffff, 0);
+        text(56, 233 + (NMODE + 1) * 26, L(INTRO), 0.85f, 0xffffffff, 0);
+        text(56, 233 + (NMODE + 2) * 26, L(LANGUAGE), 0.85f, 0xffffffff, 0);
         text(600, 420, L(START), 0.8f, 0xffffffff, 2);
     }
     if (g.state == S_PAINT) {
@@ -1248,6 +1267,8 @@ static void toasty(void) {                      /* leans in from the right, stay
     text(x + 450 - textw(L(TOASTY), 1.7f), 222, L(TOASTY), 1.7f, 0xffffd020, 0);
 }
 
+#include "intro_draw.h"
+
 /* ------------------------------------------------------------------ frame */
 static void camera_matrix(void) {
     float f[3] = { g.look[0] - g.cam[0], g.look[1] - g.cam[1], g.look[2] - g.cam[2] }, l = 1 / sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
@@ -1263,6 +1284,7 @@ static void camera_matrix(void) {
 void render_frame(void) {
     stat_quads = 0;
     camera_matrix();
+    if (g.state == S_INTRO) { intro_scene(); return; }
     follow_cars();
     pvr_wait_ready();
     pvr_scene_begin();
@@ -1344,8 +1366,8 @@ int render_init(const void *textures) {
     mountain_chunks();
     if (nextra == MAXEXTRA) printf("DD too many pieces of the mountain\n");
     for (int i = 0; i < nextra; i++) n += extra[i].start[NTEX + 1];
+    make_models(); make_intro();
     free(build); free(btex);
-    make_models();
     printf("DD city: %d quads, %d KB; texture memory free: %d KB\n", n, (int)(n * sizeof(Quad) / 1024), (int)(pvr_mem_available() / 1024));
     return 0;
 }

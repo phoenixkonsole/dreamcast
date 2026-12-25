@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws all textures and computes all sounds of Dullsville Drift. Nothing is taken from elsewhere
 except the letters (DejaVu Sans, Bitstream Vera license).
-usage: make_assets.py OUTDIR    writes TEX.BIN, SFX.BIN, MUSIC.BIN, assets.h and preview.png"""
+usage: make_assets.py OUTDIR    writes TEX.BIN, SFX.BIN, assets.h and preview.png"""
 import os, struct, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -97,6 +97,18 @@ p = Pic(256, 128, (70, 110, 190)); p.box(0, 0, 256, 128, None, 5); p.dot(48, 64,
 p.text(162, 34, "MUSEUM", 32, (255, 255, 255), 4); p.text(162, 66, "OF LINT", 32, (255, 206, 60), 4); p.text(162, 102, "LAST VISITOR: 1987", 13, (220, 235, 255)); tex["SIGN3"] = p.done()
 p = Pic(256, 64, (255, 120, 170)); p.box(0, 0, 256, 64, None, 4); p.text(128, 23, "REGRET & RESPRAY", 20.5, (255, 255, 255), 4); p.text(128, 48, "NO QUESTIONS, NO REFUNDS", 13, (70, 30, 60)); tex["SPRAY"] = p.done()
 # --- the picture for the corner: photo/toasty.png (cut out) or a slice of toast
+# --- the office and its car park: a poster, a clock, two signs
+p = Pic(256, 256, (238, 232, 214))
+p.box(0, 0, 128, 128, (60, 150, 160)); p.box(8, 8, 120, 86, (250, 214, 120)); p.poly([(8, 86), (44, 40), (66, 62), (92, 26), (120, 60), (120, 86)], (120, 110, 160)); p.dot(34, 28, 10, (255, 250, 230))
+p.text(64, 98, "TEAMWORK", 15, (255, 255, 255)); p.text(64, 114, "IS MANDATORY", 9.5, (255, 255, 255))
+p.dot(192, 64, 58, INK); p.dot(192, 64, 52, (255, 255, 250))
+for k in range(12): a = k * np.pi / 6; p.dot(192 + 43 * np.sin(a), 64 - 43 * np.cos(a), 3.4 if k % 3 else 5, INK)
+def hand(a, l, w): p.poly([(192 + w * np.cos(a), 64 + w * np.sin(a)), (192 + l * np.sin(a), 64 - l * np.cos(a)), (192 - w * np.cos(a), 64 - w * np.sin(a))], INK)
+hand(np.radians(4 * 30 + 29.5), 27, 4); hand(np.radians(59 * 6), 40, 3); p.dot(192, 64, 5, (232, 80, 56))
+p.box(0, 128, 128, 192, INK); p.box(3, 131, 125, 189, (232, 80, 56)); p.text(64, 149, "MANAGEMENT", 14, (255, 255, 255)); p.text(64, 171, "ONLY", 14, (255, 255, 255))
+p.box(128, 128, 256, 192, INK); p.box(131, 131, 253, 189, (150, 150, 168)); p.text(192, 149, "STAFF", 15, (255, 255, 255)); p.text(192, 171, "LEVEL C, ROW 9", 10, (255, 255, 255))
+p.box(0, 192, 128, 256, (110, 190, 232)); p.box(0, 232, 128, 256, (150, 160, 190)); [p.box(x, y, x + 13, 256, (130, 140, 176)) for x, y in ((8, 214), (30, 222), (52, 206), (78, 218), (104, 210))]; p.box(62, 192, 66, 256, INK); p.box(0, 192, 128, 195, INK); p.box(0, 253, 128, 256, INK)
+tex["INTRO"] = p.done()
 photo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../photo/toasty.png")
 if os.path.exists(photo):
     im = Image.open(photo).convert("RGBA"); im = im.resize((round(244 * im.width / im.height), 244), Image.LANCZOS)
@@ -239,6 +251,10 @@ def voice(f, F, s):                                 # a high silly voice: a buzz
     return o * np.minimum(1, np.minimum(t, s - t) * 40)
 hiss = noise(.09); hiss = (hiss - low(hiss, 4)) * .35
 sfx["TOASTY"] = np.tanh(np.concatenate([noise(.02) * .5, voice((520, 610), (((560, 420), 160, 1), ((950, 820), 180, .7)), .26), hiss, noise(.015) * .4, voice((760, 640), (((330, 320), 150, 1), ((2500, 2600), 350, .6)), .42)]) * .9)
+t = T(.7); sfx["GLASS"] = np.tanh((noise(.7) * np.exp(-14 * t) + sum(np.sin(2 * np.pi * f * t) * np.exp(-k * t) for f, k in ((3120, 9), (4370, 12), (5230, 10), (6900, 14))) * .3) * np.minimum(1, (.7 - t) * 40))
+t = T(.24); sfx["HORN"] = low(np.where((t * 415) % 1 < .5, 1., -1.) + np.where((t * 523) % 1 < .5, 1., -1.), 3) * .35 * np.minimum(1, np.minimum(t, .24 - t) * 90)
+sfx["DING"] = (tone(1319, .9, 5) + .5 * tone(2638, .9, 8) + .6 * np.concatenate([np.zeros(int(R * .18)), tone(1047, .9, 5)])[:len(T(.9))]) * .4
+t = T(.32); w = noise(.32); sfx["TUNE"] = (w - low(w, 6)) * .5 * np.minimum(1, (.32 - t) * 20) + .3 * np.sin(2 * np.pi * (900 * t + 2600 * t * t)) * np.exp(-9 * t)
 sfx["SIREN"] = np.concatenate([low(np.where((T(.5) * f) % 1 < .5, 1., -1.), 5) * np.minimum(1, np.minimum(T(.5), .5 - T(.5)) * 50) for f in (392, 330)]) * .5
 sfx["MENU"] = tone(880, .06, 20, .5) * .5
 sblob, stable = b"", []
@@ -246,41 +262,6 @@ for name, x in sfx.items():
     d = (np.clip(x, -1, 1) * 30000).astype("<i2"); d = d[:len(d) // 16 * 16] if name in ("ENGINE", "SKID", "BOOST") else np.pad(d, (0, -len(d) % 16))
     assert len(d) < 65000; stable.append((name, len(sblob), len(d) * 2)); sblob += d.tobytes()
 open(out + "/SFX.BIN", "wb").write(sblob)
-
-# -------------------------------------------------------------- music: 32 bars of our own breakbeat funk, 116 bpm
-S16 = R * 60 / 116 / 4; N = int(S16 * 16 * 32); mix = np.zeros(N + R * 2)
-def put(step, x, v): i = int(step * S16); mix[i:i + len(x)] += x * v
-def m2f(m): return 440 * 2 ** ((m - 69) / 12)
-kick = np.sin(2 * np.pi * (45 * T(.3) + 18 * (1 - np.exp(-22 * T(.3))) / 2.2)) * np.exp(-10 * T(.3))
-snare = (noise(.2) * .8 + np.sin(2 * np.pi * 190 * T(.2))) * np.exp(-20 * T(.2)); nz = noise(.05); hat = (nz - low(nz, 3)) * np.exp(-70 * T(.05))
-def bass(m, s): t = T(s); return np.tanh(2.2 * sum(np.sin(2 * np.pi * m2f(m) * k * t) / k for k in range(1, 6)) * np.exp(-3 * t)) * np.minimum(1, (s - t) * 60)
-def clav(m, s): t = T(s); return sum(np.where((t * m2f(k)) % 1 < .2, 1., -1.) for k in m) / 3 * np.exp(-16 * t)
-def lead(m, s): t = T(s); return low(np.where((t * m2f(m) + .012 * np.sin(2 * np.pi * 5.5 * t)) % 1 < .35, 1., -1.), 3) * np.exp(-2.4 * t) * np.minimum(1, (s - t) * 40)
-roots = [38, 38, 41, 43, 38, 38, 46, 45]
-for bar in range(32):
-    b, r, part = bar * 16, roots[bar % 8], bar // 8
-    fill = bar % 8 == 7
-    for s in (0, 7, 10) if bar % 2 else (0, 3, 10): put(b + s, kick, .9)
-    for s in (4, 12) + ((13, 14, 15) if fill else ()): put(b + s, snare, .42)
-    put(b + 7.1, snare, .12)
-    for s in range(0, 16, 2): put(b + s + (.25 if s % 4 else 0), hat, .32 if s % 4 else .2)
-    for s, o, l in [(0, 0, 2.2), (3, 12, .8), (4, 0, .8), (6, 10, 1.4), (8, 0, 1), (10, 7, 1.2), (13, 10, .8), (14, 12, 1.2)]: put(b + s, bass(r + o, l * S16 / R), .34)
-    if part > 0:
-        for s in (2, 5, 9, 12, 15): put(b + s, clav([r + 24, r + 27 if r in (38, 43, 45) else r + 28, r + 34], .16), .2)
-    if part in (2, 3):
-        ph = [[(0, 74, 3), (4, 77, 2), (6, 79, 5), (12, 77, 2), (14, 74, 2)], [(2, 72, 2), (4, 74, 6), (11, 69, 2), (13, 72, 3)],
-              [(0, 77, 3), (3, 79, 3), (6, 81, 6), (13, 79, 3)], [(0, 79, 2), (2, 77, 2), (4, 74, 4), (9, 72, 2), (11, 74, 5)]][(bar + (part == 3) * (bar // 4 % 2)) % 4]
-        for s, m, l in ph: put(b + s, lead(m, l * S16 / R), .15); put(b + s + 3, lead(m, l * S16 / R), .05)
-mix[:R * 2] += mix[N:N + R * 2]; mix = mix[:N]; pcm = np.clip(np.tanh(mix * .85) * 29000, -32767, 32767).astype(int)
-def adpcm(x):
-    rate = (230, 230, 230, 230, 307, 409, 512, 614); o = bytearray(); sig, st, hold = 0, 127, None
-    for v in x.tolist():
-        d = v - sig; c = min(7, abs(d) * 4 // st); q = (2 * c + 1) * st >> 3
-        sig = max(-32768, sig - q) if d < 0 else min(32767, sig + q); st = max(127, min(24576, st * rate[c] >> 8)); c |= 8 * (d < 0)
-        if hold is None: hold = c
-        else: o.append(hold | c << 4); hold = None
-    return bytes(o)
-music = adpcm(pcm); music = music[:len(music) // 32 * 32]; open(out + "/MUSIC.BIN", "wb").write(music)
 
 # ------------------------------------------------------------- header
 with open(out + "/assets.h", "w") as h:
@@ -294,6 +275,4 @@ for n, im in tex.items():
     if x + im.width > 1056: x = 0; y += rowh + 4; rowh = 0
     pv.paste(im, (x, y), im.convert("RGBA")); x += im.width + 4; rowh = max(rowh, im.height)
 pv.save(out + "/preview.png")
-import wave
-with wave.open(out + "/music.wav", "wb") as w: w.setparams((1, 2, R, 0, "NONE", "")); w.writeframes(pcm.astype("<i2").tobytes())
-print("textures %d KB, sounds %d KB, music %d KB = %.0f s" % (len(blob) // 1024, len(sblob) // 1024, len(music) // 1024, N / R))
+print("textures %d KB, sounds %d KB" % (len(blob) // 1024, len(sblob) // 1024))
