@@ -223,12 +223,15 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Fensterbaum, solange sie nicht benutzt werden: nach dem Laden werden die
   Fenster wieder freigegeben, beim Zeichnen, bei Eingaben, benannten
   Ereignissen, Aktivierung oder Trigger neu eingelesen. Nur gezeichnete
-  GUIs werden nach 5 s ohne Zeichnen wieder freigegeben; GUIs mit
+  GUIs werden nach 5 s ohne Zeichnen wieder freigegeben, wenn sie zusammen
+  über 1 MB belegen oder der Speicher knapp ist; GUIs mit
   Ereignissen bleiben, weil Skripte Zustand in Fenstervariablen halten.
   Der Zustand (`idDict`) bleibt immer. Entities von demo_mars_city1
   4,18 → 3,50 MB (Host), in Flycast bei Entity 100 9,85 statt 10,40 MB.
   Offen: Timeline-Animationen einer neu eingelesenen GUI beginnen von
-  vorn; Ruckler beim Neueinlesen auf der Dreamcast noch nicht gemessen.
+  vorn. Das Einlesen dauert 9–49 ms pro Monitor (Flycast), darum
+  werden die Monitore nahe dem Start beim Laden vorbereitet, siehe
+  `docs/PERFORMANCE.md`; weiter entfernte kosten das noch beim ersten Anblick.
 - [x] Kollisionsmodelle aus Rendermodellen: Polygone nach dem Aufbau in
   einen Block kopiert (vorher je eine Allokation, Löcher durch das
   Verschmelzen), Blätter des BSP-Baums bis 32 statt 8 Einträge
