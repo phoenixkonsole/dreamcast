@@ -950,6 +950,31 @@ def smooth_normals(pos: np.ndarray, tris: np.ndarray) -> np.ndarray:
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
+def along(pos: np.ndarray, st: np.ndarray, tris: np.ndarray, normals: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """per vertex the direction in which s grows, at a right angle to the normal,
+    and whether t grows against (normal x that direction)"""
+    p, q = pos[tris[:, 1]] - pos[tris[:, 0]], pos[tris[:, 2]] - pos[tris[:, 0]]
+    a, b = st[tris[:, 1]] - st[tris[:, 0]], st[tris[:, 2]] - st[tris[:, 0]]
+    sign = np.sign(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])[:, None]
+    total = np.zeros((2, len(pos), 3))
+    for to, face in zip(total, ((p * b[:, 1:] - q * a[:, 1:]) * sign, (q * a[:, :1] - p * b[:, :1]) * sign)):
+        size = np.linalg.norm(np.cross(p, q), axis=1, keepdims=True)
+        face = face / np.maximum(np.linalg.norm(face, axis=1, keepdims=True), 1e-12) * size
+        for k in range(3):
+            np.add.at(to, tris[:, k], face)
+    s = total[0] - normals * (total[0] * normals).sum(1, keepdims=True)
+    lost = np.linalg.norm(s, axis=1) < 1e-9
+    s[lost] = np.cross(normals[lost], [0.6, 0.64, 0.48])
+    s /= np.maximum(np.linalg.norm(s, axis=1, keepdims=True), 1e-12)
+    return s, (np.cross(normals, s) * total[1]).sum(1) < 0
+
+
+def along_code(s: np.ndarray, against: bool) -> int:
+    """7 bits x + 64, 7 bits y + 64, the sign of z, against"""
+    x, y = (int(c) + 64 for c in np.clip(np.rint(s[:2] * 63), -63, 63))
+    return x | y << 7 | (s[2] < 0) << 14 | int(against) << 15
+
+
 def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
     """MD5 meshes for the renderer: int32 chunks, int32 chunks of the coarse version
     for far away (0: none, see skinlod.py), float how far that is off, in radii
@@ -958,7 +983,7 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
         uint32 vertices, weights, strips, name of the material (offsets in the blob)
         float  weightScale, 4 bytes 0
     vertex: int16 st in 1/1024, int8 normal[3] in the space of its joint,
-        uint8 number of weights, uint16 joint of the normal, uint16 0
+        uint8 number of weights, uint16 joint of the normal, uint16 along_code()
     weight: int16 offset * bias / weightScale, uint16 bias * 65535, uint16 joint, uint16 0"""
     mats = _joint_mats(m)
     heads, data = [], bytearray()
@@ -980,13 +1005,18 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
             for p, t in zip(parts, level) if len(t)]
     chunks = [0, 0, 0]
     for level, me, count, start, pos, tris, normals in rows:
+        # Corners on the seam of a mirrored texture need a direction for each side.
+        a, b = me.st[tris[:, 1]] - me.st[tris[:, 0]], me.st[tris[:, 2]] - me.st[tris[:, 0]]
+        tris = tris + len(pos) * (a[:, 0] * b[:, 1] < a[:, 1] * b[:, 0])[:, None]
+        count, start, pos, texture, normals = (np.concatenate([x, x]) for x in (count, start, pos, me.st, normals))
+        sides, against = along(pos, texture, tris, normals)
         for used, t in pieces.pieces(pos, tris, MAX_VERTS, apart=1e9):
             chunks[level] += 1
             remap = {int(g): i for i, g in enumerate(used)}
             weights = np.concatenate([np.arange(start[g], start[g] + count[g]) for g in used])
             scale = max(float(np.abs(me.scaled[weights, :3]).max()) / 32767, 1e-9)
             vofs = len(data)
-            st = me.st[used]
+            st = texture[used]
             shift = np.floor((st.min(0) + st.max(0)) / 2)
             uv = np.clip(np.rint((st - shift) * 1024), -32768, 32767).astype(int)
             for i, g in enumerate(used):
@@ -995,7 +1025,7 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
                 n = mats[j, :, :3].T @ normals[g]
                 # joints whose rotation is not quite one make it longer than 1
                 n = np.rint(n / max(1.0, float(np.linalg.norm(n))) * 127).astype(int)
-                data += struct.pack("<2h3bBHH", *uv[i], *n, len(w), j, 0)
+                data += struct.pack("<2h3bBHH", *uv[i], *n, len(w), j, along_code(mats[j, :, :3].T @ sides[g], against[g]))
             data += bytes(-len(data) % 16)
             wofs = len(data)
             for w in weights:
