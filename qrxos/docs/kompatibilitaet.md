@@ -20,6 +20,37 @@ Programm startet und was es dann zeigt, nicht jede Funktion.
 Gemessen in Flycast mit Protokollausgabe (`qrx-win32 -v`), Doom 95 mit `-fps`. Flycast bildet weder die
 Wartezeiten des Speichers noch den Cache genau nach, eine echte Konsole kann langsamer sein. Die Demos liegen nicht in diesem Repository.
 
+## 3D-Spiele: Direct3D, OpenGL, Glide
+
+Stand 25.12.2026, Demos mit 3D-Ausgabe über die PowerVR2, gemessen mit Protokollausgabe (`-v`).
+
+| Spiel (Demo) | Schnittstelle | Ergebnis | Tempo |
+|---|---|---|---|
+| Tomb Raider II | Direct3D | Einrichtung, dann der erste Abschnitt mit Lara, wirkt dunkel | 14 bis 19 Bilder/s |
+| GLQuake (`-nojoy -nosound -minmemory`) | OpenGL | Demolauf im Spiel, Texturen teils verkleinert | 2 bis 4 Bilder/s |
+| GLQuake mit der MiniGL von 3dfx (dazu `+gl_max_size 64`) | Glide | Demolauf im Spiel | 0,4 bis 4 Bilder/s |
+| Need for Speed II SE (`--paged`) | Glide | Titelbild; das Laden der Strecke bricht ab, die Strecke wird in die RAM-Disk entpackt und dort fehlt Platz | – |
+| Hellbender (`--paged`) | – | Menü und Ladebild, dann ist der Speicher voll | – |
+| Turok (3dfx- und Direct3D-Ausgabe) | – | Titelbild und Menü; legt beim Start `TEXTURES.DAT` an, dafür reicht die RAM-Disk nicht | – |
+| Shadows of the Empire | – | nur das Startfenster, der neue Spieler wird nicht übernommen | – |
+| Rogue Squadron, Quake II, Monster Truck Madness 1 und 2 | – | laufen nicht: Speicher voll, bei Monster Truck Madness bleibt das Bild schwarz | – |
+
+`qrx-win32 --paged` nimmt den Speicher seitenweise statt am Stück. Das ist langsamer, aber jede freie Seite ist nutzbar.
+Dateien, die ein Programm neben sich auf die Disc schreiben will, liegen in der RAM-Disk und sind nach dem Ausschalten weg.
+
+## Windows-Anwendungen
+
+| Programm | Ergebnis |
+|---|---|
+| Editor, Rechner, WineMine, Solitär, Spider (ReactOS/Wine, auf der Disc) | laufen |
+| Uhr (auf der Disc) | läuft |
+| 7-Zip 9.20, Kommandozeile | zeigt den Inhalt eines Archivs |
+| 7-Zip 9.20, Dateimanager | läuft nicht: ImageList_GetImageCount fehlt |
+| PuTTYgen 0.60 | Fenster kommt, höher als der Bildschirm; Schlüsselerzeugung nicht geprüft |
+| PuTTY 0.60 | Einstellungsfenster erscheint nicht |
+| Metapad 3.6 | läuft nicht: braucht riched20.dll |
+| SumatraPDF 0.9.4 | beendet sich gleich wieder |
+
 ## Amiga-Programme von amiga-news.de, Seiten 1 bis 6
 
 Stand 24.12.2026. 88 Programme mit frei ladbarem 68k-Archiv: **56 laufen**, 8 nur teilweise, 24 nicht.

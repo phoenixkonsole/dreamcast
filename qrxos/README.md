@@ -16,7 +16,7 @@ Startmenü, Dateifenster und Terminal, dazu Programme für AROS, AmigaOS 3.x, Wi
 | AmigaOS 3.x | 68k-JIT (`runtimes/jit68.h`) und HLE-Bibliotheken aus QRX OS One (`QRXOS3`) mit MUI (Zune), ReAction, BOOPSI, bsdsocket und Paula-Nachbildung |
 | Windows | x86-JIT (`runtimes/jit86.h`) und Win32-HLE aus QRX OS One (`qrx-win32`) mit GDI, DirectDraw, DirectSound, waveOut, Threads, Kindprozessen |
 | Linux | i386-Programme (derselbe JIT) über Systemaufruf-HLE (`qrx-i386`), einfache X11-Programme |
-| 3D | `qgl`: Dreiecke, Texturen und Tiefenpuffer der PowerVR2 im Fenster (Cube 3D: 50 Bilder/s) |
+| 3D | `qgl`: Dreiecke, Texturen und Tiefenpuffer der PowerVR2 im Fenster (Cube 3D: 50 Bilder/s); Direct3D, OpenGL und Glide für Windows-Programme |
 | Eingabe | Maus, Tastatur (mehrere Belegungen), Controller (Stick = Zeiger, A/B = Tasten, Start = Menü) |
 | Netz | Modem mit PPP, Breitband- und LAN-Adapter mit DHCP; `ping` und `wget` (HTTP ohne TLS) |
 | Ton | gemischte Stimmen auf dem AICA, WAV-Wiedergabe |
@@ -38,7 +38,9 @@ MorphOS und AmigaOS 4 sind bewusst nicht enthalten.
 - **Amiga:** Programme, die das System benutzen. Kein Copper- oder Blitter-Bild, also keine
   Spiele und Demos, die direkt auf die Chips zugreifen. Kein TLS (AmiSSL), keine Datatypes aus
   fremden Klassen, keine mitgebrachten Bitmap-Schriften.
-- **Windows:** keine Datei- und Druckdialoge, kein Winsock, kein Direct3D auf der PowerVR2.
+- **Windows:** keine Datei- und Druckdialoge, kein Winsock.
+- **3D für Windows-Programme:** Direct3D (ohne einige Teile von Version 7), OpenGL 1.1 und Glide 2 zeichnen über die PowerVR2, siehe
+  `docs/kompatibilitaet.md`. Der Speicher von 16 MB ist die Grenze: Spiele, die selbst 16 MB oder mehr verlangen, laufen meist nicht.
 - **Ungetestet:** echte Konsole (auch der JIT und der Texturspeicher als Programmspeicher), SD-Karte, Breitband- und LAN-Adapter.
 
 ## Bauen

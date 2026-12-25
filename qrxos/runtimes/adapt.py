@@ -494,31 +494,17 @@ FN(u_AppendMenuW) {'''), ('    U("InsertMenuItemA", u_InsertMenuItemA, 4),', '  
                ('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
                ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),
                ('x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);', 'if (!g_vga) g_vga = calloc(4, 65536);\n    if (g_vga) x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);')],
-    'gdi.c': [('    if (!n) return;\n    if (s->pix) {', '    { extern int qw_flat_picture(int, int); if (!n && qw_flat_picture(w, h)) n = (uint32_t *)calloc(surf_cap(w, h), 4); }\n    if (!n) return;\n    if (s->pix) {'),
+    'gdi.c': [('    if (!n) return;\n    if (s->pix) {', '    { extern int qw_flat_picture(int, int); if (!n && qw_flat_picture(w, h)) n = (uint32_t *)calloc((size_t)w * (size_t)h, 4); }\n    if (!n) return;\n    if (s->pix) {'),
               ('    if (d && d->bitmap) dib_sync(w, d->bitmap);', '''    if (d && d->win && d->s) {            /* DirectDraw may have taken the window's picture away: backend_dc.c */
         qwnd *t = win_top(w, W(w, d->win));
         qw_gdi_used = 1;
         if (t && d->s == &t->surf && !t->surf.pix) surf_resize(&t->surf, t->cw, t->ch);
     }
     if (d && d->bitmap) dib_sync(w, d->bitmap);'''), ('void surf_resize(qsurf *s, int w, int h)\n{', '''int qw_gdi_used;
-/* a picture nearly as large as the screen has the screen's size at once: going to the whole screen needs no second one */
-static size_t surf_cap(int w, int h) { return w <= 640 && h <= 480 && w >= 560 && h >= 380 ? 640u * 480u : (size_t)w * (size_t)h; }
-static void surf_layout(qsurf *s, int w, int h)
-{
-    int y, k = w < s->w ? w : s->w, m = h < s->h ? h : s->h;
-    if (w <= s->w) for (y = 0; y < m; y++) memmove(s->pix + (size_t)y * (size_t)w, s->pix + (size_t)y * (size_t)s->w, (size_t)k * 4);
-    else for (y = m; y-- > 0; ) {
-        memmove(s->pix + (size_t)y * (size_t)w, s->pix + (size_t)y * (size_t)s->w, (size_t)k * 4);
-        memset(s->pix + (size_t)y * (size_t)w + k, 0, (size_t)(w - k) * 4);
-    }
-    if (h > m) memset(s->pix + (size_t)m * (size_t)w, 0, (size_t)(h - m) * (size_t)w * 4);
-    s->w = w; s->h = h;
-}
 void surf_resize(qsurf *s, int w, int h)
 {'''), ('    if (s->pix && s->w == w && s->h == h) return;\n    n = (uint32_t *)calloc((size_t)w * (size_t)h, 4);', '''    if (s->pix && s->w == w && s->h == h) return;
-    if (s->pix && surf_cap(w, h) == surf_cap(s->w, s->h) && surf_cap(w, h) >= (size_t)w * (size_t)h) { surf_layout(s, w, h); return; }
-    n = (uint32_t *)calloc(surf_cap(w, h), 4);
-    if (!n && s->pix && surf_cap(w, h) > 40000u) { free(s->pix); s->pix = NULL; n = (uint32_t *)calloc(surf_cap(w, h), 4); }    /* better empty than none */'''), ('case 8: return 1024; case 10: return 768;', 'case 8: return 640; case 10: return 480;'), ('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
+    n = (uint32_t *)calloc((size_t)w * (size_t)h, 4);
+    if (!n && s->pix && (size_t)w * (size_t)h > 40000u) { free(s->pix); s->pix = NULL; n = (uint32_t *)calloc((size_t)w * (size_t)h, 4); }    /* better empty than none */'''), ('case 8: return 1024; case 10: return 768;', 'case 8: return 640; case 10: return 480;'), ('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
     # Memory of surfaces when it is needed: a Direct3D program has its textures in system memory and once more on
     # the card, and its depth buffer and frame there, too, which the PowerVR holds.
     'dx.c': [('    uint32_t fourcc, cmem, csize;', '    int late, from; uint32_t fromg;  /* no memory yet; the texture loaded into it */\n    uint32_t fourcc, cmem, csize;'),
