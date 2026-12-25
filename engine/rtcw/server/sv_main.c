@@ -35,6 +35,9 @@ cvar_t *sv_voipProtocol;
 #endif
 
 serverStatic_t svs;                 // persistant server info
+#ifdef RTCW_PORT
+clientSnapshot_t sv_frames[2][PACKET_BACKUP];
+#endif
 server_t sv;                        // local server
 vm_t            *gvm = NULL;                // game virtual machine
 
@@ -950,10 +953,10 @@ static void SV_CalcPings( void ) {
 		total = 0;
 		count = 0;
 		for ( j = 0 ; j < PACKET_BACKUP ; j++ ) {
-			if ( cl->frames[j].messageAcked <= 0 ) {
+			if ( SV_FRAMES( cl )[j].messageAcked <= 0 ) {
 				continue;
 			}
-			delta = cl->frames[j].messageAcked - cl->frames[j].messageSent;
+			delta = SV_FRAMES( cl )[j].messageAcked - SV_FRAMES( cl )[j].messageSent;
 			count++;
 			total += delta;
 		}

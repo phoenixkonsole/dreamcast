@@ -247,14 +247,18 @@ typedef struct {
 	// incoming fragment assembly buffer
 	int fragmentSequence;
 	int fragmentLength;
+#ifndef RTCW_PORT
 	byte fragmentBuffer[MAX_MSGLEN];
+#endif
 
 	// outgoing fragment buffer
 	// we need to space out the sending of large fragmented messages
 	qboolean unsentFragments;
 	int unsentFragmentStart;
 	int unsentLength;
+#ifndef RTCW_PORT	// there is one connection: net_chan.c has a pair of buffers for each end
 	byte unsentBuffer[MAX_MSGLEN];
+#endif
 
 	int			challenge;
 	int		lastSentTime;

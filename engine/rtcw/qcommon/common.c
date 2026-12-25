@@ -1155,6 +1155,12 @@ void Com_InitHunkMemory( void ) {
 	}
 
 
+#ifdef __DREAMCAST__
+	{
+		int RT_HunkSize( void );
+		s_hunkTotal = RT_HunkSize();    // what the machine has
+	}
+#endif
 	s_hunkData = malloc( s_hunkTotal + 31 );
 	if ( !s_hunkData ) {
 		Com_Error( ERR_FATAL, "Hunk data failed to allocate %i megs", s_hunkTotal / ( 1024 * 1024 ) );

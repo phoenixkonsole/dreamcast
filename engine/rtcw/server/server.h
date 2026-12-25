@@ -190,7 +190,9 @@ typedef struct client_s {
 	int lastSnapshotTime;		    // svs.time of last sent snapshot
 	qboolean rateDelayed;               // true if nextSnapshotTime was set based on rate instead of snapshotMsec
 	int timeoutCount;                   // must timeout a few frames in a row so debugging doesn't break
+#ifndef RTCW_PORT	// only the player gets pictures of the world: SV_FRAMES()
 	clientSnapshot_t frames[PACKET_BACKUP];     // updates can be delta'd from here
+#endif
 	int ping;
 	int rate;                           // bytes / second
 	int snapshotMsec;                   // requests a snapshot every snapshotMsec unless rate choked
@@ -214,7 +216,7 @@ typedef struct client_s {
 #endif
 
 	int				oldServerTime;
-	qboolean		csUpdated[MAX_CONFIGSTRINGS];	
+	byte		csUpdated[MAX_CONFIGSTRINGS];	
 	
 #ifdef LEGACY_PROTOCOL
 	qboolean		compat;
@@ -282,7 +284,13 @@ typedef struct
 
 //=============================================================================
 
-extern serverStatic_t svs;                  // persistant server info across maps
+extern serverStatic_t svs;
+#ifdef RTCW_PORT
+extern clientSnapshot_t sv_frames[2][PACKET_BACKUP];		// player, nobody
+#define SV_FRAMES( c ) sv_frames[( c ) != svs.clients]
+#else
+#define SV_FRAMES( c ) ( c )->frames
+#endif                  // persistant server info across maps
 extern server_t sv;                         // cleared each map
 extern vm_t            *gvm;                // game virtual machine
 

@@ -295,7 +295,12 @@ typedef struct centity_s {
 	int trailTime;                  // so missile trails can handle dropped initial packets
 	int miscTime;
 
+#ifdef RTCW_PORT
+	playerEntity_t *pep;            // 2.4 KB that only figures need, see CG_LinkPlayers()
+#define pe pep[0]
+#else
 	playerEntity_t pe;
+#endif
 
 	int errorTime;                  // decay the error from this time
 	vec3_t errorOrigin;
@@ -1616,6 +1621,9 @@ typedef struct {
 extern cgs_t cgs;
 extern cg_t cg;
 extern centity_t cg_entities[MAX_GENTITIES];
+#ifdef RTCW_PORT
+void CG_LinkPlayers( void );
+#endif
 extern weaponInfo_t cg_weapons[MAX_WEAPONS];
 extern itemInfo_t cg_items[MAX_ITEMS];
 extern markPoly_t cg_markPolys[MAX_MARK_POLYS];

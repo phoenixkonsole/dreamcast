@@ -99,13 +99,27 @@ const char *Sys_Basename( char *path ) { char *s = strrchr( path, '/' ); return 
 const char *Sys_Dirname( char *path ) { return "."; }
 FILE *Sys_FOpen( const char *path, const char *mode ) {
 	struct stat st;
+#ifdef __DREAMCAST__
+	/* the RAM disk has no folders */
+	static char flat[MAX_OSPATH];
+	if ( !strncmp( path, "/ram/", 5 ) ) {
+		char *c;
+		Q_strncpyz( flat, path, sizeof( flat ) );
+		for ( c = flat + 5; *c; c++ ) {
+			if ( *c == '/' ) {
+				*c = '_';
+			}
+		}
+		return fopen( flat, mode );
+	}
+#endif
 	if ( mode[0] == 'r' && ( stat( path, &st ) || S_ISDIR( st.st_mode ) ) ) {
 		return NULL;
 	}
 	return fopen( path, mode );
 }
 FILE *Sys_Mkfifo( const char *p ) { return NULL; }
-qboolean Sys_Mkdir( const char *path ) { return mkdir( path, 0750 ) == 0 || errno == EEXIST; }
+qboolean Sys_Mkdir( const char *path ) { return !strncmp( path, "/ram", 4 ) || mkdir( path, 0750 ) == 0 || errno == EEXIST; }
 
 #define MAX_FOUND_FILES 512
 char **Sys_ListFiles( const char *dir, const char *ext, char *filter, int *num, qboolean wantsubs ) {
@@ -185,7 +199,11 @@ void RT_Memory( const char *what ) {
 	fflush( stdout );
 }
 
+#ifdef __DREAMCAST__
+int RT_Game( int argc, char **argv ) {      /* main() in rt_dc.c gives it a larger stack */
+#else
 int main( int argc, char **argv ) {
+#endif
 	static char line[MAX_STRING_CHARS];
 	int i;
 
@@ -199,6 +217,24 @@ int main( int argc, char **argv ) {
 			Q_strcat( line, sizeof( line ), "\"" );
 		}
 	}
+#ifdef __DREAMCAST__
+	{
+		/* a disc can bring its own commands: "+spdevmap escape1" */
+		FILE *f = fopen( RT_BASEPATH "/rtcw.cmd", "r" );
+		int n = strlen( line );
+		if ( f ) {
+			line[n++] = ' ';
+			n += fread( line + n, 1, sizeof( line ) - 1 - n, f );
+			line[n] = 0;
+			fclose( f );
+			for ( i = 0; i < n; i++ ) {
+				if ( line[i] < ' ' ) {
+					line[i] = ' ';
+				}
+			}
+		}
+	}
+#endif
 	printf( "[RT] main\n" );
 	Com_Init( line );
 	NET_Init();

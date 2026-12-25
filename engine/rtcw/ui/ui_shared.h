@@ -81,6 +81,14 @@ If you have questions concerning this license or the applicable additional terms
 #define STRING_POOL_SIZE    128 * 1024
 #else
 #define STRING_POOL_SIZE    384 * 1024
+#ifdef RTCW_PORT
+#undef STRING_POOL_SIZE
+#ifdef CGAMEDLL
+#define STRING_POOL_SIZE    16 * 1024
+#else
+#define STRING_POOL_SIZE    192 * 1024
+#endif
+#endif
 #endif
 
 #define MAX_STRING_HANDLES  4096

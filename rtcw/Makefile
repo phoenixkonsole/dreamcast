@@ -92,3 +92,10 @@ $(OUT)/dc/rtcw.elf: $(dc_ALL)
 
 clean:
 	rm -rf $(OUT)
+
+# WATCH=500: every 500 ms the log says where the game is (tools/where.py)
+ifdef WATCH
+$(OUT)/dc/sys/rt_dc.o: FLAGS += -DRT_WATCH=$(WATCH)
+$(OUT)/dc/sys/rt_dc.o: FORCE
+endif
+FORCE:

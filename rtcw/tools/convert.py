@@ -457,6 +457,8 @@ def main():
                 seen.add(name)
                 # textures and sounds do not get smaller and would only cost time to unpack
                 dst.writestr(name, data, zipfile.ZIP_STORED if name.endswith((".rtx", ".wav")) else None)
+    with zipfile.ZipFile(a.target, "a") as dst:         # whole sectors: see the archive reader in rt_dc.c
+        dst.comment = b" " * (-os.path.getsize(a.target) % 2048)
     for e, s in before.most_common(12):
         print(f"{e:8} {s / 1024:10.0f} KB -> {after[e] / 1024:8.0f} KB")
     print(f"{len(seen)} files, {bad} warnings")

@@ -396,6 +396,9 @@ static snapshot_t *CG_ReadNextSnapshot( void ) {
 				}
 				// reset the predicted cent
 				memset( &cg.predictedPlayerEntity, 0, sizeof( centity_t ) );
+#ifdef RTCW_PORT
+				CG_LinkPlayers();
+#endif
 				cg.predictedPlayerEntity.currentState = backupCent.currentState;
 				cg.predictedPlayerEntity.nextState = backupCent.nextState;
 				cg.predictedPlayerEntity.currentValid = backupCent.currentValid;

@@ -1772,6 +1772,16 @@ typedef enum _flag_status {
 #define MAX_OTHER_SERVERS           128
 #define MAX_PINGREQUESTS            32
 #define MAX_SERVERSTATUSREQUESTS    16
+#ifdef RTCW_PORT    // there is no network
+#undef MAX_GLOBAL_SERVERS
+#undef MAX_OTHER_SERVERS
+#undef MAX_PINGREQUESTS
+#undef MAX_SERVERSTATUSREQUESTS
+#define MAX_GLOBAL_SERVERS          1
+#define MAX_OTHER_SERVERS           1
+#define MAX_PINGREQUESTS            32
+#define MAX_SERVERSTATUSREQUESTS    1
+#endif
 
 #define SAY_ALL     0
 #define SAY_TEAM    1

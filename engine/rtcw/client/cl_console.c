@@ -39,6 +39,10 @@ int g_console_field_width = 78;
 
 //#define		CON_TEXTSIZE	32768
 #define     CON_TEXTSIZE    65536   // (SA) DM want's more console...
+#ifdef RTCW_PORT
+#undef CON_TEXTSIZE
+#define CON_TEXTSIZE 8192
+#endif
 
 typedef struct {
 	qboolean initialized;

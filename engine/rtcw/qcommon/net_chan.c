@@ -30,6 +30,15 @@ If you have questions concerning this license or the applicable additional terms
 #include "q_shared.h"
 #include "qcommon.h"
 
+#ifdef RTCW_PORT
+static byte netBuffers[2][2][MAX_MSGLEN];	// client and server; out and in
+#define UNSENT( c )	netBuffers[( c )->sock == NS_SERVER][0]
+#define FRAGMENT( c )	netBuffers[( c )->sock == NS_SERVER][1]
+#else
+#define UNSENT( c )	( c )->unsentBuffer
+#define FRAGMENT( c )	( c )->fragmentBuffer
+#endif
+
 /*
 
 packet header
@@ -142,7 +151,7 @@ void Netchan_TransmitNextFragment( netchan_t *chan ) {
 
 	MSG_WriteShort( &send, chan->unsentFragmentStart );
 	MSG_WriteShort( &send, fragmentLength );
-	MSG_WriteData( &send, chan->unsentBuffer + chan->unsentFragmentStart, fragmentLength );
+	MSG_WriteData( &send, UNSENT( chan ) + chan->unsentFragmentStart, fragmentLength );
 
 	// XOR scramble all data in the packet after the header
 //	Netchan_ScramblePacket( &send );
@@ -196,7 +205,7 @@ void Netchan_Transmit( netchan_t *chan, int length, const byte *data ) {
 	if ( length >= FRAGMENT_SIZE ) {
 		chan->unsentFragments = qtrue;
 		chan->unsentLength = length;
-		Com_Memcpy( chan->unsentBuffer, data, length );
+		Com_Memcpy( UNSENT( chan ), data, length );
 
 		// only send the first fragment now
 		Netchan_TransmitNextFragment( chan );
@@ -364,7 +373,7 @@ qboolean Netchan_Process( netchan_t *chan, msg_t *msg ) {
 
 		// copy the fragment to the fragment buffer
 		if ( fragmentLength < 0 || msg->readcount + fragmentLength > msg->cursize ||
-			 chan->fragmentLength + fragmentLength > sizeof( chan->fragmentBuffer ) ) {
+			 chan->fragmentLength + fragmentLength > sizeof( FRAGMENT( chan ) ) ) {
 			if ( showdrop->integer || showpackets->integer ) {
 				Com_Printf( "%s:illegal fragment length\n"
 							, NET_AdrToString( chan->remoteAddress ) );
@@ -372,7 +381,7 @@ qboolean Netchan_Process( netchan_t *chan, msg_t *msg ) {
 			return qfalse;
 		}
 
-		memcpy( chan->fragmentBuffer + chan->fragmentLength,
+		memcpy( FRAGMENT( chan ) + chan->fragmentLength,
 				msg->data + msg->readcount, fragmentLength );
 
 		chan->fragmentLength += fragmentLength;
@@ -394,7 +403,7 @@ qboolean Netchan_Process( netchan_t *chan, msg_t *msg ) {
 		// make sure the sequence number is still there
 		*(int *)msg->data = LittleLong( sequence );
 
-		memcpy( msg->data + 4, chan->fragmentBuffer, chan->fragmentLength );
+		memcpy( msg->data + 4, FRAGMENT( chan ), chan->fragmentLength );
 		msg->cursize = chan->fragmentLength + 4;
 		chan->fragmentLength = 0;
 		msg->readcount = 4; // past the sequence number

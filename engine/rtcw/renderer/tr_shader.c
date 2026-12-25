@@ -3039,7 +3039,7 @@ void    R_ShaderList_f( void ) {
 #define MAX_SHADER_STRING_POINTERS  100000
 #ifdef RTCW_PORT	// 16 MB console
 #undef MAX_SHADER_STRING_POINTERS
-#define MAX_SHADER_STRING_POINTERS 65536
+#define MAX_SHADER_STRING_POINTERS 4096
 #endif
 shaderStringPointer_t shaderStringPointerList[MAX_SHADER_STRING_POINTERS];
 
@@ -3073,7 +3073,7 @@ static void BuildShaderChecksumLookup( void ) {
 
 		if ( !Q_stricmp( token, "{" ) ) {
 			// skip braced section
-			SkipBracedSection( &p, 0 );
+			SkipBracedSection( &p, 1 );
 			continue;
 		}
 

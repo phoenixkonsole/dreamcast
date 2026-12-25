@@ -18,6 +18,7 @@ void *RT_LoadModule( const char *name, void **entry, intptr_t ( *syscalls )( int
 void RT_Init( void );
 void RT_Fatal( void ) __attribute__( ( noreturn ) );
 int RT_HeapUsed( void );
+int RT_HunkSize( void );
 void RT_Memory( const char *what );
 
 /* ---- the picture: rt_gl.c turns OpenGL calls into triangles on the screen */

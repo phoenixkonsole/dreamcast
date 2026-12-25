@@ -234,8 +234,15 @@ void fill_fopen_filefunc (pzlib_filefunc_def)
     pzlib_filefunc_def->opaque = NULL;
 }
 
+#ifdef __DREAMCAST__
+void RT_ArchiveFuncs( zlib_filefunc64_def *def );
+#endif
 void fill_fopen64_filefunc (zlib_filefunc64_def*  pzlib_filefunc_def)
 {
+#ifdef __DREAMCAST__
+    RT_ArchiveFuncs(pzlib_filefunc_def);    /* whole sectors, one buffer for all: rtcw/sys/rt_dc.c */
+    return;
+#endif
     pzlib_filefunc_def->zopen64_file = fopen64_file_func;
     pzlib_filefunc_def->zread_file = fread_file_func;
     pzlib_filefunc_def->zwrite_file = fwrite_file_func;

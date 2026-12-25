@@ -94,6 +94,19 @@ Q_EXPORT intptr_t vmMain( intptr_t command, intptr_t arg0, intptr_t arg1, intptr
 cg_t cg;
 cgs_t cgs;
 centity_t cg_entities[MAX_GENTITIES];
+#ifdef RTCW_PORT
+/* Clear what the figures have and tie it to their entities. The numbers below MAX_CLIENTS
+ * are figures, all others share one that nobody looks at. */
+void CG_LinkPlayers( void ) {
+	static playerEntity_t players[MAX_CLIENTS + 2];
+	int i;
+	memset( players, 0, sizeof( players ) );
+	for ( i = 0; i < MAX_GENTITIES; i++ ) {
+		cg_entities[i].pep = &players[i < MAX_CLIENTS ? i : MAX_CLIENTS];
+	}
+	cg.predictedPlayerEntity.pep = &players[MAX_CLIENTS + 1];
+}
+#endif
 weaponInfo_t cg_weapons[MAX_WEAPONS];
 itemInfo_t cg_items[MAX_ITEMS];
 
@@ -2283,6 +2296,9 @@ void CG_Init( int serverMessageNum, int serverCommandSequence ) {
 	memset( &cgs, 0, sizeof( cgs ) );
 	memset( &cg, 0, sizeof( cg ) );
 	memset( cg_entities, 0, sizeof( cg_entities ) );
+#ifdef RTCW_PORT
+	CG_LinkPlayers();
+#endif
 	memset( cg_weapons, 0, sizeof( cg_weapons ) );
 	memset( cg_items, 0, sizeof( cg_items ) );
 

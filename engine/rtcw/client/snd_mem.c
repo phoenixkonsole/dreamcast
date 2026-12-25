@@ -82,6 +82,9 @@ void SND_setup(void) {
 	cv = Cvar_Get( "com_soundMegs", DEF_COMSOUNDMEGS, CVAR_LATCH | CVAR_ARCHIVE );
 
 	scs = (cv->integer*1536);
+#ifdef __DREAMCAST__
+	scs = 512;              // 1 MB
+#endif
 
 	buffer = malloc(scs*sizeof(sndBuffer) );
 	// allocate the stack based hunk allocator
@@ -253,7 +256,13 @@ qboolean S_LoadSound( sfx_t *sfx )
 		sfx->soundLength = ResampleSfxRaw( samples, info.channels, info.rate, info.width, info.samples, data + info.dataofs );
 		S_AdpcmEncodeSound(sfx, samples);
 #if 0
-	} else if (info.channels == 1 && info.samples>(SND_CHUNK_SIZE*16) && info.width >1) {
+	} else if (info.channels == 1 && info.samples>
+#ifdef RTCW_PORT
+			SND_CHUNK_SIZE / 2
+#else
+			(SND_CHUNK_SIZE*16)
+#endif
+			 && info.width >1) {
 		sfx->soundCompressionMethod = 3;
 		sfx->soundData = NULL;
 		sfx->soundLength = ResampleSfxRaw( samples, info.channels, info.rate, info.width, info.samples, (data + info.dataofs) );

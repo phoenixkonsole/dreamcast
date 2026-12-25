@@ -2184,7 +2184,11 @@ void MSG_initHuffman( void ) {
 	msgInit = qtrue;
 	Huff_Init( &msgHuff );
 	for ( i = 0; i < 256; i++ ) {
+#ifdef RTCW_PORT	// both ends are here, so the tree may be a coarser one: 10 s less at the start
+		for ( j = 0; j < msg_hData[i]; j += 256 ) {
+#else
 		for ( j = 0; j < msg_hData[i]; j++ ) {
+#endif
 			Huff_addRef( &msgHuff.compressor,    (byte)i );           /* Do update */
 			Huff_addRef( &msgHuff.decompressor,  (byte)i );           /* Do update */
 		}

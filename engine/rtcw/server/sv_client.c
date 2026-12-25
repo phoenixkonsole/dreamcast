@@ -544,6 +544,9 @@ gotnewcl:
 	// accept the new client
 	// this is the only place a client_t is ever initialized
 	*newcl = temp;
+#ifdef RTCW_PORT
+	Com_Memset( SV_FRAMES( newcl ), 0, sizeof( SV_FRAMES( newcl ) ) );
+#endif
 	clientNum = newcl - svs.clients;
 	ent = SV_GentityNum( clientNum );
 	newcl->gentity = ent;
@@ -1684,7 +1687,7 @@ static void SV_UserMove( client_t *cl, msg_t *msg, qboolean delta ) {
 	}
 
 	// save time for ping calculation
-	cl->frames[ cl->messageAcknowledge & PACKET_MASK ].messageAcked = svs.time;
+	SV_FRAMES( cl )[ cl->messageAcknowledge & PACKET_MASK ].messageAcked = svs.time;
 
 	// if this is the first usercmd we have received
 	// this gamestate, put the client into the world
