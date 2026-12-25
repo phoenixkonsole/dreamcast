@@ -63,6 +63,10 @@ static int run(int n, char **files)
 	int bad = 0;
 
 	JS_SetMaxStackSize(rt, 160 * 1024);
+#ifndef __DREAMCAST__
+	if (getenv("STRIP"))    /* as in the browser */
+		JS_SetStripInfo(rt, JS_STRIP_DEBUG);
+#endif
 	JSValue global = JS_GetGlobalObject(ctx);
 	JS_SetPropertyStr(ctx, global, "print", JS_NewCFunction(ctx, print, "print", 1));
 	JS_SetPropertyStr(ctx, global, "now", JS_NewCFunction(ctx, now, "now", 0));

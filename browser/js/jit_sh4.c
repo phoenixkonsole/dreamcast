@@ -647,9 +647,15 @@ static void addv(jgen *g, int m, int n, int sub)
 #ifdef __DREAMCAST__
     NM(sub ? 0x300B : 0x300F, n, m);
 #else
-    if (sub) {
-        NM(0x300B, n, m);
-    } else {                    /* qemu before 9.0 writes the result to M */
+    if (sub) {                  /* qemu before 9.0 has T wrong */
+        mov(n, 3);
+        NM(0x200A, 3, m);
+        mov(n, 1);
+        NM(0x3008, n, m);
+        NM(0x200A, 1, n);
+        NM(0x2009, 1, 3);
+        o(g, 0x4100);           /* shll r1 */
+    } else {                    /* and here it writes the result to M */
         mov(m, 3);
         NM(0x300F, n, 3);
         mov(3, n);
@@ -3635,7 +3641,18 @@ static int js_jit_new(JSContext *ctx, JSFunctionBytecode *b)
         goto end;
     g->leader[0] |= 2;
     for (i = 0; i < g->nloc; i++)
-        g->captured[i] = b->vardefs == NULL || b->vardefs[i].is_captured;
+        g->captured[i] = b->vardefs != NULL && b->vardefs[i].is_captured;
+    if (b->vardefs == NULL)
+        /* without debug data: ask the functions in this one what they use */
+        for (i = 0; i < b->cpool_count; i++) {
+            JSFunctionBytecode *f;
+            if (JS_VALUE_GET_TAG(b->cpool[i]) != JS_TAG_FUNCTION_BYTECODE)
+                continue;
+            f = JS_VALUE_GET_PTR(b->cpool[i]);
+            for (l = 0; l < f->closure_var_count; l++)
+                if (f->closure_var[l].is_local)
+                    g->captured[f->closure_var[l].var_idx + (f->closure_var[l].is_arg ? 0 : b->arg_count)] = 1;
+        }
     for (i = 0; i < len; i += l) {
         const uint8_t *p = b->byte_code_buf + i;
         l = jit_opcode[*p].size;

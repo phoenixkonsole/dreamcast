@@ -1790,3 +1790,16 @@ index 82e0de9..da19a7d 100644
  
  /**
   * Handle redraw requests for text areas
+diff --git a/netsurf/frontends/framebuffer/fetch.c b/netsurf/frontends/framebuffer/fetch.c
+index 23cbb4f..4041257 100644
+--- a/netsurf/frontends/framebuffer/fetch.c
++++ b/netsurf/frontends/framebuffer/fetch.c
+@@ -87,6 +87,8 @@ static const char *fetch_filetype(const char *unix_path)
+ 		return "image/svg";
+ 	if (2 < l && strcasecmp(unix_path + l - 3, "bmp") == 0)
+ 		return "image/bmp";
++	if (2 < l && strcasecmp(unix_path + l - 3, ".js") == 0)
++		return "text/javascript";
+ 	return "text/html";
+ }
+ 

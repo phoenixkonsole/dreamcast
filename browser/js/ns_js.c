@@ -51,6 +51,17 @@
 /* the nodes themselves: walking the tree is what scripts do most */
 #include "html/html_element.h"
 
+#ifdef __DREAMCAST__
+#include <malloc.h>
+#include <unistd.h>
+#include "dc_ui.h"
+#define TELL dc_report          /* test discs say what the scripts say */
+#elif defined(JS_DEBUG)
+#define TELL true
+#else
+#define TELL false
+#endif
+
 #include "engine.h"
 #include "ns_js.h"
 #include "prelude.h"
@@ -151,16 +162,16 @@ static void js_report(struct jsthread *t)
 	const char *s = JS_ToCString(t->ctx, e);
 
 	NSLOG(netsurf, WARNING, "script: %s", s != NULL ? s : "?");
-#ifdef JS_DEBUG
-	printf("JS: %s\n", s != NULL ? s : "?");
-	if (JS_IsObject(e)) {
-		JSValue v = JS_GetPropertyStr(t->ctx, e, "stack");
-		const char *c = JS_ToCString(t->ctx, v);
-		printf("%s", c != NULL ? c : "");
-		JS_FreeCString(t->ctx, c);
-		JS_FreeValue(t->ctx, v);
+	if (TELL) {
+		printf("JS: %s\n", s != NULL ? s : "?");
+		if (JS_IsObject(e)) {
+			JSValue v = JS_GetPropertyStr(t->ctx, e, "stack");
+			const char *c = JS_ToCString(t->ctx, v);
+			printf("%s", c != NULL ? c : "");
+			JS_FreeCString(t->ctx, c);
+			JS_FreeValue(t->ctx, v);
+		}
 	}
-#endif
 	JS_FreeCString(t->ctx, s);
 	JS_FreeValue(t->ctx, e);
 }
@@ -3359,9 +3370,8 @@ METHOD(d_log)
 {
 	const char *s = JS_ToCString(ctx, argv[0]);
 	NSLOG(netsurf, INFO, "console: %s", s != NULL ? s : "?");
-#ifdef JS_DEBUG
-	printf("LOG: %s\n", s != NULL ? s : "?");
-#endif
+	if (TELL)
+		printf("LOG: %s\n", s != NULL ? s : "?");
 	JS_FreeCString(ctx, s);
 	return JS_UNDEFINED;
 }
@@ -4166,6 +4176,7 @@ static JSValue js_prelude(struct jsthread *t)
 nserror js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **thread)
 {
 	struct jsthread *t = calloc(1, sizeof(*t));
+	uint64_t begun = now_ms();
 	JSClassDef node_def = { .class_name = "Node" }, map_def = { "Map of names", map_finalizer, map_mark, NULL, &map_exotic };
 	JSValue r;
 	int i;
@@ -4205,6 +4216,13 @@ nserror js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **th
 	if (i)
 		goto fail;
 	*thread = t;
+#ifdef __DREAMCAST__
+	if (TELL && access("/cd/res/nojit", F_OK) == 0)
+		js_engine_jit(false);
+#endif
+	if (TELL)
+		printf("JS: ready after %d ms, %d KB\n", (int)(now_ms() - begun),
+				(int)(js_engine_memory(t->rt) / 1024));
 	return NSERROR_OK;
 fail:
 	js_destroythread(t);
@@ -4241,6 +4259,8 @@ void js_destroythread(jsthread *t)
 	unsigned i;
 
 	js_closethread(t);
+	if (TELL)
+		js_engine_tell(t->rt);
 	js_engine_drop(t->rt);
 	for (i = 0; i < t->room; i++)
 		if (t->nodes[i] != NULL)
@@ -4254,6 +4274,7 @@ bool js_exec(jsthread *t, const uint8_t *txt, size_t txtlen, const char *name)
 {
 	JSValue r;
 	char *s;
+	uint64_t begun;
 
 	if (t == NULL || t->closed || txt == NULL || txtlen == 0)
 		return false;
@@ -4262,10 +4283,15 @@ bool js_exec(jsthread *t, const uint8_t *txt, size_t txtlen, const char *name)
 		return false;
 	memcpy(s, txt, txtlen);
 	s[txtlen] = 0;
+	begun = now_ms();
 	js_enter(t);
 	r = JS_Eval(t->ctx, s, txtlen, name != NULL ? name : "?", JS_EVAL_TYPE_GLOBAL);
 	free(s);
 	js_done(t, r);
+	if (TELL) {
+		printf("JS: %d KB took %d ms\n", (int)(txtlen / 1024), (int)(now_ms() - begun));
+		js_engine_tell(t->rt);
+	}
 	return !t->closed;
 }
 

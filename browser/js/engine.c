@@ -227,3 +227,21 @@ int js_engine_only_ref(JSValueConst v)
     JSObject *p = JS_VALUE_GET_OBJ(v);
     return p->header.ref_count == 1 && p->shape->prop_count == 0;
 }
+
+void js_engine_jit(bool on)
+{
+#ifdef JS_JIT
+    js_jit_on = on;
+#endif
+}
+
+void js_engine_tell(JSRuntime *rt)
+{
+    printf("JS: memory %u KB", (unsigned)(js_engine_memory(rt) / 1024));
+#ifdef JS_JIT
+    printf(", %s: %d functions translated, %d not, %d KB, now %u KB, %d wrong guesses",
+           js_jit_on ? "JIT" : "no JIT", js_jit_stat[0], js_jit_stat[3], js_jit_stat[1] / 1024,
+           (unsigned)jit_memory / 1024, js_jit_stat[2]);
+#endif
+    printf("\n");
+}
