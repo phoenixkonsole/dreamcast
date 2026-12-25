@@ -304,7 +304,10 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - [x] Effekte über das ganze Bild: Berserk, Doppelsicht nach Treffern und die
   Bilder der Visionen (`ShowView`, `DrawBefore`, `TintScreen`). Die Sicht geht
   dafür erst in eine Textur. Statt in Grau und dann Rot färbt die Vision nur
-- 🟠 Hitzeflimmern (Materialien mit `_currentRender` und Normal-Map)
+- [x] Druckwellen und starke Verzerrungen der Partikel (`NoteHaze`, `DrawHaze`,
+  abschaltbar mit `r_dcHaze 0`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Verzerrung auf Flächen und Modellen: Glasscheiben, Wasser, die
+  `vp1`-Flächen der Karten, unsichtbare Marines, das Geschoss der BFG
 - 🟠 The Dark Mod: Unschärfe unter Wasser
 - [x] Einschusslöcher, Blut und Brandflecken auf Wänden, Böden und Türen
   (`DC_AddDecal`, `MakeDecals`), höchstens 64 gleichzeitig. Messung in
