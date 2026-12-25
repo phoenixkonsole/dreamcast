@@ -2327,6 +2327,11 @@ qboolean AICast_ScriptAction_ChangeLevel( cast_state_t *cs, char *params ) {
 
 #ifdef RTCW_PORT	// the next part of the same level: at once, and all is kept (see rtcw/tools/split.py)
 	if ( strstr( params, " part" ) ) {
+		const char *need = strstr( params, " need " );
+		if ( need && !( player->missionObjectives & ( 1 << ( atoi( need + 6 ) - 1 ) ) ) ) {
+			trap_SendServerCommand( -1, "cp objectivesnotcomplete" );
+			return qtrue;
+		}
 		G_SavePersistant( newstr );
 		trap_SetConfigstring( CS_SCREENFADE, va( "1 %i %i", level.time, exitTime ) );
 		level.reloadDelayTime = level.time + exitTime + 100;

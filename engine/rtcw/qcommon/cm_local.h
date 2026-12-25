@@ -46,6 +46,15 @@ typedef struct {
 	int children[2];                // negative numbers are leafs
 } cNode_t;
 
+#ifdef RTCW_PORT
+typedef unsigned short leafIndex_t;
+typedef struct {                        // 16 bytes instead of 24
+	short cluster, area;
+	unsigned short numLeafBrushes, numLeafSurfaces;
+	int firstLeafBrush, firstLeafSurface;
+} cLeaf_t;
+#else
+typedef int leafIndex_t;
 typedef struct {
 	int cluster;
 	int area;
@@ -56,6 +65,7 @@ typedef struct {
 	int firstLeafSurface;
 	int numLeafSurfaces;
 } cLeaf_t;
+#endif
 
 typedef struct cmodel_s {
 	vec3_t mins, maxs;
@@ -120,10 +130,10 @@ typedef struct {
 	cLeaf_t     *leafs;
 
 	int numLeafBrushes;
-	int         *leafbrushes;
+	leafIndex_t         *leafbrushes;
 
 	int numLeafSurfaces;
-	int         *leafsurfaces;
+	leafIndex_t         *leafsurfaces;
 
 	int numSubModels;
 	cmodel_t    *cmodels;

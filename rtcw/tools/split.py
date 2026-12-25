@@ -11,10 +11,11 @@ import struct
 import numpy as np
 
 FAR = 99999
-# box: x0 y0 z0 x1 y1 z1. leave: the target of the ai_trigger that ends the part. start: origin and
-# angle of the player. lock: positions of doors that lead back. begin: what the player's script
-# does at the start of a part, in place of the opening scene of the level. drop: triggers that
-# begin replaces.
+# box: x0 y0 z0 x1 y1 z1. leave: the target of the ai_trigger that ends the part. need: the
+# objective without which it does not end. start: origin and angle of the player. lock: positions
+# of doors that lead back. barrier: invisible pillars where no door is. begin: what the player's
+# script does at the start of a part, in place of the opening scene of the level. drop: triggers
+# that begin replaces.
 TRIGGERS = ("ai_trigger", "target_script_trigger")
 LEVELS = {
     "escape1": [        # cells; passages; yard and tower; meeting room; inside of the castle
@@ -36,14 +37,18 @@ LEVELS = {
              start=(-1744, 650, 160), angle=90, lock=[(-1715, 571, 200)], drop=["action20"],
              begin="mu_queue sound/music/m_moving|wait 1500|trigger player action20"),
     ],
-    "crypt1": [         # hall; tombs around the gate; behind the gate
+    "crypt1": [         # hall; tombs around the gate; behind the gate; the last hall
         dict(boxes=[(100, 776, -FAR, FAR, FAR, FAR), (-FAR, 1400, 300, 100, FAR, FAR)], leave="action2"),
         dict(boxes=[(-FAR, 112, -FAR, FAR, 790, FAR), (-FAR, 790, -FAR, 100, 1400, 300)],
-             start=(384, 740, 32), angle=270, barrier=(384, 850, 0), drop=["action2"],
+             start=(384, 740, 32), angle=270, barrier=[(384, 850, 0)], drop=["action2"],
              begin="wait 500|trigger player action2", leave="action6getup"),
-        dict(boxes=[(-FAR, -FAR, -FAR, FAR, 126, FAR)],
+        dict(boxes=[(-520, -FAR, -FAR, FAR, 126, FAR)],
              start=(-128, 84, 32), angle=270, lock=[(-128, 120, 95)], drop=["action6getup"],
-             begin="wait 500|trigger player bseq|trigger player action6|wait 1500|trigger player action6getup"),
+             begin="wait 500|trigger player bseq|trigger player action6|wait 1500|trigger player action6getup",
+             leave="action9", need=1, barrier=[(-500, -384, 0)]),       # not without the journal
+        dict(boxes=[(-FAR, -FAR, -FAR, -400, 126, FAR)],
+             start=(-450, -384, 32), angle=180, barrier=[(-360, -384, 0)], drop=["action9"],
+             begin="mu_queue sound/music/c_chant|wait 500|trigger player action9"),
     ],
 }
 ENTS, SHADERS, PLANES, NODES, LEAFS, LEAFSURFS, LEAFBRUSHES, MODELS, BRUSHES, SIDES, VERTS, INDEXES, FOGS, SURFS, LMAPS, GRID, VIS = range(17)
@@ -246,7 +251,8 @@ def choose(level, part, number):
             raise ValueError("no playerstart in the script of the player")
         player = re.sub(r"mu_start[^\n]*", "", player)
     if "leave" in part:
-        player = player.rstrip()[:-1] + f"\ttrigger nextpart\n\t{{\n\t\tchangelevel {part_name(level.name, number + 1)} 250 part\n\t}}\n}}"
+        need = f" need {part['need']}" if "need" in part else ""
+        player = player.rstrip()[:-1] + f"\ttrigger nextpart\n\t{{\n\t\tchangelevel {part_name(level.name, number + 1)} 250 part{need}\n\t}}\n}}"
     ai["player"] = player
     out = []
     for i in sorted(keep):
@@ -254,14 +260,16 @@ def choose(level, part, number):
         place = level.place(e)
         if e.get("classname") in TRIGGERS and e.get("target") == part.get("leave", 0):
             e["target"] = "nextpart"
+            if "need" in part:
+                e["wait"] = "3"         # not only once
         if place and e.get("classname", "").startswith("func_door"):
             if any(np.abs(place[0] - x).max() < 40 for x in part.get("lock", ())):
                 e["key"] = "-1"
         out.append(e)
     if number:
         out.append({"classname": "info_player_start", "origin": "%d %d %d" % part["start"], "angle": str(part["angle"])})
-    if "barrier" in part:
-        out.append({"classname": "port_barrier", "origin": "%d %d %d" % part["barrier"]})
+    for at in part.get("barrier", ()):
+        out.append({"classname": "port_barrier", "origin": "%d %d %d" % at})
     text = lambda s: "".join(f"{n}\n{t}\n\n" for n, t in s.items()).encode("latin-1")
     return out, text(ai), text(script)
 

@@ -289,7 +289,9 @@ void RT_Memory( const char *what ) {
 #ifdef __DREAMCAST__
 	{
 		void RT_SoundLog( void );
+		int RT_HeapLeft( void );
 		RT_SoundLog();
+		printf( "[RT] %i KB left outside of the hunk\n", RT_HeapLeft() / 1024 );
 	}
 #endif
 	fflush( stdout );

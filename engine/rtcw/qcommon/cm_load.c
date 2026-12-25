@@ -135,7 +135,7 @@ void CMod_LoadSubmodels( lump_t *l ) {
 	dmodel_t    *in;
 	cmodel_t    *out;
 	int i, j, count;
-	int         *indexes;
+	leafIndex_t *indexes;
 
 	in = ( void * )( cmod_base + l->fileofs );
 	if ( l->filelen % sizeof( *in ) ) {
@@ -169,14 +169,14 @@ void CMod_LoadSubmodels( lump_t *l ) {
 
 		// make a "leaf" just to hold the model's brushes and surfaces
 		out->leaf.numLeafBrushes = LittleLong( in->numBrushes );
-		indexes = Hunk_Alloc( out->leaf.numLeafBrushes * 4, h_high );
+		indexes = Hunk_Alloc( out->leaf.numLeafBrushes * sizeof( *indexes ), h_high );
 		out->leaf.firstLeafBrush = indexes - cm.leafbrushes;
 		for ( j = 0 ; j < out->leaf.numLeafBrushes ; j++ ) {
 			indexes[j] = LittleLong( in->firstBrush ) + j;
 		}
 
 		out->leaf.numLeafSurfaces = LittleLong( in->numSurfaces );
-		indexes = Hunk_Alloc( out->leaf.numLeafSurfaces * 4, h_high );
+		indexes = Hunk_Alloc( out->leaf.numLeafSurfaces * sizeof( *indexes ), h_high );
 		out->leaf.firstLeafSurface = indexes - cm.leafsurfaces;
 		for ( j = 0 ; j < out->leaf.numLeafSurfaces ; j++ ) {
 			indexes[j] = LittleLong( in->firstSurface ) + j;
@@ -374,7 +374,7 @@ CMod_LoadLeafBrushes
 */
 void CMod_LoadLeafBrushes( lump_t *l ) {
 	int i;
-	int         *out;
+	leafIndex_t *out;
 	int         *in;
 	int count;
 
@@ -384,7 +384,7 @@ void CMod_LoadLeafBrushes( lump_t *l ) {
 	}
 	count = l->filelen / sizeof( *in );
 
-	cm.leafbrushes = Hunk_Alloc( count * sizeof( *cm.leafbrushes ), h_high );
+	cm.leafbrushes = Hunk_Alloc( ( count + BOX_BRUSHES ) * sizeof( *cm.leafbrushes ), h_high );
 	cm.numLeafBrushes = count;
 
 	out = cm.leafbrushes;
@@ -401,7 +401,7 @@ CMod_LoadLeafSurfaces
 */
 void CMod_LoadLeafSurfaces( lump_t *l ) {
 	int i;
-	int         *out;
+	leafIndex_t *out;
 	int         *in;
 	int count;
 

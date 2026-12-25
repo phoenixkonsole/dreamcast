@@ -33,7 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #define MAX_CORONAS     32          //----(SA)	not really a reason to limit this other than trying to keep a reasonable count
 #define MAX_DLIGHTS     32          // can't be increased, because bit flags are used on surfaces
 #ifdef RTCW_PORT	// 16 MB console
-#define	REFENTITYNUM_BITS	9
+#define	REFENTITYNUM_BITS	8
 #else
 #define	REFENTITYNUM_BITS	10		// can't be increased without changing drawsurf bit packing
 #endif

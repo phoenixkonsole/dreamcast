@@ -758,7 +758,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	FS_ClearPakReferences( 0 );
 
 #ifdef RTCW_PORT	// one player on this machine, the other clients are AI
-	svs.numSnapshotEntities = PACKET_BACKUP * MAX_SNAPSHOT_ENTITIES;
+	svs.numSnapshotEntities = 2 * MAX_SNAPSHOT_ENTITIES;
 #endif
 	// allocate the snapshot entities on the hunk
 	svs.snapshotEntities = Hunk_Alloc( sizeof( entityState_t ) * svs.numSnapshotEntities, h_high );

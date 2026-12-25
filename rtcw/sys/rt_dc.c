@@ -1,4 +1,5 @@
 /* Start, controller, keyboard, mouse and sound on the Dreamcast. GPL-3.0-or-later. */
+#include <malloc.h>
 #include <kos.h>
 #include <kos/dbglog.h>
 #include <dc/spu.h>
@@ -95,6 +96,10 @@ int RT_HunkSize( void ) {
 	int size = ( left - RT_OUTSIDE_KB * 1024 ) & ~4095;
 	printf( "[RT] %d KB free, %d KB of them for levels\n", left / 1024, size / 1024 );
 	return size;
+}
+/* what malloc() can still get: never used, and given back */
+int RT_HeapLeft( void ) {
+	return (int)( _arch_mem_top - 65536 - (uint32_t)sbrk( 0 ) ) + mallinfo().fordblks;
 }
 void RT_Fatal( void ) {
 	thd_sleep( 3000 );
