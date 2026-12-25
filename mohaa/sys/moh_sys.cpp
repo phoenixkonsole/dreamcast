@@ -42,9 +42,14 @@ int Sys_Milliseconds(void) {
     if (!base) base = tv.tv_sec;
     return (tv.tv_sec - base) * 1000 + tv.tv_usec / 1000;
 }
+unsigned MOH_slept;                     // microseconds
 void Sys_Sleep(int ms) {
     if (MOH_testClock >= 0) { MOH_testClock += ms > 0 ? ms : 1; return; }
+    timeval a, b;
+    gettimeofday(&a, nullptr);
     if (ms > 0) usleep(ms * 1000);
+    gettimeofday(&b, nullptr);
+    MOH_slept += (b.tv_sec - a.tv_sec) * 1000000 + b.tv_usec - a.tv_usec;
 }
 void NET_Sleep(int ms) { Sys_Sleep(ms > 5 ? 5 : ms); }
 

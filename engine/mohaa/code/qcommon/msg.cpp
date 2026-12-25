@@ -114,18 +114,22 @@ Handles byte ordering and avoids alignment errors
 void MSG_initHuffman( void );
 
 void MSG_Init( msg_t *buf, byte *data, size_t length ) {
+#ifndef MOHAA_PORT // takes 10 s on the Dreamcast: only when something is packed
 	if (!msgInit) {
 		MSG_initHuffman();
 	}
+#endif
 	Com_Memset (buf, 0, sizeof(*buf));
 	buf->data = data;
 	buf->maxsize = length;
 }
 
 void MSG_InitOOB( msg_t *buf, byte *data, size_t length ) {
+#ifndef MOHAA_PORT // takes 10 s on the Dreamcast: only when something is packed
 	if (!msgInit) {
 		MSG_initHuffman();
 	}
+#endif
 	Com_Memset (buf, 0, sizeof(*buf));
 	buf->data = data;
 	buf->maxsize = length;
@@ -303,6 +307,9 @@ void MSG_WriteBits( msg_t *msg, int value, int bits ) {
 			Com_Error(ERR_DROP, "can't write %d bits", bits);
 		}
 	} else {
+#ifdef MOHAA_PORT
+		if (!msgInit) MSG_initHuffman();
+#endif
 		value &= (0xffffffff>>(32-bits));
 		if (bits&7) {
 			int nbits;
@@ -384,6 +391,9 @@ int MSG_ReadBits( msg_t *msg, int bits ) {
 		else
 			Com_Error(ERR_DROP, "can't read %d bits", bits);
 	} else {
+#ifdef MOHAA_PORT
+		if (!msgInit) MSG_initHuffman();
+#endif
 		nbits = 0;
 		if (bits&7) {
 			nbits = bits&7;

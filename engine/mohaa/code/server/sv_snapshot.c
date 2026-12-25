@@ -1294,6 +1294,11 @@ void SV_SendClientMessages(void)
 		if(!c->state)
 			continue;		// not connected
 
+#ifdef MOHAA_PORT
+		if(c->netchan.remoteAddress.type == NA_BOT)
+			continue;		// the local player reads the entities directly
+#endif
+
 		if(svs.time - c->lastSnapshotTime < c->snapshotMsec * com_timescale->value)
 			continue;		// It's not time yet
 

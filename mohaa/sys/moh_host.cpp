@@ -4,6 +4,7 @@
 #include "../../engine/mohaa/code/qcommon/qcommon.h"
 #include "../../engine/mohaa/code/server/server.h"
 #include "moh_game.h"
+#include "moh_play.h"
 #include <unistd.h>
 extern "C" void MOH_Profile(const char *file);
 
@@ -19,10 +20,14 @@ int main(int argc, char **argv) {
     NET_Init();
     for (int i = 0; i < frames; ++i) {
         Com_Frame();
+        if (i == 2) printf("[moh] player joined: %d\n", playJoin());
+        if (i > 20) playMove({i % 200 < 100 ? 1.f : 0.f, 0, 0, i * 0.7f, 0, BUTTON_RUN}, svs.time);
+        while (const char *text = playCommand()) printf("[to player] %s\n", text);
         if (i < 3 || i == frames - 1) MOH_Memory(va("frame %d", i));
     }
     Cbuf_ExecuteText(EXEC_NOW, "meminfo\n");
     printf("[moh] state %d, time %d, entities %d\n", sv.state, svs.time, ge ? ge->num_entities : 0);
+    { playerState_t *p = SV_GameClientNum(0); printf("[moh] player at %.1f %.1f %.1f, health %d, type %d, fov %.0f\n", p->origin[0], p->origin[1], p->origin[2], p->stats[STAT_HEALTH], p->pm_type, p->fov); }
     if (const char *file = getenv("MOH_STATE")) {       // to compare two versions
         FILE *f = fopen(file, "w");
         for (int i = 0; i < ge->num_entities; ++i) {

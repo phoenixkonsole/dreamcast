@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """The files the game logic needs, in one small archive for the disc.
 
-  pack.py GAMEFOLDER MAP anims.dat OUT      writes OUT/main/pak0.pk3 and anims.dat
+  pack.py GAMEFOLDER MAP anims.dat OUT [LOG]    writes OUT/main/pak0.pk3 and anims.dat
+
+LOG: of mohgame with "+set fs_debug 1". The files then lie in the order in which
+the game reads them, so the drive does not have to seek.
 
 Without pictures, sounds and movements; of the map only what collision, scripts
 and visibility need. anims.dat comes from build/mohaa/bake/mohbake.
 The result contains game data: keep it to yourself."""
 import os
+import re
 import shutil
 import struct
 import sys
 import zipfile
 
-from pk3 import Files
+from pk3 import Files, clean
 
 TEXTS = ('.scr', '.tik', '.txt', '.st', '.skd', '.fcm', '.cfg')
 MASKS = ('textures/common/', 'textures/interior/', 'textures/models/items/', 'textures/sky/')
@@ -61,17 +65,21 @@ def small_map(data):
 
 
 def main():
-    if len(sys.argv) != 5:
+    if len(sys.argv) not in (5, 6):
         raise SystemExit(__doc__)
-    folder, name, anims, out = sys.argv[1:]
+    folder, name, anims, out = sys.argv[1:5]
     files = Files(folder)
     if f'maps/{name}.bsp' not in files:
         raise SystemExit(f'no maps/{name}.bsp below {folder}')
     os.makedirs(f'{out}/main', exist_ok=True)
     shutil.copyfile(anims, f'{out}/main/anims.dat')
+    order = {}
+    if len(sys.argv) == 6:
+        for path in re.findall(r'FS_FOpenFileRead: (.+?) \(found', open(sys.argv[5], encoding='latin1').read()):
+            order.setdefault(clean(path), len(order))
     count = 0
     with zipfile.ZipFile(f'{out}/main/pak0.pk3', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as pack:
-        for path in files.names(''):
+        for path in sorted(files.names(''), key=lambda n: order.get(n, len(order))):
             if path.startswith('maps/') and not path.startswith(f'maps/{name}'):
                 continue
             if path == f'maps/{name}.bsp':

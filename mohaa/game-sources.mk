@@ -24,7 +24,6 @@ MAIN := \
 	qcommon/crc.c \
 	qcommon/cvar.c \
 	qcommon/files.cpp \
-	qcommon/ioapi.c \
 	qcommon/huffman.cpp \
 	qcommon/md4.c \
 	qcommon/md5.c \

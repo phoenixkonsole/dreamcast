@@ -724,7 +724,11 @@ TIKI_InitSetup
 */
 void TIKI_InitSetup(dloaddef_t *ld)
 {
+#ifdef MOHAA_PORT
+    MSG_InitOOB(ld->modelBuf, ld->modelData, 8192); // plain bytes, not packed
+#else
     MSG_Init(ld->modelBuf, ld->modelData, 8192);
+#endif
 }
 
 /*
@@ -960,7 +964,11 @@ qboolean TIKI_LoadSetup(
 
     MSG_Init(&msg, modelData, modelDataSize);
     msg.cursize = modelDataSize;
+#ifdef MOHAA_PORT
+    MSG_BeginReadingOOB(&msg);
+#else
     MSG_BeginReading(&msg);
+#endif
 
     memset(tiki, 0, sizeof(dtiki_t));
     memset(loadsurfaces, 0, sizeof(dloadsurface_t) * 24);

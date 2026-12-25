@@ -6,9 +6,10 @@
 #include "../../engine/mohaa/code/skeletor/skeletor.h"
 #include "../../engine/mohaa/code/tiki/tiki_files.h"
 #include "moh_anim.h"
+#include "moh_disc.h"
 #include "moh_game.h"
 
-static fileHandle_t file;
+static Disc file;
 static int count, loaded, readings;
 static unsigned *hashes, use, bytes;
 static skelAnimDataGameHeader_t *anims;
@@ -17,22 +18,21 @@ int MOH_animCache = 1024 * 1024;
 static void Open() {
     AnimFileHead head;
     if (count) return;
-    FS_FOpenFileRead("anims.dat", &file, qtrue, qtrue);
-    if (!file) Com_Error(ERR_FATAL, "anims.dat is missing");
-    FS_Read(&head, sizeof(head), file);
+    if (!discOpen(file, va("%s/main/anims.dat", Cvar_VariableString("fs_basepath")))) Com_Error(ERR_FATAL, "anims.dat is missing");
+    discRead(file, &head, sizeof(head));
     if (memcmp(head.magic, "MOHA", 4)) Com_Error(ERR_FATAL, "anims.dat is of another version");
     for (unsigned i = 0; i < head.channels; ++i) {
         char name[32];
-        FS_Read(name, sizeof(name), file);
+        discRead(file, name, sizeof(name));
         if (skeletor_c::m_channelNames.RegisterChannel(name) != int(i)) Com_Error(ERR_FATAL, "anims.dat must be opened before the models");
     }
     count = head.anims;
     hashes = static_cast<unsigned *>(malloc(count * 4));
-    FS_Read(hashes, count * 4, file);
+    discRead(file, hashes, count * 4);
     anims = static_cast<skelAnimDataGameHeader_t *>(calloc(count, sizeof(*anims)));
     for (int i = 0; i < count; ++i) {
         AnimEntry e;
-        FS_Read(&e, sizeof(e), file);
+        discRead(file, &e, sizeof(e));
         skelAnimDataGameHeader_t &a = anims[i];
         a.flags = e.flags;
         a.frameTime = e.frameTime;
@@ -82,8 +82,8 @@ static const byte *Load(skelAnimDataGameHeader_t *a) {
     }
     a->data = static_cast<byte *>(malloc(a->size));
     if (!a->data) Com_Error(ERR_FATAL, "no memory for an animation");
-    FS_Seek(file, a->offset, FS_SEEK_SET);
-    FS_Read(a->data, a->size, file);
+    file.at = a->offset;
+    discRead(file, a->data, a->size);
     bytes += a->size;
     ++loaded;
     ++readings;
