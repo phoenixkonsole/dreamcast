@@ -104,10 +104,17 @@ dc_CXX   := kos-c++
 dc_CC    := kos-cc
 # int32_t is a long in newlib, the templates of the engine want an int
 dc_OPT   ?= -Os -g1 -U__INT32_TYPE__ -D__INT32_TYPE__=int -U__UINT32_TYPE__ '-D__UINT32_TYPE__=unsigned int' \
-            -ffunction-sections -fdata-sections
+            -ffunction-sections -fdata-sections -fno-math-errno -fno-trapping-math
 # no unwind tables where no exception can pass: the tables were half a megabyte
 NOTHROW := $(shell cd $(SE) && grep -LP '\bthrow\b|\btry\b|Stock|_t *\x28' $(filter %.cpp,$(SE_SRC)))
 $(NOTHROW:%.cpp=$(OUT)/dc/se/%.o): dc_OPT += -fno-exceptions -fno-asynchronous-unwind-tables -fno-unwind-tables
+
+# where the time goes: faster code, everything else small
+HOT := Rendering/Render Models/RenderModel_View Models/RenderModel Models/VertexGetting Models/RenderModel_Mask \
+       Graphics/DrawPort_RenderScene Graphics/DrawPort_Particles Graphics/Graphics Graphics/TextureEffects \
+       Graphics/Gfx_wrapper Graphics/Color World/WorldCollision World/WorldCollisionGrid World/WorldRayCasting \
+       Math/TextureMapping Math/Projection_Perspective Math/Projection_Simple Math/Geometry Brushes/BrushMip
+$(HOT:%=$(OUT)/dc/se/Engine/%.o) $(OUT)/dc/sys/sam_render.o $(OUT)/dc/sys/pvr_backend.o: dc_OPT += -O2
 
 $(eval $(call platform,host))
 $(eval $(call platform,dc))

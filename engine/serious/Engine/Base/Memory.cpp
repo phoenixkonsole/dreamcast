@@ -96,7 +96,9 @@ CMemHandlerInit::CMemHandlerInit(void)
 #ifdef SAM_PORT
 #include <malloc.h>
 enum { ARENA_SHIFT = 15, ARENA_BLOCK = 1<<ARENA_SHIFT,
-       ARENA_ROOM = ARENA_BLOCK-16 };  // the rest is for the heap: blocks lie side by side
+       // The rest is for the header of the next piece of the heap. Not more: a small
+       // piece of somebody else would fit in and look like a part of this block.
+       ARENA_ROOM = ARENA_BLOCK-8 };
 struct ArenaBlock { INDEX ctParts;  size_t ulUsed; };
 static UBYTE _aubArena[1<<(32-ARENA_SHIFT-3)];  // a bit for each block of the address space
 static ArenaBlock *_pabArena = NULL;

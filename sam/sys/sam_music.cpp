@@ -273,7 +273,7 @@ bool Sam_MusicStart(void) {
     kthread_attr_t attr;
     memset(&attr, 0, sizeof(attr));
     attr.create_detached = true;
-    attr.stack_size = 8192;
+    attr.stack_size = 24 * 1024;  // opening a file alone takes some buffers of 4 KB
     attr.prio = PRIO_DEFAULT - 1;
     attr.label = "music";
     if (thd_create_ex(&attr, Thread, NULL)) state = 1;

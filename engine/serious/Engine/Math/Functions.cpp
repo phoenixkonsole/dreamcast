@@ -70,6 +70,20 @@ double adCosQuadrants[4][2] =
   {1.0, 0.0},
 };
 
+#ifdef SAM_PORT
+static inline FLOAT SinQuadrant(ANGLE a, INDEX iAdd)
+{
+  a = WrapAngle(a);
+  INDEX iQuadrant = INDEX(a*(1.0f/90.0f));
+  FLOAT fIn90 = a-iQuadrant*90.0f;
+  if (fIn90<0.0f) { iQuadrant--; fIn90 += 90.0f; }
+  iQuadrant += iAdd;
+  const FLOAT f = sinf(((iQuadrant&1) ? 90.0f-fIn90 : fIn90)*(PI/180.0f));
+  return (iQuadrant&2) ? -f : f;
+}
+FLOAT Sin(ANGLE a) { return SinQuadrant(a, 0); }
+FLOAT Cos(ANGLE a) { return SinQuadrant(a, 1); }
+#else
 FLOAT Sin(ANGLE a)
 {
   double aWrapped = WrapAngle(a);
@@ -88,6 +102,7 @@ FLOAT Cos(ANGLE a)
     sin((aIn90+adCosQuadrants[iQuadrant][1])*PI/ANGLE_180);
   return FLOAT (fCos);
 }
+#endif
 FLOAT Tan(ANGLE a)
 {
   return Sin(a)/Cos(a);

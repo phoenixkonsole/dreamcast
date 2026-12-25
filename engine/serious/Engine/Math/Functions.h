@@ -461,6 +461,16 @@ inline FLOAT Sqrt( FLOAT x) { return (FLOAT)sqrt( ClampDn( x, 0.0f)); }
 #define ANGLE_SNAP (0.25f)   //0x0010
 // Wrap angle to be between 0 and 360 degrees
 inline ANGLE WrapAngle(ANGLE a) {
+#ifdef SAM_PORT
+  // the console has fast floats and slow doubles
+  if (a>=0.0f && a<360.0f) return a;
+  if (a>-1e6f && a<1e6f) {
+    a -= int(a*(1.0f/360.0f))*360.0f;
+    if (a<0.0f) a += 360.0f;
+    if (a>=360.0f) a -= 360.0f;
+    return a;
+  }
+#endif
   return (ANGLE) fmod( fmod(a,360.0) + 360.0, 360.0);  // 0..360
 }
 

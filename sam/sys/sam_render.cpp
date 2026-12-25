@@ -1,4 +1,7 @@
 #include "sam_render.h"
+#ifdef __DREAMCAST__
+#include <dc/matrix.h>
+#endif
 
 #include <math.h>
 #include <stddef.h>
@@ -12,12 +15,14 @@ namespace {
 
 struct Clip { float x, y, z, w; };
 
-float projection[16], view[16], combined[16], textureMatrix[16];
+float projection[16], view[16], textureMatrix[16];
+alignas(32) float combined[4][4];
 bool combinedValid, textureIdentity = true, perspective;
 float clipPlane[4];           // in clip space of the eye
 bool clipPlaneOn;
 float depthScale = 256;
-int viewport[4], scissor[4];
+float middle[2], half[2];     // of the viewport
+int scissor[4];
 uint32_t background;
 bool frameOpen;
 int frameNumber = 10;
@@ -32,6 +37,8 @@ SamVertex *screen;
 Clip *clip;
 float *distance;              // to the clip plane
 uint8_t *outcode;
+uint16_t *seen;               // the call that needed a vertex last
+uint16_t call;
 int capacity;
 
 const float NEAR_W = 0.01f;
@@ -50,21 +57,24 @@ void Multiply(float *out, const float *a, const float *b) {
 void Reserve(int count) {
     if (count <= capacity) return;
     capacity = (count + 255) & ~255;
-    // two more for the vertices that clipping makes
     delete[] screen;
     delete[] clip;
     delete[] distance;
     delete[] outcode;
+    delete[] seen;
     screen = new SamVertex[capacity];
     clip = new Clip[capacity];
     distance = new float[capacity];
     outcode = new uint8_t[capacity];
+    seen = new uint16_t[capacity];
+    memset(seen, 0, capacity * sizeof(*seen));
+    call = 0;
 }
 
 inline void ToScreen(SamVertex &v, const Clip &c, bool flat, float flatDepth) {
     const float inverse = 1.0f / c.w;
-    v.x = viewport[0] + (c.x * inverse + 1) * 0.5f * viewport[2];
-    v.y = viewport[1] + (1 - c.y * inverse) * 0.5f * viewport[3];
+    v.x = middle[0] + c.x * inverse * half[0];
+    v.y = middle[1] - c.y * inverse * half[1];
     v.z = flat ? flatDepth : inverse * depthScale;
 }
 
@@ -149,10 +159,10 @@ void SamR_DepthRange(float nearest, float farthest) {
 }
 
 void SamR_Viewport(int x, int y, int w, int h) {
-    viewport[0] = x;
-    viewport[1] = samHeight - y - h;
-    viewport[2] = w;
-    viewport[3] = h;
+    half[0] = w * 0.5f;
+    half[1] = h * 0.5f;
+    middle[0] = x + half[0];
+    middle[1] = samHeight - y - half[1];
 }
 
 void SamR_Scissor(int x, int y, int w, int h) {
@@ -177,7 +187,7 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
         memset(&samStats, 0, offsetof(SamStats, textures));
     }
     if (!combinedValid) {
-        Multiply(combined, projection, view);
+        Multiply(combined[0], projection, view);
         combinedValid = true;
     }
     Reserve(count);
@@ -186,16 +196,36 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
     // flat but tested: the background behind everything that is there already
     const float flatDepth = state.depthTest ? 1e-6f : overlay;
 
-    const float *m = combined;
-    const uint8_t *p = static_cast<const uint8_t *>(positions);
-    uint8_t all = 0xff, any = 0;
-    for (int i = 0; i < count; ++i, p += stride) {
-        const float *q = reinterpret_cast<const float *>(p);
+    // The engine gives the corners of the whole scene with each call, only some are needed.
+    if (!++call) {
+        memset(seen, 0, capacity * sizeof(*seen));
+        call = 1;
+    }
+#ifdef __DREAMCAST__
+    mat_load(&combined);
+#else
+    const float *m = combined[0];
+#endif
+    uint8_t all = 0xff;
+    for (int k = 0; k < indexCount; ++k) {
+        const int i = indices[k];
+        if (seen[i] == call) continue;
+        seen[i] = call;
+        const float *q = reinterpret_cast<const float *>(static_cast<const uint8_t *>(positions) + i * stride);
         Clip &c = clip[i];
+#ifdef __DREAMCAST__
+        float x = q[0], y = q[1], z = q[2], w = 1;
+        mat_trans_nodiv(x, y, z, w);
+        c.x = x;
+        c.y = y;
+        c.z = z;
+        c.w = w;
+#else
         c.x = m[0] * q[0] + m[4] * q[1] + m[8] * q[2] + m[12];
         c.y = m[1] * q[0] + m[5] * q[1] + m[9] * q[2] + m[13];
         c.z = m[2] * q[0] + m[6] * q[1] + m[10] * q[2] + m[14];
         c.w = m[3] * q[0] + m[7] * q[1] + m[11] * q[2] + m[15];
+#endif
         uint8_t code = 0;
         if (c.x < -c.w) code |= 1;
         if (c.x > c.w) code |= 2;
@@ -210,7 +240,6 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
         } else distance[i] = 0;
         outcode[i] = code;
         all &= code;
-        any |= code;
         SamVertex &v = screen[i];
         if (!(code & 16)) ToScreen(v, c, flat, flatDepth);
         uint32_t abgr = colors ? colors[i] : color;

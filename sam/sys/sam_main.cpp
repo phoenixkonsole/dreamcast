@@ -28,6 +28,8 @@ INDEX inp_bMsgDebugger = FALSE, inp_bForceJoystickPolling = TRUE, inp_bAutoDisab
 
 extern "C" CGame *GAME_Create(void);
 
+extern void FreeUnusedStock(void);  // Network.cpp
+
 static CViewPort *_pvp = NULL;
 static CDrawPort *_pdp = NULL;
 
@@ -58,11 +60,21 @@ static void BrushSizes(void) {
 
 extern unsigned samDiscReads, samDiscBytes;
 
+#ifdef _arch_dreamcast
+void Sam_Profile(void);
+#endif
+
 static void Memory( const char *strWhere)
 {
   const struct mallinfo mi = mallinfo();
-  printf( "[SAM] memory %-12s %d KB, %d ms, %u KB in %u reads\n", strWhere, int((mi.uordblks+mi.hblkhd)/1024),
-          int(_pTimer ? _pTimer->GetHighPrecisionTimer().GetMilliseconds() : 0), samDiscBytes/1024, samDiscReads);
+#ifdef _arch_dreamcast
+  const int ms = (int)timer_ms_gettime64();
+#else
+  const int ms = 0;
+#endif
+  printf( "[SAM] memory %-12s %d KB, %d KB free in pieces, %d ms, %u KB in %u reads\n", strWhere,
+          int((mi.uordblks+mi.hblkhd)/1024), int(mi.fordblks/1024),
+          ms, samDiscBytes/1024, samDiscReads);
 }
 
 // ------------------------------------------------------------------- controls
@@ -111,8 +123,16 @@ static void SetupControls( CControls &ctrl)
 // bSaved: with the things of the saved game
 static BOOL StartLevel( const CTFileName &fnm, bool bSaved)
 {
+#ifdef _arch_dreamcast
+  if( getenv("SAM_PROFILE_LOADING")) Sam_Profile();
+#endif
   samSaveApply = bSaved;
-  _pGame->StopGame();
+  if( _pGame->gm_bGameOn) {
+    _pGame->StopGame();
+    // the console has no room for things that the next level may not need
+    FreeUnusedStock();
+    Memory("cleared");
+  }
   _pGame->gm_aiStartLocalPlayers[0] = 0;
   for( INDEX i=1; i<4; i++) _pGame->gm_aiStartLocalPlayers[i] = -1;
   _pGame->gm_strNetworkProvider = "Local";
@@ -222,7 +242,7 @@ static int Run( int argc, char **argv)
   SE_InitEngine( argc>0 ? argv[0] : "sam", CTString("SeriousSam"));
   Memory("engine");
   SE_LoadDefaultFonts();
-  _pShell->Execute( CTString("con_bNoWarnings=1; fil_bPreferZips=1;"));
+  _pShell->Execute( CTString("con_bNoWarnings=1; fil_bPreferZips=1; tex_iEffectFiltering=0; tex_iEffectSize=6;"));
 
   _pGame = GAME_Create();
   _pGame->Initialize( CTString("Data\\SeriousSam.gms"));
@@ -343,6 +363,10 @@ static int Run( int argc, char **argv)
     }
     _pvp->SwapBuffers();
     samFrame++;
+#ifdef _arch_dreamcast
+    static const unsigned long ulProfile = getenv("SAM_PROFILE_AT") ? atoi(getenv("SAM_PROFILE_AT")) : 30;
+    if( samFrame==ulProfile && !getenv("SAM_PROFILE_LOADING")) Sam_Profile();
+#endif
     if( ctFrames && samFrame>=ctFrames) break;
     if( samFrame%100==0) {
       Memory("playing");
