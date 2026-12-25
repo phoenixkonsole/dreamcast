@@ -22,6 +22,9 @@ datas += [(os.path.join(here, "resources", "browser", f), os.path.join("resource
           for f in os.listdir(os.path.join(here, "resources", "browser"))]
 datas += [(os.path.join(here, "resources", "qrx", f), os.path.join("resources", "qrx"))
           for f in ("1ST_READ.BIN", "IP.BIN", "sys.zip")]
+datas += [(os.path.join(here, "resources", "descent3", f), os.path.join("resources", "descent3"))
+          for f in ("1ST_READ.BIN", "IP.BIN", "anarchy.ovl", "lan.ovl")]
+hidden += ["creator.descent3"]
 datas += [(os.path.join(here, "resources", "sam", f), os.path.join("resources", "sam"))
           for f in ("1ST_READ.BIN", "IP.BIN", "SAM.EH")]
 datas += [(os.path.join(sedc, "sedc", f), "sedc") for f in ("classes.json", "start.txt")]

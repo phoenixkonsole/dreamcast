@@ -49,15 +49,17 @@ def _checksum(path, cancelled) -> str:
     return h.hexdigest()
 
 
-def _download(path, progress, line, cancelled):
+def _download(path, progress, line, cancelled, sources=None, size=None, sha256=None):
+    """Doom 3's demo, or another file with these addresses, size and checksum"""
+    sources, size, sha256 = sources or SOURCES, size or SIZE, sha256 or SHA256
     part = path + ".part"
-    if os.path.isfile(part) and os.path.getsize(part) > SIZE:
+    if os.path.isfile(part) and os.path.getsize(part) > size:
         os.remove(part)
     problem = ""
-    for url in SOURCES:
+    for url in sources:
         have = os.path.getsize(part) if os.path.isfile(part) else 0
         try:
-            if have < SIZE:
+            if have < size:
                 line(tr("Downloading the demo from {}", url))
                 request = urllib.request.Request(url, headers={"User-Agent": "Doom3DC-Creator"})
                 if have:
@@ -66,16 +68,16 @@ def _download(path, progress, line, cancelled):
                     if answer.status != 206:
                         have = 0                    # the server starts at the beginning
                     with open(part, "ab" if have else "wb") as f:
-                        while have < SIZE and (block := answer.read(BLOCK)):
+                        while have < size and (block := answer.read(BLOCK)):
                             if cancelled():
                                 raise Cancelled()   # the next attempt goes on from here
                             f.write(block)
                             have += len(block)
-                            progress(.95 * have / SIZE, tr("Downloading the demo"))
-            if have == SIZE and _checksum(part, cancelled) == SHA256:
+                            progress(.95 * have / size, tr("Downloading the demo"))
+            if have == size and _checksum(part, cancelled) == sha256:
                 os.replace(part, path)
                 return
-            if have >= SIZE:
+            if have >= size:
                 os.remove(part)
                 problem = tr("the checksum is wrong")
             else:
