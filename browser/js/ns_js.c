@@ -112,6 +112,7 @@ struct request {
 	char *method_body;      /* what is posted, or NULL */
 	char **headers;
 	bool foreign;
+	bool hidden;            /* the page does not see the answer */
 };
 
 struct drawing;
@@ -152,6 +153,9 @@ struct jsthread {
 	struct drawing *drawings;
 	struct picture *pictures;
 	int pixels;
+
+	bool sounds;            /* has started some */
+	uint64_t touched;       /* the person did something */
 };
 
 static JSClassID node_class, map_class;
@@ -2714,6 +2718,27 @@ METHODM(doc_create)
 	return js_wrap_unref(t, r);
 }
 
+/* the ids of a page are names for scripts, too */
+static JS_BOOL js_named(JSContext *ctx, JSAtom name, JSValue *v)
+{
+	struct jsthread *t = js_thread(ctx);
+	const char *s;
+	dom_string *id = NULL;
+	dom_element *e = NULL;
+
+	if (t == NULL || t->closed || t->c == NULL || t->c->document == NULL || (s = JS_AtomToCString(ctx, name)) == NULL)
+		return false;
+	if (dom_string_create_interned((const uint8_t *)s, strlen(s), &id) == DOM_NO_ERR) {
+		dom_document_get_element_by_id(t->c->document, id, &e);
+		dom_string_unref(id);
+	}
+	JS_FreeCString(ctx, s);
+	if (e == NULL)
+		return false;
+	*v = js_wrap_unref(t, (dom_node *)e);
+	return true;
+}
+
 METHOD(doc_by_id)
 {
 	dom_string *s;
@@ -3563,7 +3588,7 @@ static void request_done(struct request *r, int status)
 	JSValue a[4], f = JS_DupValue(ctx, r->done);
 
 	r->fetch = NULL;
-	if (status != 0 && r->foreign) {
+	if (status != 0 && r->foreign && !r->hidden) {
 		/* only if the server allows it to others */
 		const char *h = r->head;
 		bool ok = false;
@@ -3730,6 +3755,7 @@ METHOD(d_request)
 		request_free(r);
 		return JS_ThrowTypeError(ctx, "this address is not allowed");
 	}
+	r->hidden = argc > 4 && JS_ToBool(ctx, argv[4]);
 	if (!JS_IsNull(argv[1]) && !JS_IsUndefined(argv[1])) {
 		s = JS_ToCString(ctx, argv[1]);
 		r->method_body = strdup(s != NULL ? s : "");
@@ -3779,6 +3805,84 @@ METHOD(d_abort)
 #define NUMBER(prop, a) JS_CGETSET_MAGIC_DEF(prop, el_reflect, el_set_reflect, R(R_NUMBER, A_##a))
 
 #include "ns_canvas.c"
+
+/* play(node, address): the player on the whole screen, only soon after a
+ * click or key; false: refused */
+static dom_node *media_node;
+static struct jsthread *media_thread;
+
+METHOD(d_play)
+{
+	struct jsthread *t = js_thread(ctx);
+	dom_node *n = js_node(ctx, argv[0]);
+	const char *s;
+
+	(void)this_val; (void)argc;
+	if (n == NULL)
+		return JS_EXCEPTION;
+	if (t->touched == 0 || now_ms() - t->touched > 5000 || media_node != NULL)
+		return JS_FALSE;
+	s = JS_ToCString(ctx, argv[1]);
+	if (s == NULL)
+		return JS_EXCEPTION;
+#ifdef __DREAMCAST__
+	media_node = dom_node_ref(n);
+	media_thread = t;
+	dc_play(s);
+#endif
+	JS_FreeCString(ctx, s);
+	return JS_NewBool(ctx, media_node != NULL);
+}
+
+/* sound(bytes, volume, loop, from) -> [number, length], or why not: null before a
+ * click or key, false: kind not known */
+METHOD(d_sound)
+{
+	struct jsthread *t = js_thread(ctx);
+	size_t n;
+	uint8_t *p = JS_GetArrayBuffer(ctx, &n, argv[0]);
+	double volume = 1;
+	int32_t from = 0;
+	int number = -1, length = 0;
+	JSValue v;
+
+	(void)this_val; (void)argc;
+	if (p == NULL)
+		return JS_EXCEPTION;
+	if (t->touched == 0)
+		return JS_NULL;
+	JS_ToFloat64(ctx, &volume, argv[1]);
+	JS_ToInt32(ctx, &from, argv[3]);
+#ifdef __DREAMCAST__
+	number = dc_sound_play(p, n, (int)(volume * 256), JS_ToBool(ctx, argv[2]), from, &length);
+#endif
+	if (number < 0)
+		return JS_FALSE;
+	t->sounds = true;
+	v = JS_NewArray(ctx);
+	JS_SetPropertyUint32(ctx, v, 0, JS_NewInt32(ctx, number));
+	JS_SetPropertyUint32(ctx, v, 1, JS_NewInt32(ctx, length));
+	return v;
+}
+
+/* sound_at(number, [volume, loop]) -> milliseconds, -1: over. Volume below 0 ends it. */
+METHOD(d_sound_at)
+{
+	int32_t number = 0, at = -1;
+	double volume = 0;
+
+	(void)this_val;
+	JS_ToInt32(ctx, &number, argv[0]);
+#ifdef __DREAMCAST__
+	at = dc_sound_at(number);
+	if (argc > 1) {
+		JS_ToFloat64(ctx, &volume, argv[1]);
+		dc_sound_set(number, volume < 0 ? -1 : (int)(volume * 256), argc > 2 && JS_ToBool(ctx, argv[2]));
+	}
+#endif
+	(void)volume; (void)argc;
+	return JS_NewInt32(ctx, at);
+}
 
 static const JSCFunctionListEntry node_functions[] = {
 	JS_CGETSET_MAGIC_DEF("parentNode", node_walk, NULL, PARENT),
@@ -3912,6 +4016,9 @@ static const JSCFunctionListEntry document_functions[] = {
 };
 
 static const JSCFunctionListEntry hidden_functions[] = {
+	JS_CFUNC_DEF("play", 2, d_play),
+	JS_CFUNC_DEF("sound", 4, d_sound),
+	JS_CFUNC_DEF("sound_at", 3, d_sound_at),
 	JS_CFUNC_DEF("context", 1, d_context),
 	JS_CFUNC_DEF("reset", 1, d_reset),
 	JS_CFUNC_DEF("path", 1, d_path),
@@ -4032,8 +4139,25 @@ static bool js_tell(struct jsthread *t, dom_node *n, const char *type, int x, in
 }
 
 /* exported interface documented in js.h */
+/* the player is closed; also for films that a click on a page has started */
+void js_media_done(int pos, int length, bool ended)
+{
+	dom_node *n = media_node;
+	struct jsthread *t = media_thread;
+
+	media_node = NULL;
+	media_thread = NULL;
+	if (n == NULL)
+		return;
+	if (t != NULL)
+		js_tell(t, n, "_media", pos, length, NULL, ended);
+	dom_node_unref(n);
+}
+
 bool js_event(jsthread *t, struct dom_node *n, const char *type, int x, int y, const char *key, int code)
 {
+	if (strcmp(type, "click") == 0 || strcmp(type, "mousedown") == 0 || strcmp(type, "keydown") == 0)
+		t->touched = now_ms();
 	return !js_wants(t, type) || js_tell(t, n, type, x, y, key, code);
 }
 
@@ -4132,6 +4256,7 @@ void js_initialise(void)
 				strlen(reflect_names[i]), &reflect_strings[i]) != DOM_NO_ERR)
 			nsoption_set_bool(enable_javascript, false);
 	JS_NewClassID(&node_class);
+	JS_SetGlobalMissing(js_named);
 	JS_NewClassID(&map_class);
 	JS_NewClassID(&draw_class);
 	javascript_init();
@@ -4279,6 +4404,13 @@ nserror js_closethread(jsthread *t)
 		t->timers = m->next;
 		timer_free(m);
 	}
+	if (media_thread == t)
+		media_thread = NULL;
+#ifdef __DREAMCAST__
+	if (t->sounds)
+		dc_sound_end();
+#endif
+	t->sounds = false;
 	while (t->requests != NULL)
 		request_free(t->requests);
 	while (t->pictures != NULL)

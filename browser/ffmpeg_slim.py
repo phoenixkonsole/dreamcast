@@ -30,3 +30,15 @@ for part in ("qpel", "pred", "dsp", "idct"):
     if part != "idct":
         change(f"libavcodec/h264{part}.c", (r"^ *case (9|10|12|14):\n.*\n *break;\n", "", 4))
 change("libavcodec/h264_ps.c", (r"sps->bit_depth_luma   > 14", "sps->bit_depth_luma   > 8", 1))
+# MP3: no table of 160 KB for the few values above 14
+change("libavcodec/mpegaudiodec_common_tablegen.h", (r"^(int8_t|uint32_t) +ff_table_4_3_\w+ *\[TABLE_4_3_SIZE\];\n", "", 2),
+       (r"^    static const double exp2_lut(.|\n)*?^}\n", "}\n", 1))
+change("libavcodec/mpegaudiodec_template.c", (r"^static inline int l3_unscale\(int value, int exponent\)\n\{(.|\n)*?^}\n", r"""#include <math.h>
+static int l3_unscale(int value, int exponent)
+{
+    static const float steps[4] = { 1.0f, 1.18920711f, 1.41421356f, 1.68179283f };
+    const float f = ldexpf(value * cbrtf(value) / 1.759f * steps[exponent & 3], (exponent >> 2) - 72);
+
+    return f < 2147483000.0f ? (int)(f + 0.5f) : 0;
+}
+""", 1))

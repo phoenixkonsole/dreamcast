@@ -555,13 +555,85 @@ element('Source', 'source', 'source');
 element('Track', 'track', 'source');
 var media = {
 	paused: true, ended: false, currentTime: 0, duration: NaN, volume: 1, muted: false, playbackRate: 1, readyState: 0, networkState: 0, error: null,
-	play() { return Promise.reject(new DOMException('no player for this', 'NotSupportedError')) },
-	pause() { }, load() { }, canPlayType() { return '' }, get buffered() { return { length: 0 } }, get currentSrc() { return this.src },
+	play() {
+		var u = this.currentSrc;
+		if (!this.paused) return Promise.resolve();
+		if (!u || /\.(webm|ogv|ogg|opus|m3u8|mpd|wav|flac)([?#]|$)/i.test(u) || u.startsWith('blob:')) return Promise.reject(new DOMException('no player for this', 'NotSupportedError'));
+		if (!d.play(this, u)) return Promise.reject(new DOMException('only after a click', 'NotAllowedError'));
+		this.paused = false; this.ended = false;
+		later(() => { for (var e of ['play', 'playing']) dispatch(this, new Event(e)) });
+		return Promise.resolve();
+	},
+	pause() { }, load() { }, canPlayType(t) { return /^(video|audio)\/(mp4|x-m4[av])/.test(t = String(t)) ? /codecs/.test(t) ? /av01|hev1|hvc1|vp0?9|opus|ac-3|ec-3/.test(t) ? '' : 'probably' : 'maybe' : /^audio\/(mp3|mpeg)/.test(t) ? 'probably' : '' },
+	get buffered() { return { length: 0 } }, get seekable() { return { length: 0 } }, get played() { return { length: 0 } },
+	get currentSrc() {
+		if (this.src) return this.src;
+		var l = AP.slice.call(this.querySelectorAll('source')), s = l.find(x => this.canPlayType(x.type) || !x.type && /\.(mp4|mp3|m4a)([?#]|$)/i.test(x.src)) || l[0];
+		return s ? s.src : '';
+	},
+	requestPictureInPicture() { return Promise.reject(new DOMException('no', 'NotSupportedError')) },
 	addTextTrack() { return {} }, get textTracks() { return [] }
 };
 var mediaElement = element('Media', '', 'source', media);
 element('Video', 'video', 'source', media);
 element('Audio', 'audio', 'source', media);
+/* sounds play while the page goes on; from memory, so not long ones */
+function soundLoad(a) {
+	var u = a.currentSrc;
+	if (!u) return Promise.reject(new DOMException('no source', 'NotSupportedError'));
+	if (a._got && a._got.u === u) return a._got.p;
+	def(a, '_got', { u, p: new Promise((yes, no) => {
+		a.networkState = 2;
+		var bad = () => { a.networkState = 3; a.error = { code: 4, message: 'no player for this' }; dispatch(a, new Event('error')); no(new DOMException('no player for this', 'NotSupportedError')) };
+		try {
+			d.request(u, null, [], (status, head, data) => {
+				if (!(status >= 200 && status < 300) || !data.byteLength) return bad();
+				a.networkState = 1; a.readyState = 4;
+				yes(data);
+				for (var e of ['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough']) dispatch(a, new Event(e));
+			}, true);
+		} catch (e) { bad() }
+	}) });
+	a._got.p.catch(() => { });
+	return a._got.p;
+}
+function soundEnd(a, why) {
+	if (a._id === undefined) return;
+	d.sound_at(a._id, -1);
+	W.clearInterval(a._poll);
+	def(a, '_id', undefined);
+	a.paused = true;
+	dispatch(a, new Event('timeupdate'));
+	dispatch(a, new Event('pause'));
+	if (why) { a.ended = true; dispatch(a, new Event('ended')) }
+}
+mix(byTag.audio, {
+	play() {
+		if (!this.paused) return Promise.resolve();
+		this.paused = false; this.ended = false;
+		dispatch(this, new Event('play'));
+		return soundLoad(this).then(data => {
+			if (this.paused) throw new DOMException('paused', 'AbortError');
+			var r = d.sound(data, this.muted ? 0 : this.volume, this.loop, this.ended ? 0 : this._at * 1000 | 0);
+			if (!r) { this.paused = true; throw r === null ? new DOMException('only after a click', 'NotAllowedError') : new DOMException('no player for this', 'NotSupportedError') }
+			def(this, '_id', r[0]);
+			this.duration = r[1] / 1000;
+			def(this, '_poll', W.setInterval(() => {
+				var p = d.sound_at(this._id);
+				if (p < 0) { def(this, '_at', 0); soundEnd(this, true) } else { def(this, '_at', p / 1000); dispatch(this, new Event('timeupdate')) }
+			}, 250));
+			dispatch(this, new Event('durationchange'));
+			dispatch(this, new Event('playing'));
+		}, e => { this.paused = true; throw e });
+	},
+	pause() { var p; if (this._id === undefined) { this.paused = true; return } p = d.sound_at(this._id); if (p >= 0) def(this, '_at', p / 1000); soundEnd(this) },
+	load() { if (this.currentSrc) soundLoad(this) },
+	canPlayType(t) { return /^audio\/(x-|vnd\.)?wav/.test(t = String(t)) ? 'maybe' : media.canPlayType.call(this, t) },
+	get currentTime() { var p = this._id === undefined ? -1 : d.sound_at(this._id); return p >= 0 ? p / 1000 : this._at },
+	set currentTime(v) { var on = this._id !== undefined; if (on) { d.sound_at(this._id, -1); def(this, '_id', undefined); W.clearInterval(this._poll); this.paused = true } def(this, '_at', Math.max(0, +v || 0)); if (on) this.play().catch(() => { }) },
+	get volume() { return this._volume }, set volume(v) { def(this, '_volume', Math.min(1, Math.max(0, +v))); if (this._id !== undefined) d.sound_at(this._id, this.muted ? 0 : this._volume, this.loop) }
+});
+def(byTag.audio, '_volume', 1); def(byTag.audio, '_at', 0);
 def(W, 'Audio', function (s) { var e = doc.createElement('audio'); if (s) e.src = s; return e });
 
 var formOf = {
@@ -1581,6 +1653,13 @@ d.fire = function (t, type, x, y, key, code) {
 			dispatch(W, new PopStateEvent('popstate', { state: past[at].s }));
 			dispatch(W, new HashChangeEvent('hashchange', { oldURL: e, newURL: shown }));
 		}
+		return true;
+	}
+	if (type === '_media') {
+		t.currentTime = x / 1000; t.duration = y / 1000; t.paused = true; t.ended = !!code;
+		if (y) t.readyState = 4;
+		for (e of y ? ['loadedmetadata', 'durationchange', 'timeupdate', 'pause'] : ['error']) dispatch(t, new Event(e));
+		if (code) dispatch(t, new Event('ended'));
 		return true;
 	}
 	if (type === '_can_go') return !history._can(code);

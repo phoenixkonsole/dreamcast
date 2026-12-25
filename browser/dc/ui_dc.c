@@ -46,7 +46,7 @@ static volatile bool changed;
 
 void dc_ui_changed(void) { changed = true; }
 
-enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE, C_MARK, C_MARKS_SAVE, C_FORGET, C_OPTIONS };
+enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE, C_MARK, C_MARKS_SAVE, C_FORGET, C_OPTIONS, C_MEDIA };
 static struct { uint8_t what; int value; char *text; } commands[64];
 static unsigned c_in, c_out;
 static int scroll_x, scroll_y;
@@ -102,6 +102,8 @@ void dc_ui_url(const char *text)
 void dc_ui_status(const char *text)
 {
 	copy(page.status, sizeof(page.status), text);
+	if (strstr(page.status, "#dc-media") != NULL)
+		*strstr(page.status, "#dc-media") = 0;
 	page.status_at = timer_ms_gettime64();
 }
 
@@ -147,6 +149,49 @@ void dc_ui_extent(int top, int height)
 
 /* ----------------------------------------------------- thread of NetSurf */
 
+/* films and sound files have the player, by the end of their names */
+static bool is_media(const char *url)
+{
+	static const char *const ends[] = { ".mp4", ".m4v", ".mov", ".m4a", ".mp3" };
+	const size_t n = strcspn(url, "?#");
+
+	if (strstr(url, "#dc-media") != NULL)   /* <video>, see box_media() */
+		return true;
+	for (unsigned i = 0; i < sizeof(ends) / sizeof(*ends); i++)
+		if (n > 12 && strncasecmp(url + n - 4, ends[i], 4) == 0)
+			return true;
+	return false;
+}
+
+void dc_play(const char *url)
+{
+	char *s = strdup(url);
+
+	if (s != NULL)
+		s[strcspn(s, "#")] = 0;
+	order(C_MEDIA, 0, s);
+}
+
+static void media(const char *url)
+{
+	char title[96];
+	const size_t n = strcspn(url, "?#");
+	size_t from = n;
+	int pos, length, k = 0;
+
+	while (from > 0 && url[from - 1] != '/')
+		from--;
+	for (size_t i = from; i < n && k < (int)sizeof(title) - 1; i++) {
+		unsigned c = url[i];
+		if (c == '%' && i + 2 < n && isxdigit((unsigned char)url[i + 1]) && sscanf(url + i + 1, "%2x", &c) == 1)
+			i += 2;
+		title[k++] = c < ' ' ? ' ' : c;
+	}
+	title[k] = 0;
+	const bool ended = dc_media(url, title, &pos, &length);
+	js_media_done(pos, length, ended);
+}
+
 /* a click or an address: YouTube does not go to the page but to yt_dc.c */
 bool dc_navigate(const char *url)
 {
@@ -156,6 +201,10 @@ bool dc_navigate(const char *url)
 	/* only from a page of the browser, others must not do that */
 	if (strcmp(url, "file:///ram/forget") == 0 && strncmp(page.url, "file:///ram/", 12) == 0) {
 		order(C_FORGET, 0, NULL);
+		return true;
+	}
+	if (kind == 0 && is_media(url)) {
+		dc_play(url);
 		return true;
 	}
 	if (kind == 0)
@@ -293,6 +342,7 @@ bool dc_ui_commands(void)
 		case C_OPEN: navigate(text); break;
 		case C_KEY: key(bw, value); break;
 		case C_YOUTUBE: dc_youtube(text != NULL ? text : ""); break;
+		case C_MEDIA: media(text); break;
 		case C_LANGUAGE:
 			dc_language();
 			if (strncmp(page.url, "file:///ram/", 12) == 0)

@@ -346,6 +346,7 @@ static void report(void)
 
 	if (dc_report && now >= next) {
 		struct mallinfo m = mallinfo();
+		dc_sound_log();
 		printf("[DC] heap used %d top %d, %lu frames, vram free %u\n", (int)m.uordblks, (int)m.arena,
 		       (unsigned long)frames, (unsigned)pvr_mem_available());
 		if (busy_count > 0)

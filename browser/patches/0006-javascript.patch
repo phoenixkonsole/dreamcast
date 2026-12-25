@@ -108,8 +108,132 @@ index 7318653..a11fd66 100644
  bool _dom_validate_ncname(dom_string *name);
  
  #endif
+diff --git a/libhubbub/src/treebuilder/element-type.gperf b/libhubbub/src/treebuilder/element-type.gperf
+index c0980d3..5ab1694 100644
+--- a/libhubbub/src/treebuilder/element-type.gperf
++++ b/libhubbub/src/treebuilder/element-type.gperf
+@@ -42,6 +42,7 @@ br,                  BR
+ button,              BUTTON
+ caption,             CAPTION
+ center,              CENTER
++code,                CODE
+ col,                 COL
+ colgroup,            COLGROUP
+ command,             COMMAND
+@@ -71,6 +72,7 @@ h4,                  H4
+ h5,                  H5
+ h6,                  H6
+ head,                HEAD
++header,              HEADER
+ hr,                  HR
+ html,                HTML
+ i,                   I
+@@ -79,9 +81,11 @@ image,               IMAGE
+ img,                 IMG
+ input,               INPUT
+ isindex,             ISINDEX
++label,               LABEL
+ li,                  LI
+ link,                LINK
+ listing,             LISTING
++main,                MAIN
+ malignmark,          MALIGNMARK
+ marquee,             MARQUEE
+ math,                MATH
+@@ -93,6 +97,7 @@ mn,                  MN
+ mo,                  MO
+ ms,                  MS
+ mtext,               MTEXT
++nav,                 NAV
+ nobr,                NOBR
+ noembed,             NOEMBED
+ noframes,            NOFRAMES
+@@ -106,15 +111,23 @@ p,                   P
+ param,               PARAM
+ plaintext,           PLAINTEXT
+ pre,                 PRE
++rp,                  RP
++rt,                  RT
++ruby,                RUBY
+ s,                   S
+ script,              SCRIPT
++section,             SECTION
+ select,              SELECT
+ small,               SMALL
++source,              SOURCE
+ spacer,              SPACER
++span,                SPAN
+ strike,              STRIKE
+ strong,              STRONG
+ style,               STYLE
++sub,                 SUB
+ summary,             SUMMARY
++sup,                 SUP
+ svg,                 SVG
+ table,               TABLE
+ tbody,               TBODY
+@@ -125,8 +138,10 @@ th,                  TH
+ thead,               THEAD
+ title,               TITLE
+ tr,                  TR
++track,               TRACK
+ tt,                  TT
+ u,                   U
+ ul,                  UL
++var,                 VAR
+ wbr,                 WBR
+ xmp,                 XMP
+diff --git a/libhubbub/src/treebuilder/element-type.h b/libhubbub/src/treebuilder/element-type.h
+index 75612fd..02a396e 100644
+--- a/libhubbub/src/treebuilder/element-type.h
++++ b/libhubbub/src/treebuilder/element-type.h
+@@ -20,8 +20,8 @@ typedef enum
+ 	FORM, FRAME, FRAMESET, H1, H2, H3, H4, H5, H6, HEAD, HEADER, HR, IFRAME,
+ 	IMAGE, IMG, INPUT, ISINDEX, LI, LINK, LISTING, MAIN, MENU, META, NAV,
+ 	NOEMBED, NOFRAMES, NOSCRIPT, OL, OPTGROUP, OPTION, P, PARAM, PLAINTEXT,
+-	PRE, SCRIPT, SECTION, SELECT, SPACER, STYLE, SUMMARY, TBODY, TEXTAREA,
+-	TFOOT, THEAD, TITLE, TR, UL, WBR,
++	PRE, SCRIPT, SECTION, SELECT, SOURCE, SPACER, STYLE, SUMMARY, TBODY,
++	TEXTAREA, TFOOT, THEAD, TITLE, TR, TRACK, UL, WBR,
+ /* Scoping */
+ 	APPLET, BUTTON, CAPTION, HTML, MARQUEE, OBJECT, TABLE, TD, TH,
+ /* Formatting */
+diff --git a/libhubbub/src/treebuilder/in_body.c b/libhubbub/src/treebuilder/in_body.c
+index 0e4184c..1557cb0 100644
+--- a/libhubbub/src/treebuilder/in_body.c
++++ b/libhubbub/src/treebuilder/in_body.c
+@@ -325,7 +325,8 @@ hubbub_error process_start_tag(hubbub_treebuilder *treebuilder,
+ 	} else if (type == AREA || type == BASEFONT || 
+ 			type == BGSOUND || type == BR || 
+ 			type == EMBED || type == IMG || type == INPUT ||
+-			type == PARAM || type == SPACER || type == WBR) {
++			type == PARAM || type == SOURCE || type == SPACER ||
++			type == TRACK || type == WBR) {
+ 		err = reconstruct_active_formatting_list(treebuilder);
+ 		if (err != HUBBUB_OK)
+ 			return err;
+@@ -366,7 +367,8 @@ hubbub_error process_start_tag(hubbub_treebuilder *treebuilder,
+ 	} else if (type == OPTGROUP || type == OPTION) {
+ 		err = process_opt_in_body(treebuilder, token);
+ 	} else if (type == RP || type == RT) {
+-		/** \todo ruby */
++		close_implied_end_tags(treebuilder, UNKNOWN);
++		err = process_phrasing_in_body(treebuilder, token);
+ 	} else if (type == MATH || type == SVG) {
+ 		hubbub_tag tag = token->data.tag;
+ 
+@@ -468,7 +470,8 @@ hubbub_error process_end_tag(hubbub_treebuilder *treebuilder,
+ 			type == INPUT || type == ISINDEX ||
+ 			type == NOEMBED || type == NOFRAMES ||
+ 			type == PARAM || type == SELECT ||
+-			type == SPACER || type == TABLE ||
++			type == SOURCE || type == SPACER || type == TABLE ||
++			type == TRACK ||
+ 			type == TEXTAREA || type == WBR ||
+ 			(treebuilder->context.enable_scripting && 
+ 					type == NOSCRIPT)) {
 diff --git a/libnsfb/src/surface/surface_dc.c b/libnsfb/src/surface/surface_dc.c
-index b58aed7..f996299 100644
+index b58aed7..fe37d86 100644
 --- a/libnsfb/src/surface/surface_dc.c
 +++ b/libnsfb/src/surface/surface_dc.c
 @@ -333,6 +333,8 @@ static uint64_t busy_since;     /* NetSurf carries out commands of the interface
@@ -121,7 +245,7 @@ index b58aed7..f996299 100644
  /* every five seconds: what the page takes, see scripts/test-browser.sh. Not in
   * a thread of its own: output of two threads at once crashes. */
  static void report(void)
-@@ -340,6 +342,8 @@ static void report(void)
+@@ -340,8 +342,11 @@ static void report(void)
  	static uint64_t next;
  	uint64_t now = timer_ms_gettime64();
  
@@ -129,7 +253,22 @@ index b58aed7..f996299 100644
 +
  	if (dc_report && now >= next) {
  		struct mallinfo m = mallinfo();
++		dc_sound_log();
  		printf("[DC] heap used %d top %d, %lu frames, vram free %u\n", (int)m.uordblks, (int)m.arena,
+ 		       (unsigned long)frames, (unsigned)pvr_mem_available());
+ 		if (busy_count > 0)
+diff --git a/netsurf/content/handlers/css/hints.c b/netsurf/content/handlers/css/hints.c
+index 145cf81..c2ce0d3 100644
+--- a/netsurf/content/handlers/css/hints.c
++++ b/netsurf/content/handlers/css/hints.c
+@@ -1719,6 +1719,7 @@ css_error node_presentational_hint(void *pw, void *node,
+ 		css_hint_body_color(pw, node);
+ 		break;
+ 	case DOM_HTML_ELEMENT_TYPE_CANVAS:
++	case DOM_HTML_ELEMENT_TYPE_VIDEO:
+ 		css_hint_height_width_canvas(pw, node);
+ 		break;
+ 	case DOM_HTML_ELEMENT_TYPE_OL:
 diff --git a/netsurf/content/handlers/css/select.c b/netsurf/content/handlers/css/select.c
 index c77644b..eb5f979 100644
 --- a/netsurf/content/handlers/css/select.c
@@ -333,6 +472,147 @@ index a218326..9215ee3 100644
  /**
   * Determine if a box is visible when the tree is rendered.
   *
+diff --git a/netsurf/content/handlers/html/box_special.c b/netsurf/content/handlers/html/box_special.c
+index 5c44f75..3495b5c 100644
+--- a/netsurf/content/handlers/html/box_special.c
++++ b/netsurf/content/handlers/html/box_special.c
+@@ -1023,6 +1023,124 @@ box_frameset(dom_node *n,
+ }
+ 
+ 
++/**
++ * Address of what <video> and <audio> play: MP4 and MP3 before others.
++ */
++static dom_string *box_media_source(dom_node *n)
++{
++	dom_string *s = NULL, *any = NULL;
++	dom_node *c = NULL, *next;
++
++	if (dom_element_get_attribute(n, corestring_dom_src, &s) == DOM_NO_ERR &&
++	    s != NULL)
++		return s;
++	dom_node_get_first_child(n, &c);
++	while (c != NULL) {
++		dom_node_type kind = DOM_TEXT_NODE;
++		dom_html_element_type type = DOM_HTML_ELEMENT_TYPE__UNKNOWN;
++		s = NULL;
++		dom_node_get_node_type(c, &kind);
++		if (kind == DOM_ELEMENT_NODE)
++			dom_html_element_get_tag_type(c, &type);
++		if (type == DOM_HTML_ELEMENT_TYPE_SOURCE)
++			dom_element_get_attribute(c, corestring_dom_src, &s);
++		if (s != NULL) {
++			dom_string *mime = NULL;
++			const char *k = dom_string_data(s);
++			const size_t l = strcspn(k, "?#");
++			bool good = l > 4 &&
++				(strncasecmp(k + l - 4, ".mp4", 4) == 0 ||
++				 strncasecmp(k + l - 4, ".mp3", 4) == 0 ||
++				 strncasecmp(k + l - 4, ".m4a", 4) == 0);
++			dom_element_get_attribute(c, corestring_dom_type,
++						  &mime);
++			if (mime != NULL) {
++				k = dom_string_data(mime);
++				good = strncmp(k, "video/mp4", 9) == 0 ||
++					strncmp(k, "audio/mp", 8) == 0;
++				dom_string_unref(mime);
++			}
++			if (good) {
++				if (any != NULL)
++					dom_string_unref(any);
++				dom_node_unref(c);
++				return s;
++			}
++			if (any == NULL)
++				any = s;
++			else
++				dom_string_unref(s);
++		}
++		next = NULL;
++		dom_node_get_next_sibling(c, &next);
++		dom_node_unref(c);
++		c = next;
++	}
++	return any;
++}
++
++/**
++ * special element handler for video and audio: a picture that is a link to
++ * the player
++ */
++static bool
++box_media(dom_node *n,
++	  html_content *content,
++	  struct box *box,
++	  bool *convert_children)
++{
++	dom_string *s;
++	nsurl *url = NULL, *play = NULL;
++	lwc_string *mark;
++	bool ok = true;
++
++	*convert_children = false;
++	if (box->style && ns_computed_display(box->style,
++			box_is_root(n)) == CSS_DISPLAY_NONE)
++		return true;
++	box->flags |= IS_REPLACED | REPLACE_DIM;
++
++	s = box_media_source(n);
++	if (s != NULL) {
++		ok = box_extract_link(content, s, content->base_url, &url);
++		dom_string_unref(s);
++	}
++	/* dc_navigate() knows by this that the player shall have it */
++	if (ok && url != NULL &&
++	    lwc_intern_string("dc-media", 8, &mark) == lwc_error_ok) {
++		if (nsurl_refragment(url, mark, &play) == NSERROR_OK) {
++			if (box->href != NULL)
++				nsurl_unref(box->href);
++			box->href = play;
++			box->target = NULL;
++		}
++		lwc_string_unref(mark);
++	}
++	if (url != NULL)
++		nsurl_unref(url);
++
++	s = NULL;
++	if (ok && nsoption_bool(foreground_images) &&
++	    dom_string_create((const uint8_t *)"poster", 6, &s) == DOM_NO_ERR) {
++		dom_string *p = NULL;
++		dom_element_get_attribute(n, s, &p);
++		dom_string_unref(s);
++		url = NULL;
++		if (p != NULL) {
++			ok = box_extract_link(content, p, content->base_url,
++					      &url);
++			dom_string_unref(p);
++		}
++		if (ok && url != NULL) {
++			ok = html_fetch_object(content, url, box, image_types,
++					       false);
++			nsurl_unref(url);
++		}
++	}
++	return ok;
++}
++
++
+ /**
+  * Inline subwindow [16.5].
+  */
+@@ -1906,6 +2024,11 @@ convert_special_elements(dom_node *node,
+ 		res = box_canvas(node, content, box, convert_children);
+ 		break;
+ 
++	case DOM_HTML_ELEMENT_TYPE_AUDIO:
++	case DOM_HTML_ELEMENT_TYPE_VIDEO:
++		res = box_media(node, content, box, convert_children);
++		break;
++
+ 	case DOM_HTML_ELEMENT_TYPE_EMBED:
+ 		res = box_embed(node, content, box, convert_children);
+ 		break;
 diff --git a/netsurf/content/handlers/html/box_textarea.c b/netsurf/content/handlers/html/box_textarea.c
 index d086600..fa40a7c 100644
 --- a/netsurf/content/handlers/html/box_textarea.c
@@ -1353,7 +1633,7 @@ index 56cd957..ce3d5d2 100644
 +
  #endif
 diff --git a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/html/redraw.c
-index f770699..7e05234 100644
+index f770699..65966d3 100644
 --- a/netsurf/content/handlers/html/redraw.c
 +++ b/netsurf/content/handlers/html/redraw.c
 @@ -62,6 +62,7 @@
@@ -1364,7 +1644,77 @@ index f770699..7e05234 100644
  #include "html/layout.h"
  
  
-@@ -1955,6 +1956,8 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
+@@ -352,6 +353,34 @@ text_redraw(const char *utf8_text,
+ }
+ 
+ 
++/**
++ * The sign on <video> and <audio>: a click plays it.
++ */
++static bool html_redraw_play(int x, int y, int width, int height,
++		const struct redraw_context *ctx)
++{
++	static const plot_style_t dark = {
++		.fill_type = PLOT_OP_TYPE_SOLID,
++		.fill_colour = 0x302820,
++	}, bright = {
++		.fill_type = PLOT_OP_TYPE_SOLID,
++		.fill_colour = 0xffffff,
++	};
++	int r = (width < height ? width : height) / 3;
++	const int cx = x + width / 2, cy = y + height / 2;
++
++	if (r > 28)
++		r = 28;
++	if (r < 5)
++		return true;
++	const int p[6] = { cx - r * 3 / 8, cy - r / 2, cx - r * 3 / 8,
++		cy + r / 2, cx + r / 2, cy };
++
++	return ctx->plot->disc(ctx, &bright, cx, cy, r + 2) == NSERROR_OK &&
++		ctx->plot->disc(ctx, &dark, cx, cy, r) == NSERROR_OK &&
++		ctx->plot->polygon(ctx, &bright, p, 3) == NSERROR_OK;
++}
++
+ /**
+  * Plot a checkbox.
+  *
+@@ -1755,6 +1784,20 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 		tag_type = DOM_HTML_ELEMENT_TYPE__UNKNOWN;
+ 	}
+ 
++	if (tag_type == DOM_HTML_ELEMENT_TYPE_VIDEO && box->object == NULL &&
++	    box->flags & REPLACE_DIM && width != 0 && height != 0) {
++		static const plot_style_t dark = {
++			.fill_type = PLOT_OP_TYPE_SOLID,
++			.fill_colour = 0x302820,
++		};
++		rect.x0 = x + padding_left;
++		rect.y0 = y + padding_top;
++		rect.x1 = rect.x0 + width;
++		rect.y1 = rect.y0 + height;
++		if (ctx->plot->rectangle(ctx, &dark, &rect) != NSERROR_OK)
++			return false;
++	}
++
+ 	if (box->object && width != 0 && height != 0) {
+ 		struct content_redraw_data obj_data;
+ 
+@@ -1864,6 +1907,13 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 			return false;
+ 	}
+ 
++	if ((tag_type == DOM_HTML_ELEMENT_TYPE_VIDEO ||
++	     tag_type == DOM_HTML_ELEMENT_TYPE_AUDIO) &&
++	    box->flags & REPLACE_DIM && box->href != NULL &&
++	    !html_redraw_play(x + padding_left, y + padding_top, width, height,
++			ctx))
++		return false;
++
+ 	if (box->type == BOX_BLOCK || box->type == BOX_INLINE_BLOCK ||
+ 			box->type == BOX_TABLE_CELL || box->type == BOX_INLINE)
+ 		if (ctx->plot->clip(ctx, clip) != NSERROR_OK)
+@@ -1955,6 +2005,8 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
  
  	box = html->layout;
  	assert(box);
@@ -1823,6 +2173,19 @@ index 82e0de9..da19a7d 100644
  
  /**
   * Handle redraw requests for text areas
+diff --git a/netsurf/frontends/framebuffer/Makefile b/netsurf/frontends/framebuffer/Makefile
+index 5df3c96..55ff4b8 100644
+--- a/netsurf/frontends/framebuffer/Makefile
++++ b/netsurf/frontends/framebuffer/Makefile
+@@ -172,7 +172,7 @@ $(eval $(foreach V,$(filter FB_FONT_$(NETSURF_FB_FONTLIB)_%,$(.VARIABLES)),$(cal
+ # ----------------------------------------------------------------------------
+ 
+ # S_FRONTEND are sources purely for the framebuffer build
+-S_FRONTEND := gui.c main_dc.c compat_dc.c status_dc.c ui_dc.c font_dc.c store_dc.c ads_dc.c yt_dc.c yt_net.c framebuffer.c schedule.c bitmap.c fetch.c	\
++S_FRONTEND := gui.c main_dc.c compat_dc.c status_dc.c ui_dc.c font_dc.c store_dc.c ads_dc.c yt_dc.c yt_net.c media.c sound_dc.c framebuffer.c schedule.c bitmap.c fetch.c	\
+ 	findfile.c corewindow.c local_history.c clipboard.c
+ 
+ # toolkit sources
 diff --git a/netsurf/frontends/framebuffer/fetch.c b/netsurf/frontends/framebuffer/fetch.c
 index 23cbb4f..4041257 100644
 --- a/netsurf/frontends/framebuffer/fetch.c
@@ -1944,3 +2307,1637 @@ index 2ee15fc..2085802 100644
 +	thd_join(t, NULL);
  	return 0;
  }
+diff --git a/netsurf/frontends/framebuffer/media.c b/netsurf/frontends/framebuffer/media.c
+new file mode 100644
+index 0000000..babd31a
+--- /dev/null
++++ b/netsurf/frontends/framebuffer/media.c
+@@ -0,0 +1,576 @@
++/*
++ * Films and sound files as web pages have them, see media.h.
++ * (c) 2026 Pascal Papara, GPL v2.
++ */
++#include <stdlib.h>
++#include <string.h>
++
++#include "media.h"
++
++#define WINDOW (1024 * 1024)            /* also for the lists of a film, about one hour */
++#define BLOCK (128 * 1024)
++#define POINT_MS 2000
++
++static uint32_t be32(const uint8_t *p)
++{
++	return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
++}
++
++/* ------------------------------------------------------------------- MP3 */
++
++struct mp3 { int size, rate, samples; };
++
++static bool mp3_head(const uint8_t *p, struct mp3 *h)
++{
++	static const uint16_t rates[2][16] = {
++		{ 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 },
++		{ 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 } };
++	static const uint16_t hz[4] = { 44100, 48000, 32000, 0 };
++	const int version = p[1] >> 3 & 3, kbit = rates[version != 3][p[2] >> 4], r = hz[p[2] >> 2 & 3];
++
++	if (p[0] != 0xff || (p[1] & 0xe0) != 0xe0 || version == 1 || (p[1] >> 1 & 3) != 1 || kbit == 0 || r == 0)
++		return false;
++	h->rate = version == 3 ? r : version == 2 ? r / 2 : r / 4;
++	h->samples = version == 3 ? 1152 : 576;
++	h->size = h->samples / 8 * kbit * 1000 / h->rate + (p[2] >> 1 & 1);
++	return true;
++}
++
++static int mp3_peek(struct media *m, struct media_track *t, struct media_at *at, struct media_sample *s)
++{
++	struct mp3 h, next;
++
++	for (;;) {
++		const uint8_t *p = m->data + (at->offset - m->from);
++		if (at->offset + 4 > t->end)
++			return -1;
++		if (at->offset < m->from || at->offset + 4 > m->got)
++			return 0;
++		if (mp3_head(p, &h) && h.rate == (int)t->t.scale) {
++			if (at->offset + h.size > t->end)
++				return -1;
++			if (at->offset + h.size > m->got)
++				return 0;
++			if (!at->search || at->offset + h.size + 4 > t->end)
++				break;
++			if (at->offset + h.size + 4 > m->got)
++				return 0;
++			if (mp3_head(p + h.size, &next) && next.rate == h.rate)
++				break;
++		}
++		at->offset++;
++		at->search = true;
++	}
++	at->search = false;
++	*s = (struct media_sample){ at->offset, at->time, h.size };
++	return 1;
++}
++
++/* AT: where to look in the window */
++static bool mp3_start(struct media *m, size_t at)
++{
++	struct media_track *t = &m->a;
++	const uint8_t *d = m->data;
++	const size_t n = m->got - m->from, from = at;
++	struct mp3 h, next;
++	int64_t length;
++
++	for (;; at++) {
++		if (at + 4 > n || at > from + 65536)
++			return false;
++		if (mp3_head(d + at, &h) && at + h.size + 4 <= n && mp3_head(d + at + h.size, &next) && next.rate == h.rate)
++			break;
++	}
++	t->there = true;
++	t->codec = MEDIA_MP3;
++	t->t.scale = t->t.index_scale = h.rate;
++	t->end = m->total > 0 ? m->total : INT64_MAX / 2;
++	length = m->total > 0 ? (m->total - m->from - (int64_t)at) * h.samples / h.size : (int64_t)h.rate * 3600;
++	/* files with changing rates say how many pictures of sound they have */
++	const int side = (d[at + 1] >> 3 & 3) == 3 ? (d[at + 3] >> 6 == 3 ? 17 : 32) : d[at + 3] >> 6 == 3 ? 9 : 17;
++	if (at + 16 + side <= n &&
++	    (memcmp(d + at + 4 + side, "Xing", 4) == 0 || memcmp(d + at + 4 + side, "Info", 4) == 0) && (d[at + 11 + side] & 1)) {
++		length = (int64_t)be32(d + at + 12 + side) * h.samples;
++		at += h.size;
++	}
++	const int64_t first = m->from + at, each = (int64_t)h.rate * POINT_MS / 1000;
++	int64_t count = (length + each - 1) / each;
++	if (length <= 0)
++		return false;
++	count = count > 7200 ? 7200 : count;
++	t->points = calloc(count, sizeof(*t->points));
++	t->t.parts = malloc(count * sizeof(*t->t.parts));
++	if (t->points == NULL || t->t.parts == NULL) {
++		m->error = "memory";
++		return false;
++	}
++	for (int i = 0; i < count; i++) {
++		t->points[i].time = each * i;
++		t->points[i].offset = first + (m->total > 0 ? (m->total - first) * (each * i) / length : 0);
++		t->points[i].search = i > 0;
++		t->t.parts[i] = (struct yt_part){ 0, 0, each * i, i + 1 < count ? each : length - each * i };
++	}
++	t->t.count = count;
++	return true;
++}
++
++/* ------------------------------------------------------------------- MP4 */
++
++static const uint8_t *list(const uint8_t *stbl, const uint8_t *end, const char *type, int each, uint32_t *n)
++{
++	const uint8_t *e, *p = yt_box(stbl, end, type, &e);
++
++	*n = 0;
++	if (p == NULL || e - p < 8)
++		return NULL;
++	*n = be32(p + 4);
++	if (*n > (size_t)(e - p - 8) / each)
++		*n = (e - p - 8) / each;
++	return p + 8;
++}
++
++static int64_t chunk_at(const struct media_track *t, uint32_t i)
++{
++	return t->wide ? (int64_t)((uint64_t)be32(t->stco + i * 8) << 32 | be32(t->stco + i * 8 + 4)) : be32(t->stco + i * 4);
++}
++
++static inline uint32_t size_of(const struct media_track *t, uint32_t n)
++{
++	return t->size != 0 ? t->size : be32(t->stsz + n * 4);
++}
++
++static int32_t shift_of(const struct media_track *t, const struct media_at *at)
++{
++	return at->ctts < t->cttss ? (int32_t)be32(t->ctts + at->ctts * 8 + 4) : 0;
++}
++
++static void mp4_first(const struct media_track *t, struct media_at *at)
++{
++	memset(at, 0, sizeof(*at));
++	at->offset = chunk_at(t, 0);
++	at->stts_left = be32(t->stts);
++	at->ctts_left = t->cttss > 0 ? be32(t->ctts) : 0;
++}
++
++static void mp4_next(const struct media_track *t, struct media_at *at)
++{
++	at->offset += size_of(t, at->n);
++	at->n++;
++	at->time += be32(t->stts + at->stts * 8 + 4);
++	if (at->stts_left > 1)
++		at->stts_left--;
++	else if (at->stts + 1 < t->sttss)
++		at->stts_left = be32(t->stts + ++at->stts * 8);
++	if (at->ctts_left > 1)
++		at->ctts_left--;
++	else if (at->ctts < t->cttss && ++at->ctts < t->cttss)
++		at->ctts_left = be32(t->ctts + at->ctts * 8);
++	if (++at->in_chunk >= be32(t->stsc + at->stsc * 12 + 4)) {
++		at->in_chunk = 0;
++		at->chunk++;
++		if (at->stsc + 1 < t->stscs && at->chunk + 1 >= be32(t->stsc + (at->stsc + 1) * 12))
++			at->stsc++;
++		if (at->chunk < t->chunks)
++			at->offset = chunk_at(t, at->chunk);
++		else
++			at->n = t->samples;
++	}
++}
++
++/* the places where one can start, at least POINT_MS apart */
++static bool mp4_points(struct media_track *t)
++{
++	const int64_t apart = (int64_t)t->t.scale * POINT_MS / 1000;
++	struct media_at at;
++	uint32_t key = 0;
++	int room = 0, n = 0;
++	int64_t last = 0, first;
++
++	mp4_first(t, &at);
++	first = shift_of(t, &at);
++	while (at.n < t->samples) {
++		bool is = t->stsss == 0;
++		while (key < t->stsss && be32(t->stss + key * 4) < at.n + 1)
++			key++;
++		if (key < t->stsss && be32(t->stss + key * 4) == at.n + 1)
++			is = true;
++		if (n == 0 || (is && at.time - last >= apart)) {
++			if (n == room) {
++				room = room ? room * 2 : 64;
++				struct media_at *p = realloc(t->points, room * sizeof(*p));
++				if (p == NULL)
++					return false;
++				t->points = p;
++			}
++			last = at.time;
++			t->points[n++] = at;
++		}
++		mp4_next(t, &at);
++	}
++	if (n == 0 || (t->t.parts = malloc(n * sizeof(*t->t.parts))) == NULL)
++		return false;
++	for (int i = 0; i < n; i++)
++		t->t.parts[i] = (struct yt_part){ 0, 0, t->points[i].time + first,
++			(i + 1 < n ? t->points[i + 1].time : at.time) - t->points[i].time };
++	t->t.count = n;
++	return true;
++}
++
++static bool mp4_track(struct media_track *t, const uint8_t *trak, const uint8_t *end)
++{
++	const uint8_t *m, *me, *p, *pe, *s, *se;
++	uint32_t n;
++
++	memset(t, 0, sizeof(*t));
++	if ((m = yt_box(trak, end, "mdia", &me)) == NULL || (p = yt_box(m, me, "mdhd", &pe)) == NULL || pe - p < 24)
++		return false;
++	t->t.scale = t->t.index_scale = be32(p + (p[0] == 1 ? 20 : 12));
++	if ((p = yt_box(m, me, "hdlr", &pe)) == NULL || pe - p < 12)
++		return false;
++	if (memcmp(p + 8, "vide", 4) == 0)
++		t->codec = MEDIA_H264;
++	else if (memcmp(p + 8, "soun", 4) == 0)
++		t->codec = MEDIA_AAC;
++	else
++		return false;
++	if ((s = yt_box(m, me, "minf", &se)) == NULL || (s = yt_box(s, se, "stbl", &se)) == NULL ||
++	    (p = yt_box(s, se, "stsd", &pe)) == NULL || !yt_codec(&t->t, p, pe) || t->t.scale == 0)
++		return false;
++	if ((p = yt_box(s, se, "stsz", &pe)) == NULL || pe - p < 12)
++		return false;
++	t->size = be32(p + 4);
++	t->samples = be32(p + 8);
++	t->stsz = p + 12;
++	if (t->size == 0 && t->samples > (size_t)(pe - p - 12) / 4)
++		return false;
++	t->stco = list(s, se, "stco", 4, &t->chunks);
++	if (t->stco == NULL) {
++		t->stco = list(s, se, "co64", 8, &t->chunks);
++		t->wide = true;
++	}
++	t->stsc = list(s, se, "stsc", 12, &t->stscs);
++	t->stts = list(s, se, "stts", 8, &t->sttss);
++	t->ctts = list(s, se, "ctts", 8, &t->cttss);
++	t->stss = list(s, se, "stss", 4, &t->stsss);
++	if (t->samples == 0 || t->samples > 2000000 || t->chunks == 0 || t->stscs == 0 || t->sttss == 0)
++		return false;
++	for (n = 0; n < t->stscs; n++)
++		if (be32(t->stsc + n * 12 + 4) == 0)
++			return false;
++	t->there = mp4_points(t);
++	return t->there;
++}
++
++static bool mp4_start(struct media *m, const uint8_t *moov, const uint8_t *end)
++{
++	const uint8_t *p = moov, *trak, *e;
++
++	while ((trak = yt_box(p, end, "trak", &e)) != NULL) {
++		struct media_track t;
++		p = e;
++		if (mp4_track(&t, trak, e)) {
++			struct media_track *to = t.codec == MEDIA_H264 ? &m->v : &m->a;
++			if (!to->there) {
++				*to = t;
++				continue;
++			}
++		}
++		free(t.points);
++		yt_track_free(&t.t);
++	}
++	return m->v.there || m->a.there;
++}
++
++/* ---------------------------------------------------------------- opening */
++
++static void ask(struct media *m, int64_t from, size_t size)
++{
++	m->get.fixed = true;
++	m->get.any = true;
++	m->get.data = m->data + (from - m->from);
++	m->get.room = size;
++	yt_start(&m->get, m->url, NULL, from, from + size - 1);
++}
++
++/* another part of the file into an empty window */
++static void begin(struct media *m, int64_t from)
++{
++	yt_cancel(&m->get);
++	m->from = m->got = from;
++	m->tries = 0;
++	m->retry = 0;
++}
++
++/* takes what has arrived; 1: the request is over, 0: not yet, -1: broken */
++static int arrived(struct media *m, uint64_t now)
++{
++	if (m->memory)
++		return 1;
++	if (m->get.data != NULL)
++		m->got = m->from + (m->get.data - m->data) + m->get.len;
++	if (m->get.busy)
++		return 0;
++	if (m->get.total > 0)
++		m->total = m->get.total;
++	if (m->get.data != NULL && m->get.failed && m->get.len < m->get.room && (m->total < 0 || m->got < m->total)) {
++		m->get.data = NULL;
++		if (++m->tries > 4 || m->get.final) {
++			m->error = m->get.error[0] ? m->get.error : "network";
++			return -1;
++		}
++		m->retry = now + 700 * m->tries;
++	} else if (m->get.data != NULL && m->get.len > 0)
++		m->tries = 0;
++	m->get.data = NULL;
++	return now >= m->retry;
++}
++
++/* what is at the start of the window? 1: ready, 0: more is needed, -1: nothing for us */
++static int look(struct media *m)
++{
++	static const char *const boxes[] = { "ftyp", "moov", "mdat", "free", "wide", "skip", "uuid", "pdin", "meta", "udta" };
++	const uint8_t *d = m->data;
++	const size_t n = m->got - m->from;
++	size_t at = 0;
++	bool all = m->memory || (m->total > 0 && m->got >= m->total) || n == m->room;
++
++	if (n < 16)
++		return all || m->got > m->from ? -1 : 0;
++	if (m->from == 0 && memcmp(d, "ID3", 3) == 0) {
++		const size_t to = 10 + (d[6] << 21 | d[7] << 14 | d[8] << 7 | d[9]);
++		if (to + 8192 <= n || m->memory)
++			return mp3_start(m, to) ? 1 : -1;
++		begin(m, to);
++		return 0;
++	}
++	for (;;) {
++		uint64_t size;
++		unsigned i = 0;
++		if (at + 16 > n) {
++			if (m->memory || (m->total > 0 && m->from + (int64_t)at >= m->total))
++				return -1;
++			begin(m, m->from + at);
++			return 0;
++		}
++		size = be32(d + at);
++		if (size == 1)
++			size = (uint64_t)be32(d + at + 8) << 32 | be32(d + at + 12);
++		while (i < sizeof(boxes) / sizeof(*boxes) && memcmp(d + at + 4, boxes[i], 4) != 0)
++			i++;
++		if (i == sizeof(boxes) / sizeof(*boxes) || size < 8)
++			return at == 0 && mp3_start(m, 0) ? 1 : -1;
++		if (i == 1) {
++			if (size > m->room) {
++				m->error = "size";
++				return -1;
++			}
++			if (at + size > n) {
++				if (all && at == 0)
++					return -1;
++				if (at + size > m->room)
++					begin(m, m->from + at);
++				return 0;
++			}
++			if ((m->head = malloc(size)) == NULL) {
++				m->error = "memory";
++				return -1;
++			}
++			memcpy(m->head, d + at, size);
++			return mp4_start(m, m->head + 8, m->head + size) ? 1 : -1;
++		}
++		if (size > n - at) {
++			if (m->memory || size > (uint64_t)1 << 40)
++				return -1;
++			begin(m, m->from + at + size);
++			return 0;
++		}
++		at += size;
++	}
++}
++
++static int looked(struct media *m)
++{
++	const int r = look(m);
++
++	if (r > 0) {
++		if (m->v.there)
++			media_to(&m->v, 0);
++		if (m->a.there)
++			media_to(&m->a, 0);
++		media_seek(m);
++	} else if (r < 0 && m->error == NULL)
++		m->error = "kind";
++	return r;
++}
++
++int media_open(struct media *m, uint64_t now)
++{
++	int r;
++
++	if (m->data == NULL) {
++		m->total = -1;
++		m->room = WINDOW;
++		if ((m->data = calloc(1, m->room + 64)) == NULL) {
++			m->error = "memory";
++			return -1;
++		}
++		ask(m, 0, 32768);
++		return 0;
++	}
++	if ((r = arrived(m, now)) <= 0)
++		return r;
++	if (m->got > m->from && (r = looked(m)) != 0)
++		return r;
++	if (m->total > 0 && m->got >= m->total) {
++		m->error = "kind";
++		return -1;
++	}
++	const size_t left = m->room - (m->got - m->from);
++	ask(m, m->got, left > BLOCK ? BLOCK : left);
++	return 0;
++}
++
++bool media_open_memory(struct media *m, const uint8_t *data, size_t size)
++{
++	m->memory = true;
++	m->data = (uint8_t *)data;
++	m->room = m->got = m->total = size;
++	return looked(m) > 0;
++}
++
++/* ---------------------------------------------------------------- playing */
++
++/* -1: behind the end, else what is needed next */
++static int64_t needs(const struct media_track *t)
++{
++	return !t->there || (t->codec == MEDIA_MP3 ? t->at.offset + 4 > t->end : t->at.n >= t->samples) ? -1 : t->at.offset;
++}
++
++static int64_t need(const struct media *m)
++{
++	const int64_t a = needs(&m->v), b = needs(&m->a);
++	return a < 0 ? b : b < 0 || a < b ? a : b;
++}
++
++bool media_feed(struct media *m, uint64_t now)
++{
++	const int64_t first = need(m);
++	int r;
++
++	if (m->memory)
++		return true;
++	if ((r = arrived(m, now)) <= 0)
++		return r == 0;
++	if (first < 0 || (m->total > 0 && m->got >= m->total))
++		return true;
++	if (first > m->got) {                   /* a gap that nobody wants */
++		begin(m, first);
++	} else if (m->room - (m->got - m->from) < BLOCK) {
++		if (first <= m->from) {
++			struct media_sample s;
++			/* full, and still nothing for one of them: the file is not in the order of time */
++			if ((m->v.there && media_peek(m, &m->v, &s) == 0) || (m->a.there && media_peek(m, &m->a, &s) == 0)) {
++				m->error = "order";
++				return false;
++			}
++			return true;
++		}
++		if (first - m->from < BLOCK)
++			return true;            /* later, more at once */
++		memmove(m->data, m->data + (first - m->from), m->got - first);
++		m->from = first;
++	}
++	ask(m, m->got, BLOCK);
++	return true;
++}
++
++static int peek(struct media *m, struct media_track *t, struct media_at *at, struct media_sample *s)
++{
++	if (!t->there)
++		return -1;
++	if (t->codec == MEDIA_MP3)
++		return mp3_peek(m, t, at, s);
++	if (at->n >= t->samples)
++		return -1;
++	*s = (struct media_sample){ at->offset, at->time + shift_of(t, at), size_of(t, at->n) };
++	if (m->memory && s->offset + s->size > m->got)
++		return -1;
++	return s->offset >= m->from && s->offset + s->size <= m->got;
++}
++
++static void step(struct media_track *t, struct media_at *at, const struct media *m)
++{
++	struct mp3 h;
++
++	if (t->codec != MEDIA_MP3) {
++		mp4_next(t, at);
++	} else if (mp3_head(m->data + (at->offset - m->from), &h)) {
++		at->offset += h.size;
++		at->time += h.samples;
++		at->n++;
++	}
++}
++
++int media_peek(struct media *m, struct media_track *t, struct media_sample *s)
++{
++	return peek(m, t, &t->at, s);
++}
++
++/* after media_peek() said 1 */
++void media_next(struct media *m, struct media_track *t)
++{
++	step(t, &t->at, m);
++	if (t->ahead.n < t->at.n)
++		t->ahead = t->at;
++}
++
++const uint8_t *media_bytes(const struct media *m, const struct media_sample *s)
++{
++	return m->data + (s->offset - m->from);
++}
++
++void media_to(struct media_track *t, int point)
++{
++	t->at = t->ahead = t->points[point];
++}
++
++void media_seek(struct media *m)
++{
++	const int64_t first = need(m);
++
++	if (m->memory || first < 0)
++		return;
++	if (m->get.data != NULL)
++		m->got = m->from + (m->get.data - m->data) + m->get.len;
++	yt_cancel(&m->get);
++	m->get.data = NULL;
++	if (first < m->from || first > m->got)
++		begin(m, first);
++	m->retry = 0;
++	m->tries = 0;
++}
++
++int media_loaded(struct media *m, struct media_track *t)
++{
++	struct media_sample s;
++
++	if (!t->there)
++		return INT32_MAX;
++	while (peek(m, t, &t->ahead, &s) == 1)
++		step(t, &t->ahead, m);
++	return (int)(t->ahead.time * 1000 / t->t.scale);
++}
++
++void media_free(struct media *m)
++{
++	m->get.fixed = true;
++	yt_end(&m->get);
++	if (!m->memory)
++		free(m->data);
++	free(m->head);
++	for (struct media_track *t = &m->v; t != NULL; t = t == &m->v ? &m->a : NULL) {
++		free(t->points);
++		yt_track_free(&t->t);
++	}
++	memset(m, 0, sizeof(*m));
++}
+diff --git a/netsurf/frontends/framebuffer/sound_dc.c b/netsurf/frontends/framebuffer/sound_dc.c
+new file mode 100644
+index 0000000..1d07ce4
+--- /dev/null
++++ b/netsurf/frontends/framebuffer/sound_dc.c
+@@ -0,0 +1,379 @@
++/*
++ * Sounds of pages (<audio>, new Audio()) while the page goes on: MP3, AAC in
++ * MP4 and WAV, up to eight at once, mixed in a thread of their own.
++ * (c) 2026 Pascal Papara, GPL v2. Decoders: FFmpeg (LGPL 2.1).
++ */
++#include <malloc.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include <kos.h>
++#include <dc/sound/stream.h>
++#include <libavcodec/avcodec.h>
++
++#include "dc_ui.h"
++#include "media.h"
++
++#define VOICES 8
++#define RATE 44100
++#define STREAM 8192                     /* bytes per channel in the memory of the sound chip */
++#define RING 2048                       /* pairs of samples, a power of two */
++#define BLOCK 256
++#define STACK (64 * 1024)
++
++AVCodecContext *yt_decoder(enum AVCodecID id, const struct yt_track *t);      /* yt_dc.c */
++
++struct voice {
++	bool on, loop, ends;
++	int number;
++	int volume;                     /* 0 - 256 */
++	uint8_t *data;
++	int length;                     /* milliseconds */
++	int rate;
++	/* WAV */
++	const uint8_t *pcm;
++	int channels, bits;
++	uint32_t count;                 /* samples of each channel */
++	/* the others */
++	struct media m;
++	AVCodecContext *c;
++	AVFrame *frame;
++	AVPacket *packet;
++	/* what is decoded: from FIRST on, N samples */
++	int64_t at;                     /* next sample to play, in 1 / 65536 */
++	int64_t first;
++	int n;
++};
++
++static struct voice voices[VOICES];
++static mutex_t lock = MUTEX_INITIALIZER;
++static kthread_t *thread;
++static volatile bool stop;
++static int numbers;
++static int16_t ring[RING * 2] __attribute__((aligned(32)));
++static volatile uint32_t r_in, r_out;
++static int peak, gaps, mix_us, blocks;  /* for the log */
++
++static void *give(snd_stream_hnd_t h, int want, int *got)
++{
++	static int16_t out[STREAM] __attribute__((aligned(32)));
++	int n = want / 4;
++
++	(void)h;
++	n = n > STREAM / 2 ? STREAM / 2 : n;
++	for (int i = 0; i < n; i++) {
++		if (r_out != r_in) {
++			memcpy(out + i * 2, ring + r_out % RING * 2, 4);
++			r_out++;
++		} else {
++			out[i * 2] = out[i * 2 + 1] = 0;
++			gaps++;
++		}
++	}
++	*got = n * 4;
++	return out;
++}
++
++static void drop(struct voice *v)
++{
++	if (v->c != NULL)
++		avcodec_free_context(&v->c);
++	av_frame_free(&v->frame);
++	av_packet_free(&v->packet);
++	media_free(&v->m);
++	free(v->data);
++	memset(v, 0, sizeof(*v));
++}
++
++static int clamp16(int v)
++{
++	return v < -32768 ? -32768 : v > 32767 ? 32767 : v;
++}
++
++/* the next samples of a voice; false: the end */
++static bool more(struct voice *v)
++{
++	struct media_sample s;
++	int r;
++
++	while ((r = avcodec_receive_frame(v->c, v->frame)) == AVERROR(EAGAIN)) {
++		if (media_peek(&v->m, &v->m.a, &s) != 1) {
++			if (v->ends)
++				return false;
++			v->ends = true;
++			avcodec_send_packet(v->c, NULL);
++			continue;
++		}
++		v->packet->data = (uint8_t *)media_bytes(&v->m, &s);
++		v->packet->size = s.size;
++		avcodec_send_packet(v->c, v->packet);
++		media_next(&v->m, &v->m.a);
++	}
++	if (r != 0 || v->frame->format != AV_SAMPLE_FMT_FLTP)
++		return false;
++	v->first += v->n;
++	v->n = v->frame->nb_samples;
++	if (v->frame->sample_rate >= 8000 && v->frame->sample_rate <= 96000)
++		v->rate = v->frame->sample_rate;
++	return true;
++}
++
++static void rewind_voice(struct voice *v)
++{
++	v->at = v->first = 0;
++	v->n = 0;
++	v->ends = false;
++	if (v->c != NULL) {
++		avcodec_flush_buffers(v->c);
++		media_to(&v->m.a, 0);
++	}
++}
++
++/* adds N pairs to OUT; false: it is over */
++static bool add(struct voice *v, int32_t *out, int n)
++{
++	const int volume = v->volume;
++	bool again = false;
++
++	while (n > 0) {
++		const int step = (int)((int64_t)v->rate * 65536 / RATE);
++		if (v->pcm != NULL) {
++			const int c = v->channels;
++			for (; n > 0; n--, out += 2, v->at += step) {
++				const uint32_t i = v->at >> 16;
++				int a, b;
++				if (i >= v->count)
++					break;
++				if (v->bits == 16) {
++					const int16_t *p = (const int16_t *)(const void *)v->pcm + i * c;
++					a = p[0];
++					b = p[c > 1];
++				} else {
++					const uint8_t *p = v->pcm + i * c;
++					a = (p[0] - 128) << 8;
++					b = (p[c > 1] - 128) << 8;
++				}
++				out[0] += a * volume >> 8;
++				out[1] += b * volume >> 8;
++			}
++		} else {
++			const float *l, *r;
++			while ((v->at >> 16) >= v->first + v->n)
++				if (!more(v))
++					goto end;
++			l = (const float *)v->frame->data[0];
++			r = (const float *)v->frame->data[v->frame->ch_layout.nb_channels > 1];
++			const float k = volume * 128.f;
++			int64_t at = v->at - (v->first << 16);
++			const int64_t stop_at = (int64_t)v->n << 16;
++			for (; n > 0 && at < stop_at; n--, out += 2, at += step) {
++				out[0] += (int)(l[at >> 16] * k);
++				out[1] += (int)(r[at >> 16] * k);
++			}
++			v->at = at + (v->first << 16);
++			continue;
++		}
++end:
++		if (n > 0) {
++			if (!v->loop || again)
++				return false;
++			again = true;           /* an empty one would go on for ever */
++			rewind_voice(v);
++		}
++	}
++	return true;
++}
++
++static void *run(void *unused)
++{
++	static int32_t mix[BLOCK * 2];
++	snd_stream_hnd_t h;
++	uint64_t used = timer_ms_gettime64();
++	bool playing = false;
++
++	(void)unused;
++	snd_stream_init_ex(2, STREAM);
++	h = snd_stream_alloc(give, STREAM);
++	while (!stop && h != SND_STREAM_INVALID && timer_ms_gettime64() < used + 3000) {
++		mutex_lock(&lock);
++		while (r_in - r_out <= RING - BLOCK) {
++			bool any = false;
++			const uint64_t begun = timer_us_gettime64();
++			memset(mix, 0, sizeof(mix));
++			for (int i = 0; i < VOICES; i++)
++				if (voices[i].on) {
++					any = true;
++					if (!add(&voices[i], mix, BLOCK))
++						drop(&voices[i]);
++				}
++			if (any)
++				used = timer_ms_gettime64();
++			for (int i = 0; i < BLOCK; i++) {
++				ring[(r_in + i) % RING * 2] = clamp16(mix[i * 2]);
++				ring[(r_in + i) % RING * 2 + 1] = clamp16(mix[i * 2 + 1]);
++			}
++			r_in += BLOCK;
++			for (int i = 0; i < BLOCK * 2; i++)
++				if (abs(mix[i]) > peak)
++					peak = abs(mix[i]);
++			mix_us += timer_us_gettime64() - begun;
++			blocks++;
++		}
++		mutex_unlock(&lock);
++		if (!playing)
++			snd_stream_start(h, RATE, 1);
++		playing = true;
++		snd_stream_poll(h);
++		thd_sleep(8);
++	}
++	if (h != SND_STREAM_INVALID) {
++		snd_stream_stop(h);
++		snd_stream_destroy(h);
++	}
++	snd_stream_shutdown();
++	stop = true;
++	return NULL;
++}
++
++static bool wav(struct voice *v, uint32_t size)
++{
++	const uint8_t *p = v->data + 12, *end = v->data + size;
++
++	while (end - p >= 8) {
++		uint32_t n = p[4] | p[5] << 8 | p[6] << 16 | (uint32_t)p[7] << 24;
++		const bool format = memcmp(p, "fmt ", 4) == 0, data = memcmp(p, "data", 4) == 0;
++		p += 8;
++		if (n > (size_t)(end - p))
++			n = end - p;
++		if (format && n >= 16) {
++			const int kind = p[0] | p[1] << 8;
++			v->channels = p[2] | p[3] << 8;
++			v->rate = p[4] | p[5] << 8 | p[6] << 16;
++			v->bits = p[14] | p[15] << 8;
++			if ((kind != 1 && kind != 0xfffe) || v->channels < 1 || v->channels > 8 ||
++			    (v->bits != 8 && v->bits != 16) || v->rate < 1000 || v->rate > 192000)
++				return false;
++		} else if (data && v->bits != 0) {
++			v->pcm = p;
++			v->count = n / (v->channels * v->bits / 8);
++			v->length = (int64_t)v->count * 1000 / v->rate;
++			return v->count > 0 && (((uintptr_t)p & 1) == 0 || v->bits == 8);
++		}
++		p += n + (n & 1);
++	}
++	return false;
++}
++
++/* DATA is copied. FROM: milliseconds. -> its number, or -1: kind not known, -2: no place */
++int dc_sound_play(const uint8_t *data, size_t size, int volume, bool loop, int from, int *length)
++{
++	struct voice v = { .volume = volume, .loop = loop };
++	int i, number = -2;
++
++	if (size < 64)
++		return -1;
++	if ((v.data = memalign(32, size + AV_INPUT_BUFFER_PADDING_SIZE)) == NULL)
++		return -2;
++	memcpy(v.data, data, size);
++	memset(v.data + size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
++	if (memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WAVE", 4) == 0) {
++		if (!wav(&v, size)) {
++			drop(&v);
++			return -1;
++		}
++		v.at = (int64_t)from * v.rate / 1000 << 16;
++	} else {
++		struct media_track *t = &v.m.a;
++		if (!media_open_memory(&v.m, v.data, size) || !t->there) {
++			drop(&v);
++			return -1;
++		}
++		v.rate = t->t.scale;
++		i = 0;
++		while (i + 1 < t->t.count && (int64_t)t->points[i + 1].time * 1000 / t->t.scale <= from)
++			i++;
++		media_to(t, i);
++		v.at = t->points[i].time << 16;
++		v.first = t->points[i].time;
++		v.length = (int64_t)(t->points[t->t.count - 1].time + t->t.parts[t->t.count - 1].duration) * 1000 / t->t.scale;
++		v.c = yt_decoder(t->codec == MEDIA_MP3 ? AV_CODEC_ID_MP3 : AV_CODEC_ID_AAC, &t->t);
++		v.frame = av_frame_alloc();
++		v.packet = av_packet_alloc();
++		if (v.c == NULL || v.frame == NULL || v.packet == NULL) {
++			drop(&v);
++			return -2;
++		}
++	}
++	*length = v.length;
++	mutex_lock(&lock);
++	for (i = 0; i < VOICES && voices[i].on; i++)
++		;
++	if (i < VOICES) {
++		number = v.number = ++numbers & 0xffffff;
++		v.on = true;
++		voices[i] = v;
++	}
++	mutex_unlock(&lock);
++	if (number < 0) {
++		drop(&v);
++		return -2;
++	}
++	if (thread != NULL && stop) {           /* it was tired of waiting */
++		thd_join(thread, NULL);
++		thread = NULL;
++	}
++	if (thread == NULL) {
++		const kthread_attr_t attr = { .stack_size = STACK, .prio = PRIO_DEFAULT - 1, .label = "sound" };
++		stop = false;
++		r_in = r_out = 0;
++		thread = thd_create_ex(&attr, run, NULL);
++	}
++	return number;
++}
++
++/* milliseconds, -1: it is over */
++int dc_sound_at(int number)
++{
++	int at = -1;
++
++	mutex_lock(&lock);
++	for (int i = 0; i < VOICES; i++)
++		if (voices[i].on && voices[i].number == number)
++			at = (int)((voices[i].at >> 16) * 1000 / voices[i].rate);
++	mutex_unlock(&lock);
++	return at;
++}
++
++/* volume < 0: ends it */
++void dc_sound_set(int number, int volume, bool loop)
++{
++	mutex_lock(&lock);
++	for (int i = 0; i < VOICES; i++)
++		if (voices[i].on && voices[i].number == number) {
++			voices[i].volume = volume;
++			voices[i].loop = loop;
++			if (volume < 0)
++				drop(&voices[i]);
++		}
++	mutex_unlock(&lock);
++}
++
++void dc_sound_log(void)
++{
++	if (blocks > 0)
++		printf("[DC] sound: peak %d, %d gaps, %d us for each %d ms\n", peak, gaps, mix_us / blocks, BLOCK * 1000 / RATE);
++	peak = gaps = mix_us = blocks = 0;
++}
++
++/* all of them; the player needs the sound chip for itself */
++void dc_sound_end(void)
++{
++	if (thread != NULL) {
++		stop = true;
++		thd_join(thread, NULL);
++		thread = NULL;
++	}
++	for (int i = 0; i < VOICES; i++)
++		if (voices[i].on)
++			drop(&voices[i]);
++}
+diff --git a/netsurf/frontends/framebuffer/ui_dc.c b/netsurf/frontends/framebuffer/ui_dc.c
+index 685af78..3bff995 100644
+--- a/netsurf/frontends/framebuffer/ui_dc.c
++++ b/netsurf/frontends/framebuffer/ui_dc.c
+@@ -46,7 +46,7 @@ static volatile bool changed;
+ 
+ void dc_ui_changed(void) { changed = true; }
+ 
+-enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE, C_MARK, C_MARKS_SAVE, C_FORGET, C_OPTIONS };
++enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE, C_MARK, C_MARKS_SAVE, C_FORGET, C_OPTIONS, C_MEDIA };
+ static struct { uint8_t what; int value; char *text; } commands[64];
+ static unsigned c_in, c_out;
+ static int scroll_x, scroll_y;
+@@ -102,6 +102,8 @@ void dc_ui_url(const char *text)
+ void dc_ui_status(const char *text)
+ {
+ 	copy(page.status, sizeof(page.status), text);
++	if (strstr(page.status, "#dc-media") != NULL)
++		*strstr(page.status, "#dc-media") = 0;
+ 	page.status_at = timer_ms_gettime64();
+ }
+ 
+@@ -147,6 +149,49 @@ void dc_ui_extent(int top, int height)
+ 
+ /* ----------------------------------------------------- thread of NetSurf */
+ 
++/* films and sound files have the player, by the end of their names */
++static bool is_media(const char *url)
++{
++	static const char *const ends[] = { ".mp4", ".m4v", ".mov", ".m4a", ".mp3" };
++	const size_t n = strcspn(url, "?#");
++
++	if (strstr(url, "#dc-media") != NULL)   /* <video>, see box_media() */
++		return true;
++	for (unsigned i = 0; i < sizeof(ends) / sizeof(*ends); i++)
++		if (n > 12 && strncasecmp(url + n - 4, ends[i], 4) == 0)
++			return true;
++	return false;
++}
++
++void dc_play(const char *url)
++{
++	char *s = strdup(url);
++
++	if (s != NULL)
++		s[strcspn(s, "#")] = 0;
++	order(C_MEDIA, 0, s);
++}
++
++static void media(const char *url)
++{
++	char title[96];
++	const size_t n = strcspn(url, "?#");
++	size_t from = n;
++	int pos, length, k = 0;
++
++	while (from > 0 && url[from - 1] != '/')
++		from--;
++	for (size_t i = from; i < n && k < (int)sizeof(title) - 1; i++) {
++		unsigned c = url[i];
++		if (c == '%' && i + 2 < n && isxdigit((unsigned char)url[i + 1]) && sscanf(url + i + 1, "%2x", &c) == 1)
++			i += 2;
++		title[k++] = c < ' ' ? ' ' : c;
++	}
++	title[k] = 0;
++	const bool ended = dc_media(url, title, &pos, &length);
++	js_media_done(pos, length, ended);
++}
++
+ /* a click or an address: YouTube does not go to the page but to yt_dc.c */
+ bool dc_navigate(const char *url)
+ {
+@@ -158,6 +203,10 @@ bool dc_navigate(const char *url)
+ 		order(C_FORGET, 0, NULL);
+ 		return true;
+ 	}
++	if (kind == 0 && is_media(url)) {
++		dc_play(url);
++		return true;
++	}
+ 	if (kind == 0)
+ 		return false;
+ 	what[0] = '=';
+@@ -293,6 +342,7 @@ bool dc_ui_commands(void)
+ 		case C_OPEN: navigate(text); break;
+ 		case C_KEY: key(bw, value); break;
+ 		case C_YOUTUBE: dc_youtube(text != NULL ? text : ""); break;
++		case C_MEDIA: media(text); break;
+ 		case C_LANGUAGE:
+ 			dc_language();
+ 			if (strncmp(page.url, "file:///ram/", 12) == 0)
+diff --git a/netsurf/frontends/framebuffer/yt_dc.c b/netsurf/frontends/framebuffer/yt_dc.c
+index b73f3ee..6505510 100644
+--- a/netsurf/frontends/framebuffer/yt_dc.c
++++ b/netsurf/frontends/framebuffer/yt_dc.c
+@@ -23,6 +23,7 @@
+ #include "netsurf/keypress.h"
+ #include "dc_ui.h"
+ #include "yt_net.h"
++#include "media.h"
+ 
+ #define W 640
+ #define H 480
+@@ -186,8 +187,14 @@ static struct {
+ 	int late, good;
+ 	/* for the log */
+ 	uint32_t frames, decode_us, worst;
++	/* a file of a web page instead of two streams in pieces */
++	bool plain;
++	struct media m;
++	uint64_t opened;
+ } P;
+ 
++static struct media_track *track(const struct stream *s) { return s == &P.v ? &P.m.v : &P.m.a; }
++
+ /* film grain of AV1, left out of the library but still mentioned in it */
+ void ff_aom_uninit_film_grain_params(void *s);
+ void ff_aom_uninit_film_grain_params(void *s)
+@@ -223,12 +230,17 @@ static bool whole(const struct yt_piece *p, int i)
+ 
+ static bool at_end(const struct stream *s)
+ {
++	struct media_sample x;
++	if (P.plain)
++		return media_peek(&P.m, track(s), &x) < 0;
+ 	return s->n == 0 && s->next >= s->t.count;
+ }
+ 
+ /* the film is here up to this time */
+ static int loaded(const struct stream *s)
+ {
++	if (P.plain)
++		return at_end(s) ? INT32_MAX : media_loaded(&P.m, track(s));
+ 	for (int k = s->n - 1; k >= 0; k--) {
+ 		const struct yt_piece *p = &s->q[k];
+ 		if (p->got == p->size)
+@@ -253,9 +265,28 @@ static void request(struct stream *s)
+ 	yt_start(&s->get, s->url, NULL, from + p->got, from + p->size - 1);
+ }
+ 
++static void media_failed(void)
++{
++	const char *e = P.m.error;
++	snprintf(Y.message, sizeof(Y.message), "%s", strcmp(e, "kind") == 0 ? T("Only MP4 (H.264 with AAC) and MP3 can be played.",
++			"Nur MP4 (H.264 mit AAC) und MP3 lassen sich abspielen.") :
++		 strcmp(e, "size") == 0 ? T("The film is too long.", "Der Film ist zu lang.") :
++		 strcmp(e, "order") == 0 ? T("The file is not made for playing while it loads.",
++			"Die Datei ist nicht zum Abspielen beim Laden gemacht.") :
++		 strcmp(e, "memory") == 0 ? T("Not enough memory.", "Zu wenig Speicher.") :
++		 strcmp(e, "network") == 0 || P.m.get.final ? T("The server does not send this file in parts.",
++			"Der Server schickt diese Datei nicht in Teilen.") : e);
++}
++
+ /* false: the film cannot go on */
+ static bool feed(struct stream *s)
+ {
++	if (P.plain) {
++		if (s == &P.a || media_feed(&P.m, timer_ms_gettime64()))
++			return true;
++		media_failed();
++		return false;
++	}
+ 	if (s->n > 0) {
+ 		struct yt_piece *p = &s->q[s->n - 1];
+ 		if (p->got < p->size && s->retry == 0) {
+@@ -305,6 +336,20 @@ static bool feed(struct stream *s)
+ /* 1: sent, 0: nothing there yet, -1: the end */
+ static int supply(struct stream *s)
+ {
++	if (P.plain && s->c != NULL) {
++		struct media_sample x;
++		const int r = media_peek(&P.m, track(s), &x);
++		if (r > 0) {
++			P.packet->data = (uint8_t *)media_bytes(&P.m, &x);
++			P.packet->size = x.size;
++			P.packet->pts = x.time;
++			avcodec_send_packet(s->c, P.packet);
++			media_next(&P.m, track(s));
++			return 1;
++		}
++		if (r == 0)
++			return 0;
++	}
+ 	while (s->n > 0) {
+ 		struct yt_piece *p = &s->q[0];
+ 		if (p->at < p->count) {
+@@ -339,7 +384,7 @@ static bool decode_sound(void)
+ 	const int64_t low = sample_at(position()) - 1024;
+ 	int r;
+ 
+-	if (P.to + 2048 - low > RING)
++	if (P.a.c == NULL || P.to + 2048 - low > RING)
+ 		return false;
+ 	r = avcodec_receive_frame(P.a.c, P.sound);
+ 	if (r != 0)
+@@ -392,7 +437,7 @@ static bool decode_film(void)
+ 	const uint64_t start = timer_us_gettime64();
+ 	int r;
+ 
+-	if (P.have)
++	if (P.have || P.v.c == NULL)
+ 		return false;
+ 	r = avcodec_receive_frame(P.v.c, P.frame);
+ 	if (r == 0) {
+@@ -423,11 +468,20 @@ static void show_frame(void)
+ 	static uint32_t line[FILM_W / 2] __attribute__((aligned(32)));
+ 	const AVFrame *f = P.frame;
+ 	const int to = Y.film == 0 ? 1 : 0;
+-	const int w = f->width & ~1, bytes = (w * 2 + 31) & ~31;
++	/* larger ones: every second pixel */
++	const int half = f->width > FILM_W || f->height > FILM_H;
++	const int w = (f->width >> half) & ~1, h = f->height >> half, bytes = (w * 2 + 31) & ~31;
+ 
+-	if (f->format != AV_PIX_FMT_YUV420P || w > FILM_W || f->height > FILM_H)
++	if ((f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) || w > FILM_W || h > FILM_H)
+ 		return;
+-	for (int y = 0; y < f->height; y++) {
++	for (int y = 0; y < h && half; y++) {
++		const uint8_t *l = f->data[0] + y * 2 * f->linesize[0];
++		const uint8_t *u = f->data[1] + y * f->linesize[1], *v = f->data[2] + y * f->linesize[2];
++		for (int x = 0; x < w / 2; x++, l += 4)
++			line[x] = colour[u[x * 2]] | bright[l[0]] << 8 | colour[v[x * 2]] << 16 | (uint32_t)bright[l[2]] << 24;
++		pvr_txr_load(line, (uint8_t *)films[to] + y * FILM_W * 2, bytes);
++	}
++	for (int y = 0; y < h && !half; y++) {
+ 		const uint8_t *l = f->data[0] + y * f->linesize[0];
+ 		const uint8_t *u = f->data[1] + y / 2 * f->linesize[1], *v = f->data[2] + y / 2 * f->linesize[2];
+ 		for (int x = 0; x < w / 2; x++, l += 2)
+@@ -435,7 +489,7 @@ static void show_frame(void)
+ 		pvr_txr_load(line, (uint8_t *)films[to] + y * FILM_W * 2, bytes);
+ 	}
+ 	Y.w = w;
+-	Y.h = f->height;
++	Y.h = h;
+ 	Y.film = to;
+ 	dc_ui_changed();
+ }
+@@ -479,6 +533,18 @@ static void seek(int ms)
+ 	int i = 0, k = 0;
+ 
+ 	halt();
++	if (P.plain && !P.m.v.there) {          /* only sound */
++		while (k + 1 < P.a.t.count && part_ms(&P.a.t, k + 1) <= ms)
++			k++;
++		media_to(&P.m.a, k);
++		media_seek(&P.m);
++		avcodec_flush_buffers(P.a.c);
++		P.base = part_ms(&P.a.t, k);
++		P.from = P.to = sample_at(P.base);
++		P.a.flushed = false;
++		Y.state = WAITING;
++		return;
++	}
+ 	while (i + 1 < P.v.t.count && part_ms(&P.v.t, i + 1) <= ms)
+ 		i++;
+ 	ms = part_ms(&P.v.t, i);
+@@ -488,15 +554,23 @@ static void seek(int ms)
+ 	empty(&P.a);
+ 	P.v.next = i;
+ 	P.a.next = k;
++	if (P.plain) {
++		media_to(&P.m.v, i);
++		if (P.m.a.there)
++			media_to(&P.m.a, k);
++		media_seek(&P.m);
++	}
+ 	avcodec_flush_buffers(P.v.c);
+-	avcodec_flush_buffers(P.a.c);
++	if (P.a.c != NULL)
++		avcodec_flush_buffers(P.a.c);
+ 	P.have = false;
+ 	P.base = ms;
+ 	P.from = P.to = sample_at(ms);
+ 	Y.state = WAITING;
+ }
+ 
+-static AVCodecContext *decoder(enum AVCodecID id, const struct yt_track *t)
++AVCodecContext *yt_decoder(enum AVCodecID id, const struct yt_track *t);
++AVCodecContext *yt_decoder(enum AVCodecID id, const struct yt_track *t)
+ {
+ 	AVCodecContext *c = avcodec_alloc_context3(avcodec_find_decoder(id));
+ 
+@@ -564,6 +638,54 @@ static bool failed(const char *why)
+ 	return true;
+ }
+ 
++/* the rest is the same for all; false: the person left (never) */
++static bool open_sound(bool video, bool sound)
++{
++	P.frame = av_frame_alloc();
++	P.sound = av_frame_alloc();
++	P.packet = av_packet_alloc();
++	P.ring = malloc(RING * 4);
++	if ((video && P.v.c == NULL) || (sound && P.a.c == NULL) || P.frame == NULL || P.sound == NULL || P.packet == NULL ||
++	    P.ring == NULL)
++		return failed(T("Not enough memory.", "Zu wenig Speicher."));
++	P.rate = sound ? P.a.t.scale : 44100;   /* the decoder knows it after the first frame only */
++	if (P.rate < 8000 || P.rate > 48000)
++		return failed(T("Unknown kind of sound.", "Unbekannte Art von Ton."));
++	snd_stream_init_ex(2, STREAM);
++	P.snd = snd_stream_alloc(give_sound, STREAM);
++	if (P.snd == SND_STREAM_INVALID)
++		return failed(T("No sound channel is free.", "Kein Tonkanal frei."));
++	Y.length = video ? part_ms(&P.v.t, P.v.t.count) : part_ms(&P.a.t, P.a.t.count);
++	Y.state = WAITING;
++	return true;
++}
++
++/* a file of a web page; false: the person left */
++static bool open_media(const char *url)
++{
++	int r;
++
++	P.plain = true;
++	P.m.url = url;
++	while ((r = media_open(&P.m, timer_ms_gettime64())) == 0) {
++		yt_poll();
++		if (obey())
++			return false;
++		dc_wait(4);
++	}
++	if (r < 0) {
++		media_failed();
++		return failed(Y.message);
++	}
++	P.v.t = P.m.v.t;
++	P.a.t = P.m.a.t;
++	if (P.m.v.there)
++		P.v.c = yt_decoder(AV_CODEC_ID_H264, &P.v.t);
++	if (P.m.a.there)
++		P.a.c = yt_decoder(P.m.a.codec == MEDIA_MP3 ? AV_CODEC_ID_MP3 : AV_CODEC_ID_AAC, &P.a.t);
++	return open_sound(P.m.v.there, P.m.a.there);
++}
++
+ /* false: the person left */
+ static bool open_film(const char *id, struct yt_player *player)
+ {
+@@ -599,24 +721,9 @@ static bool open_film(const char *id, struct yt_player *player)
+ 	P.v.get.data = P.a.get.data = NULL;
+ 	if (!ok)
+ 		return failed(T("Unknown kind of film.", "Unbekannte Art von Film."));
+-	P.v.c = decoder(AV_CODEC_ID_H264, &P.v.t);
+-	P.a.c = decoder(AV_CODEC_ID_AAC, &P.a.t);
+-	P.frame = av_frame_alloc();
+-	P.sound = av_frame_alloc();
+-	P.packet = av_packet_alloc();
+-	P.ring = malloc(RING * 4);
+-	if (P.v.c == NULL || P.a.c == NULL || P.frame == NULL || P.sound == NULL || P.packet == NULL || P.ring == NULL)
+-		return failed(T("Not enough memory.", "Zu wenig Speicher."));
+-	P.rate = P.a.t.scale;           /* the decoder knows it after the first frame only */
+-	if (P.rate < 8000 || P.rate > 48000)
+-		return failed(T("Unknown kind of sound.", "Unbekannte Art von Ton."));
+-	snd_stream_init_ex(2, STREAM);
+-	P.snd = snd_stream_alloc(give_sound, STREAM);
+-	if (P.snd == SND_STREAM_INVALID)
+-		return failed(T("No sound channel is free.", "Kein Tonkanal frei."));
+-	Y.length = part_ms(&P.v.t, P.v.t.count);
+-	Y.state = WAITING;
+-	return true;
++	P.v.c = yt_decoder(AV_CODEC_ID_H264, &P.v.t);
++	P.a.c = yt_decoder(AV_CODEC_ID_AAC, &P.a.t);
++	return open_sound(true, true);
+ }
+ 
+ /* slow scenes: first without smoothing of the edges of blocks, then without
+@@ -627,7 +734,8 @@ static void keep_up(int late)
+ 		P.late = late;
+ 	if (late > 90) {
+ 		P.v.c->skip_loop_filter = AVDISCARD_ALL;
+-		P.v.c->skip_frame = late > 300 ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
++		/* a film that is much too large: complete pictures only, the sound goes on */
++		P.v.c->skip_frame = late > 2000 ? AVDISCARD_NONKEY : late > 300 ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+ 		P.good = 0;
+ 	} else if (++P.good > 150) {
+ 		P.v.c->skip_loop_filter = AVDISCARD_DEFAULT;
+@@ -715,10 +823,15 @@ static void run_film(void)
+ 	halt();
+ }
+ 
+-static void play(const char *id, const char *title)
++/* id: of YouTube, or an address */
++static void play(const char *id, const char *title, bool plain)
+ {
+ 	struct yt_player player;
+ 
++	extern uint64_t dc_alive;
++
++	dc_alive = 0;           /* standing still is right now */
++	dc_sound_end();
+ 	memset(&P, 0, sizeof(P));
+ 	memset(&player, 0, sizeof(player));
+ 	P.snd = SND_STREAM_INVALID;
+@@ -730,13 +843,16 @@ static void play(const char *id, const char *title)
+ 	Y.screen = PLAYER;
+ 	Y.shown_until = timer_ms_gettime64() + 5000;
+ 	dc_ui_changed();
+-	if (open_film(id, &player))
++	if (plain ? open_media(id) : open_film(id, &player))
+ 		run_film();
++	Y.pos = clamp(position(), 0, Y.length);
+ 	if (P.snd != SND_STREAM_INVALID)
+ 		snd_stream_destroy(P.snd);
+ 	snd_stream_shutdown();
+ 	for (struct stream *s = &P.v; s != NULL; s = s == &P.v ? &P.a : NULL) {
+ 		empty(s);
++		if (P.plain)
++			memset(&s->t, 0, sizeof(s->t));         /* of P.m */
+ 		if (s->get.fixed)
+ 			s->get.data = NULL;             /* belonged to a piece */
+ 		yt_end(&s->get);
+@@ -747,6 +863,7 @@ static void play(const char *id, const char *title)
+ 	av_frame_free(&P.sound);
+ 	av_packet_free(&P.packet);
+ 	free(P.ring);
++	media_free(&P.m);
+ 	yt_player_free(&player);
+ 	Y.message[0] = 0;
+ 	Y.screen = LIST;
+@@ -834,22 +951,44 @@ static void test_films(void)
+ 	}
+ }
+ 
+-/* text: words to search for, or the number of a video with "=" before it */
+-void dc_youtube(const char *text)
++static bool prepare(void)
+ {
+-	struct yt_get g[2] = { 0 };
+-	int number[2] = { -1, -1 }, value, what;
+-	char words[128];
+-
+ 	if (thumbs == NULL) {
+ 		thumbs = pvr_mem_malloc(1024 * 512 * 2);
+ 		films[0] = pvr_mem_malloc(FILM_W * FILM_H * 2);
+ 		films[1] = pvr_mem_malloc(FILM_W * FILM_H * 2);
+ 		tables();
+ 		av_log_set_level(AV_LOG_QUIET);
+-		if (thumbs == NULL || films[0] == NULL || films[1] == NULL)
+-			return;
+ 	}
++	return thumbs != NULL && films[0] != NULL && films[1] != NULL;
++}
++
++/* a film or sound file of a web page; -> did it come to its end? POS, LENGTH: milliseconds */
++bool dc_media(const char *url, const char *title, int *pos, int *length)
++{
++	*pos = *length = 0;
++	if (!prepare())
++		return false;
++	o_out = o_in;
++	Y.screen = PLAYER;
++	Y.active = true;
++	play(url, title, true);
++	*pos = Y.pos;
++	*length = Y.length;
++	Y.active = false;
++	dc_ui_changed();
++	return *length > 0 && *pos >= *length - 100;
++}
++
++/* text: words to search for, or the number of a video with "=" before it */
++void dc_youtube(const char *text)
++{
++	struct yt_get g[2] = { 0 };
++	int number[2] = { -1, -1 }, value, what;
++	char words[128];
++
++	if (!prepare())
++		return;
+ 	o_out = o_in;
+ 	Y.screen = LIST;
+ 	Y.active = true;
+@@ -880,7 +1019,7 @@ void dc_youtube(const char *text)
+ 				search(words);
+ 				memset(asked, 0, sizeof(asked));
+ 			} else
+-				play(value >= 0 ? Y.videos[value].id : words, value >= 0 ? Y.videos[value].title : "");
++				play(value >= 0 ? Y.videos[value].id : words, value >= 0 ? Y.videos[value].title : "", false);
+ 			if (what == DO_PLAY && value < 0)
+ 				break;                  /* it was a link in a page */
+ 			continue;
+@@ -1174,7 +1313,7 @@ static void draw_player(uint64_t now)
+ 		ui_area(W / 2 - 30, H / 2 - 30, 60, 60, 12, 0xb0000000);
+ 		ui_symbol(st == ENDED ? S_RELOAD : S_PLAY, W / 2 - 18, H / 2 - 18, UI_WHITE);
+ 	}
+-	if (st == PLAYING && now >= Y.shown_until)
++	if (st == PLAYING && now >= Y.shown_until && Y.film >= 0)
+ 		return;
+ 	ui_plain(0, H - 96, W, 96, 0xc0101820);
+ 	draw_time(a, Y.pos);
+diff --git a/netsurf/frontends/framebuffer/yt_net.c b/netsurf/frontends/framebuffer/yt_net.c
+index 7533582..9f71a24 100644
+--- a/netsurf/frontends/framebuffer/yt_net.c
++++ b/netsurf/frontends/framebuffer/yt_net.c
+@@ -50,6 +50,10 @@ static size_t on_data(char *p, size_t size, size_t n, void *ud)
+ 	curl_easy_getinfo(g->curl, CURLINFO_RESPONSE_CODE, &code);
+ 	if (code < 200 || code > 299)
+ 		return size * n;                /* the page of an error, not the answer */
++	if (g->any && g->ranged && code != 206) {
++		g->final = true;
++		return 0;                       /* the start of the file again */
++	}
+ 	return store(g, p, size * n) ? size * n : 0;
+ }
+ 
+@@ -80,6 +84,9 @@ static bool start_file(struct yt_get *g, const char *url, int64_t from, int64_t
+ 		finish(g, "no such file");
+ 		return false;
+ 	}
++	fseek(g->file, 0, SEEK_END);
++	g->total = ftell(g->file);
++	fseek(g->file, 0, SEEK_SET);
+ 	if (from > 0)
+ 		fseek(g->file, from, SEEK_SET);
+ 	g->left = from < 0 ? INT64_MAX : to - from + 1;
+@@ -100,10 +107,11 @@ bool yt_start(struct yt_get *g, const char *url, const char *post, int64_t from,
+ 	if (g->limit == 0)
+ 		g->limit = 2 * 1024 * 1024;
+ 	g->len = 0;
+-	g->failed = false;
++	g->failed = g->final = false;
++	g->ranged = from > 0;
+ 	g->busy = true;
+-	if (yt_test != NULL)
+-		return start_file(g, url, from, to);
++	if (yt_test != NULL || strncmp(url, "file://", 7) == 0)
++		return start_file(g, strncmp(url, "file://", 7) == 0 ? url + 7 : url, from, to);
+ 	if (multi == NULL) {
+ 		multi = curl_multi_init();
+ 		curl_multi_setopt(multi, CURLMOPT_MAXCONNECTS, 4L);
+@@ -124,7 +132,13 @@ bool yt_start(struct yt_get *g, const char *url, const char *post, int64_t from,
+ 	curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
+ 	curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+ 	curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+-	if (yt_ca != NULL)
++	if (g->any) {
++		curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "http,https");
++		curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
++		curl_easy_setopt(c, CURLOPT_USERAGENT, "Mozilla/5.0 (Dreamcast) NetSurf/3.11");
++		if (yt_ca_all != NULL)
++			curl_easy_setopt(c, CURLOPT_CAINFO, yt_ca_all);
++	} else if (yt_ca != NULL)
+ 		curl_easy_setopt(c, CURLOPT_CAINFO, yt_ca);
+ 	curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+ 	curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 20L);
+@@ -194,13 +208,24 @@ void yt_poll(void)
+ 		curl_multi_remove_handle(multi, c);
+ 		/* Every connection keeps its list of authorities in memory. The short one is
+ 		 * tried first; if YouTube changes its authority, the whole list decides. */
+-		if (r == CURLE_PEER_FAILED_VERIFICATION && yt_ca != yt_ca_all) {
++		if (r == CURLE_PEER_FAILED_VERIFICATION && yt_ca != yt_ca_all && !g->any) {
+ 			yt_ca = yt_ca_all;
+ 			curl_easy_setopt(c, CURLOPT_CAINFO, yt_ca);
+ 			if (curl_multi_add_handle(multi, c) == CURLM_OK)
+ 				continue;
+ 		}
+ 		snprintf(text, sizeof(text), "HTTP %ld", code);
++		if (code >= 400 && code < 500)
++			g->final = true;
++		if (code == 206) {
++			struct curl_header *h;
++			const char *slash;
++			if (curl_easy_header(c, "Content-Range", 0, CURLH_HEADER, -1, &h) == CURLHE_OK &&
++			    (slash = strchr(h->value, '/')) != NULL && slash[1] != '*')
++				g->total = strtoll(slash + 1, NULL, 10);
++		} else if (code == 200 && r == CURLE_OK) {
++			g->total = g->len;
++		}
+ 		finish(g, r != CURLE_OK ? curl_easy_strerror(r) : code < 200 || code > 299 ? text : NULL);
+ 	}
+ }
+@@ -599,8 +624,7 @@ static uint64_t be64(const uint8_t *p)
+ 	return (uint64_t)be32(p) << 32 | be32(p + 4);
+ }
+ 
+-/* the content of the first box of a type; NULL if it is missing or cut */
+-static const uint8_t *box(const uint8_t *p, const uint8_t *end, const char *type, const uint8_t **stop)
++const uint8_t *yt_box(const uint8_t *p, const uint8_t *end, const char *type, const uint8_t **stop)
+ {
+ 	while (end - p >= 8) {
+ 		uint32_t n = be32(p);
+@@ -630,7 +654,7 @@ static const uint8_t *descriptor(const uint8_t *p, const uint8_t *end, int tag,
+ 	return *len <= (size_t)(end - p) ? p : NULL;
+ }
+ 
+-static bool codec(struct yt_track *t, const uint8_t *p, const uint8_t *end)
++bool yt_codec(struct yt_track *t, const uint8_t *p, const uint8_t *end)
+ {
+ 	const uint8_t *e, *q;
+ 	uint32_t len;
+@@ -638,14 +662,14 @@ static bool codec(struct yt_track *t, const uint8_t *p, const uint8_t *end)
+ 	if (end - p < 16)
+ 		return false;
+ 	p += 8;                                 /* stsd: version, count */
+-	if ((q = box(p, end, "avc1", &e)) != NULL) {
+-		if (e - q < 78 || (q = box(q + 78, e, "avcC", &e)) == NULL || e - q > (int)sizeof(t->extra))
++	if ((q = yt_box(p, end, "avc1", &e)) != NULL) {
++		if (e - q < 78 || (q = yt_box(q + 78, e, "avcC", &e)) == NULL || e - q > (int)sizeof(t->extra))
+ 			return false;
+ 		t->extra_size = e - q;
+ 		memcpy(t->extra, q, t->extra_size);
+ 		return true;
+ 	}
+-	if ((q = box(p, end, "mp4a", &e)) == NULL || e - q < 28 || (q = box(q + 28, e, "esds", &e)) == NULL || e - q < 4 ||
++	if ((q = yt_box(p, end, "mp4a", &e)) == NULL || e - q < 28 || (q = yt_box(q + 28, e, "esds", &e)) == NULL || e - q < 4 ||
+ 	    (q = descriptor(q + 4, e, 3, &len)) == NULL || e - q < 3)
+ 		return false;
+ 	q += 3;
+@@ -662,18 +686,18 @@ bool yt_track_parse(struct yt_track *t, const uint8_t *data, size_t size, uint32
+ 	const uint8_t *end = data + size, *moov, *e, *p, *m, *me, *s, *se;
+ 
+ 	memset(t, 0, sizeof(*t));
+-	if ((moov = box(data, end, "moov", &e)) == NULL || (p = box(moov, e, "trak", &me)) == NULL ||
+-	    (m = box(p, me, "mdia", &me)) == NULL || (p = box(m, me, "mdhd", &se)) == NULL || se - p < 24)
++	if ((moov = yt_box(data, end, "moov", &e)) == NULL || (p = yt_box(moov, e, "trak", &me)) == NULL ||
++	    (m = yt_box(p, me, "mdia", &me)) == NULL || (p = yt_box(m, me, "mdhd", &se)) == NULL || se - p < 24)
+ 		return false;
+ 	t->scale = be32(p + (p[0] == 1 ? 20 : 12));
+-	if ((s = box(m, me, "minf", &se)) == NULL || (s = box(s, se, "stbl", &se)) == NULL ||
+-	    (s = box(s, se, "stsd", &se)) == NULL || !codec(t, s, se) || t->scale == 0)
++	if ((s = yt_box(m, me, "minf", &se)) == NULL || (s = yt_box(s, se, "stbl", &se)) == NULL ||
++	    (s = yt_box(s, se, "stsd", &se)) == NULL || !yt_codec(t, s, se) || t->scale == 0)
+ 		return false;
+-	if ((p = box(moov, e, "mvex", &me)) != NULL && (p = box(p, me, "trex", &me)) != NULL && me - p >= 24) {
++	if ((p = yt_box(moov, e, "mvex", &me)) != NULL && (p = yt_box(p, me, "trex", &me)) != NULL && me - p >= 24) {
+ 		t->default_duration = be32(p + 12);
+ 		t->default_size = be32(p + 16);
+ 	}
+-	if (index_from > size || (p = box(data + index_from, end, "sidx", &e)) == NULL || e - p < 32)
++	if (index_from > size || (p = yt_box(data + index_from, end, "sidx", &e)) == NULL || e - p < 32)
+ 		return false;
+ 	uint32_t at = e - data, time;
+ 	t->index_scale = be32(p + 8);
+@@ -717,7 +741,7 @@ static bool moof(const struct yt_track *t, struct yt_piece *p, const uint8_t *fr
+ 	uint32_t duration = t->default_duration, size = t->default_size, flags;
+ 	int64_t time = 0;
+ 
+-	if ((traf = box(from + 8, end, "traf", &e)) == NULL || (q = box(traf, e, "tfhd", &qe)) == NULL || qe - q < 8)
++	if ((traf = yt_box(from + 8, end, "traf", &e)) == NULL || (q = yt_box(traf, e, "tfhd", &qe)) == NULL || qe - q < 8)
+ 		return false;
+ 	flags = be32(q) & 0xffffff;
+ 	q += 8;
+@@ -730,9 +754,9 @@ static bool moof(const struct yt_track *t, struct yt_piece *p, const uint8_t *fr
+ 	}
+ 	if (flags & 16)
+ 		size = be32(q);
+-	if ((q = box(traf, e, "tfdt", &qe)) != NULL && qe - q >= (q[0] == 1 ? 12 : 8))
++	if ((q = yt_box(traf, e, "tfdt", &qe)) != NULL && qe - q >= (q[0] == 1 ? 12 : 8))
+ 		time = q[0] == 1 ? (int64_t)be64(q + 4) : be32(q + 4);
+-	for (; (q = box(traf, e, "trun", &qe)) != NULL; traf = qe) {
++	for (; (q = yt_box(traf, e, "trun", &qe)) != NULL; traf = qe) {
+ 		if (qe - q < 16)
+ 			return false;
+ 		flags = be32(q) & 0xffffff;
+diff --git a/netsurf/resources/default.css b/netsurf/resources/default.css
+index fa47c76..07a693c 100644
+--- a/netsurf/resources/default.css
++++ b/netsurf/resources/default.css
+@@ -108,6 +108,9 @@ hr[noshade] { border-style: solid; }
+ noframes { display: none; }
+ 
+ iframe { width: 19em; height: 10em; }
++audio { display: none; }
++audio[controls] { display: inline-block; width: 220px; height: 34px; background: #ddd; }
++source, track { display: none; }
+ 
+ form { display: block; }
+ 

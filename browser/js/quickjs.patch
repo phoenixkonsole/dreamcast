@@ -1,7 +1,5 @@
-diff --git a/quickjs.c b/quickjs.c
-index 0004383..61160ea 100644
---- a/quickjs.c
-+++ b/quickjs.c
+--- a/quickjs.c	2025-09-18 08:25:07.000000000 +0000
++++ b/quickjs.c	2026-12-25 11:48:49.699727345 +0000
 @@ -68,7 +68,7 @@
  
  /* define to include Atomics.* operations which depend on the OS
@@ -11,7 +9,7 @@ index 0004383..61160ea 100644
  #define CONFIG_ATOMICS
  #endif
  
-@@ -610,6 +610,8 @@ typedef enum JSFunctionKindEnum {
+@@ -610,6 +610,8 @@
      JS_FUNC_ASYNC_GENERATOR = (JS_FUNC_GENERATOR | JS_FUNC_ASYNC),
  } JSFunctionKindEnum;
  
@@ -20,7 +18,7 @@ index 0004383..61160ea 100644
  typedef struct JSFunctionBytecode {
      JSGCObjectHeader header; /* must come first */
      uint8_t js_mode;
-@@ -640,6 +642,10 @@ typedef struct JSFunctionBytecode {
+@@ -640,6 +642,10 @@
      JSValue *cpool; /* constant pool (self pointer) */
      int cpool_count;
      int closure_var_count;
@@ -31,7 +29,7 @@ index 0004383..61160ea 100644
      struct {
          /* debug info, move to separate structure to save memory? */
          JSAtom filename;
-@@ -1669,7 +1675,7 @@ static size_t js_def_malloc_usable_size(const void *ptr)
+@@ -1669,7 +1675,7 @@
      return malloc_size(ptr);
  #elif defined(_WIN32)
      return _msize((void *)ptr);
@@ -40,7 +38,7 @@ index 0004383..61160ea 100644
      return 0;
  #elif defined(__linux__) || defined(__GLIBC__)
      return malloc_usable_size((void *)ptr);
-@@ -6223,6 +6229,9 @@ static void gc_free_cycles(JSRuntime *rt)
+@@ -6223,6 +6229,9 @@
  
  static void JS_RunGCInternal(JSRuntime *rt, BOOL remove_weak_objects)
  {
@@ -50,7 +48,36 @@ index 0004383..61160ea 100644
      if (remove_weak_objects) {
          /* free the weakly referenced object or symbol structures, delete
             the associated Map/Set entries and queue the finalization
-@@ -16814,6 +16823,14 @@ typedef enum {
+@@ -10091,6 +10100,14 @@
+     return 0;
+ }
+ 
++/* asked for names that are nowhere else (the ids of a page) */
++static JS_GlobalMissingFunc *js_global_missing;
++
++void JS_SetGlobalMissing(JS_GlobalMissingFunc *f)
++{
++    js_global_missing = f;
++}
++
+ static JSValue JS_GetGlobalVar(JSContext *ctx, JSAtom prop,
+                                BOOL throw_ref_error)
+ {
+@@ -10107,6 +10124,13 @@
+             return JS_ThrowReferenceErrorUninitialized(ctx, prs->atom);
+         return JS_DupValue(ctx, pr->u.value);
+     }
++    if (js_global_missing != NULL) {
++        JSValue v = JS_GetPropertyInternal(ctx, ctx->global_obj, prop,
++                                           ctx->global_obj, 0);
++        if (!JS_IsUndefined(v) || JS_HasProperty(ctx, ctx->global_obj, prop) ||
++            js_global_missing(ctx, prop, &v))
++            return v;
++    }
+     return JS_GetPropertyInternal(ctx, ctx->global_obj, prop,
+                                  ctx->global_obj, throw_ref_error);
+ }
+@@ -16814,6 +16838,14 @@
  #define FUNC_RET_INITIAL_YIELD 3
  
  /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
@@ -65,7 +92,7 @@ index 0004383..61160ea 100644
  static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                                 JSValueConst this_obj, JSValueConst new_target,
                                 int argc, JSValue *argv, int flags)
-@@ -16845,12 +16862,40 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -16845,12 +16877,40 @@
  #include "quickjs-opcode.h"
          [ OP_COUNT ... 255 ] = &&case_default
      };
@@ -106,7 +133,7 @@ index 0004383..61160ea 100644
      if (js_poll_interrupts(caller_ctx))
          return JS_EXCEPTION;
      if (unlikely(JS_VALUE_GET_TAG(func_obj) != JS_TAG_OBJECT)) {
-@@ -16891,6 +16936,10 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -16891,6 +16951,10 @@
                           (JSValueConst *)argv, flags);
      }
      b = p->u.func.function_bytecode;
@@ -117,7 +144,7 @@ index 0004383..61160ea 100644
  
      if (unlikely(argc < b->arg_count || (flags & JS_CALL_FLAG_COPY_ARGV))) {
          arg_allocated_size = b->arg_count;
-@@ -16933,6 +16982,10 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -16933,6 +16997,10 @@
      sf->prev_frame = rt->current_stack_frame;
      rt->current_stack_frame = sf;
      ctx = b->realm; /* set the current realm */
@@ -128,7 +155,7 @@ index 0004383..61160ea 100644
  
   restart:
      for(;;) {
-@@ -16940,6 +16993,50 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -16940,6 +17008,50 @@
          JSValue *call_argv;
  
          SWITCH(pc) {
@@ -179,7 +206,7 @@ index 0004383..61160ea 100644
          CASE(OP_push_i32):
              *sp++ = JS_NewInt32(ctx, get_u32(pc));
              pc += 4;
-@@ -17932,17 +18029,20 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -17932,17 +18044,20 @@
              BREAK;
  
          CASE(OP_goto):
@@ -200,7 +227,7 @@ index 0004383..61160ea 100644
              pc += (int8_t)pc[0];
              if (unlikely(js_poll_interrupts(ctx)))
                  goto exception;
-@@ -17962,6 +18062,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -17962,6 +18077,7 @@
                  }
                  sp--;
                  if (res) {
@@ -208,7 +235,7 @@ index 0004383..61160ea 100644
                      pc += (int32_t)get_u32(pc - 4) - 4;
                  }
                  if (unlikely(js_poll_interrupts(ctx)))
-@@ -18004,6 +18105,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -18004,6 +18120,7 @@
                  }
                  sp--;
                  if (res) {
@@ -216,7 +243,7 @@ index 0004383..61160ea 100644
                      pc += (int8_t)pc[-1] - 1;
                  }
                  if (unlikely(js_poll_interrupts(ctx)))
-@@ -34917,6 +35019,10 @@ static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b)
+@@ -34917,6 +35034,10 @@
  {
      int i;
  
@@ -227,7 +254,7 @@ index 0004383..61160ea 100644
  #if 0
      {
          char buf[ATOM_GET_STR_BUF_SIZE];
-@@ -44661,7 +44767,9 @@ static int getTimezoneOffset(int64_t time)
+@@ -44661,7 +44782,9 @@
          }
      }
      ti = time;
@@ -238,3 +265,14 @@ index 0004383..61160ea 100644
      {
          struct tm *tm;
          time_t gm_ti, loc_ti;
+--- a/quickjs.h	2025-09-18 08:25:07.000000000 +0000
++++ b/quickjs.h	2026-12-25 11:46:35.121488979 +0000
+@@ -832,6 +832,8 @@
+                     const char *input, size_t input_len,
+                     const char *filename, int eval_flags);
+ JSValue JS_GetGlobalObject(JSContext *ctx);
++typedef JS_BOOL JS_GlobalMissingFunc(JSContext *ctx, JSAtom name, JSValue *v);
++void JS_SetGlobalMissing(JS_GlobalMissingFunc *f);
+ int JS_IsInstanceOf(JSContext *ctx, JSValueConst val, JSValueConst obj);
+ int JS_DefineProperty(JSContext *ctx, JSValueConst this_obj,
+                       JSAtom prop, JSValueConst val,
