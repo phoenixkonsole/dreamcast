@@ -118,7 +118,7 @@ void CLightSource::Read_t( CTStream *pstrm)        // throw char *
         CBrushShadowLayer *pbsl = new CBrushShadowLayer;
         pbsl->bsl_ulFlags = BSLF_CALCULATED|BSLF_ALLDARK;
         pbsl->bsl_iInMap = iLayerInShadowMap;
-        pbsl->bsl_colLastAnim = 0x12345678;
+        pbsl->SetLastAnim( 0x12345678);
         pbsl->bsl_pbsmShadowMap = pbsm;
         pbsl->bsl_plsLightSource = this;
         pbsm->bsm_lhLayers.AddTail(pbsl->bsl_lnInShadowMap);
@@ -242,7 +242,7 @@ void CLightSource::AddLayer(CBrushPolygon &bpo)
   }
   // create a new layer
   CBrushShadowLayer &bsl = *new CBrushShadowLayer;
-  bsl.bsl_colLastAnim = 0x12345678;
+  bsl.SetLastAnim( 0x12345678);
   bsl.bsl_iInMap = 255;  // not in the file
   // attach it to light source and shadow map
   bsl.bsl_plsLightSource = this;

@@ -28,7 +28,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 template<class Type>
 inline CDynamicStackArray<Type>::CDynamicStackArray(void) : CDynamicArray<Type>() {
   da_ctUsed=0;
-  da_ctAllocationStep = 256;
+  da_ctAllocationStep = 64;  // not 256: memory is in small pieces
   // lock the array on construction
   CDynamicArray<Type>::Lock();
 }
@@ -91,6 +91,11 @@ inline Type *CDynamicStackArray<Type>::Push(INDEX ct) {
  */
 template<class Type>
 inline void CDynamicStackArray<Type>::PopAll(void) {
+#ifdef SAM_PORT
+  // the blocks stay as they are: one for all would need much memory in one piece
+  da_ctUsed = 0;
+  return;
+#endif
   // if there is only one block allocated
   if ( this->da_BlocksList.IsEmpty()
     || &this->da_BlocksList.Head()==&this->da_BlocksList.Tail()) {

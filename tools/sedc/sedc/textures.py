@@ -90,6 +90,8 @@ def read(data: bytes) -> Tex:
                 t.frames.append(img)
             t.rest = data[pos:]
         elif chunk == b"BAST":
+            if data[pos:pos + 4] == b"DFNM":  # file names have this before their length
+                pos += 4
             n = struct.unpack_from("<i", data, pos)[0]
             t.base = data[pos + 4:pos + 4 + n].decode("latin-1")
             break

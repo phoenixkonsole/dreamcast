@@ -160,6 +160,7 @@ CRenderModel::CRenderModel(void)
 
 CRenderModel::~CRenderModel(void)
 {
+  _armRenderModels.SetAllocationStep(64);  // parts of one model
   if( !(rm_ulFlags&RMF_ATTACHMENT)) _armRenderModels.PopAll();
 }
 
