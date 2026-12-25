@@ -331,14 +331,20 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - [x] Einschusslöcher, Blut und Brandflecken auf Wänden, Böden und Türen
   (`DC_AddDecal`, `MakeDecals`), höchstens 64 gleichzeitig. Messung in
   [PERFORMANCE.md](PERFORMANCE.md)
-- 🔴 Himmel, Sprites und Strahlen, Wunden auf Figuren
+- [x] Himmel (`DrawSky`, `DrawSkyRoom`): Würfelbilder, und in The Dark Mod der
+  Raum mit Sternen, Mond und Wolken hinter `portal_sky`. `wobblesky` steht still
+- [x] Strahlen und Sprites (`_BEAM`, `_SPRITE`; `DrawBeam`). Die Demo-Karten
+  haben keine, geprüft mit dem Befehl `spawn`
+- [x] Wunden auf Figuren (`MakeWounds`, `DrawWound`): höchstens 32, davon 8 je
+  Figur, nur auf der getroffenen Seite. Gespeicherte Spiele behalten sie nicht
+- [x] Lichtflecken um Lampen (`deform flare`, `DrawFlare`)
+- [x] Zweite Fassung eines Materials für `parm7`, zum Beispiel zerstörte Lampen
 - 🟢 Bewegte Materialien auf Karte und Gegenständen: Bedingung, Farbe und
   Texturmatrix einer Stufe wertet das Spiel wie am PC aus (`Animate` in
   `dc_world.cpp`), ebenso `deform sprite` und `deform tube`. Damit stimmt das
   Mündungsfeuer. Streifen ab 12 Einzelbildern legt der Konverter als Raster von
   4 × 4 Bildern ab. Braucht ein neu erstelltes Image. Es bleibt bei höchstens
-  zwei Stufen je Material; Stufen, die erst das Spiel einschaltet (`parm7`),
-  und `deform flare` fehlen noch.
+  zwei Stufen je Material.
 - [x] Taschenlampe und Mündungsfeuer beleuchten Welt und Figuren
   (`r_dcWorldLight`), Echtzeitschatten der Figuren mit Modifier Volumes
   (`r_shadows`). Messung in [PERFORMANCE.md](PERFORMANCE.md)

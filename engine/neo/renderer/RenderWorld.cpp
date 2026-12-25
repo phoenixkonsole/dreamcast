@@ -646,7 +646,12 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 		return;
 	}
 #ifdef ID_DREAMCAST_PORT
-	return;		// wounds on characters are not drawn, their surfaces take memory
+#ifndef DC_HOST_ANALYSIS
+	// the geometry of the model is in video memory
+	extern void DC_AddWound( const idRenderEntityLocal *e, const idPlane axis[2], const idMaterial *material );
+	DC_AddWound( def, localTextureAxis, material );
+#endif
+	return;
 #endif
 	model = R_EntityDefDynamicModel( def );
 

@@ -48,6 +48,14 @@ static void MakeDecals( idRenderWorldLocal *world );
 
 namespace {
 
+void DrawArea( idRenderWorldLocal *world, int n );
+
+struct WoundPart;
+void DrawWound( const byte *blob, const WoundPart &part, const idRenderEntityLocal *e );
+void MakeWounds( const idRenderEntityLocal *e );
+void NoteWounds( const idRenderEntityLocal *e, unsigned model, const byte *blob, int first, int num );
+extern int numHits;
+
 const int	MAX_CHUNK_VERTS = 120;
 const float	NEAR_Z = 2.0f;
 const int	LOAD_PER_FRAME = 256 * 1024;	// after the first frame of a map
@@ -55,7 +63,7 @@ const int	MAX_BLOBS = 160;
 const int	MAX_TEXTURES = 320;
 const int	MAX_LIGHTS = 4;
 
-enum { OPAQUE_MODE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS };
+enum { OPAQUE_MODE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS, SKY };
 // BLACK: only the alpha of the texture counts, MOVING: see Animate
 enum { FULLBRIGHT = 1, TWOSIDED = 2, BLACK = 4, MOVING = 8 };
 
@@ -66,7 +74,7 @@ struct Entry { unsigned hash, offset, size; };
 struct Material {
 	unsigned	hash, texture, glow;
 	byte		mode : 4, glowMode : 4, flags : 4, glowFlags : 4;
-	unsigned short bump;		// index in bumps + 1, 0: none
+	unsigned short bump;		// index in bumps + 1, 0: none. SKY: of the first of six sides, 0: the sky of the map
 };
 
 struct Chunk {
@@ -133,6 +141,8 @@ int			numImages;
 Resource	blobs[MAX_BLOBS], textures[MAX_TEXTURES];
 idList<short> materialOfDecl;	// index of the decl to index in materials, -2: not looked up
 idList<short> declOfMaterial;	// the other way, empty: not looked up
+short *		brokenMaterial;		// what a material becomes with parm7, -1: nothing else
+int			skySeen;			// material of the sky in view, -1: none
 idStr		mapName;
 Lamp *		lamps;
 int			numLamps, lampTime;
@@ -395,7 +405,7 @@ struct Deferred {
 	const void *		item;
 	const idRenderEntityLocal *entity;
 	short				material;
-	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles, 5 decal
+	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles, 5 decal, 6 beam or sprite, 7 wound
 	byte				glow;
 };
 
@@ -433,8 +443,10 @@ unsigned	brightColor;		// of surfaces without lighting
 // drawn next.
 struct Animation {
 	bool		matrix;
-	byte		quads;			// 0, DFRM_SPRITE or DFRM_TUBE
+	byte		quads;			// 0, DFRM_SPRITE, DFRM_TUBE or DFRM_FLARE
 	bool		colored;
+	bool		vertexColor;	// of beams and sprites
+	float		spread;			// of DFRM_FLARE
 	unsigned	color;
 	float		m[2][3];		// of the texture coordinates
 } anim;
@@ -456,6 +468,7 @@ ID_INLINE void Keep( int triangles ) {
 	}
 }
 float	depthScale;			// the weapon is drawn before the world
+float	sceneDepth = 1.0f;	// and the room with the sky far behind it
 int		statTris, statGuis;
 #ifdef DC_FRAMESTATS		// where the time goes: the parts must not nest
 enum { PART_MAP, PART_SKIN, PART_MODEL, PART_GUI, PART_PARTICLES, NUM_PARTS };
@@ -823,6 +836,7 @@ void OpenTranslucent( void ) {
 // The opaque list leaves 0 in the alpha of the picture where a chunk of the map
 // is: DrawLit puts the relief there.
 unsigned	chunkAlpha;
+bool		clampTexture;		// SubmitHeader: do not repeat it
 enum { NOT_LIT, LIT, LIT_RELIEF } litPass;		// LIT_RELIEF: times the alpha of the picture
 
 bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
@@ -846,6 +860,9 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 	} else {
 		pvr_poly_cxt_txr( &ctx, list, t->format & ~( 1u << 31 ), t->side, t->side, t->base, PVR_FILTER_BILINEAR );
 		ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
+	}
+	if ( clampTexture ) {
+		ctx.txr.uv_clamp = PVR_UVCLAMP_UV;
 	}
 	ctx.gen.culling = PVR_CULLING_NONE;		// what is turned away does not come this far
 	chunkAlpha = 0xff000000u;
@@ -1327,6 +1344,117 @@ void TurnQuad( Out *const *q, int how ) {
 	}
 }
 
+// The glow around a lamp, as R_FlareDeform: the quad and a border of the given
+// width that fades out. The first three corners make a triangle.
+void DrawFlare( const Out *const *q, float spread ) {
+	const Out &a = *q[0], &b = *q[1], &c = *q[2];
+	if ( a.x * ( b.y * c.w - c.y * b.w ) + a.y * ( c.x * b.w - b.x * c.w ) + a.w * ( b.x * c.y - c.x * b.y ) <= 0.0f ) {
+		return;			// from behind
+	}
+	static const byte around[4] = { 0, 1, 3, 2 };
+	idVec3 p[4], dir[4], mid( 0.0f, 0.0f, 0.0f );		// right, up, ahead of the viewer
+	for ( int i = 0; i < 4; i++ ) {
+		const Out &o = *q[around[i]];
+		p[i].Set( ( o.x - 320.0f * o.w ) / view.sx, ( 240.0f * o.w - o.y ) / view.sy, o.w );
+		dir[i] = p[i];
+		if ( dir[i].Normalize() < 0.01f ) {
+			return;
+		}
+		mid += p[i] * 0.25f;
+	}
+	idVec3 normal = ( p[1] - p[0] ).Cross( p[2] - p[0] );
+	normal.Normalize();
+	float away = normal * p[0];
+	if ( away > 0.0f ) {
+		normal = -normal;		// towards the viewer
+		away = -away;
+	}
+	const idVec3 center = mid;
+	mid.Normalize();
+	const float bright = Min( -( normal * mid ) * 8.0f, 1.0f );
+	const unsigned full = 0xff000000u | (unsigned)( ( brightColor >> 16 & 255 ) * bright ) << 16 |
+		(unsigned)( ( brightColor >> 8 & 255 ) * bright ) << 8 | (unsigned)( ( brightColor & 255 ) * bright );
+	Out inner[4], outer[12];
+	bool near = false;
+	const auto put = [&]( Out &o, const idVec3 &v, float u ) {
+		o.w = v.z;
+		o.x = 320.0f * o.w + view.sx * v.x;
+		o.y = 240.0f * o.w - view.sy * v.y;
+		o.u = u;
+		o.v = 0.5f;
+		o.color = full;
+		near |= o.w < NEAR_Z;
+	};
+	for ( int i = 0; i < 4; i++ ) {
+		put( inner[i], p[i], 0.5f );
+		idVec3 e[3];
+		e[0] = dir[i].Cross( dir[( i + 3 ) & 3] );		// away from the edge before
+		e[2] = dir[i].Cross( dir[( i + 1 ) & 3] );		// and from the next one
+		for ( int k = 0; k < 3; k += 2 ) {
+			e[k].Normalize();
+			if ( e[k] * ( p[i] - center ) < 0.0f ) {
+				e[k] = -e[k];
+			}
+		}
+		e[1] = e[0] + e[2];
+		e[1].Normalize();
+		for ( int k = 0; k < 3; k++ ) {
+			idVec3 v = p[i] + e[k] * spread;
+			// not into the wall behind the lamp
+			const float along = normal * v;
+			if ( along < away ) {
+				v *= away / along;
+			}
+			put( outer[i * 3 + k], v, 0.0f );
+		}
+	}
+	const Out *strip[27];
+	int n = 0;
+	for ( int i = 0; i <= 12; i++ ) {
+		strip[n++] = &outer[i % 12];
+		strip[n++] = &inner[( i % 12 ) / 3];
+	}
+	twoSided = true;
+	if ( near ) {
+		for ( int i = 2; i < n; i++ ) {
+			EmitClipped( *strip[i - 2], *strip[i - 1], *strip[i] );
+		}
+		EmitClipped( inner[0], inner[1], inner[3] );
+		EmitClipped( inner[3], inner[1], inner[2] );
+		return;
+	}
+	int out = 15;
+	for ( Out &o : outer ) {
+		Project( o, depthScale * DC_WORLD_DEPTH, clipRect );
+		out &= o.out;
+	}
+	if ( out ) {
+		return;
+	}
+	for ( Out &o : inner ) {
+		Project( o, depthScale * DC_WORLD_DEPTH, clipRect );
+	}
+	Keep( 26 );
+	for ( int i = 0; i < n; i++ ) {
+		Emit( *strip[i], i == n - 1 );
+	}
+	Emit( inner[0], false );
+	Emit( inner[1], false );
+	Emit( inner[3], false );
+	Emit( inner[2], true );
+	statTris += 14;
+}
+
+// all quads of a chunk
+void DrawFlares( const byte *s, int bytes, int n ) {
+	for ( const byte *end = s + bytes; s < end && *s >= 3; s += *s + 1 ) {
+		if ( *s == 4 && s[1] < n && s[2] < n && s[3] < n && s[4] < n ) {
+			const Out *q[4] = { &work[s[1]], &work[s[2]], &work[s[3]], &work[s[4]] };
+			DrawFlare( q, anim.spread );
+		}
+	}
+}
+
 ID_INLINE void MoveTexture( Out &o ) {
 	const float u = o.u, v = o.v;
 	o.u = anim.m[0][0] * u + anim.m[0][1] * v + anim.m[0][2];
@@ -1392,6 +1520,10 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Ch
 	}
 	const byte *strips = coarse ? blob + c.data - coarse->before : blob + c.data + c.numVerts * sizeof( Vertex );
 	const int bytes = coarse ? coarse->bytes : c.stripBytes;
+	if ( anim.quads == DFRM_FLARE ) {
+		DrawFlares( strips, bytes, n );
+		return;
+	}
 	if ( anim.matrix || anim.quads ) {
 		clip = AnimateChunk( strips, bytes, n, clip );
 	}
@@ -1506,6 +1638,9 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, cons
 		ShadeAngles( n );
 	}
 	bool clip = nearest < NEAR_Z;
+	if ( anim.quads == DFRM_FLARE ) {
+		return;			// only on lamps
+	}
 	if ( anim.matrix || anim.quads ) {
 		clip = AnimateChunk( blob + c.strips, c.stripBytes, n, clip );
 	}
@@ -1722,6 +1857,18 @@ bool DrawQuads( const V *verts, const I *indexes, int numVerts, int numIndexes, 
 			return i != 0;
 		}
 		Out *q[4] = { &work[other], &work[side[0]], &work[side[1]], &work[only] };
+		if ( anim.quads == DFRM_FLARE ) {
+			// the corner across from the last one first, the direction stays
+			const Out *f[4] = { &work[indexes[0] - i], &work[indexes[1] - i], &work[indexes[2] - i], &work[only] };
+			while ( f[0] != q[0] ) {
+				const Out *t = f[0];
+				f[0] = f[1];
+				f[1] = f[2];
+				f[2] = t;
+			}
+			DrawFlare( f, anim.spread );
+			continue;
+		}
 		TurnQuad( q, anim.quads );
 		if ( anim.matrix ) {
 			for ( int k = 0; k < 4; k++ ) {
@@ -3152,6 +3299,23 @@ bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *plan
 
 unsigned ImageOffset( idImage *image );
 
+const idMaterial *DeclOf( int index ) {
+	if ( !declOfMaterial.Num() ) {
+		declOfMaterial.AssureSize( numMaterials, -1 );
+		for ( int i = declManager->GetNumDecls( DECL_MATERIAL ) - 1; i >= 0; i-- ) {
+			const Material *found = Find( materials, numMaterials, HashName( declManager->DC_DeclName( DECL_MATERIAL, i ) ) );
+			if ( found ) {
+				declOfMaterial[found - materials] = i;
+				if ( brokenMaterial && brokenMaterial[found - materials] >= 0 ) {
+					declOfMaterial[brokenMaterial[found - materials]] = i;
+				}
+			}
+		}
+	}
+	return declOfMaterial[index] < 0 ? NULL :
+		static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, declOfMaterial[index] ) );
+}
+
 // The converter marks passes whose stage has a condition, a color or a matrix,
 // and materials that face the viewer. The engine evaluates those for the entity,
 // as on the PC. Returns false if nothing is to be drawn.
@@ -3172,19 +3336,10 @@ bool Animate( int index, bool glow, const idRenderEntityLocal *e ) {
 	c.e = e;
 	c.drawn = true;
 	c.a = anim;
-	if ( !declOfMaterial.Num() ) {
-		declOfMaterial.AssureSize( numMaterials, -1 );
-		for ( int i = declManager->GetNumDecls( DECL_MATERIAL ) - 1; i >= 0; i-- ) {
-			const Material *found = Find( materials, numMaterials, HashName( declManager->DC_DeclName( DECL_MATERIAL, i ) ) );
-			if ( found ) {
-				declOfMaterial[found - materials] = i;
-			}
-		}
-	}
-	if ( declOfMaterial[index] < 0 ) {
+	const idMaterial *mat = DeclOf( index );
+	if ( !mat ) {
 		return true;
 	}
-	const idMaterial *mat = static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, declOfMaterial[index] ) );
 	static float evaluated[256];
 	static const float standard[MAX_ENTITY_SHADER_PARMS] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	const float *regs = mat->ConstantRegisters();
@@ -3197,6 +3352,9 @@ bool Animate( int index, bool glow, const idRenderEntityLocal *e ) {
 	}
 	if ( mat->Deform() == DFRM_SPRITE || mat->Deform() == DFRM_TUBE ) {
 		c.a.quads = mat->Deform();
+	} else if ( mat->Deform() == DFRM_FLARE ) {
+		c.a.quads = DFRM_FLARE;
+		c.a.spread = regs[mat->GetDeformRegister( 0 )];
 	}
 	const int mode = glow ? m.glowMode : m.mode;
 	const shaderStage_t *stage = NULL;
@@ -3228,6 +3386,7 @@ bool Animate( int index, bool glow, const idRenderEntityLocal *e ) {
 			}
 			const float scale = mode == ADD && ( stage->drawStateBits & GLS_SRCBLEND_BITS ) == GLS_SRCBLEND_SRC_ALPHA ? rgba[3] : 1.0f;
 			c.a.colored = true;
+			c.a.vertexColor = stage->vertexColor != SVC_IGNORE;
 			c.a.color = PVR_PACK_COLOR( rgba[3], rgba[0] * scale, rgba[1] * scale, rgba[2] * scale );
 			if ( ( mode == ADD && !( c.a.color & 0xffffff ) ) || ( mode == BLEND && !( c.a.color >> 24 ) ) ) {
 				c.drawn = false;
@@ -3269,9 +3428,18 @@ bool SubmitPass( const Material &m, int index, bool glow, const idRenderEntityLo
 // every material pass of an item: opaque now, the rest later
 template<class DrawFn>
 void Passes( int material, int kind, const byte *blob, const void *item, const idRenderEntityLocal *entity, DrawFn draw ) {
+	if ( entity && brokenMaterial && entity->parms.shaderParms[SHADERPARM_MODE] != 0.0f && brokenMaterial[material] >= 0 ) {
+		material = brokenMaterial[material];
+	}
 	const Material &m = materials[material];
 	const int list = ListOf( m.mode );
 	if ( kept > keepAtMost ) {
+		return;
+	}
+	if ( m.mode == SKY ) {
+		if ( skySeen < 0 || m.bump ) {
+			skySeen = material;
+		}
 		return;
 	}
 	receivesShadow = kind != 1 && !throwsShadow && !( entity && entity->parms.weaponDepthHack );
@@ -3329,7 +3497,7 @@ void DrawBlob( const byte *blob, const idRenderEntityLocal *e, const portalArea_
 }
 
 void SetEntityMatrix( const idRenderEntityLocal *e ) {
-	depthScale = 1.0f;
+	depthScale = sceneDepth;
 	highlight = 0;
 	if ( !e ) {
 		LoadMatrix( vec3_origin, mat3_identity, 1.0f );
@@ -3401,6 +3569,10 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 			c += num;
 			num = numCoarse;
 		}
+		if ( numHits ) {
+			MakeWounds( e );
+		}
+		NoteWounds( e, hash, blob, (int)( c - (const SkinChunk *)( blob + 32 ) ), num );
 		unsigned skinned = 0;			// the chunks of a material follow each other
 		int skin = -1;
 		for ( int i = 0; i < num; i++, c++ ) {
@@ -3435,7 +3607,18 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		return;
 	}
 	if ( p.hModel->IsDynamicModel() != DM_STATIC ) {
-		return;		// beams, sprites, liquids: not yet
+		const char *name = p.hModel->Name();
+		if ( !idStr::Icmp( name, "_BEAM" ) || !idStr::Icmp( name, "_SPRITE" ) ) {
+			const idMaterial *m = R_RemapShaderBySkin( tr.defaultMaterial, p.customSkin, p.customShader );
+			const int material = m && m->IsDrawn() ? MaterialIndex( m ) : -1;
+			if ( material >= 0 && materials[material].mode != SKY ) {
+				Defer( 1, 6, NULL, NULL, e, material, false );
+				if ( materials[material].glow ) {
+					Defer( 1, 6, NULL, NULL, e, material, true );
+				}
+			}
+		}
+		return;		// liquids: not yet
 	}
 	R_DC_MoveGeometry( p.hModel );		// loaded after the map
 	throwsShadow = AddThing( e, hash, NULL, viewID );
@@ -4502,10 +4685,10 @@ void NoteDecals( const idRenderWorldLocal *world, int time ) {
 struct SortKey { float distance; short index; };
 SortKey	keys[MAX_DEFERRED];
 
-void SortDeferred( void ) {
-	const int num = numDeferred[1];
+void SortDeferred( int first = 0 ) {
+	const int num = numDeferred[1] - first;
 	for ( int i = 0; i < num; i++ ) {
-		const Deferred &d = deferred[1][i];
+		const Deferred &d = deferred[1][first + i];
 		const int mode = d.kind == 3 ? BLEND : d.glow ? materials[d.material].glowMode : materials[d.material].mode;
 		float distance = 1e20f;
 		if ( d.kind != 3 && d.glow && materials[d.material].mode == OPAQUE_MODE ) {
@@ -4517,7 +4700,7 @@ void SortDeferred( void ) {
 				center.Set( c.origin[0] + c.extent[0] * 0.0625f, c.origin[1] + c.extent[1] * 0.0625f, c.origin[2] + c.extent[2] * 0.0625f );
 			} else if ( d.kind == 5 ) {
 				center = ( (const Decal *)d.item )->bounds.GetCenter();
-			} else if ( d.kind == 4 || d.kind == 1 ) {
+			} else if ( d.kind == 4 || d.kind == 1 || d.kind >= 6 ) {
 				center = d.entity->referenceBounds.GetCenter();
 			} else {
 				center = ( (const srfTriangles_t *)d.item )->bounds.GetCenter();
@@ -4531,7 +4714,7 @@ void SortDeferred( void ) {
 			distance = ( center - view.origin ).LengthSqr();
 		}
 		keys[i].distance = distance;
-		keys[i].index = i;
+		keys[i].index = first + i;
 	}
 	qsort( keys, num, sizeof( keys[0] ), []( const void *a, const void *b ) {
 		const SortKey &x = *(const SortKey *)a, &y = *(const SortKey *)b;
@@ -4539,10 +4722,152 @@ void SortDeferred( void ) {
 	} );
 }
 
-void DrawDeferred( int n, pvr_list_t list ) {
+// _BEAM and _SPRITE, see Model_beam.cpp and Model_sprite.cpp
+void DrawBeam( const idRenderEntityLocal *e ) {
+	const renderEntity_t &p = e->parms;
+	const float *parms = p.shaderParms;
+	idVec3 at[4];
+	bool beam = !idStr::Icmp( p.hModel->Name(), "_BEAM" );
+	if ( beam ) {
+		const idVec3 end( parms[SHADERPARM_BEAM_END_X], parms[SHADERPARM_BEAM_END_Y], parms[SHADERPARM_BEAM_END_Z] );
+		idVec3 across = ( end - p.origin ).Cross( ( p.origin + end ) * 0.5f - view.origin );
+		across.Normalize();
+		if ( parms[SHADERPARM_BEAM_WIDTH] != 0.0f ) {
+			across *= parms[SHADERPARM_BEAM_WIDTH] * 0.5f;
+		}
+		at[0] = p.origin + across;
+		at[1] = p.origin - across;
+		at[2] = end + across;
+		at[3] = end - across;
+	} else {
+		const idVec3 left = p.axis[1] * ( parms[SHADERPARM_SPRITE_WIDTH] * 0.5f ), up = p.axis[2] * ( parms[SHADERPARM_SPRITE_HEIGHT] * 0.5f );
+		at[0] = p.origin + up + left;
+		at[1] = p.origin - up + left;
+		at[2] = p.origin + up - left;
+		at[3] = p.origin - up - left;
+	}
+	unsigned color = brightColor;
+	if ( anim.vertexColor ) {
+		color = 0;
+		for ( int i = 0; i < 4; i++ ) {
+			const int shift = i == 3 ? 24 : 16 - 8 * i;
+			color |= (unsigned)( ( brightColor >> shift & 255 ) * idMath::ClampFloat( 0.0f, 1.0f, parms[i] ) ) << shift;
+		}
+	}
+	Out *q[4];
+	for ( int i = 0; i < 4; i++ ) {
+		Out &o = work[i];
+		const idVec3 d = at[i] - view.origin;
+		o.w = d * view.axis[0];
+		o.x = 320.0f * o.w - view.sx * ( d * view.axis[1] );
+		o.y = 240.0f * o.w - view.sy * ( d * view.axis[2] );
+		o.u = (float)( i >> 1 );
+		o.v = (float)( i & 1 );
+		o.color = color;
+		q[i] = &o;
+	}
+	if ( anim.quads == DFRM_SPRITE || anim.quads == DFRM_TUBE ) {
+		TurnQuad( q, anim.quads );
+	}
+	if ( anim.matrix ) {
+		for ( int i = 0; i < 4; i++ ) {
+			MoveTexture( work[i] );
+		}
+	}
+	twoSided = true;
+	EmitClipped( work[0], work[1], work[2] );
+	EmitClipped( work[2], work[1], work[3] );
+	statTris += 2;
+}
+
+// The six sides of a cube around the viewer, farther away than anything else.
+// Its surfaces in the map only tell that it can be seen.
+void DrawSky( void ) {
+	int index = skySeen;
+	if ( index >= 0 && !materials[index].bump ) {
+		const byte *blob = Blob( mapFile, HashName( "_sky" ) );
+		index = blob ? *(const int *)blob : -1;
+	}
+	if ( index < 0 || index >= numMaterials || materials[index].mode != SKY || !materials[index].bump || materials[index].bump + 5 > numBumps ) {
+		return;
+	}
+	unsigned color = 0xffffffffu;
+	if ( const idMaterial *mat = DeclOf( index ) ) {
+		static float evaluated[256];
+		static const float standard[MAX_ENTITY_SHADER_PARMS] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		const float *regs = mat->ConstantRegisters();
+		if ( !regs && mat->GetNumRegisters() <= 256 ) {
+			mat->EvaluateRegisters( evaluated, standard, &picView, NULL );
+			regs = evaluated;
+		}
+		for ( int i = 0; regs && i < mat->GetNumStages(); i++ ) {
+			const shaderStage_t &s = *mat->GetStage( i );
+			if ( s.texture.texgen == TG_SKYBOX_CUBE || s.texture.texgen == TG_WOBBLESKY_CUBE ) {
+				float c[3];
+				for ( int k = 0; k < 3; k++ ) {
+					c[k] = idMath::ClampFloat( 0.0f, 1.0f, regs[s.color.registers[k]] );
+				}
+				color = PVR_PACK_COLOR( 1.0f, c[0], c[1], c[2] );
+				break;
+			}
+		}
+	}
+	const int N = 4;		// quads along an edge
+	memset( &anim, 0, sizeof( anim ) );
+	depthScale = 0.00001f;
+	receivesShadow = false;
+	for ( int side = 0; side < 6; side++ ) {
+		int out = 31;
+		for ( int i = 0; i <= N; i++ ) {
+			for ( int k = 0; k <= N; k++ ) {
+				const float s = k * ( 2.0f / N ) - 1.0f, t = i * ( 2.0f / N ) - 1.0f;
+				idVec3 d;
+				switch ( side ) {		// the table of the OpenGL specification
+				case 0: d.Set( 1.0f, -t, -s ); break;
+				case 1: d.Set( -1.0f, -t, s ); break;
+				case 2: d.Set( s, 1.0f, t ); break;
+				case 3: d.Set( s, -1.0f, -t ); break;
+				case 4: d.Set( s, -t, 1.0f ); break;
+				default: d.Set( -s, -t, -1.0f ); break;
+				}
+				d *= 1024.0f;
+				Out &o = work[i * ( N + 1 ) + k];
+				o.w = d * view.axis[0];
+				o.x = 320.0f * o.w - view.sx * ( d * view.axis[1] );
+				o.y = 240.0f * o.w - view.sy * ( d * view.axis[2] );
+				o.u = 0.5f + s * ( 0.5f - 0.5f / 256.0f );		// without the neighbour of the edge
+				o.v = 0.5f + t * ( 0.5f - 0.5f / 256.0f );
+				o.color = color;
+				out &= ( o.w < NEAR_Z ) | ( o.x < 0.0f ) << 1 | ( o.x > 640.0f * o.w ) << 2 | ( o.y < 0.0f ) << 3 | ( o.y > 480.0f * o.w ) << 4;
+			}
+		}
+		if ( out ) {
+			continue;
+		}
+		Material m;
+		memset( &m, 0, sizeof( m ) );
+		m.texture = bumps[materials[index].bump - 1 + side];
+		m.mode = OPAQUE_MODE;
+		m.flags = FULLBRIGHT | TWOSIDED;
+		if ( !SubmitHeader( m, false, PVR_LIST_OP_POLY ) ) {
+			continue;
+		}
+		for ( int i = 0; i < N; i++ ) {
+			for ( int k = 0; k < N; k++ ) {
+				const Out *o = &work[i * ( N + 1 ) + k];
+				EmitClipped( o[0], o[1], o[N + 1] );
+				EmitClipped( o[N + 1], o[1], o[N + 2] );
+			}
+		}
+		statTris += N * N * 2;
+	}
+	depthScale = 1.0f;
+}
+
+void DrawDeferred( int n, pvr_list_t list, int first = 0 ) {
 	const idRenderEntityLocal *current = (const idRenderEntityLocal *)-1;
 	int header = -1;		// of the decal before
-	for ( int i = 0; i < numDeferred[n]; i++ ) {
+	for ( int i = 0; i < numDeferred[n] - first; i++ ) {
 		const Deferred &d = deferred[n][n ? keys[i].index : i];
 		if ( kept > FOR_EFFECTS ) {
 			return;
@@ -4564,8 +4889,13 @@ void DrawDeferred( int n, pvr_list_t list ) {
 			if ( !again && !SubmitHeader( m, d.glow, list ) ) {
 				continue;
 			}
-		} else if ( !SubmitPass( m, d.material, d.glow, d.entity, list ) ) {
-			continue;
+		} else {
+			clampTexture = d.kind == 7;
+			const bool drawn = SubmitPass( m, d.material, d.glow, d.entity, list );
+			clampTexture = false;
+			if ( !drawn ) {
+				continue;
+			}
 		}
 		if ( d.kind == 5 ) {
 			header = d.material * 2 + d.glow;
@@ -4582,6 +4912,14 @@ void DrawDeferred( int n, pvr_list_t list ) {
 		}
 		if ( d.kind == 5 ) {
 			DrawDecal( *(const Decal *)d.item, d.glow ? m.glowMode : m.mode, ( ( d.glow ? m.glowFlags : m.flags ) & BLACK ) != 0 );
+			continue;
+		}
+		if ( d.kind == 6 ) {
+			DrawBeam( d.entity );
+			continue;
+		}
+		if ( d.kind == 7 ) {
+			DrawWound( d.blob, *(const WoundPart *)d.item, d.entity );
 			continue;
 		}
 		const bool bright = ( ( d.glow ? m.glowFlags : m.flags ) & FULLBRIGHT ) != 0;
@@ -4689,6 +5027,247 @@ void FloodArea( idRenderWorldLocal *world, int areaNum, const Rect &rect, const 
 	}
 }
 
+// ------------------------------------------------------------------- wounds
+
+// Bullet holes and blood on characters: triangles of the model with texture
+// coordinates of their own, chosen once in the pose of the hit. The PC version
+// builds copies of the surfaces for it (idRenderModelOverlay).
+struct WoundVertex { unsigned short vertex, weight; float s, t; };	// weight: of its first one in the chunk
+struct WoundPart { unsigned short chunk; byte numVerts, numTris; };	// vertices, triangles and padding follow
+struct Hit { const idRenderEntityLocal *entity; idPlane axis[2]; int material; };
+struct Wound {
+	const idRenderEntityLocal *entity;		// NULL: free
+	unsigned	model;
+	short		material;
+	int			number;			// the oldest makes room
+	int			size;
+	byte *		parts;
+};
+const int MAX_WOUNDS = 32, WOUNDS_EACH = 8;
+Wound	wounds[MAX_WOUNDS];
+Hit		hits[16];
+int		numHits, woundNumber;
+
+void FreeWounds( const idRenderEntityLocal *e ) {		// NULL: all
+	for ( Wound &w : wounds ) {
+		if ( w.entity && ( !e || w.entity == e ) ) {
+			Mem_Free( w.parts );
+			w.entity = NULL;
+		}
+	}
+	for ( int i = 0; i < numHits; i++ ) {
+		if ( !e || hits[i].entity == e ) {
+			hits[i--] = hits[--numHits];
+		}
+	}
+}
+
+// All hits of one entity since the last frame, the model has to be posed for it.
+void MakeWounds( const idRenderEntityLocal *e ) {
+	const renderEntity_t &p = e->parms;
+	const int EACH = 6144;		// bytes of a wound at most
+	static idVec3 pos[MAX_CHUNK_VERTS];
+	static unsigned short firstWeight[MAX_CHUNK_VERTS];
+	static idVec2 st[MAX_CHUNK_VERTS];
+	byte cull[MAX_CHUNK_VERTS];
+	const unsigned hash = HashName( p.hModel->Name() );
+	const byte *blob = p.joints && Find( modelFile.entries, modelFile.num, hash ) ? Blob( modelFile, hash ) : NULL;
+	const int AT_ONCE = 4;		// the others with the next frames
+	Hit mine[AT_ONCE];
+	int num = 0;
+	for ( int i = 0; i < numHits && num < AT_ONCE; i++ ) {
+		if ( hits[i].entity == e ) {
+			mine[num++] = hits[i];
+			hits[i--] = hits[--numHits];
+		}
+	}
+	if ( !blob || !num ) {
+		return;
+	}
+	byte *made = (byte *)Mem_Alloc( num * EACH );
+	int size[AT_ONCE] = { 0 };
+	const int numChunks = ( (const int *)blob )[0] + ( (const int *)blob )[1] + ( (const int *)blob )[3];	// with the coarse versions
+	const SkinChunk *c = (const SkinChunk *)( blob + 32 );
+	for ( int i = 0; i < numChunks; i++, c++ ) {
+		const idMaterial *m = R_RemapShaderBySkin( declManager->FindMaterial( (const char *)( blob + c->name ) ), p.customSkin, p.customShader );
+		if ( !m || !m->IsDrawn() || !m->AllowOverlays() ) {
+			continue;
+		}
+		const SkinVertex *verts = (const SkinVertex *)( blob + c->verts );
+		const SkinWeight *first = (const SkinWeight *)( blob + c->weights ), *w = first;
+		const int n = Min( (int)c->numVerts, MAX_CHUNK_VERTS );
+		for ( int j = 0; j < n; j++ ) {
+			firstWeight[j] = w - first;
+			pos[j].Zero();
+			for ( int k = 0; k < verts[j].numWeights; k++, w++ ) {
+				const float *m = p.joints[w->joint].ToFloatPtr();
+				const float wx = w->xyz[0] * c->scale, wy = w->xyz[1] * c->scale, wz = w->xyz[2] * c->scale, ww = w->bias * ( 1.0f / 65535.0f );
+				pos[j].x += m[0] * wx + m[1] * wy + m[2] * wz + m[3] * ww;
+				pos[j].y += m[4] * wx + m[5] * wy + m[6] * wz + m[7] * ww;
+				pos[j].z += m[8] * wx + m[9] * wy + m[10] * wz + m[11] * ww;
+			}
+		}
+		for ( int h = 0; h < num; h++ ) {
+			byte all = 15;
+			for ( int j = 0; j < n; j++ ) {
+				st[j].x = mine[h].axis[0].Distance( pos[j] );
+				st[j].y = mine[h].axis[1].Distance( pos[j] );
+				cull[j] = ( st[j].x < 0.0f ) | ( st[j].x > 1.0f ) << 1 | ( st[j].y < 0.0f ) << 2 | ( st[j].y > 1.0f ) << 3;
+				all &= cull[j];
+			}
+			if ( all ) {
+				continue;
+			}
+			byte number[MAX_CHUNK_VERTS], used[MAX_CHUNK_VERTS], tris[255 * 3];
+			memset( number, 0xff, sizeof( number ) );
+			int numUsed = 0, numTris = 0;
+			const byte *s = blob + c->strips, *stop = s + c->stripBytes;
+			while ( s < stop ) {
+				const int len = *s++;
+				if ( len < 3 || s + len > stop ) {
+					break;
+				}
+				for ( int j = 2; j < len && numTris < 255; j++ ) {
+					const byte corner[3] = { s[j & 1 ? j - 1 : j - 2], s[j & 1 ? j - 2 : j - 1], s[j] };
+					if ( corner[0] >= n || corner[1] >= n || corner[2] >= n || ( cull[corner[0]] & cull[corner[1]] & cull[corner[2]] ) ) {
+						continue;
+					}
+					// nor the far side of the body: the axes and the way to the shooter make a right-handed system
+					const idVec2 &a = st[corner[0]], &b = st[corner[1]], &c = st[corner[2]];
+					if ( ( b.x - a.x ) * ( c.y - a.y ) - ( b.y - a.y ) * ( c.x - a.x ) >= 0.0f ) {
+						continue;
+					}
+					for ( int k = 0; k < 3; k++ ) {
+						if ( number[corner[k]] == 0xff ) {
+							number[corner[k]] = numUsed;
+							used[numUsed++] = corner[k];
+						}
+						tris[numTris * 3 + k] = number[corner[k]];
+					}
+					numTris++;
+				}
+				s += len;
+			}
+			const int bytes = ( sizeof( WoundPart ) + numUsed * sizeof( WoundVertex ) + numTris * 3 + 3 ) & ~3;
+			if ( !numTris || size[h] + bytes > EACH ) {
+				continue;
+			}
+			byte *to = made + h * EACH + size[h];
+			size[h] += bytes;
+			WoundPart &part = *(WoundPart *)to;
+			part.chunk = i;
+			part.numVerts = numUsed;
+			part.numTris = numTris;
+			WoundVertex *v = (WoundVertex *)( to + sizeof( part ) );
+			for ( int j = 0; j < numUsed; j++, v++ ) {
+				v->vertex = used[j];
+				v->weight = firstWeight[used[j]];
+				v->s = st[used[j]].x;
+				v->t = st[used[j]].y;
+			}
+			memcpy( v, tris, numTris * 3 );
+		}
+	}
+	for ( int h = 0; h < num; h++ ) {
+		if ( !size[h] ) {
+			continue;
+		}
+		// a free place, or the oldest one, of this entity if it has enough
+		Wound *place = NULL, *own = NULL;
+		int count = 0;
+		for ( Wound &w : wounds ) {
+			if ( w.entity == e ) {
+				count++;
+				own = !own || w.number < own->number ? &w : own;
+			}
+			if ( !place || ( place->entity && ( !w.entity || w.number < place->number ) ) ) {
+				place = &w;
+			}
+		}
+		if ( count >= WOUNDS_EACH ) {
+			place = own;
+		}
+		if ( place->entity ) {
+			Mem_Free( place->parts );
+		}
+		place->entity = e;
+		place->model = hash;
+		place->material = mine[h].material;
+		place->number = woundNumber++;
+		place->size = size[h];
+		place->parts = (byte *)Mem_Alloc( size[h] );
+		memcpy( place->parts, made + h * EACH, size[h] );
+	}
+	Mem_Free( made );
+}
+
+// Notes the wounds on the chunks from first on.
+void NoteWounds( const idRenderEntityLocal *e, unsigned model, const byte *blob, int first, int num ) {
+	for ( const Wound &w : wounds ) {
+		if ( w.entity != e || w.model != model ) {
+			continue;
+		}
+		for ( int at = 0; at < w.size; ) {
+			const WoundPart &part = *(const WoundPart *)( w.parts + at );
+			if ( part.chunk >= first && part.chunk < first + num ) {
+				Defer( 1, 7, blob, &part, e, w.material, false );
+			}
+			at += ( sizeof( part ) + part.numVerts * sizeof( WoundVertex ) + part.numTris * 3 + 3 ) & ~3;
+		}
+	}
+}
+
+__attribute__( ( optimize( "O2" ) ) ) void DrawWound( const byte *blob, const WoundPart &part, const idRenderEntityLocal *e ) {
+	const SkinChunk &c = ( (const SkinChunk *)( blob + 32 ) )[part.chunk];
+	const SkinVertex *verts = (const SkinVertex *)( blob + c.verts );
+	const SkinWeight *weights = (const SkinWeight *)( blob + c.weights );
+	SetupJoints( e );
+	const WoundVertex *v = (const WoundVertex *)( &part + 1 );
+	bool near = false;
+	int out = 15;
+	for ( int i = 0; i < part.numVerts; i++, v++ ) {
+		float to[3] = { 0.0f, 0.0f, 0.0f };
+		const SkinWeight *w = weights + v->weight;
+		for ( int k = verts[v->vertex].numWeights; k > 0; k--, w++ ) {
+			const float x = w->xyz[0] * c.scale, y = w->xyz[1] * c.scale, z = w->xyz[2] * c.scale, b = w->bias * ( 1.0f / 65535.0f );
+			for ( int row = 0; row < 3; row++ ) {
+				const float *m = skinJoints[w->joint].screen[row];
+				to[row] += m[0] * x + m[1] * y + m[2] * z + m[3] * b;
+			}
+		}
+		Out &o = work[i];
+		o.x = to[0];
+		o.y = to[1];
+		o.w = to[2];
+		o.u = v->s;
+		o.v = v->t;
+		o.color = brightColor;
+		near |= o.w < NEAR_Z;
+	}
+	const byte *t = (const byte *)v;
+	if ( near ) {
+		for ( int i = 0; i < part.numTris; i++, t += 3 ) {
+			EmitClipped( work[t[0]], work[t[1]], work[t[2]] );
+		}
+		return;
+	}
+	for ( int i = 0; i < part.numVerts; i++ ) {
+		Project( work[i], depthScale * DC_WORLD_DEPTH, clipRect );
+		out &= work[i].out;
+	}
+	for ( int i = 0; !out && i < part.numTris; i++, t += 3 ) {
+		const Out &a = work[t[0]], &b = work[t[1]], &c = work[t[2]];
+		if ( ( a.out & b.out & c.out ) || Turn( a, b, c ) <= leastTurn ) {
+			continue;
+		}
+		Keep( 1 );
+		Emit( a, false );
+		Emit( b, false );
+		Emit( c, true );
+	}
+	statTris += part.numTris;
+}
+
 // -------------------------------------------------------------------- setup
 
 bool LoadMaterials( void ) {
@@ -4700,7 +5279,7 @@ bool LoadMaterials( void ) {
 	if ( !f ) {
 		return false;
 	}
-	bool ok = f->Read( magic, 4 ) == 4 && !memcmp( magic, "DCM2", 4 ) && f->Read( &numMaterials, 4 ) == 4 && numMaterials > 0 && numMaterials < 32768;
+	bool ok = f->Read( magic, 4 ) == 4 && !memcmp( magic, "DCM3", 4 ) && f->Read( &numMaterials, 4 ) == 4 && numMaterials > 0 && numMaterials < 32768;
 	if ( ok ) {
 		materials = (Material *)Mem_Alloc( numMaterials * sizeof( Material ) );
 		ok = f->Read( materials, numMaterials * sizeof( Material ) ) == numMaterials * (int)sizeof( Material ) &&
@@ -4710,11 +5289,26 @@ bool LoadMaterials( void ) {
 		bumps = (unsigned *)Mem_Alloc( numBumps * sizeof( bumps[0] ) );
 		ok = f->Read( bumps, numBumps * sizeof( bumps[0] ) ) == numBumps * (int)sizeof( bumps[0] );
 	}
+	int numBroken = 0;
+	ok = ok && f->Read( &numBroken, 4 ) == 4;
+	if ( ok && numBroken ) {
+		brokenMaterial = (short *)Mem_Alloc( numMaterials * sizeof( short ) );
+		memset( brokenMaterial, 0xff, numMaterials * sizeof( short ) );
+		for ( int i = 0; i < numBroken && ok; i++ ) {
+			unsigned short pair[2];
+			ok = f->Read( pair, 4 ) == 4 && pair[0] < numMaterials && pair[1] < numMaterials;
+			if ( ok ) {
+				brokenMaterial[pair[0]] = pair[1];
+			}
+		}
+	}
 	fileSystem->CloseFile( f );
 	if ( !ok ) {
 		common->Warning( "dcworld/materials.dct is damaged" );
 		Mem_Free( materials );
 		Mem_Free( bumps );
+		Mem_Free( brokenMaterial );
+		brokenMaterial = NULL;
 		materials = NULL;
 		bumps = NULL;
 		numMaterials = numBumps = 0;
@@ -4833,6 +5427,7 @@ bool DC_WorldActive() {
 		}
 		firstFrame = frame + 1;
 		ClearDecals();
+		FreeWounds( NULL );
 		memset( shadowThings, 0, sizeof( shadowThings ) );		// func_door_1 is another one now
 	}
 	return mapFile.num > 0;
@@ -5008,6 +5603,74 @@ void PreloadGuis( const idRenderWorldLocal *world, int numAreas ) {
 }
 
 // idRenderWorld::RenderScene, called by the player view of the game
+// what the map file has of an area
+void DrawArea( idRenderWorldLocal *world, int n ) {
+	char name[24];
+	idStr::snPrintf( name, sizeof( name ), "_area%d", n );
+	const byte *blob = Blob( mapFile, HashName( name ) );
+	if ( blob ) {
+		clipRect = areaRect[n];
+		DrawBlob( blob, NULL );
+		clipRect = fullScreen;
+	}
+	// decoration that became part of the map, tools/d3dc/d3dc/statics.py
+	for ( int k = 0; ; k++ ) {
+		idStr::snPrintf( name, sizeof( name ), "_area%d.%d", n, k );
+		const unsigned hash = HashName( name );
+		if ( !Find( mapFile.entries, mapFile.num, hash ) ) {
+			break;
+		}
+		blob = Blob( mapFile, hash );
+		if ( blob ) {
+			DrawBlob( blob, NULL, &world->portalAreas[n] );
+		}
+	}
+}
+
+// The Dark Mod builds stars, moon and clouds in a room of their own and shows
+// it through the portal_sky surfaces. It is drawn from the place of its
+// info_portalsky, so small in depth that it is behind everything. What is
+// translucent there waits in the list from the returned number on.
+idVec3 skyRoom;
+int DrawSkyRoom( idRenderWorldLocal *world, int viewID ) {
+	const byte *blob = Blob( mapFile, HashName( "_sky" ) );
+	const int first = numDeferred[1];
+	if ( !blob || !( (const int *)blob )[1] ) {
+		return first;
+	}
+	const float *at = (const float *)blob + 2;
+	skyRoom.Set( at[0], at[1], at[2] );
+	const int area = world->PointInArea( skyRoom );
+	if ( area < 0 || area >= MAX_AREAS ) {
+		return first;
+	}
+	const View before = view;
+	const Rect rect = areaRect[area];
+	const int punched = numDeferred[0], beams = numBeams;
+	view.origin = skyRoom;
+	PlanesOf( fullScreen, view.planes );
+	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
+	areaRect[area] = fullScreen;
+	numBeams = 0;
+	sceneDepth = 0.0004f;
+	SetEntityMatrix( NULL );
+	DrawArea( world, area );
+	const portalArea_t &a = world->portalAreas[area];
+	for ( const areaReference_t *ref = a.entityRefs.areaNext; ref != &a.entityRefs; ref = ref->areaNext ) {
+		if ( ref->entity->index >= world->numPortalAreas ) {
+			DrawEntity( ref->entity, viewID );
+		}
+	}
+	numDeferred[0] = punched;		// that list comes much later
+	numBeams = beams;
+	areaRect[area] = rect;
+	sceneDepth = 1.0f;
+	view = before;
+	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
+	SetEntityMatrix( NULL );
+	return first;
+}
+
 void DrawScene( const renderView_t *rv ) {
 	idRenderWorldLocal *world = static_cast<idRenderWorldLocal *>( gameRenderWorld );
 	if ( translucentOpen ) {
@@ -5081,31 +5744,13 @@ void DrawScene( const renderView_t *rv ) {
 
 	FindBeams( world, rv->viewID );
 	SetEntityMatrix( NULL );
+	skySeen = -1;
 	keepAtMost = FOR_WORLD;
 	for ( int i = 0; i < numAreas; i++ ) {
 		if ( areaVisible[i] ) {
-			char name[24];
 			statAreas++;
-			idStr::snPrintf( name, sizeof( name ), "_area%d", i );
-			const byte *blob = Blob( mapFile, HashName( name ) );
 			PlanesOf( areaRect[i], clipPlanes );
-			if ( blob ) {
-				clipRect = areaRect[i];
-				DrawBlob( blob, NULL );
-				clipRect = fullScreen;
-			}
-			// decoration that became part of the map, tools/d3dc/d3dc/statics.py
-			for ( int k = 0; ; k++ ) {
-				idStr::snPrintf( name, sizeof( name ), "_area%d.%d", i, k );
-				const unsigned hash = HashName( name );
-				if ( !Find( mapFile.entries, mapFile.num, hash ) ) {
-					break;
-				}
-				blob = Blob( mapFile, hash );
-				if ( blob ) {
-					DrawBlob( blob, NULL, &world->portalAreas[i] );
-				}
-			}
+			DrawArea( world, i );
 		}
 	}
 	keepAtMost = FOR_ENTITIES;
@@ -5135,7 +5780,22 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
+	const int firstOfSky = skySeen >= 0 && !materials[skySeen].bump ? DrawSkyRoom( world, rv->viewID ) : numDeferred[1];
+	if ( skySeen >= 0 ) {
+		DrawSky();
+	}
 	OpenTranslucent();
+	if ( numDeferred[1] > firstOfSky ) {
+		const idVec3 origin = view.origin;
+		view.origin = skyRoom;
+		sceneDepth = 0.0004f;
+		SortDeferred( firstOfSky );
+		DrawDeferred( 1, PVR_LIST_TR_POLY, firstOfSky );
+		numDeferred[1] = firstOfSky;
+		view.origin = origin;
+		sceneDepth = 1.0f;
+		SetEntityMatrix( NULL );
+	}
 #ifdef DC_FRAMESTATS
 	const uint64_t litBegin = timer_us_gettime64();
 #endif
@@ -5151,6 +5811,22 @@ void DrawScene( const renderView_t *rv ) {
 }
 
 }	// namespace
+
+void DC_AddWound( const idRenderEntityLocal *e, const idPlane axis[2], const idMaterial *material ) {
+	const int index = MaterialIndex( material );
+	if ( index < 0 || !mapFile.num || materials[index].mode == SKY || ListOf( materials[index].mode ) != 1 || numHits >= (int)( sizeof( hits ) / sizeof( hits[0] ) ) ) {
+		return;
+	}
+	Hit &h = hits[numHits++];
+	h.entity = e;
+	h.axis[0] = axis[0];
+	h.axis[1] = axis[1];
+	h.material = index;
+}
+
+void DC_FreeWounds( const idRenderEntityLocal *e ) {
+	FreeWounds( e );
+}
 
 void DC_AddDecal( idRenderWorldLocal *world, const decalProjectionInfo_t &info ) {
 	const int index = MaterialIndex( info.material );
@@ -5315,6 +5991,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 #endif
 	pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
 	pvr_set_presort_mode( true );
+	pvr_set_zclip( 0.0000001f );		// the sky is not behind the background
 	pvr_scene_begin();
 	pvr_list_begin( PVR_LIST_OP_POLY );
 	StartPictures( true );

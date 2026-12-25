@@ -1134,3 +1134,14 @@ Gegenstand ausgewertet, und nur für Materialien, die der Konverter markiert hat
 (796 von 1845 in der Demo). An sechs Orten in `demo_mc_underground` und zwei in
 `demo_mars_city1` ist das Zeichnen bis auf Messrauschen gleich schnell wie
 vorher, zum Beispiel 14,9 und 15,1 ms.
+
+## Himmel, Wunden und Lichtflecken
+
+- Der Himmel besteht aus höchstens sechs Würfelseiten, nur die im Blick werden
+  geladen und gezeichnet. Im Kontrollraum der Landung (`demo_mars_city1`) dauert
+  ein Bild wie vorher 31–36 ms, das Zeichnen 23–28 ms.
+- Wunden rechnen ihre Dreiecke noch einmal mit den Gelenken. Nur die getroffene
+  Seite des Körpers bekommt sie, Eckpunkte werden nur einmal umgerechnet: Acht
+  Wunden der Schrotflinte aus der Nähe kosten 2–4 ms statt 7 ms im ersten
+  Entwurf, eine der Pistole rund 1 ms.
+- Ein Lichtfleck sind 14 Dreiecke, von hinten keines.
