@@ -42,7 +42,7 @@ dreht sich und schießt. „Frei“ ist der kleinste Wert freier Speicher, in St
 | Knochenmänner und Skorpione (Start 19) | 54 | 37 ms | 52 ms | 287 KB |
 | Vögel im Tempel (Start 20) | 59 | 21 ms | 28 ms | 264 KB |
 | Hof mit dem Wasserbecken (Start 14) | 65 | 37 ms | 58 ms | 361 KB |
-| alle Kämpfe im Freien auf einmal, 4 Minuten | 167 | 66 ms | 114 ms | 136 KB |
+| alle Kämpfe im Freien und im Hof auf einmal, 73 s Spielzeit | 167 | 66 ms | 114 ms | 136 KB |
 
 Beim ersten Anblick eines neuen Ortes steht das Bild bis zu 170 ms, dann werden
 Schatten berechnet. Speichern und Fortsetzen mitten im Kampf geht, mit 50 Gegnern
