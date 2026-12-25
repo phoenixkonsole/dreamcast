@@ -22,6 +22,12 @@ int RT_HunkSize( void );
 void RT_Steps( void );
 void RT_Memory( const char *what );
 
+/* ---- the controller: rt_pad.c */
+enum { PAD_A = 1, PAD_B = 2, PAD_X = 4, PAD_Y = 8, PAD_START = 16, PAD_UP = 32, PAD_DOWN = 64, PAD_LEFT = 128, PAD_RIGHT = 256,
+	PAD_L = 512, PAD_R = 1024 };
+void RT_PadInit( void );
+void RT_Pad( int buttons, int ms );
+
 /* ---- the picture: rt_gl.c turns OpenGL calls into triangles on the screen */
 typedef struct {
 	float x, y, z;      /* pixels; z = 1/w, larger is nearer */

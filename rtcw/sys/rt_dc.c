@@ -205,36 +205,22 @@ void RT_ArchiveFuncs( zlib_filefunc64_def *def ) {
 /* ---- input. The menus have a pointer: the stick moves it, A clicks. */
 static void key( int k, int down ) { Com_QueueEvent( 0, SE_KEY, k, down, 0, NULL ); }
 
-static const struct { uint32_t button; int game, menu; } map[] = {
-	{ CONT_A, K_JOY1, K_MOUSE1 },               /* use, click */
-	{ CONT_B, K_JOY2, K_ESCAPE },               /* reload, back */
-	{ CONT_X, K_JOY3, 0 },                      /* jump */
-	{ CONT_Y, K_JOY4, 0 },                      /* crouch */
-	{ CONT_START, K_ESCAPE, K_ESCAPE },
-	{ CONT_DPAD_UP, K_UPARROW, K_UPARROW },     /* walk */
-	{ CONT_DPAD_DOWN, K_DOWNARROW, K_DOWNARROW },
-	{ CONT_DPAD_LEFT, K_LEFTARROW, K_LEFTARROW },
-	{ CONT_DPAD_RIGHT, K_RIGHTARROW, K_RIGHTARROW },
+static const struct { uint32_t button; int pad; } buttons[] = {
+	{ CONT_A, PAD_A }, { CONT_B, PAD_B }, { CONT_X, PAD_X }, { CONT_Y, PAD_Y }, { CONT_START, PAD_START },
+	{ CONT_DPAD_UP, PAD_UP }, { CONT_DPAD_DOWN, PAD_DOWN }, { CONT_DPAD_LEFT, PAD_LEFT }, { CONT_DPAD_RIGHT, PAD_RIGHT },
 };
-static int held[sizeof( map ) / sizeof( map[0] )], shoot, aim;
 
 static float curve( int v ) {
 	float f = v / 128.0f, a = f < 0 ? -f : f;
 	return a < 0.12f ? 0 : f * a;
 }
-void IN_Init( void *w ) {
-	static const char *binds =
-		"bind JOY1 +activate; bind JOY2 +reload; bind JOY3 +moveup; bind JOY4 +movedown;"
-		"bind UPARROW +forward; bind DOWNARROW +back; bind LEFTARROW +moveleft; bind RIGHTARROW +moveright;"
-		"bind MOUSE1 +attack; bind MOUSE2 weapnext; bind MWHEELUP weapprev; bind MWHEELDOWN weapnext\n";
-	Cbuf_AddText( binds );
-}
+void IN_Init( void *w ) { RT_PadInit(); }
 void IN_Shutdown( void ) { }
 void IN_Restart( void ) { }
 void IN_Frame( void ) {
 	static uint64_t before;
 	uint64_t now = timer_ms_gettime64();
-	int ms = before ? (int)( now - before ) : 0, menu = Key_GetCatcher() != 0, i;
+	int ms = before ? (int)( now - before ) : 0, menu = Key_GetCatcher() != 0, i, pad = 0;
 	maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_CONTROLLER );
 	cont_state_t *c = dev ? (cont_state_t *)maple_dev_status( dev ) : NULL;
 	before = now;
@@ -243,21 +229,10 @@ void IN_Frame( void ) {
 		ms = 100;
 	}
 	if ( c ) {
-		int down;
-		for ( i = 0; i < (int)( sizeof( map ) / sizeof( map[0] ) ); i++ ) {
-			down = ( c->buttons & map[i].button ) != 0;
-			if ( down && !held[i] ) {
-				held[i] = menu ? map[i].menu : map[i].game;
-				if ( held[i] ) { key( held[i], qtrue ); }
-			} else if ( !down && held[i] ) {
-				key( held[i], qfalse );
-				held[i] = 0;
-			}
+		for ( i = 0; i < (int)( sizeof( buttons ) / sizeof( buttons[0] ) ); i++ ) {
+			pad |= c->buttons & buttons[i].button ? buttons[i].pad : 0;
 		}
-		down = c->rtrig > 60;
-		if ( down != shoot ) { shoot = down; key( K_MOUSE1, down ); }
-		down = c->ltrig > 60;
-		if ( down != aim ) { aim = down; key( K_MOUSE2, down ); }
+		pad |= ( c->ltrig > 60 ? PAD_L : 0 ) | ( c->rtrig > 60 ? PAD_R : 0 );
 		{
 			static float rx, ry;
 			float speed = menu ? 0.4f : 0.9f;
@@ -271,6 +246,7 @@ void IN_Frame( void ) {
 			if ( x || y ) { Com_QueueEvent( 0, SE_MOUSE, x, y, 0, NULL ); }
 		}
 	}
+	RT_Pad( pad, ms );
 	if ( ( dev = maple_enum_type( 0, MAPLE_FUNC_MOUSE ) ) ) {
 		static uint32_t was;
 		mouse_state_t *m = (mouse_state_t *)maple_dev_status( dev );

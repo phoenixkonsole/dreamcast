@@ -244,7 +244,7 @@ void RT_Steps( void ) {
 	static int up;
 	if ( !frame++ ) {
 #ifdef __DREAMCAST__
-		static char text[1024];
+		static char text[4096];
 		FILE *f = fopen( RT_BASEPATH "/rtcw.steps", "r" );
 		if ( f ) {
 			fread( text, 1, sizeof( text ) - 1, f );
@@ -274,6 +274,9 @@ void RT_Steps( void ) {
 			break;
 		} else if ( sscanf( cmd, "down %d", &a ) == 1 ) {
 			Com_QueueEvent( 0, SE_KEY, a, qtrue, 0, NULL );
+		} else if ( sscanf( cmd, "pad %d", &a ) == 1 ) {    // PAD_*, held until the next pad
+			extern int rt_padTest;
+			rt_padTest = a;
 		} else if ( sscanf( cmd, "mouse %d %d", &a, &b ) == 2 ) {
 			Com_QueueEvent( 0, SE_MOUSE, a, b, 0, NULL );
 		} else {
