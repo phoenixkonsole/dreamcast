@@ -408,6 +408,9 @@ sfxHandle_t S_Base_RegisterSound( const char *name, qboolean compressed ) {
 	sfx->soundCompressed = compressed;
 #ifdef RTCW_PORT
 	if ( !SND_HasPlace() ) {        // later, when it is played
+		if ( FS_ReadFile( sfx->soundName, NULL ) <= 0 && sfx->soundName[0] != '*' ) {
+			return 0;               // the demo has not all of them
+		}
 		return sfx - s_knownSfx;
 	}
 #endif
@@ -993,6 +996,9 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 	}
 
 	if ( !sfx->soundLength ) {
+#ifdef RTCW_PORT
+		return;     // no reason to end the game
+#endif
 		Com_Error( ERR_DROP, "%s has length 0", sfx->soundName );
 	}
 
@@ -1075,6 +1081,9 @@ void S_Base_AddRealLoopingSound( int entityNum, const vec3_t origin, const vec3_
 	}
 
 	if ( !sfx->soundLength ) {
+#ifdef RTCW_PORT
+		return;     // no reason to end the game
+#endif
 		Com_Error( ERR_DROP, "%s has length 0", sfx->soundName );
 	}
 	VectorCopy( origin, loopSounds[entityNum].origin );
