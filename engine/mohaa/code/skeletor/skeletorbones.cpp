@@ -26,6 +26,16 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "qcommon.h"
 #include "skeletor.h"
 
+#ifdef MOHAA_STREAM
+#define LOCAL_CHANNEL LocalChannel
+#define ROTATION_AT(anim, channel, frame) (anim)->GetRotation(channel, frame)
+#define POSITION_AT(anim, channel, frame) (anim)->GetPosition(channel, frame)
+#else
+#define LOCAL_CHANNEL channelList.GetLocalFromGlobal
+#define ROTATION_AT(anim, channel, frame) DecodeRLERotValue(&(anim)->ary_channels[channel], frame)
+#define POSITION_AT(anim, channel, frame) DecodeRLEPosValue(&(anim)->ary_channels[channel], frame)
+#endif
+
 char            *skelBone_Names[8];
 ChannelNameTable skeletor_c::m_channelNames;
 ChannelNameTable skeletor_c::m_boneNames;
@@ -163,6 +173,7 @@ void SkeletorLoadBonesFromBuffer(skelChannelList_c *boneList, skelHeaderGame_t *
     }
 }
 
+#ifndef MOHAA_STREAM
 float *DecodeRLEPosValue(skanChannelHdr *channelFrames, int desiredFrameNum)
 {
     skanGameFrame *foundFrame = channelFrames->ary_frames;
@@ -208,6 +219,7 @@ float *DecodeRLERotValue(skanChannelHdr *channelFrames, int desiredFrameNum)
 
     return foundFrame->pChannelData;
 }
+#endif
 
 SkelQuat skelAnimStoreFrameList_c::GetSlerpValue(int globalChannelNum) const
 {
@@ -234,15 +246,13 @@ SkelQuat skelAnimStoreFrameList_c::GetSlerpValue(int globalChannelNum) const
         for (i = 0; i < numActionFrames; i++) {
             pFrame = &m_blendInfo[i + MAX_SKEL_BLEND_MOVEMENT_FRAMES];
 
-            localChannelNum = pFrame->pAnimationData->channelList.GetLocalFromGlobal(globalChannelNum);
+            localChannelNum = pFrame->pAnimationData->LOCAL_CHANNEL(globalChannelNum);
             if (localChannelNum >= 0) {
                 incomingWeight = pFrame->weight;
                 if (incomingWeight == 0.0) {
                     continue;
                 }
-                pIncomingQuat = (SkelQuat *)DecodeRLERotValue(
-                    &pFrame->pAnimationData->ary_channels[localChannelNum], pFrame->frame
-                );
+                pIncomingQuat = (SkelQuat *)ROTATION_AT(pFrame->pAnimationData, localChannelNum, pFrame->frame);
                 totalWeight += incomingWeight;
                 nTotal++;
 
@@ -284,15 +294,13 @@ SkelQuat skelAnimStoreFrameList_c::GetSlerpValue(int globalChannelNum) const
         for (i = 0; i < numMovementFrames; i++) {
             pFrame = &m_blendInfo[i];
 
-            localChannelNum = pFrame->pAnimationData->channelList.GetLocalFromGlobal(globalChannelNum);
+            localChannelNum = pFrame->pAnimationData->LOCAL_CHANNEL(globalChannelNum);
             if (localChannelNum >= 0) {
                 incomingWeight = pFrame->weight;
                 if (incomingWeight == 0.0) {
                     continue;
                 }
-                pIncomingQuat = (SkelQuat *)DecodeRLERotValue(
-                    &pFrame->pAnimationData->ary_channels[localChannelNum], pFrame->frame
-                );
+                pIncomingQuat = (SkelQuat *)ROTATION_AT(pFrame->pAnimationData, localChannelNum, pFrame->frame);
                 totalWeight += incomingWeight;
                 nTotal++;
 
@@ -383,10 +391,10 @@ void skelAnimStoreFrameList_c::GetLerpValue3(int globalChannelNum, SkelVec3 *out
         for (i = 0; i < numActionFrames; i++) {
             pFrame = &m_blendInfo[i + MAX_SKEL_BLEND_MOVEMENT_FRAMES];
 
-            localChannelNum = pFrame->pAnimationData->channelList.GetLocalFromGlobal(globalChannelNum);
+            localChannelNum = pFrame->pAnimationData->LOCAL_CHANNEL(globalChannelNum);
             if (localChannelNum >= 0) {
                 incomingWeight = pFrame->weight;
-                incomingVec = DecodeRLEPosValue(&pFrame->pAnimationData->ary_channels[localChannelNum], pFrame->frame);
+                incomingVec = POSITION_AT(pFrame->pAnimationData, localChannelNum, pFrame->frame);
                 totalWeight += incomingWeight;
                 result[0] += incomingVec[0] * incomingWeight;
                 result[1] += incomingVec[1] * incomingWeight;
@@ -414,10 +422,10 @@ void skelAnimStoreFrameList_c::GetLerpValue3(int globalChannelNum, SkelVec3 *out
     for (i = 0; i < numMovementFrames; i++) {
         pFrame = &m_blendInfo[i];
 
-        localChannelNum = pFrame->pAnimationData->channelList.GetLocalFromGlobal(globalChannelNum);
+        localChannelNum = pFrame->pAnimationData->LOCAL_CHANNEL(globalChannelNum);
         if (localChannelNum >= 0) {
             incomingWeight = pFrame->weight;
-            incomingVec    = DecodeRLEPosValue(&pFrame->pAnimationData->ary_channels[localChannelNum], pFrame->frame);
+            incomingVec    = POSITION_AT(pFrame->pAnimationData, localChannelNum, pFrame->frame);
             totalWeight += incomingWeight;
             result[0] += incomingVec[0] * incomingWeight;
             result[1] += incomingVec[1] * incomingWeight;

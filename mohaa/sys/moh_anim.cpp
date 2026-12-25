@@ -1,0 +1,144 @@
+// The movements of the figures: 20 MB in the original game. Here only their key
+// data stays in memory, the rest is read from the disc when a figure needs it.
+// GPL 2 or later, like the engine.
+#include "../../engine/mohaa/code/qcommon/q_shared.h"
+#include "../../engine/mohaa/code/qcommon/qcommon.h"
+#include "../../engine/mohaa/code/skeletor/skeletor.h"
+#include "../../engine/mohaa/code/tiki/tiki_files.h"
+#include "moh_anim.h"
+#include "moh_game.h"
+
+static fileHandle_t file;
+static int count, loaded, readings;
+static unsigned *hashes, use, bytes;
+static skelAnimDataGameHeader_t *anims;
+int MOH_animCache = 1024 * 1024;
+
+static void Open() {
+    AnimFileHead head;
+    if (count) return;
+    FS_FOpenFileRead("anims.dat", &file, qtrue, qtrue);
+    if (!file) Com_Error(ERR_FATAL, "anims.dat is missing");
+    FS_Read(&head, sizeof(head), file);
+    if (memcmp(head.magic, "MOHA", 4)) Com_Error(ERR_FATAL, "anims.dat is of another version");
+    for (unsigned i = 0; i < head.channels; ++i) {
+        char name[32];
+        FS_Read(name, sizeof(name), file);
+        if (skeletor_c::m_channelNames.RegisterChannel(name) != int(i)) Com_Error(ERR_FATAL, "anims.dat must be opened before the models");
+    }
+    count = head.anims;
+    hashes = static_cast<unsigned *>(malloc(count * 4));
+    FS_Read(hashes, count * 4, file);
+    anims = static_cast<skelAnimDataGameHeader_t *>(calloc(count, sizeof(*anims)));
+    for (int i = 0; i < count; ++i) {
+        AnimEntry e;
+        FS_Read(&e, sizeof(e), file);
+        skelAnimDataGameHeader_t &a = anims[i];
+        a.flags = e.flags;
+        a.frameTime = e.frameTime;
+        a.totalDelta.set(e.totalDelta[0], e.totalDelta[1], e.totalDelta[2]);
+        a.totalAngleDelta = e.totalAngleDelta;
+        a.bounds[0].set(e.bounds[0], e.bounds[1], e.bounds[2]);
+        a.bounds[1].set(e.bounds[3], e.bounds[4], e.bounds[5]);
+        a.numFrames = e.frames;
+        a.nTotalChannels = e.channels;
+        a.bHasDelta = e.hasDelta;
+        a.bHasMorph = e.hasMorph;
+        a.bHasUpper = e.hasUpper;
+        a.offset = e.offset;
+        a.size = e.size;
+    }
+}
+
+extern "C" {
+bool SkeletorCacheFindFilename(const char *path, int *index) {
+    Open();
+    unsigned h = AnimHash(path);
+    int low = 0, high = count;
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (hashes[middle] < h) low = middle + 1; else high = middle;
+    }
+    if (index) *index = low;
+    return low < count && hashes[low] == h;
+}
+bool SkeletorCacheLoadData(const char *, bool, int) { return false; }
+void SkeletorCacheUnloadData(int) {}
+void SkeletorCacheCleanCache() {}
+void TIKI_AnimList_f() { Com_Printf("%d animations, %d in memory with %u bytes, %d read\n", count, loaded, bytes, readings); }
+skelAnimDataGameHeader_t *SkeletorCacheGetData(int index) { return index < 0 || index >= count ? nullptr : &anims[index]; }
+}
+
+static const byte *Load(skelAnimDataGameHeader_t *a) {
+    a->lastUse = ++use;
+    if (a->data) return a->data;
+    while (loaded && bytes + a->size > unsigned(MOH_animCache)) {       // the one not used for longest
+        skelAnimDataGameHeader_t *old = nullptr;
+        for (int i = 0; i < count; ++i) if (anims[i].data && (!old || anims[i].lastUse < old->lastUse)) old = &anims[i];
+        free(old->data);
+        old->data = nullptr;
+        bytes -= old->size;
+        --loaded;
+    }
+    a->data = static_cast<byte *>(malloc(a->size));
+    if (!a->data) Com_Error(ERR_FATAL, "no memory for an animation");
+    FS_Seek(file, a->offset, FS_SEEK_SET);
+    FS_Read(a->data, a->size, file);
+    bytes += a->size;
+    ++loaded;
+    ++readings;
+    return a->data;
+}
+
+const skelAnimDataGameHeader_t::Frame &skelAnimDataGameHeader_s::GetFrame(int frame) { return reinterpret_cast<const Frame *>(Load(this))[frame]; }
+
+int skelAnimDataGameHeader_s::LocalChannel(int globalChannel) {
+    auto *list = reinterpret_cast<const unsigned short *>(Load(this) + numFrames * sizeof(Frame));
+    int low = 0, high = nTotalChannels;
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (list[middle] < globalChannel) low = middle + 1; else high = middle;
+    }
+    return low < nTotalChannels && list[low] == globalChannel ? low : -1;
+}
+
+// The key of a frame, or the one before it
+static const AnimChannel &Find(skelAnimDataGameHeader_t *a, int channel, int frame, int &key, const byte *&values) {
+    const byte *data = Load(a);
+    unsigned at = a->numFrames * sizeof(skelAnimDataGameHeader_t::Frame) + ((a->nTotalChannels + 1) & ~1) * 2;
+    const AnimChannel &c = reinterpret_cast<const AnimChannel *>(data + at)[channel];
+    auto *frames = reinterpret_cast<const unsigned short *>(data + c.offset);
+    int low = 0, high = c.keys;
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (frames[middle] <= frame) low = middle + 1; else high = middle;
+    }
+    key = low ? low - 1 : 0;
+    values = data + c.offset + ((c.keys + 1) & ~1) * 2;
+    return c;
+}
+
+float *skelAnimDataGameHeader_s::GetRotation(int channel, int frame) {
+    static float result[4];
+    const byte *values;
+    int key;
+    Find(this, channel, frame, key, values);
+    auto *v = reinterpret_cast<const short *>(values) + key * 4;
+    for (int i = 0; i < 4; ++i) result[i] = v[i] * (1.0f / 32767);
+    return result;
+}
+float *skelAnimDataGameHeader_s::GetPosition(int channel, int frame) {
+    static float result[3];
+    const byte *values;
+    int key;
+    const AnimChannel &c = Find(this, channel, frame, key, values);
+    auto *v = reinterpret_cast<const short *>(values) + key * 3;
+    for (int i = 0; i < 3; ++i) result[i] = v[i] * c.scale;
+    return result;
+}
+float skelAnimDataGameHeader_s::GetValue(int channel, int frame) {
+    const byte *values;
+    int key;
+    Find(this, channel, frame, key, values);
+    return reinterpret_cast<const float *>(values)[key];
+}

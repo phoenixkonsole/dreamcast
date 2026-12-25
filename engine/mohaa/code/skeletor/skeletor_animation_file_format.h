@@ -77,6 +77,46 @@ typedef struct skelAnimDataGameHeader_s skelAnimDataGameHeader_t;
 
 #ifdef __cplusplus
 
+#if defined(MOHAA_PORT) && !defined(MOHAA_BAKE)
+#define MOHAA_STREAM 1 // animations stay on the disc, see mohaa/sys/moh_anim.cpp
+
+typedef struct skelAnimDataGameHeader_s {
+    int      flags;
+    float    frameTime;
+    SkelVec3 totalDelta;
+    float    totalAngleDelta;
+    SkelVec3 bounds[2];
+    short    numFrames;
+    short    nTotalChannels;
+    bool     bHasDelta;
+    bool     bHasMorph;
+    bool     bHasUpper;
+    byte     unused;
+    unsigned offset, size; // in the file
+    byte    *data;         // while in memory
+    unsigned lastUse;
+
+    struct Frame {
+        float    radius;
+        SkelVec3 delta;
+        float    angleDelta;
+    };
+    const Frame& GetFrame(int frame);
+    int          LocalChannel(int globalChannel);
+    // both return a value that the next calls overwrite
+    float *GetRotation(int channel, int frame);
+    float *GetPosition(int channel, int frame);
+    float  GetValue(int channel, int frame);
+
+    int GetFrameNums(
+        float timeSeconds, float timeTolerance, int *beforeFrame, int *afterFrame, float *beforeWeight, float *afterWeight
+    );
+    SkelVec3 GetDeltaOverTime(float time1, float time2);
+    float    GetAngularDeltaOverTime(float time1, float time2);
+} skelAnimDataGameHeader_t;
+
+#else
+
 typedef struct skelAnimDataGameHeader_s {
     int                  flags;
     size_t               nBytesUsed;
@@ -110,5 +150,7 @@ typedef struct skelAnimDataGameHeader_s {
     static skelAnimDataGameHeader_t *AllocAnimData(size_t numFrames, size_t numChannels);
     static void                      DeallocAnimData(skelAnimDataGameHeader_t *data);
 } skelAnimDataGameHeader_t;
+
+#endif
 
 #endif

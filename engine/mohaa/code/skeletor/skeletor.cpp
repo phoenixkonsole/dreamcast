@@ -29,6 +29,18 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define EPSILON 0.000000000001f
 
+#ifdef MOHAA_STREAM
+#define M_FRAME(i) GetFrame(i)
+#define HAS_FRAMES numFrames
+#define LOCAL_CHANNEL LocalChannel
+#define CHANNEL_VALUE_AT(anim, channel, frame) (anim)->GetValue(channel, frame)
+#else
+#define M_FRAME(i) m_frame[i]
+#define HAS_FRAMES m_frame
+#define LOCAL_CHANNEL channelList.LocalChannel
+#define CHANNEL_VALUE_AT(anim, channel, frame) DecodeFrameValue(&(anim)->ary_channels[channel], frame)
+#endif
+
 ChannelNameTable *skeletor_c::ChannelNames()
 {
     return &m_channelNames;
@@ -114,21 +126,21 @@ SkelVec3 skelAnimDataGameHeader_s::GetDeltaOverTime(float time1, float time2)
     s = 1.0 - (frameNum2 - deltaWeight2);
 
     if (frameNum1 < frameNum2) {
-        delta = m_frame[frameNum1 % numFrames].delta;
+        delta = M_FRAME(frameNum1 % numFrames).delta;
         VectorScale(delta, d, delta);
 
         for (currFrame = frameNum1 + 1; currFrame < frameNum2; currFrame++) {
-            delta += m_frame[currFrame % numFrames].delta;
+            delta += M_FRAME(currFrame % numFrames).delta;
         }
 
-        delta.x += m_frame[frameNum2 % numFrames].delta.x * s;
-        delta.y += m_frame[frameNum2 % numFrames].delta.y * s;
-        delta.z += m_frame[frameNum2 % numFrames].delta.z * s;
+        delta.x += M_FRAME(frameNum2 % numFrames).delta.x * s;
+        delta.y += M_FRAME(frameNum2 % numFrames).delta.y * s;
+        delta.z += M_FRAME(frameNum2 % numFrames).delta.z * s;
     } else {
         s       = s - (1.0 - d);
-        delta.x = m_frame[frameNum2 % numFrames].delta.x * s;
-        delta.y = m_frame[frameNum2 % numFrames].delta.y * s;
-        delta.z = m_frame[frameNum2 % numFrames].delta.z * s;
+        delta.x = M_FRAME(frameNum2 % numFrames).delta.x * s;
+        delta.y = M_FRAME(frameNum2 % numFrames).delta.y * s;
+        delta.z = M_FRAME(frameNum2 % numFrames).delta.z * s;
     }
 
     if (delta.x > -0.001f && delta.x < 0.001f) {
@@ -164,16 +176,16 @@ float skelAnimDataGameHeader_s::GetAngularDeltaOverTime(float time1, float time2
     delta = 0;
 
     if (frameNum1 < frameNum2) {
-        delta = m_frame[frameNum1 % numFrames].angleDelta * d;
+        delta = M_FRAME(frameNum1 % numFrames).angleDelta * d;
 
         for (currFrame = frameNum1 + 1; currFrame < frameNum2; currFrame++) {
-            delta += m_frame[currFrame % numFrames].angleDelta;
+            delta += M_FRAME(currFrame % numFrames).angleDelta;
         }
 
-        delta += m_frame[frameNum2 % numFrames].angleDelta * s;
+        delta += M_FRAME(frameNum2 % numFrames).angleDelta * s;
     } else {
         s     = s - (1.0 - d);
-        delta = m_frame[frameNum2 % numFrames].angleDelta;
+        delta = M_FRAME(frameNum2 % numFrames).angleDelta;
     }
 
     if (delta > -0.001f && delta < 0.001f) {
@@ -183,6 +195,7 @@ float skelAnimDataGameHeader_s::GetAngularDeltaOverTime(float time1, float time2
     return delta;
 }
 
+#ifndef MOHAA_STREAM
 skelAnimDataGameHeader_t *skelAnimDataGameHeader_s::AllocAnimData(size_t numFrames, size_t numChannels)
 {
     skelAnimDataGameHeader_t *data;
@@ -211,6 +224,7 @@ skelAnimDataGameHeader_s *skelAnimDataGameHeader_s::AllocRLEChannelData(size_t n
     data->nBytesUsed = animSize;
     return data;
 }
+#endif
 
 skeletor_c::skeletor_c(dtiki_t *tiki)
 {
@@ -266,6 +280,7 @@ skeletor_c::~skeletor_c()
     m_bone = NULL;
 }
 
+#ifndef MOHAA_STREAM
 void skelAnimDataGameHeader_s::DeallocAnimData(skelAnimDataGameHeader_t *data)
 {
     skanChannelHdr *pChannel;
@@ -293,6 +308,7 @@ void skelAnimDataGameHeader_s::DeallocAnimData(skelAnimDataGameHeader_t *data)
 
     Skel_Free(data);
 }
+#endif
 
 void ConvertToRotationName(const char *boneName, char *rotChannelName)
 {
@@ -467,8 +483,8 @@ void skeletor_c::SetPose(
 
         AddToBounds(m_frameBounds, animData->bounds);
 
-        if (frame1->pAnimationData->m_frame[frame1->frame].radius > m_frameRadius) {
-            m_frameRadius = frame1->pAnimationData->m_frame[frame1->frame].radius;
+        if (frame1->pAnimationData->M_FRAME(frame1->frame).radius > m_frameRadius) {
+            m_frameRadius = frame1->pAnimationData->M_FRAME(frame1->frame).radius;
         }
 
         if (numFramesAdded == 2) {
@@ -478,8 +494,8 @@ void skeletor_c::SetPose(
             frame2->weight         = afterWeight * currentFrame.weight;
             AddToBounds(m_frameBounds, animData->bounds);
 
-            if (frame2->pAnimationData->m_frame[frame2->frame].radius > m_frameRadius) {
-                m_frameRadius = frame2->pAnimationData->m_frame[frame2->frame].radius;
+            if (frame2->pAnimationData->M_FRAME(frame2->frame).radius > m_frameRadius) {
+                m_frameRadius = frame2->pAnimationData->M_FRAME(frame2->frame).radius;
             }
         }
 
@@ -538,6 +554,7 @@ SkelMat4 GlobalToLocal(skelBone_Base *bone, SkelMat4 pGlobalPosition)
     return lLocalPosition;
 }
 
+#ifndef MOHAA_STREAM
 void BoneGetFrames(
     skelHeaderGame_t         *skelmodel,
     skelAnimDataGameHeader_t *animData,
@@ -597,6 +614,7 @@ void BoneGetFrames(
         }
     }
 }
+#endif
 
 void SkeletorGetAnimFrame2(
     skelHeaderGame_t         *skelmodel,
@@ -727,8 +745,8 @@ void SkeletorGetAnimFrame(
     newFrame = (skelAnimFrame_t *)Skel_Alloc(sizeof(skelAnimFrame_t) + sizeof(SkelMat4) * numBones);
 
     if (animData) {
-        if (animData->m_frame) {
-            newFrame->radius = animData->m_frame->radius;
+        if (animData->HAS_FRAMES) {
+            newFrame->radius = animData->M_FRAME(0).radius;
         } else {
             newFrame->radius = 0;
         }
@@ -832,9 +850,9 @@ void TIKI_GetSkelAnimFrameInternal2(
     /*
 	if (animData)
 	{
-		if (animData->m_frame)
+		if (animData->HAS_FRAMES)
 		{
-			newFrame->radius = animData->m_frame->radius;
+			newFrame->radius = animData->M_FRAME(0).radius;
 		}
 		else
 		{
@@ -945,8 +963,8 @@ void TIKI_GetSkelAnimFrameInternal(
     newFrame = (skelAnimFrame_t *)Skel_Alloc(sizeof(skelAnimFrame_t) + sizeof(SkelMat4) * numBones);
 
     if (animData) {
-        if (animData->m_frame) {
-            newFrame->radius = animData->m_frame->radius;
+        if (animData->HAS_FRAMES) {
+            newFrame->radius = animData->M_FRAME(0).radius;
         } else {
             newFrame->radius = 0;
         }
@@ -1068,6 +1086,7 @@ int skeletor_c::GetMorphWeightFrame(int index, float time, int *data)
     return GetMorphWeightFrame(data);
 }
 
+#ifndef MOHAA_STREAM
 float DecodeFrameValue(skanChannelHdr *channelFrames, int desiredFrameNum)
 {
     skanGameFrame *foundFrame;
@@ -1092,6 +1111,7 @@ float DecodeFrameValue(skanChannelHdr *channelFrames, int desiredFrameNum)
 
     return foundFrame->pChannelData[0];
 }
+#endif
 
 int skeletor_c::GetMorphWeightFrame(int *data)
 {
@@ -1117,11 +1137,11 @@ int skeletor_c::GetMorphWeightFrame(int *data)
         if (weight > 0.001) {
             for (modelChannelNum = 0; modelChannelNum < numTargets; modelChannelNum++) {
                 animChannelNum = m_morphTargetList.GlobalChannel(modelChannelNum);
-                animChannelNum = blendInfo.pAnimationData->channelList.LocalChannel(animChannelNum);
+                animChannelNum = blendInfo.pAnimationData->LOCAL_CHANNEL(animChannelNum);
 
                 if (animChannelNum >= 0) {
                     channelData =
-                        DecodeFrameValue(&blendInfo.pAnimationData->ary_channels[animChannelNum], blendInfo.frame);
+                        CHANNEL_VALUE_AT(blendInfo.pAnimationData, animChannelNum, blendInfo.frame);
                     data[modelChannelNum] += (int)(channelData * weight);
                 }
             }
@@ -1135,11 +1155,11 @@ int skeletor_c::GetMorphWeightFrame(int *data)
         if (weight > 0.001) {
             for (modelChannelNum = 0; modelChannelNum < numTargets; modelChannelNum++) {
                 animChannelNum = m_morphTargetList.GlobalChannel(modelChannelNum);
-                animChannelNum = blendInfo.pAnimationData->channelList.LocalChannel(animChannelNum);
+                animChannelNum = blendInfo.pAnimationData->LOCAL_CHANNEL(animChannelNum);
 
                 if (animChannelNum >= 0) {
                     channelData =
-                        DecodeFrameValue(&blendInfo.pAnimationData->ary_channels[animChannelNum], blendInfo.frame);
+                        CHANNEL_VALUE_AT(blendInfo.pAnimationData, animChannelNum, blendInfo.frame);
                     data[modelChannelNum] += (int)(channelData * weight);
                 }
             }

@@ -53,8 +53,10 @@ public:
     InitSkelCache();
 };
 
+#ifndef MOHAA_STREAM
 static int                  m_cachedDataLookup[MAX_TIKI_ALIASES];
 static skeletorCacheEntry_t m_cachedData[MAX_TIKI_ALIASES];
+#endif
 InitSkelCache               InitSkelCache::init;
 MEM_TempAlloc               TIKI_allocator;
 
@@ -67,9 +69,11 @@ InitSkelCache::InitSkelCache()
 {
     int i;
 
+#ifndef MOHAA_STREAM
     for (i = 0; i < MAX_TIKI_ALIASES; i++) {
         m_cachedData[i].lookup = -1;
     }
+#endif
 }
 
 /*
@@ -518,6 +522,7 @@ void TIKI_CalcRadius(dtiki_t *tiki)
     tiki->radius = radius * tiki->lod_scale;
 }
 
+#ifndef MOHAA_STREAM
 /*
 ===============
 SkeletorCacheFileCallback
@@ -767,6 +772,7 @@ void SkeletorCacheCleanCache()
         }
     }
 }
+#endif
 
 /*
 ===============
@@ -788,6 +794,7 @@ void TikiAddToBounds(dtikianim_t *tiki, SkelVec3 *newBounds)
     }
 }
 
+#ifndef MOHAA_STREAM
 /*
 ===============
 TIKI_AnimList_f
@@ -818,6 +825,7 @@ void TIKI_AnimList_f()
         }
     }
 }
+#endif
 
 /*
 ===============
@@ -992,8 +1000,12 @@ dtikianim_t *TIKI_InitTiki(dloaddef_t *ld, size_t defsize)
             }
         }
 
+#ifdef MOHAA_STREAM
+        alias_index = index;
+#else
         alias_index = m_cachedDataLookup[index];
         m_cachedData[alias_index].numusers++;
+#endif
         panimdef = (dtikianimdef_t *)ptr;
         ptr += sizeof(dtikianimdef_t);
         panim->animdefs[numLoadedAnims]  = panimdef;
@@ -1138,6 +1150,8 @@ void TIKI_RemoveTiki(dtikianim_t *ptiki)
 
     for (i = 0; i < ptiki->num_anims; i++) {
         alias_index = ptiki->m_aliases[i];
+#ifndef MOHAA_STREAM
         m_cachedData[alias_index].numusers--;
+#endif
     }
 }

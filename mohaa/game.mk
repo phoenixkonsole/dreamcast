@@ -2,6 +2,7 @@
 #
 #   source $KOS_BASE/environ.sh && make -C mohaa -f game.mk dc    build/mohaa/dc/mohgame.elf
 #   make -C mohaa -f game.mk host        build/mohaa/host/mohgame (32-bit Linux, needs g++-multilib)
+#   make -C mohaa -f game.mk bake        build/mohaa/bake/mohbake, converts the movements (like host)
 E := ../engine/mohaa/code
 OUT := ../build/mohaa
 include game-sources.mk
@@ -14,10 +15,12 @@ CXXSTD := -std=gnu++17 -fno-rtti
 MAIN_DEFS := -DAPP_MODULE -DDEDICATED
 GAME_DEFS := -DGAME_DLL -DWITH_SCRIPT_ENGINE -DARCHIVE_SUPPORTED
 
-.PHONY: host dc
+all: host dc bake
+.PHONY: all host dc bake
 .SECONDARY:
 host: $(OUT)/host/mohgame
 dc: $(OUT)/dc/mohgame.elf
+bake: $(OUT)/bake/mohbake
 
 # $(1) platform, $(2) module, $(3) its definitions
 define rules
@@ -50,19 +53,30 @@ host_LD  := ld -m elf_i386
 host_OBJCOPY := objcopy
 host_US  :=
 host_OPT ?= -O1 -g -msse2 -mfpmath=sse
-host_SYS := moh_sys moh_host moh_profile
+host_SYS := moh_sys moh_anim moh_host moh_profile
+bake_CC  := $(host_CC) -DMOHAA_BAKE
+bake_CXX := $(host_CXX) -DMOHAA_BAKE
+bake_LD  := $(host_LD)
+bake_OBJCOPY := objcopy
+bake_US  :=
+bake_OPT := $(host_OPT)
+bake_SYS := moh_sys moh_bake
 dc_CC    := kos-cc
 dc_CXX   := kos-c++
 dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 dc_OPT   ?= -Os
-dc_SYS   := moh_sys
+dc_SYS   := moh_sys moh_anim
 $(eval $(call platform,host))
+$(eval $(call platform,bake))
 $(eval $(call platform,dc))
 
 $(OUT)/host/mohgame: $(host_ALL)
 	g++ -m32 -no-pie -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+
+$(OUT)/bake/mohbake: $(bake_ALL)
+	g++ -m32 -no-pie -Wl,--gc-sections -o $@ $^ -lm
 
 $(OUT)/dc/mohgame.elf: $(dc_ALL)
 	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
