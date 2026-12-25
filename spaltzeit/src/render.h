@@ -15,7 +15,8 @@ struct Corner { Vec p; float u, v; uint32_t c; };
 namespace gfx {
 bool init();
 void frame(const Game &g);
-struct Stats { unsigned vertices, dropped, hidden, buildUs, waitUs, list[3]; };
+enum Part { PREPARE, PLANTS, TERRAIN, MODELS, SKY, FIGURES, EFFECTS, SEND, PARTS };       // Abschnitte des Bildes für die Messung
+struct Stats { unsigned vertices, dropped, hidden, buildUs, waitUs, list[3], part[PARTS]; };
 extern Stats stats;
 // Lastregelung: unter 1 wechseln Pflanzen und Figuren früher zur einfacheren
 // Stufe. In der Rundreise aus, damit Bilder und Messwerte vergleichbar bleiben.

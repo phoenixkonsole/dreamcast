@@ -2,11 +2,13 @@
 
 #include <cstdio>
 #include <cstring>
+#include <dc/fmath.h>
 #include <dc/matrix.h>
 #include <dc/pvr.h>
 #include <dc/video.h>
 #include <kos/fs.h>
 #include <kos/timer.h>
+#include <malloc.h>
 
 #include "assets.h"
 
@@ -59,7 +61,7 @@ inline Screen project(Vec p) {
 }
 
 inline void put(pvr_vertex_t *v, const Screen &s, float u, float t, uint32_t c, bool last) {
-    float i = 1 / s.d;
+    const float i = frsqrt(s.d * s.d);                  // 1 / d; hier ist d immer >= NEAR
     v->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
     v->x = s.x * i;
     v->y = s.y * i;
@@ -158,15 +160,14 @@ float glowAt(float x, float y) {
 
 void spreadGlow(const Game &g) {
     // Die Brände ändern sich selten und bleiben liegen; Explosionen kommen obendrauf
-    static uint8_t *const still = new uint8_t[(world.n + 1) * (world.n + 1)];
-    static int before = -1;
+    const int n = world.n + 1;
+    static uint8_t *still = new uint8_t[n * n], *next = new uint8_t[n * n];
+    static int known = 0, stage = -1, turn = -1;       // turn: Neuaufbau läuft ab diesem Feuer
+    static Vec last;                                   // jüngstes bekanntes Feuer: anders heißt neu aufgestellt
     static uint32_t since;
     static bool lit;
-    bool boom = false;
+    bool boom = false, fresh = false;
     for (const Blast &b : g.blast) boom |= b.age < .9f;
-    const int now = g.fires * 16 + g.stage, n = world.n + 1;
-    const bool fresh = now != before || frameCount - since >= 60;
-    if (!fresh && !boom && !lit) return;
     auto lamp = [&](uint8_t *map, Vec at, float reach, float bright) {
         float c = 1 / world.cell, r = reach * c, cx = at.x * c, cy = at.y * c, k = 1 / (r * r);
         int i0 = int(clamp(cx - r, 0, n - 1)), i1 = int(clamp(cx + r + 1, 0, n - 1)), j0 = int(clamp(cy - r, 0, n - 1)), j1 = int(clamp(cy + r + 1, 0, n - 1));
@@ -178,13 +179,33 @@ void spreadGlow(const Game &g) {
             o = v > 255 ? 255 : v;
         }
     };
-    if (fresh) {
-        before = now;
-        since = frameCount;
+    auto fire = [&](uint8_t *map, const Fire &f) { if (f.size > 0) lamp(map, f.pos, 5 + f.size * 5.5f, .30f + f.size * .13f); };
+    auto landing = [&](uint8_t *map) { if (g.heli.here && !g.riding()) lamp(map, g.heli.pos + g.heli.l * 5, 17, .55f); };
+    if (stage != g.stage || g.fires < known || (known && flat(last, g.fire[(known - 1) % Game::FIRES].pos) > .01f)) {
         memset(still, 0, n * n);
-        for (const Fire &f : g.fire) if (f.size > 0) lamp(still, f.pos, 5 + f.size * 5.5f, .30f + f.size * .13f);
-        if (g.heli.here && !g.riding()) lamp(still, g.heli.pos + g.heli.l * 5, 17, .55f);       // Landelicht
+        for (const Fire &f : g.fire) fire(still, f);
+        landing(still);
+        stage = g.stage;
+        known = g.fires;
+        turn = -1;
+        since = frameCount;
+        fresh = true;
     }
+    for (; known < g.fires; ++known) {                  // neue Brände kommen einzeln dazu
+        const int slot = known % Game::FIRES;
+        fire(still, g.fire[slot]);
+        if (slot < turn) fire(next, g.fire[slot]);
+        fresh = true;
+    }
+    if (known) last = g.fire[(known - 1) % Game::FIRES].pos;
+    // Erloschenes und Bewegtes: alle 60 Bilder neu, verteilt auf je vier Feuer
+    if (turn < 0 && frameCount - since >= 60) turn = 0;
+    if (turn >= 0) {
+        if (!turn) memset(next, 0, n * n);
+        for (int k = 0; k < 4 && turn < Game::FIRES; ++k) fire(next, g.fire[turn++]);
+        if (turn == Game::FIRES) { landing(next); uint8_t *t = still; still = next; next = t; turn = -1; since = frameCount; fresh = true; }
+    }
+    if (!fresh && !boom && !lit) return;
     memcpy(glowMap, still, n * n);
     lit = boom;
     for (const Blast &b : g.blast) if (b.age < .9f) lamp(glowMap, b.pos, 10 + b.size * 6, 1 - b.age);
@@ -211,7 +232,6 @@ bool meshInside;                        // ganz im Bild: Prüfung je Fläche ent
 struct MeshPart { uint32_t texture, list, vertices, triangles; };       // oberstes Bit von `triangles`: Streifen, dann Zahl der Wörter
 struct MeshVertex { float x, y, z, u, v; uint32_t c; };
 constexpr int MESH_MAX = 5000;
-Point scratch[MESH_MAX];
 const uint8_t MESH_MAT[] = {M_GROUND, M_GRASS, M_ROCK, M_BARK, M_FOLIAGE, M_WATER, M_METAL, M_SOLDIER, M_FOLIAGE2, M_RIFLE, M_HANDS, M_THINGS, M_M60, M_AK};
 
 bool openMesh(Mesh &m, const char *name) {
@@ -221,6 +241,100 @@ bool openMesh(Mesh &m, const char *name) {
     memcpy(&m.parts, d + 4, 4);
     m.data = d + 8;
     return true;
+}
+
+// Netze und Figuren rechnen jeden Punkt einmal fertig aus, genau so, wie ihn der
+// PVR haben will. Die Streifen kopieren dann nur noch Blöcke zu 32 Byte.
+// Punkte hinter der Kamera bleiben ungeteilt und tragen oargb = 1.
+alignas(32) pvr_vertex_t ready[MESH_MAX];
+
+inline void finish(pvr_vertex_t &o, float x, float y, float d, float u, float v, uint32_t c, bool &whole) {
+    o.flags = PVR_CMD_VERTEX;
+    o.u = u;
+    o.v = v;
+    o.argb = c;
+    if (__builtin_expect(d < NEAR, 0)) { o.x = x; o.y = y; o.z = d; o.oargb = 1; whole = false; return; }
+    const float i = frsqrt(d * d);                      // 1 / d, viel schneller als eine Teilung
+    o.x = x * i;
+    o.y = y * i;
+    o.z = i;
+    o.oargb = 0;
+}
+
+// n fertige Punkte nach Verweisen kopieren. movca.l spart dabei das Laden der
+// Zielzeile in den Cache, fmov mit SZ = 1 bewegt je 8 Byte.
+inline void copyStrip(pvr_vertex_t *o, const uint16_t *t, int n) {
+    int count = n;
+    asm volatile("fschg\n"
+        "1: mov.w @%[t]+, r0\n"
+        "   extu.w r0, r0\n"
+        "   shll2 r0\n"
+        "   shll2 r0\n"
+        "   shll r0\n"
+        "   add %[v], r0\n"
+        "   fmov @r0+, dr0\n"
+        "   fmov @r0+, dr2\n"
+        "   fmov @r0+, dr4\n"
+        "   fmov @r0+, dr6\n"
+        "   movca.l r0, @%[o]\n"
+        "   add #32, %[o]\n"
+        "   fmov dr6, @-%[o]\n"
+        "   fmov dr4, @-%[o]\n"
+        "   fmov dr2, @-%[o]\n"
+        "   dt %[n]\n"
+        "   fmov dr0, @-%[o]\n"
+        "   bf.s 1b\n"
+        "   add #32, %[o]\n"
+        "   fschg\n"
+        : [o] "+r"(o), [t] "+r"(t), [n] "+r"(count) : [v] "r"(ready)
+        : "r0", "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "t", "memory");
+    o[-1].flags = PVR_CMD_VERTEX_EOL;
+}
+
+Point raw(int k) {                      // zurück vor die Teilung, zum Beschneiden
+    const pvr_vertex_t &r = ready[k];
+    const float d = r.oargb ? 1 : 1 / r.z;
+    return {{r.x * d, r.y * d, r.oargb ? r.z : d}, r.u, r.v, r.argb};
+}
+
+void drawStrips(Mat mat, const uint16_t *t, bool whole) {
+    for (int n; (n = *t++); t += n) {
+        if (!whole) {
+            int behind = 0;
+            for (int e = 0; e < n; ++e) behind += ready[t[e]].oargb;
+            if (behind) {
+                if (behind < n) for (int e = 0; e + 2 < n; ++e) {
+                    Point q[3] = {raw(t[e]), raw(t[e + 1]), raw(t[e + 2])};
+                    emit(mat, q, 3);
+                }
+                continue;
+            }
+        }
+        if (pvr_vertex_t *o = room(mat, n)) copyStrip(o, t, n);
+    }
+}
+
+// einzelnes Drei- oder Viereck; was ganz neben dem Bild liegt, fällt weg
+inline void drawFace(Mat mat, const uint16_t *t, int n, bool whole) {
+    if (!whole) {
+        int behind = 0;
+        for (int e = 0; e < n; ++e) behind += ready[t[e]].oargb;
+        if (behind) {
+            Point q[4];
+            for (int e = 0; e < n; ++e) q[e] = raw(t[e]);
+            emit(mat, q, n);
+            return;
+        }
+    }
+    if (!meshInside) {
+        int left = 0, right = 0, above = 0, below = 0;
+        for (int e = 0; e < n; ++e) {
+            const pvr_vertex_t &q = ready[t[e]];
+            left += q.x < 0; right += q.x > 640; above += q.y < 0; below += q.y > 480;
+        }
+        if (left == n || right == n || above == n || below == n) return;
+    }
+    if (pvr_vertex_t *o = room(mat, n)) copyStrip(o, t, n);
 }
 
 // Die Matrix ist schon geladen. `light` 0..256
@@ -234,43 +348,24 @@ void drawMesh(const Mesh &m, uint32_t light, uint32_t parts = 9, float glow = 0)
         const bool strips = p.triangles >> 31;
         d = reinterpret_cast<const uint8_t *>(t) + (strips ? (p.triangles & 0x7fffffff) * 2 : (p.triangles * 6 + 3) & ~3u);
         if (p.vertices > MESH_MAX) continue;
-        if (atNight) for (uint32_t i = 0; i < p.vertices; ++i)
-            scratch[i] = {project({v[i].x, v[i].y, v[i].z}), v[i].u, v[i].v, tinted(v[i].c, tint)};
-        else for (uint32_t i = 0; i < p.vertices; ++i)
-            scratch[i] = {project({v[i].x, v[i].y, v[i].z}), v[i].u, v[i].v, dim(v[i].c, light)};
-        Mat mat = Mat(MESH_MAT[p.texture]);
-        if (strips) {
-            for (int n; (n = *t++); t += n) {
-                bool whole = true;
-                for (int e = 0; e < n && whole; ++e) whole = scratch[t[e]].s.d >= NEAR;
-                if (!whole) {
-                    for (int e = 0; e + 2 < n; ++e) {
-                        Point q[3] = {scratch[t[e]], scratch[t[e + 1]], scratch[t[e + 2]]};
-                        emit(mat, q, 3);
-                    }
-                    continue;
-                }
-                pvr_vertex_t *o = room(mat, n);
-                if (o) for (int e = 0; e < n; ++e) put(o + e, scratch[t[e]].s, scratch[t[e]].u, scratch[t[e]].v, scratch[t[e]].c, e == n - 1);
+        bool whole = true;
+        auto all = [&](auto color) {
+            for (uint32_t i = 0; i < p.vertices; ++i) {
+                const Screen s = project({v[i].x, v[i].y, v[i].z});
+                finish(ready[i], s.x, s.y, s.d, v[i].u, v[i].v, color(v[i].c), whole);
             }
-            continue;
-        }
+        };
+        if (atNight) all([&](uint32_t c) { return tinted(c, tint); });
+        else all([&](uint32_t c) { return dim(c, light); });
+        const Mat mat = Mat(MESH_MAT[p.texture]);
+        if (strips) { drawStrips(mat, t, whole); continue; }
         for (uint32_t i = 0; i < p.triangles; ++i, t += 3) {
             if (i + 1 < p.triangles && t[3] == t[0] && t[4] == t[2]) {        // zwei Dreiecke eines Vierecks
-                const Point *q[4] = {&scratch[t[1]], &scratch[t[2]], &scratch[t[0]], &scratch[t[5]]};
-                if (meshInside) {
-                    pvr_vertex_t *o = room(mat, 4);
-                    if (o) for (int e = 0; e < 4; ++e) put(o + e, q[e]->s, q[e]->u, q[e]->v, q[e]->c, e == 3);
-                } else {
-                    Point c[4] = {*q[0], *q[1], *q[2], *q[3]};
-                    emit(mat, c, 4);
-                }
+                const uint16_t q[4] = {t[1], t[2], t[0], t[5]};
+                drawFace(mat, q, 4, whole);
                 ++i;
                 t += 3;
-                continue;
-            }
-            Point q[3] = {scratch[t[0]], scratch[t[1]], scratch[t[2]]};
-            emit(mat, q, 3);
+            } else drawFace(mat, t, 3, whole);
         }
     }
 }
@@ -279,7 +374,10 @@ void drawMesh(const Mesh &m, uint32_t light, uint32_t parts = 9, float glow = 0)
 // Texturlage und Dreiecksstreifen (Länge, Punkte, am Ende 0).
 constexpr int SKIN_MAX = 4600;
 struct Influence { int16_t x, y, z, w; int8_t nx, ny, nz, pad; uint16_t point, pad2; };
-struct Level { uint32_t points; const uint32_t *count; const Influence *influence; const float *uv; const uint16_t *strips; };
+// Dasselbe zum Rechnen: Fließkomma, eine Cachezeile. Je Knochen stehen vorn die
+// Einflüsse, die ihren Punkt als erste treffen; sie setzen, die anderen addieren.
+struct Pull { float x, y, z, w, nx, ny, nz; uint32_t to; };
+struct Level { uint32_t points; const uint32_t *count; const Pull *pull; const uint16_t *first; const float *uv; const uint16_t *strips; };
 struct Rig { int bones, levels; const Bind *bind; Level level[4]; } rig[G_COUNT];
 
 bool openRig(Rig &r, const char *name) {
@@ -296,8 +394,26 @@ bool openRig(Rig &r, const char *name) {
         Level &l = r.level[k];
         l.points = points;
         l.count = w + 3;
-        l.influence = reinterpret_cast<const Influence *>(l.count + r.bones);
-        l.uv = reinterpret_cast<const float *>(l.influence + influences);
+        const Influence *in = reinterpret_cast<const Influence *>(l.count + r.bones);
+        l.uv = reinterpret_cast<const float *>(in + influences);
+        Pull *pull = static_cast<Pull *>(memalign(32, influences * sizeof(Pull)));
+        uint16_t *first = new uint16_t[r.bones];
+        if (!pull) return false;
+        l.pull = pull;
+        l.first = first;
+        static uint8_t hit[SKIN_MAX];
+        memset(hit, 0, points);
+        for (int b = 0; b < r.bones; in += l.count[b++]) {
+            uint8_t *late = new uint8_t[l.count[b] + 1];
+            first[b] = 0;
+            for (uint32_t i = 0; i < l.count[b]; ++i) { late[i] = hit[in[i].point]; hit[in[i].point] = 1; first[b] += !late[i]; }
+            for (int turn = 0; turn < 2; ++turn) for (uint32_t i = 0; i < l.count[b]; ++i) if (late[i] == turn) {
+                const Influence &e = in[i];
+                constexpr float q = 1 / 8192.f, k = 1 / 127.f;
+                *pull++ = {e.x * q, e.y * q, e.z * q, e.w * q, e.nx * k, e.ny * k, e.nz * k, e.point * 32u};
+            }
+            delete[] late;
+        }
         l.strips = reinterpret_cast<const uint16_t *>(l.uv + points * 2);
         w = reinterpret_cast<const uint32_t *>(l.strips + words);
     }
@@ -358,7 +474,7 @@ void prepareTerrain() {
     }
 }
 
-struct Node { Screen s; float z, shade; uint32_t ground, top, far; float grass, rock; };
+struct Node { Screen s; float px, py, pz; float z, shade; uint32_t ground, top, far; float grass, rock; };
 
 void drawTile(int ci, int cj) {
     const int C = World::CHUNK, N = world.chunks;
@@ -393,9 +509,10 @@ void drawTile(int ci, int cj) {
             q.rock = mix(A.rock, B.rock, f);
         } else {
             const Ground &A = world.ground[gj * row + gi];
-            q = {{}, A.h * (1 / 512.f) - 16, 0, A.ground, A.top, farColor[gj * row + gi], float(A.grass), float(A.rock)};
+            q = {{}, 0, 0, 0, A.h * (1 / 512.f) - 16, 0, A.ground, A.top, farColor[gj * row + gi], float(A.grass), float(A.rock)};
         }
         q.s = project({gi * cell, gj * cell, q.z});
+        if (q.s.d >= NEAR) { q.pz = frsqrt(q.s.d * q.s.d); q.px = q.s.x * q.pz; q.py = q.s.y * q.pz; }
         if (atNight) {
             float glow = clamp(glowMap[gj * row + gi] * (1 / 255.f) * flicker + flash, 0, 1);
             if (glow > .004f) { q.ground = warmed(q.ground, glow); q.top = warmed(q.top, glow); q.far = warmed(q.far, glow * .5f); }
@@ -414,6 +531,7 @@ void drawTile(int ci, int cj) {
         }
         const int all = 2 * m + 2;
         if (out[0] == all || out[1] == all || out[2] == all || out[3] == all) continue;
+        const bool front = !out[0];
         float gLo = 255, gHi = 0, rLo = 255, rHi = 0;
         if (!simple) for (int x = 0; x <= m; ++x) for (int k = 0; k < 2; ++k) {
             const Node &q = node[y + k][x];
@@ -422,22 +540,30 @@ void drawTile(int ci, int cj) {
         }
         auto pass = [&](Mat mat, int kind, int from = 0, int to = 8) {
             if (to > m) to = m;
+            const int count = 2 * (to - from) + 2;
+            pvr_vertex_t *v = nullptr;
+            if (front && !(v = room(mat, count))) return;
+            const float all = 1 / (world.n * cell), k1 = kind ? .3f : .2f, shift = floorf((ox - oy) * .08f);
+            const uint32_t keep = kind && mat >= M_GRASS_T ? 0xffffff : 0xffffffff;
             for (int x = from; x <= to; ++x) for (int k = 0; k < 2; ++k) {
                 const Node &q = node[y + 1 - k][x];
-                Point &o = p[(x - from) * 2 + k];
-                float wx = x * step * cell, wy = (y + 1 - k) * step * cell;
-                o.s = q.s;
-                if (kind == 2) { o.u = (ox + wx - oy - wy) * .08f; o.v = -q.z * .11f; o.u -= floorf((ox - oy) * .08f); }
-                else { o.u = wx * (kind ? .3f : .2f); o.v = wy * (kind ? .3f : .2f); }
-                o.c = simple ? q.far : kind == 0 ? q.ground : q.top;
-                if (kind == 0) o.c |= 0xff000000;
-                if (kind == 3) {
-                    o.u = (ox + wx) / (world.n * cell);
-                    o.v = (oy + wy) / (world.n * cell);
-                    o.c = uint32_t(q.shade * 255) << 24 | 0xffffff;
-                } else if (kind && mat >= M_GRASS_T) o.c = (o.c & 0xffffff) | uint32_t(kind == 1 ? q.grass : q.rock) << 24;
+                float wx = x * step * cell, wy = (y + 1 - k) * step * cell, tu, tv;
+                uint32_t c = simple ? q.far : kind == 0 ? q.ground | 0xff000000 : q.top;
+                if (kind == 2) { tu = (ox + wx - oy - wy) * .08f - shift; tv = -q.z * .11f; }
+                else if (kind == 3) { tu = (ox + wx) * all; tv = (oy + wy) * all; c = uint32_t(q.shade * 255) << 24 | 0xffffff; }
+                else { tu = wx * k1; tv = wy * k1; }
+                if (kind != 3 && keep == 0xffffff) c = (c & keep) | uint32_t(kind == 1 ? q.grass : q.rock) << 24;
+                if (v) {
+                    v->flags = PVR_CMD_VERTEX;
+                    v->x = q.px; v->y = q.py; v->z = q.pz;
+                    v->u = tu; v->v = tv;
+                    v->argb = c;
+                    v->oargb = 0;
+                    ++v;
+                } else p[(x - from) * 2 + k] = {q.s, tu, tv, c};
             }
-            emit(mat, p, 2 * (to - from) + 2);
+            if (v) v[-1].flags = PVR_CMD_VERTEX_EOL;
+            else emit(mat, p, count);
         };
         if (simple) pass(M_GROUND, 0);
         else if (gLo > 250) pass(M_GRASS, 1);
@@ -637,10 +763,11 @@ void drawPlant(const Candidate &q) {
     if (p.rot & 1) { float o = l; l = e; e = o; }
     uint32_t col = 0xff000000 | p.light * 0x10101u;
     if (atNight) col = tinted(0xffffffff, tintOf(p.light * (1 / 255.f), glowAt(p.x, p.y)));
-    put(v, {b.x - w, b.y, b.d}, l, lo, col, false);
-    put(v + 1, {top.x - w, top.y, top.d}, l, hi, col, false);
-    put(v + 2, {b.x + w, b.y, b.d}, e, lo, col, false);
-    put(v + 3, {top.x + w, top.y, top.d}, e, hi, col, true);
+    const float i = frsqrt(b.d * b.d), j = frsqrt(top.d * top.d), wi = w * i, wj = w * j, bx = b.x * i, by = b.y * i, tx = top.x * j, ty = top.y * j;
+    v[0] = {PVR_CMD_VERTEX, bx - wi, by, i, {{l, lo}}, col, 0};
+    v[1] = {PVR_CMD_VERTEX, tx - wj, ty, j, {{l, hi}}, col, 0};
+    v[2] = {PVR_CMD_VERTEX, bx + wi, by, i, {{e, lo}}, col, 0};
+    v[3] = {PVR_CMD_VERTEX_EOL, tx + wj, ty, j, {{e, hi}}, col, 0};
 }
 
 void drawNearby(float time) {
@@ -1400,29 +1527,59 @@ void muzzle(Vec at, float size) {
 
 const Bind *skeleton(Model m, int &bones) { bones = rig[m].bones; return rig[m].bind; }
 
+// Innerste Schleife der Figuren: `set` Einflüsse schreiben ihren Punkt, `add`
+// weitere kommen dazu. Matrix geladen, lx..lz ist das Licht im Raum des Knochens.
+void gather(const Pull *&pull, int set, int add, float lx, float ly, float lz) {
+    register float a asm("fr8") = lx, b asm("fr9") = ly, c asm("fr10") = lz, z asm("fr11") = 0;
+#define PULL "1: fmov.s @%[i]+, fr0\n fmov.s @%[i]+, fr1\n fmov.s @%[i]+, fr2\n fmov.s @%[i]+, fr3\n" \
+             "   fmov.s @%[i]+, fr4\n ftrv xmtrx, fv0\n fmov.s @%[i]+, fr5\n fmov.s @%[i]+, fr6\n fldi0 fr7\n" \
+             "   mov.l @%[i]+, r0\n fipr fv8, fv4\n pref @%[i]\n"
+    if (set) asm volatile(PULL
+        "   add %[v], r0\n"
+        "   add #16, r0\n"
+        "   fmov.s fr2, @-r0\n"
+        "   fmov.s fr1, @-r0\n"
+        "   dt %[n]\n"
+        "   fmov.s fr0, @-r0\n"
+        "   bf.s 1b\n"
+        "   fmov.s fr7, @-r0\n"
+        : [i] "+r"(pull), [n] "+r"(set) : [v] "r"(ready), "f"(a), "f"(b), "f"(c), "f"(z)
+        : "r0", "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "t", "memory");
+    if (add) asm volatile(PULL
+        "   add %[v], r0\n"
+        "   fmov.s @r0+, fr3\n"
+        "   fadd fr3, fr7\n"
+        "   fmov.s @r0+, fr3\n"
+        "   fadd fr3, fr0\n"
+        "   fmov.s @r0+, fr3\n"
+        "   fadd fr3, fr1\n"
+        "   fmov.s @r0+, fr3\n"
+        "   fadd fr3, fr2\n"
+        "   fmov.s fr2, @-r0\n"
+        "   fmov.s fr1, @-r0\n"
+        "   dt %[n]\n"
+        "   fmov.s fr0, @-r0\n"
+        "   bf.s 1b\n"
+        "   fmov.s fr7, @-r0\n"
+        : [i] "+r"(pull), [n] "+r"(add) : [v] "r"(ready), "f"(a), "f"(b), "f"(c), "f"(z)
+        : "r0", "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "t", "memory");
+#undef PULL
+}
+
 // Jeder Einfluss ist ein Punkt im Raum seines Knochens, schon mal Gewicht
 // genommen. Alle Einflüsse eines Knochens laufen durch eine Matrix, die Teile
 // addieren sich im Bildraum. Das spart die Mischung von Matrizen je Punkt.
 void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead) {
     const Rig &r = rig[m];
     const Level &l = r.level[level < r.levels ? level : r.levels - 1];
-    struct alignas(16) Sum { float x, y, d, l; };
-    static Sum sum[SKIN_MAX];
     static uint32_t tone[64];
-    memset(sum, 0, l.points * sizeof(Sum));
-    const Influence *i = l.influence;
+    const Pull *i = l.pull;
     for (int b = 0; b < r.bones; ++b) {
+        const int n = l.count[b];
+        if (!n) continue;
         const Pose &p = pose[b];
-        constexpr float q = 1 / 8192.f;
-        loadMatrix(view, p.x * q, p.y * q, p.z * q, (p.o - view.o) * q + view.o);
-        float k = 1 / 127.f, sx = dot(unit(p.x), SUN) * k, sy = dot(unit(p.y), SUN) * k, sz = dot(unit(p.z), SUN) * k;
-        for (const Influence *end = i + l.count[b]; i < end; ++i) {
-            float x = i->x, y = i->y, z = i->z, w = i->w;
-            mat_trans_nodiv(x, y, z, w);
-            Sum &s = sum[i->point];
-            s.x += x; s.y += y; s.d += z;
-            s.l += i->nx * sx + i->ny * sy + i->nz * sz;
-        }
+        loadMatrix(view, p.x, p.y, p.z, p.o);
+        gather(i, l.first[b], n - l.first[b], dot(unit(p.x), SUN), dot(unit(p.y), SUN), dot(unit(p.z), SUN));
     }
     const float warm = atNight ? glowAt(pose->o.x, pose->o.y) * .95f + .03f : 0;
     for (int k = 0; k < 64; ++k) {                      // Sonne warm, Schatten kühl
@@ -1430,58 +1587,21 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead
         auto c = [&](float a, float b, float f) { return uint32_t(clamp((sun * a + sky * b + warm * f) * light, 0, 1) * 255); };
         tone[k] = 0xff000000 | c(air.key.x, air.sky.x, 1) << 16 | c(air.key.y, air.sky.y, .58f) << 8 | c(air.key.z, air.sky.z, .24f);
     }
-    auto color = [&](float n) { int k = int(n * 31.5f + 32); return tone[k < 0 ? 0 : k > 63 ? 63 : k]; };
     loadMatrix(view);
-    const uint16_t *w = l.strips;
-    static uint8_t behind[SKIN_MAX];
-    for (uint32_t k = 0; k < l.points; ++k) {
-        Sum &s = sum[k];
-        uint32_t c = color(s.l);
-        memcpy(&s.l, &c, 4);
-        if (!ahead && (behind[k] = s.d < NEAR)) continue;
-        s.d = 1 / s.d;
-        s.x *= s.d;
-        s.y *= s.d;
+    bool whole = true;
+    const float *uv = l.uv;
+    for (pvr_vertex_t *q = ready, *end = q + l.points; q < end; ++q, uv += 2) {
+        float n;                                        // gather() legt die Helligkeit im ersten Feld ab
+        memcpy(&n, &q->flags, 4);
+        int k = int(n * 31.5f + 32);
+        finish(*q, q->x, q->y, q->z, uv[0], uv[1], tone[k < 0 ? 0 : k > 63 ? 63 : k], whole);
     }
-    auto raw = [&](int v) {
-        const Sum &s = sum[v];
-        float d = behind[v] ? 1 : 1 / s.d;
-        uint32_t c;
-        memcpy(&c, &s.l, 4);
-        return Point{{s.x * d, s.y * d, behind[v] ? s.d : d}, l.uv[v * 2], l.uv[v * 2 + 1], c};
-    };
-    for (int n; (n = *w++); w += n) {
-        if (!ahead) {                                   // Streifen, die hinter die Kamera reichen, werden beschnitten
-            int cut = 0;
-            for (int k = 0; k < n; ++k) cut += behind[w[k]];
-            if (cut) {
-                if (cut < n) for (int k = 0; k + 2 < n; ++k) {
-                    Point p[3] = {raw(w[k]), raw(w[k + 1]), raw(w[k + 2])};
-                    emit(mat, p, 3);
-                }
-                continue;
-            }
-        }
-        pvr_vertex_t *v = room(mat, n);
-        if (!v) return;
-        for (int k = 0; k < n; ++k, ++v) {
-            const Sum &s = sum[w[k]];
-            const float *uv = l.uv + w[k] * 2;
-            v->flags = PVR_CMD_VERTEX;
-            v->x = s.x;
-            v->y = s.y;
-            v->z = s.d;
-            v->u = uv[0];
-            v->v = uv[1];
-            memcpy(&v->argb, &s.l, 4);
-            v->oargb = 0;
-        }
-        v[-1].flags = PVR_CMD_VERTEX_EOL;
-    }
+    drawStrips(mat, l.strips, whole || ahead);
 }
 
 void frame(const Game &g) {
-    uint64_t begin = timer_us_gettime64();
+    uint64_t begin = timer_us_gettime64(), lap = begin;
+    auto mark = [&](Part p) { uint64_t t = timer_us_gettime64(); stats.part[p] = unsigned(t - lap); lap = t; };
     stats.dropped = stats.hidden = 0;
     for (List &l : lists) { l.used = 0; l.mat = -1; }
     ++frameCount;
@@ -1493,6 +1613,7 @@ void frame(const Game &g) {
         spreadGlow(g);
     }
 
+    mark(PREPARE);
     bool scene = g.screen != Game::INTRO && g.screen != Game::OUTRO;
     if (scene) {
         const int N = world.chunks;
@@ -1517,6 +1638,7 @@ void frame(const Game &g) {
         coverEnd();
         for (int k = 0; k < candidateCount; ++k) drawPlant(candidates[k]);
 
+        mark(PLANTS);
         for (int k = 0; k < count; ++k) {
             const Tile &t = tiles[seen[k].j * N + seen[k].i];
             Vec lo{seen[k].i * s, seen[k].j * s, fmaxf(t.lo, -1)};
@@ -1531,7 +1653,9 @@ void frame(const Game &g) {
         }
         for (int k = 0; k < count; ++k) if (seen[k].d >= 0 && tiles[seen[k].j * N + seen[k].i].lo < .1f) drawWater(seen[k].i, seen[k].j, g.time);
 
+        mark(TERRAIN);
         drawNearby(g.time);
+        mark(MODELS);
 
         drawSky(g.time);
         using namespace story;
@@ -1550,10 +1674,12 @@ void frame(const Game &g) {
         }
         loadMatrix(view);
 
+        mark(SKY);
         for (const Soldier &m : g.squad) if (m.active && (m.ride || flat(m.pos, view.o) < air.far)) drawSoldier(m, g.time, g.heli);
         if (atNight) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far) drawSoldier(m, g.time, g.heli);
 
         for (const Dino &d : g.dino) if (bay && d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
+        mark(FIGURES);
         for (const Puff &p : g.puff) if (p.age < p.life) {
             float k = p.age / p.life;
             billboard(M_SMOKE, p.pos, p.size * (.4f + 1.5f * k), uint32_t((1 - k) * clamp(k * 6, 0, 1) * 215) << 24 | (atNight ? warmed(tinted(p.color, {120, 130, 150}), glowAt(p.pos.x, p.pos.y) * .4f) & 0xffffff : p.color & 0xffffff), p.pos.x * 3 + k);
@@ -1581,6 +1707,7 @@ void frame(const Game &g) {
             text(320, 210, "Pause", 0xffffe8b0, 1.6f, true);
         }
     } else cards(g);
+    mark(EFFECTS);
     uint64_t built = timer_us_gettime64();
 
     // Fester Takt von 30 Bildern: die Zeit steckt in den Figuren, und ein
@@ -1602,6 +1729,7 @@ void frame(const Game &g) {
         stats.list[k] = lists[k].used;
     }
     pvr_scene_finish();
+    stats.part[SEND] = unsigned(timer_us_gettime64() - ready);
     stats.buildUs = unsigned(built - begin + (timer_us_gettime64() - ready));
     stats.waitUs = unsigned(ready - built);
     if (adapt) ease = clamp(ease + (stats.buildUs > 28000 ? -.05f : stats.buildUs < 23000 ? .01f : 0), .5f, 1);

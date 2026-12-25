@@ -9,7 +9,7 @@
 
 #include "assets.h"
 #include "render.h"
-#ifdef PILOT
+#if defined PILOT || defined TOUR
 #include "../tests/pilot.h"
 #endif
 
@@ -325,11 +325,48 @@ void visit(const Stop &s) {
     if (!strcmp(s.name, "jaeger")) { put(12, TYRANT, 11, 0, 2.3f, CHARGE); }
 }
 
+Vec grounded(Vec p) { p.z = world.height(p.x, p.y); return p; }
+
+// Messlauf: der Testspieler rennt durch den Dschungel, jedes Bild zählt
+void run(const char *name, bool night) {
+    if (!wanted(name)) return;
+    game.reset();
+    game.screen = Game::PLAY;
+    if (night) game.beginNight(night::TRAIL_RUN);
+    else {
+        game.goal = story::FIND_OPERATOR;
+        game.me.armed = true;
+        game.me.clip = 20;
+        game.me.spare = 100;
+        game.me.pos = grounded(TRAIL[0]);
+        game.squad[WHITLOCK].pos = grounded(TRAIL[0] + Vec{2, -2});
+    }
+    unsigned frames = 0, over = 0, worst = 0, slow[gfx::PARTS] = {};
+    uint64_t sum = 0, part[gfx::PARTS] = {};
+    float most = 0;
+    for (; game.screen == Game::PLAY && frames < 900 && (night ? game.stage == night::TRAIL_RUN : game.goal == story::FIND_OPERATOR); ++frames) {
+        for (int k = 0; k < 2; ++k) game.step(play(game), 1 / 30.f);
+        gfx::frame(game);
+        const gfx::Stats &s = gfx::stats;
+        sum += s.buildUs;
+        over += s.buildUs > 30000;
+        for (int k = 0; k < gfx::PARTS; ++k) part[k] += s.part[k];
+        if (s.buildUs > worst) { worst = s.buildUs; most = night ? game.way : flat(game.me.pos, TRAIL[0]); memcpy(slow, s.part, sizeof slow); }
+    }
+    printf("[lauf] %s %u Bilder, Mittel %u, Spitze %u bei %d m, über 30 ms: %u\n", name, frames, unsigned(sum / frames), worst, int(most), over);
+    static const char *const names[] = {"Vorarbeit", "Pflanzen", "Boden", "Modelle", "Himmel", "Figuren", "Effekte", "Senden"};
+    for (int k = 0; k < gfx::PARTS; ++k) printf("[lauf]   %-10s Mittel %5u, im teuersten Bild %5u\n", names[k], unsigned(part[k] / frames), slow[k]);
+    printf("[tour] bereit %s\n", name);
+    for (int f = 0; f < 25; ++f) gfx::frame(game);
+}
+
 void tour() {
 #ifdef OFFEN
     gfx::culling = false;
 #endif
     for (;;) {
+        if (*only) run("lauf1", true);
+        if (*only) run("lauf2", false);
         visitNight();
         for (const Stop &s : STOPS) if (wanted(s.name)) {
             visit(s);

@@ -91,15 +91,36 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 ## Stand und Messung
 
 Flycast (`shots.py` und `make pilot`): fester Takt von 30 Bildern pro Sekunde.
-Die CPU braucht in den 42 Ansichten je Bild im Mittel 10–30 ms von 33 ms. Am
-teuersten ist die Bucht mit Whitlock, Ruiz und drei Raptoren zugleich (Mittel
-29,9 ms, Spitze 32,6 ms, 31.700 Eckpunkte), im Vorspiel das brennende Dorf
-(24,1 ms). Der Testspieler hält im ganzen Spiel im Mittel 30 Bilder; einzelne
-Bilder im Dschungel brauchten bis zu 35 ms. Frei bleiben 0,4 MB Texturspeicher.
+Die CPU braucht in den 42 Ansichten je Bild im Mittel höchstens 23 ms von
+33 ms. Am teuersten ist die Bucht mit Whitlock, Ruiz und drei Raptoren zugleich
+(Mittel 22,6 ms, 31.700 Eckpunkte), im Vorspiel das brennende Dorf (17,7 ms).
+Frei bleiben 0,4 MB Texturspeicher.
 Flycast bildet Cache, Speicherzugriffe und Füllrate nur ungefähr ab. Auf
 echter Hardware ist noch nichts gemessen; dort kann das Bild unter 30 fallen,
 am ehesten vor großen Bränden, weil sich dort viele durchsichtige Flammen
 überdecken.
+
+Für den Dschungel gibt es einen Messlauf: Der Testspieler rennt den Weg, jedes
+Bild zählt, die Zeit steht nach Teilen des Bildes aufgeschlüsselt im Protokoll.
+
+```sh
+rm -f ../build/spaltzeit/main-tour.o
+make tour VIEW=lauf1,lauf2     # Fluchtweg bei Nacht, Pfad in der Bucht
+python3 scripts/shots.py ../build/spaltzeit/tour.elf bilder lauf1 lauf2
+grep lauf bilder/flycast.log
+```
+
+| | vorher | jetzt |
+|---|---|---|
+| Fluchtweg, Mittel | 23,3 ms | 17,9 ms |
+| Fluchtweg, teuerstes Bild | 36,3 ms | 29,6 ms |
+| Fluchtweg, Bilder über 30 ms (von 717) | 106 | 0 |
+| Bucht, Mittel | 16,0 ms | 14,5 ms |
+
+Über 30 ms liegt in der Bucht nur das erste Bild nach dem Kartenwechsel
+(34,8 ms). Netze und Figuren rechnen jeden Punkt einmal fertig aus (`ready` in
+`render.cpp`), die Streifen kopieren danach nur Blöcke zu 32 Byte. Neue Brände
+kommen einzeln in die Lichtkarte, statt sie jedes Mal ganz neu zu rechnen.
 
 Schatten gibt es auf zwei Wegen. Pflanzen, Felsen und das Wrack stehen in
 einer Schattenkarte der ganzen Insel (`shadow_map` in `make_assets.py`,
