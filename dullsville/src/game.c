@@ -546,7 +546,7 @@ static void drive_step(Car *c) {
     if (c->rammed > 0) c->rammed -= DT;
     float vmax = c->kind == K_TRAFFIC ? 24 : c->kind == K_POLICE ? 84 : 73, acc = c->kind == K_TRAFFIC ? 7 : 19;
     int start = c->boostkey && !c->boosting && c->boost >= 100;       /* only a full bar burns */
-    if (start) { c->boosting = 1; if (c->kind == K_PLAYER) g.events |= E_BOOST; }
+    if (start) { c->boosting = 1; if (c->kind == K_PLAYER) { g.events |= E_BOOST; g.shake = fmaxf(g.shake, 0.55f); } }
     if (!c->boostkey || c->boost <= 0 || c->kind == K_TRAFFIC) c->boosting = 0;
     if (c->boosting) { c->boost = fmaxf(0, c->boost - 15 * DT); vmax = 94; acc = 32; c->gas = 1; }
     if (c->ground) {
@@ -836,10 +836,10 @@ static void step(const Input *in) {
     float px[NCAR], pz[NCAR];
     for (int i = 0; i < NCAR; i++) { px[i] = cars[i].kind ? cars[i].x : 1e6f + i * 100; pz[i] = cars[i].z; }
     for (int i = 0; i < NCAR; i++) for (int j = i + 1; j < NCAR; j++) if (fabsf(px[i] - px[j]) < 12 && fabsf(pz[i] - pz[j]) < 12) car_pair(&cars[i], &cars[j]);
-    if (p->boosting) for (int k = -1; k <= 1; k += 2) {
+    if (p->boosting && (rnd() & 3) == 0) for (int k = -1; k <= 1; k += 2) {     /* the flames are drawn in render.c, these are sparks */
         float s = sinf(p->yaw), c = cosf(p->yaw);
-        part(P_FLAME, p->x - s * 2.2f + c * 0.45f * k, p->y + 0.42f, p->z - c * 2.2f - s * 0.45f * k,
-             p->vx - s * 6, 0.2f, p->vz - c * 6, 0.1f, 0.34f, 0xff60a0ff);
+        part(P_SPARK, p->x - s * 2.4f + c * 0.45f * k, p->y + 0.42f, p->z - c * 2.2f - s * 0.45f * k,
+             p->vx - s * 9 + (frnd() - 0.5f) * 4, 1 + frnd() * 2, p->vz - c * 9 + (frnd() - 0.5f) * 4, 0.3f, 0.07f, 0xff80d0ff);
     }
     parts_step();
     props_step();

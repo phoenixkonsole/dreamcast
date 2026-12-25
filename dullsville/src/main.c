@@ -80,7 +80,7 @@ static void sound_frame(void) {
     static float rev;
     static const struct { uint32_t e; uint8_t s, vol; } map[] = {
         { E_CRASH, SND_CRASH, 255 }, { E_WRECK, SND_CRASH, 170 }, { E_HIT, SND_HIT, 190 }, { E_PICK, SND_PICK, 200 }, { E_BEEP, SND_BEEP, 210 },
-        { E_GO, SND_GO, 210 }, { E_CHECK, SND_CHECK, 200 }, { E_WHOOSH, SND_WHOOSH, 230 }, { E_WIN, SND_WIN, 230 }, { E_LOSE, SND_LOSE, 230 }, { E_MENU, SND_MENU, 180 }, { E_LAND, SND_HIT, 150 }, { E_SPLASH, SND_SPLASH, 240 } };
+        { E_GO, SND_GO, 210 }, { E_CHECK, SND_CHECK, 200 }, { E_WHOOSH, SND_WHOOSH, 230 }, { E_WIN, SND_WIN, 230 }, { E_LOSE, SND_LOSE, 230 }, { E_MENU, SND_MENU, 180 }, { E_LAND, SND_HIT, 150 }, { E_SPLASH, SND_SPLASH, 240 }, { E_BOOST, SND_IGNITE, 255 } };
     for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++) if (g.events & map[i].e) snd_sfx_play(snd[map[i].s], map[i].vol, 128);
     /* five gears: the pitch falls back with every one */
     static const float top[6] = { 0, 16, 30, 46, 64, 96 };
@@ -187,16 +187,17 @@ int main(void) {
 #ifdef DD_TOUR                                    /* make TOUR=1: stands at every sight for the pictures */
         {
             static const float at[][5] = { { 485, 350, 0, 0, 3 }, { 805, 510, 0, 0, 3 }, { 880, 474, 0, 0, 3 }, { 880, 509, PI, 1, 4 }, { 880, 509, PI, 2, 4 }, { 804, 530, 0, 3, 14 }, { 1140, RUNZ, 1.57f, 0, 3 }, { 300, -20, 1.5f, 0, 3 },
-                { 1190, 30, 0.8f, 0, 3 }, { 0, 0, 0, 4, 3 }, { 645, 195, 0, 0, 3 }, { 330, 645, 1.57f, 0, 3 } };
+                { 1190, 30, 0.8f, 0, 3 }, { 0, 0, 0, 4, 3 }, { 645, 195, 0, 0, 3 }, { 330, 645, 1.57f, 0, 3 }, { 0, 0, 0, 6, 14 }, { 0, 0, 0, 5, 14 } };
             enum { NSPOT = sizeof at / sizeof at[0] };
-            static int k = -1; static float t = 99; t += dt; Car *c = &cars[0];
-            if (k < 0 || t > at[k][4]) {
-                t = 0; k = (k + 1) % NSPOT; printf("DD spot %d\n", k); g.state = S_PLAY; int e = (int)at[k][3];
-                game_start(e == 4 ? G_HILL : G_FREE); g.autopilot = 0; g.msgt = 0;
-                if (e != 4) { c->x = at[k][0]; c->z = at[k][1]; c->yaw = g.camyaw = at[k][2]; c->y = groundy(c->x, c->z, street_y(c->x, c->z) + 1); }
+            static int k = 0; static int first = 1; static float t = 99; t += dt; Car *c = &cars[0];
+            if (first || t > at[k][4]) {
+                first = 0; t = 0; k = (k + NSPOT - 1) % NSPOT; printf("DD spot %d\n", k); g.state = S_PLAY; int e = (int)at[k][3];
+                game_start(e == 4 ? G_HILL : e >= 5 ? G_SPRINT : G_FREE); g.autopilot = e >= 5; g.msgt = 0;
+                if (e < 4) { c->x = at[k][0]; c->z = at[k][1]; c->yaw = g.camyaw = at[k][2]; c->y = groundy(c->x, c->z, street_y(c->x, c->z) + 1); }
                 if (e == 1 || e == 2) { g.paint = e == 1 ? 2 : 4; g.stripe = 1; c->model = e == 1 ? M_COUPE : M_MUSCLE; c->color = paints[g.paint]; c->stripe = stripes[g.stripe]; g.shop = 0; }
                 if (e == 3) g.heat = 3.5f;
             }
+            if (at[k][3] >= 5) for (int i = at[k][3] == 6; i <= NRIVAL; i++) if (cars[i].boost < 2 || t < 0.1f) cars[i].boost = 100;
             if (g.mode == G_FREE) { c->vx = c->vy = c->vz = 0; c->wreck = 0; c->safe = 0; g.slow = 1; c->yaw = at[k][2]; if (at[k][3] == 3) { g.bust = 0; } }
         }
 #endif

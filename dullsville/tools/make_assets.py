@@ -213,6 +213,7 @@ w = noise(.45); e = np.sin(np.pi * T(.45) / .45) ** 2; sfx["WHOOSH"] = low(w, 7)
 sfx["WIN"] = np.concatenate([tone(f, .13, 3, .4) for f in (523, 659, 784, 1046, 784)] + [tone(1046, .7, 3, .4)]) * .5
 sfx["LOSE"] = np.concatenate([tone(f, .2, 3, .4) for f in (392, 349, 311)] + [tone(262, .7, 3, .4)]) * .5
 w = noise(.9); sfx["SPLASH"] = np.tanh(low(w, 4) * 4 * np.exp(-5 * T(.9)) * np.minimum(1, T(.9) * 40))
+t = T(.8); sfx["IGNITE"] = np.tanh(2.5 * np.sin(2 * np.pi * (42 * t + 9 * (1 - np.exp(-14 * t)))) * np.exp(-6 * t) + low(noise(.8), 4) * 5 * np.exp(-7 * t) + noise(.8) * .8 * np.exp(-45 * t)) * np.minimum(1, (.8 - t) * 30)
 sfx["SIREN"] = np.concatenate([low(np.where((T(.5) * f) % 1 < .5, 1., -1.), 5) * np.minimum(1, np.minimum(T(.5), .5 - T(.5)) * 50) for f in (392, 330)]) * .5
 sfx["MENU"] = tone(880, .06, 20, .5) * .5
 sblob, stable = b"", []

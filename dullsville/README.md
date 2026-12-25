@@ -51,6 +51,9 @@ Texte: `src/lang.h`.
 Auf den Straßen stehen geparkte Autos, Baustellen, Pylonen, Schilder, Bänke, Mülleimer und
 Hydranten; alles lässt sich umfahren, in beiden Bedeutungen.
 
+**Boost:** zündet mit Knall und Stoßwelle, blaue Flammen bei allen Fahrern, rote Leuchtspuren der Rücklichter.
+Driften und starkes Bremsen hinterlassen Reifenspuren.
+
 **Ordnungsamt:** Rammen und Sachschaden bringen in der freien Fahrt bis zu fünf Sterne. Außer
 Sichtweite verfallen sie, in der Werkstatt sofort. Wer neben einem Dienstwagen steht, zahlt.
 

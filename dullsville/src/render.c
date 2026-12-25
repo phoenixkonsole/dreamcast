@@ -458,7 +458,7 @@ static void details(int k, const float (*s)[6], int n, const float *seam, int ns
     panel(m, -s[0][1] * 0.9f, y + 0.02f, s[0][1] * 0.9f, y + h * 0.2f, rear - 0.02f, C_DARK);       /* bumper, plate, exhausts */
     panel(m, -0.25f, y + h * 0.36f, 0.25f, y + h * 0.36f + 0.13f, rear - 0.035f, C_RIM); panel(m, -0.2f, y + h * 0.36f + 0.045f, 0.2f, y + h * 0.36f + 0.085f, rear - 0.045f, C_DARK);
     bx(m, 0.42f, y - 0.03f, rear - 0.09f, 0.54f, y + 0.06f, rear + 0.05f, C_RIM);
-    if (k == M_MUSCLE || k == M_WEDGE) bx(m, -0.54f, y - 0.03f, rear - 0.09f, -0.42f, y + 0.06f, rear + 0.05f, C_RIM);
+    if (k != M_VAN && k != M_TRUCK && k != M_OFFICE) bx(m, -0.54f, y - 0.03f, rear - 0.09f, -0.42f, y + 0.06f, rear + 0.05f, C_RIM);
     for (int i = 0; i + 1 < n; i++) if (s[i][4] - s[i][3] < 0.3f && s[i + 1][4] - s[i + 1][3] > 0.3f)       /* rear window: louvres or heating wires */
         for (int e = 1; e <= 4; e++) {
             float t0 = e * 0.2f - 0.01f, t1 = t0 + (k == M_MUSCLE ? 0.09f : 0.025f), P[2][3]; int a = m->nv;
@@ -625,14 +625,14 @@ static int visible(float x, float z, float r, float far) {
 static float fast_ground(const Car *c, float x, float z) { return c->wreck > 0 ? groundy(x, z, c->y + 1) : groundy(x, z, c->y); }
 static void draw_car(const Car *c, int ink) {
     float d = hypotf(c->x - g.cam[0], c->z - g.cam[2]);
-    if (ink && d > (c->kind == K_TRAFFIC ? 90 : 160)) return;
+    if (ink && d > (c->kind == K_TRAFFIC ? 70 : 160)) return;
     uint32_t st = c->kind == K_POLICE ? 0xff20908c : c->stripe;
     uint32_t pal[NMAT] = { c->color, 0xff485c88, 0xff34303c, 0xfffff8c0, c->brake > 0 ? 0xffff5040 : 0xffb82030, 0xffe8e8f0, mul(c->color, 0xff8880a0), st };
     Frame f, w;
     car_frame(c, &f);
     draw_mesh(&model[c->model], &f, pal, c->damage, ink);
     if (!ink && d < (c->kind == K_PLAYER ? 60 : 30)) draw_mesh(&detail[c->model], &f, pal, c->damage, 0);
-    if (d > 90 || (ink && d > 25)) return;
+    if (d > 70 || (ink && d > 25)) return;
     const float *p = wheelpos[c->model];
     for (int k = 0; k < 4; k++) {
         float side = k & 1 ? 1 : -1, z = p[k < 2 ? 1 : 2], a = k < 2 ? c->steer * 0.4f : 0, sa = sinf(a), ca = cosf(a), sw = sinf(c->wheel * side), cw = cosf(c->wheel * side);
@@ -654,7 +654,7 @@ static void find_things(void) {
         if (!visible(chunks[i][j].cx, chunks[i][j].cz, 150, 170)) continue;
         for (int k = propcell[i * GRID + j]; k < propcell[i * GRID + j + 1] && nseen < NSEEN; k++) {
             const Prop *o = &props[k];
-            if (visible(o->x, o->z, 3, o->kind == O_PARKED ? 190 : 95)) seen[nseen++] = k;
+            if (visible(o->x, o->z, 3, o->kind == O_PARKED ? 150 : 80)) seen[nseen++] = k;
         }
     }
 }
@@ -831,7 +831,133 @@ static void beacons(void) {                     /* h_flat is still set */
     }
 }
 
+/* ------------------------------------------------- boost, trails, tyre marks */
+#define NTRAIL 14
+#define NMARK 360
+typedef struct { float p[2][3], t; } Lampos;
+static struct { Lampos tr[NTRAIL]; int n; float lit, last[3], wheel[2][2][3]; uint8_t was, on; } fx[FIRSTT];
+static struct { float p[4][3], t; } marks[NMARK]; static int nextmark;
+static const float tail[NMODEL][4] = { { -2.1f, .46f, .69f, .43f }, { -2.35f, .56f, .73f, .43f }, { -2.05f, .53f, .71f, .41f }, { -1.9f, .48f, .73f, .39f }, { -2.4f, .53f, .87f, .4f }, { -3.6f, .66f, .62f, .5f }, { -2.3f, .5f, .73f, .42f } };
+static void place(const Frame *f, float x, float y, float z, float o[3]) { for (int e = 0; e < 3; e++) o[e] = f->o[e] + f->m[0][e] * x + f->m[1][e] * y + f->m[2][e] * z; }
+static void follow_cars(void) {                 /* once per frame: where were lamps and wheels? */
+    for (int i = 0; i < FIRSTT; i++) {
+        const Car *c = &cars[i]; Frame f;
+        float dx = c->x - fx[i].last[0], dz = c->z - fx[i].last[2];
+        if (!c->kind || c->wreck > 0 || dx * dx + dz * dz > 100) { fx[i].n = 0; fx[i].on = 0; fx[i].lit = -9; }
+        fx[i].last[0] = c->x; fx[i].last[2] = c->z;
+        if (!c->kind || c->wreck > 0) { fx[i].was = 0; continue; }
+        car_frame(c, &f);
+        if (c->boosting && !fx[i].was) fx[i].lit = g.t;
+        fx[i].was = c->boosting;
+        if (i <= NRIVAL && (c->boosting || c->vf > 62)) {
+            Lampos now; now.t = g.t;
+            for (int s = 0; s < 2; s++) place(&f, tail[c->model][1] * (s ? 1 : -1), tail[c->model][2], tail[c->model][0] - 0.05f, now.p[s]);
+            Lampos *a = fx[i].tr; float d = fx[i].n > 1 ? hypotf(now.p[0][0] - a[1].p[0][0], now.p[0][2] - a[1].p[0][2]) : 9;
+            if (d > 1.4f) { memmove(a + 1, a, (NTRAIL - 1) * sizeof *a); if (fx[i].n < NTRAIL) fx[i].n++; }
+            a[0] = now;                         /* the first one sticks to the car */
+        }
+        int slip = c->ground && ((c->drift > 0.4f && fabsf(c->vl) > 2.2f) || (c->hand && c->vf > 8) || (c->brake > 0.6f && c->vf > 16));
+        if (!slip) { fx[i].on = 0; continue; }
+        float now[2][2][3], x = wheelpos[c->model][0], z = wheelpos[c->model][2];
+        for (int s = 0; s < 2; s++) for (int e = 0; e < 2; e++) {
+            place(&f, (s ? x : -x) + (e ? 0.13f : -0.13f), 0, z, now[s][e]);
+            now[s][e][1] = groundy(now[s][e][0], now[s][e][2], c->y + 0.3f) + 0.03f;
+        }
+        if (fx[i].on && hypotf(now[0][0][0] - fx[i].wheel[0][0][0], now[0][0][2] - fx[i].wheel[0][0][2]) < 0.9f) continue;
+        if (fx[i].on) for (int s = 0; s < 2; s++) {
+            if (fabsf(now[s][0][1] - fx[i].wheel[s][0][1]) > 1 || fabsf(now[s][1][1] - now[s][0][1]) > 0.3f) continue;      /* over an edge */
+            memcpy(marks[nextmark].p[0], fx[i].wheel[s][0], 12); memcpy(marks[nextmark].p[1], now[s][0], 12); memcpy(marks[nextmark].p[2], now[s][1], 12); memcpy(marks[nextmark].p[3], fx[i].wheel[s][1], 12);
+            marks[nextmark].t = g.t; nextmark = (nextmark + 1) % NMARK;
+        }
+        memcpy(fx[i].wheel, now, sizeof now); fx[i].on = 1;
+    }
+}
+/* a flame: a long diamond that turns its flat side to the camera, and an eight-pointed star seen from behind; ink, blue, light blue, white */
+static void flames(void) {                      /* h_flat is still set */
+    static const uint32_t col[4] = { INKC, 0xff2060f0, 0xff60c8ff, 0xffffffff };
+    static const float len[4] = { 1.08f, 1, 0.72f, 0.42f }, wid[4] = { 0.215f, 0.17f, 0.115f, 0.06f };
+    for (int i = 0; i <= NRIVAL; i++) {
+        const Car *c = &cars[i]; Frame f;
+        if (!c->kind || !c->boosting || c->wreck > 0 || !visible(c->x, c->z, 6, 260)) continue;
+        car_frame(c, &f);
+        float age = g.t - fx[i].lit, kick = age >= 0 && age < 0.3f ? 1 + (0.3f - age) * 4 : 1;
+        for (int s = 0; s < 2; s++) {
+            float o[3], v[3], n[3], flick = 0.8f + 0.2f * sinf(g.t * 61 + i * 2 + s * 1.9f) + 0.14f * sinf(g.t * 97 + s), L = 1.7f * flick * kick, w = (0.9f + 0.1f * flick) * (kick > 1 ? 1.25f : 1);
+            place(&f, s ? 0.48f : -0.48f, tail[c->model][3], tail[c->model][0] - 0.1f, o);
+            for (int e = 0; e < 3; e++) v[e] = g.cam[e] - o[e];
+            const float *d = f.m[2];
+            n[0] = d[1] * v[2] - d[2] * v[1]; n[1] = d[2] * v[0] - d[0] * v[2]; n[2] = d[0] * v[1] - d[1] * v[0];
+            float l = 1 / (sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) + 1e-3f), q = 1 / (sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 1e-3f);
+            int away = 1 / q > 45;                  /* far away: ink and two colours, no star */
+            for (int k = 0; k < (away ? 3 : 4); k++) {
+                float p[4][3], near = 0.025f * k * q, W = wid[k] * w;
+                for (int e = 0; e < 3; e++) {
+                    float b = o[e] + v[e] * near;
+                    p[0][e] = b + d[e] * 0.05f; p[2][e] = b - d[e] * L * len[k]; p[1][e] = b - d[e] * L * 0.22f + n[e] * l * W; p[3][e] = b - d[e] * L * 0.22f - n[e] * l * W;
+                }
+                dq(p, 0, col[k]);
+                for (int r = away ? 2 : 0; r < 2; r++) {
+                    float a = g.t * 9 + s + r * PI / 4, sa = sinf(a) * W * 1.25f, ca = cosf(a) * W * 1.25f;
+                    for (int m = 0; m < 4; m++) {
+                        float x = m == 0 ? sa : m == 1 ? ca : m == 2 ? -sa : -ca, y = m == 0 ? ca : m == 1 ? -sa : m == 2 ? -ca : sa;
+                        for (int e = 0; e < 3; e++) p[m][e] = o[e] + v[e] * near - d[e] * L * 0.22f + camr[e] * x + camu[e] * y;
+                    }
+                    dq(p, 0, col[k]);
+                }
+            }
+        }
+    }
+}
+
 /* ------------------------------------------------------------- see-through */
+static void tyre_marks(void) {
+    head(&h_trans);
+    for (int i = 0; i < NMARK; i++) {
+        float age = g.t - marks[i].t, a = age < 0 || marks[i].t == 0 ? 0 : clampf((14 - age) / 4, 0, 1);
+        if (a <= 0 || !visible(marks[i].p[0][0], marks[i].p[0][2], 2, 110)) continue;
+        uint32_t c = (INKC & 0xffffff) | (uint32_t)(150 * a) << 24; TV t[4];
+        for (int k = 0; k < 4; k++) { project(marks[i].p[k][0], marks[i].p[k][1], marks[i].p[k][2], &t[k]); t[k].x *= 0.997f; t[k].y *= 0.997f; t[k].w *= 0.997f; t[k].u = t[k].v = 0; t[k].c = c; }
+        quad(t);
+    }
+}
+static void trails(void) {
+    head(&h_trans);
+    for (int i = 0; i <= NRIVAL; i++) for (int s = 0; s < 2; s++) for (int k = 0; k + 1 < fx[i].n; k++) {
+        const Lampos *a = &fx[i].tr[k], *b = a + 1; float u[2] = { 1 - (g.t - a->t) / 0.5f - k / (float)NTRAIL, 1 - (g.t - b->t) / 0.5f - (k + 1) / (float)NTRAIL };
+        if (u[0] <= 0 || g.t < a->t || !visible(a->p[s][0], a->p[s][2], 4, 260)) continue;
+        if (u[1] < 0) u[1] = 0;
+        float d[3], v[3], n[3]; TV t[4];
+        for (int e = 0; e < 3; e++) { d[e] = b->p[s][e] - a->p[s][e]; v[e] = g.cam[e] - a->p[s][e]; }
+        n[0] = d[1] * v[2] - d[2] * v[1]; n[1] = d[2] * v[0] - d[0] * v[2]; n[2] = d[0] * v[1] - d[1] * v[0];
+        float l = 0.055f / (sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) + 1e-4f);
+        for (int m = 0; m < 4; m++) {
+            const Lampos *q = m == 0 || m == 3 ? a : b; float o = (m < 2 ? l : -l) * (q == a ? u[0] : u[1]);
+            project(q->p[s][0] + n[0] * o, q->p[s][1] + n[1] * o, q->p[s][2] + n[2] * o, &t[m]);
+            t[m].u = t[m].v = 0; t[m].c = 0xff3040 | (uint32_t)(165 * clampf(q == a ? u[0] : u[1], 0, 1)) << 24;
+        }
+        quad(t);
+    }
+    /* the bang when a boost starts: two rings that run away from the tail */
+    for (int i = 0; i <= NRIVAL; i++) {
+        const Car *c = &cars[i]; Frame f; float age = (g.t - fx[i].lit) / 0.38f;
+        if (!c->kind || c->wreck > 0 || age < 0 || age >= 1 || !visible(c->x, c->z, 6, 260)) continue;
+        car_frame(c, &f);
+        for (int r = 0; r < 3; r++) {               /* ink, cyan, white */
+            static const uint32_t col[3] = { INKC & 0xffffff, 0x60d8ff, 0xffffff };
+            float in = 1 - (1 - age) * (1 - age), R = (r == 2 ? 0.3f + 1.2f * in : 0.4f + 1.9f * in), th = (r == 0 ? 0.5f : r == 1 ? 0.36f : 0.2f) * (1 - age) + 0.02f, z = tail[c->model][0] - 0.2f - 0.5f * in;
+            uint32_t a = (uint32_t)(230 * (1 - age * age)) << 24;
+            for (int k = 0; k < 14; k++) {
+                float p[4][3];
+                for (int m = 0; m < 4; m++) {
+                    float w = (k + (m == 1 || m == 2)) * 2 * PI / 14, q = m < 2 ? R + th / 2 : R - th / 2;
+                    if (q < 0) q = 0;
+                    place(&f, sinf(w) * q, fmaxf(0.7f + cosf(w) * q, 0.05f), z, p[m]);
+                }
+                dq(p, 0, col[r] | a);
+            }
+        }
+    }
+}
 static void shadows(void) {
     head(&h_fx);
     for (int i = 0; i < NCAR + nseen; i++) {
@@ -995,7 +1121,7 @@ static void hud(void) {
         sprintf(b, "%d", g.score); text(600, g.mode == G_FREE ? 34 : 76, b, 0.8f, 0xffffe890, 2);
         if (g.count > 0.6f) { sprintf(b, "%d", (int)(g.count - 0.6f) + 1); text(320, 190, b, 3.2f, 0xffffd020, 1); }
         else if (g.near_event && g.mode == G_FREE && g.state == S_PLAY) text(320, 300, L(STARTRACE), 1, 0xffffd020, 1);
-        if (g.msgt > 0 && g.count <= 0.6f) { float k = 1.4f + fmaxf(0, g.msgt - 2) * 2; text(320, 124, g.msg, k, 0xffffffff, 1); if (g.sub[0]) text(320, 172, g.sub, 0.8f, 0xffffd020, 1); }
+        if (g.msgt > 0 && g.count <= 0.6f) { float k = fminf(1.4f + fmaxf(0, g.msgt - 2) * 2, 590 / textw(g.msg, 1)); text(320, 124, g.msg, k, 0xffffffff, 1); if (g.sub[0]) text(320, 172, g.sub, 0.8f, 0xffffd020, 1); }
         else if (g.msgt > 0) { text(320, 108, g.msg, 1.4f, 0xffffffff, 1); text(320, 156, g.sub, 0.8f, 0xffffd020, 1); }
     }
     if (g.state == S_TITLE) {
@@ -1035,12 +1161,13 @@ static void camera_matrix(void) {
 void render_frame(void) {
     stat_quads = 0;
     camera_matrix();
+    follow_cars();
     pvr_wait_ready();
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
     sky();
     mat_load(&view);
-    water(); world(); bridges(); posts(); beacons();
+    water(); world(); bridges(); posts(); beacons(); flames();
     head(&h_car); draw_cars(0);
     head(&h_ink); draw_cars(1);
     pvr_list_finish();
@@ -1067,7 +1194,7 @@ void render_frame(void) {
     pvr_list_finish();
 
     pvr_list_begin(PVR_LIST_TR_POLY);
-    shadows(); columns(); particles(); hud();
+    tyre_marks(); shadows(); trails(); columns(); particles(); hud();
     pvr_list_finish();
     pvr_scene_finish();
 }
