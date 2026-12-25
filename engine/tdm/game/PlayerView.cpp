@@ -217,6 +217,10 @@ screenBlob_t *idPlayerView::GetScreenBlob() {
 	return oldest;
 }
 
+#ifdef ID_DREAMCAST_PORT
+void DC_Rumble( float strength );		// dc_input.cpp
+#endif
+
 /*
 ==============
 idPlayerView::DamageImpulse
@@ -226,6 +230,9 @@ which will determine the head kick direction
 ==============
 */
 void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef ) {
+#ifdef ID_DREAMCAST_PORT
+	DC_Rumble( 0.8f );
+#endif
 	//
 	// double vision effect
 	//
@@ -361,6 +368,9 @@ void idPlayerView::WeaponFireFeedback( const idDict *weaponDef ) {
 	int		recoilTime;
 
 	recoilTime = weaponDef->GetInt( "recoilTime" );
+#ifdef ID_DREAMCAST_PORT
+	DC_Rumble( recoilTime ? idMath::ClampFloat( 0.3f, 1.0f, recoilTime * ( 1.0f / 300.0f ) ) : 0.3f );
+#endif
 	// don't shorten a damage kick in progress
 	if ( recoilTime && kickFinishTime < gameLocal.time ) {
 		idAngles angles;
