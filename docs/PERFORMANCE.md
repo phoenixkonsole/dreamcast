@@ -1183,10 +1183,11 @@ vorher, zum Beispiel 14,9 und 15,1 ms.
 
 ## Berserk und Doppelsicht
 
-Die Sicht wird in eine Textur von 512 × 480 gezeichnet (512 × 256, wenn der
-Videospeicher knapp ist) und von dort auf den Schirm. Doppelsicht braucht eine,
-Berserk zwei davon (je 480 KB), weil er das vorige Bild untermischt. Eine Sekunde
-nach dem Effekt sind sie wieder frei, bei Speichermangel sofort.
+Die Sicht wird in eine Textur von 640 × 480 gezeichnet (512 × 480 oder
+512 × 256, wenn der Videospeicher knapp ist) und von dort auf den Schirm.
+Doppelsicht braucht eine, Berserk zwei davon (je 600, 480 oder 256 KB), weil er
+das vorige Bild untermischt. Eine Sekunde nach dem Effekt sind sie wieder frei,
+bei Speichermangel sofort. Die Messung ist noch mit 512 × 480:
 
 | Szene (Flycast) | ohne | mit Effekt |
 |---|---|---|
@@ -1197,3 +1198,24 @@ Die Konsole zeichnet dabei zwei Szenen je Bild nacheinander. Wie lange ihr
 Grafikchip dafür braucht, zeigt Flycast nicht. Die Texturen haben 16 Bit: Flycast
 schneidet Farben ab, die Konsole rastert. Der Ausgleich liegt in der Mitte, in
 Flycast bleibt das Bild daher etwas dunkler.
+
+## Hitzeflimmern
+
+Heiße Luft und Druckwellen verbiegen auf dem PC das fertige Bild mit einer
+Normal-Map. Hier geht das Bild wie bei Berserk erst in eine Textur (640 x 480,
+600 KB), und die betroffenen Stellen werden daraus versetzt noch einmal
+gezeichnet: heiße Luft als Gitter aus 5 x 5 Feldern mit Wellen, Druckwellen als Ring
+aus 160 Dreiecken mit dem Verlauf von `vpring2` mal `vpring1_alpha`. Gemessen in
+Flycast, nicht auf einer echten Konsole:
+
+| Stelle | ohne | mit |
+| --- | --- | --- |
+| Regal mit zwei Zombies, Druckwelle | 18,9 ms | 21–22 ms |
+| The Dark Mod, Trainingsmission, Druckwelle | 17,6 ms | 21,7–22,2 ms |
+
+Das kostet nur, solange etwas zu sehen ist. Schwache Verzerrung (Dampf, Fackeln)
+bleibt weg: Flycast speichert das Zwischenbild nach jeder Schicht mit 16 Bit,
+dunkle Stellen werden dabei stufig und grünlich. Bei einer kurzen Druckwelle
+fällt das nicht auf, bei Dampf schon. Weg bleibt auch, was eine Wand verdeckt,
+und alles, wenn der Videospeicher für die Textur nicht reicht. Figuren
+und Gegenstände vor der heißen Luft werden mit verbogen.
