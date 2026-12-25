@@ -35,8 +35,40 @@ int Game::alive(Species s) const {
     return n;
 }
 
+// Feste Bauten als Kästen: im Vorspiel Hütten und Hausrat, in der Bucht das Wrack
+void Game::travel(Act a) {
+    static Block block[2][night::SITE_COUNT + 1];
+    act = a;
+    world = maps[a];
+    int n = 0;
+    auto add = [&](float x, float y, float yaw, float along, float across, float h) { block[a][n++] = {x, y, cosf(yaw), sinf(yaw), along, across, h}; };
+    if (a == NIGHT) {
+        static constexpr float half[][3] = {{3.0f, 3.6f, 5}, {2.4f, 2.6f, 3.4f}, {1.8f, 1.6f, 1.7f}, {.22f, .62f, .3f}, {1.0f, .6f, .7f}};
+        for (const night::Site &s : night::SITES) add(s.x, s.y, s.yaw, half[s.kind][0], half[s.kind][1], half[s.kind][2]);
+        add(night::LZ.x, night::LZ.y, PI, 2.4f, 1.0f, 2.4f);
+    } else add(WRECK.x, WRECK.y, WRECK_YAW, 2.9f, 1.2f, 2.3f);
+    world.blocks = block[a];
+    world.blockCount = n;
+}
+
 void Game::reset() {
     *this = Game{};
+    travel(BAY);
+    settle();
+}
+
+void Game::title() {                    // das Spiel verrät am Anfang nichts von der Bucht
+    reset();
+    beginNight(night::MUSTER);
+    screen = TITLE;
+    lineTime = 0;
+}
+
+void Game::settle() {
+    me = Player{};
+    goal = WAKE;
+    goalTime = 0;
+    crumbs = 0;
     me.pos = START;
     me.pos.z = world.height(START.x, START.y);
     me.yaw = atan2f(SERGEANT.y - START.y, SERGEANT.x - START.x);
@@ -49,14 +81,22 @@ void Game::reset() {
         at.z = world.height(at.x, at.y);
         squad[who] = Soldier{};
         squad[who].who = who;
+        squad[who].active = true;
         squad[who].pos = at;
         squad[who].yaw = atan2f(to.y - at.y, to.x - at.x);
     };
     post(WHITLOCK, SERGEANT, START);
     post(RUIZ, OPERATOR, {178, 222});
+    squad[RUIZ].sitting = true;
+    for (Trooper t : {KOWALSKI, DALE, MILLER}) squad[t].active = false;
 }
 
-void Game::start() { screen = INTRO; screenTime = 0; card = 0; }
+void Game::start() {
+    screen = INTRO;
+    screenTime = 0;
+    card = 0;
+    beginNight(night::MUSTER);          // hinter den schwarzen Tafeln
+}
 
 void Game::enter(Goal g) {
     goal = g;
@@ -102,6 +142,11 @@ Vec Game::target() const {
 
 void Game::checkpoint() {
     ++deaths;
+    if (prologue()) {
+        screen = PLAY;
+        beginNight(stage <= night::STRIKE ? night::MUSTER : stage < night::FLY ? night::TRAIL_RUN : night::FLY);
+        return;
+    }
     Goal g = goal;
     bool armed = me.armed;
     int spare = me.spare > 60 ? me.spare : 60;
@@ -217,7 +262,24 @@ void Game::shoot() {
             if (length(c - o - dir * along) < ball[k].r * s) { hit = along; struck = &d; head = k == 2; }
         }
     }
+    Soldier *man = nullptr;
+    for (Soldier &f : foe) if (f.active && f.health > 0) {
+        float tall = 1.62f - f.crouch * .55f;
+        struct { float up, r; } ball[3] = {{.55f, .34f}, {tall - .45f, .36f}, {tall, .17f}};
+        for (int k = 0; k < 3; ++k) {
+            Vec c = f.pos + Vec{0, 0, ball[k].up};
+            float along = dot(c - o, dir);
+            if (along > 0 && along < hit && length(c - o - dir * along) < ball[k].r) { hit = along; man = &f; head = k == 2; }
+        }
+    }
     Vec at = o + dir * hit;
+    if (act == NIGHT && ++shots % 3 == 0) streak(o + dir * 2, at, true);
+    if (man) {
+        smoke(at, {0, 0, .4f}, .35f, .3f, 0xff8a2418);
+        man->health -= head ? 60 : 34;
+        if (man->health <= 0) { ++foesDown; man->side = dot(dir, {cosf(man->yaw), sinf(man->yaw)}) < 0 ? 1 : -1; }
+        return;
+    }
     if (!struck) {
         if (hit < 139) smoke(at, {0, 0, .8f}, .5f, .35f, 0xffb0a080);
         return;
@@ -545,11 +607,11 @@ void Game::step(const Input &in, float dt) {
     screenTime += dt;
     heardCount = 0;
     if (screen == INTRO || screen == OUTRO) {
-        const int cards = screen == INTRO ? int(sizeof story::INTRO / sizeof *story::INTRO) : int(sizeof story::OUTRO / sizeof *story::OUTRO);
+        const int cards = screen == INTRO ? int(sizeof night::INTRO / sizeof *night::INTRO) : int(sizeof story::OUTRO / sizeof *story::OUTRO);
         if (screenTime > 4.2f || (in.use && screenTime > .4f)) {
-            if (screen == OUTRO && card == cards - 1) { if (in.use) reset(); return; }
+            if (screen == OUTRO && card == cards - 1) { if (in.use) title(); return; }
             screenTime = 0;
-            if (++card == cards && screen == INTRO) { screen = PLAY; white = 1; }
+            if (++card == cards && screen == INTRO) { screen = PLAY; black = 1; }
         }
         return;
     }
@@ -564,6 +626,13 @@ void Game::step(const Input &in, float dt) {
         if (screenTime > 1.5f && in.use) checkpoint();
         return;
     }
+    if (!riding()) black = fmaxf(black - dt * .7f, 0);
+    if (prologue()) {
+        stepNight(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
+    effects(dt);
     if (goal != REACH_RIFT) white = fmaxf(white - dt * .5f, 0);
     movePlayer(in, dt);
     for (Dino &d : dino) think(d, dt);

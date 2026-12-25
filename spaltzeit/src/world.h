@@ -1,4 +1,4 @@
-// Die Insel: Höhenfeld, Pflanzen, Hindernisse. Daten aus tools/make_assets.py.
+// Eine Karte: Höhenfeld, Pflanzen, Hindernisse. Daten aus tools/make_assets.py.
 #pragma once
 #include <cstdint>
 #include <vector>
@@ -6,7 +6,8 @@
 
 struct Ground { uint16_t h; uint8_t grass, rock; uint32_t ground, top; };   // Farben 0xAARRGGBB, Alpha von ground: Beschattung
 struct Plant { float x, y, z; uint8_t kind, rot, scale, light; };
-enum PlantKind { PALM, TREE, FERN, BOULDER, TUFT, HORSETAIL, GIANT, BROADLEAF, SHRUB, LOG };
+enum PlantKind { PALM, TREE, FERN, BOULDER, TUFT, HORSETAIL, GIANT, BROADLEAF, SHRUB, LOG, BAMBOO };
+struct Block { float x, y, c, s, a, b, h; };        // fester Kasten: Mitte, Drehung, halbe Seiten, Höhe
 
 struct World {
     static constexpr int CHUNK = 8;
@@ -15,16 +16,19 @@ struct World {
     const Ground *ground = nullptr;
     const uint32_t *first = nullptr;
     const Plant *plants = nullptr;
+    const Block *blocks = nullptr;
+    int blockCount = 0;
 
     bool load(const uint8_t *data, size_t size);
     float vertex(int i, int j) const { return ground[j * (n + 1) + i].h * (1 / 512.f) - 16; }
     float height(float x, float y) const;
     Vec normal(float x, float y) const;
-    // Schiebt einen Kreis aus Stämmen, Felsen und dem Wrack.
+    // Schiebt einen Kreis aus Stämmen, Felsen und Bauten.
     void push(Vec &p, float radius) const;
     // Farn oder Gras in der Nähe, in dem man sich ducken kann
     bool cover(Vec p) const;
     // Erster Treffer auf Boden oder Stamm, sonst `range`
     float trace(Vec from, Vec dir, float range) const;
 };
-extern World world;
+extern World world;                      // die Karte, auf der gerade gespielt wird
+extern World maps[2];                    // Vorspiel und Bucht, siehe Game::travel

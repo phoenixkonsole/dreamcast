@@ -3,7 +3,7 @@
 
     python3 tools/make_assets.py romdisk
 
-Figuren, Blätter und Bodenfotos kommen fertig zugeschnitten aus art/ (Quellen
+Die Nachtkarte macht tools/make_night.py. Figuren, Blätter und Bodenfotos kommen fertig zugeschnitten aus art/ (Quellen
 in CREDITS.md), der Rest entsteht hier. Braucht pvrtex aus KallistiOS für
 komprimierte Texturen. Einheit: Meter, z zeigt nach oben. Formate stehen in
 src/world.h und src/assets.h.
@@ -210,6 +210,12 @@ def world(models):
     lightc = np.clip((amb * (.55 + .45 * up)[..., None] + key * sun[..., None]) * tint, 0, 1.25)
     ground = np.clip(base * lightc, 0, 1)
     top = np.clip(lightc * 1.0, 0, 1)
+    write_map("world", H, ground, top, grass, rock, cast, objs, lambda kind, j, i: float(np.clip(.40 + .75 * sun[j, i] * (1 - .55 * cast[j, i]), 0, 1)) if kind not in (0, 1, 5, 6) else float(np.clip(.62 + .5 * n1[j, i], 0, 1)))
+    return H
+
+
+def write_map(file, H, ground, top, grass, rock, cast, objs, glow):
+    """Format wie in src/world.h; `glow` liefert die Helligkeit einer Pflanze."""
     hq = np.clip(np.rint((H + 16) * 512), 0, 65535).astype("<u2")
     rec = np.zeros((N + 1, N + 1), dtype=[("h", "<u2"), ("grass", "u1"), ("rock", "u1"), ("g", "u1", 4), ("t", "u1", 4)])
     rec["h"], rec["grass"], rec["rock"] = hq, np.rint(grass * 255), np.rint(rock * 255)
@@ -227,11 +233,9 @@ def world(models):
     data = struct.pack("<4sIfI", b"SPW1", N, CELL, len(objs)) + rec.tobytes() + first.tobytes()
     for kind, x, y, z, rot, s in objs:
         j, i = int(y / CELL), int(x / CELL)
-        l = float(np.clip(.40 + .75 * sun[j, i] * (1 - .55 * cast[j, i]), 0, 1)) if kind not in (0, 1, 5, 6) else float(np.clip(.62 + .5 * n1[j, i], 0, 1))
-        data += struct.pack("<fffBBBB", x, y, z, kind, int(rot / (2 * math.pi) * 255), int(s * 100), int(l * 255))
-    (OUT / "world.bin").write_bytes(data)
-    print(f"Insel: {len(objs)} Pflanzen und Felsen, {len(data) // 1024} KB, höchster Punkt {H.max():.0f} m")
-    return H
+        data += struct.pack("<fffBBBB", x, y, z, kind, int(rot / (2 * math.pi) * 255), int(s * 100), int(glow(kind, j, i) * 255))
+    (OUT / f"{file}.bin").write_bytes(data)
+    print(f"Karte {file}: {len(objs)} Pflanzen und Felsen, {len(data) // 1024} KB, höchster Punkt {H.max():.0f} m")
 
 
 # ----------------------------------------------------------------- Texturen
@@ -468,12 +472,15 @@ def foliage(r):
     texture("foliage2", fol, 1, vq=True)
 
 
+SHEET = {"huey": (0, 0, 512), "hut_a": (512, 0, 512), "hut_b": (0, 512, 512), "bunker": (512, 512, 256), "crate": (768, 512, 256), "pots": (512, 768, 256)}
+
+
 def figures():
     """Texturen der Figuren aus tools/import_models.py, Farben für das Spiel."""
     def grade(name, gamma, gain, tint=(1, 1, 1), sat=1.0):
         a = np.asarray(art(name).convert("RGB")).astype(float) / 255
         g = a.mean(2, keepdims=True)
-        return np.clip((g + (a - g) * sat) ** gamma * gain * np.array(tint), 0, 1)
+        return np.clip(np.maximum(g + (a - g) * sat, 0) ** gamma * gain * np.array(tint), 0, 1)
     texture("raptor", rgb(grade("raptor", 1.0, 1.12)), 0, vq=True)
     texture("tyrant", rgb(grade("tyrant", 1.5, 1.05, (1.0, .90, .78), 1.1)), 0, vq=True)
     texture("longneck", rgb(grade("longneck", 1.15, 1.35, (.92, .95, .78))), 0, vq=True)
@@ -482,10 +489,40 @@ def figures():
     # Ruiz: dunklere Haut, verblichene und verdreckte Uniform
     skin = smooth(.06, .16, a[..., 0] - a[..., 2] - .15 * a[..., 0])[..., None] * smooth(.25, .4, a[..., 0])[..., None]
     dirt = (.72 + .5 * noise(a.shape[0], 6, 63, 5))[..., None]
-    texture("ruiz", rgb(a * skin * (.74, .62, .54) + a * (1 - skin) * dirt * (1.08, .98, .86)), 0, vq=True)
+    texture("ruiz", rgb(a * skin * (.74, .62, .54) + a * (1 - skin) * dirt * (1.08, .98, .86)).resize((512, 512), Image.LANCZOS), 0, vq=True)
     texture("rifle", rgb(grade("rifle", .9, 1.1)), 0, vq=True)
+    texture("enemy", rgb(grade("enemy", 1.0, 1.2)), 0, vq=True)
+    texture("hands", rgb(grade("hands", 1.0, 1.1)), 0, vq=True)
+    y, x = np.mgrid[0:128, 0:128] / 128                    # Stahl: Bürstspuren, Flecken, blanke Kratzer
+    brush = noise(128, 64, 41, 1)
+    steel = .78 + .07 * (np.roll(brush, 1, 1) + brush + np.roll(brush, -1, 1) - 1.5) / 1.5 + .16 * (noise(128, 5, 42, 3) - .5)
+    steel += .16 * (noise(128, 32, 43, 2) > .84)
+    texture("m60", rgb(np.clip(np.dstack([steel] * 3), 0, 1)), 0, vq=False)
+    texture("ak", rgb(grade("ak", .9, 1.15)), 0, vq=True)
+    # Hubschrauber, Hütten und Hausrat teilen sich ein Blatt
+    sheet = Image.new("RGB", (1024, 1024))
+    for name, (x, y, n) in SHEET.items():
+        a = grade(name, 1.0, 1.15)
+        if name in ("huey", "hut_b"):                  # helle Stellen der Vorlage: Grundierung, freigestelltes Stroh
+            pale = smooth(.42, .62, a.min(2))[..., None]
+            if name == "huey":
+                a = np.maximum(a, (.17, .18, .15))         # Kabine: sonst schwarz in der Nacht
+            a = a * (1 - pale) + np.array((.34, .36, .25) if name == "huey" else (.50, .40, .26)) * pale * (.6 + .5 * a.mean(2, keepdims=True))
+        sheet.paste(rgb(a).resize((n, n), Image.LANCZOS), (x, y))
+    texture("things", sheet, 0, vq=True)
     for f in [*ART.glob("*.skn"), *ART.glob("*.msh")]:
-        (OUT / f.name).write_bytes(f.read_bytes())
+        d = f.read_bytes()
+        name = f.stem if f.stem == "m60" else f.stem.rstrip("01")
+        if name in SHEET:
+            x, y, n = SHEET[name]
+            d = bytearray(d)
+            count, = struct.unpack_from("<I", d, 16)
+            v = np.frombuffer(d, "<f4", count * 6, 24).reshape(-1, 6)
+            e = 1.5 / n                                # Rand gegen Überlaufen in kleineren Stufen
+            v[:, 3:5] = (np.array([x, y]) + np.clip(v[:, 3:5], e, 1 - e) * n) / 1024
+        elif name in ("m60", "ak", "ak_far"):
+            d = d[:8] + struct.pack("<I", M60 if name == "m60" else AK) + d[12:]
+        (OUT / f.name).write_bytes(d)
 
 
 def effects():
@@ -498,6 +535,22 @@ def effects():
     g = np.clip(1 - rad, 0, 1) ** 2
     a = np.dstack([np.full((m, m, 3), 255), np.clip(g * 255, 0, 255)]).astype("u1")
     texture("glow", Image.fromarray(a, "RGBA"), 2, False)
+    # Flammen: 16 Bilder zu 64 x 64, Rauschen zieht nach oben durch eine Zungenform
+    fire = np.zeros((256, 256, 4))
+    y, x = np.mgrid[0:64, 0:64] / 63
+    n1, n2 = noise(64, 4, 73, 4), noise(64, 6, 74, 3)
+    for k in range(16):
+        a, b = np.roll(n1, -k * 4, 0), np.roll(n2, -k * 8, 0)
+        up = 1 - y
+        bend = (a - .5) * .55 * up
+        width = .40 * (1 - up) ** .55 * smooth(0, .10, up) + .03
+        body = 1 - np.abs(x - .5 + bend) / width
+        heat = np.clip(body * 1.1 + (b - .5) * 1.6 - up * .35, 0, 1) * smooth(.0, .06, up) * smooth(1, .86, up)
+        col = ramp(heat, (.55, .06, .0), (.95, .30, .03), (1, .62, .12), (1, .93, .55))
+        cell = np.dstack([col, np.clip(heat * 2.2, 0, 1)])
+        cy, cx = k // 4 * 64, k % 4 * 64
+        fire[cy:cy + 64, cx:cx + 64] = cell
+    texture("fire", Image.fromarray((fire * 255).astype("u1"), "RGBA"), 2, False, vq=True)
     m = 128
     y, x = np.mgrid[0:m, 0:m] / m
     nn = noise(m, 5, 72, 5)
@@ -585,7 +638,7 @@ def save_mesh(name, parts):
     return parts
 
 
-GROUND, GRASS, ROCK, BARK, FOLIAGE, WATER, METAL, SOLDIER, FOLIAGE2 = range(9)
+GROUND, GRASS, ROCK, BARK, FOLIAGE, WATER, METAL, SOLDIER, FOLIAGE2, RIFLE, HANDS, THINGS, M60, AK = range(14)
 Q = .5   # ein Feld des Blattatlas
 FROND, FERN, CLUMP, TUFT = (0, 0), (Q, 0), (0, Q), (Q, Q)            # im Feld FERN: links Wedel, rechts Taro und Fensterblatt
 BROAD, LIANA, SHRUB, CURTAIN = (0, 0), (Q, 0), (0, Q), (Q, Q)      # zweiter Atlas
@@ -737,6 +790,24 @@ def broadleaf():
     return save_mesh("broadleaf", [(FOLIAGE2, 1, m)])
 
 
+def bamboo():
+    """Horst aus schlanken Halmen, oben überhängend, mit Blattbüscheln."""
+    r = np.random.default_rng(41)
+    stems, leaves = Mesh(), Mesh()
+    for k in range(7):
+        a, d = k * 2.4, r.uniform(.05, .42)
+        x, y = d * math.cos(a), d * math.sin(a)
+        h, lean = r.uniform(5.6, 8.2), r.uniform(.5, 1.5)
+        pts = [(x + lean * t * t * math.cos(a), y + lean * t * t * math.sin(a), h * t - .2 - .5 * t ** 4) for t in (0, .35, .7, 1)]
+        stems.tube(pts, [.055, .05, .036, .012], 4, tuple(np.array((.72, .92, .42)) * r.uniform(.75, 1.05)), .8)
+        for t in (.45, .62, .78, .93):
+            b, s = a + r.uniform(-1.6, 1.6), r.uniform(.8, 1.25)
+            c = np.array([x + lean * t * t * math.cos(a), y + lean * t * t * math.sin(a), h * t + .1])
+            e1, out = np.array([-math.sin(b), math.cos(b), 0]) * s, np.array([math.cos(b), math.sin(b), 0]) * s
+            leaves.quad([c - e1, c + e1, c + e1 + out * .7 - (0, 0, s * 1.3), c - e1 + out * .7 - (0, 0, s * 1.3)], atlas(TUFT, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.95, 1, .75), (math.cos(b) * .5, math.sin(b) * .5, 1), [1, 1, .62, .62])
+    return save_mesh("bamboo", [(BARK, 0, stems), (FOLIAGE, 1, leaves)])
+
+
 def log():
     """Umgestürzter, bewachsener Stamm längs der x-Achse."""
     m, moss = Mesh(), Mesh()
@@ -766,36 +837,74 @@ def boulder():
     return save_mesh("boulder", [(ROCK, 0, m)])
 
 
+def load_mesh(name):
+    """Netz aus tools/import_models.py als Ecken und Dreiecke, Streifen aufgelöst."""
+    d = (OUT / f"{name}.msh").read_bytes()
+    tex, _, n, words = struct.unpack_from("<IIII", d, 8)
+    v = np.frombuffer(d, "<f4", n * 6, 24).reshape(-1, 6)
+    c = np.frombuffer(d, "<u4", n * 6, 24).reshape(-1, 6)[:, 5]
+    w, tris, i = np.frombuffer(d, "<u2", words & 0x7fffffff, 24 + n * 24), [], 0
+    while w[i]:
+        q = w[i + 1:i + 1 + w[i]]
+        tris += [(q[k], q[k + 1], q[k + 2]) if k % 2 == 0 else (q[k + 1], q[k], q[k + 2]) for k in range(len(q) - 2)]
+        i += 1 + w[i]
+    return tex, v[:, :5].astype(float), np.stack([c >> 16 & 255, c >> 8 & 255, c & 255], 1) / 255, tris
+
+
 def helicopter():
-    """Eigener Transporthubschrauber ohne Vorbild und Hoheitszeichen: Rumpf auf
-    der Seite, Heck abgerissen, zwei von drei Blättern im Sand."""
-    m, dark = Mesh(), Mesh()
-    ol = (.95, 1, .85)
-    hull = [(-3.4, 0, 1.75), (-2.6, 0, 1.6), (-1.2, 0, 1.5), (1.6, 0, 1.5), (2.7, 0, 1.35), (3.5, 0, 1.05), (3.9, 0, .9)]
-    # Rumpf als Schalen: hinten geschlossen, in der Mitte seitlich offen
-    m.tube(hull[:3], [(.55, .6), (1.05, 1.0), (1.25, 1.2)], 10, ol, .3, 2)
-    m.tube(hull[3:], [(1.25, 1.2), (1.15, 1.1), (.75, .75), (.2, .2)], 10, ol, .3, 2, True)
-    m.box((.2, 0, .38), (2.9, 2.3, .16), ol, uv=2)
-    m.box((.2, 0, 2.62), (2.9, 2.0, .2), ol, uv=2)
-    for x in (-.6, .9):
-        m.box((x, 0, 1.0), (.5, 1.7, .12), (.9, .7, .5))
-        m.box((x - .25, 0, 1.35), (.1, 1.7, .75), (.9, .7, .5))
-    m.box((-.3, 0, 3.0), (2.2, .9, .6), ol, uv=1)
-    m.tube([(0, 0, 3.2), (.06, 0, 3.95)], [.13, .11], 6, (.5, .5, .5), 1)
-    m.box((3.1, 0, 4.0), (6.2, .46, .07), (.55, .55, .5), 0, 3)
-    m.box((-1.3, 1.9, 3.75), (4.4, .46, .07), (.55, .55, .5), 2.2, 2)
-    m.box((2.2, -5.2, .15), (5.0, .46, .07), (.55, .55, .5), .5, 2)
-    # Kufen
-    for y in (-1.25, 1.25):
-        m.tube([(-1.9, y, .12), (1.9, y, .06), (2.6, y, .32)], [.06, .06, .05], 5, (.6, .6, .6), 1)
-    # abgerissenes Heck
-    m.tube([(-6.0, -.5, .55), (-8.0, -1.6, .5), (-10.6, -3.1, .8)], [(.5, .5), (.34, .36), (.2, .22)], 8, ol, .3, 2)
-    m.quad([(-10.1, -2.8, .7), (-11.0, -3.3, .8), (-11.5, -3.5, 2.7), (-10.8, -3.2, 2.7)], [(0, 1), (1, 1), (1, 0), (0, 0)], ol)
-    # dunkle Scheiben
-    dark.quad([(2.75, -.88, 1.45), (3.35, -.56, 1.2), (3.12, -.45, 1.82), (2.7, -.7, 2.12)], [(.1, .1)] * 4, (.12, .2, .22), (0, -1, .5))
-    dark.quad([(3.35, .56, 1.2), (2.75, .88, 1.45), (2.7, .7, 2.12), (3.12, .45, 1.82)], [(.1, .1)] * 4, (.12, .2, .22), (0, 1, .5))
-    dark.quad([(3.5, -.5, 1.35), (3.5, .5, 1.35), (2.95, .52, 2.02), (2.95, -.52, 2.02)], [(.1, .1)] * 4, (.2, .32, .34), (1, 0, .8))
-    return save_mesh("wreck", [(METAL, 0, m), (METAL, 0, dark)])
+    """Der Hubschrauber aus dem Vorspiel nach dem Aufschlag: auf die Seite
+    gekippt, Heck abgerissen, die Blätter im Sand."""
+    tex, V, C, tris = load_mesh("huey0")
+    m, metal = Mesh(), Mesh()
+    cut = -3.1
+    for tail in (0, 1):
+        # Rumpf: 24 Grad gerollt, Nase tief. Heck: ein Stück weiter, verdreht
+        roll, yaw, pitch, at = ((.34, 0, -.07, (0, 0, -.12)), (-1.0, .75, .05, (-2.2, -1.9, -.75)))[tail]
+        cr, sr, cy, sy, cp, sp = math.cos(roll), math.sin(roll), math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch)
+        R = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]]) @ np.array([[cp, 0, -sp], [0, 1, 0], [sp, 0, cp]]) @ np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]])
+        base = np.array([-4.0, 0, 1.45]) if tail else np.zeros(3)
+        new = {}
+        for t in tris:
+            x = V[list(t), 0]
+            if (x.max() > cut) == bool(tail) or (not tail and x.min() < cut - .9):
+                continue
+            idx = []
+            for q in t:
+                if q not in new:
+                    p = V[q, :3].copy()
+                    p[0] = max(p[0], cut - .35) if not tail else p[0]
+                    p = R @ (p - base) + base + at
+                    n = 1.35 * (.62 + .25 * p[2] / 2.5)
+                    dirt = 1 - .55 * float(smooth(1.6, .1, abs(V[q, 0] - cut)))   # Ruß an der Bruchstelle
+                    new[q] = m.vert(p, V[q, 3:5], np.clip(C[q] * n * dirt, 0, 1))
+                idx.append(new[q])
+            m.t.append(tuple(idx))
+    dark = (.42, .43, .40)
+    metal.tube([(-.3, -.75, 2.35), (-.32, -.95, 2.95)], [.09, .07], 6, dark, 1)
+    metal.box((2.6, -1.6, 2.35), (6.2, .5, .05), dark, -.32, 3)
+    metal.box((-1.9, -4.6, .12), (4.8, .5, .05), dark, 1.1, 2)
+    metal.box((3.4, 4.4, .08), (3.2, .5, .05), dark, .6, 2)
+    return save_mesh("wreck", [(tex, 0, m), (METAL, 0, metal)])
+
+
+def trap():
+    """Peitschenfalle: gespannter Bambusarm längs x mit Rahmen voller Spieße,
+    die nach +y zeigen. Dazu Wundflächen für die Opfer."""
+    m = Mesh()
+    cane = (.80, .88, .46)
+    m.tube([(0, 0, 0), (1.8, .06, .02), (3.5, .0, .0)], [.055, .05, .04], 5, cane, .8)
+    for z in (-.38, 0, .38):
+        m.tube([(2.75, .03, z), (3.75, .03, z)], [.028, .024], 4, cane, .8)
+        for x in (2.9, 3.2, 3.5):
+            m.tube([(x, .0, z + .06), (x + .02, .40, z + .07)], [.024, .019], 4, (.95, .92, .66), .8)
+            m.tube([(x + .02, .40, z + .07), (x + .03, .80, z + .08)], [.019, .003], 4, (.55, .10, .06), .8)
+    for x in (2.85, 3.65):
+        m.tube([(x, .05, -.48), (x, .05, .48)], [.026, .022], 4, cane, .8)
+    save_mesh("whip", [(BARK, 0, m)])
+    m = Mesh()                                          # Stumpf, Achse x
+    m.tube([(-.05, 0, 0), (.02, 0, 0), (.06, .01, 0), (.085, 0, .01)], [.062, .066, .05, .012], 7, (.42, .05, .04), 3)
+    m.tube([(.05, 0, 0), (.13, .01, .01)], [.016, .012], 5, (.85, .78, .66), 3, 1, True)
+    save_mesh("stump", [(GROUND, 0, m)])
 
 
 def props():
@@ -854,7 +963,7 @@ def raster(parts, project, W, H):
 # stehen in src/render.cpp (KINDS).
 SLOTS = {"palm": (0, 0, 128, 256, 4.6, 9.2), "tree": (128, 0, 128, 256, 4.6, 14.6), "giant": (256, 0, 256, 256, 9.0, 21.0),
          "broadleaf": (0, 256, 128, 128, 1.9, 2.8), "shrub": (128, 256, 128, 128, 1.7, 2.3), "horsetail": (256, 256, 128, 256, 1.5, 5.6),
-         "fern": (384, 256, 128, 128, 1.15, 1.2), "tuft": (384, 384, 128, 128, .8, .8)}
+         "fern": (384, 256, 128, 128, 1.15, 1.2), "tuft": (384, 384, 128, 128, .8, .8), "bamboo": (0, 384, 256, 128, 3.0, 8.4)}
 
 
 def billboards(models):
@@ -987,6 +1096,36 @@ def sounds():
     t = T(.42)
     pitch = np.where(t < .16, 1250 + 3200 * t, 1900 - 1400 * (t - .2))       # Pfiff als Warnung
     save("whistle", (np.sin(2 * np.pi * np.cumsum(pitch) / rate) + .12 * band(r.standard_normal(len(t)), 900, 2600)) * np.minimum(t * 60, 1) * np.minimum((.42 - t) * 25, 1) * (abs(t - .18) > .02), .7)
+    # Vorspiel
+    t = T(.42)
+    save("ak", r.standard_normal(len(t)) * np.exp(-t * 34) + band(r.standard_normal(len(t)), 90, 520) * 4 * np.exp(-t * 14))
+    t = T(.30)
+    save("gun", r.standard_normal(len(t)) * np.exp(-t * 38) * .8 + band(r.standard_normal(len(t)), 45, 300) * 6 * np.exp(-t * 15))
+    t = T(2.3)
+    boom = band(r.standard_normal(len(t)), 25, 130) * 7 * np.exp(-t * 2.0) + band(r.standard_normal(len(t)), 100, 900) * 2.2 * np.exp(-t * 4.5) + r.standard_normal(len(t)) * np.exp(-t * 16)
+    save("boom", np.tanh(boom * 1.3) * np.minimum((2.3 - t) * 4, 1))
+    t = T(3.2)
+    swell = np.exp(-((t - 1.35) / .55) ** 2) + .25 * np.exp(-((t - 1.9) / .8) ** 2)
+    save("jet", (band(r.standard_normal(len(t)), 180, 2600) + 1.6 * band(r.standard_normal(len(t)), 60, 260) + .25 * np.sin(2 * np.pi * np.cumsum(1500 - 620 * smooth(1.0, 1.9, t)) / rate)) * swell)
+    t = T(.85)
+    save("scream", voice(430 + 260 * np.sin(np.pi * np.minimum(t / .8, 1)) + 18 * np.sin(t * 60), .45, t, 14, .5) * np.minimum(t * 25, 1) * np.minimum((.85 - t) * 6, 1))
+    t = T(1.9)
+    save("agony", voice(300 + 120 * np.sin(np.pi * t / 1.9) + 45 * np.sin(t * 9.5) + 14 * np.sin(t * 47), .5, t, 16, .6) * np.minimum(t * 9, 1) * (.55 + .45 * np.sin(t * 9.5) ** 2) * np.minimum((1.9 - t) * 3, 1))
+    t = T(.9)
+    save("whoosh", band(r.standard_normal(len(t)), 250, 3000) * np.exp(-((t - .3) / .2) ** 2) + .5 * band(r.standard_normal(len(t)), 80, 400) * np.exp(-t * 3), .8)
+    t = T(.35)
+    save("snap", band(r.standard_normal(len(t)), 700, 4500) * np.exp(-t * 60) + band(r.standard_normal(len(t)), 300, 1400) * np.exp(-np.maximum(t - .12, 0) * 25) * (t > .12) * .9)
+    n = rate * 12 // 11                                  # Rotor: zwölf Schläge, nahtlos
+    t = np.arange(n) / rate
+    beat = (t * 11) % 1
+    chop = band(r.standard_normal(n), 40, 420) * (np.exp(-beat * 7) + .5 * np.exp(-(1 - beat) * 14)) * 2.4 + np.sin(2 * np.pi * 55 * t) * np.exp(-beat * 5) * .8
+    whine = .10 * np.sin(2 * np.pi * round(610 * 12 / 11) * 11 / 12 * t) + .35 * band(r.standard_normal(n), 300, 1800)
+    save("rotor", chop + whine, .8)
+    t = T(2.0)
+    crackle = np.zeros(len(t))
+    for q in r.integers(0, len(t) - 200, 90):
+        crackle[q:q + 180] += r.uniform(.3, 1.4) * r.standard_normal(180) * np.exp(-np.arange(180) / r.uniform(8, 40))
+    save("fire", band(r.standard_normal(len(t)), 60, 700) * 1.5 + crackle, .7)
     t = T(5.5)
     # Umgebung: Brandung, Grillen, in sich geschlossene Schleife
     swell = .35 + .65 * np.sin(np.pi * t / 5.5) ** 2
@@ -997,6 +1136,9 @@ def sounds():
     hum = sum(np.sin(2 * np.pi * round(f * 4) / 4 * t) / k for k, f in enumerate((55, 82.5, 110.25, 165.5, 221), 1))
     save("rift", hum * (.7 + .3 * np.sin(2 * np.pi * t * .5)), .6)
 
+    for f in (ART / "sfx").glob("*.wav"):                # Aufnahmen aus tools/import_sounds.py ersetzen Errechnetes
+        (OUT / f.name).write_bytes(f.read_bytes())
+
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
@@ -1004,12 +1146,13 @@ if __name__ == "__main__":
     PREVIEW.mkdir(exist_ok=True)
     textures()
     SHEETS = {k: np.asarray(Image.open(PREVIEW / f"{n}.png").convert("RGBA")) for k, n in
-              ((ROCK, "rock"), (BARK, "bark"), (FOLIAGE, "foliage"), (METAL, "metal"), (FOLIAGE2, "foliage2"))}
-    models = {"palm": palm(), "tree": tree(), "giant": giant(), "broadleaf": broadleaf(), "log": log(), "boulder": boulder(), "wreck": helicopter()}
+              ((ROCK, "rock"), (BARK, "bark"), (FOLIAGE, "foliage"), (METAL, "metal"), (FOLIAGE2, "foliage2"), (THINGS, "things"))}
+    models = {"palm": palm(), "tree": tree(), "giant": giant(), "broadleaf": broadleaf(), "log": log(), "bamboo": bamboo(), "boulder": boulder(), "wreck": helicopter()}
     small_plants(models)
     billboards(models)
     world(models)
     props()
+    trap()
     font()
     sounds()
     print(f"Fertig: {sum(f.stat().st_size for f in OUT.iterdir()) // 1024} KB in {OUT}")

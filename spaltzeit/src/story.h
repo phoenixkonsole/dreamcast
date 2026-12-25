@@ -10,12 +10,6 @@ constexpr Vec START{219, 143}, RIFLE{221.5f, 147.5f}, SERGEANT{217, 155}, OPERAT
 enum Goal { WAKE, GET_RIFLE, FIND_OPERATOR, DEFEND, CLIMB, SIGNAL, REACH_RIFT, DONE };
 
 struct Card { const char *text; };
-constexpr Card INTRO[] = {
-    {"Zentrales Hochland, Vietnam\nNovember 1968"},
-    {"Fünf Mann auf dem Rückflug.\nKein Feindkontakt. Klarer Himmel."},
-    {"Dann reißt die Luft auf.\nEin Spalt, hell wie ein Blitz,\nder nicht mehr aufhört."},
-    {"Der Hubschrauber fällt hinein."},
-};
 constexpr Card OUTRO[] = {
     {"Hinter dem Spalt ist kein Lärm,\nkein Funkverkehr, kein Krieg."},
     {"Nur kalte Luft.\nUnd Schnee, wo keiner sein dürfte."},
@@ -24,7 +18,10 @@ constexpr Card OUTRO[] = {
     {"Vorlagen, verändert, CC BY 4.0\n"
      "Tomas Ibar, Arion Digital, gutaro\nTactical_Beard, A Rem, evolveduk\n"
      "adam127, alint, The_Structure_World"},
-    {"Gemeinfreie Fotos: Poly Haven\nLinks und Lizenzen: CREDITS.md"},
+    {"Vorlagen, verändert, CC BY 4.0\n"
+     "DJMaesen, jesamabin, skartemka\nDuane's Mind, 1catalogue, Dwi Widodo\n"
+     "Kevin S. Tran, Berk Gedik, Kigha"},
+    {"Gemeinfrei: Fotos von Poly Haven,\nTöne von OpenGameArt\nLinks und Lizenzen: CREDITS.md"},
 };
 
 constexpr const char *GOALS[] = {

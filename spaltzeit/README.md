@@ -1,15 +1,31 @@
 # SPALTZEIT
 
-Ein eigenes Dreamcast-Spiel, getrennt vom Doom-3-Port: 1968 stürzt ein
-Hubschrauber über Vietnam durch einen Spalt in der Luft. Die Überlebenden
-wachen in einer Bucht auf, in der noch Dinosaurier leben, und suchen einen Weg
-nach Hause.
+Ein eigenes Dreamcast-Spiel, getrennt vom Doom-3-Port. Es beginnt 1968 als
+Vietnam-Shooter: Ein Trupp muss nachts aus einem Dorf fliehen und wird
+ausgeflogen. Der Hubschrauber wird getroffen und stürzt durch einen Spalt in
+der Luft. Die Überlebenden wachen in einer Bucht auf, in der noch Dinosaurier
+leben, und suchen einen Weg nach Hause. **Drastische Darstellung:** Fallen und
+Minen verstümmeln Kameraden vor den Augen des Spielers.
 
-Geschichte, Karte, Bewegungen, Töne und Programm sind eigene Arbeit. Figuren,
-Gewehr, Blätter und Bodentexturen beruhen auf freien Vorlagen aus dem Netz
+Geschichte, Karten, Bewegungen und Programm sind eigene Arbeit. Figuren,
+Waffen, Hubschrauber, Hütten, Blätter, Bodentexturen und einige Töne beruhen auf freien Vorlagen aus dem Netz
 (CC BY 4.0 und CC0). **Wer das Spiel weitergibt, muss [CREDITS.md](CREDITS.md)
 beilegen**; `make-disc.sh` tut das. Es steckt kein Code aus der Doom-3-Engine
 darin.
+
+## Vorspiel: Die Nacht
+
+1. Das Dorf gegen drei Wellen halten, bis die Luftwaffe kommt
+2. Napalm auf die Reisfelder; das Feuer rückt nach, also laufen
+3. Durch den Dschungel zum Hubschrauber. Kowalski läuft in eine Bambusfalle,
+   Dale und Miller treten auf Minen. Stolperdrähte über dem Pfad treffen auch
+   den Spieler: ausweichen oder darüberspringen
+4. Flug über den brennenden Dschungel am Maschinengewehr in der linken Tür.
+   Das Rohr überhitzt bei Dauerfeuer; der Rumpf hält nicht ewig
+5. Nach gut anderthalb Minuten trifft eine Rakete, der Himmel reißt auf, und
+   der Hubschrauber stürzt in Spielgrafik in die Bucht
+
+Das Vorspiel dauert beim Testspieler rund 3:40 Minuten.
 
 ## Kapitel 1: Die Bucht
 
@@ -33,7 +49,7 @@ Nach dem Tod geht es am Anfang des Abschnitts weiter.
 |---|---|
 | Stick | Umsehen |
 | Y / A / X / B | vor / zurück / links / rechts |
-| R / L | schießen / zielen |
+| R / L | schießen / zielen, auch am Maschinengewehr |
 | Steuerkreuz unten | ducken und aufstehen |
 | Steuerkreuz oben | springen |
 | Steuerkreuz links | laufen an und aus |
@@ -61,6 +77,10 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 | `tools/import_models.py` | Macht aus den 3D-Vorlagen `art/*.skn` und `*.msh`: backt Farbe und Licht in eine Textur, vereinfacht, bindet ans Skelett (braucht Blender als Python-Modul `bpy`, nur bei neuen Vorlagen) |
 | `tools/import_nature.py` | Schneidet Blätter und Bodenfotos für `art/` zu |
 | `art/` | Ergebnis der beiden, Eingabe für `make_assets.py` |
+| `tools/import_hands.py`, `grasp.py` | Legt die Hände an die Waffen: Handteller anfahren, dann jedes Fingerglied schließen, bis es aufliegt |
+| `tools/import_sounds.py` | Schneidet freie Aufnahmen zu (`art/sfx/`), sie ersetzen errechnete Töne |
+| `tools/make_night.py` | Karte des Vorspiels, liest Pfad, Dorf und Flugroute aus `src/night.h` |
+| `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |
 | `src/story.h` | Orte, Ziele und alle Texte |
 | `src/world.*` | Höhenfeld, Hindernisse, Deckung |
 | `src/game.*` | Spieler, Waffe, Dinosaurier, Handlung; läuft auch auf dem PC |
@@ -71,13 +91,15 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 ## Stand und Messung
 
 Flycast (`shots.py` und `make pilot`): fester Takt von 30 Bildern pro Sekunde.
-Mit den alten, einfachen Figuren waren es 60; die Rechenzeit steckt jetzt in
-den Modellen. Die CPU braucht in den Ansichten je Bild im Mittel 12–30 ms von
-33 ms, am meisten, wenn Whitlock, Ruiz und drei Raptoren zugleich zu sehen sind
-(Mittel 29,8 ms, Spitze 30,4 ms, 30.300 Eckpunkte). Frei bleiben 0,7 MB
-Texturspeicher. Flycast bildet Cache, Speicherzugriffe und Füllrate nur
-ungefähr ab. Auf echter Hardware ist noch nichts gemessen; dort kann das Bild
-in solchen Szenen unter 30 fallen.
+Die CPU braucht in den 42 Ansichten je Bild im Mittel 10–30 ms von 33 ms. Am
+teuersten ist die Bucht mit Whitlock, Ruiz und drei Raptoren zugleich (Mittel
+29,9 ms, Spitze 32,6 ms, 31.700 Eckpunkte), im Vorspiel das brennende Dorf
+(24,1 ms). Der Testspieler hält im ganzen Spiel im Mittel 30 Bilder; einzelne
+Bilder im Dschungel brauchten bis zu 35 ms. Frei bleiben 0,4 MB Texturspeicher.
+Flycast bildet Cache, Speicherzugriffe und Füllrate nur ungefähr ab. Auf
+echter Hardware ist noch nichts gemessen; dort kann das Bild unter 30 fallen,
+am ehesten vor großen Bränden, weil sich dort viele durchsichtige Flammen
+überdecken.
 
 Schatten gibt es auf zwei Wegen. Pflanzen, Felsen und das Wrack stehen in
 einer Schattenkarte der ganzen Insel (`shadow_map` in `make_assets.py`,
@@ -90,7 +112,8 @@ Verdecktes wird weggelassen (`horizon` in `render.cpp`): Je Bildstreifen von
 16 Punkten und Tiefenstufe von 4 m steht dort die Zeile, unter der Berge,
 Felsen und Büsche alles verdecken. Als dicht zählt beim Strauch nur der Kern,
 60 % der Breite und 68 % der Höhe, denn dort ist sein Bild zu rund 95 %
-deckend. Das spart bis zu 20 % der Eckpunkte und bis zu 1,8 ms. In manchen
+deckend. Beim Zielen zählen Sträucher nicht, denn vergrößert sieht man durch
+die Lücken. Das spart bis zu 20 % der Eckpunkte und bis zu 1,8 ms. In manchen
 Ansichten bringt die Prüfung nichts und kostet bis zu 0,3 ms. Ob nichts Sichtbares fehlt, zeigt
 der Vergleich mit einer Fassung ohne Verdeckung, der überall 0 melden muss:
 
@@ -101,8 +124,12 @@ python3 scripts/shots.py ../build/spaltzeit/offen.elf bilder-offen
 python3 scripts/compare.py bilder bilder-offen unterschiede
 ```
 
-Figuren haben drei Stufen nach Entfernung mit rund 4000 bis 5200, 1700 bis
-1900 und 420 Dreiecken. Jeder Punkt hängt an höchstens zwei Knochen. Die
+Figuren haben drei Stufen nach Entfernung, Gegner vier: Soldaten rund 4100,
+1800 und 420 Dreiecke, Gegner 2800, 1300, 170 und 70, Dinosaurier 4000 bis
+5200, 1700 bis 1900 und 420. Wird ein Bild knapp (über 28 ms), rücken die
+Grenzen der Stufen schrittweise näher und danach langsam wieder hinaus
+(`gfx::ease`). In der Rundreise ist das aus, damit Messwerte vergleichbar
+bleiben. Jeder Punkt hängt an höchstens zwei Knochen. Die
 Einflüsse sind nach Knochen sortiert und tragen ihr Gewicht schon in sich, so
 reicht je Knochen eine Matrix, und die Teilergebnisse werden addiert (`skin` in
 `render.cpp`). Texturen sind VQ-gepackt (8:1), sonst passten sie nicht in den
@@ -114,7 +141,7 @@ Offen:
 
 - Test auf einer echten Dreamcast, vor allem Füllrate bei Laub und Rauch
 - Schwierigkeit: bisher nur vom Testspieler gespielt, der sehr genau zielt
-- Ton ist erzeugt und eingebunden, aber noch von niemandem angehört
+- Ton ist eingebunden und nach Messwerten ausgesucht, aber noch von niemandem angehört
 - Musik, Speichern auf der VMU, Tastatur und Maus
 - Ruiz bleibt an seinem Ort und kämpft nicht mit
 - Gesichter bewegen sich nicht, auch nicht beim Sprechen

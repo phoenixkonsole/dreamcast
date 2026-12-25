@@ -2,7 +2,7 @@
 #include <cstring>
 #include "story.h"
 
-World world;
+World world, maps[2];
 
 static_assert(sizeof(Ground) == 12 && sizeof(Plant) == 16, "Dateiformat");
 
@@ -49,6 +49,7 @@ static float trunk(const Plant &p) {
         case TREE: return .55f * s;
         case GIANT: return .95f * s;
         case HORSETAIL: return .14f * s;
+        case BAMBOO: return .34f * s;
         case BOULDER: return 1.15f * s;
         default: return 0;
     }
@@ -71,8 +72,15 @@ void World::push(Vec &p, float radius) const {
             for (float t = -3; t < 3.1f; t += .75f) away(q.x + cosf(a) * t * s, q.y + sinf(a) * t * s, .42f * s);
         }
     });
-    for (float t = -2.8f; t < 3.3f; t += 1.2f)      // Rumpf des Hubschraubers
-        away(story::WRECK.x + t * story::WRECK_COS, story::WRECK.y + t * story::WRECK_SIN, 1.1f);
+    for (int k = 0; k < blockCount; ++k) {          // zur nächsten Wand hinaus
+        const Block &q = blocks[k];
+        float dx = p.x - q.x, dy = p.y - q.y, u = dx * q.c + dy * q.s, v = dy * q.c - dx * q.s;
+        float a = q.a + radius - fabsf(u), b = q.b + radius - fabsf(v);
+        if (a <= 0 || b <= 0) continue;
+        if (a < b) u += u < 0 ? -a : a; else v += v < 0 ? -b : b;
+        p.x = q.x + u * q.c - v * q.s;
+        p.y = q.y + u * q.s + v * q.c;
+    }
 }
 
 bool World::cover(Vec p) const {
@@ -89,7 +97,15 @@ float World::trace(Vec o, Vec d, float range) const {
     float hit = range;
     for (float t = 1; t < range; t += t < 30 ? .7f : 2) {
         Vec p = o + d * t;
-        if (p.z < height(p.x, p.y)) { hit = t; break; }
+        float ground = height(p.x, p.y);
+        if (p.z < ground) { hit = t; break; }
+        bool wall = false;
+        for (int k = 0; k < blockCount && !wall; ++k) {
+            const Block &q = blocks[k];
+            float dx = p.x - q.x, dy = p.y - q.y;
+            wall = p.z < ground + q.h && fabsf(dx * q.c + dy * q.s) < q.a && fabsf(dy * q.c - dx * q.s) < q.b;
+        }
+        if (wall) { hit = t; break; }
     }
     float s = cell * CHUNK, flat2 = d.x * d.x + d.y * d.y;
     if (flat2 < 1e-4f) return hit;

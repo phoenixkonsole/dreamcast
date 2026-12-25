@@ -26,11 +26,11 @@ const uint8_t *asset(const char *name, size_t &size) {
 
 namespace {
 Game game;
-sfxhnd_t sfx[SOUNDS], ambient, hum;
-int ambientChannel = -1, humChannel = -1;
+sfxhnd_t sfx[SOUNDS], ambient, hum, rotor, blaze;
+int ambientChannel = -1, humChannel = -1, rotorChannel = -1, blazeChannel = -1;
 
 void initSound() {
-    static const char *const names[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle"};
+    static const char *const names[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap"};
     snd_stream_init();
     char path[32];
     for (int k = 0; k < SOUNDS; ++k) {
@@ -39,6 +39,8 @@ void initSound() {
     }
     ambient = snd_sfx_load("/rd/ambient.wav");
     hum = snd_sfx_load("/rd/rift.wav");
+    rotor = snd_sfx_load("/rd/rotor.wav");
+    blaze = snd_sfx_load("/rd/fire.wav");
 }
 
 void loopSound(int &channel, sfxhnd_t h, int volume) {
@@ -55,19 +57,42 @@ void loopSound(int &channel, sfxhnd_t h, int volume) {
     }
 }
 
+void endLoop(int &channel) {
+    if (channel < 0) return;
+    snd_sfx_stop(channel);
+    snd_sfx_chn_free(channel);
+    channel = -1;
+}
+
+// Schleife, deren Lautstärke in Stufen folgt; neu gestartet wird nur beim Stufenwechsel
+void followSound(int &channel, sfxhnd_t h, float volume) {
+    static int levels[2];
+    int &level = levels[&channel == &blazeChannel], now = int(clamp(volume, 0, 1) * 4 + .5f);
+    if (now == level && (channel >= 0) == (now > 0)) return;
+    endLoop(channel);
+    level = now;
+    if (now) loopSound(channel, h, now * 55);
+}
+
 void playSounds() {
     loopSound(ambientChannel, ambient, 105);
     float near = flat(game.me.pos, story::RIFT);
     if (game.goal == story::REACH_RIFT && near < 60) loopSound(humChannel, hum, 150);
-    else if (humChannel >= 0) { snd_sfx_stop(humChannel); snd_sfx_chn_free(humChannel); humChannel = -1; }
+    else endLoop(humChannel);
+    const bool on = game.screen == Game::PLAY && game.prologue();
+    followSound(rotorChannel, rotor, !on ? 0 : game.riding() ? game.stage == night::FALL && game.black >= 1 ? 0 : 1 : 1.1f - flat(game.me.pos, night::LZ) / 130);
+    float close = 60;
+    if (on && !game.riding()) for (const Fire &f : game.fire) if (f.size > 0) close = fminf(close, flat(f.pos, game.me.pos) - f.size * 3);
+    followSound(blazeChannel, blaze, on && !game.riding() ? 1.1f - close / 26 : 0);
     for (int k = 0; k < game.heardCount; ++k) {
         const Heard &h = game.heard[k];
         float volume = h.loud, pan = 128;
         if (h.world) {
-            Vec to = h.at - game.me.pos;
+            Vec to = h.at - game.eye();
             float d = sqrtf(to.x * to.x + to.y * to.y);
-            volume *= clamp(1.15f - d / (h.sound == ROAR || h.sound == CALL ? 230.f : 75.f), 0, 1);
-            if (d > 1) pan += 105 * (to.x * sinf(game.me.yaw) - to.y * cosf(game.me.yaw)) / d;
+            volume *= clamp(1.15f - d / (h.sound == ROAR || h.sound == CALL || h.sound == BOOM || h.sound == JET ? 230.f : h.sound == AK || h.sound == SHOT ? 120.f : 75.f), 0, 1);
+            const Vec f = game.forward();
+            if (d > 1) pan += 105 * (to.x * f.y - to.y * f.x) / (d * fmaxf(sqrtf(f.x * f.x + f.y * f.y), .2f));
         }
         if (volume > .02f && sfx[h.sound] != SFXHND_INVALID) snd_sfx_play(sfx[h.sound], int(volume * 250), int(pan));
     }
@@ -110,6 +135,16 @@ Input readInput() {
 
 #ifdef TOUR
 // Feste Ansichten für Bildschirmfotos und Messungen, ohne Controller
+#ifdef VIEW
+constexpr const char *only = VIEW;                 // nur diese Ansichten, mit Komma getrennt
+#else
+constexpr const char *only = "";
+#endif
+bool wanted(const char *n) {
+    if (!*only) return true;
+    const char *p = strstr(only, n);
+    return p && (p == only || p[-1] == ',') && (p[strlen(n)] == ',' || !p[strlen(n)]);
+}
 struct Stop { const char *name; Game::Screen screen; story::Goal goal; Vec at; float yaw, pitch; };
 const Stop STOPS[] = {
     {"titel", Game::TITLE, story::WAKE, story::START, 0, 0},
@@ -133,9 +168,115 @@ const Stop STOPS[] = {
     {"marsch", Game::PLAY, story::FIND_OPERATOR, {205, 190}, 2.4f, -.08f},
     {"spalt", Game::PLAY, story::REACH_RIFT, {303, 432}, 1.28f, .02f},
 };
-constexpr int STOP_COUNT = sizeof STOPS / sizeof *STOPS;
+
+// Vorspiel: Abschnitt aufstellen, eine Weile laufen lassen, der Spieler steht
+struct NightStop { const char *name; night::Stage stage; Vec at; float yaw, pitch, wait; };
+const NightStop NIGHT_STOPS[] = {
+    {"dorf", night::MUSTER, {241, 104}, -1.75f, 0, 1.5f},
+    {"abwehr", night::DEFEND, {243, 78}, -1.55f, -.02f, 5},
+    {"napalm", night::STRIKE, {240, 98}, -1.45f, .06f, 3.1f},
+    {"flucht", night::TRAIL_RUN, {240, 118}, 1.75f, 0, 1.2f},
+    {"rueckblick", night::TRAIL_RUN, {238, 131}, -1.5f, .05f, 9},
+    {"falle", night::TRAIL_RUN, {225.5f, 153}, 2.0f, -.10f, 3},
+    {"draht", night::TRAIL_RUN, {232, 181}, 1.2f, -.30f, 1},
+    {"mine", night::TRAIL_RUN, {264.2f, 210.8f}, .75f, -.32f, 3.5f},
+    {"brand", night::TRAIL_RUN, {267.6f, 245.6f}, 2.05f, -.45f, 3.5f},
+    {"lichtung", night::LANDING, {246, 350}, 1.35f, .06f, 1},
+    {"flug1", night::FLY, {}, .1f, -.42f, 13},
+    {"flug2", night::FLY, {}, -.35f, -.40f, 34},
+    {"flug3", night::FLY, {}, .35f, -.36f, 58},
+    {"treffer", night::HIT, {}, -.9f, -.05f, 3.4f},
+    {"feind", night::MUSTER, {240, 101}, -1.4f, -.12f, .1f},
+    {"feind2", night::MUSTER, {240, 101}, -1.4f, -.12f, .1f},
+    {"griff", night::MUSTER, {240, 101}, -1.4f, -.12f, .1f},
+    {"griff2", night::MUSTER, {240, 101}, -1.4f, -.12f, .1f},
+    {"dale", night::MUSTER, {240, 101}, -1.4f, -.45f, .1f},
+    {"miller", night::MUSTER, {240, 101}, -1.4f, -.45f, .1f},
+    {"kowalski", night::MUSTER, {240, 101}, -1.4f, -.12f, .1f},
+    {"absturz", night::FALL, {}, -.3f, -.35f, 3.7f},
+};
+
+void visit(const NightStop &s, const Input &in) {
+    game.reset();
+    game.screen = Game::PLAY;
+    game.beginNight(s.stage == night::HIT || s.stage == night::FALL ? night::FLY : s.stage);
+    if (s.stage == night::HIT) game.heli.way = 19.3f;
+    if (s.stage == night::FALL) game.skip(night::FALL);
+    for (Trap &t : game.trap) if (s.stage == night::TRAIL_RUN) t.sprung |= t.kind != WIRE && flat(t.pos, s.at) > 9;
+    for (Trap &t : game.trap) if (t.kind != WIRE && flat(t.pos, s.at) < 9 && s.stage == night::TRAIL_RUN) game.squad[t.victim].pos = t.pos;
+    for (int k = 0; k < int(s.wait * 30); ++k) {
+        if (!game.riding()) { game.me.pos = s.at; game.me.pos.z = world.height(s.at.x, s.at.y); }
+        game.me.yaw = s.yaw;
+        game.me.pitch = s.pitch;
+        game.me.health = game.heli.hull = 100;
+        game.step(in, 1 / 30.f);
+        if (s.stage == night::HIT && game.stage == night::FLY) k = -1;       // Zeit zählt ab dem Treffer
+    }
+    if (s.stage == night::MUSTER && strcmp(s.name, "dorf")) {        // Figuren aus der Nähe, am Feuer
+        const Vec ahead{cosf(s.yaw), sinf(s.yaw)}, at = s.at + ahead * (!strncmp(s.name, "griff", 5) ? 1.7f : 2.6f);
+        for (Soldier &w : game.squad) w.active = false;
+        Soldier w;
+        w.who = !strncmp(s.name, "feind", 5) ? ENEMY : !strcmp(s.name, "dale") ? DALE : !strcmp(s.name, "miller") ? MILLER : !strcmp(s.name, "kowalski") ? KOWALSKI : WHITLOCK;
+        w.active = true;
+        w.pos = {at.x, at.y, world.height(at.x, at.y)};
+        w.yaw = s.yaw + (strchr(s.name, '2') ? 2.0f : PI - .5f);
+        w.ready = !strcmp(s.name, "feind2") || !strcmp(s.name, "griff2");
+        if (w.who == DALE || w.who == MILLER) { w.fall = w.pain = 1; w.lost = w.who == DALE ? 1 : 4; w.burnt = w.who == MILLER; w.yaw = s.yaw - 1.3f; w.pos = w.pos + Vec{sinf(s.yaw), -cosf(s.yaw)} * .7f; }
+        if (w.who == KOWALSKI) { w.pinned = true; Trap &t = game.trap[0]; t.pos = w.pos; t.sprung = true; t.t = 5; t.yaw = w.yaw; }
+        game.squad[w.who == ENEMY ? WHITLOCK : w.who] = w;
+        game.ignite(s.at - ahead * 1.2f + Vec{ahead.y, -ahead.x} * 1.5f, 1.6f);
+        game.me.armed = false;
+        if (!strncmp(s.name, "griff", 5)) game.me.zoom = 1;
+        game.lineTime = 0;
+    }
+    if (s.stage == night::LANDING) for (int k = 0; k < 3; ++k) {
+        game.squad[k == 2 ? MILLER : k].pos = Vec{248.f + k * 1.6f, 355.f + k, 2};
+        game.squad[k].yaw = 1.2f;
+    }
+}
+
+template <class F> void measure(const char *name, F advance) {
+    unsigned build = 0, worst = 0, vertices = 0, dropped = 0;
+    uint64_t begin = timer_us_gettime64();
+    constexpr int FRAMES = 30;
+    for (int f = 0; f < FRAMES; ++f) {
+        advance(f, f == FRAMES - 1);
+        gfx::frame(game);
+        build += gfx::stats.buildUs;
+        if (gfx::stats.buildUs > worst) worst = gfx::stats.buildUs;
+        if (gfx::stats.vertices > vertices) vertices = gfx::stats.vertices;
+        dropped += gfx::stats.dropped;
+    }
+    printf("[tour] %s cpu_us=%u max_us=%u bild_us=%u eckpunkte=%u verworfen=%u verdeckt=%u listen=%u/%u/%u\n", name, build / FRAMES, worst,
+           unsigned((timer_us_gettime64() - begin) / FRAMES), vertices, dropped, gfx::stats.hidden, gfx::stats.list[0], gfx::stats.list[1], gfx::stats.list[2]);
+    printf("[tour] bereit %s\n", name);
+    for (int f = 0; f < 25; ++f) gfx::frame(game);
+}
+
+void visitNight() {
+    for (const NightStop &s : NIGHT_STOPS) if (wanted(s.name)) {
+        Input in;
+        in.fire = s.stage == night::FLY;
+        visit(s, in);
+        const bool portrait = !game.me.armed && !game.riding();
+        measure(s.name, [&](int, bool last) {
+            Player keep = game.me;
+            if (!game.riding()) keep.health = 100;
+            // die Zeit geht nur ein wenig weiter, damit das Bild zum Abschnitt passt
+            if (portrait) game.time += .02f; else game.step(in, last ? .02f : .004f);
+            float flash = game.me.flash, kick = game.me.kick;
+            game.me = keep;
+            game.me.flash = in.fire && last ? .04f : flash;
+            game.me.kick = kick;
+            game.black = 0;
+            if (portrait) game.screenTime = 0;
+            game.me.hurt = 0;
+        });
+    }
+}
 
 void visit(const Stop &s) {
+    if (s.screen == Game::TITLE) { game.title(); game.time = 20; return; }
     game.reset();
     game.screen = s.screen;
     game.goal = s.goal;
@@ -159,7 +300,7 @@ void visit(const Stop &s) {
         d.aim = d.home = d.pos + Vec{cosf(d.yaw), sinf(d.yaw)} * 40;
         d.timer = 20;
     };
-    if (!strcmp(s.name, "geschichte")) game.card = 2;
+    if (!strcmp(s.name, "geschichte")) game.card = 1;
     if (!strcmp(s.name, "zielen")) game.me.zoom = 1;
     if (!strcmp(s.name, "rudel") || !strcmp(s.name, "zielen") || !strcmp(s.name, "gefallen")) {
         put(4, RAPTOR, 4.2f, -.9f, 2.5f, CHARGE); put(5, RAPTOR, 7.5f, 2.6f, 2.0f, STALK);
@@ -188,48 +329,39 @@ void tour() {
 #ifdef OFFEN
     gfx::culling = false;
 #endif
-    for (;;) for (const Stop &s : STOPS) {
-        visit(s);
-        unsigned build = 0, worst = 0, vertices = 0, dropped = 0;
-        uint64_t begin = timer_us_gettime64();
-        constexpr int FRAMES = 30;
-        for (int f = 0; f < FRAMES; ++f) {
-            // Rauch und Gang laufen weiter, der Spieler steht
-            for (int k = 0; k < (f ? 1 : 60); ++k) {
-                Player keep = game.me;
-                Dino dinos[Game::DINOS];
-                memcpy(static_cast<void *>(dinos), game.dino, sizeof dinos);
-                Soldier mate = game.squad[WHITLOCK];
-                game.step(Input{}, 1 / 30.f);
-                if (mate.speed > 0 || !strcmp(s.name, "trupp")) {
-                    mate.ready = game.squad[WHITLOCK].ready;
-                    mate.flash = f == FRAMES - 1 && !mate.speed ? .06f : 0;
-                    mate.pitch = game.squad[WHITLOCK].pitch;
-                    if (!mate.speed) mate.yaw = game.squad[WHITLOCK].yaw;
-                    mate.phase += mate.speed / 30 / 2.4f;
-                    mate.phase -= floorf(mate.phase);
-                    game.squad[WHITLOCK] = mate;
+    for (;;) {
+        visitNight();
+        for (const Stop &s : STOPS) if (wanted(s.name)) {
+            visit(s);
+            measure(s.name, [&](int f, bool last) {
+                // Rauch und Gang laufen weiter, der Spieler steht
+                for (int k = 0; k < (f ? 1 : 60); ++k) {
+                    Player keep = game.me;
+                    Dino dinos[Game::DINOS];
+                    memcpy(static_cast<void *>(dinos), game.dino, sizeof dinos);
+                    Soldier mate = game.squad[WHITLOCK];
+                    game.step(Input{}, 1 / 30.f);
+                    if (mate.speed > 0 || !strcmp(s.name, "trupp")) {
+                        mate.ready = game.squad[WHITLOCK].ready;
+                        mate.flash = last && !mate.speed ? .06f : 0;
+                        mate.pitch = game.squad[WHITLOCK].pitch;
+                        if (!mate.speed) mate.yaw = game.squad[WHITLOCK].yaw;
+                        mate.phase += mate.speed / 30 / 2.4f;
+                        mate.phase -= floorf(mate.phase);
+                        game.squad[WHITLOCK] = mate;
+                    }
+                    game.me = keep;
+                    for (int q = 0; q < Game::DINOS; ++q) {
+                        float ph = dinos[q].phase + dinos[q].speed / 30 / (dinos[q].species == RAPTOR ? 1.7f : 5.4f);
+                        dinos[q].phase = ph - floorf(ph);
+                        dinos[q].jaw = dinos[q].mood == CHARGE ? .6f : 0;
+                    }
+                    memcpy(static_cast<void *>(game.dino), dinos, sizeof dinos);
+                    game.screen = s.screen;
+                    if (s.screen == Game::INTRO) { game.card = 1; game.screenTime = 2; }
                 }
-                game.me = keep;
-                for (int q = 0; q < Game::DINOS; ++q) {
-                    float ph = dinos[q].phase + dinos[q].speed / 30 / (dinos[q].species == RAPTOR ? 1.7f : 5.4f);
-                    dinos[q].phase = ph - floorf(ph);
-                    dinos[q].jaw = dinos[q].mood == CHARGE ? .6f : 0;
-                }
-                memcpy(static_cast<void *>(game.dino), dinos, sizeof dinos);
-                game.screen = s.screen;
-                if (s.screen == Game::INTRO) { game.card = 2; game.screenTime = 2; }
-            }
-            gfx::frame(game);
-            build += gfx::stats.buildUs;
-            if (gfx::stats.buildUs > worst) worst = gfx::stats.buildUs;
-            if (gfx::stats.vertices > vertices) vertices = gfx::stats.vertices;
-            dropped += gfx::stats.dropped;
+            });
         }
-        printf("[tour] %s cpu_us=%u max_us=%u bild_us=%u eckpunkte=%u verworfen=%u verdeckt=%u\n", s.name, build / FRAMES, worst,
-               unsigned((timer_us_gettime64() - begin) / FRAMES), vertices, dropped, gfx::stats.hidden);
-        printf("[tour] bereit %s\n", s.name);
-        for (int f = 0; f < 25; ++f) gfx::frame(game);
     }
 }
 #endif
@@ -237,16 +369,19 @@ void tour() {
 
 int main() {
     size_t size;
-    const uint8_t *data = asset("world.bin", size);
-    if (!data || !world.load(data, size)) { printf("[spaltzeit] Insel fehlt oder ist beschädigt\n"); return 1; }
+    for (int act = 0; act < 2; ++act) {
+        const uint8_t *data = asset(act == Game::BAY ? "world.bin" : "night.bin", size);
+        if (!data || !maps[act].load(data, size)) { printf("[spaltzeit] Karte %d fehlt oder ist beschädigt\n", act); return 1; }
+    }
     if (!gfx::init()) { printf("[spaltzeit] Grafik nicht bereit\n"); return 1; }
     initSound();
-    game.reset();
+    game.title();
     struct mallinfo mem = mallinfo();
     printf("[spaltzeit] bereit, Heap %d KB, Texturspeicher frei %u KB\n", mem.uordblks / 1024, unsigned(pvr_mem_available() / 1024));
 #ifdef TOUR
     tour();
 #endif
+    gfx::adapt = true;
     uint64_t last = timer_us_gettime64();
     unsigned frames = 0, cpu = 0, worst = 0, logic = 0;
     uint64_t since = last;
@@ -258,6 +393,8 @@ int main() {
 #ifdef PILOT
         in = play(game);
         static int goal = -1;
+        static int stage = -1;
+        if (game.prologue() && game.screen == Game::PLAY && game.stage != stage) printf("[pilot] Abschnitt %d, Leben %d, Rumpf %d\n", stage = game.stage, int(game.me.health), int(game.heli.hull));
         if (game.goal != goal) printf("[pilot] Ziel %d, Leben %d\n", goal = game.goal, int(game.me.health));
         if (game.screen == Game::OUTRO && game.card == 5) { printf("[pilot] Kapitel geschafft, %d Neustarts\n", game.deaths); return 0; }
 #endif

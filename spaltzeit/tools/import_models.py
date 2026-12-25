@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import bpy
+import bmesh
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -47,7 +48,7 @@ def mirror(chain):
 # z oben. y = None heißt: Mitte des Körpers an dieser Stelle.
 R_LEG = [(-.42, .19, .60), (-.33, .19, .30), (-.58, .185, .04), (-.44, .19, -.17), (-.20, .22, -.20)]
 R_ARM = [(-.05, .27, .70), (.05, .345, .48), (.155, .35, .28), (.06, .36, .12)]
-M_ARM = [(-.12, .19, .54), (-.10, .345, .36), (.04, .485, .21), (.13, .52, .15), (.17, .535, .11), (.23, .555, .055)]
+M_ARM = [(-.12, .19, .54), (-.10, .345, .36), (.04, .485, .21), (.13, .52, .15)]
 M_LEG = [(-.09, .10, .0), (-.08, .125, -.42), (-.14, .145, -.80), (.06, .15, -.86)]
 T_L = [(-.85, .38, 2.1), (-.45, .36, 1.25), (-.52, .27, .72), (-.10, .30, .16), (.50, .36, .05)]
 T_R = [(-1.15, -.36, 2.1), (-1.85, -.34, 1.25), (-2.25, -.27, .72), (-2.0, -.30, .16), (-1.45, -.38, .05)]
@@ -81,20 +82,55 @@ MODELS = {
         mouth=None),
     "soldier": dict(
         file="dcbe89cd", turn=90, scale=.9, unit=1, origin=(-.09, 0, -.9), size=1024,
-        drop=[], teeth={f"Material.01{k}": (None, 80) for k in range(4)},
+        drop=[], teeth={**{f"Material.01{k}": (None, 80) for k in range(4)}, "pith": (4, 999)},
         hide=lambda name, mat, c: mat in ("Chrome", "TanPlastic") or name in ("defaultMaterial.007", "defaultMaterial.009"),
         shrink={"Skin": 1.9, "Chrome": .5, "TanPlastic": .5},
         paint={"Cloth": ((1.42, 1.44, 1.12), 0), "Helmet": ((1.2, 1.26, .94), .09), "Leather": ((.8, .72, .66), 0)},
-        levels=(3800, 1700, 420), keep=(4, 7, 8, 9, 12, 13, 14), voxel=.012, gain=1.35, saturation=1.0,
+        levels=(3800, 1700, 420), keep=(4, 7, 10), voxel=.012, gain=1.35, saturation=1.0,
         bones=[((-.09, 0, .02), (-.09, 0, .17), FRONT), ((-.09, 0, .17), (-.09, 0, .38), FRONT), ((-.09, 0, .38), (-.10, 0, .60), FRONT), ((-.10, 0, .60), (-.07, 0, .70), FRONT), ((-.07, 0, .70), (-.07, 0, .90), FRONT)]
-        + [(c[k], c[k + 1], UP if k > 1 else FRONT) for c in (M_ARM, mirror(M_ARM)) for k in range(5)]
+        + [(c[k], c[k + 1], UP if k > 1 else FRONT) for c in (M_ARM, mirror(M_ARM)) for k in range(3)]
         + [(c[k], c[k + 1], UP if k > 1 else FRONT) for c in (M_LEG, mirror(M_LEG)) for k in range(3)],
         mouth=None),
-    "arms": dict(like="soldier", levels=(2200,), only=(6, 7, 8, 9, 11, 12, 13, 14)),
+    "enemy": dict(
+        like="soldier", own=True, size=512, pith=True, saturation=.9, gain=1.3,
+        hide=lambda name, mat, c: mat in ("Chrome", "TanPlastic", "Helmet") or name in ("defaultMaterial.007", "defaultMaterial.009", "defaultMaterial.005", "defaultMaterial.006", "Hut.inner"),
+        drop=["defaultMaterial.019"],
+        paint={"Cloth": ((1.30, 1.28, .80), 0), "Leather": ((.55, .50, .42), 0), "Skin": ((.80, .68, .56), 0)},
+        levels=(2200, 900, 170, 70)),
 }
 
 
-WEAPON = dict(file="108f19f0", turn=0, scale=1, unit=.01138, origin=(-12.5, 5.6, 24.5), size=256, drop=[], teeth={}, gain=1.6, saturation=.72, levels=(1500, 420))
+# Waffen: nach der Drehung zeigt der Lauf nach +x. `origin` liegt über dem Abzug,
+# `cut` wirft Flächen nach ihrer Lage weg (Meter, vom Ursprung aus).
+WEAPONS = {
+    "rifle": dict(file="108f19f0", turn=0, scale=1, unit=.01138, origin=(-12.5, 5.6, 24.5), size=256, gain=1.6, saturation=.72, levels=(1500, 420)),
+    "m60": dict(file="e052e7fd", turn=180, scale=1, unit=.00121, origin=(-900, 230, 150), size=512, gain=1.5, saturation=.55, levels=(2300,), steel=.22,
+                paint={"Material.002": ((.62, .60, .50), 0)}, place={"Material.001": (.5, 0, 512), "Material.004": (.5, 256, 512), "Material.002": (.5, 0, 256)},
+                cut=lambda p: p.x < -.15 or p.x > .60 and (p.z < -.045 or abs(p.y) > .03) or (p.x > .15 and p.x < .21 and p.z > .075)),
+    "ak": dict(file="a1a17503", turn=-90, scale=1, unit=.0026, origin=(-82, 0, 12), size=256, gain=1.4, saturation=.9, levels=(900, 420),
+               place={"mat1": (.5, 0, 512), "Mat2": (.5, 256, 512)}, cut=lambda p: p.x > .54 or p.z < -.156 or (p.z < -.051 and (p.x > .19 or p.x < -.14)) or p.z < min(0, .27 - 1.35 * p.x) - .16),
+}
+
+
+def doorway(bm):
+    """Die Schiebetür der Kabine steht offen: Rumpf dort aufschneiden (Vorlage zeigt sie zu)."""
+    for co, no in (((.877, 0, 0), (1, 0, 0)), ((-.28, 0, 0), (1, 0, 0)), ((0, 0, .50), (0, 0, 1)), ((0, 0, 1.42), (0, 0, 1))):
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no, dist=1e-5)
+    c = [(f, f.calc_center_median()) for f in bm.faces]
+    bmesh.ops.delete(bm, geom=[f for f, p in c if -.28 < p.x < .877 and .50 < p.z < 1.42 and abs(p.y) > .45], context="FACES")
+
+
+# Feste Dinge für das Vorspiel. Alle Bilder kommen später in einen Atlas (make_night.py).
+THINGS = {
+    "huey": dict(file="755d8518", turn=90, scale=1, unit=1.22, origin=(0, 0, 0), size=512, gain=1.8, saturation=.9, levels=(1500, 500),
+                 drop=["Glass", "Rotor"], edit=doorway, place={"lambert1": (.75, 0, 512), "Huey_inside_material": (.25, 384, 512)}),
+    "hut_a": dict(file="f6dc8926", turn=0, scale=1, unit=1, origin=(0, 0, 0), size=512, gain=1.5, saturation=1.0, levels=(1100, 320), place={"atap_house": (1, 0, 512)}, centre=True),
+    "hut_b": dict(file="a7ffdef4", turn=0, scale=1, unit=.115, origin=(0, 0, 0), size=512, gain=1.4, saturation=.8, levels=(700, 200), centre=True,
+                  place={"lambert73": (.5, 0, 512), "lambert74": (.5, 256, 512)}),
+    "bunker": dict(file="4aa4cfca", turn=0, scale=1, unit=1.7, origin=(0, 0, 0), size=256, gain=1.4, saturation=.9, levels=(420,), centre=True, place={"sandbagPillboxMetallicCovering": (1, 0, 512)}),
+    "crate": dict(file="aaa6d521", turn=0, scale=1, unit=.62, origin=(0, 0, 0), size=256, gain=1.4, saturation=.8, levels=(140,), centre=True, place={"Material": (1, 0, 512)}),
+    "pots": dict(file="7795c6a5", turn=0, scale=1, unit=.011, origin=(0, 0, 0), size=256, gain=1.3, saturation=.9, levels=(420,), centre=True, place={"Pottery": (1, 0, 512)}),
+}
 
 
 def ops_on(*obs):
@@ -130,6 +166,8 @@ def load(cfg):
         while len(o.data.uv_layers) > 1:
             o.data.uv_layers.remove(o.data.uv_layers[-1])
         obs.append(o)
+    if cfg.get("pith"):
+        obs.append(pith())
     for o in list(bpy.data.objects):
         if o.type != "MESH":
             bpy.data.objects.remove(o)
@@ -143,6 +181,36 @@ def load(cfg):
     bpy.ops.mesh.remove_doubles(threshold=1e-5)
     bpy.ops.object.mode_set(mode="OBJECT")
     bpy.ops.object.shade_smooth()
+    return o
+
+
+def pith():
+    """Tropenhelm der nordvietnamesischen Armee, als Drehkörper."""
+    line = [(0, .148), (.030, .145), (.060, .128), (.084, .098), (.096, .060), (.101, .030), (.104, .022), (.135, .004), (.152, -.014), (.148, -.019), (.100, .012)]
+    n, verts, faces = 16, [], []
+    for r, z in line:
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            verts.append((-.045 + 1.16 * r * math.cos(a), .98 * r * math.sin(a), .775 + z + .10 * r * math.cos(a) * -1))
+    for i in range(len(line) - 1):
+        for k in range(n):
+            faces.append((i * n + k, (i + 1) * n + k, (i + 1) * n + (k + 1) % n, i * n + (k + 1) % n))
+    me = bpy.data.meshes.new("pith")
+    me.from_pydata(verts, [], faces)
+    uv = me.uv_layers.new(name="old")
+    for p in me.polygons:
+        i, k = divmod(p.index, n)
+        for l, (a, b) in zip(p.loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            uv.data[l].uv = ((k + b) / n, (i + a) / len(line) * .5)
+    m = bpy.data.materials.new("Pith")
+    m.use_nodes = True
+    m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (.135, .130, .060, 1)
+    me.materials.append(m)
+    for name, v in (("tag", 5), ("hide", 0)):
+        a = me.attributes.new(name, "INT", "FACE")
+        a.data.foreach_set("value", [v] * len(me.polygons))
+    o = bpy.data.objects.new("pith", me)
+    bpy.context.scene.collection.objects.link(o)
     return o
 
 
@@ -269,7 +337,7 @@ def bake(o, cfg, name):
     light = fill((l[..., :3] @ grey + .004) / (c @ grey + .004), empty)
     light = np.clip(light, 0, 1.3)
     light = ndimage.zoom(light, 2, order=1)
-    skin = (a[..., 0] > a[..., 1] * 1.12) & (a[..., 0] > .35) & (name == "soldier")
+    skin = (a[..., 0] > a[..., 1] * 1.12) & (a[..., 0] > .35) & (name in ("soldier", "enemy"))
     floor = np.where(skin, .84, .55)            # zwischen den Fingern sähe man sonst Schlieren
     light = np.where(light < .8, .8 - (.8 - light) * (1 - floor) / .8, np.where(skin, np.minimum(light, 1), light))
     a = a * light[..., None]
@@ -277,7 +345,7 @@ def bake(o, cfg, name):
     a = a * cfg["gain"] ** (1 / 2.2) * np.array(cfg.get("tint", (1, 1, 1)))
     grey = (a @ (.3, .59, .11))[..., None]
     a = grey + (a - grey) * cfg["saturation"]
-    if name == "soldier":
+    if name in ("soldier", "enemy"):
         a = face(me, hands(me, a))
     im = Image.fromarray((np.clip(a, 0, 1) * 255).astype("u1")).resize((n // 2, n // 2), Image.LANCZOS)
     im.filter(ImageFilter.UnsharpMask(1, 60, 1)).save(OUT / f"{name}.jpg", quality=93)
@@ -323,6 +391,87 @@ def hands(me, a):
     tone = np.percentile(a[m], 60, axis=0)
     soft = ndimage.gaussian_filter(m.astype("f4"), n / 512)[..., None]
     return a * (1 - soft * .8) + tone * soft * .8
+
+
+def fingers(o, side):
+    """Punkte, Anteile und Gelenke einer Hand der Vorlage: vom Handgelenk aus über
+    die Oberfläche gemessen sind die Fingerspitzen die fernsten Stellen."""
+    me = o.data
+    skin = [p for p in me.polygons if me.materials[p.material_index].name == "Skin" and p.center.y * side > .25]
+    ids = np.unique([v for p in skin for v in p.vertices])
+    at = {v: i for i, v in enumerate(ids)}
+    P = np.array([me.vertices[v].co[:] for v in ids])
+    e = {tuple(sorted((at[a], at[b]))) for p in skin for a, b in p.edge_keys}
+    e = np.array(sorted(e))
+    from scipy.sparse.csgraph import connected_components
+    d = np.linalg.norm(P[e[:, 0]] - P[e[:, 1]], axis=1)
+    g = coo_matrix((d, (e[:, 0], e[:, 1])), (len(P),) * 2).tocsr()
+    _, label = connected_components(g, directed=False)
+    main = label == np.bincount(label).argmax()
+    wrist = np.array(M_ARM[2]) * (1, side, 1)
+    start = np.flatnonzero(main)[np.linalg.norm(P[main] - wrist, axis=1).argsort()[:12]]
+    far = dijkstra(g, directed=False, indices=start, min_only=True)
+    far[~np.isfinite(far)] = 0
+    tips, left = [], far.copy()
+    for _ in range(5):
+        t = int(left.argmax())
+        tips.append(t)
+        near = dijkstra(g, directed=False, indices=t)
+        left[near < .055] = 0
+    D = dijkstra(g, directed=False, indices=tips)
+    D[~np.isfinite(D)] = 9
+    # der Daumen liegt am weitesten vom Mittel der anderen weg
+    T = P[tips]
+    thumb = max(range(5), key=lambda k: np.linalg.norm(T[k] - T[[q for q in range(5) if q != k]].mean(0)))
+    rest = sorted((k for k in range(5) if k != thumb), key=lambda k: np.linalg.norm(T[k] - T[thumb]))
+    order = [thumb, *rest]
+    J, W = [], np.zeros((len(P), 16))
+    size = far.max() / .19
+    for f, k in enumerate(order):
+        band = lambda a: P[(D[k] > (a - .004) * size) & (D[k] < (a + .004) * size) & (D.argmin(0) == k)].mean(0)
+        l = (.028, .058, .100) if f == 0 else (.024, .049, .092) if f < 4 else (.020, .038, .074)
+        tip, dip, pip = P[tips[k]], band(l[0]), band(l[1])
+        mcp = pip + (pip - dip) / np.linalg.norm(pip - dip) * (l[2] - l[1]) * size
+        J.append((mcp, pip, dip, tip))
+        mine = D.argmin(0) == k
+        soft = lambda a, w=.007: np.clip((a * size - D[k]) / (2 * w * size) + .5, 0, 1)
+        a, b, c = soft(l[2] - .012, .012), soft(l[1]), soft(l[0], .005)
+        W[mine, 1 + f * 3] = (a - np.minimum(a, b))[mine]
+        W[mine, 2 + f * 3] = (b - np.minimum(b, c))[mine]
+        W[mine, 3 + f * 3] = c[mine]
+    # lose Teile (Fingernägel) gehen mit dem nächsten Punkt der Haut
+    tree = cKDTree(P[main])
+    lose = np.flatnonzero(~main)
+    if len(lose):
+        W[lose] = W[np.flatnonzero(main)[tree.query(P[lose])[1]]]
+    W[:, 0] = 1 - W[:, 1:].sum(1)
+    print("  Hand:", len(P), "Punkte, Länge", round(float(far.max()), 3), "Finger", [round(float(np.linalg.norm(j[3] - j[0])), 3) for j in J])
+    return ids, P, W, J, wrist
+
+
+def grip(o, cfg):
+    """Finger um das Gewehr schließen; Lage der Hände am Gewehr nach src/grip.h."""
+    sys.path.insert(0, str(Path(__file__).parent))
+    from grasp import Hand, Solid
+    from import_hands import GRIPS, gun
+    points, _ = gun("rifle")
+    g = GRIPS["rifle"]
+    solid = Solid(points, g["solid"])
+    text = "// Aus tools/import_models.py: Handknochen am Gewehr, je Hand Anfang, Richtung, Oberseite\n#pragma once\n#include \"vec.h\"\nconstexpr Vec GRIP[2][3] = {\n"
+    for side, key, k in ((1, "l", 7), (-1, "r", 10)):
+        ids, P, W, J, wrist = fingers(o, side)
+        h = Hand(P, W, J, wrist).place(solid, g[key]["at"], g[key]["dir"], g[key]["back"])
+        q = h.close(solid, (75, 95, 60), {**g[key].get("fixed", {}), **({2: (62, 58, 30)} if key == "r" else {})}, {}, np.array(g[key]["thumb"], float), ((8, 22, 18), (30, 46, 34)))
+        q = (q - h.t) @ h.R
+        for i, v in zip(ids, q):
+            o.data.vertices[i].co = v
+        a, b, hint = cfg["bones"][k]
+        a, b = np.array(a), np.array(b)
+        x = (b - a) / np.linalg.norm(b - a)
+        z = np.array(hint) - x * np.dot(hint, x)
+        z /= np.linalg.norm(z)
+        text += "    {" + ", ".join("{%.4ff, %.4ff, %.4ff}" % tuple(v) for v in (h.R @ a + h.t, h.R @ x, h.R @ z)) + "},\n"
+    (Path(__file__).parent.parent / "src/grip.h").write_text(text + "};\n")
 
 
 def bones_of(o, cfg):
@@ -523,9 +672,23 @@ def strips(T):
     return out
 
 
+def outside(bm):
+    """Flächen im Inneren wegwerfen: von dort kommt kein Strahl ins Freie."""
+    tree = BVHTree.FromBMesh(bm)
+    rays = [Vector(d).normalized() for d in itertools.product((-1, 0, 1), repeat=3) if any(d)]
+    size = max(max(v.co[k] for v in bm.verts) - min(v.co[k] for v in bm.verts) for k in range(3))
+    kill = []
+    for f in bm.faces:
+        c = f.calc_center_median()
+        if not any(tree.ray_cast(c + d * size * 1e-4 + f.normal * size * 1e-4 * (1 if d.dot(f.normal) > 0 else -1), d)[0] is None for d in rays):
+            kill.append(f)
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    return len(kill)
+
+
 def weapon(name):
-    """Das Gewehr: Lauf nach +x, Ursprung über dem Abzug, 1,12 m lang."""
-    cfg = WEAPON
+    """Waffe: Lauf nach +x, Ursprung über dem Abzug, in Metern."""
+    cfg = {"drop": [], "teeth": {}, **{**WEAPONS, **THINGS}[name]}
     done = OUT / f"{name}.blend"
     if done.exists():
         bpy.ops.wm.open_mainfile(filepath=str(done))
@@ -536,10 +699,27 @@ def weapon(name):
         bpy.ops.wm.save_as_mainfile(filepath=str(done))
     P = np.array([v.co[:] for v in o.data.vertices])
     print("  Maße", P.min(0), P.max(0))
+    if cfg.get("centre"):
+        cfg["origin"] = (*((P.min(0) + P.max(0)) / 2)[:2], P[:, 2].min())
     for level, count in enumerate(cfg["levels"]):
         q = o.copy()
         q.data = o.data.copy()
         bpy.context.scene.collection.objects.link(q)
+        if "cut" in cfg:
+            bm = bmesh.new()
+            bm.from_mesh(q.data)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if cfg["cut"]((f.calc_center_median() - Vector(cfg["origin"])) * cfg["unit"])], context="FACES")
+            print("  innen:", outside(bm), "von", len(bm.faces))
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.0004 / cfg["unit"])
+            bmesh.ops.dissolve_limit(bm, angle_limit=.07, verts=bm.verts, edges=bm.edges, delimit={"UV"})
+            bm.to_mesh(q.data)
+            bm.free()
+        if "edit" in cfg:
+            bm = bmesh.new()
+            bm.from_mesh(q.data)
+            cfg["edit"](bm)
+            bm.to_mesh(q.data)
+            bm.free()
         simplify(q, count, [0] * len(q.data.vertices))
         me, uv = q.data, q.data.uv_layers["pack"].data
         verts, T = {}, []
@@ -547,12 +727,22 @@ def weapon(name):
             t = []
             for l in f.loop_indices:
                 v = me.vertices[me.loops[l].vertex_index]
+                if "steel" in cfg:                         # brünierter Stahl als Kachel, Farbe je Punkt
+                    p = (v.co - Vector(cfg["origin"])) * cfg["unit"]
+                    axis = max(range(3), key=lambda k: abs(f.normal[k]))
+                    a, b = [q for k, q in enumerate(p) if k != axis]
+                    shine = max(0, v.normal.dot(Vector((.1, .45, .88)))) ** 6
+                    light = .50 + .30 * v.normal.z + .14 * v.normal.y
+                    base = (.44, .46, .30) if p.y > .055 else (.21, .215, .22)
+                    r, g, bl = (int(255 * min(1, c * light * 1.5 + shine * .22)) for c in base)
+                    t.append(verts.setdefault((*p, a / cfg["steel"], b / cfg["steel"], 0xff000000 | r << 16 | g << 8 | bl), len(verts)))
+                    continue
                 g = int(255 * min(1, .80 + .2 * v.normal.z))
                 t.append(verts.setdefault((*((v.co - Vector(cfg["origin"])) * cfg["unit"]), uv[l].uv[0], 1 - uv[l].uv[1], 0xff000000 | g << 16 | g << 8 | g), len(verts)))
             T.append(t)
         words = [w for s in strips([t for t in T if len(set(t)) == 3]) for w in [len(s)] + s] + [0]
         words += [0] * (len(words) & 1)
-        out = struct.pack("<4sIIIII", b"SPM1", 1, 9, 0, len(verts), 1 << 31 | len(words)) + b"".join(struct.pack("<fffffI", *v) for v in verts) + struct.pack(f"<{len(words)}H", *words)
+        out = struct.pack("<4sIIIII", b"SPM1", 1, 11 if name in THINGS else 9, 0, len(verts), 1 << 31 | len(words)) + b"".join(struct.pack("<fffffI", *v) for v in verts) + struct.pack(f"<{len(words)}H", *words)
         (OUT / f"{name}{level}.msh").write_bytes(out + b"\0" * (-len(out) % 4))
         print(f"  Stufe {level}: {len(T)} Dreiecke, {len(verts)} Punkte, {len(words)} Wörter")
 
@@ -598,7 +788,7 @@ def main(name):
     if base:
         cfg = {**MODELS[base], **cfg}
     print(name, flush=True)
-    done = OUT / f"{base or name}.blend"         # gebacken und gepackt, zum schnellen Nachbessern
+    done = OUT / f"{name if cfg.get('own') else base or name}.blend"         # gebacken und gepackt, zum schnellen Nachbessern
     if done.exists():
         bpy.ops.wm.open_mainfile(filepath=str(done))
         o = next(q for q in bpy.data.objects if q.type == "MESH")
@@ -606,6 +796,8 @@ def main(name):
         o = load(cfg)
         bake(o, cfg, name)
         bpy.ops.wm.save_as_mainfile(filepath=str(done))
+    if (base or name) == "soldier":
+        grip(o, cfg)
     bones = bones_of(o, cfg)
     field = Weights(o, bones, cfg)
     islands = Islands(o.data)
@@ -657,7 +849,6 @@ def main(name):
             bpy.context.scene.collection.objects.link(q)
             ops_on(q)
             kill = [p.index for p, a, h in zip(q.data.polygons, tag.data, o.data.attributes["hide"].data) if a.value != t or h.value]
-            import bmesh
             bm = bmesh.new()
             bm.from_mesh(q.data)
             bm.faces.ensure_lookup_table()
@@ -668,8 +859,8 @@ def main(name):
                 bpy.data.objects.remove(q)
                 continue
             if t:
-                want = list(cfg["teeth"].values())[t - 1][1] // (1, 3, 9)[level]
-                if level == 2:
+                want = list(cfg["teeth"].values())[t - 1][1] // (1, 3, 9, 27)[level]
+                if level >= 2:
                     want = 0
                 keep = [0] * len(q.data.vertices)
             else:
@@ -744,6 +935,7 @@ def main(name):
     (OUT / f"{name}.skn").write_bytes(out)
 
 
-OUT.mkdir(parents=True, exist_ok=True)
-for n in sys.argv[3:] or [*MODELS, "rifle"]:
-    weapon(n) if n == "rifle" else main(n)
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    for n in sys.argv[3:] or [*MODELS, *WEAPONS, *THINGS]:
+        (main if n in MODELS else weapon)(n)

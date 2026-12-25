@@ -19,7 +19,7 @@ der [Image Creator](tools/gdicreator/README.md).
 > **Weiteres Projekt in diesem Zweig:** [QRX OS One für Dreamcast](qrxos/README.md), ein nativer
 > Desktop für den SH-4 mit AROS-, Amiga-, Windows- und Linux-Programmen.
 
-> **Eigenes Spiel:** [SPALTZEIT](spaltzeit/README.md), ein Insel-Shooter mit Dinosauriern,
+> **Eigenes Spiel:** [SPALTZEIT](spaltzeit/README.md), ein Vietnam-Shooter, der in der Dinosaurierzeit landet,
 > unabhängig von Doom 3 und ohne fremde Spieldaten ([Vorlagen](spaltzeit/CREDITS.md)).
 
 ## Hauptmenü auf der Dreamcast

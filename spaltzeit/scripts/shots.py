@@ -19,7 +19,9 @@ from PIL import ImageGrab
 root = Path(__file__).resolve().parents[2]
 image, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 wanted = set(sys.argv[3:]) or {"titel", "wrack", "strand", "dschungel", "rudel", "see", "anhoehe", "jaeger", "spalt",
-                                "whitlock", "ruiz", "gewehr", "zielen", "feder", "zahn", "hals", "geschichte", "gefallen", "trupp", "marsch"}
+                                "whitlock", "ruiz", "gewehr", "zielen", "feder", "zahn", "hals", "geschichte", "gefallen", "trupp", "marsch",
+                                "dorf", "abwehr", "napalm", "flucht", "rueckblick", "falle", "draht", "mine", "brand", "lichtung",
+                                "flug1", "flug2", "flug3", "treffer", "absturz", "feind", "feind2", "griff", "griff2", "dale", "miller", "kowalski"}
 out.mkdir(parents=True, exist_ok=True)
 display = f":{90 + os.getpid() % 900}"
 home = tempfile.mkdtemp()
