@@ -391,6 +391,9 @@ idAI::idAI() {
 	dcLookFrame			= 0;
 #endif
 	focusAlignTime		= 0;
+#ifdef ID_DREAMCAST_PORT
+	dcPushTime = -1000;
+#endif
 }
 
 /*
@@ -4430,9 +4433,18 @@ void idAI::PushWithAF( void ) {
 	idVec3 vel;
 	int num_pushed;
 
+#ifdef ID_DREAMCAST_PORT
+	// who touched nobody a moment ago need not look again in every step
+	if ( !attack.Length() && gameLocal.time >= dcPushTime && gameLocal.time - dcPushTime < 60 ) {
+		return;
+	}
+#endif
 	num_pushed = 0;
 	af.ChangePose( this, gameLocal.time );
 	int num = af.EntitiesTouchingAF( touchList );
+#ifdef ID_DREAMCAST_PORT
+	dcPushTime = num ? -1000 : gameLocal.time;
+#endif
 	for( i = 0; i < num; i++ ) {
 		if ( touchList[ i ].touchedEnt->IsType( idProjectile::Type ) ) {
 			// skip projectiles

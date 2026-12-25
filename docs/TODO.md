@@ -217,6 +217,8 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 - [x] Volle Szenen, vor allem das Intro mit dem Fenster zum Mars: 78–84 → 39–44 ms
   pro Bild (Monitore aus einer Aufzeichnung, grobe Fassung ferner Figuren,
   Materialien beim Laden), siehe `docs/PERFORMANCE.md`
+- [x] Spiellogik in vollen Räumen: The Dark Mod mit Gästen 57 → 40 ms, Intro
+  mit Fenster 39–44 → 36–40 ms pro Bild, siehe `docs/PERFORMANCE.md`
 - [x] GUIs in der Welt (Konsolen, Monitore, Türen, Aufzüge) ohne
   Fensterbaum, solange sie nicht benutzt werden: nach dem Laden werden die
   Fenster wieder freigegeben, beim Zeichnen, bei Eingaben, benannten
@@ -375,7 +377,7 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 - [x] Spiellogik beschleunigt: Posen und Blickrichtung nur einmal pro Bild,
   siehe [PERFORMANCE.md](PERFORMANCE.md)
-- 🟠 The Dark Mod: Räume mit vielen Figuren (sieben Gäste: 11 FPS)
+- 🟠 The Dark Mod: Räume mit vielen Figuren (sieben Gäste: rund 25 FPS, vorher 17)
 - 🔴 Spiellogik mit 30 Hz, Gegner-KI, Waffen auf echten Karten
 - [x] Controller (`dc/sys/dc_input.cpp`), Belegung über `bind JOY_…`,
   Pausenmenü auf Start, „New Game“ startet die erste konvertierte Karte

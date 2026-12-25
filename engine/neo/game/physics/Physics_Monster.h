@@ -151,6 +151,10 @@ private:
 	monsterMoveResult_t		SlideMove( idVec3 &start, idVec3 &velocity, const idVec3 &delta );
 	monsterMoveResult_t		StepMove( idVec3 &start, idVec3 &velocity, const idVec3 &delta );
 	void					Rest( void );
+#ifdef ID_DREAMCAST_PORT
+	idVec3					dcPending;		// movement left for the next step (see Evaluate)
+	int						dcFullTime;		// last complete Evaluate
+#endif
 };
 
 #endif /* !__PHYSICS_MONSTER_H__ */

@@ -28,6 +28,10 @@ static bool versioned = RegisterVersionedFile("$Source$  $Revision$   $Date$");
 #include "../FrobDoor.h"
 #include "Force_Push.h"
 
+#ifdef ID_DREAMCAST_PORT
+extern int dc_stepsLeft;
+#endif
+
 CLASS_DECLARATION( idPhysics_Actor, idPhysics_Player )
 END_CLASS
 
@@ -1725,7 +1729,20 @@ void idPhysics_Player::CheckGround( void ) {
 	// set the clip model origin before getting the contacts
 	clipModel->SetPosition( current.origin, clipModel->GetAxis() );
 
+#ifdef ID_DREAMCAST_PORT
+	// Not moved since the last look, in the same step or in a step before a
+	// picture (see dc_stepsLeft): the ground is still the same. Among many
+	// others this look is the most expensive part of the player.
+	const float dcTop = clipModel->GetBounds()[1][2];
+	const int dcAge = gameLocal.time - dcGroundTime;
+	const bool dcSame = ( dcAge == 0 || ( dc_stepsLeft > 0 && dcAge > 0 && dcAge < 60 ) ) && current.origin == dcGroundOrigin &&
+		dcTop == dcGroundTop && contacts.Num() == dcGroundContacts && clipMask == dcGroundMask;
+	if ( !dcSame ) {
+		EvaluateContacts();
+	}
+#else
 	EvaluateContacts();
+#endif
 
 	// setup a ground trace from the contacts
 	groundTrace.endpos = current.origin;
@@ -1741,7 +1758,22 @@ void idPhysics_Player::CheckGround( void ) {
 		groundTrace.fraction = 1.0f;
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( dcSame ) {
+		contents = dcGroundContents;
+	} else {
+		// only solid things matter below: spares the test against every body nearby
+		contents = gameLocal.clip.Contents( current.origin, clipModel, clipModel->GetAxis(), MASK_SOLID, self );
+		dcGroundTime = gameLocal.time;
+		dcGroundOrigin = current.origin;
+		dcGroundTop = dcTop;
+		dcGroundContacts = contacts.Num();
+		dcGroundMask = clipMask;
+		dcGroundContents = contents;
+	}
+#else
 	contents = gameLocal.clip.Contents( current.origin, clipModel, clipModel->GetAxis(), -1, self );
+#endif
 	if ( contents & MASK_SOLID )
 	{
 		// do something corrective if stuck in solid
@@ -2823,6 +2855,12 @@ idPhysics_Player::idPhysics_Player( void )
 	// bounds extend downwards so that player can't lean over very high ledges
 	idVec3 lowerPoint(0,0,-15.0f);
 	m_LeanViewBounds.AddPoint( lowerPoint );
+#ifdef ID_DREAMCAST_PORT
+	dcGroundTime = -1000;
+	dcGroundContacts = dcGroundMask = dcGroundContents = 0;
+	dcGroundTop = 0.0f;
+	dcGroundOrigin.Zero();
+#endif
 }
 
 /*

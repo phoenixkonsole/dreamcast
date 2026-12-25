@@ -234,6 +234,10 @@ const idEventDef EV_GetMainAmbientLight("getMainAmbientLight", EventArgs(), 'e',
 // tels #3271 - get the difficulty level during this mission
 const idEventDef EV_GetDifficultyLevel("getDifficultyLevel", EventArgs(), 'd', "Returns 0 (Easy), 1 (Medium) or 2 (Hard), depending on the difficulty level of the current mission.");
 
+#ifdef ID_DREAMCAST_PORT
+extern int dc_stepsLeft;
+#endif
+
 CLASS_DECLARATION( idClass, idThread )
 	EVENT( EV_Thread_Execute,				idThread::Event_Execute )
 	EVENT( EV_Thread_TerminateThread,		idThread::Event_TerminateThread )
@@ -1062,6 +1066,20 @@ idThread::Event_Execute
 */
 void idThread::Event_Execute( void ) {
 #ifdef ID_DREAMCAST_PORT
+	// The script of the moving torch lights works out the place from the time.
+	// It is only needed before a picture (see dc_stepsLeft), and near the player.
+	const function_t *func = interpreter.GetCurrentFunction();
+	if ( func && !manualControl && !idStr::Cmp( func->Name(), "rand_osc::MoveLoop" ) ) {
+		if ( dc_stepsLeft > 0 ) {
+			PostEventMS( &EV_Thread_Execute, 1 );
+			return;
+		}
+		idEntity *light = gameLocal.FindEntity( threadName.c_str() );
+		if ( light && !gameLocal.InPlayerPVS( light ) ) {
+			PostEventMS( &EV_Thread_Execute, 100 );
+			return;
+		}
+	}
     // Only defer scheduled resumptions. Direct and manually controlled
     // calls may have synchronous return values or gameplay dependencies.
     if (!manualControl && gameLocal.GameState()==GAMESTATE_ACTIVE &&

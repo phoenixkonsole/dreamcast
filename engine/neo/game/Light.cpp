@@ -53,6 +53,10 @@ const idEventDef EV_Light_Off( "Off", NULL );
 const idEventDef EV_Light_FadeOut( "fadeOutLight", "f" );
 const idEventDef EV_Light_FadeIn( "fadeInLight", "f" );
 
+#ifdef ID_DREAMCAST_PORT
+extern int dc_stepsLeft;
+#endif
+
 CLASS_DECLARATION( idEntity, idLight )
 	EVENT( EV_Light_SetShader,		idLight::Event_SetShader )
 	EVENT( EV_Light_GetLightParm,	idLight::Event_GetLightParm )
@@ -746,6 +750,12 @@ idLight::Present
 ================
 */
 void idLight::Present( void ) {
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft > 0 && lightDefHandle != -1 ) {
+		return;		// the last step before the picture does it (TH_UPDATEVISUALS stays set)
+	}
+#endif
+
 	// don't present to the renderer if the entity hasn't changed
 	if ( !( thinkFlags & TH_UPDATEVISUALS ) ) {
 		return;
