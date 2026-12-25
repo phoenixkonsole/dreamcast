@@ -210,11 +210,12 @@ const T *Find( const T *list, int num, unsigned hash ) {
 // berserk mixes the frame before into the new one.
 struct {
 	pvr_ptr_t	mem[2];
-	int			height;			// of 512 x 480 or 512 x 256
+	int			width, height;	// 640 x 480, 512 x 480 or 512 x 256
 	int			turn;			// the one for this frame
 	bool		wanted;			// by the last frame
 	bool		both;			// berserk too
 	bool		before;			// the other one has the last frame
+	bool		game;			// for the game, not only for the haze
 	int			lastUsed;
 } screen;
 
@@ -3771,6 +3772,20 @@ void DrawLit( void ) {
 
 // ----------------------------------------------------------------- entities
 
+const int	MAX_HAZE = 20;
+const int	HAZE_CELLS = 5;
+const float	LEAST_HAZE = 0.5f;		// weaker is hardly seen: the torches of The Dark Mod
+struct HazePiece { float x[4], y[4], strength; bool ring; };
+struct {
+	HazePiece	list[MAX_HAZE];
+	int			num;
+	bool		shown;			// this frame, else the next one
+	float		magnitude;		// of what is noted now, 0: particles are drawn
+	bool		ring;
+} haze;
+idCVar r_dcHaze( "r_dcHaze", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "hot air and explosions bend the view" );
+void FindHaze( const idParticleStage *stage, const idRenderEntityLocal *e );
+
 bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *planes ) {
 	for ( int i = 0; i < 4; i++ ) {
 		const idPlane &p = planes[i];
@@ -4103,6 +4118,8 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 			const int material = MaterialIndex( stage->material );
 			if ( material >= 0 ) {
 				Defer( 1, 4, NULL, stage, e, material, false );
+			} else if ( sceneDepth == 1.0f && r_dcHaze.GetBool() ) {
+				FindHaze( stage, e );
 			}
 		}
 		return;
@@ -4599,10 +4616,11 @@ bool HudHook( int time, bool done ) {
 	return true;
 }
 
-void ScreenHeader( pvr_list_t list, pvr_ptr_t mem, bool blend, bool offset = false ) {
+void ScreenHeader( pvr_list_t list, pvr_ptr_t mem, bool blend, bool offset = false, bool filter = true ) {
 	pvr_poly_cxt_t ctx;
 	pvr_poly_hdr_t hdr;
-	pvr_poly_cxt_txr( &ctx, list, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, 512, screen.height > 256 ? 512 : 256, mem, PVR_FILTER_BILINEAR );
+	pvr_poly_cxt_txr( &ctx, list, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED | ( screen.width == 640 ? PVR_TXRFMT_X32_STRIDE : 0 ),
+		screen.width == 640 ? 1024 : 512, screen.height == 480 ? 512 : 256, mem, filter || screen.width != 640 ? PVR_FILTER_BILINEAR : PVR_FILTER_NONE );
 	ctx.gen.culling = PVR_CULLING_NONE;
 	ctx.txr.uv_clamp = PVR_UVCLAMP_UV;
 	ctx.txr.env = PVR_TXRENV_MODULATEALPHA;
@@ -4626,8 +4644,8 @@ void ScreenCorner( float x, float y, float z, float s, float t, unsigned argb, b
 	v->x = x * 640.0f * scaleX;
 	v->y = y * 480.0f * scaleY;
 	v->z = z;
-	v->u = s;
-	v->v = screen.height > 256 ? t * ( 480.0f / 512.0f ) : t;
+	v->u = screen.width == 640 ? s * ( 640.0f / 1024.0f ) : s;
+	v->v = screen.height == 480 ? t * ( 480.0f / 512.0f ) : t;
 	v->argb = argb;
 	v->oargb = offset;
 	pvr_dr_commit( v );
@@ -4705,17 +4723,28 @@ bool PrepareScreen() {
 	screen.lastUsed = frame;
 	if ( !screen.mem[0] ) {
 		screen.turn = 0;
-		screen.height = 480;
-		screen.mem[0] = pvr_mem_malloc( 512 * 480 * 2 );
-		screen.mem[1] = screen.mem[0] && screen.both ? pvr_mem_malloc( 512 * 480 * 2 ) : NULL;
-		if ( !screen.mem[0] || ( screen.both && !screen.mem[1] ) ) {
+		for ( screen.width = 640; ; screen.width = 512 ) {
+			screen.height = 480;
+			screen.mem[0] = pvr_mem_malloc( screen.width * 480 * 2 );
+			screen.mem[1] = screen.mem[0] && screen.both ? pvr_mem_malloc( screen.width * 480 * 2 ) : NULL;
+			if ( screen.mem[0] && ( !screen.both || screen.mem[1] ) ) {
+				break;
+			}
 			FreeScreen();
-			screen.height = 256;
-			screen.mem[0] = AllocVideo( 512 * 256 * 2 );
+			if ( !screen.game ) {
+				return false;		// no picture gets coarser for some hot air
+			}
+			if ( screen.width == 512 ) {
+				screen.height = 256;
+				screen.mem[0] = AllocVideo( 512 * 256 * 2 );
+				break;
+			}
 		}
+	} else if ( !screen.game && screen.width != 640 ) {
+		return false;
 	}
 	if ( screen.mem[0] && screen.both && !screen.mem[1] ) {
-		screen.mem[1] = AllocVideo( 512 * screen.height * 2 );
+		screen.mem[1] = AllocVideo( screen.width * screen.height * 2 );
 	}
 	return screen.mem[0] != NULL;
 }
@@ -5039,6 +5068,112 @@ void DrawSkinGui( const byte *blob, const SkinChunk &c, const idRenderEntityLoca
 
 // As idRenderModelPrt::InstantiateDynamicModel, but every particle goes to
 // the PowerVR at once, nothing is kept.
+// Hot air and the rings of explosions bend what is behind them. The view goes
+// into a texture first and from there onto the screen, where these places
+// show it once more, a bit beside. The PC looks up how far in a normal map,
+// here waves take its place. What a wall hides is left out; people and
+// things in front of it are not checked.
+
+void NoteHaze( const Out o[4], const idDrawVert *verts, const idRenderEntityLocal *e ) {
+	const float w = ( o[0].w + o[1].w + o[2].w + o[3].w ) * 0.25f;
+	const float fade = Max( Max( verts->color[0], verts->color[1] ), verts->color[2] ) * verts->color[3] * ( 1.0f / ( 255.0f * 255.0f ) );
+	if ( haze.num >= MAX_HAZE || w > 700.0f || fade < 0.05f ) {
+		return;
+	}
+	HazePiece &h = haze.list[haze.num];
+	int out = 15;
+	float left = 1e9f, right = -1e9f;
+	for ( int k = 0; k < 4; k++ ) {
+		if ( o[k].w < NEAR_Z ) {
+			return;
+		}
+		const float inv = 1.0f / o[k].w;
+		h.x[k] = o[k].x * inv * ( 1.0f / 640.0f );
+		h.y[k] = o[k].y * inv * ( 1.0f / 480.0f );
+		out &= ( h.x[k] < 0.0f ) | ( h.x[k] > 1.0f ) << 1 | ( h.y[k] < 0.0f ) << 2 | ( h.y[k] > 1.0f ) << 3;
+		left = Min( left, h.x[k] );
+		right = Max( right, h.x[k] );
+	}
+	// as in heatHaze.vfp: at most 2 % of the picture times the magnitude. Less
+	// than 2 or 3 pixels are not worth the 2 ms.
+	h.strength = Min( view.sx / ( 320.0f * w ), 0.02f ) * haze.magnitude * fade * ( haze.ring ? 1.0f : 0.5f );
+	h.ring = haze.ring;
+	if ( out || right - left < 0.02f || h.strength < 0.004f ) {
+		return;
+	}
+	h.strength = Min( h.strength, ( right - left ) * ( h.ring ? 0.3f : 0.2f ) );
+	const idVec3 mid = ( verts[0].xyz + verts[1].xyz + verts[2].xyz + verts[3].xyz ) * 0.25f * e->parms.axis + e->parms.origin;
+	modelTrace_t trace;
+	static_cast<idRenderWorldLocal *>( gameRenderWorld )->FastWorldTrace( trace, view.origin, mid );
+	if ( ( 1.0f - trace.fraction ) * w < 12.0f ) {		// many begin in the floor
+		haze.num++;
+	}
+}
+
+void DrawHaze( pvr_ptr_t from, float shiftX, float shiftY, unsigned rgb ) {
+	if ( !haze.num ) {
+		return;
+	}
+	ScreenHeader( PVR_LIST_TR_POLY, from, false, true );
+	const float time = picView.floatTime;
+	const unsigned argb = 0xff000000u | rgb, offset = 0x020102 & rgb;
+	const float w = 1.0f - shiftX, h = 1.0f - shiftY;
+	struct Corner { float x, y, s, t; };
+	const auto place = []( const HazePiece &p, float u, float v ) {
+		Corner c;
+		c.x = ( p.x[0] * ( 1.0f - u ) + p.x[1] * u ) * ( 1.0f - v ) + ( p.x[2] * ( 1.0f - u ) + p.x[3] * u ) * v;
+		c.y = ( p.y[0] * ( 1.0f - u ) + p.y[1] * u ) * ( 1.0f - v ) + ( p.y[2] * ( 1.0f - u ) + p.y[3] * u ) * v;
+		return c;
+	};
+	const auto bend = [=]( Corner &c, float dx, float dy ) {
+		c.s = shiftX + idMath::ClampFloat( 0.0f, 1.0f, c.x + dx ) * w;
+		c.t = shiftY + idMath::ClampFloat( 0.0f, 1.0f, c.y + dy ) * h;
+	};
+	const auto send = [=]( const Corner *above, const Corner *now, int num ) {
+		for ( int x = 0; x < num; x++ ) {
+			ScreenCorner( above[x].x, above[x].y, 0.000015f, above[x].s, above[x].t, argb, false, offset );
+			ScreenCorner( now[x].x, now[x].y, 0.000015f, now[x].s, now[x].t, argb, x == num - 1, offset );
+		}
+		kept += num * 2 * 28;
+	};
+	for ( int i = 0; i < haze.num; i++ ) {
+		const HazePiece &p = haze.list[i];
+		if ( p.ring ) {
+			// where vpring2 times vpring1_alpha is not 0, and how much it is there
+			static const float ring[5][2] = { { 0.36f, 0.0f }, { 0.44f, 0.17f }, { 0.53f, 0.42f }, { 0.62f, 0.22f }, { 0.70f, 0.0f } };
+			const int N = 20;
+			Corner row[2][N + 1];
+			for ( int r = 0; r < 5; r++ ) {
+				for ( int k = 0; k <= N; k++ ) {
+					const float a = ( k % N ) * ( idMath::TWO_PI / N );
+					const float x = idMath::Cos16( a ), y = idMath::Sin16( a );
+					Corner &c = row[r & 1][k];
+					c = place( p, 0.5f + 0.5f * ring[r][0] * x, 0.5f + 0.5f * ring[r][0] * y );
+					bend( c, -x * ring[r][1] * p.strength, -y * ring[r][1] * p.strength );
+				}
+				if ( r ) {
+					send( row[~r & 1], row[r & 1], N + 1 );
+				}
+			}
+			continue;
+		}
+		Corner row[2][HAZE_CELLS + 1];
+		for ( int y = 0; y <= HAZE_CELLS; y++ ) {
+			const float v = (float)y / HAZE_CELLS, b = v * 2.0f - 1.0f;
+			for ( int x = 0; x <= HAZE_CELLS; x++ ) {
+				const float u = (float)x / HAZE_CELLS, a = u * 2.0f - 1.0f;
+				Corner &c = row[y & 1][x];
+				c = place( p, u, v );
+				const float in = ( 1.0f - a * a ) * ( 1.0f - b * b ) * p.strength;		// 0 at the edge: no seam
+				bend( c, idMath::Sin( c.y * 40.0f + time * 9.0f ) * in, idMath::Sin( c.x * 31.0f + time * 7.0f ) * in );
+			}
+			if ( y ) {
+				send( row[~y & 1], row[y & 1], HAZE_CELLS + 1 );
+			}
+		}
+	}
+}
+
 void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e ) {
 	TIME_PART( PART_PARTICLES );
 	static idDrawVert verts[4 * 32];
@@ -5089,6 +5224,10 @@ void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e )
 				o[k].v = v.st.y;
 				o[k].color = (unsigned)v.color[3] << 24 | v.color[0] << 16 | v.color[1] << 8 | v.color[2];
 				clip |= o[k].w < NEAR_Z;
+			}
+			if ( haze.magnitude ) {
+				NoteHaze( o, verts + i, e );
+				continue;
 			}
 			if ( fog ) {
 				FogCorners( o, 4 );
@@ -5533,6 +5672,33 @@ void DrawSky( void ) {
 		statTris += N * N * 2;
 	}
 	depthScale = 1.0f;
+}
+
+// Does this stage bend the view? The converter leaves its material out.
+void FindHaze( const idParticleStage *stage, const idRenderEntityLocal *e ) {
+	const idMaterial *m = stage->material;
+	const shaderStage_t *s = m->GetNumStages() ? m->GetStage( 0 ) : NULL;
+	if ( !s || !s->newStage || s->newStage->numFragmentProgramImages < 2 ) {
+		return;
+	}
+	const float *regs = m->ConstantRegisters();
+	float evaluated[64];
+	if ( !regs ) {
+		if ( m->GetNumRegisters() > 64 ) {
+			return;
+		}
+		m->EvaluateRegisters( evaluated, e->parms.shaderParms, &picView, NULL );
+		regs = evaluated;
+	}
+	const float magnitude = regs[s->newStage->vertexParms[1][0]];
+	if ( magnitude < LEAST_HAZE ) {
+		return;
+	}
+	haze.magnitude = magnitude;
+	haze.ring = strstr( m->GetName(), "ring" ) != NULL;
+	SetEntityMatrix( e );
+	DrawParticles( stage, e );
+	haze.magnitude = 0.0f;
 }
 
 void DrawDeferred( int n, pvr_list_t list, int first = 0 ) {
@@ -6358,6 +6524,8 @@ int DrawSkyRoom( idRenderWorldLocal *world, int viewID ) {
 	return first;
 }
 
+void ShowView( float shiftX, float shiftY, unsigned rgb );
+
 void DrawScene( const renderView_t *rv ) {
 	idRenderWorldLocal *world = static_cast<idRenderWorldLocal *>( gameRenderWorld );
 	if ( translucentOpen ) {
@@ -6500,6 +6668,12 @@ void DrawScene( const renderView_t *rv ) {
 	DrawDeferred( 1, PVR_LIST_TR_POLY );
 	fog = NULL;
 	StartPictures( true );
+	if ( haze.num ) {
+		screen.wanted = true;		// from the next frame on
+	}
+	if ( haze.shown ) {
+		ShowView( 0.0f, 0.0f, 0xffffff );
+	}
 }
 
 }	// namespace
@@ -6658,9 +6832,11 @@ static void BalanceMemory() {
 	kept = 0;
 }
 
-static void (*screenOverlay)();
+namespace {
 
-static void FinishScene() {
+void (*screenOverlay)();
+
+void FinishScene() {
 	OpenTranslucent();
 	pvr_list_finish();
 	if ( numDeferred[0] ) {
@@ -6676,7 +6852,7 @@ static void FinishScene() {
 
 // The view is complete: from here on it goes onto the screen, twice and that
 // far apart. What the game draws after that is on top.
-static void ShowView( float shiftX, float shiftY, unsigned rgb ) {
+void ShowView( float shiftX, float shiftY, unsigned rgb ) {
 	FinishScene();
 	numDeferred[0] = 0;
 	const pvr_ptr_t view = screen.mem[screen.turn];
@@ -6697,7 +6873,7 @@ static void ShowView( float shiftX, float shiftY, unsigned rgb ) {
 		ScreenCorner( 0.0f, 1.0f, z, s, t + h, argb, false, offset );
 		ScreenCorner( 1.0f, 1.0f, z, s + w, t + h, argb, true, offset );
 	};
-	ScreenHeader( PVR_LIST_OP_POLY, view, false, true );
+	ScreenHeader( PVR_LIST_OP_POLY, view, false, true, shiftX || shiftY );
 	draw( shiftX, shiftY, 0.00001f, 0xff000000u | rgb );
 	if ( screenOverlay ) {
 		screenOverlay();
@@ -6705,6 +6881,7 @@ static void ShowView( float shiftX, float shiftY, unsigned rgb ) {
 	pvr_list_finish();
 	pvr_list_begin( PVR_LIST_TR_POLY );
 	translucentOpen = true;
+	DrawHaze( view, shiftX, shiftY, rgb );
 	if ( shiftX || shiftY ) {
 		ScreenHeader( PVR_LIST_TR_POLY, view, true, true );
 		draw( 0.0f, 0.0f, 0.00002f, 0x80000000u | rgb );
@@ -6712,13 +6889,15 @@ static void ShowView( float shiftX, float shiftY, unsigned rgb ) {
 	StartPictures( true );
 }
 
+}	// namespace
+
 // PlayerView.cpp: the view just drawn is shown twice, shiftX and shiftY apart,
 // both in this color. berserk: the frames smear.
 void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk ) {
 	if ( !dc_drawPic ) {
 		return;
 	}
-	screen.wanted = true;
+	screen.wanted = screen.game = true;
 	screen.both |= berserk;
 	if ( scaled ) {
 		ShowView( shiftX, shiftY, rgb );
@@ -6742,7 +6921,9 @@ void DC_WorldFrame( void (*overlay)() ) {
 	guis.longest = NULL;
 	guis.wait = 0.0f;
 	scaled = PrepareScreen();
-	screen.wanted = screen.both = false;
+	haze.shown = scaled && !screen.game;
+	haze.num = 0;
+	screen.wanted = screen.both = screen.game = false;
 	screenOverlay = overlay;
 	shadowsOn = r_shadows.GetBool();
 	lightsOf = NULL;
@@ -6757,9 +6938,10 @@ void DC_WorldFrame( void (*overlay)() ) {
 	pvr_set_presort_mode( true );
 	pvr_set_zclip( 0.0000001f );		// the sky is not behind the background
 	if ( scaled ) {
-		scaleX = 512.0f / 640.0f;
+		scaleX = screen.width / 640.0f;
 		scaleY = screen.height / 480.0f;
-		pvr_scene_begin_rtt( screen.mem[screen.turn], 512, screen.height, 512 );
+		pvr_txr_set_stride( 640 );
+		pvr_scene_begin_rtt( screen.mem[screen.turn], screen.width, screen.height, screen.width );
 	} else {
 		pvr_scene_begin();
 	}
