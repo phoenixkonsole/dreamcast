@@ -739,7 +739,9 @@ void InitMission() {
   //	create add on mission directory
   D3MissionsDir = std::filesystem::path(LocalD3Dir) / "missions";
   std::error_code ec;
+#ifndef __DREAMCAST__ // the RAM disk has no folders
   std::filesystem::create_directories(D3MissionsDir, ec);
+#endif
   if (ec) {
     Error(TXT_MSN_FAILEDCREATEDIR);
   }

@@ -917,6 +917,7 @@
 #include <ctime>
 #include <filesystem>
 
+#include "port.h"
 #include "gametexture.h"
 #include "object.h"
 #include "init.h"
@@ -2001,6 +2002,10 @@ void SetupTempDirectory(void) {
   // NOTE: No string tables are available at this point
   //--------------------------------------------------
 
+#ifdef __DREAMCAST__
+  Descent3_temp_directory = PORT_WRITE_DIR; // a RAM disk without folders
+  return;
+#endif
   LOG_INFO << "Setting up temp directory";
 
   int t_arg = FindArg("-tempdir");

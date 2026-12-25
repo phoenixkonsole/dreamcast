@@ -39,6 +39,7 @@
 #include "pserror.h"
 
 // Library structures
+#include "port.h"
 #include "pack.h"
 struct library_entry {
   char name[PSFILENAME_LEN + 1]; // just the filename part
@@ -213,7 +214,11 @@ std::vector<std::filesystem::path> cf_LocateMultiplePaths(const std::filesystem:
  * return one that should be writable.
  */
 std::filesystem::path cf_GetWritableBaseDirectory() {
+#ifdef __DREAMCAST__
+  return PORT_WRITE_DIR;
+#else
   return Base_directories.front();
+#endif
 }
 
 // Generates a cfile error
