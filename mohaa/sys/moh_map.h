@@ -20,6 +20,7 @@ struct MeshVertex { Vec p; float u, v; };
 struct Placed { Vec axis[3], origin; uint16_t part, parts; float radius; uint32_t light, pad; };
 // Meshes on a skeleton. A vertex hangs on one bone; the last "blended" ones of a
 // surface also hang on the bone of an Extra, their positions are already weighted.
+uint32_t nameHash(const char *name);     // tools/figures.py, name_hash()
 struct FigureMesh { uint32_t hash; uint16_t surface, surfaces; };
 struct FigureSurface { uint32_t vert, extra, index; uint16_t verts, blended, indexes, pad; float us, vs; };
 struct FigureVertex { int16_t p[3]; uint8_t u, v, normal, bone; };

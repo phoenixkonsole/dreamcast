@@ -10,9 +10,9 @@ Einzelspieler-Demo und zeigt sie auf der Dreamcast.
 
 ## Stand
 
-Meilenstein 2: Die Spiellogik läuft. Server, Skripte und Gegnerlogik von
+Meilenstein 3: Figuren, Waffen und Ton. Server, Skripte und Gegnerlogik von
 [OpenMoHAA](https://github.com/openmoh/openmohaa) (GPL 2 oder neuer) arbeiten
-auf der Dreamcast, die eigene Kartenanzeige zeichnet dazu das Bild. Getestet in
+auf der Dreamcast, Bild und Ton dazu sind eigener Code. Getestet in
 Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 
 | Teil | Stand |
@@ -25,7 +25,8 @@ Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 | Soldaten, Fahrzeuge, Waffen, Gegenstände | ✅, mit dem Skelett und den Bewegungen des Spiels |
 | Waffe und Hände in der Ich-Ansicht | ✅ |
 | Effekte (Mündungsfeuer, Einschläge, Rauch) | fehlt |
-| Ton, Menüs, Anzeigen, Speichern | fehlt |
+| Schüsse, Einschläge, Schritte, Stimmen, Umgebung | ✅, als ADPCM im Speicher des Soundchips |
+| Musik, Menüs, Anzeigen, Speichern | fehlt |
 | Karten der Vollversion (BSP-Version 19) | fehlt |
 
 ## Bauen
@@ -55,16 +56,18 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 
 | | |
 |---|---:|
-| Laden bis zum Spielbeginn | 14,1 s |
+| Laden bis zum Spielbeginn | 14,7 s |
 | Programm (Code, Daten, BSS) | 3,6 MB |
-| Belegter Speicher im Spiel | 12,5 MB, 0,35 MB nie angefordert |
+| Belegter Speicher im Spiel | 12,6 MB, 0,23 MB nie angefordert |
+| Töne im Speicher des Soundchips | 333 Töne, 1,87 von 1,90 MB |
 | Texturen und Lightmaps im Videospeicher | 3,2 MB, danach 0,35 MB frei |
 | Ein Spielschritt (20 je Sekunde) | etwa 10 ms |
 | Bilder je Sekunde beim Gehen | etwa 35 bis 40 |
 
-Der Speicher ist fast voll. Der Ton muss deshalb in den Speicher des Soundchips.
+Der Speicher ist fast voll.
 
 Werkzeuge: `tools/tour.sh` spielt eine Test-Disc in Flycast und macht Bilder,
+mit `SOUND=1` nimmt es auch den Ton auf. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton,
 die Schritte dafür stehen in `walk.txt` (siehe `sys/moh_dc.cpp`).
 `make -f game.mk dc EXTRA=-DMOH_SAMPLE` misst, wo die Rechenzeit bleibt,
 `tools/samples.py` wertet es aus.

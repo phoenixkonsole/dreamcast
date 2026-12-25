@@ -944,6 +944,9 @@ void SV_SpawnServer( const char *server, qboolean loadgame, qboolean restart, qb
 
 		Hunk_SetMark();
 
+#ifdef MOHAA_PORT
+		ge->RegisterSounds();	// there is no client that would do it
+#endif
 		if( g_gametype->integer != GT_SINGLE_PLAYER ) {
 			ge->RegisterSounds();
 		}

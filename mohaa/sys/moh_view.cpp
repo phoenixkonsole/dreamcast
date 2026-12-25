@@ -270,6 +270,8 @@ void drawHands(const Map &map, const playerState_t *ps, const Camera &c, Vec swa
 }
 }
 
+const frameInfo_t *viewHands(dtiki_t *&tiki) { tiki = hands.tiki; return hands.tiki && hands.weapon >= 0 ? hands.frames : nullptr; }
+
 void viewTick() {
     for (int i = 0; i < ge->num_entities; ++i) {
         gentity_t *e = SV_GentityNum(i);

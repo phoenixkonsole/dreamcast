@@ -16,6 +16,8 @@
 #include "moh_game.h"
 #include "moh_play.h"
 #include "moh_view.h"
+#include "moh_events.h"
+#include "moh_sound.h"
 #include "moh_draw.h"
 #define matrix_t kos_matrix_t
 #include <kos.h>
@@ -119,6 +121,8 @@ void *game(void *) {
     MOH_Memory("meshes ready");
     if (!drawInit(map, "/cd/map.tex")) stop("map.tex does not fit");
     MOH_Memory("picture ready");
+    soundInit("/cd/sounds.dat");
+    MOH_Memory("sounds ready");
     if (!playJoin()) stop("the player cannot join");
     if (FILE *f = fopen("/cd/walk.txt", "r")) {
         char text[128];
@@ -149,7 +153,7 @@ void *game(void *) {
         com_frameTime += ms;
         Cbuf_Execute(ms);
         SV_Frame(ms);
-        if (svs.time != tick) viewTick();
+        if (svs.time != tick) { viewTick(); eventsTick(); }
         while (const char *text = playCommand()) printf("[to player] %s\n", text);
         uint64_t a = timer_us_gettime64();
         playMove(stepCount ? played(passed * 1e-6f) : pad(passed * 1e-6f), svs.time + sv.timeResidual);

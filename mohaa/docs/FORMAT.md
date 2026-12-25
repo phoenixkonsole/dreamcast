@@ -46,8 +46,15 @@ zu. Die Zahl der Eckpunkte sinkt über die Detailstufen, die in den `.skd` stehe
 `map.tex`: alle Texturen nacheinander, auf 32 Byte aufgefüllt, VQ-komprimiert
 (2048 Byte Codebuch, dann ein Byte je 2 × 2 Texel in Twiddled-Reihenfolge).
 
+`sounds.dat` (`tools/sounds.py`): `MOHS`, Zahl der Töne, Bytes, 0, dann je Ton
+Hash des Namens, Offset, Abtastwerte und Rate, nach dem Hash geordnet. Danach
+Yamaha-ADPCM (4 Bit, unteres Halbbyte zuerst), auf 32 Byte aufgefüllt, höchstens
+65498 Werte je Ton. Der Chip begrenzt eine Änderung auf 32767. Der Packer meidet
+größere, sonst bliebe das Signal danach verschoben.
+
 `main/pak0.pk3` (`tools/pack.py`): was die Spiellogik liest, in der Reihenfolge
 des Ladens. Die Karte darin enthält nur Kollision, Entities und Sichtbarkeit.
+`ubersound/` nennt nur Töne, die es gibt oder die ein Skript der Karte erwähnt.
 
 `main/anims.dat` (`sys/moh_bake.cpp`): alle Bewegungen der Figuren in einer
 Datei, Aufbau in `sys/moh_anim.h`.

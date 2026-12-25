@@ -20,6 +20,7 @@ data:
 	$(PROGRAMS)/bake/mohbake $(FULL)/main +set fs_basepath $(abspath $(FULL))
 	$(PROGRAMS)/host/mohgame 60 +set dedicated 1 +set fs_debug 1 +set fs_basepath $(abspath $(FULL)) +map $(MAP) > $(DATA)/order.log
 	tools/convert.py $(FULL) $(MAP) $(DATA) $(DATA)/order.log
+	tools/sounds.py $(FULL) $(MAP) $(DATA)
 	tools/pack.py $(FULL) $(MAP) $(FULL)/main/anims.dat $(DATA) $(DATA)/order.log
 
 check:

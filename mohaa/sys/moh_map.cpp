@@ -60,9 +60,7 @@ const char *Map::open(const char *path) {
     return nullptr;
 }
 
-namespace {
-// tools/figures.py, name_hash()
-uint32_t hash(const char *name) {
+uint32_t nameHash(const char *name) {
     const char *end = strrchr(name, '.');
     if (end && strchr(end, '/')) end = nullptr;
     uint32_t h = 0x811c9dc5;
@@ -73,6 +71,8 @@ uint32_t hash(const char *name) {
     }
     return h;
 }
+
+namespace {
 template <class T> int find(const List<T> &list, uint32_t h) {
     size_t low = 0, high = list.count;
     while (low < high) {
@@ -83,9 +83,9 @@ template <class T> int find(const List<T> &list, uint32_t h) {
 }
 }
 
-int Map::figure(const char *path) const { return find(figures, hash(path)); }
+int Map::figure(const char *path) const { return find(figures, nameHash(path)); }
 int Map::material(const char *shader) const {
-    int i = find(figureMaterials, hash(shader));
+    int i = find(figureMaterials, nameHash(shader));
     return i < 0 ? -1 : int(figureMaterials[i].material);
 }
 
