@@ -7,6 +7,7 @@
 # WALK=n: a disc without tour, stops after n times 300 frames.
 # SOUND=1: writes what is heard to sound.raw (44100 Hz, stereo, 16 bit).
 # UNTIL=text: any other disc, stops when the text (a regular expression) is in the log.
+# VIDEO=1: records the screen to video.mkv, 30 pictures a second (ffmpeg).
 # Needs Xvfb and ImageMagick.
 set -eu
 image=$(realpath "$1"); mkdir -p "$2"; out=$(realpath "$2"); limit=${3:-50}
@@ -14,9 +15,10 @@ runner=$(realpath "${FLYCAST:?Set FLYCAST to the emulator}")
 home=$(mktemp -d); display=:$(( 100 + $$ % 800 ))
 mkdir -p "$home/config" "$home/data"
 Xvfb $display -screen 0 640x480x24 -nolisten tcp >/dev/null 2>&1 & screen=$!
-trap 'kill -9 $emu 2>/dev/null || true; kill $screen 2>/dev/null || true; wait 2>/dev/null || true; rm -rf -- "$home"' EXIT
-emu=
+trap 'kill -9 $emu 2>/dev/null || true; [ -z "$film" ] || { kill -INT $film; wait $film; } 2>/dev/null || true; kill $screen 2>/dev/null || true; wait 2>/dev/null || true; rm -rf -- "$home"' EXIT
+emu=; film=
 sleep 1
+[ -z "${VIDEO:-}" ] || { ffmpeg -loglevel error -y -use_wallclock_as_timestamps 1 -f x11grab -draw_mouse 0 -framerate 30 -video_size 640x480 -i $display -c:v libx264 -preset ultrafast -crf 12 "$out/video.mkv" & film=$!; }
 HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_RUNTIME_DIR=$home DISPLAY=$display \
 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=$([ -n "${SOUND:-}" ] && echo disk || echo dummy) SDL_DISKAUDIOFILE=$out/sound.raw LIBGL_ALWAYS_SOFTWARE=1 "$runner" \
     -config config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes,audio:backend=$([ -n "${SOUND:-}" ] && echo sdl2 || echo null),window:width=640,window:height=480 \

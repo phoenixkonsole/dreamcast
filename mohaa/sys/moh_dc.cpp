@@ -6,19 +6,14 @@
 //   d-pad left   use               d-pad right next weapon, held: reload
 //   START        menu
 //
-// /cd/walk.txt (only on test discs): lines "seconds forward side up yaw pitch
-// buttons" (turns in degrees per second) play instead of a controller; after
-// every line the picture stands still for tools/tour.sh. A line ": command" is
-// a command of the player before the next step ("tele", "testthread", ...),
-// ": view yaw pitch" turns the player, ": menu 1" presses START (moh_hud.h),
-// ": server text" is a command of the server,
-// ": effect name distance" shows an effect of models/fx, "grenade" or "rocket".
+// A disc with walk.txt plays for itself (moh_walk.h).
 #include <initializer_list>
 #include "../../engine/mohaa/code/qcommon/q_shared.h"
 #include "../../engine/mohaa/code/qcommon/qcommon.h"
 #include "../../engine/mohaa/code/server/server.h"
 #include "moh_game.h"
 #include "moh_play.h"
+#include "moh_walk.h"
 #include "moh_view.h"
 #include "moh_events.h"
 #include "moh_sound.h"
@@ -33,8 +28,6 @@
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
 namespace {
-struct Step { float seconds, forward, side, up, yaw, pitch; int buttons; char command[80]; } steps[32];
-int stepCount;
 
 bool picture(const char *path) {
     Disc disc;
@@ -123,43 +116,26 @@ PlayInput pad(float seconds) {
 // the test disc plays for itself
 unsigned menuKeys;                      // ": menu 1" presses START and so on
 bool waited;                            // for a picture of the place: no time for the game
-PlayInput played(float seconds) {
-    static int step;
-    static float past, yaw, pitch;
-    if (step == stepCount) return {0, 0, 0, yaw, pitch, 0};
-    const Step &s = steps[step];
-    if (past == 0 && s.command[0]) {
+bool ownCommand(const char *text) {
+    if (!strncmp(text, "menu ", 5)) menuKeys = atoi(text + 5);
+    else if (!strncmp(text, "effect ", 7)) {                // "effect name distance", in front of the player
         const playerState_t *ps = SV_GameClientNum(0);
-        if (sscanf(s.command, "view %f %f", &yaw, &pitch) == 2) {
-            yaw -= SHORT2ANGLE(ps->delta_angles[YAW]);
-            pitch -= SHORT2ANGLE(ps->delta_angles[PITCH]);
-        } else {
-            if (!strncmp(s.command, "menu ", 5)) menuKeys = atoi(s.command + 5);
-            else if (!strncmp(s.command, "server ", 7)) { Cbuf_AddText(s.command + 7); Cbuf_AddText("\n"); }
-            else if (!strncmp(s.command, "effect ", 7)) {         // "effect name distance", in front of the player
-                char name[64];
-                float far = 100, a = ps->viewangles[YAW] * float(M_PI) / 180;
-                if (sscanf(s.command + 7, "%63s %f", name, &far) < 1) name[0] = 0;
-                Vec at{ps->origin[0] + cosf(a) * far, ps->origin[1] + sinf(a) * far, ps->origin[2] + 60};
-                if (!strcmp(name, "grenade") || !strcmp(name, "rocket")) eventExplosion(*name == 'r', at);
-                else effectAt(va("models/fx/%s.tik", name), at, {-cosf(a), -sinf(a), 0});
-            } else command(s.command);
-        }
-    }
-    yaw += s.yaw * seconds;
-    pitch += s.pitch * seconds;
-    past += seconds;
-    if (past >= s.seconds) {
-        past = 0;
-        const playerState_t *ps = SV_GameClientNum(0);
-        printf("[moh] place %d at %d %d %d turned %d %d: %d surfaces, %d models, %d movers, %d figures, %d vertices, %d dropped\n", ++step,
-               int(ps->origin[0]), int(ps->origin[1]), int(ps->origin[2]), int(ps->viewangles[YAW]), int(ps->viewangles[PITCH]), drawStats.surfaces, drawStats.models, drawStats.movers, drawStats.figures, drawStats.vertices, drawStats.dropped);
-        MOH_Memory("place");
-        thd_sleep(500);
-        waited = true;
-        if (step == stepCount) printf("[moh] tour complete\n");
-    }
-    return {s.forward, s.side, s.up, yaw, pitch, unsigned(s.buttons)};
+        char name[64];
+        float far = 100, a = ps->viewangles[YAW] * float(M_PI) / 180;
+        if (sscanf(text + 7, "%63s %f", name, &far) < 1) name[0] = 0;
+        Vec at{ps->origin[0] + cosf(a) * far, ps->origin[1] + sinf(a) * far, ps->origin[2] + 60};
+        if (!strcmp(name, "grenade") || !strcmp(name, "rocket")) eventExplosion(*name == 'r', at);
+        else effectAt(va("models/fx/%s.tik", name), at, {-cosf(a), -sinf(a), 0});
+    } else return false;
+    return true;
+}
+
+void placed(bool last) {
+    printf("[moh] %d surfaces, %d models, %d movers, %d figures, %d vertices, %d dropped\n",
+           drawStats.surfaces, drawStats.models, drawStats.movers, drawStats.figures, drawStats.vertices, drawStats.dropped);
+    MOH_Memory("place");
+    if (!walkFilm) { thd_sleep(500); waited = true; }
+    if (last) printf("[moh] tour complete\n");
 }
 
 Map map;
@@ -196,14 +172,7 @@ void *game(void *) {
     if (!playJoin()) stop("the player cannot join");
     loaded(100);
     if (FILE *f = tour) {
-        char text[128];
-        Step s = {};
-        while (stepCount < 32 && fgets(text, sizeof(text), f)) {
-            if (text[0] == ':') { Q_strncpyz(s.command, text + 2, sizeof(s.command)); continue; }
-            if (sscanf(text, "%f %f %f %f %f %f %d", &s.seconds, &s.forward, &s.side, &s.up, &s.yaw, &s.pitch, &s.buttons) != 7) break;
-            steps[stepCount++] = s;
-            s.command[0] = 0;
-        }
+        walkLoad(f, ownCommand, placed);
         fclose(f);
         Cvar_Set("thereisnomonkey", "1");       // test commands are allowed
         Cvar_Set("cheats", "1");
@@ -232,9 +201,9 @@ void *game(void *) {
         Cbuf_Execute(ms);
         SV_Frame(ms);
         if (svs.time != tick) { viewTick(); eventsTick(); }
-        while (const char *text = playCommand()) { if (stepCount) printf("[to player] %s\n", text); hudCommand(text); }
+        while (const char *text = playCommand()) { if (tour) printf("[to player] %s\n", text); hudCommand(text); }
         uint64_t a = timer_us_gettime64();
-        if (stepCount || !stopped) playMove(stepCount ? played(passed * 1e-6f) : pad(passed * 1e-6f), svs.time + sv.timeResidual);
+        if (tour || !stopped) playMove(tour ? walkInput(passed * 1e-6f) : pad(passed * 1e-6f), svs.time + sv.timeResidual);
         uint64_t b = timer_us_gettime64();
         viewFrame(map, sv.timeResidual / 50.f);
         uint64_t c = timer_us_gettime64();

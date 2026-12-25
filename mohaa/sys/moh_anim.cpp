@@ -13,7 +13,17 @@ static Disc file;
 static int count, loaded, readings;
 static unsigned *hashes, use, bytes;
 static skelAnimDataGameHeader_t *anims;
-int MOH_animCache = 1024 * 1024;
+int MOH_animCache =
+#ifdef __DREAMCAST__
+    288 * 1024;
+#else
+    1024 * 1024;                            // more than the test needs
+#endif
+
+// The movements in memory lie one after another in a room of their own. In the
+// heap they would leave holes between small blocks that nothing fits into.
+static byte *room;
+static unsigned at;                         // the end of the last one
 
 static void Open() {
     AnimFileHead head;
@@ -48,6 +58,9 @@ static void Open() {
         a.offset = e.offset;
         a.size = e.size;
     }
+    if (const char *small = getenv("MOH_ANIMS")) MOH_animCache = atoi(small);      // PC test
+    room = static_cast<byte *>(malloc(MOH_animCache));
+    if (!room) Com_Error(ERR_FATAL, "no memory for the movements");
 }
 
 extern "C" {
@@ -69,37 +82,39 @@ void TIKI_AnimList_f() { Com_Printf("%d animations, %d in memory with %u bytes, 
 skelAnimDataGameHeader_t *SkeletorCacheGetData(int index) { return index < 0 || index >= count ? nullptr : &anims[index]; }
 }
 
-// Throws away the movement that was not used for longest, but never the last one
-static bool Drop() {
-    skelAnimDataGameHeader_t *old = nullptr;
-    for (int i = 0; i < count; ++i) if (anims[i].data && anims[i].lastUse != use && (!old || anims[i].lastUse < old->lastUse)) old = &anims[i];
-    if (!old) return false;
-    free(old->data);
-    old->data = nullptr;
-    bytes -= old->size;
-    --loaded;
-    return true;
+static skelAnimDataGameHeader_t *order[512];
+
+static void Remove(int i) {
+    bytes -= order[i]->size;
+    order[i]->data = nullptr;
+    memmove(order + i, order + i + 1, (--loaded - i) * sizeof(*order));
 }
-#ifdef __DREAMCAST__
-// Every other part of the program goes before the movements (--wrap in game.mk)
-extern "C" {
-void *__real_malloc(size_t), *__real_calloc(size_t, size_t), *__real_realloc(void *, size_t);
-void *__wrap_malloc(size_t n) { void *p; while (!(p = __real_malloc(n)) && n && Drop()) {} return p; }
-void *__wrap_calloc(size_t n, size_t each) { void *p; while (!(p = __real_calloc(n, each)) && n && each && Drop()) {} return p; }
-void *__wrap_realloc(void *old, size_t n) { void *p; while (!(p = __real_realloc(old, n)) && n && Drop()) {} return p; }
-}
-#endif
 
 static const byte *Load(skelAnimDataGameHeader_t *a) {
     a->lastUse = ++use;
     if (a->data) return a->data;
-    while (loaded && bytes + a->size > unsigned(MOH_animCache) && Drop()) {}
-    a->data = static_cast<byte *>(malloc(a->size));
-    if (!a->data) Com_Error(ERR_FATAL, "no memory for an animation");
+    unsigned size = (a->size + 3) & ~3u;
+    if (size > unsigned(MOH_animCache)) Com_Error(ERR_FATAL, "a movement of %u bytes", size);
+    while (bytes + size > unsigned(MOH_animCache) || loaded == int(sizeof(order) / sizeof(*order))) {
+        int old = 0;                        // not used for longest
+        for (int i = 1; i < loaded; ++i) if (order[i]->lastUse < order[old]->lastUse) old = i;
+        Remove(old);
+    }
+    if (at + size > unsigned(MOH_animCache)) {
+        at = 0;
+        for (int i = 0; i < loaded; ++i) {
+            if (order[i]->data != room + at) memmove(room + at, order[i]->data, order[i]->size);
+            order[i]->data = room + at;
+            at += order[i]->size;
+        }
+    }
+    a->size = size;
+    a->data = room + at;
     file.at = a->offset;
-    discRead(file, a->data, a->size);
-    bytes += a->size;
-    ++loaded;
+    discRead(file, a->data, size);
+    at += size;
+    bytes += size;
+    order[loaded++] = a;
     ++readings;
     return a->data;
 }

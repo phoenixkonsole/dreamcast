@@ -84,7 +84,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define TIKI_MAX_COMMANDS    128
 
 #ifdef MOHAA_PORT
-#define TIKI_MAX_ENTITIES              768 // MAX_GENTITIES
+#define TIKI_MAX_ENTITIES              672 // MAX_GENTITIES
 #else
 #define TIKI_MAX_ENTITIES              2048
 #endif

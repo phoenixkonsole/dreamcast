@@ -45,7 +45,7 @@ cvar_t *flood_waitdelay;
 
 cvar_t *maxclients;
 #ifdef MOHAA_PORT
-#define MAX_ENTITIES_TEXT "768"
+#define MAX_ENTITIES_TEXT "672"
 #else
 #define MAX_ENTITIES_TEXT "1024"
 #endif

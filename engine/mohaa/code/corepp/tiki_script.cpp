@@ -1223,6 +1223,11 @@ const char *TikiScript::Token(void)
 */
 void TikiScript::MarkPos(void)
 {
+#ifdef MOHAA_PORT
+    if (mark_pos >= int(sizeof(mark) / sizeof(*mark))) {
+        Com_Error(ERR_DROP, "too many marks in %s", filename);
+    }
+#endif
     mark[mark_pos].mark_script_p   = script_p;
     mark[mark_pos].mark_tokenready = tokenready;
     Q_strncpyz(mark[mark_pos].mark_token, token, sizeof(mark[mark_pos].mark_token));
