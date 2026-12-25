@@ -39,10 +39,12 @@ retry:
         b->q = qwin_open(0, 0, t->fs_w, t->fs_h, title, QWF_FULLSCREEN | QWF_NOBACKING);
     } else {
         b->mbh = user_menubar_height(w, t);
+        if (popup && t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H) t->x = t->y = 0; else
         if (t->x < 0 || t->x + t->cw > QRX_SCREEN_W) t->x = t->cw < QRX_SCREEN_W ? (QRX_SCREEN_W - t->cw) / 2 : 0;
+        if (popup && t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H) {} else
         if (t->y < 0 || t->y + t->ch > QRX_SCREEN_H - 40) t->y = t->ch < QRX_SCREEN_H - 90 ? (QRX_SCREEN_H - 40 - t->ch) / 2 : 24 + b->mbh;
         b->q = qwin_open(popup ? t->x : t->x > 4 ? t->x - 4 : 0, popup ? t->y - b->mbh : t->y - b->mbh > 24 ? t->y - b->mbh - 24 : 0,
-                         t->cw, t->ch + b->mbh, title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
+                         t->cw, t->ch + b->mbh, title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup && t->cw == QRX_SCREEN_W && t->ch == QRX_SCREEN_H ? QWF_FULLSCREEN : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
     }
     if (!b->q && again == 1 && (again = 2, drop_pictures(w))) goto retry;
     if (!b->q && again && (again = 0, qw_flat_give((t->cw + 40u) * (t->ch + b->mbh + 40u) * 2u))) goto retry;

@@ -46,14 +46,16 @@ typedef struct Hg {
     int ptref[2];
     float a, b, layer;                  /* depth = a + b / w, as the program's projection has it */
     int layers, tr_free, pt_free;       /* later pictures without depth must come last */
-    int frame, lost;
+    int frame, lost, nomem, notex, draws;
     uint32_t last_ms;
     QRXHGState hs[3];                   /* what the last header of each list was made of */
     int hok[3];
     Tex *tex[MAXTEX];
 } Hg;
 static Hg *hgs;
-static struct { void *mem; int at; } dead[256];
+int hg_debug;
+typedef struct Dead { struct Dead *next; void *mem; Hg *hg; int frame, at; } Dead;
+static Dead *dead;
 
 static Hg *cur(void)
 {
@@ -86,41 +88,105 @@ void qrx_hg_state_default(QRXHGState *s)
 }
 
 /* ------------------------------------------------------------------ texture memory */
-static void mem_free(void *m) { if (!sheet_free_now(m)) pvr_mem_free(m); }
-static void bury(void *m)               /* pictures in work may still show it */
+/* until the finished picture is being drawn */
+static void idle(Hg *c)
 {
-    unsigned i;
-    if (!m) return;
-    for (;;) {
-        qrx_lock();
-        for (i = 0; i < sizeof dead / sizeof dead[0]; i++) if (!dead[i].mem) { dead[i].mem = m; dead[i].at = video_frames + 3; qrx_unlock(); return; }
-        qrx_unlock();
-        video_dirty(); thd_sleep(10);
+    int n = 0;
+    while (c->pending && !qrx_broken()) {
+        sem_wait_timed(&c->done, 100);
+        if (++n == 20) qrx_log("3D: the picture is not drawn: direct %d, shown %d, window %p, on top %p, 2D %d, 3D %d, ready %d, TA %08lx %08lx", c->direct, c->shown, c->win, wm_top, c->win ? (int)c->win->ms2d : 0, (int)c->last_ms, pvr_wait_ready(), (unsigned long)PVR_GET(PVR_TA_VERTBUF_POS), (unsigned long)PVR_GET(PVR_TA_OPB_POS));
     }
 }
-static int mourn(void)                  /* locked; the number that still wait */
+static void mem_free(void *m) { if (!sheet_free_now(m)) pvr_mem_free(m); }
+/* Pictures in work may still show it: it is free when the frame being made now has been drawn. */
+static void bury(Hg *c, void *m)
 {
-    unsigned i;
+    Dead *d;
+    if (!m) return;
+    if (!(d = malloc(sizeof *d))) return;
+    d->mem = m; d->hg = c; d->frame = c->frame; d->at = 0;
+    qrx_lock();
+    d->next = dead; dead = d;
+    qrx_unlock();
+}
+static int mourn(void)                  /* locked; the number that are free soon */
+{
+    Dead **pp = &dead, *d;
     int n = 0;
-    for (i = 0; i < sizeof dead / sizeof dead[0]; i++) if (dead[i].mem) {
-        if (video_frames >= dead[i].at) { mem_free(dead[i].mem); dead[i].mem = NULL; } else n++;
+    while ((d = *pp)) {
+        if (!d->at && (!d->hg || d->hg->frame >= d->frame + 2 || (d->hg->frame > d->frame && !d->hg->pending))) d->at = video_frames + 2;
+        if (d->at && video_frames >= d->at) { mem_free(d->mem); *pp = d->next; free(d); continue; }
+        n += d->at != 0;
+        pp = &d->next;
     }
     return n;
 }
-static void *vram(int bytes)
+static void *vram_try(int bytes)        /* locked */
+{
+    void *m = NULL;
+    if ((int)pvr_mem_available() >= bytes) {
+        extern int dbglog_level;
+        int l = dbglog_level;
+        dbglog_set_level(DBG_DEAD);     /* what KallistiOS says when it finds none would go to the console, which may wait for this lock */
+        m = pvr_mem_malloc(bytes);
+        dbglog_set_level(l);
+    }
+    return m ? m : sheet_alloc(640, (bytes + 1279) / 1280);
+}
+/* The largest texture that this picture does not show gets half as wide and high: four texels in a row are a square. */
+static int shrink(Hg *c)
+{
+    Tex *t, *best = NULL;
+    uint16_t *px;
+    volatile uint16_t *s;
+    void *m;
+    int i, n, size = 0;
+    for (i = 1; i < MAXTEX; i++) {
+        if (!(t = c->tex[i]) || !t->mem || t->flat || t->used == c->frame || t->tw < 32 || t->th < 32) continue;
+        n = t->tw * t->th; if (t->used < c->frame - 30) n *= 4;
+        if (n > size) { size = n; best = t; }
+    }
+    if (!(t = best)) return 0;
+    n = t->tw * t->th / 4;
+    if (!(px = memalign(32, n * 2))) return 0;
+    idle(c);
+    for (i = 0, s = t->mem; i < n; i++, s += 4) {
+        uint32_t a = s[0], b = s[1], g = s[2], h = s[3], hi = t->fmt == 4 ? 0xF0F0 : t->fmt == 1 ? 0x7C1F : 0xF81F, lo = t->fmt == 4 ? 0x0F0F : t->fmt == 1 ? 0x03E0 : 0x07E0;
+        px[i] = (((a & hi) + (b & hi) + (g & hi) + (h & hi)) >> 2 & hi) | (((a & lo) + (b & lo) + (g & lo) + (h & lo)) >> 2 & lo) | (t->fmt == 1 ? ((a >> 15) + (b >> 15) + (g >> 15) + (h >> 15) > 1) << 15 : 0);
+    }
+    qrx_lock();
+    pvr_wait_render_done();
+    mem_free(t->mem);
+    m = vram_try(n * 2);
+    qrx_unlock();
+    t->mem = m; t->tw >>= 1; t->th >>= 1;
+    if (m) sq_cpy(m, px, n * 2);
+    free(px);
+    return 1;
+}
+static void *vram(Hg *c, int bytes)
 {
     void *m;
-    int wait, tries;
-    for (tries = 0; tries < 8; tries++) {
+    int wait, tries = 0;
+    for (;;) {
         qrx_lock();
         wait = mourn();
-        m = (int)pvr_mem_available() >= bytes ? pvr_mem_malloc(bytes) : NULL;
-        if (!m) m = sheet_alloc(640, (bytes + 1279) / 1280);
+        m = vram_try(bytes);
         qrx_unlock();
-        if (m || !wait) return m;
-        video_dirty(); thd_sleep(12);
+        if (m) return m;
+        if (wait && !tries++) {                 /* what waits is free when the picture in work is there */
+            Dead *d;
+            idle(c);
+            qrx_lock();
+            pvr_wait_ready(); pvr_wait_render_done();
+            for (d = dead; d; d = d->next) if (d->hg == c && d->frame < c->frame) d->at = 1;
+            mourn();
+            qrx_unlock();
+            continue;
+        }
+        if (!c->lost++) qrx_log("3D: the texture memory is full, textures get smaller");
+        if (!shrink(c)) return NULL;
     }
-    return NULL;
 }
 static int pot8(int n) { int p = 8; while (p < n) p <<= 1; return p; }
 
@@ -197,7 +263,7 @@ static uint32_t texture(uint32_t id, unsigned w, unsigned h, const Src *s, int f
     if (!t) { if (!(t = calloc(1, sizeof *t))) return 0; c->tex[id] = t; }
     /* sizes that are no power of two lie flat in the sheet, which has no repeating */
     flat = ((w & (w - 1)) || (h & (h - 1))) && w <= 640 && w * h >= 64 * 64;
-    if (t->mem && (t->w != w || t->h != h || t->used == c->frame)) { bury(t->mem); t->mem = NULL; }
+    if (t->mem && (t->w != w || t->h != h || t->used == c->frame)) { bury(c, t->mem); t->mem = NULL; }
     if (t->mem) { tw = t->tw; th = t->th; flat = t->flat; }
     else if (flat && (qrx_lock(), mourn(), t->mem = sheet_alloc(w, h), qrx_unlock(), t->mem)) { tw = w; th = h; }
     else {
@@ -205,8 +271,8 @@ static uint32_t texture(uint32_t id, unsigned w, unsigned h, const Src *s, int f
         tw = pot8(w); th = pot8(h);
         if (tw > 1024) tw = 1024;
         if (th > 1024) th = 1024;
-        while (!(t->mem = vram(tw * th * 2)) && tw * th > 64) {
-            if (!c->lost++) qrx_log("3D: the texture memory is full, textures get smaller");
+        while (tw * th > (c->lost ? 128 * 128 : 256 * 256)) { if (tw >= th) tw >>= 1; else th >>= 1; }
+        while (!(t->mem = vram(c, tw * th * 2)) && tw * th > 64) {
             if (tw >= th) { tw >>= 1; if (th > 8 && tw * th > 4096) th >>= 1; } else { th >>= 1; if (tw > 8 && tw * th > 4096) tw >>= 1; }
         }
     }
@@ -233,14 +299,13 @@ uint32_t qrx_hg_texture16(uint32_t id, unsigned w, unsigned h, const void *px, i
     return texture(id, w, h, &s, alpha, linear, ws, wt);
 }
 static Tex *get(Hg *c, uint32_t id) { return c && id && id < MAXTEX ? c->tex[id] : NULL; }
-void qrx_hg_texture_sub(uint32_t id, unsigned x, unsigned y, unsigned w, unsigned h, const void *rgba)
+static void tex_sub(Hg *c, uint32_t id, unsigned x, unsigned y, unsigned w, unsigned h, Src s)
 {
-    Hg *c = cur();
     Tex *t = get(c, id);
-    Src s = { rgba, (int)w * 4, 4, NULL };
     unsigned i, j, x1, y1;
-    if (!t || !t->mem || !rgba) return;
-    if (t->blank) { t->blank = 0; t->fmt = alpha_kind(rgba, w * h); c->hok[0] = c->hok[1] = c->hok[2] = 0; }
+    if (!t || !t->mem || !s.p) return;
+    if (t->blank && s.bpp == 4) {
+        const void *rgba = s.p; t->blank = 0; t->fmt = alpha_kind(rgba, w * h); c->hok[0] = c->hok[1] = c->hok[2] = 0; }
     if (x >= t->w || y >= t->h) return;
     /* the texels of ours that lie in the rectangle */
     x1 = (x + w) * t->tw / t->w; y1 = (y + h) * t->th / t->h;
@@ -255,6 +320,8 @@ void qrx_hg_texture_sub(uint32_t id, unsigned x, unsigned y, unsigned w, unsigne
         }
     }
 }
+void qrx_hg_texture_sub(uint32_t id, unsigned x, unsigned y, unsigned w, unsigned h, const void *rgba) { tex_sub(cur(), id, x, y, w, h, (Src){ rgba, (int)w * 4, 4, NULL }); }
+void qrx_hg_texture_sub16(uint32_t id, unsigned x, unsigned y, unsigned w, unsigned h, const void *px, int pitch, const uint16_t *pal) { tex_sub(cur(), id, x, y, w, h, (Src){ px, pitch, pal ? 1 : 2, pal }); }
 void qrx_hg_texture_sampler(uint32_t id, bool linear, bool ws, bool wt)
 {
     Hg *c = cur();
@@ -268,7 +335,7 @@ void qrx_hg_texture_free(uint32_t id)
     Hg *c = cur();
     Tex *t = get(c, id);
     if (!t) return;
-    bury(t->mem);
+    bury(c, t->mem);
     free(t);
     c->tex[id] = NULL;
     c->hok[0] = c->hok[1] = c->hok[2] = 0;
@@ -306,6 +373,7 @@ static void aim(Hg *c)
         video_free_later(c->rtt); c->rtt = NULL;
     }
     if (!direct && !c->rtt && (c->rtt = sheet_alloc(rw, rh))) { c->rttw = rw; c->rtth = rh; }
+    if (direct) qwin_drop_picture(best);
     c->direct = direct; c->rw = rw; c->rh = rh;
     c->kx = (float)rw / c->tw; c->ky = (float)rh / c->th;
 }
@@ -325,10 +393,12 @@ static void swap(Hg *c, int wait)
 {
     List *l = c->l[c->fill];
     if (c->pending) {
-        while (wait && c->pending && !qrx_broken()) sem_wait_timed(&c->done, 100);
+        if (wait) idle(c);
         if (c->pending) return;
     }
     if (l[0].n + l[1].n + l[2].n == 0 && c->empty) return;      /* shown again as it is */
+    if (hg_debug && c->frame % 16 == 0) { int i, n = 0, m = 0; for (i = 0; i < MAXTEX; i++) if (c->tex[i]) { n++; m += !c->tex[i]->mem; } qrx_log("3D: frame %d: %d draws, lists of %d %d %d, %d lost, %d without texture; %d textures, %d without memory, %lu KB free", c->frame, c->draws, l[0].n, l[1].n, l[2].n, c->nomem, c->notex, n, m, (unsigned long)pvr_mem_available() / 1024); }
+    c->draws = c->nomem = c->notex = 0;
     qrx_lock();
     c->fill ^= 1;
     c->shown = 1; c->empty = 1;
@@ -439,6 +509,7 @@ void hg_window_gone(QWin *w)
 void hg_proc_gone(QProc *p)
 {
     Hg **pp, *c;
+    Dead *d;
     int i;
     qrx_lock();
     for (pp = &hgs; (c = *pp); pp = &c->next) if (c->proc == p) {
@@ -446,6 +517,7 @@ void hg_proc_gone(QProc *p)
         if (c->win && c->rtt && c->win->gl == c->rtt) c->win->gl = NULL;
         if (c->rtt) video_free_later(c->rtt);
         pvr_wait_render_done();
+        for (d = dead; d; d = d->next) if (d->hg == c) { d->hg = NULL; d->at = video_frames + 2; }
         for (i = 0; i < MAXTEX; i++) if (c->tex[i]) { if (c->tex[i]->mem) mem_free(c->tex[i]->mem); free(c->tex[i]); }
         for (i = 0; i < 6; i++) free(c->l[i / 3][i % 3].v);
         sem_destroy(&c->done);
@@ -499,7 +571,7 @@ static Unit *room(Hg *c, int li, int n)
         int cap = l->cap ? l->cap + l->cap / 2 : 512;
         Unit *v;
         while (cap < l->n + n) cap += 512;
-        if (all[0].n + all[1].n + all[2].n + n > MAXUNITS || !(v = memalign(32, cap * sizeof *v))) return NULL;
+        if (all[0].n + all[1].n + all[2].n + n > MAXUNITS || !(v = memalign(32, cap * sizeof *v))) { c->nomem++; return NULL; }
         if (l->n) memcpy(v, l->v, l->n * sizeof *v);
         free(l->v);
         l->v = v; l->cap = cap;
@@ -663,6 +735,7 @@ void qrx_hg_draw(const QRXHGState *st, const QRXHGVertex *v, unsigned n, int kin
     if (!s.depth_test || (s.depth_func & 7) == HG_CMP_ALWAYS) { if (!s.depth_write) s.depth_test = false; }
     d.t = get(c, s.texture);
     if (d.t && !d.t->mem) d.t = NULL;
+    c->draws++; if (!d.t && s.texture) c->notex++;
     if (!d.t) s.texture = 0; else d.t->used = c->frame;
     /* holes: alpha testing that can reject something */
     holes = s.alpha_test && ((d.t && d.t->fmt) || (s.blend && v[0].a < 1));

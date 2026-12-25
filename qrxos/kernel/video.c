@@ -227,6 +227,24 @@ void wm_draw_frame(QWin *w)
     qwin_damage(w, 0, 0, w->w, w->h);
 }
 
+void qwin_drop_picture(QWin *w)
+{
+    if (w->flags & QWF_SHELL) return;
+    w->flags |= QWF_NOBACKING;
+    if (!w->tex) return;
+    over_gone(w);
+    video_free_later(w->tex); w->tex = NULL;
+    free(w->bm.pix); w->bm.pix = NULL;
+}
+/* there again, when something is drawn */
+static int win_picture(QWin *w)
+{
+    int i;
+    if (w->tex) return 1;
+    if (!(w->tex = sheet_alloc(w->bm.pitch, w->bm.h))) return 0;
+    for (i = 0; i < w->bm.h; i++) sq_set((uint8_t *)w->tex + i * SHEET_W * 2, 0, w->bm.pitch * 2);
+    return 1;
+}
 QWin *qwin_open(int x, int y, int cw, int ch, const char *title, uint32_t flags)
 {
     QWin *w = calloc(1, sizeof *w);
@@ -522,6 +540,7 @@ void qwin_blit32(QWin *w, int x, int y, const uint32_t *src, int pitch, int cw, 
     uint16_t row[QRX_SCREEN_W + 32];
     int i, j;
     CLIP_BLIT();
+    if (!win_picture(w)) return;
     w->ms2d = qrx_ms();
     if (cw > QRX_SCREEN_W) cw = QRX_SCREEN_W;
     qrx_lock();
@@ -537,6 +556,7 @@ void qwin_blit16(QWin *w, int x, int y, const uint16_t *src, int pitch, int cw, 
 {
     int j;
     CLIP_BLIT();
+    if (!win_picture(w)) return;
     w->ms2d = qrx_ms();
     qrx_lock();
     over_touch(w, x, y, cw, ch);
@@ -571,6 +591,7 @@ void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint
     uint16_t row[QRX_SCREEN_W + 32];
     int i, j;
     CLIP_BLIT();
+    if (!win_picture(w)) return;
     w->ms2d = qrx_ms();
     if (cw > QRX_SCREEN_W) cw = QRX_SCREEN_W;
     qrx_lock();
@@ -639,7 +660,7 @@ static void draw_win(QWin *w, float x, float y, float ww, float hh, float *z, in
         if (!(w->flags & QWF_NOFOCUS)) box(x + 4, y + 5, ww, hh, 0x50000000, *z);                                  /* the shadow */
         *z += 0.1f;
     }
-    picture(w->tex, w->bm.w, w->bm.h, x, y, ww, hh, alpha, *z, scaled);
+    if (w->tex) picture(w->tex, w->bm.w, w->bm.h, x, y, ww, hh, alpha, *z, scaled);
     *z += 0.1f;
     if (over.w == w) {
         float kx = ww / w->bm.w, ky = hh / w->bm.h;

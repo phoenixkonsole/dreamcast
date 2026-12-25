@@ -39,6 +39,8 @@ uint32_t qrx_hg_texture(uint32_t id, unsigned w, unsigned h, const void *rgba, b
  * 256 such pixels. pitch in bytes. */
 uint32_t qrx_hg_texture16(uint32_t id, unsigned w, unsigned h, const void *px, int pitch, int alpha, const uint16_t *pal, bool linear, bool wrap_s, bool wrap_t);
 void qrx_hg_texture_sub(uint32_t id, unsigned x, unsigned y, unsigned w, unsigned h, const void *rgba);
+/* 16-bit or, with pal, 8-bit pixels of the texture's own format */
+void qrx_hg_texture_sub16(uint32_t id, unsigned x, unsigned y, unsigned w, unsigned h, const void *px, int pitch, const uint16_t *pal);
 void qrx_hg_texture_sampler(uint32_t id, bool linear, bool wrap_s, bool wrap_t);
 void qrx_hg_texture_free(uint32_t id);
 void qrx_hg_present(void);

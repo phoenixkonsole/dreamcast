@@ -33,7 +33,9 @@ int  video_load_wallpaper(const char *path);
 void video_no_wallpaper(void);
 const char *video_cable_text(void);
 void video_free_later(void *tex);
+void qwin_drop_picture(QWin *w);         /* what it shows comes from elsewhere from now on */
 int sheet_free_now(void *tex);
+extern int hg_debug;
 int hg_pending(void);                     /* qhg.c: triangles of the Windows programs */
 int hg_direct(int blocked);
 int hg_windows(void);

@@ -883,6 +883,7 @@ DF(L_UnlockRT){
 """),
      ])
 copy(api + '_gl.c', 'win32/qrx_hostapi_gl.c', gpu,
+     ('typedef struct { uint32_t hg; int w,h; bool linear,wrap_s,wrap_t; } GLTex;', 'typedef struct { uint32_t hg,one; int w,h; bool linear,wrap_s,wrap_t; } GLTex;'),
      ('#define IMM_MAX 65536u', '#define IMM_MAX 1536u'), ('#define GL_TEX_MAX 4096u', '#define GL_TEX_MAX 2048u'), ('#define GL_LIST_MAX 8192u', '#define GL_LIST_MAX 1024u'),
      ('        tris_cap=IMM_MAX*3u;\n        tris=malloc(tris_cap*sizeof(QRXHGVertex));\n', ''),
      ('case 0x0D33:v=4096;break;', 'case 0x0D33:v=512;break;'),
@@ -905,12 +906,39 @@ copy(api + '_gl.c', 'win32/qrx_hostapi_gl.c', gpu,
         t->w=w;t->h=h;
         return 0;
     }
+    if(a[8]&&a[7]==0x1401&&(a[6]==0x1909||a[6]==0x1903||a[6]==0x1906||a[6]==0x8049)){       /* one byte a pixel */
+        static DcRows r;
+        uint32_t row=((uint32_t)w+unpack_align-1u)&~(unpack_align-1u);
+        dc_rows(&r,c,a[8],row,(uint32_t)h,(uint32_t)w);
+        if(r.p){
+            GLTex *t=&gltex[bound_tex];
+            t->hg=qrx_hg_texture16(t->hg,(unsigned)w,(unsigned)h,r.p,(int)row,a[6]==0x1906||a[6]==0x8049?4:0,grey(a[6]),t->linear,t->wrap_s,t->wrap_t);
+            t->w=w;t->h=h;t->one=a[6];
+            return 0;
+        }
+    }
+    gltex[bound_tex].one=0;
     px=a[8]?to_rgba(c,a[8],w,h,a[6],a[7]):NULL;
+"""),
+     ('GLF(gl_TexImage2D){\n', """/* 8-bit pixels as 16-bit ones: brightness, only alpha, or both */
+static const uint16_t *grey(uint32_t format){
+    static uint16_t t[3][256];
+    int k=format==0x1906?1:format==0x8049?2:0;
+    if(!t[0][255])for(uint32_t i=0;i<256;i++){t[0][i]=(uint16_t)((i>>3)<<11|(i>>2)<<5|i>>3);t[1][i]=(uint16_t)((i>>4)<<12|0xFFFu);t[2][i]=(uint16_t)((i>>4)*0x1111u);}
+    return t[k];
+}
+GLF(gl_TexImage2D){
 """),
      ('    uint8_t *px=to_rgba(c,a[8],w,h,a[6],a[7]);\n    if(px)qrx', """    uint8_t *px;
     if(a[6]==0x1908&&a[7]==0x1401&&(px=(uint8_t *)(uintptr_t)dc_piece(c,a[8],(uint32_t)(w*h*4)))){
         qrx_hg_texture_sub(gltex[bound_tex].hg,a[2],a[3],(unsigned)w,(unsigned)h,px);
         return 0;
+    }
+    if(a[7]==0x1401&&gltex[bound_tex].one==a[6]&&a[6]){
+        static DcRows r;
+        uint32_t row=((uint32_t)w+unpack_align-1u)&~(unpack_align-1u);
+        dc_rows(&r,c,a[8],row,(uint32_t)h,(uint32_t)w);
+        if(r.p){qrx_hg_texture_sub16(gltex[bound_tex].hg,a[2],a[3],(unsigned)w,(unsigned)h,r.p,(int)row,grey(a[6]));return 0;}
     }
     px=to_rgba(c,a[8],w,h,a[6],a[7]);
     if(px)qrx"""),
@@ -973,7 +1001,30 @@ copy(api + '_glide.c', 'win32/qrx_hostapi_glide.c', gpu,
      ('    draw(v,3);\n', '    draw(v,3,HG_TRIANGLES);\n'),
      ('static QRXHGVertex fan[3u*4096u];', 'static QRXHGVertex fan[512];'), ('#define SLOTS 8192u', '#define SLOTS 1024u'), ('(k>>19)&(SLOTS-1u)', '(k>>22)&(SLOTS-1u)'),
      ('#define GU_MAX 4096u', '#define GU_MAX 1024u'), ('#define SAVED_MAX 64u', '#define SAVED_MAX 8u'),
-     ('return 64u*1024u*1024u;}', 'return 4u*1024u*1024u-8u;}'),
+     ('return 64u*1024u*1024u;}', 'return 2u*1024u*1024u-8u;}'), ('v[0]=64u<<20;break;', 'v[0]=2u<<20;break;'),
+     # a Voodoo Graphics: type, frame buffer MB, revision, texelfx, SLI, then revision and MB of the texture unit
+     ('x86_wr32(c,a[0],1);x86_wr32(c,a[0]+4,1);\n    x86_wr32(c,a[0]+8,4);x86_wr32(c,a[0]+12,1);x86_wr32(c,a[0]+16,1);',
+      'x86_wr32(c,a[0],1);x86_wr32(c,a[0]+4,0);\n    x86_wr32(c,a[0]+8,2);x86_wr32(c,a[0]+12,2);x86_wr32(c,a[0]+16,1);x86_wr32(c,a[0]+24,1);x86_wr32(c,a[0]+28,2);'),
+     ('GF(grBufferSwap){NOARGS;', 'static uint32_t swaps;\nGF(grBufferSwap){NOARGS;swaps++;'),
+     ('uint32_t hg; unsigned w,h; bool used; } Slot;', 'uint32_t hg,size,seen,sum; unsigned w,h; bool used; } Slot;'),
+     ('static uint32_t palette[256];\n', '''static uint32_t palette[256];
+static unsigned texel_bytes(uint32_t fmt){return fmt<8?1u:2u;}
+/* The texture memory of the board has been written there: textures that lay in it are gone. Those at the very
+   same address stay while they are in use (see above). */
+static void slot_put(Slot *s,uint32_t start,unsigned w,unsigned h,uint32_t fmt){
+    s->start=start; s->w=w; s->h=h; s->used=true;s->size=w*h*texel_bytes(fmt);s->seen=swaps;
+    for(uint32_t i=0;i<SLOTS;i++){
+        Slot *o=&slots[i];
+        if(o==s||!o->used||o->start>=start+s->size||start>=o->start+o->size||(o->start==start&&swaps-o->seen<30u))continue;
+        if(o->hg)qrx_hg_texture_free(o->hg);
+        memset(o,0,sizeof *o);
+    }
+}
+'''),
+     ('static unsigned texel_bytes(uint32_t fmt){return fmt<8?1u:2u;}\nstatic void decode', 'static void decode'),
+     ('?s->hg:0;\n    {static int on', '?s->hg:0;\n    if(cur_tex)s->seen=swaps;\n    {static int on'),
+     ('    s->start=start;s->w=dw;s->h=dh;s->used=true;', '    slot_put(s,start,dw,dh,fmt);'),
+     ('        s->start=a[1];s->w=w;s->h=h;s->used=true;', '        slot_put(s,a[1],w,h,a[5]);'),
      cuts=[
          ('    uint32_t n=a[0];\n    if(n<3||n>4096)return 0;\n    /* list', '/* Glide 3 arrays.', """    uint32_t n=a[0];
     if(n<3)return 0;
@@ -1004,8 +1055,9 @@ copy(api + '_glide.c', 'win32/qrx_hostapi_glide.c', gpu,
     return 0;
 }
 """),
-         ('GF(grTexDownloadMipMap){', '/* ConvertAndDownloadRle', """/* texels as the PowerVR takes them, without a detour over 32 bits */
-static uint32_t up(x86cpu *c,uint32_t hg,uint32_t data,unsigned w,unsigned h,uint32_t fmt){
+         ('GF(grTexDownloadMipMap){', '/* ConvertAndDownloadRle', """/* texels as the PowerVR takes them, without a detour over 32 bits. MiniGLs send a texture again for each of its
+   smaller levels, so the same one is not taken twice. */
+static uint32_t up(x86cpu *c,uint32_t hg,uint32_t *had,uint32_t data,unsigned w,unsigned h,uint32_t fmt){
     static DcRows r;
     static uint16_t pl[256];
     unsigned bytes=w*texel_bytes(fmt);
@@ -1013,6 +1065,15 @@ static uint32_t up(x86cpu *c,uint32_t hg,uint32_t data,unsigned w,unsigned h,uin
     uint16_t *px;
     if(!data)return hg;
     dc_rows(&r,c,data,bytes,h,bytes);
+    if(r.p&&!((uintptr_t)r.p&3u)&&bytes*h>=64){
+        const uint32_t *q=(const uint32_t *)r.p,*e=q+bytes*h/4u;
+        uint32_t sum=fmt+w*2654435761u;
+        if(fmt==5)for(uint32_t i=0;i<256;i++)sum=(sum<<5|sum>>27)+palette[i];
+        while(q<e){sum=(sum<<5|sum>>27)+q[0];sum=(sum<<5|sum>>27)^q[1];q+=2;}
+        sum|=1u;
+        if(hg&&*had==sum)return hg;
+        *had=sum;
+    }else *had=0;
     if(r.p&&!((uintptr_t)r.p&1u)&&(fmt==0xA||fmt==0xB||fmt==0xC))return qrx_hg_texture16(hg,w,h,r.p,(int)bytes,alpha,NULL,true,true,true);
     if(fmt<8){
         for(uint32_t v=0;v<256;v++){
@@ -1044,8 +1105,8 @@ GF(grTexDownloadMipMap){
     unsigned w,h;
     tex_dims(large,aspect,&w,&h);
     Slot *s=slot_for(start,w,h);
-    s->hg=up(c,s->used?s->hg:0,x86_rd32(c,info+16),w,h,x86_rd32(c,info+12));
-    s->start=start;s->w=w;s->h=h;s->used=true;
+    s->hg=up(c,s->used?s->hg:0,&s->sum,x86_rd32(c,info+16),w,h,x86_rd32(c,info+12));
+    slot_put(s,start,w,h,x86_rd32(c,info+12));
     return 0;
 }
 """),
@@ -1054,7 +1115,7 @@ GF(grTexDownloadMipMap){
     unsigned w,h;
     tex_dims((int)a[3],(int)a[4],&w,&h);
     Slot *s=slot_for(a[1],w,h);
-    s->hg=up(c,s->used?s->hg:0,a[7],w,h,a[5]);
+    s->hg=up(c,s->used?s->hg:0,&s->sum,a[7],w,h,a[5]);
     s->start=a[1];s->w=w;s->h=h;s->used=true;
     return 0;
 }
@@ -1062,7 +1123,8 @@ GF(grTexDownloadMipMap){
          ('GF(guTexDownloadMipMap){', 'GF(guTexSource)', """GF(guTexDownloadMipMap){
     if(a[0]>=gu_count)return 0;
     GuTex *t=&gu_tex[a[0]];
-    t->hg=up(c,t->hg,a[1],t->w,t->h,t->fmt);
+    uint32_t none=0;
+    t->hg=up(c,t->hg,&none,a[1],t->w,t->h,t->fmt);
     return 0;
 }
 """),

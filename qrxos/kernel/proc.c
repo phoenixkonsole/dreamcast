@@ -596,12 +596,24 @@ static void prof_tick(uint32_t code, void *d)
     for (p = proc_list; p; p = p->next) if (c && c->pc - (uint32_t)p->image < p->image_size) { prof_base = (uint32_t)p->image; break; }
     prof[nprof].pc = p ? c->pc - prof_base : c->pc; prof[nprof].pr = c->pr; nprof++;
 }
+static int prof_thread(kthread_t *t, void *d)
+{
+    char l[160], *q = l;
+    uint32_t *sp = (uint32_t *)t->context.r[15];
+    int i, n = 0;
+    (void)d;
+    q += snprintf(q, 100, "THREAD %d %s state %d, waits for %s %p, PC %lx PR %lx, calls", (int)t->tid, t->label, t->state, t->wait_msg ? t->wait_msg : "-", t->wait_obj, (unsigned long)t->context.pc, (unsigned long)t->context.pr);
+    for (i = 0; i < 160 && n < 5 && ((uint32_t)sp & 3) == 0; i++) if (sp[i] > 0x8C010000 && sp[i] < 0x8C0E0000) { q += snprintf(q, 12, " %lx", (unsigned long)sp[i]); n++; }
+    strcpy(q, "\n"); serial_write(l);
+    return 0;
+}
 void proc_prof(int show)
 {
     static int on;
     int i;
     if (!on) { on = 1; nprof = 2048; vblank_handler_add(prof_tick, NULL); }
     if (!show) { nprof = 0; return; }
+    thd_each(prof_thread, NULL);
     for (i = 0; i < nprof && i < 2048; i++) { char t[40]; snprintf(t, sizeof t, "PC %lx %lx\n", (unsigned long)prof[i].pc, (unsigned long)(prof[i].pr - prof_base)); serial_write(t); }
 }
 void proc_init(void) { }
