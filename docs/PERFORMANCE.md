@@ -1025,7 +1025,7 @@ Mittel über je 60 Bilder:
 | davon Zeichnen | 58 ms | 28–31 ms |
 | davon Monitore | 24–32 ms | 5–8 ms |
 | davon Figuren und Schiff | 12–15 ms | 8–10 ms |
-| längstes Bild am Kameraschnitt | 177–255 ms | rund 80 ms |
+| längstes Bild am Kameraschnitt | 177–255 ms | rund 80 ms, inzwischen 44 ms |
 
 - **Monitore:** Ein GUI in der Welt wird nur noch einige Male pro Sekunde
   ausgewertet, dazwischen kommen seine Bilder aus einer Aufzeichnung
@@ -1034,6 +1034,17 @@ Mittel über je 60 Bilder:
   wartet. Bewegt sich der Zeiger darauf, wird es sofort ausgewertet.
   Buchstaben unter einem halben Pixel fallen weg. `r_dcGuiRecords 0` schaltet
   das ab.
+- **Monitore vorbereiten:** Das Zerlegen eines GUI-Texts dauert rund 1 ms pro
+  KB Fenster, 9–49 ms pro Monitor; das Lesen von der Disc sind davon nur 2 ms.
+  Bisher geschah es beim ersten Anblick, am Kameraschnitt für acht Monitore
+  kurz nacheinander. Jetzt werden vor dem ersten Bild einer Karte und nach dem Laden
+  eines Spielstands die nächstgelegenen Monitore eingelesen (`PreloadGuis`,
+  Reihenfolge nach Türen und Abstand): im Intro 22 Flächen in 0,7 s, sonst
+  0–0,3 s. Zusammen dürfen nur gezeichnete GUIs 1 MB belegen; darüber oder
+  unter 2 MB freiem Speicher werden die am längsten nicht gezeichneten
+  freigegeben. Spielstände werden dadurch nicht größer. Längstes Bild am
+  Schnitt 58 → 32 und 84 → 44 ms. Später in der Szene bleiben einzelne Bilder
+  mit 50–58 ms, dort wird ein großer Monitor ausgewertet.
 - **Figuren:** Gelenke und Licht laufen über die Vektorbefehle des SH4
   (`fipr`, `ftrv`). Zwei Zombies am Regal: 7,9 → 6,9 ms, ohne die nächste
   Zeile.

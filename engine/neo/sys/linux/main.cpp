@@ -465,6 +465,11 @@ static void DC_Assert( const char *file, int line, const char *expr, const char 
 #include <unistd.h>
 #endif
 #ifndef DC_HOST_ANALYSIS
+// what malloc can still get from the system, without the holes in the heap
+int DC_MemoryLeft(void) {
+	return (int)(_arch_mem_top - THD_KERNEL_STACK_SIZE - (uintptr_t)sbrk(0));
+}
+
 /*
 ===============
 DC_HeapWalk
