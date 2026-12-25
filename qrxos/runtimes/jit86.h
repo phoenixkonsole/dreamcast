@@ -16,7 +16,10 @@
  * does not fit (memory elsewhere, code where data is), x86_unflat() returns to the tests of every access. */
 #include "sh4emit.h"
 #ifndef J86_LIMIT
-#define J86_LIMIT (768u * 1024)         /* code of one program at most */
+#define J86_LIMIT (2048u * 1024)        /* code of one program at most, */
+#endif
+#ifndef J86_ENOUGH
+#define J86_ENOUGH (768u * 1024)        /* and as long as others may need the memory */
 #endif
 #define J86_CHUNK (64u * 1024)
 #define J86_HASH 1024u                  /* the table for indirect jumps */
@@ -64,7 +67,7 @@ typedef struct j86_state {
     uint32_t seen[128];                 /* pages that may be in a site, by the low 12 bits of their number */
     uint8_t warm[4096], churn[256], ftop[256];
     uint8_t *chunk, *all[J86_LIMIT / J86_CHUNK + 1];
-    unsigned used, nall;
+    unsigned used, nall, warmth;            /* warmth: J86_WARM, more once not all of the program fits */
     uint32_t blocks, bytes, flushes, killed;
     j86_softw soft[J86_SOFT];
     unsigned nsoft; int calm;

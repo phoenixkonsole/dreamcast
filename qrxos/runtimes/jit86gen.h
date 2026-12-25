@@ -1142,6 +1142,16 @@ static uint8_t *j86_space(j86_state *j, unsigned n)
 {
     if (j->used + n > J86_CHUNK || !j->chunk) {
         uint8_t *m;
+        if (j->nall >= J86_ENOUGH / J86_CHUNK) {
+#ifdef __linux__
+            return NULL;
+#else
+            extern void qrx_meminfo(uint32_t *freeb, uint32_t *total, uint32_t *vfree);
+            uint32_t f, a, v;
+            qrx_meminfo(&f, &a, &v);
+            if (f < 640u * 1024) return NULL;
+#endif
+        }
         if (j->nall >= J86_LIMIT / J86_CHUNK || !(m = (uint8_t *)J86_NEW(J86_CHUNK))) return NULL;
         j->all[j->nall++] = j->chunk = m; j->used = 0;
     }
@@ -1274,6 +1284,8 @@ again:
     size = se_size(e);
     if (!(to = j86_space(j, size + sizeof *b + 2 * sizeof *r + g->npat * sizeof *t2 + 32))) {
         j86_drop(c);
+        memset(j->warm, 0, sizeof j->warm);                     /* only what runs often comes back */
+        j->warmth = j->warmth < 80 ? j->warmth * 3 : 240;
         if (!(to = j86_space(j, size + sizeof *b + 2 * sizeof *r + g->npat * sizeof *t2 + 32))) return NULL;
     }
     b = (j86_block *)(void *)to; r = (j86_pref *)(b + 1); t2 = (j86_patch *)(r + 2); to = (uint8_t *)(((uintptr_t)(t2 + g->npat) + 31) & ~(uintptr_t)31);
@@ -1314,7 +1326,7 @@ again:
     for (i = 0; i < exits; i++) {
         uint32_t at = x[i]->eip, drops = j->flushes;
         if (!at) continue;
-        if (!(t = j86_find(j, at)) && depth < 6 && j->churn[at >> 12 & 255] < 3 && j->warm[(at ^ at >> 12) & 4095] && j86_fetch(c, at, buf)) {
+        if (!(t = j86_find(j, at)) && depth < 6 && j->churn[at >> 12 & 255] < 3 && j->warm[(at ^ at >> 12) & 4095] > (j->warmth > J86_WARM ? j->warmth / 2 : 0) && j86_fetch(c, at, buf)) {
             int8_t was[J86_EXITS]; memcpy(was, g->exttop, sizeof was);
             j86_topnow = was[i];
             depth++; t = was[i] < 0 ? NULL : j86_translate(c, at); depth--; memcpy(g->exttop, was, sizeof was);
@@ -1337,7 +1349,7 @@ static unsigned jit86(x86cpu *c, uint32_t stop, unsigned max)
     if (!j) {
         if (c->j_off || !(j = (j86_state *)calloc(1, sizeof *j))) { c->j_off = 1; return fast86(c, stop, max); }
         __asm__("sts fpscr,%0" : "=r"(j86_fpscr));
-        c->j_state = j; c->j_tab = (uint32_t *)j->jump; J86_EMPTY(j);
+        c->j_state = j; j->warmth = J86_WARM; c->j_tab = (uint32_t *)j->jump; J86_EMPTY(j);
         if (!c->flat) c->j_r5 = 0xFFFFF003u;
     }
     if (stop < 0xFFFF0000u) return fast86(c, stop, max);        /* a place to stop at within the program */
@@ -1353,7 +1365,7 @@ static unsigned jit86(x86cpu *c, uint32_t stop, unsigned max)
         if (!(b = j86_find(j, eip))) {
             uint8_t *w = &j->warm[(eip ^ eip >> 12) & 4095];
             uint32_t drops = j->flushes;
-            if (*w >= J86_WARM) { j86_topnow = c->top & 7; b = j86_translate(c, eip); } else ++*w;
+            if (*w >= j->warmth) { j86_topnow = c->top & 7; b = j86_translate(c, eip); } else ++*w;
             if (drops != j->flushes) link = NULL;
             if (!b) {
                 unsigned k = fast86(c, stop, c->j_left < 24 ? (unsigned)c->j_left : 24);
