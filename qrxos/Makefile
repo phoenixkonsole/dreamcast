@@ -5,7 +5,7 @@ QRXOSONE ?=
 CC := kos-cc
 INC := -Isdk/include
 WARN := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation -Wno-misleading-indentation
-KSRC := main video qgl qhg draw input sound net proc loader ramfs console cmds shell aros_glue
+KSRC := main video qgl qhg qflat draw input sound net proc loader ramfs console cmds shell aros_glue
 ASRC := aros_exec aros_dos aros_gfx aros_intui aros_gadtools aros_gfx2
 KOBJ := $(KSRC:%=$(O)/k/%.o) $(ASRC:%=$(O)/k/%.o) $(O)/k/exports.o $(O)/k/data.o
 PROTO := $(wildcard sdk/include/proto/*.h)
@@ -69,7 +69,7 @@ $(R)/%.o: $(R)/.adapted $(SDK)
 $(SYS)/Runtimes/qrx-i386: $(LINUX:%=$(R)/%.o) $(R)/libqmath.a
 	@mkdir -p $(@D)
 	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^
-WIN := core/qrx86core $(addprefix win32/,hle ne pe kernel user gdi ansi files dx extra threads compat com storage crypt mcifile net dplay sound_ec64 backend_headless backend_dc qrx_win32_main modern wbridge hostapi_inproc qrx_hostapi qrx_hostapi_d3d qrx_hostapi_gl qrx_hostapi_glide)
+WIN := core/qrx86core $(addprefix win32/,hle ne pe kernel user gdi ansi files dx extra threads compat com storage crypt mcifile net dplay sound_ec64 backend_headless backend_dc gpugame_dc qrx_win32_main modern wbridge hostapi_inproc qrx_hostapi qrx_hostapi_d3d qrx_hostapi_gl qrx_hostapi_glide)
 $(SYS)/Runtimes/qrx-win32: $(WIN:%=$(R)/%.o) $(R)/libqmath.a
 	@mkdir -p $(@D)
 	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^

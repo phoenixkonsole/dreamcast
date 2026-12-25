@@ -27,7 +27,7 @@ Flüssig spielbar ist im Rennen keines.
 |---|---|---|
 | Ignition (`--paged`) | Vorspann, Menüs, Auto- und Streckenwahl, Rennen | 1,2 bis 1,6 Bilder/s, kurz nach dem Start 0,5; Menüs 5 bis 8 |
 | Road Rash (`--paged`) | Titel, Menü, Rennen. Ohne `--paged` Absturz, weil der Speicher voll ist. Meldet einen MIDI-Fehler | 3,5 bis 4,8 Bilder/s |
-| Daytona USA | Vorführfahrt mit „Press Start Button“, ein eigenes Rennen wurde nicht erreicht | 1,9 bis 2,8 Bilder/s |
+| Daytona USA | Vorführfahrt, Menüs, Wahl von Strecke und Getriebe, Start des Rennens. Tasten etwas länger halten | Vorführfahrt 5,2 bis 8,1 Bilder/s (mit `-soft` 2,3 bis 3), Rennen am Start 4 bis 5, Menüs 11 bis 20 |
 | Sega Rally Championship | Vorführfahrt mit „Press Enter key“, ein eigenes Rennen wurde nicht erreicht | Fahrt etwa 0,7 Bilder/s, Vorspann bis 7 |
 | Manx TT SuperBike (`--paged`) | Vorführfahrt, ein eigenes Rennen wurde nicht erreicht | 1,9 bis 2,5 Bilder/s |
 | Moto Racer (`--paged`) | mit 16 MB nur der Vorspann, dann ist der Speicher voll. Mit 32 MB Rennen | 1,5 bis 2 Bilder/s mit 32 MB |
@@ -35,6 +35,13 @@ Flüssig spielbar ist im Rennen keines.
 | Monster Truck Madness 1 und 2 | Menü, teils ohne Hintergrund oder ganz schwarz. Kein Rennen | – |
 | Ultim@te Race Pro | läuft nicht: Speicher voll | – |
 | POD, Hot Wheels Crash, Official F1 Racing, Mobil 1 Rally | laufen nicht: CD-Treiber, Bildmodus, Registrierung, bleibt stehen | – |
+
+Diese Spiele rechnen ihr Bild selbst, Pixel für Pixel. Bei Daytona USA (Demo vom Oktober 1996) zeichnet stattdessen die PowerVR2:
+`qrx-win32` erkennt das Programm an seinem Code, sammelt dessen Vierecke (bis etwa 900 je Bild, 640 × 400), lässt sie in den
+Texturspeicher zeichnen und kopiert das Ergebnis in das Bild des Spiels, das darüber die Anzeigen malt. Den Himmel zeichnet
+SH-4-Code. `qrx-win32 -soft` schaltet das ab. Andere Fassungen des Spiels zeichnen weiter selbst. Auf einer echten Konsole ist das
+nicht gemessen; vor allem das Zurücklesen aus dem Texturspeicher kann dort anders schnell sein als im Emulator.
+Der Code steht in `runtimes/gpugame_dc.c` und `kernel/qflat.c`.
 
 ## 3D-Spiele: Direct3D, OpenGL, Glide
 

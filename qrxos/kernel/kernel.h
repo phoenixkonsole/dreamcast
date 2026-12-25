@@ -48,6 +48,7 @@ int hg_direct(int blocked);
 int hg_windows(void);
 void hg_window_gone(QWin *w);
 void hg_proc_gone(QProc *p);
+void qflat_proc_gone(QProc *p);
 void *sheet_alloc(int w, int h);          /* a picture in texture memory, video_free_later() frees it */
 #define SHEET_PITCH 640
 uint32_t video_sheet_free(void);

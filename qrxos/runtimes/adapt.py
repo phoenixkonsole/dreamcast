@@ -285,7 +285,8 @@ static __typeof__({name}_p) {name}_get(void)
 
 
 tree('win32', {
-    'hle.c': [('        for (i = 0; i < 16; i++) a[i] = i < n ? args[i] : 0;\n        return e->fn(w, a);', '''        static int deep, said;
+    'hle.c': [('    if (!pe_load(w, b, (size_t)n)) { free(b); return 0; }', '    { extern void qw_gpugame(qwin *w, uint8_t *b, uint32_t n); qw_gpugame(w, b, (uint32_t)n); }\n    if (!pe_load(w, b, (size_t)n)) { free(b); return 0; }'),
+              ('        for (i = 0; i < 16; i++) a[i] = i < n ? args[i] : 0;\n        return e->fn(w, a);', '''        static int deep, said;
         uint32_t r;
         for (i = 0; i < 16; i++) a[i] = i < n ? args[i] : 0;
         if (deep >= 24) { if (said++ < 8) qw_log(w, "%s calls itself through callbacks: (%x, %x, %x, %x)", e->name, a0, a1, a2, a3); return 0; }
@@ -341,7 +342,7 @@ struct qwin; uint32_t qw_flat_free(void *w);
                  ('#define QW_MAXCLS 256', '#define QW_MAXCLS 96'), ('#define QW_MAXMENU 64', '#define QW_MAXMENU 40'), ('#define QW_MAXQ 512', '#define QW_MAXQ 256'),
                  ('#define QW_MAXMOD 64', '#define QW_MAXMOD 32')],
     'qrx_win32_main.c': [('    static char lnk_argv[64 + 1][600];', '    char (*lnk_argv)[600] = NULL;'), ('        snprintf(lnk_argv[0], sizeof lnk_argv[0]', '        if (!(lnk_argv = calloc(65, 600))) return 20;\n        snprintf(lnk_argv[0], sizeof lnk_argv[0]'),
-                         ('        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;', '        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;\n        else if (!strcmp(argv[i], "-fps")) setenv("QRX_FPS", "1", 1);'),
+                         ('        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;', '        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;\n        else if (!strcmp(argv[i], "-soft")) setenv("QRX_GPUGAME", "0", 1);\n        else if (!strcmp(argv[i], "-fps")) setenv("QRX_FPS", "1", 1);'),
              ('        else if (!strcmp(argv[i], "-T")) w->trace = 1;', '        else if (!strcmp(argv[i], "-T")) w->trace = 1;\n        else if (!strcmp(argv[i], "--paged")) { extern int qw_paged; qw_paged = 1; }\n        else if (!strcmp(argv[i], "--mmx")) { extern int qw_mmx; qw_mmx = 1; }\n        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) w->trace = atoi(argv[++i]);     /* ms since the start of the machine */'), ('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
     'backend_headless.c': [('uint64_t qw_real_us(void) { struct', 'static uint64_t hl_real_us(void) { struct')],
     'sound_ec64.c': [('#if defined(__m68k64__)\n', '#include "sound_dc.h"\n#if defined(QRX_DC)\n'), ('#define MIX_RATE 48000u', '#define MIX_RATE 22050u'),
@@ -686,7 +687,7 @@ static int blit_row(qwin *w, dxobj *d, int dx, int dy, int dw, dxobj *s, int sx,
     'mcifile.c': [late('mfdev', 'g_mf', '[MF_N]')],
     'storage.c': [('#define SOBJ_MAX 1024', '#define SOBJ_MAX 64')],
 })
-for f in ('backend_dc.c', 'flat_dc.h', 'co_dc.h', 'sound_dc.h'):
+for f in ('backend_dc.c', 'gpugame_dc.c', 'flat_dc.h', 'co_dc.h', 'sound_dc.h'):
     copy(here + '/' + f, 'win32/' + f)
 # ---- AmigaOS 3.x (QRXOS3 without MorphOS, PowerPC, MUI, SDL and the AmigaOS 4 classes)
 q3, ec = src + '/tools/qrxppc/', src + '/upstream/armithlon/2.6/engine/'

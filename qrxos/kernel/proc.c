@@ -434,6 +434,7 @@ static void cleanup(QProc *p)
     if (p->on_exit) p->on_exit(p);
     qgl_proc_gone(p);
     hg_proc_gone(p);
+    qflat_proc_gone(p);
     video_proc_gone(p);
     thd_sleep(25);                                      /* the mixer lets go of the voices */
     for (i = 0; i < 24; i++) { if (p->files[i]) fclose(p->files[i]); free(p->fbuf[i]); if (p->fds[i] >= 0) close(p->fds[i]); }

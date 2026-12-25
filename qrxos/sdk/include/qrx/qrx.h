@@ -82,6 +82,15 @@ void qwin_blit32(QWin *w, int x, int y, const uint32_t *src, int pitch, int cw, 
 void qwin_blit16(QWin *w, int x, int y, const uint16_t *src, int pitch, int cw, int ch);
 /* 8-bit pixels through a palette of RGB565 */
 void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint16_t *pal, int cw, int ch);
+/* Textured quads for programs that draw in software: the PowerVR2 draws them in their order (kernel/qflat.c) */
+typedef struct { short x[4], y[4]; int tex; } QFlatQuad;        /* corners at the texels (0,0) (w,0) (w,h) (0,h); texture -1: black in every other pixel */
+#define QFLAT_KEY 0xF81F                                        /* what no quad covers */
+int  qflat_open(int w, int h);
+void qflat_close(void);
+int  qflat_texture(int id, const void *pix, int pitch, int w, int h, int keyed, unsigned key);      /* id 0..255 */
+void qflat_drop(int id);
+int  qflat_run(const QFlatQuad *q, int n, int *y0, int *y1);
+const uint16_t *qflat_row(int y);
 void qrx_lock(void);                                          /* the window list */
 void qrx_unlock(void);
 void qrx_mouse(int *x, int *y, unsigned *buttons);
