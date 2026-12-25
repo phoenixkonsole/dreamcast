@@ -793,6 +793,28 @@ solange das Licht auf sie fällt. Die Messung stammt aus Flycast; die Zeit,
 die der Grafikchip einer echten Konsole für den zweiten Durchgang braucht,
 ist darin nicht enthalten.
 
+### Relief auf Figuren
+
+Figuren bis 200 Einheiten Entfernung zeigen das Relief im Licht ihrer stärksten
+Lampe (`LightFigure`, `NoteFigure` und `DrawFigures`). Der erste Durchgang lässt
+dieses Licht weg und merkt sich die fertigen Ecken, der zweite schickt sie mit
+Normal-Map und Licht. Mehr als 1536 Ecken pro Bild gibt es nicht, danach folgt
+die Beleuchtung wie bisher ohne Relief.
+
+| Stelle (Flycast), CPU-Zeit fürs Zeichnen | ohne | mit Relief |
+|---|---:|---:|
+| `demo_mc_underground`, zwei Zombies vor dem Regal | 10,1 ms | 12,9 ms |
+| `demo_mars_city2`, große Halle, niemand nah | 22,7 ms | 22,7 ms |
+| TDM `training_mission`, eine beleuchtete Wache | 22,6 ms | 25,3 ms |
+
+Der Konverter speichert dafür je Ecke die Richtung der Textur. An den Nähten
+gespiegelter Texturen verdoppelt er Ecken; `models.dcw` wächst um 6 % (Demo) oder
+10 % (`training_mission`). Hände und Waffen des Spielers bleiben ohne Relief:
+So nah sieht man die ungefilterten Texel. Wo sich die Richtung des Lichts
+innerhalb eines Dreiecks zu weit dreht, läuft das Relief aus, denn der PVR kann
+sie nur in Grenzen verlaufen lassen. `r_dcFigureBump 0` schaltet alles ab. Die
+Zeit des Grafikchips einer echten Konsole ist nicht enthalten.
+
 ## HUD
 
 Das HUD wird höchstens alle 100 ms neu berechnet (`HudHook` in

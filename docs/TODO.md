@@ -335,7 +335,10 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   im Licht des stärksten Geschosses (`FlushRelief`, `r_dcBump`). Messung in
   [PERFORMANCE.md](PERFORMANCE.md). Offen ist die Bestätigung auf einer
   echten Konsole.
-- 🟠 Relief auf Figuren und Gittern
+- 🟡 Relief auf nahen Figuren im Licht ihrer stärksten Lampe (`DrawFigures`,
+  `r_dcFigureBump`). Messung in `docs/PERFORMANCE.md`, auf der Konsole steht
+  sie noch aus
+- 🟠 Relief auf Gittern
 - 🟠 Schatten im Licht der Taschenlampe: versucht und nicht übernommen. Die
   Schattenkörper der Figuren und Kisten gingen, vom Licht weg verlängert, in
   `PVR_LIST_TR_MOD`, die Dreiecke von `DrawLit` waren dafür markiert. In
