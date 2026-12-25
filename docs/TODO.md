@@ -257,6 +257,8 @@ Die Messwerte der erledigten Punkte sind der Stand, als sie entstanden.
   Animationen der Zwischensequenz gegenseitig, und die Hauptschleife stand.
 - [x] **Die Karte wird gezeichnet** (`dc/sys/dc_world.cpp`), siehe Grafik
 - 🟠 Mehr Reserve für Waffen, GUIs und Figuren im Spielverlauf
+- 🟠 Ruckler beim ersten Ziehen einer Waffe (80–115 ms in Flycast, `[SLOW]` im
+  Mess-Build nennt Dateien und Deklarationen): Materialien vorher lesen
 - 🟠 Ruckler beim Nachladen (Waffe aufnehmen, erstes Zeichnen einer Figur)
   auf der Dreamcast messen
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad

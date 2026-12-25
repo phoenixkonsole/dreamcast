@@ -35,6 +35,9 @@ bool DC_PreloadGui( idUserInterface *gui );
 
 #include "dc_area.h"
 #include "dc_world.h"
+#ifdef DC_FRAMESTATS
+#include "dc_discio.h"
+#endif
 
 extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
 extern idRenderWorld *gameRenderWorld;
@@ -4470,13 +4473,16 @@ void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource 
 	if ( strip && idMath::Abs( o[3].x - o[0].x ) * g.pixels < 320.0f && idMath::Abs( o[3].y - o[0].y ) * g.pixels < 320.0f && o[0].x == o[1].x ) {
 		return;			// letters below half a pixel
 	}
-	float u = o[0].u, v = o[0].v, most = 0.0f;
-	for ( int i = 1; i < num; i++ ) {
+	// A texture that repeats may be moved by whole ones to keep the numbers
+	// small. One that ends at its border, such as a turning ring, may not.
+	const bool ends = ( hdr.mode2 & PVR_TA_PM2_UVCLAMP_MASK ) != 0;
+	float u = ends ? 0.0f : o[0].u, v = ends ? 0.0f : o[0].v, most = 0.0f;
+	for ( int i = 1; i < num && !ends; i++ ) {
 		u = Min( u, o[i].u );
 		v = Min( v, o[i].v );
 	}
 	for ( int i = 0; i < num; i++ ) {
-		most = Max( most, Max( o[i].u - u, o[i].v - v ) );
+		most = Max( most, Max( idMath::Fabs( o[i].u - u ), idMath::Fabs( o[i].v - v ) ) );
 	}
 	const bool coarse = most > 6.9f;
 	const float scale = coarse ? 256.0f : 4096.0f;
@@ -4513,7 +4519,7 @@ void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource 
 		c->x = (short)( idMath::ClampFloat( -1000.0f, 1000.0f, p.x ) * 32.0f );
 		c->y = (short)( idMath::ClampFloat( -1000.0f, 1000.0f, p.y ) * 32.0f );
 		const float cu = ( p.u - u ) * scale, cv = ( p.v - v ) * scale;
-		guis.failed |= cu > 32767.0f || cv > 32767.0f;		// repeats too often
+		guis.failed |= idMath::Fabs( cu ) > 32767.0f || idMath::Fabs( cv ) > 32767.0f;		// repeats too often
 		c->u = (short)cu;
 		c->v = (short)cv;
 	}
@@ -7032,6 +7038,34 @@ void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk ) {
 	}
 }
 
+#ifdef DC_FRAMESTATS
+extern volatile unsigned DC_readUs;		// dc_discio.cpp
+extern unsigned DC_numOpened;
+extern char DC_opened[16][64];
+int DC_gameUs, DC_gameTics, DC_gameMost;		// Session.cpp
+
+// What a picture that took long did
+void ReportSlow( int drawUs ) {
+	static uint64_t last;
+	static unsigned reads, opened;
+	static unsigned long long bytes;
+	const uint64_t now = timer_us_gettime64();
+	const DcDiscStats disc = DC_DiscStats();
+	if ( last && now - last > 55000 ) {
+		common->Printf( "[SLOW] %d: %d ms, game %d in %d steps, at most %d, drawing %d, disc %d ms %d KB\n", frame, (int)( now - last ) / 1000, DC_gameUs / 1000, DC_gameTics, DC_gameMost / 1000, drawUs / 1000,
+			( DC_readUs - reads ) / 1000, (int)( disc.bytesRead - bytes ) >> 10 );
+		for ( unsigned i = Max( opened, DC_numOpened - Min( DC_numOpened, 16u ) ); i < DC_numOpened; i++ ) {
+			common->Printf( "[SLOW]   %s\n", DC_opened[i & 15] );
+		}
+	}
+	last = timer_us_gettime64();
+	reads = DC_readUs;
+	opened = DC_numOpened;
+	bytes = disc.bytesRead;
+	DC_gameUs = DC_gameTics = DC_gameMost = 0;
+}
+#endif
+
 void DC_WorldFrame( void (*overlay)() ) {
 	const int start = Sys_Milliseconds();
 
@@ -7100,6 +7134,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 		shadows += statShadowTris;
 		lits += statLitTris;
 		slowest = Max( slowest, (int)( now - startUs ) );
+		ReportSlow( (int)( now - startUs ) );
 		static int blocks, keptThen, keptMost;
 		const int bytes = statBytes + statShadowTris * 48;
 		if ( counting ) {
