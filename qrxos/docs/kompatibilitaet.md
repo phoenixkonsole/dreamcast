@@ -10,15 +10,31 @@ Programm startet und was es dann zeigt, nicht jede Funktion.
 | Doom 95 | Spiel mit Ton: gehen, drehen, schießen | 24 bis 36 Bilder/s in 640 × 400 (ohne `-v`), am Levelanfang 26 |
 | WinQuake | Demolauf im Spiel, mit `-dibonly -nosound -nojoy -width 320 -height 240 -heapsize 6400` | 1 bis 2 Bilder/s im Spiel |
 | Sonic 3D Blast | Titel, Menü, Beginn des ersten Levels | 30 Bilder/s im Menü |
-| Road Rash | Vorspann und Hauptmenü, Rennen nicht geprüft | 2 bis 3 Bilder/s |
 | Norse by Norse West | Titel, Menü, Geschichte | 27 bis 31 Bilder/s |
 | The Neverhood | erster Raum | Vorspann 24, im Raum 2 Bilder/s, beim Laden Pausen |
 | Full Tilt! Space Cadet | Spielfenster mit Tisch | nicht gemessen |
-| Daytona USA | läuft nicht: braucht mehr als 11,7 MB für sich | – |
 | Lemmings Paintball | läuft nicht: findet seinen Registrierungseintrag nicht | – |
 
 Gemessen in Flycast mit Protokollausgabe (`qrx-win32 -v`), Doom 95 mit `-fps`. Flycast bildet weder die
 Wartezeiten des Speichers noch den Cache genau nach, eine echte Konsole kann langsamer sein. Die Demos liegen nicht in diesem Repository.
+
+## Rennspiele aus der Zeit von 8 bis 16 MB
+
+Stand 25.12.2026, Demos für Windows, Bild über DirectDraw. Geprüft in Flycast. Wo nichts anderes steht, mit 16 MB.
+Flüssig spielbar ist im Rennen keines.
+
+| Spiel (Demo) | Ergebnis | Tempo in der 3D-Szene |
+|---|---|---|
+| Ignition (`--paged`) | Vorspann, Menüs, Auto- und Streckenwahl, Rennen | 0,5 bis 1 Bild/s, Menüs 4 bis 8 |
+| Road Rash (`--paged`) | Titel, Menü, Rennen. Ohne `--paged` Absturz, weil der Speicher voll ist. Meldet einen MIDI-Fehler | etwa 1,6 Bilder/s |
+| Daytona USA | Vorführfahrt mit „Press Start Button“, ein eigenes Rennen wurde nicht erreicht | etwa 1,7 Bilder/s |
+| Sega Rally Championship | Vorführfahrt mit „Press Enter key“, ein eigenes Rennen wurde nicht erreicht | 0 bis 3 Bilder/s |
+| Manx TT SuperBike (`--paged`) | Vorführfahrt, ein eigenes Rennen wurde nicht erreicht | unter 1 Bild/s |
+| Moto Racer (`--paged`) | mit 16 MB nur der Vorspann, dann ist der Speicher voll. Mit 32 MB Rennen | 1,5 bis 2 Bilder/s mit 32 MB |
+| CART Precision Racing (`--paged`) | mit 16 MB Menü ohne Hintergrund, mit 32 MB vollständige Menüs. Kein Rennen | – |
+| Monster Truck Madness 1 und 2 | Menü, teils ohne Hintergrund oder ganz schwarz. Kein Rennen | – |
+| Ultim@te Race Pro | läuft nicht: Speicher voll | – |
+| POD, Hot Wheels Crash, Official F1 Racing, Mobil 1 Rally | laufen nicht: CD-Treiber, Bildmodus, Registrierung, bleibt stehen | – |
 
 ## 3D-Spiele: Direct3D, OpenGL, Glide
 
@@ -33,9 +49,11 @@ Stand 25.12.2026, Demos mit 3D-Ausgabe über die PowerVR2, gemessen mit Protokol
 | Hellbender (`--paged`) | – | Menü und Ladebild, dann ist der Speicher voll | – |
 | Turok (3dfx- und Direct3D-Ausgabe) | – | Titelbild und Menü; legt beim Start `TEXTURES.DAT` an, dafür reicht die RAM-Disk nicht | – |
 | Shadows of the Empire | – | nur das Startfenster, der neue Spieler wird nicht übernommen | – |
-| Rogue Squadron, Quake II, Monster Truck Madness 1 und 2 | – | laufen nicht: Speicher voll, bei Monster Truck Madness bleibt das Bild schwarz | – |
+| Rogue Squadron, Quake II | – | laufen nicht: Speicher voll | – |
 
 `qrx-win32 --paged` nimmt den Speicher seitenweise statt am Stück. Das ist langsamer, aber jede freie Seite ist nutzbar.
+Wird der Speicher dann knapp, packt die Laufzeit Seiten, die das Programm länger nicht benutzt hat (LZ77), und entpackt sie beim
+nächsten Zugriff. Dasselbe geschieht bei Programmen, die nicht am Stück in den Speicher passen.
 `qrx-win32` meldet eine CPU ohne MMX und SSE. Beides funktioniert, läuft aber nur im Interpreter; ohne die Meldung nehmen Spiele
 ihren normalen x86-Code, den der JIT übersetzt. Verlangt ein Programm MMX, hilft `--mmx`.
 Die Dreamcast hat keine Gammatabelle. Der 3D-Treiber hellt deshalb Texturen und Farben selbst auf: Tomb Raider II mit 1,8,

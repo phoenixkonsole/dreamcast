@@ -29,7 +29,8 @@ MorphOS und AmigaOS 4 sind bewusst nicht enthalten.
   Dieser Port ist quelltextkompatibel und hat ein eigenes Programmformat (ELF).
 - **Speicher:** 16 MB insgesamt (32 MB auf umgebauten Konsolen werden erkannt, nur im Emulator geprüft), auf dem Desktop sind gut 14 MB frei. Die Windows-Laufzeit belegt davon
   2 bis 3 MB. Wird es eng, nutzt sie unbelegten Texturspeicher der PowerVR2 für das Programm
-  mit. Was mehr als etwa 11 MB für sich braucht, läuft nicht (Beispiel: Daytona USA). Amiga-Programme
+  mit. Reicht auch das nicht, packt sie Seiten, die das Programm länger nicht benutzt hat. So
+  laufen Daytona USA und Road Rash; große Spiele wie Need for Speed II SE brauchen trotzdem 32 MB. Amiga-Programme
   bekommen je nach Größe 2, 4 oder 8 MB, mehr mit `QRXOS3 --mem MB programm`.
 - **Tempo:** Der JIT übersetzt x86 und 68k in SH-4-Code und ist in Rechenschleifen rund 39-mal (x86)
   und 11-mal (68k) so schnell wie der Interpreter. Gleitkomma läuft über Hilfsroutinen.
