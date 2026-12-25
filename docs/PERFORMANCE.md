@@ -1158,3 +1158,20 @@ vorher, zum Beispiel 14,9 und 15,1 ms.
   dadurch um weniger als 1 %.
 - Eine Lampe aus nächster Nähe an Wand, Regal und Figuren kostet rund 3,7 ms
   (275 Dreiecke).
+
+## Berserk und Doppelsicht
+
+Die Sicht wird in eine Textur von 512 × 480 gezeichnet (512 × 256, wenn der
+Videospeicher knapp ist) und von dort auf den Schirm. Doppelsicht braucht eine,
+Berserk zwei davon (je 480 KB), weil er das vorige Bild untermischt. Eine Sekunde
+nach dem Effekt sind sie wieder frei, bei Speichermangel sofort.
+
+| Szene (Flycast) | ohne | mit Effekt |
+|---|---|---|
+| Regal mit zwei Zombies, Berserk oder Doppelsicht | 17,3 ms | 18,7–18,8 ms |
+| Halle in `demo_mars_city2`, Berserk | 25–28 ms | 31–34 ms |
+
+Die Konsole zeichnet dabei zwei Szenen je Bild nacheinander. Wie lange ihr
+Grafikchip dafür braucht, zeigt Flycast nicht. Die Texturen haben 16 Bit: Flycast
+schneidet Farben ab, die Konsole rastert. Der Ausgleich liegt in der Mitte, in
+Flycast bleibt das Bild daher etwas dunkler.

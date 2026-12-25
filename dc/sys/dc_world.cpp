@@ -204,8 +204,36 @@ const T *Find( const T *list, int num, unsigned hash ) {
 	return lo < num && list[lo].hash == hash ? &list[lo] : NULL;
 }
 
+// Double vision and the smear of the berserk mode, as on the PC: the view goes
+// into a texture, that one onto the screen. The game asks for it while it draws,
+// so the first frame of an effect is still without. Two textures, because
+// berserk mixes the frame before into the new one.
+struct {
+	pvr_ptr_t	mem[2];
+	int			height;			// of 512 x 480 or 512 x 256
+	int			turn;			// the one for this frame
+	bool		wanted;			// by the last frame
+	bool		both;			// berserk too
+	bool		before;			// the other one has the last frame
+	int			lastUsed;
+} screen;
+
+void FreeScreen() {
+	for ( pvr_ptr_t &m : screen.mem ) {
+		if ( m ) {
+			pvr_mem_free( m );
+			m = NULL;
+		}
+	}
+	screen.before = false;
+}
+
 // The PVR may still draw the previous frame, so its resources stay.
 bool DropOldest( void ) {
+	if ( screen.mem[0] && screen.lastUsed < frame - 2 ) {
+		FreeScreen();
+		return true;
+	}
 	Resource *oldest = NULL;
 	for ( int pass = 0; pass < 2; pass++ ) {
 		Resource *list = pass ? textures : blobs;
@@ -575,6 +603,11 @@ ID_INLINE float Turn( const Out &a, const Out &b, const Out &c ) {
 	return ( b.x - a.x ) * ( c.y - a.y ) - ( b.y - a.y ) * ( c.x - a.x );
 }
 
+// While the view is drawn into a texture: from the 640 x 480 of the screen to
+// its size, see ShowView
+bool	scaled;
+float	scaleX = 1.0f, scaleY = 1.0f;
+
 // BUMP: black, the colour of the corner is for the relief, see BumpColors
 template<bool BUMP = false>
 ID_INLINE void Emit( const Out &o, bool last ) {
@@ -590,6 +623,10 @@ ID_INLINE void Emit( const Out &o, bool last ) {
 	to[1] = f1;
 	to[2] = f2;
 	to[3] = f3;
+	if ( __builtin_expect( scaled, 0 ) ) {
+		( (float *)to )[1] = o.x * scaleX;
+		( (float *)to )[2] = o.y * scaleY;
+	}
 	const unsigned f4 = from[4], f5 = from[5], f6 = from[6];
 	to[4] = f4;
 	to[5] = f5;
@@ -2819,6 +2856,17 @@ void SubmitVolume( const Out *nearer, const Out *farther, const int *away ) {
 	if ( volumeTris < 4 ) {
 		return;
 	}
+	if ( scaled ) {
+		for ( int i = 0; i < volumeTris; i++ ) {
+			pvr_modifier_vol_t &t = volume[i];
+			t.ax *= scaleX;
+			t.bx *= scaleX;
+			t.cx *= scaleX;
+			t.ay *= scaleY;
+			t.by *= scaleY;
+			t.cy *= scaleY;
+		}
+	}
 	pvr_mod_hdr_t header __attribute__( ( aligned( 32 ) ) );
 	pvr_mod_compile( &header, PVR_LIST_OP_MOD, PVR_MODIFIER_OTHER_POLY, PVR_CULLING_NONE );
 	pvr_prim( &header, sizeof( header ) );
@@ -4001,8 +4049,8 @@ void SendBatch( const Batch &b, const Corner *c, float layer ) {
 	for ( int i = 0; i < b.num; i++, c++ ) {
 		pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
 		v->flags = ( b.strip ? i % 4 == 3 : i % 3 == 2 ) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-		v->x = c->x * ( 1.0f / 32.0f );
-		v->y = c->y * ( 1.0f / 32.0f );
+		v->x = c->x * ( 1.0f / 32.0f ) * scaleX;
+		v->y = c->y * ( 1.0f / 32.0f ) * scaleY;
 		v->z = z;
 		v->u = c->u;
 		v->v = c->v;
@@ -4305,6 +4353,127 @@ bool HudHook( int time, bool done ) {
 	return true;
 }
 
+void ScreenHeader( pvr_list_t list, pvr_ptr_t mem, bool blend, bool offset = false ) {
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+	pvr_poly_cxt_txr( &ctx, list, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, 512, screen.height > 256 ? 512 : 256, mem, PVR_FILTER_BILINEAR );
+	ctx.gen.culling = PVR_CULLING_NONE;
+	ctx.txr.uv_clamp = PVR_UVCLAMP_UV;
+	ctx.txr.env = PVR_TXRENV_MODULATEALPHA;
+	ctx.txr.alpha = PVR_TXRALPHA_DISABLE;
+	ctx.gen.specular = offset ? PVR_SPECULAR_ENABLE : PVR_SPECULAR_DISABLE;
+	if ( blend ) {
+		ctx.gen.alpha = PVR_ALPHA_ENABLE;
+		ctx.blend.src = PVR_BLEND_SRCALPHA;
+		ctx.blend.dst = PVR_BLEND_INVSRCALPHA;
+		ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+	}
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
+	pics.sent = false;
+}
+
+// x, y, s, t: 0..1
+void ScreenCorner( float x, float y, float z, float s, float t, unsigned argb, bool last, unsigned offset = 0 ) {
+	pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
+	v->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+	v->x = x * 640.0f * scaleX;
+	v->y = y * 480.0f * scaleY;
+	v->z = z;
+	v->u = s;
+	v->v = screen.height > 256 ? t * ( 480.0f / 512.0f ) : t;
+	v->argb = argb;
+	v->oargb = offset;
+	pvr_dr_commit( v );
+}
+
+// textures/decals/berserk: the frame before, a little larger, everywhere but in
+// a round spot that circles around the middle. How much of it is in the alpha of
+// berserk2.tga; here it comes from the distance, for the corners of a grid.
+// At most 0.75 instead of 0.88: 16 bit round, and every frame adds to that. What
+// Flycast loses by cutting off, half of it is given back.
+void DrawBefore( float strength ) {
+	static const float mask[] = { 0.12f, 0.10f, 0.07f, 0.11f, 0.21f, 0.35f, 0.46f, 0.55f, 0.62f, 0.67f, 0.70f, 0.72f, 0.74f, 0.75f, 0.75f };
+	const int W = 16, H = 12;
+	if ( !scaled || !screen.before || !screen.mem[screen.turn ^ 1] ) {
+		return;
+	}
+	ScreenHeader( PVR_LIST_TR_POLY, screen.mem[screen.turn ^ 1], true, true );
+	const float a = picView.floatTime * 3.0f * idMath::TWO_PI;
+	const float cx = 0.5f - 0.14f * idMath::Sin( a ), cy = 0.5f - 0.14f * idMath::Cos( a );
+	unsigned row[2][W + 1];
+	const float z = ( 1.0f / NEAR_Z ) * depthScale * pics.layer * DC_WORLD_DEPTH;
+	pics.layer += 0.0002f;
+	for ( int y = 0; y <= H; y++ ) {
+		unsigned *now = row[y & 1], *above = row[~y & 1];
+		for ( int x = 0; x <= W; x++ ) {
+			const float dx = (float)x / W - cx, dy = (float)y / H - cy;
+			const float d = Min( idMath::Sqrt( dx * dx + dy * dy ) * 20.0f, 13.99f );
+			const int i = (int)d;
+			now[x] = (unsigned)( ( mask[i] + ( mask[i + 1] - mask[i] ) * ( d - i ) ) * strength * 255.0f ) << 24 | 0xffffff;
+		}
+		for ( int x = 0; y && x <= W; x++ ) {
+			const float sx = (float)x / W, s = 0.5f + ( sx - 0.5f ) * 0.97f;
+			ScreenCorner( sx, (float)( y - 1 ) / H, z, s, 0.5f + ( (float)( y - 1 ) / H - 0.5f ) * 0.97f, above[x], false, 0x030203 );
+			ScreenCorner( sx, (float)y / H, z, s, 0.5f + ( (float)y / H - 0.5f ) * 0.97f, now[x], x == W, 0x030203 );
+		}
+	}
+	kept += H * ( W + 1 ) * 2 * 28;
+	statTris += H * W * 2;
+}
+
+// colorProcess.vfp: the view in one color. The gray in between is left out.
+void TintScreen( float amount, const float *regs, const int color[3] ) {
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+	pvr_poly_cxt_col( &ctx, PVR_LIST_TR_POLY );
+	ctx.gen.culling = PVR_CULLING_NONE;
+	ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+	ctx.blend.src = PVR_BLEND_DESTCOLOR;
+	ctx.blend.dst = PVR_BLEND_ZERO;
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
+	pics.sent = false;
+	unsigned argb = 0xff;
+	for ( int i = 0; i < 3; i++ ) {
+		argb = argb << 8 | idMath::ClampInt( 0, 255, (int)( ( 1.0f + ( regs[color[i]] - 1.0f ) * amount ) * 255.0f ) );
+	}
+	const float z = ( 1.0f / NEAR_Z ) * depthScale * pics.layer * DC_WORLD_DEPTH;
+	pics.layer += 0.0002f;
+	ScreenCorner( 0.0f, 0.0f, z, 0.0f, 0.0f, argb, false );
+	ScreenCorner( 1.0f, 0.0f, z, 0.0f, 0.0f, argb, false );
+	ScreenCorner( 0.0f, 1.0f, z, 0.0f, 0.0f, argb, false );
+	ScreenCorner( 1.0f, 1.0f, z, 0.0f, 0.0f, argb, true );
+}
+
+// Memory for this frame? The large size only if nothing has to go for it.
+bool PrepareScreen() {
+	if ( !screen.wanted ) {
+		// a hit is over in 0.1 s, the next one may follow soon
+		if ( screen.mem[0] && screen.lastUsed < frame - 60 ) {
+			FreeScreen();
+		}
+		screen.before = false;
+		return false;
+	}
+	screen.lastUsed = frame;
+	if ( !screen.mem[0] ) {
+		screen.turn = 0;
+		screen.height = 480;
+		screen.mem[0] = pvr_mem_malloc( 512 * 480 * 2 );
+		screen.mem[1] = screen.mem[0] && screen.both ? pvr_mem_malloc( 512 * 480 * 2 ) : NULL;
+		if ( !screen.mem[0] || ( screen.both && !screen.mem[1] ) ) {
+			FreeScreen();
+			screen.height = 256;
+			screen.mem[0] = AllocVideo( 512 * 256 * 2 );
+		}
+	}
+	if ( screen.mem[0] && screen.both && !screen.mem[1] ) {
+		screen.mem[1] = AllocVideo( 512 * screen.height * 2 );
+	}
+	return screen.mem[0] != NULL;
+}
+
 void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numIndexes, const idMaterial *material, const float color[4] ) {
 	static float evaluated[256];
 	float parms[MAX_ENTITY_SHADER_PARMS];
@@ -4342,6 +4511,11 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 	}
 	for ( int n = 0; n < material->GetNumStages(); n++ ) {
 		const shaderStage_t &s = *material->GetStage( n );
+		if ( s.newStage && pics.full && s.newStage->numVertexParms == 2 && s.newStage->numFragmentProgramImages == 1 && regs[s.conditionRegister] != 0.0f &&
+				s.newStage->fragmentProgramImages[0] && !idStr::Icmp( s.newStage->fragmentProgramImages[0]->imgName, "_currentRender" ) ) {
+			TintScreen( regs[s.newStage->vertexParms[0][0]], regs, s.newStage->vertexParms[1] );
+			continue;
+		}
 		if ( regs[s.conditionRegister] == 0.0f || s.lighting != SL_AMBIENT || s.newStage || s.texture.texgen != TG_EXPLICIT ||
 				s.texture.cinematic || ( SrcBlend( s.drawStateBits ) == PVR_BLEND_ZERO && DstBlend( s.drawStateBits ) == PVR_BLEND_ONE ) ) {
 			continue;
@@ -4377,6 +4551,9 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 			if ( !t ) {
 				continue;
 			}
+		} else if ( masked && pics.full && !idStr::Icmp( image->imgName, "_scratch" ) ) {
+			DrawBefore( mask * ( 1.0f / 255.0f ) );
+			continue;
 		} else if ( !idStr::Icmp( image->imgName, "_black" ) ) {
 			argb &= 0xff000000u;
 		} else if ( idStr::Icmp( image->imgName, "_white" ) ) {
@@ -5721,6 +5898,7 @@ void DC_WorldFree( void *mem ) {
 }
 
 void DC_WorldRelease() {
+	FreeScreen();
 	mapName.Clear();		// the next map starts with a full load
 	for ( int i = 0; i < MAX_BLOBS; i++ ) {
 		if ( blobs[i].mem ) {
@@ -6233,6 +6411,73 @@ static void BalanceMemory() {
 	kept = 0;
 }
 
+static void (*screenOverlay)();
+
+static void FinishScene() {
+	OpenTranslucent();
+	pvr_list_finish();
+	if ( numDeferred[0] ) {
+		pvr_list_begin( PVR_LIST_PT_POLY );
+#ifdef DC_FRAMESTATS
+		statList = 2;
+#endif
+		DrawDeferred( 0, PVR_LIST_PT_POLY );
+		pvr_list_finish();
+	}
+	pvr_scene_finish();
+}
+
+// The view is complete: from here on it goes onto the screen, twice and that
+// far apart. What the game draws after that is on top.
+static void ShowView( float shiftX, float shiftY, unsigned rgb ) {
+	FinishScene();
+	numDeferred[0] = 0;
+	const pvr_ptr_t view = screen.mem[screen.turn];
+	screen.before = screen.mem[1] != NULL;
+	if ( screen.before ) {
+		screen.turn ^= 1;
+	}
+	scaled = false;
+	scaleX = scaleY = 1.0f;
+	pvr_wait_ready();
+	pvr_scene_begin();
+	pvr_list_begin( PVR_LIST_OP_POLY );
+	const unsigned offset = 0x020102 & rgb;		// see DrawBefore
+	const auto draw = [=]( float s, float t, float z, unsigned argb ) {
+		const float w = 1.0f - shiftX, h = 1.0f - shiftY;
+		ScreenCorner( 0.0f, 0.0f, z, s, t, argb, false, offset );
+		ScreenCorner( 1.0f, 0.0f, z, s + w, t, argb, false, offset );
+		ScreenCorner( 0.0f, 1.0f, z, s, t + h, argb, false, offset );
+		ScreenCorner( 1.0f, 1.0f, z, s + w, t + h, argb, true, offset );
+	};
+	ScreenHeader( PVR_LIST_OP_POLY, view, false, true );
+	draw( shiftX, shiftY, 0.00001f, 0xff000000u | rgb );
+	if ( screenOverlay ) {
+		screenOverlay();
+	}
+	pvr_list_finish();
+	pvr_list_begin( PVR_LIST_TR_POLY );
+	translucentOpen = true;
+	if ( shiftX || shiftY ) {
+		ScreenHeader( PVR_LIST_TR_POLY, view, true, true );
+		draw( 0.0f, 0.0f, 0.00002f, 0x80000000u | rgb );
+	}
+	StartPictures( true );
+}
+
+// PlayerView.cpp: the view just drawn is shown twice, shiftX and shiftY apart,
+// both in this color. berserk: the frames smear.
+void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk ) {
+	if ( !dc_drawPic ) {
+		return;
+	}
+	screen.wanted = true;
+	screen.both |= berserk;
+	if ( scaled ) {
+		ShowView( shiftX, shiftY, rgb );
+	}
+}
+
 void DC_WorldFrame( void (*overlay)() ) {
 	const int start = Sys_Milliseconds();
 
@@ -6247,10 +6492,13 @@ void DC_WorldFrame( void (*overlay)() ) {
 	guis.turn = guis.longest;
 	guis.longest = NULL;
 	guis.wait = 0.0f;
+	scaled = PrepareScreen();
+	screen.wanted = screen.both = false;
+	screenOverlay = overlay;
 	shadowsOn = r_shadows.GetBool();
 	lightsOf = NULL;
 	translucentOpen = false;
-	overlayFn = overlay;
+	overlayFn = scaled ? NULL : overlay;
 
 	pvr_wait_ready();
 #ifdef DC_FRAMESTATS
@@ -6259,7 +6507,13 @@ void DC_WorldFrame( void (*overlay)() ) {
 	pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
 	pvr_set_presort_mode( true );
 	pvr_set_zclip( 0.0000001f );		// the sky is not behind the background
-	pvr_scene_begin();
+	if ( scaled ) {
+		scaleX = 512.0f / 640.0f;
+		scaleY = screen.height / 480.0f;
+		pvr_scene_begin_rtt( screen.mem[screen.turn], 512, screen.height, 512 );
+	} else {
+		pvr_scene_begin();
+	}
 	pvr_list_begin( PVR_LIST_OP_POLY );
 	StartPictures( true );
 
@@ -6273,17 +6527,10 @@ void DC_WorldFrame( void (*overlay)() ) {
 	dc_drawPic = NULL;
 	dc_hud = NULL;
 
-	OpenTranslucent();
-	pvr_list_finish();
-	if ( numDeferred[0] ) {
-		pvr_list_begin( PVR_LIST_PT_POLY );
-#ifdef DC_FRAMESTATS
-		statList = 2;
-#endif
-		DrawDeferred( 0, PVR_LIST_PT_POLY );
-		pvr_list_finish();
+	if ( scaled ) {
+		ShowView( 0.0f, 0.0f, 0xffffff );		// the game did not
 	}
-	pvr_scene_finish();
+	FinishScene();
 
 #ifdef DC_FRAMESTATS		// make OPT="-Os -DDC_FRAMESTATS"
 	{
