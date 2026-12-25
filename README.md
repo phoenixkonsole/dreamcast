@@ -20,7 +20,7 @@ der [Image Creator](tools/gdicreator/README.md).
 > Desktop für den SH-4 mit AROS-, Amiga-, Windows- und Linux-Programmen.
 
 > **Weiterer Port in diesem Zweig:** [Medal of Honor: Allied Assault](mohaa/README.md),
-> bisher die begehbare Karte der Demo, ohne Gegner und Skripte.
+> die Demokarte mit laufenden Skripten, noch ohne sichtbare Figuren und Ton.
 
 > **Weiterer Port in diesem Zweig:** [Descent 3](docs/DESCENT3.md) mit den Daten der freien Demo,
 > mit Controller, Tastatur und Maus.

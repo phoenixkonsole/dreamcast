@@ -29,7 +29,16 @@ Statische Modelle: Eckpunkte der `.skd` brauchen die Achsentauschung
 
 ## Ausgabe des Konverters
 
-`map.dat`: `MOH1`, Zahl der Abschnitte, Größe, 0, dann Tabelle aus Kennung,
-Offset und Länge. Die Strukturen stehen in `sys/moh_map.h`. `map.tex`: alle
-Texturen nacheinander, auf 32 Byte aufgefüllt, VQ-komprimiert (2048 Byte
-Codebuch, dann ein Byte je 2 × 2 Texel in Twiddled-Reihenfolge).
+`map.dat` (nur das Bild): `MOH2`, Zahl der Abschnitte, Größe, 0, dann Tabelle
+aus Kennung, Offset und Länge. Die Strukturen stehen in `sys/moh_map.h`. Baum,
+Sichtbarkeit und Kollision nimmt das Programm aus der Engine. `VERT` ist in
+Stücke zu 4096 Eckpunkten geteilt, eine Fläche liegt immer ganz in einem Stück.
+
+`map.tex`: alle Texturen nacheinander, auf 32 Byte aufgefüllt, VQ-komprimiert
+(2048 Byte Codebuch, dann ein Byte je 2 × 2 Texel in Twiddled-Reihenfolge).
+
+`main/pak0.pk3` (`tools/pack.py`): was die Spiellogik liest, in der Reihenfolge
+des Ladens. Die Karte darin enthält nur Kollision, Entities und Sichtbarkeit.
+
+`main/anims.dat` (`sys/moh_bake.cpp`): alle Bewegungen der Figuren in einer
+Datei, Aufbau in `sys/moh_anim.h`.
