@@ -33,6 +33,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "../botlib/botai.h"
 
 #define MAX_DEBUGPOLYS      128
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_DEBUGPOLYS
+#define MAX_DEBUGPOLYS 2
+#endif
 
 typedef struct bot_debugpoly_s
 {

@@ -309,6 +309,10 @@ static shader_t *ShaderForShaderNum( int shaderNum, int lightmapNum ) {
 static byte *surfHunkPtr;
 static int surfHunkSize;
 #define SURF_HUNK_MAXSIZE 0x40000
+#ifdef RTCW_PORT	// 16 MB console
+#undef SURF_HUNK_MAXSIZE
+#define SURF_HUNK_MAXSIZE 0x4000
+#endif
 #define LL( x ) LittleLong( x )
 
 /*
@@ -333,6 +337,11 @@ void *R_GetSurfMemory( int size ) {
 	// round to cacheline
 	size = ( size + 31 ) & ~31;
 
+#ifdef RTCW_PORT	// the blocks are small here: large surfaces get their own memory
+	if ( size >= SURF_HUNK_MAXSIZE / 4 ) {
+		return ri.Hunk_Alloc( size, h_low );
+	}
+#endif
 	surfHunkSize += size;
 	if ( surfHunkSize >= SURF_HUNK_MAXSIZE ) {
 		// allocate a new chunk

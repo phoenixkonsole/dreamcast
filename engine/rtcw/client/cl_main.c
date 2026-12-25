@@ -3091,6 +3091,10 @@ static cacheItem_t cacheGroups[CACHE_NUMGROUPS] = {
 	{{'i','m','a','g','e',0}, CACHE_IMAGES},
 };
 #define MAX_CACHE_ITEMS     4096
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_CACHE_ITEMS
+#define MAX_CACHE_ITEMS 16
+#endif
 #define CACHE_HIT_RATIO     0.75        // if hit on this percentage of maps, it'll get cached
 
 static int cacheIndex;

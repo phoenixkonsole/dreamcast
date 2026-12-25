@@ -890,6 +890,10 @@ typedef struct model_s {
 
 
 #define MAX_MOD_KNOWN   2048
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_MOD_KNOWN
+#define MAX_MOD_KNOWN 1024
+#endif
 
 void        R_ModelInit( void );
 model_t     *R_GetModelByHandle( qhandle_t hModel );
@@ -906,6 +910,10 @@ extern refimport_t ri;
 
 
 #define MAX_DRAWSURFS           0x10000
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_DRAWSURFS
+#define MAX_DRAWSURFS 0x1000
+#endif
 #define DRAWSURF_MASK           ( MAX_DRAWSURFS - 1 )
 
 /*
@@ -1775,6 +1783,10 @@ RENDERER BACK END COMMAND QUEUE
 */
 
 #define MAX_RENDER_COMMANDS 0x40000
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_RENDER_COMMANDS
+#define MAX_RENDER_COMMANDS 0x8000
+#endif
 
 typedef struct {
 	byte cmds[MAX_RENDER_COMMANDS];
@@ -1883,7 +1895,15 @@ typedef enum {
 //#define	MAX_POLYS		256
 //#define	MAX_POLYVERTS	1024
 #define MAX_POLYS       4096
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_POLYS
+#define MAX_POLYS 512
+#endif
 #define MAX_POLYVERTS   8192
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_POLYVERTS
+#define MAX_POLYVERTS 2048
+#endif
 // done.
 
 // all of the information needed by the back end must be

@@ -72,6 +72,10 @@ If you have questions concerning this license or the applicable additional terms
 
 #define MAX_VERTS_ON_POLY   10
 #define MAX_MARK_POLYS      1024
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_MARK_POLYS
+#define MAX_MARK_POLYS 128
+#endif
 
 #define STAT_MINUS          10  // num frame for '-' stats digit
 
@@ -1467,6 +1471,10 @@ typedef struct soundScriptSound_s
 
 
 #define MAX_SOUND_SCRIPT_SOUNDS 8192
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_SOUND_SCRIPT_SOUNDS
+#define MAX_SOUND_SCRIPT_SOUNDS 2600
+#endif
 extern soundScriptSound_t soundScriptSounds[MAX_SOUND_SCRIPT_SOUNDS];
 //DAJ defined in cg_sound.c int	numSoundScriptSounds;
 
@@ -1495,6 +1503,10 @@ typedef struct soundScript_s
 extern soundScript_t*      hashTable[FILE_HASH_SIZE];
 
 #define MAX_SOUND_SCRIPTS       4096
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_SOUND_SCRIPTS
+#define MAX_SOUND_SCRIPTS 1400
+#endif
 extern soundScript_t soundScripts[MAX_SOUND_SCRIPTS];
 //DAJ defined in cg_sound.c int	numSoundScripts;
 

@@ -3,11 +3,12 @@
 #   source $KOS_BASE/environ.sh && make -C rtcw   build/rtcw/dc/rtcw.elf
 #   make -C rtcw host                             build/rtcw/host/rtcw (32-bit Linux, needs g++-multilib)
 RT  := ../engine/rtcw
+NDEBUG ?= -DNDEBUG
 OUT := ../build/rtcw
 
 QCOMMON := cm_load cm_patch cm_polylib cm_test cm_trace cmd common cvar files huffman md4 md5 msg net_chan \
            q_math q_shared vm vm_none puff
-CLIENT  := cl_cgame cl_cin cl_console cl_input cl_keys cl_main cl_net_chan cl_parse cl_scrn cl_ui cl_avi \
+CLIENT  := cl_cgame cl_console cl_input cl_keys cl_main cl_net_chan cl_parse cl_scrn cl_ui cl_avi \
            snd_adpcm snd_codec snd_codec_wav snd_dma snd_main snd_mem snd_mix snd_wavelet
 SERVER  := sv_bot sv_ccmds sv_client sv_game sv_init sv_main sv_net_chan sv_snapshot sv_world
 BOTLIB  := $(basename $(notdir $(wildcard $(RT)/botlib/*.c)))
@@ -22,8 +23,8 @@ UI      := ui/ui_main ui/ui_atoms ui/ui_gameinfo ui/ui_players ui/ui_shared ui/u
 MAIN := $(QCOMMON:%=qcommon/%) $(CLIENT:%=client/%) $(SERVER:%=server/%) $(BOTLIB:%=botlib/%) \
         $(RENDER:%=renderer/%) $(ZLIB:%=zlib-1.2.11/%)
 
-DEFS  := -DRTCW_PORT=1 -DC_ONLY -DNDEBUG -DNO_VM_COMPILED -DPRODUCT_VERSION='"1.51c"' -DBOTLIB -DNO_GZIP -DNOCRYPT $(EXTRA)
-FLAGS  = $(DEFS) -Icompat -MMD -MP -w -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections
+DEFS  := -DRTCW_PORT=1 -DC_ONLY $(NDEBUG) -DNO_VM_COMPILED -DPRODUCT_VERSION='"1.51c"' -DBOTLIB -DNO_GZIP -DNOCRYPT -DUSE_FILE32API $(EXTRA)
+FLAGS  = $(DEFS) -Icompat -I$(RT)/zlib-1.2.11 -MMD -MP -w -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections
 
 .PHONY: all dc host clean
 .SECONDARY:
@@ -69,14 +70,14 @@ host_LD  := ld -m elf_i386
 host_OBJCOPY := objcopy
 host_US  :=
 host_OPT ?= -O1 -g -msse2 -mfpmath=sse
-host_SYS := rt_sys rt_stubs rt_gl rt_soft rt_texture rt_input_pc
+host_SYS := rt_sys rt_stubs rt_cin rt_gl rt_soft rt_texture rt_input_pc
 dc_CC    := kos-cc
 dc_CXX   := kos-c++
-dc_LD    := sh-elf-ld
+dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 dc_OPT   ?= -Os
-dc_SYS   := rt_sys rt_stubs rt_gl rt_pvr rt_texture rt_dc
+dc_SYS   := rt_sys rt_stubs rt_cin rt_gl rt_pvr rt_texture rt_dc
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 

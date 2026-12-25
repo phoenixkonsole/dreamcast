@@ -35,6 +35,10 @@ If you have questions concerning this license or the applicable additional terms
 // Ridah, increased this
 //#define	MAX_LOCAL_ENTITIES	512
 #define MAX_LOCAL_ENTITIES  768     // renderer can only handle 1024 entities max, so we should avoid
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_LOCAL_ENTITIES
+#define MAX_LOCAL_ENTITIES 192
+#endif
 									// overwriting game entities
 // done.
 

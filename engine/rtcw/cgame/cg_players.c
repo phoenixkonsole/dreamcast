@@ -563,7 +563,11 @@ CG_CheckForExistingModelInfo
 ==================
 */
 extern animScriptData_t *globalScriptData;
+#ifdef RTCW_PORT	// the server of a single player game always has it: only recorded demos would need this
+static animModelInfo_t cgModelInfo[1];
+#else
 static animModelInfo_t cgModelInfo[MAX_ANIMSCRIPT_MODELS];
+#endif
 qboolean CG_CheckForExistingModelInfo( clientInfo_t *ci, char *modelName, animModelInfo_t **modelInfo ) {
 	int i;
 	animModelInfo_t *trav; // *firstFree=NULL; // TTimo: unused
@@ -586,6 +590,10 @@ qboolean CG_CheckForExistingModelInfo( clientInfo_t *ci, char *modelName, animMo
 
 			// request it from the server (game module)
 			if ( !trap_GetModelInfo( ci->clientNum, modelName, &cgs.animScriptData.modelInfo[i] ) ) {
+#ifdef RTCW_PORT
+				if ( i )
+					CG_Error( "no animations for model %s\n", modelName );
+#endif
 				memset( &cgModelInfo[i], 0, sizeof ( animModelInfo_t ) );
 
 				cgs.animScriptData.modelInfo[i] = &cgModelInfo[i];

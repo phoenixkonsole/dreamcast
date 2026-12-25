@@ -47,6 +47,10 @@ typedef struct {
 } edgeDef_t;
 
 #define MAX_EDGE_DEFS   32
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_EDGE_DEFS
+#define MAX_EDGE_DEFS 1
+#endif
 
 static edgeDef_t edgeDefs[SHADER_MAX_VERTEXES][MAX_EDGE_DEFS];
 static int numEdgeDefs[SHADER_MAX_VERTEXES];

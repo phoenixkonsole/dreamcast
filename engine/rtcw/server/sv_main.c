@@ -385,6 +385,10 @@ CONNECTIONLESS COMMANDS
 
 // This is deliberately quite large to make it more of an effort to DoS
 #define MAX_BUCKETS			16384
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_BUCKETS
+#define MAX_BUCKETS 16
+#endif
 #define MAX_HASHES			1024
 
 static leakyBucket_t buckets[ MAX_BUCKETS ];

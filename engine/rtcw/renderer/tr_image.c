@@ -1156,6 +1156,12 @@ R_CreateImage
 This is the only way any image_t are created
 ================
 */
+#ifdef RTCW_PORT
+/* a texture tools/convert.py has made: goes to the video memory as it is */
+void RT_UploadPacked( const void *data, int size );
+static const void *rtPacked;
+static int rtPackedSize;
+#endif
 image_t *R_CreateImageExt( const char *name, byte *pic, int width, int height, imgType_t type, imgFlags_t flags, int internalFormat, qboolean characterMip )
 {
 	image_t     *image;
@@ -1218,6 +1224,14 @@ image_t *R_CreateImageExt( const char *name, byte *pic, int width, int height, i
 
 	GL_Bind( image );
 
+#ifdef RTCW_PORT
+	if ( rtPacked ) {
+		RT_UploadPacked( rtPacked, rtPackedSize );
+		image->uploadWidth = width;
+		image->uploadHeight = height;
+		image->internalFormat = GL_RGBA4;
+	} else
+#endif
 	Upload32( (unsigned *)pic,
 			  image->width, image->height,
 			  image->flags & IMGFLAG_MIPMAP,
@@ -1406,6 +1420,28 @@ image_t *R_FindImageFileExt( const char *name, imgType_t type, imgFlags_t flags,
 	//
 	// load the pic from disk
 	//
+#ifdef RTCW_PORT
+	{
+		char packed[MAX_QPATH];
+		const unsigned short *head;
+
+		COM_StripExtension( name, packed, sizeof( packed ) );
+		Q_strcat( packed, sizeof( packed ), ".rtx" );
+		rtPackedSize = ri.FS_ReadFile( packed, (void **)&head );
+		if ( head ) {
+			image = NULL;
+			if ( rtPackedSize > 16 && !memcmp( head, "RTX1", 4 ) ) {
+				rtPacked = head;
+				image = R_CreateImageExt( name, NULL, head[4], head[5], type, flags, 0, characterMIP );
+				rtPacked = NULL;
+			}
+			ri.FS_FreeFile( (void *)head );
+			if ( image ) {
+				return image;
+			}
+		}
+	}
+#endif
 	R_LoadImage( name, &pic, &width, &height );
 	if ( pic == NULL ) {
 		return NULL;

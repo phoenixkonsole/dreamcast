@@ -3037,6 +3037,10 @@ void    R_ShaderList_f( void ) {
 // Ridah, optimized shader loading
 
 #define MAX_SHADER_STRING_POINTERS  100000
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_SHADER_STRING_POINTERS
+#define MAX_SHADER_STRING_POINTERS 65536
+#endif
 shaderStringPointer_t shaderStringPointerList[MAX_SHADER_STRING_POINTERS];
 
 /*

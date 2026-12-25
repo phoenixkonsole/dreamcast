@@ -85,6 +85,10 @@ static qboolean Menu_OverActiveItem( menuDef_t *menu, float x, float y );
 #define MEM_POOL_SIZE  128 * 1024
 #else
 #define MEM_POOL_SIZE  1280 * 1024
+#ifdef RTCW_PORT	// 16 MB console
+#undef MEM_POOL_SIZE
+#define MEM_POOL_SIZE 1280 * 1024
+#endif
 #endif
 
 static char memoryPool[MEM_POOL_SIZE];

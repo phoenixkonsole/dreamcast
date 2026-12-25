@@ -226,7 +226,15 @@ typedef struct {
 } streamingSound_t;
 
 #define	MAX_RAW_SAMPLES	16384
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_RAW_SAMPLES
+#define MAX_RAW_SAMPLES 4096
+#endif
 #define MAX_RAW_STREAMS (MAX_CLIENTS * 2 + 1)
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_RAW_STREAMS
+#define MAX_RAW_STREAMS 3
+#endif
 extern streamingSound_t streamingSounds[MAX_RAW_STREAMS];
 extern	portable_samplepair_t s_rawsamples[MAX_RAW_STREAMS][MAX_RAW_SAMPLES];
 extern	int		s_rawend[MAX_RAW_STREAMS];

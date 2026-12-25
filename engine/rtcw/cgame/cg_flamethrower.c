@@ -75,6 +75,10 @@ typedef struct flameChunk_s
 } flameChunk_t;
 
 #define MAX_FLAME_CHUNKS    2048
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_FLAME_CHUNKS
+#define MAX_FLAME_CHUNKS 256
+#endif
 static flameChunk_t flameChunks[MAX_FLAME_CHUNKS];
 static flameChunk_t *freeFlameChunks, *activeFlameChunks, *headFlameChunks;
 

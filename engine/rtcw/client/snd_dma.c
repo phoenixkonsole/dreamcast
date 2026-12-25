@@ -77,6 +77,10 @@ int   		s_paintedtime; 		// sample PAIRS
 // MAX_SFX may be larger than MAX_SOUNDS because
 // of custom player sounds
 #define		MAX_SFX			4096
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_SFX
+#define MAX_SFX 1024
+#endif
 sfx_t		s_knownSfx[MAX_SFX];
 int			s_numSfx = 0;
 

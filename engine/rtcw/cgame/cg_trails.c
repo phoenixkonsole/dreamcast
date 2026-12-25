@@ -57,6 +57,10 @@ typedef struct trailJunc_s
 } trailJunc_t;
 
 #define MAX_TRAILJUNCS  4096
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_TRAILJUNCS
+#define MAX_TRAILJUNCS 512
+#endif
 
 trailJunc_t trailJuncs[MAX_TRAILJUNCS];
 trailJunc_t *freeTrails, *activeTrails;

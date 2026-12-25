@@ -1499,6 +1499,10 @@ typedef enum {
 // New Animation Scripting Defines
 
 #define MAX_ANIMSCRIPT_MODELS               32      // allocated dynamically, so limit is scalable
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_ANIMSCRIPT_MODELS
+#define MAX_ANIMSCRIPT_MODELS 16
+#endif
 #define MAX_ANIMSCRIPT_ITEMS_PER_MODEL      256
 #define MAX_MODEL_ANIMATIONS                256     // animations per model
 #define MAX_ANIMSCRIPT_ANIMCOMMANDS         8

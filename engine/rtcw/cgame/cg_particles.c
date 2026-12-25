@@ -129,6 +129,10 @@ static int numShaderAnims;
 
 #define     PARTICLE_GRAVITY    40
 #define     MAX_PARTICLES   1024 * 8
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_PARTICLES
+#define MAX_PARTICLES 1024
+#endif
 
 cparticle_t *active_particles, *free_particles;
 cparticle_t particles[MAX_PARTICLES];

@@ -1231,9 +1231,17 @@ typedef enum {
 // per-level limits
 //
 #define MAX_CLIENTS         128     // absolute limit
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_CLIENTS
+#define MAX_CLIENTS 64
+#endif
 #define MAX_LOCATIONS       64
 
 #define GENTITYNUM_BITS     10      // don't need to send any more
+#ifdef RTCW_PORT	// 16 MB console
+#undef GENTITYNUM_BITS
+#define GENTITYNUM_BITS 10
+#endif
 //#define	GENTITYNUM_BITS		11		// don't need to send any more		(SA) upped 4/21/2001 adjusted: tr_local.h (802-822), tr_main.c (1501), sv_snapshot (206)
 #define MAX_GENTITIES       ( 1 << GENTITYNUM_BITS )
 
