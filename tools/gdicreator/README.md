@@ -6,8 +6,8 @@
 
 ## English
 
-Makes a disc image for the Dreamcast from your own data of Doom 3 or
-[The Dark Mod](#the-dark-mod). Runs on Windows, macOS and Linux. Game data is not included.
+Makes a disc image for the Dreamcast from your own data of Doom 3,
+[The Dark Mod](#the-dark-mod) or [Serious Sam](#serious-sam-the-first-encounter). Runs on Windows, macOS and Linux. Game data is not included.
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
    switch it at the top right, or on the command line with `--lang en` or `de`.
@@ -72,6 +72,22 @@ python tools/gdicreator/gdicreator.py DATA OUTPUT --cdi --maps mars_city1,mc_und
 to the engine, make them again with `make -C dc creator`. The finished programs
 are built by `.github/workflows/gdicreator.yml`.
 
+### Serious Sam: The First Encounter
+
+Choose the folder of the game with its `.gro` files, or the folder of the demo; the
+program recognises the game by itself. Making the image of the demo takes a few seconds.
+
+Tested with the demo in Flycast. The full game and real consoles have not been tested yet,
+and large levels may not fit into the memory. The Second Encounter does not work.
+The image contains data by Croteam and is only for yourself.
+Controls and state: [sam/README.md](../../sam/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py "Serious Sam" OUTPUT --gdi
+```
+
+After changes to this game, make its program again with `make -C sam creator`.
+
 ### Web browser
 
 "Make a browser disc" makes a disc with a web browser (NetSurf with JavaScript)
@@ -132,7 +148,8 @@ changes there: `make -C dc GAME=tdm creator`.
 
 ## Deutsch
 
-Erzeugt aus deinen eigenen Daten von Doom 3 oder [The Dark Mod](#the-dark-mod-1)
+Erzeugt aus deinen eigenen Daten von Doom 3, [The Dark Mod](#the-dark-mod-1)
+oder [Serious Sam](#serious-sam-the-first-encounter-1)
 ein Disc-Image für den Dreamcast.
 Läuft unter Windows, macOS und Linux. Spieldaten sind nicht enthalten.
 
@@ -201,6 +218,22 @@ python tools/gdicreator/gdicreator.py DATEN ZIEL --cdi --maps mars_city1,mc_unde
 `resources/` enthält das Dreamcast-Programm und die Hilfsprogramme. Nach
 Änderungen an der Engine neu erzeugen: `make -C dc creator`. Die fertigen
 Programme baut `.github/workflows/gdicreator.yml`.
+
+### Serious Sam: The First Encounter
+
+Wähle den Ordner des Spiels mit den `.gro`-Dateien oder den Ordner der Demo. Das Programm
+erkennt das Spiel selbst. Das Image der Demo ist in wenigen Sekunden fertig.
+
+Getestet mit der Demo in Flycast. Vollversion und echte Konsolen sind noch nicht getestet,
+große Level passen womöglich nicht in den Speicher. The Second Encounter geht nicht.
+Das Image enthält Daten von Croteam und ist nur für dich selbst.
+Steuerung und Stand: [sam/README.md](../../sam/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py "Serious Sam" ZIEL --gdi
+```
+
+Nach Änderungen an diesem Spiel sein Programm neu erzeugen: `make -C sam creator`.
 
 ### Webbrowser
 

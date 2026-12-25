@@ -16,9 +16,16 @@ current = "en"
 
 GERMAN = {
     # window
-    "Doom 3 and The Dark Mod for Dreamcast": "Doom 3 und The Dark Mod für Dreamcast",
-    "Makes a disc image from your own game data (full version, demo or The Dark Mod).":
-        "Erstellt aus deinen eigenen Spieldaten (Vollversion, Demo oder The Dark Mod) ein Disc-Image.",
+    "Doom 3, The Dark Mod and Serious Sam for Dreamcast": "Doom 3, The Dark Mod und Serious Sam für Dreamcast",
+    "Makes a disc image from your own game data. The program finds out which game it is.":
+        "Erstellt aus deinen eigenen Spieldaten ein Disc-Image. Welches Spiel es ist, erkennt das Programm.",
+    # Serious Sam
+    "The game data in {} is damaged.": "Die Spieldaten in {} sind beschädigt.",
+    "This is Serious Sam: The Second Encounter. Only The First Encounter works.":
+        "Das ist Serious Sam: The Second Encounter. Es geht nur The First Encounter.",
+    "Converting textures, models and sounds": "Texturen, Modelle und Klänge umwandeln",
+    "This does not fit on the disc. Please choose fewer maps.":
+        "Das passt nicht auf die Disc. Bitte weniger Karten auswählen.",
     "Game data": "Spieldaten",
     "Output folder": "Zielordner",
     "Choose …": "Auswählen …",
@@ -113,8 +120,8 @@ GERMAN = {
     # messages
     "This is the BFG Edition. The original Doom 3 (pak000.pk4 …) or the demo (demo00.pk4) is needed.":
         "Das ist die BFG Edition. Gebraucht wird das ursprüngliche Doom 3 (pak000.pk4 …) oder die Demo (demo00.pk4).",
-    "There is no game data in this folder (pak000.pk4, demo00.pk4 or tdm_base01.pk4).":
-        "In diesem Ordner sind keine Spieldaten (pak000.pk4, demo00.pk4 oder tdm_base01.pk4).",
+    "There is no game data in this folder (pak000.pk4, demo00.pk4, tdm_base01.pk4 or .gro files).":
+        "In diesem Ordner sind keine Spieldaten (pak000.pk4, demo00.pk4, tdm_base01.pk4 oder .gro-Dateien).",
     "There is no mission in the folder fms of The Dark Mod. Please add one.":
         "Im Ordner fms von The Dark Mod ist keine Mission. Bitte eine hinzufügen.",
     "Missions need the data of The Dark Mod (tdm_base01.pk4).":
@@ -140,7 +147,8 @@ GERMAN = {
     "make a disc with the web browser in this folder, no game data needed":
         "eine Disc mit dem Webbrowser in diesem Ordner erstellen, ohne Spieldaten",
     "home page of the browser": "Startseite des Browsers",
-    "folder with pak000.pk4, demo00.pk4 or tdm_base01.pk4": "Ordner mit pak000.pk4, demo00.pk4 oder tdm_base01.pk4",
+    "folder with pak000.pk4, demo00.pk4, tdm_base01.pk4 or the .gro files of Serious Sam":
+        "Ordner mit pak000.pk4, demo00.pk4, tdm_base01.pk4 oder den .gro-Dateien von Serious Sam",
     "output folder": "Zielordner",
     "for emulators and optical drive emulators": "für Emulatoren und Laufwerksersatz",
     "for burning to a CD-R": "zum Brennen auf CD-R",

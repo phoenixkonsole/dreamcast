@@ -126,7 +126,7 @@ def test_every_text_is_translated():
     from creator import lang
     folder = os.path.dirname(os.path.abspath(lang.__file__))
     used = set()
-    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py", "demo.py", "browser.py", "qrx.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py", "demo.py", "browser.py", "qrx.py", "games.py", "sam.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):

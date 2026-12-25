@@ -9,7 +9,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, browser, build, demo, lang, qrx
+from . import COPYRIGHT, VERSION, browser, build, demo, games, lang, qrx
 from .lang import tr
 
 
@@ -21,6 +21,7 @@ class App(tk.Tk):
         self.messages: queue.Queue = queue.Queue()
         self.stop = threading.Event()
         self.running = False
+        self.game = None                    # module of another game, see games.py
         self.maps: list[str] = []
         self.missions: list[str] = []       # files the player added
         self.source, self.target = tk.StringVar(), tk.StringVar(value=os.path.join(os.path.expanduser("~"), "Doom3DC"))
@@ -31,13 +32,13 @@ class App(tk.Tk):
         f = ttk.Frame(self, padding=14)
         f.pack(fill="both", expand=True)
         f.columnconfigure(1, weight=1)
-        self.label(ttk.Label(f, font=("TkDefaultFont", 16, "bold")), "Doom 3 and The Dark Mod for Dreamcast").grid(
+        self.label(ttk.Label(f, font=("TkDefaultFont", 16, "bold")), "Doom 3, The Dark Mod and Serious Sam for Dreamcast").grid(
             columnspan=2, sticky="w")
         self.language = ttk.Combobox(f, values=list(lang.NAMES.values()), state="readonly", width=9)
         self.language.set(lang.NAMES[lang.current])
         self.language.bind("<<ComboboxSelected>>", self.switch)
         self.language.grid(row=0, column=2, sticky="e")
-        self.label(ttk.Label(f), "Makes a disc image from your own game data (full version, demo or The Dark Mod).").grid(
+        self.label(ttk.Label(f), "Makes a disc image from your own game data. The program finds out which game it is.").grid(
             columnspan=3, sticky="w", pady=(0, 10))
         for row, (text, var, pick) in enumerate((("Game data", self.source, self.pick_source),
                                                  ("Output folder", self.target, self.pick_target)), 2):
@@ -100,12 +101,17 @@ class App(tk.Tk):
 
     def load(self, path):
         try:
-            self.source.set(build.find_game(path))
-            self.maps = build.list_maps(self.source.get(), self.missions)
-            tdm = build.is_tdm(self.source.get())
+            game, found = games.detect(path)
+            if game:
+                maps, tdm = game.list_maps(found), False
+            else:
+                found = build.find_game(path)
+                maps, tdm = build.list_maps(found, self.missions), build.is_tdm(found)
         except (build.DataError, OSError, ValueError) as e:
             messagebox.showerror("Doom 3 Dreamcast", str(e))
             return
+        self.game, self.maps = game, maps
+        self.source.set(found)
         self.add["state"] = "normal" if tdm else "disabled"
         self.show_maps(self.maps[:1] if tdm else [])        # one mission makes one image
 
@@ -154,8 +160,16 @@ class App(tk.Tk):
             messagebox.showinfo("Doom 3 Dreamcast",
                                 tr("Please choose the game data, an output folder and at least one output."))
             return
-        args = (self.source.get(), self.target.get(), formats,
-                [self.maps[i] for i in self.list.curselection()] or None, self.keep.get(),
+        chosen = [self.maps[i] for i in self.list.curselection()] or None
+        try:                                # the folder may have been typed
+            game, found = games.detect(self.source.get())
+        except (build.DataError, OSError) as e:
+            messagebox.showerror("Doom 3 Dreamcast", str(e))
+            return
+        if game:
+            self.begin(self.work_game, game, found, self.target.get(), formats, chosen if game is self.game else None)
+            return
+        args = (self.source.get(), self.target.get(), formats, chosen if not self.game else None, self.keep.get(),
                 self.missions if str(self.add["state"]) == "normal" else [])
         self.begin(self.work, *args)
 
@@ -165,6 +179,12 @@ class App(tk.Tk):
         self.fetch["state"] = self.web["state"] = self.qrx["state"] = "disabled"
         self.label(self.button, "Cancel")
         threading.Thread(target=self.guarded, args=(work, *args), daemon=True).start()
+
+    def work_game(self, game, *args):
+        put = self.messages.put
+        made = game.build(*args, progress=lambda p, t: put(("progress", p, t)), line=lambda t: put(("line", t)),
+                          cancelled=self.stop.is_set)
+        put(("done", tr("Done") + ":\n" + "\n".join(made)))
 
     def start_browser(self):
         formats = [k for k, v in self.formats.items() if v.get()]
