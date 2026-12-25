@@ -1,6 +1,9 @@
 /* Start, controller, keyboard, mouse and sound on the Dreamcast. GPL-3.0-or-later. */
 #include <kos.h>
 #include <kos/dbglog.h>
+#include <dc/spu.h>
+#include <dc/sound/sound.h>
+#include <dc/sound/stream.h>
 #include <unistd.h>
 #undef EV_NONE          /* newlib and the game both have one */
 #include "../../engine/rtcw/client/client.h"
@@ -55,10 +58,16 @@ void RT_Init( void ) {
 #endif
 	printf( "[RT] %u MB of memory\n", (unsigned)( HW_MEMSIZE >> 20 ) );
 }
-/* The levels are loaded with large tables on the stack: 64 KB as KallistiOS has it are too few. */
-#define STACK ( 384 * 1024 )
+/* The levels are loaded with large tables on the stack: KallistiOS has 64 KB. */
+#define STACK ( 224 * 1024 )
+static uint32_t *stackEnd;
 static void *game( void *a ) {
 	int RT_Game( int argc, char **argv );
+	uint32_t *p = (uint32_t *)__builtin_frame_address( 0 ) - 64;
+	stackEnd = (uint32_t *)thd_get_current()->stack;
+	for ( ; p >= stackEnd; p-- ) {
+		*p = 0x57ac57ac;
+	}
 	RT_Game( 0, NULL );
 	return NULL;
 }
@@ -68,10 +77,18 @@ int main( int argc, char **argv ) {
 	thd_join( t, NULL );
 	return 0;
 }
+/* how much of the stack was never used */
+int RT_StackFree( void ) {
+	int n = 0;
+	while ( stackEnd[n] == 0x57ac57ac ) {
+		n++;
+	}
+	return n * 4;
+}
 /* What is left for levels: all but 64 KB of stack, the sounds (1 MB) and what the engine
  * allocates outside of the hunk. */
 #ifndef RT_OUTSIDE_KB
-#define RT_OUTSIDE_KB 3776
+#define RT_OUTSIDE_KB 1900
 #endif
 int RT_HunkSize( void ) {
 	int left = (int)( _arch_mem_top - 65536 - (uint32_t)sbrk( 0 ) );
@@ -89,7 +106,7 @@ void RT_Fatal( void ) {
  * 32 bytes, and sectors one by one are slow. All open files of an archive share the file and
  * the pieces, so opening it again for a stream of music costs no access to the disc. */
 #define PIECE 16384
-#define PIECES 8
+#define PIECES 4
 static struct { char name[64]; file_t f; uint32_t size; } archive[2];
 static struct { int archive; uint32_t at, used; } piece[PIECES];
 static uint8_t pieceData[PIECES][PIECE] __attribute__( ( aligned( 32 ) ) );
@@ -290,9 +307,21 @@ static void *more( snd_stream_hnd_t h, int want, int *got ) {
 	*got = n * 2;
 	return chunk;
 }
+/* the sounds stay in the memory of the sound chip */
+static uint32_t soundBase;
+int RT_SoundMemory( void ) {
+	int size;
+	snd_stream_init_ex( 1, 8192 );
+	size = ( snd_mem_available() - 65536 ) & ~2047;     /* the rest is for the stream */
+	soundBase = snd_mem_malloc( size );
+	printf( "[RT] %d KB of the sound memory are for sounds\n", soundBase ? size / 1024 : 0 );
+	return soundBase ? size : 0;
+}
+void RT_SoundPut( int at, const void *data, int size ) { spu_memload( soundBase + at, data, size ); }
+void RT_SoundGet( int at, void *data, int size ) { spu_memread( data, soundBase + at, size ); }
 qboolean SNDDMA_Init( void ) {
 	if ( stream == SND_STREAM_INVALID ) {
-		snd_stream_init();
+		snd_stream_init_ex( 1, 8192 );
 		stream = snd_stream_alloc( more, 4096 );
 		if ( stream == SND_STREAM_INVALID ) {
 			return qfalse;

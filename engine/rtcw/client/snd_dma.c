@@ -333,6 +333,18 @@ void S_DefaultSound( sfx_t *sfx ) {
 	
 	int		i;
 
+#ifdef RTCW_PORT
+	short buzz[512];
+	for ( i = 0; i < 512; i++ ) {
+		buzz[i] = i;
+	}
+	sfx->soundLength = 512;
+	sfx->soundChannels = 1;
+	sfx->soundCompressionMethod = 1;
+	sfx->soundData = NULL;
+	S_AdpcmEncodeSound( sfx, buzz );
+	return;
+#endif
 	sfx->soundLength = 512;
 	sfx->soundData = SND_malloc();
 	sfx->soundData->next = NULL;

@@ -259,6 +259,9 @@ void SP_misc_vis_dummy_multiple( gentity_t *ent );
 
 void SP_light( gentity_t *self );
 void SP_info_null( gentity_t *self );
+#ifdef RTCW_PORT
+void SP_port_barrier( gentity_t *self );
+#endif
 void SP_info_notnull( gentity_t *self );
 void SP_info_notnull_big( gentity_t *ent );  //----(SA)	added
 void SP_info_camp( gentity_t *self );
@@ -440,6 +443,9 @@ spawn_t spawns[] = {
 	{"func_pendulum", SP_func_pendulum},
 	{"func_train", SP_func_train},
 	{"func_group", SP_info_null},
+#ifdef RTCW_PORT
+	{"port_barrier", SP_port_barrier},
+#endif
 	// JOSEPH 1-26-00
 	{"func_train_rotating", SP_func_train_rotating},
 	{"func_secret", SP_func_secret},

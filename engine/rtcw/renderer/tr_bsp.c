@@ -141,7 +141,11 @@ R_LoadLightmaps
 static void R_LoadLightmaps( lump_t *l ) {
 	byte        *buf, *buf_p;
 	int len;
+#ifdef RTCW_PORT	// not for what convert.py makes
+	static byte *image;
+#else
 	byte image[LIGHTMAP_SIZE * LIGHTMAP_SIZE * 4];
+#endif
 	int i, j;
 	float maxIntensity = 0;
 	double sumIntensity = 0;
@@ -169,6 +173,11 @@ static void R_LoadLightmaps( lump_t *l ) {
 			tr.lightmaps[tr.numLightmaps++] = tr.lightmaps[0];      // see below
 		}
 		return;
+	}
+#endif
+#ifdef RTCW_PORT
+	if ( !image ) {
+		image = malloc( LIGHTMAP_SIZE * LIGHTMAP_SIZE * 4 );
 	}
 #endif
 	// create all the lightmaps
@@ -2152,8 +2161,13 @@ void R_LoadLightGrid( lump_t *l ) {
 		packedGrid_t *g = ( void * )( fileBase + l->fileofs );
 		int size = 8 + g->count * 8 + numGridPoints * 2;
 		if ( g->ident == GRID_PACKED && l->filelen == size ) {
-			w->lightGridData = ri.Hunk_Alloc( size - 8, h_low );    // the colors, then the indexes
-			memcpy( w->lightGridData, g->light, size - 8 );
+			w->lightGridData = RT_SlowAlloc( SLOW_GRID, size - 8 );     // the colors, then the indexes
+			if ( w->lightGridData ) {
+				RT_SlowWrite( w->lightGridData, g->light, size - 8 );
+			} else {
+				w->lightGridData = ri.Hunk_Alloc( size - 8, h_low );
+				memcpy( w->lightGridData, g->light, size - 8 );
+			}
 			w->lightGridIndex = (unsigned short *)( w->lightGridData + g->count * 8 );
 			return;
 		}

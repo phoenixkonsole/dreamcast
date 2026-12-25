@@ -170,7 +170,9 @@ typedef struct punctuation_s
 //token
 typedef struct token_s
 {
+#ifndef RTCW_PORT
 	char string[MAX_TOKEN];         //available token
+#endif
 	int type;                       //last read token type
 	int subtype;                    //last read token sub type
 #ifdef NUMBERVALUE
@@ -182,7 +184,14 @@ typedef struct token_s
 	int line;                       //line the token was on
 	int linescrossed;               //lines crossed in white space
 	struct token_s *next;           //next token in chain
+#ifdef RTCW_PORT	// last: a copy in a list is only as long as its text, see PC_CopyToken()
+	int room;                       //for more text in such a copy
+	char string[MAX_TOKEN];
+#endif
 } token_t;
+#ifdef RTCW_PORT
+#define TOKEN_SIZE( t ) ( (int)( (t)->string - (char *)(t) ) + (int)strlen( (t)->string ) + 1 )
+#endif
 
 //script file
 typedef struct script_s

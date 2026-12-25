@@ -99,19 +99,28 @@ typedef struct {
 } mdsSlot_t;
 static mdsSlot_t mdsSlots[8];
 #define MDS_FILES 32
-#define MDS_BLOCKS 512
-#define MDS_MEMORY ( 640 * 1024 )
+#define MDS_BLOCKS 128
+#define MDS_MEMORY ( 128 * 1024 )
+#define SLOW_BLOCKS 512
+#define SLOW_MEMORY ( 768 * 1024 )
 static struct { const void *header; void *archive; int offset; } mdsFiles[MDS_FILES];
-static struct { int file, offset, at, size; } mdsBlocks[MDS_BLOCKS];
-byte r_pieces[MDS_MEMORY] __attribute__( ( aligned( 4 ) ) );
-static int mdsFileCount, mdsBlockCount, mdsNext;
+typedef struct { int file, offset, at, size; } mdsBlock_t;
+typedef struct { mdsBlock_t *blocks; int most, memory, count, next; } mdsRing_t;
+static mdsBlock_t mdsBlocks[MDS_BLOCKS], slowBlocks[SLOW_BLOCKS];
+static mdsRing_t mdsRing = { mdsBlocks, MDS_BLOCKS, MDS_MEMORY }, slowRing = { slowBlocks, SLOW_BLOCKS, SLOW_MEMORY };
+static byte mdsPieces[MDS_MEMORY] __attribute__( ( aligned( 4 ) ) );
+static byte *slowPieces;
+static int mdsFileCount;
 /* a new level may put another model at the same place */
 void R_MDSForget( void ) {
+	if ( !slowPieces ) {
+		slowPieces = RT_SlowAlloc( SLOW_PIECES, SLOW_MEMORY );
+	}
 	memset( mdsSlots, 0, sizeof( mdsSlots ) );
-	mdsFileCount = mdsBlockCount = mdsNext = 0;
+	mdsFileCount = mdsRing.count = mdsRing.next = slowRing.count = slowRing.next = 0;
 }
 /* The blocks of a model are in a file .mdp. This memory has those that were needed lately: a ring, the
- * new ones overwrite the oldest. */
+ * new ones overwrite the oldest. Behind it is a larger ring in the memory of the graphics chip. */
 qboolean FS_StoredFile( const char *name, void **archive, int *offset );
 qboolean FS_ReadStored( void *archive, int offset, void *buffer, int len );
 /* returns the number of the file or -1 */
@@ -126,40 +135,62 @@ int R_OpenPieces( const void *header, const char *name ) {
 	mdsFiles[mdsFileCount].header = header;
 	return mdsFileCount++;
 }
+static mdsBlock_t *R_RingFind( mdsRing_t *r, int file, int offset ) {
+	int i;
+	for ( i = 0; i < r->count; i++ ) {
+		if ( r->blocks[i].file == file && r->blocks[i].offset == offset ) {
+			return &r->blocks[i];
+		}
+	}
+	return NULL;
+}
+static int R_RingAdd( mdsRing_t *r, int file, int offset, int size ) {
+	int k, n = 0, at, end;
+	mdsBlock_t *b = r->blocks;
+	size = ( size + 3 ) & ~3;
+	if ( r->next + size > r->memory ) {
+		r->next = 0;
+	}
+	at = r->next;
+	end = at + size;
+	for ( k = 0; k < r->count; k++ ) {          // forget what it overwrites
+		if ( b[k].at >= end || b[k].at + b[k].size <= at ) {
+			b[n++] = b[k];
+		}
+	}
+	if ( n == r->most ) {
+		memmove( b, b + 1, --n * sizeof( *b ) );
+	}
+	b[n].file = file;
+	b[n].offset = offset;
+	b[n].at = at;
+	b[n].size = size;
+	r->count = n + 1;
+	r->next = end;
+	return at;
+}
 /* It stays there until as many others as fit have been read. */
 const void *R_Piece( int file, int offset, int size ) {
-	int i, k, n = 0, end;
-	for ( i = 0; i < mdsBlockCount; i++ ) {
-		if ( mdsBlocks[i].file == file && mdsBlocks[i].offset == offset ) {
-			return r_pieces + mdsBlocks[i].at;
-		}
+	mdsBlock_t *b = R_RingFind( &mdsRing, file, offset );
+	byte *to;
+	if ( b ) {
+		return mdsPieces + b->at;
 	}
-	if ( file < 0 || file >= mdsFileCount || size > MDS_MEMORY ) {
+	if ( file < 0 || file >= mdsFileCount || size > MDS_MEMORY / 4 ) {
 		ri.Error( ERR_DROP, "R_Piece: unknown model" );
 	}
-	if ( mdsNext + size > MDS_MEMORY ) {
-		mdsNext = 0;
+	to = mdsPieces + R_RingAdd( &mdsRing, file, offset, size );
+	if ( slowPieces && ( b = R_RingFind( &slowRing, file, offset ) ) ) {
+		RT_SlowRead( to, slowPieces + b->at, size );
+		return to;
 	}
-	end = mdsNext + size;
-	for ( k = 0; k < mdsBlockCount; k++ ) {     // forget what it overwrites
-		if ( mdsBlocks[k].at >= end || mdsBlocks[k].at + mdsBlocks[k].size <= mdsNext ) {
-			mdsBlocks[n++] = mdsBlocks[k];
-		}
-	}
-	if ( n == MDS_BLOCKS ) {
-		memmove( mdsBlocks, mdsBlocks + 1, --n * sizeof( mdsBlocks[0] ) );
-	}
-	mdsBlockCount = n;
-	if ( !FS_ReadStored( mdsFiles[file].archive, mdsFiles[file].offset + offset, r_pieces + mdsNext, size ) ) {
+	if ( !FS_ReadStored( mdsFiles[file].archive, mdsFiles[file].offset + offset, to, size ) ) {
 		ri.Error( ERR_DROP, "R_Piece: read error" );
 	}
-	mdsBlocks[n].file = file;
-	mdsBlocks[n].offset = offset;
-	mdsBlocks[n].at = mdsNext;
-	mdsBlocks[n].size = size;
-	mdsBlockCount++;
-	mdsNext = end;
-	return r_pieces + end - size;
+	if ( slowPieces ) {
+		RT_SlowWrite( slowPieces + R_RingAdd( &slowRing, file, offset, size ), to, size );
+	}
+	return to;
 }
 static const byte *R_MDSBlock( const mdsHeader_t *header, int num ) {
 	const int *table = (const int *)( (const byte *)header + header->ofsFrames );

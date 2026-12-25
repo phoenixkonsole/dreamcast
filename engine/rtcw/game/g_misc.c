@@ -60,6 +60,20 @@ Used as a positional target for calculations in the utilities (spotlights, etc),
 void SP_info_null( gentity_t *self ) {
 	G_FreeEntity( self );
 }
+#ifdef RTCW_PORT
+/* An invisible pillar where rtcw/tools/split.py has cut a level and no door is in the way. */
+void SP_port_barrier( gentity_t *self ) {
+	float radius, height;
+	G_SpawnFloat( "radius", "64", &radius );
+	G_SpawnFloat( "height", "128", &height );
+	VectorSet( self->r.mins, -radius, -radius, 0 );
+	VectorSet( self->r.maxs, radius, radius, height );
+	self->r.contents = CONTENTS_SOLID;
+	self->clipmask = 0;
+	G_SetOrigin( self, self->s.origin );
+	trap_LinkEntity( self );
+}
+#endif
 
 
 /*QUAKED info_notnull (0 0.5 0) (-4 -4 -4) (4 4 4)

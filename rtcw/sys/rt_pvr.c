@@ -232,3 +232,30 @@ void RTB_EndFrame( void ) {
 	}
 }
 void RTB_Screenshot( const char *name ) { }
+
+/* ---- see tr_local.h */
+static void *slow[8];
+void *RT_SlowAlloc( int slot, int size ) {
+	if ( slow[slot] ) {
+		pvr_mem_free( slow[slot] );
+	}
+	slow[slot] = pvr_mem_malloc( ( size + 31 ) & ~31 );
+	printf( "[RT] %d KB of the video memory for other things: %s\n", size / 1024, slow[slot] ? "ok" : "none left" );
+	return slow[slot];
+}
+void RT_SlowWrite( void *to, const void *from, int size ) {
+	volatile uint32_t *t = to;
+	const uint8_t *f = from;
+	uint32_t v;
+	for ( ; size > 0; size -= 4, f += 4 ) {
+		memcpy( &v, f, 4 );
+		*t++ = v;
+	}
+}
+void RT_SlowRead( void *to, const void *from, int size ) {
+	const volatile uint32_t *f = from;
+	uint32_t *t = to;
+	for ( ; size > 0; size -= 4 ) {
+		*t++ = *f++;
+	}
+}

@@ -129,9 +129,18 @@ def texture_limit(name):
 
 
 # ------------------------------------------------------------------- shaders
-def shaders(data, pictures):
+def walls(read, names):
+    """The names of all shaders for walls that something mentions."""
+    used = set()
+    for n in names:
+        if n.endswith((".bsp", ".mdc", ".mds", ".skin", ".menu", ".ai", ".script")):
+            used |= {re.sub(rb"\.(tga|jpg)$", b"", x.lower()).decode("latin-1") for x in re.findall(rb'textures/[^\0"\s]+', read(n), re.I)}
+    return used
+
+
+def shaders(data, pictures, walls):
     """No comments, no indentation; entries whose braces do not match are closed. The demo has the
-    shaders of the full game: those of which no picture exists are left out."""
+    shaders of the full game: those of which no picture exists or that no level uses are left out."""
     text = re.sub(r"//[^\n]*|/\*.*?\*/", "", data.decode("latin-1").replace("\r", ""), flags=re.S)
     out, depth = [], 0
     for line in text.split("\n"):
@@ -158,7 +167,10 @@ def shaders(data, pictures):
             for a in re.findall(r"^animmap\s+\S+\s+(.*)$", body, re.M):
                 used += a.split()
             used += [f"{a}_{s}" for a in re.findall(r"^skyparms\s+([^\s-]\S*)", body, re.M) for s in ("rt", "up")]
-            if not used or any(re.sub(r"\.\w+$", "", u.replace("\\", "/")) in pictures for u in used):
+            name = entry[0].lower().split()[0]
+            if name.startswith("textures/") and name not in walls:
+                pass
+            elif not used or any(re.sub(r"\.\w+$", "", u.replace("\\", "/")) in pictures for u in used):
                 keep += entry
             entry = []
     return ("\n".join(keep + entry) + "\n").encode("latin-1")
@@ -517,10 +529,10 @@ DROP = ("bak", "menubak", "map", "srf")
 
 
 def split_level(job):
-    source, level = job
+    source, level, part = job
     with zipfile.ZipFile(source) as z:
         names = {n.lower(): n for n in z.namelist()}
-        return split.split(level, lambda n: z.read(names[n.lower()]))
+        return split.split(level, lambda n: z.read(names[n.lower()]), part)
 
 
 def main():
@@ -537,19 +549,21 @@ def main():
         large, parts = {}, {}
         where = {n.lower(): n for n in src.namelist()}
         levels = [l for l in split.LEVELS if f"maps/{l}.bsp" in have]
-        for files in pool.map(split_level, [(a.source, l) for l in levels]):
+        for files in pool.map(split_level, [(a.source, l, i) for l in levels for i in range(len(split.LEVELS[l]))]):
             parts |= files
         have |= set(parts)
 
         def original(n):
             return parts[n.lower()] if n.lower() in parts else src.read(where[n.lower()])
 
+        used = walls(original, have)
+
         def read(n):
             low, data = n.lower(), original(n)
             if low.endswith(".rcd"):        # belongs to the converted .aas
                 return data, aas(original(n[:-4] + ".aas"))
             if low.endswith(".shader"):
-                return data, pictures
+                return data, pictures, used
             if low.endswith(".bsp"):        # the navigation data knows the check sum of its level
                 nav = low[:-4] + "_b0.aas"
                 return data, struct.unpack("<I", bytes(b ^ i * 119 & 255 for i, b in enumerate(original(nav)[8:12])))[0] \

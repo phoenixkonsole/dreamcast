@@ -30,6 +30,11 @@ int SNDDMA_GetDMAPos( void ) {              /* once per picture */
 	}
 	return played & 8191;
 }
+int RT_StackFree( void ) { return 0; }
+static byte memory[1800 * 1024];            /* what the sound chip of the Dreamcast has */
+int RT_SoundMemory( void ) { return sizeof( memory ); }
+void RT_SoundPut( int at, const void *data, int size ) { memcpy( memory + at, data, size ); }
+void RT_SoundGet( int at, void *data, int size ) { memcpy( data, memory + at, size ); }
 void SNDDMA_Shutdown( void ) { }
 void SNDDMA_BeginPainting( void ) { }
 void SNDDMA_Submit( void ) { }

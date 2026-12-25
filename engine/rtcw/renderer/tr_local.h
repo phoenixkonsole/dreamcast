@@ -311,7 +311,11 @@ typedef struct {
 #define MAX_IMAGE_ANIMATIONS    16
 
 typedef struct {
+#ifdef RTCW_PORT	// most have one; see InitShader() and GeneratePermanentShader()
+	image_t         **image;
+#else
 	image_t         *image[MAX_IMAGE_ANIMATIONS];
+#endif
 	int numImageAnimations;
 	float imageAnimationSpeed;
 
@@ -431,7 +435,9 @@ typedef struct shader_s {
 	qboolean noFog;
 
 	int numDeforms;
+#ifndef RTCW_PORT
 	deformStage_t deforms[MAX_SHADER_DEFORMS];
+#endif
 
 	int numUnfoggedPasses;
 	shaderStage_t   *stages[MAX_SHADER_STAGES];
@@ -444,6 +450,9 @@ typedef struct shader_s {
 	struct shader_s *remappedShader;                    // current shader this one is remapped too
 
 	struct shader_s *next;
+#ifdef RTCW_PORT	// last, because there is only memory for those in use
+	deformStage_t deforms[MAX_SHADER_DEFORMS];
+#endif
 } shader_t;
 
 typedef struct corona_s {
@@ -2028,6 +2037,14 @@ void R_MDC_DecodeXyzCompressed( mdcXyzCompressed_t *xyzComp, vec3_t out, vec3_t 
 	VectorCopy( ( r_anormals )[( ofsVec >> 24 )], normal );
 #endif
 
+#ifdef RTCW_PORT
+/* Memory of the graphics chip that no texture needs, for what is seldom read. Reading is slow there, writing only
+ * works with RT_SlowWrite(), and the places are multiples of 4. Something new in a slot throws out the old. */
+enum { SLOW_PIECES, SLOW_SHADERS, SLOW_GRID, SLOW_SLOTS };
+void *RT_SlowAlloc( int slot, int size );       // NULL: none left
+void RT_SlowWrite( void *to, const void *from, int size );
+void RT_SlowRead( void *to, const void *from, int size );
+#endif
 void R_AddMDCSurfaces( trRefEntity_t *ent );
 // done.
 //------------------------------------------------------------------------------

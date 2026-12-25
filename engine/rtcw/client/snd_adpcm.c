@@ -276,7 +276,13 @@ void S_AdpcmGetSamples(sndBuffer *chunk, short *to) {
 	state.index = chunk->adpcm.index;
 	state.sample = chunk->adpcm.sample;
 
+#ifdef RTCW_PORT
+	static byte block[SND_CHUNK_SIZE_BYTE] __attribute__( ( aligned( 4 ) ) );
+	RT_SoundGet( chunk->at, block, sizeof( block ) );
+	out = block;
+#else
 	out = (byte *)chunk->sndChunk;
+#endif
 	// get samples
 	S_AdpcmDecode((char *) out, to, SND_CHUNK_SIZE_BYTE*2, &state );
 }
@@ -319,10 +325,18 @@ void S_AdpcmEncodeSound( sfx_t *sfx, short *samples ) {
 		chunk->adpcm.index  = state.index;
 		chunk->adpcm.sample = state.sample;
 
+#ifdef RTCW_PORT
+		{
+			static byte block[SND_CHUNK_SIZE_BYTE] __attribute__( ( aligned( 4 ) ) );
+			S_AdpcmEncode( samples + inOffset, (char *) block, n, &state );
+			RT_SoundPut( chunk->at, block, sizeof( block ) );
+		}
+#else
 		out = (byte *)chunk->sndChunk;
 
 		// encode the samples
 		S_AdpcmEncode( samples + inOffset, (char *) out, n, &state );
+#endif
 
 		inOffset += n;
 		count -= n;

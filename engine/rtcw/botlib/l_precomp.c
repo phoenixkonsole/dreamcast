@@ -275,7 +275,11 @@ token_t *PC_CopyToken( token_t *token ) {
 	token_t *t;
 
 //	t = (token_t *) malloc(sizeof(token_t));
+#ifdef RTCW_PORT	// room for PC_MergeTokens()
+	t = (token_t *) GetMemory( TOKEN_SIZE( token ) + 32 );
+#else
 	t = (token_t *) GetMemory( sizeof( token_t ) );
+#endif
 //	t = freetokens;
 	if ( !t ) {
 #ifdef BSPC
@@ -286,7 +290,12 @@ token_t *PC_CopyToken( token_t *token ) {
 		return NULL;
 	} //end if
 //	freetokens = freetokens->next;
+#ifdef RTCW_PORT
+	memcpy( t, token, TOKEN_SIZE( token ) );
+	t->room = 32;
+#else
 	memcpy( t, token, sizeof( token_t ) );
+#endif
 	t->next = NULL;
 	numtokens++;
 	return t;
@@ -342,7 +351,11 @@ int PC_ReadSourceToken( source_t *source, token_t *token ) {
 		FreeScript( script );
 	} //end while
 	  //copy the already available token
+#ifdef RTCW_PORT
+	memcpy( token, source->tokens, TOKEN_SIZE( source->tokens ) );
+#else
 	memcpy( token, source->tokens, sizeof( token_t ) );
+#endif
 	//free the read token
 	t = source->tokens;
 	source->tokens = source->tokens->next;
@@ -478,6 +491,12 @@ int PC_StringizeTokens( token_t *tokens, token_t *token ) {
 // Changes Globals:		-
 //============================================================================
 int PC_MergeTokens( token_t *t1, token_t *t2 ) {
+#ifdef RTCW_PORT	// t1 is a copy
+	if ( (int)strlen( t2->string ) > t1->room ) {
+		return qfalse;
+	}
+	t1->room -= strlen( t2->string );
+#endif
 	//merging of a name with a name or number
 	if ( t1->type == TT_NAME && ( t2->type == TT_NAME || t2->type == TT_NUMBER ) ) {
 		strcat( t1->string, t2->string );

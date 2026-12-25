@@ -422,19 +422,22 @@ PATCH COLLIDE GENERATION
 */
 
 static int numPlanes;
-#ifdef RTCW_PORT
-extern byte r_pieces[];
-#define thePlanes ( (patchPlane_t *)( r_pieces + MAX_FACETS * sizeof( facet_t ) ) )
+#ifdef RTCW_PORT	// 700 KB for a moment while a level is loaded, neither static nor on the stack
+static struct {
+	facet_t facets[MAX_FACETS];
+	patchPlane_t planes[MAX_PATCH_PLANES];
+	int gridPlanes[MAX_GRID_SIZE][MAX_GRID_SIZE][2];
+	cGrid_t grid;
+} *work;
+#define thePlanes work->planes
 #else
 static patchPlane_t planes[MAX_PATCH_PLANES];
 #define thePlanes planes
 #endif
 
 static int numFacets;
-#ifdef RTCW_PORT	// only while a level is loaded: the place for movements (tr_animation.c) is free then
-extern byte r_pieces[];
-#define theFacets ( (facet_t *)r_pieces )
-typedef char facetsFit[MAX_FACETS * sizeof( facet_t ) + MAX_PATCH_PLANES * sizeof( patchPlane_t ) <= 640 * 1024 ? 1 : -1];
+#ifdef RTCW_PORT
+#define theFacets work->facets
 #else
 static facet_t facets[MAX_FACETS];
 #define theFacets facets
@@ -1035,7 +1038,11 @@ CM_PatchCollideFromGrid
 static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 	int i, j;
 	float           *p1, *p2, *p3;
+#ifdef RTCW_PORT
+#define gridPlanes work->gridPlanes
+#else
 	int gridPlanes[MAX_GRID_SIZE][MAX_GRID_SIZE][2];
+#endif
 	facet_t         *facet;
 	int borders[4];
 	int noAdjust[4];
@@ -1188,6 +1195,9 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 	pf->planes = Hunk_Alloc( numPlanes * sizeof( *pf->planes ), h_high );
 	Com_Memcpy( pf->planes, thePlanes, numPlanes * sizeof( *pf->planes ) );
 }
+#ifdef RTCW_PORT
+#undef gridPlanes
+#endif
 
 
 /*
@@ -1202,7 +1212,11 @@ Points is packed as concatenated rows.
 */
 struct patchCollide_s   *CM_GeneratePatchCollide( int width, int height, vec3_t *points ) {
 	patchCollide_t  *pf;
+#ifdef RTCW_PORT
+#define grid work->grid
+#else
 	cGrid_t grid;
+#endif
 	int i, j;
 
 	if ( width <= 2 || height <= 2 || !points ) {
@@ -1218,6 +1232,9 @@ struct patchCollide_s   *CM_GeneratePatchCollide( int width, int height, vec3_t 
 		Com_Error( ERR_DROP, "CM_GeneratePatchFacets: source is > MAX_GRID_SIZE" );
 	}
 
+#ifdef RTCW_PORT
+	work = Hunk_AllocateTempMemory( sizeof( *work ) );
+#endif
 	// build a grid
 	grid.width = width;
 	grid.height = height;
@@ -1265,6 +1282,10 @@ struct patchCollide_s   *CM_GeneratePatchCollide( int width, int height, vec3_t 
 	pf->bounds[1][1] += 1;
 	pf->bounds[1][2] += 1;
 
+#ifdef RTCW_PORT
+	Hunk_FreeTempMemory( work );
+#undef grid
+#endif
 	return pf;
 }
 

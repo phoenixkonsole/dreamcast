@@ -947,6 +947,9 @@ typedef struct hunkblock_s {
 } hunkblock_t;
 
 static hunkblock_t *hunkblocks;
+#if defined( RTCW_PORT ) && defined( HUNK_DEBUG )
+static hunkblock_t *hunkblocksMark;	// the list as it was at Hunk_SetMark()
+#endif
 
 static hunkUsed_t hunk_low, hunk_high;
 static hunkUsed_t  *hunk_permanent, *hunk_temp;
@@ -1200,6 +1203,9 @@ The server calls this after the level and game VM have been loaded
 void Hunk_SetMark( void ) {
 	hunk_low.mark = hunk_low.permanent;
 	hunk_high.mark = hunk_high.permanent;
+#if defined( RTCW_PORT ) && defined( HUNK_DEBUG )
+	hunkblocksMark = hunkblocks;
+#endif
 }
 
 /*
@@ -1212,6 +1218,9 @@ The client calls this before starting a vid_restart or snd_restart
 void Hunk_ClearToMark( void ) {
 	hunk_low.permanent = hunk_low.temp = hunk_low.mark;
 	hunk_high.permanent = hunk_high.temp = hunk_high.mark;
+#if defined( RTCW_PORT ) && defined( HUNK_DEBUG )
+	hunkblocks = hunkblocksMark;
+#endif
 }
 
 /*
@@ -1265,6 +1274,9 @@ void Hunk_Clear( void ) {
 	VM_Clear(); // (SA) FIXME:TODO: was commented out in wolf
 #ifdef HUNK_DEBUG
 	hunkblocks = NULL;
+#if defined( RTCW_PORT )
+	hunkblocksMark = NULL;
+#endif
 #endif
 }
 

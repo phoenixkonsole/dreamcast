@@ -177,3 +177,12 @@ void RTB_EndFrame( void ) {
 		exit( 0 );
 	}
 }
+
+/* see tr_local.h */
+static void *slow[8];
+void *RT_SlowAlloc( int slot, int size ) {
+	free( slow[slot] );
+	return slow[slot] = calloc( 1, size + 4 );
+}
+void RT_SlowWrite( void *to, const void *from, int size ) { memcpy( to, from, size ); }
+void RT_SlowRead( void *to, const void *from, int size ) { memcpy( to, from, size ); }

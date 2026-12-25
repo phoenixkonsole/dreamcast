@@ -46,8 +46,19 @@ typedef struct adpcm_state {
     char	index;		/* Index into stepsize table */
 } adpcm_state_t;
 
+#ifdef RTCW_PORT
+/* All sounds are packed (ADPCM) and stay in the memory of the sound chip, which has 2 MB of its own.
+ * A block comes back when it is mixed, see S_AdpcmBlock(). */
+int RT_SoundMemory( void );                                     // bytes that are free there
+void RT_SoundPut( int at, const void *data, int size );
+void RT_SoundGet( int at, void *data, int size );
+typedef	struct sndBuffer_s {
+	short					sndChunk[2];		// not used, but for the list of free ones
+	int						at;
+#else
 typedef	struct sndBuffer_s {
 	short					sndChunk[SND_CHUNK_SIZE];
+#endif
 	struct sndBuffer_s		*next;
     int						size;
 	adpcm_state_t			adpcm;

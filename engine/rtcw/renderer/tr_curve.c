@@ -372,7 +372,11 @@ srfGridMesh_t *R_SubdividePatchToGrid( int width, int height,
 	float len, maxLen;
 	int dir;
 	int t;
+#ifdef RTCW_PORT	// 180 KB are too much for the stack
+	drawVert_t ( *ctrl )[MAX_GRID_SIZE] = ri.Hunk_AllocateTempMemory( MAX_GRID_SIZE * sizeof( *ctrl ) );
+#else
 	drawVert_t ctrl[MAX_GRID_SIZE][MAX_GRID_SIZE];
+#endif
 	float errorTable[2][MAX_GRID_SIZE];
 
 	for ( i = 0 ; i < width ; i++ ) {
@@ -519,7 +523,15 @@ srfGridMesh_t *R_SubdividePatchToGrid( int width, int height,
 	// calculate normals
 	MakeMeshNormals( width, height, ctrl );
 
+#ifdef RTCW_PORT
+	{
+		srfGridMesh_t *made = R_CreateSurfaceGridMesh( width, height, ctrl, errorTable );
+		ri.Hunk_FreeTempMemory( ctrl );
+		return made;
+	}
+#else
 	return R_CreateSurfaceGridMesh( width, height, ctrl, errorTable );
+#endif
 }
 
 /*
@@ -530,7 +542,11 @@ R_GridInsertColumn
 srfGridMesh_t *R_GridInsertColumn( srfGridMesh_t *grid, int column, int row, vec3_t point, float loderror ) {
 	int i, j;
 	int width, height, oldwidth;
+#ifdef RTCW_PORT	// 180 KB are too much for the stack
+	drawVert_t ( *ctrl )[MAX_GRID_SIZE] = ri.Hunk_AllocateTempMemory( MAX_GRID_SIZE * sizeof( *ctrl ) );
+#else
 	drawVert_t ctrl[MAX_GRID_SIZE][MAX_GRID_SIZE];
+#endif
 	float errorTable[2][MAX_GRID_SIZE];
 	float lodRadius;
 	vec3_t lodOrigin;
@@ -538,6 +554,9 @@ srfGridMesh_t *R_GridInsertColumn( srfGridMesh_t *grid, int column, int row, vec
 	oldwidth = 0;
 	width = grid->width + 1;
 	if ( width > MAX_GRID_SIZE ) {
+#ifdef RTCW_PORT
+	ri.Hunk_FreeTempMemory( ctrl );
+#endif
 		return NULL;
 	}
 	height = grid->height;
@@ -575,6 +594,9 @@ srfGridMesh_t *R_GridInsertColumn( srfGridMesh_t *grid, int column, int row, vec
 	grid = R_CreateSurfaceGridMesh( width, height, ctrl, errorTable );
 	grid->lodRadius = lodRadius;
 	VectorCopy( lodOrigin, grid->lodOrigin );
+#ifdef RTCW_PORT
+	ri.Hunk_FreeTempMemory( ctrl );
+#endif
 	return grid;
 }
 
@@ -586,7 +608,11 @@ R_GridInsertRow
 srfGridMesh_t *R_GridInsertRow( srfGridMesh_t *grid, int row, int column, vec3_t point, float loderror ) {
 	int i, j;
 	int width, height, oldheight;
+#ifdef RTCW_PORT	// 180 KB are too much for the stack
+	drawVert_t ( *ctrl )[MAX_GRID_SIZE] = ri.Hunk_AllocateTempMemory( MAX_GRID_SIZE * sizeof( *ctrl ) );
+#else
 	drawVert_t ctrl[MAX_GRID_SIZE][MAX_GRID_SIZE];
+#endif
 	float errorTable[2][MAX_GRID_SIZE];
 	float lodRadius;
 	vec3_t lodOrigin;
@@ -595,6 +621,9 @@ srfGridMesh_t *R_GridInsertRow( srfGridMesh_t *grid, int row, int column, vec3_t
 	width = grid->width;
 	height = grid->height + 1;
 	if ( height > MAX_GRID_SIZE ) {
+#ifdef RTCW_PORT
+	ri.Hunk_FreeTempMemory( ctrl );
+#endif
 		return NULL;
 	}
 	for ( i = 0; i < height; i++ ) {
@@ -631,5 +660,8 @@ srfGridMesh_t *R_GridInsertRow( srfGridMesh_t *grid, int row, int column, vec3_t
 	grid = R_CreateSurfaceGridMesh( width, height, ctrl, errorTable );
 	grid->lodRadius = lodRadius;
 	VectorCopy( lodOrigin, grid->lodOrigin );
+#ifdef RTCW_PORT
+	ri.Hunk_FreeTempMemory( ctrl );
+#endif
 	return grid;
 }

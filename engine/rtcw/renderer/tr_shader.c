@@ -37,6 +37,9 @@ static char *s_shaderText;
 static shaderStage_t stages[MAX_SHADER_STAGES];
 static shader_t shader;
 static texModInfo_t texMods[MAX_SHADER_STAGES][TR_MAX_TEXMODS];
+#ifdef RTCW_PORT
+static image_t *stageImages[MAX_SHADER_STAGES][NUM_TEXTURE_BUNDLES][MAX_IMAGE_ANIMATIONS];
+#endif
 
 #define FILE_HASH_SIZE      4096
 #ifdef RTCW_PORT	// 16 MB console
@@ -2118,9 +2121,15 @@ static shader_t *GeneratePermanentShader( void ) {
 		return tr.defaultShader;
 	}
 
+#ifdef RTCW_PORT
+	size = sizeof( shader_t ) - ( MAX_SHADER_DEFORMS - shader.numDeforms ) * sizeof( shader.deforms[0] );
+	newShader = ri.Hunk_Alloc( size, h_low );
+	memcpy( newShader, &shader, size );
+#else
 	newShader = ri.Hunk_Alloc( sizeof( shader_t ), h_low );
 
 	*newShader = shader;
+#endif
 
 	if ( shader.sort <= SS_OPAQUE ) {
 		newShader->fogPass = FP_EQUAL;
@@ -2145,6 +2154,16 @@ static shader_t *GeneratePermanentShader( void ) {
 		*newShader->stages[i] = stages[i];
 
 		for ( b = 0 ; b < NUM_TEXTURE_BUNDLES ; b++ ) {
+#ifdef RTCW_PORT
+			static image_t *noImage;
+			if ( stages[i].bundle[b].image && stages[i].bundle[b].image[0] ) {
+				size = MAX( stages[i].bundle[b].numImageAnimations, 1 ) * sizeof( image_t * );
+				newShader->stages[i]->bundle[b].image = ri.Hunk_Alloc( size, h_low );
+				memcpy( newShader->stages[i]->bundle[b].image, stages[i].bundle[b].image, size );
+			} else {
+				newShader->stages[i]->bundle[b].image = &noImage;
+			}
+#endif
 			if ( !newShader->stages[i]->bundle[b].numTexMods ) {
 				// make sure unalloc'd texMods aren't pointing to some random point in memory
 				newShader->stages[i]->bundle[b].texMods = NULL;
@@ -2266,12 +2285,19 @@ static void InitShader( const char *name, int lightmapIndex ) {
 	// clear the global shader
 	Com_Memset( &shader, 0, sizeof( shader ) );
 	Com_Memset( &stages, 0, sizeof( stages ) );
+#ifdef RTCW_PORT
+	Com_Memset( stageImages, 0, sizeof( stageImages ) );
+#endif
 
 	Q_strncpyz( shader.name, name, sizeof( shader.name ) );
 	shader.lightmapIndex = lightmapIndex;
 
 	for ( i = 0 ; i < MAX_SHADER_STAGES ; i++ ) {
 		stages[i].bundle[0].texMods = texMods[i];
+#ifdef RTCW_PORT
+		stages[i].bundle[0].image = stageImages[i][0];
+		stages[i].bundle[1].image = stageImages[i][1];
+#endif
 	}
 }
 
@@ -3202,6 +3228,39 @@ static void ScanAndLoadShaderFiles( void ) {
 			sum += summand;		
 	}
 
+#ifdef RTCW_PORT
+	{
+		qboolean slow = qtrue;
+		s_shaderText = RT_SlowAlloc( SLOW_SHADERS, sum + numShaderFiles * 4 + 8 );
+		if ( !s_shaderText ) {
+			slow = qfalse;
+			s_shaderText = ri.Hunk_Alloc( sum + numShaderFiles * 4 + 8, h_low );
+		}
+		textEnd = s_shaderText;
+		// free in reverse order, so the temp files are all dumped
+		for ( i = numShaderFiles - 1; i >= 0; i-- ) {
+			if ( buffers[i] ) {
+				char end[8];
+				int size = COM_Compress( buffers[i] ), whole = size & ~3;
+				memset( end, '\n', sizeof( end ) );
+				memcpy( end, buffers[i] + whole, size - whole );
+				if ( slow ) {
+					RT_SlowWrite( textEnd, buffers[i], whole );
+					RT_SlowWrite( textEnd + whole, end, 4 );
+				} else {
+					memcpy( textEnd, buffers[i], whole );
+					memcpy( textEnd + whole, end, 4 );
+				}
+				textEnd += whole + 4;
+				ri.FS_FreeFile( buffers[i] );
+			}
+		}
+		if ( slow ) {
+			int zero = 0;
+			RT_SlowWrite( textEnd, &zero, 4 );
+		}
+	}
+#else
 	// build single large buffer
 	s_shaderText = ri.Hunk_Alloc( sum + numShaderFiles*2, h_low );
 	s_shaderText[ 0 ] = '\0';
@@ -3220,6 +3279,8 @@ static void ScanAndLoadShaderFiles( void ) {
 	}
 
 	COM_Compress( s_shaderText );
+
+#endif
 
 	// free up memory
 	ri.FS_FreeFileList( shaderFiles );

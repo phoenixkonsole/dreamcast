@@ -23,7 +23,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/hd/demomain" "$work/ld"
 sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
-ln -s "$data/demomain/pak0.pk3" "$work/hd/demomain/pak0.pk3"
+for pak in "$data"/demomain/pak*.pk3; do ln -s "$pak" "$work/hd/demomain/"; done
 [[ -z ${3:-} ]] || echo "$3" > "$work/hd/rtcw.cmd"
 [[ -z ${4:-} ]] || echo -n "$4" > "$work/hd/rtcw.steps"
 "$makeip" -f -g "RTCW DREAMCAST TEST" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null

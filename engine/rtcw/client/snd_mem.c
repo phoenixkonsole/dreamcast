@@ -118,8 +118,8 @@ void SND_setup(void) {
 	cv = Cvar_Get( "com_soundMegs", DEF_COMSOUNDMEGS, CVAR_LATCH | CVAR_ARCHIVE );
 
 	scs = (cv->integer*1536);
-#ifdef __DREAMCAST__
-	scs = 384;              // 800 KB
+#ifdef RTCW_PORT
+	scs = RT_SoundMemory() / SND_CHUNK_SIZE_BYTE;
 #endif
 
 	buffer = malloc(scs*sizeof(sndBuffer) );
@@ -130,8 +130,16 @@ void SND_setup(void) {
 	inUse = scs*sizeof(sndBuffer);
 	p = buffer;;
 	q = p + scs;
+#ifdef RTCW_PORT
+	while (--q > p) {
+		*(sndBuffer **)q = q-1;
+		q->at = ( q - p ) * SND_CHUNK_SIZE_BYTE;
+	}
+	q->at = 0;
+#else
 	while (--q > p)
 		*(sndBuffer **)q = q-1;
+#endif
 	
 	*(sndBuffer **)q = NULL;
 	freelist = p + scs - 1;
@@ -249,11 +257,11 @@ static int ResampleSfxRaw( short *sfx, int channels, int inrate, int inwidth, in
 void S_AdpcmEncode( short indata[], char outdata[], int len, struct adpcm_state *state );
 static qboolean S_LoadInPieces( sfx_t *sfx ) {
 	short part[SND_CHUNK_SIZE_BYTE * 2];
+	char packed[SND_CHUNK_SIZE_BYTE] __attribute__( ( aligned( 4 ) ) ) = { 0 };
 	snd_stream_t *f = S_CodecOpenStream( sfx->soundName );
 	sndBuffer *chunk = NULL;
 	adpcm_state_t state = { 0 };
 	int left, n, at = 0;
-	qboolean pack;
 
 	if ( !f ) {
 		return qfalse;
@@ -266,11 +274,10 @@ static qboolean S_LoadInPieces( sfx_t *sfx ) {
 	sfx->soundData = NULL;
 	sfx->soundLength = f->info.samples;
 	sfx->soundChannels = 1;
-	pack = f->info.samples > 2 * SND_CHUNK_SIZE;      // a quarter of the size
-	sfx->soundCompressionMethod = pack ? 1 : 0;
+	sfx->soundCompressionMethod = 1;
 	for ( left = f->info.samples; left > 0; left -= n, at += n ) {
 		sndBuffer *next;
-		n = pack ? SND_CHUNK_SIZE_BYTE * 2 : SND_CHUNK_SIZE;
+		n = SND_CHUNK_SIZE_BYTE * 2;
 		if ( n > left ) {
 			n = left;
 		}
@@ -287,13 +294,10 @@ static qboolean S_LoadInPieces( sfx_t *sfx ) {
 			sfx->soundData = next;
 		}
 		chunk = next;
-		if ( pack ) {
-			chunk->adpcm.index = state.index;
-			chunk->adpcm.sample = state.sample;
-			S_AdpcmEncode( part, (char *)chunk->sndChunk, n, &state );
-		} else {
-			memcpy( chunk->sndChunk, part, n * 2 );
-		}
+		chunk->adpcm.index = state.index;
+		chunk->adpcm.sample = state.sample;
+		S_AdpcmEncode( part, packed, n, &state );
+		RT_SoundPut( chunk->at, packed, SND_CHUNK_SIZE_BYTE );
 	}
 	S_CodecCloseStream( f );
 	return qtrue;
@@ -348,7 +352,11 @@ qboolean S_LoadSound( sfx_t *sfx )
 	// manager to do the right thing for us and page
 	// sound in as needed
 
+#ifdef RTCW_PORT
+	if ( info.channels == 1 ) {
+#else
 	if( info.channels == 1 && sfx->soundCompressed == qtrue) {
+#endif
 		sfx->soundCompressionMethod = 1;
 		sfx->soundData = NULL;
 		sfx->soundLength = ResampleSfxRaw( samples, info.channels, info.rate, info.width, info.samples, data + info.dataofs );
@@ -371,11 +379,19 @@ qboolean S_LoadSound( sfx_t *sfx )
 		sfx->soundLength = ResampleSfxRaw( samples, info.channels, info.rate, info.width, info.samples, (data + info.dataofs) );
 		encodeWavelet( sfx, samples);
 #endif
+#ifdef RTCW_PORT
+	} else {
+		Hunk_FreeTempMemory( samples );
+		Hunk_FreeTempMemory( data );
+		return qfalse;
+	}
+#else
 	} else {
 		sfx->soundCompressionMethod = 0;
 		sfx->soundData = NULL;
 		sfx->soundLength = ResampleSfx( sfx, info.channels, info.rate, info.width, info.samples, data + info.dataofs, qfalse );
 	}
+#endif
 
 	sfx->soundChannels = info.channels;
 	

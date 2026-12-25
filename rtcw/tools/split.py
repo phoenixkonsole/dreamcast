@@ -15,20 +15,32 @@ FAR = 99999
 # angle of the player. lock: positions of doors that lead back. begin: what the player's script
 # does at the start of a part, in place of the opening scene of the level. drop: triggers that
 # begin replaces.
+TRIGGERS = ("ai_trigger", "target_script_trigger")
 LEVELS = {
-    "escape1": [
+    "escape1": [        # cells; passages; yard and tower; meeting room; inside of the castle
         dict(boxes=[(-60, -400, -FAR, 1500, 660, -400), (380, -400, -FAR, 700, 760, -400), (1000, -400, -FAR, FAR, FAR, -400)],
              leave="action3"),
-        dict(boxes=[(-1460, -FAR, -400, FAR, FAR, FAR), (-2050, -FAR, -FAR, -1400, 592, FAR), (380, 480, -600, 680, 1200, -380),
-                    (-400, 660, -600, 680, 1200, -300)],
+        dict(boxes=[(-FAR, 440, -400, FAR, FAR, -150), (-1400, 300, -400, -300, 440, -150), (-1480, 1216, -150, -1012, FAR, 330),
+                    (380, 480, -600, 680, 1200, -380), (-400, 660, -600, 680, 1200, -300)],
              start=(512, 716, -528), angle=90, lock=[(600, 575, -504), (432, 513, -504)], drop=["action3"],
-             begin="mu_queue sound/music/m_tension|wait 1500|trigger player action3", leave="action20"),
+             begin="mu_queue sound/music/m_tension|wait 1500|trigger player action3", leave="action5"),
+        dict(boxes=[(-1460, -FAR, -150, FAR, 1216, FAR), (-1012, 1216, -150, FAR, FAR, FAR), (-1460, 1216, 330, -1012, FAR, FAR),
+                    (-260, 130, -400, 30, 430, -150)],
+             start=(-970, 1344, 208), angle=0, lock=[(-1008, 1373, 240)], drop=["action5"],
+             begin="mu_queue sound/music/m_tension|wait 1500|trigger player action5", leave="action10a"),
+        dict(boxes=[(-2050, -FAR, -FAR, -1512, 592, FAR), (-1512, 240, 90, -1190, 500, 330)],
+             start=(-1560, 352, 400), angle=180, lock=[(-1504, 381, 432)],
+             begin="mu_queue sound/music/m_moving|trigger spawner meetingroom|wait 500|trigger player action10a",
+             leave="action20"),
         dict(boxes=[(-FAR, 592, -FAR, -1460, FAR, FAR), (-FAR, -FAR, -FAR, -2050, FAR, FAR)],
              start=(-1744, 650, 160), angle=90, lock=[(-1715, 571, 200)], drop=["action20"],
              begin="mu_queue sound/music/m_moving|wait 1500|trigger player action20"),
     ],
-    "crypt1": [
-        dict(boxes=[(-FAR, 112, -FAR, FAR, FAR, FAR)], leave="action6getup"),
+    "crypt1": [         # hall; tombs around the gate; behind the gate
+        dict(boxes=[(100, 776, -FAR, FAR, FAR, FAR), (-FAR, 1400, 300, 100, FAR, FAR)], leave="action2"),
+        dict(boxes=[(-FAR, 112, -FAR, FAR, 790, FAR), (-FAR, 790, -FAR, 100, 1400, 300)],
+             start=(384, 740, 32), angle=270, barrier=(384, 850, 0), drop=["action2"],
+             begin="wait 500|trigger player action2", leave="action6getup"),
         dict(boxes=[(-FAR, -FAR, -FAR, FAR, 126, FAR)],
              start=(-128, 84, 32), angle=270, lock=[(-128, 120, 95)], drop=["action6getup"],
              begin="wait 500|trigger player bseq|trigger player action6|wait 1500|trigger player action6getup"),
@@ -187,7 +199,7 @@ def choose(level, part, number):
         c, place = e.get("classname", ""), level.place(e)
         if c in ("light", "lightJunior", "info_null") and "targetname" not in e or c == "info_player_start" and number:
             continue
-        if c == "ai_trigger" and e.get("target") in part.get("drop", ()):
+        if c in TRIGGERS and e.get("target") in part.get("drop", ()):
             continue
         if not place or c == "props_skyportal":
             add(i)
@@ -240,7 +252,7 @@ def choose(level, part, number):
     for i in sorted(keep):
         e = dict(ents[i])
         place = level.place(e)
-        if e.get("classname") == "ai_trigger" and e.get("target") == part.get("leave", 0):
+        if e.get("classname") in TRIGGERS and e.get("target") == part.get("leave", 0):
             e["target"] = "nextpart"
         if place and e.get("classname", "").startswith("func_door"):
             if any(np.abs(place[0] - x).max() < 40 for x in part.get("lock", ())):
@@ -248,6 +260,8 @@ def choose(level, part, number):
         out.append(e)
     if number:
         out.append({"classname": "info_player_start", "origin": "%d %d %d" % part["start"], "angle": str(part["angle"])})
+    if "barrier" in part:
+        out.append({"classname": "port_barrier", "origin": "%d %d %d" % part["barrier"]})
     text = lambda s: "".join(f"{n}\n{t}\n\n" for n, t in s.items()).encode("latin-1")
     return out, text(ai), text(script)
 
@@ -547,11 +561,13 @@ def rcd(data, old):
     return struct.pack("<9i", *head) + out + points[old].tobytes()
 
 
-def split(name, read):
-    """All files of the parts: {file name: data}"""
+def split(name, read, only=None):
+    """All files of the parts, or of one of them: {file name: data}"""
     out, level = {}, Level(name, read)
     nav, routes = level.nav, read(f"maps/{name}_b0.rcd")
     for i, part in enumerate(LEVELS[name]):
+        if only not in (None, i):
+            continue
         to = part_name(name, i)
         out[f"maps/{to}.bsp"], out[f"maps/{to}.ai"], out[f"maps/{to}.script"] = bsp(level, part, i)
         out[f"maps/{to}_b0.aas"], old = aas(nav, part)
