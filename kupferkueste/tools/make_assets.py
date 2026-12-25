@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Draws all textures and computes all sounds of Kupferkueste. Nothing is taken from elsewhere
+except the letters (DejaVu Sans, Bitstream Vera license).
+usage: make_assets.py OUTDIR    writes TEX.BIN, SFX.BIN, MUSIC.BIN, assets.h and preview.png"""
+import os, struct, sys
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+
+out = sys.argv[1]; os.makedirs(out, exist_ok=True)
+rng = np.random.default_rng(7)
+INK = (26, 22, 40)
+SS = 4
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+class Pic:
+    """drawing in units of the finished texture, four times oversampled"""
+    def __init__(s, w, h, bg):
+        s.w, s.h = w, h; s.im = Image.new("RGBA", (w * SS, h * SS), bg); s.d = ImageDraw.Draw(s.im)
+    def box(s, x0, y0, x1, y1, c, ink=0):
+        s.d.rectangle([x0 * SS, y0 * SS, x1 * SS - 1, y1 * SS - 1], fill=c, outline=INK if ink else None, width=int(ink * SS))
+    def poly(s, pts, c): s.d.polygon([(x * SS, y * SS) for x, y in pts], fill=c)
+    def dot(s, x, y, r, c, ink=0): s.d.ellipse([(x - r) * SS, (y - r) * SS, (x + r) * SS, (y + r) * SS], fill=c, outline=INK if ink else None, width=int(ink * SS))
+    def text(s, x, y, t, size, c, stroke=0):
+        s.d.text((x * SS, y * SS), t, font=ImageFont.truetype(FONT, int(size * SS)), fill=c, anchor="mm", stroke_width=int(stroke * SS), stroke_fill=INK)
+    def done(s): return s.im.resize((s.w, s.h), Image.BOX)
+
+tex = {}
+# --- street: 28 m wide and long
+p = Pic(256, 256, (92, 96, 124))
+for x in (128 - 5, 128 + 2): p.box(x, 0, x + 3, 256, (255, 206, 40))
+for x in (64, 192):
+    for y in (0, 128): p.box(x - 1.5, y + 20, x + 1.5, y + 84, (250, 250, 240))
+for x in (8, 245): p.box(x, 0, x + 3, 256, (250, 250, 240))
+for _ in range(14):
+    x, y = rng.integers(16, 230), rng.integers(4, 240); p.box(x, y, x + rng.integers(6, 22), y + 2, (80, 83, 110))
+p.box(0, 0, 3, 256, INK); p.box(253, 0, 256, 256, INK)
+tex["ROAD"] = p.done()
+p = Pic(128, 128, (92, 96, 124))
+for a in range(8, 120, 12):
+    for b in (4, 114):
+        p.box(a, b, a + 7, b + 10, (250, 250, 240)); p.box(b, a, b + 10, a + 7, (250, 250, 240))
+tex["CROSS"] = p.done()
+p = Pic(64, 64, (226, 206, 178))
+for a in (0, 32): p.box(a, 0, a + 1, 64, (178, 156, 144)); p.box(0, a, 64, a + 1, (178, 156, 144))
+p.box(36, 36, 60, 60, (214, 192, 166))
+tex["WALK"] = p.done()
+p = Pic(128, 128, (108, 196, 84))
+for _ in range(26):
+    x, y = rng.integers(4, 118), rng.integers(8, 120); p.poly([(x, y), (x + 3, y - 7), (x + 5, y - 1), (x + 9, y - 6), (x + 10, y)], (74, 160, 76))
+tex["GRASS"] = p.done()
+p = Pic(128, 128, (30, 140, 200))
+for _ in range(20):
+    x, y, w = rng.integers(0, 100), rng.integers(2, 122), rng.integers(10, 30)
+    p.box(x, y, x + w, y + 2, (120, 214, 240)); p.box(x + 4, y + 3, x + w + 6, y + 4.5, (18, 108, 176))
+tex["WATER"] = p.done()
+
+# --- facades: white walls take the colour of the building; one tile is 16 m
+def windows(nx, ny, wall, glass, shine, wx, wy, lit=0.15, sill=None):
+    p = Pic(128, 128, wall); sx, sy = 128 / nx, 128 / ny
+    for i in range(nx):
+        for j in range(ny):
+            x, y = i * sx + sx * (1 - wx) / 2, j * sy + sy * (1 - wy) / 2; w, h = sx * wx, sy * wy
+            on = rng.random() < lit
+            p.box(x, y, x + w, y + h, (255, 236, 130) if on else glass, 1.6)
+            if not on: p.poly([(x + w * .2, y + h - 2), (x + w * .55, y + 2), (x + w * .8, y + 2), (x + w * .45, y + h - 2)], shine)
+            if sill: p.box(x - 2, y + h, x + w + 2, y + h + 3, sill, .8)
+    return p
+p = windows(4, 4, (60, 74, 110), (64, 150, 200), (150, 220, 244), .94, .86, .05); tex["GLASS"] = p.done()
+p = windows(5, 5, (250, 246, 238), (58, 84, 130), (120, 168, 214), .66, .5); tex["OFFICE"] = p.done()
+p = windows(4, 4, (238, 214, 200), (66, 76, 116), (128, 160, 208), .48, .56, .2, (255, 255, 255))
+for y in range(0, 128, 8):
+    for x in range(0, 128, 32): p.box((x + (y // 8 % 2) * 16) % 128, y, (x + (y // 8 % 2) * 16) % 128 + 8, y + 1, (200, 168, 160)) if (y // 8) % 4 in (0, 3) else None
+tex["BRICK"] = p.done()
+p = windows(4, 4, (252, 248, 240), (70, 90, 130), (140, 180, 220), .4, .6, .2, (220, 130, 90))
+for i in range(4):
+    for j in range(4):
+        for sx in (-1, 1): x = i * 32 + 16 + sx * 10.5; p.box(x - 3.5, j * 32 + 6, x + 3.5, j * 32 + 26, (70, 150, 130), 1)
+tex["PLASTER"] = p.done()
+p = Pic(128, 128, (245, 245, 245))
+for x in range(0, 128, 16): p.box(x, 0, x + 2, 128, (150, 150, 165)); p.box(x + 2, 0, x + 6, 128, (212, 212, 222))
+tex["SHED"] = p.done()
+# ground floor shops, 32 m x 5 m
+p = Pic(256, 64, (70, 62, 84)); names = ["KAFFEE", "PLATTEN", "ANKER", "REIFEN"]; cols = [(232, 72, 60), (40, 160, 160), (250, 180, 40), (120, 90, 200)]
+for i in range(4):
+    x = i * 64
+    p.box(x + 3, 24, x + 40, 58, (150, 222, 240), 2); p.poly([(x + 10, 56), (x + 24, 26), (x + 32, 26), (x + 18, 56)], (220, 246, 250))
+    p.box(x + 44, 24, x + 60, 64, (58, 50, 70), 2)
+    p.box(x + 1, 3, x + 63, 16, cols[i], 1.5); p.text(x + 32, 9.7, names[i], 10, (255, 255, 255))
+    for k in range(8): p.poly([(x + 2 + k * 7.5, 16), (x + 9.5 + k * 7.5, 16), (x + 9.5 + k * 7.5, 22), (x + 2 + k * 7.5, 22)], cols[i] if k % 2 else (255, 250, 240))
+tex["SHOP"] = p.done()
+p = Pic(64, 64, (222, 206, 214)); p.box(10, 12, 28, 30, (170, 160, 184), 1.6); p.box(40, 38, 54, 52, (196, 120, 90), 1.6); tex["ROOF"] = p.done()
+p = Pic(256, 128, (255, 196, 40)); p.poly([(0, 128), (110, 0), (170, 0), (60, 128)], (232, 72, 60)); p.box(0, 0, 256, 128, None, 5)
+p.text(128, 46, "KUPFER", 50, (255, 255, 255), 4); p.text(128, 94, "KÜSTE FM", 34, (40, 190, 190), 4); tex["SIGN"] = p.done()
+
+# --- light ramp: three hard steps, the whole of the cel shading
+ramp = np.zeros((8, 32, 4), np.uint8); ramp[..., 3] = 255
+for x in range(32): ramp[:, x, :3] = (118, 112, 158) if x < 12 else (196, 190, 214) if x < 19 else (255, 255, 255)
+ramp[:, 30:, :3] = 255
+tex["RAMP"] = Image.fromarray(ramp)
+
+# --- see-through pictures
+p = Pic(128, 128, (0, 0, 0, 0)); p.box(57, 78, 71, 128, (120, 76, 60), 3)
+blobs = [(64, 34, 28), (38, 54, 25), (90, 54, 25), (64, 64, 28)]
+for x, y, r in blobs: p.dot(x, y, r + 3, INK)
+for x, y, r in blobs: p.dot(x, y, r, (52, 150, 84))
+for x, y, r in blobs[:3]: p.dot(x - 5, y - 6, r * .68, (110, 206, 92))
+tex["TREE"] = p.done()
+# effects, 64 x 64 each: 0 puff, 1 spark, 2 flame, 3 shadow
+p = Pic(128, 128, (0, 0, 0, 0))
+for x, y, r in [(24, 34, 18), (42, 28, 16), (38, 42, 17)]: p.dot(x, y, r + 2.5, INK)
+for x, y, r in [(24, 34, 18), (42, 28, 16), (38, 42, 17)]: p.dot(x, y, r, (255, 255, 255))
+c = (96, 32)
+star = [(c[0] + np.sin(k * np.pi / 8) * (28 if k % 2 == 0 else 11), c[1] + np.cos(k * np.pi / 8) * (28 if k % 2 == 0 else 11)) for k in range(16)]
+p.poly(star, INK); p.poly([(c[0] + (x - c[0]) * .8, c[1] + (y - c[1]) * .8) for x, y in star], (255, 255, 255))
+p.dot(32, 96, 28, (40, 120, 255)); p.dot(32, 96, 20, (110, 220, 255)); p.dot(32, 96, 11, (255, 255, 255))
+p.d.rounded_rectangle([68 * SS, 66 * SS, 124 * SS, 126 * SS], 14 * SS, fill=(26, 22, 60, 150))
+tex["FX"] = p.done()
+
+# --- letters: slanted, white with an ink border
+chars = [chr(c) for c in range(33, 127)] + list("ÄÖÜäöüß")
+f = ImageFont.truetype(FONT, 26); H = 36
+sheet = Image.new("RGBA", (512, 256), (0, 0, 0, 0)); x = y = 0; glyph = {}
+for ch in chars:
+    adv = f.getlength(ch); w = int(adv) + 14
+    im = Image.new("RGBA", (w, H), (0, 0, 0, 0)); ImageDraw.Draw(im).text((4, 2), ch, font=f, fill=(255, 255, 255, 255), stroke_width=2, stroke_fill=INK + (255,))
+    im = im.transform((w, H), Image.AFFINE, (1, .2, -4, 0, 1, 0), Image.BILINEAR)
+    if x + w > 512: x = 0; y += H
+    assert y + H <= 256
+    sheet.paste(im, (x, y)); glyph[ord(ch)] = (x, y, w, int(round(adv)) + 1); x += w
+tex["FONT"] = sheet
+
+# ------------------------------------------------------------ PowerVR
+def morton(n):
+    v = np.arange(n, dtype=np.uint32); r = np.zeros(n, np.uint32)
+    for b in range(10): r |= ((v >> b) & 1) << (2 * b)
+    return r
+def pack(a, fmt):
+    a = a.astype(np.float32); q = lambda c, n: np.clip(np.round(c * n / 255), 0, n).astype(np.uint16)
+    if fmt: return q(a[..., 3], 15) << 12 | q(a[..., 0], 15) << 8 | q(a[..., 1], 15) << 4 | q(a[..., 2], 15)
+    return q(a[..., 0], 31) << 11 | q(a[..., 1], 63) << 5 | q(a[..., 2], 31)
+def twiddle(t):
+    h, w = t.shape; n = min(w, h); m = morton(n); idx = m[:, None] | m[None, :] << 1; res = []
+    for k in range(max(w, h) // n):
+        part = t[:, k * n:(k + 1) * n] if w > h else t[k * n:(k + 1) * n]
+        o = np.empty(n * n, np.uint16); o[idx] = part; res.append(o)
+    return np.concatenate(res)
+blob, table = b"", []
+for name, im in tex.items():
+    a = np.array(im.convert("RGBA")); h, w = a.shape[:2]; fmt = int(name in ("TREE", "FX", "FONT")); mip = int(w == h and not fmt)
+    if mip:
+        lv = [a.astype(np.float32)]
+        while lv[-1].shape[0] > 1: l = lv[-1]; lv.append((l[::2, ::2] + l[1::2, ::2] + l[::2, 1::2] + l[1::2, 1::2]) / 4)
+        data = bytes(6) + b"".join(twiddle(pack(l, 0)).tobytes() for l in reversed(lv))
+    else: data = twiddle(pack(a, fmt)).tobytes()
+    data += bytes(-len(data) % 32); table.append((name, w, h, fmt, mip, len(blob), len(data))); blob += data
+open(out + "/TEX.BIN", "wb").write(blob)
+
+# ------------------------------------------------------------- sounds
+R = 22050
+def T(s): return np.arange(int(R * s)) / R
+def noise(s): return rng.uniform(-1, 1, int(R * s))
+def low(x, k):
+    n = max(1, int(k)); c = np.cumsum(np.concatenate([np.zeros(n), x])); return (c[n:] - c[:-n]) / n
+def tone(freq, s, decay=6, duty=None):
+    t = T(s); ph = t * freq
+    return (np.sin(2 * np.pi * ph) if duty is None else np.where(ph % 1 < duty, 1., -1.)) * np.exp(-decay * t)
+def loopnoise(s, k):
+    x = low(noise(s + .1), k); n = int(R * s); m = len(x) - n; w = np.linspace(0, 1, m); y = x[:n].copy(); y[:m] = y[:m] * w + x[n:n + m] * (1 - w); return y
+sfx = {}
+n = 220 * 32; t = np.arange(n) / R; f0 = R / 220                         # 32 whole periods of 100 Hz
+eng = sum(np.sin(2 * np.pi * f0 * k / 4 * t + k * k) * a for k, a in [(1, .5), (2, .9), (3, .4), (4, 1), (6, .5), (8, .5), (12, .25), (16, .15)])
+sfx["ENGINE"] = np.tanh(eng * .9) * .7
+sk = loopnoise(.8, 3); tt = np.arange(len(sk)) / R; sfx["SKID"] = sk * .7 + .25 * np.sign(np.sin(2 * np.pi * 812.5 * tt + 2 * np.sin(2 * np.pi * 12.5 * tt)))
+sfx["BOOST"] = loopnoise(1., 8) * 2.2
+sfx["CRASH"] = np.tanh((low(noise(1.6), 5) * 3 + noise(1.6) * .5) * np.exp(-3 * T(1.6)) * 2 + tone(70, 1.6, 5)) + .15 * sum(tone(f, 1.6, 5) for f in (1730, 2410, 3190))
+sfx["HIT"] = np.tanh(low(noise(.35), 6) * 4 * np.exp(-14 * T(.35)) + tone(110, .35, 16))
+sfx["PICK"] = np.concatenate([tone(f, .07, 5, .5) for f in (659, 880, 1109)] + [tone(1319, .3, 8, .5)]) * .5
+sfx["BEEP"] = tone(523, .22, 5, .5) * .6
+sfx["GO"] = tone(1046, .5, 4, .5) * .6
+sfx["CHECK"] = np.concatenate([tone(784, .09, 4, .25), tone(1175, .35, 7, .25)]) * .6
+w = noise(.45); e = np.sin(np.pi * T(.45) / .45) ** 2; sfx["WHOOSH"] = low(w, 7) * e * 3
+sfx["WIN"] = np.concatenate([tone(f, .13, 3, .4) for f in (523, 659, 784, 1046, 784)] + [tone(1046, .7, 3, .4)]) * .5
+sfx["LOSE"] = np.concatenate([tone(f, .2, 3, .4) for f in (392, 349, 311)] + [tone(262, .7, 3, .4)]) * .5
+sfx["MENU"] = tone(880, .06, 20, .5) * .5
+sblob, stable = b"", []
+for name, x in sfx.items():
+    d = (np.clip(x, -1, 1) * 30000).astype("<i2"); d = d[:len(d) // 16 * 16] if name in ("ENGINE", "SKID", "BOOST") else np.pad(d, (0, -len(d) % 16))
+    assert len(d) < 65000; stable.append((name, len(sblob), len(d) * 2)); sblob += d.tobytes()
+open(out + "/SFX.BIN", "wb").write(sblob)
+
+# -------------------------------------------------------------- music: 32 bars of our own breakbeat funk, 116 bpm
+S16 = R * 60 / 116 / 4; N = int(S16 * 16 * 32); mix = np.zeros(N + R * 2)
+def put(step, x, v): i = int(step * S16); mix[i:i + len(x)] += x * v
+def m2f(m): return 440 * 2 ** ((m - 69) / 12)
+kick = np.sin(2 * np.pi * (45 * T(.3) + 18 * (1 - np.exp(-22 * T(.3))) / 2.2)) * np.exp(-10 * T(.3))
+snare = (noise(.2) * .8 + np.sin(2 * np.pi * 190 * T(.2))) * np.exp(-20 * T(.2)); nz = noise(.05); hat = (nz - low(nz, 3)) * np.exp(-70 * T(.05))
+def bass(m, s): t = T(s); return np.tanh(2.2 * sum(np.sin(2 * np.pi * m2f(m) * k * t) / k for k in range(1, 6)) * np.exp(-3 * t)) * np.minimum(1, (s - t) * 60)
+def clav(m, s): t = T(s); return sum(np.where((t * m2f(k)) % 1 < .2, 1., -1.) for k in m) / 3 * np.exp(-16 * t)
+def lead(m, s): t = T(s); return low(np.where((t * m2f(m) + .012 * np.sin(2 * np.pi * 5.5 * t)) % 1 < .35, 1., -1.), 3) * np.exp(-2.4 * t) * np.minimum(1, (s - t) * 40)
+roots = [38, 38, 41, 43, 38, 38, 46, 45]
+for bar in range(32):
+    b, r, part = bar * 16, roots[bar % 8], bar // 8
+    fill = bar % 8 == 7
+    for s in (0, 7, 10) if bar % 2 else (0, 3, 10): put(b + s, kick, .9)
+    for s in (4, 12) + ((13, 14, 15) if fill else ()): put(b + s, snare, .42)
+    put(b + 7.1, snare, .12)
+    for s in range(0, 16, 2): put(b + s + (.25 if s % 4 else 0), hat, .32 if s % 4 else .2)
+    for s, o, l in [(0, 0, 2.2), (3, 12, .8), (4, 0, .8), (6, 10, 1.4), (8, 0, 1), (10, 7, 1.2), (13, 10, .8), (14, 12, 1.2)]: put(b + s, bass(r + o, l * S16 / R), .34)
+    if part > 0:
+        for s in (2, 5, 9, 12, 15): put(b + s, clav([r + 24, r + 27 if r in (38, 43, 45) else r + 28, r + 34], .16), .2)
+    if part in (2, 3):
+        ph = [[(0, 74, 3), (4, 77, 2), (6, 79, 5), (12, 77, 2), (14, 74, 2)], [(2, 72, 2), (4, 74, 6), (11, 69, 2), (13, 72, 3)],
+              [(0, 77, 3), (3, 79, 3), (6, 81, 6), (13, 79, 3)], [(0, 79, 2), (2, 77, 2), (4, 74, 4), (9, 72, 2), (11, 74, 5)]][(bar + (part == 3) * (bar // 4 % 2)) % 4]
+        for s, m, l in ph: put(b + s, lead(m, l * S16 / R), .15); put(b + s + 3, lead(m, l * S16 / R), .05)
+mix[:R * 2] += mix[N:N + R * 2]; mix = mix[:N]; pcm = np.clip(np.tanh(mix * .85) * 29000, -32767, 32767).astype(int)
+def adpcm(x):
+    rate = (230, 230, 230, 230, 307, 409, 512, 614); o = bytearray(); sig, st, hold = 0, 127, None
+    for v in x.tolist():
+        d = v - sig; c = min(7, abs(d) * 4 // st); q = (2 * c + 1) * st >> 3
+        sig = max(-32768, sig - q) if d < 0 else min(32767, sig + q); st = max(127, min(24576, st * rate[c] >> 8)); c |= 8 * (d < 0)
+        if hold is None: hold = c
+        else: o.append(hold | c << 4); hold = None
+    return bytes(o)
+music = adpcm(pcm); music = music[:len(music) // 32 * 32]; open(out + "/MUSIC.BIN", "wb").write(music)
+
+# ------------------------------------------------------------- header
+with open(out + "/assets.h", "w") as h:
+    h.write("/* made by tools/make_assets.py */\n#ifndef KK_ASSETS_H\n#define KK_ASSETS_H\n")
+    h.write("enum { " + ", ".join("T_" + t[0] for t in table) + ", NTEX };\n#ifdef KK_TABLES\nstatic const struct { short w, h, fmt, mip; int off, size; } texinfo[NTEX] = {\n")
+    h.write("".join("    { %d, %d, %d, %d, %d, %d },\n" % t[1:] for t in table) + "};\nstatic const struct { short x, y, w, adv; } glyphs[256] = {\n")
+    h.write("".join("    [%d] = { %d, %d, %d, %d },\n" % (k, *v) for k, v in glyph.items()) + "    [32] = { 0, 0, 0, 9 },\n};\n#endif\n#define GLYPH_H %d\n" % H)
+    h.write("enum { " + ", ".join("SND_" + s[0] for s in stable) + ", NSND };\n#ifdef KK_SOUNDS\nstatic const struct { int off, size; } sndinfo[NSND] = {" + ", ".join("{ %d, %d }" % s[1:] for s in stable) + "};\n#endif\n#define SND_RATE %d\n#endif\n" % R)
+pv = Image.new("RGB", (1056, 800), (255, 0, 200)); x = y = rowh = 0
+for n, im in tex.items():
+    if x + im.width > 1056: x = 0; y += rowh + 4; rowh = 0
+    pv.paste(im, (x, y), im.convert("RGBA")); x += im.width + 4; rowh = max(rowh, im.height)
+pv.save(out + "/preview.png")
+import wave
+with wave.open(out + "/music.wav", "wb") as w: w.setparams((1, 2, R, 0, "NONE", "")); w.writeframes(pcm.astype("<i2").tobytes())
+print("textures %d KB, sounds %d KB, music %d KB = %.0f s" % (len(blob) // 1024, len(sblob) // 1024, len(music) // 1024, N / R))

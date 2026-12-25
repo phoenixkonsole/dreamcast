@@ -78,7 +78,7 @@ typedef struct {
     int state, mode, menu;
     float t, count, clock, limit;       /* count: countdown; clock: time in the event; limit: time left */
     int rx[NROUTE], rz[NROUTE], nroute; /* crossings of the route */
-    int cpx[NROUTE], cpz[NROUTE], ncp;
+    int cpx[NROUTE], cpz[NROUTE], cppath[NROUTE], ncp;
     int hunted, goal, place, won, score, ncrate;
     float best[NMODE];
     char msg[48]; float msgt;
