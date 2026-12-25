@@ -7,17 +7,18 @@ Programm startet und was es dann zeigt, nicht jede Funktion.
 
 | Spiel (Demo) | Ergebnis | Tempo |
 |---|---|---|
-| Doom 95 | Demolauf im Spiel | 5 bis 6 Bilder/s in 640 × 480 |
-| WinQuake | Demolauf im Spiel, mit `-dibonly -nosound -nojoy -width 320 -height 240 -heapsize 6400` | etwa 5 Bilder/s |
-| Sonic 3D Blast | Titel, Menü, Beginn des ersten Levels | etwa 20 Bilder/s |
-| Road Rash | Vorspann und Hauptmenü, Rennen nicht geprüft | – |
-| Norse by Norse West | Titel, Menü, Geschichte | 16 bis 19 Bilder/s |
-| The Neverhood | erster Raum | etwa 20 Bilder/s, beim Laden Pausen |
+| Doom 95 | Spiel mit Ton: gehen, drehen, schießen | 24 bis 36 Bilder/s in 640 × 400 (ohne `-v`), am Levelanfang 26 |
+| WinQuake | Demolauf im Spiel, mit `-dibonly -nosound -nojoy -width 320 -height 240 -heapsize 6400` | 1 bis 2 Bilder/s im Spiel |
+| Sonic 3D Blast | Titel, Menü, Beginn des ersten Levels | 30 Bilder/s im Menü |
+| Road Rash | Vorspann und Hauptmenü, Rennen nicht geprüft | 2 bis 3 Bilder/s |
+| Norse by Norse West | Titel, Menü, Geschichte | 27 bis 31 Bilder/s |
+| The Neverhood | erster Raum | Vorspann 24, im Raum 2 Bilder/s, beim Laden Pausen |
 | Full Tilt! Space Cadet | Spielfenster mit Tisch | nicht gemessen |
 | Daytona USA | läuft nicht: braucht mehr als 11,7 MB für sich | – |
 | Lemmings Paintball | läuft nicht: findet seinen Registrierungseintrag nicht | – |
 
-Gemessen mit Protokollausgabe (`qrx-win32 -v`). Die Demos liegen nicht in diesem Repository.
+Gemessen in Flycast mit Protokollausgabe (`qrx-win32 -v`), Doom 95 mit `-fps`. Flycast bildet weder die
+Wartezeiten des Speichers noch den Cache genau nach, eine echte Konsole kann langsamer sein. Die Demos liegen nicht in diesem Repository.
 
 ## Amiga-Programme von amiga-news.de, Seiten 1 bis 6
 

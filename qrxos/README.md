@@ -33,8 +33,8 @@ MorphOS und AmigaOS 4 sind bewusst nicht enthalten.
   bekommen je nach Größe 2, 4 oder 8 MB, mehr mit `QRXOS3 --mem MB programm`.
 - **Tempo:** Der JIT übersetzt x86 und 68k in SH-4-Code und ist in Rechenschleifen rund 39-mal (x86)
   und 11-mal (68k) so schnell wie der Interpreter. Gleitkomma läuft über Hilfsroutinen.
-  2D-Spiele kommen auf 10 bis 20 Bilder/s, Doom 95 in voller Auflösung auf 5 bis 6, WinQuake
-  auf etwa 5 (Emulator Flycast; Einzelheiten: [docs/kompatibilitaet.md](docs/kompatibilitaet.md)).
+  Doom 95 läuft mit Ton in 640 × 400 mit 24 bis 36 Bildern/s, einfache 2D-Spiele mit etwa 30,
+  WinQuake nur mit 1 bis 2 (Emulator Flycast; Einzelheiten: [docs/kompatibilitaet.md](docs/kompatibilitaet.md)).
 - **Amiga:** Programme, die das System benutzen. Kein Copper- oder Blitter-Bild, also keine
   Spiele und Demos, die direkt auf die Chips zugreifen. Kein TLS (AmiSSL), keine Datatypes aus
   fremden Klassen, keine mitgebrachten Bitmap-Schriften.

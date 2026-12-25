@@ -154,7 +154,7 @@ static void key_event(int key, int down, int rep, unsigned kmods, int leds, int 
     if (cfg.kbd_layout) region = cfg.kbd_layout;
     input_kbd_region = region;
     if (region < 1 || region > 7) region = KBD_REGION_US;
-    e.ch = (uint8_t)kbd_key_to_ascii(key, region, m, l);
+    e.ch = key >= 0xE0 ? 0 : (uint8_t)kbd_key_to_ascii(key, region, m, l);
     if (key == KBD_KEY_ENTER || key == KBD_KEY_PAD_ENTER) e.ch = 13;
     if (key == KBD_KEY_BACKSPACE) e.ch = 8;
     if (key == KBD_KEY_TAB) e.ch = 9;
@@ -209,6 +209,14 @@ static void pad(void)
     if (ch & CONT_Y) key_event(KBD_KEY_ENTER, !!(now & CONT_Y), 0, 0, 0, KBD_REGION_US);
 }
 
+/* Control, Shift, Alt and the S keys are no keys to KOS, only a state. Games fire with them, so they are
+ * keys here, with the numbers they have on USB: 0xE0 to 0xE7 */
+static void mod_keys(unsigned mods, int leds, int region)
+{
+    static unsigned had;
+    int i;
+    for (i = 0; i < 8; i++) if ((mods ^ had) >> i & 1) { had ^= 1u << i; key_event(0xE0 + i, mods >> i & 1, 0, had, leds, region); }
+}
 void input_poll(void)
 {
     static unsigned was;
@@ -239,8 +247,14 @@ void input_poll(void)
     was = b;
     while (kq_h != kq_t) {
         int i = kq_h;
+        mod_keys(kq[i].mods, kq[i].leds, kq[i].region);
         key_event(kq[i].key, kq[i].down, kq[i].rep, kq[i].mods, kq[i].leds, kq[i].region);
         kq_h = (i + 1) % KQ;
+    }
+    {
+        maple_device_t *k = maple_enum_type(0, MAPLE_FUNC_KEYBOARD);
+        kbd_state_t *st = k ? kbd_get_state(k) : NULL;
+        mod_keys(st ? st->cond.modifiers.raw : 0, st ? st->cond.leds.raw : 0, st ? st->region : KBD_REGION_US);
     }
     pad();
     if (input_debug) {                                  /* tests follow the pointer on the serial line */
@@ -259,6 +273,7 @@ int qrx_key_amiga(int k)
         0x44, 0x45, 0x41, 0x42, 0x40, 0x0B, 0x0C, 0x1A, 0x1B, 0x0D, 0x2B, 0x29, 0x2A, 0x00, 0x38, 0x39, 0x3A, 0x62,
         0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x4B, 0x6F, 0, 0, 0x6E, 0x47, 0x70, 0x48, 0x46, 0x71, 0x49,
         0x4E, 0x4F, 0x4D, 0x4C, 0x5A, 0x5C, 0x5D, 0x4A, 0x5E, 0x43, 0x1D, 0x1E, 0x1F, 0x2D, 0x2E, 0x2F, 0x3D, 0x3E, 0x3F, 0x0F, 0x3C };
+    if (k >= 0xE0 && k <= 0xE7) return "\x63\x60\x64\x66\x63\x61\x65\x67"[k - 0xE0];
     if (k == KBD_KEY_TILDE) return 0;
     if (k < 4 || k >= 0x64 || !t[k]) return -1;
     return t[k];
