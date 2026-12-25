@@ -15,7 +15,7 @@ and reads it from there, so it takes no main memory.
         float  origin[3]
         int16  extent[3]     in 1/8 units, the minimum is the origin
         uint16 material      index in materials.dct
-        uint16 numVerts, uint16 stripBytes
+        uint8  numVerts, uint8 numCoarse, uint16 stripBytes
         uint32 data          offset in the blob: vertices, then strips
         uint32 numTris       bits 0-10, bit 11: more layers follow the strips,
                              bits 12-21 and 22-31: layers in the vertices,
@@ -23,6 +23,10 @@ and reads it from there, so it takes no main memory.
     vertex: int16 xyz in 1/8 units, uint8 strength[2], int16 st in 1/1024,
         uint32 0x00RRGGBB
     strips: uint8 number of vertices, then their indices, filled up to 4 bytes
+    numCoarse, if not 0: small decoration has a coarser version for far away, of
+        the first numCoarse vertices. The 8 bytes before the vertices are float
+        how far it is off, in units, uint16 bytes of its strips and uint16 how
+        far before the vertices these start.
     more layers: per pair uint16 lamp[2] as above, then uint8 strength[2] per
         vertex, filled up to 4 bytes; bit 15 of lamp[0]: another pair follows
 
@@ -47,12 +51,14 @@ from collections import defaultdict
 
 import numpy as np
 
-from . import entitydefs, images, pipeline, skinlod
+from . import entitydefs, images, pieces, pipeline, skinlod
 from .lexer import TokenStream, tokenize
 from .materials import parse_image_expr
 
 MAX_VERTS = 120
 MAX_EXTENT = 3800.0     # units, int16 / 8 minus a margin
+COARSE_FEWEST = 20      # triangles of decoration that gets a coarser version
+COARSE_EXTENT = 200.0   # units, larger ones need their vertices for the light
 PART = 96 * 1024                # bytes of merged decoration in one piece
 MAX_EDGE = 128.0        # longer edges are split for the light
 AMBIENT = 0.05
@@ -576,34 +582,71 @@ def strips(tris) -> list[list[int]]:
     return out
 
 
-def _chunks(v, tris):
-    """split until every chunk is small enough"""
-    todo = [tris]
-    while todo:
-        t = todo.pop()
-        if not len(t):
-            continue
-        used = np.unique(t)
-        p = v[used, :3]
-        size = p.max(0) - p.min(0)
-        if (len(used) <= MAX_VERTS and size.max() < MAX_EXTENT) or len(t) == 1:
-            yield used, t
-            continue
-        centers = v[t, :3].mean(1)
-        spread = centers.max(0) - centers.min(0)
-        order = np.argsort(centers[:, int(spread.argmax())], kind="stable")
-        half = len(t) // 2
-        todo += [t[order[:half]], t[order[half:]]]
+def settle(v, tris) -> np.ndarray:
+    """The texture repeats, so every part that hangs together moves by whole
+    repeats to where the coordinates are small. Brushes far from the origin
+    have thousands, and a piece can only hold a span of 64."""
+    v = np.array(v)
+    for part in skinlod.parts(v[:, :5], tris):
+        used = np.unique(np.array(part))
+        st = v[used, 3:5].astype(np.float64)
+        v[used, 3:5] = st - np.floor((st.min(0) + st.max(0)) / 2)
+    return v
 
 
-def blob(surfaces, lamps: Lamps | None = None) -> tuple[bytes, dict]:
+def weld(v, tris, rgb, tolerance: float = 0.02):
+    """One vertex where several share a place and the texture coordinates and
+    have about the same light. The normals only mattered for the light."""
+    total, lamps = rgb if isinstance(rgb, tuple) else (rgb, {})
+    light = np.concatenate([total, *lamps.values()], axis=1)
+    to = np.arange(len(v))
+    first: dict[tuple, list[int]] = {}
+    for i, key in enumerate(map(tuple, np.concatenate([np.rint(v[:, :3] * 8), np.rint(v[:, 3:5] * 1024)], axis=1))):
+        same = first.setdefault(key, [])
+        for k in same:
+            if np.abs(light[k] - light[i]).max() <= tolerance * max(0.1, float(light[k].max())):
+                to[i] = k
+                break
+        else:
+            same.append(i)
+    out = to[tris]
+    return out[(out[:, 0] != out[:, 1]) & (out[:, 1] != out[:, 2]) & (out[:, 2] != out[:, 0])]
+
+
+def coarse_piece(pos, used, tris):
+    """(vertices, those of the coarse version first; its triangles, how far it
+    is off in units), no triangles if it is not worth it"""
+    p = pos[used, :3].astype(np.float64)
+    size = p.max(0) - p.min(0)
+    if len(tris) < COARSE_FEWEST or size.max() > COARSE_EXTENT:
+        return used, [], 0.0
+    remap = {int(g): i for i, g in enumerate(used)}
+    off = float(np.clip(np.linalg.norm(size) * 0.02, 0.15, 1.0))
+    left = skinlod.collapse_parts(p, [[remap[int(v)] for v in t] for t in tris], off)
+    if len(left) > len(tris) * skinlod.WORTH:
+        return used, [], 0.0
+    first = sorted({v for t in left for v in t})
+    rest = sorted(set(range(len(used))) - set(first))
+    return used[first + rest], [tuple(int(used[v]) for v in t) for t in left], off
+
+
+def blob(surfaces, lamps: Lamps | None = None, coarse: bool = False) -> tuple[bytes, dict]:
     """surfaces: (material index, verts (n, 8), triangles (m, 3), light), light:
     rgb (n, 3) 0..1, or (sum, lamps) of bake_linear() with the Lamps in lamps"""
     heads, data = [], bytearray()
-    stats = {"chunks": 0, "verts": 0, "tris": 0, "strip_verts": 0, "layers": 0, "layer_bytes": 0}
+    stats = {"coarse_tris": 0, "chunks": 0, "verts": 0, "tris": 0, "strip_verts": 0, "layers": 0, "layer_bytes": 0}
     for mat, v, tris, rgb in surfaces:
-        for used, t in _chunks(v, tris):
+        v = settle(v, tris)
+        for used, t in pieces.pieces(v, weld(v, tris, rgb), MAX_VERTS, MAX_EXTENT):
+            far, off = [], 0.0
+            if coarse:
+                used, far, off = coarse_piece(v, used, t)
             remap = {int(g): i for i, g in enumerate(used)}
+            if far:
+                before = b"".join(bytes([len(s)]) + bytes(s) for s in strips([tuple(remap[i] for i in tri) for tri in far]))
+                room = (len(before) + 8 + 15) & ~15
+                data += before + bytes(room - 8 - len(before)) + struct.pack("<fHH", off, len(before), room)
+                stats["coarse_tris"] += len(far)
             pos, st = v[used, :3], v[used, 3:5]
             org = np.floor(pos.min(0) / 8) * 8
             q = np.rint((pos - org) * 8).astype(np.int64)
@@ -633,7 +676,7 @@ def blob(surfaces, lamps: Lamps | None = None) -> tuple[bytes, dict]:
                 tail += bytes(-len(tail) % 4)
             if tail:
                 st_bytes += bytes(-len(st_bytes) % 4)       # the engine stops at a strip of length 0
-            heads.append((org, q.max(0), mat, len(used), len(st_bytes), len(data),
+            heads.append((org, q.max(0), mat, len(used) | len({i for tri in far for i in tri}) << 8, len(st_bytes), len(data),
                           min(len(t), 0x7FF) | bool(tail) << 11 | n0 << 12 | n1 << 22))
             st_bytes += tail
             stats["layers"] += len(layers)
@@ -700,10 +743,11 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
                                       np.concatenate([t + o for (_, t), o in zip(parts, ofs)]))
                 surfaces.append((index[mat], v, tris, bake_linear(v[:, :3], v[:, 5:8], lights, casters)))
             if surfaces:
-                data, st = blob(surfaces, lamps)
+                data, st = blob(surfaces, lamps, True)
                 blobs.append((path_hash(f"_area{area}.{k}"), data))
                 k += 1
                 total["merged_tris"] += st["tris"]
+                total["coarse_tris"] += st["coarse_tris"]
                 total["merged_bytes"] += len(data)
     gone = {s.name for s in merged if s.inline}
     total["merged"] = len(merged)
@@ -713,13 +757,24 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
         ent = by_name.get(m.name, {})
         area = m.name.startswith("_area")
         origin, axis = (np.zeros(3, np.float32), np.eye(3, dtype=np.float32)) if area else (_vec(ent.get("origin")), _axis(ent))
-        surfaces = []
+        surfaces, parts = [], []
+        solid: dict[int, list] = {}
         for s in m.surfaces:
             n = index.get(s.material.lower())
             if n is None or not len(s.indexes):
                 total["surfaces_without_texture"] += 1
                 continue
-            v, tris = split_edges(s.verts, s.indexes)
+            # what is opaque needs no order: all of one material together
+            if {"translucent", "decal_macro"} & mats[s.material.lower()].flags:
+                parts.append((n, [s]))
+            elif n in solid:
+                solid[n].append(s)
+            else:
+                parts.append((n, solid.setdefault(n, [s])))
+        for n, same in parts:
+            ofs = np.cumsum([0] + [len(s.verts) for s in same])
+            v, tris = split_edges(np.concatenate([s.verts for s in same]),
+                                  np.concatenate([s.indexes.reshape(-1, 3) + o for s, o in zip(same, ofs)]))
             rgb = bake_linear(v[:, :3] @ axis + origin, v[:, 5:8] @ axis, lights, casters)
             surfaces.append((n, v, tris, rgb))
         if surfaces:
@@ -765,7 +820,7 @@ def smooth_normals(pos: np.ndarray, tris: np.ndarray) -> np.ndarray:
 def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
     """MD5 meshes for the renderer: int32 chunks, int32 chunks of the coarse version
     for far away (0: none, see skinlod.py), float how far that is off, in radii
-    of the model, 20 bytes 0, then per chunk of both
+    of the model, the same two for a still coarser one, 12 bytes 0, then per chunk
         uint16 material (0xffff: no texture), numVerts, stripBytes, numTris
         uint32 vertices, weights, strips, name of the material (offsets in the blob)
         float  weightScale, 4 bytes 0
@@ -781,17 +836,19 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
         count = me.per_vertex.astype(np.int64)
         start = np.concatenate([[0], np.cumsum(count)[:-1]])
         pos = np.add.reduceat(np.einsum("nij,nj->ni", mats[me.joint], me.scaled.astype(np.float64)), start, axis=0)
-        tris = me.tris.astype(np.int64)
+        joints = [tuple(sorted((int(me.joint[w]), round(float(me.scaled[w, 3]), 2)) for w in range(a, a + n)))
+                  for a, n in zip(start, count)]
+        tris = skinlod.weld(pos, me.st, joints, me.tris.astype(np.int64))
         parts.append((me, count, start, pos, tris, smooth_normals(pos, tris)))
-    deviation, coarse = skinlod.coarser([(p[3], p[4]) for p in parts]) if far else (0.0, None)
-    rows = [(*p[:4], p[4], p[5]) for p in parts]
-    if coarse:
-        rows += [(*p[:4], np.array(t, dtype=np.int64).reshape(-1, 3), p[5]) for p, t in zip(parts, coarse) if t]
-    fine = 0
-    for k, (me, count, start, pos, tris, normals) in enumerate(rows):
-        if k == len(parts):
-            fine = len(heads)
-        for used, t in _chunks(pos, tris):
+    levels = [(0.0, [p[4] for p in parts])]
+    if far:
+        levels += skinlod.coarser([(p[3], p[4], p[0].shader.lower().endswith(skinlod.INSIDE)) for p in parts])
+    rows = [(n, *p[:4], np.array(t, dtype=np.int64), p[5]) for n, (_, level) in enumerate(levels)
+            for p, t in zip(parts, level) if len(t)]
+    chunks = [0, 0, 0]
+    for level, me, count, start, pos, tris, normals in rows:
+        for used, t in pieces.pieces(pos, tris, MAX_VERTS, apart=1e9):
+            chunks[level] += 1
             remap = {int(g): i for i, g in enumerate(used)}
             weights = np.concatenate([np.arange(start[g], start[g] + count[g]) for g in used])
             scale = max(float(np.abs(me.scaled[weights, :3]).max()) / 32767, 1e-9)
@@ -818,7 +875,8 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
             data += bytes(-len(data) % 16)
             heads.append((index.get(me.shader.lower(), 0xFFFF), len(used), sb, len(t), vofs, wofs, sofs, me.shader, scale))
     base = 32 + 32 * len(heads)
-    out = struct.pack("<IIf20x", *((fine, len(heads) - fine) if coarse else (len(heads), 0)), deviation)
+    off = [d for d, _ in levels] + [0.0, 0.0]
+    out = struct.pack("<IIfIf12x", chunks[0], chunks[1], off[1], chunks[2], off[2])
     names: dict[str, int] = {}
     for h in heads:
         if h[7] not in names:
