@@ -155,10 +155,12 @@ template<> __forceinline FLOAT Vector<FLOAT,3>::Length(void) const
   return (FLOAT)sqrt( (DOUBLE)((*this)(1)*(*this)(1) + (*this)(2)*(*this)(2) + (*this)(3)*(*this)(3)));
 }
 
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline DOUBLE Vector<DOUBLE,3>::Length(void) const
 {
   return (DOUBLE)sqrt( (DOUBLE)((*this)(1)*(*this)(1) + (*this)(2)*(*this)(2) + (*this)(3)*(*this)(3)));
 }
+#endif
 
 template<class Type, int iDimensions>
 __forceinline Type Vector<Type, iDimensions>::Length(void) const
@@ -257,6 +259,7 @@ template<> __forceinline Vector<FLOAT,3> &Vector<FLOAT,3>::Flip(void)
 }
 
 // unary minus DOUBLE3D
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::Flip(void)
 {
   (*this)(1) = -(*this)(1);
@@ -264,6 +267,7 @@ template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::Flip(void)
   (*this)(3) = -(*this)(3);
   return *this;
 }
+#endif
 
 // unary minus
 template<class Type, int iDimensions>
@@ -295,6 +299,7 @@ template<> __forceinline Vector<FLOAT,3> &Vector<FLOAT,3>::operator+=(const Vect
 }
 
 // sum of two vectors DOUBLE3D
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::operator+=(const Vector<DOUBLE,3> &vector2)
 {
   // add member by member
@@ -303,6 +308,7 @@ template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::operator+=(const Ve
   (*this)(3) += vector2(3);
   return *this;
 }
+#endif
 
 // sum of two vectors
 template<class Type, int iDimensions>
@@ -334,6 +340,7 @@ template<> __forceinline Vector<FLOAT,3> &Vector<FLOAT,3>::operator-=(const Vect
 }
 
 // difference of two vectors DOUBLE3D
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::operator-=(const Vector<DOUBLE,3> &vector2)
 {
   // add member by member
@@ -342,6 +349,7 @@ template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::operator-=(const Ve
   (*this)(3) -= vector2(3);
   return *this;
 }
+#endif
 
 // difference of two vectors
 template<class Type, int iDimensions>
@@ -373,6 +381,7 @@ template<> __forceinline Vector<FLOAT,3> &Vector<FLOAT,3>::operator*=(const FLOA
 }
 
 // multiplication with scalar DOUBLE3D
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::operator*=(const DOUBLE scalar)
 {
   (*this)(1) *= scalar;
@@ -380,6 +389,7 @@ template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::operator*=(const DO
   (*this)(3) *= scalar;
   return *this;
 }
+#endif
 
 // multiplication with scalar
 template<class Type, int iDimensions>
@@ -408,6 +418,7 @@ template<> __forceinline Vector<FLOAT,3> &Vector<FLOAT,3>::operator/=(const FLOA
 }
 
 // division with scalar DOUBLE3D
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::operator/=(const DOUBLE scalar)
 {
   const DOUBLE rcp = 1.0/scalar;
@@ -416,6 +427,7 @@ template<> __forceinline Vector<DOUBLE,3> &Vector<DOUBLE,3>::operator/=(const DO
   (*this)(3) *= rcp;
   return *this;
 }
+#endif
 
 
 // division with scalar
@@ -439,6 +451,7 @@ __forceinline Vector<Type, iDimensions> Vector<Type, iDimensions>::operator/(con
  */
 // NOTE: The matrix should have been on the left side of the vector, but the template syntax wouldn't allow that.
 
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Vector<DOUBLE,3> Vector<DOUBLE,3>::operator*(const Matrix<DOUBLE,3,3> &matrix2) const
 {
   Vector<DOUBLE,3> result;
@@ -447,6 +460,7 @@ template<> __forceinline Vector<DOUBLE,3> Vector<DOUBLE,3>::operator*(const Matr
   result(3) = matrix2(3,1) * (*this)(1) + matrix2(3,2) * (*this)(2) + matrix2(3,3) * (*this)(3);
   return result;
 }
+#endif
 
 template<> __forceinline Vector<FLOAT,3> Vector<FLOAT,3>::operator*(const Matrix<FLOAT,3,3> &matrix2) const
 {
@@ -486,10 +500,12 @@ template<> __forceinline FLOAT Vector<FLOAT,3>::operator%(const Vector<FLOAT,3> 
 }
 
 // scalar product - dot product, inner product for DOUBLE3D
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline DOUBLE Vector<DOUBLE,3>::operator%(const Vector<DOUBLE,3> &vector2) const
 {
   return (DOUBLE)((*this)(1)*vector2(1) + (*this)(2)*vector2(2) + (*this)(3)*vector2(3));
 }
+#endif
 
 // scalar product - dot product, inner product
 template<class Type, int iDimensions>
@@ -537,10 +553,12 @@ template<> __forceinline BOOL Vector<FLOAT,3>::operator==(const Vector<FLOAT,3> 
 }
 
 // comparation DOUBLE3D
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline BOOL Vector<DOUBLE,3>::operator==(const Vector<DOUBLE,3> &vector2) const
 {
   return( (*this)(1)==vector2(1) && (*this)(2)==vector2(2) && (*this)(3)==vector2(3));
 }
+#endif
 
 // comparation
 template<class Type, int iDimensions>

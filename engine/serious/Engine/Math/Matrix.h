@@ -112,6 +112,7 @@ template<> __forceinline Matrix<FLOAT,3,3>::Matrix(const FLOAT x /*= Type(0)*/)
 }
 
 // set DOUBLE 3x3
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Matrix<DOUBLE,3,3>::Matrix(const DOUBLE x /*= Type(0)*/)
 {
   // set whole matrix to constant
@@ -119,6 +120,7 @@ template<> __forceinline Matrix<DOUBLE,3,3>::Matrix(const DOUBLE x /*= Type(0)*/
   (*this)(2,1)=x;  (*this)(2,2)=x;  (*this)(2,3)=x;
   (*this)(3,1)=x;  (*this)(3,2)=x;  (*this)(3,3)=x;
 }
+#endif
 
 template<class Type, int iRows, int iColumns>
 inline Matrix<Type, iRows, iColumns>::Matrix(const Type x /*= Type(0)*/)
@@ -168,6 +170,7 @@ template<> __forceinline Matrix<FLOAT,3,3> &Matrix<FLOAT,3,3>::operator!=(const 
 }
 
 // transposed DOUBLE 3x3
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Matrix<DOUBLE,3,3> &Matrix<DOUBLE,3,3>::operator!=(const Matrix<DOUBLE,3,3> &matrix2)
 {
   (*this)(1,1)=matrix2(1,1);  (*this)(1,2)=matrix2(2,1);  (*this)(1,3)=matrix2(3,1);
@@ -175,6 +178,7 @@ template<> __forceinline Matrix<DOUBLE,3,3> &Matrix<DOUBLE,3,3>::operator!=(cons
   (*this)(3,1)=matrix2(1,3);  (*this)(3,2)=matrix2(2,3);  (*this)(3,3)=matrix2(3,3);
   return *this;
 }
+#endif
 
 
 // transposed matrix
@@ -208,6 +212,7 @@ template<> __forceinline Matrix<FLOAT,3,3> &Matrix<FLOAT,3,3>::operator+=(const 
 }
 
 // sum of two DOUBLEs 3x3
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Matrix<DOUBLE,3,3> &Matrix<DOUBLE,3,3>::operator+=(const Matrix<DOUBLE,3,3> &matrix2)
 {
   (*this)(1,1)+=matrix2(1,1);  (*this)(1,2)+=matrix2(1,2);  (*this)(1,3)+=matrix2(1,3);
@@ -215,6 +220,7 @@ template<> __forceinline Matrix<DOUBLE,3,3> &Matrix<DOUBLE,3,3>::operator+=(cons
   (*this)(3,1)+=matrix2(3,1);  (*this)(3,2)+=matrix2(3,2);  (*this)(3,3)+=matrix2(3,3);
   return *this;
 }
+#endif
 
 // sum of two matrices
 template<class Type, int iRows, int iColumns>
@@ -247,6 +253,7 @@ template<> __forceinline Matrix<FLOAT,3,3> &Matrix<FLOAT,3,3>::operator-=(const 
 }
 
 // difference of two DOUBLEs 3x3
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Matrix<DOUBLE,3,3> &Matrix<DOUBLE,3,3>::operator-=(const Matrix<DOUBLE,3,3> &matrix2)
 {
   (*this)(1,1)-=matrix2(1,1);  (*this)(1,2)-=matrix2(1,2);  (*this)(1,3)-=matrix2(1,3);
@@ -254,6 +261,7 @@ template<> __forceinline Matrix<DOUBLE,3,3> &Matrix<DOUBLE,3,3>::operator-=(cons
   (*this)(3,1)-=matrix2(3,1);  (*this)(3,2)-=matrix2(3,2);  (*this)(3,3)-=matrix2(3,3);
   return *this;
 }
+#endif
 
 // difference of two matrices
 template<class Type, int iRows, int iColumns>
@@ -302,6 +310,7 @@ template<> __forceinline Matrix<FLOAT,3,3> Matrix<FLOAT,3,3>::operator*(const Ma
 }
 
 // DOUBLE 3x3
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Matrix<DOUBLE,3,3> Matrix<DOUBLE,3,3>::operator*(const Matrix<DOUBLE,3,3> &matrix2) const
 {
   Matrix<DOUBLE,3,3> result;
@@ -316,6 +325,7 @@ template<> __forceinline Matrix<DOUBLE,3,3> Matrix<DOUBLE,3,3>::operator*(const 
   result(3,3) = (*this)(3,1) * matrix2(1,3) + (*this)(3,2) * matrix2(2,3) + (*this)(3,3) * matrix2(3,3);
   return result;
 }
+#endif
 
 // general
 template<class Type, int iRows, int iColumns>
@@ -357,6 +367,7 @@ template<> __forceinline Matrix<FLOAT,3,3> &Matrix<FLOAT,3,3>::operator*=(const 
 }
 
 // multiply DOUBLE 3x3 with scalar
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template<> __forceinline Matrix<DOUBLE,3,3> &Matrix<DOUBLE,3,3>::operator*=(const DOUBLE tMul)
 {
   (*this)(1,1)*=tMul;  (*this)(1,2)*=tMul;  (*this)(1,3)*=tMul;
@@ -364,6 +375,7 @@ template<> __forceinline Matrix<DOUBLE,3,3> &Matrix<DOUBLE,3,3>::operator*=(cons
   (*this)(3,1)*=tMul;  (*this)(3,2)*=tMul;  (*this)(3,3)*=tMul;
   return *this;
 }
+#endif
 
 
 // multiply matrix with scalar

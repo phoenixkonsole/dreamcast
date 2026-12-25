@@ -77,47 +77,18 @@ void CBrushSector::CalculateBoundingBoxes(CSimpleProjection3D_DOUBLE &prRelative
     bsc_rdOtherSidePortals.Clear();
   }
 
-  // create an array of precise vertices in absolute space
-  CStaticArray<DOUBLE3D> avdAbsoluteVertices;
-  avdAbsoluteVertices.New(bsc_abvxVertices.Count());
   bsc_boxRelative = FLOATaabbox3D();
 
   // for each vertex in sector
   for(INDEX ivx=0; ivx<bsc_abvxVertices.Count(); ivx++) {
-    // make the original vertex point to absolute vertex
-    bsc_abvxVertices[ivx].bvx_pvdPreciseAbsolute = &avdAbsoluteVertices[ivx];
-    bsc_abvxVertices[ivx].bvx_pwvxWorking = &bsc_awvxVertices[ivx];
-    // transform original there
-    prRelativeToAbsolute.ProjectCoordinate(bsc_abvxVertices[ivx].bvx_vdPreciseRelative, avdAbsoluteVertices[ivx]);
-    // remember the absolute and relative coordinates in lower precision
-    bsc_abvxVertices[ivx].bvx_vAbsolute = DOUBLEtoFLOAT(avdAbsoluteVertices[ivx]);
-    bsc_awvxVertices[ivx].wvx_vRelative =
-    bsc_abvxVertices[ivx].bvx_vRelative = DOUBLEtoFLOAT(bsc_abvxVertices[ivx].bvx_vdPreciseRelative);
+    prRelativeToAbsolute.ProjectCoordinate(bsc_abvxVertices[ivx].bvx_vRelative, bsc_abvxVertices[ivx].bvx_vAbsolute);
     // add vertex to relative box
     bsc_boxRelative |= bsc_abvxVertices[ivx].bvx_vRelative;
   }
 
-  // create an array of precise planes in absolute space
-  CStaticArray<DOUBLEplane3D> apldAbsolutePlanes;
-  apldAbsolutePlanes.New(bsc_abplPlanes.Count());
-
   // for each plane in sector
   for(INDEX ipl=0; ipl<bsc_abplPlanes.Count(); ipl++){
-    // make the original plane point to absolute plane
-    bsc_abplPlanes[ipl].bpl_ppldPreciseAbsolute = &apldAbsolutePlanes[ipl];
-    bsc_abplPlanes[ipl].bpl_pwplWorking = &bsc_awplPlanes[ipl];
-    // transform original there
-    prRelativeToAbsolute.Project(bsc_abplPlanes[ipl].bpl_pldPreciseRelative, apldAbsolutePlanes[ipl]);
-    // remember the absolute and relative coordinates in lower precision
-    bsc_abplPlanes[ipl].bpl_plAbsolute = DOUBLEtoFLOAT(apldAbsolutePlanes[ipl]);
-    bsc_awplPlanes[ipl].wpl_plRelative =
-    bsc_abplPlanes[ipl].bpl_plRelative = DOUBLEtoFLOAT(bsc_abplPlanes[ipl].bpl_pldPreciseRelative);
-    // make default mapping coordinates for the plane
-    bsc_awplPlanes[ipl].wpl_mvRelative.FromPlane(bsc_awplPlanes[ipl].wpl_plRelative);
-    // remember major axes of the plane in apsolute space
-    GetMajorAxesForPlane(bsc_abplPlanes[ipl].bpl_plAbsolute,
-      bsc_abplPlanes[ipl].bpl_iPlaneMajorAxis1,
-      bsc_abplPlanes[ipl].bpl_iPlaneMajorAxis2);
+    prRelativeToAbsolute.Project(bsc_abplPlanes[ipl].bpl_plRelative, bsc_abplPlanes[ipl].bpl_plAbsolute);
   }
 
   // clear the bounding box of the sector
@@ -161,19 +132,6 @@ void CBrushSector::CalculateBoundingBoxes(CSimpleProjection3D_DOUBLE &prRelative
   bsc_ulTempFlags&=~BSCTF_PRELOADEDBSP;
   bsc_ulTempFlags&=~BSCTF_PRELOADEDLINKS;
 
-// if in debug version
-#ifndef NDEBUG
-  // for each vertex in sector
-  {for(INDEX ivx=0; ivx<bsc_abvxVertices.Count(); ivx++){
-    // discard absolute vertex pointer
-    bsc_abvxVertices[ivx].bvx_pvdPreciseAbsolute = NULL;
-  }}
-  // for each plane in sector
-  {for(INDEX ipl=0; ipl<bsc_abplPlanes.Count(); ipl++){
-    // discard absolute plane pointer
-    bsc_abplPlanes[ipl].bpl_ppldPreciseAbsolute = NULL;
-  }}
-#endif
 
   // !!!! remove this after loading all old levels
   // but should save size of polygon in mex (not shadow map)
@@ -375,17 +333,14 @@ void CBrushSector::MakePlanesFromVertices(void)
   INDEX ctPlanes = bsc_abpoPolygons.Count();
   // create that much planes
   bsc_abplPlanes.New(ctPlanes);
-  bsc_awplPlanes.New(ctPlanes);
 
   // for all polygons
   INDEX ctPolygons = bsc_abpoPolygons.Count();
   for(INDEX iPolygon=0; iPolygon<ctPolygons; iPolygon++) {
     CBrushPolygon &bpo = bsc_abpoPolygons[iPolygon];  // brush polygon alias
     CBrushPlane   &bpl = bsc_abplPlanes[iPolygon];
-    CWorkingPlane &wpl = bsc_awplPlanes[iPolygon];
     // link to plane
     bpo.bpo_pbplPlane = &bpl;
-    bpl.bpl_pwplWorking = &wpl;
 
     // clear plane normal
     DOUBLE3D vNormal = DOUBLE3D(0.0f,0.0f,0.0f);
@@ -414,9 +369,7 @@ void CBrushSector::MakePlanesFromVertices(void)
     }
     // construct this plane from normal vector and one point
 	  bpl.bpl_pldPreciseRelative = DOUBLEplane3D(vNormal, vAnyVertex);
-    wpl.wpl_plRelative = DOUBLEtoFLOAT(bpl.bpl_pldPreciseRelative);
     // make default mapping coordinates for the plane
-    wpl.wpl_mvRelative.FromPlane(wpl.wpl_plRelative);
   }
 }
 
@@ -669,15 +622,10 @@ void CBrushSector::TriangularizeMarkedPolygons( void)
   // create array of working edges
   INDEX cted = bsc_abedEdges.Count();
   bsc_awedEdges.Clear();
-  bsc_awedEdges.New(cted);
   // for each edge
   for (INDEX ied=0; ied<cted; ied++) {
-    CWorkingEdge &wed = bsc_awedEdges[ied];
     CBrushEdge   &bed = bsc_abedEdges[ied];
     // setup its working edge
-    bed.bed_pwedWorking = &wed;
-    wed.wed_iwvx0 = bsc_abvxVertices.Index(bed.bed_pbvxVertex0);
-    wed.wed_iwvx1 = bsc_abvxVertices.Index(bed.bed_pbvxVertex1);
   }
 
   // recalculate planes for polygons from their vertices
@@ -723,7 +671,6 @@ void CBrushSector::SubdivideTriangles( CBrushPolygonSelection &selPolygon)
   selPolygon.Clear();
 
   // create new arrays
-  CStaticArray<CWorkingVertex> awvxVerticesNew;
   CStaticArray<CBrushVertex> abvxVerticesNew;
   CStaticArray<CBrushEdge> abedEdgesNew;
   CStaticArray<CBrushPolygon> abpoPolygonsNew;
@@ -734,7 +681,6 @@ void CBrushSector::SubdivideTriangles( CBrushPolygonSelection &selPolygon)
 
   // allocate arrays
   abvxVerticesNew.New( ctOldVertices+ctPolygonsToRemove);
-  awvxVerticesNew.New( ctOldVertices+ctPolygonsToRemove);
   abedEdgesNew.New( ctOldEdges+ctPolygonsToRemove*6);
   abpoPolygonsNew.New( ctOldPolygons-ctPolygonsToRemove+ctNewTriangles);
 
@@ -743,14 +689,12 @@ void CBrushSector::SubdivideTriangles( CBrushPolygonSelection &selPolygon)
   for( iVtx=0; iVtx<ctOldVertices; iVtx++)
   {
     abvxVerticesNew[iVtx] = bsc_abvxVertices[iVtx];
-    awvxVerticesNew[iVtx] = bsc_awvxVertices[iVtx];
   }
   // note that iVtx points to first new vertex
 
   // initialize working vertex ptrs
   for( INDEX iVtxTemp=0; iVtxTemp<abvxVerticesNew.Count(); iVtxTemp++)
   {
-    abvxVerticesNew[iVtxTemp].bvx_pwvxWorking = &awvxVerticesNew[iVtxTemp];
   }
   
   // copy old edges to new edge array
@@ -990,7 +934,6 @@ void CBrushSector::SubdivideTriangles( CBrushPolygonSelection &selPolygon)
   }}
 
   // copy new arrays over old ones
-  bsc_awvxVertices.MoveArray( awvxVerticesNew);
   bsc_abvxVertices.MoveArray( abvxVerticesNew);
   bsc_abedEdges.MoveArray( abedEdgesNew);
   bsc_abpoPolygons.MoveArray( abpoPolygonsNew);
@@ -998,16 +941,11 @@ void CBrushSector::SubdivideTriangles( CBrushPolygonSelection &selPolygon)
   // create array of working edges
   INDEX cted = bsc_abedEdges.Count();
   bsc_awedEdges.Clear();
-  bsc_awedEdges.New(cted);
   // for each edge
   for (INDEX ied=0; ied<cted; ied++)
   {
-    CWorkingEdge &wed = bsc_awedEdges[ied];
     CBrushEdge   &bed = bsc_abedEdges[ied];
     // setup its working edge
-    bed.bed_pwedWorking = &wed;
-    wed.wed_iwvx0 = bsc_abvxVertices.Index(bed.bed_pbvxVertex0);
-    wed.wed_iwvx1 = bsc_abvxVertices.Index(bed.bed_pbvxVertex1);
   }
 
   // recalculate planes for polygons from their vertices
@@ -1362,16 +1300,11 @@ void CBrushSector::ReTriple( CBrushPolygonSelection &selPolygon)
   // create array of working edges
   INDEX cted = bsc_abedEdges.Count();
   bsc_awedEdges.Clear();
-  bsc_awedEdges.New(cted);
   // for each edge
   for (INDEX ied=0; ied<cted; ied++)
   {
-    CWorkingEdge &wed = bsc_awedEdges[ied];
     CBrushEdge   &bed = bsc_abedEdges[ied];
     // setup its working edge
-    bed.bed_pwedWorking = &wed;
-    wed.wed_iwvx0 = bsc_abvxVertices.Index(bed.bed_pbvxVertex0);
-    wed.wed_iwvx1 = bsc_abvxVertices.Index(bed.bed_pbvxVertex1);
   }
 
   // recalculate planes for polygons from their vertices

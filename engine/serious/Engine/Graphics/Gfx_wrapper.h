@@ -175,10 +175,10 @@ extern void UpdateTextureSettings(void);
 // texture parameters for texture state changes
 class CTexParams {
 public:
-  INDEX tp_iFilter;            // OpenGL texture mapping mode
-  INDEX tp_iAnisotropy;        // texture degree of anisotropy (>=1.0f; 1.0=isotropic, default)
-  BOOL  tp_bSingleMipmap;      // texture has only one mipmap
-  GfxWrap tp_eWrapU, tp_eWrapV;  // wrapping states
+  SWORD tp_iFilter;            // OpenGL texture mapping mode
+  UBYTE tp_iAnisotropy;        // texture degree of anisotropy (>=1.0f; 1.0=isotropic, default)
+  UBYTE tp_bSingleMipmap;      // texture has only one mipmap
+  GfxWrap tp_eWrapU:16, tp_eWrapV:16;  // wrapping states
   inline CTexParams(void) { Clear(); tp_bSingleMipmap = FALSE; };
   inline void Clear(void) { tp_iFilter = 00; tp_iAnisotropy = 0; tp_eWrapU = tp_eWrapV = (GfxWrap)NONE; };
   inline BOOL IsEqual( CTexParams tp) { return tp_iFilter==tp.tp_iFilter && tp_iAnisotropy==tp.tp_iAnisotropy &&

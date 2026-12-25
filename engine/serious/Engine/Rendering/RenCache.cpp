@@ -76,16 +76,16 @@ void CRenderer::PreClipVertices(void)
   const FLOATmatrix3D &m = re_pbrCurrent->br_prProjection->pr_RotationMatrix;
   const FLOAT3D       &v = re_pbrCurrent->br_prProjection->pr_TranslationVector;
   re_pbscCurrent->bsc_ivvx0 = re_iViewVx0 = re_avvxViewVertices.Count();
-  INDEX ctvx = re_pbscCurrent->bsc_awvxVertices.Count(); 
+  INDEX ctvx = re_pbscCurrent->bsc_abvxVertices.Count();
   CViewVertex *avvx = re_avvxViewVertices.Push(ctvx);
   // for each vertex in sector 
   for( INDEX ivx=0; ivx<ctvx; ivx++)
   {
-    const CWorkingVertex &wvx = re_pbscCurrent->bsc_awvxVertices[ivx];
+    const CBrushVertex &wvx = re_pbscCurrent->bsc_abvxVertices[ivx];
     // transform it to view space
-    const FLOAT fx = wvx.wvx_vRelative(1);
-    const FLOAT fy = wvx.wvx_vRelative(2);
-    const FLOAT fz = wvx.wvx_vRelative(3);
+    const FLOAT fx = wvx.bvx_vRelative(1);
+    const FLOAT fy = wvx.bvx_vRelative(2);
+    const FLOAT fz = wvx.bvx_vRelative(3);
     avvx[ivx].vvx_vView(1) = fx*m(1, 1)+fy*m(1, 2)+fz*m(1, 3)+v(1);
     avvx[ivx].vvx_vView(2) = fx*m(2, 1)+fy*m(2, 2)+fz*m(2, 3)+v(2);
     avvx[ivx].vvx_vView(3) = fx*m(3, 1)+fy*m(3, 2)+fz*m(3, 3)+v(3);
@@ -98,12 +98,30 @@ void CRenderer::PreClipVertices(void)
   _pfRenderProfile.StopTimer(CRenderProfile::PTI_TRANSFORMVERTICES);
 }
 
+// The view space planes of all sectors drawn in one picture. They are only of
+// interest while it is drawn, so the next one begins at the start again.
+static void GetWorkingPlanes( CBrushSector &bsc)
+{
+  enum { CHUNK = 64, MAX_CHUNKS = 128 };
+  static CWorkingPlane *apwpl[MAX_CHUNKS];
+  static INDEX iChunk = 0, iInChunk = 0;
+  static unsigned long ulFrame = 0;
+  extern unsigned long samFrame;
+  if( ulFrame!=samFrame) { ulFrame = samFrame;  iChunk = 0;  iInChunk = 0; }
+  for( INDEX ipl=0; ipl<bsc.bsc_abplPlanes.Count(); ipl++) {
+    if( iInChunk==CHUNK) { iInChunk = 0;  iChunk = (iChunk+1)%MAX_CHUNKS; }
+    if( apwpl[iChunk]==NULL) apwpl[iChunk] = new CWorkingPlane[CHUNK];
+    bsc.bsc_abplPlanes[ipl].bpl_pwplWorking = &apwpl[iChunk][iInChunk++];
+  }
+}
+
 /* Transform planes in one sector before clipping. */
 void CRenderer::PreClipPlanes(void)
 {
   _pfRenderProfile.StartTimer(CRenderProfile::PTI_TRANSFORMPLANES);
 
-  INDEX ctpl =re_pbscCurrent->bsc_awplPlanes.Count(); 
+  INDEX ctpl = re_pbscCurrent->bsc_abplPlanes.Count();
+  GetWorkingPlanes(*re_pbscCurrent);
   CProjection3D *ppr = &*re_pbrCurrent->br_prProjection;
   const FLOATmatrix3D &m = ppr->pr_RotationMatrix;
   const FLOAT3D       &v = ppr->pr_TranslationVector;
@@ -114,11 +132,12 @@ void CRenderer::PreClipPlanes(void)
     // for each plane in sector 
     for(INDEX ipl=0; ipl<ctpl; ipl++){
       // transform it to view space
-      CWorkingPlane &wpl = re_pbscCurrent->bsc_awplPlanes[ipl];
-      const FLOAT fx = wpl.wpl_plRelative(1);
-      const FLOAT fy = wpl.wpl_plRelative(2);
-      const FLOAT fz = wpl.wpl_plRelative(3);
-      //const FLOAT fd = wpl.wpl_plRelative.Distance();
+      const CBrushPlane &bpl = re_pbscCurrent->bsc_abplPlanes[ipl];
+      CWorkingPlane &wpl = *bpl.bpl_pwplWorking;
+      const FLOAT fx = bpl.bpl_plRelative(1);
+      const FLOAT fy = bpl.bpl_plRelative(2);
+      const FLOAT fz = bpl.bpl_plRelative(3);
+      //const FLOAT fd = bpl.bpl_plRelative.Distance();
       wpl.wpl_plView(1) = fx*m(1, 1)+fy*m(1, 2)+fz*m(1, 3);
       wpl.wpl_plView(2) = fx*m(2, 1)+fy*m(2, 2)+fz*m(2, 3);
       wpl.wpl_plView(3) = fx*m(3, 1)+fy*m(3, 2)+fz*m(3, 3);
@@ -126,7 +145,7 @@ void CRenderer::PreClipPlanes(void)
         wpl.wpl_plView(1)*v(1)+
         wpl.wpl_plView(2)*v(2)+
         wpl.wpl_plView(3)*v(3)+
-        wpl.wpl_plRelative.Distance();
+        bpl.bpl_plRelative.Distance();
       // test if the plane is visible
       wpl.wpl_bVisible = (wpl.wpl_plView.Distance() < -0.01f);
     }
@@ -136,8 +155,9 @@ void CRenderer::PreClipPlanes(void)
     // for each plane in sector 
     for(INDEX ipl=0; ipl<ctpl; ipl++){
       // transform it to view space
-      CWorkingPlane &wpl = re_pbscCurrent->bsc_awplPlanes[ipl];
-      ppr->Project(wpl.wpl_plRelative, wpl.wpl_plView);
+      const CBrushPlane &bpl = re_pbscCurrent->bsc_abplPlanes[ipl];
+      CWorkingPlane &wpl = *bpl.bpl_pwplWorking;
+      ppr->Project(bpl.bpl_plRelative, wpl.wpl_plView);
       // test if the plane is visible
       wpl.wpl_bVisible = ppr->IsViewerPlaneVisible(wpl.wpl_plView);
     }
@@ -145,19 +165,21 @@ void CRenderer::PreClipPlanes(void)
 
   // for each plane
   {for(INDEX ipl=0; ipl<ctpl; ipl++){
-    CWorkingPlane &wpl = re_pbscCurrent->bsc_awplPlanes[ipl];
+    const CBrushPlane &bpl = re_pbscCurrent->bsc_abplPlanes[ipl];
+      CWorkingPlane &wpl = *bpl.bpl_pwplWorking;
     // make gradients without fog
     ppr->MakeOoKGradient(wpl.wpl_plView, wpl.wpl_pgOoK);
     // transform it to view space
-    const FLOAT fxO = wpl.wpl_mvRelative.mv_vO(1);
-    const FLOAT fyO = wpl.wpl_mvRelative.mv_vO(2);
-    const FLOAT fzO = wpl.wpl_mvRelative.mv_vO(3);
-    const FLOAT fxU = wpl.wpl_mvRelative.mv_vU(1);
-    const FLOAT fyU = wpl.wpl_mvRelative.mv_vU(2);
-    const FLOAT fzU = wpl.wpl_mvRelative.mv_vU(3);
-    const FLOAT fxV = wpl.wpl_mvRelative.mv_vV(1);
-    const FLOAT fyV = wpl.wpl_mvRelative.mv_vV(2);
-    const FLOAT fzV = wpl.wpl_mvRelative.mv_vV(3);
+    const CMappingVectors mvRelative = bpl.GetMapping();
+    const FLOAT fxO = mvRelative.mv_vO(1);
+    const FLOAT fyO = mvRelative.mv_vO(2);
+    const FLOAT fzO = mvRelative.mv_vO(3);
+    const FLOAT fxU = mvRelative.mv_vU(1);
+    const FLOAT fyU = mvRelative.mv_vU(2);
+    const FLOAT fzU = mvRelative.mv_vU(3);
+    const FLOAT fxV = mvRelative.mv_vV(1);
+    const FLOAT fyV = mvRelative.mv_vV(2);
+    const FLOAT fzV = mvRelative.mv_vV(3);
     wpl.wpl_mvView.mv_vO(1) = fxO*m(1, 1)+fyO*m(1, 2)+fzO*m(1, 3)+v(1);
     wpl.wpl_mvView.mv_vO(2) = fxO*m(2, 1)+fyO*m(2, 2)+fzO*m(2, 3)+v(2);
     wpl.wpl_mvView.mv_vO(3) = fxO*m(3, 1)+fyO*m(3, 2)+fzO*m(3, 3)+v(3);

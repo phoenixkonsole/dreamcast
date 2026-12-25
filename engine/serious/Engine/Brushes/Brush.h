@@ -38,16 +38,15 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #define BVXF_SELECTED             (1L<<1)  // vertex is selected
 class ENGINE_API CBrushVertex {
 public:
-  class CWorkingVertex *bvx_pwvxWorking;  // used for rendering and ray casting
   FLOAT3D  bvx_vAbsolute;
   FLOAT3D  bvx_vRelative;               // relative coordinates used for collision
-  DOUBLE3D bvx_vdPreciseRelative;       // precise relative coordinates used for editing
-  DOUBLE3D *bvx_pvdPreciseAbsolute;     // precise vertex coordinates in absolute space
+  // DOUBLE is the same type here, so the precise coordinates are the same ones
+#define bvx_vdPreciseRelative bvx_vRelative
   ULONG    bvx_ulFlags;                 // flags
   CBrushSector *bvx_pbscSector;         // back-pointer to sector
 
   /* Default constructor. */
-  inline CBrushVertex(void) : bvx_pwvxWorking(NULL), bvx_ulFlags(0) {};
+  inline CBrushVertex(void) : bvx_ulFlags(0) {};
   /* Clear the object. */
   inline void Clear(void) {};
 
@@ -68,13 +67,12 @@ typedef CSelection<CBrushVertex, BVXF_SELECTED>  CBrushVertexSelection;
 // a plane in brush
 class ENGINE_API CBrushPlane {
 public:
-  class CWorkingPlane *bpl_pwplWorking;  // use for rendering and ray casting
+  class CWorkingPlane *bpl_pwplWorking;  // only while its sector is drawn, see AddActiveSector
   FLOATplane3D bpl_plAbsolute;
   FLOATplane3D bpl_plRelative;    // relative coordinates used for collision
-  DOUBLEplane3D *bpl_ppldPreciseAbsolute; // precise relative plane coordinates in absolute space
-  DOUBLEplane3D bpl_pldPreciseRelative;           // precise coordinates used for editing
-  INDEX bpl_iPlaneMajorAxis1;  // major axes of the plane in apsolute space
-  INDEX bpl_iPlaneMajorAxis2;
+#define bpl_pldPreciseRelative bpl_plRelative
+  // default mapping of the plane in brush space
+  inline CMappingVectors GetMapping(void) const { CMappingVectors mv;  mv.FromPlane(bpl_plRelative);  return mv; };
 
   /* Default constructor. */
   inline CBrushPlane(void) : bpl_pwplWorking(NULL) {};
@@ -91,13 +89,12 @@ class ENGINE_API CBrushEdge {
 public:
   CBrushVertex *bed_pbvxVertex0;   // start vertex
   CBrushVertex *bed_pbvxVertex1;   // end vertex
-  CWorkingEdge *bed_pwedWorking;   // pointer to screen edge if active in rendering
 
   /* Default constructor. */
-  inline CBrushEdge(void) : bed_pwedWorking(NULL) {};
+  inline CBrushEdge(void) {};
   /* Constructor with two vertices. */
   inline CBrushEdge(CBrushVertex *pbvx0, CBrushVertex *pbvx1)
-    : bed_pbvxVertex0(pbvx0), bed_pbvxVertex1(pbvx1), bed_pwedWorking(NULL) {};
+    : bed_pbvxVertex0(pbvx0), bed_pbvxVertex1(pbvx1) {};
   /* Clear the object. */
   inline void Clear(void) {};
   /* Test if this edge touches another one. */
@@ -155,11 +152,11 @@ public:
   };
   inline void GetVertexCoordinatesPreciseAbsolute(DOUBLE3D &v0, DOUBLE3D &v1) {
     if (bpe_bReverse) {
-      v0 = *bpe_pbedEdge->bed_pbvxVertex1->bvx_pvdPreciseAbsolute;
-      v1 = *bpe_pbedEdge->bed_pbvxVertex0->bvx_pvdPreciseAbsolute;
+      v0 = bpe_pbedEdge->bed_pbvxVertex1->bvx_vAbsolute;
+      v1 = bpe_pbedEdge->bed_pbvxVertex0->bvx_vAbsolute;
     } else {
-      v0 = *bpe_pbedEdge->bed_pbvxVertex0->bvx_pvdPreciseAbsolute;
-      v1 = *bpe_pbedEdge->bed_pbvxVertex1->bvx_pvdPreciseAbsolute;
+      v0 = bpe_pbedEdge->bed_pbvxVertex0->bvx_vAbsolute;
+      v1 = bpe_pbedEdge->bed_pbvxVertex1->bvx_vAbsolute;
     }
   };
 };
@@ -173,16 +170,16 @@ public:
 class ENGINE_API CBrushShadowLayer {
 public:
 // implementation:
-  ULONG bsl_ulFlags;    // flags
+  ULONG bsl_ulFlags:8;  // flags
+  ULONG bsl_slSizeInPixels:24; // size of bit mask in pixels (with all mip-maps)
   CListNode bsl_lnInShadowMap;    // node in list of all layers of a shadow map
   CListNode bsl_lnInLightSource;  // node in list of all layers of a light source
   class CBrushShadowMap *bsl_pbsmShadowMap; // the shadow map
   class CLightSource *bsl_plsLightSource;   // the light source
-  PIX bsl_pixMinU;  // rectangle where the light influences the polygon
-  PIX bsl_pixMinV;
-  PIX bsl_pixSizeU;
-  PIX bsl_pixSizeV;
-  SLONG bsl_slSizeInPixels; // size of bit mask in pixels (with all mip-maps)
+  SWORD bsl_pixMinU;  // rectangle where the light influences the polygon
+  SWORD bsl_pixMinV;
+  SWORD bsl_pixSizeU;
+  SWORD bsl_pixSizeV;
   UBYTE *bsl_pubLayer;  // bit mask set where the polygon is lighted
   COLOR bsl_colLastAnim;  // last animating color cached
 
@@ -227,6 +224,7 @@ public:
 
   // calculate the rectangle where a light influences the shadow map
   void FindLightRectangle(CLightSource &ls, class CLightRectangle &lr);
+  void CoarserShadows(void);
   // queue the shadow map for calculation
   void QueueForCalculation(void);
 // interface:
@@ -397,6 +395,23 @@ struct CBrushPolygonProperties {
     return strm;
   }
 };
+// The textures of a polygon. Many have one or two of the three possible ones:
+// after loading only these are kept, the others read as an empty one.
+class CPolygonTextures {
+private:
+  CBrushPolygonTexture *pt_abpt;
+  INDEX pt_ct;
+  CPolygonTextures(const CPolygonTextures &);
+public:
+  CPolygonTextures(void) : pt_abpt(NULL), pt_ct(0) {};
+  ~CPolygonTextures(void) { Clear(); };
+  void Clear(void) { delete[] pt_abpt;  pt_abpt = NULL;  pt_ct = 0; };
+  void New(INDEX ct) { Clear();  if (ct>0) pt_abpt = new CBrushPolygonTexture[ct];  pt_ct = ct; };
+  INDEX Count(void) const { return pt_ct; };
+  static CBrushPolygonTexture pt_bptNone;
+  inline CBrushPolygonTexture &operator[](INDEX i) { return i<pt_ct ? pt_abpt[i] : pt_bptNone; };
+};
+
 class ENGINE_API CBrushPolygon {
 public:
 // implementation:
@@ -426,7 +441,7 @@ public:
   CStaticArray<CBrushPolygonEdge> bpo_abpePolygonEdges;   // edges in this polygon
   CStaticArray<CBrushVertex *> bpo_apbvxTriangleVertices; // triangle vertices
   CStaticArray<INDEX> bpo_aiTriangleElements; // element indices inside vertex arrays
-  CBrushPolygonTexture bpo_abptTextures[3];   // texture on this polygon
+  CPolygonTextures bpo_abptTextures;          // textures on this polygon, up to 3
   COLOR bpo_colColor;                         // color of this polygon
   ULONG bpo_ulFlags;                          // flags
   COLOR bpo_colShadow;                        // color of shadow on this polygon

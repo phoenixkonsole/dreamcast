@@ -395,5 +395,15 @@ ENGINE_API void UseApplicationPath(void);
 ENGINE_API void IgnoreApplicationPath(void);
 
 
+// numbers that are double in files, whatever they are in memory
+template<class Type> inline void ReadDoubles(CTStream &strm, Type *pt, INDEX ct)
+{
+  for (INDEX i=0; i<ct; i++) { double d;  strm>>d;  pt[i] = Type(d); }
+}
+template<class Type> inline void WriteDoubles(CTStream &strm, const Type *pt, INDEX ct)
+{
+  for (INDEX i=0; i<ct; i++) { double d = pt[i];  strm<<d; }
+}
+
 #endif  /* include-once check. */
 

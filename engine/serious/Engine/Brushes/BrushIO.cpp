@@ -64,6 +64,8 @@ void CBrush3D::Write_t( CTStream *postrm) // throw char *
   (*postrm).WriteID_t("BREN");  // 'brush 3D end'
 }
 
+CBrushPolygonTexture CPolygonTextures::pt_bptNone;
+
 /*
  * Read from stream.
  */
@@ -280,7 +282,7 @@ void CBrushSector::Write_t( CTStream *postrm) // throw char *
   // for each vertex
   {FOREACHINSTATICARRAY(bsc_abvxVertices, CBrushVertex, itbvx) {
     // write precise vertex coordinates
-    postrm->Write_t(&itbvx->bvx_vdPreciseRelative, sizeof(DOUBLE3D));
+    WriteDoubles(*postrm, &itbvx->bvx_vdPreciseRelative(1), 3);
   }}
 
   (*postrm).WriteID_t("PLNs");  // 'planes'
@@ -289,7 +291,8 @@ void CBrushSector::Write_t( CTStream *postrm) // throw char *
   // for each plane
   {FOREACHINSTATICARRAY(bsc_abplPlanes, CBrushPlane, itbpl) {
     // write precise plane coordinates
-    postrm->Write_t(&itbpl->bpl_pldPreciseRelative, sizeof(DOUBLEplane3D));
+    WriteDoubles(*postrm, &itbpl->bpl_pldPreciseRelative(1), 3);
+    WriteDoubles(*postrm, &itbpl->bpl_pldPreciseRelative.Distance(), 1);
   }}
 
   (*postrm).WriteID_t("EDGs");  // 'edges'
@@ -411,11 +414,10 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
   (*pistrm)>>ctVertices;
   // create that much vertices
   bsc_abvxVertices.New(ctVertices);
-  bsc_awvxVertices.New(ctVertices);
   // for each vertex
   {FOREACHINSTATICARRAY(bsc_abvxVertices, CBrushVertex, itbvx) {
     // read precise vertex coordinates
-    (*pistrm)>>itbvx->bvx_vdPreciseRelative;
+    ReadDoubles(*pistrm, &itbvx->bvx_vdPreciseRelative(1), 3);
     // remember sector pointer
     itbvx->bvx_pbscSector = this;
   }}
@@ -426,11 +428,11 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
   (*pistrm)>>ctPlanes;
   // create that much planes
   bsc_abplPlanes.New(ctPlanes);
-  bsc_awplPlanes.New(ctPlanes);
   // for each plane
   {FOREACHINSTATICARRAY(bsc_abplPlanes, CBrushPlane, itbpl) {
     // read precise plane coordinates
-    (*pistrm)>>itbpl->bpl_pldPreciseRelative;
+    ReadDoubles(*pistrm, &itbpl->bpl_pldPreciseRelative(1), 3);
+    ReadDoubles(*pistrm, &itbpl->bpl_pldPreciseRelative.Distance(), 1);
   }}
 
   (*pistrm).ExpectID_t("EDGs");  // 'edges'
@@ -439,11 +441,9 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
   (*pistrm)>>ctEdges;
   // create that much edges
   bsc_abedEdges.New(ctEdges);
-  bsc_awedEdges.New(ctEdges);
   // for all edges in object
   {for(INDEX iEdge=0; iEdge<ctEdges; iEdge++) {
     CBrushEdge &bed = bsc_abedEdges[iEdge];
-    CWorkingEdge &wed = bsc_awedEdges[iEdge];
     // read indices of edge vertices
     INDEX iVertex0;
     (*pistrm)>>iVertex0;
@@ -452,10 +452,6 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
     // set vertex pointers
     bed.bed_pbvxVertex0 = &bsc_abvxVertices[iVertex0];
     bed.bed_pbvxVertex1 = &bsc_abvxVertices[iVertex1];
-    // set the working edge
-    bed.bed_pwedWorking = &wed;
-    wed.wed_iwvx0 = iVertex0;
-    wed.wed_iwvx1 = iVertex1;
   }}
 
   INDEX iBPOVersion;
@@ -486,15 +482,23 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
       // read polygon flags
       (*pistrm)>>bpo.bpo_ulFlags;
       // read all textures
-      bpo.bpo_abptTextures[0].Read_t(*pistrm);
-      bpo.bpo_abptTextures[1].Read_t(*pistrm);
-      bpo.bpo_abptTextures[2].Read_t(*pistrm);
+      {
+        CBrushPolygonTexture abpt[3];
+        INDEX ct = 0;
+        for (INDEX i=0; i<3; i++) {
+          abpt[i].Read_t(*pistrm);
+          if (abpt[i].bpt_toTexture.GetData()!=NULL) ct = i+1;
+        }
+        bpo.bpo_abptTextures.New(ct);
+        for (INDEX i=0; i<ct; i++) bpo.bpo_abptTextures[i].CopyTextureProperties(abpt[i], TRUE);
+      }
 
       // read other polygon properties
       (*pistrm)>>bpo.bpo_bppProperties;
 
     } else {
       // read textures
+      bpo.bpo_abptTextures.New(3);
       CTFileName fnmTexture;
       (*pistrm)>>fnmTexture;
       SetTextureWithPossibleReplacing_t(bpo.bpo_abptTextures[0].bpt_toTexture, fnmTexture);

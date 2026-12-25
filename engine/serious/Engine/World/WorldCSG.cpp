@@ -1025,7 +1025,7 @@ void CheckOnePolygon(CBrushSector &bsc, CBrushPolygon &bpo)
     FLOAT3D vAbs=vtx.bvx_vAbsolute;
     FLOAT3D vRel=vtx.bvx_vRelative;
     DOUBLE3D vdRel=vtx.bvx_vdPreciseRelative;
-    DOUBLE3D *pvdPreciseAbsolute=vtx.bvx_pvdPreciseAbsolute;
+    DOUBLE3D *pvdPreciseAbsolute=&vtx.bvx_vAbsolute;
     CBrushSector &bsc=*vtx.bvx_pbscSector;
     (void)vAbs; (void)vRel; (void)vdRel; (void)pvdPreciseAbsolute; (void)bsc; // shut up, compiler
   }
@@ -1057,9 +1057,6 @@ void CWorld::CopyPolygonInWorld(CBrushPolygon &bpoSrc, CBrushSector &bscDst, IND
   // calculate destination relative precise plane
   DOUBLEplane3D plDstRelPrecise=(plSrcAbsPrecise-vdDstOrigin)*!mdDst;
   plDst.bpl_pldPreciseRelative=plDstRelPrecise;
-  GetMajorAxesForPlane(plDst.bpl_plAbsolute,
-    plDst.bpl_iPlaneMajorAxis1,
-    plDst.bpl_iPlaneMajorAxis2);
   bpoDst.bpo_pbplPlane=&plDst;
 
   // copy vertices
@@ -1275,16 +1272,11 @@ void CWorld::CreatePolygon(CBrushVertexSelection &selVtx)
   DOUBLEmatrix3D m=FLOATtoDOUBLE(en.en_mRotation);
   DOUBLEplane3D plAbsPrecise=bplNew.bpl_pldPreciseRelative*m+vOrigin;
   bplNew.bpl_plAbsolute=DOUBLEtoFLOAT(plAbsPrecise);
-  GetMajorAxesForPlane(bplNew.bpl_plAbsolute,
-    bplNew.bpl_iPlaneMajorAxis1,
-    bplNew.bpl_iPlaneMajorAxis2);
 
   // initialize working planes
   pbsc->bsc_awplPlanes.Delete();
-  pbsc->bsc_awplPlanes.New(ctPlanesOld+1);
   for( INDEX iPlane=0; iPlane<ctPlanesOld+1; iPlane++)
   {
-    pbsc->bsc_abplPlanes[iPlane].bpl_pwplWorking=&pbsc->bsc_awplPlanes[iPlane];
   }
   
   // initialize new polygon
@@ -1325,16 +1317,11 @@ void CWorld::CreatePolygon(CBrushVertexSelection &selVtx)
   // create array of working edges
   INDEX cted = pbsc->bsc_abedEdges.Count();
   pbsc->bsc_awedEdges.Clear();
-  pbsc->bsc_awedEdges.New(cted);
   // for each edge
   for (INDEX ied=0; ied<cted; ied++)
   {
-    CWorkingEdge &wed = pbsc->bsc_awedEdges[ied];
     CBrushEdge   &bed = pbsc->bsc_abedEdges[ied];
     // setup its working edge
-    bed.bed_pwedWorking = &wed;
-    wed.wed_iwvx0 = pbsc->bsc_abvxVertices.Index(bed.bed_pbvxVertex0);
-    wed.wed_iwvx1 = pbsc->bsc_abvxVertices.Index(bed.bed_pbvxVertex1);
   }
   pbsc->UpdateSector();
 }
@@ -1376,19 +1363,14 @@ void CWorld::FlipPolygon(CBrushPolygon &bpo)
   DOUBLEmatrix3D m=FLOATtoDOUBLE(en.en_mRotation);
   DOUBLEplane3D plAbsPrecise=bplNew.bpl_pldPreciseRelative*m+vOrigin;
   bplNew.bpl_plAbsolute=DOUBLEtoFLOAT(plAbsPrecise);
-  GetMajorAxesForPlane(bplNew.bpl_plAbsolute,
-    bplNew.bpl_iPlaneMajorAxis1,
-    bplNew.bpl_iPlaneMajorAxis2);
 
   // set new plane ptr
   bpo.bpo_pbplPlane=&bplNew;
 
   // initialize working planes
   bsc.bsc_awplPlanes.Delete();
-  bsc.bsc_awplPlanes.New(ctPlanesOld+1);
   for( INDEX iPlane=0; iPlane<ctPlanesOld+1; iPlane++)
   {
-    bsc.bsc_abplPlanes[iPlane].bpl_pwplWorking=&bsc.bsc_awplPlanes[iPlane];
   }
   
   // flip polygon edges

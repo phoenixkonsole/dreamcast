@@ -203,7 +203,7 @@ void CLayerMixer::CalculateData( CBrushShadowMap *pbsm, INDEX iMipmap)
   vmex0(1) = -lm_mexOffsetU+(1<<(lm_iMipLevel-1));
   vmex0(2) = -lm_mexOffsetV+(1<<(lm_iMipLevel-1));
   lm_pbpoPolygon->bpo_mdShadow.GetSpaceCoordinates(
-    lm_pbpoPolygon->bpo_pbplPlane->bpl_pwplWorking->wpl_mvRelative, vmex0, lm_vO);
+    lm_pbpoPolygon->bpo_pbplPlane->GetMapping(), vmex0, lm_vO);
   lm_vO = lm_vO*mPolygonRotation+vPolygonTranslation;
 
   // get steps for walking in texture in 3D
@@ -214,10 +214,10 @@ void CLayerMixer::CalculateData( CBrushShadowMap *pbsm, INDEX iMipmap)
   vmexV(2) = (1<<lm_iMipLevel)-lm_mexOffsetV+(1<<(lm_iMipLevel-1));
 
   lm_pbpoPolygon->bpo_mdShadow.GetSpaceCoordinates(
-    lm_pbpoPolygon->bpo_pbplPlane->bpl_pwplWorking->wpl_mvRelative, vmexU, lm_vStepU);
+    lm_pbpoPolygon->bpo_pbplPlane->GetMapping(), vmexU, lm_vStepU);
   lm_vStepU = lm_vStepU*mPolygonRotation+vPolygonTranslation;
   lm_pbpoPolygon->bpo_mdShadow.GetSpaceCoordinates(
-    lm_pbpoPolygon->bpo_pbplPlane->bpl_pwplWorking->wpl_mvRelative, vmexV, lm_vStepV);
+    lm_pbpoPolygon->bpo_pbplPlane->GetMapping(), vmexV, lm_vStepV);
   lm_vStepV = lm_vStepV*mPolygonRotation+vPolygonTranslation;
   lm_vStepU-= lm_vO;
   lm_vStepV-= lm_vO;

@@ -253,13 +253,15 @@ void CRenderer::MakeInitialPolygonEdges(CBrushPolygon &bpo, CScreenPolygon &spo,
   for (INDEX iEdge=0; iEdge<ctEdges; iEdge++) {
     // set the two vertices
     CBrushPolygonEdge &bpe = bpo.bpo_abpePolygonEdges[iEdge];
-    CWorkingEdge &wed = *bpe.bpe_pbedEdge->bed_pwedWorking;
+    const CBrushVertex *pbvx = &re_pbscCurrent->bsc_abvxVertices[0];
+    const INDEX iwvx0 = bpe.bpe_pbedEdge->bed_pbvxVertex0-pbvx;
+    const INDEX iwvx1 = bpe.bpe_pbedEdge->bed_pbvxVertex1-pbvx;
     if (bpe.bpe_bReverse^bInvert) {
-      ai[iEdge*2+0] = wed.wed_iwvx1+re_iViewVx0;
-      ai[iEdge*2+1] = wed.wed_iwvx0+re_iViewVx0;
+      ai[iEdge*2+0] = iwvx1+re_iViewVx0;
+      ai[iEdge*2+1] = iwvx0+re_iViewVx0;
     } else {
-      ai[iEdge*2+0] = wed.wed_iwvx0+re_iViewVx0;
-      ai[iEdge*2+1] = wed.wed_iwvx1+re_iViewVx0;
+      ai[iEdge*2+0] = iwvx0+re_iViewVx0;
+      ai[iEdge*2+1] = iwvx1+re_iViewVx0;
     }
   }
 }

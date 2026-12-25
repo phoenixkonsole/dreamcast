@@ -98,7 +98,7 @@ inline Type Clamp( const Type x, const Type dnlimit, const Type uplimit)
  */
 
 
-inline DOUBLE Abs( const DOUBLE f) { return fabs(f); }
+inline double Abs( const double f) { return fabs(f); }
 inline FLOAT  Abs( const FLOAT f)  { return (FLOAT)fabs(f); }
 inline SLONG  Abs( const SLONG sl) { return labs(sl); }
 
@@ -482,7 +482,7 @@ inline ANGLE AngleRad(FLOAT fRadians) {
   return ANGLE (fRadians*ANGLE_180/PI);
 }
 // convert radians into angle
-inline ANGLE AngleRad(DOUBLE dRadians) {
+inline ANGLE AngleRad(double dRadians) {
   return ANGLE (dRadians*ANGLE_180/PI);
 }
 // convert angle into degrees
@@ -534,22 +534,22 @@ inline ANGLE ATan2(FLOAT y, FLOAT x) {
 }
 #endif
 
-inline ANGLE ASin(DOUBLE y) {
+inline ANGLE ASin(double y) {
   return AngleRad (asin(Clamp(y, -1.0, 1.0)));
 }
-inline ANGLE ACos(DOUBLE x) {
+inline ANGLE ACos(double x) {
   return AngleRad (acos(Clamp(x, -1.0, 1.0)));
 }
-inline ANGLE ATan(DOUBLE z) {
+inline ANGLE ATan(double z) {
   return AngleRad (atan(z));
 }
-inline ANGLE ATan2(DOUBLE y, DOUBLE x) {
+inline ANGLE ATan2(double y, double x) {
   return AngleRad (atan2(y, x));
 }
 
 // does "snap to grid" for given coordinate
 ENGINE_API void Snap( FLOAT &fDest, FLOAT fStep);
-ENGINE_API void Snap( DOUBLE &fDest, DOUBLE fStep);
+ENGINE_API void Snap( double &fDest, double fStep);
 // does "snap to grid" for given angle
 //ENGINE_API void Snap( ANGLE &angDest, ANGLE angStep);
 

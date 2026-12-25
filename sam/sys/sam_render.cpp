@@ -135,7 +135,7 @@ void SamR_TextureMatrix(const float *m) {
 
 // OpenGL takes the view matrix at the time of the call; the engine always sets
 // the plane in the space of the viewer.
-void SamR_ClipPlane(const double *plane, bool on) {
+void SamR_ClipPlane( const float *plane, bool on) {
     if (plane) for (int i = 0; i < 4; ++i) clipPlane[i] = static_cast<float>(plane[i]);
     clipPlaneOn = on;
 }

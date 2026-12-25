@@ -143,8 +143,13 @@ void FreeMemoryAligned( void *memory)
   FreeMemory((void*) ( ( (size_t*)memory )[-1] ) );
 }
 
+// All empty strings are this one: a level has thousands, and the smallest block
+// of the heap is 16 bytes.
+static char _strEmpty[4] = "";
+
 void FreeMemory( void *memory )
 {
+  if (memory==_strEmpty) return;
   ASSERTMSG(memory!=NULL, "FreeMemory: NULL pointer input.");
   free( (char *)memory);
 }
@@ -153,6 +158,11 @@ void ResizeMemory( void **ppv, SLONG slSize )
 {
   if (_bCheckAllAllocations) {
     _CrtCheckMemory();
+  }
+  if (*ppv==_strEmpty) {
+    *ppv = AllocMemory(slSize>0 ? slSize : 1);
+    *(char*)*ppv = 0;
+    return;
   }
   void *pv = realloc(*ppv, slSize);
   // memory handler asures no null results here?!
@@ -180,6 +190,7 @@ void ShrinkMemory( void **ppv, SLONG newSize )
 char *StringDuplicate(const char *strOriginal) {
   // get the size
   SLONG slSize = strlen(strOriginal)+1;
+  if (slSize==1) return _strEmpty;
   // allocate that much memory
   char *strCopy = (char *)AllocMemory(slSize);
   // copy it there

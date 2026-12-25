@@ -1203,14 +1203,15 @@ void BSPTree<Type, iDimensions>::Read_t(CTStream &strm) // throw char *
   INDEX ctNodes;
   strm>>ctNodes;
   // This assert was less silly when it was basically sizeof (*this), but to serialize this across targets, it looks different now.  --ryan.
-  ASSERT(slSize==(SLONG)(sizeof(INDEX)+ctNodes*((sizeof(Type)*(iDimensions+1))+16)));
+  ASSERT(slSize==(SLONG)(sizeof(INDEX)+ctNodes*((8*(iDimensions+1))+16)));
   bt_abnNodes.New(ctNodes);
   // for each node
   for(INDEX iNode=0; iNode<ctNodes; iNode++) {
     BSPNode<Type, iDimensions> &bn = bt_abnNodes[iNode];
     // read it from disk
     //strm.Read_t(&(Plane<Type, iDimensions>&)bn, sizeof(Plane<Type, iDimensions>));
-    strm >> ((Plane<Type, iDimensions>&)bn);
+    ReadDoubles(strm, &((Plane<Type, iDimensions>&)bn)(1), iDimensions);
+    ReadDoubles(strm, &((Plane<Type, iDimensions>&)bn).Distance(), 1);
 
     strm>>(INDEX&)bn.bn_bnlLocation;
 
@@ -1299,6 +1300,7 @@ template class BSPPolygon<DOUBLE, 3>;
 template class BSPTree<DOUBLE, 3>;
 template class BSPCutter<DOUBLE, 3>;
 
+#ifndef SAM_PORT  // DOUBLE is FLOAT there
 template class BSPVertex<FLOAT, 3>;
 template class BSPVertexContainer<FLOAT, 3>;
 template class BSPEdge<FLOAT, 3>;
@@ -1306,6 +1308,7 @@ template class BSPNode<FLOAT, 3>;
 template class BSPPolygon<FLOAT, 3>;
 template class BSPTree<FLOAT, 3>;
 template class BSPCutter<FLOAT, 3>;
+#endif
 
 #pragma warning (default: 4660)
 

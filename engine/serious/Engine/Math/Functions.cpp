@@ -31,13 +31,13 @@ void Snap( FLOAT &fDest, FLOAT fStep)
   fDest = fRes;
 }
 // does "snap to grid" for given coordinate
-void Snap( DOUBLE &fDest, DOUBLE fStep)
+void Snap( double &fDest, double fStep)
 {
   // this must use floor() to get proper snapping of negative values.
-  DOUBLE fDiv = fDest/fStep;
-  DOUBLE fRound = fDiv + 0.5f;
-  DOUBLE fSnap = DOUBLE(floor(fRound));
-  DOUBLE fRes = fSnap * fStep;
+  double fDiv = fDest/fStep;
+  double fRound = fDiv + 0.5f;
+  double fSnap = double(floor(fRound));
+  double fRes = fSnap * fStep;
   fDest = fRes;
 }
 

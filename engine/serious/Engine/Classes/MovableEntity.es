@@ -899,7 +899,7 @@ functions:
       }
 
       // get min/max parameters of entity inside sector
-      double dMin, dMax;
+      DOUBLE dMin, dMax;
       bsc.bsc_bspBSPTree.FindLineMinMax(FLOATtoDOUBLE(vMin), FLOATtoDOUBLE(vMax), dMin, dMax);
 
       // if sector content is not default

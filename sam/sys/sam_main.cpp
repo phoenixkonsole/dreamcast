@@ -17,6 +17,7 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 CGame *_pGame = NULL;
 HWND _hwndMain = NULL;
 unsigned long samFrame = 0;
+int samShadowSize = 32;  // side of the largest shadow map, larger ones lose their finest level
 int samTrace = 0;      // SAM_TRACE: 1 tells which files are read
 
 // settings of SDLInput.cpp that the engine declares as variables
@@ -29,6 +30,30 @@ static CViewPort *_pvp = NULL;
 static CDrawPort *_pdp = NULL;
 
 // memory in use, to find out what takes it
+// what the brushes of the level consist of
+static void BrushSizes(void) {
+    int sectors = 0, polygons = 0, vertices = 0, planes = 0, edges = 0, elements = 0, polyEdges = 0, corners = 0, bsp = 0, textures = 0, lit = 0, layers = 0, moving = 0;
+    FOREACHINDYNAMICARRAY(_pNetwork->ga_World.wo_baBrushes.ba_abrBrushes, CBrush3D, br) {
+        FOREACHINLIST(CBrushMip, bm_lnInBrush, br->br_lhBrushMips, mip) {
+            FOREACHINDYNAMICARRAY(mip->bm_abscSectors, CBrushSector, sec) {
+                ++sectors;
+                vertices += sec->bsc_abvxVertices.Count(), planes += sec->bsc_abplPlanes.Count(), edges += sec->bsc_abedEdges.Count();
+                polygons += sec->bsc_abpoPolygons.Count();
+                bsp += sec->bsc_bspBSPTree.bt_abnNodes.Count();
+                if (br->br_penEntity && br->br_penEntity->en_RenderType == CEntity::RT_BRUSH && !(br->br_penEntity->en_ulFlags & ENF_ZONING)) moving += sec->bsc_abpoPolygons.Count();
+                FOREACHINSTATICARRAY(sec->bsc_abpoPolygons, CBrushPolygon, po) {
+                    elements += po->bpo_aiTriangleElements.Count(), polyEdges += po->bpo_abpePolygonEdges.Count(), corners += po->bpo_apbvxTriangleVertices.Count();
+                    for (int i = 0; i < 3; ++i) textures += po->bpo_abptTextures[i].bpt_toTexture.GetData() != NULL;
+                    lit += !po->bpo_smShadowMap.bsm_lhLayers.IsEmpty();
+                    layers += po->bpo_smShadowMap.bsm_lhLayers.Count();
+                }
+            }
+        }
+    }
+    printf("[SAM] %d sectors, %d polygons (%d on moving brushes), %d vertices, %d planes, %d edges, %d polygon edges, %d corners, %d triangle indices, %d BSP nodes, %d textures, %d with layers, %d layers\n",
+           sectors, polygons, moving, vertices, planes, edges, polyEdges, corners, elements, bsp, textures, lit, layers);
+}
+
 static void Memory( const char *strWhere)
 {
   const struct mallinfo mi = mallinfo();
@@ -90,6 +115,7 @@ static BOOL StartLevel( const CTFileName &fnm)
   CPrintF( "level: %s\n", (const char*)fnm);
   const BOOL bOk = _pGame->NewGame( fnm.FileName(), fnm, sp);
   Memory("level");
+    if (samTrace) BrushSizes();
   return bOk;
 }
 

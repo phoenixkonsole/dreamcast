@@ -36,8 +36,10 @@ class ENGINE_API CShadowMap {
 public:
   CListNode sm_lnInGfx;              // for linking in list of all cached shadow maps
   ULONG sm_ulFlags;                  // various flags
-  INDEX sm_iFirstMipLevel;           // best mip level possible for this shadow map
-  INDEX sm_iLastMipLevel;            // minimum possible mip level
+  SBYTE sm_iFirstMipLevel;           // best mip level possible for this shadow map
+  SBYTE sm_iFirstCachedMipLevel;  // first mip level currently cached
+  SBYTE sm_iFirstUploadMipLevel;  // first mip level that is to be uploaded (if >30, upload nothing)
+  SBYTE sm_iLastMipLevel;            // minimum possible mip level
   COLOR sm_colFlat;                  // color of whole shadowmap if shadowmap is flat
   MEX sm_mexOffsetX, sm_mexOffsetY;  // X and Y offset from the begining of the polygon
   MEX sm_mexWidth,   sm_mexHeight;   // width and height of shadow map
@@ -45,12 +47,10 @@ public:
   ULONG *sm_pulCachedShadowMap;   // pointer to cached calculated shadow map
   ULONG *sm_pulDynamicShadowMap;  // pointer to shadow map with dynamic lights
   SLONG sm_slMemoryUsed;          // memory in use by shadow map (in bytes)
-  INDEX sm_iFirstCachedMipLevel;  // first mip level currently cached
-  INDEX sm_iFirstUploadMipLevel;  // first mip level that is to be uploaded (if >30, upload nothing)
   CTimerValue sm_tvLastDrawn;     // timer for shadow uncaching and probing
 
-  PIX sm_pixPolygonSizeU, sm_pixPolygonSizeV;  // dimensions of used part of shadowmap
-  PIX sm_pixUploadWidth,  sm_pixUploadHeight;  // dimensions of last upload size
+  SWORD sm_pixPolygonSizeU, sm_pixPolygonSizeV;  // dimensions of used part of shadowmap
+  SWORD sm_pixUploadWidth,  sm_pixUploadHeight;  // dimensions of last upload size
   ULONG sm_ulInternalFormat;    // last format in which shadowmap was uploaded
   ULONG sm_ulObject;            // for API
   ULONG sm_ulProbeObject;       // for API

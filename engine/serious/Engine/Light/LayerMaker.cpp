@@ -27,6 +27,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <Engine/Templates/StaticArray.cpp>
 #include <Engine/Graphics/GfxLibrary.h>
 #include <Engine/Math/Clipping.inl>
+#include <Engine/Math/Geometry.inl>
 
 #include <Engine/Light/Shadows_internal.h>
 #include <Engine/World/WorldEditingProfile.h>
@@ -233,7 +234,7 @@ void CLayerMaker::CalculateData(void)
   vmex0(1) = -lm_mexOffsetU; //+(1<<(lm_iMipLevel-1));
   vmex0(2) = -lm_mexOffsetV; //+(1<<(lm_iMipLevel-1));
   lm_pbpoPolygon->bpo_mdShadow.GetSpaceCoordinates(
-      lm_pbpoPolygon->bpo_pbplPlane->bpl_pwplWorking->wpl_mvRelative,
+      lm_pbpoPolygon->bpo_pbplPlane->GetMapping(),
       vmex0, lm_vO);
   lm_vO = lm_vO*mPolygonRotation+vPolygonTranslation;
   // get steps for walking in texture in 3D
@@ -243,11 +244,11 @@ void CLayerMaker::CalculateData(void)
   vmexV(1) = (0<<lm_iMipLevel)-lm_mexOffsetU; //+(1<<(lm_iMipLevel-1));
   vmexV(2) = (1<<lm_iMipLevel)-lm_mexOffsetV; //+(1<<(lm_iMipLevel-1));
   lm_pbpoPolygon->bpo_mdShadow.GetSpaceCoordinates(
-      lm_pbpoPolygon->bpo_pbplPlane->bpl_pwplWorking->wpl_mvRelative,
+      lm_pbpoPolygon->bpo_pbplPlane->GetMapping(),
       vmexU, lm_vStepU);
   lm_vStepU = lm_vStepU*mPolygonRotation+vPolygonTranslation;
   lm_pbpoPolygon->bpo_mdShadow.GetSpaceCoordinates(
-      lm_pbpoPolygon->bpo_pbplPlane->bpl_pwplWorking->wpl_mvRelative,
+      lm_pbpoPolygon->bpo_pbplPlane->GetMapping(),
       vmexV, lm_vStepV);
   lm_vStepV = lm_vStepV*mPolygonRotation+vPolygonTranslation;
   lm_vStepU-=lm_vO;
@@ -281,8 +282,8 @@ void CLayerMaker::CalculateData(void)
 inline BOOL TestPointInPolygon(CBrushPolygon &bpo, const FLOAT3D &v)
 {
   // find major axes of the polygon plane
-  INDEX iMajorAxis1 = bpo.bpo_pbplPlane->bpl_iPlaneMajorAxis1;
-  INDEX iMajorAxis2 = bpo.bpo_pbplPlane->bpl_iPlaneMajorAxis2;
+  INDEX iMajorAxis1, iMajorAxis2;
+  GetMajorAxesForPlane(bpo.bpo_pbplPlane->bpl_plAbsolute, iMajorAxis1, iMajorAxis2);
   // if the point is not inside the bounding box of polygon (projected to the major plane)
   if (v(iMajorAxis1)<bpo.bpo_boxBoundingBox.Min()(iMajorAxis1)
     ||v(iMajorAxis1)>bpo.bpo_boxBoundingBox.Max()(iMajorAxis1)

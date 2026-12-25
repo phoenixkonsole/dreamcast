@@ -93,7 +93,7 @@ static void ResetScissor( const CDrawPort *pdp)
 // DRAWPORT ROUTINES
 
 // set cloned drawport dimensions
-void CDrawPort::InitCloned( CDrawPort *pdpBase, DOUBLE rMinI,DOUBLE rMinJ, DOUBLE rSizeI,DOUBLE rSizeJ)
+void CDrawPort::InitCloned( CDrawPort *pdpBase, double rMinI,double rMinJ, double rSizeI,double rSizeJ)
 {
   // remember the raster structures
   dp_Raster = pdpBase->dp_Raster;
@@ -156,7 +156,7 @@ CDrawPort::CDrawPort( CRaster *praBase)
 
 /* Clone a drawport */
 CDrawPort::CDrawPort( CDrawPort *pdpBase,
-                      DOUBLE rMinI,DOUBLE rMinJ, DOUBLE rSizeI,DOUBLE rSizeJ)
+                      double rMinI,double rMinJ, double rSizeI,double rSizeJ)
 {
   InitCloned( pdpBase, rMinI,rMinJ, rSizeI,rSizeJ);
 }

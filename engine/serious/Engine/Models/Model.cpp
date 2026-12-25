@@ -303,9 +303,6 @@ CModelData::CModelData()
   md_bIsEdited = FALSE; // not edited by default
 
 	// invalidate mip-model info data
-  for( i=0; i<MAX_MODELMIPS; i++) {
-		md_MipInfos[i].mmpi_PolygonsCt = 0;
-	}
 
   md_Flags = 0;		                                // model flags (flat, reflection mapping)
   md_ShadowQuality = 0;
@@ -323,7 +320,6 @@ CModelData::CModelData()
  */
 void CModelData::Clear(void)
 {
-  INDEX i;
   md_bPreparedForRendering = FALSE;
 
   CAnimData::Clear();
@@ -337,9 +333,8 @@ void CModelData::Clear(void)
   md_aampAttachedPosition.Clear();
   md_acbCollisionBox.Clear();
 
-  for( i=0; i<md_MipCt;           i++) md_MipInfos[i].Clear();
-  for( i=0; i<MAX_COLOR_NAMES;    i++) md_ColorNames[i].Clear();
-  for( i=0; i<MAX_TEXTUREPATCHES; i++) md_mpPatches[i].mp_toTexture.SetData_t( CTString(""));
+  md_MipInfos.Clear();
+  md_mpPatches.Clear();
 
   md_VerticesCt = 0;
   md_FramesCt = 0;
@@ -1258,18 +1253,7 @@ void CModelData::Write_t( CTStream *pFile)  // throw char *
 
   // Save color names (get count of valid names, write count and then write existing names)
   INDEX iValidColorsCt = 0;
-  for( i=0; i<MAX_COLOR_NAMES; i++)
-    if( md_ColorNames[ i] != "")
-      iValidColorsCt++;
   pFile->WriteFullChunk_t( CChunkID("ICLN"), &iValidColorsCt, sizeof(INDEX));
-  for( i=0; i<MAX_COLOR_NAMES; i++)
-  {
-    if( md_ColorNames[ i] != "")
-    {
-      *pFile << i;
-      *pFile << md_ColorNames[ i];
-    }
-  }
 
   // Save AnimData
   CAnimData::Write_t( pFile);
@@ -1490,6 +1474,7 @@ void CModelData::Read_t( CTStream *pFile) // throw char *
 
   // Read all model mip infos
   INDEX ctMipsRejected=0;
+  md_MipInfos.New( md_MipCt);
   for( i=0; i<md_MipCt; i++) { 
     ModelMipInfo mmiDummy; // need one dummy mipmodel info in case of mip level rejection
     // reject mip model in case its even, and not last
@@ -1516,6 +1501,7 @@ void CModelData::Read_t( CTStream *pFile) // throw char *
     ULONG ulOldExistingPatches;
     pFile->ReadFullChunk_t( CChunkID("STMK"), &ulOldExistingPatches, sizeof(ULONG));
     BYTESWAP(ulOldExistingPatches);
+    md_mpPatches.New( MAX_TEXTUREPATCHES);
 
     for( INDEX iPatch=0; iPatch<MAX_TEXTUREPATCHES; iPatch++)
     {
@@ -1538,16 +1524,27 @@ void CModelData::Read_t( CTStream *pFile) // throw char *
   else if( cidPatchChunkID == CChunkID("PTC2"))
   {
     pFile->ExpectID_t( CChunkID("PTC2"));
+    INDEX ctPatches = 0;
+    CModelParts<CModelPatch> ampPatches;
+    ampPatches.New( MAX_TEXTUREPATCHES);
     for( INDEX iPatch=0; iPatch<MAX_TEXTUREPATCHES; iPatch++)
     {
       try
       {
-        md_mpPatches[ iPatch].Read_t(pFile);
+        ampPatches[ iPatch].Read_t(pFile);
+        if( ampPatches[ iPatch].mp_toTexture.GetData()!=NULL) ctPatches = iPatch+1;
       }
       catch(char *strError)
       {
         (void) strError;
       }
+    }
+    md_mpPatches.New( ctPatches);
+    for( INDEX iPatch=0; iPatch<ctPatches; iPatch++)
+    {
+      md_mpPatches[ iPatch].mp_toTexture.Copy( ampPatches[ iPatch].mp_toTexture);
+      md_mpPatches[ iPatch].mp_mexPosition = ampPatches[ iPatch].mp_mexPosition;
+      md_mpPatches[ iPatch].mp_fStretch    = ampPatches[ iPatch].mp_fStretch;
     }
   }
   else
@@ -1693,7 +1690,8 @@ void CModelData::Read_t( CTStream *pFile) // throw char *
   {
     INDEX iExistingColorName;
     *pFile >> iExistingColorName;
-    *pFile >> md_ColorNames[ iExistingColorName];
+    CTString strColorName;  // for the modeler
+    *pFile >> strColorName;
   }
 
   // Read AnimData
@@ -2170,7 +2168,7 @@ void CModelObject::SetColorName( INDEX iColor, CTString &strNewName)
 {
   CModelData *pMD = (CModelData *) GetData();
   ASSERT( iColor < MAX_COLOR_NAMES);
-  pMD->md_ColorNames[ iColor] = strNewName;
+  (void)pMD;
 }
 //--------------------------------------------------------------------------------------------
 /*
@@ -2180,7 +2178,8 @@ CTString CModelObject::GetColorName( INDEX iColor)
 {
   CModelData *pMD = (CModelData *) GetData();
   ASSERT( iColor < MAX_COLOR_NAMES);
-  return pMD->md_ColorNames[ iColor];
+  (void)pMD;
+  return "";
 }
 //--------------------------------------------------------------------------------------------
 /*

@@ -379,7 +379,14 @@ typedef SLONG   PIX;    // pixel coordinates
 typedef SLONG   TEX;    // texel coordinates
 typedef SLONG   MEX;    // texels in mip-level 0
 typedef float   FLOAT;
+#ifdef SAM_PORT
+// The SH-4 calculates with single precision only at full speed, and a level
+// with every coordinate in both precisions does not fit into 16 MB. Files keep
+// their doubles, see ReadDoubles.
+typedef float   DOUBLE;
+#else
 typedef double  DOUBLE;
+#endif
 typedef float   ANGLE;
 typedef float   TIME;
 typedef FLOAT   RANGE;

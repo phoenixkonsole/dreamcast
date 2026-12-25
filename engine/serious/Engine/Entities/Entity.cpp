@@ -1439,7 +1439,7 @@ void CEntity::FindShadingInfo(void)
 
     MEX2D vmexShadow;
     _pbpoNear->bpo_mdShadow.GetTextureCoordinates(
-      _pbpoNear->bpo_pbplPlane->bpl_pwplWorking->wpl_mvRelative,
+      _pbpoNear->bpo_pbplPlane->GetMapping(),
       _vNearPoint, vmexShadow);
     CBrushShadowMap &bsm = _pbpoNear->bpo_smShadowMap;
     INDEX iMipLevel = bsm.sm_iFirstMipLevel;

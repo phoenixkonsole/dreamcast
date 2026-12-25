@@ -47,10 +47,6 @@ void CBrushVertex::SetAbsolutePosition(const DOUBLE3D &vAbsolute)
   bvx_vdPreciseRelative = vRelative;
   bvx_vAbsolute = DOUBLEtoFLOAT(vAbsolute);
   bvx_vRelative = DOUBLEtoFLOAT(vRelative);
-  if(bvx_pwvxWorking!=NULL)
-  {
-    bvx_pwvxWorking->wvx_vRelative = bvx_vRelative;
-  }
 }
 
 /*
@@ -83,7 +79,7 @@ void CBrushPolygon::CreateBSPPolygon(BSPPolygon<DOUBLE, 3> &bspo)
   CBrushPolygon &brpo = *this;
 
   // set the plane of the bsp polygon
-  ((DOUBLEplane3D &)bspo) = *brpo.bpo_pbplPlane->bpl_ppldPreciseAbsolute;
+  ((DOUBLEplane3D &)bspo) = brpo.bpo_pbplPlane->bpl_plAbsolute;
   bspo.bpo_ulPlaneTag = (size_t)brpo.bpo_pbscSector->bsc_abplPlanes.Index(brpo.bpo_pbplPlane);
 
   // create the array of edges in the bsp polygon
@@ -229,9 +225,7 @@ void CBrushPolygon::Clear(void)
 {
   bpo_abpePolygonEdges.Clear();
   bpo_smShadowMap.Clear();
-  bpo_abptTextures[0].Clear();
-  bpo_abptTextures[1].Clear();
-  bpo_abptTextures[2].Clear();
+  bpo_abptTextures.Clear();
   DiscardShadingInfos();
 };
 // discard all cached shading info for models

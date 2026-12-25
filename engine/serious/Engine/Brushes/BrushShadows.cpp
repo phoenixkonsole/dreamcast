@@ -95,7 +95,7 @@ void CBrushPolygon::InitializeShadowMap(void)
     // find mapping coordinates for first vertex
     MEX2D vTexture;
     bpo_mdShadow.GetTextureCoordinates(
-      bpo_pbplPlane->bpl_pwplWorking->wpl_mvRelative, v0, vTexture);
+      bpo_pbplPlane->GetMapping(), v0, vTexture);
     // add the vertex to the box
     boxPolygonMap |= vTexture;
   }
@@ -195,6 +195,44 @@ FLOAT CBrushShadowLayer::GetLightStrength(PIX pixU, PIX pixV, FLOAT fLRRatio, FL
   return Lerp( Lerp(fUL, fUR, fLRRatio), Lerp(fDL, fDR, fLRRatio), fUDRatio);
 }
 
+// Leave out the finest levels of the masks: they take most of the memory, and
+// the shadow maps made of them do in video memory.
+void CBrushShadowMap::CoarserShadows(void)
+{
+  extern int samShadowSize;
+  while( sm_iFirstMipLevel<sm_iLastMipLevel-3
+      && (sm_mexWidth>>sm_iFirstMipLevel)*(sm_mexHeight>>sm_iFirstMipLevel)>samShadowSize*samShadowSize) {
+    sm_iFirstMipLevel++;
+    sm_pixPolygonSizeU >>= 1;
+    sm_pixPolygonSizeV >>= 1;
+    FOREACHINLIST(CBrushShadowLayer, bsl_lnInShadowMap, bsm_lhLayers, itbsl) {
+      CBrushShadowLayer &bsl = *itbsl;
+      const SLONG slFirst = bsl.bsl_pixSizeU*bsl.bsl_pixSizeV;
+      bsl.bsl_pixMinU  >>= 1;
+      bsl.bsl_pixMinV  >>= 1;
+      bsl.bsl_pixSizeU >>= 1;
+      bsl.bsl_pixSizeV >>= 1;
+      if( bsl.bsl_pubLayer==NULL) continue;
+      const SLONG slRest = SLONG(bsl.bsl_slSizeInPixels)-slFirst;
+      UBYTE *pubNew = NULL;
+      if( slRest>0) {
+        const SLONG slBytes = (slRest+7)/8;
+        const SLONG slAvailable = (bsl.bsl_slSizeInPixels+7)/8 - slFirst/8;
+        const UBYTE *pub = bsl.bsl_pubLayer + slFirst/8;
+        const INDEX iShift = slFirst&7;
+        pubNew = (UBYTE*)AllocMemory(slBytes);
+        for( SLONG i=0; i<slBytes; i++) {
+          pubNew[i] = UBYTE( (pub[i] | (i+1<slAvailable ? pub[i+1]<<8 : 0)) >>iShift);
+        }
+      }
+      FreeMemory(bsl.bsl_pubLayer);
+      bsl.bsl_pubLayer = pubNew;
+      bsl.bsl_slSizeInPixels = Max( slRest, (SLONG)0);
+      if( pubNew==NULL) bsl.bsl_ulFlags |= BSLF_ALLDARK;  // less than a texel
+    }
+  }
+}
+
 void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
 {
   BOOL bUncalculated = FALSE;
@@ -218,7 +256,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
       pbsl->bsl_plsLightSource = NULL;
 
       // read the layer data
-      *pstrm>>pbsl->bsl_ulFlags;    // flags
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_ulFlags = i; }    // flags
       // if it is new version
       if (pbsl->bsl_ulFlags&BSLF_RECTANGLE) {
         SLONG slLayerSize;
@@ -231,10 +269,10 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
           pbsl->bsl_pubLayer = NULL;
         }
         // read layer rectangle
-        *pstrm>>pbsl->bsl_pixMinU;
-        *pstrm>>pbsl->bsl_pixMinV;
-        *pstrm>>pbsl->bsl_pixSizeU;
-        *pstrm>>pbsl->bsl_pixSizeV;
+        { INDEX i;  *pstrm>>i;  pbsl->bsl_pixMinU = i; }
+        { INDEX i;  *pstrm>>i;  pbsl->bsl_pixMinV = i; }
+        { INDEX i;  *pstrm>>i;  pbsl->bsl_pixSizeU = i; }
+        { INDEX i;  *pstrm>>i;  pbsl->bsl_pixSizeV = i; }
       // if it is old version
       } else {
         // skip it
@@ -257,8 +295,8 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
   } else if (pstrm->PeekID_t()==CChunkID("SHLA")) {  // shadow layers
     pstrm->ExpectID_t("SHLA");
     // read polygon size
-    *pstrm>>sm_pixPolygonSizeU;
-    *pstrm>>sm_pixPolygonSizeV;
+    { INDEX i;  *pstrm>>i;  sm_pixPolygonSizeU = i; }
+    { INDEX i;  *pstrm>>i;  sm_pixPolygonSizeV = i; }
 
     // read number of layers
     INDEX ctLayers;
@@ -276,7 +314,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
       pbsl->bsl_plsLightSource = NULL;
 
       // read the layer data
-      *pstrm>>pbsl->bsl_ulFlags;    // flags
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_ulFlags = i; }    // flags
       SLONG slLayerSize;
       *pstrm>>slLayerSize;
       if (slLayerSize != 0) {
@@ -286,10 +324,10 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
       pbsl->bsl_pubLayer = NULL;
       pbsl->bsl_ulFlags&=~BSLF_CALCULATED;
       // read layer rectangle
-      *pstrm>>pbsl->bsl_pixMinU;
-      *pstrm>>pbsl->bsl_pixMinV;
-      *pstrm>>pbsl->bsl_pixSizeU;
-      *pstrm>>pbsl->bsl_pixSizeV;
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_pixMinU = i; }
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_pixMinV = i; }
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_pixSizeU = i; }
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_pixSizeV = i; }
 
     }
   // if the new version of layers information is really saved here
@@ -300,8 +338,8 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
     *pstrm>>iVersion;
     ASSERT(iVersion==VERSION_CURRENT);
     // read polygon size
-    *pstrm>>sm_pixPolygonSizeU;
-    *pstrm>>sm_pixPolygonSizeV;
+    { INDEX i;  *pstrm>>i;  sm_pixPolygonSizeU = i; }
+    { INDEX i;  *pstrm>>i;  sm_pixPolygonSizeV = i; }
 
     // read number of layers
     INDEX ctLayers;
@@ -319,8 +357,8 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
       pbsl->bsl_plsLightSource = NULL;
 
       // read the layer data
-      *pstrm>>pbsl->bsl_ulFlags;    // flags
-      *pstrm>>pbsl->bsl_slSizeInPixels;
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_ulFlags = i; }    // flags
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_slSizeInPixels = i; }
       if (pbsl->bsl_slSizeInPixels != 0) {
         SLONG slLayerSize = (pbsl->bsl_slSizeInPixels+7)/8;
         pbsl->bsl_pubLayer = (UBYTE *)AllocMemory(slLayerSize);
@@ -330,10 +368,10 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
         pbsl->bsl_pubLayer = NULL;
       }
       // read layer rectangle
-      *pstrm>>pbsl->bsl_pixMinU;
-      *pstrm>>pbsl->bsl_pixMinV;
-      *pstrm>>pbsl->bsl_pixSizeU;
-      *pstrm>>pbsl->bsl_pixSizeV;
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_pixMinU = i; }
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_pixMinV = i; }
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_pixSizeU = i; }
+      { INDEX i;  *pstrm>>i;  pbsl->bsl_pixSizeV = i; }
 
       // fixup for old levels before alllight and alldark flags
       if ((pbsl->bsl_ulFlags&BSLF_CALCULATED)
@@ -343,6 +381,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
         pbsl->bsl_ulFlags|=BSLF_ALLLIGHT;
       }
     }
+    CoarserShadows();
   }
 
   // if some layers are uncalculated
@@ -361,8 +400,8 @@ void CBrushShadowMap::WriteLayers_t( CTStream *pstrm) // throw char *
   *pstrm<<INDEX(VERSION_CURRENT);
 
   // write polygon size
-  *pstrm<<sm_pixPolygonSizeU;
-  *pstrm<<sm_pixPolygonSizeV;
+  *pstrm<<INDEX(sm_pixPolygonSizeU);
+  *pstrm<<INDEX(sm_pixPolygonSizeV);
 
   // write number of layers
   INDEX ctLayers = 0;
@@ -380,19 +419,19 @@ void CBrushShadowMap::WriteLayers_t( CTStream *pstrm) // throw char *
       continue;
     }
     // write the layer data
-    *pstrm<<bsl.bsl_ulFlags;    // flags
+    *pstrm<<INDEX(bsl.bsl_ulFlags);    // flags
     if (bsl.bsl_pubLayer == NULL ) {
       *pstrm<<SLONG(0);
     } else {
-      *pstrm<<bsl.bsl_slSizeInPixels;
+      *pstrm<<INDEX(bsl.bsl_slSizeInPixels);
       SLONG slLayerSize = (bsl.bsl_slSizeInPixels+7)/8;
       pstrm->Write_t(bsl.bsl_pubLayer, slLayerSize); // the bit packed layer mask
     }
     // write layer rectangle
-    *pstrm<<bsl.bsl_pixMinU;
-    *pstrm<<bsl.bsl_pixMinV;
-    *pstrm<<bsl.bsl_pixSizeU;
-    *pstrm<<bsl.bsl_pixSizeV;
+    *pstrm<<INDEX(bsl.bsl_pixMinU);
+    *pstrm<<INDEX(bsl.bsl_pixMinV);
+    *pstrm<<INDEX(bsl.bsl_pixSizeU);
+    *pstrm<<INDEX(bsl.bsl_pixSizeV);
   }
 }
 
@@ -510,7 +549,7 @@ void CBrushShadowMap::FindLightRectangle(CLightSource &ls, class CLightRectangle
 
     Vector<MEX, 2> vmexHotPoint;
     bpoPolygon.bpo_mdShadow.GetTextureCoordinates(
-      bpoPolygon.bpo_pbplPlane->bpl_pwplWorking->wpl_mvRelative, vHotPoint, vmexHotPoint);
+      bpoPolygon.bpo_pbplPlane->GetMapping(), vHotPoint, vmexHotPoint);
 
     if( !(bpoPolygon.bpo_ulFlags&BPOF_DARKCORNERS)) {
       lr.lr_fpixHotU = FLOAT(vmexHotPoint(1)+sm_mexOffsetX+(1<<iMipLevel))/(1L<<iMipLevel);

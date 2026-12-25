@@ -75,6 +75,24 @@ struct ENGINE_API ModelMipInfo
 	void Write_t( CTStream *ostrFile); // throw char *
 };
 
+// Parts of a model there may be 32 of, but of which there are only a few: with
+// room for all of them each model took more than 5 KB before its first vertex.
+template<class Type> class CModelParts {
+private:
+  Type *mp_pt;
+  INDEX mp_ct;
+  CModelParts(const CModelParts &);
+public:
+  CModelParts(void) : mp_pt(NULL), mp_ct(0) {};
+  ~CModelParts(void) { Clear(); };
+  void Clear(void) { delete[] mp_pt;  mp_pt = NULL;  mp_ct = 0; };
+  void New(INDEX ct) { Clear();  if (ct>0) mp_pt = new Type[ct];  mp_ct = ct; };
+  INDEX Count(void) const { return mp_ct; };
+  // reading what is not there gives an empty one
+  Type &operator[](INDEX i) { static Type tNone;  return i<mp_ct ? mp_pt[i] : tNone; };
+  const Type &operator[](INDEX i) const { return ((CModelParts&)*this)[i]; };
+};
+
 class ENGINE_API CModelData : public CAnimData {
 public:
 	INDEX md_VerticesCt;														// number of vertices in model
@@ -87,10 +105,9 @@ public:
   CStaticArray<ULONG> md_VertexMipMask;						// array of vertice masks telling in which mip model some vertex exists [VerticesCt]
   INDEX md_MipCt;																	// number of mip-models
   float md_MipSwitchFactors[MAX_MODELMIPS];			// array of mip factors determing where mip-models switch
-  struct ModelMipInfo md_MipInfos[MAX_MODELMIPS];	// contains how many polygons and which contains which vertices (different for each mip-model)
+  CModelParts<ModelMipInfo> md_MipInfos;	// contains how many polygons and which contains which vertices (different for each mip-model)
   MEX md_Width, md_Height;												// size of texture, used for checking validiti of surfaces
-  CModelPatch md_mpPatches[MAX_TEXTUREPATCHES];    // patches themselfs
-	CTString md_ColorNames[MAX_COLOR_NAMES];        // strings containing edited color names
+  CModelParts<CModelPatch> md_mpPatches;    // patches themselfs
   ULONG md_Flags;		      												// model flags (face froward, reflesction mapping)
   SLONG md_ShadowQuality;	          							// determines maximum shadow quality
 	FLOAT3D md_Stretch;															// stretch vector (static one, dynamic one is in model object)

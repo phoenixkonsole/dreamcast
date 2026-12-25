@@ -119,7 +119,6 @@ void CBrushSector::FromObjectSector_t(CObjectSector &osc) // throw char *
   INDEX ctVertices = osc.osc_aovxVertices.Count();
   // create that much vertices in brush
   bsc_abvxVertices.New(ctVertices);
-  bsc_awvxVertices.New(ctVertices);
   // copy all vertices and set their indices
   for(INDEX iVertex=0; iVertex<ctVertices; iVertex++) {
     bsc_abvxVertices[iVertex].bvx_vdPreciseRelative = osc.osc_aovxVertices[iVertex];
@@ -133,7 +132,6 @@ void CBrushSector::FromObjectSector_t(CObjectSector &osc) // throw char *
   INDEX ctPlanes = osc.osc_aoplPlanes.Count();
   // create that much planes in brush
   bsc_abplPlanes.New(ctPlanes);
-  bsc_awplPlanes.New(ctPlanes);
   // copy all planes and set their indices
   for(INDEX iPlane=0; iPlane<ctPlanes; iPlane++) {
     bsc_abplPlanes[iPlane].bpl_pldPreciseRelative = osc.osc_aoplPlanes[iPlane];
@@ -146,19 +144,14 @@ void CBrushSector::FromObjectSector_t(CObjectSector &osc) // throw char *
   INDEX ctEdges = osc.osc_aoedEdges.Count();
   // create that much edges in brush
   bsc_abedEdges.New(ctEdges);
-  bsc_awedEdges.New(ctEdges);
   // for all edges in object
   for(INDEX iEdge=0; iEdge<ctEdges; iEdge++) {
     CObjectEdge &oed = osc.osc_aoedEdges[iEdge];  // object edge alias
     CBrushEdge &bed = bsc_abedEdges[iEdge];      // brush edge alias
-    CWorkingEdge &wed = bsc_awedEdges[iEdge];
     // set the brush edge
     bed.bed_pbvxVertex0 = &bsc_abvxVertices[oed.oed_Vertex0->ovx_Index];
     bed.bed_pbvxVertex1 = &bsc_abvxVertices[oed.oed_Vertex1->ovx_Index];
     // set the working edge
-    bed.bed_pwedWorking = &wed;
-    wed.wed_iwvx0 = oed.oed_Vertex0->ovx_Index;
-    wed.wed_iwvx1 = oed.oed_Vertex1->ovx_Index;
     // set object edge index
     oed.oed_Index = iEdge;
   }

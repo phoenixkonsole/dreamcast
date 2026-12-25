@@ -48,8 +48,6 @@ public:
  */
 class CWorkingPlane {
 public:
-  FLOATplane3D wpl_plRelative;  // coordinates in brush space
-  CMappingVectors wpl_mvRelative;  // mapping vectors in brush space
   FLOATplane3D wpl_plView;      // coordinates in view space
   CMappingVectors wpl_mvView;   // mapping vectors in view space
   CPlanarGradients wpl_pgOoK;   // plane gradients in default mapping

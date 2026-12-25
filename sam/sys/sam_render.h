@@ -37,7 +37,7 @@ void SamR_Init();
 void SamR_Projection(const float *m);        // column by column like OpenGL, NULL: identity
 void SamR_View(const float *m);
 void SamR_TextureMatrix(const float *m);
-void SamR_ClipPlane(const double *plane, bool on);  // in view space
+void SamR_ClipPlane( const float *plane, bool on);  // in view space
 void SamR_DepthRange(float nearest, float farthest);
 void SamR_Viewport(int x, int y, int w, int h);     // y counts from the bottom
 void SamR_Scissor(int x, int y, int w, int h);
