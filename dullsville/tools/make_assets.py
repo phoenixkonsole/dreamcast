@@ -96,7 +96,7 @@ p.text(168, 42, "BEIGE", 40, (250, 240, 220), 4); p.text(168, 88, "NOW IN BEIGE!
 p = Pic(256, 128, (70, 110, 190)); p.box(0, 0, 256, 128, None, 5); p.dot(48, 64, 26, (170, 170, 190), 3); p.dot(42, 58, 6, (150, 150, 170)); p.dot(58, 70, 5, (150, 150, 170))
 p.text(162, 34, "MUSEUM", 32, (255, 255, 255), 4); p.text(162, 66, "OF LINT", 32, (255, 206, 60), 4); p.text(162, 102, "LAST VISITOR: 1987", 13, (220, 235, 255)); tex["SIGN3"] = p.done()
 p = Pic(256, 64, (255, 120, 170)); p.box(0, 0, 256, 64, None, 4); p.text(128, 23, "REGRET & RESPRAY", 20.5, (255, 255, 255), 4); p.text(128, 48, "NO QUESTIONS, NO REFUNDS", 13, (70, 30, 60)); tex["SPRAY"] = p.done()
-# --- the picture for the corner: photo/toasty.png (cut out, not in the repository) or a slice of toast
+# --- the picture for the corner: photo/toasty.png (cut out) or a slice of toast
 photo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../photo/toasty.png")
 if os.path.exists(photo):
     im = Image.open(photo).convert("RGBA"); im = im.resize((round(244 * im.width / im.height), 244), Image.LANCZOS)

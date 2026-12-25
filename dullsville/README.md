@@ -57,7 +57,7 @@ Driften und starkes Bremsen hinterlassen Reifenspuren.
 **Passanten:** Büroleute, Spaziergänger, Jogger und Inlineskater sind unterwegs, manche überqueren die Straße.
 Wer jemanden umfährt, bekommt in der freien Fahrt sofort zwei Sterne und einen Spruch oder ein „TOASTY!“ unten rechts;
 das Opfer schwebt als Geist davon. Omas öffnen rechtzeitig ihren Regenschirm und fliegen weg.
-Das Bild kommt aus `photo/toasty.png` (freigestellt, mit Transparenz). Es liegt nicht im Repository; fehlt es,
+Das Bild kommt aus `photo/toasty.png` (freigestellt, mit Transparenz). Fehlt es,
 erscheint eine Scheibe Toast.
 
 **Ordnungsamt:** Rammen und Sachschaden bringen in der freien Fahrt bis zu fünf Sterne. Außer
