@@ -5,6 +5,7 @@
 #include <arch/cache.h>
 #include <dc/vblank.h>
 #include <kos/dbgio.h>
+#include <dc/scif.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -32,7 +33,7 @@ void qrx_mutex_free(void *m) { qrx_free(m); }
 void serial_write(const char *s)
 {
     static mutex_t m = MUTEX_INITIALIZER;
-    mutex_lock(&m); dbgio_write_str(s); mutex_unlock(&m);
+    mutex_lock(&m); scif_write_buffer((const uint8_t *)s, (int)strlen(s), 1); mutex_unlock(&m);
 }
 void qrx_log(const char *fmt, ...)
 {
@@ -88,7 +89,10 @@ void *qrx_memalign(size_t al, size_t n)
     if (n >= 1u << 24) return NULL;
     if (!p) return memalign(al, n);
 again:
+    dbgio_disable();                                        /* (KallistiOS says every time that there is no more, at 57600 baud) */
     raw = al > 16 ? memalign(al, n + al) : malloc(n + 16);
+    dbgio_enable();
+    if (!raw && n >= 0x10000 && video_gives()) goto again;
     if (!raw && n < 0x30000 && proc_gives(n + al)) goto again;      /* (programs can do without the big ones) */
     if (!raw) { if (input_debug) mem_report(p, n); return NULL; }
     u = raw + (al > 16 ? al : 16);

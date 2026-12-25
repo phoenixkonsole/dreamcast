@@ -299,7 +299,7 @@ struct qwin; uint32_t qw_flat_free(void *w);
                  ('#define QW_MAXCLS 256', '#define QW_MAXCLS 96'), ('#define QW_MAXMENU 64', '#define QW_MAXMENU 40'), ('#define QW_MAXQ 512', '#define QW_MAXQ 256'),
                  ('#define QW_MAXMOD 64', '#define QW_MAXMOD 32')],
     'qrx_win32_main.c': [('        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;', '        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;\n        else if (!strcmp(argv[i], "-fps")) setenv("QRX_FPS", "1", 1);'),
-             ('        else if (!strcmp(argv[i], "-T")) w->trace = 1;', '        else if (!strcmp(argv[i], "-T")) w->trace = 1;\n        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) w->trace = atoi(argv[++i]);     /* ms since the start of the machine */'), ('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
+             ('        else if (!strcmp(argv[i], "-T")) w->trace = 1;', '        else if (!strcmp(argv[i], "-T")) w->trace = 1;\n        else if (!strcmp(argv[i], "--paged")) { extern int qw_paged; qw_paged = 1; }\n        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) w->trace = atoi(argv[++i]);     /* ms since the start of the machine */'), ('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
     'backend_headless.c': [('uint64_t qw_real_us(void) { struct', 'static uint64_t hl_real_us(void) { struct')],
     'sound_ec64.c': [('#if defined(__m68k64__)\n', '#include "sound_dc.h"\n#if defined(QRX_DC)\n'), ('#define MIX_RATE 48000u', '#define MIX_RATE 22050u'),
                      ('    case 4:\n        q[14] =', '    case 4:\n        qw_ec64_mix(w);                         /* programs wait for a position in a loop that calls nothing else */\n        q[14] ='),
@@ -324,7 +324,9 @@ struct qwin; uint32_t qw_flat_free(void *w);
                   ('#include <ucontext.h>', ''), ('#elif defined(__m68k64__)', '#elif defined(QRX_DC)\n#include "co_dc.h"\n#elif defined(__m68k64__)'),
                   ('#define QT_CSTACK (256u * 1024u)', '#define QT_CSTACK (64u * 1024u)'), ('#define QT_GUEST_STACK (1024u * 1024u)', '#define QT_GUEST_STACK (256u * 1024u)'),
                   ('if (!stack_bytes || stack_bytes < 64u * 1024u) stack_bytes', 'if (stack_bytes < 64u * 1024u || stack_bytes > 256u * 1024u) stack_bytes')],
-    'compat.c': [('#elif defined(__linux__)\n    /* a host build', '#elif defined(QRX_DC)\n    { char cmd[120], err[160]; extern void *qrx_launch(const char *, const char *, void *, char *, int); extern void *qcon_current(void);\n    snprintf(cmd, sizeof cmd, "-P \\"%s\\"", p->file);\n    if (!qrx_launch("/cd/Runtimes/qrx-win32", cmd, qcon_current(), err, sizeof err)) { qw_log(w, "%s", err); return 0; }\n    p->started = 1; return 1; }\n#elif defined(__linux__)\n    /* a host build'),
+    'compat.c': [('{ "shell32", "SHGetFileInfoA", 5, c_ok0 },', '{ "shell32", "SHGetFileInfoA", 5, c_ok0 }, { "shell32", "SHAddToRecentDocs", 2, c_ok0 }, { "kernel32", "SetFileApisToOEM", 0, c_ok0 }, { "kernel32", "SetFileApisToANSI", 0, c_ok0 }, { "kernel32", "GetSystemTimeAdjustment", 3, c_GetSystemTimeAdjustment },'),
+                 ('FN(c_timeSetEvent) {', 'FN(c_GetSystemTimeAdjustment) { if (a[0]) WR32(a[0], 100000); if (a[1]) WR32(a[1], 100000); if (a[2]) WR32(a[2], 1); return 1; }\nFN(c_timeSetEvent) {'),
+                 ('#elif defined(__linux__)\n    /* a host build', '#elif defined(QRX_DC)\n    { char cmd[120], err[160]; extern void *qrx_launch(const char *, const char *, void *, char *, int); extern void *qcon_current(void);\n    snprintf(cmd, sizeof cmd, "-P \\"%s\\"", p->file);\n    if (!qrx_launch("/cd/Runtimes/qrx-win32", cmd, qcon_current(), err, sizeof err)) { qw_log(w, "%s", err); return 0; }\n    p->started = 1; return 1; }\n#elif defined(__linux__)\n    /* a host build'),
                  ('"qrxp.%ld.%d", (long)getpid()', '"/ram/qrxp.%lx.%d", (long)(uintptr_t)&g_p'),
                  ('    if (!c || !*c) return REG_FILE_OLD;', '    return "/ram/" REG_FILE_OLD;'), ('#define MAXSYNC 1024', '#define MAXSYNC 256'),
                  ('static char g_atom[256][256];', 'static char g_atom[64][256];'), ('#define PROP_MAX 512', '#define PROP_MAX 128'), late('char', 'g_known', '[REG_KEYS][160]'), ('x.st_dev == y.st_dev && x.st_ino == y.st_ino;', '!strcmp(a, b);          /* the Dreamcast numbers no files */'),
@@ -333,6 +335,7 @@ struct qwin; uint32_t qw_flat_free(void *w);
                  ('    WR32(p + 16, 1024u << 20); WR32(p + 20, 900u << 20);', '    WR32(p + 16, 64u << 20); WR32(p + 20, 48u << 20);')],
     'files.c': [('#if !defined(__AROS__) && !defined(__m68k64__)', '#if !defined(__AROS__) && !defined(__m68k64__) && !defined(QRX_DC)'), ('#define QF_MAX 512', '#define QF_MAX 48'), ('    char dir[1024], pat[256];', '    char dir[400], pat[256];'), ('    char host[1100]; ', '    char host[400]; '),
                 # the disc cannot be written: a file that is not there is one of the RAM disk
+                ('        host_path(rel, host, sizeof(host));\n        hs = strrchr(host', '        map_path(w, win, host, sizeof(host));\n        hs = strrchr(host'),
                 # the disc cannot be written: what a program writes is in the RAM disk, by its last name, and found there first
                 ('    host_path(rel, host, max);\n}', '''    host_path(rel, host, max);
     {
@@ -343,13 +346,16 @@ struct qwin; uint32_t qw_flat_free(void *w);
         if (host[0] != '/' && !strchr(host, ':')) { if (!getcwd(t, sizeof t)) t[0] = 0; } else snprintf(t, sizeof t, "%s", host);
         if (!strncmp(t, "/cd", 3) && (!t[3] || t[3] == '/') && *b && strcmp(b, ".") && strcmp(b, "..") && !strpbrk(b, "*?")) {
             snprintf(t, sizeof t, "/ram/%s", b);
-            if (stat(t, &st) == 0 || stat(host, &st)) snprintf(host, max, "%s", t);
+            extern void qrx_meminfo(uint32_t *, uint32_t *, uint32_t *);
+            uint32_t f, x, y;
+            qrx_meminfo(&f, &x, &y);                            /* memory that gets short is for the program */
+            if (stat(t, &st) == 0 || (f > 0x100000u && stat(host, &st))) snprintf(host, max, "%s", t);
         }
     }
 }'''),
                 ('    fp = fopen(host, mode);\n    if (!fp && !strcmp(mode, "r+b"))', '''    fp = fopen(host, mode);
     if (!fp && mode[0] == 'w' && strncmp(host, "/ram/", 5)) {
-        char t[256];
+        char t[256];                                            /* (as short as it may be: it may insist) */
         const char *b = strrchr(host, '/');
         snprintf(t, sizeof t, "/ram/%s", b ? b + 1 : host);
         if ((fp = fopen(t, mode)) != NULL) snprintf(host, sizeof host, "%s", t);
@@ -396,7 +402,26 @@ const qhle qw_extra[] = {
                  ("static const wchar16 st[] = { 'S', 'T', 'A', 'T', 'I', 'C', 0 };", "static const wchar16 st[] = { 'm','s','c','t','l','s','_','s','t','a','t','u','s','b','a','r','3','2', 0 };"),
                  ('cls = qw_alloc(w, 16), rc = qw_alloc(w, 16), b[16], h;', 'cls = qw_alloc(w, 48), rc = qw_alloc(w, 16), b[16], h;'), ('qw_wr_wstr(w, cls, st, 8);', 'qw_wr_wstr(w, cls, st, 20);'),
                  ('    b[0] = 0x00020000u;                               /* WS_EX_STATICEDGE */\n', '')],
-    'user.c': [('static struct { uint32_t h; int n; int32_t right[16]; } sb[4];', 'static struct { uint32_t h; int n; int32_t right[16]; wchar16 text[16][64]; } sb[4];'),
+    'user.c': [('FN(u_AppendMenuW) {', '''static uint32_t menu_info(qwin *w, uint32_t *a, int wide)
+{
+    qmenuitem *it = menu_find(w, a[0], a[1], a[2] != 0, NULL);
+    uint32_t m = RD32(a[3] + 4), to = RD32(a[3] + 36), max = RD32(a[3] + 40), n = 0;
+    if (!it) return 0;
+    if (m & 0x110) WR32(a[3] + 8, it->flags & 0xB64u);
+    if (m & 1) WR32(a[3] + 12, it->flags & 0x108Bu);
+    if (m & 2) WR32(a[3] + 16, it->id);
+    if (m & 4) WR32(a[3] + 20, it->sub);
+    if (m & 0x50) {
+        while (n < 63 && it->text[n]) n++;
+        if (to && max) { if (wide) qw_wr_wstr(w, to, it->text, (int)max); else { char s[64]; uint32_t i; for (i = 0; i < n; i++) s[i] = (char)it->text[i]; for (i = 0; i < n && i < max - 1; i++) x86_wr8(C, to + i, (uint8_t)s[i]); x86_wr8(C, to + i, 0); } }
+        WR32(a[3] + 40, n);
+    }
+    return 1;
+}
+FN(u_GetMenuItemInfoA) { return menu_info(w, a, 0); }
+FN(u_GetMenuItemInfoW) { return menu_info(w, a, 1); }
+FN(u_AppendMenuW) {'''), ('    U("InsertMenuItemA", u_InsertMenuItemA, 4),', '    U("GetMenuItemInfoA", u_GetMenuItemInfoA, 4), U("GetMenuItemInfoW", u_GetMenuItemInfoW, 4), U("InsertMenuItemA", u_InsertMenuItemA, 4),'),
+               ('static struct { uint32_t h; int n; int32_t right[16]; } sb[4];', 'static struct { uint32_t h; int n; int32_t right[16]; wchar16 text[16][64]; } sb[4];'),
                ('    case 0x0002: if (t >= 0) sb[t].h = 0; break;                       /* WM_DESTROY */', '''    case 0x0002: if (t >= 0) sb[t].h = 0; break;                       /* WM_DESTROY */
     case 0x0005: {                                                    /* WM_SIZE, also sent by the parent */
         qwnd *p = x ? W(w, x->parent) : NULL;
@@ -469,13 +494,31 @@ const qhle qw_extra[] = {
                ('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
                ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),
                ('x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);', 'if (!g_vga) g_vga = calloc(4, 65536);\n    if (g_vga) x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);')],
-    'gdi.c': [('    if (!n) return;\n    if (s->pix) {', '    { extern int qw_flat_picture(int, int); if (!n && qw_flat_picture(w, h)) n = (uint32_t *)calloc((size_t)w * (size_t)h, 4); }\n    if (!n) return;\n    if (s->pix) {'),
+    'gdi.c': [('    if (!n) return;\n    if (s->pix) {', '    { extern int qw_flat_picture(int, int); if (!n && qw_flat_picture(w, h)) n = (uint32_t *)calloc(surf_cap(w, h), 4); }\n    if (!n) return;\n    if (s->pix) {'),
               ('    if (d && d->bitmap) dib_sync(w, d->bitmap);', '''    if (d && d->win && d->s) {            /* DirectDraw may have taken the window's picture away: backend_dc.c */
         qwnd *t = win_top(w, W(w, d->win));
         qw_gdi_used = 1;
         if (t && d->s == &t->surf && !t->surf.pix) surf_resize(&t->surf, t->cw, t->ch);
     }
-    if (d && d->bitmap) dib_sync(w, d->bitmap);'''), ('void surf_resize(qsurf *s, int w, int h)\n{', 'int qw_gdi_used;\nvoid surf_resize(qsurf *s, int w, int h)\n{'), ('case 8: return 1024; case 10: return 768;', 'case 8: return 640; case 10: return 480;'), ('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
+    if (d && d->bitmap) dib_sync(w, d->bitmap);'''), ('void surf_resize(qsurf *s, int w, int h)\n{', '''int qw_gdi_used;
+/* a picture nearly as large as the screen has the screen's size at once: going to the whole screen needs no second one */
+static size_t surf_cap(int w, int h) { return w <= 640 && h <= 480 && w >= 560 && h >= 380 ? 640u * 480u : (size_t)w * (size_t)h; }
+static void surf_layout(qsurf *s, int w, int h)
+{
+    int y, k = w < s->w ? w : s->w, m = h < s->h ? h : s->h;
+    if (w <= s->w) for (y = 0; y < m; y++) memmove(s->pix + (size_t)y * (size_t)w, s->pix + (size_t)y * (size_t)s->w, (size_t)k * 4);
+    else for (y = m; y-- > 0; ) {
+        memmove(s->pix + (size_t)y * (size_t)w, s->pix + (size_t)y * (size_t)s->w, (size_t)k * 4);
+        memset(s->pix + (size_t)y * (size_t)w + k, 0, (size_t)(w - k) * 4);
+    }
+    if (h > m) memset(s->pix + (size_t)m * (size_t)w, 0, (size_t)(h - m) * (size_t)w * 4);
+    s->w = w; s->h = h;
+}
+void surf_resize(qsurf *s, int w, int h)
+{'''), ('    if (s->pix && s->w == w && s->h == h) return;\n    n = (uint32_t *)calloc((size_t)w * (size_t)h, 4);', '''    if (s->pix && s->w == w && s->h == h) return;
+    if (s->pix && surf_cap(w, h) == surf_cap(s->w, s->h) && surf_cap(w, h) >= (size_t)w * (size_t)h) { surf_layout(s, w, h); return; }
+    n = (uint32_t *)calloc(surf_cap(w, h), 4);
+    if (!n && s->pix && surf_cap(w, h) > 40000u) { free(s->pix); s->pix = NULL; n = (uint32_t *)calloc(surf_cap(w, h), 4); }    /* better empty than none */'''), ('case 8: return 1024; case 10: return 768;', 'case 8: return 640; case 10: return 480;'), ('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
     # Memory of surfaces when it is needed: a Direct3D program has its textures in system memory and once more on
     # the card, and its depth buffer and frame there, too, which the PowerVR holds.
     'dx.c': [('    uint32_t fourcc, cmem, csize;', '    int late, from; uint32_t fromg;  /* no memory yet; the texture loaded into it */\n    uint32_t fourcc, cmem, csize;'),

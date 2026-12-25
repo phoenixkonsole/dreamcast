@@ -16,7 +16,7 @@
  * does not fit (memory elsewhere, code where data is), x86_unflat() returns to the tests of every access. */
 #include "sh4emit.h"
 #ifndef J86_LIMIT
-#define J86_LIMIT (2048u * 1024)        /* code of one program at most, */
+#define J86_LIMIT (1024u * 1024)        /* code of one program at most, */
 #endif
 #ifndef J86_ENOUGH
 #define J86_ENOUGH (768u * 1024)        /* and as long as others may need the memory */
@@ -67,7 +67,7 @@ typedef struct j86_state {
     uint32_t seen[128];                 /* pages that may be in a site, by the low 12 bits of their number */
     uint8_t warm[4096], churn[256], ftop[256];
     uint8_t *chunk, *all[J86_LIMIT / J86_CHUNK + 1];
-    unsigned used, nall, warmth;            /* warmth: J86_WARM, more once not all of the program fits */
+    unsigned used, nall, have, warmth;            /* warmth: J86_WARM, more once not all of the program fits */
     uint32_t blocks, bytes, flushes, killed;
     j86_softw soft[J86_SOFT];
     unsigned nsoft; int calm;
@@ -159,7 +159,7 @@ static void j86_page_lost(x86cpu *c, uint32_t a, x86page *p)
     j86_forget_page(c, a);
     if (p->flags & X86_PG_CODE) j86_holds(c, a & ~X86_PAGE_MASK, X86_PAGE_SIZE, 1);
 }
-static void j86_drop(x86cpu *c)                                 /* all translations */
+static void j86_drop(x86cpu *c, int keep)                       /* all translations; keep: not their memory */
 {
     j86_state *j = c->j_state;
     unsigned i;
@@ -167,15 +167,15 @@ static void j86_drop(x86cpu *c)                                 /* all translati
     memset(j->hash, 0, sizeof j->hash); memset(j->page, 0, sizeof j->page); memset(j->seen, 0, sizeof j->seen);
     for (i = 0; i < J86_SOFT; i++) j->soft[i].l = NULL;
     j->sites = NULL; j->used = J86_CHUNK; j->chunk = NULL;
-    for (i = 0; i < j->nall; i++) J86_FREE(j->all[i]);
+    if (!keep) { for (i = 0; i < j->have; i++) J86_FREE(j->all[i]); j->have = 0; }
     j->nall = 0; j->bytes = 0; j->flushes++;
 }
 /* From now on every mapped page is where the program sees it, and its code below `end` */
-void x86_flat(x86cpu *c, uint32_t end) { if (c->j_state) j86_drop(c); c->flat = 1; c->j_r5 = end; }
+void x86_flat(x86cpu *c, uint32_t end) { if (c->j_state) j86_drop(c, 0); c->flat = 1; c->j_r5 = end; }
 void x86_unflat(x86cpu *c, const char *why, uint32_t a)
 {
     if (!c->flat) return;
-    if (c->j_state) j86_drop(c);
+    if (c->j_state) j86_drop(c, 0);
     c->flat = 0; c->j_r5 = 0xFFFFF003u;
     fprintf(stderr, "qrx: every memory access is tested from here on: %s (%08lx)\n", why, (unsigned long)a);
 }
@@ -194,7 +194,7 @@ void x86_text(x86cpu *c, uint32_t a, uint32_t n, int change)
 static void j86_free(x86cpu *c)
 {
     if (!c->j_state) return;
-    j86_drop(c);
+    j86_drop(c, 0);
     free(c->j_state);
     c->j_state = NULL;
 }

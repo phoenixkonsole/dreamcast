@@ -1142,6 +1142,7 @@ static uint8_t *j86_space(j86_state *j, unsigned n)
 {
     if (j->used + n > J86_CHUNK || !j->chunk) {
         uint8_t *m;
+        if (j->nall < j->have) { j->chunk = j->all[j->nall++]; j->used = 0; return j->chunk; }
         if (j->nall >= J86_ENOUGH / J86_CHUNK) {
 #ifdef __linux__
             return NULL;
@@ -1149,11 +1150,11 @@ static uint8_t *j86_space(j86_state *j, unsigned n)
             extern void qrx_meminfo(uint32_t *freeb, uint32_t *total, uint32_t *vfree);
             uint32_t f, a, v;
             qrx_meminfo(&f, &a, &v);
-            if (f < 640u * 1024) return NULL;
+            if (f < 900u * 1024) return NULL;
 #endif
         }
         if (j->nall >= J86_LIMIT / J86_CHUNK || !(m = (uint8_t *)J86_NEW(J86_CHUNK))) return NULL;
-        j->all[j->nall++] = j->chunk = m; j->used = 0;
+        j->all[j->nall++] = j->chunk = m; j->used = 0; j->have = j->nall;
     }
     return j->chunk + j->used;
 }
@@ -1283,7 +1284,7 @@ again:
     if (!e->nc) se_order(e, g->stub, exits);
     size = se_size(e);
     if (!(to = j86_space(j, size + sizeof *b + 2 * sizeof *r + g->npat * sizeof *t2 + 32))) {
-        j86_drop(c);
+        j86_drop(c, 1);
         memset(j->warm, 0, sizeof j->warm);                     /* only what runs often comes back */
         j->warmth = j->warmth < 80 ? j->warmth * 3 : 240;
         if (!(to = j86_space(j, size + sizeof *b + 2 * sizeof *r + g->npat * sizeof *t2 + 32))) return NULL;

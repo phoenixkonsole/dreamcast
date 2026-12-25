@@ -46,15 +46,15 @@ retry:
         if (t->x < 0 || t->x + t->cw > QRX_SCREEN_W) t->x = t->cw < QRX_SCREEN_W ? (QRX_SCREEN_W - t->cw) / 2 : 0;
         if (popup && t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H) {} else
         if (t->y < 0 || t->y + t->ch > QRX_SCREEN_H - 40) t->y = t->ch < QRX_SCREEN_H - 90 ? (QRX_SCREEN_H - 40 - t->ch) / 2 : 24 + b->mbh;
+        if (t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H && !b->mbh && (popup || (t->x <= 0 && t->y <= 0))) {      /* it covers the screen: the picture in video memory alone will do */
+            t->x = t->y = 0;
+            b->q = qwin_open(0, 0, QRX_SCREEN_W, QRX_SCREEN_H, title, QWF_FULLSCREEN | QWF_NOBACKING);
+        } else
         b->q = qwin_open(popup ? t->x : t->x > 4 ? t->x - 4 : 0, popup ? t->y - b->mbh : t->y - b->mbh > 24 ? t->y - b->mbh - 24 : 0,
                          fit_w(t), fit_h(t, b->mbh), title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup && t->cw == QRX_SCREEN_W && t->ch == QRX_SCREEN_H ? QWF_FULLSCREEN : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
     }
     if (!b->q && again == 1 && (again = 2, drop_pictures(w))) goto retry;
     if (!b->q && again && (again = 0, qw_flat_give((t->cw + 40u) * (t->ch + b->mbh + 40u) * 2u))) goto retry;
-    if (!b->q && t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H && !b->mbh) {     /* it covers the screen: the picture in video memory alone will do */
-        t->x = t->y = 0;
-        b->q = qwin_open(0, 0, QRX_SCREEN_W, QRX_SCREEN_H, title, QWF_FULLSCREEN | QWF_NOBACKING);
-    }
     if (!b->q) { uint32_t f, a, v; qrx_meminfo(&f, &a, &v); free(b); qw_log(w, "no memory for a window of %dx%d (%lu KB free, %lu KB of video memory)", t->cw, t->ch, (unsigned long)f / 1024, (unsigned long)v / 1024); return; }
     b->q->icon = 0x3B82F6;
     b->q->user = b;

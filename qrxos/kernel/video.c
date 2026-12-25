@@ -239,6 +239,19 @@ void qwin_drop_picture(QWin *w)
     free(w->bm.pix); w->bm.pix = NULL;
 }
 /* there again, when something is drawn */
+int video_gives(void)
+{
+    QWin *w;
+    int n = 0;
+    qrx_lock();
+    for (w = wm_top; w && !((w->flags & QWF_FULLSCREEN) && !w->minimized && !(w->flags & QWF_HIDDEN)); w = w->below) ;
+    if (w) for (w = w->below; w; w = w->below) if (w->bm.pix && !(w->flags & (QWF_SHELL | QWF_DESKTOP | QWF_NOBACKING))) {
+        uint32_t f = w->flags;
+        qwin_drop_picture(w); w->flags = f; n++;
+    }
+    qrx_unlock();
+    return n;
+}
 static int win_picture(QWin *w)
 {
     int i;
