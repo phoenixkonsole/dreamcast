@@ -190,10 +190,14 @@ void SamB_EndFrame(uint32_t background) {
 bool SamB_Upload(SamTexture &t, const uint32_t *abgr, int w, int h, SamFormat format, bool) {
     if (w < 8 || h < 8 || w > 1024 || h > 1024) {
         // the smallest texture has 8 x 8 pixels: repeat smaller ones
-        static uint32_t larger[64];
-        if (w > 8 || h > 8 || w < 1 || h < 1) return false;
-        for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) larger[y * 8 + x] = abgr[(y * h / 8) * w + x * w / 8];
-        return SamB_Upload(t, larger, 8, 8, format, false);
+        static uint32_t larger[8 * 1024];
+        const int lw = w < 8 ? 8 : w, lh = h < 8 ? 8 : h;
+        if (w < 1 || h < 1 || lw * lh > 8 * 1024) {
+            printf("[SAM] no texture of %d x %d\n", w, h);
+            return true;  // stays white, throwing others out would not help
+        }
+        for (int y = 0; y < lh; ++y) for (int x = 0; x < lw; ++x) larger[y * lw + x] = abgr[(y * h / lh) * w + x * w / lw];
+        return SamB_Upload(t, larger, lw, lh, format, false);
     }
     int shrink = 0;
     while ((w >> shrink) * (h >> shrink) > samLargestTexture && (w >> shrink) > 8 && (h >> shrink) > 8) ++shrink;

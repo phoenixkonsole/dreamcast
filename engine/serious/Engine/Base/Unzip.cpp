@@ -211,8 +211,7 @@ void CZipHandle::ThrowZLIBError_t(int ierr, const CTString &strDescription)
 #ifdef SAM_PORT
 // The archive of the console is stored without compression and stays open, so
 // that opening a file costs one read. Names are compared by their hash first.
-static FILE *_fStored = NULL;
-static CTFileName *_pfnmStored = NULL;
+bool Sam_ReadArchive( const char *strArchive, long slAt, void *pTo, long slSize);  // sam_disc.cpp
 
 static ULONG HashName( const char *str)
 {
@@ -657,15 +656,11 @@ INDEX UNZIPOpen_t(const CTFileName &fnm)
 
 #ifdef SAM_PORT
   extern int samTrace;
-  if (samTrace) printf("[SAM] %6u open %s (%d)\n", (unsigned)(_pTimer->GetHighPrecisionTimer().GetMilliseconds()), (const char*)(const CTString&)fnm, pze->ze_slUncompressedSize);
+  extern unsigned samDiscReads, samDiscBytes, samDiscMs;
+  if (samTrace) printf("[SAM] disc %u reads %u KB %u ms, %6u open %s (%d)\n", samDiscReads, samDiscBytes/1024, samDiscMs, (unsigned)(_pTimer->GetHighPrecisionTimer().GetMilliseconds()), (const char*)(const CTString&)fnm, pze->ze_slUncompressedSize);
   if (pze->ze_bStored) {
-    if (_pfnmStored!=pze->ze_pfnmArchive) {
-      if (_fStored!=NULL) fclose(_fStored);
-      _fStored = fopen(*pze->ze_pfnmArchive, "rb");
-      _pfnmStored = pze->ze_pfnmArchive;
-    }
     UBYTE aub[30];
-    if (_fStored==NULL || fseek(_fStored, pze->ze_slDataOffset, SEEK_SET)!=0 || fread(aub, 1, 30, _fStored)!=30) {
+    if (!Sam_ReadArchive(*pze->ze_pfnmArchive, pze->ze_slDataOffset, aub, 30)) {
       ThrowF_t(TRANS("Cannot open '%s': %s"), (const char *) (const CTString&)*pze->ze_pfnmArchive, strerror(errno));
     }
     zh.zh_zeEntry.ze_slDataOffset += 30 + (aub[26]|aub[27]<<8) + (aub[28]|aub[29]<<8);
@@ -809,12 +804,10 @@ void UNZIPReadBlock_t(INDEX iHandle, UBYTE *pub, SLONG slStart, SLONG slLen)
   if (zh.zh_zeEntry.ze_bStored) {
     // just read from file
 #ifdef SAM_PORT
-    zh.zh_fFile = _fStored;
-#endif
+    if (!Sam_ReadArchive(*zh.zh_zeEntry.ze_pfnmArchive, zh.zh_zeEntry.ze_slDataOffset+slStart, pub, slLen)) memset(pub, 0, slLen);
+#else
     fseek(zh.zh_fFile, zh.zh_zeEntry.ze_slDataOffset+slStart, SEEK_SET);
     fread(pub, 1, slLen, zh.zh_fFile);
-#ifdef SAM_PORT
-    zh.zh_fFile = NULL;
 #endif
     return;
   }

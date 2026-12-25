@@ -378,6 +378,11 @@ void SamR_DeleteTexture(unsigned id) {
 
 // Drops the texture that was not drawn for the longest time. The PowerVR may
 // still draw the last picture, so its textures stay.
+// Video memory is full with what these pictures need: loading more from the disc
+// would only go round in circles.
+static unsigned failedFrame;
+bool SamR_MayReload() { return samStats.failedUploads == 0 || frameNumber - failedFrame > 50; }
+
 static bool MakeRoom() {
     int oldest = 0;
     for (int i = 1; i < MAX_TEXTURES; ++i) {
@@ -401,6 +406,7 @@ void SamR_UploadPacked(unsigned id, const SamPacked *p) {
     t->mipmaps = false;
     while (!SamB_UploadPacked(*t, p)) if (!MakeRoom()) {
         ++samStats.failedUploads;
+        failedFrame = frameNumber;
         return;
     }
     t->lastFrame = frameNumber;
@@ -426,6 +432,7 @@ void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat form
     t->vq = false;
     while (!SamB_Upload(*t, abgr, w, h, format, mipmaps)) if (!MakeRoom()) {
         ++samStats.failedUploads;
+        failedFrame = frameNumber;
         return;
     }
     t->w = w;

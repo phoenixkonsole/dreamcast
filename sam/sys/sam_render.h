@@ -55,7 +55,8 @@ void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat form
 struct SamPacked { uint16_t w, h; uint8_t format, vq; uint16_t reserved; uint32_t bytes; };
 void SamR_UploadPacked(unsigned id, const SamPacked *packed);
 bool SamR_Loaded(unsigned id);
-void SamR_Reloadable(unsigned id);   // may be thrown out when video memory is full
+void SamR_Reloadable(unsigned id);
+bool SamR_MayReload();   // may be thrown out when video memory is full
 int SamR_TextureBytes(unsigned id);
 SamFormat SamR_TextureFormat(unsigned id);
 

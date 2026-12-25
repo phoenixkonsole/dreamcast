@@ -1209,7 +1209,7 @@ void CTextureData::SetAsCurrent( INDEX iFrameNo/*=0*/, BOOL bForceUpload/*=FALSE
     const ULONG ulObject = td_ctFrames>1 ? (td_pulObjects ? td_pulObjects[iFrameNo] : NONE) : td_ulObject;
     if( ulObject!=NONE && !SamR_Loaded(ulObject)) {
       if( td_pulFrames!=NULL) bForceUpload = TRUE;
-      else if( samStats.failedUploads==0) { Reload();  samStats.reloaded++; }
+      else if( SamR_MayReload()) { Reload();  samStats.reloaded++; }
     }
   }
 #endif
