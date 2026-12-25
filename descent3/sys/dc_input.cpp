@@ -17,11 +17,15 @@
 #include "port.h"
 
 extern bool ui_IsCursorVisible();
+extern bool test_Input; // dc_test.cpp
+extern void test_ShowEvent(const SDL_Event &e);
 
 namespace {
 SDL_Event Queue[64];
 unsigned Head, Tail;
 void Push(const SDL_Event &e) {
+  if (test_Input)
+    test_ShowEvent(e);
   if (Head - Tail < 64)
     Queue[Head++ % 64] = e;
 }

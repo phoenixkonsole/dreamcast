@@ -9,6 +9,7 @@
 //     profile                 start to count where the time goes, print it at the end
 //     bitmaps                 list what the pictures take
 //     frame                   list what the next picture is made of
+//     input                   list what keyboard, mouse and pad send from now on
 //     quit
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +29,15 @@ extern void input_Push(const SDL_Event &e);
 extern "C" char etext;
 
 int test_ListFrame;
+bool test_Input;
+void test_ShowEvent(const SDL_Event &e) {
+  if (e.type == SDL_EVENT_MOUSE_MOTION)
+    printf("[IN] mouse %d %d\n", (int)e.motion.xrel, (int)e.motion.yrel);
+  else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)
+    printf("[IN] button %d %d\n", e.button.button, e.button.down);
+  else
+    printf("[IN] key %x %d\n", (unsigned)e.key.key, e.key.down);
+}
 
 namespace {
 char *Text, *Line;
@@ -106,6 +116,8 @@ void Do(const char *c) {
     Watching = true;
     if (kthread_t *t = Samples ? thd_create(true, Watch, nullptr) : nullptr)
       thd_set_prio(t, 1);
+  } else if (!strncmp(c, "input", 5)) {
+    test_Input = true;
   } else if (!strncmp(c, "frame", 5)) {
     test_ListFrame = 2;
   } else if (!strncmp(c, "bitmaps", 7)) {
