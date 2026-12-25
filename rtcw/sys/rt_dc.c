@@ -266,12 +266,26 @@ void IN_Frame( void ) {
 static int16_t ring[RING] __attribute__( ( aligned( 32 ) ) );
 static snd_stream_hnd_t stream = SND_STREAM_INVALID;
 static volatile uint32_t played;
+static volatile int loudest;
 static int16_t chunk[4096] __attribute__( ( aligned( 32 ) ) );
 
+/* Feeds the sound chip. Not done by the game loop: that mixes only after the position moved. */
+static void *feed( void *p ) {
+	for ( ; ; ) {
+		snd_stream_poll( stream );
+		thd_sleep( 15 );
+	}
+	return NULL;
+}
 static void *more( snd_stream_hnd_t h, int want, int *got ) {
 	int n = want / 2, i;
 	if ( n > 4096 ) { n = 4096; }
-	for ( i = 0; i < n; i++ ) { chunk[i] = ring[( played + i ) & ( RING - 1 )]; }
+	for ( i = 0; i < n; i++ ) {
+		int16_t *from = &ring[( played + i ) & ( RING - 1 )];
+		chunk[i] = *from;
+		*from = 0;      /* silence, not a loop, when the game does not mix for a while (loading) */
+		if ( chunk[i] > loudest ) { loudest = chunk[i]; }
+	}
 	played += n;
 	*got = n * 2;
 	return chunk;
@@ -279,11 +293,18 @@ static void *more( snd_stream_hnd_t h, int want, int *got ) {
 qboolean SNDDMA_Init( void ) {
 	if ( stream == SND_STREAM_INVALID ) {
 		snd_stream_init();
-		stream = snd_stream_alloc( more, 8192 );
+		stream = snd_stream_alloc( more, 4096 );
 		if ( stream == SND_STREAM_INVALID ) {
 			return qfalse;
 		}
 		snd_stream_start( stream, 11025, 0 );
+		{
+			kthread_t *t = thd_create( 1, feed, NULL );
+			if ( !t ) {
+				return qfalse;
+			}
+			thd_set_prio( t, PRIO_DEFAULT - 1 );    /* before the game */
+		}
 	}
 	dma.channels = 1;
 	dma.samples = RING;
@@ -295,9 +316,14 @@ qboolean SNDDMA_Init( void ) {
 	dma.buffer = (byte *)ring;
 	return qtrue;
 }
+/* for the log: what went to the sound chip since the last time */
+void RT_SoundLog( void ) {
+	printf( "[RT] sound: %lu samples played, loudest %d\n", (unsigned long)played, loudest );
+	loudest = 0;
+}
 int SNDDMA_GetDMAPos( void ) { return played & ( RING - 1 ); }
 void SNDDMA_Shutdown( void ) { memset( ring, 0, sizeof( ring ) ); }
 void SNDDMA_BeginPainting( void ) { }
-void SNDDMA_Submit( void ) { if ( stream != SND_STREAM_INVALID ) { snd_stream_poll( stream ); } }
+void SNDDMA_Submit( void ) { }
 
 mode_t umask( mode_t m ) { return m; }        /* files.c asks for it, KallistiOS has none */

@@ -339,6 +339,24 @@ Dlls will call this directly
  
 ============
 */
+#ifdef __sh__
+/* SH4: the first four arguments are in r4 to r7, the others on the stack. With the four pushed they
+ * are one array, no need to copy. */
+intptr_t QDECL VM_DllSyscall( intptr_t arg, ... );
+intptr_t VM_DllSyscallArgs( intptr_t *args ) {
+	return currentVM->systemCall( args );
+}
+__asm__(
+	".text\n	.align 2\n	.global _VM_DllSyscall\n_VM_DllSyscall:\n"
+	"	mov.l r7,@-r15\n	mov.l r6,@-r15\n	mov.l r5,@-r15\n	mov.l r4,@-r15\n"
+	"	mov r15,r4\n"
+	"	mov.l 1f,r0\n"
+	"	sts.l pr,@-r15\n"
+	"	jsr @r0\n	nop\n"
+	"	lds.l @r15+,pr\n"
+	"	rts\n	add #16,r15\n"
+	"	.align 2\n1:	.long _VM_DllSyscallArgs\n" );
+#else
 intptr_t QDECL VM_DllSyscall( intptr_t arg, ... ) {
 #if !id386 || defined __clang__
   // rcg010206 - see commentary above
@@ -358,6 +376,7 @@ intptr_t QDECL VM_DllSyscall( intptr_t arg, ... ) {
 	return currentVM->systemCall( &arg );
 #endif
 }
+#endif
 
 
 /*

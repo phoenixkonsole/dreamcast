@@ -58,7 +58,7 @@ void	SND_free(sndBuffer *v) {
 }
 
 /* Several packed sounds play at the same time. Their last blocks stay unpacked. */
-#define ADPCM_BLOCKS 6
+#define ADPCM_BLOCKS 12
 static struct { const sndBuffer *chunk; int used; short samples[SND_CHUNK_SIZE_BYTE * 2]; } blocks[ADPCM_BLOCKS];
 short *S_AdpcmBlock( sndBuffer *chunk ) {
 	static int clock;

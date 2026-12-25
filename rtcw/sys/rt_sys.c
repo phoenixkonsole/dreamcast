@@ -285,6 +285,12 @@ void RT_Steps( void ) {
 /* the loop */
 void RT_Memory( const char *what ) {
 	printf( "[RT] %s: hunk %i KB free, heap %i KB used\n", what, Hunk_MemoryRemaining() / 1024, RT_HeapUsed() / 1024 );
+#ifdef __DREAMCAST__
+	{
+		void RT_SoundLog( void );
+		RT_SoundLog();
+	}
+#endif
 	fflush( stdout );
 }
 
