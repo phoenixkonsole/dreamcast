@@ -383,7 +383,11 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 	}
 
 	len = ri.FS_ReadFile( name, NULL );
+#ifdef RTCW_PORT
+	if ( len == ( GLYPHS_PER_FONT ) * 80 + 4 + MAX_QPATH ) {
+#else
 	if ( len == sizeof( fontInfo_t ) ) {
+#endif
 		ri.FS_ReadFile( name, &faceData );
 		fdOffset = 0;
 		fdFile = faceData;
@@ -400,17 +404,28 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 			font->glyphs[i].s2          = readFloat();
 			font->glyphs[i].t2          = readFloat();
 			font->glyphs[i].glyph       = readInt();
+#ifdef RTCW_PORT
+			if ( i >= GLYPH_START && i <= GLYPH_END ) {
+				char shaderName[32];
+				Q_strncpyz( shaderName, (const char *)&fdFile[fdOffset], sizeof( shaderName ) );
+				font->glyphs[i].glyph = RE_RegisterShaderNoMip( shaderName );
+			}
+			fdOffset += 32;
+#else
 			Q_strncpyz(font->glyphs[i].shaderName, (const char *)&fdFile[fdOffset], sizeof(font->glyphs[i].shaderName));
 			fdOffset += sizeof(font->glyphs[i].shaderName);
+#endif
 		}
 		font->glyphScale = readFloat();
 		Com_Memcpy( font->name, &fdFile[fdOffset], MAX_QPATH );
 
 //		Com_Memcpy(font, faceData, sizeof(fontInfo_t));
 		Q_strncpyz( font->name, name, sizeof( font->name ) );
+#ifndef RTCW_PORT
 		for ( i = GLYPH_START; i <= GLYPH_END; i++ ) {
 			font->glyphs[i].glyph = RE_RegisterShaderNoMip( font->glyphs[i].shaderName );
 		}
+#endif
 		Com_Memcpy( &registeredFont[registeredFontCount++], font, sizeof( fontInfo_t ) );
 		ri.FS_FreeFile(faceData);
 		return;

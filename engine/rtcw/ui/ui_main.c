@@ -991,6 +991,33 @@ void UI_ParseMenu( const char *menuFile ) {
 	trap_PC_FreeSource( handle );
 }
 
+#ifdef RTCW_PORT
+extern int ui_inGame;
+/* The program keeps either the menus of the title or those of the game: it starts anew for each
+ * of them. What is about network, CD keys, video cards and other computers is never there. */
+static qboolean UI_Wanted( const char *file ) {
+	static const char *never[] = { "cdkey", "serverinfo", "buy_pop", "vid_restart", "snd_restart", "rec_restart", "in_vid_restart",
+		"in_snd_restart", "in_rec_restart", "system", "ingame_system", "test", "resetscore", "quitcredit", "joinserver", NULL };
+	static const char *title[] = { "main", "setup", "controls", "options", "credit", "quit", "play", "load", NULL };
+	static const char *game[] = { "ingame", "ingame_controls", "ingame_options", "ingame_leave", "ingame_player", "ingame_load",
+		"ingame_save", "ingame_help", "notebook", "clipboard", "bookz", "bookv", "bookp", "pregame", "briefing", NULL };
+	const char **not[2], *name = strrchr( file, '/' );
+	int i, j;
+
+	name = name ? name + 1 : file;
+	not[0] = never;
+	not[1] = ui_inGame ? title : game;
+	for ( i = 0; i < 2; i++ ) {
+		for ( j = 0; not[i][j]; j++ ) {
+			if ( !Q_stricmp( name, va( "%s.menu", not[i][j] ) ) ) {
+				return qfalse;
+			}
+		}
+	}
+	return qtrue;
+}
+#endif
+
 qboolean Load_Menu( int handle ) {
 	pc_token_t token;
 
@@ -1015,6 +1042,11 @@ qboolean Load_Menu( int handle ) {
 			return qtrue;
 		}
 
+#ifdef RTCW_PORT
+		if ( !UI_Wanted( token.string ) ) {
+			continue;
+		}
+#endif
 		UI_ParseMenu( token.string );
 	}
 	return qfalse;

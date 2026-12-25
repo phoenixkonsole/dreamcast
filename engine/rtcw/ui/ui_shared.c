@@ -90,7 +90,7 @@ static qboolean Menu_OverActiveItem( menuDef_t *menu, float x, float y );
 #ifdef CGAMEDLL     // the demo needs 7 KB here and 790 KB in the menus
 #define MEM_POOL_SIZE 64 * 1024
 #else
-#define MEM_POOL_SIZE 864 * 1024
+#define MEM_POOL_SIZE 320 * 1024
 #endif
 #endif
 #endif
@@ -270,7 +270,11 @@ void *UI_Alloc( int size ) {
 
 	p = &memoryPool[allocPoint];
 
+#ifdef RTCW_PORT
+	allocPoint += ( size + 7 ) & ~7;
+#else
 	allocPoint += ( size + 15 ) & ~15;
+#endif
 
 	return p;
 }
@@ -3163,7 +3167,11 @@ void Menu_HandleKey( menuDef_t *menu, int key, qboolean down ) {
 	}
 
 	// NERVE - SMF
+#ifdef RTCW_PORT
+	if ( key > 0 && key < 255 && menu->onKey && menu->onKey[key] ) {
+#else
 	if ( key > 0 && key <= 255 && menu->onKey[key] ) {
+#endif
 		itemDef_t it;
 		it.parent = menu;
 		Item_RunScript( &it, menu->onKey[key] );
@@ -5720,6 +5728,14 @@ qboolean ParseColorRange( itemDef_t *item, int handle, int type ) {
 	if ( PC_Float_Parse( handle, &color.low ) &&
 		 PC_Float_Parse( handle, &color.high ) &&
 		 PC_Color_Parse( handle, &color.color ) ) {
+#ifdef RTCW_PORT
+		if ( !item->colorRanges ) {
+			item->colorRanges = UI_Alloc( MAX_COLOR_RANGES * sizeof( color ) );
+			if ( !item->colorRanges ) {
+				return qfalse;
+			}
+		}
+#endif
 		if ( item->numColors < MAX_COLOR_RANGES ) {
 			memcpy( &item->colorRanges[item->numColors], &color, sizeof( color ) );
 			item->numColors++;
@@ -6317,6 +6333,15 @@ qboolean MenuParse_itemDef( itemDef_t *item, int handle ) {
 	return qtrue;
 }
 
+#ifdef RTCW_PORT
+static qboolean UI_KeyTable( menuDef_t *menu, int key ) {
+	if ( !menu->onKey && ( menu->onKey = UI_Alloc( 255 * sizeof( char * ) ) ) ) {
+		memset( menu->onKey, 0, 255 * sizeof( char * ) );
+	}
+	return menu->onKey && key >= 0 && key < 255;
+}
+#endif
+
 // NERVE - SMF
 qboolean MenuParse_execKey( itemDef_t *item, int handle ) {
 	menuDef_t *menu = ( menuDef_t* )item;
@@ -6328,6 +6353,11 @@ qboolean MenuParse_execKey( itemDef_t *item, int handle ) {
 	}
 	keyindex = ( unsigned char )keyname;
 
+#ifdef RTCW_PORT
+	if ( !UI_KeyTable( menu, keyindex ) ) {
+		return qfalse;
+	}
+#endif
 	if ( !PC_Script_Parse( handle, &menu->onKey[keyindex] ) ) {
 		return qfalse;
 	}
@@ -6342,6 +6372,11 @@ qboolean MenuParse_execKeyInt( itemDef_t *item, int handle ) {
 		return qfalse;
 	}
 
+#ifdef RTCW_PORT
+	if ( !UI_KeyTable( menu, keyname ) ) {
+		return qfalse;
+	}
+#endif
 	if ( !PC_Script_Parse( handle, &menu->onKey[keyname] ) ) {
 		return qfalse;
 	}

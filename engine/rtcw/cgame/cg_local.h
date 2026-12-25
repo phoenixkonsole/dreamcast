@@ -1467,7 +1467,11 @@ typedef struct {
 
 typedef struct soundScriptSound_s
 {
+#ifdef RTCW_PORT
+	const char *filename;
+#else
 	char filename[MAX_QPATH];
+#endif
 	sfxHandle_t sfxHandle;
 	int lastPlayed;
 
@@ -1478,7 +1482,7 @@ typedef struct soundScriptSound_s
 #define MAX_SOUND_SCRIPT_SOUNDS 8192
 #ifdef RTCW_PORT	// 16 MB console
 #undef MAX_SOUND_SCRIPT_SOUNDS
-#define MAX_SOUND_SCRIPT_SOUNDS 2600
+#define MAX_SOUND_SCRIPT_SOUNDS 1400
 #endif
 extern soundScriptSound_t soundScriptSounds[MAX_SOUND_SCRIPT_SOUNDS];
 //DAJ defined in cg_sound.c int	numSoundScriptSounds;
@@ -1487,7 +1491,11 @@ extern soundScriptSound_t soundScriptSounds[MAX_SOUND_SCRIPT_SOUNDS];
 typedef struct soundScript_s
 {
 	int index;
+#ifdef RTCW_PORT
+	const char *name;
+#else
 	char name[MAX_QPATH];
+#endif
 	int channel;
 	int attenuation;
 	qboolean streaming;
@@ -1510,7 +1518,7 @@ extern soundScript_t*      hashTable[FILE_HASH_SIZE];
 #define MAX_SOUND_SCRIPTS       4096
 #ifdef RTCW_PORT	// 16 MB console
 #undef MAX_SOUND_SCRIPTS
-#define MAX_SOUND_SCRIPTS 1400
+#define MAX_SOUND_SCRIPTS 1152
 #endif
 extern soundScript_t soundScripts[MAX_SOUND_SCRIPTS];
 //DAJ defined in cg_sound.c int	numSoundScripts;

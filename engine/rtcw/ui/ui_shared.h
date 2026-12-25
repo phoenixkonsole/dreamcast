@@ -86,7 +86,7 @@ If you have questions concerning this license or the applicable additional terms
 #ifdef CGAMEDLL
 #define STRING_POOL_SIZE    16 * 1024
 #else
-#define STRING_POOL_SIZE    192 * 1024
+#define STRING_POOL_SIZE    128 * 1024
 #endif
 #endif
 #endif
@@ -279,7 +279,11 @@ typedef struct itemDef_s {
 	int cvarFlags;                  //	what type of action to take on cvarenables
 	sfxHandle_t focusSound;
 	int numColors;                  // number of color ranges
+#ifdef RTCW_PORT	// rare
+	colorRangeDef_t *colorRanges;
+#else
 	colorRangeDef_t colorRanges[MAX_COLOR_RANGES];
+#endif
 	int colorRangeType;             // either
 	float special;                  // used for feeder id's etc.. diff per type
 	int cursorPos;                  // cursor position in characters
@@ -299,7 +303,11 @@ typedef struct {
 	const char *onOpen;             // run when the menu is first opened
 	const char *onClose;            // run when the menu is closed
 	const char *onESC;              // run when the menu is closed
+#ifdef RTCW_PORT	// rare
+	const char **onKey;
+#else
 	const char *onKey[255];         // NERVE - SMF - execs commands when a key is pressed
+#endif
 	const char *soundName;          // background loop sound for menu
 	const char *onROQDone;          //----(SA)	added.  callback for roqs played from menus
 

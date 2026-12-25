@@ -227,6 +227,19 @@ void CG_SoundPlayIndexedScript( int index, vec3_t org, int entnum ) {
 CG_SoundParseSounds
 ===============
 */
+#ifdef RTCW_PORT
+static char soundText[80 * 1024];
+static int soundTextUsed;
+static const char *CG_SoundText( const char *s ) {
+	char *p = soundText + soundTextUsed;
+	int n = strlen( s ) + 1;
+	if ( soundTextUsed + n > sizeof( soundText ) ) {
+		CG_Error( "too much text in the sound scripts\n" );
+	}
+	soundTextUsed += n;
+	return memcpy( p, s, n );
+}
+#endif
 static void CG_SoundParseSounds( char *filename, char *buffer ) {
 	char *token, **text;
 	long hash;
@@ -264,6 +277,11 @@ static void CG_SoundParseSounds( char *filename, char *buffer ) {
 			// end of a sound, copy it to the global list and stick it in the hashTable
 			hash = generateHashValue( sound.name );
 			sound.nextHash = hashTable[hash];
+#ifdef RTCW_PORT
+			if ( numSoundScripts >= MAX_SOUND_SCRIPTS ) {
+				CG_Error( "MAX_SOUND_SCRIPTS exceeded.\n" );
+			}
+#endif
 			soundScripts[numSoundScripts] = sound;
 			hashTable[hash] = &soundScripts[numSoundScripts++];
 
@@ -281,7 +299,11 @@ static void CG_SoundParseSounds( char *filename, char *buffer ) {
 				CG_Error( "'%s' unexpected after sound %s, file %s\n", token, sound.name, filename );
 			}
 			memset( &sound, 0, sizeof( sound ) );
+#ifdef RTCW_PORT
+			sound.name = CG_SoundText( token );
+#else
 			Q_strncpyz( sound.name, token, sizeof( sound.name ) );
+#endif
 			wantSoundName = qfalse;
 			sound.index = numSoundScripts;
 			// setup the new sound defaults
@@ -345,6 +367,11 @@ static void CG_SoundParseSounds( char *filename, char *buffer ) {
 		}
 		if ( !Q_strcasecmp( token, "sound" ) ) {
 			// grab a free scriptSound
+#ifdef RTCW_PORT
+			if ( numSoundScriptSounds >= MAX_SOUND_SCRIPT_SOUNDS ) {
+				CG_Error( "MAX_SOUND_SCRIPT_SOUNDS exceeded.\n" );
+			}
+#endif
 			scriptSound = &soundScriptSounds[numSoundScriptSounds++];
 
 			if ( numSoundScripts == MAX_SOUND_SCRIPT_SOUNDS ) {
@@ -352,7 +379,11 @@ static void CG_SoundParseSounds( char *filename, char *buffer ) {
 			}
 
 			token = COM_ParseExt( text, qtrue );
+#ifdef RTCW_PORT
+			scriptSound->filename = CG_SoundText( token );
+#else
 			Q_strncpyz( scriptSound->filename, token, sizeof( scriptSound->filename ) );
+#endif
 			scriptSound->lastPlayed = 0;
 			scriptSound->sfxHandle = 0;
 			scriptSound->next = sound.soundList;

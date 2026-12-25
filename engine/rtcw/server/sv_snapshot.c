@@ -28,6 +28,11 @@ If you have questions concerning this license or the applicable additional terms
 
 
 #include "server.h"
+#ifdef RTCW_PORT	// only 4 are kept, all of them are good
+#define PACKET_LATE 0
+#else
+#define PACKET_LATE 3
+#endif
 
 
 /*
@@ -141,7 +146,7 @@ static void SV_WriteSnapshotToClient( client_t *client, msg_t *msg ) {
 		oldframe = NULL;
 		lastframe = 0;
 	} else if ( client->netchan.outgoingSequence - client->deltaMessage
-				>= ( PACKET_BACKUP - 3 ) ) {
+				>= ( PACKET_BACKUP - PACKET_LATE ) ) {
 		// client hasn't gotten a good message through in a long time
 		Com_DPrintf( "%s: Delta request from out of date packet.\n", client->name );
 		oldframe = NULL;

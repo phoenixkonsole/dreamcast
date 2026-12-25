@@ -1703,6 +1703,13 @@ typedef enum {
 #define GLYPH_CHARSTART 32
 #define GLYPH_CHAREND 127
 #define GLYPHS_PER_FONT GLYPH_END - GLYPH_START + 1
+#ifdef RTCW_PORT	// 36 bytes and not 80, there are 20 fonts of 256 characters
+typedef struct {
+	short height, top, bottom, pitch, xSkip, imageWidth, imageHeight;
+	float s, t, s2, t2;
+	qhandle_t glyph;
+} glyphInfo_t;
+#else
 typedef struct {
 	int height;     // number of scan lines
 	int top;        // top of glyph in buffer
@@ -1718,6 +1725,7 @@ typedef struct {
 	qhandle_t glyph; // handle to the shader with the glyph
 	char shaderName[32];
 } glyphInfo_t;
+#endif
 
 typedef struct {
 	glyphInfo_t glyphs [GLYPHS_PER_FONT];
