@@ -26,3 +26,18 @@ def test_numbers_as_the_engine_reads_them():
     assert world.number("-.5x") == -0.5
     assert world.number("") == world.number("abc") == 0
     assert world.number("2e3") == 2000
+
+
+def test_direction_of_the_texture():
+    pos = np.array([[0, 0, 0], [0, 8, 0], [0, 0, 8]], float)
+    tris = np.array([[0, 1, 2]])
+    normals = np.tile([1.0, 0, 0], (3, 1))
+    st = np.array([[0, 0], [0, 1], [-1, 0]], float)     # s grows down z, t along y
+    s, against = world.along(pos, st, tris, normals)
+    assert np.allclose(s, [0, 0, -1])
+    assert not against.any()
+    assert world.along(pos, st * [1, -1], tris, normals)[1].all()
+    code = world.along_code(np.array([0.6, -0.8, 0.0]), True)
+    assert ((code & 127) - 64, (code >> 7 & 127) - 64) == (38, -50)
+    assert code >> 14 == 2
+    assert world.along_code(np.array([0.0, 0.0, -1.0]), False) >> 14 == 1

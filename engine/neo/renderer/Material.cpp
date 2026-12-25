@@ -1579,7 +1579,12 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 
 
 	// if we are using newStage, allocate a copy of it
+#ifdef ID_DREAMCAST_PORT
+	// no programs without OpenGL; dc_world.cpp does colorProcess.vfp
+	if ( newStage.numVertexParms == 2 && newStage.numFragmentProgramImages == 1 && newStage.fragmentProgramImages[0] == globalImages->currentRenderImage ) {
+#else
 	if ( newStage.fragmentProgram || newStage.vertexProgram ) {
+#endif
 		ss->newStage = (newShaderStage_t *)Mem_Alloc( sizeof( newStage ) );
 		*(ss->newStage) = newStage;
 	}
