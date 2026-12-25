@@ -108,6 +108,9 @@ hr[noshade] { border-style: solid; }
 noframes { display: none; }
 
 iframe { width: 19em; height: 10em; }
+audio { display: none; }
+audio[controls] { display: inline-block; width: 220px; height: 34px; background: #ddd; }
+source, track { display: none; }
 
 form { display: block; }
 
