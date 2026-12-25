@@ -995,6 +995,18 @@ static void CG_ServerCommand( void ) {
 
 	if ( !strcmp( cmd, "rockandroll" ) ) {   // map loaded, game is ready to begin.
 		CG_Fade( 0, 0, 0, 255, cg.time, 0 );      // go black
+#ifdef RTCW_PORT	// a later part of a level (maps/NAME_2.bsp): the player knows the orders
+		{
+			int n = strlen( cgs.mapname );
+			if ( n > 6 && cgs.mapname[n - 6] == '_' && Q_isnumeric( cgs.mapname[n - 5] ) ) {
+				trap_SendConsoleCommand( "fade 0 0 0 0 3\n" );
+				trap_Cvar_Set( "g_playerstart", "1" );
+				trap_Cvar_Set( "cg_norender", "1" );
+				trap_S_FadeAllSound( 1.0f, 1000 );
+				return;
+			}
+		}
+#endif
 		trap_UI_Popup( "pregame" );                // start pregame menu
 		trap_Cvar_Set( "cg_norender", "1" );    // don't render the world until the player clicks in and the 'playerstart' func has been called (g_main in G_UpdateCvars() ~ilne 949)
 

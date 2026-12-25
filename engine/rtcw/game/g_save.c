@@ -210,6 +210,9 @@ typedef struct {
 
 static persField_t gentityPersFields[] = {
 	{FOFS( health ),              sizeof( int )},
+#ifdef RTCW_PORT	// from one part of a level to the next; 0 else
+	{FOFS( missionObjectives ),   sizeof( int )},
+#endif
 	{0, 0}
 };
 

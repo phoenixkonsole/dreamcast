@@ -2325,6 +2325,16 @@ qboolean AICast_ScriptAction_ChangeLevel( cast_state_t *cs, char *params ) {
 		endgame = qtrue;
 	}
 
+#ifdef RTCW_PORT	// the next part of the same level: at once, and all is kept (see rtcw/tools/split.py)
+	if ( strstr( params, " part" ) ) {
+		G_SavePersistant( newstr );
+		trap_SetConfigstring( CS_SCREENFADE, va( "1 %i %i", level.time, exitTime ) );
+		level.reloadDelayTime = level.time + exitTime + 100;
+		trap_Cvar_Set( "g_reloading", va( "%d", RELOAD_NEXTMAP_WAITING ) );
+		Q_strncpyz( level.nextMap, newstr, sizeof( level.nextMap ) );
+		return qtrue;
+	}
+#endif
 	if ( !endgame ) {
 
 		// check for missing objectives
@@ -2336,6 +2346,9 @@ qboolean AICast_ScriptAction_ChangeLevel( cast_state_t *cs, char *params ) {
 		}
 
 		if ( savepersist ) {
+#ifdef RTCW_PORT
+			player->missionObjectives = 0;
+#endif
 			G_SavePersistant( newstr ); // save persistent data if required
 
 		}

@@ -375,8 +375,9 @@ void AICast_ScriptLoad( void ) {
 		return;
 	}
 
-	level.scriptAI = G_Alloc( len );
+	level.scriptAI = G_Alloc( len + 1 );
 	trap_FS_Read( level.scriptAI, len, f );
+	level.scriptAI[len] = 0;
 
 	trap_FS_FCloseFile( f );
 

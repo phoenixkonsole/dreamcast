@@ -22,6 +22,8 @@ import zipfile
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
+
+import split
 from PIL import Image
 
 RGB565, ARGB1555, ARGB4444 = 1, 0, 2
@@ -514,6 +516,13 @@ def convert(job):
 DROP = ("bak", "menubak", "map", "srf")
 
 
+def split_level(job):
+    source, level = job
+    with zipfile.ZipFile(source) as z:
+        names = {n.lower(): n for n in z.namelist()}
+        return split.split(level, lambda n: z.read(names[n.lower()]))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("source")
@@ -525,17 +534,25 @@ def main():
             ProcessPoolExecutor(a.j) as pool:
         have = {n.lower() for n in src.namelist()}
         pictures = {n.rsplit(".", 1)[0] for n in have if n.endswith((".tga", ".jpg"))}
-        large = {}
+        large, parts = {}, {}
+        where = {n.lower(): n for n in src.namelist()}
+        levels = [l for l in split.LEVELS if f"maps/{l}.bsp" in have]
+        for files in pool.map(split_level, [(a.source, l) for l in levels]):
+            parts |= files
+        have |= set(parts)
+
+        def original(n):
+            return parts[n.lower()] if n.lower() in parts else src.read(where[n.lower()])
 
         def read(n):
-            low, data = n.lower(), src.read(n)
+            low, data = n.lower(), original(n)
             if low.endswith(".rcd"):        # belongs to the converted .aas
-                return data, aas(src.read(n[:-4] + ".aas"))
+                return data, aas(original(n[:-4] + ".aas"))
             if low.endswith(".shader"):
                 return data, pictures
             if low.endswith(".bsp"):        # the navigation data knows the check sum of its level
                 nav = low[:-4] + "_b0.aas"
-                return data, struct.unpack("<I", bytes(b ^ i * 119 & 255 for i, b in enumerate(src.read(nav)[8:12])))[0] \
+                return data, struct.unpack("<I", bytes(b ^ i * 119 & 255 for i, b in enumerate(original(nav)[8:12])))[0] \
                     if nav in have else binascii.crc32(data)
             return data
 
@@ -546,14 +563,14 @@ def main():
             if low.endswith(("_b1.aas", "_b1.rcd")):        # ways for large figures, if the level has any
                 level = low[:-7] + ".bsp"
                 if level not in large:
-                    large[level] = level not in have or re.search(LARGE, src.read(level)) is not None
+                    large[level] = level not in have or re.search(LARGE, original(level)) is not None
                 return large[level]
             return True
-        names = [n for n in src.namelist() if wanted(n)]
+        names = [n for n in list(where.values()) + sorted(set(parts) - set(where)) if wanted(n)]
         names.sort(key=lambda n: (n.lower().endswith(".jpg"), n))      # a TGA wins over a JPEG of the same name
         for n, (files, error) in zip(names, pool.map(convert, ((n, read(n)) for n in names), chunksize=4)):
             ext = n.lower().rsplit(".", 1)[-1]
-            before[ext] += src.getinfo(n).file_size
+            before[ext] += src.getinfo(n).file_size if n in src.NameToInfo else 0
             if error:
                 print("warning:", error, file=sys.stderr)
                 bad += 1
