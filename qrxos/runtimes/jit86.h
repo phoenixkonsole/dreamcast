@@ -69,7 +69,9 @@ typedef struct j86_state {
     uint8_t warm[4096], churn[256], ftop[256];
     uint8_t *chunk, *all[J86_LIMIT / J86_CHUNK + 1];
     unsigned used, nall, have, warmth;            /* warmth: J86_WARM, more once not all of the program fits */
-    uint32_t blocks, bytes, flushes, killed;
+    unsigned old, need;                           /* the chunk that goes next, see j86_evict(); so many are needed at least */
+    uint32_t born[J86_LIMIT / J86_CHUNK + 1];     /* when each came into use */
+    uint32_t blocks, bytes, flushes, evicts, killed;
     j86_softw soft[J86_SOFT];
     unsigned nsoft; int calm;
     se_t e;
@@ -177,10 +179,59 @@ static void j86_drop(x86cpu *c, int keep)                       /* all translati
     for (i = 0; i < J86_SOFT; i++) j->soft[i].l = NULL;
     j->sites = NULL; j->used = J86_CHUNK; j->chunk = NULL;
     if (!keep) { for (i = 0; i < j->have; i++) J86_FREE(j->all[i]); j->have = 0; }
-    j->nall = 0; j->bytes = 0; j->flushes++;
+    j->nall = 0; j->old = 0; j->bytes = 0; j->flushes++;
+}
+/* No room for more: the oldest chunk goes, with all that points into it, and is used again. What runs often is
+ * translated again at once (its count in warm[] stays). Once everything went, and the program stood for seconds. */
+static int j86_evict(j86_state *j)
+{
+    uint8_t *m;
+    unsigned i;
+    j86_site **s;
+#define J86_IN(p) ((uint32_t)((uint8_t *)(p) - m) < J86_CHUNK)
+    if (j->nall < 4) return 0;
+    if (j->old >= j->nall) j->old = 0;
+    if (j->all[j->old] == j->chunk) j->old = (j->old + 1) % j->nall;
+    m = j->all[j->old]; j->old = (j->old + 1) % j->nall;
+    for (i = 0; i < J86_BLOCKS; i++) {
+        j86_block **p = &j->hash[i], *b;
+        while ((b = *p)) {
+            j86_exit **x = &b->in;
+            int goes = J86_IN(b);
+            for (; *x; ) {                                      /* the jumps here: those that go are forgotten, the others end here no more */
+                if (J86_IN(*x)) { *x = (*x)->next; continue; }
+                if (goes) j86_aim(*x, (*x)->stub);
+                x = &(*x)->next;
+            }
+            if (goes) *p = b->hnext; else p = &b->hnext;
+        }
+    }
+    for (i = 0; i < 256; i++) { j86_pref **p = &j->page[i]; while (*p) if (J86_IN(*p) || (*p)->b->eip == J86_DEAD) *p = (*p)->next; else p = &(*p)->next; }
+    for (s = &j->sites; *s; ) if (J86_IN(*s)) *s = (*s)->next; else s = &(*s)->next;
+    for (i = 0; i < J86_SOFT; i++) { j86_patch **l = &j->soft[i].l; while (*l) if (J86_IN(*l)) *l = (*l)->next; else l = &(*l)->next; }
+    for (i = 0; i < J86_HASH; i++) if (J86_IN(j->jump[i].code)) j->jump[i].eip = i + 1;
+#undef J86_IN
+    for (i = 0; j->all[i] != m; i++) {}
+    j->born[i] = qrx_ms();
+    j->chunk = m; j->used = 0; j->evicts++;
+    if (j->warmth < 6) j->warmth = 6;
+    return 1;
 }
 /* From now on every mapped page is where the program sees it, and its code below `end` */
-static void j86_shrink(x86cpu *c) { if (c->j_state && c->j_state->have > J86_ENOUGH / J86_CHUNK) j86_drop(c, 0); }
+static void j86_shrink(x86cpu *c)
+{
+    j86_state *j = c->j_state;
+    unsigned k, least = J86_ENOUGH / J86_CHUNK;
+    if (!j) return;
+    if (j->need > least) least = j->need;
+    while (j->have > j->nall) J86_FREE(j->all[--j->have]);
+    while (j->nall > least && j86_evict(j)) {                   /* the oldest ones */
+        for (k = 0; j->all[k] != j->chunk; k++) {}
+        J86_FREE(j->chunk); j->chunk = NULL;
+        for (j->nall--, j->have--; k < j->nall; k++) { j->all[k] = j->all[k + 1]; j->born[k] = j->born[k + 1]; }
+        if (j->old) j->old--;
+    }
+}
 void x86_flat(x86cpu *c, uint32_t end) { if (c->j_state) j86_drop(c, 0); c->flat = 1; c->j_r5 = end; }
 void x86_unflat(x86cpu *c, const char *why, uint32_t a)
 {
@@ -228,6 +279,21 @@ static int j86_softwrite(x86cpu *c, uint32_t a, uint32_t v, unsigned n)
     for (l = &w->l; *l; ) { if ((*l)->b->eip == J86_DEAD) { *l = (*l)->next; continue; } *(*l)->lit = n == 4 ? v : (*l)->sx ? (uint32_t)(int32_t)(int8_t)v : v & 0xFF; l = &(*l)->next; J86_CHANGED(); }
     return 1;
 }
+#ifdef J86_STAT                         /* for developers: what the translator leaves to others, every 5 s */
+static struct { uint32_t op[512], fp[2048], shift[64], fn[64], n[64], again[4096], slow[9], trans, retrans, run, miss; } j86_n;
+static void j86_stat_fn(void *f) { unsigned i; for (i = 0; i < 63 && j86_n.fn[i] && j86_n.fn[i] != (uint32_t)(uintptr_t)f; i++) {} j86_n.fn[i] = (uint32_t)(uintptr_t)f; j86_n.n[i]++; }
+static void j86_stat_top(const char *what, const uint32_t *v, unsigned n, const uint32_t *name)
+{
+    unsigned k, i, b; uint32_t last = ~0u; static uint8_t done[2048];
+    memset(done, 0, sizeof done);
+    fprintf(stderr, "STAT %s:", what);
+    for (k = 0; k < 14; k++) { for (b = n, i = 0; i < n; i++) if (!done[i] && v[i] && (b == n || v[i] > v[b])) b = i; if (b == n) break; done[b] = 1; fprintf(stderr, " %lx=%lu", (unsigned long)(name ? name[b] : b), (unsigned long)v[b]); }
+    (void)last; fprintf(stderr, "\n");
+}
+#define J86_COUNT(x) (j86_n.x++)
+#else
+#define J86_COUNT(x) ((void)0)
+#endif
 #define J86_OK(v) ((uint64_t)1 << 32 | (uint32_t)(v))
 static unsigned j86_unused;
 static j86_state *j86_coldj;
@@ -272,32 +338,37 @@ static void j86_softer(x86cpu *c, uint32_t a, unsigned n)
     x86page *q = pg(c, a);
     if (q && (q->flags & X86_PG_CODE) && j86_soften(c, a, n)) { c->j_state->calm = 1; j86_holds(c, a, n, 1); }
 }
-__attribute__((used)) uint64_t j86h_ld1(uint32_t a, j86_site *s, x86cpu *c) { uint8_t *p = j86_known(c, a, s, 1, 0); return p ? J86_OK(*p) : 0; }
-__attribute__((used)) uint64_t j86h_ld2(uint32_t a, j86_site *s, x86cpu *c) { uint8_t *p = j86_known(c, a, s, 2, 0); return p ? J86_OK(ld16(p)) : 0; }
-__attribute__((used)) uint64_t j86h_ld4(uint32_t a, j86_site *s, x86cpu *c) { uint8_t *p = j86_known(c, a, s, 4, 0); return p ? J86_OK(ld32(p)) : 0; }
+__attribute__((used)) uint64_t j86h_ld1(uint32_t a, j86_site *s, x86cpu *c) { J86_COUNT(slow[0]); uint8_t *p = j86_known(c, a, s, 1, 0); return p ? J86_OK(*p) : 0; }
+__attribute__((used)) uint64_t j86h_ld2(uint32_t a, j86_site *s, x86cpu *c) { J86_COUNT(slow[1]); uint8_t *p = j86_known(c, a, s, 2, 0); return p ? J86_OK(ld16(p)) : 0; }
+__attribute__((used)) uint64_t j86h_ld4(uint32_t a, j86_site *s, x86cpu *c) { J86_COUNT(slow[2]); uint8_t *p = j86_known(c, a, s, 4, 0); return p ? J86_OK(ld32(p)) : 0; }
 __attribute__((used)) uint64_t j86h_st1(uint32_t a, j86_site *s, x86cpu *c, uint32_t v)
 {
     uint8_t *p;
+    J86_COUNT(slow[3]);
     if (c->j_state->nsoft && j86_softwrite(c, a, v, 1)) return J86_OK(0);
     if (!(p = j86_known(c, a, s, 1, 1))) { j86_softer(c, a, 1); return 0; }
     *p = (uint8_t)v;
     return J86_OK(0);
 }
-__attribute__((used)) uint64_t j86h_st2(uint32_t a, j86_site *s, x86cpu *c, uint32_t v) { uint8_t *p = j86_known(c, a, s, 2, 1); if (!p) return 0; st16(p, (uint16_t)v); return J86_OK(0); }
+__attribute__((used)) uint64_t j86h_st2(uint32_t a, j86_site *s, x86cpu *c, uint32_t v) { uint8_t *p; J86_COUNT(slow[4]); p = j86_known(c, a, s, 2, 1); if (!p) return 0; st16(p, (uint16_t)v); return J86_OK(0); }
 __attribute__((used)) uint64_t j86h_st4(uint32_t a, j86_site *s, x86cpu *c, uint32_t v)
 {
     uint8_t *p;
+    J86_COUNT(slow[5]);
     if (c->j_state->nsoft && j86_softwrite(c, a, v, 4)) return J86_OK(0);
     if (!(p = j86_known(c, a, s, 4, 1))) { j86_softer(c, a, 4); return 0; }
     st32(p, v);
     return J86_OK(0);
 }
 /* the host address for a read and a write; the size is in the site's eip entry of the caller: aligned only */
-__attribute__((used)) uint64_t j86h_rw(uint32_t a, j86_site *s, x86cpu *c, uint32_t n) { uint8_t *p = a & (n - 1) ? NULL : j86_known(c, a, s, n, 1); return p ? J86_OK(J86_HOST(p)) : 0; }
+__attribute__((used)) uint64_t j86h_rw(uint32_t a, j86_site *s, x86cpu *c, uint32_t n) { uint8_t *p; J86_COUNT(slow[6]); p = a & (n - 1) ? NULL : j86_known(c, a, s, n, 1); return p ? J86_OK(J86_HOST(p)) : 0; }
 /* one instruction by the interpreter; 1: go on behind it */
 __attribute__((used)) uint32_t j86h_exec(x86cpu *c, uint32_t next)
 {
     uint32_t k = c->j_state->killed;
+#ifdef J86_STAT
+    { uint8_t q_[4]; x86_read_mem(c, c->eip, q_, 4); { unsigned i_ = 0; while ((q_[i_] & 0xFE) == 0xF2 || q_[i_] == 0x66) i_++; J86_COUNT(op[q_[i_] == 0x0F ? 256 + q_[i_ + 1] : q_[i_]]); if ((q_[i_] & 0xF8) == 0xD8) J86_COUNT(fp[(q_[i_] & 7) << 8 | (q_[i_ + 1] < 0xC0 ? q_[i_ + 1] & 0x38 : q_[i_ + 1])]); } }
+#endif
     if (c->flat && !(c->eflags & X86_DF)) {                     /* MOVS and STOS, which copy a few bytes each time */
         const uint8_t *p = (const uint8_t *)(uintptr_t)c->eip;
         unsigned rep = (*p & 0xFE) == 0xF2;
@@ -340,7 +411,7 @@ static uint32_t j86c_carry(x86cpu *c, uint32_t a, uint32_t b, uint32_t k)
     }
     return 0;
 }
-static uint32_t j86c_shift(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { return shift(c, (int)(k & 7), a, b, (int)(k >> 8)); }
+static uint32_t j86c_shift(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { J86_COUNT(shift[(k & 7) | (k >> 8 == 32 ? 0 : k >> 8 == 16 ? 8 : 16)]); return shift(c, (int)(k & 7), a, b, (int)(k >> 8)); }
 static uint32_t j86c_shd(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { return shld(c, a, b, k & 31, 32, (int)(k >> 8)); }
 /* a product: flags as the interpreter leaves them. k: bit 0 signed */
 static uint32_t j86c_mulfl(x86cpu *c, uint32_t lo, uint32_t hi, uint32_t k)
@@ -383,7 +454,9 @@ J86F(r_d8) { (void)a; j86_fop(c, ST(b), k); return 0; }
 J86F(r_dc) { (void)a; j86_arith(&ST(b), ST(0), k & 7); if (k & 8) fpop(c); return 0; }        /* k with the direction already changed */
 J86F(r_fld) { double v = ST(b); (void)a; (void)k; fpush(c, v); return 0; }
 static uint32_t j86c_sahf(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)b; (void)k; c->eflags = (x86_get_flags(c) & ~0xD5u) | (a >> 8 & 0xD5u); return 0; }
-static uint32_t j86c_fsw(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)a; (void)b; (void)k; return (c->fsw & ~0x3800u) | (uint32_t)c->top << 11; }
+static uint32_t j86c_fsw(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { (void)a; (void)b; (void)k; return (c->fsw & ~0x3800u) | (uint32_t)X87_TOP(c); }
+/* the floating point registers go round, until the top one is where a block expects it. The program does not see it */
+#define j86_rotate x87_rotate                                    /* qrx86x87.h, see adapt.py */
 J86F(r_fst) { (void)a; ST(b) = ST(0); if (k & 1) fpop(c); return 0; }
 typedef uint32_t (*j86_fn)(x86cpu *, uint32_t, uint32_t, uint32_t);
 

@@ -148,7 +148,7 @@ static int fp_on(j86_gen *g, const j86_op *o)
     j86_room(g);
     se_const(e, offsetof(x86cpu, top), 0); S_LDX(2, 6, 0); S_CMPEQI(g->fp.guess);
     k = j86_cold(g, C_FTOP, 0, 0, se_word(e, o->eip));
-    k->extra = (uint8_t)(g->count - (unsigned)(o - g->op));
+    k->extra = (uint8_t)g->fp.guess; k->back = (uint16_t)e->n; (void)o;
     g->fp.on = 1; g->fp.t = g->fp.tmem = g->fp.guess; g->fp.tagm = g->fp.tago = 0; g->fp.pr = 0;
     fp_lose(g);
     return 1;
@@ -290,7 +290,7 @@ static int fp_native(j86_gen *g, j86_op *o)
     if (o->k == J_FSW) {
         if (!g->fp.on) return 0;
         se_const(e, offsetof(x86cpu, fsw), 0); S_LDX(1, 6, 2); se_const(e, ~0x3800u, 1); S_AND(1, 2);
-        if (g->fp.t) { se_const(e, (uint32_t)g->fp.t << 11, 1); S_OR(1, 2); }
+        se_const(e, offsetof(x86cpu, fp_rot), 0); S_LDX(2, 6, 0); if (g->fp.t) S_ADDI(g->fp.t, 0); S_ANDI(7); S_SHLL8(0); S_SHLL2(0); S_SHLL(0); S_OR(0, 2);
         j86_set(g, 0, 1, 2);
         fp_after(g, o);
         return 1;

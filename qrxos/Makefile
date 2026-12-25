@@ -54,7 +54,7 @@ $(SYS)/Wallpapers/Horizon.565: $(O)/assets/fonts.bin
 	touch $@
 # ---- the runtimes for Linux, Windows and AmigaOS 3.x, from the sources of QRX OS One
 R := $(O)/rt
-RCC := sdk/qrx-cc -w -DQRX_DC
+RCC := sdk/qrx-cc -w -DQRX_DC $(RTDEFS)
 $(O)/rt/win32/%.o: RCC += -DQRX_INPROC_HOSTAPI -I$(O)/rt/core -I$(O)/rt/win32
 $(R)/.adapted: runtimes/adapt.py $(wildcard runtimes/*.h runtimes/*.c)
 	python3 runtimes/adapt.py $(QRXOSONE) $(R)

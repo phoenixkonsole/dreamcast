@@ -25,6 +25,7 @@ typedef struct {
     const uint8_t *dp, *ip;             /* where `disp` and `val` were read from, if they have 4 bytes; then their places in the instruction */
     uint8_t xop;                        /* the first byte of a floating point instruction */
     uint8_t dpos, ipos, soft;           /* soft: 1 val, 2 disp are words the program changes, see jit86.h */
+    uint8_t pass;                       /* it leaves the flags or some of them: reads them only when somebody wants them later */
     uint8_t ib;                         /* ipos is the place of a single byte, the last one */
     j86_fn fn;
 } j86_op;
@@ -53,8 +54,8 @@ static void j86_flagsof(j86_op *o)
     case J_ALU: o->fw = JF_ALL; if (o->alu == 2 || o->alu == 3) o->fr = JF_C; break;
     case J_TEST: case J_NEG: case J_IMUL: case J_MUL: o->fw = JF_ALL; break;
     case J_INC: o->fw = JF_R; break;
-    case J_SH: if (o->alu < 4 || !o->imm) o->fr = JF_ALL; o->fw = o->alu >= 4 && o->imm ? JF_ALL : 0; break;
-    case J_SHD: if (o->imm) o->fw = JF_ALL; else o->fr = JF_ALL; break;
+    case J_SH: if (o->alu < 4 || !o->imm) o->pass = 1; if (o->alu == 2 || o->alu == 3) o->fr = JF_C; o->fw = o->alu >= 4 && o->imm ? JF_ALL : 0; break;
+    case J_SHD: if (o->imm) o->fw = JF_ALL; else o->pass = 1; break;
     case J_SETCC: case J_CMOV: case J_JCC: o->fr = ccf[o->cc >> 1]; break;
     case J_SAHF: o->fr = JF_R; o->fw = JF_C; break;
     case J_BAD: o->fr = JF_ALL; break;
@@ -131,7 +132,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
     case 0xC0: case 0xC1: case 0xD0 ... 0xD3:
         p = j86_modrm(p, o); o->k = J_SH; o->alu = o->reg; if (!(op & 1)) o->z = 0;
         if (op < 0xD0) { o->imm = 1; o->val = *p++ & 31; } else if (op < 0xD2) { o->imm = 1; o->val = 1; }
-        if (o->rm == J_NONE) goto exec;
+        if (o->rm == J_NONE && (o->alu < 4 || (o->imm && !o->val))) goto exec;
         if (o->imm && !o->val) o->k = J_NOP;
         break;
     case 0xC2: case 0xC3: if (z != 2) goto bad; o->k = J_RET; if (op == 0xC2) { o->val = ld16(p); p += 2; } break;

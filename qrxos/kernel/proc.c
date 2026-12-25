@@ -643,6 +643,8 @@ static void prof_tick(uint32_t code, void *d)
     for (p = proc_list; p; p = p->next) if (c && c->pc - (uint32_t)p->image < p->image_size) { prof_base = (uint32_t)p->image; break; }
     prof[nprof].pc = p ? c->pc - prof_base : c->pc; prof[nprof].pr = c->pr; nprof++;
 }
+/* the samples so far, for a program that knows its own code better (J86_STAT) */
+int qrx_prof_at(int i, uint32_t *pc) { if (i >= nprof || i >= 2048) return 0; *pc = prof[i].pc; return 1; }
 static int prof_thread(kthread_t *t, void *d)
 {
     char l[360], *q = l;

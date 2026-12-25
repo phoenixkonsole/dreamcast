@@ -57,6 +57,7 @@ static inline void se(se_t *e, unsigned op) { if (e->n < SE_CODE) e->code[e->n++
 #define S_SHLL(n)       se(e, 0x4000 | (n) << 8)
 #define S_SHLR(n)       se(e, 0x4001 | (n) << 8)
 #define S_SHAR(n)       se(e, 0x4021 | (n) << 8)
+#define S_CLRT()        se(e, 0x0008)
 #define S_ROTL(n)       se(e, 0x4004 | (n) << 8)
 #define S_ROTR(n)       se(e, 0x4005 | (n) << 8)
 #define S_SHLL2(n)      se(e, 0x4008 | (n) << 8)
@@ -253,7 +254,7 @@ static unsigned se_what(unsigned op, uint32_t *rd, uint32_t *wr)
     }
     return SU_NO;
 }
-#define SE_RUN 48
+#define SE_RUN 24                       /* (its time goes with the square) */
 static void se_run(se_t *e, unsigned from, unsigned n, int branch)
 {
     static uint32_t rd[SE_RUN], wr[SE_RUN];

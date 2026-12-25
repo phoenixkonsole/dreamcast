@@ -25,11 +25,27 @@ static void make(void)
         0xFF, 0xFF, 0xF7, 0xF7, 0xC1, 0xD1, 0xD3, 0xC0, 0xC7, 0xC6, 0x8D, 0x69, 0x6B, 0x13, 0x1B, 0x11, 0x19, 0xFE, 0xD9, 0xD8, 0xDD, 0xDE, 0xDB, 0xA1, 0xA3, 0x9E, 0xDF };
     static unsigned field[4000], store[4000]; static uint8_t fone[4000], sone[4000];           /* places of constants, and of the addresses of stores */
     unsigned n = 0, nf = 0, ns = 0, q;
-    while (n < sizeof text - 32) {
+    while (n < sizeof text - 80) {
         uint8_t w[20];
         j86_op o;
         unsigned k, i = 0;
         uint32_t v;
+        if (rnd() % 24 == 0 && n < sizeof text - 80) {          /* what loops that draw textures are made of */
+            static const uint8_t part[][9] = {                  /* length first; EBX is an index, ECX, EDX, EBP whatever they are */
+                { 3, 0xC1, 0xC5, 16 }, { 3, 0xC1, 0xCD, 16 }, { 3, 0xC1, 0xC0, 1 }, { 2, 0x01, 0xCD }, { 2, 0x01, 0xD5 }, { 2, 0x29, 0xCD }, { 3, 0x83, 0xDB, 0 }, { 3, 0x83, 0xD3, 0 }, { 2, 0x11, 0xC1 }, { 2, 0x19, 0xD1 },
+                { 2, 0x00, 0xF5 }, { 2, 0x28, 0xD1 }, { 3, 0x83, 0xF8, 0x20 }, { 3, 0x83, 0xEE, 2 }, { 2, 0x73, 3 }, { 2, 0x74, 2 }, { 2, 0x7D, 2 }, { 3, 0xC1, 0xD5, 1 }, { 3, 0xC1, 0xDD, 1 }, { 2, 0xD3, 0xC5 }, { 2, 0xD3, 0xE8 }, { 2, 0x11, 0xE9 }, { 2, 0x11, 0xF2 }, { 2, 0x88, 0xCB }, { 2, 0x88, 0xD7 }, { 2, 0x89, 0xDF }, { 3, 0x83, 0xD1, 0 }, { 2, 0x72, 2 }, { 1, 0x43 }, { 6, 0x13, 0x0D, 0x10, 0x20, 0x01, 0 },
+                { 3, 0x66, 0xD3, 0xE0 }, { 3, 0x0F, 0xA5, 0xC5 }, { 4, 0x66, 0xC1, 0xE0, 10 }, { 4, 0x66, 0xC1, 0xE8, 3 }, { 3, 0xC0, 0xE8, 3 }, { 4, 0x66, 0xC1, 0xC0, 8 } };
+            for (k = 4 + rnd() % 12; k-- && n < sizeof text - 80; ) {
+                if (rnd() % 4 == 0) {                           /* AND EBX,0xFF8; MOV AL,[EBX*2+DATA]; maybe one more; MOV AH,[EBX*2+DATA+1] */
+                    static const uint8_t a1[] = { 0x81, 0xE3, 0xFF, 0x07, 0, 0, 0x8A, 0x04, 0x5D }, a2[] = { 0x8A, 0x24, 0x5D };
+                    v = DATA + (rnd() % 0x100) * 2 + (rnd() % 8 == 0);
+                    memcpy(text + n, a1, 9); n += 9; memcpy(text + n, &v, 4); n += 4; v++;
+                    if (rnd() % 2) { text[n++] = rnd() % 4 ? 0x01 : 0x29; text[n++] = rnd() % 4 ? 0xD5 : 0xCA; }
+                    memcpy(text + n, a2, 3); n += 3; memcpy(text + n, &v, 4); n += 4;
+                } else { const uint8_t *q = part[rnd() % (sizeof part / sizeof *part)]; memcpy(text + n, q + 1, q[0]); n += q[0]; }
+            }
+            continue;
+        }
         for (k = 0; k < sizeof w; k++) w[k] = rnd();
         k = rnd() % 16;
         if (k < 2) w[0] = 0x70 | (w[0] & 15);
@@ -78,7 +94,7 @@ static void print(const char *n, x86cpu *c)
 }
 static uint8_t *image(x86cpu *c, uint8_t *to) { x86_read_mem(c, CODE, to, SIZE); return to; }
 /* the SH-4 has a NaN of its own */
-static int same_fp(x86cpu *a, x86cpu *b) { int i; for (i = 0; i < 8; i++) if (a->st[i] != a->st[i] && b->st[i] != b->st[i]) a->st[i] = b->st[i]; return a->top == b->top && a->fsw == b->fsw && a->fcw == b->fcw && a->ftw == b->ftw && !memcmp(a->st, b->st, sizeof a->st); }
+static int same_fp(x86cpu *a, x86cpu *b) { int i; j86_rotate(a, (a->top + a->fp_rot) & 7); for (i = 0; i < 8; i++) if (a->st[i] != a->st[i] && b->st[i] != b->st[i]) a->st[i] = b->st[i]; return a->top == b->top && a->fsw == b->fsw && a->fcw == b->fcw && a->ftw == b->ftw && !memcmp(a->st, b->st, sizeof a->st); }
 #include <signal.h>
 static sigjmp_buf out;
 static volatile int watch;
@@ -89,7 +105,7 @@ int main(int argc, char **argv)
     static x86cpu a, b, s;
     static x86cpu snap;
     static uint8_t insn[16], ms[SIZE], ma[SIZE], mb[SIZE], back[0x6000];
-    static uint32_t trace[STEPS * 2 + 4000];
+    static uint32_t trace[STEPS * 2 + 4100];
     int flat = argc > 3 && atoi(argv[3]);
     fpu = argc > 4 && atoi(argv[4]);
     unsigned long wild = 0, ended = 0, late = 0;
@@ -129,7 +145,7 @@ int main(int argc, char **argv)
         for (k = 0; k < 8; k++) { uint32_t t = rnd() % 5; a.r[k] = t == 0 ? rnd() : t == 1 ? rnd() % 70 : DATA + (rnd() % 0x5F00 & ~(rnd() % 6 ? 3u : 0u)); }
         a.r[X86_ESP] = DATA + 0x5800 + (rnd() % 0x400 & ~3u);
         for (k = 0; k < 8; k++) a.st[k] = rnd() % 5 ? (double)(int32_t)rnd() / 65536.0 : (double)(rnd() % 9);
-        a.top = fpu ? i / 16 & 7 : rnd() & 7; if (fpu && a.j_state) memset(a.j_state->ftop, 0, 256); a.fsw = 0; a.fcw = 0x37F; a.ftw = 0; memset(a.st_exact, 0, 8); memset(a.st_int, 0, 64); memset(a.st_was, 0, 64);
+        a.fp_rot = b.fp_rot = 0; a.top = rnd() & 7; a.fsw = 0; a.fcw = 0x37F; a.ftw = 0; memset(a.st_exact, 0, 8); memset(a.st_int, 0, 64); memset(a.st_was, 0, 64);
         memset(a.xmm, 0, sizeof a.xmm); memset(a.mmx, 0, sizeof a.mmx); a.mxcsr = 0x1F80; a.simd_live = 0;
         x86_set_flags(&a, rnd() & (X86_ARITH | (rnd() % 8 ? 0 : X86_DF)));
         { static uint32_t eip; if (i % 16 == 0 || rnd() % 4 == 0) eip = rnd() % 0x1E00; a.eip = CODE + eip; }      /* often the same place, whose constants have changed meanwhile */
@@ -165,14 +181,36 @@ int main(int argc, char **argv)
         image(&a, ma);
         if (setjmp(jb)) n++;
         else for (;;) {
-            if (!a.fault && (n == did || ((a.j_bail || a.j_state->killed != killed) && n < did && did - n <= J86_MAX) || (flat && n < did)) && a.eip == b.eip && !memcmp(a.r, b.r, 32) && !memcmp(ma, image(&b, mb), SIZE) && same_fp(&a, &b)) {
+            if (getenv("JIT_WHY") && a.eip == b.eip && strtoul(getenv("JIT_WHY"), 0, 0) == i) { x86cpu ta = a, tb = b; int q; image(&b, mb); fprintf(stderr, "why %lu: n %u did %u bail %d killed %d regs %d mem %d fp %d flags %x %x", i, n, did, a.j_bail, a.j_state->killed != killed, !memcmp(a.r, b.r, 32), !memcmp(ma, mb, SIZE), same_fp(&a, &b), x86_get_flags(&ta), x86_get_flags(&tb)); for (q = 0; q < 8; q++) if (memcmp(&a.st[q], &b.st[q], 8)) fprintf(stderr, " st%d %g %g", q, a.st[q], b.st[q]); for (q = 0; q < SIZE; q++) if (ma[q] != mb[q]) fprintf(stderr, " %x:%02x/%02x", CODE + q, ma[q], mb[q]); fprintf(stderr, " %d %d %x %x %x %x\n", a.top, b.top, a.fsw, b.fsw, a.ftw, b.ftw); }
+            if (!a.fault && (n == did || ((a.j_bail || a.j_state->killed != killed) && n < did && did - n <= J86_OPS) || (flat && n < did)) && a.eip == b.eip && !memcmp(a.r, b.r, 32) && !memcmp(ma, image(&b, mb), SIZE) && same_fp(&a, &b)) {
                 x86cpu ta = a, tb = b;
                 uint32_t want = (ahead = 40, j86_flags_at(&a, a.eip, 6)), m = (want & JF_C ? X86_CF : 0) | (want & JF_R ? X86_ARITH & ~X86_CF : 0) | X86_DF, fa = (ahead = 8, x86_get_flags(&ta)), fb = x86_get_flags(&tb);
+                if (a.eip - CODE < sizeof text - 64 && memcmp(ma + (a.eip - CODE), text + (a.eip - CODE), 64)) m &= X86_DF;    /* it changed the code it goes on with: which flags that wants was looked up before */
                 if (loose & JF_R) m &= X86_DF; else if (loose) m &= ~X86_CF;
                 if (!((fa ^ fb) & m)) { ok = 1; break; }
             }
+            /* a store in two halves that stopped after the first is done again as a whole */
+            if (!a.fault && a.j_bail && n < did && did - n <= J86_OPS && a.eip == b.eip && !memcmp(a.r, b.r, 32) && same_fp(&a, &b)) {
+                static x86cpu ka, kb;
+                static uint8_t kma[SIZE], kmb[SIZE];
+                memcpy(kma, ma, SIZE); memcpy(kmb, image(&b, mb), SIZE);
+                if (a.eip - CODE < sizeof text - 16) {
+                    unsigned diff = 0, q;
+                    for (q = 0; q < SIZE; q++) diff += kma[q] != kmb[q];
+                    if (diff && diff <= 8) {
+                        j86_op o;
+                        x86_read_mem(&b, b.eip, insn, 16); j86_decode(insn, b.eip, &o);
+                        if ((o.k == J_FPM || o.k == J_EXEC) && (o.xop == 0xDD || o.xop == 0xDF || o.xop == 0xDB)) {
+                            ka = a; kb = b; a.jb = &jb;
+                            exec_one(&a); exec_one(&b);
+                            if (a.eip == b.eip && !memcmp(image(&a, ma), image(&b, mb), SIZE) && same_fp(&a, &b)) { ok = 1; break; }
+                            a = ka; b = kb; x86_write_mem(&b, DATA, kmb + (DATA - CODE), SIZE - (DATA - CODE)); memcpy(ma, kma, SIZE);
+                        }
+                    }
+                }
+            }
             if (n == did) { snap = b; memcpy(ms, image(&b, mb), SIZE); at = 1; }
-            if (n > max + 40 && n > did) break;
+            if (n > max + 40 + J86_OPS && n > did) break;
             trace[n++] = b.eip;
             if (J86_ABI && b.eip - CODE < sizeof text - 16) {   /* flags the translator does not hand on through RET and indirect jumps, see JF_FAR */
                 j86_op o;
@@ -203,6 +241,6 @@ int main(int argc, char **argv)
         }
     }
     if (flat) printf("flat memory (ended %lu times), %lu left out, %lu on the way: ", ended, wild, late);
-    printf("%lu programs, %lu steps, %lu by the translator, %lu faults, %u blocks, %u killed, %u dropped, %u constants changed: %lu differ\n", i, steps, native, faults, a.j_state->blocks, a.j_state->killed, a.j_state->flushes, softs, bad);
+    printf("%lu programs, %lu steps, %lu by the translator, %lu faults, %u blocks, %u killed, %u dropped, %u evicted, %u constants changed: %lu differ\n", i, steps, native, faults, a.j_state->blocks, a.j_state->killed, a.j_state->flushes, a.j_state->evicts, softs, bad);
     return bad != 0;
 }

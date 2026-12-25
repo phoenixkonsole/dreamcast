@@ -146,7 +146,11 @@ void x86_free(x86cpu *c)
     ('x86page *p = pg(c, a); if (!p) return 0; if (p->flags & X86_PG_CODE)', 'x86page *p = pg(c, a); if (!p || (!v && p->mem == x86_nothing)) return p != NULL; if (!pg_own(p)) return 0; if (p->flags & X86_PG_CODE)'),
 ]
 tree('core', {
-    'qrx86x87.h': [('    int na, nb;\n    if (r == r) return r;\n', '    int na, nb;\n    if (r == r) return r;\n#ifdef J86_NAN\n    return bits2d(J86_NAN);                 /* tests/jit86_test.c */\n#endif\n')],
+    'qrx86x87.h': [('    int na, nb;\n    if (r == r) return r;\n', '    int na, nb;\n    if (r == r) return r;\n#ifdef J86_NAN\n    return bits2d(J86_NAN);                 /* tests/jit86_test.c */\n#endif\n'),
+                   ('#define ST(i) c->st[(c->top + (i)) & 7]', '#define ST(i) c->st[(c->top + (i)) & 7]\n#define X87_TOP(c) ((((c)->top + (c)->fp_rot) & 7) << 11)       /* as the status word has it, and the tags */\n#define X87_TAGS(c) ((((uint32_t)(c)->ftw << 16 | (c)->ftw) >> (16 - 2 * ((c)->fp_rot & 7))) & 0xFFFFu)\nstatic void x87_rotate(x86cpu *c, int want)\n{\n    int d = (want - c->top) & 7, i;\n    double st[8], was[8]; int64_t in[8]; uint8_t ex[8];\n    if (!d) return;\n    memcpy(st, c->st, sizeof st); memcpy(was, c->st_was, sizeof was); memcpy(in, c->st_int, sizeof in); memcpy(ex, c->st_exact, sizeof ex);\n    for (i = 0; i < 8; i++) { int t = (i + d) & 7; c->st[t] = st[i]; c->st_was[t] = was[i]; c->st_int[t] = in[i]; c->st_exact[t] = ex[i]; }\n    c->ftw = (uint16_t)(((uint32_t)c->ftw << 16 | c->ftw) >> (16 - 2 * d));\n    c->top = want & 7; c->fp_rot = (c->fp_rot - d) & 7;\n}\n#define X87_PLAIN(c) x87_rotate(c, ((c)->top + (c)->fp_rot) & 7)        /* before something sets the depth */'),
+                   ('(c->top << 11)', 'X87_TOP(c)'), ('c->ftw | 0xFFFF0000u', 'X87_TAGS(c) | 0xFFFF0000u'),
+                   ('c->fcw = m_r16(c, a); c->fsw', 'X87_PLAIN(c); c->fcw = m_r16(c, a); c->fsw'), ('c->fcw = 0x037F; c->fsw = 0;', 'X87_PLAIN(c); c->fcw = 0x037F; c->fsw = 0;')],
+    'qrx86simd.h': [('((unsigned)c->top << 11)', '(unsigned)X87_TOP(c)'), ('    for (i = 0; i < 8; i++) if (((c->ftw >> (2 * i)) & 3u) != 3u)', '    for (i = 0; i < 8; i++) if (((X87_TAGS(c) >> (2 * i)) & 3u) != 3u)'), ('    c->top = (c->fsw >> 11) & 7;', '    c->top = (c->fsw >> 11) & 7; c->fp_rot = 0;')],
     'qrx86core.h': [(hot, ''), ('    int lf_op, lf_sz;\n', '    int16_t lf_op, lf_sz;\n'),
                     ('int      x86_push(x86cpu *c, uint32_t v);', '''/* flat memory: a program loaded where its memory really is (jit86.h). Pages put anywhere else end that */
 #define X86_PG_TEXT 16u    /* code of a library, which nobody writes to */
@@ -158,7 +162,7 @@ void     x86_unflat(x86cpu *c, const char *why, uint32_t a);
 void     x86_text(x86cpu *c, uint32_t a, uint32_t n, int change);
 int      x86_push(x86cpu *c, uint32_t v);'''),
                     ('int      x86_push(x86cpu *c, uint32_t v);', '/* the host writes n bytes at a itself: translated code there goes */\nvoid     x86_host_writes(x86cpu *c, uint32_t a, uint32_t n);\nvoid     x86_page_moves(x86cpu *c, uint32_t a);\nint      x86_push(x86cpu *c, uint32_t v);'),
-                    (flags, flags + '    /* the translator (jit86.h): its code reaches these */\n    int32_t j_left; uint32_t *j_tab, j_bail, j_link; struct j86_state *j_state; int j_off;\n    uint32_t j_r5; int flat;\n' + hot + '    uint32_t yield_left;\n    void (*yield_hook)(x86cpu *c);\n    int door, hostrun;\n'),
+                    (flags, flags + '    /* the translator (jit86.h): its code reaches these */\n    int32_t j_left; uint32_t *j_tab, j_bail, j_link; struct j86_state *j_state; int j_off;\n    uint32_t j_r5; int flat;\n    int fp_rot;                         /* the program sees its register stack as this much deeper (j86c_ftop) */\n' + hot + '    uint32_t yield_left;\n    void (*yield_hook)(x86cpu *c);\n    int door, hostrun;\n'),
                     ('    x86page *dir[1024];\n', ''), (tables, ''),
                     ('    int door;\n    uint32_t (*door_alloc)', '    uint32_t (*door_alloc)'),
                     ('    void (*yield_hook)(x86cpu *c);       /* lets other guest threads run between door quanta */\n', ''),
@@ -348,7 +352,7 @@ struct qwin; uint32_t qw_flat_free(void *w);
                      ('    uint8_t *p = x86_host_ptr(&w->cpu, a);\n    if (!p) return 0;', '    if ((a & ~X86_PAGE_MASK) != mix_page) { mix_page = a & ~X86_PAGE_MASK; mix_mem = x86_host_ptr(&w->cpu, mix_page); }\n    uint8_t *p = mix_mem + (a & X86_PAGE_MASK);\n    if (!mix_mem) return 0;'),
                      ('if (g_board < 0) g_board = R64(0) == BOARD_ID_MAGIC;', 'if (g_board < 0) g_board = dcs_open();'), ('R32(AUDIO_QUEUED)', 'dcs_queued()'),
                      ('    R64(AUDIO_ADDR) = (uint64_t)(uintptr_t)g_out;\n    R32(AUDIO_FRAMES) = n;\n    R32(AUDIO_GO) = 1;', '    dcs_put(g_out, n);')],
-    'threads.c': [('    memset(x86_host_ptr(C, teb), 0, 0x1000);', '    { uint32_t k; for (k = 0; k < 0x1000u; k += 4) x86_wr32(C, teb + k, 0); }     /* it may lie in two pages */'),
+    'threads.c': [('t->top = c->top;', 't->top = c->top | c->fp_rot << 4;'), ('c->top = t->top;', 'c->top = t->top & 7; c->fp_rot = t->top >> 4 & 7;'), ('    memset(x86_host_ptr(C, teb), 0, 0x1000);', '    { uint32_t k; for (k = 0; k < 0x1000u; k += 4) x86_wr32(C, teb + k, 0); }     /* it may lie in two pages */'),
                   # the stacks of threads that have ended are free again, and so are their places when there is no other
                   ('    uint32_t id, start, param, teb, exit_code;', '    uint32_t id, start, param, teb, exit_code, stack;'),
                   ('    if (i >= QT_MAX) return -1;\n    t = &g_t[i];', '''    for (k = 1; k < QT_MAX; k++) if (g_t[k].used && g_t[k].done && k != g_cur) {
@@ -668,6 +672,7 @@ static int blit_row(qwin *w, dxobj *d, int dx, int dy, int dw, dxobj *s, int sx,
                 for (k = 0; k < 256; k++) WR32(s->pal_mirror + k * 4, DXO(s->pal).ent[k]);
         }'''),
              ('    if (w->verbose) flip_stat(w);', '    if (w->verbose || getenv("QRX_FPS")) flip_stat(w);'),
+             ('    memcpy(d->drawn, dr, sizeof(d->drawn));\n    if (fl & 0x10000) blit_rt', '    memcpy(d->drawn, dr, sizeof(d->drawn));\n    if (d->primary && (dr[2] - dr[0]) * (dr[3] - dr[1]) >= 60000 && (w->verbose || getenv("QRX_FPS"))) flip_stat(w);      /* a whole picture for a window */\n    if (fl & 0x10000) blit_rt'),
              ('        qw_log(w, "Flips: %u in 5 s', '        fprintf(stderr, "Flips: %u in 5 s'),
              ('g_flip_hist[4], g_flip_hist[5]);', 'g_flip_hist[4], g_flip_hist[5], ({ extern void qrx_meminfo(uint32_t *, uint32_t *, uint32_t *); uint32_t fr, to, vi; qrx_meminfo(&fr, &to, &vi); (unsigned long)fr / 1024; }));'),
              ('100 %u, more %u",\n               g_flip_n', '100 %u, more %u; %lu KB free\\n",\n               g_flip_n'),
