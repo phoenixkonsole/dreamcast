@@ -678,8 +678,14 @@ typedef struct {
 	// triangle definitions (no normals at points)
 	int numPoints;
 	int numIndices;
+#ifdef RTCW_PORT
+	packedSt_t st;
+	packedVert_t *verts;                // in the data of the collision model
+	unsigned short *indexes;
+#else
 	int ofsIndices;
 	float points[1][VERTEXSIZE];        // variable sized
+#endif
 										// there is a variable length list of indices here also
 } srfSurfaceFace_t;
 
@@ -697,12 +703,24 @@ typedef struct {
 	float radius;
 
 	// triangle definitions
+#ifdef RTCW_PORT
+	int numIndexes;
+	unsigned short  *indexes;
+	int numVerts;
+	packedVert_t    *verts;
+	packedSt_t st;
+#else
 	int numIndexes;
 	int             *indexes;
 
 	int numVerts;
 	drawVert_t      *verts;
+#endif
 } srfTriangles_t;
+#ifdef RTCW_PORT
+extern float r_vertScale;               // packedVerts_t.scale of the level
+void R_UnpackVert( const packedVert_t *p, const packedSt_t *st, drawVert_t *v );
+#endif
 
 typedef struct {
 	vec3_t translate;
@@ -847,6 +865,9 @@ typedef struct {
 	vec3_t lightGridInverseSize;
 	int lightGridBounds[3];
 	byte        *lightGridData;
+#ifdef RTCW_PORT
+	unsigned short *lightGridIndex; // packedGrid_t
+#endif
 
 	int numClusters;
 	int clusterBytes;

@@ -6758,10 +6758,16 @@ static void UI_BuildQ3Model_List( void ) {
 UI_Init
 =================
 */
+#ifdef RTCW_PORT
+extern int ui_inGame;
+#endif
 void _UI_Init( qboolean inGameLoad ) {
 	const char *menuSet;
 
 	//uiInfo.inGameLoad = inGameLoad;
+#ifdef RTCW_PORT
+	ui_inGame = inGameLoad;
+#endif
 
 	UI_RegisterCvars();
 	UI_InitMemory();

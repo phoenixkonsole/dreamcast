@@ -143,6 +143,9 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 	int pos[3];
 	int i, j;
 	byte    *gridData;
+#ifdef RTCW_PORT
+	unsigned short *gridIndex, *entry;
+#endif
 	float frac[3];
 	int gridStep[3];
 	vec3_t direction;
@@ -178,9 +181,17 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 	assert( tr.world->lightGridData ); // NULL with -nolight maps
 
 	// trilerp the light value
-	gridStep[0] = 8;
-	gridStep[1] = 8 * tr.world->lightGridBounds[0];
-	gridStep[2] = 8 * tr.world->lightGridBounds[0] * tr.world->lightGridBounds[1];
+#ifdef RTCW_PORT
+#define GRID_ENTRY 1
+#else
+#define GRID_ENTRY 8
+#endif
+	gridStep[0] = GRID_ENTRY;
+	gridStep[1] = GRID_ENTRY * tr.world->lightGridBounds[0];
+	gridStep[2] = GRID_ENTRY * tr.world->lightGridBounds[0] * tr.world->lightGridBounds[1];
+#ifdef RTCW_PORT
+	gridIndex = tr.world->lightGridIndex + pos[0] * gridStep[0] + pos[1] * gridStep[1] + pos[2] * gridStep[2];
+#endif
 	gridData = tr.world->lightGridData + pos[0] * gridStep[0]
 			   + pos[1] * gridStep[1] + pos[2] * gridStep[2];
 
@@ -195,6 +206,9 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 		#endif
 		factor = 1.0;
 		data = gridData;
+#ifdef RTCW_PORT
+		entry = gridIndex;
+#endif
 		for ( j = 0 ; j < 3 ; j++ ) {
 			if ( i & ( 1 << j ) ) {
 				if ( pos[j] + 1 > tr.world->lightGridBounds[j] - 1 ) {
@@ -202,6 +216,9 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 				}
 				factor *= frac[j];
 				data += gridStep[j];
+#ifdef RTCW_PORT
+				entry += gridStep[j];
+#endif
 			} else {
 				factor *= ( 1.0f - frac[j] );
 			}
@@ -210,6 +227,9 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 		if ( j != 3 ) {
 			continue;
 		}
+#ifdef RTCW_PORT
+		data = tr.world->lightGridData + *entry * 8;
+#endif
 		if ( !( data[0] + data[1] + data[2] ) ) {
 			continue;   // ignore samples in walls
 		}

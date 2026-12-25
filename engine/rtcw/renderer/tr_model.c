@@ -1640,7 +1640,7 @@ static qboolean R_LoadMDS( model_t *mod, void *buffer, const char *mod_name ) {
 
 	version = LittleLong( pinmodel->version );
 #ifdef RTCW_PORT
-	if ( version == ( MDS_VERSION | 0x100 ) ) {     // packed by tools/convert.py, see tr_animation.c
+	if ( version == ( MDS_VERSION | 0x200 ) ) {     // packed by tools/convert.py, see tr_animation.c
 		version = MDS_VERSION;
 	}
 #endif
@@ -1671,6 +1671,14 @@ static qboolean R_LoadMDS( model_t *mod, void *buffer, const char *mod_name ) {
 	mds->lodBias = LittleFloat( mds->lodBias );
 	mds->lodScale = LittleFloat( mds->lodScale );
 	LL( mds->torsoParent );
+#ifdef RTCW_PORT
+	if ( mds->version != MDS_VERSION ) {
+		qboolean R_MDSOpen( const mdsHeader_t *header, const char *name );
+		if ( !R_MDSOpen( mds, mod_name ) ) {
+			return qfalse;
+		}
+	}
+#endif
 
 	if ( mds->numFrames < 1 ) {
 		ri.Printf( PRINT_WARNING, "R_LoadMDS: %s has no frames\n", mod_name );

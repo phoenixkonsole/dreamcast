@@ -98,13 +98,76 @@ typedef struct {
 	mdsBoneFrameCompressed_t more[MDS_MAX_BONES];
 } mdsSlot_t;
 static mdsSlot_t mdsSlots[8];
+#define MDS_FILES 32
+#define MDS_BLOCKS 512
+#define MDS_MEMORY ( 640 * 1024 )
+static struct { const mdsHeader_t *header; void *archive; int offset; } mdsFiles[MDS_FILES];
+static struct { const mdsHeader_t *header; int num, at, size; } mdsBlocks[MDS_BLOCKS];
+static byte mdsMemory[MDS_MEMORY] __attribute__( ( aligned( 4 ) ) );
+static int mdsFileCount, mdsBlockCount, mdsNext;
 /* a new level may put another model at the same place */
 void R_MDSForget( void ) {
 	memset( mdsSlots, 0, sizeof( mdsSlots ) );
+	mdsFileCount = mdsBlockCount = mdsNext = 0;
+}
+/* The blocks of a model are in a file .mdp. This one has those that were needed lately: a ring, the
+ * new ones overwrite the oldest. */
+qboolean FS_StoredFile( const char *name, void **archive, int *offset );
+qboolean FS_ReadStored( void *archive, int offset, void *buffer, int len );
+qboolean R_MDSOpen( const mdsHeader_t *header, const char *name ) {
+	char part[MAX_QPATH];
+	COM_StripExtension( name, part, sizeof( part ) );
+	Q_strcat( part, sizeof( part ), ".mdp" );
+	if ( mdsFileCount == MDS_FILES || !FS_StoredFile( part, &mdsFiles[mdsFileCount].archive, &mdsFiles[mdsFileCount].offset ) ) {
+		ri.Printf( PRINT_WARNING, "R_LoadMDS: no %s\n", part );
+		return qfalse;
+	}
+	mdsFiles[mdsFileCount++].header = header;
+	return qtrue;
+}
+int r_mdsReads;
+static const byte *R_MDSBlock( const mdsHeader_t *header, int num ) {
+	const int *table = (const int *)( (const byte *)header + header->ofsFrames );
+	int i, size = table[num + 1] - table[num], end;
+	for ( i = 0; i < mdsBlockCount; i++ ) {
+		if ( mdsBlocks[i].header == header && mdsBlocks[i].num == num ) {
+			return mdsMemory + mdsBlocks[i].at;
+		}
+	}
+	for ( i = 0; i < mdsFileCount && mdsFiles[i].header != header; i++ ) { }
+	if ( i == mdsFileCount || size > MDS_MEMORY ) {
+		ri.Error( ERR_DROP, "R_MDSBlock: unknown model" );
+	}
+	if ( mdsNext + size > MDS_MEMORY ) {
+		mdsNext = 0;
+	}
+	end = mdsNext + size;
+	{
+		int k, n = 0;
+		for ( k = 0; k < mdsBlockCount; k++ ) {     // forget what it overwrites
+			if ( mdsBlocks[k].at >= end || mdsBlocks[k].at + mdsBlocks[k].size <= mdsNext ) {
+				mdsBlocks[n++] = mdsBlocks[k];
+			}
+		}
+		if ( n == MDS_BLOCKS ) {
+			memmove( mdsBlocks, mdsBlocks + 1, --n * sizeof( mdsBlocks[0] ) );
+		}
+		mdsBlockCount = n;
+	}
+	r_mdsReads++;
+	if ( !FS_ReadStored( mdsFiles[i].archive, mdsFiles[i].offset + table[num], mdsMemory + mdsNext, size ) ) {
+		ri.Error( ERR_DROP, "R_MDSBlock: read error" );
+	}
+	mdsBlocks[mdsBlockCount].header = header;
+	mdsBlocks[mdsBlockCount].num = num;
+	mdsBlocks[mdsBlockCount].at = mdsNext;
+	mdsBlocks[mdsBlockCount++].size = size;
+	mdsNext = end;
+	return mdsMemory + end - size;
 }
 static mdsFrame_t *R_MDSFrame( const mdsHeader_t *header, int num ) {
 	static int now;
-	const byte *start, *code, *value;
+	const byte *code, *value;
 	const short *base;
 	mdsSlot_t *s = mdsSlots;
 	short *out;
@@ -133,8 +196,7 @@ static mdsFrame_t *R_MDSFrame( const mdsHeader_t *header, int num ) {
 	s->num = num;
 
 	count = MDS_PLACES + header->numBones * 5;
-	start = (const byte *)header + header->ofsFrames;
-	code = start + ( (const int *)start )[num >> 4];
+	code = R_MDSBlock( header, num >> 4 );
 	base = (const short *)( code + ( ( count + 1 ) & ~1 ) );
 	value = (const byte *)( base + count );
 	t = num & 15;

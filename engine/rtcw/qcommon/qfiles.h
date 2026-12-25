@@ -602,7 +602,21 @@ typedef struct {
 } lump_t;
 
 #ifdef RTCW_PORT
-#define BSP_SPLIT ( BSP_VERSION | 0x100 )   // every lump is a file, see CM_Part()
+#define BSP_SPLIT ( BSP_VERSION | 0x200 )   // every lump is a file, see CM_Part()
+/* convert.py: vertices with 20 instead of 44 bytes. They and the indexes (16 bit) stay in memory as they
+ * are in the file, for the collision model and the renderer. */
+typedef struct {
+	short xyz[3];               // times packedVerts_t.scale
+	byte normal[2];             // angle to z, angle in xy; 256 for a full turn
+	unsigned short st[2];       // see packedSt_t
+	unsigned short light[2];    // / 65535
+	byte color[4];
+} packedVert_t;
+typedef struct { int ident; float scale; packedVert_t v[1]; } packedVerts_t;
+typedef struct { float base[2], step[2]; } packedSt_t;      // instead of lightmapX ... in dsurface_t
+typedef struct { int ident, count; byte light[1][8]; } packedGrid_t;    // a 16 bit index for every place follows
+#define VERTS_PACKED 0x31565254
+#define GRID_PACKED 0x31475254
 #endif
 
 #define LUMP_ENTITIES       0

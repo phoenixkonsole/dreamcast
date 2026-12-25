@@ -323,6 +323,29 @@ static shader_t *ShaderForShaderNum( int shaderNum, int lightmapNum ) {
 	return shader;
 }
 
+#ifdef RTCW_PORT
+float r_vertScale;
+packedVerts_t *CM_Verts( void );
+unsigned short *CM_Indexes( void );
+cplane_t *CM_Planes( int *count );
+void R_UnpackVert( const packedVert_t *p, const packedSt_t *st, drawVert_t *v ) {
+	int a = p->normal[0] * ( FUNCTABLE_SIZE / 256 ), b = p->normal[1] * ( FUNCTABLE_SIZE / 256 );
+	VectorScale( p->xyz, r_vertScale, v->xyz );
+	v->st[0] = st->base[0] + p->st[0] * st->step[0];
+	v->st[1] = st->base[1] + p->st[1] * st->step[1];
+	v->lightmap[0] = p->light[0] * ( 1.0f / 65535 );
+	v->lightmap[1] = p->light[1] * ( 1.0f / 65535 );
+	v->normal[0] = tr.sinTable[a] * tr.sinTable[( b + FUNCTABLE_SIZE / 4 ) & FUNCTABLE_MASK];
+	v->normal[1] = tr.sinTable[a] * tr.sinTable[b];
+	v->normal[2] = tr.sinTable[( a + FUNCTABLE_SIZE / 4 ) & FUNCTABLE_MASK];
+	*(int *)v->color = *(const int *)p->color;
+}
+#define drawVert_t packedVert_t         // what ParseFace() and so on get
+typedef unsigned short index_t;
+#else
+typedef int index_t;
+#endif
+
 // Ridah, optimizations here
 // memory block for use by surfaces
 static byte *surfHunkPtr;
@@ -378,7 +401,7 @@ void *R_GetSurfMemory( int size ) {
 ParseFace
 ===============
 */
-static void ParseFace( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, int *indexes  ) {
+static void ParseFace( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, index_t *indexes  ) {
 	int i, j;
 	srfSurfaceFace_t    *cv;
 	int numPoints, numIndexes;
@@ -405,6 +428,15 @@ static void ParseFace( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, int 
 
 	numIndexes = LittleLong( ds->numIndexes );
 
+#ifdef RTCW_PORT
+	cv = R_GetSurfMemory( sizeof( *cv ) );
+	cv->surfaceType = SF_FACE;
+	cv->numPoints = numPoints;
+	cv->numIndices = numIndexes;
+	cv->st = *(packedSt_t *)&ds->lightmapX;
+	cv->verts = verts + ds->firstVert;
+	cv->indexes = indexes + ds->firstIndex;
+#else
 	// create the srfSurfaceFace_t
 	sfaceSize = offsetof( srfSurfaceFace_t, points ) + sizeof( *cv->points ) * numPoints;
 	ofsIndexes = sfaceSize;
@@ -435,11 +467,16 @@ static void ParseFace( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, int 
 		( ( int * )( (byte *)cv + cv->ofsIndices ) )[i] = LittleLong( indexes[ i ] );
 	}
 
+#endif
 	// take the plane information from the lightmap vector
 	for ( i = 0 ; i < 3 ; i++ ) {
 		cv->plane.normal[i] = LittleFloat( ds->lightmapVecs[2][i] );
 	}
+#ifdef RTCW_PORT
+	cv->plane.dist = DotProduct( cv->verts->xyz, cv->plane.normal ) * r_vertScale;
+#else
 	cv->plane.dist = DotProduct( cv->points[0], cv->plane.normal );
+#endif
 	SetPlaneSignbits( &cv->plane );
 	cv->plane.type = PlaneTypeForNormal( cv->plane.normal );
 
@@ -456,7 +493,13 @@ static void ParseMesh( dsurface_t *ds, drawVert_t *verts, msurface_t *surf ) {
 	srfGridMesh_t   *grid;
 	int i, j;
 	int width, height, numPoints;
+#ifdef RTCW_PORT
+#undef drawVert_t
+#endif
 	drawVert_t points[MAX_PATCH_SIZE * MAX_PATCH_SIZE];
+#ifdef RTCW_PORT
+#define drawVert_t packedVert_t
+#endif
 	int lightmapNum;
 	vec3_t bounds[2];
 	vec3_t tmpVec;
@@ -486,6 +529,9 @@ static void ParseMesh( dsurface_t *ds, drawVert_t *verts, msurface_t *surf ) {
 	verts += LittleLong( ds->firstVert );
 	numPoints = width * height;
 	for ( i = 0 ; i < numPoints ; i++ ) {
+#ifdef RTCW_PORT
+		R_UnpackVert( &verts[i], (packedSt_t *)&ds->lightmapX, &points[i] );
+#else
 		for ( j = 0 ; j < 3 ; j++ ) {
 			points[i].xyz[j] = LittleFloat( verts[i].xyz[j] );
 			points[i].normal[j] = LittleFloat( verts[i].normal[j] );
@@ -495,6 +541,7 @@ static void ParseMesh( dsurface_t *ds, drawVert_t *verts, msurface_t *surf ) {
 			points[i].lightmap[j] = LittleFloat( verts[i].lightmap[j] );
 		}
 		R_ColorShiftLightingBytes( verts[i].color, points[i].color );
+#endif
 	}
 
 	// pre-tesseleate
@@ -519,7 +566,7 @@ static void ParseMesh( dsurface_t *ds, drawVert_t *verts, msurface_t *surf ) {
 ParseTriSurf
 ===============
 */
-static void ParseTriSurf( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, int *indexes ) {
+static void ParseTriSurf( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, index_t *indexes ) {
 	srfTriangles_t  *tri;
 	int i, j;
 	int numVerts, numIndexes;
@@ -536,6 +583,27 @@ static void ParseTriSurf( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, i
 	numVerts = LittleLong( ds->numVerts );
 	numIndexes = LittleLong( ds->numIndexes );
 
+#ifdef RTCW_PORT
+	tri = R_GetSurfMemory( sizeof( *tri ) );
+	tri->surfaceType = SF_TRIANGLES;
+	tri->numVerts = numVerts;
+	tri->numIndexes = numIndexes;
+	tri->verts = verts + ds->firstVert;
+	tri->indexes = indexes + ds->firstIndex;
+	tri->st = *(packedSt_t *)&ds->lightmapX;
+	surf->data = (surfaceType_t *)tri;
+	ClearBounds( tri->bounds[0], tri->bounds[1] );
+	for ( i = 0 ; i < numVerts ; i++ ) {
+		vec3_t v;
+		VectorScale( tri->verts[i].xyz, r_vertScale, v );
+		AddPointToBounds( v, tri->bounds[0], tri->bounds[1] );
+	}
+	for ( i = 0 ; i < numIndexes ; i++ ) {
+		if ( tri->indexes[i] >= numVerts ) {
+			ri.Error( ERR_DROP, "Bad index in triangle surface" );
+		}
+	}
+#else
 	//tri = ri.Hunk_Alloc( sizeof( *tri ) + numVerts * sizeof( tri->verts[0] )
 	//	+ numIndexes * sizeof( tri->indexes[0] ) );
 	tri = R_GetSurfMemory( sizeof( *tri ) + numVerts * sizeof( tri->verts[0] )
@@ -574,6 +642,7 @@ static void ParseTriSurf( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, i
 			ri.Error( ERR_DROP, "Bad index in triangle surface" );
 		}
 	}
+#endif
 }
 
 /*
@@ -581,7 +650,7 @@ static void ParseTriSurf( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, i
 ParseFlare
 ===============
 */
-static void ParseFlare( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, int *indexes ) {
+static void ParseFlare( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, index_t *indexes ) {
 	srfFlare_t      *flare;
 	int i;
 
@@ -605,6 +674,9 @@ static void ParseFlare( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, int
 		flare->normal[i] = LittleFloat( ds->lightmapVecs[2][i] );
 	}
 }
+#ifdef RTCW_PORT
+#undef drawVert_t
+#endif
 
 
 /*
@@ -1496,8 +1568,13 @@ R_LoadSurfaces
 static void R_LoadSurfaces( lump_t *surfs, lump_t *verts, lump_t *indexLump ) {
 	dsurface_t  *in;
 	msurface_t  *out;
+#ifdef RTCW_PORT
+	packedVert_t *dv = CM_Verts()->v;
+	unsigned short *indexes = CM_Indexes();
+#else
 	drawVert_t  *dv;
 	int         *indexes;
+#endif
 	int count;
 	int numFaces, numMeshes, numTriSurfs, numFlares;
 	int i;
@@ -1513,6 +1590,9 @@ static void R_LoadSurfaces( lump_t *surfs, lump_t *verts, lump_t *indexLump ) {
 	}
 	count = surfs->filelen / sizeof( *in );
 
+#ifdef RTCW_PORT
+	r_vertScale = CM_Verts()->scale;
+#else
 	dv = ( void * )( fileBase + verts->fileofs );
 	if ( verts->filelen % sizeof( *dv ) ) {
 		ri.Error( ERR_DROP, "LoadMap: funny lump size in %s",s_worldData.name );
@@ -1522,6 +1602,7 @@ static void R_LoadSurfaces( lump_t *surfs, lump_t *verts, lump_t *indexLump ) {
 	if ( indexLump->filelen % sizeof( *indexes ) ) {
 		ri.Error( ERR_DROP, "LoadMap: funny lump size in %s",s_worldData.name );
 	}
+#endif
 
 	out = ri.Hunk_Alloc( count * sizeof( *out ), h_low );
 
@@ -1779,13 +1860,17 @@ static void R_LoadPlanes( lump_t *l ) {
 	int count;
 	int bits;
 
+#ifdef RTCW_PORT	// the collision model has the same ones
+	s_worldData.planes = CM_Planes( &s_worldData.numplanes );
+	return;
+#endif
 	in = ( void * )( fileBase + l->fileofs );
 	if ( l->filelen % sizeof( *in ) ) {
 		ri.Error( ERR_DROP, "LoadMap: funny lump size in %s",s_worldData.name );
 	}
 	count = l->filelen / sizeof( *in );
 #ifdef RTCW_PORT
-	out = ri.Hunk_Alloc( count * sizeof( *out ), h_low );
+	out = NULL;
 #else
 	out = ri.Hunk_Alloc( count * 2 * sizeof( *out ), h_low );
 #endif
@@ -1985,7 +2070,9 @@ void R_FindLightGridBounds( vec3_t mins, vec3_t maxs ) {
 		surfFace = ( srfSurfaceFace_t * )surf->data;
 
 		for ( j = 0; j < surfFace->numPoints; j++ ) {
+#ifndef RTCW_PORT	// never gets here
 			AddPointToBounds( surfFace->points[j], mins, maxs );
+#endif
 		}
 
 	}
@@ -2060,6 +2147,18 @@ void R_LoadLightGrid( lump_t *l ) {
 
 	numGridPoints = w->lightGridBounds[0] * w->lightGridBounds[1] * w->lightGridBounds[2];
 
+#ifdef RTCW_PORT
+	if ( l->filelen ) {
+		packedGrid_t *g = ( void * )( fileBase + l->fileofs );
+		int size = 8 + g->count * 8 + numGridPoints * 2;
+		if ( g->ident == GRID_PACKED && l->filelen == size ) {
+			w->lightGridData = ri.Hunk_Alloc( size - 8, h_low );    // the colors, then the indexes
+			memcpy( w->lightGridData, g->light, size - 8 );
+			w->lightGridIndex = (unsigned short *)( w->lightGridData + g->count * 8 );
+			return;
+		}
+	}
+#endif
 	if ( l->filelen != numGridPoints * 8 ) {
 		ri.Printf( PRINT_WARNING, "WARNING: light grid mismatch\n" );
 		w->lightGridData = NULL;
@@ -2282,13 +2381,21 @@ void RE_LoadWorldMap( const char *name ) {
 	R_LoadLightmaps( LUMP( LUMP_LIGHTMAPS ) );
 	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
+#ifdef RTCW_PORT
+	R_LoadPlanes( NULL );
+#else
 	R_LoadPlanes( LUMP( LUMP_PLANES ) );
+#endif
 	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
 	R_LoadFogs( LUMP( LUMP_FOGS ), LUMP( LUMP_BRUSHES ), LUMP( LUMP_BRUSHSIDES ) );
 	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
+#ifdef RTCW_PORT
+	R_LoadSurfaces( LUMP( LUMP_SURFACES ), NULL, NULL );
+#else
 	R_LoadSurfaces( LUMP( LUMP_SURFACES ), LUMP( LUMP_DRAWVERTS ), LUMP( LUMP_DRAWINDEXES ) );
+#endif
 	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
 	R_LoadMarksurfaces( LUMP( LUMP_LEAFSURFACES ) );

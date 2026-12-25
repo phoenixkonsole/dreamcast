@@ -97,6 +97,9 @@ static qboolean Menu_OverActiveItem( menuDef_t *menu, float x, float y );
 
 static char memoryPool[MEM_POOL_SIZE];
 static int allocPoint, outOfMemory;
+#ifdef RTCW_PORT
+int ui_inGame;
+#endif
 
 // these are expected to be translated by the strings.txt file
 translateString_t translateStrings[] = {
@@ -5038,6 +5041,14 @@ qboolean ItemParse_asset_model( itemDef_t *item, int handle ) {
 	if ( !PC_String_Parse( handle, &temp ) ) {
 		return qfalse;
 	}
+#ifdef RTCW_PORT
+	{	// the figure and the flags of the main menu take 550 KB: not while a level is there
+		extern int ui_inGame;
+		if ( ui_inGame && ( strstr( temp, "bjui" ) || strstr( temp, "ui.MD3" ) ) ) {
+			return qtrue;
+		}
+	}
+#endif
 	if ( !( item->asset ) ) {
 		item->asset = DC->registerModel( temp );
 	}

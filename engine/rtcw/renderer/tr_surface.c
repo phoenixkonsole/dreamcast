@@ -267,13 +267,28 @@ static void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 	}
 	tess.numIndexes += srf->numIndexes;
 
+#ifndef RTCW_PORT
 	dv = srf->verts;
+#endif
 	xyz = tess.xyz[ tess.numVertexes ];
 	normal = tess.normal[ tess.numVertexes ];
 	texCoords = tess.texCoords[ tess.numVertexes ][0];
 	color = tess.vertexColors[ tess.numVertexes ];
 	needsNormal = tess.shader->needsNormal;
 
+#ifdef RTCW_PORT
+	for ( i = 0 ; i < srf->numVerts ; i++, xyz += 4, normal += 4, texCoords += 4, color += 4 ) {
+		drawVert_t v;
+		R_UnpackVert( &srf->verts[i], &srf->st, &v );
+		VectorCopy( v.xyz, xyz );
+		VectorCopy( v.normal, normal );
+		texCoords[0] = v.st[0];
+		texCoords[1] = v.st[1];
+		texCoords[2] = v.lightmap[0];
+		texCoords[3] = v.lightmap[1];
+		*(int *)color = *(int *)v.color;
+	}
+#else
 	for ( i = 0 ; i < srf->numVerts ; i++, dv++, xyz += 4, normal += 4, texCoords += 4, color += 4 ) {
 		xyz[0] = dv->xyz[0];
 		xyz[1] = dv->xyz[1];
@@ -293,6 +308,7 @@ static void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 
 		*(int *)color = *(int *)dv->color;
 	}
+#endif
 
 	for ( i = 0 ; i < srf->numVerts ; i++ ) {
 		tess.vertexDlightBits[ tess.numVertexes + i] = dlightBits;
@@ -1040,7 +1056,12 @@ RB_SurfaceFace
 */
 void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 	int i;
+#ifdef RTCW_PORT
+	const unsigned short *indices;
+	const packedVert_t *p;
+#else
 	unsigned	*indices;
+#endif
 	glIndex_t	*tessIndexes;
 	float       *v;
 	float       *normal;
@@ -1054,7 +1075,11 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 	dlightBits = surf->dlightBits;
 	tess.dlightBits |= dlightBits;
 
+#ifdef RTCW_PORT
+	indices = surf->indexes;
+#else
 	indices = ( unsigned * )( ( ( char  * ) surf ) + surf->ofsIndices );
+#endif
 
 	Bob = tess.numVertexes;
 	tessIndexes = tess.indexes + tess.numIndexes;
@@ -1073,6 +1098,17 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 		}
 	}
 
+#ifdef RTCW_PORT
+	for ( i = 0, p = surf->verts, ndx = tess.numVertexes; i < numPoints; i++, p++, ndx++ ) {
+		VectorScale( p->xyz, r_vertScale, tess.xyz[ndx] );
+		tess.texCoords[ndx][0][0] = surf->st.base[0] + p->st[0] * surf->st.step[0];
+		tess.texCoords[ndx][0][1] = surf->st.base[1] + p->st[1] * surf->st.step[1];
+		tess.texCoords[ndx][1][0] = p->light[0] * ( 1.0f / 65535 );
+		tess.texCoords[ndx][1][1] = p->light[1] * ( 1.0f / 65535 );
+		*( unsigned int * ) &tess.vertexColors[ndx] = *( const unsigned int * ) p->color;
+		tess.vertexDlightBits[ndx] = dlightBits;
+	}
+#else
 	for ( i = 0, v = surf->points[0], ndx = tess.numVertexes; i < numPoints; i++, v += VERTEXSIZE, ndx++ ) {
 		VectorCopy( v, tess.xyz[ndx] );
 		tess.texCoords[ndx][0][0] = v[3];
@@ -1082,6 +1118,7 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 		*( unsigned int * ) &tess.vertexColors[ndx] = *( unsigned int * ) &v[7];
 		tess.vertexDlightBits[ndx] = dlightBits;
 	}
+#endif
 
 
 	tess.numVertexes += surf->numPoints;

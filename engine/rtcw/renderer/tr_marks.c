@@ -29,6 +29,19 @@ If you have questions concerning this license or the applicable additional terms
 // tr_marks.c -- polygon projection on the world polygons
 
 #include "tr_local.h"
+
+#ifdef RTCW_PORT
+static float *facePoint( const srfSurfaceFace_t *s, int i ) {
+	static vec3_t v;
+	VectorScale( s->verts[s->indexes[i]].xyz, r_vertScale, v );
+	return v;
+}
+#define FACE_INDEXES( i, s )
+#define FACE_POINT( s, n, i ) facePoint( s, n )
+#else
+#define FACE_INDEXES( i, s ) i = ( int * )( (byte *)( s ) + ( s )->ofsIndices )
+#define FACE_POINT( s, n, i ) ( &( s )->points[0][0] + VERTEXSIZE * i[n] )
+#endif
 //#include "assert.h"
 
 #define MAX_VERTS_ON_POLY       64
@@ -437,10 +450,10 @@ int R_OldMarkFragments( int numPoints, const vec3_t *points, const vec3_t projec
 				continue;
 			}
 
-			indexes = ( int * )( (byte *)surf + surf->ofsIndices );
+			FACE_INDEXES( indexes, surf );
 			for ( k = 0 ; k < surf->numIndices ; k += 3 ) {
 				for ( j = 0 ; j < 3 ; j++ ) {
-					v = &surf->points[0][0] + VERTEXSIZE * indexes[k + j];
+					v = FACE_POINT( surf, k + j, indexes );
 					VectorMA( v, MARKER_OFFSET, surf->plane.normal, clipPoints[0][j] );
 				}
 				// add the fragments of this face
@@ -462,8 +475,14 @@ int R_OldMarkFragments( int numPoints, const vec3_t *points, const vec3_t projec
 			{
 				for(j = 0; j < 3; j++)
 				{
+#ifdef RTCW_PORT
+					drawVert_t dv;
+					R_UnpackVert( &surf->verts[surf->indexes[k + j]], &surf->st, &dv );
+					VectorMA(dv.xyz, MARKER_OFFSET, dv.normal, clipPoints[0][j]);
+#else
 					v = surf->verts[surf->indexes[k + j]].xyz;
 					VectorMA(v, MARKER_OFFSET, surf->verts[surf->indexes[k + j]].normal, clipPoints[0][j]);
+#endif
 				}
 
 				// add the fragments of this face
@@ -732,10 +751,10 @@ int R_MarkFragments( int orientation, const vec3_t *points, const vec3_t project
 
 				// done.
 
-				indexes = ( int * )( (byte *)surf + surf->ofsIndices );
+				FACE_INDEXES( indexes, surf );
 				for ( k = 0 ; k < surf->numIndices ; k += 3 ) {
 					for ( j = 0 ; j < 3 ; j++ ) {
-						v = &surf->points[0][0] + VERTEXSIZE * indexes[k + j];
+						v = FACE_POINT( surf, k + j, indexes );
 						VectorMA( v, MARKER_OFFSET, surf->plane.normal, clipPoints[0][j] );
 					}
 
@@ -772,10 +791,10 @@ int R_MarkFragments( int orientation, const vec3_t *points, const vec3_t project
 				//	continue;
 				//}
 
-				indexes = ( int * )( (byte *)surf + surf->ofsIndices );
+				FACE_INDEXES( indexes, surf );
 				for ( k = 0 ; k < surf->numIndices ; k += 3 ) {
 					for ( j = 0 ; j < 3 ; j++ ) {
-						v = &surf->points[0][0] + VERTEXSIZE * indexes[k + j];
+						v = FACE_POINT( surf, k + j, indexes );
 						VectorMA( v, MARKER_OFFSET, surf->plane.normal, clipPoints[0][j] );
 					}
 					// add the fragments of this face
@@ -800,8 +819,14 @@ int R_MarkFragments( int orientation, const vec3_t *points, const vec3_t project
 			{
 				for(j = 0; j < 3; j++)
 				{
+#ifdef RTCW_PORT
+					drawVert_t dv;
+					R_UnpackVert( &surf->verts[surf->indexes[k + j]], &surf->st, &dv );
+					VectorMA(dv.xyz, MARKER_OFFSET, dv.normal, clipPoints[0][j]);
+#else
 					v = surf->verts[surf->indexes[k + j]].xyz;
 					VectorMA(v, MARKER_OFFSET, surf->verts[surf->indexes[k + j]].normal, clipPoints[0][j]);
+#endif
 				}
 
 				// add the fragments of this face

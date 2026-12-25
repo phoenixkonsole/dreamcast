@@ -64,6 +64,10 @@ int c_traces, c_brush_traces, c_patch_traces;
 
 
 byte        *cmod_base;
+#ifdef RTCW_PORT
+static packedVerts_t *cmVerts;
+static unsigned short *cmIndexes;
+#endif
 
 #ifndef BSPC
 cvar_t      *cm_noAreas;
@@ -499,7 +503,11 @@ CMod_LoadPatches
 */
 #define MAX_PATCH_VERTS     1024
 void CMod_LoadPatches( lump_t *surfs, lump_t *verts ) {
+#ifdef RTCW_PORT
+	packedVert_t *dv = cmVerts->v, *dv_p;
+#else
 	drawVert_t  *dv, *dv_p;
+#endif
 	dsurface_t  *in;
 	int count;
 	int i, j;
@@ -516,10 +524,12 @@ void CMod_LoadPatches( lump_t *surfs, lump_t *verts ) {
 	cm.numSurfaces = count = surfs->filelen / sizeof( *in );
 	cm.surfaces = Hunk_Alloc( cm.numSurfaces * sizeof( cm.surfaces[0] ), h_high );
 
+#ifndef RTCW_PORT
 	dv = ( void * )( cmod_base + verts->fileofs );
 	if ( verts->filelen % sizeof( *dv ) ) {
 		Com_Error( ERR_DROP, "MOD_LoadBmodel: funny lump size" );
 	}
+#endif
 
 	// scan through all the surfaces, but only load patches,
 	// not planar faces
@@ -541,9 +551,13 @@ void CMod_LoadPatches( lump_t *surfs, lump_t *verts ) {
 
 		dv_p = dv + LittleLong( in->firstVert );
 		for ( j = 0 ; j < c ; j++, dv_p++ ) {
+#ifdef RTCW_PORT
+			VectorScale( dv_p->xyz, cmVerts->scale, points[j] );
+#else
 			points[j][0] = LittleFloat( dv_p->xyz[0] );
 			points[j][1] = LittleFloat( dv_p->xyz[1] );
 			points[j][2] = LittleFloat( dv_p->xyz[2] );
+#endif
 		}
 
 		shaderNum = LittleLong( in->shaderNum );
@@ -628,6 +642,25 @@ void CM_PartsDone( void ) {
 	while ( parts.count ) {
 		FS_FreeFile( parts.data[--parts.count] );
 	}
+}
+/* what the renderer uses as well */
+packedVerts_t *CM_Verts( void ) { return cmVerts; }
+unsigned short *CM_Indexes( void ) { return cmIndexes; }
+cplane_t *CM_Planes( int *count ) { *count = cm.numPlanes; return cm.planes; }
+static void *CM_Keep( const char *name, dheader_t *header, int num ) {
+	lump_t *l = &header->lumps[num];
+	char part[MAX_QPATH];
+	fileHandle_t f;
+	void *data;
+	COM_StripExtension( name, part, sizeof( part ) );
+	Q_strcat( part, sizeof( part ), va( "/%02i", num ) );
+	if ( FS_FOpenFileRead( part, &f, qfalse ) != l->filelen ) {
+		Com_Error( ERR_DROP, "%s: missing or of the wrong size", part );
+	}
+	data = Hunk_Alloc( l->filelen + 4, h_high );
+	FS_Read( data, l->filelen, f );
+	FS_FCloseFile( f );
+	return data;
 }
 #define LUMP( n ) CM_Part( name, &header, n )
 #else
@@ -737,7 +770,16 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	CM_PartsDone();
 	CMod_LoadVisibility( LUMP( LUMP_VISIBILITY ) );
 	CM_PartsDone();
+#ifdef RTCW_PORT
+	cmVerts = CM_Keep( name, &header, LUMP_DRAWVERTS );
+	cmIndexes = CM_Keep( name, &header, LUMP_DRAWINDEXES );
+	if ( cmVerts->ident != VERTS_PACKED ) {
+		Com_Error( ERR_DROP, "%s: old data, use convert.py", name );
+	}
+	CMod_LoadPatches( LUMP( LUMP_SURFACES ), NULL );
+#else
 	CMod_LoadPatches( LUMP( LUMP_SURFACES ), LUMP( LUMP_DRAWVERTS ) );
+#endif
 	CM_PartsDone();
 
 	// we are NOT freeing the file, because it is cached for the ref

@@ -979,10 +979,21 @@ void R_PlaneForSurface( surfaceType_t *surfType, cplane_t *plane ) {
 		return;
 	case SF_TRIANGLES:
 		tri = (srfTriangles_t *)surfType;
+#ifdef RTCW_PORT
+		{
+			drawVert_t v[3];
+			int i;
+			for ( i = 0; i < 3; i++ ) {
+				R_UnpackVert( &tri->verts[tri->indexes[i]], &tri->st, &v[i] );
+			}
+			PlaneFromPoints( plane4, v[0].xyz, v[1].xyz, v[2].xyz );
+		}
+#else
 		v1 = tri->verts + tri->indexes[0];
 		v2 = tri->verts + tri->indexes[1];
 		v3 = tri->verts + tri->indexes[2];
 		PlaneFromPoints( plane4, v1->xyz, v2->xyz, v3->xyz );
+#endif
 		VectorCopy( plane4, plane->normal );
 		plane->dist = plane4[3];
 		return;

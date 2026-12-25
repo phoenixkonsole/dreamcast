@@ -265,16 +265,69 @@ TRAVELTYPE = 9
 
 # -------------------------------------------------------------------- levels
 LUMP_LIGHTMAPS = 14
-BSP_SPLIT = 47 | 0x100
+LUMP_VERTS, LUMP_INDEXES, LUMP_SURFACES, LUMP_GRID = 10, 11, 13, 15
+BSP_SPLIT = 47 | 0x200
+VERTS_PACKED, GRID_PACKED = 0x31565254, 0x31475254
 LARGE = rb'"classname" "(ai_(loper|supersoldier|protosoldier|stimsoldier\w*|boss\w*|heinrich)|boss\w*)"'
 
 
 def lightmap(raw):
     """One light map: as bright as R_ColorShiftLightingBytes() makes it, then a VQ texture."""
-    c = np.frombuffer(raw, "u1").reshape(128, 128, 3).astype(np.int64) << 2      # r_mapOverBrightBits
-    top = c.max(2, keepdims=True)
-    c = np.where(top > 255, c * 255 // np.maximum(top, 1), c)
+    c = brighter(np.frombuffer(raw, "u1").reshape(128, 128, 3))
     return vq_texture(np.concatenate([c, np.full((128, 128, 1), 255)], 2).astype(np.float32), 128, 128, 128, 128, RGB565, 0)
+
+
+def brighter(c):
+    """R_ColorShiftLightingBytes() for r_mapOverBrightBits 2; c: [..., 3]"""
+    c = c.astype(np.int64) << 2
+    top = c.max(-1, keepdims=True)
+    return np.where(top > 255, c * 255 // np.maximum(top, 1), c).astype("u1")
+
+
+def light_grid(raw):
+    """8 bytes for every place: a table of the different ones and 16 bit for every place."""
+    g = np.frombuffer(raw, "u1").reshape(-1, 8).copy()
+    g[:, :3], g[:, 3:6] = brighter(g[:, :3]), brighter(g[:, 3:6])
+    dark = ~g[:, :3].any(1)
+    g[dark] = 0                 # in a wall, not looked at
+    for color, way in ((1, 1), (4, 4), (4, 8), (8, 8), (8, 16), (16, 16), (16, 32)):
+        q = g.astype(np.int64)
+        q[:, :6] = np.minimum(q[:, :6] // color * color + color // 2, 255)
+        q[:, 6:] = (q[:, 6:] + way // 2) // way * way & 255
+        q[dark] = 0
+        table, index = np.unique(q.astype("u1").copy().view("<u8").reshape(-1), return_inverse=True)
+        if len(table) <= 12000:
+            break
+    return struct.pack("<ii", GRID_PACKED, len(table)) + table.astype("<u8").tobytes() + index.astype("<u2").tobytes()
+
+
+def vertices(verts, surfaces):
+    """44 -> 20 bytes. The texture coordinates are 16 bit over the range they have in their surface,
+    which takes the place of lightmapX ... lightmapHeight in the surface."""
+    v = np.frombuffer(verts, "<f4").reshape(-1, 11)
+    color = np.frombuffer(verts, "u1").reshape(-1, 44)[:, 40:].copy()
+    color[:, :3] = brighter(color[:, :3])
+    s = np.frombuffer(surfaces, "<i4").reshape(-1, 26).copy()
+    scale = 8.0
+    while np.abs(v[:, :3]).max() * scale > 32760:
+        scale /= 2
+    out = np.zeros(len(v), [("xyz", "<i2", 3), ("normal", "u1", 2), ("st", "<u2", 2), ("light", "<u2", 2), ("color", "u1", 4)])
+    out["xyz"] = np.rint(v[:, :3] * scale)
+    n = v[:, 7:10].astype(np.float64)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    out["normal"][:, 0] = np.rint(np.arccos(np.clip(n[:, 2], -1, 1)) * 256 / (2 * np.pi)).astype(int) & 255
+    out["normal"][:, 1] = np.rint(np.arctan2(n[:, 1], n[:, 0]) * 256 / (2 * np.pi)).astype(int) & 255
+    out["light"] = np.rint(np.clip(v[:, 5:7], 0, 1) * 65535)
+    out["color"] = color
+    for k in range(len(s)):
+        a, c = s[k, 3:5]
+        if c and s[k, 2] != 4:
+            st = v[a:a + c, 3:5].astype(np.float64)
+            low = st.min(0)
+            step = np.maximum((st.max(0) - low) / 65535, 1e-9)
+            out["st"][a:a + c] = np.rint((st - low) / step)
+            s[k, 8:12] = np.array([*low, *step], "<f4").view("<i4")
+    return struct.pack("<if", VERTS_PACKED, 1 / scale) + out.tobytes(), s.tobytes()
 
 
 def bsp(name, data, checksum):
@@ -282,8 +335,13 @@ def bsp(name, data, checksum):
     if struct.unpack_from("<4si", data) != (b"IBSP", 47):
         raise ValueError("unknown level")
     out, table = [], []
-    for i, (o, n) in enumerate(struct.iter_unpack("<ii", data[8:8 + 17 * 8])):
-        part = data[o:o + n]
+    parts = [data[o:o + n] for o, n in struct.iter_unpack("<ii", data[8:8 + 17 * 8])]
+    parts[LUMP_VERTS], parts[LUMP_SURFACES] = vertices(parts[LUMP_VERTS], parts[LUMP_SURFACES])
+    parts[LUMP_INDEXES] = np.frombuffer(parts[LUMP_INDEXES], "<i4").astype("<u2").tobytes()     # they count from firstVert
+    if parts[LUMP_GRID]:
+        parts[LUMP_GRID] = light_grid(parts[LUMP_GRID])
+    for i, part in enumerate(parts):
+        n = len(part)
         if i == LUMP_LIGHTMAPS:
             part = b"".join(lightmap(part[k:k + 49152]) for k in range(0, n, 49152))
         table += [0, len(part)]
@@ -293,14 +351,15 @@ def bsp(name, data, checksum):
 
 
 # ------------------------------------------------------------------- figures
-MDS_PACKED = 0x104
+MDS_PACKED = 0x204
 STEPS = 16, 8, 4, 2, 1
 
 
-def mds(data):
+def mds(name, data):
     """Skeletal models: the movement of every bone is packed on its own, in blocks of 16 pictures.
     A channel (one angle) keeps every 16th, 8th ... or every value, whatever stays within the
-    tolerance when the engine interpolates, as 8 bit over the range it has in the block."""
+    tolerance when the engine interpolates, as 8 bit over the range it has in the block.
+    The blocks are a file of their own (.mdp), from which the engine reads those it needs."""
     head = list(struct.unpack_from("<ii64s2f9i", data))
     if head[:2] != [int.from_bytes(b"MDSW", "little"), 4]:
         raise ValueError("unknown skeletal model")
@@ -312,14 +371,14 @@ def mds(data):
     angle = raw[:, 52:].copy().view("<i2").reshape(frames, bones, 6)[:, :, [0, 1, 2, 4, 5]].reshape(frames, -1).astype(np.int64)
     limit = [64.0] * 6 + [12.0] * 3
     for b in range(bones):
-        name = data[bone_at + 80 * b:bone_at + 80 * b + 64].split(b"\0")[0].lower()
-        limit += [(6 if b"finger" in name else 2.5 if re.search(b"hand|foot|toe|tag|forearm", name) else 1.2) * 65536 / 360] * 5
+        bone = data[bone_at + 80 * b:bone_at + 80 * b + 64].split(b"\0")[0].lower()
+        limit += [(6 if b"finger" in bone else 2.5 if re.search(b"hand|foot|toe|tag|forearm", bone) else 1.2) * 65536 / 360] * 5
     limit = np.array(limit)
     v = np.concatenate([place, angle], 1)
     wrap = lambda x: (x + 32768) % 65536 - 32768
     v = np.concatenate([v, np.repeat(v[-1:], -(frames - 1) % 16 or 16 * (frames == 1), 0)])
     blocks, table = [], []
-    pos = 4 * ((len(v) - 1) // 16)
+    pos = 0
     for f in range(0, len(v) - 1, 16):
         c = v[f:f + 17]
         c = c[0] + np.concatenate([np.zeros_like(c[:1]), np.cumsum(wrap(np.diff(c, axis=0)), 0)])     # no jumps at 180 degrees
@@ -344,8 +403,8 @@ def mds(data):
         table.append(pos)
         pos += len(block)
         blocks.append(block)
-    packed = struct.pack(f"<{len(table)}i", *table) + b"".join(blocks)
-    # the pictures move to the end, so everything behind them moves forward
+    packed = struct.pack(f"<{len(table) + 1}i", *table, pos)
+    # their table moves to the end, so everything behind them moves forward
     cut = frames * size
     out = bytearray(data[:at] + data[at + cut:] + packed)
     move = lambda o: o - cut if o > at else o
@@ -359,7 +418,7 @@ def mds(data):
     for _ in range(struct.unpack_from("<i", data, 100)[0]):
         struct.pack_into("<i", out, surface + 140, -surface)        # ofsHeader
         surface += struct.unpack_from("<i", out, surface + 172)[0]
-    return bytes(out)
+    return [(name, bytes(out)), (name.lower()[:-4] + ".mdp", b"".join(blocks))]
 
 
 # -------------------------------------------------------------------- sounds
@@ -397,7 +456,9 @@ def convert(job):
             return [(low.rsplit(".", 1)[0] + ".rtx", texture(data, texture_limit(low)))], None
         if ext == "bsp":
             return bsp(name, *data), None
-        todo = {"shader": shaders, "aas": aas, "mds": mds, "rcd": rcd, "wav": sound}.get(ext)
+        if ext == "mds":
+            return mds(name, data), None
+        todo = {"shader": shaders, "aas": aas, "rcd": rcd, "wav": sound}.get(ext)
         if todo:
             return [(name, todo(*data) if isinstance(data, tuple) else todo(data))], None
     except Exception as e:      # keep the original and say so
@@ -457,7 +518,7 @@ def main():
                     continue
                 seen.add(name)
                 # textures and sounds do not get smaller and would only cost time to unpack
-                dst.writestr(name, data, zipfile.ZIP_STORED if name.endswith((".rtx", ".wav")) else None)
+                dst.writestr(name, data, zipfile.ZIP_STORED if name.endswith((".rtx", ".wav", ".mdp")) else None)
     with zipfile.ZipFile(a.target, "a") as dst:         # whole sectors: see the archive reader in rt_dc.c
         dst.comment = b" " * (-os.path.getsize(a.target) % 2048)
     for e, s in before.most_common(12):
