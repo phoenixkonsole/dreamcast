@@ -26,6 +26,7 @@
 #include <dc/maple/controller.h>
 #include <dc/maple/keyboard.h>
 #include <dc/maple/mouse.h>
+#include <dc/maple/purupuru.h>
 #include <dc/vblank.h>
 #include <kos/irq.h>
 #endif
@@ -232,6 +233,39 @@ bool DC_ToggleKeyboardMouse( bool toggle ) {
 		in_keyboardMouse.SetBool( !in_keyboardMouse.GetBool() );
 	}
 	return in_keyboardMouse.GetBool();
+}
+
+// ------------------------------------------------------------- jump pack
+
+static idCVar in_rumble( "in_rumble", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "shake the jump pack when the player shoots or is hit" );
+
+bool DC_ToggleRumble( bool toggle ) {
+	if ( toggle ) {
+		in_rumble.SetBool( !in_rumble.GetBool() );
+		DC_Rumble( 0.7f );
+	}
+	return in_rumble.GetBool();
+}
+
+// One push that fades away. strength: 0..1
+void DC_Rumble( float strength ) {
+#ifndef DC_HOST_ANALYSIS
+	maple_device_t *dev = in_rumble.GetBool() ? maple_enum_type( 0, MAPLE_FUNC_PURUPURU ) : NULL;
+	if ( !dev || strength <= 0.0f ) {
+		return;
+	}
+	purupuru_effect_t effect;
+	effect.raw = 0;
+	effect.motor = 1;
+	effect.fpow = idMath::ClampInt( 1, 7, (int)( strength * 7.0f + 0.5f ) );
+	effect.conv = true;
+	effect.freq = 26;
+	effect.inc = 1;
+	purupuru_rumble( dev, &effect );		// busy: this one is left out
+#ifdef DC_FRAMESTATS
+	printf( "[DC] rumble %d\n", (int)effect.fpow );
+#endif
+#endif
 }
 
 // 1 to 10, then 1 again

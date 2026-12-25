@@ -716,6 +716,9 @@ void idLight::PresentLightDefChange( void ) {
 	if ( !renderLight.dcName ) {
 		renderLight.dcName = DC_NameHash( name.c_str() );
 	}
+	// The light on the map is computed for the place in the map file. Of what the
+	// game made later nothing is in there.
+	renderLight.dcMoved = !spawnArgs.FindKey( "name" ) || ( GetPhysics()->GetOrigin() - spawnArgs.GetVector( "origin" ) ).LengthSqr() > 12.0f * 12.0f;
 #endif
 	// let the renderer apply it to the world
 	if ( ( lightDefHandle != -1 ) ) {

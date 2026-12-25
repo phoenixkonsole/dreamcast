@@ -10,6 +10,8 @@ void DC_PadState( dcPad_t &pad );
 void DC_MenuState( dcPad_t &pad );		// the same plus keyboard and mouse as pad buttons
 bool DC_ToggleKeyboardMouse( bool toggle );
 int DC_MouseSpeed( bool next );
+bool DC_ToggleRumble( bool toggle );
+void DC_Rumble( float strength );		// 0..1
 void DC_BindController( void );
 
 extern bool dc_paused;		// Session.cpp: no game frames while the pause menu is open

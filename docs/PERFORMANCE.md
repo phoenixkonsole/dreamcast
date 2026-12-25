@@ -1145,3 +1145,15 @@ vorher, zum Beispiel 14,9 und 15,1 ms.
   Wunden der Schrotflinte aus der Nähe kosten 2–4 ms statt 7 ms im ersten
   Entwurf, eine der Pistole rund 1 ms.
 - Ein Lichtfleck sind 14 Dreiecke, von hinten keines.
+
+## Nebel, bewegte Lampen, Anzeigen auf Waffen
+
+- Ohne Nebel im Blick ist kein Unterschied messbar (Zeichnen 9,8 ms). Im Nebel rechnet jeder Eckpunkt seine
+  Dichte, die Farbe kommt als zweite Farbe mit demselben Dreieck auf den PVR,
+  also ohne zusätzlichen Durchgang. Über der Grube in `demo_mc_underground`
+  dauert das Zeichnen im Mittel 10,9 statt 10,6 ms, das Bild unverändert
+  17,3 ms.
+- Der Konverter teilt Flächen dort, wo der Nebel beginnt. Die Karten wachsen
+  dadurch um weniger als 1 %.
+- Eine Lampe aus nächster Nähe an Wand, Regal und Figuren kostet rund 3,7 ms
+  (275 Dreiecke).

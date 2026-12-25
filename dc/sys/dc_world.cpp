@@ -405,8 +405,8 @@ struct Deferred {
 	const void *		item;
 	const idRenderEntityLocal *entity;
 	short				material;
-	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles, 5 decal, 6 beam or sprite, 7 wound
-	byte				glow;
+	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles, 5 decal, 6 beam or sprite, 7 wound, 8 GUI on a weapon
+	byte				glow : 1, fog : 7;	// index in fogs + 1
 };
 
 const int MAX_DEFERRED = 768;
@@ -565,7 +565,6 @@ ID_INLINE void Project( Out &o, float depth, const Rect &clip ) {
 			 "fcmp/gt %2,%4\n rotcl %0\n"
 			 "fcmp/gt %5,%1\n rotcl %0\n"
 			 "fcmp/gt %6,%2\n rotcl %0" : "=&r" ( out ) : "f" ( x ), "f" ( y ), "f" ( clip.x0 ), "f" ( clip.y0 ), "f" ( clip.x1 ), "f" ( clip.y1 ) : "t" );
-	o.flags = PVR_CMD_VERTEX;
 	o.x = x;
 	o.y = y;
 	o.w = inv * depth;
@@ -586,7 +585,7 @@ ID_INLINE void Emit( const Out &o, bool last ) {
 #endif
 	unsigned *to = (unsigned *)pvr_dr_target();
 	const unsigned *from = (const unsigned *)&o;
-	const unsigned f0 = last ? PVR_CMD_VERTEX_EOL : from[0], f1 = from[1], f2 = from[2], f3 = from[3];
+	const unsigned f0 = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, f1 = from[1], f2 = from[2], f3 = from[3];
 	to[0] = f0;
 	to[1] = f1;
 	to[2] = f2;
@@ -595,9 +594,7 @@ ID_INLINE void Emit( const Out &o, bool last ) {
 	to[4] = f4;
 	to[5] = f5;
 	to[6] = BUMP ? 0 : f6;
-	if ( BUMP ) {
-		to[7] = f6;
-	}
+	to[7] = BUMP ? f6 : from[0];		// only used if the header says so
 	pvr_dr_commit( to );
 }
 
@@ -619,7 +616,172 @@ Out Cut( const Out &a, const Out &b ) {
 	o.u = a.u + ( b.u - a.u ) * t;
 	o.v = a.v + ( b.v - a.v ) * t;
 	o.color = LerpColor( a.color, b.color, t );
+	o.flags = LerpColor( a.flags, b.flags, t );
 	return o;
+}
+
+extern viewDef_t picView;
+
+// --------------------------------------------------------------------- fog
+
+// Fog lights as on the PC (RB_FogPass), but per corner: how far away it is and
+// how deep below the upper side of the light. The colour of the corner gets
+// weaker and the PVR adds the fog as the offset colour, so nothing is drawn
+// twice. The offset colour waits in Out::flags.
+struct Fog {
+	const idRenderLightLocal *light;
+	unsigned	color;
+	float		perUnit;			// 255 at its distance
+	float		height[4];			// from Out::x, y and w before the division, in texels of _fogEnter
+	byte		enter[65];
+};
+const int	MAX_FOGS = 8;
+Fog			fogs[MAX_FOGS * 2];		// of the map, then of the room with the sky
+int			firstFog, numFogs;		// those that count now: from .. to
+const Fog *	fog;					// of what is drawn now
+enum { FOG_OVER, FOG_WEAKER, FOG_WHITE } fogMode;
+idCVar r_dcFog( "r_dcFog", "1", CVAR_RENDERER | CVAR_BOOL, "draw fog lights" );
+
+// FogFraction() of Image_init.cpp: the part of the way that is in the fog
+float FogEnter( float viewHeight, float targetHeight ) {
+	const float RAMP = 8.0f, DEEP = -30.0f;
+	if ( targetHeight > 0.0f && viewHeight > 0.0f ) {
+		return 0.0f;
+	}
+	if ( targetHeight < -RAMP && viewHeight < -RAMP ) {
+		return 1.0f;
+	}
+	const float total = idMath::Fabs( targetHeight - viewHeight );
+	if ( total == 0.0f ) {
+		return -viewHeight / RAMP;
+	}
+	const float above = Max( Max( targetHeight, viewHeight ), 0.0f ), deepest = Min( viewHeight, targetHeight );
+	const float top = Min( Max( viewHeight, targetHeight ), 0.0f ), bottom = Max( deepest, -RAMP );
+	const float ramp = ( 1.0f + ( top + bottom ) * 0.5f / RAMP ) * ( top - bottom );
+	const float deep = deepest / DEEP;
+	if ( deep >= 1.0f ) {
+		return 1.0f;
+	}
+	return ( total - above - ramp ) / total * ( 1.0f - deep ) + deep;
+}
+
+byte	fogTable[256];		// _fog: how dense it is over the distance
+
+bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *planes = clipPlanes );
+
+// those in view, from firstFog on
+void FindFogs( const idRenderWorldLocal *world ) {
+	numFogs = firstFog;
+	fog = NULL;
+	if ( !r_dcFog.GetBool() ) {
+		return;
+	}
+	for ( int i = 0; i < world->lightDefs.Num() && numFogs < firstFog + MAX_FOGS; i++ ) {
+		const idRenderLightLocal *l = world->lightDefs[i];
+		if ( !l || !l->lightShader || !l->lightShader->IsFogLight() || l->lightShader->GetNumStages() < 1 || l->lightShader->GetNumRegisters() > 256 ) {
+			continue;
+		}
+		const renderLight_t &p = l->parms;
+		const float radius = p.lightRadius.Length();
+		if ( p.pointLight && CulledBox( p.origin, idVec3( radius, radius, radius ), view.planes ) ) {
+			continue;
+		}
+		static float evaluated[256];
+		const float *regs = l->lightShader->ConstantRegisters();
+		if ( !regs ) {
+			l->lightShader->EvaluateRegisters( evaluated, p.shaderParms, &picView, p.referenceSound );
+			regs = evaluated;
+		}
+		const int *color = l->lightShader->GetStage( 0 )->color.registers;
+		Fog &f = fogs[numFogs];
+		f.light = l;
+		f.color = 0;
+		for ( int k = 0; k < 3; k++ ) {
+			f.color = f.color << 8 | idMath::ClampInt( 0, 255, (int)( regs[color[k]] * 255.0f ) );
+		}
+		f.perUnit = 255.0f / ( regs[color[3]] <= 1.0f ? DEFAULT_FOG_DISTANCE : regs[color[3]] );
+		// the side its axis points to, "top" on lights that are not turned
+		idPlane top = l->frustum[5];
+		if ( p.pointLight ) {
+			top.SetNormal( p.axis[2] );
+			top.FitThroughPoint( p.origin + p.axis[2] * p.lightRadius.z );
+		}
+		const idVec3 normal = top.Normal() * ( 0.001f * FOG_ENTER_SIZE );
+		const float viewer = top.Distance( view.origin ) * ( 0.001f * FOG_ENTER_SIZE );
+		const float right = normal * view.axis[1] / view.sx, down = normal * view.axis[2] / view.sy;
+		f.height[0] = -right;
+		f.height[1] = -down;
+		f.height[2] = normal * view.axis[0] + 320.0f * right + 240.0f * down;
+		f.height[3] = viewer + 32.5f;
+		for ( int k = 0; k <= 64; k++ ) {
+			f.enter[k] = (byte)idMath::ClampInt( 0, 255, (int)( FogEnter( idMath::ClampFloat( -32.0f, 31.0f, viewer ), k - 32.0f ) * 255.0f ) );
+		}
+		numFogs++;
+	}
+	if ( numFogs > firstFog && !fogTable[255] ) {
+		float left = 1.0f;
+		for ( int i = 0; i < 256; i++, left *= 0.982f ) {
+			fogTable[i] = (byte)( 255.0f * ( 1.0f - left ) );
+		}
+		fogTable[255] = 255;		// the edge of _fog is solid
+	}
+}
+
+// The fog that reaches the box, the densest one of several. Index + 1, 0: none.
+int FogAt( const idVec3 &center, const idVec3 &ext ) {
+	int best = 0;
+	float most = -1.0f;
+	for ( int i = firstFog; i < numFogs; i++ ) {
+		const renderLight_t &p = fogs[i].light->parms;
+		if ( p.pointLight ) {
+			const idVec3 d = center - p.origin;
+			bool outside = false;
+			for ( int k = 0; k < 3 && !outside; k++ ) {
+				const idVec3 &a = p.axis[k];
+				outside = idMath::Fabs( d * a ) > p.lightRadius[k] + idMath::Fabs( a.x ) * ext.x + idMath::Fabs( a.y ) * ext.y + idMath::Fabs( a.z ) * ext.z;
+			}
+			if ( outside ) {
+				continue;
+			}
+		} else {
+			bool outside = false;
+			for ( int k = 0; k < 6 && !outside; k++ ) {
+				const idPlane &a = fogs[i].light->frustum[k];
+				outside = a.Distance( center ) > idMath::Fabs( a[0] ) * ext.x + idMath::Fabs( a[1] ) * ext.y + idMath::Fabs( a[2] ) * ext.z;
+			}
+			if ( outside ) {
+				continue;
+			}
+		}
+		if ( fogs[i].perUnit > most ) {
+			most = fogs[i].perUnit;
+			best = i + 1;
+		}
+	}
+	return best;
+}
+
+// before their places on the screen are divided
+__attribute__( ( optimize( "O2" ) ) ) void FogCorners( Out *o, int n ) {
+	const Fog &f = *fog;
+	const float a = f.height[0], b = f.height[1], c = f.height[2], d = f.height[3], perUnit = f.perUnit;
+	const unsigned redBlue = fogMode == FOG_WHITE ? 0xff00ffu : f.color & 0xff00ffu, green = fogMode == FOG_WHITE ? 0xff00u : f.color & 0xff00u;
+	const byte *enter = f.enter;
+	for ( ; n > 0; n--, o++ ) {
+		const float w = o->w;
+		int far = (int)( w * perUnit ), high = (int)( o->x * a + o->y * b + w * c + d );
+		far = far < 0 ? 0 : far > 255 ? 255 : far;
+		high = high < 0 ? 0 : high > 64 ? 64 : high;
+		unsigned amount = fogTable[far] * enter[high] >> 8;
+		amount += amount >> 7;
+		if ( !amount ) {
+			o->flags = 0;
+			continue;
+		}
+		const unsigned rest = 256 - amount, color = o->color;
+		o->color = ( color & 0xff000000u ) | ( ( ( color & 0xff00ffu ) * rest >> 8 ) & 0xff00ffu ) | ( ( ( color & 0xff00u ) * rest >> 8 ) & 0xff00u );
+		o->flags = fogMode == FOG_WEAKER ? 0 : ( ( redBlue * amount >> 8 ) & 0xff00ffu ) | ( ( green * amount >> 8 ) & 0xff00u );
+	}
 }
 
 // one triangle that may cross the near plane, keeps the winding
@@ -753,6 +915,9 @@ __attribute__( ( optimize( "O2" ) ) ) void EmitStrips( const byte *s, int bytes,
 #else
 	const bool whole = false;
 #endif
+	if ( fog ) {
+		FogCorners( work, corners );
+	}
 	const float depth = depthScale * DC_WORLD_DEPTH;
 	const Rect rect = clipRect;
 	const Out *at = work;
@@ -901,6 +1066,12 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 			ctx.blend.dst = PVR_BLEND_ONE;
 		}
 	}
+	if ( fog && !litPass ) {
+		fogMode = mode == ADD || mode == DARKEN || mode == GLASS ? FOG_WEAKER : mode == FILTER ? FOG_WHITE : FOG_OVER;
+		if ( fogMode != FOG_WEAKER ) {
+			ctx.gen.specular = PVR_SPECULAR_ENABLE;
+		}
+	}
 	brightColor = mode == GLASS ? 0xff202c34u : flags & BLACK ? 0xff000000u : 0xffffffffu;
 	pvr_poly_compile( &hdr, &ctx );
 	pvr_prim( &hdr, sizeof( hdr ) );
@@ -920,12 +1091,12 @@ void Defer( int list, int kind, const byte *blob, const void *item, const idRend
 		d.material = material;
 		d.kind = kind;
 		d.glow = glow;
+		d.fog = fog ? (int)( fog - fogs ) + 1 : 0;
 	}
 }
 
 // ------------------------------------------------------------------- lights
 
-extern viewDef_t picView;
 
 // what the material of the light makes of its colour now, 1 = full
 const idVec3 &LightColor( idRenderLightLocal *l ) {
@@ -1003,7 +1174,8 @@ idVec3 LampLight( int n ) {
 			}
 		}
 		if ( l.def >= 0 ) {
-			const idVec3 &c = LightColor( defs[l.def] );
+			// elsewhere FindBeams shows it
+			const idVec3 &c = defs[l.def]->parms.dcMoved ? vec3_origin : LightColor( defs[l.def] );
 			l.color[0] = c.x;
 			l.color[1] = c.y;
 			l.color[2] = c.z;
@@ -1064,6 +1236,9 @@ void SetupLights( const idRenderEntityLocal *e ) {
 				continue;
 			}
 			l->viewCount = stamp;
+			if ( l->lightShader && ( l->lightShader->IsFogLight() || l->lightShader->IsBlendLight() ) ) {
+				continue;
+			}
 			const renderLight_t &p = l->parms;
 			const idVec3 delta = l->globalLightOrigin - center;
 			float fall;
@@ -1383,6 +1558,9 @@ void DrawFlare( const Out *const *q, float spread ) {
 		o.u = u;
 		o.v = 0.5f;
 		o.color = full;
+		if ( fog ) {
+			FogCorners( &o, 1 );
+		}
 		near |= o.w < NEAR_Z;
 	};
 	for ( int i = 0; i < 4; i++ ) {
@@ -1786,6 +1964,9 @@ __attribute__( ( optimize( "O2" ) ) ) int DrawRun( const V *verts, const I *inde
 	if ( !bright ) {
 		ShadeNormals( corners );
 	}
+	if ( fog ) {
+		FogCorners( work, corners );
+	}
 	const Out *from = work - low;
 	if ( clip ) {
 		for ( int i = 0; i < num; i += 3 ) {
@@ -1875,6 +2056,9 @@ bool DrawQuads( const V *verts, const I *indexes, int numVerts, int numIndexes, 
 				MoveTexture( work[k] );
 			}
 		}
+		if ( fog ) {
+			FogCorners( work, 4 );
+		}
 		twoSided = true;
 		EmitClipped( *q[0], *q[1], *q[2] );
 		EmitClipped( *q[2], *q[1], *q[3] );
@@ -1922,6 +2106,9 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 				o.color = bright ? brightColor : Shade( v.normal );
 				if ( anim.matrix ) {
 					MoveTexture( o );
+				}
+				if ( fog ) {
+					FogCorners( &o, 1 );
 				}
 			}
 			t[k] = &o;
@@ -2044,6 +2231,9 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 				o.color = bright ? brightColor : Shade( idVec3( v.normal[0], v.normal[1], v.normal[2] ) * ( 1.0f / 127.0f ) );
 				if ( anim.matrix ) {
 					MoveTexture( o );
+				}
+				if ( fog ) {
+					FogCorners( &o, 1 );
 				}
 			}
 			t[k] = &o;
@@ -2749,17 +2939,20 @@ void FindBeams( const idRenderWorldLocal *world, int viewID ) {
 	}
 	for ( int i = 0; i < world->lightDefs.Num(); i++ ) {
 		const idRenderLightLocal *l = world->lightDefs[i];
-		if ( !l || !l->parms.lightId || ( l->parms.allowLightInViewID && l->parms.allowLightInViewID != viewID ) ||
+		if ( !l || ( !l->parms.lightId && !l->parms.dcMoved ) || ( l->lightShader && ( l->lightShader->IsFogLight() || l->lightShader->IsBlendLight() ) ) || ( l->parms.allowLightInViewID && l->parms.allowLightInViewID != viewID ) ||
 				( l->parms.suppressLightInViewID && l->parms.suppressLightInViewID == viewID ) ) {
 			continue;
 		}
 		const renderLight_t &p = l->parms;
 		Beam b;
 		b.eye = view.origin;
-		b.rank = p.lightId == DC_LIGHTID_MOVING ? 0.0f : 1e9f;
+		b.rank = p.lightId == DC_LIGHTID_MOVING || p.dcMoved ? 0.0f : 1e9f;
 		b.point = p.pointLight;
 		b.origin = l->globalLightOrigin;
 		b.color.Set( p.shaderParms[0], p.shaderParms[1], p.shaderParms[2] );
+		if ( p.dcMoved ) {
+			b.color = LightColor( world->lightDefs[i] );		// it may flicker
+		}
 		// some are three times as bright, which would leave a flat white spot
 		b.color *= 330.0f / Max( 1.0f, Max3( b.color.x, b.color.y, b.color.z ) );
 		if ( b.point ) {
@@ -3286,7 +3479,7 @@ void DrawLit( void ) {
 
 // ----------------------------------------------------------------- entities
 
-bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *planes = clipPlanes ) {
+bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *planes ) {
 	for ( int i = 0; i < 4; i++ ) {
 		const idPlane &p = planes[i];
 		const float r = idMath::Fabs( p[0] ) * extents.x + idMath::Fabs( p[1] ) * extents.y + idMath::Fabs( p[2] ) * extents.z;
@@ -3492,6 +3685,11 @@ void DrawBlob( const byte *blob, const idRenderEntityLocal *e, const portalArea_
 		if ( numBeams && materials[c->material].mode <= PUNCH && !( materials[c->material].flags & FULLBRIGHT ) ) {
 			AddLit( blob, c, e, center, ext );
 		}
+		if ( numFogs ) {
+			const float r = e ? ext.Length() : 0.0f;
+			const int n = FogAt( center, e ? idVec3( r, r, r ) : ext );
+			fog = n ? &fogs[n - 1] : NULL;
+		}
 		Passes( c->material, 0, blob, c, e, [&]( bool bright ) { DrawChunk( blob, *c, bright ); } );
 	}
 }
@@ -3538,6 +3736,8 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 			return;
 		}
 	}
+	const int f = numFogs && !p.weaponDepthHack ? FogAt( center, idVec3( radius, radius, radius ) ) : 0;
+	fog = f ? &fogs[f - 1] : NULL;
 	const unsigned hash = HashName( p.hModel->Name() );
 	if ( Find( mapFile.entries, mapFile.num, hash ) ) {
 		const byte *blob = Blob( mapFile, hash );
@@ -3587,6 +3787,13 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 				material = skin;
 			}
 			if ( material < 0 || material >= numMaterials ) {
+				if ( p.weaponDepthHack && p.gui[0] && c->name != skinned ) {
+					skinned = c->name;
+					const idMaterial *m = declManager->FindMaterial( (const char *)( blob + c->name ), false );
+					if ( m && m->HasGui() ) {
+						Defer( 1, 8, blob, c, e, 0, false );
+					}
+				}
 				continue;
 			}
 			Passes( material, 1, blob, c, e, [&]( bool bright ) { DrawSkinChunk( blob, *c, e, bright ); } );
@@ -4377,6 +4584,36 @@ void DrawGui( idUserInterface *gui, const srfTriangles_t *tri, const idRenderEnt
 	gui->Redraw( picView.renderView.time );
 }
 
+// Counters on weapons are a flat surface of the animated model.
+void DrawSkinGui( const byte *blob, const SkinChunk &c, const idRenderEntityLocal *e ) {
+	const SkinVertex *v = (const SkinVertex *)( blob + c.verts );
+	const SkinWeight *w = (const SkinWeight *)( blob + c.weights );
+	const byte *strip = blob + c.strips;
+	static idDrawVert verts[8];
+	static glIndex_t indexes[3];
+	if ( c.numVerts > 8 || c.stripBytes < 4 ) {
+		return;
+	}
+	for ( int i = 0; i < c.numVerts; i++, v++ ) {
+		idVec3 p( 0.0f, 0.0f, 0.0f );
+		for ( int k = v->numWeights; k > 0; k--, w++ ) {
+			p += e->parms.joints[w->joint] * idVec4( w->xyz[0] * c.scale, w->xyz[1] * c.scale, w->xyz[2] * c.scale, w->bias * ( 1.0f / 65535.0f ) );
+		}
+		verts[i].xyz = p;
+		verts[i].st.Set( v->st[0] * ( 1.0f / 1024.0f ), v->st[1] * ( 1.0f / 1024.0f ) );
+	}
+	for ( int k = 0; k < 3; k++ ) {
+		indexes[k] = strip[1 + k];
+	}
+	srfTriangles_t tri;
+	memset( &tri, 0, sizeof( tri ) );
+	tri.verts = verts;
+	tri.numVerts = c.numVerts;
+	tri.indexes = indexes;
+	tri.numIndexes = 3;
+	DrawGui( e->parms.gui[0], &tri, e );
+}
+
 // As idRenderModelPrt::InstantiateDynamicModel, but every particle goes to
 // the PowerVR at once, nothing is kept.
 void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e ) {
@@ -4429,6 +4666,9 @@ void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e )
 				o[k].v = v.st.y;
 				o[k].color = (unsigned)v.color[3] << 24 | v.color[0] << 16 | v.color[1] << 8 | v.color[2];
 				clip |= o[k].w < NEAR_Z;
+			}
+			if ( fog ) {
+				FogCorners( o, 4 );
 			}
 			if ( clip ) {
 				EmitClipped( o[0], o[1], o[2] );
@@ -4637,6 +4877,9 @@ void DrawDecal( const Decal &d, int mode, bool black ) {
 		} else {
 			x.color = (unsigned)( color[3] * fade >> 8 ) << 24 | color[0] << 16 | color[1] << 8 | color[2];
 		}
+		if ( fog ) {
+			FogCorners( &x, 1 );
+		}
 		if ( n == 3 ) {
 			EmitClipped( o[0], o[1], o[2] );
 			statTris++;
@@ -4670,6 +4913,8 @@ void NoteDecals( const idRenderWorldLocal *world, int time ) {
 		if ( CulledBox( center, idVec3( r, r, r ), view.planes ) || r * view.sx < 2.0f * ( center - view.origin ).LengthFast() ) {
 			continue;
 		}
+		const int f = numFogs ? FogAt( center, idVec3( r, r, r ) ) : 0;
+		fog = f ? &fogs[f - 1] : NULL;
 		if ( materials[d.index].mode > PUNCH ) {
 			Defer( 1, 5, NULL, &d, e, d.index, false );
 		}
@@ -4773,6 +5018,9 @@ void DrawBeam( const idRenderEntityLocal *e ) {
 		for ( int i = 0; i < 4; i++ ) {
 			MoveTexture( work[i] );
 		}
+	}
+	if ( fog ) {
+		FogCorners( work, 4 );
 	}
 	twoSided = true;
 	EmitClipped( work[0], work[1], work[2] );
@@ -4878,11 +5126,18 @@ void DrawDeferred( int n, pvr_list_t list, int first = 0 ) {
 			header = -1;
 			continue;
 		}
+		if ( d.kind == 8 ) {
+			DrawSkinGui( d.blob, *(const SkinChunk *)d.item, d.entity );
+			current = (const idRenderEntityLocal *)-1;
+			header = -1;
+			continue;
+		}
+		fog = d.fog ? &fogs[d.fog - 1] : NULL;
 		Material m = materials[d.material];
 		if ( d.kind == 4 ) {
 			m.flags |= TWOSIDED;
 		}
-		const bool again = d.kind == 5 && header == d.material * 2 + d.glow;
+		const bool again = d.kind == 5 && header == d.material * 256 + d.glow * 128 + d.fog;
 		header = -1;
 		if ( d.kind == 4 || d.kind == 5 ) {
 			memset( &anim, 0, sizeof( anim ) );
@@ -4898,7 +5153,7 @@ void DrawDeferred( int n, pvr_list_t list, int first = 0 ) {
 			}
 		}
 		if ( d.kind == 5 ) {
-			header = d.material * 2 + d.glow;
+			header = d.material * 256 + d.glow * 128 + d.fog;
 		}
 		if ( d.entity != current ) {
 			current = d.entity;
@@ -5243,6 +5498,9 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawWound( const byte *blob, const Wo
 		o.v = v->t;
 		o.color = brightColor;
 		near |= o.w < NEAR_Z;
+	}
+	if ( fog ) {
+		FogCorners( work, part.numVerts );
 	}
 	const byte *t = (const byte *)v;
 	if ( near ) {
@@ -5651,6 +5909,9 @@ int DrawSkyRoom( idRenderWorldLocal *world, int viewID ) {
 	PlanesOf( fullScreen, view.planes );
 	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
 	areaRect[area] = fullScreen;
+	const int fogsOfMap = numFogs;
+	firstFog = numFogs;
+	FindFogs( world );
 	numBeams = 0;
 	sceneDepth = 0.0004f;
 	SetEntityMatrix( NULL );
@@ -5662,6 +5923,8 @@ int DrawSkyRoom( idRenderWorldLocal *world, int viewID ) {
 		}
 	}
 	numDeferred[0] = punched;		// that list comes much later
+	firstFog = 0;
+	numFogs = fogsOfMap;
 	numBeams = beams;
 	areaRect[area] = rect;
 	sceneDepth = 1.0f;
@@ -5742,6 +6005,8 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 
+	firstFog = 0;
+	FindFogs( world );
 	FindBeams( world, rv->viewID );
 	SetEntityMatrix( NULL );
 	skySeen = -1;
@@ -5799,6 +6064,7 @@ void DrawScene( const renderView_t *rv ) {
 #ifdef DC_FRAMESTATS
 	const uint64_t litBegin = timer_us_gettime64();
 #endif
+	fog = NULL;
 	DrawLit();
 #ifdef DC_FRAMESTATS
 	statLitUs += (int)( timer_us_gettime64() - litBegin );
@@ -5807,6 +6073,7 @@ void DrawScene( const renderView_t *rv ) {
 	NoteDecals( world, rv->time );
 	SortDeferred();
 	DrawDeferred( 1, PVR_LIST_TR_POLY );
+	fog = NULL;
 	StartPictures( true );
 }
 
