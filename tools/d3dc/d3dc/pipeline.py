@@ -8,6 +8,9 @@ from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
+import numpy as np
+from PIL import Image
+
 from . import images, pvr, viewmodels
 from .materials import ImageExpr, Material, parse_materials
 from .vfs import GameVFS
@@ -90,14 +93,44 @@ def _worker_init(gamedir: str):
     _worker_vfs = GameVFS(gamedir)
 
 
+# A strip of many pictures side by side (muzzle flashes, flames) would keep only
+# a few columns of each on a square texture. Such an image becomes GRID x GRID of
+# its pictures; the engine finds them by the mark in the file (dc_world.cpp).
+GRID = 4
+FEWEST_FRAMES = 12
+
+
+def strips(mats: dict) -> dict[str, int]:
+    """number of pictures of the images that are only used as such a strip"""
+    found: dict[str, set[int]] = defaultdict(set)
+    for m in mats.values():
+        for st in m.stages:
+            if st.image is not None:
+                found[_out_name(st.image)].add(st.frames)
+    return {name: max(n) for name, n in found.items() if len(n) == 1 and max(n) >= FEWEST_FRAMES}
+
+
+def strip_to_grid(img: np.ndarray, frames: int) -> np.ndarray:
+    side = 64
+    wide = Image.fromarray(np.clip(img + 0.5, 0, 255).astype(np.uint8))
+    out = Image.new(wide.mode, (GRID * side, GRID * side))
+    for i in range(GRID * GRID):
+        n = i * frames // (GRID * GRID)
+        box = (n * wide.width / frames, 0, (n + 1) * wide.width / frames, wide.height)
+        out.paste(wide.resize((side, side), Image.LANCZOS, box=box), (i % GRID * side, i // GRID * side))
+    return np.asarray(out).astype(img.dtype)
+
+
 def _convert_one(args):
-    out, expr, kind, outdir, policy, view = args
+    out, expr, kind, outdir, policy, view, frames = args
     try:
         if view:
             img, limit = viewmodels.convert(_worker_vfs, expr, view)
             policy = replace(policy, max_diffuse=limit)
         else:
             img = images.evaluate_with_precompressed(_worker_vfs, expr)
+            if frames:
+                img = strip_to_grid(img, frames)
     except images.MissingImage as ex:
         return out, "missing", str(ex)
     try:
@@ -105,6 +138,11 @@ def _convert_one(args):
         info = pvr.encode_font(img, path) if kind == "font" else pvr.encode(img, path, kind, policy)
     except Exception as ex:  # keep going, report at the end
         return out, "failed", str(ex)
+    if frames:
+        with open(path, "r+b") as f:
+            f.seek(20)
+            f.write(bytes([GRID]))
+        info["frames"] = frames
     info["kind"] = kind
     info["source"] = str(expr)
     if view:
@@ -163,16 +201,19 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
         old = old["textures"] if old.get("policy", manifest["policy"]) == manifest["policy"] else {}
     except (OSError, ValueError):
         old = {}
+    grids = strips(mats)
     view = viewmodels.detail_jobs(vfs, mats, policy.max_diffuse)
     for out, (expr, kind) in list(jobs.items()):
         info = old.get(out)
         if info and info["kind"] == kind and info["source"] == str(expr) and \
+                info.get("frames") == (grids.get(out) if kind == "diffuse" else None) and \
                 info.get("view", 0) == (viewmodels.VERSION if str(expr).lower() in view else 0) and \
                 os.path.exists(os.path.join(outdir, "textures", out)):
             manifest["textures"][out] = info
             totals[kind] += info["bytes"]
             del jobs[out]
-    work = [(out, expr, kind, outdir, policy, view.get(str(expr).lower()) if kind == "diffuse" else None)
+    work = [(out, expr, kind, outdir, policy, view.get(str(expr).lower()) if kind == "diffuse" else None,
+             grids.get(out) if kind == "diffuse" else None)
             for out, (expr, kind) in sorted(jobs.items())][:limit]
     with ProcessPoolExecutor(max_workers=jobs_n or min(61, os.cpu_count() or 1),
                              initializer=_worker_init, initargs=(vfs.gamedir,)) as ex:

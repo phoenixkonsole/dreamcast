@@ -21,6 +21,8 @@
 #include "framework/Session.h"
 #include "framework/Game.h"
 #include "ui/UserInterface.h"
+bool DC_PreloadGuisNow( void );				// ui/UserInterface.cpp
+bool DC_PreloadGui( idUserInterface *gui );
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
 #include "renderer/Model_local.h"
@@ -42,6 +44,8 @@ static idCVar r_dcGuiRecords( "r_dcGuiRecords", "1", CVAR_RENDERER | CVAR_BOOL, 
 static idCVar r_dcCoarse( "r_dcCoarse", "1.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "characters are drawn with fewer triangles when that is off by at most so many pixels" );
 static idCVar r_dcBump( "r_dcBump", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "that light shows the relief of the surfaces" );
 
+static void MakeDecals( idRenderWorldLocal *world );
+
 namespace {
 
 const int	MAX_CHUNK_VERTS = 120;
@@ -52,7 +56,8 @@ const int	MAX_TEXTURES = 320;
 const int	MAX_LIGHTS = 4;
 
 enum { OPAQUE_MODE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS };
-enum { FULLBRIGHT = 1, TWOSIDED = 2 };
+// BLACK: only the alpha of the texture counts, MOVING: see Animate
+enum { FULLBRIGHT = 1, TWOSIDED = 2, BLACK = 4, MOVING = 8 };
 
 // ----------------------------------------------------------- file formats
 
@@ -112,7 +117,8 @@ struct Resource {
 	int			size;
 	int			lastUsed;
 	pvr_ptr_t	base;		// textures: start of the code book
-	int			format, side;
+	int			format;
+	short		side, grid;	// grid x grid pictures of a strip, 0: a plain one
 };
 
 Container	mapFile, modelFile;
@@ -126,6 +132,7 @@ ImageEntry *	images;			// textures by image name, for GUIs
 int			numImages;
 Resource	blobs[MAX_BLOBS], textures[MAX_TEXTURES];
 idList<short> materialOfDecl;	// index of the decl to index in materials, -2: not looked up
+idList<short> declOfMaterial;	// the other way, empty: not looked up
 idStr		mapName;
 Lamp *		lamps;
 int			numLamps, lampTime;
@@ -344,6 +351,7 @@ Resource *Texture( unsigned offset ) {
 		// a small code book is stored without its unused first entries
 		r->base = (byte *)mem - ( 255 - head.lastEntry ) * 8;
 		r->mem = mem;
+		r->grid = head.pad[0] & 15;
 		if ( !ok ) {
 			pvr_mem_free( mem );
 			r->mem = NULL;
@@ -387,7 +395,7 @@ struct Deferred {
 	const void *		item;
 	const idRenderEntityLocal *entity;
 	short				material;
-	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles
+	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles, 5 decal
 	byte				glow;
 };
 
@@ -420,6 +428,16 @@ static_assert( sizeof( Out ) == sizeof( pvr_vertex_t ), "sent as it is" );
 
 Out		work[MAX_CHUNK_VERTS + 8] __attribute__( ( aligned( 32 ) ) );
 unsigned	brightColor;		// of surfaces without lighting
+
+// Materials that change with the time or the entity, set by Animate for what is
+// drawn next.
+struct Animation {
+	bool		matrix;
+	byte		quads;			// 0, DFRM_SPRITE or DFRM_TUBE
+	bool		colored;
+	unsigned	color;
+	float		m[2][3];		// of the texture coordinates
+} anim;
 int		highlight;			// 0..256, what the player of The Dark Mod aims at
 bool	twoSided;			// of the material: nothing is turned away
 float	leastTurn;			// twice the pixels a triangle must have, see BalanceMemory
@@ -866,7 +884,7 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 			ctx.blend.dst = PVR_BLEND_ONE;
 		}
 	}
-	brightColor = mode == GLASS ? 0xff202c34u : 0xffffffffu;
+	brightColor = mode == GLASS ? 0xff202c34u : flags & BLACK ? 0xff000000u : 0xffffffffu;
 	pvr_poly_compile( &hdr, &ctx );
 	pvr_prim( &hdr, sizeof( hdr ) );
 	return true;
@@ -1267,6 +1285,77 @@ const CoarseChunk *Coarse( const byte *blob, const Chunk &c ) {
 	return off * off < allowed * allowed * d.LengthSqr() ? coarse : NULL;
 }
 
+// Turns a quad to the viewer, as R_AutospriteDeform and R_TubeDeform do. The
+// corners are given as LoadMatrix leaves them, first the two of one edge, then
+// those of the opposite one in the same direction.
+void TurnQuad( Out *const *q, int how ) {
+	idVec3 p[4], mid( 0.0f, 0.0f, 0.0f );		// right, up, ahead
+	for ( int i = 0; i < 4; i++ ) {
+		const Out &o = *q[i];
+		p[i].Set( ( o.x - 320.0f * o.w ) / view.sx, ( 240.0f * o.w - o.y ) / view.sy, o.w );
+		mid += p[i] * 0.25f;
+	}
+	if ( how == DFRM_SPRITE ) {
+		const float r = ( p[0] - mid ).Length() * 0.707f;
+		const float u = ( q[0]->u + q[1]->u + q[2]->u + q[3]->u ) * 0.25f, v = ( q[0]->v + q[1]->v + q[2]->v + q[3]->v ) * 0.25f;
+		for ( int i = 0; i < 4; i++ ) {
+			p[i].Set( mid.x + ( q[i]->u > u ? r : -r ), mid.y + ( q[i]->v > v ? -r : r ), mid.z );
+		}
+	} else {
+		static const byte edges[2][2][2] = { { { 0, 1 }, { 2, 3 } }, { { 0, 2 }, { 1, 3 } } };
+		const byte ( *e )[2] = edges[( p[1] - p[0] ).LengthSqr() > ( p[2] - p[0] ).LengthSqr()];		// the short ones
+		const idVec3 a = ( p[e[0][0]] + p[e[0][1]] ) * 0.5f, b = ( p[e[1][0]] + p[e[1][1]] ) * 0.5f;
+		idVec3 across = ( b - a ).Cross( mid );
+		if ( across.Normalize() < 0.001f ) {
+			return;
+		}
+		if ( across * ( p[e[0][1]] - p[e[0][0]] ) < 0.0f ) {
+			across = -across;
+		}
+		for ( int k = 0; k < 2; k++ ) {
+			const float half = ( p[e[k][1]] - p[e[k][0]] ).Length() * 0.5f;
+			const idVec3 &m = k ? b : a;
+			p[e[k][0]] = m - across * half;
+			p[e[k][1]] = m + across * half;
+		}
+	}
+	for ( int i = 0; i < 4; i++ ) {
+		Out &o = *q[i];
+		o.w = p[i].z;
+		o.x = 320.0f * o.w + view.sx * p[i].x;
+		o.y = 240.0f * o.w - view.sy * p[i].y;
+	}
+}
+
+ID_INLINE void MoveTexture( Out &o ) {
+	const float u = o.u, v = o.v;
+	o.u = anim.m[0][0] * u + anim.m[0][1] * v + anim.m[0][2];
+	o.v = anim.m[1][0] * u + anim.m[1][1] * v + anim.m[1][2];
+}
+
+// Applies anim to work. Returns true if some of it is too near for EmitStrips.
+bool AnimateChunk( const byte *s, int bytes, int n, bool clip ) {
+	if ( anim.quads ) {
+		for ( const byte *end = s + bytes; s < end && *s >= 3; s += *s + 1 ) {
+			if ( *s == 4 && s[1] < n && s[2] < n && s[3] < n && s[4] < n ) {
+				Out *q[4] = { &work[s[1]], &work[s[2]], &work[s[3]], &work[s[4]] };
+				TurnQuad( q, anim.quads );
+			}
+		}
+		twoSided = true;
+		clip = false;
+		for ( int i = 0; i < n; i++ ) {
+			clip |= work[i].w < NEAR_Z;
+		}
+	}
+	if ( anim.matrix ) {
+		for ( int i = 0; i < n; i++ ) {
+			MoveTexture( work[i] );
+		}
+	}
+	return clip;
+}
+
 __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 	TIME_PART( PART_MAP );
 	const Vertex *v = (const Vertex *)( blob + c.data );
@@ -1301,11 +1390,12 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Ch
 			}
 		}
 	}
-	if ( coarse ) {
-		EmitStrips( blob + c.data - coarse->before, coarse->bytes, n, clip );
-	} else {
-		EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, n, clip );
+	const byte *strips = coarse ? blob + c.data - coarse->before : blob + c.data + c.numVerts * sizeof( Vertex );
+	const int bytes = coarse ? coarse->bytes : c.stripBytes;
+	if ( anim.matrix || anim.quads ) {
+		clip = AnimateChunk( strips, bytes, n, clip );
 	}
+	EmitStrips( strips, bytes, n, clip );
 	statTris += c.numTris;
 }
 
@@ -1415,7 +1505,11 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, cons
 	if ( !bright ) {
 		ShadeAngles( n );
 	}
-	EmitStrips( blob + c.strips, c.stripBytes, n, nearest < NEAR_Z );
+	bool clip = nearest < NEAR_Z;
+	if ( anim.matrix || anim.quads ) {
+		clip = AnimateChunk( blob + c.strips, c.stripBytes, n, clip );
+	}
+	EmitStrips( blob + c.strips, c.stripBytes, n, clip );
 }
 
 bool WithinEdge( const idVec3 &p, const idVec3 &a, const idVec3 &b, float radiusSqr ) {
@@ -1597,6 +1691,50 @@ int DrawRuns( const V *verts, const I *indexes, int numIndexes, bool bright ) {
 	return done;
 }
 
+// A model of quads that face the viewer, four vertices each. False: it is none.
+template<class V, class I>
+bool DrawQuads( const V *verts, const I *indexes, int numVerts, int numIndexes, bool bright ) {
+	if ( ( numVerts & 3 ) || numIndexes != numVerts / 4 * 6 ) {
+		return false;
+	}
+	for ( int i = 0; i < numVerts; i += 4, indexes += 6 ) {
+		for ( int k = 0; k < 6; k++ ) {
+			if ( (unsigned)( (int)indexes[k] - i ) > 3 ) {
+				return i != 0;
+			}
+		}
+		for ( int k = 0; k < 4; k++ ) {
+			Corner3( verts[i + k], work[k], normals[k] );
+			work[k].color = brightColor;
+		}
+		if ( !bright ) {
+			ShadeNormals( 4 );
+		}
+		// the corner that only the second triangle has lies across from the one only the first has
+		int only = 6 - ( indexes[0] - i ) - ( indexes[1] - i ) - ( indexes[2] - i ), other = 6 - ( indexes[3] - i ) - ( indexes[4] - i ) - ( indexes[5] - i );
+		int side[2], n = 0;
+		for ( int k = 0; k < 4 && n < 2; k++ ) {
+			if ( k != only && k != other ) {
+				side[n++] = k;
+			}
+		}
+		if ( only == other ) {
+			return i != 0;
+		}
+		Out *q[4] = { &work[other], &work[side[0]], &work[side[1]], &work[only] };
+		TurnQuad( q, anim.quads );
+		if ( anim.matrix ) {
+			for ( int k = 0; k < 4; k++ ) {
+				MoveTexture( work[k] );
+			}
+		}
+		twoSided = true;
+		EmitClipped( *q[0], *q[1], *q[2] );
+		EmitClipped( *q[2], *q[1], *q[3] );
+	}
+	return true;
+}
+
 void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool bright ) {
 	TIME_PART( PART_MODEL );
 	if ( tri->dcVideo ) {
@@ -1612,7 +1750,10 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 	if ( !bright ) {
 		SetupLights( e );
 	}
-	const int before = DrawRuns( tri->verts, tri->indexes, tri->numIndexes, bright );
+	if ( anim.quads && DrawQuads( tri->verts, tri->indexes, tri->numVerts, tri->numIndexes, bright ) ) {
+		return;
+	}
+	const int before = anim.matrix ? 0 : DrawRuns( tri->verts, tri->indexes, tri->numIndexes, bright );
 	for ( int i = before; i + 2 < tri->numIndexes; i += 3 ) {
 		const Out *t[3];
 		Out spare[2];
@@ -1632,6 +1773,9 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 				o.u = v.st.x;
 				o.v = v.st.y;
 				o.color = bright ? brightColor : Shade( v.normal );
+				if ( anim.matrix ) {
+					MoveTexture( o );
+				}
 			}
 			t[k] = &o;
 		}
@@ -1728,7 +1872,10 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 	if ( !bright ) {
 		SetupLights( e );
 	}
-	const int before = DrawRuns( verts, indexes, head.numIndexes, bright );
+	if ( anim.quads && DrawQuads( verts, indexes, head.numVerts, head.numIndexes, bright ) ) {
+		return;
+	}
+	const int before = anim.matrix ? 0 : DrawRuns( verts, indexes, head.numIndexes, bright );
 	for ( int i = before; i + 2 < head.numIndexes; i += 3 ) {
 		const Out *t[3];
 		Out spare[2];
@@ -1748,6 +1895,9 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 				o.u = v.st[0];
 				o.v = v.st[1];
 				o.color = bright ? brightColor : Shade( idVec3( v.normal[0], v.normal[1], v.normal[2] ) * ( 1.0f / 127.0f ) );
+				if ( anim.matrix ) {
+					MoveTexture( o );
+				}
 			}
 			t[k] = &o;
 		}
@@ -3000,6 +3150,122 @@ bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *plan
 	return false;
 }
 
+unsigned ImageOffset( idImage *image );
+
+// The converter marks passes whose stage has a condition, a color or a matrix,
+// and materials that face the viewer. The engine evaluates those for the entity,
+// as on the PC. Returns false if nothing is to be drawn.
+bool Animate( int index, bool glow, const idRenderEntityLocal *e ) {
+	const Material &m = materials[index];
+	memset( &anim, 0, sizeof( anim ) );
+	if ( !( ( glow ? m.glowFlags : m.flags ) & MOVING ) ) {
+		return true;
+	}
+	static struct { int frame, material; const idRenderEntityLocal *e; bool drawn; Animation a; } cache[32];
+	auto &c = cache[( index * 2 + glow ) & 31];
+	if ( c.frame == frame && c.material == index * 2 + glow && c.e == e ) {
+		anim = c.a;
+		return c.drawn;
+	}
+	c.frame = frame;
+	c.material = index * 2 + glow;
+	c.e = e;
+	c.drawn = true;
+	c.a = anim;
+	if ( !declOfMaterial.Num() ) {
+		declOfMaterial.AssureSize( numMaterials, -1 );
+		for ( int i = declManager->GetNumDecls( DECL_MATERIAL ) - 1; i >= 0; i-- ) {
+			const Material *found = Find( materials, numMaterials, HashName( declManager->DC_DeclName( DECL_MATERIAL, i ) ) );
+			if ( found ) {
+				declOfMaterial[found - materials] = i;
+			}
+		}
+	}
+	if ( declOfMaterial[index] < 0 ) {
+		return true;
+	}
+	const idMaterial *mat = static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, declOfMaterial[index] ) );
+	static float evaluated[256];
+	static const float standard[MAX_ENTITY_SHADER_PARMS] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	const float *regs = mat->ConstantRegisters();
+	if ( !regs ) {
+		if ( mat->GetNumRegisters() > 256 ) {
+			return true;
+		}
+		mat->EvaluateRegisters( evaluated, e ? e->parms.shaderParms : standard, &picView, e ? e->parms.referenceSound : NULL );
+		regs = evaluated;
+	}
+	if ( mat->Deform() == DFRM_SPRITE || mat->Deform() == DFRM_TUBE ) {
+		c.a.quads = mat->Deform();
+	}
+	const int mode = glow ? m.glowMode : m.mode;
+	const shaderStage_t *stage = NULL;
+	for ( int i = 0; i < mat->GetNumStages(); i++ ) {
+		const shaderStage_t *s = mat->GetStage( i );
+		if ( s->lighting == SL_BUMP || s->lighting == SL_SPECULAR || !s->texture.image || ImageOffset( s->texture.image ) != ( glow ? m.glow : m.texture ) ) {
+			continue;
+		}
+		if ( !stage || regs[stage->conditionRegister] == 0.0f ) {
+			stage = s;
+		}
+	}
+	if ( stage ) {
+		// what is solid stays, there would be a hole
+		c.drawn = regs[stage->conditionRegister] != 0.0f || mode == OPAQUE_MODE;
+		if ( stage->texture.hasMatrix ) {
+			c.a.matrix = true;
+			for ( int i = 0; i < 2; i++ ) {
+				for ( int j = 0; j < 3; j++ ) {
+					c.a.m[i][j] = regs[stage->texture.matrix[i][j]];
+				}
+				c.a.m[i][2] -= idMath::Floor( c.a.m[i][2] );
+			}
+		}
+		if ( mode != GLASS ) {
+			float rgba[4];
+			for ( int i = 0; i < 4; i++ ) {
+				rgba[i] = idMath::ClampFloat( 0.0f, 1.0f, regs[stage->color.registers[i]] );
+			}
+			const float scale = mode == ADD && ( stage->drawStateBits & GLS_SRCBLEND_BITS ) == GLS_SRCBLEND_SRC_ALPHA ? rgba[3] : 1.0f;
+			c.a.colored = true;
+			c.a.color = PVR_PACK_COLOR( rgba[3], rgba[0] * scale, rgba[1] * scale, rgba[2] * scale );
+			if ( ( mode == ADD && !( c.a.color & 0xffffff ) ) || ( mode == BLEND && !( c.a.color >> 24 ) ) ) {
+				c.drawn = false;
+			}
+		}
+	}
+	anim = c.a;
+	return c.drawn;
+}
+
+// Header and color of a pass, false: not drawn
+bool SubmitPass( const Material &m, int index, bool glow, const idRenderEntityLocal *e, pvr_list_t list ) {
+	if ( !Animate( index, glow, e ) || !SubmitHeader( m, glow, list ) ) {
+		return false;
+	}
+	if ( anim.colored ) {
+		brightColor = ( glow ? m.glowFlags : m.flags ) & BLACK ? anim.color & 0xff000000u : anim.color;
+	}
+	const Resource *t = anim.matrix ? Texture( glow ? m.glow : m.texture ) : NULL;
+	if ( t && t->grid ) {
+		// The matrix picks a picture of a strip, but the converter has put 16 of
+		// them in rows (strip_to_grid in pipeline.py).
+		float ( *a )[3] = anim.m;
+		const float pictures = 1.0f / Max( idMath::Sqrt( a[0][0] * a[0][0] + a[0][1] * a[0][1] ), 0.001f );
+		const float middle = 0.5f * ( a[0][0] + a[0][1] );
+		const float at = middle + a[0][2] - idMath::Floor( middle + a[0][2] );
+		const int cell = Min( (int)( at * t->grid * t->grid ), t->grid * t->grid - 1 );
+		const float down = 0.5f * ( a[1][0] + a[1][1] ), size = 0.97f / t->grid;		// without the edge
+		for ( int i = 0; i < 2; i++ ) {
+			a[0][i] *= pictures * size;
+			a[1][i] *= size;
+		}
+		a[0][2] = ( cell % t->grid + 0.5f ) / t->grid - middle * pictures * size;
+		a[1][2] = ( cell / t->grid + 0.5f ) / t->grid - down * size;
+	}
+	return true;
+}
+
 // every material pass of an item: opaque now, the rest later
 template<class DrawFn>
 void Passes( int material, int kind, const byte *blob, const void *item, const idRenderEntityLocal *entity, DrawFn draw ) {
@@ -3010,7 +3276,7 @@ void Passes( int material, int kind, const byte *blob, const void *item, const i
 	}
 	receivesShadow = kind != 1 && !throwsShadow && !( entity && entity->parms.weaponDepthHack );
 	if ( list < 0 ) {
-		if ( SubmitHeader( m, false, PVR_LIST_OP_POLY ) ) {
+		if ( SubmitPass( m, material, false, entity, PVR_LIST_OP_POLY ) ) {
 			draw( ( m.flags & FULLBRIGHT ) != 0 );
 		}
 	} else {
@@ -3076,6 +3342,15 @@ void SetEntityMatrix( const idRenderEntityLocal *e ) {
 	highlight = (int)( idMath::ClampFloat( 0.0f, 1.0f, e->parms.shaderParms[11] ) * 256.0f );
 #endif
 	LoadMatrix( e->parms.origin, e->parms.axis, 1.0f );
+}
+
+// NULL for a monitor without a GUI
+idUserInterface *GuiOf( const idMaterial *m, const renderEntity_t &p ) {
+	if ( m->GlobalGui() ) {
+		return m->GlobalGui();
+	}
+	const int n = m->GetEntityGui();
+	return n >= 1 && n <= MAX_RENDERENTITY_GUI ? p.gui[n - 1] : NULL;
 }
 
 void DrawEntity( idRenderEntityLocal *e, int viewID ) {
@@ -3173,11 +3448,7 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		const idMaterial *m = R_RemapShaderBySkin( s->shader, p.customSkin, p.customShader );
 		const srfTriangles_t *tri = s->geometry;
 		if ( m && m->HasGui() ) {
-			idUserInterface *gui = m->GlobalGui();
-			if ( !gui && m->GetEntityGui() >= 1 && m->GetEntityGui() <= MAX_RENDERENTITY_GUI ) {
-				gui = p.gui[m->GetEntityGui() - 1];
-			}
-			if ( gui ) {
+			if ( idUserInterface *gui = GuiOf( m, p ) ) {
 				Defer( 1, 3, (const byte *)gui, tri, e, 0, false );
 			}
 			continue;
@@ -3229,8 +3500,9 @@ uint64_t	hudBegin;
 #endif
 
 // GUIs in the world, monitors above all, are evaluated a few times a second.
-// In between, their pictures are placed again from this record, which is a ring:
-// what is recorded overwrites what is oldest. A record is a row of batches with
+// In between, their pictures are placed again from this record. A new one goes
+// where none of a GUI in view is, or it would have to be evaluated again at once;
+// without such a place it is a ring. A record is a row of batches with
 // PlacedCorners. A rectangle takes two, those of its diagonal.
 struct PlacedCorner { short x, y, u, v; };	// 1/32 pixel, 1/4096 or 1/256
 const int	MAX_GUI_BYTES = 80 * 1024;
@@ -3238,6 +3510,7 @@ const int	MAX_GUI_RECORD = 40 * 1024;
 struct GuiRecord {
 	const idUserInterface *	gui;
 	int			at, used;		// in the ring
+	int			need;			// place to look for
 	int			time;			// when it was evaluated
 	int			cost;			// us it took
 	int			lastUsed;		// frame
@@ -3252,6 +3525,7 @@ struct GuiRecords {
 	GuiRecord	list[24];
 	GuiRecord *	recording;
 	int			last;			// batch
+	int			room;			// from the start of the record
 	bool		failed;
 	int			spent;			// us for evaluating in this frame
 	const GuiRecord *turn;		// waited longest in the last frame
@@ -3358,6 +3632,16 @@ const Batch *NextBatch( const Batch *b ) {
 	return (const Batch *)( (const byte *)( b + 1 ) + ( ( b->num * sizeof( Corner ) + 31 ) & ~31 ) );
 }
 
+// The letters of a text have material and color in common. What the first one
+// needed is kept for the next ones while a GUI is recorded.
+struct Repeated {
+	const idMaterial *	material;	// NULL: nothing
+	float				color[4];
+	pvr_poly_hdr_t		hdr;
+	unsigned			texture, argb;
+	const Resource *	t;
+} repeated;
+
 // Adds a picture to the record of a GUI.
 void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource *t, unsigned argb, const Out *o, int num, bool strip ) {
 	GuiRecord &g = *guis.recording;
@@ -3390,7 +3674,7 @@ void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource 
 		l = (Batch *)( data + guis.last );
 	}
 	PlacedCorner *c = (PlacedCorner *)( l + 1 ) + first;
-	if ( (byte *)( c + corners ) > data + MAX_GUI_RECORD ) {
+	if ( (byte *)( c + corners ) > data + guis.room ) {
 		guis.failed = true;
 		return;
 	}
@@ -3472,6 +3756,31 @@ void PlaceRecord( const GuiRecord &g, float pixels ) {
 	pics.sent = false;
 }
 
+// Where a GUI is recorded: a gap between those in view.
+int PlaceFor( const GuiRecord *g ) {
+	const auto fits = [g]( int at ) {
+		if ( at + g->need > MAX_GUI_BYTES ) {
+			return false;
+		}
+		for ( const GuiRecord &x : guis.list ) {
+			if ( &x != g && x.valid && x.lastUsed >= frame - 1 && x.at < at + g->need && x.at + x.used > at ) {
+				return false;
+			}
+		}
+		return true;
+	};
+	if ( fits( 0 ) ) {
+		return 0;
+	}
+	for ( const GuiRecord &x : guis.list ) {
+		const int end = ( x.at + x.used + 31 ) & ~31;
+		if ( &x != g && x.valid && x.lastUsed >= frame - 1 && fits( end ) ) {
+			return end;
+		}
+	}
+	return guis.next + MAX_GUI_RECORD > MAX_GUI_BYTES ? 0 : guis.next;
+}
+
 // The record of a GUI, evaluated again if it is time. NULL: draw it directly.
 GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	const int time = picView.renderView.time;
@@ -3491,6 +3800,7 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 		}
 		memset( g, 0, sizeof( *g ) );
 		g->gui = gui;
+		g->need = 8 * 1024;
 	}
 	g->lastUsed = frame;
 	if ( g->tooLarge && pixels * 1.4f > g->pixels * 0.7f ) {
@@ -3524,14 +3834,13 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	if ( again ) {
 		return g;
 	}
-	if ( guis.next + MAX_GUI_RECORD > MAX_GUI_BYTES ) {
-		guis.next = 0;
-	}
-	// the place of this one is free while it is written, the others lose theirs
+	// the place of this one is free while it is written
 	g->used = 0;
 	g->valid = false;
 	g->pixels = pixels * 1.4f;		// walking up to it does not evaluate it every time
-	g->at = guis.next;
+	g->at = PlaceFor( g );
+	guis.room = Min( MAX_GUI_RECORD, MAX_GUI_BYTES - g->at );
+	repeated.material = NULL;
 	const bool before = missing;
 	missing = false;
 	guis.failed = false;
@@ -3550,16 +3859,19 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	statGuiNew++;
 	statGuiBytes = Max( statGuiBytes, g->used );
 #endif
-	const int end = g->at + ( guis.failed ? MAX_GUI_RECORD : ( g->used + 31 ) & ~31 );
+	const int end = g->at + ( guis.failed ? guis.room : ( g->used + 31 ) & ~31 );
 	for ( GuiRecord &x : guis.list ) {
 		if ( &x != g && x.at < end && x.at + x.used > g->at ) {
 			x.valid = false;
 		}
 	}
 	if ( guis.failed ) {
-		g->tooLarge = true;
+		g->valid = false;
+		g->tooLarge = guis.room == MAX_GUI_RECORD;
+		g->need = MAX_GUI_RECORD;		// the next time
 		return NULL;
 	}
+	g->need = Min( MAX_GUI_RECORD, ( g->used + g->used / 4 + 1024 + 31 ) & ~31 );
 	guis.next = end;
 	return g;
 }
@@ -3611,6 +3923,24 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 	// next one gives that one its strength, the shape of the mask is lost.
 	unsigned mask = 255;
 	OpenTranslucent();
+	const bool rectangle = numIndexes == 6 && indexes[1] == indexes[4] && indexes[2] == indexes[3];
+	if ( guis.recording && !pics.full && rectangle ) {
+		if ( material == repeated.material && !memcmp( color, repeated.color, sizeof( repeated.color ) ) ) {
+			if ( !guis.failed ) {
+				Out o[4];
+				for ( int k = 0; k < 4; k++ ) {
+					const idDrawVert &v = verts[indexes[k == 3 ? 5 : k]];
+					o[k].x = v.xyz.x;
+					o[k].y = v.xyz.y;
+					o[k].u = v.st.x;
+					o[k].v = v.st.y;
+				}
+				RecordPicture( repeated.hdr, repeated.texture, repeated.t, repeated.argb, o, 4, true );
+			}
+			return;
+		}
+	}
+	repeated.material = NULL;
 	if ( !regs ) {
 		if ( material->GetNumRegisters() > 256 ) {
 			return;
@@ -3736,7 +4066,7 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 		if ( pics.full ) {
 			hud.recording = false;
 		} else if ( guis.recording ) {
-			const bool strip = numIndexes == 6 && indexes[1] == indexes[4] && indexes[2] == indexes[3];
+			const bool strip = rectangle;
 			for ( int i = 0; i + 2 < numIndexes && !guis.failed; i += strip ? 6 : 3 ) {
 				Out o[4];
 				for ( int k = 0; k < ( strip ? 4 : 3 ); k++ ) {
@@ -3752,6 +4082,14 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 					}
 				}
 				RecordPicture( hdr, t ? ImageOffset( image ) : 0, t, argb, o, strip ? 4 : 3, strip );
+			}
+			if ( strip && material->GetNumStages() == 1 && !s.texture.hasMatrix ) {
+				repeated.material = material;
+				memcpy( repeated.color, color, sizeof( repeated.color ) );
+				repeated.hdr = hdr;
+				repeated.texture = t ? ImageOffset( image ) : 0;
+				repeated.argb = argb;
+				repeated.t = t;
 			}
 			continue;
 		}
@@ -3931,6 +4269,233 @@ void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e )
 	}
 }
 
+const int MAX_AREAS = 512;
+byte	areaVisible[MAX_AREAS];
+
+// Bullet holes, burn marks and blood. The engine cuts them out of the triangles
+// of the map, which are in video memory here, in the chunks of world.py.
+struct DecalPoint { idVec3 p; float u, v; int fade; };		// 0..255, negative: a new polygon starts
+struct Decal {
+	const idMaterial *	material;
+	const idRenderModel *model;		// of the entity it lies on, a door for example
+	int			entity;				// -1: the map
+	int			area;
+	int			index;				// in materials
+	int			start;				// ms
+	int			first, num;			// in points
+	idBounds	bounds;
+};
+const int	MAX_DECALS = 64;
+const int	MAX_DECAL_POINTS = 1536;		// 36 KB
+const int	MAX_POINTS = 200;				// of one decal
+struct Decals {
+	DecalPoint *	points;			// ring, the oldest one is overwritten
+	int				next, turn;
+	Decal			list[MAX_DECALS];
+	// Blood takes 2 to 5 ms, and a shotgun makes a dozen at once.
+	decalProjectionInfo_t waiting[16];
+	int				numWaiting;
+} decals;
+
+void ClearDecals( void ) {
+	for ( Decal &d : decals.list ) {
+		d.num = 0;
+	}
+	decals.next = 0;
+	decals.numWaiting = 0;
+}
+
+int DecalCull( const idVec3 &p, const decalProjectionInfo_t &info ) {
+	int cull = 0;
+	for ( int k = 0; k < NUM_DECAL_BOUNDING_PLANES; k++ ) {
+		cull |= ( info.boundingPlanes[k].Distance( p ) > 0.0f ) << k;
+	}
+	return cull;
+}
+
+// Adds what of the triangle lies in the volume, false when there is no more room.
+bool CutTriangle( Decal &d, const idVec3 &a, const idVec3 &b, const idVec3 &c, int cull, const decalProjectionInfo_t &info, const idVec3 &dir ) {
+	const idVec3 normal = ( b - a ).Cross( c - a );
+	const float along = normal * dir;
+	if ( along <= 0.0f || along * along < 0.01f * normal.LengthSqr() ) {
+		return true;		// turned away
+	}
+	idFixedWinding w;
+	w.SetNumPoints( 3 );
+	w[0] = a;
+	w[1] = b;
+	w[2] = c;
+	for ( int j = 0; j < 3; j++ ) {
+		w[j].s = info.textureAxis[0].Distance( w[j].ToVec3() );
+		w[j].t = info.textureAxis[1].Distance( w[j].ToVec3() );
+	}
+	for ( int j = 0; j < NUM_DECAL_BOUNDING_PLANES && w.GetNumPoints(); j++ ) {
+		if ( cull & 1 << j ) {
+			w.ClipInPlace( -info.boundingPlanes[j] );
+		}
+	}
+	const int points = w.GetNumPoints();
+	if ( points < 3 ) {
+		return true;
+	}
+	if ( d.num + points > MAX_POINTS || d.first + d.num + points > MAX_DECAL_POINTS ) {
+		return false;
+	}
+	for ( int j = 0; j < points; j++ ) {
+		DecalPoint &q = decals.points[d.first + d.num++];
+		q.p = w[j].ToVec3();
+		q.u = w[j].s;
+		q.v = w[j].t;
+		const float away = -Min( info.fadePlanes[0].Distance( q.p ), info.fadePlanes[1].Distance( q.p ) );
+		const int fade = away <= 0.0f || info.fadeDepth <= 0.0f ? 255 : idMath::ClampInt( 0, 255, (int)( 255.0f - 255.0f * away / info.fadeDepth ) );
+		q.fade = j ? fade : -1 - fade;
+		d.bounds.AddPoint( q.p );
+	}
+	return true;
+}
+
+// the chunks of an area or a door
+bool CutDecal( Decal &d, const byte *blob, const decalProjectionInfo_t &info, const idVec3 &dir ) {
+	static idVec3 p[MAX_CHUNK_VERTS];
+	static byte cull[MAX_CHUNK_VERTS];
+	const Chunk *c = (const Chunk *)( blob + 32 );
+	for ( int num = *(const int *)blob; num > 0; num--, c++ ) {
+		if ( c->material >= numMaterials || materials[c->material].mode > PUNCH ) {
+			continue;
+		}
+		const idVec3 lo( c->origin[0], c->origin[1], c->origin[2] );
+		if ( !info.projectionBounds.IntersectsBounds( idBounds( lo, lo + idVec3( c->extent[0], c->extent[1], c->extent[2] ) * 0.125f ) ) ) {
+			continue;
+		}
+		const Vertex *v = (const Vertex *)( blob + c->data );
+		const int n = Min( (int)c->numVerts, MAX_CHUNK_VERTS );
+		for ( int i = 0; i < n; i++ ) {
+			p[i] = lo + idVec3( v[i].xyz[0], v[i].xyz[1], v[i].xyz[2] ) * 0.125f;
+			cull[i] = DecalCull( p[i], info );
+		}
+		const byte *s = blob + c->data + c->numVerts * sizeof( Vertex ), *end = s + c->stripBytes;
+		for ( ; s < end && *s >= 3; s += *s + 1 ) {
+			for ( int k = 3; k <= *s; k++ ) {
+				// every second triangle of a strip turns the other way
+				const int i0 = s[k - 2], i1 = s[k & 1 ? k - 1 : k], i2 = s[k & 1 ? k : k - 1];
+				if ( !( cull[i0] & cull[i1] & cull[i2] ) && !CutTriangle( d, p[i0], p[i1], p[i2], cull[i0] | cull[i1] | cull[i2], info, dir ) ) {
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+// a model of its own
+void CutDecal( Decal &d, const idRenderModel *model, const decalProjectionInfo_t &info, const idVec3 &dir ) {
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const modelSurface_t *s = model->Surface( i );
+		const srfTriangles_t *tri = s->geometry;
+		if ( !tri || !s->shader || s->shader->HasGui() || !s->shader->IsDrawn() || s->shader->Coverage() == MC_TRANSLUCENT ) {
+			continue;
+		}
+		const VideoSurface *head = tri->dcVideo ? (const VideoSurface *)Cached( tri->dcVideo ) : NULL;
+		if ( !head && !tri->verts ) {
+			continue;
+		}
+		const VideoVertex *video = (const VideoVertex *)( head + 1 );
+		const unsigned short *videoIndexes = head ? (const unsigned short *)( video + head->numVerts ) : NULL;
+		const int num = head ? head->numIndexes : tri->numIndexes;
+		for ( int k = 0; k + 2 < num; k += 3 ) {
+			idVec3 p[3];
+			int cull[3];
+			for ( int j = 0; j < 3; j++ ) {
+				if ( head ) {
+					const float *xyz = video[videoIndexes[k + j]].xyz;
+					p[j].Set( xyz[0], xyz[1], xyz[2] );
+				} else {
+					p[j] = tri->verts[tri->indexes[k + j]].xyz;
+				}
+				cull[j] = DecalCull( p[j], info );
+			}
+			if ( !( cull[0] & cull[1] & cull[2] ) && !CutTriangle( d, p[0], p[1], p[2], cull[0] | cull[1] | cull[2], info, dir ) ) {
+				return;
+			}
+		}
+	}
+}
+
+void DrawDecal( const Decal &d, int mode, bool black ) {
+	const decalInfo_t info = d.material->GetDecalInfo();
+	const float f = idMath::ClampFloat( 0.0f, 1.0f, (float)( picView.renderView.time - d.start - info.stayTime ) / Max( info.fadeTime, 1 ) );
+	int color[4];
+	for ( int i = 0; i < 4; i++ ) {
+		color[i] = idMath::ClampInt( 0, 255, (int)( ( info.start[i] + ( info.end[i] - info.start[i] ) * f ) * 255.0f ) );
+	}
+	if ( black ) {
+		color[0] = color[1] = color[2] = 0;
+	}
+	const DecalPoint *q = decals.points + d.first, *end = q + d.num;
+	Out o[3];
+	const bool saved = twoSided;
+	twoSided = true;		// sorted out when it was made
+	for ( int n = 0; q < end; q++ ) {
+		const int fade = q->fade < 0 ? -1 - q->fade : q->fade;
+		if ( q->fade < 0 ) {
+			n = 0;
+		} else if ( n > 2 ) {
+			o[1] = o[2];
+			n = 2;
+		}
+		Out &x = o[n++];
+		mat_trans_single3_nodiv_nomod( q->p.x, q->p.y, q->p.z, x.x, x.y, x.w );
+		x.u = q->u;
+		x.v = q->v;
+		if ( mode == FILTER ) {
+			x.color = 0xffffffffu;		// cannot be weaker without getting darker
+		} else if ( mode == ADD || mode == DARKEN ) {
+			x.color = 0xff000000u | ( color[0] * fade >> 8 ) << 16 | ( color[1] * fade >> 8 ) << 8 | ( color[2] * fade >> 8 );
+		} else {
+			x.color = (unsigned)( color[3] * fade >> 8 ) << 24 | color[0] << 16 | color[1] << 8 | color[2];
+		}
+		if ( n == 3 ) {
+			EmitClipped( o[0], o[1], o[2] );
+			statTris++;
+		}
+	}
+	twoSided = saved;
+}
+
+void NoteDecals( const idRenderWorldLocal *world, int time ) {
+	for ( Decal &d : decals.list ) {
+		if ( !d.num ) {
+			continue;
+		}
+		const decalInfo_t info = d.material->GetDecalInfo();
+		const idRenderEntityLocal *e = NULL;
+		if ( d.entity >= 0 ) {
+			e = d.entity < world->entityDefs.Num() ? world->entityDefs[d.entity] : NULL;
+		}
+		if ( time < d.start || time > d.start + info.stayTime + info.fadeTime || ( d.entity >= 0 && ( !e || e->parms.hModel != d.model ) ) ) {
+			d.num = 0;
+			continue;
+		}
+		if ( d.area >= 0 && !areaVisible[d.area] ) {
+			continue;
+		}
+		idVec3 center = d.bounds.GetCenter();
+		const float r = ( d.bounds[1] - d.bounds[0] ).Length() * 0.5f;
+		if ( e ) {
+			center = e->parms.origin + center * e->parms.axis;
+		}
+		if ( CulledBox( center, idVec3( r, r, r ), view.planes ) || r * view.sx < 2.0f * ( center - view.origin ).LengthFast() ) {
+			continue;
+		}
+		if ( materials[d.index].mode > PUNCH ) {
+			Defer( 1, 5, NULL, &d, e, d.index, false );
+		}
+		if ( materials[d.index].glow ) {
+			Defer( 1, 5, NULL, &d, e, d.index, true );
+		}
+	}
+}
+
 // The PowerVR draws the translucent list in the order of submission: first
 // the glow of opaque surfaces, then what lies on walls and only darkens
 // them, then the rest from far to near.
@@ -3950,6 +4515,8 @@ void SortDeferred( void ) {
 			if ( d.kind == 0 ) {
 				const Chunk &c = *(const Chunk *)d.item;
 				center.Set( c.origin[0] + c.extent[0] * 0.0625f, c.origin[1] + c.extent[1] * 0.0625f, c.origin[2] + c.extent[2] * 0.0625f );
+			} else if ( d.kind == 5 ) {
+				center = ( (const Decal *)d.item )->bounds.GetCenter();
 			} else if ( d.kind == 4 || d.kind == 1 ) {
 				center = d.entity->referenceBounds.GetCenter();
 			} else {
@@ -3974,6 +4541,7 @@ void SortDeferred( void ) {
 
 void DrawDeferred( int n, pvr_list_t list ) {
 	const idRenderEntityLocal *current = (const idRenderEntityLocal *)-1;
+	int header = -1;		// of the decal before
 	for ( int i = 0; i < numDeferred[n]; i++ ) {
 		const Deferred &d = deferred[n][n ? keys[i].index : i];
 		if ( kept > FOR_EFFECTS ) {
@@ -3982,14 +4550,25 @@ void DrawDeferred( int n, pvr_list_t list ) {
 		if ( d.kind == 3 ) {
 			DrawGui( (idUserInterface *)d.blob, (const srfTriangles_t *)d.item, d.entity );
 			current = (const idRenderEntityLocal *)-1;
+			header = -1;
 			continue;
 		}
 		Material m = materials[d.material];
 		if ( d.kind == 4 ) {
 			m.flags |= TWOSIDED;
 		}
-		if ( !SubmitHeader( m, d.glow, list ) ) {
+		const bool again = d.kind == 5 && header == d.material * 2 + d.glow;
+		header = -1;
+		if ( d.kind == 4 || d.kind == 5 ) {
+			memset( &anim, 0, sizeof( anim ) );
+			if ( !again && !SubmitHeader( m, d.glow, list ) ) {
+				continue;
+			}
+		} else if ( !SubmitPass( m, d.material, d.glow, d.entity, list ) ) {
 			continue;
+		}
+		if ( d.kind == 5 ) {
+			header = d.material * 2 + d.glow;
 		}
 		if ( d.entity != current ) {
 			current = d.entity;
@@ -3999,6 +4578,10 @@ void DrawDeferred( int n, pvr_list_t list ) {
 		}
 		if ( d.kind == 4 ) {
 			DrawParticles( (const idParticleStage *)d.item, d.entity );
+			continue;
+		}
+		if ( d.kind == 5 ) {
+			DrawDecal( *(const Decal *)d.item, d.glow ? m.glowMode : m.mode, ( ( d.glow ? m.glowFlags : m.flags ) & BLACK ) != 0 );
 			continue;
 		}
 		const bool bright = ( ( d.glow ? m.glowFlags : m.flags ) & FULLBRIGHT ) != 0;
@@ -4015,8 +4598,6 @@ void DrawDeferred( int n, pvr_list_t list ) {
 // ------------------------------------------------------------------ portals
 
 
-const int MAX_AREAS = 512;
-byte	areaVisible[MAX_AREAS];
 // What can be seen past the edges of a portal: walls behind it may leave more
 // open than the portal, up to 24 units and more in demo_mars_city2.
 const float PORTAL_SLACK = 48.0f;
@@ -4234,6 +4815,7 @@ bool DC_WorldActive() {
 		}
 		name.SetFileExtension( "dcw" );
 		materialOfDecl.Clear();
+		declOfMaterial.Clear();
 		if ( !LoadMaterials() || !OpenContainer( mapFile, name ) ) {
 			common->Printf( "[DC] no converted geometry for %s\n", mapName.c_str() );
 		}
@@ -4250,6 +4832,7 @@ bool DC_WorldActive() {
 #endif
 		}
 		firstFrame = frame + 1;
+		ClearDecals();
 		memset( shadowThings, 0, sizeof( shadowThings ) );		// func_door_1 is another one now
 	}
 	return mapFile.num > 0;
@@ -4374,6 +4957,56 @@ void SweepResult( int bytes, int blocks ) {
 }
 #endif
 
+// Parsing a monitor takes 10 to 50 ms, a visible jerk when a camera cut shows
+// several new ones. Those next to the start of the map are parsed before its
+// first picture, as many as there is room for.
+void PreloadGuis( const idRenderWorldLocal *world, int numAreas ) {
+	struct Near { idUserInterface *gui; float distance; };
+	static short steps[MAX_AREAS], queue[MAX_AREAS];
+	idList<Near> list;
+	const int start = Sys_Milliseconds();
+
+	// rooms first by the number of doors on the way
+	memset( steps, -1, sizeof( steps ) );
+	int num = 0;
+	if ( statArea >= 0 && statArea < numAreas ) {
+		steps[statArea] = 0;
+		queue[num++] = statArea;
+	}
+	for ( int i = 0; i < num; i++ ) {
+		for ( const portal_t *p = world->portalAreas[queue[i]].portals; p; p = p->next ) {
+			if ( p->intoArea >= 0 && p->intoArea < numAreas && steps[p->intoArea] < 0 ) {
+				steps[p->intoArea] = steps[queue[i]] + 1;
+				queue[num++] = p->intoArea;
+			}
+		}
+	}
+	for ( int i = 0; i < numAreas; i++ ) {
+		const areaReference_t *head = &world->portalAreas[i].entityRefs;
+		for ( const areaReference_t *ref = head->areaNext; ref && ref != head; ref = ref->areaNext ) {
+			const renderEntity_t &p = ref->entity->parms;
+			if ( !p.hModel || p.hModel->IsDynamicModel() != DM_STATIC ) {
+				continue;
+			}
+			for ( int k = 0; k < p.hModel->NumSurfaces(); k++ ) {
+				const modelSurface_t *s = p.hModel->Surface( k );
+				const idMaterial *m = s->geometry && s->shader ? R_RemapShaderBySkin( s->shader, p.customSkin, p.customShader ) : NULL;
+				idUserInterface *gui = m && m->HasGui() ? GuiOf( m, p ) : NULL;
+				if ( gui ) {
+					const idVec3 center = p.origin + s->geometry->bounds.GetCenter() * p.axis;
+					list.Append( { gui, ( steps[i] < 0 ? 1000 : steps[i] ) * 100000.0f + ( center - view.origin ).Length() } );
+				}
+			}
+		}
+	}
+	list.Sort( []( const Near *a, const Near *b ) { return a->distance < b->distance ? -1 : a->distance > b->distance ? 1 : 0; } );
+	int done = 0;
+	while ( done < list.Num() && Sys_Milliseconds() - start < 1000 && DC_PreloadGui( list[done].gui ) ) {
+		done++;
+	}
+	common->Printf( "[DC] %d of %d GUI surfaces prepared in %d ms\n", done, list.Num(), Sys_Milliseconds() - start );
+}
+
 // idRenderWorld::RenderScene, called by the player view of the game
 void DrawScene( const renderView_t *rv ) {
 	idRenderWorldLocal *world = static_cast<idRenderWorldLocal *>( gameRenderWorld );
@@ -4420,6 +5053,17 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 #endif
+	// Once more a moment later: many things of The Dark Mod only appear when the
+	// player has started the mission.
+	static int preparedAt = -1;
+	const bool loaded = DC_PreloadGuisNow();
+	if ( loaded ) {
+		ClearDecals();		// a saved game of the same map
+	}
+	if ( loaded || ( preparedAt >= 0 && idMath::Abs( rv->time - preparedAt ) > 100 ) ) {
+		PreloadGuis( world, numAreas );
+		preparedAt = loaded ? rv->time : -1;
+	}
 	if ( statArea >= 0 && statArea < numAreas ) {
 		memset( areaVisible, 0, sizeof( areaVisible ) );
 		FloodArea( world, statArea, fullScreen, NULL, 0 );
@@ -4499,12 +5143,141 @@ void DrawScene( const renderView_t *rv ) {
 #ifdef DC_FRAMESTATS
 	statLitUs += (int)( timer_us_gettime64() - litBegin );
 #endif
+	MakeDecals( world );
+	NoteDecals( world, rv->time );
 	SortDeferred();
 	DrawDeferred( 1, PVR_LIST_TR_POLY );
 	StartPictures( true );
 }
 
 }	// namespace
+
+void DC_AddDecal( idRenderWorldLocal *world, const decalProjectionInfo_t &info ) {
+	const int index = MaterialIndex( info.material );
+	if ( index < 0 || !mapFile.num || world != gameRenderWorld || ( materials[index].mode <= PUNCH && !materials[index].glow ) ) {
+		return;
+	}
+	if ( decals.numWaiting < (int)( sizeof( decals.waiting ) / sizeof( decals.waiting[0] ) ) ) {
+		decals.waiting[decals.numWaiting++] = info;
+	}
+}
+
+static void MakeDecal( idRenderWorldLocal *world, const decalProjectionInfo_t &info ) {
+	const int index = MaterialIndex( info.material );
+#ifdef DC_FRAMESTATS
+	const uint64_t begun = timer_us_gettime64();
+#endif
+	if ( !decals.points ) {
+		decals.points = (DecalPoint *)Mem_Alloc( MAX_DECAL_POINTS * sizeof( DecalPoint ) );
+	}
+	const idVec3 dir = -info.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 1].Normal() * ( info.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 1].Distance( info.projectionOrigin ) > 0.0f ? 1.0f : -1.0f );
+	int areas[4];
+	const int numAreas = world->BoundsInAreas( info.projectionBounds, areas, 4 );
+	// one decal for the map and one for each thing it reaches
+	const auto begin = [&]( int entity, const idRenderModel *model, int area ) -> Decal & {
+		Decal &d = decals.list[decals.turn];
+		d.material = info.material;
+		d.model = model;
+		d.entity = entity;
+		d.area = area;
+		d.index = index;
+		d.start = info.startTime;
+		d.first = decals.next + MAX_POINTS > MAX_DECAL_POINTS ? 0 : decals.next;
+		d.num = 0;
+		d.bounds.Clear();
+		return d;
+	};
+	const auto finish = []( Decal &d ) {
+		if ( !d.num ) {
+			return;
+		}
+		for ( Decal &x : decals.list ) {
+			if ( &x == &d || !x.num ) {
+				continue;
+			}
+			// long bursts hit one place again and again
+			const bool same = x.material == d.material && x.entity == d.entity && x.area == d.area &&
+					( x.bounds.GetCenter() - d.bounds.GetCenter() ).LengthSqr() < 0.02f * ( d.bounds[1] - d.bounds[0] ).LengthSqr();
+			if ( same || ( x.first < d.first + d.num && x.first + x.num > d.first ) ) {
+				x.num = 0;
+			}
+		}
+		decals.next = d.first + d.num;
+		decals.turn = ( decals.turn + 1 ) % MAX_DECALS;
+	};
+	for ( int i = 0; i < numAreas; i++ ) {
+		if ( areas[i] >= MAX_AREAS ) {
+			continue;
+		}
+		Decal &d = begin( -1, NULL, areas[i] );
+		char name[24];
+		idStr::snPrintf( name, sizeof( name ), "_area%d", areas[i] );
+		const byte *blob = Blob( mapFile, HashName( name ) );
+		bool more = !blob || CutDecal( d, blob, info, dir );
+		for ( int k = 0; more; k++ ) {
+			idStr::snPrintf( name, sizeof( name ), "_area%d.%d", areas[i], k );
+			const unsigned hash = HashName( name );
+			if ( !Find( mapFile.entries, mapFile.num, hash ) ) {
+				break;
+			}
+			blob = Blob( mapFile, hash );
+			more = !blob || CutDecal( d, blob, info, dir );
+		}
+		finish( d );
+		const portalArea_t &area = world->portalAreas[areas[i]];
+		for ( const areaReference_t *ref = area.entityRefs.areaNext; ref != &area.entityRefs; ref = ref->areaNext ) {
+			const idRenderEntityLocal *e = ref->entity;
+			const renderEntity_t &p = e->parms;
+			if ( e->index < world->numPortalAreas || !p.hModel || p.joints || p.callback || p.weaponDepthHack ) {
+				continue;
+			}
+			const unsigned hash = HashName( p.hModel->Name() );
+			idBounds bounds;
+			bounds.FromTransformedBounds( e->referenceBounds, p.origin, p.axis );
+			const bool ofMap = Find( mapFile.entries, mapFile.num, hash ) != NULL;
+			if ( !info.projectionBounds.IntersectsBounds( bounds ) || ( !ofMap && ( p.hModel->IsDynamicModel() != DM_STATIC || p.hModel->DC_ParticleSystem() ) ) ) {
+				continue;
+			}
+			bool done = false;		// in the area before
+			for ( const Decal &x : decals.list ) {
+				done |= x.num && x.entity == e->index && x.start == info.startTime && x.material == info.material && i > 0;
+			}
+			blob = done || !ofMap ? NULL : Blob( mapFile, hash );
+			if ( blob || ( !done && !ofMap ) ) {
+				decalProjectionInfo_t local;
+				idRenderModelDecal::GlobalProjectionInfoToLocal( local, info, p.origin, p.axis );
+				Decal &x = begin( e->index, p.hModel, -1 );
+				if ( blob ) {
+					CutDecal( x, blob, local, dir * p.axis.Transpose() );
+				} else {
+					CutDecal( x, p.hModel, local, dir * p.axis.Transpose() );
+				}
+				finish( x );
+			}
+		}
+	}
+#ifdef DC_FRAMESTATS
+	int num = 0, points = 0;
+	for ( const Decal &d : decals.list ) {
+		num += d.num != 0;
+		points += d.num;
+	}
+	common->Printf( "[STATS] decal %s: %d with %d points now, %d us\n", info.material->GetName(), num, points, (int)( timer_us_gettime64() - begun ) );
+#endif
+}
+
+// At least one per frame, more while they are cheap.
+static void MakeDecals( idRenderWorldLocal *world ) {
+	const uint64_t begin = timer_us_gettime64();
+	int done = 0;
+	while ( done < decals.numWaiting && ( !done || timer_us_gettime64() - begin < 1500 ) ) {
+		MakeDecal( world, decals.waiting[done++] );
+	}
+	if ( done ) {
+		decals.numWaiting -= done;
+		memmove( decals.waiting, decals.waiting + done, decals.numWaiting * sizeof( decals.waiting[0] ) );
+	}
+}
 
 // Triangles, later also groups of them, below a size that grows while the
 // memory is short are left out.

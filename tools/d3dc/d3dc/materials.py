@@ -22,6 +22,11 @@ GLOBAL_FLAGS = {"translucent", "twosided", "nonsolid", "noshadows", "noselfshado
                 "mirror", "decal_macro", "lightfalloffimage"}
 
 
+# stage keywords the engine has to evaluate
+MOVING = {"rgb", "rgba", "red", "green", "blue", "alpha", "color", "colored",
+          "scroll", "translate", "scale", "centerscale", "shear", "rotate"}
+
+
 @dataclass
 class ImageExpr:
     """An image program: a plain image name or func(args...)."""
@@ -50,6 +55,8 @@ class Stage:
     image: ImageExpr | None = None
     alpha_test: bool = False
     mask_color: bool = False  # writes the alpha of the frame buffer only
+    frames: int = 1           # of a strip of pictures, `scale 1 / frames , 1`
+    moving: bool = False      # condition, color or texture matrix, see Animate in dc_world.cpp
     extra: list[str] = field(default_factory=list)
 
 
@@ -61,6 +68,7 @@ class Material:
     stages: list[Stage] = field(default_factory=list)
     is_light: bool = False
     unsupported: set[str] = field(default_factory=set)
+    deform: str = ""
     gui: str = ""             # guisurf: "entity", "entity2", "entity3" or a .gui file
 
     def map_of(self, kind: str) -> ImageExpr | None:
@@ -136,8 +144,10 @@ def _parse_stage(tokens: list[Token]) -> Stage | None:
     ts = TokenStream(tokens)
     while not ts.eof():
         tok = ts.next().lower()
-        if tok == "if" and not _condition(ts):
-            return None
+        if tok == "if":
+            if not _condition(ts):
+                return None
+            st.moving = True
         if tok == "blend":
             a = ts.next().lower()
             if ts.peek() == ",":
@@ -156,8 +166,11 @@ def _parse_stage(tokens: list[Token]) -> Stage | None:
             st.alpha_test = True
         elif tok == "maskcolor":
             st.mask_color = True
-        # other stage keywords (rgb, scroll, colored ...) are evaluated later
-        # by the runtime-side material compiler; we only need the images here.
+        elif tok in MOVING:
+            st.moving = True          # the engine evaluates it
+            following = [t.lower() for t in tokens[ts.i:ts.i + 5]]
+            if tok == "scale" and following[:2] == ["1", "/"] and following[3:] == [",", "1"] and following[2].isdigit():
+                st.frames = int(following[2])
     return st
 
 
@@ -207,6 +220,8 @@ def _parse_material_body(name: str, body: list[Token], source: str) -> Material:
                 arg = ts.next()
                 if low == "guisurf":
                     m.gui = str(arg).lower()
+                elif low == "deform":
+                    m.deform = str(arg).lower()
             if low in ("deform", "guisurf"):
                 m.unsupported.add(low)
     for s in m.stages:

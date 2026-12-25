@@ -112,7 +112,8 @@ $(BUILD)/dc/sys/dc_area.o $(BUILD)/dc/tests/crowdprobe.o: Makefile
 $(BUILD)/dc/sys/dc_area.o $(BUILD)/dc/tests/crowdprobe.o: D3_FLAGS += $(AREA_OPT)
 $(BUILD)/dc/sys/dc_world.o: D3_FLAGS += $(AREA_OPT)
 # the same for poses and collisions of the monsters
-HOT := idlib/math/Simd_Generic idlib/math/Quat game/anim/Anim tdm/game/anim/Anim cm/CollisionModel_translate cm/CollisionModel_trace cm/CollisionModel_contents
+HOT := idlib/math/Simd_Generic idlib/math/Quat game/anim/Anim tdm/game/anim/Anim cm/CollisionModel_translate cm/CollisionModel_trace cm/CollisionModel_contents \
+  game/physics/Physics_AF tdm/game/physics/Physics_AF idlib/math/Lcp cm/CollisionModel_rotate cm/CollisionModel_contacts
 $(HOT:%=$(BUILD)/%.o): D3_FLAGS += $(if $(filter -Os,$(OPT)),-O2)
 
 $(BUILD)/dc/%.o: %.cpp

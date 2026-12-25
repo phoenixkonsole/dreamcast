@@ -1023,9 +1023,9 @@ Mittel über je 60 Bilder:
 | Monitor am Anfang (Landeanflug) | 28–32 ms | 20–21 ms |
 | Fensterszene, gesamt | 78–84 ms | 39–44 ms |
 | davon Zeichnen | 58 ms | 28–31 ms |
-| davon Monitore | 24–32 ms | 5–8 ms |
+| davon Monitore | 24–32 ms | 5–8 ms, inzwischen rund 4 ms |
 | davon Figuren und Schiff | 12–15 ms | 8–10 ms |
-| längstes Bild am Kameraschnitt | 177–255 ms | rund 80 ms |
+| längstes Bild am Kameraschnitt | 177–255 ms | rund 80 ms, inzwischen 44 ms |
 
 - **Monitore:** Ein GUI in der Welt wird nur noch einige Male pro Sekunde
   ausgewertet, dazwischen kommen seine Bilder aus einer Aufzeichnung
@@ -1034,6 +1034,27 @@ Mittel über je 60 Bilder:
   wartet. Bewegt sich der Zeiger darauf, wird es sofort ausgewertet.
   Buchstaben unter einem halben Pixel fallen weg. `r_dcGuiRecords 0` schaltet
   das ab.
+- **Monitore vorbereiten:** Das Zerlegen eines GUI-Texts dauert rund 1 ms pro
+  KB Fenster, 9–49 ms pro Monitor; das Lesen von der Disc sind davon nur 2 ms.
+  Bisher geschah es beim ersten Anblick, am Kameraschnitt für acht Monitore
+  kurz nacheinander. Jetzt werden vor dem ersten Bild einer Karte und nach dem Laden
+  eines Spielstands die nächstgelegenen Monitore eingelesen (`PreloadGuis`,
+  Reihenfolge nach Türen und Abstand): im Intro 22 Flächen in 0,7 s, sonst
+  0–0,3 s. Zusammen dürfen nur gezeichnete GUIs 1 MB belegen; darüber oder
+  unter 2 MB freiem Speicher werden die am längsten nicht gezeichneten
+  freigegeben. Spielstände werden dadurch nicht größer. Längstes Bild am
+  Schnitt 58 → 32 und 84 → 44 ms. Kurz danach wird es einmal wiederholt: Viele
+  Gegenstände von The Dark Mod erscheinen erst, wenn der Spieler die Mission
+  startet.
+- **Platz der Aufzeichnungen:** Eine neue Aufzeichnung überschrieb im Ring oft
+  einen Monitor, der noch zu sehen war. Der musste sofort neu ausgewertet
+  werden, so kamen im Fensterraum immer zwei große (je 10 ms) in dasselbe
+  Bild. Jetzt sucht jede eine Lücke zwischen den sichtbaren (`PlaceFor`).
+- **Buchstaben:** Folgt im selben Text ein Zeichen mit gleichem Material und
+  gleicher Farbe, übernimmt es alles vom vorigen (`Repeated`), und ein
+  Buchstabe ganz im Ausschnitt wird nicht zugeschnitten. Zusammen mit dem
+  Platz: Monitore am Schnitt 6,3 → 4,0 ms im Mittel, längstes Bild der
+  Fensterszene 58 → 44 ms.
 - **Figuren:** Gelenke und Licht laufen über die Vektorbefehle des SH4
   (`fipr`, `ftrv`). Zwei Zombies am Regal: 7,9 → 6,9 ms, ohne die nächste
   Zeile.
@@ -1054,3 +1075,62 @@ jedem Bild neu gesetzt: 10,5 → 1,8 ms, das ganze Bild 38 → 24 ms.
 
 Der Rest der Fensterszene sind rund 13 ms Spiellogik für die Figuren und
 ihre Animationen und 6 ms für kleine Gegenstände.
+
+## Einschusslöcher, Blut und Brandflecken
+
+Die Engine schneidet solche Flecken aus den Dreiecken der Karte aus. Die liegen
+hier im Videospeicher, deshalb macht das `dc_world.cpp` selbst (`MakeDecal`):
+aus den Blöcken der Räume, den Türen und den Modellen, die der Fleck berührt.
+Platz ist für 64 Flecken mit zusammen 1536 Ecken (36 KB), danach verschwindet
+der älteste. Ein Fleck an derselben Stelle ersetzt den vorigen.
+
+Gemessen in Flycast am Regal in `demo_mc_underground`:
+
+- Ein Einschuss kostet einmalig 0,2–0,8 ms, ein Blutspritzer 2–5 ms. Pro Bild
+  entsteht mindestens einer und höchstens so viele, wie in 1,5 ms passen, eine
+  Schrotladung verteilt sich also auf mehrere Bilder.
+- Nach einer Salve mit dem Maschinengewehr dauert das Zeichnen 12,8 ms, mit
+  `g_decals 0` sind es 12,7 ms, während des Feuerns rund 4 ms mehr.
+- Brandflecken haben erst mit einer neu erzeugten Disc ihren schwarzen Rand,
+  vorher zeigen sie nur das Glühen.
+
+## Fallende Körper und Patronenhülsen
+
+Starb ein Zombie, lief das Spiel mehrere Sekunden lang mit rund 8 Bildern pro
+Sekunde. Ein Schritt der Gelenkphysik dauerte 20 ms, ein Spielschritt ist aber
+nur 16 ms lang: Das Spiel fiel zurück, holte immer mehr Schritte pro Bild nach
+und kam nicht mehr heraus. Bei Dauerfeuer kamen 14 Patronenhülsen mit
+zusammen 6 ms pro Schritt dazu.
+
+- Ein fallender Körper rechnet höchstens jeden zweiten Schritt, mit doppelter
+  Schrittweite, und pro Schritt nur einer (`DC_LateStep` in `Physics_AF.cpp`).
+  Hinkt das Spiel hinterher, einer pro Bild. Kein Schritt ist länger als 48 ms:
+  Viele Körper zugleich fallen dann langsamer, statt das Spiel aufzuhalten.
+  Gebundene Körper behalten ihren Takt. Hülsen rechnen ebenso seltener
+  (`dcRates::lateStep`).
+- Höchstens zwei statt drei Berührungspunkte je Körperteil und Fläche, und
+  Gliedmaßen stoßen nicht mehr aneinander (`af_skipSelfCollision 1`). Sie
+  können sich beim Liegen also leicht durchdringen.
+- In Doom bleiben höchstens acht Hülsen, die älteste macht Platz.
+- Gelenkphysik, Drehungen, Kontakte und der Gleichungslöser werden mit `-O2`
+  übersetzt.
+
+Flycast, schlechtester Abschnitt von 60 Bildern, Zeit pro Bild:
+
+| Szene | vorher | jetzt |
+|---|---|---|
+| Zombie am Regal, Pistole | 123 ms | 35 ms |
+| Zombie am Regal, Maschinengewehr | 114–121 ms | 35 ms |
+| Zombie am Regal, Schrotflinte | nicht gemessen | 41 ms |
+| The Dark Mod, zwei Wachen zugleich | rund 150 ms (nur Halbierung der Schritte) | 62 ms |
+
+In The Dark Mod braucht der Gleichungslöser (`Lcp.cpp`) bei liegenden Körpern
+noch bis zu 17 ms pro Schritt, das ist der nächste Ansatz.
+
+## Bewegte Materialien
+
+Bedingungen, Farben und Texturmatrizen werden einmal pro Bild, Material und
+Gegenstand ausgewertet, und nur für Materialien, die der Konverter markiert hat
+(796 von 1845 in der Demo). An sechs Orten in `demo_mc_underground` und zwei in
+`demo_mars_city1` ist das Zeichnen bis auf Messrauschen gleich schnell wie
+vorher, zum Beispiel 14,9 und 15,1 ms.

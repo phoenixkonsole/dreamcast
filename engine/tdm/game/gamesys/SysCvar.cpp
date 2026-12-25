@@ -575,7 +575,11 @@ idCVar af_useFixedDensityBuoyancy(  "af_useFixedDensityBuoyancy","1",           
 
 #endif  // MOD_WATERPHYSICS
 
+#ifdef ID_DREAMCAST_PORT
+idCVar af_skipSelfCollision(		"af_skipSelfCollision",		"1",			CVAR_GAME | CVAR_BOOL, "skip self collision detection" );
+#else
 idCVar af_skipSelfCollision(		"af_skipSelfCollision",		"0",			CVAR_GAME | CVAR_BOOL, "skip self collision detection" );
+#endif
 idCVar af_skipLimits(				"af_skipLimits",			"0",			CVAR_GAME | CVAR_BOOL, "skip joint limits" );
 idCVar af_skipFriction(				"af_skipFriction",			"0",			CVAR_GAME | CVAR_BOOL, "skip friction" );
 idCVar af_forceFriction(			"af_forceFriction",			"-1",			CVAR_GAME | CVAR_FLOAT, "force the given friction value" );
