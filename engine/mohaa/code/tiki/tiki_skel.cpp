@@ -145,6 +145,11 @@ TIKI_CacheFileSkel
 */
 void TIKI_CacheFileSkel(skelHeader_t *pHeader, skelcache_t *cache, int length)
 {
+#ifdef MOHAA_STREAM // triangles and points are only for the picture, which has its own (mohaa/sys/moh_model.cpp)
+#define SURFACE_COUNT(pointer) 0
+#else
+#define SURFACE_COUNT(pointer) LongNoSwapPtr(pointer)
+#endif
     skelHeaderGame_t  *pSkel;
     skelSurfaceGame_t *pGameSurf;
     skelSurface_t     *pSurf;
@@ -164,7 +169,7 @@ void TIKI_CacheFileSkel(skelHeader_t *pHeader, skelcache_t *cache, int length)
 
     for (i = 0; i < pHeader->numSurfaces; i++) {
         skeletorVertex_t *pVert    = (skeletorVertex_t *)((byte *)pSurf + LongNoSwapPtr(&pSurf->ofsVerts));
-        const int         numVerts = LongNoSwapPtr(&pSurf->numVerts);
+        const int         numVerts = SURFACE_COUNT(&pSurf->numVerts);
 
         nVertBytes = 0;
         for (j = 0; j < numVerts; j++) {
@@ -181,7 +186,7 @@ void TIKI_CacheFileSkel(skelHeader_t *pHeader, skelcache_t *cache, int length)
 
         nSurfBytes += sizeof(skelSurfaceGame_t);
         // triangles
-        nSurfBytes += LongNoSwapPtr(&pSurf->numTriangles) * sizeof(skelIndex_t) * 3;
+        nSurfBytes += SURFACE_COUNT(&pSurf->numTriangles) * sizeof(skelIndex_t) * 3;
         nSurfBytes = PAD(nSurfBytes, sizeof(void *));
         // vertices
         nSurfBytes += nVertBytes;
@@ -275,8 +280,8 @@ void TIKI_CacheFileSkel(skelHeader_t *pHeader, skelcache_t *cache, int length)
     for (i = 0; i < pHeader->numSurfaces; i++) {
         size_t            nBytesUsed;
         skeletorVertex_t *pVert;
-        const int         numTriangles = LongNoSwapPtr(&pSurf->numTriangles);
-        const int         numVerts     = LongNoSwapPtr(&pSurf->numVerts);
+        const int         numTriangles = SURFACE_COUNT(&pSurf->numTriangles);
+        const int         numVerts     = SURFACE_COUNT(&pSurf->numVerts);
 
         nTriBytes  = numTriangles * sizeof(skelIndex_t) * 3;
         nSurfBytes = 0;
@@ -759,6 +764,9 @@ void GetLODFile(skelcache_t *cache)
     char              *ext;
     int                length;
 
+#ifdef MOHAA_STREAM
+    return;
+#endif
     pSurf = cache->skel->pSurfaces;
 
     for (i = 0; i < cache->skel->numSurfaces; i++) {

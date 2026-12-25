@@ -118,8 +118,13 @@ void TIKI_SetupIndividualSurface(const char *filename, dtikisurface_t *surf, con
                 "TIKI_SetupIndividualSurface: Too many skins defined for surface %s in %s.\n", loadsurf->name, filename
             );
         } else {
+#if defined(MOHAA_PORT) && !defined(MOHAA_BAKE)
+            surf->name                   = MOH_String(name);
+            surf->shader[surf->numskins] = MOH_String(loadsurf->shader[j]);
+#else
             strncpy(surf->name, name, sizeof(surf->name));
             strncpy(surf->shader[surf->numskins], loadsurf->shader[j], sizeof(surf->shader[surf->numskins]));
+#endif
             surf->numskins++;
         }
     }

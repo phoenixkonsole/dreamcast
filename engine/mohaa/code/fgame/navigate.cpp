@@ -78,6 +78,40 @@ const char *PathSearch::last_error;
 byte *bulkNavMemory      = NULL;
 byte *startBulkNavMemory = NULL;
 
+#ifdef MOHAA_PORT
+// The numbers in the file do not tell how much the connections need: take pieces
+static byte *navPieces[64];
+static int   navPiece, navLeft;
+
+static byte *NavMemory(int size)
+{
+    byte *p;
+
+    size = (size + 3) & ~3;
+    if (size > navLeft) {
+        if (navPiece == ARRAY_LEN(navPieces)) {
+            gi.Error(ERR_DROP, "too many ways");
+        }
+        navLeft                 = size > 65000 ? size : 65000;
+        navPieces[navPiece++]   = (byte *)gi.Malloc(navLeft);
+        startBulkNavMemory      = navPieces[0];
+        bulkNavMemory           = navPieces[navPiece - 1];
+    }
+    p = bulkNavMemory;
+    bulkNavMemory += size;
+    navLeft -= size;
+    return p;
+}
+
+static void NavFree()
+{
+    while (navPiece > 1) {
+        gi.Free(navPieces[--navPiece]);
+    }
+    navPiece = navLeft = 0;
+}
+#endif
+
 Vector PLAYER_BASE_MIN(-15.5f, -15.5f, 0);
 Vector PLAYER_BASE_MAX(15.5f, 15.5f, 0);
 Vector testpos[200];
@@ -1102,6 +1136,9 @@ void PathSearch::ResetNodes(void)
 
     // Free the bulk nav' memory
     if (startBulkNavMemory) {
+#ifdef MOHAA_PORT
+        NavFree(); // all but the first
+#endif
         gi.Free(startBulkNavMemory);
         bulkNavMemory      = NULL;
         startBulkNavMemory = NULL;
@@ -1172,6 +1209,9 @@ void PathSearch::ClearNodes(void)
 
     // Free the bulk nav' memory
     if (startBulkNavMemory) {
+#ifdef MOHAA_PORT
+        NavFree(); // all but the first
+#endif
         gi.Free(startBulkNavMemory);
         bulkNavMemory      = NULL;
         startBulkNavMemory = NULL;
@@ -2299,6 +2339,9 @@ void PathSearch::Init(void)
 
 void *PathSearch::AllocPathNode(void)
 {
+#ifdef MOHAA_PORT
+    return loadingarchive ? NavMemory(sizeof(PathNode)) : gi.Malloc(sizeof(PathNode));
+#endif
     if (!bulkNavMemory) {
         return gi.Malloc(sizeof(PathNode));
     } else {
@@ -2678,7 +2721,11 @@ void PathSearch::ArchiveStaticLoad(Archiver& arc)
     arc.ArchiveInteger(&total_children);
 
     size = total_nodes + total_children * (sizeof(pathway_t) * 2) + nodecount * (sizeof(PathNode) / 2);
+#ifdef MOHAA_PORT
+    size = 0;
+#else
     size *= sizeof(void *) / 2;
+#endif
 
     gi.DPrintf("%d memory allocated for navigation.\n", size);
 
@@ -2712,9 +2759,13 @@ void PathSearch::ArchiveStaticLoad(Archiver& arc)
 
     for (x = 0; x < PATHMAP_GRIDSIZE; x++) {
         for (y = 0; y < PATHMAP_GRIDSIZE; y++) {
+#ifdef MOHAA_PORT
+            PathMap[x][y].nodes    = PathMap[x][y].numnodes ? (short *)NavMemory(PathMap[x][y].numnodes * sizeof(short)) : NULL;
+#else
             bulkNavMemory -= PathMap[x][y].numnodes * sizeof(short);
 
             PathMap[x][y].nodes    = PathMap[x][y].numnodes ? (short *)bulkNavMemory : NULL;
+#endif
             PathMap[x][y].numnodes = 0;
         }
     }
@@ -3218,8 +3269,12 @@ void PathNode::ArchiveStatic(Archiver& arc)
     numChildren = virtualNumChildren;
 
     if (arc.Loading()) {
+        #ifdef MOHAA_PORT
+        Child = virtualNumChildren ? (pathway_t *)NavMemory(virtualNumChildren * sizeof(pathway_t)) : NULL;
+#else
         bulkNavMemory -= virtualNumChildren * sizeof(pathway_t) * sizeof(pathway_t *);
         Child = virtualNumChildren ? (pathway_t *)bulkNavMemory : NULL;
+#endif
     }
 
     for (int i = 0; i < virtualNumChildren; i++) {

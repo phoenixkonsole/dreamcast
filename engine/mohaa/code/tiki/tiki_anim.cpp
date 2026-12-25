@@ -131,6 +131,14 @@ int TIKI_Anim_NumForName(dtiki_t *pmdl, const char *name)
 
             fTotalWeight = 0.0f;
             iAnimCount   = 0;
+#ifdef MOHAA_STREAM
+            // the movement used last, which must not repeat; the shared data stays unchanged
+            static struct {
+                dtikianim_t *a;
+                int          num;
+            } lastOnes[64];
+            auto& last = lastOnes[(((size_t)pmdl->a >> 4) + iTop * 7) & 63];
+#endif
 
             for (i = iTop; i <= iBottom; i++) {
                 panimdef = pmdl->a->animdefs[i];
@@ -138,9 +146,15 @@ int TIKI_Anim_NumForName(dtiki_t *pmdl, const char *name)
                     continue;
                 }
 
+#ifdef MOHAA_STREAM
+                if (last.a == pmdl->a && last.num == i) {
+                    fAnimWeights[iAnimCount] = 0.0f;
+                    last.a                   = NULL;
+#else
                 if (panimdef->flags & TAF_AUTOSTEPS) {
                     fAnimWeights[iAnimCount] = 0.0f;
                     panimdef->flags &= ~TAF_AUTOSTEPS;
+#endif
                 } else {
                     fAnimWeights[iAnimCount] = panimdef->weight;
                     fTotalWeight += panimdef->weight;
@@ -159,7 +173,12 @@ int TIKI_Anim_NumForName(dtiki_t *pmdl, const char *name)
 
             panimdef = pmdl->a->animdefs[iTop + i];
             if (panimdef && panimdef->flags & TAF_NOREPEAT) {
+#ifdef MOHAA_STREAM
+                last.a   = pmdl->a;
+                last.num = iTop + i;
+#else
                 panimdef->flags |= TAF_AUTOSTEPS;
+#endif
             }
 
             return iTop + i;

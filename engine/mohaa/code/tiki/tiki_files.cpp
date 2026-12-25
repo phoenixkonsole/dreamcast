@@ -387,6 +387,14 @@ dtiki_t *TIKI_LoadTikiModel(dtikianim_t *tikianim, const char *name, con_map<str
     VectorCopy(temp_tiki->light_offset, tiki->light_offset);
     VectorCopy(temp_tiki->load_origin, tiki->load_origin);
     tiki->surfaces = tikiSurf;
+#ifdef MOHAA_STREAM
+    for (i = 0; i < temp_tiki->num_surfaces; i++) {
+        tikiSurf[i].name = MOH_String("");
+        for (j = 0; j < MAX_TIKI_SHADER; j++) {
+            tikiSurf[i].shader[j] = tikiSurf[i].name;
+        }
+    }
+#endif
 
     for (i = 0; i < numSurfacesSetUp; i++) {
         loadsurf = &loadsurfaces[i];
@@ -473,10 +481,18 @@ dtiki_t *TIKI_LoadTikiModel(dtikianim_t *tikianim, const char *name, con_map<str
                 continue;
             }
 
+#ifdef MOHAA_STREAM
+            tikiSurf->name = MOH_String(surf->name);
+#else
             Q_strncpyz(tikiSurf->name, surf->name, sizeof(tikiSurf->name));
+#endif
 
             if (strlen(surf->name) != 9 || Q_strncmp(surf->name, "material", 8)) {
+#ifdef MOHAA_STREAM
+                tikiSurf->shader[0] = tikiSurf->name;
+#else
                 Q_strncpyz(tikiSurf->shader[0], surf->name, sizeof(tikiSurf->shader[0]));
+#endif
             }
 
             tikiSurf->numskins = 1;
@@ -876,6 +892,62 @@ void TIKI_LoadAnim(dtikianim_t *ptiki)
     }
 }
 
+#ifdef MOHAA_STREAM
+extern "C" void Z_Shrink(void *ptr, int size);
+
+// Many figures have the same movements, with the same commands: they share them
+static dtikianimdef_t *MOH_AnimDef(dloadanim_t *anim, skelAnimDataGameHeader_t *data)
+{
+    dtikianimdef_t def;
+    char           alias[48];
+    int            side, i, k;
+
+    memset(&def, 0, sizeof(def));
+    Q_strncpyz(alias, anim->alias, sizeof(alias));
+    if (anim->flags & TAF_RANDOM) {
+        for (i = strlen(alias); i > 1 && isdigit(alias[i - 1]); i--) {
+            alias[i - 1] = 0;
+        }
+    }
+    def.alias     = MOH_String(alias);
+    def.weight    = anim->weight;
+    def.flags     = anim->flags;
+    def.blendtime = anim->blendtime;
+
+    for (side = 0; loadtikicommands && side < 2; side++) {
+        const int         count = side ? anim->num_client_cmds : anim->num_server_cmds;
+        dloadframecmd_t **from  = side ? anim->loadclientcmds : anim->loadservercmds;
+        dtikicmd_t        cmds[MAX_TIKI_LOAD_FRAME_CLIENT_COMMANDS];
+
+        memset(cmds, 0, sizeof(cmds));
+        for (i = 0; i < count; i++) {
+            const char *args[64];
+            if (from[i]->num_args > 64) {
+                TIKI_Error("too many arguments in the commands of '%s'\n", alias);
+                continue;
+            }
+            for (k = 0; k < from[i]->num_args; k++) {
+                args[k] = MOH_String(from[i]->args[k]);
+            }
+            cmds[i].num_args  = from[i]->num_args;
+            cmds[i].frame_num = from[i]->frame_num;
+            if (cmds[i].frame_num >= TIKI_FRAME_LAST && cmds[i].frame_num <= TIKI_FRAME_END) {
+                cmds[i].frame_num = data->numFrames - 1; // see TIKI_FixFrameNum
+            }
+            cmds[i].args = (char **)MOH_Record(args, k * sizeof(args[0]));
+        }
+        if (side) {
+            def.num_client_cmds = count;
+            def.client_cmds     = (dtikicmd_t *)MOH_Record(cmds, count * sizeof(cmds[0]));
+        } else {
+            def.num_server_cmds = count;
+            def.server_cmds     = (dtikicmd_t *)MOH_Record(cmds, count * sizeof(cmds[0]));
+        }
+    }
+    return (dtikianimdef_t *)MOH_Record(&def, sizeof(def));
+}
+#endif
+
 /*
 ===============
 TIKI_InitTiki
@@ -1006,6 +1078,16 @@ dtikianim_t *TIKI_InitTiki(dloaddef_t *ld, size_t defsize)
         alias_index = m_cachedDataLookup[index];
         m_cachedData[alias_index].numusers++;
 #endif
+#ifdef MOHAA_STREAM
+        panim->animdefs[numLoadedAnims]  = MOH_AnimDef(anim, SkeletorCacheGetData(alias_index));
+        panim->m_aliases[numLoadedAnims] = alias_index;
+        if (!TIKI_Anim_Compare(panim->animdefs[numLoadedAnims]->alias, "idle")) {
+            data = SkeletorCacheGetData(alias_index);
+            VectorCopy(data->bounds[0].val, panim->mins);
+            VectorCopy(data->bounds[1].val, panim->maxs);
+            bModelBoundsSet = true;
+        }
+#else
         panimdef = (dtikianimdef_t *)ptr;
         ptr += sizeof(dtikianimdef_t);
         panim->animdefs[numLoadedAnims]  = panimdef;
@@ -1090,6 +1172,7 @@ dtikianim_t *TIKI_InitTiki(dloaddef_t *ld, size_t defsize)
 
             ptr = (byte *)PADP(ptr, sizeof(void *));
         }
+#endif
 
         assert(ptr <= max_ptr);
 
@@ -1135,6 +1218,11 @@ dtikianim_t *TIKI_InitTiki(dloaddef_t *ld, size_t defsize)
     }
 
     assert(ptr <= max_ptr);
+#ifdef MOHAA_STREAM
+    if (panim) {
+        Z_Shrink(panim, ptr - start_ptr);
+    }
+#endif
     return panim;
 }
 

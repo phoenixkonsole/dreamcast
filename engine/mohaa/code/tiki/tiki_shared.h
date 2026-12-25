@@ -300,9 +300,23 @@ typedef struct tikiSurface_s {
     int  ofsEnd;
 } tikiSurface_t;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+const char *MOH_String(const char *text);          // one copy of every text (mohaa/sys/moh_pool.cpp)
+void       *MOH_Record(const void *data, int size); // one copy of the same data
+#ifdef __cplusplus
+}
+#endif
+
 typedef struct dtikisurface_s {
+#if defined(MOHAA_PORT) && !defined(MOHAA_BAKE)
+    const char *name;
+    const char *shader[MAX_TIKI_SHADER];
+#else
     char  name[MAX_QPATH];
     char  shader[MAX_TIKI_SHADER][MAX_QPATH];
+#endif
     int   hShader[MAX_TIKI_SHADER];
     int   numskins;
     int   flags;
@@ -364,7 +378,11 @@ typedef struct {
 } skeletorMorph_t;
 
 typedef struct dtikianimdef_s {
+#if defined(MOHAA_PORT) && !defined(MOHAA_BAKE)
+    const char        *alias;
+#else
     char               alias[48];
+#endif
     float              weight;
     float              blendtime;
     int                flags;
