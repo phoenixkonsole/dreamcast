@@ -52,9 +52,10 @@ typedef struct j86_pref { j86_block *b; struct j86_pref *next; } j86_pref;     /
 typedef struct { uint32_t eip; uint8_t *code; } j86_jump;
 /* Inner loops of the 1990s (Doom, Quake) write their constants into their own instructions, for every
  * column and span. Once a program did that to a word of an instruction, translations keep it as a
- * literal of its own, and the next write changes the literals instead of throwing the blocks away. */
-typedef struct j86_patch { j86_block *b; uint32_t *lit; struct j86_patch *next; } j86_patch;
-typedef struct { uint32_t a; int no; j86_patch *l; } j86_softw;
+ * literal of its own, and the next write changes the literals instead of throwing the blocks away. The same
+ * for constants of one byte (Moto Racer). */
+typedef struct j86_patch { j86_block *b; uint32_t *lit; struct j86_patch *next; int sx; } j86_patch;    /* sx: a byte with its sign */
+typedef struct { uint32_t a; uint8_t no, n; j86_patch *l; } j86_softw;     /* n: 1 or 4 bytes */
 #define J86_SOFT 512u
 #ifndef J86_CHANGED
 #define J86_CHANGED() ((void)0)
@@ -94,6 +95,14 @@ static void j86_forget_page(x86cpu *c, uint32_t a)              /* no access may
     if (!j || !(*(seen = &j->seen[pn >> 5 & 127]) & bit)) return;
     for (s = j->sites; s; s = s->next) if (s->tag == pn << 12) s->tag = J86_NOPAGE;
     if (!(pn >> 12)) *seen &= ~bit;                             /* (higher pages share the bit) */
+}
+static void j86_forget_all(x86cpu *c)                           /* the same for all pages */
+{
+    j86_state *j = c->j_state;
+    j86_site *s;
+    if (!j || c->flat) return;
+    for (s = j->sites; s; s = s->next) s->tag = J86_NOPAGE;
+    memset(j->seen, 0, sizeof j->seen);
 }
 /* MOV.L code,R0; JMP @R0; NOP takes several times as long as BRA; NOP */
 static int j86_early;                   /* the block has not run yet. An emulator may take ages over code that changes later */
@@ -171,6 +180,7 @@ static void j86_drop(x86cpu *c, int keep)                       /* all translati
     j->nall = 0; j->bytes = 0; j->flushes++;
 }
 /* From now on every mapped page is where the program sees it, and its code below `end` */
+static void j86_shrink(x86cpu *c) { if (c->j_state && c->j_state->have > J86_ENOUGH / J86_CHUNK) j86_drop(c, 0); }
 void x86_flat(x86cpu *c, uint32_t end) { if (c->j_state) j86_drop(c, 0); c->flat = 1; c->j_r5 = end; }
 void x86_unflat(x86cpu *c, const char *why, uint32_t a)
 {
@@ -207,15 +217,15 @@ static j86_softw *j86_softslot(j86_state *j, uint32_t a)
 }
 static j86_softw *j86_soft(j86_state *j, uint32_t a) { j86_softw *w = j86_softslot(j, a); return w && !w->no ? w : NULL; }
 /* a value in the lower word, 1 in the upper one; 0: the interpreter has to do it */
-static int j86_soften(x86cpu *c, uint32_t a);
-static int j86_softwrite(x86cpu *c, uint32_t a, uint32_t v)
+static int j86_soften(x86cpu *c, uint32_t a, unsigned n);
+static int j86_softwrite(x86cpu *c, uint32_t a, uint32_t v, unsigned n)
 {
     j86_softw *w = j86_soft(c->j_state, a);
     j86_patch **l;
     x86page *p;
-    if (!w || (a & X86_PAGE_MASK) > X86_PAGE_SIZE - 4 || !(p = pg(c, a)) || !(p->flags & X86_PG_W)) return 0;
-    st32(p->mem + (a & X86_PAGE_MASK), v);
-    for (l = &w->l; *l; ) { if ((*l)->b->eip == J86_DEAD) { *l = (*l)->next; continue; } *(*l)->lit = v; l = &(*l)->next; J86_CHANGED(); }
+    if (!w || w->n != n || (a & X86_PAGE_MASK) > X86_PAGE_SIZE - 4 || !(p = pg(c, a)) || !(p->flags & X86_PG_W)) return 0;
+    if (n == 4) st32(p->mem + (a & X86_PAGE_MASK), v); else p->mem[a & X86_PAGE_MASK] = (uint8_t)v;
+    for (l = &w->l; *l; ) { if ((*l)->b->eip == J86_DEAD) { *l = (*l)->next; continue; } *(*l)->lit = n == 4 ? v : (*l)->sx ? (uint32_t)(int32_t)(int8_t)v : v & 0xFF; l = &(*l)->next; J86_CHANGED(); }
     return 1;
 }
 #define J86_OK(v) ((uint64_t)1 << 32 | (uint32_t)(v))
@@ -256,20 +266,29 @@ static uint8_t *j86_known(x86cpu *c, uint32_t a, j86_site *s, unsigned n, int wr
     s->delta = J86_HOST(m) - (a - o); s->tag = a - o;
     return m + o;
 }
+/* the interpreter is going to write on code */
+static void j86_softer(x86cpu *c, uint32_t a, unsigned n)
+{
+    x86page *q = pg(c, a);
+    if (q && (q->flags & X86_PG_CODE) && j86_soften(c, a, n)) { c->j_state->calm = 1; j86_holds(c, a, n, 1); }
+}
 __attribute__((used)) uint64_t j86h_ld1(uint32_t a, j86_site *s, x86cpu *c) { uint8_t *p = j86_known(c, a, s, 1, 0); return p ? J86_OK(*p) : 0; }
 __attribute__((used)) uint64_t j86h_ld2(uint32_t a, j86_site *s, x86cpu *c) { uint8_t *p = j86_known(c, a, s, 2, 0); return p ? J86_OK(ld16(p)) : 0; }
 __attribute__((used)) uint64_t j86h_ld4(uint32_t a, j86_site *s, x86cpu *c) { uint8_t *p = j86_known(c, a, s, 4, 0); return p ? J86_OK(ld32(p)) : 0; }
-__attribute__((used)) uint64_t j86h_st1(uint32_t a, j86_site *s, x86cpu *c, uint32_t v) { uint8_t *p = j86_known(c, a, s, 1, 1); if (!p) return 0; *p = (uint8_t)v; return J86_OK(0); }
+__attribute__((used)) uint64_t j86h_st1(uint32_t a, j86_site *s, x86cpu *c, uint32_t v)
+{
+    uint8_t *p;
+    if (c->j_state->nsoft && j86_softwrite(c, a, v, 1)) return J86_OK(0);
+    if (!(p = j86_known(c, a, s, 1, 1))) { j86_softer(c, a, 1); return 0; }
+    *p = (uint8_t)v;
+    return J86_OK(0);
+}
 __attribute__((used)) uint64_t j86h_st2(uint32_t a, j86_site *s, x86cpu *c, uint32_t v) { uint8_t *p = j86_known(c, a, s, 2, 1); if (!p) return 0; st16(p, (uint16_t)v); return J86_OK(0); }
 __attribute__((used)) uint64_t j86h_st4(uint32_t a, j86_site *s, x86cpu *c, uint32_t v)
 {
     uint8_t *p;
-    if (c->j_state->nsoft && j86_softwrite(c, a, v)) return J86_OK(0);
-    if (!(p = j86_known(c, a, s, 4, 1))) {                      /* the interpreter does it */
-        x86page *q = pg(c, a);
-        if (q && (q->flags & X86_PG_CODE) && j86_soften(c, a)) { c->j_state->calm = 1; j86_holds(c, a, 4, 1); }
-        return 0;
-    }
+    if (c->j_state->nsoft && j86_softwrite(c, a, v, 4)) return J86_OK(0);
+    if (!(p = j86_known(c, a, s, 4, 1))) { j86_softer(c, a, 4); return 0; }
     st32(p, v);
     return J86_OK(0);
 }
@@ -466,7 +485,7 @@ J86_SLOWF("j86f_rw4", j86h_rw, " mov #4,r7\n", "mov r0,r4")
 #include "jit86dec.h"
 static const uint8_t *j86_fetch(x86cpu *c, uint32_t a, uint8_t *buf);
 /* the 4 bytes at a are about to change, in translated code: are they a whole constant of an instruction? */
-static int j86_soften(x86cpu *c, uint32_t a)
+static int j86_soften(x86cpu *c, uint32_t a, unsigned n)
 {
     j86_state *j = c->j_state;
     j86_pref *r;
@@ -477,16 +496,16 @@ static int j86_soften(x86cpu *c, uint32_t a)
     unsigned h, k;
     if (j86_softslot(j, a)) return 0;
     for (r = j->page[a >> 12 & 255]; r; r = r->next) {
-        if (r->b->eip == J86_DEAD || r->b->eip >= a + 4 || r->b->end <= a) continue;
+        if (r->b->eip == J86_DEAD || r->b->eip >= a + n || r->b->end <= a) continue;
         for (i = r->b->eip; i < a; i += o.len) {
             if (!(p = j86_fetch(c, i, buf))) return 0;
             j86_decode(p, i, &o);
             if (!o.len) return 0;
             if (i + o.len > a) {
-                if ((!o.ipos || i + o.ipos != a) && (!o.dpos || i + o.dpos != a)) return 0;
+                if ((!o.ipos || i + o.ipos != a || n != (o.ib ? 1u : 4u)) && (!o.dpos || i + o.dpos != a || n != 4)) return 0;
                 h = (a ^ a >> 9) & (J86_SOFT - 1);
                 for (k = 0; k < 3 && j->soft[(h + k) & (J86_SOFT - 1)].a; k++) {}
-                j->soft[(h + k) & (J86_SOFT - 1)] = (j86_softw){ a, 0, NULL };
+                j->soft[(h + k) & (J86_SOFT - 1)] = (j86_softw){ a, 0, (uint8_t)n, NULL };
                 j->nsoft = 1;
                 return 1;
             }
@@ -503,11 +522,11 @@ static void j86_soft_other(x86cpu *c, j86_op *op, unsigned n)
     unsigned i, k;
     for (i = 0; i < J86_SOFT; i++) {
         j86_softw *w = &j->soft[i];
-        if (w->a + 4 <= from || w->a >= to || !w->a || w->no) continue;
+        if (w->a + w->n <= from || w->a >= to || !w->a || w->no) continue;
         for (k = 0; k < n; k++) if ((op[k].soft & 1 && op[k].eip + op[k].ipos == w->a) || (op[k].soft & 2 && op[k].eip + op[k].dpos == w->a)) break;
         if (k < n) continue;
         w->no = 1; w->l = NULL;
-        j86_holds(c, w->a, 4, 1);
+        j86_holds(c, w->a, w->n, 1);
         for (k = 0; k < n; k++) { if (op[k].eip + op[k].ipos == w->a) op[k].soft &= ~1; if (op[k].eip + op[k].dpos == w->a) op[k].soft &= ~2; }
     }
 }

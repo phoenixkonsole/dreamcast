@@ -87,8 +87,10 @@ static uint8_t *new_page(void)
 #else
 static uint8_t *new_page(void) { return (uint8_t *)calloc(1, X86_PAGE_SIZE); }
 #endif
+static void zip_lose(x86page *t);        /* zip_dc.h */
 static void PG_FREE(x86page *p)
 {
+    zip_lose(p);
     if (p->mem == x86_nothing) return;
     x86_pages--;
     if (PG_SPARE(p->mem)) { *(uint8_t **)p->mem = x86_spare; x86_spare = p->mem; }
@@ -100,11 +102,13 @@ static void x86_full(void)
     if (!said++) fprintf(stderr, "qrx: the memory of the Dreamcast is full (%u KB of it are the program's own)\\n", x86_pages * (X86_PAGE_SIZE / 1024u));
 }
 static void (*pg_warm)(void);          /* accesses that know unused pages have to forget them */
+#include "zip_dc.h"
 static int pg_own(x86page *p)
 {
     uint8_t *m;
     if (p->mem != x86_nothing) return 1;
-    if (!(m = new_page())) { x86_full(); return 0; }
+    zip_room();
+    if (!(m = zip_page())) { x86_full(); return 0; }
     p->mem = m; x86_pages++;
     if (pg_warm) pg_warm();
     return 1;
@@ -113,7 +117,18 @@ int x86_page_unused(const x86page *p) { return p->mem == x86_nothing; }
 void x86_free(x86cpu *c)
 {'''),
     ('if (!(c->dir[i][j].flags & X86_PG_EXT)) free(c->dir[i][j].mem);', 'if (!(c->dir[i][j].flags & X86_PG_EXT)) PG_FREE(&c->dir[i][j]);'),
-    ('        if (!t->mem) {\n            t->mem = (uint8_t *)calloc(1, X86_PAGE_SIZE);\n            if (!t->mem) return 0;\n        }\n', '        if (!t->mem) { x86_unflat(c, "memory elsewhere", a); t->mem = x86_nothing; }\n'),
+    ('        if (!t->mem) {\n            t->mem = (uint8_t *)calloc(1, X86_PAGE_SIZE);\n            if (!t->mem) return 0;\n        }\n', '        if (!t->mem) { x86_unflat(c, "memory elsewhere", a); t->mem = x86_nothing; }\n        if (t->flags & X86_PG_ZIP) zip_open(t);\n'),
+    ('    t += (a >> 12) & 1023u;\n    return t->mem ? t : NULL;', '''    t += (a >> 12) & 1023u;
+    if (!t->mem) return NULL;
+    if (x86_zip) {
+        if ((t->flags & X86_PG_ZIP) && !zip_open(t)) return NULL;
+        t->flags |= X86_PG_SEEN;
+        if (ZIP_SINCE(t) >= ZIP_KEEP / 2) ZIP_STAMP(t);
+    }
+    return t;'''),
+    ('        x86page *p = pg(c, a);\n        if (p) { j86_page_lost', '        if (x86_zip && c->dir[a >> 22]) zip_lose(&c->dir[a >> 22][a >> 12 & 1023u]);\n        x86page *p = pg(c, a);\n        if (p) { j86_page_lost'),
+    ('            if (c->door || c->hostrun) {', '            if (zip_age) zip_look(c);\n            if (c->door || c->hostrun) {'),
+    ('    x86_jit_disable(c);\n    j86_free(c);', '    if (x86_zip == c) x86_zip = NULL;\n    x86_jit_disable(c);\n    j86_free(c);'),
     ('if (t->mem && !(t->flags & X86_PG_EXT)) free(t->mem);', 'if (t->mem && !(t->flags & X86_PG_EXT)) PG_FREE(t);'),
     ('if (!(p->flags & X86_PG_EXT)) free(p->mem);', 'if (!(p->flags & X86_PG_EXT)) PG_FREE(p);'),
     ('{ x86page *p = pg(c, a); return p ? p->mem + (a & X86_PAGE_MASK) : NULL; }', '{ x86page *p = pg(c, a); return p && pg_own(p) ? p->mem + (a & X86_PAGE_MASK) : NULL; }'),
@@ -135,6 +150,9 @@ tree('core', {
     'qrx86core.h': [(hot, ''), ('    int lf_op, lf_sz;\n', '    int16_t lf_op, lf_sz;\n'),
                     ('int      x86_push(x86cpu *c, uint32_t v);', '''/* flat memory: a program loaded where its memory really is (jit86.h). Pages put anywhere else end that */
 #define X86_PG_TEXT 16u    /* code of a library, which nobody writes to */
+void     x86_pack(x86cpu *c);           /* its memory may be packed when it runs low (zip_dc.h) */
+int      x86_pack_give(size_t n);
+int      x86_pack_room(size_t n);
 void     x86_flat(x86cpu *c, uint32_t end);
 void     x86_unflat(x86cpu *c, const char *why, uint32_t a);
 void     x86_text(x86cpu *c, uint32_t a, uint32_t n, int change);
@@ -165,7 +183,7 @@ static void tlb_flush(x86cpu *c) {'''),
         ('        t->mem = host + off;\n', '        if (host + off != (uint8_t *)(uintptr_t)a) x86_unflat(c, "memory of the display", a);\n        t->mem = host + off;\n'),
         ('        if (p) p->flags = (p->flags & X86_PG_EXT) | (writable', '        if (p && !writable && (p->flags & X86_PG_W)) j86_forget_page(c, a);\n        if (p) p->flags = (p->flags & (X86_PG_EXT | X86_PG_CODE)) | (writable'),
         ('        if (p) { if (!(p->flags & X86_PG_EXT)) free(p->mem);', '        if (p) { j86_page_lost(c, a, p); if (!(p->flags & X86_PG_EXT)) free(p->mem);'),
-        ('static void j86_free(x86cpu *c);\n', 'static void j86_free(x86cpu *c);\nstatic int j86_code_left(x86cpu *c, uint32_t a, x86page *p);\nstatic void j86_forget_page(x86cpu *c, uint32_t a);\n'),
+        ('static void j86_free(x86cpu *c);\n', 'static void j86_free(x86cpu *c);\nstatic int j86_code_left(x86cpu *c, uint32_t a, x86page *p);\nstatic void j86_forget_page(x86cpu *c, uint32_t a);\nstatic void j86_forget_all(x86cpu *c);\nstatic void j86_shrink(x86cpu *c);\n'),
         ('    const uint8_t *s = (const uint8_t *)src;\n', '    const uint8_t *s = (const uint8_t *)src;\n    x86_host_writes(c, addr, n);\n'),
         ('if (!p) return 0; p->mem[a & X86_PAGE_MASK] = v; return 1; }', 'if (!p) return 0; if (p->flags & X86_PG_CODE) j86_written(c, a, 1); p->mem[a & X86_PAGE_MASK] = v; return 1; }'),
         ('''    c->tlb_wtag[i] = (a & ~X86_PAGE_MASK) | 1u;
@@ -218,7 +236,7 @@ static void tlb_flush(x86cpu *c) {'''),
             c->left--;                        /* counts the instruction: before exec_one, never wraps */
 ''')] + lazy,
 })
-for f in ('fast86.h', 'jit86.h', 'jit86dec.h', 'jit86gen.h', 'jit86fpu.h', 'sh4emit.h'):
+for f in ('zip_dc.h', 'fast86.h', 'jit86.h', 'jit86dec.h', 'jit86gen.h', 'jit86fpu.h', 'sh4emit.h'):
     copy(here + '/' + f, 'core/' + f)
 tree('qmath', {})
 for f in glob.glob(x86 + '/qmath/include/*'):
@@ -263,7 +281,20 @@ static __typeof__({name}_p) {name}_get(void)
 
 
 tree('win32', {
-    'hle.c': [('{ "tomb2.exe", "1.8" }', '{ "tomb2.exe", "1.8" }, { "glquake.exe", "1.5" }'),
+    'hle.c': [('        for (i = 0; i < 16; i++) a[i] = i < n ? args[i] : 0;\n        return e->fn(w, a);', '''        static int deep, said;
+        uint32_t r;
+        for (i = 0; i < 16; i++) a[i] = i < n ? args[i] : 0;
+        if (deep >= 24) { if (said++ < 8) qw_log(w, "%s calls itself through callbacks: (%x, %x, %x, %x)", e->name, a0, a1, a2, a3); return 0; }
+        deep++; r = e->fn(w, a); deep--;
+        return r;'''),
+              ('    if (w->exiting || w->cpu.fault) return 0;\n    return x86_call(&w->cpu, fn, n, args, &ok);', '''    if (w->exiting || w->cpu.fault) return 0;
+    if (w->cpu.depth >= 40) {                   /* window procedures that call each other for ever: the stack here is small */
+        static int said;
+        if (said++ < 8) qw_log(w, "callbacks within callbacks, %d deep: %x(%x, %x, %x, %x) not called", w->cpu.depth, fn, a0, a1, a2, a3);
+        return 0;
+    }
+    return x86_call(&w->cpu, fn, n, args, &ok);'''),
+              ('{ "tomb2.exe", "1.8" }', '{ "tomb2.exe", "1.8" }, { "glquake.exe", "1.5" }'),
               ('    x86_init(c);\n    c->user = w;\n', '''    { extern void qrx_hg_gamma(float); const char *g = getenv("QRX_GAMMA"); qrx_hg_gamma(g ? (float)atof(g) : 1.0f); }
     x86_init(c);
     /* MMX and SSE work, but are not translated: programs that ask take their plain code, which is */
@@ -305,7 +336,8 @@ struct qwin; uint32_t qw_flat_free(void *w);
                  ('#define QW_WTEXT 4096', '#define QW_WTEXT 1024'), ('#define QW_MAXWND 512', '#define QW_MAXWND 112'), ('    qmenu menu[QW_MAXMENU];', '    qmenu *menu;'), ('#define QW_MAXOBJ 2048', '#define QW_MAXOBJ 768'),
                  ('#define QW_MAXCLS 256', '#define QW_MAXCLS 96'), ('#define QW_MAXMENU 64', '#define QW_MAXMENU 40'), ('#define QW_MAXQ 512', '#define QW_MAXQ 256'),
                  ('#define QW_MAXMOD 64', '#define QW_MAXMOD 32')],
-    'qrx_win32_main.c': [('        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;', '        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;\n        else if (!strcmp(argv[i], "-fps")) setenv("QRX_FPS", "1", 1);'),
+    'qrx_win32_main.c': [('    static char lnk_argv[64 + 1][600];', '    char (*lnk_argv)[600] = NULL;'), ('        snprintf(lnk_argv[0], sizeof lnk_argv[0]', '        if (!(lnk_argv = calloc(65, 600))) return 20;\n        snprintf(lnk_argv[0], sizeof lnk_argv[0]'),
+                         ('        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;', '        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;\n        else if (!strcmp(argv[i], "-fps")) setenv("QRX_FPS", "1", 1);'),
              ('        else if (!strcmp(argv[i], "-T")) w->trace = 1;', '        else if (!strcmp(argv[i], "-T")) w->trace = 1;\n        else if (!strcmp(argv[i], "--paged")) { extern int qw_paged; qw_paged = 1; }\n        else if (!strcmp(argv[i], "--mmx")) { extern int qw_mmx; qw_mmx = 1; }\n        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) w->trace = atoi(argv[++i]);     /* ms since the start of the machine */'), ('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
     'backend_headless.c': [('uint64_t qw_real_us(void) { struct', 'static uint64_t hl_real_us(void) { struct')],
     'sound_ec64.c': [('#if defined(__m68k64__)\n', '#include "sound_dc.h"\n#if defined(QRX_DC)\n'), ('#define MIX_RATE 48000u', '#define MIX_RATE 22050u'),
@@ -331,7 +363,7 @@ struct qwin; uint32_t qw_flat_free(void *w);
                   ('#include <ucontext.h>', ''), ('#elif defined(__m68k64__)', '#elif defined(QRX_DC)\n#include "co_dc.h"\n#elif defined(__m68k64__)'),
                   ('#define QT_CSTACK (256u * 1024u)', '#define QT_CSTACK (64u * 1024u)'), ('#define QT_GUEST_STACK (1024u * 1024u)', '#define QT_GUEST_STACK (256u * 1024u)'),
                   ('if (!stack_bytes || stack_bytes < 64u * 1024u) stack_bytes', 'if (stack_bytes < 64u * 1024u || stack_bytes > 256u * 1024u) stack_bytes')],
-    'compat.c': [('{ "shell32", "SHGetFileInfoA", 5, c_ok0 },', '{ "shell32", "SHGetFileInfoA", 5, c_ok0 }, { "shell32", "SHAddToRecentDocs", 2, c_ok0 }, { "kernel32", "SetFileApisToOEM", 0, c_ok0 }, { "kernel32", "SetFileApisToANSI", 0, c_ok0 }, { "kernel32", "GetSystemTimeAdjustment", 3, c_GetSystemTimeAdjustment },'),
+    'compat.c': [('            char buf[65536];', '            char buf[4096];'), ('{ "shell32", "SHGetFileInfoA", 5, c_ok0 },', '{ "shell32", "SHGetFileInfoA", 5, c_ok0 }, { "shell32", "SHAddToRecentDocs", 2, c_ok0 }, { "kernel32", "SetFileApisToOEM", 0, c_ok0 }, { "kernel32", "OpenProcess", 3, c_ok0 }, { "user32", "ValidateRgn", 2, c_ok1 }, { "kernel32", "SetFileApisToANSI", 0, c_ok0 }, { "kernel32", "GetSystemTimeAdjustment", 3, c_GetSystemTimeAdjustment },'),
                  ('FN(c_timeSetEvent) {', 'FN(c_GetSystemTimeAdjustment) { if (a[0]) WR32(a[0], 100000); if (a[1]) WR32(a[1], 100000); if (a[2]) WR32(a[2], 1); return 1; }\nFN(c_timeSetEvent) {'),
                  ('#elif defined(__linux__)\n    /* a host build', '#elif defined(QRX_DC)\n    { char cmd[120], err[160]; extern void *qrx_launch(const char *, const char *, void *, char *, int); extern void *qcon_current(void);\n    snprintf(cmd, sizeof cmd, "-P \\"%s\\"", p->file);\n    if (!qrx_launch("/cd/Runtimes/qrx-win32", cmd, qcon_current(), err, sizeof err)) { qw_log(w, "%s", err); return 0; }\n    p->started = 1; return 1; }\n#elif defined(__linux__)\n    /* a host build'),
                  ('"qrxp.%ld.%d", (long)getpid()', '"/ram/qrxp.%lx.%d", (long)(uintptr_t)&g_p'),
@@ -340,7 +372,7 @@ struct qwin; uint32_t qw_flat_free(void *w);
                  ('} g_cd;\n', '} *g_cd_p;\nstatic __typeof__(g_cd_p) g_cd_get(void) { if (!g_cd_p) g_cd_p = calloc(1, sizeof *g_cd_p); return g_cd_p; }\n#define g_cd (*g_cd_get())\n'),
                  ('    WR32(p + 8, 256u << 20); WR32(p + 12, 192u << 20);', '    WR32(p + 8, 16u << 20); WR32(p + 12, qw_flat_free(w));        /* a small PC of 1996: programs take what is said to be free */'),
                  ('    WR32(p + 16, 1024u << 20); WR32(p + 20, 900u << 20);', '    WR32(p + 16, 64u << 20); WR32(p + 20, 48u << 20);')],
-    'files.c': [('#if !defined(__AROS__) && !defined(__m68k64__)', '#if !defined(__AROS__) && !defined(__m68k64__) && !defined(QRX_DC)'), ('#define QF_MAX 512', '#define QF_MAX 48'), ('    char dir[1024], pat[256];', '    char dir[400], pat[256];'), ('    char host[1100]; ', '    char host[400]; '),
+    'files.c': [('h2[1200], buf[65536];', 'h2[1200], buf[4096];'), ('b[1400], buf[65536];', 'b[1400], buf[4096];'), ('#if !defined(__AROS__) && !defined(__m68k64__)', '#if !defined(__AROS__) && !defined(__m68k64__) && !defined(QRX_DC)'), ('#define QF_MAX 512', '#define QF_MAX 48'), ('    char dir[1024], pat[256];', '    char dir[400], pat[256];'), ('    char host[1100]; ', '    char host[400]; '),
                 # the disc cannot be written: a file that is not there is one of the RAM disk
                 ('        host_path(rel, host, sizeof(host));\n        hs = strrchr(host', '        map_path(w, win, host, sizeof(host));\n        hs = strrchr(host'),
                 # the disc cannot be written: what a program writes is in the RAM disk, by its last name, and found there first
@@ -397,7 +429,7 @@ const qhle qw_extra[] = {
     { "comdlg32", "GetFileTitleW", 3, x_GetFileTitleW }, { "comdlg32", "GetOpenFileNameW", 1, x_ok0 }, { "comdlg32", "GetSaveFileNameW", 1, x_ok0 },
     { "comdlg32", "ChooseFontW", 1, x_ok0 }, { "comdlg32", "PrintDlgW", 1, x_ok0 }, { "comdlg32", "PageSetupDlgW", 1, x_ok0 },
     { "comdlg32", "FindTextW", 1, x_ok0 }, { "comdlg32", "ReplaceTextW", 1, x_ok0 },''')], 'dplay.c': [('#define DP_QUEUE_MAX 2048', '#define DP_QUEUE_MAX 64')],
-    'modern.c': [('static char names[1024][SH_PATH];', 'static char names[128][SH_PATH];'), ('names, 1024);', 'names, 128);')],
+    'modern.c': [('static char names[1024][SH_PATH];', 'static char (*names)[SH_PATH];\n    if (!names && !(names = calloc(128, SH_PATH))) return 1;'), ('names, 1024);', 'names, 128);')],
     # the status bar places itself at the bottom of its parent and shows its parts' texts
     'kernel.c': [
         # a program's own opengl32.dll (a MiniGL) that is loaded comes before ours, for GetProcAddress, too
@@ -409,7 +441,20 @@ const qhle qw_extra[] = {
                  ("static const wchar16 st[] = { 'S', 'T', 'A', 'T', 'I', 'C', 0 };", "static const wchar16 st[] = { 'm','s','c','t','l','s','_','s','t','a','t','u','s','b','a','r','3','2', 0 };"),
                  ('cls = qw_alloc(w, 16), rc = qw_alloc(w, 16), b[16], h;', 'cls = qw_alloc(w, 48), rc = qw_alloc(w, 16), b[16], h;'), ('qw_wr_wstr(w, cls, st, 8);', 'qw_wr_wstr(w, cls, st, 20);'),
                  ('    b[0] = 0x00020000u;                               /* WS_EX_STATICEDGE */\n', '')],
-    'user.c': [('FN(u_AppendMenuW) {', '''static uint32_t menu_info(qwin *w, uint32_t *a, int wide)
+    'user.c': [('static uint32_t call_proc(qwin *w, qwnd *x, uint32_t h, uint32_t msg, uint32_t wp, uint32_t lp)\n{\n    if (msg == WM_SETTEXT && x->ansi && lp && x->wndproc - QW_THUNK_BASE >= (uint32_t)w->nthunk) {\n', '''static __attribute__((noinline)) uint32_t call_settext(qwin *w, qwnd *x, uint32_t h, uint32_t msg, uint32_t wp, uint32_t lp)      /* (4 KB of stack, which the other messages do not need) */
+{
+    {
+'''),
+               ('        qw_free(w, g);\n        return r;\n    }\n    return qw_call(w, x->wndproc, 4, h, msg, wp, lp);\n', '''        qw_free(w, g);
+        return r;
+    }
+}
+static uint32_t call_proc(qwin *w, qwnd *x, uint32_t h, uint32_t msg, uint32_t wp, uint32_t lp)
+{
+    if (msg == WM_SETTEXT && x->ansi && lp && x->wndproc - QW_THUNK_BASE >= (uint32_t)w->nthunk) return call_settext(w, x, h, msg, wp, lp);
+    return qw_call(w, x->wndproc, 4, h, msg, wp, lp);
+'''),
+               ('FN(u_AppendMenuW) {', '''static uint32_t menu_info(qwin *w, uint32_t *a, int wide)
 {
     qmenuitem *it = menu_find(w, a[0], a[1], a[2] != 0, NULL);
     uint32_t m = RD32(a[3] + 4), to = RD32(a[3] + 36), max = RD32(a[3] + 40), n = 0;
@@ -501,7 +546,15 @@ FN(u_AppendMenuW) {'''), ('    U("InsertMenuItemA", u_InsertMenuItemA, 4),', '  
                ('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
                ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),
                ('x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);', 'if (!g_vga) g_vga = calloc(4, 65536);\n    if (g_vga) x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);')],
-    'gdi.c': [('    if (!n) return;\n    if (s->pix) {', '    { extern int qw_flat_picture(int, int); if (!n && qw_flat_picture(w, h)) n = (uint32_t *)calloc((size_t)w * (size_t)h, 4); }\n    if (!n) return;\n    if (s->pix) {'),
+    'gdi.c': [('FN(g_SelectClipRgn) {', '''FN(g_GetRgnBox) {
+    qobj *r = O(w, a[0], GO_RGN);
+    int full = r && r->w > r->x && r->h > r->y;
+    if (!r || !a[1]) return 0;
+    WR32(a[1], full ? (uint32_t)r->x : 0); WR32(a[1] + 4, full ? (uint32_t)r->y : 0); WR32(a[1] + 8, full ? (uint32_t)r->w : 0); WR32(a[1] + 12, full ? (uint32_t)r->h : 0);
+    return full ? 2 : 1;
+}
+FN(g_SelectClipRgn) {'''), ('    G("SaveDC", g_SaveDC, 1),', '    G("GetRgnBox", g_GetRgnBox, 2), G("SaveDC", g_SaveDC, 1),'),
+              ('    if (!n) return;\n    if (s->pix) {', '    { extern int qw_flat_picture(int, int); if (!n && qw_flat_picture(w, h)) n = (uint32_t *)calloc((size_t)w * (size_t)h, 4); }\n    if (!n) return;\n    if (s->pix) {'),
               ('    if (d && d->bitmap) dib_sync(w, d->bitmap);', '''    if (d && d->win && d->s) {            /* DirectDraw may have taken the window's picture away: backend_dc.c */
         qwnd *t = win_top(w, W(w, d->win));
         qw_gdi_used = 1;
@@ -514,7 +567,10 @@ void surf_resize(qsurf *s, int w, int h)
     if (!n && s->pix && (size_t)w * (size_t)h > 40000u) { free(s->pix); s->pix = NULL; n = (uint32_t *)calloc((size_t)w * (size_t)h, 4); }    /* better empty than none */'''), ('case 8: return 1024; case 10: return 768;', 'case 8: return 640; case 10: return 480;'), ('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
     # Memory of surfaces when it is needed: a Direct3D program has its textures in system memory and once more on
     # the card, and its depth buffer and frame there, too, which the PowerVR holds.
-    'dx.c': [('    uint32_t fourcc, cmem, csize;', '    int late, from; uint32_t fromg;  /* no memory yet; the texture loaded into it */\n    uint32_t fourcc, cmem, csize;'),
+    'dx.c': [('        g_rt_locked = -1;\n        call_host(w, "D3DL_UnlockRT"', '''        g_rt_locked = -1;
+        if ((s->caps & 0x800u) && !s->primary) { g_rt_open = idx_of(s); return DD_OK; }      /* in system memory: Moto Racer draws on after Unlock. The next Direct3D call takes it over */
+        call_host(w, "D3DL_UnlockRT"'''),
+             ('    uint32_t fourcc, cmem, csize;', '    int late, from; uint32_t fromg;  /* no memory yet; the texture loaded into it */\n    uint32_t fourcc, cmem, csize;'),
              ('static void present(qwin *w, dxobj *prim)\n{', 'static void late_mem(qwin *w, dxobj *s);\nstatic void present(qwin *w, dxobj *prim)\n{'),
              ('static uint32_t new_surface(qwin *w, int dd,', '''static qwin *dx_w;
 static int dx_late;
@@ -546,6 +602,43 @@ static uint32_t new_surface(qwin *w, int dd,'''),
              ('(caps | 0x800) & ~0x4000u);\n        if (!id) return E_FAIL_;', '(caps | 0x800) & ~0x4000u);\n        if (!id) return E_FAIL_;'),
              ('static uint32_t get_px(qwin *w, dxobj *s, int x, int y)\n{\n', 'static uint32_t get_px(qwin *w, dxobj *s, int x, int y)\n{\n    if (!s->mem) late_mem(w, s);\n'),
              ('static void put_px(qwin *w, dxobj *s, int x, int y, uint32_t v)\n{\n', 'static void put_px(qwin *w, dxobj *s, int x, int y, uint32_t v)\n{\n    if (!s->mem) late_mem(w, s);\n'),
+             # compressed textures came with DirectX 6; Moto Racer (DirectX 5) looks for the lowest bit of their masks for ever
+             ('    for (k = 0; k < 7; k++) {\n        int ok;', '    for (k = 0; k < (as_desc ? 4u : 7u); k++) {\n        int ok;'),
+             ('''        if (dy < 0 || dy >= d->sh || sy < 0 || sy >= s->sh) continue;
+        for (x = 0; x < dw; x++) {
+            int dx = dr[0] + x,''', '''        if (dy < 0 || dy >= d->sh || sy < 0 || sy >= s->sh) continue;
+        if (blit_row(w, d, dr[0], dy, dw, s, sr[0], sy, sw, key, klo, khi)) continue;
+        for (x = 0; x < dw; x++) {
+            int dx = dr[0] + x,'''),
+             ('/* copy rows with host memcpy when no colour key', '''/* one row with a colour key or stretched, a row at a time instead of a pixel at a time */
+#define BLIT_ROW(T) do { \\
+        const T *in = (const T *)from; T *out = (T *)to; \\
+        if (dw == sw) { for (x = x0; x < x1; x++) { T v = in[x - x0]; if (!key || v < klo || v > khi) out[x - x0] = v; } } \\
+        else { uint32_t step = (uint32_t)(((uint64_t)(uint32_t)sw << 16) / (uint32_t)dw), at = (uint32_t)x0 * step + 1u; \\
+               for (x = x0; x < x1; x++, at += step) { int i = sx + (int)(at >> 16) - first; T v; if (i < 0 || i >= have) continue; v = in[i]; if (!key || v < klo || v > khi) out[x - x0] = v; } } \\
+    } while (0)
+static int blit_row(qwin *w, dxobj *d, int dx, int dy, int dw, dxobj *s, int sx, int sy, int sw, int key, uint32_t klo, uint32_t khi)
+{
+    static uint32_t *from, *to;
+    int bpp = d->bpp / 8, x, x0 = dx < 0 ? -dx : 0, x1 = dx + dw > d->sw ? d->sw - dx : dw, first = sx < 0 ? 0 : sx, have = (sx + sw > s->sw ? s->sw : sx + sw) - first;
+    uint32_t at;
+    if (s->bpp != d->bpp || (bpp != 1 && bpp != 2 && bpp != 4) || dw > 2048 || sw > 2048) return 0;
+    if (!from) { if (!(from = (uint32_t *)malloc(16384))) return 0; to = from + 2048; }
+    if (dw == sw) {
+        if (sx + x0 < 0) x0 = -sx;
+        if (sx + x1 > s->sw) x1 = s->sw - sx;
+        first = sx + x0; have = x1 - x0;
+    }
+    if (x1 <= x0 || have <= 0) return 1;
+    if (have * bpp > 8192 || (x1 - x0) * bpp > 8192) return 0;
+    x86_read_mem(C, s->mem + (uint32_t)(sy * s->pitch + first * bpp), from, (uint32_t)(have * bpp));
+    at = d->mem + (uint32_t)(dy * d->pitch + (dx + x0) * bpp);
+    x86_read_mem(C, at, to, (uint32_t)((x1 - x0) * bpp));
+    if (bpp == 1) BLIT_ROW(uint8_t); else if (bpp == 2) BLIT_ROW(uint16_t); else BLIT_ROW(uint32_t);
+    x86_write_mem(C, at, to, (uint32_t)((x1 - x0) * bpp));
+    return 1;
+}
+/* copy rows with host memcpy when no colour key'''),
              ('    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;\n    if (!key && dw == sw', '    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;\n    late_mem(w, s); late_mem(w, d);\n    if (!key && dw == sw'),
              ('    if (x1 <= x0 || y1 <= y0 || n > (int)sizeof(row)) return;\n    for (x = 0; x < x1 - x0; x++) {', '    if (x1 <= x0 || y1 <= y0 || n > (int)sizeof(row)) return;\n    if (d->late && !d->mem && (d->caps & 0x20000u)) return;           /* clearing the depth buffer is the card\'s */\n    late_mem(w, d);\n    for (x = 0; x < x1 - x0; x++) {'),
              ('    args[0] = s->mem; args[1] = (uint32_t)s->sw;', '    late_mem(dx_w, s);\n    args[0] = s->mem; args[1] = (uint32_t)s->sw;'),
@@ -1142,6 +1235,64 @@ copy(api + '_glide.c', 'win32/qrx_hostapi_glide.c', gpu,
      # a Voodoo Graphics: type, frame buffer MB, revision, texelfx, SLI, then revision and MB of the texture unit
      ('x86_wr32(c,a[0],1);x86_wr32(c,a[0]+4,1);\n    x86_wr32(c,a[0]+8,4);x86_wr32(c,a[0]+12,1);x86_wr32(c,a[0]+16,1);',
       'x86_wr32(c,a[0],1);x86_wr32(c,a[0]+4,0);\n    x86_wr32(c,a[0]+8,2);x86_wr32(c,a[0]+12,2);x86_wr32(c,a[0]+16,1);x86_wr32(c,a[0]+24,1);x86_wr32(c,a[0]+28,2);'),
+     # Glide 2.1 (POD): one call for the window, the older frame buffer calls, ready-made combine modes
+     ('    API("grGlideInit",0,gr_noop),', '''    API("grSstOpen",6,grSstOpen),API("grSstPassthruMode",1,gr_noop),API("grLfbBegin",0,gr_noop),API("grLfbEnd",0,grLfbEnd),API("grLfbBypassMode",1,gr_noop),
+    API("grLfbWriteMode",1,grLfbWriteMode),API("grLfbGetWritePtr",1,grLfbGetWritePtr),API("grLfbGetReadPtr",1,grLfbGetReadPtr),API("guFbWriteRegion",6,guFbWriteRegion),
+    API("grGlideInit",0,gr_noop),'''),
+     ('/* grLfbLock: a frame-sized', '''/* Glide 2.1: rows are always 1024 pixels apart; what was drawn there goes over the frame with grLfbEnd or the swap */
+static uint32_t lfb21_mem,lfb21_fmt; static bool lfb21_open;
+static uint32_t lfb21(void){
+    if(!lfb21_mem)lfb21_mem=qrx_hostapi_alloc(win_h*2048u);
+    return lfb21_mem;
+}
+GF(grLfbWriteMode){NOARGS;lfb21_fmt=a[0]==1||a[0]==2?1u:0u;return 0;}
+GF(grLfbGetWritePtr){
+    NOARGS;
+    if(!lfb21())return 0;
+    if(!lfb21_open)dc_overlay_open(c,lfb21_mem,win_w,win_h,2048u,0);
+    lfb21_open=true;
+    return lfb21_mem;
+}
+GF(grLfbGetReadPtr){
+    uint16_t *f;
+    NOARGS;
+    if(!lfb21()||!(f=malloc(win_w*win_h*2u)))return lfb21_mem;
+    if(qrx_hg_read565(f,(int)win_w*2,(int)win_w,(int)win_h))
+        for(uint32_t y=0;y<win_h;y++)x86_write_mem(c,lfb21_mem+(origin_lower?win_h-1u-y:y)*2048u,f+y*win_w,win_w*2u);
+    free(f);
+    return lfb21_mem;
+}
+GF(grLfbEnd){
+    NOARGS;
+    if(lfb21_open)dc_overlay_close(c,lfb21_mem,win_w,win_h,2048u,(int)lfb21_fmt,origin_lower);
+    lfb21_open=false;
+    return 0;
+}
+GF(grSstOpen){
+    /* (resolution, refresh, colour format, origin, smoothing, buffers) */
+    uint32_t b[7]={0,a[0],a[1],a[2],a[3],a[5],1};
+    return grSstWinOpen(c,b);
+}
+GF(guFbWriteRegion){
+    /* (x, y, w, h, data, stride) */
+    uint32_t b[8]={0,a[0],a[1],lfb21_fmt,a[2],a[3],a[5],a[4]};
+    return grLfbWriteRegion(c,b);
+}
+/* grLfbLock: a frame-sized'''),
+     ('/* Texture memory is a key space', '''/* The ready-made modes, as function, factor, local, other, invert of the units */
+GF(guColorCombineFunction){
+    static const uint8_t m[17][5]={{0,0,0,0,0},{1,0,1,0,0},{1,0,0,0,0},{1,0,0,0,0},{3,8,0,1,0},{3,1,1,1,0},{3,1,0,1,0},{3,1,0,1,0},{5,1,0,1,0},
+        {3,3,0,1,0},{5,1,0,1,0},{4,8,0,1,0},{6,8,0,1,0},{7,4,1,0,0},{1,0,0,0,0},{1,0,0,0,0},{0,0,0,0,1}};
+    uint32_t b[5]; for(int k=0;k<5;k++)b[k]=m[a[0]<17?a[0]:4][k];
+    return grColorCombine(c,b);
+}
+GF(guAlphaSource){
+    static const uint8_t m[4][5]={{1,0,1,0,0},{1,0,0,0,0},{3,8,1,1,0},{3,1,0,1,0}};
+    uint32_t b[5]; for(int k=0;k<5;k++)b[k]=m[a[0]&3u][k];
+    return grAlphaCombine(c,b);
+}
+/* Texture memory is a key space'''),
+     ('API("guAlphaSource",1,gr_noop),API("guColorCombineFunction",1,gr_noop)', 'API("guAlphaSource",1,guAlphaSource),API("guColorCombineFunction",1,guColorCombineFunction)'),
      ('API("grGammaCorrectionValue",1,gr_noop)', 'API("grGammaCorrectionValue",1,grGammaCorrectionValue)'),
      ('GF(grSstOrigin){', '''GF(grGammaCorrectionValue){NOARGS;const char *e=getenv("QRX_GAMMA");float g=e?(float)atof(e):1.f;qrx_hg_gamma((g>0?g:1.f)*api_float(a[0]));return 0;}
 GF(grSstOrigin){'''),

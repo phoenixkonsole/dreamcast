@@ -25,6 +25,7 @@ typedef struct {
     const uint8_t *dp, *ip;             /* where `disp` and `val` were read from, if they have 4 bytes; then their places in the instruction */
     uint8_t xop;                        /* the first byte of a floating point instruction */
     uint8_t dpos, ipos, soft;           /* soft: 1 val, 2 disp are words the program changes, see jit86.h */
+    uint8_t ib;                         /* ipos is the place of a single byte, the last one */
     j86_fn fn;
 } j86_op;
 static const uint8_t *j86_modrm(const uint8_t *p, j86_op *o)
@@ -217,6 +218,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
     if (o->len > 15) goto bad;
     if (o->dp) o->dpos = (uint8_t)(o->dp - start);
     if (o->ip && o->imm) o->ipos = (uint8_t)(o->ip - start);
+    else if (o->imm && ((!o->z && (o->k == J_ALU || o->k == J_MOV || o->k == J_TEST)) || (o->z == 2 && o->k == J_ALU && !o->ip))) { o->ib = 1; o->ipos = (uint8_t)(o->len - 1); }
     j86_flagsof(o);
     return;
 exec:

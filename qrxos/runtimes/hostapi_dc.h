@@ -43,9 +43,9 @@ static void dc_overlay_open(x86cpu *c, uint32_t mem, uint32_t w, uint32_t h, uin
 /* fmt 0 RGB565, 1 RGB555, 2 XRGB8888. The part that was drawn on, as a texture over the frame; flip: rows from below */
 static void dc_overlay_close(x86cpu *c, uint32_t mem, uint32_t w, uint32_t h, uint32_t pitch, int fmt, int flip)
 {
-    static uint32_t tex;
+    static uint32_t tex[16];
     static DcRows r;
-    uint32_t bytes = w * (fmt == 2 ? 4 : 2), x, y, x0 = w, x1 = 0, y0 = h, y1 = 0, holes = 0;
+    uint32_t bytes = w * (fmt == 2 ? 4 : 2), x, y, x0 = w, x1 = 0, y0 = h, y1 = 0, holes = 0, bottom, k;
     uint16_t *px;
     QRXHGState q;
     QRXHGVertex v[4];
@@ -62,8 +62,9 @@ static void dc_overlay_close(x86cpu *c, uint32_t mem, uint32_t w, uint32_t h, ui
     }
     if (x1 <= x0) return;
     x0 &= ~1u; w = w ? w : 1;
-    {
-        uint32_t pw = x1 - x0, ph = y1 - y0;
+    for (bottom = y1, k = 0; y0 < bottom && k < 16; y0 = y1, k++) {          /* in strips: a whole screen would be 600 KB once more */
+        uint32_t pw = x1 - x0, ph;
+        y1 = bottom - y0 > 64 ? y0 + 64 : bottom; ph = y1 - y0; holes = 0;
         if (!(px = malloc(pw * ph * 2))) return;
         for (y = 0; y < ph; y++) {
             const uint8_t *s = dc_row(&r, y0 + y, bytes);
@@ -80,17 +81,17 @@ static void dc_overlay_close(x86cpu *c, uint32_t mem, uint32_t w, uint32_t h, ui
         }
         if (!holes && fmt == 0)
             for (y = 0; y < ph; y++) memcpy(px + y * pw, dc_row(&r, y0 + y, bytes) + x0 * 2, pw * 2);
-        tex = qrx_hg_texture16(tex, pw, ph, px, pw * 2, !holes && fmt == 0 ? 0 : 1, NULL, false, false, false);
+        tex[k] = qrx_hg_texture16(tex[k], pw, ph, px, pw * 2, !holes && fmt == 0 ? 0 : 1, NULL, false, false, false);
         free(px);
+        qrx_hg_state_default(&q);
+        q.depth_test = false; q.depth_write = false; q.texture = tex[k]; q.env = HG_ENV_REPLACE; q.cull = HG_CULL_NONE;
+        if (holes) { q.alpha_test = true; q.alpha_func = HG_CMP_GREATER; q.alpha_ref = 0.5f; }
+        for (x = 0; x < 4; x++) {
+            float u = x == 1 || x == 2, t = x > 1;
+            v[x] = (QRXHGVertex){ 2.0f * (x0 + u * (x1 - x0)) / w - 1, 1 - 2.0f * (y0 + t * (y1 - y0)) / h, 0, 1, u, t, 1, 1, 1, 1 };
+            if (flip) v[x].y = -v[x].y;
+        }
+        qrx_hg_draw(&q, v, 4, HG_FAN);
     }
-    qrx_hg_state_default(&q);
-    q.depth_test = false; q.depth_write = false; q.texture = tex; q.env = HG_ENV_REPLACE; q.cull = HG_CULL_NONE;
-    if (holes) { q.alpha_test = true; q.alpha_func = HG_CMP_GREATER; q.alpha_ref = 0.5f; }
-    for (x = 0; x < 4; x++) {
-        float u = x == 1 || x == 2, t = x > 1;
-        v[x] = (QRXHGVertex){ 2.0f * (x0 + u * (x1 - x0)) / w - 1, 1 - 2.0f * (y0 + t * (y1 - y0)) / h, 0, 1, u, t, 1, 1, 1, 1 };
-        if (flip) v[x].y = -v[x].y;
-    }
-    qrx_hg_draw(&q, v, 4, HG_FAN);
 }
 #endif

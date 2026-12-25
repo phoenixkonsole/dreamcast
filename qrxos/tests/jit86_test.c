@@ -6,6 +6,8 @@ static int ahead = 8;
 static unsigned softs;                  /* constants changed in translated code */
 #define J86_CHANGED() softs++
 #define J86_AHEAD ahead
+#include <stdint.h>
+uint32_t qrx_ms(void) { return 0; }
 #include "qrx86core.c"
 /* NaNs: the SH-4 makes one of its own, so the core does here, too (J86_NAN) */
 #define CODE 0x10000u
@@ -21,7 +23,7 @@ static void make(void)
 {
     static const uint8_t often[] = { 0x89, 0x8B, 0x8B, 0x01, 0x03, 0x29, 0x2B, 0x39, 0x3B, 0x85, 0x83, 0x83, 0x81, 0x31, 0x33, 0x21, 0x0B, 0x88, 0x8A, 0x3A, 0x38, 0x80, 0x84, 0x04, 0x3C,
         0xFF, 0xFF, 0xF7, 0xF7, 0xC1, 0xD1, 0xD3, 0xC0, 0xC7, 0xC6, 0x8D, 0x69, 0x6B, 0x13, 0x1B, 0x11, 0x19, 0xFE, 0xD9, 0xD8, 0xDD, 0xDE, 0xDB, 0xA1, 0xA3, 0x9E, 0xDF };
-    static unsigned field[4000], store[4000];           /* places of constants, and of the addresses of stores */
+    static unsigned field[4000], store[4000]; static uint8_t fone[4000], sone[4000];           /* places of constants, and of the addresses of stores */
     unsigned n = 0, nf = 0, ns = 0, q;
     while (n < sizeof text - 32) {
         uint8_t w[20];
@@ -53,8 +55,8 @@ static void make(void)
         if (o.k >= J_JCC && o.k != J_JCC && rnd() % 3) continue;
         if (o.k == J_CALL || o.k == J_JMP || o.k == J_JCC) if (o.val - CODE >= 0x1F00) continue;
         if (!o.len) o.len = 1;
-        if (o.k == J_MOV && !o.dir && o.rm == J_NONE && o.base == J_NONE && o.idx == J_NONE && o.dpos) store[ns++] = n + o.dpos;
-        else { if (o.ipos) field[nf++] = n + o.ipos; if (o.dpos && rnd() % 5 == 0) field[nf++] = n + o.dpos; }
+        if (o.k == J_MOV && !o.dir && o.rm == J_NONE && o.base == J_NONE && o.idx == J_NONE && o.dpos) { sone[ns] = !o.z; store[ns++] = n + o.dpos; }
+        else { if (o.ipos) { fone[nf] = o.ib; field[nf++] = n + o.ipos; } if (o.dpos && rnd() % 5 == 0) { fone[nf] = 0; field[nf++] = n + o.dpos; } }
         memcpy(text + n, w, o.len); n += o.len;
     }
     /* programs that change constants of their own instructions, near by */
@@ -63,6 +65,7 @@ static void make(void)
         uint32_t v;
         for (k = 0; k < nf && field[k] < store[q]; k++) {}
         k += rnd() % 9; k = k < 4 ? 0 : k - 4;
+        if (rnd() % 8) while (k < nf && fone[k] != sone[q]) k++;
         if (k < nf) { v = CODE + field[k] + (rnd() % 16 == 0); memcpy(text + store[q], &v, 4); }
     }
 }
@@ -184,7 +187,7 @@ int main(int argc, char **argv)
         if (a.j_state) for (k = 0; k < J86_SOFT; k++) {         /* the literals are what memory holds */
             j86_softw *w = &a.j_state->soft[k];
             j86_patch *t;
-            for (t = w->l; t; t = t->next) if (t->b->eip != J86_DEAD && *t->lit != ld32(ma + w->a - CODE)) { printf("test %lu: literal of %x in block %x is %x, not %x\n", i, w->a, t->b->eip, *t->lit, ld32(ma + w->a - CODE)); ok = 0; }
+            for (t = w->l; t; t = t->next) if (t->b->eip != J86_DEAD && *t->lit != (w->n == 4 ? ld32(ma + w->a - CODE) : t->sx ? (uint32_t)(int32_t)(int8_t)ma[w->a - CODE] : ma[w->a - CODE])) { printf("test %lu: literal of %x in block %x is %x, not %x\n", i, w->a, t->b->eip, *t->lit, ld32(ma + w->a - CODE)); ok = 0; }
         }
         if (a.fault) faults++;
         if (a.fault && b.fault == a.fault && a.fault_eip == b.fault_eip && !memcmp(a.r, b.r, 32) && !memcmp(ma, image(&b, mb), SIZE)) ok = 1;

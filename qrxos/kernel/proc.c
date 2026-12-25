@@ -145,6 +145,29 @@ void *qrx_heap_bad(uint32_t *size)
     if (bad && size) *size = bad->size & 0xFFFFFF;
     return bad ? bad + 1 : NULL;
 }
+/* Where are n bytes in one piece, if the blocks that mine() knows went elsewhere? From the block from on; the
+ * place with the fewest of them. Only a hint: other threads take and give memory at the same time. */
+int qrx_heap_window(size_t n, void *from, int (*mine)(const void *u), uint8_t **lo, uint8_t **hi)
+{
+    uint8_t *p = (uint8_t *)from - 16 - 8, *top = sbrk(0), *w = NULL, *q;
+    unsigned k = 0, best = ~0u, left = 200000;
+    if (!noted(from)) return 0;
+    n += 256;
+    for (; p + 8 < top && left--; p = q) {
+        uint32_t z = ((uint32_t *)p)[1] & ~7u;
+        int used, last;
+        if (z < 16 || p + z > top) return best != ~0u;
+        q = p + z; last = q + 8 >= top;
+        used = !last && (((uint32_t *)q)[1] & 1);
+        if (used && !mine(p + 8 + 16)) { w = NULL; continue; }
+        if (!w) { w = p; k = 0; }
+        k += used;
+        if (last) q = (uint8_t *)_arch_mem_top - 0x20000 > q ? (uint8_t *)_arch_mem_top - 0x20000 : q;      /* (what the heap may still grow by) */
+        if (q > w && (size_t)(q - w) >= n) { if (k < best) { best = k; *lo = w; *hi = q; } w = NULL; }
+        if (last) break;
+    }
+    return best != ~0u;
+}
 void *qrx_calloc(size_t a, size_t b)
 {
     void *p;
