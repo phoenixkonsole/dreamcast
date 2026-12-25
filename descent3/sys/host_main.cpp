@@ -29,6 +29,7 @@ struct Cmd { int frame; std::string text; };
 static std::vector<Cmd> Cmds;
 static size_t NextCmd;
 
+const char *port_SaveError() { return ""; }
 const char *port_GameDir() { const char *d = getenv("D3_DATA"); return d ? d : "/tmp"; }
 int64_t port_TimeUS() { return Now += 20; }
 void port_SleepMS(int ms) { Now += ms * 1000; }

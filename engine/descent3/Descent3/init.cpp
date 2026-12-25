@@ -2003,7 +2003,7 @@ void SetupTempDirectory(void) {
   //--------------------------------------------------
 
 #ifdef __DREAMCAST__
-  Descent3_temp_directory = PORT_WRITE_DIR; // a RAM disk without folders
+  Descent3_temp_directory = PORT_WRITE_DIR; // has no folders
   return;
 #endif
   LOG_INFO << "Setting up temp directory";

@@ -14,6 +14,8 @@ KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NO_DCLOAD);
 
 extern int d3_main(int argc, char **argv);
 extern unsigned pack_BytesRead;
+extern void dc_SaveInit();
+extern void dc_SaveFrame(bool now);
 
 const char *port_GameDir() { return "/cd"; }
 int64_t port_TimeUS() { return timer_us_gettime64(); }
@@ -26,8 +28,10 @@ void port_SleepMS(int ms) {
 void port_Init() {
   dbgio_dev_select("serial");
   printf("[D3] start\n");
+  dc_SaveInit();
 }
 void port_Exit() {
+  dc_SaveFrame(true);
   printf("[D3] exit\n");
   arch_menu();
   for (;;)
@@ -43,6 +47,7 @@ extern void test_Frame();
 
 // Once per picture: every few seconds a line for the test log.
 void dc_Frame() {
+  dc_SaveFrame(false);
   test_Frame();
   static int frames, lastFrames;
   static int64_t last;

@@ -268,6 +268,7 @@
 #include <sstream>
 
 #include "gamesave.h"
+#include "port.h"
 #include "descent.h"
 #include "newui.h"
 #include "cfile.h"
@@ -343,7 +344,7 @@ void QuickSaveGame() {
     // verify savegame still exists in the appropriate slot, if not just run dialog, if so then save
     std::stringstream filename;
     filename << "saveg" << std::setw(3) << std::setfill('0') << Quicksave_game_slot;
-    std::filesystem::path pathname = cf_GetWritableBaseDirectory() / "savegame" / filename.str();
+    std::filesystem::path pathname = cf_GetWritableBaseDirectory() / filename.str();
 
     FILE *fp = fopen(PATH_TO_CSTR(pathname), "rb");
 
@@ -356,7 +357,7 @@ void QuickSaveGame() {
           AddHUDMessage(TXT_QUICKSAVE);
           return; // we're okay. game saved. put up hud message?
         }
-        DoMessageBox(TXT_ERROR, TXT_SAVEGAMEFAILED, MSGBOX_OK);
+        DoMessageBox(TXT_SAVEGAMEFAILED, port_SaveError(), MSGBOX_OK);
       }
     }
     Quicksave_game_slot = -1;
@@ -387,7 +388,7 @@ void SaveGameDialog() {
 #endif
 
   // setup paths.
-  savegame_dir = cf_GetWritableBaseDirectory() / "savegame";
+  savegame_dir = cf_GetWritableBaseDirectory();
 
   // create savegame directory if it didn't exist before.
   std::error_code ec;
@@ -460,7 +461,11 @@ void SaveGameDialog() {
       if (occupied_slot[slot]) {
         strcpy(desc, hot_desc);
       } else {
-        desc[0] = 0;
+        // a name to start with: a controller has no letters
+        const time_t now = time(nullptr);
+        char when[16];
+        strftime(when, sizeof(when), "%d.%m. %H:%M", localtime(&now));
+        snprintf(desc, sizeof(desc), "Level %d  %s", Current_mission.cur_level, when);
       }
 
     reenter_save:
@@ -489,7 +494,7 @@ void SaveGameDialog() {
           filename << "saveg" << std::setw(3) << std::setfill('0') << slot;
           pathname = savegame_dir / filename.str();
           if (!SaveGameState(pathname, desc)) {
-            DoMessageBox("", TXT_SAVEGAMEFAILED, MSGBOX_OK);
+            DoMessageBox(TXT_SAVEGAMEFAILED, port_SaveError(), MSGBOX_OK);
           } else {
             AddHUDMessage(TXT_QUICKSAVE);
             res = UID_CANCEL;
@@ -541,7 +546,7 @@ void __cdecl LoadGameDialogCB(newuiTiledWindow *wnd, void *data)
     LOG_DEBUG.printf("savegame slot=%d", id - SAVE_HOTSPOT_ID);
 
     snprintf(filename, sizeof(filename), "saveg00%d", (id - SAVE_HOTSPOT_ID));
-    std::filesystem::path pathname = cf_GetWritableBaseDirectory() / "savegame" / filename;
+    std::filesystem::path pathname = cf_GetWritableBaseDirectory() / filename;
 
     if (GetGameStateInfo(pathname, desc, &bm_handle)) {
       if (bm_handle > 0) {
@@ -580,7 +585,7 @@ bool LoadGameDialog() {
   }
 
   // setup paths.
-  std::filesystem::path savegame_dir = cf_GetWritableBaseDirectory() / "savegame";
+  std::filesystem::path savegame_dir = cf_GetWritableBaseDirectory();
 
   // create savegame directory if it didn't exist before.
   if (!std::filesystem::is_directory(savegame_dir)) {
@@ -815,7 +820,7 @@ bool SaveGameState(const std::filesystem::path &pathname, const char *descriptio
   END_VERIFY_SAVEFILE(fp, "Total save");
   cfclose(fp);
 
-  return true;
+  return !*port_SaveError();
 }
 
 //////////////////////////////////////////////////////////////////////////////
