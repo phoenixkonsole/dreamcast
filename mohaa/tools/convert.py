@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Medal of Honor: Allied Assault -> Dreamcast.
 
-    convert.py DATA MAP OUTDIR        e.g.  convert.py ~/mohaa-demo m3l3 out/mohaa
+    convert.py DATA MAP OUTDIR [LOG]     e.g.  convert.py ~/mohaa-demo m3l3 out/mohaa
+
+LOG: output of mohgame for this map; it says which figures and weapons there are.
 
 DATA is the folder with YOUR .pk3 archives (demo or full game). The output
 contains data of the game: keep it to yourself, it is not in this repository.
@@ -21,6 +23,7 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 import numpy as np
 from PIL import Image
 
+import figures
 import pk3
 import pvrtex
 import skel
@@ -38,7 +41,8 @@ class Bsp:
              'verts': (4, 44), 'indexes': (5, 4), 'leafbrushes': (6, 4), 'leafsurfaces': (7, 4),
              'leafs': (8, 64), 'nodes': (9, 36), 'sides': (11, 12), 'brushes': (12, 12), 'models': (14, 40),
              'entities': (15, 1), 'vis': (16, 1), 'terrain': (23, 388), 'terrainindexes': (24, 2),
-             'staticlight': (25, 1), 'static': (26, 164), 'staticindexes': (27, 2)}
+             'staticlight': (25, 1), 'static': (26, 164), 'staticindexes': (27, 2),
+             'gridcolours': (17, 1), 'gridoffsets': (18, 2), 'griddata': (19, 1)}
 
     def __init__(self, data):
         ident, version = struct.unpack_from('<4si', data)
@@ -404,7 +408,7 @@ def sky(files, textures, bsp, names):
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         raise SystemExit(__doc__)
     files = pk3.Files(sys.argv[1])
     name = f'maps/{sys.argv[2]}.bsp'
@@ -417,6 +421,10 @@ def main():
     geometry = Geometry()
     names, first_terrain, count = world(bsp, textures, geometry, pages)
     models, skipped = static_models(files, bsp, textures)
+    log = open(sys.argv[4], encoding='latin1').read() if len(sys.argv) == 5 else ''
+    bodies = figures.build(files, log, textures, strips)
+    whole = struct.unpack_from('<6f', bsp.models)
+    grid = figures.light_grid(bsp.gridcolours, bsp.gridoffsets, bsp.griddata, whole[:3], whole[3:], brighten)
     faces = sky(files, textures, bsp, names)
     first_page = len(textures.info)
     for page in pages:
@@ -433,6 +441,7 @@ def main():
         ('INDX', b''.join(i.tobytes() for i in geometry.indexes)),
         ('NBOX', node_boxes), ('LBOX', leaf_boxes), ('LSTA', bsp.staticindexes), ('MODL', movers(bsp)),
         ('MPAR', models[0]), ('MVER', models[1]), ('MIDX', models[2]), ('MPLA', models[3]), ('MLIT', models[4]),
+        *bodies, grid,
         ('INFO', struct.pack('<8f8i', *start, *far_plane(files, sys.argv[2]), first_terrain, first_page, *faces)),
         ('MATS', b''.join(struct.pack('<H4BHI', size, form, kind, flags, 0, 0, length)
                           for size, form, kind, flags, length in textures.info)),

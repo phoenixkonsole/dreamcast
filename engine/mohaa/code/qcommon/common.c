@@ -988,7 +988,11 @@ journaled file
 ===================================================================
 */
 
+#ifdef MOHAA_PORT
+#define	MAX_PUSHED_EVENTS	            64
+#else
 #define	MAX_PUSHED_EVENTS	            1024
+#endif
 static int com_pushedEventsHead = 0;
 static int com_pushedEventsTail = 0;
 static sysEvent_t	com_pushedEvents[MAX_PUSHED_EVENTS];

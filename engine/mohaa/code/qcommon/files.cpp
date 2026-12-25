@@ -218,6 +218,12 @@ static const unsigned pak_checksums[] = {
 #endif
 #define MAX_FILEHASH_SIZE	1024
 
+#ifdef MOHAA_PORT
+#define PAK_INFO_STRING 512 // one archive
+#else
+#define PAK_INFO_STRING BIG_INFO_STRING
+#endif
+
 typedef struct fileInPack_s {
 	char					*name;		// name of the file
     unsigned long			pos;		// file info position in zip
@@ -3768,7 +3774,7 @@ Servers with sv_pure set will get this string and pass it to clients.
 =====================
 */
 const char *FS_LoadedPakChecksums( void ) {
-	static char	info[BIG_INFO_STRING];
+	static char	info[PAK_INFO_STRING];
 	searchpath_t	*search;
 
 	info[0] = 0;
@@ -3794,7 +3800,7 @@ Servers with sv_pure set will get this string and pass it to clients.
 =====================
 */
 const char *FS_LoadedPakNames( void ) {
-	static char	info[BIG_INFO_STRING];
+	static char	info[PAK_INFO_STRING];
 	searchpath_t	*search;
 
 	info[0] = 0;
@@ -3824,7 +3830,7 @@ back to the server.
 =====================
 */
 const char *FS_LoadedPakPureChecksums( void ) {
-	static char	info[BIG_INFO_STRING];
+	static char	info[PAK_INFO_STRING];
 	searchpath_t	*search;
 
 	info[0] = 0;
@@ -3850,7 +3856,7 @@ The server will send this to the clients so they can check which files should be
 =====================
 */
 const char *FS_ReferencedPakChecksums( void ) {
-	static char	info[BIG_INFO_STRING];
+	static char	info[PAK_INFO_STRING];
 	searchpath_t *search;
 
 	info[0] = 0;
@@ -3879,7 +3885,7 @@ The string has a specific order, "cgame ui @ ref1 ref2 ref3 ..."
 =====================
 */
 const char *FS_ReferencedPakPureChecksums( void ) {
-	static char	info[BIG_INFO_STRING];
+	static char	info[PAK_INFO_STRING];
 	searchpath_t	*search;
 	int nFlags, numPaks, checksum;
 
@@ -3926,7 +3932,7 @@ The server will send this to the clients so they can check which files should be
 =====================
 */
 const char *FS_ReferencedPakNames( void ) {
-	static char	info[BIG_INFO_STRING];
+	static char	info[PAK_INFO_STRING];
 	searchpath_t	*search;
 
 	info[0] = 0;

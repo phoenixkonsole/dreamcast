@@ -5,7 +5,8 @@ import wasmtime
 
 here = SPECPATH
 d3dc = os.path.join(here, "..", "d3dc")
-sys.path.insert(0, d3dc)
+sedc = os.path.join(here, "..", "sedc")
+sys.path[:0] = [d3dc, sedc]
 hidden = []
 # wasmtime loads its library from a folder named after the system
 root = os.path.dirname(wasmtime.__file__)
@@ -23,9 +24,15 @@ datas += [(os.path.join(here, "resources", "qrx", f), os.path.join("resources", 
           for f in ("1ST_READ.BIN", "IP.BIN", "sys.zip")]
 datas += [(os.path.join(here, "resources", "descent3", f), os.path.join("resources", "descent3"))
           for f in ("1ST_READ.BIN", "IP.BIN", "anarchy.ovl", "lan.ovl")]
-hidden += ["creator.descent3", "convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "creator.qrx", "creator.lha", "certifi"]
+hidden += ["creator.descent3"]
+datas += [(os.path.join(here, "resources", "sam", f), os.path.join("resources", "sam"))
+          for f in ("1ST_READ.BIN", "IP.BIN", "SAM.EH")]
+datas += [(os.path.join(sedc, "sedc", f), "sedc") for f in ("classes.json", "start.txt")]
+hidden += ["sedc." + f[:-3] for f in os.listdir(os.path.join(sedc, "sedc")) if f.endswith(".py") and f != "__init__.py"]
+hidden += ["miniaudio", "_miniaudio", "_cffi_backend", "creator.games", "creator.sam"]
+hidden += ["convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "creator.qrx", "creator.lha", "certifi"]
 hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
-a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc], datas=datas, binaries=binaries,
+a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc], datas=datas, binaries=binaries,
              hiddenimports=hidden)
 pyz = PYZ(a.pure)
 mac = sys.platform == "darwin"

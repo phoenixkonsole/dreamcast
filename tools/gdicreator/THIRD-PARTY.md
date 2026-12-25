@@ -3,9 +3,12 @@
 - **Doom 3 GPL Source Code**, id Software, and **dhewm3**, Daniel Gibson and
   others: GPL v3 with additional terms. `1ST_READ.BIN`, `doomscript.wasm`.
   Source code: this repository.
-- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`.
 - **Descent 3**, Outrage Entertainment, Parallax Software and the Descent Developers: GPL v3.
   `descent3/1ST_READ.BIN`, with the libraries in `engine/descent3/THIRD_PARTY.md`. Source code: this repository.
+- **Serious Engine** 1.10, Croteam, with the portable branch by Ryan C. Gordon and
+  others: GPL v2. `sam/1ST_READ.BIN` and `sam/SAM.EH`, a program of its own.
+  Source code: this repository, `engine/serious` and `sam`.
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
   **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
@@ -27,6 +30,7 @@
 - **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
   model for the layout of the CDI file (`creator/image.py`).
 - **scramble**, Marcus Comstedt: method in `creator/image.py`.
+- **miniaudio**, David Reid, and **pyminiaudio**, Irmen de Jong (MIT): decoder for the music.
 - **certifi**: Mozilla's list of certificate authorities, MPL 2.0.
 - **Python**, **NumPy**, **Pillow**, **wasmtime**, **Tcl/Tk** under their
   respective free licenses.
@@ -36,9 +40,12 @@
 - **Doom 3 GPL Source Code**, id Software, und **dhewm3**, Daniel Gibson und
   andere: GPL v3 mit Zusatzbedingungen. `1ST_READ.BIN`, `doomscript.wasm`.
   Quelltext: dieses Repository.
-- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`.
 - **Descent 3**, Outrage Entertainment, Parallax Software und die Descent Developers: GPL v3.
   `descent3/1ST_READ.BIN`, mit den Bibliotheken aus `engine/descent3/THIRD_PARTY.md`. Quelltext: dieses Repository.
+- **Serious Engine** 1.10, Croteam, mit dem portablen Zweig von Ryan C. Gordon und
+  anderen: GPL v2. `sam/1ST_READ.BIN` und `sam/SAM.EH`, ein eigenes Programm.
+  Quelltext: dieses Repository, `engine/serious` und `sam`.
+- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
   **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**
@@ -60,6 +67,7 @@
 - **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
   Vorlage für den Aufbau der CDI-Datei (`creator/image.py`).
 - **scramble**, Marcus Comstedt: Verfahren in `creator/image.py`.
+- **miniaudio**, David Reid, und **pyminiaudio**, Irmen de Jong (MIT): Decoder für die Musik.
 - **certifi**: Mozillas Liste der Zertifizierungsstellen, MPL 2.0.
 - **Python**, **NumPy**, **Pillow**, **wasmtime**, **Tcl/Tk** unter ihren
   jeweiligen freien Lizenzen.

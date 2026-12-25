@@ -1988,6 +1988,9 @@ int PathSearch::DebugNearestNodeList2(const vec3_t pos, PathNode **nodelist, int
     int          n = 0;
     int          i;
     int          j;
+#ifdef MOHAA_PORT
+    return 0; // only for a drawing of the developers
+#else
     static float node_dist[MAX_PATHNODES];
     int          node_count;
 
@@ -2028,6 +2031,7 @@ int PathSearch::DebugNearestNodeList2(const vec3_t pos, PathNode **nodelist, int
     }
 
     return n;
+#endif
 }
 
 PathNode *PathSearch::DebugNearestStartNode(const vec3_t pos, Entity *ent)

@@ -26,7 +26,7 @@ def main():
         from creator import selftest
         selftest.run()
         return
-    from creator import COPYRIGHT, VERSION, build, demo
+    from creator import COPYRIGHT, VERSION, build, demo, games
     from creator.lang import tr
     first = argparse.ArgumentParser(add_help=False)     # the help needs the language already
     first.add_argument("--lang", choices=lang.NAMES)
@@ -37,7 +37,7 @@ def main():
         if stream:
             stream.reconfigure(errors="replace")        # Windows consoles without Unicode
     p = argparse.ArgumentParser(description=f"Doom 3 Dreamcast Image Creator {VERSION}  {COPYRIGHT}")
-    p.add_argument("gamedata", nargs="?", help=tr("folder with pak000.pk4, demo00.pk4 or tdm_base01.pk4"))
+    p.add_argument("gamedata", nargs="?", help=tr("folder with pak000.pk4, demo00.pk4, tdm_base01.pk4 or the .gro files of Serious Sam"))
     p.add_argument("output", nargs="?", help=tr("output folder"))
     p.add_argument("--gdi", action="store_true", help=tr("for emulators and optical drive emulators"))
     p.add_argument("--cdi", action="store_true", help=tr("for burning to a CD-R"))
@@ -101,6 +101,10 @@ def main():
             from creator import qrx
             items = [(s, path) for s in qrx.SYSTEMS for path in getattr(a, s)] + [("", path) for path in a.payload]
             print(*qrx.build(a.qrx, formats, items, a.startup, progress, line=lambda s: print(s, file=sys.stderr)), sep="\n")
+            return
+        game, found = games.detect(a.gamedata)
+        if game:
+            print(*game.build(found, a.output, formats, a.maps, progress, lambda s: print(s, file=sys.stderr)), sep="\n")
             return
         for path in build.build(a.gamedata, a.output, formats, a.maps, a.keep, progress,
                                 line=lambda s: print(s, file=sys.stderr), missions=a.mission):

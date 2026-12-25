@@ -22,8 +22,11 @@ der [Image Creator](tools/gdicreator/README.md).
 > **Weiterer Port in diesem Zweig:** [Medal of Honor: Allied Assault](mohaa/README.md),
 > die Demokarte mit laufenden Skripten, noch ohne sichtbare Figuren und Ton.
 
-> **Weiterer Port in diesem Zweig:** [Descent 3](docs/DESCENT3.md) mit den Daten der freien Demo,
+> **Weiterer Port:** [Descent 3](docs/DESCENT3.md) mit den Daten der freien Demo,
 > mit Controller, Tastatur und Maus.
+
+> **Weiterer Port in diesem Zweig:** [Serious Sam: The First Encounter](sam/README.md),
+> spielbar mit der Demo in Flycast. Image mit demselben Image Creator.
 
 ## Hauptmenü auf der Dreamcast
 

@@ -332,6 +332,23 @@ qboolean Alias_ListAdd(AliasList_t *list, const char *alias, const char *name, c
     }
 
     if (!ptr) {
+#ifdef MOHAA_PORT
+        {
+            const int aliasSize = Q_min(strlen(alias) + 1, MAX_ALIAS_NAME_LENGTH);
+            const int nameSize  = Q_min(strlen(name) + 1, MAX_REAL_NAME_LENGTH);
+
+            node = Z_TagMalloc(sizeof(AliasListNode_t) + aliasSize + nameSize, TAG_TIKI);
+            memset(node, 0, sizeof(AliasListNode_t));
+            node->weight     = 1.0f;
+            node->alias_name = (char *)(node + 1);
+            node->real_name  = node->alias_name + aliasSize;
+            Q_strncpyz(node->alias_name, alias, aliasSize);
+            Q_strncpyz(node->real_name, name, nameSize);
+            for (i = 0; node->alias_name[i]; i++) {
+                node->alias_name[i] = tolower(node->alias_name[i]);
+            }
+        }
+#else
         node = AliasListNode_New();
         strncpy(node->alias_name, alias, sizeof(node->alias_name));
 
@@ -340,6 +357,7 @@ qboolean Alias_ListAdd(AliasList_t *list, const char *alias, const char *name, c
         }
 
         strncpy(node->real_name, name, sizeof(node->real_name));
+#endif
         node->stop_flag = 0;
         Alias_ListAddParms(node, parameters);
         list->dirty = qtrue;

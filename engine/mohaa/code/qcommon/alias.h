@@ -37,8 +37,12 @@ enum {
 };
 
 typedef struct AliasListNode_s {
+#ifdef MOHAA_PORT
+    char *alias_name, *real_name; // behind the node, only as long as they are
+#else
     char  alias_name[MAX_ALIAS_NAME_LENGTH];
     char  real_name[MAX_REAL_NAME_LENGTH];
+#endif
     float weight;
 
     // Static alias info

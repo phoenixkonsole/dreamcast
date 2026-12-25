@@ -52,6 +52,7 @@ class Shader:
     def __init__(self, name):
         self.name = name
         self.image = None
+        self.mirror = None
         self.alpha = 'opaque'     # opaque, test, blend, add, filter
         self.two_sided = False
         self.hidden = False
@@ -83,6 +84,7 @@ def parse_shaders(files):
                         finish_stage(shader, stage)
                         stage = None
                     elif depth == 0 and shader:
+                        shader.image = shader.image or shader.mirror
                         shaders.setdefault(clean(shader.name), shader)
                         shader = None
                 elif depth == 0:
@@ -121,6 +123,8 @@ def inner(shader, stage, words):
         stage['map'] = images[0] if images else None
     elif key == 'alphafunc':
         stage['test'] = True
+    elif key == 'tcgen' and len(words) > 1 and words[1].startswith('environment'):
+        stage['mirror'] = True
     elif key == 'blendfunc' and len(words) > 1:
         stage['blend'] = ' '.join(words[1:3])
     elif key == 'rgbgen' and len(words) > 1 and words[1] in ('vertex', 'exactvertex'):
@@ -137,7 +141,12 @@ def finish_stage(shader, stage):
     image = stage['map']
     if not image or image.startswith(('$', '*')) or shader.image:
         return
+    if stage.get('mirror') and not stage['blend']:
+        shader.mirror = image       # a reflection below the picture proper
+        return
     shader.image = image
+    if shader.mirror:
+        return
     if stage['test']:
         shader.alpha = 'test'
     elif stage['blend']:

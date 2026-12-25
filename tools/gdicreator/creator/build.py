@@ -61,7 +61,7 @@ def find_game(path: str) -> str:
             raise DataError(tr("This is the BFG Edition. The original Doom 3 (pak000.pk4 …) or the demo (demo00.pk4) "
                                "is needed."))
     if not hits or min(hits)[0]:
-        raise DataError(tr("There is no game data in this folder (pak000.pk4, demo00.pk4 or tdm_base01.pk4)."))
+        raise DataError(tr("There is no game data in this folder (pak000.pk4, demo00.pk4, tdm_base01.pk4 or .gro files)."))
     return min(hits)[1]
 
 

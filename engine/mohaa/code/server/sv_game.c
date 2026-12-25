@@ -200,17 +200,51 @@ static void MSG_WriteCGMBits (cgm_t *pCGM, int value, int bits)
 		pCGM->cursize++;
 	} else if(bits <= 16) {
 		// append short (two bytes)
-		*((short*)(&pCGM->data[pCGM->cursize])) = value;
+		short part = value;
+		memcpy(&pCGM->data[pCGM->cursize], &part, 2);	// may be an odd address
 		pCGM->cursize+=2;
 	} else if(bits <= 32) {
 		// append integer (4 bytes)
-		*((int*)(&pCGM->data[pCGM->cursize])) = value;	
+		memcpy(&pCGM->data[pCGM->cursize], &value, 4);
 		pCGM->cursize+=4;
 	}
 	// save datatype
 	pCGM->datatypes[pCGM->dtindex] = bits;
 	pCGM->dtindex++;
 }
+
+#ifdef MOHAA_PORT
+/*
+Hands over what was written for the only player, one value per call and
+without packing. After the last one the buffer is empty again.
+*/
+qboolean MOH_NextMessageValue( int *value )
+{
+	static int	data, type;
+	cgm_t		*pCGM = &g_CGMessages[0];
+	short		part;
+	int			bits;
+
+	if ( !pCGM->data || type >= pCGM->dtindex ) {
+		pCGM->cursize = pCGM->dtindex = 0;
+		data = type = 0;
+		return qfalse;
+	}
+	bits = pCGM->datatypes[type++];
+	if ( bits <= 8 ) {
+		*value = pCGM->data[data];
+		data += 1;
+	} else if ( bits <= 16 ) {
+		memcpy( &part, pCGM->data + data, 2 );
+		*value = part;
+		data += 2;
+	} else {
+		memcpy( value, pCGM->data + data, 4 );
+		data += 4;
+	}
+	return qtrue;
+}
+#endif
 
 void PF_MSG_WriteBits (int value, int bits)
 {

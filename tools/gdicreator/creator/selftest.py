@@ -13,6 +13,23 @@ def _texture(path):
     return pvr.encode(img, path, "diffuse", pvr.TexturePolicy())["bytes"]
 
 
+def _serious_sam(folder):
+    """a game of one level, one sound and one piece of music, all made here"""
+    import zipfile
+    from d3dc import sounds
+    from . import games, sam
+    os.mkdir(folder)
+    with zipfile.ZipFile(os.path.join(folder, "1_00c.gro"), "w") as z:
+        z.writestr("Classes/Player.ecl", b"")
+        z.writestr("Levels/Test.wld", b"Sounds\\\\Test.wav")
+        z.writestr("Sounds/Test.wav", sounds.test_wave())
+        z.writestr("Music/Test.mp3", sounds.test_wave())     # the decoder looks at the content
+    assert games.detect(folder) == (sam, folder)
+    problems = []
+    made = sam.build(folder, folder + "-disc", line=problems.append)
+    assert len(made) == 2 and not problems, (made, problems)
+
+
 def run():
     from . import browser, build, descent3, image, qrx
     from d3dc import sounds, wasmtool
@@ -36,6 +53,7 @@ def run():
         assert len(browser.build(os.path.join(tmp, "browser"))) == 2
         assert len(qrx.build(os.path.join(tmp, "qrx"))) == 2
         assert all(descent3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", *descent3.OVERLAYS))
+        _serious_sam(os.path.join(tmp, "sam"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
     print("selftest ok")
