@@ -10,7 +10,7 @@
 #include "rt_texture.h"
 
 #ifndef RT_BLEND_KB
-#define RT_BLEND_KB 768
+#define RT_BLEND_KB 512
 #endif
 #define MAXTEX 1280
 

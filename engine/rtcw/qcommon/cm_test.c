@@ -265,10 +265,10 @@ int CM_PointContents( const vec3_t p, clipHandle_t model ) {
 
 		// see if the point is in the brush
 		for ( i = 0 ; i < b->numsides ; i++ ) {
-			d = DotProduct( p, b->sides[i].plane->normal );
+			d = DotProduct( p, SIDE_PLANE( &b->sides[i] )->normal );
 // FIXME test for Cash
-//			if ( d >= b->sides[i].plane->dist ) {
-			if ( d > b->sides[i].plane->dist ) {
+//			if ( d >= SIDE_PLANE( &b->sides[i] )->dist ) {
+			if ( d > SIDE_PLANE( &b->sides[i] )->dist ) {
 				break;
 			}
 		}
@@ -321,11 +321,58 @@ PVS
 ===============================================================================
 */
 
+#ifdef RTCW_PORT
+/* The rows are packed (convert.py); the last few stay as they were. */
+#define VIS_ROWS 8
+static byte visRows[VIS_ROWS][1024];
+static int visRow[VIS_ROWS], visNext;
+void CM_ForgetVis( void ) {
+	int i;
+	for ( i = 0; i < VIS_ROWS; i++ ) {
+		visRow[i] = -1;
+	}
+}
+static byte *CM_UnpackVis( int cluster ) {
+	const int *table = (const int *)cm.visibility + 1;      // behind VIS_PACKED
+	const byte *in = (const byte *)( table + cm.numClusters ) + table[cluster];
+	byte *out, *end;
+	int i;
+	for ( i = 0; i < VIS_ROWS; i++ ) {
+		if ( visRow[i] == cluster ) {
+			return visRows[i];
+		}
+	}
+	if ( cm.clusterBytes > (int)sizeof( visRows[0] ) ) {
+		Com_Error( ERR_DROP, "CM_ClusterPVS: %i clusters are too many", cm.numClusters );
+	}
+	i = visNext;
+	visNext = ( visNext + 1 ) % VIS_ROWS;
+	visRow[i] = cluster;
+	out = visRows[i];
+	for ( end = out + cm.clusterBytes; out < end; ) {
+		if ( ( *out++ = *in++ ) == 0 ) {
+			int n = *in++ - 1;
+			while ( n-- > 0 && out < end ) {
+				*out++ = 0;
+			}
+		}
+	}
+	return visRows[i];
+}
+#endif
 byte    *CM_ClusterPVS( int cluster ) {
 	if ( cluster < 0 || cluster >= cm.numClusters || !cm.vised ) {
+#ifdef RTCW_PORT
+		if ( cm.vised ) {
+			return CM_UnpackVis( 0 );   // the row of cluster 0 as in the original
+		}
+#endif
 		return cm.visibility;
 	}
 
+#ifdef RTCW_PORT
+	return CM_UnpackVis( cluster );
+#endif
 	return cm.visibility + cluster * cm.clusterBytes;
 }
 

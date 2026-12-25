@@ -617,6 +617,7 @@ typedef struct { float base[2], step[2]; } packedSt_t;      // instead of lightm
 typedef struct { int ident, count; byte light[1][8]; } packedGrid_t;    // a 16 bit index for every place follows
 #define VERTS_PACKED 0x31565254
 #define GRID_PACKED 0x31475254
+#define VIS_PACKED 0x31535254
 #endif
 
 #define LUMP_ENTITIES       0

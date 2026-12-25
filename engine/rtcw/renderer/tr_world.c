@@ -407,6 +407,16 @@ void R_AddBrushModelSurfaces( trRefEntity_t *ent ) {
 R_RecursiveWorldNode
 ================
 */
+#ifdef RTCW_PORT
+static int R_NodeSide( const mnode_t *node, cplane_t *p ) {
+	vec3_t mins, maxs;
+	VectorCopy( node->mins, mins );
+	VectorCopy( node->maxs, maxs );
+	return BoxOnPlaneSide( mins, maxs, p );
+}
+#else
+#define R_NodeSide( n, p ) BoxOnPlaneSide( ( n )->mins, ( n )->maxs, p )
+#endif
 static void R_RecursiveWorldNode( mnode_t *node, unsigned int planeBits, unsigned int dlightBits ) {
 
 	do {
@@ -424,7 +434,7 @@ static void R_RecursiveWorldNode( mnode_t *node, unsigned int planeBits, unsigne
 			int r;
 
 			if ( planeBits & 1 ) {
-				r = BoxOnPlaneSide( node->mins, node->maxs, &tr.viewParms.frustum[0] );
+				r = R_NodeSide( node, &tr.viewParms.frustum[0] );
 				if ( r == 2 ) {
 					return;                     // culled
 				}
@@ -434,7 +444,7 @@ static void R_RecursiveWorldNode( mnode_t *node, unsigned int planeBits, unsigne
 			}
 
 			if ( planeBits & 2 ) {
-				r = BoxOnPlaneSide( node->mins, node->maxs, &tr.viewParms.frustum[1] );
+				r = R_NodeSide( node, &tr.viewParms.frustum[1] );
 				if ( r == 2 ) {
 					return;                     // culled
 				}
@@ -444,7 +454,7 @@ static void R_RecursiveWorldNode( mnode_t *node, unsigned int planeBits, unsigne
 			}
 
 			if ( planeBits & 4 ) {
-				r = BoxOnPlaneSide( node->mins, node->maxs, &tr.viewParms.frustum[2] );
+				r = R_NodeSide( node, &tr.viewParms.frustum[2] );
 				if ( r == 2 ) {
 					return;                     // culled
 				}
@@ -454,7 +464,7 @@ static void R_RecursiveWorldNode( mnode_t *node, unsigned int planeBits, unsigne
 			}
 
 			if ( planeBits & 8 ) {
-				r = BoxOnPlaneSide( node->mins, node->maxs, &tr.viewParms.frustum[3] );
+				r = R_NodeSide( node, &tr.viewParms.frustum[3] );
 				if ( r == 2 ) {
 					return;                     // culled
 				}
@@ -592,6 +602,9 @@ static const byte *R_ClusterPVS( int cluster ) {
 		return tr.world->novis;
 	}
 
+#ifdef RTCW_PORT
+	return ri.CM_ClusterPVS( cluster );
+#endif
 	return tr.world->vis + cluster * tr.world->clusterBytes;
 }
 

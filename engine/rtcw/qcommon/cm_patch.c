@@ -425,7 +425,14 @@ static int numPlanes;
 static patchPlane_t planes[MAX_PATCH_PLANES];
 
 static int numFacets;
+#ifdef RTCW_PORT	// only while a level is loaded: the place for movements (tr_animation.c) is free then
+extern byte r_pieces[];
+#define theFacets ( (facet_t *)r_pieces )
+typedef char facetsFit[MAX_FACETS * sizeof( facet_t ) <= 640 * 1024 ? 1 : -1];
+#else
 static facet_t facets[MAX_FACETS];
+#define theFacets facets
+#endif
 
 #define NORMAL_EPSILON  0.0001
 #define DIST_EPSILON    0.02
@@ -1096,7 +1103,7 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 			if ( numFacets == MAX_FACETS ) {
 				Com_Error( ERR_DROP, "MAX_FACETS" );
 			}
-			facet = &facets[numFacets];
+			facet = &theFacets[numFacets];
 			Com_Memset( facet, 0, sizeof( *facet ) );
 
 			if ( gridPlanes[i][j][0] == gridPlanes[i][j][1] ) {
@@ -1142,7 +1149,7 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 				if ( numFacets == MAX_FACETS ) {
 					Com_Error( ERR_DROP, "MAX_FACETS" );
 				}
-				facet = &facets[numFacets];
+				facet = &theFacets[numFacets];
 				Com_Memset( facet, 0, sizeof( *facet ) );
 
 				facet->surfacePlane = gridPlanes[i][j][1];
@@ -1171,7 +1178,7 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 	pf->numPlanes = numPlanes;
 	pf->numFacets = numFacets;
 	pf->facets = Hunk_Alloc( numFacets * sizeof( *pf->facets ), h_high );
-	Com_Memcpy( pf->facets, facets, numFacets * sizeof( *pf->facets ) );
+	Com_Memcpy( pf->facets, theFacets, numFacets * sizeof( *pf->facets ) );
 	pf->planes = Hunk_Alloc( numPlanes * sizeof( *pf->planes ), h_high );
 	Com_Memcpy( pf->planes, planes, numPlanes * sizeof( *pf->planes ) );
 }

@@ -83,7 +83,7 @@ void SND_setup(void) {
 
 	scs = (cv->integer*1536);
 #ifdef __DREAMCAST__
-	scs = 512;              // 1 MB
+	scs = 384;              // 800 KB
 #endif
 
 	buffer = malloc(scs*sizeof(sndBuffer) );
@@ -207,6 +207,62 @@ static int ResampleSfxRaw( short *sfx, int channels, int inrate, int inwidth, in
 
 //=============================================================================
 
+#ifdef RTCW_PORT
+/* What convert.py made has the rate of the output already. It goes piece by piece to where it stays:
+ * the usual way needs three times the size of the file, which is 1.5 MB for some speech. */
+void S_AdpcmEncode( short indata[], char outdata[], int len, struct adpcm_state *state );
+static qboolean S_LoadInPieces( sfx_t *sfx ) {
+	short part[SND_CHUNK_SIZE_BYTE * 2];
+	snd_stream_t *f = S_CodecOpenStream( sfx->soundName );
+	sndBuffer *chunk = NULL;
+	adpcm_state_t state = { 0 };
+	int left, n, at = 0;
+	qboolean pack = sfx->soundCompressed == qtrue;
+
+	if ( !f ) {
+		return qfalse;
+	}
+	if ( f->info.width != 2 || f->info.channels != 1 || f->info.rate != dma.speed ) {
+		S_CodecCloseStream( f );
+		return qfalse;
+	}
+	sfx->lastTimeUsed = Com_Milliseconds() + 1;
+	sfx->soundData = NULL;
+	sfx->soundLength = f->info.samples;
+	sfx->soundChannels = 1;
+	sfx->soundCompressionMethod = pack ? 1 : 0;
+	for ( left = f->info.samples; left > 0; left -= n, at += n ) {
+		sndBuffer *next;
+		n = pack ? SND_CHUNK_SIZE_BYTE * 2 : SND_CHUNK_SIZE;
+		if ( n > left ) {
+			n = left;
+		}
+		if ( S_CodecReadStream( f, n * 2, part ) != n * 2 ) {
+			memset( part, 0, sizeof( part ) );
+		}
+		if ( !at ) {
+			state.sample = part[0];
+		}
+		next = SND_malloc();
+		if ( chunk ) {
+			chunk->next = next;
+		} else {
+			sfx->soundData = next;
+		}
+		chunk = next;
+		if ( pack ) {
+			chunk->adpcm.index = state.index;
+			chunk->adpcm.sample = state.sample;
+			S_AdpcmEncode( part, (char *)chunk->sndChunk, n, &state );
+		} else {
+			memcpy( chunk->sndChunk, part, n * 2 );
+		}
+	}
+	S_CodecCloseStream( f );
+	return qtrue;
+}
+#endif
+
 /*
 ==============
 S_LoadSound
@@ -227,6 +283,11 @@ qboolean S_LoadSound( sfx_t *sfx )
 		return qfalse;
 	}
 
+#ifdef RTCW_PORT
+	if ( S_LoadInPieces( sfx ) ) {
+		return qtrue;
+	}
+#endif
 	// load it in
 	data = S_CodecLoad(sfx->soundName, &info);
 	if(!data)

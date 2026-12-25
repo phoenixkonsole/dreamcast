@@ -882,10 +882,21 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *mod_
 	mdcTag_t            *tag;
 #endif
 	short               *ps;
+#ifdef RTCW_PORT
+	int pieces = -1;
+	char pieceName[MAX_QPATH + 8];
+#endif
 	int version;
 	int size;
 
 	pinmodel = (mdcHeader_t *)buffer;
+#ifdef RTCW_PORT
+	COM_StripExtension( mod_name, pieceName, sizeof( pieceName ) );
+	if ( lod ) {
+		Q_strcat( pieceName, sizeof( pieceName ), va( "_%d", lod ) );
+	}
+	Q_strcat( pieceName, sizeof( pieceName ), ".mdc" );
+#endif
 
 	version = LittleLong( pinmodel->version );
 	if ( version != MDC_VERSION ) {
@@ -956,6 +967,15 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *mod_
 	surf = ( mdcSurface_t * )( (byte *)mod->mdc[lod] + mod->mdc[lod]->ofsSurfaces );
 	for ( i = 0 ; i < mod->mdc[lod]->numSurfaces ; i++ ) {
 
+#ifdef RTCW_PORT
+		if ( surf->ofsXyzNormals < 0 ) {    // the pictures are in a file of their own, see tr_animation.c
+			int R_OpenPieces( const void *header, const char *name );
+			if ( pieces < 0 && ( pieces = R_OpenPieces( surf, pieceName ) ) < 0 ) {
+				return qfalse;
+			}
+			surf->flags = pieces;
+		}
+#endif
 		LL( surf->ident );
 		LL( surf->flags );
 		LL( surf->numBaseFrames );
@@ -1673,8 +1693,8 @@ static qboolean R_LoadMDS( model_t *mod, void *buffer, const char *mod_name ) {
 	LL( mds->torsoParent );
 #ifdef RTCW_PORT
 	if ( mds->version != MDS_VERSION ) {
-		qboolean R_MDSOpen( const mdsHeader_t *header, const char *name );
-		if ( !R_MDSOpen( mds, mod_name ) ) {
+		int R_OpenPieces( const void *header, const char *name );
+		if ( R_OpenPieces( mds, mod_name ) < 0 ) {
 			return qfalse;
 		}
 	}

@@ -610,8 +610,8 @@ void CL_AddReliableCommand(const char *cmd, qboolean isDisconnectCmd)
 	// we must drop the connection
 	// also leave one slot open for the disconnect command in this case.
 	
-	if ((isDisconnectCmd && unacknowledged > MAX_RELIABLE_COMMANDS) ||
-	    (!isDisconnectCmd && unacknowledged >= MAX_RELIABLE_COMMANDS))
+	if ((isDisconnectCmd && unacknowledged > CL_RELIABLE_COMMANDS) ||
+	    (!isDisconnectCmd && unacknowledged >= CL_RELIABLE_COMMANDS))
 	{
 		if(com_errorEntered)
 			return;
@@ -619,7 +619,7 @@ void CL_AddReliableCommand(const char *cmd, qboolean isDisconnectCmd)
 			Com_Error(ERR_DROP, "Client command overflow");
 	}
 
-	Q_strncpyz(clc.reliableCommands[++clc.reliableSequence & (MAX_RELIABLE_COMMANDS - 1)],
+	Q_strncpyz(clc.reliableCommands[++clc.reliableSequence & (CL_RELIABLE_COMMANDS - 1)],
 		   cmd, sizeof(*clc.reliableCommands));
 }
 
@@ -806,7 +806,7 @@ void CL_Record_f( void ) {
 	// baselines
 	Com_Memset( &nullstate, 0, sizeof( nullstate ) );
 	for ( i = 0; i < MAX_GENTITIES ; i++ ) {
-		ent = &cl.entityBaselines[i];
+		ent = CL_BASELINE( i );
 		if ( !ent->number ) {
 			continue;
 		}

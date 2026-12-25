@@ -62,11 +62,21 @@ typedef struct cmodel_s {
 	cLeaf_t leaf;               // submodels don't reference the main tree
 } cmodel_t;
 
+#ifdef RTCW_PORT
+typedef struct { unsigned short plane, shaderNum; } cbrushside_t;
+#define SIDE_PLANE( s ) ( cm.planes + ( s )->plane )
+#define NO_SHADER 0xffff        // of the box for moving things
+#define SIDE_FLAGS( s ) ( ( s )->shaderNum == NO_SHADER ? 0 : cm.shaders[( s )->shaderNum].surfaceFlags )
+void CM_ForgetVis( void );
+#else
 typedef struct {
 	cplane_t    *plane;
 	int surfaceFlags;
 	int shaderNum;
 } cbrushside_t;
+#define SIDE_PLANE( s ) ( s )->plane
+#define SIDE_FLAGS( s ) ( s )->surfaceFlags
+#endif
 
 typedef struct {
 	int shaderNum;              // the shader that determined the contents

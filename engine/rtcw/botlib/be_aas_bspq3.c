@@ -516,6 +516,10 @@ void AAS_DumpBSPData( void ) {
 //===========================================================================
 int AAS_LoadBSPFile( void ) {
 	AAS_DumpBSPData();
+#ifdef RTCW_PORT	// only the bots of the multiplayer game ask for the entities: 400 KB, and that twice
+	bspworld.loaded = qtrue;
+	return BLERR_NOERROR;
+#endif
 	bspworld.entdatasize = strlen( botimport.BSPEntityData() ) + 1;
 	bspworld.dentdata = (char *) GetClearedHunkMemory( bspworld.entdatasize );
 	memcpy( bspworld.dentdata, botimport.BSPEntityData(), bspworld.entdatasize );

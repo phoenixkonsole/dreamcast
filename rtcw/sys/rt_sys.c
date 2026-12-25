@@ -11,6 +11,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include "rt_local.h"
+#include "rt_save.h"
 
 /* the entry points, renamed by the Makefile (objcopy) */
 #define MODULE( m ) \
@@ -99,6 +100,10 @@ const char *Sys_Basename( char *path ) { char *s = strrchr( path, '/' ); return 
 const char *Sys_Dirname( char *path ) { return "."; }
 FILE *Sys_FOpen( const char *path, const char *mode ) {
 	struct stat st;
+	FILE *saved;
+	if ( RT_SaveOpen( path, mode, &saved ) ) {
+		return saved;
+	}
 #ifdef __DREAMCAST__
 	/* the RAM disk has no folders */
 	static char flat[MAX_OSPATH];
@@ -128,9 +133,22 @@ char **Sys_ListFiles( const char *dir, const char *ext, char *filter, int *num, 
 	struct stat st;
 	char path[MAX_OSPATH], **list;
 	int n = 0, i, el;
-	DIR *f = opendir( dir );
+	const char *names[64];
+	DIR *f;
 	*num = 0;
-	if ( !f ) {
+	if ( ext && ( i = RT_SaveList( dir, ext, names, 64 ) ) >= 0 ) {
+		if ( !i ) {
+			return NULL;
+		}
+		list = Z_Malloc( ( i + 1 ) * sizeof( *list ) );
+		for ( n = 0; n < i; n++ ) {
+			list[n] = CopyString( names[n] );
+		}
+		list[n] = NULL;
+		*num = n;
+		return list;
+	}
+	if ( !( f = opendir( dir ) ) ) {
 		return NULL;
 	}
 	if ( !ext ) {
@@ -254,6 +272,7 @@ int main( int argc, char **argv ) {
 	int i;
 
 	RT_Init();
+	RT_SaveInit();
 	Q_strcat( line, sizeof( line ), RT_COMMANDLINE );
 	for ( i = 1; i < argc; i++ ) {
 		qboolean q = strchr( argv[i], ' ' ) != NULL;
@@ -286,7 +305,12 @@ int main( int argc, char **argv ) {
 	NET_Init();
 	RT_Memory( "engine ready" );
 	for ( i = 1;; i++ ) {
+		const char *text;
 		Com_Frame();
+		RT_SaveIdle();
+		if ( ( text = RT_SaveMessage() ) ) {
+			Com_Printf( "%s\n", text );
+		}
 		if ( i == 1 || i == 60 || !( i % 600 ) ) {
 			RT_Memory( va( "frame %i", i ) );
 		}

@@ -265,9 +265,9 @@ TRAVELTYPE = 9
 
 # -------------------------------------------------------------------- levels
 LUMP_LIGHTMAPS = 14
-LUMP_VERTS, LUMP_INDEXES, LUMP_SURFACES, LUMP_GRID = 10, 11, 13, 15
+LUMP_VERTS, LUMP_INDEXES, LUMP_SURFACES, LUMP_GRID, LUMP_VIS = 10, 11, 13, 15, 16
 BSP_SPLIT = 47 | 0x200
-VERTS_PACKED, GRID_PACKED = 0x31565254, 0x31475254
+VERTS_PACKED, GRID_PACKED, VIS_PACKED = 0x31565254, 0x31475254, 0x31535254
 LARGE = rb'"classname" "(ai_(loper|supersoldier|protosoldier|stimsoldier\w*|boss\w*|heinrich)|boss\w*)"'
 
 
@@ -330,6 +330,20 @@ def vertices(verts, surfaces):
     return struct.pack("<if", VERTS_PACKED, 1 / scale) + out.tobytes(), s.tobytes()
 
 
+def visibility(raw):
+    """One row of bits for every place. 0 is followed by the number of zero bytes; a table of the rows
+    comes first."""
+    count, size = struct.unpack_from("<ii", raw)
+    table, rows, known = [], bytearray(), {}
+    for k in range(count):
+        row = raw[8 + k * size:8 + (k + 1) * size]
+        if row not in known:
+            known[row] = len(rows)
+            rows += re.sub(rb"\0{1,255}", lambda m: bytes((0, len(m.group()))), row)
+        table.append(known[row])
+    return struct.pack(f"<iii{count}i", count, size, VIS_PACKED, *table) + bytes(rows) + b"\0" * (-len(rows) % 4)
+
+
 def bsp(name, data, checksum):
     """The engine loads a level part by part: the header and every lump become files of their own."""
     if struct.unpack_from("<4si", data) != (b"IBSP", 47):
@@ -340,6 +354,8 @@ def bsp(name, data, checksum):
     parts[LUMP_INDEXES] = np.frombuffer(parts[LUMP_INDEXES], "<i4").astype("<u2").tobytes()     # they count from firstVert
     if parts[LUMP_GRID]:
         parts[LUMP_GRID] = light_grid(parts[LUMP_GRID])
+    if parts[LUMP_VIS]:
+        parts[LUMP_VIS] = visibility(parts[LUMP_VIS])
     for i, part in enumerate(parts):
         n = len(part)
         if i == LUMP_LIGHTMAPS:
@@ -421,6 +437,33 @@ def mds(name, data):
     return [(name, bytes(out)), (name.lower()[:-4] + ".mdp", b"".join(blocks))]
 
 
+def mdc(name, data):
+    """Models with movements: the pictures of large surfaces go to a file .mdp, see R_Piece()."""
+    surfaces, at = struct.unpack_from("<i", data, 84)[0], struct.unpack_from("<i", data, 104)[0]
+    out, pieces, end = bytearray(data[:at]), bytearray(), at
+    for _ in range(surfaces):
+        v = list(struct.unpack_from("<14i", data, at + 68))
+        flags, comp, base, shaders, verts, tris, o_tris, o_shaders, o_st, o_xyz, o_comp, o_bases, o_comps, size = v
+        s = data[at:at + size]
+        a, b, c = verts * 8 * base, verts * 4 * comp, 0
+        if a + b > 24576 and o_comp == o_xyz + a and o_xyz < o_bases and o_xyz + a + b <= size:
+            s = s[:o_xyz] + s[o_xyz + a + b:]
+            c = a + b
+            v[9], v[10] = -len(pieces) - 1, -len(pieces) - a - 1
+            pieces += data[at + o_xyz:at + o_xyz + c]
+            for k in (11, 12, 13):
+                v[k] -= c
+            for k in (6, 7, 8):
+                v[k] -= c if v[k] > o_xyz else 0
+            s = s[:68] + struct.pack("<14i", *v) + s[68 + 56:]
+        out += s
+        at += size
+    if not pieces:
+        return [(name, data)]
+    struct.pack_into("<i", out, 108, len(out))
+    return [(name, bytes(out)), (name.lower()[:-4] + ".mdp", bytes(pieces))]
+
+
 # -------------------------------------------------------------------- sounds
 def sound(data, rate=11025):
     try:
@@ -456,6 +499,8 @@ def convert(job):
             return [(low.rsplit(".", 1)[0] + ".rtx", texture(data, texture_limit(low)))], None
         if ext == "bsp":
             return bsp(name, *data), None
+        if ext == "mdc":
+            return mdc(name, data), None
         if ext == "mds":
             return mds(name, data), None
         todo = {"shader": shaders, "aas": aas, "rcd": rcd, "wav": sound}.get(ext)

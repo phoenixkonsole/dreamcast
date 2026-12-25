@@ -101,69 +101,71 @@ static mdsSlot_t mdsSlots[8];
 #define MDS_FILES 32
 #define MDS_BLOCKS 512
 #define MDS_MEMORY ( 640 * 1024 )
-static struct { const mdsHeader_t *header; void *archive; int offset; } mdsFiles[MDS_FILES];
-static struct { const mdsHeader_t *header; int num, at, size; } mdsBlocks[MDS_BLOCKS];
-static byte mdsMemory[MDS_MEMORY] __attribute__( ( aligned( 4 ) ) );
+static struct { const void *header; void *archive; int offset; } mdsFiles[MDS_FILES];
+static struct { int file, offset, at, size; } mdsBlocks[MDS_BLOCKS];
+byte r_pieces[MDS_MEMORY] __attribute__( ( aligned( 4 ) ) );
 static int mdsFileCount, mdsBlockCount, mdsNext;
 /* a new level may put another model at the same place */
 void R_MDSForget( void ) {
 	memset( mdsSlots, 0, sizeof( mdsSlots ) );
 	mdsFileCount = mdsBlockCount = mdsNext = 0;
 }
-/* The blocks of a model are in a file .mdp. This one has those that were needed lately: a ring, the
+/* The blocks of a model are in a file .mdp. This memory has those that were needed lately: a ring, the
  * new ones overwrite the oldest. */
 qboolean FS_StoredFile( const char *name, void **archive, int *offset );
 qboolean FS_ReadStored( void *archive, int offset, void *buffer, int len );
-qboolean R_MDSOpen( const mdsHeader_t *header, const char *name ) {
+/* returns the number of the file or -1 */
+int R_OpenPieces( const void *header, const char *name ) {
 	char part[MAX_QPATH];
 	COM_StripExtension( name, part, sizeof( part ) );
 	Q_strcat( part, sizeof( part ), ".mdp" );
 	if ( mdsFileCount == MDS_FILES || !FS_StoredFile( part, &mdsFiles[mdsFileCount].archive, &mdsFiles[mdsFileCount].offset ) ) {
-		ri.Printf( PRINT_WARNING, "R_LoadMDS: no %s\n", part );
-		return qfalse;
+		ri.Printf( PRINT_WARNING, "R_OpenPieces: no %s\n", part );
+		return -1;
 	}
-	mdsFiles[mdsFileCount++].header = header;
-	return qtrue;
+	mdsFiles[mdsFileCount].header = header;
+	return mdsFileCount++;
 }
-int r_mdsReads;
-static const byte *R_MDSBlock( const mdsHeader_t *header, int num ) {
-	const int *table = (const int *)( (const byte *)header + header->ofsFrames );
-	int i, size = table[num + 1] - table[num], end;
+/* It stays there until as many others as fit have been read. */
+const void *R_Piece( int file, int offset, int size ) {
+	int i, k, n = 0, end;
 	for ( i = 0; i < mdsBlockCount; i++ ) {
-		if ( mdsBlocks[i].header == header && mdsBlocks[i].num == num ) {
-			return mdsMemory + mdsBlocks[i].at;
+		if ( mdsBlocks[i].file == file && mdsBlocks[i].offset == offset ) {
+			return r_pieces + mdsBlocks[i].at;
 		}
 	}
-	for ( i = 0; i < mdsFileCount && mdsFiles[i].header != header; i++ ) { }
-	if ( i == mdsFileCount || size > MDS_MEMORY ) {
-		ri.Error( ERR_DROP, "R_MDSBlock: unknown model" );
+	if ( file < 0 || file >= mdsFileCount || size > MDS_MEMORY ) {
+		ri.Error( ERR_DROP, "R_Piece: unknown model" );
 	}
 	if ( mdsNext + size > MDS_MEMORY ) {
 		mdsNext = 0;
 	}
 	end = mdsNext + size;
-	{
-		int k, n = 0;
-		for ( k = 0; k < mdsBlockCount; k++ ) {     // forget what it overwrites
-			if ( mdsBlocks[k].at >= end || mdsBlocks[k].at + mdsBlocks[k].size <= mdsNext ) {
-				mdsBlocks[n++] = mdsBlocks[k];
-			}
+	for ( k = 0; k < mdsBlockCount; k++ ) {     // forget what it overwrites
+		if ( mdsBlocks[k].at >= end || mdsBlocks[k].at + mdsBlocks[k].size <= mdsNext ) {
+			mdsBlocks[n++] = mdsBlocks[k];
 		}
-		if ( n == MDS_BLOCKS ) {
-			memmove( mdsBlocks, mdsBlocks + 1, --n * sizeof( mdsBlocks[0] ) );
-		}
-		mdsBlockCount = n;
 	}
-	r_mdsReads++;
-	if ( !FS_ReadStored( mdsFiles[i].archive, mdsFiles[i].offset + table[num], mdsMemory + mdsNext, size ) ) {
-		ri.Error( ERR_DROP, "R_MDSBlock: read error" );
+	if ( n == MDS_BLOCKS ) {
+		memmove( mdsBlocks, mdsBlocks + 1, --n * sizeof( mdsBlocks[0] ) );
 	}
-	mdsBlocks[mdsBlockCount].header = header;
-	mdsBlocks[mdsBlockCount].num = num;
-	mdsBlocks[mdsBlockCount].at = mdsNext;
-	mdsBlocks[mdsBlockCount++].size = size;
+	mdsBlockCount = n;
+	if ( !FS_ReadStored( mdsFiles[file].archive, mdsFiles[file].offset + offset, r_pieces + mdsNext, size ) ) {
+		ri.Error( ERR_DROP, "R_Piece: read error" );
+	}
+	mdsBlocks[n].file = file;
+	mdsBlocks[n].offset = offset;
+	mdsBlocks[n].at = mdsNext;
+	mdsBlocks[n].size = size;
+	mdsBlockCount++;
 	mdsNext = end;
-	return mdsMemory + end - size;
+	return r_pieces + end - size;
+}
+static const byte *R_MDSBlock( const mdsHeader_t *header, int num ) {
+	const int *table = (const int *)( (const byte *)header + header->ofsFrames );
+	int i;
+	for ( i = 0; i < mdsFileCount && mdsFiles[i].header != header; i++ ) { }
+	return R_Piece( i, table[num], table[num + 1] - table[num] );
 }
 static mdsFrame_t *R_MDSFrame( const mdsHeader_t *header, int num ) {
 	static int now;

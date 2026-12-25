@@ -39,6 +39,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "q_shared.h"
 #include "qcommon.h"
 #include "../zlib-1.2.11/unzip.h"
+#ifdef RTCW_PORT	// saved games are not files on the disc, see rt_save.c
+int RT_SaveRename( const char *from, const char *to );
+int RT_SaveRemove( const char *path );
+#define rename RT_SaveRename
+#define remove RT_SaveRemove
+#endif
 
 /*
 =============================================================================

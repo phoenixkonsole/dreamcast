@@ -39,7 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 #define POOLSIZE    ( 4096 * 1024 )   //----(SA)	upped to try to get assault_34 going
 #ifdef RTCW_PORT	// 16 MB console
 #undef POOLSIZE
-#define POOLSIZE ( 2560 * 1024 )
+#define POOLSIZE ( 2304 * 1024 )
 #endif
 
 static char memoryPool[POOLSIZE];

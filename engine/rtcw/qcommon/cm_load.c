@@ -230,14 +230,14 @@ CM_BoundBrush
 =================
 */
 void CM_BoundBrush( cbrush_t *b ) {
-	b->bounds[0][0] = -b->sides[0].plane->dist;
-	b->bounds[1][0] = b->sides[1].plane->dist;
+	b->bounds[0][0] = -SIDE_PLANE( &b->sides[0] )->dist;
+	b->bounds[1][0] = SIDE_PLANE( &b->sides[1] )->dist;
 
-	b->bounds[0][1] = -b->sides[2].plane->dist;
-	b->bounds[1][1] = b->sides[3].plane->dist;
+	b->bounds[0][1] = -SIDE_PLANE( &b->sides[2] )->dist;
+	b->bounds[1][1] = SIDE_PLANE( &b->sides[3] )->dist;
 
-	b->bounds[0][2] = -b->sides[4].plane->dist;
-	b->bounds[1][2] = b->sides[5].plane->dist;
+	b->bounds[0][2] = -SIDE_PLANE( &b->sides[4] )->dist;
+	b->bounds[1][2] = SIDE_PLANE( &b->sides[5] )->dist;
 }
 
 
@@ -446,12 +446,20 @@ void CMod_LoadBrushSides( lump_t *l ) {
 
 	for ( i = 0 ; i < count ; i++, in++, out++ ) {
 		num = LittleLong( in->planeNum );
+#ifdef RTCW_PORT
+		if ( in->shaderNum < 0 || in->shaderNum >= cm.numShaders || num < 0 || num + BOX_PLANES > 65535 ) {
+			Com_Error( ERR_DROP, "CMod_LoadBrushSides: bad shader %i or plane %i", in->shaderNum, num );
+		}
+		out->plane = num;
+		out->shaderNum = in->shaderNum;
+#else
 		out->plane = &cm.planes[num];
 		out->shaderNum = LittleLong( in->shaderNum );
 		if ( out->shaderNum < 0 || out->shaderNum >= cm.numShaders ) {
 			Com_Error( ERR_DROP, "CMod_LoadBrushSides: bad shaderNum: %i", out->shaderNum );
 		}
 		out->surfaceFlags = cm.shaders[out->shaderNum].surfaceFlags;
+#endif
 	}
 }
 
@@ -487,6 +495,12 @@ void CMod_LoadVisibility( lump_t *l ) {
 	buf = cmod_base + l->fileofs;
 
 	cm.vised = qtrue;
+#ifdef RTCW_PORT
+	CM_ForgetVis();
+	if ( ( (int *)buf )[2] != VIS_PACKED ) {
+		Com_Error( ERR_DROP, "%s: old data, use convert.py", cm.name );
+	}
+#endif
 	cm.visibility = Hunk_Alloc( len, h_high );
 	cm.numClusters = LittleLong( ( (int *)buf )[0] );
 	cm.clusterBytes = LittleLong( ( (int *)buf )[1] );
@@ -903,8 +917,13 @@ void CM_InitBoxHull( void ) {
 
 		// brush sides
 		s = &cm.brushsides[cm.numBrushSides + i];
+#ifdef RTCW_PORT
+		s->plane = cm.numPlanes + i * 2 + side;
+		s->shaderNum = NO_SHADER;
+#else
 		s->plane =  cm.planes + ( cm.numPlanes + i * 2 + side );
 		s->surfaceFlags = 0;
+#endif
 
 		// planes
 		p = &box_planes[i * 2];

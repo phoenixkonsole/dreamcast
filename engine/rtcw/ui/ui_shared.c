@@ -90,7 +90,7 @@ static qboolean Menu_OverActiveItem( menuDef_t *menu, float x, float y );
 #ifdef CGAMEDLL     // the demo needs 7 KB here and 790 KB in the menus
 #define MEM_POOL_SIZE 64 * 1024
 #else
-#define MEM_POOL_SIZE 960 * 1024
+#define MEM_POOL_SIZE 864 * 1024
 #endif
 #endif
 #endif

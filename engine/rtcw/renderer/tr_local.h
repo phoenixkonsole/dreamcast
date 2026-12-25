@@ -808,6 +808,18 @@ typedef struct msurface_s {
 
 
 #define CONTENTS_NODE       -1
+#ifdef RTCW_PORT
+typedef struct mnode_s {                // 40 instead of 64 bytes
+	int contents;
+	int visframe;
+	short mins[3], maxs[3];
+	struct mnode_s *parent;
+	union {
+		struct { cplane_t *plane; struct mnode_s *children[2]; };           // contents == -1
+		struct { short cluster, area; struct msurface_s **firstmarksurface; int nummarksurfaces; };
+	};
+} mnode_t;
+#else
 typedef struct mnode_s {
 	// common with leaf and node
 	int contents;               // -1 for nodes, to differentiate from leafs
@@ -826,6 +838,7 @@ typedef struct mnode_s {
 	msurface_t  **firstmarksurface;
 	int nummarksurfaces;
 } mnode_t;
+#endif
 
 typedef struct {
 	vec3_t bounds[2];           // for culling

@@ -61,6 +61,9 @@ If you have questions concerning this license or the applicable additional terms
 #define LIMBOCHAT_HEIGHT	7       // NERVE - SMF
 
 // snapshots are a view of the server at a given time
+#ifdef RTCW_PORT
+entityState_t *SV_Baseline( int num );
+#endif
 typedef struct {
 	qboolean valid;                 // cleared if delta parsing was invalid
 	int snapFlags;                  // rate delayed and dropped commands
@@ -156,7 +159,12 @@ typedef struct {
 	// big stuff at end of structure so most offsets are 15 bits or less
 	clSnapshot_t snapshots[PACKET_BACKUP];
 
+#ifdef RTCW_PORT
+#define CL_BASELINE( n ) SV_Baseline( n )      // the server is in the same program
+#else
+#define CL_BASELINE( n ) &cl.entityBaselines[n]
 	entityState_t entityBaselines[MAX_GENTITIES];   // for delta compression when not in previous frame
+#endif
 
 	entityState_t parseEntities[MAX_PARSE_ENTITIES];
 
@@ -205,7 +213,12 @@ typedef struct {
 	// these are our reliable messages that go to the server
 	int reliableSequence;
 	int reliableAcknowledge;                // the last one the server has executed
-	char reliableCommands[MAX_RELIABLE_COMMANDS][MAX_TOKEN_CHARS];
+#ifdef RTCW_PORT
+#define CL_RELIABLE_COMMANDS 64
+#else
+#define CL_RELIABLE_COMMANDS MAX_RELIABLE_COMMANDS
+#endif
+	char reliableCommands[CL_RELIABLE_COMMANDS][MAX_TOKEN_CHARS];
 
 	// server message (unreliable) and command (reliable) sequence
 	// numbers are NOT cleared at level changes, but continue to

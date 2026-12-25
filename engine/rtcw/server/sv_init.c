@@ -1153,3 +1153,7 @@ void SV_Shutdown( char *finalmsg ) {
 		CL_Disconnect( qfalse );
 }
 
+
+#ifdef RTCW_PORT
+entityState_t *SV_Baseline( int num ) { return &sv.svEntities[num].baseline; }     // for the client
+#endif

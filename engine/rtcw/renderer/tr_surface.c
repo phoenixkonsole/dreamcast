@@ -873,6 +873,11 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 	vec3_t oldOfsVec, newOfsVec;
 
 	qboolean hasComp;
+#ifdef RTCW_PORT
+	const void *R_Piece( int file, int offset, int size );
+	short *piece[2] = { NULL, NULL };
+	mdcXyzCompressed_t *compPiece[2] = { NULL, NULL };
+#endif
 
 	outXyz = tess.xyz[tess.numVertexes];
 	outNormal = tess.normal[tess.numVertexes];
@@ -891,6 +896,23 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 		}
 	}
 
+#ifdef RTCW_PORT
+	if ( surf->ofsXyzNormals < 0 ) {
+		const short *bases = ( const short * )( (byte *)surf + surf->ofsFrameBaseFrames );
+		const short *comps = ( const short * )( (byte *)surf + surf->ofsFrameCompFrames );
+		int f[2] = { backEnd.currentEntity->e.frame, backEnd.currentEntity->e.oldframe }, k, n = surf->numVerts;
+		for ( k = 0; k < 4; k++ ) {     // twice: the last one may have taken the place of the first
+			int base = -surf->ofsXyzNormals - 1 + bases[f[k & 1]] * n * 8;
+			piece[k & 1] = ( short * )R_Piece( surf->flags, base, n * 8 );
+			if ( surf->numCompFrames > 0 && comps[f[k & 1]] >= 0 ) {
+				compPiece[k & 1] = ( mdcXyzCompressed_t * )R_Piece( surf->flags, -surf->ofsXyzCompressed - 1 + comps[f[k & 1]] * n * 4, n * 4 );
+			}
+		}
+		newXyz = piece[0];
+		newNormals = newXyz + 3;
+		newXyzComp = compPiece[0];
+	}
+#endif
 	newXyzScale = MD3_XYZ_SCALE * ( 1.0 - backlerp );
 	newNormalScale = 1.0 - backlerp;
 
@@ -942,6 +964,13 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 			}
 		}
 
+#ifdef RTCW_PORT
+		if ( piece[1] ) {
+			oldXyz = piece[1];
+			oldNormals = oldXyz + 3;
+			oldXyzComp = compPiece[1];
+		}
+#endif
 		oldXyzScale = MD3_XYZ_SCALE * backlerp;
 		oldNormalScale = backlerp;
 
