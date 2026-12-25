@@ -38,8 +38,12 @@ int port_FreeMemory() {
   return 0x8d000000 - 65536 - (unsigned)sbrk(0) + mallinfo().fordblks;
 }
 
+extern int test_Start(char **argv, int max);
+extern void test_Frame();
+
 // Once per picture: every few seconds a line for the test log.
 void dc_Frame() {
+  test_Frame();
   static int frames, lastFrames;
   static int64_t last;
   frames++;
@@ -55,7 +59,10 @@ void dc_Frame() {
   lastFrames = frames;
 }
 
-static void *Run(void *) { return (void *)(intptr_t)d3_main(0, nullptr); }
+static void *Run(void *) {
+  static char *argv[16];
+  return (void *)(intptr_t)d3_main(test_Start(argv, 15), argv);
+}
 
 int main() {
   kthread_attr_t attr = {};

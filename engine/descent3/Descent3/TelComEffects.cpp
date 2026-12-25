@@ -1150,10 +1150,6 @@ bool CreateBmpScanline(tceffect *tce, const char *filename) {
     tce->bmpinfo.bm_handle = BAD_BITMAP_HANDLE;
     LOG_WARNING.printf("Unable to load bmp '%s'", filename);
   } else {
-    tce->bmpinfo.temp_bmhandle = bm_AllocBitmap(bm_w(tce->bmpinfo.bm_handle, 0), bm_h(tce->bmpinfo.bm_handle, 0), 0);
-    if (tce->bmpinfo.temp_bmhandle == -1)
-      tce->bmpinfo.temp_bmhandle = BAD_BITMAP_HANDLE;
-
     // create the chunk bitmap for use
     bm_CreateChunkedBitmap(tce->bmpinfo.bm_handle, &tce->bmpinfo.chunk_bmp);
   }
@@ -1206,6 +1202,8 @@ bool CreateBmpStretch(tceffect *tce, const char *filename) {
     tce->bmpinfo.bitmaps = mem_rmalloc<int>(total);
     if (!tce->bmpinfo.bitmaps)
       return false;
+    if (bm_PackTiles(tce->bmpinfo.bm_handle, "s", tce->bmpinfo.bitmaps, w_count, h_count))
+      return true;
 
     for (index = 0; index < total; index++) {
       tce->bmpinfo.bitmaps[index] = bm_AllocBitmap(64, 64, 0);

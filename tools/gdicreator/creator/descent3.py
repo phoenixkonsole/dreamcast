@@ -8,6 +8,9 @@ d3.pak (little endian):
     KIND_TEXTURE  for the PVR, twiddled, small levels first; VQ with the code
                   book in front. a = width | height << 16
     KIND_SOUND    ADPCM for the AICA, a = samples
+    KIND_PICTURE  no data; a picture of any other size, a as with textures. The
+                  file has the pixels; name#column,row are textures of its tiles
+                  and name#sCOLUMN,ROW smaller ones for a briefing's effect
 
 (c) 2026 Pascal Papara. Licensed under the GPL v3 like the engine.
 """
@@ -24,7 +27,7 @@ import numpy as np
 from .build import RESOURCES, Cancelled, DataError
 from .lang import tr
 
-KIND_FILE, KIND_TEXTURE, KIND_SOUND = 0, 1, 2
+KIND_FILE, KIND_TEXTURE, KIND_SOUND, KIND_PICTURE = 0, 1, 2, 3
 VQ, MIPMAPS, HOLES = 0x10, 0x20, 0x40
 ARGB1555, RGB565, ARGB4444 = 0, 1, 2            # b bits 8..11
 PACK = "d3.pak"
@@ -100,7 +103,8 @@ def to_rgba(p: np.ndarray, is4444: bool) -> np.ndarray:
     if is4444:
         channels = [(p >> s & 15) * 17 for s in (8, 4, 0, 12)]
     else:
-        channels = [(p >> s & 31) * 255 // 31 for s in (10, 5, 0)] + [(p >> 15) * 255]
+        # rounded up: pvrtex cuts off, the result would be one step darker
+        channels = [((p >> s & 31) * 255 + 30) // 31 for s in (10, 5, 0)] + [(p >> 15) * 255]
     return np.stack(channels, -1).astype(np.uint8)
 
 
@@ -176,7 +180,7 @@ def encode_texture(rgba: np.ndarray, is4444: bool, mipmaps: bool) -> tuple[bytes
     with tempfile.TemporaryDirectory() as tmp:
         Image.fromarray(rgba if fmt != RGB565 else rgba[:, :, :3]).save(os.path.join(tmp, "in.png"))
         command = ["pvrtex", "-i", "/t/in.png", "-o", "/t/out.dt", "-f", ("ARGB1555", "RGB565", "ARGB4444")[fmt], "-c"]
-        command += (["small"] if size < 128 else []) + (["-m"] if mipmaps else []) + (["-d", "0.4"] if fmt != ARGB1555 else [])
+        command += (["small"] if size < 128 else []) + (["-m"] if mipmaps else [])
         code, log = wasmtool.run(os.environ["PVRTEX_WASM"], command, {"/t": tmp})
         path = os.path.join(tmp, "out.dt")
         if code or not os.path.exists(path):
@@ -216,6 +220,21 @@ def _square(p: np.ndarray) -> bool:
     return w == h and 8 <= w <= 1024 and not w & (w - 1)
 
 
+def add_tiles(name: str, p: np.ndarray, pictures: list, result: dict) -> None:
+    """the way bm_CreateChunkedBitmap and CreateBmpStretch of the engine cut"""
+    h, w = p.shape
+    size = next((s for s in (32, 64) if min(w, h) <= s), 128)
+    for mark, s in (("", size), ("s", 64)) if name.endswith("bw.ogf") else (("", size),):
+        for y in range(0, h, s):
+            for x in range(0, w, s):
+                tile = np.zeros((s, s), np.uint16)
+                part = p[y:y + s, x:x + s]
+                tile[:part.shape[0], :part.shape[1]] = part
+                pictures.append((f"{name}#{mark}{x // s},{y // s}", [tile], False))
+    holes = HOLES if (p < 0x8000).any() else 0
+    result[name + "#"] = b"", w | h << 16, KIND_PICTURE | ARGB1555 << 8 | holes
+
+
 def convert(files: dict[str, bytes], progress=lambda done, total, text: None, cancelled=lambda: False) -> dict[str, tuple[bytes, int, int]]:
     """name -> data, a, b of the directory"""
     os.environ.setdefault("PVRTEX_WASM", os.path.join(RESOURCES, "pvrtex.wasm"))
@@ -239,6 +258,8 @@ def convert(files: dict[str, bytes], progress=lambda done, total, text: None, ca
                 pictures.append((name, levels, is4444))
             else:
                 result[name] = data, 0, KIND_FILE
+                if not is4444:
+                    add_tiles(name, levels[0], pictures, result)
         elif kind == ".wav":
             waves.append(name)
         elif kind not in SKIP:

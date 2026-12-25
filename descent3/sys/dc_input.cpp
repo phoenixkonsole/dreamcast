@@ -173,6 +173,8 @@ void PadInMenu() {
 }
 } // namespace
 
+void input_Push(const SDL_Event &e) { Push(e); }
+
 bool SDL_PollEvent(SDL_Event *e) {
   static bool started;
   if (!started)
@@ -192,7 +194,10 @@ bool SDL_PollEvent(SDL_Event *e) {
   return true;
 }
 
+extern bool test_ReadJoy(PortJoy *j);
 void port_ReadJoy(PortJoy *j) {
+  if (test_ReadJoy(j))
+    return;
   const cont_state_t *s = Pad();
   *j = PortJoy{};
   j->pov = JOYPOV_CENTER;

@@ -303,6 +303,7 @@
 #include <cstring>
 #include <cctype>
 #include <filesystem>
+#include <string>
 
 #include "cfile.h"
 #include "gr_port.h"
@@ -705,17 +706,35 @@ int bm_GetFileType(CFILE *infile, const char *dest) {
 // If mipped is non-zero, allocs extra space for mips and computes them
 bool bm_UsePack(int n, const char *filename) {
   const PackEntry *e = pack_Find(filename);
-  if (!e || e->kind() != PACK_TEXTURE)
+  if (e && e->kind() == PACK_FILE) // may be a picture in tiles
+    e = pack_Find((std::string(filename) + "#").c_str());
+  if (!e || (e->kind() != PACK_TEXTURE && e->kind() != PACK_PICTURE))
     return false;
   bms_bitmap &b = GameBitmaps[n];
   b.data16 = nullptr;
-  b.pack = pack_Index(e) + 1;
+  b.pack = e->kind() == PACK_TEXTURE ? pack_Index(e) + 1 : 0; // bm_data reads the pixels of a picture
   b.width = e->width();
   b.height = e->height();
   b.format = e->format() == PACK_4444 ? BITMAP_FORMAT_4444 : BITMAP_FORMAT_STANDARD;
   b.mip_levels = 1;
   b.flags = BF_CHANGED | BF_BRAND_NEW | (e->b & PACK_HOLES ? BF_TRANSPARENT : 0);
   grb_Preload(n);
+  return true;
+}
+
+bool bm_PackTiles(int handle, const char *kind, int *tiles, int across, int down) {
+  const bms_bitmap &b = GameBitmaps[handle];
+  if (b.data16 || b.pack || !b.name[0])
+    return false;
+  const std::string name = std::string(b.name) + "#" + kind;
+  if (!pack_Find((name + "0,0").c_str()))
+    return false;
+  for (int y = 0; y < down; y++)
+    for (int x = 0; x < across; x++) {
+      const int n = *tiles++ = bm_AllocNoMemBitmap(1, 1);
+      if (n < 0 || !bm_UsePack(n, (name + std::to_string(x) + "," + std::to_string(y)).c_str()))
+        Error("A tile of %s is missing", b.name);
+    }
   return true;
 }
 
@@ -1231,8 +1250,10 @@ uint16_t *bm_data(int handle, int miplevel) {
   if (!GameBitmaps[handle].data16 && !GameBitmaps[handle].pack && GameBitmaps[handle].name[0]) {
     // the renderer has it as a texture and gave the pixels back
     GameBitmaps[handle].flags |= BF_NOT_RESIDENT;
-    if (!bm_MakeBitmapResident(handle))
+    if (bm_page_in_file(handle) <= 0)
       return nullptr;
+    GameBitmaps[handle].flags &= ~BF_NOT_RESIDENT;
+    GameBitmaps[handle].flags |= BF_CHANGED | BF_BRAND_NEW;
   }
   if (!GameBitmaps[handle].data16 && GameBitmaps[handle].pack) {
     // somebody wants to see the pixels
@@ -1505,6 +1526,10 @@ bool bm_CreateChunkedBitmap(int bm_handle, chunked_bitmap *chunk) {
   // Allocate memory to hold our list of pieces
   bm_array = (int *)mem_malloc(how_many_down * how_many_across * sizeof(int));
   ASSERT(bm_array);
+  if (bm_PackTiles(bm_handle, "", bm_array, how_many_across, how_many_down)) {
+    *chunk = {bw, bh, how_many_across, how_many_down, bm_array};
+    return true;
+  }
   for (i = 0; i < how_many_down * how_many_across; i++) {
     bm_array[i] = bm_AllocBitmap(iopt, iopt, 0);
     ASSERT(bm_array[i] > -1);

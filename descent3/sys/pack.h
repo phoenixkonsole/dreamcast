@@ -12,7 +12,7 @@ struct PackEntry {
   int format() const { return b >> 8 & 15; }
   int missingCodes() const { return (b >> 16) * 4; } // short VQ code books
 };
-enum { PACK_FILE, PACK_TEXTURE, PACK_SOUND };
+enum { PACK_FILE, PACK_TEXTURE, PACK_SOUND, PACK_PICTURE };
 enum { PACK_VQ = 0x10, PACK_MIPMAPS = 0x20, PACK_HOLES = 0x40 };
 enum { PACK_1555, PACK_565, PACK_4444 };
 

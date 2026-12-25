@@ -36,6 +36,7 @@ struct Slot {
   uint32_t tcw;     // texture control word
   uint32_t bytes;
   int frame;        // last use
+  int16_t pack;     // the entry of d3.pak it was made from
   float us, vs;     // part of the texture that is the picture
   uint8_t size;     // the size bits of the TSP word
   bool opaque4444;
@@ -261,14 +262,16 @@ Slot *BitmapSlot(int handle) {
     Uploads++;
     const PackEntry *e = bm_PackEntry(handle);
     if (e && !b.data16) {
-      if (!UploadPack(s, e, true))
+      if (!(s.mem && s.pack == b.pack) && !UploadPack(s, e, true))
         return nullptr;
+      s.pack = b.pack;
     } else {
       const uint16_t *p = bm_data(handle, 0);
       const bool is4444 = b.format == BITMAP_FORMAT_4444;
       if (!p || !UploadPixels(s, p, b.width, b.height, is4444 ? PACK_4444 : PACK_1555, true))
         return nullptr;
       s.opaque4444 = is4444 && (b.flags & BF_MIPMAPPED);
+      s.pack = 0;
       // A picture from a file can be read again: the texture is enough.
       // bm_data does that.
       if (b.name[0] && !e) {
@@ -331,7 +334,11 @@ void grb_Preload(int handle) {
   if (!Up || !e || GameBitmaps[handle].data16)
     return;
   Slot &s = Bm[handle];
+  if (s.mem && s.pack == GameBitmaps[handle].pack)
+    return;
+  s.pack = 0;
   if (UploadPack(s, e, false)) {
+    s.pack = GameBitmaps[handle].pack;
     GameBitmaps[handle].flags &= ~(BF_CHANGED | BF_BRAND_NEW);
     s.frame = Frame;
   }

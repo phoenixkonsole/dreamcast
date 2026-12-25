@@ -49,6 +49,7 @@
  * $NoKeywords: $
  */
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -516,90 +517,35 @@ void RenderBmpScanline(tceffect *tce, float frametime, int xoff, int yoff, bool 
     return;
   }
 
-  bool changed = true;
-  bool done;
-  int x, y;
-  int sbm_handle = tce->bmpinfo.bm_handle;
-  int dbm_handle = tce->bmpinfo.temp_bmhandle;
-  uint16_t *src, *dest;
-  int rowsize, w, h, xx, yy, stage;
-  float k;
-  if (dbm_handle == BAD_BITMAP_HANDLE)
-    goto done_scanline;
-  bm_ClearBitmap(dbm_handle);
-
-  x = 0;
-  y = 0;
-  done = false;
-
-  k = tce->age / tce->speed;
-
-  if (k > 1.2)
-    goto done_scanline;
-  if (k > 1.0) {
-    k = 1.0;
-    done = 1;
-  }
-  if (tce->flags == TC_BMPF_OUT) {
-    k = 1.0 - k;
-  }
-  src = bm_data(sbm_handle, 0);
-  dest = bm_data(dbm_handle, 0);
-  rowsize = bm_w(sbm_handle, 0);
-  w = bm_w(sbm_handle, 0);
-  h = bm_h(sbm_handle, 0);
-  for (yy = stage = 0; yy < h; yy++) {
-    int span_width;
-    span_width = w * ((k - ((float)stage / N_FADE_STAGES)) * N_FADE_STAGES);
-    if (span_width < 0)
-      span_width = 0;
-    if (span_width > w)
-      span_width = w;
-    for (xx = 0; xx < span_width; xx++)
-      if (dest && src)
-        *dest++ = *src++;
-
-    dest += (rowsize - xx);
-    src += (w - span_width);
-    switch (stage) {
-    case 0:
-      stage = 2;
-      break;
-    case 1:
-      stage = 3;
-      break;
-    case 2:
-      stage = 1;
-      break;
-    case 3:
-      stage = 0;
-      break;
-    }
-  }
-  // we now chunk the bitmap (this is slow, the above should be done right to the chunk)
-  if (changed) {
-    int dim = bm_w(tce->bmpinfo.chunk_bmp.bm_array[0], 0);
-    int how_many_across = tce->bmpinfo.chunk_bmp.w;
-    int bh = tce->bmpinfo.chunk_bmp.ph;
-    int bw = tce->bmpinfo.chunk_bmp.pw;
-    uint16_t *src_data = bm_data(dbm_handle, 0);
-    int x, y;
-    for (y = 0; y < bh; y++) {
-      for (x = 0; x < bw; x++) {
-        int piece_y = y / dim;
-        int piece_x = x / dim;
-        int sub_x = x % dim;
-        int sub_y = y % dim;
-        int bm = tce->bmpinfo.chunk_bmp.bm_array[piece_y * how_many_across + piece_x];
-        uint16_t *dest_data = bm_data(bm, 0);
-        uint16_t pix = src_data[y * bw + x];
-        dest_data[sub_y * dim + sub_x] = pix;
+  // The lines of the picture grow, every fourth one ahead of the others.
+  const float k = tce->age / tce->speed;
+  const int px = tce->pos_x + glitch_dx + xoff, py = tce->pos_y + glitch_dy + yoff;
+  chunked_bitmap &c = tce->bmpinfo.chunk_bmp;
+  if (k > 1.2f || !c.pw) {
+    BltBmpToScreen(px, py, &c);
+  } else {
+    static const uint8_t order[4] = {0, 2, 1, 3};
+    const float shown = tce->flags == TC_BMPF_OUT ? 1.0f - std::min(k, 1.0f) : std::min(k, 1.0f);
+    const int dim = bm_w(c.bm_array[0], 0);
+    rend_SetZBufferState(0);
+    rend_SetAlphaType(AT_CONSTANT_TEXTURE);
+    rend_SetAlphaValue(255);
+    rend_SetLighting(LS_NONE);
+    rend_SetColorModel(CM_MONO);
+    rend_SetOverlayType(OT_NONE);
+    rend_SetWrapType(WT_CLAMP);
+    for (int y = 0; y < c.ph; y++) {
+      const float part = (shown - (float)order[y & 3] / N_FADE_STAGES) * N_FADE_STAGES;
+      const int span = c.pw * std::clamp(part, 0.0f, 1.0f);
+      const float v = (float)(y % dim) / dim;
+      for (int x = 0; x < span; x += dim) {
+        const int w = std::min(dim, span - x);
+        rend_DrawScaledBitmap(px + x, py + y, px + x + w, py + y + 1, c.bm_array[y / dim * c.w + x / dim], 0, v,
+                              (float)w / dim, v + 1.0f / dim);
       }
     }
-    UploadChunk(&tce->bmpinfo.chunk_bmp);
+    rend_SetZBufferState(1);
   }
-done_scanline:
-  BltBmpToScreen(tce->pos_x + glitch_dx + xoff, tce->pos_y + glitch_dy + yoff, &tce->bmpinfo.chunk_bmp);
   tce->age += frametime;
 }
 void RenderBmpInvert(tceffect *tce, float frametime, int xoff, int yoff, bool ok_to_render) {
