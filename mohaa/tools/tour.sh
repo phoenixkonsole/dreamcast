@@ -5,6 +5,7 @@
 #   FLYCAST=scripts/flycast-flatpak.sh mohaa/tools/tour.sh disc.gdi OUTDIR [seconds]
 #
 # WALK=n: a disc without tour, stops after n times 300 frames.
+# UNTIL=text: any other disc, stops when the text (a regular expression) is in the log.
 # Needs Xvfb and ImageMagick.
 set -eu
 image=$(realpath "$1"); mkdir -p "$2"; out=$(realpath "$2"); limit=${3:-50}
@@ -27,8 +28,10 @@ while (( SECONDS < end )) && kill -0 $emu 2>/dev/null; do
         taken=$now
     fi
     [ -z "${WALK:-}" ] || (( $(grep -c '300 frames' "$out/log.txt") < WALK )) || { import -display $display -window root "$out/walk.png"; break; }
+    [ -z "${UNTIL:-}" ] || ! grep -q "$UNTIL" "$out/log.txt" || { import -display $display -window root "$out/until.png"; break; }
     grep -q 'tour complete\|\[moh\] Error' "$out/log.txt" && break
     sleep 0.05
 done
 grep '^\[moh\]' "$out/log.txt" || tail -20 "$out/log.txt"
+[ -z "${UNTIL:-}" ] || { grep -q "$UNTIL" "$out/log.txt"; exit; }
 [ -n "${WALK:-}" ] && grep -q '300 frames' "$out/log.txt" || grep -q 'tour complete' "$out/log.txt"
