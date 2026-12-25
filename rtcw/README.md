@@ -86,6 +86,10 @@ Das Fernglas geht nur, wenn man eines hat; in `crypt1` ist es von Anfang an
 dabei. Zur Seite lehnen liegt auf keiner Taste. Die Belegung steht in
 `rtcw/sys/rt_pad.c`.
 
+Für Tests und Videos gibt es einen Autopiloten (`rtcw/sys/rt_auto.c`): Der
+Schritt `auto X Y X Y ...` in einem Testskript lässt die Figur diese Punkte
+ablaufen und auf sichtbare Gegner schießen. Im normalen Spiel ist er aus.
+
 Eine Maus geht auch.
 
 ## Spielstände
