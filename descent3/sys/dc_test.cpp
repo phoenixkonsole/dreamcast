@@ -155,6 +155,11 @@ void Do(const char *c) {
       Key(*k, true), Key(*k, false);
   } else if (sscanf(c, "warp %d", &x) == 1) {
     Warp(x);
+  } else if (sscanf(c, "meet %d", &x) == 1) { // in a network game: put player x in front of me
+    object *o = &Objects[Players[Player_num].objnum], *it = &Objects[Players[x].objnum];
+    vector pos = it->pos - o->orient.fvec * 25.0f;
+    ObjSetPos(o, &pos, it->roomnum, nullptr, true);
+    o->mtype.phys_info.velocity = vector{};
   } else if (sscanf(c, "tour %f", &TourTime) == 1) {
     Tour = 0;
   } else if (sscanf(c, "shot %39s", a) == 1) {

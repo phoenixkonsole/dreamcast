@@ -99,7 +99,9 @@ uint16_t gspy_listenport;
 
 void gspy_StartGame(char *name) {
   gspy_last_heartbeat = timer_GetTime() - GSPY_HEARBEAT_INTERVAL;
+#ifndef D3_PORT // the service is gone, and its socket was never opened
   gspy_game_running = true;
+#endif
 }
 
 void gspy_EndGame() { gspy_game_running = false; }
