@@ -206,6 +206,7 @@ static void tlb_flush(x86cpu *c) {'''),
                 uint32_t n = c->left, k;
                 if (c->yield_hook && c->yield_left < n) n = c->yield_left;
                 if ((k = RUN86(c, stop_eip, n))) {
+                    if (k > n) k = n;           /* a block may go past the end: the counters must not pass 0 */
                     c->left -= k;
                     if (c->yield_hook) c->yield_left -= k;
                     if (c->eip == stop_eip) break;
@@ -308,7 +309,8 @@ struct qwin; uint32_t qw_flat_free(void *w);
                      ('    uint8_t *p = x86_host_ptr(&w->cpu, a);\n    if (!p) return 0;', '    if ((a & ~X86_PAGE_MASK) != mix_page) { mix_page = a & ~X86_PAGE_MASK; mix_mem = x86_host_ptr(&w->cpu, mix_page); }\n    uint8_t *p = mix_mem + (a & X86_PAGE_MASK);\n    if (!mix_mem) return 0;'),
                      ('if (g_board < 0) g_board = R64(0) == BOARD_ID_MAGIC;', 'if (g_board < 0) g_board = dcs_open();'), ('R32(AUDIO_QUEUED)', 'dcs_queued()'),
                      ('    R64(AUDIO_ADDR) = (uint64_t)(uintptr_t)g_out;\n    R32(AUDIO_FRAMES) = n;\n    R32(AUDIO_GO) = 1;', '    dcs_put(g_out, n);')],
-    'threads.c': [# the stacks of threads that have ended are free again, and so are their places when there is no other
+    'threads.c': [('    memset(x86_host_ptr(C, teb), 0, 0x1000);', '    { uint32_t k; for (k = 0; k < 0x1000u; k += 4) x86_wr32(C, teb + k, 0); }     /* it may lie in two pages */'),
+                  # the stacks of threads that have ended are free again, and so are their places when there is no other
                   ('    uint32_t id, start, param, teb, exit_code;', '    uint32_t id, start, param, teb, exit_code, stack;'),
                   ('    if (i >= QT_MAX) return -1;\n    t = &g_t[i];', '''    for (k = 1; k < QT_MAX; k++) if (g_t[k].used && g_t[k].done && k != g_cur) {
         t = &g_t[k];
@@ -331,7 +333,28 @@ struct qwin; uint32_t qw_flat_free(void *w);
                  ('    WR32(p + 16, 1024u << 20); WR32(p + 20, 900u << 20);', '    WR32(p + 16, 64u << 20); WR32(p + 20, 48u << 20);')],
     'files.c': [('#if !defined(__AROS__) && !defined(__m68k64__)', '#if !defined(__AROS__) && !defined(__m68k64__) && !defined(QRX_DC)'), ('#define QF_MAX 512', '#define QF_MAX 48'), ('    char dir[1024], pat[256];', '    char dir[400], pat[256];'), ('    char host[1100]; ', '    char host[400]; '),
                 # the disc cannot be written: a file that is not there is one of the RAM disk
-                ('    host_path(rel, host, max);\n}', '    host_path(rel, host, max);\n    { struct stat st; const char *b = strrchr(host, \'/\'); if (!strncmp(host, "/cd/", 4) && b && b[1] && stat(host, &st)) { char t[256]; snprintf(t, sizeof t, "/ram/%s", b + 1); snprintf(host, max, "%s", t); } }\n}')],
+                # the disc cannot be written: what a program writes is in the RAM disk, by its last name, and found there first
+                ('    host_path(rel, host, max);\n}', '''    host_path(rel, host, max);
+    {
+        struct stat st;
+        const char *b = strrchr(host, '/');
+        char t[256];
+        b = b ? b + 1 : host;
+        if (host[0] != '/' && !strchr(host, ':')) { if (!getcwd(t, sizeof t)) t[0] = 0; } else snprintf(t, sizeof t, "%s", host);
+        if (!strncmp(t, "/cd", 3) && (!t[3] || t[3] == '/') && *b && strcmp(b, ".") && strcmp(b, "..") && !strpbrk(b, "*?")) {
+            snprintf(t, sizeof t, "/ram/%s", b);
+            if (stat(t, &st) == 0 || stat(host, &st)) snprintf(host, max, "%s", t);
+        }
+    }
+}'''),
+                ('    fp = fopen(host, mode);\n    if (!fp && !strcmp(mode, "r+b"))', '''    fp = fopen(host, mode);
+    if (!fp && mode[0] == 'w' && strncmp(host, "/ram/", 5)) {
+        char t[256];
+        const char *b = strrchr(host, '/');
+        snprintf(t, sizeof t, "/ram/%s", b ? b + 1 : host);
+        if ((fp = fopen(t, mode)) != NULL) snprintf(host, sizeof host, "%s", t);
+    }
+    if (!fp && !strcmp(mode, "r+b"))''')],
     'com.c': [('#define EXP_MAX 4096', '#define EXP_MAX 128'), ('#define PRX_MAX 4096', '#define PRX_MAX 128'), ('#define TH_MAX 8192', '#define TH_MAX 512')],
     'extra.c': [('#define QW_MAXENV 128', '#define QW_MAXENV 40'), ('static char g_env[QW_MAXENV][1024];', 'static char g_env[QW_MAXENV][256];'), ('U("SetWindowPlacement", x_ok1, 2)', 'U("SetWindowPlacement", x_SetWindowPlacement, 2)'),
                 # Notepad asks for a file's title, and the file dialogs exist as Unicode functions too (cancelled at once)

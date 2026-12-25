@@ -51,6 +51,10 @@ retry:
     }
     if (!b->q && again == 1 && (again = 2, drop_pictures(w))) goto retry;
     if (!b->q && again && (again = 0, qw_flat_give((t->cw + 40u) * (t->ch + b->mbh + 40u) * 2u))) goto retry;
+    if (!b->q && t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H && !b->mbh) {     /* it covers the screen: the picture in video memory alone will do */
+        t->x = t->y = 0;
+        b->q = qwin_open(0, 0, QRX_SCREEN_W, QRX_SCREEN_H, title, QWF_FULLSCREEN | QWF_NOBACKING);
+    }
     if (!b->q) { uint32_t f, a, v; qrx_meminfo(&f, &a, &v); free(b); qw_log(w, "no memory for a window of %dx%d (%lu KB free, %lu KB of video memory)", t->cw, t->ch, (unsigned long)f / 1024, (unsigned long)v / 1024); return; }
     b->q->icon = 0x3B82F6;
     b->q->user = b;

@@ -24,6 +24,8 @@ static int cascade;
 
 void qrx_lock(void) { mutex_lock(&wm_mutex); }
 void qrx_unlock(void) { mutex_unlock(&wm_mutex); }
+int qrx_trylock(int ms) { return mutex_lock_timed(&wm_mutex, ms) == 0; }
+int video_owner(void) { kthread_t *t = wm_mutex.holder; return t > (kthread_t *)0x8C000000 ? (int)t->tid : -1; }
 void video_dirty(void) { need = 1; }
 
 /* The PowerVR has one stride register for a whole scene. All pictures therefore live in one sheet

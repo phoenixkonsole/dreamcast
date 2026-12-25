@@ -121,6 +121,25 @@ void qrx_free(void *u)
     mutex_unlock(&plock);
     free(own ? (uint8_t *)u - PAD(h) : u);
 }
+/* For developers: the first block of the program whose neighbours or size were written over, or NULL */
+void *qrx_heap_bad(uint32_t *size)
+{
+    QProc *p = me;
+    QAlloc *h, *bad = NULL;
+    if (!p) return NULL;
+    mutex_lock(&plock);
+    for (h = p->mem.next; h != &p->mem && !bad; h = h->next) {
+        uint32_t n, sz, *raw;
+        if ((uint32_t)h < 0x8C000000 || (uint32_t)h >= 0x8D000000 || ((uint32_t)h & 7) || h->p != p || h->next->prev != h) { bad = h; break; }
+        n = h->size & 0xFFFFFF;
+        raw = (uint32_t *)((uint8_t *)(h + 1) - (16u << (h->size >> 24)));
+        sz = raw[-1] & ~7u;
+        if (sz < n + 16 || sz > n + (16u << (h->size >> 24)) + 256 || !(((uint32_t *)((uint8_t *)raw + sz))[-1] & 1)) bad = h;
+    }
+    mutex_unlock(&plock);
+    if (bad && size) *size = bad->size & 0xFFFFFF;
+    return bad ? bad + 1 : NULL;
+}
 void *qrx_calloc(size_t a, size_t b)
 {
     void *p;
@@ -598,12 +617,16 @@ static void prof_tick(uint32_t code, void *d)
 }
 static int prof_thread(kthread_t *t, void *d)
 {
-    char l[160], *q = l;
+    char l[360], *q = l;
     uint32_t *sp = (uint32_t *)t->context.r[15];
     int i, n = 0;
     (void)d;
     q += snprintf(q, 100, "THREAD %d %s state %d, waits for %s %p, PC %lx PR %lx, calls", (int)t->tid, t->label, t->state, t->wait_msg ? t->wait_msg : "-", t->wait_obj, (unsigned long)t->context.pc, (unsigned long)t->context.pr);
-    for (i = 0; i < 160 && n < 5 && ((uint32_t)sp & 3) == 0; i++) if (sp[i] > 0x8C010000 && sp[i] < 0x8C0E0000) { q += snprintf(q, 12, " %lx", (unsigned long)sp[i]); n++; }
+    for (i = 0; i < 400 && n < 16 && ((uint32_t)sp & 3) == 0; i++) {
+        QProc *p;
+        if (sp[i] > 0x8C010000 && sp[i] < 0x8C0E0000) { q += snprintf(q, 12, " %lx", (unsigned long)sp[i]); n++; }
+        else for (p = proc_list; p; p = p->next) if (sp[i] - (uint32_t)p->image < p->image_size) { q += snprintf(q, 12, " +%lx", (unsigned long)(sp[i] - (uint32_t)p->image)); n++; break; }
+    }
     strcpy(q, "\n"); serial_write(l);
     return 0;
 }
@@ -616,4 +639,21 @@ void proc_prof(int show)
     thd_each(prof_thread, NULL);
     for (i = 0; i < nprof && i < 2048; i++) { char t[40]; snprintf(t, sizeof t, "PC %lx %lx\n", (unsigned long)prof[i].pc, (unsigned long)(prof[i].pr - prof_base)); serial_write(t); }
 }
+/* Startup: debug. Somebody who keeps the window system for seconds: where the threads are */
+static void *watch(void *p)
+{
+    int said = 0;
+    (void)p;
+    for (;;) {
+        thd_sleep(2000);
+        if (qrx_trylock(3000)) { qrx_unlock(); said = 0; continue; }
+        if (!said) { char l[60]; snprintf(l, sizeof l, "STUCK: the window system belongs to thread %d\n", video_owner()); serial_write(l); thd_each(prof_thread, NULL); }
+        said = 1;
+    }
+    return NULL;
+}
+/* Startup: "profile N": the profile of the ten seconds from second N on, without a terminal */
+static void *profile(void *p) { thd_sleep((int)(intptr_t)p * 1000); proc_prof(0); thd_sleep(10000); proc_prof(1); return NULL; }
+void proc_profile(int s) { thd_create(1, profile, (void *)(intptr_t)s); }
+void proc_watch(void) { thd_create(1, watch, NULL); }
 void proc_init(void) { }

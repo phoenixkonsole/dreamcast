@@ -36,6 +36,10 @@ void video_free_later(void *tex);
 void qwin_drop_picture(QWin *w);         /* what it shows comes from elsewhere from now on */
 int sheet_free_now(void *tex);
 extern int hg_debug;
+int qrx_trylock(int ms);
+int video_owner(void);
+void proc_watch(void);
+void proc_profile(int second);
 int hg_pending(void);                     /* qhg.c: triangles of the Windows programs */
 int hg_direct(int blocked);
 int hg_windows(void);
