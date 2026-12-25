@@ -299,6 +299,8 @@ public:
 #ifdef ID_DREAMCAST_PORT
 							// NULL if it is not in memory (DeclByIndex creates it)
 	virtual idDecl *		DC_ParsedDecl( declType_t type, int index ) = 0;
+							// without creating it, as DeclByIndex would
+	virtual const char *	DC_DeclName( declType_t type, int index ) = 0;
 							// frees what nobody points to any more (HeapScan_dc.h);
 							// it is read again when somebody asks for it by name
 	virtual int				DC_FreeUnusedDecls( bool materials ) = 0;

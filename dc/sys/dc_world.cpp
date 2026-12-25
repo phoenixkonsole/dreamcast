@@ -56,7 +56,8 @@ const int	MAX_TEXTURES = 320;
 const int	MAX_LIGHTS = 4;
 
 enum { OPAQUE_MODE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS };
-enum { FULLBRIGHT = 1, TWOSIDED = 2, BLACK = 4 };		// BLACK: only the alpha of the texture counts
+// BLACK: only the alpha of the texture counts, MOVING: see Animate
+enum { FULLBRIGHT = 1, TWOSIDED = 2, BLACK = 4, MOVING = 8 };
 
 // ----------------------------------------------------------- file formats
 
@@ -116,7 +117,8 @@ struct Resource {
 	int			size;
 	int			lastUsed;
 	pvr_ptr_t	base;		// textures: start of the code book
-	int			format, side;
+	int			format;
+	short		side, grid;	// grid x grid pictures of a strip, 0: a plain one
 };
 
 Container	mapFile, modelFile;
@@ -130,6 +132,7 @@ ImageEntry *	images;			// textures by image name, for GUIs
 int			numImages;
 Resource	blobs[MAX_BLOBS], textures[MAX_TEXTURES];
 idList<short> materialOfDecl;	// index of the decl to index in materials, -2: not looked up
+idList<short> declOfMaterial;	// the other way, empty: not looked up
 idStr		mapName;
 Lamp *		lamps;
 int			numLamps, lampTime;
@@ -348,6 +351,7 @@ Resource *Texture( unsigned offset ) {
 		// a small code book is stored without its unused first entries
 		r->base = (byte *)mem - ( 255 - head.lastEntry ) * 8;
 		r->mem = mem;
+		r->grid = head.pad[0] & 15;
 		if ( !ok ) {
 			pvr_mem_free( mem );
 			r->mem = NULL;
@@ -424,6 +428,16 @@ static_assert( sizeof( Out ) == sizeof( pvr_vertex_t ), "sent as it is" );
 
 Out		work[MAX_CHUNK_VERTS + 8] __attribute__( ( aligned( 32 ) ) );
 unsigned	brightColor;		// of surfaces without lighting
+
+// Materials that change with the time or the entity, set by Animate for what is
+// drawn next.
+struct Animation {
+	bool		matrix;
+	byte		quads;			// 0, DFRM_SPRITE or DFRM_TUBE
+	bool		colored;
+	unsigned	color;
+	float		m[2][3];		// of the texture coordinates
+} anim;
 int		highlight;			// 0..256, what the player of The Dark Mod aims at
 bool	twoSided;			// of the material: nothing is turned away
 float	leastTurn;			// twice the pixels a triangle must have, see BalanceMemory
@@ -1271,6 +1285,77 @@ const CoarseChunk *Coarse( const byte *blob, const Chunk &c ) {
 	return off * off < allowed * allowed * d.LengthSqr() ? coarse : NULL;
 }
 
+// Turns a quad to the viewer, as R_AutospriteDeform and R_TubeDeform do. The
+// corners are given as LoadMatrix leaves them, first the two of one edge, then
+// those of the opposite one in the same direction.
+void TurnQuad( Out *const *q, int how ) {
+	idVec3 p[4], mid( 0.0f, 0.0f, 0.0f );		// right, up, ahead
+	for ( int i = 0; i < 4; i++ ) {
+		const Out &o = *q[i];
+		p[i].Set( ( o.x - 320.0f * o.w ) / view.sx, ( 240.0f * o.w - o.y ) / view.sy, o.w );
+		mid += p[i] * 0.25f;
+	}
+	if ( how == DFRM_SPRITE ) {
+		const float r = ( p[0] - mid ).Length() * 0.707f;
+		const float u = ( q[0]->u + q[1]->u + q[2]->u + q[3]->u ) * 0.25f, v = ( q[0]->v + q[1]->v + q[2]->v + q[3]->v ) * 0.25f;
+		for ( int i = 0; i < 4; i++ ) {
+			p[i].Set( mid.x + ( q[i]->u > u ? r : -r ), mid.y + ( q[i]->v > v ? -r : r ), mid.z );
+		}
+	} else {
+		static const byte edges[2][2][2] = { { { 0, 1 }, { 2, 3 } }, { { 0, 2 }, { 1, 3 } } };
+		const byte ( *e )[2] = edges[( p[1] - p[0] ).LengthSqr() > ( p[2] - p[0] ).LengthSqr()];		// the short ones
+		const idVec3 a = ( p[e[0][0]] + p[e[0][1]] ) * 0.5f, b = ( p[e[1][0]] + p[e[1][1]] ) * 0.5f;
+		idVec3 across = ( b - a ).Cross( mid );
+		if ( across.Normalize() < 0.001f ) {
+			return;
+		}
+		if ( across * ( p[e[0][1]] - p[e[0][0]] ) < 0.0f ) {
+			across = -across;
+		}
+		for ( int k = 0; k < 2; k++ ) {
+			const float half = ( p[e[k][1]] - p[e[k][0]] ).Length() * 0.5f;
+			const idVec3 &m = k ? b : a;
+			p[e[k][0]] = m - across * half;
+			p[e[k][1]] = m + across * half;
+		}
+	}
+	for ( int i = 0; i < 4; i++ ) {
+		Out &o = *q[i];
+		o.w = p[i].z;
+		o.x = 320.0f * o.w + view.sx * p[i].x;
+		o.y = 240.0f * o.w - view.sy * p[i].y;
+	}
+}
+
+ID_INLINE void MoveTexture( Out &o ) {
+	const float u = o.u, v = o.v;
+	o.u = anim.m[0][0] * u + anim.m[0][1] * v + anim.m[0][2];
+	o.v = anim.m[1][0] * u + anim.m[1][1] * v + anim.m[1][2];
+}
+
+// Applies anim to work. Returns true if some of it is too near for EmitStrips.
+bool AnimateChunk( const byte *s, int bytes, int n, bool clip ) {
+	if ( anim.quads ) {
+		for ( const byte *end = s + bytes; s < end && *s >= 3; s += *s + 1 ) {
+			if ( *s == 4 && s[1] < n && s[2] < n && s[3] < n && s[4] < n ) {
+				Out *q[4] = { &work[s[1]], &work[s[2]], &work[s[3]], &work[s[4]] };
+				TurnQuad( q, anim.quads );
+			}
+		}
+		twoSided = true;
+		clip = false;
+		for ( int i = 0; i < n; i++ ) {
+			clip |= work[i].w < NEAR_Z;
+		}
+	}
+	if ( anim.matrix ) {
+		for ( int i = 0; i < n; i++ ) {
+			MoveTexture( work[i] );
+		}
+	}
+	return clip;
+}
+
 __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 	TIME_PART( PART_MAP );
 	const Vertex *v = (const Vertex *)( blob + c.data );
@@ -1305,11 +1390,12 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Ch
 			}
 		}
 	}
-	if ( coarse ) {
-		EmitStrips( blob + c.data - coarse->before, coarse->bytes, n, clip );
-	} else {
-		EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, n, clip );
+	const byte *strips = coarse ? blob + c.data - coarse->before : blob + c.data + c.numVerts * sizeof( Vertex );
+	const int bytes = coarse ? coarse->bytes : c.stripBytes;
+	if ( anim.matrix || anim.quads ) {
+		clip = AnimateChunk( strips, bytes, n, clip );
 	}
+	EmitStrips( strips, bytes, n, clip );
 	statTris += c.numTris;
 }
 
@@ -1419,7 +1505,11 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, cons
 	if ( !bright ) {
 		ShadeAngles( n );
 	}
-	EmitStrips( blob + c.strips, c.stripBytes, n, nearest < NEAR_Z );
+	bool clip = nearest < NEAR_Z;
+	if ( anim.matrix || anim.quads ) {
+		clip = AnimateChunk( blob + c.strips, c.stripBytes, n, clip );
+	}
+	EmitStrips( blob + c.strips, c.stripBytes, n, clip );
 }
 
 bool WithinEdge( const idVec3 &p, const idVec3 &a, const idVec3 &b, float radiusSqr ) {
@@ -1601,6 +1691,50 @@ int DrawRuns( const V *verts, const I *indexes, int numIndexes, bool bright ) {
 	return done;
 }
 
+// A model of quads that face the viewer, four vertices each. False: it is none.
+template<class V, class I>
+bool DrawQuads( const V *verts, const I *indexes, int numVerts, int numIndexes, bool bright ) {
+	if ( ( numVerts & 3 ) || numIndexes != numVerts / 4 * 6 ) {
+		return false;
+	}
+	for ( int i = 0; i < numVerts; i += 4, indexes += 6 ) {
+		for ( int k = 0; k < 6; k++ ) {
+			if ( (unsigned)( (int)indexes[k] - i ) > 3 ) {
+				return i != 0;
+			}
+		}
+		for ( int k = 0; k < 4; k++ ) {
+			Corner3( verts[i + k], work[k], normals[k] );
+			work[k].color = brightColor;
+		}
+		if ( !bright ) {
+			ShadeNormals( 4 );
+		}
+		// the corner that only the second triangle has lies across from the one only the first has
+		int only = 6 - ( indexes[0] - i ) - ( indexes[1] - i ) - ( indexes[2] - i ), other = 6 - ( indexes[3] - i ) - ( indexes[4] - i ) - ( indexes[5] - i );
+		int side[2], n = 0;
+		for ( int k = 0; k < 4 && n < 2; k++ ) {
+			if ( k != only && k != other ) {
+				side[n++] = k;
+			}
+		}
+		if ( only == other ) {
+			return i != 0;
+		}
+		Out *q[4] = { &work[other], &work[side[0]], &work[side[1]], &work[only] };
+		TurnQuad( q, anim.quads );
+		if ( anim.matrix ) {
+			for ( int k = 0; k < 4; k++ ) {
+				MoveTexture( work[k] );
+			}
+		}
+		twoSided = true;
+		EmitClipped( *q[0], *q[1], *q[2] );
+		EmitClipped( *q[2], *q[1], *q[3] );
+	}
+	return true;
+}
+
 void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool bright ) {
 	TIME_PART( PART_MODEL );
 	if ( tri->dcVideo ) {
@@ -1616,7 +1750,10 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 	if ( !bright ) {
 		SetupLights( e );
 	}
-	const int before = DrawRuns( tri->verts, tri->indexes, tri->numIndexes, bright );
+	if ( anim.quads && DrawQuads( tri->verts, tri->indexes, tri->numVerts, tri->numIndexes, bright ) ) {
+		return;
+	}
+	const int before = anim.matrix ? 0 : DrawRuns( tri->verts, tri->indexes, tri->numIndexes, bright );
 	for ( int i = before; i + 2 < tri->numIndexes; i += 3 ) {
 		const Out *t[3];
 		Out spare[2];
@@ -1636,6 +1773,9 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 				o.u = v.st.x;
 				o.v = v.st.y;
 				o.color = bright ? brightColor : Shade( v.normal );
+				if ( anim.matrix ) {
+					MoveTexture( o );
+				}
 			}
 			t[k] = &o;
 		}
@@ -1732,7 +1872,10 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 	if ( !bright ) {
 		SetupLights( e );
 	}
-	const int before = DrawRuns( verts, indexes, head.numIndexes, bright );
+	if ( anim.quads && DrawQuads( verts, indexes, head.numVerts, head.numIndexes, bright ) ) {
+		return;
+	}
+	const int before = anim.matrix ? 0 : DrawRuns( verts, indexes, head.numIndexes, bright );
 	for ( int i = before; i + 2 < head.numIndexes; i += 3 ) {
 		const Out *t[3];
 		Out spare[2];
@@ -1752,6 +1895,9 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 				o.u = v.st[0];
 				o.v = v.st[1];
 				o.color = bright ? brightColor : Shade( idVec3( v.normal[0], v.normal[1], v.normal[2] ) * ( 1.0f / 127.0f ) );
+				if ( anim.matrix ) {
+					MoveTexture( o );
+				}
 			}
 			t[k] = &o;
 		}
@@ -3004,6 +3150,122 @@ bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *plan
 	return false;
 }
 
+unsigned ImageOffset( idImage *image );
+
+// The converter marks passes whose stage has a condition, a color or a matrix,
+// and materials that face the viewer. The engine evaluates those for the entity,
+// as on the PC. Returns false if nothing is to be drawn.
+bool Animate( int index, bool glow, const idRenderEntityLocal *e ) {
+	const Material &m = materials[index];
+	memset( &anim, 0, sizeof( anim ) );
+	if ( !( ( glow ? m.glowFlags : m.flags ) & MOVING ) ) {
+		return true;
+	}
+	static struct { int frame, material; const idRenderEntityLocal *e; bool drawn; Animation a; } cache[32];
+	auto &c = cache[( index * 2 + glow ) & 31];
+	if ( c.frame == frame && c.material == index * 2 + glow && c.e == e ) {
+		anim = c.a;
+		return c.drawn;
+	}
+	c.frame = frame;
+	c.material = index * 2 + glow;
+	c.e = e;
+	c.drawn = true;
+	c.a = anim;
+	if ( !declOfMaterial.Num() ) {
+		declOfMaterial.AssureSize( numMaterials, -1 );
+		for ( int i = declManager->GetNumDecls( DECL_MATERIAL ) - 1; i >= 0; i-- ) {
+			const Material *found = Find( materials, numMaterials, HashName( declManager->DC_DeclName( DECL_MATERIAL, i ) ) );
+			if ( found ) {
+				declOfMaterial[found - materials] = i;
+			}
+		}
+	}
+	if ( declOfMaterial[index] < 0 ) {
+		return true;
+	}
+	const idMaterial *mat = static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, declOfMaterial[index] ) );
+	static float evaluated[256];
+	static const float standard[MAX_ENTITY_SHADER_PARMS] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	const float *regs = mat->ConstantRegisters();
+	if ( !regs ) {
+		if ( mat->GetNumRegisters() > 256 ) {
+			return true;
+		}
+		mat->EvaluateRegisters( evaluated, e ? e->parms.shaderParms : standard, &picView, e ? e->parms.referenceSound : NULL );
+		regs = evaluated;
+	}
+	if ( mat->Deform() == DFRM_SPRITE || mat->Deform() == DFRM_TUBE ) {
+		c.a.quads = mat->Deform();
+	}
+	const int mode = glow ? m.glowMode : m.mode;
+	const shaderStage_t *stage = NULL;
+	for ( int i = 0; i < mat->GetNumStages(); i++ ) {
+		const shaderStage_t *s = mat->GetStage( i );
+		if ( s->lighting == SL_BUMP || s->lighting == SL_SPECULAR || !s->texture.image || ImageOffset( s->texture.image ) != ( glow ? m.glow : m.texture ) ) {
+			continue;
+		}
+		if ( !stage || regs[stage->conditionRegister] == 0.0f ) {
+			stage = s;
+		}
+	}
+	if ( stage ) {
+		// what is solid stays, there would be a hole
+		c.drawn = regs[stage->conditionRegister] != 0.0f || mode == OPAQUE_MODE;
+		if ( stage->texture.hasMatrix ) {
+			c.a.matrix = true;
+			for ( int i = 0; i < 2; i++ ) {
+				for ( int j = 0; j < 3; j++ ) {
+					c.a.m[i][j] = regs[stage->texture.matrix[i][j]];
+				}
+				c.a.m[i][2] -= idMath::Floor( c.a.m[i][2] );
+			}
+		}
+		if ( mode != GLASS ) {
+			float rgba[4];
+			for ( int i = 0; i < 4; i++ ) {
+				rgba[i] = idMath::ClampFloat( 0.0f, 1.0f, regs[stage->color.registers[i]] );
+			}
+			const float scale = mode == ADD && ( stage->drawStateBits & GLS_SRCBLEND_BITS ) == GLS_SRCBLEND_SRC_ALPHA ? rgba[3] : 1.0f;
+			c.a.colored = true;
+			c.a.color = PVR_PACK_COLOR( rgba[3], rgba[0] * scale, rgba[1] * scale, rgba[2] * scale );
+			if ( ( mode == ADD && !( c.a.color & 0xffffff ) ) || ( mode == BLEND && !( c.a.color >> 24 ) ) ) {
+				c.drawn = false;
+			}
+		}
+	}
+	anim = c.a;
+	return c.drawn;
+}
+
+// Header and color of a pass, false: not drawn
+bool SubmitPass( const Material &m, int index, bool glow, const idRenderEntityLocal *e, pvr_list_t list ) {
+	if ( !Animate( index, glow, e ) || !SubmitHeader( m, glow, list ) ) {
+		return false;
+	}
+	if ( anim.colored ) {
+		brightColor = ( glow ? m.glowFlags : m.flags ) & BLACK ? anim.color & 0xff000000u : anim.color;
+	}
+	const Resource *t = anim.matrix ? Texture( glow ? m.glow : m.texture ) : NULL;
+	if ( t && t->grid ) {
+		// The matrix picks a picture of a strip, but the converter has put 16 of
+		// them in rows (strip_to_grid in pipeline.py).
+		float ( *a )[3] = anim.m;
+		const float pictures = 1.0f / Max( idMath::Sqrt( a[0][0] * a[0][0] + a[0][1] * a[0][1] ), 0.001f );
+		const float middle = 0.5f * ( a[0][0] + a[0][1] );
+		const float at = middle + a[0][2] - idMath::Floor( middle + a[0][2] );
+		const int cell = Min( (int)( at * t->grid * t->grid ), t->grid * t->grid - 1 );
+		const float down = 0.5f * ( a[1][0] + a[1][1] ), size = 0.97f / t->grid;		// without the edge
+		for ( int i = 0; i < 2; i++ ) {
+			a[0][i] *= pictures * size;
+			a[1][i] *= size;
+		}
+		a[0][2] = ( cell % t->grid + 0.5f ) / t->grid - middle * pictures * size;
+		a[1][2] = ( cell / t->grid + 0.5f ) / t->grid - down * size;
+	}
+	return true;
+}
+
 // every material pass of an item: opaque now, the rest later
 template<class DrawFn>
 void Passes( int material, int kind, const byte *blob, const void *item, const idRenderEntityLocal *entity, DrawFn draw ) {
@@ -3014,7 +3276,7 @@ void Passes( int material, int kind, const byte *blob, const void *item, const i
 	}
 	receivesShadow = kind != 1 && !throwsShadow && !( entity && entity->parms.weaponDepthHack );
 	if ( list < 0 ) {
-		if ( SubmitHeader( m, false, PVR_LIST_OP_POLY ) ) {
+		if ( SubmitPass( m, material, false, entity, PVR_LIST_OP_POLY ) ) {
 			draw( ( m.flags & FULLBRIGHT ) != 0 );
 		}
 	} else {
@@ -4297,7 +4559,12 @@ void DrawDeferred( int n, pvr_list_t list ) {
 		}
 		const bool again = d.kind == 5 && header == d.material * 2 + d.glow;
 		header = -1;
-		if ( !again && !SubmitHeader( m, d.glow, list ) ) {
+		if ( d.kind == 4 || d.kind == 5 ) {
+			memset( &anim, 0, sizeof( anim ) );
+			if ( !again && !SubmitHeader( m, d.glow, list ) ) {
+				continue;
+			}
+		} else if ( !SubmitPass( m, d.material, d.glow, d.entity, list ) ) {
 			continue;
 		}
 		if ( d.kind == 5 ) {
@@ -4548,6 +4815,7 @@ bool DC_WorldActive() {
 		}
 		name.SetFileExtension( "dcw" );
 		materialOfDecl.Clear();
+		declOfMaterial.Clear();
 		if ( !LoadMaterials() || !OpenContainer( mapFile, name ) ) {
 			common->Printf( "[DC] no converted geometry for %s\n", mapName.c_str() );
 		}

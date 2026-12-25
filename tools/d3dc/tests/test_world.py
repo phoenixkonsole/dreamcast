@@ -255,3 +255,29 @@ def test_burn_mark_is_black_below_its_glow():
     base, glow = world.draw_passes(mat, {n: {"format": "ARGB4444"} for n in names})
     assert base == (names[0], world.BLEND, world.FULLBRIGHT | world.BLACK)
     assert glow == (names[1], world.ADD, world.FULLBRIGHT)
+
+
+def test_what_the_engine_evaluates_is_marked():
+    flash, scroll, plain = parse_materials("""
+    flash { deform sprite { if ( time + parm4 ) * 8 < 1.0 blend add map strip.tga scale 1 / 32 , 1
+        scroll table32[ time ] , 0 } }
+    scroll { { blend diffusemap map a.tga scroll time * 0.1 , 0 } { blend add map a_glow.tga } }
+    plain { diffusemap a.tga { blend add map a_glow.tga rgb 0.5 } }""")
+    tex = {n: {"format": "RGB565"} for n in ("strip.dt", "a.dt", "a_glow.dt")}
+    assert world.draw_passes(flash, tex)[0][2] == world.FULLBRIGHT | world.MOVING
+    assert [p[2] for p in world.draw_passes(scroll, tex)] == [world.MOVING, world.FULLBRIGHT]
+    assert [p[2] for p in world.draw_passes(plain, tex)] == [0, world.FULLBRIGHT | world.MOVING]
+    assert world.pipeline.strips({"f": flash, "s": scroll}) == {"strip.dt": 32}
+    # shown whole somewhere else: stays as it is
+    whole = parse_materials("w { { blend add map strip.tga } }")[0]
+    assert world.pipeline.strips({"f": flash, "w": whole}) == {}
+
+
+def test_strip_becomes_a_grid():
+    img = np.zeros((8, 32 * 8, 4), np.float32)
+    for i in range(32):
+        img[:, i * 8:i * 8 + 8, :3] = i * 8
+    img[..., 3] = 255
+    grid = world.pipeline.strip_to_grid(img, 32)
+    side = grid.shape[0] // 4
+    assert [int(grid[c // 4 * side + side // 2, c % 4 * side + side // 2, 0]) for c in range(16)] == [c * 16 for c in range(16)]

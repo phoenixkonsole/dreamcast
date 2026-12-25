@@ -1126,3 +1126,11 @@ Flycast, schlechtester Abschnitt von 60 Bildern, Zeit pro Bild:
 
 In The Dark Mod braucht der Gleichungslöser (`Lcp.cpp`) bei liegenden Körpern
 noch bis zu 17 ms pro Schritt, das ist der nächste Ansatz.
+
+## Bewegte Materialien
+
+Bedingungen, Farben und Texturmatrizen werden einmal pro Bild, Material und
+Gegenstand ausgewertet, und nur für Materialien, die der Konverter markiert hat
+(796 von 1845 in der Demo). An sechs Orten in `demo_mc_underground` und zwei in
+`demo_mars_city1` ist das Zeichnen bis auf Messrauschen gleich schnell wie
+vorher, zum Beispiel 14,9 und 15,1 ms.
