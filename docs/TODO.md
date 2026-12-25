@@ -332,7 +332,11 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   (`DC_AddDecal`, `MakeDecals`), höchstens 64 gleichzeitig. Messung in
   [PERFORMANCE.md](PERFORMANCE.md)
 - 🔴 Himmel, Sprites und Strahlen, Wunden auf Figuren
-- 🔴 Bewegte Materialien auf Flächen der Karte (Scrollen, Bedingungen)
+- 🔴 Bewegte Materialien auf Karte und Gegenständen (Scrollen, Bedingungen,
+  Farben). Am deutlichsten am Mündungsfeuer von Maschinengewehr und
+  Schrotflinte: `*_mflash` ist ein Streifen mit 12 Einzelbildern und einer
+  Bedingung mit `parm4`, gezeichnet werden alle nebeneinander, auch noch nach
+  dem Schuss. `deform sprite` und `deform tube` fehlen ebenfalls.
 - [x] Taschenlampe und Mündungsfeuer beleuchten Welt und Figuren
   (`r_dcWorldLight`), Echtzeitschatten der Figuren mit Modifier Volumes
   (`r_shadows`). Messung in [PERFORMANCE.md](PERFORMANCE.md)

@@ -960,6 +960,9 @@ public:	// common physics interface
 	void					ReadFromSnapshot( const idBitMsgDelta &msg );
 
 private:
+#ifdef ID_DREAMCAST_PORT
+	unsigned char			dcPending;					// ms left out by Evaluate, not saved
+#endif
 							// articulated figure
 	idList<idAFTree *>		trees;							// tree structures
 	idList<idAFBody *>		bodies;							// all bodies
