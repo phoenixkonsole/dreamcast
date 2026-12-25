@@ -1,0 +1,806 @@
+#include "render.h"
+
+#include <cstdio>
+#include <cstring>
+#include <dc/matrix.h>
+#include <dc/pvr.h>
+#include <kos/fs.h>
+#include <kos/timer.h>
+
+#include "assets.h"
+
+namespace gfx {
+Stats stats;
+Vec camera;
+
+namespace {
+constexpr float NEAR = .12f, FAR = 195, FOG_START = 22;
+constexpr uint32_t HORIZON = 0xffc9d6c8;
+constexpr Vec SUN{-.5494f, -.3496f, .7592f};
+
+pvr_ptr_t texture[T_COUNT];
+struct TexInfo { uint32_t size, format, mip; } info[T_COUNT];
+pvr_poly_hdr_t header[M_COUNT];
+uint8_t listOf[M_COUNT];
+
+// ---------------------------------------------------------------- Ausgabe
+
+struct List {
+    pvr_vertex_t *data;
+    int used, capacity, mat;
+} lists[3];                             // deckend, gestanzt, durchscheinend
+
+pvr_vertex_t *room(Mat m, int n) {
+    List &l = lists[listOf[m]];
+    if (l.used + n + 1 > l.capacity) { stats.dropped += n; return nullptr; }
+    if (l.mat != m) { memcpy(&l.data[l.used++], &header[m], 32); l.mat = m; }
+    pvr_vertex_t *v = l.data + l.used;
+    l.used += n;
+    return v;
+}
+
+struct Screen { float x, y, d; };       // vor der Teilung durch die Tiefe
+
+inline Screen project(Vec p) {
+    Screen s;
+    mat_trans_single3_nodiv_nomod(p.x, p.y, p.z, s.x, s.y, s.d);
+    return s;
+}
+
+inline void put(pvr_vertex_t *v, const Screen &s, float u, float t, uint32_t c, bool last) {
+    float i = 1 / s.d;
+    v->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+    v->x = s.x * i;
+    v->y = s.y * i;
+    v->z = i;
+    v->u = u;
+    v->v = t;
+    v->argb = c;
+    v->oargb = 0;
+}
+
+uint32_t blend(uint32_t a, uint32_t b, float t) {
+    uint32_t k = uint32_t(clamp(t, 0, 1) * 256), q = 256 - k;
+    uint32_t rb = ((a & 0xff00ff) * q + (b & 0xff00ff) * k) >> 8, ag = ((a >> 8) & 0xff00ff) * q + ((b >> 8) & 0xff00ff) * k;
+    return (rb & 0xff00ff) | (ag & 0xff00ff00);
+}
+
+inline uint32_t dim(uint32_t c, uint32_t k) {        // k 0..256
+    return (c & 0xff000000) | ((((c & 0xff00ff) * k) >> 8) & 0xff00ff) | ((((c & 0xff00) * k) >> 8) & 0xff00);
+}
+
+struct Point { Screen s; float u, v; uint32_t c; };
+
+void clipped(Mat m, const Point &a, const Point &b, const Point &c) {
+    const Point *in[3] = {&a, &b, &c};
+    Point out[4];
+    int n = 0;
+    for (int i = 0; i < 3; ++i) {
+        const Point &p = *in[i], &q = *in[(i + 1) % 3];
+        if (p.s.d >= NEAR) out[n++] = p;
+        if ((p.s.d >= NEAR) != (q.s.d >= NEAR)) {
+            float t = (NEAR - p.s.d) / (q.s.d - p.s.d);
+            out[n++] = {{mix(p.s.x, q.s.x, t), mix(p.s.y, q.s.y, t), NEAR}, mix(p.u, q.u, t), mix(p.v, q.v, t), blend(p.c, q.c, t)};
+        }
+    }
+    if (n < 3) return;
+    pvr_vertex_t *v = room(m, n);
+    if (!v) return;
+    static const int order[2][4] = {{0, 1, 2, 0}, {0, 1, 3, 2}};
+    for (int i = 0; i < n; ++i) { const Point &p = out[order[n - 3][i]]; put(v + i, p.s, p.u, p.v, p.c, i == n - 1); }
+}
+
+void emit(Mat m, const Point *p, int n) {
+    int behind = 0;
+    // ganz außerhalb des Bildes: nichts übergeben
+    int left = 0, right = 0, above = 0, below = 0;
+    for (int i = 0; i < n; ++i) {
+        const Screen &s = p[i].s;
+        behind += s.d < NEAR;
+        left += s.x < 0; right += s.x > 640 * s.d;
+        above += s.y < 0; below += s.y > 480 * s.d;
+    }
+    if (behind == n || (!behind && (left == n || right == n || above == n || below == n))) return;
+    if (behind) { for (int i = 0; i + 2 < n; ++i) clipped(m, p[i], p[i + 1], p[i + 2]); return; }
+    pvr_vertex_t *v = room(m, n);
+    if (v) for (int i = 0; i < n; ++i) put(v + i, p[i].s, p[i].u, p[i].v, p[i].c, i == n - 1);
+}
+
+// ---------------------------------------------------------------- Kamera
+
+struct View { Vec o, f, r, u; float focal; } view;
+
+void loadMatrix(const View &v, Vec ax = {1, 0, 0}, Vec ay = {0, 1, 0}, Vec az = {0, 0, 1}, Vec at = {}) {
+    alignas(32) matrix_t m;
+    Vec cols[4] = {ax, ay, az, at - v.o};
+    for (int k = 0; k < 4; ++k) {
+        float d = dot(cols[k], v.f);
+        m[k][0] = dot(cols[k], v.r) * v.focal + 320 * d;
+        m[k][1] = -dot(cols[k], v.u) * v.focal + 240 * d;
+        m[k][2] = d;
+        m[k][3] = k == 3;
+    }
+    mat_load(&m);
+}
+
+// ---------------------------------------------------------------- Modelle
+
+struct Mesh { const uint8_t *data; uint32_t parts; } palm, tree, fern, tuft, horsetail, boulder, wreck, rifle;
+struct MeshPart { uint32_t texture, list, vertices, triangles; };
+struct MeshVertex { float x, y, z, u, v; uint32_t c; };
+constexpr int MESH_MAX = 900;
+Point scratch[MESH_MAX];
+const uint8_t MESH_MAT[] = {M_GROUND, M_GRASS, M_ROCK, M_BARK, M_FOLIAGE, M_WATER, M_METAL, M_SOLDIER};
+
+bool openMesh(Mesh &m, const char *name) {
+    size_t size;
+    const uint8_t *d = asset(name, size);
+    if (!d || memcmp(d, "SPM1", 4)) return false;
+    memcpy(&m.parts, d + 4, 4);
+    m.data = d + 8;
+    return true;
+}
+
+// Die Matrix ist schon geladen. `light` 0..256
+void drawMesh(const Mesh &m, uint32_t light, uint32_t parts = 9) {
+    const uint8_t *d = m.data;
+    for (uint32_t k = 0; k < m.parts && k < parts; ++k) {
+        const MeshPart &p = *reinterpret_cast<const MeshPart *>(d);
+        const MeshVertex *v = reinterpret_cast<const MeshVertex *>(d + sizeof(MeshPart));
+        const uint16_t *t = reinterpret_cast<const uint16_t *>(v + p.vertices);
+        d = reinterpret_cast<const uint8_t *>(t) + ((p.triangles * 6 + 3) & ~3u);
+        if (p.vertices > MESH_MAX) continue;
+        for (uint32_t i = 0; i < p.vertices; ++i)
+            scratch[i] = {project({v[i].x, v[i].y, v[i].z}), v[i].u, v[i].v, dim(v[i].c, light)};
+        Mat mat = Mat(MESH_MAT[p.texture]);
+        for (uint32_t i = 0; i < p.triangles; ++i, t += 3) {
+            Point q[3] = {scratch[t[0]], scratch[t[1]], scratch[t[2]]};
+            emit(mat, q, 3);
+        }
+    }
+}
+
+void place(const Mesh &m, Vec at, float yaw, float s, uint32_t light, float bendX = 0, float bendY = 0) {
+    float c = cosf(yaw) * s, n = sinf(yaw) * s;
+    loadMatrix(view, {c, n, 0}, {-n, c, 0}, {bendX * s, bendY * s, s}, at);
+    drawMesh(m, light);
+}
+
+// ---------------------------------------------------------------- Gelände
+
+struct Tile { float lo, hi; uint8_t step; bool seen; };
+Tile *tiles;
+uint32_t *farColor;                     // Boden, Gras und Fels zu einer Farbe gemischt
+
+uint32_t texel(Tex t) {                 // Durchschnittsfarbe aus der kleinsten Mipmap
+    static uint32_t cache[T_COUNT];
+    if (!cache[t]) {
+        size_t size;
+        static const char *const names[] = {"ground", "grass", "rock"};
+        char path[32];
+        snprintf(path, sizeof path, "%s.tex", names[t]);
+        const uint8_t *d = asset(path, size);
+        uint16_t c;
+        memcpy(&c, d + 32 + 6, 2);
+        cache[t] = 0xff000000 | (c >> 11) << 19 | ((c >> 5) & 63) << 10 | (c & 31) << 3;
+    }
+    return cache[t];
+}
+
+uint32_t modulate(uint32_t a, uint32_t over, uint32_t under) {      // a * over / under
+    uint32_t out = 0xff000000;
+    for (int s = 0; s < 24; s += 8) {
+        uint32_t v = ((a >> s) & 255) * ((over >> s) & 255) / (((under >> s) & 255) + 1);
+        out |= (v > 255 ? 255 : v) << s;
+    }
+    return out;
+}
+
+void prepareTerrain() {
+    uint32_t c = world.chunks, n = world.n;
+    tiles = new Tile[c * c];
+    farColor = new uint32_t[(n + 1) * (n + 1)];
+    for (uint32_t j = 0; j < c; ++j) for (uint32_t i = 0; i < c; ++i) {
+        float lo = 1e9f, hi = -1e9f;
+        for (int y = 0; y <= World::CHUNK; ++y) for (int x = 0; x <= World::CHUNK; ++x) {
+            float h = world.vertex(i * World::CHUNK + x, j * World::CHUNK + y);
+            lo = fminf(lo, h);
+            hi = fmaxf(hi, h);
+        }
+        tiles[j * c + i] = {lo, hi, 1, false};
+    }
+    for (uint32_t k = 0; k < (n + 1) * (n + 1); ++k) {
+        const Ground &g = world.ground[k];
+        uint32_t col = blend(g.ground, modulate(g.top, texel(T_GRASS), texel(T_GROUND)), g.grass * (1 / 255.f));
+        farColor[k] = blend(col, modulate(g.top, texel(T_ROCK), texel(T_GROUND)), g.rock * (1 / 255.f));
+    }
+}
+
+struct Node { Screen s; float z; uint32_t ground, top, far; float grass, rock; };
+
+void drawTile(int ci, int cj) {
+    const int C = World::CHUNK, N = world.chunks;
+    const Tile &t = tiles[cj * N + ci];
+    int step = t.step, m = C / step;
+    float cell = world.cell;
+    static Node node[9][9];
+    bool simple = step > 1;
+    auto stepOf = [&](int i, int j) { return i < 0 || j < 0 || i >= N || j >= N ? step : int(tiles[j * N + i].step); };
+    int west = stepOf(ci - 1, cj), east = stepOf(ci + 1, cj), south = stepOf(ci, cj - 1), north = stepOf(ci, cj + 1);
+    for (int y = 0; y <= m; ++y) for (int x = 0; x <= m; ++x) {
+        int i = x * step, j = y * step;
+        // Am Rand zu einem gröberen Nachbarn liegt der Punkt auf dessen Kante
+        int ns = 1, di = 0, dj = 0;
+        if (x == 0 && west > step && j % west) { ns = west; dj = 1; }
+        else if (x == m && east > step && j % east) { ns = east; dj = 1; }
+        else if (y == 0 && south > step && i % south) { ns = south; di = 1; }
+        else if (y == m && north > step && i % north) { ns = north; di = 1; }
+        int gi = ci * C + i, gj = cj * C + j;
+        const int row = world.n + 1;
+        Node &q = node[y][x];
+        if (ns > 1) {
+            int off = (di ? i : j) % ns;
+            float f = float(off) / ns;
+            int a = (gj - dj * off) * row + gi - di * off, b = (gj + dj * (ns - off)) * row + gi + di * (ns - off);
+            const Ground &A = world.ground[a], &B = world.ground[b];
+            q.z = mix(A.h, B.h, f) * (1 / 512.f) - 16;
+            q.ground = blend(A.ground, B.ground, f);
+            q.top = blend(A.top, B.top, f);
+            q.far = blend(farColor[a], farColor[b], f);
+            q.grass = mix(A.grass, B.grass, f);
+            q.rock = mix(A.rock, B.rock, f);
+        } else {
+            const Ground &A = world.ground[gj * row + gi];
+            q = {{}, A.h * (1 / 512.f) - 16, A.ground, A.top, farColor[gj * row + gi], float(A.grass), float(A.rock)};
+        }
+        q.s = project({gi * cell, gj * cell, q.z});
+    }
+    float ox = ci * C * cell, oy = cj * C * cell;
+    for (int y = 0; y < m; ++y) {
+        Point p[18];
+        float gLo = 255, gHi = 0, rLo = 255, rHi = 0;
+        if (!simple) for (int x = 0; x <= m; ++x) for (int k = 0; k < 2; ++k) {
+            const Node &q = node[y + k][x];
+            gLo = fminf(gLo, q.grass); gHi = fmaxf(gHi, q.grass);
+            rLo = fminf(rLo, q.rock); rHi = fmaxf(rHi, q.rock);
+        }
+        auto pass = [&](Mat mat, int kind) {
+            for (int x = 0; x <= m; ++x) for (int k = 0; k < 2; ++k) {
+                const Node &q = node[y + 1 - k][x];
+                Point &o = p[x * 2 + k];
+                float wx = x * step * cell, wy = (y + 1 - k) * step * cell;
+                o.s = q.s;
+                if (kind == 2) { o.u = (ox + wx - oy - wy) * .08f; o.v = -q.z * .11f; o.u -= floorf((ox - oy) * .08f); }
+                else { o.u = wx * (kind ? .3f : .2f); o.v = wy * (kind ? .3f : .2f); }
+                o.c = simple ? q.far : kind == 0 ? q.ground : q.top;
+                if (kind && mat >= M_GRASS_T) o.c = (o.c & 0xffffff) | uint32_t(kind == 1 ? q.grass : q.rock) << 24;
+            }
+            emit(mat, p, 2 * m + 2);
+        };
+        if (simple) pass(M_GROUND, 0);
+        else if (gLo > 250) pass(M_GRASS, 1);
+        else if (rLo > 250) pass(M_ROCK, 2);
+        else {
+            pass(M_GROUND, 0);
+            if (gHi > 4) pass(M_GRASS_T, 1);
+            if (rHi > 4) pass(M_ROCK_T, 2);
+        }
+    }
+}
+
+void drawWater(int ci, int cj, float time) {
+    const int C = World::CHUNK, row = world.n + 1;
+    int step = tiles[cj * world.chunks + ci].step == 4 ? 4 : 2, m = C / step;
+    static Point p[5][5];
+    for (int y = 0; y <= m; ++y) for (int x = 0; x <= m; ++x) {
+        int gi = ci * C + x * step, gj = cj * C + y * step;
+        float wx = gi * world.cell, wy = gj * world.cell, depth = -(world.ground[gj * row + gi].h * (1 / 512.f) - 16);
+        float wave = (gi & 3) || (gj & 3) ? 0 : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
+        float k = clamp(depth * .22f, 0, 1);
+        uint32_t c = blend(0xff8fd8c4, 0xff2f7e94, k);
+        // Schaum, wo das Wasser flach wird
+        float foam = clamp(1 - fabsf(depth - .12f - .16f * sinf(time * .9f + wx * .08f)) * 3.2f, 0, 1);
+        c = blend(c, 0xffffffff, foam * .7f);
+        uint32_t a = uint32_t(clamp(.42f + depth * .2f + foam * .3f, .3f, .94f) * 255);
+        p[y][x] = {project({wx, wy, wave}), wx * .125f - ci * C * world.cell * .125f + time * .021f, wy * .125f - cj * C * world.cell * .125f + time * .034f, (c & 0xffffff) | a << 24};
+    }
+    for (int y = 0; y < m; ++y) {
+        Point s[10];
+        for (int x = 0; x <= m; ++x) { s[x * 2] = p[y + 1][x]; s[x * 2 + 1] = p[y][x]; }
+        emit(M_WATER, s, 2 * m + 2);
+    }
+}
+
+void drawPlants(int ci, int cj, float time) {
+    uint32_t c = cj * world.chunks + ci;
+    for (uint32_t k = world.first[c]; k < world.first[c + 1]; ++k) {
+        const Plant &p = world.plants[k];
+        float s = p.scale * .01f;
+        Vec at{p.x, p.y, p.kind == TREE ? p.z - .5f : p.z};
+        float d = flat(at, view.o);
+        bool small = p.kind == FERN || p.kind == TUFT;
+        float reach = p.kind == FERN ? 46 : p.kind == TUFT ? 30 : p.kind == BOULDER ? 130 : p.kind == HORSETAIL ? 90 : FAR;
+        if (d > reach || !visible(at + Vec{0, 0, small ? .5f : 6 * s}, small ? 1.4f : 8 * s)) continue;
+        uint32_t light = p.light + 1;
+        float yaw = p.rot * (2 * PI / 255);
+        if (small) s *= clamp((reach - d) * .14f, 0, 1);          // wächst am Rand der Sichtweite
+        float wind = sinf(time * 1.3f + p.x * .3f + p.y * .2f);
+        switch (p.kind) {
+            case FERN: place(fern, at, yaw, s, light, wind * .07f, wind * .04f); break;
+            case TUFT: place(tuft, at, yaw, s, light, wind * .12f, wind * .06f); break;
+            case BOULDER: place(boulder, at, yaw, s, light); break;
+            case HORSETAIL: place(horsetail, at, yaw, s, light, wind * .02f, 0); break;
+            default: {
+                if (d < (p.kind == PALM ? 40 : 34)) { place(p.kind == PALM ? palm : tree, at, yaw, s, light, wind * .012f, wind * .008f); break; }
+                loadMatrix(view);
+                float h = (p.kind == PALM ? 9.2f : 14.6f) * s, w = 4.6f * s;
+                if (p.rot & 1) w = -w;
+                Vec r = view.r * w, base = at - Vec{0, 0, .2f}, top = base + Vec{0, 0, h};
+                float u = p.kind == PALM ? .004f : .504f, e = u + .492f;
+                uint32_t col = 0xff000000 | (light - 1) | (light - 1) << 8 | (light - 1) << 16;
+                Point q[4] = {{project(base - r), u, .995f, col}, {project(top - r), u, .005f, col}, {project(base + r), e, .995f, col}, {project(top + r), e, .005f, col}};
+                emit(M_BILLBOARD, q, 4);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Himmel
+
+void drawSky(float time) {
+    loadMatrix(view);
+    struct { float el; uint32_t c; } band[] = {{-.30f, HORIZON}, {.05f, HORIZON}, {.20f, 0xffb4cfd2}, {.50f, 0xff83b3cc}, {1.55f, 0xff4d86b4}};
+    constexpr int SEG = 12;
+    for (int b = 0; b < 4; ++b) for (int half = 0; half < 2; ++half) {
+        Point p[SEG + 2];
+        for (int k = 0; k <= SEG / 2; ++k) for (int q = 0; q < 2; ++q) {
+            float a = 2 * PI * (k + half * SEG / 2) / SEG, e = band[b + 1 - q].el;
+            Vec dir{cosf(a) * cosf(e), sinf(a) * cosf(e), sinf(e)};
+            float glow = clamp(dot(dir, unit({SUN.x, SUN.y, .3f})), 0, 1);
+            p[k * 2 + q] = {project(view.o + dir * 600), 0, 0, blend(band[b + 1 - q].c, 0xfffff0cc, glow * glow * glow * .55f)};
+        }
+        emit(M_SKY, p, SEG + 2);
+    }
+    // Ferne Bergketten im Norden, in zwei Schichten; ein Vulkan raucht
+    for (int layer = 0; layer < 2; ++layer) {
+        uint32_t c = layer ? 0xffa3b8b4 : 0xffb6c8c2;
+        Point p[26];
+        for (int part = 0; part < 4; ++part) {
+            for (int k = 0; k <= 12; ++k) {
+                int i = part * 12 + k;
+                float a = -.35f + i * (3.85f / 48), dist = layer ? 480 : 540;
+                float h = .085f + .035f * sinf(i * 1.3f + layer * 2) + .022f * sinf(i * 2.9f + layer) - layer * .03f;
+                if (!layer) { float v = fabsf(a - 1.95f); if (v < .30f) h = fmaxf(h, .235f - fmaxf(v, .035f) * .62f); }
+                h *= clamp((a + .35f) * 3, 0, 1) * clamp((3.5f - a) * 3, 0, 1);
+                Vec d{cosf(a), sinf(a), 0};
+                p[k * 2] = {project(view.o + (d + Vec{0, 0, h}) * dist), 0, 0, c};
+                p[k * 2 + 1] = {project(view.o + (d + Vec{0, 0, -.04f}) * dist), 0, 0, HORIZON};
+            }
+            emit(M_SKY, p, 26);
+        }
+    }
+    auto sprite = [&](Mat m, Vec dir, float dist, float size, uint32_t c) {
+        Vec o = view.o + dir * dist, r = view.r * size, u = view.u * size;
+        Point p[4] = {{project(o - r - u), 0, 1, c}, {project(o - r + u), 0, 0, c}, {project(o + r - u), 1, 1, c}, {project(o + r + u), 1, 0, c}};
+        emit(m, p, 4);
+    };
+    for (int k = 0; k < 6; ++k) {
+        float t = time * .012f + k / 6.f;
+        t -= floorf(t);
+        Vec d{cosf(1.95f + t * .22f), sinf(1.95f + t * .22f), .215f + t * .2f};
+        sprite(M_SMOKE, d, 530, 22 + 60 * t, uint32_t(150 * (1 - t) * clamp(t * 8, 0, 1)) << 24 | 0x8c9698);
+    }
+    sprite(M_GLOW, SUN, 590, 170, 0x80fff0c8);
+    sprite(M_GLOW, SUN, 590, 48, 0xfffffbe8);
+    // Flugsaurier kreisen über der Bucht
+    for (int k = 0; k < 5; ++k) {
+        float a = time * (.09f + k * .008f) + k * 1.4f, rad = 50 + k * 11;
+        Vec o{235 + cosf(a) * rad, 200 + k * 16 + sinf(a) * rad, 52 + k * 5.f + 4 * sinf(time * .3f + k)};
+        Vec f{-sinf(a), cosf(a), 0}, l{-f.y, f.x, .25f};
+        float flap = sinf(time * 2.2f + k * 2) * clamp(sinf(time * .35f + k) + .4f, 0, 1) * .5f;
+        uint32_t c = 0xff4a4a48;
+        Vec up{0, 0, 1};
+        Corner w[] = {{o + l * 3.4f + up * (flap * 3) - f * .5f, 0, 0, c}, {o + l * 1.5f + up * (flap * 1.6f) + f * .5f, 0, 0, c}, {o + f * .5f, 0, 0, c}};
+        tri(M_PLAIN, w[0], w[1], {o - f * .5f, 0, 0, c});
+        tri(M_PLAIN, w[1], w[2], {o - f * .5f, 0, 0, c});
+        Corner v[] = {{o - l * 3.4f + up * (flap * 3 + 1.7f) - f * .5f, 0, 0, c}, {o - l * 1.5f + up * (flap * 1.6f + .75f) + f * .5f, 0, 0, c}};
+        tri(M_PLAIN, v[0], v[1], {o - f * .5f, 0, 0, c});
+        tri(M_PLAIN, v[1], w[2], {o - f * .5f, 0, 0, c});
+        tri(M_PLAIN, {o + f * 1.5f + up * .1f, 0, 0, c}, {o + l * .16f, 0, 0, c}, {o - l * .16f, 0, 0, c});
+    }
+}
+
+void drawSea(float time) {
+    // offenes Meer jenseits des Kartenrands
+    loadMatrix(view);
+    float w = world.n * world.cell;
+    for (int k = 0; k < 6; ++k) {
+        Point p[4];
+        for (int q = 0; q < 4; ++q) {
+            float x = -200 + (w + 400) * (k + (q >> 1)) / 6, y = q & 1 ? -260 : 12;
+            p[q] = {project({x, y, -.15f}), x * .125f - k * 18 + time * .021f, y * .125f + time * .034f, 0xff2f7e94};
+        }
+        emit(M_SEA, p, 4);
+    }
+}
+
+// ---------------------------------------------------------------- Effekte
+
+void billboard(Mat m, Vec at, float size, uint32_t c, float spin = 0) {
+    float cs = cosf(spin) * size, sn = sinf(spin) * size;
+    Vec r = view.r * cs + view.u * sn, u = view.u * cs - view.r * sn;
+    Point p[4] = {{project(at - r - u), 0, 1, c}, {project(at - r + u), 0, 0, c}, {project(at + r - u), 1, 1, c}, {project(at + r + u), 1, 0, c}};
+    emit(m, p, 4);
+}
+
+void drawRift(const Game &g) {
+    using namespace story;
+    if (g.goal < REACH_RIFT) return;
+    loadMatrix(view);
+    float t = g.time, z = world.height(RIFT.x, RIFT.y);
+    Vec at{RIFT.x, RIFT.y, z + 3.4f};
+    // Lichtsäule als Wegweiser, weit über den Fels hinaus
+    Vec side = unit(Vec{view.r.x, view.r.y, 0});
+    for (int k = 0; k < 2; ++k) {
+        float w = (k ? .9f : 2.8f) * (1 + .12f * sinf(t * 5 + k));
+        uint32_t c = k ? 0x70d8fff0 : 0x5040a8d0, e = c & 0xffffff;
+        Point p[6] = {{project(at - side * w), 0, .5f, c}, {project(at - side * w + Vec{0, 0, 130}), 0, .5f, e}, {project(at), .5f, .5f, c}, {project(at + Vec{0, 0, 130}), .5f, .5f, e}, {project(at + side * w), 1, .5f, c}, {project(at + side * w + Vec{0, 0, 130}), 1, .5f, e}};
+        emit(M_BEAM, p, 6);
+    }
+    if (length(at - view.o) > 170) return;
+    // Riss: gezackte Mandel, zur Schlucht hin offen
+    constexpr int R = 9;
+    for (int layer = 0; layer < 2; ++layer) {
+        Point p[2 * R];
+        for (int k = 0; k < R; ++k) {
+            float v = float(k) / (R - 1), w = sinf(v * PI) * (layer ? 1.25f : 1.9f) * (1 + .1f * sinf(t * 3 + k * 2.1f)) + .03f;
+            float jag = .35f * sinf(k * 2.7f) + .08f * sinf(t * 7 + k * 5);
+            Vec c = at + Vec{jag, -.2f * layer, (v - .5f) * 7.2f};
+            uint32_t col = layer ? 0xffffffff : 0xff70b8d8;
+            p[k * 2] = {project(c - Vec{w, 0, 0}), 0 + t * .07f, v * 2 - t * .3f, col};
+            p[k * 2 + 1] = {project(c + Vec{w, 0, 0}), 1 + t * .07f, v * 2 - t * .3f, col};
+        }
+        emit(M_RIFT, p, 2 * R);
+    }
+    billboard(M_GLOW, at, 6 + .4f * sinf(t * 6), 0x9080e0ff);
+    for (int k = 0; k < 14; ++k) {
+        float q = t * .5f + k * .37f;
+        q -= floorf(q);
+        float a = k * 2.4f + t;
+        billboard(M_GLOW, at + Vec{cosf(a), sinf(a) * .7f, sinf(a * 1.7f)} * ((1 - q) * 5), .16f, uint32_t(q * 255) << 24 | 0xb0f0ff);
+    }
+}
+
+void drawRifle(const Game &g) {
+    const Player &m = g.me;
+    if (!m.armed) return;
+    float z = m.zoom * m.zoom * (3 - 2 * m.zoom), re = m.reload > 0 ? sinf(clamp(m.reload / 1.7f, 0, 1) * PI) : 0;
+    float bx = sinf(m.bob) * .012f * (1 - z), bz = -fabsf(cosf(m.bob)) * .012f * (1 - z);
+    View v = view;
+    v.o = {0, 0, 0}; v.f = {1, 0, 0}; v.r = {0, -1, 0}; v.u = {0, 0, 1};
+    v.focal = 430;
+    Vec at{mix(.40f, .50f, z) - m.kick * .035f, mix(-.155f, 0, z) + bx + m.sway * .02f, mix(-.165f, -.080f, z) + bz - re * .16f - clamp(m.pitch, -1, 1) * .012f};
+    float yaw = mix(.045f, 0, z) + m.sway * .05f, pitch = m.kick * .025f - re * .45f, c = cosf(yaw), s = sinf(yaw);
+    Vec ax{c, s, pitch}, ay{-s, c, re * .5f}, az = cross(ax, ay);
+    loadMatrix(v, ax, ay, az, at);
+    drawMesh(rifle, 256);
+    if (m.flash > 0) {
+        Vec tip{.95f, 0, .012f};
+        for (int k = 0; k < 2; ++k) {
+            float q = k ? .05f : .13f;
+            uint32_t c = k ? 0xfffff8d8 : 0xffffa040;
+            Point p[4] = {{project(tip + Vec{0, q, -q}), 0, 1, c}, {project(tip + Vec{0, q, q}), 0, 0, c}, {project(tip + Vec{0, -q, -q}), 1, 1, c}, {project(tip + Vec{0, -q, q}), 1, 0, c}};
+            emit(M_GLOW, p, 4);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Anzeige
+
+struct Glyph { uint8_t x, y, w, advance; };
+Glyph glyph[256];
+Glyph dash, dots;
+
+void rect(Mat m, float x, float y, float w, float h, float z, uint32_t c, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1) {
+    pvr_vertex_t *v = room(m, 4);
+    if (!v) return;
+    for (int i = 0; i < 4; ++i)
+        v[i] = {i == 3 ? uint32_t(PVR_CMD_VERTEX_EOL) : uint32_t(PVR_CMD_VERTEX), x + (i >> 1) * w, y + !(i & 1) * h, z, i >> 1 ? u1 : u0, i & 1 ? v0 : v1, c, 0};
+}
+
+const Glyph *next(const char *&s) {      // UTF-8, nur was die Schrift enthält
+    uint32_t c = uint8_t(*s++);
+    if (c >= 0xe0) { c = (c & 15) << 12 | (s[0] & 63) << 6 | (s[1] & 63); s += 2; }
+    else if (c >= 0xc0) { c = (c & 31) << 6 | (s[0] & 63); s += 1; }
+    return c == 0x2013 ? &dash : c == 0x2026 ? &dots : c < 256 ? &glyph[c] : &glyph['?'];
+}
+
+float width(const char *s, float k) {
+    float w = 0;
+    while (*s && *s != '\n') w += next(s)->advance * k;
+    return w;
+}
+
+void text(float x, float y, const char *s, uint32_t c, float k = 1, bool center = false) {
+    while (*s) {
+        float at = center ? x - width(s, k) / 2 : x;
+        while (*s && *s != '\n') {
+            const Glyph &g = *next(s);
+            if (g.w > 2) {
+                float u = g.x / 256.f, v = g.y / 256.f, e = (g.x + g.w) / 256.f, f = (g.y + 23) / 256.f;
+                rect(M_TEXT, at + 1.5f, y + 1.5f, g.w * k, 23 * k, 101, (c >> 25) << 24, u, v, e, f);
+                rect(M_TEXT, at, y, g.w * k, 23 * k, 102, c, u, v, e, f);
+            }
+            at += g.advance * k;
+        }
+        if (*s) { ++s; y += 27 * k; }
+    }
+}
+
+void hud(const Game &g) {
+    const Player &m = g.me;
+    char line[48];
+    if (m.hurt > 0 || m.health < 30) {
+        float k = fmaxf(m.hurt * .45f, m.health < 30 ? .16f + .06f * sinf(g.time * 5) : 0);
+        rect(M_FILL, 0, 0, 640, 480, 90, uint32_t(k * 255) << 24 | 0x900808);
+    }
+    if (g.white > 0) rect(M_FILL, 0, 0, 640, 480, 95, uint32_t(g.white * 255) << 24 | 0xf0fffa);
+    rect(M_FILL, 36, 432, 154, 12, 100, 0x80101410);
+    rect(M_FILL, 38, 434, 150 * m.health / 100, 8, 101, m.health < 30 ? 0xffd04028 : 0xffc8d090);
+    if (m.hidden) text(38, 404, "Versteckt", 0xffb8e098, .8f);
+    if (m.armed) {
+        snprintf(line, sizeof line, "%d / %d", m.clip, m.spare);
+        text(604 - width(line, 1.1f), 422, line, m.clip < 5 ? 0xfff09060 : 0xfff0f0d8, 1.1f);
+        if (m.zoom < .5f) {
+            float gap = 7 + m.kick * 6;
+            for (int k = 0; k < 4; ++k) {
+                float dx = k == 0 ? -gap - 7 : k == 1 ? gap : -1, dy = k == 2 ? -gap - 7 : k == 3 ? gap : -1;
+                rect(M_FILL, 320 + dx, 240 + dy, k < 2 ? 7 : 2, k < 2 ? 2 : 7, 100, 0xb0f0f0e0);
+            }
+        }
+    }
+    const char *goal = story::GOALS[g.goal];
+    if (*goal && g.goalTime < 9) text(36, 34, goal, uint32_t(clamp(9 - g.goalTime, 0, 1) * 255) << 24 | 0xf4e8b0);
+    // Zielmarke am oberen Rand
+    Vec to = g.target() - m.pos;
+    float dist = sqrtf(to.x * to.x + to.y * to.y);
+    if (dist > 6) {
+        float a = wrap(m.yaw - atan2f(to.y, to.x)), x = 320 + clamp(a / .65f, -1, 1) * 190;
+        text(x, 62, fabsf(a) > .65f ? a > 0 ? ">" : "<" : "v", 0xffffd060, .9f, true);
+        snprintf(line, sizeof line, "%d m", int(dist));
+        text(x, 82, line, 0xc0ffe8b0, .65f, true);
+    }
+    if (g.lineTime > 0) {
+        uint32_t a = uint32_t(clamp(g.lineTime * 2, 0, 1) * 255) << 24;
+        text(320, 344, g.line.who, a | 0xffd070, .8f, true);
+        // lange Zeilen an einem Leerzeichen umbrechen
+        char b[160];
+        snprintf(b, sizeof b, "%s", g.line.text);
+        for (char *s = b; width(s, .85f) > 540;) {
+            char *cut = nullptr;
+            for (char *q = s; *q; ++q) if (*q == ' ') { *q = 0; bool fits = width(s, .85f) <= 540; *q = ' '; if (!fits) break; cut = q; }
+            if (!cut) break;
+            *cut = '\n';
+            s = cut + 1;
+        }
+        text(320, 366, b, a | 0xffffff, .85f, true);
+    }
+}
+
+void cards(const Game &g) {
+    uint32_t a = uint32_t(clamp(fminf(g.screenTime * 2, (4.2f - g.screenTime) * 2), 0, 1) * 255) << 24;
+    bool last = g.screen == Game::OUTRO && g.card == 3;
+    if (last) a = 0xff000000;
+    bool light = g.screen == Game::OUTRO;
+    rect(M_FILL, 0, 0, 640, 480, 90, light ? 0xffe8f4f2 : 0xff060806);
+    const char *s = (light ? story::OUTRO : story::INTRO)[g.card < 4 ? g.card : 3].text;
+    text(320, 196, s, a | (light ? 0x203438 : 0xe8e4c8), 1.1f, true);
+}
+
+// ---------------------------------------------------------------- Aufbau
+
+void lookAt(const Game &g) {
+    const Player &m = g.me;
+    float yaw = m.yaw, pitch = m.pitch;
+    view.o = g.eye();
+    if (g.screen == Game::TITLE) {
+        float a = g.time * .035f;
+        view.o = {240 + 26 * sinf(a), 108, 7.5f};
+        yaw = 1.62f + .3f * sinf(a * .8f);
+        pitch = .06f;
+    } else if (g.screen == Game::FALLEN) pitch += .4f;
+    float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+    view.f = {cy * cp, sy * cp, sp};
+    view.r = {sy, -cy, 0};
+    view.u = cross(view.r, view.f);
+    if (g.screen == Game::FALLEN) { Vec r = view.r * .8f + view.u * .6f; view.u = view.u * .8f - view.r * .6f; view.r = r; }
+    view.focal = mix(400, 720, m.zoom * m.zoom);
+    camera = view.o;
+}
+
+struct Seen { short i, j; float d; };
+Seen seen[576];
+}  // namespace
+
+bool visible(Vec c, float r) {
+    Vec p = c - view.o;
+    float d = dot(p, view.f);
+    if (d < -r || d > 620 + r) return false;
+    float x = fabsf(dot(p, view.r)), y = fabsf(dot(p, view.u)), kx = 320 / view.focal, ky = 240 / view.focal;
+    return x < d * kx + r * 1.35f && y < d * ky + r * 1.3f;
+}
+
+void strip(Mat m, const Corner *c, int n) {
+    Point p[18];
+    if (n > 18) return;
+    for (int i = 0; i < n; ++i) p[i] = {project(c[i].p), c[i].u, c[i].v, c[i].c};
+    emit(m, p, n);
+}
+
+void tri(Mat m, const Corner &a, const Corner &b, const Corner &c) {
+    Corner t[3] = {a, b, c};
+    strip(m, t, 3);
+}
+
+void frame(const Game &g) {
+    uint64_t begin = timer_us_gettime64();
+    stats.dropped = 0;
+    for (List &l : lists) { l.used = 0; l.mat = -1; }
+    lookAt(g);
+    bool scene = g.screen != Game::INTRO && g.screen != Game::OUTRO;
+    if (scene) {
+        const int N = world.chunks;
+        const float s = world.cell * World::CHUNK;
+        int count = 0;
+        for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+            Tile &t = tiles[j * N + i];
+            Vec c{(i + .5f) * s, (j + .5f) * s, (t.lo + t.hi) * .5f};
+            float d = flat(c, view.o);
+            t.step = d < 42 ? 1 : d < 96 ? 2 : 4;
+            if (d > FAR + s || !visible(c, s * .72f + (t.hi - t.lo) * .5f)) continue;
+            seen[count++] = {short(i), short(j), d};
+        }
+        loadMatrix(view);
+        for (int k = 0; k < count; ++k) drawTile(seen[k].i, seen[k].j);
+        for (int k = 0; k < count; ++k) if (tiles[seen[k].j * N + seen[k].i].lo < .1f) drawWater(seen[k].i, seen[k].j, g.time);
+        for (int k = 0; k < count; ++k) drawPlants(seen[k].i, seen[k].j, g.time);
+        drawSky(g.time);
+        drawSea(g.time);
+        using namespace story;
+        Vec w{WRECK.x, WRECK.y, world.height(WRECK.x, WRECK.y) - .12f};
+        if (visible(w, 14) && flat(w, view.o) < 150) place(wreck, w, WRECK_YAW, 1, 256);
+        if (g.goal <= GET_RIFLE && flat(RIFLE, view.o) < 60) {
+            float z = world.height(RIFLE.x, RIFLE.y);
+            loadMatrix(view, {.8f, .6f, 0}, {0, 0, 1}, {.6f, -.8f, 0}, {RIFLE.x, RIFLE.y, z + .05f});
+            drawMesh(rifle, 256, 1);        // ohne die Arme
+            loadMatrix(view);
+            billboard(M_GLOW, {RIFLE.x, RIFLE.y, z + .2f}, .5f + .1f * sinf(g.time * 4), 0x60ffe0a0);
+        }
+        loadMatrix(view);
+        auto soldier = [&](Vec at, Vec to, bool sits) {
+            at.z = world.height(at.x, at.y);
+            if (flat(at, view.o) < 110) drawSoldier(at, atan2f(to.y - at.y, to.x - at.x), sits, g.time);
+        };
+        soldier(SERGEANT, g.screen == Game::TITLE ? START : g.me.pos, false);
+        soldier(OPERATOR, g.me.pos, true);
+        for (const Dino &d : g.dino) if (d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
+        for (const Puff &p : g.puff) if (p.age < p.life) {
+            float k = p.age / p.life;
+            billboard(M_SMOKE, p.pos, p.size * (.4f + 1.5f * k), uint32_t((1 - k) * clamp(k * 6, 0, 1) * 215) << 24 | (p.color & 0xffffff), p.pos.x * 3 + k);
+        }
+        drawRift(g);
+        if (g.screen == Game::PLAY) { drawRifle(g); hud(g); }
+        if (g.screen == Game::TITLE) {
+            text(320, 84, "SPALTZEIT", 0xfffff0c8, 2.6f, true);
+            text(320, 156, "Kapitel 1: Die Bucht", 0xffffffff, .9f, true);
+            if (sinf(g.time * 3) > -.4f) text(320, 392, "START drücken", 0xffffe8a0, 1, true);
+        }
+        if (g.screen == Game::FALLEN) {
+            rect(M_FILL, 0, 0, 640, 480, 90, uint32_t(clamp(g.screenTime * .5f, 0, .75f) * 255) << 24 | 0x200404);
+            text(320, 200, "Du bist gefallen", 0xffe8c0a0, 1.5f, true);
+            if (g.screenTime > 1.5f) text(320, 262, "START: noch einmal versuchen", 0xffffffff, .9f, true);
+        }
+        if (g.paused) {
+            rect(M_FILL, 0, 0, 640, 480, 97, 0x90000000);
+            text(320, 210, "Pause", 0xffffe8b0, 1.6f, true);
+        }
+    } else cards(g);
+    uint64_t built = timer_us_gettime64();
+
+    pvr_wait_ready();
+    uint64_t ready = timer_us_gettime64();
+    pvr_scene_begin();
+    static const pvr_list_t kind[3] = {PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY};
+    stats.vertices = 0;
+    for (int k = 0; k < 3; ++k) {
+        if (!lists[k].used) continue;
+        pvr_list_begin(kind[k]);
+        pvr_prim(lists[k].data, lists[k].used * 32);
+        pvr_list_finish();
+        stats.vertices += lists[k].used;
+    }
+    pvr_scene_finish();
+    stats.buildUs = unsigned(built - begin + (timer_us_gettime64() - ready));
+    stats.waitUs = unsigned(ready - built);
+}
+
+bool init() {
+    pvr_init_params_t params{};
+    params.opb_sizes[0] = PVR_BINSIZE_32;
+    params.opb_sizes[2] = PVR_BINSIZE_32;
+    params.opb_sizes[4] = PVR_BINSIZE_32;
+    params.vertex_buf_size = 768 * 1024;
+    params.opb_overflow_count = 3;
+    if (pvr_init(&params) < 0) return false;
+    pvr_set_bg_color(0, 0, 0);
+    pvr_fog_table_color(1, ((HORIZON >> 16) & 255) / 255.f, ((HORIZON >> 8) & 255) / 255.f, (HORIZON & 255) / 255.f);
+    pvr_fog_table_linear(FOG_START, FAR);
+
+    static const char *const names[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "billboard", "smoke", "glow", "rift", "font"};
+    for (int t = 0; t < T_COUNT; ++t) {
+        char path[32];
+        snprintf(path, sizeof path, "%s.tex", names[t]);
+        size_t size;
+        const uint8_t *d = asset(path, size);
+        uint32_t bytes;
+        if (!d || size < 32) { printf("[spaltzeit] Textur fehlt: %s\n", path); return false; }
+        memcpy(&info[t], d, 12);
+        memcpy(&bytes, d + 12, 4);
+        if (size < 32 + bytes || !(texture[t] = pvr_mem_malloc(bytes))) return false;
+        pvr_txr_load(d + 32, texture[t], bytes);
+    }
+
+    enum { FOG = 1, NOFOG = 2, ADD = 4, NOWRITE = 8, ALWAYS = 16 };
+    struct Desc { int list; int tex; int flags; };
+    static const Desc desc[M_COUNT] = {
+        {0, T_GROUND, FOG}, {0, T_GRASS, FOG}, {0, T_ROCK, FOG}, {0, T_BARK, FOG}, {0, T_METAL, FOG}, {0, T_RAPTOR, FOG}, {0, T_LONGNECK, FOG}, {0, T_TYRANT, FOG}, {0, T_SOLDIER, FOG},
+        {0, -1, FOG}, {0, -1, NOFOG}, {0, T_WATER, FOG},
+        {1, T_FOLIAGE, FOG}, {1, T_BILLBOARD, FOG},
+        {2, T_GRASS, FOG}, {2, T_ROCK, FOG}, {2, T_WATER, FOG}, {2, T_SMOKE, NOFOG | NOWRITE}, {2, T_GLOW, NOFOG | ADD | NOWRITE}, {2, T_GLOW, NOFOG | ADD | NOWRITE},
+        {2, T_GLOW, FOG | NOWRITE}, {2, T_RIFT, NOFOG | ADD | NOWRITE}, {2, T_FONT, NOFOG | ALWAYS}, {2, -1, NOFOG | ALWAYS}};
+    static const pvr_list_t kind[3] = {PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY};
+    static const int formats[3] = {PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB1555, PVR_TXRFMT_ARGB4444};
+    for (int m = 0; m < M_COUNT; ++m) {
+        const Desc &d = desc[m];
+        pvr_poly_cxt_t c;
+        if (d.tex >= 0) {
+            const TexInfo &t = info[d.tex];
+            pvr_poly_cxt_txr(&c, kind[d.list], formats[t.format] | PVR_TXRFMT_TWIDDLED, t.size, t.size, texture[d.tex], PVR_FILTER_BILINEAR);
+            c.txr.mipmap = t.mip ? PVR_MIPMAP_ENABLE : PVR_MIPMAP_DISABLE;
+            c.txr.env = PVR_TXRENV_MODULATEALPHA;
+            c.txr.alpha = PVR_TXRALPHA_ENABLE;
+        } else pvr_poly_cxt_col(&c, kind[d.list]);
+        c.gen.culling = PVR_CULLING_NONE;
+        c.gen.fog_type = d.flags & FOG ? PVR_FOG_TABLE : PVR_FOG_DISABLE;
+        c.gen.alpha = PVR_ALPHA_ENABLE;
+        if (d.flags & ADD) { c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_ONE; }
+        if (d.flags & NOWRITE) c.depth.write = PVR_DEPTHWRITE_DISABLE;
+        if (d.flags & ALWAYS) c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+        pvr_poly_compile(&header[m], &c);
+        listOf[m] = d.list;
+    }
+    static const int capacity[3] = {11000, 7000, 5500};
+    for (int k = 0; k < 3; ++k) {
+        lists[k].data = static_cast<pvr_vertex_t *>(aligned_alloc(32, capacity[k] * 32));
+        lists[k].capacity = capacity[k];
+        if (!lists[k].data) return false;
+    }
+
+    size_t size;
+    const uint8_t *f = asset("font.tab", size);
+    if (!f) return false;
+    uint32_t count;
+    memcpy(&count, f, 4);
+    for (uint32_t k = 0; k < count; ++k) {
+        const uint8_t *q = f + 4 + k * 6;
+        uint32_t c = q[0] | q[1] << 8;
+        Glyph g{q[2], q[3], q[4], q[5]};
+        (c == 0x2013 ? dash : c == 0x2026 ? dots : glyph[c & 255]) = g;
+    }
+    glyph[' '].w = 0;
+    if (!openMesh(palm, "palm.msh") || !openMesh(tree, "tree.msh") || !openMesh(fern, "fern.msh") || !openMesh(tuft, "tuft.msh") ||
+        !openMesh(horsetail, "horsetail.msh") || !openMesh(boulder, "boulder.msh") || !openMesh(wreck, "wreck.msh") || !openMesh(rifle, "rifle.msh")) return false;
+    prepareTerrain();
+    return true;
+}
+}  // namespace gfx

@@ -1,0 +1,434 @@
+#include "game.h"
+
+using namespace story;
+
+static float eyeHeight(const Player &p) { return p.crouched ? .95f : 1.7f; }
+
+void Game::sound(Sound s, Vec at, float loud, bool inWorld) {
+    if (heardCount < 24) heard[heardCount++] = {s, at, loud, inWorld};
+}
+
+void Game::smoke(Vec at, Vec vel, float life, float size, uint32_t color) {
+    puff[nextPuff] = {at, vel, 0, life, size, color};
+    nextPuff = (nextPuff + 1) % PUFFS;
+}
+
+void Game::spawn(int slot, Species s, Vec at, Mood m) {
+    Dino &d = dino[slot];
+    d = Dino{};
+    d.species = s;
+    d.mood = m;
+    d.active = true;
+    at.z = world.height(at.x, at.y);
+    d.pos = d.home = d.aim = at;
+    d.yaw = random() * 6.28f - PI;
+    d.phase = random();
+    d.orbit = random() < .5f ? -1 : 1;
+    d.timer = random() * 3;
+    d.health = s == RAPTOR ? 60 : s == TYRANT ? 900 : 5000;
+    d.scale = s == RAPTOR ? .92f + random() * .2f : s == TYRANT ? 1 : .8f + random() * .35f;
+}
+
+int Game::alive(Species s) const {
+    int n = 0;
+    for (const Dino &d : dino) n += d.active && d.species == s && d.mood != DEAD;
+    return n;
+}
+
+void Game::reset() {
+    *this = Game{};
+    me.pos = START;
+    me.pos.z = world.height(START.x, START.y);
+    me.yaw = atan2f(SERGEANT.y - START.y, SERGEANT.x - START.x);
+    // Die Herde am See
+    spawn(0, LONGNECK, {282, 262}, ROAM);
+    spawn(1, LONGNECK, {318, 274}, ROAM);
+    spawn(2, LONGNECK, {276, 300}, ROAM);
+    dino[2].scale = .5f;                // ein Jungtier
+}
+
+void Game::start() { screen = INTRO; screenTime = 0; card = 0; }
+
+void Game::enter(Goal g) {
+    goal = g;
+    goalTime = 0;
+    switch (g) {
+        case GET_RIFLE: say(WAKE_UP); break;
+        case FIND_OPERATOR: say(ARMED); break;
+        case DEFEND:
+            say(AMBUSH);
+            for (int i = 0; i < 5; ++i) {
+                float a = 1.1f + i * 1.05f;
+                spawn(4 + i, RAPTOR, OPERATOR + Vec{cosf(a), sinf(a)} * (24.f + i * 3), STALK);
+            }
+            sound(SCREECH, OPERATOR + Vec{14, 10}, 1);
+            break;
+        case CLIMB: say(SAVED); break;
+        case SIGNAL:
+            say(TUNING);
+            for (int i = 0; i < 4; ++i) {
+                float a = -.6f + i * .55f;
+                spawn(4 + i, RAPTOR, LOOKOUT + Vec{cosf(a), sinf(a)} * (46.f + i * 5), STALK);
+            }
+            break;
+        case REACH_RIFT:
+            say(FOUND);
+            spawn(12, TYRANT, {214, 338}, ROAM);
+            sound(ROAR, {214, 338}, 1);
+            break;
+        case DONE: screen = OUTRO; screenTime = 0; card = 0; break;
+        default: break;
+    }
+}
+
+Vec Game::target() const {
+    switch (goal) {
+        case GET_RIFLE: return RIFLE;
+        case FIND_OPERATOR: case DEFEND: return OPERATOR;
+        case CLIMB: case SIGNAL: return LOOKOUT;
+        case REACH_RIFT: return flat(me.pos, RIFT) < 60 || me.pos.x > 285 ? RIFT : GORGE;
+        default: return me.pos;
+    }
+}
+
+void Game::checkpoint() {
+    ++deaths;
+    Goal g = goal;
+    bool armed = me.armed;
+    int spare = me.spare > 60 ? me.spare : 60;
+    me = Player{};
+    me.armed = armed;
+    me.clip = armed ? 20 : 0;
+    me.spare = armed ? spare : 0;
+    Vec at = g <= FIND_OPERATOR ? START : g == DEFEND ? Vec{176, 222} : g == CLIMB ? RADIO : LOOKOUT;
+    at.z = world.height(at.x, at.y);
+    me.pos = at;
+    for (int i = 4; i < DINOS; ++i) dino[i].active = false;
+    screen = PLAY;
+    enter(g);
+    Vec to = target() - me.pos;
+    me.yaw = atan2f(to.y, to.x);
+}
+
+// ------------------------------------------------------------------ Spieler
+
+void Game::movePlayer(const Input &in, float dt) {
+    me.zoom = approach(me.zoom, in.aim && me.armed && me.reload <= 0 ? 1 : 0, dt * 6);
+    float rate = mix(2.6f, 1.2f, me.zoom);
+    me.yaw = wrap(me.yaw - in.turn * rate * dt);
+    me.pitch = clamp(me.pitch + in.look * rate * .7f * dt, -1.3f, 1.3f);
+    me.sway = mix(me.sway, in.turn, clamp(dt * 8, 0, 1));
+    me.crouched = in.crouch && me.grounded;
+    me.eye = approach(me.eye, eyeHeight(me), dt * 4);
+
+    float wade = clamp(-me.pos.z / 1.2f, 0, 1);
+    bool running = in.run && in.forward > .5f && !me.crouched && !in.aim;
+    float speed = (me.crouched ? 1.7f : running ? 6.4f : in.aim ? 2.2f : 4.0f) * (1 - .55f * wade);
+    float c = cosf(me.yaw), s = sinf(me.yaw), l = sqrtf(in.forward * in.forward + in.side * in.side);
+    if (l > 1) l = 1 / l; else l = 1;
+    Vec move{(c * in.forward + s * in.side) * l * speed * dt, (s * in.forward - c * in.side) * l * speed * dt};
+    Vec next = me.pos + move;
+    next.x = clamp(next.x, 8, world.n * world.cell - 8);
+    next.y = clamp(next.y, 8, world.n * world.cell - 8);
+    // Steile Wände halten auf: erst ganz, dann je Achse
+    auto blocked = [&](Vec p) {
+        float d = flat(p, me.pos), h = world.height(p.x, p.y);
+        return h < -1.5f || (d > 1e-4f && h - me.pos.z > .35f && world.normal(p.x, p.y).z < .72f) ||
+               (d > 1e-4f && world.normal(p.x, p.y).z < .66f && h > me.pos.z);
+    };
+    if (blocked(next)) {
+        Vec a{next.x, me.pos.y}, b{me.pos.x, next.y};
+        next = !blocked(a) ? a : !blocked(b) ? b : me.pos;
+    }
+    world.push(next, .4f);
+    float moved = flat(next, me.pos), floor = world.height(next.x, next.y);
+    me.pos.x = next.x;
+    me.pos.y = next.y;
+    if (me.grounded && in.jump) { me.fall = 4.6f; me.grounded = false; }
+    if (me.grounded && floor > me.pos.z - .5f) me.pos.z = floor;
+    else {
+        me.grounded = false;
+        me.fall -= 12.5f * dt;
+        me.pos.z += me.fall * dt;
+        if (me.pos.z <= floor) { me.pos.z = floor; me.fall = 0; me.grounded = true; sound(STEP, me.pos, .7f, false); }
+    }
+    if (me.grounded) {
+        float before = floorf(me.bob / PI);
+        me.bob += moved * (running ? 1.35f : 1.75f);
+        if (floorf(me.bob / PI) != before && !me.crouched) sound(STEP, me.pos, running ? .5f : .3f, false);
+    }
+    me.hidden = me.crouched && world.cover(me.pos);
+    float made = me.crouched ? 2 : running ? 26 : moved > .001f ? 13 : 5;
+    noise = fmaxf(noise - 40 * dt, made);
+
+    me.hurt = fmaxf(me.hurt - dt * 1.4f, 0);
+    me.kick = fmaxf(me.kick - dt * 7, 0);
+    me.flash = fmaxf(me.flash - dt, 0);
+    me.cool -= dt;
+    if (me.hurt <= 0 && me.health < 60) me.health += 4 * dt;      // erholt sich nur teilweise
+    if (me.reload > 0 && (me.reload -= dt) <= 0) {
+        int take = 20 - me.clip < me.spare ? 20 - me.clip : me.spare;
+        me.clip += take;
+        me.spare -= take;
+    }
+    bool empty = me.clip == 0 && in.fire;
+    if (me.armed && me.reload <= 0 && me.clip < 20 && me.spare > 0 && (in.reload || empty)) {
+        me.reload = 1.7f;
+        sound(RELOAD, me.pos, .8f, false);
+    }
+    if (me.armed && in.fire && me.clip > 0 && me.reload <= 0 && me.cool <= 0) shoot();
+}
+
+void Game::shoot() {
+    --me.clip;
+    me.cool = .14f;
+    me.kick = 1;
+    me.flash = .05f;
+    noise = 95;
+    sound(SHOT, me.pos, .9f, false);
+    float wide = mix(.022f, .004f, me.zoom);
+    Vec dir = forward(), right{sinf(me.yaw), -cosf(me.yaw), 0}, o = eye();
+    dir = unit(dir + right * ((random() - .5f) * wide) + Vec{0, 0, (random() - .5f) * wide});
+    me.pitch = clamp(me.pitch + .012f, -1.3f, 1.3f);
+    float hit = world.trace(o, dir, 140);
+    Dino *struck = nullptr;
+    bool head = false;
+    for (Dino &d : dino) {
+        if (!d.active || d.mood == DEAD) continue;
+        // drei Kugeln: Hüfte, Brust, Kopf
+        float s = d.scale * (d.species == RAPTOR ? 1 : d.species == TYRANT ? 3.4f : 4.2f);
+        Vec f{cosf(d.yaw), sinf(d.yaw), 0};
+        struct { float along, up, r; } ball[3] = {{0, .85f, .36f}, {.42f, .95f, .32f}, {.95f, 1.3f, .2f}};
+        for (int k = 0; k < 3; ++k) {
+            Vec c = d.pos + f * (ball[k].along * s) + Vec{0, 0, ball[k].up * s};
+            float along = dot(c - o, dir);
+            if (along < 0 || along > hit) continue;
+            if (length(c - o - dir * along) < ball[k].r * s) { hit = along; struck = &d; head = k == 2; }
+        }
+    }
+    Vec at = o + dir * hit;
+    if (!struck) {
+        if (hit < 139) smoke(at, {0, 0, .8f}, .5f, .35f, 0xffb0a080);
+        return;
+    }
+    smoke(at, {0, 0, .4f}, .35f, .3f, 0xff8a2418);
+    struck->health -= head ? 60 : 26;
+    struck->flinch = 1;
+    if (struck->species == LONGNECK) { struck->mood = FLEE; struck->timer = 8; struck->aim = struck->pos + dir * 60; return; }
+    if (struck->health <= 0) {
+        struck->mood = DEAD;
+        ++kills;
+        sound(struck->species == TYRANT ? ROAR : SCREECH, struck->pos, .8f);
+    } else if (struck->species == RAPTOR && struck->health < 25) { struck->mood = FLEE; struck->timer = 5; }
+    else if (struck->mood == ROAM || struck->mood == SEARCH) { struck->mood = CHARGE; struck->timer = 0; }
+}
+
+// -------------------------------------------------------------- Dinosaurier
+
+void Game::walk(Dino &d, Vec to, float speed, float turn, float dt) {
+    float want = atan2f(to.y - d.pos.y, to.x - d.pos.x);
+    // Fühler nach vorn: an Wänden und im Wasser zur freieren Seite ausweichen
+    float reach = d.species == RAPTOR ? 2.5f : 7;
+    auto open = [&](float a) {
+        Vec p = d.pos + Vec{cosf(a), sinf(a)} * reach;
+        float h = world.height(p.x, p.y);
+        return h > (d.species == LONGNECK ? -1.4f : -.7f) && h - d.pos.z < reach * .95f;
+    };
+    if (!open(want)) for (float a = .5f; a < 2.7f; a += .5f) {
+        if (open(want + a * d.orbit)) { want += a * d.orbit; break; }
+        if (open(want - a * d.orbit)) { want -= a * d.orbit; break; }
+    }
+    float diff = wrap(want - d.yaw);
+    d.yaw = wrap(d.yaw + clamp(diff, -turn * dt, turn * dt));
+    d.neck = mix(d.neck, clamp(diff, -.8f, .8f), clamp(dt * 4, 0, 1));
+    d.speed = approach(d.speed, speed * (fabsf(diff) > 1.3f ? .45f : 1), dt * (d.species == RAPTOR ? 16 : 5));
+    Vec next = d.pos + Vec{cosf(d.yaw), sinf(d.yaw)} * (d.speed * dt);
+    float before = d.phase;
+    float stride = (d.species == RAPTOR ? 1.7f : d.species == TYRANT ? 5.2f : 5.6f) * d.scale;
+    d.phase += d.speed * dt / stride;
+    if (d.species != RAPTOR && int(d.phase * 2) != int(before * 2)) sound(STOMP, d.pos, d.species == TYRANT ? 1 : .5f);
+    d.phase -= floorf(d.phase);
+    if (d.species == RAPTOR) world.push(next, .45f);
+    next.x = clamp(next.x, 12, world.n * world.cell - 12);
+    next.y = clamp(next.y, 12, world.n * world.cell - 12);
+    d.pos.x = next.x;
+    d.pos.y = next.y;
+}
+
+void Game::bite(Dino &d, float reach, float damage) {
+    if (d.bitten || flat(d.pos, me.pos) > reach) return;
+    d.bitten = true;
+    me.health -= damage;
+    me.hurt = 1;
+    sound(HURT, me.pos, 1, false);
+}
+
+void Game::think(Dino &d, float dt) {
+    if (!d.active) return;
+    float ground = world.height(d.pos.x, d.pos.y);
+    d.pos.z = mix(d.pos.z, ground, clamp(dt * 14, 0, 1));
+    d.flinch = fmaxf(d.flinch - dt * 4, 0);
+    if (d.mood == DEAD) {
+        d.dead = fminf(d.dead + dt * (d.species == RAPTOR ? 2.6f : 1), 1);
+        d.jaw = .5f * d.dead;
+        d.lift = fmaxf(d.lift - dt * 6, 0);
+        return;
+    }
+    float dist = flat(d.pos, me.pos);
+    d.timer -= dt;
+    bool attack = d.mood == BITE || d.mood == CHARGE;
+    d.jaw = approach(d.jaw, attack ? .75f : 0, dt * 5);
+
+    if (d.species == LONGNECK) {
+        bool fled = d.mood == FLEE;
+        if (fled && d.timer <= 0) d.mood = ROAM;
+        if (!fled && (d.timer <= 0 || flat(d.pos, d.aim) < 6)) {
+            float a = random() * 6.28f, r = 12 + random() * 22;
+            d.aim = LAKE + Vec{cosf(a) * r * 1.2f, sinf(a) * r};
+            d.timer = 14 + random() * 12;
+            if (random() < .5f) sound(CALL, d.pos, 1);
+        }
+        walk(d, d.aim, (fled ? 3.6f : 1.25f) * d.scale, .32f, dt);
+        return;
+    }
+
+    if (d.species == TYRANT) {
+        float sense = me.hidden ? 5 : me.crouched ? 17 : 38;
+        bool aware = dist < sense || (noise > dist && !me.hidden);
+        switch (d.mood) {
+            case ROAM:
+                if (d.timer <= 0 || flat(d.pos, d.aim) < 7) {
+                    // zieht zwischen Anhöhe und Schlucht hin und her
+                    static const Vec route[] = {{205, 345}, {252, 360}, {275, 378}, {235, 330}};
+                    d.aim = route[int(random() * 4) & 3];
+                    d.timer = 16;
+                }
+                walk(d, d.aim, 2.6f, .9f, dt);
+                if (noise > 60 && dist < 140) { d.mood = SEARCH; d.aim = me.pos; d.timer = 14; }
+                if (aware) { d.mood = CHARGE; d.timer = 9; sound(ROAR, d.pos, 1); }
+                break;
+            case SEARCH:
+                walk(d, d.aim, 4.2f, 1.1f, dt);
+                if (aware) { d.mood = CHARGE; d.timer = 9; sound(ROAR, d.pos, 1); }
+                else if (d.timer <= 0 || flat(d.pos, d.aim) < 6) { d.mood = ROAM; d.timer = 0; }
+                break;
+            case CHARGE:
+                if (aware) d.aim = me.pos;
+                walk(d, d.aim, 5.7f, 1.25f, dt);
+                if (dist < 6.2f && aware) { d.mood = BITE; d.timer = 1.1f; d.bitten = false; }
+                else if (!aware && (d.timer <= 0 || flat(d.pos, d.aim) < 5)) { d.mood = SEARCH; d.timer = 6; }
+                break;
+            default:
+                walk(d, me.pos, 1.2f, 1.6f, dt);
+                if (d.timer < .65f && d.timer > .4f) bite(d, 6.2f, 48);
+                if (d.timer <= 0) { d.mood = CHARGE; d.timer = 7; }
+        }
+        return;
+    }
+
+    // Räuber im Rudel: umkreisen, einzeln zustoßen, wieder lösen
+    int attackers = 0;
+    for (const Dino &o : dino) attackers += o.active && &o != &d && o.species == RAPTOR && (o.mood == CHARGE || o.mood == BITE);
+    d.lift = 0;
+    switch (d.mood) {
+        case ROAM: case SEARCH:
+            if (d.timer <= 0) { float a = random() * 6.28f; d.aim = d.home + Vec{cosf(a), sinf(a)} * 12; d.timer = 5; }
+            walk(d, d.aim, 1.6f, 3, dt);
+            if (dist < (me.hidden ? 4 : 32) || noise > dist) { d.mood = STALK; d.timer = 2; }
+            break;
+        case STALK: {
+            float a = atan2f(d.pos.y - me.pos.y, d.pos.x - me.pos.x) + .5f * d.orbit;
+            float r = dist > 18 ? dist - 6 : 11;
+            walk(d, me.pos + Vec{cosf(a), sinf(a)} * r, dist > 18 ? 6.6f : 4.2f, 5, dt);
+            if (random() < dt * .12f) sound(BARK, d.pos, .8f);
+            if (d.timer <= 0 && attackers < 2 && dist < 22) {
+                d.mood = CHARGE; d.timer = 4; d.bitten = false;
+                sound(SCREECH, d.pos, .9f);
+            }
+            break;
+        }
+        case CHARGE:
+            walk(d, me.pos, 8.2f, 6, dt);
+            if (dist < 3.4f) { d.mood = BITE; d.timer = .55f; }
+            else if (d.timer <= 0) { d.mood = STALK; d.timer = 1.5f; }
+            break;
+        case BITE:
+            d.lift = sinf(clamp(1 - d.timer / .55f, 0, 1) * PI) * .7f;
+            if (dist > 1.1f) walk(d, me.pos, 7, 4, dt); else d.speed = 0;
+            bite(d, 1.7f, 11);
+            if (d.timer <= 0) { d.mood = STALK; d.timer = 2.2f + random() * 2; d.orbit = -d.orbit; }
+            break;
+        default:
+            walk(d, d.pos * 2 - me.pos, 8, 5, dt);
+            if (d.timer <= 0) { d.mood = STALK; d.timer = 3; }
+    }
+    for (const Dino &o : dino) if (o.active && &o != &d && o.mood != DEAD && o.species == RAPTOR) {
+        float g = flat(o.pos, d.pos);
+        if (g > .01f && g < 1.5f) { d.pos.x += (d.pos.x - o.pos.x) / g * dt * 2.5f; d.pos.y += (d.pos.y - o.pos.y) / g * dt * 2.5f; }
+    }
+}
+
+// ---------------------------------------------------------------- Handlung
+
+void Game::mission(const Input &in, float dt) {
+    goalTime += dt;
+    switch (goal) {
+        case WAKE: if (goalTime > 1.5f) enter(GET_RIFLE); break;
+        case GET_RIFLE:
+            if (flat(me.pos, RIFLE) < 1.9f) { me.armed = true; me.clip = 20; me.spare = 100; sound(RELOAD, me.pos, .8f, false); enter(FIND_OPERATOR); }
+            break;
+        case FIND_OPERATOR: if (flat(me.pos, OPERATOR) < 13) enter(DEFEND); break;
+        case DEFEND: if (goalTime > 3 && alive(RAPTOR) == 0) { me.spare += 60; me.health = fmaxf(me.health, 80); enter(CLIMB); } break;
+        case CLIMB: if (flat(me.pos, LOOKOUT) < 5) enter(SIGNAL); break;
+        case SIGNAL: if (goalTime > 12 && alive(RAPTOR) == 0) { me.spare += 40; enter(REACH_RIFT); } break;
+        case REACH_RIFT: {
+            const Dino &t = dino[12];
+            if (!sawTyrant && t.active && flat(t.pos, me.pos) < 75) { sawTyrant = true; say(HUNTED); }
+            white = clamp(1 - (flat(me.pos, RIFT) - 3) / 14, 0, 1);
+            if (flat(me.pos, RIFT) < 3.2f) enter(DONE);
+            break;
+        }
+        default: break;
+    }
+    if (!sawHerd && flat(me.pos, dino[0].pos) < 75) { sawHerd = true; if (lineTime <= 0) say(HERD); }
+    // Rauch am Wrack und die rote Rauchpatrone
+    static_assert(PUFFS > 40, "Rauch braucht Platz");
+    if (int(time * 3) != int((time - dt) * 3)) {
+        if (flat(me.pos, WRECK) < 150)
+            smoke({WRECK.x + random() - .5f, WRECK.y + random() - .5f, world.height(WRECK.x, WRECK.y) + 3.2f}, {.35f, .2f, 1.5f}, 5, 1.7f, 0xff2a2826);
+        if (goal <= DEFEND && flat(me.pos, RADIO) < 170)
+            smoke({RADIO.x, RADIO.y, world.height(RADIO.x, RADIO.y) + .3f}, {.3f, .25f, 2.3f}, 6, 1.8f, 0xffc8281e);
+    }
+    (void)in;
+}
+
+void Game::step(const Input &in, float dt) {
+    time += dt;
+    screenTime += dt;
+    heardCount = 0;
+    if (screen == INTRO || screen == OUTRO) {
+        constexpr int cards = 4;
+        if (screenTime > 4.2f || (in.use && screenTime > .4f)) {
+            if (screen == OUTRO && card == cards - 1) { if (in.use) reset(); return; }
+            screenTime = 0;
+            if (++card == cards && screen == INTRO) { screen = PLAY; white = 1; }
+        }
+        return;
+    }
+    if (screen == TITLE) { if (in.use) start(); return; }
+    lineTime -= dt;
+    for (Puff &p : puff) if (p.age < p.life) {
+        p.age += dt;
+        p.pos = p.pos + p.vel * dt;
+    }
+    if (screen == FALLEN) {
+        me.eye = approach(me.eye, .35f, dt * 2);
+        if (screenTime > 1.5f && in.use) checkpoint();
+        return;
+    }
+    if (goal != REACH_RIFT) white = fmaxf(white - dt * .5f, 0);
+    movePlayer(in, dt);
+    for (Dino &d : dino) think(d, dt);
+    mission(in, dt);
+    if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+}
