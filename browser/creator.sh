@@ -19,3 +19,4 @@ install -m 644 "$(realpath "$res/de/Messages")" "$to/Messages.de"
 install -m 644 "$here/Choices" "$here"/pages/start.*.html "$here/ui/ui.bin" "$here/ui/page.bin" "$here/ui/page_font_licence.txt" \
     "$here/ads/ads.bin" "$here/ads/adblock.css" "$to/"
 install -m 644 "$here/ads/licence.txt" "$to/ads_licence.txt"
+install -m 644 "$out"/quickjs-*/LICENSE "$to/quickjs_licence.txt"

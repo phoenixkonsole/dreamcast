@@ -30,7 +30,8 @@ emulierten Netzwerkadapter ein.
 
 | Teil | Grundlage |
 |---|---|
-| HTML, CSS, Layout | NetSurf 3.11 (GPLv2), ohne JavaScript |
+| HTML, CSS, Layout | NetSurf 3.11 (GPLv2) |
+| JavaScript | QuickJS 2025-09-13 (MIT) mit eigenem JIT für den SH-4 |
 | Netz | KallistiOS, curl, mbedTLS |
 | Anzeige | Seite im VRAM, Oberfläche und Rollen über PowerVR |
 | YouTube | eigene Oberfläche, direkte Anfragen an die Suche |
@@ -177,6 +178,37 @@ Flycast bildet Wartezeiten auf den Speicher kaum nach, die Konsole ist also
 langsamer. 144p hat dafür Reserve, 240p nicht. Netzwerk, TLS und die Ausgabe
 kommen noch dazu.
 
+## JavaScript und HTML5
+
+Im Menü abschaltbar, die Einstellung bleibt auf der Memory Card. Ohne JavaScript
+zeigt der Browser den Inhalt von `<noscript>`.
+
+- **JIT** (`browser/js/jit_sh4.c`): oft benutzte Funktionen werden in SH-4-Code
+  übersetzt, der Rest läuft im Interpreter von QuickJS.
+- **Speicher:** höchstens 4 MB für eine Seite. Leer braucht JavaScript 0,5 MB, mit
+  Vue 1 MB. Der Start kostet 0,2 s je Seite (Flycast).
+- **Geprüft in Flycast:** eigene Testseite für das DOM, jQuery, Vue und React.
+- **Canvas 2D** (`canvas.c`, `ns_canvas.c`): Flächen, Pfade, Verläufe, Muster, Bilder,
+  Text, `getImageData`. Die inneren Schleifen sind SH-4-Assembler. Über 640 × 480
+  Pixel rechnet der Browser mit halber Auflösung.
+- **`<video>`:** MP4 mit H.264 und AAC. Der Film läuft nach einem Klick im Vollbild,
+  nicht in der Seite. Kein WebM, kein HLS.
+- **`<audio>`, `new Audio()`:** MP3, AAC in MP4 und WAV. Aus Skripten läuft der Ton
+  neben der Seite, bis zu acht zugleich, und erst nach einem Klick oder Tastendruck.
+  Die Datei liegt dabei ganz im RAM. Ein MP3 kostet in Flycast rund 10 % Rechenzeit.
+- **Fehlt:** WebGL, WebAudio, WebAssembly, Web Worker, `<script type=module>`, CSS Grid.
+
+| Canvas, Flycast | Zeit |
+|---|---:|
+| Fläche 300 × 200 | 1,0 ms |
+| Fläche 300 × 200, durchsichtig | 10,2 ms |
+| Kreis, Radius 10 | 0,3 ms |
+| Bild 64 × 48 | 0,2 ms |
+| Kurzer Text | 0,2 ms |
+
+Prüfungen: `browser/tests/js.sh`, `jsfuzz.py` (JIT gegen Interpreter), `canvas.c`,
+`media.sh`.
+
 ## Hinweise
 
 - Zertifikate: 117 Stellen von Mozilla (certifi) in `/cd/res/ca.pem`. curl liest
@@ -237,4 +269,9 @@ kommen noch dazu.
 - [x] Geglättete Schrift in Seiten, Zoom
 - [x] Lesezeichen und Cookies auf der Memory Card
 - [ ] Anmeldung auf einer echten Seite prüfen
+- [x] Werbeblocker
+- [x] JavaScript mit JIT, Canvas 2D
+- [x] `<video>` und `<audio>`
+- [ ] Filme aus Webseiten über das Netz prüfen
+- [ ] CSS Grid
 - [x] Image Creator
