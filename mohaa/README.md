@@ -47,4 +47,25 @@ source $KOS_BASE/environ.sh && make -C mohaa disc DATA=out/mohaa
 | R | Springen |
 | Start | Zurück zum Startpunkt |
 
+## Messwerte
+
+Flycast 2.7, Karte `m3l3`. Auf echter Hardware noch nicht getestet, dort kann
+es langsamer sein.
+
+| | |
+|---|---:|
+| Kartendaten im Hauptspeicher | 3,4 MB |
+| Programm (Code, Daten, BSS) | 0,3 MB |
+| Texturen und Lightmaps im Videospeicher | 2,2 MB, danach 1,3 MB frei |
+| Bildzeit an acht Orten der Karte | 16,7 bis 18,6 ms |
+| Dichtester gefundener Ort (33.000 Eckpunkte) | 26,8 ms |
+| Bewegung und Kollision je Bild | 0,3 ms |
+
+`mohaa/tools/tour.sh` fährt eine Liste von Orten in Flycast ab und misst sie.
+
+Bekannte Einschränkungen: Der Himmel wird nur ohne Nebel gezeichnet. Laub und
+Zäune haben harte Kanten. Die Beleuchtung ist für Fernseher aufgehellt
+(`GAMMA` im Konverter). Gekrümmte Flächen halten den Spieler nur auf, wo die
+Karte dort auch Brushes hat.
+
 Die Dateiformate stehen in [docs/FORMAT.md](docs/FORMAT.md).

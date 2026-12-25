@@ -2,7 +2,7 @@
 # Local GD-ROM image from the program and a folder of tools/convert.py.
 # It contains data of the game: keep it to yourself.
 #
-#   disc.sh mohaa.elf CONVERTED OUTDIR [tour.txt]
+#   disc.sh mohaa.elf CONVERTED OUTDIR [tour.txt | walk.txt]
 set -eu
 elf=$1; data=$2; out=$3; tour=${4:-}
 : "${KOS_BASE:?Source the KOS environ.sh first}"
@@ -14,7 +14,7 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/hd" "$work/ld"
 sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
 cp "$data/map.dat" "$data/map.tex" "$work/hd/"
-[ -z "$tour" ] || cp "$tour" "$work/hd/tour.txt"
+[ -z "$tour" ] || cp "$tour" "$work/hd/$(basename "$tour")"
 "$makeip" -f -g "MOHAA DREAMCAST PORT" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null
 genisoimage -quiet -f -l -r -D -C 0,45000 -V MOHAA_DC -G "$work/IP.BIN" -o "$out/track03.iso" "$work/hd"
 echo "local test disc" > "$work/ld/README.TXT"

@@ -29,6 +29,7 @@ NODRAW_SURF = 0x80
 SKY_SURF = 0x4
 SOLID, PLAYERCLIP = 0x1, 0x10000
 KINDS = {'opaque': 0, 'test': 1, 'blend': 2, 'add': 3, 'filter': 4}
+GAMMA = 1.35                      # brighter in the dark, for television sets
 SCALE = 4                         # positions: quarter units in 16 bits
 
 
@@ -51,6 +52,11 @@ class Bsp:
 
     def rows(self, name, dtype):
         return np.frombuffer(getattr(self, name), dtype).reshape(-1, self.SIZES[name][1] // np.dtype(dtype).itemsize)
+
+
+def brighten(light, top):
+    """Light from 0 to top."""
+    return top * (np.asarray(light, np.float32) / top) ** (1 / GAMMA)
 
 
 def text(raw):
@@ -83,6 +89,10 @@ class Textures:
         if image is None:
             self.missing.append(key)
             image = Image.new('RGBA', (8, 8), (128, 128, 128, 255))
+        if kind == 'test' and image.getextrema()[3][0] > 250:
+            kind = 'opaque'         # no holes in this picture: cheaper, and with mipmaps
+        if kind == 'test' or max(image.size) >= 512:
+            limit = 256             # holes and the ground need the finer texture
         size = 8
         while size < min(limit, max(image.size)):
             size *= 2
@@ -90,14 +100,14 @@ class Textures:
         if kind in ('opaque', 'filter'):
             pixels = pixels.copy()
             pixels[..., 3] = 255
-        form = {'opaque': pvrtex.RGB565, 'filter': pvrtex.RGB565, 'test': pvrtex.ARGB1555}.get(kind, pvrtex.ARGB4444)
+        form = {'opaque': pvrtex.RGB565, 'filter': pvrtex.RGB565}.get(kind, pvrtex.ARGB4444)
         self.add(pixels, size, form, KINDS[kind], bool(shader and shader.two_sided), True)
         self.index[key] = len(self.info) - 1
         return self.index[key]
 
     def add(self, pixels, size, form, kind, two_sided, mipmaps):
         self.info.append((size, form, kind, int(two_sided) | int(mipmaps) << 1))
-        self.blobs.append(self.pool.submit(pvrtex.encode, pixels, form, mipmaps))
+        self.blobs.append(self.pool.submit(pvrtex.encode, pixels, form, mipmaps, kind == KINDS['test']))
         return len(self.info) - 1
 
     def finish(self):
@@ -329,6 +339,7 @@ def static_models(files, bsp, textures, limit=500):
         if number != total:
             skipped[f'light of {name}: {number} instead of {total}'] += 1
             raw = np.full((total, 3), 128.0)
+        raw = brighten(raw, 255)
         light.append(pvrtex.pack(np.concatenate([raw, np.full((total, 1), 255)], 1), pvrtex.RGB565))
         placed.append(struct.pack('<12f2Hf2I', *turn.T.reshape(-1), x, y, z, start, number_parts, radius * scale,
                                   sum(len(l) for l in light[:-1]), 0))
@@ -402,7 +413,8 @@ def main():
         raise SystemExit('maps in this data: ' + ', '.join(n[5:-4] for n in files.names('maps/', '.bsp')))
     bsp = Bsp(files.read(name))
     textures = Textures(files, pk3.parse_shaders(files))
-    pages = np.frombuffer(bsp.lightmaps, 'u1').reshape(-1, 128, 128, 3).astype(np.float32)
+    pages = np.frombuffer(bsp.lightmaps, 'u1').reshape(-1, 128, 128, 3)
+    pages = brighten(np.minimum(pages, 127), 127)
     geometry = Geometry()
     names, first_terrain, heights, count = world(bsp, textures, geometry, pages)
     models, skipped = static_models(files, bsp, textures)

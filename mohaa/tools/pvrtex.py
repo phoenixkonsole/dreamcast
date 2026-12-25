@@ -62,13 +62,13 @@ def kmeans(blocks, count=256, rounds=8):
     return codes, near[inverse]
 
 
-def encode(image, kind, mipmaps=True):
+def encode(image, kind, mipmaps=True, holes=False):
     """image: size x size x 4 floats. Codebook of 2048 bytes, then the indices."""
     size = image.shape[0]
     assert image.shape == (size, size, 4) and size & (size - 1) == 0 and size >= 8
     levels = [image]
     while mipmaps and levels[-1].shape[0] > 1:
-        levels.append(halve(levels[-1], kind == ARGB1555))
+        levels.append(halve(levels[-1], holes))
     blocks = []
     for level in reversed(levels):
         n = level.shape[0]

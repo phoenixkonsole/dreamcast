@@ -58,7 +58,10 @@ int main() {
         while (places < 32 && fscanf(f, "%f %f %f %f %f", &tour[places][0], &tour[places][1], &tour[places][2], &tour[places][3], &tour[places][4]) == 5) ++places;
         fclose(f);
     }
-    uint64_t before = timer_us_gettime64(), since = before;
+    // /cd/walk.txt (only on test discs): walk ahead in a wide curve without a controller
+    FILE *walk = fopen("/cd/walk.txt", "r");
+    if (walk) fclose(walk);
+    uint64_t before = timer_us_gettime64(), since = before, moving = 0;
     uint32_t frames = 0;
     for (;;) {
         uint64_t now = timer_us_gettime64();
@@ -72,6 +75,7 @@ int main() {
             if (frames % 90 == 89) {
                 printf("[moh] place %lu: %lu us, %d surfaces, %d models, %d vertices, %d dropped\n", (unsigned long)(frames / 90 % places),
                        (unsigned long)((timer_us_gettime64() - since) / 29), drawStats.surfaces, drawStats.models, drawStats.vertices, drawStats.dropped);
+                thd_sleep(700);         // the picture stands still for tools/tour.sh
                 if (frames / 90 + 1 == uint32_t(places)) printf("[moh] tour complete\n");
             }
             continue;
@@ -89,11 +93,15 @@ int main() {
             jump = s->rtrig > 64;
             if (held(CONT_START)) restart();
         }
+        if (walk) { forward = 1; jump = frames % 120 == 60; player.yaw += 0.35f * seconds; }
+        uint64_t begin = timer_us_gettime64();
         player.move(map, forward, side, jump, seconds);
+        moving += timer_us_gettime64() - begin;
         drawFrame(map, player.eye(), player.yaw, player.pitch);
         if (++frames % 300 == 0) {
-            printf("[moh] 300 frames in %lu ms, at %d %d %d\n", (unsigned long)((now - since) / 1000), int(player.at.x), int(player.at.y), int(player.at.z));
+            printf("[moh] 300 frames in %lu ms (walking %lu us each), at %d %d %d\n", (unsigned long)((now - since) / 1000), (unsigned long)(moving / 300), int(player.at.x), int(player.at.y), int(player.at.z));
             since = now;
+            moving = 0;
         }
     }
 }
