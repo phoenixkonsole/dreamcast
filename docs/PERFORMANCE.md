@@ -1023,7 +1023,7 @@ Mittel über je 60 Bilder:
 | Monitor am Anfang (Landeanflug) | 28–32 ms | 20–21 ms |
 | Fensterszene, gesamt | 78–84 ms | 39–44 ms |
 | davon Zeichnen | 58 ms | 28–31 ms |
-| davon Monitore | 24–32 ms | 5–8 ms |
+| davon Monitore | 24–32 ms | 5–8 ms, inzwischen rund 4 ms |
 | davon Figuren und Schiff | 12–15 ms | 8–10 ms |
 | längstes Bild am Kameraschnitt | 177–255 ms | rund 80 ms, inzwischen 44 ms |
 
@@ -1043,8 +1043,18 @@ Mittel über je 60 Bilder:
   0–0,3 s. Zusammen dürfen nur gezeichnete GUIs 1 MB belegen; darüber oder
   unter 2 MB freiem Speicher werden die am längsten nicht gezeichneten
   freigegeben. Spielstände werden dadurch nicht größer. Längstes Bild am
-  Schnitt 58 → 32 und 84 → 44 ms. Später in der Szene bleiben einzelne Bilder
-  mit 50–58 ms, dort wird ein großer Monitor ausgewertet.
+  Schnitt 58 → 32 und 84 → 44 ms. Kurz danach wird es einmal wiederholt: Viele
+  Gegenstände von The Dark Mod erscheinen erst, wenn der Spieler die Mission
+  startet.
+- **Platz der Aufzeichnungen:** Eine neue Aufzeichnung überschrieb im Ring oft
+  einen Monitor, der noch zu sehen war. Der musste sofort neu ausgewertet
+  werden, so kamen im Fensterraum immer zwei große (je 10 ms) in dasselbe
+  Bild. Jetzt sucht jede eine Lücke zwischen den sichtbaren (`PlaceFor`).
+- **Buchstaben:** Folgt im selben Text ein Zeichen mit gleichem Material und
+  gleicher Farbe, übernimmt es alles vom vorigen (`Repeated`), und ein
+  Buchstabe ganz im Ausschnitt wird nicht zugeschnitten. Zusammen mit dem
+  Platz: Monitore am Schnitt 6,3 → 4,0 ms im Mittel, längstes Bild der
+  Fensterszene 58 → 44 ms.
 - **Figuren:** Gelenke und Licht laufen über die Vektorbefehle des SH4
   (`fipr`, `ftrv`). Zwei Zombies am Regal: 7,9 → 6,9 ms, ohne die nächste
   Zeile.

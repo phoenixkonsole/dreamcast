@@ -3236,8 +3236,9 @@ uint64_t	hudBegin;
 #endif
 
 // GUIs in the world, monitors above all, are evaluated a few times a second.
-// In between, their pictures are placed again from this record, which is a ring:
-// what is recorded overwrites what is oldest. A record is a row of batches with
+// In between, their pictures are placed again from this record. A new one goes
+// where none of a GUI in view is, or it would have to be evaluated again at once;
+// without such a place it is a ring. A record is a row of batches with
 // PlacedCorners. A rectangle takes two, those of its diagonal.
 struct PlacedCorner { short x, y, u, v; };	// 1/32 pixel, 1/4096 or 1/256
 const int	MAX_GUI_BYTES = 80 * 1024;
@@ -3245,6 +3246,7 @@ const int	MAX_GUI_RECORD = 40 * 1024;
 struct GuiRecord {
 	const idUserInterface *	gui;
 	int			at, used;		// in the ring
+	int			need;			// place to look for
 	int			time;			// when it was evaluated
 	int			cost;			// us it took
 	int			lastUsed;		// frame
@@ -3259,6 +3261,7 @@ struct GuiRecords {
 	GuiRecord	list[24];
 	GuiRecord *	recording;
 	int			last;			// batch
+	int			room;			// from the start of the record
 	bool		failed;
 	int			spent;			// us for evaluating in this frame
 	const GuiRecord *turn;		// waited longest in the last frame
@@ -3365,6 +3368,16 @@ const Batch *NextBatch( const Batch *b ) {
 	return (const Batch *)( (const byte *)( b + 1 ) + ( ( b->num * sizeof( Corner ) + 31 ) & ~31 ) );
 }
 
+// The letters of a text have material and color in common. What the first one
+// needed is kept for the next ones while a GUI is recorded.
+struct Repeated {
+	const idMaterial *	material;	// NULL: nothing
+	float				color[4];
+	pvr_poly_hdr_t		hdr;
+	unsigned			texture, argb;
+	const Resource *	t;
+} repeated;
+
 // Adds a picture to the record of a GUI.
 void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource *t, unsigned argb, const Out *o, int num, bool strip ) {
 	GuiRecord &g = *guis.recording;
@@ -3397,7 +3410,7 @@ void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource 
 		l = (Batch *)( data + guis.last );
 	}
 	PlacedCorner *c = (PlacedCorner *)( l + 1 ) + first;
-	if ( (byte *)( c + corners ) > data + MAX_GUI_RECORD ) {
+	if ( (byte *)( c + corners ) > data + guis.room ) {
 		guis.failed = true;
 		return;
 	}
@@ -3479,6 +3492,31 @@ void PlaceRecord( const GuiRecord &g, float pixels ) {
 	pics.sent = false;
 }
 
+// Where a GUI is recorded: a gap between those in view.
+int PlaceFor( const GuiRecord *g ) {
+	const auto fits = [g]( int at ) {
+		if ( at + g->need > MAX_GUI_BYTES ) {
+			return false;
+		}
+		for ( const GuiRecord &x : guis.list ) {
+			if ( &x != g && x.valid && x.lastUsed >= frame - 1 && x.at < at + g->need && x.at + x.used > at ) {
+				return false;
+			}
+		}
+		return true;
+	};
+	if ( fits( 0 ) ) {
+		return 0;
+	}
+	for ( const GuiRecord &x : guis.list ) {
+		const int end = ( x.at + x.used + 31 ) & ~31;
+		if ( &x != g && x.valid && x.lastUsed >= frame - 1 && fits( end ) ) {
+			return end;
+		}
+	}
+	return guis.next + MAX_GUI_RECORD > MAX_GUI_BYTES ? 0 : guis.next;
+}
+
 // The record of a GUI, evaluated again if it is time. NULL: draw it directly.
 GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	const int time = picView.renderView.time;
@@ -3498,6 +3536,7 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 		}
 		memset( g, 0, sizeof( *g ) );
 		g->gui = gui;
+		g->need = 8 * 1024;
 	}
 	g->lastUsed = frame;
 	if ( g->tooLarge && pixels * 1.4f > g->pixels * 0.7f ) {
@@ -3531,14 +3570,13 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	if ( again ) {
 		return g;
 	}
-	if ( guis.next + MAX_GUI_RECORD > MAX_GUI_BYTES ) {
-		guis.next = 0;
-	}
-	// the place of this one is free while it is written, the others lose theirs
+	// the place of this one is free while it is written
 	g->used = 0;
 	g->valid = false;
 	g->pixels = pixels * 1.4f;		// walking up to it does not evaluate it every time
-	g->at = guis.next;
+	g->at = PlaceFor( g );
+	guis.room = Min( MAX_GUI_RECORD, MAX_GUI_BYTES - g->at );
+	repeated.material = NULL;
 	const bool before = missing;
 	missing = false;
 	guis.failed = false;
@@ -3557,16 +3595,19 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	statGuiNew++;
 	statGuiBytes = Max( statGuiBytes, g->used );
 #endif
-	const int end = g->at + ( guis.failed ? MAX_GUI_RECORD : ( g->used + 31 ) & ~31 );
+	const int end = g->at + ( guis.failed ? guis.room : ( g->used + 31 ) & ~31 );
 	for ( GuiRecord &x : guis.list ) {
 		if ( &x != g && x.at < end && x.at + x.used > g->at ) {
 			x.valid = false;
 		}
 	}
 	if ( guis.failed ) {
-		g->tooLarge = true;
+		g->valid = false;
+		g->tooLarge = guis.room == MAX_GUI_RECORD;
+		g->need = MAX_GUI_RECORD;		// the next time
 		return NULL;
 	}
+	g->need = Min( MAX_GUI_RECORD, ( g->used + g->used / 4 + 1024 + 31 ) & ~31 );
 	guis.next = end;
 	return g;
 }
@@ -3618,6 +3659,24 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 	// next one gives that one its strength, the shape of the mask is lost.
 	unsigned mask = 255;
 	OpenTranslucent();
+	const bool rectangle = numIndexes == 6 && indexes[1] == indexes[4] && indexes[2] == indexes[3];
+	if ( guis.recording && !pics.full && rectangle ) {
+		if ( material == repeated.material && !memcmp( color, repeated.color, sizeof( repeated.color ) ) ) {
+			if ( !guis.failed ) {
+				Out o[4];
+				for ( int k = 0; k < 4; k++ ) {
+					const idDrawVert &v = verts[indexes[k == 3 ? 5 : k]];
+					o[k].x = v.xyz.x;
+					o[k].y = v.xyz.y;
+					o[k].u = v.st.x;
+					o[k].v = v.st.y;
+				}
+				RecordPicture( repeated.hdr, repeated.texture, repeated.t, repeated.argb, o, 4, true );
+			}
+			return;
+		}
+	}
+	repeated.material = NULL;
 	if ( !regs ) {
 		if ( material->GetNumRegisters() > 256 ) {
 			return;
@@ -3743,7 +3802,7 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 		if ( pics.full ) {
 			hud.recording = false;
 		} else if ( guis.recording ) {
-			const bool strip = numIndexes == 6 && indexes[1] == indexes[4] && indexes[2] == indexes[3];
+			const bool strip = rectangle;
 			for ( int i = 0; i + 2 < numIndexes && !guis.failed; i += strip ? 6 : 3 ) {
 				Out o[4];
 				for ( int k = 0; k < ( strip ? 4 : 3 ); k++ ) {
@@ -3759,6 +3818,14 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 					}
 				}
 				RecordPicture( hdr, t ? ImageOffset( image ) : 0, t, argb, o, strip ? 4 : 3, strip );
+			}
+			if ( strip && material->GetNumStages() == 1 && !s.texture.hasMatrix ) {
+				repeated.material = material;
+				memcpy( repeated.color, color, sizeof( repeated.color ) );
+				repeated.hdr = hdr;
+				repeated.texture = t ? ImageOffset( image ) : 0;
+				repeated.argb = argb;
+				repeated.t = t;
 			}
 			continue;
 		}
@@ -4477,8 +4544,13 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 #endif
-	if ( DC_PreloadGuisNow() ) {
+	// Once more a moment later: many things of The Dark Mod only appear when the
+	// player has started the mission.
+	static int preparedAt = -1;
+	const bool loaded = DC_PreloadGuisNow();
+	if ( loaded || ( preparedAt >= 0 && idMath::Abs( rv->time - preparedAt ) > 100 ) ) {
 		PreloadGuis( world, numAreas );
+		preparedAt = loaded ? rv->time : -1;
 	}
 	if ( statArea >= 0 && statArea < numAreas ) {
 		memset( areaVisible, 0, sizeof( areaVisible ) );
