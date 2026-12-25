@@ -70,7 +70,9 @@ def test_disc(tmp_path, folder):
     assert seen == sorted(seen) and seen[-1] == 1
     track = (tmp_path / "out/Descent3_GDI/track03.iso").read_bytes()
     files = {name: content for name, (_, content) in read_iso(track, image.GD_START).items()}
-    assert files["1ST_READ.BIN"] == descent3._read("1ST_READ.BIN") and set(files) == {"1ST_READ.BIN", "d3.pak", "DCFILES.IDX"}
+    assert files["1ST_READ.BIN"] == descent3._read("1ST_READ.BIN") and set(files) == {
+        "1ST_READ.BIN", "d3.pak", "DCFILES.IDX", "anarchy.ovl", "lan.ovl"}
+    assert files["anarchy.ovl"] == descent3._read("anarchy.ovl")
     pack = files["d3.pak"]
     found = directory(pack)
 

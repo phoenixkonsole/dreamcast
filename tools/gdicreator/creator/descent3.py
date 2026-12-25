@@ -37,6 +37,7 @@ VQ, MIPMAPS, HOLES = 0x10, 0x20, 0x40
 ARGB1555, RGB565, ARGB4444 = 0, 1, 2            # b bits 8..11
 NAME = "Descent 3"
 PACK = "d3.pak"
+OVERLAYS = ("anarchy.ovl", "lan.ovl")            # loaded for a network game, made for exactly this 1ST_READ.BIN
 # later ones win
 ARCHIVES = ("d3demo.hog", "extra13.hog", "d3-linux.hog")
 # scripts of other systems (they are part of the program) and tools
@@ -442,7 +443,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
         source = fetch(target, lambda part, text: progress(start * part, text), line, cancelled)
     boot, ip_bin = _read("1ST_READ.BIN"), _read("IP.BIN")
     entries = convert(merge(source), lambda n, total, text: progress(start + (.9 - start) * n / max(total, 1), text), cancelled)
-    files = {PACK: write_pack(entries)}
+    files = {PACK: write_pack(entries), **{name: _read(name) for name in OVERLAYS}}
     os.makedirs(target, exist_ok=True)
     base = os.path.join(target, "Descent3")
     formats = [f for f in FORMATS if f in formats]

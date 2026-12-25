@@ -49,9 +49,22 @@ zwei Spielstände, weitere kommen auf die nächste Karte. X + Start oder F9 frag
 beim ersten Mal nach dem Platz und überschreibt ihn danach. Speichern dauert etwa 7 Sekunden, Laden geht über
 Load Game im Hauptmenü oder Alt + F3.
 
+## Netzwerkspiel
+
+Anarchy (jeder gegen jeden) in den Arenen Taurus und The Core, mit Broadband Adapter oder LAN Adapter an einem
+Router mit DHCP. Modem und Internetsuche fehlen.
+
+1. **Multiplayer → Direct TCP/IP** öffnen. Die erste Dreamcast wählt „Start a New Game“, dann „Start Game“.
+2. Die anderen sehen die Partie nach kurzer Zeit in der Liste: auswählen und „Join Selected“. Fehlt sie dort, hilft
+   die Adresse des ersten Geräts im Feld „Search for Games at Address“ (Tastatur).
+3. Die erste Dreamcast klickt im Fenster „Waiting for Players“ auf „Start Game“.
+
+Getestet im Emulator mit zwei Dreamcasts, und mit einer Dreamcast bei einer Partie der PC-Testfassung aus diesem
+Repository. Mit mehr als zwei Spielern, auf echter Hardware und mit der Originalfassung am PC ist es nicht getestet.
+
 ## Grenzen
 
-- Nur die Demo: ein Level für einen Spieler. Kein Netzwerkspiel, keine Filme, keine Missionen von anderen.
+- Nur die Demo: ein Level für einen Spieler, zwei Arenen für das Netzwerkspiel. Keine Filme, keine weiteren Missionen.
 - Klänge über 3 Sekunden haben die halbe, über 6 Sekunden ein Viertel der Abtastrate; über 12 Sekunden enden sie früher.
 - Im Level sind etwa 550 KB RAM frei, außen etwa 450 KB.
 
@@ -61,6 +74,7 @@ Load Game im Hauptmenü oder Alt + F3.
 |---|---|
 | `engine/descent3/` | die Engine; Änderungen für wenig Speicher |
 | `descent3/sys/` | Grafik (PowerVR2), Ton (AICA), Eingabe, Memory Card, Dateien |
+| `engine/descent3/netgames/`, `netcon/` | Regeln und Verbindung des Netzwerkspiels; eigene Dateien (`.ovl`) auf der Disc |
 | `descent3/shim/` | kleiner Ersatz für die Bibliotheken der PC-Fassung |
 | `tools/gdicreator/creator/descent3.py` | wandelt die Demo in `d3.pak` um und baut die Disc |
 

@@ -35,7 +35,7 @@ def run():
         boot, ip = build._boot(False)
         assert len(browser.build(os.path.join(tmp, "browser"))) == 2
         assert len(qrx.build(os.path.join(tmp, "qrx"))) == 2
-        assert descent3._read("1ST_READ.BIN") and descent3._read("IP.BIN")
+        assert all(descent3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", *descent3.OVERLAYS))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
     print("selftest ok")

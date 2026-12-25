@@ -22,7 +22,7 @@ datas += [(os.path.join(here, "resources", "browser", f), os.path.join("resource
 datas += [(os.path.join(here, "resources", "qrx", f), os.path.join("resources", "qrx"))
           for f in ("1ST_READ.BIN", "IP.BIN", "sys.zip")]
 datas += [(os.path.join(here, "resources", "descent3", f), os.path.join("resources", "descent3"))
-          for f in ("1ST_READ.BIN", "IP.BIN")]
+          for f in ("1ST_READ.BIN", "IP.BIN", "anarchy.ovl", "lan.ovl")]
 hidden += ["creator.descent3", "convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "creator.qrx", "creator.lha", "certifi"]
 hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
 a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc], datas=datas, binaries=binaries,
