@@ -106,7 +106,7 @@ int x86_page_unused(const x86page *p) { return p->mem == x86_nothing; }
 void x86_free(x86cpu *c)
 {'''),
     ('if (!(c->dir[i][j].flags & X86_PG_EXT)) free(c->dir[i][j].mem);', 'if (!(c->dir[i][j].flags & X86_PG_EXT)) PG_FREE(&c->dir[i][j]);'),
-    ('        if (!t->mem) {\n            t->mem = (uint8_t *)calloc(1, X86_PAGE_SIZE);\n            if (!t->mem) return 0;\n        }\n', '        if (!t->mem) t->mem = x86_nothing;\n'),
+    ('        if (!t->mem) {\n            t->mem = (uint8_t *)calloc(1, X86_PAGE_SIZE);\n            if (!t->mem) return 0;\n        }\n', '        if (!t->mem) { x86_unflat(c, "memory elsewhere", a); t->mem = x86_nothing; }\n'),
     ('if (t->mem && !(t->flags & X86_PG_EXT)) free(t->mem);', 'if (t->mem && !(t->flags & X86_PG_EXT)) PG_FREE(t);'),
     ('if (!(p->flags & X86_PG_EXT)) free(p->mem);', 'if (!(p->flags & X86_PG_EXT)) PG_FREE(p);'),
     ('{ x86page *p = pg(c, a); return p ? p->mem + (a & X86_PAGE_MASK) : NULL; }', '{ x86page *p = pg(c, a); return p && pg_own(p) ? p->mem + (a & X86_PAGE_MASK) : NULL; }'),
@@ -125,8 +125,14 @@ void x86_free(x86cpu *c)
 ]
 tree('core', {
     'qrx86core.h': [(hot, ''), ('    int lf_op, lf_sz;\n', '    int16_t lf_op, lf_sz;\n'),
+                    ('int      x86_push(x86cpu *c, uint32_t v);', '''/* flat memory: a program loaded where its memory really is (jit86.h). Pages put anywhere else end that */
+#define X86_PG_TEXT 16u    /* code of a library, which nobody writes to */
+void     x86_flat(x86cpu *c, uint32_t end);
+void     x86_unflat(x86cpu *c, const char *why, uint32_t a);
+void     x86_text(x86cpu *c, uint32_t a, uint32_t n, int change);
+int      x86_push(x86cpu *c, uint32_t v);'''),
                     ('int      x86_push(x86cpu *c, uint32_t v);', '/* the host writes n bytes at a itself: translated code there goes */\nvoid     x86_host_writes(x86cpu *c, uint32_t a, uint32_t n);\nvoid     x86_page_moves(x86cpu *c, uint32_t a);\nint      x86_push(x86cpu *c, uint32_t v);'),
-                    (flags, flags + '    /* the translator (jit86.h): its code reaches these */\n    int32_t j_left; uint32_t *j_tab, j_bail, j_link; struct j86_state *j_state; int j_off;\n' + hot + '    uint32_t yield_left;\n    void (*yield_hook)(x86cpu *c);\n    int door, hostrun;\n'),
+                    (flags, flags + '    /* the translator (jit86.h): its code reaches these */\n    int32_t j_left; uint32_t *j_tab, j_bail, j_link; struct j86_state *j_state; int j_off;\n    uint32_t j_r5; int flat;\n' + hot + '    uint32_t yield_left;\n    void (*yield_hook)(x86cpu *c);\n    int door, hostrun;\n'),
                     ('    x86page *dir[1024];\n', ''), (tables, ''),
                     ('    int door;\n    uint32_t (*door_alloc)', '    uint32_t (*door_alloc)'),
                     ('    void (*yield_hook)(x86cpu *c);       /* lets other guest threads run between door quanta */\n', ''),
@@ -134,6 +140,8 @@ tree('core', {
                     ("    int hostrun;                        /* QRX OS One 64: x86 code runs on the host (board service 17), nothing else */\n", ''),
                     ('    uint64_t (*tsc_hook)(x86cpu *c);\n', '    uint64_t (*tsc_hook)(x86cpu *c);\n' + tables + '    x86page *dir[1024];\n')],
     'qrx86core.c': [
+        ('uint32_t x86_rd32(x86cpu *c, uint32_t a) { return', 'uint32_t x86_rd32(x86cpu *c, uint32_t a) { if (!(a & 3)) { x86page *p = pg(c, a); return p ? *(uint32_t *)(void *)(p->mem + (a & X86_PAGE_MASK)) : 0; } return'),
+        ('int x86_wr32(x86cpu *c, uint32_t a, uint32_t v) { return', 'int x86_wr32(x86cpu *c, uint32_t a, uint32_t v) { if (!(a & 3)) { x86page *p = pg(c, a); if (p && !(p->flags & X86_PG_CODE) && p->mem != x86_nothing && pg_own(p)) { *(uint32_t *)(void *)(p->mem + (a & X86_PAGE_MASK)) = v; return 1; } } return'),
         # what the translator has to hear about: pages that go, and code that changes
         ('static void tlb_flush(x86cpu *c) {', '''static void j86_page_lost(x86cpu *c, uint32_t a, x86page *p);
 static void j86_written(x86cpu *c, uint32_t a, uint32_t n);
@@ -143,8 +151,9 @@ void x86_host_writes(x86cpu *c, uint32_t a, uint32_t n) { if (c->j_state) j86_wr
 void x86_page_moves(x86cpu *c, uint32_t a) { x86page *p = c->dir[a >> 22]; if (p) j86_page_lost(c, a, p + ((a >> 12) & 1023u)); }
 static void tlb_flush(x86cpu *c) {'''),
         ('    x86_jit_disable(c);\n    tlb_flush(c);', '    x86_jit_disable(c);\n    j86_free(c);\n    tlb_flush(c);'),
-        ('        t->flags = (t->flags & X86_PG_EXT) | (writable', '        if (!writable && (t->flags & X86_PG_W)) j86_page_lost(c, a, t);\n        t->flags = (t->flags & (X86_PG_EXT | X86_PG_CODE)) | (writable'),
+        ('        t->flags = (t->flags & X86_PG_EXT) | (writable', '        if (!writable && (t->flags & X86_PG_W)) j86_page_lost(c, a, t);\n        t->flags = (t->flags & (X86_PG_EXT | X86_PG_CODE | X86_PG_TEXT)) | (writable'),
         ('        if (t->mem && !(t->flags & X86_PG_EXT)) free(t->mem);\n', '        if (t->mem) j86_page_lost(c, a, t);\n        if (t->mem && !(t->flags & X86_PG_EXT)) free(t->mem);\n'),
+        ('        t->mem = host + off;\n', '        if (host + off != (uint8_t *)(uintptr_t)a) x86_unflat(c, "memory of the display", a);\n        t->mem = host + off;\n'),
         ('        if (p) p->flags = (p->flags & X86_PG_EXT) | (writable', '        if (p && !writable && (p->flags & X86_PG_W)) j86_forget_page(c, a);\n        if (p) p->flags = (p->flags & (X86_PG_EXT | X86_PG_CODE)) | (writable'),
         ('        if (p) { if (!(p->flags & X86_PG_EXT)) free(p->mem);', '        if (p) { j86_page_lost(c, a, p); if (!(p->flags & X86_PG_EXT)) free(p->mem);'),
         ('static void j86_free(x86cpu *c);\n', 'static void j86_free(x86cpu *c);\nstatic int j86_code_left(x86cpu *c, uint32_t a, x86page *p);\nstatic void j86_forget_page(x86cpu *c, uint32_t a);\n'),
@@ -153,6 +162,31 @@ static void tlb_flush(x86cpu *c) {'''),
         ('''    c->tlb_wtag[i] = (a & ~X86_PAGE_MASK) | 1u;
 ''', '''    if ((p->flags & X86_PG_CODE) && (j86_holds(c, a, 4, 1), j86_code_left(c, a, p))) { return p->mem + (a & X86_PAGE_MASK); }
     c->tlb_wtag[i] = (a & ~X86_PAGE_MASK) | 1u;
+'''),
+        # REP MOVS and REP STOS, a page at a time
+        ('    int rep = p->rep, iter = 0;\n', '''    int rep = p->rep, iter = 0;
+    if (rep && p->asz == 32 && !(c->eflags & X86_DF) && (op == 0xA4 || op == 0xA5 || op == 0xAA || op == 0xAB)) {
+        while (c->r[X86_ECX]) {
+            uint32_t d = di_addr(c, p), k = X86_PAGE_SIZE - (d & X86_PAGE_MASK), i;
+            x86page *q = pg(c, d), *f = NULL;
+            uint8_t *to;
+            if (op < 0xAA) {
+                uint32_t s = si_addr(c, p), l = X86_PAGE_SIZE - (s & X86_PAGE_MASK);
+                if (l < k) k = l;
+                if (d - s < k || !(f = pg(c, s))) break;        /* the copy reads what it wrote */
+            }
+            k /= (uint32_t)n;
+            if (k > c->r[X86_ECX]) k = c->r[X86_ECX];
+            if (!k || !q || !(q->flags & X86_PG_W) || (q->flags & X86_PG_CODE) || !pg_own(q)) break;
+            to = q->mem + (d & X86_PAGE_MASK);
+            if (f) { memcpy(to, f->mem + (si_addr(c, p) & X86_PAGE_MASK), k * (uint32_t)n); c->r[X86_ESI] += k * (uint32_t)n; }
+            else if (n == 1) memset(to, (int)(c->r[X86_EAX] & 0xFF), k);
+            else if (n == 4) for (i = 0; i < k; i++) st32(to + i * 4, c->r[X86_EAX]);
+            else for (i = 0; i < k; i++) st16(to + i * 2, (uint16_t)c->r[X86_EAX]);
+            c->r[X86_EDI] += k * (uint32_t)n; c->r[X86_ECX] -= k;
+        }
+        if (!c->r[X86_ECX]) return;
+    }
 '''),
         ('static int run_loop(x86cpu *c, uint32_t stop_eip, int single)', '#include "fast86.h"\n#include "jit86.h"\n#if defined(__sh__) && !defined(QRX_NO_JIT86)\n#define RUN86 jit86\n#else\n#define RUN86 fast86\n#endif\nstatic int run_loop(x86cpu *c, uint32_t stop_eip, int single)'),
         # little-endian words at even addresses in one access; the SH-4 faults on odd ones
@@ -219,12 +253,43 @@ static __typeof__({name}_p) {name}_get(void)
 
 
 tree('win32', {
-    'hle.c': [('} else trace_on = w->trace;', '} else trace_on = 0;'), ('''        if (w->trace && idx < QW_THUNK_MAX) {''', '''        if (w->trace && idx < QW_THUNK_MAX && qrx_ms() >= (unsigned)w->trace) {'''), ('#include <stdlib.h>\n', '#include <stdlib.h>\n#include <qrx/qrx.h>\n')],
-    'qrxwin.h': [('#define QW_THUNK_MAX    4096u', '#define QW_THUNK_MAX    1536u'), 
+    'hle.c': [('} else trace_on = w->trace;', '} else trace_on = 0;'), ('''        if (w->trace && idx < QW_THUNK_MAX) {''', '''        if (w->trace && idx < QW_THUNK_MAX && qrx_ms() >= (unsigned)w->trace) {'''), ('#include <stdlib.h>\n', '#include <stdlib.h>\n#include <qrx/qrx.h>\n'),
+             # flat memory
+             ('uint32_t qw_hole_lo, qw_hole_hi;\n', 'uint32_t qw_hole_lo, qw_hole_hi;\n#include "flat_dc.h"\n'),
+             ('        w->heap_top = qw_hole_hi;\n        if (w->heap_mapped', '        flat_full(w);\n        w->heap_top = qw_hole_hi;\n        if (w->heap_mapped'),
+             ('fresh:\n', 'fresh:\n    if (flat_tight(w, n)) return 0;\n'),
+             ('    if (w->heap_limit || n <= QW_SMALL_MAX) return qw_alloc(w, n);', '    if (w->heap_limit || n <= QW_SMALL_MAX || (w->cpu.flat && w->heap_top + n + 32u <= qw_hole_lo)) return qw_alloc(w, n);'),
+             ('    c->hle_base = QW_THUNK_BASE;', '    flat_begin(w, b, (uint32_t)n);\n    c->hle_base = QW_THUNK_BASE;'),
+             ('    w->rand_seed = 1;\n', '    flat_heap(w);\n    w->rand_seed = 1;\n'),
+             ('    free(b);\n    qw_file_hold(path); ', '    if (qw_flat_image) flat_code(b, qw_flat_image);\n    free(b);\n    qw_file_hold(path); '),
+             ('for (h = QW_MODBASE_IMG; h < QW_THUNK_BASE;', 'for (h = QW_MODBASE_IMG; h < 0x7F000000u;'), ('k32 < QW_THUNK_BASE;', 'k32 < 0x7F000000u;'),
+             ('    /* SetEnv QRX86_HOST 1 in', '    flat_go(w);\n    /* SetEnv QRX86_HOST 1 in'),
+             ('const uint32_t pp = 0x00020000u;', 'const uint32_t pp = qw_at.param;'), ('const uint32_t ld = 0x00022000u;', 'const uint32_t ld = qw_at.ldr;')],
+    'pe.c': [('    base = pref;\n    if (!is_dll) {', '''    base = pref;
+    if (qw_flat_image && rel_size) {
+        extern uint32_t qw_hole_lo;
+        if (!is_dll) base = qw_flat_image;
+        else if (w->heap_top + size + 0x20000u <= qw_hole_lo && (base = qw_alloc(w, size + 0x10000u))) base = (base + 0xFFFFu) & ~0xFFFFu;
+        else base = 0;
+    }
+    if (qw_flat_image && rel_size && base) {
+        if (!is_dll && size > qw_flat_room) return NULL;
+    } else if (base = pref, !is_dll) {'''),
+             ('        if (rsz && rp) x86_write_mem(c, base + va, b + rp, rsz);\n', '        if (rsz && rp) x86_write_mem(c, base + va, b + rp, rsz);\n        if (is_dll && (le32(s + 36) & 0xA0000000u) == 0x20000000u) x86_text(c, base + va, vsz, 0);\n')],
+
+    'qrxwin.h': [('#define QW_THUNK_BASE   0x7F000000u', '''/* the places of the system's own data; flat_dc.h moves them */
+extern struct qw_places { uint32_t thunk, data, stack_top, stack_size, teb, peb, param, ldr, thunks; } qw_at;
+extern uint32_t qw_flat_image, qw_flat_room;
+struct qwin; uint32_t qw_flat_free(void *w);
+#define QW_THUNK_BASE   qw_at.thunk'''), ('#define QW_DATA_BASE    0x00010000u', '#define QW_DATA_BASE    qw_at.data'),
+                 ('#define QW_STACK_TOP    0x00300000u', '#define QW_STACK_TOP    qw_at.stack_top'), ('#define QW_STACK_SIZE   0x00100000u', '#define QW_STACK_SIZE   qw_at.stack_size'),
+                 ('#define QW_TEB          0x7FFDE000u', '#define QW_TEB          qw_at.teb'), ('#define QW_PEB          0x7FFD0000u', '#define QW_PEB          qw_at.peb'),
+                 ('#define QW_THUNK_MAX    4096u', '#define QW_THUNK_MAX    1536u'), 
                  ('#define QW_WTEXT 4096', '#define QW_WTEXT 1024'), ('#define QW_MAXWND 512', '#define QW_MAXWND 112'), ('    qmenu menu[QW_MAXMENU];', '    qmenu *menu;'), ('#define QW_MAXOBJ 2048', '#define QW_MAXOBJ 768'),
                  ('#define QW_MAXCLS 256', '#define QW_MAXCLS 96'), ('#define QW_MAXMENU 64', '#define QW_MAXMENU 40'), ('#define QW_MAXQ 512', '#define QW_MAXQ 256'),
                  ('#define QW_MAXMOD 64', '#define QW_MAXMOD 32')],
-    'qrx_win32_main.c': [('        else if (!strcmp(argv[i], "-T")) w->trace = 1;', '        else if (!strcmp(argv[i], "-T")) w->trace = 1;\n        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) w->trace = atoi(argv[++i]);     /* ms since the start of the machine */'), ('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
+    'qrx_win32_main.c': [('        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;', '        else if (!strcmp(argv[i], "-vv")) w->verbose = 2;\n        else if (!strcmp(argv[i], "-fps")) setenv("QRX_FPS", "1", 1);'),
+             ('        else if (!strcmp(argv[i], "-T")) w->trace = 1;', '        else if (!strcmp(argv[i], "-T")) w->trace = 1;\n        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) w->trace = atoi(argv[++i]);     /* ms since the start of the machine */'), ('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
     'backend_headless.c': [('uint64_t qw_real_us(void) { struct', 'static uint64_t hl_real_us(void) { struct')],
     'sound_ec64.c': [('#if defined(__m68k64__)\n', '#include "sound_dc.h"\n#if defined(QRX_DC)\n'), ('#define MIX_RATE 48000u', '#define MIX_RATE 22050u'),
                      ('    case 4:\n        q[14] =', '    case 4:\n        qw_ec64_mix(w);                         /* programs wait for a position in a loop that calls nothing else */\n        q[14] ='),
@@ -242,7 +307,7 @@ tree('win32', {
                  ('    if (!c || !*c) return REG_FILE_OLD;', '    return "/ram/" REG_FILE_OLD;'), ('#define MAXSYNC 1024', '#define MAXSYNC 256'),
                  ('static char g_atom[256][256];', 'static char g_atom[64][256];'), ('#define PROP_MAX 512', '#define PROP_MAX 128'), late('char', 'g_known', '[REG_KEYS][160]'), ('x.st_dev == y.st_dev && x.st_ino == y.st_ino;', '!strcmp(a, b);          /* the Dreamcast numbers no files */'),
                  ('} g_cd;\n', '} *g_cd_p;\nstatic __typeof__(g_cd_p) g_cd_get(void) { if (!g_cd_p) g_cd_p = calloc(1, sizeof *g_cd_p); return g_cd_p; }\n#define g_cd (*g_cd_get())\n'),
-                 ('    WR32(p + 8, 256u << 20); WR32(p + 12, 192u << 20);', '    WR32(p + 8, 16u << 20); WR32(p + 12, 9u << 20);        /* a small PC of 1996: programs take what is said to be free */'),
+                 ('    WR32(p + 8, 256u << 20); WR32(p + 12, 192u << 20);', '    WR32(p + 8, 16u << 20); WR32(p + 12, qw_flat_free(w));        /* a small PC of 1996: programs take what is said to be free */'),
                  ('    WR32(p + 16, 1024u << 20); WR32(p + 20, 900u << 20);', '    WR32(p + 16, 64u << 20); WR32(p + 20, 48u << 20);')],
     'files.c': [('#if !defined(__AROS__) && !defined(__m68k64__)', '#if !defined(__AROS__) && !defined(__m68k64__) && !defined(QRX_DC)'), ('#define QF_MAX 512', '#define QF_MAX 48'), ('    char dir[1024], pat[256];', '    char dir[400], pat[256];'), ('    char host[1100]; ', '    char host[400]; '),
                 # the disc cannot be written: a file that is not there is one of the RAM disk
@@ -278,7 +343,10 @@ const qhle qw_extra[] = {
     { "comdlg32", "FindTextW", 1, x_ok0 }, { "comdlg32", "ReplaceTextW", 1, x_ok0 },''')], 'dplay.c': [('#define DP_QUEUE_MAX 2048', '#define DP_QUEUE_MAX 64')],
     'modern.c': [('static char names[1024][SH_PATH];', 'static char names[128][SH_PATH];'), ('names, 1024);', 'names, 128);')],
     # the status bar places itself at the bottom of its parent and shows its parts' texts
-    'kernel.c': [("static const wchar16 st[] = { 'S', 'T', 'A', 'T', 'I', 'C', 0 };", "static const wchar16 st[] = { 'm','s','c','t','l','s','_','s','t','a','t','u','s','b','a','r','3','2', 0 };"),
+    'kernel.c': [('FN(k_VirtualProtect) { if (a[3])', 'FN(k_VirtualProtect) { if (a[2] & 0xCCu) x86_text(C, a[0], a[1], 1); if (a[3])'),
+                 ('p < QW_THUNK_BASE + 0x01000000u', 'p < QW_THUNK_BASE + qw_at.thunks'), ('QW_THUNK_BASE + 0x01000000u - p', 'QW_THUNK_BASE + qw_at.thunks - p'),
+                 ('q < QW_THUNK_BASE + 0x01000000u', 'q < QW_THUNK_BASE + qw_at.thunks'), ('< QW_THUNK_BASE + 0x01000000u)) base', '< QW_THUNK_BASE + qw_at.thunks)) base'),
+                 ("static const wchar16 st[] = { 'S', 'T', 'A', 'T', 'I', 'C', 0 };", "static const wchar16 st[] = { 'm','s','c','t','l','s','_','s','t','a','t','u','s','b','a','r','3','2', 0 };"),
                  ('cls = qw_alloc(w, 16), rc = qw_alloc(w, 16), b[16], h;', 'cls = qw_alloc(w, 48), rc = qw_alloc(w, 16), b[16], h;'), ('qw_wr_wstr(w, cls, st, 8);', 'qw_wr_wstr(w, cls, st, 20);'),
                  ('    b[0] = 0x00020000u;                               /* WS_EX_STATICEDGE */\n', '')],
     'user.c': [('static struct { uint32_t h; int n; int32_t right[16]; } sb[4];', 'static struct { uint32_t h; int n; int32_t right[16]; wchar16 text[16][64]; } sb[4];'),
@@ -360,11 +428,25 @@ const qhle qw_extra[] = {
         if (t && d->s == &t->surf && !t->surf.pix) surf_resize(&t->surf, t->cw, t->ch);
     }
     if (d && d->bitmap) dib_sync(w, d->bitmap);'''), ('void surf_resize(qsurf *s, int w, int h)\n{', 'int qw_gdi_used;\nvoid surf_resize(qsurf *s, int w, int h)\n{'), ('case 8: return 1024; case 10: return 768;', 'case 8: return 640; case 10: return 480;'), ('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
-    'dx.c': [('#define DX_CHUNK 1024', '#define DX_CHUNK 8'), ('if (prim->drawn[2] > prim->drawn[0] && (prim->drawn[2] <= cx', 'if (prim->drawn[2] > prim->drawn[0] && ((prim->drawn[2] - prim->drawn[0] == cw && prim->drawn[3] - prim->drawn[1] == ch) || prim->drawn[2] <= cx'), ('!dd->exclusive && prim->sw >= 1024)', '!dd->exclusive && prim->sw >= 640 && t->cw < prim->sw)'), ('#define DX_MAX 32768', '#define DX_MAX 4096'), ('dd->exclusive ? 640 : 1024; dd->mh = dd->exclusive ? 480 : 768;', '640; dd->mh = 480;'), late('char', 'g_names', '[NIFACES][VMAX][64]')],
+    'dx.c': [('        for (k = 0; k < 256; k++) WR32(s->pal_mirror + k * 4, DXO(s->pal).ent[k]);', '''        {
+            uint32_t *h = (uint32_t *)(void *)x86_host_ptr(C, s->pal_mirror);          /* mostly the colours are the same as before */
+            if (!h || (uint8_t *)h + 1023 != x86_host_ptr(C, s->pal_mirror + 1023) || memcmp(h, DXO(s->pal).ent, 1024))
+                for (k = 0; k < 256; k++) WR32(s->pal_mirror + k * 4, DXO(s->pal).ent[k]);
+        }'''),
+             ('    if (w->verbose) flip_stat(w);', '    if (w->verbose || getenv("QRX_FPS")) flip_stat(w);'),
+             ('        qw_log(w, "Flips: %u in 5 s', '        fprintf(stderr, "Flips: %u in 5 s'),
+             ('g_flip_hist[4], g_flip_hist[5]);', 'g_flip_hist[4], g_flip_hist[5], ({ extern void qrx_meminfo(uint32_t *, uint32_t *, uint32_t *); uint32_t fr, to, vi; qrx_meminfo(&fr, &to, &vi); (unsigned long)fr / 1024; }));'),
+             ('100 %u, more %u",\n               g_flip_n', '100 %u, more %u; %lu KB free\\n",\n               g_flip_n'),
+             ('        if (n > framen) { free(frame);', '''        if (C->flat && x86_is_mapped(C, prim->mem) && x86_host_ptr(C, prim->mem) == (uint8_t *)(uintptr_t)prim->mem) {       /* the picture as it is */
+            if (!pal) { int i; for (i = 0; i < 256; i++) grey[i] = (uint32_t)i * 0x010101u; pal = grey; }
+            w->be->present8(w, t, (const uint8_t *)(uintptr_t)prim->mem, prim->pitch, pal, prim->sw, prim->sh);
+            return;
+        }
+        if (n > framen) { free(frame);'''), ('#define DX_CHUNK 1024', '#define DX_CHUNK 8'), ('if (prim->drawn[2] > prim->drawn[0] && (prim->drawn[2] <= cx', 'if (prim->drawn[2] > prim->drawn[0] && ((prim->drawn[2] - prim->drawn[0] == cw && prim->drawn[3] - prim->drawn[1] == ch) || prim->drawn[2] <= cx'), ('!dd->exclusive && prim->sw >= 1024)', '!dd->exclusive && prim->sw >= 640 && t->cw < prim->sw)'), ('#define DX_MAX 32768', '#define DX_MAX 4096'), ('dd->exclusive ? 640 : 1024; dd->mh = dd->exclusive ? 480 : 768;', '640; dd->mh = 480;'), late('char', 'g_names', '[NIFACES][VMAX][64]')],
     'mcifile.c': [late('mfdev', 'g_mf', '[MF_N]')],
     'storage.c': [('#define SOBJ_MAX 1024', '#define SOBJ_MAX 64')],
 })
-for f in ('backend_dc.c', 'co_dc.h', 'sound_dc.h'):
+for f in ('backend_dc.c', 'flat_dc.h', 'co_dc.h', 'sound_dc.h'):
     copy(here + '/' + f, 'win32/' + f)
 # ---- AmigaOS 3.x (QRXOS3 without MorphOS, PowerPC, MUI, SDL and the AmigaOS 4 classes)
 q3, ec = src + '/tools/qrxppc/', src + '/upstream/armithlon/2.6/engine/'

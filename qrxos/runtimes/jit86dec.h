@@ -1,11 +1,22 @@
 /* 80386 instructions for jit86.h: what they are, how long, which flags they read and write */
 enum { J_BAD, J_NOP, J_MOV, J_MOVX, J_ALU, J_TEST, J_LEA, J_INC, J_PUSH, J_POP, J_SH, J_IMUL, J_MUL, J_DIV, J_NOT, J_NEG, J_XCHG, J_CDQ, J_CWDE,
-       J_BSWAP, J_SHD, J_SETCC, J_CMOV, J_EXEC, J_FPM, J_FPR, J_FSW, J_SAHF, J_LEAVE,
+       J_BSWAP, J_SHD, J_SETCC, J_CMOV, J_EXEC, J_FPM, J_FPR, J_FSW, J_SAHF, J_LEAVE, J_PUSHA, J_POPA,
        J_JCC, J_LOOP, J_JMP, J_CALL, J_RET, J_JMPR, J_CALLR };          /* from J_JCC on: the end of a block */
 #define J_NONE 0xFF
 #define JF_C 1u                         /* the carry; the other arithmetic flags */
 #define JF_R 2u
 #define JF_ALL 3u
+#ifndef J86_ABI
+#define J86_ABI 1
+#endif
+/* Only for the analysis: wanted by nobody but whoever a RET or an indirect jump leads to. Functions do hand
+ * results back in the flags, but not those of ADD ESP, and not a carry from before an INC or DEC. */
+#if J86_ABI
+#define JF_FAR 12u
+#else
+#define JF_FAR 3u
+#endif
+#define JF_NEAR(l) (uint8_t)(((l) & 3) | (l) >> 2)
 typedef struct {
     uint8_t k, alu, z, cc;              /* z: 0 byte, 1 word, 2 long */
     uint8_t rm, reg, base, idx, sh, seg;/* rm J_NONE: memory */
@@ -44,7 +55,8 @@ static void j86_flagsof(j86_op *o)
     case J_SHD: if (o->imm) o->fw = JF_ALL; else o->fr = JF_ALL; break;
     case J_SETCC: case J_CMOV: case J_JCC: o->fr = ccf[o->cc >> 1]; break;
     case J_SAHF: o->fr = JF_R; o->fw = JF_C; break;
-    case J_BAD: case J_RET: case J_JMPR: case J_CALLR: o->fr = JF_ALL; break;
+    case J_BAD: o->fr = JF_ALL; break;
+    case J_RET: case J_JMPR: case J_CALLR: o->fr = JF_FAR; break;
     }
 }
 /* the instruction at p (at least 16 bytes are there), whose guest address is eip */
@@ -78,7 +90,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
     case 0x40 ... 0x4F: o->k = J_INC; o->alu = op >= 0x48; o->rm = op & 7; break;
     case 0x50 ... 0x57: if (z != 2) goto exec; o->k = J_PUSH; o->rm = op & 7; break;
     case 0x58 ... 0x5F: if (z != 2 || op == 0x5C) goto exec; o->k = J_POP; o->rm = op & 7; break;
-    case 0x60: case 0x61: exec_fr = 0; goto exec;
+    case 0x60: case 0x61: if (z != 2) { exec_fr = 0; goto exec; } o->k = op == 0x60 ? J_PUSHA : J_POPA; break;
     case 0x68: if (z != 2) { p += 2; exec_fr = 0; goto exec; } o->k = J_PUSH; o->imm = 1; o->ip = p; o->val = ld32(p); p += 4; break;
     case 0x6A: o->val = (uint32_t)(int32_t)(int8_t)*p++; if (z != 2) { exec_fr = 0; goto exec; } o->k = J_PUSH; o->imm = 1; break;
     case 0x69: case 0x6B:

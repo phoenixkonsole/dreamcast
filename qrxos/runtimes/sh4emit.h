@@ -10,7 +10,7 @@
 #define SE_FIX 220
 #define SE_COLD 48
 typedef struct { uint16_t at, lit; } se_fix;
-typedef struct { uint16_t branch, back; uint8_t kind, areg, dst, extra; uint16_t site; } se_cold;
+typedef struct { uint16_t branch, branch2, back; uint8_t kind, areg, dst, extra; uint16_t site; } se_cold;
 typedef struct {
     uint16_t code[SE_CODE];
     uint32_t pool[SE_POOL];
@@ -78,6 +78,8 @@ static inline void se(se_t *e, unsigned op) { if (e->n < SE_CODE) e->code[e->n++
 #define S_STX(z, m, n)  se(e, (0x0004 + (z)) | (n) << 8 | (m) << 4)             /* MOV.x Rm,@(R0,Rn) */
 #define S_LD(z, m, n)   se(e, (0x6000 + (z)) | (n) << 8 | (m) << 4)             /* MOV.x @Rm,Rn */
 #define S_ST(z, m, n)   se(e, (0x2000 + (z)) | (n) << 8 | (m) << 4)             /* MOV.x Rm,@Rn */
+#define S_POPL(m, n)    se(e, 0x6006 | (n) << 8 | (m) << 4)     /* MOV.L @Rm+,Rn */
+#define S_PUSHL(m, n)   se(e, 0x2006 | (n) << 8 | (m) << 4)     /* MOV.L Rm,@-Rn */
 #define S_JMP(n)        se(e, 0x402B | (n) << 8)
 #define S_JSR(n)        se(e, 0x400B | (n) << 8)
 #define S_NOP()         se(e, 0x0009)

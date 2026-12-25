@@ -16,14 +16,23 @@ static void latin1(char *d, const wchar16 *s, int max)
     for (i = 0; s[i] && i < max - 1; i++) d[i] = s[i] < 256 ? (char)s[i] : '?';
     d[i] = 0;
 }
+/* Pictures of windows are drawn again when they are needed (gdi.c); what else could be free memory? */
+static int drop_pictures(qwin *w)
+{
+    int i, n = 0;
+    for (i = 1; i < QW_MAXWND; i++) if (w->wnd[i].used && w->wnd[i].surf.pix) { free(w->wnd[i].surf.pix); w->wnd[i].surf.pix = NULL; n++; }
+    return n;
+}
 static void dc_create(qwin *w, qwnd *t)
 {
+    int again = 1;
     bew *b = calloc(1, sizeof *b);
     int popup = (t->style & 0x80000000u) && (t->style & 0x00C00000u) != 0x00C00000u && !t->force_frame;
     char title[64];
     if (!b) return;
     latin1(title, t->text, sizeof title);
     b->h = t->h;
+retry:
     if (t->fs_w > 0) {
         b->own = 1;
         b->q = qwin_open(0, 0, t->fs_w, t->fs_h, title, QWF_FULLSCREEN | QWF_NOBACKING);
@@ -34,7 +43,8 @@ static void dc_create(qwin *w, qwnd *t)
         b->q = qwin_open(popup ? t->x : t->x > 4 ? t->x - 4 : 0, popup ? t->y - b->mbh : t->y - b->mbh > 24 ? t->y - b->mbh - 24 : 0,
                          t->cw, t->ch + b->mbh, title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
     }
-    if (!b->q) { free(b); qw_log(w, "no memory for a window of %dx%d", t->cw, t->ch); return; }
+    if (!b->q && again && (again = 0, drop_pictures(w))) goto retry;
+    if (!b->q) { uint32_t f, a, v; qrx_meminfo(&f, &a, &v); free(b); qw_log(w, "no memory for a window of %dx%d (%lu KB free, %lu KB of video memory)", t->cw, t->ch, (unsigned long)f / 1024, (unsigned long)v / 1024); return; }
     b->q->icon = 0x3B82F6;
     b->q->user = b;
     b->full = 1;

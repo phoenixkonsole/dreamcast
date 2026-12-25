@@ -1,6 +1,7 @@
 /* Compares runtimes/jit86.h with the x86 core: random programs run by both.
  * An SH-4 Linux compiler and qemu-sh4 do for it (Debian: gcc-sh4-linux-gnu, qemu-user); RT is the folder adapt.py made:
- *   sh4-linux-gnu-gcc -static -O2 -w -fno-strict-aliasing -DFE_DOWNWARD=0 -DFE_UPWARD=0 -IRT/core -o t tests/jit86_test.c RT/qmath/... -lm && qemu-sh4 ./t [count] [seed] */
+ *   sh4-linux-gnu-gcc -static -O2 -w -fno-strict-aliasing -DFE_DOWNWARD=0 -DFE_UPWARD=0 -IRT/core -o t tests/jit86_test.c RT/qmath/... -lm && qemu-sh4 ./t [count] [seed] [1: flat memory] */
+#include <sys/mman.h>
 static int ahead = 8;
 static unsigned softs;                  /* constants changed in translated code */
 #define J86_CHANGED() softs++
@@ -75,19 +76,29 @@ int main(int argc, char **argv)
     unsigned long count = argc > 1 ? strtoul(argv[1], NULL, 0) : 1000ul, i, bad = 0, steps = 0, native = 0, faults = 0;
     static x86cpu a, b, s;
     static x86cpu snap;
-    static uint8_t ms[SIZE], ma[SIZE], mb[SIZE], back[0x6000];
+    static uint8_t insn[16], ms[SIZE], ma[SIZE], mb[SIZE], back[0x6000];
     static uint32_t trace[STEPS * 2 + 80];
+    int flat = argc > 3 && atoi(argv[3]);
+    unsigned long wild = 0, ended = 0;
+    static volatile unsigned pilot;
     if (argc > 2) rs ^= strtoull(argv[2], NULL, 0) * 0x9E3779B97F4A7C15ull;
     x86_init(&a); x86_init(&b);
     a.tsc_hook = b.tsc_hook = tsc;
-    x86_map(&a, CODE, SIZE, 1); x86_map(&b, CODE, SIZE, 1);
+    x86_map(&b, CODE, SIZE, 1);
+    if (!flat) x86_map(&a, CODE, SIZE, 1);
+    else {
+        if (mmap((void *)CODE, SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != (void *)CODE || !x86_map_ext(&a, CODE, SIZE, (uint8_t *)CODE, 1)) return puts("no memory at that place"), 2;
+        x86_flat(&a, DATA);
+    }
     for (i = 0; i < sizeof back; i++) back[i] = rnd();
     for (i = 0; i < count && bad < 5; i++) {
-        unsigned k, n = 0, ok = 0, did = 0, at = 0, killed, max = 20 + rnd() % (STEPS - 20);
+        unsigned loose = 0, old = 0, k, n = 0, ok = 0, did = 0, at = 0, killed, max = 20 + rnd() % (STEPS - 20);
         jmp_buf jb;
         if (i % 16 == 0) {
             make();
-            if (i % 48 == 0) { x86_protect(&a, DATA + 0x3000, 0x1000, 0); x86_protect(&b, DATA + 0x3000, 0x1000, 0); }
+            if (flat && !a.flat) x86_flat(&a, DATA), ended++;
+            if (flat) {}
+            else if (i % 48 == 0) { x86_protect(&a, DATA + 0x3000, 0x1000, 0); x86_protect(&b, DATA + 0x3000, 0x1000, 0); }
             else if (i % 48 == 16) { x86_protect(&a, DATA + 0x3000, 0x1000, 1); x86_protect(&b, DATA + 0x3000, 0x1000, 1); }
         }
         x86_write_mem(&b, CODE, text, sizeof text); x86_write_mem(&b, DATA, back, sizeof back);
@@ -107,6 +118,14 @@ int main(int argc, char **argv)
         memcpy(b.st, a.st, sizeof a.st); b.top = a.top; b.fsw = a.fsw; b.fcw = a.fcw; b.ftw = a.ftw; memset(b.st_exact, 0, 8); memset(b.st_int, 0, 64); memset(b.st_was, 0, 64);
         memset(b.xmm, 0, sizeof b.xmm); memset(b.mmx, 0, sizeof b.mmx); b.mxcsr = 0x1F80; b.simd_live = 0;
         s = b;
+        if (flat) {                                             /* a program that leaves its memory stops before that */
+            b.jb = &jb; b.left = 1u << 30;
+            pilot = 0;
+            if (!setjmp(jb)) for (; pilot < max; pilot++) exec_one(&b);
+            b = s; x86_write_mem(&b, CODE, text, sizeof text); x86_write_mem(&b, DATA, back, sizeof back); b.f_lim = 0;
+            max = pilot;
+            if (max < 6) { wild++; continue; }
+        }
         if (a.j_state) memset(a.j_state->warm, 255, sizeof a.j_state->warm);
         if (a.j_state && rnd() % 32 == 0) memset(a.j_state->churn, 0, 256);
         a.left = 1u << 30; b.left = 1u << 30;
@@ -117,14 +136,22 @@ int main(int argc, char **argv)
         image(&a, ma);
         if (setjmp(jb)) n++;
         else for (;;) {
-            if (!a.fault && (n == did || ((a.j_bail || a.j_state->killed != killed) && n < did && did - n <= J86_MAX)) && a.eip == b.eip && !memcmp(a.r, b.r, 32) && !memcmp(ma, image(&b, mb), SIZE) && same_fp(&a, &b)) {
+            if (!a.fault && (n == did || ((a.j_bail || a.j_state->killed != killed) && n < did && did - n <= J86_MAX) || (flat && n < did)) && a.eip == b.eip && !memcmp(a.r, b.r, 32) && !memcmp(ma, image(&b, mb), SIZE) && same_fp(&a, &b)) {
                 x86cpu ta = a, tb = b;
                 uint32_t want = (ahead = 40, j86_flags_at(&a, a.eip, 6)), m = (want & JF_C ? X86_CF : 0) | (want & JF_R ? X86_ARITH & ~X86_CF : 0) | X86_DF, fa = (ahead = 8, x86_get_flags(&ta)), fb = x86_get_flags(&tb);
+                if (loose & JF_R) m &= X86_DF; else if (loose) m &= ~X86_CF;
                 if (!((fa ^ fb) & m)) { ok = 1; break; }
             }
             if (n == did) { snap = b; memcpy(ms, image(&b, mb), SIZE); at = 1; }
             if (n > max + 40) break;
             trace[n++] = b.eip;
+            if (J86_ABI && b.eip - CODE < sizeof text - 16) {   /* flags the translator does not hand on through RET and indirect jumps, see JF_FAR */
+                j86_op o;
+                x86_read_mem(&b, b.eip, insn, 16); j86_decode(insn, b.eip, &o);
+                if (o.k == J_INC) old |= JF_C;
+                else if (o.k >= J_RET) loose |= old;
+                else if (o.fw == JF_ALL || (o.k == J_EXEC && o.fr)) { loose = 0; old = o.k == J_ALU && o.imm && o.rm == X86_ESP && o.z == 2 && (o.alu == 0 || o.alu == 5) ? JF_ALL : 0; }
+            }
             exec_one(&b);
         }
         steps += n; native += did;
@@ -138,13 +165,15 @@ int main(int argc, char **argv)
         if (!ok) {
             bad++;
             printf("test %lu: differs; run of %u, %u steps, the translator says %u\n", i, max, n, did);
-            print("start", &s); print("jit  ", &a); if (at) { x86cpu ta = a, tb = snap; print("there", &snap); printf(" bail %d; there: eip %d regs %d mem %d fp %d flags %x %x\n", a.j_bail, a.eip == snap.eip, !memcmp(a.r, snap.r, 32), !memcmp(ma, ms, SIZE), same_fp(&a, &snap), x86_get_flags(&ta), x86_get_flags(&tb)); } else print("core ", &b);
-            for (k = n > 60 ? n - 60 : 0; k < n; k++) { uint8_t *p = x86_host_ptr(&b, trace[k]); j86_op o; int q; if (!p) continue; j86_decode(text + (trace[k] & 0x1FFF), trace[k], &o); printf(" %05x k%d:", trace[k], o.k); for (q = 0; q < (o.len ? o.len : 4); q++) printf(" %02x", text[(trace[k] & 0x1FFF) + q]); if (trace[k] == a.eip) printf("   <-- jit"); puts(""); }
+            if (getenv("JIT_CODE")) { j86_block *t = j86_find(a.j_state, getenv("JIT_AT") ? strtoul(getenv("JIT_AT"), 0, 16) : s.eip); FILE *f = t ? fopen(getenv("JIT_CODE"), "wb") : NULL; if (f) { fwrite(t->code, 1, 512, f); fclose(f); } }
+            print("start", &s); print("jit  ", &a); if (at) { x86cpu ta = a, tb = snap; print("there", &snap); printf(" bail %d; there: eip %d regs %d mem %d fp %d flags %x %x\n", a.j_bail, a.eip == snap.eip, !memcmp(a.r, snap.r, 32), !memcmp(ma, ms, SIZE), same_fp(&a, &snap), x86_get_flags(&ta), x86_get_flags(&tb)); } if (!at || b.fault) print("core ", &b);
+            for (k = 0; k < n; k++) { if (n > 60 && k == 30) k = n - 30; uint8_t *p = x86_host_ptr(&b, trace[k]); j86_op o; int q; if (!p) continue; j86_decode(text + (trace[k] & 0x1FFF), trace[k], &o); printf(" %05x k%d:", trace[k], o.k); for (q = 0; q < (o.len ? o.len : 4); q++) printf(" %02x", text[(trace[k] & 0x1FFF) + q]); if (trace[k] == a.eip) printf("   <-- jit"); puts(""); }
             { j86_op o; int q; j86_decode(text + (a.eip & 0x1FFF), a.eip, &o); printf(" jit stopped before k%d (flags wanted %x, mem %d fp %d):", o.k, j86_flags_at(&a, a.eip, 6), memcmp(ma, image(&b, mb), SIZE), same_fp(&a, &b)); for (q = 0; q < 8; q++) printf(" %02x", text[(a.eip & 0x1FFF) + q]); puts(""); }
             image(&b, mb);
             for (k = 0, n = 0; k < SIZE && n < 6; k++) if (ma[k] != mb[k]) { printf(" mem %05x: %02x %02x\n", CODE + k, ma[k], mb[k]); n++; }
         }
     }
+    if (flat) printf("flat memory (ended %lu times), %lu left out: ", ended, wild);
     printf("%lu programs, %lu steps, %lu by the translator, %lu faults, %u blocks, %u killed, %u dropped, %u constants changed: %lu differ\n", i, steps, native, faults, a.j_state->blocks, a.j_state->killed, a.j_state->flushes, softs, bad);
     return bad != 0;
 }

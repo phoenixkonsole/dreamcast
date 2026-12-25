@@ -124,7 +124,16 @@ void *qrx_realloc(void *u, size_t n)
     if (!n) { qrx_free(u); return NULL; }
     if (!noted(u)) return realloc(u, n);
     old = ((QAlloc *)u - 1)->size & 0xFFFFFF;
-    if (n <= old && n > old / 2) return u;
+    if (n <= old && (n > old / 2 || n > 65536)) {           /* it stays where it is; the C library takes back what is left */
+        QAlloc *h = (QAlloc *)u - 1;
+        unsigned pad = PAD(h) * 16;
+        if (old - n < 4096) return u;
+        mutex_lock(&plock);
+        if (realloc((uint8_t *)u - pad, n + pad) != (uint8_t *)u - pad) arch_panic("realloc moved a block that shrank");
+        h->size = n | pad / 16 << 24; h->p->mem_used -= old - n;
+        mutex_unlock(&plock);
+        return u;
+    }
     q = qrx_malloc(n);
     if (!q) return NULL;
     memcpy(q, u, old < n ? old : n);

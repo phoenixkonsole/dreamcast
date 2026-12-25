@@ -450,6 +450,28 @@ void qwin_blit16(QWin *w, int x, int y, const uint16_t *src, int pitch, int cw, 
     qrx_unlock();
     if (w->bm.pix) qwin_damage(w, x, y, cw, ch); else need = 1;
 }
+/* 8-bit pictures straight to texture memory through the store queues: some 4 cycles a pixel */
+static void rows8(uint8_t *d, int dpitch, const uint8_t *src, int pitch, const uint16_t *pal, int cw, int ch)
+{
+    static uint32_t lo[256], hi[256];                       /* by signed bytes, which need no instruction */
+    const uint32_t *l = lo + 128, *h = hi + 128;
+    int i, j;
+    sq_lock(d);
+    for (i = 0; i < 256; i++) { lo[(uint8_t)(i + 128)] = pal[i]; hi[(uint8_t)(i + 128)] = (uint32_t)pal[i] << 16; }
+    for (j = 0; j < ch; j++, src += pitch, d += dpitch) {
+        const int8_t *s = (const int8_t *)src;
+        uint32_t *q = SQ_MASK_DEST(d);
+        for (i = cw >> 4; i; i--, q += 8) {
+            __asm__("pref @%0" : : "r"(s + 32));
+#define TWO(k) q[k] = l[s[2 * k]] | h[s[2 * k + 1]]
+            TWO(0); TWO(1); TWO(2); TWO(3); TWO(4); TWO(5); TWO(6); TWO(7);
+#undef TWO
+            s += 16;
+            sq_flush(q);
+        }
+    }
+    sq_unlock();
+}
 void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint16_t *pal, int cw, int ch)
 {
     uint16_t row[QRX_SCREEN_W + 32];
@@ -457,6 +479,10 @@ void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint
     CLIP_BLIT();
     if (cw > QRX_SCREEN_W) cw = QRX_SCREEN_W;
     qrx_lock();
+    if (!w->bm.pix && !(((uintptr_t)w->tex + x * 2) & 31) && !(w->tex_pitch & 15) && !(cw & 15)) {
+        rows8((uint8_t *)w->tex + (y * w->tex_pitch + x) * 2, w->tex_pitch * 2, src, pitch, pal, cw, ch);
+        ch = 0;
+    }
     for (j = 0; j < ch; j++, src += pitch) {
         for (i = 0; i < cw; i++) row[i] = pal[src[i]];
         put_row(w, x, y + j, row, cw);
