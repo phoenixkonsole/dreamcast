@@ -84,7 +84,19 @@ include $(PORT)/scripts.mk
 $(OUT)/descent3.elf: $(OBJ) $(SCRIPT_OBJ)
 	@echo "  LD   $@"; $(CXX) -o $@ $^ $(LIBS)
 
+# what tools/gdicreator ships
+CREATOR := $(ROOT)/tools/gdicreator/resources/descent3
+creator: $(OUT)/descent3.elf
+	@mkdir -p $(CREATOR)
+	$(OBJCOPY) -O binary -R .stack $< $(CREATOR)/1ST_READ.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "DESCENT 3" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*.BIN
+
+test: ; @mkdir -p $(ROOT)/build
+	g++ -O1 -g -fsanitize=address,undefined -Wall -Wextra -I$(PORT)/sys $(PORT)/tests/savepack_test.cpp $(PORT)/sys/savepack.cpp -o $(ROOT)/build/savepack_test
+	$(ROOT)/build/savepack_test
+
 objects: $(OBJ)
 clean: ; rm -rf $(OUT)
-.PHONY: all host clean objects
+.PHONY: all host clean objects creator test
 -include $(OBJ:.o=.d)

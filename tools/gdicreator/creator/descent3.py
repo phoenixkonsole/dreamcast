@@ -7,7 +7,8 @@ d3.pak (little endian):
     KIND_FILE     as in the archive
     KIND_TEXTURE  for the PVR, twiddled, small levels first; VQ with the code
                   book in front. a = width | height << 16
-    KIND_SOUND    ADPCM for the AICA, a = samples
+    KIND_SOUND    ADPCM for the AICA, a = samples, bits 8..11 of b: how often
+                  the rate of 22050 Hz was halved
     KIND_PICTURE  no data; a picture of any other size, a as with textures. The
                   file has the pixels; name#column,row are textures of its tiles
                   and name#sCOLUMN,ROW smaller ones for a briefing's effect
@@ -17,14 +18,18 @@ d3.pak (little endian):
 
 from __future__ import annotations
 
+import gzip
+import io
 import os
 import struct
+import tarfile
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from .build import RESOURCES, Cancelled, DataError
+from . import demo, image
+from .build import FORMATS, RESOURCES, Cancelled, DataError
 from .lang import tr
 
 KIND_FILE, KIND_TEXTURE, KIND_SOUND, KIND_PICTURE = 0, 1, 2, 3
@@ -36,6 +41,17 @@ ARCHIVES = ("d3demo.hog", "extra13.hog", "d3-linux.hog")
 # scripts of other systems (they are part of the program) and tools
 SKIP = (".so", ".dll", ".dylib", ".ifr", ".loc")
 SMALLEST_VQ = 64
+LONGEST = 65534                 # samples a channel of the AICA plays
+FOLDER = os.path.join(RESOURCES, "descent3")
+NOTE = b"Descent 3 for Dreamcast, GPL v3. The game data belongs to its owners: not for distribution.\r\n"
+
+# the demo for Linux: a shell script with a .tar.gz behind it, only read, never run
+DEMO = "descent3-demo.run"
+DEMO_SIZE = 45118289
+DEMO_SHA256 = "9304dff200a062bb5bd1fa69517b5cc6c19db0a63c06b2084f05c98c9eca786c"
+DEMO_ARCHIVE = 5873             # where the .tar.gz starts
+DEMO_SOURCES = ("https://updates.lokigames.com/loki_demos/" + DEMO,)
+DEMO_INSIDE = "data/demos/descent3_demo/"
 
 
 def name_hash(name: str) -> int:
@@ -213,6 +229,36 @@ def read_oaf(data: bytes) -> tuple[bytes, list[tuple[list[np.ndarray], bool]]]:
     return bytes((127, 1, count)) + time, frames
 
 
+def fit_sound(data: bytes) -> tuple[bytes, int]:
+    """a .wav with 22050 Hz that a channel can play: long ones get half or a quarter of the rate.
+    Returns the .wav, still marked as 22050 Hz, and how often the rate was halved"""
+    at, fmt, pcm = 12, b"", None
+    while at + 8 <= len(data):
+        kind, size = struct.unpack_from("<4sI", data, at)
+        if kind == b"fmt ":
+            fmt = data[at + 8:at + 24]
+        elif kind == b"data":
+            pcm = data[at + 8:at + 8 + size]
+        at += 8 + size + (size & 1)
+    if len(fmt) < 16 or pcm is None or struct.unpack("<HHIIHH", fmt) != (1, 1, 22050, 44100, 2, 16) \
+            or len(pcm) // 2 <= LONGEST:
+        return data, 0
+    x = np.frombuffer(pcm[:len(pcm) & ~1], "<i2").astype(np.float64)
+    halved = 0
+    n = np.arange(-24, 25)
+    low = np.sinc(n * .47) * np.hanning(51)[1:-1]
+    low /= low.sum()
+    # a tenth more than fits loses its end instead of its treble
+    while len(x) > LONGEST * 1.1 and halved < 2:
+        x = np.convolve(x, low, "same")[::2]
+        halved += 1
+    if len(x) > LONGEST:
+        x = x[:LONGEST].copy()
+        x[-2000:] *= np.linspace(1, 0, 2000)
+    pcm = np.clip(np.rint(x), -32768, 32767).astype("<i2").tobytes()
+    return struct.pack("<4sI8sI", b"RIFF", 36 + len(pcm), b"WAVEfmt ", 16) + fmt + struct.pack("<4sI", b"data", len(pcm)) + pcm, halved
+
+
 # ----------------------------------------------------------------- pack
 
 def _square(p: np.ndarray) -> bool:
@@ -245,25 +291,28 @@ def convert(files: dict[str, bytes], progress=lambda done, total, text: None, ca
     waves = []
     for name, data in files.items():
         kind = os.path.splitext(name)[1]
-        if kind == ".oaf":
-            head, frames = read_oaf(data)
-            result[name] = head, 0, KIND_FILE
-            for i, (levels, is4444) in enumerate(frames):
-                if not _square(levels[0]):
-                    raise DataError(tr("Cannot convert {}", name))
-                pictures.append((f"{name}#{i}", levels, is4444))
-        elif kind == ".ogf":
-            levels, is4444, _ = read_ogf(data)
-            if _square(levels[0]):
-                pictures.append((name, levels, is4444))
-            else:
+        try:
+            if kind == ".oaf":
+                head, frames = read_oaf(data)
+                result[name] = head, 0, KIND_FILE
+                for i, (levels, is4444) in enumerate(frames):
+                    if not _square(levels[0]):
+                        raise DataError(tr("Cannot convert {}", name))
+                    pictures.append((f"{name}#{i}", levels, is4444))
+            elif kind == ".ogf":
+                levels, is4444, _ = read_ogf(data)
+                if _square(levels[0]):
+                    pictures.append((name, levels, is4444))
+                else:
+                    result[name] = data, 0, KIND_FILE
+                    if not is4444:
+                        add_tiles(name, levels[0], pictures, result)
+            elif kind == ".wav":
+                waves.append(name)
+            elif kind not in SKIP:
                 result[name] = data, 0, KIND_FILE
-                if not is4444:
-                    add_tiles(name, levels[0], pictures, result)
-        elif kind == ".wav":
-            waves.append(name)
-        elif kind not in SKIP:
-            result[name] = data, 0, KIND_FILE
+        except (ValueError, IndexError, struct.error):
+            raise DataError(tr("Cannot convert {}", name)) from None
     total = len(pictures) + len(waves)
 
     def one(item):
@@ -280,10 +329,11 @@ def convert(files: dict[str, bytes], progress=lambda done, total, text: None, ca
         if cancelled():
             raise Cancelled()
         part = waves[i:i + 32]
-        for name, (rate, samples, _, adpcm) in zip(part, sounds.encode([files[n] for n in part])):
-            if rate != 22050:
+        fitting = [fit_sound(files[n]) for n in part]
+        for name, (_, halved), (rate, samples, _, adpcm) in zip(part, fitting, sounds.encode([w for w, _ in fitting])):
+            if rate != 22050 or samples > LONGEST:
                 raise DataError(tr("Cannot convert {}", name))
-            result[name] = adpcm, samples, KIND_SOUND
+            result[name] = adpcm, samples, KIND_SOUND | halved << 8
         progress(len(pictures) + i, total, tr("Converting sounds"))
     return result
 
@@ -310,6 +360,52 @@ def write_pack(entries: dict[str, tuple[bytes, int, int]]) -> bytes:
     return bytes(out) + b"\0" * (-len(out) % 2048)
 
 
+# ----------------------------------------------------------------- demo
+
+def _unpack(data: bytes) -> dict[str, bytes]:
+    """the archives in the installer; every file in it is packed once more"""
+    found = {}
+    with tarfile.open(fileobj=io.BytesIO(data[DEMO_ARCHIVE:]), mode="r|gz") as tar:
+        for member in tar:
+            name = member.name.removeprefix("./").removeprefix(DEMO_INSIDE)
+            if member.isfile() and name in ARCHIVES:
+                found[name] = gzip.decompress(tar.extractfile(member).read())
+    return found
+
+
+def fetch(folder: str, progress=lambda part, text: None, line=print, cancelled=lambda: False) -> str:
+    """The folder with the archives of the demo, downloaded when they are not there yet."""
+    data = os.path.join(folder, "Descent3Demo")
+    if all(os.path.isfile(os.path.join(data, n)) for n in ARCHIVES):
+        return data
+    os.makedirs(data, exist_ok=True)
+    path = os.path.join(data, DEMO)
+    if not (os.path.isfile(path) and demo._checksum(path, cancelled) == DEMO_SHA256):
+        demo._download(path, progress, line, cancelled, DEMO_SOURCES, DEMO_SIZE, DEMO_SHA256)
+    progress(.95, tr("Unpacking the demo"))
+    with open(path, "rb") as f:
+        found = _unpack(f.read())
+    for name in ARCHIVES:
+        if cancelled():
+            raise Cancelled()
+        if name not in found:
+            raise DataError(tr("The demo could not be downloaded: {}", name))
+        target = os.path.join(data, name)
+        with open(target + ".part", "wb") as f:
+            f.write(found[name])
+        os.replace(target + ".part", target)
+    os.remove(path)
+    progress(1, tr("Done"))
+    return data
+
+
+def is_game(folder: str) -> bool:
+    try:
+        return set(ARCHIVES) <= {n.lower() for n in os.listdir(folder)}
+    except OSError:
+        return False
+
+
 def merge(folder: str) -> dict[str, bytes]:
     names = {n.lower(): n for n in os.listdir(folder)}
     files: dict[str, bytes] = {}
@@ -319,3 +415,40 @@ def merge(folder: str) -> dict[str, bytes]:
         with open(os.path.join(folder, names[archive]), "rb") as f:
             files.update(read_hog(f.read()))
     return files
+
+
+# ----------------------------------------------------------------- disc
+
+def _read(name: str) -> bytes:
+    with open(os.path.join(FOLDER, name), "rb") as f:
+        return f.read()
+
+
+def build(target: str, formats=("gdi", "cdi"), source: str = "", progress=lambda part, text: None, line=print,
+          cancelled=lambda: False) -> list[str]:
+    """Makes the images and returns them. source: folder with the demo, without it the demo is downloaded"""
+    start = 0.0
+    if not source:
+        start = .3
+        source = fetch(target, lambda part, text: progress(start * part, text), line, cancelled)
+    boot, ip_bin = _read("1ST_READ.BIN"), _read("IP.BIN")
+    entries = convert(merge(source), lambda n, total, text: progress(start + (.9 - start) * n / max(total, 1), text), cancelled)
+    files = {PACK: write_pack(entries)}
+    os.makedirs(target, exist_ok=True)
+    base = os.path.join(target, "Descent3")
+    formats = [f for f in FORMATS if f in formats]
+    results = []
+    for n, fmt in enumerate(formats):
+        def report(done, total, n=n, text=tr("Writing {}", fmt.upper())):
+            if cancelled():
+                raise Cancelled()
+            progress(.9 + .1 * (n + done / max(total, 1)) / len(formats), text)
+        report(0, 1)
+        if fmt == "gdi":
+            results.append(image.write_gdi(base + "_GDI", files, boot, ip_bin, report, "DESCENT3_DC", NOTE))
+        elif fmt == "cdi":
+            results.append(image.write_cdi(base + ".cdi", files, boot, ip_bin, report, "DESCENT3_DC"))
+        else:
+            results += image.write_cd_tracks(base, files, boot, ip_bin, report, "DESCENT3_DC")
+    progress(1, tr("Done"))
+    return results

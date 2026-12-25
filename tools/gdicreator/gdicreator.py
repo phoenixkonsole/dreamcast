@@ -6,6 +6,8 @@
     gdicreator.py --browser FOLDER [--gdi] [--cdi]  disc with the web browser
     gdicreator.py --qrx FOLDER [--windows PATH] [--amiga PATH] [--linux PATH] [--gdi] [--cdi]
                                                     disc with QRX OS One and these programs
+    gdicreator.py --descent3 FOLDER [DEMO] [--gdi] [--cdi]
+                                                    disc with the free demo of Descent 3
     gdicreator.py --get-demo FOLDER                 the free demo as game data
 """
 import argparse
@@ -47,6 +49,9 @@ def main():
     p.add_argument("--browser", metavar="FOLDER",
                    help=tr("make a disc with the web browser in this folder, no game data needed"))
     p.add_argument("--homepage", default="", metavar="URL", help=tr("home page of the browser"))
+    p.add_argument("--descent3", metavar="FOLDER",
+                   help=tr("make a disc with the free demo of Descent 3 in this folder; "
+                           "downloads the demo unless GAMEDATA is its folder"))
     p.add_argument("--qrx", metavar="FOLDER",
                    help=tr("make a disc with QRX OS One in this folder, no game data needed"))
     for system in ("windows", "amiga", "linux"):
@@ -61,7 +66,7 @@ def main():
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    if not (a.get_demo or a.browser or a.qrx) and not (a.gamedata and a.output):
+    if not (a.get_demo or a.browser or a.qrx or a.descent3) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]
@@ -86,6 +91,11 @@ def main():
         if a.browser:
             from creator import browser
             print(*browser.build(a.browser, formats, a.homepage, progress), sep="\n")
+            return
+        if a.descent3:
+            from creator import descent3
+            print(*descent3.build(a.descent3, formats, a.gamedata or "", progress,
+                                  line=lambda s: print(s, file=sys.stderr)), sep="\n")
             return
         if a.qrx:
             from creator import qrx
