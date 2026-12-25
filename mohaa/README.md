@@ -63,18 +63,23 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 |---|---:|
 | Laden bis zum Spielbeginn | 14,7 s |
 | Programm (Code, Daten, BSS) | 3,6 MB |
-| Belegter Speicher im Spiel | 12,9 MB, 0,14 MB nie angefordert |
+| Belegter Speicher im Spiel | 12,9 MB, 0,15 bis 0,2 MB nie angefordert |
 | Töne im Speicher des Soundchips | 333 Töne, 1,87 von 1,90 MB |
 | Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
 | Ein Spielschritt (20 je Sekunde) | etwa 5 bis 10 ms |
 | Bilder je Sekunde beim Gehen | etwa 33 |
 
-Der Speicher ist fast voll. Reicht er nicht, wirft das Programm die am längsten
-nicht benutzten Bewegungen weg und liest sie bei Bedarf wieder.
+Der Speicher ist fast voll. Die Bewegungen teilen sich deshalb einen festen Platz
+von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
+und liest sie bei Bedarf wieder.
 
 Werkzeuge: `tools/tour.sh` spielt eine Test-Disc in Flycast und macht Bilder,
-mit `SOUND=1` nimmt es auch den Ton auf. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton,
-die Schritte dafür stehen in `walk.txt` (siehe `sys/moh_dc.cpp`).
+mit `SOUND=1` nimmt es auch den Ton auf, mit `VIDEO=1` das Bild als Film.
+Das Spiel spielt dabei von selbst nach den Schritten in `walk.txt` auf der Disc
+(gehen, zielen, kämpfen; siehe `sys/moh_walk.h`). Auf dem PC nimmt `mohgame` sie
+aus der Datei in `MOH_WALK`, `MOH_ANIMS` setzt dort den Platz der Bewegungen in
+Bytes. Der PC hat keinen Ton, Skripte, die auf ein Tonende warten (Sprengladung),
+bleiben dort stehen. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton.
 `make -f game.mk dc EXTRA=-DMOH_SAMPLE` misst, wo die Rechenzeit bleibt,
 `tools/samples.py` wertet es aus.
 

@@ -168,8 +168,24 @@ qboolean loadtikicommands = true;
 dtikianim_t *TIKI_LoadTikiAnim(const char *path)
 {
 #ifdef MOHAA_PORT
-    std::unique_ptr<dloaddef_t> memory(new dloaddef_t); // too large for the stack
-    dloaddef_t                 &loaddef = *memory;
+    // Too large for the stack, and in a long game the heap has no piece of this size
+    static union Room {
+        dloaddef_t loaddef;
+        Room() {}
+        ~Room() {}
+    } room;
+    static bool busy;
+    if (busy) {
+        Com_Error(ERR_DROP, "TIKI_LoadTikiAnim: %s inside of another", path);
+    }
+    busy = true;
+    dloaddef_t &loaddef = *new (&room.loaddef) dloaddef_t;
+    struct Leave {
+        ~Leave() {
+            room.loaddef.~dloaddef_t();
+            busy = false;
+        }
+    } leave;
 #else
     dloaddef_t   loaddef;
 #endif
