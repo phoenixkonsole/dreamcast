@@ -17,7 +17,7 @@ class GameFiles:
                 if not i.is_dir():
                     self._add(i.filename, (z, i))
         for sub in ("Classes", "Data", "Fonts", "Levels", "Models", "Animations", "Music", "Shaders", "Sounds",
-                    "Textures", "Scripts", "Controls"):
+                    "Textures", "Scripts", "Controls", "Demos"):
             for real in os.listdir(folder):
                 if real.lower() != sub.lower():
                     continue

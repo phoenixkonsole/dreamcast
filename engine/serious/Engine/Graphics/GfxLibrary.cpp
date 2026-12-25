@@ -795,7 +795,12 @@ extern BOOL ProbeMode( CTimerValue tvLast)
   }
   // clamp and determine probe mode
   if( gfx_tmProbeDecay>999) gfx_tmProbeDecay = 999;
+#ifdef SAM_PORT
+  const CTimerValue tvNow = _pGfx->gl_tvFrameTime;   // this is asked for every texture of the picture
+  if( tvNow.tv_llValue-tvLast.tv_llValue < _pTimer->tm_llPerformanceCounterFrequency) return FALSE;
+#else
   CTimerValue tvNow  = _pTimer->GetHighPrecisionTimer();
+#endif
   const TIME tmDelta = (tvNow-tvLast).GetSeconds();
   if( tmDelta>gfx_tmProbeDecay) return TRUE;
   return FALSE;

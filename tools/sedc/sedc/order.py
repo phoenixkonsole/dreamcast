@@ -65,6 +65,8 @@ def order(names: list[str], read) -> list[str]:
         low = n.lower()
         if low.endswith(music):
             return (3, 0, 0, low)
+        if low.startswith("demos/"):
+            return (4, 0, 0, low)
         if low.endswith(".wld"):
             return (2, 1 << levels.index(n), 0, low)
         if low in first:

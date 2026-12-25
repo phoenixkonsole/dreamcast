@@ -1904,3 +1904,6 @@ CTString CTextureData::GetDescription(void)
   // return combined string
   return str+strFlags+strAnims;
 }
+
+// the time of the picture will do: this happens for every texture of it
+void CTextureData::MarkDrawn(void) { td_tvLastDrawn = _pGfx->gl_tvFrameTime; }

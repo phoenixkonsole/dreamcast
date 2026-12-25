@@ -282,6 +282,18 @@ void CRenderer::Initialize(void)
   re_aspSpans.PopAll();
   re_avvxViewVertices.PopAll();
   re_aiEdgeVxMain.PopAll();
+#ifdef SAM_PORT
+  // Large scenes need this much. Later on, when it is needed, there may be no such large
+  // piece of memory any more.
+  const INDEX ctViewVertices = 3072;
+  if( this==&_areRenderers[0] && !re_bRenderingShadows && re_avvxViewVertices.sa_Count<ctViewVertices) {
+    re_avvxViewVertices.Clear();
+    re_avvxViewVertices.SetAllocationStep( ctViewVertices);
+    re_avvxViewVertices.Push();
+    re_avvxViewVertices.PopAll();
+    re_avvxViewVertices.SetAllocationStep(256);
+  }
+#endif
 
   // if more scan lines are needed than last time
   if (re_alhAddLists.Count()<re_ctScanLines) {

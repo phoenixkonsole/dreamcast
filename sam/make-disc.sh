@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bootable GD-ROM image of the port with the data of your own copy:
 #   tools/sedc/convert.py GAME_FOLDER data && sam/make-disc.sh data out/sam [NAME=VALUE ...]
-# NAME=VALUE goes to SAM.INI (SAM_LEVEL, SAM_FRAMES, SAM_PAD, see sam/sys).
+# NAME=VALUE goes to SAM.INI (SAM_LEVEL, SAM_FRAMES, SAM_PAD, SAM_DEMO_WAIT, see sam/sys).
 # Needs the KOS environment and genisoimage. The image holds game data: keep it to yourself.
 set -eu
 data=${1:?folder from tools/sedc/convert.py}; out=${2:?output folder}; shift 2

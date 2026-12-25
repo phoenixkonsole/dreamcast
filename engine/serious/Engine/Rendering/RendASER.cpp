@@ -698,6 +698,10 @@ CScreenPolygon *CRenderer::ScanOneLine(void)
             return &spo;
           }
           // generate a span for it
+#ifdef SAM_PORT
+          // how much of it is seen matters only to mirrors, and there are none
+          if( !spo.spo_ubSpanAdded || re_bRenderingShadows)
+#endif
           MakeSpan(spo, spo.spo_psedSpanStart, &sed);
 
           // mark that span of new top starts here
@@ -729,6 +733,9 @@ CScreenPolygon *CRenderer::ScanOneLine(void)
           // if it is not portal
           } else {
             // generate span for old top
+#ifdef SAM_PORT
+            if( !spoOldTop.spo_ubSpanAdded || re_bRenderingShadows)
+#endif
             MakeSpan(spoOldTop, spoOldTop.spo_psedSpanStart, &sed);
           }
 
@@ -811,6 +818,15 @@ void CRenderer::ScanEdges(void)
     // if scan-line is not coherent with the last one
     } else*/ {
 
+#ifdef SAM_PORT
+      // The lines only tell which polygons are visible. Half of them do, and the other half
+      // in the next picture: what was visible in one of the two gets drawn.
+      if( !re_bRenderingShadows && ((re_iCurrentScan^_pGfx->gl_iFrameNumber)&1)) {
+        RemRemoveListFromActiveList(re_apsedRemoveFirst[re_iCurrentScan]);
+        StepAndResortActiveList();
+        continue;
+      }
+#endif
       // scan list of active edges into spans
       pspoPortal = ScanOneLine();
 
@@ -859,6 +875,19 @@ void CRenderer::ScanEdges(void)
 
   }
 
+#ifdef SAM_PORT
+  if( !re_bRenderingShadows) {
+    for( INDEX i=0; i<re_aspoScreenPolygons.Count(); i++) {
+      CScreenPolygon &spo = re_aspoScreenPolygons[i];
+      CBrushPolygon *pbpo = spo.spo_pbpoBrushPolygon;
+      if( spo.spo_ubSpanAdded || pbpo==NULL || !(pbpo->bpo_ulFlags&BPOF_SEEN)) continue;
+      pbpo->bpo_ulFlags &= ~BPOF_SEEN;
+      if( !spo.spo_bActive || spo.IsPortal() || (pbpo->bpo_ulFlags&BPOF_DETAILPOLYGON)) continue;
+      spo.spo_pixMinI = spo.spo_pixMaxI = spo.spo_pixMinJ = spo.spo_pixMaxJ = spo.spo_pixTotalArea = 0;
+      AddPolygonToScene(&spo);
+    }
+  }
+#endif
   // clean up the list of active edges, surface stack and the sentinels
 
   EndScanEdges();

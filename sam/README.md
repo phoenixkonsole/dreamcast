@@ -15,7 +15,7 @@ Spiellogik von „The First Encounter“. Grundlage ist der portable Zweig von
 Getestet mit der **Demo** im Emulator Flycast. **Nicht getestet** sind die Vollversion
 und echte Hardware. Ziel ist eine unveränderte Dreamcast mit 16 MB, ohne
 Speichererweiterung. Größere Level der Vollversion können daran scheitern:
-`KarnakDemo` belegt in den großen Kämpfen 13,0 der rund 13,2 MB.
+`KarnakDemo` belegt in den großen Kämpfen bis zu 12,8 der rund 13,2 MB.
 
 | Teil | Stand |
 |---|---|
@@ -24,6 +24,7 @@ Speichererweiterung. Größere Level der Vollversion können daran scheitern:
 | Ton und Musik | ✅, Ende und Schleife der Musik ungeprüft |
 | Speichern auf der Speicherkarte | ✅ mitten im Level, mit Gegnern und Türen; 9 bis 66 Blöcke in den Leveln der Demo |
 | Wechsel ins nächste Level | ✅ mit einem selbst gebauten Testlevel, die Demo hat keinen |
+| Aufgezeichnete Spiele im Titel | ✅ mit denen der Demo |
 | NETRICSA, Spiegel, Mehrspieler | fehlt |
 | The Second Encounter | geht nicht |
 
@@ -43,6 +44,10 @@ dreht sich und schießt. „Frei“ ist der kleinste Wert freier Speicher, in St
 | Vögel im Tempel (Start 20) | 59 | 21 ms | 28 ms | 264 KB |
 | Hof mit dem Wasserbecken (Start 14) | 65 | 37 ms | 58 ms | 361 KB |
 | alle Kämpfe im Freien und im Hof auf einmal, 73 s Spielzeit | 167 | 66 ms | 114 ms | 136 KB |
+
+Die Tabelle stammt von der Fassung vor den letzten Verbesserungen. In den fünf Aufzeichnungen
+der Demo, alle mitten in Kämpfen, sank die Bildzeit seither im Mittel von 53 auf 40 ms, die längste
+von 128 auf 105 ms.
 
 Beim ersten Anblick eines neuen Ortes steht das Bild bis zu 170 ms, dann werden
 Schatten berechnet. Speichern und Fortsetzen mitten im Kampf geht, mit 50 Gegnern
@@ -79,6 +84,11 @@ make -C sam host                             # 32-Bit-Linux-Programm zum Prüfen
 | Steuerkreuz links / rechts | Vorige / nächste Waffe |
 | Start | Pause, dort auch „Save game“ |
 
+Drückt im Titelmenü 30 Sekunden niemand etwas, spielt das Programm reihum die Aufzeichnungen
+`Demos/Auto-Demo*.dem` des Spiels ab. Jede Taste führt zurück. Auf der Konsole
+rechnet das Spiel etwas anders als auf dem PC, die Aufzeichnung läuft deshalb mit der Zeit
+auseinander; Sam ist dabei unverwundbar.
+
 ## Spielstände
 
 Am Anfang jedes Levels wird von selbst gespeichert (2 Blöcke), jederzeit sonst im
@@ -95,11 +105,18 @@ die sich seit dem Levelstart geändert haben, gepackt als `.xz` (`sam_state.cpp`
 |---|---|
 | `engine/serious/` | Engine, Klassen (`.es`) und Spiel, Änderungen unter `SAM_PORT` |
 | `sam/sys/` | Dreamcast: Grafik (PowerVR2), Ton (AICA), Disc, Eingabe, Menü, Speicherkarte |
-| `tools/sedc/` | Konverter: Texturen, Modelle, Töne, Reihenfolge der Dateien auf der Disc |
+| `tools/sedc/` | Konverter: Texturen (bis 256 Pixel, mit Mipmaps), Modelle, Töne, Reihenfolge der Dateien auf der Disc |
 
 Nach dem Laden des ersten Levels ist der Speicher zerstückelt. Deshalb startet das
 Programm vor jedem weiteren Level neu (`sam_restart.cpp`) und nimmt mit, was
 der Spieler hat.
+
+Die berechneten Schatten liegen nur im Videospeicher, solange kein bewegtes Licht auf sie
+fällt. Wird der Speicher trotzdem knapp, gibt das Programm die am längsten nicht
+gesehenen auf und berechnet sie später neu.
+
+Zum Messen, in `SAM.INI`: `SAM_DEMO_WAIT=1` (Sekunden bis zur Aufzeichnung) und
+`SAM_DEMO_FIRST=3` (mit welcher es beginnt).
 
 ## Lizenz
 
