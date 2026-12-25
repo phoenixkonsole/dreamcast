@@ -1247,3 +1247,27 @@ und Eindrücke taugt nur der normale Build.
 - Flycast ohne Grafikkarte lässt Bilder aus: Von rund 30 Bildern pro Sekunde kamen
   in Aufnahmen 11–23 an. `rend.ThreadedRendering=no` zeichnet jedes, läuft dann
   aber langsamer als in Echtzeit.
+
+## Deklarationen im Spielverlauf nachlesen
+
+Die Engine behält von Materialien, Sounds, Partikeln und Objekten nur die Stelle im
+Quelltext und liest ihn, wenn sie ihn braucht. Aus dem pk4 hieß das: Datei öffnen
+und alles vor der Stelle entpacken, bei `weapons.mtr` bis zu 80 KB für 300 Byte.
+
+Der Creator legt diese Dateien ein zweites Mal ungepackt unter `dctext/` ab (Demo
+5,8 MB, The Dark Mod 7,1 MB). Zum Start liest die Engine weiter das gepackte
+Archiv, das sind nur etwa 0,7 MB. Eine Kopie mit anderer Länge wird nicht benutzt.
+
+`demo_mc_underground`, Mess-Build in Flycast, gleiche Szene nebeneinander:
+
+| | pk4 | `dctext/` |
+|---|---|---|
+| Wechsel des Kartenteils (`setviewpos` in einen anderen Teil) | 4.380 ms | 2.982 ms |
+| dabei von der Disc | 6.641 KB | 3.343 KB |
+| Pistole zum ersten Mal ziehen | 94 ms | 59 ms |
+| dabei von der Disc | 428 KB | 279 KB |
+| Schrotflinte zum ersten Mal ziehen | 79 ms | unter 55 ms |
+
+In der Trainingsmission von The Dark Mod änderte sich in 30 s nichts Messbares.
+Auf echter Hardware dürfte der Gewinn größer sein, weil Flycast die gelesenen
+Mengen kaum berechnet (keine Messung).

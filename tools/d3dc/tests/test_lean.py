@@ -23,3 +23,14 @@ def test_lean_keeps_what_is_not_converted(tmp_path):
     first = out.read_bytes()
     lean.write(GameVFS(str(src)), str(out))
     assert out.read_bytes() == first
+
+
+def test_declarations_once_more_unpacked(tmp_path):
+    pack = tmp_path / "p.pk4"
+    with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Materials/A.mtr", "a" * 5000)
+        z.writestr("guis/b.gui", "b")
+        z.writestr("../evil.def", "c")
+    assert lean.texts(str(pack), str(tmp_path / "o")) == 5000
+    assert [f.relative_to(tmp_path / "o").as_posix() for f in (tmp_path / "o").rglob("*.*")] == ["dctext/materials/a.mtr"]
+    assert (tmp_path / "o/dctext/materials/a.mtr").read_bytes() == b"a" * 5000

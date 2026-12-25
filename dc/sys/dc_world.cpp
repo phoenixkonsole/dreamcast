@@ -2990,7 +2990,7 @@ void MeasureThing( ShadowThing &m, const byte *blob, const idRenderModel *model 
 		}
 		int filled = 0;
 		for ( int k = 0; k < GRID * GRID; k++ ) {
-			filled += seen[n][0][k];
+			filled += seen[n][k / GRID][k % GRID];
 		}
 		if ( filled < GRID * GRID / 2 ) {
 			continue;
@@ -7040,8 +7040,6 @@ void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk ) {
 
 #ifdef DC_FRAMESTATS
 extern volatile unsigned DC_readUs;		// dc_discio.cpp
-extern unsigned DC_numOpened;
-extern char DC_opened[16][64];
 int DC_gameUs, DC_gameTics, DC_gameMost;		// Session.cpp
 
 // What a picture that took long did
@@ -7054,8 +7052,9 @@ void ReportSlow( int drawUs ) {
 	if ( last && now - last > 55000 ) {
 		common->Printf( "[SLOW] %d: %d ms, game %d in %d steps, at most %d, drawing %d, disc %d ms %d KB\n", frame, (int)( now - last ) / 1000, DC_gameUs / 1000, DC_gameTics, DC_gameMost / 1000, drawUs / 1000,
 			( DC_readUs - reads ) / 1000, (int)( disc.bytesRead - bytes ) >> 10 );
-		for ( unsigned i = Max( opened, DC_numOpened - Min( DC_numOpened, 16u ) ); i < DC_numOpened; i++ ) {
-			common->Printf( "[SLOW]   %s\n", DC_opened[i & 15] );
+		for ( unsigned i = Max( opened, DC_numOpened - Min( DC_numOpened, (unsigned)DC_OPENED ) ); i < DC_numOpened; i++ ) {
+			const DcOpened &o = DC_opened[i % DC_OPENED];
+			common->Printf( "[SLOW]   %5d ms %s\n", (int)( o.at - (unsigned)last ) / 1000, o.name );
 		}
 	}
 	last = timer_us_gettime64();

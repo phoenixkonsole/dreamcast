@@ -337,6 +337,7 @@ def _build_tdm(game, mission, packs, target, formats, keep, step, line, cancelle
         convert.cmd_sounds(args, step(.84, .88, tr("Converting sounds")))
         step(.88, .9, tr("Packing game data"))
         lean.write(vfs, os.path.join(overlay, "tdm_dc.pk4"))
+        lean.texts(os.path.join(overlay, "tdm_dc.pk4"), overlay)
         with open(os.path.join(overlay, "currentfm.txt"), "w") as f:
             f.write(mission + "\n")
         with open(os.path.join(overlay, "startingmap.txt"), "w") as f:      # newer missions have none
@@ -353,6 +354,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
           progress=lambda part, text: None, line=print, cancelled=lambda: False, missions=()) -> list[str]:
     """progress( 0..1, step ). missions: files with more missions of The Dark Mod. Returns the images."""
     import convert
+    from d3dc import lean
     from d3dc.vfs import GameVFS
     game = find_game(source)
     tdm = is_tdm(game)
@@ -422,6 +424,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | No
         # again without the models that this step finished
         os.remove(pack)
         _slim_pack(vfs, overlay, pack)
+        lean.texts(pack, overlay)
         name = "Doom3Demo" if folder == "demo" else "Doom3"
         results = _write_images(disc, folder, maps, formats, os.path.join(target, name), boot, ip_bin, step)
     if not keep:
