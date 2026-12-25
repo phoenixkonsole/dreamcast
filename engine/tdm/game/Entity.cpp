@@ -3909,6 +3909,12 @@ void idEntity::Present(void)
 		UpdateFrobDisplay();
 	}
 
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft > 0 && modelDefHandle != -1 ) {
+		return;		// the last step before the picture does it (TH_UPDATEVISUALS stays set)
+	}
+#endif
+
 	// don't present to the renderer if the entity hasn't changed
 	if(!(thinkFlags & TH_UPDATEVISUALS))
 		return;
@@ -8417,6 +8423,10 @@ const idEventDef EV_SetJointAngle( "setJointAngle",
 const idEventDef EV_GetJointPos( "getJointPos", EventArgs('d', "jointnum", ""), 'v', "Returns the position of the joint in world space." );
 const idEventDef EV_GetJointAngle( "getJointAngle", EventArgs('d', "jointnum", ""), 'v', "Returns the angular orientation of the joint in world space." );
 
+#ifdef ID_DREAMCAST_PORT
+extern int dc_stepsLeft;
+#endif
+
 CLASS_DECLARATION( idEntity, idAnimatedEntity )
 	EVENT( EV_GetJointHandle,		idAnimatedEntity::Event_GetJointHandle )
 	EVENT( EV_ClearAllJoints,		idAnimatedEntity::Event_ClearAllJoints )
@@ -8604,6 +8614,13 @@ void idAnimatedEntity::UpdateAnimation( void ) {
 		// still fine the way it was
 		return;
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	// no picture yet and it goes on changing: the last step before the picture does it
+	if ( dc_stepsLeft > 0 && modelDefHandle != -1 && !IsType( idWeapon::Type ) && animator.FrameHasChanged( gameLocal.time + 1 ) ) {
+		return;
+	}
+#endif
 
 	// get the latest frame bounds
 	animator.GetBounds( gameLocal.time, renderEntity.bounds );

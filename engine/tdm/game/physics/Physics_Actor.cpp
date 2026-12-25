@@ -421,7 +421,7 @@ void idPhysics_Actor::SetWaterLevel( bool updateWaterLevelChanged ) {
 
 	// check at feet level
 	idVec3 point = origin - ( bounds[0][2] + 1.0f ) * gravityNormal;
-	int contents = gameLocal.clip.Contents( point, NULL, mat3_identity, -1, self );
+	int contents = gameLocal.clip.Contents( point, NULL, mat3_identity, MASK_WATER, self );
 	if ( contents & MASK_WATER ) {
 		// sets water entity
 		this->SetWaterLevelf();
@@ -431,7 +431,7 @@ void idPhysics_Actor::SetWaterLevel( bool updateWaterLevelChanged ) {
 
 		// check at waist level
 		point = origin - ( bounds[1][2] - bounds[0][2] ) * 0.5f * gravityNormal;
-		contents = gameLocal.clip.Contents( point, NULL, mat3_identity, -1, self );
+		contents = gameLocal.clip.Contents( point, NULL, mat3_identity, MASK_WATER, self );
 		if ( contents & MASK_WATER ) {
 
 			waterLevel = WATERLEVEL_WAIST;
@@ -443,7 +443,7 @@ void idPhysics_Actor::SetWaterLevel( bool updateWaterLevelChanged ) {
 			// for letting AI drown or for the player to "feel" underwater.
 			point = static_cast<idActor*>(self)->GetEyePosition();
 
-			contents = gameLocal.clip.Contents( point, NULL, mat3_identity, -1, self );
+			contents = gameLocal.clip.Contents( point, NULL, mat3_identity, MASK_WATER, self );
 			if ( contents & MASK_WATER ) {
 				waterLevel = WATERLEVEL_HEAD;
 			}
