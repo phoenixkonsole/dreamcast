@@ -50,12 +50,20 @@ void dc_wake(void);
 void dc_wait(int ms);
 
 /* ---- main_dc.c: settings, on the first memory card */
-struct dc_settings { bool german, keys_german, edge; uint8_t zoom; };
+struct dc_settings { bool german, keys_german, edge, ads, script; uint8_t zoom; };
 extern struct dc_settings dc_settings;
 #define dc_german dc_settings.german
 #define T(en, de) (dc_german ? (de) : (en))
 void dc_settings_save(void);
+void dc_options(void);                  /* settings for NetSurf, in its thread */
 void dc_language(void);                 /* texts of NetSurf and pages, after a change */
+
+extern bool dc_report;                  /* a test disc: tell what happens */
+
+/* ---- ads_dc.c: the ad blocker */
+void dc_ads_load(void);
+bool dc_ads_refuse(const char *url, const char *page);  /* true: page must not load url */
+int dc_ads_count(bool restart);
 
 /* ---- store_dc.c: the memory card, bookmarks and cookies */
 #define DC_MARKS 50
@@ -78,7 +86,17 @@ bool dc_marks_save(void);
 int dc_zoom(void);                      /* per cent */
 void dc_zoom_use(void);                 /* in the thread of NetSurf, pages need a new layout then */
 
+/* ---- sound_dc.c: sounds of pages. In the thread of NetSurf only. */
+int dc_sound_play(const uint8_t *data, size_t size, int volume, bool loop, int from, int *length);
+int dc_sound_at(int number);
+void dc_sound_set(int number, int volume, bool loop);
+void dc_sound_end(void);
+void dc_sound_log(void);
+
 /* ---- yt_dc.c: YouTube. The first one returns when the person leaves it. */
+bool dc_media(const char *url, const char *title, int *pos, int *length);
+void js_media_done(int pos, int length, bool ended);     /* ns_js.c */
+void dc_play(const char *url);           /* the same soon, not from inside of a script */
 void dc_youtube(const char *text);      /* words, or "=" and the number of a video */
 bool dc_yt_active(void);
 bool dc_yt_input(const struct dc_input *in, bool *hide_pointer);

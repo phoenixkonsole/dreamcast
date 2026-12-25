@@ -1,0 +1,5 @@
+ads.bin is made from EasyList and EasyPrivacy (https://easylist.to),
+(c) The EasyList authors, Creative Commons Attribution-ShareAlike 3.0,
+https://creativecommons.org/licenses/by-sa/3.0/
+Changed: shortened to widespread domains and turned into numbers
+(browser/ads/adblock.py). ads.bin is under the same licence.

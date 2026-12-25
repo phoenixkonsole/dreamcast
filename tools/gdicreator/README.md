@@ -74,7 +74,7 @@ are built by `.github/workflows/gdicreator.yml`.
 
 ### Web browser
 
-"Make a browser disc" makes a disc with a web browser (NetSurf, no JavaScript)
+"Make a browser disc" makes a disc with a web browser (NetSurf with JavaScript)
 from the output folder and formats above. It needs no game data. The console
 needs a broadband or LAN adapter; the modem is not supported. The browser starts
 in English, its menu switches to German. Settings, bookmarks and logins (cookies)
@@ -205,7 +205,7 @@ Programme baut `.github/workflows/gdicreator.yml`.
 ### Webbrowser
 
 „Browser-Disc erstellen“ macht mit Zielordner und Ausgabe von oben eine Disc mit
-einem Webbrowser (NetSurf, ohne JavaScript). Spieldaten braucht sie nicht. Die
+einem Webbrowser (NetSurf mit JavaScript). Spieldaten braucht sie nicht. Die
 Konsole braucht einen Breitband- oder LAN-Adapter, das Modem geht nicht. Der
 Browser startet auf Englisch, im Menü lässt er sich auf Deutsch umstellen.
 Einstellungen, Lesezeichen und Anmeldungen (Cookies) bleiben auf der Memory Card,
