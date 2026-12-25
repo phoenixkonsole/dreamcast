@@ -68,7 +68,7 @@ MAX_LAYERS = 6          # lamps per chunk, two take no space
 GAMMA = 1.25            # brighter midtones, TV sets show dark scenes darker than monitors
 
 OPAQUE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS = range(7)
-FULLBRIGHT, TWOSIDED, BLACK = 1, 2, 4
+FULLBRIGHT, TWOSIDED, BLACK, MOVING = 1, 2, 4, 8
 BLENDS = {"add": ADD, "gl_one,gl_one": ADD, "gl_src_alpha,gl_one": ADD,
           "blend": BLEND, "gl_src_alpha,gl_one_minus_src_alpha": BLEND,
           "gl_zero,gl_one_minus_src_color": DARKEN,
@@ -89,6 +89,7 @@ def path_hash(name: str) -> int:
 def draw_passes(mat, textures: dict):
     """(texture, mode, flags) of the base pass and of a glow pass, or None"""
     two = TWOSIDED if "twosided" in mat.flags else 0
+    faces = MOVING if mat.deform in ("sprite", "tube") else 0
     base = glow = None
     for st in mat.stages:
         if st.image is None or st.blend in ("bumpmap", "specularmap"):
@@ -97,11 +98,12 @@ def draw_passes(mat, textures: dict):
         info = textures.get(name)
         if info is None:
             continue
+        moving = MOVING if st.moving else faces
         if st.mask_color:
             # Glass: the alpha mask of a reflection the PowerVR cannot compute,
             # drawn as a faint shine instead.
             if base is None and "translucent" in mat.flags:
-                base = (name, GLASS, two | FULLBRIGHT)
+                base = (name, GLASS, two | FULLBRIGHT | moving)
             continue
         if st.blend == "diffusemap":
             if base is None or base[2] & FULLBRIGHT:
@@ -113,14 +115,14 @@ def draw_passes(mat, textures: dict):
                 elif info["format"] != "RGB565" and "translucent" in mat.flags | {
                         "translucent" if "decal_macro" in mat.flags else ""}:
                     mode = BLEND
-                base = (name, mode, two)
+                base = (name, mode, two | moving)
             continue
         mode = BLENDS.get(st.blend)
         if mode is None:
             continue
         if mode == OPAQUE and st.alpha_test:
             mode = PUNCH
-        entry = (name, mode, two | FULLBRIGHT | (BLACK if st.blend == "gl_zero,gl_one_minus_src_alpha" else 0))
+        entry = (name, mode, two | moving | FULLBRIGHT | (BLACK if st.blend == "gl_zero,gl_one_minus_src_alpha" else 0))
         if base is None:
             base = entry
         elif glow is None and mode == ADD:
