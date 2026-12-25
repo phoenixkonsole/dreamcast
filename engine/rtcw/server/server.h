@@ -59,7 +59,9 @@ typedef struct svEntity_s {
 	struct worldSector_s *worldSector;
 	struct svEntity_s *nextEntityInWorldSector;
 
+#ifndef RTCW_PORT	// a state of zeros is enough: nothing goes over a network
 	entityState_t baseline;         // for delta compression of initial sighting
+#endif
 	int numClusters;                // if -1, use headnode instead
 	int clusternums[MAX_ENT_CLUSTERS];
 	int lastCluster;                // if all the clusters don't fit in clusternums
@@ -272,6 +274,10 @@ typedef struct {
 } serverStatic_t;
 
 #define SERVER_MAXBANS	1024
+#ifdef RTCW_PORT	// 16 MB console
+#undef SERVER_MAXBANS
+#define SERVER_MAXBANS 1
+#endif
 // Structure for managing bans
 typedef struct
 {
@@ -286,6 +292,7 @@ typedef struct
 
 extern serverStatic_t svs;
 #ifdef RTCW_PORT
+entityState_t *SV_Baseline( int num );
 extern clientSnapshot_t sv_frames[2][PACKET_BACKUP];		// player, nobody
 #define SV_FRAMES( c ) sv_frames[( c ) != svs.clients]
 #else

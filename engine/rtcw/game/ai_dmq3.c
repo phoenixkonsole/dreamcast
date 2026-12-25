@@ -2623,10 +2623,14 @@ void BotCheckEvents( bot_state_t *bs, entityState_t *state ) {
 	//
 	//this sucks, we're accessing the gentity_t directly but there's no other fast way
 	//to do it right now
+#ifdef RTCW_PORT
+	return;
+#else
 	if ( bs->entityeventTime[state->number] == g_entities[state->number].eventTime ) {
 		return;
 	}
 	bs->entityeventTime[state->number] = g_entities[state->number].eventTime;
+#endif
 	//if it's an event only entity
 	if ( state->eType > ET_EVENTS ) {
 		event = ( state->eType - ET_EVENTS ) & ~EV_EVENT_BITS;

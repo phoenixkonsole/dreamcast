@@ -1479,6 +1479,10 @@ journaled file
 */
 
 #define MAX_PUSHED_EVENTS              1024 
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_PUSHED_EVENTS
+#define MAX_PUSHED_EVENTS 64
+#endif
 static int com_pushedEventsHead = 0;
 static int com_pushedEventsTail = 0;
 static sysEvent_t com_pushedEvents[MAX_PUSHED_EVENTS];

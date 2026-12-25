@@ -249,7 +249,9 @@ static void SV_CreateBaseline( void ) {
 		//
 		// take current state as baseline
 		//
+#ifndef RTCW_PORT
 		sv.svEntities[entnum].baseline = svent->s;
+#endif
 	}
 }
 
@@ -1155,5 +1157,8 @@ void SV_Shutdown( char *finalmsg ) {
 
 
 #ifdef RTCW_PORT
-entityState_t *SV_Baseline( int num ) { return &sv.svEntities[num].baseline; }     // for the client
+entityState_t *SV_Baseline( int num ) {     // for the client too
+	static entityState_t zero;
+	return &zero;
+}
 #endif

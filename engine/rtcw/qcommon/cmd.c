@@ -32,6 +32,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "qcommon.h"
 
 #define MAX_CMD_BUFFER  128*1024
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_CMD_BUFFER
+#define MAX_CMD_BUFFER (32*1024)
+#endif
 #define MAX_CMD_LINE    1024
 
 typedef struct {

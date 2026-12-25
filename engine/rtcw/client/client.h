@@ -63,6 +63,9 @@ If you have questions concerning this license or the applicable additional terms
 // snapshots are a view of the server at a given time
 #ifdef RTCW_PORT
 entityState_t *SV_Baseline( int num );
+enum { FROM_SERVER, TO_SERVER };
+const char *CL_Command( int way, int num );
+void CL_KeepCommand( int way, int num, const char *text );
 #endif
 typedef struct {
 	qboolean valid;                 // cleared if delta parsing was invalid
@@ -218,7 +221,9 @@ typedef struct {
 #else
 #define CL_RELIABLE_COMMANDS MAX_RELIABLE_COMMANDS
 #endif
+#ifndef RTCW_PORT
 	char reliableCommands[CL_RELIABLE_COMMANDS][MAX_TOKEN_CHARS];
+#endif
 
 	// server message (unreliable) and command (reliable) sequence
 	// numbers are NOT cleared at level changes, but continue to
@@ -231,7 +236,9 @@ typedef struct {
 	// reliable messages received from server
 	int serverCommandSequence;
 	int lastExecutedServerCommand;              // last server command grabbed or executed with CL_GetServerCommand
+#ifndef RTCW_PORT	// CL_Command() keeps them
 	char serverCommands[MAX_RELIABLE_COMMANDS][MAX_TOKEN_CHARS];
+#endif
 
 	// file transfer from server
 	fileHandle_t download;

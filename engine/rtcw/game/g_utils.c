@@ -42,6 +42,10 @@ typedef struct {
 } shaderRemap_t;
 
 #define MAX_SHADER_REMAPS 128
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_SHADER_REMAPS
+#define MAX_SHADER_REMAPS 16
+#endif
 
 int remapCount = 0;
 shaderRemap_t remappedShaders[MAX_SHADER_REMAPS];

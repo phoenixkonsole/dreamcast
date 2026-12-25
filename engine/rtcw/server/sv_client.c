@@ -758,6 +758,7 @@ static void SV_SendClientGameState( client_t *client ) {
 		}
 	}
 
+#ifndef RTCW_PORT
 	// write the baselines
 	Com_Memset( &nullstate, 0, sizeof( nullstate ) );
 	for ( start = 0 ; start < MAX_GENTITIES; start++ ) {
@@ -769,6 +770,7 @@ static void SV_SendClientGameState( client_t *client ) {
 		MSG_WriteDeltaEntity( &msg, &nullstate, base, qtrue );
 	}
 
+#endif
 	MSG_WriteByte( &msg, svc_EOF );
 
 	MSG_WriteLong( &msg, client - svs.clients );

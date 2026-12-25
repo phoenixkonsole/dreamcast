@@ -431,6 +431,10 @@ struct {
 	vec3_t vforward, vright, vup;
 } trailOrientation;
 #define MAX_TRAIL_VERTS     2048
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_TRAIL_VERTS
+#define MAX_TRAIL_VERTS 512
+#endif
 static polyVert_t verts[MAX_TRAIL_VERTS];
 static polyVert_t outVerts[MAX_TRAIL_VERTS * 3];
 

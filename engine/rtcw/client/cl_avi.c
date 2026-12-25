@@ -478,6 +478,10 @@ void CL_WriteAVIVideoFrame( const byte *imageBuffer, int size ) {
 }
 
 #define PCM_BUFFER_SIZE 44100
+#ifdef RTCW_PORT	// 16 MB console
+#undef PCM_BUFFER_SIZE
+#define PCM_BUFFER_SIZE 16
+#endif
 
 /*
 ===============

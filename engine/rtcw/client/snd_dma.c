@@ -79,7 +79,7 @@ int   		s_paintedtime; 		// sample PAIRS
 #define		MAX_SFX			4096
 #ifdef RTCW_PORT	// 16 MB console
 #undef MAX_SFX
-#define MAX_SFX 1024
+#define MAX_SFX 640
 #endif
 sfx_t		s_knownSfx[MAX_SFX];
 int			s_numSfx = 0;

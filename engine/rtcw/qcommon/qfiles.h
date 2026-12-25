@@ -43,6 +43,10 @@ If you have questions concerning this license or the applicable additional terms
 
 // surface geometry should not exceed these limits
 #define SHADER_MAX_VERTEXES 4000
+#ifdef RTCW_PORT	// 16 MB console
+#undef SHADER_MAX_VERTEXES
+#define SHADER_MAX_VERTEXES 1000
+#endif
 #define SHADER_MAX_INDEXES  ( 6 * SHADER_MAX_VERTEXES )
 
 

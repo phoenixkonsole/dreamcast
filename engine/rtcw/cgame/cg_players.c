@@ -564,7 +564,7 @@ CG_CheckForExistingModelInfo
 */
 extern animScriptData_t *globalScriptData;
 #ifdef RTCW_PORT	// the server of a single player game always has it: only recorded demos would need this
-static animModelInfo_t cgModelInfo[1];
+static animModelInfo_t cgModelInfo[1];     // small, and not used: no demos
 #else
 static animModelInfo_t cgModelInfo[MAX_ANIMSCRIPT_MODELS];
 #endif

@@ -42,7 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #define POOLSIZE ( 2304 * 1024 )
 #endif
 
-static char memoryPool[POOLSIZE];
+static char memoryPool[POOLSIZE] __attribute__( ( aligned( 8 ) ) );
 static int allocPoint;
 
 void *G_Alloc( int size ) {
@@ -59,9 +59,29 @@ void *G_Alloc( int size ) {
 
 	p = &memoryPool[allocPoint];
 
+#ifdef RTCW_PORT	// there are thousands of short texts
+	allocPoint += ( size + 7 ) & ~7;
+#else
 	allocPoint += ( size + 31 ) & ~31;
+#endif
 
 	return p;
+}
+
+/* Cheap for the piece that was allocated last. */
+void *G_Resize( void *p, int old, int size ) {
+	void *q;
+	old = ( old + 7 ) & ~7;
+	if ( (char *)p + old == memoryPool + allocPoint && allocPoint - old + size <= POOLSIZE ) {
+		allocPoint += ( ( size + 7 ) & ~7 ) - old;
+		return p;
+	}
+	if ( size <= old ) {
+		return p;
+	}
+	q = G_Alloc( size );
+	memcpy( q, p, old );
+	return q;
 }
 
 void G_InitMemory( void ) {

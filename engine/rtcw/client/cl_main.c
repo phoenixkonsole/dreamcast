@@ -594,6 +594,22 @@ CLIENT RELIABLE COMMAND COMMUNICATION
 =======================================================================
 */
 
+/* The commands that may be needed again, as long as they are and not in 1 KB each. */
+static char *keptCommands[2][MAX_RELIABLE_COMMANDS];
+const char *CL_Command( int way, int num ) {
+	char *s = keptCommands[way][num & ( MAX_RELIABLE_COMMANDS - 1 )];
+	return s ? s : "";
+}
+void CL_KeepCommand( int way, int num, const char *text ) {
+	char **s = &keptCommands[way][num & ( MAX_RELIABLE_COMMANDS - 1 )], *old = *s;
+	int n = MIN( strlen( text ), MAX_TOKEN_CHARS - 1 );
+	*s = Z_Malloc( n + 1 );
+	memcpy( *s, text, n );
+	( *s )[n] = 0;
+	if ( old ) {
+		Z_Free( old );
+	}
+}
 /*
 ======================
 CL_AddReliableCommand
@@ -619,8 +635,7 @@ void CL_AddReliableCommand(const char *cmd, qboolean isDisconnectCmd)
 			Com_Error(ERR_DROP, "Client command overflow");
 	}
 
-	Q_strncpyz(clc.reliableCommands[++clc.reliableSequence & (CL_RELIABLE_COMMANDS - 1)],
-		   cmd, sizeof(*clc.reliableCommands));
+	CL_KeepCommand( TO_SERVER, ++clc.reliableSequence, cmd );
 }
 
 /*

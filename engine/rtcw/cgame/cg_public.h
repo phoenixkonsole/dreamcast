@@ -36,6 +36,10 @@ If you have questions concerning this license or the applicable additional terms
 
 
 #define MAX_ENTITIES_IN_SNAPSHOT    256
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_ENTITIES_IN_SNAPSHOT
+#define MAX_ENTITIES_IN_SNAPSHOT 128
+#endif
 
 // snapshots are a view of the server at a given time
 

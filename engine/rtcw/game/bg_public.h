@@ -1429,6 +1429,10 @@ void PM_ClipVelocity( vec3_t in, vec3_t normal, vec3_t out, float overbounce );
 
 #define ARENAS_PER_TIER     4
 #define MAX_ARENAS          64
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_ARENAS
+#define MAX_ARENAS 1
+#endif
 #define MAX_ARENAS_TEXT     8192
 
 #define MAX_BOTS            64
@@ -1624,6 +1628,21 @@ typedef struct
 	short int accHideBits;      //----(SA)	added
 } animScriptCommand_t;
 
+#ifdef RTCW_PORT	// only what is used, 25 KB for a soldier and not 150
+typedef struct animScriptItem_s
+{
+	short numConditions, numCommands;
+	animScriptCondition_t *conditions;
+	animScriptCommand_t *commands;
+	struct animScriptItem_s *next;                      // of the same script
+} animScriptItem_t;
+
+typedef struct
+{
+	int numItems;
+	animScriptItem_t    *first, *last;
+} animScript_t;
+#else
 typedef struct
 {
 	int numConditions;
@@ -1637,6 +1656,7 @@ typedef struct
 	int numItems;
 	animScriptItem_t    *items[MAX_ANIMSCRIPT_ITEMS];   // pointers into a global list of items
 } animScript_t;
+#endif
 
 typedef struct
 {
@@ -1650,7 +1670,11 @@ typedef struct
 	qboolean isSkeletal;
 
 	// parsed from cfg file
+#ifdef RTCW_PORT
+	animation_t *animations;
+#else
 	animation_t animations[MAX_MODEL_ANIMATIONS];           // anim names, frame ranges, etc
+#endif
 	headAnimation_t headAnims[MAX_HEAD_ANIMS];
 	int numAnimations, numHeadAnims;
 
@@ -1661,7 +1685,9 @@ typedef struct
 	animScript_t scriptEvents[NUM_ANIM_EVENTTYPES];                         // events that trigger special anims
 
 	// global list of script items for this model
+#ifndef RTCW_PORT
 	animScriptItem_t scriptItems[MAX_ANIMSCRIPT_ITEMS_PER_MODEL];
+#endif
 	int numScriptItems;
 
 } animModelInfo_t;

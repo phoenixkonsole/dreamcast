@@ -141,7 +141,7 @@ NET
 #define PACKET_BACKUP   32  // number of old messages that must be kept on client and
 #ifdef RTCW_PORT	// 16 MB console
 #undef PACKET_BACKUP
-#define PACKET_BACKUP 8
+#define PACKET_BACKUP 4
 #endif
 							// server for delta comrpession and ping estimation
 #define PACKET_MASK     ( PACKET_BACKUP - 1 )
@@ -215,6 +215,10 @@ void        NET_Sleep( int msec );
 
 //----(SA)	increased for larger submodel entity counts
 #define MAX_MSGLEN              32768       // max length of a message, which may
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_MSGLEN
+#define MAX_MSGLEN 16384
+#endif
 //#define	MAX_MSGLEN				16384		// max length of a message, which may
 // be fragmented into multiple packets
 #define MAX_DOWNLOAD_WINDOW		48	// ACK window of 48 download chunks. Cannot set this higher, or clients

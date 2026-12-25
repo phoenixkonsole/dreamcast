@@ -637,6 +637,10 @@ typedef struct {
 #define MAX_TEAMS 64
 #define MAX_GAMETYPES 16
 #define MAX_MAPS 128
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_MAPS
+#define MAX_MAPS 32
+#endif
 #define MAX_SPMAPS 16
 #define PLAYERS_PER_TEAM 5
 #define MAX_PINGREQUESTS        32
@@ -665,6 +669,10 @@ typedef struct {
 #define MAX_PLAYERMODELS 256
 #define MAX_SAVEGAMES 256
 #define MAX_SPAWNPOINTS 128     // NERVE - SMF
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_SPAWNPOINTS
+#define MAX_SPAWNPOINTS 2
+#endif
 #define MAX_SPAWNDESC   128     // NERVE - SMF
 
 typedef struct {

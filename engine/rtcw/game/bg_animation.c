@@ -506,6 +506,40 @@ void BG_InitWeaponStrings( void ) {
 	weaponStringsInited = qtrue;
 }
 
+#ifdef RTCW_PORT	// the models are parsed by the game only, the client gets them from there
+#ifdef GAMEDLL
+void *G_Alloc( int size );
+void *G_Resize( void *p, int old, int size );
+#define BG_GetMem G_Alloc
+#define BG_Resize G_Resize
+#else
+static void *BG_GetMem( int size ) {
+	Com_Error( ERR_DROP, "BG_GetMem: only in the game" );
+	return NULL;
+}
+static void *BG_Resize( void *p, int old, int size ) { return BG_GetMem( size ); }
+#endif
+static animScriptCondition_t tempConditions[NUM_ANIM_CONDITIONS];
+/* the finished conditions of an item, at the end of the script */
+static animScriptItem_t *BG_AddItem( animScript_t *script, const animScriptItem_t *temp ) {
+	animScriptItem_t *item = BG_GetMem( sizeof( *item ) );
+	*item = *temp;
+	item->conditions = NULL;
+	item->next = NULL;
+	if ( temp->numConditions ) {
+		item->conditions = BG_GetMem( temp->numConditions * sizeof( item->conditions[0] ) );
+		memcpy( item->conditions, temp->conditions, temp->numConditions * sizeof( item->conditions[0] ) );
+	}
+	if ( script->last ) {
+		script->last->next = item;
+	} else {
+		script->first = item;
+	}
+	script->last = item;
+	return item;
+}
+#endif
+
 /*
 ============
 BG_AnimParseAnimConfig
@@ -525,6 +559,10 @@ qboolean BG_AnimParseAnimConfig( animModelInfo_t *animModelInfo, const char *fil
 
 	globalFilename = (char *)filename;
 
+#ifdef RTCW_PORT
+	animModelInfo->animations = BG_GetMem( MAX_MODEL_ANIMATIONS * sizeof( animation_t ) );
+	memset( animModelInfo->animations, 0, MAX_MODEL_ANIMATIONS * sizeof( animation_t ) );
+#endif
 	animations = animModelInfo->animations;
 	animModelInfo->numAnimations = 0;
 	headAnims = animModelInfo->headAnims;
@@ -614,6 +652,11 @@ qboolean BG_AnimParseAnimConfig( animModelInfo_t *animModelInfo, const char *fil
 
 	// read information for each frame
 	for ( i = 0 ; ( animModelInfo->version > 1 ) || ( i < MAX_ANIMATIONS ) ; i++ ) {
+#ifdef RTCW_PORT
+		if ( i >= MAX_MODEL_ANIMATIONS ) {
+			BG_AnimParseError( "too many animations" );
+		}
+#endif
 
 		token = COM_Parse( &text_p );
 		if ( !token[0] ) {
@@ -734,6 +777,9 @@ qboolean BG_AnimParseAnimConfig( animModelInfo_t *animModelInfo, const char *fil
 	}
 
 	animModelInfo->numAnimations = i;
+#ifdef RTCW_PORT	// give back the rest
+	BG_Resize( animations, MAX_MODEL_ANIMATIONS * sizeof( animation_t ), MAX( i, 1 ) * sizeof( animation_t ) );
+#endif
 
 	if ( animModelInfo->version < 2 && i != MAX_ANIMATIONS ) {
 		BG_AnimParseError( "Incorrect number of animations" );
@@ -1001,6 +1047,10 @@ void BG_ParseCommands( char **input, animScriptItem_t *scriptItem, animModelInfo
 			if ( scriptItem->numCommands >= MAX_ANIMSCRIPT_ANIMCOMMANDS ) {
 				BG_AnimParseError( "BG_ParseCommands: exceeded maximum number of animations (%i)", MAX_ANIMSCRIPT_ANIMCOMMANDS );
 			}
+#ifdef RTCW_PORT
+			scriptItem->commands = scriptItem->numCommands ? BG_Resize( scriptItem->commands, scriptItem->numCommands * sizeof( *command ),
+				( scriptItem->numCommands + 1 ) * sizeof( *command ) ) : BG_GetMem( sizeof( *command ) );
+#endif
 			command = &scriptItem->commands[scriptItem->numCommands++];
 			memset( command, 0, sizeof( *command ) );
 		}
@@ -1311,6 +1361,9 @@ void BG_AnimParseAnimScript( animModelInfo_t *modelInfo, animScriptData_t *scrip
 				}
 				//
 				memset( &tempScriptItem, 0, sizeof( tempScriptItem ) );
+#ifdef RTCW_PORT
+				tempScriptItem.conditions = tempConditions;
+#endif
 				indexes[indentLevel] = BG_ParseConditions( &text_p, &tempScriptItem );
 				// do we have enough room in this script for another item?
 				if ( currentScript->numItems >= MAX_ANIMSCRIPT_ITEMS ) {
@@ -1321,11 +1374,17 @@ void BG_AnimParseAnimScript( animModelInfo_t *modelInfo, animScriptData_t *scrip
 					BG_AnimParseError( "BG_AnimParseAnimScript: exceeded maximum global items (%i)", MAX_ANIMSCRIPT_ITEMS_PER_MODEL );   // RF mod
 				}
 				// it was parsed ok, so grab an item from the global list to use
+#ifdef RTCW_PORT
+				modelInfo->numScriptItems++;
+				currentScript->numItems++;
+				currentScriptItem = BG_AddItem( currentScript, &tempScriptItem );
+#else
 				currentScript->items[currentScript->numItems] = &modelInfo->scriptItems[ modelInfo->numScriptItems++ ];
 				currentScriptItem = currentScript->items[currentScript->numItems];
 				currentScript->numItems++;
 				// copy the data across from the temp script item
 				*currentScriptItem = tempScriptItem;
+#endif
 
 			} else if ( indentLevel == 3 ) {
 
@@ -1433,6 +1492,9 @@ void BG_AnimParseAnimScript( animModelInfo_t *modelInfo, animScriptData_t *scrip
 				}
 				//
 				memset( &tempScriptItem, 0, sizeof( tempScriptItem ) );
+#ifdef RTCW_PORT
+				tempScriptItem.conditions = tempConditions;
+#endif
 				indexes[indentLevel] = BG_ParseConditions( &text_p, &tempScriptItem );
 				// do we have enough room in this script for another item?
 				if ( currentScript->numItems >= MAX_ANIMSCRIPT_ITEMS ) {
@@ -1443,11 +1505,17 @@ void BG_AnimParseAnimScript( animModelInfo_t *modelInfo, animScriptData_t *scrip
 					BG_AnimParseError( "BG_AnimParseAnimScript: exceeded maximum global items (%i)", MAX_ANIMSCRIPT_ITEMS_PER_MODEL );   // RF mod
 				}
 				// it was parsed ok, so grab an item from the global list to use
+#ifdef RTCW_PORT
+				modelInfo->numScriptItems++;
+				currentScript->numItems++;
+				currentScriptItem = BG_AddItem( currentScript, &tempScriptItem );
+#else
 				currentScript->items[currentScript->numItems] = &modelInfo->scriptItems[ modelInfo->numScriptItems++ ];
 				currentScriptItem = currentScript->items[currentScript->numItems];
 				currentScript->numItems++;
 				// copy the data across from the temp script item
 				*currentScriptItem = tempScriptItem;
+#endif
 
 			} else if ( indentLevel == 2 ) {
 
@@ -1527,6 +1595,15 @@ BG_FirstValidItem
 ===============
 */
 animScriptItem_t *BG_FirstValidItem( int client, animScript_t *script ) {
+#ifdef RTCW_PORT
+	animScriptItem_t *item;
+	for ( item = script->first; item; item = item->next ) {
+		if ( BG_EvaluateConditions( client, item ) ) {
+			return item;
+		}
+	}
+	return NULL;
+#else
 	animScriptItem_t **ppScriptItem;
 
 	int i;
@@ -1539,6 +1616,7 @@ animScriptItem_t *BG_FirstValidItem( int client, animScript_t *script ) {
 	}
 	//
 	return NULL;
+#endif
 }
 
 /*

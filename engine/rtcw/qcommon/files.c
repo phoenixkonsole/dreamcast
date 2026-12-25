@@ -241,6 +241,10 @@ static const unsigned int sp_sppak_checksums[] = {
 
 #define MAX_ZPATH           256
 #define MAX_SEARCH_PATHS    4096
+#ifdef RTCW_PORT	// 16 MB console
+#undef MAX_SEARCH_PATHS
+#define MAX_SEARCH_PATHS 32
+#endif
 #define MAX_FILEHASH_SIZE   1024
 
 typedef struct fileInPack_s {
