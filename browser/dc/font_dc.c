@@ -356,3 +356,56 @@ bool dc_font_plot(nsfb_t *nsfb, const plot_font_style_t *style, int x, int y, co
 	}
 	return true;
 }
+
+/* --------------------------------------------------------- masks (canvas) */
+
+/*
+ * The letters with the baseline at x, y as 0 - 255 into MASK (w * h, may be
+ * NULL). The zoom does nothing here. *GOT: the size nearest to PX that there
+ * is. Returns the width in pixels of that size.
+ */
+int dc_font_mask(bool bold, bool slanted, bool mono, int px, int *got, const char *s, size_t length,
+		uint8_t *mask, int w, int h, int x, int y)
+{
+	const int start = x;
+	int size = 0;
+
+	*got = 0;
+	if (code_count == 0)
+		return 0;
+	while (size < size_count - 1 && 2 * px > sizes[size] + sizes[size + 1])
+		size++;
+	struct face *f = &faces[mono ? 4 + bold : bold + 2 * slanted][size];
+	if (f->letters == NULL && !load(f))
+		return 0;
+	f->used = ++now;
+	*got = sizes[size];
+	for (size_t at = 0; at < length;) {
+		const uint32_t code = next(s, length, &at);
+		const struct letter *l = find(f, code);
+		uint32_t bits[(256 * 64) / 4 / 2];
+		if (l == NULL) {
+			const int n = special(code, f);
+			x += n >= 0 ? n : sizes[size] / 2;
+			continue;
+		}
+		const int stride = (l->w + 1) / 2, n = (stride * l->h + 3) / 4;
+		if (mask != NULL && l->w > 0 && n <= (int)(sizeof(bits) / sizeof(*bits))) {
+			const uint32_t *from = (const uint32_t *)f->mem + l->at;
+			const int left = x + l->dx, top = y + l->dy;
+			for (int i = 0; i < n; i++)
+				bits[i] = from[i];
+			for (int j = top < 0 ? -top : 0; j < l->h && top + j < h; j++) {
+				const uint8_t *b = (const uint8_t *)bits + j * stride;
+				uint8_t *to = mask + (top + j) * w + left;
+				for (int i = left < 0 ? -left : 0; i < l->w && left + i < w; i++) {
+					const int a = i & 1 ? b[i >> 1] >> 4 : b[i >> 1] & 15;
+					if (a * 17 > to[i])
+						to[i] = a * 17;
+				}
+			}
+		}
+		x += l->advance;
+	}
+	return x - start;
+}

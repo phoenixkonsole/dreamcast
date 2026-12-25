@@ -121,6 +121,7 @@ class EventTarget {
 		l.push(e);
 		if (o && o.signal) o.signal.addEventListener('abort', () => this.removeEventListener(type, f, capture));
 		d.want(type);
+		if ((type === 'load' || type === 'error') && this instanceof W.HTMLImageElement) d.picture(this, true);
 	}
 	removeEventListener(type, f, o) {
 		var s = self(this)[ON], capture = typeof o === 'object' && o ? !!o.capture : !!o, l = s && s.l[type];
@@ -216,7 +217,7 @@ function activate(t) {
 function handlers(o, names) {
 	for (let n of names.split(' '))
 		getter(o, 'on' + n, function () { var s = self(this)[ON]; return s && s.on[n] || (this && inline(this, n)) || null },
-			function (f) { state(self(this)).on[n] = typeof f === 'function' ? f : null; if (f) d.want(n) });
+			function (f) { state(self(this)).on[n] = typeof f === 'function' ? f : null; if (f) { d.want(n); if ((n === 'load' || n === 'error') && this instanceof W.HTMLImageElement) d.picture(this, true) } });
 }
 var COMMON = 'click dblclick mousedown mouseup mousemove mouseover mouseout mouseenter mouseleave wheel contextmenu keydown keyup keypress ' +
 	'focus blur focusin focusout input change submit reset load error abort scroll resize touchstart touchmove touchend touchcancel ' +
@@ -529,17 +530,17 @@ element('Link', 'link', 'link', {
 });
 element('Base', 'base', 'link');
 var img = element('Image', 'img', 'source', {
-	get complete() { return true },
-	get naturalWidth() { return this.width || this.offsetWidth }, get naturalHeight() { return this.height || this.offsetHeight },
-	get currentSrc() { return this.src }, decode() { return Promise.resolve() },
-	get width() { return +this.getAttribute('width') || this.offsetWidth }, set width(v) { this.setAttribute('width', v) },
-	get height() { return +this.getAttribute('height') || this.offsetHeight }, set height(v) { this.setAttribute('height', v) }
+	get complete() { return !this.getAttribute('src') || d.picture(this, true) !== null },
+	get naturalWidth() { var p = d.picture(this); return p ? p[0] : 0 }, get naturalHeight() { var p = d.picture(this); return p ? p[1] : 0 },
+	get currentSrc() { return this.src },
+	decode() { return new Promise((y, n) => { var p = d.picture(this, true); if (p) y(); else if (p === false) n(new DOMException('no picture', 'EncodingError')); else { this.addEventListener('load', () => y(), { once: true }); this.addEventListener('error', () => n(new DOMException('no picture', 'EncodingError')), { once: true }) } }) },
+	get width() { return +this.getAttribute('width') || this.offsetWidth || this.naturalWidth }, set width(v) { this.setAttribute('width', v) },
+	get height() { return +this.getAttribute('height') || this.offsetHeight || this.naturalHeight }, set height(v) { this.setAttribute('height', v) }
 });
-/* pictures count as loaded at once: the page's boxes fetch them when they are shown */
 var srcOf = O.getOwnPropertyDescriptor(img, 'src');
 getter(img, 'src', srcOf.get, function (v) {
 	srcOf.set.call(this, v);
-	W.setTimeout(() => dispatch(this, new Event('load')), 1);
+	d.picture(this, true);
 });
 def(W, 'Image', function (w, h) { var e = doc.createElement('img'); if (w !== undefined) e.width = w; if (h !== undefined) e.height = h; return e });
 W.Image.prototype = img;
@@ -637,11 +638,124 @@ element('Form', 'form', 'form', {
 	checkValidity() { return this.elements.every(e => !e.checkValidity || e.checkValidity()) },
 	reportValidity() { return this.checkValidity() }, get noValidate() { return this.hasAttribute('novalidate') }, set noValidate(v) { this.toggleAttribute('novalidate', !!v) }
 });
+function sized(e, k, v) {
+	var c = e._x;
+	v = v > 0 ? v | 0 : 0;
+	if (e.getAttribute(k) !== String(v)) e.setAttribute(k, v);
+	if (c) d.reset(c);
+}
 element('Canvas', 'canvas', null, {
-	get width() { return this.hasAttribute('width') ? +this.getAttribute('width') | 0 : 300 }, set width(v) { this.setAttribute('width', v | 0); if (d.canvas) d.canvas(this) },
-	get height() { return this.hasAttribute('height') ? +this.getAttribute('height') | 0 : 150 }, set height(v) { this.setAttribute('height', v | 0); if (d.canvas) d.canvas(this) },
-	getContext(k) { return k === '2d' && d.context ? of(this, 'x', d.context) : null },
-	toDataURL() { return 'data:,' }, toBlob(f) { later(() => f(null)) }
+	get width() { return this.hasAttribute('width') ? +this.getAttribute('width') | 0 : 300 }, set width(v) { sized(this, 'width', v) },
+	get height() { return this.hasAttribute('height') ? +this.getAttribute('height') | 0 : 150 }, set height(v) { sized(this, 'height', v) },
+	getContext(k) {
+		if (k !== '2d') return null;
+		if (!this._x) { def(this, '_x', d.context(this)); if (this._x) def(this._x, 'canvas', this) }
+		return this._x;
+	},
+	toDataURL() { return 'data:,' }, toBlob(f) { later(() => f(null)) },
+	transferToImageBitmap() { return bitmapOf(this) }, transferControlToOffscreen() { return this }
+});
+class ImageData {
+	constructor(a, w, h) {
+		if (typeof a === 'number') { h = w; w = a; a = new Uint8ClampedArray(w * h * 4) } else if (h === undefined) h = a.length / 4 / w;
+		def(this, 'data', a); def(this, 'width', w); def(this, 'height', h); def(this, 'colorSpace', 'srgb');
+	}
+}
+lib('ImageData', ImageData);
+mix(d.Context2D, {
+	direction: 'ltr', filter: 'none', shadowBlur: 0, shadowColor: 'rgba(0, 0, 0, 0)', shadowOffsetX: 0, shadowOffsetY: 0, imageSmoothingQuality: 'low',
+	fontKerning: 'auto', letterSpacing: '0px',
+	getImageData(x, y, w, h) { x = +x; y = +y; if (w < 0) { x += w; w = -w } if (h < 0) { y += h; h = -h } w = w | 0; h = h | 0; return new ImageData(d.pixels(this, x, y, w, h), w, h) },
+	putImageData(i, x, y, a = 0, b = 0, w = i.width, h = i.height) { d.put(this, i.data, i.width, i.height, x, y, a, b, w, h) },
+	createImageData(w, h) { return typeof w === 'object' ? new ImageData(w.width, w.height) : new ImageData(Math.abs(w) | 0, Math.abs(h) | 0) },
+	measureText(t) {
+		var w = d.measure(this, String(t)), p = this._px, a = this.textAlign, l = a === 'center' ? w / 2 : a === 'right' || a === 'end' ? w : 0;
+		return { width: w, actualBoundingBoxLeft: l, actualBoundingBoxRight: w - l, actualBoundingBoxAscent: p * .73, actualBoundingBoxDescent: p * .2,
+			fontBoundingBoxAscent: p * .9, fontBoundingBoxDescent: p * .21, emHeightAscent: p * .8, emHeightDescent: p * .2, alphabeticBaseline: 0, hangingBaseline: p * .73 };
+	},
+	getTransform() { return new DOMMatrix([this._a, this._b, this._c, this._d, this._e, this._f]) },
+	getContextAttributes() { return { alpha: true, desynchronized: false, colorSpace: 'srgb', willReadFrequently: false } },
+	isContextLost() { return false }, drawFocusIfNeeded() { }
+});
+for (let k of ['_a', '_b', '_c', '_d', '_e', '_f', '_px']) O.defineProperty(d.Context2D, k, { enumerable: false });
+iface('CanvasRenderingContext2D', d.Context2D);
+iface('CanvasGradient', d.Gradient);
+def(W, 'CanvasPattern', W.CanvasGradient);
+class DOMMatrix {
+	constructor(m) {
+		m = typeof m === 'string' ? (m.match(/-?[\d.]+(?:e-?\d+)?/g) || [1, 0, 0, 1, 0, 0]).map(Number) : m || [1, 0, 0, 1, 0, 0];
+		if (m.length === 16) m = [m[0], m[1], m[4], m[5], m[12], m[13]];
+		this.a = m[0]; this.b = m[1]; this.c = m[2]; this.d = m[3]; this.e = m[4]; this.f = m[5];
+	}
+	multiplySelf(n) { var m = this.multiply(n); return O.assign(this, m) }
+	multiply(n) { return new DOMMatrix([this.a * n.a + this.c * n.b, this.b * n.a + this.d * n.b, this.a * n.c + this.c * n.d, this.b * n.c + this.d * n.d, this.a * n.e + this.c * n.f + this.e, this.b * n.e + this.d * n.f + this.f]) }
+	translate(x = 0, y = 0) { return this.multiply(new DOMMatrix([1, 0, 0, 1, x, y])) } translateSelf(x, y) { return O.assign(this, this.translate(x, y)) }
+	scale(x = 1, y = x) { return this.multiply(new DOMMatrix([x, 0, 0, y, 0, 0])) } scaleSelf(x, y) { return O.assign(this, this.scale(x, y)) }
+	rotate(g = 0) { g *= Math.PI / 180; return this.multiply(new DOMMatrix([Math.cos(g), Math.sin(g), -Math.sin(g), Math.cos(g), 0, 0])) } rotateSelf(g) { return O.assign(this, this.rotate(g)) }
+	inverse() { var t = this, q = t.a * t.d - t.b * t.c; return new DOMMatrix([t.d / q, -t.b / q, -t.c / q, t.a / q, (t.c * t.f - t.d * t.e) / q, (t.b * t.e - t.a * t.f) / q]) } invertSelf() { return O.assign(this, this.inverse()) }
+	transformPoint(p) { return { x: this.a * p.x + this.c * p.y + this.e, y: this.b * p.x + this.d * p.y + this.f, z: 0, w: 1 } }
+	get isIdentity() { return this.a === 1 && this.d === 1 && !this.b && !this.c && !this.e && !this.f } get is2D() { return true }
+	get m11() { return this.a } get m12() { return this.b } get m21() { return this.c } get m22() { return this.d } get m41() { return this.e } get m42() { return this.f }
+	toString() { return 'matrix(' + [this.a, this.b, this.c, this.d, this.e, this.f].join(', ') + ')' }
+}
+if (!W.DOMMatrix) for (let k of ['DOMMatrix', 'DOMMatrixReadOnly', 'WebKitCSSMatrix']) def(W, k, DOMMatrix);
+/* the data of an SVG path */
+function svgPath(p, s) {
+	var x = 0, y = 0, X = 0, Y = 0, cx = 0, cy = 0, last = '', m;
+	var re = /([a-zA-Z])([^a-zA-Z]*(?:e[-+]?\d+[^a-zA-Z]*)*)/g, size = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+	while (m = re.exec(s)) {
+		var c = m[1], C = c.toUpperCase(), rel = c !== C, n = size[C], a = [], q, g = C === 'A' ? /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi : null;
+		if (n === undefined) return;
+		if (g) {        /* flags may stand without a space */
+			for (var t = m[2], i = 0; t = t.replace(/^[\s,]+/, '');) { q = i % 7 === 3 || i % 7 === 4 ? t[0] : (t.match(/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i) || [''])[0]; if (!q) break; a.push(+q); t = t.slice(q.length); i++ }
+		} else a = (m[2].match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) || []).map(Number);
+		for (i = 0; i === 0 || i + n <= a.length; i += n || 1) {
+			if (n && i + n > a.length || !n && i) break;
+			var v = a.slice(i, i + n), ox = rel ? x : 0, oy = rel ? y : 0;
+			if (C === 'Z') { p.closePath(); x = X; y = Y }
+			else if (C === 'H') p.lineTo(x = v[0] + ox, y);
+			else if (C === 'V') p.lineTo(x, y = v[0] + oy);
+			else if (C === 'A') { svgArc(p, x, y, v[0], v[1], v[2] * Math.PI / 180, v[3], v[4], v[5] + ox, v[6] + oy); x = v[5] + ox; y = v[6] + oy }
+			else {
+				for (var j = 0; j < n; j += 2) { v[j] += ox; v[j + 1] += oy }
+				if (C === 'M') { if (i) p.lineTo(v[0], v[1]); else { p.moveTo(v[0], v[1]); X = v[0]; Y = v[1] } }
+				else if (C === 'L') p.lineTo(v[0], v[1]);
+				else if (C === 'C') { p.bezierCurveTo(...v); cx = v[2]; cy = v[3] }
+				else if (C === 'S') { p.bezierCurveTo(/[CS]/.test(last) ? 2 * x - cx : x, /[CS]/.test(last) ? 2 * y - cy : y, ...v); cx = v[0]; cy = v[1] }
+				else if (C === 'Q') { p.quadraticCurveTo(...v); cx = v[0]; cy = v[1] }
+				else if (C === 'T') { cx = /[QT]/.test(last) ? 2 * x - cx : x; cy = /[QT]/.test(last) ? 2 * y - cy : y; p.quadraticCurveTo(cx, cy, v[0], v[1]) }
+				x = v[n - 2]; y = v[n - 1];
+			}
+			last = C;
+		}
+	}
+}
+function svgArc(p, x0, y0, rx, ry, f, large, sweep, x, y) {
+	rx = Math.abs(rx); ry = Math.abs(ry);
+	if (!rx || !ry) return p.lineTo(x, y);
+	if (x0 === x && y0 === y) return;
+	var c = Math.cos(f), s = Math.sin(f), a = (x0 - x) / 2, b = (y0 - y) / 2, u = c * a + s * b, v = c * b - s * a, l = u * u / rx / rx + v * v / ry / ry;
+	if (l > 1) { rx *= Math.sqrt(l); ry *= Math.sqrt(l) }
+	var k = Math.sqrt(Math.max(0, (rx * rx * ry * ry - rx * rx * v * v - ry * ry * u * u) / (rx * rx * v * v + ry * ry * u * u))) * (!large === !sweep ? -1 : 1);
+	var h = k * rx * v / ry, i = -k * ry * u / rx, from = Math.atan2((v - i) / ry, (u - h) / rx), to = Math.atan2((-v - i) / ry, (-u - h) / rx);
+	p.ellipse(c * h - s * i + (x0 + x) / 2, s * h + c * i + (y0 + y) / 2, rx, ry, f, from, to, !sweep);
+}
+iface('Path2D', d.Path2D, null, function Path2D(p) { var q = d.path(p); if (typeof p === 'string') svgPath(q, p); return q });
+def(W, 'OffscreenCanvas', function OffscreenCanvas(w, h) { var c = doc.createElement('canvas'); c.width = w; c.height = h; def(c, 'convertToBlob', () => Promise.resolve(new Blob([]))); return c });
+function bitmapOf(s, x = 0, y = 0, w, h) {
+	var c = doc.createElement('canvas');
+	if (s instanceof ImageData) { c.width = s.width; c.height = s.height; c.getContext('2d').putImageData(s, 0, 0) } else {
+		c.width = w || s.naturalWidth || s.width; c.height = h || s.naturalHeight || s.height;
+		c.getContext('2d').drawImage(s, -x, -y);
+	}
+	def(c, 'close', () => { c.width = c.height = 0 });
+	return c;
+}
+def(W, 'ImageBitmap', class ImageBitmap { });
+def(W, 'createImageBitmap', (s, x, y, w, h) => {
+	if (typeof x !== 'number') x = y = w = h = undefined;
+	if (!(s instanceof Blob)) return Promise.resolve().then(() => bitmapOf(s, x, y, w, h));
+	return new Promise((g, n) => { var i = new Image(), u = URL.createObjectURL(s); i.onload = () => g(bitmapOf(i, x, y, w, h)); i.onerror = () => n(new DOMException('no picture', 'InvalidStateError')); i.src = u });
 });
 element('Template', 'template', null, {
 	get content() {
@@ -1454,6 +1568,7 @@ d.fire = function (t, type, x, y, key, code) {
 		dispatch(W, e);
 		var f = doc.body && doc.body[ON] && 'load' in doc.body[ON].on ? null : doc.body && inline(doc.body, 'load');
 		if (f) try { f.call(W, e) } catch (x) { report(x) }
+		for (f of doc.querySelectorAll('img[onload],img[onerror]')) { d.want('load'); d.want('error'); d.picture(f, true) }
 		dispatch(W, new Event('pageshow'));
 		return true;
 	}
@@ -1512,6 +1627,6 @@ function event(t, type, x, y, key, code) {
 	e.isTrusted = true;
 	return dispatch(t, e);
 }
-['load', '_hash', '_go', '_can_go'].forEach(d.want);
+['load', 'error', '_hash', '_go', '_can_go'].forEach(d.want);
 def(Function.prototype, 'toString', (g => function toString() { try { return g.call(this) } catch (e) { return 'function () { [native code] }' } })(Function.prototype.toString));
 })

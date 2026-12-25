@@ -30,6 +30,7 @@
 #include "content/fetch.h"
 #include "content/urldb.h"
 #include "css/utils.h"
+#include "css/hints.h"
 #include "desktop/gui_internal.h"
 #include "desktop/browser_private.h"
 #include "desktop/textarea.h"
@@ -51,10 +52,20 @@
 /* the nodes themselves: walking the tree is what scripts do most */
 #include "html/html_element.h"
 
+#include <math.h>
+#include "netsurf/bitmap.h"
+#include "netsurf/content_type.h"
+#include "content/hlcache.h"
+#include "canvas.h"
+#ifndef M_PI
+#define M_PI 3.14159265358979f
+#endif
+
 #ifdef __DREAMCAST__
 #include <malloc.h>
 #include <unistd.h>
 #include "dc_ui.h"
+#include "font_dc.h"
 #define TELL dc_report          /* test discs say what the scripts say */
 #elif defined(JS_DEBUG)
 #define TELL true
@@ -103,6 +114,9 @@ struct request {
 	bool foreign;
 };
 
+struct drawing;
+struct picture;
+
 struct jsthread {
 	JSRuntime *rt;
 	JSContext *ctx;
@@ -132,12 +146,19 @@ struct jsthread {
 	dom_node *submit;       /* the form a script sends */
 	dom_node *over;         /* where the pointer is */
 	int seen[4];            /* the view when it was drawn last */
+
+	/* ns_canvas.c */
+	JSValue proto_draw[3];
+	struct drawing *drawings;
+	struct picture *pictures;
+	int pixels;
 };
 
 static JSClassID node_class, map_class;
 
 static JSValue js_wrap(struct jsthread *t, dom_node *n);
 static void changed(struct jsthread *t, dom_node *n, int what);
+static void canvases_show(struct jsthread *t);
 
 /******************************************************************************
  * Running
@@ -194,6 +215,8 @@ static void js_leave(struct jsthread *t)
 			if (r < 0)
 				js_report(t);
 		}
+		if (!t->closed && t->drawings != NULL)
+			canvases_show(t);
 	}
 	t->depth--;
 }
@@ -3755,6 +3778,8 @@ METHOD(d_abort)
 #define BOOL(prop, a) JS_CGETSET_MAGIC_DEF(prop, el_reflect, el_set_reflect, R(R_BOOL, A_##a))
 #define NUMBER(prop, a) JS_CGETSET_MAGIC_DEF(prop, el_reflect, el_set_reflect, R(R_NUMBER, A_##a))
 
+#include "ns_canvas.c"
+
 static const JSCFunctionListEntry node_functions[] = {
 	JS_CGETSET_MAGIC_DEF("parentNode", node_walk, NULL, PARENT),
 	JS_CGETSET_MAGIC_DEF("parentElement", node_walk, NULL, PARENT_ELEMENT),
@@ -3887,6 +3912,13 @@ static const JSCFunctionListEntry document_functions[] = {
 };
 
 static const JSCFunctionListEntry hidden_functions[] = {
+	JS_CFUNC_DEF("context", 1, d_context),
+	JS_CFUNC_DEF("reset", 1, d_reset),
+	JS_CFUNC_DEF("path", 1, d_path),
+	JS_CFUNC_DEF("picture", 2, d_picture),
+	JS_CFUNC_DEF("pixels", 5, d_pixels),
+	JS_CFUNC_DEF("put", 10, d_put),
+	JS_CFUNC_DEF("measure", 2, d_measure),
 	JS_CFUNC_DEF("cls", 4, d_class),
 	JS_CFUNC_DEF("map", 2, d_map),
 	JS_CFUNC_DEF("style", 2, d_style),
@@ -3932,6 +3964,9 @@ static const struct { const char *name; const JSCFunctionListEntry *list; int n;
 	{ "control", LIST(control_functions) },
 	{ "form", LIST(form_functions) },
 	{ "misc", LIST(misc_functions) },
+	{ "Context2D", LIST(context_functions) },
+	{ "Path2D", LIST(path_functions) },
+	{ "Gradient", LIST(gradient_functions) },
 };
 
 /******************************************************************************
@@ -4098,6 +4133,7 @@ void js_initialise(void)
 			nsoption_set_bool(enable_javascript, false);
 	JS_NewClassID(&node_class);
 	JS_NewClassID(&map_class);
+	JS_NewClassID(&draw_class);
 	javascript_init();
 }
 
@@ -4158,6 +4194,9 @@ static JSValue js_prelude(struct jsthread *t)
 	t->proto_text = JS_GetPropertyStr(ctx, d, "Text");
 	t->proto_comment = JS_GetPropertyStr(ctx, d, "Comment");
 	t->proto_fragment = JS_GetPropertyStr(ctx, d, "DocumentFragment");
+	t->proto_draw[D_CONTEXT] = JS_GetPropertyStr(ctx, d, "Context2D");
+	t->proto_draw[D_PATH] = JS_GetPropertyStr(ctx, d, "Path2D");
+	t->proto_draw[D_PAINT] = JS_GetPropertyStr(ctx, d, "Gradient");
 	doc = js_wrap(t, (dom_node *)t->c->document);
 	JS_SetPropertyStr(ctx, d, "document", doc);
 	r = JS_Call(ctx, f, JS_UNDEFINED, 1, &d);
@@ -4178,6 +4217,7 @@ nserror js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **th
 	struct jsthread *t = calloc(1, sizeof(*t));
 	uint64_t begun = now_ms();
 	JSClassDef node_def = { .class_name = "Node" }, map_def = { "Map of names", map_finalizer, map_mark, NULL, &map_exotic };
+	const JSClassDef draw_def = { "Drawing", draw_finalizer, draw_mark, NULL, NULL };
 	JSValue r;
 	int i;
 
@@ -4201,6 +4241,7 @@ nserror js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **th
 #endif
 	JS_NewClass(t->rt, node_class, &node_def);
 	JS_NewClass(t->rt, map_class, &map_def);
+	JS_NewClass(t->rt, draw_class, &draw_def);
 	t->ctx = JS_NewContext(t->rt);
 	if (t->ctx == NULL)
 		goto fail;
@@ -4240,6 +4281,8 @@ nserror js_closethread(jsthread *t)
 	}
 	while (t->requests != NULL)
 		request_free(t->requests);
+	while (t->pictures != NULL)
+		picture_drop(t->pictures);
 	guit->misc->schedule(-1, submit_later, t);
 	guit->misc->schedule(-1, js_view_changed, t);
 	if (t->submit != NULL)
@@ -4261,6 +4304,7 @@ void js_destroythread(jsthread *t)
 	js_closethread(t);
 	if (TELL)
 		js_engine_tell(t->rt);
+	drawings_drop(t);
 	js_engine_drop(t->rt);
 	for (i = 0; i < t->room; i++)
 		if (t->nodes[i] != NULL)

@@ -31,7 +31,7 @@ fi
 "$host/compile" "$here/prelude.js" "$host/prelude.h" prelude
 
 # only what is different, so that make has little to do
-for f in "$here"/{Makefile,ns_js.c,ns_js.h,engine.c,engine.h,jit_sh4.c,jit_sh4.h} "$host/prelude.h" \
+for f in "$here"/{Makefile,ns_js.c,ns_js.h,ns_canvas.c,canvas.c,canvas.h,engine.c,engine.h,jit_sh4.c,jit_sh4.h} "$host/prelude.h" \
         "$src"/{quickjs,cutils,dtoa,libregexp,libunicode}.[ch] \
         "$src"/{list,libregexp-opcode,libunicode-table,quickjs-atom,quickjs-opcode}.h; do
     cmp -s "$f" "$dest/${f##*/}" || cp "$f" "$dest/"

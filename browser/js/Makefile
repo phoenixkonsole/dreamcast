@@ -2,7 +2,7 @@
 # JavaScript by QuickJS, included by javascript/Makefile
 # prelude.h is made by browser/build.sh: compile prelude.js prelude.h prelude
 #
-S_JAVASCRIPT += content.c $(addprefix quickjs/,ns_js.c engine.c cutils.c dtoa.c libregexp.c libunicode.c)
+S_JAVASCRIPT += content.c $(addprefix quickjs/,ns_js.c canvas.c engine.c cutils.c dtoa.c libregexp.c libunicode.c)
 
 # the nodes of libdom are read directly
 CFLAGS += -idirafter ../libdom/src
