@@ -86,6 +86,7 @@
  * $NoKeywords: $
  */
 
+#include "pack.h"
 #include <cstdlib>
 #include <cstring>
 
@@ -144,6 +145,10 @@ char SoundLoadWaveFile(const char *filename, float percent_volume, int sound_fil
   SoundFiles[sound_file_index].sample_16bit = nullptr;
   SoundFiles[sound_file_index].sample_length = 0;
 
+  if (const PackEntry *e = pack_Find(filename)) { // stays on the disc until it is played
+    SoundFiles[sound_file_index].sample_length = SoundFiles[sound_file_index].np_sample_length = e->a;
+    return true;
+  }
   // Open the wave file
   if ((cfptr = cfopen(filename, "rb")) == nullptr) {
     if (e_type)

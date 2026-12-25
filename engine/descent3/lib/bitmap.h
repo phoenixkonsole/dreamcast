@@ -63,6 +63,7 @@ struct bms_bitmap {
   uint8_t flags;
 
   uint8_t format;               // See bitmap format types above
+  int16_t pack;                 // entry in d3.pak + 1, the pixels are only in video memory (data16 is null)
   char name[BITMAP_NAME_LEN]; // Whats the name of this bitmap? (ie SteelWall)
 };
 
@@ -73,6 +74,11 @@ struct chunked_bitmap {
 };
 extern bms_bitmap GameBitmaps[MAX_BITMAPS];
 extern uint32_t Bitmap_memory_used;
+
+// Makes bitmap n the texture of that name in d3.pak
+bool bm_UsePack(int n, const char *filename);
+// The entry if the pixels were not changed since they were loaded, or null
+const struct PackEntry *bm_PackEntry(int n);
 
 // Sets all the bitmaps to unused
 void bm_InitBitmaps();

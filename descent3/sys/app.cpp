@@ -17,6 +17,7 @@
 #include "linux/lnxapp.h"
 #include "linux/lnxdatabase.h"
 #include "log.h"
+#include "pack.h"
 #include "port.h"
 
 std::filesystem::path orig_pwd;
@@ -78,6 +79,7 @@ int main(int argc, char *argv[]) {
   orig_pwd = PORT_WRITE_DIR;
   InitLog(getenv("D3_DEBUG") ? plog::debug : plog::info, false, false);
   LOG_INFO.printf("Descent 3 v%d.%d.%d %s", D3_MAJORVER, D3_MINORVER, D3_BUILD, D3_GIT_HASH);
+  pack_Open((std::string(port_GameDir()) + "/d3.pak").c_str());
   {
     D3App app(0);
     D3Database db;

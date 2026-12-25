@@ -30,3 +30,13 @@
 #define LIMIT_MAX_VERTS_PER_ROOM 2500
 #define LIMIT_MAX_VIS_EFFECTS 800
 #define LIMIT_MAX_WEAPONS 100
+
+#ifdef __DREAMCAST__
+#include <cstdarg>
+#include <cstdio>
+// libstdc++ of the toolchain is configured without the C99 functions.
+namespace std {
+using ::snprintf;
+using ::vsnprintf;
+}
+#endif

@@ -32,18 +32,22 @@ CXX := g++ -m32
 CC  := gcc -m32
 LD  := ld -m elf_i386
 OBJCOPY := objcopy
+AR := ar
 SYS += $(wildcard $(PORT)/sys/host_*.cpp)
 OPT ?= -O1 -g -fno-omit-frame-pointer -msse2 -mfpmath=sse
 LIBS := -lm -lpthread
 else
 CXX := kos-c++
 CC  := kos-cc
-LD  := $(KOS_CC_PREFIX)-ld
+LD  := $(KOS_CC_PREFIX)-ld -m shlelf
 OBJCOPY := $(KOS_CC_PREFIX)-objcopy
+AR := $(KOS_CC_PREFIX)-ar
 SYMPFX := _
 SYS += $(wildcard $(PORT)/sys/dc_*.cpp)
-OPT ?= -Os -fno-math-errno -ffunction-sections -fdata-sections
+OPT ?= -Os -ffast-math -fno-finite-math-only -ffunction-sections -fdata-sections
 DEFS += -DD3_LOG_MAX=4
+# The engine mixes int and int32_t, which is long in this toolchain.
+DEFS += -U__INT32_TYPE__ -D__INT32_TYPE__=int -U__UINT32_TYPE__ '-D__UINT32_TYPE__=unsigned int'
 LIBS := -Wl,--gc-sections -lm
 endif
 

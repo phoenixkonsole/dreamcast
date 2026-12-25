@@ -39,6 +39,7 @@
 #include "pserror.h"
 
 // Library structures
+#include "pack.h"
 struct library_entry {
   char name[PSFILENAME_LEN + 1]; // just the filename part
   uint32_t offset;               // offset into library file
@@ -234,6 +235,8 @@ static CFILE *open_file_in_lib(const char *filename);
 // 			must not change.
 // Returns: 0 if error, else library handle that can be used to close the library
 int cf_OpenLibrary(const std::filesystem::path &libname) {
+  if (pack_Active()) // everything is in there
+    return !stricmp(PATH_TO_CSTR(libname.filename()), "d3demo.hog") || !stricmp(PATH_TO_CSTR(libname.filename()), PRIMARY_HOG);
   FILE *fp;
   int i;
   uint32_t offset;
@@ -348,6 +351,24 @@ void cf_ClearAllSearchPaths() {
   extensions.clear();
 }
 
+
+// Files out of d3.pak have no FILE of their own.
+#define PACK_LIBRARY 0x7fff
+static size_t raw_read(void *to, size_t n, CFILE *cfp) {
+  if (cfp->file)
+    return fread(to, 1, n, cfp->file);
+  // text files look one byte past the end
+  return pack_Read(cfp->lib_offset + cfp->position, to, n) ? n : 0;
+}
+static CFILE *open_file_in_pack(const char *filename) {
+  const PackEntry *e = pack_Find(filename);
+  if (!e || e->kind() != PACK_FILE)
+    return nullptr;
+  auto cfile = mem_rmalloc<CFILE>();
+  *cfile = CFILE{mem_strdup(filename), nullptr, PACK_LIBRARY, e->size, e->offset, 0, 0};
+  return cfile;
+}
+
 /**
  * Opens a file for reading in a library, given the library id
  * @param filename
@@ -357,6 +378,8 @@ void cf_ClearAllSearchPaths() {
 CFILE *cf_OpenFileInLibrary(const std::filesystem::path &filename, int libhandle) {
   if (libhandle <= 0)
     return nullptr;
+  if (pack_Active())
+    return open_file_in_pack(PATH_TO_CSTR(filename.filename()));
 
   std::shared_ptr<library> lib = Libraries;
 
@@ -559,6 +582,13 @@ CFILE *cfopen(const std::filesystem::path &filename, const char *mode) {
     goto got_file; // don't look in libs, etc.
   }
 
+  if (pack_Active()) {
+    cfile = open_file_in_pack(PATH_TO_CSTR(filename));
+    if (!cfile)
+      cfile = open_file_in_directory(cf_GetWritableBaseDirectory() / filename, mode, std::filesystem::path());
+    goto got_file;
+  }
+
   // First look in the directories for this file's extension
   for (auto const &entry : extensions) {
     if (!strnicmp(PATH_TO_CSTR(entry.first), PATH_TO_CSTR(ext), _MAX_EXT)) {
@@ -598,7 +628,9 @@ uint32_t cfilelength(CFILE *cfp) { return cfp->size; }
 // Parameters:  cfile - the file pointer returned by cfopen()
 void cfclose(CFILE *cfp) {
   // Either give the file back to the library, or close it
-  if (cfp->lib_handle != -1) {
+  if (cfp->lib_handle == PACK_LIBRARY) {
+    mem_free(cfp->name);
+  } else if (cfp->lib_handle != -1) {
     std::shared_ptr<library> lib;
     for (lib = Libraries; lib; lib = lib->next) {
       if (lib->handle == cfp->lib_handle) { // found the library
@@ -629,7 +661,7 @@ int cfgetc(CFILE *cfp) {
   if (cfp->position >= cfp->size)
     return EOF;
 
-  fread(ch, 1, 1, cfp->file);
+  raw_read(ch, 1, cfp);
   c = ch[0];
   // c = getc( cfp->file );
   if (cfeof(cfp))
@@ -643,7 +675,8 @@ int cfgetc(CFILE *cfp) {
       if (c == 10) // return LF as newline
         c = '\n';
       else if (c == 13) { // check for CR/LF pair
-        fread(ch, 1, 1, cfp->file);
+        if (!cfeof(cfp))
+          raw_read(ch, 1, cfp);
         int cc = ch[0]; // getc(cfp->file);
         // if (cc != EOF) {
         if (!cfeof(cfp)) {
@@ -651,7 +684,8 @@ int cfgetc(CFILE *cfp) {
             cfp->position++; //..yes, so swallow it
           else {
             // ungetc(cc,cfp->file);	//..no, so put it back
-            fseek(cfp->file, -1, SEEK_CUR);
+            if (cfp->file)
+              fseek(cfp->file, -1, SEEK_CUR);
           }
         }
         c = '\n'; // return CR or CR/LF pair as newline
@@ -677,6 +711,12 @@ int cfseek(CFILE *cfp, long offset, int where) {
   default:
     return 1;
   }
+  if (!cfp->file) {
+    if (goal_position < 0 || goal_position > (long)cfp->size)
+      return 1;
+    cfp->position = goal_position;
+    return 0;
+  }
   c = fseek(cfp->file, cfp->lib_offset + goal_position, SEEK_SET);
   cfp->position = ftell(cfp->file) - cfp->lib_offset;
   return c;
@@ -695,6 +735,9 @@ int cfexist(const std::filesystem::path &filename) {
   CFILE *cfp;
   int ret;
 
+  // textures and sounds are no files any more, but they exist
+  if (filename.parent_path().empty() && pack_Find(PATH_TO_CSTR(filename)))
+    return CFES_IN_LIBRARY;
   cfp = cfopen(filename, "rb");
   if (!cfp) {              // Didn't get file.  Why?
     if (errno == EACCES)   // File exists, but couldn't open it
@@ -716,13 +759,13 @@ int cf_ReadBytes(uint8_t *buf, int count, CFILE *cfp) {
   const char *error_msg = eof_error; // default error
   ASSERT(!(cfp->flags & CFF_TEXT));
   if (cfp->position + count <= cfp->size) {
-    i = fread(buf, 1, count, cfp->file);
+    i = raw_read(buf, count, cfp);
     if (i == count) {
       cfp->position += i;
       return i;
     }
     // if not EOF, then get the error message
-    if (!feof(cfp->file))
+    if (cfp->file && !feof(cfp->file))
       error_msg = strerror(errno);
   }
   LOG_ERROR.printf("Error reading %d bytes from position %d of file <%s>; errno=%d.", count, cfp->position, cfp->name,
@@ -940,7 +983,8 @@ void cf_CopyFileTime(const std::filesystem::path &dest, const std::filesystem::p
 
 //	rewinds cfile position
 void cf_Rewind(CFILE *fp) {
-  if (fp->lib_offset) {
+  if (!fp->file) {
+  } else if (fp->lib_offset) {
     int r = fseek(fp->file, fp->lib_offset, SEEK_SET);
     ASSERT(r == 0);
   } else {

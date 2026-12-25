@@ -16,7 +16,7 @@ SCRIPT_LIB := $(addprefix $(SOUT)/,DallasFuncs.o osiris_import.o osiris_vector.o
 SCRIPT_OBJ := $(foreach s,$(SCRIPTS),$(SOUT)/$(s).mod.o)
 
 $(SOUT)/libdallas.a: $(SCRIPT_LIB)
-	@rm -f $@; ar rcs $@ $^ 
+	@rm -f $@; $(AR) rcs $@ $^ 
 
 define script_rule
 $(SOUT)/$(1).mod.o: $(SOUT)/$($(1)_SRC).o $(SOUT)/libdallas.a

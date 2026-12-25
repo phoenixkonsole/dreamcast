@@ -63,8 +63,8 @@ int lnxsound::Start(play_information *info, int sound, decltype(Voice::kind) kin
     ok = shw_PlayStream(s, info);
   } else {
     const sound_info &si = Sounds[sound];
-    ok = shw_Play(s, si.sample_index, kind == Voice::Loop, si.loop_start, si.loop_end, info->left_volume,
-                  info->right_volume);
+    ok = shw_Play(s, si.sample_index, kind == Voice::Loop, si.loop_start, si.loop_end, info->left_volume * si.import_volume,
+                  info->right_volume * si.import_volume);
   }
   if (!ok)
     return -1;
@@ -215,7 +215,8 @@ void lnxsound::SoundEndFrame() {
     if (v.left != v.info->left_volume || v.right != v.info->right_volume) {
       v.left = v.info->left_volume;
       v.right = v.info->right_volume;
-      shw_Volume(i, v.left, v.right);
+      const float gain = v.kind == Voice::Stream ? 1.0f : Sounds[v.sound].import_volume;
+      shw_Volume(i, v.left * gain, v.right * gain);
     }
   }
   shw_Frame();

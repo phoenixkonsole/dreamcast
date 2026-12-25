@@ -168,6 +168,8 @@
 #include "mem.h"
 #include "pserror.h"
 #include "pstypes.h"
+#include "pack.h"
+#include "pserror.h"
 #include "vclip.h"
 
 vclip GameVClips[MAX_VCLIPS];
@@ -335,6 +337,16 @@ void PageInVClip(int vcnum) {
   }
 
   for (int i = 0; i < vc->num_frames; i++) {
+    if (pack_Active()) {
+      char frame[64];
+      snprintf(frame, sizeof(frame), "%s#%d", vc->name, i);
+      int f = bm_AllocNoMemBitmap(1, 1);
+      if (f < 0 || !bm_UsePack(f, frame))
+        Error("Frame %s is missing", frame);
+      strncpy(GameBitmaps[f].name, frame, BITMAP_NAME_LEN - 1);
+      vc->frames[i] = f;
+      continue;
+    }
     int n = bm_AllocLoadBitmap(infile, mipped);
 
     ASSERT(n > 0);

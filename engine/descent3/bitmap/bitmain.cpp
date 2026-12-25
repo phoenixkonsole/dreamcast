@@ -305,6 +305,7 @@
 #include <filesystem>
 
 #include "cfile.h"
+#include "pack.h"
 #include "bitmap.h"
 #include "pserror.h"
 #include "log.h"
@@ -611,6 +612,7 @@ void bm_FreeBitmapData(int handle) {
     }
     mem_free(GameBitmaps[handle].data16);
   }
+  GameBitmaps[handle].pack = 0;
   GameBitmaps[handle].cache_slot = -1;
   GameBitmaps[handle].flags |= BF_NOT_RESIDENT;
   if (GameBitmaps[handle].flags & BF_MIPMAPPED)
@@ -693,6 +695,23 @@ int bm_GetFileType(CFILE *infile, const char *dest) {
 // Returns the handle of the loaded bitmap
 // Returns -1 if something is wrong
 // If mipped is non-zero, allocs extra space for mips and computes them
+bool bm_UsePack(int n, const char *filename) {
+  const PackEntry *e = pack_Find(filename);
+  if (!e || e->kind() != PACK_TEXTURE)
+    return false;
+  bms_bitmap &b = GameBitmaps[n];
+  b.data16 = nullptr;
+  b.pack = pack_Index(e) + 1;
+  b.width = e->width();
+  b.height = e->height();
+  b.format = e->format() == PACK_4444 ? BITMAP_FORMAT_4444 : BITMAP_FORMAT_STANDARD;
+  b.mip_levels = 1;
+  b.flags = BF_CHANGED | BF_BRAND_NEW | (e->b & PACK_HOLES ? BF_TRANSPARENT : 0);
+  return true;
+}
+
+const PackEntry *bm_PackEntry(int n) { return GameBitmaps[n].pack ? pack_Entry(GameBitmaps[n].pack - 1) : nullptr; }
+
 int bm_AllocLoadFileBitmap(const char *fname, int mipped, int format) {
   CFILE *infile;
   if (!Bitmaps_initted) {
@@ -746,6 +765,17 @@ int bm_AllocLoadFileBitmap(const char *fname, int mipped, int format) {
   if (strlen(name) > 33) {
     LOG_FATAL << "This bitmaps name is too long, try shortening it and retry!";
     return -1;
+  }
+  if (pack_Active()) {
+    if (!overlay)
+      n = bm_AllocNoMemBitmap(1, 1);
+    if (n >= 0 && bm_UsePack(n, filename)) {
+      strcpy(GameBitmaps[n].name, name);
+      bm_insertNode(&GameBitmaps[n]);
+      return n;
+    }
+    if (!overlay && n >= 0)
+      bm_FreeBitmap(n);
   }
   // Try to open the file.  If we can't load it from the network if possible
   infile = (CFILE *)cfopen(filename, "rb");
@@ -1061,6 +1091,8 @@ int bm_SaveBitmap(CFILE *fp, int handle) {
 // Makes sure a bitmap is in memory...if not it attempts to page it in
 int bm_MakeBitmapResident(int handle) {
   if (GameBitmaps[handle].flags & BF_NOT_RESIDENT) {
+    if (bm_UsePack(handle, GameBitmaps[handle].name))
+      return 1;
     if (bm_page_in_file(handle) > 0) // DAJ -1FIX
     {
       GameBitmaps[handle].flags &= ~BF_NOT_RESIDENT;
@@ -1187,6 +1219,17 @@ uint16_t *bm_data(int handle, int miplevel) {
     if (!bm_MakeBitmapResident(handle))
       return nullptr;
 
+  if (!GameBitmaps[handle].data16 && GameBitmaps[handle].pack) {
+    // somebody wants to see the pixels
+    bms_bitmap &b = GameBitmaps[handle];
+    const PackEntry *e = pack_Entry(b.pack - 1);
+    b.data16 = (uint16_t *)mem_malloc(b.width * b.height * 2);
+    if (!b.data16 || !pack_DecodeTexture(e, b.data16))
+      Error("Could not read %s", b.name);
+    LOG_DEBUG.printf("Unpacked %s", b.name);
+  }
+  if (GameBitmaps[handle].pack)
+    miplevel = 0;
   d = GameBitmaps[handle].data16;
   for (i = 0; i < miplevel; i++) {
     d += (GameBitmaps[handle].width >> i) * (GameBitmaps[handle].height >> i);
@@ -1372,6 +1415,9 @@ uint16_t bm_pixel(int bm_handle, int x, int y) {
 }
 // Goes through the bitmap and sees if there is any transparency...if so, flag it!
 int bm_SetBitmapIfTransparent(int handle) {
+  bm_w(handle, 0); // pages it in
+  if (GameBitmaps[handle].pack)
+    return GameBitmaps[handle].flags & BF_TRANSPARENT;
   if ((bm_data(handle, 0)) == nullptr)
     return 0; // only check 16bit stuff
   int w = bm_w(handle, 0);

@@ -586,7 +586,7 @@ int LoadTextureImage(const char *filename, int *type, int texture_size, int mipp
       return bm_handle;
 
     // If differing size, resize!
-    if (!pageable && (w != bm_w(bm_handle, 0) || h != bm_h(bm_handle, 0))) {
+    if (!pageable && !GameBitmaps[bm_handle].pack && (w != bm_w(bm_handle, 0) || h != bm_h(bm_handle, 0))) {
       int dest_bm;
 
       LOG_WARNING.printf("WARNING: Resizing bitmap %s from %d x %d to %d x %d!",
@@ -650,7 +650,7 @@ void PageInTexture(int n, bool resize) {
 
   texture *texp = &GameTextures[n];
 
-  bm_data(texp->bm_handle, 0);
+  bm_w(texp->bm_handle, 0); // pages it in
 
 #ifndef EDITOR
   if (resize == true && (Mem_low_memory_mode || Low_vidmem))
