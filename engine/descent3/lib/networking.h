@@ -372,6 +372,9 @@ int nw_CheckListenSocket(network_address *from_addr);
 
 // Inits the sockets that the application will be using
 void nw_InitSockets(uint16_t port);
+#ifdef D3_PORT
+void nw_CloseSockets(); // and gives the memory back
+#endif
 
 // Connects a client to a server
 void nw_ConnectToServer(SOCKET *socket, network_address *server_addr);

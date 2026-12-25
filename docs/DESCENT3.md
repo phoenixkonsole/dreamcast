@@ -66,7 +66,8 @@ Repository. Mit mehr als zwei Spielern, auf echter Hardware und mit der Original
 
 - Nur die Demo: ein Level für einen Spieler, zwei Arenen für das Netzwerkspiel. Keine Filme, keine weiteren Missionen.
 - Klänge über 3 Sekunden haben die halbe, über 6 Sekunden ein Viertel der Abtastrate; über 12 Sekunden enden sie früher.
-- Im Level sind etwa 550 KB RAM frei, außen etwa 450 KB.
+- Im Level sind etwa 550 KB RAM frei, außen etwa 450 KB. Wer vorher im Mehrspielermenü war,
+  hat etwa 200 KB weniger, bis die Konsole neu startet.
 
 ## Aufbau
 

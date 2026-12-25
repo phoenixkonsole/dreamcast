@@ -384,10 +384,19 @@ static bool StartNetwork() {
     ShowProgressScreen("Looking for the network...");
     if (!port_StartNetwork())
       return false;
-    nw_InitNetworking();
+    static bool first = true;
+    if (first)
+      nw_InitNetworking();
+    first = false;
     nw_InitSockets(Gameport);
   }
   return TCP_active;
+}
+// Back in the main menu: a single player game needs the memory.
+static int StopNetwork() {
+  FreeMultiDLL();
+  nw_CloseSockets();
+  return 0;
 }
 #endif
 
@@ -581,6 +590,10 @@ int MainMultiplayerMenu() {
   }
   menu_wnd.Destroy();
 
+#ifdef D3_PORT
+  if (!ret)
+    return StopNetwork();
+#endif
   return ret;
 }
 
@@ -1631,6 +1644,10 @@ void MultiGameOptionsMenu(int alloptions) {
 int ReturnMultiplayerGameMenu(void) {
   MultiFlushAllIncomingBuffers();
   CallMultiDLL(MT_RETURN_TO_GAME_LIST);
+#ifdef D3_PORT
+  if (!MultiDLLGameStarting)
+    return StopNetwork();
+#endif
   return MultiDLLGameStarting;
 }
 

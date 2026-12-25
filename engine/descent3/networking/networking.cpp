@@ -727,6 +727,24 @@ void nw_SetSocketOptions(SOCKET sock) {
 
 uint16_t nw_ListenPort = 0;
 
+#ifdef D3_PORT
+void nw_CloseSockets() {
+  if (!reliable_sockets)
+    return;
+  for (SOCKET i = 0; i < MAXRELIABLESOCKETS; i++)
+    if (reliable_sockets[i].status != RNF_UNUSED)
+      nw_CloseSocket(&i);
+  if (TCP_socket != INVALID_SOCKET)
+    close(TCP_socket);
+  TCP_socket = INVALID_SOCKET;
+  TCP_active = 0;
+  free(reliable_sockets);
+  free(Psnet_buffers);
+  reliable_sockets = nullptr;
+  Psnet_buffers = Packet_buffers = nullptr;
+}
+#endif
+
 // Inits the sockets that the application will be using
 void nw_InitSockets(uint16_t port) {
 

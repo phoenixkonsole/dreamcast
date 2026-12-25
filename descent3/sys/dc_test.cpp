@@ -15,6 +15,7 @@
 //     frame                   list what the next picture is made of
 //     input                   list what keyboard, mouse and pad send from now on
 //     quit
+#include <malloc.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -170,6 +171,8 @@ void Do(const char *c) {
     Watching = true;
     if (kthread_t *t = Samples ? thd_create(true, Watch, nullptr) : nullptr)
       thd_set_prio(t, 1);
+  } else if (sscanf(c, "heap %39s", a) == 1) {
+    printf("[HEAP] %s: %u KB\n", a, (unsigned)mallinfo().uordblks >> 10);
   } else if (!strncmp(c, "input", 5)) {
     test_Input = true;
   } else if (!strncmp(c, "win", 3)) {
