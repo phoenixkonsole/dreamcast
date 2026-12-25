@@ -26,7 +26,7 @@ float World::height(float x, float y) const {
     float u = fx - i, v = fy - j;
     // dieselbe Diagonale wie beim Zeichnen
     float a = vertex(i, j), b = vertex(i + 1, j), c = vertex(i, j + 1), d = vertex(i + 1, j + 1);
-    return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+    return v > u ? a + (c - a) * v + (d - c) * u : a + (b - a) * u + (d - b) * v;
 }
 
 Vec World::normal(float x, float y) const {
@@ -47,6 +47,7 @@ static float trunk(const Plant &p) {
     switch (p.kind) {
         case PALM: return .28f * s;
         case TREE: return .55f * s;
+        case GIANT: return .95f * s;
         case HORSETAIL: return .14f * s;
         case BOULDER: return 1.15f * s;
         default: return 0;
@@ -62,7 +63,14 @@ void World::push(Vec &p, float radius) const {
         if (d < .001f) { p.x += r; return; }
         p.x = x + dx * r / d; p.y = y + dy * r / d;
     };
-    nearPlants(*this, p, radius + 3, [&](const Plant &q) { float r = trunk(q); if (r > 0) away(q.x, q.y, r); });
+    nearPlants(*this, p, radius + 3.5f, [&](const Plant &q) {
+        float r = trunk(q);
+        if (r > 0) away(q.x, q.y, r);
+        if (q.kind == LOG) {                          // liegender Stamm: Kreise entlang der Achse
+            float a = q.rot * (2 * PI / 255), s = q.scale * .01f;
+            for (float t = -3; t < 3.1f; t += .75f) away(q.x + cosf(a) * t * s, q.y + sinf(a) * t * s, .42f * s);
+        }
+    });
     for (float t = -2.8f; t < 3.3f; t += 1.2f)      // Rumpf des Hubschraubers
         away(story::WRECK.x + t * story::WRECK_COS, story::WRECK.y + t * story::WRECK_SIN, 1.1f);
 }
@@ -70,7 +78,7 @@ void World::push(Vec &p, float radius) const {
 bool World::cover(Vec p) const {
     int found = 0;
     nearPlants(*this, p, 2.2f, [&](const Plant &q) {
-        if (q.kind != FERN && q.kind != TUFT) return;
+        if (q.kind != FERN && q.kind != TUFT && q.kind != BROADLEAF && q.kind != SHRUB) return;
         float dx = q.x - p.x, dy = q.y - p.y;
         found += dx * dx + dy * dy < 2.2f * 2.2f;
     });
@@ -92,7 +100,7 @@ float World::trace(Vec o, Vec d, float range) const {
             float dx = q.x - o.x, dy = q.y - o.y, along = (dx * d.x + dy * d.y) / flat2;
             if (along < .3f || along > hit) return;
             float off = fabsf(dx * d.y - dy * d.x) / sqrtf(flat2), z = o.z + d.z * along - q.z;
-            float top = (q.kind == BOULDER ? 1.0f : q.kind == TREE ? 11.f : 6.f) * q.scale * .01f;
+            float top = (q.kind == BOULDER ? 1.0f : q.kind == TREE ? 11.f : q.kind == GIANT ? 16.f : 6.f) * q.scale * .01f;
             if (off < r && z < top) hit = along;
         });
     return hit;

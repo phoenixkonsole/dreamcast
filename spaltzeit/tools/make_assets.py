@@ -114,7 +114,7 @@ def hat(H, x, y):
     return (H[j, i] * (1 - u) + H[j, i + 1] * u) * (1 - v) + (H[j + 1, i] * (1 - u) + H[j + 1, i + 1] * u) * v
 
 
-# Arten: 0 Palme, 1 Baum, 2 Farn, 3 Fels, 4 Gras, 5 Schachtelhalm, 6 Baum schräg
+# Arten wie PlantKind in src/world.h
 def place(X, Y, H, d, trail, n1, n2):
     gy, gx = np.gradient(H, CELL)
     slope = np.hypot(gx, gy)
@@ -139,14 +139,19 @@ def place(X, Y, H, d, trail, n1, n2):
     clear = np.min([np.hypot(X - a, Y - b) for a, b in (WRECK, RADIO, LOOKOUT)], axis=0)
     beach = (H > .8) & (H < 4.2) & (d > 5) & (d < 62) & (slope < .5) & (trail > 3.5) & (clear > 12)
     jungle = (H > 2.2) & (d > 38) & (slope < .8) & (trail > 4.5) & (clear > 12) & (lake > 50)
-    dense = jungle & (n2 > .36)
+    dense = jungle & (n2 > .30)
+    deep = jungle & (trail > 7) & (clear > 17) & (slope < .5)
     under = (H > 1.6) & (d > 32) & (slope < .9) & (trail > 2.2) & (clear > 5)
     scatter(170, 0, lambda x, y, j, i: beach[j, i], 4.0, .8, 1.25, True)
-    scatter(560, 1, lambda x, y, j, i: dense[j, i], 5.0, .75, 1.35, True)
+    scatter(95, 6, lambda x, y, j, i: deep[j, i], 11.0, .8, 1.15, True)
+    scatter(760, 1, lambda x, y, j, i: dense[j, i], 4.4, .7, 1.3, True)
+    scatter(46, 9, lambda x, y, j, i: deep[j, i] and slope[j, i] < .3, 5.0, .8, 1.2, True)
     scatter(120, 5, lambda x, y, j, i: H[j, i] > .5 and 34 < lake[j, i] < 62 and trail[j, i] > 3, 2.5, .7, 1.3, True)
     scatter(110, 3, lambda x, y, j, i: H[j, i] > -1 and trail[j, i] > 4 and clear[j, i] > 17, 3.0, .5, 1.9, True)
-    scatter(4600, 2, lambda x, y, j, i: under[j, i] and n1[j, i] > .3, 0, .7, 1.5, False)
-    scatter(3000, 4, lambda x, y, j, i: H[j, i] > 1.3 and d[j, i] > 14 and slope[j, i] < .7 and trail[j, i] > 1.6, 0, .7, 1.4, False)
+    scatter(2100, 8, lambda x, y, j, i: under[j, i] and trail[j, i] > 5 and clear[j, i] > 13 and lake[j, i] > 46 and n2[j, i] > .34, 0, .7, 1.35, False)
+    scatter(1300, 7, lambda x, y, j, i: under[j, i] and trail[j, i] > 4.6 and clear[j, i] > 11 and lake[j, i] > 46 and n1[j, i] > .36, 0, .7, 1.4, False)
+    scatter(7600, 2, lambda x, y, j, i: under[j, i] and n1[j, i] > .3, 0, .7, 1.5, False)
+    scatter(4600, 4, lambda x, y, j, i: H[j, i] > 1.3 and d[j, i] > 14 and slope[j, i] < .7 and trail[j, i] > 1.6, 0, .7, 1.4, False)
     return objs
 
 
@@ -167,21 +172,22 @@ def light(H, objs):
         open_ = np.minimum(open_, np.where(inside, np.clip(1 - (H[yi, xi] - z) / 2.5, 0, 1), 1))
     shade = np.zeros((N + 1, N + 1))
     for kind, x, y, _, _, s in objs:
-        if kind in (0, 1, 5):
-            r = {0: 1.2, 1: 2.4, 5: .8}[kind] * s
+        if kind in (0, 1, 5, 6):             # nur die weiche Verdunklung, Schatten macht shadow_map
+            r = {0: 1.2, 1: 2.4, 5: .8, 6: 3.4}[kind] * s
             cx, cy = x / CELL - .8, y / CELL - .5
             i0, j0 = int(cx), int(cy)
             for j in range(max(0, j0 - 4), min(N, j0 + 5) + 1):
                 for i in range(max(0, i0 - 4), min(N, i0 + 5) + 1):
-                    shade[j, i] += .62 * math.exp(-((i - cx) ** 2 + (j - cy) ** 2) / (r * r))
+                    shade[j, i] += .24 * math.exp(-((i - cx) ** 2 + (j - cy) ** 2) / (r * r))
     sun = lit * open_ * np.exp(-shade)
     return sun, nrm[..., 2]
 
 
-def world():
+def world(models):
     X, Y, H, d, trail, wall, n1, n2, n3 = terrain()
     objs = place(X, Y, H, d, trail, n1, n2)
     sun, up = light(H, objs)
+    cast = shadow_map(objs, models, H)
     grass = smooth(18, 38, d + (n2 - .5) * 26) * smooth(1.0, 2.4, H) * smooth(.62, .82, up)
     grass *= .15 + .85 * smooth(1.4, 4.4, trail + (n3 - .5) * 3)
     rock = smooth(.84, .68, up) * smooth(.5, 2, H)
@@ -202,9 +208,10 @@ def world():
     for name, c in (("g", ground), ("t", top)):
         rec[name][..., :3] = np.rint(c[..., ::-1] * 255)          # b, g, r wie im PVR
         rec[name][..., 3] = 255
+    rec["g"][..., 3] = np.rint(cast * 255)          # Alpha des Bodens trägt die Beschattung
     # Pflanzen nach Kacheln von 8 Zellen sortiert
     chunk = lambda o: int(o[2] / (8 * CELL)) * (N // 8) + int(o[1] / (8 * CELL))
-    objs.sort(key=chunk)
+    objs.sort(key=lambda o: (chunk(o), o[0] in (2, 4, 7, 8)))       # Großes zuerst
     first = np.zeros((N // 8) ** 2 + 1, "<u4")
     for o in objs:
         first[chunk(o) + 1] += 1
@@ -212,7 +219,7 @@ def world():
     data = struct.pack("<4sIfI", b"SPW1", N, CELL, len(objs)) + rec.tobytes() + first.tobytes()
     for kind, x, y, z, rot, s in objs:
         j, i = int(y / CELL), int(x / CELL)
-        l = float(np.clip(.42 + .75 * sun[j, i], 0, 1)) if kind not in (0, 1, 5) else float(np.clip(.62 + .5 * n1[j, i], 0, 1))
+        l = float(np.clip(.40 + .75 * sun[j, i] * (1 - .55 * cast[j, i]), 0, 1)) if kind not in (0, 1, 5, 6) else float(np.clip(.62 + .5 * n1[j, i], 0, 1))
         data += struct.pack("<fffBBBB", x, y, z, kind, int(rot / (2 * math.pi) * 255), int(s * 100), int(l * 255))
     (OUT / "world.bin").write_bytes(data)
     print(f"Insel: {len(objs)} Pflanzen und Felsen, {len(data) // 1024} KB, höchster Punkt {H.max():.0f} m")
@@ -382,6 +389,40 @@ def textures():
               (int(112 * g), int(146 * g), int(50 * g), 255), r.uniform(-.7, .7))
     fol.paste(tuft.resize((128, 128), Image.LANCZOS), (128, 128))
     texture("foliage", fol, 1)
+    fol = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(fol)
+    # Großblatt mit Rippen und Einrissen
+    for k in range(64):
+        t = k / 63
+        y, wide = 250 - 244 * t, 104 * math.sin(math.pi * min(1, .06 + .94 * t ** 1.15)) ** 1.05
+        for side in (-1, 1):
+            half = wide
+            if (k * 7 + side * 3) % 17 == 0:        # Einriss am Rand
+                half *= .72
+            g = (.80 if side < 0 else 1.0) * (.97 + .06 * (k % 4 < 2)) * (.82 + .3 * t)
+            dr.polygon([(128, y), (128 + side * half, y - 16), (128 + side * half * .98, y - 21), (128, y - 5)], fill=(int(74 * g), int(134 * g), int(48 * g), 255))
+    dr.line([(128, 254), (128, 10)], fill=(168, 178, 96, 255), width=6)
+    # Lianen: gedrehte Stränge mit kleinen Blättern
+    for x0, amp in ((320, 12), (384, 18), (448, 10)):
+        pts = [(x0 + amp * math.sin(q * .11 + x0), q) for q in range(0, 256, 4)]
+        dr.line(pts, fill=(92, 74, 46, 255), width=8)
+        dr.line([(x + 1.5, q) for x, q in pts], fill=(134, 112, 70, 255), width=3)
+        for q in range(6, 250, 13):
+            x = x0 + amp * math.sin(q * .11 + x0)
+            g = r.uniform(.7, 1.2)
+            blade(dr, x, q, r.choice([.5, 2.6]) + r.uniform(-.3, .3), 30, 17, (int(66 * g), int(122 * g), int(42 * g), 255))
+    # Strauch mit großen Blättern und Blattvorhang
+    for k in range(150):
+        q, a, rad = k / 150, r.uniform(0, 6.28), math.sqrt(r.random())
+        x, y = 128 + 96 * rad * math.cos(a), 392 + 92 * rad * math.sin(a) + 24 * (1 - q)
+        g = min(1.25, max(.42, .5 + .55 * q - (y - 392) / 260 + r.uniform(-.12, .12)))
+        blade(dr, x, min(y, 500), -math.pi / 2 + (x - 128) / 80 + r.uniform(-.6, .6), r.uniform(40, 66), 25, (int(72 * g), int(126 * g), int(44 * g), 255), r.uniform(-.7, .7))
+    for k in range(130):
+        q = k / 130
+        x, y = r.uniform(270, 498), 262 + 200 * r.random() ** 1.5
+        g = .5 + .6 * q
+        blade(dr, x, y, math.pi / 2 + r.uniform(-.5, .5), r.uniform(26, 48), 19, (int(60 * g), int(112 * g), int(38 * g), 255))
+    texture("foliage2", fol.resize((256, 256), Image.LANCZOS), 1)
     # Wasser
     w = noise(m, 6, 41, 4)
     w2 = np.abs(noise(m, 8, 42, 3) - .5) * 2
@@ -721,9 +762,10 @@ def save_mesh(name, parts):
     return parts
 
 
-GROUND, GRASS, ROCK, BARK, FOLIAGE, WATER, METAL, SOLDIER = range(8)
+GROUND, GRASS, ROCK, BARK, FOLIAGE, WATER, METAL, SOLDIER, FOLIAGE2 = range(9)
 Q = .5   # ein Feld des Blattatlas
 FROND, FERN, CLUMP, TUFT = (0, 0), (Q, 0), (0, Q), (Q, Q)
+BROAD, LIANA, SHRUB, CURTAIN = (0, 0), (Q, 0), (0, Q), (Q, Q)      # zweiter Atlas
 
 
 def atlas(cell, pts):
@@ -772,7 +814,7 @@ def tree():
     return save_mesh("tree", [(BARK, 0, trunk), (FOLIAGE, 1, leaves)])
 
 
-def small_plants():
+def small_plants(models):
     def cross(cell, w, h, n, lean):
         m = Mesh()
         for k in range(n):
@@ -781,8 +823,8 @@ def small_plants():
             o = np.array([-d[1], d[0], 0]) * lean
             m.quad([-d + (0, 0, -.06), d + (0, 0, -.06), d + o + (0, 0, h), -d + o + (0, 0, h)], atlas(cell, [(0, 1), (1, 1), (1, 0), (0, 0)]), (1, 1, 1), (0, 0, 1), [.62, .62, 1, 1])
         return m
-    save_mesh("fern", [(FOLIAGE, 1, cross(FERN, 2.0, 1.15, 3, .5))])
-    save_mesh("tuft", [(FOLIAGE, 1, cross(TUFT, 1.3, .75, 2, .3))])
+    models["fern"] = save_mesh("fern", [(FOLIAGE, 1, cross(FERN, 2.0, 1.15, 3, .5))])
+    models["tuft"] = save_mesh("tuft", [(FOLIAGE, 1, cross(TUFT, 1.3, .75, 2, .3))])
     # Schachtelhalm: gegliederter Stängel mit Quirlen
     stem, whorl = Mesh(), Mesh()
     stem.tube([(0, 0, -.2), (.05, 0, 2.4), (.2, .1, 5.0)], [.14, .11, .03], 4, (.62, .95, .5), 1)
@@ -791,7 +833,70 @@ def small_plants():
             d = np.array([math.cos(a), math.sin(a), 0]) * s
             c = np.array([.03 * z, 0, z])
             whorl.quad([c - d - (0, 0, .15), c + d - (0, 0, .15), c + d + (0, 0, s * .7), c - d + (0, 0, s * .7)], atlas(TUFT, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.85, 1, .8), (0, 0, 1))
-    save_mesh("horsetail", [(BARK, 0, stem), (FOLIAGE, 1, whorl)])
+    models["shrub"] = save_mesh("shrub", [(FOLIAGE2, 1, cross(SHRUB, 3.0, 2.1, 4, .25))])
+    models["horsetail"] = save_mesh("horsetail", [(BARK, 0, stem), (FOLIAGE, 1, whorl)])
+
+
+def giant():
+    """Urwaldriese mit Brettwurzeln, breiter Krone und Lianen."""
+    r = np.random.default_rng(21)
+    trunk, leaves, vines = Mesh(), Mesh(), Mesh()
+    trunk.tube([(0, 0, -.8), (0, 0, 1.6), (.1, 0, 6), (.2, .2, 12), (.1, .3, 17)], [1.05, .74, .60, .48, .22], 8, (.92, .92, .86), .25, 3)
+    for k in range(5):
+        a = k * 1.257 + r.uniform(-.2, .2)
+        d, o = np.array([math.cos(a), math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0]) * .10
+        foot, top, inner = d * r.uniform(1.9, 2.5) - (0, 0, .4), d * .55 + (0, 0, r.uniform(2.4, 3.4)), d * .4 - (0, 0, .4)
+        for side in (-1, 1):
+            q = [inner + o * side, foot + o * side * .4, foot + o * side * .4 + (0, 0, .35), top + o * side * .5]
+            trunk.quad(q, [(0, 1), (.8, 1), (.8, .8), (0, 0)], (.85, .86, .78), o * side)
+    for k in range(5):
+        a, z = k * 1.257 + .5, r.uniform(11, 14.5)
+        trunk.tube([(.1, .2, z), (4.2 * math.cos(a), 4.2 * math.sin(a), z + 2.6)], [.28, .10], 4, (.88, .88, .8), .3)
+    for k in range(17):
+        a, ring = k * 2.4, 0 if k < 2 else 2.6 if k < 7 else 5.4
+        z = 18.4 if k < 2 else r.uniform(16.4, 17.8) if k < 7 else r.uniform(13.6, 16)
+        c = np.array([ring * math.cos(a), ring * math.sin(a), z]) + r.uniform(-.4, .4, 3)
+        s = r.uniform(2.7, 3.4)
+        e1, e2 = np.array([-math.sin(a), math.cos(a), 0]) * s, np.array([-math.cos(a) * .6, -math.sin(a) * .6, .78]) * s
+        lo, hi = .50 + .03 * (z - 13), .80 + .05 * (z - 13)
+        leaves.quad([c - e1 - e2, c + e1 - e2, c + e1 + e2, c - e1 + e2], atlas(CLUMP, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.92, .98, .92), (math.cos(a) * .5, math.sin(a) * .5, .8), [lo, lo, hi, hi])
+    for k in range(6):
+        a, ring, w = k * 1.05 + .3, r.uniform(2.2, 4.8), r.uniform(.5, .8)
+        c, o = np.array([ring * math.cos(a), ring * math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0]) * w
+        lo, hi = r.uniform(2.2, 7), 14.5
+        vines.quad([c - o + (0, 0, lo), c + o + (0, 0, lo), c + o + (0, 0, hi), c - o + (0, 0, hi)], atlas(LIANA, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.95, 1, .9), (0, 0, 1), [.62, .62, .8, .8])
+    for a in (.8, 2.9, 5.0):
+        c, o = np.array([.72 * math.cos(a), .72 * math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0]) * .8
+        vines.quad([c - o + (0, 0, 3), c + o + (0, 0, 3), c + o + (0, 0, 8), c - o + (0, 0, 8)], atlas(CURTAIN, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.9, 1, .9), (0, 0, 1), [.7, .7, .85, .85])
+    return save_mesh("giant", [(BARK, 0, trunk), (FOLIAGE, 1, leaves), (FOLIAGE2, 1, vines)])
+
+
+def broadleaf():
+    r = np.random.default_rng(22)
+    m = Mesh()
+    for k in range(6):
+        a, l, rise = k * 2.4, r.uniform(1.7, 2.3), r.uniform(1.1, 2.0)
+        d, o = np.array([math.cos(a), math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0])
+        prev = None
+        for q in range(4):
+            t = q / 3
+            p = d * l * (.06 + .56 * t) + np.array([0, 0, .05 + rise * math.sin(t * 1.45) * 1.15])
+            row = (p - o * .46, p + o * .46, 1 - t)
+            if prev:
+                m.quad([prev[0], prev[1], row[1], row[0]], atlas(BROAD, [(0, prev[2]), (1, prev[2]), (1, row[2]), (0, row[2])]), (1, 1, .95), (d[0] * .4 * t, d[1] * .4 * t, 1), [.58 + .3 * (t - .5)] * 2 + [.72 + .28 * t] * 2)
+            prev = row
+    return save_mesh("broadleaf", [(FOLIAGE2, 1, m)])
+
+
+def log():
+    """Umgestürzter, bewachsener Stamm längs der x-Achse."""
+    m, moss = Mesh(), Mesh()
+    m.tube([(-3.3, .1, .35), (-1.2, 0, .38), (1.2, -.05, .34), (3.2, .1, .22)], [.46, .42, .38, .30], 8, (.80, .84, .70), .3, 2, True)
+    m.tube([(.6, 0, .5), (1.2, .5, 1.3)], [.12, .05], 4, (.8, .84, .7), .3)
+    for x, w, a in ((-2.2, 1.0, .3), (.2, 1.2, -.2), (2.1, .8, .5)):
+        d = np.array([math.cos(a), math.sin(a), 0]) * w
+        moss.quad([(x, 0, .55) - d, (x, 0, .55) + d, (x, .1, 1.35) + d, (x, .1, 1.35) - d], atlas(FERN, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.95, 1, .95), (0, 0, 1), [.7, .7, 1, 1])
+    return save_mesh("log", [(BARK, 0, m), (FOLIAGE, 1, moss)])
 
 
 def boulder():
@@ -809,7 +914,7 @@ def boulder():
         for i in range(cols):
             q = [P[j + 1, i], P[j + 1, i + 1], P[j, i + 1], P[j, i]]
             m.quad(q, [(i / 4, (j + 1) / 4), ((i + 1) / 4, (j + 1) / 4), ((i + 1) / 4, j / 4), (i / 4, j / 4)], (1, 1, .97), np.mean(q, 0) - (0, 0, .2))
-    save_mesh("boulder", [(ROCK, 0, m)])
+    return save_mesh("boulder", [(ROCK, 0, m)])
 
 
 def helicopter():
@@ -841,7 +946,7 @@ def helicopter():
     dark.quad([(2.75, -.88, 1.45), (3.35, -.56, 1.2), (3.12, -.45, 1.82), (2.7, -.7, 2.12)], [(.1, .1)] * 4, (.12, .2, .22), (0, -1, .5))
     dark.quad([(3.35, .56, 1.2), (2.75, .88, 1.45), (2.7, .7, 2.12), (3.12, .45, 1.82)], [(.1, .1)] * 4, (.12, .2, .22), (0, 1, .5))
     dark.quad([(3.5, -.5, 1.35), (3.5, .5, 1.35), (2.95, .52, 2.02), (2.95, -.52, 2.02)], [(.1, .1)] * 4, (.2, .32, .34), (1, 0, .8))
-    save_mesh("wreck", [(METAL, 0, m), (METAL, 0, dark)])
+    return save_mesh("wreck", [(METAL, 0, m), (METAL, 0, dark)])
 
 
 def rifle():
@@ -884,39 +989,101 @@ def rifle():
     save_mesh("rifle", [(METAL, 0, m), (SOLDIER, 0, arms)])
 
 
-def billboards(palm_parts, tree_parts):
-    """Rendert Palme und Baum von der Seite in eine Textur für die Ferne."""
-    img = np.zeros((256, 256, 4), "u1")
-    fol = np.asarray(Image.open(PREVIEW / "foliage.png").convert("RGBA"))
-    bark = np.asarray(Image.open(PREVIEW / "bark.png").convert("RGBA"))
-    for slot, (parts, half, height) in enumerate(((palm_parts, 4.6, 9.2), (tree_parts, 4.6, 14.6))):
-        zb = np.full((256, 128), -1e9)
-        for tex, _, m in parts:
-            T = fol if tex == FOLIAGE else bark
-            for tri in m.t:
-                v = [m.v[i] for i in tri]
-                p = np.array([((q[0] + half) / (2 * half) * 128, (1 - q[2] / height) * 256) for q in v])
-                depth = np.array([-q[1] for q in v])
-                x0, y0 = np.maximum(np.floor(p.min(0)), 0).astype(int)
-                x1, y1 = np.minimum(np.ceil(p.max(0)), (127, 255)).astype(int)
-                den = (p[1, 0] - p[0, 0]) * (p[2, 1] - p[0, 1]) - (p[2, 0] - p[0, 0]) * (p[1, 1] - p[0, 1])
-                if abs(den) < 1e-6 or x1 < x0 or y1 < y0:
-                    continue
-                gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + .5, np.arange(y0, y1 + 1) + .5)
-                b1 = ((gx - p[0, 0]) * (p[2, 1] - p[0, 1]) - (p[2, 0] - p[0, 0]) * (gy - p[0, 1])) / den
-                b2 = ((p[1, 0] - p[0, 0]) * (gy - p[0, 1]) - (gx - p[0, 0]) * (p[1, 1] - p[0, 1])) / den
-                b0 = 1 - b1 - b2
-                mix = lambda k: b0 * v[0][k] + b1 * v[1][k] + b2 * v[2][k]
-                z = b0 * depth[0] + b1 * depth[1] + b2 * depth[2]
-                h = T.shape[0]
-                s = T[(mix(4) * h).astype(int) % h, (mix(3) * h).astype(int) % h]
-                ok = (b0 >= 0) & (b1 >= 0) & (b2 >= 0) & (s[..., 3] > 90) & (z > zb[y0:y1 + 1, x0:x1 + 1])
-                c = sum(b[..., None] * np.array(q[5]) for b, q in zip((b0, b1, b2), v))
-                sub = img[y0:y1 + 1, slot * 128 + x0:slot * 128 + x1 + 1]
-                sub[ok, :3] = (s[ok, :3] * np.clip(c[ok], 0, 1)).astype("u1")
-                sub[ok, 3] = 255
-                zb[y0:y1 + 1, x0:x1 + 1][ok] = z[ok]
+def raster(parts, project, W, H):
+    """Zeichnet ein Modell mit Textur und Tiefe in ein RGBA-Bild. `project`
+    macht aus Punkten (n, 3) Bildpunkte und Tiefe (n, 3)."""
+    img, zb = np.zeros((H, W, 4), "u1"), np.full((H, W), -1e9)
+    for tex, _, m in parts:
+        T = SHEETS[tex]
+        h = T.shape[0]
+        V = np.array([v[:5] for v in m.v])
+        C = np.array([v[5] for v in m.v])
+        P = project(V[:, :3])
+        for tri in m.t:
+            t = list(tri)
+            p, v, col = P[t], V[t], C[t]
+            x0, y0 = np.maximum(np.floor(p[:, :2].min(0)), 0).astype(int)
+            x1, y1 = np.minimum(np.ceil(p[:, :2].max(0)), (W - 1, H - 1)).astype(int)
+            den = (p[1, 0] - p[0, 0]) * (p[2, 1] - p[0, 1]) - (p[2, 0] - p[0, 0]) * (p[1, 1] - p[0, 1])
+            if abs(den) < 1e-6 or x1 < x0 or y1 < y0:
+                continue
+            gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + .5, np.arange(y0, y1 + 1) + .5)
+            b1 = ((gx - p[0, 0]) * (p[2, 1] - p[0, 1]) - (p[2, 0] - p[0, 0]) * (gy - p[0, 1])) / den
+            b2 = ((p[1, 0] - p[0, 0]) * (gy - p[0, 1]) - (gx - p[0, 0]) * (p[1, 1] - p[0, 1])) / den
+            w = np.stack([1 - b1 - b2, b1, b2])
+            uv, z = np.tensordot(w, v[:, 3:5], (0, 0)), np.tensordot(w, p[:, 2], (0, 0))
+            px = T[(uv[..., 1] * h).astype(int) % h, (uv[..., 0] * h).astype(int) % h]
+            ok = (w.min(0) >= 0) & (px[..., 3] > 90) & (z > zb[y0:y1 + 1, x0:x1 + 1])
+            c = np.tensordot(w, col, (0, 0))
+            sub = img[y0:y1 + 1, x0:x1 + 1]
+            sub[ok, :3] = (px[ok, :3] * np.clip(c[ok], 0, 1)).astype("u1")
+            sub[ok, 3] = 255
+            zb[y0:y1 + 1, x0:x1 + 1][ok] = z[ok]
+    return img
+
+
+# Fernbilder: Feld im Bild, halbe Breite und Höhe in Metern. Dieselben Zahlen
+# stehen in src/render.cpp (KINDS).
+SLOTS = {"palm": (0, 0, 128, 256, 4.6, 9.2), "tree": (128, 0, 128, 256, 4.6, 14.6), "giant": (256, 0, 256, 256, 9.0, 21.0),
+         "broadleaf": (0, 256, 128, 128, 1.9, 2.8), "shrub": (128, 256, 128, 128, 1.7, 2.3), "horsetail": (256, 256, 128, 256, 1.5, 5.6),
+         "fern": (384, 256, 128, 128, 1.15, 1.2), "tuft": (384, 384, 128, 128, .8, .8)}
+
+
+def billboards(models):
+    img = np.zeros((512, 512, 4), "u1")
+    for name, (x, y, w, h, half, height) in SLOTS.items():
+        img[y:y + h, x:x + w] = raster(models[name], lambda p: np.stack([(p[:, 0] + half) / (2 * half) * w, (1 - p[:, 2] / height) * h, -p[:, 1]], 1), w, h)
     texture("billboard", Image.fromarray(img, "RGBA"), 1)
+
+
+# ------------------------------------------------------------- Schattenkarte
+
+def shadow_map(objs, models, H):
+    """Schatten aller festen Dinge, 1024 x 1024 mit 16 Stufen über der Insel.
+    Jede Pflanze wirft ihre echte Silhouette in Richtung der Sonne."""
+    big, res = 2048, SIZE / 2048
+    canvas = Image.new("L", (big, big), 0)
+    names = {0: "palm", 1: "tree", 3: "boulder", 5: "horsetail", 6: "giant", 7: "broadleaf", 8: "shrub", 9: "log"}
+    stamps, turns, half = {}, 12, 26.0
+    n = int(2 * half / res)
+
+    def stamp(name, rot):
+        c, q = math.cos(rot), math.sin(rot)
+        def project(p):
+            z = np.maximum(p[:, 2], 0)
+            x, y = p[:, 0] * c - p[:, 1] * q - SUN[0] / SUN[2] * z, p[:, 0] * q + p[:, 1] * c - SUN[1] / SUN[2] * z
+            return np.stack([(x + half) / res, (y + half) / res, z], 1)
+        return Image.fromarray(raster(models[name], project, n, n)[..., 3], "L")
+
+    def paste(im, x, y):
+        at = (int(x / res - im.width / 2), int(y / res - im.height / 2))
+        canvas.paste(255, at, im)
+
+    dr = ImageDraw.Draw(canvas)
+    for kind, x, y, _, _, s in objs:                   # weicher Fleck unter Kleinpflanzen
+        if kind in (2, 4):
+            r = (.75 if kind == 2 else .4) * s / res
+            dr.ellipse([x / res - r, y / res - r, x / res + r, y / res + r], fill=120 if kind == 2 else 70)
+    for kind, x, y, _, rot, s in objs:
+        if kind not in names:
+            continue
+        key = (kind, int(rot / (2 * math.pi) * turns) % turns)
+        if key not in stamps:
+            stamps[key] = stamp(names[kind], (key[1] + .5) * 2 * math.pi / turns)
+        im = stamps[key]
+        paste(im.resize((max(1, int(n * s)),) * 2, Image.BILINEAR), x, y)
+    paste(stamp("wreck", 2.5), *WRECK)
+    a = np.asarray(canvas.filter(ImageFilter.GaussianBlur(1.1)).resize((1024, 1024), Image.BOX)) / 255
+    # Texel als Halbbytes, verschränkt wie der PVR sie erwartet
+    level = np.rint(a * 15).astype("u1")
+    flat = np.zeros(1024 * 1024, "u1")
+    flat[twiddle_index(1024)] = level
+    (OUT / "shadow.tex").write_bytes(struct.pack("<IIII16x", 1024, 3, 0, 1024 * 512) + (flat[0::2] | flat[1::2] << 4).tobytes())
+    Image.fromarray((255 - a * 200).astype("u1")[::-1]).save(PREVIEW / "shadow.png")
+    # mittlere Beschattung je Geländepunkt, für die Ferne und das Licht der Pflanzen
+    soft = np.asarray(Image.fromarray((a * 255).astype("u1")).filter(ImageFilter.GaussianBlur(3.5))) / 255
+    k = np.minimum((np.arange(N + 1) * CELL / SIZE * 1024).astype(int), 1023)
+    return soft[np.ix_(k, k)]
 
 
 # ------------------------------------------------------------ Schrift, Töne
@@ -1003,13 +1170,13 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     PREVIEW = OUT.parent / "preview"
     PREVIEW.mkdir(exist_ok=True)
-    H = world()
     textures()
-    p, t = palm(), tree()
-    billboards(p, t)
-    small_plants()
-    boulder()
-    helicopter()
+    SHEETS = {k: np.asarray(Image.open(PREVIEW / f"{n}.png").convert("RGBA")) for k, n in
+              ((ROCK, "rock"), (BARK, "bark"), (FOLIAGE, "foliage"), (METAL, "metal"), (FOLIAGE2, "foliage2"))}
+    models = {"palm": palm(), "tree": tree(), "giant": giant(), "broadleaf": broadleaf(), "log": log(), "boulder": boulder(), "wreck": helicopter()}
+    small_plants(models)
+    billboards(models)
+    world(models)
     rifle()
     font()
     sounds()

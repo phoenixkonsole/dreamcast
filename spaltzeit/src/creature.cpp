@@ -8,8 +8,11 @@ namespace {
 constexpr Vec SUN{-.5494f, -.3496f, .7592f};
 constexpr int SIDES = 12, RINGS = 26;
 
+float ambient = 1;                      // Licht am Ort der Figur
+bool casting;                           // Glieder melden gerade ihren Schatten
+
 uint32_t shade(Vec n, float k = 1, uint32_t base = 0xffffff) {
-    float l = (.44f + .15f * n.z + .66f * fmaxf(dot(n, SUN), 0)) * k;
+    float l = (.44f + .15f * n.z + .66f * fmaxf(dot(n, SUN), 0)) * k * ambient;
     uint32_t s = uint32_t(clamp(l, 0, 1) * 256);
     return 0xff000000 | ((((base & 0xff00ff) * s) >> 8) & 0xff00ff) | ((((base & 0xff00) * s) >> 8) & 0xff00);
 }
@@ -28,6 +31,8 @@ void loft(const Ring *r, int n, int sides, Vec right, const Skin &s, float v0, f
         co[sides][q] = cosf(2 * PI * q / sides);
         si[sides][q] = sinf(2 * PI * q / sides);
     }
+    if (casting && s.mat != M_PLAIN) for (int k = 1; k < n; ++k)
+        gfx::cast(r[k - 1].p, (r[k - 1].w + r[k - 1].h) * .5f, r[k].p, (r[k].w + r[k].h) * .5f);
     gfx::Point rows[2][SIDES + 1], z[2 * SIDES + 2];
     float iv = (v1 - v0) / (n - 1), iu = (s.u1 - s.u0) / sides;
     for (int k = 0; k < n; ++k) {
@@ -62,7 +67,12 @@ int refine(const Ring *r, int n, Ring *out) {
 void smooth(const Ring *r, int n, int sides, Vec right, const Skin &s, float v0, float v1, bool fine) {
     if (!fine) { loft(r, n, sides, right, s, v0, v1); return; }
     Ring more[RINGS];
+    if (casting) for (int k = 1; k < n; ++k)      // für den Schatten reichen die groben Ringe
+        gfx::cast(r[k - 1].p, (r[k - 1].w + r[k - 1].h) * .5f, r[k].p, (r[k].w + r[k].h) * .5f);
+    bool was = casting;
+    casting = false;
     loft(more, refine(r, n, more), sides, right, s, v0, v1);
+    casting = was;
 }
 
 // Spitz zulaufende Kralle oder Horn
@@ -205,8 +215,8 @@ void drawDino(const Dino &d, float time) {
     float s = d.scale * (d.species == RAPTOR ? 1 : d.species == TYRANT ? 3.4f : 4.2f);
     if (!gfx::visible(d.pos + Vec{0, 0, s}, s * (d.species == LONGNECK ? 3 : 1.9f))) return;
     float far = length(d.pos - gfx::camera) / s;
-    bool near = far < 3.6f, detail = far < 9;
-    int sides = near ? 10 : far < 6 ? 8 : far < 16 ? 6 : 4, limb = near ? 6 : far < 6 ? 5 : 4;
+    bool near = far < 3.4f, detail = far < 7.5f;
+    int sides = near ? 10 : far < 5 ? 8 : far < 12 ? 6 : 4, limb = near ? 6 : far < 6 ? 5 : 4;
     Skin skin{d.species == RAPTOR ? M_RAPTOR : d.species == TYRANT ? M_TYRANT : M_LONGNECK};
     const Spine *body = d.species == RAPTOR ? RAPTOR_BODY : d.species == TYRANT ? TYRANT_BODY : LONGNECK_BODY;
     int n = d.species == LONGNECK ? 12 : 11, hip = 5, chest = 7;
@@ -223,7 +233,11 @@ void drawDino(const Dino &d, float time) {
     Vec right = b.l * -1;
     float sink = d.dead * d.dead * (d.species == LONGNECK ? .5f : .06f);
     b.o = d.pos + up * (d.lift + s * (bounce + sink * .3f)) + left * (roll * -.1f * s);
-    shadow(d.pos, b.f, left, s * 1.15f, s * .42f);
+    ambient = gfx::lightAt(d.pos);
+    int state = gfx::castBegin(&d, {d.pos.x, d.pos.y, world.height(d.pos.x, d.pos.y)});
+    casting = state == 1;
+    if (!state) shadow(d.pos, b.f, left, s * 1.15f, s * .42f);
+    struct Finish { ~Finish() { if (casting) gfx::castEnd(); casting = false; ambient = 1; } } finish;
 
     // Wirbelsäule: Schwanz pendelt, Hals folgt dem Blick
     Ring r[12];
@@ -376,6 +390,7 @@ void drawDino(const Dino &d, float time) {
         }
         if (d.species != RAPTOR) continue;
         Vec back = b.f * -.40f + b.u * (-.10f + spread * 1.5f) + b.l * (side * (.05f + spread * 1.4f));
+        if (casting) gfx::cast(el, .10f * s, el + back * (s * .8f), .06f * s);
         Vec roots[4] = {mix(sh, el, .35f), el, mix(el, wr, .5f), wr};
         for (int row = 0; row < (near ? 2 : 1); ++row) {              // lange Schwingen, darüber kurze Deckfedern
             Corner wing[8];
@@ -570,7 +585,12 @@ void drawSoldier(Vec at, float yaw, Trooper who, float time) {
     uint32_t tone = sitting ? 0xd0b0a0 : 0xffffff;
     Frame b{at, {c, s, 0}, {-s, c, 0}, {0, 0, 1}};
     Vec right = b.l * -1;
-    shadow(at, b.f, b.l, sitting ? .8f : .45f, .45f);
+    ambient = gfx::lightAt(at);
+    static const char ids[8] = {};
+    int state = gfx::castBegin(&ids[int(who) & 7], at);
+    casting = state == 1;
+    if (!state) shadow(at, b.f, b.l, sitting ? .8f : .45f, .45f);
+    struct Finish { ~Finish() { if (casting) gfx::castEnd(); casting = false; ambient = 1; } } finish;
 
     // Rumpf: Hüfte, Taille, Brust, Schultern
     float hip = sitting ? .16f : .93f, lean = sitting ? -.17f : .02f;
@@ -586,6 +606,7 @@ void drawSoldier(Vec at, float yaw, Trooper who, float time) {
     for (int k = -1; k <= 1; k += 2) { soldierLeg(m, k); soldierArm(m, k); }
     if (!sitting && detail) {
         Vec grip = b.at(.20f, -.11f, 1.06f + br), guard = b.at(.44f, .10f, 1.17f + br), f = unit(guard - grip);
+        if (casting) gfx::cast(grip - f * .3f, .04f, grip + f * .85f, .02f);
         gfx::weapon(grip + b.u * .085f, f, b.u);
     }
 }

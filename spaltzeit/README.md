@@ -61,11 +61,19 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 ## Stand und Messung
 
 Flycast (`shots.py` und `make pilot`): 60 Bilder pro Sekunde in allen
-Ansichten und im ganzen Kapitel. Die CPU braucht je Bild im Mittel 6–16 ms,
-am meisten bei vier Räubern aus der Nähe (Spitze 18 ms), bei höchstens rund
-12.600 Eckpunkten. Frei bleiben 2,5 MB Texturspeicher. Flycast bildet Cache,
-Speicherzugriffe und Füllrate nur ungefähr ab. Auf echter Hardware ist noch
-nichts gemessen, dort ist mit weniger zu rechnen.
+Ansichten und im ganzen Kapitel. Die CPU braucht je Bild im Mittel 7–16 ms,
+am meisten bei vier Räubern aus der Nähe (Mittel 16,4 ms, Spitze 19 ms), bei
+höchstens rund 13.200 Eckpunkten. Frei bleiben 1,2 MB Texturspeicher. Flycast
+bildet Cache, Speicherzugriffe und Füllrate nur ungefähr ab. Auf echter
+Hardware ist noch nichts gemessen, dort ist mit weniger zu rechnen, auch weil
+die Schatten eine weitere durchsichtige Schicht über den Boden legen.
+
+Schatten gibt es auf zwei Wegen. Pflanzen, Felsen und das Wrack stehen in
+einer Schattenkarte der ganzen Insel (`shadow_map` in `make_assets.py`,
+1024 x 1024 mit 16 Stufen). Figuren melden ihre Glieder über `gfx::cast`,
+daraus entsteht jedes zweite Bild ein Umriss mit 32 oder 64 Texeln, der auf
+das Gelände gelegt wird. Pflanzen werden ab `Kind::near` in `render.cpp` zu
+Bildern, die zur Kamera zeigen.
 
 Figuren haben drei Stufen nach Entfernung (`near`, `detail` in
 `creature.cpp`): Zwischenringe, Finger, Zahnreihen und gewölbte Augen gibt es

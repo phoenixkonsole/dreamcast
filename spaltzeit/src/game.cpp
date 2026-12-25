@@ -248,7 +248,7 @@ void Game::walk(Dino &d, Vec to, float speed, float turn, float dt) {
     d.phase += d.speed * dt / stride;
     if (d.species != RAPTOR && int(d.phase * 2) != int(before * 2)) sound(STOMP, d.pos, d.species == TYRANT ? 1 : .5f);
     d.phase -= floorf(d.phase);
-    if (d.species == RAPTOR) world.push(next, .45f);
+    if (d.species != LONGNECK) world.push(next, d.species == RAPTOR ? .45f : 1);
     next.x = clamp(next.x, 12, world.n * world.cell - 12);
     next.y = clamp(next.y, 12, world.n * world.cell - 12);
     d.pos.x = next.x;

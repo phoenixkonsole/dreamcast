@@ -4,9 +4,9 @@
 #include <vector>
 #include "vec.h"
 
-struct Ground { uint16_t h; uint8_t grass, rock; uint32_t ground, top; };   // Farben 0xAARRGGBB
+struct Ground { uint16_t h; uint8_t grass, rock; uint32_t ground, top; };   // Farben 0xAARRGGBB, Alpha von ground: Beschattung
 struct Plant { float x, y, z; uint8_t kind, rot, scale, light; };
-enum PlantKind { PALM, TREE, FERN, BOULDER, TUFT, HORSETAIL };
+enum PlantKind { PALM, TREE, FERN, BOULDER, TUFT, HORSETAIL, GIANT, BROADLEAF, SHRUB, LOG };
 
 struct World {
     static constexpr int CHUNK = 8;
