@@ -12,11 +12,11 @@ DIRS := 2dlib bitmap cfile ddebug ddio fix grtext lib logger manage md5 misc \
         ui vecmat linux Descent3 AudioEncode libacm
 INC  := -I$(PORT)/shim -I$(PORT)/sys $(addprefix -I$(ENG)/,$(DIRS)) -I$(ENG) -I$(ENG)/scripts
 
-# Left out: platform code replaced by descent3/sys, and network play.
+# Left out: platform code replaced by descent3/sys.
 SKIP := %/aencode.cpp %/encoder.cpp %/windebug.cpp %/winmono.cpp %/winfile.cpp \
         %/sdljoy.cpp %/lnxcon.cpp %/lnxcon_raw.cpp \
         %/mock_timer.cpp %/HardwareOpenGL.cpp %/sdlmain.cpp %/log.cpp \
-        %/mission_download.cpp %/networking.cpp %/module.cpp \
+        %/mission_download.cpp %/module.cpp \
         %/lnxapp.cpp %/d3movie.cpp %/file.cpp %/chrono_timer.cpp %/directplay.cpp \
         %/sdlsound.cpp %/mixer.cpp %/sdlgeometry.cpp
 SRC  := $(filter-out $(SKIP),$(foreach d,$(DIRS),$(wildcard $(ENG)/$(d)/*.cpp)))

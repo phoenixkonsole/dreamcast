@@ -1,5 +1,4 @@
-// What a single player Dreamcast game does without: network, movies, mission
-// downloads. The functions exist because menus and the multiplayer code refer
+// What the game does without on the Dreamcast: movies and mission downloads. The functions exist because menus and the multiplayer code refer
 // to them.
 #include <cstring>
 
@@ -28,36 +27,6 @@ int msn_ShowDownloadChoices(msn_urls *) { return 0; }
 bool msn_DownloadWithStatus(const char *, const std::filesystem::path &) { return false; }
 int CheckGetD3M(char *) { return 0; }
 
-BOOL DP_active = false, TCP_active = false, IPX_active = false;
-void nw_InitNetworking(int) {}
-void nw_InitSockets(uint16_t) {}
-int nw_InitReliableSocket() { return 0; }
-void nw_CloseSocket(SOCKET *) {}
-int nw_CheckListenSocket(network_address *) { return 0; }
-void nw_ConnectToServer(SOCKET *, network_address *) {}
-uint32_t nw_GetHostAddressFromNumbers(char *) { return 0; }
-void nw_GetNumbersFromHostAddress(network_address *, char *s) { *s = 0; }
-uint32_t nw_GetThisIP() { return 0; }
-int nw_Send(network_address *, void *, int, int) { return 0; }
-int nw_Receive(void *, network_address *) { return 0; }
-int nw_SendReliable(uint32_t, uint8_t *, int, bool) { return 0; }
-int nw_ReceiveReliable(SOCKET, uint8_t *, int) { return 0; }
-int nw_CheckReliableSocket(int) { return 0; }
-int nw_Asyncgethostbyname(uint32_t *, int, char *) { return -1; }
-int nw_ReccomendPPS() { return 0; }
-void nw_DoNetworkIdle() {}
-int nw_RegisterCallback(NetworkReceiveCallback, uint8_t) { return 0; }
-NetworkReceiveCallback nw_UnRegisterCallback(uint8_t) { return nullptr; }
-int nw_SendWithID(uint8_t, uint8_t *, int, network_address *) { return 0; }
-int nw_DoReceiveCallbacks() { return 0; }
-void nw_GetNetworkStats(tNetworkStatus *s) { if (s) memset(s, 0, sizeof(*s)); }
-void nw_GetMyAddress(network_address *a) { memset(a, 0, sizeof(*a)); }
-int make_nonblocking(SOCKET) { return 0; }
-uint32_t psnet_ras_status() { return 0; }
-void nw_SendReliableAck(SOCKADDR *, uint32_t, network_protocol, float) {}
-uint16_t nw_CalculateChecksum(void *, int) { return 0; }
-
-uint16_t nw_ListenPort = 0;
 msn_urls Net_msn_URLs;
 
 #include "AppConsole.h"

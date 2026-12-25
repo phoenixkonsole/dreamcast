@@ -588,7 +588,7 @@ void FreeMultiDLL() {
     DLLMultiClose();
   mod_FreeModule(&MultiDLLHandle);
   // Try deleting the file now!
-  if (!std::filesystem::remove(Multi_conn_dll_name)) {
+  if (!Multi_conn_dll_name.empty() && !std::filesystem::remove(Multi_conn_dll_name)) {
     LOG_WARNING << "Couldn't delete the tmp dll";
   }
   DLLMultiCall = nullptr;

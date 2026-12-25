@@ -555,7 +555,7 @@ void CloseGameModule(module_t *mod) {
   // Clear out error queue
   mod_GetLastError();
   mod_FreeModule(mod);
-  if (Multi_game_dll_name.empty()) {
+  if (!Multi_game_dll_name.empty()) {
     // Try deleting the file now!
     if (!std::filesystem::remove(Multi_game_dll_name)) {
       LOG_WARNING << "Couldn't delete the tmp dll";
@@ -577,7 +577,11 @@ bool InitGameModule(const char *name, module_t *mod) {
 
   // Open the hog file
   if (!cf_OpenLibrary(lib_name)) {
+#ifdef D3_PORT
+    tmp_dll_name = lib_name; // built in, see descent3/sys/modules.cpp
+#else
     tmp_dll_name = cf_LocatePath(lib_name);
+#endif
     Multi_game_dll_name.clear();
     goto loaddll;
   }

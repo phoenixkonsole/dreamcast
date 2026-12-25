@@ -17,11 +17,18 @@
 #define DECLM(m) FUNCS(DECL, m)
 SCRIPTS(DECLM)
 
+// What a network game needs: the rules and the connection screen.
+#define FUNCS_anarchy(X, m) X(m, DLLGetGameInfo) X(m, DLLGameInit) X(m, DLLGameCall) X(m, DLLGameClose)
+#define FUNCS_lanclient(X, m) X(m, DLLMultiInit) X(m, DLLMultiCall) X(m, DLLMultiClose)
+FUNCS_anarchy(DECL, anarchy)
+FUNCS_lanclient(DECL, lanclient)
+
 struct Export { const char *name; void (*fn)(); };
 struct Builtin { const char *name; Export exports[9]; };
 #define ENTRY(m, f) {#f, m##_##f},
 #define MODULE(m) {#m, {FUNCS(ENTRY, m)}},
-static const Builtin Builtins[] = {SCRIPTS(MODULE)};
+static const Builtin Builtins[] = {SCRIPTS(MODULE){"anarchy", {FUNCS_anarchy(ENTRY, anarchy)}},
+                                   {"direct tcp~ip", {FUNCS_lanclient(ENTRY, lanclient)}}};
 
 std::filesystem::path mod_GetRealModuleName(const std::filesystem::path &name) { return name; }
 
@@ -54,7 +61,7 @@ MODPROCADDRESS mod_GetSymbol(module_t *handle, const char *sym, uint8_t) {
   if (!handle || !handle->handle)
     return nullptr;
   for (const Export &e : static_cast<const Builtin *>(handle->handle)->exports)
-    if (!strcmp(e.name, sym))
+    if (e.name && !strcmp(e.name, sym))
       return (void *)e.fn;
   return nullptr;
 }

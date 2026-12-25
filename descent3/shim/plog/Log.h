@@ -14,7 +14,9 @@
 #endif
 
 namespace plog {
+class IAppender;
 enum Severity { none, fatal, error, warning, info, debug, verbose };
+static inline void init(Severity, IAppender *) {} // modules share the log of the program
 extern Severity maxSeverity;
 
 class Record {

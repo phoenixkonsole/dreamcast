@@ -458,6 +458,9 @@ int MainMultiplayerMenu() {
                      });
   }
 
+#ifdef D3_PORT
+  dllnames.push_back("Direct TCP/IP"); // built in
+#endif
   for (auto const &name : dllnames) {
     lists->AddItem(name.c_str());
     dllcount++;

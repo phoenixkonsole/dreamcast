@@ -3,6 +3,7 @@
 //   key <name|hex> <0|1>   tap <name|hex>   mouse <dx> <dy>   btn <n> <0|1>
 //   joy <x> <y> <left> <right> <buttons hex> <pov hex>
 //   shot <file.ppm>   quit
+// With D3_REALTIME the clock is real and <frame> counts thirtieths of a second.
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -12,6 +13,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <ctime>
 #include <unistd.h>
 #include <vector>
 
@@ -31,8 +33,18 @@ static size_t NextCmd;
 
 const char *port_SaveError() { return ""; }
 const char *port_GameDir() { const char *d = getenv("D3_DATA"); return d ? d : "/tmp"; }
-int64_t port_TimeUS() { return Now += 20; }
-void port_SleepMS(int ms) { Now += ms * 1000; }
+// Two programs that talk over the network need the real clock.
+static const bool RealTime = getenv("D3_REALTIME") != nullptr;
+static int64_t RealUS() {
+  timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+int64_t port_TimeUS() { return RealTime ? RealUS() : Now += 20; }
+void port_SleepMS(int ms) {
+  if (RealTime) usleep(ms > 0 ? ms * 1000 : 0);
+  else Now += ms * 1000;
+}
 void port_ReadJoy(PortJoy *j) { *j = Joy; }
 
 static std::string StartDir;
@@ -80,7 +92,12 @@ bool SDL_PollEvent(SDL_Event *e) {
 }
 
 // The rasteriser is slow; only frames that end up in a picture are drawn.
-bool host_FrameWanted(int frame) {
+static int ScriptFrame(int frame) {
+  static const int64_t start = RealUS();
+  return RealTime ? (RealUS() - start) * 30 / 1000000 : frame;
+}
+static bool Drawn;
+static bool Wanted(int frame) {
   static const bool all = getenv("D3_DRAWALL") != nullptr;
   if (all) return true;
   for (size_t i = NextCmd; i < Cmds.size() && Cmds[i].frame <= frame; i++)
@@ -88,12 +105,25 @@ bool host_FrameWanted(int frame) {
   return false;
 }
 
+bool host_FrameWanted(int frame) { return Drawn = Wanted(ScriptFrame(frame)); }
+
 void host_FrameDone(int frame) {
+  frame = ScriptFrame(frame);
+  if (RealTime) {
+    static int64_t next;
+    const int64_t wait = (next = std::max(next + 33333, RealUS())) - RealUS();
+    if (wait > 0) usleep(wait);
+  }
   Now += 33333;
   static std::vector<std::pair<int, uint32_t>> release;
   for (auto &r : release)
-    if (r.first == frame) Key(r.second, false);
+    if (r.first && r.first <= frame) {
+      Key(r.second, false);
+      r.first = 0;
+    }
   while (NextCmd < Cmds.size() && Cmds[NextCmd].frame <= frame) {
+    if (RealTime && !Drawn && Cmds[NextCmd].text.compare(0, 4, "shot") == 0)
+      break; // with the next picture
     std::istringstream in(Cmds[NextCmd++].text);
     std::string c, a;
     in >> c;
