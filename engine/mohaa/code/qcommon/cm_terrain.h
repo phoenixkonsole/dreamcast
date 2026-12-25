@@ -56,10 +56,22 @@ extern "C" {
         int    eMode;
     } terrainCollideSquare_t;
 
+#ifdef MOHAA_PORT
+    typedef terrainCollideSquare_t terrainSquares_t[8][8];
+    typedef struct terrainCollide_s {
+        vec3_t        vBounds[2];
+        short         base;
+        byte          flags;
+        byte          cached; // number of its squares in the cache + 1
+        byte          modes[8][8];
+        unsigned char heightmap[9 * 9];
+    } terrainCollide_t;
+#else
     typedef struct terrainCollide_s {
         vec3_t                 vBounds[2];
         terrainCollideSquare_t squares[8][8];
     } terrainCollide_t;
+#endif
 
     void CM_PrepareGenerateTerrainCollide(void);
     void CM_GenerateTerrainCollide(cTerraPatch_t *patch, terrainCollide_t *tc);

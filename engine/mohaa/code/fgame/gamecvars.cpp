@@ -44,6 +44,11 @@ cvar_t *flood_persecond;
 cvar_t *flood_waitdelay;
 
 cvar_t *maxclients;
+#ifdef MOHAA_PORT
+#define MAX_ENTITIES_TEXT "768"
+#else
+#define MAX_ENTITIES_TEXT "1024"
+#endif
 cvar_t *maxentities;
 cvar_t *precache;
 cvar_t *dedicated;
@@ -334,7 +339,7 @@ void CVAR_Init(void)
     skill      = gi.Cvar_Get("skill", "1", CVAR_USERINFO | CVAR_SERVERINFO | CVAR_LATCH);
 
     maxclients  = gi.Cvar_Get("sv_maxclients", "1", 0);
-    maxentities = gi.Cvar_Get("maxentities", "1024", CVAR_LATCH);
+    maxentities = gi.Cvar_Get("maxentities", MAX_ENTITIES_TEXT, CVAR_LATCH);
 
     password           = gi.Cvar_Get("password", "", CVAR_USERINFO);
     sv_privatePassword = gi.Cvar_Get("sv_privatePassword", "", CVAR_TEMP);

@@ -43,6 +43,12 @@ typedef struct worknode_s {
 typedef struct pointtrace_s {
     traceWork_t      *tw;
     terrainCollide_t *tc;
+#ifdef MOHAA_PORT
+    terrainCollideSquare_t (*squares)[8];
+#define SQUARES_OF(pt) (pt)->squares
+#else
+#define SQUARES_OF(pt) (pt)->tc->squares
+#endif
     vec3_t            vStart;
     vec3_t            vEnd;
     int               i;
@@ -237,6 +243,169 @@ void CM_PickTerrainSquareMode(terrainCollideSquare_t *square, vec3_t vTest, int 
 CM_GenerateTerPatchCollide
 ====================
 */
+#ifdef MOHAA_PORT
+static void CM_KnownSquareMode(terrainCollideSquare_t *square, int eMode)
+{
+    square->eMode = eMode;
+    if (eMode == 5 || eMode == 6) {
+        VectorCopy(square->plane[1], square->plane[0]);
+        square->plane[0][3] = square->plane[1][3];
+    }
+}
+
+static float CM_GenerateSquares(cTerraPatch_t *patch, terrainSquares_t squares, terrainCollide_t *known)
+{
+    int                     i;
+    int                     j;
+    int                     x0, y0, z0;
+    float                   fMaxHeight;
+    float                   heightmap[9][9];
+    terrainCollideSquare_t *square;
+    vec3_t                  v1;
+    vec3_t                  v2;
+    vec3_t                  v3;
+    vec3_t                  v4;
+
+    x0 = (patch->x << 6);
+    y0 = (patch->y << 6);
+    z0 = (patch->iBaseHeight);
+
+    fMaxHeight = z0;
+
+    for (j = 0; j < 9; j++) {
+        for (i = 0; i < 9; i++) {
+            heightmap[i][j] = (float)(z0 + 2 * patch->heightmap[j * 9 + i]);
+        }
+    }
+
+    for (j = 0; j < 8; j++) {
+        for (i = 0; i < 8; i++) {
+            v1[0] = ((i << 6) + x0);
+            v1[1] = ((j << 6) + y0);
+            v1[2] = heightmap[i][j];
+
+            v2[0] = ((i << 6) + x0) + 64;
+            v2[1] = ((j << 6) + y0);
+            v2[2] = heightmap[i + 1][j];
+
+            v3[0] = ((i << 6) + x0) + 64;
+            v3[1] = ((j << 6) + y0) + 64;
+            v3[2] = heightmap[i + 1][j + 1];
+
+            v4[0] = ((i << 6) + x0);
+            v4[1] = ((j << 6) + y0) + 64;
+            v4[2] = heightmap[i][j + 1];
+
+            if (fMaxHeight < v1[2]) {
+                fMaxHeight = v1[2];
+            }
+
+            if (fMaxHeight < v2[2]) {
+                fMaxHeight = v2[2];
+            }
+
+            if (fMaxHeight < v3[2]) {
+                fMaxHeight = v3[2];
+            }
+
+            if (fMaxHeight < v4[2]) {
+                fMaxHeight = v4[2];
+            }
+
+            square = &squares[i][j];
+
+            if ((i + j) & 1) {
+                if (patch->flags & TERPATCH_FLIP) {
+                    CM_PlaneFromPoints(square->plane[0], v4, v2, v3);
+                    CM_PlaneFromPoints(square->plane[1], v2, v4, v1);
+                } else {
+                    CM_PlaneFromPoints(square->plane[0], v2, v4, v3);
+                    CM_PlaneFromPoints(square->plane[1], v4, v2, v1);
+                }
+                if (known) {
+                    CM_KnownSquareMode(square, known->modes[i][j]);
+                } else {
+                    CM_PickTerrainSquareMode(square, v1, i, j, patch);
+                }
+            } else {
+                if (patch->flags & TERPATCH_FLIP) {
+                    CM_PlaneFromPoints(square->plane[0], v1, v3, v4);
+                    CM_PlaneFromPoints(square->plane[1], v3, v1, v2);
+                } else {
+                    CM_PlaneFromPoints(square->plane[0], v3, v1, v4);
+                    CM_PlaneFromPoints(square->plane[1], v1, v3, v2);
+                }
+                if (known) {
+                    CM_KnownSquareMode(square, known->modes[i][j]);
+                } else {
+                    CM_PickTerrainSquareMode(square, v2, i, j, patch);
+                }
+            }
+        }
+    }
+
+    return fMaxHeight;
+}
+
+void CM_GenerateTerrainCollide(cTerraPatch_t *patch, terrainCollide_t *tc)
+{
+    static terrainSquares_t squares;
+    int                     i, j;
+
+    tc->vBounds[0][0] = patch->x << 6;
+    tc->vBounds[0][1] = patch->y << 6;
+    tc->vBounds[0][2] = patch->iBaseHeight;
+    tc->vBounds[1][0] = (patch->x << 6) + 512;
+    tc->vBounds[1][1] = (patch->y << 6) + 512;
+    tc->vBounds[1][2] = CM_GenerateSquares(patch, squares, NULL);
+    tc->base          = patch->iBaseHeight;
+    tc->flags         = patch->flags;
+    tc->cached        = 0;
+    memcpy(tc->heightmap, patch->heightmap, sizeof(tc->heightmap));
+    for (i = 0; i < 8; i++) {
+        for (j = 0; j < 8; j++) {
+            tc->modes[i][j] = squares[i][j].eMode;
+        }
+    }
+}
+
+#define TERRAIN_CACHE 48
+
+static terrainCollideSquare_t (*CM_TerrainSquares(terrainCollide_t *tc))[8]
+{
+    static struct {
+        terrainCollide_t *tc;
+        unsigned int      lastUse;
+        terrainSquares_t  squares;
+    } cache[TERRAIN_CACHE];
+    static unsigned int use;
+    int                 i, oldest;
+
+    if (tc->cached && cache[tc->cached - 1].tc == tc) {
+        cache[tc->cached - 1].lastUse = ++use;
+        return cache[tc->cached - 1].squares;
+    }
+    for (i = 1, oldest = 0; i < TERRAIN_CACHE; i++) {
+        if (cache[i].lastUse < cache[oldest].lastUse) {
+            oldest = i;
+        }
+    }
+    {
+        cTerraPatch_t patch;
+
+        patch.x           = (int)tc->vBounds[0][0] >> 6;
+        patch.y           = (int)tc->vBounds[0][1] >> 6;
+        patch.iBaseHeight = tc->base;
+        patch.flags       = tc->flags;
+        memcpy(patch.heightmap, tc->heightmap, sizeof(patch.heightmap));
+        CM_GenerateSquares(&patch, cache[oldest].squares, tc);
+    }
+    tc->cached            = oldest + 1;
+    cache[oldest].tc      = tc;
+    cache[oldest].lastUse = ++use;
+    return cache[oldest].squares;
+}
+#else
 void CM_GenerateTerrainCollide(cTerraPatch_t *patch, terrainCollide_t *tc)
 {
     int                     i;
@@ -327,6 +496,7 @@ void CM_GenerateTerrainCollide(cTerraPatch_t *patch, terrainCollide_t *tc)
     tc->vBounds[1][1] = (y0 + 512);
     tc->vBounds[1][2] = fMaxHeight;
 }
+#endif
 
 /*
 ====================
@@ -584,7 +754,7 @@ float CM_CheckTerrainTriSphere(pointtrace_t *pt, float x0, float y0, int iPlane)
     int      iX[3];
     int      iY[3];
 
-    plane = pt->tc->squares[pt->i][pt->j].plane[iPlane];
+    plane = SQUARES_OF(pt)[pt->i][pt->j].plane[iPlane];
     d1    = DotProduct(pt->vStart, plane) - plane[3];
     d2    = DotProduct(pt->vEnd, plane) - plane[3];
 
@@ -639,7 +809,7 @@ float CM_CheckTerrainTriSphere(pointtrace_t *pt, float x0, float y0, int iPlane)
     d1 = (pt->vEnd[0] - pt->vStart[0]) * fSpherePlane + pt->vEnd[0] - sphere.radius * plane[0] - x0;
     d2 = (pt->vEnd[1] - pt->vStart[1]) * fSpherePlane + pt->vEnd[1] - sphere.radius * plane[1] - y0;
 
-    eMode = pt->tc->squares[pt->i][pt->j].eMode;
+    eMode = SQUARES_OF(pt)[pt->i][pt->j].eMode;
 
     if (eMode == 1 || eMode == 2) {
         if ((pt->i + pt->j) & 1) {
@@ -818,16 +988,16 @@ qboolean CM_TestTerrainCollideSquare(const pointtrace_t *pt)
     float  enterFrac;
     int    eMode;
 
-    eMode = pt->tc->squares[pt->i][pt->j].eMode;
+    eMode = SQUARES_OF(pt)[pt->i][pt->j].eMode;
 
     if (!eMode) {
         return qfalse;
     }
 
     if (eMode >= 0 && eMode <= 2) {
-        enterFrac = CM_CheckTerrainPlane(pt, pt->tc->squares[pt->i][pt->j].plane[0]);
+        enterFrac = CM_CheckTerrainPlane(pt, SQUARES_OF(pt)[pt->i][pt->j].plane[0]);
 
-        plane = pt->tc->squares[pt->i][pt->j].plane[1];
+        plane = SQUARES_OF(pt)[pt->i][pt->j].plane[1];
         frac0 = CM_CheckTerrainPlane(pt, plane);
 
         if (eMode == 2) {
@@ -847,11 +1017,11 @@ qboolean CM_TestTerrainCollideSquare(const pointtrace_t *pt)
             return qtrue;
         }
     } else {
-        plane     = pt->tc->squares[pt->i][pt->j].plane[0];
+        plane     = SQUARES_OF(pt)[pt->i][pt->j].plane[0];
         enterFrac = CM_CheckTerrainPlane(pt, plane);
 
         if (enterFrac < pt->tw->trace.fraction
-            && CM_ValidateTerrainCollidePointTri(pt, pt->tc->squares[pt->i][pt->j].eMode, enterFrac)) {
+            && CM_ValidateTerrainCollidePointTri(pt, SQUARES_OF(pt)[pt->i][pt->j].eMode, enterFrac)) {
             pt->tw->trace.fraction = enterFrac;
             VectorCopy(plane, pt->tw->trace.plane.normal);
             pt->tw->trace.plane.dist = plane[3];
@@ -879,33 +1049,33 @@ static qboolean CM_CheckStartInsideTerrain(const pointtrace_t *pt, int i, int j,
         return qfalse;
     }
 
-    if (!pt->tc->squares[i][j].eMode) {
+    if (!SQUARES_OF(pt)[i][j].eMode) {
         return qfalse;
     }
 
     if ((i + j) & 1) {
         if (fx + fy >= 1) {
-            if (pt->tc->squares[i][j].eMode == 6) {
+            if (SQUARES_OF(pt)[i][j].eMode == 6) {
                 return qfalse;
             }
-            plane = pt->tc->squares[i][j].plane[0];
+            plane = SQUARES_OF(pt)[i][j].plane[0];
         } else {
-            if (pt->tc->squares[i][j].eMode == 3) {
+            if (SQUARES_OF(pt)[i][j].eMode == 3) {
                 return qfalse;
             }
-            plane = pt->tc->squares[i][j].plane[1];
+            plane = SQUARES_OF(pt)[i][j].plane[1];
         }
     } else {
         if (fy >= fx) {
-            if (pt->tc->squares[i][j].eMode == 5) {
+            if (SQUARES_OF(pt)[i][j].eMode == 5) {
                 return qfalse;
             }
-            plane = pt->tc->squares[i][j].plane[0];
+            plane = SQUARES_OF(pt)[i][j].plane[0];
         } else {
-            if (pt->tc->squares[i][j].eMode == 4) {
+            if (SQUARES_OF(pt)[i][j].eMode == 4) {
                 return qfalse;
             }
-            plane = pt->tc->squares[i][j].plane[1];
+            plane = SQUARES_OF(pt)[i][j].plane[1];
         }
     }
 
@@ -1138,7 +1308,7 @@ void CM_TraceCylinderThroughTerrainCollide(pointtrace_t *pt, traceWork_t *tw, co
     for (pt->j = j0; pt->j <= j1; pt->j++) {
         x0 = (i0 << 6) + tc->vBounds[0][0];
         for (pt->i = i0; pt->i <= i1; pt->i++) {
-            switch (tc->squares[pt->i][pt->j].eMode) {
+            switch (SQUARES_OF(pt)[pt->i][pt->j].eMode) {
             case 1:
             case 2:
                 enterFrac = CM_CheckTerrainTriSphere(pt, x0, y0, 0);
@@ -1147,8 +1317,8 @@ void CM_TraceCylinderThroughTerrainCollide(pointtrace_t *pt, traceWork_t *tw, co
                 }
                 if (enterFrac < pt->tw->trace.fraction) {
                     pt->tw->trace.fraction = enterFrac;
-                    VectorCopy(pt->tc->squares[pt->i][pt->j].plane[0], pt->tw->trace.plane.normal);
-                    pt->tw->trace.plane.dist = pt->tc->squares[pt->i][pt->j].plane[0][3];
+                    VectorCopy(SQUARES_OF(pt)[pt->i][pt->j].plane[0], pt->tw->trace.plane.normal);
+                    pt->tw->trace.plane.dist = SQUARES_OF(pt)[pt->i][pt->j].plane[0][3];
                 }
                 enterFrac = CM_CheckTerrainTriSphere(pt, x0, y0, 1);
                 if (enterFrac < 0) {
@@ -1156,8 +1326,8 @@ void CM_TraceCylinderThroughTerrainCollide(pointtrace_t *pt, traceWork_t *tw, co
                 }
                 if (enterFrac < pt->tw->trace.fraction) {
                     pt->tw->trace.fraction = enterFrac;
-                    VectorCopy(pt->tc->squares[pt->i][pt->j].plane[1], pt->tw->trace.plane.normal);
-                    pt->tw->trace.plane.dist = pt->tc->squares[pt->i][pt->j].plane[1][3];
+                    VectorCopy(SQUARES_OF(pt)[pt->i][pt->j].plane[1], pt->tw->trace.plane.normal);
+                    pt->tw->trace.plane.dist = SQUARES_OF(pt)[pt->i][pt->j].plane[1][3];
                 }
                 break;
             case 3:
@@ -1168,8 +1338,8 @@ void CM_TraceCylinderThroughTerrainCollide(pointtrace_t *pt, traceWork_t *tw, co
                 }
                 if (enterFrac < pt->tw->trace.fraction) {
                     pt->tw->trace.fraction = enterFrac;
-                    VectorCopy(pt->tc->squares[pt->i][pt->j].plane[0], pt->tw->trace.plane.normal);
-                    pt->tw->trace.plane.dist = pt->tc->squares[pt->i][pt->j].plane[0][3];
+                    VectorCopy(SQUARES_OF(pt)[pt->i][pt->j].plane[0], pt->tw->trace.plane.normal);
+                    pt->tw->trace.plane.dist = SQUARES_OF(pt)[pt->i][pt->j].plane[0][3];
                 }
                 break;
             case 5:
@@ -1180,8 +1350,8 @@ void CM_TraceCylinderThroughTerrainCollide(pointtrace_t *pt, traceWork_t *tw, co
                 }
                 if (enterFrac < pt->tw->trace.fraction) {
                     pt->tw->trace.fraction = enterFrac;
-                    VectorCopy(pt->tc->squares[pt->i][pt->j].plane[1], pt->tw->trace.plane.normal);
-                    pt->tw->trace.plane.dist = pt->tc->squares[pt->i][pt->j].plane[1][3];
+                    VectorCopy(SQUARES_OF(pt)[pt->i][pt->j].plane[1], pt->tw->trace.plane.normal);
+                    pt->tw->trace.plane.dist = SQUARES_OF(pt)[pt->i][pt->j].plane[1][3];
                 }
                 break;
             default:
@@ -1218,6 +1388,9 @@ void CM_TraceThroughTerrainCollide(traceWork_t *tw, terrainCollide_t *tc)
 
     pt.tw = tw;
     pt.tc = tc;
+#ifdef MOHAA_PORT
+    pt.squares = CM_TerrainSquares(tc);
+#endif
     VectorCopy(tw->start, pt.vStart);
     VectorCopy(tw->end, pt.vEnd);
 
@@ -1230,7 +1403,7 @@ void CM_TraceThroughTerrainCollide(traceWork_t *tw, terrainCollide_t *tc)
         VectorCopy(tw->end, pt.vEnd);
         CM_TracePointThroughTerrainCollide(&pt);
     } else {
-        if (tc->squares[0][0].plane[0][2] >= 0) {
+        if (SQUARES_OF(&pt)[0][0].plane[0][2] >= 0) {
             for (i = 0; i < 4; i++) {
                 VectorAdd(tw->start, tw->offsets[i], pt.vStart);
                 VectorAdd(tw->end, tw->offsets[i], pt.vEnd);
@@ -1278,6 +1451,9 @@ qboolean CM_PositionTestInTerrainCollide(traceWork_t *tw, terrainCollide_t *tc)
 
     pt.tw = tw;
     pt.tc = tc;
+#ifdef MOHAA_PORT
+    pt.squares = CM_TerrainSquares(tc);
+#endif
     VectorCopy(tw->start, pt.vStart);
     VectorCopy(tw->end, pt.vEnd);
 
@@ -1291,7 +1467,7 @@ qboolean CM_PositionTestInTerrainCollide(traceWork_t *tw, terrainCollide_t *tc)
         VectorCopy(tw->end, pt.vEnd);
         return CM_PositionTestPointInTerrainCollide(&pt);
     } else {
-        if (tc->squares[0][0].plane[0][2] >= 0) {
+        if (SQUARES_OF(&pt)[0][0].plane[0][2] >= 0) {
             for (i = 0; i < 4; i++) {
                 VectorAdd(tw->start, tw->offsets[i], pt.vStart);
                 VectorAdd(tw->end, tw->offsets[i], pt.vEnd);
@@ -1497,6 +1673,9 @@ qboolean CM_SightTraceThroughTerrainCollide(traceWork_t *tw, terrainCollide_t *t
 
     pt.tw = tw;
     pt.tc = tc;
+#ifdef MOHAA_PORT
+    pt.squares = CM_TerrainSquares(tc);
+#endif
     VectorCopy(tw->start, pt.vStart);
     VectorCopy(tw->end, pt.vEnd);
 
@@ -1505,7 +1684,7 @@ qboolean CM_SightTraceThroughTerrainCollide(traceWork_t *tw, terrainCollide_t *t
         VectorCopy(tw->end, pt.vEnd);
         return CM_SightTracePointThroughTerrainCollide(&pt);
     } else {
-        if (tc->squares[0][0].plane[0][2] >= 0) {
+        if (SQUARES_OF(&pt)[0][0].plane[0][2] >= 0) {
             for (i = 0; i < 4; i++) {
                 VectorAdd(tw->start, tw->offsets[i], pt.vStart);
                 VectorAdd(tw->end, tw->offsets[i], pt.vEnd);
@@ -1536,7 +1715,11 @@ CM_TerrainSquareType
 */
 int CM_TerrainSquareType(int iTerrainPatch, int i, int j)
 {
+    #ifdef MOHAA_PORT
+    return cm.terrain[iTerrainPatch].tc.modes[i][j];
+#else
     return cm.terrain[iTerrainPatch].tc.squares[i][j].eMode;
+#endif
 }
 
 /*

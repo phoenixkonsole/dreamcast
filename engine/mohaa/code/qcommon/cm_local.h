@@ -76,6 +76,14 @@ typedef struct cmodel_s {
 	cLeaf_t		leaf;			// submodels don't reference the main tree
 } cmodel_t;
 
+#ifdef MOHAA_PORT
+typedef struct {
+	unsigned short		planeNum, shaderNum, equation;
+} cbrushside_t;
+#define SIDE_PLANE(side) (&cm.planes[(side)->planeNum])
+#define SIDE_FLAGS(side) (cm.shaders[(side)->shaderNum].surfaceFlags)
+#define SIDE_EQUATION(side) ((side)->equation ? &cm.sideequations[(side)->equation] : NULL)
+#else
 typedef struct {
 	cplane_t			*plane;
 	int					surfaceFlags;
@@ -83,6 +91,10 @@ typedef struct {
 
 	dsideequation_t		*pEq;
 } cbrushside_t;
+#define SIDE_PLANE(side) ((side)->plane)
+#define SIDE_FLAGS(side) ((side)->surfaceFlags)
+#define SIDE_EQUATION(side) ((side)->pEq)
+#endif
 
 typedef struct {
 	int			shaderNum;		// the shader that determined the contents

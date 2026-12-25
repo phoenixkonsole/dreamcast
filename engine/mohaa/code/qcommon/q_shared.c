@@ -1660,10 +1660,16 @@ does a varargs printf into a temp buffer, so I don't need to have
 varargs versions of all text functions.
 ============
 */
+#ifdef MOHAA_PORT
+#define VA_SIZE 4096
+#else
+#define VA_SIZE 16384
+#endif
+
 const char *va( const char *format, ... )
 {
 	va_list		argptr;
-	static char		string[ 2 ][ 16384 ];	// in case va is called by nested functions
+	static char		string[ 2 ][ VA_SIZE ];	// in case va is called by nested functions
 	static int		index = 0;
 	char	*buf;
 

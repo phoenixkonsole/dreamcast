@@ -608,18 +608,18 @@ qboolean CM_TraceThroughFence(traceWork_t *tw, cbrush_t *brush, cbrushside_t *si
         return qfalse;
     }
 
-    if (!side->pEq) {
+    if (!SIDE_EQUATION(side)) {
         return qtrue;
     }
 
     for (i = 0; i < 3; i++) {
-        vNorm   = side->plane->normal;
+        vNorm   = SIDE_PLANE(side)->normal;
         vPos[i] = tw->start[i] + fTraceFraction * (tw->end[i] - tw->start[i]) - SURFACE_CLIP_EPSILON * vNorm[i];
     }
 
-    fS = DotProduct(vPos, side->pEq->fSeq) + side->pEq->fSeq[3];
+    fS = DotProduct(vPos, SIDE_EQUATION(side)->fSeq) + SIDE_EQUATION(side)->fSeq[3];
     fS = fS - floor(fS);
-    fT = DotProduct(vPos, side->pEq->fTeq) + side->pEq->fTeq[3];
+    fT = DotProduct(vPos, SIDE_EQUATION(side)->fTeq) + SIDE_EQUATION(side)->fTeq[3];
     fT = fT - floor(fT);
 
     if (cm_FCMdebug->integer) {

@@ -28,7 +28,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 class cLZ77
 {
+#ifdef MOHAA_PORT
+    static unsigned int *m_pDictionary;
+#else
     static unsigned int m_pDictionary[];
+#endif
 
     unsigned char *ip;
     unsigned char *op;

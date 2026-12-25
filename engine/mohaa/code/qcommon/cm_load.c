@@ -249,14 +249,14 @@ CM_BoundBrush
 =================
 */
 void CM_BoundBrush( cbrush_t *b ) {
-	b->bounds[0][0] = -b->sides[0].plane->dist;
-	b->bounds[1][0] = b->sides[1].plane->dist;
+	b->bounds[0][0] = -SIDE_PLANE(&b->sides[0])->dist;
+	b->bounds[1][0] = SIDE_PLANE(&b->sides[1])->dist;
 
-	b->bounds[0][1] = -b->sides[2].plane->dist;
-	b->bounds[1][1] = b->sides[3].plane->dist;
+	b->bounds[0][1] = -SIDE_PLANE(&b->sides[2])->dist;
+	b->bounds[1][1] = SIDE_PLANE(&b->sides[3])->dist;
 
-	b->bounds[0][2] = -b->sides[4].plane->dist;
-	b->bounds[1][2] = b->sides[5].plane->dist;
+	b->bounds[0][2] = -SIDE_PLANE(&b->sides[4])->dist;
+	b->bounds[1][2] = SIDE_PLANE(&b->sides[5])->dist;
 }
 
 
@@ -544,11 +544,19 @@ void CMod_LoadBrushSides( gamelump_t *l )
 
 	for ( i=0 ; i<count ; i++, in++, out++) {
 		num = LittleLong( in->planeNum );
+#ifdef MOHAA_PORT
+		out->planeNum = num;
+#else
 		out->plane = &cm.planes[num];
+#endif
 		out->shaderNum = LittleLong( in->shaderNum );
 		if ( out->shaderNum < 0 || out->shaderNum >= cm.numShaders ) {
 			Com_Error( ERR_DROP, "CMod_LoadBrushSides: bad shaderNum: %i", out->shaderNum );
 		}
+#ifdef MOHAA_PORT
+		out->equation = LittleLong( in->equationNum );
+		continue;
+#else
 		out->surfaceFlags = cm.shaders[out->shaderNum].surfaceFlags;
 
 		num = LittleLong( in->equationNum );
@@ -557,6 +565,7 @@ void CMod_LoadBrushSides( gamelump_t *l )
 		} else {
 			out->pEq = NULL;
 		}
+#endif
 	}
 }
 
@@ -825,6 +834,10 @@ CM_LoadMap
 Loads in the map and all submodels
 ==================
 */
+#ifdef MOHAA_PORT
+void CM_PatchMemory( qboolean on );
+#endif
+
 void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	gamelump_t		lump, lump2;
 	int				*shaderSubdivisions;
@@ -916,7 +929,13 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	_R( 7 );
 	CM_LoadLump( h, Q_GetLumpByVersion( &header, LUMP_DRAWVERTS ), &lump2, 0 );
 	_R( 8 );
+#ifdef MOHAA_PORT
+	CM_PatchMemory( qtrue );
+#endif
 	CMod_LoadPatches( &lump, &lump2, shaderSubdivisions );
+#ifdef MOHAA_PORT
+	CM_PatchMemory( qfalse );
+#endif
 	_R( 9 );
 	CM_FreeLump( &lump2 );
 	_R( 10 );
@@ -1068,6 +1087,15 @@ int		CM_NumInlineModels( void ) {
 	return cm.numSubModels;
 }
 
+#ifdef MOHAA_PORT
+void CM_FreeEntityString( void ) {
+	if ( cm.entityString ) {
+		Z_Free( cm.entityString );
+		cm.entityString = NULL;
+	}
+}
+#endif
+
 char	*CM_EntityString( void ) {
 	return cm.entityString;
 }
@@ -1152,8 +1180,14 @@ void CM_InitBoxHull (void)
 
 		// brush sides
 		s = &cm.brushsides[cm.numBrushSides+i];
+#ifdef MOHAA_PORT
+		s->planeNum = cm.numPlanes+i*2+side;
+		s->shaderNum = 0;
+		s->equation = 0;
+#else
 		s->plane = 	cm.planes + (cm.numPlanes+i*2+side);
 		s->surfaceFlags = 0;
+#endif
 
 		// planes
 		p = &box_planes[i*2];

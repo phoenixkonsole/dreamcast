@@ -276,7 +276,7 @@ float CM_ObfuscationTraceThroughBrush(traceWork_t *tw, cbrush_t *brush)
     //
     for (i = 0; i < brush->numsides; i++) {
         side  = brush->sides + i;
-        plane = side->plane;
+        plane = SIDE_PLANE(side);
 
         // adjust the plane distance apropriately for mins/maxs
         //dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );

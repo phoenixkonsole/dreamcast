@@ -26,11 +26,16 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../qcommon/q_shared.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 cLZ77 g_lz77;
 
+#ifdef MOHAA_PORT
+unsigned int *cLZ77::m_pDictionary; // only while compressing
+#else
 unsigned int cLZ77::m_pDictionary[0xffff];
+#endif
 
 static void copy_bytes(unsigned char *dest, unsigned char *from, size_t length)
 {
@@ -201,7 +206,13 @@ int cLZ77::Compress(unsigned char *in, size_t in_len, unsigned char *out, size_t
     }
 
     if (in_len > 13) {
+#ifdef MOHAA_PORT
+        m_pDictionary = (unsigned int *)calloc(0xffff, sizeof(unsigned int));
+#endif
         t  = CompressData(in, in_len, out, out_len);
+#ifdef MOHAA_PORT
+        free(m_pDictionary);
+#endif
         op = out + *out_len;
     } else {
         t = in_len;

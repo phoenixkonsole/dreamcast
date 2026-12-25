@@ -1660,7 +1660,11 @@ typedef enum
 #define MAP_SIZE                ( MAX_MAP_BOUNDS - MIN_MAP_BOUNDS )
 
 #define	GENTITYNUM_BITS		10		// don't need to send any more
+#ifdef MOHAA_PORT
+#define MAX_GENTITIES 768
+#else
 #define	MAX_GENTITIES		(1<<GENTITYNUM_BITS)
+#endif
 
 // entitynums are communicated with GENTITY_BITS, so any reserved
 // values that are going to be communcated over the net need to
@@ -2134,7 +2138,11 @@ typedef struct hdelement_s {
 	int				iVerticalAlign;
 	qboolean		bVirtualScreen;
 
+#ifdef MOHAA_PORT
+	char			string[ 128 ];
+#else
 	char			string[ MAX_STRING_CHARS ];
+#endif
 	char			fontName[ MAX_RES_NAME ];
 
 	struct fontheader_s *pFont;

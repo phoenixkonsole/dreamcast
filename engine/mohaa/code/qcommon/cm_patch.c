@@ -374,10 +374,28 @@ PATCH COLLIDE GENERATION
 */
 
 static	int				numPlanes;
+#ifdef MOHAA_PORT
+static	patchPlane_t	*planes;
+#else
 static	patchPlane_t	planes[MAX_PATCH_PLANES];
+#endif
 
 static	int				numFacets;
+#ifdef MOHAA_PORT
+static	facet_t			*facets;
+
+void CM_PatchMemory( qboolean on ) {
+	if ( on ) {
+		planes = Z_Malloc( MAX_PATCH_PLANES * sizeof( *planes ) );
+		facets = Z_Malloc( MAX_FACETS * sizeof( *facets ) );
+	} else {
+		Z_Free( planes );
+		Z_Free( facets );
+	}
+}
+#else
 static	facet_t			facets[MAX_FACETS];
+#endif
 
 #define	NORMAL_EPSILON	0.0001
 #define	DIST_EPSILON	0.02

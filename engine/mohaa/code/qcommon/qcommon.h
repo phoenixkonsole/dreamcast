@@ -198,7 +198,7 @@ NET
 #define	PORT_ANY			-1
 
 #ifdef MOHAA_PORT
-#define MAX_RELIABLE_COMMANDS 64
+#define MAX_RELIABLE_COMMANDS 32
 #else
 #define	MAX_RELIABLE_COMMANDS	512			// max string commands buffered for restransmit
 #endif
@@ -256,7 +256,11 @@ void		NET_LeaveMulticast6(void);
 void		NET_Sleep(int msec);
 
 
+#ifdef MOHAA_PORT
+#define MAX_MSGLEN 16384
+#else
 #define	MAX_MSGLEN				49152		// max length of a message, which may
+#endif
 											// be fragmented into multiple packets
 
 #define MAX_DOWNLOAD_WINDOW		48	// ACK window of 48 download chunks. Cannot set this higher, or clients

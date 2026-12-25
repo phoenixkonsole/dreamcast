@@ -26,6 +26,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../qcommon/bg_compat.h"
 #include "../gamespy/sv_gamespy.h"
 
+#ifdef MOHAA_PORT
+void CM_FreeEntityString( void );
+#endif
+
 static char last_mapname[ MAX_QPATH ];
 static int g_iSvsTimeFixupCount;
 static int *g_piSvsTimeFixups[ 2048 ];
@@ -403,7 +407,9 @@ void SV_CreateBaseline( void ) {
 		//
 		// take current state as baseline
 		//
+#ifndef MOHAA_PORT
 		sv.svEntities[entnum].baseline = ent->s;
+#endif
 	}
 }
 
@@ -795,6 +801,9 @@ void SV_SpawnServer( const char *server, qboolean loadgame, qboolean restart, qb
 
 		// tell the game dll to spawn entities
 		ge->SpawnEntities( CM_EntityString(), svs.time );
+#ifdef MOHAA_PORT
+		CM_FreeEntityString();
+#endif
 
 		UI_LoadResource( "*140" );
 

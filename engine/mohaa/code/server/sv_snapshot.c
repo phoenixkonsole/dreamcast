@@ -100,7 +100,13 @@ static void SV_EmitPacketEntities( clientSnapshot_t *from, clientSnapshot_t *to,
 
 		if ( newnum < oldnum ) {
 			// this is a new entity, send it from the baseline
+#ifdef MOHAA_PORT
+			entityState_t	null;
+			MSG_GetNullEntityState( &null );
+			MSG_WriteDeltaEntity (msg, &null, newent, qtrue, sv.frameTime);
+#else
 			MSG_WriteDeltaEntity (msg, &sv.svEntities[newnum].baseline, newent, qtrue, sv.frameTime);
+#endif
 			newindex++;
 			continue;
 		}

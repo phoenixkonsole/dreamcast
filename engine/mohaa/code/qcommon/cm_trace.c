@@ -177,7 +177,7 @@ void CM_TestBoxInBrush( traceWork_t *tw, cbrush_t *brush ) {
 		// need to test the remainder
 		for ( i = 6 ; i < brush->numsides ; i++ ) {
 			side = brush->sides + i;
-			plane = side->plane;
+			plane = SIDE_PLANE(side);
 
 			// find the closest point on the capsule to the plane
 			t = DotProduct( plane->normal, sphere.offset );
@@ -200,7 +200,7 @@ void CM_TestBoxInBrush( traceWork_t *tw, cbrush_t *brush ) {
 		// need to test the remainder
 		for ( i = 6 ; i < brush->numsides ; i++ ) {
 			side = brush->sides + i;
-			plane = side->plane;
+			plane = SIDE_PLANE(side);
 
 			// adjust the plane distance apropriately for mins/maxs
 			dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );
@@ -538,7 +538,7 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 			//
 			for( i = 0; i < brush->numsides; i++ ) {
 				side = brush->sides + i;
-				plane = side->plane;
+				plane = SIDE_PLANE(side);
 
 				// find the closest point on the capsule to the plane
 				t = DotProduct( plane->normal, sphere.offset );
@@ -600,7 +600,7 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 			//
 			for( i = 0; i < brush->numsides; i++ ) {
 				side = brush->sides + i;
-				plane = side->plane;
+				plane = SIDE_PLANE(side);
 
 				// adjust the plane distance apropriately for mins/maxs
 				dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );
@@ -668,7 +668,7 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 				}
 				tw->trace.fraction = enterFrac;
 				tw->trace.plane = *clipplane;
-				tw->trace.surfaceFlags = leadside->surfaceFlags;
+				tw->trace.surfaceFlags = SIDE_FLAGS(leadside);
 				tw->trace.shaderNum = leadside->shaderNum;
 				tw->trace.contents = brush->contents;
 			}
@@ -689,7 +689,7 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 		//
 		for( i = 0; i < brush->numsides; i++ ) {
 			side = brush->sides + i;
-			plane = side->plane;
+			plane = SIDE_PLANE(side);
 
 			// adjust the plane distance apropriately for mins/maxs
 			dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );
@@ -747,19 +747,19 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 				if( CM_TraceThroughFence( tw, brush, leadside, enterFrac ) ) {
 					tw->trace.fraction = enterFrac;
 					tw->trace.plane = *clipplane;
-					tw->trace.surfaceFlags = leadside->surfaceFlags;
+					tw->trace.surfaceFlags = SIDE_FLAGS(leadside);
 					tw->trace.shaderNum = leadside->shaderNum;
 					tw->trace.contents = brush->contents;
 					return;
 				}
 			}
 
-			if( ( leaveFrac2 < 1.0 ) && ( leadside2->surfaceFlags & SURF_BACKSIDE ) ) {
+			if( ( leaveFrac2 < 1.0 ) && ( SIDE_FLAGS(leadside2) & SURF_BACKSIDE ) ) {
 				if( leaveFrac2 < tw->trace.fraction ) {
 					if( CM_TraceThroughFence( tw, brush, leadside2, leaveFrac ) ) {
 						tw->trace.fraction = leaveFrac2;
 						tw->trace.plane = *clipplane2;
-						tw->trace.surfaceFlags = leadside2->surfaceFlags;
+						tw->trace.surfaceFlags = SIDE_FLAGS(leadside2);
 						tw->trace.shaderNum = leadside2->shaderNum;
 						tw->trace.contents = brush->contents;
 						return;
@@ -1572,7 +1572,7 @@ qboolean CM_SightTraceThroughBrush( traceWork_t *tw, cbrush_t *brush )
 			//
 			for( i = 0; i < brush->numsides; i++ ) {
 				side = brush->sides + i;
-				plane = side->plane;
+				plane = SIDE_PLANE(side);
 
 				// find the closest point on the capsule to the plane
 				t = DotProduct( plane->normal, sphere.offset );
@@ -1630,7 +1630,7 @@ qboolean CM_SightTraceThroughBrush( traceWork_t *tw, cbrush_t *brush )
 			//
 			for( i = 0; i < brush->numsides; i++ ) {
 				side = brush->sides + i;
-				plane = side->plane;
+				plane = SIDE_PLANE(side);
 
 				// adjust the plane distance apropriately for mins/maxs
 				dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );
@@ -1696,7 +1696,7 @@ qboolean CM_SightTraceThroughBrush( traceWork_t *tw, cbrush_t *brush )
 		//
 		for( i = 0; i < brush->numsides; i++ ) {
 			side = brush->sides + i;
-			plane = side->plane;
+			plane = SIDE_PLANE(side);
 
 			// adjust the plane distance apropriately for mins/maxs
 			dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );
@@ -1754,7 +1754,7 @@ qboolean CM_SightTraceThroughBrush( traceWork_t *tw, cbrush_t *brush )
 				}
 			}
 
-			if( ( leaveFrac2 < 1.0 ) && ( leadside2->surfaceFlags & SURF_BACKSIDE ) ) {
+			if( ( leaveFrac2 < 1.0 ) && ( SIDE_FLAGS(leadside2) & SURF_BACKSIDE ) ) {
 				if( leaveFrac2 < tw->trace.fraction ) {
 					if( CM_TraceThroughFence( tw, brush, leadside2, leaveFrac ) ) {
 						return qfalse;

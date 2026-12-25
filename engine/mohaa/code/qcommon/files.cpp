@@ -211,7 +211,11 @@ static const unsigned pak_checksums[] = {
 //#define PRE_RELEASE_TADEMO
 
 #define MAX_ZPATH			256
+#ifdef MOHAA_PORT
+#define MAX_SEARCH_PATHS 32
+#else
 #define	MAX_SEARCH_PATHS	4096
+#endif
 #define MAX_FILEHASH_SIZE	1024
 
 typedef struct fileInPack_s {

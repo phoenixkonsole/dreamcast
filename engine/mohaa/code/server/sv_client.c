@@ -366,7 +366,9 @@ void SV_DirectConnect( netadr_t from ) {
 	char		userinfo[MAX_INFO_STRING];
 	int			i;
 	client_t	*cl, *newcl;
+#ifndef MOHAA_PORT
 	static client_t	temp; // static variable, otherwise it causes a stack overflow
+#endif
 	gentity_t	*ent;
 	int			clientNum;
 	int			version;
@@ -525,8 +527,10 @@ void SV_DirectConnect( netadr_t from ) {
 		challengeptr->connected = qtrue;
 	}
 
+#ifndef MOHAA_PORT
 	newcl = &temp;
 	Com_Memset (newcl, 0, sizeof(client_t));
+#endif
 
 	// if there is already a slot for this ip, reuse it
 	for (i=0,cl=svs.clients ; i < sv_maxclients->integer ; i++,cl++) {
@@ -611,7 +615,11 @@ gotnewcl:
 	// build a new connection
 	// accept the new client
 	// this is the only place a client_t is ever initialized
+#ifdef MOHAA_PORT
+	Com_Memset (newcl, 0, sizeof(client_t));
+#else
 	*newcl = temp;
+#endif
 	clientNum = newcl - svs.clients;
 	ent = SV_GentityNum( clientNum );
 	newcl->gentity = ent;
@@ -875,7 +883,11 @@ static void SV_SendClientGameState( client_t *client ) {
 	//Com_Memset( &nullstate, 0, sizeof( nullstate ) );
 	MSG_GetNullEntityState( &nullstate );
 	for ( start = 0 ; start < MAX_GENTITIES; start++ ) {
+#ifdef MOHAA_PORT
+		break;
+#else
 		base = &sv.svEntities[start].baseline;
+#endif
 		if ( !base->number ) {
 			continue;
 		}
