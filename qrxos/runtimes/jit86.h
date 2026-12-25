@@ -38,7 +38,7 @@ extern void qrx_sync_code(void *p, size_t n);
 #define J86_WARM 3                      /* runs in the interpreter before a block is translated */
 
 typedef struct j86_site { uint32_t tag, delta, eip; struct j86_site *next; } j86_site;
-typedef struct j86_exit { uint8_t *code, *stub; struct j86_exit *next; uint32_t eip; } j86_exit;
+typedef struct j86_exit { uint8_t *code, *stub; struct j86_exit *next; uint32_t eip; uint16_t *at; } j86_exit;  /* at: the jump through `code`, a BRA while that is near enough */
 typedef struct j86_block {
     uint32_t eip, end;
     uint8_t *code;
@@ -92,13 +92,24 @@ static void j86_forget_page(x86cpu *c, uint32_t a)              /* no access may
     for (s = j->sites; s; s = s->next) if (s->tag == pn << 12) s->tag = J86_NOPAGE;
     if (!(pn >> 12)) *seen &= ~bit;                             /* (higher pages share the bit) */
 }
+/* MOV.L code,R0; JMP @R0; NOP takes several times as long as BRA; NOP */
+static int j86_early;                   /* the block has not run yet. An emulator may take ages over code that changes later */
+static void j86_aim(j86_exit *x, uint8_t *code)
+{
+    int32_t d = (int32_t)(code - (uint8_t *)x->at - 4) >> 1;
+    uint16_t a, b = 0x402B;
+    if (j86_early && code != x->stub && d >= -2048 && d < 2048) { a = (uint16_t)(0xA000 | (d & 0xFFF)); b = 9; }
+    else a = (uint16_t)(0xD000 | ((uint8_t *)&x->code - (uint8_t *)((uintptr_t)x->at & ~(uintptr_t)3) - 4) >> 2);
+    x->code = code;
+    if (x->at[0] != a) { x->at[0] = a; x->at[1] = b; J86_SYNC(x->at, 4); }
+}
 static void j86_kill(j86_state *j, j86_block *b)
 {
     j86_block **p = &j->hash[(b->eip ^ b->eip >> 11) & (J86_BLOCKS - 1)];
     j86_exit *x;
     j86_jump *t = &j->jump[b->eip & (J86_HASH - 1)];
     for (; *p; p = &(*p)->hnext) if (*p == b) { *p = b->hnext; break; }
-    for (x = b->in; x; x = x->next) x->code = x->stub;
+    for (x = b->in; x; x = x->next) j86_aim(x, x->stub);
     b->in = NULL;
     if (t->eip == b->eip) t->eip = b->eip + 1;
     b->eip = J86_DEAD;

@@ -257,8 +257,9 @@ tree('win32', {
              # flat memory
              ('uint32_t qw_hole_lo, qw_hole_hi;\n', 'uint32_t qw_hole_lo, qw_hole_hi;\n#include "flat_dc.h"\n'),
              ('        w->heap_top = qw_hole_hi;\n        if (w->heap_mapped', '        flat_full(w);\n        w->heap_top = qw_hole_hi;\n        if (w->heap_mapped'),
-             ('fresh:\n', 'fresh:\n    if (flat_tight(w, n)) return 0;\n'),
-             ('    if (w->heap_limit || n <= QW_SMALL_MAX) return qw_alloc(w, n);', '    if (w->heap_limit || n <= QW_SMALL_MAX || (w->cpu.flat && w->heap_top + n + 32u <= qw_hole_lo)) return qw_alloc(w, n);'),
+             ('fresh:\n', 'fresh:\n    if (flat_tight(w, n)) return 0;\n    if ((a = flat_extra(w, n))) goto got;\n'),
+             ('    if (!a) return;\n    for (pp = &g_hash', '    if (!a || flat_extra_free(w, a)) return;\n    for (pp = &g_hash'),
+             ('    if (w->heap_limit || n <= QW_SMALL_MAX) return qw_alloc(w, n);', '    if (w->heap_limit || n <= QW_SMALL_MAX || (w->cpu.flat && (w->heap_top + n + 32u <= qw_hole_lo || flat_can(n)))) return qw_alloc(w, n);'),
              ('    c->hle_base = QW_THUNK_BASE;', '    flat_begin(w, b, (uint32_t)n);\n    c->hle_base = QW_THUNK_BASE;'),
              ('    w->rand_seed = 1;\n', '    flat_heap(w);\n    w->rand_seed = 1;\n'),
              ('    free(b);\n    qw_file_hold(path); ', '    if (qw_flat_image) flat_code(b, qw_flat_image);\n    free(b);\n    qw_file_hold(path); '),
@@ -299,7 +300,18 @@ struct qwin; uint32_t qw_flat_free(void *w);
                      ('    uint8_t *p = x86_host_ptr(&w->cpu, a);\n    if (!p) return 0;', '    if ((a & ~X86_PAGE_MASK) != mix_page) { mix_page = a & ~X86_PAGE_MASK; mix_mem = x86_host_ptr(&w->cpu, mix_page); }\n    uint8_t *p = mix_mem + (a & X86_PAGE_MASK);\n    if (!mix_mem) return 0;'),
                      ('if (g_board < 0) g_board = R64(0) == BOARD_ID_MAGIC;', 'if (g_board < 0) g_board = dcs_open();'), ('R32(AUDIO_QUEUED)', 'dcs_queued()'),
                      ('    R64(AUDIO_ADDR) = (uint64_t)(uintptr_t)g_out;\n    R32(AUDIO_FRAMES) = n;\n    R32(AUDIO_GO) = 1;', '    dcs_put(g_out, n);')],
-    'threads.c': [('#include <ucontext.h>', ''), ('#elif defined(__m68k64__)', '#elif defined(QRX_DC)\n#include "co_dc.h"\n#elif defined(__m68k64__)'),
+    'threads.c': [# the stacks of threads that have ended are free again, and so are their places when there is no other
+                  ('    uint32_t id, start, param, teb, exit_code;', '    uint32_t id, start, param, teb, exit_code, stack;'),
+                  ('    if (i >= QT_MAX) return -1;\n    t = &g_t[i];', '''    for (k = 1; k < QT_MAX; k++) if (g_t[k].used && g_t[k].done && k != g_cur) {
+        t = &g_t[k];
+        if (t->cstack) { free(t->cstack); t->cstack = NULL; qw_free(w, t->stack); qw_free(w, t->teb); t->stack = t->teb = 0; }
+        if (i >= QT_MAX) i = k;
+    }
+    if (i >= QT_MAX) return -1;
+    t = &g_t[i];'''),
+                  ('    int i;\n    qthread *t;\n    uint32_t stack, teb, top;', '    int i, k;\n    qthread *t;\n    uint32_t stack, teb, top;'),
+                  ('{ free(t->cstack); t->cstack = NULL; return -1; }', '{ free(t->cstack); t->cstack = NULL; qw_free(w, stack); qw_free(w, teb); return -1; }\n    t->stack = stack;'),
+                  ('#include <ucontext.h>', ''), ('#elif defined(__m68k64__)', '#elif defined(QRX_DC)\n#include "co_dc.h"\n#elif defined(__m68k64__)'),
                   ('#define QT_CSTACK (256u * 1024u)', '#define QT_CSTACK (64u * 1024u)'), ('#define QT_GUEST_STACK (1024u * 1024u)', '#define QT_GUEST_STACK (256u * 1024u)'),
                   ('if (!stack_bytes || stack_bytes < 64u * 1024u) stack_bytes', 'if (stack_bytes < 64u * 1024u || stack_bytes > 256u * 1024u) stack_bytes')],
     'compat.c': [('#elif defined(__linux__)\n    /* a host build', '#elif defined(QRX_DC)\n    { char cmd[120], err[160]; extern void *qrx_launch(const char *, const char *, void *, char *, int); extern void *qcon_current(void);\n    snprintf(cmd, sizeof cmd, "-P \\"%s\\"", p->file);\n    if (!qrx_launch("/cd/Runtimes/qrx-win32", cmd, qcon_current(), err, sizeof err)) { qw_log(w, "%s", err); return 0; }\n    p->started = 1; return 1; }\n#elif defined(__linux__)\n    /* a host build'),
@@ -343,7 +355,8 @@ const qhle qw_extra[] = {
     { "comdlg32", "FindTextW", 1, x_ok0 }, { "comdlg32", "ReplaceTextW", 1, x_ok0 },''')], 'dplay.c': [('#define DP_QUEUE_MAX 2048', '#define DP_QUEUE_MAX 64')],
     'modern.c': [('static char names[1024][SH_PATH];', 'static char names[128][SH_PATH];'), ('names, 1024);', 'names, 128);')],
     # the status bar places itself at the bottom of its parent and shows its parts' texts
-    'kernel.c': [('FN(k_VirtualProtect) { if (a[3])', 'FN(k_VirtualProtect) { if (a[2] & 0xCCu) x86_text(C, a[0], a[1], 1); if (a[3])'),
+    'kernel.c': [('    if (!a[0] && (a[2] & 0x2000u)) return va_note', '    if (a[0]) { extern uint32_t qw_flat_commit(qwin *, uint32_t, uint32_t); uint32_t r = qw_flat_commit(w, a[0], n); if (r) return r; }\n    if (!a[0] && (a[2] & 0x3000u) == 0x2000u) { extern uint32_t qw_flat_reserve(qwin *, uint32_t); uint32_t r = qw_flat_reserve(w, n); if (r) return r; }\n    if (!a[0] && (a[2] & 0x2000u)) return va_note'),
+                 ('FN(k_VirtualProtect) { if (a[3])', 'FN(k_VirtualProtect) { if (a[2] & 0xCCu) x86_text(C, a[0], a[1], 1); if (a[3])'),
                  ('p < QW_THUNK_BASE + 0x01000000u', 'p < QW_THUNK_BASE + qw_at.thunks'), ('QW_THUNK_BASE + 0x01000000u - p', 'QW_THUNK_BASE + qw_at.thunks - p'),
                  ('q < QW_THUNK_BASE + 0x01000000u', 'q < QW_THUNK_BASE + qw_at.thunks'), ('< QW_THUNK_BASE + 0x01000000u)) base', '< QW_THUNK_BASE + qw_at.thunks)) base'),
                  ("static const wchar16 st[] = { 'S', 'T', 'A', 'T', 'I', 'C', 0 };", "static const wchar16 st[] = { 'm','s','c','t','l','s','_','s','t','a','t','u','s','b','a','r','3','2', 0 };"),
@@ -422,7 +435,8 @@ const qhle qw_extra[] = {
                ('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
                ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),
                ('x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);', 'if (!g_vga) g_vga = calloc(4, 65536);\n    if (g_vga) x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);')],
-    'gdi.c': [('    if (d && d->bitmap) dib_sync(w, d->bitmap);', '''    if (d && d->win && d->s) {            /* DirectDraw may have taken the window's picture away: backend_dc.c */
+    'gdi.c': [('    if (!n) return;\n    if (s->pix) {', '    { extern int qw_flat_picture(int, int); if (!n && qw_flat_picture(w, h)) n = (uint32_t *)calloc((size_t)w * (size_t)h, 4); }\n    if (!n) return;\n    if (s->pix) {'),
+              ('    if (d && d->bitmap) dib_sync(w, d->bitmap);', '''    if (d && d->win && d->s) {            /* DirectDraw may have taken the window's picture away: backend_dc.c */
         qwnd *t = win_top(w, W(w, d->win));
         qw_gdi_used = 1;
         if (t && d->s == &t->surf && !t->surf.pix) surf_resize(&t->surf, t->cw, t->ch);

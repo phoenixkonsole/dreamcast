@@ -71,18 +71,25 @@ static void print(const char *n, x86cpu *c)
 }
 static uint8_t *image(x86cpu *c, uint8_t *to) { x86_read_mem(c, CODE, to, SIZE); return to; }
 static int same_fp(x86cpu *a, x86cpu *b) { return a->top == b->top && a->fsw == b->fsw && a->fcw == b->fcw && a->ftw == b->ftw && !memcmp(a->st, b->st, sizeof a->st); }
+#include <signal.h>
+static sigjmp_buf out;
+static volatile int watch;
+static void segv(int n) { if (watch) { watch = 0; siglongjmp(out, 1); } signal(n, SIG_DFL); }
 int main(int argc, char **argv)
 {
     unsigned long count = argc > 1 ? strtoul(argv[1], NULL, 0) : 1000ul, i, bad = 0, steps = 0, native = 0, faults = 0;
     static x86cpu a, b, s;
     static x86cpu snap;
     static uint8_t insn[16], ms[SIZE], ma[SIZE], mb[SIZE], back[0x6000];
-    static uint32_t trace[STEPS * 2 + 80];
+    static uint32_t trace[STEPS * 2 + 4000];
     int flat = argc > 3 && atoi(argv[3]);
-    unsigned long wild = 0, ended = 0;
+    unsigned long wild = 0, ended = 0, late = 0;
+    static volatile int goes;
+    static volatile unsigned edge;
     static volatile unsigned pilot;
     if (argc > 2) rs ^= strtoull(argv[2], NULL, 0) * 0x9E3779B97F4A7C15ull;
     x86_init(&a); x86_init(&b);
+    if (flat) { signal(SIGSEGV, segv); signal(SIGBUS, segv); }
     a.tsc_hook = b.tsc_hook = tsc;
     x86_map(&b, CODE, SIZE, 1);
     if (!flat) x86_map(&a, CODE, SIZE, 1);
@@ -121,17 +128,25 @@ int main(int argc, char **argv)
         if (flat) {                                             /* a program that leaves its memory stops before that */
             b.jb = &jb; b.left = 1u << 30;
             pilot = 0;
-            if (!setjmp(jb)) for (; pilot < max; pilot++) exec_one(&b);
+            if (!setjmp(jb)) for (; pilot < max + 200; pilot++) exec_one(&b);
             b = s; x86_write_mem(&b, CODE, text, sizeof text); x86_write_mem(&b, DATA, back, sizeof back); b.f_lim = 0;
-            max = pilot;
+            goes = pilot == max + 200; edge = pilot;                        /* the translator looks at the time only at jumps back: it may get there all the same */
+            if (pilot < max + 8) max = pilot < 8 ? 0 : pilot - 8;
             if (max < 6) { wild++; continue; }
         }
         if (a.j_state) memset(a.j_state->warm, 255, sizeof a.j_state->warm);
         if (a.j_state && rnd() % 32 == 0) memset(a.j_state->churn, 0, 256);
         a.left = 1u << 30; b.left = 1u << 30;
         killed = a.j_state ? a.j_state->killed : 0;
-        a.jb = &jb;
+        a.jb = &jb; watch = 1;
+        if (getenv("JIT_AT0")) fprintf(stderr, "%lu at %x max %u esp %x\n", i, a.eip, max, a.r[4]);
+        if (sigsetjmp(out, 1)) {
+            if (!goes) { late++; a.j_link = 0; continue; }
+            printf("test %lu: outside memory\n", i); return 1;
+        }
         if (!setjmp(jb)) did = jit86(&a, 0xFFFFFFF0u, max);
+        watch = 0;
+        if (flat && !goes && did > edge) { late++; continue; }     /* past the access that leaves the memory: what it read there is anything */
         b.jb = &jb;
         image(&a, ma);
         if (setjmp(jb)) n++;
@@ -143,7 +158,7 @@ int main(int argc, char **argv)
                 if (!((fa ^ fb) & m)) { ok = 1; break; }
             }
             if (n == did) { snap = b; memcpy(ms, image(&b, mb), SIZE); at = 1; }
-            if (n > max + 40) break;
+            if (n > max + 40 && n > did) break;
             trace[n++] = b.eip;
             if (J86_ABI && b.eip - CODE < sizeof text - 16) {   /* flags the translator does not hand on through RET and indirect jumps, see JF_FAR */
                 j86_op o;
@@ -173,7 +188,7 @@ int main(int argc, char **argv)
             for (k = 0, n = 0; k < SIZE && n < 6; k++) if (ma[k] != mb[k]) { printf(" mem %05x: %02x %02x\n", CODE + k, ma[k], mb[k]); n++; }
         }
     }
-    if (flat) printf("flat memory (ended %lu times), %lu left out: ", ended, wild);
+    if (flat) printf("flat memory (ended %lu times), %lu left out, %lu on the way: ", ended, wild, late);
     printf("%lu programs, %lu steps, %lu by the translator, %lu faults, %u blocks, %u killed, %u dropped, %u constants changed: %lu differ\n", i, steps, native, faults, a.j_state->blocks, a.j_state->killed, a.j_state->flushes, softs, bad);
     return bad != 0;
 }

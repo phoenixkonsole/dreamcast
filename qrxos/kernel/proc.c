@@ -46,7 +46,7 @@ void qrx_log(const char *fmt, ...)
 }
 
 /* ------------------------------------------------------------------ memory */
-#define PAD(h) ((h)->size >> 24)
+#define PAD(h) (16u << ((h)->size >> 24))                    /* bytes in front of the program's: 16, or the alignment */
 /* Tests: what a program that ran out of memory holds, by size */
 static void mem_report(QProc *p, size_t want)
 {
@@ -68,6 +68,17 @@ static void mem_report(QProc *p, size_t want)
     qrx_log("no memory for %u bytes: the program has %u KB, the C library %u KB of %u KB", (unsigned)want, (unsigned)p->mem_used / 1024, (unsigned)mi.uordblks / 1024, (unsigned)mi.arena / 1024);
     for (i = 0; i < 24; i++) if (t[i].n) qrx_log("  %6u x %u", (unsigned)t[i].n, (unsigned)t[i].size);
 }
+/* a program that holds memory in advance: give() lets go of n bytes or more, called on the thread that says this */
+void qrx_low_memory(int (*give)(size_t n)) { if (me) { me->give = give; me->giver = thd_get_current(); } }
+static int proc_gives(size_t n)
+{
+    QProc *p = me;
+    int (*f)(size_t) = p && p->giver == thd_get_current() ? p->give : NULL;
+    int ok;
+    if (!f) return 0;
+    p->give = NULL; ok = f(n); p->give = f;
+    return ok;
+}
 void *qrx_memalign(size_t al, size_t n)
 {
     QProc *p = me;
@@ -76,11 +87,13 @@ void *qrx_memalign(size_t al, size_t n)
     if (al < 16) al = 16;
     if (n >= 1u << 24) return NULL;
     if (!p) return memalign(al, n);
+again:
     raw = al > 16 ? memalign(al, n + al) : malloc(n + 16);
+    if (!raw && n < 0x30000 && proc_gives(n + al)) goto again;      /* (programs can do without the big ones) */
     if (!raw) { if (input_debug) mem_report(p, n); return NULL; }
     u = raw + (al > 16 ? al : 16);
     h = (QAlloc *)u - 1;
-    h->size = n | ((u - raw) / 16) << 24;
+    h->size = n | (uint32_t)__builtin_ctz((u - raw) / 16) << 24;
     h->p = p;
     mutex_lock(&plock);
     h->next = p->mem.next; h->prev = &p->mem;
@@ -106,7 +119,7 @@ void qrx_free(void *u)
     own = noted(u);
     if (own) { h->next->prev = h->prev; h->prev->next = h->next; h->p->mem_used -= h->size & 0xFFFFFF; h->prev = h->next = NULL; }
     mutex_unlock(&plock);
-    free(own ? (uint8_t *)u - PAD(h) * 16 : u);
+    free(own ? (uint8_t *)u - PAD(h) : u);
 }
 void *qrx_calloc(size_t a, size_t b)
 {
@@ -126,11 +139,11 @@ void *qrx_realloc(void *u, size_t n)
     old = ((QAlloc *)u - 1)->size & 0xFFFFFF;
     if (n <= old && (n > old / 2 || n > 65536)) {           /* it stays where it is; the C library takes back what is left */
         QAlloc *h = (QAlloc *)u - 1;
-        unsigned pad = PAD(h) * 16;
+        unsigned pad = PAD(h);
         if (old - n < 4096) return u;
         mutex_lock(&plock);
         if (realloc((uint8_t *)u - pad, n + pad) != (uint8_t *)u - pad) arch_panic("realloc moved a block that shrank");
-        h->size = n | pad / 16 << 24; h->p->mem_used -= old - n;
+        h->size = n | (h->size & 0xFF000000u); h->p->mem_used -= old - n;
         mutex_unlock(&plock);
         return u;
     }
@@ -379,7 +392,7 @@ static void cleanup(QProc *p)
     if (p->std) fclose(p->std);
     if (p->in) fclose(p->in);
     p->std = p->in = NULL;
-    for (h = p->mem.next; h != &p->mem; h = n) { n = h->next; free((uint8_t *)(h + 1) - PAD(h) * 16); }
+    for (h = p->mem.next; h != &p->mem; h = n) { n = h->next; free((uint8_t *)(h + 1) - PAD(h)); }
     free(p->image);
     p->image = NULL;
     free(p->args); free(p->args0);

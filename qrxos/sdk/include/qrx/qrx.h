@@ -141,6 +141,7 @@ void qrx_mutex_unlock(void *m);
 void qrx_mutex_free(void *m);
 void *qrx_memalign(size_t align, size_t n);
 void *qrx_spare_memory(size_t *n);                           /* zeroed texture memory, slower; the program's until it ends */
+void qrx_low_memory(int (*give)(size_t n));                  /* called when there are not n (few) bytes: 1 some were freed */
 void qrx_meminfo(uint32_t *freeb, uint32_t *total, uint32_t *vfree);
 int  qrx_cpu_load(void);                                     /* percent */
 int  qrx_net_up(char *ip, int n);                            /* 1 connected */

@@ -23,6 +23,7 @@ static int drop_pictures(qwin *w)
     for (i = 1; i < QW_MAXWND; i++) if (w->wnd[i].used && w->wnd[i].surf.pix) { free(w->wnd[i].surf.pix); w->wnd[i].surf.pix = NULL; n++; }
     return n;
 }
+int qw_flat_give(size_t n);             /* flat_dc.h */
 static void dc_create(qwin *w, qwnd *t)
 {
     int again = 1;
@@ -43,7 +44,8 @@ retry:
         b->q = qwin_open(popup ? t->x : t->x > 4 ? t->x - 4 : 0, popup ? t->y - b->mbh : t->y - b->mbh > 24 ? t->y - b->mbh - 24 : 0,
                          t->cw, t->ch + b->mbh, title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
     }
-    if (!b->q && again && (again = 0, drop_pictures(w))) goto retry;
+    if (!b->q && again == 1 && (again = 2, drop_pictures(w))) goto retry;
+    if (!b->q && again && (again = 0, qw_flat_give((t->cw + 40u) * (t->ch + b->mbh + 40u) * 2u))) goto retry;
     if (!b->q) { uint32_t f, a, v; qrx_meminfo(&f, &a, &v); free(b); qw_log(w, "no memory for a window of %dx%d (%lu KB free, %lu KB of video memory)", t->cw, t->ch, (unsigned long)f / 1024, (unsigned long)v / 1024); return; }
     b->q->icon = 0x3B82F6;
     b->q->user = b;

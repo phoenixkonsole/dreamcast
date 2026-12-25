@@ -95,6 +95,7 @@ struct QProc {
     semaphore_t sem;
     QAlloc mem;
     uint32_t mem_used; int mem_told;
+    int (*give)(size_t n); struct kthread *giver;               /* qrx_low_memory */
     void *aros;                           /* struct Process of the AROS API */
     void (*on_break)(struct QProc *);
     void (*on_exit)(struct QProc *);

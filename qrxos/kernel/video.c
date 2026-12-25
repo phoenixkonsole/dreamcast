@@ -135,6 +135,7 @@ static void upload(void *tex, const uint16_t *pix, int spitch, int x, int y, int
 /* ------------------------------------------------------------------ windows */
 int wm_listed(QWin *w) { return !(w->flags & (QWF_SHELL | QWF_DESKTOP | QWF_HIDDEN | QWF_POPUP)); }
 
+static void over_gone(QWin *w), over_forget(QWin *w);
 static int win_memory(QWin *w, int nw, int nh)
 {
     int sw = (w->flags & QWF_SCALED) ? w->src_w : nw, sh = (w->flags & QWF_SCALED) ? w->src_h : nh;
@@ -156,6 +157,7 @@ static int win_memory(QWin *w, int nw, int nh)
         for (i = 0; i < ch; i++) memcpy(pix + (w->bt + i) * pitch + w->bl, w->bm.pix + (w->bt + i) * w->bm.pitch + w->bl, cw * 2);
     }
     free(w->bm.pix);
+    over_gone(w);
     video_free_later(w->tex);
     w->bm.pix = pix; w->bm.w = sw; w->bm.h = sh; w->bm.pitch = pitch;
     w->tex = tex; w->tex_pitch = SHEET_W; w->tex_h = sh;
@@ -268,6 +270,7 @@ void qwin_close(QWin *w)
     if (peek_win == w) peek_win = NULL;
     if (wm_active == w) { wm_active = NULL; activate_top(); }
     qgl_window_gone(w);
+    over_gone(w); over_forget(w);
     video_free_later(w->tex);
     free(w->bm.pix);
     qrx_unlock();
@@ -415,6 +418,85 @@ void video_proc_gone(QProc *p)
     if (x < 0) { src -= x; cw += x; x = 0; } if (y < 0) { src -= y * pitch; ch += y; y = 0; } \
     if (x + cw > w->bm.w) cw = w->bm.w - x; if (y + ch > w->bm.h) ch = w->bm.h - y; \
     if (cw <= 0 || ch <= 0) return; } while (0)
+/* A window without a backing that shows 8-bit pictures of one size at one place, as games do: the picture
+ * is a texture with a palette, which the PowerVR colours itself, and lies over the window. One at a time. When
+ * something else is drawn there, it goes into the window, and that window is served the ordinary way for a
+ * while: for twice as many pictures each time. */
+static struct { QWin *w; uint8_t *tex; int x, y, cw, ch, tw, th; uint16_t pal[256]; } over;
+static QWin *over_not;
+static unsigned over_wait, over_long;
+static void over_end(void) { if (over.tex) video_free_later(over.tex); over.tex = NULL; over.w = NULL; }
+static void over_gone(QWin *w) { if (over.w == w) over_end(); }
+static void over_forget(QWin *w) { if (over_not == w) { over_not = NULL; over_long = 0; } }
+/* where 4 x 8 pixels are: their bits in turn, y first; a wide texture is squares side by side */
+static uint32_t over_at(unsigned x, unsigned y)
+{
+    uint32_t a = 0;
+    int i, b = __builtin_ctz(over.tw < over.th ? over.tw : over.th);
+    for (i = 0; i < b; i++) a |= (uint32_t)(y >> i & 1) << 2 * i | (uint32_t)(x >> i & 1) << (2 * i + 1);
+    return a | (uint32_t)((over.tw > over.th ? x : y) >> b) << 2 * b;
+}
+static void over_put(const uint8_t *src, int pitch)
+{
+    static uint32_t ax[256];
+    int i, j;
+    for (i = 0; i < over.cw; i += 4) ax[i >> 2] = over_at(i, 0);
+    sq_lock(over.tex);
+    for (j = 0; j < over.ch; j += 8, src += 8 * pitch) {
+        uint8_t *to = over.tex + over_at(0, j);
+        for (i = 0; i < over.cw; i += 4) {
+            const uint8_t *r = src + i;
+            uint32_t *q = SQ_MASK_DEST(to + ax[i >> 2]), a, b, m = 0xFF00FF00u, p, o;
+#define ROW(v) do { v = *(const uint32_t *)(const void *)r; r += pitch; } while (0)
+#define PAIR(k) do { ROW(a); ROW(b); p = a ^ ((a ^ b << 8) & m); a >>= 8; o = a ^ ((a ^ b) & m); \
+            __asm__("swap.w %1,%0\n\txtrct %2,%0" : "=&r"(a) : "r"(p), "r"(o)); q[k] = a; \
+            __asm__("swap.w %1,%0\n\txtrct %0,%2" : "=&r"(a), "+r"(o), "+r"(p)); q[k + 2] = p; } while (0)
+            PAIR(0); PAIR(1); q += 4; PAIR(0); PAIR(1);
+#undef PAIR
+#undef ROW
+            sq_flush(q - 4);
+        }
+    }
+    sq_unlock();
+}
+/* the picture into the window itself */
+static void over_leave(void)
+{
+    int i, j;
+    if (!over.w) return;
+    for (j = 0; j < over.ch; j++) {
+        volatile uint16_t *d = (volatile uint16_t *)over.w->tex + (over.y + j) * over.w->tex_pitch + over.x;
+        for (i = 0; i < over.cw; i += 4) {
+            uint32_t a = over_at(i, j & ~7);
+            int k;
+            for (k = 0; k < 4; k++) d[i + k] = over.pal[*(volatile uint8_t *)(over.tex + a + over_at(k, j & 7))];
+        }
+    }
+    over_not = over.w; over_long = over_long ? over_long * 2 : 30; if (over_long > 100000) over_long = 100000;
+    over_wait = over_long;
+    over_end();
+}
+static void over_touch(QWin *w, int x, int y, int cw, int ch)
+{ if (over.w == w && x < over.x + over.cw && over.x < x + cw && y < over.y + over.ch && over.y < y + ch) over_leave(); }
+static int over_blit(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint16_t *pal, int cw, int ch)
+{
+    int i;
+    if (over.w == w && (over.x != x || over.y != y || over.cw != cw || over.ch != ch)) over_touch(w, x, y, cw, ch);
+    if (over.w != w) {
+        if (over.w || (over_not == w && over_wait && over_wait--) || cw < 256 || ch < 128 || (cw & 7) || (ch & 7)) return 0;
+        over.tw = pot(cw); over.th = pot(ch);
+        if (!(over.tex = sheet_alloc(SHEET_W, (over.tw * over.th / 2 + SHEET_W - 1) / SHEET_W))) return 0;
+        over.w = w; over.x = x; over.y = y; over.cw = cw; over.ch = ch;
+        memset(over.pal, 0, sizeof over.pal);
+        pvr_set_pal_format(PVR_PAL_RGB565);
+        for (i = 0; i < 256; i++) pvr_set_pal_entry(i, 0);
+    }
+    if (((uintptr_t)src | pitch) & 3) { over_leave(); return 0; }
+    if (memcmp(over.pal, pal, sizeof over.pal))
+        for (i = 0; i < 256; i++) if (over.pal[i] != pal[i]) pvr_set_pal_entry(i, over.pal[i] = pal[i]);
+    over_put(src, pitch);
+    return 1;
+}
 /* one row; without a backing 16-bit writes go to texture memory in 32-bit pairs */
 static void put_row(QWin *w, int x, int y, const uint16_t *row, int n)
 {
@@ -434,6 +516,7 @@ void qwin_blit32(QWin *w, int x, int y, const uint32_t *src, int pitch, int cw, 
     CLIP_BLIT();
     if (cw > QRX_SCREEN_W) cw = QRX_SCREEN_W;
     qrx_lock();
+    over_touch(w, x, y, cw, ch);
     for (j = 0; j < ch; j++, src += pitch) {
         for (i = 0; i < cw; i++) { uint32_t c = src[i]; row[i] = ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x1F); }
         put_row(w, x, y + j, row, cw);
@@ -446,6 +529,7 @@ void qwin_blit16(QWin *w, int x, int y, const uint16_t *src, int pitch, int cw, 
     int j;
     CLIP_BLIT();
     qrx_lock();
+    over_touch(w, x, y, cw, ch);
     for (j = 0; j < ch; j++, src += pitch) put_row(w, x, y + j, src, cw);
     qrx_unlock();
     if (w->bm.pix) qwin_damage(w, x, y, cw, ch); else need = 1;
@@ -479,7 +563,8 @@ void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint
     CLIP_BLIT();
     if (cw > QRX_SCREEN_W) cw = QRX_SCREEN_W;
     qrx_lock();
-    if (!w->bm.pix && !(((uintptr_t)w->tex + x * 2) & 31) && !(w->tex_pitch & 15) && !(cw & 15)) {
+    if (!w->bm.pix && over_blit(w, x, y, src, pitch, pal, cw, ch)) ch = 0;
+    else if (!w->bm.pix && !(((uintptr_t)w->tex + x * 2) & 31) && !(w->tex_pitch & 15) && !(cw & 15)) {
         rows8((uint8_t *)w->tex + (y * w->tex_pitch + x) * 2, w->tex_pitch * 2, src, pitch, pal, cw, ch);
         ch = 0;
     }
@@ -545,6 +630,12 @@ static void draw_win(QWin *w, float x, float y, float ww, float hh, float *z, in
     }
     picture(w->tex, w->bm.w, w->bm.h, x, y, ww, hh, alpha, *z, scaled);
     *z += 0.1f;
+    if (over.w == w) {
+        float kx = ww / w->bm.w, ky = hh / w->bm.h;
+        quad(over.tex, PVR_TXRFMT_PAL8BPP | PVR_TXRFMT_8BPP_PAL(0) | PVR_TXRFMT_TWIDDLED, over.tw, over.th, scaled || video_overscan_pct ? SMOOTH : 0, x + over.x * kx, y + over.y * ky,
+             over.cw * kx, over.ch * ky, (float)over.cw / over.tw, (float)over.ch / over.th, (uint32_t)alpha << 24 | 0xFFFFFF, *z);
+        *z += 0.1f;
+    }
     if (w->gl) {                                        /* the 3D picture over the client area */
         float kx = ww / w->bm.w, ky = hh / w->bm.h;
         picture(w->gl, w->gl_w, w->gl_h, x + w->bl * kx, y + w->bt * ky, (w->bm.w - w->bl - w->br) * kx, (w->bm.h - w->bt - w->bb) * ky, alpha, *z, 1);
