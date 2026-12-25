@@ -80,3 +80,14 @@ def posed(skeleton, meshes, channels):
                 out[i] += weight * (m @ np.array(offset) + t)
         result.append((name, index, out, np.array([v[1] for v in verts])))
     return result
+
+
+def read_collapse(data):
+    """Per surface: into which vertex every vertex merges, and at which detail (0 = first)."""
+    surfaces, _, _, at = struct.unpack_from('<4i', data, 72)
+    out = []
+    for _ in range(surfaces):
+        _, verts, _, _, _, collapse, end, order = struct.unpack_from('<8i', data, at + 68)
+        out.append((np.frombuffer(data, '<i4', verts, at + collapse), np.frombuffer(data, '<i4', verts, at + order)))
+        at += end
+    return out

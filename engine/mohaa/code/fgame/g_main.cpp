@@ -920,10 +920,12 @@ void G_RegisterSounds(void)
 
     if (g_target_game >= TG_MOHTA) {
         gi.GlobalAlias_Clear();
+#ifndef MOHAA_PORT // there is no client that would do it
     } else if (!dedicated->integer) {
         // In 1.11 and below, the entire ubersound folder is parsed
         // only in dedicated mode
         return;
+#endif
     }
 
     fileList = gi.FS_ListFiles("ubersound/", "scr", qfalse, &numFiles);
