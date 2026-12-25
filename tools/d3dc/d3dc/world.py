@@ -278,10 +278,14 @@ class LightImages:
     def __init__(self, vfs):
         self.vfs = vfs
         self.defs = {}
+        self.no_light = set()       # fog and blend lights, the game draws them
         for e in vfs.files("materials/", ".mtr"):
             text = re.sub(r"//[^\n]*|/\*.*?\*/", "", vfs.read(e.name).decode("latin-1"), flags=re.S)
             for m in re.finditer(r"(?m)^\s*(?:material\s+)?(lights/[^\s{]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", text):
                 self.defs.setdefault(m[1].lower(), m[2])
+            for m in re.finditer(r"(?m)^[ \t]*(?:material\s+)?([\w./\-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", text):
+                if re.search(r"(?i)\b(?:fog|blend)light\b", re.sub(r'"[^"]*"', "", m[2])):
+                    self.no_light.add(m[1].lower())
         self.cache = {}
         self.entities = entitydefs.load(vfs)
         self.scripted = set()       # $names in scripts
@@ -391,9 +395,19 @@ class Light:
         return _sample(self.proj, s, t) * fall * self.color
 
 
+MOVERS = re.compile(r"idMover|idElevator|idRotater|idPlat|idDoor|idBobber|idPendulum|idSplinePath|idAI|idActor|idMoveable|idAnimated", re.I)
+
+
+def moves(entity: dict, lib: LightImages) -> bool:
+    """can it carry a light away from its place?"""
+    return bool(MOVERS.match(lib.entities.resolve(entity.get("classname", "")).get("spawnclass", "")))
+
+
 def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
     out = []
     # whoever is named by another entity can be switched by it
+    movers = {e.get("name", "").lower() for e in entities if moves(e, lib)}
+    binds = {e["name"].lower(): e["bind"].lower() for e in entities if e.get("name") and e.get("bind")}
     named = {v.lower() for e in entities for k, v in e.items() if k not in ("name", "bind", "model", "classname")}
     lamps = 0
     for e in entities:
@@ -402,8 +416,13 @@ def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
             if base.get("spawnclass") != "idLight":
                 continue
             e = base | e
-        if e.get("nodiffuse", "0") == "1":
+        if e.get("nodiffuse", "0") == "1" or e.get("texture", "").lower() in lib.no_light:
             continue
+        # its light goes with it: the game takes it off the map then (dcMoved)
+        carried, seen = binds.get(e.get("name", "").lower()), set()
+        while carried and carried not in movers and carried not in seen:
+            seen.add(carried)
+            carried = binds.get(carried)
         off = any(e.get(k, "0") == "1" for k in ("start_off", "extinguished"))
         own = e.get("name", "").lower()
         switched = own and (own in named or own in lib.scripted or "extinguished" in e or e.get("break", "0") == "1"
@@ -413,7 +432,7 @@ def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
         light = Light(e, lib)
         if light.color.max() <= 0:
             continue
-        light.lamp = bool(own and (switched or lib.flickers(e.get("texture")))) and lamps < MAX_LAMPS
+        light.lamp = bool(own and (switched or carried in movers or lib.flickers(e.get("texture")))) and lamps < MAX_LAMPS
         if off:
             if not light.lamp:
                 continue
@@ -571,6 +590,57 @@ class Lamps:
 
 
 # ------------------------------------------------------------------ geometry
+
+def fog_boxes(entities: list[dict], lib: LightImages) -> list[tuple]:
+    """origin, axis and radius of the fog lights"""
+    out = []
+    for e in entities:
+        if e.get("texture", "").lower() in lib.no_light and not e.get("light_target"):
+            r = float(e.get("light", 300) or 300)
+            out.append((_vec(e.get("light_origin") or e.get("origin")),
+                        _axis(e | {"rotation": e["light_rotation"]} if e.get("light_rotation") else e),
+                        np.maximum(_vec(e.get("light_radius"), (r, r, r)), 1.0)))
+    return out
+
+
+def cut_at_fog(v: np.ndarray, idx: np.ndarray, boxes: list[tuple]):
+    """The renderer computes fog per corner. It begins at the upper side of its
+    light and is full 125 units below: corners there keep it from the wall above."""
+    for origin, axis, radius in boxes:
+        for depth in (0.0, 60.0, 125.0):
+            p = (v[:, :3] - origin) @ axis.T
+            t = p[idx]
+            near = ((t.min(1) <= radius) & (t.max(1) >= -radius)).all(1)
+            h = p[:, 2] - (radius[2] - depth)
+            h = np.where(np.abs(h) < 1.0, 0.0, h)
+            side = np.sign(h)[idx]
+            cut = near & (side.min(1) < 0) & (side.max(1) > 0)
+            if depth >= radius[2] * 2 or not cut.any():
+                continue
+            verts, tris, made = [v], [idx[~cut]], {}
+
+            def corner(a, b):
+                key = (min(a, b), max(a, b))
+                if key not in made:
+                    a, b = key
+                    made[key] = len(v) + len(made)
+                    verts.append((v[a] + (v[b] - v[a]) * (h[a] / (h[a] - h[b])))[None])
+                return made[key]
+            new = []
+            for tri in idx[cut].tolist():
+                for sign in (1, -1):
+                    poly = []
+                    for k in range(3):
+                        a, b = tri[k], tri[(k + 1) % 3]
+                        if h[a] * sign >= 0:
+                            poly.append(a)
+                        if h[a] * h[b] < 0:
+                            poly.append(corner(a, b))
+                    new += [(poly[0], poly[k], poly[k + 1]) for k in range(1, len(poly) - 1)]
+            v = np.concatenate(verts).astype(v.dtype)
+            idx = np.concatenate(tris + [np.array(new, idx.dtype)])
+    return v, idx
+
 
 def split_edges(v: np.ndarray, idx: np.ndarray, limit: float = MAX_EDGE):
     """Halve edges longer than the limit. The decision depends on the edge
@@ -750,6 +820,7 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
     k = 0, 1, ... without a gap"""
     entities = parse_entities(map_raw)
     lights = map_lights(entities, lib)
+    boxes = fog_boxes(entities, lib)
     lamps = Lamps(lights)
     by_name = {e["name"]: e for e in entities if "name" in e}
 
@@ -826,6 +897,8 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
             tris = np.concatenate([s.indexes.reshape(-1, 3) + o for s, o in zip(same, ofs)])
             mat = mats[same[0].material.lower()]
             if not mat.deform:       # the engine needs the quads
+                if area and boxes:
+                    v, tris = cut_at_fog(v, tris, boxes)
                 # what has lamps of its own is a small sky with a fine gradient
                 v, tris = split_edges(v, tris, MAX_EDGE if mat.spectrum == "0" else 32.0)
             rgb = bake_linear(v[:, :3] @ axis + origin, v[:, 5:8] @ axis, lights, casters, mat.spectrum)

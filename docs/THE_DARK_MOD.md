@@ -88,7 +88,6 @@ bekommen. Die Dateien des Creators erneuert `make -C dc GAME=tdm creator`.
 ## Offen
 
 - Missionen ganz durchspielen, echte Hardware
-- Lichter an beweglichen Dingen beleuchten nichts
 - Einige Klänge fehlen, zum Beispiel Kleiderrascheln und Schritte auf Teppich.
   Den Ton hat noch niemand abgehört
 - KI hört nicht durch Portale zwischen Kartenteilen
