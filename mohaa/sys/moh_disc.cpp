@@ -14,14 +14,14 @@ static constexpr long kPiece = 64 * 1024;
 alignas(32) static char piece[kPiece];
 static int pieceFile = -1;
 static long pieceAt, pieceSize;
-static struct { char path[128]; int fd; long size; } files[8];
+static struct { char path[128]; int fd; long size; } files[24];
 static int count;
 
 bool discOpen(Disc &disc, const char *path) {
     int i = 0;
     while (i < count && strcmp(files[i].path, path)) ++i;
     if (i == count) {
-        if (count == 8 || strlen(path) >= sizeof(files[0].path)) return false;
+        if (count == 24 || strlen(path) >= sizeof(files[0].path)) { printf("[moh] Error: too many files or too long a path: %s\n", path); return false; }
         int fd = open(path, O_RDONLY);
         if (fd < 0) return false;
         strcpy(files[i].path, path);

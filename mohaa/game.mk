@@ -70,7 +70,7 @@ dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 dc_OPT   ?= -Os -fstack-usage
-dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_dc moh_sample
+dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_map moh_draw moh_view moh_dc moh_sample
 $(eval $(call platform,host))
 $(eval $(call platform,bake))
 $(eval $(call platform,dc))

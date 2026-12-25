@@ -27,9 +27,9 @@ import skel
 
 NODRAW_SURF = 0x80
 SKY_SURF = 0x4
-SOLID, PLAYERCLIP = 0x1, 0x10000
 KINDS = {'opaque': 0, 'test': 1, 'blend': 2, 'add': 3, 'filter': 4}
 GAMMA = 1.35                      # brighter in the dark, for television sets
+PIECE = 4096                      # vertices
 SCALE = 4                         # positions: quarter units in 16 bits
 
 
@@ -202,6 +202,10 @@ class Geometry:
             self.surfaces.append(None)
             return
         low, high = v['p'].min(0), v['p'].max(0)
+        if self.nverts // PIECE != (self.nverts + len(v) - 1) // PIECE:
+            fill = -self.nverts % PIECE     # the program keeps the vertices in pieces
+            self.verts.append(np.zeros(fill, v.dtype))
+            self.nverts += fill
         self.surfaces.append(struct.pack('<2I2H2h3h3h', self.nverts, self.nindexes, len(v), len(index),
                                          material, page, *low, *high))
         self.verts.append(v)
@@ -259,7 +263,6 @@ def world(bsp, textures, geometry, pages):
         geometry.add(columns[:, :3], columns[:, 3:5], columns[:, 5:7], colour, tris, textures.get(name), page)
         count['surfaces'] += 1
     first_terrain = len(geometry.surfaces)
-    heights = []
     for i in range(0, len(bsp.terrain), 388):
         _, scale, s, t = bsp.terrain[i:i + 4]
         tc = np.array(struct.unpack_from('<8f', bsp.terrain, i + 4)).reshape(2, 2, 2)
@@ -274,9 +277,8 @@ def world(bsp, textures, geometry, pages):
         tris = [(a, b, c) for a, b, c in grid(9, 9)]
         page = page if page < len(pages) else -1
         geometry.add(pos, uv, light, light_at(pages, page, light), tris, textures.get(names[shader][0]), page)
-        heights.append(struct.pack('<2h', x * 64, y * 64) + h.astype('<i2').tobytes() + bytes(2))
         count['terrain'] += 1
-    return names, first_terrain, b''.join(heights), count
+    return names, first_terrain, count
 
 
 def reduce_mesh(index, collapse, target):
@@ -347,9 +349,18 @@ def static_models(files, bsp, textures, limit=500):
     return (b''.join(parts), join(verts, '<f4'), join(indexes, '<u2'), b''.join(placed), join(light, '<u2')), skipped
 
 
-def visibility(bsp):
-    clusters, size = struct.unpack_from('<2i', bsp.vis)
-    return struct.pack('<2i', clusters, size) + bsp.vis[8:8 + clusters * size]
+def boxes(bsp):
+    """Boxes of the tree around everything, and which static models lie in a leaf."""
+    def box(rows, at):
+        return np.concatenate([np.clip(rows[:, at:at + 3], -32768, 32767), np.clip(rows[:, at + 3:at + 6], -32768, 32767)], 1)
+    nodes, leafs = bsp.rows('nodes', '<i4'), bsp.rows('leafs', '<i4')
+    return (box(nodes, 3).astype('<i2').tobytes(),
+            np.concatenate([box(leafs, 2), leafs[:, 14:15], leafs[:, 15:16]], 1).astype('<u2').tobytes())
+
+
+def movers(bsp):
+    """Surfaces of the brush models: doors, gates, everything that moves."""
+    return b''.join(bsp.models[i + 24:i + 32] for i in range(0, len(bsp.models), 40))
 
 
 def start_point(bsp):
@@ -372,18 +383,6 @@ def far_plane(files, name):
         found = re.search(r'\$world\s+farplane_color\s+\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)', code)
         colour = tuple(float(v) for v in found.groups()) if found else colour
     return (distance, *colour)
-
-
-def collision(bsp, names):
-    """Planes, brushes that stop the player, and the tree to find them."""
-    sides = bsp.rows('sides', '<i4')
-    out_sides, brushes = [], []
-    for first, number, shader in bsp.rows('brushes', '<i4'):
-        solid = names[shader][2] & (SOLID | PLAYERCLIP)
-        brushes.append((len(out_sides), number if solid else 0))
-        if solid:
-            out_sides += [int(sides[k][0]) for k in range(first, first + number)]
-    return (np.array(out_sides, '<u2').tobytes(), np.array(brushes, '<u4').tobytes())
 
 
 def sky(files, textures, bsp, names):
@@ -416,7 +415,7 @@ def main():
     pages = np.frombuffer(bsp.lightmaps, 'u1').reshape(-1, 128, 128, 3)
     pages = brighten(np.minimum(pages, 127), 127)
     geometry = Geometry()
-    names, first_terrain, heights, count = world(bsp, textures, geometry, pages)
+    names, first_terrain, count = world(bsp, textures, geometry, pages)
     models, skipped = static_models(files, bsp, textures)
     faces = sky(files, textures, bsp, names)
     first_page = len(textures.info)
@@ -426,15 +425,13 @@ def main():
 
     textures.finish()
     nothing = struct.pack('<2I2H2h3h3h', *([0] * 12))
-    sides, brushes = collision(bsp, names)
+    node_boxes, leaf_boxes = boxes(bsp)
     start = start_point(bsp)
     sections = [
         ('SURF', b''.join(s or nothing for s in geometry.surfaces)),
         ('VERT', b''.join(v.tobytes() for v in geometry.verts)),
         ('INDX', b''.join(i.tobytes() for i in geometry.indexes)),
-        ('NODE', bsp.nodes), ('LEAF', bsp.leafs), ('PLAN', bsp.planes),
-        ('LSUR', bsp.leafsurfaces), ('LBRU', bsp.leafbrushes), ('LTER', bsp.terrainindexes), ('LSTA', bsp.staticindexes),
-        ('VISI', visibility(bsp)), ('BSID', sides), ('BRUS', brushes), ('HGHT', heights),
+        ('NBOX', node_boxes), ('LBOX', leaf_boxes), ('LSTA', bsp.staticindexes), ('MODL', movers(bsp)),
         ('MPAR', models[0]), ('MVER', models[1]), ('MIDX', models[2]), ('MPLA', models[3]), ('MLIT', models[4]),
         ('INFO', struct.pack('<8f8i', *start, *far_plane(files, sys.argv[2]), first_terrain, first_page, *faces)),
         ('MATS', b''.join(struct.pack('<H4BHI', size, form, kind, flags, 0, 0, length)
@@ -447,7 +444,7 @@ def main():
     for tag, data in sections:
         table += struct.pack('<4s2I', tag.encode(), base + len(body), len(data))
         body += data + bytes(-len(data) % 32)
-    head = struct.pack('<4s3I', b'MOH1', len(sections), base + len(body), 0) + table
+    head = struct.pack('<4s3I', b'MOH2', len(sections), base + len(body), 0) + table
     with open(os.path.join(sys.argv[3], 'map.dat'), 'wb') as f:
         f.write(head + bytes(base - len(head)) + body)
     with open(os.path.join(sys.argv[3], 'map.tex'), 'wb') as f:

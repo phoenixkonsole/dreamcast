@@ -2,6 +2,7 @@
 // holes (leaves, fences), and blended ones. The lightmaps are a second,
 // multiplied layer in the blended list ("destination times two").
 #include "moh_draw.h"
+#include "moh_disc.h"
 #include <kos.h>
 #include <dc/pvr.h>
 #include <dc/matrix.h>
@@ -13,12 +14,12 @@
 DrawStats drawStats;
 
 namespace {
-constexpr float kNear = 4, kWidth = 640, kHeight = 480, kFov = 80;
-constexpr int kCache = 24000, kMaxSurfaces = 6000, kMaxModels = 400, kVertexBuffer = 1408 * 1024;
+constexpr float kNear = 4, kWidth = 640, kHeight = 480;
+constexpr int kCache = 24000, kMaxSurfaces = 6000, kMaxModels = 400, kMaxMovers = 64, kVertexBuffer = 1408 * 1024;
 constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
 
 struct Point { float x, y, w; };        // screen position times w
-struct Visible { uint16_t surface; int16_t next; int32_t point; };
+struct Visible { uint16_t surface; int16_t next; int16_t mover; int32_t point; };
 struct VisibleModel { uint16_t placed; };
 
 pvr_ptr_t *memory;
@@ -29,10 +30,14 @@ Visible *visible;
 int visibleCount;
 VisibleModel models[kMaxModels];
 int modelCount;
+matrix_t movers[kMaxMovers] __attribute__((aligned(32)));    // camera and place in one
+int moverCount, loadedMover;
+const Map *scene;
+Vec viewer;
 int16_t *first;                         // per material: chain of surfaces
 uint32_t *surfaceFrame, *modelFrame;
 uint32_t frame;
-Plane frustum[5];
+struct Plane { Vec n; float d; } frustum[5];
 float farAway;
 matrix_t camera __attribute__((aligned(32)));
 
@@ -158,16 +163,17 @@ template <class Get> void strips(const uint16_t *index, int count, const Point *
     }
 }
 
-void setCamera(Vec eye, float yaw, float pitch) {
-    float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
-    Vec ahead{cp * cy, cp * sy, sp}, right{sy, -cy, 0}, up{-sp * cy, -sp * sy, cp};
-    float focus = kWidth / 2 / tanf(kFov * F_PI / 360);
+void setCamera(const Camera &c) {
+    constexpr float k = F_PI / 180;
+    float cy = cosf(c.yaw * k), sy = sinf(c.yaw * k), cp = cosf(c.pitch * k), sp = -sinf(c.pitch * k), cr = cosf(c.roll * k), sr = sinf(c.roll * k);
+    Vec eye = c.eye, ahead{cp * cy, cp * sy, sp}, right0{sy, -cy, 0}, up0{-sp * cy, -sp * sy, cp};
+    Vec right = right0 * cr - up0 * sr, up = up0 * cr + right0 * sr;
+    float side = tanf(c.fov * k / 2), height = side * kHeight / kWidth, focus = kWidth / 2 / side;
     Vec x = right * focus + ahead * (kWidth / 2), y = up * -focus + ahead * (kHeight / 2);
     // columns: x, y (times w), unused, w
     float m[4][4] = {{x.x, y.x, 0, ahead.x}, {x.y, y.y, 0, ahead.y}, {x.z, y.z, 0, ahead.z},
                      {-dot(x, eye), -dot(y, eye), 1, -dot(ahead, eye)}};
     memcpy(camera, m, sizeof(m));
-    float side = tanf(kFov * F_PI / 360), height = side * kHeight / kWidth;
     Vec n[5] = {ahead * side + right, ahead * side - right, ahead * height + up, ahead * height - up, ahead * -1};
     for (int i = 0; i < 5; ++i) {
         n[i] = n[i] * (1 / sqrtf(dot(n[i], n[i])));
@@ -189,48 +195,11 @@ bool ballInside(Vec at, float radius) {
     return true;
 }
 
-void addSurface(const Map &map, int number) {
-    if (surfaceFrame[number] == frame) return;
-    surfaceFrame[number] = frame;
-    const Surface &s = map.surfaces[number];
+void add(int number, int mover) {
+    const Surface &s = scene->surfaces[number];
     if (!s.indexes || visibleCount == kMaxSurfaces) return;
-    float low[3], high[3];
-    for (int k = 0; k < 3; ++k) { low[k] = s.low[k] * 0.25f; high[k] = s.high[k] * 0.25f; }
-    if (!boxInside(low, high)) return;
-    visible[visibleCount] = {uint16_t(number), first[s.material], -1};
+    visible[visibleCount] = {uint16_t(number), first[s.material], int16_t(mover), -1};
     first[s.material] = int16_t(visibleCount++);
-}
-
-void collect(const Map &map, Vec eye) {
-    visibleCount = modelCount = usedPoints = 0;
-    ++frame;
-    memset(first, -1, map.materials.count * sizeof(*first));
-    int cluster = map.leafs[map.leafAt(eye)].cluster;
-    int stack[128], depth = 0;
-    stack[depth++] = 0;
-    while (depth) {
-        int n = stack[--depth];
-        const int32_t *low = n >= 0 ? map.nodes[n].mins : map.leafs[-1 - n].mins, *high = low + 3;
-        float l[3] = {float(low[0]), float(low[1]), float(low[2])}, h[3] = {float(high[0]), float(high[1]), float(high[2])};
-        if (!boxInside(l, h)) continue;
-        if (n >= 0) {
-            if (depth < 126) { stack[depth++] = map.nodes[n].child[0]; stack[depth++] = map.nodes[n].child[1]; }
-            continue;
-        }
-        const Leaf &leaf = map.leafs[-1 - n];
-        if (!map.sees(cluster, leaf.cluster)) continue;
-        for (int i = 0; i < leaf.surfaces; ++i) addSurface(map, map.leafSurfaces[leaf.surface + i]);
-        for (int i = 0; i < leaf.terrains; ++i) addSurface(map, map.info->terrain + map.leafTerrain[leaf.terrain + i]);
-        for (int i = 0; i < leaf.models; ++i) {
-            int m = map.leafModels[leaf.model + i];
-            if (modelFrame[m] == frame) continue;
-            modelFrame[m] = frame;
-            if (map.placed[m].parts && modelCount < kMaxModels && ballInside(map.placed[m].origin, map.placed[m].radius))
-                models[modelCount++].placed = uint16_t(m);
-        }
-    }
-    drawStats.surfaces = visibleCount;
-    drawStats.models = modelCount;
 }
 
 // Corners of a surface on the screen, kept for the layer of the light.
@@ -239,7 +208,11 @@ const Point *project(const Map &map, Visible &v, const Surface &s) {
         if (usedPoints + s.verts > kCache) return nullptr;
         v.point = usedPoints;
         usedPoints += s.verts;
-        const Vertex *from = &map.verts[s.vert];
+        const Vertex *from = map.vertex(s.vert);
+        if (v.mover != loadedMover) {
+            loadedMover = v.mover;
+            mat_load(v.mover < 0 ? &camera : &movers[v.mover]);
+        }
         Point *to = points + v.point;
         for (int i = 0; i < s.verts; ++i, ++from, ++to) {
             float x = from->p[0] * 0.25f, y = from->p[1] * 0.25f, z = from->p[2] * 0.25f, w;
@@ -258,6 +231,7 @@ bool lightmapped(const Surface &s, const Point *p) {
 
 void drawSurfaces(const Map &map, int list) {
     mat_load(&camera);
+    loadedMover = -1;
     for (size_t m = 0; m < map.materials.count; ++m) {
         if (first[m] < 0 || listOf(map.materials[m]) != list) continue;
         send(headers[m]);
@@ -265,7 +239,7 @@ void drawSurfaces(const Map &map, int list) {
             const Surface &s = map.surfaces[visible[n].surface];
             const Point *p = project(map, visible[n], s);
             if (!p) { drawStats.dropped += s.verts; continue; }
-            const Vertex *v = &map.verts[s.vert];
+            const Vertex *v = map.vertex(s.vert);
             bool layered = list == PVR_LIST_OP_POLY && lightmapped(s, p);
             strips(&map.indexes[s.index], s.indexes, p, [&](int k) {
                 return Corner{p[k], v[k].t[0] * (1 / 256.f), v[k].t[1] * (1 / 256.f), layered ? 0xffffffffu : colour(v[k].c)};
@@ -282,7 +256,7 @@ void drawLight(const Map &map) {
         const Point *p = points + visible[n].point;
         if (!lightmapped(s, p)) continue;
         if (page != s.page) send(lightHeaders[page = s.page]);
-        const Vertex *v = &map.verts[s.vert];
+        const Vertex *v = map.vertex(s.vert);
         strips(&map.indexes[s.index], s.indexes, p, [&](int k) {
             return Corner{p[k], v[k].l[0] * (1 / 65536.f), v[k].l[1] * (1 / 65536.f), 0xffffffffu};
         });
@@ -330,7 +304,7 @@ void drawSky(const Map &map, Vec eye) {
     float size = farAway * 1.5f;
     mat_load(&camera);
     for (int i = 0; i < 6; ++i) {
-        if (map.info->sky[i] < 0) continue;
+        if (map.info[0].sky[i] < 0) continue;
         Point p[4];
         for (int k = 0; k < 4; ++k) {
             Vec at = eye + (sides[i][0] + sides[i][1] * (k & 1 ? 1.f : -1.f) + sides[i][2] * (k & 2 ? 1.f : -1.f)) * size;
@@ -338,7 +312,7 @@ void drawSky(const Map &map, Vec eye) {
             mat_trans_single3_nodivw(x, y, z, w);
             p[k] = {x, y, w};
         }
-        send(headers[map.info->sky[i]]);
+        send(headers[map.info[0].sky[i]]);
         strips(index, 4, p, [&](int k) { return Corner{p[k], k & 1 ? 0.998f : 0.002f, k & 2 ? 0.998f : 0.002f, 0xffffffffu}; });
     }
 }
@@ -357,7 +331,7 @@ bool drawInit(const Map &map, const char *textureFile) {
     size_t n = map.materials.count;
     memory = static_cast<pvr_ptr_t *>(calloc(n, sizeof(*memory)));
     headers = static_cast<pvr_poly_hdr_t *>(aligned_alloc(32, n * sizeof(*headers)));
-    lightHeaders = headers + map.info->page;
+    lightHeaders = headers + map.info[0].page;
     points = static_cast<Point *>(malloc(kCache * sizeof(*points)));
     visible = static_cast<Visible *>(malloc(kMaxSurfaces * sizeof(*visible)));
     first = static_cast<int16_t *>(malloc(n * sizeof(*first)));
@@ -366,23 +340,23 @@ bool drawInit(const Map &map, const char *textureFile) {
     uint32_t most = 0;
     for (size_t i = 0; i < n; ++i) if (map.materials[i].bytes > most) most = map.materials[i].bytes;
     uint8_t *buffer = static_cast<uint8_t *>(aligned_alloc(32, (most + 63) & ~31u));
-    FILE *f = fopen(textureFile, "rb");
-    if (!memory || !headers || !points || !visible || !first || !surfaceFrame || !modelFrame || !buffer || !f) return false;
+    Disc f;
+    bool found = discOpen(f, textureFile);
+    if (!memory || !headers || !points || !visible || !first || !surfaceFrame || !modelFrame || !buffer || !found) return false;
     for (size_t i = 0; i < n; ++i) {
         const Material &m = map.materials[i];
         uint32_t bytes = (m.bytes + 31) & ~31u;
         memory[i] = pvr_mem_malloc(bytes);
-        if (!memory[i] || fread(buffer, 1, bytes, f) != bytes) {
+        if (!memory[i] || discRead(f, buffer, bytes) != bytes) {
             printf("[moh] texture %d of %d does not fit or is cut off\n", int(i), int(n));
             return false;
         }
         pvr_txr_load(buffer, memory[i], bytes);
-        bool light = int(i) >= map.info->page;
+        bool light = int(i) >= map.info[0].page;
         compile(m, memory[i], light ? PVR_LIST_TR_POLY : listOf(m), headers[i], light);
     }
-    fclose(f);
     free(buffer);
-    for (int side : map.info->sky) if (side >= 0) {     // no fog, no culling
+    for (int side : map.info[0].sky) if (side >= 0) {     // no fog, no culling
         pvr_poly_cxt_t c;
         const Material &m = map.materials[side];
         pvr_poly_cxt_txr(&c, PVR_LIST_OP_POLY, format(m), m.size, m.size, memory[side], PVR_FILTER_BILINEAR);
@@ -391,7 +365,7 @@ bool drawInit(const Map &map, const char *textureFile) {
         c.txr.uv_clamp = PVR_UVCLAMP_UV;
         pvr_poly_compile(&headers[side], &c);
     }
-    const Info &info = *map.info;
+    const Info &info = map.info[0];
     farAway = info.far > 0 ? info.far : 12000;
     pvr_set_bg_color(info.fog[0], info.fog[1], info.fog[2]);
     if (info.far > 0) {
@@ -402,17 +376,63 @@ bool drawInit(const Map &map, const char *textureFile) {
     return true;
 }
 
-void drawFrame(const Map &map, Vec eye, float yaw, float pitch) {
-    budget = kVertexBuffer / 32 - 1500;
+void drawBegin(const Map &map, const Camera &c) {
+    scene = &map;
+    viewer = c.eye;
     drawStats = {};
-    setCamera(eye, yaw, pitch);
-    collect(map, eye);
+    visibleCount = modelCount = usedPoints = moverCount = 0;
+    ++frame;
+    memset(first, -1, map.materials.count * sizeof(*first));
+    setCamera(c);
+}
+
+bool drawBoxInside(const int16_t *low, const int16_t *high) {
+    float l[3] = {float(low[0]), float(low[1]), float(low[2])}, h[3] = {float(high[0]), float(high[1]), float(high[2])};
+    return boxInside(l, h);
+}
+bool drawBallInside(Vec at, float radius) { return ballInside(at, radius); }
+
+void drawSurface(int number) {
+    if (surfaceFrame[number] == frame) return;
+    surfaceFrame[number] = frame;
+    const Surface &s = scene->surfaces[number];
+    if (!s.indexes) return;
+    float low[3], high[3];
+    for (int k = 0; k < 3; ++k) { low[k] = s.low[k] * 0.25f; high[k] = s.high[k] * 0.25f; }
+    if (boxInside(low, high)) add(number, -1);
+}
+
+void drawPlaced(int number) {
+    if (modelFrame[number] == frame) return;
+    modelFrame[number] = frame;
+    const Placed &m = scene->placed[number];
+    if (m.parts && modelCount < kMaxModels && ballInside(m.origin, m.radius)) models[modelCount++].placed = uint16_t(number);
+}
+
+void drawMover(int number, const Vec axis[3], Vec origin) {
+    if (size_t(number) >= scene->movers.count || moverCount == kMaxMovers) return;
+    matrix_t own __attribute__((aligned(32))) = {
+        {axis[0].x, axis[0].y, axis[0].z, 0}, {axis[1].x, axis[1].y, axis[1].z, 0}, {axis[2].x, axis[2].y, axis[2].z, 0}, {origin.x, origin.y, origin.z, 1}};
+    mat_load(&camera);
+    mat_apply(&own);
+    mat_store(&movers[moverCount]);
+    const Mover &m = scene->movers[number];
+    for (int i = 0; i < m.surfaces; ++i) add(m.surface + i, moverCount);
+    ++moverCount;
+}
+
+void drawEnd() {
+    const Map &map = *scene;
+    budget = kVertexBuffer / 32 - 1500;
+    drawStats.surfaces = visibleCount;
+    drawStats.models = modelCount;
+    drawStats.movers = moverCount;
     pvr_wait_ready();
     pvr_scene_begin();
     int before = budget;
 
     pvr_list_begin(PVR_LIST_OP_POLY);
-    if (map.info->far <= 0) drawSky(map, eye);      // otherwise the fog closes the view
+    if (map.info[0].far <= 0) drawSky(map, viewer);      // otherwise the fog closes the view
     drawSurfaces(map, PVR_LIST_OP_POLY);
     drawModels(map, PVR_LIST_OP_POLY);
     pvr_list_finish();

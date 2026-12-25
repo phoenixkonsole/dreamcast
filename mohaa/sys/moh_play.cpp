@@ -23,7 +23,6 @@ bool playJoin() {
 
 void playMove(const PlayInput &in, int time) {
     client_t *c = &svs.clients[0];
-    playerState_t *ps = SV_GameClientNum(0);
     usercmd_t cmd = {};
     auto part = [](float v) { return (signed char)(v < -1 ? -127 : v > 1 ? 127 : v * 127); };
     if (c->state != CS_ACTIVE) return;
@@ -31,8 +30,8 @@ void playMove(const PlayInput &in, int time) {
     cmd.serverTime = time;
     cmd.msec = time - c->lastUsercmd.serverTime;
     cmd.buttons = in.buttons;
-    cmd.angles[PITCH] = ANGLE2SHORT(in.pitch) - ps->delta_angles[PITCH];
-    cmd.angles[YAW] = ANGLE2SHORT(in.yaw) - ps->delta_angles[YAW];
+    cmd.angles[PITCH] = ANGLE2SHORT(in.pitch);          // the game adds its own turns
+    cmd.angles[YAW] = ANGLE2SHORT(in.yaw);
     cmd.forwardmove = part(in.forward);
     cmd.rightmove = part(in.side);
     cmd.upmove = part(in.up);

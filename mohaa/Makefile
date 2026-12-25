@@ -1,34 +1,34 @@
-# Medal of Honor: Allied Assault for the Dreamcast
+# From the files of the demo to a disc. The parts: game.mk (program), tools/ (data).
 #
-#   source $KOS_BASE/environ.sh && make -C mohaa     build/mohaa/mohaa.elf
-#   make -C mohaa check MAP=../out/mohaa/map.dat      test on the PC with a converted map
-#   make -C mohaa disc DATA=out/mohaa                 local disc image (contains game data!)
-OUT  := ../build/mohaa
-SRC  := moh_main moh_draw moh_map
-CXXFLAGS_DC := -O2 -std=gnu++17 -fno-exceptions -fno-rtti -ffast-math -ffunction-sections -Wall -Wextra -MMD -MP
+#   make -C mohaa data DEMO=~/mohaa-demo          reads the .pk3 files below DEMO, writes ../out/mohaa
+#   make -C mohaa check                           plays 600 steps on the PC with this data
+#   source $KOS_BASE/environ.sh && make -C mohaa disc
+#
+# "data" and "check" need a 32-bit g++ (g++-multilib), Python 3, numpy and Pillow.
+MAP  := m3l3
+DATA := ../out/mohaa
+FULL := $(DATA)/full
+PROGRAMS := ../build/mohaa
+TOUR :=
+.PHONY: data check disc program
 
-.PHONY: all check disc clean
-all: $(OUT)/mohaa.elf
+data:
+	@test -d "$(DEMO)" || { echo "DEMO=folder with the unpacked demo is missing"; exit 1; }
+	$(MAKE) -f game.mk host bake
+	@mkdir -p $(FULL)/main $(DATA)
+	find "$(realpath $(DEMO))" -iname '*.pk3' -exec ln -sf {} $(abspath $(FULL)/main)/ \;
+	$(PROGRAMS)/bake/mohbake $(FULL)/main +set fs_basepath $(abspath $(FULL))
+	tools/convert.py $(FULL) $(MAP) $(DATA)
+	$(PROGRAMS)/host/mohgame 60 +set dedicated 1 +set fs_debug 1 +set fs_basepath $(abspath $(FULL)) +map $(MAP) > $(DATA)/order.log
+	tools/pack.py $(FULL) $(MAP) $(FULL)/main/anims.dat $(DATA) $(DATA)/order.log
 
-$(OUT)/%.o: sys/%.cpp
-	@mkdir -p $(OUT)
-	kos-c++ $(CXXFLAGS_DC) -c $< -o $@
+check:
+	$(MAKE) -f game.mk host
+	$(PROGRAMS)/host/mohgame 600 +set dedicated 1 +set fs_basepath $(abspath $(DATA)) +map $(MAP) > $(DATA)/check.log
+	@! grep -a 'Error:' $(DATA)/check.log && grep -a '^\[m' $(DATA)/check.log | tail -3
 
-$(OUT)/mohaa.elf: $(SRC:%=$(OUT)/%.o)
-	kos-c++ -Wl,--gc-sections -o $@ $^ -lm
-	@sh-elf-size $@
+program:
+	$(MAKE) -f game.mk dc
 
-$(OUT)/test-map: sys/test_map.cpp sys/moh_map.cpp sys/moh_map.h
-	@mkdir -p $(OUT)
-	g++ -O1 -g -Wall -Wextra -fsanitize=address,undefined -o $@ sys/test_map.cpp sys/moh_map.cpp
-
-check: $(OUT)/test-map
-	$< $(MAP)
-
-disc: $(OUT)/mohaa.elf
-	tools/disc.sh $(OUT)/mohaa.elf $(abspath ../$(DATA)) $(OUT)/disc
-
-clean:
-	rm -rf $(OUT)
-
--include $(SRC:%=$(OUT)/%.d)
+disc: program
+	tools/disc.sh $(PROGRAMS)/dc/mohgame.elf $(DATA) $(PROGRAMS)/disc $(TOUR)
