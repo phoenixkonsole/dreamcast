@@ -89,7 +89,7 @@ echo "== JavaScript"
 echo "== decoders of FFmpeg"
 OUT=$out "$here/ffmpeg.sh"
 codec=$out/codec
-printf 'LDFLAGS += -L%s/libavcodec -L%s/libavutil -lavcodec -lavutil -lm\n' "$codec" "$codec" >>"$src/netsurf/Makefile.config"
+printf 'LDFLAGS += -L%s/libavcodec -L%s/libavutil -lavcodec -lavutil -lm -Wl,--wrap=syscall_gdrom_dma_check\n' "$codec" "$codec" >>"$src/netsurf/Makefile.config"
 
 inst=$src/inst-framebuffer
 export PKG_CONFIG_PATH=$inst/lib/pkgconfig
