@@ -57,6 +57,41 @@ void	SND_free(sndBuffer *v) {
 	inUse += sizeof(sndBuffer);
 }
 
+/* Several packed sounds play at the same time. Their last blocks stay unpacked. */
+#define ADPCM_BLOCKS 6
+static struct { const sndBuffer *chunk; int used; short samples[SND_CHUNK_SIZE_BYTE * 2]; } blocks[ADPCM_BLOCKS];
+short *S_AdpcmBlock( sndBuffer *chunk ) {
+	static int clock;
+	int i, old = 0;
+	if ( !chunk ) {             // behind the end, nobody reads this
+		return blocks[0].samples;
+	}
+	for ( i = 0; i < ADPCM_BLOCKS; i++ ) {
+		if ( blocks[i].chunk == chunk ) {
+			blocks[i].used = ++clock;
+			return blocks[i].samples;
+		}
+		if ( blocks[i].used < blocks[old].used ) {
+			old = i;
+		}
+	}
+	S_AdpcmGetSamples( chunk, blocks[old].samples );
+	blocks[old].chunk = chunk;
+	blocks[old].used = ++clock;
+	return blocks[old].samples;
+}
+static void S_AdpcmForget( const sndBuffer *chunk ) {
+	int i;
+	for ( i = 0; i < ADPCM_BLOCKS; i++ ) {
+		if ( blocks[i].chunk == chunk ) {
+			blocks[i].chunk = NULL;
+			blocks[i].used = 0;
+		}
+	}
+}
+/* loading a level: only as much as fits without throwing out others */
+qboolean SND_HasPlace( void ) { return inUse > 96 * (int)sizeof( sndBuffer ); }
+
 sndBuffer*	SND_malloc(void) {
 	sndBuffer *v;
 redo:
@@ -69,6 +104,7 @@ redo:
 	totalInUse += sizeof(sndBuffer);
 
 	v = freelist;
+	S_AdpcmForget( v );
 	freelist = *(sndBuffer **)freelist;
 	v->next = NULL;
 	return v;
@@ -217,7 +253,7 @@ static qboolean S_LoadInPieces( sfx_t *sfx ) {
 	sndBuffer *chunk = NULL;
 	adpcm_state_t state = { 0 };
 	int left, n, at = 0;
-	qboolean pack = sfx->soundCompressed == qtrue;
+	qboolean pack;
 
 	if ( !f ) {
 		return qfalse;
@@ -230,6 +266,7 @@ static qboolean S_LoadInPieces( sfx_t *sfx ) {
 	sfx->soundData = NULL;
 	sfx->soundLength = f->info.samples;
 	sfx->soundChannels = 1;
+	pack = f->info.samples > 2 * SND_CHUNK_SIZE;      // a quarter of the size
 	sfx->soundCompressionMethod = pack ? 1 : 0;
 	for ( left = f->info.samples; left > 0; left -= n, at += n ) {
 		sndBuffer *next;

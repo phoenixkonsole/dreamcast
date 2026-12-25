@@ -19,6 +19,21 @@ KOS_INIT_FLAGS( INIT_DEFAULT );
 static void *watch( void *t ) {
 	extern char _etext;
 	kthread_t *game = t;
+#if RT_WATCH < 20      /* only the places, many of them, printed together: tools/where.py -p */
+	static uint32_t at[1024];
+	int n = 0;
+	for ( ;; ) {
+		thd_sleep( RT_WATCH );
+		at[n++] = game->context.pc;
+		if ( n == 1024 ) {
+			for ( n = 0; n < 1024; n++ ) {
+				printf( n % 16 ? " %08lx" : "\n[PC] %08lx", (unsigned long)at[n] );
+			}
+			printf( "\n" );
+			n = 0;
+		}
+	}
+#endif
 	for ( ;; ) {
 		uint32_t *sp = (uint32_t *)game->context.r[15], v;
 		int i, n = 0;
@@ -56,7 +71,7 @@ int main( int argc, char **argv ) {
 /* What is left for levels: all but 64 KB of stack, the sounds (1 MB) and what the engine
  * allocates outside of the hunk. */
 #ifndef RT_OUTSIDE_KB
-#define RT_OUTSIDE_KB 3584
+#define RT_OUTSIDE_KB 3776
 #endif
 int RT_HunkSize( void ) {
 	int left = (int)( _arch_mem_top - 65536 - (uint32_t)sbrk( 0 ) );

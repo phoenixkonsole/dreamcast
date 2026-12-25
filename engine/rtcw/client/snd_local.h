@@ -249,6 +249,8 @@ extern cvar_t *s_testsound;
 qboolean S_LoadSound( sfx_t *sfx );
 
 void		SND_free(sndBuffer *v);
+short		*S_AdpcmBlock( sndBuffer *chunk );
+qboolean	SND_HasPlace( void );
 sndBuffer*	SND_malloc( void );
 void		SND_setup( void );
 void		SND_shutdown(void);

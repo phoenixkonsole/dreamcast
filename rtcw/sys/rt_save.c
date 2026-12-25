@@ -319,6 +319,34 @@ static void unpackRead( unpack_t *u, uint8_t *out, int n ) {
 	}
 }
 
+/* for other data in memory; NULL when there is no memory */
+void *RT_Pack( const void *data, int size, int *packedSize ) {
+	pack_t *p = packStart();
+	uint8_t *out = NULL;
+	if ( p ) {
+		packWrite( p, data, size );
+		packEnd( p );
+		if ( p->failed ) {
+			free( p->out );
+		} else {
+			*packedSize = p->size;
+			out = realloc( p->out, p->size );
+		}
+		free( p );
+	}
+	return out;
+}
+int RT_Unpack( const void *packed, int packedSize, void *data, int size ) {
+	unpack_t *u = malloc( sizeof( *u ) );
+	if ( !u ) {
+		return 0;
+	}
+	unpackStart( u, packed, packedSize );
+	unpackRead( u, data, size );
+	free( u );
+	return 1;
+}
+
 /* ---- the saved games in memory */
 #define SAVES 24
 #define KEY 32

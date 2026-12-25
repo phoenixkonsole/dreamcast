@@ -394,6 +394,11 @@ sfxHandle_t S_Base_RegisterSound( const char *name, qboolean compressed ) {
 
 	sfx->inMemory = qfalse;
 	sfx->soundCompressed = compressed;
+#ifdef RTCW_PORT
+	if ( !SND_HasPlace() ) {        // later, when it is played
+		return sfx - s_knownSfx;
+	}
+#endif
 
 //	if (!compressed) {
 	S_memoryLoad( sfx );

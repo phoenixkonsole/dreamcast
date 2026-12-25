@@ -539,6 +539,10 @@ int Q_isnan(float x);
   // Q_ftol must expand to a function name so the pluggable renderer can take
   // its address
   #define Q_ftol lrintf
+  #ifdef __DREAMCAST__    // newlib has it as a slow function
+  #undef Q_ftol
+  static __inline__ long Q_ftol( float f ) { return (long)f; }
+  #endif
   #define Q_SnapVector(vec)\
 	do\
 	{\

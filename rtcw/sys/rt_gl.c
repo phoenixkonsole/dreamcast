@@ -3,6 +3,9 @@
  * or rt_soft.c (PC). Only what the renderer needs: one texture unit, no
  * stencil, no lines. GPL-3.0-or-later.
  */
+#ifdef __DREAMCAST__
+#include <dc/matrix.h>
+#endif
 #include "../../engine/rtcw/renderer/tr_local.h"
 #include "rt_local.h"
 
@@ -44,8 +47,13 @@ void ( APIENTRYP qglActiveTextureARB )( GLenum );
 void ( APIENTRYP qglClientActiveTextureARB )( GLenum );
 void ( APIENTRYP qglMultiTexCoord2fARB )( GLenum, GLfloat, GLfloat );
 /* set, so that the renderer draws with qglDrawElements */
-static void lock( GLint f, GLsizei n ) { }
-static void unlock( void ) { }
+static struct {
+	qboolean on, points, triangles;     // locked; what of the last call is still right
+	const GLuint *idx;
+	int nv, count, n, cull;
+} same;     // the passes of a surface have the same points: they are calculated once
+static void lock( GLint f, GLsizei n ) { same.on = qtrue; same.points = same.triangles = qfalse; }
+static void unlock( void ) { same.on = qfalse; }
 void ( APIENTRYP qglLockArraysEXT )( GLint, GLsizei ) = lock;
 void ( APIENTRYP qglUnlockArraysEXT )( void ) = unlock;
 const GLubyte *( *qglGetStringi )( GLenum, GLuint );
@@ -240,31 +248,60 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 	rtState_t s;
 	int i, n = 0;
 	const float *m = gl.mvp;
-	qboolean ortho;
+	qboolean ortho, reuse, whole = qtrue;
 
 	if ( nv <= 0 || nv > SHADER_MAX_VERTEXES ) {
 		return;
 	}
+	reuse = same.on && same.points && !gl.dirty && same.nv == nv;
+	same.points = same.on;
+	same.nv = nv;
 	if ( gl.dirty ) {
 		mul( gl.m[1][gl.sp[1]], gl.m[0][gl.sp[0]], gl.mvp );
 		gl.dirty = qfalse;
 	}
 	sceneUsed |= gl.depthTest;
+#ifdef __DREAMCAST__
+	if ( !reuse ) {
+		static matrix_t forLoad;        // has the alignment
+		memcpy( forLoad, m, sizeof( forLoad ) );
+		mat_load( &forLoad );
+	}
+#endif
 	ortho = m[3] == 0 && m[7] == 0 && m[11] == 0;
-	for ( i = 0; i < nv; i++ ) {
+	for ( i = 0; i < nv && !reuse; i++ ) {
 		const float *p = (const float *)( pos->p + i * pos->stride );
 		float z = pos->size > 2 ? p[2] : 0, *c = clipPos[i];
+#ifdef __DREAMCAST__
+		float x = p[0], y = p[1], w = 1;
+		mat_trans_nodiv( x, y, z, w );
+		c[0] = x;
+		c[1] = y;
+		c[3] = w;
+#else
 		c[0] = m[0] * p[0] + m[4] * p[1] + m[8] * z + m[12];
 		c[1] = m[1] * p[0] + m[5] * p[1] + m[9] * z + m[13];
 		c[3] = m[3] * p[0] + m[7] * p[1] + m[11] * z + m[15];
-		if ( st ) {
-			const float *t = (const float *)( st->p + i * st->stride );
-			out[i].u = t[0];
-			out[i].v = t[1];
-		}
-		out[i].argb = gl.replace ? 0xffffffff : col ? rgba( col->p + i * col->stride ) : gl.argb;
+#endif
 		if ( ortho || c[3] >= NEARW ) {
 			project( &out[i], c );
+		}
+	}
+	if ( st ) {
+		const char *t = (const char *)st->p;
+		for ( i = 0; i < nv; i++, t += st->stride ) {
+			out[i].u = ( (const float *)t )[0];
+			out[i].v = ( (const float *)t )[1];
+		}
+	}
+	if ( gl.replace || !col ) {
+		uint32_t argb = gl.replace ? 0xffffffff : gl.argb;
+		for ( i = 0; i < nv; i++ ) {
+			out[i].argb = argb;
+		}
+	} else {
+		for ( i = 0; i < nv; i++ ) {
+			out[i].argb = rgba( col->p + i * col->stride );
 		}
 	}
 
@@ -282,6 +319,16 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 		s.dst = RT_INV_SRC_ALPHA;
 	}
 
+	i = gl.cull ? gl.cullFace : 0;
+	if ( reuse && same.triangles && same.idx == idx && same.count == count && same.cull == i ) {
+		if ( same.n ) {
+			RTB_Triangles( &s, out, idxOut, same.n );
+		}
+		return;
+	}
+	same.idx = idx;
+	same.count = count;
+	same.cull = i;
 	for ( i = 0; i + 2 < count; i += 3 ) {
 		int a = idx ? idx[i] : i, b = idx ? idx[i + 1] : i + 1, c = idx ? idx[i + 2] : i + 2;
 		int in = ortho ? 7 : ( clipPos[a][3] >= NEARW ) | ( clipPos[b][3] >= NEARW ) << 1 | ( clipPos[c][3] >= NEARW ) << 2;
@@ -306,12 +353,14 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 			if ( n > MAX_TMP - 3 ) {
 				RTB_Triangles( &s, out, idxOut, n );
 				n = 0;
+				whole = qfalse;
 			}
 		} else {
 			/* cut at the near plane: three or four corners */
 			static const unsigned short fan[6] = { 0, 1, 2, 0, 2, 3 };
 			rtVertex_t p[4];
 			int v[3], k, q = 0;
+			whole = qfalse;
 			v[0] = a; v[1] = b; v[2] = c;
 			for ( k = 0; k < 3; k++ ) {
 				int x = v[k], y = v[( k + 1 ) % 3];
@@ -339,6 +388,8 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 			RTB_Triangles( &s, p, fan, q == 4 ? 6 : 3 );
 		}
 	}
+	same.triangles = whole && same.on;
+	same.n = n;
 	if ( n ) {
 		RTB_Triangles( &s, out, idxOut, n );
 	}
@@ -369,7 +420,9 @@ void qglDrawElements( GLenum mode, GLsizei count, GLenum type, const GLvoid *ind
 	if ( mode != GL_TRIANGLES || !gl.pos.p ) {
 		return;
 	}
-	for ( i = 0; i < count; i++ ) {
+	if ( same.on && same.points && same.idx == idx && same.count == count ) {
+		max = same.nv - 1;
+	} else for ( i = 0; i < count; i++ ) {
 		if ( (int)idx[i] > max ) {
 			max = idx[i];
 		}

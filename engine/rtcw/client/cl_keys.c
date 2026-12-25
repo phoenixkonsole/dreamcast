@@ -2290,6 +2290,16 @@ void CL_KeyDownEvent( int key, unsigned time )
 		activeMenu = VM_Call( uivm, UI_GET_ACTIVE_MENU );
 	}
 
+#ifdef RTCW_PORT	// the mission text waits for a click on its arrow; Start and A do that too
+	if ( activeMenu == UIMENU_PREGAME && ( key == K_ENTER || key == K_ESCAPE || key == K_SPACE ) ) {
+		VM_Call( uivm, UI_MOUSE_EVENT, 2000, 2000 );
+		VM_Call( uivm, UI_MOUSE_EVENT, -40, -30 );
+		VM_Call( uivm, UI_KEY_EVENT, K_MOUSE1, qtrue );
+		VM_Call( uivm, UI_KEY_EVENT, K_MOUSE1, qfalse );
+		return;
+	}
+#endif
+
 	// escape is always handled special
 	if ( key == K_ESCAPE ) {
 		if ( Key_GetCatcher( ) & KEYCATCH_MESSAGE ) {

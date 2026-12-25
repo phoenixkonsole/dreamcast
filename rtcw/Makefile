@@ -60,7 +60,12 @@ $(OUT)/$(1)/cgame.o $(OUT)/$(1)/qagame.o $(OUT)/$(1)/ui.o:
 	$$($(1)_OBJCOPY) --redefine-sym $$($(1)_US)vmMain=$$($(1)_US)$$(basename $$(notdir $$@))_vmMain \
 	  --redefine-sym $$($(1)_US)dllEntry=$$($(1)_US)$$(basename $$(notdir $$@))_dllEntry $$@.tmp $$@
 	@rm $$@.tmp
-$(1)_ALL := $$($(1)_MAIN) $(OUT)/$(1)/qagame.o $(OUT)/$(1)/cgame.o $(OUT)/$(1)/ui.o
+# edge0 qagame edge1 cgame edge2 ui edge3: where the variables of each module are (rt_edge.c)
+$(OUT)/$(1)/edge%.o: sys/rt_edge.c
+	@mkdir -p $$(dir $$@)
+	@$$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) -DRT_EDGE=RT_edge$$* $$< -o $$@
+$(1)_ALL := $$($(1)_MAIN) $(OUT)/$(1)/edge0.o $(OUT)/$(1)/qagame.o $(OUT)/$(1)/edge1.o $(OUT)/$(1)/cgame.o \
+  $(OUT)/$(1)/edge2.o $(OUT)/$(1)/ui.o $(OUT)/$(1)/edge3.o
 -include $$(shell find $(OUT)/$(1) -name '*.d' 2>/dev/null)
 endef
 
@@ -76,10 +81,15 @@ dc_CXX   := kos-c++
 dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
-dc_OPT   ?= -Os
+# the SH4 has a fast root and is slow with double
+dc_OPT   ?= -Os -fno-math-errno -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant
+dc_HOT   := $(addprefix main/renderer/,tr_shade tr_shade_calc tr_surface tr_animation tr_main tr_world tr_light tr_mesh tr_cmesh) \
+  $(addprefix main/qcommon/,cm_trace cm_test q_math) main/client/snd_mix main/client/snd_adpcm sys/rt_gl sys/rt_pvr
 dc_SYS   := rt_sys rt_save rt_stubs rt_cin rt_gl rt_pvr rt_texture rt_dc
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
+
+$(dc_HOT:%=$(OUT)/dc/%.o): FLAGS += -O2
 
 host: $(OUT)/host/rtcw
 $(OUT)/host/rtcw: $(host_ALL)

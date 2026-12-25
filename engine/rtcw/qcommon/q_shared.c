@@ -935,6 +935,13 @@ void Q_strncpyz( char *dest, const char *src, int destsize ) {
 		Com_Error(ERR_FATAL,"Q_strncpyz: destsize < 1" ); 
 	}
 
+#ifdef RTCW_PORT	// without filling the rest with zeros: some of these places have 100 KB
+	while ( --destsize && *src ) {
+		*dest++ = *src++;
+	}
+	*dest = 0;
+	return;
+#endif
 	strncpy( dest, src, destsize-1 );
 
 	dest[destsize-1] = 0;

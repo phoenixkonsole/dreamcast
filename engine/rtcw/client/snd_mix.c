@@ -328,20 +328,13 @@ void S_SetVoiceAmplitudeFromADPCM( sfx_t *sc, int sampleOffset, int count, int e
 		i++;
 	}
 
-	if ( i != sfxScratchIndex || sfxScratchPointer != sc ) {
-		S_AdpcmGetSamples( chunk, sfxScratchBuffer );
-		sfxScratchIndex = i;
-		sfxScratchPointer = sc;
-	}
-
 	sfx_count = 0;
-	samples = sfxScratchBuffer;
+	samples = S_AdpcmBlock( chunk );
 	for ( i = 0; i < count; i++ ) {
 		if ( sampleOffset >= SND_CHUNK_SIZE * 4 ) {
 			chunk = chunk->next;
-			S_AdpcmGetSamples( chunk, sfxScratchBuffer );
+			samples = S_AdpcmBlock( chunk );
 			sampleOffset = 0;
-			sfxScratchIndex++;
 		}
 		data  = samples[sampleOffset++];
 		if ( abs( data ) > 5000 ) {
@@ -650,13 +643,7 @@ void S_PaintChannelFromADPCM( channel_t *ch, sfx_t *sc, int count, int sampleOff
 		i++;
 	}
 
-	if (i!=sfxScratchIndex || sfxScratchPointer != sc) {
-		S_AdpcmGetSamples( chunk, sfxScratchBuffer );
-		sfxScratchIndex = i;
-		sfxScratchPointer = sc;
-	}
-
-	samples = sfxScratchBuffer;
+	samples = S_AdpcmBlock( chunk );
 
 	for ( i=0 ; i<count ; i++ ) {
 		data  = samples[sampleOffset++];
@@ -665,9 +652,8 @@ void S_PaintChannelFromADPCM( channel_t *ch, sfx_t *sc, int count, int sampleOff
 
 		if (sampleOffset == SND_CHUNK_SIZE*4) {
 			chunk = chunk->next;
-			S_AdpcmGetSamples( chunk, sfxScratchBuffer);
+			samples = S_AdpcmBlock( chunk );
 			sampleOffset = 0;
-			sfxScratchIndex++;
 		}
 	}
 }
@@ -778,7 +764,7 @@ void S_PaintChannels( int endtime ) {
 
 					// we need to go into the future, since the interpolated behaviour of the facial
 					// animation creates lag in the time it takes to display the current facial frame
-					talktime = s_paintedtime + (int)( TALK_FUTURE_SEC * 22 * 1000 );
+					talktime = s_paintedtime + (int)( TALK_FUTURE_SEC * dma.speed );
 					vstop = ( talktime + 100 < s_rawend[stream] ) ? talktime + 100 : s_rawend[stream];
 					sfx_count = 0;
 
@@ -836,7 +822,7 @@ void S_PaintChannels( int endtime ) {
 					int talkofs, talkcnt, talktime;
 					// we need to go into the future, since the interpolated behaviour of the facial
 					// animation creates lag in the time it takes to display the current facial frame
-					talktime = ltime + (int)( TALK_FUTURE_SEC * 22 * 1000 );
+					talktime = ltime + (int)( TALK_FUTURE_SEC * dma.speed );
 					talkofs = talktime - ch->startSample;
 					talkcnt = 100;
 					if ( talkofs + talkcnt < sc->soundLength ) {
@@ -894,7 +880,7 @@ void S_PaintChannels( int endtime ) {
 						int talkofs, talkcnt, talktime;
 						// we need to go into the future, since the interpolated behaviour of the facial
 						// animation creates lag in the time it takes to display the current facial frame
-						talktime = ltime + (int)( TALK_FUTURE_SEC * 22 * 1000 );
+						talktime = ltime + (int)( TALK_FUTURE_SEC * dma.speed );
 						talkofs = talktime % sc->soundLength;
 						talkcnt = 100;
 						if ( talkofs + talkcnt < sc->soundLength ) {

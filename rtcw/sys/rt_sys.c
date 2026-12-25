@@ -21,11 +21,36 @@ MODULE( qagame )
 MODULE( cgame )
 MODULE( ui )
 
+/* The modules count on being loaded anew for every level: all their variables have to be as at the
+ * start of the program. Else pointers into the memory of the level before survive. */
+extern int RT_edge0_data[], RT_edge1_data[], RT_edge2_data[], RT_edge3_data[];
+extern int RT_edge0_bss[], RT_edge1_bss[], RT_edge2_bss[], RT_edge3_bss[];
+static void fresh( int n, int *data, int *dataEnd, int *bss, int *bssEnd ) {
+	static struct { void *packed; int size; } start[3];
+	int size = (char *)dataEnd - (char *)data, room = (char *)bssEnd - (char *)bss;
+	if ( size < 0 || room < 0 || size > 1 << 20 ) {
+		Sys_Error( "RT_LoadModule: the modules are linked in the wrong order" );
+	}
+	if ( !start[n].packed ) {
+		start[n].packed = RT_Pack( data, size, &start[n].size );
+		if ( !start[n].packed ) {
+			Sys_Error( "RT_LoadModule: no memory" );
+		}
+		printf( "[RT] module %d: %d KB, %d KB with values, %d KB of them kept\n", n, room / 1024, size / 1024, start[n].size / 1024 );
+		return;
+	}
+	memset( bss, 0, room );
+	if ( !RT_Unpack( start[n].packed, start[n].size, data, size ) ) {
+		Sys_Error( "RT_LoadModule: no memory" );
+	}
+}
 void *RT_LoadModule( const char *name, void **entry, intptr_t ( *syscalls )( intptr_t, ... ) ) {
-#define TRY( m ) if ( !strcmp( name, #m ) ) { m##_dllEntry( syscalls ); *entry = (void *)m##_vmMain; return (void *)m##_vmMain; }
-	TRY( qagame )
-	TRY( cgame )
-	TRY( ui )
+#define TRY( m, n, o ) if ( !strcmp( name, #m ) ) { \
+		fresh( n, RT_edge##n##_data + 8, RT_edge##o##_data, RT_edge##n##_bss + 8, RT_edge##o##_bss ); \
+		m##_dllEntry( syscalls ); *entry = (void *)m##_vmMain; return (void *)m##_vmMain; }
+	TRY( qagame, 0, 1 )
+	TRY( cgame, 1, 2 )
+	TRY( ui, 2, 3 )
 	return NULL;
 }
 void Sys_UnloadDll( void *h ) { }
