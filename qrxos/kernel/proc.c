@@ -47,6 +47,27 @@ void qrx_log(const char *fmt, ...)
 
 /* ------------------------------------------------------------------ memory */
 #define PAD(h) ((h)->size >> 24)
+/* Tests: what a program that ran out of memory holds, by size */
+static void mem_report(QProc *p, size_t want)
+{
+    static struct { uint32_t size, n; } t[24];
+    struct mallinfo mi = mallinfo();
+    QAlloc *h;
+    int i, k;
+    if (p->mem_told) return;
+    p->mem_told = 1;
+    memset(t, 0, sizeof t);
+    mutex_lock(&plock);
+    for (h = p->mem.next; h != &p->mem; h = h->next) {
+        uint32_t z = h->size & 0xFFFFFF;
+        for (i = 0; i < 24 && t[i].n && t[i].size != z; i++) {}
+        if (i == 24) { for (k = i = 0; k < 24; k++) if (t[k].size * t[k].n < t[i].size * t[i].n) i = k; if (t[i].size * t[i].n >= z) continue; t[i].n = 0; }
+        t[i].size = z; t[i].n++;
+    }
+    mutex_unlock(&plock);
+    qrx_log("no memory for %u bytes: the program has %u KB, the C library %u KB of %u KB", (unsigned)want, (unsigned)p->mem_used / 1024, (unsigned)mi.uordblks / 1024, (unsigned)mi.arena / 1024);
+    for (i = 0; i < 24; i++) if (t[i].n) qrx_log("  %6u x %u", (unsigned)t[i].n, (unsigned)t[i].size);
+}
 void *qrx_memalign(size_t al, size_t n)
 {
     QProc *p = me;
@@ -56,7 +77,7 @@ void *qrx_memalign(size_t al, size_t n)
     if (n >= 1u << 24) return NULL;
     if (!p) return memalign(al, n);
     raw = al > 16 ? memalign(al, n + al) : malloc(n + 16);
-    if (!raw) return NULL;
+    if (!raw) { if (input_debug) mem_report(p, n); return NULL; }
     u = raw + (al > 16 ? al : 16);
     h = (QAlloc *)u - 1;
     h->size = n | ((u - raw) / 16) << 24;

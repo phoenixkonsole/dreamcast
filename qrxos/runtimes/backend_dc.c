@@ -91,6 +91,16 @@ static uint64_t dc_now(qwin *w) { qw_ec64_mix(w); return qrx_ms() + 60000u; }
 static void dc_reopen(qwin *w, qwnd *t) { dc_destroy(w, t); dc_create(w, t); }
 
 /* ------------------------------------------------------------------ DirectDraw frames */
+/* DirectDraw has the whole screen: the window's own picture would only cost memory */
+static void frame_only(qwnd *t)
+{
+    extern int qw_gdi_used;
+    static int idle;
+    if (qw_gdi_used) idle = qw_gdi_used = 0;
+    if (!t->surf.pix || !((bew *)t->be)->own || ++idle < 4) return;
+    free(t->surf.pix);
+    t->surf.pix = NULL;
+}
 static void dc_present8(qwin *w, qwnd *t, const uint8_t *pix, int pitch, const uint32_t *pal, int pw, int ph)
 {
     bew *b = t->be;
@@ -102,6 +112,7 @@ static void dc_present8(qwin *w, qwnd *t, const uint8_t *pix, int pitch, const u
     if (ph > t->ch && !b->own) ph = t->ch;
     for (i = 0; i < 256; i++) p[i] = QRX_HEX(pal[i]);
     qwin_blit8(b->q, b->q->bl, b->q->bt + b->mbh, pix, pitch, p, pw, ph);
+    frame_only(t);
 }
 static int dc_present_frame(qwin *w, qwnd *t, uint32_t guest, int pitch, int sw, int sh, int bpp, const uint32_t *pal)
 {
@@ -117,6 +128,7 @@ static int dc_present_frame(qwin *w, qwnd *t, uint32_t guest, int pitch, int sw,
         else qwin_blit32(b->q, b->q->bl, b->q->bt + b->mbh + y, row, sw, sw, 1);
     }
     t->frame_direct = 1;
+    frame_only(t);
     return 1;
 }
 

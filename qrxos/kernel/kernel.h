@@ -94,7 +94,7 @@ struct QProc {
     volatile int done, broken, waited, killed;
     semaphore_t sem;
     QAlloc mem;
-    uint32_t mem_used;
+    uint32_t mem_used; int mem_told;
     void *aros;                           /* struct Process of the AROS API */
     void (*on_break)(struct QProc *);
     void (*on_exit)(struct QProc *);

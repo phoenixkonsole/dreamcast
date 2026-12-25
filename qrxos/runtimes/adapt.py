@@ -50,13 +50,56 @@ tables = '''    uint32_t tlb_rtag[64], tlb_wtag[64];
 # a page costs memory from the first use on: programs reserve megabytes they never touch
 lazy = [
     ('void x86_free(x86cpu *c)\n{', '''static uint8_t x86_nothing[X86_PAGE_SIZE] __attribute__((aligned(32)));      /* what an unused page shows */
-#define PG_FREE(p) do { if ((p)->mem != x86_nothing) free((p)->mem); } while (0)
+static unsigned x86_pages;
+/* pages in texture memory, once the main memory runs out: never given back before the end */
+#define PG_SPARE(m) (((uintptr_t)(m) & 0xFF000000u) == 0x84000000u)
+static uint8_t *x86_spare;               /* free ones, each with the next in front */
+#ifdef QRX_DC
+extern void *qrx_spare_memory(size_t *n);
+extern void qrx_meminfo(uint32_t *f, uint32_t *t, uint32_t *v);
+static uint8_t *spare_page(void)
+{
+    uint8_t *m = x86_spare;
+    size_t n;
+    if (!m) {
+        if (!(m = qrx_spare_memory(&n))) return NULL;
+        for (; n >= X86_PAGE_SIZE; n -= X86_PAGE_SIZE, m += X86_PAGE_SIZE) { *(uint8_t **)m = x86_spare; x86_spare = m; }
+        m = x86_spare;
+    }
+    x86_spare = *(uint8_t **)m;
+    memset(m, 0, X86_PAGE_SIZE);
+    return m;
+}
+static uint8_t *new_page(void)
+{
+    static unsigned n; static int scarce;
+    uint8_t *m;
+    if (!(n++ & 15)) { uint32_t f; qrx_meminfo(&f, NULL, NULL); scarce = f < 1024u * 1024u; }
+    if (scarce && (m = spare_page())) return m;
+    m = (uint8_t *)calloc(1, X86_PAGE_SIZE);
+    return m ? m : spare_page();
+}
+#else
+static uint8_t *new_page(void) { return (uint8_t *)calloc(1, X86_PAGE_SIZE); }
+#endif
+static void PG_FREE(x86page *p)
+{
+    if (p->mem == x86_nothing) return;
+    x86_pages--;
+    if (PG_SPARE(p->mem)) { *(uint8_t **)p->mem = x86_spare; x86_spare = p->mem; }
+    else free(p->mem);
+}
+static void x86_full(void)
+{
+    static int said;
+    if (!said++) fprintf(stderr, "qrx: the memory of the Dreamcast is full (%u KB of it are the program's own)\\n", x86_pages * (X86_PAGE_SIZE / 1024u));
+}
 static int pg_own(x86page *p)
 {
     uint8_t *m;
     if (p->mem != x86_nothing) return 1;
-    if (!(m = (uint8_t *)calloc(1, X86_PAGE_SIZE))) { static int said; if (!said++) fprintf(stderr, "qrx: the memory of the Dreamcast is full\\n"); return 0; }
-    p->mem = m;
+    if (!(m = new_page())) { x86_full(); return 0; }
+    p->mem = m; x86_pages++;
     return 1;
 }
 int x86_page_unused(const x86page *p) { return p->mem == x86_nothing; }
@@ -176,11 +219,12 @@ static __typeof__({name}_p) {name}_get(void)
 
 
 tree('win32', {
+    'hle.c': [('} else trace_on = w->trace;', '} else trace_on = 0;'), ('''        if (w->trace && idx < QW_THUNK_MAX) {''', '''        if (w->trace && idx < QW_THUNK_MAX && qrx_ms() >= (unsigned)w->trace) {'''), ('#include <stdlib.h>\n', '#include <stdlib.h>\n#include <qrx/qrx.h>\n')],
     'qrxwin.h': [('#define QW_THUNK_MAX    4096u', '#define QW_THUNK_MAX    1536u'), 
-                 ('#define QW_WTEXT 4096', '#define QW_WTEXT 1024'), ('#define QW_MAXWND 512', '#define QW_MAXWND 112'), ('#define QW_MAXOBJ 2048', '#define QW_MAXOBJ 768'),
+                 ('#define QW_WTEXT 4096', '#define QW_WTEXT 1024'), ('#define QW_MAXWND 512', '#define QW_MAXWND 112'), ('    qmenu menu[QW_MAXMENU];', '    qmenu *menu;'), ('#define QW_MAXOBJ 2048', '#define QW_MAXOBJ 768'),
                  ('#define QW_MAXCLS 256', '#define QW_MAXCLS 96'), ('#define QW_MAXMENU 64', '#define QW_MAXMENU 40'), ('#define QW_MAXQ 512', '#define QW_MAXQ 256'),
                  ('#define QW_MAXMOD 64', '#define QW_MAXMOD 32')],
-    'qrx_win32_main.c': [('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
+    'qrx_win32_main.c': [('        else if (!strcmp(argv[i], "-T")) w->trace = 1;', '        else if (!strcmp(argv[i], "-T")) w->trace = 1;\n        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) w->trace = atoi(argv[++i]);     /* ms since the start of the machine */'), ('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
     'backend_headless.c': [('uint64_t qw_real_us(void) { struct', 'static uint64_t hl_real_us(void) { struct')],
     'sound_ec64.c': [('#if defined(__m68k64__)\n', '#include "sound_dc.h"\n#if defined(QRX_DC)\n'), ('#define MIX_RATE 48000u', '#define MIX_RATE 22050u'),
                      ('if (g_board < 0) g_board = R64(0) == BOARD_ID_MAGIC;', 'if (g_board < 0) g_board = dcs_open();'), ('R32(AUDIO_QUEUED)', 'dcs_queued()'),
@@ -195,11 +239,11 @@ tree('win32', {
                  ('} g_cd;\n', '} *g_cd_p;\nstatic __typeof__(g_cd_p) g_cd_get(void) { if (!g_cd_p) g_cd_p = calloc(1, sizeof *g_cd_p); return g_cd_p; }\n#define g_cd (*g_cd_get())\n'),
                  ('    WR32(p + 8, 256u << 20); WR32(p + 12, 192u << 20);', '    WR32(p + 8, 16u << 20); WR32(p + 12, 9u << 20);        /* a small PC of 1996: programs take what is said to be free */'),
                  ('    WR32(p + 16, 1024u << 20); WR32(p + 20, 900u << 20);', '    WR32(p + 16, 64u << 20); WR32(p + 20, 48u << 20);')],
-    'files.c': [('#if !defined(__AROS__) && !defined(__m68k64__)', '#if !defined(__AROS__) && !defined(__m68k64__) && !defined(QRX_DC)'), ('#define QF_MAX 512', '#define QF_MAX 48'),
+    'files.c': [('#if !defined(__AROS__) && !defined(__m68k64__)', '#if !defined(__AROS__) && !defined(__m68k64__) && !defined(QRX_DC)'), ('#define QF_MAX 512', '#define QF_MAX 48'), ('    char dir[1024], pat[256];', '    char dir[400], pat[256];'), ('    char host[1100]; ', '    char host[400]; '),
                 # the disc cannot be written: a file that is not there is one of the RAM disk
                 ('    host_path(rel, host, max);\n}', '    host_path(rel, host, max);\n    { struct stat st; const char *b = strrchr(host, \'/\'); if (!strncmp(host, "/cd/", 4) && b && b[1] && stat(host, &st)) { char t[256]; snprintf(t, sizeof t, "/ram/%s", b + 1); snprintf(host, max, "%s", t); } }\n}')],
     'com.c': [('#define EXP_MAX 4096', '#define EXP_MAX 128'), ('#define PRX_MAX 4096', '#define PRX_MAX 128'), ('#define TH_MAX 8192', '#define TH_MAX 512')],
-    'extra.c': [('#define QW_MAXENV 128', '#define QW_MAXENV 40'), ('U("SetWindowPlacement", x_ok1, 2)', 'U("SetWindowPlacement", x_SetWindowPlacement, 2)'),
+    'extra.c': [('#define QW_MAXENV 128', '#define QW_MAXENV 40'), ('static char g_env[QW_MAXENV][1024];', 'static char g_env[QW_MAXENV][256];'), ('U("SetWindowPlacement", x_ok1, 2)', 'U("SetWindowPlacement", x_SetWindowPlacement, 2)'),
                 # Notepad asks for a file's title, and the file dialogs exist as Unicode functions too (cancelled at once)
                 ('const qhle qw_extra[] = {', '''FN(x_GetFileTitleW) {
     uint32_t p = a[0], b = a[0], i;
@@ -279,14 +323,39 @@ const qhle qw_extra[] = {
         n->cw = cx - n->nl - n->nr; n->ch = cy - n->nt - n->nb;
     } else {'''),
                ('    if (*ow > mxw) *ow = mxw;', '    if (x->style & 0x00040000u) { if (mxw > 636) mxw = 636; if (mxh > 440) mxh = 440; }\n    if (*ow > mxw) *ow = mxw;'),
-               late('tvitem', 'g_tv', '[TV_MAX]'), ('static int ml_starts[8192], ml_lens[8192];', late('int', 'ml_starts', '[8192]')[1] + '\n' + late('int', 'ml_lens', '[8192]')[1]),
+               late('tvitem', 'g_tv', '[TV_MAX]'),
+               # the menus take their memory with the first one
+               ('i >= QW_MAXMENU || !w->menu[i].used', 'i >= QW_MAXMENU || !w->menu || !w->menu[i].used'),
+               ('    for (i = 1; i < QW_MAXMENU; i++) if (!w->menu[i].used)', '    if (!w->menu && !(w->menu = calloc(QW_MAXMENU, sizeof(qmenu)))) return 0;\n    for (i = 1; i < QW_MAXMENU; i++) if (!w->menu[i].used)'),
+               # a window's picture (four bytes a pixel) is there from the first drawing on
+               ('    if (!(style & WS_CHILD)) surf_resize(&n->surf, n->cw, n->ch);\n', ''), ('{ surf_resize(&x->surf, x->cw, x->ch); if (x->be', '{ if (x->surf.pix) surf_resize(&x->surf, x->cw, x->ch); if (x->be'),
+               # a handle is not given out again at once: Full Tilt destroys its splash window a second time, by then the main window had that handle
+               ('''    for (i = 1; i < QW_MAXWND; i++)
+        if (!w->wnd[i].used || w->wnd[i].destroyed) {
+            free(w->wnd[i].extra);
+''', '''    static int last;
+    int k;
+    for (i = 1; i < QW_MAXWND; i++) if (w->wnd[i].used && w->wnd[i].destroyed) { free(w->wnd[i].surf.pix); w->wnd[i].surf.pix = NULL; }
+    for (k = 1; k < QW_MAXWND; k++)
+        if (i = 1 + (last + k - 1) % (QW_MAXWND - 1), !w->wnd[i].used || w->wnd[i].destroyed) {
+            last = i;
+            free(w->wnd[i].extra);
+'''),
+               # the screen as it is
+               ('case 0: return 1024; case 1: return 768; ', 'case 0: return 640; case 1: return 480; '), ('case 78: return 1024; case 79: return 768; ', 'case 78: return 640; case 79: return 480; '),
+               ('WR32(a[1] + 12, 1024); WR32(a[1] + 16, 768);', 'WR32(a[1] + 12, 640); WR32(a[1] + 16, 480);'), ('WR32(r + 8, 1024); WR32(r + 12, 768);', 'WR32(r + 8, 640); WR32(r + 12, 480);'), ('static int ml_starts[8192], ml_lens[8192];', late('int', 'ml_starts', '[8192]')[1] + '\n' + late('int', 'ml_lens', '[8192]')[1]),
                ('    static uint8_t raw[65536];', '    static uint8_t (*raw_p)[65536];\n    if (!raw_p && !(raw_p = calloc(1, sizeof *raw_p))) return 0;\n#define raw (*raw_p)'),
                (' g_lvx[LVX_MAX];', ' (*g_lvx_p)[LVX_MAX];\nstatic __typeof__(g_lvx_p) g_lvx_get(void) { if (!g_lvx_p) g_lvx_p = calloc(1, sizeof *g_lvx_p); return g_lvx_p; }\n#define g_lvx (*g_lvx_get())'),
                ('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
                ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),
                ('x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);', 'if (!g_vga) g_vga = calloc(4, 65536);\n    if (g_vga) x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);')],
-    'gdi.c': [('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
-    'dx.c': [late('char', 'g_names', '[NIFACES][VMAX][64]')],
+    'gdi.c': [('    if (d && d->bitmap) dib_sync(w, d->bitmap);', '''    if (d && d->win && d->s) {            /* DirectDraw may have taken the window's picture away: backend_dc.c */
+        qwnd *t = win_top(w, W(w, d->win));
+        qw_gdi_used = 1;
+        if (t && d->s == &t->surf && !t->surf.pix) surf_resize(&t->surf, t->cw, t->ch);
+    }
+    if (d && d->bitmap) dib_sync(w, d->bitmap);'''), ('void surf_resize(qsurf *s, int w, int h)\n{', 'int qw_gdi_used;\nvoid surf_resize(qsurf *s, int w, int h)\n{'), ('case 8: return 1024; case 10: return 768;', 'case 8: return 640; case 10: return 480;'), ('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
+    'dx.c': [('#define DX_CHUNK 1024', '#define DX_CHUNK 8'), ('if (prim->drawn[2] > prim->drawn[0] && (prim->drawn[2] <= cx', 'if (prim->drawn[2] > prim->drawn[0] && ((prim->drawn[2] - prim->drawn[0] == cw && prim->drawn[3] - prim->drawn[1] == ch) || prim->drawn[2] <= cx'), ('!dd->exclusive && prim->sw >= 1024)', '!dd->exclusive && prim->sw >= 640 && t->cw < prim->sw)'), ('#define DX_MAX 32768', '#define DX_MAX 4096'), ('dd->exclusive ? 640 : 1024; dd->mh = dd->exclusive ? 480 : 768;', '640; dd->mh = 480;'), late('char', 'g_names', '[NIFACES][VMAX][64]')],
     'mcifile.c': [late('mfdev', 'g_mf', '[MF_N]')],
     'storage.c': [('#define SOBJ_MAX 1024', '#define SOBJ_MAX 64')],
 })

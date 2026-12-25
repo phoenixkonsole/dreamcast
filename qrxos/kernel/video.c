@@ -6,6 +6,7 @@
 #include <dc/pvr.h>
 #include <dc/sq.h>
 #include <malloc.h>
+#include <arch/cache.h>
 #include <string.h>
 
 QWin *wm_top, *wm_bottom, *wm_active;
@@ -32,7 +33,7 @@ void video_dirty(void) { need = 1; }
 #define SHEET_MAX 80
 static uint8_t *sheet;
 static int sheet_h;
-static struct srect { int used, x, y, w, h, free_at; } rects[SHEET_MAX];
+static struct srect { int used, x, y, w, h, free_at; QProc *proc; } rects[SHEET_MAX];     /* proc: a program's memory */
 
 static int sheet_fits(int x, int y, int w, int h, int *next)
 {
@@ -47,6 +48,7 @@ static int sheet_fits(int x, int y, int w, int h, int *next)
     }
     return 1;
 }
+static struct srect *sheet_find(void *t);
 void *sheet_alloc(int w, int h)
 {
     int i, x, y, slot = -1;
@@ -57,7 +59,7 @@ void *sheet_alloc(int w, int h)
         int next = sheet_h;
         for (x = 0; x + w <= SHEET_W; x += 32)
             if (sheet_fits(x, y, w, h, &next)) {
-                rects[slot] = (struct srect){ 1, x, y, w, h, 0 };
+                rects[slot] = (struct srect){ 1, x, y, w, h, 0, NULL };
                 return sheet + (y * SHEET_W + x) * 2;
             }
         if (next <= y) break;
@@ -71,6 +73,33 @@ static struct srect *sheet_find(void *t)
     for (i = 0; i < SHEET_MAX; i++)
         if (rects[i].used && rects[i].x == off % SHEET_W && rects[i].y == off / SHEET_W && !rects[i].free_at) return &rects[i];
     return NULL;
+}
+/* When the 16 MB are full: texture memory nobody uses, for programs that take it instead. Through
+ * the cache, which writes whole lines: single bytes do not reach texture memory otherwise. */
+#define SPARE_KEEP (700 * 1024)
+void *qrx_spare_memory(size_t *n)
+{
+    uint8_t *t;
+    int h = 64;
+    *n = SHEET_W * 2 * h;
+    qrx_lock();
+    t = video_sheet_free() < SPARE_KEEP + *n ? NULL : sheet_alloc(SHEET_W, h);
+    if (t) sheet_find(t)->proc = proc_current();
+    qrx_unlock();
+    if (!t) return NULL;
+    t = (uint8_t *)(((uintptr_t)t & 0x1FFFFFFF) | 0x80000000);
+    dcache_inval_range((uintptr_t)t, *n);
+    memset(t, 0, *n);
+    return t;
+}
+static void spare_gone(QProc *p)
+{
+    int i;
+    for (i = 0; i < SHEET_MAX; i++)
+        if (rects[i].used && rects[i].proc == p) {
+            dcache_purge_range((((uintptr_t)sheet + (rects[i].y * SHEET_W + rects[i].x) * 2) & 0x1FFFFFFF) | 0x80000000, rects[i].h * SHEET_W * 2);
+            rects[i].used = 0; rects[i].proc = NULL;
+        }
 }
 /* A texture may still be in the frame the PowerVR draws: freed three frames later. */
 void video_free_later(void *t)
@@ -377,6 +406,7 @@ void video_proc_gone(QProc *p)
     QWin *w, *n;
     qrx_lock();
     for (w = wm_bottom; w; w = n) { n = w->above; if (w->proc == p && !(w->flags & QWF_SHELL)) qwin_close(w); }
+    if (p) spare_gone(p);
     qrx_unlock();
 }
 
