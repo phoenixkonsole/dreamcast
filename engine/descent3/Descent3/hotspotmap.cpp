@@ -802,23 +802,24 @@ void makecorner(int corner_bmp, int back_bmp, const char *tmap, int l, int t, in
 
   awidth = r - l;
   bm_ClearBitmap(corner_bmp);
-  backdata = (int16_t *)bm_data(back_bmp, 0);
-  back_rowsize = bm_rowsize(back_bmp, 0);
+  back_rowsize = awidth * 2;
+  int16_t *part = backdata = mem_rmalloc<int16_t>(awidth * (b - t));
+  if (!part || !bm_ReadRect(back_bmp, l, t, awidth, b - t, (uint16_t *)part))
+    Error("Could not read %s", GameBitmaps[back_bmp].name);
   cornerdata = (int16_t *)bm_data(corner_bmp, 0);
   corner_rowsize = bm_rowsize(corner_bmp, 0);
-
-  backdata += (t * (back_rowsize / 2));
 
   for (real_y = t, ay = 0; real_y < b; real_y++, ay++) {
     for (real_x = l, ax = 0; real_x < r; real_x++, ax++) {
       if (!tmap[ay * awidth + ax]) {
         // not transparent
-        cornerdata[ax] = backdata[real_x];
+        cornerdata[ax] = backdata[ax];
       }
     }
     cornerdata += (corner_rowsize / 2);
     backdata += (back_rowsize / 2);
   }
+  mem_free(part);
 }
 
 // This function frees up the allocated memory within a hotspotmap struct.  It does not free up the struct though.

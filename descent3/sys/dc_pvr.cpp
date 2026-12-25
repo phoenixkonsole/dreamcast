@@ -117,7 +117,7 @@ void Waiting::send(uint32_t cmd) {
       const uint32_t *p = c->w, *end = c->w + c->used;
       while (p < end) {
         if (*p == kNoState) {
-          SendHeader(cmd, p[1], p[2], p[3]);
+          SendHeader(p[1] >> 25 & 1 ? cmd : cmd & ~8u, p[1], p[2], p[3]);
           p += 4;
         }
         for (int n = *p++; n > 0; n--, p += 6)
@@ -425,6 +425,13 @@ static void ListFan(const GrState &st, const GrVertex *v, int n) {
 void grb_Fan(const GrState &st, const GrVertex *v, int n) {
   if (n < 3 || !Up)
     return;
+  if (st.blend == GRB_ALPHA || st.blend == GRB_ADD) {
+    uint32_t alpha = 0; // the effects of the menus send thousands that nobody sees
+    for (int i = 0; i < n; i++)
+      alpha |= v[i].argb;
+    if (!(alpha >> 24))
+      return;
+  }
   if (test_ListFrame == 1)
     ListFan(st, v, n);
   Header h;
@@ -464,7 +471,9 @@ void grb_Fan(const GrState &st, const GrVertex *v, int n) {
   float flat = 0;
   if (!st.ztest) {
     if (!see && !st.cutout && !Tested && !Overlaid) {
-      depth = PVR_DEPTHCMP_ALWAYS; // a backdrop: what comes later covers it
+      // a backdrop: what comes later covers it. Opaque pixels always leave their depth.
+      depth = PVR_DEPTHCMP_ALWAYS;
+      flat = 2e-6f;
     } else {
       flat = kTop * Mul;
       write = !see;

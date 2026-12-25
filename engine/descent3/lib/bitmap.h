@@ -80,6 +80,8 @@ bool bm_UsePack(int n, const char *filename);
 // Fills `tiles` with textures of d3.pak that make up a picture, or returns false.
 // kind is "" for bm_CreateChunkedBitmap, "s" for the briefing's stretch effect.
 bool bm_PackTiles(int handle, const char *kind, int *tiles, int across, int down);
+// Copies a part of the picture; big pictures of d3.pak are read tile by tile
+bool bm_ReadRect(int handle, int x, int y, int w, int h, uint16_t *to);
 // The entry if the pixels were not changed since they were loaded, or null
 const struct PackEntry *bm_PackEntry(int n);
 

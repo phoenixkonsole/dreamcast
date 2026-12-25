@@ -5,6 +5,9 @@
 //   <seconds> <command>   after so many seconds more:
 //     key <name|hex> <0|1>    tap <name|hex>    mouse <dx> <dy>    btn <n> <0|1>
 //     joy <x> <y> <left> <right> <buttons hex> <pov hex>
+//     type <letters>          one after the other, for cheats
+//     warp <n>                into room n, or -1: outside, in front of a building
+//     tour <seconds>          every room for so long
 //     shot <name>             asks the test script for a picture
 //     profile                 start to count where the time goes, print it at the end
 //     bitmaps                 list what the pictures take
@@ -22,7 +25,11 @@
 #include "game.h"
 #include "descent.h"
 #include "joystick.h"
+#include "object.h"
+#include "player.h"
 #include "port.h"
+#include "room.h"
+#include "terrain.h"
 
 extern void input_Push(const SDL_Event &e);
 
@@ -45,6 +52,39 @@ int64_t Due;
 bool WaitGame, JoyOn;
 PortJoy Joy;
 struct { uint32_t key; int64_t at; } Held;
+
+int Tour = -1;
+float TourTime;
+int64_t TourNext;
+
+bool Warp(int n) {
+  object *o = &Objects[Players[Player_num].objnum];
+  vector pos;
+  matrix orient = o->orient;
+  if (n >= 0) {
+    if (n > Highest_room_index || !Rooms[n].used || Rooms[n].flags & RF_EXTERNAL)
+      return false;
+    ComputeRoomCenter(&pos, &Rooms[n]);
+  } else {
+    int r = 0;
+    while (r <= Highest_room_index && !(Rooms[r].used && Rooms[r].flags & RF_EXTERNAL))
+      r++;
+    if (r > Highest_room_index)
+      return false;
+    ComputeRoomCenter(&pos, &Rooms[r]);
+    const vector mid = pos;
+    pos.x() += 250;
+    pos.z() += 250;
+    pos.y() = GetTerrainGroundPoint(&pos) + 90;
+    vector dir = mid - pos;
+    vm_VectorToMatrix(&orient, &dir, nullptr, nullptr);
+    n = GetTerrainRoomFromPos(&pos);
+  }
+  ObjSetPos(o, &pos, n, &orient, true);
+  o->mtype.phys_info.velocity = vector{};
+  printf("[TEST] room %d at %d %d %d\n", n, (int)pos.x(), (int)pos.y(), (int)pos.z());
+  return true;
+}
 
 // A thread that wakes up all the time and looks where the game is.
 constexpr int kSamples = 4096, kDepth = 6;
@@ -108,6 +148,13 @@ void Do(const char *c) {
     input_Push(e);
   } else if (sscanf(c, "joy %d %d %d %d %x %x", &Joy.x, &Joy.y, &Joy.left, &Joy.right, &Joy.buttons, &Joy.pov) == 6) {
     JoyOn = Joy.present = true;
+  } else if (sscanf(c, "type %39s", a) == 1) {
+    for (const char *k = a; *k; k++)
+      Key(*k, true), Key(*k, false);
+  } else if (sscanf(c, "warp %d", &x) == 1) {
+    Warp(x);
+  } else if (sscanf(c, "tour %f", &TourTime) == 1) {
+    Tour = 0;
   } else if (sscanf(c, "shot %39s", a) == 1) {
     printf("[SHOT] %s\n", a);
   } else if (!strncmp(c, "profile", 7)) {
@@ -162,6 +209,15 @@ void test_Frame() {
   const int64_t now = port_TimeUS();
   if (Held.key && now > Held.at)
     Key(Held.key, false), Held.key = 0;
+  if (Tour >= 0 && now > TourNext) {
+    TourNext = now + int64_t(TourTime * 1000000);
+    while (Tour <= Highest_room_index && !Warp(Tour))
+      Tour++;
+    if (++Tour > Highest_room_index) {
+      Tour = -1;
+      printf("[TEST] end of the tour\n");
+    }
+  }
   if (!Due)
     Due = now;
   while (Line && *Line) {

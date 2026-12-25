@@ -531,8 +531,6 @@
 
 //------------------------------New TelCom Stuff---------------------------------------
 
-static void TelCom_BltToMem(int dest_bmp, int dx, int dy, int src_bmp, int sx, int sy, int sw, int sh,
-                            bool trans = true);
 static void TelCom_BltToScreen(int dx, int dy, chunked_bitmap *src_bmp);
 static void TelCom_BltToScreen(int dx, int dy, chunked_bitmap *src_bmp, int sx, int sy, int sw, int sh);
 static void DrawHotSpotOn(int hotspot);
@@ -554,6 +552,8 @@ tTelComInfo Telcom_system;
 chunked_bitmap Telcom_bitmap; // background bitmap for telcom system
 static chunked_bitmap *hotspot_bitmaps;
 static int LoadTelcomBitmap(const char *filename, chunked_bitmap *bmp);
+static void DrawFrameParts();
+static int Num_frame_parts;
 static bool TelComMainMenu(tTelComInfo *tcs);
 
 static void TelCom_PrepareCustomKeyEvents(void);
@@ -805,9 +805,8 @@ bool TelComShow(bool ingame, bool ShipSelect) {
     return false;
   }
 
-  // Loading needs the picture twice. Without the room for it the screens have no frame.
   // It also uses the maps of hotspots and windows: before they are loaded.
-  if (port_FreeMemory() > 1400 * 1024 && !LoadTelcomBitmap(TELCOM_DISPLAY_OGF, &Telcom_bitmap))
+  if (!LoadTelcomBitmap(TELCOM_DISPLAY_OGF, &Telcom_bitmap))
     Error("Unable to open %s in TelCom system.", TELCOM_DISPLAY_OGF);
 
   // Set Screen mode
@@ -927,7 +926,8 @@ void CompressTelComOnImage(int bitmap, chunked_bitmap *array) {
     height = HotSpotH(count);
     ASSERT(height != -1); // DAJ -1FIX
     handle = bm_AllocBitmap(width, height, 0);
-    TelCom_BltToMem(handle, 0, 0, bitmap, HotSpotL(count), HotSpotT(count), width, height);
+    if (!bm_ReadRect(bitmap, HotSpotL(count), HotSpotT(count), width, height, bm_data(handle, 0)))
+      Error("Could not read %s", GameBitmaps[bitmap].name);
     bm_CreateChunkedBitmap(handle, &array[count]);
     bm_FreeBitmap(handle);
   }
@@ -975,36 +975,6 @@ void TelCom_BltToScreen(int dx, int dy, chunked_bitmap *src_bmp, int sx, int sy,
   rend_DrawScaledChunkedBitmap(src_bmp, dx, dy, sw, sh, 255);
 }
 
-void TelCom_BltToMem(int dest_bmp, int dx, int dy, int src_bmp, int sx, int sy, int sw, int sh, bool trans) {
-  uint16_t *dbits;
-  uint16_t *sbits;
-  int srowsize_w, drowsize_w, row, col;
-
-  //	set up blt.
-  srowsize_w = bm_w(src_bmp, 0); // rowsize in shorts
-  drowsize_w = bm_w(dest_bmp, 0);
-  dbits = (uint16_t *)bm_data(dest_bmp, 0) + (dy * drowsize_w) + dx;
-  sbits = (uint16_t *)bm_data(src_bmp, 0) + (sy * srowsize_w) + sx;
-
-  if (trans) {
-    for (row = 0; row < sh; row++) {
-      for (col = 0; col < sw; col++)
-        if (sbits[col] & OPAQUE_FLAG)
-          dbits[col] = sbits[col];
-
-      sbits += srowsize_w;
-      dbits += drowsize_w;
-    }
-  } else {
-    for (row = 0; row < sh; row++) {
-      for (col = 0; col < sw; col++)
-        dbits[col] = sbits[col];
-
-      sbits += srowsize_w;
-      dbits += drowsize_w;
-    }
-  }
-}
 
 // returns left edge of hotspot
 int HotSpotL(int hotspot) {
@@ -1048,6 +1018,66 @@ int HotSpotB(int hotspot) {
   return hotspotmap.hs[hotspot].starting_y + hotspotmap.hs[hotspot].scanlines;
 }
 
+// The parts of the frame around the windows. The picture is drawn from the textures
+// in d3.pak: as pixels in main memory, with holes, it has no room beside a level.
+struct FramePart {
+  short x0, y0, x1, y1;
+};
+static FramePart Frame_parts[(2 * MAX_MONITOR + 1) * (MAX_MONITOR + 1)];
+
+static bool FrameFromTiles(int bm_handle, chunked_bitmap *chunk) {
+  const int w = bm_w(bm_handle, 0), h = bm_h(bm_handle, 0), across = (w + 127) / 128, down = (h + 127) / 128;
+  Num_frame_parts = 0;
+  if (windowmap.num_of_windows > MAX_MONITOR)
+    return false;
+  int *tiles = mem_rmalloc<int>(across * down);
+  if (!bm_PackTiles(bm_handle, "", tiles, across, down)) {
+    mem_free(tiles);
+    return false;
+  }
+  *chunk = {w, h, across, down, tiles};
+  int ys[2 * MAX_MONITOR + 2] = {0, h}, ny = 2;
+  for (int i = 0; i < windowmap.num_of_windows; i++) {
+    ys[ny++] = windowmap.wm[i].t_top_y;
+    ys[ny++] = windowmap.wm[i].b_bottom_y;
+  }
+  std::sort(ys, ys + ny);
+  for (int i = 0; i + 1 < ny; i++) {
+    if (ys[i] == ys[i + 1])
+      continue;
+    int x = 0;
+    while (x < w) {
+      // the next window in this strip
+      int from = w, to = w;
+      for (int k = 0; k < windowmap.num_of_windows; k++) {
+        const window_box &b = windowmap.wm[k];
+        if (b.t_top_y <= ys[i] && b.b_bottom_y > ys[i] && b.l_start_x >= x && b.l_start_x < from)
+          from = b.l_start_x, to = b.r_end_x;
+      }
+      if (from > x)
+        Frame_parts[Num_frame_parts++] = {short(x), short(ys[i]), short(from), short(ys[i + 1])};
+      x = to;
+    }
+  }
+  return true;
+}
+
+static void DrawFrameParts() {
+  rend_SetZBufferState(0);
+  for (int i = 0; i < Num_frame_parts; i++) {
+    const FramePart &p = Frame_parts[i];
+    for (int ty = p.y0 / 128; ty * 128 < p.y1; ty++)
+      for (int tx = p.x0 / 128; tx * 128 < p.x1; tx++) {
+        const int x0 = std::max<int>(p.x0, tx * 128), x1 = std::min<int>(p.x1, tx * 128 + 128);
+        const int y0 = std::max<int>(p.y0, ty * 128), y1 = std::min<int>(p.y1, ty * 128 + 128);
+        rend_DrawScaledBitmap(x0, y0, x1, y1, Telcom_bitmap.bm_array[ty * Telcom_bitmap.w + tx],
+                              (x0 - tx * 128) / 128.0f, (y0 - ty * 128) / 128.0f, (x1 - tx * 128) / 128.0f,
+                              (y1 - ty * 128) / 128.0f);
+      }
+  }
+  rend_SetZBufferState(1);
+}
+
 int LoadTelcomBitmap(const char *filename, chunked_bitmap *chunk) {
   int bm_handle = bm_AllocLoadFileBitmap(IGNORE_TABLE(filename), 0);
   if (bm_handle == -1)
@@ -1056,14 +1086,15 @@ int LoadTelcomBitmap(const char *filename, chunked_bitmap *chunk) {
   // make monitor windows transparent
   menutga_LoadHotSpotMap(bm_handle, IGNORE_TABLE(HOTSPOT_DISPLAY), &hotspotmap, &windowmap);
 
-  uint16_t *data = bm_data(bm_handle, 0);
+  const bool tiles = FrameFromTiles(bm_handle, chunk);
+  uint16_t *data = tiles ? nullptr : bm_data(bm_handle, 0);
   int wnd, x, y, bmw;
   int bord_left, bord_right, bord_top, bord_bottom;
 
   bmw = bm_w(bm_handle, 0);
 
   int starty, startx, endy, endx;
-  for (wnd = 0; wnd < windowmap.num_of_windows; wnd++) {
+  for (wnd = 0; wnd < windowmap.num_of_windows && !tiles; wnd++) {
     bord_left = windowmap.wm[wnd].l_start_x - windowmap.wm[wnd].x;
     bord_right = windowmap.wm[wnd].x + windowmap.wm[wnd].width - windowmap.wm[wnd].r_end_x;
     bord_top = windowmap.wm[wnd].t_top_y - windowmap.wm[wnd].y;
@@ -1084,7 +1115,8 @@ int LoadTelcomBitmap(const char *filename, chunked_bitmap *chunk) {
   if (windowmap.wm)
     mem_free(windowmap.wm);
 
-  bm_CreateChunkedBitmap(bm_handle, chunk);
+  if (!tiles)
+    bm_CreateChunkedBitmap(bm_handle, chunk);
 
   if (bm_handle > BAD_BITMAP_HANDLE)
     bm_FreeBitmap(bm_handle);
@@ -1766,7 +1798,16 @@ void TelcomDrawScreen(bool poweron, bool powerup) {
   rend_SetFiltering(0);
 
   // draw telcom background
-  rend_DrawChunkedBitmap(&Telcom_bitmap, 0, 0, 255);
+  if (Num_frame_parts) {
+    rend_SetAlphaType(AT_CONSTANT_TEXTURE);
+    rend_SetAlphaValue(255);
+    rend_SetLighting(LS_NONE);
+    rend_SetColorModel(CM_MONO);
+    rend_SetOverlayType(OT_NONE);
+    DrawFrameParts();
+  } else {
+    rend_DrawChunkedBitmap(&Telcom_bitmap, 0, 0, 255);
+  }
 
   if (neon_state >= NEON_ON1)
     DrawHotSpotOn(NEON_LIGHT);
@@ -2035,6 +2076,9 @@ void TelcomRenderScanline(void) {
 
   float end_time = timer_GetTime();
 
+  // after loading it is seconds behind: that would be thousands of polygons at once
+  if (end_time > scanline_nexttime + 16 * scanline_speed)
+    scanline_nexttime = end_time - 16 * scanline_speed;
   while (end_time > scanline_nexttime) {
     for (x = start_x; x < end_x; x += 32)
       rend_DrawScaledBitmap(x, scanliney, x + 32, scanliney + 16, scanline_handle, 0, 0, 1, 1, -1, alphas);

@@ -738,6 +738,35 @@ bool bm_PackTiles(int handle, const char *kind, int *tiles, int across, int down
   return true;
 }
 
+bool bm_ReadRect(int handle, int x, int y, int w, int h, uint16_t *to) {
+  const bms_bitmap &b = GameBitmaps[handle];
+  const std::string name = std::string(b.name) + "#";
+  const PackEntry *first = b.data16 || b.pack || !b.name[0] ? nullptr : pack_Find((name + "0,0").c_str());
+  if (!first) {
+    const uint16_t *from = bm_data(handle, 0);
+    if (!from)
+      return false;
+    for (int row = 0; row < h; row++)
+      std::copy_n(from + (y + row) * b.width + x, w, to + row * w);
+    return true;
+  }
+  const int tw = first->width(), th = first->height();
+  uint16_t *tile = (uint16_t *)mem_malloc(tw * th * 2);
+  bool ok = tile != nullptr;
+  for (int ty = y / th; ok && ty * th < y + h; ty++)
+    for (int tx = x / tw; ok && tx * tw < x + w; tx++) {
+      const PackEntry *e = pack_Find((name + std::to_string(tx) + "," + std::to_string(ty)).c_str());
+      ok = e && pack_DecodeTexture(e, tile);
+      const int x0 = std::max(x, tx * tw), x1 = std::min(x + w, tx * tw + tw);
+      for (int sy = std::max(y, ty * th); ok && sy < std::min(y + h, ty * th + th); sy++)
+        std::copy(tile + (sy - ty * th) * tw + x0 - tx * tw, tile + (sy - ty * th) * tw + x1 - tx * tw,
+                  to + (sy - y) * w + x0 - x);
+    }
+  if (tile)
+    mem_free(tile);
+  return ok;
+}
+
 const PackEntry *bm_PackEntry(int n) { return GameBitmaps[n].pack ? pack_Entry(GameBitmaps[n].pack - 1) : nullptr; }
 
 int bm_AllocLoadFileBitmap(const char *fname, int mipped, int format) {
