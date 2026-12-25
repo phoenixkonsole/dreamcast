@@ -33,6 +33,12 @@ int  video_load_wallpaper(const char *path);
 void video_no_wallpaper(void);
 const char *video_cable_text(void);
 void video_free_later(void *tex);
+int sheet_free_now(void *tex);
+int hg_pending(void);                     /* qhg.c: triangles of the Windows programs */
+int hg_direct(int blocked);
+int hg_windows(void);
+void hg_window_gone(QWin *w);
+void hg_proc_gone(QProc *p);
 void *sheet_alloc(int w, int h);          /* a picture in texture memory, video_free_later() frees it */
 #define SHEET_PITCH 640
 uint32_t video_sheet_free(void);

@@ -62,6 +62,7 @@ typedef struct QWin {
     QEvent q[48];
     volatile int qh, qt;
     void (*notify)(struct QWin *w);     /* an event was queued (any thread) */
+    uint32_t ms2d;                      /* when something was drawn here without 3D */
 } QWin;
 
 QWin *qwin_open(int x, int y, int cw, int ch, const char *title, uint32_t flags);   /* cw x ch inside; x < 0: placed */

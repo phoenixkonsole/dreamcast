@@ -1,6 +1,6 @@
 /* 80386 instructions for jit86.h: what they are, how long, which flags they read and write */
 enum { J_BAD, J_NOP, J_MOV, J_MOVX, J_ALU, J_TEST, J_LEA, J_INC, J_PUSH, J_POP, J_SH, J_IMUL, J_MUL, J_DIV, J_NOT, J_NEG, J_XCHG, J_CDQ, J_CWDE,
-       J_BSWAP, J_SHD, J_SETCC, J_CMOV, J_EXEC, J_FPM, J_FPR, J_FSW, J_SAHF, J_LEAVE, J_PUSHA, J_POPA,
+       J_BSWAP, J_SHD, J_SETCC, J_CMOV, J_EXEC, J_FPM, J_FPR, J_FSW, J_SAHF, J_FTOL, J_LEAVE, J_PUSHA, J_POPA,
        J_JCC, J_LOOP, J_JMP, J_CALL, J_RET, J_JMPR, J_CALLR };          /* from J_JCC on: the end of a block */
 #define J_NONE 0xFF
 #define JF_C 1u                         /* the carry; the other arithmetic flags */
@@ -23,6 +23,7 @@ typedef struct {
     uint8_t dir, imm, sx, len, fr, fw;  /* dir: reg is the destination; imm: the source is `val` */
     uint32_t disp, val, eip;
     const uint8_t *dp, *ip;             /* where `disp` and `val` were read from, if they have 4 bytes; then their places in the instruction */
+    uint8_t xop;                        /* the first byte of a floating point instruction */
     uint8_t dpos, ipos, soft;           /* soft: 1 val, 2 disp are words the program changes, see jit86.h */
     j86_fn fn;
 } j86_op;
@@ -141,7 +142,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
     case 0xD8 ... 0xDF: {
         int f = 1;
         p = j86_modrm(p, o);
-        n = o->reg; o->alu = (uint8_t)n;
+        n = o->reg; o->alu = (uint8_t)n; o->xop = op;
         if (o->rm == J_NONE) {
             switch (op) {
             case 0xD8: o->fn = j86f_d8; break;

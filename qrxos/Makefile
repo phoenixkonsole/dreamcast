@@ -5,7 +5,7 @@ QRXOSONE ?=
 CC := kos-cc
 INC := -Isdk/include
 WARN := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation -Wno-misleading-indentation
-KSRC := main video qgl draw input sound net proc loader console cmds shell aros_glue
+KSRC := main video qgl qhg draw input sound net proc loader console cmds shell aros_glue
 ASRC := aros_exec aros_dos aros_gfx aros_intui aros_gadtools aros_gfx2
 KOBJ := $(KSRC:%=$(O)/k/%.o) $(ASRC:%=$(O)/k/%.o) $(O)/k/exports.o $(O)/k/data.o
 PROTO := $(wildcard sdk/include/proto/*.h)
@@ -13,12 +13,12 @@ PROTO := $(wildcard sdk/include/proto/*.h)
 all: $(O)/qrxos.elf
 $(O)/k $(O)/disc:
 	mkdir -p $@
-$(KSRC:%=$(O)/k/%.o): $(O)/k/%.o: kernel/%.c kernel/kernel.h sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h | $(O)/k
+$(KSRC:%=$(O)/k/%.o): $(O)/k/%.o: kernel/%.c kernel/kernel.h sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h sdk/include/qrx/qhg.h | $(O)/k
 	$(CC) -O2 $(WARN) $(INC) -I$(KOS_BASE)/addons/include -c $< -o $@
 $(ASRC:%=$(O)/k/%.o): $(O)/k/%.o: kernel/%.c kernel/aros_int.h sdk/include/qrx/qrx.h $(PROTO) | $(O)/k
 	$(CC) -O2 $(WARN) -Wno-pointer-sign -std=gnu17 $(INC) -c $< -o $@
-$(O)/k/exports.c: tools/exports.py kernel/exports.txt sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h $(PROTO) | $(O)/k
-	python3 tools/exports.py $@ kernel/exports.txt sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h $(PROTO)
+$(O)/k/exports.c: tools/exports.py kernel/exports.txt sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h sdk/include/qrx/qhg.h $(PROTO) | $(O)/k
+	python3 tools/exports.py $@ kernel/exports.txt sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h sdk/include/qrx/qhg.h $(PROTO)
 $(O)/k/exports.o: $(O)/k/exports.c
 	$(CC) -O2 -fno-builtin -c $< -o $@
 $(O)/assets/fonts.bin: tools/assets.py
@@ -35,7 +35,7 @@ SYS := $(D)/sys
 CCMD := $(patsubst c/aros/%.c,$(SYS)/C/%,$(wildcard c/aros/*.c))
 APPS := $(SYS)/Apps/Cube3D $(SYS)/Apps/Paint
 DEMO := $(patsubst apps/aros/%.c,$(SYS)/Apps/AROS/%,$(wildcard apps/aros/*.c))
-SDK := sdk/qrx-cc $(PROTO) sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h
+SDK := sdk/qrx-cc $(PROTO) sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h sdk/include/qrx/qhg.h
 $(CCMD): $(SYS)/C/%: c/aros/%.c $(SDK)
 	@mkdir -p $(@D)
 	sdk/qrx-cc -w -DADATE='"24.12.2026"' -o $@ $<
@@ -55,6 +55,7 @@ $(SYS)/Wallpapers/Horizon.565: $(O)/assets/fonts.bin
 # ---- the runtimes for Linux, Windows and AmigaOS 3.x, from the sources of QRX OS One
 R := $(O)/rt
 RCC := sdk/qrx-cc -w -DQRX_DC
+$(O)/rt/win32/%.o: RCC += -DQRX_INPROC_HOSTAPI -I$(O)/rt/core -I$(O)/rt/win32
 $(R)/.adapted: runtimes/adapt.py $(wildcard runtimes/*.h runtimes/*.c)
 	python3 runtimes/adapt.py $(QRXOSONE) $(R)
 	touch $@
@@ -68,7 +69,7 @@ $(R)/%.o: $(R)/.adapted $(SDK)
 $(SYS)/Runtimes/qrx-i386: $(LINUX:%=$(R)/%.o) $(R)/libqmath.a
 	@mkdir -p $(@D)
 	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^
-WIN := core/qrx86core $(addprefix win32/,hle ne pe kernel user gdi ansi files dx extra threads compat com storage crypt mcifile net dplay sound_ec64 backend_headless backend_dc qrx_win32_main modern wbridge)
+WIN := core/qrx86core $(addprefix win32/,hle ne pe kernel user gdi ansi files dx extra threads compat com storage crypt mcifile net dplay sound_ec64 backend_headless backend_dc qrx_win32_main modern wbridge hostapi_inproc qrx_hostapi qrx_hostapi_d3d qrx_hostapi_gl qrx_hostapi_glide)
 $(SYS)/Runtimes/qrx-win32: $(WIN:%=$(R)/%.o) $(R)/libqmath.a
 	@mkdir -p $(@D)
 	QRX_UNSTRIPPED=$(R)/$(@F).elf sdk/qrx-cc -o $@ $^

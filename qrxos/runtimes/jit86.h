@@ -62,7 +62,7 @@ typedef struct j86_state {
     j86_pref *page[256];
     j86_site *sites;
     uint32_t seen[128];                 /* pages that may be in a site, by the low 12 bits of their number */
-    uint8_t warm[4096], churn[256];
+    uint8_t warm[4096], churn[256], ftop[256];
     uint8_t *chunk, *all[J86_LIMIT / J86_CHUNK + 1];
     unsigned used, nall;
     uint32_t blocks, bytes, flushes, killed;
@@ -216,6 +216,14 @@ static int j86_softwrite(x86cpu *c, uint32_t a, uint32_t v)
     return 1;
 }
 #define J86_OK(v) ((uint64_t)1 << 32 | (uint32_t)(v))
+static unsigned j86_unused;
+static j86_state *j86_coldj;
+static void j86_warm(void)
+{
+    j86_site *s;
+    for (s = j86_coldj->sites; s; s = s->next) if (s->tag != J86_NOPAGE && s->delta + s->tag == J86_HOST(x86_nothing)) s->tag = J86_NOPAGE;
+    j86_unused = 0; pg_warm = NULL;
+}
 static uint8_t *j86_known(x86cpu *c, uint32_t a, j86_site *s, unsigned n, int write)
 {
     unsigned i = a >> 12 & 63u, o = a & X86_PAGE_MASK;
@@ -226,7 +234,16 @@ static uint8_t *j86_known(x86cpu *c, uint32_t a, j86_site *s, unsigned n, int wr
     else {
         x86page *p = pg(c, a);
         if (!p || (write && !(p->flags & X86_PG_W))) return NULL;
-        if (p->mem == x86_nothing) { if (!write) return x86_nothing + o; if (!pg_own(p)) return NULL; }      /* reading does not use a page up: not remembered */
+        if (p->mem == x86_nothing) {                            /* reading does not use a page up */
+            if (!write) {                                       /* and is remembered only where a lot is read */
+                if (c->flat || ++j86_unused < 256) return x86_nothing + o;
+                j86_coldj = c->j_state; pg_warm = j86_warm;
+                c->j_state->seen[a >> 17 & 127] |= 1u << (a >> 12 & 31);
+                s->delta = J86_HOST(x86_nothing) - (a - o); s->tag = a - o;
+                return x86_nothing + o;
+            }
+            if (!pg_own(p)) return NULL;
+        }
         m = p->mem;
         if (write && (p->flags & X86_PG_CODE)) { if (j86_holds(c, a, n, 0)) return NULL; if (j86_code_left(c, a, p)) return m + o; }
         if (write) { c->tlb_wtag[i] = (a - o) | 1u; c->tlb_wptr[i] = m; } else { c->tlb_rtag[i] = (a - o) | 1u; c->tlb_rptr[i] = m; }
@@ -353,7 +370,24 @@ typedef uint32_t (*j86_fn)(x86cpu *, uint32_t, uint32_t, uint32_t);
 extern int j86_enter(uint8_t *code, x86cpu *c) __asm__("j86_enter");
 extern uint8_t j86_x_exit[] __asm__("j86_exit"), j86_x_jump[] __asm__("j86_jump"), j86_x_unlinked[] __asm__("j86_unlinked"), j86_x_guess[] __asm__("j86_guess"), j86_x_exec[] __asm__("j86_exec"), j86_x_quit[] __asm__("j86_quit"),
     j86_x_call[] __asm__("j86_call"), j86_x_callm[] __asm__("j86_callm"), j86_x_ld1[] __asm__("j86_ld1"), j86_x_ld2[] __asm__("j86_ld2"), j86_x_ld4[] __asm__("j86_ld4"),
-    j86_x_st1[] __asm__("j86_st1"), j86_x_st2[] __asm__("j86_st2"), j86_x_st4[] __asm__("j86_st4"), j86_x_rw1[] __asm__("j86_rw1"), j86_x_rw2[] __asm__("j86_rw2"), j86_x_rw4[] __asm__("j86_rw4");
+    j86_x_st1[] __asm__("j86_st1"), j86_x_st2[] __asm__("j86_st2"), j86_x_st4[] __asm__("j86_st4"), j86_x_rw1[] __asm__("j86_rw1"), j86_x_rw2[] __asm__("j86_rw2"), j86_x_rw4[] __asm__("j86_rw4"),
+    j86_f_ld1[] __asm__("j86f_ld1"), j86_f_ld2[] __asm__("j86f_ld2"), j86_f_ld4[] __asm__("j86f_ld4"), j86_f_st1[] __asm__("j86f_st1"), j86_f_st2[] __asm__("j86f_st2"), j86_f_st4[] __asm__("j86f_st4"),
+    j86_f_rw1[] __asm__("j86f_rw1"), j86_f_rw2[] __asm__("j86f_rw2"), j86_f_rw4[] __asm__("j86f_rw4"), j86_x_ftol[] __asm__("j86_ftol");
+static uint32_t j86_fpscr;              /* as C has it */
+/* What a floating point block has in registers and not in memory yet; sp: the stack of J86_SLOWF */
+__attribute__((used)) void j86h_fpfix(uint32_t *sp)
+{
+    const uint32_t *w = (const uint32_t *)(uintptr_t)sp[13] + 4;
+    x86cpu *c = (x86cpu *)(uintptr_t)sp[16];
+    unsigned i;
+    for (i = 0; i < 6; i++) {
+        unsigned f = w[0] >> (8 + 4 * i) & 15;
+        if (f & 8) { uint32_t *s = (uint32_t *)(void *)&c->st[f & 7]; s[0] = sp[12 - (2 * i + 1)]; s[1] = sp[12 - 2 * i]; }
+    }
+    c->top = (int)(w[0] & 7);
+    c->ftw = (uint16_t)((c->ftw & ~w[1]) | w[1] >> 16);
+}
+__attribute__((used)) uint64_t j86h_ftol(uint32_t hi, uint32_t lo) { return (uint64_t)fto_int(NULL, u2d((uint64_t)hi << 32 | lo), 64, 1); }
 #define J86_STR2(x) #x
 #define J86_STR(x) J86_STR2(x)
 #define J86_C(n) J86_STR(__USER_LABEL_PREFIX__) #n
@@ -363,6 +397,16 @@ extern uint8_t j86_x_exit[] __asm__("j86_exit"), j86_x_jump[] __asm__("j86_jump"
     before " mov.l 1f,r1\n jsr @r1\n mov r0,r5\n tst r1,r1\n bf 3f\n bra j86_give\n nop\n3:" \
     " mov.l @r15+,r1\n mov.l @r15+,r2\n mov.l @r15+,r7\n mov.l @r15+,r6\n mov.l @r15+,r4\n mov.l @r15+,r3\n lds.l @r15+,pr\n" \
     " mov r6,r5\n add #84,r5\n mov.l @r5,r5\n rts\n " after "\n .align 2\n1: .long " J86_C(fn) "\n"
+/* the same where floating point registers are in use: all of them stay */
+#define J86_FSAVE " fmov.s fr0,@-r15\n fmov.s fr1,@-r15\n fmov.s fr2,@-r15\n fmov.s fr3,@-r15\n fmov.s fr4,@-r15\n fmov.s fr5,@-r15\n fmov.s fr6,@-r15\n fmov.s fr7,@-r15\n" \
+    " fmov.s fr8,@-r15\n fmov.s fr9,@-r15\n fmov.s fr10,@-r15\n fmov.s fr11,@-r15\n sts.l fpscr,@-r15\n mov.l 4f,r1\n mov.l @r1,r1\n lds r1,fpscr\n"
+#define J86_FBACK " lds.l @r15+,fpscr\n fmov.s @r15+,fr11\n fmov.s @r15+,fr10\n fmov.s @r15+,fr9\n fmov.s @r15+,fr8\n fmov.s @r15+,fr7\n fmov.s @r15+,fr6\n fmov.s @r15+,fr5\n fmov.s @r15+,fr4\n" \
+    " fmov.s @r15+,fr3\n fmov.s @r15+,fr2\n fmov.s @r15+,fr1\n fmov.s @r15+,fr0\n"
+#define J86_SLOWF(name, fn, before, after) \
+    ".align 2\n" name ":\n sts.l pr,@-r15\n mov.l r3,@-r15\n mov.l r4,@-r15\n mov.l r6,@-r15\n mov.l r7,@-r15\n mov.l r2,@-r15\n mov.l r0,@-r15\n" J86_FSAVE \
+    before " mov.l 1f,r1\n jsr @r1\n mov r0,r5\n tst r1,r1\n bf 3f\n bra j86_givef\n nop\n .align 2\n1: .long " J86_C(fn) "\n4: .long " J86_C(j86_fpscr) "\n3:" J86_FBACK \
+    " mov.l @r15+,r1\n mov.l @r15+,r2\n mov.l @r15+,r7\n mov.l @r15+,r6\n mov.l @r15+,r4\n mov.l @r15+,r3\n lds.l @r15+,pr\n" \
+    " mov r6,r5\n add #84,r5\n mov.l @r5,r5\n rts\n " after "\n"
 __asm__(".text\n .align 2\n"
 "j86_enter:\n mov.l r8,@-r15\n mov.l r9,@-r15\n mov.l r10,@-r15\n mov.l r11,@-r15\n mov.l r12,@-r15\n mov.l r13,@-r15\n mov.l r14,@-r15\n sts.l pr,@-r15\n"
 " mov r5,r6\n mov.l @(0,r6),r8\n mov.l @(4,r6),r9\n mov.l @(8,r6),r10\n mov.l @(12,r6),r11\n mov.l @(16,r6),r12\n mov.l @(20,r6),r13\n mov.l @(24,r6),r14\n"
@@ -401,6 +445,19 @@ J86_SLOW("j86_st4", j86h_st4, " mov r2,r7\n", "nop")
 J86_SLOW("j86_rw1", j86h_rw, " mov #1,r7\n", "mov r0,r4")
 J86_SLOW("j86_rw2", j86h_rw, " mov #2,r7\n", "mov r0,r4")
 J86_SLOW("j86_rw4", j86h_rw, " mov #4,r7\n", "mov r0,r4")
+/* the double R4:R2 -> the integer R1:R2 */
+" .align 2\nj86_ftol:\n sts.l pr,@-r15\n mov.l r3,@-r15\n mov.l r6,@-r15\n mov.l r7,@-r15\n" J86_FSAVE " mov.l 1f,r1\n jsr @r1\n mov r2,r5\n" J86_FBACK
+" mov.l @r15+,r7\n mov.l @r15+,r6\n mov.l @r15+,r3\n lds.l @r15+,pr\n mov r6,r5\n add #84,r5\n mov.l @r5,r5\n rts\n mov r0,r2\n .align 2\n1: .long " J86_C(j86h_ftol) "\n4: .long " J86_C(j86_fpscr) "\n"
+" .align 2\nj86_givef:\n mov.l 1f,r1\n jsr @r1\n mov r15,r4\n add #52,r15\n bra j86_give\n nop\n .align 2\n1: .long " J86_C(j86h_fpfix) "\n"
+J86_SLOWF("j86f_ld1", j86h_ld1, "", "mov r0,r2")
+J86_SLOWF("j86f_ld2", j86h_ld2, "", "mov r0,r2")
+J86_SLOWF("j86f_ld4", j86h_ld4, "", "mov r0,r2")
+J86_SLOWF("j86f_st1", j86h_st1, " mov r2,r7\n", "nop")
+J86_SLOWF("j86f_st2", j86h_st2, " mov r2,r7\n", "nop")
+J86_SLOWF("j86f_st4", j86h_st4, " mov r2,r7\n", "nop")
+J86_SLOWF("j86f_rw1", j86h_rw, " mov #1,r7\n", "mov r0,r4")
+J86_SLOWF("j86f_rw2", j86h_rw, " mov #2,r7\n", "mov r0,r4")
+J86_SLOWF("j86f_rw4", j86h_rw, " mov #4,r7\n", "mov r0,r4")
 );
 #endif
 #include "jit86dec.h"

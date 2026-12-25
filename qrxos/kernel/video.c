@@ -108,6 +108,13 @@ void video_free_later(void *t)
     if (r) r->free_at = video_frames + 3;
     need = 1;
 }
+/* memory that no picture shows any more; 0 when it is none of the sheet's */
+int sheet_free_now(void *t)
+{
+    struct srect *r = (uint8_t *)t >= sheet && (uint8_t *)t < sheet + sheet_h * SHEET_W * 2 ? sheet_find(t) : NULL;
+    if (r) r->used = 0;
+    return r != NULL;
+}
 static void free_due(void)
 {
     int i;
@@ -270,6 +277,7 @@ void qwin_close(QWin *w)
     if (peek_win == w) peek_win = NULL;
     if (wm_active == w) { wm_active = NULL; activate_top(); }
     qgl_window_gone(w);
+    hg_window_gone(w);
     over_gone(w); over_forget(w);
     video_free_later(w->tex);
     free(w->bm.pix);
@@ -514,6 +522,7 @@ void qwin_blit32(QWin *w, int x, int y, const uint32_t *src, int pitch, int cw, 
     uint16_t row[QRX_SCREEN_W + 32];
     int i, j;
     CLIP_BLIT();
+    w->ms2d = qrx_ms();
     if (cw > QRX_SCREEN_W) cw = QRX_SCREEN_W;
     qrx_lock();
     over_touch(w, x, y, cw, ch);
@@ -528,6 +537,7 @@ void qwin_blit16(QWin *w, int x, int y, const uint16_t *src, int pitch, int cw, 
 {
     int j;
     CLIP_BLIT();
+    w->ms2d = qrx_ms();
     qrx_lock();
     over_touch(w, x, y, cw, ch);
     for (j = 0; j < ch; j++, src += pitch) put_row(w, x, y + j, src, cw);
@@ -561,6 +571,7 @@ void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint
     uint16_t row[QRX_SCREEN_W + 32];
     int i, j;
     CLIP_BLIT();
+    w->ms2d = qrx_ms();
     if (cw > QRX_SCREEN_W) cw = QRX_SCREEN_W;
     qrx_lock();
     if (!w->bm.pix && over_blit(w, x, y, src, pitch, pal, cw, ch)) ch = 0;
@@ -683,11 +694,13 @@ void video_frame(void)
     float z = 1.0f, t;
     if (expo_on && expo_t < 1) { expo_t += 0.12f; if (expo_t > 1) expo_t = 1; need = 1; }
     if (!expo_on && expo_t > 0) { expo_t -= 0.15f; if (expo_t < 0) expo_t = 0; need = 1; }
-    if (qgl_pending()) need = 1;
+    if (qgl_pending() || hg_pending()) need = 1;
+    if (hg_direct(expo_on || expo_t > 0 || peek_win != NULL)) { need = 0; return; }
     if (!need) return;
     if (pvr_wait_ready() < 0) return;
     need = 0;
     video_frames++;
+    if (hg_windows()) { need = 1; if (pvr_wait_ready() < 0) return; }
     if (qgl_render()) { need = 1; if (pvr_wait_ready() < 0) return; }    /* programs' 3D scenes, into the sheet */
     qrx_lock();
     free_due();
@@ -761,7 +774,7 @@ static void make_cursor(void)
 void video_init(void)
 {
     pvr_init_params_t p = { .opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 },
-                            .vertex_buf_size = 384 * 1024, .opb_overflow_count = 3, .autosort_disabled = 0 };
+                            .vertex_buf_size = 384 * 1024, .opb_overflow_count = 3, .autosort_disabled = 1 };
     vid_set_mode(vid_check_cable() == CT_VGA ? DM_640x480_VGA : flashrom_get_region() == FLASHROM_REGION_EUROPE
                  ? DM_640x480_PAL_IL : DM_640x480_NTSC_IL, PM_RGB565);
     pvr_init(&p);

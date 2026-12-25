@@ -1,12 +1,13 @@
 /* Compares runtimes/jit86.h with the x86 core: random programs run by both.
- * An SH-4 Linux compiler and qemu-sh4 do for it (Debian: gcc-sh4-linux-gnu, qemu-user); RT is the folder adapt.py made:
- *   sh4-linux-gnu-gcc -static -O2 -w -fno-strict-aliasing -DFE_DOWNWARD=0 -DFE_UPWARD=0 -IRT/core -o t tests/jit86_test.c RT/qmath/... -lm && qemu-sh4 ./t [count] [seed] [1: flat memory] */
+ * An SH-4 Linux compiler and qemu-sh4 do for it (Debian: gcc-sh4-linux-gnu, qemu-user); -DJ86_KEEPDEAD -DJ86_NAN=0x7FF7FFFFFFFFFFFFull; the first keeps values that were popped; RT is the folder adapt.py made:
+ *   sh4-linux-gnu-gcc -static -O2 -w -fno-strict-aliasing -DFE_DOWNWARD=0 -DFE_UPWARD=0 -IRT/core -o t tests/jit86_test.c RT/qmath/... -lm && qemu-sh4 ./t [count] [seed] [1: flat memory] [1: floating point] */
 #include <sys/mman.h>
 static int ahead = 8;
 static unsigned softs;                  /* constants changed in translated code */
 #define J86_CHANGED() softs++
 #define J86_AHEAD ahead
 #include "qrx86core.c"
+/* NaNs: the SH-4 makes one of its own, so the core does here, too (J86_NAN) */
 #define CODE 0x10000u
 #define DATA 0x12000u
 #define SIZE 0x8000u                    /* two pages of code, data, one page read only, stack */
@@ -15,6 +16,7 @@ static uint64_t rs = 88172645463325252ull;
 static uint32_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (uint32_t)(rs >> 16); }
 static uint64_t tsc(x86cpu *c) { (void)c; return 0x123456789ull; }
 static uint8_t text[0x2000];
+static int fpu;                         /* mostly floating point instructions, with a register stack that is as deep every time */
 static void make(void)
 {
     static const uint8_t often[] = { 0x89, 0x8B, 0x8B, 0x01, 0x03, 0x29, 0x2B, 0x39, 0x3B, 0x85, 0x83, 0x83, 0x81, 0x31, 0x33, 0x21, 0x0B, 0x88, 0x8A, 0x3A, 0x38, 0x80, 0x84, 0x04, 0x3C,
@@ -30,6 +32,7 @@ static void make(void)
         k = rnd() % 16;
         if (k < 2) w[0] = 0x70 | (w[0] & 15);
         else if (k == 2) { w[1] = w[0]; w[0] = 0x0F; i = 1; if (rnd() & 1) { static const uint8_t x[] = { 0x94, 0x9C, 0x92, 0x4C, 0x44, 0xAF, 0xB6, 0xB7, 0xBE, 0xBF, 0x9F, 0x47, 0xC9, 0x84, 0x8F, 0xA4, 0xA4, 0xAC, 0xA5, 0xAD }; w[1] = x[rnd() % sizeof x]; } }
+        else if (k < 12 && fpu && rnd() % 4) { w[0] = 0xD8 | (w[0] & 7); if (rnd() % 3 == 0) w[1] |= 0xC0; }
         else if (k < 12) w[0] = often[rnd() % sizeof often];
         else if (k == 12) { w[1] = often[rnd() % 40]; w[0] = 0x66; i = 1; }
         if (w[0] == 0x0F && (w[1] & 0xF6) == 0xA4 && rnd() % 4) w[2] |= 0xC0;
@@ -43,7 +46,8 @@ static void make(void)
         if ((w[0] & 0xF0) == 0x70) w[1] = (uint8_t)(rnd() % 90 - 45);
         j86_decode(w, CODE + n, &o);
         if (o.k == J_BAD && rnd() % 60) continue;
-        if (o.k == J_EXEC && rnd() % 3) continue;
+        if (o.k == J_EXEC && rnd() % (fpu ? 12 : 3)) continue;
+        if (fpu && o.k >= J_JCC && rnd() % 3) continue;
         if (((o.k == J_MOV && o.dir) || o.k == J_MOVX || o.k == J_ALU || o.k == J_CMOV || o.k == J_LEA || o.k == J_IMUL) && o.reg == X86_ESP && o.z) continue;
         if (o.k != J_CMOV && o.k != J_LEA && o.rm == X86_ESP && o.z && rnd() % 20) continue;
         if (o.k >= J_JCC && o.k != J_JCC && rnd() % 3) continue;
@@ -70,7 +74,8 @@ static void print(const char *n, x86cpu *c)
     puts("");
 }
 static uint8_t *image(x86cpu *c, uint8_t *to) { x86_read_mem(c, CODE, to, SIZE); return to; }
-static int same_fp(x86cpu *a, x86cpu *b) { return a->top == b->top && a->fsw == b->fsw && a->fcw == b->fcw && a->ftw == b->ftw && !memcmp(a->st, b->st, sizeof a->st); }
+/* the SH-4 has a NaN of its own */
+static int same_fp(x86cpu *a, x86cpu *b) { int i; for (i = 0; i < 8; i++) if (a->st[i] != a->st[i] && b->st[i] != b->st[i]) a->st[i] = b->st[i]; return a->top == b->top && a->fsw == b->fsw && a->fcw == b->fcw && a->ftw == b->ftw && !memcmp(a->st, b->st, sizeof a->st); }
 #include <signal.h>
 static sigjmp_buf out;
 static volatile int watch;
@@ -83,6 +88,7 @@ int main(int argc, char **argv)
     static uint8_t insn[16], ms[SIZE], ma[SIZE], mb[SIZE], back[0x6000];
     static uint32_t trace[STEPS * 2 + 4000];
     int flat = argc > 3 && atoi(argv[3]);
+    fpu = argc > 4 && atoi(argv[4]);
     unsigned long wild = 0, ended = 0, late = 0;
     static volatile int goes;
     static volatile unsigned edge;
@@ -98,6 +104,11 @@ int main(int argc, char **argv)
         x86_flat(&a, DATA);
     }
     for (i = 0; i < sizeof back; i++) back[i] = rnd();
+    if (fpu) for (i = 0; i < sizeof back; i += 8) {
+        double d = (double)(int32_t)rnd() / 65536.0;
+        float f[2] = { (float)d, (float)(rnd() % 100) };
+        if (rnd() % 3) memcpy(back + i, &d, 8); else if (rnd() % 2) memcpy(back + i, f, 8); else back[i + 2] = back[i + 3] = 0;
+    }
     for (i = 0; i < count && bad < 5; i++) {
         unsigned loose = 0, old = 0, k, n = 0, ok = 0, did = 0, at = 0, killed, max = 20 + rnd() % (STEPS - 20);
         jmp_buf jb;
@@ -115,7 +126,7 @@ int main(int argc, char **argv)
         for (k = 0; k < 8; k++) { uint32_t t = rnd() % 5; a.r[k] = t == 0 ? rnd() : t == 1 ? rnd() % 70 : DATA + (rnd() % 0x5F00 & ~(rnd() % 6 ? 3u : 0u)); }
         a.r[X86_ESP] = DATA + 0x5800 + (rnd() % 0x400 & ~3u);
         for (k = 0; k < 8; k++) a.st[k] = rnd() % 5 ? (double)(int32_t)rnd() / 65536.0 : (double)(rnd() % 9);
-        a.top = rnd() & 7; a.fsw = 0; a.fcw = 0x37F; a.ftw = 0; memset(a.st_exact, 0, 8); memset(a.st_int, 0, 64); memset(a.st_was, 0, 64);
+        a.top = fpu ? i / 16 & 7 : rnd() & 7; if (fpu && a.j_state) memset(a.j_state->ftop, 0, 256); a.fsw = 0; a.fcw = 0x37F; a.ftw = 0; memset(a.st_exact, 0, 8); memset(a.st_int, 0, 64); memset(a.st_was, 0, 64);
         memset(a.xmm, 0, sizeof a.xmm); memset(a.mmx, 0, sizeof a.mmx); a.mxcsr = 0x1F80; a.simd_live = 0;
         x86_set_flags(&a, rnd() & (X86_ARITH | (rnd() % 8 ? 0 : X86_DF)));
         { static uint32_t eip; if (i % 16 == 0 || rnd() % 4 == 0) eip = rnd() % 0x1E00; a.eip = CODE + eip; }      /* often the same place, whose constants have changed meanwhile */

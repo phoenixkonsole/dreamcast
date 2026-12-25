@@ -15,10 +15,15 @@ here = os.path.dirname(os.path.abspath(__file__))
 x86 = glob.glob(src + '/qrx-os-one/*/x86-runtime-22.5.12')[0]
 
 
-def copy(path, to, *subs, end=None):
+def copy(path, to, *subs, end=None, cuts=()):
     s = open(path, encoding='latin1').read()
     if end:
         s = s[:s.index(end)]
+    for a, b, new in cuts:                  # from a up to b
+        if a not in s or b not in s[s.index(a):]:
+            sys.exit(f'{path}: the part to change is gone: {a!r}')
+        i = s.index(a)
+        s = s[:i] + new + s[s.index(b, i + len(a)):]
     for a, b in subs:
         if a not in s:
             sys.exit(f'{path}: the text to change is gone: {a!r}')
@@ -94,12 +99,14 @@ static void x86_full(void)
     static int said;
     if (!said++) fprintf(stderr, "qrx: the memory of the Dreamcast is full (%u KB of it are the program's own)\\n", x86_pages * (X86_PAGE_SIZE / 1024u));
 }
+static void (*pg_warm)(void);          /* accesses that know unused pages have to forget them */
 static int pg_own(x86page *p)
 {
     uint8_t *m;
     if (p->mem != x86_nothing) return 1;
     if (!(m = new_page())) { x86_full(); return 0; }
     p->mem = m; x86_pages++;
+    if (pg_warm) pg_warm();
     return 1;
 }
 int x86_page_unused(const x86page *p) { return p->mem == x86_nothing; }
@@ -124,6 +131,7 @@ void x86_free(x86cpu *c)
     ('x86page *p = pg(c, a); if (!p) return 0; if (p->flags & X86_PG_CODE)', 'x86page *p = pg(c, a); if (!p || (!v && p->mem == x86_nothing)) return p != NULL; if (!pg_own(p)) return 0; if (p->flags & X86_PG_CODE)'),
 ]
 tree('core', {
+    'qrx86x87.h': [('    int na, nb;\n    if (r == r) return r;\n', '    int na, nb;\n    if (r == r) return r;\n#ifdef J86_NAN\n    return bits2d(J86_NAN);                 /* tests/jit86_test.c */\n#endif\n')],
     'qrx86core.h': [(hot, ''), ('    int lf_op, lf_sz;\n', '    int16_t lf_op, lf_sz;\n'),
                     ('int      x86_push(x86cpu *c, uint32_t v);', '''/* flat memory: a program loaded where its memory really is (jit86.h). Pages put anywhere else end that */
 #define X86_PG_TEXT 16u    /* code of a library, which nobody writes to */
@@ -208,7 +216,7 @@ static void tlb_flush(x86cpu *c) {'''),
             c->left--;                        /* counts the instruction: before exec_one, never wraps */
 ''')] + lazy,
 })
-for f in ('fast86.h', 'jit86.h', 'jit86dec.h', 'jit86gen.h', 'sh4emit.h'):
+for f in ('fast86.h', 'jit86.h', 'jit86dec.h', 'jit86gen.h', 'jit86fpu.h', 'sh4emit.h'):
     copy(here + '/' + f, 'core/' + f)
 tree('qmath', {})
 for f in glob.glob(x86 + '/qmath/include/*'):
@@ -253,7 +261,7 @@ static __typeof__({name}_p) {name}_get(void)
 
 
 tree('win32', {
-    'hle.c': [('} else trace_on = w->trace;', '} else trace_on = 0;'), ('''        if (w->trace && idx < QW_THUNK_MAX) {''', '''        if (w->trace && idx < QW_THUNK_MAX && qrx_ms() >= (unsigned)w->trace) {'''), ('#include <stdlib.h>\n', '#include <stdlib.h>\n#include <qrx/qrx.h>\n'),
+    'hle.c': [('    c->hle_count = QW_THUNK_MAX;', '    c->hle_count = qw_at.thunks;'), ('    x86_map(c, QW_THUNK_BASE, QW_THUNK_MAX, 0);', '    x86_map(c, QW_THUNK_BASE, qw_at.thunks, 0);'), ('} else trace_on = w->trace;', '} else trace_on = 0;'), ('''        if (w->trace && idx < QW_THUNK_MAX) {''', '''        if (w->trace && idx < QW_THUNK_MAX && qrx_ms() >= (unsigned)w->trace) {'''), ('#include <stdlib.h>\n', '#include <stdlib.h>\n#include <qrx/qrx.h>\n'),
              # flat memory
              ('uint32_t qw_hole_lo, qw_hole_hi;\n', 'uint32_t qw_hole_lo, qw_hole_hi;\n#include "flat_dc.h"\n'),
              ('        w->heap_top = qw_hole_hi;\n        if (w->heap_mapped', '        flat_full(w);\n        w->heap_top = qw_hole_hi;\n        if (w->heap_mapped'),
@@ -791,6 +799,314 @@ os3['qrx_mos_gui.c'] += [('        if (!(h = import_gadget(m, g)))\n            
 for n, c in os3.items():
     copy(q3 + n, 'os3/' + n, *c)
 copy(q3 + 'qrx_mos_os3libs.c', 'os3/qrx_mos_os3libs.c', end='/* ------------------------------------------------------------------ z.library */')    # needs zlib
+# ---- Direct3D, OpenGL and Glide of the Windows programs, on the PowerVR2 (kernel/qhg.c)
+api = ec + 'full68k/qrx_hostapi'
+dc = '#include "qrx_hostgpu.h"\n#include "hostapi_dc.h"\n'
+gpu = ('#include "qrx_hostgpu.h"\n', dc)
+copy(api + '.h', 'win32/qrx_hostapi.h', ('#include "qrx68100_full.h"\n', 'typedef struct QRXFullCPU QRXFullCPU;\n'))
+open(out + '/win32/qrx_hostgpu.h', 'w').write('#include <qrx/qhg.h>\n')
+copy(here + '/hostapi_dc.h', 'win32/hostapi_dc.h')
+copy(ec + 'full68k/qrx_d3d_vtables.inc', 'win32/qrx_d3d_vtables.inc')
+copy(api + '_gl_all.inc', 'win32/qrx_hostapi_gl_all.inc')
+copy(api + '.c', 'win32/qrx_hostapi.c')
+copy(api + '_d3d.c', 'win32/qrx_hostapi_d3d.c', gpu,
+     ('#define THUNK_BASE 0x7F000000u', 'extern struct qw_places { uint32_t thunk, data, stack_top, stack_size, teb, peb, param, ldr, thunks; } qw_at;\n#define THUNK_BASE qw_at.thunk'),
+     ('#define HOST_THUNK_FIRST 2600u', '#define HOST_THUNK_FIRST 1536u'), ('#define OBJ_MAX 16384u', '#define OBJ_MAX 1024u'),
+     ('#define LTEX_MAX 2048u', '#define LTEX_MAX 1024u'), ('#define VS8_MAX 256u', '#define VS8_MAX 32u'), ('#define MAX_PRIM_VERTS 196608u', '#define MAX_PRIM_VERTS 1536u'),
+     cuts=[
+         ('    uint32_t n=index_count(type,prims);\n    if(!n||prims*3u', '/* For Direct3D 5 to 7: a chosen', """    uint32_t n=index_count(type,prims),out=0,i;
+    if(!n)return;
+    st.texture=0;
+    if(legacy_tex_active){if(!tex_stage_disable)st.texture=legacy_tex_override;}
+    else if(cur_tex_handle&&cur_tex_handle<OBJ_MAX&&!tex_stage_disable)st.texture=objs[cur_tex_handle].hg;
+    int kind=type==4?HG_TRIANGLES:type==5?HG_STRIP:HG_FAN;
+    for(i=0;i<n;i++){
+        uint32_t ii=i;
+        if(out==MAX_PRIM_VERTS){                /* in parts: a strip goes on with its last two corners, a fan with the first and the last */
+            qrx_hg_draw(&st,scratch_tri,out,kind);
+            if(type==4)out=0;
+            else if(type==5){scratch_tri[0]=scratch_tri[out-2];scratch_tri[1]=scratch_tri[out-1];out=2;}
+            else{scratch_tri[1]=scratch_tri[out-1];out=2;}
+        }
+        if(indices)ii=idx32?x86_rd32(c,indices+i*4u):x86_rd16(c,indices+i*2u);else ii+=first;
+        read_vertex(c,base+ii*stride,&wvp,&scratch_tri[out++]);
+    }
+    qrx_hg_draw(&st,scratch_tri,out,kind);
+}
+"""),
+         ('    static size_t cap;\n    if(w*h*4u>cap)', '    t->gen=gen;\n', """    {
+        static DcRows rows;
+        static uint16_t pl[256];
+        uint32_t bytes=w*(bpp==8?1u:bpp==16?2u:bpp==32?4u:3u);
+        int alpha=ck_on?1:0;
+        uint16_t *px=NULL;
+        if(am)alpha=am==0x8000u?1:4;
+        dc_rows(&rows,c,mem,pitch,h,bytes);
+        if(bpp==8){
+            for(uint32_t i=0;i<256;i++){
+                uint32_t e=pal?x86_rd32(c,pal+i*4u):i*0x010101u;
+                pl[i]=ck_on?(i==ck?0:0x8000u|(e>>9&0x7C00u)|(e>>6&0x3E0u)|(e>>3&31u)):(e>>8&0xF800u)|(e>>5&0x7E0u)|(e>>3&31u);
+            }
+            if(rows.p)t->hg=qrx_hg_texture16(t->hg,w,h,rows.p,(int)pitch,alpha,pl,true,true,true);
+        }else if(bpp==16&&rows.p&&!((uintptr_t)rows.p&1u)&&!ck_on&&((!am&&rm==0xF800u)||(am==0x8000u&&rm==0x7C00u)||(am==0xF000u&&rm==0x0F00u)))
+            t->hg=qrx_hg_texture16(t->hg,w,h,rows.p,(int)pitch,alpha,NULL,true,true,true);
+        if(!(rows.p&&(bpp==8||(bpp==16&&!((uintptr_t)rows.p&1u)&&!ck_on&&((!am&&rm==0xF800u)||(am==0x8000u&&rm==0x7C00u)||(am==0xF000u&&rm==0x0F00u)))))){
+            if(!(px=malloc(w*h*2u)))return t->hg;
+            for(uint32_t y=0;y<h;y++){
+                const uint8_t *s=dc_row(&rows,y,bytes);
+                uint16_t *d=px+y*w;
+                for(uint32_t x=0;x<w;x++){
+                    uint32_t v,r,g,b,a=255;
+                    if(bpp==8){d[x]=pl[s[x]];continue;}
+                    v=bpp==16?*(const uint16_t *)(const void *)(s+x*2u):bpp==32?*(const uint32_t *)(const void *)(s+x*4u):(uint32_t)(s[x*3u]|s[x*3u+1u]<<8|s[x*3u+2u]<<16);
+                    r=mask_expand(v,rm);g=mask_expand(v,gm);b=mask_expand(v,bm);
+                    if(am)a=mask_expand(v,am);
+                    if(ck_on&&v==ck)a=0;
+                    d[x]=alpha==4?(uint16_t)((a>>4)<<12|(r>>4)<<8|(g>>4)<<4|b>>4):alpha==1?(uint16_t)((a>>7)<<15|(r>>3)<<10|(g>>3)<<5|b>>3):(uint16_t)((r>>3)<<11|(g>>2)<<5|b>>3);
+                }
+            }
+            t->hg=qrx_hg_texture16(t->hg,w,h,px,(int)w*2,alpha,NULL,true,true,true);
+            free(px);
+        }
+    }
+"""),
+         ('    if(rt_shadow_n<(size_t)w*h){free', 'DF(L_Present)', """    (void)fw;(void)fh;
+    dc_overlay_open(c,mem,w,h,pitch,fmt==2);
+    return D3D_OK;
+}
+DF(L_UnlockRT){
+    if(!a[0]||!a[1]||!a[2])return D3D_OK;
+    ensure_state();
+    dc_overlay_close(c,a[0],a[1],a[2],a[3],(int)a[4],0);
+    return D3D_OK;
+}
+"""),
+     ])
+copy(api + '_gl.c', 'win32/qrx_hostapi_gl.c', gpu,
+     ('#define IMM_MAX 65536u', '#define IMM_MAX 1536u'), ('#define GL_TEX_MAX 4096u', '#define GL_TEX_MAX 2048u'), ('#define GL_LIST_MAX 8192u', '#define GL_LIST_MAX 1024u'),
+     ('        tris_cap=IMM_MAX*3u;\n        tris=malloc(tris_cap*sizeof(QRXHGVertex));\n', ''),
+     ('case 0x0D33:v=4096;break;', 'case 0x0D33:v=512;break;'),
+     ('static Mat *cur_matrix(void){\n    ensure();\n', 'static Mat *cur_matrix(void){\n    ensure();\n    mvp_old=true;\n'),
+     ('GLF(gl_PopMatrix){\n    UNUSED_ARGS;ensure();\n', 'GLF(gl_PopMatrix){\n    UNUSED_ARGS;ensure();mvp_old=true;\n'),
+     ('static uint32_t gl_error;\n', 'static uint32_t gl_error;\nstatic bool mvp_old=true,tx_plain;\nstatic Mat mvp_now;\n'),
+     ('    Mat mvp;mat_mul(&mvp,&stack_pr[top_pr],&stack_mv[top_mv]);\n', '    get_mvp();\n'), ('&mvp,&stack_tx[top_tx],&imm[i]);', '&mvp_now,&stack_tx[top_tx],&imm[n_now++]);'),
+     ('&mvp,&stack_tx[top_tx],&imm[imm_n++]);', '&mvp_now,&stack_tx[top_tx],&imm[imm_n++]);'),
+     ('    float t[4]={uv[0],uv[1],0,1},u[4];\n', '    if(tx_plain){v->u=uv[0];v->v=uv[1];return;}\n    float t[4]={uv[0],uv[1],0,1},u[4];\n'),
+     ('    uint32_t n=a[2]>IMM_MAX?IMM_MAX:a[2];\n    for(uint32_t i=0;i<n;i++)', '    uint32_t n=a[2],n_now=0;\n    for(uint32_t i=0;i<n;i++)if(n_now==IMM_MAX)n_now=part(a[0],n_now),i--;else '),
+     ('GLF(gl_DrawElements){\n', 'GLF(gl_DrawElements){\n    uint32_t n_now=0;\n'), ('    flush_prim(a[0],imm,n);\n', '    flush_prim(a[0],imm,n_now);\n'),
+     ('    uint32_t n=a[1]>IMM_MAX?IMM_MAX:a[1];\n    for(uint32_t i=0;i<n;i++){\n', '    uint32_t n=a[1];\n    for(uint32_t i=0;i<n;i++){\n        if(n_now==IMM_MAX)n_now=part(a[0],n_now);\n'),
+     ('    if(!begun||imm_n>=IMM_MAX)return 0;\n', '    if(!begun)return 0;\n    if(imm_n==IMM_MAX)imm_n=part(prim,imm_n);\n'),
+     ('GLF(gl_noop){UNUSED_ARGS;return 0;}\n', 'GLF(gl_noop){UNUSED_ARGS;return 0;}\n/* DepthRange: only which end is the near one */\nGLF(gl_DepthRange){UNUSED_ARGS;ensure();st.depth_flip=api_double(a)>api_double(a+2);return 0;}\n'),
+     ('    API("glGenLists",1,gl_GenLists)', '    API("glDepthRange",4,gl_DepthRange),API("glGenLists",1,gl_GenLists)'),
+     ('    uint8_t *px=a[8]?to_rgba(c,a[8],w,h,a[6],a[7]):NULL;\n', """    uint8_t *px;
+    if(a[8]&&a[6]==0x1908&&a[7]==0x1401&&(px=(uint8_t *)(uintptr_t)dc_piece(c,a[8],(uint32_t)(w*h*4)))){
+        GLTex *t=&gltex[bound_tex];
+        t->hg=qrx_hg_texture(t->hg,(unsigned)w,(unsigned)h,px,t->linear,t->wrap_s,t->wrap_t);
+        t->w=w;t->h=h;
+        return 0;
+    }
+    px=a[8]?to_rgba(c,a[8],w,h,a[6],a[7]):NULL;
+"""),
+     ('    uint8_t *px=to_rgba(c,a[8],w,h,a[6],a[7]);\n    if(px)qrx', """    uint8_t *px;
+    if(a[6]==0x1908&&a[7]==0x1401&&(px=(uint8_t *)(uintptr_t)dc_piece(c,a[8],(uint32_t)(w*h*4)))){
+        qrx_hg_texture_sub(gltex[bound_tex].hg,a[2],a[3],(unsigned)w,(unsigned)h,px);
+        return 0;
+    }
+    px=to_rgba(c,a[8],w,h,a[6],a[7]);
+    if(px)qrx"""),
+     cuts=[
+         ('static void flush_prim(', 'static void emit_vertex', """/* lines: two pixels wide */
+static void lines(uint32_t mode,const QRXHGVertex *v,unsigned n){
+    unsigned i,step=mode==1?2:1;
+    QRXHGState q;
+    if(n<2)return;
+    sync_state();
+    q=st;q.cull=HG_CULL_NONE;
+    for(i=0;i<(mode==2?n:n-1);i+=step){
+        QRXHGVertex p[4];
+        const QRXHGVertex *a=&v[i],*b=&v[i+1<n?i+1:0];
+        float dx,dy,l;
+        if(a->w<=0||b->w<=0)continue;
+        dx=(b->x/b->w-a->x/a->w)*(float)win_w;dy=(b->y/b->w-a->y/a->w)*(float)win_h;
+        l=sqrtf(dx*dx+dy*dy);
+        if(l<=0)continue;
+        dx*=2.f/l/(float)win_h;dy*=2.f/l/(float)win_w;
+        p[0]=p[1]=*a;p[2]=p[3]=*b;
+        p[1].x-=dy*a->w;p[1].y+=dx*a->w;p[2].x-=dy*b->w;p[2].y+=dx*b->w;
+        qrx_hg_draw(&q,p,4,HG_FAN);
+    }
+}
+static void flush_prim(uint32_t mode,const QRXHGVertex *v,unsigned n){
+    static const int8_t kind[10]={-1,-1,-1,-1,HG_TRIANGLES,HG_STRIP,HG_FAN,HG_QUADS,HG_STRIP,HG_FAN};
+    if(mode<4&&mode>0){lines(mode,v,n);return;}
+    if(n<3||mode>9||kind[mode]<0)return;
+    sync_state();
+    if(mode==8)n&=~1u;
+    qrx_hg_draw(&st,v,n,kind[mode]);
+}
+/* A full buffer is drawn; what follows goes on where it ended. */
+static unsigned part(uint32_t mode,unsigned n){
+    flush_prim(mode,imm,n);
+    if(mode==4||mode==7||mode==1)return 0;
+    if(mode==6||mode==9){imm[1]=imm[n-1];return 2;}
+    if(mode==5||mode==8){imm[0]=imm[n-2];imm[1]=imm[n-1];return 2;}
+    imm[0]=imm[n-1];
+    return 1;
+}
+static void get_mvp(void){
+    if(!mvp_old)return;
+    mat_mul(&mvp_now,&stack_pr[top_pr],&stack_mv[top_mv]);
+    tx_plain=!memcmp(&stack_tx[top_tx],&identity,sizeof identity);
+    mvp_old=false;
+}
+"""),
+         ('    if(!begun||imm_n>=IMM_MAX)return;\n', '#define F(i)', """    if(!begun)return;
+    if(imm_n==IMM_MAX)imm_n=part(prim,imm_n);
+    get_mvp();
+    float p[4]={x,y,z,w};
+    make_vertex(&imm[imm_n++],p,cur_color,cur_uv,&mvp_now,&stack_tx[top_tx]);
+}
+"""),
+     ])
+copy(api + '_glide.c', 'win32/qrx_hostapi_glide.c', gpu,
+     ('static void draw(const QRXHGVertex *v,unsigned n){', 'static void draw(const QRXHGVertex *v,unsigned n,int kind){'), ('    qrx_hg_triangles(&st,v,n);\n', '    qrx_hg_draw(&st,v,n,kind);\n'),
+     ('    draw(v,3);\n', '    draw(v,3,HG_TRIANGLES);\n'),
+     ('static QRXHGVertex fan[3u*4096u];', 'static QRXHGVertex fan[512];'), ('#define SLOTS 8192u', '#define SLOTS 1024u'), ('(k>>19)&(SLOTS-1u)', '(k>>22)&(SLOTS-1u)'),
+     ('#define GU_MAX 4096u', '#define GU_MAX 1024u'), ('#define SAVED_MAX 64u', '#define SAVED_MAX 8u'),
+     ('return 64u*1024u*1024u;}', 'return 4u*1024u*1024u-8u;}'),
+     cuts=[
+         ('    uint32_t n=a[0];\n    if(n<3||n>4096)return 0;\n    /* list', '/* Glide 3 arrays.', """    uint32_t n=a[0];
+    if(n<3)return 0;
+    if(n>512)n=512;
+    for(uint32_t i=0;i<n;i++)make(c,a[1]+i*60u,&fan[i]);
+    draw(fan,n,HG_FAN);
+    return 0;
+}
+"""),
+         ('    if(n<3)return;\n    if(n>4096)n=4096;', 'GF(grDrawVertexArray)', """    unsigned o=0;
+    int kind=mode==6?HG_TRIANGLES:mode==4?HG_STRIP:HG_FAN;
+    if(n<3||mode<3||mode>6)return;
+    for(uint32_t i=0;i<n;i++){
+        if(o==510){
+            draw(fan,o,kind);
+            if(mode==6)o=0;else{if(mode==4)fan[0]=fan[o-2];fan[1]=fan[o-1];o=2;}
+        }
+        make(c,ptrs?x86_rd32(c,ptrs+i*4u):base+i*stride,&fan[o++]);
+    }
+    draw(fan,o,kind);
+}
+"""),
+         ('    uint32_t n=a[0];\n    if(n<3||n>4096)return 0;\n    QRXHGVertex first', 'GF(grConstantColorValue4)', """    uint32_t n=a[0];
+    if(n<3)return 0;
+    if(n>512)n=512;
+    for(uint32_t i=0;i<n;i++)make(c,a[2]+x86_rd32(c,a[1]+i*4u)*60u,&fan[i]);
+    draw(fan,n,HG_FAN);
+    return 0;
+}
+"""),
+         ('GF(grTexDownloadMipMap){', '/* ConvertAndDownloadRle', """/* texels as the PowerVR takes them, without a detour over 32 bits */
+static uint32_t up(x86cpu *c,uint32_t hg,uint32_t data,unsigned w,unsigned h,uint32_t fmt){
+    static DcRows r;
+    static uint16_t pl[256];
+    unsigned bytes=w*texel_bytes(fmt);
+    int alpha=fmt==0xB?1:fmt==0xA||fmt==0||fmt==3||fmt==5?0:4;
+    uint16_t *px;
+    if(!data)return hg;
+    dc_rows(&r,c,data,bytes,h,bytes);
+    if(r.p&&!((uintptr_t)r.p&1u)&&(fmt==0xA||fmt==0xB||fmt==0xC))return qrx_hg_texture16(hg,w,h,r.p,(int)bytes,alpha,NULL,true,true,true);
+    if(fmt<8){
+        for(uint32_t v=0;v<256;v++){
+            uint8_t d[4];
+            uint32_t r8=255,g8=255,b8=255,al=255;
+            (void)d;
+            switch(fmt){
+            case 0:r8=(v>>5)*255/7;g8=((v>>2)&7)*255/7;b8=(v&3)*255/3;break;
+            case 2:al=v;break;
+            case 3:r8=g8=b8=v;break;
+            case 4:r8=g8=b8=(v&15)*17;al=(v>>4)*17;break;
+            case 5:r8=(palette[v]>>16)&255;g8=(palette[v]>>8)&255;b8=palette[v]&255;break;
+            default:break;
+            }
+            pl[v]=alpha?(uint16_t)((al>>4)<<12|(r8>>4)<<8|(g8>>4)<<4|b8>>4):(uint16_t)((r8>>3)<<11|(g8>>2)<<5|b8>>3);
+        }
+        if(r.p)return qrx_hg_texture16(hg,w,h,r.p,(int)bytes,alpha,pl,true,true,true);
+    }
+    if(!(px=malloc((size_t)w*h*4u)))return hg;
+    decode(c,data,w,h,fmt,(uint8_t *)px);
+    hg=qrx_hg_texture(hg,w,h,px,true,true,true);
+    free(px);
+    return hg;
+}
+/* GrTexInfo: small, large, aspect, format, data; each a dword */
+GF(grTexDownloadMipMap){
+    uint32_t start=a[1],info=a[3];
+    int large=(int)x86_rd32(c,info+4),aspect=(int)x86_rd32(c,info+8);
+    unsigned w,h;
+    tex_dims(large,aspect,&w,&h);
+    Slot *s=slot_for(start,w,h);
+    s->hg=up(c,s->used?s->hg:0,x86_rd32(c,info+16),w,h,x86_rd32(c,info+12));
+    s->start=start;s->w=w;s->h=h;s->used=true;
+    return 0;
+}
+"""),
+         ('GF(grTexDownloadMipMapLevel){', '/* (n, index list', """GF(grTexDownloadMipMapLevel){
+    if(a[2]!=a[3])return 0;
+    unsigned w,h;
+    tex_dims((int)a[3],(int)a[4],&w,&h);
+    Slot *s=slot_for(a[1],w,h);
+    s->hg=up(c,s->used?s->hg:0,a[7],w,h,a[5]);
+    s->start=a[1];s->w=w;s->h=h;s->used=true;
+    return 0;
+}
+"""),
+         ('GF(guTexDownloadMipMap){', 'GF(guTexSource)', """GF(guTexDownloadMipMap){
+    if(a[0]>=gu_count)return 0;
+    GuTex *t=&gu_tex[a[0]];
+    t->hg=up(c,t->hg,a[1],t->w,t->h,t->fmt);
+    return 0;
+}
+"""),
+         ('GF(grLfbReadRegion){', 'GF(grSstStatus)', """GF(grLfbReadRegion){
+    /* (src buffer, x, y, w, h, stride, dst): RGB565, from the last picture */
+    uint32_t x=a[1],y=a[2],w=a[3],h=a[4],r;
+    uint16_t *f;
+    if(!w||!h||!a[6]||x+w>win_w||y+h>win_h||!(f=malloc(win_w*win_h*2u)))return 1;
+    if(qrx_hg_read565(f,(int)win_w*2,(int)win_w,(int)win_h))
+        for(r=0;r<h;r++)x86_write_mem(c,a[6]+r*a[5],f+(origin_lower?win_h-1u-(y+r):y+r)*win_w+x,w*2u);
+    free(f);
+    return 1;
+}
+"""),
+         ('static uint16_t *lfb_shadow;', '#define API(', """GF(grLfbLock){
+    /* (type, buffer, write mode, origin, pixel pipeline, GrLfbInfo_t *) */
+    uint32_t need=win_w*win_h*2u;
+    bool lower=a[3]==1;
+    if(lfb_size!=need){
+        uint32_t m=qrx_hostapi_alloc(need);
+        if(!m)return 0;                         /* the guest allocates, then this call runs again */
+        lfb_mem=m;lfb_size=need;
+    }
+    lfb_type=a[0]&1u;lfb_w=win_w;lfb_h=win_h;lfb_lower=lower;
+    if(lfb_type)dc_overlay_open(c,lfb_mem,lfb_w,lfb_h,lfb_w*2u,0);
+    else{
+        uint16_t *f=malloc(need);
+        if(f&&qrx_hg_read565(f,(int)win_w*2,(int)win_w,(int)win_h))
+            for(uint32_t y=0;y<lfb_h;y++)x86_write_mem(c,lfb_mem+(lower?lfb_h-1u-y:y)*lfb_w*2u,f+y*lfb_w,lfb_w*2u);
+        free(f);
+    }
+    if(a[5]){
+        x86_wr32(c,a[5]+4,lfb_mem);x86_wr32(c,a[5]+8,lfb_w*2u);
+        x86_wr32(c,a[5]+12,0);x86_wr32(c,a[5]+16,lower?1u:0u);
+    }
+    return 1;
+}
+GF(grLfbUnlock){
+    NOARGS;
+    if(lfb_mem&&lfb_type==1)dc_overlay_close(c,lfb_mem,lfb_w,lfb_h,lfb_w*2u,0,lfb_lower);
+    return 1;
+}
+"""),
+     ])
 for f in glob.glob(q3 + '*.h') + glob.glob(ec + 'include/*.h') + glob.glob(ec + 'full68k/*.h'):
     if os.path.basename(f) != 'qrx_mos.h':
         copy(f, 'os3/' + os.path.basename(f))
