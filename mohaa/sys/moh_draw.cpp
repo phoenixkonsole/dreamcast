@@ -1,0 +1,432 @@
+// The world goes to the PowerVR2 in three lists: opaque surfaces, surfaces with
+// holes (leaves, fences), and blended ones. The lightmaps are a second,
+// multiplied layer in the blended list ("destination times two").
+#include "moh_draw.h"
+#include <kos.h>
+#include <dc/pvr.h>
+#include <dc/matrix.h>
+#include <dc/fmath.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+DrawStats drawStats;
+
+namespace {
+constexpr float kNear = 4, kWidth = 640, kHeight = 480, kFov = 80;
+constexpr int kCache = 24000, kMaxSurfaces = 6000, kMaxModels = 400, kVertexBuffer = 1408 * 1024;
+constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
+
+struct Point { float x, y, w; };        // screen position times w
+struct Visible { uint16_t surface; int16_t next; int32_t point; };
+struct VisibleModel { uint16_t placed; };
+
+pvr_ptr_t *memory;
+pvr_poly_hdr_t *headers, *lightHeaders;
+Point *points;
+int usedPoints, budget;
+Visible *visible;
+int visibleCount;
+VisibleModel models[kMaxModels];
+int modelCount;
+int16_t *first;                         // per material: chain of surfaces
+uint32_t *surfaceFrame, *modelFrame;
+uint32_t frame;
+Plane frustum[5];
+float farAway;
+matrix_t camera __attribute__((aligned(32)));
+
+int format(const Material &m) {
+    static const int forms[] = {PVR_TXRFMT_ARGB1555, PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444};
+    return forms[m.form] | PVR_TXRFMT_TWIDDLED | PVR_TXRFMT_VQ_ENABLE;
+}
+
+int listOf(const Material &m) {
+    return m.kind == KIND_OPAQUE ? PVR_LIST_OP_POLY : m.kind == KIND_TEST ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY;
+}
+
+void compile(const Material &m, pvr_ptr_t at, int list, pvr_poly_hdr_t &out, bool light) {
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_txr(&c, pvr_list_t(list), format(m), m.size, m.size, at, PVR_FILTER_BILINEAR);
+    c.gen.culling = (m.flags & MAT_TWO_SIDED) ? PVR_CULLING_NONE : PVR_CULLING_CCW;
+    c.gen.fog_type = PVR_FOG_TABLE;
+    c.txr.mipmap = (m.flags & MAT_MIPMAPS) ? PVR_MIPMAP_ENABLE : PVR_MIPMAP_DISABLE;
+    c.txr.env = PVR_TXRENV_MODULATE;
+    if (light) {
+        c.gen.culling = PVR_CULLING_NONE;
+        c.gen.fog_type = PVR_FOG_DISABLE;
+        c.txr.uv_clamp = PVR_UVCLAMP_UV;
+        c.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+        c.depth.write = PVR_DEPTHWRITE_DISABLE;
+        c.blend.src = PVR_BLEND_DESTCOLOR;
+        c.blend.dst = PVR_BLEND_DESTCOLOR;      // of the source, for this factor
+    } else if (list == PVR_LIST_TR_POLY) {
+        c.gen.alpha = PVR_ALPHA_ENABLE;
+        c.txr.env = PVR_TXRENV_MODULATEALPHA;
+        c.depth.write = PVR_DEPTHWRITE_DISABLE;
+        c.blend.src = m.kind == KIND_FILTER ? PVR_BLEND_DESTCOLOR : PVR_BLEND_SRCALPHA;
+        c.blend.dst = m.kind == KIND_ADD ? PVR_BLEND_ONE : m.kind == KIND_FILTER ? PVR_BLEND_ZERO : PVR_BLEND_INVSRCALPHA;
+    } else if (list == PVR_LIST_PT_POLY) {
+        c.txr.env = PVR_TXRENV_MODULATEALPHA;
+        c.gen.alpha = PVR_ALPHA_ENABLE;
+    }
+    pvr_poly_compile(&out, &c);
+}
+
+inline uint32_t colour(uint16_t c) {
+    uint32_t r = c >> 11, g = c >> 5 & 63, b = c & 31;
+    return 0xff000000u | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+}
+
+inline void send(const pvr_poly_hdr_t &h) {
+    pvr_poly_hdr_t *to = static_cast<pvr_poly_hdr_t *>(pvr_dr_target());
+    *to = h;
+    pvr_dr_commit(to);
+}
+
+inline void send(float x, float y, float z, float u, float v, uint32_t argb, bool last) {
+    pvr_vertex_t *to = static_cast<pvr_vertex_t *>(pvr_dr_target());
+    to->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+    to->x = x; to->y = y; to->z = z; to->u = u; to->v = v; to->argb = argb; to->oargb = 0;
+    pvr_dr_commit(to);
+    --budget;
+}
+
+struct Corner { Point p; float u, v; uint32_t argb; };
+
+uint32_t mix(uint32_t a, uint32_t b, float t) {
+    uint32_t out = 0;
+    for (int s = 0; s < 32; s += 8) {
+        float x = a >> s & 255, y = b >> s & 255;
+        out |= uint32_t(x + (y - x) * t) << s;
+    }
+    return out;
+}
+
+// One triangle of a strip that crosses the near plane.
+void clipped(const Corner *c, bool odd) {
+    Corner out[4];
+    int n = 0;
+    for (int i = 0; i < 3; ++i) {
+        const Corner &a = c[i], &b = c[(i + 1) % 3];
+        bool ia = a.p.w >= kNear, ib = b.p.w >= kNear;
+        if (ia) out[n++] = a;
+        if (ia != ib) {
+            float t = (kNear - a.p.w) / (b.p.w - a.p.w);
+            out[n++] = {{a.p.x + (b.p.x - a.p.x) * t, a.p.y + (b.p.y - a.p.y) * t, kNear},
+                        a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t, mix(a.argb, b.argb, t)};
+        }
+    }
+    if (n < 3) return;
+    static const int even3[] = {0, 1, 2}, odd3[] = {0, 2, 1}, even4[] = {0, 1, 3, 2}, odd4[] = {0, 3, 1, 2};
+    const int *order = n == 3 ? (odd ? odd3 : even3) : (odd ? odd4 : even4);
+    for (int i = 0; i < n; ++i) {
+        const Corner &v = out[order[i]];
+        float z = 1 / v.p.w;
+        send(v.p.x * z, v.p.y * z, z, v.u, v.v, v.argb, i == n - 1);
+    }
+}
+
+// Strips with their corners from "corner(k)".
+template <class Get> void strips(const uint16_t *index, int count, const Point *p, Get corner) {
+    int start = 0;
+    while (start < count) {
+        int end = start;
+        bool near = false, any = false;
+        for (;; ++end) {
+            bool in = p[index[end] & 0x7fff].w >= kNear;
+            near |= !in;
+            any |= in;
+            if (index[end] & 0x8000) break;
+        }
+        int length = end - start + 1;
+        if (budget < length * 3) { drawStats.dropped += length; start = end + 1; continue; }
+        if (!near) {
+            for (int i = start; i <= end; ++i) {
+                Corner c = corner(index[i] & 0x7fff);
+                float z = 1 / c.p.w;
+                send(c.p.x * z, c.p.y * z, z, c.u, c.v, c.argb, i == end);
+            }
+        } else if (any) {
+            for (int i = 0; i + 2 < length; ++i) {
+                Corner c[3];
+                for (int k = 0; k < 3; ++k) c[k] = corner(index[start + i + k] & 0x7fff);
+                clipped(c, i & 1);
+            }
+        }
+        start = end + 1;
+    }
+}
+
+void setCamera(Vec eye, float yaw, float pitch) {
+    float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+    Vec ahead{cp * cy, cp * sy, sp}, right{sy, -cy, 0}, up{-sp * cy, -sp * sy, cp};
+    float focus = kWidth / 2 / tanf(kFov * F_PI / 360);
+    Vec x = right * focus + ahead * (kWidth / 2), y = up * -focus + ahead * (kHeight / 2);
+    // columns: x, y (times w), unused, w
+    float m[4][4] = {{x.x, y.x, 0, ahead.x}, {x.y, y.y, 0, ahead.y}, {x.z, y.z, 0, ahead.z},
+                     {-dot(x, eye), -dot(y, eye), 1, -dot(ahead, eye)}};
+    memcpy(camera, m, sizeof(m));
+    float side = tanf(kFov * F_PI / 360), height = side * kHeight / kWidth;
+    Vec n[5] = {ahead * side + right, ahead * side - right, ahead * height + up, ahead * height - up, ahead * -1};
+    for (int i = 0; i < 5; ++i) {
+        n[i] = n[i] * (1 / sqrtf(dot(n[i], n[i])));
+        frustum[i] = {n[i], dot(n[i], eye)};
+    }
+    frustum[4].d -= farAway;
+}
+
+bool boxInside(const float *low, const float *high) {
+    for (const Plane &p : frustum) {
+        float d = p.n.x * (p.n.x > 0 ? high[0] : low[0]) + p.n.y * (p.n.y > 0 ? high[1] : low[1]) + p.n.z * (p.n.z > 0 ? high[2] : low[2]);
+        if (d < p.d) return false;
+    }
+    return true;
+}
+
+bool ballInside(Vec at, float radius) {
+    for (const Plane &p : frustum) if (dot(p.n, at) + radius < p.d) return false;
+    return true;
+}
+
+void addSurface(const Map &map, int number) {
+    if (surfaceFrame[number] == frame) return;
+    surfaceFrame[number] = frame;
+    const Surface &s = map.surfaces[number];
+    if (!s.indexes || visibleCount == kMaxSurfaces) return;
+    float low[3], high[3];
+    for (int k = 0; k < 3; ++k) { low[k] = s.low[k] * 0.25f; high[k] = s.high[k] * 0.25f; }
+    if (!boxInside(low, high)) return;
+    visible[visibleCount] = {uint16_t(number), first[s.material], -1};
+    first[s.material] = int16_t(visibleCount++);
+}
+
+void collect(const Map &map, Vec eye) {
+    visibleCount = modelCount = usedPoints = 0;
+    ++frame;
+    memset(first, -1, map.materials.count * sizeof(*first));
+    int cluster = map.leafs[map.leafAt(eye)].cluster;
+    int stack[128], depth = 0;
+    stack[depth++] = 0;
+    while (depth) {
+        int n = stack[--depth];
+        const int32_t *low = n >= 0 ? map.nodes[n].mins : map.leafs[-1 - n].mins, *high = low + 3;
+        float l[3] = {float(low[0]), float(low[1]), float(low[2])}, h[3] = {float(high[0]), float(high[1]), float(high[2])};
+        if (!boxInside(l, h)) continue;
+        if (n >= 0) {
+            if (depth < 126) { stack[depth++] = map.nodes[n].child[0]; stack[depth++] = map.nodes[n].child[1]; }
+            continue;
+        }
+        const Leaf &leaf = map.leafs[-1 - n];
+        if (!map.sees(cluster, leaf.cluster)) continue;
+        for (int i = 0; i < leaf.surfaces; ++i) addSurface(map, map.leafSurfaces[leaf.surface + i]);
+        for (int i = 0; i < leaf.terrains; ++i) addSurface(map, map.info->terrain + map.leafTerrain[leaf.terrain + i]);
+        for (int i = 0; i < leaf.models; ++i) {
+            int m = map.leafModels[leaf.model + i];
+            if (modelFrame[m] == frame) continue;
+            modelFrame[m] = frame;
+            if (map.placed[m].parts && modelCount < kMaxModels && ballInside(map.placed[m].origin, map.placed[m].radius))
+                models[modelCount++].placed = uint16_t(m);
+        }
+    }
+    drawStats.surfaces = visibleCount;
+    drawStats.models = modelCount;
+}
+
+// Corners of a surface on the screen, kept for the layer of the light.
+const Point *project(const Map &map, Visible &v, const Surface &s) {
+    if (v.point < 0) {
+        if (usedPoints + s.verts > kCache) return nullptr;
+        v.point = usedPoints;
+        usedPoints += s.verts;
+        const Vertex *from = &map.verts[s.vert];
+        Point *to = points + v.point;
+        for (int i = 0; i < s.verts; ++i, ++from, ++to) {
+            float x = from->p[0] * 0.25f, y = from->p[1] * 0.25f, z = from->p[2] * 0.25f, w;
+            mat_trans_single3_nodivw(x, y, z, w);
+            to->x = x; to->y = y; to->w = w;
+        }
+    }
+    return points + v.point;
+}
+
+bool lightmapped(const Surface &s, const Point *p) {
+    if (s.page < 0) return false;
+    for (int i = 0; i < s.verts; ++i) if (p[i].w < kLightmapFar) return true;
+    return false;
+}
+
+void drawSurfaces(const Map &map, int list) {
+    mat_load(&camera);
+    for (size_t m = 0; m < map.materials.count; ++m) {
+        if (first[m] < 0 || listOf(map.materials[m]) != list) continue;
+        send(headers[m]);
+        for (int n = first[m]; n >= 0; n = visible[n].next) {
+            const Surface &s = map.surfaces[visible[n].surface];
+            const Point *p = project(map, visible[n], s);
+            if (!p) { drawStats.dropped += s.verts; continue; }
+            const Vertex *v = &map.verts[s.vert];
+            bool layered = list == PVR_LIST_OP_POLY && lightmapped(s, p);
+            strips(&map.indexes[s.index], s.indexes, p, [&](int k) {
+                return Corner{p[k], v[k].t[0] * (1 / 256.f), v[k].t[1] * (1 / 256.f), layered ? 0xffffffffu : colour(v[k].c)};
+            });
+        }
+    }
+}
+
+void drawLight(const Map &map) {
+    int page = -1;
+    for (int n = 0; n < visibleCount; ++n) {
+        const Surface &s = map.surfaces[visible[n].surface];
+        if (map.materials[s.material].kind != KIND_OPAQUE || visible[n].point < 0) continue;
+        const Point *p = points + visible[n].point;
+        if (!lightmapped(s, p)) continue;
+        if (page != s.page) send(lightHeaders[page = s.page]);
+        const Vertex *v = &map.verts[s.vert];
+        strips(&map.indexes[s.index], s.indexes, p, [&](int k) {
+            return Corner{p[k], v[k].l[0] * (1 / 65536.f), v[k].l[1] * (1 / 65536.f), 0xffffffffu};
+        });
+    }
+}
+
+void drawModels(const Map &map, int list) {
+    static Point local[4096];
+    for (int n = 0; n < modelCount; ++n) {
+        const Placed &m = map.placed[models[n].placed];
+        bool loaded = false;
+        for (int k = 0; k < m.parts; ++k) {
+            const Part &part = map.parts[m.part + k];
+            if (listOf(map.materials[part.material]) != list || part.verts > 4096) continue;
+            if (!loaded) {
+                matrix_t own __attribute__((aligned(32))) = {
+                    {m.axis[0].x, m.axis[0].y, m.axis[0].z, 0}, {m.axis[1].x, m.axis[1].y, m.axis[1].z, 0},
+                    {m.axis[2].x, m.axis[2].y, m.axis[2].z, 0}, {m.origin.x, m.origin.y, m.origin.z, 1}};
+                mat_load(&camera);
+                mat_apply(&own);
+                loaded = true;
+            }
+            const MeshVertex *v = &map.meshVerts[part.vert];
+            const uint16_t *light = &map.light[m.light + part.light];
+            for (int i = 0; i < part.verts; ++i) {
+                float x = v[i].p.x, y = v[i].p.y, z = v[i].p.z, w;
+                mat_trans_single3_nodivw(x, y, z, w);
+                local[i] = {x, y, w};
+            }
+            send(headers[part.material]);
+            strips(&map.meshIndexes[part.index], part.indexes, local, [&](int i) {
+                return Corner{local[i], v[i].u, v[i].v, colour(light[i])};
+            });
+        }
+    }
+}
+
+// Six pictures around the eye, behind everything else.
+void drawSky(const Map &map, Vec eye) {
+    // right, back, left, front, up, down: centre, to the right, down
+    static const Vec sides[6][3] = {
+        {{1, 0, 0}, {0, -1, 0}, {0, 0, -1}}, {{0, 1, 0}, {1, 0, 0}, {0, 0, -1}}, {{-1, 0, 0}, {0, 1, 0}, {0, 0, -1}},
+        {{0, -1, 0}, {-1, 0, 0}, {0, 0, -1}}, {{0, 0, 1}, {0, -1, 0}, {1, 0, 0}}, {{0, 0, -1}, {0, -1, 0}, {-1, 0, 0}}};
+    static const uint16_t index[] = {0, 1, 2, 0x8003};
+    float size = farAway * 1.5f;
+    mat_load(&camera);
+    for (int i = 0; i < 6; ++i) {
+        if (map.info->sky[i] < 0) continue;
+        Point p[4];
+        for (int k = 0; k < 4; ++k) {
+            Vec at = eye + (sides[i][0] + sides[i][1] * (k & 1 ? 1.f : -1.f) + sides[i][2] * (k & 2 ? 1.f : -1.f)) * size;
+            float x = at.x, y = at.y, z = at.z, w;
+            mat_trans_single3_nodivw(x, y, z, w);
+            p[k] = {x, y, w};
+        }
+        send(headers[map.info->sky[i]]);
+        strips(index, 4, p, [&](int k) { return Corner{p[k], k & 1 ? 0.998f : 0.002f, k & 2 ? 0.998f : 0.002f, 0xffffffffu}; });
+    }
+}
+}
+
+bool drawInit(const Map &map, const char *textureFile) {
+    pvr_init_params_t params = {};
+    params.opb_sizes[PVR_LIST_OP_POLY] = PVR_BINSIZE_32;
+    params.opb_sizes[PVR_LIST_TR_POLY] = PVR_BINSIZE_32;
+    params.opb_sizes[PVR_LIST_PT_POLY] = PVR_BINSIZE_16;
+    params.vertex_buf_size = kVertexBuffer;
+    params.autosort_disabled = 1;           // the layers come in the right order
+    params.opb_overflow_count = 3;
+    if (pvr_init(&params) < 0) return false;
+
+    size_t n = map.materials.count;
+    memory = static_cast<pvr_ptr_t *>(calloc(n, sizeof(*memory)));
+    headers = static_cast<pvr_poly_hdr_t *>(aligned_alloc(32, n * sizeof(*headers)));
+    lightHeaders = headers + map.info->page;
+    points = static_cast<Point *>(malloc(kCache * sizeof(*points)));
+    visible = static_cast<Visible *>(malloc(kMaxSurfaces * sizeof(*visible)));
+    first = static_cast<int16_t *>(malloc(n * sizeof(*first)));
+    surfaceFrame = static_cast<uint32_t *>(calloc(map.surfaces.count, sizeof(uint32_t)));
+    modelFrame = static_cast<uint32_t *>(calloc(map.placed.count + 1, sizeof(uint32_t)));
+    uint32_t most = 0;
+    for (size_t i = 0; i < n; ++i) if (map.materials[i].bytes > most) most = map.materials[i].bytes;
+    uint8_t *buffer = static_cast<uint8_t *>(aligned_alloc(32, (most + 63) & ~31u));
+    FILE *f = fopen(textureFile, "rb");
+    if (!memory || !headers || !points || !visible || !first || !surfaceFrame || !modelFrame || !buffer || !f) return false;
+    for (size_t i = 0; i < n; ++i) {
+        const Material &m = map.materials[i];
+        uint32_t bytes = (m.bytes + 31) & ~31u;
+        memory[i] = pvr_mem_malloc(bytes);
+        if (!memory[i] || fread(buffer, 1, bytes, f) != bytes) {
+            printf("[moh] texture %d of %d does not fit or is cut off\n", int(i), int(n));
+            return false;
+        }
+        pvr_txr_load(buffer, memory[i], bytes);
+        bool light = int(i) >= map.info->page;
+        compile(m, memory[i], light ? PVR_LIST_TR_POLY : listOf(m), headers[i], light);
+    }
+    fclose(f);
+    free(buffer);
+    for (int side : map.info->sky) if (side >= 0) {     // no fog, no culling
+        pvr_poly_cxt_t c;
+        const Material &m = map.materials[side];
+        pvr_poly_cxt_txr(&c, PVR_LIST_OP_POLY, format(m), m.size, m.size, memory[side], PVR_FILTER_BILINEAR);
+        c.gen.culling = PVR_CULLING_NONE;
+        c.gen.fog_type = PVR_FOG_DISABLE;
+        c.txr.uv_clamp = PVR_UVCLAMP_UV;
+        pvr_poly_compile(&headers[side], &c);
+    }
+    const Info &info = *map.info;
+    farAway = info.far > 0 ? info.far : 12000;
+    pvr_set_bg_color(info.fog[0], info.fog[1], info.fog[2]);
+    if (info.far > 0) {
+        pvr_fog_table_color(1, info.fog[0], info.fog[1], info.fog[2]);
+        pvr_fog_table_linear(farAway * 0.3f, farAway);
+    }
+    printf("[moh] textures loaded, %lu bytes of video memory free\n", (unsigned long)pvr_mem_available());
+    return true;
+}
+
+void drawFrame(const Map &map, Vec eye, float yaw, float pitch) {
+    budget = kVertexBuffer / 32 - 1500;
+    drawStats = {};
+    setCamera(eye, yaw, pitch);
+    collect(map, eye);
+    pvr_wait_ready();
+    pvr_scene_begin();
+    int before = budget;
+
+    pvr_list_begin(PVR_LIST_OP_POLY);
+    if (map.info->far <= 0) drawSky(map, eye);      // otherwise the fog closes the view
+    drawSurfaces(map, PVR_LIST_OP_POLY);
+    drawModels(map, PVR_LIST_OP_POLY);
+    pvr_list_finish();
+
+    pvr_list_begin(PVR_LIST_PT_POLY);
+    drawSurfaces(map, PVR_LIST_PT_POLY);
+    drawModels(map, PVR_LIST_PT_POLY);
+    pvr_list_finish();
+
+    pvr_list_begin(PVR_LIST_TR_POLY);
+    drawLight(map);
+    drawSurfaces(map, PVR_LIST_TR_POLY);
+    drawModels(map, PVR_LIST_TR_POLY);
+    pvr_list_finish();
+    pvr_scene_finish();
+    drawStats.vertices = before - budget;
+}

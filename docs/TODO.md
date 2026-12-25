@@ -301,7 +301,11 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   sofort an den PVR. Schriften mit 4 Bit pro Pixel, 32 KB pro Seite.
 - 🟠 GUIs: Stufen mit Alpha-Maske verlieren die Form der Maske (nur ihre
   Stärke bleibt), Videos fehlen
-- 🟠 Effekte über das ganze Bild (Berserk, Doppelsicht, Hitzeflimmern)
+- [x] Effekte über das ganze Bild: Berserk, Doppelsicht nach Treffern und die
+  Bilder der Visionen (`ShowView`, `DrawBefore`, `TintScreen`). Die Sicht geht
+  dafür erst in eine Textur. Statt in Grau und dann Rot färbt die Vision nur
+- 🟠 Hitzeflimmern (Materialien mit `_currentRender` und Normal-Map)
+- 🟠 The Dark Mod: Unschärfe unter Wasser
 - [x] Einschusslöcher, Blut und Brandflecken auf Wänden, Böden und Türen
   (`DC_AddDecal`, `MakeDecals`), höchstens 64 gleichzeitig. Messung in
   [PERFORMANCE.md](PERFORMANCE.md)
@@ -331,7 +335,10 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   im Licht des stärksten Geschosses (`FlushRelief`, `r_dcBump`). Messung in
   [PERFORMANCE.md](PERFORMANCE.md). Offen ist die Bestätigung auf einer
   echten Konsole.
-- 🟠 Relief auf Figuren und Gittern
+- 🟡 Relief auf nahen Figuren im Licht ihrer stärksten Lampe (`DrawFigures`,
+  `r_dcFigureBump`). Messung in `docs/PERFORMANCE.md`, auf der Konsole steht
+  sie noch aus
+- 🟠 Relief auf Gittern
 - 🟠 Schatten im Licht der Taschenlampe: versucht und nicht übernommen. Die
   Schattenkörper der Figuren und Kisten gingen, vom Licht weg verlängert, in
   `PVR_LIST_TR_MOD`, die Dreiecke von `DrawLit` waren dafür markiert. In
