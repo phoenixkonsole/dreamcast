@@ -1,0 +1,212 @@
+/*
+ * Return to Castle Wolfenstein for the Dreamcast - system layer (KallistiOS and
+ * 32-bit Linux). The three game modules are linked into the program.
+ * GPL-3.0-or-later, like the engine.
+ */
+#include "../../engine/rtcw/qcommon/q_shared.h"
+#include "../../engine/rtcw/qcommon/qcommon.h"
+#include <dirent.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+#include "rt_local.h"
+
+/* the entry points, renamed by the Makefile (objcopy) */
+#define MODULE( m ) \
+	extern intptr_t m##_vmMain( intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t, intptr_t ); \
+	extern void m##_dllEntry( intptr_t ( *syscallptr )( intptr_t, ... ) );
+MODULE( qagame )
+MODULE( cgame )
+MODULE( ui )
+
+void *RT_LoadModule( const char *name, void **entry, intptr_t ( *syscalls )( intptr_t, ... ) ) {
+#define TRY( m ) if ( !strcmp( name, #m ) ) { m##_dllEntry( syscalls ); *entry = (void *)m##_vmMain; return (void *)m##_vmMain; }
+	TRY( qagame )
+	TRY( cgame )
+	TRY( ui )
+	return NULL;
+}
+void Sys_UnloadDll( void *h ) { }
+void *Sys_LoadGameDll( const char *n, vmMainProc *e, intptr_t ( *s )( intptr_t, ... ) ) { return NULL; }
+qboolean Sys_DllExtension( const char *name ) { return qfalse; }
+char *Sys_GetDLLName( const char *name ) { return (char *)name; }
+
+int Sys_Milliseconds( void ) {
+	static long base;
+	struct timeval tv;
+	gettimeofday( &tv, NULL );
+	if ( !base ) {
+		base = tv.tv_sec;
+	}
+	return ( tv.tv_sec - base ) * 1000 + tv.tv_usec / 1000;
+}
+void Sys_Sleep( int ms ) {
+	if ( ms > 0 ) {
+		usleep( ms * 1000 );
+	}
+}
+
+void Sys_Print( const char *msg ) {
+	fputs( msg, stdout );
+	fflush( stdout );
+}
+void Sys_Error( const char *fmt, ... ) {
+	va_list ap;
+	printf( "[RT] FATAL: " );
+	va_start( ap, fmt );
+	vprintf( fmt, ap );
+	va_end( ap );
+	printf( "\n" );
+	fflush( stdout );
+	RT_Fatal();
+}
+void Sys_Quit( void ) {
+	printf( "[RT] quit\n" );
+	fflush( stdout );
+	exit( 0 );
+}
+void Sys_Init( void ) {
+	Cvar_Set( "arch", "dreamcast" );
+	Cvar_Set( "username", "player" );
+}
+
+qboolean Sys_RandomBytes( byte *s, int len ) { return qfalse; }
+char *Sys_GetCurrentUser( void ) { return "player"; }
+char *Sys_GetClipboardData( void ) { return NULL; }
+char *Sys_ConsoleInput( void ) { return NULL; }
+qboolean Sys_LowPhysicalMemory( void ) { return qtrue; }
+int Sys_GetHighQualityCPU( void ) { return 0; }
+cpuFeatures_t Sys_GetProcessorFeatures( void ) { return 0; }
+void Sys_SetEnv( const char *n, const char *v ) { }
+void Sys_GLimpSafeInit( void ) { }
+void Sys_GLimpInit( void ) { }
+dialogResult_t Sys_Dialog( dialogType_t t, const char *m, const char *title ) { Com_Printf( "%s: %s\n", title, m ); return DR_OK; }
+void Sys_RemovePIDFile( const char *g ) { }
+void Sys_InitPIDFile( const char *g ) { }
+void Sys_StartProcess( char *c, qboolean e ) { }
+void Sys_OpenURL( char *u, qboolean e ) { }
+
+/* files */
+static char installPath[MAX_OSPATH] = RT_BASEPATH;
+char *Sys_DefaultInstallPath( void ) { return installPath; }
+char *Sys_DefaultHomePath( void ) { return RT_HOMEPATH; }
+char *Sys_DefaultAppPath( void ) { return installPath; }
+char *Sys_SteamPath( void ) { return ""; }
+char *Sys_GogPath( void ) { return ""; }
+char *Sys_Cwd( void ) { return installPath; }
+const char *Sys_Basename( char *path ) { char *s = strrchr( path, '/' ); return s ? s + 1 : path; }
+const char *Sys_Dirname( char *path ) { return "."; }
+FILE *Sys_FOpen( const char *path, const char *mode ) {
+	struct stat st;
+	if ( mode[0] == 'r' && ( stat( path, &st ) || S_ISDIR( st.st_mode ) ) ) {
+		return NULL;
+	}
+	return fopen( path, mode );
+}
+FILE *Sys_Mkfifo( const char *p ) { return NULL; }
+qboolean Sys_Mkdir( const char *path ) { return mkdir( path, 0750 ) == 0 || errno == EEXIST; }
+
+#define MAX_FOUND_FILES 512
+char **Sys_ListFiles( const char *dir, const char *ext, char *filter, int *num, qboolean wantsubs ) {
+	static char *found[MAX_FOUND_FILES];
+	struct dirent *d;
+	struct stat st;
+	char path[MAX_OSPATH], **list;
+	int n = 0, i, el;
+	DIR *f = opendir( dir );
+	*num = 0;
+	if ( !f ) {
+		return NULL;
+	}
+	if ( !ext ) {
+		ext = "";
+	}
+	if ( ext[0] == '/' && !ext[1] ) {
+		ext = "";
+		wantsubs = qtrue;
+	}
+	el = strlen( ext );
+	while ( ( d = readdir( f ) ) && n < MAX_FOUND_FILES - 1 ) {
+		int len = strlen( d->d_name );
+		Com_sprintf( path, sizeof( path ), "%s/%s", dir, d->d_name );
+		if ( stat( path, &st ) || ( S_ISDIR( st.st_mode ) != 0 ) != wantsubs ) {
+			continue;
+		}
+		if ( filter ? !Com_FilterPath( filter, d->d_name, qfalse ) : ( len < el || Q_stricmp( d->d_name + len - el, ext ) ) ) {
+			continue;
+		}
+		found[n++] = CopyString( d->d_name );
+	}
+	closedir( f );
+	if ( !n ) {
+		return NULL;
+	}
+	list = Z_Malloc( ( n + 1 ) * sizeof( *list ) );
+	for ( i = 0; i < n; i++ ) {
+		list[i] = found[i];
+	}
+	*num = n;
+	return list;
+}
+void Sys_FreeFileList( char **list ) {
+	int i;
+	if ( !list ) {
+		return;
+	}
+	for ( i = 0; list[i]; i++ ) {
+		Z_Free( list[i] );
+	}
+	Z_Free( list );
+}
+
+/* network: only the loopback of net_chan.c */
+void NET_Init( void ) { }
+void NET_Shutdown( void ) { }
+void NET_Restart_f( void ) { }
+void NET_Config( qboolean e ) { }
+void NET_JoinMulticast6( void ) { }
+void NET_LeaveMulticast6( void ) { }
+void NET_Sleep( int msec ) { Sys_Sleep( msec > 5 ? 5 : msec ); }
+qboolean NET_CompareBaseAdrMask( netadr_t a, netadr_t b, int mask ) { return a.type == b.type && a.type == NA_LOOPBACK; }
+qboolean NET_CompareBaseAdr( netadr_t a, netadr_t b ) { return NET_CompareBaseAdrMask( a, b, -1 ); }
+qboolean NET_CompareAdr( netadr_t a, netadr_t b ) { return NET_CompareBaseAdrMask( a, b, -1 ); }
+qboolean NET_IsLocalAddress( netadr_t a ) { return a.type == NA_LOOPBACK; }
+const char *NET_AdrToString( netadr_t a ) { return a.type == NA_LOOPBACK ? "loopback" : a.type == NA_BOT ? "bot" : "none"; }
+const char *NET_AdrToStringwPort( netadr_t a ) { return NET_AdrToString( a ); }
+void Sys_SendPacket( int len, const void *d, netadr_t to ) { }
+qboolean Sys_StringToAdr( const char *s, netadr_t *a, netadrtype_t f ) { return qfalse; }
+qboolean Sys_IsLANAddress( netadr_t a ) { return qtrue; }
+void Sys_ShowIP( void ) { }
+
+/* the loop */
+void RT_Memory( const char *what ) {
+	printf( "[RT] %s: hunk %i KB free, heap %i KB used\n", what, Hunk_MemoryRemaining() / 1024, RT_HeapUsed() / 1024 );
+	fflush( stdout );
+}
+
+int main( int argc, char **argv ) {
+	static char line[MAX_STRING_CHARS];
+	int i;
+
+	RT_Init();
+	Q_strcat( line, sizeof( line ), RT_COMMANDLINE );
+	for ( i = 1; i < argc; i++ ) {
+		qboolean q = strchr( argv[i], ' ' ) != NULL;
+		Q_strcat( line, sizeof( line ), q ? " \"" : " " );
+		Q_strcat( line, sizeof( line ), argv[i] );
+		if ( q ) {
+			Q_strcat( line, sizeof( line ), "\"" );
+		}
+	}
+	printf( "[RT] main\n" );
+	Com_Init( line );
+	NET_Init();
+	RT_Memory( "engine ready" );
+	for ( i = 1;; i++ ) {
+		Com_Frame();
+		if ( i == 1 || i == 60 || !( i % 600 ) ) {
+			RT_Memory( va( "frame %i", i ) );
+		}
+	}
+}

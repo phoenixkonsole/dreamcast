@@ -1,0 +1,462 @@
+/*
+ * The OpenGL calls of the renderer, turned into triangles for rt_pvr.c (Dreamcast)
+ * or rt_soft.c (PC). Only what the renderer needs: one texture unit, no
+ * stencil, no lines. GPL-3.0-or-later.
+ */
+#include "../../engine/rtcw/renderer/tr_local.h"
+#include "rt_local.h"
+
+typedef struct { const byte *p; int stride, type, size; qboolean on; } array_t;
+
+static struct {
+	float m[2][8][16];
+	int sp[2], mode;
+	float mvp[16];
+	qboolean dirty;
+	array_t pos, st, col;
+	float color[4];
+	uint32_t argb;
+	int tex;
+	qboolean texOn, blend, depthTest, cull, alphaTest, depthWrite, replace;
+	GLenum src, dst, depthFunc, cullFace;
+	float zNear, zFar;
+	int vx, vy, vw, vh;
+	int screenH;
+	/* glBegin */
+	GLenum prim;
+	int n;
+} gl;
+
+#define MAX_TMP 8192
+static float imXyz[1024][4];
+static float imSt[1024][2];
+static uint32_t imCol[1024];
+static float curSt[2];
+static rtVertex_t out[SHADER_MAX_VERTEXES + 8];
+static float clipPos[SHADER_MAX_VERTEXES][4];
+static unsigned short idxOut[MAX_TMP];
+
+#define TEXTURES 1280
+static struct { short slot; byte clampU, clampV; } texs[TEXTURES];
+
+int qglMajorVersion = 1, qglMinorVersion = 1, qglesMajorVersion, qglesMinorVersion;
+void ( APIENTRYP qglActiveTextureARB )( GLenum );
+void ( APIENTRYP qglClientActiveTextureARB )( GLenum );
+void ( APIENTRYP qglMultiTexCoord2fARB )( GLenum, GLfloat, GLfloat );
+/* set, so that the renderer draws with qglDrawElements */
+static void lock( GLint f, GLsizei n ) { }
+static void unlock( void ) { }
+void ( APIENTRYP qglLockArraysEXT )( GLint, GLsizei ) = lock;
+void ( APIENTRYP qglUnlockArraysEXT )( void ) = unlock;
+const GLubyte *( *qglGetStringi )( GLenum, GLuint );
+
+/* ------------------------------------------------------------- matrices */
+#define CUR gl.m[gl.mode][gl.sp[gl.mode]]
+static void mul( const float *a, const float *b, float *o ) {
+	int i, j;
+	for ( i = 0; i < 4; i++ ) {
+		for ( j = 0; j < 4; j++ ) {
+			o[i * 4 + j] = b[i * 4] * a[j] + b[i * 4 + 1] * a[4 + j] + b[i * 4 + 2] * a[8 + j] + b[i * 4 + 3] * a[12 + j];
+		}
+	}
+}
+void qglMatrixMode( GLenum m ) { gl.mode = m == GL_PROJECTION; }
+void qglLoadMatrixf( const GLfloat *m ) { memcpy( CUR, m, 64 ); gl.dirty = qtrue; }
+void qglLoadIdentity( void ) {
+	memset( CUR, 0, 64 );
+	CUR[0] = CUR[5] = CUR[10] = CUR[15] = 1;
+	gl.dirty = qtrue;
+}
+void qglPushMatrix( void ) { if ( gl.sp[gl.mode] < 7 ) { memcpy( gl.m[gl.mode][gl.sp[gl.mode] + 1], CUR, 64 ); gl.sp[gl.mode]++; } }
+void qglPopMatrix( void ) { if ( gl.sp[gl.mode] ) { gl.sp[gl.mode]--; gl.dirty = qtrue; } }
+static void multiply( const float *m ) {
+	float o[16];
+	mul( CUR, m, o );
+	qglLoadMatrixf( o );
+}
+void qglTranslatef( GLfloat x, GLfloat y, GLfloat z ) {
+	float m[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1 };
+	multiply( m );
+}
+void qglOrtho( GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble n, GLdouble f ) {
+	float m[16] = { 2 / ( r - l ), 0, 0, 0, 0, 2 / ( t - b ), 0, 0, 0, 0, -2 / ( f - n ), 0,
+					-( r + l ) / ( r - l ), -( t + b ) / ( t - b ), -( f + n ) / ( f - n ), 1 };
+	multiply( m );
+}
+
+/* ---------------------------------------------------------------- state */
+static qboolean *cap( GLenum c ) {
+	static qboolean other;
+	switch ( c ) {
+	case GL_TEXTURE_2D: return &gl.texOn;
+	case GL_BLEND: return &gl.blend;
+	case GL_DEPTH_TEST: return &gl.depthTest;
+	case GL_CULL_FACE: return &gl.cull;
+	case GL_ALPHA_TEST: return &gl.alphaTest;
+	}
+	other = qfalse;
+	return &other;
+}
+void qglEnable( GLenum c ) { *cap( c ) = qtrue; }
+void qglDisable( GLenum c ) { *cap( c ) = qfalse; }
+GLboolean qglIsEnabled( GLenum c ) { return *cap( c ); }
+void qglBlendFunc( GLenum s, GLenum d ) { gl.src = s; gl.dst = d; }
+void qglDepthFunc( GLenum f ) { gl.depthFunc = f; }
+void qglDepthMask( GLboolean f ) { gl.depthWrite = f; }
+void qglDepthRange( GLclampd n, GLclampd f ) { gl.zNear = n; gl.zFar = f; }
+void qglCullFace( GLenum m ) { gl.cullFace = m; }
+void qglAlphaFunc( GLenum f, GLclampf r ) { }
+void qglViewport( GLint x, GLint y, GLsizei w, GLsizei h ) { gl.vx = x; gl.vy = y; gl.vw = w; gl.vh = h; }
+void qglScissor( GLint x, GLint y, GLsizei w, GLsizei h ) { }
+void qglTexEnvf( GLenum t, GLenum p, GLfloat v ) { if ( p == GL_TEXTURE_ENV_MODE ) { gl.replace = v == GL_REPLACE; } }
+static void setColor( float r, float g, float b, float a ) {
+#define C8( x ) ( (uint32_t)( ( x ) <= 0 ? 0 : ( x ) >= 1 ? 255 : ( x ) * 255 ) )
+	gl.argb = C8( a ) << 24 | C8( r ) << 16 | C8( g ) << 8 | C8( b );
+}
+void qglColor4f( GLfloat r, GLfloat g, GLfloat b, GLfloat a ) { setColor( r, g, b, a ); }
+void qglColor3f( GLfloat r, GLfloat g, GLfloat b ) { setColor( r, g, b, 1 ); }
+void qglColor3fv( const GLfloat *v ) { setColor( v[0], v[1], v[2], 1 ); }
+static uint32_t rgba( const byte *c ) { return (uint32_t)c[3] << 24 | c[0] << 16 | c[1] << 8 | c[2]; }
+void qglColor4ubv( const GLubyte *v ) { gl.argb = rgba( v ); }
+/* nothing to do */
+void qglClearColor( GLclampf r, GLclampf g, GLclampf b, GLclampf a ) { }
+void qglClear( GLbitfield m ) { }
+void qglClearDepth( GLclampd d ) { }
+void qglClearStencil( GLint s ) { }
+void qglColorMask( GLboolean r, GLboolean g, GLboolean b, GLboolean a ) { }
+void qglStencilFunc( GLenum f, GLint r, GLuint m ) { }
+void qglStencilMask( GLuint m ) { }
+void qglStencilOp( GLenum a, GLenum b, GLenum c ) { }
+void qglLineWidth( GLfloat w ) { }
+void qglPolygonOffset( GLfloat f, GLfloat u ) { }
+void qglPolygonMode( GLenum f, GLenum m ) { }
+void qglShadeModel( GLenum m ) { }
+void qglHint( GLenum t, GLenum m ) { }
+void qglFogf( GLenum p, GLfloat v ) { }
+void qglFogi( GLenum p, GLint v ) { }
+void qglFogfv( GLenum p, const GLfloat *v ) { }
+void qglClipPlane( GLenum p, const GLdouble *e ) { }
+void qglPixelStorei( GLenum p, GLint v ) { }
+void qglDrawBuffer( GLenum m ) { }
+void qglFinish( void ) { }
+void qglFlush( void ) { }
+GLenum qglGetError( void ) { return GL_NO_ERROR; }
+const GLubyte *qglGetString( GLenum n ) { return (const GLubyte *)""; }
+void qglGetBooleanv( GLenum p, GLboolean *v ) { *v = 0; }
+void qglGetFloatv( GLenum p, GLfloat *v ) { *v = 0; }
+void qglGetIntegerv( GLenum p, GLint *v ) { *v = p == GL_MAX_TEXTURE_SIZE ? 256 : 0; }
+void qglReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, GLvoid *p ) { }
+void qglCopyTexSubImage2D( GLenum t, GLint l, GLint xo, GLint yo, GLint x, GLint y, GLsizei w, GLsizei h ) { }
+
+/* ------------------------------------------------------------- textures */
+void qglGenTextures( GLsizei n, GLuint *t ) {
+	int i;
+	while ( n-- ) {
+		for ( i = 1; i < TEXTURES && texs[i].slot; i++ ) {
+		}
+		if ( i == TEXTURES ) {
+			ri.Error( ERR_DROP, "out of textures" );
+		}
+		texs[i].slot = RTB_NewTexture() + 1;
+		*t++ = i;
+	}
+}
+void qglDeleteTextures( GLsizei n, const GLuint *t ) {
+	while ( n-- ) {
+		if ( *t < TEXTURES && texs[*t].slot ) {
+			RTB_FreeTexture( texs[*t].slot - 1 );
+			memset( &texs[*t], 0, sizeof( texs[0] ) );
+		}
+		t++;
+	}
+}
+void qglBindTexture( GLenum t, GLuint n ) { gl.tex = n < TEXTURES ? n : 0; }
+void qglTexParameterf( GLenum t, GLenum p, GLfloat v ) {
+	if ( p == GL_TEXTURE_WRAP_S ) { texs[gl.tex].clampU = v != GL_REPEAT; }
+	if ( p == GL_TEXTURE_WRAP_T ) { texs[gl.tex].clampV = v != GL_REPEAT; }
+}
+void qglTexParameteri( GLenum t, GLenum p, GLint v ) { qglTexParameterf( t, p, v ); }
+void qglTexImage2D( GLenum t, GLint level, GLint inf, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const GLvoid *p ) {
+	if ( level == 0 && gl.tex && texs[gl.tex].slot ) {
+		RTB_Upload( texs[gl.tex].slot - 1, w, h, p, inf == GL_RGBA || inf == GL_RGBA4 || inf == GL_RGBA8 );
+	}
+}
+void qglTexSubImage2D( GLenum t, GLint l, GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum ty, const GLvoid *p ) {
+	if ( !x && !y && l == 0 && gl.tex && texs[gl.tex].slot ) {
+		RTB_Upload( texs[gl.tex].slot - 1, w, h, p, 1 );
+	}
+}
+void RT_UploadPacked( const void *data, int size ) {
+	if ( gl.tex && texs[gl.tex].slot ) {
+		RTB_UploadPacked( texs[gl.tex].slot - 1, data, size );
+	}
+}
+
+/* -------------------------------------------------------------- drawing */
+static int factor( GLenum f ) {
+	switch ( f ) {
+	case GL_ZERO: return RT_ZERO;
+	case GL_ONE: case GL_SRC_ALPHA_SATURATE: return RT_ONE;
+	case GL_DST_COLOR: case GL_SRC_COLOR: return RT_OTHER;
+	case GL_ONE_MINUS_DST_COLOR: case GL_ONE_MINUS_SRC_COLOR: return RT_INV_OTHER;
+	case GL_SRC_ALPHA: return RT_SRC_ALPHA;
+	case GL_ONE_MINUS_SRC_ALPHA: return RT_INV_SRC_ALPHA;
+	case GL_DST_ALPHA: return RT_DST_ALPHA;
+	}
+	return RT_INV_DST_ALPHA;
+}
+
+static void project( rtVertex_t *o, const float *c ) {
+	float w = 1.0f / c[3];
+	o->x = gl.vx + ( c[0] * w + 1 ) * 0.5f * gl.vw;
+	o->y = gl.screenH - gl.vy - ( c[1] * w + 1 ) * 0.5f * gl.vh;
+	/* the range of the depth: the weapon in front of everything, the sky behind */
+	o->z = gl.zNear >= 1 ? w * 0.0005f : gl.zFar < 0.5f ? w * 16.0f : w;
+}
+
+static uint32_t mix( uint32_t a, uint32_t b, float t ) {
+	uint32_t r = 0;
+	int i;
+	for ( i = 0; i < 32; i += 8 ) {
+		int x = a >> i & 255, y = b >> i & 255;
+		r |= (uint32_t)( x + ( y - x ) * t ) << i;
+	}
+	return r;
+}
+
+#define NEARW 1.0f
+
+/* index: 32 bits or, with idx NULL, 0..count-1 */
+static void draw( const array_t *pos, const array_t *st, const array_t *col, int nv, const glIndex_t *idx, int count ) {
+	rtState_t s;
+	int i, n = 0;
+	const float *m = gl.mvp;
+	qboolean ortho;
+
+	if ( nv <= 0 || nv > SHADER_MAX_VERTEXES ) {
+		return;
+	}
+	if ( gl.dirty ) {
+		mul( gl.m[1][gl.sp[1]], gl.m[0][gl.sp[0]], gl.mvp );
+		gl.dirty = qfalse;
+	}
+	ortho = m[3] == 0 && m[7] == 0 && m[11] == 0;
+	for ( i = 0; i < nv; i++ ) {
+		const float *p = (const float *)( pos->p + i * pos->stride );
+		float z = pos->size > 2 ? p[2] : 0, *c = clipPos[i];
+		c[0] = m[0] * p[0] + m[4] * p[1] + m[8] * z + m[12];
+		c[1] = m[1] * p[0] + m[5] * p[1] + m[9] * z + m[13];
+		c[3] = m[3] * p[0] + m[7] * p[1] + m[11] * z + m[15];
+		if ( st ) {
+			const float *t = (const float *)( st->p + i * st->stride );
+			out[i].u = t[0];
+			out[i].v = t[1];
+		}
+		out[i].argb = gl.replace ? 0xffffffff : col ? rgba( col->p + i * col->stride ) : gl.argb;
+		if ( ortho || c[3] >= NEARW ) {
+			project( &out[i], c );
+		}
+	}
+
+	s.texture = gl.texOn && gl.tex && texs[gl.tex].slot && st ? texs[gl.tex].slot - 1 : -1;
+	s.clampU = texs[gl.tex].clampU;
+	s.clampV = texs[gl.tex].clampV;
+	s.src = gl.blend ? factor( gl.src ) : RT_ONE;
+	s.dst = gl.blend ? factor( gl.dst ) : RT_ZERO;
+	s.depth = !gl.depthTest ? RT_DEPTH_ALWAYS : gl.depthFunc == GL_EQUAL ? RT_DEPTH_EQUAL : RT_DEPTH_GEQUAL;
+	s.depthWrite = gl.depthWrite && gl.depthTest;
+	/* the picture of the menu and the status bar has to lie over blended surfaces */
+	s.list = gl.alphaTest && !gl.blend && gl.depthTest ? RT_LIST_PUNCH : gl.blend || !gl.depthTest ? RT_LIST_BLEND : RT_LIST_OPAQUE;
+	if ( gl.alphaTest && s.list == RT_LIST_BLEND && !gl.blend ) {
+		s.src = RT_SRC_ALPHA;
+		s.dst = RT_INV_SRC_ALPHA;
+	}
+
+	for ( i = 0; i + 2 < count; i += 3 ) {
+		int a = idx ? idx[i] : i, b = idx ? idx[i + 1] : i + 1, c = idx ? idx[i + 2] : i + 2;
+		int in = ortho ? 7 : ( clipPos[a][3] >= NEARW ) | ( clipPos[b][3] >= NEARW ) << 1 | ( clipPos[c][3] >= NEARW ) << 2;
+		if ( !in ) {
+			continue;
+		}
+		if ( in == 7 ) {
+			if ( gl.cull ) {
+				float area = ( out[b].x - out[a].x ) * ( out[c].y - out[a].y ) - ( out[c].x - out[a].x ) * ( out[b].y - out[a].y );
+				if ( gl.cullFace == GL_FRONT ? area <= 0 : area >= 0 ) {
+					continue;
+				}
+			}
+			if ( !ortho && ( ( out[a].x < 0 && out[b].x < 0 && out[c].x < 0 ) || ( out[a].y < 0 && out[b].y < 0 && out[c].y < 0 )
+							 || ( out[a].x > gl.vx + gl.vw && out[b].x > gl.vx + gl.vw && out[c].x > gl.vx + gl.vw )
+							 || ( out[a].y > gl.screenH && out[b].y > gl.screenH && out[c].y > gl.screenH ) ) ) {
+				continue;
+			}
+			idxOut[n++] = a;
+			idxOut[n++] = b;
+			idxOut[n++] = c;
+			if ( n > MAX_TMP - 3 ) {
+				RTB_Triangles( &s, out, idxOut, n );
+				n = 0;
+			}
+		} else {
+			/* cut at the near plane: three or four corners */
+			static const unsigned short fan[6] = { 0, 1, 2, 0, 2, 3 };
+			rtVertex_t p[4];
+			int v[3], k, q = 0;
+			v[0] = a; v[1] = b; v[2] = c;
+			for ( k = 0; k < 3; k++ ) {
+				int x = v[k], y = v[( k + 1 ) % 3];
+				qboolean ix = clipPos[x][3] >= NEARW, iy = clipPos[y][3] >= NEARW;
+				if ( ix ) {
+					p[q++] = out[x];
+				}
+				if ( ix != iy ) {
+					float t = ( NEARW - clipPos[x][3] ) / ( clipPos[y][3] - clipPos[x][3] ), e[4];
+					e[0] = clipPos[x][0] + ( clipPos[y][0] - clipPos[x][0] ) * t;
+					e[1] = clipPos[x][1] + ( clipPos[y][1] - clipPos[x][1] ) * t;
+					e[3] = NEARW;
+					p[q].u = out[x].u + ( out[y].u - out[x].u ) * t;
+					p[q].v = out[x].v + ( out[y].v - out[x].v ) * t;
+					p[q].argb = mix( out[x].argb, out[y].argb, t );
+					project( &p[q++], e );
+				}
+			}
+			if ( gl.cull ) {
+				float area = ( p[1].x - p[0].x ) * ( p[2].y - p[0].y ) - ( p[2].x - p[0].x ) * ( p[1].y - p[0].y );
+				if ( gl.cullFace == GL_FRONT ? area <= 0 : area >= 0 ) {
+					continue;
+				}
+			}
+			RTB_Triangles( &s, p, fan, q == 4 ? 6 : 3 );
+		}
+	}
+	if ( n ) {
+		RTB_Triangles( &s, out, idxOut, n );
+	}
+}
+
+#define PTR( a ) void qgl##a##Pointer
+static void setArray( array_t *a, int size, int type, int stride, const void *p, int elem ) {
+	a->p = p;
+	a->size = size;
+	a->type = type;
+	a->stride = stride ? stride : elem;
+}
+PTR( Vertex )( GLint n, GLenum t, GLsizei s, const GLvoid *p ) { setArray( &gl.pos, n, t, s, p, n * 4 ); }
+PTR( TexCoord )( GLint n, GLenum t, GLsizei s, const GLvoid *p ) { setArray( &gl.st, n, t, s, p, n * 4 ); }
+PTR( Color )( GLint n, GLenum t, GLsizei s, const GLvoid *p ) { setArray( &gl.col, n, t, s, p, n ); }
+PTR( Normal )( GLenum t, GLsizei s, const GLvoid *p ) { }
+static void clientState( GLenum a, qboolean on ) {
+	if ( a == GL_VERTEX_ARRAY ) { gl.pos.on = on; }
+	if ( a == GL_TEXTURE_COORD_ARRAY ) { gl.st.on = on; }
+	if ( a == GL_COLOR_ARRAY ) { gl.col.on = on; }
+}
+void qglEnableClientState( GLenum a ) { clientState( a, qtrue ); }
+void qglDisableClientState( GLenum a ) { clientState( a, qfalse ); }
+
+void qglDrawElements( GLenum mode, GLsizei count, GLenum type, const GLvoid *indices ) {
+	const glIndex_t *idx = indices;
+	int i, max = -1;
+	if ( mode != GL_TRIANGLES || !gl.pos.p ) {
+		return;
+	}
+	for ( i = 0; i < count; i++ ) {
+		if ( (int)idx[i] > max ) {
+			max = idx[i];
+		}
+	}
+	draw( &gl.pos, gl.st.on ? &gl.st : NULL, gl.col.on ? &gl.col : NULL, max + 1, idx, count );
+}
+void qglDrawArrays( GLenum mode, GLint first, GLsizei count ) { }
+void qglArrayElement( GLint i ) { }
+
+void qglBegin( GLenum p ) { gl.prim = p; gl.n = 0; }
+void qglVertex3f( GLfloat x, GLfloat y, GLfloat z ) {
+	if ( gl.n < 1024 ) {
+		float *v = imXyz[gl.n];
+		v[0] = x; v[1] = y; v[2] = z;
+		imSt[gl.n][0] = curSt[0];
+		imSt[gl.n][1] = curSt[1];
+		imCol[gl.n++] = ( gl.argb & 0xff00ff00 ) | ( gl.argb >> 16 & 255 ) | ( gl.argb & 255 ) << 16;
+	}
+}
+void qglVertex2f( GLfloat x, GLfloat y ) { qglVertex3f( x, y, 0 ); }
+void qglVertex3fv( const GLfloat *v ) { qglVertex3f( v[0], v[1], v[2] ); }
+void qglTexCoord2f( GLfloat s, GLfloat t ) { curSt[0] = s; curSt[1] = t; }
+void qglTexCoord2fv( const GLfloat *v ) { curSt[0] = v[0]; curSt[1] = v[1]; }
+void qglEnd( void ) {
+	static glIndex_t idx[3072];
+	array_t p = { (byte *)imXyz, 16, GL_FLOAT, 3 }, t = { (byte *)imSt, 8, GL_FLOAT, 2 }, c = { (byte *)imCol, 4, 0, 4 };
+	int i, n = 0;
+#define TRI( a, b, d ) ( idx[n] = a, idx[n + 1] = b, idx[n + 2] = d, n += 3 )
+	switch ( gl.prim ) {
+	case GL_TRIANGLES:
+		for ( i = 0; i + 2 < gl.n; i += 3 ) { TRI( i, i + 1, i + 2 ); }
+		break;
+	case GL_TRIANGLE_STRIP:
+		for ( i = 0; i + 2 < gl.n; i++ ) { if ( i & 1 ) { TRI( i + 1, i, i + 2 ); } else { TRI( i, i + 1, i + 2 ); } }
+		break;
+	case GL_TRIANGLE_FAN:
+	case GL_POLYGON:
+		for ( i = 1; i + 1 < gl.n; i++ ) { TRI( 0, i, i + 1 ); }
+		break;
+	case GL_QUADS:
+		for ( i = 0; i + 3 < gl.n; i += 4 ) { TRI( i, i + 1, i + 2 ); TRI( i, i + 2, i + 3 ); }
+		break;
+	}
+	draw( &p, &t, &c, gl.n, idx, n );
+	gl.n = 0;
+}
+
+/* --------------------------------------------------------------- window */
+static qboolean inFrame;
+void GLimp_Init( qboolean fixed ) {
+	memset( &gl, 0, sizeof( gl ) );
+	gl.zFar = 1;
+	gl.argb = 0xffffffff;
+	gl.texOn = gl.depthTest = gl.depthWrite = qtrue;
+	gl.depthFunc = GL_LEQUAL;
+	gl.mode = 1;
+	qglLoadIdentity();
+	gl.mode = 0;
+	qglLoadIdentity();
+	RTB_Init( &glConfig.vidWidth, &glConfig.vidHeight );
+	gl.screenH = glConfig.vidHeight;
+	glConfig.windowAspect = (float)glConfig.vidWidth / glConfig.vidHeight;
+	glConfig.colorBits = 16;
+	glConfig.depthBits = 32;
+	glConfig.stencilBits = 0;
+	glConfig.displayFrequency = 60;
+	glConfig.numTextureUnits = 1;
+	glConfig.textureCompression = TC_NONE;
+	glConfig.driverType = GLDRV_ICD;
+	glConfig.hardwareType = GLHW_GENERIC;
+	Q_strncpyz( glConfig.vendor_string, "NEC", sizeof( glConfig.vendor_string ) );
+	Q_strncpyz( glConfig.renderer_string, "PowerVR2", sizeof( glConfig.renderer_string ) );
+	Q_strncpyz( glConfig.version_string, "1.1", sizeof( glConfig.version_string ) );
+	if ( !inFrame ) {
+		RTB_BeginFrame();
+		inFrame = qtrue;
+	}
+	ri.IN_Init( NULL );
+}
+void GLimp_Shutdown( void ) { ri.IN_Shutdown(); }
+void GLimp_EndFrame( void ) {
+	RTB_EndFrame();
+	RTB_BeginFrame();
+}
+void GLimp_LogComment( char *c ) { }
+void GLimp_Minimize( void ) { }
+void GLimp_SetGamma( unsigned char r[256], unsigned char g[256], unsigned char b[256] ) { }
+
+/* pictures are converted on the PC: no JPEG decoder on the console */
+void R_LoadJPG( const char *n, byte **pic, int *w, int *h ) { *pic = NULL; *w = *h = 0; }
+void RE_SaveJPG( char *f, int q, int w, int h, byte *b, int p ) { }
+size_t RE_SaveJPGToBuffer( byte *b, size_t s, int q, int w, int h, byte *i, int p ) { return 0; }
+/* formats the original game does not use */
+void R_LoadPNG( const char *n, byte **pic, int *w, int *h ) { *pic = NULL; *w = *h = 0; }
+void R_LoadPCX( const char *n, byte **pic, int *w, int *h ) { *pic = NULL; *w = *h = 0; }
+void R_LoadBMP( const char *n, byte **pic, int *w, int *h ) { *pic = NULL; *w = *h = 0; }
+qboolean R_LoadIQM( model_t *m, void *b, int s, const char *n ) { return qfalse; }
+void R_AddIQMSurfaces( trRefEntity_t *e ) { }
+void RB_IQMSurfaceAnim( surfaceType_t *s ) { }
+int R_IQMLerpTag(orientation_t *tag, iqmData_t *data, int startFrame, int endFrame, float frac, const char *tagName, int startIndex ) { return -1; }
