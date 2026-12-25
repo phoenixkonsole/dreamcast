@@ -139,6 +139,10 @@ static void ListLevels(void)
   }
 }
 
+#ifndef _arch_dreamcast
+extern int MakeWorld(void);
+#endif
+
 static int Run( int argc, char **argv)
 {
   CTStream::EnableStreamHandling();
@@ -158,6 +162,10 @@ static int Run( int argc, char **argv)
   _pGfx->CreateWindowCanvas( _hwndMain, &_pvp, &_pdp);
   _pGame->EnableLoadingHook(_pdp);
   _pGame->gm_csConsoleState = _pGame->gm_csComputerState = CS_OFF;
+
+#ifndef _arch_dreamcast
+  if( getenv("SAM_MKWORLD")) return MakeWorld();
+#endif
 
   ListLevels();
   Menu mTitle = { "SERIOUS SAM\nThe First Encounter", _astrLevels.Count() ? &_astrLevels[0] : NULL, _astrLevels.Count(), 0 };
@@ -223,6 +231,10 @@ static int Run( int argc, char **argv)
     samFrame++;
     if( ctFrames && samFrame>=ctFrames) break;
 #ifndef _arch_dreamcast
+    static CTimerValue tvLast(-1.0f);     // about as many pictures as on the Dreamcast
+    const FLOAT fPassed = (_pTimer->GetHighPrecisionTimer()-tvLast).GetSeconds();
+    if( fPassed<0.033f) _pTimer->Sleep( DWORD((0.033f-Max(fPassed,0.0f))*1000));
+    tvLast = _pTimer->GetHighPrecisionTimer();
     if( samFrame%100==0) printf( "[SAM] picture %lu: %d triangles, %d drawn, %d batches, textures %d (%d KB)\n",
                                  samFrame, samStats.triangles, samStats.drawn, samStats.batches, samStats.textures, samStats.textureBytes/1024);
 #endif
@@ -232,10 +244,6 @@ static int Run( int argc, char **argv)
   SE_EndEngine();
   return 0;
 }
-
-#ifndef _arch_dreamcast
-extern int MakeWorld( const char *strFile);
-#endif
 
 int main( int argc, char **argv)
 {

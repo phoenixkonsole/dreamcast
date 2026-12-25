@@ -59,11 +59,11 @@ void Reserve(int count) {
     outcode = new uint8_t[capacity];
 }
 
-inline void ToScreen(SamVertex &v, const Clip &c, bool flat) {
+inline void ToScreen(SamVertex &v, const Clip &c, bool flat, float flatDepth) {
     const float inverse = 1.0f / c.w;
     v.x = viewport[0] + (c.x * inverse + 1) * 0.5f * viewport[2];
     v.y = viewport[1] + (1 - c.y * inverse) * 0.5f * viewport[3];
-    v.z = flat ? overlay : inverse * depthScale;
+    v.z = flat ? flatDepth : inverse * depthScale;
 }
 
 inline uint32_t Mix(uint32_t a, uint32_t b, float t) {
@@ -142,7 +142,7 @@ void SamR_ClipPlane(const double *plane, bool on) {
 // Factors do the same here and keep the perspective of the textures right.
 void SamR_DepthRange(float nearest, float farthest) {
     if (farthest < 0.5f) depthScale = 1000;
-    else if (nearest > 0.5f) depthScale = 1e-5f;
+    else if (nearest > 0.5f) depthScale = 1e-3f;
     else depthScale = 1;
 }
 
@@ -181,6 +181,8 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
     Reserve(count);
     const bool flat = !state.depthTest || !perspective;
     if (flat) overlay *= 1.00001f;
+    // flat but tested: the background behind everything that is there already
+    const float flatDepth = state.depthTest ? 1e-7f : overlay;
 
     const float *m = combined;
     const uint8_t *p = static_cast<const uint8_t *>(positions);
@@ -208,7 +210,7 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
         all &= code;
         any |= code;
         SamVertex &v = screen[i];
-        if (!(code & 16)) ToScreen(v, c, flat);
+        if (!(code & 16)) ToScreen(v, c, flat, flatDepth);
         uint32_t abgr = colors ? colors[i] : color;
         uint32_t r = abgr & 0xff, g = abgr >> 8 & 0xff, b = abgr >> 16 & 0xff;
         if (state.doubled) {
@@ -270,7 +272,7 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
             SamVertex out[8];
             for (int k = 0; k < n; ++k) {
                 out[k] = result[k].v;
-                ToScreen(out[k], result[k].c, flat);
+                ToScreen(out[k], result[k].c, flat, flatDepth);
             }
             ++samStats.clipped;
             if (Culled(out[0], out[1], out[2], state.cull)) continue;
