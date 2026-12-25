@@ -33,6 +33,9 @@ void grb_ClearColor(uint32_t rgb) {
 void grb_ClearZ() { std::fill(Zb.begin(), Zb.end(), 0.0f); }
 void grb_ForgetTextures() {}
 void grb_FreeTexture(int, bool) {}
+void grb_Preload(int) {}
+uint16_t *grb_LightmapMemory(int, int) { return nullptr; }
+bool grb_FreeLightmapMemory(uint16_t *) { return false; }
 int grb_Uploads() { return 0; }
 
 void host_SavePicture(const char *name) {
@@ -47,6 +50,8 @@ void host_SavePicture(const char *name) {
 
 void grb_Flip() {
   Shown = Fb;
+  // the console does not keep the old picture either
+  std::fill(Fb.begin(), Fb.end(), 0);
   host_FrameDone(++Frame);
 }
 
@@ -115,6 +120,7 @@ void Tri(const GrState &st, const Tex *tex, const GrVertex &a, const GrVertex &b
       float z = w0 * a.z + w1 * b.z + w2 * c.z;
       int i = y * W + x;
       if (st.ztest && z < Zb[i] * (st.overlay ? 0.99995f : 1.f)) continue;
+      if (st.same && z > Zb[i] * 1.001f) continue;
       float k = 1 / z;
       auto per = [&](float p, float q, float r) { return (w0 * p * a.z + w1 * q * b.z + w2 * r * c.z) * k; };
       Col s{per(ch(a, 16), ch(b, 16), ch(c, 16)), per(ch(a, 8), ch(b, 8), ch(c, 8)), per(ch(a, 0), ch(b, 0), ch(c, 0)),

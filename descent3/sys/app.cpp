@@ -71,6 +71,9 @@ public:
   }
 };
 
+#ifdef __DREAMCAST__
+#define main d3_main // on a thread with a stack that is big enough, see dc_main.cpp
+#endif
 int main(int argc, char *argv[]) {
   static char arg0[] = "descent3";
   static char *none[] = {arg0, nullptr};

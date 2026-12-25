@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "gr_port.h"
 #include "lightmap.h"
 #include "log.h"
 #include "mem.h"
@@ -61,7 +62,9 @@ int lm_AllocLightmap(int w, int h) {
   // If no go on the malloc, bail out with -1
 
   memset(&GameLightmaps[n], 0, sizeof(bms_lightmap));
-  GameLightmaps[n].data = (uint16_t *)mem_malloc((w * h * 2));
+  GameLightmaps[n].data = grb_LightmapMemory(w, h);
+  if (!GameLightmaps[n].data)
+    GameLightmaps[n].data = (uint16_t *)mem_malloc((w * h * 2));
   if (!GameLightmaps[n].data) {
     LOG_DEBUG << "NOT ENOUGH MEMORY FOR LIGHTMAP!";
     Int3();
@@ -97,7 +100,7 @@ void lm_FreeLightmap(int handle) {
     return;
   GameLightmaps[handle].used--;
   if (GameLightmaps[handle].used == 0) {
-    if (GameLightmaps[handle].data != nullptr)
+    if (GameLightmaps[handle].data != nullptr && !grb_FreeLightmapMemory(GameLightmaps[handle].data))
       mem_free(GameLightmaps[handle].data);
     Lightmap_mem_used -= (GameLightmaps[handle].width * GameLightmaps[handle].height * 2);
 

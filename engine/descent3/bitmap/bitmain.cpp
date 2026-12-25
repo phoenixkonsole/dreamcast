@@ -305,6 +305,7 @@
 #include <filesystem>
 
 #include "cfile.h"
+#include "gr_port.h"
 #include "pack.h"
 #include "bitmap.h"
 #include "pserror.h"
@@ -613,6 +614,7 @@ void bm_FreeBitmapData(int handle) {
     mem_free(GameBitmaps[handle].data16);
   }
   GameBitmaps[handle].pack = 0;
+  grb_FreeTexture(handle, false);
   GameBitmaps[handle].cache_slot = -1;
   GameBitmaps[handle].flags |= BF_NOT_RESIDENT;
   if (GameBitmaps[handle].flags & BF_MIPMAPPED)
@@ -707,6 +709,7 @@ bool bm_UsePack(int n, const char *filename) {
   b.format = e->format() == PACK_4444 ? BITMAP_FORMAT_4444 : BITMAP_FORMAT_STANDARD;
   b.mip_levels = 1;
   b.flags = BF_CHANGED | BF_BRAND_NEW | (e->b & PACK_HOLES ? BF_TRANSPARENT : 0);
+  grb_Preload(n);
   return true;
 }
 

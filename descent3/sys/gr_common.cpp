@@ -172,6 +172,7 @@ void Emit(ClipVertex *cv, int n) {
     lm.wrap = WT_CLAMP;
     lm.filter = true;
     lm.overlay = true;
+    lm.same = st.cutout;
     for (int i = 0; i < n; i++) {
       out[i].u = cv[i].u2;
       out[i].v = cv[i].v2;
@@ -185,6 +186,7 @@ void Emit(ClipVertex *cv, int n) {
     f.blend = GRB_ALPHA;
     f.zwrite = false;
     f.overlay = true;
+    f.same = st.cutout;
     // Holes and soft edges of the surface have to stay clear of fog.
     if (st.blend == GRB_OPAQUE && !st.cutout)
       f.tex = -1;

@@ -10,6 +10,9 @@
 
 #include "log.h"
 
+unsigned pack_BytesRead;
+void (*pack_Meanwhile)(); // keeps the music going while a level is loaded
+
 namespace {
 constexpr uint32_t kSector = 2048, kBlock = 8 * kSector, kBlocks = 4;
 int File = -1;
@@ -23,6 +26,7 @@ uint8_t *Buffer; // kBlocks * kBlock
 uint32_t Clock, FileSize;
 
 bool Direct(uint32_t offset, void *to, uint32_t bytes) {
+  pack_BytesRead += bytes;
   if (lseek(File, offset, SEEK_SET) < 0)
     return false;
   uint8_t *p = (uint8_t *)to;
@@ -90,9 +94,11 @@ bool pack_Read(uint32_t offset, void *to, uint32_t bytes) {
   if (offset > FileSize || bytes > FileSize - offset)
     return false;
   while (bytes) {
+    if (pack_Meanwhile)
+      pack_Meanwhile();
     const uint32_t in = offset % kBlock;
     if (offset % kSector == 0 && bytes >= kBlock && ((uintptr_t)p & 31) == 0) {
-      const uint32_t n = bytes & ~(kSector - 1);
+      const uint32_t n = std::min<uint32_t>(bytes & ~(kSector - 1), 65536);
       if (!Direct(offset, p, n))
         return false;
       p += n, offset += n, bytes -= n;

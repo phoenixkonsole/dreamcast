@@ -25,3 +25,5 @@ int pack_Index(const PackEntry *e);
 bool pack_Read(uint32_t offset, void *to, uint32_t bytes);
 // The biggest level as the engine's 1555 or 4444 pixels.
 bool pack_DecodeTexture(const PackEntry *e, uint16_t *to);
+extern unsigned pack_BytesRead;
+extern void (*pack_Meanwhile)();

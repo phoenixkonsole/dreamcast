@@ -20,6 +20,7 @@ struct GrState {
   uint8_t wrap;   // wrap_type
   bool filter;
   bool overlay;   // coplanar with something drawn before (decals, 2nd pass)
+  bool same = false; // 2nd pass over a cutout: only where its depth is
 };
 
 int grb_Init(int w, int h);
@@ -33,6 +34,11 @@ void grb_ReadScreen(uint16_t *dest, int w, int h);
 void grb_ForgetTextures();
 void grb_FreeTexture(int handle, bool lightmap);
 int grb_Uploads();
+void grb_Preload(int handle); // a texture of d3.pak that will be needed
+// Video memory for a lightmap that the engine may read and write 16 bits at a
+// time, or null if it has to be in main memory.
+uint16_t *grb_LightmapMemory(int w, int h);
+bool grb_FreeLightmapMemory(uint16_t *p);
 
 // Gamma is baked into texels and vertex colours: the PVR has no ramp.
 extern uint8_t gr_Gamma8[256];
