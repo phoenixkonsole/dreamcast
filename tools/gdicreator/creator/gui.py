@@ -9,7 +9,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, browser, build, demo, lang
+from . import COPYRIGHT, VERSION, browser, build, demo, lang, qrx
 from .lang import tr
 
 
@@ -47,9 +47,12 @@ class App(tk.Tk):
         extra = ttk.Frame(f)
         extra.grid(row=4, column=1, columnspan=2, sticky="ew", padx=(6, 0))
         self.fetch = self.label(ttk.Button(extra, command=self.start_demo), "Download the free Doom 3 demo …")
-        self.fetch.pack(side="left")
+        self.fetch.grid(row=0, column=0, columnspan=2, sticky="w")
         self.web = self.label(ttk.Button(extra, command=self.start_browser), "Make a browser disc")
-        self.web.pack(side="right")
+        self.web.grid(row=1, column=0, pady=(4, 0), sticky="w")
+        self.qrx = self.label(ttk.Button(extra, command=self.ask_qrx), "Make a QRX OS One disc …")
+        self.qrx.grid(row=1, column=1, padx=6, pady=(4, 0), sticky="w")
+        self.qrx_window = None
         box = self.label(ttk.LabelFrame(f, padding=8), "Output")
         box.grid(row=5, columnspan=3, sticky="ew", pady=8)
         for key, text in (("gdi", "GDI: for emulators and optical drive emulators (GDEMU, MODE)"),
@@ -159,7 +162,7 @@ class App(tk.Tk):
     def begin(self, work, *args):
         self.stop.clear()
         self.running = True
-        self.fetch["state"] = self.web["state"] = "disabled"
+        self.fetch["state"] = self.web["state"] = self.qrx["state"] = "disabled"
         self.label(self.button, "Cancel")
         threading.Thread(target=self.guarded, args=(work, *args), daemon=True).start()
 
@@ -174,6 +177,33 @@ class App(tk.Tk):
         put = self.messages.put
         made = browser.build(target, formats, progress=lambda p, t: put(("progress", p, t)), cancelled=self.stop.is_set)
         put(("browser", tr("Done") + ":\n" + "\n".join(made)))
+
+    def ask_qrx(self):
+        if self.qrx_window and self.qrx_window.winfo_exists():
+            self.qrx_window.lift()
+        else:
+            self.qrx_window = QrxWindow(self)
+
+    def start_qrx(self, items):
+        """True when it runs"""
+        formats = [k for k, v in self.formats.items() if v.get()]
+        if not self.target.get() or not formats:
+            messagebox.showinfo("Dreamcast", tr("Please choose an output folder and at least one output."))
+            return False
+        self.begin(self.work_qrx, self.target.get(), formats, items)
+        return True
+
+    def work_qrx(self, target, formats, items):
+        put = self.messages.put
+        warnings = []
+
+        def line(text):
+            put(("line", text))
+            if text.startswith(tr("Warning:")):
+                warnings.append(text)
+        made = qrx.build(target, formats, items, progress=lambda p, t: put(("progress", p, t)),
+                         cancelled=self.stop.is_set, line=line)
+        put(("qrx", tr("Done") + ":\n" + "\n".join(made + warnings)))
 
     def start_demo(self):
         path = filedialog.askdirectory(title=tr("Folder for the demo (1 GB of free space needed)"))
@@ -258,14 +288,17 @@ class App(tk.Tk):
                 self.log["state"] = "disabled"
             if kind != "line":
                 self.running = False
-                self.fetch["state"] = self.web["state"] = "normal"
+                self.fetch["state"] = self.web["state"] = self.qrx["state"] = "normal"
                 self.label(self.button, "Create image")
-                self.label(self.status, {"done": "Done", "demo": "Done", "browser": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
+                self.label(self.status, {"done": "Done", "demo": "Done", "browser": "Done", "qrx": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
                 if kind == "done":
                     messagebox.showinfo("Doom 3 Dreamcast",
                                         rest[0] + "\n\n" + tr("Only for you: the image contains game data."))
                 elif kind == "browser":
                     messagebox.showinfo("Dreamcast", rest[0])
+                elif kind == "qrx":
+                    messagebox.showinfo("Dreamcast", rest[0] + "\n\n" + tr(
+                        "Only pass on images with software that you may pass on."))
                 elif kind == "demo":
                     self.load(rest[0])
                 elif kind == "error":
@@ -275,4 +308,83 @@ class App(tk.Tk):
     def close(self):
         if not self.running or messagebox.askokcancel("Doom 3 Dreamcast", tr("Cancel the build and quit?")):
             self.stop.set()
+            self.destroy()
+
+
+class QrxWindow(tk.Toplevel):
+    """the programs for a disc with QRX OS One"""
+
+    def __init__(self, app: App):
+        super().__init__(app)
+        self.app = app
+        self.items: list[tuple[str, str]] = []      # system, path
+        self.title(tr("QRX OS One disc"))
+        self.minsize(600, 340)
+        f = ttk.Frame(self, padding=12)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, wraplength=530, justify="left", text=tr(
+            "Programs for the disc. Files, folders and archives (.zip, .lha) go to the folders Windows, Amiga and "
+            "Linux.")).pack(anchor="w")
+        row = ttk.Frame(f)
+        row.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(row, text=tr("Create disc"), command=self.create).pack(side="right")
+        ttk.Button(row, text=tr("Close"), command=self.destroy).pack(side="right", padx=6)
+        row = ttk.Frame(f)
+        row.pack(side="bottom", fill="x", pady=(6, 0))
+        ttk.Button(row, text=tr("Add files …"), command=self.pick_files).pack(side="left")
+        ttk.Button(row, text=tr("Add folder …"), command=self.pick_folder).pack(side="left", padx=6)
+        ttk.Button(row, text=tr("Remove"), command=self.remove).pack(side="left")
+        self.system = ttk.Combobox(row, values=list(qrx.SYSTEMS.values()), state="readonly", width=9)
+        self.system.bind("<<ComboboxSelected>>", self.move)
+        self.system.pack(side="right")
+        ttk.Label(row, text=tr("Put into")).pack(side="right", padx=6)
+        self.list = ttk.Treeview(f, columns=("folder", "path"), show="headings", height=8)
+        self.list.heading("folder", text=tr("Folder"), anchor="w")
+        self.list.heading("path", text=tr("Program"), anchor="w")
+        self.list.column("folder", width=90, stretch=False)
+        self.list.column("path", width=430)
+        self.list.pack(fill="both", expand=True, pady=(8, 0))
+
+    def show(self):
+        self.list.delete(*self.list.get_children())
+        for i, (system, path) in enumerate(self.items):
+            self.list.insert("", "end", iid=str(i), values=(qrx.SYSTEMS[system], path))
+
+    def add(self, paths):
+        for path in paths:
+            try:
+                system = qrx.examine(qrx.load(path)[1])[0]
+            except (build.DataError, OSError) as e:
+                messagebox.showerror("QRX OS One", str(e), parent=self)
+                continue
+            if not system:
+                messagebox.showerror("QRX OS One", tr("There is no program for Windows, the Amiga or Linux in {}.",
+                                                      os.path.basename(path)), parent=self)
+            elif (system, path) not in self.items:
+                self.items.append((system, path))
+        self.show()
+
+    def pick_files(self):
+        self.add(filedialog.askopenfilenames(parent=self, title=tr("Programs and archives")))
+
+    def pick_folder(self):
+        path = filedialog.askdirectory(parent=self, title=tr("Folder with a program"))
+        if path:
+            self.add([path])
+
+    def remove(self):
+        chosen = {int(i) for i in self.list.selection()}
+        self.items = [item for n, item in enumerate(self.items) if n not in chosen]
+        self.show()
+
+    def move(self, _event=None):
+        system = next(k for k, v in qrx.SYSTEMS.items() if v == self.system.get())
+        chosen = self.list.selection()
+        for i in chosen:
+            self.items[int(i)] = (system, self.items[int(i)][1])
+        self.show()
+        self.list.selection_set(chosen)
+
+    def create(self):
+        if self.app.start_qrx(list(self.items)):
             self.destroy()

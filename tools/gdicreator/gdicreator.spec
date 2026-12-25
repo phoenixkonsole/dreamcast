@@ -19,7 +19,9 @@ datas += [(os.path.join(here, "resources", "tdm", f), os.path.join("resources", 
           for f in ("1ST_READ.BIN", "IP.BIN", "doomscript.wasm")]
 datas += [(os.path.join(here, "resources", "browser", f), os.path.join("resources", "browser"))
           for f in os.listdir(os.path.join(here, "resources", "browser"))]
-hidden += ["convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "certifi"]
+datas += [(os.path.join(here, "resources", "qrx", f), os.path.join("resources", "qrx"))
+          for f in ("1ST_READ.BIN", "IP.BIN", "sys.zip")]
+hidden += ["convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "creator.qrx", "creator.lha", "certifi"]
 hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
 a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc], datas=datas, binaries=binaries,
              hiddenimports=hidden)
