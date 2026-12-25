@@ -120,7 +120,16 @@ static uint32_t rgba( const byte *c ) { return (uint32_t)c[3] << 24 | c[0] << 16
 void qglColor4ubv( const GLubyte *v ) { gl.argb = rgba( v ); }
 /* nothing to do */
 void qglClearColor( GLclampf r, GLclampf g, GLclampf b, GLclampf a ) { }
-void qglClear( GLbitfield m ) { }
+/* The transparent surfaces are only drawn at the end of the picture, so the depth cannot be cleared
+ * between the sky scene and the world: every scene lies in front of all of the one before. */
+static float sceneDepth = 1;
+static qboolean sceneUsed;
+void qglClear( GLbitfield m ) {
+	if ( ( m & GL_DEPTH_BUFFER_BIT ) && sceneUsed ) {
+		sceneDepth *= 1073741824.0f;
+		sceneUsed = qfalse;
+	}
+}
 void qglClearDepth( GLclampd d ) { }
 void qglClearStencil( GLint s ) { }
 void qglColorMask( GLboolean r, GLboolean g, GLboolean b, GLboolean a ) { }
@@ -211,7 +220,7 @@ static void project( rtVertex_t *o, const float *c ) {
 	o->x = gl.vx + ( c[0] * w + 1 ) * 0.5f * gl.vw;
 	o->y = gl.screenH - gl.vy - ( c[1] * w + 1 ) * 0.5f * gl.vh;
 	/* the range of the depth: the weapon in front of everything, the sky behind */
-	o->z = gl.zNear >= 1 ? w * 0.0005f : gl.zFar < 0.5f ? w * 16.0f : w;
+	o->z = sceneDepth * ( gl.zNear >= 1 ? w * 0.0005f : gl.zFar < 0.5f ? w * 16.0f : w );
 }
 
 static uint32_t mix( uint32_t a, uint32_t b, float t ) {
@@ -240,6 +249,7 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 		mul( gl.m[1][gl.sp[1]], gl.m[0][gl.sp[0]], gl.mvp );
 		gl.dirty = qfalse;
 	}
+	sceneUsed |= gl.depthTest;
 	ortho = m[3] == 0 && m[7] == 0 && m[11] == 0;
 	for ( i = 0; i < nv; i++ ) {
 		const float *p = (const float *)( pos->p + i * pos->stride );
@@ -409,6 +419,11 @@ void qglEnd( void ) {
 
 /* --------------------------------------------------------------- window */
 static qboolean inFrame;
+static void beginFrame( void ) {
+	RTB_BeginFrame();
+	sceneDepth = 1.0f / 1073741824.0f;
+	sceneUsed = qfalse;
+}
 void GLimp_Init( qboolean fixed ) {
 	memset( &gl, 0, sizeof( gl ) );
 	gl.zFar = 1;
@@ -434,7 +449,7 @@ void GLimp_Init( qboolean fixed ) {
 	Q_strncpyz( glConfig.renderer_string, "PowerVR2", sizeof( glConfig.renderer_string ) );
 	Q_strncpyz( glConfig.version_string, "1.1", sizeof( glConfig.version_string ) );
 	if ( !inFrame ) {
-		RTB_BeginFrame();
+		beginFrame();
 		inFrame = qtrue;
 	}
 	ri.IN_Init( NULL );
@@ -442,7 +457,7 @@ void GLimp_Init( qboolean fixed ) {
 void GLimp_Shutdown( void ) { ri.IN_Shutdown(); }
 void GLimp_EndFrame( void ) {
 	RTB_EndFrame();
-	RTB_BeginFrame();
+	beginFrame();
 }
 void GLimp_LogComment( char *c ) { }
 void GLimp_Minimize( void ) { }

@@ -1639,6 +1639,11 @@ static qboolean R_LoadMDS( model_t *mod, void *buffer, const char *mod_name ) {
 	pinmodel = (mdsHeader_t *)buffer;
 
 	version = LittleLong( pinmodel->version );
+#ifdef RTCW_PORT
+	if ( version == ( MDS_VERSION | 0x100 ) ) {     // packed by tools/convert.py, see tr_animation.c
+		version = MDS_VERSION;
+	}
+#endif
 	if ( version != MDS_VERSION ) {
 		ri.Printf( PRINT_WARNING, "R_LoadMDS: %s has wrong version (%i should be %i)\n",
 				   mod_name, version, MDS_VERSION );
@@ -1832,6 +1837,12 @@ R_ModelInit
 */
 void R_ModelInit( void ) {
 	model_t     *mod;
+#ifdef RTCW_PORT
+	{
+		void R_MDSForget( void );
+		R_MDSForget();
+	}
+#endif
 
 	// leave a space for NULL model
 	tr.numModels = 0;

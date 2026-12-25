@@ -213,7 +213,9 @@ int AAS_PointAreaNum( vec3_t point ) {
 	aas_plane_t *plane;
 
 	if ( !( *aasworld ).loaded ) {
+#ifndef RTCW_PORT       // the converter leaves the world for large figures out when a level has none
 		botimport.Print( PRT_ERROR, "AAS_PointAreaNum: aas not loaded\n" );
+#endif
 		return 0;
 	} //end if
 

@@ -159,12 +159,12 @@ NET
 // RF, increased this, seems to keep causing problems when set to 64, especially when loading
 // a savegame, which is hard to fix on that side, since we can't really spread out a loadgame
 // among several frames
-//#define	MAX_RELIABLE_COMMANDS	64			// max string commands buffered for restransmit
+//#define	MAX_RELIABLE_COMMANDS	256			// max string commands buffered for restransmit
 //#define	MAX_RELIABLE_COMMANDS	128			// max string commands buffered for restransmit
 #define MAX_RELIABLE_COMMANDS   256 // bigger!
 #ifdef RTCW_PORT	// 16 MB console
 #undef MAX_RELIABLE_COMMANDS
-#define MAX_RELIABLE_COMMANDS 64
+#define MAX_RELIABLE_COMMANDS 256
 #endif
 
 typedef enum {

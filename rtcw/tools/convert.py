@@ -10,6 +10,7 @@ else is copied. The result contains data of id Software: keep it to yourself.
 GPL-3.0-or-later. Needs numpy and Pillow.
 """
 import argparse
+import binascii
 import collections
 import io
 import re
@@ -99,18 +100,23 @@ def texture(data, limit):
     else:
         p[..., 3] = 255
         alpha = False
-    vq = w * h > 2048
-    if vq:
-        b = p.reshape(h // 2, 2, w // 2, 2, 4).transpose(0, 2, 3, 1, 4).reshape(-1, 16)     # column by column
-        book, index = codebook(b)
-        order = np.empty(len(index), np.uint8)
-        order[twiddle(w // 2, h // 2).reshape(-1)] = index
-        body = pack(book.reshape(256, 4, 4), fmt).tobytes() + order.tobytes()
-    else:
-        t = np.empty(w * h, "<u2")
-        t[twiddle(w, h).reshape(-1)] = pack(p, fmt).reshape(-1)
-        body = t.tobytes()
-    return struct.pack("<4sHHHHBBBB", b"RTX1", w, h, min(ow, 65535), min(oh, 65535), fmt, vq, alpha, 0) + body
+    if w * h > 2048:
+        return vq_texture(p, w, h, ow, oh, fmt, alpha)
+    t = np.empty(w * h, "<u2")
+    t[twiddle(w, h).reshape(-1)] = pack(p, fmt).reshape(-1)
+    return texture_head(w, h, ow, oh, fmt, 0, alpha) + t.tobytes()
+
+
+def texture_head(w, h, ow, oh, fmt, vq, alpha):
+    return struct.pack("<4sHHHHBBBB", b"RTX1", w, h, min(ow, 65535), min(oh, 65535), fmt, vq, alpha, 0)
+
+
+def vq_texture(p, w, h, ow, oh, fmt, alpha):
+    b = p.reshape(h // 2, 2, w // 2, 2, 4).transpose(0, 2, 3, 1, 4).reshape(-1, 16)     # column by column
+    book, index = codebook(b)
+    order = np.empty(len(index), np.uint8)
+    order[twiddle(w // 2, h // 2).reshape(-1)] = index
+    return texture_head(w, h, ow, oh, fmt, 1, alpha) + pack(book.reshape(256, 4, 4), fmt).tobytes() + order.tobytes()
 
 
 def texture_limit(name):
@@ -120,8 +126,9 @@ def texture_limit(name):
 
 
 # ------------------------------------------------------------------- shaders
-def shaders(data):
-    """No comments, no indentation; entries whose braces do not match are closed."""
+def shaders(data, pictures):
+    """No comments, no indentation; entries whose braces do not match are closed. The demo has the
+    shaders of the full game: those of which no picture exists are left out."""
     text = re.sub(r"//[^\n]*|/\*.*?\*/", "", data.decode("latin-1").replace("\r", ""), flags=re.S)
     out, depth = [], 0
     for line in text.split("\n"):
@@ -138,7 +145,20 @@ def shaders(data):
             continue
         out.append(line)
     out += ["}"] * depth
-    return ("\n".join(out) + "\n").encode("latin-1")
+    keep, entry, depth = [], [], 0
+    for line in out:
+        entry.append(line)
+        depth += line.count("{") - line.count("}")
+        if depth == 0 and "}" in line:
+            body = "\n".join(entry).lower()
+            used = re.findall(r"^(?:map|clampmap)\s+([^\s$*]\S*)", body, re.M)
+            for a in re.findall(r"^animmap\s+\S+\s+(.*)$", body, re.M):
+                used += a.split()
+            used += [f"{a}_{s}" for a in re.findall(r"^skyparms\s+([^\s-]\S*)", body, re.M) for s in ("rt", "up")]
+            if not used or any(re.sub(r"\.\w+$", "", u.replace("\\", "/")) in pictures for u in used):
+                keep += entry
+            entry = []
+    return ("\n".join(keep + entry) + "\n").encode("latin-1")
 
 
 # ---------------------------------------------------------------- navigation
@@ -212,8 +232,133 @@ def aas(data):
     return bytes(head) + b"".join(out)
 
 
+def crc16(data):
+    return binascii.crc_hqx(bytes(data), 0xffff)
+
+
+def rcd(data, nav):
+    """The route cache, for the navigation data as aas() writes it: what each area sees stays, the
+    routes go. The engine finds them again when somebody walks there, and has a limit for them."""
+    head = list(struct.unpack_from("<9i", data))
+    if head[:2] != [int.from_bytes(b"MERC", "little"), 15]:
+        raise ValueError("unknown route cache")
+    pos = 36
+    for _ in range(head[7] + head[8]):
+        pos += struct.unpack_from("<i", data, pos)[0]
+    end = pos
+    for _ in range(head[2]):
+        end += 4 + struct.unpack_from("<i", data, end)[0]
+    if end + 12 * head[2] != len(data):
+        raise ValueError("route cache has an unexpected length")
+    table = bytearray(nav[:12 + 14 * 8])
+    for i in range(8, len(table)):
+        table[i] ^= (i - 8) * 119 & 255
+    lump = {n: nav[o:o + l] for n, (o, l) in zip(AAS_LUMPS, struct.iter_unpack("<ii", table[12:]))}
+    head[4:] = crc16(lump["areas"]), crc16(lump["clusters"]), crc16(lump["reach"]), 0, 0
+    return struct.pack("<9i", *head) + data[pos:]
+
+
 REACH = 44          # bytes of aas_reachability_t
 TRAVELTYPE = 9
+
+
+# -------------------------------------------------------------------- levels
+LUMP_LIGHTMAPS = 14
+BSP_SPLIT = 47 | 0x100
+LARGE = rb'"classname" "(ai_(loper|supersoldier|protosoldier|stimsoldier\w*|boss\w*|heinrich)|boss\w*)"'
+
+
+def lightmap(raw):
+    """One light map: as bright as R_ColorShiftLightingBytes() makes it, then a VQ texture."""
+    c = np.frombuffer(raw, "u1").reshape(128, 128, 3).astype(np.int64) << 2      # r_mapOverBrightBits
+    top = c.max(2, keepdims=True)
+    c = np.where(top > 255, c * 255 // np.maximum(top, 1), c)
+    return vq_texture(np.concatenate([c, np.full((128, 128, 1), 255)], 2).astype(np.float32), 128, 128, 128, 128, RGB565, 0)
+
+
+def bsp(name, data, checksum):
+    """The engine loads a level part by part: the header and every lump become files of their own."""
+    if struct.unpack_from("<4si", data) != (b"IBSP", 47):
+        raise ValueError("unknown level")
+    out, table = [], []
+    for i, (o, n) in enumerate(struct.iter_unpack("<ii", data[8:8 + 17 * 8])):
+        part = data[o:o + n]
+        if i == LUMP_LIGHTMAPS:
+            part = b"".join(lightmap(part[k:k + 49152]) for k in range(0, n, 49152))
+        table += [0, len(part)]
+        if part:
+            out.append((f"{name[:-4].lower()}/{i:02}", part))
+    return [(name, struct.pack("<4si34iI", b"IBSP", BSP_SPLIT, *table, checksum))] + out
+
+
+# ------------------------------------------------------------------- figures
+MDS_PACKED = 0x104
+STEPS = 16, 8, 4, 2, 1
+
+
+def mds(data):
+    """Skeletal models: the movement of every bone is packed on its own, in blocks of 16 pictures.
+    A channel (one angle) keeps every 16th, 8th ... or every value, whatever stays within the
+    tolerance when the engine interpolates, as 8 bit over the range it has in the block."""
+    head = list(struct.unpack_from("<ii64s2f9i", data))
+    if head[:2] != [int.from_bytes(b"MDSW", "little"), 4]:
+        raise ValueError("unknown skeletal model")
+    frames, bones, at, bone_at = head[5:9]
+    size = 52 + 12 * bones
+    raw = np.frombuffer(data, "u1", frames * size, at).reshape(frames, size)
+    place = np.concatenate([raw[:, :24], raw[:, 40:52]], 1).copy().view("<f4").astype(np.float64)    # bounds, parentOffset
+    place = np.clip(np.rint(place * 64), -32767, 32767).astype(np.int64)
+    angle = raw[:, 52:].copy().view("<i2").reshape(frames, bones, 6)[:, :, [0, 1, 2, 4, 5]].reshape(frames, -1).astype(np.int64)
+    limit = [64.0] * 6 + [12.0] * 3
+    for b in range(bones):
+        name = data[bone_at + 80 * b:bone_at + 80 * b + 64].split(b"\0")[0].lower()
+        limit += [(6 if b"finger" in name else 2.5 if re.search(b"hand|foot|toe|tag|forearm", name) else 1.2) * 65536 / 360] * 5
+    limit = np.array(limit)
+    v = np.concatenate([place, angle], 1)
+    wrap = lambda x: (x + 32768) % 65536 - 32768
+    v = np.concatenate([v, np.repeat(v[-1:], -(frames - 1) % 16 or 16 * (frames == 1), 0)])
+    blocks, table = [], []
+    pos = 4 * ((len(v) - 1) // 16)
+    for f in range(0, len(v) - 1, 16):
+        c = v[f:f + 17]
+        c = c[0] + np.concatenate([np.zeros_like(c[:1]), np.cumsum(wrap(np.diff(c, axis=0)), 0)])     # no jumps at 180 degrees
+        low = c.min(0)
+        shift = np.maximum(0, np.ceil(np.log2(np.maximum(c.max(0) - low, 1) / 255))).astype(np.int64)
+        q = (c - low + (1 << shift >> 1)) >> shift
+        q = np.minimum(q, 255)
+        code = np.full(c.shape[1], -1)
+        code[(np.abs(c - low) <= limit).all(0)] = 0
+        for i, step in enumerate(STEPS):
+            t = np.arange(17)
+            a, w = np.minimum(t // step, 16 // step - 1) * step, None
+            w = (t - a)[:, None]
+            value = low + (((q[a] * (step - w) + q[a + step] * w) << shift) // step)
+            good = (np.abs(value - c) <= limit).all(0) | (step == 1)
+            code[(code < 0) & good] = i + 1
+        base = np.where(code == 0, (c.min(0) + c.max(0)) // 2, low)
+        body = [q[::STEPS[k - 1], n].astype("u1").tobytes() for n, k in enumerate(code) if k]
+        block = (code | shift << 3).astype("u1").tobytes()
+        block += b"\0" * (len(block) & 1) + (base & 65535).astype("<u2").tobytes() + b"".join(body)
+        block += b"\0" * (-len(block) % 4)
+        table.append(pos)
+        pos += len(block)
+        blocks.append(block)
+    packed = struct.pack(f"<{len(table)}i", *table) + b"".join(blocks)
+    # the pictures move to the end, so everything behind them moves forward
+    cut = frames * size
+    out = bytearray(data[:at] + data[at + cut:] + packed)
+    move = lambda o: o - cut if o > at else o
+    struct.pack_into("<i", out, 4, MDS_PACKED)
+    ofs = [struct.unpack_from("<i", data, o)[0] for o in (88, 92, 104, 112)]
+    struct.pack_into("<i", out, 88, len(data) - cut)
+    for o, x in zip((92, 104, 112), ofs[1:]):
+        struct.pack_into("<i", out, o, move(x))
+    struct.pack_into("<i", out, 116, len(out))
+    surface = move(ofs[2])
+    for _ in range(struct.unpack_from("<i", data, 100)[0]):
+        struct.pack_into("<i", out, surface + 140, -surface)        # ofsHeader
+        surface += struct.unpack_from("<i", out, surface + 172)[0]
+    return bytes(out)
 
 
 # -------------------------------------------------------------------- sounds
@@ -242,24 +387,24 @@ def sound(data, rate=11025):
 
 # --------------------------------------------------------------------- files
 def convert(job):
+    """Returns the new files [(name, data)] and an error or None."""
     name, data = job
     low = name.lower()
     ext = low.rsplit(".", 1)[-1]
     try:
         if ext in ("tga", "jpg"):
-            return low.rsplit(".", 1)[0] + ".rtx", texture(data, texture_limit(low)), None
-        if ext == "shader":
-            return name, shaders(data), None
-        if ext == "aas":
-            return name, aas(data), None
-        if ext == "wav":
-            return name, sound(data), None
+            return [(low.rsplit(".", 1)[0] + ".rtx", texture(data, texture_limit(low)))], None
+        if ext == "bsp":
+            return bsp(name, *data), None
+        todo = {"shader": shaders, "aas": aas, "mds": mds, "rcd": rcd, "wav": sound}.get(ext)
+        if todo:
+            return [(name, todo(*data) if isinstance(data, tuple) else todo(data))], None
     except Exception as e:      # keep the original and say so
-        return name, data, f"{name}: {type(e).__name__}: {e}"
-    return name, data, None
+        return [(name, data[0] if isinstance(data, tuple) else data)], f"{name}: {type(e).__name__}: {e}"
+    return [(name, data)], None
 
 
-DROP = ("bak", "menubak", "rcd", "map", "srf")
+DROP = ("bak", "menubak", "map", "srf")
 
 
 def main():
@@ -271,20 +416,47 @@ def main():
     before, after, seen, bad = collections.Counter(), collections.Counter(), set(), 0
     with zipfile.ZipFile(a.source) as src, zipfile.ZipFile(a.target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as dst, \
             ProcessPoolExecutor(a.j) as pool:
-        names = [n for n in src.namelist() if not n.endswith("/") and n.lower().rsplit(".", 1)[-1] not in DROP]
+        have = {n.lower() for n in src.namelist()}
+        pictures = {n.rsplit(".", 1)[0] for n in have if n.endswith((".tga", ".jpg"))}
+        large = {}
+
+        def read(n):
+            low, data = n.lower(), src.read(n)
+            if low.endswith(".rcd"):        # belongs to the converted .aas
+                return data, aas(src.read(n[:-4] + ".aas"))
+            if low.endswith(".shader"):
+                return data, pictures
+            if low.endswith(".bsp"):        # the navigation data knows the check sum of its level
+                nav = low[:-4] + "_b0.aas"
+                return data, struct.unpack("<I", bytes(b ^ i * 119 & 255 for i, b in enumerate(src.read(nav)[8:12])))[0] \
+                    if nav in have else binascii.crc32(data)
+            return data
+
+        def wanted(n):
+            low = n.lower()
+            if low.endswith("/") or low.rsplit(".", 1)[-1] in DROP:
+                return False
+            if low.endswith(("_b1.aas", "_b1.rcd")):        # ways for large figures, if the level has any
+                level = low[:-7] + ".bsp"
+                if level not in large:
+                    large[level] = level not in have or re.search(LARGE, src.read(level)) is not None
+                return large[level]
+            return True
+        names = [n for n in src.namelist() if wanted(n)]
         names.sort(key=lambda n: (n.lower().endswith(".jpg"), n))      # a TGA wins over a JPEG of the same name
-        for n, (name, data, error) in zip(names, pool.map(convert, ((n, src.read(n)) for n in names), chunksize=4)):
+        for n, (files, error) in zip(names, pool.map(convert, ((n, read(n)) for n in names), chunksize=4)):
             ext = n.lower().rsplit(".", 1)[-1]
             before[ext] += src.getinfo(n).file_size
-            after[ext] += len(data)
             if error:
                 print("warning:", error, file=sys.stderr)
                 bad += 1
-            if name in seen:
-                continue
-            seen.add(name)
-            # textures and sounds do not get smaller and would only cost time to unpack
-            dst.writestr(name, data, zipfile.ZIP_STORED if name.endswith((".rtx", ".wav")) else None)
+            for name, data in files:
+                after[ext] += len(data)
+                if name in seen:
+                    continue
+                seen.add(name)
+                # textures and sounds do not get smaller and would only cost time to unpack
+                dst.writestr(name, data, zipfile.ZIP_STORED if name.endswith((".rtx", ".wav")) else None)
     for e, s in before.most_common(12):
         print(f"{e:8} {s / 1024:10.0f} KB -> {after[e] / 1024:8.0f} KB")
     print(f"{len(seen)} files, {bad} warnings")

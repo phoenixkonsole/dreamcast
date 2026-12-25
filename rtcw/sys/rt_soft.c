@@ -17,6 +17,8 @@ static int nblend, ablend, frame, shots, every, triangles;
 
 void RT_Init( void ) { }
 void RT_Fatal( void ) { exit( 1 ); }
+/* RT_PIXEL="x y": say what is drawn there in the pictures that are saved */
+static int pickX = -1, pickY;
 int RT_HeapUsed( void ) { struct mallinfo2 m = mallinfo2(); return (int)( m.uordblks + m.hblkhd ); }
 
 void RTB_Init( int *w, int *h ) {
@@ -26,6 +28,7 @@ void RTB_Init( int *w, int *h ) {
 		color = calloc( W * H, 4 );
 		depth = calloc( W * H, 4 );
 	}
+	if ( getenv( "RT_PIXEL" ) ) { sscanf( getenv( "RT_PIXEL" ), "%d %d", &pickX, &pickY ); }
 	every = getenv( "RT_SHOT" ) ? atoi( getenv( "RT_SHOT" ) ) : 0;
 }
 int RTB_NewTexture( void ) {
@@ -118,6 +121,10 @@ static void raster( const rtState_t *s, const rtVertex_t *a, const rtVertex_t *b
 			}
 			color[at] = t;
 			if ( s->depthWrite ) { depth[at] = z; }
+			if ( x == pickX && y == pickY ) {
+				printf( "[RT] list %d blend %d,%d depth %d texture %d %dx%d colour %08x z %g now %08x\n", s->list, s->src, s->dst, s->depth,
+						s->texture, s->texture >= 0 ? tex[s->texture].w : 0, s->texture >= 0 ? tex[s->texture].h : 0, a->argb, z, color[at] );
+			}
 		}
 	}
 }

@@ -601,6 +601,39 @@ CM_LoadMap
 Loads in the map and all submodels
 ==================
 */
+#ifdef RTCW_PORT
+/* rtcw/tools/convert.py makes a file of every lump, so that a level never has to be in memory
+ * as a whole. The header has version BSP_SPLIT and the check sum of the original behind the table. */
+static struct { void *data[4]; int count; } parts;
+lump_t *CM_Part( const char *name, dheader_t *header, int num ) {
+	lump_t *l = &header->lumps[num];
+	char part[MAX_QPATH];
+	if ( header->version != BSP_SPLIT ) {
+		return l;
+	}
+	l->fileofs = 0;
+	if ( l->filelen ) {
+		void *data;
+		COM_StripExtension( name, part, sizeof( part ) );
+		Q_strcat( part, sizeof( part ), va( "/%02i", num ) );
+		if ( FS_ReadFile( part, &data ) != l->filelen ) {
+			Com_Error( ERR_DROP, "%s: missing or of the wrong size", part );
+		}
+		parts.data[parts.count++] = data;
+		l->fileofs = (intptr_t)data;        // the base is 0
+	}
+	return l;
+}
+void CM_PartsDone( void ) {
+	while ( parts.count ) {
+		FS_FreeFile( parts.data[--parts.count] );
+	}
+}
+#define LUMP( n ) CM_Part( name, &header, n )
+#else
+#define LUMP( n ) &header.lumps[n]
+#define CM_PartsDone()
+#endif
 void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	union {
 		int				*i;
@@ -662,6 +695,12 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	}
 
 #ifndef _SKIP_BSP_CHECK
+#ifdef RTCW_PORT
+	parts.count = 0;
+	if ( header.version == BSP_SPLIT ) {
+		*checksum = last_checksum = buf.i[sizeof( dheader_t ) / 4];
+	} else
+#endif
 	if ( header.version != BSP_VERSION ) {
 		Com_Error( ERR_DROP, "CM_LoadMap: %s has wrong version number (%i should be %i)"
 				   , name, header.version, BSP_VERSION );
@@ -669,20 +708,37 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 #endif
 
 	cmod_base = (byte *)buf.i;
+#ifdef RTCW_PORT
+	if ( header.version == BSP_SPLIT ) {
+		cmod_base = NULL;
+	}
+#endif
 
 	// load into heap
-	CMod_LoadShaders( &header.lumps[LUMP_SHADERS] );
-	CMod_LoadLeafs( &header.lumps[LUMP_LEAFS] );
-	CMod_LoadLeafBrushes( &header.lumps[LUMP_LEAFBRUSHES] );
-	CMod_LoadLeafSurfaces( &header.lumps[LUMP_LEAFSURFACES] );
-	CMod_LoadPlanes( &header.lumps[LUMP_PLANES] );
-	CMod_LoadBrushSides( &header.lumps[LUMP_BRUSHSIDES] );
-	CMod_LoadBrushes( &header.lumps[LUMP_BRUSHES] );
-	CMod_LoadSubmodels( &header.lumps[LUMP_MODELS] );
-	CMod_LoadNodes( &header.lumps[LUMP_NODES] );
-	CMod_LoadEntityString( &header.lumps[LUMP_ENTITIES] );
-	CMod_LoadVisibility( &header.lumps[LUMP_VISIBILITY] );
-	CMod_LoadPatches( &header.lumps[LUMP_SURFACES], &header.lumps[LUMP_DRAWVERTS] );
+	CMod_LoadShaders( LUMP( LUMP_SHADERS ) );
+	CM_PartsDone();
+	CMod_LoadLeafs( LUMP( LUMP_LEAFS ) );
+	CM_PartsDone();
+	CMod_LoadLeafBrushes( LUMP( LUMP_LEAFBRUSHES ) );
+	CM_PartsDone();
+	CMod_LoadLeafSurfaces( LUMP( LUMP_LEAFSURFACES ) );
+	CM_PartsDone();
+	CMod_LoadPlanes( LUMP( LUMP_PLANES ) );
+	CM_PartsDone();
+	CMod_LoadBrushSides( LUMP( LUMP_BRUSHSIDES ) );
+	CM_PartsDone();
+	CMod_LoadBrushes( LUMP( LUMP_BRUSHES ) );
+	CM_PartsDone();
+	CMod_LoadSubmodels( LUMP( LUMP_MODELS ) );
+	CM_PartsDone();
+	CMod_LoadNodes( LUMP( LUMP_NODES ) );
+	CM_PartsDone();
+	CMod_LoadEntityString( LUMP( LUMP_ENTITIES ) );
+	CM_PartsDone();
+	CMod_LoadVisibility( LUMP( LUMP_VISIBILITY ) );
+	CM_PartsDone();
+	CMod_LoadPatches( LUMP( LUMP_SURFACES ), LUMP( LUMP_DRAWVERTS ) );
+	CM_PartsDone();
 
 	// we are NOT freeing the file, because it is cached for the ref
 	FS_FreeFile( buf.v );

@@ -85,6 +85,87 @@ static int totalrv, totalrt, totalv, totalt;    //----(SA)
 
 //-----------------------------------------------------------------------------
 
+#ifdef RTCW_PORT
+/* The movements as rtcw/tools/convert.py packs them: blocks of 16 pictures. In a block every
+ * channel (13 bit fixed point sizes, then five angles per bone) has a byte with its step (bits 0-2:
+ * 0 constant, 1-5 every 16th ... every value) and shift, a 16 bit base and 8 bit values.
+ * R_CalcBones needs four pictures at the same time: the one not used for longest makes room. */
+#define MDS_PLACES 9
+typedef struct {
+	const mdsHeader_t *header;
+	int num, used;
+	mdsFrame_t frame;
+	mdsBoneFrameCompressed_t more[MDS_MAX_BONES];
+} mdsSlot_t;
+static mdsSlot_t mdsSlots[8];
+/* a new level may put another model at the same place */
+void R_MDSForget( void ) {
+	memset( mdsSlots, 0, sizeof( mdsSlots ) );
+}
+static mdsFrame_t *R_MDSFrame( const mdsHeader_t *header, int num ) {
+	static int now;
+	const byte *start, *code, *value;
+	const short *base;
+	mdsSlot_t *s = mdsSlots;
+	short *out;
+	int i, count, t;
+	float place[MDS_PLACES];
+
+	if ( num < 0 || num >= header->numFrames ) {
+		num = 0;
+	}
+	if ( header->version == MDS_VERSION ) {     // not packed
+		return ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
+								 num * ( sizeof( mdsFrame_t ) + ( header->numBones - 1 ) * sizeof( mdsBoneFrameCompressed_t ) ) );
+	}
+	now++;
+	for ( i = 0; i < 8; i++ ) {
+		if ( mdsSlots[i].header == header && mdsSlots[i].num == num ) {
+			mdsSlots[i].used = now;
+			return &mdsSlots[i].frame;
+		}
+		if ( mdsSlots[i].used < s->used ) {
+			s = &mdsSlots[i];
+		}
+	}
+	s->used = now;
+	s->header = header;
+	s->num = num;
+
+	count = MDS_PLACES + header->numBones * 5;
+	start = (const byte *)header + header->ofsFrames;
+	code = start + ( (const int *)start )[num >> 4];
+	base = (const short *)( code + ( ( count + 1 ) & ~1 ) );
+	value = (const byte *)( base + count );
+	t = num & 15;
+	out = (short *)s->frame.bones;
+	for ( i = 0; i < count; i++, code++ ) {
+		int kind = *code & 7, v = base[i];
+		if ( kind ) {
+			int bits = 5 - kind;                // the step is 1 << bits
+			int a = t >> bits, w = t & ( ( 1 << bits ) - 1 );
+			v += ( ( ( value[a] << bits ) + ( value[a + 1] - value[a] ) * w ) << ( *code >> 3 ) ) >> bits;
+			value += ( 16 >> bits ) + 1;
+		}
+		if ( i < MDS_PLACES ) {
+			place[i] = (short)v * ( 1.0f / 64 );
+		} else {
+			*out++ = v;
+			if ( ( i - MDS_PLACES ) % 5 == 2 ) {
+				*out++ = 0;
+			}
+		}
+	}
+	VectorCopy( place, s->frame.bounds[0] );
+	VectorCopy( place + 3, s->frame.bounds[1] );
+	VectorCopy( place + 6, s->frame.parentOffset );
+	VectorAdd( s->frame.bounds[0], s->frame.bounds[1], s->frame.localOrigin );
+	VectorScale( s->frame.localOrigin, 0.5f, s->frame.localOrigin );
+	s->frame.radius = Distance( s->frame.bounds[1], s->frame.localOrigin );
+	return &s->frame;
+}
+#endif
+
 static float RB_ProjectRadius( float r, vec3_t location ) {
 	float pr;
 	float dist;
@@ -150,8 +231,13 @@ static int R_CullModel( mdsHeader_t *header, trRefEntity_t *ent ) {
 	frameSize = (int) ( sizeof( mdsFrame_t ) - sizeof( mdsBoneFrameCompressed_t ) + header->numBones * sizeof( mdsBoneFrameCompressed_t ) );
 
 	// compute frame pointers
+#ifdef RTCW_PORT
+	newFrame = R_MDSFrame( header, ent->e.frame );
+	oldFrame = R_MDSFrame( header, ent->e.oldframe );
+#else
 	newFrame = ( mdsFrame_t * )( ( byte * ) header + header->ofsFrames + ent->e.frame * frameSize );
 	oldFrame = ( mdsFrame_t * )( ( byte * ) header + header->ofsFrames + ent->e.oldframe * frameSize );
+#endif
 
 	radScale = 1.0f;
 
@@ -296,7 +382,11 @@ static int R_ComputeFogNum( mdsHeader_t *header, trRefEntity_t *ent ) {
 	}
 
 	// FIXME: non-normalized axis issues
+#ifdef RTCW_PORT
+	mdsFrame = R_MDSFrame( header, ent->e.frame );
+#else
 	mdsFrame = ( mdsFrame_t * )( ( byte * ) header + header->ofsFrames + ( sizeof( mdsFrame_t ) + sizeof( mdsBoneFrameCompressed_t ) * ( header->numBones - 1 ) ) * ent->e.frame );
+#endif
 	VectorAdd( ent->e.origin, mdsFrame->localOrigin, localOrigin );
 	for ( i = 1 ; i < tr.world->numfogs ; i++ ) {
 		fog = &tr.world->fogs[i];
@@ -915,6 +1005,12 @@ void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList,
 
 	frameSize = (int) ( sizeof( mdsFrame_t ) + ( header->numBones - 1 ) * sizeof( mdsBoneFrameCompressed_t ) );
 
+#ifdef RTCW_PORT
+	frame = R_MDSFrame( header, refent->frame );
+	torsoFrame = R_MDSFrame( header, refent->torsoFrame );
+	oldFrame = R_MDSFrame( header, refent->oldframe );
+	oldTorsoFrame = R_MDSFrame( header, refent->oldTorsoFrame );
+#else
 	frame = ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
 							  refent->frame * frameSize );
 	torsoFrame = ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
@@ -923,6 +1019,7 @@ void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList,
 								 refent->oldframe * frameSize );
 	oldTorsoFrame = ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
 									  refent->oldTorsoFrame * frameSize );
+#endif
 
 	//
 	// lerp all the needed bones (torsoParent is always the first bone in the list)

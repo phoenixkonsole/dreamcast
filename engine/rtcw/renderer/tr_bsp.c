@@ -155,6 +155,22 @@ static void R_LoadLightmaps( lump_t *l ) {
 	// we are about to upload textures
 	R_IssuePendingRenderCommands();
 
+#ifdef RTCW_PORT
+	if ( !memcmp( buf, "RTX1", 4 ) ) {      // ready to use, all of the same size
+		image_t *R_CreatePackedImage( const char *name, const void *data, int size, imgType_t type, imgFlags_t flags );
+		const int size = 16 + 2048 + LIGHTMAP_SIZE * LIGHTMAP_SIZE / 4;
+		tr.numLightmaps = len / size;
+		tr.lightmaps = ri.Hunk_Alloc( ( tr.numLightmaps + 1 ) * sizeof( image_t * ), h_low );
+		for ( i = 0; i < tr.numLightmaps; i++ ) {
+			tr.lightmaps[i] = R_CreatePackedImage( va( "*lightmap%d", i ), buf + i * size, size, IMGTYPE_COLORALPHA,
+												   IMGFLAG_NOLIGHTSCALE | IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE );
+		}
+		if ( tr.numLightmaps == 1 ) {
+			tr.lightmaps[tr.numLightmaps++] = tr.lightmaps[0];      // see below
+		}
+		return;
+	}
+#endif
 	// create all the lightmaps
 	tr.numLightmaps = len / ( LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3 );
 	if ( tr.numLightmaps == 1 ) {
@@ -257,6 +273,9 @@ static void R_LoadVisibility( lump_t *l ) {
 
 	// CM_Load should have given us the vis data to share, so
 	// we don't need to allocate another copy
+#ifdef RTCW_PORT
+	tr.externalVisData = ri.CM_ClusterPVS( 0 );
+#endif
 	if ( tr.externalVisData ) {
 		s_worldData.vis = tr.externalVisData;
 	} else {
@@ -1765,7 +1784,11 @@ static void R_LoadPlanes( lump_t *l ) {
 		ri.Error( ERR_DROP, "LoadMap: funny lump size in %s",s_worldData.name );
 	}
 	count = l->filelen / sizeof( *in );
+#ifdef RTCW_PORT
+	out = ri.Hunk_Alloc( count * sizeof( *out ), h_low );
+#else
 	out = ri.Hunk_Alloc( count * 2 * sizeof( *out ), h_low );
+#endif
 
 	s_worldData.planes = out;
 	s_worldData.numplanes = count;
@@ -2072,8 +2095,12 @@ void R_LoadEntities( lump_t *l ) {
 	p = ( char * )( fileBase + l->fileofs );
 
 	// store for reference by the cgame
+#ifdef RTCW_PORT
+	w->entityString = CM_EntityString();
+#else
 	w->entityString = ri.Hunk_Alloc( l->filelen + 1, h_low );
 	strcpy( w->entityString, p );
+#endif
 	w->entityParsePoint = w->entityString;
 
 	token = COM_ParseExt( &p, qtrue );
@@ -2158,6 +2185,15 @@ RE_LoadWorldMap
 Called directly from cgame
 =================
 */
+#ifdef RTCW_PORT
+lump_t *CM_Part( const char *name, dheader_t *header, int num );
+void CM_PartsDone( void );
+char *CM_EntityString( void );
+#define LUMP( n ) CM_Part( name, header, n )
+#else
+#define LUMP( n ) &header->lumps[n]
+#define CM_PartsDone()
+#endif
 void RE_LoadWorldMap( const char *name ) {
 	int i;
 	dheader_t   *header;
@@ -2222,6 +2258,11 @@ void RE_LoadWorldMap( const char *name ) {
 
 	i = LittleLong( header->version );
 #ifndef _SKIP_BSP_CHECK
+#ifdef RTCW_PORT
+	if ( i == BSP_SPLIT ) {
+		fileBase = NULL;
+	} else
+#endif
 	if ( i != BSP_VERSION ) {
 		ri.Error( ERR_DROP, "RE_LoadWorldMap: %s has wrong version number (%i should be %i)",
 				  name, i, BSP_VERSION );
@@ -2235,27 +2276,38 @@ void RE_LoadWorldMap( const char *name ) {
 
 	// load into heap
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadShaders( &header->lumps[LUMP_SHADERS] );
+	R_LoadShaders( LUMP( LUMP_SHADERS ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadLightmaps( &header->lumps[LUMP_LIGHTMAPS] );
+	R_LoadLightmaps( LUMP( LUMP_LIGHTMAPS ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadPlanes( &header->lumps[LUMP_PLANES] );
+	R_LoadPlanes( LUMP( LUMP_PLANES ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadFogs( &header->lumps[LUMP_FOGS], &header->lumps[LUMP_BRUSHES], &header->lumps[LUMP_BRUSHSIDES] );
+	R_LoadFogs( LUMP( LUMP_FOGS ), LUMP( LUMP_BRUSHES ), LUMP( LUMP_BRUSHSIDES ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadSurfaces( &header->lumps[LUMP_SURFACES], &header->lumps[LUMP_DRAWVERTS], &header->lumps[LUMP_DRAWINDEXES] );
+	R_LoadSurfaces( LUMP( LUMP_SURFACES ), LUMP( LUMP_DRAWVERTS ), LUMP( LUMP_DRAWINDEXES ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadMarksurfaces( &header->lumps[LUMP_LEAFSURFACES] );
+	R_LoadMarksurfaces( LUMP( LUMP_LEAFSURFACES ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadNodesAndLeafs( &header->lumps[LUMP_NODES], &header->lumps[LUMP_LEAFS] );
+	R_LoadNodesAndLeafs( LUMP( LUMP_NODES ), LUMP( LUMP_LEAFS ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadSubmodels( &header->lumps[LUMP_MODELS] );
+	R_LoadSubmodels( LUMP( LUMP_MODELS ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadVisibility( &header->lumps[LUMP_VISIBILITY] );
+	R_LoadVisibility( LUMP( LUMP_VISIBILITY ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadEntities( &header->lumps[LUMP_ENTITIES] );
+	R_LoadEntities( LUMP( LUMP_ENTITIES ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
-	R_LoadLightGrid( &header->lumps[LUMP_LIGHTGRID] );
+	R_LoadLightGrid( LUMP( LUMP_LIGHTGRID ) );
+	CM_PartsDone();
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
 
 	s_worldData.dataSize = (byte *)ri.Hunk_Alloc( 0, h_low ) - startMarker;

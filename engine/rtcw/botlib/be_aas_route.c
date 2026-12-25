@@ -1248,7 +1248,7 @@ void AAS_InitRouting( void ) {
 #endif //ROUTING_DEBUG
 	   //
 	routingcachesize = 0;
-	max_routingcachesize = 1024 * (int) LibVarValue( "max_routingcache", "4096" );
+	max_routingcachesize = 1024 * (int) LibVarValue( "max_routingcache", "384" );
 	//
 	// Ridah, load or create the routing cache
 	if ( !AAS_ReadRouteCache() ) {

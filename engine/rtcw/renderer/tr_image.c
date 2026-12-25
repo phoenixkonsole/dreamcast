@@ -1270,6 +1270,18 @@ image_t *R_CreateImage( const char *name, byte *pic, int width, int height,
 
 //----(SA)	end
 
+#ifdef RTCW_PORT
+image_t *R_CreatePackedImage( const char *name, const void *data, int size, imgType_t type, imgFlags_t flags ) {
+	const unsigned short *head = data;
+	image_t *image;
+	rtPacked = data;
+	rtPackedSize = size;
+	image = R_CreateImageExt( name, NULL, head[4], head[5], type, flags, 0, qfalse );
+	rtPacked = NULL;
+	return image;
+}
+#endif
+
 //===================================================================
 
 typedef struct
@@ -1424,16 +1436,15 @@ image_t *R_FindImageFileExt( const char *name, imgType_t type, imgFlags_t flags,
 	{
 		char packed[MAX_QPATH];
 		const unsigned short *head;
+		int size;
 
 		COM_StripExtension( name, packed, sizeof( packed ) );
 		Q_strcat( packed, sizeof( packed ), ".rtx" );
-		rtPackedSize = ri.FS_ReadFile( packed, (void **)&head );
+		size = ri.FS_ReadFile( packed, (void **)&head );
 		if ( head ) {
 			image = NULL;
-			if ( rtPackedSize > 16 && !memcmp( head, "RTX1", 4 ) ) {
-				rtPacked = head;
-				image = R_CreateImageExt( name, NULL, head[4], head[5], type, flags, 0, characterMIP );
-				rtPacked = NULL;
+			if ( size > 16 && !memcmp( head, "RTX1", 4 ) ) {
+				image = R_CreatePackedImage( name, head, size, type, flags );
 			}
 			ri.FS_FreeFile( (void *)head );
 			if ( image ) {

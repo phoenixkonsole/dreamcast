@@ -601,6 +601,10 @@ typedef struct {
 	int fileofs, filelen;
 } lump_t;
 
+#ifdef RTCW_PORT
+#define BSP_SPLIT ( BSP_VERSION | 0x100 )   // every lump is a file, see CM_Part()
+#endif
+
 #define LUMP_ENTITIES       0
 #define LUMP_SHADERS        1
 #define LUMP_PLANES         2
