@@ -26,6 +26,9 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#ifdef DC_FRAMESTATS
+#include <arch/timer.h>
+#endif
 #include "sys/platform.h"
 #include "idlib/hashing/CRC32.h"
 #include "idlib/LangDict.h"
@@ -2944,7 +2947,17 @@ void idSessionLocal::Frame() {
 #ifdef ID_DREAMCAST_PORT
 		dc_stepsLeft = gameTicsToRun - 1 - i;
 #endif
+#ifdef DC_FRAMESTATS
+		extern int DC_gameUs, DC_gameTics, DC_gameMost;		// dc/sys/dc_world.cpp
+		const int before = (int)timer_us_gettime64();
+#endif
 		RunGameTic();
+#ifdef DC_FRAMESTATS
+		const int took = (int)timer_us_gettime64() - before;
+		DC_gameUs += took;
+		DC_gameTics++;
+		DC_gameMost = Max( DC_gameMost, took );
+#endif
 #ifdef ID_DREAMCAST_PORT
 		dc_stepsLeft = 0;
 #endif

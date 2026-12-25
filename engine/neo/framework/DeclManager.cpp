@@ -2101,6 +2101,11 @@ void idDeclLocal::GetText( char *text ) const {
 		if ( !sourceTextLength ) {
 			return;
 		}
+#ifdef DC_FRAMESTATS
+		extern unsigned DC_numOpened;			// dc/sys/dc_discio.cpp
+		extern char DC_opened[16][64];
+		idStr::snPrintf( DC_opened[DC_numOpened++ & 15], 64, "%s at %d", name.c_str(), sourceTextOffset );
+#endif
 		bool ok;
 		do {
 			idFile *input = fileSystem->OpenFileRead( sourceFile->fileName, false );

@@ -1219,3 +1219,31 @@ dunkle Stellen werden dabei stufig und grünlich. Bei einer kurzen Druckwelle
 fällt das nicht auf, bei Dampf schon. Weg bleibt auch, was eine Wand verdeckt,
 und alles, wenn der Videospeicher für die Textur nicht reicht. Figuren
 und Gegenstände vor der heißen Luft werden mit verbogen.
+
+## Wasser
+
+Auf dem PC verbiegt Wasser das Bild dahinter. Der Weg über eine Textur wie bei den
+Druckwellen kostete in der Gasse der Trainingsmission rund 4 ms und machte sie in
+Flycast stufig und grünlich. Stattdessen bewegen sich die Ecken von Wänden und
+Boden unter der Oberfläche selbst, je tiefer, desto mehr, höchstens 3 Einheiten
+und nur bis 800 Einheiten Entfernung. Gegenstände und Figuren im Wasser stehen
+still, unter Wasser ist der Effekt aus.
+
+| Stelle (Flycast) | ohne | mit |
+| --- | --- | --- |
+| The Dark Mod, Kanal der Trainingsmission, Zeichnen | 33–34 ms | 35–36 ms |
+
+Ohne Wasser im Bild kostet es nichts.
+
+## Lange Bilder finden
+
+Der Mess-Build (`OPT="-Os -DDC_FRAMESTATS"`) meldet jedes Bild über 55 ms als
+`[SLOW]`: Spielschritte, Zeichnen, Lesezeit und die geöffneten Dateien und
+Deklarationen. Seine eigenen Ausgaben kosten alle 60 Bilder 60–175 ms, für Filme
+und Eindrücke taugt nur der normale Build.
+
+- Beim Lesen aus pk4-Dateien entfällt die Prüfsumme, die niemand auswertet
+  (3 % der Zeit in einem Kampf). Bis zum Spiel im Untergrund: 18,7 statt 22,6 s.
+- Flycast ohne Grafikkarte lässt Bilder aus: Von rund 30 Bildern pro Sekunde kamen
+  in Aufnahmen 11–23 an. `rend.ThreadedRendering=no` zeichnet jedes, läuft dann
+  aber langsamer als in Echtzeit.

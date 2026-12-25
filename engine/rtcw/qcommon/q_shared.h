@@ -178,6 +178,17 @@ typedef int intptr_t;
 
 #include <assert.h>
 #include <math.h>
+#if defined( RTCW_PORT ) && defined( __DREAMCAST__ )	// the SH4 calculates float itself, double is slow
+#define sin( x ) __builtin_sinf( x )
+#define cos( x ) __builtin_cosf( x )
+#define tan( x ) __builtin_tanf( x )
+#define sqrt( x ) __builtin_sqrtf( x )
+#define atan2( y, x ) __builtin_atan2f( y, x )
+#define acos( x ) __builtin_acosf( x )
+#define asin( x ) __builtin_asinf( x )
+#define floor( x ) __builtin_floorf( x )
+#define ceil( x ) __builtin_ceilf( x )
+#endif
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
