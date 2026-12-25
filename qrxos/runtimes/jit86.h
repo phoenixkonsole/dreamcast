@@ -158,6 +158,7 @@ static uint8_t *j86_known(x86cpu *c, uint32_t a, j86_site *s, unsigned n, int wr
     else {
         x86page *p = pg(c, a);
         if (!p || (write && !(p->flags & X86_PG_W))) return NULL;
+        if (p->mem == x86_nothing) { if (!write) return x86_nothing + o; if (!pg_own(p)) return NULL; }      /* reading does not use a page up: not remembered */
         m = p->mem;
         if (write && (p->flags & X86_PG_CODE)) { if (j86_holds(c, a, n, 0)) return NULL; if (j86_code_left(c, a, p)) return m + o; }
         if (write) { c->tlb_wtag[i] = (a - o) | 1u; c->tlb_wptr[i] = m; } else { c->tlb_rtag[i] = (a - o) | 1u; c->tlb_rptr[i] = m; }

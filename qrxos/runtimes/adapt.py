@@ -47,6 +47,39 @@ flags = '    uint32_t lf_res, lf_a, lf_b, lf_cf;\n'
 tables = '''    uint32_t tlb_rtag[64], tlb_wtag[64];
     uint8_t *tlb_rptr[64], *tlb_wptr[64];
 '''
+# a page costs memory from the first use on: programs reserve megabytes they never touch
+lazy = [
+    ('void x86_free(x86cpu *c)\n{', '''static uint8_t x86_nothing[X86_PAGE_SIZE] __attribute__((aligned(32)));      /* what an unused page shows */
+#define PG_FREE(p) do { if ((p)->mem != x86_nothing) free((p)->mem); } while (0)
+static int pg_own(x86page *p)
+{
+    uint8_t *m;
+    if (p->mem != x86_nothing) return 1;
+    if (!(m = (uint8_t *)calloc(1, X86_PAGE_SIZE))) { static int said; if (!said++) fprintf(stderr, "qrx: the memory of the Dreamcast is full\\n"); return 0; }
+    p->mem = m;
+    return 1;
+}
+int x86_page_unused(const x86page *p) { return p->mem == x86_nothing; }
+void x86_free(x86cpu *c)
+{'''),
+    ('if (!(c->dir[i][j].flags & X86_PG_EXT)) free(c->dir[i][j].mem);', 'if (!(c->dir[i][j].flags & X86_PG_EXT)) PG_FREE(&c->dir[i][j]);'),
+    ('        if (!t->mem) {\n            t->mem = (uint8_t *)calloc(1, X86_PAGE_SIZE);\n            if (!t->mem) return 0;\n        }\n', '        if (!t->mem) t->mem = x86_nothing;\n'),
+    ('if (t->mem && !(t->flags & X86_PG_EXT)) free(t->mem);', 'if (t->mem && !(t->flags & X86_PG_EXT)) PG_FREE(t);'),
+    ('if (!(p->flags & X86_PG_EXT)) free(p->mem);', 'if (!(p->flags & X86_PG_EXT)) PG_FREE(p);'),
+    ('{ x86page *p = pg(c, a); return p ? p->mem + (a & X86_PAGE_MASK) : NULL; }', '{ x86page *p = pg(c, a); return p && pg_own(p) ? p->mem + (a & X86_PAGE_MASK) : NULL; }'),
+    ('        memcpy(p->mem + off, s, k);\n', '''        if (p->mem == x86_nothing) {
+            uint32_t z = 0;
+            while (z < k && !s[z]) z++;
+            if (z == k) goto next;              /* zeros where zeros are */
+            if (!pg_own(p)) return 0;
+        }
+        memcpy(p->mem + off, s, k);
+    next:
+'''),
+    ('    if (!p) FAULT(c, X86_FAULT_PAGE, a, "read from unmapped memory");\n', '    if (!p) FAULT(c, X86_FAULT_PAGE, a, "read from unmapped memory");\n    if (p->mem == x86_nothing) return x86_nothing + (a & X86_PAGE_MASK);      /* reading does not use a page up */\n'),
+    ('p ? "write to read-only memory" : "write to unmapped memory");\n', 'p ? "write to read-only memory" : "write to unmapped memory");\n    if (!pg_own(p)) FAULT(c, X86_FAULT_PAGE, a, "the memory of the Dreamcast is full");\n'),
+    ('x86page *p = pg(c, a); if (!p) return 0; if (p->flags & X86_PG_CODE)', 'x86page *p = pg(c, a); if (!p || (!v && p->mem == x86_nothing)) return p != NULL; if (!pg_own(p)) return 0; if (p->flags & X86_PG_CODE)'),
+]
 tree('core', {
     'qrx86core.h': [(hot, ''), ('    int lf_op, lf_sz;\n', '    int16_t lf_op, lf_sz;\n'),
                     ('int      x86_push(x86cpu *c, uint32_t v);', '/* the host writes n bytes at a itself: translated code there goes */\nvoid     x86_host_writes(x86cpu *c, uint32_t a, uint32_t n);\nvoid     x86_page_moves(x86cpu *c, uint32_t a);\nint      x86_push(x86cpu *c, uint32_t v);'),
@@ -96,7 +129,7 @@ static void tlb_flush(x86cpu *c) {'''),
             }
 #endif
             c->left--;                        /* counts the instruction: before exec_one, never wraps */
-''')],
+''')] + lazy,
 })
 for f in ('fast86.h', 'jit86.h', 'jit86dec.h', 'jit86gen.h', 'sh4emit.h'):
     copy(here + '/' + f, 'core/' + f)
@@ -121,7 +154,7 @@ tree('linux', {
                      ('b = slurp(hp, &n);', 'b = prog_get(hp, &n);'), ('ib = slurp(ihp, &in);', 'ib = prog_get(ihp, &in);'),
                      ('{ free(b); return "not an ELF file"; }', '{ prog_put(b); return "not an ELF file"; }'),
                      ('interp, sizeof(interp));\n    free(b);', 'interp, sizeof(interp));\n    prog_put(b);'), ('NULL, 0);\n        free(ib);', 'NULL, 0);\n        prog_put(ib);'),
-                     ('            if (!s->mem) continue;\n', '            if (!s->mem) continue;\n            if (s->flags & X86_PG_EXT) { x86_map_ext(&c->cpu, a, X86_PAGE_SIZE, s->mem, 0); continue; }\n'),
+                     ('            if (!s->mem) continue;\n', '            if (!s->mem) continue;\n            { extern int x86_page_unused(const x86page *); if (x86_page_unused(s)) { x86_map(&c->cpu, a, X86_PAGE_SIZE, (s->flags & X86_PG_W) != 0); continue; } }\n            if (s->flags & X86_PG_EXT) { x86_map_ext(&c->cpu, a, X86_PAGE_SIZE, s->mem, 0); continue; }\n'),
                      ('x86_protect(c, a, l, (a3 & 2u) != 0);', 'if (a3 & 2u) own_pages(c, a, l);\n        x86_protect(c, a, l, (a3 & 2u) != 0);'),
                      ('#include "qrx_x11.h"', '#include "qrx_x11.h"\n#include <qrx/qrx.h>')],
     'qrx_x11.c': [('#ifdef __AROS__\n#include "qrx_x11_aros.h"\n#else', '#ifdef __QRXOS__\n#include "qrx_x11_dc.h"\n#else'),
@@ -131,9 +164,20 @@ tree('linux', {
 copy(here + '/qrx_x11_dc.h', 'linux/qrx_x11_dc.h')
 copy(here + '/share_dc.h', 'linux/share_dc.h')
 # ---- Windows
+def late(decl, name, dims):
+    """'static DECL NAME[DIMS];' becomes memory taken at the first use; indexing and sizeof stay as they are"""
+    return (f'static {decl} {name}{dims};', f'''static {decl} (*{name}_p){dims};
+static __typeof__({name}_p) {name}_get(void)
+{{
+    if (!{name}_p && !({name}_p = calloc(1, sizeof *{name}_p))) {{ fprintf(stderr, "qrx-win32: the memory of the Dreamcast is full\\n"); exit(20); }}
+    return {name}_p;
+}}
+#define {name} (*{name}_get())''')
+
+
 tree('win32', {
-    'qrxwin.h': [('#define QW_THUNK_MAX    4096u', '#define QW_THUNK_MAX    1536u'), ('#define QW_STACK_SIZE   0x00100000u', '#define QW_STACK_SIZE   0x00030000u'),
-                 ('#define QW_WTEXT 4096', '#define QW_WTEXT 1024'), ('#define QW_MAXWND 512', '#define QW_MAXWND 160'), ('#define QW_MAXOBJ 2048', '#define QW_MAXOBJ 768'),
+    'qrxwin.h': [('#define QW_THUNK_MAX    4096u', '#define QW_THUNK_MAX    1536u'), 
+                 ('#define QW_WTEXT 4096', '#define QW_WTEXT 1024'), ('#define QW_MAXWND 512', '#define QW_MAXWND 112'), ('#define QW_MAXOBJ 2048', '#define QW_MAXOBJ 768'),
                  ('#define QW_MAXCLS 256', '#define QW_MAXCLS 96'), ('#define QW_MAXMENU 64', '#define QW_MAXMENU 40'), ('#define QW_MAXQ 512', '#define QW_MAXQ 256'),
                  ('#define QW_MAXMOD 64', '#define QW_MAXMOD 32')],
     'qrx_win32_main.c': [('static qwin g_w;', 'static qwin g_w;\n#define execvp(a, b) (-1)'), ('    w->be = &qw_headless;', '    { extern const qbackend qw_dc; w->be = script ? &qw_headless : &qw_dc; }')],
@@ -142,12 +186,15 @@ tree('win32', {
                      ('if (g_board < 0) g_board = R64(0) == BOARD_ID_MAGIC;', 'if (g_board < 0) g_board = dcs_open();'), ('R32(AUDIO_QUEUED)', 'dcs_queued()'),
                      ('    R64(AUDIO_ADDR) = (uint64_t)(uintptr_t)g_out;\n    R32(AUDIO_FRAMES) = n;\n    R32(AUDIO_GO) = 1;', '    dcs_put(g_out, n);')],
     'threads.c': [('#include <ucontext.h>', ''), ('#elif defined(__m68k64__)', '#elif defined(QRX_DC)\n#include "co_dc.h"\n#elif defined(__m68k64__)'),
-                  ('#define QT_CSTACK (256u * 1024u)', '#define QT_CSTACK (64u * 1024u)'), ('#define QT_GUEST_STACK (1024u * 1024u)', '#define QT_GUEST_STACK (64u * 1024u)'),
+                  ('#define QT_CSTACK (256u * 1024u)', '#define QT_CSTACK (64u * 1024u)'), ('#define QT_GUEST_STACK (1024u * 1024u)', '#define QT_GUEST_STACK (256u * 1024u)'),
                   ('if (!stack_bytes || stack_bytes < 64u * 1024u) stack_bytes', 'if (stack_bytes < 64u * 1024u || stack_bytes > 256u * 1024u) stack_bytes')],
     'compat.c': [('#elif defined(__linux__)\n    /* a host build', '#elif defined(QRX_DC)\n    { char cmd[120], err[160]; extern void *qrx_launch(const char *, const char *, void *, char *, int); extern void *qcon_current(void);\n    snprintf(cmd, sizeof cmd, "-P \\"%s\\"", p->file);\n    if (!qrx_launch("/cd/Runtimes/qrx-win32", cmd, qcon_current(), err, sizeof err)) { qw_log(w, "%s", err); return 0; }\n    p->started = 1; return 1; }\n#elif defined(__linux__)\n    /* a host build'),
                  ('"qrxp.%ld.%d", (long)getpid()', '"/ram/qrxp.%lx.%d", (long)(uintptr_t)&g_p'),
                  ('    if (!c || !*c) return REG_FILE_OLD;', '    return "/ram/" REG_FILE_OLD;'), ('#define MAXSYNC 1024', '#define MAXSYNC 256'),
-                 ('static char g_atom[256][256];', 'static char g_atom[64][256];'), ('#define PROP_MAX 512', '#define PROP_MAX 128')],
+                 ('static char g_atom[256][256];', 'static char g_atom[64][256];'), ('#define PROP_MAX 512', '#define PROP_MAX 128'), late('char', 'g_known', '[REG_KEYS][160]'),
+                 ('} g_cd;\n', '} *g_cd_p;\nstatic __typeof__(g_cd_p) g_cd_get(void) { if (!g_cd_p) g_cd_p = calloc(1, sizeof *g_cd_p); return g_cd_p; }\n#define g_cd (*g_cd_get())\n'),
+                 ('    WR32(p + 8, 256u << 20); WR32(p + 12, 192u << 20);', '    WR32(p + 8, 16u << 20); WR32(p + 12, 9u << 20);        /* a small PC of 1996: programs take what is said to be free */'),
+                 ('    WR32(p + 16, 1024u << 20); WR32(p + 20, 900u << 20);', '    WR32(p + 16, 64u << 20); WR32(p + 20, 48u << 20);')],
     'files.c': [('#if !defined(__AROS__) && !defined(__m68k64__)', '#if !defined(__AROS__) && !defined(__m68k64__) && !defined(QRX_DC)'), ('#define QF_MAX 512', '#define QF_MAX 48'),
                 # the disc cannot be written: a file that is not there is one of the RAM disk
                 ('    host_path(rel, host, max);\n}', '    host_path(rel, host, max);\n    { struct stat st; const char *b = strrchr(host, \'/\'); if (!strncmp(host, "/cd/", 4) && b && b[1] && stat(host, &st)) { char t[256]; snprintf(t, sizeof t, "/ram/%s", b + 1); snprintf(host, max, "%s", t); } }\n}')],
@@ -232,10 +279,15 @@ const qhle qw_extra[] = {
         n->cw = cx - n->nl - n->nr; n->ch = cy - n->nt - n->nb;
     } else {'''),
                ('    if (*ow > mxw) *ow = mxw;', '    if (x->style & 0x00040000u) { if (mxw > 636) mxw = 636; if (mxh > 440) mxh = 440; }\n    if (*ow > mxw) *ow = mxw;'),
+               late('tvitem', 'g_tv', '[TV_MAX]'), ('static int ml_starts[8192], ml_lens[8192];', late('int', 'ml_starts', '[8192]')[1] + '\n' + late('int', 'ml_lens', '[8192]')[1]),
+               ('    static uint8_t raw[65536];', '    static uint8_t (*raw_p)[65536];\n    if (!raw_p && !(raw_p = calloc(1, sizeof *raw_p))) return 0;\n#define raw (*raw_p)'),
+               (' g_lvx[LVX_MAX];', ' (*g_lvx_p)[LVX_MAX];\nstatic __typeof__(g_lvx_p) g_lvx_get(void) { if (!g_lvx_p) g_lvx_p = calloc(1, sizeof *g_lvx_p); return g_lvx_p; }\n#define g_lvx (*g_lvx_get())'),
                ('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
                ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),
                ('x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);', 'if (!g_vga) g_vga = calloc(4, 65536);\n    if (g_vga) x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);')],
-    'gdi.c': [('#define NDIB 4096u', '#define NDIB 128u')],
+    'gdi.c': [('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
+    'dx.c': [late('char', 'g_names', '[NIFACES][VMAX][64]')],
+    'mcifile.c': [late('mfdev', 'g_mf', '[MF_N]')],
     'storage.c': [('#define SOBJ_MAX 1024', '#define SOBJ_MAX 64')],
 })
 for f in ('backend_dc.c', 'co_dc.h', 'sound_dc.h'):
