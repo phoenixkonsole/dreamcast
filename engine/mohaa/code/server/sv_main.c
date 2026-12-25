@@ -319,8 +319,16 @@ CONNECTIONLESS COMMANDS
 */
 
 // This is deliberately quite large to make it more of an effort to DoS
+#ifdef MOHAA_PORT
+#define MAX_BUCKETS 16
+#else
 #define MAX_BUCKETS			16384
+#endif
+#ifdef MOHAA_PORT
+#define MAX_HASHES 16
+#else
 #define MAX_HASHES			1024
+#endif
 
 static leakyBucket_t buckets[ MAX_BUCKETS ];
 static leakyBucket_t *bucketHashes[ MAX_HASHES ];

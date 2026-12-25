@@ -64,7 +64,11 @@ properly.
 // Changed in OPM
 //  In OG it's 4096, however due to a tiny floating point difference
 //  between x86 and x64, more patch planes can appear in x64
+#ifdef MOHAA_PORT
+#define MAX_PATCH_PLANES 2048
+#else
 #define	MAX_PATCH_PLANES	6144
+#endif
 
 typedef struct {
 	float	plane[4];

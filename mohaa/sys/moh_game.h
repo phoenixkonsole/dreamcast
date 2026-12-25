@@ -3,6 +3,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+extern int MOH_testClock;
 void MOH_Memory(const char *when);
 #ifdef __cplusplus
 }

@@ -31,14 +31,20 @@ void Sys_UnloadCGame(void) {}
 void Sys_UnloadDll(void *) {}
 qboolean Sys_DllExtension(const char *) { return qfalse; }
 
+int MOH_testClock = -1;                 // the PC test counts its own time
+
 int Sys_Milliseconds(void) {
+    if (MOH_testClock >= 0) return MOH_testClock;
     static long base;
     timeval tv;
     gettimeofday(&tv, nullptr);
     if (!base) base = tv.tv_sec;
     return (tv.tv_sec - base) * 1000 + tv.tv_usec / 1000;
 }
-void Sys_Sleep(int ms) { if (ms > 0) usleep(ms * 1000); }
+void Sys_Sleep(int ms) {
+    if (MOH_testClock >= 0) { MOH_testClock += ms > 0 ? ms : 1; return; }
+    if (ms > 0) usleep(ms * 1000);
+}
 void NET_Sleep(int ms) { Sys_Sleep(ms > 5 ? 5 : ms); }
 
 void Sys_Print(const char *msg) { fputs(msg, stdout); fflush(stdout); }

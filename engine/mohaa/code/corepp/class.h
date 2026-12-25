@@ -180,7 +180,19 @@ public:
     void *(*newInstance)(void);
     int                  classSize;
     ResponseDef<Class>  *responses;
+#ifdef MOHAA_PORT
+    short *ownEvents; // indices into responses, sorted by event
+    int    numOwnEvents;
+    // The table of all events for all classes would take 1.4 MB
+    ResponseDef<Class> *FindResponse(unsigned int eventnum);
+    struct ResponseLookup {
+        ClassDef           *c;
+        ResponseDef<Class> *operator[](unsigned int eventnum) const { return c->FindResponse(eventnum); }
+        operator bool() const { return c->numEvents != 0; }
+    } responseLookup;
+#else
     ResponseDef<Class> **responseLookup;
+#endif
     ClassDef            *super;
     ClassDef            *next;
     ClassDef            *prev;

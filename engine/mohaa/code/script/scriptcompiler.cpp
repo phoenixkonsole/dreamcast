@@ -1564,7 +1564,9 @@ bool ScriptCompiler::Compile(GameScript *gameScript, unsigned char *progBuffer, 
     code_ptr = progBuffer;
     prog_ptr = progBuffer;
 
+#ifndef MOHAA_PORT
     gameScript->m_ProgToSource = new con_set<const unsigned char *, sourceinfo_t>;
+#endif
 
     compileSuccess = true;
 

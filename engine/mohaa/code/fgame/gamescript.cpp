@@ -122,7 +122,7 @@ bool AbstractScript::GetSourceAt(size_t sourcePos, str *sourceLine, int& column,
 
 bool AbstractScript::GetSourceAt(const unsigned char *sourcePos, str *sourceLine, int& column, int& line)
 {
-    const sourceinfo_t *codePos = m_ProgToSource->findKeyValue(sourcePos);
+    const sourceinfo_t *codePos = m_ProgToSource ? m_ProgToSource->findKeyValue(sourcePos) : NULL;
 
     if (!codePos) {
         return false;
@@ -719,6 +719,10 @@ void GameScript::Close(void)
     m_bPrecompiled = false;
 }
 
+#ifdef MOHAA_PORT
+extern "C" void Z_Shrink(void *ptr, int size); // of the engine
+#endif
+
 void GameScript::Load(const void *sourceBuffer, size_t sourceLength)
 {
     size_t nodeLength;
@@ -762,6 +766,13 @@ void GameScript::Load(const void *sourceBuffer, size_t sourceLength)
     requiredStackSize = Compiler.m_iInternalMaxVarStackOffset + 9 * Compiler.m_iMaxExternalVarStackOffset + 1;
 
     successCompile = true;
+
+#ifdef MOHAA_PORT
+    Z_Shrink(m_ProgBuffer, m_ProgLength);
+    gi.Free(m_SourceBuffer);
+    m_SourceBuffer = NULL;
+    m_SourceLength = 0;
+#endif
 }
 
 bool GameScript::GetCodePos(unsigned char *codePos, str& filename, int& pos)

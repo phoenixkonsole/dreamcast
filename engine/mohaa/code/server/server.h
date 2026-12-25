@@ -237,7 +237,11 @@ typedef struct client_s {
 // MAX_CHALLENGES is made large to prevent a denial
 // of service attack that could cycle all of them
 // out before legitimate users connected
+#ifdef MOHAA_PORT
+#define MAX_CHALLENGES 16
+#else
 #define	MAX_CHALLENGES	2048
+#endif
 // Allow a certain amount of challenges to have the same IP address
 // to make it a bit harder to DOS one single IP address from connecting
 // while not allowing a single ip to grab all challenge resources
@@ -325,7 +329,11 @@ typedef struct {
 	netprofclient_t netprofile;
 } serverStatic_t;
 
+#ifdef MOHAA_PORT
+#define SERVER_MAXBANS 4
+#else
 #define SERVER_MAXBANS	1024
+#endif
 #define MAX_REASON_LENGTH 128
 
 // Structure for managing bans

@@ -353,7 +353,13 @@ ClassDef::ClassDef()
     this->superclass     = NULL;
     this->responses      = NULL;
     this->numEvents      = 0;
+#ifdef MOHAA_PORT
+    this->responseLookup.c = this;
+    this->ownEvents        = NULL;
+    this->numOwnEvents     = 0;
+#else
     this->responseLookup = NULL;
+#endif
     this->newInstance    = NULL;
     this->classSize      = 0;
     this->super          = NULL;
@@ -385,7 +391,13 @@ ClassDef::ClassDef(
     this->superclass     = superclass;
     this->responses      = responses;
     this->numEvents      = 0;
+#ifdef MOHAA_PORT
+    this->responseLookup.c = this;
+    this->ownEvents        = NULL;
+    this->numOwnEvents     = 0;
+#else
     this->responseLookup = NULL;
+#endif
     this->newInstance    = newInstance;
     this->classSize      = classSize;
     this->super          = getClass(superclass);
@@ -424,10 +436,14 @@ ClassDef::~ClassDef()
         }
     }
 
+#ifdef MOHAA_PORT
+    delete[] ownEvents;
+#else
     if (responseLookup) {
         delete[] responseLookup;
         responseLookup = NULL;
     }
+#endif
 #ifdef WITH_SCRIPT_ENGINE
     if (waitTillSet) {
         delete waitTillSet;
@@ -506,6 +522,74 @@ int ClassDef::GetFlags(Event *event)
     }
 }
 
+#ifdef MOHAA_PORT
+void ClassDef::BuildResponseList(void)
+{
+    int i, j, n = 0;
+
+    delete[] ownEvents;
+    ownEvents    = NULL;
+    numOwnEvents = 0;
+    numEvents    = Event::NumEventCommands();
+
+    if (!responses) {
+        return;
+    }
+    while (responses[n].event != NULL) {
+        n++;
+    }
+    ownEvents = new short[n];
+    for (i = 0; i < n; i++) {
+        unsigned int ev  = responses[i].event->eventnum;
+        responses[i].def = responses[i].event->getInfo();
+        for (j = numOwnEvents; j > 0 && responses[ownEvents[j - 1]].event->eventnum > ev; j--) {}
+        if (j > 0 && responses[ownEvents[j - 1]].event->eventnum == ev) {
+            continue; // the first one counts
+        }
+        memmove(ownEvents + j + 1, ownEvents + j, (numOwnEvents - j) * sizeof(short));
+        ownEvents[j] = i;
+        numOwnEvents++;
+    }
+}
+
+ResponseDef<Class> *ClassDef::FindResponse(unsigned int eventnum)
+{
+    static struct {
+        ClassDef           *c;
+        unsigned int        eventnum;
+        ResponseDef<Class> *r;
+    } last[256];
+    auto&               entry = last[(((size_t)this >> 3) * 31 + eventnum) & 255];
+    ResponseDef<Class> *found = NULL;
+
+    if (!numEvents) {
+        return NULL; // not built yet
+    }
+    if (entry.c == this && entry.eventnum == eventnum) {
+        return entry.r;
+    }
+    for (ClassDef *c = this; c; c = c->super) {
+        int low = 0, high = c->numOwnEvents;
+        while (low < high) {
+            int middle = (low + high) / 2;
+            if (c->responses[c->ownEvents[middle]].event->eventnum < eventnum) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        if (low < c->numOwnEvents && c->responses[c->ownEvents[low]].event->eventnum == eventnum) {
+            ResponseDef<Class> *r = &c->responses[c->ownEvents[low]];
+            found                 = r->response ? r : NULL;
+            break;
+        }
+    }
+    entry.c        = this;
+    entry.eventnum = eventnum;
+    entry.r        = found;
+    return found;
+}
+#else
 void ClassDef::BuildResponseList(void)
 {
     ClassDef           *c;
@@ -553,6 +637,7 @@ void ClassDef::BuildResponseList(void)
 
     delete[] set;
 }
+#endif
 
 void ClassDef::BuildEventResponses(void)
 {

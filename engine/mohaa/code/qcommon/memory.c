@@ -131,6 +131,21 @@ void Z_Free( void *ptr )
 Z_FreeTags
 ========================
 */
+#ifdef MOHAA_PORT
+// cuts the unused end off a block, which stays where it is
+void Z_Shrink( void *ptr, int size )
+{
+	memblock_t *block = ( memblock_t * )( ( byte * )ptr - sizeof( memblock_t ) );
+
+	size = PAD( size + sizeof( memblock_t ) + sizeof( int ), sizeof( intptr_t ) );
+	if( size + 32 > block->size || realloc( block, size ) != block ) {
+		return;
+	}
+	block->size = size;
+	*( int * )( ( byte * )block + size - sizeof( int ) ) = ZONEID;
+}
+#endif
+
 void Z_FreeTags( int tag )
 {
 	memblock_t *block;

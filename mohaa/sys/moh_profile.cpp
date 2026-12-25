@@ -42,6 +42,13 @@ void __wrap_free(void *p) {
 }
 void *__wrap_calloc(size_t a, size_t b) { void *p = __wrap_malloc(a * b); if (p) memset(p, 0, a * b); return p; }
 void *__wrap_realloc(void *p, size_t n) {
+    if (p && n <= (static_cast<Head *>(p) - 1)->size) {
+        Head *h = static_cast<Head *>(p) - 1;
+        memmove(static_cast<char *>(p) + n, static_cast<char *>(p) + h->size, 4);
+        bytes -= h->size - n;
+        h->size = n;
+        return p;
+    }
     void *q = __wrap_malloc(n);
     if (p && q) { size_t old = (static_cast<Head *>(p) - 1)->size; memcpy(q, p, old < n ? old : n); __wrap_free(p); }
     return q;

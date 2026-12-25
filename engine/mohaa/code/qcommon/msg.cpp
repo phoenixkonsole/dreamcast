@@ -30,7 +30,11 @@ int oldsize = 0;
 
 // Changed in 2.0
 //  Network message profiling has been enabled starting Spearhead 2.0
+#ifdef MOHAA_PORT
+#define NET_MESSAGE_PROFILING 0
+#else
 #define NET_MESSAGE_PROFILING 1
+#endif
 
 //===================
 // Constants for protocol version 15

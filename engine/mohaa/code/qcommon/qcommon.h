@@ -185,7 +185,11 @@ NET
 // disables ipv6 multicast support if set.
 #define NET_DISABLEMCAST        0x08
 
+#ifdef MOHAA_PORT
+#define PACKET_BACKUP 4
+#else
 #define	PACKET_BACKUP	32	// number of old messages that must be kept on client and
+#endif
 							// server for delta comrpession and ping estimation
 #define	PACKET_MASK		(PACKET_BACKUP-1)
 
@@ -193,7 +197,11 @@ NET
 
 #define	PORT_ANY			-1
 
+#ifdef MOHAA_PORT
+#define MAX_RELIABLE_COMMANDS 64
+#else
 #define	MAX_RELIABLE_COMMANDS	512			// max string commands buffered for restransmit
+#endif
 
 typedef enum {
 	NA_BAD,					// an address lookup failed

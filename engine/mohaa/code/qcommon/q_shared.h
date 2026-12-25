@@ -2235,8 +2235,16 @@ typedef struct {
 	float yaw;
 } radarUnpacked_t;
 
+#ifdef MOHAA_PORT
+#define MAX_GLOBAL_SERVERS 1
+#else
 #define	MAX_GLOBAL_SERVERS				2048
+#endif
+#ifdef MOHAA_PORT
+#define MAX_OTHER_SERVERS 1
+#else
 #define	MAX_OTHER_SERVERS					128
+#endif
 #define MAX_PINGREQUESTS					32
 #define MAX_SERVERSTATUSREQUESTS	16
 

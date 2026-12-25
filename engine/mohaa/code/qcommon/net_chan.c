@@ -636,7 +636,11 @@ LOOPBACK BUFFERS FOR LOCAL PLAYER
 
 // there needs to be enough loopback messages to hold a complete
 // gamestate of maximum size
+#ifdef MOHAA_PORT
+#define MAX_LOOPBACK 2
+#else
 #define	MAX_LOOPBACK	32
+#endif
 
 typedef struct {
 	byte	data[MAX_PACKETLEN];
