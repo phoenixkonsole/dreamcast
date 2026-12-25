@@ -78,6 +78,12 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <utility>
 #include <new>
 
+#ifdef MOHAA_PORT
+#    define CONTAINER_FIRST 1 // most lists stay that short, there are thousands
+#else
+#    define CONTAINER_FIRST 10
+#endif
+
 class Archiver;
 
 template<class Type>
@@ -188,7 +194,7 @@ template<class Type>
 int Container<Type>::AddObject(const Type& obj)
 {
     if (!objlist) {
-        Resize(10);
+        Resize(CONTAINER_FIRST);
     }
 
     if (numobjects >= maxobjects) {
@@ -205,7 +211,7 @@ template<class Type>
 int Container<Type>::AddObject()
 {
     if (!objlist) {
-        Resize(10);
+        Resize(CONTAINER_FIRST);
     }
 
     if (numobjects >= maxobjects) {

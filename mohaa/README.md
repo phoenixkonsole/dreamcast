@@ -10,7 +10,8 @@ Einzelspieler-Demo und zeigt sie auf der Dreamcast.
 
 ## Stand
 
-Meilenstein 3: Figuren, Waffen und Ton. Server, Skripte und Gegnerlogik von
+Meilenstein 4: Effekte, Anzeigen und Menü. Titelbild, Tod, Neustart und
+Missionsende sind einzeln geprüft, die Mission ganz durchgespielt hat noch niemand. Server, Skripte und Gegnerlogik von
 [OpenMoHAA](https://github.com/openmoh/openmohaa) (GPL 2 oder neuer) arbeiten
 auf der Dreamcast, Bild und Ton dazu sind eigener Code. Getestet in
 Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
@@ -24,9 +25,11 @@ Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 | Spielerbewegung und Kollision der Engine | ✅ |
 | Soldaten, Fahrzeuge, Waffen, Gegenstände | ✅, mit dem Skelett und den Bewegungen des Spiels |
 | Waffe und Hände in der Ich-Ansicht | ✅ |
-| Effekte (Mündungsfeuer, Einschläge, Rauch) | fehlt |
+| Effekte (Mündungsfeuer, Einschläge, Explosionen, Rauch, Wasser) | ✅, vereinfacht: höchstens 320 Teilchen und 48 Einschusslöcher |
+| Anzeigen (Gesundheit, Munition, Kompass mit Ziel, Zielfernrohr, Meldungen) | ✅ |
+| Titelbild, Einsatzbefehl, Pausenmenü mit Zielen, Neustart | ✅, der Neustart lädt alles neu von der Disc |
 | Schüsse, Einschläge, Schritte, Stimmen, Umgebung | ✅, als ADPCM im Speicher des Soundchips |
-| Musik, Menüs, Anzeigen, Speichern | fehlt |
+| Musik, Speichern, Statistik am Ende der Mission | fehlt |
 | Karten der Vollversion (BSP-Version 19) | fehlt |
 
 ## Bauen
@@ -46,9 +49,11 @@ source $KOS_BASE/environ.sh && make -C mohaa disc
 |---|---|
 | Analogstick | Umsehen |
 | Y / A / X / B | Vor, zurück, links, rechts |
-| R / L | Feuer / zweites Feuer |
+| R / L | Feuer / Zielfernrohr oder zweites Feuer |
 | Steuerkreuz oben / unten | Springen / ducken |
-| Steuerkreuz links / rechts | Benutzen / nächste Waffe |
+| Steuerkreuz links | Benutzen |
+| Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
+| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Neustart |
 
 ## Messwerte
 
@@ -58,17 +63,23 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 |---|---:|
 | Laden bis zum Spielbeginn | 14,7 s |
 | Programm (Code, Daten, BSS) | 3,6 MB |
-| Belegter Speicher im Spiel | 12,6 MB, 0,23 MB nie angefordert |
+| Belegter Speicher im Spiel | 12,9 MB, 0,15 bis 0,2 MB nie angefordert |
 | Töne im Speicher des Soundchips | 333 Töne, 1,87 von 1,90 MB |
-| Texturen und Lightmaps im Videospeicher | 3,2 MB, danach 0,35 MB frei |
-| Ein Spielschritt (20 je Sekunde) | etwa 10 ms |
-| Bilder je Sekunde beim Gehen | etwa 35 bis 40 |
+| Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
+| Ein Spielschritt (20 je Sekunde) | etwa 5 bis 10 ms |
+| Bilder je Sekunde beim Gehen | etwa 33 |
 
-Der Speicher ist fast voll.
+Der Speicher ist fast voll. Die Bewegungen teilen sich deshalb einen festen Platz
+von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
+und liest sie bei Bedarf wieder.
 
 Werkzeuge: `tools/tour.sh` spielt eine Test-Disc in Flycast und macht Bilder,
-mit `SOUND=1` nimmt es auch den Ton auf. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton,
-die Schritte dafür stehen in `walk.txt` (siehe `sys/moh_dc.cpp`).
+mit `SOUND=1` nimmt es auch den Ton auf, mit `VIDEO=1` das Bild als Film.
+Das Spiel spielt dabei von selbst nach den Schritten in `walk.txt` auf der Disc
+(gehen, zielen, kämpfen; siehe `sys/moh_walk.h`). Auf dem PC nimmt `mohgame` sie
+aus der Datei in `MOH_WALK`, `MOH_ANIMS` setzt dort den Platz der Bewegungen in
+Bytes. Der PC hat keinen Ton, Skripte, die auf ein Tonende warten (Sprengladung),
+bleiben dort stehen. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton.
 `make -f game.mk dc EXTRA=-DMOH_SAMPLE` misst, wo die Rechenzeit bleibt,
 `tools/samples.py` wertet es aus.
 

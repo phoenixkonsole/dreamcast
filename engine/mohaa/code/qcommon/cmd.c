@@ -25,7 +25,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "qcommon.h"
 
 #ifdef MOHAA_PORT
-#define MAX_CMD_BUFFER (32*1024)
+#define MAX_CMD_BUFFER (16*1024)
 #else
 #define	MAX_CMD_BUFFER  128*1024
 #endif

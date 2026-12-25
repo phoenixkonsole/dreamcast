@@ -4471,7 +4471,12 @@ usually be a couple times for each server frame.
 void Player::ClientThink(void)
 {
     // sanity check the command time to prevent speedup cheating
+#ifdef MOHAA_PORT
+    // The player sits at the server: moves come between its steps
+    if (current_ucmd->serverTime > level.svsTime + 50) {
+#else
     if (current_ucmd->serverTime > level.svsTime) {
+#endif
         //
         // we don't want any future commands, these could be from the previous game
         //

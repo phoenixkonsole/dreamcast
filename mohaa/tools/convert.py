@@ -27,6 +27,7 @@ import figures
 import pk3
 import pvrtex
 import skel
+import sprites
 
 NODRAW_SURF = 0x80
 SKY_SURF = 0x4
@@ -114,8 +115,13 @@ class Textures:
         self.blobs.append(self.pool.submit(pvrtex.encode, pixels, form, mipmaps, kind == KINDS['test']))
         return len(self.info) - 1
 
+    def add_ready(self, data, size, bank):
+        """A page with a palette (sprites.py)."""
+        self.info.append((size, 3, KINDS['blend'], bank))
+        self.blobs.append(data)
+
     def finish(self):
-        blobs = [b.result() for b in self.blobs]
+        blobs = [b if isinstance(b, bytes) else b.result() for b in self.blobs]
         self.info = [(*i, len(b)) for i, b in zip(self.info, blobs)]
         self.blobs = [b + bytes(-len(b) % 32) for b in blobs]
 
@@ -426,6 +432,7 @@ def main():
     whole = struct.unpack_from('<6f', bsp.models)
     grid = figures.light_grid(bsp.gridcolours, bsp.gridoffsets, bsp.griddata, whole[:3], whole[3:], brighten)
     faces = sky(files, textures, bsp, names)
+    pictures = sprites.build(files, log, textures)
     first_page = len(textures.info)
     for page in pages:
         rgba = np.concatenate([page, np.full((128, 128, 1), 255, np.float32)], -1)
@@ -441,7 +448,7 @@ def main():
         ('INDX', b''.join(i.tobytes() for i in geometry.indexes)),
         ('NBOX', node_boxes), ('LBOX', leaf_boxes), ('LSTA', bsp.staticindexes), ('MODL', movers(bsp)),
         ('MPAR', models[0]), ('MVER', models[1]), ('MIDX', models[2]), ('MPLA', models[3]), ('MLIT', models[4]),
-        *bodies, grid,
+        *bodies, grid, *pictures,
         ('INFO', struct.pack('<8f8i', *start, *far_plane(files, sys.argv[2]), first_terrain, first_page, *faces)),
         ('MATS', b''.join(struct.pack('<H4BHI', size, form, kind, flags, 0, 0, length)
                           for size, form, kind, flags, length in textures.info)),
@@ -454,6 +461,7 @@ def main():
         table += struct.pack('<4s2I', tag.encode(), base + len(body), len(data))
         body += data + bytes(-len(data) % 32)
     head = struct.pack('<4s3I', b'MOH2', len(sections), base + len(body), 0) + table
+    sprites.screens(files, sys.argv[3])
     with open(os.path.join(sys.argv[3], 'map.dat'), 'wb') as f:
         f.write(head + bytes(base - len(head)) + body)
     with open(os.path.join(sys.argv[3], 'map.tex'), 'wb') as f:

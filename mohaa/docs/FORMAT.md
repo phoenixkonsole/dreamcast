@@ -43,8 +43,18 @@ zu. Die Zahl der Eckpunkte sinkt über die Detailstufen, die in den `.skd` stehe
 `LGRD`: das Lichtraster der Karte (Lumps 17 bis 19) in Schritten von 128 × 128 ×
 64 statt 32 Einheiten, je Säule nur der Bereich mit Licht.
 
+Effekte und Anzeigen (`tools/sprites.py`): zwei Seiten 256 × 256 mit 8 Bit je
+Bildpunkt, die erste für Effekte, die zweite für Anzeigen und Schrift. `SPAG`
+nennt die Nummer der ersten Seite, `PALT` die Paletten, `SPRT` je Bild (32 Byte)
+Hash des Namens und Ausschnitt, `FONT` je Zeichen x, y, Breite und Höhe. `EFFT`
+ist Text: je Effekt eine Zeile mit dem Hash, seine Befehle aus der `.tik`, dann
+eine leere Zeile.
+
+`title.565`, `briefing.565`: 640 × 480 Bildpunkte RGB565 ohne Kopf.
+
 `map.tex`: alle Texturen nacheinander, auf 32 Byte aufgefüllt, VQ-komprimiert
 (2048 Byte Codebuch, dann ein Byte je 2 × 2 Texel in Twiddled-Reihenfolge).
+Die Seiten der Effekte und Anzeigen stehen fertig sortiert ohne Codebuch darin.
 
 `sounds.dat` (`tools/sounds.py`): `MOHS`, Zahl der Töne, Bytes, 0, dann je Ton
 Hash des Namens, Offset, Abtastwerte und Rate, nach dem Hash geordnet. Danach
