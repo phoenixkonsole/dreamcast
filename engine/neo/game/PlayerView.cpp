@@ -217,6 +217,11 @@ screenBlob_t *idPlayerView::GetScreenBlob() {
 
 #ifdef ID_DREAMCAST_PORT
 void DC_Rumble( float strength );		// dc_input.cpp
+#ifdef DC_HOST_ANALYSIS
+static void DC_ShowView( float, float, unsigned, bool ) {}
+#else
+void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk );	// dc_world.cpp
+#endif
 #endif
 
 /*
@@ -568,6 +573,11 @@ void idPlayerView::DoubleVision( idUserInterface *hud, const renderView_t *view,
 	float shift = scale * sin( sqrtf( offset ) * g_dvFrequency.GetFloat() );
 	shift = fabs( shift );
 
+#ifdef ID_DREAMCAST_PORT
+	const bool berserk = gameLocal.time < player->inventory.powerupEndTime[ BERSERK ];
+	SingleView( hud, view );
+	DC_ShowView( shift, 0.0f, berserk ? 0xff0000 : 0xffffff, berserk );
+#else
 	// if double vision, render to a texture
 	renderSystem->CropRenderSize( 512, 256, true );
 	SingleView( hud, view );
@@ -585,6 +595,7 @@ void idPlayerView::DoubleVision( idUserInterface *hud, const renderView_t *view,
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, shift, 1, 1, 0, dvMaterial );
 	renderSystem->SetColor4( color.x, color.y, color.z, 0.5f );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 1, 1-shift, 0, dvMaterial );
+#endif
 }
 
 /*
@@ -593,12 +604,17 @@ idPlayerView::BerserkVision
 ===================
 */
 void idPlayerView::BerserkVision( idUserInterface *hud, const renderView_t *view ) {
+#ifdef ID_DREAMCAST_PORT
+	SingleView( hud, view );
+	DC_ShowView( 0.0f, 0.0f, 0xffffff, true );
+#else
 	renderSystem->CropRenderSize( 512, 256, true );
 	SingleView( hud, view );
 	renderSystem->CaptureRenderToImage( "_scratch" );
 	renderSystem->UnCrop();
 	renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 1, 1, 0, dvMaterial );
+#endif
 }
 
 
@@ -718,10 +734,6 @@ void idPlayerView::RenderPlayerView( idUserInterface *hud ) {
 	if ( g_skipViewEffects.GetBool() ) {
 		SingleView( hud, view );
 	} else {
-#ifdef ID_DREAMCAST_PORT
-		// the other views draw into a texture first
-		SingleView( hud, view );
-#else
 		if ( player->GetInfluenceMaterial() || player->GetInfluenceEntity() ) {
 			InfluenceVision( hud, view );
 		} else if ( gameLocal.time < dvFinishTime ) {
@@ -731,7 +743,6 @@ void idPlayerView::RenderPlayerView( idUserInterface *hud ) {
 		} else {
 			SingleView( hud, view );
 		}
-#endif
 		ScreenFade();
 	}
 
