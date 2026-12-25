@@ -49,7 +49,7 @@ static void parts_step(void) {
         p->x += p->vx * DT; p->y += p->vy * DT; p->z += p->vz * DT;
         if (p->kind == P_SPARK || p->kind == P_SHARD) {
             p->vy -= 14 * DT;
-            float h = ground(p->x, p->z);
+            float h = groundy(p->x, p->z, p->y + 1);
             if (p->y < h) { p->y = h; p->vy *= -0.4f; p->vx *= 0.7f; p->vz *= 0.7f; }
         } else if (p->kind == P_SMOKE) p->size += 1.6f * DT;
     }
@@ -60,19 +60,20 @@ int green(int alongx) {
     float t = fmodf(g.t, 14);
     return alongx ? t < 6 : t >= 7 && t < 13;
 }
-static int inside(int i, int j) { return i >= 0 && j >= 0 && i <= GRID && j <= GRID; }
 
 static void next_edge(Car *c) {                 /* a <- b, b <- a neighbour, no U-turn */
     int px = c->ax, pz = c->az, d = rnd() & 3;
     c->ax = c->bx; c->az = c->bz;
     for (int k = 0; k < 4; k++, d = (d + 1) & 3) {
         int nx = c->ax + DX[d], nz = c->az + DZ[d];
-        if (inside(nx, nz) && !(nx == px && nz == pz)) { c->bx = nx; c->bz = nz; return; }
+        if (street(c->ax, c->az, nx, nz) && !(nx == px && nz == pz)) { c->bx = nx; c->bz = nz; return; }
     }
 }
 static void make_route(int n, int i, int j);
 static void next_on_route(Car *c) {
     if (g.mode == G_FREE && c->path + 1 >= g.nroute) { make_route(38, c->bx, c->bz); c->path = 0; }   /* the title drives on for ever */
+    int n = c->path + 1 < g.nroute ? c->path + 1 : g.nroute - 1;
+    if (!street(c->bx, c->bz, g.rx[n], g.rz[n])) { next_edge(c); return; }          /* off the route after a crash */
     c->ax = c->bx; c->az = c->bz;
     c->path = c->path + 1 < g.nroute ? c->path + 1 : g.nroute - 1;
     c->bx = g.rx[c->path]; c->bz = g.rz[c->path];
@@ -82,7 +83,7 @@ static void place_on_edge(Car *c, float s) {
     float dx = c->bx - c->ax, dz = c->bz - c->az;
     c->yaw = atan2f(dx, dz);
     c->x = c->ax * CELL + dx * s + dz * c->lane; c->z = c->az * CELL + dz * s - dx * c->lane;
-    c->y = ground(c->x, c->z); c->ground = 1;
+    c->y = groundy(c->x, c->z, street_y(c->x, c->z) + 1); c->ground = 1;
     c->vx = c->vy = c->vz = c->yawrate = c->pitch = c->roll = c->drift = c->damage = c->wreck = c->rammed = c->stuck = 0;
     c->spin[0] = c->spin[1] = c->spin[2] = 0;
 }
@@ -90,18 +91,18 @@ static void set_speed(Car *c, float v) { c->vf = v; c->vl = 0; c->vx = sinf(c->y
 
 /* back onto the nearest street, looking roughly the way the car looked */
 static void reset_car(Car *c, float speed) {
-    int i = (int)clampf(c->x / CELL + 0.5f, 0, GRID), j = (int)clampf(c->z / CELL + 0.5f, 0, GRID);
-    int alongz = fabsf(c->x - i * CELL) < fabsf(c->z - j * CELL);
-    float s;
-    if (alongz) {
-        int k = (int)clampf(c->z / CELL, 0, GRID - 1), up = cosf(c->yaw) >= 0;
-        c->ax = c->bx = i; c->az = up ? k : k + 1; c->bz = up ? k + 1 : k;
-        s = fabsf(c->z - c->az * CELL);
-    } else {
-        int k = (int)clampf(c->x / CELL, 0, GRID - 1), up = sinf(c->yaw) >= 0;
-        c->az = c->bz = j; c->ax = up ? k : k + 1; c->bx = up ? k + 1 : k;
-        s = fabsf(c->x - c->ax * CELL);
+    float best = 1e9f, s = 0;
+    for (int i = 0; i <= GRID; i++) for (int j = 0; j <= GRID; j++) for (int d = 0; d < 2; d++) {
+        int bi = i + !d, bj = j + d;
+        if (!street(i, j, bi, bj)) continue;
+        float along = d ? c->z - j * CELL : c->x - i * CELL, t = clampf(along, 0, CELL);
+        float r = d ? hypotf(c->x - i * CELL, along - t) : hypotf(c->z - j * CELL, along - t);
+        if (r >= best) continue;
+        best = r;
+        if ((d ? cosf(c->yaw) : sinf(c->yaw)) >= 0) { c->ax = i; c->az = j; c->bx = bi; c->bz = bj; s = t; }
+        else { c->ax = bi; c->az = bj; c->bx = i; c->bz = j; s = CELL - t; }
     }
+    if (c->az != c->bz && (c->az < c->bz ? c->az : c->bz) == CANAL && s > 52 && s < 108) s = 40;     /* not on the bridge */
     c->lane = 5;
     place_on_edge(c, clampf(s, 20, 130));
     set_speed(c, speed);
@@ -120,7 +121,7 @@ static void spawn_traffic(Car *c, float near, float far) {
     const Car *p = &cars[0];
     for (int tries = 0; tries < 30; tries++) {
         int d = rnd() & 3, i = rnd() % (GRID + 1), j = rnd() % (GRID + 1);
-        if (!inside(i + DX[d], j + DZ[d])) continue;
+        if (!street(i, j, i + DX[d], j + DZ[d])) continue;
         Car n = { .kind = K_TRAFFIC };
         n.ax = i; n.az = j; n.bx = i + DX[d]; n.bz = j + DZ[d];
         n.lane = (rnd() & 1) ? 3.6f : 9.5f;
@@ -146,6 +147,7 @@ static void drive_ai(Car *c, int fast) {
     float rx = c->x - c->ax * CELL, rz = c->z - c->az * CELL, s = rx * dx + rz * dz;
     int nx = c->bx, nz = c->bz;
     if (fast && c->path + 1 < g.nroute) { nx = g.rx[c->path + 1]; nz = g.rz[c->path + 1]; }
+    if (fast && !street(c->bx, c->bz, nx, nz)) nx = nz = -9;     /* unknown: slow down as for a turn */
     int turn = fast && !(nx - c->bx == (int)dx && nz - c->bz == (int)dz);
     if (s > CELL - (fast ? (turn ? 24 : 10) : 12)) {
         if (fast) next_on_route(c); else next_edge(c);
@@ -190,6 +192,8 @@ static void drive_ai(Car *c, int fast) {
     c->hand = 0;
     c->boostkey = fast && !turn && fabsf(e) < 0.1f && c->boost >= 100 && v > 30;
     if (fast && c->boosting && !turn && fabsf(e) < 0.2f) c->boostkey = 1;
+    /* traffic waits for the drawbridge, rivals jump */
+    if (!fast && dz != 0 && ISDRAW(c->ax) && (c->az < c->bz ? c->az : c->bz) == CANAL && s < 62 && s > 34 && bridge_angle(c->ax) > 0) { c->gas = 0; c->brake = 1; if (c->vf < 0.5f) c->brake = 0; }
     /* hopeless: wedged somewhere */
     if (fast || want > 3) c->stuck = v < 2.5f ? c->stuck + DT : fmaxf(0, c->stuck - DT);
 }
@@ -207,7 +211,7 @@ static void wreck(Car *c, float power) {
     if (c->kind == K_PLAYER) {
         g.events |= E_CRASH; g.slow = 0.3f; g.shake = 1; g.orbit = 0;
         c->boost *= 0.6f;
-        if (g.state == S_PLAY) say(L(WRECKED), "");
+        if (g.state == S_PLAY) { say(LN(JOKE0, rnd() % 10), L(WRECKED)); g.subt = g.msgt = 2.6f; }
     } else if (d < 120) g.events |= E_WRECK;
     if (c->kind == K_RIVAL && c->rammed > 0 && g.state == S_PLAY) {
         g.hunted++; g.score += 1000;
@@ -241,22 +245,42 @@ static void hit_wall(Car *c, float nx, float nz, float depth) {
     if (c->kind == K_PLAYER && -vn > 5) { g.events |= E_HIT; g.shake = fmaxf(g.shake, -vn * 0.03f); }
 }
 
+static int z_in(float z, float a, float b) { return z > a && z < b; }
 static void world_hits(Car *c) {
     const float R = 1.15f;
     for (int e = -1; e <= 1; e += 2) {
         float ox = sinf(c->yaw) * 1.25f * e, oz = cosf(c->yaw) * 1.25f * e, px = c->x + ox, pz = c->z + oz;
+        if (z_in(c->z, TUN0 - 40, TUN1 + 44) && fabsf(px - TUNX) > HROAD - 1.2f && fabsf(c->x - TUNX) < HROAD + 1 && c->y < MFLOOR + TUNH - 0.5f &&
+            mountain(TUNX + (px > TUNX ? 15 : -15), pz) > c->y + 0.9f) hit_wall(c, px > TUNX ? -1 : 1, 0, fabsf(px - TUNX) - HROAD + 1.2f);
+        px = c->x + ox; pz = c->z + oz;
+        if (z_in(c->z, CANAL0, CANAL1) && c->y > 3.5f) {        /* railings */
+            float d = px - floorf(px / CELL + 0.5f) * CELL;
+            if (fabsf(d) > HROAD - 1.1f && fabsf(d) < HROAD + 1) hit_wall(c, d > 0 ? -1 : 1, 0, fabsf(d) - HROAD + 1.1f);
+        }
+        px = c->x + ox; pz = c->z + oz;
+        float south = c->x < BEACHX ? BEACHZ : -EDGE;
+        if (pz < -EDGE - 1 && px > BEACHX - R && c->x < BEACHX + 4) hit_wall(c, -1, 0, px - BEACHX + R);
         if (px < -EDGE + R) hit_wall(c, 1, 0, -EDGE + R - px);
         if (px > WORLD + EDGE - R) hit_wall(c, -1, 0, px - WORLD - EDGE + R);
-        if (pz < -EDGE + R) hit_wall(c, 0, 1, -EDGE + R - pz);
+        if (pz < south + R) hit_wall(c, 0, 1, south + R - pz);
         if (pz > WORLD + EDGE - R) hit_wall(c, 0, -1, pz - WORLD - EDGE + R);
         int i = (int)floorf(c->x / CELL), j = (int)floorf(c->z / CELL);
         if (i < 0 || j < 0 || i >= GRID || j >= GRID) continue;
         Cell *k = &city[i][j];
+        if (k->district == D_GARAGE) {                          /* parapets of the upper floors */
+            float gx = c->x + ox - GX(i), gz = c->z + oz - GZ(j), h = c->y - MFLOOR;
+            if (h > 2 && h < GLEV * GH + 1 && gx > -0.6f && gz > -0.6f && gx < GLEN + 0.6f && gz < GWID + 0.6f) {
+                if (gx < R) hit_wall(c, 1, 0, R - gx);
+                if (gx > GLEN - R) hit_wall(c, -1, 0, gx - GLEN + R);
+                if (gz < R && !(h > GLEV * GH - 0.5f && gx > 38 && gx < 58)) hit_wall(c, 0, 1, R - gz);
+                if (gz > GWID - R) hit_wall(c, 0, -1, gz - GWID + R);
+            }
+        }
         for (int b = 0; b < k->nbox; b++) {
             const Box *q = &k->box[b];
             px = c->x + ox; pz = c->z + oz;
             float nx = px - clampf(px, q->x0, q->x1), nz = pz - clampf(pz, q->z0, q->z1), d = nx * nx + nz * nz;
-            if (d >= R * R || c->y > q->y1) continue;
+            if (d >= R * R || c->y > q->y1 || (q->air && c->y + 1.6f < q->y0)) continue;
             if (d > 1e-6f) { d = sqrtf(d); hit_wall(c, nx / d, nz / d, R - d); }
             else {                              /* the centre is inside: leave by the nearest side */
                 float l = px - q->x0, r = q->x1 - px, f = pz - q->z0, h = q->z1 - pz, m = fminf(fminf(l, r), fminf(f, h));
@@ -266,7 +290,7 @@ static void world_hits(Car *c) {
         }
         for (int t = 0; t < k->ntree; t++) {
             float nx = c->x + ox - k->tree[t].x, nz = c->z + oz - k->tree[t].z, d = hypotf(nx, nz);
-            if (d < R + 0.35f && d > 0.01f && c->y < k->tree[t].y + 4) hit_wall(c, nx / d, nz / d, R + 0.35f - d);
+            if (d < R + 0.35f && d > 0.01f && fabsf(c->y - k->tree[t].y) < 4) hit_wall(c, nx / d, nz / d, R + 0.35f - d);
         }
         if (e > 0) for (int l = 0; l < 8; l++) {
             Lamp *m = &k->lamp[l];
@@ -322,7 +346,7 @@ static void wreck_step(Car *c) {
     c->vy -= 17 * DT;
     c->x += c->vx * DT; c->y += c->vy * DT; c->z += c->vz * DT;
     c->pitch += c->spin[0] * DT; c->yaw += c->spin[1] * DT; c->roll += c->spin[2] * DT;
-    float h = ground(c->x, c->z) + 0.45f * fabsf(sinf(c->roll)) + 0.5f * fabsf(sinf(c->pitch));
+    float h = groundy(c->x, c->z, c->y) + 0.45f * fabsf(sinf(c->roll)) + 0.5f * fabsf(sinf(c->pitch));
     if (c->y < h) {
         c->y = h;
         if (c->vy < -4) { burst(c->x, c->y, c->z, c->vx, c->vz, 5); c->vy *= -0.35f; } else c->vy = 0;
@@ -357,7 +381,7 @@ static void drive_step(Car *c) {
     if (!c->boostkey || c->boost <= 0 || c->kind == K_TRAFFIC) c->boosting = 0;
     if (c->boosting) { c->boost = fmaxf(0, c->boost - 15 * DT); vmax = 94; acc = 32; c->gas = 1; }
     if (c->ground) {
-        float slope = ground(c->x + s, c->z + k) - ground(c->x - s, c->z - k);      /* over 2 m */
+        float slope = groundy(c->x + s, c->z + k, c->y) - groundy(c->x - s, c->z - k, c->y);      /* over 2 m */
         float a = c->gas * acc * (1 - clampf(c->vf / vmax, 0, 1.3f) * clampf(c->vf / vmax, 0, 1.3f));
         if (c->brake > 0) a -= c->vf > 0.5f ? 34 * c->brake : 9 * c->brake * (1 + clampf(c->vf / 12, -1, 0));
         if (c->hand) a -= clampf(c->vf, -9, 9);
@@ -380,11 +404,17 @@ static void drive_step(Car *c) {
     c->yaw = wrap(c->yaw + c->yawrate * DT);
     c->vx = s * c->vf + k * c->vl; c->vz = k * c->vf - s * c->vl;
     c->wheel = fmodf(c->wheel + c->vf * DT / 0.34f, 2 * PI);
-    float ox = c->x, oz = c->z, before = ground(ox, oz);
+    float ox = c->x, oz = c->z, before = groundy(ox, oz, c->y);
     c->x += c->vx * DT; c->z += c->vz * DT;
     world_hits(c);
     if (c->wreck > 0) return;
-    float h = ground(c->x, c->z);
+    float h = groundy(c->x, c->z, c->y);
+    if (c->y < 0.3f && h < -1) {                /* the canal */
+        for (int i = 0; i < 14; i++) part(P_SHARD, c->x, 1, c->z, (frnd() - 0.5f) * 12, 5 + frnd() * 8, (frnd() - 0.5f) * 12, 1, 0.4f, 0xffa0e8ff);
+        c->safe = 0; wreck(c, 6); c->vx *= 0.2f; c->vz *= 0.2f; c->vy = 0;
+        if (c->kind == K_PLAYER) { g.events |= E_SPLASH; if (g.state == S_PLAY) { say(L(WET), L(WETSUB)); g.msgt = g.subt = 2.6f; } }
+        return;
+    }
     if (h - c->y > 0.9f) {                      /* the side of a ramp */
         c->x = ox; c->z = oz; c->vx *= -0.3f; c->vz *= -0.3f; h = before;
         if (c->kind == K_PLAYER) g.events |= E_HIT;
@@ -403,8 +433,10 @@ static void drive_step(Car *c) {
             c->air = 0;
         }
         c->y = h; c->ground = 1;
-        c->vy = clampf((h - before) / DT, -25, 14);
-        float f = ground(c->x + s * 1.4f, c->z + k * 1.4f), r = ground(c->x - s * 1.4f, c->z - k * 1.4f);
+        c->vy = clampf((h - before) / DT, -25, 9);
+        float f = groundy(c->x + s * 1.4f, c->z + k * 1.4f, c->y), r = groundy(c->x - s * 1.4f, c->z - k * 1.4f, c->y);
+        if (fabsf(f - c->y) > 1.5f) f = c->y;
+        if (fabsf(r - c->y) > 1.5f) r = c->y;
         c->pitch += (atan2f(f - r, 2.8f) - c->pitch) * 0.3f;
         c->roll += (clampf(-c->yawrate * c->vf * 0.0022f, -0.12f, 0.12f) - c->roll) * 0.15f;
     } else {
@@ -426,7 +458,8 @@ static void make_route(int n, int i, int j) {
     for (int guard = 0; g.nroute < n && guard < 1000; guard++) {
         int seen = 0, ni = i + DX[d], nj = j + DZ[d];
         for (int k = 1; k < g.nroute; k++) if (g.rx[k - 1] == ni && g.rz[k - 1] == nj && guard < 500) seen = 1;
-        if (run >= len || !inside(ni, nj) || seen) {
+        if (run >= len && i == 1 && j == 8) len++;              /* no turns in the tunnel */
+        if (run >= len || !street(i, j, ni, nj) || seen) {
             if (run && g.ncp < NROUTE - 1 && !(g.ncp && g.cpx[g.ncp - 1] == i && g.cpz[g.ncp - 1] == j)) gate(i, j);
             d = (d + (run ? ((rnd() & 1) ? 1 : 3) : 1)) & 3; run = 0; len = 1 + rnd() % 3;
             continue;
@@ -442,7 +475,12 @@ void game_start(int mode) {
     g.mode = mode; g.state = S_PLAY; g.clock = 0; g.limit = 0; g.hunted = 0; g.goal = 5; g.place = 1; g.won = 0; g.slow = 1;
     if (mode == G_FREE) { g.count = 0; g.nroute = g.ncp = 0; for (int i = 1; i <= NRIVAL; i++) cars[i].kind = K_NONE; }
     else {
-        make_route(mode == G_TIME ? 20 : 26, (int)clampf(p->x / CELL + 0.5f, 0, GRID), (int)clampf(p->z / CELL + 0.5f, 0, GRID));
+        int si = 5, sj = 5; float sd = 1e9f;
+        for (int i = 0; i <= GRID; i++) for (int j = 0; j <= GRID; j++) {           /* the nearest real crossing */
+            if ((i == 1 && j == 8) || (i == 3 && j == 9) || ((i == 8 || i == 9) && j == 9)) continue;
+            float d = hypotf(p->x - i * CELL, p->z - j * CELL); if (d < sd) { sd = d; si = i; sj = j; }
+        }
+        make_route(mode == G_TIME ? 20 : 26, si, sj);
         g.count = 3.6f;
         for (int i = 0; i <= NRIVAL; i++) {
             Car *c = &cars[i];
@@ -518,6 +556,23 @@ static void rules(void) {
     }
 }
 
+static int area_at(float x, float z) {
+    int i = (int)floorf(x / CELL), j = (int)floorf(z / CELL);
+    if (z < -18 && x < BEACHX) return 1;
+    if (i < 0 || j < 0 || i >= GRID || j >= GRID) return 0;
+    switch (city[i][j].district) {
+    case D_HARBOUR: return 2; case D_CANAL: return 3; case D_GARAGE: return x > GX(i) && x < GX(i) + GLEN && z > GZ(j) && z < GZ(j) + GWID ? 4 : 0;
+    case D_INDUSTRY: return 5; case D_FOREST: return 6; case D_AIRPORT: return 7; case D_MOUNTAIN: return fabsf(x - TUNX) < HROAD && cars[0].y < MFLOOR + 4 ? 9 : 8; }
+    return 0;
+}
+static void sights(void) {
+    static float since; static int last;
+    int a = area_at(cars[0].x, cars[0].z);
+    since += DT;
+    if (a != last) { last = a; since = 0; }
+    if (a && a != g.area && since > 0.5f && g.msgt <= 0 && cars[0].wreck <= 0) { g.area = a; say(LN(AREA1, (a - 1) * 2), LN(AREA1, (a - 1) * 2 + 1)); }
+}
+
 static void bonuses(void) {
     Car *p = &cars[0];
     float v = p->vf;
@@ -586,7 +641,17 @@ static void step(const Input *in) {
              p->vx - s * 6, 0.2f, p->vz - c * 6, 0.1f, 0.34f, 0xff60a0ff);
     }
     parts_step();
+    if (rnd() % 8 == 0) {                       /* smoke over the industry */
+        const float *q = chimneys[rnd() & 7];
+        if (q[1] > 0 && hypotf(q[0] - p->x, q[2] - p->z) < 330) part(P_SMOKE, q[0], q[1], q[2], 2.5f, 3, 1, 3.2f, 1.6f, 0xffd8d0dc);
+    }
+    float pl[3]; plane_pos(pl);
+    if (p->wreck <= 0 && fabsf(p->y - pl[1]) < 3.5f && ((fabsf(p->x - pl[0]) < 15 && fabsf(p->z - pl[2]) < 3) || (fabsf(p->x - pl[0]) < 3 && fabsf(p->z - pl[2]) < 14))) {
+        p->vx -= 40; wreck(p, 45);
+        if (p->wreck > 0 && g.state == S_PLAY) { say(L(PLANE), L(PLANESUB)); g.msgt = g.subt = 2.6f; }
+    }
     if (g.state != S_PLAY) return;
+    if (g.mode == G_FREE) sights();
     bonuses();
     if (go) rules();
 }
@@ -598,7 +663,7 @@ static int blocked(float x, float y, float z) {
     const Cell *c = &city[i][j];
     for (int b = 0; b < c->nbox; b++) {
         const Box *q = &c->box[b];
-        if (x > q->x0 - 0.7f && x < q->x1 + 0.7f && z > q->z0 - 0.7f && z < q->z1 + 0.7f && y < q->y1 + 0.5f) return 1;
+        if (x > q->x0 - 0.7f && x < q->x1 + 0.7f && z > q->z0 - 0.7f && z < q->z1 + 0.7f && y < q->y1 + 0.5f && (!q->air || y > q->y0 - 0.5f)) return 1;
     }
     return 0;
 }
@@ -619,8 +684,9 @@ static void camera(float dt) {
     float s = sinf(yaw), c = cosf(yaw), tx = p->x, ty = p->y + 1.15f, tz = p->z, d = 1.5f;
     for (; d < dist; d += 0.5f) if (blocked(tx - s * (d + 0.5f), ty + 1, tz - c * (d + 0.5f))) break;
     if (d > dist) d = dist;
-    float cx = tx - s * d, cz = tz - c * d, cy = p->y + up, h = ground(cx, cz) + 1.1f;
+    float cx = tx - s * d, cz = tz - c * d, cy = p->y + up, h = groundy(cx, cz, p->y + 1.2f) + 1.1f;
     if (cy < h) cy = h;
+    if (fabsf(cx - TUNX) < HROAD && cz > TUN0 - 1 && cz < TUN1 + 1 && p->y < MFLOOR + 4) cy = fminf(cy, MFLOOR + TUNH - 0.8f);
     g.shake = fmaxf(0, g.shake - dt * 1.6f);
     float q = g.shake * 0.35f + (p->boosting ? 0.018f : 0);
     g.cam[0] = cx + (frnd() - 0.5f) * q; g.cam[1] = cy + (frnd() - 0.5f) * q; g.cam[2] = cz + (frnd() - 0.5f) * q;
@@ -642,7 +708,7 @@ void game_init(void) {
     memset(cars, 0, sizeof cars); memset(parts, 0, sizeof parts); memset(&g, 0, sizeof g);
     Car *p = &cars[0];
     p->kind = K_PLAYER; p->model = M_COUPE; p->color = 0xffd86a28; p->boost = 40;
-    p->x = 5 * CELL + 5; p->z = 4 * CELL + 40;
+    p->x = 5 * CELL + 5; p->z = 3 * CELL + 40;
     g.fov = 1.1f;
     title();
     g.camyaw = p->yaw;

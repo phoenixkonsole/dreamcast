@@ -9,7 +9,7 @@
 #include <string.h>
 #include "game.h"
 #include "render.h"
-#define KK_SOUNDS
+#define DD_SOUNDS
 #include "assets.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
@@ -17,17 +17,17 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 static void *load(const char *name, size_t *size) {
     char path[32]; sprintf(path, "/cd/%s", name);
     file_t f = fs_open(path, O_RDONLY);
-    if (f < 0) { printf("KK missing %s\n", path); return NULL; }
+    if (f < 0) { printf("DD missing %s\n", path); return NULL; }
     size_t n = fs_total(f); char *b = memalign(32, (n + 31) & ~31);
     size_t got = 0;
     while (b && got < n) { ssize_t r = fs_read(f, b + got, n - got); if (r <= 0) break; got += r; }
     fs_close(f);
-    if (got != n) { printf("KK cannot read %s\n", path); free(b); return NULL; }
+    if (got != n) { printf("DD cannot read %s\n", path); free(b); return NULL; }
     if (size) *size = n;
     return b;
 }
 static void fail(const char *why) {
-    printf("KK failed: %s\n", why);
+    printf("DD failed: %s\n", why);
     vid_clear(120, 20, 20);
     bfont_draw_str(vram_s + 640 * 220 + 60, 640, 1, why);
     for (;;) thd_sleep(1000);
@@ -65,20 +65,20 @@ static void sound_init(void) {
     char *b = load("SFX.BIN", NULL);
     if (!b) return;
     snd_stream_init();
-    for (int i = 0; i < NSND; i++) if ((snd[i] = snd_sfx_load_raw_buf(b + sndinfo[i].off, sndinfo[i].size, SND_RATE, 16, 1)) == SFXHND_INVALID) printf("KK sound %d failed\n", i);
+    for (int i = 0; i < NSND; i++) if ((snd[i] = snd_sfx_load_raw_buf(b + sndinfo[i].off, sndinfo[i].size, SND_RATE, 16, 1)) == SFXHND_INVALID) printf("DD sound %d failed\n", i);
     free(b);
     ch_engine = looped(SND_ENGINE); ch_skid = looped(SND_SKID); ch_boost = looped(SND_BOOST);
     if (!(music = load("MUSIC.BIN", &musicsize))) return;
     stream = snd_stream_alloc(music_cb, 16384);
     if (stream != SND_STREAM_INVALID) { snd_stream_start_adpcm(stream, SND_RATE, 0); snd_stream_volume(stream, 150); }
-    else printf("KK no stream\n");
+    else printf("DD no stream\n");
 }
 static void sound_frame(void) {
     const Car *p = &cars[0];
     static float rev;
     static const struct { uint32_t e; uint8_t s, vol; } map[] = {
         { E_CRASH, SND_CRASH, 255 }, { E_WRECK, SND_CRASH, 170 }, { E_HIT, SND_HIT, 190 }, { E_PICK, SND_PICK, 200 }, { E_BEEP, SND_BEEP, 210 },
-        { E_GO, SND_GO, 210 }, { E_CHECK, SND_CHECK, 200 }, { E_WHOOSH, SND_WHOOSH, 230 }, { E_WIN, SND_WIN, 230 }, { E_LOSE, SND_LOSE, 230 }, { E_MENU, SND_MENU, 180 }, { E_LAND, SND_HIT, 150 } };
+        { E_GO, SND_GO, 210 }, { E_CHECK, SND_CHECK, 200 }, { E_WHOOSH, SND_WHOOSH, 230 }, { E_WIN, SND_WIN, 230 }, { E_LOSE, SND_LOSE, 230 }, { E_MENU, SND_MENU, 180 }, { E_LAND, SND_HIT, 150 }, { E_SPLASH, SND_SPLASH, 240 } };
     for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++) if (g.events & map[i].e) snd_sfx_play(snd[map[i].s], map[i].vol, 128);
     /* five gears: the pitch falls back with every one */
     static const float top[6] = { 0, 16, 30, 46, 64, 96 };
@@ -121,20 +121,30 @@ static void read_input(Input *in) {
 
 int main(void) {
     vid_set_mode(DM_640x480, PM_RGB565);
-    bfont_draw_str(vram_s + 640 * 228 + 236, 640, 1, "KUPFERKUESTE");
-    printf("KK start\n");
+    bfont_draw_str(vram_s + 640 * 228 + 236, 640, 1, "DULLSVILLE");
+    printf("DD start\n");
     void *tex = load("TEX.BIN", NULL);
     if (!tex) fail("Cannot read TEX.BIN from the CD");
     game_init();
     if (render_init(tex) < 0) fail("Not enough video memory");
     free(tex);
     sound_init();
-    printf("KK ready\n");
+    printf("DD ready\n");
     malloc_stats();
     uint64_t last = timer_us_gettime64(), mark = last, busy = 0, worst = 0; int frames = 0, maxq = 0, state = -1;
     for (;;) {
         uint64_t now = timer_us_gettime64(); float dt = (now - last) * 1e-6f; last = now;
         Input in; read_input(&in);
+#ifdef DD_TOUR                                    /* make TOUR=1: stands at every sight for the pictures */
+        {
+            static const float at[][5] = { { 5 * CELL + 5, 830, 6, 0, 17 }, { 165, 1290, 5, 0, 0 }, { 110, 1240, 60, 1.4f, 0 }, { 165, 1100, 5, 0, 0 }, { 1008, 1025, 30, 3.0f, 0 }, { 992, 975, 5, 0.3f, 0 }, { 1016, 1020, 12.8f, 0, 0 },
+                { 1500, RUNZ, 5, -1.57f, 26 }, { 1200, 1400, 5, 1.2f, 30 }, { 480, 1330, 5, 0, 0 }, { 300, -30, 3, 1.4f, 0 }, { 1300, 560, 5, 0.6f, 0 }, { 1190, 30, 5, 0.8f, 0 }, { 880, 800, 5, 0, 0 }, { 805, 836, 5, 0, 21 }, { 772, 830, 5, 0.55f, 21 } };
+            static int k = -1; static float t = 99; t += dt;
+            if (t > 3) { t = 0; k = (k + 1) % 16; printf("DD spot %d\n", k); if (g.state == S_TITLE) game_start(G_FREE); g.autopilot = 0; g.t = at[k][4]; g.camyaw = at[k][3]; g.msgt = 0; }
+            Car *c = &cars[0]; if (t < 0.1f) { c->x = at[k][0]; c->z = at[k][1]; c->y = groundy(c->x, c->z, at[k][2]); }
+            c->yaw = at[k][3]; c->vx = c->vy = c->vz = 0; c->wreck = 0; c->safe = 0; g.slow = 1;
+        }
+#endif
         game_frame(&in, dt);
         sound_frame();
         uint64_t a = timer_us_gettime64();
@@ -144,9 +154,9 @@ int main(void) {
         uint64_t used = (a - now) + (timer_us_gettime64() - b);
         busy += used; if (used > worst) worst = used;
         if (stat_quads > maxq) maxq = stat_quads;
-        if (g.state != state) { state = g.state; printf("KK state %d mode %d\n", g.state, g.mode); }
+        if (g.state != state) { state = g.state; printf("DD state %d mode %d\n", g.state, g.mode); }
         if (++frames == 300) {
-            printf("KK fps %.1f cpu %.1f ms worst %.1f quads %d at %.0f %.0f v %.0f\n", 300e6 / (double)(now - mark), (double)busy / 300e3, (double)worst / 1e3, maxq,
+            printf("DD fps %.1f cpu %.1f ms worst %.1f quads %d at %.0f %.0f v %.0f\n", 300e6 / (double)(now - mark), (double)busy / 300e3, (double)worst / 1e3, maxq,
                    (double)cars[0].x, (double)cars[0].z, (double)cars[0].vf);
             mark = now; busy = worst = 0; frames = maxq = 0;
         }

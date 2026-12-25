@@ -6,7 +6,7 @@
 #include <string.h>
 #include "game.h"
 #include "render.h"
-#define KK_TABLES
+#define DD_TABLES
 #include "assets.h"
 
 #define NEARZ 0.4f
@@ -15,11 +15,12 @@
 int stat_quads;
 
 typedef struct { float p[4][3], uv[4][2]; uint32_t c[4]; } Quad;
-typedef struct { Quad *q; int start[NTEX + 2]; float cx, cz; } Chunk;      /* the last group: ink hulls */
+typedef struct { Quad *q; int start[NTEX + 2]; float cx, cz, r; } Chunk;      /* the last group: ink hulls */
 #define T_INK NTEX
-static Chunk chunks[GRID + 1][GRID + 1];
+#define MAXEXTRA 72
+static Chunk chunks[GRID + 1][GRID + 1], extra[MAXEXTRA]; static int nextra;
 static pvr_ptr_t vram[NTEX];
-static pvr_poly_hdr_t h_tex[NTEX], h_ink, h_flat, h_car, h_sky, h_tree, h_cloud, h_fx, h_font, h_trans;
+static pvr_poly_hdr_t h_tex[NTEX], h_ink, h_flat, h_car, h_sky, h_tree[3], h_cloud, h_fx, h_font, h_trans;
 static matrix_t view __attribute__((aligned(32)));
 static float F, camr[3], camu[3], camf[3];
 
@@ -99,12 +100,23 @@ static void wall(int tex, const Box *b, int side, float y0, float y1, float tu, 
     float p[4][3] = { { ax, y0, az }, { ax, y1, az }, { bx, y1, bz }, { bx, y0, bz } }, uv[4][2] = { { 0, v }, { 0, 0 }, { n, 0 }, { n, v } };
     add(tex, p, uv, tex == T_INK ? INKC : mul(c, sidelight[side]));
 }
+/* seen from below */
+static void under(float x0, float z0, float x1, float z1, float a, float b, float c, float d, int tex, uint32_t col) {
+    float p[4][3] = { { x0, a, z0 }, { x1, d, z0 }, { x1, c, z1 }, { x0, b, z1 } }, uv[4][2] = { { 0, 0 }, { (x1 - x0) / 16, 0 }, { (x1 - x0) / 16, (z1 - z0) / 16 }, { 0, (z1 - z0) / 16 } };
+    add(tex, p, uv, col);
+}
+static void both(int tex, float ax, float az, float bx, float bz, float y0, float y1, float ya, float yb, uint32_t c) {     /* a thin wall, y0..y1 at a, ya..yb at b */
+    float p[4][3] = { { ax, y0, az }, { ax, y1, az }, { bx, yb, bz }, { bx, ya, bz } }, q[4][3], n = (fabsf(ax - bx) + fabsf(az - bz)) / 8, uv[4][2] = { { 0, 1 }, { 0, 0 }, { n, 0 }, { n, 1 } };
+    for (int i = 0; i < 4; i++) memcpy(q[i], p[3 - i], 12);
+    add(tex, p, uv, c); add(tex, q, uv, c);
+}
 static void building(const Box *b, int variant) {
     static const uint8_t tx[] = { T_GLASS, T_OFFICE, T_BRICK, T_PLASTER, T_SHED, T_SHED };
-    int kind = b->kind, shop = kind <= B_PLASTER;
+    int kind = b->kind, shop = kind <= B_PLASTER && b->y1 - b->y0 > 8 && b->x1 - b->x0 > 10;
     float hi = fmaxf(fmaxf(ground(b->x0, b->z0), ground(b->x1, b->z0)), fmaxf(ground(b->x0, b->z1), ground(b->x1, b->z1)));
     float y = shop ? hi + 5 : b->y0;
     for (int s = 0; s < 4; s++) {
+        if (b->x1 - b->x0 < 6 || b->z1 - b->z0 < 6) { wall(tx[kind], b, s, y, b->y1, 8, 16, b->tint, 0); wall(T_INK, b, s, b->y0, b->y1 + 0.12f, 0, 0, INKC, 0.12f); continue; }
         if (shop) {
             if (hi - b->y0 > 0.05f) wall(T_SHED, b, s, b->y0, hi, 16, 0, 0xff706888, 0);
             wall(T_SHOP, b, s, hi, y, 32, 0, 0xffffffff, 0);
@@ -115,11 +127,13 @@ static void building(const Box *b, int variant) {
     floor4(T_ROOF, b->x0, b->z0, b->x1, b->z1, b->y1, b->y1, b->y1, b->y1, 16, 16, 0, kind >= B_SHED ? b->tint : 0xffffffff);
     float o = 0.35f, t = b->y1 + 0.35f;
     floor4(T_INK, b->x0 - o, b->z0 - o, b->x1 + o, b->z1 + o, t, t, t, t, 0, 0, 0, INKC);
-    if (kind <= B_OFFICE && variant % 4 == 0) {
+    if (b->air) under(b->x0, b->z0, b->x1, b->z1, b->y0, b->y0, b->y0, b->y0, T_SHED, 0xff8078a0);
+    if (kind <= B_OFFICE && b->y1 - hi > 24 && b->x1 - b->x0 > 24 && variant % 4 == 0) {
+        int ad = (int[]){ T_SIGN, T_SIGN2, T_SIGN3 }[variant / 4 % 3], ad2 = (int[]){ T_SIGN2, T_SIGN3, T_SIGN }[variant / 4 % 3];
         Box s = *b; float m = (b->x0 + b->x1) / 2; s.x0 = m - 11; s.x1 = m + 11;
-        wall(T_SIGN, &s, 0, hi + 9, hi + 20, 0, 0, 0xffffffff, 0.25f);
+        wall(ad, &s, 0, hi + 9, hi + 20, 0, 0, 0xffffffff, 0.25f);
         s = *b; m = (b->z0 + b->z1) / 2; s.z0 = m - 11; s.z1 = m + 11;
-        wall(T_SIGN, &s, variant & 4 ? 1 : 3, hi + 9, hi + 20, 0, 0, 0xffffffff, 0.25f);
+        wall(ad2, &s, variant & 4 ? 1 : 3, hi + 9, hi + 20, 0, 0, 0xffffffff, 0.25f);
     }
 }
 static void ramp(const Ramp *r) {
@@ -136,41 +150,168 @@ static void ramp(const Ramp *r) {
     RQ(0, 4, 2, 2, 0xffc06818); RQ(1, 3, 3, 5, 0xffc06818);
 }
 static void quay(float x0, float z0, float x1, float z1, float y, int side) {     /* the wall towards the sea */
-    Box b = { x0, z0, x1, z1, 0, 0, 0, 0 };
+    Box b = { x0, z0, x1, z1, 0, 0, 0, 0, 0 };
     wall(T_SHED, &b, side, y, y + 1, 8, 1, 0xffff7840, 0);
     wall(T_SHED, &b, (side + 2) & 3, -1, y + 1, 8, 4, 0xffa090a8, 0);
     floor4(T_WALK, x0, z0, x1, z1, y + 1, y + 1, y + 1, y + 1, 4, 4, 0, 0xffffffff);
 }
 
-static void make_chunk(int i, int j) {
-    float x = i * CELL, z = j * CELL, h = hmap[i][j], r = HROAD;
+static void finish_chunk(Chunk *k, float cx, float cz, float r) {
+    k->q = memalign(32, nbuild * sizeof(Quad) + 32); k->cx = cx; k->cz = cz; k->r = r;
+    if (nbuild >= maxbuild) printf("DD a chunk is full\n");
+    int n = 0;
+    for (int t = 0; t <= NTEX; t++) { k->start[t] = n; for (int q = 0; q < nbuild; q++) if (btex[q] == t) k->q[n++] = build[q]; }
+    k->start[NTEX + 1] = n; nbuild = 0;
+}
+static void parking(int i, int j) {
+    float x = GX(i), z = GZ(j), h = MFLOOR;
+    static const float X[4] = { 0, GR0, GR1, GLEN };
+    for (int k = 0; k <= GLEV; k++) {
+        float y = h + k * GH, lo = y - 0.35f; uint32_t c = k & 1 ? 0xffd8d4e8 : 0xffe8e0d8;
+        if (k) { floor4(T_WALK, x, z + (k == GLEV ? 16 : GSTRIP), x + GLEN, z + GWID - GSTRIP, y, y, y, y, 16, 16, 0, c); under(x, z + GSTRIP, x + GLEN, z + GWID - GSTRIP, lo, lo, lo, lo, T_WALK, 0xff8880a8); }
+        for (int p = 0; p < 2; p++) {
+            float z0 = p ? z + GWID - GSTRIP : z, z1 = z0 + GSTRIP;
+            for (int e = 0; e < 3; e++) if (k && (e != 1 || garage_deck(k, p))) {
+                if (k == GLEV && p == 0) { if (e != 1) floor4(T_WALK, x + X[e], z0, x + X[e + 1], z0 + 16, y, y, y, y, 16, 16, 0, c); }
+                else floor4(T_WALK, x + X[e], z0, x + X[e + 1], z1, y, y, y, y, 16, 16, 0, c);
+                under(x + X[e], z0, x + X[e + 1], z1, lo, lo, lo, lo, T_WALK, 0xff8880a8);
+            }
+            if (k < GLEV && (k & 1) == p) {
+                float a = p ? y + GH : y, b = p ? y : y + GH, zi = p ? z0 : z1;
+                floor4(T_ROOF, x + GR0, z0, x + GR1, z1, a, a, b, b, 40, 40, 0, 0xffffc840);
+                under(x + GR0, z0, x + GR1, z1, a - .3f, a - .3f, b - .3f, b - .3f, T_WALK, 0xff8880a8);
+                both(T_SHED, x + GR0, zi, x + GR1, zi, a - .3f, a + .1f, b - .3f, b + .1f, 0xffe85038);
+            }
+        }
+        if (!k) continue;
+        uint32_t w = 0xff58b0b0;
+        both(T_SHED, x, z, x, z + GWID, lo, y + .9f, lo, y + .9f, w); both(T_SHED, x + GLEN, z, x + GLEN, z + GWID, lo, y + .9f, lo, y + .9f, w);
+        both(T_SHED, x, z + GWID, x + GLEN, z + GWID, lo, y + .9f, lo, y + .9f, w);
+        both(T_SHED, x, z, x + (k == GLEV ? 38 : GLEN), z, lo, y + .9f, lo, y + .9f, w);
+        if (k == GLEV) {
+            both(T_SHED, x + 58, z, x + GLEN, z, lo, y + .9f, lo, y + .9f, w);
+            float t = y + 16 * 0.11f;                   /* the jump */
+            floor4(T_WALK, x + GR0, z, x + 38, z + 16, y, y, y, y, 16, 16, 0, c); floor4(T_WALK, x + 58, z, x + GR1, z + 16, y, y, y, y, 16, 16, 0, c);
+            floor4(T_SHED, x + 38, z, x + 58, z + 16, t, y, y, t, 8, 16, 0, 0xffffc828);
+            both(T_SHED, x + 38, z, x + 38, z + 16, y, t, y, y + .02f, 0xffc06818); both(T_SHED, x + 58, z, x + 58, z + 16, y, t, y, y + .02f, 0xffc06818); both(T_SHED, x + 38, z, x + 58, z, y, t, y, t, 0xffc06818);
+        }
+    }
+}
+static void mountain_chunks(void) {
+    static float path[NPATH];
+    for (int a = 0; a + 1 < MN; a += 7) for (int b = 0; b + 1 < MN; b += 7) {
+        for (int i = a; i < a + 7 && i + 1 < MN; i++) for (int j = b; j < b + 7 && j + 1 < MN; j++) {
+            float x0 = MX0 + mbreak[i], x1 = MX0 + mbreak[i + 1], z0 = MZ0 + mountain_z(j), z1 = MZ0 + mountain_z(j + 1);
+            if (x1 <= x0 || z1 <= z0) continue;
+            if (i == MCOR && (z1 <= TUN0 + 1 || z0 >= TUN1 - 1)) continue;              /* the open cut */
+            float h[4] = { mheight[i][j], mheight[i][j + 1], mheight[i + 1][j + 1], mheight[i + 1][j] };
+            float p[4][3] = { { x1, h[3], z0 }, { x0, h[0], z0 }, { x0, h[1], z1 }, { x1, h[2], z1 } }, uv[4][2];      /* the diagonal of mountain() */
+            for (int k = 0; k < 4; k++) { uv[k][0] = p[k][0] / 11; uv[k][1] = p[k][2] / 11; }
+            float sx = (h[3] + h[2] - h[0] - h[1]) / (2 * (x1 - x0)), sz = (h[1] + h[2] - h[0] - h[3]) / (2 * (z1 - z0)), l = (0.74f - 0.42f * sx + 0.52f * sz) / sqrtf(1 + sx * sx + sz * sz);
+            uint32_t c = l > 0.72f ? 0xffffffff : l > 0.45f ? 0xffd0c8e0 : 0xff9890b8;
+            if (sx * sx + sz * sz > 0.30f) add(T_DIRT, p, uv, c); else add(T_GRASS, p, uv, c);
+        }
+        int m = a + 7 < MN ? a + 7 : MN - 1, n = b + 7 < MN ? b + 7 : MN - 1;
+        float x = MX0 + (mbreak[a] + mbreak[m]) / 2, z = MZ0 + (mountain_z(b) + mountain_z(n)) / 2;
+        if (nbuild && nextra < MAXEXTRA) finish_chunk(&extra[nextra++], x, z, 42);
+        nbuild = 0;
+    }
+    /* the winding road: a ribbon a little above the ground */
+    for (int k = 1; k < NPATH; k++) path[k] = path[k - 1] + hypotf(mpath[k][0] - mpath[k - 1][0], mpath[k][2] - mpath[k - 1][2]);
+    for (int k = 0; k + 1 < NPATH; k++) {
+        float e[2][3][3];
+        for (int s = 0; s < 2; s++) {
+            int m = k + s, a = m ? m - 1 : 0, b = m + 1 < NPATH ? m + 1 : m;
+            float dx = mpath[b][0] - mpath[a][0], dz = mpath[b][2] - mpath[a][2], l = hypotf(dx, dz) + 1e-5f;
+            for (int t = 0; t < 3; t++) {
+                float *q = e[s][t], o = (t - 1) * 6.5f;
+                q[0] = MX0 + mpath[m][0] + dz / l * o; q[2] = MZ0 + mpath[m][2] - dx / l * o;
+                q[1] = q[2] < MZ0 || q[2] > MZ0 + MSIZE ? MFLOOR + 0.06f : mountain(MX0 + mpath[m][0] + dz / l * o * 0.98f, q[2]) + 0.06f;
+            }
+        }
+        for (int t = 0; t < 2; t++) {
+            float p[4][3], v0 = path[k] / 28, v1 = path[k + 1] / 28, u0 = t ? 0.51f : 0.02f, u1 = t ? 0.98f : 0.51f;
+            memcpy(p[0], e[0][t], 12); memcpy(p[1], e[1][t], 12); memcpy(p[2], e[1][t + 1], 12); memcpy(p[3], e[0][t + 1], 12);
+            float uv[4][2] = { { u0, v0 }, { u0, v1 }, { u1, v1 }, { u1, v0 } };
+            add(T_ROAD, p, uv, 0xffffffff);
+        }
+        if (nbuild >= 60 || k == NPATH - 2) { if (nextra < MAXEXTRA) finish_chunk(&extra[nextra++], MX0 + mpath[k - (k % 30) / 2][0], MZ0 + mpath[k - (k % 30) / 2][2], 90); nbuild = 0; }
+    }
+    /* cut and tunnel */
+    float x0 = TUNX - HROAD, x1 = TUNX + HROAD, f = MFLOOR, t = f + TUNH;
+    floor4(T_ROAD, x0, MZ0, x1, TUN0, f, f, f, f, 0, ROADW, 0, 0xffffffff); floor4(T_ROAD, x0, TUN1, x1, MZ0 + MSIZE, f, f, f, f, 0, ROADW, 0, 0xffffffff);
+    for (float z = TUN0; z < TUN1 - 1; z += 24) {
+        floor4(T_ROAD, x0, z, x1, z + 24, f, f, f, f, 0, ROADW, 0, 0xffb0a8c8);
+        both(T_SHED, x0, z, x0, z + 24, f, t, f, t, 0xffd0a868); both(T_SHED, x1, z, x1, z + 24, f, t, f, t, 0xffd0a868);
+        under(x0, z, x1, z + 24, t, t, t, t, T_SHED, 0xff585078);
+        for (int s = -1; s <= 1; s += 2) under(TUNX + s * 7 - 1, z + 9, TUNX + s * 7 + 1, z + 15, t - .1f, t - .1f, t - .1f, t - .1f, T_RAMP, 0xfffff0a0);
+    }
+    for (int b = 0; b + 1 < MN; b++) {
+        float z0 = MZ0 + mountain_z(b), z1 = MZ0 + mountain_z(b + 1);
+        if (z1 <= z0 || (z0 >= TUN0 - 1 && z1 <= TUN1 + 1)) continue;
+        for (int s = 0; s < 2; s++) both(T_WALK, s ? x1 : x0, z0, s ? x1 : x0, z1, f, mheight[MCOR + s][b], f, mheight[MCOR + s][b + 1], 0xffb0a8c0);
+    }
+    for (int e = 0; e < 2; e++) {
+        float z = e ? TUN1 : TUN0; int b = 0; while (b < MN - 1 && MZ0 + mountain_z(b) < z - 1) b++;
+        both(T_WALK, x0, z, x1, z, t, mheight[MCOR][b], t, mheight[MCOR + 1][b], 0xffe0d0c0);
+    }
+    if (nextra < MAXEXTRA) finish_chunk(&extra[nextra++], TUNX, MZ0 + MSIZE / 2, 160);
     nbuild = 0;
-    floor4(T_CROSS, x - r, z - r, x + r, z + r, h, h, h, h, 0, 0, 0, 0xffffffff);
-    if (i < GRID) floor4(T_ROAD, x + r, z - r, x + CELL - r, z + r, h, h, hmap[i + 1][j], hmap[i + 1][j], ROADW, 0, 1, 0xffffffff);
-    if (j < GRID) floor4(T_ROAD, x - r, z + r, x + r, z + CELL - r, h, hmap[i][j + 1], hmap[i][j + 1], h, 0, ROADW, 0, 0xffffffff);
-    float e = 1.5f, L = CELL;
+}
+static void airport_chunk(int i) {
+    float x = i * CELL + (i == 7 ? HROAD : 0), x1 = (i + 1) * CELL - (i == 9 ? HROAD : 0), z = 8 * CELL + HROAD, f = MFLOOR, r0 = RUNZ - RUNW / 2, r1 = RUNZ + RUNW / 2, e = GRID * CELL - HROAD;
+    floor4(T_WALK, x, z, x1, z + 80, f, f, f, f, 40, 40, 0, 0xffc8c4d8); floor4(T_GRASS, x, z + 80, x1, r0, f, f, f, f, 11, 11, 0, 0xffffffff);
+    floor4(T_GRASS, x, r1, x1, e, f, f, f, f, 11, 11, 0, 0xffffffff);
+    float p[4][3] = { { x, f, r0 }, { x, f, r1 }, { x1, f, r1 }, { x1, f, r0 } }, uv[4][2] = { { x / 20, 1 }, { x / 20, 0 }, { x1 / 20, 0 }, { x1 / 20, 1 } };
+    add(T_RUNWAY, p, uv, 0xffffffff);
+}
+static void side(float x0, float z0, float x1, float z1, uint32_t c) { both(T_SHED, x0, z0, x1, z1, -3, MFLOOR, -3, MFLOOR, c); }
+
+static void make_chunk(int i, int j) {
+    float x = i * CELL, z = j * CELL, h = hmap[i][j], r = HROAD, L = CELL;
+    nbuild = 0;
+    int hidden = (i == 1 && j == 8) || (i >= 8 && i <= 9 && j == 9), dirt = i == 3 && j == 9;
+    if (!hidden) floor4(dirt ? T_DIRT : T_CROSS, x - r, z - r, x + r, z + r, h, h, h, h, 0, 0, 0, 0xffffffff);
+    int sx = i < GRID && street(i, j, i + 1, j), sz = j < GRID && street(i, j, i, j + 1);
+    int fx = j == 9 && (i == 2 || i == 3), fz = i == 3 && j >= 8 && j < GRID;                  /* tracks in the forest */
+    if (sx || fx) floor4(sx ? T_ROAD : T_DIRT, x + r, z - r, x + L - r, z + r, h, h, hmap[i + 1][j], hmap[i + 1][j], ROADW, 0, 1, 0xffffffff);
+    if (sz && j == CANAL) {
+        floor4(T_ROAD, x - r, z + r, x + r, CANAL0, h, h, h, h, 0, ROADW, 0, 0xffffffff); floor4(T_ROAD, x - r, CANAL1, x + r, z + L - r, h, h, h, h, 0, ROADW, 0, 0xffffffff);
+        if (!ISDRAW(i)) {
+            floor4(T_ROAD, x - r, CANAL0, x + r, CANAL1, h, h, h, h, 0, ROADW, 0, 0xffffffff);
+            for (int s = -1; s <= 1; s += 2) both(T_SHED, x + s * r, CANAL0, x + s * r, CANAL1, h - 2, h + 1, h - 2, h + 1, 0xff58b0b0);
+        } else for (int s = -1; s <= 1; s += 2) for (int e = 0; e < 2; e++) {                    /* towers */
+            float a = x + s * (r + 1.5f), b = e ? CANAL1 + 2 : CANAL0 - 2; Box t = { a - 1.4f, b - 1.4f, a + 1.4f, b + 1.4f, h, h + 8, B_BRICK, 0, 0xffe8a090 };
+            for (int k = 0; k < 4; k++) { wall(T_SHED, &t, k, h, h + 8, 8, 8, 0xffe85038, 0); wall(T_INK, &t, k, h, h + 8.15f, 0, 0, INKC, 0.15f); }
+            floor4(T_ROOF, t.x0, t.z0, t.x1, t.z1, h + 8, h + 8, h + 8, h + 8, 0, 0, 0, 0xffffc840);
+        }
+    } else if (sz && !(i == 1 && (j == 7 || j == 8))) floor4(T_ROAD, x - r, z + r, x + r, z + L - r, h, hmap[i][j + 1], hmap[i][j + 1], h, 0, ROADW, 0, 0xffffffff);
+    else if (fz) floor4(T_DIRT, x - r, z + r, x + r, z + L - r, h, hmap[i][j + 1], hmap[i][j + 1], h, 0, ROADW, 0, 0xffffffff);
+    float e = 1.5f;
     if (i == 0 && j < GRID) quay(x - r - 2 * e, z - r - e, x - r, z - r - e + L + (j == GRID - 1 ? 2 * r + 2 * e : 0), h, 1);
     if (i == GRID && j < GRID) quay(x + r, z - r - e, x + r + 2 * e, z - r - e + L + (j == GRID - 1 ? 2 * r + 2 * e : 0), h, 3);
-    if (j == 0 && i < GRID) quay(x - r - e, z - r - 2 * e, x - r - e + L + (i == GRID - 1 ? 2 * r + 2 * e : 0), z - r, h, 2);
+    if (j == 0 && i < GRID && i >= 7) quay(x - r - e, z - r - 2 * e, x - r - e + L + (i == GRID - 1 ? 2 * r + 2 * e : 0), z - r, h, 2);
+    if (j == 0 && i < 7) floor4(T_SAND, x - r - (i ? 0 : 60), -75, x - r + L, -r, 4 - 61 * .09f, 4, 4, 4 - 61 * .09f, 16, 16, 0, 0xffffffff);
     if (j == GRID && i < GRID) quay(x - r - e, z + r, x - r - e + L + (i == GRID - 1 ? 2 * r + 2 * e : 0), z + r + 2 * e, h, 0);
     if (i < GRID && j < GRID) {
         const Cell *c = &city[i][j];
         float a = hmap[i][j], b = hmap[i][j + 1], d = hmap[i + 1][j + 1], f = hmap[i + 1][j], w = CELL - ROADW;
-        int n = a == b && b == d && d == f ? 1 : 4, tex = c->district == D_PARK ? T_GRASS : T_WALK;
+        int n = a == b && b == d && d == f ? 1 : 4, tex = c->district == D_PARK || c->district == D_FOREST ? T_GRASS : T_WALK;
 #define BL(u, v) ((a + (f - a) * (u)) * (1 - (v)) + (b + (d - b) * (u)) * (v))
-        for (int p = 0; p < n; p++) for (int q = 0; q < n; q++) {
+        if (c->district == D_CANAL) {
+            floor4(T_GRASS, x + r, z + r, x + r + w, CANAL0, h, h, h, h, 11, 11, 0, 0xffffffff); floor4(T_GRASS, x + r, CANAL1, x + r + w, z + r + w, h, h, h, h, 11, 11, 0, 0xffffffff);
+            side(x - r, CANAL0, x + L - r, CANAL0, 0xffc0b0b8); side(x - r, CANAL1, x + L - r, CANAL1, 0xff9088b0);
+        } else if (c->district == D_AIRPORT) { if (j == 8) airport_chunk(i); }
+        else if (c->district != D_MOUNTAIN) for (int p = 0; p < n; p++) for (int q = 0; q < n; q++) {
             float u0 = (float)p / n, u1 = (p + 1.0f) / n, v0 = (float)q / n, v1 = (q + 1.0f) / n;
             floor4(tex, x + r + w * u0, z + r + w * v0, x + r + w * u1, z + r + w * v1, BL(u0, v0), BL(u0, v1), BL(u1, v1), BL(u1, v0),
-                   tex == T_GRASS ? 11 : 8.25f, tex == T_GRASS ? 11 : 8.25f, 0, c->district == D_HARBOUR ? 0xffb8b4c8 : 0xffffffff);
+                   tex == T_GRASS ? 11 : 8.25f, tex == T_GRASS ? 11 : 8.25f, 0, c->district == D_HARBOUR || c->district == D_INDUSTRY ? 0xffb8b4c8 : 0xffffffff);
         }
+        if (c->district == D_GARAGE) parking(i, j);
         for (int k = 0; k < c->nbox; k++) building(&c->box[k], i * 5 + j * 3 + k);
         for (int k = 0; k < c->nramp; k++) ramp(&c->ramp[k]);
     }
-    Chunk *k = &chunks[i][j];
-    k->q = memalign(32, nbuild * sizeof(Quad)); k->cx = x + CELL / 2 - r; k->cz = z + CELL / 2 - r;
-    int n = 0;
-    for (int t = 0; t <= NTEX; t++) { k->start[t] = n; for (int q = 0; q < nbuild; q++) if (btex[q] == t) k->q[n++] = build[q]; }
-    k->start[NTEX + 1] = n;
+    finish_chunk(&chunks[i][j], x + CELL / 2 - r, z + CELL / 2 - r, j == 8 && i >= 7 ? 260 : 118);
 }
 
 /* --------------------------------------------------------------- cars */
@@ -178,7 +319,7 @@ enum { C_PAINT, C_GLASS, C_DARK, C_LIGHT, C_TAIL, C_RIM, C_TRIM, NMAT };
 typedef struct { float p[3], n[3]; } MV;
 typedef struct { uint8_t v[4], mat; } MQ;
 typedef struct { int nv, nq; MV v[176]; MQ q[176]; } Mesh;
-static Mesh model[NMODEL], wheel, cube;
+static Mesh model[NMODEL], wheel, cube, plane;
 static float wheelpos[NMODEL][3];      /* half track, front, rear */
 
 static void mq(Mesh *m, int a, int b, int c, int d, int mat) {
@@ -235,6 +376,7 @@ static void lights(Mesh *m, float w, float front, float rear, float yf, float yr
         panel(m, lo, yf, hi, yf + 0.15f, front + 0.03f, C_LIGHT); panel(m, lo, yr, hi, yr + 0.15f, rear - 0.03f, C_TAIL);
     }
 }
+#define LOFTP(a) loft(&plane, a, sizeof a / sizeof a[0], 0)
 static void make_models(void) {
     static const float coupe[][6] = { { -2.1f, .8f, .42f, .82f, .92f, .7f }, { -1.75f, .92f, .24f, .86f, .96f, .74f }, { -.75f, .95f, .2f, .84f, 1.24f, .6f },
         { .05f, .94f, .2f, .82f, 1.27f, .6f }, { .85f, .92f, .2f, .78f, .86f, .72f }, { 1.75f, .88f, .22f, .62f, .7f, .66f }, { 2.1f, .7f, .32f, .52f, .56f, .52f } };
@@ -266,8 +408,24 @@ static void make_models(void) {
     for (int k = 0; k < 4; k++) mv(&wheel, 0.14f, 0.21f * cosf(k * PI / 2), 0.21f * sinf(k * PI / 2));
     mq(&wheel, b, b + 1, b + 2, b + 3, C_RIM);
     normals(&wheel);
-    static const float cb[][6] = { { -.7f, .7f, 0, 1.3f, 1.4f, .7f }, { .7f, .7f, 0, 1.3f, 1.4f, .7f } };
-    loft(&cube, cb, 2, 0); normals(&cube);
+    /* a paper cup with a sleeve: eight sides, wider at the top */
+    static const float ring[5][2] = { { 0, .5f }, { .5f, .58f }, { 1.1f, .68f }, { 1.5f, .74f }, { 1.62f, .8f } };
+    for (int l = 0; l < 5; l++) for (int k = 0; k < 8; k++) mv(&cube, ring[l][1] * cosf(k * PI / 4), ring[l][0], ring[l][1] * sinf(k * PI / 4));
+    for (int l = 0; l < 4; l++) for (int k = 0; k < 8; k++) { int n = (k + 1) & 7; mq(&cube, l * 8 + n, l * 8 + 8 + n, l * 8 + 8 + k, l * 8 + k, l == 1 ? C_PAINT : l == 3 ? C_DARK : C_RIM); }
+    for (int k = 0; k < 3; k++) mq(&cube, 32, 32 + ((2 * k + 3) & 7), 32 + 2 * k + 2, 32 + 2 * k + 1, C_DARK);
+    normals(&cube);
+    static const float hull[][6] = { { -15, .5f, 3.4f, 4.0f, 4.3f, .3f }, { -9, 1.6f, 1.9f, 3.5f, 4.4f, 1.0f }, { 9, 1.9f, 1.2f, 3.2f, 4.4f, 1.1f }, { 13, 1.6f, 1.3f, 2.8f, 3.7f, .9f }, { 15.5f, .5f, 1.9f, 2.4f, 2.7f, .3f } };
+    static const float wings[][6] = { { -3.2f, 14, 1.9f, 2.05f, 2.2f, 13.6f }, { 2.4f, 14, 1.8f, 2.0f, 2.2f, 13.6f } };
+    static const float tail[][6] = { { -15, 5, 4.0f, 4.1f, 4.2f, 4.8f }, { -12.4f, 5, 3.9f, 4.05f, 4.2f, 4.8f } };
+    static const float fin[][6] = { { -15.4f, .22f, 4, 6, 8.2f, .16f }, { -13.4f, .22f, 4, 6, 8.2f, .16f }, { -10.5f, .22f, 4, 4.2f, 4.4f, .16f } };
+    LOFTP(hull); LOFTP(wings); LOFTP(tail); LOFTP(fin);
+    for (int e = 0; e < 2; e++) {
+        float en[2][6] = { { -1.6f, .8f, .5f, 1.2f, 1.8f, .5f }, { 2.6f, .8f, .5f, 1.2f, 1.8f, .5f } };
+        int v = plane.nv; loft(&plane, en, 2, 0);
+        for (; v < plane.nv; v++) plane.v[v].p[0] += e ? 5.5f : -5.5f;
+    }
+    for (int i = 0; i < plane.nq; i++) if (plane.q[i].mat == C_TRIM) plane.q[i].mat = C_RIM;
+    normals(&plane);
 }
 
 static const float sun[3] = { 0.42f, 0.74f, -0.52f };
@@ -314,6 +472,7 @@ static int visible(float x, float z, float r, float far) {
     float dx = x - g.cam[0], dz = z - g.cam[2], d = dx * camf[0] + dz * camf[2], s = dx * camr[0] + dz * camr[2];
     return d > -r && d < far + r && fabsf(s) < (d > 0 ? d : 0) * (330 / F) + r * 1.5f;
 }
+static float fast_ground(const Car *c, float x, float z) { return c->wreck > 0 ? groundy(x, z, c->y + 1) : groundy(x, z, c->y); }
 static void draw_cars(int ink) {
     for (int i = 0; i < NCAR; i++) {
         const Car *c = &cars[i];
@@ -337,7 +496,17 @@ static void draw_cars(int ink) {
             draw_mesh(&wheel, &w, pal, 0, ink);
         }
     }
-    static const uint32_t cp[NMAT] = { 0xffff8a30, 0xffff8a30, 0xffff8a30, 0xffffffff, 0xffffffff, 0xffffffff, 0xffc05820 };
+    static const uint32_t cp[NMAT] = { 0xffc07840, 0xffffffff, 0xff704830, 0xffffffff, 0xffffffff, 0xffffffff, 0xffc05820 };
+    static const uint32_t pp[2][NMAT] = { { 0xffffffff, 0, 0, 0, 0, 0xffe85038, 0 }, { 0xfff0e0c0, 0, 0, 0, 0, 0xff3890b0, 0 } };
+    static const float parked[3][3] = { { 1232, 1394, 2.6f }, { 1330, 1398, 3.5f }, { 1500, 1396, 2.9f } };
+    for (int i = 0; i < 4; i++) {
+        float p[3] = { 0, MFLOOR, 0 }, yaw = -PI / 2, tilt = 0;
+        if (i < 3) { p[0] = parked[i][0]; p[2] = parked[i][1]; yaw = parked[i][2]; } else { plane_pos(p); if (p[1] > MFLOOR + 0.1f) tilt = p[0] > 1360 ? 0.03f : 0.14f; }
+        if (!visible(p[0], p[2], 18, i < 3 ? 320 : 480)) continue;
+        float s = sinf(yaw), k = cosf(yaw), a = sinf(tilt), b = cosf(tilt);
+        Frame f = { { { k, 0, -s }, { -s * a, b, -k * a }, { s * b, a, k * b } }, { p[0], p[1], p[2] } };
+        draw_mesh(&plane, &f, pp[i & 1], 0, ink);
+    }
     for (int i = 0; i < NCRATE; i++) {
         const Crate *c = &crates[i];
         if (c->taken || !visible(c->x, c->z, 3, 200)) continue;
@@ -383,10 +552,14 @@ static void water(void) {
         for (int k = 0; k < 4; k++) { project(X[k], 0, Z[k], &t[k]); t[k].u = X[k] / 40 + w; t[k].v = Z[k] / 40 + g.t * 0.03f; t[k].c = 0xffffffff; }
         quad(t);
     }
+    float X[4] = { -20, -20, WORLD + 20, WORLD + 20 }, Z[4] = { CANAL0, CANAL1, CANAL1, CANAL0 }; TV t[4];
+    for (int k = 0; k < 4; k++) { project(X[k], 0.9f, Z[k], &t[k]); t[k].u = X[k] / 24 + g.t * 0.05f; t[k].v = Z[k] / 24; t[k].c = 0xffd0f0ff; }
+    quad(t);
 }
 static void world(void) {
-    static Chunk *vis[(GRID + 1) * (GRID + 1)]; int n = 0;
-    for (int i = 0; i <= GRID; i++) for (int j = 0; j <= GRID; j++) if (visible(chunks[i][j].cx, chunks[i][j].cz, 118, FAR - 60)) vis[n++] = &chunks[i][j];
+    static Chunk *vis[(GRID + 1) * (GRID + 1) + MAXEXTRA]; int n = 0;
+    for (int i = 0; i <= GRID; i++) for (int j = 0; j <= GRID; j++) if (visible(chunks[i][j].cx, chunks[i][j].cz, chunks[i][j].r, FAR - 60)) vis[n++] = &chunks[i][j];
+    for (int i = 0; i < nextra; i++) if (visible(extra[i].cx, extra[i].cz, extra[i].r, FAR - 60)) vis[n++] = &extra[i];
     for (int t = 0; t <= NTEX; t++) {
         int first = 1;
         for (int k = 0; k < n; k++) {
@@ -399,6 +572,30 @@ static void world(void) {
                 __builtin_prefetch(q + 1);
                 for (int m = 0; m < 4; m++) { project(q->p[m][0], q->p[m][1], q->p[m][2], &v[m]); v[m].u = q->uv[m][0]; v[m].v = q->uv[m][1]; v[m].c = q->c[m]; }
                 quad(v);
+            }
+        }
+    }
+}
+static void dq(const float p[4][3], const float uv[4][2], uint32_t c) {
+    TV t[4];
+    for (int k = 0; k < 4; k++) { project(p[k][0], p[k][1], p[k][2], &t[k]); t[k].u = uv ? uv[k][0] : 0; t[k].v = uv ? uv[k][1] : 0; t[k].c = c; }
+    quad(t);
+}
+static void bridges(void) {
+    for (int pass = 0; pass < 2; pass++) {
+        head(pass ? &h_flat : &h_tex[T_ROAD]);
+        for (int i = 0; i <= GRID; i++) {
+            if (!ISDRAW(i) || !visible(i * CELL, CANAL0 + 12, 24, 400)) continue;
+            float a = bridge_angle(i), c = cosf(a) * (a < 0.01f ? 12 : LEAF), s = sinf(a) * LEAF, x0 = i * CELL - HROAD, x1 = i * CELL + HROAD, h = MFLOOR;
+            for (int e = 0; e < 2; e++) {
+                float z0 = e ? CANAL1 : CANAL0, z1 = e ? CANAL1 - c : CANAL0 + c, v = LEAF / ROADW;
+                float p[4][3] = { { x0, h, z0 }, { x0, h + s, z1 }, { x1, h + s, z1 }, { x1, h, z0 } }, u[4][2] = { { 0, 0 }, { 0, v }, { 1, v }, { 1, 0 } };
+                if (e) { float q[3]; for (int k = 0; k < 2; k++) { memcpy(q, p[k], 12); memcpy(p[k], p[3 - k], 12); memcpy(p[3 - k], q, 12); float w[2]; memcpy(w, u[k], 8); memcpy(u[k], u[3 - k], 8); memcpy(u[3 - k], w, 8); } }
+                if (!pass) { dq(p, u, 0xffffffff); continue; }
+                float tip[4][3] = { { x0, h + s - 1, z1 }, { x0, h + s, z1 }, { x1, h + s, z1 }, { x1, h + s - 1, z1 } }; dq(tip, 0, 0xffffd020);
+                float low[4][3] = { { x0, h - 1, z0 }, { x0, h + s - 1, z1 }, { x1, h + s - 1, z1 }, { x1, h - 1, z0 } }; dq(low, 0, 0xff403858);
+                for (int k = 0; k < 2; k++) { float x = k ? x1 : x0, r[4][3] = { { x, h - 1, z0 }, { x, h + 1, z0 }, { x, h + s + 1, z1 }, { x, h + s - 1, z1 } }; dq(r, 0, 0xffe85038); }
+                if (a > 0) for (int k = 0; k < 2; k++) board(i * CELL + (k ? 15.5f : -15.5f), h + 8.1f, z0 + (e ? 2 : -2), 0.7f, 1.2f, 0, 0, 0, 0, ((int)(g.t * 4) & 1) ? 0xffff3030 : 0xff601818);
             }
         }
     }
@@ -416,6 +613,7 @@ static void posts(void) {
         }
     }
     for (int i = 0; i <= GRID; i++) for (int j = 0; j <= GRID; j++) {               /* traffic lights */
+        if ((i == 1 && j == 8) || (i == 3 && j == 9) || (i >= 8 && i <= 9 && j == 9)) continue;
         if (!visible(i * CELL, j * CELL, 20, 200)) continue;
         int alongx = fabsf(camf[0]) > fabsf(camf[2]);
         uint32_t c = green(alongx) ? 0xff40f070 : 0xffff3838;
@@ -438,7 +636,7 @@ static void shadows(void) {
         TV t[4];
         for (int e = 0; e < 4; e++) {
             float a = e == 1 || e == 2 ? l : -l, b = e >= 2 ? w : -w, x = c->x + s * a + k * b, z = c->z + k * a - s * b;
-            project(x, ground(x, z) + 0.05f, z, &t[e]);
+            project(x, fast_ground(c, x, z) + 0.05f, z, &t[e]);
             t[e].x *= 0.997f; t[e].y *= 0.997f; t[e].w *= 0.997f;               /* a little closer than the street */
             t[e].u = e >= 2 ? 0.97f : 0.53f; t[e].v = e == 1 || e == 2 ? 0.52f : 0.98f; t[e].c = 0xffffffff;
         }
@@ -458,7 +656,7 @@ static void particles(void) {
     }
 }
 static void column(float x, float z, float r, float h, uint32_t c) {
-    float y = ground(x, z);
+    float y = street_y(x, z);
     float puls = 1 + 0.06f * sinf(g.t * 5);
     board(x, y, z, r * puls, h, 0, 0, 0, 0, (c & 0xffffff) | 0x50000000); board(x, y, z, r * 0.6f * puls, h, 0, 0, 0, 0, (c & 0xffffff) | 0x60000000);
 }
@@ -512,7 +710,14 @@ static void map(void) {
     hz += 0.01f; rect(x0 - 5, y1 - 101, x0 + 101, y1 + 5, hz, INKC);
     hz += 0.01f; rect(x0 - 2, y1 - 98, x0 + 98, y1 + 2, hz, 0xff58506c);
     hz += 0.01f;
-    for (int i = 0; i <= GRID; i++) { rect(MX(i * CELL) - 1, y1 - 97, MX(i * CELL) + 1, y1 + 1, hz, 0xff8c86a4); rect(x0 - 1, MY(i * CELL) - 1, x0 + 97, MY(i * CELL) + 1, hz, 0xff8c86a4); }
+    static const struct { short x0, z0, x1, z1; uint32_t c; } area[] = { { 14, 1134, 306, 1426, 0xff789070 }, { 334, 1294, 626, 1586, 0xff40906c }, { 1134, 1294, 1586, 1586, 0xffa8a4bc },
+        { 1134, 1480, 1586, 1520, 0xff403c50 }, { 0, 868, 1600, 892, 0xff40a0d8 }, { 0, -60, 1100, -14, 0xffe8cc90 } };
+    for (unsigned k = 0; k < sizeof area / sizeof area[0]; k++) rect(MX(area[k].x0), MY(area[k].z1), MX(area[k].x1), MY(area[k].z0), hz, area[k].c);
+    hz += 0.01f;
+    for (int i = 0; i <= GRID; i++) for (int j = 0; j <= GRID; j++) {
+        if (street(i, j, i + 1, j)) rect(MX(i * CELL) - 1, MY(j * CELL) - 1, MX(i * CELL + CELL) + 1, MY(j * CELL) + 1, hz, 0xffa8a2c0);
+        if (street(i, j, i, j + 1)) rect(MX(i * CELL) - 1, MY(j * CELL + CELL) - 1, MX(i * CELL) + 1, MY(j * CELL) + 1, hz, 0xffa8a2c0);
+    }
     hz += 0.01f;
     if (g.mode == G_SPRINT || g.mode == G_TIME) for (int k = 0; k < g.ncp; k++) {
         float r = k == cars[0].cp ? 3.5f : 2;
@@ -567,7 +772,7 @@ static void hud(void) {
         else if (g.msgt > 0) { text(320, 108, g.msg, 1.4f, 0xffffffff, 1); text(320, 156, g.sub, 0.8f, 0xffffd020, 1); }
     }
     if (g.state == S_TITLE) {
-        text(44, 92, "KUPFER", 2.6f, 0xffff9838, 0); text(72, 156, "KÜSTE", 2.1f, 0xffffffff, 0);
+        text(44, 88, "DULLSVILLE", 2.5f, 0xffffe0a8, 0); text(72, 150, "DRIFT", 2.5f, 0xffff9838, 0);
         for (int i = 0; i < 4; i++) text(56, 250 + i * 34, LN(FREE, i), 0.95f, 0xffffffff, 0);
         sprintf(b, L(CAR), LN(CAR0, p->model & 3)); text(56, 250 + 4 * 34, b, 0.95f, 0xffffffff, 0);
         text(56, 250 + 5 * 34, L(LANGUAGE), 0.95f, 0xffffffff, 0);
@@ -602,7 +807,7 @@ void render_frame(void) {
     pvr_list_begin(PVR_LIST_OP_POLY);
     sky();
     mat_load(&view);
-    water(); world(); posts();
+    water(); world(); bridges(); posts();
     head(&h_car); draw_cars(0);
     head(&h_ink); draw_cars(1);
     pvr_list_finish();
@@ -618,10 +823,13 @@ void render_frame(void) {
         vert(PVR_CMD_VERTEX, x - s * 1.6f, y + s, 0.0002f, 0.01f, 0.49f, 0xffffffff); vert(PVR_CMD_VERTEX, x - s * 1.6f, y - s, 0.0002f, 0.01f, 0.01f, 0xffffffff);
         vert(PVR_CMD_VERTEX, x + s * 1.6f, y + s, 0.0002f, 0.49f, 0.49f, 0xffffffff); vert(PVR_CMD_VERTEX_EOL, x + s * 1.6f, y - s, 0.0002f, 0.49f, 0.01f, 0xffffffff);
     }
-    head(&h_tree);
-    for (int i = 0; i < GRID; i++) for (int j = 0; j < GRID; j++) {
-        if (!city[i][j].ntree || !visible(chunks[i][j].cx, chunks[i][j].cz, 118, 400)) continue;
-        for (int k = 0; k < city[i][j].ntree; k++) { const Tree *t = &city[i][j].tree[k]; board(t->x, t->y - 0.1f, t->z, t->size * 0.5f, t->size, 0, 0.01f, 1, 0.99f, 0xffffffff); }
+    for (int kind = 0; kind < 3; kind++) {
+        head(&h_tree[kind]);
+        for (int i = 0; i < GRID; i++) for (int j = 0; j < GRID; j++) {
+            if (!city[i][j].ntree || !visible(chunks[i][j].cx, chunks[i][j].cz, 118, 400)) continue;
+            for (int k = 0; k < city[i][j].ntree; k++) { const Tree *t = &city[i][j].tree[k]; if (t->kind == kind) board(t->x, t->y - 0.1f, t->z, t->size * 0.5f, t->size, 0, 0.01f, 1, 0.99f, 0xffffffff); }
+        }
+        if (kind == 2) for (int k = 0; k < 24; k++) if (visible(palms[k].x, palms[k].z, 5, 400)) board(palms[k].x, palms[k].y - 0.1f, palms[k].z, palms[k].size * 0.5f, palms[k].size, 0, 0.01f, 1, 0.99f, 0xffffffff);
     }
     pvr_list_finish();
 
@@ -658,7 +866,7 @@ int render_init(const void *textures) {
     header(&h_flat, PVR_LIST_OP_POLY, -1, PVR_CULLING_NONE, 1, 0);
     header(&h_sky, PVR_LIST_OP_POLY, -1, PVR_CULLING_NONE, 0, 0);
     header(&h_car, PVR_LIST_OP_POLY, T_RAMP, PVR_CULLING_CCW, 1, PVR_FILTER_NONE);
-    header(&h_tree, PVR_LIST_PT_POLY, T_TREE, PVR_CULLING_NONE, 1, PVR_FILTER_BILINEAR);
+    for (int k = 0; k < 3; k++) header(&h_tree[k], PVR_LIST_PT_POLY, T_TREE + k, PVR_CULLING_NONE, 1, PVR_FILTER_BILINEAR);
     header(&h_cloud, PVR_LIST_PT_POLY, T_FX, PVR_CULLING_NONE, 0, PVR_FILTER_BILINEAR);
     header(&h_fx, PVR_LIST_TR_POLY, T_FX, PVR_CULLING_NONE, 0, PVR_FILTER_BILINEAR);
     header(&h_font, PVR_LIST_TR_POLY, T_FONT, PVR_CULLING_NONE, 0, PVR_FILTER_BILINEAR);
@@ -666,12 +874,15 @@ int render_init(const void *textures) {
     pvr_set_bg_color(0.78f, 0.94f, 0.97f);
     pvr_fog_table_color(1, 0.78f, 0.94f, 0.97f);
     pvr_fog_table_linear(170, FAR - 40);
-    maxbuild = 400; build = malloc(maxbuild * sizeof(Quad)); btex = malloc(maxbuild);
+    maxbuild = 700; build = malloc(maxbuild * sizeof(Quad)); btex = malloc(maxbuild);
     if (!build || !btex) return -1;
     int n = 0;
-    for (int i = 0; i <= GRID; i++) for (int j = 0; j <= GRID; j++) { make_chunk(i, j); if (nbuild >= maxbuild) printf("KK chunk %d %d is full\n", i, j); n += nbuild; }
+    for (int i = 0; i <= GRID; i++) for (int j = 0; j <= GRID; j++) { make_chunk(i, j); n += chunks[i][j].start[NTEX + 1]; }
+    mountain_chunks();
+    if (nextra == MAXEXTRA) printf("DD too many pieces of the mountain\n");
+    for (int i = 0; i < nextra; i++) n += extra[i].start[NTEX + 1];
     free(build); free(btex);
     make_models();
-    printf("KK city: %d quads, %d KB; texture memory free: %d KB\n", n, (int)(n * sizeof(Quad) / 1024), (int)(pvr_mem_available() / 1024));
+    printf("DD city: %d quads, %d KB; texture memory free: %d KB\n", n, (int)(n * sizeof(Quad) / 1024), (int)(pvr_mem_available() / 1024));
     return 0;
 }

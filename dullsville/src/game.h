@@ -1,9 +1,9 @@
-/* Kupferkueste - an original open city racing game for the Dreamcast.
+/* Dullsville Drift - an original open city racing game for the Dreamcast.
    Everything in game.c and city.c is plain C without KallistiOS, so the
    tests can run it on a PC. Units: metres, seconds, radians.
    x points east, y up, z north; yaw 0 looks along +z. */
-#ifndef KK_GAME_H
-#define KK_GAME_H
+#ifndef DD_GAME_H
+#define DD_GAME_H
 #include <math.h>
 #include <stdint.h>
 
@@ -19,15 +19,17 @@
 #include "lang.h"
 
 /* ---------------------------------------------------------------- city */
-enum { D_DOWNTOWN, D_OLDTOWN, D_HARBOUR, D_PARK, D_PLAZA };
+enum { D_DOWNTOWN, D_OLDTOWN, D_HARBOUR, D_PARK, D_PLAZA, D_CANAL, D_GARAGE, D_INDUSTRY, D_FOREST, D_AIRPORT, D_MOUNTAIN };
 enum { B_GLASS, B_OFFICE, B_BRICK, B_PLASTER, B_SHED, B_CONTAINER };
-typedef struct { float x0, z0, x1, z1, y0, y1; uint8_t kind; uint32_t tint; } Box;
-typedef struct { float x, z, y, size; } Tree;
+typedef struct { float x0, z0, x1, z1, y0, y1; uint8_t kind, air; uint32_t tint; } Box;     /* air: one can drive below */
+typedef struct { float x, z, y, size; uint8_t kind; } Tree;     /* 0 tree, 1 pine, 2 palm */
 typedef struct { float x, z, y; uint8_t broken; } Lamp;
+#define MAXBOX 20
+#define MAXTREE 40
 typedef struct { float x, z, w, l, h; uint8_t alongx; } Ramp;       /* rises and falls along its length */
 typedef struct {
     uint8_t district, nbox, ntree, nramp;
-    Box box[14]; Tree tree[16]; Lamp lamp[8]; Ramp ramp[2];
+    Box box[MAXBOX]; Tree tree[MAXTREE]; Lamp lamp[8]; Ramp ramp[4];
 } Cell;
 typedef struct { float x, y, z; uint8_t taken; } Crate;
 #define NCRATE 40
@@ -35,7 +37,54 @@ extern Cell city[GRID][GRID];
 extern float hmap[GRID + 1][GRID + 1];
 extern Crate crates[NCRATE];
 void city_init(void);
-float ground(float x, float z);
+float street_y(float x, float z);               /* the plain city, without anything on or above it */
+float ground(float x, float z);                 /* the highest surface */
+float groundy(float x, float z, float y);       /* the surface under something at height y */
+int street(int ax, int az, int bx, int bz);     /* is there one between these neighbours? */
+
+/* the canal: a band across the row of blocks CANAL */
+#define CANAL 5
+#define CANAL0 (CANAL * CELL + 68)
+#define CANAL1 (CANAL * CELL + 92)
+#define LEAF 11.0f                              /* half a drawbridge */
+#define ISDRAW(i) ((i) == 2 || (i) == 5 || (i) == 8)
+float bridge_angle(int i);
+/* the beach: south of the ring road, up to the harbour */
+#define BEACHX (7 * CELL - 14)
+#define BEACHZ -60.0f
+/* the mountain: blocks 0..1 x 7..8, a tunnel along x = 160 below, a winding road above */
+#define MX0 14.0f
+#define MZ0 (7 * CELL + 14)
+#define MSIZE 292.0f
+#define MFLOOR 5.0f
+#define TUNX CELL
+#define TUN0 (MZ0 + 36)
+#define TUN1 (MZ0 + 252)
+#define TUNH 6.5f
+#define MN 40
+extern float mbreak[MN], mheight[MN][MN];       /* positions of the grid lines; heights [x][z] */
+#define MCOR 17                                 /* the grid cell of the tunnel */
+#define NPATH 280
+extern float mpath[NPATH][3];
+float mountain(float x, float z);
+float mountain_z(int b);                        /* the grid lines across */
+/* parking garages: 96 x 64 m, ramps in the outer strips, a jump on the roof */
+#define GLEN 96.0f
+#define GWID 64.0f
+#define GSTRIP 10.0f
+#define GR0 30.0f
+#define GR1 66.0f
+#define GLEV 4
+#define GH 3.8f
+#define GX(i) ((i) * CELL + 32)
+#define GZ(j) ((j) * CELL + 48)
+int garage_deck(int level, int parity);         /* is there a floor where the ramps of this side are? */
+/* the airport: blocks 7..9 x 8..9 */
+#define RUNZ 1500.0f
+#define RUNW 40.0f
+void plane_pos(float p[3]);                     /* touch and go, for ever */
+extern Tree palms[24];
+extern float chimneys[8][3];
 
 /* ---------------------------------------------------------------- cars */
 enum { M_COUPE, M_MUSCLE, M_WEDGE, M_HATCH, M_VAN, M_TRUCK, NMODEL };
@@ -67,17 +116,17 @@ typedef struct {
 /* ------------------------------------------------------------- effects */
 enum { P_NONE, P_SMOKE, P_SPARK, P_FLAME, P_SHARD };
 typedef struct { float x, y, z, vx, vy, vz, life, max, size; uint32_t color; uint8_t kind; } Part;
-#define NPART 160
+#define NPART 220
 
 /* ---------------------------------------------------------------- game */
 enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT };
 enum { G_FREE, G_SPRINT, G_HUNT, G_TIME, NMODE };
 enum { E_CRASH = 1, E_HIT = 2, E_BOOST = 4, E_PICK = 8, E_BEEP = 16, E_GO = 32, E_CHECK = 64, E_WHOOSH = 128,
-       E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096 };
+       E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096, E_SPLASH = 8192 };
 #define NROUTE 40
 typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, y; } Input;   /* start..y: pressed now */
 typedef struct {
-    int state, mode, menu, lang;
+    int state, mode, menu, lang, area;
     float t, count, clock, limit;       /* count: countdown; clock: time in the event; limit: time left */
     int rx[NROUTE], rz[NROUTE], nroute; /* crossings of the route */
     int cpx[NROUTE], cpz[NROUTE], cppath[NROUTE], ncp;

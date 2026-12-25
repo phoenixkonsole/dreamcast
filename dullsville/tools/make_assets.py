@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws all textures and computes all sounds of Kupferkueste. Nothing is taken from elsewhere
+"""Draws all textures and computes all sounds of Dullsville Drift. Nothing is taken from elsewhere
 except the letters (DejaVu Sans, Bitstream Vera license).
 usage: make_assets.py OUTDIR    writes TEX.BIN, SFX.BIN, MUSIC.BIN, assets.h and preview.png"""
 import os, struct, sys
@@ -80,17 +80,31 @@ p = Pic(128, 128, (245, 245, 245))
 for x in range(0, 128, 16): p.box(x, 0, x + 2, 128, (150, 150, 165)); p.box(x + 2, 0, x + 6, 128, (212, 212, 222))
 tex["SHED"] = p.done()
 # ground floor shops, 32 m x 5 m
-p = Pic(256, 64, (70, 62, 84)); names = ["KAFFEE", "PLATTEN", "ANKER", "REIFEN"]; cols = [(232, 72, 60), (40, 160, 160), (250, 180, 40), (120, 90, 200)]
+p = Pic(256, 64, (70, 62, 84)); names = ["BEIGE & CO", "PAPER CLIPS", "WAITING RM", "GREY PAINT"]; cols = [(232, 72, 60), (40, 160, 160), (250, 180, 40), (120, 90, 200)]
 for i in range(4):
     x = i * 64
     p.box(x + 3, 24, x + 40, 58, (150, 222, 240), 2); p.poly([(x + 10, 56), (x + 24, 26), (x + 32, 26), (x + 18, 56)], (220, 246, 250))
     p.box(x + 44, 24, x + 60, 64, (58, 50, 70), 2)
-    p.box(x + 1, 3, x + 63, 16, cols[i], 1.5); p.text(x + 32, 9.7, names[i], 10, (255, 255, 255))
+    p.box(x + 1, 3, x + 63, 16, cols[i], 1.5); p.text(x + 32, 9.7, names[i], 7.6, (255, 255, 255))
     for k in range(8): p.poly([(x + 2 + k * 7.5, 16), (x + 9.5 + k * 7.5, 16), (x + 9.5 + k * 7.5, 22), (x + 2 + k * 7.5, 22)], cols[i] if k % 2 else (255, 250, 240))
 tex["SHOP"] = p.done()
 p = Pic(64, 64, (222, 206, 214)); p.box(10, 12, 28, 30, (170, 160, 184), 1.6); p.box(40, 38, 54, 52, (196, 120, 90), 1.6); tex["ROOF"] = p.done()
 p = Pic(256, 128, (255, 196, 40)); p.poly([(0, 128), (110, 0), (170, 0), (60, 128)], (232, 72, 60)); p.box(0, 0, 256, 128, None, 5)
-p.text(128, 46, "KUPFER", 50, (255, 255, 255), 4); p.text(128, 94, "KÜSTE FM", 34, (40, 190, 190), 4); tex["SIGN"] = p.done()
+p.text(128, 40, "DULLSVILLE", 34, (255, 255, 255), 4); p.text(128, 74, "TWINNED WITH", 19, (255, 240, 200), 3); p.text(128, 100, "NOWHERE", 26, (40, 190, 190), 4); tex["SIGN"] = p.done()
+p = Pic(256, 128, (226, 206, 170)); p.box(0, 0, 256, 128, None, 5); p.box(20, 22, 84, 106, (206, 184, 146), 3)
+p.text(168, 42, "BEIGE", 40, (250, 240, 220), 4); p.text(168, 88, "NOW IN BEIGE!", 17, (120, 90, 70)); tex["SIGN2"] = p.done()
+p = Pic(256, 128, (70, 110, 190)); p.box(0, 0, 256, 128, None, 5); p.dot(48, 64, 26, (170, 170, 190), 3); p.dot(42, 58, 6, (150, 150, 170)); p.dot(58, 70, 5, (150, 150, 170))
+p.text(162, 34, "MUSEUM", 32, (255, 255, 255), 4); p.text(162, 66, "OF LINT", 32, (255, 206, 60), 4); p.text(162, 102, "LAST VISITOR: 1987", 13, (220, 235, 255)); tex["SIGN3"] = p.done()
+p = Pic(128, 128, (190, 140, 92))
+for _ in range(26):
+    x, y = rng.integers(4, 118), rng.integers(4, 122); p.box(x, y, x + rng.integers(3, 9), y + 2, (156, 108, 74) if _ % 2 else (214, 168, 116))
+for x in (34, 86): p.box(x, 0, x + 9, 128, (166, 118, 78))
+tex["DIRT"] = p.done()
+p = Pic(128, 128, (244, 220, 160))
+for _ in range(20):
+    x, y = rng.integers(0, 100), rng.integers(4, 122); p.box(x, y, x + rng.integers(8, 24), y + 1.5, (222, 192, 132))
+tex["SAND"] = p.done()
+p = Pic(128, 128, (74, 76, 98)); p.box(0, 61, 64, 67, (255, 255, 255)); p.box(0, 6, 128, 9, (255, 255, 255)); p.box(0, 119, 128, 122, (255, 255, 255)); tex["RUNWAY"] = p.done()
 
 # --- light ramp: three hard steps, the whole of the cel shading
 ramp = np.zeros((8, 32, 4), np.uint8); ramp[..., 3] = 255
@@ -105,6 +119,18 @@ for x, y, r in blobs: p.dot(x, y, r + 3, INK)
 for x, y, r in blobs: p.dot(x, y, r, (52, 150, 84))
 for x, y, r in blobs[:3]: p.dot(x - 5, y - 6, r * .68, (110, 206, 92))
 tex["TREE"] = p.done()
+p = Pic(128, 128, (0, 0, 0, 0)); p.box(57, 104, 71, 128, (110, 70, 56), 3)
+for g, c1, c2 in ((3, INK, INK), (0, (30, 116, 90), (70, 170, 104))):
+    for top, bot, w in ((52, 112, 46), (28, 80, 37), (6, 50, 27)):
+        p.poly([(64, top - g), (64 - w - g, bot + g), (64 + w + g, bot + g)], c1)
+        if not g: p.poly([(64, top), (64 - w, bot), (64 - w * .1, bot)], c2)
+tex["PINE"] = p.done()
+p = Pic(128, 128, (0, 0, 0, 0))
+for g, c in ((3, INK), (0, (170, 116, 72))): p.poly([(58 - g, 128), (70 + g, 128), (80 + g, 44), (70 - g, 44)], c)
+for g, c in ((3, INK), (0, (60, 170, 90))):
+    for dx, dy in ((-62, 6), (-50, -30), (-8, -38), (36, -30), (46, 8), (-34, 34), (26, 36)):
+        nx, ny = -dy * .16, dx * .16; p.poly([(75 - nx * .4, 44 - ny * .4), (75 + dx * .5 - nx - g * .5, 40 + dy * .5 - ny - g), (75 + dx * (1 + g * .03), 44 + dy + g), (75 + dx * .5 + nx + g * .5, 44 + dy * .5 + ny + g), (75 + nx * .4, 44 + ny * .4)], c)
+tex["PALM"] = p.done()
 # effects, 64 x 64 each: 0 puff, 1 spark, 2 flame, 3 shadow
 p = Pic(128, 128, (0, 0, 0, 0))
 for x, y, r in [(24, 34, 18), (42, 28, 16), (38, 42, 17)]: p.dot(x, y, r + 2.5, INK)
@@ -150,7 +176,7 @@ def twiddle(t):
     return np.concatenate(res)
 blob, table = b"", []
 for name, im in tex.items():
-    a = np.array(im.convert("RGBA")); h, w = a.shape[:2]; fmt = int(name in ("TREE", "FX", "FONT")); mip = int(w == h and not fmt)
+    a = np.array(im.convert("RGBA")); h, w = a.shape[:2]; fmt = int(name in ("TREE", "PINE", "PALM", "FX", "FONT")); mip = int(w == h and not fmt)
     if mip:
         lv = [a.astype(np.float32)]
         while lv[-1].shape[0] > 1: l = lv[-1]; lv.append((l[::2, ::2] + l[1::2, ::2] + l[::2, 1::2] + l[1::2, 1::2]) / 4)
@@ -185,6 +211,7 @@ sfx["CHECK"] = np.concatenate([tone(784, .09, 4, .25), tone(1175, .35, 7, .25)])
 w = noise(.45); e = np.sin(np.pi * T(.45) / .45) ** 2; sfx["WHOOSH"] = low(w, 7) * e * 3
 sfx["WIN"] = np.concatenate([tone(f, .13, 3, .4) for f in (523, 659, 784, 1046, 784)] + [tone(1046, .7, 3, .4)]) * .5
 sfx["LOSE"] = np.concatenate([tone(f, .2, 3, .4) for f in (392, 349, 311)] + [tone(262, .7, 3, .4)]) * .5
+w = noise(.9); sfx["SPLASH"] = np.tanh(low(w, 4) * 4 * np.exp(-5 * T(.9)) * np.minimum(1, T(.9) * 40))
 sfx["MENU"] = tone(880, .06, 20, .5) * .5
 sblob, stable = b"", []
 for name, x in sfx.items():
@@ -229,11 +256,11 @@ music = adpcm(pcm); music = music[:len(music) // 32 * 32]; open(out + "/MUSIC.BI
 
 # ------------------------------------------------------------- header
 with open(out + "/assets.h", "w") as h:
-    h.write("/* made by tools/make_assets.py */\n#ifndef KK_ASSETS_H\n#define KK_ASSETS_H\n")
-    h.write("enum { " + ", ".join("T_" + t[0] for t in table) + ", NTEX };\n#ifdef KK_TABLES\nstatic const struct { short w, h, fmt, mip; int off, size; } texinfo[NTEX] = {\n")
+    h.write("/* made by tools/make_assets.py */\n#ifndef DD_ASSETS_H\n#define DD_ASSETS_H\n")
+    h.write("enum { " + ", ".join("T_" + t[0] for t in table) + ", NTEX };\n#ifdef DD_TABLES\nstatic const struct { short w, h, fmt, mip; int off, size; } texinfo[NTEX] = {\n")
     h.write("".join("    { %d, %d, %d, %d, %d, %d },\n" % t[1:] for t in table) + "};\nstatic const struct { short x, y, w, adv; } glyphs[256] = {\n")
     h.write("".join("    [%d] = { %d, %d, %d, %d },\n" % (k, *v) for k, v in glyph.items()) + "    [32] = { 0, 0, 0, 9 },\n};\n#endif\n#define GLYPH_H %d\n" % H)
-    h.write("enum { " + ", ".join("SND_" + s[0] for s in stable) + ", NSND };\n#ifdef KK_SOUNDS\nstatic const struct { int off, size; } sndinfo[NSND] = {" + ", ".join("{ %d, %d }" % s[1:] for s in stable) + "};\n#endif\n#define SND_RATE %d\n#endif\n" % R)
+    h.write("enum { " + ", ".join("SND_" + s[0] for s in stable) + ", NSND };\n#ifdef DD_SOUNDS\nstatic const struct { int off, size; } sndinfo[NSND] = {" + ", ".join("{ %d, %d }" % s[1:] for s in stable) + "};\n#endif\n#define SND_RATE %d\n#endif\n" % R)
 pv = Image.new("RGB", (1056, 800), (255, 0, 200)); x = y = rowh = 0
 for n, im in tex.items():
     if x + im.width > 1056: x = 0; y += rowh + 4; rowh = 0
