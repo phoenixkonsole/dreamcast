@@ -163,6 +163,10 @@ void plane_pos(float p[3]) {
 
 /* ----------------------------------------------------------- building */
 Tree palms[24];
+Prop props[NPROP];
+int nprop;
+short propcell[GRID * GRID + 1];
+float shops[NSHOP][3];
 float chimneys[8][3];
 static void box(Cell *c, float x0, float z0, float x1, float z1, float h, int kind, uint32_t tint) {
     if (c->nbox >= MAXBOX) return;
@@ -184,6 +188,97 @@ static void tree(Cell *c, float x, float z) {
 static void crane(Cell *c, float x, float z) {
     for (int k = 0; k < 4; k++) { float a = x + (k & 1 ? 11 : 0), b = z + (k & 2 ? 9 : 0); box(c, a, b, a + 1.2f, b + 1.2f, 24, B_SHED, 0xffe85038); }
     beam(c, x - 14, z + 3, x + 30, z + 7, 24, 27, 0xffe85038);
+}
+
+static void prop(int kind, float x, float z, float yaw, int model, uint32_t color) {
+    if (nprop >= NPROP) return;
+    props[nprop++] = (Prop){ .x = x, .y = groundy(x, z, street_y(x, z) + 1), .z = z, .yaw = yaw, .kind = kind, .model = model, .color = color };
+}
+/* on a street: s metres from its start, o metres to the right */
+static void sprop(int kind, int i, int j, int d, float s, float o, float yaw, int model, uint32_t color) {
+    prop(kind, i * CELL + (d ? o : s), j * CELL + (d ? s : -o), yaw + (d ? 0 : PI / 2), model, color);
+}
+static void furnish(void) {
+    static const uint32_t cars[8] = { 0xffd8c8a8, 0xffc8b898, 0xff98a0a8, 0xffe8e0d0, 0xff786860, 0xff8ca0b0, 0xffa85848, 0xff607858 };
+    nprop = 0;
+    for (int i = 0; i <= GRID; i++) for (int j = 0; j <= GRID; j++) for (int d = 0; d < 2; d++) {
+        if (!street(i, j, i + !d, j + d)) continue;
+        int tunnel = d && i == 1 && (j == 7 || j == 8), canal = d && j == CANAL, works = !tunnel && !canal && r01() < 0.24f, ws = r01() < 0.5f ? 1 : -1;
+        if (tunnel) continue;
+        if (works) {
+            float s = rr(55, 85);
+            for (int k = 0; k < 7; k++) sprop(O_CONE, i, j, d, s + k * 3.2f, ws * (13.2f - fminf(k, 6 - k) * 0.9f), 0, 0, 0);
+            sprop(O_BARRIER, i, j, d, s + 6.5f, ws * 12.6f, 0, 0, 0); sprop(O_BARRIER, i, j, d, s + 13, ws * 12.6f, 0, 0, 0);
+            sprop(O_WARN, i, j, d, s - 6 * ws, ws * 13, ws > 0 ? 0 : PI, 0, 0);
+        }
+        for (int e = -1; e <= 1; e += 2) {
+            if (!works && !canal && r01() < 0.4f) {                  /* an island in the middle, near the crossing */
+                float q = e > 0 ? 26 : 134;
+                sprop(O_SIGN, i, j, d, q, 0, e > 0 ? 0 : PI, 0, 0); sprop(O_CONE, i, j, d, q - e * 2.5f, 0, 0, 0, 0); sprop(O_CONE, i, j, d, q + e * 2.5f, 0, 0, 0, 0); sprop(O_CONE, i, j, d, q + e * 5, 0, 0, 0, 0);
+            }
+            float full = r01() < 0.25f ? 0.65f : 0.24f;                 /* some sides are parked up */
+            for (float s = 27; s < 134; s += 8.5f) {
+                if (works && e == ws) break;
+                if (canal && s > 50 && s < 110) continue;
+                if (r01() < full) sprop(O_PARKED, i, j, d, s, e * 12.6f, e > 0 ? 0 : PI, (int[]){ M_HATCH, M_COUPE, M_HATCH, M_VAN, M_MUSCLE }[(int)(r01() * 5)], cars[(int)(r01() * 8)]);
+            }
+            int out = (d && ((i == 0 && e < 0) || (i == GRID && e > 0))) || (!d && ((j == 0 && e > 0) || (j == GRID && e < 0)));
+            if (out) continue;                                      /* the sea */
+            for (float s = 20; s < 140; s += 10) {
+                if (canal && s > 60 && s < 100) continue;
+                float a = r01(), o = e * 15.9f, q = s + rr(0, 5);
+                if (a < 0.17f) sprop(O_BIN, i, j, d, q, o, 0, 0, 0);
+                else if (a < 0.30f) sprop(O_BENCH, i, j, d, q, o, e > 0 ? -PI / 2 : PI / 2, 0, 0);
+                else if (a < 0.38f) sprop(O_HYDRANT, i, j, d, q, o, 0, 0, 0);
+                else if (a < 0.50f) sprop(O_SIGN, i, j, d, q, e * 15.2f, e > 0 ? 0 : PI, 0, 0);
+            }
+        }
+    }
+    for (int k = 0; k < 14; k++) prop(O_CONE, 1170 + k * 24, RUNZ + (k & 1 ? 7 : -7), 0, 0, 0);            /* a slalom on the runway */
+    for (int k = 0; k < 12; k++) prop(O_PARASOL, 40 + k * 88 + rr(-15, 15), -34 - rr(0, 12), 0, 0, k & 1 ? 0xffe85038 : 0xff38a0a8);
+    for (int i = 0; i < GRID; i++) for (int j = 0; j < GRID; j++) {
+        const Cell *c = &city[i][j]; float x = i * CELL + 80, z = j * CELL + 80;
+        if (c->district == D_PLAZA) for (int k = 0; k < 10; k++) prop(O_CONE, x + 27 * sinf(k * 0.628f), z + 27 * cosf(k * 0.628f), 0, 0, 0);
+        if (c->district == D_CANAL) for (int k = 0; k < 4; k++) { prop(O_BENCH, x - 40 + k * 27, CANAL0 - 3, PI, 0, 0); prop(O_BIN, x - 36 + k * 27, CANAL1 + 3, 0, 0, 0); }
+        if (c->district == D_HARBOUR || c->district == D_INDUSTRY) for (int k = 0; k < 12; k++) {
+            float a = i * CELL + 22 + rr(0, 116), b = j * CELL + 22 + rr(0, 116); int ok = 1;
+            for (int m = 0; m < c->nbox; m++) if (a > c->box[m].x0 - 2 && a < c->box[m].x1 + 2 && b > c->box[m].z0 - 2 && b < c->box[m].z1 + 2) ok = 0;
+            if (ok) prop(k % 3 ? O_PALLET : O_CONE, a, b, rr(0, 3), 0, 0);
+        }
+        if (c->district == D_GARAGE) for (int k = 0; k < 6; k++) prop(O_PARKED, GX(i) + 18 + k * 12, GZ(j) + 25 + 14 * (k & 1), k & 1 ? 0 : PI, k % 3 ? M_HATCH : M_VAN, cars[k]);
+    }
+    /* nothing in front of the workshops, nothing on the start of the mountain race */
+    int n = 0;
+    for (int k = 0; k < nprop; k++) {
+        int ok = hypotf(props[k].x - MX0 - 36, props[k].z - MZ0 + 14) > 26 && hypotf(props[k].x - MX0 - 256, props[k].z - MZ0 - MSIZE - 14) > 26;
+        for (int m = 0; m < NSHOP; m++) if (fabsf(props[k].x - shops[m][0]) < 13 && fabsf(props[k].z - shops[m][2] + 10) < 26) ok = 0;
+        if (ok) props[n++] = props[k];
+    }
+    nprop = n;
+    static Prop tmp[NPROP]; memcpy(tmp, props, sizeof tmp); n = 0;
+    for (int c = 0; c < GRID * GRID; c++) { propcell[c] = n; for (int k = 0; k < nprop; k++) if (pcell(tmp[k].x) * GRID + pcell(tmp[k].z) == c) props[n++] = tmp[k]; }
+    propcell[GRID * GRID] = n;
+}
+static void workshops(void) {
+    static const int at[NSHOP][2] = { { 5, 3 }, { 1, 3 }, { 8, 7 }, { 4, 7 } };
+    for (int m = 0; m < NSHOP; m++) {
+        Cell *c = &city[at[m][0]][at[m][1]];
+        float x = at[m][0] * CELL + 80, z0 = at[m][1] * CELL + HROAD + 7, z1 = z0 + SHOPL; int n = 0;
+        for (int k = 0; k < c->nbox; k++) if (c->box[k].x1 < x - 12 || c->box[k].x0 > x + 12 || c->box[k].z0 > z1 + 5) c->box[n++] = c->box[k];
+        c->nbox = n; n = 0;
+        for (int k = 0; k < c->ntree; k++) if (fabsf(c->tree[k].x - x) > 13 || c->tree[k].z > z1 + 4) c->tree[n++] = c->tree[k];
+        c->ntree = n; n = 0;
+        for (int k = 0; k < c->nramp; k++) if (fabsf(c->ramp[k].x - x) > 20 || c->ramp[k].z > z1 + 20) c->ramp[n++] = c->ramp[k];
+        c->nramp = n;
+        box(c, x - SHOPW - 0.6f, z0, x - SHOPW, z1, 5, B_SHED, 0xff48b8b0); box(c, x + SHOPW, z0, x + SHOPW + 0.6f, z1, 5, B_SHED, 0xff48b8b0);
+        box(c, x - SHOPW - 0.6f, z1, x + SHOPW + 0.6f, z1 + 0.6f, 5, B_SHED, 0xff48b8b0);
+        beam(c, x - SHOPW - 0.6f, z0 - 1.5f, x + SHOPW + 0.6f, z1 + 0.6f, 7, 6, 0xfff0d050);
+        Box *b = &c->box[c->nbox - 1]; float top = 0;
+        for (int k = 2; k <= 4; k++) top = fmaxf(top, c->box[c->nbox - k].y1);
+        for (int k = 2; k <= 4; k++) c->box[c->nbox - k].y1 = top;
+        b->y0 = top; b->y1 = top + 1;
+        shops[m][0] = x; shops[m][1] = base(x, z0 + 8); shops[m][2] = z0 + 8;
+    }
 }
 
 static const uint32_t pastel[6] = { 0xfff0d8c0, 0xffe8b898, 0xffd8c8a8, 0xffc8d0c8, 0xffe8d0a0, 0xffd8a890 };
@@ -302,6 +397,10 @@ void city_init(void) {
             }
             break;
         }
+        if (c->district == D_DOWNTOWN || c->district == D_OLDTOWN) for (int k = 0; k < 8; k++) {        /* along the pavement */
+            float t = (k & 1 ? 0.62f : 0.38f) * (CELL - ROADW), n = k & 4 ? CELL - ROADW - 4.2f : 4.2f;
+            tree(c, i * CELL + HROAD + (k & 2 ? t : n), j * CELL + HROAD + (k & 2 ? n : t)); c->tree[c->ntree - 1].size = rr(4.2f, 5.4f);
+        }
         for (int k = 0; k < 8; k++) {
             float a = i * CELL + HROAD + 1.2f, b = j * CELL + HROAD + 1.2f, s = CELL - ROADW - 2.4f, t = (k & 1) ? 0.72f : 0.28f;
             Lamp *l = &c->lamp[k];
@@ -311,6 +410,7 @@ void city_init(void) {
             if (c->district >= D_FOREST || (c->district == D_CANAL && k < 4 && (l->z > CANAL0 - 2 && l->z < CANAL1 + 2))) l->broken = 1;
         }
     }
+    workshops();
     for (int k = 0; k < 24; k++) {
         float x = 20 + k * 45 + rr(-8, 8), z = -24 - rr(0, 16);
         palms[k] = (Tree){ x, z, ground(x, z), rr(7, 9), 2 };
@@ -333,4 +433,5 @@ void city_init(void) {
         for (int m = 0; m < n; m++) if (hypotf(x - crates[m].x, z - crates[m].z) < 60) ok = 0;
         if (ok) crates[n++] = (Crate){ x, ground(x, z), z, 0 };
     }
+    furnish();
 }

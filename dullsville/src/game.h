@@ -84,11 +84,24 @@ int garage_deck(int level, int parity);         /* is there a floor where the ra
 #define RUNW 40.0f
 void plane_pos(float p[3]);                     /* touch and go, for ever */
 extern Tree palms[24];
+/* things to drive around, or not */
+enum { O_CONE, O_WARN, O_SIGN, O_BARRIER, O_BIN, O_BENCH, O_HYDRANT, O_PALLET, O_PARASOL, O_PARKED, NOBJ };
+typedef struct { float x, y, z, yaw, vx, vy, vz, tilt, roll, a, b, t; uint32_t color; uint8_t kind, model, hit; } Prop;
+#define NPROP 6500
+extern Prop props[NPROP];
+extern int nprop;
+extern short propcell[GRID * GRID + 1];          /* sorted by block: the first one of every block */
+static inline int pcell(float v) { int i = (int)(v / CELL); return v < 0 ? 0 : i < GRID ? i : GRID - 1; }
+/* workshops: a bay open to the south */
+#define NSHOP 4
+extern float shops[NSHOP][3];
+#define SHOPW 7.0f
+#define SHOPL 15.0f
 extern float chimneys[8][3];
 
 /* ---------------------------------------------------------------- cars */
-enum { M_COUPE, M_MUSCLE, M_WEDGE, M_HATCH, M_VAN, M_TRUCK, NMODEL };
-enum { K_NONE, K_PLAYER, K_RIVAL, K_TRAFFIC };
+enum { M_COUPE, M_MUSCLE, M_WEDGE, M_HATCH, M_VAN, M_TRUCK, M_OFFICE, NMODEL };
+enum { K_NONE, K_PLAYER, K_RIVAL, K_TRAFFIC, K_POLICE };
 typedef struct {
     float x, y, z, vx, vy, vz;
     float yaw, pitch, roll, yawrate;
@@ -96,7 +109,7 @@ typedef struct {
     float steer, gas, brake;            /* input */
     uint8_t hand, boostkey;
     uint8_t kind, model, ground, boosting;
-    uint32_t color;
+    uint32_t color, stripe;             /* stripe 0: none */
     float drift, boost, damage, wheel, air;
     float wreck;                        /* > 0: seconds left as a wreck */
     float safe;                         /* seconds without crashes after a reset */
@@ -110,8 +123,11 @@ typedef struct {
     float finish;                       /* time, 0 = still racing */
 } Car;
 #define NRIVAL 5
-#define NTRAFFIC 26
-#define NCAR (1 + NRIVAL + NTRAFFIC)
+#define NPOLICE 4
+#define NTRAFFIC 38
+#define FIRSTP (1 + NRIVAL)
+#define FIRSTT (FIRSTP + NPOLICE)
+#define NCAR (FIRSTT + NTRAFFIC)
 
 /* ------------------------------------------------------------- effects */
 enum { P_NONE, P_SMOKE, P_SPARK, P_FLAME, P_SHARD };
@@ -119,17 +135,17 @@ typedef struct { float x, y, z, vx, vy, vz, life, max, size; uint32_t color; uin
 #define NPART 220
 
 /* ---------------------------------------------------------------- game */
-enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT };
-enum { G_FREE, G_SPRINT, G_HUNT, G_TIME, NMODE };
+enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT, S_PAINT };
+enum { G_FREE, G_SPRINT, G_HUNT, G_TIME, G_HILL, NMODE };
 enum { E_CRASH = 1, E_HIT = 2, E_BOOST = 4, E_PICK = 8, E_BEEP = 16, E_GO = 32, E_CHECK = 64, E_WHOOSH = 128,
        E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096, E_SPLASH = 8192 };
 #define NROUTE 40
-typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, y; } Input;   /* start..y: pressed now */
+typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, left, right, y; } Input;   /* start..y: pressed now */
 typedef struct {
     int state, mode, menu, lang, area;
     float t, count, clock, limit;       /* count: countdown; clock: time in the event; limit: time left */
     int rx[NROUTE], rz[NROUTE], nroute; /* crossings of the route */
-    int cpx[NROUTE], cpz[NROUTE], cppath[NROUTE], ncp;
+    float cpx[NROUTE], cpz[NROUTE]; int cppath[NROUTE], ncp;    /* the gates, in metres */
     int hunted, goal, place, won, score, ncrate;
     float best[NMODE];
     char msg[48]; float msgt;
@@ -138,6 +154,9 @@ typedef struct {
     float slow;                         /* time scale */
     float cam[3], look[3], camyaw, fov, shake, orbit;
     int lookback;
+    float heat, calm, bust;             /* the Public Order Office: stars, seconds unseen, seconds caught */
+    int paint, stripe, shop;            /* choice in the workshop; shop: has to leave first */
+    int dirty;                          /* something to save */
     int near_event;                     /* event at this crossing, 0 = none */
     int oncoming;
     int autopilot;                      /* the AI drives the player: title screen and tests */
@@ -145,8 +164,15 @@ typedef struct {
 extern Game g;
 extern Car cars[NCAR];
 extern Part parts[NPART];
-extern const int event_at[6][3];        /* crossing x, z, mode */
+#define NEVENT 7
+extern const int event_at[NEVENT][3];        /* crossing x, z, mode */
 
+#define NPAINT 10
+#define NSTRIPE 5
+extern const uint32_t paints[NPAINT], stripes[NSTRIPE];
+typedef struct { uint32_t magic, sum; int32_t lang, model, paint, stripe, score; float best[NMODE]; uint8_t crate[NCRATE]; } Save;
+void game_save(Save *s);
+int game_load(const Save *s);
 void game_init(void);
 void game_frame(const Input *in, float dt);     /* real time */
 void game_start(int mode);

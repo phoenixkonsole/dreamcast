@@ -95,6 +95,7 @@ p = Pic(256, 128, (226, 206, 170)); p.box(0, 0, 256, 128, None, 5); p.box(20, 22
 p.text(168, 42, "BEIGE", 40, (250, 240, 220), 4); p.text(168, 88, "NOW IN BEIGE!", 17, (120, 90, 70)); tex["SIGN2"] = p.done()
 p = Pic(256, 128, (70, 110, 190)); p.box(0, 0, 256, 128, None, 5); p.dot(48, 64, 26, (170, 170, 190), 3); p.dot(42, 58, 6, (150, 150, 170)); p.dot(58, 70, 5, (150, 150, 170))
 p.text(162, 34, "MUSEUM", 32, (255, 255, 255), 4); p.text(162, 66, "OF LINT", 32, (255, 206, 60), 4); p.text(162, 102, "LAST VISITOR: 1987", 13, (220, 235, 255)); tex["SIGN3"] = p.done()
+p = Pic(256, 64, (255, 120, 170)); p.box(0, 0, 256, 64, None, 4); p.text(128, 23, "REGRET & RESPRAY", 20.5, (255, 255, 255), 4); p.text(128, 48, "NO QUESTIONS, NO REFUNDS", 13, (70, 30, 60)); tex["SPRAY"] = p.done()
 p = Pic(128, 128, (190, 140, 92))
 for _ in range(26):
     x, y = rng.integers(4, 118), rng.integers(4, 122); p.box(x, y, x + rng.integers(3, 9), y + 2, (156, 108, 74) if _ % 2 else (214, 168, 116))
@@ -143,7 +144,7 @@ p.d.rounded_rectangle([68 * SS, 66 * SS, 124 * SS, 126 * SS], 14 * SS, fill=(26,
 tex["FX"] = p.done()
 
 # --- letters: slanted, white with an ink border
-chars = [chr(c) for c in range(33, 127) if chr(c) not in "\"#$&;<=>@[\\]^_`{|}~"] + list("ÄÖÜäöüßÀÇÈÉÊàâçèéêîôùû")
+chars = [chr(c) for c in range(33, 127) if chr(c) not in "\"#$&;<=>@[\\]^_`{|}~"] + list("ÄÖÜäöüßÀÇÈÉÊÎàâçèéêîôùû")
 import re
 lang = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src/lang.h"), encoding="utf-8").read().split("#define TEXTS")[1].split("enum {")[0]
 missing = set("".join(re.findall(r'"([^"]*)"', lang))) - set(chars) - {" "}
@@ -212,6 +213,7 @@ w = noise(.45); e = np.sin(np.pi * T(.45) / .45) ** 2; sfx["WHOOSH"] = low(w, 7)
 sfx["WIN"] = np.concatenate([tone(f, .13, 3, .4) for f in (523, 659, 784, 1046, 784)] + [tone(1046, .7, 3, .4)]) * .5
 sfx["LOSE"] = np.concatenate([tone(f, .2, 3, .4) for f in (392, 349, 311)] + [tone(262, .7, 3, .4)]) * .5
 w = noise(.9); sfx["SPLASH"] = np.tanh(low(w, 4) * 4 * np.exp(-5 * T(.9)) * np.minimum(1, T(.9) * 40))
+sfx["SIREN"] = np.concatenate([low(np.where((T(.5) * f) % 1 < .5, 1., -1.), 5) * np.minimum(1, np.minimum(T(.5), .5 - T(.5)) * 50) for f in (392, 330)]) * .5
 sfx["MENU"] = tone(880, .06, 20, .5) * .5
 sblob, stable = b"", []
 for name, x in sfx.items():

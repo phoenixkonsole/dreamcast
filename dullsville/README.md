@@ -37,6 +37,7 @@ Texte: `src/lang.h`. Die Wahl gilt bis zum Ausschalten.
 - **Sprint**: gegen fünf Rivalen durch die Tore, jedes Tor gibt Zeit.
 - **Jagd**: fünf Rivalen in zwei Minuten rammen.
 - **Zeitfahren**: allein gegen die Uhr.
+- **Bergrennen**: gegen fünf Rivalen über die Serpentinen von Mount Mild.
 
 ## Orte
 
@@ -44,9 +45,18 @@ Texte: `src/lang.h`. Die Wahl gilt bis zum Ausschalten.
 - **Parkhäuser**: zwei, vier Rampen hoch, vom Dach geht es im Sprung hinunter
 - **Mount Mild**: Serpentinen über den Gipfel, darunter ein Tunnel
 - **Flughafen**: Landebahn zum Ausfahren, ein Flugzeug startet und landet
+- **Werkstätten**: vier Stück (rosa Säulen); Lack und Streifen wählen, voller Boost, das Ordnungsamt verliert die Spur
 - **Industrie, Hafen mit Kränen, Wald mit Pisten, Strand, Innenstadt, Altstadt, Parks**
 
-Rennen und Verkehr nutzen die Straßen samt Tunnel und Brücken; Serpentinen, Parkhäuser,
+Auf den Straßen stehen geparkte Autos, Baustellen, Pylonen, Schilder, Bänke, Mülleimer und
+Hydranten; alles lässt sich umfahren, in beiden Bedeutungen.
+
+**Ordnungsamt:** Rammen und Sachschaden bringen in der freien Fahrt bis zu fünf Sterne. Außer
+Sichtweite verfallen sie, in der Werkstatt sofort. Wer neben einem Dienstwagen steht, zahlt.
+
+Gespeichert wird automatisch auf der VMU in Port A (Sprache, Wagen, Lack, Punkte, Kaffee, Bestzeiten).
+
+Rennen und Verkehr nutzen die Straßen samt Tunnel und Brücken, das Bergrennen die Serpentinen; Parkhäuser,
 Strand, Waldpisten und Landebahn gehören zur freien Fahrt.
 
 ## Aufbau
@@ -62,4 +72,3 @@ Strand, Waldpisten und Landebahn gehören zur freien Fahrt.
 
 `make TOUR=1` baut eine Fassung, die alle Orte der Reihe nach zeigt (für Bilder).
 
-Bestzeiten werden noch nicht auf der VMU gespeichert.

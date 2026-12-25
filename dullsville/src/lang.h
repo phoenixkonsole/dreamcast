@@ -9,10 +9,12 @@ enum { EN, DE, FR, NLANG };
     X(SPRINT, "Sprint", "Sprint", "Sprint") \
     X(HUNT, "Hunt", "Jagd", "Chasse") \
     X(TIME, "Time Trial", "Zeitfahren", "Contre-la-montre") \
+    X(HILL, "Hill Climb", "Bergrennen", "Course de côte") \
     X(H_FREE, "Nothing ever happens here. Go on, then.", "Hier passiert nie etwas. Na dann los.", "Ici, il ne se passe jamais rien.") \
     X(H_SPRINT, "Finish first, gates give time", "Als Erster ins Ziel, Tore geben Zeit", "Finissez premier, portes : +temps") \
     X(H_HUNT, "Ram the rivals into the walls", "Ramme die Rivalen in die Wände", "Poussez vos rivaux dans les murs") \
     X(H_TIME, "Every gate gives time", "Jedes Tor gibt Zeit", "Chaque porte donne du temps") \
+    X(H_HILL, "Up, over, and mind the edge", "Hoch, drüber und Vorsicht am Rand", "Montez, descendez, attention au bord") \
     X(CAR, "Car: %s", "Wagen: %s", "Voiture : %s") \
     X(CAR0, "Memo", "Aktennotiz", "Mémo") X(CAR1, "Overtime", "Überstunde", "Heure sup") \
     X(CAR2, "Stapler", "Tacker", "Agrafeuse") X(CAR3, "Lunch Break", "Mittagspause", "Pause déjeuner") \
@@ -40,6 +42,21 @@ enum { EN, DE, FR, NLANG };
     X(JOKE7, "It was beige anyway.", "War eh nur beige.", "Il était beige, de toute façon.") \
     X(JOKE8, "Lunch break extended.", "Mittagspause verlängert.", "Pause déjeuner prolongée.") \
     X(JOKE9, "Nobody looked up.", "Niemand hat aufgeschaut.", "Personne n'a levé les yeux.") \
+    X(WANTED, "PUBLIC ORDER OFFICE", "DAS ORDNUNGSAMT", "BRIGADE DE L'ORDRE") X(MORESTARS, "ANOTHER FORM FILED", "NOCH EIN FORMULAR", "ENCORE UN FORMULAIRE") \
+    X(CHARGE0, "Charge: excessive excitement", "Vorwurf: unnötige Aufregung", "Motif : excès d'enthousiasme") \
+    X(CHARGE1, "Charge: driving with intent", "Vorwurf: Fahren mit Absicht", "Motif : conduite volontaire") \
+    X(CHARGE2, "Charge: waking the mayor", "Vorwurf: Bürgermeister geweckt", "Motif : réveil du maire") \
+    X(CHARGE3, "Charge: unlicensed fun", "Vorwurf: Spaß ohne Antrag", "Motif : amusement sans permis") \
+    X(CHARGE4, "Charge: noise after 9 am", "Vorwurf: Lärm nach 9 Uhr", "Motif : bruit après 9 h") \
+    X(ESCAPED, "CASE CLOSED", "AKTE GESCHLOSSEN", "DOSSIER CLASSÉ") X(ESCAPEDSUB, "It is their lunch break", "Die haben jetzt Mittagspause", "C'est leur pause déjeuner") \
+    X(BUSTED, "FINED", "VERWARNT", "VERBALISÉ") X(FINE, "-%d points, payable in triplicate", "-%d Punkte, in dreifacher Ausfertigung", "-%d points, en trois exemplaires") \
+    X(PAINTED, "FRESH PAINT", "FRISCH LACKIERT", "PEINTURE FRAÎCHE") X(PAINTEDSUB, "Boost filled, dignity sold separately", "Boost voll, Würde kostet extra", "Boost rempli, dignité en option") \
+    X(PAINTEDHOT, "Legally a completely different car", "Rechtlich ein ganz anderes Auto", "Légalement, une tout autre voiture") \
+    X(WORKSHOP, "WORKSHOP", "WERKSTATT", "ATELIER") X(PAINT, "Paint", "Lack", "Peinture") X(STRIPE, "Stripes", "Streifen", "Bandes") X(DONE, "A: Done", "A: Fertig", "A : Terminé") \
+    X(P0, "Copper", "Kupfer", "Cuivre") X(P1, "Beige", "Beige", "Beige") X(P2, "Bold Beige", "Mutiges Beige", "Beige audacieux") X(P3, "Red Tape", "Amtsrot", "Rouge administratif") \
+    X(P4, "Blue Monday", "Montagsblau", "Bleu lundi") X(P5, "Office Plant", "Büropflanze", "Plante verte") X(P6, "Sticky Note", "Haftnotiz", "Pense-bête") \
+    X(P7, "Aubergine", "Aubergine", "Aubergine") X(P8, "Printer Paper", "Druckerpapier", "Papier blanc") X(P9, "Black Coffee", "Schwarzer Kaffee", "Café noir") \
+    X(S0, "None", "Keine", "Aucune") X(S1, "White", "Weiß", "Blanches") X(S2, "Black", "Schwarz", "Noires") X(S3, "Red", "Rot", "Rouges") X(S4, "Teal", "Türkis", "Turquoise") \
     X(WET, "SPLASH", "PLATSCH", "PLOUF") X(WETSUB, "No swimming on weekdays", "Baden werktags verboten", "Baignade interdite en semaine") \
     X(PLANE, "BOARDING FAILED", "BOARDING MISSLUNGEN", "EMBARQUEMENT RATÉ") X(PLANESUB, "Hand luggage only", "Nur Handgepäck erlaubt", "Bagage à main uniquement") \
     X(AREA1, "BEIGE BEACH", "BEIGER STRAND", "PLAGE BEIGE") X(AREA1S, "Sandcastles need a permit", "Sandburgen nur mit Genehmigung", "Châteaux de sable sur autorisation") \

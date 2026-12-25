@@ -5,6 +5,8 @@
 #include <dc/sound/sfxmgr.h>
 #include <dc/sound/stream.h>
 #include <dc/sound/aica_comm.h>
+#include <dc/vmufs.h>
+#include <dc/vmu_pkg.h>
 #include <stdlib.h>
 #include <string.h>
 #include "game.h"
@@ -35,7 +37,7 @@ static void fail(const char *why) {
 
 /* --------------------------------------------------------------- sound */
 static sfxhnd_t snd[NSND];
-static int ch_engine = -1, ch_skid = -1, ch_boost = -1;
+static int ch_engine = -1, ch_skid = -1, ch_boost = -1, ch_siren = -1;
 static snd_stream_hnd_t stream = SND_STREAM_INVALID;
 static char *music; static size_t musicsize, musicpos;
 
@@ -67,7 +69,7 @@ static void sound_init(void) {
     snd_stream_init();
     for (int i = 0; i < NSND; i++) if ((snd[i] = snd_sfx_load_raw_buf(b + sndinfo[i].off, sndinfo[i].size, SND_RATE, 16, 1)) == SFXHND_INVALID) printf("DD sound %d failed\n", i);
     free(b);
-    ch_engine = looped(SND_ENGINE); ch_skid = looped(SND_SKID); ch_boost = looped(SND_BOOST);
+    ch_engine = looped(SND_ENGINE); ch_skid = looped(SND_SKID); ch_boost = looped(SND_BOOST); ch_siren = looped(SND_SIREN);
     if (!(music = load("MUSIC.BIN", &musicsize))) return;
     stream = snd_stream_alloc(music_cb, 16384);
     if (stream != SND_STREAM_INVALID) { snd_stream_start_adpcm(stream, SND_RATE, 0); snd_stream_volume(stream, 150); }
@@ -93,6 +95,9 @@ static void sound_frame(void) {
     float skid = p->ground && !quiet ? clampf((fabsf(p->vl) - 3) * 0.12f, 0, 1) : 0;
     channel(ch_skid, (int)(SND_RATE * slow), (int)(skid * 110));
     channel(ch_boost, (int)(SND_RATE * (p->boosting ? 1.25f : 0.7f) * slow), quiet ? 0 : p->boosting ? 200 : (int)clampf(v * 0.8f, 0, 70));
+    float near = 1e9f;
+    if (g.state == S_PLAY && g.heat >= 1) for (int i = FIRSTP; i < FIRSTT; i++) if (cars[i].kind && cars[i].wreck <= 0) near = fminf(near, hypotf(cars[i].x - p->x, cars[i].z - p->z));
+    channel(ch_siren, (int)(SND_RATE * slow), near < 200 ? (int)(150 - near * 0.75f) : 0);
     if (stream != SND_STREAM_INVALID) snd_stream_poll(stream);
 }
 
@@ -117,6 +122,49 @@ static void read_input(Input *in) {
     int sy = s->joyy < -60 ? -1 : s->joyy > 60 ? 1 : 0;
     in->up = (p & CONT_DPAD_UP) || (sy < 0 && stick >= 0); in->down = (p & CONT_DPAD_DOWN) || (sy > 0 && stick <= 0);
     stick = sy;
+    static int side;
+    int sx = s->joyx < -60 ? -1 : s->joyx > 60 ? 1 : 0;
+    in->left = (p & CONT_DPAD_LEFT) || (sx < 0 && side >= 0); in->right = (p & CONT_DPAD_RIGHT) || (sx > 0 && side <= 0);
+    side = sx;
+}
+
+/* -------------------------------------------------------- memory card */
+#define SAVEFILE "DULLDRIFT.S"
+static volatile int saving;
+static void vmu_load(void) {
+    maple_device_t *vmu = maple_enum_type(0, MAPLE_FUNC_MEMCARD); void *b = NULL; int n = 0; vmu_pkg_t p; Save s;
+    if (!vmu) { printf("DD no memory card\n"); return; }
+    if (vmufs_read(vmu, SAVEFILE, &b, &n) < 0 || !b) { printf("DD nothing saved\n"); return; }
+    if (vmu_pkg_parse(b, n, &p) == 0 && p.data_len >= (int)sizeof s) { memcpy(&s, p.data, sizeof s); printf("DD saved game %s\n", game_load(&s) ? "loaded" : "refused"); }
+    else printf("DD saved game unreadable\n");
+    free(b);
+}
+static void *vmu_write(void *arg) {             /* a thread, so the game goes on */
+    static uint8_t icon[512]; static vmu_pkg_t p; uint8_t *b = NULL; int n = 0;
+    maple_device_t *vmu = maple_enum_type(0, MAPLE_FUNC_MEMCARD);
+    if (vmu) {
+        memset(&p, 0, sizeof p); strcpy(p.desc_short, "Dullsville"); strcpy(p.desc_long, "Dullsville Drift"); strcpy(p.app_id, "DULLDRIFT");
+        p.icon_cnt = 1; p.icon_data = icon; p.data = arg; p.data_len = sizeof(Save);
+        static const uint16_t pal[6] = { 0xf6cf, 0xf112, 0xffff, 0xf744, 0xfd73, 0xf98a }; memcpy(p.icon_pal, pal, sizeof pal);
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {         /* a cup of coffee */
+            int w = 11 - y / 6, d = abs(x - 15), in = y >= 5 && y < 29 && d <= w, c = 0;
+            if (in) c = d == w || y == 5 || y == 28 ? 1 : y < 9 ? 3 : y > 13 && y < 22 ? 4 : 2;
+            icon[y * 16 + x / 2] |= x & 1 ? c : c << 4;
+            if (!(x & 1)) icon[y * 16 + x / 2] = c << 4;
+        }
+        int r = vmu_pkg_build(&p, &b, &n); if (r >= 0) r = vmufs_write(vmu, SAVEFILE, b, n, VMUFS_OVERWRITE);
+        printf("DD save: %s, %d bytes\n", r < 0 ? "failed" : "ok", n);
+        free(b);
+    }
+    saving = 0;
+    return NULL;
+}
+static void autosave(float dt) {                /* a moment after the last change */
+    static float wait = -1; static Save s;
+    if (g.dirty) { g.dirty = 0; wait = 1.5f; }
+    if (wait < 0 || saving || (wait -= dt) > 0) return;
+    wait = -1; saving = 1; game_save(&s);
+    if (!thd_create(1, vmu_write, &s)) saving = 0;
 }
 
 int main(void) {
@@ -129,6 +177,7 @@ int main(void) {
     if (render_init(tex) < 0) fail("Not enough video memory");
     free(tex);
     sound_init();
+    vmu_load();
     printf("DD ready\n");
     malloc_stats();
     uint64_t last = timer_us_gettime64(), mark = last, busy = 0, worst = 0; int frames = 0, maxq = 0, state = -1;
@@ -137,16 +186,23 @@ int main(void) {
         Input in; read_input(&in);
 #ifdef DD_TOUR                                    /* make TOUR=1: stands at every sight for the pictures */
         {
-            static const float at[][5] = { { 5 * CELL + 5, 830, 6, 0, 17 }, { 165, 1290, 5, 0, 0 }, { 110, 1240, 60, 1.4f, 0 }, { 165, 1100, 5, 0, 0 }, { 1008, 1025, 30, 3.0f, 0 }, { 992, 975, 5, 0.3f, 0 }, { 1016, 1020, 12.8f, 0, 0 },
-                { 1500, RUNZ, 5, -1.57f, 26 }, { 1200, 1400, 5, 1.2f, 30 }, { 480, 1330, 5, 0, 0 }, { 300, -30, 3, 1.4f, 0 }, { 1300, 560, 5, 0.6f, 0 }, { 1190, 30, 5, 0.8f, 0 }, { 880, 800, 5, 0, 0 }, { 805, 836, 5, 0, 21 }, { 772, 830, 5, 0.55f, 21 } };
-            static int k = -1; static float t = 99; t += dt;
-            if (t > 3) { t = 0; k = (k + 1) % 16; printf("DD spot %d\n", k); if (g.state == S_TITLE) game_start(G_FREE); g.autopilot = 0; g.t = at[k][4]; g.camyaw = at[k][3]; g.msgt = 0; }
-            Car *c = &cars[0]; if (t < 0.1f) { c->x = at[k][0]; c->z = at[k][1]; c->y = groundy(c->x, c->z, at[k][2]); }
-            c->yaw = at[k][3]; c->vx = c->vy = c->vz = 0; c->wreck = 0; c->safe = 0; g.slow = 1;
+            static const float at[][5] = { { 485, 350, 0, 0, 3 }, { 805, 510, 0, 0, 3 }, { 880, 474, 0, 0, 3 }, { 880, 509, PI, 1, 4 }, { 880, 509, PI, 2, 4 }, { 804, 530, 0, 3, 14 }, { 1140, RUNZ, 1.57f, 0, 3 }, { 300, -20, 1.5f, 0, 3 },
+                { 1190, 30, 0.8f, 0, 3 }, { 0, 0, 0, 4, 3 }, { 645, 195, 0, 0, 3 }, { 330, 645, 1.57f, 0, 3 } };
+            enum { NSPOT = sizeof at / sizeof at[0] };
+            static int k = -1; static float t = 99; t += dt; Car *c = &cars[0];
+            if (k < 0 || t > at[k][4]) {
+                t = 0; k = (k + 1) % NSPOT; printf("DD spot %d\n", k); g.state = S_PLAY; int e = (int)at[k][3];
+                game_start(e == 4 ? G_HILL : G_FREE); g.autopilot = 0; g.msgt = 0;
+                if (e != 4) { c->x = at[k][0]; c->z = at[k][1]; c->yaw = g.camyaw = at[k][2]; c->y = groundy(c->x, c->z, street_y(c->x, c->z) + 1); }
+                if (e == 1 || e == 2) { g.paint = e == 1 ? 2 : 4; g.stripe = 1; c->model = e == 1 ? M_COUPE : M_MUSCLE; c->color = paints[g.paint]; c->stripe = stripes[g.stripe]; g.shop = 0; }
+                if (e == 3) g.heat = 3.5f;
+            }
+            if (g.mode == G_FREE) { c->vx = c->vy = c->vz = 0; c->wreck = 0; c->safe = 0; g.slow = 1; c->yaw = at[k][2]; if (at[k][3] == 3) { g.bust = 0; } }
         }
 #endif
         game_frame(&in, dt);
         sound_frame();
+        autosave(dt);
         uint64_t a = timer_us_gettime64();
         pvr_wait_ready();
         uint64_t b = timer_us_gettime64();
