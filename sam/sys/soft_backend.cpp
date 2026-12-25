@@ -1,0 +1,147 @@
+// PC only: draws the lists of sam_render.cpp in software. DC_SHOTS=<folder>
+// writes every picture as a PPM file (DC_SHOT_EVERY=<n>: every n-th one).
+#ifndef _arch_dreamcast
+#include "sam_render.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <vector>
+
+namespace {
+
+struct Batch { SamState state; int scissor[4]; std::vector<SamVertex> triangles; };
+std::vector<Batch> lists[SAM_LISTS];
+std::vector<uint32_t> picture;
+std::vector<float> depth;
+int frame;
+
+inline int Wrap(int i, int size, bool clamp) {
+    if (clamp) return i < 0 ? 0 : i >= size ? size - 1 : i;
+    return i & (size - 1);
+}
+
+void Texel(const SamTexture &t, const SamState &s, float u, float v, float *out) {
+    const uint32_t *data = static_cast<const uint32_t *>(t.data);
+    const float x = u * t.w - 0.5f, y = v * t.h - 0.5f;
+    const int x0 = static_cast<int>(floorf(x)), y0 = static_cast<int>(floorf(y));
+    const float fx = x - x0, fy = y - y0;
+    for (int c = 0; c < 4; ++c) out[c] = 0;
+    for (int k = 0; k < 4; ++k) {
+        const uint32_t p = data[Wrap(y0 + (k >> 1), t.h, s.clampV) * t.w + Wrap(x0 + (k & 1), t.w, s.clampU)];
+        const float f = (k & 1 ? fx : 1 - fx) * (k >> 1 ? fy : 1 - fy);
+        for (int c = 0; c < 4; ++c) out[c] += f * (p >> (c * 8) & 0xff) / 255.0f;
+    }
+}
+
+float Factor(int blend, float other, float alpha) {
+    switch (blend) {
+    case SAM_ZERO: return 0;
+    case SAM_ONE: return 1;
+    case SAM_OTHER_COLOR: return other;
+    case SAM_INV_OTHER_COLOR: return 1 - other;
+    case SAM_SRC_ALPHA: return alpha;
+    default: return 1 - alpha;
+    }
+}
+
+void Triangle(const Batch &batch, const SamVertex *v, bool test) {
+    const SamState &s = batch.state;
+    const float area = (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[1].y - v[0].y) * (v[2].x - v[0].x);
+    if (area == 0 || area != area) return;
+    float x0 = v[0].x, x1 = x0, y0 = v[0].y, y1 = y0;
+    for (int i = 1; i < 3; ++i) {
+        x0 = fminf(x0, v[i].x); x1 = fmaxf(x1, v[i].x);
+        y0 = fminf(y0, v[i].y); y1 = fmaxf(y1, v[i].y);
+    }
+    const int left = static_cast<int>(fmaxf(x0, batch.scissor[0] > 0 ? batch.scissor[0] : 0));
+    const int right = static_cast<int>(fminf(x1 + 1, batch.scissor[2] < samWidth ? batch.scissor[2] : samWidth));
+    const int top = static_cast<int>(fmaxf(y0, batch.scissor[1] > 0 ? batch.scissor[1] : 0));
+    const int bottom = static_cast<int>(fminf(y1 + 1, batch.scissor[3] < samHeight ? batch.scissor[3] : samHeight));
+    const SamTexture *t = s.textured ? SamR_GetTexture(s.texture) : NULL;
+    if (t && !t->data) t = NULL;
+    for (int y = top; y < bottom; ++y) for (int x = left; x < right; ++x) {
+        const float px = x + 0.5f, py = y + 0.5f;
+        const float b1 = ((px - v[0].x) * (v[2].y - v[0].y) - (py - v[0].y) * (v[2].x - v[0].x)) / area;
+        const float b2 = ((v[1].x - v[0].x) * (py - v[0].y) - (v[1].y - v[0].y) * (px - v[0].x)) / area;
+        const float b0 = 1 - b1 - b2;
+        if (b0 < 0 || b1 < 0 || b2 < 0) continue;
+        const float z = b0 * v[0].z + b1 * v[1].z + b2 * v[2].z;
+        float &d = depth[y * samWidth + x];
+        if (test && z < d * 0.99999f) continue;
+        const float w0 = b0 * v[0].z / z, w1 = b1 * v[1].z / z, w2 = b2 * v[2].z / z;
+        float c[4];
+        for (int k = 0; k < 4; ++k) {
+            c[k] = (w0 * (v[0].color >> (k * 8) & 0xff) + w1 * (v[1].color >> (k * 8) & 0xff) + w2 * (v[2].color >> (k * 8) & 0xff)) / 255.0f;
+        }
+        if (t) {
+            float texel[4];
+            Texel(*t, s, w0 * v[0].u + w1 * v[1].u + w2 * v[2].u, w0 * v[0].v + w1 * v[1].v + w2 * v[2].v, texel);
+            for (int k = 0; k < 4; ++k) c[k] *= texel[k];
+        }
+        if (s.alphaTest && c[3] < 0.5f) continue;
+        uint32_t &out = picture[y * samWidth + x];
+        uint32_t result = 0xff000000;
+        for (int k = 0; k < 3; ++k) {
+            const float old = (out >> (k * 8) & 0xff) / 255.0f;
+            float value = c[k];
+            if (s.blend) value = c[k] * Factor(s.source, old, c[3]) + old * Factor(s.target, c[k], c[3]);
+            result |= static_cast<uint32_t>((value < 0 ? 0 : value > 1 ? 1 : value) * 255 + 0.5f) << (k * 8);
+        }
+        out = result;
+        if (s.depthWrite || !s.blend) d = z;
+    }
+}
+
+}
+
+void SamB_Init() {}
+void SamB_BeginFrame() { for (int i = 0; i < SAM_LISTS; ++i) lists[i].clear(); }
+
+void SamB_State(SamList list, const SamState &state, const int scissor[4]) {
+    lists[list].push_back(Batch());
+    lists[list].back().state = state;
+    memcpy(lists[list].back().scissor, scissor, 4 * sizeof(int));
+}
+
+void SamB_Strip(SamList list, const SamVertex *const *v, int count) {
+    std::vector<SamVertex> &out = lists[list].back().triangles;
+    for (int i = 0; i + 2 < count; ++i) for (int k = 0; k < 3; ++k) out.push_back(*v[i + k]);
+}
+
+void SamB_EndFrame(uint32_t background) {
+    ++frame;
+    const char *folder = getenv("DC_SHOTS");
+    const int every = getenv("DC_SHOT_EVERY") ? atoi(getenv("DC_SHOT_EVERY")) : 1;
+    if (!folder || frame % every) return;
+    picture.assign(samWidth * samHeight, background);
+    depth.assign(samWidth * samHeight, 0);
+    for (int l = 0; l < SAM_LISTS; ++l) for (size_t b = 0; b < lists[l].size(); ++b) {
+        const Batch &batch = lists[l][b];
+        for (size_t i = 0; i + 2 < batch.triangles.size(); i += 3) Triangle(batch, &batch.triangles[i], true);
+    }
+    char name[512];
+    snprintf(name, sizeof(name), "%s/%05d.ppm", folder, frame);
+    FILE *f = fopen(name, "wb");
+    if (!f) return;
+    fprintf(f, "P6 %d %d 255\n", samWidth, samHeight);
+    for (size_t i = 0; i < picture.size(); ++i) {
+        const uint8_t rgb[3] = { static_cast<uint8_t>(picture[i] >> 16), static_cast<uint8_t>(picture[i] >> 8), static_cast<uint8_t>(picture[i]) };
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+}
+
+bool SamB_Upload(SamTexture &t, const uint32_t *abgr, int w, int h, SamFormat, bool mipmaps) {
+    if (!t.data) t.data = malloc(w * h * 4);
+    uint32_t *out = static_cast<uint32_t *>(t.data);
+    for (int i = 0; i < w * h; ++i) {
+        const uint32_t p = abgr[i];
+        out[i] = (p & 0xff00ff00) | (p & 0xff) << 16 | (p >> 16 & 0xff);
+    }
+    t.bytes = w * h * 2 * (mipmaps && w == h ? 4 : 3) / 3;  // what it takes on the console
+    return true;
+}
+void SamB_Free(SamTexture &t) { free(t.data); }
+#endif

@@ -38,7 +38,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include "Models/Enemies/Beast/Beast.h"
 #include "Models/Enemies/Devil/Devil.h"
 #include "Models/Enemies/ElementalLava/ElementalLava.h"
+#ifndef FIRST_ENCOUNTER
 #include "ModelsMP/Enemies/Guffy/Guffy.h" 
+#endif
 #include "ModelsMP/Enemies/Grunt/Grunt.h"
 #include "ModelsMP/Enemies/Demon/Demon.h"
 #include "ModelsMP/Enemies/ChainSawFreak/Freak.h"
@@ -367,6 +369,7 @@ extern void SetupCompModel_t(const CTString &strName)
     pmo->StretchModel(FLOAT3D(12,12,12));
     _bHasFloor = TRUE;
 
+#ifndef FIRST_ENCOUNTER
   } else if (strName=="Guffy") {
     pmo->SetData_t(CTFILENAME("ModelsMP\\Enemies\\Guffy\\Guffy.mdl"));
     pmo->PlayAnim(GUFFY_ANIM_IDLE, AOF_LOOPING);
@@ -392,6 +395,7 @@ extern void SetupCompModel_t(const CTString &strName)
     pmo->StretchModel(FLOAT3D(1.5f, 1.5f, 1.5f));
     _bHasFloor = TRUE;
 
+#endif
   } else if (strName=="GruntSoldier") {
     pmo->SetData_t(CTFILENAME("ModelsMP\\Enemies\\Grunt\\Grunt.mdl"));
     pmo->PlayAnim(GRUNT_ANIM_IDLEPATROL, AOF_LOOPING);

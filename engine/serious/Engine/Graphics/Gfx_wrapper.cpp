@@ -360,6 +360,10 @@ void gfxSetTexture( ULONG &ulTexObject, CTexParams &tpLocal)
   if( eAPI==GAT_OGL) { // OpenGL
     pglBindTexture( GL_TEXTURE_2D, ulTexObject);
     MimicTexParams_OGL(tpLocal);
+#ifdef SAM_PORT
+    extern BOOL _bUploadSingleMipmap;
+    _bUploadSingleMipmap = tpLocal.tp_bSingleMipmap;
+#endif
   } 
 #ifdef SE1_D3D
   else if( eAPI==GAT_D3D) { // Direct3D
@@ -664,8 +668,12 @@ extern ULONG gfxGetColorMask(void)
 
 
 
+#ifdef SAM_PORT  // draws with the PowerVR under the names of OpenGL
+#include "Gfx_wrapper_PVR.cpp"
+#else
 #include "Gfx_wrapper_OpenGL.cpp"
 #include "Gfx_wrapper_Direct3D.cpp"
+#endif
 
 
 

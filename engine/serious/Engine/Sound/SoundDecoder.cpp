@@ -96,7 +96,19 @@ public:
 
 
 // ------------------------------------ Ogg Vorbis
-#ifdef USE_TREMOR
+#ifdef SAM_PORT
+// there is no decoder in the port, the converter writes music in another format
+struct OggVorbis_File { int dummy; };
+struct vorbis_info { int version, channels; long rate; };
+typedef long long ogg_int64_t;
+struct ov_callbacks {
+  size_t (*read_func)( void*, size_t, size_t, void*);
+  int (*seek_func)( void*, ogg_int64_t, int);
+  int (*close_func)( void*);
+  long (*tell_func)( void*);
+};
+#define OV_HOLE (-3)
+#elif defined USE_TREMOR
 #include <tremor/ivorbisfile.h>  // we define needed stuff ourselves, and ignore the rest
 #else
 #include <vorbis/vorbisfile.h>  // we define needed stuff ourselves, and ignore the rest

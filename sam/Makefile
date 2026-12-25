@@ -1,0 +1,118 @@
+# Serious Engine for the Dreamcast (first game, "The First Encounter"):
+#
+#   source $KOS_BASE/environ.sh && make -C sam    build/sam/dc/sam.elf
+#   make -C sam host                              build/sam/host/sam (32-bit Linux, needs g++-multilib)
+#
+# The entity classes (*.es) are translated by the class compiler of the engine
+# (ecc), which is built for the PC first.
+include sources.mk
+
+SE    := ../engine/serious
+OUT   := ../build/sam
+GEN   := $(OUT)/gen
+ECC   := $(OUT)/tools/ecc
+HOSTCXX ?= g++
+
+ENGINE_ES := BaseEvents MovableBrushEntity MovableEntity MovableModelEntity PlayerEntity
+GEN_CPP := $(ENGINE_ES:%=Engine/Classes/%.cpp) $(ENTITIES:%=Entities/%.cpp) \
+           Engine/Base/Parser.cpp Engine/Base/Scanner.cpp Engine/Ska/smcPars.cpp Engine/Ska/smcScan.cpp \
+           classes.cpp
+COMMON_SRC := $(addprefix Entities/Common/,Common.cpp Debris.cpp Particles.cpp Stats.cpp PathFinding.cpp HUD.cpp)
+SE_SRC  := $(ENGINE_SRC) $(COMMON_SRC) $(GAME_SRC)
+SYS_SRC := $(wildcard sys/*.cpp)
+
+DEFS := -DFIRST_ENCOUNTER=1 -DPLATFORM_UNIX=1 -DPRAGMA_ONCE=1 -DSINGLE_THREADED=1 -D_MT=1 -D_REENTRANT=1 -DSTATICALLY_LINKED=1 \
+        -DUSE_PORTABLE_C=1 -DNDEBUG=1 -D_NDEBUG=1 -DSAM_PORT=1
+INC  := -Icompat -I$(GEN) -I$(GEN)/Entities/StdH -I$(SE) -I$(SE)/Entities -I$(SE)/Engine/zlib
+WARN := -w
+FLAGS  = $(DEFS) $(INC) $(WARN) -MMD -MP -fno-strict-aliasing -fsigned-char -fwrapv
+CXXSTD := -std=gnu++98
+
+.SUFFIXES:
+.SECONDARY:
+.PHONY: all dc host gen clean
+all: dc
+
+# ------------------------------------------------------------- generated files
+
+$(ECC): $(SE)/Ecc/Parser.y $(SE)/Ecc/Scanner.l $(SE)/Ecc/Main.cpp
+	@mkdir -p $(OUT)/tools/Ecc
+	cp $(SE)/Ecc/* $(OUT)/tools/Ecc/
+	rm -f $(OUT)/tools/Ecc/unistd.h  # for Windows
+	cd $(OUT)/tools/Ecc && bison -oParser.cpp Parser.y -d && cp Parser.hpp Parser.h && flex -oScanner.cpp Scanner.l
+	$(HOSTCXX) -w -O1 -I$(OUT)/tools -I$(OUT)/tools/Ecc -DPLATFORM_UNIX=1 -DPRAGMA_ONCE=1 -o $@ \
+	  $(OUT)/tools/Ecc/Main.cpp $(OUT)/tools/Ecc/Parser.cpp $(OUT)/tools/Ecc/Scanner.cpp
+
+# ecc writes next to its input
+$(GEN)/%.cpp $(GEN)/%.h $(GEN)/%_tables.h: $(SE)/%.es $(ECC)
+	@mkdir -p $(dir $@)
+	@cp $< $(GEN)/$*.es
+	@cd $(GEN) && $(abspath $(ECC)) $*.es >/dev/null
+	@touch $(GEN)/$*.cpp $(GEN)/$*.h $(GEN)/$*_tables.h
+
+$(GEN)/Engine/Base/Parser.cpp: $(SE)/Engine/Base/Parser.y
+	@mkdir -p $(dir $@)
+	cd $(dir $@) && bison -oParser.cpp $(abspath $<) -d && cp Parser.hpp Parser.h
+$(GEN)/Engine/Base/Scanner.cpp: $(SE)/Engine/Base/Scanner.l $(GEN)/Engine/Base/Parser.cpp
+	cd $(dir $@) && flex -oScanner.cpp $(abspath $<)
+$(GEN)/Engine/Ska/smcPars.cpp: $(SE)/Engine/Ska/smcPars.y
+	@mkdir -p $(dir $@)
+	cd $(dir $@) && bison -osmcPars.cpp $(abspath $<) -d && cp smcPars.hpp smcPars.h
+$(GEN)/Engine/Ska/smcScan.cpp: $(SE)/Engine/Ska/smcScan.l $(GEN)/Engine/Ska/smcPars.cpp
+	cd $(dir $@) && flex -osmcScan.cpp $(abspath $<)
+
+ES_H := $(ENGINE_ES:%=$(GEN)/Engine/Classes/%.h) $(ENTITIES:%=$(GEN)/Entities/%.h)
+$(GEN)/classes.cpp: tools/gen_classes.py $(ES_H)
+	python3 tools/gen_classes.py $@ $(ES_H)
+
+# Entities/StdH/StdH.h includes ../Global.h, which is generated
+$(GEN)/Entities/StdH:
+	mkdir -p $@
+
+gen: $(GEN_CPP:%=$(GEN)/%) | $(GEN)/Entities/StdH
+
+# ----------------------------------------------------------------- PC and SH-4
+
+ZLIB := $(addprefix Engine/zlib/,inflate.c adler32.c infblock.c inffast.c inftrees.c trees.c compress.c zutil.c deflate.c infcodes.c infutil.c uncompr.c)
+
+PARSERS := Engine/Base/Parser Engine/Base/Scanner Engine/Ska/smcPars Engine/Ska/smcScan
+
+define platform
+$(PARSERS:%=$(OUT)/$(1)/gen/%.o): INC += -I$(SE)/Engine/Base -I$(SE)/Engine/Ska
+$(1)_OBJ := $$(SE_SRC:%.cpp=$(OUT)/$(1)/se/%.o) $$(ZLIB:%.c=$(OUT)/$(1)/se/%.o) \
+            $$(GEN_CPP:%.cpp=$(OUT)/$(1)/gen/%.o) $$(SYS_SRC:%.cpp=$(OUT)/$(1)/%.o)
+$(OUT)/$(1)/se/%.o: $(SE)/%.cpp | gen
+	@mkdir -p $$(dir $$@)
+	@echo "$(1) $$*"; $$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $$< -o $$@
+$(OUT)/$(1)/se/%.o: $(SE)/%.c
+	@mkdir -p $$(dir $$@)
+	@$$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) $$< -o $$@
+$(OUT)/$(1)/gen/%.o: $(GEN)/%.cpp | gen
+	@mkdir -p $$(dir $$@)
+	@echo "$(1) $$*"; $$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $$< -o $$@
+$(OUT)/$(1)/sys/%.o: sys/%.cpp | gen
+	@mkdir -p $$(dir $$@)
+	@echo "$(1) $$*"; $$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $$< -o $$@
+-include $$($(1)_OBJ:.o=.d)
+endef
+
+host_CXX := $(HOSTCXX) -m32
+host_CC  := gcc -m32
+host_OPT ?= -O1 -g -msse2 -mfpmath=sse
+dc_CXX   := kos-c++
+dc_CC    := kos-cc
+dc_OPT   ?= -Os
+$(eval $(call platform,host))
+$(eval $(call platform,dc))
+
+host: $(OUT)/host/sam
+$(OUT)/host/sam: $(host_OBJ)
+	$(host_CXX) -o $@ $^ -lm
+
+dc: $(OUT)/dc/sam.elf
+$(OUT)/dc/sam.elf: $(dc_OBJ)
+	kos-c++ -Wl,--gc-sections -o $@ $^ -lm
+	@sh-elf-size $@
+
+clean:
+	rm -rf $(OUT)

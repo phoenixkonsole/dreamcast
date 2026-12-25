@@ -1,0 +1,250 @@
+// Start, title menu, pause menu and main loop. Takes the place of the
+// SeriousSam folder of the engine (window, mouse menu). GNU GPL v2.
+#include <Engine/Engine.h>
+#include <Engine/Base/KeyNames.h>
+#include <GameMP/Game.h>
+#include "SDL.h"
+#include "sam_input.h"
+#include "sam_render.h"
+
+#ifdef _arch_dreamcast
+#include <kos.h>
+KOS_INIT_FLAGS(INIT_DEFAULT);
+#endif
+
+CGame *_pGame = NULL;
+HWND _hwndMain = NULL;
+unsigned long samFrame = 0;
+
+// settings of SDLInput.cpp that the engine declares as variables
+INDEX inp_iMButton4Dn, inp_iMButton4Up, inp_iMButton5Dn, inp_iMButton5Up;
+INDEX inp_bMsgDebugger = FALSE, inp_bForceJoystickPolling = TRUE, inp_bAutoDisableJoysticks = FALSE;
+
+extern "C" CGame *GAME_Create(void);
+
+static CViewPort *_pvp = NULL;
+static CDrawPort *_pdp = NULL;
+
+// ------------------------------------------------------------------- controls
+
+#define JOY(i) (FIRST_JOYBUTTON+(i))
+
+static void SetupControls( CControls &ctrl)
+{
+  static const struct { INDEX iKey; const char *strName; const char *strVariable; } actions[] = {
+    { JOY(3), "Move Forward",    "ctl_bMoveForward" },
+    { JOY(0), "Move Backward",   "ctl_bMoveBackward" },
+    { JOY(2), "Strafe Left",     "ctl_bMoveLeft" },
+    { JOY(1), "Strafe Right",    "ctl_bMoveRight" },
+    { JOY(5), "Up/Jump",         "ctl_bMoveUp" },
+    { JOY(6), "Fire",            "ctl_bFire" },
+    { JOY(32), "Use/Computer",   "ctl_bUseOrComputer" },
+    { JOY(34), "Down/Duck",      "ctl_bMoveDown" },
+    { JOY(35), "Previous Weapon", "ctl_bWeaponPrev" },
+    { JOY(33), "Next Weapon",    "ctl_bWeaponNext" },
+  };
+  ctrl.DeleteAllButtonActions();
+  for( INDEX i=0; i<ARRAYCOUNT(actions); i++) {
+    CButtonAction &ba = ctrl.AddButtonAction();
+    ba.ba_strName = actions[i].strName;
+    ba.ba_iFirstKey = actions[i].iKey;
+    ba.ba_iSecondKey = KID_NONE;
+    ba.ba_strCommandLineWhenPressed .PrintF( "%s = 1;", actions[i].strVariable);
+    ba.ba_strCommandLineWhenReleased.PrintF( "%s = 0;", actions[i].strVariable);
+  }
+  ctrl.SwitchAxesToDefaults();
+  CAxisAction *aaa = ctrl.ctrl_aaAxisActions;
+  for( INDEX iAxis=0; iAxis<2; iAxis++) {
+    CAxisAction &aa = aaa[iAxis==0 ? AXIS_TURN_LR : AXIS_TURN_UD];
+    aa.aa_iAxisAction = FIRST_JOYAXIS+iAxis;
+    aa.aa_fSensitivity = iAxis==0 ? 50 : 45;
+    aa.aa_bInvert = FALSE;
+    aa.aa_bRelativeControler = FALSE;
+  }
+  ctrl.ctrl_bSmoothAxes = FALSE;
+  ctrl.CalculateInfluencesForAllAxis();
+}
+
+// ----------------------------------------------------------------------- game
+
+static BOOL StartLevel( const CTFileName &fnm)
+{
+  _pGame->StopGame();
+  _pGame->gm_aiStartLocalPlayers[0] = 0;
+  for( INDEX i=1; i<4; i++) _pGame->gm_aiStartLocalPlayers[i] = -1;
+  _pGame->gm_strNetworkProvider = "Local";
+  _pGame->gm_StartSplitScreenCfg = CGame::SSC_PLAY1;
+  _pShell->SetINDEX( "gam_iStartMode", CSessionProperties::GM_COOPERATIVE);
+  CUniversalSessionProperties sp;
+  _pGame->SetSinglePlayerSession(sp);
+  CPrintF( "level: %s\n", (const char*)fnm);
+  return _pGame->NewGame( fnm.FileName(), fnm, sp);
+}
+
+// one picture with what `draw` adds to it
+static void PutLine( CDrawPort *pdp, const char *str, FLOAT fY, COLOR col)
+{
+  pdp->SetFont( _pfdDisplayFont);
+  pdp->SetTextScaling( pdp->GetHeight()/480.0f);
+  pdp->SetTextAspect( 1.0f);
+  pdp->PutTextC( str, pdp->GetWidth()/2, PIX(pdp->GetHeight()*fY), col|CT_OPAQUE);
+}
+
+struct Menu {
+  const char *strTitle;
+  CTString *astrItems;
+  INDEX ctItems;
+  INDEX iItem;
+};
+
+// a: newly pressed buttons. Returns the chosen item, -1 none, -2 back.
+static INDEX MenuKeys( Menu &m, unsigned a)
+{
+  if( m.ctItems==0) return -1;
+  if( a&SAM_UP)   m.iItem = (m.iItem+m.ctItems-1)%m.ctItems;
+  if( a&SAM_DOWN) m.iItem = (m.iItem+1)%m.ctItems;
+  if( a&(SAM_A|SAM_START)) return m.iItem;
+  if( a&SAM_B) return -2;
+  return -1;
+}
+
+static void DrawMenu( CDrawPort *pdp, const Menu &m)
+{
+  pdp->Fill( C_BLACK|0x80);
+  PutLine( pdp, m.strTitle, 0.15f, C_ORANGE);
+  const INDEX ctVisible = 9;
+  INDEX iFirst = Clamp( m.iItem-ctVisible/2, 0, Max( m.ctItems-ctVisible, 0));
+  for( INDEX i=iFirst; i<m.ctItems && i<iFirst+ctVisible; i++) {
+    PutLine( pdp, m.astrItems[i], 0.32f+(i-iFirst)*0.065f, i==m.iItem ? C_WHITE : C_GRAY);
+  }
+}
+
+static CDynamicStackArray<CTFileName> _afnmLevels;
+static CStaticStackArray<CTString> _astrLevels;
+
+static void ListLevels(void)
+{
+  CDynamicStackArray<CTFileName> afnm;
+  MakeDirList( afnm, CTString("Levels\\"), CTString("*.wld"), 0);
+  for( INDEX i=0; i<afnm.Count(); i++) {
+    _afnmLevels.Push() = afnm[i];
+    CTString strName = afnm[i].FileName();
+    // the name stands in the first line of the text next to the level
+    try {
+      CTFileStream strm;
+      strm.Open_t( afnm[i].NoExt()+".des");
+      strm.GetLine_t(strName);
+    } catch( char *) {}
+    _astrLevels.Push() = strName;
+  }
+}
+
+static int Run( int argc, char **argv)
+{
+  CTStream::EnableStreamHandling();
+  SE_InitEngine( argc>0 ? argv[0] : "sam", CTString("SeriousSam"));
+  SE_LoadDefaultFonts();
+  _pShell->Execute( CTString("con_bNoWarnings=1;"));
+
+  _pGame = GAME_Create();
+  _pGame->Initialize( CTString("Data\\SeriousSam.gms"));
+  _pNetwork->md_strGameID = "SeriousSam";
+  _pGame->LCDInit();
+  SetupControls( _pGame->gm_actrlControls[0]);
+  _pSound->SetFormat( CSoundLibrary::SF_22050_16);
+
+  if( !_pGfx->SetDisplayMode( GAT_OGL, 0, samWidth, samHeight, DD_16BIT)) FatalError( "no picture");
+  _hwndMain = (HWND)&_hwndMain;    // the engine only checks that there is one
+  _pGfx->CreateWindowCanvas( _hwndMain, &_pvp, &_pdp);
+  _pGame->EnableLoadingHook(_pdp);
+  _pGame->gm_csConsoleState = _pGame->gm_csComputerState = CS_OFF;
+
+  ListLevels();
+  Menu mTitle = { "SERIOUS SAM\nThe First Encounter", _astrLevels.Count() ? &_astrLevels[0] : NULL, _astrLevels.Count(), 0 };
+  CTString astrPause[3];
+  astrPause[0] = "Continue";  astrPause[1] = "Restart level";  astrPause[2] = "Main menu";
+  Menu mPause = { "PAUSE", astrPause, 3, 0 };
+
+  enum { TITLE, GAME, PAUSE } eState = TITLE;
+  CTFileName fnmLevel;
+  const char *strStart = getenv("SAM_LEVEL");
+  const char *strFrames = getenv("SAM_FRAMES");
+  const unsigned long ctFrames = strFrames ? strtoul( strFrames, NULL, 10) : 0;
+  if( strStart) {
+    fnmLevel = CTString(strStart);
+    if( StartLevel(fnmLevel)) eState = GAME;
+  }
+
+  unsigned ulLast = ~0u;
+  FOREVER {
+    _pTimer->HandleTimerHandlers();
+    Sam_PollAudio();
+    SamPad pad;
+    Sam_ReadPad(pad);
+    const unsigned ulNew = pad.buttons & ~ulLast;
+    ulLast = pad.buttons;
+    const BOOL bComputer = _pGame->gm_csComputerState!=CS_OFF && _pGame->gm_csComputerState!=CS_ONINBACKGROUND;
+
+    if( eState==TITLE) {
+      const INDEX i = MenuKeys( mTitle, ulNew);
+      if( i>=0) {
+        fnmLevel = _afnmLevels[i];
+        if( StartLevel(fnmLevel)) eState = GAME;
+        ulLast = ~0u;
+      }
+    } else if( eState==PAUSE) {
+      const INDEX i = MenuKeys( mPause, ulNew);
+      if( i==0 || i==-2) eState = GAME;
+      if( i==1) eState = StartLevel(fnmLevel) ? GAME : TITLE;
+      if( i==2) { _pGame->StopGame(); eState = TITLE; }
+    } else {
+      if( !_pGame->gm_bGameOn) eState = TITLE;
+      else if( ulNew&SAM_START) { eState = PAUSE; mPause.iItem = 0; }
+    }
+
+    const BOOL bInput = eState==GAME && !bComputer;
+    if( bInput && !_pInput->IsInputEnabled()) _pInput->EnableInput(_hwndMain);
+    if( !bInput) _pInput->DisableInput();
+    _pNetwork->SetLocalPause( eState==PAUSE || bComputer);
+
+    if( eState!=TITLE) _pGame->GameMainLoop(); else _pNetwork->GameInactive();
+
+    if( eState!=TITLE) {
+      _pGame->GameRedrawView( _pdp, eState==GAME ? GRV_SHOWEXTRAS : 0);
+      if( bComputer && _pdp->Lock()) { _pGame->ComputerRender(_pdp); _pdp->Unlock(); }
+    }
+    if( eState!=GAME && _pdp->Lock()) {
+      if( eState==TITLE) _pdp->Fill( C_BLACK|CT_OPAQUE);
+      DrawMenu( _pdp, eState==TITLE ? mTitle : mPause);
+      if( eState==TITLE && mTitle.ctItems==0) PutLine( _pdp, "No levels found", 0.5f, C_WHITE);
+      _pdp->Unlock();
+    }
+    _pvp->SwapBuffers();
+    samFrame++;
+    if( ctFrames && samFrame>=ctFrames) break;
+#ifndef _arch_dreamcast
+    if( samFrame%100==0) printf( "[SAM] picture %lu: %d triangles, %d drawn, %d batches, textures %d (%d KB)\n",
+                                 samFrame, samStats.triangles, samStats.drawn, samStats.batches, samStats.textures, samStats.textureBytes/1024);
+#endif
+  }
+  _pGame->StopGame();
+  _pGame->End();
+  SE_EndEngine();
+  return 0;
+}
+
+#ifndef _arch_dreamcast
+extern int MakeWorld( const char *strFile);
+#endif
+
+int main( int argc, char **argv)
+{
+  try {
+    return Run( argc, argv);
+  } catch( char *strError) {
+    printf( "[SAM] stopped: %s\n", strError);
+  } catch( const char *strError) {
+    printf( "[SAM] stopped: %s\n", strError);
+  }
+  return 1;
+}
