@@ -258,6 +258,7 @@ void CRenderer::PrepareBrush(CEntity *penBrush)
   re_cenDrawn.Add(penBrush);
 
   // set up a projection for the brush
+  brBrush.PrepareForProjection();
   if (re_bBackgroundEnabled && (penBrush->en_ulFlags & ENF_BACKGROUND)) {
     brBrush.br_prProjection = re_prBackgroundProjection;
   } else {

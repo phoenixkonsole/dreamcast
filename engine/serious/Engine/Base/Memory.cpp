@@ -93,6 +93,74 @@ CMemHandlerInit::CMemHandlerInit(void)
 
 #undef AllocMemory
 
+#ifdef SAM_PORT
+#include <malloc.h>
+enum { ARENA_SHIFT = 15, ARENA_BLOCK = 1<<ARENA_SHIFT,
+       ARENA_ROOM = ARENA_BLOCK-16 };  // the rest is for the heap: blocks lie side by side
+struct ArenaBlock { INDEX ctParts;  size_t ulUsed; };
+static UBYTE _aubArena[1<<(32-ARENA_SHIFT-3)];  // a bit for each block of the address space
+static ArenaBlock *_pabArena = NULL;
+static INDEX _iUseArena = 0;
+
+CUseArena::CUseArena(void)  { _iUseArena++; }
+CUseArena::~CUseArena(void) { _iUseArena--; }
+
+static inline ArenaBlock *ArenaOf( const void *pv)
+{
+  const size_t ul = size_t(pv)>>ARENA_SHIFT;
+  return (_aubArena[ul>>3]>>(ul&7))&1 ? (ArenaBlock*)(ul<<ARENA_SHIFT) : NULL;
+}
+
+void *ArenaAlloc( size_t size)
+{
+  size = (size+3)&~3;
+  if( _pabArena==NULL || _pabArena->ulUsed+size>ARENA_ROOM) {
+    ArenaBlock *pab = (ArenaBlock*)memalign( ARENA_BLOCK, ARENA_ROOM);
+    if( pab==NULL) return malloc( size);
+    pab->ctParts = 0;
+    pab->ulUsed = sizeof(ArenaBlock);
+    const size_t ul = size_t(pab)>>ARENA_SHIFT;
+    _aubArena[ul>>3] |= 1<<(ul&7);
+    ArenaBlock *pabOld = _pabArena;
+    _pabArena = pab;
+    if( pabOld!=NULL && pabOld->ctParts==0) { pabOld->ctParts = 1;  FreeMemory( pabOld+1); }
+  }
+  void *pv = (UBYTE*)_pabArena+_pabArena->ulUsed;
+  _pabArena->ulUsed += size;
+  _pabArena->ctParts++;
+  return pv;
+}
+
+// TRUE if it was from there
+static BOOL ArenaFree( void *pv)
+{
+  ArenaBlock *pab = ArenaOf(pv);
+  if( pab==NULL) return FALSE;
+  if( --pab->ctParts==0) {
+    pab->ulUsed = sizeof(ArenaBlock);
+    if( pab!=_pabArena) {
+      const size_t ul = size_t(pab)>>ARENA_SHIFT;
+      _aubArena[ul>>3] &= ~(1<<(ul&7));
+      free( pab);
+    }
+  }
+  return TRUE;
+}
+
+static void *NewMemory( size_t size)
+{
+  if( _iUseArena>0 && size<=2048) return ArenaAlloc( size);
+  void *pv = malloc( size>0 ? size : 1);
+  if( pv==NULL) FatalError( TRANS("Not enough memory (%d bytes needed)!"), INDEX(size));
+  return pv;
+}
+void *operator new( size_t size)   { return NewMemory( size); }
+void *operator new[]( size_t size) { return NewMemory( size); }
+void operator delete( void *pv) throw()   { if( pv!=NULL && !ArenaFree( pv)) free( pv); }
+void operator delete[]( void *pv) throw() { if( pv!=NULL && !ArenaFree( pv)) free( pv); }
+#endif
+
+
 void *AllocMemory( SLONG memsize )
 {
   void *pmem;
@@ -100,6 +168,9 @@ void *AllocMemory( SLONG memsize )
   if (_bCheckAllAllocations) {
     _CrtCheckMemory();
   }
+#ifdef SAM_PORT
+  if (_iUseArena>0 && memsize<=2048) return ArenaAlloc( memsize);
+#endif
   pmem = malloc( memsize);
   // memory handler asures no null results here?!
   if (pmem==NULL) {
@@ -150,6 +221,7 @@ static char _strEmpty[4] = "";
 void FreeMemory( void *memory )
 {
   if (memory==_strEmpty) return;
+  if (ArenaFree( memory)) return;
   ASSERTMSG(memory!=NULL, "FreeMemory: NULL pointer input.");
   free( (char *)memory);
 }
@@ -162,6 +234,15 @@ void ResizeMemory( void **ppv, SLONG slSize )
   if (*ppv==_strEmpty) {
     *ppv = AllocMemory(slSize>0 ? slSize : 1);
     *(char*)*ppv = 0;
+    return;
+  }
+  ArenaBlock *pab = ArenaOf( *ppv);
+  if (pab!=NULL) {
+    void *pvNew = AllocMemory( slSize);
+    const SLONG slRest = size_t(pab)+ARENA_ROOM-size_t(*ppv);
+    memcpy( pvNew, *ppv, slSize<slRest ? slSize : slRest);
+    ArenaFree( *ppv);
+    *ppv = pvNew;
     return;
   }
   void *pv = realloc(*ppv, slSize);

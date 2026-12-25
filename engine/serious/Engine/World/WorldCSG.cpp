@@ -1240,7 +1240,7 @@ void CWorld::CreatePolygon(CBrushVertexSelection &selVtx)
     for(INDEX iEdg=0; iEdg<bpo.bpo_abpePolygonEdges.Count(); iEdg++)
     {
       CBrushPolygonEdge &bpe = bpo.bpo_abpePolygonEdges[iEdg];
-      bpe.bpe_pbedEdge=(CBrushEdge*)((UBYTE*)bpe.bpe_pbedEdge+((UBYTE*)abpeNew-(UBYTE*)abpeOld));
+      bpe.bpe_pbedEdge=(CBrushEdge*)((UBYTE*)(CBrushEdge*)bpe.bpe_pbedEdge+((UBYTE*)abpeNew-(UBYTE*)abpeOld));
     }
     // remap plane ptr
     bpo.bpo_pbplPlane=(CBrushPlane*)((UBYTE*)bpo.bpo_pbplPlane+((UBYTE*)abplNew-(UBYTE*)abplOld));

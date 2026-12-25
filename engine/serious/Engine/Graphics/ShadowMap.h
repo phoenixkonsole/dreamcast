@@ -51,10 +51,9 @@ public:
 
   SWORD sm_pixPolygonSizeU, sm_pixPolygonSizeV;  // dimensions of used part of shadowmap
   SWORD sm_pixUploadWidth,  sm_pixUploadHeight;  // dimensions of last upload size
-  ULONG sm_ulInternalFormat;    // last format in which shadowmap was uploaded
+  UWORD sm_ulInternalFormat;    // last format in which shadowmap was uploaded
   ULONG sm_ulObject;            // for API
-  ULONG sm_ulProbeObject;       // for API
-  CTexParams sm_tpLocal;        // local texture parameters
+  UBYTE sm_bSingleMipmap;       // from the texture parameters, the rest is as usual
 
   INDEX sm_iRenderFrame; // frame number currently rendering (for profiling)
 

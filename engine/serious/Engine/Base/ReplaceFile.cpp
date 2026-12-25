@@ -273,9 +273,9 @@ void ReadModelObject_t(CTStream &strm, CModelObject &mo)
     // read all textures
     strm.ExpectID_t("MTEX");  // 'multi-texturing''
     ReadTextureObject_t(strm, mo.mo_toTexture);
-    ReadTextureObject_t(strm, mo.mo_toBump);
-    ReadTextureObject_t(strm, mo.mo_toReflection);
-    ReadTextureObject_t(strm, mo.mo_toSpecular);
+    { CTextureObject to;  ReadTextureObject_t(strm, to);  mo.mo_toBump.SetData(to.GetData()); }
+    { CTextureObject to;  ReadTextureObject_t(strm, to);  mo.mo_toReflection.SetData(to.GetData()); }
+    { CTextureObject to;  ReadTextureObject_t(strm, to);  mo.mo_toSpecular.SetData(to.GetData()); }
 
   // if model has single texture (old format)
   } else {
@@ -366,9 +366,9 @@ void WriteModelObject_t(CTStream &strm, CModelObject &mo)
   // write all textures
   strm.WriteID_t("MTEX");  // 'multi-texturing''
   WriteTextureObject_t(strm, mo.mo_toTexture);
-  WriteTextureObject_t(strm, mo.mo_toBump);
-  WriteTextureObject_t(strm, mo.mo_toReflection);
-  WriteTextureObject_t(strm, mo.mo_toSpecular);
+  WriteTextureObject_t(strm, *mo.mo_toBump.Object());
+  WriteTextureObject_t(strm, *mo.mo_toReflection.Object());
+  WriteTextureObject_t(strm, *mo.mo_toSpecular.Object());
 
   // if model object has attachments
   if (!mo.mo_lhAttachments.IsEmpty()) {

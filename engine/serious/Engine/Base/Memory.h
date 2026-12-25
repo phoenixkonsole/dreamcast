@@ -71,5 +71,16 @@ ENGINE_API extern INDEX FindZero( UBYTE *pubMemory, INDEX iBytes);
 #endif // NDEBUG
 #endif // _MSC_VER
 
+// Memory for the many small parts of a level: without the 4 to 12 bytes the heap
+// needs for each. Freeing works as usual, FreeMemory and delete know the arena;
+// its memory returns when all parts in a block of it are gone.
+void *ArenaAlloc( size_t size);
+// objects made with new or AllocMemory while this exists come from the arena
+class CUseArena {
+public:
+  CUseArena(void);
+  ~CUseArena(void);
+};
+
 #endif  /* include-once check. */
 

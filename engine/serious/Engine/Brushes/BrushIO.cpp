@@ -14,6 +14,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 
 #include "Engine/StdH.h"
+#include <Engine/Base/Memory.h>
 
 #include <Engine/Base/Stream.h>
 #include <Engine/Base/ReplaceFile.h>
@@ -65,6 +66,55 @@ void CBrush3D::Write_t( CTStream *postrm) // throw char *
 }
 
 CBrushPolygonTexture CPolygonTextures::pt_bptNone;
+
+static void *_apvShared[256];
+
+static inline INDEX SharedList(CAnimData *pad) { return (size_t(pad)>>5)&255; }
+
+void CSharedTexture::SetData(CAnimData *pad)
+{
+  if (GetData()==pad) return;
+  Release();
+  if (pad==NULL) return;
+  Entry *&peFirst = (Entry*&)_apvShared[SharedList(pad)];
+  for (Entry *pe=peFirst; pe!=NULL; pe=pe->peNext) {
+    if (pe->to.GetData()==pad) { pe->ctUsers++;  st_pe = pe;  return; }
+  }
+  st_pe = new Entry;
+  st_pe->to.SetData(pad);
+  st_pe->ctUsers = 1;
+  st_pe->peNext = peFirst;
+  peFirst = st_pe;
+}
+
+void CSharedTexture::Release(void)
+{
+  if (st_pe==NULL) return;
+  if (--st_pe->ctUsers==0) {
+    Entry **ppe = (Entry**)&_apvShared[SharedList(st_pe->to.GetData())];
+    while (*ppe!=st_pe) ppe = &(*ppe)->peNext;
+    *ppe = st_pe->peNext;
+    delete st_pe;
+  }
+  st_pe = NULL;
+}
+
+// a projection for a brush that is going to be drawn
+void CBrush3D::PrepareForProjection(void)
+{
+  enum { CHUNK = 8, MAX_CHUNKS = 64 };
+  static CAnyProjection3D *apap[MAX_CHUNKS];
+  static INDEX ct = 0;
+  static ULONG ulLast = 0;
+  extern unsigned long samFrame;
+  const ULONG ulFrame = samFrame+1;
+  if (ulLast!=ulFrame) { ulLast = ulFrame;  ct = 0; }
+  if (br_ulProjectionFrame==ulFrame) return;
+  br_ulProjectionFrame = ulFrame;
+  const INDEX i = ct++%(CHUNK*MAX_CHUNKS);
+  if (apap[i/CHUNK]==NULL) apap[i/CHUNK] = new CAnyProjection3D[CHUNK];
+  br_pprProjection = &apap[i/CHUNK][i%CHUNK];
+}
 
 /*
  * Read from stream.
@@ -233,7 +283,7 @@ void CBrushPolygonTexture::Read_t( CTStream &strm) // throw char *
 {
   CTFileName fnmTexture;
   strm>>fnmTexture;
-  SetTextureWithPossibleReplacing_t(bpt_toTexture, fnmTexture);
+  { CTextureObject to;  SetTextureWithPossibleReplacing_t(to, fnmTexture);  bpt_toTexture.SetData(to.GetData()); }
   // gather CRC of that texture
   if (bpt_toTexture.GetData()!=NULL) {
     bpt_toTexture.GetData()->AddToCRCTable();
@@ -353,7 +403,7 @@ void CBrushSector::Write_t( CTStream *postrm) // throw char *
     (*postrm)<<ctElements;
     // write all element indices
     if (ctElements>0) {
-      (*postrm).Write_t(&bpo.bpo_aiTriangleElements[0], ctElements*sizeof(INDEX));
+      for (INDEX i=0; i<ctElements; i++) (*postrm)<<INDEX(bpo.bpo_aiTriangleElements[i]);
     }
 
     // write the shadow-map (if it exists)
@@ -413,7 +463,7 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
   INDEX ctVertices;
   (*pistrm)>>ctVertices;
   // create that much vertices
-  bsc_abvxVertices.New(ctVertices);
+  { CUseArena ua;  bsc_abvxVertices.New(ctVertices); }
   // for each vertex
   {FOREACHINSTATICARRAY(bsc_abvxVertices, CBrushVertex, itbvx) {
     // read precise vertex coordinates
@@ -427,7 +477,7 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
   INDEX ctPlanes;
   (*pistrm)>>ctPlanes;
   // create that much planes
-  bsc_abplPlanes.New(ctPlanes);
+  { CUseArena ua;  bsc_abplPlanes.New(ctPlanes); }
   // for each plane
   {FOREACHINSTATICARRAY(bsc_abplPlanes, CBrushPlane, itbpl) {
     // read precise plane coordinates
@@ -440,7 +490,7 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
   INDEX ctEdges;
   (*pistrm)>>ctEdges;
   // create that much edges
-  bsc_abedEdges.New(ctEdges);
+  { CUseArena ua;  bsc_abedEdges.New(ctEdges); }
   // for all edges in object
   {for(INDEX iEdge=0; iEdge<ctEdges; iEdge++) {
     CBrushEdge &bed = bsc_abedEdges[iEdge];
@@ -489,7 +539,7 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
           abpt[i].Read_t(*pistrm);
           if (abpt[i].bpt_toTexture.GetData()!=NULL) ct = i+1;
         }
-        bpo.bpo_abptTextures.New(ct);
+        { CUseArena ua;  bpo.bpo_abptTextures.New(ct); }
         for (INDEX i=0; i<ct; i++) bpo.bpo_abptTextures[i].CopyTextureProperties(abpt[i], TRUE);
       }
 
@@ -501,10 +551,10 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
       bpo.bpo_abptTextures.New(3);
       CTFileName fnmTexture;
       (*pistrm)>>fnmTexture;
-      SetTextureWithPossibleReplacing_t(bpo.bpo_abptTextures[0].bpt_toTexture, fnmTexture);
+      { CTextureObject to;  SetTextureWithPossibleReplacing_t(to, fnmTexture);  bpo.bpo_abptTextures[0].bpt_toTexture.SetData(to.GetData()); }
       CTFileName fnmHyperTexture;
       (*pistrm)>>fnmHyperTexture;
-      SetTextureWithPossibleReplacing_t(bpo.bpo_abptTextures[1].bpt_toTexture, fnmHyperTexture);
+      { CTextureObject to;  SetTextureWithPossibleReplacing_t(to, fnmHyperTexture);  bpo.bpo_abptTextures[1].bpt_toTexture.SetData(to.GetData()); }
       // read polygon color
       (*pistrm)>>bpo.bpo_colColor;
       // read polygon flags
@@ -554,7 +604,7 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
     INDEX ctPolygonEdges;
     (*pistrm)>>ctPolygonEdges;
     // create that much polygons edges
-    bpo.bpo_abpePolygonEdges.New(ctPolygonEdges);
+    { CUseArena ua;  bpo.bpo_abpePolygonEdges.New(ctPolygonEdges); }
     // for each polygon edge
     {FOREACHINSTATICARRAY(bpo.bpo_abpePolygonEdges, CBrushPolygonEdge, itbpe) {
       // read its edge index
@@ -580,7 +630,7 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
       INDEX ctVertices;
       (*pistrm)>>ctVertices;
       // allocate them
-      bpo.bpo_apbvxTriangleVertices.New(ctVertices);
+      { CUseArena ua;  bpo.bpo_apbvxTriangleVertices.New(ctVertices); }
       // for each triangle vertex
       {FOREACHINSTATICARRAY(bpo.bpo_apbvxTriangleVertices, CBrushVertex *, itpbvx) {
         // read its index
@@ -593,11 +643,11 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
       INDEX ctElements;
       (*pistrm)>>ctElements;
       // allocate them
-      bpo.bpo_aiTriangleElements.New(ctElements);
+      { CUseArena ua;  bpo.bpo_aiTriangleElements.New(ctElements); }
       // read all element indices
       if (ctElements>0) {
         for (INDEX i = 0; i < ctElements; i++) {
-          (*pistrm)>>bpo.bpo_aiTriangleElements[i];
+        { INDEX iVx;  (*pistrm)>>iVx;  bpo.bpo_aiTriangleElements[i] = iVx; }
         }
       }
     }

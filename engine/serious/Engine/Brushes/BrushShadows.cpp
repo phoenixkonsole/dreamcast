@@ -195,6 +195,16 @@ FLOAT CBrushShadowLayer::GetLightStrength(PIX pixU, PIX pixV, FLOAT fLRRatio, FL
   return Lerp( Lerp(fUL, fUR, fLRRatio), Lerp(fDL, fDR, fLRRatio), fUDRatio);
 }
 
+// Layers without any light need no memory. Only after the lights are read are
+// they known to be no longer looked for.
+void CBrushShadowMap::DropDarkLayers(void)
+{
+  FORDELETELIST(CBrushShadowLayer, bsl_lnInShadowMap, bsm_lhLayers, itbsl) {
+    const CLightSource *pls = itbsl->bsl_plsLightSource;
+    if( pls==NULL || ((itbsl->bsl_ulFlags&BSLF_ALLDARK) && !(pls->ls_ulFlags&(LSF_DYNAMIC|LSF_NONPERSISTENT)))) delete &*itbsl;
+  }
+}
+
 // Leave out the finest levels of the masks: they take most of the memory, and
 // the shadow maps made of them do in video memory.
 void CBrushShadowMap::CoarserShadows(void)
@@ -248,6 +258,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
       // create a new layer
       CBrushShadowLayer *pbsl = new CBrushShadowLayer;
       pbsl->bsl_colLastAnim = 0x12345678;
+      pbsl->bsl_iInMap = iLayer;
       // attach it to the shadow map
       bsm_lhLayers.AddTail(pbsl->bsl_lnInShadowMap);
       // make the layer point to its shadow map
@@ -306,6 +317,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
       // create a new layer
       CBrushShadowLayer *pbsl = new CBrushShadowLayer;
       pbsl->bsl_colLastAnim = 0x12345678;
+      pbsl->bsl_iInMap = iLayer;
       // attach it to the shadow map
       bsm_lhLayers.AddTail(pbsl->bsl_lnInShadowMap);
       // make the layer point to its shadow map
@@ -349,6 +361,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
       // create a new layer
       CBrushShadowLayer *pbsl = new CBrushShadowLayer;
       pbsl->bsl_colLastAnim = 0x12345678;
+      pbsl->bsl_iInMap = iLayer;
       // attach it to the shadow map
       bsm_lhLayers.AddTail(pbsl->bsl_lnInShadowMap);
       // make the layer point to its shadow map
@@ -382,6 +395,32 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
       }
     }
     CoarserShadows();
+    // keep the lit ones, close together
+    INDEX ct = bsm_lhLayers.Count();
+    while (ct-->0) {
+      CBrushShadowLayer *pbslOld = LIST_HEAD(bsm_lhLayers, CBrushShadowLayer, bsl_lnInShadowMap);
+      pbslOld->bsl_lnInShadowMap.Remove();
+      if (!(pbslOld->bsl_ulFlags&BSLF_ALLDARK)) {
+        CUseArena ua;
+        CBrushShadowLayer *pbsl = new CBrushShadowLayer;
+        pbsl->bsl_ulFlags = pbslOld->bsl_ulFlags;
+        pbsl->bsl_iInMap  = pbslOld->bsl_iInMap;
+        pbsl->bsl_slSizeInPixels = pbslOld->bsl_slSizeInPixels;
+        pbsl->bsl_pbsmShadowMap  = this;
+        pbsl->bsl_pixMinU  = pbslOld->bsl_pixMinU;
+        pbsl->bsl_pixMinV  = pbslOld->bsl_pixMinV;
+        pbsl->bsl_pixSizeU = pbslOld->bsl_pixSizeU;
+        pbsl->bsl_pixSizeV = pbslOld->bsl_pixSizeV;
+        pbsl->bsl_colLastAnim = pbslOld->bsl_colLastAnim;
+        if (pbslOld->bsl_pubLayer!=NULL) {
+          const SLONG slBytes = (pbslOld->bsl_slSizeInPixels+7)/8;
+          pbsl->bsl_pubLayer = (UBYTE*)AllocMemory(slBytes);
+          memcpy(pbsl->bsl_pubLayer, pbslOld->bsl_pubLayer, slBytes);
+        }
+        bsm_lhLayers.AddTail(pbsl->bsl_lnInShadowMap);
+      }
+      delete pbslOld;
+    }
   }
 
   // if some layers are uncalculated

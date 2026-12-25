@@ -219,5 +219,28 @@ public:
 };
 */
 
+// A texture object everything with the same texture has in common.
+class CSharedTexture {
+private:
+  struct Entry { CTextureObject to;  INDEX ctUsers;  Entry *peNext; };
+  Entry *st_pe;
+  void Release(void);
+public:
+  CSharedTexture(void) : st_pe(NULL) {};
+  CSharedTexture(const CSharedTexture &st) : st_pe(st.st_pe) { if (st_pe!=NULL) st_pe->ctUsers++; };
+  ~CSharedTexture(void) { Release(); };
+  CSharedTexture &operator=(const CSharedTexture &st) {
+    if (st.st_pe!=NULL) st.st_pe->ctUsers++;
+    Release();  st_pe = st.st_pe;  return *this;
+  };
+  void SetData(CAnimData *pad);
+  void SetData_t(const CTFileName &fnm) { CTextureObject to;  to.SetData_t(fnm);  SetData(to.GetData()); };
+  CAnimData *GetData(void) { return st_pe!=NULL ? st_pe->to.GetData() : NULL; };
+  const CTFileName &GetName(void) { static CTFileName fnmNone;  return st_pe!=NULL ? st_pe->to.GetName() : fnmNone; };
+  INDEX GetFrame(void) { return Object()->GetFrame(); };
+  void Copy(const CSharedTexture &st) { *this = st; };
+  CTextureObject *Object(void) { static CTextureObject toNone;  return st_pe!=NULL ? &st_pe->to : &toNone; };
+};
+
 #endif  /* include-once check. */
 

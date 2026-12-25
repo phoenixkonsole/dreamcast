@@ -31,6 +31,8 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 CBrush3D::CBrush3D(void)
 {
   br_penEntity = NULL;
+  br_pprProjection = NULL;
+  br_ulProjectionFrame = 0;
   br_pfsFieldSettings = NULL;
   br_ulFlags = 0;
 }

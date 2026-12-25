@@ -12,7 +12,8 @@ test -x "$makeip" || make -C "$KOS_BASE/utils/makeip" >/dev/null
 mkdir -p "$out"
 work=$(mktemp -d); trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/hd" "$work/ld"
-sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
+sh-elf-objcopy -O binary -R .stack -R .eh_frame "$elf" "$work/hd/1ST_READ.BIN"
+cp "$(dirname "$elf")/SAM.EH" "$work/hd/"
 for f in "$data"/*; do ln -s "$(realpath "$f")" "$work/hd/"; done
 for s in "$@"; do echo "$s"; done > "$work/hd/SAM.INI"
 "$makeip" -f -g "SERIOUS SAM DREAMCAST" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null

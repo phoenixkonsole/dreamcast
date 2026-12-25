@@ -105,6 +105,10 @@ dc_CC    := kos-cc
 # int32_t is a long in newlib, the templates of the engine want an int
 dc_OPT   ?= -Os -g1 -U__INT32_TYPE__ -D__INT32_TYPE__=int -U__UINT32_TYPE__ '-D__UINT32_TYPE__=unsigned int' \
             -ffunction-sections -fdata-sections
+# no unwind tables where no exception can pass: the tables were half a megabyte
+NOTHROW := $(shell cd $(SE) && grep -LP '\bthrow\b|\btry\b|Stock|_t *\x28' $(filter %.cpp,$(SE_SRC)))
+$(NOTHROW:%.cpp=$(OUT)/dc/se/%.o): dc_OPT += -fno-exceptions -fno-asynchronous-unwind-tables -fno-unwind-tables
+
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 
@@ -113,8 +117,12 @@ $(OUT)/host/sam: $(host_OBJ)
 	@$(host_CXX) -o $@ $^ -lm
 
 dc: $(OUT)/dc/sam.elf
-$(OUT)/dc/sam.elf: $(dc_OBJ)
-	@kos-c++ -Wl,--gc-sections -o $@ $^ -lm
+# the unwind tables get an address without memory, see tools/unwind.py
+$(OUT)/dc/sam.ld: $(KOS_BASE)/utils/ldscripts/shlelf.xc Makefile
+	python3 -c "import re,sys; s=sys.stdin.read(); s=re.sub(r'(?m)^  \.eh_frame +:[^}]*}\n', '', s); print(s.replace('  .stab  ', '  .eh_frame 0x90000000 : { KEEP (*crtbegin.o(.eh_frame)) KEEP (*(EXCLUDE_FILE (*crtend.o) .eh_frame)) KEEP (*crtend.o(.eh_frame)) }\n  .stab  ', 1))" < $< > $@
+$(OUT)/dc/sam.elf: $(dc_OBJ) $(OUT)/dc/sam.ld tools/unwind.py
+	@KOS_LDFLAGS='$(subst $(KOS_BASE)/utils/ldscripts/shlelf.xc,$(OUT)/dc/sam.ld,$(KOS_LDFLAGS))' kos-c++ -Wl,--gc-sections -o $@ $(dc_OBJ) -lm
+	@python3 tools/unwind.py $@ $(OUT)/dc/SAM.EH
 	@sh-elf-size $@
 
 clean:

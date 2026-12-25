@@ -55,7 +55,7 @@ CShadowMap::CShadowMap()
   sm_pulDynamicShadowMap = NULL;
   sm_slMemoryUsed = 0;
   sm_ulObject = NONE;
-  sm_ulProbeObject = NONE;
+  sm_bSingleMipmap = FALSE;
   sm_ulInternalFormat = NONE;
   sm_iRenderFrame = -1;
   sm_ulFlags = NONE;
@@ -264,7 +264,6 @@ SLONG CShadowMap::Uncache( void)
   // discard uploaded portion
   if( sm_ulObject!=NONE) {
     gfxDeleteTexture(sm_ulObject);
-    gfxDeleteTexture(sm_ulProbeObject);
     sm_ulInternalFormat = NONE;
   }
   SLONG slFreed = 0;
@@ -291,7 +290,7 @@ SLONG CShadowMap::Uncache( void)
   sm_tvLastDrawn = (__int64) 0;
   sm_iRenderFrame = -1;
   sm_ulFlags = NONE;
-  sm_tpLocal.Clear();
+  sm_bSingleMipmap = FALSE;
   // if added to list of all shadows,  remove from there
   if( sm_lnInGfx.IsLinked()) sm_lnInGfx.Remove();
   return slFreed;
@@ -522,7 +521,7 @@ void CShadowMap::Prepare(void)
     sm_iRenderFrame = _pGfx->gl_iFrameNumber;
     // determine size and update
     SLONG slBytes = pixShadowSize * gfxGetFormatPixRatio(sm_ulInternalFormat);
-    if( !sm_tpLocal.tp_bSingleMipmap) slBytes = slBytes *4/3;
+    if( !sm_bSingleMipmap) slBytes = slBytes *4/3;
     _sfStats.IncrementCounter( CStatForm::SCI_SHADOWBINDS, 1);
     _sfStats.IncrementCounter( CStatForm::SCI_SHADOWBINDBYTES, slBytes);
   }
@@ -563,8 +562,10 @@ void CShadowMap::SetAsCurrent(void)
     return;
   }
 
-  // init use probe flag
-  BOOL bUseProbe = (sm_ulFlags & SMF_WANTSPROBE);
+  // local texture parameters (there are no probes here)
+  CTexParams tpLocal;
+  tpLocal.Clear();
+  tpLocal.tp_bSingleMipmap = sm_bSingleMipmap;
 
   // if needs to be uploaded
   if( sm_iFirstUploadMipLevel<31 || ((sm_ulFlags&SMF_DYNAMICUPLOADED) && (sm_ulFlags&SMF_DYNAMICBLACK)))
@@ -583,13 +584,11 @@ void CShadowMap::SetAsCurrent(void)
       pulShadowMap = sm_pulDynamicShadowMap;
       if( !shd_bDynamicMipmaps && gap_bAllowSingleMipmap) bSingleMipmap = TRUE;
       sm_ulFlags |= SMF_DYNAMICUPLOADED;
-      bUseProbe = FALSE; // don't probe dynamic shadowmaps
     }
 
     // reset mapping parameters if needed
-    if( sm_tpLocal.tp_bSingleMipmap != bSingleMipmap) {
-      sm_tpLocal.Clear();
-      sm_tpLocal.tp_bSingleMipmap = bSingleMipmap;
+    if( sm_bSingleMipmap != bSingleMipmap) {
+      sm_bSingleMipmap = tpLocal.tp_bSingleMipmap = bSingleMipmap;
       sm_pixUploadWidth = sm_pixUploadHeight = 0; // will not use subimage
     }
 
@@ -617,14 +616,7 @@ void CShadowMap::SetAsCurrent(void)
       bUseSubImage = FALSE;
     }
 
-    // upload probe (if needed)
-    if( bUseProbe) {
-      sm_ulFlags |= SMF_PROBED;
-      if( sm_ulProbeObject==NONE) gfxGenerateTexture( sm_ulProbeObject); 
-      CTexParams tpTmp = sm_tpLocal;
-      gfxSetTexture( sm_ulProbeObject, tpTmp);
-      gfxUploadTexture( pulShadowMap, pixWidth, pixHeight, TS.ts_tfRGB5, FALSE);
-    } else {
+    {
       // upload shadow in required format and size
       if( sm_ulFlags&SMF_PROBED) { // cannot subimage shadowmap that has been probed
         bUseSubImage = FALSE;
@@ -634,7 +626,7 @@ void CShadowMap::SetAsCurrent(void)
       extern INDEX tex_bColorizeMipmaps;
       if( tex_bColorizeMipmaps && pixWidth>1 && pixHeight>1) ColorizeMipmaps( 1, pulShadowMap, pixWidth, pixHeight);
       MarkDrawn(); // mark that shadowmap has been referenced
-      gfxSetTexture( sm_ulObject, sm_tpLocal);
+      gfxSetTexture( sm_ulObject, tpLocal);
       gfxUploadTexture( pulShadowMap, pixWidth, pixHeight, ulInternalFormat, bUseSubImage);
     }
     // paranoid android
@@ -642,15 +634,8 @@ void CShadowMap::SetAsCurrent(void)
     return;
   }
 
-  // set corresponding probe or texture frame as current
-  if( bUseProbe && sm_ulProbeObject!=NONE && (_pGfx->gl_slAllowedUploadBurst<0 || (sm_ulFlags&SMF_PROBED))) {  
-    CTexParams tpTmp = sm_tpLocal;
-    gfxSetTexture( sm_ulProbeObject, tpTmp);
-    return;
-  } 
-
   // set non-probe shadowmap and mark that this shadowmap has been drawn
-  gfxSetTexture( sm_ulObject, sm_tpLocal);
+  gfxSetTexture( sm_ulObject, tpLocal);
   MarkDrawn();
 }
 

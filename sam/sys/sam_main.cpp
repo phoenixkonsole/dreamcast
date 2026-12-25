@@ -181,8 +181,15 @@ static void ListLevels(void)
 extern int MakeWorld(void);
 #endif
 
+#ifdef _arch_dreamcast
+extern "C" void Sam_UnwindInit(void);
+#endif
+
 static int Run( int argc, char **argv)
 {
+#ifdef _arch_dreamcast
+  Sam_UnwindInit();
+#endif
   CTStream::EnableStreamHandling();
   if( getenv("SAM_TRACE")) samTrace = atoi( getenv("SAM_TRACE"));
   Memory("start");

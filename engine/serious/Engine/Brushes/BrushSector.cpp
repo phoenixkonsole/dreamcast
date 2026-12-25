@@ -1228,9 +1228,9 @@ void CBrushSector::ReTriple( CBrushPolygonSelection &selPolygon)
     bpoNew.bpo_abpePolygonEdges.New(3);
     // set edges data
     bpoNew.bpo_abpePolygonEdges[0].bpe_pbedEdge = pbpev0e0->bpe_pbedEdge;
-    bpoNew.bpo_abpePolygonEdges[0].bpe_bReverse = pbpev0e0->bpe_bReverse;
+    bpoNew.bpo_abpePolygonEdges[0].bpe_bReverse = BOOL(pbpev0e0->bpe_bReverse);
     bpoNew.bpo_abpePolygonEdges[1].bpe_pbedEdge = pbpev0e1->bpe_pbedEdge;
-    bpoNew.bpo_abpePolygonEdges[1].bpe_bReverse = pbpev0e1->bpe_bReverse;
+    bpoNew.bpo_abpePolygonEdges[1].bpe_bReverse = BOOL(pbpev0e1->bpe_bReverse);
     bpoNew.bpo_abpePolygonEdges[2].bpe_pbedEdge = &abedEdgesNew[iEdge];
     bpoNew.bpo_abpePolygonEdges[2].bpe_bReverse = FALSE;
 
@@ -1271,9 +1271,9 @@ void CBrushSector::ReTriple( CBrushPolygonSelection &selPolygon)
     bpoNew.bpo_abpePolygonEdges.New(3);
     // set edges data
     bpoNew.bpo_abpePolygonEdges[0].bpe_pbedEdge = pbpev1e0->bpe_pbedEdge;
-    bpoNew.bpo_abpePolygonEdges[0].bpe_bReverse = pbpev1e0->bpe_bReverse;
+    bpoNew.bpo_abpePolygonEdges[0].bpe_bReverse = BOOL(pbpev1e0->bpe_bReverse);
     bpoNew.bpo_abpePolygonEdges[1].bpe_pbedEdge = pbpev1e1->bpe_pbedEdge;
-    bpoNew.bpo_abpePolygonEdges[1].bpe_bReverse = pbpev1e1->bpe_bReverse;
+    bpoNew.bpo_abpePolygonEdges[1].bpe_bReverse = BOOL(pbpev1e1->bpe_bReverse);
     bpoNew.bpo_abpePolygonEdges[2].bpe_pbedEdge = &abedEdgesNew[iEdge];
     bpoNew.bpo_abpePolygonEdges[2].bpe_bReverse = TRUE;
 

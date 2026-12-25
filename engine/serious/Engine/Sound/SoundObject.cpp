@@ -83,6 +83,7 @@ CSoundObject::CSoundObject()
   so_psdcDecoder = NULL;
   so_penEntity = NULL;
   so_slFlags = SOF_NONE;
+  so_ulSerial = 0;
 
   // clear sound settings
   so_spNew.sp_fLeftVolume   = 1.0f;
@@ -251,6 +252,8 @@ void CSoundObject::Play_internal( CSoundData *pCsdLink, SLONG slFlags)
 
   // store flags
   so_slFlags = slFlags;
+  static ULONG ulSerial = 0;
+  so_ulSerial = ++ulSerial;
 
   // if should continue with new sound
   if (bContinue) {

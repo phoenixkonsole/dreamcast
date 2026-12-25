@@ -108,8 +108,23 @@ public:
 // a reference to edge used in brush polygon
 class ENGINE_API CBrushPolygonEdge {
 public:
-  CBrushEdge *bpe_pbedEdge;         // pointer to the edge
-  BOOL bpe_bReverse;                // true if the vertex0 and vertex1 must be swapped
+  // both in one word, the second in the lowest bit of the pointer
+  // (to copy only the second from another polygon edge, make it a BOOL first)
+  struct Edge {
+    size_t ul;
+    void operator=(CBrushEdge *pbed) { ul = size_t(pbed)|(ul&1); };
+    operator CBrushEdge*(void) const { return (CBrushEdge*)(ul&~1); };
+    CBrushEdge *operator->(void) const { return (CBrushEdge*)(ul&~1); };
+  };
+  struct Reverse {
+    size_t ul;
+    void operator=(BOOL b) { ul = (ul&~1)|(b?1:0); };
+    operator BOOL(void) const { return ul&1; };
+  };
+  union {
+    Edge bpe_pbedEdge;              // pointer to the edge
+    Reverse bpe_bReverse;           // true if the vertex0 and vertex1 must be swapped
+  };
 
   /* Clear the object. */
   inline void Clear(void) {};
@@ -170,8 +185,9 @@ public:
 class ENGINE_API CBrushShadowLayer {
 public:
 // implementation:
-  ULONG bsl_ulFlags:8;  // flags
-  ULONG bsl_slSizeInPixels:24; // size of bit mask in pixels (with all mip-maps)
+  ULONG bsl_ulFlags:4;  // flags
+  ULONG bsl_iInMap:8;   // which layer of the shadow map this is in the file
+  ULONG bsl_slSizeInPixels:20; // size of bit mask in pixels (with all mip-maps)
   CListNode bsl_lnInShadowMap;    // node in list of all layers of a shadow map
   CListNode bsl_lnInLightSource;  // node in list of all layers of a light source
   class CBrushShadowMap *bsl_pbsmShadowMap; // the shadow map
@@ -225,6 +241,7 @@ public:
   // calculate the rectangle where a light influences the shadow map
   void FindLightRectangle(CLightSource &ls, class CLightRectangle &lr);
   void CoarserShadows(void);
+  void DropDarkLayers(void);
   // queue the shadow map for calculation
   void QueueForCalculation(void);
 // interface:
@@ -261,7 +278,7 @@ public:
 
 class ENGINE_API CBrushPolygonTexture {
 public:
-  CTextureObject bpt_toTexture;     // texture object
+  CSharedTexture bpt_toTexture;     // texture object
   CMappingDefinition bpt_mdMapping; // mapping of texture on polygon
 
   union {
@@ -440,7 +457,7 @@ public:
   CBrushPlane *bpo_pbplPlane;                 // plane of this polygon
   CStaticArray<CBrushPolygonEdge> bpo_abpePolygonEdges;   // edges in this polygon
   CStaticArray<CBrushVertex *> bpo_apbvxTriangleVertices; // triangle vertices
-  CStaticArray<INDEX> bpo_aiTriangleElements; // element indices inside vertex arrays
+  CStaticArray<UWORD> bpo_aiTriangleElements; // element indices inside vertex arrays
   CPolygonTextures bpo_abptTextures;          // textures on this polygon, up to 3
   COLOR bpo_colColor;                         // color of this polygon
   ULONG bpo_ulFlags;                          // flags
@@ -770,7 +787,12 @@ class ENGINE_API CBrush3D : public CBrushBase {
 public:
 // implementation:
   CListNode br_lnInActiveBrushes;     // for linking in list of active brushes in renderer
-  CAnyProjection3D br_prProjection;   // projection currently used by this brush
+  // The projection of this brush, while it is drawn. There is one for each brush
+  // in view, not for each in the level: they are larger than most brushes.
+  CAnyProjection3D *br_pprProjection;
+  ULONG br_ulProjectionFrame;
+#define br_prProjection br_pprProjection[0]
+  void PrepareForProjection(void);
   CEntity *br_penEntity;              // back pointer from brush to its entity
   class CFieldSettings *br_pfsFieldSettings;// field settings for field brushes
   ULONG br_ulFlags;                   // brush flags

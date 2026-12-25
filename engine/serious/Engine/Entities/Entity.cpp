@@ -1497,7 +1497,53 @@ CCollisionInfo::CCollisionInfo(const CCollisionInfo &ciOrg)
   ci_fHandleY   = ciOrg.ci_fHandleY   ;
   ci_fHandleR   = ciOrg.ci_fHandleR   ;
   ci_boxCurrent = ciOrg.ci_boxCurrent ;
-  ci_ulFlags    = ciOrg.ci_ulFlags    ;
+  ci_ulFlags    = ciOrg.ci_ulFlags&~CIF_SHARED;
+}
+
+struct SharedSpheres {
+  CStaticArray<CMovingSphere> ss_ams;
+  INDEX ss_ctUsers;
+  SharedSpheres *ss_pssNext;
+};
+static SharedSpheres *_pssFirst = NULL;
+
+void CCollisionInfo::Share(void)
+{
+  if (ci_ulFlags&CIF_SHARED) return;
+  const INDEX ct = ci_absSpheres.Count();
+  SharedSpheres *pss = _pssFirst;
+  for (; pss!=NULL; pss=pss->ss_pssNext) {
+    if (pss->ss_ams.Count()!=ct) continue;
+    INDEX i = 0;
+    while (i<ct && pss->ss_ams[i].ms_vCenter==ci_absSpheres[i].ms_vCenter && pss->ss_ams[i].ms_fR==ci_absSpheres[i].ms_fR) i++;
+    if (i==ct) break;
+  }
+  if (pss==NULL) {
+    pss = new SharedSpheres;
+    pss->ss_ams.MoveArray(ci_absSpheres);
+    pss->ss_ctUsers = 0;
+    pss->ss_pssNext = _pssFirst;
+    _pssFirst = pss;
+  }
+  pss->ss_ctUsers++;
+  ci_absSpheres.Clear();
+  ci_absSpheres.sa_Count = pss->ss_ams.sa_Count;
+  ci_absSpheres.sa_Array = pss->ss_ams.sa_Array;
+  ci_ulFlags |= CIF_SHARED;
+}
+
+void CCollisionInfo::Release(void)
+{
+  if (!(ci_ulFlags&CIF_SHARED)) return;
+  ci_ulFlags &= ~CIF_SHARED;
+  SharedSpheres **ppss = &_pssFirst;
+  while ((*ppss)->ss_ams.sa_Array!=ci_absSpheres.sa_Array) ppss = &(*ppss)->ss_pssNext;
+  ci_absSpheres.sa_Count = 0;
+  ci_absSpheres.sa_Array = NULL;
+  SharedSpheres *pss = *ppss;
+  if (--pss->ss_ctUsers>0) return;
+  *ppss = pss->ss_pssNext;
+  delete pss;
 }
 /* Create collision info for a model. */
 void CCollisionInfo::FromModel(CEntity *penModel, INDEX iBox)
@@ -1512,6 +1558,7 @@ void CCollisionInfo::FromModel(CEntity *penModel, INDEX iBox)
   FLOAT3D vBoxSize = boxModel.Size();
 
 //  ASSERT(iBoxType==LENGHT_EQ_WIDTH);
+  Clear();
   ci_ulFlags = 0;
 
   INDEX iAxisMain; // in which direction are spheres set
@@ -1562,7 +1609,7 @@ void CCollisionInfo::FromModel(CEntity *penModel, INDEX iBox)
   ci_fMaxHeight = boxModel.Max()(2);
   ci_fHandleY = UpperLimit(1.0f);
   // create needed number of spheres in the array
-  ci_absSpheres.Clear();
+  Clear();
   ci_absSpheres.New(ctSpheres);
   // for each sphere
   for(INDEX iSphere=0; iSphere<ctSpheres; iSphere++) {
@@ -1608,7 +1655,7 @@ void CCollisionInfo::FromBrush(CBrush3D *pbrBrush)
 {
   ASSERT(GetFPUPrecision()==FPT_24BIT);
 
-  ci_absSpheres.Clear();
+  Clear();
   ci_absSpheres.New(1);
   ci_ulFlags = CIF_BRUSH;
   // clear brush's relative box
@@ -1682,6 +1729,7 @@ void CEntity::FindCollisionInfo(void)
       // cache its new collision info
       en_pciCollisionInfo = new CCollisionInfo;
       en_pciCollisionInfo->FromModel(this, GetCollisionBoxIndex());
+      if (!(en_ulPhysicsFlags&EPF_MOVABLE)) en_pciCollisionInfo->Share();
     } else if ((en_RenderType==RT_SKAMODEL||en_RenderType==RT_SKAEDITORMODEL)
       &&(GetModelInstance()!=NULL)) {
       // cache its new collision info

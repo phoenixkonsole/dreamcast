@@ -14,6 +14,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 
 #include "Engine/StdH.h"
+#include "../../../../sam/sys/sam_sound.h"
 
 
 // !!! FIXME : rcg12162001 This file really needs to be ripped apart and
@@ -200,6 +201,12 @@ static void sdl_audio_callback(void *userdata, Uint8 *stream, int len)
 
 static BOOL StartUp_SDLaudio( CSoundLibrary &sl, BOOL bReport=TRUE)
 {
+#ifdef _arch_dreamcast
+  // the sound chip mixes, see MixSounds
+  sl.sl_bUsingDirectSound = FALSE;
+  sl.sl_bUsingEAX = FALSE;
+  return TRUE;
+#endif
   bReport=TRUE;  // !!! FIXME ...how do you configure this externally?
 
   // not using DirectSound (obviously)
@@ -305,6 +312,9 @@ static BOOL StartUp_SDLaudio( CSoundLibrary &sl, BOOL bReport=TRUE)
 // SDL audio shutdown procedure
 static void ShutDown_SDLaudio( CSoundLibrary &sl)
 {
+#ifdef _arch_dreamcast
+  return;
+#endif
   SDL_PauseAudioDevice(sdl_audio_device, 1);
 
   if (sdl_backbuffer != NULL) {
@@ -1615,6 +1625,51 @@ static SLONG PrepareSoundBuffer_waveout( CSoundLibrary &sl)
 
   
 /* Update Mixer */
+#ifdef _arch_dreamcast
+// What the mixer does with samples is here only the time and the volume of each
+// sound: the channels of the sound chip play them.
+static void PlayOnChip( CSoundLibrary &sl)
+{
+  static CTimerValue tvLast = (__int64)0;
+  const CTimerValue tvNow = _pTimer->GetHighPrecisionTimer();
+  const FLOAT tmPassed = Clamp( FLOAT((tvNow-tvLast).GetSeconds()), 0.0f, 0.5f);
+  tvLast = tvNow;
+  const BOOL bGamePaused = _pNetwork->IsPaused() || (_pNetwork->IsServer() && _pNetwork->GetLocalPause());
+
+  Sam_VoicesBegin();
+  FOREACHINLIST( CSoundData, sd_Node, sl.sl_ClhAwareList, itsd) {
+    FORDELETELIST( CSoundObject, so_Node, itsd->sd_ClhLinkList, itso) {
+      CSoundObject &so = *itso;
+      if( !(so.so_slFlags&SOF_NONGAME) && bGamePaused) continue;
+      if( !(so.so_slFlags&SOF_PLAY) || !(so.so_slFlags&SOF_PREPARE) || (so.so_slFlags&SOF_PAUSED)) continue;
+      if( itsd->sd_ulFlags&SDF_ENCODED) continue;
+      // sound needs time to arrive
+      so.so_fDelayed += tmPassed;
+      if( so.so_fDelayed<so.so_sp.sp_fDelay) continue;
+      so.so_fDelayed = 9999.9999f;
+
+      const INDEX ctSamples = itsd->sd_slBufferSampleSize;
+      const FLOAT fRate = itsd->sd_wfeFormat.nSamplesPerSec * so.so_sp.sp_fPitchShift;
+      const FLOAT fMaster = (so.so_slFlags&SOF_MUSIC) ? snd_fMusicVolume : snd_fSoundVolume;
+      Sam_Voice( so.so_ulSerial, itsd->sd_ulChipMemory, ctSamples, (so.so_slFlags&SOF_LOOP)!=0, fRate,
+                 so.so_sp.sp_fLeftVolume*fMaster, so.so_sp.sp_fRightVolume*fMaster);
+      so.so_fLeftOffset += fRate*tmPassed;
+      if( so.so_fLeftOffset>=ctSamples) {
+        if( so.so_slFlags&SOF_LOOP) {
+          so.so_fLeftOffset = 0.0f;
+        } else {
+          so.so_slFlags &= ~SOF_PLAY;
+          so.so_fDelayed = 0.0f;
+          so.so_sp.sp_fDelay = 0.0f;
+        }
+      }
+    }
+  }
+  Sam_VoicesEnd();
+}
+#endif
+
+
 void CSoundLibrary::MixSounds(void)
 {
 // !!! FIXME : rcg12162001 This should probably be done everywhere, honestly.
@@ -1628,6 +1683,11 @@ void CSoundLibrary::MixSounds(void)
 
   // do nothing if no sound
   if( sl_EsfFormat==SF_NONE || _bMuted) return;
+
+#ifdef _arch_dreamcast
+  PlayOnChip(*this);
+  return;
+#endif
 
   _sfStats.StartTimer(CStatForm::STI_SOUNDMIXING);
   _pfSoundProfile.IncrementAveragingCounter();

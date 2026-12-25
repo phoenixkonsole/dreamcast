@@ -210,7 +210,7 @@ elemDone:
 
 #else
   const INDEX iVtx0Pass = pspo->spo_iVtx0Pass;
-  const INDEX *piSrc = pspo->spo_piElements;
+  const UWORD *piSrc = pspo->spo_piElements;
   for( INDEX iElem=0; iElem<ctElems; iElem++) {
     // make an element in per-pass arrays
     piDst[iElem] = piSrc[iElem]+iVtx0Pass;

@@ -14,6 +14,8 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 
 #include "Engine/StdH.h"
+#include "../../../../sam/sys/sam_sound.h"
+#include <Engine/Base/Console.h>
 
 #include <Engine/Sound/SoundData.h>
 
@@ -85,6 +87,7 @@ void CSoundData::RemoveObjectLink(CSoundObject &CsoRemove)
 CSoundData::CSoundData()
 {
   sd_pswBuffer = NULL;
+  sd_ulChipMemory = 0;
 }
 
 // Destructor
@@ -97,6 +100,10 @@ CSoundData::~CSoundData()
 // Free Buffer (and all linked Objects)
 void CSoundData::ClearBuffer(void)
 {
+#ifdef _arch_dreamcast
+  Sam_SoundFree(sd_ulChipMemory);
+#endif
+  sd_ulChipMemory = 0;
   // if buffer exist
   if( sd_pswBuffer!=NULL) {
     // release it
@@ -147,6 +154,42 @@ void CSoundData::Read_t(CTStream *inFile)  // throw char *
     delete pmpd;
     // mark that this is streaming encoded file
     sd_ulFlags = SDF_ENCODED|SDF_STREAMING;
+
+  // sound as tools/sedc packed it: samples per second, samples, ADPCM
+  } else if (inFile->PeekID_t()==CChunkID("SADP")) {
+    inFile->ExpectID_t(CChunkID("SADP"));
+    INDEX iRate, ctSamples;
+    *inFile>>iRate>>ctSamples;
+    memset(&sd_wfeFormat, 0, sizeof(sd_wfeFormat));
+    sd_wfeFormat.wFormatTag = 1;
+    sd_wfeFormat.nChannels = 1;
+    sd_wfeFormat.nSamplesPerSec = iRate;
+    sd_wfeFormat.wBitsPerSample = 16;
+    sd_dSecondsLength = double(ctSamples)/iRate;
+    sd_slBufferSampleSize = ctSamples;
+    if (_pSound->IsActive()) {
+      const SLONG slBytes = ((ctSamples+1)/2+31)&~31;
+      static UBYTE aubBlock[4096] __attribute__((aligned(32)));
+#ifdef _arch_dreamcast
+      sd_ulChipMemory = Sam_SoundAlloc(slBytes);
+      if (sd_ulChipMemory==0) CPrintF("no sound memory for %s\n", (const char*)fnm);
+#else
+      sd_pswBuffer = (SWORD*)AllocMemory((slBytes*2+4)*sizeof(SWORD));
+      int iHistory = 0, iStep = 127;
+#endif
+      for (SLONG slDone=0; slDone<slBytes; slDone+=sizeof(aubBlock)) {
+        const SLONG slNow = Min(slBytes-slDone, (SLONG)sizeof(aubBlock));
+        inFile->Read_t(aubBlock, slNow);
+#ifdef _arch_dreamcast
+        if (sd_ulChipMemory!=0) Sam_SoundUpload(sd_ulChipMemory+slDone, aubBlock, slNow);
+#else
+        Sam_UnpackSound(aubBlock, sd_pswBuffer+slDone*2, slNow*2, iHistory, iStep);
+#endif
+      }
+#ifndef _arch_dreamcast
+      sd_pswBuffer[ctSamples] = sd_pswBuffer[ctSamples+1] = sd_pswBuffer[0];
+#endif
+    }
 
   // if this is wave file
   } else {

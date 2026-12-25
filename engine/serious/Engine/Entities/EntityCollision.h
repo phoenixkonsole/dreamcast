@@ -45,6 +45,7 @@ public:
 #define CIF_IGNOREROTATION    (1L<<1) // any rotation can be ignored
 #define CIF_CANSTANDONHANDLE  (1L<<2) // entity can stand on its handle sphere
 #define CIF_BRUSH             (1L<<3) // entity is a brush
+#define CIF_SHARED              (1L<<20)  // other entities have the same spheres
 class ENGINE_API CCollisionInfo {
 public:
   CStaticArray<CMovingSphere> ci_absSpheres;  // collision spheres of the model
@@ -54,7 +55,7 @@ public:
   FLOATaabbox3D ci_boxCurrent;  // current bounding box
   ULONG ci_ulFlags;
 
-  CCollisionInfo(void) {};
+  CCollisionInfo(void) { ci_ulFlags = 0; };
   CCollisionInfo(const CCollisionInfo &ciOrg);
   /* Create collision info for a model. */
   void FromModel(CEntity *penModel, INDEX iBox);
@@ -68,7 +69,12 @@ public:
   // get maximum radius of entity in xz plane (relative to entity handle)
   FLOAT GetMaxFloorRadius(void);
 
-  inline void Clear(void) { ci_absSpheres.Clear(); };
+  inline void Clear(void) { Release();  ci_absSpheres.Clear(); };
+  ~CCollisionInfo(void) { Release(); };
+  // Entities that do not move and have the same spheres need them only once:
+  // what is calculated in them lasts for one test with something that moves.
+  void Share(void);
+  void Release(void);
 };
 
 

@@ -104,7 +104,7 @@ void CLightSource::Read_t( CTStream *pstrm)        // throw char *
       BOOL bLayerFound = FALSE;
       FOREACHINLIST(CBrushShadowLayer, bsl_lnInShadowMap, pbsm->bsm_lhLayers, itbsl) {
         // if it is that layer
-        if (iLayerInShadowMapCurrent==iLayerInShadowMap) {
+        if (itbsl->bsl_iInMap==ULONG(iLayerInShadowMap&255)) {
           // attach the layer to the light source
           itbsl->bsl_plsLightSource = this;
           ls_lhLayers.AddTail(itbsl->bsl_lnInLightSource);
@@ -113,8 +113,7 @@ void CLightSource::Read_t( CTStream *pstrm)        // throw char *
         }
         iLayerInShadowMapCurrent++;
       }
-      // some layer must be found
-      ASSERT(bLayerFound);
+      // a layer that is not found was dark
     }
   }
 }
@@ -159,7 +158,7 @@ void CLightSource::Write_t( CTStream *pstrm)       // throw char *
       iLayerInShadowMap++;
     }
     // write that index
-    *pstrm<<iLayerInShadowMap;
+    *pstrm<<INDEX(itbsl->bsl_iInMap);
   }
 }
 
@@ -234,6 +233,7 @@ void CLightSource::AddLayer(CBrushPolygon &bpo)
   // create a new layer
   CBrushShadowLayer &bsl = *new CBrushShadowLayer;
   bsl.bsl_colLastAnim = 0x12345678;
+  bsl.bsl_iInMap = 255;  // not in the file
   // attach it to light source and shadow map
   bsl.bsl_plsLightSource = this;
   ls_lhLayers.AddTail(bsl.bsl_lnInLightSource);

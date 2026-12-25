@@ -54,7 +54,7 @@ struct ScenePolygon {
   ScenePolygon *spo_pspoSucc; // next polygon in list
   INDEX  spo_iVtx0;           // first vertex in arrays
   INDEX  spo_ctVtx;           // number of vertices in arrays
-  INDEX *spo_piElements;      // array of triangle elements
+  UWORD *spo_piElements;      // array of triangle elements
   INDEX  spo_ctElements;      // element count
 
   // texture and shadow parameters: 0, 1, 2 are texture maps, 3 is shadow

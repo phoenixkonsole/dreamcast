@@ -21,6 +21,9 @@ from d3dc import pvr  # noqa: E402
 ALPHACHANNEL, TRANSPARENT, GRAY = 1 << 0, 1 << 7, 1 << 9
 FORMATS = {"RGB565": 0, "ARGB1555": 1, "ARGB4444": 2}
 
+# the numbers of the water effects in the engine
+WATER = tuple(struct.pack("<I", i) for i in range(4))
+
 
 @dataclass
 class Tex:
@@ -34,6 +37,7 @@ class Tex:
     count: int = 0
     base: str = ""
     effect: bool = False
+    water: bool = False
     rest: bytes = b""       # the chunks behind the pixels
 
     @property
@@ -91,6 +95,7 @@ def read(data: bytes) -> Tex:
             break
         elif chunk in (b"FXDT", b"FXBF", b"FXB2"):
             t.effect = True
+            t.water |= chunk == b"FXDT" and data[pos:pos + 4] in WATER
             # the name of the base comes last
             at = data.rfind(b"BAST")
             if at < 0:
@@ -184,6 +189,11 @@ def _vq(img: np.ndarray, fmt: str, tmp: str) -> bytes:
 def convert(data: bytes, limit: int, keep_pixels: bool, keep_limit: int = 64) -> bytes:
     """keep_pixels: the engine reads the pixels itself, only make it smaller."""
     t = read(data)
+    if t.water and max(t.size) > 128:
+        # drawn by the engine from a base of 64 pixels: 128 are enough
+        first = t.first + max(t.size).bit_length() - 8
+        at = data.find(b"TDAT") + 4 + (16 if t.version == 4 else 20)
+        return data[:at] + struct.pack("<i", first) + data[at + 4:]
     if t.effect or not t.frames:
         return data
     w, h = t.size

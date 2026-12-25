@@ -332,7 +332,7 @@ static void PrepareSurfaceElements( ModelMipInfo &mmi, MappingSurface &ms)
 
   // create elements
   ms.ms_ctSrfEl = ctTriangles*3;
-  INDEX *paiElements = mmi.mmpi_aiElements.Push(ms.ms_ctSrfEl);
+  UWORD *paiElements = mmi.mmpi_aiElements.Push(ms.ms_ctSrfEl);
   // dump all triangles
   //_RPT0(_CRT_WARN, "Result:\n");
   INDEX iel = 0;
@@ -567,6 +567,7 @@ extern void PrepareModelForRendering( CModelData &md)
       ModelMipInfo &mmi = md.md_MipInfos[i];
       mmi.mmpi_Polygons.Clear();
       mmi.mmpi_TextureVertices.Clear();
+      mmi.mmpi_aiElements.Trim();
       FOREACHINSTATICARRAY( mmi.mmpi_MappingSurfaces, MappingSurface, itms) {
         itms->ms_aiPolygons.Clear();
         itms->ms_aiTextureVertices.Clear();
@@ -776,9 +777,13 @@ static BOOL IsModelInHaze( FLOAT3D &vMin, FLOAT3D &vMax)
 
 
 // render all pending elements
-static void FlushElements( INDEX ctElem, INDEX *pai)
+static void FlushElements( INDEX ctElem, const UWORD *pauw)
 {
   ASSERT(ctElem>0);
+  static CStaticStackArray<INDEX> aiElements;
+  aiElements.PopAll();
+  INDEX *pai = aiElements.Push(ctElem);
+  for( INDEX i=0; i<ctElem; i++) pai[i] = pauw[i];
   // choose rendering mode
   extern INDEX mdl_bShowStrips;
   if( _bMultiPlayer) mdl_bShowStrips = 0; // don't allow in multiplayer mode!

@@ -71,6 +71,7 @@ public:
 public: //private:
   CSoundData *so_pCsdLink;   // linked on SoundData
   SLONG so_slFlags;          // playing flags
+  ULONG so_ulSerial;         // counts what is played, for the channels of the sound chip
 
   // internal mixer parameters
   FLOAT so_fDelayed;         // seconds already passed from start playing sound request

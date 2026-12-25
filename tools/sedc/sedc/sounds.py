@@ -1,7 +1,9 @@
-"""Sounds as small mono waves."""
+"""Sounds for the sound chip."""
 from __future__ import annotations
 
+import os
 import struct
+import sys
 
 import numpy as np
 
@@ -39,9 +41,29 @@ def resample(s: np.ndarray, rate: int, wanted: int) -> np.ndarray:
     return np.interp(np.arange(n) * (rate / wanted), np.arange(len(s)), s)
 
 
+# more a channel of the sound chip cannot hold
+LONGEST = 65472
+
+
 def convert(data: bytes, wanted: int) -> bytes:
+    """a small mono wave, for `pack`"""
     rate, s = read(data)
-    out = np.clip(resample(s, rate, wanted), -32768, 32767).astype("<i2").tobytes()
+    if len(s) * wanted > LONGEST * rate:
+        wanted = LONGEST * rate // len(s)
+    out = np.clip(resample(s, rate, wanted), -32768, 32767).astype("<i2")[:LONGEST].tobytes()
     rate = min(rate, wanted)
     return struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(out), b"WAVE", b"fmt ", 16, 1, 1, rate, rate * 2, 2, 16,
                        b"data", len(out)) + out
+
+
+def pack(waves: list[bytes], jobs: int | None = None) -> list[bytes]:
+    """4 bit ADPCM as the sound chip plays it; what cannot be read stays"""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "d3dc"))
+    from d3dc.sounds import encode
+    out = []
+    for wave, (rate, samples, _, data) in zip(waves, encode(waves, jobs)):
+        if rate:
+            # the smallest steps up and down: silence
+            data = struct.pack("<4sII", b"SADP", rate, samples) + data + b"\x08" * (-len(data) % 32)
+        out.append(data if rate else wave)
+    return out

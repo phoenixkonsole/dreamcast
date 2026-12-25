@@ -121,6 +121,20 @@ inline void CStaticStackArray<Type>::PopAll(void) {
 }
 
 /*
+ * Give back what is not used of the stack space.
+ */
+template<class Type>
+inline void CStaticStackArray<Type>::Trim(void) {
+  if (sa_UsedCount==this->sa_Count) return;
+  const INDEX ct = sa_UsedCount;
+  Type *ptNew = ct>0 ? new Type[ct] : NULL;
+  for (INDEX i=0; i<ct; i++) ptNew[i] = this->sa_Array[i];
+  delete[] this->sa_Array;
+  this->sa_Array = ptNew;
+  this->sa_Count = ct;
+}
+
+/*
  * Random access operator.
  */
 template<class Type>

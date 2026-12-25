@@ -963,7 +963,9 @@ void CBrushPolygon::Triangulate(void)
   for (INDEX iVertex=0; iVertex<ctVertices; iVertex++) {
     bpo_apbvxTriangleVertices[iVertex] = tr.tr_apbvxVertices[iVertex];
   }
-  bpo_aiTriangleElements = tr.tr_aiElements;
+  bpo_aiTriangleElements.Clear();
+  bpo_aiTriangleElements.New(tr.tr_aiElements.Count());
+  for (INDEX iel=0; iel<tr.tr_aiElements.Count(); iel++) bpo_aiTriangleElements[iel] = tr.tr_aiElements[iel];
 
   if (_bDebugOutputOpen) {
     _strmDebugOutput.Close();

@@ -45,6 +45,7 @@ public:
   // Sound Buffer
   WAVEFORMATEX sd_wfeFormat;     // primary sound buffer format
   SWORD *sd_pswBuffer;           // pointer on buffer
+  ULONG  sd_ulChipMemory;        // where it is in the memory of the sound chip
   SLONG  sd_slBufferSampleSize;  // buffer sample size
   double sd_dSecondsLength;      // sound length in seconds
 

@@ -48,9 +48,9 @@ private:
 
 public:
   CTextureObject mo_toTexture;				   					// texture used for model rendering
-  CTextureObject mo_toReflection;				   	  		// texture used for reflection
-  CTextureObject mo_toSpecular;				   					// texture used for specularity
-  CTextureObject mo_toBump;   				   					// texture used for bump
+  CSharedTexture mo_toReflection;				   	  		// texture used for reflection
+  CSharedTexture mo_toSpecular;				   					// texture used for specularity
+  CSharedTexture mo_toBump;   				   					// texture used for bump
   FLOAT3D mo_Stretch;															// dynamic stretching vector, (usually 1,1,1)
   ULONG mo_ColorMask;															// mask telling what parts (colors) are visible
   INDEX mo_iLastRenderMipLevel;                   // last rendered mip model index remembered

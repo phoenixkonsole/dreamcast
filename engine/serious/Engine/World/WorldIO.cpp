@@ -695,6 +695,13 @@ void CWorld::ReadState_new_t( CTStream *istr) // throw char *
   wo_baBrushes.ReadEntitySectorLinks_t(*istr);
   CallProgressHook_t(0.6f);
   LinkEntitiesToSectors();
+  {FOREACHINDYNAMICARRAY(wo_baBrushes.ba_abrBrushes, CBrush3D, itbr) {
+    FOREACHINLIST(CBrushMip, bm_lnInBrush, itbr->br_lhBrushMips, itbm) {
+      FOREACHINDYNAMICARRAY(itbm->bm_abscSectors, CBrushSector, itbsc) {
+        for( INDEX ipo=0; ipo<itbsc->bsc_abpoPolygons.Count(); ipo++) itbsc->bsc_abpoPolygons[ipo].bpo_smShadowMap.DropDarkLayers();
+      }
+    }
+  }}
   CallProgressHook_t(1.0f);
   _bPortalSectorLinksPreLoaded = FALSE;
   _bEntitySectorLinksPreLoaded = FALSE;

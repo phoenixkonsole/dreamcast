@@ -192,7 +192,7 @@ def convert(data: bytes, triangles: int = 400, step: int = 2, fine: bool = False
     renumber[keep] = np.arange(len(keep))
 
     # frames
-    if step > 1 and not fine:
+    if step > 1:
         shorter = []
         for name, seconds, f in animations:
             if len(f) >= 8:

@@ -517,7 +517,7 @@ SLONG CBrushPolygon::GetUsedMemory(void)
   // add arrays
   slUsedMemory += bpo_abpePolygonEdges.sa_Count      * sizeof(CBrushPolygonEdge);
   slUsedMemory += bpo_apbvxTriangleVertices.sa_Count * sizeof(CBrushVertex*);
-  slUsedMemory += bpo_aiTriangleElements.sa_Count    * sizeof(INDEX);
+  slUsedMemory += bpo_aiTriangleElements.sa_Count    * sizeof(UWORD);
   slUsedMemory += bpo_rsOtherSideSectors.Count()     * sizeof(CRelationSrc);
   // done
   return slUsedMemory;

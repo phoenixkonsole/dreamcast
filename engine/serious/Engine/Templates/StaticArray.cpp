@@ -36,6 +36,12 @@ inline void CStaticArray<Type>::Clear(void) {
   if (sa_Count!=0) Delete(); 
 }
 
+#ifdef SAM_PORT
+#define SA_PREFETCH 0  // levels are made of many small arrays
+#else
+#define SA_PREFETCH 1
+#endif
+
 /*
  * Create a given number of objects.
  */
@@ -49,7 +55,7 @@ inline void CStaticArray<Type>::New(INDEX iCount) {
   }
   ASSERT(sa_Count==0 && sa_Array==NULL);
   sa_Count = iCount;
-  sa_Array = new Type[iCount+1]; //(+1 for cache-prefetch opt)
+  sa_Array = new Type[iCount+SA_PREFETCH]; //(+1 for cache-prefetch opt)
 };
 /* Expand stack size but keep old objects. */
 template<class Type>
@@ -65,7 +71,7 @@ inline void CStaticArray<Type>::Expand(INDEX iNewCount)
   } else {
     ASSERT(sa_Count!=0 && sa_Array!=NULL);
     // allocate new array with more space
-    Type *ptNewArray = new Type[iNewCount+1]; //(+1 for cache-prefetch opt)
+    Type *ptNewArray = new Type[iNewCount+SA_PREFETCH]; //(+1 for cache-prefetch opt)
     // copy old objects
     for (INDEX iOld=0; iOld<sa_Count; iOld++) {
       ptNewArray[iOld] = sa_Array[iOld];

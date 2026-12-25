@@ -545,7 +545,7 @@ void CRenderer::SetOneTextureParameters(CBrushPolygon &bpo, ScenePolygon &spo, I
 
   CWorkingPlane &wpl  = *bpo.bpo_pbplPlane->bpl_pwplWorking;
   // set texture and its parameters
-  spo.spo_aptoTextures[iLayer] = &bpo.bpo_abptTextures[iLayer].bpt_toTexture;
+  spo.spo_aptoTextures[iLayer] = bpo.bpo_abptTextures[iLayer].bpt_toTexture.Object();
 
   // get texture blending type
   CTextureBlending &tb = re_pwoWorld->wo_atbTextureBlendings[bpo.bpo_abptTextures[iLayer].s.bpt_ubBlend];

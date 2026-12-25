@@ -54,6 +54,9 @@ public:
   /* Remove all objects from stack, but keep stack space. */
   inline void PopAll(void);
 
+  /* Give back what is not used of the stack space. */
+  inline void Trim(void);
+
   /* Random access operator. */
   inline Type &operator[](INDEX iObject);
   inline const Type &operator[](INDEX iObject) const;
