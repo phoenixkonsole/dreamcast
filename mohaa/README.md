@@ -23,9 +23,22 @@ Meilenstein 1: Die Karte der Demo (`m3l3`) läuft als begehbare Umgebung.
 | Skripte (`.scr`), Gegner, Waffen, Ton, Menüs | fehlt |
 | Karten der Vollversion (BSP-Version 19) | fehlt |
 
-Das Programm hier ist neu geschrieben und enthält keinen Code der
-Originalengine. Für Skripte und Spiellogik ist eine vorhandene
-GPL-Engine die richtige Grundlage, kein Nachbau.
+Kartenanzeige und Konverter hier sind neu geschrieben. Die Spiellogik kommt
+aus [OpenMoHAA](https://github.com/openmoh/openmohaa) (GPL 2 oder neuer), der
+Quelltext liegt unverändert in `engine/mohaa/`. Er ist noch **nicht** in das
+Dreamcast-Programm eingebunden.
+
+## Meilenstein 2: Spiellogik (in Arbeit)
+
+| Gemessen | Ergebnis |
+|---|---|
+| OpenMoHAA-Server auf dem PC (64 Bit) mit der Demo | lädt `m3l3`, führt die Kartenskripte aus und legt die Gegner an |
+| Speicher dieses Servers | etwa 70 MB, die Dreamcast hat 16 MB |
+| `fgame` und `script` für den SH-4 (`-Os`) | alle 168 Dateien kompilieren, 2,9 MB Code, noch nicht gelinkt |
+
+Reihenfolge: Speicher messen und verkleinern (feste Tabellen, Ereignissystem,
+Animationen, Skripte), dann Server und Spiellogik mit der Kartenanzeige
+verbinden, danach Figuren zeichnen, Waffen, Ton und Menüs.
 
 ## Bauen
 
