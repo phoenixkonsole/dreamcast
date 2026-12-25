@@ -527,7 +527,6 @@ static void clock_text(char *b, float t) { sprintf(b, "%d:%04.1f", (int)(t / 60)
 
 static void hud(void) {
     const Car *p = &cars[0]; char b[64];
-    static const char *names[4] = { "Komet", "Hammer", "Pfeil", "Floh" };
     int play = g.state == S_PLAY || g.state == S_PAUSE;
     hz = 10;
     head(&h_trans);
@@ -555,31 +554,31 @@ static void hud(void) {
     if (play) {
         sprintf(b, "%d", (int)((p->wreck > 0 ? hypotf(p->vx, p->vz) : fabsf(p->vf)) * 3.6f + 0.5f));
         text(556, 326, b, 1.7f, 0xffffffff, 2); text(562, 354, "km/h", 0.75f, 0xffffffff, 0);
-        text(410, 381, p->boosting ? "BOOST!" : p->boost >= 100 ? "BOOST BEREIT" : g.oncoming ? "GEGENVERKEHR" : "BOOST", 0.66f, p->boost >= 100 || p->boosting ? 0xff80ffb0 : g.oncoming ? 0xffff9070 : 0xffffffff, 0);
-        if (g.mode == G_SPRINT) { sprintf(b, "%d.", g.place); text(40, 26, b, 2, 0xffffd020, 0); text(98, 60, "von 6", 0.8f, 0xffffffff, 0); }
+        text(410, 381, p->boosting ? L(BOOSTING) : p->boost >= 100 ? L(READY) : g.oncoming ? L(ONCOMING) : "BOOST", 0.66f, p->boost >= 100 || p->boosting ? 0xff80ffb0 : g.oncoming ? 0xffff9070 : 0xffffffff, 0);
+        if (g.mode == G_SPRINT) { sprintf(b, "%d.", g.place); text(40, 26, b, 2, 0xffffd020, 0); text(98, 60, L(OF6), 0.8f, 0xffffffff, 0); }
         if (g.mode == G_HUNT) { sprintf(b, "%d/%d", g.hunted, g.goal); text(40, 30, b, 1.6f, 0xffff6070, 0); }
-        if (g.mode == G_TIME) { sprintf(b, "Tor %d/%d", p->cp < g.ncp ? p->cp + 1 : g.ncp, g.ncp); text(40, 34, b, 1, 0xffffffff, 0); }
-        if (g.mode == G_FREE) { sprintf(b, "Kisten %d/%d", g.ncrate, NCRATE); text(40, 34, b, 0.9f, 0xffffffff, 0); }
+        if (g.mode == G_TIME) { sprintf(b, L(GATES), p->cp < g.ncp ? p->cp + 1 : g.ncp, g.ncp); text(40, 34, b, 1, 0xffffffff, 0); }
+        if (g.mode == G_FREE) { sprintf(b, L(CRATES), g.ncrate, NCRATE); text(40, 34, b, 0.9f, 0xffffffff, 0); }
         else { clock_text(b, g.limit); text(600, 30, b, 1.4f, g.limit < 8 && ((int)(g.t * 4) & 1) ? 0xffff5050 : 0xffffffff, 2); }
         sprintf(b, "%d", g.score); text(600, g.mode == G_FREE ? 34 : 76, b, 0.8f, 0xffffe890, 2);
         if (g.count > 0.6f) { sprintf(b, "%d", (int)(g.count - 0.6f) + 1); text(320, 190, b, 3.2f, 0xffffd020, 1); }
-        else if (g.near_event && g.mode == G_FREE && g.state == S_PLAY) text(320, 300, "Y: Rennen starten", 1, 0xffffd020, 1);
+        else if (g.near_event && g.mode == G_FREE && g.state == S_PLAY) text(320, 300, L(STARTRACE), 1, 0xffffd020, 1);
         if (g.msgt > 0 && g.count <= 0.6f) { float k = 1.4f + fmaxf(0, g.msgt - 2) * 2; text(320, 124, g.msg, k, 0xffffffff, 1); if (g.sub[0]) text(320, 172, g.sub, 0.8f, 0xffffd020, 1); }
         else if (g.msgt > 0) { text(320, 108, g.msg, 1.4f, 0xffffffff, 1); text(320, 156, g.sub, 0.8f, 0xffffd020, 1); }
     }
     if (g.state == S_TITLE) {
-        static const char *m[4] = { "Freie Fahrt", "Sprint", "Jagd", "Zeitfahren" };
         text(44, 92, "KUPFER", 2.6f, 0xffff9838, 0); text(72, 156, "KÜSTE", 2.1f, 0xffffffff, 0);
-        for (int i = 0; i < 4; i++) text(56, 250 + i * 34, m[i], 0.95f, 0xffffffff, 0);
-        sprintf(b, "Wagen: %s", names[p->model & 3]); text(56, 250 + 4 * 34, b, 0.95f, 0xffffffff, 0);
-        text(600, 420, "A: Start", 0.8f, 0xffffffff, 2);
+        for (int i = 0; i < 4; i++) text(56, 250 + i * 34, LN(FREE, i), 0.95f, 0xffffffff, 0);
+        sprintf(b, L(CAR), LN(CAR0, p->model & 3)); text(56, 250 + 4 * 34, b, 0.95f, 0xffffffff, 0);
+        text(56, 250 + 5 * 34, L(LANGUAGE), 0.95f, 0xffffffff, 0);
+        text(600, 420, L(START), 0.8f, 0xffffffff, 2);
     }
-    if (g.state == S_PAUSE) { text(320, 172, "PAUSE", 1.6f, 0xffffffff, 1); text(190, 261, "Weiter", 0.95f, 0xffffffff, 0); text(190, 297, "Zum Titel", 0.95f, 0xffffffff, 0); }
+    if (g.state == S_PAUSE) { text(320, 172, L(PAUSE), 1.6f, 0xffffffff, 1); text(190, 261, L(CONTINUE), 0.95f, 0xffffffff, 0); text(190, 297, L(TOTITLE), 0.95f, 0xffffffff, 0); }
     if (g.state == S_RESULT) {
-        text(320, 158, g.won ? "GEWONNEN!" : g.mode == G_SPRINT && p->finish ? "GESCHLAGEN" : "ZEIT VORBEI", 1.3f, g.won ? 0xffffd020 : 0xffff7070, 1);
+        text(320, 158, g.won ? L(WON) : g.mode == G_SPRINT && p->finish ? L(BEATEN) : L(TIMEUP), 1.3f, g.won ? 0xffffd020 : 0xffff7070, 1);
         char c[16]; clock_text(c, g.clock);
-        if (g.mode == G_SPRINT && p->finish) sprintf(b, "Platz %d  -  %s", g.place, c); else if (g.mode == G_HUNT) sprintf(b, "%d von %d  -  %s", g.hunted, g.goal, c); else sprintf(b, "%s", c);
-        text(320, 212, b, 0.9f, 0xffffffff, 1); text(190, 261, "Nochmal", 0.95f, 0xffffffff, 0); text(190, 297, "Freie Fahrt", 0.95f, 0xffffffff, 0);
+        if (g.mode == G_SPRINT && p->finish) sprintf(b, L(PLACE), g.place, c); else if (g.mode == G_HUNT) sprintf(b, "%d/%d  -  %s", g.hunted, g.goal, c); else sprintf(b, "%s", c);
+        text(320, 212, b, 0.9f, 0xffffffff, 1); text(190, 261, L(AGAIN), 0.95f, 0xffffffff, 0); text(190, 297, L(FREE), 0.95f, 0xffffffff, 0);
     }
 }
 

@@ -124,9 +124,9 @@ int main(void) {
     bfont_draw_str(vram_s + 640 * 228 + 236, 640, 1, "KUPFERKUESTE");
     printf("KK start\n");
     void *tex = load("TEX.BIN", NULL);
-    if (!tex) fail("Kann TEX.BIN nicht von der CD lesen");
+    if (!tex) fail("Cannot read TEX.BIN from the CD");
     game_init();
-    if (render_init(tex) < 0) fail("Zu wenig Grafikspeicher");
+    if (render_init(tex) < 0) fail("Not enough video memory");
     free(tex);
     sound_init();
     printf("KK ready\n");

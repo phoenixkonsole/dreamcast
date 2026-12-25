@@ -28,6 +28,9 @@ die MIL-CDs starten) und `gdi/disc.gdi` für Emulatoren und Laufwerksersatz.
 
 Die Leiste füllen: Gegenverkehr, knappes Überholen, Driften, Sprünge, Rammen, Kupferkisten.
 
+Sprachen: Englisch (Standard), Deutsch, Französisch, umschaltbar im Titelmenü.
+Texte: `src/lang.h`. Die Wahl gilt bis zum Ausschalten.
+
 ## Modi
 
 - **Freie Fahrt**: 40 Kupferkisten suchen, sechs Leuchtsäulen starten Rennen.

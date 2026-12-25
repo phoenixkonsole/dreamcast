@@ -8,6 +8,12 @@ Car cars[NCAR];
 Part parts[NPART];
 const int event_at[6][3] = { { 5, 5, G_SPRINT }, { 2, 3, G_HUNT }, { 8, 6, G_TIME }, { 3, 8, G_SPRINT }, { 7, 2, G_HUNT }, { 5, 1, G_TIME } };
 
+const char *const texts[NTEXT][NLANG] = {
+#define X(id, e, d, f) { e, d, f },
+    TEXTS(X)
+#undef X
+};
+
 static const float mass[NMODEL] = { 1.0f, 1.25f, 1.0f, 0.85f, 1.7f, 4.0f };
 static const uint32_t paint[8] = { 0xffd8dce0, 0xff28303c, 0xff8c2420, 0xff2c4c80, 0xffc8a040, 0xff3c6448, 0xff909498, 0xffe8e0d0 };
 static const uint32_t rivalpaint[NRIVAL] = { 0xffe03028, 0xff30b8a8, 0xffe8c020, 0xff8848d0, 0xfff0f0f0 };
@@ -201,14 +207,14 @@ static void wreck(Car *c, float power) {
     if (c->kind == K_PLAYER) {
         g.events |= E_CRASH; g.slow = 0.3f; g.shake = 1; g.orbit = 0;
         c->boost *= 0.6f;
-        if (g.state == S_PLAY) say("TOTALSCHADEN", "");
+        if (g.state == S_PLAY) say(L(WRECKED), "");
     } else if (d < 120) g.events |= E_WRECK;
     if (c->kind == K_RIVAL && c->rammed > 0 && g.state == S_PLAY) {
         g.hunted++; g.score += 1000;
         cars[0].boost = fminf(100, cars[0].boost + 35);
         char t[40];
-        if (g.mode == G_HUNT) snprintf(t, sizeof t, "%d von %d", g.hunted, g.goal); else snprintf(t, sizeof t, "+1000");
-        say("ABGERÄUMT!", t);
+        if (g.mode == G_HUNT) snprintf(t, sizeof t, L(OF), g.hunted, g.goal); else snprintf(t, sizeof t, "+1000");
+        say(L(TAKEN), t);
         if (cars[0].wreck <= 0) g.slow = 0.45f;
     }
 }
@@ -390,8 +396,8 @@ static void drive_step(Car *c) {
             if (c->kind == K_PLAYER && c->air > 0.45f) {
                 g.events |= E_LAND; g.shake = fmaxf(g.shake, 0.3f);
                 if (g.state == S_PLAY && c->air > 0.8f) {
-                    char t[40]; snprintf(t, sizeof t, "%.1f Sekunden", (double)c->air);
-                    say("SPRUNG", t); g.score += (int)(c->air * 300); c->boost = fminf(100, c->boost + c->air * 15);
+                    char t[40]; snprintf(t, sizeof t, L(SECONDS), (double)c->air);
+                    say(L(JUMP), t); g.score += (int)(c->air * 300); c->boost = fminf(100, c->boost + c->air * 15);
                 }
             }
             c->air = 0;
@@ -433,8 +439,6 @@ static void make_route(int n, int i, int j) {
 
 void game_start(int mode) {
     Car *p = &cars[0];
-    static const char *name[NMODE] = { "FREIE FAHRT", "SPRINT", "JAGD", "ZEITFAHREN" };
-    static const char *hint[NMODE] = { "Leuchtsäule + Y startet ein Rennen", "Als Erster ins Ziel, Tore geben Zeit", "Ramme die Rivalen in die Wände", "Jedes Tor gibt Zeit" };
     g.mode = mode; g.state = S_PLAY; g.clock = 0; g.limit = 0; g.hunted = 0; g.goal = 5; g.place = 1; g.won = 0; g.slow = 1;
     if (mode == G_FREE) { g.count = 0; g.nroute = g.ncp = 0; for (int i = 1; i <= NRIVAL; i++) cars[i].kind = K_NONE; }
     else {
@@ -457,7 +461,7 @@ void game_start(int mode) {
         if (mode == G_SPRINT) g.limit = 30;
     }
     p->cp = 0; p->finish = 0;
-    say(name[mode], hint[mode]); g.subt = g.msgt = 3.5f;
+    say(LN(FREE, mode), LN(H_FREE, mode)); g.subt = g.msgt = 3.5f;
     g.camyaw = p->yaw;
     if (mode == G_FREE) p->path = 0;
 }
@@ -490,7 +494,7 @@ static void rules(void) {
                 g.events |= E_CHECK; g.score += 200; c->boost = fminf(100, c->boost + 8);
                 if (g.mode != G_HUNT && c->cp < g.ncp) {
                     float d = fabsf((float)(g.cpx[c->cp] - g.cpx[c->cp - 1])) + fabsf((float)(g.cpz[c->cp] - g.cpz[c->cp - 1]));
-                    g.limit += g.mode == G_TIME ? 1 + d * 2.7f : 2.5f + d * 3.9f; say("TOR", "+Zeit");
+                    g.limit += g.mode == G_TIME ? 1 + d * 2.7f : 2.5f + d * 3.9f; say(L(GATE), L(PLUSTIME));
                 }
             }
         }
@@ -530,7 +534,7 @@ static void bonuses(void) {
         if (o->nearmiss > 0) { o->nearmiss -= DT; continue; }
         if (v > 28 && hypotf(o->x - p->x, o->z - p->z) < 4.2f) {
             o->nearmiss = 3; p->boost += 7; g.score += 50; g.events |= E_WHOOSH;
-            if (g.msgt <= 0.4f) say("KNAPP!", "+Boost");
+            if (g.msgt <= 0.4f) say(L(CLOSE), "+Boost");
         }
     }
     for (int i = 0; i < NCRATE; i++) {
@@ -538,7 +542,7 @@ static void bonuses(void) {
         if (c->taken || fabsf(c->x - p->x) > 2.6f || fabsf(c->z - p->z) > 2.6f || fabsf(c->y - p->y) > 3) continue;
         c->taken = 1; g.ncrate++; g.score += 500; p->boost += 30; g.events |= E_PICK;
         burst(c->x, c->y, c->z, p->vx, p->vz, 12);
-        char t[40]; snprintf(t, sizeof t, "%d von %d", g.ncrate, NCRATE); say("KUPFERKISTE", t);
+        char t[40]; snprintf(t, sizeof t, L(OF), g.ncrate, NCRATE); say(L(CRATE), t);
     }
     p->boost = clampf(p->boost, 0, 100);
 }
@@ -551,7 +555,7 @@ static void step(const Input *in) {
     if (g.count > 0) {
         int a = (int)(g.count - 0.6f + 1), b;
         g.count -= DT; b = (int)(g.count - 0.6f + 1);
-        if (g.count <= 0.6f && !go) { g.events |= E_GO; say("LOS!", ""); go = 1; }
+        if (g.count <= 0.6f && !go) { g.events |= E_GO; say(L(GO), ""); go = 1; }
         else if (a != b && g.count > 0.6f) g.events |= E_BEEP;
     }
     if (g.autopilot || g.state == S_RESULT) drive_ai(p, 1);
@@ -655,10 +659,12 @@ void game_frame(const Input *in, float dt) {
     static const uint32_t cols[4] = { 0xffd86a28, 0xff2868c8, 0xff38a060, 0xffc82848 };
     switch (g.state) {
     case S_TITLE:
-        if (in->up || in->down) { g.menu = (g.menu + (in->up ? 4 : 1)) % 5; g.events |= E_MENU; }
+        if (in->up || in->down) { g.menu = (g.menu + (in->up ? 5 : 1)) % 6; g.events |= E_MENU; }
         if (g.menu == 4 && (in->a || in->start)) {      /* another car */
             Car *p = &cars[0]; int m = (p->model + 1) % 4;
             p->model = m; p->color = cols[m]; g.events |= E_MENU;
+        } else if (g.menu == 5 && (in->a || in->start)) {
+            g.lang = (g.lang + 1) % NLANG; g.events |= E_MENU;
         } else if (in->a || in->start) {
             static const int m[4] = { G_FREE, G_SPRINT, G_HUNT, G_TIME };
             g.autopilot = 0; g.events |= E_GO;

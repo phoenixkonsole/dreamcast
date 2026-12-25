@@ -117,7 +117,7 @@ p.d.rounded_rectangle([68 * SS, 66 * SS, 124 * SS, 126 * SS], 14 * SS, fill=(26,
 tex["FX"] = p.done()
 
 # --- letters: slanted, white with an ink border
-chars = [chr(c) for c in range(33, 127)] + list("ÄÖÜäöüß")
+chars = [chr(c) for c in range(33, 127) if chr(c) not in "\"#$&;<=>@[\\]^_`{|}~"] + list("ÄÖÜäöüßÀÇÈÉÊàâçèéêîôùû")
 f = ImageFont.truetype(FONT, 26); H = 36
 sheet = Image.new("RGBA", (512, 256), (0, 0, 0, 0)); x = y = 0; glyph = {}
 for ch in chars:

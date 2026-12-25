@@ -16,6 +16,8 @@
 #define DT (1.0f / 60.0f)
 #define PI 3.14159265f
 
+#include "lang.h"
+
 /* ---------------------------------------------------------------- city */
 enum { D_DOWNTOWN, D_OLDTOWN, D_HARBOUR, D_PARK, D_PLAZA };
 enum { B_GLASS, B_OFFICE, B_BRICK, B_PLASTER, B_SHED, B_CONTAINER };
@@ -75,7 +77,7 @@ enum { E_CRASH = 1, E_HIT = 2, E_BOOST = 4, E_PICK = 8, E_BEEP = 16, E_GO = 32, 
 #define NROUTE 40
 typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, y; } Input;   /* start..y: pressed now */
 typedef struct {
-    int state, mode, menu;
+    int state, mode, menu, lang;
     float t, count, clock, limit;       /* count: countdown; clock: time in the event; limit: time left */
     int rx[NROUTE], rz[NROUTE], nroute; /* crossings of the route */
     int cpx[NROUTE], cpz[NROUTE], cppath[NROUTE], ncp;

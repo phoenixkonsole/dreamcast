@@ -27,7 +27,14 @@ static void check(void) {
 }
 int main(void) {
     Input in; memset(&in, 0, sizeof in);
+    /* the same placeholders in every language */
+    for (int i = 0; i < NTEXT; i++) for (int l = 0; l < NLANG; l++) {
+        const char *a = texts[i][0], *b = texts[i][l];
+        CHECK(b && *b);
+        for (;;) { a = strchr(a, '%'); b = strchr(b, '%'); CHECK(!a == !b); if (!a) break; CHECK(!strncmp(a, b, a[1] == '.' ? 4 : 2)); a++; b++; }
+    }
     game_init();
+    CHECK(g.lang == EN);
     int nb = 0, nc = 0;
     for (int i = 0; i < GRID; i++) for (int j = 0; j < GRID; j++) nb += city[i][j].nbox;
     for (int i = 0; i < NCRATE; i++) nc += crates[i].x != 0;
