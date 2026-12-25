@@ -1152,7 +1152,8 @@ vorher, zum Beispiel 14,9 und 15,1 ms.
   Dichte, die Farbe kommt als zweite Farbe mit demselben Dreieck auf den PVR,
   also ohne zusätzlichen Durchgang. Über der Grube in `demo_mc_underground`
   dauert das Zeichnen im Mittel 10,9 statt 10,6 ms, das Bild unverändert
-  17,3 ms.
+  17,3 ms. Der Hafen in „No Honour Among Thieves“ (The Dark Mod, 26.000
+  Dreiecke, fast alles im Nebel) braucht mit Nebel 3–4 ms mehr.
 - Der Konverter teilt Flächen dort, wo der Nebel beginnt. Die Karten wachsen
   dadurch um weniger als 1 %.
 - Eine Lampe aus nächster Nähe an Wand, Regal und Figuren kostet rund 3,7 ms
