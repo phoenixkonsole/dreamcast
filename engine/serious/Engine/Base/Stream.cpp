@@ -790,13 +790,32 @@ void CTStream::DictionaryReadEnd_t(void)
     strm_afnmDictionary.Clear();
   }
 }
+#ifdef SAM_PORT
+static int ComparePlaces(const void *pv0, const void *pv1) { return ((const INDEX*)pv0)[0]-((const INDEX*)pv1)[0]; }
+#endif
+
 void CTStream::DictionaryPreload_t(void)
 {
   INDEX ctFileNames = strm_afnmDictionary.Count();
+#ifdef SAM_PORT
+  // in the order they have on the disc
+  if (ctFileNames==0) return;
+  CStaticArray<INDEX> aiPlaces;
+  aiPlaces.New(ctFileNames*2);
+  for (INDEX i=0; i<ctFileNames; i++) {
+    aiPlaces[i*2] = UNZIPGetFileIndex(strm_afnmDictionary[i]);
+    aiPlaces[i*2+1] = i;
+  }
+  qsort(&aiPlaces[0], ctFileNames, 2*sizeof(INDEX), ComparePlaces);
+#endif
   // for each filename
   for(INDEX iFileName=0; iFileName<ctFileNames; iFileName++) {
     // preload it
+#ifdef SAM_PORT
+    CTFileName &fnm = strm_afnmDictionary[aiPlaces[iFileName*2+1]];
+#else
     CTFileName &fnm = strm_afnmDictionary[iFileName];
+#endif
     CTString strExt = fnm.FileExt();
     CallProgressHook_t(FLOAT(iFileName)/ctFileNames);
     try {

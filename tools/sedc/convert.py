@@ -17,7 +17,7 @@ import zipfile
 from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sedc import gamefiles, models, sounds, textures  # noqa: E402
+from sedc import gamefiles, models, order, sounds, textures  # noqa: E402
 
 # only for the editor, other games of the engine or not used on the console
 SKIP = re.compile(r"^(thumbnails|demos|movies|bin|temp|savegame|players|modelsmp/editor|models/editor/ska|models/skastudio)/"
@@ -89,8 +89,7 @@ def convert(folder: str, out: str, levels: list[str] | None = None, texture: int
         done.update(zip(music, sounds.pack_music([done[n] for n in music], jobs)))
         waves = [n for n, data in done.items() if data[:4] == b"RIFF"]
         done.update(zip(waves, sounds.pack([done[n] for n in waves], jobs)))
-        # folder by folder, as the game asks for them
-        for n in names:
+        for n in order.order(names, files.read):
             data = done[n] if n in done else files.read(n)
             info = zipfile.ZipInfo(n)
             if data[:4] == b"SADS":

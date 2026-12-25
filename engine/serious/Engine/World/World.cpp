@@ -279,13 +279,37 @@ void CWorld::DestroyEntities(CEntitySelection &senToDestroy)
   // must be in 24bit mode when managing entities
   CSetFPUPrecision FPUPrecision(FPT_24BIT);
 
+#ifdef SAM_PORT
+  // Remove all pointers to them, in one go: a level has thousands of entities,
+  // and hundreds are for other difficulties.
+  {FOREACHINDYNAMICCONTAINER(wo_cenEntities, CEntity, itenInWorld) {
+    CEntity &en = *itenInWorld;
+    if (en.en_ulFlags&ENF_SELECTED) continue;
+    for (CDLLEntityClass *pdec=en.en_pecClass->ec_pdecDLLClass; pdec!=NULL; pdec=pdec->dec_pdecBase) {
+      for (INDEX iProperty=0; iProperty<pdec->dec_ctProperties; iProperty++) {
+        CEntityProperty &ep = pdec->dec_aepProperties[iProperty];
+        if (ep.ep_eptType!=CEntityProperty::EPT_ENTITYPTR) continue;
+        CEntityPointer &pen = ENTITYPROPERTY(&en, ep.ep_slOffset, CEntityPointer);
+        if (pen!=NULL && (pen->en_ulFlags&ENF_SELECTED) && pen->IsTargetable()) {
+          en.End();
+          pen = NULL;
+          en.Initialize();
+        }
+      }
+    }
+  }}
+  if (wo_penBackgroundViewer!=NULL && (wo_penBackgroundViewer->en_ulFlags&ENF_SELECTED)
+    && wo_penBackgroundViewer->IsTargetable()) SetBackgroundViewer(NULL);
+#endif
   // for each entity in selection
   FOREACHINDYNAMICCONTAINER(senToDestroy, CEntity, iten) {
+#ifndef SAM_PORT
     // if the entity is targetable
     if (iten->IsTargetable()) {
       // remove all eventual pointers to it
       UntargetEntity(iten);
     }
+#endif
     // destroy it
     iten->Destroy();
   }
@@ -778,12 +802,19 @@ void CWorld::PrecacheEntities_t(void)
   // for each entity in the world
   INDEX ctEntities = wo_cenEntities.Count();
   INDEX iEntity = 0;
+#ifdef SAM_PORT
+  extern void PrecacheBegin(void), PrecacheEnd(void);
+  PrecacheBegin();
+#endif
   FOREACHINDYNAMICCONTAINER(wo_cenEntities, CEntity, iten) {
     // precache
     CallProgressHook_t(FLOAT(iEntity)/ctEntities);
     iten->Precache();
     iEntity++;
   }
+#ifdef SAM_PORT
+  PrecacheEnd();
+#endif
 }
 // delete all entities that don't fit given spawn flags
 void CWorld::FilterEntitiesBySpawnFlags(ULONG ulFlags)
@@ -1106,6 +1137,18 @@ void CWorld::DeletePredictors(void)
 // get entity by its ID
 CEntity *CWorld::EntityFromID(ULONG ulID)
 {
+#ifdef SAM_PORT
+  // where the entities were when their number changed last; loading asks thousands of times
+  static UWORD auwPlace[4096];
+  static INDEX ctKnown = 0;
+  const INDEX ctEntities = wo_cenAllEntities.Count();
+  if (ctKnown!=ctEntities) {
+    ctKnown = ctEntities;
+    for (INDEX i=0; i<ctEntities; i++) auwPlace[wo_cenAllEntities.sa_Array[i]->en_ulID&4095] = i;
+  }
+  const INDEX iPlace = auwPlace[ulID&4095];
+  if (iPlace<ctEntities && wo_cenAllEntities.sa_Array[iPlace]->en_ulID==ulID) return wo_cenAllEntities.sa_Array[iPlace];
+#endif
   FOREACHINDYNAMICCONTAINER(wo_cenAllEntities, CEntity, iten) {
     if (iten->en_ulID==ulID) {
       return iten;

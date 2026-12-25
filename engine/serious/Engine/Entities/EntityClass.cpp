@@ -26,6 +26,10 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <Engine/Templates/Stock_CAnimData.h>
 #include <Engine/Templates/Stock_CTextureData.h>
 #include <Engine/Templates/Stock_CModelData.h>
+#include <Engine/Templates/DynamicStackArray.cpp>
+#include <Engine/Templates/StaticArray.cpp>
+#include <Engine/Base/Unzip.h>
+#include <Engine/Base/ProgressHook.h>
 #include <Engine/Templates/Stock_CSoundData.h>
 #include <Engine/Templates/Stock_CEntityClass.h>
 
@@ -476,9 +480,61 @@ class CEntityComponent *CDLLEntityClass::ComponentForPointer(void *pv)
   }
 }
 
+#ifdef SAM_PORT
+// While the entities of a level precache their things, these are only noted, and
+// then read in the order they have on the disc.
+struct LaterComponent {
+  CEntityComponent *lc_pec;
+  void Clear(void) {}
+};
+static CDynamicStackArray<LaterComponent> _alcLater;
+static BOOL _bPrecacheLater = FALSE;
+
+static BOOL PrecacheLater(CDLLEntityClass *pdec, EntityComponentType ectType, SLONG slID)
+{
+  if (!_bPrecacheLater) return FALSE;
+  for (; pdec!=NULL; pdec=pdec->dec_pdecBase) {
+    for (INDEX i=0; i<pdec->dec_ctComponents; i++) {
+      CEntityComponent &ec = pdec->dec_aecComponents[i];
+      if (ec.ec_slID!=slID) continue;
+      if (ec.ec_ectType!=ectType) return FALSE;
+      if (ec.ec_pvPointer==NULL) _alcLater.Push().lc_pec = &ec;
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+static int ComparePlaces(const void *pv0, const void *pv1) { return ((const INDEX*)pv0)[0]-((const INDEX*)pv1)[0]; }
+
+void PrecacheBegin(void) { _bPrecacheLater = TRUE; }
+void PrecacheEnd(void)
+{
+  _bPrecacheLater = FALSE;
+  const INDEX ct = _alcLater.Count();
+  if (ct==0) return;
+  CTmpPrecachingNow tpn;
+  CStaticArray<INDEX> aiPlaces;
+  aiPlaces.New(ct*2);
+  for (INDEX i=0; i<ct; i++) {
+    aiPlaces[i*2] = UNZIPGetFileIndex(_alcLater[i].lc_pec->ec_fnmComponent);
+    aiPlaces[i*2+1] = i;
+  }
+  qsort(&aiPlaces[0], ct, 2*sizeof(INDEX), ComparePlaces);
+  for (INDEX i=0; i<ct; i++) {
+    CallProgressHook_t(FLOAT(i)/ct);
+    _alcLater[aiPlaces[i*2+1]].lc_pec->ObtainWithCheck();
+  }
+  _alcLater.Clear();
+}
+#endif
+
 // precache given component
 void CDLLEntityClass::PrecacheModel(SLONG slID)
 {
+#ifdef SAM_PORT
+  if (PrecacheLater(this, ECT_MODEL, slID)) return;
+#endif
   CTmpPrecachingNow tpn;
 
   CEntityComponent *pecModel = ComponentForTypeAndID(ECT_MODEL, slID);
@@ -488,6 +544,9 @@ void CDLLEntityClass::PrecacheModel(SLONG slID)
 
 void CDLLEntityClass::PrecacheTexture(SLONG slID)
 {
+#ifdef SAM_PORT
+  if (PrecacheLater(this, ECT_TEXTURE, slID)) return;
+#endif
   CTmpPrecachingNow tpn;
 
   CEntityComponent *pecTexture = ComponentForTypeAndID(ECT_TEXTURE, slID);
@@ -497,6 +556,9 @@ void CDLLEntityClass::PrecacheTexture(SLONG slID)
 
 void CDLLEntityClass::PrecacheSound(SLONG slID)
 {
+#ifdef SAM_PORT
+  if (PrecacheLater(this, ECT_SOUND, slID)) return;
+#endif
   CTmpPrecachingNow tpn;
 
   CEntityComponent *pecSound = ComponentForTypeAndID(ECT_SOUND, slID);
