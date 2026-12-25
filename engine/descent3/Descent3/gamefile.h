@@ -22,7 +22,7 @@
 #include "pstypes.h"
 #include "manage.h"
 
-#define MAX_GAMEFILES 1500
+#define MAX_GAMEFILES LIMIT_MAX_GAMEFILES
 
 struct gamefile {
   char name[PAGENAME_LEN];

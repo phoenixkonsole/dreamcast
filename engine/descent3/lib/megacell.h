@@ -23,7 +23,7 @@
 #include "manage.h"
 #include "gametexture.h"
 
-#define MAX_MEGACELLS 100
+#define MAX_MEGACELLS LIMIT_MAX_MEGACELLS
 
 #define DEFAULT_MEGACELL_WIDTH 8
 #define DEFAULT_MEGACELL_HEIGHT 8

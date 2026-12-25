@@ -2138,6 +2138,10 @@ void ComputeAABB(bool f_full) {
       }
     }
 
+    // One room after the other: the working space for all of them at once is 7 MB.
+    for (int only = 0; only <= Highest_room_index; only++) {
+    if (!Rooms[only].used)
+      continue;
     int16_t *num_structs_per_room = (int16_t *)mem_malloc((Highest_room_index + 1) * sizeof(int16_t));
     int16_t **r_struct_list;
 
@@ -2145,7 +2149,7 @@ void ComputeAABB(bool f_full) {
     r_struct_list = (int16_t **)mem_malloc((Highest_room_index + 1) * sizeof(int16_t *));
     for (i = 0; i <= Highest_room_index; i++) {
       if (Rooms[i].used) {
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         r_struct_list[i] = mem_rmalloc<int16_t>(Rooms[i].num_faces);
@@ -2163,7 +2167,7 @@ void ComputeAABB(bool f_full) {
         float average_y;
         average_y = 0.0f;
 
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         for (j = 0; j < Rooms[i].num_faces; j++) {
@@ -2236,7 +2240,7 @@ void ComputeAABB(bool f_full) {
         int num_struct = 0;
         int count1, count2;
 
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         int16_t *nfaces;
@@ -2309,7 +2313,7 @@ void ComputeAABB(bool f_full) {
       if (Rooms[i].used) {
         room *rp = &Rooms[i];
 
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         if (num_structs_per_room[i] == 1)
@@ -2389,7 +2393,7 @@ void ComputeAABB(bool f_full) {
         Current_sort_room = i;
         room *rp = &Rooms[i];
 
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         vector min_xyz;
@@ -2633,7 +2637,7 @@ void ComputeAABB(bool f_full) {
     mem_free(num_structs_per_room);
     for (i = 0; i <= Highest_room_index; i++) {
       if (Rooms[i].used) {
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         mem_free(r_struct_list[i]);
@@ -2648,7 +2652,7 @@ void ComputeAABB(bool f_full) {
       if (Rooms[i].used) {
         room *rp = &Rooms[i];
 
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         for (count = 0; count < rp->num_bbf_regions; count++) {
@@ -2683,7 +2687,7 @@ void ComputeAABB(bool f_full) {
     // Remove unnecessary groups
     for (count = 0; count <= Highest_room_index; count++) {
       if (Rooms[count].used) {
-        if (BOA_AABB_ROOM_checksum[count] != 0 && BOA_AABB_ROOM_checksum[count] == computed_room_check[count])
+        if (count != only || BOA_AABB_ROOM_checksum[count] != 0 && BOA_AABB_ROOM_checksum[count] == computed_room_check[count])
           continue;
 
         room *rp = &Rooms[count];
@@ -2714,7 +2718,7 @@ void ComputeAABB(bool f_full) {
         room *rp = &Rooms[i];
         int original_bbf_regions = rp->num_bbf_regions;
 
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         for (j = 0; j < original_bbf_regions; j++) {
@@ -2807,7 +2811,7 @@ void ComputeAABB(bool f_full) {
     // Remove unnecessary groups
     for (count = 0; count <= Highest_room_index; count++) {
       if (Rooms[count].used) {
-        if (BOA_AABB_ROOM_checksum[count] != 0 && BOA_AABB_ROOM_checksum[count] == computed_room_check[count])
+        if (count != only || BOA_AABB_ROOM_checksum[count] != 0 && BOA_AABB_ROOM_checksum[count] == computed_room_check[count])
           continue;
 
         room *rp = &Rooms[count];
@@ -2837,7 +2841,7 @@ void ComputeAABB(bool f_full) {
       if (Rooms[i].used) {
         room *rp = &Rooms[i];
 
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         for (count = 0; count < rp->num_bbf_regions; count++) {
@@ -2876,7 +2880,7 @@ void ComputeAABB(bool f_full) {
         vector min_xyz = rp->bbf_min_xyz;
         vector max_xyz = rp->bbf_max_xyz;
 
-        if (BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
+        if (i != only || BOA_AABB_ROOM_checksum[i] != 0 && BOA_AABB_ROOM_checksum[i] == computed_room_check[i])
           continue;
 
         for (j = 0; j < rp->num_bbf_regions; j++) {
@@ -2929,11 +2933,15 @@ void ComputeAABB(bool f_full) {
     for (count = 0; count <= Highest_room_index; count++) {
       if (Rooms[count].used) {
         room *rp = &Rooms[count];
-        if (BOA_AABB_ROOM_checksum[count] != 0 && BOA_AABB_ROOM_checksum[count] == computed_room_check[count])
+        if (count != only || BOA_AABB_ROOM_checksum[count] != 0 && BOA_AABB_ROOM_checksum[count] == computed_room_check[count])
           continue;
 
         for (j = 0; j < rp->num_bbf_regions; j++) {
-          rp->bbf_list[j] = (int16_t *)mem_realloc(rp->bbf_list[j], (sizeof(int16_t) * rp->num_bbf[j]));
+          // a copy instead of a realloc, so that no holes stay between the lists
+          int16_t *exact = mem_rmalloc<int16_t>(rp->num_bbf[j]);
+          memcpy(exact, rp->bbf_list[j], sizeof(int16_t) * rp->num_bbf[j]);
+          mem_free(rp->bbf_list[j]);
+          rp->bbf_list[j] = exact;
         }
         for (j = rp->num_bbf_regions; j < MAX_REGIONS_PER_ROOM; j++) {
           mem_free(rp->bbf_list[j]);
@@ -2963,6 +2971,8 @@ void ComputeAABB(bool f_full) {
     //			}
     //		}
     //	}
+
+    }
 
     for (i = 0; i < MAX_ROOMS; i++) {
       BOA_AABB_ROOM_checksum[i] = computed_room_check[i];

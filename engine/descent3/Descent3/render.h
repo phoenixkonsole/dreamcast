@@ -245,7 +245,7 @@ struct obj_sort_item {
   float dist;
 };
 
-#define MAX_STATE_ELEMENTS 8000
+#define MAX_STATE_ELEMENTS LIMIT_MAX_STATE_ELEMENTS
 extern state_limited_element State_elements[MAX_STATE_ELEMENTS];
 
 extern g3Point SolidFogPoints[], AlphaFogPoints[];

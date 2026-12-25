@@ -669,7 +669,7 @@ extern uint16_t Server_object_list[];
 extern uint16_t Server_spew_list[];
 
 #define MAX_RECEIVE_SIZE 4096
-#define MAX_NETWORK_GAMES 100
+#define MAX_NETWORK_GAMES LIMIT_MAX_NETWORK_GAMES
 
 // The size of the packet_number and guaranteed fields of game_packet_data:
 #define HEADER_INFO_SIZE 5

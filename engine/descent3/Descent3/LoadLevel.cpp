@@ -1318,9 +1318,12 @@ int Num_lightmap_infos_read = 0;
 uint16_t LightmapInfoRemap[MAX_LIGHTMAP_INFOS];
 
 // Arrays for mapping saved data to the current data
-int16_t texture_xlate[MAX_TEXTURES];
+// Levels name every texture and object of the full game, not only those that exist here.
+#define MAX_LEVEL_TEXTURES 3100
+#define MAX_LEVEL_OBJECT_IDS 910
+int16_t texture_xlate[MAX_LEVEL_TEXTURES];
 int16_t door_xlate[MAX_DOORS];
-int16_t generic_xlate[MAX_OBJECT_IDS];
+int16_t generic_xlate[MAX_LEVEL_OBJECT_IDS];
 
 #ifdef EDITOR
 extern float GlobalMultiplier;
@@ -2030,8 +2033,13 @@ int ReadFace(CFILE *ifile, face *fp, int version) {
       // Read lightmap info handle
       int lmi_handle = (uint16_t)cf_ReadShort(ifile);
       if (!Dedicated_server) {
-        fp->lmi_handle = LightmapInfoRemap[lmi_handle];
-        LightmapInfo[fp->lmi_handle].used++;
+        if (lmi_handle < Num_lightmap_infos_read) {
+          fp->lmi_handle = LightmapInfoRemap[lmi_handle];
+          LightmapInfo[fp->lmi_handle].used++;
+        } else { // the level has faces with 65535 here
+          fp->lmi_handle = BAD_LMI_INDEX;
+          fp->flags &= ~FF_LIGHTMAP;
+        }
       }
 
       if (version <= 88) {
@@ -2617,6 +2625,8 @@ void BuildXlateTable(CFILE *ifile, int (*lookup_func)(const char *), int16_t *xl
 
     cf_ReadString(name, sizeof(name), ifile); // get old name
 
+    if (i >= max_items)
+      continue;
     if (!name[0]) // if null name, don't look up
       xlate_table[i] = -1;
     else {                                // look up, and warn if not found
@@ -3479,7 +3489,7 @@ void ReadTerrainChunks(CFILE *fp, int version) {
 }
 
 // Read the texture names & build the xlate table
-void ReadTextureList(CFILE *ifile) { BuildXlateTable(ifile, FindTextureName, texture_xlate, MAX_TEXTURES, -1); }
+void ReadTextureList(CFILE *ifile) { BuildXlateTable(ifile, FindTextureName, texture_xlate, MAX_LEVEL_TEXTURES, -1); }
 
 void ReadPlayerStarts(CFILE *infile, int fileversion) {
   int i, n;
@@ -3778,7 +3788,7 @@ int LoadLevel(char *filename, void (*cb_fn)(const char *, int, int)) {
       if (ISCHUNK(CHUNK_TEXTURE_NAMES))
         ReadTextureList(ifile);
       else if (ISCHUNK(CHUNK_GENERIC_NAMES)) {
-        BuildXlateTable(ifile, FindObjectIDName, generic_xlate, MAX_OBJECT_IDS, XT_GENERIC);
+        BuildXlateTable(ifile, FindObjectIDName, generic_xlate, MAX_LEVEL_OBJECT_IDS, XT_GENERIC);
       } else if (ISCHUNK(CHUNK_DOOR_NAMES)) {
         if (version < 82)
           BuildXlateTable(ifile, SpecialFindDoorName, door_xlate, MAX_DOORS, XT_DOOR);

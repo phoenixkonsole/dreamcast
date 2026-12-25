@@ -214,7 +214,7 @@
 
 #define MAX_SOUNDS_MIXED 40
 #define MIN_SOUNDS_MIXED 20
-#define MAX_SOUND_OBJECTS 3000
+#define MAX_SOUND_OBJECTS LIMIT_MAX_SOUND_OBJECTS
 
 extern char Sound_quality;
 extern char Sound_mixer;

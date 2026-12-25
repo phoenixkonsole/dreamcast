@@ -46,15 +46,15 @@
 #include "pserror.h"
 
 #define NUM_DYNAMIC_CLASSES 7
-#define MAX_DYNAMIC_FACES 2000
-#define MAX_DYNAMIC_CELLS 1500
+#define MAX_DYNAMIC_FACES LIMIT_MAX_DYNAMIC_FACES
+#define MAX_DYNAMIC_CELLS LIMIT_MAX_DYNAMIC_CELLS
 #define MAX_VOLUME_OBJECTS 500
 
 // How much memory set aside for dynamic lightmaps
 // Currently 3 megs
 
 int DYNAMIC_LIGHTMAP_MEMORY = 1000000;
-#define MAX_DYNAMIC_LIGHTMAPS 2000
+#define MAX_DYNAMIC_LIGHTMAPS LIMIT_MAX_DYNAMIC_LIGHTMAPS
 
 struct volume_object {
   int objnum;

@@ -2045,7 +2045,7 @@ bool goal_do_avoid_walls(object *obj, vector *mdir) {
       ComputeTerrainSegmentCenter(&fpnt, cur_node);
 
       vector normal =
-          TerrainNormals[MAX_TERRAIN_LOD - 1][cur_node].normal1 + TerrainNormals[MAX_TERRAIN_LOD - 1][cur_node].normal2;
+          TerrainNormal1(cur_node) + TerrainNormal2(cur_node);
       vm_NormalizeVector(&normal);
 
       if (vm_Dot3Product(obj->mtype.phys_info.velocity, normal) <= 0.0f) {

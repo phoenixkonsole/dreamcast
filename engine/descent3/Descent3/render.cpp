@@ -480,6 +480,8 @@ void MakePointsFromMinMax(vector *corners, vector *minp, vector *maxp) {
 // Rotates all the points in a room
 void RotateRoomPoints(room *rp, vector *world_vecs) {
   int i;
+  if (rp->wpb_index + rp->num_verts > MAX_ROOM_POINTS) // more rooms than ever seen: reuse the start
+    rp->wpb_index = Global_buffer_index = 0;
   // Jig the vertices a bit if being deformed
   if (Viewer_object->effect_info && (Viewer_object->effect_info->type_flags & EF_DEFORM)) {
     for (i = 0; i < rp->num_verts; i++) {

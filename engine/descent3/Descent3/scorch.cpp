@@ -119,7 +119,7 @@ struct scorch {
 };
 
 // How many scorch marks
-#define MAX_SCORCHES 500
+#define MAX_SCORCHES LIMIT_MAX_SCORCHES
 
 // Buffer of scorch marks
 scorch Scorches[MAX_SCORCHES];

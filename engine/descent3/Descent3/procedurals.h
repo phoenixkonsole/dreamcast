@@ -23,7 +23,7 @@
 
 #include "fix.h"
 
-#define MAX_PROC_ELEMENTS 8000
+#define MAX_PROC_ELEMENTS LIMIT_MAX_PROC_ELEMENTS
 
 // Fire procedurals
 #define PROC_NONE 0

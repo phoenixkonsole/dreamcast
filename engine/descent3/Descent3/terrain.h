@@ -41,7 +41,7 @@
 
 #define MAX_LOD_SIZE (1 << (MAX_TERRAIN_LOD - 1))
 
-#define MAX_CELLS_TO_RENDER 32768 // The maximum number of cells we can render in a frame
+#define MAX_CELLS_TO_RENDER LIMIT_MAX_CELLS_TO_RENDER // The maximum number of cells we can render in a frame
 
 #define MAX_TERRAIN_HEIGHT 350.0f                              // Max height of our terrain
 #define TERRAIN_HEIGHT_INCREMENT (MAX_TERRAIN_HEIGHT / 255.0f) // Incremental jumps
@@ -179,7 +179,8 @@ struct terrain_normals {
 };
 
 extern uint8_t Terrain_dynamic_table[];
-extern terrain_normals *TerrainNormals[MAX_TERRAIN_LOD];
+vector TerrainNormal1(int cell); // upper left triangle
+vector TerrainNormal2(int cell); // lower right triangle
 
 // Occlusion data for knowing what to draw
 extern uint8_t Terrain_occlusion_map[256][32];
@@ -243,8 +244,22 @@ extern uint8_t TerrainSelected[];
 extern int Num_terrain_selected;
 #endif
 
-extern uint16_t *Terrain_rotate_list; // which points have been sub/rotated this frame
-extern g3Point *World_point_buffer; // Rotated points
+// Rotated points of the terrain, of the cells in view only.
+class TerrainPointCache {
+public:
+  void Init();
+  void Clear() { used = 0; }
+  bool Has(int cell) const { return slot[cell] < used && owner[slot[cell]] == cell; }
+  g3Point &operator[](int cell) { return Has(cell) ? points[slot[cell]] : Add(cell); }
+private:
+  g3Point &Add(int cell);
+  g3Point *points = nullptr;
+  uint16_t *slot = nullptr, *owner = nullptr;
+  int used = 0;
+};
+extern TerrainPointCache TerrainPoints;
+extern g3Point *World_point_buffer; // Rotated points of the rooms
+#define MAX_ROOM_POINTS LIMIT_MAX_ROOM_POINTS
 
 #define TSEARCH_FOUND_TERRAIN 0
 #define TSEARCH_FOUND_MINE 1

@@ -70,7 +70,7 @@ extern lightmap_info *LightmapInfo;
 extern int Num_of_lightmap_info;
 extern int Num_lightmap_infos_read;
 
-#define MAX_LIGHTMAP_INFOS (65534)
+#define MAX_LIGHTMAP_INFOS LIMIT_MAX_LIGHTMAP_INFOS
 
 // Sets all the lightmaps to unused
 void InitLightmapInfo(int nummaps = 0);

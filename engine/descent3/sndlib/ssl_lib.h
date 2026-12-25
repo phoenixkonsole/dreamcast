@@ -575,8 +575,8 @@ public:
 //	HIGH LEVEL SYSTEM - Samir
 
 #ifndef NEWEDITOR
-#define MAX_SOUNDS 1000
-#define MAX_SOUND_FILES 1000
+#define MAX_SOUNDS LIMIT_MAX_SOUNDS
+#define MAX_SOUND_FILES LIMIT_MAX_SOUND_FILES
 extern sound_info Sounds[MAX_SOUNDS];
 #else
 #include "..\neweditor\ned_Sound.h"

@@ -25,7 +25,7 @@
 #include "fix.h"
 #include "manage.h"
 
-#define MAX_VCLIPS 200
+#define MAX_VCLIPS LIMIT_MAX_VCLIPS
 #define VCLIP_MAX_FRAMES 50
 
 #define VCF_NOT_RESIDENT 1

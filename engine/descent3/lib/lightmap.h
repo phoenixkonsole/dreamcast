@@ -21,7 +21,7 @@
 
 #include "pstypes.h"
 
-#define MAX_LIGHTMAPS (65534)
+#define MAX_LIGHTMAPS LIMIT_MAX_LIGHTMAPS
 #define BAD_LM_INDEX 65535
 
 // lightmap flags

@@ -3898,7 +3898,7 @@ inline void check_terrain_node(int cur_node, bool f_check_local_nodes, bool f_ch
           vertex_ptr_list[1] = &vlist[1];
           vertex_ptr_list[2] = &vlist[2];
 
-          face_normal = TerrainNormals[MAX_TERRAIN_LOD - 1][cur_node].normal2;
+          face_normal = TerrainNormal2(cur_node);
 
         } else {
           int cellnum_upper = cur_node + TERRAIN_WIDTH;
@@ -3926,7 +3926,7 @@ inline void check_terrain_node(int cur_node, bool f_check_local_nodes, bool f_ch
           vertex_ptr_list[1] = &vlist[1];
           vertex_ptr_list[2] = &vlist[2];
 
-          face_normal = TerrainNormals[MAX_TERRAIN_LOD - 1][cur_node].normal1;
+          face_normal = TerrainNormal1(cur_node);
         }
 
         // Did we hit this face?

@@ -1769,8 +1769,8 @@ bool PhysComputeWalkerPosOrient(object *obj, vector *pos, matrix *orient) {
 }
 
 bool IsNodeValid(int cell, float min_vert_dot) {
-  if (TerrainNormals[MAX_TERRAIN_LOD - 1][cell].normal1.y() >= min_vert_dot &&
-      TerrainNormals[MAX_TERRAIN_LOD - 1][cell].normal2.y() >= min_vert_dot)
+  if (TerrainNormal1(cell).y() >= min_vert_dot &&
+      TerrainNormal2(cell).y() >= min_vert_dot)
     return true;
   else
     return false;

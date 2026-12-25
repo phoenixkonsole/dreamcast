@@ -63,7 +63,7 @@
 #include "robotfirestruct.h"
 #include "vecmat_external.h"
 
-#define MAX_POLY_MODELS 1200
+#define MAX_POLY_MODELS LIMIT_MAX_POLY_MODELS
 
 #define MAX_MODEL_TEXTURES 35
 #define MAX_POLYGON_VECS 2500

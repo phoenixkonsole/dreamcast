@@ -241,7 +241,7 @@
 #define TINY_TEXTURE 3   // 1/8 of a normal texture
 #define HUGE_TEXTURE 4   // Double the size of a normal texture
 
-#define MAX_TEXTURES 3100
+#define MAX_TEXTURES LIMIT_MAX_TEXTURES
 
 #define PROC_MEMORY_TYPE_NONE 0
 #define PROC_MEMORY_TYPE_FIRE 1

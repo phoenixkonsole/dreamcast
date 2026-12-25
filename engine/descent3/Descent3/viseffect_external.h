@@ -53,7 +53,7 @@
 #include <cstdint>
 #include "vecmat.h"
 
-#define MAX_VIS_EFFECTS 5000
+#define MAX_VIS_EFFECTS LIMIT_MAX_VIS_EFFECTS
 
 // types
 #define VIS_NONE 0

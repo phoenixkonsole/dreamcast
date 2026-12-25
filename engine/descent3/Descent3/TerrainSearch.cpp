@@ -422,6 +422,7 @@ int GetVisibleTerrain(vector *eye, matrix *view_orient) {
 
   if (TS_FrameCount == 0)
     TS_FrameCount = 1;
+  TerrainPoints.Clear();
 
   return cellcount;
 }
@@ -641,7 +642,8 @@ int SearchQuadTree(int x1, int y1, int x2, int y2, int dir, int *ccount) {
         first = 0;
       }
 
-      pnt = &World_point_buffer[n[i]];
+      static g3Point corner;
+      pnt = &corner;
 
       // Do min height for region
       GetPreRotatedPointFast(&pnt->p3_vec, x[i], z[i], ymin_int[0]);
@@ -770,9 +772,9 @@ float GetTerrainGroundPoint(vector *pos, vector *normal) {
   pnt.z() -= (z * TERRAIN_SIZE);
 
   if (pnt.x() > pnt.z())
-    norm = TerrainNormals[MAX_TERRAIN_LOD - 1][t].normal2;
+    norm = TerrainNormal2(t);
   else
-    norm = TerrainNormals[MAX_TERRAIN_LOD - 1][t].normal1;
+    norm = TerrainNormal1(t);
 
   // Do plane equation on x,z and then interpolate y
   y = ((pnt.x() * norm.x()) + (pnt.z() * norm.z())) / norm.y();

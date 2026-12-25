@@ -324,7 +324,7 @@
 #define MAX_INVEN_ICON_SIZE 30
 
 // How many object ids in the array
-#define MAX_OBJECT_IDS 910
+#define MAX_OBJECT_IDS LIMIT_MAX_OBJECT_IDS
 
 // How many different sounds each object can make
 #define MAX_OBJ_SOUNDS 2

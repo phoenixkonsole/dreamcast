@@ -104,7 +104,7 @@
 #define OBJECT_EXTERNAL_STRUCT_H
 
 // IMPORTANT: make sure MAX_OBJECTS meshes with handle bit allocation
-#define MAX_OBJECTS 1500 // total number of objects in world
+#define MAX_OBJECTS LIMIT_MAX_OBJECTS // total number of objects in world
 
 // Splinter stuff
 #define MAX_VERTS_PER_SPLINTER 4

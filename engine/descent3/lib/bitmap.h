@@ -24,7 +24,7 @@
 #include "cfile.h"
 #include "crossplat.h" //needed for stricmp's throughout bitmap lib
 
-#define MAX_BITMAPS 5000
+#define MAX_BITMAPS LIMIT_MAX_BITMAPS
 #define NUM_MIP_LEVELS 5
 
 // It really doesn't matter what these are, as long as it is above 10

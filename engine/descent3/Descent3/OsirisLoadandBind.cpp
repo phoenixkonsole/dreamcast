@@ -627,6 +627,9 @@ void Osiris_InitModuleLoader(void) {
 //	so they can use to compare to the time when they were compiled, to see
 //	if they are compatible.
 uint32_t Osiris_CreateGameChecksum(void) {
+#ifdef D3_PORT
+  return CHECKSUM; // the scripts are part of this program
+#endif
   uint32_t value = 0xe1e1b0b0;
 
   value += sizeof(object);

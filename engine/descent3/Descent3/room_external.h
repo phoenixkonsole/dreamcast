@@ -104,7 +104,7 @@
 #include "bnode.h"
 
 #define MAX_FACES_PER_ROOM 3000  // max number of faces per room
-#define MAX_VERTS_PER_ROOM 10000 // max vertices per room
+#define MAX_VERTS_PER_ROOM LIMIT_MAX_VERTS_PER_ROOM // max vertices per room
 #define MAX_VERTS_PER_FACE 64    // max vertices per face
 
 // Face flags

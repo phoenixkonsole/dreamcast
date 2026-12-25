@@ -119,7 +119,7 @@
 #include "robotfirestruct.h"
 #include "player.h"
 
-#define MAX_SHIPS 30
+#define MAX_SHIPS LIMIT_MAX_SHIPS
 
 // #ifdef DEMO //Demo2 will use GL
 // #define DEFAULT_SHIP "Pyro-SE"

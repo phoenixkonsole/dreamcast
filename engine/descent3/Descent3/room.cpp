@@ -488,11 +488,12 @@ void RoomMemInit(int nverts, int nfaces, int nfaceverts, int nportals) {
     return;
 
   size_t size = 0;
-  size += nfaces * (sizeof(*Rooms[0].faces) + sizeof(std::max_align_t));
-  size += nverts * (sizeof(*Rooms[0].verts) + sizeof(std::max_align_t));
-  size += nportals * (sizeof(*Rooms[0].portals) + sizeof(std::max_align_t));
-  size += nfaceverts * (sizeof(*Rooms[0].faces[0].face_verts) + sizeof(std::max_align_t) +
-          sizeof(*Rooms[0].faces[0].face_uvls) + sizeof(std::max_align_t));
+  // Every array starts at a multiple of 4: two per face, three per room.
+  size += nfaces * (sizeof(*Rooms[0].faces) + 2 * 3);
+  size += nverts * sizeof(*Rooms[0].verts);
+  size += nportals * sizeof(*Rooms[0].portals);
+  size += nfaceverts * (sizeof(*Rooms[0].faces[0].face_verts) + sizeof(*Rooms[0].faces[0].face_uvls));
+  size += MAX_ROOMS * 3 * 3;
 
   if (Room_mem_buf)
     mem_free(Room_mem_buf);
