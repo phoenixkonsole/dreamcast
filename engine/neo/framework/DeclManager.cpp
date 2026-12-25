@@ -258,6 +258,7 @@ public:
 	virtual const idDecl *		DeclByIndex( declType_t type, int index, bool forceParse = true );
 #ifdef ID_DREAMCAST_PORT
 	virtual idDecl *			DC_ParsedDecl( declType_t type, int index );
+	virtual const char *		DC_DeclName( declType_t type, int index ) { return linearLists[(int)type][index]->GetName(); }
 	virtual int					DC_FreeUnusedDecls( bool materials );
 	virtual int					DC_FreeEntityDefs( const idList<const void *> &used, size_t minSize );
 	static bool					DC_OwnPointer( uintptr_t at, const dcHeapObject_t &object );
