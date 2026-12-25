@@ -132,5 +132,14 @@ $(OUT)/dc/sam.elf: $(dc_OBJ) $(OUT)/dc/sam.ld tools/unwind.py
 	@python3 tools/unwind.py $@ $(OUT)/dc/SAM.EH
 	@sh-elf-size $@
 
+# what the image creator ships
+CREATOR := ../tools/gdicreator/resources/sam
+creator: dc
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack -R .eh_frame $(OUT)/dc/sam.elf $(CREATOR)/1ST_READ.BIN
+	cp $(OUT)/dc/SAM.EH $(CREATOR)/
+	$(KOS_BASE)/utils/makeip/makeip -f -g "SERIOUS SAM" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*
+
 clean:
 	rm -rf $(OUT)
