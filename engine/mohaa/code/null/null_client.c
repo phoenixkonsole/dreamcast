@@ -23,8 +23,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../client/client.h"
 
 cvar_t *cl_shownet;
-clientStatic_t cls;
 #ifndef MOHAA_PORT
+clientStatic_t cls;
 clientActive_t cl;
 #endif
 clientGameExport_t *cge;
@@ -35,8 +35,8 @@ void CL_Shutdown(const char* finalmsg, qboolean disconnect, qboolean quit) {
 void CL_Init( void ) {
 	cl_shownet = Cvar_Get ("cl_shownet", "0", CVAR_TEMP );
 
-	memset( &cls, 0, sizeof( clientStatic_t ) );
 #ifndef MOHAA_PORT
+	memset( &cls, 0, sizeof( clientStatic_t ) );
 	memset( &cl, 0, sizeof( clientActive_t ) );
 #endif
 	cge = NULL;

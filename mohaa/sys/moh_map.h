@@ -27,12 +27,18 @@ struct FigureVertex { int16_t p[3]; uint8_t u, v, normal, bone; };
 struct Extra { int16_t p[3]; uint8_t bone, weight; };
 struct FigureMaterial { uint32_t hash, material; };
 struct LightGrid { Vec low; int32_t wide, deep, tall; float step, up; uint8_t colours[256][3]; uint32_t column[1]; };
+// Small pictures (tools/sprites.py): "frames" of them follow each other.
+struct Sprite { uint32_t hash; uint8_t page, kind, frames, rate; uint16_t u, v, w, h; uint8_t look, pad[3]; float wide, high, middle; };
+struct Letter { uint8_t x, y, w, h; };
+enum { SPRITE_BLEND, SPRITE_ADD, SPRITE_FILTER };
+enum { SPRITE_FACE, SPRITE_BEAM };
 struct Material { uint16_t size; uint8_t form, kind, flags, pad; uint16_t pad2; uint32_t bytes; };
 struct Info { Vec start; float yaw, far, fog[3]; int32_t terrain, page, sky[6]; };
 static_assert(sizeof(Surface) == 28 && sizeof(Vertex) == 16 && sizeof(NodeBox) == 12 && sizeof(LeafBox) == 16, "file layout");
 static_assert(sizeof(Part) == 16 && sizeof(Placed) == 64 && sizeof(Material) == 12, "file layout");
 static_assert(sizeof(Info) == 64 && sizeof(MeshVertex) == 20 && sizeof(Mover) == 8, "file layout");
 static_assert(sizeof(FigureMesh) == 8 && sizeof(FigureSurface) == 28 && sizeof(FigureVertex) == 10 && sizeof(Extra) == 8, "file layout");
+static_assert(sizeof(Sprite) == 32 && sizeof(Letter) == 4, "file layout");
 
 enum { KIND_OPAQUE, KIND_TEST, KIND_BLEND, KIND_ADD, KIND_FILTER };
 enum { MAT_TWO_SIDED = 1, MAT_MIPMAPS = 2 };
@@ -50,6 +56,7 @@ struct Map {
     List<FigureMesh> figures; List<FigureSurface> figureSurfaces; List<FigureVertex> figureVerts; List<Extra> extras;
     List<uint16_t> figureIndexes; List<FigureMaterial> figureMaterials; List<uint32_t> grid;
     List<Material> materials; List<Info> info;
+    List<Sprite> sprites; List<uint32_t> palettes, spritePage; List<Letter> letters; List<char> effects;
     Vertex *verts[64]; size_t vertCount;
     const Vertex *vertex(uint32_t i) const { return verts[i / kPiece] + i % kPiece; }
 
@@ -57,6 +64,7 @@ struct Map {
     // of memory: after the start of the game there is no large one left.
     const char *open(const char *path);
     int figure(const char *path) const;         // number in figures, -1: not there
+    int sprite(const char *name) const;         // number in sprites, -1: not there
     int material(const char *shader) const;     // number in materials, -1: not there
     void lightAt(Vec p, float rgb[3]) const;    // 0 to 255
 };

@@ -33,7 +33,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define TIKI_MAXTOKEN  256
 
+#ifdef MOHAA_PORT
+#define TIKI_MAXMACROS 8
+#else
 #define TIKI_MAXMACROS 48
+#endif
 
 typedef struct {
     char name[TIKI_MAXTOKEN];
@@ -63,7 +67,11 @@ protected:
     int               line;
     char              token[TIKI_MAXTOKEN];
     qboolean          releaseBuffer;
+#ifdef MOHAA_PORT
+    tiki_mark_t       mark[8];
+#else
     tiki_mark_t       mark[64];
+#endif
     int               mark_pos;
 
 public:

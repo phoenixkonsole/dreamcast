@@ -46,7 +46,7 @@ CBrushShadowLayer::CBrushShadowLayer()
   bsl_pixSizeV = 0;
   bsl_slSizeInPixels = 0;
   bsl_pubLayer = NULL;
-  bsl_colLastAnim = C_BLACK;
+  SetLastAnim( C_BLACK);
 }
 
 // destructor
@@ -257,7 +257,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
     for(INDEX iLayer=0; iLayer<ctLayers; iLayer++) {
       // create a new layer
       CBrushShadowLayer *pbsl = new CBrushShadowLayer;
-      pbsl->bsl_colLastAnim = 0x12345678;
+      pbsl->SetLastAnim( 0x12345678);
       pbsl->bsl_iInMap = iLayer;
       // attach it to the shadow map
       bsm_lhLayers.AddTail(pbsl->bsl_lnInShadowMap);
@@ -316,7 +316,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
     for(INDEX iLayer=0; iLayer<ctLayers; iLayer++) {
       // create a new layer
       CBrushShadowLayer *pbsl = new CBrushShadowLayer;
-      pbsl->bsl_colLastAnim = 0x12345678;
+      pbsl->SetLastAnim( 0x12345678);
       pbsl->bsl_iInMap = iLayer;
       // attach it to the shadow map
       bsm_lhLayers.AddTail(pbsl->bsl_lnInShadowMap);
@@ -360,7 +360,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
     for(INDEX iLayer=0; iLayer<ctLayers; iLayer++) {
       // create a new layer
       CBrushShadowLayer *pbsl = new CBrushShadowLayer;
-      pbsl->bsl_colLastAnim = 0x12345678;
+      pbsl->SetLastAnim( 0x12345678);
       pbsl->bsl_iInMap = iLayer;
       // attach it to the shadow map
       bsm_lhLayers.AddTail(pbsl->bsl_lnInShadowMap);
@@ -411,7 +411,7 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
         pbsl->bsl_pixMinV  = pbslOld->bsl_pixMinV;
         pbsl->bsl_pixSizeU = pbslOld->bsl_pixSizeU;
         pbsl->bsl_pixSizeV = pbslOld->bsl_pixSizeV;
-        pbsl->bsl_colLastAnim = pbslOld->bsl_colLastAnim;
+        pbsl->bsl_uwLastAnimL = pbslOld->bsl_uwLastAnimL;  pbsl->bsl_uwLastAnimH = pbslOld->bsl_uwLastAnimH;
         if (pbslOld->bsl_pubLayer!=NULL) {
           const SLONG slBytes = (pbslOld->bsl_slSizeInPixels+7)/8;
           pbsl->bsl_pubLayer = (UBYTE*)AllocMemory(slBytes);
@@ -644,7 +644,7 @@ void CBrushShadowMap::CheckLayersUpToDate(void)
     if( bsl.bsl_plsLightSource==NULL) continue;
     CLightSource &ls = *bsl.bsl_plsLightSource;
     // if the layer is not up to date
-    if( bsl.bsl_colLastAnim != ls.GetLightColor()) {
+    if( !bsl.IsLastAnim( ls.GetLightColor())) {
       // invalidate entire shadow map
       Invalidate( ls.ls_ulFlags&LSF_DYNAMIC);
       if( !(ls.ls_ulFlags&LSF_DYNAMIC)) return;

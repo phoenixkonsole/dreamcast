@@ -26,6 +26,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <Engine/Entities/Entity.h>
 #include <Engine/Templates/Selection.cpp>
 
+COLOR CBrushPolygon::bpo_colColor;
+class CScreenPolygon *CBrushPolygon::bpo_pspoScreenPolygon;
+
 template class CStaticArray<CBrushPolygonEdge>;
 template class CStaticArray<CBrushPolygon>;
 template class CStaticArray<long>;

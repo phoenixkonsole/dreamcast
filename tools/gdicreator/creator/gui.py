@@ -9,7 +9,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, browser, build, demo, games, lang, qrx
+from . import COPYRIGHT, VERSION, browser, build, demo, descent3, games, lang, qrx
 from .lang import tr
 
 
@@ -53,6 +53,8 @@ class App(tk.Tk):
         self.web.grid(row=1, column=0, pady=(4, 0), sticky="w")
         self.qrx = self.label(ttk.Button(extra, command=self.ask_qrx), "Make a QRX OS One disc …")
         self.qrx.grid(row=1, column=1, padx=6, pady=(4, 0), sticky="w")
+        self.d3 = self.label(ttk.Button(extra, command=self.start_descent3), "Make a Descent 3 disc (free demo)")
+        self.d3.grid(row=2, column=0, columnspan=2, pady=(4, 0), sticky="w")
         self.qrx_window = None
         box = self.label(ttk.LabelFrame(f, padding=8), "Output")
         box.grid(row=5, columnspan=3, sticky="ew", pady=8)
@@ -176,7 +178,7 @@ class App(tk.Tk):
     def begin(self, work, *args):
         self.stop.clear()
         self.running = True
-        self.fetch["state"] = self.web["state"] = self.qrx["state"] = "disabled"
+        self.fetch["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = "disabled"
         self.label(self.button, "Cancel")
         threading.Thread(target=self.guarded, args=(work, *args), daemon=True).start()
 
@@ -197,6 +199,19 @@ class App(tk.Tk):
         put = self.messages.put
         made = browser.build(target, formats, progress=lambda p, t: put(("progress", p, t)), cancelled=self.stop.is_set)
         put(("browser", tr("Done") + ":\n" + "\n".join(made)))
+
+    def start_descent3(self):
+        formats = [k for k, v in self.formats.items() if v.get()]
+        if not self.target.get() or not formats:
+            messagebox.showinfo("Dreamcast", tr("Please choose an output folder and at least one output."))
+            return
+        self.begin(self.work_descent3, self.target.get(), formats)
+
+    def work_descent3(self, target, formats):
+        put = self.messages.put
+        made = descent3.build("", target, formats, progress=lambda p, t: put(("progress", p, t)),
+                              line=lambda t: put(("line", t)), cancelled=self.stop.is_set)
+        put(("done", tr("Done") + ":\n" + "\n".join(made)))
 
     def ask_qrx(self):
         if self.qrx_window and self.qrx_window.winfo_exists():
@@ -308,7 +323,7 @@ class App(tk.Tk):
                 self.log["state"] = "disabled"
             if kind != "line":
                 self.running = False
-                self.fetch["state"] = self.web["state"] = self.qrx["state"] = "normal"
+                self.fetch["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = "normal"
                 self.label(self.button, "Create image")
                 self.label(self.status, {"done": "Done", "demo": "Done", "browser": "Done", "qrx": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
                 if kind == "done":

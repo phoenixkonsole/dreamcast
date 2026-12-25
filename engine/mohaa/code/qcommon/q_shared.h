@@ -1661,7 +1661,7 @@ typedef enum
 
 #define	GENTITYNUM_BITS		10		// don't need to send any more
 #ifdef MOHAA_PORT
-#define MAX_GENTITIES 768
+#define MAX_GENTITIES 672
 #else
 #define	MAX_GENTITIES		(1<<GENTITYNUM_BITS)
 #endif

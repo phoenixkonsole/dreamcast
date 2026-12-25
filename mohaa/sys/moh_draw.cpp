@@ -15,7 +15,8 @@ DrawStats drawStats;
 
 namespace {
 constexpr float kNear = 4, kWidth = 640, kHeight = 480;
-constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 64, kMaxBones = 1100, kMaxParts = 160, kVertexBuffer = 1408 * 1024;
+constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 64, kMaxBones = 1100, kMaxParts = 160, kVertexBuffer = 1472 * 1024;
+constexpr int kHeaders = 1500, kLayers = 1500;     // parts of it: headers, and vertices kept for effects and displays
 constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
 
 struct Point { float x, y, w; };        // screen position times w
@@ -47,11 +48,15 @@ int16_t *first;                         // per material: chain of surfaces
 uint32_t *surfaceFrame, *modelFrame;
 uint32_t frame;
 struct Plane { Vec n; float d; } frustum[5];
+Vec cameraAxis[3];
+pvr_poly_hdr_t *spriteHeaders;           // per page: blend, add, filter, screen
+const void *lastHeader;
 float farAway;
 matrix_t camera __attribute__((aligned(32)));
 
 int format(const Material &m) {
     static const int forms[] = {PVR_TXRFMT_ARGB1555, PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444};
+    if (m.form == 3) return PVR_TXRFMT_PAL8BPP | PVR_TXRFMT_8BPP_PAL(m.flags) | PVR_TXRFMT_TWIDDLED;
     return forms[m.form] | PVR_TXRFMT_TWIDDLED | PVR_TXRFMT_VQ_ENABLE;
 }
 
@@ -183,6 +188,7 @@ void setCamera(const Camera &c) {
     float m[4][4] = {{x.x, y.x, 0, ahead.x}, {x.y, y.y, 0, ahead.y}, {x.z, y.z, 0, ahead.z},
                      {-dot(x, eye), -dot(y, eye), 1, -dot(ahead, eye)}};
     memcpy(camera, m, sizeof(m));
+    cameraAxis[0] = ahead; cameraAxis[1] = right * -1; cameraAxis[2] = up;
     Vec n[5] = {ahead * side + right, ahead * side - right, ahead * height + up, ahead * height - up, ahead * -1};
     for (int i = 0; i < 5; ++i) {
         n[i] = n[i] * (1 / sqrtf(dot(n[i], n[i])));
@@ -383,7 +389,7 @@ void drawSky(const Map &map, Vec eye) {
 }
 }
 
-bool drawInit(const Map &map, const char *textureFile) {
+bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
     pvr_init_params_t params = {};
     params.opb_sizes[PVR_LIST_OP_POLY] = PVR_BINSIZE_32;
     params.opb_sizes[PVR_LIST_TR_POLY] = PVR_BINSIZE_32;
@@ -392,6 +398,7 @@ bool drawInit(const Map &map, const char *textureFile) {
     params.autosort_disabled = 1;           // the layers come in the right order
     params.opb_overflow_count = 3;
     if (pvr_init(&params) < 0) return false;
+    if (cleared) cleared();
 
     for (int i = 0; i < 256; ++i) {         // tools/figures.py, normal_table()
         float z = 1 - (2 * i + 1) / 256.f, a = i * 2.399963229728653f, r = sqrtf(1 - z * z);
@@ -427,6 +434,25 @@ bool drawInit(const Map &map, const char *textureFile) {
         compile(m, memory[i], light ? PVR_LIST_TR_POLY : listOf(m), headers[i], light);
     }
     free(buffer);
+    pvr_set_pal_format(PVR_PAL_ARGB8888);
+    for (size_t i = 0; i < map.palettes.count; ++i) pvr_set_pal_entry(i, map.palettes[i]);
+    size_t pages = map.palettes.count / 256;
+    spriteHeaders = static_cast<pvr_poly_hdr_t *>(aligned_alloc(32, pages * 4 * sizeof(*spriteHeaders)));
+    if (!spriteHeaders) return false;
+    for (size_t i = 0; i < pages * 4; ++i) {
+        const Material &m = map.materials[map.spritePage[0] + i / 4];
+        int kind = i % 4;
+        pvr_poly_cxt_t c;
+        pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, format(m), m.size, m.size, memory[map.spritePage[0] + i / 4], PVR_FILTER_BILINEAR);
+        c.gen.culling = PVR_CULLING_NONE;
+        c.gen.fog_type = kind == SPRITE_BLEND ? PVR_FOG_TABLE : PVR_FOG_DISABLE;
+        c.depth.write = PVR_DEPTHWRITE_DISABLE;
+        if (kind == 3) c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+        c.txr.env = PVR_TXRENV_MODULATEALPHA;
+        c.blend.src = kind == SPRITE_FILTER ? PVR_BLEND_DESTCOLOR : PVR_BLEND_SRCALPHA;
+        c.blend.dst = kind == SPRITE_ADD ? PVR_BLEND_ONE : kind == SPRITE_FILTER ? PVR_BLEND_ZERO : PVR_BLEND_INVSRCALPHA;
+        pvr_poly_compile(&spriteHeaders[i], &c);
+    }
     for (int side : map.info[0].sky) if (side >= 0) {     // no fog, no culling
         pvr_poly_cxt_t c;
         const Material &m = map.materials[side];
@@ -530,9 +556,64 @@ void drawFigurePart(int surface, int material, int firstBone, const uint8_t *map
     for (int k = 0; k < 3; ++k) f.light[k] = uint8_t(light[k] < 0 ? 0 : light[k] > 255 ? 255 : light[k]);
 }
 
-void drawEnd() {
+void drawSprite(const Sprite &s, const Vec corner[4], uint32_t argb, bool near, float closer) {
+    static const uint16_t index[] = {0, 1, 2, 0x8003};
+    const pvr_poly_hdr_t *h = &spriteHeaders[s.page * 4 + s.kind];
+    if (lastHeader != h) { send(*h); lastHeader = h; mat_load(&camera); }
+    Point p[4];
+    for (int i = 0; i < 4; ++i) {
+        float x = corner[i].x, y = corner[i].y, z = corner[i].z, w;
+        mat_trans_single3_nodivw(x, y, z, w);
+        p[i] = {x, y, w};
+    }
+    nearBy = near ? 1 : kNear;
+    depth = near ? 13 : closer;
+    float u = s.u / 256.f, v = s.v / 256.f, uw = s.w / 256.f, vh = s.h / 256.f;
+    strips(index, 4, p, [&](int k) { return Corner{p[k], u + (k & 1 ? uw : 0), v + (k & 2 ? vh : 0), argb}; });
+    nearBy = kNear;
+    depth = 1;
+}
+
+namespace {
+void screen(int page) {
+    const pvr_poly_hdr_t *h = &spriteHeaders[page * 4 + 3];
+    if (lastHeader != h) { send(*h); lastHeader = h; }
+}
+}
+
+void drawPicture(const Sprite &s, float x, float y, float w, float h, uint32_t argb, float turn, float from, float to) {
+    if (budget < 100) return;
+    screen(s.page);
+    float cx = x + w / 2, cy = y + h / 2, a = turn * F_PI / 180, c = cosf(a), n = sinf(a);
+    for (int k = 0; k < 4; ++k) {
+        float dx = k & 1 ? w / 2 : -w / 2, dy = h * ((k & 2 ? to : from) - 0.5f);
+        send(cx + dx * c - dy * n, cy + dx * n + dy * c, 100, (s.u + (k & 1 ? s.w : 0)) / 256.f, (s.v + s.h * (k & 2 ? to : from)) / 256.f, argb, k == 3);
+    }
+}
+
+void drawPictureMirrored(const Sprite &s, float x, float y, float w, float h, uint32_t argb, bool right, bool down) {
+    if (budget < 100) return;
+    screen(s.page);
+    for (int k = 0; k < 4; ++k)
+        send(x + (k & 1 ? w : 0), y + (k & 2 ? h : 0), 100, (s.u + (((k & 1) != 0) != right ? s.w : 0)) / 256.f, (s.v + (((k & 2) != 0) != down ? s.h : 0)) / 256.f, argb, k == 3);
+}
+
+float drawText(const char *text, float x, float y, uint32_t argb, bool really) {
+    float start = x;
+    if (really) screen(1);
+    for (; *text; ++text) {
+        const Letter &l = scene->letters[uint8_t(*text)];
+        if (really && l.w && *text != ' ' && budget > 100)
+            for (int k = 0; k < 4; ++k)
+                send(x + (k & 1 ? l.w : 0), y + (k & 2 ? l.h : 0), 100, (l.x + (k & 1 ? l.w : 0)) / 256.f, (l.y + (k & 2 ? l.h : 0)) / 256.f, argb, k == 3);
+        x += l.w + 1;
+    }
+    return x - start;
+}
+
+void drawEnd(void (*layers)(const Vec camera[3], Vec eye)) {
     const Map &map = *scene;
-    budget = kVertexBuffer / 32 - 1500;
+    budget = kVertexBuffer / 32 - kHeaders - kLayers;
     drawStats.surfaces = visibleCount;
     drawStats.models = modelCount;
     drawStats.movers = moverCount;
@@ -558,7 +639,10 @@ void drawEnd() {
     drawSurfaces(map, PVR_LIST_TR_POLY);
     drawModels(map, PVR_LIST_TR_POLY);
     drawFigureParts(map, PVR_LIST_TR_POLY);
+    lastHeader = nullptr;
+    budget += kLayers;                      // a full scene never hides the displays
+    if (layers) layers(cameraAxis, viewer);
     pvr_list_finish();
     pvr_scene_finish();
-    drawStats.vertices = before - budget;
+    drawStats.vertices = before + kLayers - budget;
 }

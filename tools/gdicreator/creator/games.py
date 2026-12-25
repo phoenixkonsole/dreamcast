@@ -12,9 +12,9 @@ A game is a module with
 
 from __future__ import annotations
 
-from . import sam
+from . import descent3, sam
 
-GAMES = (sam,)
+GAMES = (sam, descent3)
 
 
 def detect(path: str):

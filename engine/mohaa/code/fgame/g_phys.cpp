@@ -48,7 +48,12 @@ solid_edge items only clip against bsp models.
 
 */
 
-pushed_t  pushed[MAX_GENTITIES];
+#ifdef MOHAA_PORT
+#define MAX_PUSHED 256 // by one move
+#else
+#define MAX_PUSHED MAX_GENTITIES
+#endif
+pushed_t  pushed[MAX_PUSHED];
 pushed_t *pushed_p;
 
 Entity *obstacle;
@@ -618,7 +623,7 @@ qboolean G_Push(Entity *pusher, Vector pushermove, Vector pusheramove)
 
     pushed_p++;
 
-    if (pushed_p >= &pushed[MAX_GENTITIES]) {
+    if (pushed_p >= &pushed[MAX_PUSHED]) {
         gi.Error(ERR_FATAL, "Pushed too many entities.");
     }
 
@@ -702,7 +707,7 @@ qboolean G_Push(Entity *pusher, Vector pushermove, Vector pusheramove)
         pushed_p->angles = check->angles;
         pushed_p++;
 
-        if (pushed_p >= &pushed[MAX_GENTITIES]) {
+        if (pushed_p >= &pushed[MAX_PUSHED]) {
             gi.Error(ERR_FATAL, "Pushed too many entities.");
         }
 

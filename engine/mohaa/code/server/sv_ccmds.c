@@ -30,6 +30,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "../sys/win_localization.h"
 
+#if defined(MOHAA_PORT) && defined(DEDICATED)
+static struct { clientAnim_t anim; } hands; // the rest of the client is not there
+#define cls hands
+#endif
+
 /*
 ===============================================================================
 

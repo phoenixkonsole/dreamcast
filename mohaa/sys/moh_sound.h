@@ -3,6 +3,7 @@
 #include "moh_map.h"
 struct SoundPlace { int entity, channel; Vec at; float volume, nearest, farthest, pitch; };     // full volume up to "nearest"
 bool soundInit(const char *path);
+void soundVolume(float volume);         // of everything, 0..1
 // The engine wants to know when a sound with "report" is over, also when it is not there.
 void soundStart(const char *file, const SoundPlace &place, bool report);
 void soundStop(int entity, int channel);

@@ -1204,10 +1204,16 @@ void BSPTree<Type, iDimensions>::Read_t(CTStream &strm) // throw char *
   strm>>ctNodes;
   // This assert was less silly when it was basically sizeof (*this), but to serialize this across targets, it looks different now.  --ryan.
   ASSERT(slSize==(SLONG)(sizeof(INDEX)+ctNodes*((8*(iDimensions+1))+16)));
-  bt_abnNodes.New(ctNodes);
+  // more than half of the nodes are leaves, which differ in nothing but the location:
+  // these are here once for all trees, and only the branches stay
+  static BSPNode<Type, iDimensions> bnInside(BNL_INSIDE), bnOutside(BNL_OUTSIDE);
+  CStaticArray<BSPNode<Type, iDimensions> > abn;
+  CStaticArray<BSPNode<Type, iDimensions> *> apbn;
+  abn.New(ctNodes);
+  apbn.New(ctNodes);
   // for each node
   for(INDEX iNode=0; iNode<ctNodes; iNode++) {
-    BSPNode<Type, iDimensions> &bn = bt_abnNodes[iNode];
+    BSPNode<Type, iDimensions> &bn = abn[iNode];
     // read it from disk
     //strm.Read_t(&(Plane<Type, iDimensions>&)bn, sizeof(Plane<Type, iDimensions>));
     ReadDoubles(strm, &((Plane<Type, iDimensions>&)bn)(1), iDimensions);
@@ -1220,7 +1226,7 @@ void BSPTree<Type, iDimensions>::Read_t(CTStream &strm) // throw char *
     if (iFront==-1) {
       bn.bn_pbnFront=NULL;
     } else {
-      bn.bn_pbnFront = &bt_abnNodes[iFront];
+      bn.bn_pbnFront = &abn[iFront];
     }
 
     INDEX iBack;
@@ -1228,7 +1234,7 @@ void BSPTree<Type, iDimensions>::Read_t(CTStream &strm) // throw char *
     if (iBack==-1) {
       bn.bn_pbnBack=NULL;
     } else {
-      bn.bn_pbnBack = &bt_abnNodes[iBack];
+      bn.bn_pbnBack = &abn[iBack];
     }
     ULONG ul;
     strm>>ul;
@@ -1237,6 +1243,25 @@ void BSPTree<Type, iDimensions>::Read_t(CTStream &strm) // throw char *
 
   // check end id
   strm.ExpectID_t("BSPE");  // bsp end
+
+  // a tree of one leaf keeps it
+  INDEX ctBranches = 0;
+  {for(INDEX iNode=0; iNode<ctNodes; iNode++) {
+    if (iNode==0 || abn[iNode].bn_bnlLocation==BNL_BRANCH) ctBranches++;
+  }}
+  bt_abnNodes.New(ctBranches);
+  ctBranches = 0;
+  {for(INDEX iNode=0; iNode<ctNodes; iNode++) {
+    if (iNode==0 || abn[iNode].bn_bnlLocation==BNL_BRANCH) apbn[iNode] = &bt_abnNodes[ctBranches++];
+    else apbn[iNode] = abn[iNode].bn_bnlLocation==BNL_INSIDE ? &bnInside : &bnOutside;
+  }}
+  {for(INDEX iNode=0; iNode<ctNodes; iNode++) {
+    if (iNode!=0 && abn[iNode].bn_bnlLocation!=BNL_BRANCH) continue;
+    BSPNode<Type, iDimensions> &bn = *apbn[iNode];
+    bn = abn[iNode];
+    if (bn.bn_pbnFront!=NULL) bn.bn_pbnFront = apbn[bn.bn_pbnFront-&abn[0]];
+    if (bn.bn_pbnBack !=NULL) bn.bn_pbnBack  = apbn[bn.bn_pbnBack -&abn[0]];
+  }}
 
   // first node is always at start of array
   if (bt_abnNodes.Count()>0) {

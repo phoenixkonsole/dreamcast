@@ -33,7 +33,11 @@ class Archiver;
 #    include "../corepp/str.h"
 #endif
 
+#ifdef MOHAA_PORT
+#define MAX_TIKI_LOAD_ANIMS                 1600
+#else
 #define MAX_TIKI_LOAD_ANIMS                 4095
+#endif
 #define MAX_TIKI_LOAD_SKEL_INDEX            12
 #define MAX_TIKI_LOAD_SERVER_INIT_COMMANDS  160
 #define MAX_TIKI_LOAD_CLIENT_INIT_COMMANDS  180 // 2.30: Increased from 160 to 180
