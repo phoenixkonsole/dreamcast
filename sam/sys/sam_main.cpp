@@ -12,11 +12,13 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #include <malloc.h>
 #include "sam_input.h"
 #include "sam_render.h"
+#include "sam_save.h"
 
 
 CGame *_pGame = NULL;
 HWND _hwndMain = NULL;
 unsigned long samFrame = 0;
+bool samRestart = false;  // the player died and wants to go on
 int samShadowSize = 32;  // side of the largest shadow map, larger ones lose their finest level
 int samTrace = 0;      // SAM_TRACE: 1 tells which files are read
 
@@ -54,10 +56,13 @@ static void BrushSizes(void) {
            sectors, polygons, moving, vertices, planes, edges, polyEdges, corners, elements, bsp, textures, lit, layers);
 }
 
+extern unsigned samDiscReads, samDiscBytes;
+
 static void Memory( const char *strWhere)
 {
   const struct mallinfo mi = mallinfo();
-  printf( "[SAM] memory %-12s %d KB\n", strWhere, int((mi.uordblks+mi.hblkhd)/1024));
+  printf( "[SAM] memory %-12s %d KB, %d ms, %u KB in %u reads\n", strWhere, int((mi.uordblks+mi.hblkhd)/1024),
+          int(_pTimer ? _pTimer->GetHighPrecisionTimer().GetMilliseconds() : 0), samDiscBytes/1024, samDiscReads);
 }
 
 // ------------------------------------------------------------------- controls
@@ -92,18 +97,21 @@ static void SetupControls( CControls &ctrl)
   for( INDEX iAxis=0; iAxis<2; iAxis++) {
     CAxisAction &aa = aaa[iAxis==0 ? AXIS_TURN_LR : AXIS_TURN_UD];
     aa.aa_iAxisAction = FIRST_JOYAXIS+iAxis;
-    aa.aa_fSensitivity = iAxis==0 ? 50 : 45;
     aa.aa_bInvert = FALSE;
-    aa.aa_bRelativeControler = FALSE;
+    aa.aa_bRelativeControler = TRUE;
   }
   ctrl.ctrl_bSmoothAxes = FALSE;
   ctrl.CalculateInfluencesForAllAxis();
+  // the axes come in degrees, see sam_input.cpp
+  aaa[AXIS_TURN_LR].aa_fAxisInfluence = aaa[AXIS_TURN_UD].aa_fAxisInfluence = 1;
 }
 
 // ----------------------------------------------------------------------- game
 
-static BOOL StartLevel( const CTFileName &fnm)
+// bSaved: with the things of the saved game
+static BOOL StartLevel( const CTFileName &fnm, bool bSaved)
 {
+  samSaveApply = bSaved;
   _pGame->StopGame();
   _pGame->gm_aiStartLocalPlayers[0] = 0;
   for( INDEX i=1; i<4; i++) _pGame->gm_aiStartLocalPlayers[i] = -1;
@@ -112,6 +120,8 @@ static BOOL StartLevel( const CTFileName &fnm)
   _pShell->SetINDEX( "gam_iStartMode", CSessionProperties::GM_COOPERATIVE);
   CUniversalSessionProperties sp;
   _pGame->SetSinglePlayerSession(sp);
+  extern void Sam_NewGame(void);
+  Sam_NewGame();
   CPrintF( "level: %s\n", (const char*)fnm);
   const BOOL bOk = _pGame->NewGame( fnm.FileName(), fnm, sp);
   Memory("level");
@@ -177,6 +187,22 @@ static void ListLevels(void)
   }
 }
 
+static CTString LevelName( const char *strLevel)
+{
+  for( INDEX i=0; i<_afnmLevels.Count(); i++) if( _afnmLevels[i]==strLevel) return _astrLevels[i];
+  return CTFileName(CTString(strLevel)).FileName();
+}
+
+// of the full game or of the demo, else any
+static CTFileName FirstLevel(void)
+{
+  static const char *const astr[] = { "Levels\\01_Hatshepsut.wld", "Levels\\KarnakDemo.wld" };
+  for( INDEX i=0; i<ARRAYCOUNT(astr); i++) {
+    for( INDEX iLevel=0; iLevel<_afnmLevels.Count(); iLevel++) if( _afnmLevels[iLevel]==astr[i]) return _afnmLevels[iLevel];
+  }
+  return _afnmLevels[0];
+}
+
 #ifndef _arch_dreamcast
 extern int MakeWorld(void);
 #endif
@@ -217,19 +243,23 @@ static int Run( int argc, char **argv)
 
   Memory("game");
   ListLevels();
-  Menu mTitle = { "SERIOUS SAM\nThe First Encounter", _astrLevels.Count() ? &_astrLevels[0] : NULL, _astrLevels.Count(), 0 };
+  Sam_LoadCard();
+  static const char *const astrDifficulty[] = { "Tourist", "Easy", "Normal", "Hard", "Serious" };
+  CTString astrTitle[4];
+  Menu mTitle  = { "SERIOUS SAM\nThe First Encounter", astrTitle, 4, samSave.magic[0] ? 0 : 1 };
+  Menu mLevels = { "LEVELS", _astrLevels.Count() ? &_astrLevels[0] : NULL, _astrLevels.Count(), 0 };
   CTString astrPause[3];
   astrPause[0] = "Continue";  astrPause[1] = "Restart level";  astrPause[2] = "Main menu";
   Menu mPause = { "PAUSE", astrPause, 3, 0 };
 
-  enum { TITLE, GAME, PAUSE } eState = TITLE;
+  enum { TITLE, LEVELS, GAME, PAUSE } eState = TITLE;
   CTFileName fnmLevel;
   const char *strStart = getenv("SAM_LEVEL");
   const char *strFrames = getenv("SAM_FRAMES");
   const unsigned long ctFrames = strFrames ? strtoul( strFrames, NULL, 10) : 0;
   if( strStart) {
     fnmLevel = CTString(strStart);
-    if( StartLevel(fnmLevel)) eState = GAME;
+    if( StartLevel( fnmLevel, false)) eState = GAME;
   }
 
   CTimerValue tvStatus = _pTimer->GetHighPrecisionTimer();
@@ -244,20 +274,53 @@ static int Run( int argc, char **argv)
     const BOOL bComputer = _pGame->gm_csComputerState!=CS_OFF && _pGame->gm_csComputerState!=CS_ONINBACKGROUND;
 
     if( eState==TITLE) {
-      const INDEX i = MenuKeys( mTitle, ulNew);
+      INDEX iDifficulty = Clamp( _pShell->GetINDEX("gam_iStartDifficulty"), -1, 3);
+      const BOOL bSaved = samSave.magic[0]!=0;
+      astrTitle[0] = bSaved ? CTString("Continue: ")+LevelName(samSave.level) : CTString("Continue (no saved game)");
+      astrTitle[1] = "New game";
+      astrTitle[2] = "Levels";
+      astrTitle[3] = CTString("Difficulty: ")+astrDifficulty[iDifficulty+1];
+      INDEX i = MenuKeys( mTitle, ulNew);
+      if( mTitle.iItem==3 && (ulNew&(SAM_LEFT|SAM_RIGHT)) || i==3) {
+        iDifficulty = (iDifficulty+1+((ulNew&SAM_LEFT) ? 4 : 1))%5-1;
+        _pShell->SetINDEX( "gam_iStartDifficulty", iDifficulty);
+      }
+      if( i==0 && bSaved) {
+        _pShell->SetINDEX( "gam_iStartDifficulty", samSave.difficulty);
+        fnmLevel = CTString(samSave.level);
+        if( StartLevel( fnmLevel, true)) eState = GAME;
+        ulLast = ~0u;
+      } else if( i==1 && _afnmLevels.Count()>0) {
+        fnmLevel = FirstLevel();
+        if( StartLevel( fnmLevel, false)) eState = GAME;
+        ulLast = ~0u;
+      } else if( i==2) {
+        eState = LEVELS;
+      }
+    } else if( eState==LEVELS) {
+      const INDEX i = MenuKeys( mLevels, ulNew);
+      if( i==-2) eState = TITLE;
       if( i>=0) {
         fnmLevel = _afnmLevels[i];
-        if( StartLevel(fnmLevel)) eState = GAME;
+        if( StartLevel( fnmLevel, false)) eState = GAME;
         ulLast = ~0u;
       }
     } else if( eState==PAUSE) {
       const INDEX i = MenuKeys( mPause, ulNew);
       if( i==0 || i==-2) eState = GAME;
-      if( i==1) eState = StartLevel(fnmLevel) ? GAME : TITLE;
+      if( i==1) samRestart = true;
       if( i==2) { _pGame->StopGame(); eState = TITLE; }
     } else {
       if( !_pGame->gm_bGameOn) eState = TITLE;
       else if( ulNew&SAM_START) { eState = PAUSE; mPause.iItem = 0; }
+    }
+
+    if( samRestart) {
+      samRestart = false;
+      const BOOL bSaved = samSave.magic[0]!=0;
+      if( bSaved) fnmLevel = CTString(samSave.level);
+      eState = StartLevel( fnmLevel, bSaved) ? GAME : TITLE;
+      ulLast = ~0u;
     }
 
     const BOOL bInput = eState==GAME && !bComputer;
@@ -265,16 +328,17 @@ static int Run( int argc, char **argv)
     if( !bInput) _pInput->DisableInput();
     _pNetwork->SetLocalPause( eState==PAUSE || bComputer);
 
-    if( eState!=TITLE) _pGame->GameMainLoop(); else _pNetwork->GameInactive();
+    const BOOL bGame = eState==GAME || eState==PAUSE;
+    if( bGame) _pGame->GameMainLoop(); else _pNetwork->GameInactive();
 
-    if( eState!=TITLE) {
+    if( bGame) {
       _pGame->GameRedrawView( _pdp, eState==GAME ? GRV_SHOWEXTRAS : 0);
       if( bComputer && _pdp->Lock()) { _pGame->ComputerRender(_pdp); _pdp->Unlock(); }
     }
     if( eState!=GAME && _pdp->Lock()) {
-      if( eState==TITLE) _pdp->Fill( C_BLACK|CT_OPAQUE);
-      DrawMenu( _pdp, eState==TITLE ? mTitle : mPause);
-      if( eState==TITLE && mTitle.ctItems==0) PutLine( _pdp, "No levels found", 0.5f, C_WHITE);
+      if( !bGame) _pdp->Fill( C_BLACK|CT_OPAQUE);
+      DrawMenu( _pdp, eState==TITLE ? mTitle : eState==LEVELS ? mLevels : mPause);
+      if( eState==LEVELS && mLevels.ctItems==0) PutLine( _pdp, "No levels found", 0.5f, C_WHITE);
       _pdp->Unlock();
     }
     _pvp->SwapBuffers();
@@ -295,6 +359,9 @@ static int Run( int argc, char **argv)
 #endif
   }
   _pGame->StopGame();
+#ifdef _arch_dreamcast
+  return 0;   // the console goes off, nothing to tidy up
+#endif
   _pGame->End();
   SE_EndEngine();
   return 0;

@@ -23,6 +23,9 @@ class CSoundDecoder {
 public:
   class CDecodeData_MPEG *sdc_pmpeg;
   class CDecodeData_OGG  *sdc_pogg ;
+#ifdef SAM_PORT
+  struct SamMusic *sdc_psam;  // see sam/sys/sam_music.h
+#endif
 
   // initialize/end the decoding support engine(s)
   static void InitPlugins(void);

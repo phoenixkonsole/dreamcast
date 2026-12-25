@@ -16,6 +16,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include "Engine/StdH.h"
 
 #include <Engine/Sound/SoundDecoder.h>
+#include "../../../../sam/sys/sam_music.h"
 #include <Engine/Base/Stream.h>
 #include <Engine/Base/Console.h>
 #include <Engine/Base/ErrorReporting.h>
@@ -289,6 +290,69 @@ void CSoundDecoder::EndPlugins(void)
     _bOVEnabled = FALSE;
   }
 }
+
+#ifdef SAM_PORT
+
+// The converter writes all music in the format of sam/sys/sam_music.h, whatever
+// the ending of the name says.
+CSoundDecoder::CSoundDecoder(const CTFileName &fnm)
+{
+  sdc_pogg = NULL;
+  sdc_pmpeg = NULL;
+  sdc_psam = NULL;
+  CTFileName fnmExpanded;
+  const INDEX iFileType = ExpandFilePath(EFP_READ, fnm, fnmExpanded);
+  if (iFileType==EFP_FILE) {
+    sdc_psam = Sam_MusicOpen(fnmExpanded, 0);
+  } else if (iFileType==EFP_BASEZIP || iFileType==EFP_MODZIP) {
+    try {
+      const INDEX iZipHandle = UNZIPOpen_t(fnmExpanded);
+      CTFileName fnmZip;
+      SLONG slOffset, slSizeCompressed, slSizeUncompressed;
+      BOOL bCompressed;
+      UNZIPGetFileInfo(iZipHandle, fnmZip, slOffset, slSizeCompressed, slSizeUncompressed, bCompressed);
+      UNZIPClose(iZipHandle);
+      if (!bCompressed) sdc_psam = Sam_MusicOpen(fnmZip, slOffset);
+    } catch (char *strError) {
+      CPrintF("%s\n", strError);
+    }
+  }
+  if (sdc_psam==NULL) CPrintF("cannot play %s\n", (const char*)fnm);
+}
+
+CSoundDecoder::~CSoundDecoder(void) { Clear(); }
+
+void CSoundDecoder::Clear(void)
+{
+  Sam_MusicClose(sdc_psam);
+  sdc_psam = NULL;
+}
+
+BOOL CSoundDecoder::IsOpen(void) { return sdc_psam!=NULL; }
+
+void CSoundDecoder::GetFormat(WAVEFORMATEX &wfe)
+{
+  memset(&wfe, 0, sizeof(wfe));
+  wfe.wFormatTag = 1;
+  wfe.nChannels = 2;
+  wfe.wBitsPerSample = 16;
+  wfe.nBlockAlign = 4;
+  wfe.nSamplesPerSec = Sam_MusicRate(sdc_psam);
+  wfe.nAvgBytesPerSec = wfe.nSamplesPerSec*4;
+}
+
+#ifdef _arch_dreamcast
+void CSoundDecoder::Reset(void) {}
+INDEX CSoundDecoder::Decode(void *pvDestBuffer, INDEX ctBytesToDecode) { return 0; }
+#else
+void CSoundDecoder::Reset(void) { Sam_MusicRewind(sdc_psam); }
+INDEX CSoundDecoder::Decode(void *pvDestBuffer, INDEX ctBytesToDecode)
+{
+  return Sam_MusicDecode(sdc_psam, pvDestBuffer, ctBytesToDecode);
+}
+#endif
+
+#else
 
 // decoder that streams from file
 CSoundDecoder::CSoundDecoder(const CTFileName &fnm)
@@ -617,3 +681,5 @@ INDEX CSoundDecoder::Decode(void *pvDestBuffer, INDEX ctBytesToDecode)
     return ctBytesToDecode;
   }
 }
+
+#endif  // SAM_PORT

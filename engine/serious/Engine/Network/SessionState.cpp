@@ -1826,6 +1826,9 @@ void CSessionState::WriteRememberedLevels_t(CTStream *pstr)
 // remember current level
 void CSessionState::RememberCurrentLevel(const CTString &strFileName)
 {
+#ifdef SAM_PORT
+  return;  // 3 MB. Who comes back finds the level as it was in the beginning
+#endif
   // if level is already remembered
   for(;;) {
     CRememberedLevel *prlOld = FindRememberedLevel(strFileName);

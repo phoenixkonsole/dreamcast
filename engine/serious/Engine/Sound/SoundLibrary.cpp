@@ -15,6 +15,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 #include "Engine/StdH.h"
 #include "../../../../sam/sys/sam_sound.h"
+#include "../../../../sam/sys/sam_music.h"
 
 
 // !!! FIXME : rcg12162001 This file really needs to be ripped apart and
@@ -1640,9 +1641,19 @@ static void PlayOnChip( CSoundLibrary &sl)
   FOREACHINLIST( CSoundData, sd_Node, sl.sl_ClhAwareList, itsd) {
     FORDELETELIST( CSoundObject, so_Node, itsd->sd_ClhLinkList, itso) {
       CSoundObject &so = *itso;
-      if( !(so.so_slFlags&SOF_NONGAME) && bGamePaused) continue;
-      if( !(so.so_slFlags&SOF_PLAY) || !(so.so_slFlags&SOF_PREPARE) || (so.so_slFlags&SOF_PAUSED)) continue;
-      if( itsd->sd_ulFlags&SDF_ENCODED) continue;
+      if( (!(so.so_slFlags&SOF_NONGAME) && bGamePaused)
+       || !(so.so_slFlags&SOF_PLAY) || !(so.so_slFlags&SOF_PREPARE) || (so.so_slFlags&SOF_PAUSED)) {
+        if( so.so_psdcDecoder!=NULL && so.so_psdcDecoder->IsOpen()) Sam_MusicSet( so.so_psdcDecoder->sdc_psam, 0, 0, FALSE);
+        continue;
+      }
+      if( itsd->sd_ulFlags&SDF_ENCODED) {
+        if( so.so_psdcDecoder==NULL || !so.so_psdcDecoder->IsOpen()) continue;
+        SamMusic *psm = so.so_psdcDecoder->sdc_psam;
+        const FLOAT fVolume = (so.so_slFlags&SOF_MUSIC) ? snd_fMusicVolume : snd_fSoundVolume;
+        Sam_MusicSet( psm, so.so_sp.sp_fLeftVolume*fVolume, so.so_sp.sp_fRightVolume*fVolume, (so.so_slFlags&SOF_LOOP)!=0);
+        if( Sam_MusicDone(psm)) so.so_slFlags &= ~SOF_PLAY;
+        continue;
+      }
       // sound needs time to arrive
       so.so_fDelayed += tmPassed;
       if( so.so_fDelayed<so.so_sp.sp_fDelay) continue;

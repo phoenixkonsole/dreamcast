@@ -2691,14 +2691,24 @@ void CGame::GameMainLoop(void)
       _tvMenuQuickSave = _pTimer->GetHighPrecisionTimer();
     }
     gam_bQuickSave = FALSE;
+#ifdef SAM_PORT
+    extern void Sam_QuickSave(void);
+    Sam_QuickSave();
+#else
     CTFileName fnm = GetQuickSaveName(TRUE);
     CTString strDes = GetDefaultGameDescription(TRUE);
     SaveGame(fnm);
     SaveStringVar(fnm.NoExt()+".des", strDes);
+#endif
   }
   // if quickload invoked
   if (gam_bQuickLoad && GetSP()->sp_gmGameMode!=CSessionProperties::GM_FLYOVER) {
     gam_bQuickLoad = FALSE;
+#ifdef SAM_PORT
+    extern bool samRestart;
+    samRestart = true;
+    return;
+#endif
     // if no game active, or this computer is server
     if (!gm_bGameOn || _pNetwork->IsServer()) {
       // do a quickload

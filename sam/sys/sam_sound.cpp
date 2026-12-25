@@ -10,6 +10,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include "sam_music.h"
 #include "sam_sound.h"
 
 void Sam_UnpackSound(const unsigned char *from, short *to, int samples, int &history, int &step) {
@@ -47,6 +48,7 @@ static bool Start(void) {
     static int state = 0;
     if (!state) {
         state = snd_init() < 0 ? -1 : 1;
+        Sam_MusicStart();
         for (int i = 0; i < CHANNELS; ++i) channels[i].number = snd_sfx_chn_alloc();
     }
     return state > 0;

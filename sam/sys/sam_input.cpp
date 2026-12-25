@@ -4,7 +4,26 @@
 #include <Engine/Base/Input.h>
 #include <Engine/Base/KeyNames.h>
 #include <Engine/Base/Console.h>
+#include <Engine/Base/Timer.h>
 #include "sam_input.h"
+
+// A script in SAM_PAD, "from-to:buttons[,x,y];..." with times in frames,
+// for example SAM_PAD="60-62:16;100-200:1024,0,-1". The only pad on the PC.
+extern unsigned long samFrame;
+
+static void Script( SamPad &pad, const char *str)
+{
+  while( str && *str) {
+    unsigned from, to, buttons;  float x = 0, y = 0;
+    if( sscanf( str, "%u-%u:%u,%f,%f", &from, &to, &buttons, &x, &y)>=3 && samFrame>=from && samFrame<=to) {
+      pad.buttons |= buttons;  pad.x += x;  pad.y += y;
+    }
+    str = strchr( str, ';');
+    if( str) str++;
+  }
+  if( pad.buttons&SAM_L) pad.l = 1;
+  if( pad.buttons&SAM_R) pad.r = 1;
+}
 
 #ifdef _arch_dreamcast
 #include <dc/maple.h>
@@ -21,6 +40,8 @@ static float Dead( int i)
 bool Sam_ReadPad( SamPad &pad)
 {
   memset( &pad, 0, sizeof(pad));
+  static const char *const strScript = getenv("SAM_PAD");
+  if( strScript) { Script( pad, strScript);  return true; }
   maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_CONTROLLER);
   cont_state_t *st = dev ? (cont_state_t*)maple_dev_status(dev) : NULL;
   if( st==NULL) return false;
@@ -36,24 +57,11 @@ bool Sam_ReadPad( SamPad &pad)
 }
 
 #else
-// PC: a script in SAM_PAD, "from-to:buttons[,x,y];..." with times in frames,
-// for example SAM_PAD="60-62:16;100-200:1024,0,-1".
-extern unsigned long samFrame;
 
 bool Sam_ReadPad( SamPad &pad)
 {
   memset( &pad, 0, sizeof(pad));
-  const char *str = getenv("SAM_PAD");
-  while( str && *str) {
-    unsigned from, to, buttons;  float x = 0, y = 0;
-    if( sscanf( str, "%u-%u:%u,%f,%f", &from, &to, &buttons, &x, &y)>=3 && samFrame>=from && samFrame<=to) {
-      pad.buttons |= buttons;  pad.x += x;  pad.y += y;
-    }
-    str = strchr( str, ';');
-    if( str) str++;
-  }
-  pad.l = (pad.buttons&SAM_L) ? 1 : 0;
-  pad.r = (pad.buttons&SAM_R) ? 1 : 0;
+  Script( pad, getenv("SAM_PAD"));
   return true;
 }
 #endif
@@ -107,8 +115,15 @@ BOOL CInput::ScanJoystick( INDEX iJoy, BOOL bPreScan)
   SamPad pad;
   if( iJoy!=0 || !Sam_ReadPad(pad)) return FALSE;
   ControlAxisInfo *acai = &inp_caiAllAxisInfo[FIRST_JOYAXIS];
-  acai[0].cai_fReading = pad.x;
-  acai[1].cai_fReading = pad.y;
+  // This runs for each picture and for each tick, all of them add up: so many
+  // degrees since the last time. Slow near the middle, to aim.
+  static CTimerValue tvLast( (__int64)0);
+  const CTimerValue tvNow = _pTimer->GetHighPrecisionTimer();
+  FLOAT fPassed = (tvNow-tvLast).GetSeconds();
+  if( fPassed>0.1f) fPassed = 0.1f;
+  tvLast = tvNow;
+  acai[0].cai_fReading = pad.x*(0.35f+0.65f*pad.x*pad.x)*220*fPassed;
+  acai[1].cai_fReading = pad.y*(0.35f+0.65f*pad.y*pad.y)*110*fPassed;
   acai[2].cai_fReading = pad.l;
   acai[3].cai_fReading = pad.r;
   if( bPreScan) return TRUE;

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import struct
 import sys
 import zipfile
 from concurrent.futures import ProcessPoolExecutor
@@ -25,6 +26,9 @@ SKIP = re.compile(r"^(thumbnails|demos|movies|bin|temp|savegame|players|modelsmp
 GRADIENT = re.compile(r"gradient|heightmap|effects/heatmaps/|items/particles/star0[78]", re.I)
 
 
+MUSIC = (".mp3", ".ogg")
+
+
 def _job(a):
     name, data, limit, pixels, rate = a
     try:
@@ -35,9 +39,11 @@ def _job(a):
             # Sam himself is only seen in mirrors
             sam = name.lower().startswith("models/player/")
             return name, models.convert(data, 700 if hand else 250 if sam else 400, 4 if sam else 2, fine=hand), None
+        if name.lower().endswith(MUSIC):
+            return name, sounds.music(data), None
         return name, sounds.convert(data, rate), None
     except Exception as e:
-        return name, data, f"{type(e).__name__}: {e}"
+        return name, b"" if name.lower().endswith(MUSIC) else data, f"{type(e).__name__}: {e}"
 
 
 def limit_of(name: str, normal: int) -> int:
@@ -68,7 +74,7 @@ def convert(folder: str, out: str, levels: list[str] | None = None, texture: int
                 bases.add(base.replace("\\", "/").lower())
     work, problems, done = [], [], {}
     for n in names:
-        if n.lower().endswith((".tex", ".wav", ".mdl")):
+        if n.lower().endswith((".tex", ".wav", ".mdl", *MUSIC)):
             work.append((n, files.read(n), limit_of(n, texture), n.lower() in bases or bool(GRADIENT.search(n)), rate))
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, "SAM.GRO")
@@ -79,11 +85,19 @@ def convert(folder: str, out: str, levels: list[str] | None = None, texture: int
                 problems.append(f"{n}: {problem}")
             if progress:
                 progress(i + 1, len(work), n)
+        music = [n for n, data in done.items() if isinstance(data, list)]
+        done.update(zip(music, sounds.pack_music([done[n] for n in music], jobs)))
         waves = [n for n, data in done.items() if data[:4] == b"RIFF"]
         done.update(zip(waves, sounds.pack([done[n] for n in waves], jobs)))
         # folder by folder, as the game asks for them
         for n in names:
-            z.writestr(zipfile.ZipInfo(n), done.get(n) if n in done else files.read(n))
+            data = done[n] if n in done else files.read(n)
+            info = zipfile.ZipInfo(n)
+            if data[:4] == b"SADS":
+                # music lies on the borders of the sectors
+                fill = -(z.fp.tell() + 30 + len(n.encode()) + 4) % 2048
+                info.extra = struct.pack("<HH", 0x5344, fill) + bytes(fill)
+            z.writestr(info, data)
     return {"files": len(names), "bytes": os.path.getsize(path), "problems": problems,
             "levels": [n for n in names if n.lower().endswith(".wld")]}
 
