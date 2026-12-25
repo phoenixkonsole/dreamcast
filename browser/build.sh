@@ -83,6 +83,9 @@ cp "$here/dc/main_dc.c" "$here/dc/compat_dc.c" "$here/dc/status_dc.c" "$here/dc/
     "$here/dc/yt_dc.c" "$here/dc/yt_net.c" "$src/netsurf/frontends/framebuffer/"
 cp "$here/netsurf.config" "$src/netsurf/Makefile.config"
 
+echo "== JavaScript"
+"$here/js/prepare.sh" "$out" "$src/netsurf"
+
 echo "== decoders of FFmpeg"
 OUT=$out "$here/ffmpeg.sh"
 codec=$out/codec
