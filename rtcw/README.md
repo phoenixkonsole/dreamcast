@@ -10,25 +10,40 @@ nicht weitergeben und nicht einchecken.
 
 ## Stand
 
-Geprüft im Emulator Flycast, mit **32 MB Hauptspeicher**:
+Läuft mit den **16 MB einer unveränderten Dreamcast**, geprüft im Emulator
+Flycast:
 
-- alle drei Karten der Demo (`cutscene1`, `escape1`, `crypt1`) laden in etwa
-  4 bis 7 Sekunden und laufen
-- Zwischensequenzen, Auftragstext, Laufen, Aufnehmen, Schießen, Nachladen,
-  Hauptmenü, Menü im Spiel, Wechsel von `cutscene1` nach `escape1`
+- alle Karten der Demo (`cutscene1`, `escape1`, `crypt1`) starten und laufen
+- Zwischensequenzen, Auftragstext, Laufen, Schießen, Hauptmenü, Wechsel von
+  `cutscene1` nach `escape1`, Ende von `escape1`
 - Speichern und Laden mit der Memory Card, auch nach dem Aus- und Einschalten
 
 Noch offen:
 
-- **Auf echter Hardware nicht ausprobiert.** Nötig ist eine Konsole mit 32 MB;
-  mit den normalen 16 MB startet es nicht.
-- 30 bis 70 ms je Bild, bei Schüssen in `crypt1` bis etwa 120 ms. Flycast
-  rechnet nicht taktgenau, die Konsole kann langsamer sein.
+- **Auf echter Hardware nicht ausprobiert.**
+- Meist 30 bis 50 ms je Bild, einzelne bis etwa 190 ms. Flycast rechnet nicht
+  taktgenau, die Konsole kann langsamer sein.
+- Kein kompletter Durchlauf: Die Übergänge zwischen den Teilen sind einzeln
+  geprüft, dazwischen wurde der Spieler versetzt.
 - Der Ton ist nur gemessen, nicht angehört. Musik und Sprache sind 11 kHz mono.
 - Der Controller ist nicht von Hand getestet, die Tests drücken Tasten über
-  ein Skript. Längere Kämpfe und ein kompletter Durchlauf fehlen.
-- Treten, Zoom, Gegenstände und Notizbuch liegen auf keiner Taste.
-- Die Vollversion ist nicht ausprobiert.
+  ein Skript.
+- Treten, Zoom, Gegenstände und Notizbuch liegen auf keiner Taste. „System“ im
+  Menü des Spiels hat keine Funktion.
+- Die Vollversion ist nicht ausprobiert. Ihre Karten müssten erst geteilt
+  werden.
+
+### Geteilte Karten
+
+Ganz passen `escape1` und `crypt1` nicht in 16 MB. `convert.py` zerlegt sie in
+fünf und vier Teile (`escape1_2`, `crypt1_2`, …). Am Übergang lädt das Spiel
+einige Sekunden; Gesundheit, Waffen, Munition und erfüllte Ziele bleiben.
+
+- Zurück in den vorigen Teil geht es nicht.
+- Gegner folgen nicht in den nächsten Teil.
+- Der dritte Teil von `crypt1` endet erst, wenn das Tagebuch gefunden ist.
+
+Wo geschnitten wird, steht in `LEVELS` in `rtcw/tools/split.py`.
 
 ## Bauen
 
@@ -43,15 +58,14 @@ make -C rtcw dc -j4
 #    nach seiner Nummer, zum Beispiel 012.pk3: das mit den meisten Dateien
 python3 -I rtcw/tools/unwise.py Wolf_SPDemo.exe demo
 mkdir -p demo/demomain && mv demo/NUMMER.pk3 demo/demomain/pak0.pk3
-# 2. Daten umwandeln (etwa eine Minute)
+# 2. Daten umwandeln (ein bis zwei Minuten)
 python3 -I rtcw/tools/convert.py demo/demomain/pak0.pk3 daten/demomain/pak0.pk3
 # 3. Abbild bauen, wahlweise mit einem Befehl für den Start
 rtcw/tools/make-disc.sh daten abbild
 rtcw/tools/make-disc.sh daten abbild "+spmap escape1"
 ```
 
-`abbild/disc.gdi` startet in Flycast, wenn dort der erweiterte Speicher
-eingeschaltet ist (`Dreamcast.RamMod32MB=yes`).
+`abbild/disc.gdi` startet in Flycast ohne besondere Einstellungen.
 
 ## Steuerung
 
@@ -71,7 +85,7 @@ Eine Maus geht auch.
 
 ## Spielstände
 
-Ein Stand braucht je nach Karte 17 bis 85 Blöcke. Das Spiel packt ihn und
+Ein Stand braucht je nach Karte 16 bis 44 Blöcke. Das Spiel packt ihn und
 schreibt ihn im Hintergrund, das dauert mehrere Sekunden. **Erst ausschalten,
 wenn oben „Saved on memory card“ steht**, sonst ist dieser Stand verloren.
 Ist die Karte voll, weichen ältere automatische Stände.
@@ -84,5 +98,8 @@ Ist die Karte voll, weichen ältere automatische Stände.
 - `make -C rtcw dc WATCH=300` meldet alle 300 ms, wo das Programm gerade ist,
   `WATCH=7` misst, wo die Zeit bleibt. Beides wertet
   `rtcw/tools/where.py` aus.
+- Wohin der Speicher ging: Töne liegen im Speicher des Tonchips, selten
+  Gelesenes (Bewegungen, Licht, Texte der Shader) in dem des Grafikchips. Das
+  Spiel meldet mit `[RT]`, wie viel frei ist; am engsten ist `escape1_3`.
 - Änderungen an der Engine stehen hinter `RTCW_PORT`, sofern sie sich trennen
   ließen.
