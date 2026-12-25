@@ -1241,11 +1241,11 @@ static void hud(void) {
 static void toasty(void) {                      /* leans in from the right, stays a moment, leans out */
     if (g.toast <= 0 || g.state != S_PLAY) return;
     float in = clampf(fminf((1.8f - g.toast) / 0.18f, g.toast / 0.22f), 0, 1); in = in * (2 - in);
-    float x = 640 - 270 * in, y = 480 - 250; hz += 1;
+    float x = 640 - 470 * in, y = 480 - 235; hz += 1;
     head(&h_toast);
-    vert(PVR_CMD_VERTEX, x, 480, hz, 0, 1, 0xffffffff); vert(PVR_CMD_VERTEX, x, y, hz, 0, 0, 0xffffffff); vert(PVR_CMD_VERTEX, x + 270, 480, hz, 1, 1, 0xffffffff); vert(PVR_CMD_VERTEX_EOL, x + 270, y, hz, 1, 0, 0xffffffff);
+    vert(PVR_CMD_VERTEX, x, 480, hz, 0, 1, 0xffffffff); vert(PVR_CMD_VERTEX, x, y, hz, 0, 0, 0xffffffff); vert(PVR_CMD_VERTEX, x + 470, 480, hz, 1, 1, 0xffffffff); vert(PVR_CMD_VERTEX_EOL, x + 470, y, hz, 1, 0, 0xffffffff);
     head(&h_font);
-    text(x + 20, 206, L(TOASTY), 1.7f, 0xffffd020, 0);
+    text(x + 450 - textw(L(TOASTY), 1.7f), 222, L(TOASTY), 1.7f, 0xffffd020, 0);
 }
 
 /* ------------------------------------------------------------------ frame */

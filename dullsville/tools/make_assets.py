@@ -99,18 +99,19 @@ p = Pic(256, 64, (255, 120, 170)); p.box(0, 0, 256, 64, None, 4); p.text(128, 23
 # --- the picture for the corner: photo/toasty.png (cut out, not in the repository) or a slice of toast
 photo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../photo/toasty.png")
 if os.path.exists(photo):
-    im = Image.open(photo).convert("RGBA").crop((60, 14, 700, 590)); im = im.resize((236, round(236 * im.height / im.width)), Image.LANCZOS)
+    im = Image.open(photo).convert("RGBA"); im = im.resize((round(244 * im.width / im.height), 244), Image.LANCZOS)
     a = np.array(im).astype(float); c = a[..., :3]; c = 255 * (np.clip(c * [1.26, 1.3, 1.42] / 255, 0, 1) ** .8); c = np.clip((c - 128) * 1.12 + 134, 0, 255)
     dither = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) - 7.5          # 4 bits per colour
-    a[..., :3] = np.clip(c + np.tile(dither, (a.shape[0] // 4 + 1, 59))[:a.shape[0], :236, None], 0, 255)
-    im = Image.fromarray(a.astype(np.uint8)); full = Image.new("RGBA", (256, 256)); mask = Image.new("L", (256, 256)); mask.paste(im.getchannel("A"), (12, 256 - im.height))
-    for grow, col in ((13, INK), (9, (255, 255, 255))): full.paste(Image.new("RGBA", (256, 256), col + (255,)), (0, 0), mask.filter(ImageFilter.MaxFilter(grow)))
-    full.paste(im, (12, 256 - im.height), im.getchannel("A")); tex["TOASTY"] = full
+    a[..., :3] = np.clip(c + np.tile(dither, (61, 128))[:a.shape[0], :a.shape[1], None], 0, 255)
+    # flush with the right and the lower edge, where the picture ends: the outline belongs only to the person
+    im = Image.fromarray(a.astype(np.uint8)); at = (512 - im.width, 12); full = Image.new("RGBA", (512, 256)); mask = Image.new("L", (512, 256)); mask.paste(im.getchannel("A"), at)
+    for grow, col in ((13, INK), (9, (255, 255, 255))): full.paste(Image.new("RGBA", (512, 256), col + (255,)), (0, 0), mask.filter(ImageFilter.MaxFilter(grow)))
+    full.paste(im, at, im.getchannel("A")); tex["TOASTY"] = full
 else:
     p = Pic(256, 256, (0, 0, 0, 0))
     for g, c in ((8, INK), (0, (190, 120, 60)), (-14, (244, 206, 140))): p.dot(84, 90, 52 + g, c); p.dot(172, 90, 52 + g, c); p.box(48 - g, 90, 208 + g, 240 + g, c)
     for x in (98, 158): p.dot(x, 130, 14, INK)
-    p.dot(128, 182, 24, INK); p.dot(128, 176, 18, (230, 80, 80)); tex["TOASTY"] = p.done()
+    p.dot(128, 182, 24, INK); p.dot(128, 176, 18, (230, 80, 80)); full = Image.new("RGBA", (512, 256)); full.paste(p.done(), (230, 0)); tex["TOASTY"] = full
 p = Pic(128, 128, (190, 140, 92))
 for _ in range(26):
     x, y = rng.integers(4, 118), rng.integers(4, 122); p.box(x, y, x + rng.integers(3, 9), y + 2, (156, 108, 74) if _ % 2 else (214, 168, 116))
