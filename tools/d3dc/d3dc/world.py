@@ -68,10 +68,11 @@ MAX_LAYERS = 6          # lamps per chunk, two take no space
 GAMMA = 1.25            # brighter midtones, TV sets show dark scenes darker than monitors
 
 OPAQUE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS = range(7)
-FULLBRIGHT, TWOSIDED = 1, 2
+FULLBRIGHT, TWOSIDED, BLACK = 1, 2, 4
 BLENDS = {"add": ADD, "gl_one,gl_one": ADD, "gl_src_alpha,gl_one": ADD,
           "blend": BLEND, "gl_src_alpha,gl_one_minus_src_alpha": BLEND,
           "gl_zero,gl_one_minus_src_color": DARKEN,
+          "gl_zero,gl_one_minus_src_alpha": BLEND,      # of black, see BLACK
           "filter": FILTER, "modulate": FILTER, "gl_dst_color,gl_zero": FILTER, "gl_zero,gl_src_color": FILTER,
           "gl_one,gl_zero": OPAQUE, "opaque": OPAQUE}
 
@@ -119,7 +120,7 @@ def draw_passes(mat, textures: dict):
             continue
         if mode == OPAQUE and st.alpha_test:
             mode = PUNCH
-        entry = (name, mode, two | FULLBRIGHT)
+        entry = (name, mode, two | FULLBRIGHT | (BLACK if st.blend == "gl_zero,gl_one_minus_src_alpha" else 0))
         if base is None:
             base = entry
         elif glow is None and mode == ADD:

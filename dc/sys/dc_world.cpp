@@ -44,6 +44,8 @@ static idCVar r_dcGuiRecords( "r_dcGuiRecords", "1", CVAR_RENDERER | CVAR_BOOL, 
 static idCVar r_dcCoarse( "r_dcCoarse", "1.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "characters are drawn with fewer triangles when that is off by at most so many pixels" );
 static idCVar r_dcBump( "r_dcBump", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "that light shows the relief of the surfaces" );
 
+static void MakeDecals( idRenderWorldLocal *world );
+
 namespace {
 
 const int	MAX_CHUNK_VERTS = 120;
@@ -54,7 +56,7 @@ const int	MAX_TEXTURES = 320;
 const int	MAX_LIGHTS = 4;
 
 enum { OPAQUE_MODE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS };
-enum { FULLBRIGHT = 1, TWOSIDED = 2 };
+enum { FULLBRIGHT = 1, TWOSIDED = 2, BLACK = 4 };		// BLACK: only the alpha of the texture counts
 
 // ----------------------------------------------------------- file formats
 
@@ -389,7 +391,7 @@ struct Deferred {
 	const void *		item;
 	const idRenderEntityLocal *entity;
 	short				material;
-	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles
+	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles, 5 decal
 	byte				glow;
 };
 
@@ -868,7 +870,7 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 			ctx.blend.dst = PVR_BLEND_ONE;
 		}
 	}
-	brightColor = mode == GLASS ? 0xff202c34u : 0xffffffffu;
+	brightColor = mode == GLASS ? 0xff202c34u : flags & BLACK ? 0xff000000u : 0xffffffffu;
 	pvr_poly_compile( &hdr, &ctx );
 	pvr_prim( &hdr, sizeof( hdr ) );
 	return true;
@@ -4005,6 +4007,233 @@ void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e )
 	}
 }
 
+const int MAX_AREAS = 512;
+byte	areaVisible[MAX_AREAS];
+
+// Bullet holes, burn marks and blood. The engine cuts them out of the triangles
+// of the map, which are in video memory here, in the chunks of world.py.
+struct DecalPoint { idVec3 p; float u, v; int fade; };		// 0..255, negative: a new polygon starts
+struct Decal {
+	const idMaterial *	material;
+	const idRenderModel *model;		// of the entity it lies on, a door for example
+	int			entity;				// -1: the map
+	int			area;
+	int			index;				// in materials
+	int			start;				// ms
+	int			first, num;			// in points
+	idBounds	bounds;
+};
+const int	MAX_DECALS = 64;
+const int	MAX_DECAL_POINTS = 1536;		// 36 KB
+const int	MAX_POINTS = 200;				// of one decal
+struct Decals {
+	DecalPoint *	points;			// ring, the oldest one is overwritten
+	int				next, turn;
+	Decal			list[MAX_DECALS];
+	// Blood takes 2 to 5 ms, and a shotgun makes a dozen at once.
+	decalProjectionInfo_t waiting[16];
+	int				numWaiting;
+} decals;
+
+void ClearDecals( void ) {
+	for ( Decal &d : decals.list ) {
+		d.num = 0;
+	}
+	decals.next = 0;
+	decals.numWaiting = 0;
+}
+
+int DecalCull( const idVec3 &p, const decalProjectionInfo_t &info ) {
+	int cull = 0;
+	for ( int k = 0; k < NUM_DECAL_BOUNDING_PLANES; k++ ) {
+		cull |= ( info.boundingPlanes[k].Distance( p ) > 0.0f ) << k;
+	}
+	return cull;
+}
+
+// Adds what of the triangle lies in the volume, false when there is no more room.
+bool CutTriangle( Decal &d, const idVec3 &a, const idVec3 &b, const idVec3 &c, int cull, const decalProjectionInfo_t &info, const idVec3 &dir ) {
+	const idVec3 normal = ( b - a ).Cross( c - a );
+	const float along = normal * dir;
+	if ( along <= 0.0f || along * along < 0.01f * normal.LengthSqr() ) {
+		return true;		// turned away
+	}
+	idFixedWinding w;
+	w.SetNumPoints( 3 );
+	w[0] = a;
+	w[1] = b;
+	w[2] = c;
+	for ( int j = 0; j < 3; j++ ) {
+		w[j].s = info.textureAxis[0].Distance( w[j].ToVec3() );
+		w[j].t = info.textureAxis[1].Distance( w[j].ToVec3() );
+	}
+	for ( int j = 0; j < NUM_DECAL_BOUNDING_PLANES && w.GetNumPoints(); j++ ) {
+		if ( cull & 1 << j ) {
+			w.ClipInPlace( -info.boundingPlanes[j] );
+		}
+	}
+	const int points = w.GetNumPoints();
+	if ( points < 3 ) {
+		return true;
+	}
+	if ( d.num + points > MAX_POINTS || d.first + d.num + points > MAX_DECAL_POINTS ) {
+		return false;
+	}
+	for ( int j = 0; j < points; j++ ) {
+		DecalPoint &q = decals.points[d.first + d.num++];
+		q.p = w[j].ToVec3();
+		q.u = w[j].s;
+		q.v = w[j].t;
+		const float away = -Min( info.fadePlanes[0].Distance( q.p ), info.fadePlanes[1].Distance( q.p ) );
+		const int fade = away <= 0.0f || info.fadeDepth <= 0.0f ? 255 : idMath::ClampInt( 0, 255, (int)( 255.0f - 255.0f * away / info.fadeDepth ) );
+		q.fade = j ? fade : -1 - fade;
+		d.bounds.AddPoint( q.p );
+	}
+	return true;
+}
+
+// the chunks of an area or a door
+bool CutDecal( Decal &d, const byte *blob, const decalProjectionInfo_t &info, const idVec3 &dir ) {
+	static idVec3 p[MAX_CHUNK_VERTS];
+	static byte cull[MAX_CHUNK_VERTS];
+	const Chunk *c = (const Chunk *)( blob + 32 );
+	for ( int num = *(const int *)blob; num > 0; num--, c++ ) {
+		if ( c->material >= numMaterials || materials[c->material].mode > PUNCH ) {
+			continue;
+		}
+		const idVec3 lo( c->origin[0], c->origin[1], c->origin[2] );
+		if ( !info.projectionBounds.IntersectsBounds( idBounds( lo, lo + idVec3( c->extent[0], c->extent[1], c->extent[2] ) * 0.125f ) ) ) {
+			continue;
+		}
+		const Vertex *v = (const Vertex *)( blob + c->data );
+		const int n = Min( (int)c->numVerts, MAX_CHUNK_VERTS );
+		for ( int i = 0; i < n; i++ ) {
+			p[i] = lo + idVec3( v[i].xyz[0], v[i].xyz[1], v[i].xyz[2] ) * 0.125f;
+			cull[i] = DecalCull( p[i], info );
+		}
+		const byte *s = blob + c->data + c->numVerts * sizeof( Vertex ), *end = s + c->stripBytes;
+		for ( ; s < end && *s >= 3; s += *s + 1 ) {
+			for ( int k = 3; k <= *s; k++ ) {
+				// every second triangle of a strip turns the other way
+				const int i0 = s[k - 2], i1 = s[k & 1 ? k - 1 : k], i2 = s[k & 1 ? k : k - 1];
+				if ( !( cull[i0] & cull[i1] & cull[i2] ) && !CutTriangle( d, p[i0], p[i1], p[i2], cull[i0] | cull[i1] | cull[i2], info, dir ) ) {
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+// a model of its own
+void CutDecal( Decal &d, const idRenderModel *model, const decalProjectionInfo_t &info, const idVec3 &dir ) {
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const modelSurface_t *s = model->Surface( i );
+		const srfTriangles_t *tri = s->geometry;
+		if ( !tri || !s->shader || s->shader->HasGui() || !s->shader->IsDrawn() || s->shader->Coverage() == MC_TRANSLUCENT ) {
+			continue;
+		}
+		const VideoSurface *head = tri->dcVideo ? (const VideoSurface *)Cached( tri->dcVideo ) : NULL;
+		if ( !head && !tri->verts ) {
+			continue;
+		}
+		const VideoVertex *video = (const VideoVertex *)( head + 1 );
+		const unsigned short *videoIndexes = head ? (const unsigned short *)( video + head->numVerts ) : NULL;
+		const int num = head ? head->numIndexes : tri->numIndexes;
+		for ( int k = 0; k + 2 < num; k += 3 ) {
+			idVec3 p[3];
+			int cull[3];
+			for ( int j = 0; j < 3; j++ ) {
+				if ( head ) {
+					const float *xyz = video[videoIndexes[k + j]].xyz;
+					p[j].Set( xyz[0], xyz[1], xyz[2] );
+				} else {
+					p[j] = tri->verts[tri->indexes[k + j]].xyz;
+				}
+				cull[j] = DecalCull( p[j], info );
+			}
+			if ( !( cull[0] & cull[1] & cull[2] ) && !CutTriangle( d, p[0], p[1], p[2], cull[0] | cull[1] | cull[2], info, dir ) ) {
+				return;
+			}
+		}
+	}
+}
+
+void DrawDecal( const Decal &d, int mode, bool black ) {
+	const decalInfo_t info = d.material->GetDecalInfo();
+	const float f = idMath::ClampFloat( 0.0f, 1.0f, (float)( picView.renderView.time - d.start - info.stayTime ) / Max( info.fadeTime, 1 ) );
+	int color[4];
+	for ( int i = 0; i < 4; i++ ) {
+		color[i] = idMath::ClampInt( 0, 255, (int)( ( info.start[i] + ( info.end[i] - info.start[i] ) * f ) * 255.0f ) );
+	}
+	if ( black ) {
+		color[0] = color[1] = color[2] = 0;
+	}
+	const DecalPoint *q = decals.points + d.first, *end = q + d.num;
+	Out o[3];
+	const bool saved = twoSided;
+	twoSided = true;		// sorted out when it was made
+	for ( int n = 0; q < end; q++ ) {
+		const int fade = q->fade < 0 ? -1 - q->fade : q->fade;
+		if ( q->fade < 0 ) {
+			n = 0;
+		} else if ( n > 2 ) {
+			o[1] = o[2];
+			n = 2;
+		}
+		Out &x = o[n++];
+		mat_trans_single3_nodiv_nomod( q->p.x, q->p.y, q->p.z, x.x, x.y, x.w );
+		x.u = q->u;
+		x.v = q->v;
+		if ( mode == FILTER ) {
+			x.color = 0xffffffffu;		// cannot be weaker without getting darker
+		} else if ( mode == ADD || mode == DARKEN ) {
+			x.color = 0xff000000u | ( color[0] * fade >> 8 ) << 16 | ( color[1] * fade >> 8 ) << 8 | ( color[2] * fade >> 8 );
+		} else {
+			x.color = (unsigned)( color[3] * fade >> 8 ) << 24 | color[0] << 16 | color[1] << 8 | color[2];
+		}
+		if ( n == 3 ) {
+			EmitClipped( o[0], o[1], o[2] );
+			statTris++;
+		}
+	}
+	twoSided = saved;
+}
+
+void NoteDecals( const idRenderWorldLocal *world, int time ) {
+	for ( Decal &d : decals.list ) {
+		if ( !d.num ) {
+			continue;
+		}
+		const decalInfo_t info = d.material->GetDecalInfo();
+		const idRenderEntityLocal *e = NULL;
+		if ( d.entity >= 0 ) {
+			e = d.entity < world->entityDefs.Num() ? world->entityDefs[d.entity] : NULL;
+		}
+		if ( time < d.start || time > d.start + info.stayTime + info.fadeTime || ( d.entity >= 0 && ( !e || e->parms.hModel != d.model ) ) ) {
+			d.num = 0;
+			continue;
+		}
+		if ( d.area >= 0 && !areaVisible[d.area] ) {
+			continue;
+		}
+		idVec3 center = d.bounds.GetCenter();
+		const float r = ( d.bounds[1] - d.bounds[0] ).Length() * 0.5f;
+		if ( e ) {
+			center = e->parms.origin + center * e->parms.axis;
+		}
+		if ( CulledBox( center, idVec3( r, r, r ), view.planes ) || r * view.sx < 2.0f * ( center - view.origin ).LengthFast() ) {
+			continue;
+		}
+		if ( materials[d.index].mode > PUNCH ) {
+			Defer( 1, 5, NULL, &d, e, d.index, false );
+		}
+		if ( materials[d.index].glow ) {
+			Defer( 1, 5, NULL, &d, e, d.index, true );
+		}
+	}
+}
+
 // The PowerVR draws the translucent list in the order of submission: first
 // the glow of opaque surfaces, then what lies on walls and only darkens
 // them, then the rest from far to near.
@@ -4024,6 +4253,8 @@ void SortDeferred( void ) {
 			if ( d.kind == 0 ) {
 				const Chunk &c = *(const Chunk *)d.item;
 				center.Set( c.origin[0] + c.extent[0] * 0.0625f, c.origin[1] + c.extent[1] * 0.0625f, c.origin[2] + c.extent[2] * 0.0625f );
+			} else if ( d.kind == 5 ) {
+				center = ( (const Decal *)d.item )->bounds.GetCenter();
 			} else if ( d.kind == 4 || d.kind == 1 ) {
 				center = d.entity->referenceBounds.GetCenter();
 			} else {
@@ -4048,6 +4279,7 @@ void SortDeferred( void ) {
 
 void DrawDeferred( int n, pvr_list_t list ) {
 	const idRenderEntityLocal *current = (const idRenderEntityLocal *)-1;
+	int header = -1;		// of the decal before
 	for ( int i = 0; i < numDeferred[n]; i++ ) {
 		const Deferred &d = deferred[n][n ? keys[i].index : i];
 		if ( kept > FOR_EFFECTS ) {
@@ -4056,14 +4288,20 @@ void DrawDeferred( int n, pvr_list_t list ) {
 		if ( d.kind == 3 ) {
 			DrawGui( (idUserInterface *)d.blob, (const srfTriangles_t *)d.item, d.entity );
 			current = (const idRenderEntityLocal *)-1;
+			header = -1;
 			continue;
 		}
 		Material m = materials[d.material];
 		if ( d.kind == 4 ) {
 			m.flags |= TWOSIDED;
 		}
-		if ( !SubmitHeader( m, d.glow, list ) ) {
+		const bool again = d.kind == 5 && header == d.material * 2 + d.glow;
+		header = -1;
+		if ( !again && !SubmitHeader( m, d.glow, list ) ) {
 			continue;
+		}
+		if ( d.kind == 5 ) {
+			header = d.material * 2 + d.glow;
 		}
 		if ( d.entity != current ) {
 			current = d.entity;
@@ -4073,6 +4311,10 @@ void DrawDeferred( int n, pvr_list_t list ) {
 		}
 		if ( d.kind == 4 ) {
 			DrawParticles( (const idParticleStage *)d.item, d.entity );
+			continue;
+		}
+		if ( d.kind == 5 ) {
+			DrawDecal( *(const Decal *)d.item, d.glow ? m.glowMode : m.mode, ( ( d.glow ? m.glowFlags : m.flags ) & BLACK ) != 0 );
 			continue;
 		}
 		const bool bright = ( ( d.glow ? m.glowFlags : m.flags ) & FULLBRIGHT ) != 0;
@@ -4089,8 +4331,6 @@ void DrawDeferred( int n, pvr_list_t list ) {
 // ------------------------------------------------------------------ portals
 
 
-const int MAX_AREAS = 512;
-byte	areaVisible[MAX_AREAS];
 // What can be seen past the edges of a portal: walls behind it may leave more
 // open than the portal, up to 24 units and more in demo_mars_city2.
 const float PORTAL_SLACK = 48.0f;
@@ -4324,6 +4564,7 @@ bool DC_WorldActive() {
 #endif
 		}
 		firstFrame = frame + 1;
+		ClearDecals();
 		memset( shadowThings, 0, sizeof( shadowThings ) );		// func_door_1 is another one now
 	}
 	return mapFile.num > 0;
@@ -4548,6 +4789,9 @@ void DrawScene( const renderView_t *rv ) {
 	// player has started the mission.
 	static int preparedAt = -1;
 	const bool loaded = DC_PreloadGuisNow();
+	if ( loaded ) {
+		ClearDecals();		// a saved game of the same map
+	}
 	if ( loaded || ( preparedAt >= 0 && idMath::Abs( rv->time - preparedAt ) > 100 ) ) {
 		PreloadGuis( world, numAreas );
 		preparedAt = loaded ? rv->time : -1;
@@ -4631,12 +4875,141 @@ void DrawScene( const renderView_t *rv ) {
 #ifdef DC_FRAMESTATS
 	statLitUs += (int)( timer_us_gettime64() - litBegin );
 #endif
+	MakeDecals( world );
+	NoteDecals( world, rv->time );
 	SortDeferred();
 	DrawDeferred( 1, PVR_LIST_TR_POLY );
 	StartPictures( true );
 }
 
 }	// namespace
+
+void DC_AddDecal( idRenderWorldLocal *world, const decalProjectionInfo_t &info ) {
+	const int index = MaterialIndex( info.material );
+	if ( index < 0 || !mapFile.num || world != gameRenderWorld || ( materials[index].mode <= PUNCH && !materials[index].glow ) ) {
+		return;
+	}
+	if ( decals.numWaiting < (int)( sizeof( decals.waiting ) / sizeof( decals.waiting[0] ) ) ) {
+		decals.waiting[decals.numWaiting++] = info;
+	}
+}
+
+static void MakeDecal( idRenderWorldLocal *world, const decalProjectionInfo_t &info ) {
+	const int index = MaterialIndex( info.material );
+#ifdef DC_FRAMESTATS
+	const uint64_t begun = timer_us_gettime64();
+#endif
+	if ( !decals.points ) {
+		decals.points = (DecalPoint *)Mem_Alloc( MAX_DECAL_POINTS * sizeof( DecalPoint ) );
+	}
+	const idVec3 dir = -info.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 1].Normal() * ( info.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 1].Distance( info.projectionOrigin ) > 0.0f ? 1.0f : -1.0f );
+	int areas[4];
+	const int numAreas = world->BoundsInAreas( info.projectionBounds, areas, 4 );
+	// one decal for the map and one for each thing it reaches
+	const auto begin = [&]( int entity, const idRenderModel *model, int area ) -> Decal & {
+		Decal &d = decals.list[decals.turn];
+		d.material = info.material;
+		d.model = model;
+		d.entity = entity;
+		d.area = area;
+		d.index = index;
+		d.start = info.startTime;
+		d.first = decals.next + MAX_POINTS > MAX_DECAL_POINTS ? 0 : decals.next;
+		d.num = 0;
+		d.bounds.Clear();
+		return d;
+	};
+	const auto finish = []( Decal &d ) {
+		if ( !d.num ) {
+			return;
+		}
+		for ( Decal &x : decals.list ) {
+			if ( &x == &d || !x.num ) {
+				continue;
+			}
+			// long bursts hit one place again and again
+			const bool same = x.material == d.material && x.entity == d.entity && x.area == d.area &&
+					( x.bounds.GetCenter() - d.bounds.GetCenter() ).LengthSqr() < 0.02f * ( d.bounds[1] - d.bounds[0] ).LengthSqr();
+			if ( same || ( x.first < d.first + d.num && x.first + x.num > d.first ) ) {
+				x.num = 0;
+			}
+		}
+		decals.next = d.first + d.num;
+		decals.turn = ( decals.turn + 1 ) % MAX_DECALS;
+	};
+	for ( int i = 0; i < numAreas; i++ ) {
+		if ( areas[i] >= MAX_AREAS ) {
+			continue;
+		}
+		Decal &d = begin( -1, NULL, areas[i] );
+		char name[24];
+		idStr::snPrintf( name, sizeof( name ), "_area%d", areas[i] );
+		const byte *blob = Blob( mapFile, HashName( name ) );
+		bool more = !blob || CutDecal( d, blob, info, dir );
+		for ( int k = 0; more; k++ ) {
+			idStr::snPrintf( name, sizeof( name ), "_area%d.%d", areas[i], k );
+			const unsigned hash = HashName( name );
+			if ( !Find( mapFile.entries, mapFile.num, hash ) ) {
+				break;
+			}
+			blob = Blob( mapFile, hash );
+			more = !blob || CutDecal( d, blob, info, dir );
+		}
+		finish( d );
+		const portalArea_t &area = world->portalAreas[areas[i]];
+		for ( const areaReference_t *ref = area.entityRefs.areaNext; ref != &area.entityRefs; ref = ref->areaNext ) {
+			const idRenderEntityLocal *e = ref->entity;
+			const renderEntity_t &p = e->parms;
+			if ( e->index < world->numPortalAreas || !p.hModel || p.joints || p.callback || p.weaponDepthHack ) {
+				continue;
+			}
+			const unsigned hash = HashName( p.hModel->Name() );
+			idBounds bounds;
+			bounds.FromTransformedBounds( e->referenceBounds, p.origin, p.axis );
+			const bool ofMap = Find( mapFile.entries, mapFile.num, hash ) != NULL;
+			if ( !info.projectionBounds.IntersectsBounds( bounds ) || ( !ofMap && ( p.hModel->IsDynamicModel() != DM_STATIC || p.hModel->DC_ParticleSystem() ) ) ) {
+				continue;
+			}
+			bool done = false;		// in the area before
+			for ( const Decal &x : decals.list ) {
+				done |= x.num && x.entity == e->index && x.start == info.startTime && x.material == info.material && i > 0;
+			}
+			blob = done || !ofMap ? NULL : Blob( mapFile, hash );
+			if ( blob || ( !done && !ofMap ) ) {
+				decalProjectionInfo_t local;
+				idRenderModelDecal::GlobalProjectionInfoToLocal( local, info, p.origin, p.axis );
+				Decal &x = begin( e->index, p.hModel, -1 );
+				if ( blob ) {
+					CutDecal( x, blob, local, dir * p.axis.Transpose() );
+				} else {
+					CutDecal( x, p.hModel, local, dir * p.axis.Transpose() );
+				}
+				finish( x );
+			}
+		}
+	}
+#ifdef DC_FRAMESTATS
+	int num = 0, points = 0;
+	for ( const Decal &d : decals.list ) {
+		num += d.num != 0;
+		points += d.num;
+	}
+	common->Printf( "[STATS] decal %s: %d with %d points now, %d us\n", info.material->GetName(), num, points, (int)( timer_us_gettime64() - begun ) );
+#endif
+}
+
+// At least one per frame, more while they are cheap.
+static void MakeDecals( idRenderWorldLocal *world ) {
+	const uint64_t begin = timer_us_gettime64();
+	int done = 0;
+	while ( done < decals.numWaiting && ( !done || timer_us_gettime64() - begin < 1500 ) ) {
+		MakeDecal( world, decals.waiting[done++] );
+	}
+	if ( done ) {
+		decals.numWaiting -= done;
+		memmove( decals.waiting, decals.waiting + done, decals.numWaiting * sizeof( decals.waiting[0] ) );
+	}
+}
 
 // Triangles, later also groups of them, below a size that grows while the
 // memory is short are left out.

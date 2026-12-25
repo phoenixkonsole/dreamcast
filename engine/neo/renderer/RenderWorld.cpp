@@ -527,6 +527,13 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 		return;
 	}
 
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+	// the geometry of the map is in video memory, see DC_AddDecal
+	extern void DC_AddDecal( idRenderWorldLocal *world, const decalProjectionInfo_t &info );
+	DC_AddDecal( this, info );
+	return;
+#endif
+
 	// get the world areas touched by the projection volume
 	numAreas = BoundsInAreas( info.projectionBounds, areas, 10 );
 

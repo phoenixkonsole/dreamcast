@@ -245,3 +245,13 @@ def test_font_page_is_twiddled_alpha(tmp_path):
     assert struct.unpack_from("<I", data, 4)[0] == 64
     assert struct.unpack_from("<HHI", data, 12) == (8, 8, 5 << 27)
     assert data[32:34] == bytes((0x8F, 0x04)) and not any(data[34:])
+
+
+def test_burn_mark_is_black_below_its_glow():
+    mat = parse_materials("""burn { DECAL_MACRO
+        { blend gl_zero, gl_one_minus_src_alpha map makealpha(textures/burn.tga) clamp vertexColor }
+        { blend add map textures/burn_fx.tga clamp vertexColor } }""")[0]
+    names = [world.pipeline._out_name(st.image) for st in mat.stages]
+    base, glow = world.draw_passes(mat, {n: {"format": "ARGB4444"} for n in names})
+    assert base == (names[0], world.BLEND, world.FULLBRIGHT | world.BLACK)
+    assert glow == (names[1], world.ADD, world.FULLBRIGHT)
