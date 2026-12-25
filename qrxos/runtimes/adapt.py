@@ -363,7 +363,10 @@ const qhle qw_extra[] = {
     { "comdlg32", "FindTextW", 1, x_ok0 }, { "comdlg32", "ReplaceTextW", 1, x_ok0 },''')], 'dplay.c': [('#define DP_QUEUE_MAX 2048', '#define DP_QUEUE_MAX 64')],
     'modern.c': [('static char names[1024][SH_PATH];', 'static char names[128][SH_PATH];'), ('names, 1024);', 'names, 128);')],
     # the status bar places itself at the bottom of its parent and shows its parts' texts
-    'kernel.c': [('    if (!a[0] && (a[2] & 0x2000u)) return va_note', '    if (a[0]) { extern uint32_t qw_flat_commit(qwin *, uint32_t, uint32_t); uint32_t r = qw_flat_commit(w, a[0], n); if (r) return r; }\n    if (!a[0] && (a[2] & 0x3000u) == 0x2000u) { extern uint32_t qw_flat_reserve(qwin *, uint32_t); uint32_t r = qw_flat_reserve(w, n); if (r) return r; }\n    if (!a[0] && (a[2] & 0x2000u)) return va_note'),
+    'kernel.c': [
+        # a program's own opengl32.dll (a MiniGL) that is loaded comes before ours, for GetProcAddress, too
+        ('    if (h) return h;\n    m = load ? pe_load_dll', '    if (h) {\n        m = pe_module_by_name(w, n);\n        if (!m || m->unloaded) return h;\n        if (load) m->refs++;\n        return m->base;\n    }\n    m = load ? pe_load_dll'),
+        ('    if (!a[0] && (a[2] & 0x2000u)) return va_note', '    if (a[0]) { extern uint32_t qw_flat_commit(qwin *, uint32_t, uint32_t); uint32_t r = qw_flat_commit(w, a[0], n); if (r) return r; }\n    if (!a[0] && (a[2] & 0x3000u) == 0x2000u) { extern uint32_t qw_flat_reserve(qwin *, uint32_t); uint32_t r = qw_flat_reserve(w, n); if (r) return r; }\n    if (!a[0] && (a[2] & 0x2000u)) return va_note'),
                  ('FN(k_VirtualProtect) { if (a[3])', 'FN(k_VirtualProtect) { if (a[2] & 0xCCu) x86_text(C, a[0], a[1], 1); if (a[3])'),
                  ('p < QW_THUNK_BASE + 0x01000000u', 'p < QW_THUNK_BASE + qw_at.thunks'), ('QW_THUNK_BASE + 0x01000000u - p', 'QW_THUNK_BASE + qw_at.thunks - p'),
                  ('q < QW_THUNK_BASE + 0x01000000u', 'q < QW_THUNK_BASE + qw_at.thunks'), ('< QW_THUNK_BASE + 0x01000000u)) base', '< QW_THUNK_BASE + qw_at.thunks)) base'),
@@ -450,7 +453,64 @@ const qhle qw_extra[] = {
         if (t && d->s == &t->surf && !t->surf.pix) surf_resize(&t->surf, t->cw, t->ch);
     }
     if (d && d->bitmap) dib_sync(w, d->bitmap);'''), ('void surf_resize(qsurf *s, int w, int h)\n{', 'int qw_gdi_used;\nvoid surf_resize(qsurf *s, int w, int h)\n{'), ('case 8: return 1024; case 10: return 768;', 'case 8: return 640; case 10: return 480;'), ('#define NDIB 4096u', '#define NDIB 128u'), late('qdib', 'g_dib', '[NDIB]')],
-    'dx.c': [('        for (k = 0; k < 256; k++) WR32(s->pal_mirror + k * 4, DXO(s->pal).ent[k]);', '''        {
+    # Memory of surfaces when it is needed: a Direct3D program has its textures in system memory and once more on
+    # the card, and its depth buffer and frame there, too, which the PowerVR holds.
+    'dx.c': [('    uint32_t fourcc, cmem, csize;', '    int late, from; uint32_t fromg;  /* no memory yet; the texture loaded into it */\n    uint32_t fourcc, cmem, csize;'),
+             ('static void present(qwin *w, dxobj *prim)\n{', 'static void late_mem(qwin *w, dxobj *s);\nstatic void present(qwin *w, dxobj *prim)\n{'),
+             ('static uint32_t new_surface(qwin *w, int dd,', '''static qwin *dx_w;
+static int dx_late;
+static void late_mem(qwin *w, dxobj *s)
+{
+    dxobj *f;
+    int y, k;
+    if (s->mem || !s->late) return;
+    s->mem = qw_alloc_video(w, (uint32_t)(s->pitch * s->sh) + 16u);
+    if (!s->mem) { qw_log(w, "DirectDraw: no guest memory for %dx%d surface", s->sw, s->sh); return; }
+    if (s->from > 0 && (f = &DXO(s->from - 1))->type == OB_SURF && f->guest == s->fromg && f->mem && f->sw == s->sw && f->sh == s->sh && f->bpp == s->bpp)
+        for (y = 0; y < s->sh; y++) {
+            uint8_t row[1024];
+            for (k = 0; k < s->pitch; k += (int)sizeof row) {
+                uint32_t n = s->pitch - k < (int)sizeof row ? (uint32_t)(s->pitch - k) : (uint32_t)sizeof row;
+                x86_read_mem(C, f->mem + (uint32_t)(y * f->pitch + k), row, n);
+                x86_write_mem(C, s->mem + (uint32_t)(y * s->pitch + k), row, n);
+            }
+        }
+    WR32(s->guest + 24, s->mem);
+}
+static uint32_t new_surface(qwin *w, int dd,'''),
+             ('    s->mem = qw_alloc_video(w, (uint32_t)(s->pitch * sh) + 16u);\n    if (!s->mem) {', '''    dx_w = w;
+    s->late = dx_late || (caps & 0x20000u) || ((caps & 0x1000u) && (caps & 0x4004000u));
+    s->mem = s->late ? 0 : qw_alloc_video(w, (uint32_t)(s->pitch * sh) + 16u);
+    if (!s->mem && !s->late) {'''),
+             ('        id = new_surface(w, idx_of(dd), dd->mw, dd->mh, dd->mbpp, caps |', '        dx_late = (caps & 0x2000u) && dd->mbpp >= 15;\n        id = new_surface(w, idx_of(dd), dd->mw, dd->mh, dd->mbpp, caps |'),
+             ('        fb_attach(w, dd, s);\n    } else {', '        if (!dx_late) fb_attach(w, dd, s);\n        dx_late = 0;\n    } else {'),
+             ('(caps | 0x800) & ~0x4000u);\n        if (!id) return E_FAIL_;', '(caps | 0x800) & ~0x4000u);\n        if (!id) return E_FAIL_;'),
+             ('static uint32_t get_px(qwin *w, dxobj *s, int x, int y)\n{\n', 'static uint32_t get_px(qwin *w, dxobj *s, int x, int y)\n{\n    if (!s->mem) late_mem(w, s);\n'),
+             ('static void put_px(qwin *w, dxobj *s, int x, int y, uint32_t v)\n{\n', 'static void put_px(qwin *w, dxobj *s, int x, int y, uint32_t v)\n{\n    if (!s->mem) late_mem(w, s);\n'),
+             ('    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;\n    if (!key && dw == sw', '    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;\n    late_mem(w, s); late_mem(w, d);\n    if (!key && dw == sw'),
+             ('    if (x1 <= x0 || y1 <= y0 || n > (int)sizeof(row)) return;\n    for (x = 0; x < x1 - x0; x++) {', '    if (x1 <= x0 || y1 <= y0 || n > (int)sizeof(row)) return;\n    if (d->late && !d->mem && (d->caps & 0x20000u)) return;           /* clearing the depth buffer is the card\'s */\n    late_mem(w, d);\n    for (x = 0; x < x1 - x0; x++) {'),
+             ('    args[0] = s->mem; args[1] = (uint32_t)s->sw;', '    late_mem(dx_w, s);\n    args[0] = s->mem; args[1] = (uint32_t)s->sw;'),
+             ('    if (s->fourcc) { fill_desc(w, a[2], s, s->cmem);', '    late_mem(w, s);\n    if (s->fourcc) { fill_desc(w, a[2], s, s->cmem);'),
+             ('    uint32_t src = s->cmem;', '    uint32_t src = (late_mem(w, s), s->cmem);'),
+             ('    if (dd && !dd->exclusive && prim->sw >= 1024', '    late_mem(w, prim);\n    if (dd && !dd->exclusive && prim->sw >= 1024'),
+             ('    if (!d || !src || !d->mem || !src->mem) return E_FAIL_;', '    if (!d || !src || (!d->mem && !d->late) || (!src->mem && !src->late)) return E_FAIL_;\n    late_mem(w, src);'),
+             ('    h = d->sh;\n    n = d->sw * d->bpp / 8;\n', '''    if (!d->mem) {                      /* from the program's memory into the PowerVR's */
+        uint32_t g = d->guest;
+        d->from = idx_of(src) + 1; d->fromg = src->guest;
+        d->ck_on = src->ck_on; d->ck_lo = src->ck_lo;
+        if (src->pal >= 0) d->pal = src->pal;
+        d->rm = src->rm; d->gm = src->gm; d->bm = src->bm; d->am = src->am;
+        d->mem = src->mem; y = d->pitch; d->pitch = src->pitch;
+        publish(w, d);
+        call_host(w, "D3DL_Preload", 1, &g);
+        d->mem = 0; d->pitch = y;
+        WR32(g + 24, 0); WR32(g + 16, (uint32_t)y);
+        return DD_OK;
+    }
+    h = d->sh;
+    n = d->sw * d->bpp / 8;
+'''),
+             ('        for (k = 0; k < 256; k++) WR32(s->pal_mirror + k * 4, DXO(s->pal).ent[k]);', '''        {
             uint32_t *h = (uint32_t *)(void *)x86_host_ptr(C, s->pal_mirror);          /* mostly the colours are the same as before */
             if (!h || (uint8_t *)h + 1023 != x86_host_ptr(C, s->pal_mirror + 1023) || memcmp(h, DXO(s->pal).ent, 1024))
                 for (k = 0; k < 256; k++) WR32(s->pal_mirror + k * 4, DXO(s->pal).ent[k]);
@@ -810,6 +870,14 @@ copy(ec + 'full68k/qrx_d3d_vtables.inc', 'win32/qrx_d3d_vtables.inc')
 copy(api + '_gl_all.inc', 'win32/qrx_hostapi_gl_all.inc')
 copy(api + '.c', 'win32/qrx_hostapi.c')
 copy(api + '_d3d.c', 'win32/qrx_hostapi_d3d.c', gpu,
+     ('{"D3DL_Open",2,L_Open},', '{"D3DL_Open",2,L_Open},{"D3DL_Preload",1,L_Preload},'),
+     ('static uint32_t legacy_cur;\n', '''/* a texture whose pixels are there only now */
+static uint32_t L_Preload(x86cpu *c,const uint32_t *a){
+    if(legacy_texture(c,a[0]))for(uint32_t i=0;i<ltex_n;i++)if(ltex[i].surface==a[0])ltex[i].mem=0;
+    return 0;
+}
+static uint32_t legacy_cur;
+'''),
      ('#define THUNK_BASE 0x7F000000u', 'extern struct qw_places { uint32_t thunk, data, stack_top, stack_size, teb, peb, param, ldr, thunks; } qw_at;\n#define THUNK_BASE qw_at.thunk'),
      ('#define HOST_THUNK_FIRST 2600u', '#define HOST_THUNK_FIRST 1536u'), ('#define OBJ_MAX 16384u', '#define OBJ_MAX 1024u'),
      ('#define LTEX_MAX 2048u', '#define LTEX_MAX 1024u'), ('#define VS8_MAX 256u', '#define VS8_MAX 32u'), ('#define MAX_PRIM_VERTS 196608u', '#define MAX_PRIM_VERTS 1536u'),

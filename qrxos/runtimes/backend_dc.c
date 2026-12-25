@@ -24,6 +24,9 @@ static int drop_pictures(qwin *w)
     return n;
 }
 int qw_flat_give(size_t n);             /* flat_dc.h */
+/* a window larger than the screen shows the part that fits */
+static int fit_w(const qwnd *t) { return t->cw > QRX_SCREEN_W ? QRX_SCREEN_W : t->cw; }
+static int fit_h(const qwnd *t, int mbh) { return t->ch + mbh > QRX_SCREEN_H ? QRX_SCREEN_H : t->ch + mbh; }
 static void dc_create(qwin *w, qwnd *t)
 {
     int again = 1;
@@ -44,7 +47,7 @@ retry:
         if (popup && t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H) {} else
         if (t->y < 0 || t->y + t->ch > QRX_SCREEN_H - 40) t->y = t->ch < QRX_SCREEN_H - 90 ? (QRX_SCREEN_H - 40 - t->ch) / 2 : 24 + b->mbh;
         b->q = qwin_open(popup ? t->x : t->x > 4 ? t->x - 4 : 0, popup ? t->y - b->mbh : t->y - b->mbh > 24 ? t->y - b->mbh - 24 : 0,
-                         t->cw, t->ch + b->mbh, title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup && t->cw == QRX_SCREEN_W && t->ch == QRX_SCREEN_H ? QWF_FULLSCREEN : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
+                         fit_w(t), fit_h(t, b->mbh), title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup && t->cw == QRX_SCREEN_W && t->ch == QRX_SCREEN_H ? QWF_FULLSCREEN : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
     }
     if (!b->q && again == 1 && (again = 2, drop_pictures(w))) goto retry;
     if (!b->q && again && (again = 0, qw_flat_give((t->cw + 40u) * (t->ch + b->mbh + 40u) * 2u))) goto retry;
@@ -72,8 +75,8 @@ static void dc_present(qwin *w, qwnd *t)
     if (!b || !t->surf.pix) return;
     if (!b->own) {
         mbh = user_menubar_height(w, t);
-        if (mbh != b->mbh || t->cw != b->q->w - b->q->bl - b->q->br || t->ch + mbh != b->q->h - b->q->bt - b->q->bb) {
-            if (!qwin_resize(b->q, t->cw, t->ch + mbh)) return;
+        if (mbh != b->mbh || fit_w(t) != b->q->w - b->q->bl - b->q->br || fit_h(t, mbh) != b->q->h - b->q->bt - b->q->bb) {
+            if (!qwin_resize(b->q, fit_w(t), fit_h(t, mbh))) return;
             b->mbh = mbh; b->full = 1;
         }
         if (mbh && b->full) {
