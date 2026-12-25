@@ -289,7 +289,7 @@ def smooth_skin(m: md5mesh.MD5Mesh, name: str = "") -> md5mesh.MD5Mesh:
         return m
 
     def skin(me):
-        return len(me.tris) > 200 and "helmet" not in me.shader.lower() if head else me.shader.lower().startswith(SKIN)
+        return len(me.tris) > 200 and not any(x in me.shader.lower() for x in ("helmet", "chainmail")) if head else me.shader.lower().startswith(SKIN)
     mats = matrices([(t, q) for _, _, t, q in m.joints])
     return md5mesh.MD5Mesh(m.joints, [_smooth(me, mats, HEAD_BEND if head else BEND) if skin(me) else me
                                       for me in m.meshes])

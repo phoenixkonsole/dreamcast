@@ -880,6 +880,50 @@ Zur Kontrolle liefen alter und neuer Stand nebeneinander: Laufen, Springen,
 Ducken und Schieben an Wänden, zwei angreifende Zombies, das Intro und eine
 Wache von The Dark Mod. Bilder und Verhalten stimmten überein.
 
+### Zeichnen im Gästeraum
+
+Danach fielen im selben Raum 27 der 40 ms auf das Zeichnen. Gemessen je Figur
+und je Kartenstück zeigte sich, dass vor allem der Konverter Arbeit
+verschenkte:
+
+- **Eckpunkte zusammenlegen:** Bei manchen Köpfen hatte jedes Dreieck seine
+  eigenen Eckpunkte. Das rechnet mehr und ließ nichts zum Vergröbern übrig.
+  Gleiche werden jetzt eins, in der Karte auch solche, die sich nur in der
+  Normalen unterschieden und fast das gleiche Licht haben (`weld`).
+- **Stücke wachsen lassen:** Karte und Modelle wurden in der Mitte geteilt, bis
+  ein Stück klein genug war. Ein Leuchter hatte so 85 Eckpunkte für 41
+  Dreiecke. Jetzt wächst ein Stück entlang seiner Kanten (`pieces.py`).
+- **Zweite grobe Fassung** für Figuren ab knapp 300 Einheiten, höchstens eine
+  Einheit daneben. Zähne und Zunge fehlen schon in der ersten.
+- **Grobe Fassung für Dekoration**, die in The Dark Mod zur Karte gehört. Sie
+  benutzt die ersten Eckpunkte des Stücks und braucht nur eigene Streifen.
+  Teile, die dabei Fläche verlieren, bleiben wie sie sind: Sonst
+  verschwinden die Stäbe von Fenstergittern.
+- **Streifen am Betrachter:** Reicht ein Stück hinter den Betrachter, wurde es
+  in einzelnen Dreiecken gezeichnet. Jetzt gilt das nur noch für die
+  Dreiecke, die wirklich geschnitten werden.
+- **Lampen:** Ein Befehl des SH4 (`ftrv`) rechnet vier Lampen auf einmal.
+
+| `training_mission`, sitzende Gäste (Flycast) | vorher | jetzt |
+|---|---:|---:|
+| Bild | 40 ms | 30 ms |
+| Zeichnen | 27,1 ms | 18,2 ms |
+| davon Karte | 9,5 ms | 7,7 ms |
+| davon Figuren | 10,6 ms | 4,4 ms |
+| Speicher für Dreiecke | 415 KB | 290 KB |
+
+Weitere Stellen, Zeit für das Zeichnen: Lager der Trainingsmission 24,5 →
+17,4 und 19,1 → 15,1 ms, Zombies in `demo_mc_underground` 10,9 → 10,0 ms, Anfang
+von `demo_mars_city2` 15,6 → 14,8 ms. Die Karte der Trainingsmission schrumpft
+von 9,2 auf 7,3 MB. Eine Disc von früher läuft weiter, schneller wird es erst
+mit einer neu erstellten.
+
+Dabei fiel ein alter Fehler auf: Ein Stück kann nur 64 Wiederholungen seiner
+Textur fassen. Lagen Flächen eines Materials weiter auseinander, wurde
+abgeschnitten und die Textur verschmierte, bei rund 2.300 Stücken der vier
+Testkarten. Jeder Teil rückt jetzt um ganze Wiederholungen zur Null
+(`settle`). Übrig sind 42, fast alle von einfarbig schwarzen Flächen.
+
 ## Flackernde und schaltbare Lampen
 
 Das Licht der Karte steht als Farbe an den Eckpunkten. Lampen, die flackern,

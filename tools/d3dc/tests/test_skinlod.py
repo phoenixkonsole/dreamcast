@@ -40,6 +40,7 @@ def test_sides_of_a_seam_stay_apart():
 
 
 def test_small_models_stay_as_they_are():
-    assert skinlod.coarser([tube(rings=4)]) == (0.0, None)
-    deviation, coarse = skinlod.coarser([tube()])
-    assert deviation in skinlod.DEVIATIONS and coarse
+    assert skinlod.coarser([(*tube(rings=4), False)]) == []
+    found = skinlod.coarser([(*tube(), False)])
+    assert found and found[0][0] in skinlod.DEVIATIONS and found[0][1][0]
+    assert skinlod.coarser([(*tube(), False), (*tube(), True)])[0][1][1] == []       # teeth

@@ -1,4 +1,4 @@
-"""A second, coarser version of characters and other animated models.
+"""Coarser versions of characters and other animated models.
 
 It is drawn from far away, where a triangle of the original covers less than
 a few dozen pixels. As in simplify.py edges collapse onto one of their ends, so
@@ -18,6 +18,24 @@ FEWEST = 300            # triangles of a model that is worth it
 DEVIATIONS = 0.006, 0.009, 0.0135       # of the radius of the model
 ENOUGH = 0.5            # no coarser than it takes to leave this part of the triangles
 WORTH = 0.7             # at most this part is left
+AREA = 0.85             # of the area that is left at least, decoration
+AREA_BODY = 0.5         # characters: folds and fingers, but nothing may vanish
+FAR = 1.0               # units the second one is off, seen from about 300 units
+FAR_MOST = 0.03         # of the radius: a head still needs its shape
+FAR_RADIUS = 200.0      # ships are too large for it
+INSIDE = "teeth", "tongue"      # materials nobody sees from there
+
+
+def weld(pos, st, joints, tris) -> np.ndarray:
+    """One vertex where several share a place, the texture coordinates and the
+    joints (any hashable per vertex). Some models have every triangle on its
+    own: more to transform, and nothing that could collapse."""
+    kinds: dict = {}
+    kind = np.array([kinds.setdefault(j, len(kinds)) for j in joints], dtype=np.float64).reshape(-1, 1)
+    _, first, same = np.unique(np.concatenate([np.round(pos, 3), np.round(st, 4), kind], axis=1), axis=0,
+                               return_index=True, return_inverse=True)
+    out = first[same.reshape(-1)][tris]
+    return out[(out[:, 0] != out[:, 1]) & (out[:, 1] != out[:, 2]) & (out[:, 2] != out[:, 0])]
 
 
 def collapse(pos, tris, limit: float) -> list[tuple[int, int, int]]:
@@ -119,17 +137,69 @@ def collapse(pos, tris, limit: float) -> list[tuple[int, int, int]]:
     return [tuple(f) for f in faces if f]
 
 
-def coarser(meshes: list) -> tuple[float, list | None]:
-    """meshes: (pos, tris); the deviation in radii and the triangles of the
-    coarse version, 0 and None if it is not worth it"""
-    total = sum(len(t) for _, t in meshes)
+def _area(pos, tris) -> float:
+    t = np.array(tris, dtype=np.int64)
+    return float(np.linalg.norm(np.cross(pos[t[:, 1]] - pos[t[:, 0]], pos[t[:, 2]] - pos[t[:, 0]]), axis=1).sum())
+
+
+def parts(pos, tris) -> list[list]:
+    """the triangles of each part that hangs together, over seams as well"""
+    _, same = np.unique(np.round(pos, 3), axis=0, return_inverse=True)
+    root = list(range(int(same.max()) + 1))
+
+    def find(a):
+        while root[a] != a:
+            root[a] = root[root[a]]
+            a = root[a]
+        return a
+    corners = same.reshape(-1)[np.asarray(tris, dtype=np.int64)]
+    for a, b, c in corners.tolist():
+        root[find(b)] = root[find(c)] = find(a)
+    out: dict[int, list] = {}
+    for t, (a, _, _) in zip(tris, corners.tolist()):
+        out.setdefault(find(a), []).append(t)
+    return list(out.values())
+
+
+def collapse_parts(pos, tris, limit: float, area: float = AREA) -> list:
+    """collapse() per part. A thin one, the bar of a window, would fall flat
+    and be gone: if it loses area it stays as it is."""
+    if not len(tris):
+        return []
+    out: list = []
+    for part in parts(pos, tris):
+        for off in (limit, limit / 3):
+            left = collapse(pos, part, off) if len(part) > 2 else []
+            if left and _area(pos, left) >= _area(pos, part) * area:
+                part = left
+                break
+        out += part
+    return out
+
+
+def coarser(meshes: list) -> list[tuple[float, list]]:
+    """meshes: (pos, tris, inside); per coarse version the deviation in radii and
+    the triangles: none if it is not worth it, else one or two versions."""
+    total = sum(len(t) for _, t, _ in meshes)
     if total < FEWEST:
-        return 0.0, None
-    every = np.concatenate([p for p, _ in meshes])
+        return []
+    every = np.concatenate([p for p, _, _ in meshes])
     radius = float(np.linalg.norm(every.max(0) - every.min(0))) / 2
+
+    def version(deviation, reduce=collapse, *more):
+        out = [[] if inside else reduce(p, t, radius * deviation, *more) for p, t, inside in meshes]
+        return out, sum(map(len, out))
+
     for deviation in DEVIATIONS:
-        out = [collapse(p, t, radius * deviation) for p, t in meshes]
-        left = sum(map(len, out))
+        out, left = version(deviation)
         if left <= total * ENOUGH:
             break
-    return (deviation, out) if left <= total * WORTH else (0.0, None)
+    if left > total * WORTH:
+        return []
+    found = [(deviation, out)]
+    far = min(FAR / radius, FAR_MOST)
+    if radius < FAR_RADIUS and far > deviation * 1.5:
+        out, less = version(far, collapse_parts, AREA_BODY)
+        if less <= left * WORTH:
+            found.append((FAR / radius, out))       # so a head has to be as far away as the rest
+    return found
