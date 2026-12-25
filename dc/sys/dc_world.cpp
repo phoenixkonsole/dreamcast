@@ -105,7 +105,7 @@ struct SkinChunk {
 	unsigned		pad;
 };
 
-struct SkinVertex { short st[2]; signed char normal[3]; byte numWeights; unsigned short joint, pad; };
+struct SkinVertex { short st[2]; signed char normal[3]; byte numWeights; unsigned short joint, along; };	// along: where s grows
 struct SkinWeight { short xyz[3]; unsigned short bias, joint, pad; };
 
 static_assert( sizeof( Chunk ) == 32 && sizeof( Vertex ) == 16 && sizeof( SkinChunk ) == 32 &&
@@ -1115,6 +1115,23 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 	return true;
 }
 
+// adds how bright each texel is to the alpha of the picture
+void NormalMapHeader( const Resource *t ) {
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+	// The PVR cannot filter normal maps.
+	pvr_poly_cxt_txr( &ctx, PVR_LIST_TR_POLY, t->format & ~( 1u << 31 ), t->side, t->side, t->base, PVR_FILTER_NONE );
+	ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
+	ctx.txr.env = PVR_TXRENV_MODULATE;
+	ctx.gen.specular = PVR_SPECULAR_ENABLE;
+	ctx.gen.culling = PVR_CULLING_NONE;
+	ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+	ctx.blend.src = PVR_BLEND_ONE;
+	ctx.blend.dst = PVR_BLEND_ONE;
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
+}
+
 int ListOf( int mode ) {
 	return mode == OPAQUE_MODE ? -1 : mode == PUNCH ? 0 : 1;
 }
@@ -1791,6 +1808,235 @@ __attribute__( ( optimize( "O2" ) ) ) void SetupJoints( const idRenderEntityLoca
 	__asm__ __volatile__( "fmov.s @%1+, fr4\n\tfmov.s @%1+, fr5\n\tfmov.s @%1+, fr6\n\tfmov.s @%1+, fr7\n\tfipr fv0, fv4\n\tfadd fr7, %0" \
 		: "+f" ( sum ), "+r" ( p ) : "f" ( x_ ), "f" ( y_ ), "f" ( z_ ), "f" ( w_ ) : "fr4", "fr5", "fr6", "fr7" )
 
+ID_INLINE float RootInv( float x ) {		// 1 / sqrt( x )
+	__asm__( "fsrra %0" : "+f" ( x ) );
+	return x;
+}
+
+
+// Near figures show their relief too. The first pass leaves out their
+// strongest light and notes what it adds. DrawFigures draws that later: first
+// the normal map, for which the PVR computes how bright each texel is, into
+// the alpha of the picture, then the light of the corners, times that alpha.
+// A flat normal gives FLAT and the light is stronger by as much, so with and
+// without are equally bright.
+const int	MAX_FIGURE_CORNERS = 1536;	// per frame
+const float	FIGURE_REACH = 200.0f;		// not for hands and weapons: unfiltered it looks like bricks that near
+const float	FLAT = 0.625f;
+struct FigureCorner { unsigned flags; float x, y, w, u, v; unsigned color, bump; };
+struct Figures {
+	FigureCorner *	corners;
+	struct { int material, first; } parts[64];
+	int			num, numCorners;
+	int			material;		// of what is drawn now, -1: no relief
+} figures;
+struct FigureLight { short turn; byte flat; bool done, calm; unsigned head, color; } figureLight[MAX_CHUNK_VERTS];
+idCVar r_dcFigureBump( "r_dcFigureBump", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "the light on near figures shows their relief" );
+
+// the light DrawFigures will add to this chunk, or -1
+int ReliefLight( const byte *blob, const SkinChunk &c, float nearest ) {
+	if ( figures.material < 0 || nearest > FIGURE_REACH || figures.numCorners + c.numTris * 2 > MAX_FIGURE_CORNERS || figures.num >= 63 ||
+			fog || highlight || sceneDepth != 1.0f || kept + c.numTris * 48 > FOR_ENTITIES ) {
+		return -1;
+	}
+	const Material &m = materials[figures.material];
+	if ( !( (const SkinVertex *)( blob + c.verts ) )->along || !m.bump || m.mode != OPAQUE_MODE || ( m.flags & ( FULLBRIGHT | MOVING ) ) || !Texture( m.texture ) || !Texture( bumps[m.bump - 1] ) ) {
+		return -1;
+	}
+	int best = -1;
+	float most = 24.0f;
+	for ( int i = 0; i < lights.num; i++ ) {
+		const float sum = lights.color[i].x + lights.color[i].y + lights.color[i].z;
+		if ( sum > most ) {
+			most = sum;
+			best = i;
+		}
+	}
+	return best;
+}
+
+// What light k adds to a corner. For the four bytes of the normal map see
+// BumpColors.
+ID_INLINE void LightFigure( FigureLight &f, const SkinVertex &v, unsigned rest, float z, const float *l, const idVec3 &own ) {
+	f.done = true;
+	unsigned sum = 0;
+	if ( z > 0.0f ) {
+		for ( int j = 0; j < 3; j++ ) {
+			const int c = rest >> ( 16 - 8 * j ) & 255;
+			const int all = (int)( linearTable[c] + own[j] * z );
+			const int more = (int)( ( lampGamma[Min( all, 1023 )] - c ) * ( 1.08f / FLAT ) );		// the bumps take some
+			sum = sum << 8 | ( more <= 0 ? 0 : Min( more, 255 ) );
+		}
+	}
+	f.color = sum;
+	if ( !( sum & 0xfcfcfc ) ) {
+		f.head = f.turn = f.flat = f.color = 0;
+		return;
+	}
+	// the direction in which s grows, see skin_blob() in world.py
+	const int code = v.along;
+	const float sx = ( ( code & 127 ) - 64 ) * ( 1.0f / 63.0f ), sy = ( ( code >> 7 & 127 ) - 64 ) * ( 1.0f / 63.0f );
+	const float square = Max( 1.0f - sx * sx - sy * sy, 1e-6f );
+	const float sz = code & 0x4000 ? -square * RootInv( square ) : square * RootInv( square );
+	const float nx = v.normal[0], ny = v.normal[1], nz = v.normal[2];
+	const float x = ( l[0] * sx + l[1] * sy + l[2] * sz ) * 127.0f;
+	float y = ( l[1] * nz - l[2] * ny ) * sx + ( l[2] * nx - l[0] * nz ) * sy + ( l[0] * ny - l[1] * nx ) * sz;
+	if ( code & 0x8000 ) {
+		y = -y;
+	}
+	const float by = 255.0f * FLAT / Max( z, 0.35f ), flat = Max( 1.0f - z * z, 1e-6f );
+	f.head = (unsigned)(int)( Min( z, 1.0f ) * by ) << 16;
+	f.flat = (byte)(int)Min( flat * RootInv( flat ) * by, 140.0f );		// physics would want more where the light only grazes
+	f.turn = (int)( idMath::ATan16( y, x ) * ( 128.0f / idMath::PI ) ) & 255;
+}
+
+ID_INLINE void AddCorner( int vertex, unsigned bump, bool last ) {
+	FigureCorner &to = figures.corners[figures.numCorners++];
+	const Out &o = work[vertex];
+	to.flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+	to.x = o.x;
+	to.y = o.y;
+	to.w = o.w * 1.0008f;		// nearly the depth of the first pass, so it is not hidden by it
+	to.u = o.u;
+	to.v = o.v;
+	to.color = figureLight[vertex].color;
+	to.bump = bump;
+}
+
+ID_INLINE unsigned BumpOf( const FigureLight &f, int turn ) {
+	return f.head | f.flat << 8 | turn;
+}
+
+// Notes the triangles of the first pass, which has projected the corners.
+__attribute__( ( optimize( "O2" ) ) ) void NoteFigure( const SkinVertex *verts, int n, const byte *strips, int bytes, int k ) {
+	enum { SKIP, PLAIN, WRAPPED };
+	static byte kinds[1024];
+	const idVec3 own = lights.color[k] * ( 1023.0f / 255.0f );
+	const byte *end = strips + bytes;
+	const float least = twoSided ? -1e30f : leastTurn;
+	int tri = 0;
+	for ( int i = 0; i < n; i++ ) {
+		figureLight[i].done = figureLight[i].calm = false;
+	}
+	for ( const byte *s = strips; s < end && *s >= 3; s += *s + 1 ) {
+		for ( int i = 3; i <= *s && tri < 1024; i++ ) {
+			const int v[3] = { s[i - 2], s[i - 1], s[i] };
+			const Out &a = work[v[0]], &b = work[v[1]], &c = work[v[2]];
+			const float turned = Turn( a, b, c );
+			byte &kind = kinds[tri++];
+			kind = SKIP;
+			if ( ( a.out & b.out & c.out ) || ( i & 1 ? turned : -turned ) <= least ) {
+				continue;
+			}
+			for ( const int at : v ) {
+				if ( !figureLight[at].done ) {
+					LightFigure( figureLight[at], verts[at], work[at].color, normals[at][k], skinJoints[verts[at].joint].light[k], own );
+				}
+			}
+			FigureLight &fa = figureLight[v[0]], &fb = figureLight[v[1]], &fc = figureLight[v[2]];
+			if ( !( fa.color | fb.color | fc.color ) ) {
+				continue;
+			}
+			// The byte with the direction does not go on from 255 to 0.
+			const int db = (signed char)( fb.turn - fa.turn ), dc = (signed char)( fc.turn - fa.turn );
+			const int low = fa.turn + Min( Min( db, dc ), 0 ), high = fa.turn + Max( Max( db, dc ), 0 );
+			kind = low < 0 || high > 255 ? WRAPPED : PLAIN;
+			// The PVR cannot turn it far within a triangle either: there the relief fades out.
+			if ( high - low > 80 || ( low < 0 && Min( -low, high ) > 20 ) || ( high > 255 && Min( 256 - low, high - 256 ) > 20 ) ) {
+				fa.calm = fb.calm = fc.calm = true;
+				kind = PLAIN;
+			}
+		}
+	}
+	for ( int i = 0; i < n; i++ ) {
+		if ( figureLight[i].calm ) {
+			figureLight[i].flat = 0;
+		}
+	}
+	const int first = figures.numCorners, count = tri;
+	tri = 0;
+	for ( const byte *s = strips; s < end && *s >= 3; s += *s + 1 ) {
+		bool open = false;
+		for ( int i = 3; i <= *s && tri < count && figures.numCorners < MAX_FIGURE_CORNERS - 3; i++ ) {
+			const int kind = kinds[tri++];
+			if ( kind == SKIP ) {
+				open = false;
+				continue;
+			}
+			const FigureLight &fa = figureLight[s[i - 2]], &fb = figureLight[s[i - 1]], &fc = figureLight[s[i]];
+			if ( kind == WRAPPED ) {
+				const int db = (signed char)( fb.turn - fa.turn ), dc = (signed char)( fc.turn - fa.turn );
+				const int low = fa.turn + Min( Min( db, dc ), 0 ), high = fa.turn + Max( Max( db, dc ), 0 );
+				const int at = low < 0 ? ( -low > high ? fa.turn + 256 : fa.turn ) : ( 256 - low > high - 256 ? fa.turn : fa.turn - 256 );
+				open = false;
+				AddCorner( s[i - 2], BumpOf( fa, idMath::ClampInt( 0, 255, at ) ), false );
+				AddCorner( s[i - 1], BumpOf( fb, idMath::ClampInt( 0, 255, at + db ) ), false );
+				AddCorner( s[i], BumpOf( fc, idMath::ClampInt( 0, 255, at + dc ) ), true );
+				continue;
+			}
+			if ( open ) {
+				figures.corners[figures.numCorners - 1].flags = PVR_CMD_VERTEX;
+			} else {
+				AddCorner( s[i - 2], BumpOf( fa, fa.turn ), false );
+				AddCorner( s[i - 1], BumpOf( fb, fb.turn ), false );
+				open = true;
+			}
+			AddCorner( s[i], BumpOf( fc, fc.turn ), true );
+		}
+	}
+	if ( figures.numCorners > first ) {
+		kept += ( figures.numCorners - first ) * 64;
+		if ( !figures.num || figures.parts[figures.num - 1].material != figures.material ) {
+			figures.parts[figures.num].material = figures.material;
+			figures.parts[figures.num++].first = first;
+		}
+	}
+}
+
+template<bool BUMP>
+void SendFigure( int first, int last ) {
+	for ( const FigureCorner *c = figures.corners + first, *end = figures.corners + last; c < end; c++ ) {
+		unsigned *to = (unsigned *)pvr_dr_target();
+		const unsigned *from = (const unsigned *)c;
+		to[0] = from[0];
+		to[1] = from[1];
+		to[2] = from[2];
+		to[3] = from[3];
+		if ( __builtin_expect( scaled, 0 ) ) {
+			( (float *)to )[1] = c->x * scaleX;
+			( (float *)to )[2] = c->y * scaleY;
+		}
+		to[4] = from[4];
+		to[5] = from[5];
+		to[6] = BUMP ? 0 : from[6];
+		to[7] = BUMP ? from[7] : 0;
+		pvr_dr_commit( to );
+		if ( !( (size_t)c & 31 ) ) {
+			__builtin_prefetch( c + 2 );
+		}
+	}
+}
+
+void DrawFigures( void ) {
+	figures.parts[figures.num].first = figures.numCorners;
+	for ( int i = 0; i < figures.num; i++ ) {
+		const int first = figures.parts[i].first, last = figures.parts[i + 1].first;
+		Material m = materials[figures.parts[i].material];
+		const Resource *bump = Texture( bumps[m.bump - 1] );
+		if ( bump ) {
+			NormalMapHeader( bump );
+			SendFigure<true>( first, last );
+		}
+		m.mode = ADD;
+		litPass = bump ? LIT_RELIEF : LIT;
+		if ( SubmitHeader( m, false, PVR_LIST_TR_POLY ) ) {
+			SendFigure<false>( first, last );
+		}
+	}
+	litPass = NOT_LIT;
+	figures.num = figures.numCorners = 0;
+}
+
 __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, const SkinChunk &c, const idRenderEntityLocal *e, bool bright ) {
 	TIME_PART( PART_SKIN );
 	const short *v = (const short *)( blob + c.verts );		// SkinVertex
@@ -1849,10 +2095,22 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, cons
 	if ( farthest < NEAR_Z ) {
 		return;				// behind the viewer
 	}
-	if ( !bright ) {
-		ShadeAngles( n );
-	}
 	bool clip = nearest < NEAR_Z;
+	int relief = -1;
+	if ( !bright ) {
+		relief = clip ? -1 : ReliefLight( blob, c, nearest );
+		if ( relief >= 0 ) {
+			const idVec3 color = lights.color[relief];
+			lights.color[relief].Zero();
+			ShadeAngles( n );
+			lights.color[relief] = color;
+			for ( int i = 0; i < n; i++ ) {
+				work[i].color &= 0xffffff;		// the alpha of the picture is for the relief
+			}
+		} else {
+			ShadeAngles( n );
+		}
+	}
 	if ( anim.quads == DFRM_FLARE ) {
 		return;			// only on lamps
 	}
@@ -1860,6 +2118,9 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, cons
 		clip = AnimateChunk( blob + c.strips, c.stripBytes, n, clip );
 	}
 	EmitStrips( blob + c.strips, c.stripBytes, n, clip );
+	if ( relief >= 0 ) {
+		NoteFigure( (const SkinVertex *)( blob + c.verts ), n, blob + c.strips, c.stripBytes, relief );
+	}
 }
 
 bool WithinEdge( const idVec3 &p, const idVec3 &a, const idVec3 &b, float radiusSqr ) {
@@ -2949,8 +3210,8 @@ void DrawShadows( void ) {
 const int	MAX_BEAMS = 4;
 const int	MAX_LIT = 80;
 const int	MAX_LIT_TRIS = 600;		// per frame, only what is seen counts
-const float	RELIEF_REACH = 350.0f;		// too fine to be seen beyond
 const float	RELIEF_DEPTH = 1.5f;		// 1: as steep as the normal map says
+const float	RELIEF_REACH = 350.0f;		// too fine to be seen beyond
 
 struct Beam {
 	bool	point;
@@ -3117,11 +3378,6 @@ void AddLit( const byte *blob, const Chunk *c, const idRenderEntityLocal *e, con
 	}
 }
 
-ID_INLINE float RootInv( float x ) {		// 1 / sqrt( x )
-	__asm__( "fsrra %0" : "+f" ( x ) );
-	return x;
-}
-
 ID_INLINE void Unit( idVec3 &v ) {
 	v *= RootInv( Max( v.LengthSqr(), 1e-12f ) );
 }
@@ -3206,19 +3462,7 @@ void FlushRelief( void ) {
 	if ( !numRelief ) {
 		return;
 	}
-	pvr_poly_cxt_t ctx;
-	pvr_poly_hdr_t hdr;
-	// The PVR cannot filter normal maps.
-	pvr_poly_cxt_txr( &ctx, PVR_LIST_TR_POLY, bumpTexture->format & ~( 1u << 31 ), bumpTexture->side, bumpTexture->side, bumpTexture->base, PVR_FILTER_NONE );
-	ctx.txr.mipmap = ( (unsigned)bumpTexture->format >> 31 ) != 0;
-	ctx.txr.env = PVR_TXRENV_MODULATE;
-	ctx.gen.specular = PVR_SPECULAR_ENABLE;
-	ctx.gen.culling = PVR_CULLING_NONE;
-	ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
-	ctx.blend.src = PVR_BLEND_ONE;
-	ctx.blend.dst = PVR_BLEND_ONE;
-	pvr_poly_compile( &hdr, &ctx );
-	pvr_prim( &hdr, sizeof( hdr ) );
+	NormalMapHeader( bumpTexture );
 	twoSided = ( bumpMaterial->flags & TWOSIDED ) != 0;
 	for ( int i = 0; i < numRelief; i++ ) {
 		Relief &r = relief[i];
@@ -3844,8 +4088,10 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 				}
 				continue;
 			}
+			figures.material = r_dcBump.GetBool() && !p.weaponDepthHack && r_dcFigureBump.GetBool() && ( figures.corners || ( figures.corners = (FigureCorner *)Mem_Alloc16( MAX_FIGURE_CORNERS * sizeof( FigureCorner ) ) ) ) && !( brokenMaterial && p.shaderParms[SHADERPARM_MODE] != 0.0f && brokenMaterial[material] >= 0 ) ? material : -1;
 			Passes( material, 1, blob, c, e, [&]( bool bright ) { DrawSkinChunk( blob, *c, e, bright ); } );
 		}
+		figures.material = -1;
 		return;
 	}
 	if ( const idDeclParticle *system = p.hModel->DC_ParticleSystem() ) {
@@ -6243,6 +6489,7 @@ void DrawScene( const renderView_t *rv ) {
 	const uint64_t litBegin = timer_us_gettime64();
 #endif
 	fog = NULL;
+	DrawFigures();
 	DrawLit();
 #ifdef DC_FRAMESTATS
 	statLitUs += (int)( timer_us_gettime64() - litBegin );
@@ -6488,6 +6735,8 @@ void DC_WorldFrame( void (*overlay)() ) {
 	numDeferred[0] = numDeferred[1] = 0;
 	statShadowTris = statLitTris = 0;
 	numCasters = numThings = numBeams = numLit = 0;
+	figures.num = figures.numCorners = 0;
+	figures.material = -1;
 	guis.spent = 0;
 	guis.turn = guis.longest;
 	guis.longest = NULL;
