@@ -190,14 +190,13 @@ static CTString LevelName( const char *strLevel);
 // ----------------------------------------------------------------------- game
 
 // bSaved: with the things of the saved game
-static BOOL StartLevel( const CTFileName &fnm, bool bSaved, bool bLeave=false)
+static BOOL StartLevel( const CTFileName &fnm, int iKind)
 {
 #ifdef _arch_dreamcast
   static bool bFirst = true;
   if( !bFirst) {
-    if( bLeave) samNext.kind = SamNext::CHANGE;
-    else {
-      samNext.kind = bSaved ? SamNext::SAVED : SamNext::LEVEL;
+    samNext.kind = iKind;
+    if( iKind!=SamNext::CHANGE) {
       snprintf( samNext.level, sizeof(samNext.level), "%s", (const char*)fnm);
     }
     if( _pGame->gm_bGameOn) _pGame->StopGame();
@@ -209,14 +208,15 @@ static BOOL StartLevel( const CTFileName &fnm, bool bSaved, bool bLeave=false)
 #ifdef _arch_dreamcast
   if( getenv("SAM_PROFILE_LOADING")) Sam_Profile();
 #endif
-  samSaveApply = bSaved;
+  samSaveApply = iKind==SamNext::SAVED || iKind==SamNext::STATE;
   if( _pGame->gm_bGameOn) {
     _pGame->StopGame();
     // the console has no room for things that the next level may not need
     FreeUnusedStock();
     Memory("cleared");
   }
-  if( bLeave) samNext.kind = SamNext::CHANGE;    // after the end of the old level
+  samNext.kind = iKind==SamNext::CHANGE ? iKind : SamNext::NO_NEXT;    // after the end of the old level
+  Sam_BeginState( iKind==SamNext::STATE);
   _pGame->gm_aiStartLocalPlayers[0] = 0;
   for( INDEX i=1; i<4; i++) _pGame->gm_aiStartLocalPlayers[i] = -1;
   _pGame->gm_strNetworkProvider = "Local";
@@ -353,9 +353,10 @@ static int Run( int argc, char **argv)
   CTString astrTitle[4];
   Menu mTitle  = { NULL, astrTitle, 4, samSave.magic[0] ? 0 : 1 };
   Menu mLevels = { "LEVELS", _astrLevels.Count() ? &_astrLevels[0] : NULL, _astrLevels.Count(), 0 };
-  CTString astrPause[3];
-  astrPause[0] = "Continue";  astrPause[1] = "Restart level";  astrPause[2] = "Main menu";
-  Menu mPause = { "PAUSE", astrPause, 3, 0 };
+  CTString astrPause[4];
+  astrPause[0] = "Continue";  astrPause[2] = "Restart level";  astrPause[3] = "Main menu";
+  Menu mPause = { "PAUSE", astrPause, 4, 0 };
+  bool bFromStart = false;           // not from where it was saved
 
   enum { TITLE, LEVELS, GAME, PAUSE } eState = TITLE;
   CTFileName fnmLevel;
@@ -367,12 +368,12 @@ static int Run( int argc, char **argv)
     strStart = NULL;
     _pShell->SetINDEX( "gam_iStartDifficulty", samSave.difficulty);
     fnmLevel = CTString(samNext.level);
-    if( samNext.kind!=SamNext::NO_NEXT && StartLevel( fnmLevel, samNext.kind==SamNext::SAVED)) eState = GAME;
+    if( samNext.kind!=SamNext::NO_NEXT && StartLevel( fnmLevel, samNext.kind)) eState = GAME;
   }
 #endif
   if( strStart) {
     fnmLevel = CTString(strStart);
-    if( StartLevel( fnmLevel, false)) eState = GAME;
+    if( StartLevel( fnmLevel, SamNext::LEVEL)) eState = GAME;
   }
 
   CTimerValue tvStatus = _pTimer->GetHighPrecisionTimer();
@@ -401,11 +402,11 @@ static int Run( int argc, char **argv)
       if( i==0 && bSaved) {
         _pShell->SetINDEX( "gam_iStartDifficulty", samSave.difficulty);
         fnmLevel = CTString(samSave.level);
-        if( StartLevel( fnmLevel, true)) eState = GAME;
+        if( StartLevel( fnmLevel, samSave.state>0 ? SamNext::STATE : SamNext::SAVED)) eState = GAME;
         ulLast = ~0u;
       } else if( i==1 && _afnmLevels.Count()>0) {
         fnmLevel = FirstLevel();
-        if( StartLevel( fnmLevel, false)) eState = GAME;
+        if( StartLevel( fnmLevel, SamNext::LEVEL)) eState = GAME;
         ulLast = ~0u;
       } else if( i==2) {
         eState = LEVELS;
@@ -415,31 +416,43 @@ static int Run( int argc, char **argv)
       if( i==-2) eState = TITLE;
       if( i>=0) {
         fnmLevel = _afnmLevels[i];
-        if( StartLevel( fnmLevel, false)) eState = GAME;
+        if( StartLevel( fnmLevel, SamNext::LEVEL)) eState = GAME;
         ulLast = ~0u;
       }
     } else if( eState==PAUSE) {
       const INDEX i = MenuKeys( mPause, ulNew);
       if( i==0 || i==-2) eState = GAME;
-      if( i==1) samRestart = true;
-      if( i==2) { _pGame->StopGame(); eState = TITLE; }
+      if( i==1) {
+        const char *str = Sam_SaveGame();
+        astrPause[1] = str==NULL ? "Game saved" : str;
+        ulLast = ~0u;
+      }
+      if( i==2) samRestart = bFromStart = true;
+      if( i==3) { _pGame->StopGame(); eState = TITLE; }
     } else {
       if( !_pGame->gm_bGameOn) eState = TITLE;
-      else if( ulNew&SAM_START) { eState = PAUSE; mPause.iItem = 0; }
+      else if( ulNew&SAM_START) { eState = PAUSE; mPause.iItem = 0; astrPause[1] = "Save game"; }
+    }
+
+    if( samStateFailed) {
+      samStateFailed = false;
+      samRestart = bFromStart = true;
     }
 
     if( samRestart) {
       samRestart = false;
       const BOOL bSaved = samSave.magic[0]!=0;
       if( bSaved) fnmLevel = CTString(samSave.level);
-      eState = StartLevel( fnmLevel, bSaved) ? GAME : TITLE;
+      const int iKind = !bSaved ? SamNext::LEVEL : samSave.state>0 && !bFromStart ? SamNext::STATE : SamNext::SAVED;
+      bFromStart = false;
+      eState = StartLevel( fnmLevel, iKind) ? GAME : TITLE;
       ulLast = ~0u;
     }
 
     if( samLeave) {
       samLeave = false;
       fnmLevel = CTString(samNext.level);
-      eState = StartLevel( fnmLevel, false, true) ? GAME : TITLE;
+      eState = StartLevel( fnmLevel, SamNext::CHANGE) ? GAME : TITLE;
       ulLast = ~0u;
     }
 

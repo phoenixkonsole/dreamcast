@@ -13,7 +13,8 @@ Spiellogik von „The First Encounter“. Grundlage ist der portable Zweig von
 ## Stand
 
 Getestet mit der **Demo** im Emulator Flycast. **Nicht getestet** sind die Vollversion
-und echte Hardware. Größere Level der Vollversion können am Speicher scheitern:
+und echte Hardware. Ziel ist eine unveränderte Dreamcast mit 16 MB, ohne
+Speichererweiterung. Größere Level der Vollversion können daran scheitern:
 `KarnakDemo` belegt im Spiel 12,9 der rund 13,1 MB.
 
 | Teil | Stand |
@@ -21,7 +22,7 @@ und echte Hardware. Größere Level der Vollversion können am Speicher scheiter
 | Titel, Levelauswahl, Schwierigkeit, Pause | ✅ |
 | Level, Gegner, Waffen, Gegenstände, HUD | ✅ mit den Leveln der Demo |
 | Ton und Musik | ✅, Ende und Schleife der Musik ungeprüft |
-| Speichern auf der Speicherkarte | ✅ Level, Leben, Waffen, Munition und Ort, nicht der Zustand der Gegner |
+| Speichern auf der Speicherkarte | ✅ mitten im Level, mit Gegnern und Türen; 9 bis 42 Blöcke in den Leveln der Demo |
 | Wechsel ins nächste Level | ✅ mit einem selbst gebauten Testlevel, die Demo hat keinen |
 | NETRICSA, Spiegel, Mehrspieler | fehlt |
 | The Second Encounter | geht nicht |
@@ -51,11 +52,21 @@ make -C sam host                             # 32-Bit-Linux-Programm zum Prüfen
 |---|---|
 | Analogstick | Umsehen |
 | Y / A / X / B | Vor / zurück / links / rechts |
-| R | Schießen, nach dem Tod: Level neu beginnen |
+| R | Schießen, nach dem Tod: weiter ab dem letzten Spielstand |
 | L | Springen, schwimmen nach oben |
 | Steuerkreuz oben / unten | Benutzen / ducken |
 | Steuerkreuz links / rechts | Vorige / nächste Waffe |
-| Start | Pause |
+| Start | Pause, dort auch „Save game“ |
+
+## Spielstände
+
+Am Anfang jedes Levels wird von selbst gespeichert (2 Blöcke), jederzeit sonst im
+Pausenmenü. Es gibt einen Spielstand; „Continue“ im Titelmenü lädt ihn. „Restart level“
+beginnt das Level von vorn. Liegen auf mehreren Karten Spielstände, gilt der neueste.
+
+Ein Spielstand der Engine hat bis zu 3 MB. Gespeichert werden deshalb nur die Objekte,
+die sich seit dem Levelstart geändert haben, gepackt als `.xz` (`sam_state.cpp`,
+`sam_xz.cpp`). Das Speichern dauert in `KarnakDemo` 1,2 s ohne das Schreiben auf die Karte.
 
 ## Aufbau
 

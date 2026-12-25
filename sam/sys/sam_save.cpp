@@ -1,6 +1,6 @@
-// A saved game of the engine holds the whole level, 3 MB. A memory card has 100 KB,
-// so what stays is the level and the player's things at its beginning; that is also
-// where the game goes on after death. GNU GPL v2.
+// Saved games. At the beginning of a level it is the level and the player's things, by
+// itself; from the menu also the state of the level (sam_state.cpp). After death the
+// game goes on from the last one. GNU GPL v2.
 #ifdef _arch_dreamcast
 #include <kos.h>
 #include <dc/maple/vmu.h>
@@ -11,12 +11,14 @@
 #include <Entities/StdH/StdH.h>
 #include <Entities/Player.h>
 #include <Entities/PlayerWeapons.h>
+#include <stddef.h>
 #include "sam_save.h"
+#include "sam_xz.h"
 
 SamSave samSave;
 bool samSaveApply = false;
 SamNext samNext;
-bool samLeave = false;
+bool samLeave = false, samStateFailed = false;
 static CTString _strLast;        // the level of the last call
 
 void Sam_NewGame(void) { _strLast = ""; }
@@ -40,7 +42,7 @@ static void Exchange( CPlayer *pen, bool bTake)
                            &samSave.mana, &samSave.weapons, &samSave.keys };
   for( INDEX i=0; i<ARRAYCOUNT(api); i++) if( bTake) *apiSave[i] = *api[i]; else *api[i] = *apiSave[i];
   if( bTake) {
-    memcpy( samSave.magic, "SAM1", 4);
+    memcpy( samSave.magic, "SAM2", 4);
     samSave.difficulty = _pShell->GetINDEX("gam_iStartDifficulty");
     samSave.health  = pen->GetHealth();
     samSave.armor   = pen->m_fArmor;
@@ -123,85 +125,199 @@ void Sam_QuickSave(void)
   CPrintF( "%s\n", str==NULL ? "Game saved" : str);
 }
 
+void Sam_StateLoaded(void)
+{
+  samSaveApply = false;            // the player has everything already
+  _strLast = _pNetwork->ga_World.wo_fnmFileName;
+}
+
+// ------------------------------------------------------------------- the card
+
 #ifdef _arch_dreamcast
 
 static const char *SAVE_NAME = "SERIOUSSAM_1", *APP_NAME = "SERIOUSSAMDC";
+enum { HEADER = 128+512 };         // with one icon
 
 static maple_device_t *Card( int i) { return maple_enum_type( i, MAPLE_FUNC_MEMCARD); }
+
+// the file on a card, for free(); the saved game in it stands after the header
+static uint8_t *ReadCard( maple_device_t *dev, SamSave &save)
+{
+  void *pv = NULL;  int size = 0;
+  if( vmufs_read( dev, SAVE_NAME, &pv, &size)<0 || pv==NULL) return NULL;
+  vmu_pkg_t pkg;
+  if( vmu_pkg_parse( (uint8_t*)pv, size, &pkg)==0 && pkg.data_len>=(int)sizeof(save) && pkg.data==(uint8_t*)pv+HEADER) {
+    memcpy( &save, pkg.data, sizeof(save));
+    if( memcmp( save.magic, "SAM2", 4)==0 && save.state>=0 && save.state<=pkg.data_len-(int)sizeof(save)) return (uint8_t*)pv;
+  }
+  free( pv);
+  return NULL;
+}
 
 void Sam_LoadCard(void)
 {
   maple_device_t *dev;
   for( int i=0; (dev=Card(i))!=NULL; i++) {
-    void *pv = NULL;  int size = 0;
-    if( vmufs_read( dev, SAVE_NAME, &pv, &size)<0 || pv==NULL) continue;
-    vmu_pkg_t pkg;
-    const bool ok = vmu_pkg_parse( (uint8_t*)pv, size, &pkg)==0 && pkg.data_len>=(int)sizeof(samSave) && memcmp( pkg.data, "SAM1", 4)==0;
-    if( ok) memcpy( &samSave, pkg.data, sizeof(samSave));
-    free( pv);
-    if( ok) return;
+    SamSave save;
+    uint8_t *pub = ReadCard( dev, save);
+    if( pub==NULL) continue;
+    free( pub);
+    if( samSave.magic[0]==0 || save.count>samSave.count) samSave = save;
   }
 }
 
-const char *Sam_StoreCard(void)
+unsigned char *Sam_ReadState( int &size)
 {
-  if( Card(0)==NULL) return "No memory card: the game is not saved";
+  maple_device_t *dev;
+  for( int i=0; (dev=Card(i))!=NULL; i++) {
+    SamSave save;
+    uint8_t *pub = ReadCard( dev, save);
+    if( pub==NULL) continue;
+    // another card since then?
+    if( save.state>0 && save.count==samSave.count && strcmp( save.level, samSave.level)==0) {
+      memmove( pub, pub+HEADER+sizeof(save), save.state);
+      size = save.state;
+      return pub;
+    }
+    free( pub);
+  }
+  return NULL;
+}
+
+static uint16_t Crc( const uint8_t *pub, int size)
+{
+  int n = 0;
+  for( int i=0; i<size; i++) {
+    n ^= pub[i]<<8;
+    for( int c=0; c<8; c++) n = (n&0x8000) ? (n<<1)^4129 : n<<1;
+  }
+  return n;
+}
+
+// pub: a header, samSave and what follows it; room up to a whole block
+static const char *Store( uint8_t *pub, int slData)
+{
+  // which cards have one, and how new?
+  maple_device_t *dev, *devTo = NULL;
+  const int size = (HEADER+slData+511)&~511;
+  int count = 0;
+  for( int i=0; (dev=Card(i))!=NULL; i++) {
+    SamSave save;
+    uint8_t *pubOld = ReadCard( dev, save);
+    if( pubOld==NULL) continue;
+    free( pubOld);
+    count = Max( count, save.count);
+    const int blocks = (HEADER+(int)sizeof(save)+save.state+511)/512;
+    if( devTo==NULL && vmufs_free_blocks(dev)+blocks>=size/512) devTo = dev;
+  }
+  count++;
+  memcpy( pub+HEADER+offsetof(SamSave,count), &count, sizeof(count));
   // an S in the colours of the game
   static const char *const apstr[7] = { " ### ", "#   #", "#    ", " ### ", "    #", "#   #", " ### " };
-  static uint8_t icon[512];
-  memset( icon, 0, sizeof(icon));
+  memset( pub, 0, HEADER);
+  vmu_hdr_t &hdr = *(vmu_hdr_t*)pub;
+  uint8_t *const icon = pub+128;
   for( int y=0; y<28; y++) for( int x=0; x<20; x++) {
     if( apstr[y/4][x/4]=='#') icon[(y+2)*16+(x+6)/2] |= (x&1) ? 1 : 16;
   }
-  vmu_pkg_t pkg;
-  memset( &pkg, 0, sizeof(pkg));
-  strcpy( pkg.desc_short, "Serious Sam");
-  strncpy( pkg.desc_long, CTFileName(CTString(samSave.level)).FileName(), sizeof(pkg.desc_long)-1);
-  strcpy( pkg.app_id, APP_NAME);
-  pkg.icon_cnt = 1;
-  pkg.icon_data = icon;
-  pkg.icon_pal[0] = 0xF420;
-  pkg.icon_pal[1] = 0xFFA0;
-  pkg.data = (const uint8_t*)&samSave;
-  pkg.data_len = sizeof(samSave);
-  uint8_t *pub = NULL;  int size = 0;
-  if( vmu_pkg_build( &pkg, &pub, &size)<0) return "The game is not saved: no memory";
+  memset( hdr.desc_short, ' ', sizeof(hdr.desc_short));
+  memcpy( hdr.desc_short, "Serious Sam", 11);
+  memset( hdr.desc_long, ' ', sizeof(hdr.desc_long));
+  const CTString strLevel = CTFileName(CTString(samSave.level)).FileName();
+  memcpy( hdr.desc_long, (const char*)strLevel, Min( INDEX(strLevel.Length()), INDEX(sizeof(hdr.desc_long))));
+  strcpy( hdr.app_id, APP_NAME);
+  hdr.icon_cnt = 1;
+  hdr.data_len = slData;
+  hdr.icon_pal[0] = 0xF420;
+  hdr.icon_pal[1] = 0xFFA0;
+  memset( pub+HEADER+slData, 0, size-HEADER-slData);
+  hdr.crc = Crc( pub, HEADER+slData);
   // the card that has one, else the first with room
   int status = -7;
-  maple_device_t *dev, *devTo = NULL;
-  for( int i=0; (dev=Card(i))!=NULL && devTo==NULL; i++) {
-    void *pv = NULL;  int n = 0;
-    if( vmufs_read( dev, SAVE_NAME, &pv, &n)>=0 && pv!=NULL) { free( pv);  devTo = dev; }
-  }
   for( int i=0; (dev=Card(i))!=NULL && devTo==NULL; i++) if( vmufs_free_blocks(dev)*512>=size) devTo = dev;
   if( devTo!=NULL) status = vmufs_write( devTo, SAVE_NAME, pub, size, VMUFS_OVERWRITE);
-  free( pub);
-  printf( "[SAM] saved %s: %d\n", samSave.level, status);
-  return status==0 ? NULL : devTo==NULL ? "Memory card full: 3 blocks needed" : "Memory card error: the game is not saved";
+  if( status==0) samSave.count = count;
+  printf( "[SAM] saved %s: %d, %d blocks\n", samSave.level, status, size/512);
+  static char strNoRoom[64];
+  snprintf( strNoRoom, sizeof(strNoRoom), "Memory card full: %d blocks needed", size/512);
+  return status==0 ? NULL : devTo==NULL ? strNoRoom : "Memory card error: the game is not saved";
 }
+
+static bool HaveCard(void) { return Card(0)!=NULL; }
+unsigned char *Sam_DiscMemory(void);
+enum { MAXSTATE = 64*1024 };
 
 #else
 
-static FILE *Open( const char *strMode)
-{
-  return fopen( CTString( getenv("SAM_DATA") ? getenv("SAM_DATA") : ".")+"/sam.sav", strMode);
-}
+enum { HEADER = 0, MAXSTATE = 64*1024 };
+
+static CTString Name(void) { return CTString( getenv("SAM_DATA") ? getenv("SAM_DATA") : ".")+"/sam.sav"; }
+static bool HaveCard(void) { return true; }
 
 void Sam_LoadCard(void)
 {
-  FILE *f = Open("rb");
+  FILE *f = fopen( Name(), "rb");
   if( f==NULL) return;
-  if( fread( &samSave, sizeof(samSave), 1, f)!=1 || memcmp( samSave.magic, "SAM1", 4)!=0) memset( &samSave, 0, sizeof(samSave));
+  if( fread( &samSave, sizeof(samSave), 1, f)!=1 || memcmp( samSave.magic, "SAM2", 4)!=0) memset( &samSave, 0, sizeof(samSave));
   fclose(f);
 }
 
-const char *Sam_StoreCard(void)
+unsigned char *Sam_ReadState( int &size)
 {
-  FILE *f = Open("wb");
+  FILE *f = fopen( Name(), "rb");
+  if( f==NULL) return NULL;
+  SamSave save;
+  UBYTE *pub = NULL;
+  if( fread( &save, sizeof(save), 1, f)==1 && save.state>0) {
+    pub = (UBYTE*)malloc( save.state);
+    size = fread( pub, 1, save.state, f);
+  }
+  fclose(f);
+  return pub;
+}
+
+static const char *Store( UBYTE *pub, int slData)
+{
+  FILE *f = fopen( Name(), "wb");
   if( f==NULL) return "The game is not saved";
-  fwrite( &samSave, sizeof(samSave), 1, f);
+  fwrite( pub, slData, 1, f);
   fclose(f);
   return NULL;
 }
 
+static XzWork _xzWork;
+static UBYTE *Sam_DiscMemory(void) { return (UBYTE*)&_xzWork; }
+
 #endif
+
+const char *Sam_StoreCard(void)
+{
+  if( !HaveCard()) return "No memory card: the game is not saved";
+  static UBYTE aub[(HEADER+sizeof(samSave)+1023)&~511] __attribute__((aligned(32)));
+  samSave.state = 0;
+  memcpy( aub+HEADER, &samSave, sizeof(samSave));
+  return Store( aub, sizeof(samSave));
+}
+
+const char *Sam_SaveGame(void)
+{
+  CPlayer *pen = Player();
+  if( pen==NULL || samSave.magic[0]==0 || pen->GetHealth()<=0) return "The game cannot be saved now";
+  if( !HaveCard()) return "No memory card: the game is not saved";
+  // the largest piece of memory there is
+  int slRoom = MAXSTATE;
+  UBYTE *pub = NULL;
+  for( ; slRoom>=12*1024 && (pub = (UBYTE*)malloc( HEADER+sizeof(samSave)+slRoom+512))==NULL; slRoom -= 4096);
+  if( pub==NULL) return "The game is not saved: no memory";
+  const int slOld = samSave.state;
+  const int slState = Sam_SaveState( (XzWork*)Sam_DiscMemory(), pub+HEADER+sizeof(samSave), slRoom);
+  const char *str = "The game is not saved: too much has happened";
+  if( slState>0) {
+    samSave.state = slState;
+    memcpy( pub+HEADER, &samSave, sizeof(samSave));
+    str = Store( pub, sizeof(samSave)+slState);
+  }
+  if( str!=NULL) samSave.state = slOld;
+  free( pub);
+  return str;
+}

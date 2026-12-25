@@ -1418,6 +1418,14 @@ void CSessionState::ProcessGameStreamBlock(CNetworkMessage &nmMessage)
       // time must be greater by one than that on the last packet received
       TIME tmTickQuantum = _pTimer->TickQuantum;
       TIME tmPacketDelta = tmPacket-ses_tmLastProcessedTick;
+#ifdef SAM_PORT
+      // packets that were under way when a saved game set the time
+      if( Abs(tmPacketDelta-tmTickQuantum) >= tmTickQuantum/10.0f) {
+        tmPacketDelta = tmTickQuantum;
+        tmPacket = ses_tmLastProcessedTick+tmTickQuantum;
+        _pNetwork->ga_srvServer.srv_tmLastProcessedTick = Max( _pNetwork->ga_srvServer.srv_tmLastProcessedTick, tmPacket);
+      }
+#endif
       if(! (Abs(tmPacketDelta-tmTickQuantum) < (tmTickQuantum/10.0f)) ) {
         // report debug info
         CPrintF(
@@ -1435,6 +1443,10 @@ void CSessionState::ProcessGameStreamBlock(CNetworkMessage &nmMessage)
       _pNetwork->ga_World.DeletePredictors();
       // process the tick
       ProcessGameTick(nmMessage, tmPacket);
+#ifdef SAM_PORT
+      extern void Sam_AfterTick(void);
+      Sam_AfterTick();
+#endif
 
     } break;
 

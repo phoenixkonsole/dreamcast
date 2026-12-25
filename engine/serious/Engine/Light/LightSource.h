@@ -105,6 +105,8 @@ public:
   }
   // read/write from a stream
   void Read_t( CTStream *pstrm);        // throw char *
+  // does it light polygons that it does not shine on?
+  BOOL HasAmbient(void) const { return (ls_ulFlags&LSF_DIRECTIONAL) && ((ls_colAmbient&0xFFFFFF00) || ls_paoAmbientLightAnimation!=NULL); }
   void Write_t( CTStream *pstrm);       // throw char *
 };
 

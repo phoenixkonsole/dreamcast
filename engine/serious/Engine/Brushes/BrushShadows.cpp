@@ -195,13 +195,13 @@ FLOAT CBrushShadowLayer::GetLightStrength(PIX pixU, PIX pixV, FLOAT fLRRatio, FL
   return Lerp( Lerp(fUL, fUR, fLRRatio), Lerp(fDL, fDR, fLRRatio), fUDRatio);
 }
 
-// Layers without any light need no memory. Only after the lights are read are
+// Layers without any light need no memory, but the ambient light of a sun is one. Only after the lights are read are
 // they known to be no longer looked for.
 void CBrushShadowMap::DropDarkLayers(void)
 {
   FORDELETELIST(CBrushShadowLayer, bsl_lnInShadowMap, bsm_lhLayers, itbsl) {
     const CLightSource *pls = itbsl->bsl_plsLightSource;
-    if( pls==NULL || ((itbsl->bsl_ulFlags&BSLF_ALLDARK) && !(pls->ls_ulFlags&(LSF_DYNAMIC|LSF_NONPERSISTENT)))) delete &*itbsl;
+    if( pls==NULL || ((itbsl->bsl_ulFlags&BSLF_ALLDARK) && !pls->HasAmbient() && !(pls->ls_ulFlags&(LSF_DYNAMIC|LSF_NONPERSISTENT)))) delete &*itbsl;
   }
 }
 

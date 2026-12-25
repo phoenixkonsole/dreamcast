@@ -104,7 +104,7 @@ void CLightSource::Read_t( CTStream *pstrm)        // throw char *
       BOOL bLayerFound = FALSE;
       FOREACHINLIST(CBrushShadowLayer, bsl_lnInShadowMap, pbsm->bsm_lhLayers, itbsl) {
         // if it is that layer
-        if (itbsl->bsl_iInMap==ULONG(iLayerInShadowMap&255)) {
+        if (itbsl->bsl_iInMap==ULONG(iLayerInShadowMap&255) && !itbsl->bsl_lnInLightSource.IsLinked()) {
           // attach the layer to the light source
           itbsl->bsl_plsLightSource = this;
           ls_lhLayers.AddTail(itbsl->bsl_lnInLightSource);
@@ -113,7 +113,17 @@ void CLightSource::Read_t( CTStream *pstrm)        // throw char *
         }
         iLayerInShadowMapCurrent++;
       }
-      // a layer that is not found was dark
+      // a layer that is not found was dark, but the ambient light of a sun counts there too
+      if (!bLayerFound && iLayerInShadowMap!=255 && HasAmbient() && (pbpo->bpo_ulFlags&BPOF_HASDIRECTIONALAMBIENT)) {
+        CBrushShadowLayer *pbsl = new CBrushShadowLayer;
+        pbsl->bsl_ulFlags = BSLF_CALCULATED|BSLF_ALLDARK;
+        pbsl->bsl_iInMap = iLayerInShadowMap;
+        pbsl->bsl_colLastAnim = 0x12345678;
+        pbsl->bsl_pbsmShadowMap = pbsm;
+        pbsl->bsl_plsLightSource = this;
+        pbsm->bsm_lhLayers.AddTail(pbsl->bsl_lnInShadowMap);
+        ls_lhLayers.AddTail(pbsl->bsl_lnInLightSource);
+      }
     }
   }
 }

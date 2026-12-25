@@ -21,6 +21,14 @@ static struct Buffer {
     long at, size;
 } buffers[BUFFERS];  // the one used last comes first
 
+static unsigned char *memory;  // of all of them
+
+// 96 KB for something else until the next reading
+unsigned char *Sam_DiscMemory(void) {
+    for (int i = 0; i < BUFFERS; ++i) buffers[i].size = 0;
+    return memory;
+}
+
 static long Raw(void *to, long at, long size) {
     samDiscReads++;
     samDiscBytes += size;
@@ -36,10 +44,8 @@ bool Sam_ReadArchive(const char *name, long at, void *to, long size) {
         if (file != FILEHND_INVALID) fs_close(file);
         file = fs_open(name, O_RDONLY);
         fileName = file == FILEHND_INVALID ? NULL : name;
-        for (int i = 0; i < BUFFERS; ++i) {
-            buffers[i].size = 0;
-            if (!buffers[i].data) buffers[i].data = (unsigned char *)memalign(32, BUFFER);
-        }
+        if (!memory) memory = (unsigned char *)memalign(32, BUFFERS * BUFFER);
+        for (int i = 0; i < BUFFERS; ++i) buffers[i].size = 0, buffers[i].data = memory + i * BUFFER;
     }
     if (!fileName) return false;
     unsigned char *out = (unsigned char *)to;
