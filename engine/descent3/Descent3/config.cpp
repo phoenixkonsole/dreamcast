@@ -306,7 +306,6 @@
 #include "gameloop.h"
 #include "args.h"
 
-#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <vector>
@@ -340,103 +339,16 @@ std::vector<tVideoResolution> Video_res_list = {{512, 384},
                                                 {3440, 1440},
                                                 {3840, 1600}};
 
-int Default_resolution_id = 7; // 1280x720 in the default list
+int Default_resolution_id = 0;
 int Current_video_resolution_id = Default_resolution_id;
 float Render_FOV_setting = 72.0f;
 bool Game_fullscreen = true;
 int Display_id = 0;
 
 void ConfigureDisplayResolutions() {
-  int display_count = 0;
-  SDL_DisplayID *displays = SDL_GetDisplays(&display_count);
-  if (!displays) {
-    return;
-  }
-
-  std::set<tVideoResolution> resolutions;
-  for (int d = 0; d < display_count; d++) {
-    SDL_DisplayID display_id = displays[d];
-
-    int modes_count = 0;
-    SDL_DisplayMode **modes = SDL_GetFullscreenDisplayModes(display_id, &modes_count);
-    if (!modes) {
-      return;
-    }
-    for (int modes_id = 0; modes_id < modes_count; modes_id++) {
-      SDL_DisplayMode *mode = modes[modes_id];
-      resolutions.emplace(tVideoResolution{static_cast<uint16_t>(mode->w), static_cast<uint16_t>(mode->h)});
-    }
-
-    SDL_free(modes);
-  }
-
-  // Take width and height argument into account
-  int widtharg = FindArg("-Width");
-  int heightarg = FindArg("-Height");
-
-  if (widtharg && !heightarg) {
-    LOG_ERROR << "Specify '-Height' argument when setting '-Width'";
-  }
-  if (heightarg && !widtharg) {
-    LOG_ERROR << "Specify '-Width' argument when setting '-Height'";
-  }
-
-  // Use the first display by default, or the one specified by "-display"
-  int display_arg = FindArg("-display");
-  int display_num = 0;
-  if (display_arg != 0) {
-    if (const char *arg_index_str = GetArg(display_arg + 1); arg_index_str == nullptr) {
-      LOG_WARNING << "No parameter for -display given";
-    } else {
-      int arg_index = atoi(arg_index_str);
-      if ((arg_index < 0) || (arg_index >= display_count)) {
-        LOG_WARNING.printf("Parameter for -display must be in the range 0..%i", display_count - 1);
-      } else {
-        display_num = arg_index;
-      }
-    }
-  }
-
-  Display_id = displays[display_num];
-
-  // Use either the CLI-provided resolution or the current display resolution as default
-  tVideoResolution current_resolution;
-  if (widtharg && heightarg) {
-    current_resolution.width = static_cast<unsigned short>(atoi(GameArgs[widtharg + 1]));
-    current_resolution.height = static_cast<unsigned short>(atoi(GameArgs[heightarg + 1]));
-    resolutions.emplace(current_resolution);
-  } else {
-    const SDL_DisplayMode *current_mode = SDL_GetCurrentDisplayMode(Display_id);
-    current_resolution.width = static_cast<unsigned short>(current_mode->w);
-    current_resolution.height = static_cast<unsigned short>(current_mode->h);
-  }
-
-  // Fill in Video_res_list from the set of unique resolutions
-  std::vector<tVideoResolution> resolutions_vec;
-  std::copy(resolutions.begin(), resolutions.end(), std::back_inserter(resolutions_vec));
-  if (resolutions_vec.empty()) {
-    return;
-  }
-  Video_res_list = std::move(resolutions_vec);
-  SDL_free(displays);
-
-  // Find the index of the current screen resolution in the list
-  auto current_res_id = std::find(Video_res_list.begin(), Video_res_list.end(), current_resolution);
-  if (current_res_id != Video_res_list.end()) {
-    Default_resolution_id = static_cast<int>(current_res_id - Video_res_list.begin());
-  } else {
-    Default_resolution_id = Video_res_list.size() - 1; // default to the highest supported resolution
-  }
-
-  int tmp;
-  if (!Database->read_int("RS_resolution", &tmp)) {
-    // Only override resolution id if the value was not found in the settings
-    Current_video_resolution_id = Default_resolution_id;
-  }
-
-  LOG_DEBUG << "Resolution configured to w=" << Video_res_list[Current_video_resolution_id].width
-            << "h=" << Video_res_list[Current_video_resolution_id].height << " (id " << Current_video_resolution_id
-            << ")";
+  // One mode only: the Dreamcast draws 640x480.
+  Video_res_list = {{640, 480}};
+  Default_resolution_id = Current_video_resolution_id = 0;
 }
 
 tDetailSettings Detail_settings;

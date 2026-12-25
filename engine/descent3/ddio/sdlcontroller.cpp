@@ -535,7 +535,7 @@ bool sdlgameController::get_packet(int id, ct_packet *packet, ct_format alt_form
       val = get_axis_value(controller, value, alt_format, (m_ElementList[id].flags[i] & CTFNF_INVERT) ? true : false);
       if (m_ElementList[id].flags[i] & CTFNF_INVERT) {
         if (alt_format == ctDigital) {
-          val = (std::abs(val) < SDL_FLT_EPSILON) ? 1.0f : 0.0f;
+          val = (std::abs(val) < 1.1920928955078125e-07F) ? 1.0f : 0.0f;
         } else if (alt_format == ctAnalog) {
           val = -val;
         }
@@ -562,7 +562,7 @@ bool sdlgameController::get_packet(int id, ct_packet *packet, ct_format alt_form
       val = 0.0f;
     }
 
-    if (std::abs(val) > SDL_FLT_EPSILON) {
+    if (std::abs(val) > 1.1920928955078125e-07F) {
       if (m_ElementList[id].ctype[i] == ctMouseAxis && value == CT_Y_AXIS && mouselook_enabled())
         packet->flags |= CTPK_MOUSELOOK_Y;
       break;
@@ -570,7 +570,7 @@ bool sdlgameController::get_packet(int id, ct_packet *packet, ct_format alt_form
   }
 
 skip_packet_read:
-  if (std::abs(val) > SDL_FLT_EPSILON)
+  if (std::abs(val) > 1.1920928955078125e-07F)
     packet->flags |= CTPK_ELEMENTACTIVE;
 
   packet->value = val;
@@ -819,7 +819,7 @@ void sdlgameController::extctl_getpos(int id) {
   //	handle buttons
   for (int i = 0; i < CT_MAX_BUTTONS; i++) {
     //	case if we read time before doing this again.
-    if ((ji.buttons & (1 << i)) && (std::abs(m_ExtCtlStates[id].btnstarts[i]) < SDL_FLT_EPSILON))
+    if ((ji.buttons & (1 << i)) && (std::abs(m_ExtCtlStates[id].btnstarts[i]) < 1.1920928955078125e-07F))
       m_ExtCtlStates[id].btnstarts[i] = timer_val;
     if ((ji.buttons & (1 << i)) && !(m_ExtCtlStates[id].buttons & (1 << i))) {
       m_ExtCtlStates[id].btnpresses[i]++;
@@ -844,7 +844,7 @@ void sdlgameController::mouse_geteval() {
     return;
   }
 
-  if (std::abs(g_accum_frame_time) > SDL_FLT_EPSILON)
+  if (std::abs(g_accum_frame_time) > 1.1920928955078125e-07F)
     return;
 
   btnmask = (unsigned)ddio_MouseGetState(&x, &y, &dx, &dy);
@@ -1226,7 +1226,7 @@ float sdlgameController::get_axis_value(int8_t controller, uint8_t axis, ct_form
 
     axis++;
 
-    if ((axis == CT_X_AXIS) && (ctldev->id == CTID_MOUSE) && (std::abs(val) > SDL_FLT_EPSILON)) {
+    if ((axis == CT_X_AXIS) && (ctldev->id == CTID_MOUSE) && (std::abs(val) > 1.1920928955078125e-07F)) {
       matrix orient;
 
       if (!(Players[Player_num].controller_bitflags & PCBF_HEADINGLEFT)) {
@@ -1249,7 +1249,7 @@ float sdlgameController::get_axis_value(int8_t controller, uint8_t axis, ct_form
       ObjSetOrient(&Objects[Players[Player_num].objnum], &Objects[Players[Player_num].objnum].orient);
       return 0;
     }
-    if ((axis == CT_Y_AXIS) && (ctldev->id == CTID_MOUSE) && (std::abs(val) > SDL_FLT_EPSILON)) {
+    if ((axis == CT_Y_AXIS) && (ctldev->id == CTID_MOUSE) && (std::abs(val) > 1.1920928955078125e-07F)) {
       matrix orient;
 
       if (!(Players[Player_num].controller_bitflags & PCBF_PITCHUP)) {
@@ -1404,7 +1404,7 @@ void sdlgameController::parse_ctl_file(int devnum, const char *ctlname) {
        ++base_directories_iterator) {
     // parse each file until we find a name match, no name match, just return
     ddio_DoForeachFile(
-        *base_directories_iterator, std::regex(".*\\.ctl"), [this, &devnum, &ctlname](const std::filesystem::path &path) {
+        *base_directories_iterator, d3_regex(".*\\.ctl"), [this, &devnum, &ctlname](const std::filesystem::path &path) {
           InfFile file;
           bool found_name = false;
 

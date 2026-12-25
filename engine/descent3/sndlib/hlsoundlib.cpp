@@ -464,7 +464,7 @@
 #include "voice.h"
 #include "descent.h"
 
-#include "sdlsound.h"
+#include "d3_sound.h"
 
 hlsSystem Sound_system;
 char Sound_quality = SQT_NORMAL;

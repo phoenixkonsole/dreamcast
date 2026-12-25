@@ -1048,7 +1048,7 @@ static inline int count_missions(const std::vector<std::filesystem::path> &missi
   int c = 0;
 
   for (const auto &missions_directory : missions_directories) {
-    ddio_DoForeachFile(missions_directory, std::regex(".*\\.mn3"), [&c](const std::filesystem::path &path) {
+    ddio_DoForeachFile(missions_directory, d3_regex(".*\\.mn3"), [&c](const std::filesystem::path &path) {
       if (stricmp(PATH_TO_CSTR(path.filename()), "d3_2.mn3") == 0)
         return;
       LOG_DEBUG.printf("Mission path: %s", PATH_TO_CSTR(path));
@@ -1074,7 +1074,7 @@ static inline int generate_mission_listbox(newuiListBox *lb, std::vector<std::fi
   int c = 0;
   for (const auto &missions_directory : missions_directories) {
     ddio_DoForeachFile(
-        missions_directory, std::regex(".*\\.mn3"), [&c, &lb, &filelist](const std::filesystem::path &path) {
+        missions_directory, d3_regex(".*\\.mn3"), [&c, &lb, &filelist](const std::filesystem::path &path) {
           tMissionInfo msninfo{};
           if (stricmp(PATH_TO_CSTR(path.filename()), "d3_2.mn3") == 0)
           return;

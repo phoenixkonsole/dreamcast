@@ -1677,21 +1677,21 @@ std::vector<std::string> PltGetPilots(std::string ignore_filename, int display_d
   // clear list
   PltClearList();
 
-  std::regex wildcard;
+  d3_regex wildcard;
   std::vector<std::string> result;
 
   for (int loop_count = 0; loop_count < loop; loop_count++) {
     switch (display_default_configs) {
     case 0:
       ASSERT(loop_count == 0);
-      wildcard = std::regex(".+\\.plt");
+      wildcard = d3_regex(".+\\.plt");
       break;
     case 1:
-      wildcard = (loop_count == 0) ? std::regex(".+\\.plt") : std::regex(".+\\.pld");
+      wildcard = (loop_count == 0) ? d3_regex(".+\\.plt") : d3_regex(".+\\.pld");
       break;
     case 2:
       ASSERT(loop_count == 0);
-      wildcard = std::regex(".+\\.pld");
+      wildcard = d3_regex(".+\\.pld");
       break;
     default:
       Int3();
@@ -2032,7 +2032,7 @@ bool UpdateGraphicsListbox(newuiListBox *lb, const std::filesystem::path &select
   lb->RemoveAll();
   Custom_images.clear();
 
-  ddio_DoForeachFile(LocalCustomGraphicsDir, std::regex(".+\\.o[ag]f"), [](const std::filesystem::path& path){
+  ddio_DoForeachFile(LocalCustomGraphicsDir, d3_regex(".+\\.o[ag]f"), [](const std::filesystem::path& path){
     Custom_images.push_back(path.filename());
   });
 
@@ -2074,7 +2074,7 @@ void UpdateAudioTauntBoxes(newuiComboBox *audio1_list, newuiComboBox *audio2_lis
   // free up allocated memory
   Audio_taunts.clear();
 
-  ddio_DoForeachFile(LocalCustomSoundsDir, std::regex(".+\\.osf"),
+  ddio_DoForeachFile(LocalCustomSoundsDir, d3_regex(".+\\.osf"),
                      [](const std::filesystem::path &path) { Audio_taunts.push_back(path.filename()); });
 
   // Add <None> to both boxes

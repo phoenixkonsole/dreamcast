@@ -312,7 +312,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
-#include <regex>
 #include <string>
 
 #include "args.h"
@@ -444,7 +443,7 @@ int MainMultiplayerMenu() {
   std::vector<std::string> dllnames;
 
   for (const auto &online_directory : cf_LocateMultiplePaths("online")) {
-    ddio_DoForeachFile(online_directory, std::regex(".*\\.d3c"),
+    ddio_DoForeachFile(online_directory, d3_regex(".*\\.d3c"),
                        [&dllnames](const std::filesystem::path &path) {
                          std::string filename = path.stem().string();
 

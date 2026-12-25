@@ -1,0 +1,27 @@
+// Services each platform provides (dc_*.cpp or host_*.cpp).
+#pragma once
+#include <cstdint>
+
+#ifndef PORT_WRITE_DIR
+#ifdef __DREAMCAST__
+#define PORT_WRITE_DIR "/ram"
+#else
+#define PORT_WRITE_DIR "/tmp/d3-write"
+#endif
+#endif
+
+const char *port_GameDir();
+void port_Init();
+[[noreturn]] void port_Exit();
+int64_t port_TimeUS();
+void port_SleepMS(int ms);
+
+// The controller as the engine's joystick 1. Axes -32767..32767.
+struct PortJoy {
+  bool present;
+  int x, y;       // stick
+  int left, right; // triggers, 0..32767
+  unsigned buttons;
+  unsigned pov;   // JOYPOV_*
+};
+void port_ReadJoy(PortJoy *joy);

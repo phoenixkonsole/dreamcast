@@ -916,7 +916,6 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
-#include <regex>
 
 #include "gametexture.h"
 #include "object.h"
@@ -2083,7 +2082,7 @@ void SetupTempDirectory(void) {
 }
 
 void DeleteTempFiles() {
-  ddio_DoForeachFile(Descent3_temp_directory, std::regex("d3[smocti].+\\.tmp"), [](const std::filesystem::path &path) {
+  ddio_DoForeachFile(Descent3_temp_directory, d3_regex("d3[smocti].+\\.tmp"), [](const std::filesystem::path &path) {
     std::error_code ec;
     std::filesystem::remove(path, ec);
     LOG_WARNING_IF(ec).printf("Unable to remove temporary file %s: %s\n", PATH_TO_CSTR(path),

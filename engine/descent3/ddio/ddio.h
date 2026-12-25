@@ -194,7 +194,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <regex>
 
 #include "chrono_timer.h"
 #include "ddio_common.h"
@@ -364,6 +363,14 @@ std::vector<std::filesystem::path> ddio_GetSysRoots();
 //		the last argument in the list of sub dirs *MUST* be NULL to terminate the list
 void ddio_MakePath(char *newPath, const char *absolutePathHeader, const char *subDir, ...) VA_SENTINEL;
 
+// Just enough of a regular expression for file names: . \\. [abc] * +
+struct d3_regex {
+  const char *expr = "";
+  d3_regex() = default;
+  explicit d3_regex(const char *e) : expr(e) {}
+  bool matches(const char *s) const;
+};
+
 /**
  * Execute function for each file that matches to regex
  * @param search_path base directory
@@ -371,7 +378,7 @@ void ddio_MakePath(char *newPath, const char *absolutePathHeader, const char *su
  * @param func function callback
  * @return number of processed files
  */
-void ddio_DoForeachFile(const std::filesystem::path &search_path, const std::regex &regex,
+void ddio_DoForeachFile(const std::filesystem::path &search_path, const d3_regex &regex,
                        const std::function<void(std::filesystem::path)> &func);
 
 /**

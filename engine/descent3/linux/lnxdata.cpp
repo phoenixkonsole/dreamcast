@@ -44,11 +44,9 @@
 #include <cstring>
 #include <filesystem>
 
-#include <SDL3/SDL.h>
 
 #if defined(POSIX)
 #include <unistd.h>
-#include <pwd.h>
 #else
 #include <windows.h>
 #include <Lmcons.h>
@@ -217,21 +215,7 @@ bool oeLnxAppDatabase::write(const char *label, int entry) {
 
 // get the current user's name from the os
 void oeLnxAppDatabase::get_user_name(char *buffer, size_t *size) {
-#if defined(POSIX)
-  struct passwd *pwuid = getpwuid(geteuid());
-
-  if ((pwuid != nullptr) && (pwuid->pw_name != nullptr)) {
-    strncpy(buffer, pwuid->pw_name, (*size) - 1);
-    buffer[(*size) - 1] = '\0';
-    *size = strlen(buffer);
-  } else {
-    strncpy(buffer, "Unknown", (*size) - 1);
-    buffer[(*size) - 1] = '\0';
-    *size = strlen(buffer);
-  }
-#else
-DWORD unamelen = 0;
-GetUserName(buffer, &unamelen);
-*size = static_cast<size_t>(unamelen);
-#endif
+  strncpy(buffer, "Pilot", *size - 1);
+  buffer[*size - 1] = '\0';
+  *size = strlen(buffer);
 }

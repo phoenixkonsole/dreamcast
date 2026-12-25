@@ -332,13 +332,13 @@ typedef void DLLFUNCCALL (*DLLMultiCall_fp)(int eventnum);
 typedef void DLLFUNCCALL (*DLLMultiScoreCall_fp)(int eventnum, void *data);
 typedef void DLLFUNCCALL (*DLLMultiInit_fp)(int *api_fp);
 typedef void DLLFUNCCALL (*DLLMultiClose_fp)();
-typedef void DLLFUNCCALL (*DLLMultiInitLogger_fp)(plog::Severity severity, plog::IAppender* appender);
+typedef void DLLFUNCCALL (*DLLMultiInitLogger_fp)(plog::Severity severity, void *appender);
 #else
 typedef void(DLLFUNCCALL *DLLMultiCall_fp)(int eventnum);
 typedef void(DLLFUNCCALL *DLLMultiScoreCall_fp)(int eventnum, void *data);
 typedef void(DLLFUNCCALL *DLLMultiInit_fp)(int *api_fp);
 typedef void(DLLFUNCCALL *DLLMultiClose_fp)();
-typedef void(DLLFUNCCALL *DLLMultiInitLogger_fp)(plog::Severity severity, plog::IAppender* appender);
+typedef void(DLLFUNCCALL *DLLMultiInitLogger_fp)(plog::Severity severity, void *appender);
 #endif
 DLLMultiScoreCall_fp DLLMultiScoreCall = nullptr;
 DLLMultiCall_fp DLLMultiCall = nullptr;
@@ -610,7 +610,7 @@ int LoadMultiDLL(const char *name) {
     FreeMultiDLL();
 
   std::filesystem::path dll_path_name = cf_GetWritableBaseDirectory() / "online";
-  ddio_DoForeachFile(dll_path_name, std::regex(".+\\.tmp"), [](const std::filesystem::path& path, ...) {
+  ddio_DoForeachFile(dll_path_name, d3_regex(".+\\.tmp"), [](const std::filesystem::path& path, ...) {
     std::error_code ec;
     std::filesystem::remove(path, ec);
     if (ec) {
@@ -681,7 +681,7 @@ loaddll:
     mod_GetLastError();
     LOG_WARNING << "Couldn't get a handle to the dll function DLLMultiInitLogger!";
   } else {
-    DLLMultiInitLogger(plog::get()->getMaxSeverity(), plog::get());
+    DLLMultiInitLogger(plog::maxSeverity, nullptr);
   }
 
   if (first) {

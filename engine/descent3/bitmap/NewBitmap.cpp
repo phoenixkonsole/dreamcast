@@ -20,7 +20,6 @@
 #include "NewBitmap.h"
 #include "pserror.h"
 
-#include <stb_image_write.h>
 
 NewBitmap::NewBitmap(uint32_t w, uint32_t h, PixelDataFormat format, bool flippedY)
     : _w(w), _h(h), _format(format), _flippedY(flippedY), _data(allocateData(w, h, format)) {
@@ -52,6 +51,5 @@ bool NewBitmap::saveAsPNG(const char *filePath) {
   // TODO: Support more formats? stb_write supports at least RGB and RGBA
   ASSERT(_format == PixelDataFormat::RGBA32);
 
-  stbi_flip_vertically_on_write(_flippedY);
-  return stbi_write_png(filePath, _w, _h, getNumComponents(), _data.get(), getStride()) == 0;
+  return false; // no PNG writer in this port
 }

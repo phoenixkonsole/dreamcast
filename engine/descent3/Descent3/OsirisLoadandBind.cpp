@@ -874,6 +874,14 @@ void Osiris_UnloadLevelModule(void) {
 //				0-x which extracted script id it is
 int get_full_path_to_module(const std::filesystem::path &module_name, std::filesystem::path &fullpath,
                             std::filesystem::path &basename) {
+#ifdef D3_PORT
+  // Scripts are part of the program here.
+  basename = module_name.stem();
+  if (!mod_IsBuiltin(module_name))
+    return -2;
+  fullpath = basename;
+  return 0;
+#endif
   std::filesystem::path ppath;
   std::filesystem::path adjusted_name, adjusted_fname;
 
@@ -3063,6 +3071,9 @@ void Osiris_RestoreMemoryChunks(CFILE *file) {
 void _clearextractedall(void) { Osiris_ClearExtractedScripts(false); }
 
 int Osiris_ExtractScriptsFromHog(int library_handle, bool is_mission_hog) {
+#ifdef D3_PORT
+  return 0;
+#endif
   if (library_handle == 0)
     return 0;
 

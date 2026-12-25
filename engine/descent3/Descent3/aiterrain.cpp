@@ -48,12 +48,14 @@
  * $NoKeywords: $
  */
 
+#include <cassert>
 #include "cstdint"
 #include <cstring>
 
 #include "vecmat.h"
 #include "terrain.h"
 #include "pserror.h"
+#include <cassert>
 #include "aiterrain.h"
 
 #define AI_MAX_SEGS_CHECKED 200

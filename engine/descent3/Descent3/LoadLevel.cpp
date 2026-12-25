@@ -1409,7 +1409,7 @@ struct tConvertObject {
   uint8_t flag;
 };
 
-const tConvertObject object_convert[] = {
+tConvertObject object_convert[] = {
 #ifdef DEMO
     {OBJ_POWERUP, -2, "Blackshark", CONV_MULTI | CONV_SINGLE},
     {OBJ_POWERUP, -2, "ImpactMortar", 0},

@@ -97,7 +97,7 @@ typedef void DLLFUNCCALL (*DLLGameClose_fp)();
 typedef void DLLFUNCCALL (*DLLGameGetName_fp)(char *buffer, int maxsize);
 typedef void DLLFUNCCALL (*DLLGameGetDesc_fp)(char **buffer, int maxsize, int lines);
 typedef void DLLFUNCCALL (*DLLGetGameInfo_fp)(tDLLOptions *options);
-typedef void DLLFUNCCALL (*DLLLoggerInit_fp)(plog::Severity severity, plog::IAppender* appender);
+typedef void DLLFUNCCALL (*DLLLoggerInit_fp)(plog::Severity severity, void *appender);
 #else
 typedef void(DLLFUNCCALL *DLLGameCall_fp)(int eventnum, dllinfo *data);
 typedef void(DLLFUNCCALL *DLLGameInit_fp)(int *api_func, uint8_t *all_ok, int num_teams_to_use);
@@ -105,7 +105,7 @@ typedef void(DLLFUNCCALL *DLLGameClose_fp)();
 typedef void(DLLFUNCCALL *DLLGameGetName_fp)(char *buffer, int maxsize);
 typedef void(DLLFUNCCALL *DLLGameGetDesc_fp)(char **buffer, int maxsize, int lines);
 typedef void(DLLFUNCCALL *DLLGetGameInfo_fp)(tDLLOptions *options);
-typedef void(DLLFUNCCALL *DLLLoggerInit_fp)(plog::Severity severity, plog::IAppender* appender);
+typedef void(DLLFUNCCALL *DLLLoggerInit_fp)(plog::Severity severity, void *appender);
 #endif
 DLLGameCall_fp DLLGameCall = nullptr;
 DLLGameInit_fp DLLGameInit = nullptr;
@@ -688,7 +688,7 @@ int LoadGameDLL(const char *name, int num_teams_to_use) {
     mod_GetLastError();
     LOG_WARNING << "Couldn't get a handle to the dll function DLLLoggerInit!";
   } else {
-    DLLLoggerInit(plog::get()->getMaxSeverity(), plog::get());
+    DLLLoggerInit(plog::maxSeverity, nullptr);
   }
 
   if (first) {

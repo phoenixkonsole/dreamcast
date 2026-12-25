@@ -859,13 +859,13 @@ bool LoadMission(const std::filesystem::path& mssn) {
   Times_game_restored = 0;
   LOG_INFO << "In LoadMission()";
 #ifdef DEMO
-  if (stricmp(mssn, "d3demo.mn3") == 0)
+  if (stricmp(PATH_TO_CSTR(mssn), "d3demo.mn3") == 0)
     return DemoMission(0);
-  else if (stricmp(mssn, "polaris.d3l") == 0)
+  else if (stricmp(PATH_TO_CSTR(mssn), "polaris.d3l") == 0)
     return DemoMission(1);
-  else if (stricmp(mssn, "thecore.d3l") == 0)
+  else if (stricmp(PATH_TO_CSTR(mssn), "thecore.d3l") == 0)
     return DemoMission(2);
-  else if (stricmp(mssn, "taurus.d3l") == 0)
+  else if (stricmp(PATH_TO_CSTR(mssn), "taurus.d3l") == 0)
     return DemoMission(3);
 #else
 
