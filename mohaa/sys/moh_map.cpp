@@ -41,6 +41,8 @@ const char *Map::open(const char *path) {
     }
     get("INDX", indexes); get("NBOX", nodes); get("LBOX", leafs); get("LSTA", leafModels); get("MODL", movers);
     get("MPAR", parts); get("MVER", meshVerts); get("MIDX", meshIndexes); get("MPLA", placed); get("MLIT", light);
+    get("FMSH", figures); get("FSRF", figureSurfaces); get("FVRT", figureVerts); get("FXTR", extras);
+    get("FIDX", figureIndexes); get("FMAT", figureMaterials); get("LGRD", grid);
     get("INFO", info); get("MATS", materials);
     if (bad) return bad;
     if (info.count != 1) return "INFO";
@@ -51,5 +53,59 @@ const char *Map::open(const char *path) {
     }
     for (size_t i = 0; i < movers.count; ++i)
         if (movers[i].surface < 0 || movers[i].surfaces < 0 || size_t(movers[i].surface) + movers[i].surfaces > surfaces.count) return "MODL";
+    for (size_t i = 0; i < figureSurfaces.count; ++i) {
+        const FigureSurface &s = figureSurfaces[i];
+        if (s.vert + s.verts > figureVerts.count || s.extra + s.blended > extras.count || s.index + s.indexes > figureIndexes.count) return "FSRF";
+    }
     return nullptr;
+}
+
+namespace {
+// tools/figures.py, name_hash()
+uint32_t hash(const char *name) {
+    const char *end = strrchr(name, '.');
+    if (end && strchr(end, '/')) end = nullptr;
+    uint32_t h = 0x811c9dc5;
+    for (char before = '/'; *name && name != end; ++name) {
+        char c = *name == '\\' ? '/' : *name >= 'A' && *name <= 'Z' ? *name + 32 : *name;
+        if (c != '/' || before != '/') h = (h ^ uint8_t(c)) * 0x01000193;
+        before = c;
+    }
+    return h;
+}
+template <class T> int find(const List<T> &list, uint32_t h) {
+    size_t low = 0, high = list.count;
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        if (list[middle].hash < h) low = middle + 1; else high = middle;
+    }
+    return low < list.count && list[low].hash == h ? int(low) : -1;
+}
+}
+
+int Map::figure(const char *path) const { return find(figures, hash(path)); }
+int Map::material(const char *shader) const {
+    int i = find(figureMaterials, hash(shader));
+    return i < 0 ? -1 : int(figureMaterials[i].material);
+}
+
+void Map::lightAt(Vec p, float rgb[3]) const {
+    const LightGrid &g = *reinterpret_cast<const LightGrid *>(grid.data);
+    const uint8_t *body = reinterpret_cast<const uint8_t *>(g.column + g.wide * g.deep);
+    float fx = (p.x - g.low.x) / g.step - 0.5f, fy = (p.y - g.low.y) / g.step - 0.5f;
+    int z = int((p.z - g.low.z) / g.up), x = int(fx), y = int(fy);
+    float sum = 0;
+    fx -= x; fy -= y;
+    rgb[0] = rgb[1] = rgb[2] = 0;
+    for (int i = 0; i < 4; ++i) {
+        int cx = x + (i & 1), cy = y + (i >> 1);
+        if (cx < 0 || cy < 0 || cx >= g.wide || cy >= g.deep) continue;
+        const uint8_t *c = body + g.column[cx * g.deep + cy];
+        if (z < c[0] || z >= c[0] + c[1] || !c[2 + z - c[0]]) continue;     // inside of a wall
+        const uint8_t *colour = g.colours[c[2 + z - c[0]]];
+        float w = (i & 1 ? fx : 1 - fx) * (i >> 1 ? fy : 1 - fy) + 0.001f;
+        for (int k = 0; k < 3; ++k) rgb[k] += colour[k] * w;
+        sum += w;
+    }
+    for (int k = 0; k < 3; ++k) rgb[k] = sum > 0 ? rgb[k] / sum : 90;
 }

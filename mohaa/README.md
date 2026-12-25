@@ -22,8 +22,9 @@ Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 | Skripte der Karte, Auslöser, Ziele, Fundstücke | ✅ |
 | Bewegliche Kartenteile (Mauern, die zerbrechen) | ✅, Türen kommen in der Demokarte nicht als Kartenteile vor |
 | Spielerbewegung und Kollision der Engine | ✅ |
-| Gegner | denken und handeln, sind aber noch **unsichtbar** |
-| Figuren, Fahrzeuge, Waffen, Effekte im Bild | fehlt |
+| Soldaten, Fahrzeuge, Waffen, Gegenstände | ✅, mit dem Skelett und den Bewegungen des Spiels |
+| Waffe und Hände in der Ich-Ansicht | ✅ |
+| Effekte (Mündungsfeuer, Einschläge, Rauch) | fehlt |
 | Ton, Menüs, Anzeigen, Speichern | fehlt |
 | Karten der Vollversion (BSP-Version 19) | fehlt |
 
@@ -55,13 +56,13 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 | | |
 |---|---:|
 | Laden bis zum Spielbeginn | 14,1 s |
-| Programm (Code, Daten, BSS) | 3,9 MB |
-| Belegter Speicher im Spiel | 12,3 MB, 0,25 MB nie angefordert |
-| Texturen und Lightmaps im Videospeicher | 2,2 MB, danach 1,3 MB frei |
+| Programm (Code, Daten, BSS) | 3,6 MB |
+| Belegter Speicher im Spiel | 12,5 MB, 0,35 MB nie angefordert |
+| Texturen und Lightmaps im Videospeicher | 3,2 MB, danach 0,35 MB frei |
 | Ein Spielschritt (20 je Sekunde) | etwa 10 ms |
-| Bilder je Sekunde beim Gehen | 40 bis 50 |
+| Bilder je Sekunde beim Gehen | etwa 35 bis 40 |
 
-Der Speicher ist fast voll. Figuren und Ton brauchen weitere Einsparungen.
+Der Speicher ist fast voll. Der Ton muss deshalb in den Speicher des Soundchips.
 
 Werkzeuge: `tools/tour.sh` spielt eine Test-Disc in Flycast und macht Bilder,
 die Schritte dafür stehen in `walk.txt` (siehe `sys/moh_dc.cpp`).

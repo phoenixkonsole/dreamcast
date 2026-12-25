@@ -193,6 +193,12 @@ NET
 							// server for delta comrpession and ping estimation
 #define	PACKET_MASK		(PACKET_BACKUP-1)
 
+#ifdef MOHAA_PORT
+#define MAX_CHANNEL_BUFFER 4 // no network
+#else
+#define MAX_CHANNEL_BUFFER MAX_MSGLEN
+#endif
+
 #define	MAX_PACKET_USERCMDS		32		// max number of usercmd_t in a packet
 
 #define	PORT_ANY			-1
@@ -289,14 +295,14 @@ typedef struct {
 	// incoming fragment assembly buffer
 	int			fragmentSequence;
 	int			fragmentLength;	
-	byte		fragmentBuffer[MAX_MSGLEN];
+	byte		fragmentBuffer[MAX_CHANNEL_BUFFER];
 
 	// outgoing fragment buffer
 	// we need to space out the sending of large fragmented messages
 	qboolean	unsentFragments;
 	size_t		unsentFragmentStart;
 	size_t		unsentLength;
-    byte		unsentBuffer[MAX_MSGLEN];
+    byte		unsentBuffer[MAX_CHANNEL_BUFFER];
 
     int			challenge;
     int			lastSentTime;

@@ -22,7 +22,12 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "q_shared.h"
 #include "qcommon.h"
 
+#ifdef MOHAA_PORT // 57 KB that nobody needs without a network
+static huffman_t *msgHuffData;
+#define msgHuff (*msgHuffData)
+#else
 huffman_t msgHuff;
+#endif
 
 qboolean msgInit = qfalse;
 
@@ -4256,6 +4261,9 @@ void MSG_initHuffman( void ) {
 	int i,j;
 
 	msgInit = qtrue;
+#ifdef MOHAA_PORT
+	msgHuffData = (huffman_t *)Z_Malloc( sizeof( huffman_t ) );
+#endif
 	Huff_Init(&msgHuff);
 	for(i=0;i<256;i++) {
 		for (j=0;j<msg_hData[i];j++) {

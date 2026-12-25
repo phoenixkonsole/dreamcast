@@ -26,7 +26,7 @@ bake: $(OUT)/bake/mohbake
 define rules
 $(OUT)/$(1)/$(2)/%.c.o: $(E)/%.c
 	@mkdir -p $$(dir $$@)
-	@$$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) $(3) $$< -o $$@
+	@$$($(1)_CC) -c $$($(1)_OPT) $$($(1)_COPT) $$(FLAGS) $(3) $$< -o $$@
 $(OUT)/$(1)/$(2)/%.cpp.o: $(E)/%.cpp
 	@mkdir -p $$(dir $$@)
 	@$$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $(3) $$< -o $$@
@@ -70,6 +70,7 @@ dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 dc_OPT   ?= -Os -fstack-usage
+dc_COPT  := -fno-unwind-tables -fno-asynchronous-unwind-tables
 dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_map moh_draw moh_view moh_dc moh_sample
 $(eval $(call platform,host))
 $(eval $(call platform,bake))

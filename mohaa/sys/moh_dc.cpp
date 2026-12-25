@@ -92,8 +92,8 @@ PlayInput played(float seconds) {
     if (past >= s.seconds) {
         past = 0;
         const playerState_t *ps = SV_GameClientNum(0);
-        printf("[moh] place %d at %d %d %d turned %d %d: %d surfaces, %d models, %d movers, %d vertices, %d dropped\n", ++step,
-               int(ps->origin[0]), int(ps->origin[1]), int(ps->origin[2]), int(ps->viewangles[YAW]), int(ps->viewangles[PITCH]), drawStats.surfaces, drawStats.models, drawStats.movers, drawStats.vertices, drawStats.dropped);
+        printf("[moh] place %d at %d %d %d turned %d %d: %d surfaces, %d models, %d movers, %d figures, %d vertices, %d dropped\n", ++step,
+               int(ps->origin[0]), int(ps->origin[1]), int(ps->origin[2]), int(ps->viewangles[YAW]), int(ps->viewangles[PITCH]), drawStats.surfaces, drawStats.models, drawStats.movers, drawStats.figures, drawStats.vertices, drawStats.dropped);
         thd_sleep(300);
         if (step == stepCount) printf("[moh] tour complete\n");
     }

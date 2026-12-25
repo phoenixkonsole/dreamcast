@@ -34,6 +34,15 @@ aus Kennung, Offset und Länge. Die Strukturen stehen in `sys/moh_map.h`. Baum,
 Sichtbarkeit und Kollision nimmt das Programm aus der Engine. `VERT` ist in
 Stücke zu 4096 Eckpunkten geteilt, eine Fläche liegt immer ganz in einem Stück.
 
+Figuren (`tools/figures.py`): `FMSH` nennt je `.skd` (Hash des Namens) ihre
+Flächen in `FSRF`. Ein Eckpunkt in `FVRT` hat 10 Byte: Position in 1/32 relativ
+zu seinem Knochen, Texturkoordinaten, Richtung, Knochen. Hängt er an zwei
+Knochen, steht der zweite Anteil in `FXTR`. `FMAT` ordnet Shader den Materialien
+zu. Die Zahl der Eckpunkte sinkt über die Detailstufen, die in den `.skd` stehen.
+
+`LGRD`: das Lichtraster der Karte (Lumps 17 bis 19) in Schritten von 128 × 128 ×
+64 statt 32 Einheiten, je Säule nur der Bereich mit Licht.
+
 `map.tex`: alle Texturen nacheinander, auf 32 Byte aufgefüllt, VQ-komprimiert
 (2048 Byte Codebuch, dann ein Byte je 2 × 2 Texel in Twiddled-Reihenfolge).
 
