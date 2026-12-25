@@ -20,7 +20,10 @@ der [Image Creator](tools/gdicreator/README.md).
 > Desktop für den SH-4 mit AROS-, Amiga-, Windows- und Linux-Programmen.
 
 > **Weiterer Port in diesem Zweig:** [Medal of Honor: Allied Assault](mohaa/README.md),
-> bisher die begehbare Karte der Demo, ohne Gegner und Skripte.
+> die Demokarte mit laufenden Skripten, noch ohne sichtbare Figuren und Ton.
+
+> **Weiterer Port in diesem Zweig:** [Serious Sam: The First Encounter](sam/README.md),
+> spielbar mit der Demo in Flycast. Image mit demselben Image Creator.
 
 ## Hauptmenü auf der Dreamcast
 
