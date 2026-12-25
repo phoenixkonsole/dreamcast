@@ -217,7 +217,11 @@ screenBlob_t *idPlayerView::GetScreenBlob() {
 
 #ifdef ID_DREAMCAST_PORT
 void DC_Rumble( float strength );		// dc_input.cpp
+#ifdef DC_HOST_ANALYSIS
+static void DC_ShowView( float, float, unsigned, bool ) {}
+#else
 void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk );	// dc_world.cpp
+#endif
 #endif
 
 /*
