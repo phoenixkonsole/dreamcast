@@ -4,6 +4,8 @@
   others: GPL v3 with additional terms. `1ST_READ.BIN`, `doomscript.wasm`.
   Source code: this repository.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`.
+- **Descent 3**, Outrage Entertainment, Parallax Software and the Descent Developers: GPL v3.
+  `descent3/1ST_READ.BIN`, with the libraries in `engine/descent3/THIRD_PARTY.md`. Source code: this repository.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
   **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
@@ -35,6 +37,8 @@
   andere: GPL v3 mit Zusatzbedingungen. `1ST_READ.BIN`, `doomscript.wasm`.
   Quelltext: dieses Repository.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`.
+- **Descent 3**, Outrage Entertainment, Parallax Software und die Descent Developers: GPL v3.
+  `descent3/1ST_READ.BIN`, mit den Bibliotheken aus `engine/descent3/THIRD_PARTY.md`. Quelltext: dieses Repository.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
   **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**

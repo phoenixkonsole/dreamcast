@@ -464,7 +464,7 @@ void SaveGameDialog() {
         // a name to start with: a controller has no letters
         const time_t now = time(nullptr);
         char when[16];
-        strftime(when, sizeof(when), "%d.%m. %H:%M", localtime(&now));
+        strftime(when, sizeof(when), "%d.%m. %H:%M:%S", localtime(&now));
         snprintf(desc, sizeof(desc), "Level %d  %s", Current_mission.cur_level, when);
       }
 

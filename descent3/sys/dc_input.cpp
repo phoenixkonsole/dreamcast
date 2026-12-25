@@ -138,6 +138,7 @@ void PadInMenu() {
       {CONT_Y, SDLK_TAB},          {CONT_X, SDLK_SPACE}};
   static unsigned was;
   static bool escape;
+  static uint32_t start;
   static int64_t last;
   const int64_t now = port_TimeUS();
   const float t = last && now - last < 200000 ? (now - last) / 1000000.0f : 0;
@@ -170,10 +171,13 @@ void PadInMenu() {
       Move(ix, iy);
     rx -= ix, ry -= iy;
   }
-  // Start opens the menu during the flight
+  // Start opens the menu during the flight, with X held down it saves (F9)
   const bool e = !Menu && (b & ~held & CONT_START);
-  if (e != escape)
-    Key(SDLK_ESCAPE, escape = e);
+  if (e != escape) {
+    if (e)
+      start = b & CONT_X ? SDLK_HID(0x42) : SDLK_ESCAPE;
+    Key(start, escape = e);
+  }
 }
 } // namespace
 
@@ -206,6 +210,8 @@ void port_ReadJoy(PortJoy *j) {
   *j = PortJoy{};
   j->pov = JOYPOV_CENTER;
   j->present = s != nullptr;
+  if (Menu || (s && s->buttons & CONT_START))
+    j->buttons = 128; // X belongs to something else, it is no flare
   if (!s || Menu)
     return;
   j->x = Stick(s->joyx);

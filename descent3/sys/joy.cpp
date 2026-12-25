@@ -12,7 +12,7 @@
 static PortJoy Joy;
 
 static void Read() {
-  enum { A = 1, B = 2, X = 4, Y = 8, C = 16, Z = 32, D = 64 };
+  enum { A = 1, B = 2, X = 4, Y = 8, C = 16, Z = 32, D = 64, OTHER = 128 };
   static bool shift, used;
   static int tap;
   port_ReadJoy(&Joy);
@@ -21,6 +21,7 @@ static void Read() {
   unsigned r = 0;
   if (x && !shift)
     used = false;
+  used |= (b & OTHER) != 0;
   if (x) {
     r |= (b & A ? out(8) : 0) | (b & B ? out(9) : 0) | (b & Y ? out(10) : 0);
     if (Joy.pov == JOYPOV_UP) r |= out(11);

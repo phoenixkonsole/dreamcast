@@ -8,6 +8,7 @@
 //     type <letters>          one after the other, for cheats
 //     warp <n>                into room n, or -1: outside, in front of a building
 //     tour <seconds>          every room for so long
+//     win                     the level is done
 //     shot <name>             asks the test script for a picture
 //     profile                 start to count where the time goes, print it at the end
 //     bitmaps                 list what the pictures take
@@ -24,6 +25,7 @@
 #include "bitmap.h"
 #include "game.h"
 #include "descent.h"
+#include "gamesequence.h"
 #include "joystick.h"
 #include "object.h"
 #include "player.h"
@@ -165,6 +167,8 @@ void Do(const char *c) {
       thd_set_prio(t, 1);
   } else if (!strncmp(c, "input", 5)) {
     test_Input = true;
+  } else if (!strncmp(c, "win", 3)) {
+    SetGameState(GAMESTATE_LVLEND);
   } else if (!strncmp(c, "frame", 5)) {
     test_ListFrame = 2;
   } else if (!strncmp(c, "bitmaps", 7)) {
