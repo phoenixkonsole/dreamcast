@@ -328,7 +328,11 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🟠 GUIs: Stufen mit Alpha-Maske verlieren die Form der Maske (nur ihre
   Stärke bleibt), Videos fehlen, Anzeigen auf Waffen fehlen
 - 🟠 Effekte über das ganze Bild (Berserk, Doppelsicht, Hitzeflimmern)
-- 🔴 Himmel, Partikel, Decals, Sprites und Strahlen
+- [x] Einschusslöcher, Blut und Brandflecken auf Wänden, Böden und Türen
+  (`DC_AddDecal`, `MakeDecals`), höchstens 64 gleichzeitig. Messung in
+  [PERFORMANCE.md](PERFORMANCE.md)
+- 🔴 Himmel, Sprites und Strahlen, Wunden auf Figuren
+- 🔴 Bewegte Materialien auf Flächen der Karte (Scrollen, Bedingungen)
 - [x] Taschenlampe und Mündungsfeuer beleuchten Welt und Figuren
   (`r_dcWorldLight`), Echtzeitschatten der Figuren mit Modifier Volumes
   (`r_shadows`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
