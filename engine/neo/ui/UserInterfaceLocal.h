@@ -101,7 +101,9 @@ public:
 	bool						DC_Use( void );			// false if it could not be loaded
 	bool						DC_Loaded( void ) const { return desktop != NULL; }
 	bool						DC_IsMenu( void ) const { return dcMenuGui; }
+	bool						DC_Recent( void ) const;	// used a short time ago or had events
 	int							dcLastUse;
+	int							dcBytes;		// of the windows
 	bool						dcTouched;		// had events: keeps window state, not swept
 	bool						dcMenuGui;
 	bool						dcReloading;
@@ -151,7 +153,9 @@ public:
 	virtual void				Touch( const char *name );
 #ifdef ID_DREAMCAST_PORT
 	void						DC_Sweep( void );	// unload GUIs not used for a while
+	bool						DC_Preload( idUserInterfaceLocal *gui );
 	int							dcLastSweep;
+	bool						dcLevelLoaded;
 #endif
 	virtual void				WritePrecacheCommands( idFile *f );
 	virtual void				SetSize( float width, float height );

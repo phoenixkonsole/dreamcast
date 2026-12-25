@@ -21,6 +21,8 @@
 #include "framework/Session.h"
 #include "framework/Game.h"
 #include "ui/UserInterface.h"
+bool DC_PreloadGuisNow( void );				// ui/UserInterface.cpp
+bool DC_PreloadGui( idUserInterface *gui );
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
 #include "renderer/Model_local.h"
@@ -3078,6 +3080,15 @@ void SetEntityMatrix( const idRenderEntityLocal *e ) {
 	LoadMatrix( e->parms.origin, e->parms.axis, 1.0f );
 }
 
+// NULL for a monitor without a GUI
+idUserInterface *GuiOf( const idMaterial *m, const renderEntity_t &p ) {
+	if ( m->GlobalGui() ) {
+		return m->GlobalGui();
+	}
+	const int n = m->GetEntityGui();
+	return n >= 1 && n <= MAX_RENDERENTITY_GUI ? p.gui[n - 1] : NULL;
+}
+
 void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 	renderEntity_t &p = e->parms;
 	if ( ( p.suppressSurfaceInViewID && p.suppressSurfaceInViewID == viewID ) ||
@@ -3173,11 +3184,7 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		const idMaterial *m = R_RemapShaderBySkin( s->shader, p.customSkin, p.customShader );
 		const srfTriangles_t *tri = s->geometry;
 		if ( m && m->HasGui() ) {
-			idUserInterface *gui = m->GlobalGui();
-			if ( !gui && m->GetEntityGui() >= 1 && m->GetEntityGui() <= MAX_RENDERENTITY_GUI ) {
-				gui = p.gui[m->GetEntityGui() - 1];
-			}
-			if ( gui ) {
+			if ( idUserInterface *gui = GuiOf( m, p ) ) {
 				Defer( 1, 3, (const byte *)gui, tri, e, 0, false );
 			}
 			continue;
@@ -4374,6 +4381,56 @@ void SweepResult( int bytes, int blocks ) {
 }
 #endif
 
+// Parsing a monitor takes 10 to 50 ms, a visible jerk when a camera cut shows
+// several new ones. Those next to the start of the map are parsed before its
+// first picture, as many as there is room for.
+void PreloadGuis( const idRenderWorldLocal *world, int numAreas ) {
+	struct Near { idUserInterface *gui; float distance; };
+	static short steps[MAX_AREAS], queue[MAX_AREAS];
+	idList<Near> list;
+	const int start = Sys_Milliseconds();
+
+	// rooms first by the number of doors on the way
+	memset( steps, -1, sizeof( steps ) );
+	int num = 0;
+	if ( statArea >= 0 && statArea < numAreas ) {
+		steps[statArea] = 0;
+		queue[num++] = statArea;
+	}
+	for ( int i = 0; i < num; i++ ) {
+		for ( const portal_t *p = world->portalAreas[queue[i]].portals; p; p = p->next ) {
+			if ( p->intoArea >= 0 && p->intoArea < numAreas && steps[p->intoArea] < 0 ) {
+				steps[p->intoArea] = steps[queue[i]] + 1;
+				queue[num++] = p->intoArea;
+			}
+		}
+	}
+	for ( int i = 0; i < numAreas; i++ ) {
+		const areaReference_t *head = &world->portalAreas[i].entityRefs;
+		for ( const areaReference_t *ref = head->areaNext; ref && ref != head; ref = ref->areaNext ) {
+			const renderEntity_t &p = ref->entity->parms;
+			if ( !p.hModel || p.hModel->IsDynamicModel() != DM_STATIC ) {
+				continue;
+			}
+			for ( int k = 0; k < p.hModel->NumSurfaces(); k++ ) {
+				const modelSurface_t *s = p.hModel->Surface( k );
+				const idMaterial *m = s->geometry && s->shader ? R_RemapShaderBySkin( s->shader, p.customSkin, p.customShader ) : NULL;
+				idUserInterface *gui = m && m->HasGui() ? GuiOf( m, p ) : NULL;
+				if ( gui ) {
+					const idVec3 center = p.origin + s->geometry->bounds.GetCenter() * p.axis;
+					list.Append( { gui, ( steps[i] < 0 ? 1000 : steps[i] ) * 100000.0f + ( center - view.origin ).Length() } );
+				}
+			}
+		}
+	}
+	list.Sort( []( const Near *a, const Near *b ) { return a->distance < b->distance ? -1 : a->distance > b->distance ? 1 : 0; } );
+	int done = 0;
+	while ( done < list.Num() && Sys_Milliseconds() - start < 1000 && DC_PreloadGui( list[done].gui ) ) {
+		done++;
+	}
+	common->Printf( "[DC] %d of %d GUI surfaces prepared in %d ms\n", done, list.Num(), Sys_Milliseconds() - start );
+}
+
 // idRenderWorld::RenderScene, called by the player view of the game
 void DrawScene( const renderView_t *rv ) {
 	idRenderWorldLocal *world = static_cast<idRenderWorldLocal *>( gameRenderWorld );
@@ -4420,6 +4477,9 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 #endif
+	if ( DC_PreloadGuisNow() ) {
+		PreloadGuis( world, numAreas );
+	}
 	if ( statArea >= 0 && statArea < numAreas ) {
 		memset( areaVisible, 0, sizeof( areaVisible ) );
 		FloodArea( world, statArea, fullScreen, NULL, 0 );
