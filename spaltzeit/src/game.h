@@ -21,7 +21,17 @@ struct Dino {
     Vec pos, home, aim;
     float yaw = 0, speed = 0, phase = 0, timer = 0, health = 0, scale = 1;
     float jaw = 0, neck = 0, dead = 0, flinch = 0, lift = 0, orbit = 1;
-    bool bitten = false;
+    bool bitten = false, onMate = false;       // hinter Whitlock her statt hinter dem Spieler
+};
+
+// Kameraden. Ruiz sitzt verletzt am Funkgerät, Whitlock zieht mit.
+enum Trooper : uint8_t { WHITLOCK, RUIZ };
+struct Soldier {
+    Trooper who = WHITLOCK;
+    Vec pos;
+    float yaw = 0, pitch = 0, speed = 0, phase = 0;
+    float ready = 0, crouch = 0, flash = 0;     // 0..1: Gewehr im Anschlag, geduckt
+    float health = 60, down = 0, cool = 0, warn = 0, stuck = 0;
 };
 
 struct Player {
@@ -32,19 +42,22 @@ struct Player {
     float zoom = 0, sway = 0;
 };
 
-enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, SOUNDS };
+enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, SOUNDS };
 struct Heard { Sound sound; Vec at; float loud; bool world; };
 struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 
 struct Game {
-    static constexpr int DINOS = 16, PUFFS = 48;
+    static constexpr int DINOS = 16, PUFFS = 48, CRUMBS = 32;
     enum Screen { TITLE, INTRO, PLAY, FALLEN, OUTRO } screen = TITLE;
     story::Goal goal = story::WAKE;
     Player me;
     Dino dino[DINOS];
+    Soldier squad[2];
+    Vec crumb[CRUMBS];                  // Spur des Spielers, der Whitlock folgt
+    int crumbs = 0;
     Puff puff[PUFFS];
     float time = 0, screenTime = 0, goalTime = 0, noise = 0, white = 0;
-    int card = 0, kills = 0, deaths = 0, nextPuff = 0;
+    int card = 0, kills = 0, helped = 0, warnings = 0, deaths = 0, nextPuff = 0;
     story::Line line{};
     float lineTime = 0;
     bool paused = false, sawHerd = false, sawTyrant = false;
@@ -71,6 +84,9 @@ private:
     void walk(Dino &d, Vec to, float speed, float turn, float dt);
     void bite(Dino &d, float reach, float damage);
     void mission(const Input &in, float dt);
+    void companion(const Input &in, float dt);
+    void gather();                      // Whitlock in die Nähe des Spielers holen
+    Vec prey(const Dino &d) const { return d.onMate ? squad[WHITLOCK].pos : me.pos; }
     void enter(story::Goal g);
     void spawn(int slot, Species s, Vec at, Mood m);
     int alive(Species s) const;

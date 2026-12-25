@@ -30,7 +30,7 @@ sfxhnd_t sfx[SOUNDS], ambient, hum;
 int ambientChannel = -1, humChannel = -1;
 
 void initSound() {
-    static const char *const names[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt"};
+    static const char *const names[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle"};
     snd_stream_init();
     char path[32];
     for (int k = 0; k < SOUNDS; ++k) {
@@ -129,6 +129,8 @@ const Stop STOPS[] = {
     {"hals", Game::PLAY, story::CLIMB, {262, 246}, .75f, .22f},
     {"geschichte", Game::INTRO, story::WAKE, story::START, 0, 0},
     {"gefallen", Game::FALLEN, story::DEFEND, {164, 226}, 1.0f, -.05f},
+    {"trupp", Game::PLAY, story::DEFEND, {164, 226}, 1.0f, -.04f},
+    {"marsch", Game::PLAY, story::FIND_OPERATOR, {205, 190}, 2.4f, -.08f},
     {"spalt", Game::PLAY, story::REACH_RIFT, {303, 432}, 1.28f, .02f},
 };
 constexpr int STOP_COUNT = sizeof STOPS / sizeof *STOPS;
@@ -163,6 +165,18 @@ void visit(const Stop &s) {
         put(4, RAPTOR, 4.2f, -.9f, 2.5f, CHARGE); put(5, RAPTOR, 7.5f, 2.6f, 2.0f, STALK);
         put(6, RAPTOR, 11, -4.5f, -1.8f, STALK); put(7, RAPTOR, 14, 1, 1.7f, STALK);
     }
+    Soldier &w = game.squad[WHITLOCK];
+    auto mate = [&](float ahead, float side, float turn, float speed) {
+        w.pos = s.at + Vec{cosf(s.yaw) * ahead + sinf(s.yaw) * side, sinf(s.yaw) * ahead - cosf(s.yaw) * side};
+        w.pos.z = world.height(w.pos.x, w.pos.y);
+        w.yaw = s.yaw + turn;
+        w.speed = speed;
+    };
+    if (!strcmp(s.name, "trupp")) {
+        mate(2.6f, -.9f, 0, 0);
+        put(4, RAPTOR, 9, 1.5f, 2.6f, CHARGE); put(5, RAPTOR, 13, -2, -2.4f, STALK); put(6, RAPTOR, 16, 4, 2, STALK);
+    }
+    if (!strcmp(s.name, "marsch")) mate(4.2f, -.4f, -1.3f, 4.4f);
     if (!strcmp(s.name, "feder")) { put(4, RAPTOR, 2.5f, -.25f, 2.2f, CHARGE); game.dino[4].speed = 2; }
     if (!strcmp(s.name, "zahn")) put(12, TYRANT, 7.5f, .8f, 2.5f, CHARGE);
     if (!strcmp(s.name, "hals")) put(0, LONGNECK, 13, 2, 2.0f, ROAM);
@@ -178,17 +192,27 @@ void tour() {
         visit(s);
         unsigned build = 0, worst = 0, vertices = 0, dropped = 0;
         uint64_t begin = timer_us_gettime64();
-        constexpr int FRAMES = 45;
+        constexpr int FRAMES = 30;
         for (int f = 0; f < FRAMES; ++f) {
             // Rauch und Gang laufen weiter, der Spieler steht
             for (int k = 0; k < (f ? 1 : 60); ++k) {
                 Player keep = game.me;
                 Dino dinos[Game::DINOS];
                 memcpy(static_cast<void *>(dinos), game.dino, sizeof dinos);
-                game.step(Input{}, 1 / 60.f);
+                Soldier mate = game.squad[WHITLOCK];
+                game.step(Input{}, 1 / 30.f);
+                if (mate.speed > 0 || !strcmp(s.name, "trupp")) {
+                    mate.ready = game.squad[WHITLOCK].ready;
+                    mate.flash = f == FRAMES - 1 && !mate.speed ? .06f : 0;
+                    mate.pitch = game.squad[WHITLOCK].pitch;
+                    if (!mate.speed) mate.yaw = game.squad[WHITLOCK].yaw;
+                    mate.phase += mate.speed / 30 / 2.4f;
+                    mate.phase -= floorf(mate.phase);
+                    game.squad[WHITLOCK] = mate;
+                }
                 game.me = keep;
                 for (int q = 0; q < Game::DINOS; ++q) {
-                    float ph = dinos[q].phase + dinos[q].speed / 60 / (dinos[q].species == RAPTOR ? 1.7f : 5.4f);
+                    float ph = dinos[q].phase + dinos[q].speed / 30 / (dinos[q].species == RAPTOR ? 1.7f : 5.4f);
                     dinos[q].phase = ph - floorf(ph);
                     dinos[q].jaw = dinos[q].mood == CHARGE ? .6f : 0;
                 }
@@ -205,7 +229,7 @@ void tour() {
         printf("[tour] %s cpu_us=%u max_us=%u bild_us=%u eckpunkte=%u verworfen=%u verdeckt=%u\n", s.name, build / FRAMES, worst,
                unsigned((timer_us_gettime64() - begin) / FRAMES), vertices, dropped, gfx::stats.hidden);
         printf("[tour] bereit %s\n", s.name);
-        for (int f = 0; f < 50; ++f) gfx::frame(game);
+        for (int f = 0; f < 25; ++f) gfx::frame(game);
     }
 }
 #endif
@@ -235,7 +259,7 @@ int main() {
         in = play(game);
         static int goal = -1;
         if (game.goal != goal) printf("[pilot] Ziel %d, Leben %d\n", goal = game.goal, int(game.me.health));
-        if (game.screen == Game::OUTRO && game.card == 3) { printf("[pilot] Kapitel geschafft, %d Neustarts\n", game.deaths); return 0; }
+        if (game.screen == Game::OUTRO && game.card == 5) { printf("[pilot] Kapitel geschafft, %d Neustarts\n", game.deaths); return 0; }
 #endif
         if (!game.paused) {
             // höchstens 1/30 s je Schritt, damit niemand durch Wände läuft

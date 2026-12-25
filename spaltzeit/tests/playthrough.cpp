@@ -37,10 +37,15 @@ int main(int argc, char **argv) {
             t += dt;
             check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z), "Spieler ungültig");
             for (const Dino &d : g.dino) check(!d.active || std::isfinite(d.pos.x + d.pos.y + d.pos.z + d.yaw), "Dino ungültig");
+            const Soldier &w = g.squad[WHITLOCK];
+            check(std::isfinite(w.pos.x + w.pos.y + w.pos.z + w.yaw + w.pitch), "Whitlock ungültig");
+            check(!g.me.armed || flat(w.pos, g.me.pos) < 60, "Whitlock verloren");
+            check(w.pos.z > world.height(w.pos.x, w.pos.y) - 1.5f, "Whitlock im Boden");
             check(g.me.pos.z > world.height(g.me.pos.x, g.me.pos.y) - .1f, "Spieler unter dem Boden");
             if (t > 900) { printf("steht bei %.0f %.0f, Ziel %d\n", g.me.pos.x, g.me.pos.y, g.goal); check(false, "Kapitel nicht geschafft"); }
         }
-        printf("dt %.3f: geschafft nach %.0f s, %d erlegt, %d Neustarts\n", dt, t, g.kills, g.deaths);
+        printf("dt %.3f: geschafft nach %.0f s, %d erlegt, %d Neustarts, Whitlock %d erlegt, %d Warnungen\n", dt, t, g.kills, g.deaths, g.helped, g.warnings);
+        check(g.warnings > 0, "Whitlock hat nie gewarnt");
     }
 
     // Im Farn geduckt findet der große Räuber den Spieler nicht, stehend schon
@@ -65,5 +70,25 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 240; ++i) { g.step(in, 1 / 60.f); found |= d.mood == CHARGE; }
         check(found != hide, hide ? "im Farn entdeckt" : "stehend nicht entdeckt");
     }
+    // Whitlock folgt, warnt vor einem Räuber im Rücken und erlegt ihn notfalls allein
+    g.reset();
+    g.screen = Game::PLAY;
+    g.goal = story::CLIMB;
+    g.goalTime = 5;
+    g.me.armed = true;
+    g.me.pos = {178, 215, world.height(178, 215)};
+    g.squad[WHITLOCK].pos = {182, 211, world.height(182, 211)};
+    Dino &r = g.dino[5];
+    r = Dino{};
+    r.species = RAPTOR; r.active = true; r.health = 60; r.mood = STALK; r.timer = 60;
+    r.pos = r.home = Vec{178, 215} - Vec{cosf(g.me.yaw), sinf(g.me.yaw)} * 14;
+    r.pos.z = world.height(r.pos.x, r.pos.y);
+    for (int i = 0; i < 60 * 60 && r.mood != DEAD; ++i) {
+        g.step({}, 1 / 60.f);
+        g.me.health = 100;
+        r.timer = fmaxf(r.timer, 1);
+    }
+    check(g.warnings > 0, "keine Warnung vor dem Räuber im Rücken");
+    check(r.mood == DEAD && g.helped == 1 && g.kills == 0, "Whitlock trifft nichts");
     puts("Alle Prüfungen bestanden");
 }

@@ -19,7 +19,7 @@ from PIL import ImageGrab
 root = Path(__file__).resolve().parents[2]
 image, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 wanted = set(sys.argv[3:]) or {"titel", "wrack", "strand", "dschungel", "rudel", "see", "anhoehe", "jaeger", "spalt",
-                                "whitlock", "ruiz", "gewehr", "zielen", "feder", "zahn", "hals", "geschichte", "gefallen"}
+                                "whitlock", "ruiz", "gewehr", "zielen", "feder", "zahn", "hals", "geschichte", "gefallen", "trupp", "marsch"}
 out.mkdir(parents=True, exist_ok=True)
 display = f":{90 + os.getpid() % 900}"
 home = tempfile.mkdtemp()

@@ -20,7 +20,7 @@ der [Image Creator](tools/gdicreator/README.md).
 > Desktop für den SH-4 mit AROS-, Amiga-, Windows- und Linux-Programmen.
 
 > **Eigenes Spiel:** [SPALTZEIT](spaltzeit/README.md), ein Insel-Shooter mit Dinosauriern,
-> unabhängig von Doom 3 und ohne fremde Spieldaten.
+> unabhängig von Doom 3 und ohne fremde Spieldaten ([Vorlagen](spaltzeit/CREDITS.md)).
 
 ## Hauptmenü auf der Dreamcast
 

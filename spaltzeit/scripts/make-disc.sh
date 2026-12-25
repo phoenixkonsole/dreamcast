@@ -4,7 +4,7 @@
 #   spaltzeit/scripts/make-disc.sh [AUSGABEORDNER]
 #
 # Braucht die KallistiOS-Umgebung und genisoimage. Alle Daten stecken im
-# Programm, die Disc enthält keine fremden Spieldaten.
+# Programm. Die Namensliste der Vorlagen liegt als CREDITS.TXT bei.
 set -eu
 cd "$(dirname "$0")/../.."
 out=${1:-build/spaltzeit/disc}
@@ -20,6 +20,7 @@ sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
 "$makeip" -f -g "SPALTZEIT" -c "HOMEBREW" "$work/IP.BIN" >/dev/null
 genisoimage -quiet -l -C 0,45000 -V SPALTZEIT -G "$work/IP.BIN" -o "$out/track03.iso" "$work/hd"
 echo "SPALTZEIT, Kapitel 1" > "$work/ld/README.TXT"
+cp spaltzeit/CREDITS.md "$work/ld/CREDITS.TXT"
 genisoimage -quiet -l -V SPALTZEIT -o "$out/track01.iso" "$work/ld"
 t1=$(( $(stat -c %s "$out/track01.iso") / 2048 ))
 head -c $(( 300 * 2352 )) /dev/zero > "$out/track02.raw"

@@ -1,0 +1,749 @@
+#!/usr/bin/env python3
+"""Macht aus den Vorlagen (siehe CREDITS.md) Figuren für die Dreamcast.
+
+    python3 tools/import_models.py QUELLEN art [name ...]
+
+Läuft nur, wenn sich eine Vorlage ändert; die fertigen Dateien liegen in art/.
+Braucht bpy, numpy, scipy und Pillow. QUELLEN enthält die .glb-Dateien.
+
+Ablauf je Figur: ausrichten, alle Teile auf eine Textur packen, Farbe samt
+Relief und weichem Himmelslicht hineinbacken, in drei Stufen vereinfachen und
+an das Skelett binden, das src/creature.cpp in jedem Bild stellt.
+"""
+import itertools
+import math
+import struct
+import sys
+from pathlib import Path
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.geometry import barycentric_transform
+from PIL import Image, ImageDraw, ImageFilter
+from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import dijkstra
+from scipy.spatial import cKDTree
+
+SRC, OUT = Path(sys.argv[1]), Path(sys.argv[2])
+UP, FRONT = (0, 0, 1), (1, 0, 0)
+
+
+def biped(tail, pelvis, chest, neck, head, jaw, legs, arms):
+    b = [(pelvis[0], pelvis[1], UP), (chest[0], chest[1], UP), (neck[0], neck[1], UP), (neck[1], neck[2], UP), (head[0], head[1], UP), (jaw[0], jaw[1], UP)]
+    b += [(tail[k], tail[k + 1], UP) for k in range(5)]
+    for chain in legs + arms:
+        b += [(chain[k], chain[k + 1], UP if k == 3 else FRONT) for k in range(len(chain) - 1)]
+    return b
+
+
+def mirror(chain):
+    return [(x, None if y is None else -y, z) for x, y, z in chain]
+
+
+# Gelenke in Koordinaten der Vorlage nach Drehung und Maßstab: x vorn, y links,
+# z oben. y = None heißt: Mitte des Körpers an dieser Stelle.
+R_LEG = [(-.42, .19, .60), (-.33, .19, .30), (-.58, .185, .04), (-.44, .19, -.17), (-.20, .22, -.20)]
+R_ARM = [(-.05, .27, .70), (.05, .345, .48), (.155, .35, .28), (.06, .36, .12)]
+M_ARM = [(-.12, .19, .54), (-.10, .345, .36), (.04, .485, .21), (.13, .52, .15), (.17, .535, .11), (.23, .555, .055)]
+M_LEG = [(-.09, .10, .0), (-.08, .125, -.42), (-.14, .145, -.80), (.06, .15, -.86)]
+T_L = [(-.85, .38, 2.1), (-.45, .36, 1.25), (-.52, .27, .72), (-.10, .30, .16), (.50, .36, .05)]
+T_R = [(-1.15, -.36, 2.1), (-1.85, -.34, 1.25), (-2.25, -.27, .72), (-2.0, -.30, .16), (-1.45, -.38, .05)]
+T_ARM = [(.85, .42, 2.0), (1.02, .50, 1.68), (1.13, .45, 1.45), (1.07, .38, 1.28)]
+MODELS = {
+    "raptor": dict(
+        file="b227da6c", turn=90, scale=1, unit=1, origin=(-.42, 0, -.243), size=1024,
+        drop=["cornea"], teeth={"bottom_teeth": (5, 260), "top_teeth": (4, 260), "eye": (4, 120), "tongue": (5, 60), "gums": (None, 260)},
+        levels=(3500, 1400, 420), keep=(4, 5), voxel=.014, gain=1.5, saturation=.95,
+        bones=biped([(-.62, None, .70), (-.95, None, .735), (-1.35, None, .80), (-1.75, None, .845), (-2.15, None, .81), (-2.53, None, .62)],
+                    [(-.60, 0, .70), (-.28, 0, .72)], [(-.28, 0, .72), (.05, 0, .82)], [(.05, 0, .86), (.15, 0, 1.12), (.20, 0, 1.34)],
+                    [(.20, 0, 1.36), (.78, 0, 1.33)], [(.30, 0, 1.29), (.74, 0, 1.19)], [R_LEG, mirror(R_LEG)], [R_ARM, mirror(R_ARM)]),
+        mouth=((.33, 1.30), (.76, 1.255)), hide=lambda name, mat, c: "gums" in name and c.x < .50),
+    "tyrant": dict(
+        file="a3384b11", turn=90, scale=.4, unit=.36, origin=(-1.0, 0, 0), size=1024,
+        drop=["Transparent", "lack"], teeth={"teeth": ("jaws", 700), "claws": (None, 360), "ye": (4, 160)}, paint={"teethTexture": ((.80, .72, .55), -1), "clawColor": ((.30, .25, .20), -1)}, place={"teethTexture": (.18, 151, 402), "clawColor": (.11, 5, 182), "eyeColor": (.11, 176, 486), "eyeTransparentColor": (.11, 176, 486)},
+        levels=(4000, 1500, 420), keep=(4, 5), voxel=.035, gain=1.25, saturation=1.15,
+        bones=biped([(-1.6, None, 2.55), (-2.7, None, 2.58), (-3.8, None, 2.6), (-4.9, None, 2.66), (-5.9, None, 2.75), (-6.95, None, 3.18)],
+                    [(-1.55, 0, 2.55), (-.45, 0, 2.55)], [(-.45, 0, 2.5), (.75, 0, 2.45)], [(.75, 0, 2.5), (1.4, 0, 2.62), (1.95, 0, 2.7)],
+                    [(1.95, .1, 2.75), (3.28, .1, 2.35)], [(2.1, .1, 2.45), (3.18, .1, 2.08)], [T_L, T_R], [T_ARM, mirror(T_ARM)]),
+        mouth=((2.01, 2.58), (2.155, 2.504), (2.427, 2.469), (2.59, 2.415), (2.627, 2.327), (2.79, 2.227), (2.90, 2.173), (3.28, 2.18))),
+    "longneck": dict(
+        file="4ed60cd6", turn=180, scale=.002, unit=1.12, origin=(-.10, 0, -.94), size=512,
+        drop=["Cube"], teeth={}, levels=(2600, 1100, 400), keep=(5,), voxel=.018, gain=1.35, saturation=.3, tint=(.95, 1.0, .80),
+        bones=[((-.55, 0, -.02), (-.15, 0, 0), UP), ((-.15, 0, 0), (.45, 0, .08), UP), ((.45, 0, .12), (.80, 0, .48), UP), ((.80, 0, .48), (1.02, None, .80), UP),
+               ((1.02, None, .80), (1.24, None, 1.17), UP), ((1.26, .72, 1.20), (1.31, .90, 1.02), FRONT),
+               ((-.55, 0, -.02), (-.80, None, -.07), UP), ((-.80, None, -.07), (-1.05, None, -.14), UP), ((-1.05, None, -.14), (-1.30, None, -.20), UP), ((-1.30, None, -.20), (-1.50, .44, -.20), UP), ((-1.50, .44, -.20), (-1.60, .70, -.13), UP)]
+        + [(c[k], c[k + 1], FRONT) for c in (
+            [(-.30, .20, -.12), (-.31, .225, -.50), (-.36, .19, -.80), (-.30, .195, -.94)], [(-.30, -.20, -.12), (-.31, -.225, -.50), (-.36, -.19, -.80), (-.30, -.195, -.94)],
+            [(.33, .17, -.12), (.27, .19, -.50), (.29, .165, -.80), (.34, .17, -.94)], [(.38, -.17, -.12), (.44, -.20, -.50), (.31, -.185, -.80), (.35, -.185, -.94)]) for k in range(3)],
+        mouth=None),
+    "soldier": dict(
+        file="dcbe89cd", turn=90, scale=.9, unit=1, origin=(-.09, 0, -.9), size=1024,
+        drop=[], teeth={f"Material.01{k}": (None, 80) for k in range(4)},
+        hide=lambda name, mat, c: mat in ("Chrome", "TanPlastic") or name in ("defaultMaterial.007", "defaultMaterial.009"),
+        shrink={"Skin": 1.9, "Chrome": .5, "TanPlastic": .5},
+        paint={"Cloth": ((1.42, 1.44, 1.12), 0), "Helmet": ((1.2, 1.26, .94), .09), "Leather": ((.8, .72, .66), 0)},
+        levels=(3800, 1700, 420), keep=(4, 7, 8, 9, 12, 13, 14), voxel=.012, gain=1.35, saturation=1.0,
+        bones=[((-.09, 0, .02), (-.09, 0, .17), FRONT), ((-.09, 0, .17), (-.09, 0, .38), FRONT), ((-.09, 0, .38), (-.10, 0, .60), FRONT), ((-.10, 0, .60), (-.07, 0, .70), FRONT), ((-.07, 0, .70), (-.07, 0, .90), FRONT)]
+        + [(c[k], c[k + 1], UP if k > 1 else FRONT) for c in (M_ARM, mirror(M_ARM)) for k in range(5)]
+        + [(c[k], c[k + 1], UP if k > 1 else FRONT) for c in (M_LEG, mirror(M_LEG)) for k in range(3)],
+        mouth=None),
+    "arms": dict(like="soldier", levels=(2200,), only=(6, 7, 8, 9, 11, 12, 13, 14)),
+}
+
+
+WEAPON = dict(file="108f19f0", turn=0, scale=1, unit=.01138, origin=(-12.5, 5.6, 24.5), size=256, drop=[], teeth={}, gain=1.6, saturation=.72, levels=(1500, 420))
+
+
+def ops_on(*obs):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in obs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = obs[0]
+
+
+def load(cfg):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(next(SRC.glob(cfg["file"] + "*.glb"))))
+    M = Matrix.Scale(cfg["scale"], 4) @ Matrix.Rotation(math.radians(cfg["turn"]), 4, "Z")
+    obs = []
+    for o in list(bpy.data.objects):
+        if o.type != "MESH":
+            continue
+        if any(d in o.name for d in cfg["drop"]):
+            bpy.data.objects.remove(o)
+            continue
+        w = o.matrix_world.copy()
+        o.parent = None
+        o.data.transform(M @ w)
+        o.matrix_world = Matrix()
+        o["tag"] = next((t for t in cfg["teeth"] if t in o.name), "")
+        a = o.data.attributes.new("tag", "INT", "FACE")
+        a.data.foreach_set("value", [1 + list(cfg["teeth"]).index(o["tag"]) if o["tag"] else 0] * len(o.data.polygons))
+        # wird mitgebacken, damit sein Schatten bleibt, kommt aber nicht ins Spiel
+        a = o.data.attributes.new("hide", "INT", "FACE")
+        mat = o.data.materials[0].name
+        a.data.foreach_set("value", [int(cfg.get("hide", lambda *_: False)(o.name, mat, p.center)) for p in o.data.polygons])
+        o.data.uv_layers[0].name = "old"
+        while len(o.data.uv_layers) > 1:
+            o.data.uv_layers.remove(o.data.uv_layers[-1])
+        obs.append(o)
+    for o in list(bpy.data.objects):
+        if o.type != "MESH":
+            bpy.data.objects.remove(o)
+    ops_on(*obs)
+    if len(obs) > 1:
+        bpy.ops.object.join()
+    o = bpy.context.view_layer.objects.active
+    ops_on(o)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.remove_doubles(threshold=1e-5)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.shade_smooth()
+    return o
+
+
+def paint(img, tint, clean):
+    """Grundfarbe tönen; `clean` überstreicht bunte Abzeichen, -1 entfärbt vorher."""
+    a = np.empty(img.size[0] * img.size[1] * 4, "f4")
+    img.pixels.foreach_get(a)
+    a = a.reshape(-1, 4)
+    if clean < 0:
+        g = a[:, :3] @ np.array((.3, .59, .11), "f4")
+        a[:, :3] = (.55 + .45 * g / np.percentile(g, 90))[:, None]
+    elif clean:
+        c = np.median(a[:, :3], 0)
+        a[abs(a[:, :3] - c).max(1) > clean, :3] = c
+    a[:, :3] = np.clip(a[:, :3] * tint, 0, 1)
+    img.pixels.foreach_set(a.ravel())
+
+
+def bake(o, cfg, name):
+    me = o.data
+    uv = me.uv_layers.new(name="pack")
+    me.uv_layers.active = uv
+    k = np.empty(len(me.loops) * 2, "f4")
+    uv.data.foreach_get("uv", k)
+    k = k.reshape(-1, 2)
+    for p in me.polygons:
+        mat, q = me.materials[p.material_index].name, slice(p.loop_start, p.loop_start + p.loop_total)
+        k[q] *= cfg.get("shrink", {}).get(mat, 1)
+        if mat in cfg.get("place", {}):         # Größe und linke untere Ecke in Punkten von 512
+            s, x, y = cfg["place"][mat]
+            k[q] = k[q] * s + (x / 512, 1 - y / 512)
+    uv.data.foreach_set("uv", k.ravel())
+    ops_on(o)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
+    if "place" not in cfg:
+        bpy.ops.uv.pack_islands(rotate=True, scale=True, merge_overlap=True, margin_method="FRACTION", margin=.004, shape_method="CONVEX")
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    n = cfg["size"] * 2
+    img = bpy.data.images.new("bake", n, n, alpha=True)
+    img.generated_color = (0, 0, 0, 0)
+    targets = []
+    for m in me.materials:
+        nt = m.node_tree
+        for q in nt.nodes:
+            if q.type == "BSDF_PRINCIPLED":
+                if m.name in cfg.get("paint", {}):
+                    node = q.inputs["Base Color"].links[0].from_node
+                    node.image = node.image.copy()              # mehrere Materialien können ein Bild teilen
+                    paint(node.image, *cfg["paint"][m.name])
+                for l in list(q.inputs["Metallic"].links) + list(q.inputs["Alpha"].links):
+                    nt.links.remove(l)
+                q.inputs["Metallic"].default_value = 0
+                q.inputs["Alpha"].default_value = 1
+        if not any(q.type == "UVMAP" for q in nt.nodes):
+            u = nt.nodes.new("ShaderNodeUVMap")
+            u.uv_map = "old"
+            for q in list(nt.nodes):
+                if q.type == "TEX_IMAGE" and not q.inputs[0].links:
+                    nt.links.new(u.outputs[0], q.inputs[0])
+        for q in nt.nodes:
+            if q.type == "UVMAP":
+                q.uv_map = "old"
+            if q.type == "NORMAL_MAP":
+                q.uv_map = "old"
+                q.inputs["Strength"].default_value = 1.6
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = img
+        nt.nodes.active = t
+        targets.append(t)
+    sc = bpy.context.scene
+    w = bpy.data.worlds.new("w")
+    sc.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    tc, sep, mr = (nt.nodes.new(x) for x in ("ShaderNodeTexCoord", "ShaderNodeSeparateXYZ", "ShaderNodeMapRange"))
+    mr.inputs["From Min"].default_value = -1
+    mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = .55, 1.25
+    nt.links.new(tc.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs[2], mr.inputs["Value"])
+    nt.links.new(mr.outputs[0], nt.nodes["Background"].inputs["Strength"])
+    nt.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1)
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples = 24
+    sc.cycles.use_denoising = False
+    sc.cycles.max_bounces = 2
+    b = sc.render.bake
+    b.margin = 0
+    b.use_pass_glossy = b.use_pass_transmission = False
+    img.colorspace_settings.name = "sRGB"
+    print("  gepackt", flush=True)
+
+    def take(im, kind, samples):
+        for t in targets:
+            t.image = im
+        sc.cycles.samples = samples
+        if kind == "DIFFUSE":
+            b.use_pass_direct = b.use_pass_indirect = False
+            b.use_pass_color = True
+        else:
+            b.use_pass_direct = b.use_pass_indirect = True
+        bpy.ops.object.bake(type=kind)
+        a = np.empty(im.size[0] ** 2 * 4, "f4")
+        im.pixels.foreach_get(a)
+        return a.reshape(im.size[0], im.size[0], 4)[::-1]
+
+    def fill(a, empty):                         # Lücken füllen, sonst dunkle Säume in den Mipmaps
+        y, x = ndimage.distance_transform_edt(empty, return_distances=False, return_indices=True)
+        return a[y, x]
+    rim = ndimage.binary_dilation               # der äußerste Punkt ist oft nur halb bedeckt
+    # Farbe und Licht getrennt: in Falten der Grundhaltung ist es fast schwarz,
+    # in anderer Haltung liegen sie offen. Der Schatten bekommt deshalb eine Untergrenze.
+    a = take(img, "DIFFUSE", 1)
+    a = np.clip(fill(a[..., :3], rim(a[..., 3] < .5)), 0, 1)
+    half = bpy.data.images.new("light", n // 2, n // 2, alpha=True)
+    half.generated_color = (0, 0, 0, 0)
+    half.colorspace_settings.name = "sRGB"
+    c = take(half, "DIFFUSE", 1)[..., :3].copy()
+    l = take(half, "COMBINED", 24)
+    empty = rim(l[..., 3] < .5)
+    grey = np.array((.3, .59, .11), "f4")
+    light = fill((l[..., :3] @ grey + .004) / (c @ grey + .004), empty)
+    light = np.clip(light, 0, 1.3)
+    light = ndimage.zoom(light, 2, order=1)
+    skin = (a[..., 0] > a[..., 1] * 1.12) & (a[..., 0] > .35) & (name == "soldier")
+    floor = np.where(skin, .84, .55)            # zwischen den Fingern sähe man sonst Schlieren
+    light = np.where(light < .8, .8 - (.8 - light) * (1 - floor) / .8, np.where(skin, np.minimum(light, 1), light))
+    a = a * light[..., None]
+    print("  gebacken", flush=True)
+    a = a * cfg["gain"] ** (1 / 2.2) * np.array(cfg.get("tint", (1, 1, 1)))
+    grey = (a @ (.3, .59, .11))[..., None]
+    a = grey + (a - grey) * cfg["saturation"]
+    if name == "soldier":
+        a = face(me, hands(me, a))
+    im = Image.fromarray((np.clip(a, 0, 1) * 255).astype("u1")).resize((n // 2, n // 2), Image.LANCZOS)
+    im.filter(ImageFilter.UnsharpMask(1, 60, 1)).save(OUT / f"{name}.jpg", quality=93)
+    me.uv_layers.remove(me.uv_layers["old"])
+
+
+def under_nose(c):
+    return c.x > -.02 and abs(c.y) < .032 and .734 < c.z < .782
+
+
+def face(me, a):
+    """Schatten zwischen Nase und Mund aufhellen, er sähe klein gerechnet wie ein Bart aus."""
+    n = a.shape[0]
+    uv = me.uv_layers["pack"].data
+
+    def area(test):
+        mask = Image.new("L", (n, n))
+        d = ImageDraw.Draw(mask)
+        for p in me.polygons:
+            if me.materials[p.material_index].name == "Skin" and test(p.center):
+                d.polygon([(uv[l].uv[0] * n, (1 - uv[l].uv[1]) * n) for l in p.loop_indices], fill=255)
+        return np.asarray(mask) > 0
+    m = area(under_nose)
+    cheeks = area(lambda c: c.x > -.07 and .03 < abs(c.y) < .07 and .74 < c.z < .80)
+    tone = np.percentile(a[cheeks], 60, axis=0)
+    print("  Gesicht:", int(m.sum()), "Punkte, Ton", tone.round(2), "vorher", np.median(a[m], 0).round(2))
+    soft = ndimage.gaussian_filter(m.astype("f4"), n / 1024)[..., None]
+    return a * (1 - soft) + np.maximum(a, tone * .92) * soft
+
+
+def hands(me, a):
+    """Die Vorlage hat für die Hände nur wenige Punkte und starke Schatten: angleichen."""
+    n = a.shape[0]
+    mask = Image.new("L", (n, n))
+    d = ImageDraw.Draw(mask)
+    uv = me.uv_layers["pack"].data
+    for p in me.polygons:
+        if me.materials[p.material_index].name == "Skin" and abs(p.center.y) > .25:
+            d.polygon([(uv[l].uv[0] * n, (1 - uv[l].uv[1]) * n) for l in p.loop_indices], fill=255)
+    m = np.asarray(mask) > 0
+    print("  Hände:", int(m.sum()), "Punkte")
+    m = ndimage.binary_dilation(m, iterations=n // 128)
+    tone = np.percentile(a[m], 60, axis=0)
+    soft = ndimage.gaussian_filter(m.astype("f4"), n / 512)[..., None]
+    return a * (1 - soft * .8) + tone * soft * .8
+
+
+def bones_of(o, cfg):
+    """Fehlende y-Werte aus dem Körper ergänzen."""
+    P = np.empty(len(o.data.vertices) * 3, "f4")
+    o.data.vertices.foreach_get("co", P)
+    P = P.reshape(-1, 3)
+    r = .05 * (P[:, 2].max() - P[:, 2].min())
+
+    def full(p):
+        if p[1] is not None:
+            return Vector(p)
+        k = 1
+        while True:
+            q = P[(abs(P[:, 0] - p[0]) < r * k) & (abs(P[:, 2] - p[2]) < r * k * 1.5)]
+            if len(q) > 12:
+                return Vector((p[0], (q[:, 1].min() + q[:, 1].max()) / 2, p[2]))
+            k += .5
+    return [(full(a), full(b), Vector(u)) for a, b, u in cfg["bones"]]
+
+
+class Weights:
+    """Wege durch das Körperinnere von jedem Knochen zu jedem Raumwürfel. So
+    zieht ein Arm nicht an der Hüfte, auch wenn er dicht daneben hängt."""
+
+    def __init__(self, o, bones, cfg):
+        h = self.h = cfg["voxel"]
+        me = o.data
+        P = np.empty(len(me.vertices) * 3, "f4")
+        me.vertices.foreach_get("co", P)
+        P = P.reshape(-1, 3)
+        me.calc_loop_triangles()
+        T = np.empty(len(me.loop_triangles) * 3, "i4")
+        me.loop_triangles.foreach_get("vertices", T)
+        A, B, C = (P[T[k::3]] for k in range(3))
+        most = max(np.linalg.norm(B - A, axis=1).max(), np.linalg.norm(C - A, axis=1).max())
+        n = int(most / h * 1.6) + 2
+        self.lo = P.min(0) - 3 * h
+        shell = np.zeros(((P.max(0) + 3 * h - self.lo) / h).astype(int) + 1, bool)
+        long = np.maximum(np.linalg.norm(B - A, axis=1), np.linalg.norm(C - A, axis=1))
+        for few, m in ((3, long < h), (8, (long >= h) & (long < 4 * h)), (n, long >= 4 * h)):
+            for i in range(few + 1):
+                for k in range(few + 1 - i):
+                    q = A[m] + (B - A)[m] * (i / few) + (C - A)[m] * (k / few)
+                    shell[tuple(((q - self.lo) / h).astype(int).T)] = True
+        near = ndimage.binary_dilation(shell, iterations=2)
+        outside, _ = ndimage.label(~near)
+        solid = ~ndimage.binary_dilation(outside == outside[0, 0, 0], iterations=2) | shell
+        ident = -np.ones(solid.shape, "i4")
+        cells = np.argwhere(solid)
+        ident[solid] = np.arange(len(cells))
+        row, col, val = [], [], []
+        for d in itertools.product((-1, 0, 1), repeat=3):
+            if d <= (0, 0, 0):
+                continue
+            q = ident[tuple((cells + d).T)]
+            ok = q >= 0
+            row.append(np.flatnonzero(ok)); col.append(q[ok]); val.append(np.full(ok.sum(), np.linalg.norm(d) * h))
+        g = coo_matrix((np.concatenate(val), (np.concatenate(row), np.concatenate(col))), (len(cells),) * 2).tocsr()
+        self.tree = cKDTree(cells * h + self.lo + h / 2)
+        self.D = np.empty((len(cells), len(bones)), "f4")
+        for k, (a, b, _) in enumerate(bones):
+            line = np.array([a.lerp(b, t)[:] for t in np.linspace(.06, .94, max(3, int((b - a).length / h)))])
+            seed = np.unique(self.tree.query(line)[1])
+            self.D[:, k] = dijkstra(g, directed=False, indices=seed, min_only=True)
+        self.D[~np.isfinite(self.D)] = 1e3
+        print(f"  {len(cells)} Raumwürfel", flush=True)
+
+    def at(self, co):
+        d, i = self.tree.query(co[:], k=6)
+        w = 1 / (self.D[i] + self.h * .7) ** 5
+        w /= w.sum(1)[:, None]
+        k = 1 / (d + self.h * .3)
+        return (w * k[:, None]).sum(0) / k.sum()
+
+
+class Islands:
+    """Zusammenhängende Stücke der Textur. Beim Vereinfachen verrutscht die
+    Texturlage an Nähten; hier bekommt jede Ecke sie neu aus der Vorlage."""
+
+    def __init__(self, me):
+        uv = me.uv_layers["pack"].data
+        root = list(range(len(me.polygons)))
+
+        def find(a):
+            while root[a] != a:
+                root[a] = root[root[a]]
+                a = root[a]
+            return a
+        first = {}
+        for p in me.polygons:
+            for l in p.loop_indices:
+                key = (me.loops[l].vertex_index, round(uv[l].uv[0] * 4096), round(uv[l].uv[1] * 4096))
+                root[find(p.index)] = find(first.setdefault(key, p.index))
+        self.of = [find(p.index) for p in me.polygons]
+        co = [v.co.copy() for v in me.vertices]
+        self.co = co
+        self.normal = [p.normal.copy() for p in me.polygons]
+        self.all = BVHTree.FromPolygons(co, [p.vertices[:] for p in me.polygons])
+        groups = {}
+        for p in me.polygons:
+            groups.setdefault(self.of[p.index], []).append(p)
+        self.part = {}
+        for k, ps in groups.items():
+            tris, uvs = [], []
+            for p in ps:
+                vs, ls = p.vertices[:], list(p.loop_indices)
+                for q in range(1, len(vs) - 1):
+                    tris.append((vs[0], vs[q], vs[q + 1]))
+                    uvs.append([Vector((*uv[ls[e]].uv, 0)) for e in (0, q, q + 1)])
+            self.part[k] = (BVHTree.FromPolygons(co, tris), tris, uvs)
+
+    def pick(self, points, normal, old):
+        """Die mitgeführte Texturlage, solange sie stimmt, sonst die neu bestimmte."""
+        new = self.at(*points, normal)
+        far = max(abs(o[k] - q[k]) for o, q in zip(old, new) for k in (0, 1))
+        return old if far < .02 else new
+
+    def at(self, a, b, c, normal):
+        """Texturlage der drei Ecken eines Dreiecks, alle auf demselben Stück."""
+        mid = (a + b + c) / 3
+        near = self.all.find_nearest_range(mid, max((a - b).length, (b - c).length) * .5 + 1e-4)
+        near = [q for q in near if q[1].dot(normal) > .2] or [self.all.find_nearest(mid)]
+        k = self.of[min(near, key=lambda q: q[3])[2]]
+        tree, tris, uvs = self.part[k]
+        out = []
+        for p in (a, b, c):
+            hit, _, f, _ = tree.find_nearest(p)
+            q = barycentric_transform(hit, *(self.co[v] for v in tris[f]), *uvs[f])
+            out.append((q.x, q.y))
+        # Liegt die Naht quer im Dreieck, landen die Ecken an entgegengesetzten
+        # Rändern. Dann gilt für alle die Abbildung der Fläche unter der Mitte.
+        _, _, f, _ = tree.find_nearest(mid)
+        u, v, w = (self.co[i] for i in tris[f])
+        n = (v - u).cross(w - u)
+        if n.length > 1e-12:
+            n.normalize()
+            flat = [barycentric_transform(p - n * (p - u).dot(n), u, v, w, *uvs[f]) for p in (a, b, c)]
+            size = max((flat[i] - flat[j]).length for i, j in ((0, 1), (1, 2), (2, 0)))
+            if size < .2 and max((Vector((*q, 0)) - e).length for q, e in zip(out, flat)) > size + .02:
+                return [(e.x, e.y) for e in flat]
+        return out
+
+
+def simplify(o, count, keep):
+    """Vereinfachen; `keep` sind Punkte (0..1), die länger bleiben."""
+    g = o.vertex_groups.new(name="keep")
+    for v in o.data.vertices:
+        g.add([v.index], keep[v.index] * .85, "REPLACE")          # 1 wäre gesperrt
+    ops_on(o)
+    m = o.modifiers.new("t", "TRIANGULATE")
+    bpy.ops.object.modifier_apply(modifier="t")
+    if len(o.data.polygons) <= count:
+        return
+    m = o.modifiers.new("d", "DECIMATE")
+    m.ratio = count / len(o.data.polygons)
+    m.vertex_group, m.invert_vertex_group, m.vertex_group_factor = "keep", True, .6
+    m.use_collapse_triangulate = True
+    bpy.ops.object.modifier_apply(modifier="d")
+
+
+def strips(T):
+    """Dreiecke zu Streifen verbinden, beginnend bei denen mit den wenigsten Nachbarn."""
+    edge = {}
+    for i, t in enumerate(T):
+        for k in range(3):
+            edge.setdefault((t[k], t[(k + 1) % 3]), []).append(i)
+    used = [False] * len(T)
+
+    def next_of(a, b):                         # freies Dreieck mit der Kante a->b
+        return next((i for i in edge.get((a, b), ()) if not used[i]), None)
+
+    def walk(i, k):
+        a, b, c = T[i][k], T[i][(k + 1) % 3], T[i][(k + 2) % 3]
+        s, took = [a, b, c], [i]
+        used[i] = True
+        while True:
+            # nach gerader Zahl von Dreiecken ist der Umlaufsinn gedreht
+            j = next_of(s[-1], s[-2]) if len(s) % 2 else next_of(s[-2], s[-1])
+            if j is None:
+                break
+            used[j] = True
+            took.append(j)
+            s.append(next(v for v in T[j] if v not in (s[-1], s[-2])))
+        for j in took:
+            used[j] = False
+        return s, took
+    free = lambda i: sum(next_of(T[i][(k + 1) % 3], T[i][k]) is not None for k in range(3))
+    out = []
+    left = set(range(len(T)))
+    while left:
+        i = min(itertools.islice(left, 40), key=free)
+        s, took = max((walk(i, k) for k in range(3)), key=lambda q: len(q[1]))
+        for j in took:
+            used[j] = True
+            left.discard(j)
+        out.append(s)
+    return out
+
+
+def weapon(name):
+    """Das Gewehr: Lauf nach +x, Ursprung über dem Abzug, 1,12 m lang."""
+    cfg = WEAPON
+    done = OUT / f"{name}.blend"
+    if done.exists():
+        bpy.ops.wm.open_mainfile(filepath=str(done))
+        o = next(q for q in bpy.data.objects if q.type == "MESH")
+    else:
+        o = load(cfg)
+        bake(o, cfg, name)
+        bpy.ops.wm.save_as_mainfile(filepath=str(done))
+    P = np.array([v.co[:] for v in o.data.vertices])
+    print("  Maße", P.min(0), P.max(0))
+    for level, count in enumerate(cfg["levels"]):
+        q = o.copy()
+        q.data = o.data.copy()
+        bpy.context.scene.collection.objects.link(q)
+        simplify(q, count, [0] * len(q.data.vertices))
+        me, uv = q.data, q.data.uv_layers["pack"].data
+        verts, T = {}, []
+        for f in me.polygons:
+            t = []
+            for l in f.loop_indices:
+                v = me.vertices[me.loops[l].vertex_index]
+                g = int(255 * min(1, .80 + .2 * v.normal.z))
+                t.append(verts.setdefault((*((v.co - Vector(cfg["origin"])) * cfg["unit"]), uv[l].uv[0], 1 - uv[l].uv[1], 0xff000000 | g << 16 | g << 8 | g), len(verts)))
+            T.append(t)
+        words = [w for s in strips([t for t in T if len(set(t)) == 3]) for w in [len(s)] + s] + [0]
+        words += [0] * (len(words) & 1)
+        out = struct.pack("<4sIIIII", b"SPM1", 1, 9, 0, len(verts), 1 << 31 | len(words)) + b"".join(struct.pack("<fffffI", *v) for v in verts) + struct.pack(f"<{len(words)}H", *words)
+        (OUT / f"{name}{level}.msh").write_bytes(out + b"\0" * (-len(out) % 4))
+        print(f"  Stufe {level}: {len(T)} Dreiecke, {len(verts)} Punkte, {len(words)} Wörter")
+
+
+def jaws(o, cfg):
+    """Jeden Zahn ganz an Ober- oder Unterkiefer: das dicke Ende sitzt im Kiefer."""
+    me = o.data
+    tooth = me.attributes.new("tooth", "INT", "POINT")
+    tags = [k + 1 for k, v in enumerate(cfg["teeth"].values()) if v[0] == "jaws"]
+    if not tags:
+        return
+    root = list(range(len(me.vertices)))
+
+    def find(a):
+        while root[a] != a:
+            root[a] = root[root[a]]
+            a = root[a]
+        return a
+    for p, t in zip(me.polygons, me.attributes["tag"].data):
+        if t.value in tags:
+            for v in p.vertices[1:]:
+                root[find(v)] = find(p.vertices[0])
+    groups = {}
+    for v in range(len(root)):
+        groups.setdefault(find(v), []).append(v)
+    up = 0
+    for g in groups.values():
+        if len(g) < 5:
+            continue
+        P = np.array([me.vertices[v].co[:] for v in g])
+        z = P[:, 2]
+        a, b = P[z > z.min() + .7 * np.ptp(z)], P[z < z.min() + .3 * np.ptp(z)]
+        upper = np.ptp(a[:, :2], 0).sum() > np.ptp(b[:, :2], 0).sum()
+        up += upper
+        for v in g:
+            tooth.data[v].value = 4 if upper else 5
+    print(f"  {len([g for g in groups.values() if len(g) > 4])} Zähne, {up} oben")
+
+
+def main(name):
+    cfg = dict(MODELS[name])
+    base = cfg.pop("like", None)
+    if base:
+        cfg = {**MODELS[base], **cfg}
+    print(name, flush=True)
+    done = OUT / f"{base or name}.blend"         # gebacken und gepackt, zum schnellen Nachbessern
+    if done.exists():
+        bpy.ops.wm.open_mainfile(filepath=str(done))
+        o = next(q for q in bpy.data.objects if q.type == "MESH")
+    else:
+        o = load(cfg)
+        bake(o, cfg, name)
+        bpy.ops.wm.save_as_mainfile(filepath=str(done))
+    bones = bones_of(o, cfg)
+    field = Weights(o, bones, cfg)
+    islands = Islands(o.data)
+    jaws(o, cfg)
+    if cfg.get("mouth"):
+        line = np.array(cfg["mouth"])
+        x0, x1 = line[0][0], line[-1][0]
+
+    def weights(co, tag, tooth=0):
+        fixed = list(cfg["teeth"].values())[tag - 1][0] if tag else None
+        if fixed == "jaws":
+            fixed = tooth
+        if fixed is not None:
+            return [(fixed, 1)]
+        w = field.at(co)
+        if cfg.get("mouth"):
+            t = (co.x - x0) / (x1 - x0)
+            both = w[4] + w[5]
+            if both > .02:                      # Kiefer hart an der Mundlinie trennen, am Gelenk weich
+                low = co.z < np.interp(co.x, line[:, 0], line[:, 1])
+                j = min(1, max(0, t * 4.5 + .15)) if low else 0
+                w[4], w[5] = both * (1 - j), both * j
+        top = np.argsort(w)[::-1][:2]
+        a, b = float(w[top[0]]), float(w[top[1]])
+        if b < .08 * (a + b):
+            return [(int(top[0]), 1)]
+        return [(int(top[0]), a / (a + b)), (int(top[1]), b / (a + b))]
+
+    out = struct.pack("<4sII", b"SPK1", len(bones), len(cfg["levels"]))
+    org, unit = Vector(cfg["origin"]), cfg["unit"]
+    frames, thick = [], [[] for _ in bones]            # mittlere Dicke je Knochen, für den Schattenwurf
+    for v in list(o.data.vertices)[::7]:
+        k = weights(v.co, 0)[0][0]
+        a, b, _ = bones[k]
+        x = (b - a).normalized()
+        thick[k].append(((v.co - a) - x * (v.co - a).dot(x)).length)
+    for a, b, hint in bones:
+        x = (b - a).normalized()
+        z = (hint - x * hint.dot(x)).normalized()
+        frames.append((a, x, z.cross(x), z))
+        thick[len(frames) - 1] = thick[len(frames) - 1] or [0]
+        out += struct.pack("<11f", *((a - org) * unit), *((b - org) * unit), *z, (b - a).length * unit, 1.15 * unit * sum(thick[len(frames) - 1]) / len(thick[len(frames) - 1]))
+    tag = o.data.attributes["tag"]
+    for level, count in enumerate(cfg["levels"]):
+        parts = []
+        for t in range(len(cfg["teeth"]) + 1):
+            q = o.copy()
+            q.data = o.data.copy()
+            bpy.context.scene.collection.objects.link(q)
+            ops_on(q)
+            kill = [p.index for p, a, h in zip(q.data.polygons, tag.data, o.data.attributes["hide"].data) if a.value != t or h.value]
+            import bmesh
+            bm = bmesh.new()
+            bm.from_mesh(q.data)
+            bm.faces.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[bm.faces[i] for i in kill], context="FACES")
+            bm.to_mesh(q.data)
+            bm.free()
+            if not len(q.data.polygons):
+                bpy.data.objects.remove(q)
+                continue
+            if t:
+                want = list(cfg["teeth"].values())[t - 1][1] // (1, 3, 9)[level]
+                if level == 2:
+                    want = 0
+                keep = [0] * len(q.data.vertices)
+            else:
+                want = count
+                keep = []
+                only = cfg.get("only")
+                for v in q.data.vertices:
+                    w = weights(v.co, 0)
+                    keep.append(sum(b for a, b in w if a in cfg["keep"]))
+                if only:
+                    good = {v.index for v in q.data.vertices if sum(b for a, b in weights(v.co, 0) if a in only) > .6}
+                    bm = bmesh.new()
+                    bm.from_mesh(q.data)
+                    bm.verts.ensure_lookup_table()
+                    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.index not in good], context="VERTS")
+                    bm.to_mesh(q.data)
+                    bm.free()
+                    keep = [0] * len(q.data.vertices)
+            if not want:
+                bpy.data.objects.remove(q)
+                continue
+            simplify(q, want, keep)
+            parts.append((t, q))
+        verts, index, T = [], {}, []
+        for t, q in parts:
+            me = q.data
+            uv = me.uv_layers["pack"].data
+            normal = [v.normal.copy() for v in me.vertices]
+            if base or name == "soldier":           # auch das Licht der Punkte
+                for v, k in zip(me.vertices, normal):
+                    if under_nose(v.co) and k.z < 0:
+                        k.z = 0
+                        k.normalize()
+            tooth = me.attributes["tooth"].data
+            wt = [weights(v.co, t, tooth[v.index].value) for v in me.vertices]
+            for p in me.polygons:
+                f = []
+                for vi, (tu, tv) in zip(p.vertices, islands.pick([me.vertices[v].co for v in p.vertices], p.normal, [tuple(uv[l].uv) for l in p.loop_indices])):
+                    u = (round(tu * 2048) / 2048, round((1 - tv) * 2048) / 2048)
+                    key = (t, vi, u)
+                    if key not in index:
+                        index[key] = len(verts)
+                        verts.append((me.vertices[vi].co.copy(), normal[vi], u, wt[vi]))
+                    f.append(index[key])
+                if len(set(f)) == 3:
+                    T.append(tuple(f))
+            bpy.data.objects.remove(q)
+        S = strips(T)
+        # Punkte in der Reihenfolge der Streifen, damit der Zwischenspeicher hilft
+        order = {}
+        for s in S:
+            for v in s:
+                order.setdefault(v, len(order))
+        verts = [verts[v] for v in order]
+        inf = [[] for _ in bones]
+        for i, (co, nn, u, wt) in enumerate(verts):
+            for b, w in wt:
+                a, x, y, z = frames[b]
+                d = (co - a) * unit
+                pos = [d.dot(e) * w * 8192 for e in (x, y, z)]
+                nor = [nn.dot(e) * w * 127 for e in (x, y, z)]
+                assert max(map(abs, pos)) < 32767, (b, co)
+                inf[b].append(struct.pack("<hhhhbbbbHxx", *(round(c) for c in pos), round(w * 8192), *(round(c) for c in nor), 0, i))
+        words = [w for s in S for w in [len(s)] + [order[v] for v in s]]
+        words.append(0)
+        if len(words) & 1:
+            words.append(0)
+        body = struct.pack("<III", len(verts), sum(map(len, inf)), len(words)) + struct.pack(f"<{len(bones)}I", *map(len, inf))
+        body += b"".join(b"".join(q) for q in inf) + b"".join(struct.pack("<ff", *v[2]) for v in verts) + struct.pack(f"<{len(words)}H", *words)
+        out += body
+        print(f"  Stufe {level}: {len(T)} Dreiecke, {len(verts)} Punkte, {sum(map(len, inf))} Einflüsse, {len(S)} Streifen, {sum(map(len, S))} Eckpunkte, {len(body) // 1024} KB")
+    (OUT / f"{name}.skn").write_bytes(out)
+
+
+OUT.mkdir(parents=True, exist_ok=True)
+for n in sys.argv[3:] or [*MODELS, "rifle"]:
+    weapon(n) if n == "rifle" else main(n)

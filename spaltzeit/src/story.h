@@ -21,6 +21,10 @@ constexpr Card OUTRO[] = {
     {"Nur kalte Luft.\nUnd Schnee, wo keiner sein dürfte."},
     {"Der Weg nach Hause\nhat mehr als eine Tür."},
     {"SPALTZEIT\nEnde von Kapitel 1"},
+    {"Vorlagen, verändert, CC BY 4.0\n"
+     "Tomas Ibar, Arion Digital, gutaro\nTactical_Beard, A Rem, evolveduk\n"
+     "adam127, alint, The_Structure_World"},
+    {"Gemeinfreie Fotos: Poly Haven\nLinks und Lizenzen: CREDITS.md"},
 };
 
 constexpr const char *GOALS[] = {
@@ -30,11 +34,16 @@ constexpr const char *GOALS[] = {
 
 struct Line { const char *who, *text; };
 constexpr Line WAKE_UP{"Sgt. Whitlock", "Brandt! Du lebst. Hol dein Gewehr, es liegt am Wrack."};
-constexpr Line ARMED{"Sgt. Whitlock", "Ruiz ist mit dem Funkgerät los. Roter Rauch im Norden, das ist er."};
+constexpr Line ARMED{"Sgt. Whitlock", "Roter Rauch im Norden, das ist Ruiz. Geh vor, ich gebe dir Deckung."};
 constexpr Line HERD{"Brandt", "Das sind keine Elefanten. Das ist … unmöglich."};
 constexpr Line AMBUSH{"Ruiz", "Runter! Sie kommen aus den Farnen!"};
 constexpr Line SAVED{"Ruiz", "Mein Bein ist hin. Nimm das Funkgerät, rauf auf die Anhöhe."};
 constexpr Line TUNING{"Funkgerät", "… hier Falke Zwei … Datum prüfen … wir sehen zwei Monde …"};
-constexpr Line FOUND{"Sgt. Whitlock", "Der Spalt! Er steht noch offen, in der Schlucht im Osten. Lauf!"};
+constexpr Line FOUND{"Sgt. Whitlock", "Der Spalt! Er steht noch offen, in der Schlucht im Osten. Los!"};
+constexpr Line LEFT{"Sgt. Whitlock", "Links von dir, im Gebüsch!"};
+constexpr Line RIGHT{"Sgt. Whitlock", "Rechts, da bewegt sich was!"};
+constexpr Line BEHIND{"Sgt. Whitlock", "Hinter dir, Brandt!"};
+constexpr Line DOWNED{"Sgt. Whitlock", "Mich hat's erwischt! Halt sie mir vom Leib!"};
+constexpr Line BACK{"Sgt. Whitlock", "Geht schon wieder. Weiter."};
 constexpr Line HUNTED{"Brandt", "Etwas Großes. Ducken, in die Farne, leise bleiben."};
 }

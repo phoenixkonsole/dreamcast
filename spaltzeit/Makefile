@@ -17,7 +17,8 @@ offen: $(OUT)/offen.elf
 pilot: $(OUT)/pilot.elf
 assets: $(RD)/world.bin
 
-$(RD)/world.bin: tools/make_assets.py
+$(RD)/world.bin: tools/make_assets.py $(wildcard art/*)
+	rm -rf $(RD)
 	python3 tools/make_assets.py $(RD)
 
 $(OUT)/romdisk.o: $(RD)/world.bin
@@ -27,6 +28,8 @@ $(OUT)/romdisk.o: $(RD)/world.bin
 
 $(OUT)/%.o: src/%.cpp $(HDR)
 	kos-c++ $(FLAGS) -c $< -o $@
+# GCC 15.2 bricht an dieser Datei mit -mfsca intern ab
+$(OUT)/creature.o: FLAGS += -mno-fsca
 $(OUT)/start.o: src/start.c
 	kos-cc -c $< -o $@
 # -O1: GCC 15.2 bricht hier mit -O2 intern ab. Betrifft nur die Rundreise.

@@ -5,18 +5,25 @@ Hubschrauber über Vietnam durch einen Spalt in der Luft. Die Überlebenden
 wachen in einer Bucht auf, in der noch Dinosaurier leben, und suchen einen Weg
 nach Hause.
 
-Geschichte, Figuren, Karte, Modelle, Texturen und Töne sind eigene Arbeit und
-entstehen aus `tools/make_assets.py`. Einzige fremde Vorlage ist die Schrift
-DejaVu Sans (freie Lizenz). Es steckt kein Code aus der Doom-3-Engine darin.
+Geschichte, Karte, Bewegungen, Töne und Programm sind eigene Arbeit. Figuren,
+Gewehr, Blätter und Bodentexturen beruhen auf freien Vorlagen aus dem Netz
+(CC BY 4.0 und CC0). **Wer das Spiel weitergibt, muss [CREDITS.md](CREDITS.md)
+beilegen**; `make-disc.sh` tut das. Es steckt kein Code aus der Doom-3-Engine
+darin.
 
 ## Kapitel 1: Die Bucht
 
 1. Am Wrack aufwachen, das Gewehr holen
 2. Dem Pfad zum roten Rauch folgen, wo Funker Ruiz liegt
-3. Ruiz gegen ein Rudel gefiederter Räuber verteidigen
+3. Ruiz gegen ein Rudel Raptoren verteidigen
 4. Das Funkgerät auf die Anhöhe bringen und die Stellung halten
 5. Am großen Räuber vorbei zum Spalt in der Schlucht. Er hört Schüsse und
    Laufen; geduckt im Farn findet er dich nur aus nächster Nähe
+
+Sergeant Whitlock kommt mit. Er geht hinter dir oder neben dir, duckt sich mit
+dir, pfeift und ruft „links“, „rechts“ oder „hinter dir“, wenn sich ein Raptor
+nähert, und schießt mit. Räuber greifen auch ihn an; er geht dann kurz zu
+Boden, stirbt aber nicht. In der Nähe des großen Räubers schießt er nicht.
 
 Nach dem Tod geht es am Anfang des Abschnitts weiter.
 
@@ -51,22 +58,26 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 | Datei | Inhalt |
 |---|---|
 | `tools/make_assets.py` | Insel (480 × 480 m), Pflanzen, eingerechnetes Licht, Texturen, Modelle, Töne |
+| `tools/import_models.py` | Macht aus den 3D-Vorlagen `art/*.skn` und `*.msh`: backt Farbe und Licht in eine Textur, vereinfacht, bindet ans Skelett (braucht Blender als Python-Modul `bpy`, nur bei neuen Vorlagen) |
+| `tools/import_nature.py` | Schneidet Blätter und Bodenfotos für `art/` zu |
+| `art/` | Ergebnis der beiden, Eingabe für `make_assets.py` |
 | `src/story.h` | Orte, Ziele und alle Texte |
 | `src/world.*` | Höhenfeld, Hindernisse, Deckung |
 | `src/game.*` | Spieler, Waffe, Dinosaurier, Handlung; läuft auch auf dem PC |
-| `src/creature.cpp` | Figuren, jedes Bild aus Ringen neu gestellt, Beine mit inverser Kinematik |
+| `src/creature.cpp` | Haltung der Figuren, jedes Bild neu berechnet, Arme und Beine mit inverser Kinematik |
 | `src/render.cpp` | PVR: Gelände mit drei Detailstufen, Wasser, Pflanzen, Himmel, Anzeige |
 | `src/main.cpp` | Start, Eingabe, Ton, Zeitmessung |
 
 ## Stand und Messung
 
-Flycast (`shots.py` und `make pilot`): 60 Bilder pro Sekunde in allen
-Ansichten und im ganzen Kapitel. Die CPU braucht je Bild im Mittel 8–16 ms,
-am meisten bei Räubern aus der Nähe (Mittel 16,2 ms, Spitze knapp 20 ms), bei
-höchstens rund 13.900 Eckpunkten. Frei bleiben 1,2 MB Texturspeicher. Flycast
-bildet Cache, Speicherzugriffe und Füllrate nur ungefähr ab. Auf echter
-Hardware ist noch nichts gemessen, dort ist mit weniger zu rechnen, auch weil
-die Schatten eine weitere durchsichtige Schicht über den Boden legen.
+Flycast (`shots.py` und `make pilot`): fester Takt von 30 Bildern pro Sekunde.
+Mit den alten, einfachen Figuren waren es 60; die Rechenzeit steckt jetzt in
+den Modellen. Die CPU braucht in den Ansichten je Bild im Mittel 12–30 ms von
+33 ms, am meisten, wenn Whitlock, Ruiz und drei Raptoren zugleich zu sehen sind
+(Mittel 29,8 ms, Spitze 30,4 ms, 30.300 Eckpunkte). Frei bleiben 0,7 MB
+Texturspeicher. Flycast bildet Cache, Speicherzugriffe und Füllrate nur
+ungefähr ab. Auf echter Hardware ist noch nichts gemessen; dort kann das Bild
+in solchen Szenen unter 30 fallen.
 
 Schatten gibt es auf zwei Wegen. Pflanzen, Felsen und das Wrack stehen in
 einer Schattenkarte der ganzen Insel (`shadow_map` in `make_assets.py`,
@@ -79,8 +90,8 @@ Verdecktes wird weggelassen (`horizon` in `render.cpp`): Je Bildstreifen von
 16 Punkten und Tiefenstufe von 4 m steht dort die Zeile, unter der Berge,
 Felsen und Büsche alles verdecken. Als dicht zählt beim Strauch nur der Kern,
 60 % der Breite und 68 % der Höhe, denn dort ist sein Bild zu rund 95 %
-deckend. Das spart bis zu 27 % der Eckpunkte und bis zu 1,6 ms. In offenen
-Ansichten kostet die Prüfung bis zu 0,4 ms. Ob nichts Sichtbares fehlt, zeigt
+deckend. Das spart bis zu 20 % der Eckpunkte und bis zu 1,8 ms. In manchen
+Ansichten bringt die Prüfung nichts und kostet bis zu 0,3 ms. Ob nichts Sichtbares fehlt, zeigt
 der Vergleich mit einer Fassung ohne Verdeckung, der überall 0 melden muss:
 
 ```sh
@@ -90,9 +101,13 @@ python3 scripts/shots.py ../build/spaltzeit/offen.elf bilder-offen
 python3 scripts/compare.py bilder bilder-offen unterschiede
 ```
 
-Figuren haben drei Stufen nach Entfernung (`near`, `detail` in
-`creature.cpp`): Zwischenringe, Finger, Zahnreihen und gewölbte Augen gibt es
-nur in der Nähe. Die Zahl „verworfen“ der Rundreise muss 0 sein, sonst ist
+Figuren haben drei Stufen nach Entfernung mit rund 4000 bis 5200, 1700 bis
+1900 und 420 Dreiecken. Jeder Punkt hängt an höchstens zwei Knochen. Die
+Einflüsse sind nach Knochen sortiert und tragen ihr Gewicht schon in sich, so
+reicht je Knochen eine Matrix, und die Teilergebnisse werden addiert (`skin` in
+`render.cpp`). Texturen sind VQ-gepackt (8:1), sonst passten sie nicht in den
+Texturspeicher. `creature.cpp` wird mit `-mno-fsca` übersetzt, weil GCC 15.2
+sonst intern abbricht. Die Zahl „verworfen“ der Rundreise muss 0 sein, sonst ist
 eine Eckpunktliste voll und Teile des Bildes fehlen.
 
 Offen:
@@ -101,5 +116,6 @@ Offen:
 - Schwierigkeit: bisher nur vom Testspieler gespielt, der sehr genau zielt
 - Ton ist erzeugt und eingebunden, aber noch von niemandem angehört
 - Musik, Speichern auf der VMU, Tastatur und Maus
-- Whitlock und Ruiz bleiben an ihrem Ort, sie kämpfen noch nicht mit
+- Ruiz bleibt an seinem Ort und kämpft nicht mit
+- Gesichter bewegen sich nicht, auch nicht beim Sprechen
 - Weitere Kapitel hinter dem Spalt

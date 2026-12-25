@@ -3,19 +3,25 @@
 
     python3 tools/make_assets.py romdisk
 
-Alles entsteht aus diesem Skript, es gibt keine fremden Vorlagen. Einzige
-Ausnahme ist die Schrift (DejaVu, freie Lizenz). Einheit: Meter, z zeigt nach
-oben. Formate stehen in src/world.h und src/assets.h.
+Figuren, Blätter und Bodenfotos kommen fertig zugeschnitten aus art/ (Quellen
+in CREDITS.md), der Rest entsteht hier. Braucht pvrtex aus KallistiOS für
+komprimierte Texturen. Einheit: Meter, z zeigt nach oben. Formate stehen in
+src/world.h und src/assets.h.
 """
 import math
+import os
 import struct
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "romdisk")
+ART = Path(__file__).resolve().parents[1] / "art"
+PVRTEX = os.environ.get("PVRTEX", os.environ.get("KOS_BASE", "/opt/toolchains/dc/kos") + "/utils/pvrtex/pvrtex")
 N = 192            # Zellen je Seite
 CELL = 2.5         # Meter
 SIZE = N * CELL
@@ -248,8 +254,10 @@ def pack(img, fmt):
     return (al >> 4 << 12 | r >> 4 << 8 | g >> 4 << 4 | b >> 4).astype("<u2")
 
 
-def texture(name, img, fmt, mip=True):
-    """Kopf: Seite, Format (0 565, 1 1555, 2 4444), Mipmaps, Bytes. Dann verschränkte Texel."""
+def texture(name, img, fmt, mip=True, vq=False):
+    """Kopf: Seite, Format (0 565, 1 1555, 2 4444, +8 komprimiert), Mipmaps,
+    Bytes, mittlere Farbe. Dann verschränkte Texel oder, bei `vq`, Codebuch
+    und Verweise (8:1), gerechnet von pvrtex aus KallistiOS."""
     n = img.width
     assert img.height == n and n & (n - 1) == 0
     levels = []
@@ -265,17 +273,37 @@ def texture(name, img, fmt, mip=True):
             if fmt == 1:
                 al = al * 1.9            # Blätter bleiben in der Ferne dicht
             im = Image.fromarray(np.dstack([rgb, np.clip(al, 0, 255)]).astype("u1"), "RGBA")
-        t = pack(im, fmt)
-        flat = np.zeros(size * size, "<u2")
-        flat[twiddle_index(size)] = t
-        levels.append(flat.tobytes())
+        levels.append(im)
         if not mip or size == 1:
             break
         size //= 2
-    body = (b"\0" * 6 if mip else b"") + b"".join(reversed(levels))
-    body += b"\0" * (-len(body) % 32)
-    (OUT / f"{name}.tex").write_bytes(struct.pack("<IIII16x", n, fmt, int(mip), len(body)) + body)
     img.save(PREVIEW / f"{name}.png")
+    mean = 0
+    for c in np.asarray(levels[-1].convert("RGB")).reshape(-1, 3).mean(0):
+        mean = mean << 8 | int(c)
+    if vq:
+        with tempfile.TemporaryDirectory() as d:
+            args = [PVRTEX, "-f", ("RGB565", "ARGB1555", "ARGB4444")[fmt], "-c", *(["-m"] if mip else []), "-o", f"{d}/t.tex"]
+            for k, im in enumerate(levels[:10]):     # mehr nimmt pvrtex nicht, den Rest rechnet es selbst
+                if fmt == 1:                     # durchsichtig oder nicht, dazwischen gibt es nichts
+                    a = np.asarray(im.convert("RGBA")).copy()
+                    a[..., 3] = (a[..., 3] > 127) * 255
+                    im = Image.fromarray(a, "RGBA")
+                im.save(f"{d}/{k}.png")
+                args += ["-i", f"{d}/{k}.png"]
+            subprocess.run(args, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            raw = Path(f"{d}/t.tex").read_bytes()
+        assert raw[:4] == b"DTEX" and struct.unpack("<I", raw[12:16])[0] == len(raw) - 16
+        body = raw[16:]
+        fmt |= 8
+    else:
+        body = b"\0" * 6 if mip else b""
+        for im in reversed(levels):
+            flat = np.zeros(im.width ** 2, "<u2")
+            flat[twiddle_index(im.width)] = pack(im, fmt)
+            body += flat.tobytes()
+        body += b"\0" * (-len(body) % 32)
+    (OUT / f"{name}.tex").write_bytes(struct.pack("<IIIII12x", n, fmt, int(mip), len(body), mean) + body)
 
 
 def rgb(arr):
@@ -302,130 +330,80 @@ def blade(dr, x, y, ang, length, width, col, bend=.4):
     dr.polygon(pts + back[::-1], fill=col)
 
 
-def frond_image(w, h, r, base=(70, 120, 34), n=30, thick=.045):
-    """Gefiederter Wedel, Stiel unten in der Mitte, wächst nach oben."""
-    im = Image.new("RGBA", (w * 4, h * 4), (0, 0, 0, 0))
-    dr = ImageDraw.Draw(im)
-    W, H = w * 4, h * 4
-    for k in range(n):
-        t = k / n
-        y = H * (.97 - .92 * t)
-        length = W * .5 * math.sin(math.pi * (.12 + .84 * t)) ** .7
-        for side in (-1, 1):
-            g = r.uniform(.72, 1.25)
-            col = tuple(int(min(255, c * g)) for c in base) + (255,)
-            a = -math.pi / 2 + side * (1.12 - .45 * t)
-            blade(dr, W / 2, y, a, length, W * thick, col, side * .35)
-    dr.line([(W / 2, H), (W / 2, H * .04)], fill=(150, 140, 70, 255), width=max(2, W // 48))
-    return im.resize((w, h), Image.LANCZOS)
+def art(name):
+    f = ART / f"{name}.png"
+    return Image.open(f if f.exists() else ART / f"{name}.jpg")
 
 
-def leaf_clump(w, h, r, n=230, tones=((30, 64, 22), (92, 140, 44))):
-    im = Image.new("RGBA", (w * 4, h * 4), (0, 0, 0, 0))
-    dr = ImageDraw.Draw(im)
-    for k in range(n):
-        q = k / n
-        rad, a = math.sqrt(r.random()) * .43, r.uniform(0, 2 * math.pi)
-        x, y = w * 4 * (.5 + rad * math.cos(a)), h * 4 * (.52 + rad * .86 * math.sin(a) - q * .06)
-        g = min(1, max(0, q * .7 + .35 * (.5 - (y / h / 4 - .5)) + r.uniform(-.15, .15)))
-        col = tuple(int(tones[0][i] + (tones[1][i] - tones[0][i]) * g) for i in range(3)) + (255,)
-        blade(dr, x, y, r.uniform(-.5, 3.6), w * 4 * r.uniform(.11, .19), w * .28, col, r.uniform(-.6, .6))
-    return im.resize((w, h), Image.LANCZOS)
+def tone(im, mean, contrast=1.0):
+    """Mittlere Farbe vorgeben: die Eckpunktfarben der Insel bauen darauf auf."""
+    a = np.asarray(im.convert("RGB")).astype(float) / 255
+    m = a.mean((0, 1))
+    return rgb(np.array(mean) * np.clip(1 + (a - m) / m * contrast, 0, 9))
+
+
+def lit(im, k, tint=(1, 1, 1)):
+    a = np.asarray(im).astype(float)
+    a[..., :3] *= np.array(tint) * k
+    return Image.fromarray(np.clip(a, 0, 255).astype("u1"), "RGBA")
+
+
+def fit(im, w, h):
+    """Blatt aufs Feld ziehen, Stiel unten; die Farbe läuft unter dem Rand weiter."""
+    a = np.asarray(im.resize((w, h), Image.LANCZOS)).copy()
+    return Image.fromarray(a, "RGBA")
+
+
+def heap(w, h, leaves, spots, r):
+    """Busch aus Fotoblättern, hinten dunkel, vorn hell. `spots` liefert je
+    Blatt Stielpunkt, Winkel (0 nach oben) und Länge, von hinten nach vorn."""
+    k = 2
+    im = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+    for x, y, ang, length, light in spots:
+        q = leaves[r.integers(len(leaves))]
+        l = int(length * k)
+        q = q.resize((max(2, int(q.width * l / q.height * r.uniform(.8, 1.05))), l), Image.LANCZOS)
+        q = lit(q, light, (r.uniform(.9, 1.1), 1, r.uniform(.85, 1.1)))
+        box = Image.new("RGBA", (l * 2 + 2, l * 2 + 2), (0, 0, 0, 0))
+        box.paste(q, (l - q.width // 2, 0))         # Stiel in der Mitte des Quadrats
+        box = box.rotate(-math.degrees(ang), Image.BICUBIC)
+        px, py = int(x * k) - l, int(y * k) - l
+        layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        layer.paste(box, (px, py))
+        im = Image.alpha_composite(im, layer)
+    a = np.asarray(im).astype(float)
+    w4 = a[..., 3:] + .01
+    c = (a[..., :3] * w4).reshape(h, k, w, k, 3).sum((1, 3)) / w4.reshape(h, k, w, k, 1).sum((1, 3))
+    al = a[..., 3].reshape(h, k, w, k).mean((1, 3))
+    # Farbe in die Lücken ziehen, sonst gibt es schwarze Säume
+    solid = al > 100
+    for _ in range(6):
+        grow = np.zeros_like(c)
+        n = np.zeros_like(al)
+        for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+            s2 = np.roll(solid, (dy, dx), (0, 1))
+            grow += np.roll(c, (dy, dx), (0, 1)) * s2[..., None]
+            n += s2
+        new = ~solid & (n > 0)
+        c[new] = grow[new] / n[new][:, None]
+        solid = solid | new
+    return Image.fromarray(np.dstack([c, al]).clip(0, 255).astype("u1"), "RGBA")
 
 
 def textures():
-    n = 256
-    a, b, c = noise(n, 8, 11, 6), noise(n, 32, 12, 3), noise(n, 64, 13, 2)
-    # Boden: hell, die Eckpunktfarbe gibt Sand oder Erde vor
-    ground = ramp(a * .5 + b * .3 + c * .2 + .06, (.62, .6, .57), (.82, .81, .79), (1, 1, .98))
-    ripple = np.sin(np.arange(n)[:, None] / n * 2 * np.pi * 9 + a * 9) * .035
-    im = rgb(ground + ripple[..., None])
-    dr = ImageDraw.Draw(im)
     r = np.random.default_rng(3)
-    for _ in range(90):
-        x, y, s, g = r.uniform(4, 250), r.uniform(4, 250), r.uniform(.6, 2.2), int(r.uniform(120, 215))
-        dr.ellipse([x - s, y - s * .7 + 1, x + s, y + s * .7 + 1], fill=(g // 2,) * 3)
-        dr.ellipse([x - s, y - s * .7, x + s, y + s * .7], fill=(g, g, g - 8))
-    texture("ground", im, 0)
-    # Dschungelboden aus Halmen und Laub
-    im = rgb(ramp(a, (.10, .15, .06), (.22, .27, .10)))
-    dr = ImageDraw.Draw(im)
-    for k in range(5200):
-        x, y, q = r.uniform(0, n), r.uniform(0, n), k / 5200
-        g = .35 + .65 * q * r.uniform(.6, 1.1)
-        col = (int(118 * g), int(150 * g), int(52 * g)) if r.random() < .93 else (int(170 * g), int(120 * g), int(60 * g))
-        ang, l = r.uniform(0, 6.3), r.uniform(4, 11)
-        for ox in (-n, 0, n):
-            for oy in (-n, 0, n):
-                if -12 < x + ox < n + 12 and -12 < y + oy < n + 12:
-                    dr.line([x + ox, y + oy, x + ox + math.cos(ang) * l, y + oy + math.sin(ang) * l], fill=col, width=1 + (k % 5 == 0))
-    texture("grass", im, 0)
-    # Fels: waagerechte Schichten mit Rissen
-    warp = (np.arange(n)[:, None] / n * 7 + a * 1.3) % 1
-    strata = noise(n, 16, 21, 4)
-    crack = np.abs(noise(n, 8, 22, 5) - .5)
-    v = .35 + .35 * strata + .25 * smooth(0, .3, warp) * smooth(1, .8, warp) - .4 * smooth(.035, 0, crack)
-    texture("rock", rgb(ramp(v, (.16, .15, .14), (.50, .46, .40), (.86, .79, .68))), 0)
-    # Rinde
-    m = 128
-    y = np.arange(m)[:, None] / m
-    ring = np.abs(((y * 9 + noise(m, 8, 31, 3) * .5) % 1) - .5) * 2
-    v = .25 + .45 * noise(m, 16, 32, 3) + .3 * smooth(0, .4, ring)
-    texture("bark", rgb(ramp(v, (.17, .12, .08), (.45, .35, .25), (.72, .62, .48))), 0)
-    # Blattwerk: vier Felder zu 128
-    fol = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
-    fol.paste(frond_image(128, 128, r), (0, 0))
-    fern = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    for ang, s in ((-62, .8), (62, .8), (-36, .95), (36, .95), (-12, 1), (14, .98)):
-        f = frond_image(56, 118, r, (84, 142, 46), 15, .15).resize((150, int(440 * s)), Image.LANCZOS)
-        layer = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-        layer.paste(f, (256 - 75, 500 - f.height), f)
-        fern.alpha_composite(layer.rotate(-ang, center=(256, 500), resample=Image.BICUBIC))
-    fol.paste(fern.resize((128, 128), Image.LANCZOS), (128, 0))
-    fol.paste(leaf_clump(128, 128, r), (0, 128))
-    tuft = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    dr = ImageDraw.Draw(tuft)
-    for k in range(46):
-        g = r.uniform(.6, 1.2)
-        blade(dr, r.uniform(150, 362), 511, -math.pi / 2 + r.uniform(-.5, .5), r.uniform(240, 470), 17,
-              (int(112 * g), int(146 * g), int(50 * g), 255), r.uniform(-.7, .7))
-    fol.paste(tuft.resize((128, 128), Image.LANCZOS), (128, 128))
-    texture("foliage", fol, 1)
-    fol = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    dr = ImageDraw.Draw(fol)
-    # Großblatt mit Rippen und Einrissen
-    for k in range(64):
-        t = k / 63
-        y, wide = 250 - 244 * t, 104 * math.sin(math.pi * min(1, .06 + .94 * t ** 1.15)) ** 1.05
-        for side in (-1, 1):
-            half = wide
-            if (k * 7 + side * 3) % 17 == 0:        # Einriss am Rand
-                half *= .72
-            g = (.80 if side < 0 else 1.0) * (.97 + .06 * (k % 4 < 2)) * (.82 + .3 * t)
-            dr.polygon([(128, y), (128 + side * half, y - 16), (128 + side * half * .98, y - 21), (128, y - 5)], fill=(int(74 * g), int(134 * g), int(48 * g), 255))
-    dr.line([(128, 254), (128, 10)], fill=(168, 178, 96, 255), width=6)
-    # Lianen: gedrehte Stränge mit kleinen Blättern
-    for x0, amp in ((320, 12), (384, 18), (448, 10)):
-        pts = [(x0 + amp * math.sin(q * .11 + x0), q) for q in range(0, 256, 4)]
-        dr.line(pts, fill=(92, 74, 46, 255), width=8)
-        dr.line([(x + 1.5, q) for x, q in pts], fill=(134, 112, 70, 255), width=3)
-        for q in range(6, 250, 13):
-            x = x0 + amp * math.sin(q * .11 + x0)
-            g = r.uniform(.7, 1.2)
-            blade(dr, x, q, r.choice([.5, 2.6]) + r.uniform(-.3, .3), 30, 17, (int(66 * g), int(122 * g), int(42 * g), 255))
-    # Strauch mit großen Blättern und Blattvorhang
-    for k in range(150):
-        q, a, rad = k / 150, r.uniform(0, 6.28), math.sqrt(r.random())
-        x, y = 128 + 96 * rad * math.cos(a), 392 + 92 * rad * math.sin(a) + 24 * (1 - q)
-        g = min(1.25, max(.42, .5 + .55 * q - (y - 392) / 260 + r.uniform(-.12, .12)))
-        blade(dr, x, min(y, 500), -math.pi / 2 + (x - 128) / 80 + r.uniform(-.6, .6), r.uniform(40, 66), 25, (int(72 * g), int(126 * g), int(44 * g), 255), r.uniform(-.7, .7))
-    for k in range(130):
-        q = k / 130
-        x, y = r.uniform(270, 498), 262 + 200 * r.random() ** 1.5
-        g = .5 + .6 * q
-        blade(dr, x, y, math.pi / 2 + r.uniform(-.5, .5), r.uniform(26, 48), 19, (int(60 * g), int(112 * g), int(38 * g), 255))
-    texture("foliage2", fol.resize((256, 256), Image.LANCZOS), 1)
+    # Boden hell, die Eckpunktfarbe gibt Sand oder Erde vor
+    texture("ground", tone(art("sand"), (.84, .82, .79), 1.0), 0, vq=True)
+    # Dschungelboden: Grün mit Laubstreu dazwischen
+    n = 512
+    a, b = (np.asarray(tone(art(q), c, 1.0)).astype(float) / 255 for q, c in (("floor", (.27, .33, .14)), ("litter", (.30, .27, .15))))
+    k = smooth(.50, .62, noise(n, 4, 5, 5))[..., None]
+    texture("grass", rgb(a * (1 - k) + b * k), 0, vq=True)
+    texture("rock", tone(art("cliff"), (.56, .54, .49), 1.25), 0, vq=True)
+    texture("bark", tone(art("bark"), (.50, .45, .37), 1.0), 0, vq=True)
+    foliage(r)
     # Wasser
+    m = 128
     w = noise(m, 6, 41, 4)
     w2 = np.abs(noise(m, 8, 42, 3) - .5) * 2
     texture("water", rgb(ramp(.55 * w + .45 * (1 - w2) ** 3, (.50, .62, .66), (.72, .84, .86), (1, 1, 1))), 0)
@@ -439,232 +417,75 @@ def textures():
             dr.point([(q, k + 3), (k + 3, q)], fill=(170, 176, 128))
     soot = smooth(.52, .75, noise(m, 4, 52, 4))[..., None]
     texture("metal", rgb(np.asarray(im) / 255 * (1 - .75 * soot) + .04), 0)
-    skins(m)
+    figures()
     effects()
 
 
-def feathered(body, r, count, length, width):
-    """Legt überlappende Federn über eine Grundfarbe, Spitzen zum Schwanz (oben)."""
-    n = body.shape[0]
-    im = Image.fromarray((np.clip(body * .55, 0, 1) * 255).astype("u1"), "RGB").resize((n * 2, n * 2), Image.BILINEAR)
-    dr = ImageDraw.Draw(im)
-    for y in np.sort(r.uniform(0, n * 1.06, count)):
-        x = r.uniform(0, n)
-        c = body[min(n - 1, int(y)), int(x)] * r.uniform(.78, 1.22)
-        l, w, lean = length * r.uniform(.8, 1.2), width * r.uniform(.8, 1.2), r.uniform(-1.5, 1.5)
-        col = tuple(int(v) for v in np.clip(c * 255, 0, 255))
-        rim = tuple(int(v * .5) for v in col)
-        for ox in (-n, 0, n):
-            q = [((x + ox + dx * w + lean * t) * 2, (y - l * t) * 2) for dx, t in ((-.35, 0), (-.5, .45), (-.3, .85), (0, 1), (.3, .85), (.5, .45), (.35, 0))]
-            dr.polygon(q, fill=col, outline=rim)
-            dr.line([q[0][0] + w * .7, q[0][1], q[3][0], q[3][1]], fill=rim)
-    return np.asarray(im.resize((n, n), Image.LANCZOS)) / 255
+def foliage(r):
+    up = lambda q: art(q).convert("RGBA").rotate(180)
+    coconut, fern, banana = art("coconut").convert("RGBA"), up("fern"), up("banana")
+    taro, monstera = [art("taro1"), art("taro2")], [art("monstera1"), art("monstera2")]
+    small, grass = [art(f"leaf{k}") for k in range(5)], [art(f"grass{k}") for k in range(5)]
+    n = 256
+    fol = Image.new("RGBA", (2 * n, 2 * n), (0, 0, 0, 0))
+    fol.paste(fit(lit(coconut, 1.35, (1.05, 1.1, .8)), n, n), (0, 0))
+    fol.paste(fit(lit(fern, .95, (.85, .95, 1)), n // 2, n), (n, 0))
+    fol.paste(fit(lit(taro[0], 1.15, (1, 1, .8)), n // 2, n // 2), (n + n // 2, 0))
+    fol.paste(fit(lit(monstera[0], 1.5, (1, 1, .9)), n // 2, n // 2), (n + n // 2, n // 2))
+    # Baumkrone: viele kleine Blätter
+    spots = []
+    for k in range(420):
+        q, a, d = k / 420, r.uniform(0, 6.28), math.sqrt(r.random()) * .40
+        x, y = n * (.5 + d * math.cos(a)), n * (.52 + d * .9 * math.sin(a) - q * .05)
+        spots.append((x, y, r.uniform(-2.2, 2.2), n * r.uniform(.09, .15), np.clip(.45 + .75 * q - (y / n - .5) * .5 + r.uniform(-.12, .12), .35, 1.5)))
+    fol.paste(heap(n, n, [lit(q, .95, (.72, .95, .8)) for q in small], spots, r), (0, n))
+    spots = [(n * r.uniform(.28, .72), n * .995, r.uniform(-.45, .45), n * r.uniform(.45, .97), .75 + .7 * k / 34) for k in range(34)]
+    fol.paste(heap(n, n, [lit(q, 1.0, (.95, 1.1, .75)) for q in grass], spots, r), (n, n))
+    texture("foliage", fol, 1, vq=True)
 
-
-def scaled(body, r, size, depth=.5):
-    """Schuppen als unregelmäßige Zellen mit dunklen Fugen und hellem Buckel."""
-    n = body.shape[0]
-    k = n // size
-    px, py = (np.arange(k) + r.uniform(.15, .85, (k, k))), (np.arange(k)[:, None] + r.uniform(.15, .85, (k, k)))
-    y, x = np.mgrid[0:n, 0:n] / size
-    d1, d2 = np.full((n, n), 9.), np.full((n, n), 9.)
-    for dj in (-1, 0, 1):
-        for di in (-1, 0, 1):
-            j, i = np.floor(y).astype(int) + dj, np.floor(x).astype(int) + di
-            d = np.hypot(px[j % k, i % k] + (i - i % k) - x, py[j % k, i % k] + (j - j % k) - y)
-            d2 = np.where(d < d1, d1, np.minimum(d2, d))
-            d1 = np.minimum(d1, d)
-    seam = smooth(0, .3, d2 - d1)
-    return body * ((1 - depth) + depth * seam * (1.35 - .45 * d1))[..., None]
-
-
-def paint_head(body, mask, lip, eye):
-    """Kopf im unteren Viertel: Lippenlinie, Nüstern, Maske um das Auge."""
-    n = body.shape[0]
-    top = int(n * .75)
-    im = Image.fromarray((np.clip(body, 0, 1) * 255).astype("u1"), "RGB")
-    over = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    dr = ImageDraw.Draw(over)
-    for m in (False, True):
-        X = lambda u: (1 - u if m else u) * n
-        V = lambda v: top + v * (n - top)
-        def spot(u, v, ru, rv, c):
-            dr.ellipse([X(u) - ru * n, V(v) - rv * (n - top), X(u) + ru * n, V(v) + rv * (n - top)], fill=c)
-        spot(.17, .30, .085, .20, mask + (190,))
-        spot(.18, .30, .05, .11, tuple(int(c * .5) for c in mask) + (255,))
-        dr.line([(X(.33), V(.18)), (X(.345), V(.45)), (X(.33), V(.8)), (X(.30), V(1))], fill=lip + (255,), width=3)
-        dr.line([(X(.315), V(.2)), (X(.33), V(.45)), (X(.315), V(.8))], fill=eye + (120,), width=2)
-        spot(.14, .87, .022, .045, (18, 12, 10, 255))
-    im.paste(over.filter(ImageFilter.GaussianBlur(.8)), (0, 0), over.filter(ImageFilter.GaussianBlur(.8)))
-    return im
-
-
-def skins(_):
-    """u läuft um den Körper (0 Rücken, .5 Bauch, 1 Rücken). v: bis .72 Körper
-    vom Schwanz an, ab .75 der Kopf bis zur Schnauze."""
-    m = 256
-    r = np.random.default_rng(61)
-    u = np.abs(np.arange(m)[None, :] / m - .5) * 2          # 1 Rücken, 0 Bauch
-    v = np.arange(m)[:, None] / m
-    fine, mid = noise(m, 64, 61, 3), noise(m, 10, 62, 3)
-    head = smooth(.72, .77, v)
-    # Räuber im Federkleid: rostbraun, dunkle Bänder, heller Bauch, glatter Kopf
-    band = smooth(.35, .7, np.sin(v * 58 + mid * 3) * .5 + .5) * smooth(.25, .55, u) * (1 - head)
-    body = ramp(u + (fine - .5) * .15, (.93, .84, .66), (.78, .48, .22), (.50, .25, .12))
-    body = body * (1 - .74 * band[..., None])
-    bare = scaled(ramp(u + (mid - .5) * .2, (.88, .78, .58), (.80, .50, .26), (.56, .24, .13)), r, 5, .35)
-    plumed = feathered(body, r, 3600, 13, 6.5)
-    texture("raptor", paint_head(plumed * (1 - head[..., None]) + bare * head[..., None], (52, 26, 22), (44, 20, 18), (255, 214, 150)), 0)
-    # Langhals: schiefergrün, große Flecken, faltige Haut
-    fold = np.abs(noise(m, 14, 64, 3) - .5) * 2
-    spots = smooth(.50, .58, noise(m, 7, 65, 3)) * smooth(.3, .6, u)
-    body = ramp(u + (mid - .5) * .3, (.80, .76, .60), (.50, .56, .45), (.28, .38, .37))
-    body = body * (.7 + .34 * smooth(0, .16, fold)[..., None]) * (1 - .34 * spots[..., None])
-    texture("longneck", paint_head(scaled(body, r, 4, .20), (60, 66, 58), (40, 44, 40), (210, 206, 170)), 0)
-    # Großer Räuber: fast schwarz, ziegelrote Flanken, grobe Schuppen, Narben
-    body = ramp(u + (mid - .5) * .35, (.70, .60, .46), (.56, .25, .16), (.20, .17, .18), (.12, .14, .17))
-    stripe = smooth(.55, .75, np.sin(v * 40 + mid * 5) * .5 + .5) * smooth(.3, .5, u) * smooth(.95, .7, u)
-    body = body * (1 - .45 * stripe[..., None]) * (.85 + .4 * noise(m, 20, 66, 3)[..., None])
-    body = scaled(body, r, 6, .48)
-    scar = smooth(.012, 0, np.abs(noise(m, 5, 67, 3) - .47)) * smooth(.5, .62, noise(m, 4, 69, 2))
-    texture("tyrant", paint_head(body + scar[..., None] * np.array([.32, .2, .17]), (24, 18, 20), (22, 12, 12), (200, 120, 96)), 0)
-    # Arme des Spielers: links Stoff, rechts Haut
-    k = 128
-    f, w = noise(k, 32, 61, 3), noise(k, 64, 70, 1)
-    weave = .98 + .04 * ((np.arange(k)[None, :] + np.arange(k)[:, None]) % 2)
-    cloth = ramp(noise(k, 8, 68, 4) * .6 + f * .4, (.24, .27, .15), (.40, .43, .25)) * weave[..., None]
-    skin = ramp(f * .4 + .3 + (w - .5) * .12, (.55, .36, .25), (.82, .60, .45))
-    texture("soldier", rgb(np.where((np.arange(k) < k // 2)[None, :, None], cloth, skin)), 0)
-    feathers(r)
-    trooper()
-
-
-def feathers(r):
-    """Schwungfedern nebeneinander, Kiel unten, mit gestanzten Kanten."""
-    n = 512
+    fol = Image.new("RGBA", (2 * n, 2 * n), (0, 0, 0, 0))
+    fol.paste(fit(lit(banana, .95, (.85, .95, 1)), n, n), (0, 0))
+    # Lianen: gedrehte Stränge mit Blättern
     im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     dr = ImageDraw.Draw(im)
-    for k in range(9):
-        x, w, l = (k + .5) / 9 * n, n / 9 * 1.5, n * r.uniform(.86, .97)
-        for t in np.linspace(0, 1, 60):
-            y, half = n - l * t, w * .5 * min(1, .55 + t) * math.sqrt(max(0, 1 - max(0, t - .72) ** 2 / .0785))
-            dark = .34 if .52 < t < .64 or t > .86 else 1
-            for side, tone in ((-1, .86), (1, 1.0)):
-                c = tuple(int(q * tone * dark * (.9 + .2 * ((int(t * 60)) % 2))) for q in (236, 206, 170)) + (255,)
-                dr.polygon([(x, y), (x + side * half, y - 10), (x + side * half, y - 20), (x, y - 11)], fill=c)
-        dr.line([(x, n), (x, n - l * .95)], fill=(250, 236, 206, 255), width=5)
-        dr.line([(x + w * .5, n), (x + w * .5, n - l * .7)], fill=(70, 46, 34, 255), width=3)
-    texture("feather", im.resize((128, 128), Image.LANCZOS), 1)
+    spots = []
+    for x0, amp in ((60, 12), (128, 18), (196, 10)):
+        pts = [(x0 + amp * math.sin(q * .11 + x0), q) for q in range(0, 256, 4)]
+        dr.line(pts, fill=(92, 74, 46, 255), width=7)
+        dr.line([(x + 1.5, q) for x, q in pts], fill=(134, 112, 70, 255), width=3)
+        spots += [(x0 + amp * math.sin(q * .11 + x0), q, r.choice([1.9, -1.9]) + r.uniform(-.4, .4), r.uniform(26, 40), r.uniform(.6, 1.15)) for q in range(6, 246, 8)]
+    im.alpha_composite(heap(n, n, small, spots, r))
+    fol.paste(im, (n, 0))
+    # Strauch: Taro und Fensterblatt, unten im Schatten
+    spots = []
+    for k in range(120):
+        q, a, d = k / 120, r.uniform(0, 6.28), math.sqrt(r.random())
+        x, y = n * .5 + 78 * d * math.cos(a), n * .56 + 74 * d * math.sin(a) + 22 * (1 - q)
+        spots.append((x, min(y, 236), (x - 128) / 70 + r.uniform(-.7, .7), r.uniform(48, 82), np.clip(.42 + .75 * q - (y - 140) / 300 + r.uniform(-.1, .1), .3, 1.35)))
+    fol.paste(heap(n, n, [lit(taro[0], 1.05, (1, 1, .75)), lit(monstera[0], 1.6, (1, 1, .9)), lit(monstera[1], 1.5), lit(taro[1], 1.0, (.95, 1.05, .8))], spots, r), (0, n))
+    spots = [(r.uniform(14, 242), 4 + 190 * r.random() ** 1.5, math.pi + r.uniform(-.6, .6), r.uniform(24, 44), .5 + .75 * k / 190) for k in range(190)]
+    fol.paste(heap(n, n, [lit(q, .95, (.75, .95, .85)) for q in small], spots, r), (n, n))
+    texture("foliage2", fol, 1, vq=True)
 
 
-def trooper():
-    """Soldat, 256 x 256: Jacke, Hose, Helm links; zwei Gesichter, Stiefel, Haut rechts.
-    Die Mitte jedes Feldes liegt vorn."""
-    k = 2
-    n = 256 * k
-    r = np.random.default_rng(91)
-    weave = .93 + .14 * ((np.arange(n)[None, :] // 2 + np.arange(n)[:, None] // 2) % 2)
-    grain = noise(n, 64, 92, 3) * .35 + noise(n, 8, 93, 4) * .65
-    im = rgb(ramp(grain, (.25, .29, .16), (.45, .49, .30)) * weave[..., None])
-    dr = ImageDraw.Draw(im)
-    R = lambda x, y, w, h, **kw: dr.rectangle([x * k, y * k, (x + w) * k, (y + h) * k], **kw)
-    L = lambda pts, c, w=1: dr.line([(x * k, y * k) for x, y in pts], fill=c, width=int(w * k))
-    seam, webbing, brass, light = (44, 50, 28), (88, 84, 50), (150, 132, 70), (118, 126, 78)
-    # Jacke (0..128, 0..128), oben die Schultern
-    for x in (29, 83):
-        R(x, 38, 16, 20, outline=seam)
-        dr.polygon([(q * k, w * k) for q, w in ((x, 38), (x + 16, 38), (x + 16, 44), (x + 8, 48), (x, 44))], fill=(82, 90, 52), outline=seam)
-        dr.ellipse([(x + 7) * k, 43 * k, (x + 9) * k, 45 * k], fill=seam)
-    R(61, 8, 6, 96, fill=(84, 92, 54), outline=seam)
-    for y in range(16, 100, 14):
-        dr.ellipse([63 * k, y * k, 65.4 * k, (y + 2.4) * k], fill=seam)
-    dr.polygon([(q * k, w * k) for q, w in ((50, 4), (64, 18), (78, 4), (86, 12), (68, 30), (60, 30), (42, 12))], fill=(90, 98, 58), outline=seam)
-    for x in (50, 78, 16, 112):                       # Tragegurte
-        L([(x, 0), (x, 100)], (52, 50, 30), 7)
-        L([(x, 0), (x, 100)], webbing, 5)
-    R(0, 98, 128, 10, fill=webbing, outline=(48, 46, 28))   # Koppel
-    R(59, 97, 10, 12, fill=brass, outline=(70, 60, 30))
-    for x in range(4, 128, 7):
-        dr.ellipse([x * k, 102 * k, (x + 1.6) * k, 103.6 * k], fill=(40, 38, 24))
-    for _ in range(26):                              # Falten und Schmutz
-        x, y = r.uniform(0, 128), r.uniform(20, 126)
-        L([(x, y), (x + r.uniform(-9, 9), y + r.uniform(3, 9))], seam if r.random() < .6 else light, .7)
-    # Hose (0..128, 128..192)
-    L([(32, 128), (32, 192)], seam, 1)
-    L([(96, 128), (96, 192)], seam, 1)
-    for x in (22, 86):
-        R(x, 146, 20, 20, fill=(74, 82, 48), outline=seam)
-        R(x, 146, 20, 6, fill=(84, 92, 54), outline=seam)
-    dr.ellipse([50 * k, 158 * k, 78 * k, 178 * k], fill=(96, 90, 60))
-    for y in range(180, 192, 3):
-        L([(0, y), (128, y + 1)], seam, .8)
-    # Helmbezug (0..128, 192..256): Laubmuster, unten ein Band
-    for _ in range(170):
-        x, y = r.uniform(0, 128), r.uniform(192, 240)
-        c = [(56, 66, 34), (112, 118, 66), (92, 72, 44), (42, 46, 28)][int(r.integers(4))]
-        a, b = r.uniform(3, 8), r.uniform(2, 4)
-        dr.ellipse([(x - a) * k, (y - b) * k, (x + a) * k, (y + b) * k], fill=c)
-    R(0, 238, 128, 6, fill=(38, 42, 28))
-    R(84, 230, 9, 14, fill=(196, 188, 160), outline=(90, 84, 66))      # Verbandspäckchen im Band
-    R(0, 250, 128, 6, fill=(48, 52, 32))
-    # Gesichter (128..256, 0..96 und 96..192)
-    for y0, tone, hair, old in ((0, (205, 148, 112), (92, 76, 60), True), (96, (158, 102, 70), (26, 20, 18), False)):
-        cell = np.array(tone) / 255 * (.88 + .24 * noise(256, 32, 94 + y0, 4)[:192, :, None])
-        im.paste(rgb(cell), (256, y0 * k))
-        dr = ImageDraw.Draw(im)
-        dark, deep, warm = (tuple(int(c * q) for c in tone) for q in (.68, .42, 1.13))
-        F = lambda x, v: (192 + x, y0 + 96 * (1 - v))        # x Pixel ab Mitte, v 0 Hals .. 1 Stirn
-        def E(x, v, a, b, c):
-            px, py = F(x, v)
-            dr.ellipse([(px - a) * k, (py - b) * k, (px + a) * k, (py + b) * k], fill=c)
-        R(128, y0, 34, 60, fill=hair)
-        R(222, y0, 34, 60, fill=hair)
-        R(160, y0 + 36, 3, 20, fill=hair)
-        R(221, y0 + 36, 3, 20, fill=hair)
-        E(0, .22, 26, 7, dark)                               # Schatten unter dem Kinn
-        for sx in (-1, 1):
-            E(sx * 19, .50, 8, 9, warm)
-            E(sx * 11, .70, 7.5, 5.5, dark)                  # Augenhöhle
-            E(sx * 11, .700, 5.0, 2.0, (206, 196, 180))
-            E(sx * 11, .702, 2.4, 2.1, (72, 84, 78) if old else (50, 32, 20))
-            E(sx * 11, .705, 1.1, 1.3, (12, 10, 10))
-            E(sx * 11 + .8, .717, .6, .6, (255, 255, 255))
-            a, b = F(sx * 5, .712), F(sx * 17, .708)
-            L([a, F(sx * 11, .732), b], deep, 1.8)           # Oberlid
-            L([F(sx * 4, .762), F(sx * 12, .785), F(sx * 18, .758)], hair, 2.6)
-            L([F(sx * 5, .56), F(sx * 10, .46)], dark, 1)    # Wangenfalte
-            if old:
-                L([F(sx * 17, .72), F(sx * 23, .74)], dark, .8)
-                L([F(sx * 17, .69), F(sx * 23, .66)], dark, .8)
-                L([F(sx * 6, .645), F(sx * 15, .64)], dark, .8)
-        E(0, .60, 3, 11, warm)
-        E(-2.6, .515, 1.4, 1, deep)
-        E(2.6, .515, 1.4, 1, deep)
-        E(0, .405, 9.5, 3.4, tuple(int(c * q) for c, q in zip(tone, (.86, .66, .64))))
-        L([F(-9.5, .408), F(0, .418), F(9.5, .408)], deep, 1.2)
-        E(0, .345, 7, 1.4, dark)
-        if old:                                              # Schnurrbart, Stirnfalten, Stoppeln
-            dr.polygon([(q[0] * k, q[1] * k) for q in (F(-13, .39), F(-9, .465), F(0, .49), F(9, .465), F(13, .39), F(8, .43), F(0, .435), F(-8, .43))], fill=hair)
-            L([F(-13, .88), F(0, .895), F(13, .88)], dark, .9)
-            L([F(-11, .93), F(11, .93)], dark, .9)
-        else:
-            E(20, .60, 5, 1, (120, 34, 26))                  # Schramme
-            L([F(15, .62), F(25, .58)], (92, 22, 18), 1)
-        for _ in range(900 if old else 350):
-            x, q = r.uniform(-30, 30), r.uniform(.2, .47)
-            px, py = F(x, q)
-            dr.point([(px * k, py * k)], fill=dark)
-        for _ in range(7):                                   # Schlamm
-            E(r.uniform(-30, 30), r.uniform(.25, .95), r.uniform(1, 4), r.uniform(.6, 2), tuple(int(c * .8) for c in tone))
-    # Stiefel (128..192, 192..256) und Haut (192..256, 192..256)
-    R(128, 192, 64, 64, fill=(46, 38, 32))
-    R(152, 192, 16, 44, fill=(58, 60, 40))
-    for y in range(196, 236, 5):
-        L([(154, y), (166, y + 3)], (24, 20, 18), 1.2)
-        L([(166, y), (154, y + 3)], (24, 20, 18), 1.2)
-    R(128, 246, 64, 10, fill=(24, 22, 20))
-    im.paste(rgb(np.array((198, 142, 108)) / 255 * (.86 + .28 * noise(128, 16, 97, 4)[..., None])), (192 * k, 192 * k))
-    texture("trooper", im.resize((256, 256), Image.LANCZOS), 0)
+def figures():
+    """Texturen der Figuren aus tools/import_models.py, Farben für das Spiel."""
+    def grade(name, gamma, gain, tint=(1, 1, 1), sat=1.0):
+        a = np.asarray(art(name).convert("RGB")).astype(float) / 255
+        g = a.mean(2, keepdims=True)
+        return np.clip((g + (a - g) * sat) ** gamma * gain * np.array(tint), 0, 1)
+    texture("raptor", rgb(grade("raptor", 1.0, 1.12)), 0, vq=True)
+    texture("tyrant", rgb(grade("tyrant", 1.5, 1.05, (1.0, .90, .78), 1.1)), 0, vq=True)
+    texture("longneck", rgb(grade("longneck", 1.15, 1.35, (.92, .95, .78))), 0, vq=True)
+    a = grade("soldier", 1.0, 1.25)
+    texture("soldier", rgb(a), 0, vq=True)
+    # Ruiz: dunklere Haut, verblichene und verdreckte Uniform
+    skin = smooth(.06, .16, a[..., 0] - a[..., 2] - .15 * a[..., 0])[..., None] * smooth(.25, .4, a[..., 0])[..., None]
+    dirt = (.72 + .5 * noise(a.shape[0], 6, 63, 5))[..., None]
+    texture("ruiz", rgb(a * skin * (.74, .62, .54) + a * (1 - skin) * dirt * (1.08, .98, .86)), 0, vq=True)
+    texture("rifle", rgb(grade("rifle", .9, 1.1)), 0, vq=True)
+    for f in [*ART.glob("*.skn"), *ART.glob("*.msh")]:
+        (OUT / f.name).write_bytes(f.read_bytes())
 
 
 def effects():
@@ -766,13 +587,21 @@ def save_mesh(name, parts):
 
 GROUND, GRASS, ROCK, BARK, FOLIAGE, WATER, METAL, SOLDIER, FOLIAGE2 = range(9)
 Q = .5   # ein Feld des Blattatlas
-FROND, FERN, CLUMP, TUFT = (0, 0), (Q, 0), (0, Q), (Q, Q)
+FROND, FERN, CLUMP, TUFT = (0, 0), (Q, 0), (0, Q), (Q, Q)            # im Feld FERN: links Wedel, rechts Taro und Fensterblatt
 BROAD, LIANA, SHRUB, CURTAIN = (0, 0), (Q, 0), (0, Q), (Q, Q)      # zweiter Atlas
 
 
 def atlas(cell, pts):
     e = .008
     return [(cell[0] + e + (Q - 2 * e) * u, cell[1] + e + (Q - 2 * e) * v) for u, v in pts]
+
+
+def half(cell, pts):                       # linke Hälfte eines Feldes
+    return [(cell[0] + .006 + (Q / 2 - .012) * u, cell[1] + .004 + (Q - .008) * v) for u, v in pts]
+
+
+def quarter(k, pts):                       # einzelnes Blatt: 0 Taro, 1 Fensterblatt
+    return [(.75 + .006 + .238 * u, .25 * k + .006 + .238 * v) for u, v in pts]
 
 
 def palm():
@@ -825,7 +654,19 @@ def small_plants(models):
             o = np.array([-d[1], d[0], 0]) * lean
             m.quad([-d + (0, 0, -.06), d + (0, 0, -.06), d + o + (0, 0, h), -d + o + (0, 0, h)], atlas(cell, [(0, 1), (1, 1), (1, 0), (0, 0)]), (1, 1, 1), (0, 0, 1), [.62, .62, 1, 1])
         return m
-    models["fern"] = save_mesh("fern", [(FOLIAGE, 1, cross(FERN, 2.0, 1.15, 3, .5))])
+    r = np.random.default_rng(31)
+    m = Mesh()                             # Farn aus gebogenen Wedeln
+    for k in range(9):
+        a, l, rise = k * 2.4 + r.uniform(-.2, .2), r.uniform(.95, 1.25), r.uniform(.45, 1.05)
+        d, o = np.array([math.cos(a), math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0]) * r.uniform(.24, .30)
+        prev = None
+        for t in (0, .5, 1):
+            p = d * l * (.03 + .97 * t ** 1.1) * (1.25 - rise * .45) + np.array([0, 0, -.03 + rise * math.sin(t * 2.1)])
+            row = (p - o, p + o, 1 - t)
+            if prev:
+                m.quad([prev[0], prev[1], row[1], row[0]], half(FERN, [(0, prev[2]), (1, prev[2]), (1, row[2]), (0, row[2])]), (1, 1, 1), (d[0] * .4 * t, d[1] * .4 * t, 1), [.55 if t < .6 else .9] * 2 + [.9 if t < .6 else 1.05] * 2)
+            prev = row
+    models["fern"] = save_mesh("fern", [(FOLIAGE, 1, m)])
     models["tuft"] = save_mesh("tuft", [(FOLIAGE, 1, cross(TUFT, 1.3, .75, 2, .3))])
     # Schachtelhalm: gegliederter Stängel mit Quirlen
     stem, whorl = Mesh(), Mesh()
@@ -835,7 +676,13 @@ def small_plants(models):
             d = np.array([math.cos(a), math.sin(a), 0]) * s
             c = np.array([.03 * z, 0, z])
             whorl.quad([c - d - (0, 0, .15), c + d - (0, 0, .15), c + d + (0, 0, s * .7), c - d + (0, 0, s * .7)], atlas(TUFT, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.85, 1, .8), (0, 0, 1))
-    models["shrub"] = save_mesh("shrub", [(FOLIAGE2, 1, cross(SHRUB, 3.0, 2.1, 4, .25))])
+    m = Mesh()                             # einzelne große Blätter ragen aus dem Strauch
+    for k in range(7):
+        a, l = k * 2.4 + .5, r.uniform(.62, .85)
+        d, o = np.array([math.cos(a), math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0]) * l * .5
+        c = d * r.uniform(.55, .95) + (0, 0, r.uniform(1.15, 1.75))
+        m.quad([c - o, c + o, c + o + d * l * .8 - (0, 0, l * .45), c - o + d * l * .8 - (0, 0, l * .45)], quarter(k % 2, [(0, 1), (1, 1), (1, 0), (0, 0)]), (1, 1, 1), (d[0] * .5, d[1] * .5, 1), [.75, .75, 1.05, 1.05])
+    models["shrub"] = save_mesh("shrub", [(FOLIAGE2, 1, cross(SHRUB, 3.0, 2.1, 4, .25)), (FOLIAGE, 1, m)])
     models["horsetail"] = save_mesh("horsetail", [(BARK, 0, stem), (FOLIAGE, 1, whorl)])
 
 
@@ -897,7 +744,7 @@ def log():
     m.tube([(.6, 0, .5), (1.2, .5, 1.3)], [.12, .05], 4, (.8, .84, .7), .3)
     for x, w, a in ((-2.2, 1.0, .3), (.2, 1.2, -.2), (2.1, .8, .5)):
         d = np.array([math.cos(a), math.sin(a), 0]) * w
-        moss.quad([(x, 0, .55) - d, (x, 0, .55) + d, (x, .1, 1.35) + d, (x, .1, 1.35) - d], atlas(FERN, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.95, 1, .95), (0, 0, 1), [.7, .7, 1, 1])
+        moss.quad([(x, 0, .55) - d, (x, 0, .55) + d, (x, .1, 1.35) + d, (x, .1, 1.35) - d], atlas(TUFT, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.95, 1, .95), (0, 0, 1), [.7, .7, 1, 1])
     return save_mesh("log", [(BARK, 0, m), (FOLIAGE, 1, moss)])
 
 
@@ -951,44 +798,23 @@ def helicopter():
     return save_mesh("wreck", [(METAL, 0, m), (METAL, 0, dark)])
 
 
-def rifle():
-    """Gewehr aus der Sicht des Schützen: x nach vorn, y nach links."""
+def props():
+    """Funkgerät und Verband, Mitte unten im Ursprung."""
     m = Mesh()
-    k, wood, st = (.30, .31, .33), (.62, .42, .26), (.5, .5, .52)
-    m.box((.10, 0, 0), (.34, .046, .075), k)
-    m.box((.40, 0, .004), (.30, .056, .062), wood)
-    m.tube([(.5, 0, .012), (.86, 0, .012)], [.0115, .0105], 6, st, 4)
-    m.tube([(.84, 0, .012), (.91, 0, .012)], [.017, .016], 6, k, 4, 1, True)
-    m.box((-.22, 0, -.018), (.32, .042, .092), wood)
-    m.box((-.03, 0, -.085), (.045, .036, .13), wood)
-    m.box((.13, 0, -.105), (.075, .030, .16), k)
-    m.box((.03, 0, .046), (.03, .034, .022), k)
-    for y in (-.012, .012):
-        m.box((.03, y, .067), (.012, .007, .024), k)
-    m.box((.80, 0, .047), (.014, .006, .06), k)
-    # Hände und Ärmel
-    arms, white = Mesh(), (1, 1, 1)
-    hand = lambda *a: arms.tube(*a, 6, white, 1, .4, True, .55)
-    sleeve = lambda *a: arms.tube(*a, 8, white, 2, .4, False, .05)
-    finger = lambda pts, w: arms.tube(pts, [w, w * 1.04, w * .92, w * .5], 5, white, 1, .4, True, .55)
-    # rechte Hand am Griff
-    hand([(-.085, -.040, -.080), (-.050, -.020, -.082), (-.015, .004, -.080)], [(.030, .042), (.036, .046), (.024, .040)])
-    for q in range(4):
-        z = -.052 - q * .021
-        finger([(-.030, -.034, z), (.004, -.032, z - .002), (.012, .004, z - .003), (-.012, .026, z - .002)], .0115)
-    finger([(-.075, -.012, -.050), (-.050, .022, -.036), (-.015, .034, -.034), (.015, .034, -.036)], .0125)
-    sleeve([(-.10, -.052, -.10), (-.13, -.060, -.115), (-.42, -.13, -.28)], [.050, .047, .070])
-    # linke Hand unter dem Vorderschaft
-    hand([(.270, .056, -.058), (.315, .040, -.052), (.370, .022, -.046), (.420, .012, -.042)], [(.026, .026), (.034, .030), (.037, .026), (.030, .020)])
-    for q in range(4):
-        x = .335 + q * .024
-        finger([(x, .000, -.050), (x + .003, -.034, -.044), (x + .003, -.046, -.014), (x, -.036, .012)], .0118)
-    finger([(.310, .052, -.040), (.345, .058, -.010), (.385, .050, .018), (.415, .038, .030)], .0130)
-    arms.tube([(.275, .056, -.060), (.225, .082, -.094)], [.026, .030], 8, white, 1, .4, False, .55)
-    sleeve([(.236, .076, -.088), (.200, .096, -.112), (.02, .22, -.27)], [.041, .040, .064])
-    m.tube([(.262, .062, -.069), (.247, .070, -.079)], [.0305, .031], 8, (.22, .17, .12), 1)
-    m.tube([(.250, .078, -.044), (.246, .083, -.038)], [.016, .014], 8, (.75, .72, .6), 1, 1, True)
-    save_mesh("rifle", [(METAL, 0, m), (SOLDIER, 0, arms)])
+    green, dark = (1, 1, .9), (.45, .46, .42)
+    m.box((0, 0, .20), (.15, .30, .40), green, uv=1)
+    m.box((0, 0, .415), (.145, .29, .035), dark, uv=.5)
+    m.box((.085, 0, .22), (.03, .26, .30), (.8, .82, .7), uv=.6)
+    for y in (-.09, -.03, .03, .09):
+        m.tube([(.02, y, .43), (.02, y, .455)], [.017, .015], 6, dark, 1, 1, True)
+    m.tube([(-.05, .12, .42), (-.05, .12, 1.0), (-.03, .10, 1.55)], [.007, .004, .002], 4, (.35, .36, .30), 1)
+    m.tube([(.03, -.02, .47), (.10, -.10, .475)], [.022, .022], 6, dark, 1, 1, True)      # Hörer
+    save_mesh("radio", [(METAL, 0, m)])
+    m = Mesh()
+    white = (1, .97, .88)
+    m.tube([(-.085, 0, 0), (-.03, 0, 0), (.03, 0, 0), (.085, 0, 0)], [.096, .101, .101, .094], 10, white, 6)
+    m.quad([(-.05, -.032, .098), (.045, -.036, .098), (.055, .030, .098), (-.04, .036, .098)], [(0, 0), (.2, 0), (.2, .2), (0, .2)], (.62, .10, .08), (0, 0, 1))
+    save_mesh("bandage", [(GROUND, 0, m)])
 
 
 def raster(parts, project, W, H):
@@ -1032,10 +858,11 @@ SLOTS = {"palm": (0, 0, 128, 256, 4.6, 9.2), "tree": (128, 0, 128, 256, 4.6, 14.
 
 
 def billboards(models):
-    img = np.zeros((512, 512, 4), "u1")
-    for name, (x, y, w, h, half, height) in SLOTS.items():
+    img = np.zeros((1024, 1024, 4), "u1")
+    for name, (*place, half, height) in SLOTS.items():
+        x, y, w, h = (q * 2 for q in place)
         img[y:y + h, x:x + w] = raster(models[name], lambda p: np.stack([(p[:, 0] + half) / (2 * half) * w, (1 - p[:, 2] / height) * h, -p[:, 1]], 1), w, h)
-    texture("billboard", Image.fromarray(img, "RGBA"), 1)
+    texture("billboard", Image.fromarray(img, "RGBA"), 1, vq=True)
 
 
 # ------------------------------------------------------------- Schattenkarte
@@ -1080,7 +907,7 @@ def shadow_map(objs, models, H):
     level = np.rint(a * 15).astype("u1")
     flat = np.zeros(1024 * 1024, "u1")
     flat[twiddle_index(1024)] = level
-    (OUT / "shadow.tex").write_bytes(struct.pack("<IIII16x", 1024, 3, 0, 1024 * 512) + (flat[0::2] | flat[1::2] << 4).tobytes())
+    (OUT / "shadow.tex").write_bytes(struct.pack("<IIIII12x", 1024, 3, 0, 1024 * 512, 0) + (flat[0::2] | flat[1::2] << 4).tobytes())
     Image.fromarray((255 - a * 200).astype("u1")[::-1]).save(PREVIEW / "shadow.png")
     # mittlere Beschattung je Geländepunkt, für die Ferne und das Licht der Pflanzen
     soft = np.asarray(Image.fromarray((a * 255).astype("u1")).filter(ImageFilter.GaussianBlur(3.5))) / 255
@@ -1157,6 +984,9 @@ def sounds():
     save("reload", clicks, .6)
     t = T(.3)
     save("hurt", voice(190 - 220 * t, .4, t, 14, .15) * np.exp(-t * 9) * np.minimum(t * 60, 1))
+    t = T(.42)
+    pitch = np.where(t < .16, 1250 + 3200 * t, 1900 - 1400 * (t - .2))       # Pfiff als Warnung
+    save("whistle", (np.sin(2 * np.pi * np.cumsum(pitch) / rate) + .12 * band(r.standard_normal(len(t)), 900, 2600)) * np.minimum(t * 60, 1) * np.minimum((.42 - t) * 25, 1) * (abs(t - .18) > .02), .7)
     t = T(5.5)
     # Umgebung: Brandung, Grillen, in sich geschlossene Schleife
     swell = .35 + .65 * np.sin(np.pi * t / 5.5) ** 2
@@ -1179,7 +1009,7 @@ if __name__ == "__main__":
     small_plants(models)
     billboards(models)
     world(models)
-    rifle()
+    props()
     font()
     sounds()
     print(f"Fertig: {sum(f.stat().st_size for f in OUT.iterdir()) // 1024} KB in {OUT}")
