@@ -1183,10 +1183,11 @@ vorher, zum Beispiel 14,9 und 15,1 ms.
 
 ## Berserk und Doppelsicht
 
-Die Sicht wird in eine Textur von 512 × 480 gezeichnet (512 × 256, wenn der
-Videospeicher knapp ist) und von dort auf den Schirm. Doppelsicht braucht eine,
-Berserk zwei davon (je 600 KB, wenn das nicht passt 480 oder 256 KB), weil er das vorige Bild untermischt. Eine Sekunde
-nach dem Effekt sind sie wieder frei, bei Speichermangel sofort.
+Die Sicht wird in eine Textur von 640 × 480 gezeichnet (512 × 480 oder
+512 × 256, wenn der Videospeicher knapp ist) und von dort auf den Schirm.
+Doppelsicht braucht eine, Berserk zwei davon (je 600, 480 oder 256 KB), weil er
+das vorige Bild untermischt. Eine Sekunde nach dem Effekt sind sie wieder frei,
+bei Speichermangel sofort. Die Messung ist noch mit 512 × 480:
 
 | Szene (Flycast) | ohne | mit Effekt |
 |---|---|---|
