@@ -84,7 +84,6 @@ bool Sam_ReadArchive(const char *name, long at, void *to, long size) {
         file = fopen(name, "rb");
         fileName = file ? name : NULL;
     }
-    { static FILE *t = fopen("/tmp/claude-0/s/405857338981/scratchpad/acc.txt","w"); if (strstr(name,"SAM.GRO")) fprintf(t,"%ld %ld\n",at,size); fflush(t); }
     samDiscReads++;
     samDiscBytes += size;
     return file && fseek(file, at, SEEK_SET) == 0 && fread(to, 1, size, file) == (size_t)size;

@@ -118,11 +118,94 @@ static void SetupControls( CControls &ctrl)
   aaa[AXIS_TURN_LR].aa_fAxisInfluence = aaa[AXIS_TURN_UD].aa_fAxisInfluence = 1;
 }
 
+// ------------------------------------------------------------------- pictures
+
+static CTextureObject _toLogoA, _toLogoB, _toBackdrop, _toLevel;
+static CTString _strLoading;
+
+static void SetPicture( CTextureObject &to, const CTFileName &fnm)
+{
+  try { to.SetData_t(fnm); } catch( char *) { to.SetData(NULL); }
+}
+
+static void LoadPictures(void)
+{
+  SetPicture( _toBackdrop, CTString("Textures\\General\\Background6.tex"));
+  SetPicture( _toLogoA, CTString("Textures\\Logo\\sam_menulogo256a.tex"));
+  SetPicture( _toLogoB, CTString("Textures\\Logo\\sam_menulogo256b.tex"));
+}
+
+static PIXaabbox2D Box( CDrawPort *pdp, FLOAT fX, FLOAT fY, FLOAT fW, FLOAT fH)
+{
+  const FLOAT f = pdp->GetHeight()/480.0f;
+  return PIXaabbox2D( PIX2D( fX*f, fY*f), PIX2D( (fX+fW)*f, (fY+fH)*f));
+}
+
+// slowly moving clouds in the green of the game, the logo above them
+static void DrawBackdrop( CDrawPort *pdp)
+{
+  pdp->Fill( C_BLACK|CT_OPAQUE);
+  if( _toBackdrop.GetData()!=NULL) {
+    const FLOAT tm = _pTimer->GetHighPrecisionTimer().GetSeconds();
+    for( INDEX i=0; i<2; i++) {
+      const FLOAT fSize = i ? 1.3f : 0.8f;
+      const MEX2D v( MEX(sin(tm*(i ? 0.20f : 0.13f))*150), MEX(sin(tm*(i ? 0.11f : 0.17f))*120));
+      const MEXaabbox2D box( v, v+MEX2D( MEX(640/fSize), MEX(480/fSize)));
+      pdp->PutTexture( &_toBackdrop, PIXaabbox2D( PIX2D(0,0), PIX2D( pdp->GetWidth(), pdp->GetHeight())), box, C_dGREEN|0x70);
+    }
+  }
+  if( _toLogoA.GetData()!=NULL && _toLogoB.GetData()!=NULL) {
+    pdp->PutTexture( &_toLogoA, Box( pdp, 128, 16, 192, 192));
+    pdp->PutTexture( &_toLogoB, Box( pdp, 320, 16, 192, 192));
+  }
+}
+
+// one centered line; fSize 1: letters of the display font
+static void PutLine( CDrawPort *pdp, const char *str, FLOAT fY, COLOR col, FLOAT fSize=1.0f)
+{
+  pdp->SetFont( _pfdDisplayFont);
+  pdp->SetTextScaling( fSize*pdp->GetHeight()/480.0f);
+  pdp->SetTextAspect( 1.0f);
+  pdp->PutTextC( str, pdp->GetWidth()/2, PIX(pdp->GetHeight()*fY), col|CT_OPAQUE);
+}
+
+// while a level is read, called by the engine (GameMP/LoadingHook.cpp)
+void Sam_DrawLoading( CDrawPort *pdp, FLOAT fCompleted)
+{
+  DrawBackdrop(pdp);
+  if( _toLevel.GetData()!=NULL) {
+    pdp->Fill( PIX(pdp->GetWidth()*0.5f-82*pdp->GetHeight()/480.0f), PIX(pdp->GetHeight()*(218/480.0f)),
+               PIX(164*pdp->GetHeight()/480.0f), PIX(164*pdp->GetHeight()/480.0f), C_dGREEN|CT_OPAQUE);
+    pdp->PutTexture( &_toLevel, Box( pdp, 240, 220, 160, 160));
+  }
+  PutLine( pdp, _strLoading, 0.82f, C_WHITE, 1.3f);
+  const PIXaabbox2D box = Box( pdp, 170, 430, 300, 12);
+  const PIX pixW = box.Size()(1);
+  pdp->Fill( box.Min()(1), box.Min()(2), pixW, box.Size()(2), C_vdGREEN|CT_OPAQUE);
+  pdp->Fill( box.Min()(1), box.Min()(2), PIX(pixW*Clamp( fCompleted, 0.0f, 1.0f)), box.Size()(2), C_GREEN|CT_OPAQUE);
+}
+
+static CTString LevelName( const char *strLevel);
+
 // ----------------------------------------------------------------------- game
 
 // bSaved: with the things of the saved game
-static BOOL StartLevel( const CTFileName &fnm, bool bSaved)
+static BOOL StartLevel( const CTFileName &fnm, bool bSaved, bool bLeave=false)
 {
+#ifdef _arch_dreamcast
+  static bool bFirst = true;
+  if( !bFirst) {
+    if( bLeave) samNext.kind = SamNext::CHANGE;
+    else {
+      samNext.kind = bSaved ? SamNext::SAVED : SamNext::LEVEL;
+      snprintf( samNext.level, sizeof(samNext.level), "%s", (const char*)fnm);
+    }
+    if( _pGame->gm_bGameOn) _pGame->StopGame();
+    FreeUnusedStock();
+    Sam_Restart();
+  }
+  bFirst = false;
+#endif
 #ifdef _arch_dreamcast
   if( getenv("SAM_PROFILE_LOADING")) Sam_Profile();
 #endif
@@ -133,6 +216,7 @@ static BOOL StartLevel( const CTFileName &fnm, bool bSaved)
     FreeUnusedStock();
     Memory("cleared");
   }
+  if( bLeave) samNext.kind = SamNext::CHANGE;    // after the end of the old level
   _pGame->gm_aiStartLocalPlayers[0] = 0;
   for( INDEX i=1; i<4; i++) _pGame->gm_aiStartLocalPlayers[i] = -1;
   _pGame->gm_strNetworkProvider = "Local";
@@ -143,19 +227,12 @@ static BOOL StartLevel( const CTFileName &fnm, bool bSaved)
   extern void Sam_NewGame(void);
   Sam_NewGame();
   CPrintF( "level: %s\n", (const char*)fnm);
+  _strLoading = LevelName(fnm);
+  SetPicture( _toLevel, fnm.NoExt()+"Tbn.tex");
   const BOOL bOk = _pGame->NewGame( fnm.FileName(), fnm, sp);
   Memory("level");
     if (samTrace) BrushSizes();
   return bOk;
-}
-
-// one picture with what `draw` adds to it
-static void PutLine( CDrawPort *pdp, const char *str, FLOAT fY, COLOR col)
-{
-  pdp->SetFont( _pfdDisplayFont);
-  pdp->SetTextScaling( pdp->GetHeight()/480.0f);
-  pdp->SetTextAspect( 1.0f);
-  pdp->PutTextC( str, pdp->GetWidth()/2, PIX(pdp->GetHeight()*fY), col|CT_OPAQUE);
 }
 
 struct Menu {
@@ -176,14 +253,16 @@ static INDEX MenuKeys( Menu &m, unsigned a)
   return -1;
 }
 
-static void DrawMenu( CDrawPort *pdp, const Menu &m)
+static void DrawMenu( CDrawPort *pdp, const Menu &m, BOOL bLogo)
 {
-  pdp->Fill( C_BLACK|0x80);
-  PutLine( pdp, m.strTitle, 0.15f, C_ORANGE);
-  const INDEX ctVisible = 9;
+  // under the logo or on the picture of the game
+  const FLOAT fTop = bLogo ? 0.48f : 0.32f;
+  if( bLogo) DrawBackdrop(pdp); else pdp->Fill( C_BLACK|0x80);
+  if( m.strTitle!=NULL) PutLine( pdp, m.strTitle, bLogo ? 0.415f : 0.2f, C_ORANGE, 1.3f);
+  const INDEX ctVisible = 7;
   INDEX iFirst = Clamp( m.iItem-ctVisible/2, 0, Max( m.ctItems-ctVisible, 0));
   for( INDEX i=iFirst; i<m.ctItems && i<iFirst+ctVisible; i++) {
-    PutLine( pdp, m.astrItems[i], 0.32f+(i-iFirst)*0.065f, i==m.iItem ? C_WHITE : C_GRAY);
+    PutLine( pdp, m.astrItems[i], fTop+(i-iFirst)*0.07f, i==m.iItem ? C_WHITE : C_GREEN, i==m.iItem ? 1.45f : 1.3f);
   }
 }
 
@@ -193,8 +272,11 @@ static CStaticStackArray<CTString> _astrLevels;
 static void ListLevels(void)
 {
   CDynamicStackArray<CTFileName> afnm;
-  MakeDirList( afnm, CTString("Levels\\"), CTString("*.wld"), 0);
-  for( INDEX i=0; i<afnm.Count(); i++) {
+  MakeDirList( afnm, CTString("Levels\\"), CTString("*.wld"), DLI_RECURSIVE);
+  // those of the story first, then the ones in folders of their own
+  for( INDEX iTwice=0; iTwice<afnm.Count()*2; iTwice++) {
+    const INDEX i = iTwice%afnm.Count();
+    if( (strpbrk( (const char*)afnm[i]+strlen("Levels/"), "/\\")!=NULL) != (iTwice>=afnm.Count())) continue;
     _afnmLevels.Push() = afnm[i];
     CTString strName = afnm[i].FileName();
     // the name stands in the first line of the text next to the level
@@ -216,9 +298,11 @@ static CTString LevelName( const char *strLevel)
 // of the full game or of the demo, else any
 static CTFileName FirstLevel(void)
 {
-  static const char *const astr[] = { "Levels\\01_Hatshepsut.wld", "Levels\\KarnakDemo.wld" };
+  static const char *const astr[] = { "01_Hatshepsut", "KarnakDemo" };
   for( INDEX i=0; i<ARRAYCOUNT(astr); i++) {
-    for( INDEX iLevel=0; iLevel<_afnmLevels.Count(); iLevel++) if( _afnmLevels[iLevel]==astr[i]) return _afnmLevels[iLevel];
+    for( INDEX iLevel=0; iLevel<_afnmLevels.Count(); iLevel++) {
+      if( stricmp( _afnmLevels[iLevel].FileName(), astr[i])==0) return _afnmLevels[iLevel];
+    }
   }
   return _afnmLevels[0];
 }
@@ -263,10 +347,11 @@ static int Run( int argc, char **argv)
 
   Memory("game");
   ListLevels();
+  LoadPictures();
   Sam_LoadCard();
   static const char *const astrDifficulty[] = { "Tourist", "Easy", "Normal", "Hard", "Serious" };
   CTString astrTitle[4];
-  Menu mTitle  = { "SERIOUS SAM\nThe First Encounter", astrTitle, 4, samSave.magic[0] ? 0 : 1 };
+  Menu mTitle  = { NULL, astrTitle, 4, samSave.magic[0] ? 0 : 1 };
   Menu mLevels = { "LEVELS", _astrLevels.Count() ? &_astrLevels[0] : NULL, _astrLevels.Count(), 0 };
   CTString astrPause[3];
   astrPause[0] = "Continue";  astrPause[1] = "Restart level";  astrPause[2] = "Main menu";
@@ -277,6 +362,14 @@ static int Run( int argc, char **argv)
   const char *strStart = getenv("SAM_LEVEL");
   const char *strFrames = getenv("SAM_FRAMES");
   const unsigned long ctFrames = strFrames ? strtoul( strFrames, NULL, 10) : 0;
+#ifdef _arch_dreamcast
+  if( Sam_Restarted()) {
+    strStart = NULL;
+    _pShell->SetINDEX( "gam_iStartDifficulty", samSave.difficulty);
+    fnmLevel = CTString(samNext.level);
+    if( samNext.kind!=SamNext::NO_NEXT && StartLevel( fnmLevel, samNext.kind==SamNext::SAVED)) eState = GAME;
+  }
+#endif
   if( strStart) {
     fnmLevel = CTString(strStart);
     if( StartLevel( fnmLevel, false)) eState = GAME;
@@ -343,6 +436,13 @@ static int Run( int argc, char **argv)
       ulLast = ~0u;
     }
 
+    if( samLeave) {
+      samLeave = false;
+      fnmLevel = CTString(samNext.level);
+      eState = StartLevel( fnmLevel, false, true) ? GAME : TITLE;
+      ulLast = ~0u;
+    }
+
     const BOOL bInput = eState==GAME && !bComputer;
     if( bInput && !_pInput->IsInputEnabled()) _pInput->EnableInput(_hwndMain);
     if( !bInput) _pInput->DisableInput();
@@ -356,8 +456,7 @@ static int Run( int argc, char **argv)
       if( bComputer && _pdp->Lock()) { _pGame->ComputerRender(_pdp); _pdp->Unlock(); }
     }
     if( eState!=GAME && _pdp->Lock()) {
-      if( !bGame) _pdp->Fill( C_BLACK|CT_OPAQUE);
-      DrawMenu( _pdp, eState==TITLE ? mTitle : eState==LEVELS ? mLevels : mPause);
+      DrawMenu( _pdp, eState==TITLE ? mTitle : eState==LEVELS ? mLevels : mPause, !bGame);
       if( eState==LEVELS && mLevels.ctItems==0) PutLine( _pdp, "No levels found", 0.5f, C_WHITE);
       _pdp->Unlock();
     }

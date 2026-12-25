@@ -98,6 +98,15 @@ static void LoadingHook_t(CProgressHookInfo *pphi)
   // clear screen
   dpHook.Fill(C_BLACK|255);
 
+#ifdef SAM_PORT
+  extern void Sam_DrawLoading(CDrawPort *pdp, FLOAT fCompleted);
+  Sam_DrawLoading(&dpHook, pphi->phi_fCompleted);
+  dpHook.Unlock();
+  dpHook.dp_Raster->ra_pvpViewPort->SwapBuffers();
+  tvLast = _pTimer->GetHighPrecisionTimer();
+  return;
+#endif
+
   // get session properties currently loading
   CSessionProperties *psp = (CSessionProperties *)_pNetwork->GetSessionProperties();
   ULONG ulLevelMask = psp->sp_ulLevelsMask;

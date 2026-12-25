@@ -1836,6 +1836,12 @@ void CNetworkLibrary::MainLoop(void)
   // if should change world
   if (_lphCurrent==LCP_SIGNALLED) {
     // really do the level change here
+#ifdef SAM_PORT
+    // both levels at once are too much for the console: the player takes its things
+    // to a new start
+    extern BOOL Sam_ChangeLevel(const CTFileName &fnm);
+    if (!Sam_ChangeLevel(ga_fnmNextLevel))
+#endif
     ChangeLevel_internal();
     _lphCurrent=LCP_CHANGED;
   }

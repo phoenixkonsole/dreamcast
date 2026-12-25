@@ -3,6 +3,8 @@
 // last stay, so an exception reads each function on its way once.
 #ifdef __DREAMCAST__
 #include <kos.h>
+#include <malloc.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern "C" {
@@ -29,6 +31,18 @@ void Sam_UnwindInit(void) {
         printf("[SAM] no SAM.EH: the first exception ends the program\n");
         head.functions = 0;
     }
+}
+
+// the variables as they are on the disc, for a new start (sam_restart.cpp)
+unsigned char *Sam_FirstData(unsigned &at, unsigned &size) {
+    extern unsigned char edata[];
+    if (!head.functions) return NULL;
+    at = head.first[509];
+    size = head.first[508];
+    if (at + size != (((unsigned)edata + 3) & ~3u)) return NULL;
+    unsigned char *data = (unsigned char *)memalign(32, (size + 31) & ~31);
+    if (data && !Read(data, head.first[507], size)) { free(data); data = NULL; }
+    return data;
 }
 
 const void *_Unwind_Find_FDE(void *pc, struct dwarf_eh_bases *bases) {

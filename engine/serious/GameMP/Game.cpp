@@ -1182,6 +1182,9 @@ BOOL CGame::NewGame(const CTString &strSessionName, const CTFileName &fnWorld,
     _pNetwork->StopProvider();
     // and display error
     CPrintF(TRANSV("Cannot start game:\n%s\n"), strError);
+#ifdef SAM_PORT
+    printf("[SAM] cannot start: %s\n", strError);
+#endif
     return FALSE;
   }
 

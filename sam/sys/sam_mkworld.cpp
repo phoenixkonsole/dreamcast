@@ -209,6 +209,24 @@ int MakeWorld(void)
   strm.Create_t( CTString("Levels\\Test.des"));
   strm.PutLine_t( "Test level");
   strm.Close();
+
+  // the same with a way out: after some seconds to its own second room, again and again
+  pen = Put( "PlayerMarker", FLOAT3D( 3, 0.5f, -44), 90);
+  Set( pen, "Group", CTString("B"));
+  Set( pen, "Give Weapons", INDEX(1));
+  pen->Initialize();
+  CEntity *penLink = Put( "WorldLink", FLOAT3D( 0, 0, 14));
+  Set( penLink, "Group", CTString("B"));
+  Set( penLink, "World", CTFileNameNoDep("Levels\\Loop.wld"));
+  Set( penLink, "Type", INDEX(getenv("SAM_LINK") ? atoi( getenv("SAM_LINK")) : 0));
+  penLink->Initialize();
+  pen = Put( "Trigger", FLOAT3D( 2, 0, 14));
+  Set( pen, "Target 01", CEntityPointer(penLink));
+  Set( pen, "Wait", 3.0f);
+  Set( pen, "Auto start", BOOL(TRUE));
+  pen->Initialize();
+  CEntity::HandleSentEvents();
+  _pwo->Save_t( CTString("Levels\\Loop.wld"));
   printf( "[SAM] test level: %d polygons, %d entities\n", ctPolygons, _pwo->wo_cenEntities.Count());
   delete _pwo;
   return 0;

@@ -11,10 +11,26 @@ struct SamSave {
   int ammo[6];
   int stats[8];                  // score, kills, ... of the game so far
   float seconds;
+  char group[32];                // where the level begins for who comes from another one
 };
 
 extern SamSave samSave;          // empty magic: none
 extern bool samSaveApply;        // the level that begins gets the values of samSave
+
+// What the next level begins with. The console starts the program anew for it:
+// only then is the memory in one piece, see sam_restart.cpp.
+struct SamNext {
+  enum { NO_NEXT, LEVEL, SAVED, CHANGE };
+  int kind;                      // CHANGE: with what is in samSave, from the marker of the group on
+  char level[80];
+  int link;                      // CHANGE: WorldLinkType
+  float place[6];                // and the player as seen from the link
+};
+extern SamNext samNext;
+extern bool samLeave;            // the player is at an exit, samNext says where it leads
+
+bool Sam_Restart(void);          // with samNext and samSave; returns if it cannot
+bool Sam_Restarted(void);        // are they from before a start?
 
 void Sam_LoadCard(void);         // looks for a saved game
 const char *Sam_StoreCard(void); // NULL or what is wrong

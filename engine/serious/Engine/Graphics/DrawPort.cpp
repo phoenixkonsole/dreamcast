@@ -715,7 +715,12 @@ void CDrawPort::DrawBorder( PIX pixI, PIX pixJ, PIX pixWidth, PIX pixHeight, COL
 void CDrawPort::Fill( PIX pixI, PIX pixJ, PIX pixWidth, PIX pixHeight, COLOR col) const
 {
   // if color is tranlucent
+#ifdef SAM_PORT
+  // the PowerVR clears the whole picture or nothing
+  if( ((col&CT_AMASK)>>CT_ASHIFT) != CT_OPAQUE || pixI>0 || pixJ>0 || pixWidth<GetWidth() || pixHeight<GetHeight())
+#else
   if( ((col&CT_AMASK)>>CT_ASHIFT) != CT_OPAQUE)
+#endif
   { // draw thru polygon
     Fill( pixI,pixJ, pixWidth,pixHeight, col,col,col,col);
     return;

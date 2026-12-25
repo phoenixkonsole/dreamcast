@@ -34,6 +34,7 @@
 #include "Entities/BackgroundViewer.h"
 #include "Entities/WorldSettingsController.h"
 
+extern INDEX Sam_Arrive(CEntity *penPlayer, INDEX iType);   // sam/sys/sam_save.cpp
 extern void JumpFromBouncer(CEntity *penToBounce, CEntity *penBouncer);
 // from game
 #define GRV_SHOWEXTRAS  (1L<<0)   // add extra stuff like console, weapon, pause
@@ -4340,6 +4341,8 @@ functions:
 
 void TeleportPlayer(enum WorldLinkType EwltType) 
   {
+    // coming from another level or from a saved game
+    EwltType = (WorldLinkType)Sam_Arrive(this, EwltType);
     INDEX iLevel = -1;
     CTString strLevelName = GetWorld()->wo_fnmFileName.FileName();
     strLevelName.ScanF("%02d_", &iLevel);

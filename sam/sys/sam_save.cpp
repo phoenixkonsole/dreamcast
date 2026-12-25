@@ -15,57 +15,110 @@
 
 SamSave samSave;
 bool samSaveApply = false;
+SamNext samNext;
+bool samLeave = false;
 static CTString _strLast;        // the level of the last call
 
 void Sam_NewGame(void) { _strLast = ""; }
+
+static CPlayer *Player(void)
+{
+  CPlayer *pen = (CPlayer*)CEntity::GetPlayerEntity(0);
+  return pen!=NULL && pen->m_penWeapons!=NULL ? pen : NULL;
+}
+
+// between the player and samSave
+static void Exchange( CPlayer *pen, bool bTake)
+{
+  CPlayerWeapons &w = (CPlayerWeapons&)*pen->m_penWeapons;
+  PlayerStats &ps = pen->m_psGameStats;
+  INDEX *const api[] = { &w.m_iBullets, &w.m_iShells, &w.m_iRockets, &w.m_iGrenades, &w.m_iElectricity, &w.m_iIronBalls,
+                         &ps.ps_iScore, &ps.ps_iKills, &ps.ps_iDeaths, &ps.ps_iSecrets,
+                         &pen->m_iMana, &w.m_iAvailableWeapons, (INDEX*)&pen->m_ulKeys };
+  int *const apiSave[] = { &samSave.ammo[0], &samSave.ammo[1], &samSave.ammo[2], &samSave.ammo[3], &samSave.ammo[4], &samSave.ammo[5],
+                           &samSave.stats[0], &samSave.stats[1], &samSave.stats[2], &samSave.stats[3],
+                           &samSave.mana, &samSave.weapons, &samSave.keys };
+  for( INDEX i=0; i<ARRAYCOUNT(api); i++) if( bTake) *apiSave[i] = *api[i]; else *api[i] = *apiSave[i];
+  if( bTake) {
+    memcpy( samSave.magic, "SAM1", 4);
+    samSave.difficulty = _pShell->GetINDEX("gam_iStartDifficulty");
+    samSave.health  = pen->GetHealth();
+    samSave.armor   = pen->m_fArmor;
+    samSave.weapon  = w.m_iWantedWeapon;
+    samSave.seconds = ps.ps_tmTime;
+    snprintf( samSave.group, sizeof(samSave.group), "%s", (const char*)pen->m_strGroup);
+    return;
+  }
+  pen->SetHealth( samSave.health);
+  pen->m_fArmor = samSave.armor;
+  ps.ps_tmTime = samSave.seconds;
+  w.Precache();
+  if( w.m_iCurrentWeapon!=samSave.weapon) {
+    w.m_iWantedWeapon = (WeaponType)samSave.weapon;
+    w.m_bChangeWeapon = TRUE;
+  }
+}
+
+// The player looks for its place in a level. Returns the kind of the link.
+INDEX Sam_Arrive( CEntity *penPlayer, INDEX iType)
+{
+  CPlayer *pen = (CPlayer*)penPlayer;
+  if( samNext.kind==SamNext::CHANGE && pen->m_penWeapons!=NULL) {
+    // before the marker gives and takes
+    samNext.kind = SamNext::NO_NEXT;
+    Exchange( pen, false);
+    pen->m_strGroup = samSave.group;
+    const float *pf = samNext.place;
+    pen->Teleport( CPlacement3D( FLOAT3D( pf[0], pf[1], pf[2]), ANGLE3D( pf[3], pf[4], pf[5])), FALSE);
+    _SwcWorldChange.strGroup = samSave.group;
+    _SwcWorldChange.iType = samNext.link;
+    _SwcWorldChange.plLink = CPlacement3D( FLOAT3D(0,0,0), ANGLE3D(0,0,0));
+    return samNext.link;
+  }
+  if( samSaveApply) pen->m_strGroup = samSave.group;
+  return iType;
+}
+
+// The engine wants to go to another level: the main loop does that with a new start.
+BOOL Sam_ChangeLevel( const CTFileName &fnm)
+{
+  CPlayer *pen = Player();
+  if( pen==NULL || fnm.Length()>=(INDEX)sizeof(samNext.level)) return FALSE;
+  if( pen->GetHealth()<=0) return TRUE;    // the dead begin their level again
+  samLeave = true;
+  Exchange( pen, true);
+  memset( &samNext, 0, sizeof(samNext));
+  samNext.link = _SwcWorldChange.iType;
+  strcpy( samNext.level, fnm);
+  strcpy( samSave.level, fnm);
+  snprintf( samSave.group, sizeof(samSave.group), "%s", (const char*)_SwcWorldChange.strGroup);
+  CPlacement3D pl = pen->GetPlacement();
+  pl.AbsoluteToRelative( _SwcWorldChange.plLink);
+  for( INDEX i=0; i<3; i++) {
+    samNext.place[i]   = pl.pl_PositionVector(i+1);
+    samNext.place[i+3] = pl.pl_OrientationAngle(i+1);
+  }
+  return TRUE;
+}
 
 // GameMainLoop calls this in place of the quick save. The player does so at the
 // beginning of a level, when it has its weapons, and some markers inside do.
 void Sam_QuickSave(void)
 {
-  CPlayer *pen = (CPlayer*)CEntity::GetPlayerEntity(0);
-  if( pen==NULL || pen->m_penWeapons==NULL) return;
+  CPlayer *pen = Player();
+  if( pen==NULL) return;
   const CTString strLevel = _pNetwork->ga_World.wo_fnmFileName;
   const BOOL bNew = samSaveApply || strLevel!=_strLast;
   _strLast = strLevel;
   if( !bNew || strLevel.Length()>=(INDEX)sizeof(samSave.level)) return;
-
-  CPlayerWeapons &w = (CPlayerWeapons&)*pen->m_penWeapons;
-  INDEX *const api[6] = { &w.m_iBullets, &w.m_iShells, &w.m_iRockets, &w.m_iGrenades, &w.m_iElectricity, &w.m_iIronBalls };
-  PlayerStats &ps = pen->m_psGameStats;
-  INDEX *const aps[4] = { &ps.ps_iScore, &ps.ps_iKills, &ps.ps_iDeaths, &ps.ps_iSecrets };
-
   if( samSaveApply) {
     samSaveApply = false;
-    pen->SetHealth( samSave.health);
-    pen->m_fArmor = samSave.armor;
-    pen->m_ulKeys = samSave.keys;
-    pen->m_iMana  = samSave.mana;
-    w.m_iAvailableWeapons = samSave.weapons;
-    for( INDEX i=0; i<6; i++) *api[i] = samSave.ammo[i];
-    for( INDEX i=0; i<4; i++) *aps[i] = samSave.stats[i];
-    ps.ps_tmTime = samSave.seconds;
-    w.Precache();
-    if( w.m_iCurrentWeapon!=samSave.weapon) {
-      w.m_iWantedWeapon = (WeaponType)samSave.weapon;
-      w.m_bChangeWeapon = TRUE;
-    }
+    Exchange( pen, false);
     return;
   }
-
   memset( &samSave, 0, sizeof(samSave));
-  memcpy( samSave.magic, "SAM1", 4);
-  samSave.difficulty = _pShell->GetINDEX("gam_iStartDifficulty");
   strcpy( samSave.level, strLevel);
-  samSave.health  = pen->GetHealth();
-  samSave.armor   = pen->m_fArmor;
-  samSave.keys    = pen->m_ulKeys;
-  samSave.mana    = pen->m_iMana;
-  samSave.weapons = w.m_iAvailableWeapons;
-  samSave.weapon  = w.m_iWantedWeapon;
-  for( INDEX i=0; i<6; i++) samSave.ammo[i] = *api[i];
-  for( INDEX i=0; i<4; i++) samSave.stats[i] = *aps[i];
-  samSave.seconds = ps.ps_tmTime;
+  Exchange( pen, true);
   const char *str = Sam_StoreCard();
   CPrintF( "%s\n", str==NULL ? "Game saved" : str);
 }

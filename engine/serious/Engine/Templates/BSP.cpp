@@ -1263,7 +1263,9 @@ void BSPTree<Type, iDimensions>::Write_t(CTStream &strm) // throw char *
     BSPNode<Type, iDimensions> &bn = bt_abnNodes[iNode];
     // write it to disk
     //strm.Write_t(&(Plane<Type, iDimensions>&)bn, sizeof(Plane<Type, iDimensions>));
-    strm << ((Plane<Type, iDimensions>&)bn);
+    // as Read_t wants it, a DOUBLE may be a FLOAT in memory
+    for (INDEX i=1; i<=iDimensions; i++) { const double d = ((Plane<Type, iDimensions>&)bn)(i); strm.Write_t(&d, sizeof(d)); }
+    { const double d = ((Plane<Type, iDimensions>&)bn).Distance(); strm.Write_t(&d, sizeof(d)); }
     strm<<(INDEX&)bn.bn_bnlLocation;
 
     INDEX iFront;
@@ -1282,7 +1284,7 @@ void BSPTree<Type, iDimensions>::Write_t(CTStream &strm) // throw char *
     }
     strm<<iBack;
 
-    strm<<IntPtrToID(bn.bn_ulPlaneTag);
+    strm<<ULONG(bn.bn_ulPlaneTag);
   }
   // write end id for checking
   strm.WriteID_t("BSPE");  // bsp end
