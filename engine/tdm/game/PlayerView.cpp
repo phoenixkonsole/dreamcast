@@ -219,6 +219,7 @@ screenBlob_t *idPlayerView::GetScreenBlob() {
 
 #ifdef ID_DREAMCAST_PORT
 void DC_Rumble( float strength );		// dc_input.cpp
+void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk );	// dc_world.cpp
 #endif
 
 /*
@@ -658,6 +659,10 @@ void idPlayerView::DoubleVision( idUserInterface *hud, const renderView_t *view,
 	float shift = scale * sin( sqrt( (float)offset ) * g_dvFrequency.GetFloat() );
 	shift = fabs( shift );
 
+#ifdef ID_DREAMCAST_PORT
+	SingleView( hud, view, false );
+	DC_ShowView( shift, shift, 0xffffff, false );
+#else
 	// if double vision, render to a texture
 	renderSystem->CropRenderSize( SCREEN_WIDTH, SCREEN_HEIGHT, true );
 
@@ -673,6 +678,7 @@ void idPlayerView::DoubleVision( idUserInterface *hud, const renderView_t *view,
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, shift, 1-shift, 1, 0, dvMaterial );
 	renderSystem->SetColor4( color.x, color.y, color.z, 0.5f );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 1, 1-shift, shift, dvMaterial );
+#endif
 
 	// Do not post-process the HUD - JC Denton
 	// Bloom related - added by Dram
@@ -814,7 +820,11 @@ void idPlayerView::RenderPlayerView( idUserInterface *hud )
 
 	// Dreamcast port: the blur under water and the bloom of the original draw
 	// the view into a texture first
-	SingleView( hud, view, false );
+	if ( gameLocal.time < dvFinishTime && !g_skipViewEffects.GetBool() ) {
+		DoubleVision( hud, view, dvFinishTime - gameLocal.time );
+	} else {
+		SingleView( hud, view, false );
+	}
 	ScreenFade();
 
 	player->DrawHUD(hud);
