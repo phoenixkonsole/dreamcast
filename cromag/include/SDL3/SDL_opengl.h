@@ -67,6 +67,7 @@ const GLubyte *glGetString(GLenum);
 typedef struct { char magic[4]; uint16_t w, h, tw, th; uint32_t fmt, size; uint8_t alpha, scaled, pad[10]; } DC_Texture;   /* 32 bytes, the data follows */
 bool DC_IsTexture(const void *);
 void DC_TexImage(const DC_Texture *);                   /* into the texture that is bound */
+int DC_BoxCodes(const float *view, const float *base, const float *box, int *some);
 void DC_DrawSuperTile(int row, int col, GLuint texture);
 #ifdef __cplusplus
 }

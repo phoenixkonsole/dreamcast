@@ -85,6 +85,9 @@ bool SDL_TimeToDateTime(SDL_Time t, SDL_DateTime *d, bool local) {
 void SDL_GL_SwapWindow(SDL_Window *w) {
     (void)w;
     dc_gl_swap();
+#ifdef CM_PROFILE
+    { extern void dc_profile(int); static int f; dc_profile(++f); }
+#endif
 #ifdef CM_STATS
     static int n, most; static uint64_t last, idle_last; n++;
     if (dc_stats.tris > most) most = dc_stats.tris;

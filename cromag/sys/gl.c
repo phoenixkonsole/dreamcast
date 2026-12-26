@@ -14,7 +14,7 @@
 #define SCREEN_H 480
 #define FAR_Z 1e-7f                                     /* what is drawn before the 3D scene without a depth test */
 
-typedef struct { float x, y, z, u, v; uint32_t c; uint32_t code; float w; } TV;
+typedef struct { uint32_t cmd; float x, y, z, u, v; uint32_t c, c2; } TV;    /* as the chip takes them: 32 bytes */
 typedef struct { float x, y, w, u, v, c[4]; } CV;
 typedef struct { pvr_ptr_t mem; uint32_t fmt; uint16_t tw, th; float us, vs; uint8_t alpha, clamp_u, clamp_v, nearest, used, mip; } Tex;
 enum { A_NONE, A_HOLES, A_SOFT };
@@ -34,7 +34,8 @@ static float color[4] = { 1, 1, 1, 1 };
 static float ambient[3], ldiff[8][3], ldir[8][3];       /* directions as seen from the camera */
 static M4 mats[2][STACK]; static int top[2], mode;      /* 0 model and view, 1 projection */
 static int vx, vy, vw = SCREEN_W, vh = SCREEN_H;
-static float cx0, cx1, cy0, cy1; static uint32_t clipmask;
+static float cx0, cx1, cy0, cy1; static float sx, ex, sy, ey;
+static int clip_tiles[2], clip_id, clip_have[3];
 static int phase;                                       /* 0 background, 1 scene, 2 on top of everything */
 static bool in_scene;
 DC_Stats dc_stats;
@@ -43,28 +44,29 @@ DC_Stats dc_stats;
 #define PTMAX (320 * 1024)
 #define TRMAX (640 * 1024)
 static uint8_t ptbuf[PTMAX] __attribute__((aligned(32))), trbuf[TRMAX] __attribute__((aligned(32)));
-static uint8_t *ptpos, *trpos, *outpos, *outend;
-static bool direct;                                     /* to the chip, not into memory */
+static uint8_t *ptpos, *trpos;
 static pvr_poly_hdr_t last[3]; static bool have[3];
 
-static inline void put32(const uint32_t *s) {
-    if (direct) {
-        uint32_t *d = pvr_dr_target();
-        d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3]; d[4] = s[4]; d[5] = s[5]; d[6] = s[6]; d[7] = s[7];
-        pvr_dr_commit(d);
-    } else if (outpos < outend) { memcpy(outpos, s, 32); outpos += 32; }
-    else dc_stats.lost++;
+/* Everything is written through the store queues or into memory in the same way, start to start + 32 and so on.
+ * The queues for the chip repeat every 32 bytes, all their addresses lead to its input. */
+#define QUEUE ((uint32_t *)0xe0000000)
+static inline void flush_queue(uint32_t *d) { __asm__ volatile("pref @%0" : : "r"(d) : "memory"); }  /* the compiler may move its own prefetch */
+static inline uint32_t *put32(uint32_t *d, const uint32_t *s) {
+    d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3]; d[4] = s[4]; d[5] = s[5]; d[6] = s[6]; d[7] = s[7];
+    flush_queue(d);
+    return d + 8;
 }
-static inline void vert(const TV *t, uint32_t cmd) {
-    if (direct) {
-        pvr_vertex_t *d = pvr_dr_target();
-        d->flags = cmd; d->x = t->x; d->y = t->y; d->z = t->z; d->u = t->u; d->v = t->v; d->argb = t->c; d->oargb = 0;
-        pvr_dr_commit(d);
-        return;
-    }
-    if (outpos >= outend) { dc_stats.lost++; return; }
-    pvr_vertex_t *d = (pvr_vertex_t *)outpos; outpos += 32;
-    d->flags = cmd; d->x = t->x; d->y = t->y; d->z = t->z; d->u = t->u; d->v = t->v; d->argb = t->c; d->oargb = 0;
+static inline uint32_t *vert(uint32_t *d, const TV *t) {
+    __asm__ volatile("fschg\n fmov.d @%1+,dr0\n fmov.d @%1+,dr2\n fmov.d @%1+,dr4\n fmov.d @%1+,dr6\n add #32,%0\n"
+                     "fmov.d dr6,@-%0\n fmov.d dr4,@-%0\n fmov.d dr2,@-%0\n fmov.d dr0,@-%0\n pref @%0\n fschg\n add #32,%0"
+                     : "+r"(d), "+r"(t) : : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "memory");
+    return d;
+}
+static inline uint32_t *vert_last(uint32_t *d, const TV *t) {
+    const uint32_t *s = (const uint32_t *)t;
+    d[1] = s[1]; d[2] = s[2]; d[3] = s[3]; d[4] = s[4]; d[5] = s[5]; d[6] = s[6]; d[7] = 0; d[0] = PVR_CMD_VERTEX_EOL;
+    flush_queue(d);
+    return d + 8;
 }
 
 /* ---------------------------------------------------------- matrices */
@@ -97,7 +99,10 @@ void glRotatef(float a, float x, float y, float z) {
 void glViewport(int x, int y, int w, int h) {
     vx = x; vy = y; vw = w; vh = h; screen_ok = false;
     cx0 = x; cx1 = x + w; cy0 = SCREEN_H - (y + h); cy1 = SCREEN_H - y;
-    clipmask = 1 | (cx0 > 0 ? 2 : 0) | (cx1 < SCREEN_W ? 4 : 0) | (cy0 > 0 ? 8 : 0) | (cy1 < SCREEN_H ? 16 : 0);
+    if (cx0 > 0) { sx = 1; ex = cx0; } else if (cx1 < SCREEN_W) { sx = -1; ex = -cx1; } else { sx = 0; ex = -1; }
+    if (cy0 > 0) { sy = 1; ey = cy0; } else if (cy1 < SCREEN_H) { sy = -1; ey = -cy1; } else { sy = 0; ey = -1; }
+    int t0 = x / 32, t1 = (x + w - 1) / 32;             /* the border in the middle is one between two tiles of the chip */
+    clip_tiles[0] = t0; clip_tiles[1] = t1; clip_id = t0 << 8 | t1;
     phase = dc_overlay() ? 2 : 0;
 }
 /* from the model to the screen: x and y still have to be divided by w */
@@ -121,6 +126,29 @@ static inline void xform(const float *p, float *x, float *y, float *w) {
 }
 static inline float inverse(float w) {                  /* of something positive */
     float r = w * w; __asm__("fsrra %0" : "+f"(r)); return r;
+}
+
+/* What the corners of a box have in common: 1 right, 2 left, 4 above, 8 below, 16 before, 32 behind what is seen.
+ * *some: what at least one has. base: NULL or from the box to the world. Boxes of less than two pixels count as behind. */
+int DC_BoxCodes(const float *view, const float *base, const float *box, int *some) {
+    M4 a, b; memcpy(a, view, 64);
+    mat_load((const matrix_t *)a);
+    if (base) { memcpy(b, base, 64); mat_apply((const matrix_t *)b); }
+    int all = 63, any = 0; float far = 0;
+    for (int i = 0; i < 8; i++) {
+        register float x __asm__("fr0") = box[i & 4 ? 3 : 0], y __asm__("fr1") = box[i & 2 ? 4 : 1], z __asm__("fr2") = box[i & 1 ? 5 : 2], w __asm__("fr3") = 1;
+        __asm__("ftrv xmtrx, fv0" : "+f"(x), "+f"(y), "+f"(z), "+f"(w));
+        float X = x, Y = y, Z = z, W = w, N = -W;
+        int c = (X > W) | (X < N) << 1 | (Y > W) << 2 | (Y < N) << 3 | (Z < 0) << 4 | (Z > W) << 5;
+        all &= c; any |= c; if (W > far) far = W;
+    }
+    if (some) *some = any;
+    if (base && !all && !(any & 48)) {                  /* the size on the screen, seen from the front */
+        float dx = box[3] - box[0], dy = box[4] - box[1], dz = box[5] - box[2], s = base[4] * base[4] + base[5] * base[5] + base[6] * base[6];
+        float size = (dx * dx + dy * dy + dz * dz) * s, near = far * (2.0f / 0.9f) / vh;
+        if (size < near * near) all = 32;
+    }
+    return all;
 }
 
 /* ---------------------------------------------------------- textures */
@@ -175,8 +203,10 @@ static int blend_of(GLenum f, bool src) {
     default: (void)src; return PVR_BLEND_ONE;
     }
 }
-/* Chooses the list and writes the header if it differs from the one before. Returns the fixed depth or 0. */
-static float begin(bool textured, uint32_t amin, bool cull) {
+/* Chooses the list and writes the header if it differs from the one before. Returns the fixed depth or 0,
+ * less than 0 if there is no room for that many points. out: where they belong. */
+static uint32_t *out; static int out_list;
+static float begin(bool textured, uint32_t amin, bool cull, int most) {
     const Tex *t = textured ? &tex[bound] : NULL;
     bool plain = bsrc == GL_SRC_ALPHA && bdst == GL_ONE_MINUS_SRC_ALPHA, blend = on.blend, holes = false;
     int kind = t ? t->alpha : A_NONE; float fixed = 0;
@@ -195,52 +225,47 @@ static float begin(bool textured, uint32_t amin, bool cull) {
         c.txr.uv_clamp = t->clamp_u ? (t->clamp_v ? PVR_UVCLAMP_UV : PVR_UVCLAMP_U) : t->clamp_v ? PVR_UVCLAMP_V : PVR_UVCLAMP_NONE;
     } else pvr_poly_cxt_col(&c, pl);
     c.gen.culling = cull ? PVR_CULLING_CW : PVR_CULLING_NONE;
-    c.gen.alpha = list != 0;
+    c.gen.alpha = list != 0; c.gen.clip_mode = PVR_USERCLIP_INSIDE;
     c.depth.comparison = !on.depth && !fixed ? PVR_DEPTHCMP_ALWAYS : PVR_DEPTHCMP_GEQUAL;
     c.depth.write = on.depth && zwrite && !(list == 2 && kind == A_SOFT) ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
     if (list == 2) {
         c.blend.src = blend ? blend_of(bsrc, true) : holes ? PVR_BLEND_SRCALPHA : PVR_BLEND_ONE;
         c.blend.dst = blend ? blend_of(bdst, false) : holes ? PVR_BLEND_INVSRCALPHA : PVR_BLEND_ZERO;
     } else if (list == 1) { c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_INVSRCALPHA; }
-    direct = list == 0;
-    if (list) { outpos = list == 1 ? ptpos : trpos; outend = list == 1 ? ptbuf + PTMAX : trbuf + TRMAX; }
+    out_list = list; out = list == 0 ? QUEUE : (uint32_t *)(list == 1 ? ptpos : trpos);
+    if (list && (uint8_t *)out + (most + 2) * 32 > (list == 1 ? ptbuf + PTMAX : trbuf + TRMAX)) { dc_stats.lost++; return -1; }
     pvr_poly_hdr_t h; memset(&h, 0, sizeof h); pvr_poly_compile(&h, &c);
-    if (!have[list] || memcmp(&h, &last[list], 32)) { put32((const uint32_t *)&h); last[list] = h; have[list] = true; }
+    if (clip_have[list] != clip_id) {
+        uint32_t cut[8] = { PVR_CMD_USERCLIP, 0, 0, 0, clip_tiles[0], 0, clip_tiles[1], SCREEN_H / 32 - 1 };
+        out = put32(out, cut); clip_have[list] = clip_id; have[list] = false;
+    }
+    if (!have[list] || memcmp(&h, &last[list], 32)) { out = put32(out, (const uint32_t *)&h); last[list] = h; have[list] = true; }
     return fixed;
 }
-static inline void finish(void) { if (!direct) { if (outend == ptbuf + PTMAX) ptpos = outpos; else trpos = outpos; } }
+static inline void finish(uint32_t *d) { if (out_list == 1) ptpos = (uint8_t *)d; else if (out_list == 2) trpos = (uint8_t *)d; }
 
 /* --------------------------------------------------------- triangles */
-#define VERT PVR_CMD_VERTEX
-#define LAST PVR_CMD_VERTEX_EOL
 #define MAXV 4096
-static TV tv[MAXV];
+static TV tv[MAXV] __attribute__((aligned(32))); static uint8_t codes[MAXV];
 static float zfix;
 
-static inline uint32_t code_of(float x, float y, float w) {
-    return (w < near_w) | (x < cx0 * w) << 1 | (x > cx1 * w) << 2 | (y < cy0 * w) << 3 | (y > cy1 * w) << 4;
-}
+/* The bits of a point: 1 too close, 2 beyond the border to the picture beside, 4 to the one above or below.
+ * The chip cuts at the first border and at the edges of the screen, see user_clip. */
+/* outside if sx * x < ex, the same for y */
+#define CUT 5
 static inline int byte(float f) { int i = (int)(f * 255.0f + 0.5f); return i < 0 ? 0 : i > 255 ? 255 : i; }
 static inline uint32_t pack(float r, float g, float b, float a) { return byte(a) << 24 | byte(r) << 16 | byte(g) << 8 | byte(b); }
 
 static inline float dist(const CV *v, int plane) {
-    switch (plane) {
-    case 0: return v->w - near_w;
-    case 1: return v->x - cx0 * v->w;
-    case 2: return cx1 * v->w - v->x;
-    case 3: return v->y - cy0 * v->w;
-    default: return cy1 * v->w - v->y;
-    }
+    return plane ? sy * v->y - ey * v->w : v->w - near_w;
 }
-static void clipped(const float *const p[3], const TV *const t[3], uint32_t codes) {
+static uint32_t *clipped(uint32_t *to, const float *const p[3], const TV *const t[3]) {
     CV a[12], b[12], *in = a, *out = b; int n = 3;
     for (int i = 0; i < 3; i++) {
         xform(p[i], &a[i].x, &a[i].y, &a[i].w); a[i].u = t[i]->u; a[i].v = t[i]->v;
         for (int k = 0; k < 4; k++) a[i].c[k] = t[i]->c >> (k * 8) & 255;
     }
-    for (int plane = 0; plane < 5 && n >= 3; plane++) {
-        if (plane && !(codes >> plane & 1)) continue;
-        if (!plane && !(codes & 1)) continue;
+    for (int plane = 0; plane < 2 && n >= 3; plane++) {
         int m = 0; float d0 = dist(&in[n - 1], plane);
         for (int i = 0; i < n; i++) {
             const CV *q = &in[i ? i - 1 : n - 1], *r = &in[i]; float d1 = dist(r, plane);
@@ -253,84 +278,159 @@ static void clipped(const float *const p[3], const TV *const t[3], uint32_t code
         }
         CV *s = in; in = out; out = s; n = m;
     }
-    if (n < 3) return;
+    if (n < 3) return to;
     for (int i = 0; i < n; i++) {
-        const CV *v = &in[i & 1 ? (i + 1) / 2 : i ? n - i / 2 : 0]; TV o; float z = 1 / v->w;
+        const CV *v = &in[i & 1 ? (i + 1) / 2 : i ? n - i / 2 : 0]; TV o __attribute__((aligned(8))); float z = 1 / v->w; o.c2 = 0;
         o.x = v->x * z; o.y = v->y * z; o.z = zfix ? zfix : z; o.u = v->u; o.v = v->v;
         o.c = (uint32_t)v->c[3] << 24 | (uint32_t)v->c[2] << 16 | (uint32_t)v->c[1] << 8 | (uint32_t)v->c[0];
-        vert(&o, i == n - 1 ? LAST : VERT);
+        o.cmd = PVR_CMD_VERTEX; to = i == n - 1 ? vert_last(to, &o) : vert(to, &o);
     }
+    return to;
 }
 
+/* Where the points are on the screen. Returns the bits all of them have, *any: at least one. */
+static uint32_t place(TV *o, uint8_t *code, const float *pos, int n, uint32_t *any) {
+    uint32_t all = 7, some = 0, c; float *q = &o->u; const float *ahead;
+    register float nw __asm__("fr8") = near_w, x1 __asm__("fr9") = sx, x0 __asm__("fr10") = ex, y1 __asm__("fr11") = sy, y0 __asm__("fr6") = ey;
+    __asm__ volatile(
+        ".balign 4\n"
+        "1: fmov.s @%[p]+,fr0\n mov %[p],%[a]\n fmov.s @%[p]+,fr1\n add #60,%[a]\n fmov.s @%[p]+,fr2\n fldi1 fr3\n pref @%[a]\n mov #0,%[c]\n"
+        "ftrv xmtrx,fv0\n fcmp/gt fr3,%[nw]\n bt 2f\n"
+        "fmul fr3,fr3\n fsrra fr3\n fmul fr3,fr0\n fmul fr3,fr1\n fmov.s fr3,@-%[q]\n"
+        "fmov fr0,fr4\n fmul %[x1],fr4\n fmov fr1,fr5\n fmul %[y1],fr5\n fmov.s fr1,@-%[q]\n"
+        "fcmp/gt fr5,%[y0]\n rotcl %[c]\n fcmp/gt fr4,%[x0]\n rotcl %[c]\n fmov.s fr0,@-%[q]\n shll %[c]\n"
+        "3: and %[c],%[all]\n or %[c],%[some]\n mov.b %[c],@%[k]\n add #1,%[k]\n dt %[n]\n bf/s 1b\n add #44,%[q]\n"
+        "bra 4f\n nop\n"
+        "2: mov #1,%[c]\n bra 3b\n add #-12,%[q]\n"
+        "4:"
+        : [p] "+r"(pos), [q] "+r"(q), [k] "+r"(code), [n] "+r"(n), [all] "+r"(all), [some] "+r"(some), [c] "=&r"(c), [a] "=&r"(ahead)
+        : [nw] "f"(nw), [x1] "f"(x1), [x0] "f"(x0), [y1] "f"(y1), [y0] "f"(y0)
+        : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "t", "memory");
+    *any = some;
+    return all;
+}
+/* One or two lights, L their direction and D their colour * 255, A the light around. The sum may be more than white. */
+static void shade2(TV *o, const float *nrm, int n, float L[4][4], float D[4][3], const float *A, int lights, uint32_t alpha) {
+    static M4 m; for (int i = 0; i < 4; i++) for (int k = 0; k < 3; k++) m[k * 4 + i] = i < lights ? L[i][k] : 0;
+    m[12] = m[13] = m[14] = m[15] = 0;
+    mat_load((const matrix_t *)m);
+    uint32_t *q = &o->c, r, g, b; const float *ahead; static float k[10]; const float *from = k;
+    for (int i = 0; i < 3; i++) { k[i] = D[0][i]; k[3 + i] = lights > 1 ? D[1][i] : 0; k[6 + i] = A[i]; }
+    k[9] = 255;
+    __asm__ volatile(
+        "fmov.s fr12,@-r15\n fmov.s fr13,@-r15\n fmov.s fr14,@-r15\n fmov.s fr15,@-r15\n"
+        "fmov.s @%[f]+,fr5\n fmov.s @%[f]+,fr6\n fmov.s @%[f]+,fr7\n fmov.s @%[f]+,fr8\n fmov.s @%[f]+,fr9\n fmov.s @%[f]+,fr10\n"
+        "fmov.s @%[f]+,fr11\n fmov.s @%[f]+,fr12\n fmov.s @%[f]+,fr13\n fmov.s @%[f]+,fr14\n fldi0 fr15\n"
+        ".balign 4\n"
+        "1: fmov.s @%[p]+,fr0\n mov %[p],%[a]\n fmov.s @%[p]+,fr1\n add #60,%[a]\n fmov.s @%[p]+,fr2\n fmov fr15,fr3\n pref @%[a]\n"
+        "ftrv xmtrx,fv0\n"
+        "fmov fr11,fr2\n fcmp/gt fr15,fr0\n fmov fr12,fr3\n bf/s 2f\n fmov fr13,fr4\n"
+        "fmac fr0,fr5,fr2\n fmac fr0,fr6,fr3\n fmac fr0,fr7,fr4\n"
+        "2: fcmp/gt fr15,fr1\n bf/s 3f\n fmov fr1,fr0\n"
+        "fmac fr0,fr8,fr2\n fmac fr0,fr9,fr3\n fmac fr0,fr10,fr4\n"
+        "3: fcmp/gt fr14,fr2\n bf 4f\n fmov fr14,fr2\n"
+        "4: ftrc fr2,fpul\n fcmp/gt fr14,fr3\n sts fpul,%[r]\n bf 5f\n fmov fr14,fr3\n"
+        "5: ftrc fr3,fpul\n fcmp/gt fr14,fr4\n sts fpul,%[g]\n bf 6f\n fmov fr14,fr4\n"
+        "6: ftrc fr4,fpul\n shll16 %[r]\n sts fpul,%[b]\n shll8 %[g]\n or %[alpha],%[r]\n or %[g],%[b]\n or %[r],%[b]\n"
+        "mov.l %[b],@%[q]\n dt %[n]\n bf/s 1b\n add #32,%[q]\n"
+        "fmov.s @r15+,fr15\n fmov.s @r15+,fr14\n fmov.s @r15+,fr13\n fmov.s @r15+,fr12\n"
+        : [p] "+r"(nrm), [q] "+r"(q), [n] "+r"(n), [f] "+r"(from), [r] "=&r"(r), [g] "=&r"(g), [b] "=&r"(b), [a] "=&r"(ahead)
+        : [alpha] "r"(alpha), "m"(k)
+        : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "fpul", "t", "memory");
+}
+/* The general case. n lights, their direction and colour * 255; the light around in A */
+static void shade(TV *o, const float *nrm, const uint8_t *col, int n, float L[4][4], float D[4][3], const float *A, uint32_t alpha) {
+    static M4 m; for (int i = 0; i < 4; i++) for (int k = 0; k < 3; k++) m[k * 4 + i] = L[i][k];
+    m[12] = m[13] = m[14] = m[15] = 0;
+    mat_load((const matrix_t *)m);
+    const float ar = A[0], ag = A[1], ab = A[2], r0 = D[0][0], g0 = D[0][1], b0 = D[0][2], r1 = D[1][0], g1 = D[1][1], b1 = D[1][2];
+    for (TV *e = o + n; o < e; o++) {
+        register float a __asm__("fr0") = nrm[0], b __asm__("fr1") = nrm[1], c __asm__("fr2") = nrm[2], d __asm__("fr3") = 0;
+        __builtin_prefetch(nrm + 16);
+        nrm += 3;
+        __asm__("ftrv xmtrx, fv0" : "+f"(a), "+f"(b), "+f"(c), "+f"(d));
+        float d0 = a, d1 = b, r = ar, g = ag, l = ab;
+        if (d0 > 0) { r += d0 * r0; g += d0 * g0; l += d0 * b0; }
+        if (d1 > 0) { r += d1 * r1; g += d1 * g1; l += d1 * b1; }
+        float d2 = c, d3 = d;
+        if (d2 > 0) { r += d2 * D[2][0]; g += d2 * D[2][1]; l += d2 * D[2][2]; } if (d3 > 0) { r += d3 * D[3][0]; g += d3 * D[3][1]; l += d3 * D[3][2]; }
+        r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; l = l > 255 ? 255 : l;
+        uint32_t ir = (int)r, ig = (int)g, ib = (int)l;
+        if (col) { ir = ir * col[0] >> 8; ig = ig * col[1] >> 8; ib = ib * col[2] >> 8; alpha = (uint32_t)col[3] << 24; col += 4; }
+        o->c = alpha | ir << 16 | ig << 8 | ib;
+    }
+}
 static void draw(const float *pos, const float *nrm, const float *uv, const uint8_t *col, int n, const uint16_t *ix, int nt) {
     if (!in_scene || nt <= 0 || n <= 0) return;
     if (n > MAXV) { printf("CM %d points are too many\n", n); return; }
     bool textured = on.tex && uv && bound; const Tex *t = &tex[bound];
-    float us = textured ? t->us : 1, vs = textured ? t->vs : 1;
-    if (!col && on.blend && color[3] <= 0) return;
+    uint32_t any, amin = 255;
+    if (!col) amin = byte(color[3]);
+    else if (on.blend) {
+        uint32_t amax = 0; const uint8_t *a = col + 3;
+        for (int i = 0; i < n; i++, a += 4) { if (*a < amin) amin = *a; if (*a > amax) amax = *a; }
+        if (!amax) return;
+    }
+    if (on.blend && !amin && !col) return;
     load_matrix();
+    if (place(tv, codes, pos, n, &any)) return;                /* outside */
 
-    /* the lights, turned into the space of the model */
-    int nl = 0; float L[4][3], D[4][3], A[3] = { 0, 0, 0 };
-    if (on.light) {
-        const float *m = cur(0); float s = 1;
-        if (on.norm) { s = m[4] * m[4] + m[5] * m[5] + m[6] * m[6]; s = s > 0 ? 1 / sqrtf(s) : 1; }
-        for (int i = 0; i < 8 && nl < 4; i++) if (on.lights[i]) {
-            for (int k = 0; k < 3; k++) { L[nl][k] = s * (m[k * 4] * ldir[i][0] + m[k * 4 + 1] * ldir[i][1] + m[k * 4 + 2] * ldir[i][2]); D[nl][k] = ldiff[i][k]; }
+    if (textured) {
+        float us = t->us, vs = t->vs;
+        if (us == 1 && vs == 1) for (TV *o = tv, *e = tv + n; o < e; o++, uv += 2) { ((uint32_t *)&o->u)[0] = ((const uint32_t *)uv)[0]; ((uint32_t *)&o->u)[1] = ((const uint32_t *)uv)[1]; __builtin_prefetch(uv + 12); }
+        else for (TV *o = tv, *e = tv + n; o < e; o++, uv += 2) { o->u = uv[0] * us; o->v = uv[1] * vs; }
+    }
+    if (on.light && nrm) {
+        int nl = 0; float L[4][4] = { { 0 } }, D[4][3] = { { 0 } }, A[3]; const float *m = cur(0); float s = 1, f[3];
+        for (int k = 0; k < 3; k++) f[k] = col ? 256 : color[k] * 255;
+        if (on.norm) { s = m[4] * m[4] + m[5] * m[5] + m[6] * m[6]; s = s > 0 ? inverse(s) : 1; }       /* 1 / s, the root comes below */
+        if (on.norm) s = sqrtf(s);
+        for (int i = 0; i < 8 && nl < 4; i++) if (on.lights[i]) {           /* turned into the space of the model */
+            for (int k = 0; k < 3; k++) { L[nl][k] = s * (m[k * 4] * ldir[i][0] + m[k * 4 + 1] * ldir[i][1] + m[k * 4 + 2] * ldir[i][2]); D[nl][k] = ldiff[i][k] * f[k]; }
             nl++;
         }
-        for (int k = 0; k < 3; k++) A[k] = ambient[k];
+        for (int k = 0; k < 3; k++) A[k] = ambient[k] * f[k] + 0.5f;
+        if (!col && nl <= 2) shade2(tv, nrm, n, L, D, A, nl, amin << 24);
+        else shade(tv, nrm, col, n, L, D, A, amin << 24);
+    } else if (col && !on.light) {
+        const uint32_t *q = (const uint32_t *)col;
+        for (TV *o = tv, *e = tv + n; o < e; o++) { uint32_t c = *q++; o->c = (c & 0xff00ff00) | (c & 0xff) << 16 | (c >> 16 & 0xff); }
+    } else {
+        float f[3] = { 1, 1, 1 }; if (on.light) memcpy(f, ambient, 12);
+        uint32_t c = pack(f[0] * color[0], f[1] * color[1], f[2] * color[2], color[3]);
+        for (TV *o = tv, *e = tv + n; o < e; o++) o->c = c;
     }
-    uint32_t all = 31, any = 0, amin = 255, amax = 0, flat = 0;
-    if (!col) { amin = amax = byte(color[3]); if (!on.light) flat = pack(color[0], color[1], color[2], color[3]); }
-    for (int i = 0; i < n; i++) {
-        TV *o = &tv[i]; float x, y, w;
-        __builtin_prefetch(o + 2);
-        xform(pos, &x, &y, &w); pos += 3;
-        uint32_t c = code_of(x, y, w); o->code = c; all &= c; any |= c;
-        if (!(c & 1)) { float z = inverse(w); o->x = x * z; o->y = y * z; o->z = z; }
-        if (textured) { o->u = uv[0] * us; o->v = uv[1] * vs; uv += 2; } else o->u = o->v = 0;
-        if (on.light) {
-            float r = A[0], g = A[1], b = A[2], nx = 0, ny = 0, nz = 1;
-            if (nrm) { nx = nrm[0]; ny = nrm[1]; nz = nrm[2]; nrm += 3; }
-            for (int k = 0; k < nl; k++) {
-                float d = nx * L[k][0] + ny * L[k][1] + nz * L[k][2];
-                if (d > 0) { r += d * D[k][0]; g += d * D[k][1]; b += d * D[k][2]; }
-            }
-            if (col) { o->c = pack(r * col[0] * (1 / 255.0f), g * col[1] * (1 / 255.0f), b * col[2] * (1 / 255.0f), 0) | (uint32_t)col[3] << 24; }
-            else o->c = pack(r * color[0], g * color[1], b * color[2], 0) | amin << 24;
-        } else o->c = col ? (uint32_t)col[3] << 24 | (uint32_t)col[0] << 16 | (uint32_t)col[1] << 8 | col[2] : flat;
-        if (col) { uint32_t a = col[3]; if (a < amin) amin = a; if (a > amax) amax = a; col += 4; }
-    }
-    if (all) return;                                    /* outside */
-    if (on.blend && !amax) return;
-    zfix = begin(textured, amin, on.cull);
+
+    zfix = begin(textured, amin, on.cull, 3 * nt * (any & CUT ? 2 : 1));
+    if (zfix < 0) return;
     if (zfix) for (int i = 0; i < n; i++) tv[i].z = zfix;
-    const float *base = pos - 3 * n;
-    const uint16_t *e = ix + 3 * nt; bool clip = any & clipmask;
+    const uint16_t *e = ix + 3 * nt; bool clip = any & CUT; uint32_t *d = out;
+    if (clip) load_matrix();                            /* the light has used its place */
     dc_stats.tris += nt;
     while (ix < e) {
-        const TV *a = &tv[ix[0]], *b = &tv[ix[1]], *c = &tv[ix[2]];
+        int i0 = ix[0], p0 = ix[1], p1 = ix[2];
         if (clip) {
-            if (a->code & b->code & c->code) { ix += 3; continue; }
-            uint32_t some = (a->code | b->code | c->code) & clipmask;
-            if (some) {
-                const float *p[3] = { base + 3 * ix[0], base + 3 * ix[1], base + 3 * ix[2] }; const TV *t3[3] = { a, b, c };
-                clipped(p, t3, some); ix += 3;
+            uint32_t a = codes[i0], b = codes[p0], c = codes[p1];
+            if (a & b & c) { ix += 3; continue; }
+            if ((a | b | c) & CUT) {
+                const float *p[3] = { pos + 3 * i0, pos + 3 * p0, pos + 3 * p1 }; const TV *t3[3] = { &tv[i0], &tv[p0], &tv[p1] };
+                d = clipped(d, p, t3); ix += 3;
                 continue;
             }
         }
         /* a strip goes on as long as the next triangle shares the right edge */
-        vert(a, VERT); vert(b, VERT);
-        int p0 = ix[1], p1 = ix[2]; bool odd = true; ix += 3;
-        for (; ix < e; ix += 3, odd = !odd) {
-            if (odd ? ix[0] != p1 || ix[1] != p0 : ix[0] != p0 || ix[1] != p1) break;
-            if (clip && (tv[ix[2]].code & clipmask)) break;
-            vert(&tv[p1], VERT); p0 = p1; p1 = ix[2];
+        d = vert(d, &tv[i0]); d = vert(d, &tv[p0]);
+        for (ix += 3; ix < e; ix += 3) {
+            if (ix[0] != p1 || ix[1] != p0) break;
+            if (clip && (codes[ix[2]] & CUT)) break;
+            d = vert(d, &tv[p1]); p0 = p1; p1 = ix[2]; ix += 3;
+            if (ix >= e || ix[0] != p0 || ix[1] != p1) break;
+            if (clip && (codes[ix[2]] & CUT)) break;
+            d = vert(d, &tv[p1]); p0 = p1; p1 = ix[2];
         }
-        vert(&tv[p1], LAST);
+        d = vert_last(d, &tv[p1]);
     }
-    finish();
+    finish(d);
 }
 
 void glEnableClientState(GLenum a) { if (a == GL_VERTEX_ARRAY) arr.pos = 1; if (a == GL_NORMAL_ARRAY) arr.nrm = 1; if (a == GL_COLOR_ARRAY) arr.col = 1; if (a == GL_TEXTURE_COORD_ARRAY) arr.uv = 1; }
@@ -372,50 +472,47 @@ void glEnd(void) {
 /* ------------------------------------------------------- the ground */
 void DC_DrawSuperTile(int row, int col, GLuint name) {
     extern float **gMapYCoords; extern uint8_t **gMapSplitMode;
-    static float p[9][9][3]; static TV g[9][9];
+    static float p[9][9][3]; static TV g[9][9] __attribute__((aligned(32))); static uint8_t cd[9][9]; static bool ready; const float x0 = col * 800.0f;
+    if (!ready) {
+        ready = true;
+        for (int r = 0; r < 9; r++) for (int c = 0; c < 9; c++) { TV *o = &g[r][c]; o->u = 0.5f / 128 + c * (127.0f / 128 / 8); o->v = 0.5f / 128 + r * (127.0f / 128 / 8); o->c = 0xffffffff; o->cmd = PVR_CMD_VERTEX; o->c2 = 0; }
+    }
     if (!in_scene) return;
     bound = name; tex[bound].clamp_u = tex[bound].clamp_v = 1;
     load_matrix();
-    uint32_t all = 31, any = 0;
+    uint32_t any; float *q = p[0][0];
     for (int r = 0; r < 9; r++) {
-        const float *h = &gMapYCoords[row + r][col];
-        for (int c = 0; c < 9; c++) {
-            float *q = p[r][c], x, y, w; TV *o = &g[r][c];
-            q[0] = (col + c) * 800.0f; q[1] = h[c]; q[2] = (row + r) * 800.0f;
-            xform(q, &x, &y, &w);
-            uint32_t k = code_of(x, y, w); o->code = k; all &= k; any |= k;
-            if (!(k & 1)) { float z = inverse(w); o->x = x * z; o->y = y * z; o->z = z; }
-            o->u = 0.5f / 128 + c * (127.0f / 128 / 8); o->v = 0.5f / 128 + r * (127.0f / 128 / 8); o->c = 0xffffffff;
-        }
+        const float *h = &gMapYCoords[row + r][col]; const float zz = (row + r) * 800.0f; float xx = x0;
+        for (int c = 0; c < 9; c++) { *q++ = xx; *q++ = *h++; *q++ = zz; xx += 800; }
     }
-    if (all) return;
-    bool blend = on.blend; on.blend = false; zfix = begin(true, 255, false); on.blend = blend;
-    bool clip = any & clipmask;
+    if (place(g[0], cd[0], p[0][0], 81, &any)) return;
+    bool blend = on.blend; on.blend = false; zfix = begin(true, 255, false, 0); on.blend = blend; uint32_t *to = out;
+    bool clip = any & CUT;
     for (int r = 0; r < 8; r++) {
         const uint8_t *split = &gMapSplitMode[row + r][col]; const TV *u = g[r], *d = g[r + 1], *hold = NULL; int was = -1;
         for (int c = 0; c < 8; c++) {
             const TV *ul = &u[c], *ur = &u[c + 1], *dl = &d[c], *dr = &d[c + 1]; int fwd = split[c] != 0;
             if (clip) {
-                uint32_t some = (ul->code | ur->code | dl->code | dr->code) & clipmask, both = ul->code & ur->code & dl->code & dr->code;
+                uint32_t some = (cd[r][c] | cd[r][c + 1] | cd[r + 1][c] | cd[r + 1][c + 1]) & CUT, both = cd[r][c] & cd[r][c + 1] & cd[r + 1][c] & cd[r + 1][c + 1];
                 if (some || both) {
-                    if (hold) { vert(hold, LAST); hold = NULL; }
+                    if (hold) { to = vert_last(to, hold); hold = NULL; }
                     was = -1;
                     if (both) continue;
                     const float *pu = p[r][c], *pd = p[r + 1][c];
                     const float *pa[3] = { pd, pd + 3, pu }, *pb[3] = { pd + 3, pu + 3, pu }; const TV *ta[3] = { dl, dr, ul }, *tb[3] = { dr, ur, ul };
                     const float *qa[3] = { pu + 3, pu, pd }, *qb[3] = { pd + 3, pu + 3, pd }; const TV *sa[3] = { ur, ul, dl }, *sb[3] = { dr, ur, dl };
-                    if (fwd) { clipped(qa, sa, some); clipped(qb, sb, some); } else { clipped(pa, ta, some); clipped(pb, tb, some); }
+                    if (fwd) { to = clipped(to, qa, sa); to = clipped(to, qb, sb); } else { to = clipped(to, pa, ta); to = clipped(to, pb, tb); }
                     dc_stats.tris += 2;
                     continue;
                 }
             }
-            if (was < 0) { vert(fwd ? ul : dl, VERT); vert(fwd ? dl : ul, VERT); }
-            else { vert(hold, VERT); if (was != fwd) vert(fwd ? dl : ul, VERT); }
-            vert(fwd ? ur : dr, VERT); hold = fwd ? dr : ur; was = fwd; dc_stats.tris += 2;
+            if (was < 0) { to = vert(to, fwd ? ul : dl); to = vert(to, fwd ? dl : ul); }
+            else { to = vert(to, hold); if (was != fwd) to = vert(to, fwd ? dl : ul); }
+            to = vert(to, fwd ? ur : dr); hold = fwd ? dr : ur; was = fwd; dc_stats.tris += 2;
         }
-        if (hold) vert(hold, LAST);
+        if (hold) to = vert_last(to, hold);
     }
-    finish();
+    finish(to);
 }
 
 /* ------------------------------------------------------------- state */
@@ -457,7 +554,7 @@ void glClear(GLbitfield b) {
     pvr_wait_ready();
     pvr_set_bg_color(bg[0], bg[1], bg[2]);
     pvr_scene_begin(); pvr_list_begin(PVR_LIST_OP_POLY);
-    ptpos = ptbuf; trpos = trbuf; have[0] = have[1] = have[2] = false; phase = 0; in_scene = true;
+    ptpos = ptbuf; trpos = trbuf; have[0] = have[1] = have[2] = false; clip_have[0] = clip_have[1] = clip_have[2] = -1; phase = 0; in_scene = true;
     dc_stats.tris = 0;
 }
 void dc_gl_swap(void) {
@@ -472,6 +569,7 @@ void dc_gl_init(void) {
     pvr_init_params_t p = { .opb_sizes = { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 },
         .vertex_buf_size = 1100 * 1024, .autosort_disabled = 1, .opb_overflow_count = 1 };
     pvr_init(&p);
+    for (int i = 0; i < MAXV; i++) { tv[i].cmd = PVR_CMD_VERTEX; tv[i].c2 = 0; }
     pvr_set_zclip(FAR_Z / 100);                         /* the plane behind everything */
     PVR_SET(PVR_PT_ALPHA_REF, 0x60);
     for (int m = 0; m < 2; m++) { mode = m; glLoadIdentity(); }

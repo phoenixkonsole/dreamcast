@@ -1,3 +1,119 @@
+diff --git a/Source/3D/3DMath.c b/Source/3D/3DMath.c
+index 49e71b3..1caa8c1 100644
+--- a/Source/3D/3DMath.c
++++ b/Source/3D/3DMath.c
+@@ -1963,110 +1963,7 @@ err:
+ 
+ Boolean OGL_IsBBoxVisible(const OGLBoundingBox *bBox)
+ {
+-float			m00, m01, m02, m03;		// Transform matrix 4x4
+-float			m10, m11, m12, m13;
+-float			m20, m21, m22, m23;
+-float			m30, m31, m32, m33;
+-
+-float			lX, lY, lZ;				// Local space co-ordinates
+-float			hX, hY, hZ, hW;			// Homogeneous co-ordinates
+-float			minusHW;				// -hW
+-
+-uint32_t		clipFlags;				// Clip in/out tests for point
+-uint32_t		clipCodeAND;			// Clip test for entire object
+-
+-long			i;
+-float			minX,minY,minZ,maxX,maxY,maxZ;
+-
+-
+-
+-		/* GET LOCAL->FRUSTUM MATRIX */
+-
+-	m00 = gLocalToFrustumMatrix.value[M00];
+-	m01 = gLocalToFrustumMatrix.value[M01];
+-	m02 = gLocalToFrustumMatrix.value[M02];
+-	m03 = gLocalToFrustumMatrix.value[M03];
+-	m10 = gLocalToFrustumMatrix.value[M10];
+-	m11 = gLocalToFrustumMatrix.value[M11];
+-	m12 = gLocalToFrustumMatrix.value[M12];
+-	m13 = gLocalToFrustumMatrix.value[M13];
+-	m20 = gLocalToFrustumMatrix.value[M20];
+-	m21 = gLocalToFrustumMatrix.value[M21];
+-	m22 = gLocalToFrustumMatrix.value[M22];
+-	m23 = gLocalToFrustumMatrix.value[M23];
+-	m30 = gLocalToFrustumMatrix.value[M30];
+-	m31 = gLocalToFrustumMatrix.value[M31];
+-	m32 = gLocalToFrustumMatrix.value[M32];
+-	m33 = gLocalToFrustumMatrix.value[M33];
+-
+-
+-		/* TRANSFORM THE BOUNDING BOX */
+-
+-	minX = bBox->min.x;								// load bbox into registers
+-	minY = bBox->min.y;
+-	minZ = bBox->min.z;
+-	maxX = bBox->max.x;
+-	maxY = bBox->max.y;
+-	maxZ = bBox->max.z;
+-
+-	clipCodeAND = ~0u;
+-
+-	for (i = 0; i < 8; i++)
+-	{
+-		switch (i)									// load current bbox corner in IX,IY,IZ
+-		{
+-			case	0:	lX = minX;	lY = minY;	lZ = minZ;	break;
+-			case	1:							lZ = maxZ;	break;
+-			case	2:				lY = maxY;	lZ = minZ;	break;
+-			case	3:							lZ = maxZ;	break;
+-			case	4:	lX = maxX;	lY = minY;	lZ = minZ;	break;
+-			case	5:							lZ = maxZ;	break;
+-			case	6:				lY = maxY;	lZ = minZ;	break;
+-			default:							lZ = maxZ;
+-		}
+-
+-		hW = lX * m30 + lY * m31 + lZ * m32 + m33;
+-		hY = lX * m10 + lY * m11 + lZ * m12 + m13;
+-		hZ = lX * m20 + lY * m21 + lZ * m22 + m23;
+-		hX = lX * m00 + lY * m01 + lZ * m02 + m03;
+-
+-		minusHW = -hW;
+-
+-				/* CHECK Y */
+-
+-		if (hY < minusHW)
+-			clipFlags = 0x8;
+-		else
+-		if (hY > hW)
+-			clipFlags = 0x4;
+-		else
+-			clipFlags = 0;
+-
+-
+-				/* CHECK Z */
+-
+-		if (hZ > hW)
+-			clipFlags |= 0x20;
+-		else
+-		if (hZ < 0.0f)
+-			clipFlags |= 0x10;
+-
+-
+-				/* CHECK X */
+-
+-		if (hX < minusHW)
+-			clipFlags |= 0x2;
+-		else
+-		if (hX > hW)
+-			clipFlags |= 0x1;
+-
+-		clipCodeAND &= clipFlags;
+-	}
+-
+-	if (clipCodeAND)
+-		return(false);
+-	else
+-		return(true);
++	return DC_BoxCodes(gLocalToFrustumMatrix.value, nil, &bBox->min.x, nil) == 0;
+ }
+ 
+ 
 diff --git a/Source/3D/Effects.c b/Source/3D/Effects.c
 index fc8166a..6b6293f 100644
 --- a/Source/3D/Effects.c
@@ -666,6 +782,131 @@ index e321745..d616850 100644
  		InitPlayerInfo_Game();
  
  		if (gCommandLine.car)
+diff --git a/Source/System/Objects2.c b/Source/System/Objects2.c
+index 034a143..feb1df6 100644
+--- a/Source/System/Objects2.c
++++ b/Source/System/Objects2.c
+@@ -484,20 +484,9 @@ int	shadowType = theNode->Kind;
+ 
+ void CullTestAllObjects(void)
+ {
+-int			i;
+ ObjNode		*theNode;
+-float		m00,m01,m02,m03;
+-float		m10,m11,m12,m13;
+-float		m20,m21,m22,m23;
+-float		m30,m31,m32,m33;
+-float		minX,minY,minZ,maxX,maxY,maxZ;
+-OGLMatrix4x4		m;
+ OGLBoundingBox		*bBox;
+-float		minusHW;				// -hW
+-uint32_t		clipFlags;				// Clip in/out tests for point
+-uint32_t		clipCodeAND,clipCodeOR;	// Clip test for entire object
+-float		lX, lY, lZ;				// Local space co-ordinates
+-float		hX, hY, hZ, hW;			// Homogeneous co-ordinates
++int			clipCodeAND,clipCodeOR;	// Clip test for entire object
+ 
+ 
+ 	theNode = gFirstNodePtr;														// get & verify 1st node
+@@ -525,28 +514,6 @@ float		hX, hY, hZ, hW;			// Homogeneous co-ordinates
+ 
+ try_cull:
+ 
+-			/* CALCULATE THE LOCAL->FRUSTUM MATRIX FOR THIS OBJECT */
+-
+-	OGLMatrix4x4_Multiply(&theNode->BaseTransformMatrix, &gLocalToFrustumMatrix, &m);
+-
+-	m00 = m.value[M00];
+-	m01 = m.value[M01];
+-	m02 = m.value[M02];
+-	m03 = m.value[M03];
+-	m10 = m.value[M10];
+-	m11 = m.value[M11];
+-	m12 = m.value[M12];
+-	m13 = m.value[M13];
+-	m20 = m.value[M20];
+-	m21 = m.value[M21];
+-	m22 = m.value[M22];
+-	m23 = m.value[M23];
+-	m30 = m.value[M30];
+-	m31 = m.value[M31];
+-	m32 = m.value[M32];
+-	m33 = m.value[M33];
+-
+-
+ 				/* TRANSFORM THE BOUNDING BOX */
+ 
+ 	if (theNode->Genre == SKELETON_GENRE)
+@@ -554,68 +521,7 @@ try_cull:
+ 	else
+ 		bBox =  &gObjectGroupBBoxList[theNode->Group][theNode->Type];				// get ptr to this model's local bounding box
+ 
+-	minX = bBox->min.x;													// load bbox into registers
+-	minY = bBox->min.y;
+-	minZ = bBox->min.z;
+-	maxX = bBox->max.x;
+-	maxY = bBox->max.y;
+-	maxZ = bBox->max.z;
+-
+-	clipCodeAND = ~0u;
+-	clipCodeOR 	= 0;
+-
+-	for (i = 0; i < 8; i++)
+-	{
+-		switch (i)														// load current bbox corner in IX,IY,IZ
+-		{
+-			case	0:	lX = minX;	lY = minY;	lZ = minZ;	break;
+-			case	1:	lX = minX;	lY = minY;	lZ = maxZ;	break;
+-			case	2:	lX = minX;	lY = maxY;	lZ = minZ;	break;
+-			case	3:	lX = minX;	lY = maxY;	lZ = maxZ;	break;
+-			case	4:	lX = maxX;	lY = minY;	lZ = minZ;	break;
+-			case	5:	lX = maxX;	lY = minY;	lZ = maxZ;	break;
+-			case	6:	lX = maxX;	lY = maxY;	lZ = minZ;	break;
+-			default:	lX = maxX;	lY = maxY;	lZ = maxZ;
+-		}
+-
+-		hW = lX * m30 + lY * m31 + lZ * m32 + m33;
+-		hY = lX * m10 + lY * m11 + lZ * m12 + m13;
+-		hZ = lX * m20 + lY * m21 + lZ * m22 + m23;
+-		hX = lX * m00 + lY * m01 + lZ * m02 + m03;
+-
+-		minusHW = -hW;
+-
+-				/* CHECK Y */
+-
+-		if (hY < minusHW)
+-			clipFlags = 0x8;
+-		else
+-		if (hY > hW)
+-			clipFlags = 0x4;
+-		else
+-			clipFlags = 0;
+-
+-
+-				/* CHECK Z */
+-
+-		if (hZ > hW)
+-			clipFlags |= 0x20;
+-		else
+-		if (hZ < 0.0f)
+-			clipFlags |= 0x10;
+-
+-
+-				/* CHECK X */
+-
+-		if (hX < minusHW)
+-			clipFlags |= 0x2;
+-		else
+-		if (hX > hW)
+-			clipFlags |= 0x1;
+-
+-		clipCodeAND &= clipFlags;
+-		clipCodeOR |= clipFlags;
+-	}
++	clipCodeAND = DC_BoxCodes(gLocalToFrustumMatrix.value, theNode->BaseTransformMatrix.value, &bBox->min.x, &clipCodeOR);
+ 
+ 	/****************************/
+ 	/* SEE IF WAS CULLED OR NOT */
 diff --git a/Source/System/Sound.c b/Source/System/Sound.c
 index 537e45b..e8bc7c2 100644
 --- a/Source/System/Sound.c
