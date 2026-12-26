@@ -129,11 +129,111 @@ inline Input playValley(const Game &g) {
     return in;
 }
 
+// Kapitel 3: Schild hoch, wenn jemand ausholt, sonst zuschlagen; vor den Reitern rennen
+inline Input playIce(const Game &g) {
+    Input in;
+    using namespace ice;
+    const Player &m = g.me;
+    const Soldier *enemy = nullptr;
+    float best = 13;
+    bool danger = false, late = false;
+    const float now = g.time - floorf(g.time / 7) * 7;          // ab und zu ein Fehler, wie ein Mensch
+    for (int k = 0; k < Game::FOES; ++k) {
+        const Soldier &f = g.foe[k];
+        if (!f.active || f.health <= 0 || f.ours || !f.fight) continue;
+        const float r = flat(f.pos, m.pos);
+        if (r < best) { best = r; enemy = &f; }
+        if (f.mark == PLAYER && r < 3.2f) { danger |= f.draw > .55f || f.swing > .6f; late |= f.draw > .82f || f.swing > .6f; }
+    }
+    Vec to;
+    const bool flee = g.lake == RETREAT || g.lake == BREAKING;
+    if (enemy && m.blade && !flee) {
+        to = enemy->pos - m.pos;
+        in.forward = best > 1.9f ? 1 : best < 1.2f ? -.7f : 0;
+        in.run = best > 6;
+        if (now < 6 && (enemy->kind == Soldier::KING ? late : danger)) in.aim = true;
+        else if (best < 2.4f) {
+            const bool heavy = enemy->stun > .5f && m.stamina > 40;
+            in.fire = m.swing <= 0 && m.load < (heavy ? .5f : .06f) && m.stamina > 25;
+            if (enemy->guard > .7f && enemy->stun <= 0 && m.stamina > 60) in.reload = m.load <= 0;
+        }
+    } else {
+        Vec next = g.target();
+        if (g.lake == LANDING) next = m.pos + Vec{0, 1};
+        if (g.lake == BREAKING) next = RING;
+        if (g.lake == MELEE) next = {240, 296};
+        to = next - m.pos;
+        in.forward = flat(next, m.pos) > 1.2f && g.lake != LANDING ? 1 : 0;
+        in.run = g.lake != ROAD || flat(m.pos, g.foe[Game::ARTUS].pos) > 6;
+        if (g.lake == ROAD && fmodf(g.time, 9) > 7.5f) in.side = fmodf(g.time, 18) > 9 ? 1 : -1;
+    }
+    const float yaw = wrap(atan2f(to.y, to.x) - m.yaw);
+    in.turn = clamp(-yaw * 9, -1, 1);
+    in.look = clamp((-.05f - m.pitch) * 9, -1, 1);
+    if (fabsf(yaw) > .9f) in.forward = 0;
+    return in;
+}
+
+// Kapitel 4: durch die Gassen zum Ziel, unterwegs kämpfen wie auf dem Eis; Mabons
+// Kugeln fängt der Schild im letzten Moment
+inline Input playCity(const Game &g) {
+    Input in;
+    using namespace city;
+    const Player &m = g.me;
+    const Soldier *enemy = nullptr;
+    float best = g.town == STREET ? 3.2f : g.town == BREACH && flat(m.pos, MARKET) > 12 ? 2.8f : 13;
+    bool danger = false;
+    const float now = g.time - floorf(g.time / 7) * 7;
+    for (int k = 0; k < Game::FOES; ++k) {
+        const Soldier &f = g.foe[k];
+        if (!f.active || f.health <= 0 || f.ours || !f.fight || f.climb > 0 || fabsf(f.pos.z - m.pos.z) > 1.6f) continue;
+        const float r = flat(f.pos, m.pos) + (f.kind == Soldier::MAGE ? 2 : 0);
+        if (r > 4 && !g.sight(m.pos, f.pos)) continue;
+        if (r < best) { best = r; enemy = &f; }
+        if (f.mark == PLAYER && r < 3.2f) danger |= f.draw > .55f || f.swing > .6f;
+    }
+    const Shaft *bolt = nullptr;
+    float soon = .9f;
+    for (const Shaft &s : g.shaft) if (s.live && !s.stuck && !s.ours && s.kind == Shaft::BOLT) {
+        const float t = length(s.pos - g.eye()) / fmaxf(length(s.vel), 1);
+        if (t < soon) { soon = t; bolt = &s; }
+    }
+    Vec to;
+    if (bolt && g.town == COURT) {
+        to = bolt->pos - m.pos;
+        in.aim = soon < .28f && now < 6.2f;
+    } else if (enemy && m.blade) {
+        to = enemy->pos - m.pos;
+        const float r = flat(enemy->pos, m.pos);
+        in.forward = r > 1.9f ? 1 : r < 1.2f ? -.7f : 0;
+        in.run = r > 6;
+        if (now < 6 && danger) in.aim = true;
+        else if (r < 2.4f) {
+            in.fire = m.swing <= 0 && m.load < (enemy->stun > .5f && m.stamina > 40 ? .5f : .06f) && m.stamina > 25;
+            if (enemy->guard > .7f && enemy->stun <= 0 && m.stamina > 60) in.reload = m.load <= 0;
+        }
+    } else {
+        const Vec next = g.town == FEAST || (g.town == MERLIN && !g.freed) ? m.pos : g.route();
+        to = next - m.pos;
+        const bool wait = g.town == ARRIVE && flat(m.pos, g.foe[Game::ARTUS].pos) < 4;
+        in.forward = (flat(g.target(), m.pos) > 1.3f || g.town == ALARM) && flat(next, m.pos) > .2f && !wait ? 1 : 0;
+        in.run = g.town != ARRIVE;
+        if (fmodf(g.time, 9) > 8.2f && g.town != RAMPART) in.side = fmodf(g.time, 18) > 9 ? 1 : -1;
+    }
+    const float yaw = wrap(atan2f(to.y, to.x) - m.yaw);
+    in.turn = clamp(-yaw * 9, -1, 1);
+    in.look = clamp((-.03f - m.pitch) * 9, -1, 1);
+    if (fabsf(yaw) > .9f) in.forward = 0;
+    return in;
+}
+
 inline Input play(const Game &g) {
     Input in;
     if (g.screen != Game::PLAY) { in.use = true; return in; }
     if (g.prologue()) return playNight(g);
     if (g.act == Game::VALLEY) return playValley(g);
+    if (g.act == Game::ICE) return playIce(g);
+    if (g.act == Game::CITY) return playCity(g);
     const Dino *enemy = nullptr;
     float best = 34;
     for (const Dino &d : g.dino) if (d.active && d.species == RAPTOR && d.mood != DEAD) {

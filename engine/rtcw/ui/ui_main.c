@@ -997,9 +997,9 @@ extern int ui_inGame;
  * of them. What is about network, CD keys, video cards and other computers is never there. */
 static qboolean UI_Wanted( const char *file ) {
 	static const char *never[] = { "cdkey", "serverinfo", "buy_pop", "vid_restart", "snd_restart", "rec_restart", "in_vid_restart",
-		"in_snd_restart", "in_rec_restart", "system", "ingame_system", "test", "resetscore", "quitcredit", "joinserver", NULL };
-	static const char *title[] = { "main", "setup", "controls", "options", "credit", "quit", "play", "load", NULL };
-	static const char *game[] = { "ingame", "ingame_controls", "ingame_options", "ingame_leave", "ingame_player", "ingame_load",
+		"in_snd_restart", "in_rec_restart", "test", "resetscore", "quitcredit", "joinserver", NULL };
+	static const char *title[] = { "main", "setup", "controls", "options", "system", "credit", "quit", "play", "load", NULL };
+	static const char *game[] = { "ingame", "ingame_controls", "ingame_options", "ingame_system", "ingame_leave", "ingame_player", "ingame_load",
 		"ingame_save", "ingame_help", "notebook", "clipboard", "bookz", "bookv", "bookp", "pregame", "briefing", NULL };
 	const char **not[2], *name = strrchr( file, '/' );
 	int i, j;

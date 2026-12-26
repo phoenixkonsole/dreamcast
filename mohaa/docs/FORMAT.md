@@ -67,9 +67,19 @@ Yamaha-ADPCM (4 Bit, unteres Halbbyte zuerst), auf 32 Byte aufgefüllt, höchste
 65498 Werte je Ton. Der Chip begrenzt eine Änderung auf 32767. Der Packer meidet
 größere, sonst bliebe das Signal danach verschoben.
 
+`streams.dat` (`tools/mohdata/streams.py`): was beim Spielen von der Disc kommt.
+`MOHV`, Zahl der Einträge, Rate der Stimmen (16 Bit) und der Musik (16 Bit), Bytes je
+Block einer Seite. Je Eintrag, nach dem Hash geordnet: Hash des Namens, Sektor (24 Bit)
+und Lautstärke (8 Bit, 200 = unverändert), Abtastwerte je Seite (30 Bit), Musik (1 Bit),
+Stereo (1 Bit). Ab dem nächsten Sektor Yamaha-ADPCM, jedes Stück beginnt an einer
+Sektorgrenze. Musik füllt ganze Blöcke, bei Stereo abwechselnd links und rechts, und
+endet still, damit sie von vorn beginnen kann. `music/KARTE.mus/STIMMUNG` nennt die
+Geräusche der Umgebung.
+
 `main/pak0.pk3` (`tools/mohdata/pack.py`): was die Spiellogik liest, in der Reihenfolge
 des Ladens. Die Karte darin enthält nur Kollision, Entities und Sichtbarkeit.
-`ubersound/` nennt nur Töne, die es gibt oder die ein Skript der Karte erwähnt.
+`ubersound/` nennt nur Töne dieser Karte, die es gibt oder die ein Skript erwähnt.
+Skripte und Modelle stehen ohne Kommentarzeilen und Einzüge darin.
 
 `main/anims.dat` (`sys/moh_bake.cpp`): alle Bewegungen der Figuren in einer
 Datei, Aufbau in `sys/moh_anim.h`.

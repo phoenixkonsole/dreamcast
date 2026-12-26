@@ -89,15 +89,7 @@ def test_disc(tmp_path, folder):
     data, a, kind, b = entry("short.wav")
     assert (a, kind, b >> 8 & 15, len(data)) == (4000, descent3.KIND_SOUND, 0, 2000)
     data, a, kind, b = entry("long.wav")
-    assert (a, kind, b >> 8 & 15, len(data)) == (50000, descent3.KIND_SOUND, 1, 25000)
-
-
-def test_long_sounds():
-    for samples, halved, left in ((65534, 0, 65534), (66048, 0, 65534), (131072, 1, 65534), (402877, 2, 65534)):
-        data, n = descent3.fit_sound(wav(samples))
-        assert (n, struct.unpack_from("<I", data, 40)[0] // 2) == (halved, left)
-    pcm = np.frombuffer(descent3.fit_sound(wav(100000))[0][44:], "<i2")
-    assert np.abs(pcm[100:-100] - 9000 * np.sin(np.arange(50000)[100:-100] * .12)).max() < 300
+    assert (a, kind, b >> 8 & 15, len(data)) == (100000, descent3.KIND_SOUND, 0, 50000)
 
 
 def test_damaged_data(tmp_path, folder):

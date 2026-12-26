@@ -58,9 +58,13 @@ OBJ := $(patsubst $(ROOT)/%.cpp,$(OUT)/%.o,$(SRC) $(SYS)) $(OUT)/libacm.o
 all: $(OUT)/descent3.elf
 host: ; $(MAKE) -C $(PORT) TARGET=host all
 
-# what draws the picture is made for speed, the rest has to be small
-FAST := descent3/sys/gr_common descent3/sys/dc_pvr engine/descent3/renderer/HardwareTransforms \
-        engine/descent3/renderer/HardwarePoints engine/descent3/renderer/HardwareDraw engine/descent3/libacm
+# Where most of the time goes is made for speed (-O2 for everything takes 390 KB
+# and leaves too little memory), the rest has to be small.
+FAST := descent3/sys/gr_common descent3/sys/dc_pvr engine/descent3/libacm $(addprefix engine/descent3/, \
+        renderer/HardwareTransforms renderer/HardwarePoints renderer/HardwareDraw renderer/HardwareBaseGPU \
+        physics/findintersection physics/newstyle_fi physics/physics vecmat/vector fix/fix model/newstyle \
+        model/polymodel Descent3/render Descent3/renderobject Descent3/BOA Descent3/aipath Descent3/viseffect \
+        Descent3/terrainrender Descent3/TerrainSearch Descent3/object_lighting Descent3/lighting)
 $(FAST:%=$(OUT)/%.o): CXXFLAGS += $(FASTOPT)
 
 # Only where something is thrown or caught: the tables for it take 400 KB. Errors

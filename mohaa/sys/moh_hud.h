@@ -9,5 +9,5 @@ void hudDraw();                             // between the layers of drawEnd()
 enum { HUD_START = 1, HUD_UP = 2, HUD_DOWN = 4, HUD_LEFT = 8, HUD_RIGHT = 16, HUD_YES = 32, HUD_NO = 64 };
 bool hudMenu(unsigned pressed);
 void hudOver(bool won);                     // the mission is over
-struct Options { bool inverted, restart; int speed, volume; };     // steps 1..10 and 0..10
+struct Options { bool inverted, restart; int speed, volume, music; };      // steps 1..10 and 0..10
 extern Options options;
