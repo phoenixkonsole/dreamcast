@@ -147,6 +147,9 @@ static void LoadingHook_t(CProgressHookInfo *pphi)
     }
   }
 
+#ifdef SAM_PORT
+  ulLevelMask = 0;    // the map takes more memory than the picture of the level
+#endif
   if (ulLevelMask!=0 && !_pNetwork->IsPlayingDemo()) {
     // map hook
     extern void RenderMap( CDrawPort *pdp, ULONG ulLevelMask, CProgressHookInfo *pphi);

@@ -38,6 +38,7 @@ uint32_t background;
 bool frameOpen;
 int frameNumber = 10;
 float overlay;                // depth for what is drawn without a depth test
+bool window;                  // see SamR_Window
 
 const int MAX_TEXTURES = 2048;
 SamTexture textures[MAX_TEXTURES];
@@ -290,6 +291,8 @@ inline bool MayBeBehind(const Piece &p, const SamVertex &a, const SamVertex &b, 
     return false;
 }
 
+void Split(const Corner *in, const float *side, int n, Corner *plus, int &pluses, Corner *minus, int &minuses);
+
 void PutPiece(const Piece &p, const Corner *in, int n) {
     // Only now, as far points of what is cut close to the eye are not exact.
     Corner clipped[2][MAX_CORNERS];
@@ -298,6 +301,20 @@ void PutPiece(const Piece &p, const Corner *in, int n) {
     if (clipPlaneOn) {
         n = ClipAgainst(in, n, clipped[1], 1);
         in = clipped[1];
+    }
+    Corner kept[2][MAX_CORNERS];
+    if (window) {
+        Corner beyond[MAX_CORNERS];
+        for (int border = 0; border < 4 && n; ++border) {
+            const int axis = border & 1;
+            const float sign = border & 2 ? -1 : 1, at = middle[axis] - half[axis] * sign;
+            float side[MAX_CORNERS];
+            for (int i = 0; i < n; ++i) side[i] = ((axis ? in[i].c.y : in[i].c.x) - at * in[i].c.w) * sign;
+            int others;
+            Corner *to = kept[border & 1];
+            Split(in, side, n, to, n, beyond, others);
+            in = to;
+        }
     }
     if (n < 3) return;
     SamVertex out[MAX_CORNERS];
@@ -608,6 +625,8 @@ void SamR_Mirror(bool inside) {
     SamR_DepthRange(rangeNear, rangeFar);
 }
 
+void SamR_Window(bool on) { window = on; }
+
 void SamR_Viewport(int x, int y, int w, int h) {
     half[0] = w * 0.5f;
     half[1] = h * 0.5f;
@@ -627,10 +646,21 @@ void SamR_ClearColor(float r, float g, float b) {
     background = 0xff000000 | static_cast<int>(r * 255) << 16 | static_cast<int>(g * 255) << 8 | static_cast<int>(b * 255);
 }
 
-void SamR_Draw(const SamState &state, const void *positions, int stride, int count,
+// The list of what is solid comes first, a surface over it would hide it.
+static SamState InWindow(SamState s) {
+    if (s.blend) return s;
+    s.source = s.alphaTest ? SAM_SRC_ALPHA : SAM_ONE;
+    s.target = s.alphaTest ? SAM_INV_SRC_ALPHA : SAM_ZERO;
+    s.blend = true;
+    s.alphaTest = false;
+    return s;
+}
+
+void SamR_Draw(const SamState &given, const void *positions, int stride, int count,
                const float *texcoords, bool four, const uint32_t *colors, uint32_t color,
                const int *indices, int indexCount) {
     if (count <= 0 || indexCount < 3) return;
+    const SamState state = window ? InWindow(given) : given;
     OpenFrame();
     PrepareOnto();
     Reserve(count);
@@ -674,7 +704,7 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
         const int a = indices[i], b = indices[i + 1], c = indices[i + 2];
         const unsigned ca = screen[a].outcode, cb = screen[b].outcode, cc = screen[c].outcode;
         if (ca & cb & cc) continue;
-        if (((ca | cb | cc) & (16 | 32)) || (holed && MayBeBehind(piece, screen[a], screen[b], screen[c]))) {
+        if (((ca | cb | cc) & (window ? 63 : 16 | 32)) || (holed && MayBeBehind(piece, screen[a], screen[b], screen[c]))) {
             Corner corners[3];
             // the same corner first in all layers of a surface, for the same rounding
             const float xa = screen[a].x, xb = screen[b].x, xc = screen[c].x;
@@ -732,7 +762,7 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
 }
 
 SamProjected SamR_Project(const float *positions, int count) {
-    if (!perspective) return SAM_CLIP;
+    if (!perspective || window) return SAM_CLIP;
     OpenFrame();
     PrepareOnto();
     if (count > pointCapacity) {

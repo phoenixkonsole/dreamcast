@@ -427,6 +427,10 @@ PIX aPathDotsFE[][10][2] =
 BOOL ObtainMapData(void)
 {
   try {
+#ifdef SAM_PORT
+    _toPathDot.SetData_t(CTFILENAME("Textures\\Computer\\Map\\PathDot.tex"));
+    ((CTextureData*)_toPathDot.GetData())->Force(TEX_CONSTANT);
+#else
     // the second encounter
     atoIconsSE[ 0].SetData_t(CTFILENAME("TexturesMP\\Computer\\Map\\Book.tex"));
     atoIconsSE[ 1].SetData_t(CTFILENAME("TexturesMP\\Computer\\Map\\Level00.tex"));
@@ -466,6 +470,7 @@ BOOL ObtainMapData(void)
     ((CTextureData*)_toMapBcgRDSE .GetData())->Force(TEX_CONSTANT);
     ((CTextureData*)_toMapBcgRUSE .GetData())->Force(TEX_CONSTANT);
 
+#endif
     // the first encounter
     atoIconsFE[ 0].SetData_t(CTFILENAME("Textures\\Computer\\Map\\Level00.tex"));
     atoIconsFE[ 1].SetData_t(CTFILENAME("Textures\\Computer\\Map\\Level01.tex"));
@@ -562,6 +567,9 @@ void RenderMap( CDrawPort *pdp, ULONG ulLevelMask, CProgressHookInfo *pphi)
     ReleaseMapData();
     return;
   }
+#ifdef SAM_PORT
+  map_bIsFirstEncounter = TRUE;   // also in levels without a number, there is no other map
+#endif
 
   PIX(*aIconCoords)[2]           = map_bIsFirstEncounter ? aIconCoordsFE         : aIconCoordsSE;
   CTextureObject* atoIcons       = map_bIsFirstEncounter ? atoIconsFE            : atoIconsSE;

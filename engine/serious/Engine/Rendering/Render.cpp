@@ -771,7 +771,11 @@ void CRenderer::Render(void)
       // calculate all needed data for the mirror
       mi.FinishAdding();
       // skip mirror that has no significant area
+#ifdef SAM_PORT
+      if( mi.mi_fpixMaxPolygonArea<300) continue;     // half of the lines; the view costs a second picture
+#else
       if( mi.mi_fpixMaxPolygonArea<5) continue;
+#endif
 
       // expand mirror in each direction, but keep it inside drawport
       PIX pixDPSizeI = re_pdpDrawPort->GetWidth();

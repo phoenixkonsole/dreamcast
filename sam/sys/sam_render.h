@@ -44,6 +44,9 @@ void SamR_DepthRange(float nearest, float farthest);
 // The surface of a mirror: nothing that lies behind it is drawn any more.
 void SamR_Hole(const void *positions, int stride, const int *indices, int indexCount);
 void SamR_Mirror(bool inside); // what follows is seen in a mirror; the view itself comes last
+// Solid things in a part of the screen, over what was drawn there without depth: a
+// model in NETRICSA. They are cut at the borders of the viewport.
+void SamR_Window(bool on);
 void SamR_Viewport(int x, int y, int w, int h);     // y counts from the bottom
 void SamR_Scissor(int x, int y, int w, int h);
 void SamR_ClearColor(float r, float g, float b);
