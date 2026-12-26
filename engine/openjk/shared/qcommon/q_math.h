@@ -303,3 +303,13 @@ void VectorSet5( vec5_t vec, float x, float y, float z, float w, float u );
 #if defined(__cplusplus)
 } // extern "C"
 #endif
+
+#if defined( JK_PORT ) && !defined( JK_QMATH )	// the most used ones, without a call
+static inline __attribute__(( always_inline )) float JK_Dot( const vec3_t a, const vec3_t b ) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static inline __attribute__(( always_inline )) void JK_Copy( const vec3_t a, vec3_t b ) { b[0] = a[0]; b[1] = a[1]; b[2] = a[2]; }
+static inline __attribute__(( always_inline )) void JK_Sub( const vec3_t a, const vec3_t b, vec3_t c ) { c[0] = a[0] - b[0]; c[1] = a[1] - b[1]; c[2] = a[2] - b[2]; }
+#define DotProduct( a, b ) JK_Dot( a, b )
+#define VectorCopy( a, b ) JK_Copy( a, b )
+#define VectorSubtract( a, b, c ) JK_Sub( a, b, c )
+#endif
+

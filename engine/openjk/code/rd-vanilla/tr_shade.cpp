@@ -1872,6 +1872,11 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 		{
 			break;
 		}
+#ifdef JK_PORT	// small pictures of several players: no gloss
+		if ( stage && backEnd.refdef.height < 240 && ( pStage->alphaGen == AGEN_LIGHTING_SPECULAR || pStage->bundle[0].tcGen == TCGEN_ENVIRONMENT_MAPPED ) ) {
+			continue;
+		}
+#endif
 
 		// Reject this stage if it's not a glow stage but we are doing a glow pass.
 		if ( g_bRenderGlowingObjects && !pStage->glow )
@@ -2130,6 +2135,9 @@ void RB_StageIteratorGeneric( void )
 	// now do any dynamic lighting needed
 	//
 	if ( tess.dlightBits && tess.shader->sort <= SS_OPAQUE
+#ifdef JK_PORT
+		&& backEnd.refdef.width > 320		// three or four players
+#endif
 		&& !(tess.shader->surfaceFlags & (SURF_NODLIGHT | SURF_SKY) ) ) {
 		if (r_dlightStyle->integer>0)
 		{

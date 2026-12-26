@@ -222,6 +222,9 @@ public:
 	mdxaBone_t		rootMatrix;
 	int				incomingTime;
 
+#ifdef JK_PORT
+	int				scene;		// the last one it was drawn in
+#endif
 	int				mCurrentTouch;
 
 	//rww - RAGDOLL_BEGIN
@@ -263,6 +266,9 @@ public:
 			mFinalBones[i].parent=skel->parent;
 		}
 		mCurrentTouch=3;
+#ifdef JK_PORT
+		scene=0;
+#endif
 
 //rww - RAGDOLL_BEGIN
 		mLastTouch=2;
@@ -833,6 +839,14 @@ static int R_GComputeFogNum( trRefEntity_t *ent ) {
 // work out lod for this entity.
 static int G2_ComputeLOD( trRefEntity_t *ent, const model_t *currentModel, int lodBias )
 {
+#ifdef JK_PORT	// the second level has half of the corners
+	if ( currentModel->numLods > 1 ) {
+		vec3_t d;
+		const float far = tr.refdef.width > 600 ? tr.refdef.height > 240 ? 400 : 250 : 110;
+		VectorSubtract( ent->e.origin, tr.viewParms.ori.origin, d );
+		return VectorLengthSquared( d ) > far * far ? currentModel->numLods - 1 : 0;
+	}
+#endif
 	float flod, lodscale;
 	float projectedRadius;
 	int lod;
@@ -1861,6 +1875,14 @@ void G2_TransformGhoulBones(boneInfo_v &rootBoneList,mdxaBone_t &rootMatrix, CGh
 	{
 		ghoul2.mBoneCache=new CBoneCache(ghoul2.currentModel,ghoul2.aHeader);
 	}
+#ifdef JK_PORT	// the picture of the next player: the bones are known
+	extern int jk_scene;
+	if ( HackadelicOnClient && ghoul2.mBoneCache->scene == jk_scene && ghoul2.mBoneCache->incomingTime == time
+		&& ghoul2.mBoneCache->mod == ghoul2.currentModel && !memcmp( &ghoul2.mBoneCache->rootMatrix, &rootMatrix, sizeof( rootMatrix ) ) ) {
+		return;
+	}
+	ghoul2.mBoneCache->scene = HackadelicOnClient ? jk_scene : 0;
+#endif
 	ghoul2.mBoneCache->mod=ghoul2.currentModel;
 	ghoul2.mBoneCache->header=ghoul2.aHeader;
 	assert((int)ghoul2.mBoneCache->mNumBones==ghoul2.aHeader->numBones);

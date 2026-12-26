@@ -267,6 +267,9 @@ to handle mirrors,
 @@@@@@@@@@@@@@@@@@@@@
 */
 extern int	recursivePortalCount;
+#ifdef JK_PORT
+int jk_scene = 1;		// the same one for all players
+#endif
 void RE_RenderScene( const refdef_t *fd ) {
 	viewParms_t		parms;
 	int				startTime;
@@ -416,6 +419,7 @@ void RE_RenderScene( const refdef_t *fd ) {
 	R_IssuePendingRenderCommands();
 	r_firstSceneDrawSurf = r_firstSceneEntity = r_firstSceneDlight = r_firstScenePoly = 0;
 	if ( !( fd->rdflags & RDF_AGAIN ) ) {
+		jk_scene++;
 		r_numentities = r_numdlights = r_numpolys = r_numpolyverts = 0;
 	}
 #endif

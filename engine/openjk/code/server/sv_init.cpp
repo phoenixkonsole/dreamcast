@@ -223,7 +223,9 @@ void SV_SpawnServer( const char *server, ForceReload_e eForceReload, qboolean bA
 	// don't let sound stutter and dump all stuff on the hunk
 	CL_MapLoading();
 
+#ifndef JK_PORT	// the entities are not kept
 	if (!CM_SameMap(server))
+#endif
 	{ //rww - only clear if not loading the same map
 		CM_ClearMap();
 	}
@@ -374,7 +376,11 @@ void SV_SpawnServer( const char *server, ForceReload_e eForceReload, qboolean bA
 	Com_Printf ("-----------------------------------\n");
 }
 
+#ifdef JK_PORT	// one figure at a time, of the coarse level
+#define G2_VERT_SPACE_SIZE 96
+#else
 #define G2_VERT_SPACE_SIZE 256
+#endif
 #define G2_MINIHEAP_SIZE	G2_VERT_SPACE_SIZE*1024
 
 /*

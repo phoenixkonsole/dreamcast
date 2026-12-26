@@ -1345,7 +1345,11 @@ int Com_ModifyMsec( int msec, float &fraction )
 		// for local single player gaming
 		// we may want to clamp the time to prevent players from
 		// flying off edges when something hitches.
+#ifdef JK_PORT	// two steps of the game per picture: below 10 pictures a second it gets slower, not slower and slower
+		clampTime = 100;
+#else
 		clampTime = 200;
+#endif
 	}
 
 	if ( msec > clampTime ) {

@@ -154,10 +154,11 @@ void JK_DrawViews( void ) {
 	}
 	for ( n = 0; n < players; n++ ) {
 		gentity_t *ent = JK_Local( n );
+		rect( n, players, &x, &y, &w );
 		if ( !ent ) {
+			CG_FillRect( x, y, w, HEIGHT, line );
 			continue;
 		}
-		rect( n, players, &x, &y, &w );
 		camera( n, ent );
 		cg.refdef.x = x;
 		cg.refdef.y = y;
@@ -187,6 +188,9 @@ void JK_DrawViews( void ) {
 		}
 	}
 	CG_FillRect( 0, HEIGHT, 640, 32, line );
+	if ( players == 3 ) {
+		CG_FillRect( 320, 256, 320, HEIGHT, line );
+	}
 	if ( players > 2 ) {
 		CG_FillRect( 319, 0, 2, 480, line );
 	}

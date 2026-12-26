@@ -293,6 +293,9 @@ qboolean SG_GameAllowedToSaveHere(qboolean inCamera);
 //	save game will be in charge of creating a new directory
 void SV_SaveGame_f(void)
 {
+#ifdef JK_PORT	// a memory card is too small
+	return;
+#endif
 	// check server is running
 	//
 	if ( !com_sv_running->integer )

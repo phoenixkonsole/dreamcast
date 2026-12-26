@@ -3404,6 +3404,12 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, int powerups, centity_t *cen
 		cgi_R_AddRefEntityToScene( ent );
 		return;
 	}
+#ifdef JK_PORT	// each player has a colour
+	if ( jk_isLocal[gent->s.number & 1023] ) {
+		static const byte tint[4][4] = { { 255, 255, 255, 254 }, { 120, 230, 120, 254 }, { 255, 235, 80, 254 }, { 255, 120, 80, 254 } };
+		memcpy( ent->shaderRGBA, tint[jk_isLocal[gent->s.number & 1023]], 4 );
+	}
+#endif
 	if ( gent->client->ps.powerups[PW_DISRUPTION] < cg.time )
 	{//disruptor
 		if (( powerups & ( 1 << PW_DISRUPTION )))

@@ -650,7 +650,9 @@ void CFxScheduler::PlayEffect( const char *file, int clientID )
 
 				if ( sfx == NULL )
 				{
+#ifndef JK_PORT
 					Com_Error (ERR_DROP, "ERROR: Failed to allocate EFX from memory pool.");
+#endif
 					return;
 				}
 
@@ -941,7 +943,9 @@ void CFxScheduler::PlayEffect( int id, vec3_t origin, vec3_t axis[3], const int 
 
 				if ( sfx == NULL )
 				{
+#ifndef JK_PORT
 					Com_Error (ERR_DROP, "ERROR: Failed to allocate EFX from memory pool.");
+#endif
 					return;
 				}
 

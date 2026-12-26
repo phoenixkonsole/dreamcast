@@ -36,13 +36,14 @@ def one(job):
     path, name, new, kind = job
     with zipfile.ZipFile(path) as z:
         data = z.read(name)
+        keep = models.shown(new, z.read) if kind == "figure" else ()
     try:
         if kind == "picture":
             return [(new, texture(data, texture_limit(name.lower())))]
         if kind == "level":
             return level(new, data)
         if kind == "figure":
-            return models.figure(new, data)
+            return models.figure(new, data, keep)
         if kind == "thing":
             return models.thing(new, data)
         if kind == "movements":

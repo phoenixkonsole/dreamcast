@@ -65,8 +65,9 @@ static qboolean place( gentity_t *near, gentity_t *ent, vec3_t org ) {
 	vec3_t start, end, dir, angles = { 0, 0, 0 };
 	int i, k;
 	for ( k = 0; k < 3; k++ ) {
-		for ( i = 0; i < 8; i++ ) {         /* behind first, then to the sides, in front last */
-			angles[YAW] = near->client->ps.viewangles[YAW] + 180 + ( i & 1 ? 45 : -45 ) * ( ( i + 1 ) >> 1 );
+		for ( i = 0; i < 8; i++ ) {         /* not behind: the camera needs room there */
+			static const short turn[8] = { 90, -90, 45, -45, 0, 135, -135, 180 };
+			angles[YAW] = near->client->ps.viewangles[YAW] + turn[i];
 			AngleVectors( angles, dir, NULL, NULL );
 			VectorCopy( near->currentOrigin, start );
 			VectorMA( start, 48 + 32 * k, dir, end );
@@ -213,7 +214,8 @@ static void spawn( int n ) {
 	gentity_t *s, *ent = NULL;
 	vec3_t org;
 	int i;
-	if ( !place( player, NULL, org ) || !( s = G_Spawn() ) ) {
+	for ( i = 0; i < 4 && !( living( i ) && place( JK_Local( i ), NULL, org ) ); i++ );
+	if ( i == 4 || !( s = G_Spawn() ) ) {
 		return;
 	}
 	s->classname = "NPC_spawner";
@@ -287,11 +289,11 @@ static qboolean revive( gentity_t *ent, int n ) {
 	vec3_t org;
 	int i, saber = client->ps.saberEntityNum, shots;
 	for ( i = 0; i < 4 && !near; i++ ) {
-		if ( i != n && living( i ) ) {
+		if ( i != n && living( i ) && place( JK_Local( i ), ent, org ) ) {
 			near = JK_Local( i );
 		}
 	}
-	if ( !near || !place( near, ent, org ) ) {
+	if ( !near ) {
 		return qfalse;
 	}
 	shots = client->ps.persistant[PERS_SPAWN_COUNT];
@@ -396,7 +398,7 @@ void JK_LocalDied( gentity_t *self, gentity_t *attacker ) {
 	if ( jk_foes && JK_PLAYER( self->s.number ) ) {
 		if ( attacker && attacker != self && attacker->client && JK_PLAYER( attacker->s.number ) ) {
 			local[jk_isLocal[attacker->s.number & 1023]].score++;
-		} else {
+		} else if ( !attacker || attacker == self || !attacker->client ) {
 			local[jk_isLocal[self->s.number & 1023]].score--;
 		}
 	}

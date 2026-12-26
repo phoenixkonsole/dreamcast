@@ -106,7 +106,11 @@ typedef struct {
 	vec3_t	points[CM_MAX_GRID_SIZE][CM_MAX_GRID_SIZE];	// [width][height]
 } cGrid_t;
 
+#ifdef JK_PORT
+#define	SUBDIVIDE_DISTANCE	32
+#else
 #define	SUBDIVIDE_DISTANCE	16	//4	// never more than this units away from curve
+#endif
 #define	PLANE_TRI_EPSILON	0.1
 #define	WRAP_POINT_EPSILON	0.1
 

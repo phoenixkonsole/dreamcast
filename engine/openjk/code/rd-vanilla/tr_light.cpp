@@ -482,6 +482,14 @@ void R_SetupEntityLighting( const trRefdef_t *refdef, trRefEntity_t *ent ) {
 		VectorMA( lightDir, d, dir, lightDir );
 	}
 
+#if defined( JK_PORT ) && defined( JK2_MODE )	// the colour of a player
+	if ( ent->e.shaderRGBA[3] == 254 ) {
+		for ( i = 0 ; i < 3 ; i++ ) {
+			ent->ambientLight[i] *= ent->e.shaderRGBA[i] / 255.0f;
+			ent->directedLight[i] *= ent->e.shaderRGBA[i] / 255.0f;
+		}
+	}
+#endif
 	// clamp ambient
 	for ( i = 0 ; i < 3 ; i++ ) {
 		if ( ent->ambientLight[i] > tr.identityLightByte ) {

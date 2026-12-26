@@ -41,10 +41,20 @@ void JK_PadInit( void ) {
 	speed = Cvar_Get( "jk_lookspeed", "1", CVAR_ARCHIVE );
 }
 int JK_Players( void ) {
-	int n = Cvar_VariableIntegerValue( "jk_players" );
+	static cvar_t *players;
+	if ( !players ) {
+		players = Cvar_Get( "jk_players", "1", 0 );
+	}
+	const int n = players->integer;
 	return n < 1 ? 1 : n > 4 ? 4 : n;
 }
-int JK_Versus( void ) { return Cvar_VariableIntegerValue( "jk_versus" ); }
+int JK_Versus( void ) {
+	static cvar_t *versus;
+	if ( !versus ) {
+		versus = Cvar_Get( "jk_versus", "0", 0 );
+	}
+	return versus->integer;
+}
 
 static void key( int k, qboolean down ) { Sys_QueEvent( 0, SE_KEY, k, down, 0, NULL ); }
 /* slow near the middle: -1 to 1 */

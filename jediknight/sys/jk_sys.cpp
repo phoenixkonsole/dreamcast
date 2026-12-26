@@ -27,6 +27,16 @@ extern int JK_edge0_data[], JK_edge1_data[], JK_edge0_bss[], JK_edge1_bss[];
 /* The game counts on being loaded anew for every level: all its variables have to be as at the
  * start of the program (after the constructors). Else pointers into the level before survive. */
 static struct { char *data; int ndata; int *spans; } start;
+#ifdef __SANITIZE_ADDRESS__      /* it does not like the space between the variables */
+#pragma GCC push_options
+#pragma GCC optimize( "no-tree-loop-distribute-patterns" )
+__attribute__(( no_sanitize_address )) static void rawCopy( void *d, const void *s, int n ) { char *a = (char *)d; const char *b = (const char *)s; while ( n-- > 0 ) *a++ = *b++; }
+__attribute__(( no_sanitize_address )) static void rawZero( void *d, int n ) { char *a = (char *)d; while ( n-- > 0 ) *a++ = 0; }
+#pragma GCC pop_options
+#define memcpy rawCopy
+#define memset( d, v, n ) rawZero( d, n )
+__attribute__(( no_sanitize_address ))
+#endif
 static void fresh( void ) {
 	char *d = (char *)( JK_edge0_data + 8 ), *b = (char *)( JK_edge0_bss + 8 );
 	int nd = (char *)JK_edge1_data - d, nb = (char *)JK_edge1_bss - b, i, k, n = 0;
@@ -64,6 +74,8 @@ static void fresh( void ) {
 		memcpy( w + s[0], s + 2, s[1] * 4 );
 	}
 }
+#undef memcpy
+#undef memset
 void *Sys_LoadSPGameDll( const char *name, GetGameAPIProc **api ) {
 	fresh();
 	*api = GetGameAPI;

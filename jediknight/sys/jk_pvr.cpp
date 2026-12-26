@@ -10,10 +10,11 @@
 #include "jk_texture.h"
 
 #ifndef JK_BLEND_KB
-#define JK_BLEND_KB 384
+#define JK_BLEND_KB 480
 #endif
 #define MAXTEX 1280
 
+int JK_HeapLeft( void );
 static struct { pvr_ptr_t mem; int size; uint16_t w, h; uint8_t format, vq, alpha, used; } tex[MAXTEX];
 static uint32_t *wait[2];           /* punch-through grows up, blended grows down */
 static uint32_t *buffer, *bufferEnd;
@@ -352,8 +353,8 @@ void JKB_EndFrame( void ) {
 	pvr_scene_finish();
 	busy += timer_us_gettime64() - started;
 	if ( ++frames % 120 == 0 ) {
-		printf( "[JK] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free\n", frames,
-				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), JKB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024 );
+		printf( "[JK] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free, heap %d KB left\n", frames,
+				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), JKB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024, JK_HeapLeft() / 1024 );
 		{
 			static uint64_t was;
 			uint64_t t = timer_us_gettime64();

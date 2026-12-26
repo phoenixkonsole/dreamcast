@@ -543,7 +543,11 @@ void _UI_Refresh( int realtime )
 	UI_SetColor( NULL );
 	if (Menu_Count() > 0)
 	{
+#ifndef JK_PORT
 		if (uiInfo.uiDC.cursorShow == qtrue)
+#else
+		if (0)
+#endif
 		{
 			UI_DrawHandlePic( uiInfo.uiDC.cursorx, uiInfo.uiDC.cursory, 48, 48, uiInfo.uiDC.Assets.cursor);
 		}

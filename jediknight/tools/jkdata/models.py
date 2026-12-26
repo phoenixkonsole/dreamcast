@@ -1,9 +1,11 @@
-"""Figures (.glm) with one level of detail and their movements (.gla) in blocks. GPL-3.0-or-later. Needs numpy.
+"""Figures (.glm) with two levels of detail and their movements (.gla) in blocks. GPL-3.0-or-later. Needs numpy.
 
 The movements are most of the data: 21000 pictures of 53 bones. Here 16 pictures are a block, and every bone in
 it keeps each 16th, 8th, 4th ... or every picture, whatever stays within the tolerance when the engine
 interpolates (jediknight/sys/jk_pieces.cpp). The blocks are a file of their own (.mdp) that the engine reads
 piece by piece."""
+import heapq
+import math
 import re
 import struct
 
@@ -63,7 +65,97 @@ def thing(name, data):
 VERTEX = np.dtype([("xyz", "<i2", 3), ("n", "i1", 3), ("w", "u1", 3), ("bones", "<u4"), ("st", "<i2", 2)])
 
 
-def figure(name, data):
+def coarser(xyz, st, bones, tris, locked, target):
+    """A second, coarser level: corners are pulled onto neighbours, so it needs no corners of its own.
+    -> triangles, by the smallest change of the shape. Corners in the same place move together."""
+    _, group = np.unique(np.round(xyz * 64).astype(int), axis=0, return_inverse=True)
+    group = group.reshape(-1)
+    count = group.max() + 1
+    place = np.zeros((count, 3))
+    place[group] = xyz
+    place = [tuple(p) for p in place.tolist()]
+    members = [[] for _ in range(count)]
+    fixed = [False] * count
+    for i, g in enumerate(group.tolist()):
+        members[g].append(i)
+        fixed[g] |= bool(locked[i])
+    st, group, tris = st.tolist(), group.tolist(), [list(t) for t in tris.tolist()]
+
+    def normal(a, b, c):
+        ux, uy, uz, vx, vy, vz = b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2]
+        return uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    around = [set() for _ in range(count)]
+    planes = [[] for _ in range(count)]     # normal, distance
+    sides = {}
+    for n, t in enumerate(tris):
+        g = [group[x] for x in t]
+        w = normal(*(place[x] for x in g))
+        size = math.sqrt(sum(x * x for x in w))
+        for k in range(3):
+            around[g[k]].add(n)
+            if size > 1e-6:
+                planes[g[k]].append((w[0] / size, w[1] / size, w[2] / size, -sum(p * q for p, q in zip(w, place[g[0]])) / size, size))
+            side = tuple(sorted((g[k], g[k - 1])))
+            sides[side] = sides.get(side, 0) + 1
+    rim = set(x for side, n in sides.items() if n == 1 for x in side)
+    alive = set(range(len(tris)))
+
+    def cost(u, v):
+        p = place[v]
+        far = math.dist(place[u], p)
+        return sum(a * (n[0] * p[0] + n[1] * p[1] + n[2] * p[2] + n[3]) ** 2 for n in planes[u] for a in n[4:]) + .02 * far ** 3 + (far * far if u in rim else 0)
+    heap = []
+
+    def look(u):
+        if not fixed[u]:
+            for v in set(group[x] for t in around[u] for x in tris[t]) - {u}:
+                if u not in rim or v in rim:
+                    heapq.heappush(heap, (cost(u, v), u, v, len(planes[u])))
+    for u in range(count):
+        look(u)
+    while len(alive) > target and heap:
+        _, u, v, state = heapq.heappop(heap)
+        if state != len(planes[u]) or not around[u]:
+            continue
+        with_v = [t for t in around[u] if v in (group[x] for x in tris[t])]
+        if not with_v:
+            continue
+        bad = False
+        for t in around[u].difference(with_v):
+            g = [group[x] for x in tris[t]]
+            a, b = normal(*(place[x] for x in g)), normal(*(place[v if x == u else x] for x in g))
+            if sum(p * q for p, q in zip(a, b)) <= .2 * math.sqrt(sum(p * p for p in a) * sum(p * p for p in b)):
+                bad = True
+        if bad:
+            continue
+        for t in with_v:
+            alive.discard(t)
+            for x in tris[t]:
+                around[group[x]].discard(t)
+        for t in list(around[u]):
+            tris[t] = [min(members[v], key=lambda y: (bones[y] != bones[x], math.dist(st[x], st[y]))) if group[x] == u else x for x in tris[t]]
+            around[v].add(t)
+        around[u] = set()
+        planes[v] = planes[v] + planes[u]
+        for x in set(group[y] for t in around[v] for y in tris[t]):
+            look(x)
+    return np.array([tris[t] for t in sorted(alive)], int).reshape(-1, 3)
+
+
+def shown(name, read):
+    """The figure of player 1 of Jedi Academy has several heads and clothes, of which the game shows one set
+    (g_char_* in g_main.cpp): the surfaces of that. read(name) -> data"""
+    keep = set()
+    if name == "models/players/jedi_tf/model.glm":
+        for part in ("head_a1", "torso_a1", "lower_a1"):
+            for row in read(f"models/players/jedi_tf/{part}.skin").decode("latin-1").split("\n"):
+                surface, _, shader = row.strip().partition(",")
+                if shader and not shader.startswith("*"):
+                    keep.add(surface.lower())
+    return keep
+
+
+def figure(name, data, keep=()):
     """One level of detail: about 1000 triangles for a figure (jedi_* have several heads and clothes, of
     which the game shows one), 350 for a weapon."""
     head = list(struct.unpack_from("<4si64s64s7i", data))
@@ -80,18 +172,48 @@ def figure(name, data):
             p += s[9]
         found.append((triangles, at, size))
         at += size
+    person = "/players/" in name
     limit = 400 if "/weapons2/" in name or "/items/" in name else 1500
+    if keep:
+        # the names are in the hierarchy: name, flags, shader, number, parent, children
+        p, names = head[9], []
+        for _ in range(surfaces):
+            names.append(data[p:p + 64].split(b"\0")[0].decode("latin-1").lower())
+            p += 144 + 4 * struct.unpack_from("<i", data, p + 140)[0]
+        limit = 9999
     pick = next((f for f in found if f[0] <= limit), found[min(2, lods - 1)])
     at = head[7]
     p, out, offsets = pick[1] + 4 + 4 * surfaces, [], []
-    for _ in range(surfaces):
+    places, second, seconds = {}, [], []
+    if person:              # corners that two surfaces share stay
+        q = p
+        for i in range(surfaces):
+            s = struct.unpack_from("<10i", data, q)
+            for x in () if keep and names[i] not in keep else np.unique(np.frombuffer(data, np.dtype([("n", "<f4", 3), ("xyz", "<f4", 3), ("rest", "<u4", 2)]), s[3], q + s[4])["xyz"], axis=0).tolist():
+                places[tuple(x)] = places.get(tuple(x), 0) + 1
+            q += s[9]
+    for i in range(surfaces):
         s = list(struct.unpack_from("<10i", data, p))   # ident index header verts at triangles at bones at end
         n = s[3]
+        if keep and names[i] not in keep:
+            n = s[3] = s[5] = s[7] = 0
         old = np.frombuffer(data, np.dtype([("n", "<f4", 3), ("xyz", "<f4", 3), ("bones", "<u4"), ("w", "u1", 4)]), n, p + s[4])
         v = np.zeros(n, VERTEX)
         v["xyz"], v["n"], v["w"], v["bones"] = short(old["xyz"], 64), np.round(np.clip(old["n"], -1, 1) * 127), old["w"][:, :3], old["bones"]
         v["st"] = texture_places(np.frombuffer(data, "<f4", 2 * n, p + s[4] + 32 * n).reshape(-1, 2), 2048)
-        t = np.frombuffer(data, "<i4", 3 * s[5], p + s[6]).astype("<u2").tobytes()
+        t = np.frombuffer(data, "<i4", 3 * s[5], p + s[6])
+        few, used = None, 0
+        if person and s[5]:
+            total = pick[0] if not keep else 1300
+            few = coarser(old["xyz"], v["st"] / 2048, [tuple(x) for x in zip(old["bones"].tolist())], t.reshape(-1, 3),
+                          [places[tuple(x)] > 1 for x in old["xyz"].tolist()], max(4, round(s[5] * min(.6, 400 / total))))
+            # its corners come first
+            first = np.unique(few)
+            order = np.concatenate([first, np.setdiff1d(np.arange(n), first)])
+            new = np.empty(n, int)
+            new[order] = np.arange(n)
+            v, t, few, used = v[order], new[t], new[few], len(first)
+        t = t.astype("<u2").tobytes()
         t += b"\0" * (-len(t) % 4)
         end = p + s[9]
         bone = data[p + s[8]:p + s[8] + 4 * s[7]]
@@ -101,9 +223,22 @@ def figure(name, data):
         s[2], s[6], s[4], s[8] = -(at + place), 40, 40 + len(t), 40 + len(t) + 20 * n
         s[9] = s[8] + len(bone)
         out.append(struct.pack("<10i", *s) + t + v.tobytes() + bone)
+        if person:          # corners and bones are those of the first level
+            f = few.astype("<u2").tobytes() if few is not None else b""
+            seconds.append((s, used, len(few) if few is not None else 0, place, f + b"\0" * (-len(f) % 4)))
         p = end
     lod = struct.pack(f"<{surfaces + 1}i", 4 + 4 * surfaces + sum(map(len, out)), *offsets) + b"".join(out)
-    head[1], head[6], head[10] = 7, 1, at + len(lod)
+    head[1], head[6] = 7, 1
+    if person:
+        body, starts, base = [], [], 4 + 4 * surfaces
+        for s, used, count, place, f in seconds:
+            here = base + sum(map(len, body))
+            back = len(lod) + here - place          # from this surface to the same one of the first level
+            starts.append(here - 4)
+            body.append(struct.pack("<10i", s[0], s[1], -(at + len(lod) + here), used, s[4] - back, count, 40, s[7], s[8] - back, 40 + len(f)) + f)
+        lod += struct.pack(f"<{surfaces + 1}i", base + sum(map(len, body)), *starts) + b"".join(body)
+        head[6] = 2
+    head[10] = at + len(lod)
     return [(name, struct.pack("<4si64s64s7i", *head) + data[struct.calcsize("<4si64s64s7i"):at] + lod)]
 
 

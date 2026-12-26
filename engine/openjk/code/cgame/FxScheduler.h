@@ -507,6 +507,9 @@ class PagedPoolAllocator
 				ptr = pages[i].Alloc ();
 			}
 
+#ifdef JK_PORT	// no more: the variables are put back for each level, and would point to what was freed here
+			return ptr;
+#endif
 			if ( ptr == NULL )
 			{
 				PoolAllocator<T, N> *newPages = new PoolAllocator<T, N>[numPages + 1] ();

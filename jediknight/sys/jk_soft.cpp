@@ -1,5 +1,6 @@
 /* The picture on the PC: a small software rasterizer that behaves like the
  * lists of the PowerVR2, for tests. GPL-2.0-or-later. */
+#include <unistd.h>
 #include <malloc.h>
 #include <math.h>
 #include <stdio.h>
@@ -176,7 +177,8 @@ void JKB_EndFrame( void ) {
 	frame++;
 	if ( getenv( "JK_FRAMES" ) && frame >= atoi( getenv( "JK_FRAMES" ) ) ) {
 		printf( "[JK] %d frames, end\n", frame );
-		exit( 0 );
+		fflush( NULL );
+		_exit( 0 );
 	}
 }
 

@@ -389,7 +389,11 @@ qboolean G2_GetAnimFileName(const char *fileName, char **filename)
 
 int G2_DecideTraceLod(CGhoul2Info &ghoul2, int useLod)
 {
+#ifdef JK_PORT	// the coarsest will do
+	int returnLod = 9;
+#else
 	int returnLod = useLod;
+#endif
 
    	// if we are overriding the LOD at top level, then we can afford to only check this level of model
    	if (ghoul2.mLodBias > returnLod)

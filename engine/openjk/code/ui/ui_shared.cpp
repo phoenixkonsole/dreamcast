@@ -10882,9 +10882,16 @@ Item_Multi_HandleKey
 qboolean Item_Multi_HandleKey(itemDef_t *item, int key)
 {
 	multiDef_t *multiPtr = (multiDef_t*)item->typeData;
+#ifdef JK_PORT	// there is no mouse
+	key = key == A_CURSOR_LEFT ? A_MOUSE2 : key == A_CURSOR_RIGHT ? A_MOUSE1 : key;
+#endif
 	if (multiPtr)
 	{
+#ifdef JK_PORT
+		if (item->window.flags & WINDOW_HASFOCUS)
+#else
 		if (Rect_ContainsPoint(&item->window.rect, DC->cursorx, DC->cursory) && item->window.flags & WINDOW_HASFOCUS)
+#endif
 		{
 			//Raz: Scroll on multi buttons!
 			if (key == A_MOUSE1 || key == A_ENTER || key == A_MOUSE2 || key == A_MOUSE3 || key == A_MWHEELDOWN || key == A_MWHEELUP)

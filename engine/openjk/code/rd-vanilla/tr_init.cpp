@@ -1544,7 +1544,11 @@ void R_Register( void )
 	r_mapOverBrightBits = ri.Cvar_Get( "r_mapOverBrightBits", "0", CVAR_ARCHIVE_ND|CVAR_LATCH );
 	r_simpleMipMaps = ri.Cvar_Get( "r_simpleMipMaps", "1", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	r_vertexLight = ri.Cvar_Get( "r_vertexLight", "0", CVAR_ARCHIVE | CVAR_LATCH );
+#ifdef JK_PORT
+	r_subdivisions = ri.Cvar_Get ("r_subdivisions", "40", CVAR_LATCH);
+#else
 	r_subdivisions = ri.Cvar_Get ("r_subdivisions", "20", CVAR_ARCHIVE_ND | CVAR_LATCH);
+#endif
 	ri.Cvar_CheckRange( r_subdivisions, 0, 80, qfalse );
 	r_intensity = ri.Cvar_Get ("r_intensity", "1", CVAR_LATCH|CVAR_ARCHIVE_ND );
 

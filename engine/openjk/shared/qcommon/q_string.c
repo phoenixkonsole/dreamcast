@@ -110,8 +110,15 @@ void Q_strncpyz( char *dest, const char *src, int destsize ) {
 	assert(dest);
 	assert(destsize);
 
+#ifdef JK_PORT	// without filling up the rest: that took 5 % of the time
+	while ( --destsize > 0 && *src ) {
+		*dest++ = *src++;
+	}
+	*dest = 0;
+#else
 	strncpy( dest, src, destsize-1 );
 	dest[destsize-1] = 0;
+#endif
 }
 
 int Q_stricmpn (const char *s1, const char *s2, int n) {
