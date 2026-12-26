@@ -19,6 +19,7 @@ Everything new since v1.7: sound, music and speed in four games.
 - Music in stereo with 22 kHz, effects and speech come from the direction in which they happen
 - **Made for a real drive:** files lie on the disc in the order in which the game reads them. With an imitated drive a level loads in about 50 seconds; before, it had not finished after minutes
 - During the game nothing waits for music, sounds and most movements any more. When a figure appears for the first time, the picture can still stop for up to 0.3 seconds
+- No crash any more on the way from the first to the second part of the crypt, and a faster picture. An autopilot has played the whole demo in Flycast, a person has not yet
 - Volume under "System" in the menu. Lean with A and the d-pad to the left or right
 
 ### Descent 3
@@ -59,6 +60,7 @@ Alles Neue seit v1.7: Ton, Musik und Tempo in vier Spielen.
 - Musik in Stereo mit 22 kHz, Effekte und Sprache kommen aus der Richtung, in der sie passieren
 - **Für ein echtes Laufwerk gemacht:** Die Dateien liegen in der Reihenfolge auf der Disc, in der das Spiel sie liest. Mit nachgeahmtem Laufwerk lädt ein Level in etwa 50 Sekunden, vorher war es nach Minuten nicht fertig
 - Im Spiel wartet nichts mehr auf Musik, Töne und die meisten Bewegungen. Taucht eine Figur zum ersten Mal auf, kann das Bild noch bis zu 0,3 Sekunden stehen
+- Kein Absturz mehr beim Übergang vom ersten zum zweiten Teil der Gruft, und ein schnelleres Bild. Ein Autopilot hat die ganze Demo in Flycast durchgespielt, ein Mensch noch nicht
 - Lautstärke unter „System“ im Menü. Lehnen mit A und Steuerkreuz links oder rechts
 
 ### Descent 3
