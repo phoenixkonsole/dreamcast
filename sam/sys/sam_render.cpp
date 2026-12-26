@@ -40,6 +40,10 @@ uint16_t *seen;               // the call that needed a vertex last
 uint16_t call;
 int capacity;
 
+SamPoint *points;             // of the model SamR_Project was called for last
+int pointCapacity;
+bool pointsOutside;
+
 const float NEAR_W = 0.01f;
 
 void Identity(float *m) {
@@ -132,11 +136,8 @@ struct Job {
     uint32_t one;             // the color, if all have the same
 };
 
-inline uint32_t Argb(uint32_t abgr) { return (abgr & 0xff00ff00) | (abgr & 0xff) << 16 | (abgr >> 16 & 0xff); }
-inline uint32_t Twice(uint32_t c) {   // but alpha, up to 255
-    const uint32_t full = c & 0x808080;
-    return (c & 0xff000000) | (c & 0x7f7f7f) << 1 | full | (full - (full >> 7));
-}
+inline uint32_t Argb(uint32_t abgr) { return SamArgb(abgr); }
+inline uint32_t Twice(uint32_t c) { return SamTwice(c); }
 
 enum { PLAIN, PAIRS, FOUR, MATRIX };  // texture coordinates
 
@@ -237,6 +238,28 @@ inline bool Culled(const SamVertex &a, const SamVertex &b, const SamVertex &c, i
     return cull > 0 ? area <= 0 : area >= 0;
 }
 
+void OpenFrame() {
+    if (frameOpen) return;
+    SamB_BeginFrame();
+    frameOpen = true;
+    overlay = 1e7f;
+    memset(&samStats, 0, offsetof(SamStats, textures));
+}
+
+void PrepareOnto() {
+    if (ontoValid) return;
+    if (!combinedValid) Multiply(combined, projection, view);
+    combinedValid = ontoValid = true;
+    for (int c = 0; c < 4; ++c) {
+        const float *m = combined + c * 4;
+        onto[c][0] = m[0] * half[0] + m[3] * middle[0];
+        onto[c][1] = m[3] * middle[1] - m[1] * half[1];
+        onto[c][2] = clipPlaneOn ? clipPlane[0] * view[c * 4] + clipPlane[1] * view[c * 4 + 1] + clipPlane[2] * view[c * 4 + 2] : 0;
+        onto[c][3] = m[3];
+    }
+    if (clipPlaneOn) onto[3][2] += clipPlane[3];
+}
+
 }
 
 void SamR_Init() {
@@ -301,24 +324,8 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
                const float *texcoords, bool four, const uint32_t *colors, uint32_t color,
                const int *indices, int indexCount) {
     if (count <= 0 || indexCount < 3) return;
-    if (!frameOpen) {
-        SamB_BeginFrame();
-        frameOpen = true;
-        overlay = 1e7f;
-        memset(&samStats, 0, offsetof(SamStats, textures));
-    }
-    if (!ontoValid) {
-        if (!combinedValid) Multiply(combined, projection, view);
-        combinedValid = ontoValid = true;
-        for (int c = 0; c < 4; ++c) {
-            const float *m = combined + c * 4;
-            onto[c][0] = m[0] * half[0] + m[3] * middle[0];
-            onto[c][1] = m[3] * middle[1] - m[1] * half[1];
-            onto[c][2] = clipPlaneOn ? clipPlane[0] * view[c * 4] + clipPlane[1] * view[c * 4 + 1] + clipPlane[2] * view[c * 4 + 2] : 0;
-            onto[c][3] = m[3];
-        }
-        if (clipPlaneOn) onto[3][2] += clipPlane[3];
-    }
+    OpenFrame();
+    PrepareOnto();
     Reserve(count);
     const bool flat = !state.depthTest || !perspective;
     if (flat) overlay *= 1.00001f;
@@ -430,6 +437,74 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
         odd = false;
     }
     if (length) SamB_Strip(list, strip, length);
+}
+
+SamProjected SamR_Project(const float *positions, int count) {
+    if (!perspective) return SAM_CLIP;
+    OpenFrame();
+    PrepareOnto();
+    if (count > pointCapacity) {
+        pointCapacity = (count + 127) & ~127;
+        free(points);
+        points = static_cast<SamPoint *>(memalign(32, pointCapacity * sizeof(*points)));
+    }
+#ifdef __DREAMCAST__
+    mat_load(&onto);
+#endif
+    const float left = middle[0] - half[0], right = middle[0] + half[0], top = middle[1] - half[1], bottom = middle[1] + half[1];
+    const float scale = depthScale;
+    const bool plane = clipPlaneOn;
+    unsigned all = 0xff, some = 0;
+    SamPoint *p = points;
+    for (int i = count; i > 0; --i, positions += 3, ++p) {
+#ifdef __DREAMCAST__
+        register float x __asm__("fr0") = positions[0];
+        register float y __asm__("fr1") = positions[1];
+        register float z __asm__("fr2") = positions[2];
+        register float w __asm__("fr3") = 1;
+        __asm__("ftrv xmtrx,fv0" : "+f"(x), "+f"(y), "+f"(z), "+f"(w));
+        const float cx = x, cy = y, cd = z, cw = w;
+#else
+        const Clip at = Onto(positions);
+        const float cx = at.x, cy = at.y, cd = at.distance, cw = at.w;
+#endif
+        unsigned code = 0;
+        if (cx < left * cw) code |= 1;
+        if (cx > right * cw) code |= 2;
+        if (cy < top * cw) code |= 4;
+        if (cy > bottom * cw) code |= 8;
+        if (plane && cd < 0) code |= 32;
+        if (cw < NEAR_W) code |= 16;
+        else {
+            const float inverse = Inverse(cw);
+            p->x = cx * inverse;
+            p->y = cy * inverse;
+            p->z = inverse * scale;
+        }
+        p->outcode = code;
+        all &= code;
+        some |= code;
+    }
+    pointsOutside = some != 0;
+    return all ? SAM_HIDDEN : some & (16 | 32) ? SAM_CLIP : SAM_PROJECTED;
+}
+
+void SamR_DrawStrips(const SamState &state, const float *texcoords, const uint32_t *colors, uint32_t color,
+                     const uint16_t *map, const uint16_t *strips, int length) {
+    if (state.textured && state.texture < static_cast<unsigned>(MAX_TEXTURES)) textures[state.texture].lastFrame = frameNumber;
+    const SamList list = state.blend ? SAM_BLENDED : state.alphaTest ? SAM_CUTOUT : SAM_OPAQUE;
+    SamB_State(list, state, scissor, true);
+    ++samStats.batches;
+    SamStrips s;
+    s.screen = points;
+    s.points = map;
+    s.strips = strips;
+    s.end = strips + length;
+    s.texcoords = state.textured ? texcoords : NULL;
+    s.colors = colors;
+    s.one = state.doubled ? Twice(Argb(color)) : Argb(color);
+    s.outside = pointsOutside;
+    SamB_Strips(list, s);
 }
 
 void Sam_SwapBuffers(void) {

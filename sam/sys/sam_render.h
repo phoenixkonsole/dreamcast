@@ -50,6 +50,16 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
                const float *texcoords, bool four, const uint32_t *colors, uint32_t color,
                const int *indices, int indexCount);
 
+// A model has several layers and its corners several texture coordinates: SamR_Project
+// projects its points once (3 floats each), SamR_DrawStrips draws strips of them. A strip
+// is the number of its corners, then these; `points` tells the point of a corner. The
+// first triangle turns like those of SamR_Draw.
+// SAM_CLIP: some point is too near, draw it with SamR_Draw.
+enum SamProjected { SAM_HIDDEN, SAM_CLIP, SAM_PROJECTED };
+SamProjected SamR_Project(const float *positions, int count);
+void SamR_DrawStrips(const SamState &state, const float *texcoords, const uint32_t *colors, uint32_t color,
+                     const uint16_t *points, const uint16_t *strips, int length);
+
 unsigned SamR_NewTexture();
 void SamR_DeleteTexture(unsigned id);
 void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat format);
@@ -75,7 +85,22 @@ SamTexture *SamR_GetTexture(unsigned id);
 void SamB_Init();
 void SamB_BeginFrame();
 void SamB_EndFrame(uint32_t background);
-void SamB_State(SamList list, const SamState &state, const int scissor[4]);
+struct SamPoint { float x, y, z; uint32_t outcode; };
+struct SamStrips {
+    const SamPoint *screen;
+    const uint16_t *points, *strips, *end;
+    const float *texcoords;    // may be NULL
+    const uint32_t *colors;    // may be NULL: one
+    uint32_t one;
+    bool outside;              // some of the points are not on the screen
+};
+void SamB_State(SamList list, const SamState &state, const int scissor[4], bool culling = false);  // true: the back end drops back sides
+void SamB_Strips(SamList list, const SamStrips &strips);
+inline uint32_t SamArgb(uint32_t abgr) { return (abgr & 0xff00ff00) | (abgr & 0xff) << 16 | (abgr >> 16 & 0xff); }
+inline uint32_t SamTwice(uint32_t c) {   // but alpha, up to 255
+    const uint32_t full = c & 0x808080;
+    return (c & 0xff000000) | (c & 0x7f7f7f) << 1 | full | (full - (full >> 7));
+}
 void SamB_Strip(SamList list, const SamVertex *const *vertices, int count);
 bool SamB_Upload(SamTexture &texture, const uint32_t *abgr, int w, int h, SamFormat format);
 bool SamB_UploadPacked(SamTexture &texture, const SamPacked *packed);

@@ -18,18 +18,19 @@ const size_t SPARE_MEMORY = 1024 * 1024;   // of video memory, for shadows and e
 struct Buffer {               // polygon headers and vertices, 32 bytes each
     pvr_vertex_t *data;
     int count, capacity;
-    pvr_vertex_t *Next() {
-        if (count == capacity) {
-            const int larger = capacity ? capacity + capacity / 2 : 2048;
-            pvr_vertex_t *d = static_cast<pvr_vertex_t *>(memalign(32, larger * sizeof(pvr_vertex_t)));
-            if (!d) return NULL;
-            if (count) memcpy(d, data, count * sizeof(pvr_vertex_t));
-            free(data);
-            data = d;
-            capacity = larger;
-        }
-        return &data[count++];
+    bool Room(int more) {
+        if (count + more <= capacity) return true;
+        int larger = capacity ? capacity + capacity / 2 : 2048;
+        if (larger < count + more) larger = count + more;
+        pvr_vertex_t *d = static_cast<pvr_vertex_t *>(memalign(32, larger * sizeof(pvr_vertex_t)));
+        if (!d) return false;
+        if (count) memcpy(d, data, count * sizeof(pvr_vertex_t));
+        free(data);
+        data = d;
+        capacity = larger;
+        return true;
     }
+    pvr_vertex_t *Next() { return Room(1) ? &data[count++] : NULL; }
 };
 Buffer waiting[SAM_LISTS];    // the opaque one stays empty
 bool headerPending[SAM_LISTS];
@@ -114,6 +115,9 @@ void SamB_Init() {
     vid_set_mode(DM_640x480, PM_RGB565);
     pvr_init(&params);
     PVR_SET(PVR_PT_ALPHA_REF, 0x80);
+    // the chip drops back sides and, with them, what is smaller than this: nearly nothing
+    const union { float f; uint32_t i; } smallest = { 0.001f };
+    PVR_SET(PVR_OBJECT_CLIP, smallest.i);
     for (int i = 0; i < 1024; ++i) for (int b = 0; b < 10; ++b) spread[i] |= (i >> b & 1) << (2 * b);
     printf("[SAM] video memory for textures: %d KB\n", static_cast<int>(pvr_mem_available() / 1024));
 }
@@ -125,7 +129,7 @@ void SamB_BeginFrame() {
     for (int i = 0; i < SAM_LISTS; ++i) waiting[i].count = 0;
 }
 
-void SamB_State(SamList list, const SamState &s, const int *) {
+void SamB_State(SamList list, const SamState &s, const int *, bool culling) {
     pvr_poly_cxt_t c;
     const SamTexture *t = s.textured ? SamR_GetTexture(s.texture) : NULL;
     if (t && t->data) {
@@ -136,7 +140,8 @@ void SamB_State(SamList list, const SamState &s, const int *) {
         c.txr.uv_clamp = s.clampU ? (s.clampV ? PVR_UVCLAMP_UV : PVR_UVCLAMP_U) : (s.clampV ? PVR_UVCLAMP_V : PVR_UVCLAMP_NONE);
         c.txr.alpha = PVR_TXRALPHA_ENABLE;
     } else pvr_poly_cxt_col(&c, kosList[list]);
-    c.gen.culling = PVR_CULLING_NONE;        // done already
+    // most is done already
+    c.gen.culling = !culling || !s.cull ? PVR_CULLING_NONE : s.cull > 0 ? PVR_CULLING_CCW : PVR_CULLING_CW;
     c.gen.alpha = list == SAM_OPAQUE ? PVR_ALPHA_DISABLE : PVR_ALPHA_ENABLE;
     c.depth.comparison = PVR_DEPTHCMP_GEQUAL;
     c.depth.write = s.depthWrite || list != SAM_BLENDED ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
@@ -154,11 +159,14 @@ void SamB_Strip(SamList list, const SamVertex *const *v, int count) {
             Submit(&pending[list]);
             headerPending[list] = false;
         }
+        uint32_t at = pvr_dr_addr;
         for (int i = 0; i < count; ++i) {
-            pvr_vertex_t *out = reinterpret_cast<pvr_vertex_t *>(pvr_dr_target());
+            at ^= 32;
+            pvr_vertex_t *out = reinterpret_cast<pvr_vertex_t *>(at);
             Fill(out, *v[i], i == count - 1);
-            pvr_dr_commit(out);
+            sq_flush(out);
         }
+        pvr_dr_addr = at;
         return;
     }
     Buffer &b = waiting[list];
@@ -173,6 +181,111 @@ void SamB_Strip(SamList list, const SamVertex *const *v, int count) {
         if (!out) return;
         Fill(out, *v[i], i == count - 1);
     }
+}
+
+namespace {
+
+// Where the vertices go: to the tile accelerator or to the list that waits. The
+// address stays in a register, the one of KallistiOS is a variable.
+struct Direct {
+    uint32_t at;
+    Direct() : at(pvr_dr_addr) {}
+    ~Direct() { pvr_dr_addr = at; }
+    uint32_t *Begin() { return reinterpret_cast<uint32_t *>(at ^= 32); }
+    void End() { sq_flush(reinterpret_cast<void *>(at)); }
+};
+struct Later {
+    uint32_t at;
+    uint32_t *Begin() { return reinterpret_cast<uint32_t *>(at += 32); }
+    void End() {}
+};
+
+struct Corners {
+    const char *screen;        // SamPoint
+    const uint16_t *points;
+    const float *uv;
+    const uint32_t *colors;
+};
+
+template <class Target, bool textured, bool colored>
+inline void PutCorner(Target &target, const Corners &c, unsigned i, uint32_t flags, uint32_t one) {
+    // copied as integers: these can be reached with an offset, floats cannot
+    typedef uint32_t __attribute__((may_alias)) Raw;
+    const Raw *p = reinterpret_cast<const Raw *>(c.screen + c.points[i] * sizeof(SamPoint));
+    Raw *out = target.Begin();
+    const uint32_t x = p[0], y = p[1], z = p[2];
+    if (colored) one = SamArgb(c.colors[i]);
+    out[0] = flags;
+    out[1] = x;
+    out[2] = y;
+    out[3] = z;
+    if (textured) {
+        const Raw *t = reinterpret_cast<const Raw *>(c.uv) + i * 2;
+        const uint32_t u = t[0], v = t[1];
+        out[4] = u;
+        out[5] = v;
+    } else out[4] = out[5] = 0;
+    out[6] = one;
+    out[7] = 0;
+    target.End();
+}
+
+template <class Target, bool textured, bool colored>
+__attribute__((noinline)) void PutStrip(Target &to, const Corners &from, const uint16_t *k, int count, uint32_t one) {
+    Target target = to;
+    const Corners c = from;
+    const uint32_t flags = PVR_CMD_VERTEX;
+    for (--count; count > 0; --count) PutCorner<Target, textured, colored>(target, c, *k++, flags, one);
+    PutCorner<Target, textured, colored>(target, c, *k, PVR_CMD_VERTEX_EOL, one);
+    to.at = target.at;
+}
+
+template <class Target>
+void PutStrips(Target &target, const SamStrips &s, const pvr_poly_hdr_t *header) {
+    const Corners c = { reinterpret_cast<const char *>(s.screen), s.points, s.texcoords, s.colors };
+    void (*const put)(Target &, const Corners &, const uint16_t *, int, uint32_t) =
+        s.texcoords ? (s.colors ? PutStrip<Target, true, true> : PutStrip<Target, true, false>)
+                    : (s.colors ? PutStrip<Target, false, true> : PutStrip<Target, false, false>);
+    int triangles = 0, drawn = 0;
+    for (const uint16_t *k = s.strips; k < s.end; ) {
+        const int count = *k++;
+        const uint16_t *const strip = k;
+        k += count;
+        triangles += count - 2;
+        if (s.outside) {
+            unsigned all = 0xff;
+            for (const uint16_t *i = strip; i < k; ++i) all &= s.screen[s.points[*i]].outcode;
+            if (all) continue;
+        }
+        drawn += count - 2;
+        if (header) {
+            uint32_t *to = target.Begin();
+            const uint32_t *f = reinterpret_cast<const uint32_t *>(header);
+            for (int i = 0; i < 8; ++i) to[i] = f[i];
+            target.End();
+            header = NULL;
+        }
+        put(target, c, strip, count, s.one);
+    }
+    samStats.triangles += triangles;
+    samStats.drawn += drawn;
+}
+
+}
+
+// Back sides are dropped by the chip: looking for them here would cost more than sending them.
+void SamB_Strips(SamList list, const SamStrips &s) {
+    if (list == SAM_OPAQUE) {
+        Direct direct;
+        PutStrips(direct, s, &pending[list]);
+    } else {
+        Buffer &b = waiting[list];
+        if (!b.Room(s.end - s.strips + 1)) return;
+        Later later = { reinterpret_cast<uint32_t>(b.data + b.count) - 32 };
+        PutStrips(later, s, &pending[list]);
+        b.count = reinterpret_cast<pvr_vertex_t *>(later.at + 32) - b.data;
+    }
+    headerPending[list] = false;
 }
 
 void SamB_EndFrame(uint32_t background) {

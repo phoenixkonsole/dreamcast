@@ -255,8 +255,100 @@ static Triangle *GetFirstTriangle(void)
 }
 
 
+#ifdef SAM_PORT
+#include "../../../../sam/sys/sam_render.h"
+
+// The elements are strips here, see SamR_DrawStrips: that is less memory, and each
+// strip begins with the triangle that has the fewest neighbours left.
+static void MakeStrips( ModelMipInfo &mmi, MappingSurface &ms)
+{
+  const INDEX ct = _atri.Count();
+  CStaticArray<SWORD> aNeighbours;     // of the three edges
+  CStaticArray<UBYTE> aubLeft;
+  aNeighbours.New(ct*3);
+  aubLeft.New(ct);
+  INDEX i, k, n;
+  // edges of the triangles by their first corner
+  INDEX iMin = 0x10000, iMax = 0;
+  for( i=0; i<ct; i++) {
+    const INDEX *pi = &_atri[i].i0;
+    for( k=0; k<3; k++) { iMin = Min( iMin, pi[k]);  iMax = Max( iMax, pi[k]); }
+  }
+  CStaticArray<INDEX> aiFirst, aiNext;
+  aiFirst.New(iMax-iMin+1);
+  aiNext.New(ct*3);
+  for( i=0; i<aiFirst.Count(); i++) aiFirst[i] = -1;
+  for( i=ct*3-1; i>=0; i--) {
+    INDEX &iFirst = aiFirst[(&_atri[i/3].i0)[i%3]-iMin];
+    aiNext[i] = iFirst;  iFirst = i;
+  }
+  for( i=0; i<ct; i++) {
+    const INDEX *pi = &_atri[i].i0;
+    aubLeft[i] = 0;
+    for( k=0; k<3; k++) {
+      const INDEX iA = pi[k], iB = pi[(k+1)%3];
+      aNeighbours[i*3+k] = -1;
+      for( n=aiFirst[iB-iMin]; n>=0; n=aiNext[n]) {
+        if( n/3==i || (&_atri[n/3].i0)[(n%3+1)%3]!=iA) continue;
+        aNeighbours[i*3+k] = n/3;  aubLeft[i]++;
+        break;
+      }
+    }
+  }
+  CStaticStackArray<UWORD> auwStrip, auwBest;
+  CStaticStackArray<INDEX> aiUsed, aiBest;
+  for( INDEX ctDone=0; ctDone<ct; ) {
+    INDEX iStart = -1;
+    for( i=0; i<ct; i++) {
+      if( !_atri[i].bDone && (iStart<0 || aubLeft[i]<aubLeft[iStart])) iStart = i;
+    }
+    aiBest.PopAll();
+    for( INDEX iTurn=0; iTurn<3; iTurn++) {
+      auwStrip.PopAll();
+      aiUsed.PopAll();
+      const INDEX *pi = &_atri[iStart].i0;
+      for( k=0; k<3; k++) auwStrip.Push() = pi[(iTurn+k)%3];
+      INDEX iEdge = (iTurn+1)%3, iTri = iStart;   // the open edge
+      _atri[iTri].bDone = TRUE;  aiUsed.Push() = iTri;
+      while( auwStrip.Count()<1000) {
+        const INDEX iNext = aNeighbours[iTri*3+iEdge];
+        if( iNext<0 || _atri[iNext].bDone) break;
+        const INDEX *pn = &_atri[iNext].i0;
+        const INDEX iA = auwStrip[auwStrip.Count()-2], iB = auwStrip[auwStrip.Count()-1];
+        // the corner that is new
+        for( k=0; k<3; k++) if( pn[k]!=iA && pn[k]!=iB) break;
+        if( k==3) break;   // the same triangle from behind
+        auwStrip.Push() = pn[k];
+        // the next open edge lies between iB and the new corner
+        iEdge = pn[(k+1)%3]==iB ? k : (k+2)%3;
+        iTri = iNext;
+        _atri[iTri].bDone = TRUE;  aiUsed.Push() = iTri;
+      }
+      for( i=0; i<aiUsed.Count(); i++) _atri[aiUsed[i]].bDone = FALSE;
+      if( aiUsed.Count()>aiBest.Count()) {
+        aiBest.PopAll();  auwBest.PopAll();
+        for( i=0; i<aiUsed.Count(); i++) aiBest.Push() = aiUsed[i];
+        for( i=0; i<auwStrip.Count(); i++) auwBest.Push() = auwStrip[i];
+      }
+    }
+    mmi.mmpi_aiElements.Push() = auwBest.Count();
+    for( i=0; i<auwBest.Count(); i++) mmi.mmpi_aiElements.Push() = auwBest[i];
+    ms.ms_ctSrfEl += auwBest.Count()+1;
+    for( i=0; i<aiBest.Count(); i++) {
+      _atri[aiBest[i]].bDone = TRUE;
+      for( k=0; k<3; k++) {
+        const INDEX iOther = aNeighbours[aiBest[i]*3+k];
+        if( iOther>=0 && aubLeft[iOther]>0) aubLeft[iOther]--;
+      }
+    }
+    ctDone += aiBest.Count();
+  }
+}
+#endif
+
 static void PrepareSurfaceElements( ModelMipInfo &mmi, MappingSurface &ms)
 {
+  ms.ms_ctSrfEl = 0;
   _ctSurfaces++;
   // find total number of triangles
   INDEX ctTriangles = 0;
@@ -285,6 +377,9 @@ static void PrepareSurfaceElements( ModelMipInfo &mmi, MappingSurface &ms)
     }}
   }}
 
+#ifdef SAM_PORT
+  MakeStrips( mmi, ms);
+#else
   // start with first triangle
   INDEX ctTrianglesDone = 0;
   Triangle *ptri = &_atri[0];
@@ -342,6 +437,7 @@ static void PrepareSurfaceElements( ModelMipInfo &mmi, MappingSurface &ms)
     paiElements[iel++] = _atriDone[itri].i2;
     //_RPT3(_CRT_WARN, "%d %d %d\n", _atriDone[itri].i0, _atriDone[itri].i1, _atriDone[itri].i2);
   }}
+#endif
   mmi.mmpi_ctTriangles += ctTriangles;
 
   _fTriPerStrip     = FLOAT(_ctTriangles) / _ctStrips;
@@ -776,10 +872,35 @@ static BOOL IsModelInHaze( FLOAT3D &vMin, FLOAT3D &vMax)
 
 
 
+#ifdef SAM_PORT
+// the point of each surface vertex, if the points of the model are projected already
+static const UWORD *_puwProjected = NULL;
+#endif
+
 // render all pending elements
 static void FlushElements( INDEX ctElem, const UWORD *pauw)
 {
   ASSERT(ctElem>0);
+#ifdef SAM_PORT
+  // strips: most of the time the points are on the screen already
+  if( _puwProjected!=NULL) {
+    extern void PVR_DrawStrips( const UWORD *puwPoints, const UWORD *puwStrips, INDEX ctStrips);
+    PVR_DrawStrips( _puwProjected, pauw, ctElem);
+    return;
+  }
+  static CStaticStackArray<INDEX> aiTriangles;
+  aiTriangles.PopAll();
+  for( const UWORD *puwEnd=pauw+ctElem; pauw<puwEnd; ) {
+    const INDEX ct = *pauw++;
+    INDEX *pai = aiTriangles.Push((ct-2)*3);
+    for( INDEX i=0; i<ct-2; i++) {
+      *pai++ = pauw[i+(i&1)];  *pai++ = pauw[i+1-(i&1)];  *pai++ = pauw[i+2];
+    }
+    pauw += ct;
+  }
+  gfxDrawElements( aiTriangles.Count(), &aiTriangles[0]);
+  return;
+#endif
   static CStaticStackArray<INDEX> aiElements;
   aiElements.PopAll();
   INDEX *pai = aiElements.Push(ctElem);
@@ -1593,6 +1714,34 @@ vtxNext8L:
         jl      vtxLoop8L
       }
 #else
+#ifdef SAM_PORT
+      // the same with everything put together that is the same for all vertices
+      if( !bKeepNormals) {
+        const FLOAT fR1 = fLerpRatio, fR0 = 1.0f-fLerpRatio;
+        const FLOAT fX0 = fR0*fStretchX,  fY0 = fR0*fStretchY,  fZ0 = fR0*fStretchZ;
+        const FLOAT fX1 = fR1*fStretchX,  fY1 = fR1*fStretchY,  fZ1 = fR1*fStretchZ;
+        const FLOAT fXA = -fOffsetX*fStretchX,  fYA = -fOffsetY*fStretchY,  fZA = -fOffsetZ*fStretchZ;
+        const FLOAT fLX0 = fR0*fLightObjX,  fLY0 = fR0*fLightObjY,  fLZ0 = fR0*fLightObjZ;
+        const FLOAT fLX1 = fR1*fLightObjX,  fLY1 = fR1*fLightObjY,  fLZ1 = fR1*fLightObjZ;
+        const UWORD *__restrict puw = puwMipToMdl;
+        FLOAT *__restrict pfDst = &pvtxMipBase[0].x;
+        SWORD *__restrict pswDst = pswMipCol;
+        for( INDEX ct=_ctAllMipVx; ct>0; ct--) {
+          const INDEX iMdlVx = *puw++;
+          const SBYTE *psb0 = (const SBYTE*)&pFrame0[iMdlVx];   // three coordinates and the normal
+          const SBYTE *psb1 = (const SBYTE*)&pFrame1[iMdlVx];
+          const FLOAT fX = psb0[0]*fX0 + psb1[0]*fX1 + fXA;
+          const FLOAT fY = psb0[1]*fY0 + psb1[1]*fY1 + fYA;
+          const FLOAT fZ = psb0[2]*fZ0 + psb1[2]*fZ1 + fZA;
+          pfDst[0] = fX;  pfDst[1] = fY;  pfDst[2] = fZ;
+          pfDst += 3;
+          const FLOAT *pf0 = &avGouraudNormals[(UBYTE)psb0[3]].vector[0];
+          const FLOAT *pf1 = &avGouraudNormals[(UBYTE)psb1[3]].vector[0];
+          *pswDst++ = SLONG( pf0[0]*fLX0 + pf0[1]*fLY0 + pf0[2]*fLZ0
+                           + pf1[0]*fLX1 + pf1[1]*fLY1 + pf1[2]*fLZ1);
+        }
+      } else
+#endif
       // for each vertex in mip
       for( INDEX iMipVx=0; iMipVx<_ctAllMipVx; iMipVx++) {
         // get destination for unpacking
@@ -1851,6 +2000,17 @@ void CModelObject::RenderModel_View( CRenderModel &rm)
   pnorMipBase = &_anorMipBase[0];
   const BOOL bNeedNormals = GFX_bTruform || (_ulMipLayerFlags&(SRF_REFLECTIONS|SRF_SPECULAR));
   UnpackFrame( rm, bNeedNormals);
+#ifdef SAM_PORT
+  const SamProjected spPoints = SamR_Project( &pvtxMipBase[0].x, _ctAllMipVx);
+  if( spPoints==SAM_HIDDEN) {
+    // leave everything as after drawing it
+    gfxEnableDepthTest();  gfxDisableDepthWrite();  gfxDepthFunc(GFX_LESS_EQUAL);
+    gfxDisableAlphaTest();  gfxEnableBlend();  gfxCullFace(GFX_BACK);
+    ResetVertexArrays();
+    return;
+  }
+  _puwProjected = spPoints==SAM_PROJECTED ? &mmi.mmpi_auwSrfToMip[0] : NULL;
+#endif
 
   // cache some more pointers and vars
   ptexMipBase = &_atexMipBase[0];
@@ -2012,7 +2172,8 @@ srfVtxLoop:
 #else
     // setup vertex array
 #ifdef SAM_PORT
-    { GFXVertex *__restrict pvtxDst = pvtxSrfBase;
+    if( _puwProjected==NULL) {
+      GFXVertex *__restrict pvtxDst = pvtxSrfBase;
       const GFXVertex3 *__restrict pvtxSrc = pvtxMipBase;
       const UWORD *__restrict puw = puwSrfToMip;
       for( INDEX ct=ctSrfVx; ct>0; ct--) {
@@ -2242,6 +2403,9 @@ diffColLoop:
     gfxDepthFunc( GFX_LESS_EQUAL);
     gfxCullFace(GFX_BACK);
     // reset to defaults
+    #ifdef SAM_PORT
+    _puwProjected = NULL;
+#endif
     ResetVertexArrays();
     // done
     _sfStats.StopTimer(CStatForm::STI_MODELRENDERING);
@@ -2874,6 +3038,9 @@ specMipLoop:
 
   // almost done
   gfxDepthFunc( GFX_LESS_EQUAL);
+#ifdef SAM_PORT
+  _puwProjected = NULL;
+#endif
   gfxUnlockArrays();
 
   // eventually render wireframe

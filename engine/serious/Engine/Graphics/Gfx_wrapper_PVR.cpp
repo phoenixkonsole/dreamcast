@@ -148,11 +148,10 @@ static UBYTE BlendForPVR( GfxBlend eBlend)
   }
 }
 
-static void DrawWithState( const void *pvPositions, INDEX iStride, INDEX ctVertices, INDEX ctElem, const INDEX *pidx)
+static BOOL StateForPVR( SamState &st)
 {
   // drawing to the depth buffer alone is of no use here
-  if( (_ulCurrentColorMask&(CT_RMASK|CT_GMASK|CT_BMASK))==0) return;
-  SamState st;
+  if( (_ulCurrentColorMask&(CT_RMASK|CT_GMASK|CT_BMASK))==0) return FALSE;
   st.textured   = GFX_abTexture[0] && _ulBoundTexture!=0 && _pfTexCoords!=NULL;
   st.blend      = GFX_bBlending && !(GFX_eBlendSrc==GFX_ONE && GFX_eBlendDst==GFX_ZERO);
   st.alphaTest  = GFX_bAlphaTest!=0;
@@ -166,6 +165,13 @@ static void DrawWithState( const void *pvPositions, INDEX iStride, INDEX ctVerti
   st.texture    = _ulBoundTexture;
   st.cull = 0;
   if( GFX_eCullFace!=GFX_NONE) st.cull = ((GFX_eCullFace==GFX_FRONT)==(GFX_bFrontFace!=0)) ? +1 : -1;
+  return TRUE;
+}
+
+static void DrawWithState( const void *pvPositions, INDEX iStride, INDEX ctVertices, INDEX ctElem, const INDEX *pidx)
+{
+  SamState st;
+  if( !StateForPVR(st)) return;
   SamR_Draw( st, pvPositions, iStride, ctVertices, _pfTexCoords, _bTexCoords4!=0,
              (const uint32_t*)(GFX_bColorArray ? _pulColors : NULL), _ulConstantColor, (const int*)pidx, ctElem);
 }
@@ -181,6 +187,14 @@ static void ogl_DrawElements( INDEX ctElem, INDEX *pidx)
   }
   _pGfx->gl_ctTotalTriangles += ctElem/3;
   DrawWithState( _pvtxArray, sizeof(GFXVertex4), GFX_ctVertices, ctElem, pidx);
+}
+
+// strips of the points that went to SamR_Project, see there
+extern void PVR_DrawStrips( const UWORD *puwPoints, const UWORD *puwStrips, INDEX ctStrips)
+{
+  SamState st;
+  if( !StateForPVR(st)) return;
+  SamR_DrawStrips( st, _pfTexCoords, (const uint32_t*)(GFX_bColorArray ? _pulColors : NULL), _ulConstantColor, puwPoints, puwStrips, ctStrips);
 }
 
 static void ogl_Finish(void) {}
