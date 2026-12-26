@@ -1688,7 +1688,7 @@ bool idActor::UpdateAnimationControllers( void ) {
 	}
 
 #ifdef ID_DREAMCAST_PORT
-	if ( dc_stepsLeft > 0 && IsType( idAI::Type ) ) {
+	if ( dc_stepsLeft > 0 && ( IsType( idAI::Type ) || IsType( idPlayer::Type ) ) ) {
 		return walkIK.IsInitialized();
 	}
 	if ( IsType( idPlayer::Type ) && !pm_thirdPerson.GetBool() && !gameLocal.Coop() ) {

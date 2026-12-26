@@ -56,7 +56,8 @@ extern idRenderWorld *gameRenderWorld;
 
 static idCVar r_dcWorldLight( "r_dcWorldLight", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "the flashlight and muzzle flashes light the map" );
 static idCVar r_dcGuiRecords( "r_dcGuiRecords", "1", CVAR_RENDERER | CVAR_BOOL, "evaluate the GUIs of the world only a few times a second" );
-static idCVar r_dcCoarse( "r_dcCoarse", "1.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "characters are drawn with fewer triangles when that is off by at most so many pixels" );
+static idCVar r_dcSmall( "r_dcSmall", "10", CVAR_RENDERER | CVAR_FLOAT, "two players: things with a smaller radius in pixels are left out, 0 = none" );
+idCVar r_dcCoarse( "r_dcCoarse", "1.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "characters are drawn with fewer triangles when that is off by at most so many pixels" );
 static idCVar r_dcBump( "r_dcBump", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "that light shows the relief of the surfaces" );
 
 static void MakeDecals( idRenderWorldLocal *world );
@@ -608,6 +609,7 @@ bool	receivesShadow;		// what is drawn now
 bool	throwsShadow;		// the entity drawn now, see AddThing
 
 #ifdef DC_FRAMESTATS
+int			statSmall;
 int		statBytes, statShadowUs, statLitUs, statLampUs, statLampVerts;
 #endif
 
@@ -4625,6 +4627,15 @@ void DrawBlob( const byte *blob, const idRenderEntityLocal *e, const portalArea_
 		} else if ( CulledBox( center, ext ) && ( !decor || CulledBox( center, ext, view.planes ) || !InPortal( *decor, center, ext ) ) ) {
 			continue;
 		}
+		// Two players, see DrawEntity. Sooner a hole than a missing thing: at a
+		// smaller size, and never a lamp.
+		if ( half >= 0 && !( e && e->parms.weaponDepthHack ) && ext.Length() * view.sx < r_dcSmall.GetFloat() * 0.45f * ( center - view.origin ).LengthFast() &&
+				!materials[c->material].glow && !( materials[c->material].flags & FULLBRIGHT ) && materials[c->material].mode <= PUNCH ) {
+#ifdef DC_FRAMESTATS
+			statSmall++;
+#endif
+			continue;
+		}
 		// memory is very short: without what is small there
 		if ( leastTurn > 4.0f && ext.Length() * view.sx < leastTurn * ( center - view.origin ).LengthFast() ) {
 			continue;
@@ -4731,6 +4742,20 @@ bool StageCulled( const idParticleStage *stage, const renderEntity_t &p ) {
 	return false;
 }
 
+// A lamp, or part of the map: there DrawBlob looks at each piece.
+bool Shines( const idRenderEntityLocal *e ) {
+	const renderEntity_t &p = e->parms;
+	const int num = p.hModel->NumSurfaces();
+	for ( int i = 0; i < num; i++ ) {
+		const idMaterial *m = R_RemapShaderBySkin( p.hModel->Surface( i )->shader, p.customSkin, p.customShader );
+		const int material = m && m->IsDrawn() ? MaterialIndex( m ) : -1;
+		if ( material >= 0 && ( materials[material].glow || ( materials[material].flags & FULLBRIGHT ) || materials[material].mode > PUNCH ) ) {
+			return true;
+		}
+	}
+	return num == 0 || Find( mapFile.entries, mapFile.num, HashName( p.hModel->Name() ) );
+}
+
 void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 	renderEntity_t &p = e->parms;
 	if ( ( p.suppressSurfaceInViewID && p.suppressSurfaceInViewID == viewID ) ||
@@ -4743,6 +4768,14 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 	}
 	const float radius = ( e->referenceBounds[1] - e->referenceBounds[0] ).Length() * 0.5f;
 	if ( !p.weaponDepthHack && CulledBox( center, idVec3( radius, radius, radius ) ) ) {
+		return;
+	}
+	// Two players: without the small things far away. Not those that shine or
+	// move by themselves, lamps, monitors, figures: they catch the eye.
+	if ( half >= 0 && !p.weaponDepthHack && !p.joints && !p.gui[0] && radius * view.sx < r_dcSmall.GetFloat() * ( center - view.origin ).LengthFast() && p.hModel->IsDynamicModel() == DM_STATIC && !Shines( e ) ) {
+#ifdef DC_FRAMESTATS
+		statSmall++;
+#endif
 		return;
 	}
 	if ( p.callback ) {
@@ -7886,6 +7919,8 @@ void DC_WorldFrame( void (*overlay)() ) {
 			memset( statPart, 0, sizeof( statPart ) );
 			memset( statPartNum, 0, sizeof( statPartNum ) );
 			ReportVideo();
+			common->Printf( "[STATS] small: %d left out\n", statSmall / 60 );
+			statSmall = 0;
 			common->Printf( "[STATS] lamps: %d vertices, %d us\n", statLampVerts / 60, statLampUs / 60 );
 			statLampVerts = statLampUs = 0;
 			common->Printf( "[STATS] lit: at most %d, %d pictures over the limit\n", statLitMost, statLitFull );

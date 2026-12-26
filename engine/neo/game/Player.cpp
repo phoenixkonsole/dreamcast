@@ -26,6 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include "dc_rates.h"
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/NetworkSystem.h"
@@ -4074,9 +4075,11 @@ void idPlayer::Weapon_Combat( void ) {
 	// update our ammo clip in our inventory
 	if ( ( currentWeapon >= 0 ) && ( currentWeapon < MAX_WEAPONS ) ) {
 		inventory.clip[ currentWeapon ] = weapon.GetEntity()->AmmoInClip();
+#ifndef ID_DREAMCAST_PORT		// DrawHUD does it when it needs it, this took a quarter of the player
 		if ( hud && ( currentWeapon == idealWeapon ) ) {
 			UpdateHudAmmo( hud );
 		}
+#endif
 	}
 }
 
@@ -5101,6 +5104,11 @@ void idPlayer::UpdateViewAngles( void ) {
 
 	// save in the log for analyzing weapon angle offsets
 	loggedViewAngles[ gameLocal.framenum & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
+#ifdef ID_DREAMCAST_PORT
+	for ( int i = dcRates::ticsPerStep() - 1; i > 0; i-- ) {		// those this step skipped
+		loggedViewAngles[ ( gameLocal.framenum - i ) & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
+	}
+#endif
 }
 
 /*
@@ -6214,6 +6222,9 @@ void idPlayer::Move( void ) {
 #endif
 
 	// update our last valid AAS location for the AI
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft == 0 )		// once per picture is enough for them
+#endif
 	SetAASLocation();
 
 	if ( spectating ) {
@@ -6557,7 +6568,8 @@ void idPlayer::Think( void ) {
 	if ( !af.IsActive() ) {
 		AdjustBodyAngles();
 #ifdef ID_DREAMCAST_PORT
-		if ( pm_thirdPerson.GetBool() || gameLocal.Coop() )		// nobody sees the own head
+		// nobody sees the own head, and nobody any between two pictures
+		if ( dc_stepsLeft == 0 && ( pm_thirdPerson.GetBool() || gameLocal.Coop() ) )
 #endif
 		CopyJointsFromBodyToHead();
 	}
