@@ -152,6 +152,13 @@ def _probe(proc, pts: np.ndarray) -> np.ndarray:
     return area
 
 
+def sky_things(kv, ent_area) -> list[int]:
+    """Stars, moon and clouds of The Dark Mod. They are in a room of their own
+    that can be seen from the whole map; its lamps are in the colours already."""
+    rooms = {int(ent_area[i]) for i, d in enumerate(kv) if d.get(b"classname", b"").lower() == b"info_portalsky"} - {-1}
+    return [i for i, d in enumerate(kv) if int(ent_area[i]) in rooms and d.get(b"classname") != b"light"]
+
+
 def _portal_spot(proc, areas: set[int]) -> bytes | None:
     """A point just inside the segment next to one of its portals, for
     segments where no entity has a place of its own."""
@@ -239,6 +246,9 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
         for i, d in enumerate(kv):
             if EVERYWHERE.match(d.get(b"classname", b"")) or d.get(b"name", b"").lower() == b"ambient_world":
                 ent_area[i] = -1
+
+    for i in sky_things(kv, ent_area):
+        ent_area[i] = -1
 
     # entity -> owned collision model
     ent_model = {}

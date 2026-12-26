@@ -37,6 +37,47 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "physics/Physics_AF.h"
 
+#ifdef ID_DREAMCAST_PORT
+extern int dc_stepsLeft;
+
+/*
+A step of a falling body takes longer than the 16 ms of a tic, so the game fell
+further and further behind. A body takes every second tic at most, only one of
+them in a tic and, while the game is behind, in a picture. No step is longer than
+three tics: with many bodies they fall slower instead.
+Returns the ms of the step, 0: not now.
+*/
+static int DC_LateStep( int entity, int elapsed, unsigned char &pending ) {
+	static int last, waiting = -1, waitingSince;
+	const int now = gameLocal.GetFrameNum();
+	if ( waiting != -1 && ( now < waitingSince || now > waitingSince + 20 ) ) {
+		waiting = -1;		// gone or at rest
+	}
+	if ( elapsed > 0 && ( !pending || dc_stepsLeft > 0 || last == now || ( waiting != -1 && waiting != entity ) ) ) {
+		if ( pending && dc_stepsLeft == 0 && waiting == -1 ) {
+			waiting = entity;		// the next turn
+			waitingSince = now;
+		}
+		pending = Min( pending + elapsed, 34 );
+		return 0;
+	}
+	last = now;
+	if ( waiting == entity ) {
+		waiting = -1;
+	}
+	elapsed += pending;
+	pending = 0;
+	return elapsed;
+}
+
+// Contacts make a step expensive, the solver takes the square to the cube of them.
+const float DC_CONTACT_MERGE = 4.0f;
+const int DC_BODY_CONTACTS = 2;
+#else
+const float DC_CONTACT_MERGE = 2.0f;
+const int DC_BODY_CONTACTS = 3;
+#endif
+
 CLASS_DECLARATION( idPhysics_Base, idPhysics_AF )
 END_CLASS
 
@@ -5675,7 +5716,7 @@ bool idPhysics_AF::EvaluateContacts( void ) {
 					if ( ( contacts[k].id == i && contactInfo[j].id == contactBodies[k] ) ||
 							( contactBodies[k] == i && contacts[k].id == contactInfo[j].id ) ) {
 
-						if ( ( contacts[k].point - contactInfo[j].point ).LengthSqr() < Square( 2.0f ) ) {
+						if ( ( contacts[k].point - contactInfo[j].point ).LengthSqr() < Square( DC_CONTACT_MERGE ) ) {
 							break;
 						}
 						if ( idMath::Fabs( contacts[k].normal * contactInfo[j].normal ) > 0.9f ) {
@@ -5685,7 +5726,7 @@ bool idPhysics_AF::EvaluateContacts( void ) {
 				}
 			}
 
-			if ( k >= contacts.Num() && numBodyContacts < 3 ) {
+			if ( k >= contacts.Num() && numBodyContacts < DC_BODY_CONTACTS ) {
 				contacts.Append( contactInfo[j] );
 				contactBodies.Append( i );
 			}
@@ -6240,6 +6281,17 @@ idPhysics_AF::Evaluate
 bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	float timeStep;
 
+#ifdef ID_DREAMCAST_PORT
+	if ( current.atRest < 0 && !masterBody ) {
+		timeStepMSec = DC_LateStep( self->entityNumber, timeStepMSec, dcPending );
+		if ( !timeStepMSec ) {
+			return false;
+		}
+	} else {
+		dcPending = 0;
+	}
+#endif
+
 	if ( timeScaleRampStart < MS2SEC( endTimeMSec ) && timeScaleRampEnd > MS2SEC( endTimeMSec ) ) {
 		timeStep = MS2SEC( timeStepMSec ) * ( MS2SEC( endTimeMSec ) - timeScaleRampStart ) / ( timeScaleRampEnd - timeScaleRampStart );
 	} else if ( af_timeScale.GetFloat() != 1.0f ) {
@@ -6609,6 +6661,9 @@ idPhysics_AF::idPhysics_AF
 ================
 */
 idPhysics_AF::idPhysics_AF( void ) {
+#ifdef ID_DREAMCAST_PORT
+	dcPending = 0;
+#endif
 	trees.Clear();
 	bodies.Clear();
 	constraints.Clear();

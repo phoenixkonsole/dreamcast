@@ -21,6 +21,8 @@
 #include "framework/Session.h"
 #include "framework/Game.h"
 #include "ui/UserInterface.h"
+bool DC_PreloadGuisNow( void );				// ui/UserInterface.cpp
+bool DC_PreloadGui( idUserInterface *gui );
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
 #include "renderer/Model_local.h"
@@ -33,6 +35,10 @@
 
 #include "dc_area.h"
 #include "dc_world.h"
+#include "dc_crash.h"
+#ifdef DC_FRAMESTATS
+#include "dc_discio.h"
+#endif
 
 extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
 extern idRenderWorld *gameRenderWorld;
@@ -42,7 +48,17 @@ static idCVar r_dcGuiRecords( "r_dcGuiRecords", "1", CVAR_RENDERER | CVAR_BOOL, 
 static idCVar r_dcCoarse( "r_dcCoarse", "1.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "characters are drawn with fewer triangles when that is off by at most so many pixels" );
 static idCVar r_dcBump( "r_dcBump", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "that light shows the relief of the surfaces" );
 
+static void MakeDecals( idRenderWorldLocal *world );
+
 namespace {
+
+void DrawArea( idRenderWorldLocal *world, int n );
+
+struct WoundPart;
+void DrawWound( const byte *blob, const WoundPart &part, const idRenderEntityLocal *e );
+void MakeWounds( const idRenderEntityLocal *e );
+void NoteWounds( const idRenderEntityLocal *e, unsigned model, const byte *blob, int first, int num );
+extern int numHits;
 
 const int	MAX_CHUNK_VERTS = 120;
 const float	NEAR_Z = 2.0f;
@@ -51,8 +67,9 @@ const int	MAX_BLOBS = 160;
 const int	MAX_TEXTURES = 320;
 const int	MAX_LIGHTS = 4;
 
-enum { OPAQUE_MODE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS };
-enum { FULLBRIGHT = 1, TWOSIDED = 2 };
+enum { OPAQUE_MODE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS, SKY };
+// BLACK: only the alpha of the texture counts, MOVING: see Animate
+enum { FULLBRIGHT = 1, TWOSIDED = 2, BLACK = 4, MOVING = 8 };
 
 // ----------------------------------------------------------- file formats
 
@@ -61,7 +78,7 @@ struct Entry { unsigned hash, offset, size; };
 struct Material {
 	unsigned	hash, texture, glow;
 	byte		mode : 4, glowMode : 4, flags : 4, glowFlags : 4;
-	unsigned short bump;		// index in bumps + 1, 0: none
+	unsigned short bump;		// index in bumps + 1, 0: none. SKY: of the first of six sides, 0: the sky of the map
 };
 
 struct Chunk {
@@ -92,7 +109,7 @@ struct SkinChunk {
 	unsigned		pad;
 };
 
-struct SkinVertex { short st[2]; signed char normal[3]; byte numWeights; unsigned short joint, pad; };
+struct SkinVertex { short st[2]; signed char normal[3]; byte numWeights; unsigned short joint, along; };	// along: where s grows
 struct SkinWeight { short xyz[3]; unsigned short bias, joint, pad; };
 
 static_assert( sizeof( Chunk ) == 32 && sizeof( Vertex ) == 16 && sizeof( SkinChunk ) == 32 &&
@@ -112,7 +129,8 @@ struct Resource {
 	int			size;
 	int			lastUsed;
 	pvr_ptr_t	base;		// textures: start of the code book
-	int			format, side;
+	int			format;
+	short		side, grid;	// grid x grid pictures of a strip, 0: a plain one
 };
 
 Container	mapFile, modelFile;
@@ -126,6 +144,9 @@ ImageEntry *	images;			// textures by image name, for GUIs
 int			numImages;
 Resource	blobs[MAX_BLOBS], textures[MAX_TEXTURES];
 idList<short> materialOfDecl;	// index of the decl to index in materials, -2: not looked up
+idList<short> declOfMaterial;	// the other way, empty: not looked up
+short *		brokenMaterial;		// what a material becomes with parm7, -1: nothing else
+int			skySeen;			// material of the sky in view, -1: none
 idStr		mapName;
 Lamp *		lamps;
 int			numLamps, lampTime;
@@ -187,8 +208,37 @@ const T *Find( const T *list, int num, unsigned hash ) {
 	return lo < num && list[lo].hash == hash ? &list[lo] : NULL;
 }
 
+// Double vision and the smear of the berserk mode, as on the PC: the view goes
+// into a texture, that one onto the screen. The game asks for it while it draws,
+// so the first frame of an effect is still without. Two textures, because
+// berserk mixes the frame before into the new one.
+struct {
+	pvr_ptr_t	mem[2];
+	int			width, height;	// 640 x 480, 512 x 480 or 512 x 256
+	int			turn;			// the one for this frame
+	bool		wanted;			// by the last frame
+	bool		both;			// berserk too
+	bool		before;			// the other one has the last frame
+	bool		game;			// for the game, not only for the haze
+	int			lastUsed;
+} screen;
+
+void FreeScreen() {
+	for ( pvr_ptr_t &m : screen.mem ) {
+		if ( m ) {
+			pvr_mem_free( m );
+			m = NULL;
+		}
+	}
+	screen.before = false;
+}
+
 // The PVR may still draw the previous frame, so its resources stay.
 bool DropOldest( void ) {
+	if ( screen.mem[0] && screen.lastUsed < frame - 2 ) {
+		FreeScreen();
+		return true;
+	}
 	Resource *oldest = NULL;
 	for ( int pass = 0; pass < 2; pass++ ) {
 		Resource *list = pass ? textures : blobs;
@@ -344,6 +394,7 @@ Resource *Texture( unsigned offset ) {
 		// a small code book is stored without its unused first entries
 		r->base = (byte *)mem - ( 255 - head.lastEntry ) * 8;
 		r->mem = mem;
+		r->grid = head.pad[0] & 15;
 		if ( !ok ) {
 			pvr_mem_free( mem );
 			r->mem = NULL;
@@ -387,8 +438,8 @@ struct Deferred {
 	const void *		item;
 	const idRenderEntityLocal *entity;
 	short				material;
-	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles
-	byte				glow;
+	byte				kind;		// 0 chunk, 1 skin, 2 surface, 3 GUI (blob: idUserInterface), 4 particles, 5 decal, 6 beam or sprite, 7 wound, 8 GUI on a weapon
+	byte				glow : 1, fog : 7;	// index in fogs + 1
 };
 
 const int MAX_DEFERRED = 768;
@@ -420,6 +471,18 @@ static_assert( sizeof( Out ) == sizeof( pvr_vertex_t ), "sent as it is" );
 
 Out		work[MAX_CHUNK_VERTS + 8] __attribute__( ( aligned( 32 ) ) );
 unsigned	brightColor;		// of surfaces without lighting
+
+// Materials that change with the time or the entity, set by Animate for what is
+// drawn next.
+struct Animation {
+	bool		matrix;
+	byte		quads;			// 0, DFRM_SPRITE, DFRM_TUBE or DFRM_FLARE
+	bool		colored;
+	bool		vertexColor;	// of beams and sprites
+	float		spread;			// of DFRM_FLARE
+	unsigned	color;
+	float		m[2][3];		// of the texture coordinates
+} anim;
 int		highlight;			// 0..256, what the player of The Dark Mod aims at
 bool	twoSided;			// of the material: nothing is turned away
 float	leastTurn;			// twice the pixels a triangle must have, see BalanceMemory
@@ -438,6 +501,7 @@ ID_INLINE void Keep( int triangles ) {
 	}
 }
 float	depthScale;			// the weapon is drawn before the world
+float	sceneDepth = 1.0f;	// and the room with the sky far behind it
 int		statTris, statGuis;
 #ifdef DC_FRAMESTATS		// where the time goes: the parts must not nest
 enum { PART_MAP, PART_SKIN, PART_MODEL, PART_GUI, PART_PARTICLES, NUM_PARTS };
@@ -534,7 +598,6 @@ ID_INLINE void Project( Out &o, float depth, const Rect &clip ) {
 			 "fcmp/gt %2,%4\n rotcl %0\n"
 			 "fcmp/gt %5,%1\n rotcl %0\n"
 			 "fcmp/gt %6,%2\n rotcl %0" : "=&r" ( out ) : "f" ( x ), "f" ( y ), "f" ( clip.x0 ), "f" ( clip.y0 ), "f" ( clip.x1 ), "f" ( clip.y1 ) : "t" );
-	o.flags = PVR_CMD_VERTEX;
 	o.x = x;
 	o.y = y;
 	o.w = inv * depth;
@@ -544,6 +607,11 @@ ID_INLINE void Project( Out &o, float depth, const Rect &clip ) {
 ID_INLINE float Turn( const Out &a, const Out &b, const Out &c ) {
 	return ( b.x - a.x ) * ( c.y - a.y ) - ( b.y - a.y ) * ( c.x - a.x );
 }
+
+// While the view is drawn into a texture: from the 640 x 480 of the screen to
+// its size, see ShowView
+bool	scaled;
+float	scaleX = 1.0f, scaleY = 1.0f;
 
 // BUMP: black, the colour of the corner is for the relief, see BumpColors
 template<bool BUMP = false>
@@ -555,18 +623,20 @@ ID_INLINE void Emit( const Out &o, bool last ) {
 #endif
 	unsigned *to = (unsigned *)pvr_dr_target();
 	const unsigned *from = (const unsigned *)&o;
-	const unsigned f0 = last ? PVR_CMD_VERTEX_EOL : from[0], f1 = from[1], f2 = from[2], f3 = from[3];
+	const unsigned f0 = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, f1 = from[1], f2 = from[2], f3 = from[3];
 	to[0] = f0;
 	to[1] = f1;
 	to[2] = f2;
 	to[3] = f3;
+	if ( __builtin_expect( scaled, 0 ) ) {
+		( (float *)to )[1] = o.x * scaleX;
+		( (float *)to )[2] = o.y * scaleY;
+	}
 	const unsigned f4 = from[4], f5 = from[5], f6 = from[6];
 	to[4] = f4;
 	to[5] = f5;
 	to[6] = BUMP ? 0 : f6;
-	if ( BUMP ) {
-		to[7] = f6;
-	}
+	to[7] = BUMP ? f6 : from[0];		// only used if the header says so
 	pvr_dr_commit( to );
 }
 
@@ -588,7 +658,172 @@ Out Cut( const Out &a, const Out &b ) {
 	o.u = a.u + ( b.u - a.u ) * t;
 	o.v = a.v + ( b.v - a.v ) * t;
 	o.color = LerpColor( a.color, b.color, t );
+	o.flags = LerpColor( a.flags, b.flags, t );
 	return o;
+}
+
+extern viewDef_t picView;
+
+// --------------------------------------------------------------------- fog
+
+// Fog lights as on the PC (RB_FogPass), but per corner: how far away it is and
+// how deep below the upper side of the light. The colour of the corner gets
+// weaker and the PVR adds the fog as the offset colour, so nothing is drawn
+// twice. The offset colour waits in Out::flags.
+struct Fog {
+	const idRenderLightLocal *light;
+	unsigned	color;
+	float		perUnit;			// 255 at its distance
+	float		height[4];			// from Out::x, y and w before the division, in texels of _fogEnter
+	byte		enter[65];
+};
+const int	MAX_FOGS = 8;
+Fog			fogs[MAX_FOGS * 2];		// of the map, then of the room with the sky
+int			firstFog, numFogs;		// those that count now: from .. to
+const Fog *	fog;					// of what is drawn now
+enum { FOG_OVER, FOG_WEAKER, FOG_WHITE } fogMode;
+idCVar r_dcFog( "r_dcFog", "1", CVAR_RENDERER | CVAR_BOOL, "draw fog lights" );
+
+// FogFraction() of Image_init.cpp: the part of the way that is in the fog
+float FogEnter( float viewHeight, float targetHeight ) {
+	const float RAMP = 8.0f, DEEP = -30.0f;
+	if ( targetHeight > 0.0f && viewHeight > 0.0f ) {
+		return 0.0f;
+	}
+	if ( targetHeight < -RAMP && viewHeight < -RAMP ) {
+		return 1.0f;
+	}
+	const float total = idMath::Fabs( targetHeight - viewHeight );
+	if ( total == 0.0f ) {
+		return -viewHeight / RAMP;
+	}
+	const float above = Max( Max( targetHeight, viewHeight ), 0.0f ), deepest = Min( viewHeight, targetHeight );
+	const float top = Min( Max( viewHeight, targetHeight ), 0.0f ), bottom = Max( deepest, -RAMP );
+	const float ramp = ( 1.0f + ( top + bottom ) * 0.5f / RAMP ) * ( top - bottom );
+	const float deep = deepest / DEEP;
+	if ( deep >= 1.0f ) {
+		return 1.0f;
+	}
+	return ( total - above - ramp ) / total * ( 1.0f - deep ) + deep;
+}
+
+byte	fogTable[256];		// _fog: how dense it is over the distance
+
+bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *planes = clipPlanes );
+
+// those in view, from firstFog on
+void FindFogs( const idRenderWorldLocal *world ) {
+	numFogs = firstFog;
+	fog = NULL;
+	if ( !r_dcFog.GetBool() ) {
+		return;
+	}
+	for ( int i = 0; i < world->lightDefs.Num() && numFogs < firstFog + MAX_FOGS; i++ ) {
+		const idRenderLightLocal *l = world->lightDefs[i];
+		if ( !l || !l->lightShader || !l->lightShader->IsFogLight() || l->lightShader->GetNumStages() < 1 || l->lightShader->GetNumRegisters() > 256 ) {
+			continue;
+		}
+		const renderLight_t &p = l->parms;
+		const float radius = p.lightRadius.Length();
+		if ( p.pointLight && CulledBox( p.origin, idVec3( radius, radius, radius ), view.planes ) ) {
+			continue;
+		}
+		static float evaluated[256];
+		const float *regs = l->lightShader->ConstantRegisters();
+		if ( !regs ) {
+			l->lightShader->EvaluateRegisters( evaluated, p.shaderParms, &picView, p.referenceSound );
+			regs = evaluated;
+		}
+		const int *color = l->lightShader->GetStage( 0 )->color.registers;
+		Fog &f = fogs[numFogs];
+		f.light = l;
+		f.color = 0;
+		for ( int k = 0; k < 3; k++ ) {
+			f.color = f.color << 8 | idMath::ClampInt( 0, 255, (int)( regs[color[k]] * 255.0f ) );
+		}
+		f.perUnit = 255.0f / ( regs[color[3]] <= 1.0f ? DEFAULT_FOG_DISTANCE : regs[color[3]] );
+		// the side its axis points to, "top" on lights that are not turned
+		idPlane top = l->frustum[5];
+		if ( p.pointLight ) {
+			top.SetNormal( p.axis[2] );
+			top.FitThroughPoint( p.origin + p.axis[2] * p.lightRadius.z );
+		}
+		const idVec3 normal = top.Normal() * ( 0.001f * FOG_ENTER_SIZE );
+		const float viewer = top.Distance( view.origin ) * ( 0.001f * FOG_ENTER_SIZE );
+		const float right = normal * view.axis[1] / view.sx, down = normal * view.axis[2] / view.sy;
+		f.height[0] = -right;
+		f.height[1] = -down;
+		f.height[2] = normal * view.axis[0] + 320.0f * right + 240.0f * down;
+		f.height[3] = viewer + 32.5f;
+		for ( int k = 0; k <= 64; k++ ) {
+			f.enter[k] = (byte)idMath::ClampInt( 0, 255, (int)( FogEnter( idMath::ClampFloat( -32.0f, 31.0f, viewer ), k - 32.0f ) * 255.0f ) );
+		}
+		numFogs++;
+	}
+	if ( numFogs > firstFog && !fogTable[255] ) {
+		float left = 1.0f;
+		for ( int i = 0; i < 256; i++, left *= 0.982f ) {
+			fogTable[i] = (byte)( 255.0f * ( 1.0f - left ) );
+		}
+		fogTable[255] = 255;		// the edge of _fog is solid
+	}
+}
+
+// The fog that reaches the box, the densest one of several. Index + 1, 0: none.
+int FogAt( const idVec3 &center, const idVec3 &ext ) {
+	int best = 0;
+	float most = -1.0f;
+	for ( int i = firstFog; i < numFogs; i++ ) {
+		const renderLight_t &p = fogs[i].light->parms;
+		if ( p.pointLight ) {
+			const idVec3 d = center - p.origin;
+			bool outside = false;
+			for ( int k = 0; k < 3 && !outside; k++ ) {
+				const idVec3 &a = p.axis[k];
+				outside = idMath::Fabs( d * a ) > p.lightRadius[k] + idMath::Fabs( a.x ) * ext.x + idMath::Fabs( a.y ) * ext.y + idMath::Fabs( a.z ) * ext.z;
+			}
+			if ( outside ) {
+				continue;
+			}
+		} else {
+			bool outside = false;
+			for ( int k = 0; k < 6 && !outside; k++ ) {
+				const idPlane &a = fogs[i].light->frustum[k];
+				outside = a.Distance( center ) > idMath::Fabs( a[0] ) * ext.x + idMath::Fabs( a[1] ) * ext.y + idMath::Fabs( a[2] ) * ext.z;
+			}
+			if ( outside ) {
+				continue;
+			}
+		}
+		if ( fogs[i].perUnit > most ) {
+			most = fogs[i].perUnit;
+			best = i + 1;
+		}
+	}
+	return best;
+}
+
+// before their places on the screen are divided
+__attribute__( ( optimize( "O2" ) ) ) void FogCorners( Out *o, int n ) {
+	const Fog &f = *fog;
+	const float a = f.height[0], b = f.height[1], c = f.height[2], d = f.height[3], perUnit = f.perUnit;
+	const unsigned redBlue = fogMode == FOG_WHITE ? 0xff00ffu : f.color & 0xff00ffu, green = fogMode == FOG_WHITE ? 0xff00u : f.color & 0xff00u;
+	const byte *enter = f.enter;
+	for ( ; n > 0; n--, o++ ) {
+		const float w = o->w;
+		int far = (int)( w * perUnit ), high = (int)( o->x * a + o->y * b + w * c + d );
+		far = far < 0 ? 0 : far > 255 ? 255 : far;
+		high = high < 0 ? 0 : high > 64 ? 64 : high;
+		unsigned amount = fogTable[far] * enter[high] >> 8;
+		amount += amount >> 7;
+		if ( !amount ) {
+			o->flags = 0;
+			continue;
+		}
+		const unsigned rest = 256 - amount, color = o->color;
+		o->color = ( color & 0xff000000u ) | ( ( ( color & 0xff00ffu ) * rest >> 8 ) & 0xff00ffu ) | ( ( ( color & 0xff00u ) * rest >> 8 ) & 0xff00u );
+		o->flags = fogMode == FOG_WEAKER ? 0 : ( ( redBlue * amount >> 8 ) & 0xff00ffu ) | ( ( green * amount >> 8 ) & 0xff00u );
+	}
 }
 
 // one triangle that may cross the near plane, keeps the winding
@@ -722,6 +957,9 @@ __attribute__( ( optimize( "O2" ) ) ) void EmitStrips( const byte *s, int bytes,
 #else
 	const bool whole = false;
 #endif
+	if ( fog ) {
+		FogCorners( work, corners );
+	}
 	const float depth = depthScale * DC_WORLD_DEPTH;
 	const Rect rect = clipRect;
 	const Out *at = work;
@@ -805,6 +1043,7 @@ void OpenTranslucent( void ) {
 // The opaque list leaves 0 in the alpha of the picture where a chunk of the map
 // is: DrawLit puts the relief there.
 unsigned	chunkAlpha;
+bool		clampTexture;		// SubmitHeader: do not repeat it
 enum { NOT_LIT, LIT, LIT_RELIEF } litPass;		// LIT_RELIEF: times the alpha of the picture
 
 bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
@@ -828,6 +1067,9 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 	} else {
 		pvr_poly_cxt_txr( &ctx, list, t->format & ~( 1u << 31 ), t->side, t->side, t->base, PVR_FILTER_BILINEAR );
 		ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
+	}
+	if ( clampTexture ) {
+		ctx.txr.uv_clamp = PVR_UVCLAMP_UV;
 	}
 	ctx.gen.culling = PVR_CULLING_NONE;		// what is turned away does not come this far
 	chunkAlpha = 0xff000000u;
@@ -866,10 +1108,33 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 			ctx.blend.dst = PVR_BLEND_ONE;
 		}
 	}
-	brightColor = mode == GLASS ? 0xff202c34u : 0xffffffffu;
+	if ( fog && !litPass ) {
+		fogMode = mode == ADD || mode == DARKEN || mode == GLASS ? FOG_WEAKER : mode == FILTER ? FOG_WHITE : FOG_OVER;
+		if ( fogMode != FOG_WEAKER ) {
+			ctx.gen.specular = PVR_SPECULAR_ENABLE;
+		}
+	}
+	brightColor = mode == GLASS ? 0xff202c34u : flags & BLACK ? 0xff000000u : 0xffffffffu;
 	pvr_poly_compile( &hdr, &ctx );
 	pvr_prim( &hdr, sizeof( hdr ) );
 	return true;
+}
+
+// adds how bright each texel is to the alpha of the picture
+void NormalMapHeader( const Resource *t ) {
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+	// The PVR cannot filter normal maps.
+	pvr_poly_cxt_txr( &ctx, PVR_LIST_TR_POLY, t->format & ~( 1u << 31 ), t->side, t->side, t->base, PVR_FILTER_NONE );
+	ctx.txr.mipmap = ( (unsigned)t->format >> 31 ) != 0;
+	ctx.txr.env = PVR_TXRENV_MODULATE;
+	ctx.gen.specular = PVR_SPECULAR_ENABLE;
+	ctx.gen.culling = PVR_CULLING_NONE;
+	ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+	ctx.blend.src = PVR_BLEND_ONE;
+	ctx.blend.dst = PVR_BLEND_ONE;
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
 }
 
 int ListOf( int mode ) {
@@ -885,12 +1150,12 @@ void Defer( int list, int kind, const byte *blob, const void *item, const idRend
 		d.material = material;
 		d.kind = kind;
 		d.glow = glow;
+		d.fog = fog ? (int)( fog - fogs ) + 1 : 0;
 	}
 }
 
 // ------------------------------------------------------------------- lights
 
-extern viewDef_t picView;
 
 // what the material of the light makes of its colour now, 1 = full
 const idVec3 &LightColor( idRenderLightLocal *l ) {
@@ -968,7 +1233,8 @@ idVec3 LampLight( int n ) {
 			}
 		}
 		if ( l.def >= 0 ) {
-			const idVec3 &c = LightColor( defs[l.def] );
+			// elsewhere FindBeams shows it
+			const idVec3 &c = defs[l.def]->parms.dcMoved ? vec3_origin : LightColor( defs[l.def] );
 			l.color[0] = c.x;
 			l.color[1] = c.y;
 			l.color[2] = c.z;
@@ -1029,6 +1295,9 @@ void SetupLights( const idRenderEntityLocal *e ) {
 				continue;
 			}
 			l->viewCount = stamp;
+			if ( l->lightShader && ( l->lightShader->IsFogLight() || l->lightShader->IsBlendLight() ) ) {
+				continue;
+			}
 			const renderLight_t &p = l->parms;
 			const idVec3 delta = l->globalLightOrigin - center;
 			float fall;
@@ -1267,6 +1536,289 @@ const CoarseChunk *Coarse( const byte *blob, const Chunk &c ) {
 	return off * off < allowed * allowed * d.LengthSqr() ? coarse : NULL;
 }
 
+// Turns a quad to the viewer, as R_AutospriteDeform and R_TubeDeform do. The
+// corners are given as LoadMatrix leaves them, first the two of one edge, then
+// those of the opposite one in the same direction.
+void TurnQuad( Out *const *q, int how ) {
+	idVec3 p[4], mid( 0.0f, 0.0f, 0.0f );		// right, up, ahead
+	for ( int i = 0; i < 4; i++ ) {
+		const Out &o = *q[i];
+		p[i].Set( ( o.x - 320.0f * o.w ) / view.sx, ( 240.0f * o.w - o.y ) / view.sy, o.w );
+		mid += p[i] * 0.25f;
+	}
+	if ( how == DFRM_SPRITE ) {
+		const float r = ( p[0] - mid ).Length() * 0.707f;
+		const float u = ( q[0]->u + q[1]->u + q[2]->u + q[3]->u ) * 0.25f, v = ( q[0]->v + q[1]->v + q[2]->v + q[3]->v ) * 0.25f;
+		for ( int i = 0; i < 4; i++ ) {
+			p[i].Set( mid.x + ( q[i]->u > u ? r : -r ), mid.y + ( q[i]->v > v ? -r : r ), mid.z );
+		}
+	} else {
+		static const byte edges[2][2][2] = { { { 0, 1 }, { 2, 3 } }, { { 0, 2 }, { 1, 3 } } };
+		const byte ( *e )[2] = edges[( p[1] - p[0] ).LengthSqr() > ( p[2] - p[0] ).LengthSqr()];		// the short ones
+		const idVec3 a = ( p[e[0][0]] + p[e[0][1]] ) * 0.5f, b = ( p[e[1][0]] + p[e[1][1]] ) * 0.5f;
+		idVec3 across = ( b - a ).Cross( mid );
+		if ( across.Normalize() < 0.001f ) {
+			return;
+		}
+		if ( across * ( p[e[0][1]] - p[e[0][0]] ) < 0.0f ) {
+			across = -across;
+		}
+		for ( int k = 0; k < 2; k++ ) {
+			const float half = ( p[e[k][1]] - p[e[k][0]] ).Length() * 0.5f;
+			const idVec3 &m = k ? b : a;
+			p[e[k][0]] = m - across * half;
+			p[e[k][1]] = m + across * half;
+		}
+	}
+	for ( int i = 0; i < 4; i++ ) {
+		Out &o = *q[i];
+		o.w = p[i].z;
+		o.x = 320.0f * o.w + view.sx * p[i].x;
+		o.y = 240.0f * o.w - view.sy * p[i].y;
+	}
+}
+
+// The glow around a lamp, as R_FlareDeform: the quad and a border of the given
+// width that fades out. The first three corners make a triangle.
+void DrawFlare( const Out *const *q, float spread ) {
+	const Out &a = *q[0], &b = *q[1], &c = *q[2];
+	if ( a.x * ( b.y * c.w - c.y * b.w ) + a.y * ( c.x * b.w - b.x * c.w ) + a.w * ( b.x * c.y - c.x * b.y ) <= 0.0f ) {
+		return;			// from behind
+	}
+	static const byte around[4] = { 0, 1, 3, 2 };
+	idVec3 p[4], dir[4], mid( 0.0f, 0.0f, 0.0f );		// right, up, ahead of the viewer
+	for ( int i = 0; i < 4; i++ ) {
+		const Out &o = *q[around[i]];
+		p[i].Set( ( o.x - 320.0f * o.w ) / view.sx, ( 240.0f * o.w - o.y ) / view.sy, o.w );
+		dir[i] = p[i];
+		if ( dir[i].Normalize() < 0.01f ) {
+			return;
+		}
+		mid += p[i] * 0.25f;
+	}
+	idVec3 normal = ( p[1] - p[0] ).Cross( p[2] - p[0] );
+	normal.Normalize();
+	float away = normal * p[0];
+	if ( away > 0.0f ) {
+		normal = -normal;		// towards the viewer
+		away = -away;
+	}
+	const idVec3 center = mid;
+	mid.Normalize();
+	const float bright = Min( -( normal * mid ) * 8.0f, 1.0f );
+	const unsigned full = 0xff000000u | (unsigned)( ( brightColor >> 16 & 255 ) * bright ) << 16 |
+		(unsigned)( ( brightColor >> 8 & 255 ) * bright ) << 8 | (unsigned)( ( brightColor & 255 ) * bright );
+	Out inner[4], outer[12];
+	bool near = false;
+	const auto put = [&]( Out &o, const idVec3 &v, float u ) {
+		o.w = v.z;
+		o.x = 320.0f * o.w + view.sx * v.x;
+		o.y = 240.0f * o.w - view.sy * v.y;
+		o.u = u;
+		o.v = 0.5f;
+		o.color = full;
+		if ( fog ) {
+			FogCorners( &o, 1 );
+		}
+		near |= o.w < NEAR_Z;
+	};
+	for ( int i = 0; i < 4; i++ ) {
+		put( inner[i], p[i], 0.5f );
+		idVec3 e[3];
+		e[0] = dir[i].Cross( dir[( i + 3 ) & 3] );		// away from the edge before
+		e[2] = dir[i].Cross( dir[( i + 1 ) & 3] );		// and from the next one
+		for ( int k = 0; k < 3; k += 2 ) {
+			e[k].Normalize();
+			if ( e[k] * ( p[i] - center ) < 0.0f ) {
+				e[k] = -e[k];
+			}
+		}
+		e[1] = e[0] + e[2];
+		e[1].Normalize();
+		for ( int k = 0; k < 3; k++ ) {
+			idVec3 v = p[i] + e[k] * spread;
+			// not into the wall behind the lamp
+			const float along = normal * v;
+			if ( along < away ) {
+				v *= away / along;
+			}
+			put( outer[i * 3 + k], v, 0.0f );
+		}
+	}
+	const Out *strip[27];
+	int n = 0;
+	for ( int i = 0; i <= 12; i++ ) {
+		strip[n++] = &outer[i % 12];
+		strip[n++] = &inner[( i % 12 ) / 3];
+	}
+	twoSided = true;
+	if ( near ) {
+		for ( int i = 2; i < n; i++ ) {
+			EmitClipped( *strip[i - 2], *strip[i - 1], *strip[i] );
+		}
+		EmitClipped( inner[0], inner[1], inner[3] );
+		EmitClipped( inner[3], inner[1], inner[2] );
+		return;
+	}
+	int out = 15;
+	for ( Out &o : outer ) {
+		Project( o, depthScale * DC_WORLD_DEPTH, clipRect );
+		out &= o.out;
+	}
+	if ( out ) {
+		return;
+	}
+	for ( Out &o : inner ) {
+		Project( o, depthScale * DC_WORLD_DEPTH, clipRect );
+	}
+	Keep( 26 );
+	for ( int i = 0; i < n; i++ ) {
+		Emit( *strip[i], i == n - 1 );
+	}
+	Emit( inner[0], false );
+	Emit( inner[1], false );
+	Emit( inner[3], false );
+	Emit( inner[2], true );
+	statTris += 14;
+}
+
+// all quads of a chunk
+void DrawFlares( const byte *s, int bytes, int n ) {
+	for ( const byte *end = s + bytes; s < end && *s >= 3; s += *s + 1 ) {
+		if ( *s == 4 && s[1] < n && s[2] < n && s[3] < n && s[4] < n ) {
+			const Out *q[4] = { &work[s[1]], &work[s[2]], &work[s[3]], &work[s[4]] };
+			DrawFlare( q, anim.spread );
+		}
+	}
+}
+
+ID_INLINE void MoveTexture( Out &o ) {
+	const float u = o.u, v = o.v;
+	o.u = anim.m[0][0] * u + anim.m[0][1] * v + anim.m[0][2];
+	o.v = anim.m[1][0] * u + anim.m[1][1] * v + anim.m[1][2];
+}
+
+// Applies anim to work. Returns true if some of it is too near for EmitStrips.
+bool AnimateChunk( const byte *s, int bytes, int n, bool clip ) {
+	if ( anim.quads ) {
+		for ( const byte *end = s + bytes; s < end && *s >= 3; s += *s + 1 ) {
+			if ( *s == 4 && s[1] < n && s[2] < n && s[3] < n && s[4] < n ) {
+				Out *q[4] = { &work[s[1]], &work[s[2]], &work[s[3]], &work[s[4]] };
+				TurnQuad( q, anim.quads );
+			}
+		}
+		twoSided = true;
+		clip = false;
+		for ( int i = 0; i < n; i++ ) {
+			clip |= work[i].w < NEAR_Z;
+		}
+	}
+	if ( anim.matrix ) {
+		for ( int i = 0; i < n; i++ ) {
+			MoveTexture( work[i] );
+		}
+	}
+	return clip;
+}
+
+// The PC bends what is seen through water. Here the walls and the ground below
+// it sway themselves, the more the deeper: that needs no copy of the picture.
+// The surfaces are those of the last frame.
+const float	SWAY_REACH = 800.0f;
+struct Water { float x0, y0, x1, y1, z; };
+struct {
+	Water		now[16], next[16], here[4];		// here: above the chunk of the last BelowWater
+	int			num, numNext, numHere;
+	float		a, b;			// phase of the waves
+} water;
+idCVar r_dcWater( "r_dcWater", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "what is below water sways" );
+
+const idMaterial *DeclOf( int index );
+
+void NoteWater( const Chunk &c, int material, const idRenderEntityLocal *e ) {
+	if ( c.extent[2] > 16 || water.numNext >= 16 || sceneDepth != 1.0f || !r_dcWater.GetBool() ) {
+		return;
+	}
+	const idMaterial *m = DeclOf( material );
+	bool bends = m && ( m->GetContentFlags() & CONTENTS_WATER );
+	for ( int i = 0; m && i < m->GetNumStages() && !bends; i++ ) {
+		const newShaderStage_t *n = m->GetStage( i )->newStage;
+		bends = n && n->numFragmentProgramImages >= 2;
+	}
+	if ( !bends || ( e && idMath::Fabs( e->parms.axis[2][2] ) < 0.99f ) ) {
+		return;
+	}
+	float x = c.extent[0] * 0.0625f, y = c.extent[1] * 0.0625f;
+	idVec3 mid( c.origin[0] + x, c.origin[1] + y, c.origin[2] + c.extent[2] * 0.0625f );
+	if ( e ) {
+		const idMat3 &a = e->parms.axis;
+		mid = mid * a + e->parms.origin;
+		const float turned = x * idMath::Fabs( a[0][0] ) + y * idMath::Fabs( a[1][0] );
+		y = x * idMath::Fabs( a[0][1] ) + y * idMath::Fabs( a[1][1] );
+		x = turned;
+	}
+	if ( view.origin.z > mid.z ) {
+		water.next[water.numNext++] = { mid.x - x - 1.0f, mid.y - y - 1.0f, mid.x + x + 1.0f, mid.y + y + 1.0f, mid.z };
+	}
+}
+
+void NextWater( float time ) {
+	water.num = water.numNext;
+	memcpy( water.now, water.next, water.num * sizeof( Water ) );
+	water.numNext = 0;
+	water.a = time * 0.24f;
+	water.a -= idMath::Floor( water.a );
+	water.b = time * 0.175f;
+	water.b -= idMath::Floor( water.b );
+}
+
+bool BelowWater( const Chunk &c, const idRenderEntityLocal *e ) {
+	water.numHere = 0;
+	const idVec3 ext( c.extent[0] * 0.0625f, c.extent[1] * 0.0625f, c.extent[2] * 0.0625f );
+	const idVec3 d( c.origin[0] + ext.x - view.origin.x, c.origin[1] + ext.y - view.origin.y, c.origin[2] + ext.z - view.origin.z );
+	if ( d * view.axis[0] - idMath::Fabs( view.axis[0].x ) * ext.x - idMath::Fabs( view.axis[0].y ) * ext.y - idMath::Fabs( view.axis[0].z ) * ext.z >= SWAY_REACH ) {
+		return false;
+	}
+	for ( int i = 0; i < water.num && !e && sceneDepth == 1.0f && water.numHere < 4; i++ ) {
+		const Water &w = water.now[i];
+		if ( c.origin[2] < w.z - 1.0f && c.origin[0] < w.x1 && c.origin[1] < w.y1 && c.origin[0] + c.extent[0] * 0.125f > w.x0 && c.origin[1] + c.extent[1] * 0.125f > w.y0 ) {
+			water.here[water.numHere++] = w;
+		}
+	}
+	return water.numHere != 0;
+}
+
+ID_INLINE float QuickSin( float turns ) {		// 1.0f is once around
+#ifdef __sh__
+	register float s __asm__( "fr8" );
+	const int angle = (int)( turns * 65536.0f );
+	__asm__( "lds %1, fpul\n\tfsca fpul, dr8" : "=f" ( s ) : "r" ( angle ) : "fpul", "fr9" );
+	return s;
+#else
+	return idMath::Sin( turns * idMath::TWO_PI );
+#endif
+}
+
+// How far a corner moves. Depends on the place only, so nothing comes apart.
+// depth: from the viewer, far away it is less than a pixel.
+ID_INLINE bool Sway( float x, float y, float z, float depth, float &dx, float &dy ) {
+	if ( depth >= SWAY_REACH ) {
+		return false;
+	}
+	for ( int i = 0; i < water.numHere; i++ ) {
+		const Water &w = water.here[i];
+		if ( z < w.z && x >= w.x0 && x <= w.x1 && y >= w.y0 && y <= w.y1 ) {
+			const float much = Min( ( w.z - z ) * 0.05f, 3.0f ) * Min( 2.0f - depth * ( 2.0f / SWAY_REACH ), 1.0f );
+			dx = QuickSin( y * 0.0037f + z * 0.0048f + water.a ) * much;
+			dy = QuickSin( x * 0.0043f - z * 0.0032f + water.b ) * much;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool		swaying;		// the chunk to be drawn
+
 __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 	TIME_PART( PART_MAP );
 	const Vertex *v = (const Vertex *)( blob + c.data );
@@ -1283,6 +1835,20 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Ch
 		o.u = v->st[0] * ( 1.0f / 1024.0f );
 		o.v = v->st[1] * ( 1.0f / 1024.0f );
 		o.color = bright ? brightColor : chunkAlpha | v->color;
+	}
+	if ( swaying ) {
+		v -= n;
+		clip = false;
+		for ( int i = 0; i < n; i++, v++ ) {
+			Out &o = work[i];
+			float dx, dy;
+			if ( Sway( c.origin[0] + v->xyz[0] * 0.125f, c.origin[1] + v->xyz[1] * 0.125f, c.origin[2] + v->xyz[2] * 0.125f, o.w, dx, dy ) ) {
+				o.x += modelMatrix[0][0] * dx + modelMatrix[1][0] * dy;
+				o.y += modelMatrix[0][1] * dx + modelMatrix[1][1] * dy;
+				o.w += modelMatrix[0][2] * dx + modelMatrix[1][2] * dy;
+			}
+			clip |= o.w < NEAR_Z;
+		}
 	}
 	if ( !bright ) {
 		if ( c.lamp0 ) {
@@ -1301,11 +1867,16 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Ch
 			}
 		}
 	}
-	if ( coarse ) {
-		EmitStrips( blob + c.data - coarse->before, coarse->bytes, n, clip );
-	} else {
-		EmitStrips( blob + c.data + c.numVerts * sizeof( Vertex ), c.stripBytes, n, clip );
+	const byte *strips = coarse ? blob + c.data - coarse->before : blob + c.data + c.numVerts * sizeof( Vertex );
+	const int bytes = coarse ? coarse->bytes : c.stripBytes;
+	if ( anim.quads == DFRM_FLARE ) {
+		DrawFlares( strips, bytes, n );
+		return;
 	}
+	if ( anim.matrix || anim.quads ) {
+		clip = AnimateChunk( strips, bytes, n, clip );
+	}
+	EmitStrips( strips, bytes, n, clip );
 	statTris += c.numTris;
 }
 
@@ -1353,6 +1924,235 @@ __attribute__( ( optimize( "O2" ) ) ) void SetupJoints( const idRenderEntityLoca
 #define ADD_ROW( sum, p ) \
 	__asm__ __volatile__( "fmov.s @%1+, fr4\n\tfmov.s @%1+, fr5\n\tfmov.s @%1+, fr6\n\tfmov.s @%1+, fr7\n\tfipr fv0, fv4\n\tfadd fr7, %0" \
 		: "+f" ( sum ), "+r" ( p ) : "f" ( x_ ), "f" ( y_ ), "f" ( z_ ), "f" ( w_ ) : "fr4", "fr5", "fr6", "fr7" )
+
+ID_INLINE float RootInv( float x ) {		// 1 / sqrt( x )
+	__asm__( "fsrra %0" : "+f" ( x ) );
+	return x;
+}
+
+
+// Near figures show their relief too. The first pass leaves out their
+// strongest light and notes what it adds. DrawFigures draws that later: first
+// the normal map, for which the PVR computes how bright each texel is, into
+// the alpha of the picture, then the light of the corners, times that alpha.
+// A flat normal gives FLAT and the light is stronger by as much, so with and
+// without are equally bright.
+const int	MAX_FIGURE_CORNERS = 1536;	// per frame
+const float	FIGURE_REACH = 200.0f;		// not for hands and weapons: unfiltered it looks like bricks that near
+const float	FLAT = 0.625f;
+struct FigureCorner { unsigned flags; float x, y, w, u, v; unsigned color, bump; };
+struct Figures {
+	FigureCorner *	corners;
+	struct { int material, first; } parts[64];
+	int			num, numCorners;
+	int			material;		// of what is drawn now, -1: no relief
+} figures;
+struct FigureLight { short turn; byte flat; bool done, calm; unsigned head, color; } figureLight[MAX_CHUNK_VERTS];
+idCVar r_dcFigureBump( "r_dcFigureBump", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "the light on near figures shows their relief" );
+
+// the light DrawFigures will add to this chunk, or -1
+int ReliefLight( const byte *blob, const SkinChunk &c, float nearest ) {
+	if ( figures.material < 0 || nearest > FIGURE_REACH || figures.numCorners + c.numTris * 2 > MAX_FIGURE_CORNERS || figures.num >= 63 ||
+			fog || highlight || sceneDepth != 1.0f || kept + c.numTris * 48 > FOR_ENTITIES ) {
+		return -1;
+	}
+	const Material &m = materials[figures.material];
+	if ( !( (const SkinVertex *)( blob + c.verts ) )->along || !m.bump || m.mode != OPAQUE_MODE || ( m.flags & ( FULLBRIGHT | MOVING ) ) || !Texture( m.texture ) || !Texture( bumps[m.bump - 1] ) ) {
+		return -1;
+	}
+	int best = -1;
+	float most = 24.0f;
+	for ( int i = 0; i < lights.num; i++ ) {
+		const float sum = lights.color[i].x + lights.color[i].y + lights.color[i].z;
+		if ( sum > most ) {
+			most = sum;
+			best = i;
+		}
+	}
+	return best;
+}
+
+// What light k adds to a corner. For the four bytes of the normal map see
+// BumpColors.
+ID_INLINE void LightFigure( FigureLight &f, const SkinVertex &v, unsigned rest, float z, const float *l, const idVec3 &own ) {
+	f.done = true;
+	unsigned sum = 0;
+	if ( z > 0.0f ) {
+		for ( int j = 0; j < 3; j++ ) {
+			const int c = rest >> ( 16 - 8 * j ) & 255;
+			const int all = (int)( linearTable[c] + own[j] * z );
+			const int more = (int)( ( lampGamma[Min( all, 1023 )] - c ) * ( 1.08f / FLAT ) );		// the bumps take some
+			sum = sum << 8 | ( more <= 0 ? 0 : Min( more, 255 ) );
+		}
+	}
+	f.color = sum;
+	if ( !( sum & 0xfcfcfc ) ) {
+		f.head = f.turn = f.flat = f.color = 0;
+		return;
+	}
+	// the direction in which s grows, see skin_blob() in world.py
+	const int code = v.along;
+	const float sx = ( ( code & 127 ) - 64 ) * ( 1.0f / 63.0f ), sy = ( ( code >> 7 & 127 ) - 64 ) * ( 1.0f / 63.0f );
+	const float square = Max( 1.0f - sx * sx - sy * sy, 1e-6f );
+	const float sz = code & 0x4000 ? -square * RootInv( square ) : square * RootInv( square );
+	const float nx = v.normal[0], ny = v.normal[1], nz = v.normal[2];
+	const float x = ( l[0] * sx + l[1] * sy + l[2] * sz ) * 127.0f;
+	float y = ( l[1] * nz - l[2] * ny ) * sx + ( l[2] * nx - l[0] * nz ) * sy + ( l[0] * ny - l[1] * nx ) * sz;
+	if ( code & 0x8000 ) {
+		y = -y;
+	}
+	const float by = 255.0f * FLAT / Max( z, 0.35f ), flat = Max( 1.0f - z * z, 1e-6f );
+	f.head = (unsigned)(int)( Min( z, 1.0f ) * by ) << 16;
+	f.flat = (byte)(int)Min( flat * RootInv( flat ) * by, 140.0f );		// physics would want more where the light only grazes
+	f.turn = (int)( idMath::ATan16( y, x ) * ( 128.0f / idMath::PI ) ) & 255;
+}
+
+ID_INLINE void AddCorner( int vertex, unsigned bump, bool last ) {
+	FigureCorner &to = figures.corners[figures.numCorners++];
+	const Out &o = work[vertex];
+	to.flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+	to.x = o.x;
+	to.y = o.y;
+	to.w = o.w * 1.0008f;		// nearly the depth of the first pass, so it is not hidden by it
+	to.u = o.u;
+	to.v = o.v;
+	to.color = figureLight[vertex].color;
+	to.bump = bump;
+}
+
+ID_INLINE unsigned BumpOf( const FigureLight &f, int turn ) {
+	return f.head | f.flat << 8 | turn;
+}
+
+// Notes the triangles of the first pass, which has projected the corners.
+__attribute__( ( optimize( "O2" ) ) ) void NoteFigure( const SkinVertex *verts, int n, const byte *strips, int bytes, int k ) {
+	enum { SKIP, PLAIN, WRAPPED };
+	static byte kinds[1024];
+	const idVec3 own = lights.color[k] * ( 1023.0f / 255.0f );
+	const byte *end = strips + bytes;
+	const float least = twoSided ? -1e30f : leastTurn;
+	int tri = 0;
+	for ( int i = 0; i < n; i++ ) {
+		figureLight[i].done = figureLight[i].calm = false;
+	}
+	for ( const byte *s = strips; s < end && *s >= 3; s += *s + 1 ) {
+		for ( int i = 3; i <= *s && tri < 1024; i++ ) {
+			const int v[3] = { s[i - 2], s[i - 1], s[i] };
+			const Out &a = work[v[0]], &b = work[v[1]], &c = work[v[2]];
+			const float turned = Turn( a, b, c );
+			byte &kind = kinds[tri++];
+			kind = SKIP;
+			if ( ( a.out & b.out & c.out ) || ( i & 1 ? turned : -turned ) <= least ) {
+				continue;
+			}
+			for ( const int at : v ) {
+				if ( !figureLight[at].done ) {
+					LightFigure( figureLight[at], verts[at], work[at].color, normals[at][k], skinJoints[verts[at].joint].light[k], own );
+				}
+			}
+			FigureLight &fa = figureLight[v[0]], &fb = figureLight[v[1]], &fc = figureLight[v[2]];
+			if ( !( fa.color | fb.color | fc.color ) ) {
+				continue;
+			}
+			// The byte with the direction does not go on from 255 to 0.
+			const int db = (signed char)( fb.turn - fa.turn ), dc = (signed char)( fc.turn - fa.turn );
+			const int low = fa.turn + Min( Min( db, dc ), 0 ), high = fa.turn + Max( Max( db, dc ), 0 );
+			kind = low < 0 || high > 255 ? WRAPPED : PLAIN;
+			// The PVR cannot turn it far within a triangle either: there the relief fades out.
+			if ( high - low > 80 || ( low < 0 && Min( -low, high ) > 20 ) || ( high > 255 && Min( 256 - low, high - 256 ) > 20 ) ) {
+				fa.calm = fb.calm = fc.calm = true;
+				kind = PLAIN;
+			}
+		}
+	}
+	for ( int i = 0; i < n; i++ ) {
+		if ( figureLight[i].calm ) {
+			figureLight[i].flat = 0;
+		}
+	}
+	const int first = figures.numCorners, count = tri;
+	tri = 0;
+	for ( const byte *s = strips; s < end && *s >= 3; s += *s + 1 ) {
+		bool open = false;
+		for ( int i = 3; i <= *s && tri < count && figures.numCorners < MAX_FIGURE_CORNERS - 3; i++ ) {
+			const int kind = kinds[tri++];
+			if ( kind == SKIP ) {
+				open = false;
+				continue;
+			}
+			const FigureLight &fa = figureLight[s[i - 2]], &fb = figureLight[s[i - 1]], &fc = figureLight[s[i]];
+			if ( kind == WRAPPED ) {
+				const int db = (signed char)( fb.turn - fa.turn ), dc = (signed char)( fc.turn - fa.turn );
+				const int low = fa.turn + Min( Min( db, dc ), 0 ), high = fa.turn + Max( Max( db, dc ), 0 );
+				const int at = low < 0 ? ( -low > high ? fa.turn + 256 : fa.turn ) : ( 256 - low > high - 256 ? fa.turn : fa.turn - 256 );
+				open = false;
+				AddCorner( s[i - 2], BumpOf( fa, idMath::ClampInt( 0, 255, at ) ), false );
+				AddCorner( s[i - 1], BumpOf( fb, idMath::ClampInt( 0, 255, at + db ) ), false );
+				AddCorner( s[i], BumpOf( fc, idMath::ClampInt( 0, 255, at + dc ) ), true );
+				continue;
+			}
+			if ( open ) {
+				figures.corners[figures.numCorners - 1].flags = PVR_CMD_VERTEX;
+			} else {
+				AddCorner( s[i - 2], BumpOf( fa, fa.turn ), false );
+				AddCorner( s[i - 1], BumpOf( fb, fb.turn ), false );
+				open = true;
+			}
+			AddCorner( s[i], BumpOf( fc, fc.turn ), true );
+		}
+	}
+	if ( figures.numCorners > first ) {
+		kept += ( figures.numCorners - first ) * 64;
+		if ( !figures.num || figures.parts[figures.num - 1].material != figures.material ) {
+			figures.parts[figures.num].material = figures.material;
+			figures.parts[figures.num++].first = first;
+		}
+	}
+}
+
+template<bool BUMP>
+void SendFigure( int first, int last ) {
+	for ( const FigureCorner *c = figures.corners + first, *end = figures.corners + last; c < end; c++ ) {
+		unsigned *to = (unsigned *)pvr_dr_target();
+		const unsigned *from = (const unsigned *)c;
+		to[0] = from[0];
+		to[1] = from[1];
+		to[2] = from[2];
+		to[3] = from[3];
+		if ( __builtin_expect( scaled, 0 ) ) {
+			( (float *)to )[1] = c->x * scaleX;
+			( (float *)to )[2] = c->y * scaleY;
+		}
+		to[4] = from[4];
+		to[5] = from[5];
+		to[6] = BUMP ? 0 : from[6];
+		to[7] = BUMP ? from[7] : 0;
+		pvr_dr_commit( to );
+		if ( !( (size_t)c & 31 ) ) {
+			__builtin_prefetch( c + 2 );
+		}
+	}
+}
+
+void DrawFigures( void ) {
+	figures.parts[figures.num].first = figures.numCorners;
+	for ( int i = 0; i < figures.num; i++ ) {
+		const int first = figures.parts[i].first, last = figures.parts[i + 1].first;
+		Material m = materials[figures.parts[i].material];
+		const Resource *bump = Texture( bumps[m.bump - 1] );
+		if ( bump ) {
+			NormalMapHeader( bump );
+			SendFigure<true>( first, last );
+		}
+		m.mode = ADD;
+		litPass = bump ? LIT_RELIEF : LIT;
+		if ( SubmitHeader( m, false, PVR_LIST_TR_POLY ) ) {
+			SendFigure<false>( first, last );
+		}
+	}
+	litPass = NOT_LIT;
+	figures.num = figures.numCorners = 0;
+}
 
 __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, const SkinChunk &c, const idRenderEntityLocal *e, bool bright ) {
 	TIME_PART( PART_SKIN );
@@ -1412,10 +2212,32 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, cons
 	if ( farthest < NEAR_Z ) {
 		return;				// behind the viewer
 	}
+	bool clip = nearest < NEAR_Z;
+	int relief = -1;
 	if ( !bright ) {
-		ShadeAngles( n );
+		relief = clip ? -1 : ReliefLight( blob, c, nearest );
+		if ( relief >= 0 ) {
+			const idVec3 color = lights.color[relief];
+			lights.color[relief].Zero();
+			ShadeAngles( n );
+			lights.color[relief] = color;
+			for ( int i = 0; i < n; i++ ) {
+				work[i].color &= 0xffffff;		// the alpha of the picture is for the relief
+			}
+		} else {
+			ShadeAngles( n );
+		}
 	}
-	EmitStrips( blob + c.strips, c.stripBytes, n, nearest < NEAR_Z );
+	if ( anim.quads == DFRM_FLARE ) {
+		return;			// only on lamps
+	}
+	if ( anim.matrix || anim.quads ) {
+		clip = AnimateChunk( blob + c.strips, c.stripBytes, n, clip );
+	}
+	EmitStrips( blob + c.strips, c.stripBytes, n, clip );
+	if ( relief >= 0 ) {
+		NoteFigure( (const SkinVertex *)( blob + c.verts ), n, blob + c.strips, c.stripBytes, relief );
+	}
 }
 
 bool WithinEdge( const idVec3 &p, const idVec3 &a, const idVec3 &b, float radiusSqr ) {
@@ -1557,6 +2379,9 @@ __attribute__( ( optimize( "O2" ) ) ) int DrawRun( const V *verts, const I *inde
 	if ( !bright ) {
 		ShadeNormals( corners );
 	}
+	if ( fog ) {
+		FogCorners( work, corners );
+	}
 	const Out *from = work - low;
 	if ( clip ) {
 		for ( int i = 0; i < num; i += 3 ) {
@@ -1597,6 +2422,65 @@ int DrawRuns( const V *verts, const I *indexes, int numIndexes, bool bright ) {
 	return done;
 }
 
+// A model of quads that face the viewer, four vertices each. False: it is none.
+template<class V, class I>
+bool DrawQuads( const V *verts, const I *indexes, int numVerts, int numIndexes, bool bright ) {
+	if ( ( numVerts & 3 ) || numIndexes != numVerts / 4 * 6 ) {
+		return false;
+	}
+	for ( int i = 0; i < numVerts; i += 4, indexes += 6 ) {
+		for ( int k = 0; k < 6; k++ ) {
+			if ( (unsigned)( (int)indexes[k] - i ) > 3 ) {
+				return i != 0;
+			}
+		}
+		for ( int k = 0; k < 4; k++ ) {
+			Corner3( verts[i + k], work[k], normals[k] );
+			work[k].color = brightColor;
+		}
+		if ( !bright ) {
+			ShadeNormals( 4 );
+		}
+		// the corner that only the second triangle has lies across from the one only the first has
+		int only = 6 - ( indexes[0] - i ) - ( indexes[1] - i ) - ( indexes[2] - i ), other = 6 - ( indexes[3] - i ) - ( indexes[4] - i ) - ( indexes[5] - i );
+		int side[2], n = 0;
+		for ( int k = 0; k < 4 && n < 2; k++ ) {
+			if ( k != only && k != other ) {
+				side[n++] = k;
+			}
+		}
+		if ( only == other ) {
+			return i != 0;
+		}
+		Out *q[4] = { &work[other], &work[side[0]], &work[side[1]], &work[only] };
+		if ( anim.quads == DFRM_FLARE ) {
+			// the corner across from the last one first, the direction stays
+			const Out *f[4] = { &work[indexes[0] - i], &work[indexes[1] - i], &work[indexes[2] - i], &work[only] };
+			while ( f[0] != q[0] ) {
+				const Out *t = f[0];
+				f[0] = f[1];
+				f[1] = f[2];
+				f[2] = t;
+			}
+			DrawFlare( f, anim.spread );
+			continue;
+		}
+		TurnQuad( q, anim.quads );
+		if ( anim.matrix ) {
+			for ( int k = 0; k < 4; k++ ) {
+				MoveTexture( work[k] );
+			}
+		}
+		if ( fog ) {
+			FogCorners( work, 4 );
+		}
+		twoSided = true;
+		EmitClipped( *q[0], *q[1], *q[2] );
+		EmitClipped( *q[2], *q[1], *q[3] );
+	}
+	return true;
+}
+
 void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool bright ) {
 	TIME_PART( PART_MODEL );
 	if ( tri->dcVideo ) {
@@ -1612,7 +2496,10 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 	if ( !bright ) {
 		SetupLights( e );
 	}
-	const int before = DrawRuns( tri->verts, tri->indexes, tri->numIndexes, bright );
+	if ( anim.quads && DrawQuads( tri->verts, tri->indexes, tri->numVerts, tri->numIndexes, bright ) ) {
+		return;
+	}
+	const int before = anim.matrix ? 0 : DrawRuns( tri->verts, tri->indexes, tri->numIndexes, bright );
 	for ( int i = before; i + 2 < tri->numIndexes; i += 3 ) {
 		const Out *t[3];
 		Out spare[2];
@@ -1632,6 +2519,12 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 				o.u = v.st.x;
 				o.v = v.st.y;
 				o.color = bright ? brightColor : Shade( v.normal );
+				if ( anim.matrix ) {
+					MoveTexture( o );
+				}
+				if ( fog ) {
+					FogCorners( &o, 1 );
+				}
 			}
 			t[k] = &o;
 		}
@@ -1728,7 +2621,10 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 	if ( !bright ) {
 		SetupLights( e );
 	}
-	const int before = DrawRuns( verts, indexes, head.numIndexes, bright );
+	if ( anim.quads && DrawQuads( verts, indexes, head.numVerts, head.numIndexes, bright ) ) {
+		return;
+	}
+	const int before = anim.matrix ? 0 : DrawRuns( verts, indexes, head.numIndexes, bright );
 	for ( int i = before; i + 2 < head.numIndexes; i += 3 ) {
 		const Out *t[3];
 		Out spare[2];
@@ -1748,6 +2644,12 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 				o.u = v.st[0];
 				o.v = v.st[1];
 				o.color = bright ? brightColor : Shade( idVec3( v.normal[0], v.normal[1], v.normal[2] ) * ( 1.0f / 127.0f ) );
+				if ( anim.matrix ) {
+					MoveTexture( o );
+				}
+				if ( fog ) {
+					FogCorners( &o, 1 );
+				}
 			}
 			t[k] = &o;
 		}
@@ -2089,7 +2991,7 @@ void MeasureThing( ShadowThing &m, const byte *blob, const idRenderModel *model 
 		}
 		int filled = 0;
 		for ( int k = 0; k < GRID * GRID; k++ ) {
-			filled += seen[n][0][k];
+			filled += seen[n][k / GRID][k % GRID];
 		}
 		if ( filled < GRID * GRID / 2 ) {
 			continue;
@@ -2332,6 +3234,17 @@ void SubmitVolume( const Out *nearer, const Out *farther, const int *away ) {
 	if ( volumeTris < 4 ) {
 		return;
 	}
+	if ( scaled ) {
+		for ( int i = 0; i < volumeTris; i++ ) {
+			pvr_modifier_vol_t &t = volume[i];
+			t.ax *= scaleX;
+			t.bx *= scaleX;
+			t.cx *= scaleX;
+			t.ay *= scaleY;
+			t.by *= scaleY;
+			t.cy *= scaleY;
+		}
+	}
 	pvr_mod_hdr_t header __attribute__( ( aligned( 32 ) ) );
 	pvr_mod_compile( &header, PVR_LIST_OP_MOD, PVR_MODIFIER_OTHER_POLY, PVR_CULLING_NONE );
 	pvr_prim( &header, sizeof( header ) );
@@ -2414,8 +3327,8 @@ void DrawShadows( void ) {
 const int	MAX_BEAMS = 4;
 const int	MAX_LIT = 80;
 const int	MAX_LIT_TRIS = 600;		// per frame, only what is seen counts
-const float	RELIEF_REACH = 350.0f;		// too fine to be seen beyond
 const float	RELIEF_DEPTH = 1.5f;		// 1: as steep as the normal map says
+const float	RELIEF_REACH = 350.0f;		// too fine to be seen beyond
 
 struct Beam {
 	bool	point;
@@ -2452,17 +3365,20 @@ void FindBeams( const idRenderWorldLocal *world, int viewID ) {
 	}
 	for ( int i = 0; i < world->lightDefs.Num(); i++ ) {
 		const idRenderLightLocal *l = world->lightDefs[i];
-		if ( !l || !l->parms.lightId || ( l->parms.allowLightInViewID && l->parms.allowLightInViewID != viewID ) ||
+		if ( !l || ( !l->parms.lightId && !l->parms.dcMoved ) || ( l->lightShader && ( l->lightShader->IsFogLight() || l->lightShader->IsBlendLight() ) ) || ( l->parms.allowLightInViewID && l->parms.allowLightInViewID != viewID ) ||
 				( l->parms.suppressLightInViewID && l->parms.suppressLightInViewID == viewID ) ) {
 			continue;
 		}
 		const renderLight_t &p = l->parms;
 		Beam b;
 		b.eye = view.origin;
-		b.rank = p.lightId == DC_LIGHTID_MOVING ? 0.0f : 1e9f;
+		b.rank = p.lightId == DC_LIGHTID_MOVING || p.dcMoved ? 0.0f : 1e9f;
 		b.point = p.pointLight;
 		b.origin = l->globalLightOrigin;
 		b.color.Set( p.shaderParms[0], p.shaderParms[1], p.shaderParms[2] );
+		if ( p.dcMoved ) {
+			b.color = LightColor( world->lightDefs[i] );		// it may flicker
+		}
 		// some are three times as bright, which would leave a flat white spot
 		b.color *= 330.0f / Max( 1.0f, Max3( b.color.x, b.color.y, b.color.z ) );
 		if ( b.point ) {
@@ -2579,11 +3495,6 @@ void AddLit( const byte *blob, const Chunk *c, const idRenderEntityLocal *e, con
 	}
 }
 
-ID_INLINE float RootInv( float x ) {		// 1 / sqrt( x )
-	__asm__( "fsrra %0" : "+f" ( x ) );
-	return x;
-}
-
 ID_INLINE void Unit( idVec3 &v ) {
 	v *= RootInv( Max( v.LengthSqr(), 1e-12f ) );
 }
@@ -2668,19 +3579,7 @@ void FlushRelief( void ) {
 	if ( !numRelief ) {
 		return;
 	}
-	pvr_poly_cxt_t ctx;
-	pvr_poly_hdr_t hdr;
-	// The PVR cannot filter normal maps.
-	pvr_poly_cxt_txr( &ctx, PVR_LIST_TR_POLY, bumpTexture->format & ~( 1u << 31 ), bumpTexture->side, bumpTexture->side, bumpTexture->base, PVR_FILTER_NONE );
-	ctx.txr.mipmap = ( (unsigned)bumpTexture->format >> 31 ) != 0;
-	ctx.txr.env = PVR_TXRENV_MODULATE;
-	ctx.gen.specular = PVR_SPECULAR_ENABLE;
-	ctx.gen.culling = PVR_CULLING_NONE;
-	ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
-	ctx.blend.src = PVR_BLEND_ONE;
-	ctx.blend.dst = PVR_BLEND_ONE;
-	pvr_poly_compile( &hdr, &ctx );
-	pvr_prim( &hdr, sizeof( hdr ) );
+	NormalMapHeader( bumpTexture );
 	twoSided = ( bumpMaterial->flags & TWOSIDED ) != 0;
 	for ( int i = 0; i < numRelief; i++ ) {
 		Relief &r = relief[i];
@@ -2893,8 +3792,14 @@ void DrawLit( void ) {
 		const Vertex *v = (const Vertex *)( l.blob + c.data );
 		const CoarseChunk *coarse = Coarse( l.blob, c );
 		const int n = coarse ? c.numCoarse : Min( (int)c.numVerts, MAX_CHUNK_VERTS );
+		const bool below = water.num && BelowWater( c, current );
 		for ( int k = 0; k < n; k++, v++ ) {
 			verts[k].p.Set( c.origin[0] + v->xyz[0] * 0.125f, c.origin[1] + v->xyz[1] * 0.125f, c.origin[2] + v->xyz[2] * 0.125f );
+			float dx, dy;
+			if ( below && Sway( verts[k].p.x, verts[k].p.y, verts[k].p.z, ( verts[k].p - view.origin ) * view.axis[0], dx, dy ) ) {
+				verts[k].p.x += dx;
+				verts[k].p.y += dy;
+			}
 			verts[k].n.Zero();
 			verts[k].u = v->st[0] * ( 1.0f / 1024.0f );
 			verts[k].v = v->st[1] * ( 1.0f / 1024.0f );
@@ -2989,7 +3894,22 @@ void DrawLit( void ) {
 
 // ----------------------------------------------------------------- entities
 
-bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *planes = clipPlanes ) {
+const int	MAX_HAZE = 20;
+const int	HAZE_CELLS = 5;
+const float	LEAST_HAZE = 1.5f;		// less is not worth it, steam and torches: 2 ms, and Flycast keeps
+								// only 16 bits per pixel then, dark places turn coarse and green
+struct HazePiece { float x[4], y[4], strength; bool ring; };
+struct {
+	HazePiece	list[MAX_HAZE];
+	int			num;
+	bool		shown;			// this frame, else the next one
+	float		magnitude;		// of what is noted now, 0: particles are drawn
+	bool		ring;
+} haze;
+idCVar r_dcHaze( "r_dcHaze", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "hot air and explosions bend the view" );
+void FindHaze( const idParticleStage *stage, const idRenderEntityLocal *e );
+
+bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *planes ) {
 	for ( int i = 0; i < 4; i++ ) {
 		const idPlane &p = planes[i];
 		const float r = idMath::Fabs( p[0] ) * extents.x + idMath::Fabs( p[1] ) * extents.y + idMath::Fabs( p[2] ) * extents.z;
@@ -3000,17 +3920,154 @@ bool CulledBox( const idVec3 &center, const idVec3 &extents, const idPlane *plan
 	return false;
 }
 
+unsigned ImageOffset( idImage *image );
+
+const idMaterial *DeclOf( int index ) {
+	if ( !declOfMaterial.Num() ) {
+		declOfMaterial.AssureSize( numMaterials, -1 );
+		for ( int i = declManager->GetNumDecls( DECL_MATERIAL ) - 1; i >= 0; i-- ) {
+			const Material *found = Find( materials, numMaterials, HashName( declManager->DC_DeclName( DECL_MATERIAL, i ) ) );
+			if ( found ) {
+				declOfMaterial[found - materials] = i;
+				if ( brokenMaterial && brokenMaterial[found - materials] >= 0 ) {
+					declOfMaterial[brokenMaterial[found - materials]] = i;
+				}
+			}
+		}
+	}
+	return declOfMaterial[index] < 0 ? NULL :
+		static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, declOfMaterial[index] ) );
+}
+
+// The converter marks passes whose stage has a condition, a color or a matrix,
+// and materials that face the viewer. The engine evaluates those for the entity,
+// as on the PC. Returns false if nothing is to be drawn.
+bool Animate( int index, bool glow, const idRenderEntityLocal *e ) {
+	const Material &m = materials[index];
+	memset( &anim, 0, sizeof( anim ) );
+	if ( !( ( glow ? m.glowFlags : m.flags ) & MOVING ) ) {
+		return true;
+	}
+	static struct { int frame, material; const idRenderEntityLocal *e; bool drawn; Animation a; } cache[32];
+	auto &c = cache[( index * 2 + glow ) & 31];
+	if ( c.frame == frame && c.material == index * 2 + glow && c.e == e ) {
+		anim = c.a;
+		return c.drawn;
+	}
+	c.frame = frame;
+	c.material = index * 2 + glow;
+	c.e = e;
+	c.drawn = true;
+	c.a = anim;
+	const idMaterial *mat = DeclOf( index );
+	if ( !mat ) {
+		return true;
+	}
+	static float evaluated[256];
+	static const float standard[MAX_ENTITY_SHADER_PARMS] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	const float *regs = mat->ConstantRegisters();
+	if ( !regs ) {
+		if ( mat->GetNumRegisters() > 256 ) {
+			return true;
+		}
+		mat->EvaluateRegisters( evaluated, e ? e->parms.shaderParms : standard, &picView, e ? e->parms.referenceSound : NULL );
+		regs = evaluated;
+	}
+	if ( mat->Deform() == DFRM_SPRITE || mat->Deform() == DFRM_TUBE ) {
+		c.a.quads = mat->Deform();
+	} else if ( mat->Deform() == DFRM_FLARE ) {
+		c.a.quads = DFRM_FLARE;
+		c.a.spread = regs[mat->GetDeformRegister( 0 )];
+	}
+	const int mode = glow ? m.glowMode : m.mode;
+	const shaderStage_t *stage = NULL;
+	for ( int i = 0; i < mat->GetNumStages(); i++ ) {
+		const shaderStage_t *s = mat->GetStage( i );
+		if ( s->lighting == SL_BUMP || s->lighting == SL_SPECULAR || !s->texture.image || ImageOffset( s->texture.image ) != ( glow ? m.glow : m.texture ) ) {
+			continue;
+		}
+		if ( !stage || regs[stage->conditionRegister] == 0.0f ) {
+			stage = s;
+		}
+	}
+	if ( stage ) {
+		// what is solid stays, there would be a hole
+		c.drawn = regs[stage->conditionRegister] != 0.0f || mode == OPAQUE_MODE;
+		if ( stage->texture.hasMatrix ) {
+			c.a.matrix = true;
+			for ( int i = 0; i < 2; i++ ) {
+				for ( int j = 0; j < 3; j++ ) {
+					c.a.m[i][j] = regs[stage->texture.matrix[i][j]];
+				}
+				c.a.m[i][2] -= idMath::Floor( c.a.m[i][2] );
+			}
+		}
+		if ( mode != GLASS ) {
+			float rgba[4];
+			for ( int i = 0; i < 4; i++ ) {
+				rgba[i] = idMath::ClampFloat( 0.0f, 1.0f, regs[stage->color.registers[i]] );
+			}
+			const float scale = mode == ADD && ( stage->drawStateBits & GLS_SRCBLEND_BITS ) == GLS_SRCBLEND_SRC_ALPHA ? rgba[3] : 1.0f;
+			c.a.colored = true;
+			c.a.vertexColor = stage->vertexColor != SVC_IGNORE;
+			c.a.color = PVR_PACK_COLOR( rgba[3], rgba[0] * scale, rgba[1] * scale, rgba[2] * scale );
+			if ( ( mode == ADD && !( c.a.color & 0xffffff ) ) || ( mode == BLEND && !( c.a.color >> 24 ) ) ) {
+				c.drawn = false;
+			}
+		}
+	}
+	anim = c.a;
+	return c.drawn;
+}
+
+// Header and color of a pass, false: not drawn
+bool SubmitPass( const Material &m, int index, bool glow, const idRenderEntityLocal *e, pvr_list_t list ) {
+	if ( !Animate( index, glow, e ) || !SubmitHeader( m, glow, list ) ) {
+		return false;
+	}
+	if ( anim.colored ) {
+		brightColor = ( glow ? m.glowFlags : m.flags ) & BLACK ? anim.color & 0xff000000u : anim.color;
+	}
+	const Resource *t = anim.matrix ? Texture( glow ? m.glow : m.texture ) : NULL;
+	if ( t && t->grid ) {
+		// The matrix picks a picture of a strip, but the converter has put 16 of
+		// them in rows (strip_to_grid in pipeline.py).
+		float ( *a )[3] = anim.m;
+		const float pictures = 1.0f / Max( idMath::Sqrt( a[0][0] * a[0][0] + a[0][1] * a[0][1] ), 0.001f );
+		const float middle = 0.5f * ( a[0][0] + a[0][1] );
+		const float at = middle + a[0][2] - idMath::Floor( middle + a[0][2] );
+		const int cell = Min( (int)( at * t->grid * t->grid ), t->grid * t->grid - 1 );
+		const float down = 0.5f * ( a[1][0] + a[1][1] ), size = 0.97f / t->grid;		// without the edge
+		for ( int i = 0; i < 2; i++ ) {
+			a[0][i] *= pictures * size;
+			a[1][i] *= size;
+		}
+		a[0][2] = ( cell % t->grid + 0.5f ) / t->grid - middle * pictures * size;
+		a[1][2] = ( cell / t->grid + 0.5f ) / t->grid - down * size;
+	}
+	return true;
+}
+
 // every material pass of an item: opaque now, the rest later
 template<class DrawFn>
 void Passes( int material, int kind, const byte *blob, const void *item, const idRenderEntityLocal *entity, DrawFn draw ) {
+	if ( entity && brokenMaterial && entity->parms.shaderParms[SHADERPARM_MODE] != 0.0f && brokenMaterial[material] >= 0 ) {
+		material = brokenMaterial[material];
+	}
 	const Material &m = materials[material];
 	const int list = ListOf( m.mode );
 	if ( kept > keepAtMost ) {
 		return;
 	}
+	if ( m.mode == SKY ) {
+		if ( skySeen < 0 || m.bump ) {
+			skySeen = material;
+		}
+		return;
+	}
 	receivesShadow = kind != 1 && !throwsShadow && !( entity && entity->parms.weaponDepthHack );
 	if ( list < 0 ) {
-		if ( SubmitHeader( m, false, PVR_LIST_OP_POLY ) ) {
+		if ( SubmitPass( m, material, false, entity, PVR_LIST_OP_POLY ) ) {
 			draw( ( m.flags & FULLBRIGHT ) != 0 );
 		}
 	} else {
@@ -3058,12 +4115,19 @@ void DrawBlob( const byte *blob, const idRenderEntityLocal *e, const portalArea_
 		if ( numBeams && materials[c->material].mode <= PUNCH && !( materials[c->material].flags & FULLBRIGHT ) ) {
 			AddLit( blob, c, e, center, ext );
 		}
+		if ( numFogs ) {
+			const float r = e ? ext.Length() : 0.0f;
+			const int n = FogAt( center, e ? idVec3( r, r, r ) : ext );
+			fog = n ? &fogs[n - 1] : NULL;
+		}
+		swaying = water.num && BelowWater( *c, e );
 		Passes( c->material, 0, blob, c, e, [&]( bool bright ) { DrawChunk( blob, *c, bright ); } );
+		swaying = false;
 	}
 }
 
 void SetEntityMatrix( const idRenderEntityLocal *e ) {
-	depthScale = 1.0f;
+	depthScale = sceneDepth;
 	highlight = 0;
 	if ( !e ) {
 		LoadMatrix( vec3_origin, mat3_identity, 1.0f );
@@ -3076,6 +4140,15 @@ void SetEntityMatrix( const idRenderEntityLocal *e ) {
 	highlight = (int)( idMath::ClampFloat( 0.0f, 1.0f, e->parms.shaderParms[11] ) * 256.0f );
 #endif
 	LoadMatrix( e->parms.origin, e->parms.axis, 1.0f );
+}
+
+// NULL for a monitor without a GUI
+idUserInterface *GuiOf( const idMaterial *m, const renderEntity_t &p ) {
+	if ( m->GlobalGui() ) {
+		return m->GlobalGui();
+	}
+	const int n = m->GetEntityGui();
+	return n >= 1 && n <= MAX_RENDERENTITY_GUI ? p.gui[n - 1] : NULL;
 }
 
 void DrawEntity( idRenderEntityLocal *e, int viewID ) {
@@ -3095,6 +4168,8 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 			return;
 		}
 	}
+	const int f = numFogs && !p.weaponDepthHack ? FogAt( center, idVec3( radius, radius, radius ) ) : 0;
+	fog = f ? &fogs[f - 1] : NULL;
 	const unsigned hash = HashName( p.hModel->Name() );
 	if ( Find( mapFile.entries, mapFile.num, hash ) ) {
 		const byte *blob = Blob( mapFile, hash );
@@ -3126,6 +4201,10 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 			c += num;
 			num = numCoarse;
 		}
+		if ( numHits ) {
+			MakeWounds( e );
+		}
+		NoteWounds( e, hash, blob, (int)( c - (const SkinChunk *)( blob + 32 ) ), num );
 		unsigned skinned = 0;			// the chunks of a material follow each other
 		int skin = -1;
 		for ( int i = 0; i < num; i++, c++ ) {
@@ -3140,10 +4219,19 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 				material = skin;
 			}
 			if ( material < 0 || material >= numMaterials ) {
+				if ( p.weaponDepthHack && p.gui[0] && c->name != skinned ) {
+					skinned = c->name;
+					const idMaterial *m = declManager->FindMaterial( (const char *)( blob + c->name ), false );
+					if ( m && m->HasGui() ) {
+						Defer( 1, 8, blob, c, e, 0, false );
+					}
+				}
 				continue;
 			}
+			figures.material = r_dcBump.GetBool() && !p.weaponDepthHack && r_dcFigureBump.GetBool() && ( figures.corners || ( figures.corners = (FigureCorner *)Mem_Alloc16( MAX_FIGURE_CORNERS * sizeof( FigureCorner ) ) ) ) && !( brokenMaterial && p.shaderParms[SHADERPARM_MODE] != 0.0f && brokenMaterial[material] >= 0 ) ? material : -1;
 			Passes( material, 1, blob, c, e, [&]( bool bright ) { DrawSkinChunk( blob, *c, e, bright ); } );
 		}
+		figures.material = -1;
 		return;
 	}
 	if ( const idDeclParticle *system = p.hModel->DC_ParticleSystem() ) {
@@ -3155,12 +4243,25 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 			const int material = MaterialIndex( stage->material );
 			if ( material >= 0 ) {
 				Defer( 1, 4, NULL, stage, e, material, false );
+			} else if ( sceneDepth == 1.0f && r_dcHaze.GetBool() ) {
+				FindHaze( stage, e );
 			}
 		}
 		return;
 	}
 	if ( p.hModel->IsDynamicModel() != DM_STATIC ) {
-		return;		// beams, sprites, liquids: not yet
+		const char *name = p.hModel->Name();
+		if ( !idStr::Icmp( name, "_BEAM" ) || !idStr::Icmp( name, "_SPRITE" ) ) {
+			const idMaterial *m = R_RemapShaderBySkin( tr.defaultMaterial, p.customSkin, p.customShader );
+			const int material = m && m->IsDrawn() ? MaterialIndex( m ) : -1;
+			if ( material >= 0 && materials[material].mode != SKY ) {
+				Defer( 1, 6, NULL, NULL, e, material, false );
+				if ( materials[material].glow ) {
+					Defer( 1, 6, NULL, NULL, e, material, true );
+				}
+			}
+		}
+		return;		// liquids: not yet
 	}
 	R_DC_MoveGeometry( p.hModel );		// loaded after the map
 	throwsShadow = AddThing( e, hash, NULL, viewID );
@@ -3173,11 +4274,7 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		const idMaterial *m = R_RemapShaderBySkin( s->shader, p.customSkin, p.customShader );
 		const srfTriangles_t *tri = s->geometry;
 		if ( m && m->HasGui() ) {
-			idUserInterface *gui = m->GlobalGui();
-			if ( !gui && m->GetEntityGui() >= 1 && m->GetEntityGui() <= MAX_RENDERENTITY_GUI ) {
-				gui = p.gui[m->GetEntityGui() - 1];
-			}
-			if ( gui ) {
+			if ( idUserInterface *gui = GuiOf( m, p ) ) {
 				Defer( 1, 3, (const byte *)gui, tri, e, 0, false );
 			}
 			continue;
@@ -3229,8 +4326,9 @@ uint64_t	hudBegin;
 #endif
 
 // GUIs in the world, monitors above all, are evaluated a few times a second.
-// In between, their pictures are placed again from this record, which is a ring:
-// what is recorded overwrites what is oldest. A record is a row of batches with
+// In between, their pictures are placed again from this record. A new one goes
+// where none of a GUI in view is, or it would have to be evaluated again at once;
+// without such a place it is a ring. A record is a row of batches with
 // PlacedCorners. A rectangle takes two, those of its diagonal.
 struct PlacedCorner { short x, y, u, v; };	// 1/32 pixel, 1/4096 or 1/256
 const int	MAX_GUI_BYTES = 80 * 1024;
@@ -3238,6 +4336,7 @@ const int	MAX_GUI_RECORD = 40 * 1024;
 struct GuiRecord {
 	const idUserInterface *	gui;
 	int			at, used;		// in the ring
+	int			need;			// place to look for
 	int			time;			// when it was evaluated
 	int			cost;			// us it took
 	int			lastUsed;		// frame
@@ -3252,6 +4351,7 @@ struct GuiRecords {
 	GuiRecord	list[24];
 	GuiRecord *	recording;
 	int			last;			// batch
+	int			room;			// from the start of the record
 	bool		failed;
 	int			spent;			// us for evaluating in this frame
 	const GuiRecord *turn;		// waited longest in the last frame
@@ -3337,8 +4437,8 @@ void SendBatch( const Batch &b, const Corner *c, float layer ) {
 	for ( int i = 0; i < b.num; i++, c++ ) {
 		pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
 		v->flags = ( b.strip ? i % 4 == 3 : i % 3 == 2 ) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-		v->x = c->x * ( 1.0f / 32.0f );
-		v->y = c->y * ( 1.0f / 32.0f );
+		v->x = c->x * ( 1.0f / 32.0f ) * scaleX;
+		v->y = c->y * ( 1.0f / 32.0f ) * scaleY;
 		v->z = z;
 		v->u = c->u;
 		v->v = c->v;
@@ -3358,19 +4458,32 @@ const Batch *NextBatch( const Batch *b ) {
 	return (const Batch *)( (const byte *)( b + 1 ) + ( ( b->num * sizeof( Corner ) + 31 ) & ~31 ) );
 }
 
+// The letters of a text have material and color in common. What the first one
+// needed is kept for the next ones while a GUI is recorded.
+struct Repeated {
+	const idMaterial *	material;	// NULL: nothing
+	float				color[4];
+	pvr_poly_hdr_t		hdr;
+	unsigned			texture, argb;
+	const Resource *	t;
+} repeated;
+
 // Adds a picture to the record of a GUI.
 void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource *t, unsigned argb, const Out *o, int num, bool strip ) {
 	GuiRecord &g = *guis.recording;
 	if ( strip && idMath::Abs( o[3].x - o[0].x ) * g.pixels < 320.0f && idMath::Abs( o[3].y - o[0].y ) * g.pixels < 320.0f && o[0].x == o[1].x ) {
 		return;			// letters below half a pixel
 	}
-	float u = o[0].u, v = o[0].v, most = 0.0f;
-	for ( int i = 1; i < num; i++ ) {
+	// A texture that repeats may be moved by whole ones to keep the numbers
+	// small. One that ends at its border, such as a turning ring, may not.
+	const bool ends = ( hdr.mode2 & PVR_TA_PM2_UVCLAMP_MASK ) != 0;
+	float u = ends ? 0.0f : o[0].u, v = ends ? 0.0f : o[0].v, most = 0.0f;
+	for ( int i = 1; i < num && !ends; i++ ) {
 		u = Min( u, o[i].u );
 		v = Min( v, o[i].v );
 	}
 	for ( int i = 0; i < num; i++ ) {
-		most = Max( most, Max( o[i].u - u, o[i].v - v ) );
+		most = Max( most, Max( idMath::Fabs( o[i].u - u ), idMath::Fabs( o[i].v - v ) ) );
 	}
 	const bool coarse = most > 6.9f;
 	const float scale = coarse ? 256.0f : 4096.0f;
@@ -3390,7 +4503,7 @@ void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource 
 		l = (Batch *)( data + guis.last );
 	}
 	PlacedCorner *c = (PlacedCorner *)( l + 1 ) + first;
-	if ( (byte *)( c + corners ) > data + MAX_GUI_RECORD ) {
+	if ( (byte *)( c + corners ) > data + guis.room ) {
 		guis.failed = true;
 		return;
 	}
@@ -3407,7 +4520,7 @@ void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource 
 		c->x = (short)( idMath::ClampFloat( -1000.0f, 1000.0f, p.x ) * 32.0f );
 		c->y = (short)( idMath::ClampFloat( -1000.0f, 1000.0f, p.y ) * 32.0f );
 		const float cu = ( p.u - u ) * scale, cv = ( p.v - v ) * scale;
-		guis.failed |= cu > 32767.0f || cv > 32767.0f;		// repeats too often
+		guis.failed |= idMath::Fabs( cu ) > 32767.0f || idMath::Fabs( cv ) > 32767.0f;		// repeats too often
 		c->u = (short)cu;
 		c->v = (short)cv;
 	}
@@ -3472,6 +4585,31 @@ void PlaceRecord( const GuiRecord &g, float pixels ) {
 	pics.sent = false;
 }
 
+// Where a GUI is recorded: a gap between those in view.
+int PlaceFor( const GuiRecord *g ) {
+	const auto fits = [g]( int at ) {
+		if ( at + g->need > MAX_GUI_BYTES ) {
+			return false;
+		}
+		for ( const GuiRecord &x : guis.list ) {
+			if ( &x != g && x.valid && x.lastUsed >= frame - 1 && x.at < at + g->need && x.at + x.used > at ) {
+				return false;
+			}
+		}
+		return true;
+	};
+	if ( fits( 0 ) ) {
+		return 0;
+	}
+	for ( const GuiRecord &x : guis.list ) {
+		const int end = ( x.at + x.used + 31 ) & ~31;
+		if ( &x != g && x.valid && x.lastUsed >= frame - 1 && fits( end ) ) {
+			return end;
+		}
+	}
+	return guis.next + MAX_GUI_RECORD > MAX_GUI_BYTES ? 0 : guis.next;
+}
+
 // The record of a GUI, evaluated again if it is time. NULL: draw it directly.
 GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	const int time = picView.renderView.time;
@@ -3491,6 +4629,7 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 		}
 		memset( g, 0, sizeof( *g ) );
 		g->gui = gui;
+		g->need = 8 * 1024;
 	}
 	g->lastUsed = frame;
 	if ( g->tooLarge && pixels * 1.4f > g->pixels * 0.7f ) {
@@ -3524,14 +4663,13 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	if ( again ) {
 		return g;
 	}
-	if ( guis.next + MAX_GUI_RECORD > MAX_GUI_BYTES ) {
-		guis.next = 0;
-	}
-	// the place of this one is free while it is written, the others lose theirs
+	// the place of this one is free while it is written
 	g->used = 0;
 	g->valid = false;
 	g->pixels = pixels * 1.4f;		// walking up to it does not evaluate it every time
-	g->at = guis.next;
+	g->at = PlaceFor( g );
+	guis.room = Min( MAX_GUI_RECORD, MAX_GUI_BYTES - g->at );
+	repeated.material = NULL;
 	const bool before = missing;
 	missing = false;
 	guis.failed = false;
@@ -3550,16 +4688,19 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	statGuiNew++;
 	statGuiBytes = Max( statGuiBytes, g->used );
 #endif
-	const int end = g->at + ( guis.failed ? MAX_GUI_RECORD : ( g->used + 31 ) & ~31 );
+	const int end = g->at + ( guis.failed ? guis.room : ( g->used + 31 ) & ~31 );
 	for ( GuiRecord &x : guis.list ) {
 		if ( &x != g && x.at < end && x.at + x.used > g->at ) {
 			x.valid = false;
 		}
 	}
 	if ( guis.failed ) {
-		g->tooLarge = true;
+		g->valid = false;
+		g->tooLarge = guis.room == MAX_GUI_RECORD;
+		g->need = MAX_GUI_RECORD;		// the next time
 		return NULL;
 	}
+	g->need = Min( MAX_GUI_RECORD, ( g->used + g->used / 4 + 1024 + 31 ) & ~31 );
 	guis.next = end;
 	return g;
 }
@@ -3603,6 +4744,139 @@ bool HudHook( int time, bool done ) {
 	return true;
 }
 
+void ScreenHeader( pvr_list_t list, pvr_ptr_t mem, bool blend, bool offset = false, bool filter = true ) {
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+	pvr_poly_cxt_txr( &ctx, list, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED | ( screen.width == 640 ? PVR_TXRFMT_X32_STRIDE : 0 ),
+		screen.width == 640 ? 1024 : 512, screen.height == 480 ? 512 : 256, mem, filter || screen.width != 640 ? PVR_FILTER_BILINEAR : PVR_FILTER_NONE );
+	ctx.gen.culling = PVR_CULLING_NONE;
+	ctx.txr.uv_clamp = PVR_UVCLAMP_UV;
+	ctx.txr.env = PVR_TXRENV_MODULATEALPHA;
+	ctx.txr.alpha = PVR_TXRALPHA_DISABLE;
+	ctx.gen.specular = offset ? PVR_SPECULAR_ENABLE : PVR_SPECULAR_DISABLE;
+	if ( blend ) {
+		ctx.gen.alpha = PVR_ALPHA_ENABLE;
+		ctx.blend.src = PVR_BLEND_SRCALPHA;
+		ctx.blend.dst = PVR_BLEND_INVSRCALPHA;
+		ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+	}
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
+	pics.sent = false;
+}
+
+// x, y, s, t: 0..1
+void ScreenCorner( float x, float y, float z, float s, float t, unsigned argb, bool last, unsigned offset = 0 ) {
+	pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
+	v->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+	v->x = x * 640.0f * scaleX;
+	v->y = y * 480.0f * scaleY;
+	v->z = z;
+	v->u = screen.width == 640 ? s * ( 640.0f / 1024.0f ) : s;
+	v->v = screen.height == 480 ? t * ( 480.0f / 512.0f ) : t;
+	v->argb = argb;
+	v->oargb = offset;
+	pvr_dr_commit( v );
+}
+
+// textures/decals/berserk: the frame before, a little larger, everywhere but in
+// a round spot that circles around the middle. How much of it is in the alpha of
+// berserk2.tga; here it comes from the distance, for the corners of a grid.
+// At most 0.75 instead of 0.88: 16 bit round, and every frame adds to that. What
+// Flycast loses by cutting off, half of it is given back.
+void DrawBefore( float strength ) {
+	static const float mask[] = { 0.12f, 0.10f, 0.07f, 0.11f, 0.21f, 0.35f, 0.46f, 0.55f, 0.62f, 0.67f, 0.70f, 0.72f, 0.74f, 0.75f, 0.75f };
+	const int W = 16, H = 12;
+	if ( !scaled || !screen.before || !screen.mem[screen.turn ^ 1] ) {
+		return;
+	}
+	ScreenHeader( PVR_LIST_TR_POLY, screen.mem[screen.turn ^ 1], true, true );
+	const float a = picView.floatTime * 3.0f * idMath::TWO_PI;
+	const float cx = 0.5f - 0.14f * idMath::Sin( a ), cy = 0.5f - 0.14f * idMath::Cos( a );
+	unsigned row[2][W + 1];
+	const float z = ( 1.0f / NEAR_Z ) * depthScale * pics.layer * DC_WORLD_DEPTH;
+	pics.layer += 0.0002f;
+	for ( int y = 0; y <= H; y++ ) {
+		unsigned *now = row[y & 1], *above = row[~y & 1];
+		for ( int x = 0; x <= W; x++ ) {
+			const float dx = (float)x / W - cx, dy = (float)y / H - cy;
+			const float d = Min( idMath::Sqrt( dx * dx + dy * dy ) * 20.0f, 13.99f );
+			const int i = (int)d;
+			now[x] = (unsigned)( ( mask[i] + ( mask[i + 1] - mask[i] ) * ( d - i ) ) * strength * 255.0f ) << 24 | 0xffffff;
+		}
+		for ( int x = 0; y && x <= W; x++ ) {
+			const float sx = (float)x / W, s = 0.5f + ( sx - 0.5f ) * 0.97f;
+			ScreenCorner( sx, (float)( y - 1 ) / H, z, s, 0.5f + ( (float)( y - 1 ) / H - 0.5f ) * 0.97f, above[x], false, 0x030203 );
+			ScreenCorner( sx, (float)y / H, z, s, 0.5f + ( (float)y / H - 0.5f ) * 0.97f, now[x], x == W, 0x030203 );
+		}
+	}
+	kept += H * ( W + 1 ) * 2 * 28;
+	statTris += H * W * 2;
+}
+
+// colorProcess.vfp: the view in one color. The gray in between is left out.
+void TintScreen( float amount, const float *regs, const int color[3] ) {
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+	pvr_poly_cxt_col( &ctx, PVR_LIST_TR_POLY );
+	ctx.gen.culling = PVR_CULLING_NONE;
+	ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+	ctx.blend.src = PVR_BLEND_DESTCOLOR;
+	ctx.blend.dst = PVR_BLEND_ZERO;
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
+	pics.sent = false;
+	unsigned argb = 0xff;
+	for ( int i = 0; i < 3; i++ ) {
+		argb = argb << 8 | idMath::ClampInt( 0, 255, (int)( ( 1.0f + ( regs[color[i]] - 1.0f ) * amount ) * 255.0f ) );
+	}
+	const float z = ( 1.0f / NEAR_Z ) * depthScale * pics.layer * DC_WORLD_DEPTH;
+	pics.layer += 0.0002f;
+	ScreenCorner( 0.0f, 0.0f, z, 0.0f, 0.0f, argb, false );
+	ScreenCorner( 1.0f, 0.0f, z, 0.0f, 0.0f, argb, false );
+	ScreenCorner( 0.0f, 1.0f, z, 0.0f, 0.0f, argb, false );
+	ScreenCorner( 1.0f, 1.0f, z, 0.0f, 0.0f, argb, true );
+}
+
+// Memory for this frame? The large size only if nothing has to go for it.
+bool PrepareScreen() {
+	if ( !screen.wanted ) {
+		// a hit is over in 0.1 s, the next one may follow soon
+		if ( screen.mem[0] && screen.lastUsed < frame - 60 ) {
+			FreeScreen();
+		}
+		screen.before = false;
+		return false;
+	}
+	screen.lastUsed = frame;
+	if ( !screen.mem[0] ) {
+		screen.turn = 0;
+		for ( screen.width = 640; ; screen.width = 512 ) {
+			screen.height = 480;
+			screen.mem[0] = pvr_mem_malloc( screen.width * 480 * 2 );
+			screen.mem[1] = screen.mem[0] && screen.both ? pvr_mem_malloc( screen.width * 480 * 2 ) : NULL;
+			if ( screen.mem[0] && ( !screen.both || screen.mem[1] ) ) {
+				break;
+			}
+			FreeScreen();
+			if ( !screen.game ) {
+				return false;		// no picture gets coarser for some hot air
+			}
+			if ( screen.width == 512 ) {
+				screen.height = 256;
+				screen.mem[0] = AllocVideo( 512 * 256 * 2 );
+				break;
+			}
+		}
+	} else if ( !screen.game && screen.width != 640 ) {
+		return false;
+	}
+	if ( screen.mem[0] && screen.both && !screen.mem[1] ) {
+		screen.mem[1] = AllocVideo( screen.width * screen.height * 2 );
+	}
+	return screen.mem[0] != NULL;
+}
+
 void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numIndexes, const idMaterial *material, const float color[4] ) {
 	static float evaluated[256];
 	float parms[MAX_ENTITY_SHADER_PARMS];
@@ -3611,6 +4885,24 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 	// next one gives that one its strength, the shape of the mask is lost.
 	unsigned mask = 255;
 	OpenTranslucent();
+	const bool rectangle = numIndexes == 6 && indexes[1] == indexes[4] && indexes[2] == indexes[3];
+	if ( guis.recording && !pics.full && rectangle ) {
+		if ( material == repeated.material && !memcmp( color, repeated.color, sizeof( repeated.color ) ) ) {
+			if ( !guis.failed ) {
+				Out o[4];
+				for ( int k = 0; k < 4; k++ ) {
+					const idDrawVert &v = verts[indexes[k == 3 ? 5 : k]];
+					o[k].x = v.xyz.x;
+					o[k].y = v.xyz.y;
+					o[k].u = v.st.x;
+					o[k].v = v.st.y;
+				}
+				RecordPicture( repeated.hdr, repeated.texture, repeated.t, repeated.argb, o, 4, true );
+			}
+			return;
+		}
+	}
+	repeated.material = NULL;
 	if ( !regs ) {
 		if ( material->GetNumRegisters() > 256 ) {
 			return;
@@ -3622,6 +4914,11 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 	}
 	for ( int n = 0; n < material->GetNumStages(); n++ ) {
 		const shaderStage_t &s = *material->GetStage( n );
+		if ( s.newStage && pics.full && s.newStage->numVertexParms == 2 && s.newStage->numFragmentProgramImages == 1 && regs[s.conditionRegister] != 0.0f &&
+				s.newStage->fragmentProgramImages[0] && !idStr::Icmp( s.newStage->fragmentProgramImages[0]->imgName, "_currentRender" ) ) {
+			TintScreen( regs[s.newStage->vertexParms[0][0]], regs, s.newStage->vertexParms[1] );
+			continue;
+		}
 		if ( regs[s.conditionRegister] == 0.0f || s.lighting != SL_AMBIENT || s.newStage || s.texture.texgen != TG_EXPLICIT ||
 				s.texture.cinematic || ( SrcBlend( s.drawStateBits ) == PVR_BLEND_ZERO && DstBlend( s.drawStateBits ) == PVR_BLEND_ONE ) ) {
 			continue;
@@ -3657,6 +4954,9 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 			if ( !t ) {
 				continue;
 			}
+		} else if ( masked && pics.full && !idStr::Icmp( image->imgName, "_scratch" ) ) {
+			DrawBefore( mask * ( 1.0f / 255.0f ) );
+			continue;
 		} else if ( !idStr::Icmp( image->imgName, "_black" ) ) {
 			argb &= 0xff000000u;
 		} else if ( idStr::Icmp( image->imgName, "_white" ) ) {
@@ -3736,7 +5036,7 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 		if ( pics.full ) {
 			hud.recording = false;
 		} else if ( guis.recording ) {
-			const bool strip = numIndexes == 6 && indexes[1] == indexes[4] && indexes[2] == indexes[3];
+			const bool strip = rectangle;
 			for ( int i = 0; i + 2 < numIndexes && !guis.failed; i += strip ? 6 : 3 ) {
 				Out o[4];
 				for ( int k = 0; k < ( strip ? 4 : 3 ); k++ ) {
@@ -3752,6 +5052,14 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 					}
 				}
 				RecordPicture( hdr, t ? ImageOffset( image ) : 0, t, argb, o, strip ? 4 : 3, strip );
+			}
+			if ( strip && material->GetNumStages() == 1 && !s.texture.hasMatrix ) {
+				repeated.material = material;
+				memcpy( repeated.color, color, sizeof( repeated.color ) );
+				repeated.hdr = hdr;
+				repeated.texture = t ? ImageOffset( image ) : 0;
+				repeated.argb = argb;
+				repeated.t = t;
 			}
 			continue;
 		}
@@ -3856,8 +5164,144 @@ void DrawGui( idUserInterface *gui, const srfTriangles_t *tri, const idRenderEnt
 	gui->Redraw( picView.renderView.time );
 }
 
+// Counters on weapons are a flat surface of the animated model.
+void DrawSkinGui( const byte *blob, const SkinChunk &c, const idRenderEntityLocal *e ) {
+	const SkinVertex *v = (const SkinVertex *)( blob + c.verts );
+	const SkinWeight *w = (const SkinWeight *)( blob + c.weights );
+	const byte *strip = blob + c.strips;
+	static idDrawVert verts[8];
+	static glIndex_t indexes[3];
+	if ( c.numVerts > 8 || c.stripBytes < 4 ) {
+		return;
+	}
+	for ( int i = 0; i < c.numVerts; i++, v++ ) {
+		idVec3 p( 0.0f, 0.0f, 0.0f );
+		for ( int k = v->numWeights; k > 0; k--, w++ ) {
+			p += e->parms.joints[w->joint] * idVec4( w->xyz[0] * c.scale, w->xyz[1] * c.scale, w->xyz[2] * c.scale, w->bias * ( 1.0f / 65535.0f ) );
+		}
+		verts[i].xyz = p;
+		verts[i].st.Set( v->st[0] * ( 1.0f / 1024.0f ), v->st[1] * ( 1.0f / 1024.0f ) );
+	}
+	for ( int k = 0; k < 3; k++ ) {
+		indexes[k] = strip[1 + k];
+	}
+	srfTriangles_t tri;
+	memset( &tri, 0, sizeof( tri ) );
+	tri.verts = verts;
+	tri.numVerts = c.numVerts;
+	tri.indexes = indexes;
+	tri.numIndexes = 3;
+	DrawGui( e->parms.gui[0], &tri, e );
+}
+
 // As idRenderModelPrt::InstantiateDynamicModel, but every particle goes to
 // the PowerVR at once, nothing is kept.
+// Hot air and the rings of explosions bend what is behind them. The view goes
+// into a texture first and from there onto the screen, where these places
+// show it once more, a bit beside. The PC looks up how far in a normal map,
+// here waves take its place. What a wall hides is left out; people and
+// things in front of it are not checked.
+
+void NoteHaze( const Out o[4], const idDrawVert *verts, const idRenderEntityLocal *e ) {
+	const float w = ( o[0].w + o[1].w + o[2].w + o[3].w ) * 0.25f;
+	const float fade = Max( Max( verts->color[0], verts->color[1] ), verts->color[2] ) * verts->color[3] * ( 1.0f / ( 255.0f * 255.0f ) );
+	if ( haze.num >= MAX_HAZE || w > 700.0f || fade < 0.05f ) {
+		return;
+	}
+	HazePiece &h = haze.list[haze.num];
+	int out = 15;
+	float left = 1e9f, right = -1e9f;
+	for ( int k = 0; k < 4; k++ ) {
+		if ( o[k].w < NEAR_Z ) {
+			return;
+		}
+		const float inv = 1.0f / o[k].w;
+		h.x[k] = o[k].x * inv * ( 1.0f / 640.0f );
+		h.y[k] = o[k].y * inv * ( 1.0f / 480.0f );
+		out &= ( h.x[k] < 0.0f ) | ( h.x[k] > 1.0f ) << 1 | ( h.y[k] < 0.0f ) << 2 | ( h.y[k] > 1.0f ) << 3;
+		left = Min( left, h.x[k] );
+		right = Max( right, h.x[k] );
+	}
+	// as in heatHaze.vfp: at most 2 % of the picture times the magnitude. Less
+	// than 2 or 3 pixels are not worth the 2 ms.
+	h.strength = Min( view.sx / ( 320.0f * w ), 0.02f ) * haze.magnitude * fade * ( haze.ring ? 1.0f : 0.5f );
+	h.ring = haze.ring;
+	if ( out || right - left < 0.02f || h.strength < 0.004f ) {
+		return;
+	}
+	h.strength = Min( h.strength, ( right - left ) * ( h.ring ? 0.3f : 0.2f ) );
+	const idVec3 mid = ( verts[0].xyz + verts[1].xyz + verts[2].xyz + verts[3].xyz ) * 0.25f * e->parms.axis + e->parms.origin;
+	modelTrace_t trace;
+	static_cast<idRenderWorldLocal *>( gameRenderWorld )->FastWorldTrace( trace, view.origin, mid );
+	if ( ( 1.0f - trace.fraction ) * w < 12.0f ) {		// many begin in the floor
+		haze.num++;
+	}
+}
+
+void DrawHaze( pvr_ptr_t from, float shiftX, float shiftY, unsigned rgb ) {
+	if ( !haze.num ) {
+		return;
+	}
+	ScreenHeader( PVR_LIST_TR_POLY, from, false, true );
+	const float time = picView.floatTime;
+	const unsigned argb = 0xff000000u | rgb, offset = 0x020102 & rgb;
+	const float w = 1.0f - shiftX, h = 1.0f - shiftY;
+	struct Corner { float x, y, s, t; };
+	const auto place = []( const HazePiece &p, float u, float v ) {
+		Corner c;
+		c.x = ( p.x[0] * ( 1.0f - u ) + p.x[1] * u ) * ( 1.0f - v ) + ( p.x[2] * ( 1.0f - u ) + p.x[3] * u ) * v;
+		c.y = ( p.y[0] * ( 1.0f - u ) + p.y[1] * u ) * ( 1.0f - v ) + ( p.y[2] * ( 1.0f - u ) + p.y[3] * u ) * v;
+		return c;
+	};
+	const auto bend = [=]( Corner &c, float dx, float dy ) {
+		c.s = shiftX + idMath::ClampFloat( 0.0f, 1.0f, c.x + dx ) * w;
+		c.t = shiftY + idMath::ClampFloat( 0.0f, 1.0f, c.y + dy ) * h;
+	};
+	const auto send = [=]( const Corner *above, const Corner *now, int num ) {
+		for ( int x = 0; x < num; x++ ) {
+			ScreenCorner( above[x].x, above[x].y, 0.000015f, above[x].s, above[x].t, argb, false, offset );
+			ScreenCorner( now[x].x, now[x].y, 0.000015f, now[x].s, now[x].t, argb, x == num - 1, offset );
+		}
+		kept += num * 2 * 28;
+	};
+	for ( int i = 0; i < haze.num; i++ ) {
+		const HazePiece &p = haze.list[i];
+		if ( p.ring ) {
+			// where vpring2 times vpring1_alpha is not 0, and how much it is there
+			static const float ring[5][2] = { { 0.36f, 0.0f }, { 0.44f, 0.17f }, { 0.53f, 0.42f }, { 0.62f, 0.22f }, { 0.70f, 0.0f } };
+			const int N = 20;
+			Corner row[2][N + 1];
+			for ( int r = 0; r < 5; r++ ) {
+				for ( int k = 0; k <= N; k++ ) {
+					const float a = ( k % N ) * ( idMath::TWO_PI / N );
+					const float x = idMath::Cos16( a ), y = idMath::Sin16( a );
+					Corner &c = row[r & 1][k];
+					c = place( p, 0.5f + 0.5f * ring[r][0] * x, 0.5f + 0.5f * ring[r][0] * y );
+					bend( c, -x * ring[r][1] * p.strength, -y * ring[r][1] * p.strength );
+				}
+				if ( r ) {
+					send( row[~r & 1], row[r & 1], N + 1 );
+				}
+			}
+			continue;
+		}
+		Corner row[2][HAZE_CELLS + 1];
+		for ( int y = 0; y <= HAZE_CELLS; y++ ) {
+			const float v = (float)y / HAZE_CELLS, b = v * 2.0f - 1.0f;
+			for ( int x = 0; x <= HAZE_CELLS; x++ ) {
+				const float u = (float)x / HAZE_CELLS, a = u * 2.0f - 1.0f;
+				Corner &c = row[y & 1][x];
+				c = place( p, u, v );
+				const float in = ( 1.0f - a * a ) * ( 1.0f - b * b ) * p.strength;		// 0 at the edge: no seam
+				bend( c, idMath::Sin( c.y * 40.0f + time * 9.0f ) * in, idMath::Sin( c.x * 31.0f + time * 7.0f ) * in );
+			}
+			if ( y ) {
+				send( row[~y & 1], row[y & 1], HAZE_CELLS + 1 );
+			}
+		}
+	}
+}
+
 void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e ) {
 	TIME_PART( PART_PARTICLES );
 	static idDrawVert verts[4 * 32];
@@ -3909,6 +5353,13 @@ void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e )
 				o[k].color = (unsigned)v.color[3] << 24 | v.color[0] << 16 | v.color[1] << 8 | v.color[2];
 				clip |= o[k].w < NEAR_Z;
 			}
+			if ( haze.magnitude ) {
+				NoteHaze( o, verts + i, e );
+				continue;
+			}
+			if ( fog ) {
+				FogCorners( o, 4 );
+			}
 			if ( clip ) {
 				EmitClipped( o[0], o[1], o[2] );
 				EmitClipped( o[2], o[1], o[3] );
@@ -3931,16 +5382,248 @@ void DrawParticles( const idParticleStage *stage, const idRenderEntityLocal *e )
 	}
 }
 
+const int MAX_AREAS = 512;
+byte	areaVisible[MAX_AREAS];
+
+// Bullet holes, burn marks and blood. The engine cuts them out of the triangles
+// of the map, which are in video memory here, in the chunks of world.py.
+struct DecalPoint { idVec3 p; float u, v; int fade; };		// 0..255, negative: a new polygon starts
+struct Decal {
+	const idMaterial *	material;
+	const idRenderModel *model;		// of the entity it lies on, a door for example
+	int			entity;				// -1: the map
+	int			area;
+	int			index;				// in materials
+	int			start;				// ms
+	int			first, num;			// in points
+	idBounds	bounds;
+};
+const int	MAX_DECALS = 64;
+const int	MAX_DECAL_POINTS = 1536;		// 36 KB
+const int	MAX_POINTS = 200;				// of one decal
+struct Decals {
+	DecalPoint *	points;			// ring, the oldest one is overwritten
+	int				next, turn;
+	Decal			list[MAX_DECALS];
+	// Blood takes 2 to 5 ms, and a shotgun makes a dozen at once.
+	decalProjectionInfo_t waiting[16];
+	int				numWaiting;
+} decals;
+
+void ClearDecals( void ) {
+	for ( Decal &d : decals.list ) {
+		d.num = 0;
+	}
+	decals.next = 0;
+	decals.numWaiting = 0;
+}
+
+int DecalCull( const idVec3 &p, const decalProjectionInfo_t &info ) {
+	int cull = 0;
+	for ( int k = 0; k < NUM_DECAL_BOUNDING_PLANES; k++ ) {
+		cull |= ( info.boundingPlanes[k].Distance( p ) > 0.0f ) << k;
+	}
+	return cull;
+}
+
+// Adds what of the triangle lies in the volume, false when there is no more room.
+bool CutTriangle( Decal &d, const idVec3 &a, const idVec3 &b, const idVec3 &c, int cull, const decalProjectionInfo_t &info, const idVec3 &dir ) {
+	const idVec3 normal = ( b - a ).Cross( c - a );
+	const float along = normal * dir;
+	if ( along <= 0.0f || along * along < 0.01f * normal.LengthSqr() ) {
+		return true;		// turned away
+	}
+	idFixedWinding w;
+	w.SetNumPoints( 3 );
+	w[0] = a;
+	w[1] = b;
+	w[2] = c;
+	for ( int j = 0; j < 3; j++ ) {
+		w[j].s = info.textureAxis[0].Distance( w[j].ToVec3() );
+		w[j].t = info.textureAxis[1].Distance( w[j].ToVec3() );
+	}
+	for ( int j = 0; j < NUM_DECAL_BOUNDING_PLANES && w.GetNumPoints(); j++ ) {
+		if ( cull & 1 << j ) {
+			w.ClipInPlace( -info.boundingPlanes[j] );
+		}
+	}
+	const int points = w.GetNumPoints();
+	if ( points < 3 ) {
+		return true;
+	}
+	if ( d.num + points > MAX_POINTS || d.first + d.num + points > MAX_DECAL_POINTS ) {
+		return false;
+	}
+	for ( int j = 0; j < points; j++ ) {
+		DecalPoint &q = decals.points[d.first + d.num++];
+		q.p = w[j].ToVec3();
+		q.u = w[j].s;
+		q.v = w[j].t;
+		const float away = -Min( info.fadePlanes[0].Distance( q.p ), info.fadePlanes[1].Distance( q.p ) );
+		const int fade = away <= 0.0f || info.fadeDepth <= 0.0f ? 255 : idMath::ClampInt( 0, 255, (int)( 255.0f - 255.0f * away / info.fadeDepth ) );
+		q.fade = j ? fade : -1 - fade;
+		d.bounds.AddPoint( q.p );
+	}
+	return true;
+}
+
+// the chunks of an area or a door
+bool CutDecal( Decal &d, const byte *blob, const decalProjectionInfo_t &info, const idVec3 &dir ) {
+	static idVec3 p[MAX_CHUNK_VERTS];
+	static byte cull[MAX_CHUNK_VERTS];
+	const Chunk *c = (const Chunk *)( blob + 32 );
+	for ( int num = *(const int *)blob; num > 0; num--, c++ ) {
+		if ( c->material >= numMaterials || materials[c->material].mode > PUNCH ) {
+			continue;
+		}
+		const idVec3 lo( c->origin[0], c->origin[1], c->origin[2] );
+		if ( !info.projectionBounds.IntersectsBounds( idBounds( lo, lo + idVec3( c->extent[0], c->extent[1], c->extent[2] ) * 0.125f ) ) ) {
+			continue;
+		}
+		const Vertex *v = (const Vertex *)( blob + c->data );
+		const int n = Min( (int)c->numVerts, MAX_CHUNK_VERTS );
+		for ( int i = 0; i < n; i++ ) {
+			p[i] = lo + idVec3( v[i].xyz[0], v[i].xyz[1], v[i].xyz[2] ) * 0.125f;
+			cull[i] = DecalCull( p[i], info );
+		}
+		const byte *s = blob + c->data + c->numVerts * sizeof( Vertex ), *end = s + c->stripBytes;
+		for ( ; s < end && *s >= 3; s += *s + 1 ) {
+			for ( int k = 3; k <= *s; k++ ) {
+				// every second triangle of a strip turns the other way
+				const int i0 = s[k - 2], i1 = s[k & 1 ? k - 1 : k], i2 = s[k & 1 ? k : k - 1];
+				if ( !( cull[i0] & cull[i1] & cull[i2] ) && !CutTriangle( d, p[i0], p[i1], p[i2], cull[i0] | cull[i1] | cull[i2], info, dir ) ) {
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+// a model of its own
+void CutDecal( Decal &d, const idRenderModel *model, const decalProjectionInfo_t &info, const idVec3 &dir ) {
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const modelSurface_t *s = model->Surface( i );
+		const srfTriangles_t *tri = s->geometry;
+		if ( !tri || !s->shader || s->shader->HasGui() || !s->shader->IsDrawn() || s->shader->Coverage() == MC_TRANSLUCENT ) {
+			continue;
+		}
+		const VideoSurface *head = tri->dcVideo ? (const VideoSurface *)Cached( tri->dcVideo ) : NULL;
+		if ( !head && !tri->verts ) {
+			continue;
+		}
+		const VideoVertex *video = (const VideoVertex *)( head + 1 );
+		const unsigned short *videoIndexes = head ? (const unsigned short *)( video + head->numVerts ) : NULL;
+		const int num = head ? head->numIndexes : tri->numIndexes;
+		for ( int k = 0; k + 2 < num; k += 3 ) {
+			idVec3 p[3];
+			int cull[3];
+			for ( int j = 0; j < 3; j++ ) {
+				if ( head ) {
+					const float *xyz = video[videoIndexes[k + j]].xyz;
+					p[j].Set( xyz[0], xyz[1], xyz[2] );
+				} else {
+					p[j] = tri->verts[tri->indexes[k + j]].xyz;
+				}
+				cull[j] = DecalCull( p[j], info );
+			}
+			if ( !( cull[0] & cull[1] & cull[2] ) && !CutTriangle( d, p[0], p[1], p[2], cull[0] | cull[1] | cull[2], info, dir ) ) {
+				return;
+			}
+		}
+	}
+}
+
+void DrawDecal( const Decal &d, int mode, bool black ) {
+	const decalInfo_t info = d.material->GetDecalInfo();
+	const float f = idMath::ClampFloat( 0.0f, 1.0f, (float)( picView.renderView.time - d.start - info.stayTime ) / Max( info.fadeTime, 1 ) );
+	int color[4];
+	for ( int i = 0; i < 4; i++ ) {
+		color[i] = idMath::ClampInt( 0, 255, (int)( ( info.start[i] + ( info.end[i] - info.start[i] ) * f ) * 255.0f ) );
+	}
+	if ( black ) {
+		color[0] = color[1] = color[2] = 0;
+	}
+	const DecalPoint *q = decals.points + d.first, *end = q + d.num;
+	Out o[3];
+	const bool saved = twoSided;
+	twoSided = true;		// sorted out when it was made
+	for ( int n = 0; q < end; q++ ) {
+		const int fade = q->fade < 0 ? -1 - q->fade : q->fade;
+		if ( q->fade < 0 ) {
+			n = 0;
+		} else if ( n > 2 ) {
+			o[1] = o[2];
+			n = 2;
+		}
+		Out &x = o[n++];
+		mat_trans_single3_nodiv_nomod( q->p.x, q->p.y, q->p.z, x.x, x.y, x.w );
+		x.u = q->u;
+		x.v = q->v;
+		if ( mode == FILTER ) {
+			x.color = 0xffffffffu;		// cannot be weaker without getting darker
+		} else if ( mode == ADD || mode == DARKEN ) {
+			x.color = 0xff000000u | ( color[0] * fade >> 8 ) << 16 | ( color[1] * fade >> 8 ) << 8 | ( color[2] * fade >> 8 );
+		} else {
+			x.color = (unsigned)( color[3] * fade >> 8 ) << 24 | color[0] << 16 | color[1] << 8 | color[2];
+		}
+		if ( fog ) {
+			FogCorners( &x, 1 );
+		}
+		if ( n == 3 ) {
+			EmitClipped( o[0], o[1], o[2] );
+			statTris++;
+		}
+	}
+	twoSided = saved;
+}
+
+void NoteDecals( const idRenderWorldLocal *world, int time ) {
+	for ( Decal &d : decals.list ) {
+		if ( !d.num ) {
+			continue;
+		}
+		const decalInfo_t info = d.material->GetDecalInfo();
+		const idRenderEntityLocal *e = NULL;
+		if ( d.entity >= 0 ) {
+			e = d.entity < world->entityDefs.Num() ? world->entityDefs[d.entity] : NULL;
+		}
+		if ( time < d.start || time > d.start + info.stayTime + info.fadeTime || ( d.entity >= 0 && ( !e || e->parms.hModel != d.model ) ) ) {
+			d.num = 0;
+			continue;
+		}
+		if ( d.area >= 0 && !areaVisible[d.area] ) {
+			continue;
+		}
+		idVec3 center = d.bounds.GetCenter();
+		const float r = ( d.bounds[1] - d.bounds[0] ).Length() * 0.5f;
+		if ( e ) {
+			center = e->parms.origin + center * e->parms.axis;
+		}
+		if ( CulledBox( center, idVec3( r, r, r ), view.planes ) || r * view.sx < 2.0f * ( center - view.origin ).LengthFast() ) {
+			continue;
+		}
+		const int f = numFogs ? FogAt( center, idVec3( r, r, r ) ) : 0;
+		fog = f ? &fogs[f - 1] : NULL;
+		if ( materials[d.index].mode > PUNCH ) {
+			Defer( 1, 5, NULL, &d, e, d.index, false );
+		}
+		if ( materials[d.index].glow ) {
+			Defer( 1, 5, NULL, &d, e, d.index, true );
+		}
+	}
+}
+
 // The PowerVR draws the translucent list in the order of submission: first
 // the glow of opaque surfaces, then what lies on walls and only darkens
 // them, then the rest from far to near.
 struct SortKey { float distance; short index; };
 SortKey	keys[MAX_DEFERRED];
 
-void SortDeferred( void ) {
-	const int num = numDeferred[1];
+void SortDeferred( int first = 0 ) {
+	const int num = numDeferred[1] - first;
 	for ( int i = 0; i < num; i++ ) {
-		const Deferred &d = deferred[1][i];
+		const Deferred &d = deferred[1][first + i];
 		const int mode = d.kind == 3 ? BLEND : d.glow ? materials[d.material].glowMode : materials[d.material].mode;
 		float distance = 1e20f;
 		if ( d.kind != 3 && d.glow && materials[d.material].mode == OPAQUE_MODE ) {
@@ -3950,7 +5633,9 @@ void SortDeferred( void ) {
 			if ( d.kind == 0 ) {
 				const Chunk &c = *(const Chunk *)d.item;
 				center.Set( c.origin[0] + c.extent[0] * 0.0625f, c.origin[1] + c.extent[1] * 0.0625f, c.origin[2] + c.extent[2] * 0.0625f );
-			} else if ( d.kind == 4 || d.kind == 1 ) {
+			} else if ( d.kind == 5 ) {
+				center = ( (const Decal *)d.item )->bounds.GetCenter();
+			} else if ( d.kind == 4 || d.kind == 1 || d.kind >= 6 ) {
 				center = d.entity->referenceBounds.GetCenter();
 			} else {
 				center = ( (const srfTriangles_t *)d.item )->bounds.GetCenter();
@@ -3964,7 +5649,7 @@ void SortDeferred( void ) {
 			distance = ( center - view.origin ).LengthSqr();
 		}
 		keys[i].distance = distance;
-		keys[i].index = i;
+		keys[i].index = first + i;
 	}
 	qsort( keys, num, sizeof( keys[0] ), []( const void *a, const void *b ) {
 		const SortKey &x = *(const SortKey *)a, &y = *(const SortKey *)b;
@@ -3972,9 +5657,182 @@ void SortDeferred( void ) {
 	} );
 }
 
-void DrawDeferred( int n, pvr_list_t list ) {
+// _BEAM and _SPRITE, see Model_beam.cpp and Model_sprite.cpp
+void DrawBeam( const idRenderEntityLocal *e ) {
+	const renderEntity_t &p = e->parms;
+	const float *parms = p.shaderParms;
+	idVec3 at[4];
+	bool beam = !idStr::Icmp( p.hModel->Name(), "_BEAM" );
+	if ( beam ) {
+		const idVec3 end( parms[SHADERPARM_BEAM_END_X], parms[SHADERPARM_BEAM_END_Y], parms[SHADERPARM_BEAM_END_Z] );
+		idVec3 across = ( end - p.origin ).Cross( ( p.origin + end ) * 0.5f - view.origin );
+		across.Normalize();
+		if ( parms[SHADERPARM_BEAM_WIDTH] != 0.0f ) {
+			across *= parms[SHADERPARM_BEAM_WIDTH] * 0.5f;
+		}
+		at[0] = p.origin + across;
+		at[1] = p.origin - across;
+		at[2] = end + across;
+		at[3] = end - across;
+	} else {
+		const idVec3 left = p.axis[1] * ( parms[SHADERPARM_SPRITE_WIDTH] * 0.5f ), up = p.axis[2] * ( parms[SHADERPARM_SPRITE_HEIGHT] * 0.5f );
+		at[0] = p.origin + up + left;
+		at[1] = p.origin - up + left;
+		at[2] = p.origin + up - left;
+		at[3] = p.origin - up - left;
+	}
+	unsigned color = brightColor;
+	if ( anim.vertexColor ) {
+		color = 0;
+		for ( int i = 0; i < 4; i++ ) {
+			const int shift = i == 3 ? 24 : 16 - 8 * i;
+			color |= (unsigned)( ( brightColor >> shift & 255 ) * idMath::ClampFloat( 0.0f, 1.0f, parms[i] ) ) << shift;
+		}
+	}
+	Out *q[4];
+	for ( int i = 0; i < 4; i++ ) {
+		Out &o = work[i];
+		const idVec3 d = at[i] - view.origin;
+		o.w = d * view.axis[0];
+		o.x = 320.0f * o.w - view.sx * ( d * view.axis[1] );
+		o.y = 240.0f * o.w - view.sy * ( d * view.axis[2] );
+		o.u = (float)( i >> 1 );
+		o.v = (float)( i & 1 );
+		o.color = color;
+		q[i] = &o;
+	}
+	if ( anim.quads == DFRM_SPRITE || anim.quads == DFRM_TUBE ) {
+		TurnQuad( q, anim.quads );
+	}
+	if ( anim.matrix ) {
+		for ( int i = 0; i < 4; i++ ) {
+			MoveTexture( work[i] );
+		}
+	}
+	if ( fog ) {
+		FogCorners( work, 4 );
+	}
+	twoSided = true;
+	EmitClipped( work[0], work[1], work[2] );
+	EmitClipped( work[2], work[1], work[3] );
+	statTris += 2;
+}
+
+// The six sides of a cube around the viewer, farther away than anything else.
+// Its surfaces in the map only tell that it can be seen.
+void DrawSky( void ) {
+	int index = skySeen;
+	if ( index >= 0 && !materials[index].bump ) {
+		const byte *blob = Blob( mapFile, HashName( "_sky" ) );
+		index = blob ? *(const int *)blob : -1;
+	}
+	if ( index < 0 || index >= numMaterials || materials[index].mode != SKY || !materials[index].bump || materials[index].bump + 5 > numBumps ) {
+		return;
+	}
+	unsigned color = 0xffffffffu;
+	if ( const idMaterial *mat = DeclOf( index ) ) {
+		static float evaluated[256];
+		static const float standard[MAX_ENTITY_SHADER_PARMS] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		const float *regs = mat->ConstantRegisters();
+		if ( !regs && mat->GetNumRegisters() <= 256 ) {
+			mat->EvaluateRegisters( evaluated, standard, &picView, NULL );
+			regs = evaluated;
+		}
+		for ( int i = 0; regs && i < mat->GetNumStages(); i++ ) {
+			const shaderStage_t &s = *mat->GetStage( i );
+			if ( s.texture.texgen == TG_SKYBOX_CUBE || s.texture.texgen == TG_WOBBLESKY_CUBE ) {
+				float c[3];
+				for ( int k = 0; k < 3; k++ ) {
+					c[k] = idMath::ClampFloat( 0.0f, 1.0f, regs[s.color.registers[k]] );
+				}
+				color = PVR_PACK_COLOR( 1.0f, c[0], c[1], c[2] );
+				break;
+			}
+		}
+	}
+	const int N = 4;		// quads along an edge
+	memset( &anim, 0, sizeof( anim ) );
+	depthScale = 0.00001f;
+	receivesShadow = false;
+	for ( int side = 0; side < 6; side++ ) {
+		int out = 31;
+		for ( int i = 0; i <= N; i++ ) {
+			for ( int k = 0; k <= N; k++ ) {
+				const float s = k * ( 2.0f / N ) - 1.0f, t = i * ( 2.0f / N ) - 1.0f;
+				idVec3 d;
+				switch ( side ) {		// the table of the OpenGL specification
+				case 0: d.Set( 1.0f, -t, -s ); break;
+				case 1: d.Set( -1.0f, -t, s ); break;
+				case 2: d.Set( s, 1.0f, t ); break;
+				case 3: d.Set( s, -1.0f, -t ); break;
+				case 4: d.Set( s, -t, 1.0f ); break;
+				default: d.Set( -s, -t, -1.0f ); break;
+				}
+				d *= 1024.0f;
+				Out &o = work[i * ( N + 1 ) + k];
+				o.w = d * view.axis[0];
+				o.x = 320.0f * o.w - view.sx * ( d * view.axis[1] );
+				o.y = 240.0f * o.w - view.sy * ( d * view.axis[2] );
+				o.u = 0.5f + s * ( 0.5f - 0.5f / 256.0f );		// without the neighbour of the edge
+				o.v = 0.5f + t * ( 0.5f - 0.5f / 256.0f );
+				o.color = color;
+				out &= ( o.w < NEAR_Z ) | ( o.x < 0.0f ) << 1 | ( o.x > 640.0f * o.w ) << 2 | ( o.y < 0.0f ) << 3 | ( o.y > 480.0f * o.w ) << 4;
+			}
+		}
+		if ( out ) {
+			continue;
+		}
+		Material m;
+		memset( &m, 0, sizeof( m ) );
+		m.texture = bumps[materials[index].bump - 1 + side];
+		m.mode = OPAQUE_MODE;
+		m.flags = FULLBRIGHT | TWOSIDED;
+		if ( !SubmitHeader( m, false, PVR_LIST_OP_POLY ) ) {
+			continue;
+		}
+		for ( int i = 0; i < N; i++ ) {
+			for ( int k = 0; k < N; k++ ) {
+				const Out *o = &work[i * ( N + 1 ) + k];
+				EmitClipped( o[0], o[1], o[N + 1] );
+				EmitClipped( o[N + 1], o[1], o[N + 2] );
+			}
+		}
+		statTris += N * N * 2;
+	}
+	depthScale = 1.0f;
+}
+
+// Does this stage bend the view? The converter leaves its material out.
+void FindHaze( const idParticleStage *stage, const idRenderEntityLocal *e ) {
+	const idMaterial *m = stage->material;
+	const shaderStage_t *s = m->GetNumStages() ? m->GetStage( 0 ) : NULL;
+	if ( !s || !s->newStage || s->newStage->numFragmentProgramImages < 2 ) {
+		return;
+	}
+	const float *regs = m->ConstantRegisters();
+	float evaluated[64];
+	if ( !regs ) {
+		if ( m->GetNumRegisters() > 64 ) {
+			return;
+		}
+		m->EvaluateRegisters( evaluated, e->parms.shaderParms, &picView, NULL );
+		regs = evaluated;
+	}
+	const float magnitude = regs[s->newStage->vertexParms[1][0]];
+	if ( magnitude < LEAST_HAZE ) {
+		return;
+	}
+	haze.magnitude = magnitude;
+	haze.ring = strstr( m->GetName(), "ring" ) != NULL;
+	SetEntityMatrix( e );
+	DrawParticles( stage, e );
+	haze.magnitude = 0.0f;
+}
+
+void DrawDeferred( int n, pvr_list_t list, int first = 0 ) {
 	const idRenderEntityLocal *current = (const idRenderEntityLocal *)-1;
-	for ( int i = 0; i < numDeferred[n]; i++ ) {
+	int header = -1;		// of the decal before
+	for ( int i = 0; i < numDeferred[n] - first; i++ ) {
 		const Deferred &d = deferred[n][n ? keys[i].index : i];
 		if ( kept > FOR_EFFECTS ) {
 			return;
@@ -3982,14 +5840,37 @@ void DrawDeferred( int n, pvr_list_t list ) {
 		if ( d.kind == 3 ) {
 			DrawGui( (idUserInterface *)d.blob, (const srfTriangles_t *)d.item, d.entity );
 			current = (const idRenderEntityLocal *)-1;
+			header = -1;
 			continue;
 		}
+		if ( d.kind == 8 ) {
+			DrawSkinGui( d.blob, *(const SkinChunk *)d.item, d.entity );
+			current = (const idRenderEntityLocal *)-1;
+			header = -1;
+			continue;
+		}
+		fog = d.fog ? &fogs[d.fog - 1] : NULL;
 		Material m = materials[d.material];
 		if ( d.kind == 4 ) {
 			m.flags |= TWOSIDED;
 		}
-		if ( !SubmitHeader( m, d.glow, list ) ) {
-			continue;
+		const bool again = d.kind == 5 && header == d.material * 256 + d.glow * 128 + d.fog;
+		header = -1;
+		if ( d.kind == 4 || d.kind == 5 ) {
+			memset( &anim, 0, sizeof( anim ) );
+			if ( !again && !SubmitHeader( m, d.glow, list ) ) {
+				continue;
+			}
+		} else {
+			clampTexture = d.kind == 7;
+			const bool drawn = SubmitPass( m, d.material, d.glow, d.entity, list );
+			clampTexture = false;
+			if ( !drawn ) {
+				continue;
+			}
+		}
+		if ( d.kind == 5 ) {
+			header = d.material * 256 + d.glow * 128 + d.fog;
 		}
 		if ( d.entity != current ) {
 			current = d.entity;
@@ -4001,9 +5882,27 @@ void DrawDeferred( int n, pvr_list_t list ) {
 			DrawParticles( (const idParticleStage *)d.item, d.entity );
 			continue;
 		}
+		if ( d.kind == 5 ) {
+			DrawDecal( *(const Decal *)d.item, d.glow ? m.glowMode : m.mode, ( ( d.glow ? m.glowFlags : m.flags ) & BLACK ) != 0 );
+			continue;
+		}
+		if ( d.kind == 6 ) {
+			DrawBeam( d.entity );
+			continue;
+		}
+		if ( d.kind == 7 ) {
+			DrawWound( d.blob, *(const WoundPart *)d.item, d.entity );
+			continue;
+		}
 		const bool bright = ( ( d.glow ? m.glowFlags : m.flags ) & FULLBRIGHT ) != 0;
 		if ( d.kind == 0 ) {
-			DrawChunk( d.blob, *(const Chunk *)d.item, bright );
+			const Chunk &c = *(const Chunk *)d.item;
+			if ( n && !d.glow ) {
+				NoteWater( c, d.material, d.entity );
+			}
+			swaying = water.num && BelowWater( c, d.entity );
+			DrawChunk( d.blob, c, bright );
+			swaying = false;
 		} else if ( d.kind == 1 ) {
 			DrawSkinChunk( d.blob, *(const SkinChunk *)d.item, d.entity, bright );
 		} else {
@@ -4015,8 +5914,6 @@ void DrawDeferred( int n, pvr_list_t list ) {
 // ------------------------------------------------------------------ portals
 
 
-const int MAX_AREAS = 512;
-byte	areaVisible[MAX_AREAS];
 // What can be seen past the edges of a portal: walls behind it may leave more
 // open than the portal, up to 24 units and more in demo_mars_city2.
 const float PORTAL_SLACK = 48.0f;
@@ -4108,6 +6005,250 @@ void FloodArea( idRenderWorldLocal *world, int areaNum, const Rect &rect, const 
 	}
 }
 
+// ------------------------------------------------------------------- wounds
+
+// Bullet holes and blood on characters: triangles of the model with texture
+// coordinates of their own, chosen once in the pose of the hit. The PC version
+// builds copies of the surfaces for it (idRenderModelOverlay).
+struct WoundVertex { unsigned short vertex, weight; float s, t; };	// weight: of its first one in the chunk
+struct WoundPart { unsigned short chunk; byte numVerts, numTris; };	// vertices, triangles and padding follow
+struct Hit { const idRenderEntityLocal *entity; idPlane axis[2]; int material; };
+struct Wound {
+	const idRenderEntityLocal *entity;		// NULL: free
+	unsigned	model;
+	short		material;
+	int			number;			// the oldest makes room
+	int			size;
+	byte *		parts;
+};
+const int MAX_WOUNDS = 32, WOUNDS_EACH = 8;
+Wound	wounds[MAX_WOUNDS];
+Hit		hits[16];
+int		numHits, woundNumber;
+
+void FreeWounds( const idRenderEntityLocal *e ) {		// NULL: all
+	for ( Wound &w : wounds ) {
+		if ( w.entity && ( !e || w.entity == e ) ) {
+			Mem_Free( w.parts );
+			w.entity = NULL;
+		}
+	}
+	for ( int i = 0; i < numHits; i++ ) {
+		if ( !e || hits[i].entity == e ) {
+			hits[i--] = hits[--numHits];
+		}
+	}
+}
+
+// All hits of one entity since the last frame, the model has to be posed for it.
+void MakeWounds( const idRenderEntityLocal *e ) {
+	const renderEntity_t &p = e->parms;
+	const int EACH = 6144;		// bytes of a wound at most
+	static idVec3 pos[MAX_CHUNK_VERTS];
+	static unsigned short firstWeight[MAX_CHUNK_VERTS];
+	static idVec2 st[MAX_CHUNK_VERTS];
+	byte cull[MAX_CHUNK_VERTS];
+	const unsigned hash = HashName( p.hModel->Name() );
+	const byte *blob = p.joints && Find( modelFile.entries, modelFile.num, hash ) ? Blob( modelFile, hash ) : NULL;
+	const int AT_ONCE = 4;		// the others with the next frames
+	Hit mine[AT_ONCE];
+	int num = 0;
+	for ( int i = 0; i < numHits && num < AT_ONCE; i++ ) {
+		if ( hits[i].entity == e ) {
+			mine[num++] = hits[i];
+			hits[i--] = hits[--numHits];
+		}
+	}
+	if ( !blob || !num ) {
+		return;
+	}
+	byte *made = (byte *)Mem_Alloc( num * EACH );
+	int size[AT_ONCE] = { 0 };
+	const int numChunks = ( (const int *)blob )[0] + ( (const int *)blob )[1] + ( (const int *)blob )[3];	// with the coarse versions
+	const SkinChunk *c = (const SkinChunk *)( blob + 32 );
+	for ( int i = 0; i < numChunks; i++, c++ ) {
+		const idMaterial *m = R_RemapShaderBySkin( declManager->FindMaterial( (const char *)( blob + c->name ) ), p.customSkin, p.customShader );
+		if ( !m || !m->IsDrawn() || !m->AllowOverlays() ) {
+			continue;
+		}
+		const SkinVertex *verts = (const SkinVertex *)( blob + c->verts );
+		const SkinWeight *first = (const SkinWeight *)( blob + c->weights ), *w = first;
+		const int n = Min( (int)c->numVerts, MAX_CHUNK_VERTS );
+		for ( int j = 0; j < n; j++ ) {
+			firstWeight[j] = w - first;
+			pos[j].Zero();
+			for ( int k = 0; k < verts[j].numWeights; k++, w++ ) {
+				const float *m = p.joints[w->joint].ToFloatPtr();
+				const float wx = w->xyz[0] * c->scale, wy = w->xyz[1] * c->scale, wz = w->xyz[2] * c->scale, ww = w->bias * ( 1.0f / 65535.0f );
+				pos[j].x += m[0] * wx + m[1] * wy + m[2] * wz + m[3] * ww;
+				pos[j].y += m[4] * wx + m[5] * wy + m[6] * wz + m[7] * ww;
+				pos[j].z += m[8] * wx + m[9] * wy + m[10] * wz + m[11] * ww;
+			}
+		}
+		for ( int h = 0; h < num; h++ ) {
+			byte all = 15;
+			for ( int j = 0; j < n; j++ ) {
+				st[j].x = mine[h].axis[0].Distance( pos[j] );
+				st[j].y = mine[h].axis[1].Distance( pos[j] );
+				cull[j] = ( st[j].x < 0.0f ) | ( st[j].x > 1.0f ) << 1 | ( st[j].y < 0.0f ) << 2 | ( st[j].y > 1.0f ) << 3;
+				all &= cull[j];
+			}
+			if ( all ) {
+				continue;
+			}
+			byte number[MAX_CHUNK_VERTS], used[MAX_CHUNK_VERTS], tris[255 * 3];
+			memset( number, 0xff, sizeof( number ) );
+			int numUsed = 0, numTris = 0;
+			const byte *s = blob + c->strips, *stop = s + c->stripBytes;
+			while ( s < stop ) {
+				const int len = *s++;
+				if ( len < 3 || s + len > stop ) {
+					break;
+				}
+				for ( int j = 2; j < len && numTris < 255; j++ ) {
+					const byte corner[3] = { s[j & 1 ? j - 1 : j - 2], s[j & 1 ? j - 2 : j - 1], s[j] };
+					if ( corner[0] >= n || corner[1] >= n || corner[2] >= n || ( cull[corner[0]] & cull[corner[1]] & cull[corner[2]] ) ) {
+						continue;
+					}
+					// nor the far side of the body: the axes and the way to the shooter make a right-handed system
+					const idVec2 &a = st[corner[0]], &b = st[corner[1]], &c = st[corner[2]];
+					if ( ( b.x - a.x ) * ( c.y - a.y ) - ( b.y - a.y ) * ( c.x - a.x ) >= 0.0f ) {
+						continue;
+					}
+					for ( int k = 0; k < 3; k++ ) {
+						if ( number[corner[k]] == 0xff ) {
+							number[corner[k]] = numUsed;
+							used[numUsed++] = corner[k];
+						}
+						tris[numTris * 3 + k] = number[corner[k]];
+					}
+					numTris++;
+				}
+				s += len;
+			}
+			const int bytes = ( sizeof( WoundPart ) + numUsed * sizeof( WoundVertex ) + numTris * 3 + 3 ) & ~3;
+			if ( !numTris || size[h] + bytes > EACH ) {
+				continue;
+			}
+			byte *to = made + h * EACH + size[h];
+			size[h] += bytes;
+			WoundPart &part = *(WoundPart *)to;
+			part.chunk = i;
+			part.numVerts = numUsed;
+			part.numTris = numTris;
+			WoundVertex *v = (WoundVertex *)( to + sizeof( part ) );
+			for ( int j = 0; j < numUsed; j++, v++ ) {
+				v->vertex = used[j];
+				v->weight = firstWeight[used[j]];
+				v->s = st[used[j]].x;
+				v->t = st[used[j]].y;
+			}
+			memcpy( v, tris, numTris * 3 );
+		}
+	}
+	for ( int h = 0; h < num; h++ ) {
+		if ( !size[h] ) {
+			continue;
+		}
+		// a free place, or the oldest one, of this entity if it has enough
+		Wound *place = NULL, *own = NULL;
+		int count = 0;
+		for ( Wound &w : wounds ) {
+			if ( w.entity == e ) {
+				count++;
+				own = !own || w.number < own->number ? &w : own;
+			}
+			if ( !place || ( place->entity && ( !w.entity || w.number < place->number ) ) ) {
+				place = &w;
+			}
+		}
+		if ( count >= WOUNDS_EACH ) {
+			place = own;
+		}
+		if ( place->entity ) {
+			Mem_Free( place->parts );
+		}
+		place->entity = e;
+		place->model = hash;
+		place->material = mine[h].material;
+		place->number = woundNumber++;
+		place->size = size[h];
+		place->parts = (byte *)Mem_Alloc( size[h] );
+		memcpy( place->parts, made + h * EACH, size[h] );
+	}
+	Mem_Free( made );
+}
+
+// Notes the wounds on the chunks from first on.
+void NoteWounds( const idRenderEntityLocal *e, unsigned model, const byte *blob, int first, int num ) {
+	for ( const Wound &w : wounds ) {
+		if ( w.entity != e || w.model != model ) {
+			continue;
+		}
+		for ( int at = 0; at < w.size; ) {
+			const WoundPart &part = *(const WoundPart *)( w.parts + at );
+			if ( part.chunk >= first && part.chunk < first + num ) {
+				Defer( 1, 7, blob, &part, e, w.material, false );
+			}
+			at += ( sizeof( part ) + part.numVerts * sizeof( WoundVertex ) + part.numTris * 3 + 3 ) & ~3;
+		}
+	}
+}
+
+__attribute__( ( optimize( "O2" ) ) ) void DrawWound( const byte *blob, const WoundPart &part, const idRenderEntityLocal *e ) {
+	const SkinChunk &c = ( (const SkinChunk *)( blob + 32 ) )[part.chunk];
+	const SkinVertex *verts = (const SkinVertex *)( blob + c.verts );
+	const SkinWeight *weights = (const SkinWeight *)( blob + c.weights );
+	SetupJoints( e );
+	const WoundVertex *v = (const WoundVertex *)( &part + 1 );
+	bool near = false;
+	int out = 15;
+	for ( int i = 0; i < part.numVerts; i++, v++ ) {
+		float to[3] = { 0.0f, 0.0f, 0.0f };
+		const SkinWeight *w = weights + v->weight;
+		for ( int k = verts[v->vertex].numWeights; k > 0; k--, w++ ) {
+			const float x = w->xyz[0] * c.scale, y = w->xyz[1] * c.scale, z = w->xyz[2] * c.scale, b = w->bias * ( 1.0f / 65535.0f );
+			for ( int row = 0; row < 3; row++ ) {
+				const float *m = skinJoints[w->joint].screen[row];
+				to[row] += m[0] * x + m[1] * y + m[2] * z + m[3] * b;
+			}
+		}
+		Out &o = work[i];
+		o.x = to[0];
+		o.y = to[1];
+		o.w = to[2];
+		o.u = v->s;
+		o.v = v->t;
+		o.color = brightColor;
+		near |= o.w < NEAR_Z;
+	}
+	if ( fog ) {
+		FogCorners( work, part.numVerts );
+	}
+	const byte *t = (const byte *)v;
+	if ( near ) {
+		for ( int i = 0; i < part.numTris; i++, t += 3 ) {
+			EmitClipped( work[t[0]], work[t[1]], work[t[2]] );
+		}
+		return;
+	}
+	for ( int i = 0; i < part.numVerts; i++ ) {
+		Project( work[i], depthScale * DC_WORLD_DEPTH, clipRect );
+		out &= work[i].out;
+	}
+	for ( int i = 0; !out && i < part.numTris; i++, t += 3 ) {
+		const Out &a = work[t[0]], &b = work[t[1]], &c = work[t[2]];
+		if ( ( a.out & b.out & c.out ) || Turn( a, b, c ) <= leastTurn ) {
+			continue;
+		}
+		Keep( 1 );
+		Emit( a, false );
+		Emit( b, false );
+		Emit( c, true );
+	}
+	statTris += part.numTris;
+}
+
 // -------------------------------------------------------------------- setup
 
 bool LoadMaterials( void ) {
@@ -4119,7 +6260,7 @@ bool LoadMaterials( void ) {
 	if ( !f ) {
 		return false;
 	}
-	bool ok = f->Read( magic, 4 ) == 4 && !memcmp( magic, "DCM2", 4 ) && f->Read( &numMaterials, 4 ) == 4 && numMaterials > 0 && numMaterials < 32768;
+	bool ok = f->Read( magic, 4 ) == 4 && !memcmp( magic, "DCM3", 4 ) && f->Read( &numMaterials, 4 ) == 4 && numMaterials > 0 && numMaterials < 32768;
 	if ( ok ) {
 		materials = (Material *)Mem_Alloc( numMaterials * sizeof( Material ) );
 		ok = f->Read( materials, numMaterials * sizeof( Material ) ) == numMaterials * (int)sizeof( Material ) &&
@@ -4129,11 +6270,26 @@ bool LoadMaterials( void ) {
 		bumps = (unsigned *)Mem_Alloc( numBumps * sizeof( bumps[0] ) );
 		ok = f->Read( bumps, numBumps * sizeof( bumps[0] ) ) == numBumps * (int)sizeof( bumps[0] );
 	}
+	int numBroken = 0;
+	ok = ok && f->Read( &numBroken, 4 ) == 4;
+	if ( ok && numBroken ) {
+		brokenMaterial = (short *)Mem_Alloc( numMaterials * sizeof( short ) );
+		memset( brokenMaterial, 0xff, numMaterials * sizeof( short ) );
+		for ( int i = 0; i < numBroken && ok; i++ ) {
+			unsigned short pair[2];
+			ok = f->Read( pair, 4 ) == 4 && pair[0] < numMaterials && pair[1] < numMaterials;
+			if ( ok ) {
+				brokenMaterial[pair[0]] = pair[1];
+			}
+		}
+	}
 	fileSystem->CloseFile( f );
 	if ( !ok ) {
 		common->Warning( "dcworld/materials.dct is damaged" );
 		Mem_Free( materials );
 		Mem_Free( bumps );
+		Mem_Free( brokenMaterial );
+		brokenMaterial = NULL;
 		materials = NULL;
 		bumps = NULL;
 		numMaterials = numBumps = 0;
@@ -4234,6 +6390,7 @@ bool DC_WorldActive() {
 		}
 		name.SetFileExtension( "dcw" );
 		materialOfDecl.Clear();
+		declOfMaterial.Clear();
 		if ( !LoadMaterials() || !OpenContainer( mapFile, name ) ) {
 			common->Printf( "[DC] no converted geometry for %s\n", mapName.c_str() );
 		}
@@ -4250,6 +6407,8 @@ bool DC_WorldActive() {
 #endif
 		}
 		firstFrame = frame + 1;
+		ClearDecals();
+		FreeWounds( NULL );
 		memset( shadowThings, 0, sizeof( shadowThings ) );		// func_door_1 is another one now
 	}
 	return mapFile.num > 0;
@@ -4285,6 +6444,7 @@ void DC_WorldFree( void *mem ) {
 }
 
 void DC_WorldRelease() {
+	FreeScreen();
 	mapName.Clear();		// the next map starts with a full load
 	for ( int i = 0; i < MAX_BLOBS; i++ ) {
 		if ( blobs[i].mem ) {
@@ -4374,7 +6534,132 @@ void SweepResult( int bytes, int blocks ) {
 }
 #endif
 
+// Parsing a monitor takes 10 to 50 ms, a visible jerk when a camera cut shows
+// several new ones. Those next to the start of the map are parsed before its
+// first picture, as many as there is room for.
+void PreloadGuis( const idRenderWorldLocal *world, int numAreas ) {
+	struct Near { idUserInterface *gui; float distance; };
+	static short steps[MAX_AREAS], queue[MAX_AREAS];
+	idList<Near> list;
+	const int start = Sys_Milliseconds();
+
+	// rooms first by the number of doors on the way
+	memset( steps, -1, sizeof( steps ) );
+	int num = 0;
+	if ( statArea >= 0 && statArea < numAreas ) {
+		steps[statArea] = 0;
+		queue[num++] = statArea;
+	}
+	for ( int i = 0; i < num; i++ ) {
+		for ( const portal_t *p = world->portalAreas[queue[i]].portals; p; p = p->next ) {
+			if ( p->intoArea >= 0 && p->intoArea < numAreas && steps[p->intoArea] < 0 ) {
+				steps[p->intoArea] = steps[queue[i]] + 1;
+				queue[num++] = p->intoArea;
+			}
+		}
+	}
+	for ( int i = 0; i < numAreas; i++ ) {
+		const areaReference_t *head = &world->portalAreas[i].entityRefs;
+		for ( const areaReference_t *ref = head->areaNext; ref && ref != head; ref = ref->areaNext ) {
+			const renderEntity_t &p = ref->entity->parms;
+			if ( !p.hModel || p.hModel->IsDynamicModel() != DM_STATIC ) {
+				continue;
+			}
+			for ( int k = 0; k < p.hModel->NumSurfaces(); k++ ) {
+				const modelSurface_t *s = p.hModel->Surface( k );
+				const idMaterial *m = s->geometry && s->shader ? R_RemapShaderBySkin( s->shader, p.customSkin, p.customShader ) : NULL;
+				idUserInterface *gui = m && m->HasGui() ? GuiOf( m, p ) : NULL;
+				if ( gui ) {
+					const idVec3 center = p.origin + s->geometry->bounds.GetCenter() * p.axis;
+					list.Append( { gui, ( steps[i] < 0 ? 1000 : steps[i] ) * 100000.0f + ( center - view.origin ).Length() } );
+				}
+			}
+		}
+	}
+	list.Sort( []( const Near *a, const Near *b ) { return a->distance < b->distance ? -1 : a->distance > b->distance ? 1 : 0; } );
+	int done = 0;
+	while ( done < list.Num() && Sys_Milliseconds() - start < 1000 && DC_PreloadGui( list[done].gui ) ) {
+		done++;
+	}
+	common->Printf( "[DC] %d of %d GUI surfaces prepared in %d ms\n", done, list.Num(), Sys_Milliseconds() - start );
+}
+
 // idRenderWorld::RenderScene, called by the player view of the game
+// what the map file has of an area
+void DrawArea( idRenderWorldLocal *world, int n ) {
+	char name[24];
+	idStr::snPrintf( name, sizeof( name ), "_area%d", n );
+	const byte *blob = Blob( mapFile, HashName( name ) );
+	if ( blob ) {
+		clipRect = areaRect[n];
+		DrawBlob( blob, NULL );
+		clipRect = fullScreen;
+	}
+	// decoration that became part of the map, tools/d3dc/d3dc/statics.py
+	for ( int k = 0; ; k++ ) {
+		idStr::snPrintf( name, sizeof( name ), "_area%d.%d", n, k );
+		const unsigned hash = HashName( name );
+		if ( !Find( mapFile.entries, mapFile.num, hash ) ) {
+			break;
+		}
+		blob = Blob( mapFile, hash );
+		if ( blob ) {
+			DrawBlob( blob, NULL, &world->portalAreas[n] );
+		}
+	}
+}
+
+// The Dark Mod builds stars, moon and clouds in a room of their own and shows
+// it through the portal_sky surfaces. It is drawn from the place of its
+// info_portalsky, so small in depth that it is behind everything. What is
+// translucent there waits in the list from the returned number on.
+idVec3 skyRoom;
+int DrawSkyRoom( idRenderWorldLocal *world, int viewID ) {
+	const byte *blob = Blob( mapFile, HashName( "_sky" ) );
+	const int first = numDeferred[1];
+	if ( !blob || !( (const int *)blob )[1] ) {
+		return first;
+	}
+	const float *at = (const float *)blob + 2;
+	skyRoom.Set( at[0], at[1], at[2] );
+	const int area = world->PointInArea( skyRoom );
+	if ( area < 0 || area >= MAX_AREAS ) {
+		return first;
+	}
+	const View before = view;
+	const Rect rect = areaRect[area];
+	const int punched = numDeferred[0], beams = numBeams;
+	view.origin = skyRoom;
+	PlanesOf( fullScreen, view.planes );
+	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
+	areaRect[area] = fullScreen;
+	const int fogsOfMap = numFogs;
+	firstFog = numFogs;
+	FindFogs( world );
+	numBeams = 0;
+	sceneDepth = 0.0004f;
+	SetEntityMatrix( NULL );
+	DrawArea( world, area );
+	const portalArea_t &a = world->portalAreas[area];
+	for ( const areaReference_t *ref = a.entityRefs.areaNext; ref != &a.entityRefs; ref = ref->areaNext ) {
+		if ( ref->entity->index >= world->numPortalAreas ) {
+			DrawEntity( ref->entity, viewID );
+		}
+	}
+	numDeferred[0] = punched;		// that list comes much later
+	firstFog = 0;
+	numFogs = fogsOfMap;
+	numBeams = beams;
+	areaRect[area] = rect;
+	sceneDepth = 1.0f;
+	view = before;
+	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
+	SetEntityMatrix( NULL );
+	return first;
+}
+
+void ShowView( float shiftX, float shiftY, unsigned rgb );
+
 void DrawScene( const renderView_t *rv ) {
 	idRenderWorldLocal *world = static_cast<idRenderWorldLocal *>( gameRenderWorld );
 	if ( translucentOpen ) {
@@ -4398,6 +6683,7 @@ void DrawScene( const renderView_t *rv ) {
 		LoadLamps( idStr( lampsOf ) );		// another game: as at the start of the map
 	}
 	lampTime = rv->time;
+	NextWater( picView.floatTime );
 
 	const int numAreas = Min( world->numPortalAreas, MAX_AREAS );
 	portalSteps = 0;
@@ -4420,6 +6706,17 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 #endif
+	// Once more a moment later: many things of The Dark Mod only appear when the
+	// player has started the mission.
+	static int preparedAt = -1;
+	const bool loaded = DC_PreloadGuisNow();
+	if ( loaded ) {
+		ClearDecals();		// a saved game of the same map
+	}
+	if ( loaded || ( preparedAt >= 0 && idMath::Abs( rv->time - preparedAt ) > 100 ) ) {
+		PreloadGuis( world, numAreas );
+		preparedAt = loaded ? rv->time : -1;
+	}
 	if ( statArea >= 0 && statArea < numAreas ) {
 		memset( areaVisible, 0, sizeof( areaVisible ) );
 		FloodArea( world, statArea, fullScreen, NULL, 0 );
@@ -4435,33 +6732,17 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 
+	firstFog = 0;
+	FindFogs( world );
 	FindBeams( world, rv->viewID );
 	SetEntityMatrix( NULL );
+	skySeen = -1;
 	keepAtMost = FOR_WORLD;
 	for ( int i = 0; i < numAreas; i++ ) {
 		if ( areaVisible[i] ) {
-			char name[24];
 			statAreas++;
-			idStr::snPrintf( name, sizeof( name ), "_area%d", i );
-			const byte *blob = Blob( mapFile, HashName( name ) );
 			PlanesOf( areaRect[i], clipPlanes );
-			if ( blob ) {
-				clipRect = areaRect[i];
-				DrawBlob( blob, NULL );
-				clipRect = fullScreen;
-			}
-			// decoration that became part of the map, tools/d3dc/d3dc/statics.py
-			for ( int k = 0; ; k++ ) {
-				idStr::snPrintf( name, sizeof( name ), "_area%d.%d", i, k );
-				const unsigned hash = HashName( name );
-				if ( !Find( mapFile.entries, mapFile.num, hash ) ) {
-					break;
-				}
-				blob = Blob( mapFile, hash );
-				if ( blob ) {
-					DrawBlob( blob, NULL, &world->portalAreas[i] );
-				}
-			}
+			DrawArea( world, i );
 		}
 	}
 	keepAtMost = FOR_ENTITIES;
@@ -4491,20 +6772,189 @@ void DrawScene( const renderView_t *rv ) {
 		}
 	}
 	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
+	const int firstOfSky = skySeen >= 0 && !materials[skySeen].bump ? DrawSkyRoom( world, rv->viewID ) : numDeferred[1];
+	if ( skySeen >= 0 ) {
+		DrawSky();
+	}
 	OpenTranslucent();
+	if ( numDeferred[1] > firstOfSky ) {
+		const idVec3 origin = view.origin;
+		view.origin = skyRoom;
+		sceneDepth = 0.0004f;
+		SortDeferred( firstOfSky );
+		DrawDeferred( 1, PVR_LIST_TR_POLY, firstOfSky );
+		numDeferred[1] = firstOfSky;
+		view.origin = origin;
+		sceneDepth = 1.0f;
+		SetEntityMatrix( NULL );
+	}
 #ifdef DC_FRAMESTATS
 	const uint64_t litBegin = timer_us_gettime64();
 #endif
+	fog = NULL;
+	DrawFigures();
 	DrawLit();
 #ifdef DC_FRAMESTATS
 	statLitUs += (int)( timer_us_gettime64() - litBegin );
 #endif
+	MakeDecals( world );
+	NoteDecals( world, rv->time );
 	SortDeferred();
 	DrawDeferred( 1, PVR_LIST_TR_POLY );
+	fog = NULL;
 	StartPictures( true );
+	if ( haze.num ) {
+		screen.wanted = true;		// from the next frame on
+	}
+	if ( haze.shown ) {
+		ShowView( 0.0f, 0.0f, 0xffffff );
+	}
 }
 
 }	// namespace
+
+void DC_AddWound( const idRenderEntityLocal *e, const idPlane axis[2], const idMaterial *material ) {
+	const int index = MaterialIndex( material );
+	if ( index < 0 || !mapFile.num || materials[index].mode == SKY || ListOf( materials[index].mode ) != 1 || numHits >= (int)( sizeof( hits ) / sizeof( hits[0] ) ) ) {
+		return;
+	}
+	Hit &h = hits[numHits++];
+	h.entity = e;
+	h.axis[0] = axis[0];
+	h.axis[1] = axis[1];
+	h.material = index;
+}
+
+void DC_FreeWounds( const idRenderEntityLocal *e ) {
+	FreeWounds( e );
+}
+
+void DC_AddDecal( idRenderWorldLocal *world, const decalProjectionInfo_t &info ) {
+	const int index = MaterialIndex( info.material );
+	if ( index < 0 || !mapFile.num || world != gameRenderWorld || ( materials[index].mode <= PUNCH && !materials[index].glow ) ) {
+		return;
+	}
+	if ( decals.numWaiting < (int)( sizeof( decals.waiting ) / sizeof( decals.waiting[0] ) ) ) {
+		decals.waiting[decals.numWaiting++] = info;
+	}
+}
+
+static void MakeDecal( idRenderWorldLocal *world, const decalProjectionInfo_t &info ) {
+	const int index = MaterialIndex( info.material );
+#ifdef DC_FRAMESTATS
+	const uint64_t begun = timer_us_gettime64();
+#endif
+	if ( !decals.points ) {
+		decals.points = (DecalPoint *)Mem_Alloc( MAX_DECAL_POINTS * sizeof( DecalPoint ) );
+	}
+	const idVec3 dir = -info.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 1].Normal() * ( info.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 1].Distance( info.projectionOrigin ) > 0.0f ? 1.0f : -1.0f );
+	int areas[4];
+	const int numAreas = world->BoundsInAreas( info.projectionBounds, areas, 4 );
+	// one decal for the map and one for each thing it reaches
+	const auto begin = [&]( int entity, const idRenderModel *model, int area ) -> Decal & {
+		Decal &d = decals.list[decals.turn];
+		d.material = info.material;
+		d.model = model;
+		d.entity = entity;
+		d.area = area;
+		d.index = index;
+		d.start = info.startTime;
+		d.first = decals.next + MAX_POINTS > MAX_DECAL_POINTS ? 0 : decals.next;
+		d.num = 0;
+		d.bounds.Clear();
+		return d;
+	};
+	const auto finish = []( Decal &d ) {
+		if ( !d.num ) {
+			return;
+		}
+		for ( Decal &x : decals.list ) {
+			if ( &x == &d || !x.num ) {
+				continue;
+			}
+			// long bursts hit one place again and again
+			const bool same = x.material == d.material && x.entity == d.entity && x.area == d.area &&
+					( x.bounds.GetCenter() - d.bounds.GetCenter() ).LengthSqr() < 0.02f * ( d.bounds[1] - d.bounds[0] ).LengthSqr();
+			if ( same || ( x.first < d.first + d.num && x.first + x.num > d.first ) ) {
+				x.num = 0;
+			}
+		}
+		decals.next = d.first + d.num;
+		decals.turn = ( decals.turn + 1 ) % MAX_DECALS;
+	};
+	for ( int i = 0; i < numAreas; i++ ) {
+		if ( areas[i] >= MAX_AREAS ) {
+			continue;
+		}
+		Decal &d = begin( -1, NULL, areas[i] );
+		char name[24];
+		idStr::snPrintf( name, sizeof( name ), "_area%d", areas[i] );
+		const byte *blob = Blob( mapFile, HashName( name ) );
+		bool more = !blob || CutDecal( d, blob, info, dir );
+		for ( int k = 0; more; k++ ) {
+			idStr::snPrintf( name, sizeof( name ), "_area%d.%d", areas[i], k );
+			const unsigned hash = HashName( name );
+			if ( !Find( mapFile.entries, mapFile.num, hash ) ) {
+				break;
+			}
+			blob = Blob( mapFile, hash );
+			more = !blob || CutDecal( d, blob, info, dir );
+		}
+		finish( d );
+		const portalArea_t &area = world->portalAreas[areas[i]];
+		for ( const areaReference_t *ref = area.entityRefs.areaNext; ref != &area.entityRefs; ref = ref->areaNext ) {
+			const idRenderEntityLocal *e = ref->entity;
+			const renderEntity_t &p = e->parms;
+			if ( e->index < world->numPortalAreas || !p.hModel || p.joints || p.callback || p.weaponDepthHack ) {
+				continue;
+			}
+			const unsigned hash = HashName( p.hModel->Name() );
+			idBounds bounds;
+			bounds.FromTransformedBounds( e->referenceBounds, p.origin, p.axis );
+			const bool ofMap = Find( mapFile.entries, mapFile.num, hash ) != NULL;
+			if ( !info.projectionBounds.IntersectsBounds( bounds ) || ( !ofMap && ( p.hModel->IsDynamicModel() != DM_STATIC || p.hModel->DC_ParticleSystem() ) ) ) {
+				continue;
+			}
+			bool done = false;		// in the area before
+			for ( const Decal &x : decals.list ) {
+				done |= x.num && x.entity == e->index && x.start == info.startTime && x.material == info.material && i > 0;
+			}
+			blob = done || !ofMap ? NULL : Blob( mapFile, hash );
+			if ( blob || ( !done && !ofMap ) ) {
+				decalProjectionInfo_t local;
+				idRenderModelDecal::GlobalProjectionInfoToLocal( local, info, p.origin, p.axis );
+				Decal &x = begin( e->index, p.hModel, -1 );
+				if ( blob ) {
+					CutDecal( x, blob, local, dir * p.axis.Transpose() );
+				} else {
+					CutDecal( x, p.hModel, local, dir * p.axis.Transpose() );
+				}
+				finish( x );
+			}
+		}
+	}
+#ifdef DC_FRAMESTATS
+	int num = 0, points = 0;
+	for ( const Decal &d : decals.list ) {
+		num += d.num != 0;
+		points += d.num;
+	}
+	common->Printf( "[STATS] decal %s: %d with %d points now, %d us\n", info.material->GetName(), num, points, (int)( timer_us_gettime64() - begun ) );
+#endif
+}
+
+// At least one per frame, more while they are cheap.
+static void MakeDecals( idRenderWorldLocal *world ) {
+	const uint64_t begin = timer_us_gettime64();
+	int done = 0;
+	while ( done < decals.numWaiting && ( !done || timer_us_gettime64() - begin < 1500 ) ) {
+		MakeDecal( world, decals.waiting[done++] );
+	}
+	if ( done ) {
+		decals.numWaiting -= done;
+		memmove( decals.waiting, decals.waiting + done, decals.numWaiting * sizeof( decals.waiting[0] ) );
+	}
+}
 
 // Triangles, later also groups of them, below a size that grows while the
 // memory is short are left out.
@@ -4517,6 +6967,105 @@ static void BalanceMemory() {
 	kept = 0;
 }
 
+namespace {
+
+void (*screenOverlay)();
+
+void FinishScene() {
+	OpenTranslucent();
+	pvr_list_finish();
+	if ( numDeferred[0] ) {
+		pvr_list_begin( PVR_LIST_PT_POLY );
+#ifdef DC_FRAMESTATS
+		statList = 2;
+#endif
+		DrawDeferred( 0, PVR_LIST_PT_POLY );
+		pvr_list_finish();
+	}
+	pvr_scene_finish();
+}
+
+// The view is complete: from here on it goes onto the screen, twice and that
+// far apart. What the game draws after that is on top.
+void ShowView( float shiftX, float shiftY, unsigned rgb ) {
+	FinishScene();
+	numDeferred[0] = 0;
+	const pvr_ptr_t view = screen.mem[screen.turn];
+	screen.before = screen.mem[1] != NULL;
+	if ( screen.before ) {
+		screen.turn ^= 1;
+	}
+	scaled = false;
+	scaleX = scaleY = 1.0f;
+	DC_WaitGraphics();
+	pvr_scene_begin();
+	pvr_list_begin( PVR_LIST_OP_POLY );
+	const unsigned offset = 0x020102 & rgb;		// see DrawBefore
+	const auto draw = [=]( float s, float t, float z, unsigned argb ) {
+		const float w = 1.0f - shiftX, h = 1.0f - shiftY;
+		ScreenCorner( 0.0f, 0.0f, z, s, t, argb, false, offset );
+		ScreenCorner( 1.0f, 0.0f, z, s + w, t, argb, false, offset );
+		ScreenCorner( 0.0f, 1.0f, z, s, t + h, argb, false, offset );
+		ScreenCorner( 1.0f, 1.0f, z, s + w, t + h, argb, true, offset );
+	};
+	ScreenHeader( PVR_LIST_OP_POLY, view, false, true, shiftX || shiftY );
+	draw( shiftX, shiftY, 0.00001f, 0xff000000u | rgb );
+	if ( screenOverlay ) {
+		screenOverlay();
+	}
+	pvr_list_finish();
+	pvr_list_begin( PVR_LIST_TR_POLY );
+	translucentOpen = true;
+	DrawHaze( view, shiftX, shiftY, rgb );
+	if ( shiftX || shiftY ) {
+		ScreenHeader( PVR_LIST_TR_POLY, view, true, true );
+		draw( 0.0f, 0.0f, 0.00002f, 0x80000000u | rgb );
+	}
+	StartPictures( true );
+}
+
+}	// namespace
+
+// PlayerView.cpp: the view just drawn is shown twice, shiftX and shiftY apart,
+// both in this color. berserk: the frames smear.
+void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk ) {
+	if ( !dc_drawPic ) {
+		return;
+	}
+	screen.wanted = screen.game = true;
+	screen.both |= berserk;
+	if ( scaled ) {
+		ShowView( shiftX, shiftY, rgb );
+	}
+}
+
+#ifdef DC_FRAMESTATS
+extern volatile unsigned DC_readUs;		// dc_discio.cpp
+int DC_gameUs, DC_gameTics, DC_gameMost;		// Session.cpp
+
+// What a picture that took long did
+void ReportSlow( int drawUs ) {
+	static uint64_t last;
+	static unsigned reads, opened;
+	static unsigned long long bytes;
+	const uint64_t now = timer_us_gettime64();
+	const DcDiscStats disc = DC_DiscStats();
+	if ( last && now - last > 55000 ) {
+		common->Printf( "[SLOW] %d: %d ms, game %d in %d steps, at most %d, drawing %d, disc %d ms %d KB\n", frame, (int)( now - last ) / 1000, DC_gameUs / 1000, DC_gameTics, DC_gameMost / 1000, drawUs / 1000,
+			( DC_readUs - reads ) / 1000, (int)( disc.bytesRead - bytes ) >> 10 );
+		for ( unsigned i = Max( opened, DC_numOpened - Min( DC_numOpened, (unsigned)DC_OPENED ) ); i < DC_numOpened; i++ ) {
+			const DcOpened &o = DC_opened[i % DC_OPENED];
+			common->Printf( "[SLOW]   %5d ms %s\n", (int)( o.at - (unsigned)last ) / 1000, o.name );
+		}
+	}
+	last = timer_us_gettime64();
+	reads = DC_readUs;
+	opened = DC_numOpened;
+	bytes = disc.bytesRead;
+	DC_gameUs = DC_gameTics = DC_gameMost = 0;
+}
+#endif
+
 void DC_WorldFrame( void (*overlay)() ) {
 	const int start = Sys_Milliseconds();
 
@@ -4527,22 +7076,37 @@ void DC_WorldFrame( void (*overlay)() ) {
 	numDeferred[0] = numDeferred[1] = 0;
 	statShadowTris = statLitTris = 0;
 	numCasters = numThings = numBeams = numLit = 0;
+	figures.num = figures.numCorners = 0;
+	figures.material = -1;
 	guis.spent = 0;
 	guis.turn = guis.longest;
 	guis.longest = NULL;
 	guis.wait = 0.0f;
+	scaled = PrepareScreen();
+	haze.shown = scaled && !screen.game;
+	haze.num = 0;
+	screen.wanted = screen.both = screen.game = false;
+	screenOverlay = overlay;
 	shadowsOn = r_shadows.GetBool();
 	lightsOf = NULL;
 	translucentOpen = false;
-	overlayFn = overlay;
+	overlayFn = scaled ? NULL : overlay;
 
-	pvr_wait_ready();
+	DC_WaitGraphics();
 #ifdef DC_FRAMESTATS
 	const uint64_t startUs = timer_us_gettime64();
 #endif
 	pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
 	pvr_set_presort_mode( true );
-	pvr_scene_begin();
+	pvr_set_zclip( 0.0000001f );		// the sky is not behind the background
+	if ( scaled ) {
+		scaleX = screen.width / 640.0f;
+		scaleY = screen.height / 480.0f;
+		pvr_txr_set_stride( 640 );
+		pvr_scene_begin_rtt( screen.mem[screen.turn], screen.width, screen.height, screen.width );
+	} else {
+		pvr_scene_begin();
+	}
 	pvr_list_begin( PVR_LIST_OP_POLY );
 	StartPictures( true );
 
@@ -4556,17 +7120,10 @@ void DC_WorldFrame( void (*overlay)() ) {
 	dc_drawPic = NULL;
 	dc_hud = NULL;
 
-	OpenTranslucent();
-	pvr_list_finish();
-	if ( numDeferred[0] ) {
-		pvr_list_begin( PVR_LIST_PT_POLY );
-#ifdef DC_FRAMESTATS
-		statList = 2;
-#endif
-		DrawDeferred( 0, PVR_LIST_PT_POLY );
-		pvr_list_finish();
+	if ( scaled ) {
+		ShowView( 0.0f, 0.0f, 0xffffff );		// the game did not
 	}
-	pvr_scene_finish();
+	FinishScene();
 
 #ifdef DC_FRAMESTATS		// make OPT="-Os -DDC_FRAMESTATS"
 	{
@@ -4577,6 +7134,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 		shadows += statShadowTris;
 		lits += statLitTris;
 		slowest = Max( slowest, (int)( now - startUs ) );
+		ReportSlow( (int)( now - startUs ) );
 		static int blocks, keptThen, keptMost;
 		const int bytes = statBytes + statShadowTris * 48;
 		if ( counting ) {

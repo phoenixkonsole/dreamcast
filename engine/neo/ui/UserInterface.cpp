@@ -88,10 +88,16 @@ void idUserInterfaceManagerLocal::SetSize( float width, float height ) {
 }
 
 void idUserInterfaceManagerLocal::BeginLevelLoad() {
+#ifdef ID_DREAMCAST_PORT
+	dcLevelLoaded = true;
+#endif
 	int c = guis.Num();
 	for ( int i = 0; i < c; i++ ) {
 #ifdef ID_DREAMCAST_PORT
 		if ( !guis[ i ]->DC_IsMenu() ) {
+			if ( !guis[ i ]->dcTouched ) {
+				guis[ i ]->DC_Unload();		// room for loading
+			}
 #else
 		if ( (guis[ i ]->GetDesktop()->GetFlags() & WIN_MENUGUI) == 0 ) {
 #endif
@@ -282,6 +288,7 @@ idUserInterfaceLocal::idUserInterfaceLocal() {
 	lastGlWidth = lastGlHeight = 0;
 #ifdef ID_DREAMCAST_PORT
 	dcLastUse = 0;
+	dcBytes = 0;
 	dcTouched = false;
 	dcMenuGui = false;
 	dcReloading = false;
@@ -297,15 +304,31 @@ An in-game GUI is parsed when it is found (that tells whether it is
 interactive) and its windows are freed again; the next use (drawing,
 input, a named event, activation, a trigger) parses them again. GUIs that
 were only drawn (no input, named event, activation or trigger since they
-were parsed) and not drawn for DC_GUI_KEEP_MS are freed again: scripts can
+were parsed) and not drawn for DC_GUI_KEEP_MS are freed again when all of
+these take more than DC_GUI_KEEP_BYTES or the memory is short: scripts can
 keep state in window variables, which a GUI with events must not lose. The state dict always stays: the
 game sets state on GUIs that are not drawn (consoles, doors, elevators),
 and the windows read it when they are parsed. Timeline animations of a
 reparsed GUI start again from its time 0. Menus stay loaded.
 On demo_mars_city1 the GUIs of the start segment took 1.5 MB.
+
+Parsing takes 1 ms per KB, 10 to 50 ms for a monitor. The renderer has
+those next to the start of a map parsed before its first picture, see
+DC_PreloadGui.
 ==============
 */
 static const int DC_GUI_KEEP_MS = 5000;
+static const int DC_GUI_KEEP_BYTES = 1024 * 1024;
+static const int DC_GUI_MEMORY_LEFT = 2 * 1024 * 1024;		// for everything else
+
+#ifdef DC_HOST_ANALYSIS
+static int DC_MemoryLeft( void ) { return 0; }
+static int DC_HeapUsed( void ) { return 0; }
+#else
+#include <malloc.h>
+int DC_MemoryLeft( void );		// sys/linux/main.cpp
+static int DC_HeapUsed( void ) { return mallinfo().uordblks; }
+#endif
 
 void idUserInterfaceLocal::DC_Unload( void ) {
 	if ( dcMenuGui || loading || desktop == NULL ) {
@@ -314,6 +337,10 @@ void idUserInterfaceLocal::DC_Unload( void ) {
 	bindHandler = NULL;
 	delete desktop;
 	desktop = NULL;
+}
+
+bool idUserInterfaceLocal::DC_Recent( void ) const {
+	return dcTouched || dcMenuGui || Sys_Milliseconds() - dcLastUse <= DC_GUI_KEEP_MS;
 }
 
 bool idUserInterfaceLocal::DC_Use( void ) {
@@ -325,9 +352,14 @@ bool idUserInterfaceLocal::DC_Use( void ) {
 		return false;
 	}
 	const bool wasInteractive = interactive;
+	const int before = DC_HeapUsed();
 	dcReloading = true;
 	const bool ok = InitFromFile( source, true );
 	dcReloading = false;
+	dcBytes = DC_HeapUsed() - before;
+#ifdef DC_FRAMESTATS
+	common->Printf( "[STATS] %s parsed, %d bytes, %d left\n", source.c_str(), dcBytes, DC_MemoryLeft() );
+#endif
 	interactive = wasInteractive;
 	if ( desktop ) {
 		desktop->StateChanged( false );
@@ -341,11 +373,61 @@ void idUserInterfaceManagerLocal::DC_Sweep( void ) {
 		return;
 	}
 	dcLastSweep = now;
+	const bool isShort = DC_MemoryLeft() < DC_GUI_MEMORY_LEFT;
+	for ( ; ; ) {
+		int bytes = 0;
+		idUserInterfaceLocal *oldest = NULL;
+		for ( int i = 0; i < guis.Num(); i++ ) {
+			idUserInterfaceLocal *gui = guis[i];
+			if ( !gui->DC_Loaded() || gui->dcTouched || gui->dcMenuGui ) {
+				continue;
+			}
+			bytes += gui->dcBytes;
+			if ( !gui->DC_Recent() && ( !oldest || gui->dcLastUse < oldest->dcLastUse ) ) {
+				oldest = gui;
+			}
+		}
+		if ( !oldest || ( bytes <= DC_GUI_KEEP_BYTES && !isShort ) ) {
+			return;
+		}
+		oldest->DC_Unload();
+	}
+}
+
+/*
+==============
+DC_PreloadGui
+
+Parses a GUI before it is seen, false when there is no room for more.
+==============
+*/
+bool idUserInterfaceManagerLocal::DC_Preload( idUserInterfaceLocal *gui ) {
+	int bytes = 0;
 	for ( int i = 0; i < guis.Num(); i++ ) {
-		if ( guis[i]->DC_Loaded() && !guis[i]->dcTouched && now - guis[i]->dcLastUse > DC_GUI_KEEP_MS ) {
-			guis[i]->DC_Unload();
+		const idUserInterfaceLocal *other = guis[i];
+		if ( other->DC_Loaded() && !other->dcTouched && !other->dcMenuGui ) {
+			bytes += other->dcBytes;
 		}
 	}
+	if ( bytes >= DC_GUI_KEEP_BYTES * 3 / 4 || DC_MemoryLeft() < DC_GUI_MEMORY_LEFT + DC_GUI_KEEP_BYTES ) {
+		return false;
+	}
+	if ( !gui->DC_Loaded() ) {
+		gui->DC_Use();
+		gui->dcLastUse -= DC_GUI_KEEP_MS + 1;		// not used yet: saved games stay small
+	}
+	return true;
+}
+
+// once after every map and saved game
+bool DC_PreloadGuisNow( void ) {
+	const bool now = uiManagerLocal.dcLevelLoaded;
+	uiManagerLocal.dcLevelLoaded = false;
+	return now;
+}
+
+bool DC_PreloadGui( idUserInterface *gui ) {
+	return uiManagerLocal.DC_Preload( static_cast<idUserInterfaceLocal *>( gui ) );
 }
 #endif
 
@@ -886,8 +968,9 @@ bool idUserInterfaceLocal::WriteToSaveGame( idFile *savefile ) const {
 
 #ifdef ID_DREAMCAST_PORT
 	// an unloaded GUI is saved without its windows: they are parsed from
-	// the state again when it is used
-	bool loaded = desktop != NULL;
+	// the state again when it is used. So is one that is only kept because
+	// there is room, the memory card has little.
+	bool loaded = desktop != NULL && DC_Recent();
 	savefile->Write( &loaded, sizeof( loaded ) );
 	if ( !loaded ) {
 		return true;

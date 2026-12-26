@@ -215,6 +215,7 @@ typedef struct renderLight_s {
 	idSoundEmitter *		referenceSound;		// for shader sound tables, allowing effects to vary with sounds
 #ifdef ID_DREAMCAST_PORT
 	unsigned int			dcName;				// DC_NameHash() of the entity: its light on the map is a layer
+	bool					dcMoved;			// not where the converter saw it: lights the map like a projectile
 #endif
 } renderLight_t;
 

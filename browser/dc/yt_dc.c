@@ -23,6 +23,7 @@
 #include "netsurf/keypress.h"
 #include "dc_ui.h"
 #include "yt_net.h"
+#include "media.h"
 
 #define W 640
 #define H 480
@@ -186,7 +187,13 @@ static struct {
 	int late, good;
 	/* for the log */
 	uint32_t frames, decode_us, worst;
+	/* a file of a web page instead of two streams in pieces */
+	bool plain;
+	struct media m;
+	uint64_t opened;
 } P;
+
+static struct media_track *track(const struct stream *s) { return s == &P.v ? &P.m.v : &P.m.a; }
 
 /* film grain of AV1, left out of the library but still mentioned in it */
 void ff_aom_uninit_film_grain_params(void *s);
@@ -223,12 +230,17 @@ static bool whole(const struct yt_piece *p, int i)
 
 static bool at_end(const struct stream *s)
 {
+	struct media_sample x;
+	if (P.plain)
+		return media_peek(&P.m, track(s), &x) < 0;
 	return s->n == 0 && s->next >= s->t.count;
 }
 
 /* the film is here up to this time */
 static int loaded(const struct stream *s)
 {
+	if (P.plain)
+		return at_end(s) ? INT32_MAX : media_loaded(&P.m, track(s));
 	for (int k = s->n - 1; k >= 0; k--) {
 		const struct yt_piece *p = &s->q[k];
 		if (p->got == p->size)
@@ -253,9 +265,28 @@ static void request(struct stream *s)
 	yt_start(&s->get, s->url, NULL, from + p->got, from + p->size - 1);
 }
 
+static void media_failed(void)
+{
+	const char *e = P.m.error;
+	snprintf(Y.message, sizeof(Y.message), "%s", strcmp(e, "kind") == 0 ? T("Only MP4 (H.264 with AAC) and MP3 can be played.",
+			"Nur MP4 (H.264 mit AAC) und MP3 lassen sich abspielen.") :
+		 strcmp(e, "size") == 0 ? T("The film is too long.", "Der Film ist zu lang.") :
+		 strcmp(e, "order") == 0 ? T("The file is not made for playing while it loads.",
+			"Die Datei ist nicht zum Abspielen beim Laden gemacht.") :
+		 strcmp(e, "memory") == 0 ? T("Not enough memory.", "Zu wenig Speicher.") :
+		 strcmp(e, "network") == 0 || P.m.get.final ? T("The server does not send this file in parts.",
+			"Der Server schickt diese Datei nicht in Teilen.") : e);
+}
+
 /* false: the film cannot go on */
 static bool feed(struct stream *s)
 {
+	if (P.plain) {
+		if (s == &P.a || media_feed(&P.m, timer_ms_gettime64()))
+			return true;
+		media_failed();
+		return false;
+	}
 	if (s->n > 0) {
 		struct yt_piece *p = &s->q[s->n - 1];
 		if (p->got < p->size && s->retry == 0) {
@@ -305,6 +336,20 @@ static bool feed(struct stream *s)
 /* 1: sent, 0: nothing there yet, -1: the end */
 static int supply(struct stream *s)
 {
+	if (P.plain && s->c != NULL) {
+		struct media_sample x;
+		const int r = media_peek(&P.m, track(s), &x);
+		if (r > 0) {
+			P.packet->data = (uint8_t *)media_bytes(&P.m, &x);
+			P.packet->size = x.size;
+			P.packet->pts = x.time;
+			avcodec_send_packet(s->c, P.packet);
+			media_next(&P.m, track(s));
+			return 1;
+		}
+		if (r == 0)
+			return 0;
+	}
 	while (s->n > 0) {
 		struct yt_piece *p = &s->q[0];
 		if (p->at < p->count) {
@@ -339,7 +384,7 @@ static bool decode_sound(void)
 	const int64_t low = sample_at(position()) - 1024;
 	int r;
 
-	if (P.to + 2048 - low > RING)
+	if (P.a.c == NULL || P.to + 2048 - low > RING)
 		return false;
 	r = avcodec_receive_frame(P.a.c, P.sound);
 	if (r != 0)
@@ -392,7 +437,7 @@ static bool decode_film(void)
 	const uint64_t start = timer_us_gettime64();
 	int r;
 
-	if (P.have)
+	if (P.have || P.v.c == NULL)
 		return false;
 	r = avcodec_receive_frame(P.v.c, P.frame);
 	if (r == 0) {
@@ -423,11 +468,20 @@ static void show_frame(void)
 	static uint32_t line[FILM_W / 2] __attribute__((aligned(32)));
 	const AVFrame *f = P.frame;
 	const int to = Y.film == 0 ? 1 : 0;
-	const int w = f->width & ~1, bytes = (w * 2 + 31) & ~31;
+	/* larger ones: every second pixel */
+	const int half = f->width > FILM_W || f->height > FILM_H;
+	const int w = (f->width >> half) & ~1, h = f->height >> half, bytes = (w * 2 + 31) & ~31;
 
-	if (f->format != AV_PIX_FMT_YUV420P || w > FILM_W || f->height > FILM_H)
+	if ((f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) || w > FILM_W || h > FILM_H)
 		return;
-	for (int y = 0; y < f->height; y++) {
+	for (int y = 0; y < h && half; y++) {
+		const uint8_t *l = f->data[0] + y * 2 * f->linesize[0];
+		const uint8_t *u = f->data[1] + y * f->linesize[1], *v = f->data[2] + y * f->linesize[2];
+		for (int x = 0; x < w / 2; x++, l += 4)
+			line[x] = colour[u[x * 2]] | bright[l[0]] << 8 | colour[v[x * 2]] << 16 | (uint32_t)bright[l[2]] << 24;
+		pvr_txr_load(line, (uint8_t *)films[to] + y * FILM_W * 2, bytes);
+	}
+	for (int y = 0; y < h && !half; y++) {
 		const uint8_t *l = f->data[0] + y * f->linesize[0];
 		const uint8_t *u = f->data[1] + y / 2 * f->linesize[1], *v = f->data[2] + y / 2 * f->linesize[2];
 		for (int x = 0; x < w / 2; x++, l += 2)
@@ -435,7 +489,7 @@ static void show_frame(void)
 		pvr_txr_load(line, (uint8_t *)films[to] + y * FILM_W * 2, bytes);
 	}
 	Y.w = w;
-	Y.h = f->height;
+	Y.h = h;
 	Y.film = to;
 	dc_ui_changed();
 }
@@ -479,6 +533,18 @@ static void seek(int ms)
 	int i = 0, k = 0;
 
 	halt();
+	if (P.plain && !P.m.v.there) {          /* only sound */
+		while (k + 1 < P.a.t.count && part_ms(&P.a.t, k + 1) <= ms)
+			k++;
+		media_to(&P.m.a, k);
+		media_seek(&P.m);
+		avcodec_flush_buffers(P.a.c);
+		P.base = part_ms(&P.a.t, k);
+		P.from = P.to = sample_at(P.base);
+		P.a.flushed = false;
+		Y.state = WAITING;
+		return;
+	}
 	while (i + 1 < P.v.t.count && part_ms(&P.v.t, i + 1) <= ms)
 		i++;
 	ms = part_ms(&P.v.t, i);
@@ -488,15 +554,23 @@ static void seek(int ms)
 	empty(&P.a);
 	P.v.next = i;
 	P.a.next = k;
+	if (P.plain) {
+		media_to(&P.m.v, i);
+		if (P.m.a.there)
+			media_to(&P.m.a, k);
+		media_seek(&P.m);
+	}
 	avcodec_flush_buffers(P.v.c);
-	avcodec_flush_buffers(P.a.c);
+	if (P.a.c != NULL)
+		avcodec_flush_buffers(P.a.c);
 	P.have = false;
 	P.base = ms;
 	P.from = P.to = sample_at(ms);
 	Y.state = WAITING;
 }
 
-static AVCodecContext *decoder(enum AVCodecID id, const struct yt_track *t)
+AVCodecContext *yt_decoder(enum AVCodecID id, const struct yt_track *t);
+AVCodecContext *yt_decoder(enum AVCodecID id, const struct yt_track *t)
 {
 	AVCodecContext *c = avcodec_alloc_context3(avcodec_find_decoder(id));
 
@@ -564,6 +638,54 @@ static bool failed(const char *why)
 	return true;
 }
 
+/* the rest is the same for all; false: the person left (never) */
+static bool open_sound(bool video, bool sound)
+{
+	P.frame = av_frame_alloc();
+	P.sound = av_frame_alloc();
+	P.packet = av_packet_alloc();
+	P.ring = malloc(RING * 4);
+	if ((video && P.v.c == NULL) || (sound && P.a.c == NULL) || P.frame == NULL || P.sound == NULL || P.packet == NULL ||
+	    P.ring == NULL)
+		return failed(T("Not enough memory.", "Zu wenig Speicher."));
+	P.rate = sound ? P.a.t.scale : 44100;   /* the decoder knows it after the first frame only */
+	if (P.rate < 8000 || P.rate > 48000)
+		return failed(T("Unknown kind of sound.", "Unbekannte Art von Ton."));
+	snd_stream_init_ex(2, STREAM);
+	P.snd = snd_stream_alloc(give_sound, STREAM);
+	if (P.snd == SND_STREAM_INVALID)
+		return failed(T("No sound channel is free.", "Kein Tonkanal frei."));
+	Y.length = video ? part_ms(&P.v.t, P.v.t.count) : part_ms(&P.a.t, P.a.t.count);
+	Y.state = WAITING;
+	return true;
+}
+
+/* a file of a web page; false: the person left */
+static bool open_media(const char *url)
+{
+	int r;
+
+	P.plain = true;
+	P.m.url = url;
+	while ((r = media_open(&P.m, timer_ms_gettime64())) == 0) {
+		yt_poll();
+		if (obey())
+			return false;
+		dc_wait(4);
+	}
+	if (r < 0) {
+		media_failed();
+		return failed(Y.message);
+	}
+	P.v.t = P.m.v.t;
+	P.a.t = P.m.a.t;
+	if (P.m.v.there)
+		P.v.c = yt_decoder(AV_CODEC_ID_H264, &P.v.t);
+	if (P.m.a.there)
+		P.a.c = yt_decoder(P.m.a.codec == MEDIA_MP3 ? AV_CODEC_ID_MP3 : AV_CODEC_ID_AAC, &P.a.t);
+	return open_sound(P.m.v.there, P.m.a.there);
+}
+
 /* false: the person left */
 static bool open_film(const char *id, struct yt_player *player)
 {
@@ -599,24 +721,9 @@ static bool open_film(const char *id, struct yt_player *player)
 	P.v.get.data = P.a.get.data = NULL;
 	if (!ok)
 		return failed(T("Unknown kind of film.", "Unbekannte Art von Film."));
-	P.v.c = decoder(AV_CODEC_ID_H264, &P.v.t);
-	P.a.c = decoder(AV_CODEC_ID_AAC, &P.a.t);
-	P.frame = av_frame_alloc();
-	P.sound = av_frame_alloc();
-	P.packet = av_packet_alloc();
-	P.ring = malloc(RING * 4);
-	if (P.v.c == NULL || P.a.c == NULL || P.frame == NULL || P.sound == NULL || P.packet == NULL || P.ring == NULL)
-		return failed(T("Not enough memory.", "Zu wenig Speicher."));
-	P.rate = P.a.t.scale;           /* the decoder knows it after the first frame only */
-	if (P.rate < 8000 || P.rate > 48000)
-		return failed(T("Unknown kind of sound.", "Unbekannte Art von Ton."));
-	snd_stream_init_ex(2, STREAM);
-	P.snd = snd_stream_alloc(give_sound, STREAM);
-	if (P.snd == SND_STREAM_INVALID)
-		return failed(T("No sound channel is free.", "Kein Tonkanal frei."));
-	Y.length = part_ms(&P.v.t, P.v.t.count);
-	Y.state = WAITING;
-	return true;
+	P.v.c = yt_decoder(AV_CODEC_ID_H264, &P.v.t);
+	P.a.c = yt_decoder(AV_CODEC_ID_AAC, &P.a.t);
+	return open_sound(true, true);
 }
 
 /* slow scenes: first without smoothing of the edges of blocks, then without
@@ -627,7 +734,8 @@ static void keep_up(int late)
 		P.late = late;
 	if (late > 90) {
 		P.v.c->skip_loop_filter = AVDISCARD_ALL;
-		P.v.c->skip_frame = late > 300 ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+		/* a film that is much too large: complete pictures only, the sound goes on */
+		P.v.c->skip_frame = late > 2000 ? AVDISCARD_NONKEY : late > 300 ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
 		P.good = 0;
 	} else if (++P.good > 150) {
 		P.v.c->skip_loop_filter = AVDISCARD_DEFAULT;
@@ -715,10 +823,15 @@ static void run_film(void)
 	halt();
 }
 
-static void play(const char *id, const char *title)
+/* id: of YouTube, or an address */
+static void play(const char *id, const char *title, bool plain)
 {
 	struct yt_player player;
 
+	extern uint64_t dc_alive;
+
+	dc_alive = 0;           /* standing still is right now */
+	dc_sound_end();
 	memset(&P, 0, sizeof(P));
 	memset(&player, 0, sizeof(player));
 	P.snd = SND_STREAM_INVALID;
@@ -730,13 +843,16 @@ static void play(const char *id, const char *title)
 	Y.screen = PLAYER;
 	Y.shown_until = timer_ms_gettime64() + 5000;
 	dc_ui_changed();
-	if (open_film(id, &player))
+	if (plain ? open_media(id) : open_film(id, &player))
 		run_film();
+	Y.pos = clamp(position(), 0, Y.length);
 	if (P.snd != SND_STREAM_INVALID)
 		snd_stream_destroy(P.snd);
 	snd_stream_shutdown();
 	for (struct stream *s = &P.v; s != NULL; s = s == &P.v ? &P.a : NULL) {
 		empty(s);
+		if (P.plain)
+			memset(&s->t, 0, sizeof(s->t));         /* of P.m */
 		if (s->get.fixed)
 			s->get.data = NULL;             /* belonged to a piece */
 		yt_end(&s->get);
@@ -747,6 +863,7 @@ static void play(const char *id, const char *title)
 	av_frame_free(&P.sound);
 	av_packet_free(&P.packet);
 	free(P.ring);
+	media_free(&P.m);
 	yt_player_free(&player);
 	Y.message[0] = 0;
 	Y.screen = LIST;
@@ -834,6 +951,35 @@ static void test_films(void)
 	}
 }
 
+static bool prepare(void)
+{
+	if (thumbs == NULL) {
+		thumbs = pvr_mem_malloc(1024 * 512 * 2);
+		films[0] = pvr_mem_malloc(FILM_W * FILM_H * 2);
+		films[1] = pvr_mem_malloc(FILM_W * FILM_H * 2);
+		tables();
+		av_log_set_level(AV_LOG_QUIET);
+	}
+	return thumbs != NULL && films[0] != NULL && films[1] != NULL;
+}
+
+/* a film or sound file of a web page; -> did it come to its end? POS, LENGTH: milliseconds */
+bool dc_media(const char *url, const char *title, int *pos, int *length)
+{
+	*pos = *length = 0;
+	if (!prepare())
+		return false;
+	o_out = o_in;
+	Y.screen = PLAYER;
+	Y.active = true;
+	play(url, title, true);
+	*pos = Y.pos;
+	*length = Y.length;
+	Y.active = false;
+	dc_ui_changed();
+	return *length > 0 && *pos >= *length - 100;
+}
+
 /* text: words to search for, or the number of a video with "=" before it */
 void dc_youtube(const char *text)
 {
@@ -841,15 +987,8 @@ void dc_youtube(const char *text)
 	int number[2] = { -1, -1 }, value, what;
 	char words[128];
 
-	if (thumbs == NULL) {
-		thumbs = pvr_mem_malloc(1024 * 512 * 2);
-		films[0] = pvr_mem_malloc(FILM_W * FILM_H * 2);
-		films[1] = pvr_mem_malloc(FILM_W * FILM_H * 2);
-		tables();
-		av_log_set_level(AV_LOG_QUIET);
-		if (thumbs == NULL || films[0] == NULL || films[1] == NULL)
-			return;
-	}
+	if (!prepare())
+		return;
 	o_out = o_in;
 	Y.screen = LIST;
 	Y.active = true;
@@ -880,7 +1019,7 @@ void dc_youtube(const char *text)
 				search(words);
 				memset(asked, 0, sizeof(asked));
 			} else
-				play(value >= 0 ? Y.videos[value].id : words, value >= 0 ? Y.videos[value].title : "");
+				play(value >= 0 ? Y.videos[value].id : words, value >= 0 ? Y.videos[value].title : "", false);
 			if (what == DO_PLAY && value < 0)
 				break;                  /* it was a link in a page */
 			continue;
@@ -1174,7 +1313,7 @@ static void draw_player(uint64_t now)
 		ui_area(W / 2 - 30, H / 2 - 30, 60, 60, 12, 0xb0000000);
 		ui_symbol(st == ENDED ? S_RELOAD : S_PLAY, W / 2 - 18, H / 2 - 18, UI_WHITE);
 	}
-	if (st == PLAYING && now >= Y.shown_until)
+	if (st == PLAYING && now >= Y.shown_until && Y.film >= 0)
 		return;
 	ui_plain(0, H - 96, W, 96, 0xc0101820);
 	draw_time(a, Y.pos);

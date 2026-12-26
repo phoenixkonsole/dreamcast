@@ -1,0 +1,101 @@
+# Medal of Honor: Allied Assault für Dreamcast (inoffiziell, in Arbeit)
+
+Liest die Originaldaten deiner eigenen Kopie oder der frei erhältlichen
+Einzelspieler-Demo und zeigt sie auf der Dreamcast.
+
+> **Keine Spieldaten enthalten.** Das Repository enthält nur Programm und
+> Konverter. Demo, umgewandelte Dateien und Disc-Images gehören Electronic Arts
+> und dürfen nicht weitergegeben werden. `out/` und `build/` sind von git
+> ausgeschlossen.
+
+## Stand
+
+Meilenstein 4: Effekte, Anzeigen und Menü. Titelbild, Tod, Neustart und
+Missionsende sind einzeln geprüft, die Mission ganz durchgespielt hat noch niemand. Server, Skripte und Gegnerlogik von
+[OpenMoHAA](https://github.com/openmoh/openmohaa) (GPL 2 oder neuer) arbeiten
+auf der Dreamcast, Bild und Ton dazu sind eigener Code. Getestet in
+Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
+
+| Teil | Stand |
+|---|---|
+| Welt, gekrümmte Flächen, Gelände, Lightmaps, Nebel | ✅ |
+| Statische Modelle (`.tik`/`.skd`) mit ihrem Licht | ✅, das ältere `.skb` fehlt |
+| Skripte der Karte, Auslöser, Ziele, Fundstücke | ✅ |
+| Bewegliche Kartenteile (Mauern, die zerbrechen) | ✅, Türen kommen in der Demokarte nicht als Kartenteile vor |
+| Spielerbewegung und Kollision der Engine | ✅ |
+| Soldaten, Fahrzeuge, Waffen, Gegenstände | ✅, mit dem Skelett und den Bewegungen des Spiels |
+| Waffe und Hände in der Ich-Ansicht | ✅ |
+| Effekte (Mündungsfeuer, Einschläge, Explosionen, Rauch, Wasser) | ✅, vereinfacht: höchstens 320 Teilchen und 48 Einschusslöcher |
+| Anzeigen (Gesundheit, Munition, Kompass mit Ziel, Zielfernrohr, Meldungen) | ✅ |
+| Titelbild, Einsatzbefehl, Pausenmenü mit Zielen, Neustart | ✅, der Neustart lädt alles neu von der Disc |
+| Schüsse, Einschläge, Schritte, Stimmen, Umgebung | ✅, als ADPCM im Speicher des Soundchips |
+| Musik, Speichern, Statistik am Ende der Mission | fehlt |
+| Karten der Vollversion (BSP-Version 19) | fehlt |
+
+## Bauen
+
+```sh
+# 1. Demo entpacken (die CAB-Dateien des Installers), z. B. mit unshield
+unshield -d mohaa-demo x data1.cab
+# 2. umwandeln: braucht g++-multilib (32 Bit), Python 3, numpy, Pillow
+make -C mohaa data DEMO=$PWD/mohaa-demo
+# 3. auf dem PC 600 Spielschritte prüfen
+make -C mohaa check
+# 4. Programm und lokales Disc-Image (KallistiOS, genisoimage)
+source $KOS_BASE/environ.sh && make -C mohaa disc
+```
+
+| Eingabe | Funktion |
+|---|---|
+| Analogstick | Umsehen |
+| Y / A / X / B | Vor, zurück, links, rechts |
+| R / L | Feuer / Zielfernrohr oder zweites Feuer |
+| Steuerkreuz oben / unten | Springen / ducken |
+| Steuerkreuz links | Benutzen |
+| Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
+| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Neustart |
+
+## Messwerte
+
+Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
+
+| | |
+|---|---:|
+| Laden bis zum Spielbeginn | 14,7 s |
+| Programm (Code, Daten, BSS) | 3,6 MB |
+| Belegter Speicher im Spiel | 12,9 MB, 0,15 bis 0,2 MB nie angefordert |
+| Töne im Speicher des Soundchips | 333 Töne, 1,87 von 1,90 MB |
+| Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
+| Ein Spielschritt (20 je Sekunde) | etwa 5 bis 10 ms |
+| Ein Bild | etwa 9 bis 17 ms, in dichten Kämpfen bis 28 ms |
+| Bilder je Sekunde | fest 30; in den dichtesten Kämpfen 0 bis 5 von 300 zu spät |
+
+Das Bild kommt immer nach zwei Bildschirmbildern. Ist eins schnell fertig, fängt
+das nächste bis zu 12 ms früher an, so gleichen sich Bilder mit und ohne
+Spielschritt aus. Was zu spät ist, dauert länger; `late` in der Ausgabe zählt es
+(nur mit `walk.txt` und ohne `: film`, denn die Ausgabe selbst kostet Zeit). Ferne Modelle und Figuren haben weniger Dreiecke,
+was hinter Wänden steht, wird nicht gezeichnet (8 Sichtproben je Bild). Fehlt
+Platz für das Licht einer Wand, bekommt sie das Licht ihrer Ecken. Auf echter
+Hardware ist das alles noch nicht gemessen.
+
+Der Speicher ist fast voll. Die Bewegungen teilen sich deshalb einen festen Platz
+von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
+und liest sie bei Bedarf wieder.
+
+Werkzeuge: `tools/tour.sh` spielt eine Test-Disc in Flycast und macht Bilder,
+mit `SOUND=1` nimmt es auch den Ton auf, mit `VIDEO=1` das Bild als Film.
+`tools/steady.py` setzt die Bilder des Films an ihre Zeit im Spiel (`: film` in
+`walk.txt` schreibt sie unten ins Bild), ohne die Aussetzer der Aufnahme.
+Das Spiel spielt dabei von selbst nach den Schritten in `walk.txt` auf der Disc
+(gehen, zielen, kämpfen; siehe `sys/moh_walk.h`). Auf dem PC nimmt `mohgame` sie
+aus der Datei in `MOH_WALK`, `MOH_ANIMS` setzt dort den Platz der Bewegungen in
+Bytes. Der PC hat keinen Ton, Skripte, die auf ein Tonende warten (Sprengladung),
+bleiben dort stehen. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton.
+`make -f game.mk dc EXTRA=-DMOH_SAMPLE=540` misst, wo die Rechenzeit bleibt,
+`tools/samples.py` wertet es aus.
+
+Bekannte Einschränkungen: Der Himmel wird nur ohne Nebel gezeichnet. Laub und
+Zäune haben harte Kanten. Die Beleuchtung ist für Fernseher aufgehellt
+(`GAMMA` im Konverter).
+
+Die Dateiformate stehen in [docs/FORMAT.md](docs/FORMAT.md).

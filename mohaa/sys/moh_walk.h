@@ -1,0 +1,19 @@
+// Plays for itself from a text (walk.txt on test discs, MOH_WALK of the PC
+// test). Lines "seconds forward side up yaw pitch
+// buttons" (turns in degrees per second) play instead of a controller; after
+// every line the picture stands still for tools/tour.sh. A line ": command" is
+// a command of the player before the next step ("tele", "testthread", ...),
+// ": view yaw pitch" turns the player, ": menu 1" presses START (moh_hud.h),
+// ": server text" is a command of the server,
+// ": go x y" walks to a point until it is there or the time is over, ": look x y z"
+// looks at a point, ": fight on off" shoots at every enemy in sight in bursts
+// ("fight 0" ends it), ": film" leaves out the pauses for a recording,
+// ": effect name distance" shows an effect of models/fx, "grenade" or "rocket".
+#pragma once
+#include <cstdio>
+#include "moh_play.h"
+
+extern bool walkFilm;
+// own: commands of the platform, true if it was one. ready: after every step.
+void walkLoad(FILE *f, bool (*own)(const char *command), void (*ready)(bool last));
+PlayInput walkInput(float seconds);

@@ -30,7 +30,8 @@ emulierten Netzwerkadapter ein.
 
 | Teil | Grundlage |
 |---|---|
-| HTML, CSS, Layout | NetSurf 3.11 (GPLv2), ohne JavaScript |
+| HTML, CSS, Layout | NetSurf 3.11 (GPLv2) |
+| JavaScript | QuickJS 2025-09-13 (MIT) mit eigenem JIT für den SH-4 |
 | Netz | KallistiOS, curl, mbedTLS |
 | Anzeige | Seite im VRAM, Oberfläche und Rollen über PowerVR |
 | YouTube | eigene Oberfläche, direkte Anfragen an die Suche |
@@ -117,6 +118,19 @@ im Menü um; beim Schließen landet die Wahl auf der ersten Memory Card (Datei
 - Tests: Die Datei `res/cookies` auf einer Testdisc (`EXTRA`) ersetzt die der Karte.
   Mit einer echten Anmeldung im Netz ist das noch nicht geprüft.
 
+## Werbeblocker
+
+Was gesperrt ist, wird gar nicht erst geladen: das spart Netz, Speicher und Rechenzeit.
+Schalter im Menü, dort steht auch, wie viel auf der Seite gesperrt wurde.
+
+- Grundlage: EasyList und EasyPrivacy, gekürzt auf Domains unter den 300.000 verbreitetsten Seiten
+  (`browser/ads/adblock.py`): 25.332 Domains und 4.143 Adressanfänge, 118 KB im RAM.
+- Gesperrt werden Skripte, Bilder, Stylesheets und Rahmen, nie die geöffnete Seite selbst. Für ein
+  gesperrtes Bild oder einen Rahmen bleibt kein Platz frei; `adblock.css` blendet übliche Werbekästen aus.
+- Regeln mit Platzhaltern und die 13.600 Ausblend-Regeln der EasyList fehlen, sie kosten zu viel Speicher.
+- Liste erneuern: die Dateien herunterladen (Adressen in `adblock.py`), dann `browser/ads/adblock.py
+  easylist.txt easyprivacy.txt top-1m.csv`. Test am PC: `browser/tests/ads.sh`.
+
 ## YouTube
 
 Im Menü, auf der Startseite oder über einen Link auf ein Video. Die Ansicht
@@ -163,6 +177,37 @@ gemessen in Flycast mit `browser/tests/bench_codec.sh`:
 Flycast bildet Wartezeiten auf den Speicher kaum nach, die Konsole ist also
 langsamer. 144p hat dafür Reserve, 240p nicht. Netzwerk, TLS und die Ausgabe
 kommen noch dazu.
+
+## JavaScript und HTML5
+
+Im Menü abschaltbar, die Einstellung bleibt auf der Memory Card. Ohne JavaScript
+zeigt der Browser den Inhalt von `<noscript>`.
+
+- **JIT** (`browser/js/jit_sh4.c`): oft benutzte Funktionen werden in SH-4-Code
+  übersetzt, der Rest läuft im Interpreter von QuickJS.
+- **Speicher:** höchstens 4 MB für eine Seite. Leer braucht JavaScript 0,5 MB, mit
+  Vue 1 MB. Der Start kostet 0,2 s je Seite (Flycast).
+- **Geprüft in Flycast:** eigene Testseite für das DOM, jQuery, Vue und React.
+- **Canvas 2D** (`canvas.c`, `ns_canvas.c`): Flächen, Pfade, Verläufe, Muster, Bilder,
+  Text, `getImageData`. Die inneren Schleifen sind SH-4-Assembler. Über 640 × 480
+  Pixel rechnet der Browser mit halber Auflösung.
+- **`<video>`:** MP4 mit H.264 und AAC. Der Film läuft nach einem Klick im Vollbild,
+  nicht in der Seite. Kein WebM, kein HLS.
+- **`<audio>`, `new Audio()`:** MP3, AAC in MP4 und WAV. Aus Skripten läuft der Ton
+  neben der Seite, bis zu acht zugleich, und erst nach einem Klick oder Tastendruck.
+  Die Datei liegt dabei ganz im RAM. Ein MP3 kostet in Flycast rund 10 % Rechenzeit.
+- **Fehlt:** WebGL, WebAudio, WebAssembly, Web Worker, `<script type=module>`, CSS Grid.
+
+| Canvas, Flycast | Zeit |
+|---|---:|
+| Fläche 300 × 200 | 1,0 ms |
+| Fläche 300 × 200, durchsichtig | 10,2 ms |
+| Kreis, Radius 10 | 0,3 ms |
+| Bild 64 × 48 | 0,2 ms |
+| Kurzer Text | 0,2 ms |
+
+Prüfungen: `browser/tests/js.sh`, `jsfuzz.py` (JIT gegen Interpreter), `canvas.c`,
+`media.sh`.
 
 ## Hinweise
 
@@ -224,4 +269,9 @@ kommen noch dazu.
 - [x] Geglättete Schrift in Seiten, Zoom
 - [x] Lesezeichen und Cookies auf der Memory Card
 - [ ] Anmeldung auf einer echten Seite prüfen
+- [x] Werbeblocker
+- [x] JavaScript mit JIT, Canvas 2D
+- [x] `<video>` und `<audio>`
+- [ ] Filme aus Webseiten über das Netz prüfen
+- [ ] CSS Grid
 - [x] Image Creator

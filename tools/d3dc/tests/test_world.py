@@ -119,10 +119,10 @@ def test_materials_name_their_normal_maps(tmp_path):
         (tmp_path / "tex" / n).write_bytes(n.encode().ljust(32, b"\0"))
     index, _ = world.write_materials(mats, str(tmp_path / "tex"), tex, str(tmp_path / "out"))
     data = (tmp_path / "out" / "materials.dct").read_bytes()
-    assert data[:8] == b"DCM2" + struct.pack("<I", 5)
+    assert data[:8] == b"DCM3" + struct.pack("<I", 5)
     rows = {n: struct.unpack_from("<III2BH", data, 8 + 16 * i) for n, i in index.items()}
     count, where = struct.unpack_from("<II", data, 8 + 16 * 5)
-    assert count == 1 and len(data) == 8 + 16 * 5 + 8
+    assert count == 1 and len(data) == 8 + 16 * 5 + 8 + 4
     assert (tmp_path / "out" / "textures.dcp").read_bytes()[where:where + 4] == b"n.dt"
     assert [rows[n][5] for n in "abcde"] == [1, 1, 0, 0, 0]
     assert rows["d"][3:5] == (world.PUNCH, 0)
@@ -136,6 +136,9 @@ def test_light_falls_off_and_casts_shadows():
 
         def ambient(self, name):
             return name == "ambient"
+
+        def spectrum(self, name):
+            return "2" if name == "sky" else "0"
     light = world.Light({"origin": "0 0 100", "light_radius": "200 200 200", "_color": "1 1 1"}, Lib())
     pts = np.array([(0, 0, 0), (100, 0, 0), (300, 0, 0)], np.float32)
     up = np.tile(np.array([(0, 0, 1)], np.float32), (3, 1))
@@ -148,6 +151,10 @@ def test_light_falls_off_and_casts_shadows():
     light = world.Light({"origin": "0 0 100", "light_radius": "200 200 200", "texture": "ambient"}, Lib())
     assert np.allclose(world.bake(pts, -up, [light], casters), world.bake(pts, up, [light], None))
     assert world.bake(pts, -up, [light], casters)[0, 0] > 0.5
+    # lights of the sky only shine on the sky, and nothing else does
+    sky = world.Light({"origin": "0 0 100", "light_radius": "200 200 200", "_color": "1 1 1", "texture": "sky"}, Lib())
+    assert np.array_equal(world.bake(pts, up, [light, sky], None), world.bake(pts, up, [light], None))
+    assert not world.bake_linear(pts, up, [light], None, "2")[0].any() and world.bake_linear(pts, up, [sky], None, "2")[0].any()
     assert abs(shadow[0, 0] - dark) < 1e-5 and abs(shadow[1, 0] - free[1, 0]) < 1e-5
 
 
@@ -158,6 +165,9 @@ def test_lamps_get_layers():
 
         def ambient(self, name):
             return False
+
+        def spectrum(self, name):
+            return "2" if name == "sky" else "0"
     v, t = grid(8)
     lights = []
     for i in range(5):
@@ -194,12 +204,13 @@ def test_lamps_get_layers():
 
 def test_switched_lights_become_lamps():
     class Lib:
+        no_light = {"fogs/basicfog"}
         scripted = {"by_script"}
 
         class entities:
             @staticmethod
             def resolve(name):
-                return {}
+                return {"spawnclass": "idMover"} if name == "func_mover" else {}
 
         def get(self, name):
             return None, None
@@ -207,14 +218,20 @@ def test_switched_lights_become_lamps():
         def ambient(self, name):
             return False
 
+        def spectrum(self, name):
+            return "2" if name == "sky" else "0"
+
         def flickers(self, name):
             return name == "flicker"
     base = {"classname": "light", "origin": "0 0 0"}
     ents = [base | {"name": "plain"}, base | {"name": "off", "start_off": "1"},
             base | {"name": "by_trigger", "start_off": "1"}, base | {"name": "by_script"},
             base | {"name": "f", "texture": "flicker"}, {"classname": "trigger_once", "name": "t", "target0": "by_trigger"}]
+    # the fog is no lamp, and what a mover carries is a layer, over others too
+    ents += [base | {"name": "mist", "texture": "fogs/basicFog"}, {"classname": "func_mover", "name": "lift"},
+             {"classname": "func_static", "name": "cage", "bind": "lift"}, base | {"name": "in_lift", "bind": "cage"}]
     got = {x.name: x for x in world.map_lights(ents, Lib())}
-    assert {n: x.lamp for n, x in got.items()} == {"plain": False, "by_trigger": True, "by_script": True, "f": True}
+    assert {n: x.lamp for n, x in got.items()} == {"plain": False, "by_trigger": True, "by_script": True, "f": True, "in_lift": True}
     assert got["by_trigger"].start.max() == 0 and got["f"].start is None
 
 
@@ -245,3 +262,110 @@ def test_font_page_is_twiddled_alpha(tmp_path):
     assert struct.unpack_from("<I", data, 4)[0] == 64
     assert struct.unpack_from("<HHI", data, 12) == (8, 8, 5 << 27)
     assert data[32:34] == bytes((0x8F, 0x04)) and not any(data[34:])
+
+
+def test_burn_mark_is_black_below_its_glow():
+    mat = parse_materials("""burn { DECAL_MACRO
+        { blend gl_zero, gl_one_minus_src_alpha map makealpha(textures/burn.tga) clamp vertexColor }
+        { blend add map textures/burn_fx.tga clamp vertexColor } }""")[0]
+    names = [world.pipeline._out_name(st.image) for st in mat.stages]
+    base, glow = world.draw_passes(mat, {n: {"format": "ARGB4444"} for n in names})
+    assert base == (names[0], world.BLEND, world.FULLBRIGHT | world.BLACK | world.MOVING)
+    assert glow == (names[1], world.ADD, world.FULLBRIGHT | world.MOVING)
+
+
+def test_what_the_engine_evaluates_is_marked():
+    flash, scroll, plain = parse_materials("""
+    flash { deform sprite { if ( time + parm4 ) * 8 < 1.0 blend add map strip.tga scale 1 / 32 , 1
+        scroll table32[ time ] , 0 } }
+    scroll { { blend diffusemap map a.tga scroll time * 0.1 , 0 } { blend add map a_glow.tga } }
+    plain { diffusemap a.tga { blend add map a_glow.tga rgb 0.5 } }""")
+    tex = {n: {"format": "RGB565"} for n in ("strip.dt", "a.dt", "a_glow.dt")}
+    assert world.draw_passes(flash, tex)[0][2] == world.FULLBRIGHT | world.MOVING
+    assert [p[2] for p in world.draw_passes(scroll, tex)] == [world.MOVING, world.FULLBRIGHT]
+    assert [p[2] for p in world.draw_passes(plain, tex)] == [0, world.FULLBRIGHT | world.MOVING]
+    assert world.pipeline.strips({"f": flash, "s": scroll}) == {"strip.dt": 32}
+    # shown whole somewhere else: stays as it is
+    whole = parse_materials("w { { blend add map strip.tga } }")[0]
+    assert world.pipeline.strips({"f": flash, "w": whole}) == {}
+
+
+def test_strip_becomes_a_grid():
+    img = np.zeros((8, 32 * 8, 4), np.float32)
+    for i in range(32):
+        img[:, i * 8:i * 8 + 8, :3] = i * 8
+    img[..., 3] = 255
+    grid = world.pipeline.strip_to_grid(img, 32)
+    side = grid.shape[0] // 4
+    assert [int(grid[c // 4 * side + side // 2, c % 4 * side + side // 2, 0]) for c in range(16)] == [c * 16 for c in range(16)]
+
+
+def test_sky_and_broken_lamps(tmp_path):
+    text = """
+    sky { forceOpaque { blend add cameraCubeMap env/red texgen skybox red .75 } }
+    door { sort portalSky { map _currentRender } }
+    lamp { { if ( parm7 == 0 ) blend diffusemap map on.tga } { if ( parm7 == 0 ) blend add map glow.tga }
+        { if ( parm7 != 0 ) blend diffusemap map off.tga } }
+    flare { deform flare 16 { if ( parm7 == 0 ) blend add map _quadratic colored } }
+    crack { { if ( parm7 == 1 ) blend filter map off.tga } }
+    """
+    mats = {x.name: x for x in parse_materials(text)}
+    sides = [f for f, _ in world.pipeline.sky_faces(world.pipeline.sky_stage(mats["sky"]))]
+    assert len(set(sides)) == 6
+    tex = {n: {"format": "RGB565", "kind": "diffuse", "source": n[:-3]} for n in ("on.dt", "off.dt", "glow.dt", "_quadratic.dt")}
+    tex |= {n: {"format": "RGB565", "kind": "sky", "source": n[:-3]} for n in sides}
+    for n in tex:
+        (tmp_path / "tex" / n).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "tex" / n).write_bytes(n.encode().ljust(32, b"\0"))
+    index, _ = world.write_materials(mats, str(tmp_path / "tex"), tex, str(tmp_path / "out"))
+    data, images = ((tmp_path / "out" / n).read_bytes() for n in ("materials.dct", "textures.dcp"))
+    rows = {n: struct.unpack_from("<III2BH", data, 8 + 16 * i) for n, i in index.items()}
+    at = 8 + 16 * len(rows)
+    count, = struct.unpack_from("<I", data, at)
+    offsets = struct.unpack_from(f"<{count}I", data, at + 4)
+    assert [images[o:o + len(f)] for o, f in zip(offsets[rows["sky"][5] - 1:], sides)] == [f.encode() for f in sides]
+    assert rows["sky"][3] == rows["door"][3] == world.SKY and rows["door"][5] == 0
+    assert struct.unpack_from("<I2H", data, at + 4 + 4 * count) == (1, index["lamp"], index["lamp\tparm7"])
+    assert images[rows["lamp"][1]:][:5] == b"on.dt" and images[rows["lamp\tparm7"][1]:][:6] == b"off.dt"
+    assert rows["lamp"][3] >> 4 == world.ADD and rows["lamp\tparm7"][3] == world.OPAQUE
+    assert rows["flare"][3:5] == (world.ADD, world.FULLBRIGHT | world.MOVING)
+    assert rows["crack"][3:5] == (world.FILTER, world.FULLBRIGHT | world.MOVING)      # the engine waits for parm7
+
+
+def test_stars_are_added():
+    text = """
+    stars { translucent spectrum 3 diffusemap s { maskcolor map s } { blend gl_dst_alpha, gl_one maskalpha map s } }
+    glass { translucent diffusemap s { maskcolor map mask } { blend gl_dst_alpha, gl_one maskalpha map shine } }
+    """
+    stars, glass = parse_materials(text)
+    tex = {n: {"format": "ARGB4444"} for n in ("s.dt", "mask.dt", "shine.dt")}
+    assert stars.spectrum == "3" and world.draw_passes(stars, tex)[0] == ("s.dt", world.ADD, 0)
+    assert world.draw_passes(glass, tex)[0] == ("s.dt", world.BLEND, 0)
+    sky = np.zeros((1024, 1024, 4), np.float32)
+    sky[500, 700] = 200, 210, 255, 90
+    small = world.pipeline.fewer_stars(sky, 256)
+    assert small.shape == (256, 256, 4) and small[125, 175].tolist() == [200, 210, 255, 90] and np.count_nonzero(small[..., 0]) == 1
+
+
+def test_walls_are_cut_where_the_fog_begins():
+    class Lib:
+        no_light = {"fog"}
+    boxes = world.fog_boxes([{"texture": "Fog", "origin": "0 0 -100", "light_radius": "64 64 100"}, {"texture": "lights/a"}], Lib())
+    assert len(boxes) == 1
+    # a wall from -200 to 200, the fog is below 0
+    v = np.zeros((4, 8), np.float32)
+    v[:, 1] = [0, 0, 50, 50]
+    v[:, 2] = v[:, 3] = [-200, 200, -200, 200]
+    tris = np.array([[0, 1, 2], [2, 1, 3]])
+    w, cut = world.cut_at_fog(v, tris, boxes)
+    height = w[cut][:, :, 2]
+    for h in (0, -60, -125):
+        assert not ((height.min(1) < h - 1) & (height.max(1) > h + 1)).any()
+
+    def area(p, t):
+        a, b = p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]
+        return a[:, 1] * b[:, 2] - a[:, 2] * b[:, 1]
+    assert np.isclose(area(w, cut).sum(), area(v, tris).sum()) and (area(w, cut) * area(v, tris)[0] >= 0).all()
+    assert np.allclose(w[:, 2], w[:, 3])
+    far = v + np.array([500, 0, 0, 0, 0, 0, 0, 0], np.float32)
+    assert len(world.cut_at_fog(far, tris, boxes)[1]) == 2

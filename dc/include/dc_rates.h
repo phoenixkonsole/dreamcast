@@ -16,6 +16,17 @@ inline int rigidStep(unsigned frame,unsigned id,int elapsed,unsigned char &pendi
     pending=0;
     return step;
 }
+// Every second tic, and while the game is behind only once per picture. No step
+// is longer than three tics.
+inline int lateStep(unsigned frame,unsigned id,int elapsed,unsigned char &pending,bool behind) {
+    if ((behind || !due(frame,2,id)) && elapsed>0 && pending+elapsed<=34) {
+        pending=static_cast<unsigned char>(pending+elapsed);
+        return 0;
+    }
+    int step=elapsed+pending;
+    pending=0;
+    return step;
+}
 struct Clock {
     unsigned phase=0;
     unsigned advance(unsigned elapsedMs) {

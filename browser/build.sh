@@ -69,7 +69,7 @@ char *realpath(const char *path, char *resolved_path);
 H
     fb=$src/netsurf/frontends/framebuffer
     sed -i 's/^main(int argc, char\*\* argv)/netsurf_main(int argc, char** argv)/' "$fb/gui.c"
-    sed -i 's/^S_FRONTEND := gui.c /&main_dc.c compat_dc.c status_dc.c ui_dc.c font_dc.c store_dc.c yt_dc.c yt_net.c /' "$fb/Makefile"
+    sed -i 's/^S_FRONTEND := gui.c /&main_dc.c compat_dc.c status_dc.c ui_dc.c font_dc.c store_dc.c ads_dc.c yt_dc.c yt_net.c media.c sound_dc.c /' "$fb/Makefile"
     grep -q '^netsurf_main' "$fb/gui.c" && grep -q main_dc.c "$fb/Makefile"
     sed -i 's/^SURFACE_HANDLER_yes := surface.c ram.c/& surface_dc.c/' "$src/libnsfb/src/surface/Makefile"
     # no small pictures of the pages in the history, each takes 1.3 MB for a moment
@@ -79,14 +79,17 @@ H
     touch "$src/.patched"
 fi
 cp "$here/dc/surface_dc.c" "$src/libnsfb/src/surface/"
-cp "$here/dc/main_dc.c" "$here/dc/compat_dc.c" "$here/dc/status_dc.c" "$here/dc/ui_dc.c" "$here/dc/font_dc.c" "$here/dc/store_dc.c" \
-    "$here/dc/yt_dc.c" "$here/dc/yt_net.c" "$src/netsurf/frontends/framebuffer/"
+cp "$here/dc/main_dc.c" "$here/dc/compat_dc.c" "$here/dc/status_dc.c" "$here/dc/ui_dc.c" "$here/dc/font_dc.c" "$here/dc/store_dc.c" "$here/dc/ads_dc.c" \
+    "$here/dc/yt_dc.c" "$here/dc/yt_net.c" "$here/dc/media.c" "$here/dc/sound_dc.c" "$src/netsurf/frontends/framebuffer/"
 cp "$here/netsurf.config" "$src/netsurf/Makefile.config"
+
+echo "== JavaScript"
+"$here/js/prepare.sh" "$out" "$src/netsurf"
 
 echo "== decoders of FFmpeg"
 OUT=$out "$here/ffmpeg.sh"
 codec=$out/codec
-printf 'LDFLAGS += -L%s/libavcodec -L%s/libavutil -lavcodec -lavutil -lm\n' "$codec" "$codec" >>"$src/netsurf/Makefile.config"
+printf 'LDFLAGS += -L%s/libavcodec -L%s/libavutil -lavcodec -lavutil -lm -Wl,--wrap=syscall_gdrom_dma_check\n' "$codec" "$codec" >>"$src/netsurf/Makefile.config"
 
 inst=$src/inst-framebuffer
 export PKG_CONFIG_PATH=$inst/lib/pkgconfig

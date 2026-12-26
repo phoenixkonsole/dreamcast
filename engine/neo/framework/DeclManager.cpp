@@ -258,6 +258,7 @@ public:
 	virtual const idDecl *		DeclByIndex( declType_t type, int index, bool forceParse = true );
 #ifdef ID_DREAMCAST_PORT
 	virtual idDecl *			DC_ParsedDecl( declType_t type, int index );
+	virtual const char *		DC_DeclName( declType_t type, int index ) { return linearLists[(int)type][index]->GetName(); }
 	virtual int					DC_FreeUnusedDecls( bool materials );
 	virtual int					DC_FreeEntityDefs( const idList<const void *> &used, size_t minSize );
 	static bool					DC_OwnPointer( uintptr_t at, const dcHeapObject_t &object );
@@ -2100,9 +2101,22 @@ void idDeclLocal::GetText( char *text ) const {
 		if ( !sourceTextLength ) {
 			return;
 		}
-		bool ok;
+#ifdef DC_FRAMESTATS
+		extern void DC_NoteOpened( const char *name, int offset );	// dc/sys/dc_discio.cpp
+		DC_NoteOpened( name.c_str(), sourceTextOffset );
+#endif
+		// The converter puts a second copy on the disc that is not packed. In
+		// the pk4 everything in front of the text would have to be unpacked.
+		bool ok, plain = true;
 		do {
-			idFile *input = fileSystem->OpenFileRead( sourceFile->fileName, false );
+			idFile *input = plain ? fileSystem->OpenFileRead( va( "dctext/%s", sourceFile->fileName.c_str() ), false ) : NULL;
+			if ( !input || input->Length() != sourceFile->fileSize ) {
+				if ( input ) {
+					fileSystem->CloseFile( input );
+				}
+				plain = false;
+				input = fileSystem->OpenFileRead( sourceFile->fileName, false );
+			}
 			ok = input && input->Seek( sourceTextOffset, FS_SEEK_CUR ) == 0
 				&& input->Read( text, textLength ) == (int)textLength;
 			if ( input ) {

@@ -6,8 +6,8 @@
 
 ## English
 
-Makes a disc image for the Dreamcast from your own data of Doom 3 or
-[The Dark Mod](#the-dark-mod). Runs on Windows, macOS and Linux. Game data is not included.
+Makes a disc image for the Dreamcast from your own data of Doom 3,
+[The Dark Mod](#the-dark-mod) or [Serious Sam](#serious-sam-the-first-encounter). Runs on Windows, macOS and Linux. Game data is not included.
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
    switch it at the top right, or on the command line with `--lang en` or `de`.
@@ -60,6 +60,13 @@ python tools/gdicreator/gdicreator.py --get-demo FOLDER
 python tools/gdicreator/gdicreator.py FOLDER OUTPUT --gdi
 ```
 
+### If something goes wrong
+
+`doom3dc-log.txt` in the output folder says what the program did and which game
+files it found. If the game stops on the console, it shows a blue screen: please
+send a photo of it. START + down + X + Y held for a second shows it for a
+picture that hangs.
+
 ### Command line and source code
 
 ```sh
@@ -72,9 +79,72 @@ python tools/gdicreator/gdicreator.py DATA OUTPUT --cdi --maps mars_city1,mc_und
 to the engine, make them again with `make -C dc creator`. The finished programs
 are built by `.github/workflows/gdicreator.yml`.
 
+### Descent 3
+
+"Make a Descent 3 disc (free demo)" makes a disc with [Descent 3](../../docs/DESCENT3.md) from the output folder and
+formats above. It downloads the demo for Linux (45 MB) from [Loki's server](https://updates.lokigames.com/loki_demos/) or, if that fails, [dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/)
+to the output folder, checks its SHA-256 and converts it, which takes less than a minute. Nothing in the
+installer is run. The images contain data of the game and are only for yourself.
+
+```sh
+python tools/gdicreator/gdicreator.py --descent3 OUTPUT --gdi
+```
+
+After changes to the engine: `make -C descent3 creator`.
+
+### Serious Sam: The First Encounter
+
+Choose the folder of the game with its `.gro` files, or the folder of the demo; the
+program recognises the game by itself. Making the image of the demo takes a few seconds.
+
+Tested with the demo in Flycast. The full game and real consoles have not been tested yet,
+and large levels may not fit into the memory. The Second Encounter does not work.
+The image contains data by Croteam and is only for yourself.
+Controls and state: [sam/README.md](../../sam/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py "Serious Sam" OUTPUT --gdi
+```
+
+After changes to this game, make its program again with `make -C sam creator`.
+
+### Return to Castle Wolfenstein
+
+"Make a Return to Castle Wolfenstein disc (free demo) …" makes a disc from the output folder and
+formats above. It downloads the demo for a single player (118 MB) from the [Internet Archive](https://archive.org/details/WolfSPDemo)
+or [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), a mirror of id Software's
+former FTP server, checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing
+in the installer is run. Converting takes about two minutes.
+
+Tested in Flycast only, not on a real console. The full version does not work. The images contain data by
+id Software and are only for yourself. Controls and state: [rtcw/README.md](../../rtcw/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
+```
+
+After changes to the engine: `make -C rtcw creator`.
+
+### Command & Conquer: Renegade
+
+"Make a C&C Renegade disc (free demo) …" makes a disc from the output folder and formats above. It downloads
+the demo for several players (93 MB) from the [Internet Archive](https://archive.org/details/SetupReleasePCGamer),
+checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing in the installer
+is run. Converting takes about a minute.
+
+You play the map "Under" with bots; there is no network game and there are no vehicles. Tested in Flycast only,
+not on a real console. The full version does not work. The images contain data by Electronic Arts and are only
+for yourself. Controls and state: [renegade/README.md](../../renegade/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --renegade OUTPUT --gdi
+```
+
+After changes to the program: `make -C renegade creator`.
+
 ### Web browser
 
-"Make a browser disc" makes a disc with a web browser (NetSurf, no JavaScript)
+"Make a browser disc" makes a disc with a web browser (NetSurf with JavaScript)
 from the output folder and formats above. It needs no game data. The console
 needs a broadband or LAN adapter; the modem is not supported. The browser starts
 in English, its menu switches to German. Settings, bookmarks and logins (cookies)
@@ -116,6 +186,9 @@ After changes in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Choose the folder with `tdm_base01.pk4` instead. The list then shows the
 missions from its folder `fms`. **Add mission …** adds more of them: pick the
 `.pk4` files, for example from [thedarkmod.com](https://www.thedarkmod.com/missions/).
+No game yet? **Download The Dark Mod (free) …** (`--get-tdm FOLDER`) fetches
+version 2.0, 2.4 GB, from the servers of its own installer after you accept
+its licence. If it breaks off, start it again: finished files stay.
 The game folder stays as it is. Every selected mission makes an image of its
 own, in about five minutes.
 
@@ -132,7 +205,8 @@ changes there: `make -C dc GAME=tdm creator`.
 
 ## Deutsch
 
-Erzeugt aus deinen eigenen Daten von Doom 3 oder [The Dark Mod](#the-dark-mod-1)
+Erzeugt aus deinen eigenen Daten von Doom 3, [The Dark Mod](#the-dark-mod-1)
+oder [Serious Sam](#serious-sam-the-first-encounter-1)
 ein Disc-Image für den Dreamcast.
 Läuft unter Windows, macOS und Linux. Spieldaten sind nicht enthalten.
 
@@ -190,6 +264,13 @@ python tools/gdicreator/gdicreator.py --get-demo ORDNER
 python tools/gdicreator/gdicreator.py ORDNER ZIEL --gdi
 ```
 
+### Wenn etwas schiefgeht
+
+In `doom3dc-log.txt` im Zielordner steht, was das Programm getan und welche
+Spieldateien es gefunden hat. Bleibt das Spiel auf der Konsole stehen, zeigt es
+einen blauen Bildschirm: Bitte ein Foto davon schicken. Hängt nur das Bild,
+START + unten + X + Y eine Sekunde halten.
+
 ### Kommandozeile und Quelltext
 
 ```sh
@@ -202,10 +283,74 @@ python tools/gdicreator/gdicreator.py DATEN ZIEL --cdi --maps mars_city1,mc_unde
 Änderungen an der Engine neu erzeugen: `make -C dc creator`. Die fertigen
 Programme baut `.github/workflows/gdicreator.yml`.
 
+### Descent 3
+
+„Descent-3-Disc erstellen (kostenlose Demo)“ macht mit Zielordner und Ausgabe von oben eine Disc mit
+[Descent 3](../../docs/DESCENT3.md). Der Creator lädt die Demo für Linux (45 MB) von
+[Lokis Server](https://updates.lokigames.com/loki_demos/), ersatzweise von
+[dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/), in den Zielordner, prüft ihre SHA-256 und wandelt sie in
+weniger als einer Minute um. Aus dem Installer wird nichts ausgeführt. Die Images enthalten Daten des Spiels und sind nur für dich.
+
+```sh
+python tools/gdicreator/gdicreator.py --descent3 ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C descent3 creator`.
+
+### Serious Sam: The First Encounter
+
+Wähle den Ordner des Spiels mit den `.gro`-Dateien oder den Ordner der Demo. Das Programm
+erkennt das Spiel selbst. Das Image der Demo ist in wenigen Sekunden fertig.
+
+Getestet mit der Demo in Flycast. Vollversion und echte Konsolen sind noch nicht getestet,
+große Level passen womöglich nicht in den Speicher. The Second Encounter geht nicht.
+Das Image enthält Daten von Croteam und ist nur für dich selbst.
+Steuerung und Stand: [sam/README.md](../../sam/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py "Serious Sam" ZIEL --gdi
+```
+
+Nach Änderungen an diesem Spiel sein Programm neu erzeugen: `make -C sam creator`.
+
+### Return to Castle Wolfenstein
+
+„Return-to-Castle-Wolfenstein-Disc erstellen (kostenlose Demo) …“ macht eine Disc mit Zielordner und Ausgabe
+von oben. Der Creator lädt die Einzelspieler-Demo (118 MB) aus dem [Internet Archive](https://archive.org/details/WolfSPDemo)
+oder von der [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), einem Spiegel des
+früheren FTP-Servers von id Software, prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du
+zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert etwa zwei Minuten.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten
+von id Software und sind nur für dich selbst. Steuerung und Stand: [rtcw/README.md](../../rtcw/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C rtcw creator`.
+
+### Command & Conquer: Renegade
+
+„C&C-Renegade-Disc erstellen (kostenlose Demo) …“ macht eine Disc mit Zielordner und Ausgabe von oben. Der
+Creator lädt die Mehrspieler-Demo (93 MB) aus dem [Internet Archive](https://archive.org/details/SetupReleasePCGamer),
+prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du zugestimmt hast. Aus dem Installer
+wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute.
+
+Gespielt wird die Karte „Under“ mit Bots; ein Netzwerkspiel und Fahrzeuge gibt es nicht. Nur in Flycast getestet,
+nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und
+sind nur für dich selbst. Steuerung und Stand: [renegade/README.md](../../renegade/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --renegade ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C renegade creator`.
+
 ### Webbrowser
 
 „Browser-Disc erstellen“ macht mit Zielordner und Ausgabe von oben eine Disc mit
-einem Webbrowser (NetSurf, ohne JavaScript). Spieldaten braucht sie nicht. Die
+einem Webbrowser (NetSurf mit JavaScript). Spieldaten braucht sie nicht. Die
 Konsole braucht einen Breitband- oder LAN-Adapter, das Modem geht nicht. Der
 Browser startet auf Englisch, im Menü lässt er sich auf Deutsch umstellen.
 Einstellungen, Lesezeichen und Anmeldungen (Cookies) bleiben auf der Memory Card,
@@ -248,7 +393,10 @@ Nach Änderungen in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Stattdessen den Ordner mit `tdm_base01.pk4` wählen. Die Liste zeigt dann die
 Missionen aus dessen Ordner `fms`. **Mission hinzufügen …** nimmt weitere auf:
 einfach die `.pk4`-Dateien auswählen, zum Beispiel von
-[thedarkmod.com](https://www.thedarkmod.com/missions/). Der Spielordner bleibt
+[thedarkmod.com](https://www.thedarkmod.com/missions/). Noch kein Spiel? **The Dark Mod
+herunterladen (kostenlos) …** (`--get-tdm ORDNER`) holt Version 2.0, 2,4 GB, von
+den Servern des eigenen Installers, sobald du die Lizenz angenommen hast. Bricht
+es ab, einfach neu starten: Fertige Dateien bleiben. Der Spielordner bleibt
 unverändert. Jede gewählte Mission bekommt ein eigenes Image, das dauert jeweils
 etwa fünf Minuten.
 

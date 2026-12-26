@@ -47,7 +47,7 @@ from __future__ import annotations
 import os
 import re
 import struct
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import numpy as np
 
@@ -67,11 +67,12 @@ MAX_LAMPS = 1023        # flickering and switched ones per map
 MAX_LAYERS = 6          # lamps per chunk, two take no space
 GAMMA = 1.25            # brighter midtones, TV sets show dark scenes darker than monitors
 
-OPAQUE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS = range(7)
-FULLBRIGHT, TWOSIDED = 1, 2
+OPAQUE, PUNCH, BLEND, ADD, FILTER, DARKEN, GLASS, SKY = range(8)
+FULLBRIGHT, TWOSIDED, BLACK, MOVING = 1, 2, 4, 8
 BLENDS = {"add": ADD, "gl_one,gl_one": ADD, "gl_src_alpha,gl_one": ADD,
           "blend": BLEND, "gl_src_alpha,gl_one_minus_src_alpha": BLEND,
           "gl_zero,gl_one_minus_src_color": DARKEN,
+          "gl_zero,gl_one_minus_src_alpha": BLEND,      # of black, see BLACK
           "filter": FILTER, "modulate": FILTER, "gl_dst_color,gl_zero": FILTER, "gl_zero,gl_src_color": FILTER,
           "gl_one,gl_zero": OPAQUE, "opaque": OPAQUE}
 
@@ -88,6 +89,7 @@ def path_hash(name: str) -> int:
 def draw_passes(mat, textures: dict):
     """(texture, mode, flags) of the base pass and of a glow pass, or None"""
     two = TWOSIDED if "twosided" in mat.flags else 0
+    faces = MOVING if mat.deform in ("sprite", "tube", "flare") else 0
     base = glow = None
     for st in mat.stages:
         if st.image is None or st.blend in ("bumpmap", "specularmap"):
@@ -96,11 +98,12 @@ def draw_passes(mat, textures: dict):
         info = textures.get(name)
         if info is None:
             continue
+        moving = MOVING if st.moving else faces
         if st.mask_color:
             # Glass: the alpha mask of a reflection the PowerVR cannot compute,
             # drawn as a faint shine instead.
             if base is None and "translucent" in mat.flags:
-                base = (name, GLASS, two | FULLBRIGHT)
+                base = (name, GLASS, two | FULLBRIGHT | moving)
             continue
         if st.blend == "diffusemap":
             if base is None or base[2] & FULLBRIGHT:
@@ -111,15 +114,15 @@ def draw_passes(mat, textures: dict):
                     mode = PUNCH
                 elif info["format"] != "RGB565" and "translucent" in mat.flags | {
                         "translucent" if "decal_macro" in mat.flags else ""}:
-                    mode = BLEND
-                base = (name, mode, two)
+                    mode = ADD if pipeline.shows_stars(mat, st) else BLEND
+                base = (name, mode, two | moving)
             continue
         mode = BLENDS.get(st.blend)
         if mode is None:
             continue
         if mode == OPAQUE and st.alpha_test:
             mode = PUNCH
-        entry = (name, mode, two | FULLBRIGHT)
+        entry = (name, mode, two | moving | FULLBRIGHT | (BLACK if st.blend == "gl_zero,gl_one_minus_src_alpha" else 0))
         if base is None:
             base = entry
         elif glow is None and mode == ADD:
@@ -146,16 +149,21 @@ def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[
     images.dct: "DCI1", count, then sorted by hash the uint32 hash of each
     image name (see image_hash) and its uint32 offset, for the GUIs, whose
     materials the engine evaluates itself.
-    materials.dct: "DCM2", count, then sorted by hash 16 bytes each:
+    materials.dct: "DCM3", count, then sorted by hash 16 bytes each:
     uint32 hash, uint32 offset and uint32 glow offset (0: none) in
     textures.dcp, uint8 mode | glow mode << 4, uint8 flags | glow flags << 4,
     uint16 number of the normal map + 1 (0: none). After them the number of
-    normal maps and their uint32 offsets in textures.dcp.
+    normal maps and their uint32 offsets in textures.dcp. A sky (mode SKY) has
+    its six sides there, from the number of the normal map on; one without shows
+    the sky of the map, see sky_of(). Then the number of materials that look
+    different with parm7 = 1 and for each its number and that of the other one.
     Returns the index of each material name."""
     os.makedirs(out, exist_ok=True)
     offsets: dict[str, int] = {}
     entries = []
-    bumps: dict[int, int] = {}
+    bumps: list[int] = []
+    numbers: dict = {}          # of the first one in bumps + 1
+    broken: list[tuple[str, str]] = []
     with open(os.path.join(out, "textures.dcp"), "wb") as f:
         f.write(b"DCT1" + bytes(28))
 
@@ -169,13 +177,35 @@ def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[
                 f.write(data + bytes(-len(data) % 32))
             return offsets[p[0]]
 
+        def number_of(files):
+            if files not in numbers:
+                numbers[files] = len(bumps) + 1
+                bumps.extend(place((f,)) for f in files)
+            return numbers[files]
+
         for name, mat in mats.items():
+            sky = pipeline.sky_stage(mat)
+            if sky or mat.sort == "portalsky":
+                files = tuple(f for f, _ in pipeline.sky_faces(sky)) if sky else ()
+                if all(f in textures for f in files):
+                    entries.append((path_hash(name), name, 0, 0, SKY, FULLBRIGHT, number_of(files) if files else 0))
+                    continue
             base, glow = draw_passes(mat, textures)
+            if mat.broken:
+                other = draw_passes(mat.broken, textures)
+                if base is None:
+                    base, glow = other      # shown once it is broken, the engine checks the condition
+                elif other[0] is not None and other != (base, glow):
+                    b, g = other
+                    changed = name + "\tparm7"
+                    broken.append((name, changed))
+                    entries.append((path_hash(changed), changed, place(b), place(g), b[1] | (g[1] if g else 0) << 4,
+                                    b[2] | (g[2] if g else 0) << 4, 0))
             if base is None:
                 continue
             where, over = place(base), place(glow)
             bump = bump_image(mat, textures) if base[1] == OPAQUE and not base[2] & FULLBRIGHT else None
-            number = bumps.setdefault(place((bump,)), len(bumps) + 1) if bump else 0
+            number = number_of((bump,)) if bump else 0
             entries.append((path_hash(name), name, where, over, base[1] | (glow[1] if glow else 0) << 4,
                             base[2] | (glow[2] if glow else 0) << 4, number))
         images = sorted((image_hash(i["source"]), place((n,))) for n, i in textures.items()
@@ -191,11 +221,22 @@ def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[
     if len({e[0] for e in entries}) != len(entries):
         raise ValueError("two materials with the same hash")
     with open(os.path.join(out, "materials.dct"), "wb") as f:
-        f.write(b"DCM2" + struct.pack("<I", len(entries)))
+        f.write(b"DCM3" + struct.pack("<I", len(entries)))
         for e in entries:
             f.write(struct.pack("<III2BH", e[0], *e[2:]))
         f.write(struct.pack(f"<I{len(bumps)}I", len(bumps), *bumps))
-    return {e[1]: i for i, e in enumerate(entries)}, size
+        index = {e[1]: i for i, e in enumerate(entries)}
+        f.write(struct.pack("<I", len(broken)))
+        for a, b in broken:
+            f.write(struct.pack("<2H", index[a], index[b]))
+    return index, size
+
+
+def sky_of(proc, mats: dict, index: dict[str, int]) -> int | None:
+    """the cube map most surfaces of the map show"""
+    found = Counter(s.material.lower() for m in proc.models for s in m.surfaces)
+    skies = [k for k in found if k in index and pipeline.sky_stage(mats[k])]
+    return index[max(skies, key=lambda k: (found[k], k))] if skies else None
 
 
 # -------------------------------------------------------------------- lights
@@ -237,10 +278,14 @@ class LightImages:
     def __init__(self, vfs):
         self.vfs = vfs
         self.defs = {}
+        self.no_light = set()       # fog and blend lights, the game draws them
         for e in vfs.files("materials/", ".mtr"):
             text = re.sub(r"//[^\n]*|/\*.*?\*/", "", vfs.read(e.name).decode("latin-1"), flags=re.S)
             for m in re.finditer(r"(?m)^\s*(?:material\s+)?(lights/[^\s{]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", text):
                 self.defs.setdefault(m[1].lower(), m[2])
+            for m in re.finditer(r"(?m)^[ \t]*(?:material\s+)?([\w./\-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", text):
+                if re.search(r"(?i)\b(?:fog|blend)light\b", re.sub(r'"[^"]*"', "", m[2])):
+                    self.no_light.add(m[1].lower())
         self.cache = {}
         self.entities = entitydefs.load(vfs)
         self.scripted = set()       # $names in scripts
@@ -258,6 +303,10 @@ class LightImages:
 
     def ambient(self, name: str | None) -> bool:
         return "ambientlight" in self.defs.get((name or "").lower(), "").lower().split()
+
+    def spectrum(self, name: str | None) -> str:
+        m = re.search(r"(?i)\bspectrum\s+(\S+)", self.defs.get((name or "").lower(), ""))
+        return m[1] if m else "0"
 
     def _image(self, text: str):
         try:
@@ -296,6 +345,7 @@ def _sample(img, s, t):
 class Light:
     lamp = False            # flickers or is switched
     start = None            # colour at the start of the map, if not self.color
+    spectrum = "0"
 
     def __init__(self, ent, lib: LightImages):
         self.name = ent.get("name", "")
@@ -308,6 +358,7 @@ class Light:
         self.shadows = ent.get("noshadows", "0") != "1"
         self.proj, self.fall = lib.get(ent.get("texture"))
         self.ambient = lib.ambient(ent.get("texture"))      # from everywhere, without shadows
+        self.spectrum = lib.spectrum(ent.get("texture"))
         self.target = None
         if ent.get("light_target"):
             self.target = _vec(ent["light_target"])
@@ -344,9 +395,19 @@ class Light:
         return _sample(self.proj, s, t) * fall * self.color
 
 
+MOVERS = re.compile(r"idMover|idElevator|idRotater|idPlat|idDoor|idBobber|idPendulum|idSplinePath|idAI|idActor|idMoveable|idAnimated", re.I)
+
+
+def moves(entity: dict, lib: LightImages) -> bool:
+    """can it carry a light away from its place?"""
+    return bool(MOVERS.match(lib.entities.resolve(entity.get("classname", "")).get("spawnclass", "")))
+
+
 def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
     out = []
     # whoever is named by another entity can be switched by it
+    movers = {e.get("name", "").lower() for e in entities if moves(e, lib)}
+    binds = {e["name"].lower(): e["bind"].lower() for e in entities if e.get("name") and e.get("bind")}
     named = {v.lower() for e in entities for k, v in e.items() if k not in ("name", "bind", "model", "classname")}
     lamps = 0
     for e in entities:
@@ -355,8 +416,13 @@ def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
             if base.get("spawnclass") != "idLight":
                 continue
             e = base | e
-        if e.get("nodiffuse", "0") == "1":
+        if e.get("nodiffuse", "0") == "1" or e.get("texture", "").lower() in lib.no_light:
             continue
+        # its light goes with it: the game takes it off the map then (dcMoved)
+        carried, seen = binds.get(e.get("name", "").lower()), set()
+        while carried and carried not in movers and carried not in seen:
+            seen.add(carried)
+            carried = binds.get(carried)
         off = any(e.get(k, "0") == "1" for k in ("start_off", "extinguished"))
         own = e.get("name", "").lower()
         switched = own and (own in named or own in lib.scripted or "extinguished" in e or e.get("break", "0") == "1"
@@ -366,7 +432,7 @@ def map_lights(entities: list[dict], lib: LightImages) -> list[Light]:
         light = Light(e, lib)
         if light.color.max() <= 0:
             continue
-        light.lamp = bool(own and (switched or lib.flickers(e.get("texture")))) and lamps < MAX_LAMPS
+        light.lamp = bool(own and (switched or carried in movers or lib.flickers(e.get("texture")))) and lamps < MAX_LAMPS
         if off:
             if not light.lamp:
                 continue
@@ -455,13 +521,15 @@ def to_colour(total: np.ndarray) -> np.ndarray:
     return np.clip(total, 0, 1) ** (1 / GAMMA)
 
 
-def bake_linear(pts, normals, lights: list[Light], casters) -> tuple[np.ndarray, dict[int, np.ndarray]]:
+def bake_linear(pts, normals, lights: list[Light], casters, spectrum: str = "0") -> tuple[np.ndarray, dict[int, np.ndarray]]:
     """sum of the lights that never change, and the light of every lamp by its number"""
-    total = np.full((len(pts), 3), AMBIENT, np.float32)
+    total = np.full((len(pts), 3), AMBIENT if spectrum == "0" else 0.0, np.float32)
     lamps = {}
     number = -1
     for light in lights:
         number += light.lamp
+        if light.spectrum != spectrum:
+            continue
         idx, c = _shine(light, pts, normals, casters)
         if light.lamp:
             if len(idx) and c.max() > 0.01:
@@ -522,6 +590,57 @@ class Lamps:
 
 
 # ------------------------------------------------------------------ geometry
+
+def fog_boxes(entities: list[dict], lib: LightImages) -> list[tuple]:
+    """origin, axis and radius of the fog lights"""
+    out = []
+    for e in entities:
+        if e.get("texture", "").lower() in lib.no_light and not e.get("light_target"):
+            r = float(e.get("light", 300) or 300)
+            out.append((_vec(e.get("light_origin") or e.get("origin")),
+                        _axis(e | {"rotation": e["light_rotation"]} if e.get("light_rotation") else e),
+                        np.maximum(_vec(e.get("light_radius"), (r, r, r)), 1.0)))
+    return out
+
+
+def cut_at_fog(v: np.ndarray, idx: np.ndarray, boxes: list[tuple]):
+    """The renderer computes fog per corner. It begins at the upper side of its
+    light and is full 125 units below: corners there keep it from the wall above."""
+    for origin, axis, radius in boxes:
+        for depth in (0.0, 60.0, 125.0):
+            p = (v[:, :3] - origin) @ axis.T
+            t = p[idx]
+            near = ((t.min(1) <= radius) & (t.max(1) >= -radius)).all(1)
+            h = p[:, 2] - (radius[2] - depth)
+            h = np.where(np.abs(h) < 1.0, 0.0, h)
+            side = np.sign(h)[idx]
+            cut = near & (side.min(1) < 0) & (side.max(1) > 0)
+            if depth >= radius[2] * 2 or not cut.any():
+                continue
+            verts, tris, made = [v], [idx[~cut]], {}
+
+            def corner(a, b):
+                key = (min(a, b), max(a, b))
+                if key not in made:
+                    a, b = key
+                    made[key] = len(v) + len(made)
+                    verts.append((v[a] + (v[b] - v[a]) * (h[a] / (h[a] - h[b])))[None])
+                return made[key]
+            new = []
+            for tri in idx[cut].tolist():
+                for sign in (1, -1):
+                    poly = []
+                    for k in range(3):
+                        a, b = tri[k], tri[(k + 1) % 3]
+                        if h[a] * sign >= 0:
+                            poly.append(a)
+                        if h[a] * h[b] < 0:
+                            poly.append(corner(a, b))
+                    new += [(poly[0], poly[k], poly[k + 1]) for k in range(1, len(poly) - 1)]
+            v = np.concatenate(verts).astype(v.dtype)
+            idx = np.concatenate(tris + [np.array(new, idx.dtype)])
+    return v, idx
+
 
 def split_edges(v: np.ndarray, idx: np.ndarray, limit: float = MAX_EDGE):
     """Halve edges longer than the limit. The decision depends on the edge
@@ -701,6 +820,7 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
     k = 0, 1, ... without a gap"""
     entities = parse_entities(map_raw)
     lights = map_lights(entities, lib)
+    boxes = fog_boxes(entities, lib)
     lamps = Lamps(lights)
     by_name = {e["name"]: e for e in entities if "name" in e}
 
@@ -741,7 +861,7 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
                 ofs = np.cumsum([0] + [len(v) for v, _ in parts])
                 v, tris = split_edges(np.concatenate([v for v, _ in parts]),
                                       np.concatenate([t + o for (_, t), o in zip(parts, ofs)]))
-                surfaces.append((index[mat], v, tris, bake_linear(v[:, :3], v[:, 5:8], lights, casters)))
+                surfaces.append((index[mat], v, tris, bake_linear(v[:, :3], v[:, 5:8], lights, casters, mats[mat].spectrum)))
             if surfaces:
                 data, st = blob(surfaces, lamps, True)
                 blobs.append((path_hash(f"_area{area}.{k}"), data))
@@ -773,9 +893,15 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
                 parts.append((n, solid.setdefault(n, [s])))
         for n, same in parts:
             ofs = np.cumsum([0] + [len(s.verts) for s in same])
-            v, tris = split_edges(np.concatenate([s.verts for s in same]),
-                                  np.concatenate([s.indexes.reshape(-1, 3) + o for s, o in zip(same, ofs)]))
-            rgb = bake_linear(v[:, :3] @ axis + origin, v[:, 5:8] @ axis, lights, casters)
+            v = np.concatenate([s.verts for s in same])
+            tris = np.concatenate([s.indexes.reshape(-1, 3) + o for s, o in zip(same, ofs)])
+            mat = mats[same[0].material.lower()]
+            if not mat.deform:       # the engine needs the quads
+                if area and boxes:
+                    v, tris = cut_at_fog(v, tris, boxes)
+                # what has lamps of its own is a small sky with a fine gradient
+                v, tris = split_edges(v, tris, MAX_EDGE if mat.spectrum == "0" else 32.0)
+            rgb = bake_linear(v[:, :3] @ axis + origin, v[:, 5:8] @ axis, lights, casters, mat.spectrum)
             surfaces.append((n, v, tris, rgb))
         if surfaces:
             data, st = blob(surfaces, lamps)
@@ -783,6 +909,13 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
             for k, x in st.items():
                 total[k] += x
             total["largest"] = max(total["largest"], len(data))
+    sky = sky_of(proc, mats, index)
+    room = next((e for e in entities if e.get("classname", "").lower() == "info_portalsky"), None)
+    if sky is not None or room:
+        # for the portal_sky surfaces: a cube map or -1, and the place of the
+        # viewer in the room where The Dark Mod builds its sky
+        blobs.append((path_hash("_sky"), struct.pack("<iI3f12x", -1 if sky is None else sky, bool(room),
+                                                     *_vec(room.get("origin") if room else None))))
     if lamps.lights:
         blobs.append((path_hash("_lights"), lamps.table()))
     total["lights"] = len(lights)
@@ -817,6 +950,31 @@ def smooth_normals(pos: np.ndarray, tris: np.ndarray) -> np.ndarray:
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
+def along(pos: np.ndarray, st: np.ndarray, tris: np.ndarray, normals: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """per vertex the direction in which s grows, at a right angle to the normal,
+    and whether t grows against (normal x that direction)"""
+    p, q = pos[tris[:, 1]] - pos[tris[:, 0]], pos[tris[:, 2]] - pos[tris[:, 0]]
+    a, b = st[tris[:, 1]] - st[tris[:, 0]], st[tris[:, 2]] - st[tris[:, 0]]
+    sign = np.sign(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])[:, None]
+    total = np.zeros((2, len(pos), 3))
+    for to, face in zip(total, ((p * b[:, 1:] - q * a[:, 1:]) * sign, (q * a[:, :1] - p * b[:, :1]) * sign)):
+        size = np.linalg.norm(np.cross(p, q), axis=1, keepdims=True)
+        face = face / np.maximum(np.linalg.norm(face, axis=1, keepdims=True), 1e-12) * size
+        for k in range(3):
+            np.add.at(to, tris[:, k], face)
+    s = total[0] - normals * (total[0] * normals).sum(1, keepdims=True)
+    lost = np.linalg.norm(s, axis=1) < 1e-9
+    s[lost] = np.cross(normals[lost], [0.6, 0.64, 0.48])
+    s /= np.maximum(np.linalg.norm(s, axis=1, keepdims=True), 1e-12)
+    return s, (np.cross(normals, s) * total[1]).sum(1) < 0
+
+
+def along_code(s: np.ndarray, against: bool) -> int:
+    """7 bits x + 64, 7 bits y + 64, the sign of z, against"""
+    x, y = (int(c) + 64 for c in np.clip(np.rint(s[:2] * 63), -63, 63))
+    return x | y << 7 | (s[2] < 0) << 14 | int(against) << 15
+
+
 def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
     """MD5 meshes for the renderer: int32 chunks, int32 chunks of the coarse version
     for far away (0: none, see skinlod.py), float how far that is off, in radii
@@ -825,7 +983,7 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
         uint32 vertices, weights, strips, name of the material (offsets in the blob)
         float  weightScale, 4 bytes 0
     vertex: int16 st in 1/1024, int8 normal[3] in the space of its joint,
-        uint8 number of weights, uint16 joint of the normal, uint16 0
+        uint8 number of weights, uint16 joint of the normal, uint16 along_code()
     weight: int16 offset * bias / weightScale, uint16 bias * 65535, uint16 joint, uint16 0"""
     mats = _joint_mats(m)
     heads, data = [], bytearray()
@@ -847,13 +1005,18 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
             for p, t in zip(parts, level) if len(t)]
     chunks = [0, 0, 0]
     for level, me, count, start, pos, tris, normals in rows:
+        # Corners on the seam of a mirrored texture need a direction for each side.
+        a, b = me.st[tris[:, 1]] - me.st[tris[:, 0]], me.st[tris[:, 2]] - me.st[tris[:, 0]]
+        tris = tris + len(pos) * (a[:, 0] * b[:, 1] < a[:, 1] * b[:, 0])[:, None]
+        count, start, pos, texture, normals = (np.concatenate([x, x]) for x in (count, start, pos, me.st, normals))
+        sides, against = along(pos, texture, tris, normals)
         for used, t in pieces.pieces(pos, tris, MAX_VERTS, apart=1e9):
             chunks[level] += 1
             remap = {int(g): i for i, g in enumerate(used)}
             weights = np.concatenate([np.arange(start[g], start[g] + count[g]) for g in used])
             scale = max(float(np.abs(me.scaled[weights, :3]).max()) / 32767, 1e-9)
             vofs = len(data)
-            st = me.st[used]
+            st = texture[used]
             shift = np.floor((st.min(0) + st.max(0)) / 2)
             uv = np.clip(np.rint((st - shift) * 1024), -32768, 32767).astype(int)
             for i, g in enumerate(used):
@@ -862,7 +1025,7 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
                 n = mats[j, :, :3].T @ normals[g]
                 # joints whose rotation is not quite one make it longer than 1
                 n = np.rint(n / max(1.0, float(np.linalg.norm(n))) * 127).astype(int)
-                data += struct.pack("<2h3bBHH", *uv[i], *n, len(w), j, 0)
+                data += struct.pack("<2h3bBHH", *uv[i], *n, len(w), j, along_code(mats[j, :, :3].T @ sides[g], against[g]))
             data += bytes(-len(data) % 16)
             wofs = len(data)
             for w in weights:
