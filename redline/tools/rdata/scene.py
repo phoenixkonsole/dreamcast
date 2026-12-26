@@ -50,6 +50,14 @@ class Block:
 
 
 @dataclass
+class Mover:
+    """something that moves for ever: its shape round (0, 0, 0) and where it is"""
+    block: Block
+    keys: np.ndarray                        # (n, 7) place, quaternion x y z w
+    step: float                             # seconds from one to the next; after the last comes the first
+
+
+@dataclass
 class Track:
     name: str
     textures: list                          # RGBA arrays
@@ -65,6 +73,8 @@ class Track:
     around: Sky | None = None
     flat: set = field(default_factory=set)  # textures that lie on the road
     sound: object = None                    # audio.Sound: what is heard all the time
+    movers: list = field(default_factory=list)
+    flights: list = field(default_factory=list)         # of the camera before the start, menus.read_can
 
 
 @dataclass
@@ -89,4 +99,6 @@ class Car:
     origin: str = ""
     engine: tuple = ()                      # audio.Sound: with and without gas
     lightbar: bool = False
+    viv: bytes = b""                        # the archive it came from, for menus.show
+    serial: int = 0
     drive: object = None                    # drive.Drive, None: an ordinary one

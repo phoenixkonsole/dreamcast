@@ -218,8 +218,8 @@ After changes to the engine: `make -C jediknight creator GAME=jk2` (or `ja`).
 
 A racing game made for this project, complete with three tracks and three cars of its own, a road book with 24 events,
 traffic and police. Give it a folder or .zip with Need for Speed II, II SE, III or High Stakes for the PC, or with a demo of
-them, and their tracks, horizons, cars, sounds and music come along. The creator does not download these. Keep such discs to
-yourself. The import was tested with files of a demo of the third game, music and the other games only with test files of our
+them, and their tracks, horizons, cars, sounds, music, speech, pictures and films come along (films need FFmpeg on your computer). The creator does not download these. Keep such discs to
+yourself. The import was tested with files of a demo of the third game, music, films, moving objects and the other games only with test files of our
 own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
 
 ```sh
@@ -538,8 +538,8 @@ Nach Änderungen an der Engine: `make -C jediknight creator GAME=jk2` (oder `ja`
 
 Ein Rennspiel aus diesem Projekt, vollständig mit drei eigenen Strecken und Autos, einem Road Book mit 24 Prüfungen, Verkehr
 und Polizei. Gib ihm einen Ordner oder ein .zip mit Need for Speed II, II SE, III oder Brennender Asphalt für den PC oder mit
-einer Demo davon, dann kommen deren Strecken, Himmel, Autos, Klänge und Musik dazu. Der Creator lädt sie nicht herunter.
-Behalte solche Discs für dich. Der Import ist mit Dateien einer Demo des dritten Teils getestet, Musik und die anderen Teile
+einer Demo davon, dann kommen deren Strecken, Himmel, Autos, Klänge, Musik, Sprache, Bilder und Filme dazu (Filme brauchen FFmpeg auf deinem PC). Der Creator lädt sie nicht herunter.
+Behalte solche Discs für dich. Der Import ist mit Dateien einer Demo des dritten Teils getestet, Musik, Filme, bewegte Objekte und die anderen Teile
 nur mit eigenen Testdateien; die Disc nur in Flycast. Mehr:
 [redline/README.md](../../redline/README.md).
 

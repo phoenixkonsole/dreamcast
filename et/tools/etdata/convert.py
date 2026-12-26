@@ -26,6 +26,7 @@ from PIL import Image
 from rtcwdata import convert as rtcw
 
 from . import level
+from .order import ORDER
 from .simpler import in_strips, simpler
 
 LEVELS = "battery fueldump goldrush oasis radar railgun".split()
@@ -444,6 +445,7 @@ def _convert_pack(source, target, pool, progress, line, levels):
                 # textures and sounds do not get smaller and would only cost time to unpack
                 dst.writestr(name, data, zipfile.ZIP_STORED if name.endswith((".rtx", ".wav", ".mdp")) else None)
     src.close()
+    rtcw.in_order(target, ORDER)
     with zipfile.ZipFile(target, "a") as dst:         # whole sectors: see the archive reader in et_dc.c
         dst.comment = b" " * (-os.path.getsize(target) % 2048)
     return before, after, len(seen), bad
