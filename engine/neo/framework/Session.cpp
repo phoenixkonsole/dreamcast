@@ -41,7 +41,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Session_local.h"
 
 #ifdef ID_DREAMCAST_PORT
+#ifdef DC_TDM
+static int DC_TicsPerStep( void ) { return 1; }
+#else
 int DC_TicsPerStep( void );		// game/Game_local.cpp
+#endif
 #endif
 #include "framework/File_Lzma.h"
 
