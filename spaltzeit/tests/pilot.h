@@ -129,11 +129,57 @@ inline Input playValley(const Game &g) {
     return in;
 }
 
+// Kapitel 3: Schild hoch, wenn jemand ausholt, sonst zuschlagen; vor den Reitern rennen
+inline Input playIce(const Game &g) {
+    Input in;
+    using namespace ice;
+    const Player &m = g.me;
+    const Soldier *enemy = nullptr;
+    float best = 13;
+    bool danger = false, late = false;
+    const float now = g.time - floorf(g.time / 7) * 7;          // ab und zu ein Fehler, wie ein Mensch
+    for (int k = 0; k < Game::FOES; ++k) {
+        const Soldier &f = g.foe[k];
+        if (!f.active || f.health <= 0 || f.ours || !f.fight) continue;
+        const float r = flat(f.pos, m.pos);
+        if (r < best) { best = r; enemy = &f; }
+        if (f.mark == PLAYER && r < 3.2f) { danger |= f.draw > .55f || f.swing > .6f; late |= f.draw > .82f || f.swing > .6f; }
+    }
+    Vec to;
+    const bool flee = g.lake == RETREAT || g.lake == BREAKING;
+    if (enemy && m.blade && !flee) {
+        to = enemy->pos - m.pos;
+        in.forward = best > 1.9f ? 1 : best < 1.2f ? -.7f : 0;
+        in.run = best > 6;
+        if (now < 6 && (enemy->kind == Soldier::KING ? late : danger)) in.aim = true;
+        else if (best < 2.4f) {
+            const bool heavy = enemy->stun > .5f && m.stamina > 40;
+            in.fire = m.swing <= 0 && m.load < (heavy ? .5f : .06f) && m.stamina > 25;
+            if (enemy->guard > .7f && enemy->stun <= 0 && m.stamina > 60) in.reload = m.load <= 0;
+        }
+    } else {
+        Vec next = g.target();
+        if (g.lake == LANDING) next = m.pos + Vec{0, 1};
+        if (g.lake == BREAKING) next = RING;
+        if (g.lake == MELEE) next = {240, 296};
+        to = next - m.pos;
+        in.forward = flat(next, m.pos) > 1.2f && g.lake != LANDING ? 1 : 0;
+        in.run = g.lake != ROAD || flat(m.pos, g.foe[Game::ARTUS].pos) > 6;
+        if (g.lake == ROAD && fmodf(g.time, 9) > 7.5f) in.side = fmodf(g.time, 18) > 9 ? 1 : -1;
+    }
+    const float yaw = wrap(atan2f(to.y, to.x) - m.yaw);
+    in.turn = clamp(-yaw * 9, -1, 1);
+    in.look = clamp((-.05f - m.pitch) * 9, -1, 1);
+    if (fabsf(yaw) > .9f) in.forward = 0;
+    return in;
+}
+
 inline Input play(const Game &g) {
     Input in;
     if (g.screen != Game::PLAY) { in.use = true; return in; }
     if (g.prologue()) return playNight(g);
     if (g.act == Game::VALLEY) return playValley(g);
+    if (g.act == Game::ICE) return playIce(g);
     const Dino *enemy = nullptr;
     float best = 34;
     for (const Dino &d : g.dino) if (d.active && d.species == RAPTOR && d.mood != DEAD) {

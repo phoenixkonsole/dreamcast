@@ -1,8 +1,9 @@
 #include "world.h"
 #include <cstring>
+#include "ice.h"
 #include "story.h"
 
-World world, maps[3];
+World world, maps[4];
 
 static_assert(sizeof(Ground) == 12 && sizeof(Plant) == 16, "Dateiformat");
 
@@ -33,6 +34,7 @@ float Mound::at(float px, float py) const {
 }
 
 float World::height(float x, float y) const {
+    if (lid.at) if (const int k = ice::slabAt({x, y}); k >= 0) return lid.cracks > lid.at[k] ? -1.1f : 0;
     const float h = land(x, y);
     return mound ? fmaxf(h, mound->at(x, y)) : h;
 }
@@ -79,6 +81,9 @@ static float trunk(const Plant &p) {
         case HORSETAIL: return .14f * s;
         case BAMBOO: return .34f * s;
         case BOULDER: return 1.15f * s;
+        case FIR: return .26f * s;
+        case SNAG: return .30f * s;
+        case CRAG: return 1.2f * s;
         default: return 0;
     }
 }
@@ -132,7 +137,7 @@ bool World::solid(Vec p) const {
     bool hit = false;
     nearPlants(*this, p, 1.6f, [&](const Plant &q) {
         const float r = trunk(q), dx = p.x - q.x, dy = p.y - q.y;
-        hit |= r > 0 && dx * dx + dy * dy < r * r && p.z < q.z + (q.kind == BOULDER ? 1.0f : 9.f) * q.scale * .01f;
+        hit |= r > 0 && dx * dx + dy * dy < r * r && p.z < q.z + (q.kind == BOULDER ? 1.0f : q.kind == CRAG ? 2.2f : 9.f) * q.scale * .01f;
     });
     return hit;
 }
@@ -168,7 +173,7 @@ float World::trace(Vec o, Vec d, float range) const {
             float dx = q.x - o.x, dy = q.y - o.y, along = (dx * d.x + dy * d.y) / flat2;
             if (along < .3f || along > hit) return;
             float off = fabsf(dx * d.y - dy * d.x) / sqrtf(flat2), z = o.z + d.z * along - q.z;
-            float top = (q.kind == BOULDER ? 1.0f : q.kind == TREE ? 11.f : q.kind == GIANT ? 16.f : 6.f) * q.scale * .01f;
+            float top = (q.kind == BOULDER ? 1.0f : q.kind == CRAG ? 2.2f : q.kind == TREE ? 11.f : q.kind == GIANT ? 16.f : 6.f) * q.scale * .01f;
             if (off < r && z < top) hit = along;
         });
     return hit;

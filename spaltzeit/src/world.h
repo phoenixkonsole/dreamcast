@@ -6,7 +6,7 @@
 
 struct Ground { uint16_t h; uint8_t grass, rock; uint32_t ground, top; };   // Farben 0xAARRGGBB, Alpha von ground: Beschattung
 struct Plant { float x, y, z; uint8_t kind, rot, scale, light; };
-enum PlantKind { PALM, TREE, FERN, BOULDER, TUFT, HORSETAIL, GIANT, BROADLEAF, SHRUB, LOG, BAMBOO };
+enum PlantKind { PALM, TREE, FERN, BOULDER, TUFT, HORSETAIL, GIANT, BROADLEAF, SHRUB, LOG, BAMBOO, FIR, SNAG, CRAG, REED };
 struct Block { float x, y, c, s, a, b, h; };        // fester Kasten: Mitte, Drehung, halbe Seiten, Höhe
 
 // Stufenpyramide mit einer Treppe auf der Seite nach -y. Sie liegt auf dem
@@ -18,7 +18,10 @@ struct Mound {
     float at(float px, float py) const;     // Höhe über dem Meer, sonst -100
 };
 
+struct Lid { float cracks = 0; const float *at = nullptr; };       // dünnes Eis, siehe Game::crackAt
+
 struct World {
+    Lid lid;
     static constexpr int CHUNK = 8;
     uint32_t n = 0, chunks = 0;
     float cell = 1;
@@ -47,4 +50,4 @@ struct World {
     float trace(Vec from, Vec dir, float range) const;
 };
 extern World world;                      // die Karte, auf der gerade gespielt wird
-extern World maps[3];                    // Vorspiel, Bucht und Tal, siehe Game::travel
+extern World maps[4];                    // Vorspiel, Bucht, Tal und See, siehe Game::travel

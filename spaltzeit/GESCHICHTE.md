@@ -28,7 +28,10 @@ keiner wirklichen Kultur nachgebaut.
 
 **3 Das Eis.** Man landet mitten in einer Schlacht zweier Könige auf Eis und
 Schnee und entscheidet sich für Artus. Nahkampf ist neu: zuschlagen, parieren,
-Schild. *Vorschlag:* Das Eis bricht unter schweren Rittern.
+Schild. Morcants schwere Reiter setzen den Fliehenden nach, bis das Eis unter
+ihnen bricht. Morcant kommt als Einziger wieder heraus und stellt sich zum
+Zweikampf. Danach führt Artus den Trupp durch den Wald zum Blick auf Camelot.
+Das ist gebaut und spielbar.
 
 **4 Camelot.** Ankunft am Hof, dann greift ein böser Magier die Burg an. Am Ende
 hilft Merlin und bringt den Trupp zu einem weiteren Spalt.
@@ -67,12 +70,12 @@ vor. Namen, Figuren und Formen sind eigene.
 1. **Kapitel von der Disc laden.** Erledigt: ein gemeinsames Paket und eins je
    Kapitel, Laden dauert in Flycast gut zwei Sekunden.
 2. **Speichern** auf der Memory Card, denn das Spiel wird lang.
-3. **Waffen verallgemeinern:** Der Bogen ist da (spannen, Fallkurve); es fehlen Nahkampf, langsames
-   Nachladen, Energiewaffen.
+3. **Waffen verallgemeinern:** Der Bogen ist da (spannen, Fallkurve); Schwert und Schild auch;
+   es fehlen langsames Nachladen, Energiewaffen.
 4. **Gegner verallgemeinern:** heute gibt es Gewehr- und Bogenschützen,
-   Speerkämpfer, einen Anführer und Raubtiere. Dazu kommen Ritter und Maschinen.
-5. **Viele Figuren:** Für die Schlachten braucht es Bilder statt Modelle in der
-   Ferne, wie schon bei den Pflanzen.
+   Speerkämpfer, einen Anführer, Raubtiere und Ritter. Dazu kommen Maschinen.
+5. **Viele Figuren:** Erledigt: 132 ferne Kämpfer sind Bilder aus
+   `tools/make_crowd.py`, wie schon bei den Pflanzen.
 
 Köpfe für neue Figuren kommen aus `tools/import_heads.py`: Alter, Herkunft,
 Bart und Gesichtsform sind je Kopf wenige Zeilen.

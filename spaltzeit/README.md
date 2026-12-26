@@ -52,7 +52,7 @@ Nach dem Tod geht es am Anfang des Abschnitts weiter.
 5. Die Treppe der Pyramide hinauf, unter Beschuss von den Absätzen
 6. Der Hohepriester. Zweimal schützt ihn der Spalt, dann ruft er Krieger; erst
    wenn sie fallen, ist er wieder verwundbar
-7. Durch den zweiten Spalt, ins Mittelalter (Kapitel 3 gibt es noch nicht)
+7. Durch den zweiten Spalt, ins Mittelalter
 
 Der Bogen spannt sich, solange R gedrückt ist, und schießt beim Loslassen. Ein
 voll gespannter Pfeil fliegt weiter und trifft härter, er fällt aber auf dem
@@ -62,8 +62,24 @@ neue. Volk, Bauten und Sprache sind erfunden und keiner Kultur nachgebaut.
 Kapitel 2 schließt an Kapitel 1 an oder startet vom Titelbild (links/rechts).
 Der Testspieler braucht zwei bis drei Minuten.
 
+## Kapitel 3: Das Eis
+
+1. Auf einem zugefrorenen See zwischen zwei Heeren aufwachen, ohne Munition
+2. Artus rettet dir das Leben und bietet dir sein Schwert an
+3. Die Linie halten, bis die Gegner weichen
+4. Vor Morcants Reitern ans Ufer fliehen. Das Eis bricht, sie versinken; wer zu
+   langsam ist, versinkt mit
+5. Zweikampf mit König Morcant. Er ist gepanzert: Den Schild erst im letzten
+   Moment heben, dann taumelt er und ist verwundbar
+6. Mit Artus durch den verschneiten Wald bis zum Blick auf Camelot
+
+R schlägt zu, abwechselnd von rechts und links; gehalten und losgelassen wird
+daraus ein schwerer Hieb von oben, der Deckungen durchbricht. L hebt den Schild.
+Schlagen und Abwehren kosten Kraft (blauer Balken). Der Schildstoß liegt auf dem
+Steuerkreuz rechts. Der Testspieler braucht gut zwei Minuten.
+
 Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
-[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel, Kapitel 1 und 2.
+[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 3.
 
 ## Steuerung
 
@@ -71,11 +87,11 @@ Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
 |---|---|
 | Stick | Umsehen |
 | Y / A / X / B | vor / zurück / links / rechts |
-| R / L | schießen / zielen, auch am Maschinengewehr; Bogen: R halten spannt, loslassen schießt |
+| R / L | schießen / zielen, auch am Maschinengewehr; Bogen: R halten spannt, loslassen schießt; Schwert: schlagen / Schild heben |
 | Steuerkreuz unten | ducken und aufstehen |
 | Steuerkreuz oben | springen |
 | Steuerkreuz links | laufen an und aus |
-| Steuerkreuz rechts | nachladen |
+| Steuerkreuz rechts | nachladen, mit dem Schwert Schildstoß |
 | Start | weiter, Pause |
 
 ## Bauen
@@ -85,7 +101,7 @@ scripts/setup-toolchain.sh                # einmal, aus dem Hauptordner
 source ~/kallistios/environ.sh
 make -C spaltzeit                         # build/spaltzeit/spaltzeit.elf
 spaltzeit/scripts/make-disc.sh            # build/spaltzeit/disc/disc.gdi
-make -C spaltzeit test                    # spielt beide Kapitel auf dem PC durch
+make -C spaltzeit test                    # spielt alle Kapitel auf dem PC durch
 make -C spaltzeit tour && spaltzeit/scripts/shots.py build/spaltzeit/tour1.elf bilder/
 make -C spaltzeit tour KAP=2 VIEW=tal,dorf2 && spaltzeit/scripts/shots.py build/spaltzeit/tour2.elf bilder/ tal dorf2
 make -C spaltzeit pilot KAP=2 && spaltzeit/scripts/make-disc.sh probe build/spaltzeit/pilot2.elf
@@ -108,10 +124,13 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `tools/import_sounds.py` | Schneidet freie Aufnahmen zu (`art/sfx/`), sie ersetzen errechnete Töne |
 | `tools/make_night.py` | Karte des Vorspiels, liest Pfad, Dorf und Flugroute aus `src/night.h` |
 | `tools/make_valley.py` | Karte von Kapitel 2, liest Orte und Pfad aus `src/valley.h` |
+| `tools/make_ice.py` | Karte von Kapitel 3, liest Orte, Weg und Lager aus `src/ice.h` |
+| `tools/make_crowd.py`, `figures.cpp` | Zeichnet Ritter mit den Haltungen aus `creature.cpp` auf dem PC und macht daraus die Bilder des fernen Fußvolks |
 | `tools/make_pyramid.py` | Pyramide mit Treppe und Tor, Mauerwerk, eingerechnetes Licht |
 | `tools/import_warriors.py` | Krieger und Hohepriester aus den Daten von MakeHuman, samt Rock, Umhang und Bemalung |
 | `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
 | `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
+| `src/ice.*` | Kapitel 3: Orte, Texte, Ablauf, Nahkampf, Reiter, brechendes Eis |
 | `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |
 | `src/story.h` | Orte, Ziele und alle Texte |
 | `src/world.*` | Höhenfeld, Hindernisse, Deckung |

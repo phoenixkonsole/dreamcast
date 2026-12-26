@@ -1,6 +1,7 @@
 // Spielzustand. Kein Aufruf der Dreamcast, damit Tests auf dem PC laufen.
 #pragma once
 #include <cstdint>
+#include "ice.h"
 #include "night.h"
 #include "story.h"
 #include "valley.h"
@@ -44,12 +45,23 @@ struct Soldier {
     Vec aim;                            // Gegner: Feuerstellung
     int burst = 0;
     // Kapitel 2
-    enum Kind : uint8_t { RIFLEMAN, ARCHER, SPEAR, PRIEST } kind = RIFLEMAN;
+    enum Kind : uint8_t { RIFLEMAN, ARCHER, SPEAR, PRIEST, SWORD, AXE, PIKE, KING } kind = RIFLEMAN;
     uint8_t group = 0;
     float watch = 0;                    // Blickrichtung auf Wache
     bool fight = false, struck = false;
     float alert = 0, draw = 0, swing = 0;       // 0..1: bemerkt, Bogen oder Speer gespannt, Stoß oder Zauber
+    // Kapitel 3: Nahkampf. Ausholen steht in `draw`, der Hieb läuft in `swing` von 1 nach 0.
+    bool ours = false;                  // kämpft für Artus
+    int8_t mark = -1;                   // Gegner: Platz in foe, sonst PLAYER, MATE oder -1
+    uint8_t cut = 0, look = 0;          // Schlagrichtung 0..2, Aussehen
+    float guard = 0, stun = 0, rethink = 0, wet = 0;      // Schild oben, taumelt, Zeit bis zur nächsten Wahl, steckt im Wasser
 };
+constexpr int8_t PLAYER = 100, MATE = 101;
+
+// Reiter auf dem Eis und das Fußvolk im Hintergrund
+struct Rider { Vec pos; float yaw = 0, speed = 0, phase = 0, sink = 0, side = 1; bool active = false, king = false, hit = false; };
+struct Extra { Vec pos, post; float phase = 0, speed = 0, sink = 0; bool ours = false, active = false; };
+struct Spark { Vec pos; float age = 9; };
 
 // Pfeile, Speere und die Blitze des Priesters. Was steckt, bleibt liegen.
 struct Shaft {
@@ -92,9 +104,13 @@ struct Player {
     bool bow = false;
     int arrows = 0;
     float draw = 0;                     // 0..1 gespannt
+    // Schwert und Schild
+    bool blade = false, held = false;
+    uint8_t cut = 0;                    // 0 von rechts, 1 von links, 2 von oben, 3 Stoß mit dem Schild
+    float swing = 0, load = 0, guard = 0, guarded = 0, stamina = 100, stagger = 0;    // swing läuft von 0 bis 1
 };
 
-enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, SOUNDS };
+enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, SOUNDS };
 struct Heard { Sound sound; Vec at; float loud; bool world; };
 struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 
@@ -104,7 +120,7 @@ extern void (*fetch)(int chapter);
 
 struct Game {
     static constexpr int DINOS = 16, PUFFS = 80, CRUMBS = 32;
-    enum Act : uint8_t { NIGHT, BAY, VALLEY, ACTS } act = BAY;
+    enum Act : uint8_t { NIGHT, BAY, VALLEY, ICE, ACTS } act = BAY;
     int chapter = 1, pick = 1;          // pick: Auswahl auf dem Titelbild
     bool nudged = false;
     enum Screen { TITLE, INTRO, PLAY, FALLEN, OUTRO } screen = TITLE;
@@ -146,6 +162,17 @@ struct Game {
     float shield = 0, blink = 0, cast = 0, wound = 0, chant = 0;
     int volley = 0;
     bool basket[valley::SITE_COUNT] = {};
+    // Kapitel 3, siehe ice.cpp
+    static constexpr int RIDERS = 8, EXTRAS = 132, SPARKS = 8, ARTUS = FOES - 2, KING = HIGH;
+    ice::Stage lake = ice::NONE;
+    Rider rider[RIDERS];
+    Extra extra[EXTRAS];
+    Spark spark[SPARKS];
+    float cracks = 0, crackAt[ice::SLABS] = {};     // Zeit seit dem ersten Riss, je Scholle der Bruch
+    float points = 0;
+    int nextSpark = 0, felled = 0, parried = 0;
+    bool charging = false;
+    bool broken(Vec p) const { const int k = cracks > 0 ? ice::slabAt(p) : -1; return k >= 0 && cracks > crackAt[k]; }
     Heard heard[24];
     int heardCount = 0;
 
@@ -167,6 +194,7 @@ struct Game {
     void skip(night::Stage s) { enterNight(s); }     // für Tests und Bilder
     void beginNight(night::Stage s);    // Vorspiel ab einem Abschnitt neu aufstellen
     void beginValley(valley::Stage s);  // Kapitel 2 ab einem Abschnitt
+    void beginIce(ice::Stage s);        // Kapitel 3 ab einem Abschnitt
     void embark(int c);                 // in ein Kapitel, mit Karten davor
     void explode(Vec at, float size);
     void ignite(Vec at, float size);
@@ -217,6 +245,21 @@ private:
     void loose(Shaft::Kind kind, Vec from, Vec vel, bool ours, bool mate = false, float power = 1);
     bool sees(const Soldier &f) const;
     int standing(int group) const;
+    // ice.cpp
+    void enterIce(ice::Stage s);
+    void stepIce(const Input &in, float dt);
+    void enroll(int slot, Vec at, bool ours, Soldier::Kind kind);
+    void melee(const Input &in, float dt);
+    void fighter(Soldier &f, int self, float dt);
+    void fighters(float dt);
+    int choose(const Soldier &f, int self) const;
+    bool foeAt(int8_t mark, Vec &at) const;
+    void strike(Soldier &f, int self);
+    void wounded(Soldier &f, float damage, bool heavy, Vec from, bool mine);
+    void flash(Vec at);
+    void ride(float dt);
+    void crowd(float dt);
+    void march(Soldier &f, Vec to, float speed, float dt);
     void follow(Soldier &w, const Input &in, float want, float gap, bool busy, float dt);
     void trail();
     void enter(story::Goal g);

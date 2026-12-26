@@ -29,6 +29,14 @@ SECOND = """things2.tex:things.tex shadow2.tex:shadow.tex stone.tex warrior.tex 
     tent0.msh tent1.msh tent2.msh totem0.msh totem1.msh totem2.msh face0.msh face1.msh face2.msh column0.msh column1.msh column2.msh basket0.msh basket1.msh basket2.msh skulls0.msh skulls1.msh skulls2.msh logs0.msh
     headdress0.msh headdress1.msh spear0.msh spear1.msh bow0.msh bow1.msh arrow0.msh arrow1.msh quiver0.msh feather0.msh bow_l.msh nock_r.msh
     bowshot.wav thunk.wav shout.wav chant.wav bolts.wav tearing.wav drums.wav""".split()
+# nur in Kapitel 3
+THIRD = """things3.tex:things.tex shadow3.tex:shadow.tex stone3.tex:stone.tex snow.tex ice.tex fir.tex crowd.tex shield.tex knight.tex norman.tex artus.tex morcant.tex horse.tex
+    knight.skn norman.skn artus.skn morcant.skn horse.skn ice.bin castle.msh fir.msh reed.msh snag1.msh crag1.msh rock31.msh
+    tent30.msh tent31.msh cart0.msh cart1.msh catapult0.msh pyre0.msh sword0.msh sword1.msh sword2.msh axe0.msh axe1.msh axe2.msh
+    kite_r0.msh kite_r1.msh kite_r2.msh kite_b0.msh kite_b1.msh kite_b2.msh heater0.msh heater1.msh lance0.msh lance1.msh helm0.msh helm2.msh crown0.msh crown20.msh crown21.msh sword_r.msh heater_l.msh shield.msh
+    clash.wav block.wav cut.wav horn.wav crack.wav splash.wav gallop.wav neigh.wav cheer.wav wind.wav shout.wav agony2.wav""".split()
+# Vorstufen, die kein Kapitel braucht
+SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh""".split()
 BOTH = """longneck.tex longneck.skn boom.wav""".split()
 
 
@@ -62,9 +70,12 @@ def pack(name, files):
 OUT.mkdir(parents=True, exist_ok=True)
 every = sorted(p.name for p in SRC.iterdir() if p.is_file())
 second = [f.split(":")[0] for f in SECOND]
-missing = [f for f in COMMON + second + BOTH if f not in every]
+third = [f.split(":")[0] for f in THIRD]
+missing = [f for f in COMMON + second + third + SPARE + BOTH if f not in every]
 assert not missing, missing
-first = [f for f in every if f not in COMMON + second]
+own = [f for f in third if f not in ("agony2.wav",)]              # was sonst kein Kapitel hat
+first = [f for f in every if f not in COMMON + second + own + SPARE]
 pack("gemein", COMMON)
 pack("kapitel1", first)
 pack("kapitel2", SECOND + BOTH)
+pack("kapitel3", THIRD)
