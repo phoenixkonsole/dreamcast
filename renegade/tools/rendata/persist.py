@@ -4,7 +4,7 @@ A chunk has parts or data. Data is often a row of small records: id, length, byt
 """
 import struct
 
-from w3d import chunks
+from .w3d import chunks
 
 
 class Chunk:

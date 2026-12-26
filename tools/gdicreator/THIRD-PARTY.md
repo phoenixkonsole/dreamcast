@@ -10,7 +10,9 @@
   Source code: this repository, `engine/serious` and `sam`.
 - **Return to Castle Wolfenstein** single player source code, id Software, and **iortcw**: GPL v3 with
   additional terms. `rtcw/1ST_READ.BIN`. Source code: this repository, `engine/rtcw` and `rtcw`.
-- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
+- **Command & Conquer: Renegade**: a program of its own, GPL v3, with rules and file formats after the source
+  code by Electronic Arts (GPL v3 with additional terms). `renegade/1ST_READ.BIN`. Source code: this repository, `renegade`.
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
   **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
@@ -49,7 +51,9 @@
   Quelltext: dieses Repository, `engine/serious` und `sam`.
 - **Return to Castle Wolfenstein**, Quelltext für Einzelspieler, id Software, und **iortcw**: GPL v3 mit
   Zusatzbedingungen. `rtcw/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/rtcw` und `rtcw`.
-- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
+- **Command & Conquer: Renegade**: ein eigenes Programm, GPL v3, mit Regeln und Dateiformaten nach dem Quelltext
+  von Electronic Arts (GPL v3 mit Zusatzbedingungen). `renegade/1ST_READ.BIN`. Quelltext: dieses Repository, `renegade`.
+- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
   **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**

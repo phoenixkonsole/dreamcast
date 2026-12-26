@@ -4,11 +4,11 @@ import struct
 
 import numpy as np
 
-import persist
-import surfaces
-import w3d
-from out import FILTER, NONE, fixed
-from strips import strips
+from . import persist
+from . import surfaces
+from . import w3d
+from .out import FILTER, NONE, fixed
+from .strips import strips
 
 SCALE = 100         # steps for a metre
 CELL = 44.0         # surfaces of the same look within this distance become one

@@ -84,6 +84,10 @@ GERMAN = {
     "Make a Return to Castle Wolfenstein disc (free demo) …": "Return-to-Castle-Wolfenstein-Disc erstellen (kostenlose Demo) …",
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
+    # Command & Conquer: Renegade
+    "Make a C&C Renegade disc (free demo) …": "C&C-Renegade-Disc erstellen (kostenlose Demo) …",
+    "Only the free demo of Renegade for several players works, not another version.":
+        "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",
     # QRX OS One
     "Make a QRX OS One disc …": "QRX-OS-One-Disc erstellen …",
     "QRX OS One disc": "QRX-OS-One-Disc",
@@ -167,6 +171,9 @@ GERMAN = {
         "nicht ihr Ordner ist",
     "make a disc with the free demo of Return to Castle Wolfenstein in this folder; downloads the demo unless GAMEDATA is its folder":
         "eine Disc mit der kostenlosen Demo von Return to Castle Wolfenstein in diesem Ordner erstellen; lädt die Demo, "
+        "wenn GAMEDATA nicht ihr Ordner ist",
+    "make a disc with the free demo of Command & Conquer: Renegade in this folder; downloads the demo unless GAMEDATA is its folder":
+        "eine Disc mit der kostenlosen Demo von Command & Conquer: Renegade in diesem Ordner erstellen; lädt die Demo, "
         "wenn GAMEDATA nicht ihr Ordner ist",
     "home page of the browser": "Startseite des Browsers",
     "folder with pak000.pk4, demo00.pk4, tdm_base01.pk4 or the .gro files of Serious Sam":

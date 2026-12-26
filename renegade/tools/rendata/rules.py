@@ -4,7 +4,7 @@ import struct
 
 import numpy as np
 
-import persist
+from . import persist
 
 GDI, NOD = 0, 1
 WARHEADS = ("None", "Steel", "Steel_NoBuilding", "Shrapnel", "Explosive", "Explosive_NoBuilding", "Shell", "Shell_NoBuilding", "Flamethrower", "TiberiumRaw",

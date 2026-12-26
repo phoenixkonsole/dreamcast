@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-import w3d
-from out import ADD, BLEND, CLAMP, ENVIRONMENT, FILTER, NONE, OPAQUE, TEST, TWO_SIDED
+from . import w3d
+from .out import ADD, BLEND, CLAMP, ENVIRONMENT, FILTER, NONE, OPAQUE, TEST, TWO_SIDED
 
 
 @dataclass

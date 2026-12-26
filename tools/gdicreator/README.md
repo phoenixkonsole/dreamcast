@@ -125,6 +125,23 @@ python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
 
 After changes to the engine: `make -C rtcw creator`.
 
+### Command & Conquer: Renegade
+
+"Make a C&C Renegade disc (free demo) …" makes a disc from the output folder and formats above. It downloads
+the demo for several players (93 MB) from the [Internet Archive](https://archive.org/details/SetupReleasePCGamer),
+checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing in the installer
+is run. Converting takes about a minute.
+
+You play the map "Under" with bots; there is no network game and there are no vehicles. Tested in Flycast only,
+not on a real console. The full version does not work. The images contain data by Electronic Arts and are only
+for yourself. Controls and state: [renegade/README.md](../../renegade/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --renegade OUTPUT --gdi
+```
+
+After changes to the program: `make -C renegade creator`.
+
 ### Web browser
 
 "Make a browser disc" makes a disc with a web browser (NetSurf with JavaScript)
@@ -312,6 +329,23 @@ python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
 ```
 
 Nach Änderungen an der Engine: `make -C rtcw creator`.
+
+### Command & Conquer: Renegade
+
+„C&C-Renegade-Disc erstellen (kostenlose Demo) …“ macht eine Disc mit Zielordner und Ausgabe von oben. Der
+Creator lädt die Mehrspieler-Demo (93 MB) aus dem [Internet Archive](https://archive.org/details/SetupReleasePCGamer),
+prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du zugestimmt hast. Aus dem Installer
+wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute.
+
+Gespielt wird die Karte „Under“ mit Bots; ein Netzwerkspiel und Fahrzeuge gibt es nicht. Nur in Flycast getestet,
+nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und
+sind nur für dich selbst. Steuerung und Stand: [renegade/README.md](../../renegade/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --renegade ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C renegade creator`.
 
 ### Webbrowser
 

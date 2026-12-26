@@ -28,6 +28,9 @@ der [Image Creator](tools/gdicreator/README.md).
 > **Weiterer Port in diesem Zweig:** [Serious Sam: The First Encounter](sam/README.md),
 > spielbar mit der Demo in Flycast. Image mit demselben Image Creator.
 
+> **Weiterer Port:** [Command & Conquer: Renegade](renegade/README.md), die Karte der freien
+> Mehrspieler-Demo mit Bots, spielbar in Flycast. Der Image Creator lädt die Demo selbst.
+
 ## Hauptmenü auf der Dreamcast
 
 Der SH-4 liest die Positionen und Textschlüssel von sechs Schaltflächen und

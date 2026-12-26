@@ -413,7 +413,7 @@ int step(int v, unsigned keys, int low, int high) {
 }
 
 void menuBackground(float time) {
-    Camera c = {{-40 + sinf(time * .05f) * 30, -10 + cosf(time * .05f) * 30, 34}, time * .06f, -.25f, 0, 70 * kPi / 180};
+    Camera c = {{-45 + sinf(time * .05f) * 8, -108 + cosf(time * .05f) * 8, 19}, time * .06f, -.08f, 0, 70 * kPi / 180};
     drawBegin(c);
 }
 

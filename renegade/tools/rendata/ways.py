@@ -11,7 +11,7 @@ import struct
 
 import numpy as np
 
-import w3d
+from . import w3d
 
 FINE = 0.25         # the grid that walls are drawn into
 HALF = 0.5

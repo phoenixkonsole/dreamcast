@@ -3,8 +3,8 @@ import struct
 
 import numpy as np
 
-import images
-import pvrtex
+from . import images
+from . import pvrtex
 
 OPAQUE, TEST, BLEND, ADD, FILTER = range(5)
 TWO_SIDED, MIPMAPS, CLAMP, ENVIRONMENT = 1, 2, 4, 8
@@ -62,7 +62,7 @@ class Look:
         key = (texture, kind, flags, round(scroll[0], 3), round(scroll[1], 3))
         return self.materials.setdefault(key, len(self.materials))
 
-    def write(self, tables, path):
+    def write(self, tables, path, step=lambda part: None):
         """TEXI and MATL to the tables, the textures to their own file"""
         info, at = b"", 0
         kinds = {}
@@ -70,6 +70,7 @@ class Look:
             kinds.setdefault(texture, set()).add(kind)
         with open(path, "wb") as f:
             for name, (number, light, largest) in self.textures.items():
+                step(number / len(self.textures))
                 image = self.made[name] if name in self.made else images.load(self.files, name)
                 size = min(max(image.shape[0], image.shape[1], 8), 256 if light else largest)
                 size = 1 << (size - 1).bit_length()

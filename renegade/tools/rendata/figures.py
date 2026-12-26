@@ -14,11 +14,11 @@ import struct
 
 import numpy as np
 
-import level
-import surfaces
-import w3d
-from out import fixed
-from strips import strips
+from . import level
+from . import surfaces
+from . import w3d
+from .out import fixed
+from .strips import strips
 
 FLASH = 1               # a part that is only seen while firing
 MOVE = 1000             # steps for a metre of a translation

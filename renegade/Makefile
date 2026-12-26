@@ -12,7 +12,14 @@ FLAGS = -std=gnu++17 -O2 $(FAST) -fno-exceptions -fno-rtti -Wall -Wextra -ffunct
 all: $(OUT)/renegade.elf
 # GCC 15.2 for the SH4 stops with an internal error at pose() with -ffast-math.
 $(OUT)/ren_data.o: FAST := -fno-math-errno
-.PHONY: all test
+.PHONY: all test creator
+# what the image creator ships
+CREATOR := ../tools/gdicreator/resources/renegade
+creator: all
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack $(OUT)/renegade.elf $(CREATOR)/1ST_READ.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "C&C RENEGADE" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*
 $(OUT)/%.o: sys/%.cpp
 	@mkdir -p $(OUT)
 	kos-c++ $(FLAGS) -c $< -o $@

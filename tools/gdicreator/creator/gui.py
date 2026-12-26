@@ -9,7 +9,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, browser, build, demo, descent3, games, lang, qrx, rtcw, tdm
+from . import COPYRIGHT, VERSION, browser, build, demo, descent3, games, lang, qrx, renegade, rtcw, tdm
 from .lang import tr
 
 
@@ -59,6 +59,8 @@ class App(tk.Tk):
         self.d3.grid(row=2, column=0, columnspan=2, pady=(4, 0), sticky="w")
         self.wolf = self.label(ttk.Button(extra, command=self.start_rtcw), "Make a Return to Castle Wolfenstein disc (free demo) …")
         self.wolf.grid(row=3, column=0, columnspan=2, pady=(4, 0), sticky="w")
+        self.renegade = self.label(ttk.Button(extra, command=self.start_renegade), "Make a C&C Renegade disc (free demo) …")
+        self.renegade.grid(row=4, column=0, columnspan=2, pady=(4, 0), sticky="w")
         self.qrx_window = None
         box = self.label(ttk.LabelFrame(f, padding=8), "Output")
         box.grid(row=5, columnspan=3, sticky="ew", pady=8)
@@ -182,7 +184,7 @@ class App(tk.Tk):
     def begin(self, work, *args):
         self.stop.clear()
         self.running = True
-        self.fetch["state"] = self.fetch_tdm["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.wolf["state"] = "disabled"
+        self.fetch["state"] = self.fetch_tdm["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.wolf["state"] = self.renegade["state"] = "disabled"
         self.label(self.button, "Cancel")
         threading.Thread(target=self.guarded, args=(work, *args), daemon=True).start()
 
@@ -227,6 +229,19 @@ class App(tk.Tk):
     def work_rtcw(self, target, formats):
         put = self.messages.put
         made = rtcw.build("", target, formats, progress=lambda p, t: put(("progress", p, t)), line=lambda t: put(("line", t)),
+                          cancelled=self.stop.is_set, accept=self.accept)
+        put(("done", tr("Done") + ":\n" + "\n".join(made)))
+
+    def start_renegade(self):
+        formats = [k for k, v in self.formats.items() if v.get()]
+        if not self.target.get() or not formats:
+            messagebox.showinfo("Dreamcast", tr("Please choose an output folder and at least one output."))
+            return
+        self.begin(self.work_renegade, self.target.get(), formats)
+
+    def work_renegade(self, target, formats):
+        put = self.messages.put
+        made = renegade.build("", target, formats, progress=lambda p, t: put(("progress", p, t)), line=lambda t: put(("line", t)),
                           cancelled=self.stop.is_set, accept=self.accept)
         put(("done", tr("Done") + ":\n" + "\n".join(made)))
 
@@ -352,7 +367,7 @@ class App(tk.Tk):
                 self.log["state"] = "disabled"
             if kind != "line":
                 self.running = False
-                self.fetch["state"] = self.fetch_tdm["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.wolf["state"] = "normal"
+                self.fetch["state"] = self.fetch_tdm["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.wolf["state"] = self.renegade["state"] = "normal"
                 self.label(self.button, "Create image")
                 self.label(self.status, {"done": "Done", "demo": "Done", "browser": "Done", "qrx": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
                 if kind == "done":
