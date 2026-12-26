@@ -1159,23 +1159,60 @@ unsigned	chunkAlpha;
 bool		clampTexture;		// SubmitHeader: do not repeat it
 enum { NOT_LIT, LIT, LIT_RELIEF } litPass;		// LIT_RELIEF: times the alpha of the picture
 
+// A picture has a thousand of them, nearly all as in the last one.
+struct Header {
+	pvr_poly_hdr_t	hdr;
+	unsigned		texture, format, state;		// what it depends on; state 0: free
+	int				side;
+};
+Header		headers[256] __attribute__( ( aligned( 32 ) ) );
+
 bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 	const int mode = glow ? m.glowMode : m.mode;
 	const int flags = glow ? m.glowFlags : m.flags;
-	Resource *t = Texture( glow ? m.glow : m.texture );
-	pvr_poly_cxt_t ctx;
-	pvr_poly_hdr_t hdr;
-
+	const Resource *t = Texture( glow ? m.glow : m.texture );
+	pvr_ptr_t dark = NULL;
 	if ( !t ) {
 		if ( glow || mode != OPAQUE_MODE ) {
 			return false;
 		}
 		// Not loaded yet: dark for a few frames. Without a texture the light
 		// alone would show, nearly white.
-		pvr_ptr_t dark = DarkTexture();
+		dark = DarkTexture();
 		if ( !dark ) {
 			return false;
 		}
+	}
+	chunkAlpha = list == PVR_LIST_OP_POLY ? 0 : 0xff000000u;
+	twoSided = ( flags & TWOSIDED ) != 0;
+	bool culls = false;			// the PVR
+#ifdef DC_FRAMESTATS
+	if ( !r_dcCull.GetBool() && !twoSided ) {
+		twoSided = culls = true;
+	}
+#endif
+	const bool shaded = list == PVR_LIST_OP_POLY && shadowsOn && receivesShadow && !( flags & FULLBRIGHT );
+	const bool fogged = fog && !litPass;
+	if ( fogged ) {
+		fogMode = mode == ADD || mode == DARKEN || mode == GLASS ? FOG_WEAKER : mode == FILTER ? FOG_WHITE : fog->color == blendedFog ? FOG_BLENDED : FOG_OVER;
+	}
+	brightColor = mode == GLASS ? 0xff202c34u : flags & BLACK ? 0xff000000u : 0xffffffffu;
+
+	const unsigned texture = (unsigned)(uintptr_t)( t ? t->base : dark ), format = t ? t->format : 0;
+	const int side = t ? t->side : 8;
+	const unsigned state = 1u << 31 | list << 16 | mode << 12 | (int)litPass << 8 | ( fogged ? (int)fogMode + 1 : 0 ) << 4 | shaded << 3 | clampTexture << 2 | culls << 1;
+	Header &h = headers[( ( texture ^ state ^ state >> 13 ) * 2654435761u ) >> 24];
+	if ( h.state == state && h.texture == texture && h.format == format && h.side == side ) {
+		pvr_prim( &h.hdr, sizeof( h.hdr ) );
+		return true;
+	}
+	h.state = state;
+	h.texture = texture;
+	h.format = format;
+	h.side = side;
+
+	pvr_poly_cxt_t ctx;
+	if ( !t ) {
 		pvr_poly_cxt_txr( &ctx, list, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, 8, 8, dark, PVR_FILTER_NONE );
 	} else {
 		pvr_poly_cxt_txr( &ctx, list, t->format & ~( 1u << 31 ), t->side, t->side, t->base, PVR_FILTER_BILINEAR );
@@ -1184,21 +1221,13 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 	if ( clampTexture ) {
 		ctx.txr.uv_clamp = PVR_UVCLAMP_UV;
 	}
-	ctx.gen.culling = PVR_CULLING_NONE;		// what is turned away does not come this far
-	chunkAlpha = 0xff000000u;
+	// what is turned away does not come this far
+	ctx.gen.culling = culls ? PVR_CULLING_CCW : PVR_CULLING_NONE;
 	if ( list == PVR_LIST_OP_POLY ) {
 		ctx.gen.alpha = PVR_ALPHA_ENABLE;
 		ctx.txr.env = PVR_TXRENV_MODULATEALPHA;
-		chunkAlpha = 0;
 	}
-	twoSided = ( flags & TWOSIDED ) != 0;
-#ifdef DC_FRAMESTATS
-	if ( !r_dcCull.GetBool() && !twoSided ) {
-		twoSided = true;
-		ctx.gen.culling = PVR_CULLING_CCW;
-	}
-#endif
-	if ( list == PVR_LIST_OP_POLY && shadowsOn && receivesShadow && !( flags & FULLBRIGHT ) ) {
+	if ( shaded ) {
 		ctx.fmt.modifier = true;
 		ctx.gen.modifier_mode = false;		// darker inside of the volumes
 	}
@@ -1221,8 +1250,7 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 			ctx.blend.dst = PVR_BLEND_ONE;
 		}
 	}
-	if ( fog && !litPass ) {
-		fogMode = mode == ADD || mode == DARKEN || mode == GLASS ? FOG_WEAKER : mode == FILTER ? FOG_WHITE : fog->color == blendedFog ? FOG_BLENDED : FOG_OVER;
+	if ( fogged ) {
 		if ( fogMode == FOG_BLENDED ) {
 			ctx.gen.fog_type = PVR_FOG_VERTEX;
 		}
@@ -1230,9 +1258,8 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 			ctx.gen.specular = PVR_SPECULAR_ENABLE;
 		}
 	}
-	brightColor = mode == GLASS ? 0xff202c34u : flags & BLACK ? 0xff000000u : 0xffffffffu;
-	pvr_poly_compile( &hdr, &ctx );
-	pvr_prim( &hdr, sizeof( hdr ) );
+	pvr_poly_compile( &h.hdr, &ctx );
+	pvr_prim( &h.hdr, sizeof( h.hdr ) );
 	return true;
 }
 
