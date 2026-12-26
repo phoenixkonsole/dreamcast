@@ -95,8 +95,27 @@ Steuerkreuz rechts. Der Testspieler braucht gut zwei Minuten.
 Die Stadt hat 144 Häuser und 109 Fackeln und Feuer. Der Testspieler braucht gut
 vier Minuten.
 
+## Kapitel 5: Rauch und Musketen
+
+1. Oktober 1777: geduckt an der Marschkolonne der Rotröcke vorbei und durch den
+   Mais zur Farm
+2. Muskete nehmen: ein Schuss, dann rund vier Sekunden laden, ganz nah das
+   Bajonett
+3. Die Steinmauer gegen drei Wellen halten. Die Rotröcke halten, legen an und
+   feuern auf Befehl: Wer sich beim „Legt an!“ duckt, überlebt die Salve. Fällt
+   der Offizier, geraten sie durcheinander
+4. Durch den Herbstwald den Kanonen auf dem Hügel in die Flanke
+5. Mit der eroberten Kanone die Kompanien brechen
+6. Vormarsch mit drei eigenen Kompanien, Dragoner von der Seite, Bajonettangriff
+   über die Brücke
+7. Colonel Ashcombe im Dorf stellen, dann weg von der Kirche: Das Pulver brennt
+
+Auf dem Feld stehen bis zu 420 Soldaten in Kompanien. Der Testspieler braucht elf
+bis vierzehn Minuten, es ist das längste Kapitel. Wer an der Mauer fällt, steigt
+bei der laufenden Welle wieder ein.
+
 Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
-[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 4.
+[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 5.
 
 ## Steuerung
 
@@ -104,7 +123,7 @@ Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
 |---|---|---|
 | Stick | Maus oder Pfeiltasten | Umsehen |
 | Y / A / X / B | W / S / A / D | vor / zurück / links / rechts |
-| R | linke Maustaste | schießen, auch am Maschinengewehr; Bogen: halten spannt, loslassen schießt; Schwert: schlagen |
+| R | linke Maustaste | schießen, auch am Maschinengewehr; Bogen: halten spannt, loslassen schießt; Schwert: schlagen; Muskete: schießen, ganz nah zustechen; Kanone: feuern |
 | L | rechte Maustaste | zielen, Schild heben |
 | Steuerkreuz unten | C | ducken und aufstehen |
 | Steuerkreuz oben | Leertaste | springen |
@@ -166,9 +185,11 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `tools/make_crowd.py`, `figures.cpp` | Zeichnet Ritter mit den Haltungen aus `creature.cpp` auf dem PC und macht daraus die Bilder des fernen Fußvolks |
 | `tools/make_pyramid.py` | Pyramide mit Treppe und Tor, Mauerwerk, eingerechnetes Licht |
 | `tools/import_warriors.py` | Krieger und Hohepriester aus den Daten von MakeHuman, samt Rock, Umhang und Bemalung |
+| `tools/make_war.py`, `make_crowd.py` | Karte, Bauten und Uniformen von Kapitel 5; Bilder des fernen Fußvolks |
 | `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
 | `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
 | `src/ice.*` | Kapitel 3: Orte, Texte, Ablauf, Nahkampf, Reiter, brechendes Eis |
+| `src/war.*`, `src/field.inc` | Kapitel 5: Orte, Texte, Ablauf, Kompanien, Muskete, Geschütz, Dragoner; Zeichnen |
 | `src/city.*` | Kapitel 4: Orte, Texte, Ablauf, Wegsuche, Triboke, Leitern, Mabon |
 | `src/town.inc` | Zeichnet die Stadt, Teil von `render.cpp` |
 | `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |

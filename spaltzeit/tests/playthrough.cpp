@@ -359,7 +359,7 @@ static void fifth(Game &g, int only) {
         }
         check(g.field == DONE && g.ruin > 5, "Kapitel 5: Ablauf unvollständig");
         programme();
-        printf("dt %.3f: Kapitel 5 %.0f s, %d Neustarts, %d Schüsse, %d erlegt, %d mit Bajonett oder nah, Whitlock %d\n", dt, t, g.deaths, g.shots, g.kills, g.parried, g.helped);
+        printf("dt %.3f: Kapitel 5 %.0f s, %d Neustarts, %d Schüsse, %d erlegt, %d im letzten Abschnitt pariert, Whitlock %d\n", dt, t, g.deaths, g.shots, g.kills, g.parried, g.helped);
     }
 }
 

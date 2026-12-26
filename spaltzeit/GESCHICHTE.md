@@ -39,8 +39,13 @@ das Tor bricht, die Stadt brennt. Im Burghof stellt sich Mabon selbst. Am Ende
 kommt Merlin, bannt ihn und bringt den Trupp zu einem weiteren Spalt. Das ist
 gebaut und spielbar.
 
-**5 Rauch und Musketen.** Amerikanischer Unabhängigkeitskrieg. *Vorschlag:* Jeder
-Schuss zählt, Nachladen dauert, Pulverdampf nimmt die Sicht.
+**5 Rauch und Musketen.** Amerikanischer Unabhängigkeitskrieg, Oktober 1777. Durch den
+Mais zu einer belagerten Farm, dann hinter der Steinmauer gegen Kompanien in
+Linie. Jeder Schuss zählt, Nachladen dauert, Pulverdampf nimmt die Sicht. Durch
+den Herbstwald zur Batterie auf dem Hügel, mit der eroberten Kanone in die
+Linie, dann der große Vormarsch über die Brücke ins Dorf. Colonel Ashcombe
+sprengt die Kirche, in deren Feuer der nächste Spalt steht. Dahinter: Diesel und
+Salzwasser. Das ist gebaut und spielbar.
 
 **6 Der Strand.** Angriff auf die Normandie: Landungsboot, Strand, Bunker.
 
