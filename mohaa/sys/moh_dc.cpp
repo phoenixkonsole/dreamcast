@@ -265,10 +265,12 @@ void chosenByTour(FILE *f) {
     fseek(f, at, SEEK_SET);
 }
 
-const char *inFolder(const char *name) {        // the files of the chosen map
-    static char path[64];
-    if (setup.mapCount) Com_sprintf(path, sizeof(path), "/cd/%s/%s", setup.maps[setup.map].folder, name);
-    else Com_sprintf(path, sizeof(path), "/cd/%s", name);
+const char *inFolder(const char *name) {        // the files of the chosen map; the last four stay valid
+    static char paths[4][64];
+    static unsigned next;
+    char *path = paths[next++ % 4];
+    if (setup.mapCount) Com_sprintf(path, sizeof(paths[0]), "/cd/%s/%s", setup.maps[setup.map].folder, name);
+    else Com_sprintf(path, sizeof(paths[0]), "/cd/%s", name);
     return path;
 }
 

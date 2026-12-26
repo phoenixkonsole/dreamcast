@@ -560,8 +560,9 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)(), int pl
         const Material &m = map.materials[i];
         uint32_t bytes = (m.bytes + 31) & ~31u;
         memory[i] = pvr_mem_malloc(bytes);
-        if (!memory[i] || discRead(f, buffer, bytes) != bytes) {
-            printf("[moh] texture %d of %d does not fit or is cut off\n", int(i), int(n));
+        const size_t got = memory[i] ? discRead(f, buffer, bytes) : 0;
+        if (got != bytes) {
+            printf("[moh] texture %d of %d %s: %u of %u bytes, %u bytes of video memory free\n", int(i), int(n), memory[i] ? "is cut off" : "does not fit", unsigned(got), unsigned(bytes), unsigned(pvr_mem_available()));
             return false;
         }
         pvr_txr_load(buffer, memory[i], bytes);
