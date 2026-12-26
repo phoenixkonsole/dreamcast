@@ -368,6 +368,7 @@ void idGuiModel::SetColor( float r, float g, float b, float a ) {
 void (*dc_drawPic)( const idDrawVert *verts, const glIndex_t *indexes, int numIndexes, const idMaterial *material, const float color[4] );
 void (*dc_drawScene)( const struct renderView_s *view );
 bool (*dc_hud)( int time, bool done );
+int dc_hudPart;
 
 /*
 =============

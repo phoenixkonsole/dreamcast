@@ -451,7 +451,7 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 ## Koop am geteilten Bildschirm
 
-Einschalten bisher nur über die Konsole: `set g_coop 1` vor dem Laden der Karte.
+Im Hauptmenü unter MULTIPLAYER: Schwierigkeit wählen, los geht es zu zweit.
 
 - [x] Etappe 1: zwei Spieler, zwei Bildhälften, Leben und Munition
 - [x] Etappe 2, in Flycast mit zwei Controllern getestet:
@@ -465,7 +465,18 @@ Einschalten bisher nur über die Konsole: `set g_coop 1` vor dem Laden der Karte
   - Wer stirbt, kommt mit dem rechten Trigger neben dem Partner zurück und
     behält alles. Sind beide tot, geht es ins Hauptmenü
   - Türen öffnen für beide. Nach einer Zwischensequenz stehen beide zusammen
-- 🟠 Etappe 3: Menüpunkt, eigenes HUD je Spieler, Speichern, alle Karten prüfen
+- [x] Etappe 3, in Flycast auf allen drei Karten der Demo getestet:
+  - Jeder hat das HUD des Originals, in drei Vierteln der Größe und an den Rändern
+    seiner Bildhälfte (`PlaceHud`). Beide zusammen kosten 2 ms je Bild, weil sie
+    abwechselnd und nur halb so oft neu entstehen
+  - Aufträge, Tipps, E-Mails, Funksprüche und Schlüssel gehen an beide
+  - Speichern und Laden mit beiden Spielern: 3 KB mehr auf der VMU. Größter
+    gemessener Stand 84 KB von 100 KB
+  - Beide nehmen Gesundheit und Waffen auf die nächste Karte mit
+- 🟠 PDA zu zweit: er geht nicht auf, seine E-Mails mit Türcodes sind nicht zu lesen
+- 🟠 Obere Bildhälfte auf echter Hardware ansehen: in Flycast wird sie grünlich, wo
+  viele durchsichtige Schichten übereinander liegen, etwa bei Rauch. Vermutlich
+  rundet der Emulator nach jeder Schicht auf 16 Bit, die Konsole erst am Ende
 - 🟠 Hangar am Ende des Intros: zu zweit rund 8 Bilder pro Sekunde, allein 13
 - 🟠 Zwei Rüttelpacks und zwei Controller auf echter Hardware testen
 

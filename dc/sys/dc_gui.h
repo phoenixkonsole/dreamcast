@@ -11,6 +11,7 @@ bool DC_ReadTexture(const char *path, unsigned w, unsigned h, void *target);
 void DC_SetPaused(bool pause);
 void DC_MenuSound(const char *name, int channel);
 void DC_SetSkill(int skill);
+void DC_SetPlayers(int num);       // 2: split screen
 // first map with converted geometry, false: none on the disc
 bool DC_StartGame();
 void DC_RestartMap();

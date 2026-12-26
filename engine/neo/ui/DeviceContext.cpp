@@ -265,7 +265,8 @@ bool idDeviceContext::ClippedCoords(float *x, float *y, float *w, float *h, floa
 		}
 	}
 
-	return (*w == 0 || *h == 0) ? true : false;
+	// left or above of the clip rectangle it is below zero: a PC culls that as a back side
+	return ( *w <= 0 || *h <= 0 );
 }
 
 // DG: this is used for the "make sure menus are rendered as 4:3" hack

@@ -349,6 +349,16 @@ void DC_TapObjectives( void ) {
 
 static dcPad_t		padTwo;			// as of the last DC_SecondUsercmd or Sys_GenerateEvents
 
+int DC_NumControllers() {
+	int num = 0;
+#ifndef DC_HOST_ANALYSIS
+	while ( num < MAPLE_PORT_COUNT && maple_enum_type( num, MAPLE_FUNC_CONTROLLER ) ) {
+		num++;
+	}
+#endif
+	return num;
+}
+
 bool DC_PadConnected( int player ) {
 	return player ? padTwo.connected : padNow.connected;
 }

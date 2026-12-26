@@ -620,7 +620,10 @@ void idTarget_Give::Event_Activate( idEntity *activator ) {
 				idEntity *ent = NULL;
 				if ( gameLocal.SpawnEntityDef( d2, &ent ) && ent && ent->IsType( idItem::Type ) ) {
 					idItem *item = static_cast<idItem*>(ent);
-					item->GiveToPlayer( gameLocal.GetLocalPlayer() );
+					item->GiveToPlayer( player );
+					if ( player->Partner() ) {
+						item->GiveToPlayer( player->Partner() );
+					}
 				}
 			}
 			kv = spawnArgs.MatchPrefix( "item", kv );

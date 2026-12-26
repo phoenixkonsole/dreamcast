@@ -1415,6 +1415,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	SetServerInfo( si );
 
 	savegame.ReadInt( numClients );
+	g_coop.SetBool( numClients > 1 );		// for the next map
 	for( i = 0; i < numClients; i++ ) {
 		savegame.ReadDict( &userInfo[ i ] );
 		savegame.ReadUsercmd( usercmds[ i ] );
@@ -2717,7 +2718,7 @@ bool idGameLocal::Draw( int clientNum ) {
 	// render the scene
 	const int local = localClientNum;
 	localClientNum = clientNum;
-	player->playerView.RenderPlayerView( Coop() ? NULL : player->hud );		// the split screen has one of its own
+	player->playerView.RenderPlayerView( player->hud );
 	localClientNum = local;
 
 	return true;
@@ -3801,6 +3802,10 @@ bool idGameLocal::RequirementMet( idEntity *activator, const idStr &requires, in
 			if ( item ) {
 				if ( removeItem ) {
 					player->RemoveInventoryItem( item );
+					item = player->Partner() ? player->Partner()->FindInventoryItem( requires ) : NULL;
+					if ( item ) {
+						player->Partner()->RemoveInventoryItem( item );
+					}
 				}
 				return true;
 			} else {

@@ -1694,6 +1694,9 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		game->SetUserInfo( i, mapSpawnData.userInfo[i], idAsyncNetwork::client.IsActive(), false );
 		game->SetPersistentPlayerInfo( i, mapSpawnData.persistentPlayerInfo[i] );
 	}
+#ifdef ID_DREAMCAST_PORT
+	game->SetPersistentPlayerInfo( 1, mapSpawnData.persistentPlayerInfo[1] );		// see SpawnPlayer
+#endif
 
 	// load and spawn all other entities ( from a savegame possibly )
 	if ( loadingSaveGame && savegameFile ) {
@@ -3061,7 +3064,7 @@ void idSessionLocal::RunGameTic() {
 
 		if ( !idStr::Icmp( args.Argv(0), "map" ) ) {
 			// get current player states
-			for ( int i = 0 ; i < numClients ; i++ ) {
+			for ( int i = 0 ; i < Max( numClients, 2 ) ; i++ ) {		// two at one console
 				mapSpawnData.persistentPlayerInfo[i] = game->GetPersistentPlayerInfo( i );
 			}
 			// clear the devmap key on serverinfo, so player spawns

@@ -3592,6 +3592,7 @@ void FindBeams( const idRenderWorldLocal *world, int viewID ) {
 	for ( int i = 0; i < world->lightDefs.Num(); i++ ) {
 		const idRenderLightLocal *l = world->lightDefs[i];
 		if ( !l || ( !l->parms.lightId && !l->parms.dcMoved ) || ( l->lightShader && ( l->lightShader->IsFogLight() || l->lightShader->IsBlendLight() ) ) || ( l->parms.allowLightInViewID && l->parms.allowLightInViewID != viewID ) ||
+				( l->parms.allowLightInViewID && l->parms.allowLightInViewID != viewID ) ||
 				( l->parms.suppressLightInViewID && l->parms.suppressLightInViewID == viewID ) ) {
 			continue;
 		}
@@ -4550,7 +4551,43 @@ struct Hud {
 	alignas( 32 ) byte	data[MAX_HUD_BYTES];
 	int			used, last, time;	// last: where the last batch starts
 	bool		recording, valid;
-} hud;
+} huds[2];			// the second one for the second player
+#define hud huds[half > 0]
+
+// Two players: the HUD is made for a whole screen. On half of one it gets three
+// quarters of its size instead of half the height, from the edge it belongs to:
+// panels at the bottom left and right, tips above, everything else between.
+// Every letter comes alone, so the borders lie where no text crosses them.
+void PlaceHud( Corner *c, int num ) {
+	const float size = 1.5f;		// in lines of the whole screen
+	int left = c[0].x, right = c[0].x, top = c[0].y, bottom = c[0].y;
+	for ( int i = 1; i < num; i++ ) {
+		left = Min( left, (int)c[i].x );
+		right = Max( right, (int)c[i].x );
+		top = Min( top, (int)c[i].y );
+		bottom = Max( bottom, (int)c[i].y );
+	}
+	const int x = ( left + right ) / 2, y = ( top + bottom ) / 2;
+	int toX = 0, toY, fromY;
+	bool narrow = true;
+	if ( dc_hudPart == 2 ) {
+		toX = 320 * 32;
+		toY = fromY = 240 * 32;
+	} else if ( y >= 401 * 32 ) {
+		toX = x < 440 * 32 ? 0 : 640 * 32;
+		toY = fromY = 480 * 32;
+	} else {
+		narrow = false;
+		toY = y < 205 * 32 ? 0 : 240 * 32;
+		fromY = y < 205 * 32 ? 0 : 304 * 32;
+	}
+	for ( int i = 0; i < num; i++ ) {
+		if ( narrow ) {
+			c[i].x = (short)( toX + ( c[i].x - toX ) * size * 0.5f );
+		}
+		c[i].y = (short)( toY + ( c[i].y - fromY ) * size );
+	}
+}
 #ifdef DC_FRAMESTATS
 int			statHudUs, statHudNew, statHudBytes, statHudBatches;
 uint64_t	hudBegin;
@@ -4952,7 +4989,9 @@ bool HudHook( int time, bool done ) {
 	hudBegin = timer_us_gettime64();
 #endif
 	const Batch *first = (const Batch *)hud.data, *end = (const Batch *)( hud.data + hud.used );
-	bool again = hud.valid && time >= hud.time && time - hud.time < HUD_MSEC;
+	// two of them: half as often, and never both in the same picture
+	const int age = time - hud.time;
+	bool again = hud.valid && age >= 0 && age < ( half < 0 ? HUD_MSEC : half == 1 && huds[0].time == time ? 3 * HUD_MSEC : 2 * HUD_MSEC );
 	for ( const Batch *b = first; again && b < end; b = NextBatch( b ) ) {
 		const Resource *t = b->texture ? Texture( b->texture ) : NULL;
 		again = !b->texture || ( t && t->mem == b->mem );
@@ -5233,6 +5272,9 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 					c->u = v.st.x * regs[m[0][0]] + v.st.y * regs[m[0][1]] + regs[m[0][2]];
 					c->v = v.st.x * regs[m[1][0]] + v.st.y * regs[m[1][1]] + regs[m[1][2]];
 				}
+			}
+			if ( half >= 0 && dc_hudPart ) {
+				PlaceHud( own.c, b->num );
 			}
 			SendBatch( *b, own.c, pics.layer );
 			pics.layer += 0.0002f;
