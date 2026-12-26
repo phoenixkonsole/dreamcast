@@ -6,6 +6,10 @@
 //   d-pad left   use               d-pad right next weapon, held: reload
 //   START        menu
 //
+// With games.txt on the disc (tools/mohdata/make.py) two players at one console
+// play against each other: a menu asks for map, kind of game and players first. Lines
+// "map <folder> <title>", "kind <g_gametype> <title>", "set <variable> <value>".
+//
 // A disc with walk.txt plays for itself (moh_walk.h).
 #include <initializer_list>
 #include "../../engine/mohaa/code/qcommon/q_shared.h"
@@ -21,6 +25,7 @@
 #include "moh_hud.h"
 #include "moh_disc.h"
 #include "moh_draw.h"
+#include "moh_party.h"
 #define matrix_t kos_matrix_t
 #include <kos.h>
 #undef matrix_t
@@ -39,9 +44,13 @@ void loaded(int percent) {                  // the bar at the bottom of the brie
         for (int x = 0; x < 260; ++x) vram_s[y * 640 + 190 + x] = y < 458 || y > 465 || x < 2 || x > 257 ? 0x4208 : (x - 2) * 100 < percent * 256 ? 0x9800 : 0;
 }
 
-uint32_t buttons() {
-    maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-    cont_state_t *s = device ? static_cast<cont_state_t *>(maple_dev_status(device)) : nullptr;
+cont_state_t *controller(int player) {      // the one in the lowest port is player 1
+    maple_device_t *device = maple_enum_type(player, MAPLE_FUNC_CONTROLLER);
+    return device ? static_cast<cont_state_t *>(maple_dev_status(device)) : nullptr;
+}
+
+uint32_t buttons(int player = 0) {
+    cont_state_t *s = controller(player);
     return s ? s->buttons : 0;
 }
 
@@ -56,9 +65,9 @@ void waitForStart(const char *text) {
     for (int i = 0; i < 40; ++i) pause();       // until it is silent
 }
 
-unsigned menuButtons() {
-    static uint32_t before;
-    uint32_t now = buttons(), pressed = now & ~before;
+unsigned menuButtons(int player = 0) {
+    static uint32_t all[kPlayers];
+    uint32_t &before = all[player], now = buttons(player), pressed = now & ~before;
     unsigned out = 0;
     before = now;
     static const struct { uint32_t from; unsigned to; } keys[] = {{CONT_START, HUD_START}, {CONT_DPAD_UP, HUD_UP}, {CONT_DPAD_DOWN, HUD_DOWN},
@@ -83,19 +92,20 @@ float stick(int v) {
     return a <= 0 ? 0 : (v < 0 ? -a : a) / 116;
 }
 
-void command(const char *text) { Cmd_TokenizeString(text); ge->ClientCommand(SV_GentityNum(0)); }
-
-PlayInput pad(float seconds) {
-    static float yaw, pitch;
+PlayInput pad(int player, float seconds, bool stands) {
+    static struct { float yaw, pitch, since; } all[kPlayers];       // since: of the d-pad to the right
+    auto &[yaw, pitch, since] = all[player];
+    const playerState_t *ps = SV_GameClientNum(player);
+    auto command = [player](const char *text) { playSay(player, text); };
+    const Stick look = partyOn() ? sticks[player] : Stick{options.inverted, options.speed};
     PlayInput in = {0, 0, 0, yaw, pitch, BUTTON_RUN};
-    maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-    cont_state_t *s = device ? static_cast<cont_state_t *>(maple_dev_status(device)) : nullptr;
-    if (!s) return in;
+    cont_state_t *s = controller(player);
+    if (!s || stands) { since = -1; return in; }
     auto held = [&](uint32_t b) { return (s->buttons & b) != 0; };
-    float delta = SHORT2ANGLE(SV_GameClientNum(0)->delta_angles[PITCH]);
-    float fine = options.speed * 0.2f * (SV_GameClientNum(0)->fov < 60 ? SV_GameClientNum(0)->fov / 80 : 1);    // slower with the scope
+    float delta = SHORT2ANGLE(ps->delta_angles[PITCH]);
+    float fine = look.speed * 0.2f * (ps->fov < 60 ? ps->fov / 80 : 1);    // slower with the scope
     yaw -= stick(s->joyx) * 150 * fine * seconds;
-    pitch += stick(s->joyy) * (options.inverted ? -100 : 100) * fine * seconds;
+    pitch += stick(s->joyy) * (look.inverted ? -100 : 100) * fine * seconds;
     float view = AngleNormalize180(pitch + delta);
     if (view > 85) pitch -= view - 85;
     if (view < -85) pitch -= view + 85;
@@ -107,7 +117,6 @@ PlayInput pad(float seconds) {
     if (s->rtrig > 64) in.buttons |= BUTTON_ATTACKLEFT;
     if (s->ltrig > 64) in.buttons |= BUTTON_ATTACKRIGHT;
     if (held(CONT_DPAD_LEFT)) in.buttons |= BUTTON_USE;
-    static float since;                     // of the d-pad to the right
     if (held(CONT_DPAD_RIGHT)) {
         if (since >= 0 && (since += seconds) > 0.35f) { command("reload"); since = -1; }
     } else {
@@ -189,6 +198,86 @@ void handOver() {
 
 Map map;
 
+// ------------------------------------------------ several players: before the map
+
+struct Setup {
+    struct { char folder[24], title[40]; } maps[8];
+    struct { int number; char title[32]; } kinds[6];
+    char settings[256];
+    int mapCount, kindCount, map, kind, players;
+} setup;
+
+bool readGames() {
+    FILE *f = fopen("/cd/games.txt", "r");
+    if (!f) return false;
+    char text[128];
+    while (fgets(text, sizeof(text), f)) {
+        text[strcspn(text, "\r\n")] = 0;
+        char value[80];
+        if (setup.mapCount < 8 && sscanf(text, "map %23s %39[^\n]", setup.maps[setup.mapCount].folder, setup.maps[setup.mapCount].title) == 2) ++setup.mapCount;
+        else if (setup.kindCount < 6 && sscanf(text, "kind %d %31[^\n]", &setup.kinds[setup.kindCount].number, setup.kinds[setup.kindCount].title) == 2) ++setup.kindCount;
+        else if (sscanf(text, "set %79[^\n]", value) == 1) { Q_strcat(setup.settings, sizeof(setup.settings), " +set "); Q_strcat(setup.settings, sizeof(setup.settings), value); }
+    }
+    fclose(f);
+    return setup.mapCount && setup.kindCount;
+}
+
+int plugged() {
+    int n = 0;
+    while (n < kPlayers && controller(n)) ++n;
+    return n ? n : 1;
+}
+
+void chooseGame() {
+    int row = 0;
+    setup.players = plugged();
+    printf("[moh] waiting for the choice of the game\n");
+    while (buttons() & CONT_START) thd_sleep(20);
+    menuButtons();
+    for (bool fresh = true;; fresh = false) {
+        unsigned pressed = menuButtons();
+        const int most = plugged();
+        int *value[] = {&setup.map, &setup.kind, &setup.players};
+        const int from[] = {0, 0, 1}, to[] = {setup.mapCount - 1, setup.kindCount - 1, most};
+        if (pressed & HUD_START) return;
+        if (pressed & HUD_UP) row = (row + 2) % 3;
+        if (pressed & HUD_DOWN) row = (row + 1) % 3;
+        int step = !!(pressed & (HUD_RIGHT | HUD_YES)) - !!(pressed & HUD_LEFT);
+        if (step) { int &v = *value[row]; v += step; if (v > to[row]) v = from[row]; if (v < from[row]) v = to[row]; }
+        if (setup.players > most) { setup.players = most; fresh = true; }
+        if (fresh || pressed) {
+            char line[80];
+            static const char *const names[] = {"Map", "Game", "Players"};
+            for (int i = 0; i < 3; ++i) {
+                const char *what = i == 0 ? setup.maps[setup.map].title : i == 1 ? setup.kinds[setup.kind].title : va("%d", setup.players);
+                Com_sprintf(line, sizeof(line), "%c %-8s < %s >", i == row ? '>' : ' ', names[i], what);
+                Com_sprintf(line, sizeof(line), "%-46s", va("%s", line));
+                bfont_draw_str(vram_s + 640 * (330 + i * 28) + 44, 640, true, line);
+            }
+            bfont_draw_str(vram_s + 640 * 424 + 44, 640, true, "START: play    two players: plug in a controller");
+        }
+        thd_sleep(20);
+    }
+}
+
+// The test disc plays with everybody it asks for: ": players n" cannot be, the game is loaded by then.
+void chosenByTour(FILE *f) {
+    char text[128];
+    long at = ftell(f);
+    setup.players = kPlayers;
+    if (fgets(text, sizeof(text), f) && sscanf(text, "# %d %d %d", &setup.map, &setup.kind, &setup.players) == 3) return;
+    fseek(f, at, SEEK_SET);
+}
+
+const char *inFolder(const char *name) {        // the files of the chosen map; the last four stay valid
+    static char paths[4][64];
+    static unsigned next;
+    char *path = paths[next++ % 4];
+    if (setup.mapCount) Com_sprintf(path, sizeof(paths[0]), "/cd/%s/%s", setup.maps[setup.map].folder, name);
+    else Com_sprintf(path, sizeof(paths[0]), "/cd/%s", name);
+    return path;
+}
+
 // The scripts of the maps order the music from the console of the player.
 void musicOrder(const char *text) {
     Cmd_TokenizeString(text);
@@ -201,14 +290,23 @@ void musicOrder(const char *text) {
 }
 
 void *game(void *) {
-    static char line[] = "+set dedicated 1 +set g_gametype 0 +map m3l3";
+    static char line[512];
     MOH_Memory("start");
     uint64_t begin = timer_ms_gettime64();
     MOH_SampleStart();
     if (!soundOpen("/cd/streams.dat")) printf("[moh] no voices and no music\n");
     FILE *tour = fopen("/cd/walk.txt", "r");
-    if (picture("/cd/title.565") && !tour) waitForStart("Press START");
-    if (!picture("/cd/briefing.565")) write(0, "Medal of Honor: loading the map ...");
+    const bool party = readGames();
+    if (picture("/cd/title.565") && !tour && !party) waitForStart("Press START");
+    if (party) {
+        if (tour) chosenByTour(tour); else chooseGame();
+        Com_sprintf(line, sizeof(line), "+set dedicated 1 +set sv_maxclients %d +set g_gametype %d +set g_maxintermission 1000000%s +map %s", kPlayers, setup.kinds[setup.kind].number, setup.settings, setup.maps[setup.map].folder);
+        for (char *c = line; (c = strstr(c, "+map ")); ++c) for (char *d = c + 5; *d; ++d) if (*d == '-') *d = '/';      // "dm-mohdm1" is maps/dm/mohdm1
+    } else {
+        setup.players = 1;
+        Q_strncpyz(line, "+set dedicated 1 +set g_gametype 0 +map m3l3", sizeof(line));
+    }
+    if (!picture(inFolder("briefing.565"))) write(0, "Medal of Honor: loading the map ...");
     loaded(5);
     Com_Init(line);
     MOH_Memory("engine ready");
@@ -220,17 +318,18 @@ void *game(void *) {
     for (const char *name : {"gamemap", "map", "spmap", "devmap"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { hudOver(true); }); }
     for (const char *name : {"restart", "loadlastgame", "loadgame"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { hudOver(false); }); }
     loaded(50);
-    if (const char *bad = map.open("/cd/map.dat")) stop(bad);
+    if (const char *bad = map.open(inFolder("map.dat"))) stop(bad);
     MOH_Memory("meshes ready");
     loaded(65);
-    if (!drawInit(map, "/cd/map.tex", [] { picture("/cd/briefing.565"); loaded(65); })) stop("map.tex does not fit");
+    if (!drawInit(map, inFolder("map.tex"), [] { picture(inFolder("briefing.565")); loaded(65); }, setup.players)) stop("map.tex does not fit");
     MOH_Memory("picture ready");
     loaded(85);
     hudInit(map);
     if (!effectsInit(map)) stop("no memory for the effects");
-    soundInit("/cd/sounds.dat");
+    soundInit(inFolder("sounds.dat"));
     MOH_Memory("sounds ready");
-    if (!playJoin()) stop("the player cannot join");
+    for (int n = 0; n < setup.players; ++n) if (!playJoin()) stop("the player cannot join");
+    printf("[moh] %d players\n", playCount);
     loaded(100);
     if (FILE *f = tour) {
         walkLoad(f, ownCommand, placed);
@@ -253,7 +352,9 @@ void *game(void *) {
         uint64_t now = timer_us_gettime64();
         if (waited) passed = 20000;
         waited = false;
-        bool stopped = hudMenu(menuButtons() | menuKeys);
+        bool stands[kPlayers] = {}, stopped = false;
+        if (partyOn()) for (int n = 0; n < playCount; ++n) stands[n] = partyMenu(n, menuButtons(n) | (tour ? walkButtons(n) : 0) | (n ? 0 : menuKeys));
+        else stopped = hudMenu(menuButtons() | menuKeys);
         menuKeys = 0;
         if (options.restart) arch_reboot();
         soundVolume(options.volume * 0.1f, options.music * 0.1f);
@@ -264,9 +365,14 @@ void *game(void *) {
         Cbuf_Execute(ms);
         SV_Frame(ms);
         if (svs.time != tick) { viewTick(); eventsTick(); }
-        while (const char *text = playCommand()) { if (tour) printf("[to player] %s\n", text); musicOrder(text); hudCommand(text); }
+        for (int n = 0; n < playCount; ++n) while (const char *text = playCommand(n)) {
+            if (tour) printf("[to player %d] %s\n", n + 1, text);
+            if (!n) musicOrder(text);       // everybody is told, once is enough
+            hudCommand(n, text);
+        }
         uint64_t a = timer_us_gettime64();
-        if (tour || !stopped) playMove(tour ? walkInput(passed * 1e-6f) : pad(passed * 1e-6f), svs.time + sv.timeResidual);
+        if (tour || !stopped) for (int n = 0; n < playCount; ++n)
+            playMove(n, !tour ? pad(n, passed * 1e-6f, stands[n]) : n ? walkOther(n, passed * 1e-6f) : walkInput(passed * 1e-6f), svs.time + sv.timeResidual);
         uint64_t b = timer_us_gettime64();
         if (walkFilm) drawMark = markNow;
         viewFrame(map, sv.timeResidual / 50.f, handOver);

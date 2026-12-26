@@ -11,7 +11,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | Disc | Data |
 |---|---|
 | Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
@@ -177,17 +177,34 @@ python tools/gdicreator/gdicreator.py --mohaa OUTPUT --gdi
 
 After changes to the engine: `make -C mohaa creator`.
 
+### Medal of Honor: Spearhead
+
+The two maps of the free demo for several players, Malta and Druckkammern, with **split screen for two players**
+at one console: every one for himself, in teams, or in Tug of War on Druckkammern. There are no bots and there is no
+network game. The demo lies on the CD of a magazine in the
+[Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); the creator downloads only its
+installer (149 MB), checks its SHA-256 and shows the terms in the demo before. Nothing in the installer is run. Converting
+takes about a minute.
+
+Tested in Flycast only, not on a real console: about 30 pictures per second, with a few late ones on
+Druckkammern. The full version does not work. The images contain data by Electronic Arts and are only for yourself.
+Controls and state: [mohaa/README.md](../../mohaa/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead OUTPUT --gdi
+```
+
 ### Jedi Outcast and Jedi Academy
 
 Two discs, each from the free demo for a single player: Star Wars Jedi Knight II: Jedi Outcast (70 MB, one level) and
-Star Wars Jedi Knight: Jedi Academy (196 MB, two levels). **New here: split screen for up to four players**, together or against each other.
+Star Wars Jedi Knight: Jedi Academy (196 MB, two levels). **New here: split screen for two players**, together or against each other.
 The creator downloads the demo from the Internet Archive, checks its SHA-256, shows the licence in it and goes on after you have
 accepted it. Nothing in the installer is run. Converting takes one to two minutes.
 
 The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it, and
 keep the images to yourself: they contain data by LucasArts and Raven Software.
 
-Tested in Flycast only, not on a real console. With four players it is slow, about 5 to 8 frames per second. No saved games.
+Tested in Flycast only, not on a real console. It is slow: about 13 frames per second alone, mostly 7 to 13 with two players, 5 to 6 in fights on Tatooine. No saved games.
 The full versions do not work. Controls and state: [jediknight/README.md](../../jediknight/README.md) (German).
 
 ```sh
@@ -201,8 +218,8 @@ After changes to the engine: `make -C jediknight creator GAME=jk2` (or `ja`).
 
 A racing game made for this project, complete with three tracks and three cars of its own, a road book with 24 events,
 traffic and police. Give it a folder or .zip with Need for Speed II, II SE, III or High Stakes for the PC, or with a demo of
-them, and their tracks, horizons, cars, sounds and music come along. The creator does not download these. Keep such discs to
-yourself. The import was tested with files of a demo of the third game, music and the other games only with test files of our
+them, and their tracks, horizons, cars, sounds, music, speech, pictures and films come along (films need FFmpeg on your computer). The creator does not download these. Keep such discs to
+yourself. The import was tested with files of a demo of the third game, music, films, moving objects and the other games only with test files of our
 own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
 
 ```sh
@@ -215,7 +232,7 @@ After changes: `make -C redline creator`.
 ### Dullsville Drift and SPALTZEIT
 
 Two games made for this project, a racing game and a shooter. They need no data and are finished in a second.
-SPALTZEIT is in German; it uses free models of others, the list of their authors is on the disc
+SPALTZEIT is in English and German; it uses free models of others, the list of their authors is on the disc
 ([CREDITS.md](../../spaltzeit/CREDITS.md)). Both were tested in Flycast only. More: [dullsville/README.md](../../dullsville/README.md),
 [spaltzeit/README.md](../../spaltzeit/README.md) (German).
 
@@ -310,7 +327,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | Disc | Daten |
 |---|---|
 | Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
@@ -480,17 +497,34 @@ python tools/gdicreator/gdicreator.py --mohaa ZIEL --gdi
 
 Nach Änderungen an der Engine: `make -C mohaa creator`.
 
+### Medal of Honor: Spearhead
+
+Die beiden Karten der kostenlosen Mehrspieler-Demo, Malta und Druckkammern, mit **geteiltem Bildschirm für zwei
+Spieler** an einer Konsole: jeder gegen jeden, in Teams oder als Tauziehen auf Druckkammern. Es gibt keine Bots und kein
+Netzwerkspiel. Die Demo liegt auf der CD einer Zeitschrift im
+[Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); der Creator lädt nur ihren
+Installer (149 MB), prüft seine SHA-256 und zeigt vorher die Bedingungen aus der Demo. Aus dem Installer wird nichts
+ausgeführt. Das Umwandeln dauert etwa eine Minute.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole: etwa 30 Bilder pro Sekunde, vereinzelt langsamer auf
+Druckkammern. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst.
+Steuerung und Stand: [mohaa/README.md](../../mohaa/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead ZIEL --gdi
+```
+
 ### Jedi Outcast und Jedi Academy
 
 Zwei Discs, jede aus der kostenlosen Demo für einen Spieler: Star Wars Jedi Knight II: Jedi Outcast (70 MB, ein Level) und
-Star Wars Jedi Knight: Jedi Academy (196 MB, zwei Level). **Neu dabei: geteilter Bildschirm für bis zu vier Spieler**, zusammen oder gegeneinander.
+Star Wars Jedi Knight: Jedi Academy (196 MB, zwei Level). **Neu dabei: geteilter Bildschirm für zwei Spieler**, zusammen oder gegeneinander.
 Der Creator lädt die Demo aus dem Internet Archive, prüft ihre SHA-256, zeigt die Lizenz darin und macht weiter, wenn du sie
 angenommen hast. Vom Installationsprogramm wird nichts ausgeführt. Das Umwandeln dauert ein bis zwei Minuten.
 
 Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie
 annimmst, und behalte die Images für dich: Sie enthalten Daten von LucasArts und Raven Software.
 
-Nur in Flycast getestet, nicht auf einer echten Konsole. Zu viert ist es langsam, etwa 5 bis 8 Bilder pro Sekunde. Kein Speichern.
+Nur in Flycast getestet, nicht auf einer echten Konsole. Es ist langsam: allein etwa 13 Bilder pro Sekunde, zu zweit meist 7 bis 13, in Gefechten auf Tatooine 5 bis 6. Kein Speichern.
 Die Vollversionen laufen nicht. Tasten und Stand: [jediknight/README.md](../../jediknight/README.md).
 
 ```sh
@@ -504,8 +538,8 @@ Nach Änderungen an der Engine: `make -C jediknight creator GAME=jk2` (oder `ja`
 
 Ein Rennspiel aus diesem Projekt, vollständig mit drei eigenen Strecken und Autos, einem Road Book mit 24 Prüfungen, Verkehr
 und Polizei. Gib ihm einen Ordner oder ein .zip mit Need for Speed II, II SE, III oder Brennender Asphalt für den PC oder mit
-einer Demo davon, dann kommen deren Strecken, Himmel, Autos, Klänge und Musik dazu. Der Creator lädt sie nicht herunter.
-Behalte solche Discs für dich. Der Import ist mit Dateien einer Demo des dritten Teils getestet, Musik und die anderen Teile
+einer Demo davon, dann kommen deren Strecken, Himmel, Autos, Klänge, Musik, Sprache, Bilder und Filme dazu (Filme brauchen FFmpeg auf deinem PC). Der Creator lädt sie nicht herunter.
+Behalte solche Discs für dich. Der Import ist mit Dateien einer Demo des dritten Teils getestet, Musik, Filme, bewegte Objekte und die anderen Teile
 nur mit eigenen Testdateien; die Disc nur in Flycast. Mehr:
 [redline/README.md](../../redline/README.md).
 

@@ -1762,6 +1762,36 @@ extern int unzSetCurrentFileInfoPosition (unzFile file, unsigned long pos )
 	return UNZ_OK;
 }
 
+#ifdef ET_PORT
+unsigned long unzGetLocal( unzFile file ) { return ((unz_s *)file)->cur_file_info_internal.offset_curfile; }
+/* Makes the file whose own header is at pos the current one. What stands in the directory is in that header as well,
+ * and a drive needs a long time from the directory at the end of the archive to a file and back. */
+int unzSetLocal( unzFile file, unsigned long pos )
+{
+	unz_s *s = (unz_s *)file;
+	unsigned char h[SIZEZIPLOCALHEADER];
+#define AT2( n ) ( h[n] | h[n + 1] << 8 )
+#define AT4( n ) ( AT2( n ) | (uLong)AT2( n + 2 ) << 16 )
+	s->current_file_ok = 0;
+	if (fseek(s->file,pos + s->byte_before_the_zipfile,SEEK_SET)!=0 || fread(h,1,sizeof(h),s->file)!=sizeof(h) ||
+		AT4( 0 ) != 0x04034b50 || ( AT2( 6 ) & 8 ))     /* 8: the sizes are not in the header; convert.py never does that */
+		return UNZ_BADZIPFILE;
+	s->cur_file_info_internal.offset_curfile = pos;
+	s->cur_file_info.flag = AT2( 6 );
+	s->cur_file_info.compression_method = AT2( 8 );
+	s->cur_file_info.crc = AT4( 14 );
+	s->cur_file_info.compressed_size = AT4( 18 );
+	s->cur_file_info.uncompressed_size = AT4( 22 );
+	s->cur_file_info.size_filename = AT2( 26 );
+	s->current_file_ok = 1;
+	return UNZ_OK;
+#undef AT2
+#undef AT4
+}
+/* is the current file not packed? */
+int unzIsStored( unzFile file ) { return !((unz_s *)file)->cur_file_info.compression_method; }
+#endif
+
 /*
   Try locate the file szFileName in the zipfile.
   For the iCaseSensitivity signification, see unzipStringFileNameCompare

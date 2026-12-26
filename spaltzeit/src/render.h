@@ -23,7 +23,10 @@ void chapter();                         // nach dem Paket des Kapitels, die Kart
 void loading(const char *title, float done);
 void frame(const Game &g);
 enum Part { PREPARE, PLANTS, TERRAIN, MODELS, SKY, FIGURES, EFFECTS, SEND, PARTS };       // Abschnitte des Bildes für die Messung
-struct Stats { unsigned vertices, dropped, hidden, buildUs, waitUs, list[3], part[PARTS], points[PARTS]; };
+struct Stats {
+    unsigned vertices, dropped, hidden, buildUs, waitUs, list[3], part[PARTS], points[PARTS];
+    int beat;                           // Bildschirmtakte seit dem vorigen Bild: 2, solange keins ausfällt
+};
 extern Stats stats;
 extern float fine;                                      // Abstand des drittnächsten Kämpfers, siehe drawSoldier
 extern const Soldier *closest;                          // nur dieser Krieger bekommt die feinste Stufe
@@ -56,7 +59,7 @@ bool hidden(Vec c, float r, float height); // Säule ab c ganz hinter Büschen o
 // Schatten einer Figur: zwischen Anfang und Ende gemeldete Glieder werden auf
 // den Boden projiziert. castBegin meldet 0, wenn kein Platz ist, 1, wenn die
 // Glieder gebraucht werden, und 2, wenn der letzte Umriss noch gut genug ist.
-int castBegin(const void *who, Vec foot);
+int castBegin(const void *who, Vec foot, bool still = false);
 void cast(Vec a, float ra, Vec b, float rb);
 void castEnd();
 extern bool pale;                       // die nächste Figur ist tot und läuft trotzdem

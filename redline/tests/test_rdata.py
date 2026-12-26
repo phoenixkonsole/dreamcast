@@ -5,6 +5,7 @@
 import math
 import os
 import struct
+import subprocess
 import sys
 
 import numpy as np
@@ -12,7 +13,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
-from rdata import archive, audio, cars, drive, make, own, pack, sky, sound, tracks  # noqa: E402
+from rdata import archive, audio, cars, drive, film, make, menus, own, pack, sky, sound, speech, tracks, voices  # noqa: E402
 
 N, PER, RAD = 6, 8, 120.0               # blocks, nodes of each, a circle of this radius
 STEPS = N * PER
@@ -68,7 +69,24 @@ def grid(b):
     return np.array(v, "<f4"), q
 
 
-def frd3():
+def turning(kind, keys=8, wait=16):
+    """a sign that turns once around, 30 m up; as an object of the third game (3) or the fourth (4)"""
+    k = np.zeros(keys, tracks.MOVE)
+    a = np.arange(keys) * math.pi / keys
+    k["at"] = np.rint(np.array(ring(0, 0, 30)) * 65536)
+    k["q"] = np.rint(np.stack((a * 0, np.sin(a), a * 0, np.cos(a)), 1) * 16384)
+    v = np.array([(-2, 0, 0), (-2, 3, 0), (2, 3, 0), (2, 0, 0)], "<f4")
+    light, body = np.full(4, 0xFF806040, "<u4").tobytes(), struct.pack("<HH", keys, wait) + k.tobytes()
+    polys = np.zeros(1, tracks.POLY3 if kind == 3 else tracks.POLY4)
+    polys["v"] = (0, 1, 2, 3)
+    if kind == 3:
+        return struct.pack("<I", 3) + bytes(28) + body + struct.pack("<I", 4) + v.tobytes() + light + struct.pack("<I", 1) + polys.tobytes()
+    head = np.zeros(1, tracks.XHEAD4)
+    head["type"], head["nv"], head["npoly"] = 3, 4, 1
+    return head, bytes(4) + body + v.tobytes() + light + polys.tobytes()
+
+
+def frd3(moving=False):
     out = bytes(28) + struct.pack("<I", N - 1)
     for b in range(N):
         v, _ = grid(b)
@@ -81,7 +99,7 @@ def frd3():
         for k in range(7):
             out += struct.pack("<II", len(q), len(q)) + polys.tobytes() if k in (0, 4) else struct.pack("<I", 0)
         out += bytes(16)
-    out += bytes(4 * (4 * N + 1))
+    out += struct.pack("<I", 1) + turning(3) + bytes(4 * 4 * N) if moving else bytes(4 * (4 * N + 1))
     tex = np.zeros(1, tracks.TEX3)
     tex["uv"] = tracks.CORNERS
     return out + struct.pack("<I", 1) + tex.tobytes()
@@ -195,6 +213,37 @@ def test_track(tmp_path, kind):
     at = struct.unpack_from("<7I", data, 32)[1]
     h = np.array([struct.unpack_from("<9h", data, at + 56 * i + 32) for i in range(STEPS)])
     assert np.abs(h).max() <= 2, "the road is flat"
+
+
+def movers_of(data):
+    n, at = struct.unpack_from("<2I", data, 120)
+    return [struct.unpack_from("<IfII", data, at + 16 * i) for i in range(n)], at
+
+
+def test_a_moving_object():
+    t = tracks.load3(frd3(True), col3(), fsh(), "X")
+    m, = t.movers
+    assert m.step == .25 and np.allclose(m.keys[:, :3], ring(0, 0, 30), atol=.01) and np.allclose(m.keys[4, 3:], (0, math.sin(math.pi / 2), 0, 0), atol=1e-3)
+    assert len(m.block.high.v) == 1 and np.allclose(np.ptp(m.block.verts, axis=0), (4, 3, 0), atol=.01), "around its own middle"
+    assert sum(len(b.high.v) for b in t.blocks) == N * 32, "not a second time in the landscape"
+    data = pack.pack_track(t)
+    (one,), at = movers_of(data)
+    assert one[:3] == (8, .25, 16) and np.allclose(struct.unpack_from("<7f", data, at + 16), m.keys[0])
+    assert np.allclose(tracks._keys(tracks.Reader(bytes(40)), 1, 0)[0], (0, 0, 0, 0, 0, 0, 1)), "no direction at all"
+
+
+def test_a_moving_object_of_the_fourth_game():
+    head, body = turning(4)
+    r = tracks.Reader(head.tobytes() + body)
+    o, = tracks._objects4(r, 1)
+    assert o[4][1] == .25 and len(o[4][0]) == 8 and np.allclose(o[3], ring(0, 0, 30), atol=.01)
+
+
+def test_our_tracks_move():
+    for th in own.THEMES:
+        data = pack.pack_track(own.track(th))
+        some, _ = movers_of(data)
+        assert some and all(n and step > 0 for n, step, _, _ in some)
 
 
 def test_a_corner_without_a_place_costs_only_its_quads(monkeypatch):
@@ -491,8 +540,9 @@ def test_packed_sounds():
 
 def test_ours():
     ui = sound.ui()
-    table = np.frombuffer(ui, "<u4", 24, 104).reshape(-1, 2)
-    room = len(ui) - 256 - 512 * 256 * 2
+    table = np.frombuffer(ui, "<u4", 2 * struct.unpack_from("<I", ui, 4)[0], 8).reshape(-1, 2)
+    assert 0 < len(table) <= 15
+    room = len(ui) - 128 - 224 - 512 * 512 * 2
     assert (table[:, 1] > 0).all() and (table[:, 0] + table[:, 1] <= room).all() and (table[:, 1] // 2 <= 65000).all()
 
 
@@ -548,7 +598,7 @@ def test_horizon(tmp_path, kind):
     assert np.allclose((s.low, s.high, s.angle), {2: (.09, .19, math.pi / 4), 3: (-.1, .3, math.pi / 2), 4: (-.1, .3, math.pi / 2)}[kind])
     assert t.sky == s.colours and s.colours[0] == {2: (10, 20, 30), 3: (10, 20, 30), 4: (1, 2, 3)}[kind]
     data = pack.pack_track(t)
-    assert data[:4] == b"RLT2"
+    assert data[:4] == b"RLT3"
     first, n = struct.unpack_from("<2H", data, 100)
     assert n == len(s.panels) and first == 1
 
@@ -664,4 +714,209 @@ def test_own_content_and_the_rest_together(tmp_path):
     assert f"TRACK{n - 1:02d}.BIN" in names and f"TRACK{n:02d}.BIN" not in names and any("left out" in s for s in said)
     cat = (tmp_path / "out" / "CATALOG.BIN").read_bytes()
     c, v, p, m = len(own.CARS), len(own.TRAFFIC), len(own.POLICE), len(sound.SONGS)
-    assert cat[:4] == b"RLK2" and struct.unpack_from("<5I", cat, 4) == (n, c, v, p, m) and len(cat) == 32 + 196 * n + 80 * (c + v + p) + 48 * m
+    assert cat[:4] == b"RLK3" and struct.unpack_from("<6I", cat, 4) == (n, c, v, p, m, 0) and len(cat) == 32 + 196 * n + 80 * (c + v + p) + 48 * m
+
+
+# ------------------------------------------------- speech, menus, films
+class Bits:
+    def __init__(self):
+        self.v, self.n = 0, 0
+
+    def put(self, v, n):
+        self.v, self.n = self.v | v << self.n, self.n + n
+
+    def done(self):
+        return self.v.to_bytes((self.n + 7) // 8, "little")
+
+
+def talk(blocks=3):
+    """MicroTalk written by hand: all reflections 0 (index 32), one pulse of +2 in each part of 108, no echo"""
+    b = Bits()
+    for v, n in ((0, 1), (0, 4), (0, 4), (0, 6)):       # full band, limit 32, gain 8, step 1.04
+        b.put(v, n)
+    for _ in range(blocks):
+        for i in range(12):
+            b.put(32 if i < 4 else 16, 6 if i < 4 else 5)
+        for _ in range(4):
+            b.put(0, 8), b.put(0, 4), b.put(0, 6)
+            b.put(1, 1), b.put(1, 1)                    # a pulse, upwards
+            for _ in range(107):
+                b.put(0, 1)
+    return b.done()
+
+
+def test_speech():
+    x = speech.decode(talk(), 1296) * 32768
+    want = np.zeros(1296)
+    want[::108] = 16
+    assert np.allclose(x, want, atol=.01)
+    got = audio.read_bank(bnk([(dict(rate=16000, codec=9, frames=1296), talk())]))[0]
+    assert got.rate == 16000 and np.allclose(got.samples * 32768, want, atol=.01)
+
+
+def test_damaged_speech():
+    dice = np.random.default_rng(1)
+    for k in range(60):
+        bad = talk()[:int(dice.integers(1, 200))] if k % 3 == 0 else dice.integers(0, 256, 300, np.uint8).tobytes()
+        try:
+            x = speech.decode(bad, 1296)
+            assert np.isfinite(x).all() and np.abs(x).max() <= 1
+        except archive.FormatError:
+            pass
+
+
+def spoken(folder, name, rate=16000):
+    os.makedirs(folder, exist_ok=True)
+    with open(folder / name, "wb") as f:
+        f.write(bnk([wave(3000 + 100 * i, False, rate) for i in range(20)]))
+
+
+def test_who_says_what(tmp_path):
+    spoken(tmp_path / "italian", "copspch.bnk")
+    spoken(tmp_path / "english", "vocasst.bnk")
+    spoken(tmp_path / "english", "copspch.bnk")
+    spoken(tmp_path / "english", "off1eng.bnk")
+    found = voices.find(str(tmp_path))
+    assert set(found) == {"vocasst", "copspch", "off"} and all("english" in p for f in found.values() for p in f)
+    d = voices.speech(found)
+    assert d[:4] == b"RLV1"
+    n = struct.unpack_from("<I", d, 4)[0]
+    recs = [struct.unpack_from("<HHII", d, 8 + 12 * i) for i in range(n)]
+    names = [x[0] for x in voices.LINES]
+    assert {names[r[0]] for r in recs} >= {"PLACE 1", "LEAD", "STOP", "WARNING", "UNIT"} and "LAP 2" not in {names[r[0]] for r in recs}
+    assert all(r[1] == 16000 and r[2] % 4 == 0 and r[2] + r[3] <= len(d) and 0 < r[3] <= 32760 for r in recs)
+    x, rate = voices._short(np.zeros(100000, np.float32), 16000)
+    assert len(x) == 64000 and rate == 10240, "the sound chip takes no more"
+
+
+def ffn(glyphs):
+    """{code: (width, height)}: filled boxes, one beside the other"""
+    w, h = 256, 32
+    im, x, table = np.zeros((h, w), np.uint8), 0, b""
+    for code, (gw, gh, top) in glyphs.items():
+        im[:gh, x:x + gw] = 15
+        table += struct.pack("<HBBHHBbb", code, gw, gh, x, 0, gw + 1, 0, top)
+        x += gw
+    at = 32 + len(table)
+    flat = im.reshape(-1)
+    return b"FNTF" + bytes(6) + struct.pack("<H", len(glyphs)) + bytes(16) + struct.pack("<I", at) + table + bytes(4) + struct.pack("<HH", w, h) + bytes(8) + (flat[::2] << 4 | flat[1::2]).tobytes()
+
+
+def test_font():
+    data = ffn({72: (8, 10, 2), 105: (3, 10, 2), 228: (7, 12, 0), 9999: (4, 4, 0)})
+    out = menus.font(data)
+    assert out[:4] == b"RLG1" and len(out) == 224 + 512 * 512 * 2
+    widths, code = out[4:196], menus.letters()
+    assert widths[code.index(72)] > widths[code.index(105)] > 0 and widths[code.index(228)] and not widths[code.index(65)]
+    px = np.frombuffer(out, "<u2", 512 * 512, 224).reshape(512, 512)
+    i = code.index(72)
+    cell = px[i // 16 * 40:i // 16 * 40 + 40, i % 16 * 32:i % 16 * 32 + 32] >> 12
+    assert np.ptp(np.flatnonzero(cell.max(1) > 8)) + 1 == 20, "as tall as our own"
+    for bad in (data[:60], b"FNTF", data[:-600]):
+        with pytest.raises(archive.FormatError):
+            menus.font(bad)
+
+
+def texts(lines):
+    at, head, body = 4 * len(lines), b"", b""
+    for s in lines:
+        head += struct.pack("<I", at + len(body))
+        body += s.encode("latin-1") + b"\0"
+    return head + body
+
+
+def test_words():
+    d = menus.words(texts(["Options", "Nothing of ours", "WRONG WAY", "Music"]), texts(["Einstellungen", "x", "FALSCHE STRAßE", "%s"]))
+    assert d == "OPTIONS\0EINSTELLUNGEN\0WRONG WAY\0FALSCHE STRASSE\0\0".encode()
+    with pytest.raises(archive.FormatError):
+        menus.words(b"\0" * 20, b"")
+
+
+def sheet_file(lines):
+    at, head, body = 47 + 160, b"", b""
+    for s in lines + [""] * (40 - len(lines)):
+        head += struct.pack("<I", at + len(body))
+        body += s.encode("latin-1") + b"\0"
+    return bytes(47) + head + body
+
+
+def test_what_is_shown_of_a_car():
+    lines = [""] * 40
+    lines[2], lines[10], lines[5], lines[7] = "Testwagen", "V8 vorne, längs", "1500 kg", "n/a"
+    files = {"fedata.ger": sheet_file(lines), "carp.txt": b"redline(13)\r\n7000\r\n"}
+    dial = {"700H": np.full((64, 128, 4), 200, np.uint8)}
+    d = menus.show(viv(files), refpack(fsh()), dial)
+    n, revs, at, size = struct.unpack_from("<4I", d, 4)
+    assert d[:4] == b"RLP1" and (n, revs) == (5, 7000) and d[at:at + size].decode().split("\0")[0].split("\n") == ["Testwagen\t", "ENGINE\tV8 vorne, längs", "WEIGHT\t1500 kg"]
+    recs = [struct.unpack_from("<IHH", d, 32 + 8 * i) for i in range(5)]
+    assert [r[1] for r in recs] == [512, 0, 0, 64, 64] and all(r[0] % 32 == 0 for r in recs)
+    assert menus.show(viv({"a": b""}), None, {}) is None
+
+
+def can(at, q, ticks=6):
+    k = np.zeros(len(at), menus.FLIGHT)
+    k["at"], k["q"] = np.rint(np.array(at) * 65536), np.rint(np.array(q) * 16384)
+    return bytes(4) + struct.pack("<HH", len(at), ticks) + k.tobytes()
+
+
+def test_flights(tmp_path):
+    s = math.sqrt(.5)
+    at = [(0, 1, 30 - i) for i in range(24)]
+    good = can(at, [(s, 0, 0, s)] * 24)                 # the direction that looks down is turned to the back
+    (tmp_path / "tr00a.can").write_bytes(good)
+    (tmp_path / "tr00b.can").write_bytes(good[:50])
+    (tmp_path / "tr00c.can").write_bytes(can([(0, 0, 0)] * 24, [(0, 0, 0, 1)] * 24))
+    (seconds, p), = menus.find_flights(str(tmp_path))
+    assert seconds == 24 * 6 / 64 and np.allclose(p[:, 3:], (0, 0, -1), atol=1e-3) and np.allclose(p[:, :3], at)
+    d = menus.flights([(seconds, p)])
+    assert d[:4] == b"RLK1" and struct.unpack_from("<IIf", d, 4) == (1, 24, seconds) and len(d) == 16 + 24 * 24
+    for _, p in menus.own_flights():
+        assert p[:, 1].min() > .4 and (np.einsum("ij,ij->i", p[:, 3:], (0, .6, 0) - p[:, :3]) > 0).all(), "they look at the car"
+
+
+def test_pictures_as_the_chip_reads_them():
+    im = np.zeros((64, 64, 4), np.uint8)
+    im[:32], im[32:, :32], im[..., 3] = (248, 0, 0, 0), (0, 0, 248, 0), 255
+    plain = np.frombuffer(film.picture(im, 64, 2), "<u2")
+    assert plain[0] == 0xF800 and plain[1] == 0x001F or plain[64 * 64 // 4] == 0x001F
+    d = film.picture(im, 64, 0)
+    book, index = np.frombuffer(d, "<u2", 1024).reshape(256, 4), np.frombuffer(d, np.uint8, 1024, 2048)
+    assert len(d) == 2048 + 1024 and (book[index[0]] == 0xF800).all() and (book[index[1023]] == 0).all()
+    im[:32, :, 3] = 0
+    d = film.picture(im, 64, 1)
+    book, index = np.frombuffer(d, "<u2", 1024).reshape(256, 4), np.frombuffer(d, np.uint8, 1024, 2048)
+    assert not (book[index[0]] & 0x8000).any() and (book[index[1023]] & 0x8000).all()
+
+
+def test_film_without_the_program():
+    pics = [np.full((256, 256, 3), 40 * k, np.uint8) for k in range(4)]
+    d = film.frames(iter(pics), np.zeros(9000, np.float32), (640, 400))
+    n, fps, rate, size, w, h = struct.unpack_from("<6I", d, 4)
+    first = (32 + size + 2047) // 2048 * 2048
+    assert (n, fps, w, h) == (4, 15, 640, 400) and len(d) == first + 4 * film.FRAME
+    with pytest.raises(ValueError):
+        film.frames(iter([]), None, (640, 480))
+
+
+@pytest.mark.skipif(not film.tool(), reason="FFmpeg is not here")
+def test_films(tmp_path):
+    """an AVI made here, as nobody has a film of the games to give away"""
+    subprocess.run([film.tool(), "-v", "error", "-f", "lavfi", "-i", "color=red:s=160x120:r=15:d=1", "-f", "lavfi", "-i", "sine=d=1", "-c:v", "cinepak", "-c:a", "pcm_s16le",
+                    "-f", "avi", str(tmp_path / "intro.tgq")], check=True)
+    (tmp_path / "bad.mad").write_bytes(b"MADk" + bytes(500))
+    (tmp_path / "list.uv").write_text("ffconcat version 1.0\nfile intro.tgq\n")
+    said = []
+    names = make.build(str(tmp_path / "out"), [str(tmp_path)], said.append)
+    assert "FILM00.BIN" in names and "FILM01.BIN" not in names and sum("left out" in s for s in said) == 2
+    d = (tmp_path / "out" / "FILM00.BIN").read_bytes()
+    n, _, _, _, w, h = struct.unpack_from("<6I", d, 4)
+    assert n in (15, 16) and (w, h) == (640, 480)
+    book, k = np.frombuffer(d, "<u2", 1024, len(d) - film.FRAME), d[len(d) - film.FRAME + 2048 + 5000]
+    assert (book[4 * k:4 * k + 4] >> 11 > 28).all() and (book[4 * k:4 * k + 4] & 31 < 4).all(), "red"
+    cat = (tmp_path / "out" / "CATALOG.BIN").read_bytes()
+    assert struct.unpack_from("<I", cat, 24)[0] == 1 and cat[-48:].startswith(b"INTRO\0")
+
+
+def test_what_the_console_reads_of_ours(tmp_path):
+    names = make.build(str(tmp_path), line=lambda s: None)
+    assert {f"CAM{i:02d}.BIN" for i in range(len(own.THEMES))} <= set(names) and "SPEECH.BIN" not in names and "FONT.BIN" not in names

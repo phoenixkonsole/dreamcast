@@ -41,8 +41,9 @@ datas += [(os.path.join(here, "resources", "renegade", f), os.path.join("resourc
 hidden += ["creator.renegade", "rendata"]
 hidden += ["rendata." + f[:-3] for f in os.listdir(os.path.join(renegade, "rendata")) if f.endswith(".py") and f != "__init__.py"]
 datas += [(os.path.join(here, "resources", "mohaa", f), os.path.join("resources", "mohaa")) for f in ("1ST_READ.BIN", "IP.BIN")]
-datas += [(os.path.join(mohaa, "mohdata", "m3l3.txt"), "mohdata")]
-hidden += ["creator.mohaa", "mohdata"]
+datas += [(os.path.join(here, "resources", "spearhead", "IP.BIN"), os.path.join("resources", "spearhead"))]
+datas += [(os.path.join(mohaa, "mohdata", f + ".txt"), "mohdata") for f in ("m3l3", "mp_malta_dm", "mp_druckkammern_tow")]
+hidden += ["creator.mohaa", "creator.spearhead", "mohdata"]
 hidden += ["mohdata." + f[:-3] for f in os.listdir(os.path.join(mohaa, "mohdata")) if f.endswith(".py") and f != "__init__.py"]
 for key in ("jk2", "ja"):
     datas += [(os.path.join(here, "resources", key, f), os.path.join("resources", key)) for f in ("1ST_READ.BIN", "IP.BIN")]

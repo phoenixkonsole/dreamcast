@@ -41,7 +41,7 @@ static char bankName[] = JK_BASEPATH "/demo/sound.bnk";
 static struct {
 	vec3_t at, right;
 	int entity;
-} ears[4];
+} ears[JK_PADS];
 static int listeners = 1;
 
 static uint32_t Hash( const char *name ) {

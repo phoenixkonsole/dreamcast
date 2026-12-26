@@ -1,3 +1,4 @@
+#include "text.h"
 #include "render.h"
 
 #include <cstdio>
@@ -883,7 +884,7 @@ float shadeAt(float x, float y) {
 constexpr int CASTS = M_CAST_END - M_CAST, SIZE = 64, LIMBS = 150;
 struct Limb { float ax, ay, bx, by, ra, rb; } limbs[LIMBS];
 int limbCount, castSlot;
-struct Kept { const void *who; uint32_t seen; int buffer, half; float x0, y0, x1, y1; } kept[CASTS];
+struct Kept { const void *who; uint32_t seen; int buffer, half; bool still; float x0, y0, x1, y1; } kept[CASTS];
 Vec castFoot;
 pvr_ptr_t castTexture[3][CASTS];
 pvr_poly_hdr_t castHeader[2][3][CASTS]; // 64 und 32 Texel
@@ -1004,11 +1005,20 @@ void drawSea(float time) {
 
 // ---------------------------------------------------------------- Effekte
 
+// Zum Betrachter gedreht: Rechts und oben sind im Bildraum feste Richtungen, darum
+// genügen ein Punkt und eine Teilung. Geladen ist dabei stets die Matrix der Kamera.
 void billboard(Mat m, Vec at, float size, uint32_t c, float spin = 0) {
-    float cs = cosf(spin) * size, sn = sinf(spin) * size;
-    Vec r = view.r * cs + view.u * sn, u = view.u * cs - view.r * sn;
-    Point p[4] = {{project(at - r - u), 0, 1, c}, {project(at - r + u), 0, 0, c}, {project(at + r - u), 1, 1, c}, {project(at + r + u), 1, 0, c}};
-    emit(m, p, 4);
+    const Screen s = project(at);
+    if (s.d < NEAR) return;
+    const float i = frsqrt(s.d * s.d), k = size * view.focal * i, cs = spin == 0 ? k : cosf(spin) * k, sn = spin == 0 ? 0 : sinf(spin) * k, x = s.x * i, y = s.y * i;
+    const float e = fabsf(cs) + fabsf(sn);
+    if (x + e < 0 || x - e > 640 || y + e < 0 || y - e > 480) return;
+    pvr_vertex_t *v = room(m, 4);
+    if (!v) return;
+    v[0] = {PVR_CMD_VERTEX, x - cs + sn, y + sn + cs, i, 0, 1, c, 0};
+    v[1] = {PVR_CMD_VERTEX, x - cs - sn, y + sn - cs, i, 0, 0, c, 0};
+    v[2] = {PVR_CMD_VERTEX, x + cs + sn, y - sn + cs, i, 1, 1, c, 0};
+    v[3] = {PVR_CMD_VERTEX_EOL, x + cs - sn, y - sn - cs, i, 1, 0, c, 0};
 }
 
 void drawRift(const Game &g) {
@@ -1664,7 +1674,6 @@ void drawBlade(const Game &g) {
 
 struct Glyph { uint8_t x, y, w, advance; };
 Glyph glyph[256];
-Glyph dash, dots;
 
 void rect(Mat m, float x, float y, float w, float h, float z, uint32_t c, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1) {
     pvr_vertex_t *v = room(m, 4);
@@ -1677,7 +1686,7 @@ const Glyph *next(const char *&s) {      // UTF-8, nur was die Schrift enthält
     uint32_t c = uint8_t(*s++);
     if (c >= 0xe0) { c = (c & 15) << 12 | (s[0] & 63) << 6 | (s[1] & 63); s += 2; }
     else if (c >= 0xc0) { c = (c & 31) << 6 | (s[0] & 63); s += 1; }
-    return c == 0x2013 ? &dash : c == 0x2026 ? &dots : c < 256 ? &glyph[c] : &glyph['?'];
+    return &glyph[c < 256 ? c : c >> 8 == 0x20 ? 0x80 | (c & 31) : '?'];
 }
 
 float width(const char *s, float k) {
@@ -1687,6 +1696,7 @@ float width(const char *s, float k) {
 }
 
 void text(float x, float y, const char *s, uint32_t c, float k = 1, bool center = false) {
+    s = text::tr(s);
     while (*s) {
         float at = center ? x - width(s, k) / 2 : x;
         while (*s && *s != '\n') {
@@ -1706,19 +1716,36 @@ void subtitle(const Game &g) {
     if (g.lineTime > 0) {
         uint32_t a = uint32_t(clamp(g.lineTime * 2, 0, 1) * 255) << 24;
         text(320, 344, g.line.who, a | 0xffd070, .8f, true);
-        // lange Zeilen an einem Leerzeichen umbrechen
-        char b[160];
-        snprintf(b, sizeof b, "%s", g.line.text);
-        for (char *s = b; width(s, .85f) > 540;) {
-            char *cut = nullptr;
-            for (char *q = s; *q; ++q) if (*q == ' ') { *q = 0; bool fits = width(s, .85f) <= 540; *q = ' '; if (!fits) break; cut = q; }
-            if (!cut) break;
-            *cut = '\n';
-            s = cut + 1;
+        // Lange Zeilen an Leerzeichen umbrechen, alle etwa gleich lang, damit kein
+        // Wort allein steht. Nur neu rechnen, wenn der Text wechselt.
+        static char b[160];
+        static const char *last;
+        if (const char *line = text::tr(g.line.text); line != last) {
+            last = line;
+            auto wrapAt = [&](float most) {
+                snprintf(b, sizeof b, "%s", line);
+                int lines = 1;
+                for (char *s = b; width(s, .85f) > most; ++lines) {
+                    char *cut = nullptr;
+                    for (char *q = s; *q; ++q) if (*q == ' ') { *q = 0; bool fits = width(s, .85f) <= most; *q = ' '; if (!fits) break; cut = q; }
+                    if (!cut) return 99;
+                    *cut = '\n';
+                    s = cut + 1;
+                }
+                return lines;
+            };
+            const int lines = wrapAt(540);
+            if (lines > 1 && lines < 99) {
+                float most = width(line, .85f) / lines;
+                while (most < 540 && wrapAt(most) > lines) most += 8;
+                if (most >= 540) wrapAt(540);
+            }
         }
         text(320, 366, b, a | 0xffffff, .85f, true);
     }
 }
+
+const char *const CHAPTERS[] = {"", "Kapitel 1: Der Spalt", "Kapitel 2: Die Pyramide", "Kapitel 3: Das Eis", "Kapitel 4: Camelot"};
 
 void hud(const Game &g) {
     const Player &m = g.me;
@@ -1762,7 +1789,7 @@ void hud(const Game &g) {
         }
     }
     if (m.bow) {
-        snprintf(line, sizeof line, m.arrows == 1 ? "%d Pfeil" : "%d Pfeile", m.arrows);
+        snprintf(line, sizeof line, text::tr(m.arrows == 1 ? "%d Pfeil" : "%d Pfeile"), m.arrows);
         text(604 - width(line, 1.f), 422, line, m.arrows < 4 ? 0xfff09060 : 0xfff0f0d8, 1.f);
         const float gap = mix(16, 5, m.draw) + m.kick * 5;                  // zieht sich beim Spannen zusammen
         const uint32_t c = m.draw >= 1 ? 0xf0ffe090 : 0xb0f0f0e0;
@@ -1785,7 +1812,7 @@ void hud(const Game &g) {
         rect(M_FILL, 319, 239, 2, 2, 100, 0xb0f0f0e0);
         if (g.lake == ice::MELEE && g.stageTime > 1 && g.stageTime < 16) {
             const uint32_t a = uint32_t(clamp(fminf(g.stageTime - 1, 16 - g.stageTime), 0, 1) * 230) << 24;
-            text(320, 78, "R: zuschlagen, halten für den Hieb von oben\nL: Schild      Steuerkreuz rechts: Schildstoß", a | 0xf0f0e0, .7f, true);
+            text(320, 78, g.keys ? "Maus links: zuschlagen, halten für den Hieb von oben\nMaus rechts: Schild      R: Schildstoß" : "R: zuschlagen, halten für den Hieb von oben\nL: Schild      Steuerkreuz rechts: Schildstoß", a | 0xf0f0e0, .7f, true);
         }
     }
     const Soldier &king = g.foe[Game::KING];
@@ -1967,7 +1994,7 @@ void drawCast(int slot) {
     }
 }
 
-int castBegin(const void *who, Vec foot) {
+int castBegin(const void *who, Vec foot, bool still) {
     float d = flat(foot, view.o);
     if (d > 38 || view.o.z > foot.z + 9) return 0;       // aus der Luft sieht man sie nicht
     int slot = -1;
@@ -1984,7 +2011,9 @@ int castBegin(const void *who, Vec foot) {
     castFoot = foot;
     // Der Umriss wird nur jedes zweite Bild neu gerechnet, in der Ferne jedes
     // vierte. Dazwischen wandert er mit der Figur.
-    if (!fresh && (frameCount + slot) % (d > 14 ? 4 : 2)) { drawCast(slot); return 2; }
+    // Der Schatten eines Toten bleibt, wie er ist.
+    if (!fresh && ((still && q.still) || (frameCount + slot) % (d > 14 ? 4 : 2))) { drawCast(slot); return 2; }
+    q.still = still;
     castSlot = slot;
     limbCount = 0;
     return 1;
@@ -2115,7 +2144,6 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead
     const int left = budget - lists[0].used - lists[1].used - lists[2].used;
     if (culling) while (level < r.levels - 1 && r.level[level].words > left - (inTown || crowded ? 5500 : 2500)) ++level;
     const Level &l = r.level[level];
-    static uint32_t tone[64];
     const Pull *i = l.pull;
     for (int b = 0; b < r.bones; ++b) {
         const int n = l.count[b];
@@ -2124,14 +2152,30 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead
         loadMatrix(view, p.x, p.y, p.z, p.o);
         gather(i, l.first[b], n - l.first[b], dot(unit(p.x), SUN), dot(unit(p.y), SUN), dot(unit(p.z), SUN));
     }
-    const float warm = atNight ? glowAt(pose->o.x, pose->o.y) * (inTown ? 1.15f : .95f) + .03f : 0;
-    for (int k = 0; k < 64; ++k) {                      // Sonne warm, Schatten kühl
-        float n = (k - 31.5f) / 31.5f, sun = fmaxf(n * .80f + .12f, 0), sky = .46f + .10f * n;
-        // In Camelot löst das Feuer das Himmelslicht ab, statt dazuzukommen: helle Gewänder überstrahlen sonst
-        const float cool = inTown ? 1 - .6f * clamp(warm, 0, 1) : 1, near = inTown ? warm * (.66f + .22f * n) : warm;
-        auto c = [&](float a, float b, float f) { return uint32_t(clamp(((sun * a + sky * b) * cool + near * f) * light, 0, 1) * 255); };
-        tone[k] = 0xff000000 | c(air.key.x, air.sky.x, 1) << 16 | c(air.key.y, air.sky.y, .58f) << 8 | c(air.key.z, air.sky.z, .24f);
-        if (pale) tone[k] = 0xff000000 | (tone[k] >> 16 & 255) * 150 >> 8 << 16 | ((tone[k] >> 8 & 255) * 220 & 0xff00) | (tone[k] & 255) * 235 >> 8;
+    // Die Farbtafel hängt nur von Feuerschein und Licht ab: In 64 Stufen gerundet, brauchen
+    // Kopf, Rumpf und Nachbarn meist dieselbe. Jede neue kostet so viel wie 300 Eckpunkte.
+    struct Tones { uint32_t key = ~0u, used = 0, tone[64]; };
+    static Tones table[8];
+    static uint32_t airs;
+    const uint32_t sky = air.horizon ^ uint32_t(air.key.x * 4096) << 8 ^ uint32_t(air.sky.z * 4096);
+    if (airs != sky) { airs = sky; for (Tones &t : table) t.key = ~0u; }
+    const uint32_t wq = atNight ? uint32_t(clamp(glowAt(pose->o.x, pose->o.y) * (inTown ? 1.15f : .95f) + .03f, 0, 1.98f) * 32 + .5f) : 0, lq = uint32_t(clamp(light, 0, 3.9f) * 64 + .5f);
+    const uint32_t key = wq | lq << 8 | uint32_t(inTown) << 30 | uint32_t(pale) << 31;
+    Tones *use = table;
+    for (Tones &t : table) { if (t.key == key) { use = &t; break; } if (t.used < use->used) use = &t; }
+    uint32_t *const tone = use->tone;
+    use->used = frameCount;
+    if (use->key != key) {
+        use->key = key;
+        const float warm = wq * (1 / 32.f), light = lq * (1 / 64.f);
+        for (int k = 0; k < 64; ++k) {                  // Sonne warm, Schatten kühl
+            float n = (k - 31.5f) / 31.5f, sun = fmaxf(n * .80f + .12f, 0), sky = .46f + .10f * n;
+            // In Camelot löst das Feuer das Himmelslicht ab, statt dazuzukommen: helle Gewänder überstrahlen sonst
+            const float cool = inTown ? 1 - .6f * clamp(warm, 0, 1) : 1, near = inTown ? warm * (.66f + .22f * n) : warm;
+            auto c = [&](float a, float b, float f) { return uint32_t(clamp(((sun * a + sky * b) * cool + near * f) * light, 0, 1) * 255); };
+            tone[k] = 0xff000000 | c(air.key.x, air.sky.x, 1) << 16 | c(air.key.y, air.sky.y, .58f) << 8 | c(air.key.z, air.sky.z, .24f);
+            if (pale) tone[k] = 0xff000000 | (tone[k] >> 16 & 255) * 150 >> 8 << 16 | ((tone[k] >> 8 & 255) * 220 & 0xff00) | (tone[k] & 255) * 235 >> 8;
+        }
     }
     loadMatrix(view);
     bool whole = true;
@@ -2151,7 +2195,9 @@ static uint64_t submit() {
     static int shown;
     while (pvr_get_vbl_count() - shown < 2) vid_waitvbl();
     pvr_wait_ready();
-    shown = pvr_get_vbl_count();
+    const int at = pvr_get_vbl_count();
+    stats.beat = at - shown;
+    shown = at;
     const uint64_t ready = timer_us_gettime64();
     pvr_scene_begin();
     static const pvr_list_t kind[3] = {PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY};
@@ -2300,19 +2346,42 @@ void frame(const Game &g) {
         if (g.screen == Game::TITLE) {
             text(320, 84, "SPALTZEIT", 0xfffff0c8, 2.6f, true);
             text(320, 156, "Vietnam, 1968", 0xffffffff, .9f, true);
-            text(320, 342, g.pick == 4 ? "<  Kapitel 4: Camelot  >" : g.pick == 3 ? "<  Kapitel 3: Das Eis  >" : g.pick == 2 ? "<  Kapitel 2: Die Pyramide  >" : "<  Kapitel 1: Der Spalt  >", 0xffffffff, .9f, true);
-            if (sinf(g.time * 3) > -.4f) text(320, 392, "START drücken", 0xffffe8a0, 1, true);
+            const int top = g.resumable() ? Game::CONTINUE : Game::CHAPTER;
+            float y = 344 - (Game::CHAPTER - top) * 29;
+            for (int row = top; row <= Game::LANGUAGE; ++row, y += 29) {
+                const bool on = row == g.row;
+                char line[80];
+                const char *s = CHAPTERS[row == Game::CONTINUE ? g.saved.chapter : g.pick];
+                if (row == Game::CONTINUE) { snprintf(line, sizeof line, "%s – %s", text::tr("Weiterspielen"), text::tr(s)); s = line; }
+                if (row == Game::LANGUAGE) s = "Sprache: Deutsch";
+                text(320, y, s, on ? 0xffffe8a0 : 0xa8ffffff, .85f, true);
+                if (on && row != Game::CONTINUE) {         // Pfeile neben der gewählten Zeile
+                    const float w = width(text::tr(s), .85f) / 2 + 22, sway = 2 * sinf(g.time * 5);
+                    if (row == Game::LANGUAGE || g.pick > 1) text(320 - w - sway, y, "<", 0xffffe8a0, .85f, true);
+                    if (row == Game::LANGUAGE || g.pick < Game::CHAPTERS) text(320 + w + sway, y, ">", 0xffffe8a0, .85f, true);
+                }
+            }
+            if (sinf(g.time * 3) > -.4f) text(320, 418, g.keys ? "ENTER drücken" : "START drücken", 0xffffe8a0, .8f, true);
+            if (g.notice == Game::NO_CARD) text(320, 446, "Keine Memory Card: Der Spielstand wird nicht gesichert", 0xb0ffffff, .55f, true);
         }
         if (g.screen == Game::FALLEN) {
             rect(M_FILL, 0, 0, 640, 480, 90, uint32_t(clamp(g.screenTime * .5f, 0, .75f) * 255) << 24 | 0x200404);
             text(320, 200, "Du bist gefallen", 0xffe8c0a0, 1.5f, true);
-            if (g.screenTime > 1.5f) text(320, 262, "START: noch einmal versuchen", 0xffffffff, .9f, true);
+            if (g.screenTime > 1.5f) text(320, 262, g.keys ? "ENTER: noch einmal versuchen" : "START: noch einmal versuchen", 0xffffffff, .9f, true);
         }
         if (g.paused) {
             rect(M_FILL, 0, 0, 640, 480, 97, 0x90000000);
-            text(320, 210, "Pause", 0xffffe8b0, 1.6f, true);
+            text(320, 150, "Pause", 0xffffe8b0, 1.6f, true);
+            text(320, 220, "Weiter", g.choice ? 0xa8ffffff : 0xffffe8a0, .95f, true);
+            text(320, 252, "Zum Titelbild", g.choice ? 0xffffe8a0 : 0xa8ffffff, .95f, true);
+            if (g.choice) text(320, 288, "Der letzte Abschnitt beginnt dann von vorn", 0xc0ffffff, .65f, true);
         }
     } else cards(g);
+    if (g.notice >= Game::WRITING && g.noticeTime > 0) {
+        static const char *const says[] = {"Speichert …", "Gesichert", "Memory Card voll: 2 Blöcke nötig", "Speichern misslungen"};
+        const char *s = text::tr(says[g.notice - Game::WRITING]);
+        text(604 - width(s, .7f), 458, s, uint32_t(clamp(g.noticeTime * 2, 0, 1) * 220) << 24 | (g.notice >= Game::CARD_FULL ? 0xff9060 : g.screen == Game::OUTRO ? 0x405850 : 0xe8e4c8), .7f);
+    }
     mark(EFFECTS);
     uint64_t built = timer_us_gettime64();
 
@@ -2524,7 +2593,7 @@ void common() {                         // nach dem gemeinsamen Paket, vor dem e
         const uint8_t *q = f + 4 + k * 6;
         uint32_t c = q[0] | q[1] << 8;
         Glyph g{q[2], q[3], q[4], q[5]};
-        (c == 0x2013 ? dash : c == 0x2026 ? dots : glyph[c & 255]) = g;
+        glyph[c < 256 ? c : 0x80 | (c & 31)] = g;         // Strich, Punkte und Anführung liegen auf freien Plätzen
     }
     glyph[' '].w = 0;
     openMeshes();

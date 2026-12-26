@@ -16,23 +16,27 @@
 #include "moh_draw.h"
 #include "moh_play.h"
 #include "moh_hud.h"
+#include "moh_party.h"
 
 namespace {
 // Places at the last two steps of the server: the picture is drawn more often.
 struct Place { vec3_t from, to, turnFrom, turnTo; bool known; };
 Place places[MAX_GENTITIES];
 
-const byte *visibleClusters;            // nullptr: everything
-bool sees(int cluster) { return cluster >= 0 && (!visibleClusters || visibleClusters[cluster >> 3] >> (cluster & 7) & 1); }
+// What each player has of his own. "me": the one whose view is being made.
+int me;
+const byte *visibleClusters[kPlayers];  // nullptr: everything
+bool sees(int cluster, int player) { const byte *v = visibleClusters[player]; return cluster >= 0 && (!v || v[cluster >> 3] >> (cluster & 7) & 1); }
 
 // Who stands behind a wall is not drawn. A few looks per picture, each at another
 // point of a body. What just came into the picture counts as seen, and so does
 // everything near.
-struct Watch { int asked, seen; } people[MAX_GENTITIES], things[512];
-int turn, asking, looks;
+struct Watch { int asked, seen; } people[kPlayers][MAX_GENTITIES], things[kPlayers][512];
+int turns[kPlayers], asked[kPlayers], asking, looks;
 Vec eyes;
 
 bool seen(Watch &w, Vec low, Vec high) {
+    int &turn = turns[me];
     if (svs.time - w.asked > 300 || svs.time < w.asked) w.seen = svs.time;
     w.asked = svs.time;
     if (asking++ >= turn && looks > 0) {
@@ -49,13 +53,13 @@ bool thingSeen(int number, Vec at, float radius) {
     Vec d = at - eyes;
     if (number >= 512 || radius > 200 || dot(d, d) < 400 * 400) return true;
     float r = radius * 0.6f;
-    return seen(things[number], {at.x - r, at.y - r, at.z}, {at.x + r, at.y + r, at.z + r});
+    return seen(things[me][number], {at.x - r, at.y - r, at.z}, {at.x + r, at.y + r, at.z + r});
 }
 
 void world(const Map &map, Vec eye) {
     vec3_t at = {eye.x, eye.y, eye.z};
     int cluster = CM_LeafCluster(CM_PointLeafnum(at));
-    visibleClusters = cluster < 0 || !cm.vised ? nullptr : CM_ClusterPVS(cluster);
+    visibleClusters[me] = cluster < 0 || !cm.vised ? nullptr : CM_ClusterPVS(cluster);
     struct { int node, sides; } stack[128];
     int depth = 0;
     stack[depth++] = {0, kAllSides};
@@ -68,7 +72,7 @@ void world(const Map &map, Vec eye) {
         }
         const cLeaf_t &leaf = cm.leafs[-1 - n];
         const LeafBox &box = map.leafs[-1 - n];
-        if (!sees(leaf.cluster) || (sides = drawBoxSides(box.low, box.high, sides)) < 0) continue;
+        if (!sees(leaf.cluster, me) || (sides = drawBoxSides(box.low, box.high, sides)) < 0) continue;
         for (int i = 0; i < leaf.numLeafSurfaces; ++i) drawSurface(cm.leafsurfaces[leaf.firstLeafSurface + i], sides);
         for (int i = 0; i < leaf.numLeafTerrains; ++i) {
             const cTerrain_t *t = cm.leafterrains[leaf.firstLeafTerrain + i];
@@ -78,10 +82,10 @@ void world(const Map &map, Vec eye) {
     }
 }
 
-bool inSight(int number) {
+bool inSight(int number, int player) {
     const svEntity_t &e = sv.svEntities[number];
     if (!e.numClusters) return false;
-    for (int i = 0; i < e.numClusters; ++i) if (sees(e.clusternums[i])) return true;
+    for (int i = 0; i < e.numClusters; ++i) if (sees(e.clusternums[i], player)) return true;
     return e.lastCluster != 0;          // in more clusters than are listed
 }
 
@@ -106,7 +110,7 @@ uint8_t boneMaps[4096];
 int boneMapsUsed;
 
 // what somebody carries, as in the last picture
-struct Held { int entity, time; Source place; } heldPlaces[40];
+struct Held { int entity, time; Source place; } heldPlaces[48];
 
 struct Pose { const frameInfo_t *frames; int *tags; quat_t *turns; float action; };
 
@@ -136,13 +140,14 @@ void figure(const Map &map, gentity_t *e, dtiki_t *tiki, const Pose &pose, const
             if (known < 0 || boneMapsUsed + mesh->numBones > int(sizeof(boneMaps))) continue;
             uint8_t *names = boneMaps + boneMapsUsed;
             boneMapsUsed += mesh->numBones;
+            const float unit = float(1 << map.figures[known - 1].coarse) / 32;      // SCALE in tools/mohdata/figures.py
             for (int i = 0; i < mesh->numBones; ++i) {
                 int bone = tiki->m_boneList.GetLocalFromGlobal(mesh->pBones[i].channel);
                 if (bone < 0 || bone >= count) bone = 0;
                 names[i] = uint8_t(bone);
                 if (done[bone >> 5] >> (bone & 31) & 1) continue;
                 done[bone >> 5] |= 1u << (bone & 31);
-                drawBone(bones + bone, skeletor->GetBoneFrame(bone).val);
+                drawBone(bones + bone, skeletor->GetBoneFrame(bone).val, unit);
             }
             const FigureMesh &f = map.figures[known - 1];
             for (int i = 0; i < f.surfaces && start + i < tiki->num_surfaces; ++i) {
@@ -178,9 +183,9 @@ void figure(const Map &map, gentity_t *e, dtiki_t *tiki, const Pose &pose, const
         AnglesToAxis(angles, a);
         for (int k = 0; k < 3; ++k) own[k] = c->s.attach_use_angles ? turned[0] * a[k][0] + turned[1] * a[k][1] + turned[2] * a[k][2] : vec(a[k]);
         Held *h = heldPlaces, *oldest = heldPlaces;
-        while (h < heldPlaces + 40 && h->entity != held[i].number) { if (h->time < oldest->time) oldest = h; ++h; }
-        if (h == heldPlaces + 40) h = oldest;
-        *h = {held[i].number, svs.time, {held[i].number, c->tiki, {own[0], own[1], own[2]}, place, c->s.scale * scale, near}};
+        while (h < heldPlaces + ARRAY_LEN(heldPlaces) && (h->entity != held[i].number || h->place.near != near)) { if (h->time < oldest->time) oldest = h; ++h; }
+        if (h == heldPlaces + ARRAY_LEN(heldPlaces)) h = oldest;
+        *h = {held[i].number, svs.time, {held[i].number, c->tiki, {own[0], own[1], own[2]}, place, c->s.scale * scale, near, (signed char)(e->s.number < playCount ? e->s.number : -1)}};
         const Pose p = {c->s.frameInfo, c->s.bone_tag, c->s.bone_quat, c->s.actionWeight};
         figure(map, c, c->tiki, p, c->s.surfaces, own, place, c->s.scale * scale, light, near, part, coarse);
     }
@@ -198,10 +203,10 @@ void entities(const Map &map, float part) {
         nextChild[i] = firstChild[parent];
         firstChild[parent] = int16_t(i);
     }
-    boneMapsUsed = 0;
-    for (int i = 1; i < count; ++i) {
+    for (int i = 0; i < count; ++i) {
         gentity_t *e = SV_GentityNum(i);
-        if (!visible(e) || !(e->r.bmodel || e->tiki) || !inSight(i)) continue;
+        if (i == me || !visible(e) || !(e->r.bmodel || e->tiki) || !inSight(i, me)) continue;
+        if (i < playCount && SV_GameClientNum(i)->pm_flags & PMF_SPECTATING) continue;
         if (!e->r.bmodel && e->s.parent != ENTITYNUM_NONE) continue;        // comes with the one who carries it
         vec3_t at, turn, axis[3];
         now(i, e, part, at, turn);
@@ -218,7 +223,7 @@ void entities(const Map &map, float part) {
         const float size = drawSize(middle, fmaxf(e->tiki->radius * e->s.scale, 8));
         if (size < 2) continue;
         Vec away = middle - eyes;
-        if (dot(away, away) > 400 * 400 && !seen(people[i], vec(e->r.absmin), vec(e->r.absmax))) continue;
+        if (dot(away, away) > 400 * 400 && !seen(people[me][i], vec(e->r.absmin), vec(e->r.absmax))) continue;
         float light[3];
         map.lightAt({at[0], at[1], at[2] + 32}, light);
         const Pose p = {e->s.frameInfo, e->s.bone_tag, e->s.bone_quat, e->s.actionWeight};
@@ -229,7 +234,7 @@ void entities(const Map &map, float part) {
 // ------------------------------------------------ the hands of the player
 
 // like CG_ViewModelAnimation of the original
-struct { frameInfo_t frames[MAX_FRAMEINFOS]; int slot, change, weapon; float since; dtiki_t *tiki, *body; } hands = {{}, 0, -1, -1, 0, nullptr, nullptr};
+struct { frameInfo_t frames[MAX_FRAMEINFOS]; int slot, change, weapon; float since; dtiki_t *tiki, *body; } allHands[kPlayers];        // body == nullptr: not set yet
 
 const char *weaponPrefix(const char *name, int kind) {
     static const struct { const char *name, *prefix; } list[] = {
@@ -243,6 +248,7 @@ const char *weaponPrefix(const char *name, int kind) {
 }
 
 void animateHands(const playerState_t *ps, const char *weapon, float seconds) {
+    auto &hands = allHands[me];
     static const char *const names[] = {"disabled", "idle", "charge", "fire", "fire_secondary", "rechamber", "reload", "reload_single", "reload_end",
                                         "pullout", "putaway", "ladderstep", "idle0", "idle1", "idle2"};
     bool other = hands.weapon != ps->activeItems[1];
@@ -278,15 +284,16 @@ void animateHands(const playerState_t *ps, const char *weapon, float seconds) {
 }
 
 void drawHands(const Map &map, const playerState_t *ps, const Camera &c, Vec sway, float seconds) {
-    gentity_t *e = SV_GentityNum(0);
-    if (!e->tiki || ps->stats[STAT_HEALTH] <= 0 || ps->stats[STAT_INZOOM] || (e->s.eFlags & EF_UNARMED)) return;
+    auto &hands = allHands[me];
+    gentity_t *e = SV_GentityNum(me);
+    if (!e->tiki || ps->stats[STAT_HEALTH] <= 0 || ps->stats[STAT_INZOOM] || (e->s.eFlags & EF_UNARMED) || (ps->pm_flags & PMF_SPECTATING)) return;
     if (hands.body != e->tiki) {
         char name[MAX_QPATH];
         COM_StripExtension(e->tiki->a->name, name, sizeof(name));
         Q_strcat(name, sizeof(name), "_fps.tik");
         hands.body = e->tiki;
         hands.tiki = TIKI_RegisterTiki(name);
-        hands.weapon = -1;
+        hands.weapon = hands.change = -1;
     }
     if (!hands.tiki) return;
     const char *weapon = ps->activeItems[1] >= 0 ? sv.configstrings[CS_WEAPONS + ps->activeItems[1]] : "";
@@ -311,12 +318,19 @@ void drawHands(const Map &map, const playerState_t *ps, const Camera &c, Vec swa
 }
 }
 
-const frameInfo_t *viewHands(dtiki_t *&tiki) { tiki = hands.tiki; return hands.tiki && hands.weapon >= 0 ? hands.frames : nullptr; }
+const frameInfo_t *viewHands(int player, dtiki_t *&tiki) { const auto &h = allHands[player]; tiki = h.tiki; return h.tiki && h.weapon >= 0 ? h.frames : nullptr; }
 
-bool viewPlace(int entity, Source &to) {
+bool viewPlace(int entity, Source &to, bool others) {
     const gentity_t *e = SV_GentityNum(entity);
     if (!e->tiki || !e->tiki->a) return false;
-    for (const Held &h : heldPlaces) if (h.entity == entity && h.time >= svs.time - 150 && h.time) { to = h.place; return true; }
+    const Held *found = nullptr;            // in the hands first, if somebody looks at them
+    for (const Held &h : heldPlaces) if (h.entity == entity && h.time >= svs.time - 150 && h.time && !(others && h.place.near) && (!found || h.place.near)) found = &h;
+    if (found) {
+        to = found->place;
+        if (!others && !to.near) to.who = -1;       // the one who holds it does not see it in the hands: with a scope
+        return true;
+    }
+    if (others) return false;
     if (e->s.parent != ENTITYNUM_NONE) return false;        // carried, but not in sight
     vec3_t axis[3];
     AnglesToAxis(e->s.angles, axis);
@@ -324,7 +338,10 @@ bool viewPlace(int entity, Source &to) {
     return true;
 }
 
-bool viewSees(int entity) { return inSight(entity); }
+bool viewSees(int entity) {
+    for (int n = 0; n < playCount; ++n) if (inSight(entity, n)) return true;
+    return false;
+}
 
 bool viewTag(Source &from, const char *name) {
     int tag = from.tiki && name ? TIKI_Tag_NameToNum(from.tiki, name) : -1;
@@ -354,33 +371,36 @@ void viewTick() {
     }
 }
 
-namespace { float passed; void layers(const Vec camera[3], Vec eye) { effectsDraw(camera, eye, passed); hudDraw(); } }
+namespace {
+float passed;
+void layers(int view, const Vec camera[3], Vec eye) { effectsDraw(view, camera, eye, view ? 0 : passed); hudDraw(view); }
+}
 
-static float kickBack[3] = {1, 12, 25};     // part per second, at least and at most in degrees
+static float kickBacks[kPlayers][3] = {{1, 12, 25}, {1, 12, 25}};     // part per second, at least and at most in degrees
 
-void viewKick(const char *const *a, int n) {
+void viewKick(int player, const char *const *a, int n) {
+    float *kickBack = kickBacks[player], *kick = playKick[player];
     auto f = [&](int i, float other = 0) { return i < n ? float(atof(a[i])) : other; };
     auto chance = [] { return (rand() & 0x7fff) / 32768.f; };
     if (n < 10) return;
     float yaw = f(3) + chance() * (f(4) - f(3)), wild = f(9);
     kickBack[0] = f(5); kickBack[1] = f(10, 12); kickBack[2] = f(11, 25);
-    playKick[0] += f(1) + chance() * (f(2) - f(1));
-    playKick[1] += *a[6] == 'V' ? playKick[0] * yaw : *a[6] == 'T' ? yaw : 0;
-    if (fabsf(playKick[0]) >= wild) {
-        playKick[0] += (chance() - 0.5f) * 0.5f;
-        playKick[1] += (chance() - 0.5f) * (playKick[0] > 0 ? 7 : 0.5f);
+    kick[0] += f(1) + chance() * (f(2) - f(1));
+    kick[1] += *a[6] == 'V' ? kick[0] * yaw : *a[6] == 'T' ? yaw : 0;
+    if (fabsf(kick[0]) >= wild) {
+        kick[0] += (chance() - 0.5f) * 0.5f;
+        kick[1] += (chance() - 0.5f) * (kick[0] > 0 ? 7 : 0.5f);
     }
-    for (int i = 0; i < 2; ++i) playKick[i] = fmaxf(-f(7 + i), fminf(f(7 + i), playKick[i]));
+    for (int i = 0; i < 2; ++i) kick[i] = fmaxf(-f(7 + i), fminf(f(7 + i), kick[i]));
 }
 
-void viewFrame(const Map &map, float part, void (*handOver)()) {
-    const playerState_t *ps = SV_GameClientNum(0);
+static void viewOf(const Map &map, float part, float seconds) {
+    const playerState_t *ps = SV_GameClientNum(me);
+    const float *kickBack = kickBacks[me];
+    float *kick = playKick[me];
     Camera c;
-    static float height, phase, swing;
-    static int before;
-    int time = svs.time + int(part * 50);
-    float seconds = time > before && time < before + 500 ? (time - before) * 0.001f : 0;
-    before = time;
+    static struct { float height, phase, swing; } strides[kPlayers];
+    auto &[height, phase, swing] = strides[me];
     // steps and crouching are smooth, walking sways (CG_OffsetFirstPersonView)
     float to = ps->origin[2] + ps->viewheight, speed = sqrtf(ps->velocity[0] * ps->velocity[0] + ps->velocity[1] * ps->velocity[1]);
     if (fabsf(to - height) > 32) height = to;
@@ -393,8 +413,8 @@ void viewFrame(const Map &map, float part, void (*handOver)()) {
     if (ps->pm_flags & PMF_CAMERA_VIEW) {
         c = {{ps->camera_origin[0], ps->camera_origin[1], ps->camera_origin[2]}, ps->camera_angles[YAW], ps->camera_angles[PITCH], ps->camera_angles[ROLL], ps->fov};
     } else {
-        c = {{ps->origin[0], ps->origin[1], height + up}, ps->viewangles[YAW] + ps->damage_angles[YAW] + playKick[1],
-             ps->viewangles[PITCH] + ps->damage_angles[PITCH] + playKick[0], ps->viewangles[ROLL] + ps->damage_angles[ROLL], ps->fov};
+        c = {{ps->origin[0], ps->origin[1], height + up}, ps->viewangles[YAW] + ps->damage_angles[YAW] + kick[1],
+             ps->viewangles[PITCH] + ps->damage_angles[PITCH] + kick[0], ps->viewangles[ROLL] + ps->damage_angles[ROLL], ps->fov};
     }
     if (!(ps->pm_flags & PMF_CAMERA_VIEW)) {
         float yaw = c.yaw * float(M_PI) / 180;
@@ -402,21 +422,34 @@ void viewFrame(const Map &map, float part, void (*handOver)()) {
         c.eye.y += cosf(yaw) * side;
     }
     if (c.fov < 5 || c.fov > 150) c.fov = 80;
-    for (float &k : playKick) {
+    for (int i = 0; i < 2; ++i) {
+        float &k = kick[i];
         float back = fminf(kickBack[2], fmaxf(kickBack[1], fabsf(k) * kickBack[0])) * seconds;
         k = k > 0 ? fmaxf(0, k - back) : fminf(0, k + back);
     }
     drawBegin(map, c);
     eyes = c.eye;
-    if (turn >= asking) turn = 0;
+    if (turns[me] >= asked[me]) turns[me] = 0;
     asking = 0;
-    looks = 8;
+    looks = playCount > 1 ? 6 : 8;
     world(map, c.eye);
     entities(map, part);
     if (!(ps->pm_flags & PMF_CAMERA_VIEW)) {
         float sideways = sinf(phase + 0.314f) * swing * 0.005f;
         drawHands(map, ps, c, {sideways * 0.1f + speed * -0.004f, sideways + speed * 0.003f, sinf(2 * phase + 1.26f) * swing * 0.003f - speed * 0.008f}, seconds);
     }
+    asked[me] = asking;
+}
+
+void viewFrame(const Map &map, float part, void (*handOver)()) {
+    static int before;
+    int time = svs.time + int(part * 50);
+    float seconds = time > before && time < before + 500 ? (time - before) * 0.001f : 0;
+    before = time;
+    boneMapsUsed = 0;
+    drawStart(map, playCount);
+    for (me = 0; me < playCount; ++me) viewOf(map, part, seconds);
+    me = 0;
     passed = seconds;
-    drawEnd(layers, handOver);
+    drawEnd(layers, partyOn() ? hudShared : nullptr, handOver);
 }

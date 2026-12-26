@@ -1,10 +1,10 @@
 # Redline Atlas
 
 Ein eigenes Rennspiel für die Dreamcast: drei Strecken, drei Autos, sechs Wagen am Start, dazu Tag, Dämmerung und Nacht.
-Dazu Verkehr, Polizei und ein Road Book mit 24 Prüfungen, Preisgeld und Garage. Engine, Fahrphysik, Gegner, Regeln, Menüs,
+Dazu Verkehr, Polizei und ein Road Book mit 24 Prüfungen, Preisgeld und Garage, auf Deutsch oder Englisch. Engine, Fahrphysik, Gegner, Regeln, Menüs,
 Musik, Strecken und Autos stammen aus diesem Projekt.
 
-Strecken, Himmel, Autos, Klänge und Musik der PC-Rennspiele **Need for Speed II, II SE, III und Brennender Asphalt** kannst du
+Strecken, Himmel, Autos, Klänge, Musik, Sprache, Filme und Bilder der PC-Rennspiele **Need for Speed II, II SE, III und Brennender Asphalt** kannst du
 aus deiner Kopie oder deren Demo mit auf die Disc nehmen. Der Konverter liest nur die Dateien, die du ihm gibst. Er lädt nichts herunter
 und startet nichts. Redline Atlas ist kein Nachbau dieser Spiele und kein Produkt von Electronic Arts.
 
@@ -38,7 +38,7 @@ python -m pytest redline/tests                # Konverter
 | L | Bremse, rückwärts |
 | B | Handbremse, zum Driften |
 | X | zurückschauen |
-| Y | Kamera |
+| Y | Kamera, mit importiertem Armaturenbrett auch das Cockpit; in der Autowahl das Datenblatt |
 | Start | Pause |
 
 ## Fahren
@@ -68,6 +68,10 @@ Heck, **Mistral R** hat Allrad. Die Handbremse löst das Heck: antippen, gegenle
 Jede Strecke geht auch rückwärts. Einstellungen, Bestzeiten und das Road Book kommen auf die Speicherkarte, der Geist bleibt
 nur bis zum Streckenwechsel oder Ausschalten.
 
+Die Optionen im Hauptmenü: Sprache, Stimmen, Beifahrer, Lautstärken, Instrumente, Filme. Beim ersten Start gilt die Sprache der
+Konsole. Vor dem Rennen fährt die Kamera einmal ums Auto, jede Taste bricht das ab. Auf den eigenen Strecken drehen sich
+Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
+
 ## Was der Import kann
 
 | Dateien | Spiel | Stand |
@@ -75,17 +79,25 @@ nur bis zum Streckenwechsel oder Ausschalten.
 | `.frd` mit `.col` und `.qfs`, `car.viv` | III | mit den Dateien einer Demo getestet |
 | `.trk` mit `.col` und `.qfs`, `.geo` | II, II SE | nur mit selbst erzeugten Testdateien |
 | `.frd` mit `.qfs`, `car.viv` | Brennender Asphalt | nur mit selbst erzeugten Testdateien |
-
 | `.hrz`, `sky.fsh`, `sfx.fsh`: Horizont, Wolken, Fahrbahnmarkierungen | III | mit den Dateien einer Demo getestet |
 | `.hrz` oder `sky.qfs` mit `tr0.ini` | II, Brennender Asphalt | nur mit selbst erzeugten Testdateien |
 | `carp.txt` in `car.viv`: Fahrwerte | III | mit den Dateien einer Demo getestet |
 | `.bnk`: Motor, Sirene, Reifen, Aufprall, Umgebung, Countdown | III | mit den Dateien einer Demo getestet |
+| `speech/*.bnk`: Ansager, Polizeifunk, Lautsprecher, Beifahrer | III | mit den Dateien einer Demo getestet, Englisch |
+| `.can`: Kamerafahrten vor dem Start | III | mit den Dateien einer Demo getestet |
+| `hud98.fsh`, `dash.qfs`, Autofoto, `fedata`, `.ffn`, `text.ger`: Instrumente, Cockpit, Menübilder, Datenblatt, Schrift, Wörter | III | mit den Dateien einer Demo getestet |
+| bewegte Objekte in `.frd` | III, Brennender Asphalt | nur mit selbst erzeugten Testdateien |
+| `.tgq` `.tgv` `.tqi` `.uv` `.uv2` `.mad` `.wve` `.dct` `.cmv`: Filme | alle | nur mit einem selbst erzeugten Film in anderem Format |
 | `.mus` mit `.map` oder `.lin`, `.asf`: Musik | alle | nur mit selbst erzeugten Testdateien |
 
 - Übernommen werden Gelände, Texturen, Markierungen, Himmel, Straßenverlauf, Modelle, Lackfarben, Masse, Höchstgeschwindigkeit,
   Fahrwerte, Klänge und Musik (je Stück bis 110 Sekunden). Autos aus den Ordnern für Verkehr und Polizei fahren auch hier in diesen Rollen.
 - Verkehr, Polizei und Road Book sind eigene Modi mit eigenen Regeln, nicht die der Vorlagen.
-- Nicht übernommen werden Karriere, Menüs, Sprache, Filme und bewegte Objekte (sie stehen still).
+- **Menüs**: Aufbau und Bedienung sind eigen, dazu kommen Titelbild, Fotos, Datenblätter, Schrift und Wörter aus deinen Dateien.
+- **Sprache**: Wer wann etwas sagt, ist eigene Logik (`src/radio.c`). Gibt es mehrere Sprachen, nimmt der Import Englisch.
+- **Filme** entpackt [FFmpeg](https://ffmpeg.org); ohne das Programm auf deinem PC bleiben sie weg. Bis drei Minuten je
+  Film, zusammen bis 400 MB, 15 Bilder je Sekunde in 256 × 256 Punkten. Der erste läuft beim Start.
+- Nicht übernommen werden Karriere, der Aufbau der Menüs, bewegte Texturen und bewegte Objekte, die nur in der `.col` stehen.
 - **Fahrwerte** aus `carp.txt` (III, Brennender Asphalt): Drehmomentkurve, Gänge, Schaltzeit, Bremsen, Antriebsachse,
   Gewichtsverteilung, Abtrieb, Wendekreis, Lenk- und Pedalrampen, Reifenhaftung. Gerechnet wird damit in eigenem Code; der
   Programmcode der Vorlagen wurde nicht gelesen. Es fährt sich deshalb ähnlich, aber nicht genau gleich. Wo die Einheit einer
@@ -98,6 +110,7 @@ nur bis zum Streckenwechsel oder Ausschalten.
   und werden auf dem PC getestet.
 - `src/render.c`: PowerVR2. Eine Strecke ist eine Reihe von Blöcken in 16-Bit-Zahlen mit eigenem Maßstab, die
   Matrixeinheit des SH4 rechnet sie direkt auf den Bildschirm. Texturen: VQ mit Mipmaps.
+- `src/radio.c`, `lang.c`: wer was sagt, Wörter in zwei Sprachen; beide laufen auch auf dem PC. `film.c`: Filme.
 - `src/main.c`: Menüs, Ton, Controller, Speicherkarte.
 - `tools/rdata`: Konverter in Python, dazu die eigenen Strecken, Autos, Klänge und die Musik.
 - `tools/rdata/drive.py`: Fahrwerte aus `carp.txt` und die der eigenen Autos.
@@ -110,4 +123,4 @@ vollem Verkehr.
 ## Lizenz
 
 GPL v3. Die Beschreibung der fremden Dateiformate stammt aus [LibOpenNFS](https://github.com/OpenNFS/LibOpenNFS)
-(MIT-Lizenz), die der gepackten Klänge geht auf Valery V. Anisimovsky und Dmitry Kirnocenskij zurück. Die Buchstaben sind aus DejaVu Sans. „Need for Speed“ ist eine Marke von Electronic Arts.
+(MIT-Lizenz), die der gepackten Klänge geht auf Valery V. Anisimovsky und Dmitry Kirnocenskij zurück, die der Sprache (MicroTalk) auf utkencode von Andrew D'Addesio (gemeinfrei). Die Buchstaben sind aus DejaVu Sans. „Need for Speed“ ist eine Marke von Electronic Arts.

@@ -10,7 +10,7 @@
 #include "jk_texture.h"
 
 #ifndef JK_VERTEX_KB
-#define JK_VERTEX_KB 1500		/* there is one buffer, not two: four players need up to 1200 KB */
+#define JK_VERTEX_KB 1500		/* there is one buffer, not two: two players need up to 1000 KB */
 #endif
 #ifndef JK_LISTS
 #define JK_LISTS 15          /* times 28 KB for full tiles */

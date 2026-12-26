@@ -15,7 +15,7 @@ class Files:
         paths = []
         for root, _, names in os.walk(folder):
             paths += [os.path.join(root, n) for n in names if n.lower().endswith('.pk3')]
-            self.loose.update((n.lower(), os.path.join(root, n)) for n in names if n.lower().endswith(('.wav', '.mp3')))
+            self.loose.update((n.lower(), os.path.join(root, n)) for n in names if n.lower().endswith(('.wav', '.mp3', '.mus')))
         if not paths:
             raise ValueError(f'no .pk3 archives below {folder}')
         for path in sorted(paths, key=lambda p: os.path.basename(p).lower()):
@@ -31,7 +31,7 @@ class Files:
     def beside(self, name):
         """the path of a sound outside of the archives"""
         name = clean(name)
-        return self.loose.get(name.rsplit('/', 1)[-1]) if name.startswith('sound/') and name not in self.index else None
+        return self.loose.get(name.rsplit('/', 1)[-1]) if name.startswith(('sound/', 'music/')) and name not in self.index else None
 
     def read(self, name):
         path = self.beside(name)

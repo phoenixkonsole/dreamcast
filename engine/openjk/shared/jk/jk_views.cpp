@@ -12,13 +12,13 @@ extern int inv_icons[];
 extern void cgi_CM_SnapPVS( vec3_t origin, byte *buffer );
 extern float CG_ForceSpeedFOV( void );
 
-static struct { float range; vec3_t eye, look, axis[3]; } view[4];
+static struct { float range; vec3_t eye, look, axis[3]; } view[JK_PLAYERS];
 
 /* parts of the screen: the hardware cuts pictures off at tiles of 32 pixels */
-static void rect( int n, int players, int *x, int *y, int *w ) {
-	*w = players > 2 ? 320 : 640;
-	*x = players > 2 ? ( n & 1 ) * 320 : 0;
-	*y = ( players > 2 ? n >> 1 : n ) * 256;
+static void rect( int n, int *x, int *y, int *w ) {
+	*w = 640;
+	*x = 0;
+	*y = n * 256;
 }
 #define HEIGHT 224
 
@@ -131,7 +131,7 @@ float JK_ViewDistance( const vec3_t origin ) {
 	float d = DistanceSquared( origin, cg.refdef.vieworg );
 	int i;
 	if ( JK_Split() ) {
-		for ( i = 1; i < 4; i++ ) {
+		for ( i = 1; i < JK_PLAYERS; i++ ) {
 			const gentity_t *ent = JK_Local( i );
 			if ( ent ) {
 				d = Q_min( d, DistanceSquared( origin, ent->currentOrigin ) );
@@ -145,7 +145,7 @@ void JK_DrawViews( void ) {
 	const int players = JK_Players();
 	static const vec4_t line = { 0, 0, 0, 1 };
 	const refdef_t whole = cg.refdef;
-	refdef_t seen[4];
+	refdef_t seen[JK_PLAYERS];
 	int n, last = 0, x, y, w;
 	for ( n = 0; n < players; n++ ) {
 		if ( JK_Local( n ) ) {
@@ -154,7 +154,7 @@ void JK_DrawViews( void ) {
 	}
 	for ( n = 0; n < players; n++ ) {
 		gentity_t *ent = JK_Local( n );
-		rect( n, players, &x, &y, &w );
+		rect( n, &x, &y, &w );
 		if ( !ent ) {
 			CG_FillRect( x, y, w, HEIGHT, line );
 			continue;
@@ -166,7 +166,7 @@ void JK_DrawViews( void ) {
 		cg.refdef.height = HEIGHT;
 		VectorCopy( view[n].eye, cg.refdef.vieworg );
 		AxisCopy( view[n].axis, cg.refdef.viewaxis );
-		CG_CalcFOVFromX( players > 2 ? 85 : 105 );
+		CG_CalcFOVFromX( 105 );
 		cgi_CM_SnapPVS( cg.refdef.vieworg, cg.snap->areamask );
 		memcpy( cg.refdef.areamask, cg.snap->areamask, sizeof( cg.refdef.areamask ) );
 		cg.refdef.rdflags = ( whole.rdflags & ~RDF_ForceSightOn ) | RDF_DRAWSKYBOX | ( n != last ? RDF_AGAIN : 0 );
@@ -182,18 +182,12 @@ void JK_DrawViews( void ) {
 	for ( n = 0; n < players; n++ ) {
 		gentity_t *ent = JK_Local( n );
 		if ( ent ) {
-			rect( n, players, &x, &y, &w );
+			rect( n, &x, &y, &w );
 			aim( ent, n, &seen[n] );
 			state( n, ent, x, y, w );
 		}
 	}
 	CG_FillRect( 0, HEIGHT, 640, 32, line );
-	if ( players == 3 ) {
-		CG_FillRect( 320, 256, 320, HEIGHT, line );
-	}
-	if ( players > 2 ) {
-		CG_FillRect( 319, 0, 2, 480, line );
-	}
 	cg.refdef = whole;
 	CGCam_DrawWideScreen();
 	CG_DrawScrollText();

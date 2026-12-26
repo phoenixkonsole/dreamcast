@@ -1,5 +1,9 @@
 // PC test of the game logic: loads a map, runs it and reports memory and entities.
 //   mohgame FRAMES [+set name value ...] +map m3l3
+// MOH_PLAYERS=2: so many players against each other (g_gametype above 0, sv_maxclients 2).
+// MOH_ARMS=1: they take every weapon in turns, to load all of them once.
+// MOH_SIDE=allies: all of them on this side, for data without figures of the other one.
+#include <initializer_list>
 #include "../../engine/mohaa/code/qcommon/q_shared.h"
 #include "../../engine/mohaa/code/qcommon/qcommon.h"
 #include "../../engine/mohaa/code/server/server.h"
@@ -13,10 +17,14 @@
 #include <unistd.h>
 extern "C" void MOH_Profile(const char *file);
 
+static bool matchOver;      // like moh_dc.cpp: a limit is reached, there is no second map in memory
+
 int main(int argc, char **argv) {
     static char line[MAX_STRING_CHARS];
     int frames = argc > 1 ? atoi(argv[1]) : 100;
     for (int i = 2; i < argc; ++i) { Q_strcat(line, sizeof(line), argv[i]); Q_strcat(line, sizeof(line), " "); }
+    const int players = getenv("MOH_PLAYERS") ? atoi(getenv("MOH_PLAYERS")) : 1;
+    const char *side = getenv("MOH_SIDE");
     FILE *walk = getenv("MOH_WALK") ? fopen(getenv("MOH_WALK"), "r") : nullptr;     // moh_walk.h
     MOH_testClock = 0;
     srand(1);
@@ -26,16 +34,31 @@ int main(int argc, char **argv) {
     NET_Init();
     for (int i = 0; i < frames; ++i) {
         Com_Frame();
-        if (i == 2) printf("[moh] player joined: %d\n", playJoin());
+        if (!i && players > 1) for (const char *name : {"gamemap", "map", "restart"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { matchOver = true; }); }
+        if (matchOver) { printf("[moh] the match is over at frame %d\n", i); break; }
+        if (i > 2 && sv.state == SS_DEAD) { printf("[moh] Error: the server stopped at frame %d\n", i); fflush(stdout); _exit(1); }
+        if (i == 2) for (int n = 0; n < players; ++n) printf("[moh] player joined: %d\n", playJoin());
+        if (players > 1 && i > 20) {
+            for (int n = 0; n < players; ++n) {
+                if (i == 30) playSay(n, side ? va("join_team %s", side) : n & 1 ? "join_team axis" : "join_team allies");
+                static constexpr const char *arms[] = {"rifle", "smg", "mg", "sniper", "shotgun", "heavy"};
+                if (getenv("MOH_ARMS")) {
+                    if (i % 80 == 40) playSay(n, va("primarydmweapon %s", arms[(i / 80 + n / 2) % 6]));
+                    if (i % 80 == 60) playSay(n, "kill");
+                } else if (i == 40) playSay(n, n & 1 ? "primarydmweapon smg" : "primarydmweapon rifle");
+                playMove(n, walkOther(n, 0.05f), svs.time);
+            }
+        }
         if (i == 2 && walk) { Cvar_Set("thereisnomonkey", "1"); Cvar_Set("cheats", "1"); walkLoad(walk, nullptr, nullptr); }
-        if (i > 20 && walk) playMove(walkInput(0.05f), svs.time);
-        else if (i > 20) playMove({i % 200 < 100 ? 1.f : 0.f, 0, 0, i * 0.7f, 0, BUTTON_RUN}, svs.time);
-        while (const char *text = playCommand()) printf("[to player] %s\n", text);
+        if (players > 1) ;
+        else if (i > 20 && walk) playMove(0, walkInput(0.05f), svs.time);
+        else if (i > 20) playMove(0, {i % 200 < 100 ? 1.f : 0.f, 0, 0, i * 0.7f, 0, BUTTON_RUN}, svs.time);
+        for (int n = 0; n < playCount; ++n) while (const char *text = playCommand(n)) printf("[to player %d] %s\n", n + 1, text);
         if (i < 3 || i == frames - 1) MOH_Memory(va("frame %d", i));
     }
     Cbuf_ExecuteText(EXEC_NOW, "meminfo\n");
     printf("[moh] state %d, time %d, entities %d\n", sv.state, svs.time, ge ? ge->num_entities : 0);
-    { playerState_t *p = SV_GameClientNum(0); printf("[moh] player at %.1f %.1f %.1f, health %d, type %d, fov %.0f\n", p->origin[0], p->origin[1], p->origin[2], p->stats[STAT_HEALTH], p->pm_type, p->fov); }
+    for (int n = 0; n < playCount; ++n) { playerState_t *p = SV_GameClientNum(n); if (players > 1) printf("[moh] player %d: %d kills, %d deaths, team %d\n", n + 1, p->stats[STAT_KILLS], p->stats[STAT_DEATHS], p->stats[STAT_TEAM]); printf("[moh] player at %.1f %.1f %.1f, health %d, type %d, fov %.0f\n", p->origin[0], p->origin[1], p->origin[2], p->stats[STAT_HEALTH], p->pm_type, p->fov); }
     if (const char *file = getenv("MOH_STATE")) {       // to compare two versions
         FILE *f = fopen(file, "w");
         for (int i = 0; i < ge->num_entities; ++i) {

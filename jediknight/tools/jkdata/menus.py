@@ -147,7 +147,7 @@ def menu(name, items, first=None, full=False, esc="", opened="", extra=""):
 """
 
 
-PLAYERS = [("1", "1"), ("2", "2"), ("3", "3"), ("4", "4")]
+PLAYERS = [("1", "1"), ("2", "2")]
 MODES = [("Together", "0"), ("Against each other", "1")]
 SKILL = [("Padawan", "0"), ("Jedi", "1"), ("Jedi Knight", "2"), ("Jedi Master", "3")]
 

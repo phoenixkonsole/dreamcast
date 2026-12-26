@@ -215,8 +215,9 @@ static void MSG_WriteCGMBits (cgm_t *pCGM, int value, int bits)
 
 #ifdef MOHAA_PORT
 /*
-Hands over what was written for the only player, one value per call and
-without packing. After the last one the buffer is empty again.
+All players look at the same screen and share one buffer, the first one: an
+explosion that two of them see is written, drawn and heard once. This hands
+over what was written, one value per call and without packing. After the last one the buffer is empty again.
 */
 qboolean MOH_NextMessageValue( int *value )
 {
@@ -442,6 +443,9 @@ void PF_MSG_EndCGM ()
 void PF_MSG_SetClient (int iClient)
 {
 	memset(g_CGMRecieve,0,sizeof(g_CGMRecieve));
+#ifdef MOHAA_PORT
+	iClient = 0;
+#endif
 	if(g_CGMessages[iClient].data && (g_CGMessages[iClient].cursize <= 3967))
 	{
 		g_CGMRecieve[iClient] = 1;
@@ -466,6 +470,12 @@ void MSG_SetBroadcastAll()
 			continue;
 		}
 
+#ifdef MOHAA_PORT
+		if (g_CGMessages[0].data && g_CGMessages[0].cursize < 3968) {
+			g_CGMRecieve[0] = qtrue;
+		}
+		break;
+#endif
 		if (!pCGM->data || pCGM->cursize >= 3968) {
 			MSG_HandleCGMBufferOverflow(pCGM, qfalse);
 			continue;
@@ -530,6 +540,12 @@ void MSG_SetBroadcastVisible(const vec_t* vPos, const vec_t* vPosB)
 			continue;
 		}
 
+#ifdef MOHAA_PORT
+		if (g_CGMessages[0].data && g_CGMessages[0].cursize < 3968) {
+			g_CGMRecieve[0] = qtrue;
+		}
+		break;
+#endif
 		if (!pCGM->data || pCGM->cursize >= 3968) {
 			MSG_HandleCGMBufferOverflow(pCGM, qfalse);
 			continue;

@@ -14,6 +14,8 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/hd" "$work/ld"
 sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
 for f in title.565 briefing.565 map.dat map.tex sounds.dat streams.dat main; do [ ! -e "$data/$f" ] || cp -rL "$data/$f" "$work/hd/"; done
+# several maps: games.txt names them, each in a folder of its own
+[ ! -e "$data/games.txt" ] || { cp "$data/games.txt" "$work/hd/"; awk '$1 == "map" { print $2 }' "$data/games.txt" | while read -r map; do cp -rL "$data/$map" "$work/hd/"; done; }
 [ -z "$tour" ] || cp "$tour" "$work/hd/$(basename "$tour")"
 "$makeip" -f -g "MOHAA DREAMCAST PORT" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null
 genisoimage -quiet -f -l -r -D -C 0,45000 -V MOHAA_DC -G "$work/IP.BIN" -o "$out/track03.iso" "$work/hd"

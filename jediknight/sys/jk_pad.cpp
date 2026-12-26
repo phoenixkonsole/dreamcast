@@ -1,6 +1,6 @@
 /* The buttons of the controllers. There are more actions than buttons, so L is a second layer: held
  * down, the other buttons do something else, and a short press of L alone takes the next weapon.
- * Player 1 is the player of the game and gets its commands, players 2 to 4 are asked for by the
+ * Player 1 is the player of the game and gets its commands, player 2 is asked for by the
  * game itself (engine/openjk/shared/jk/jk_split.cpp). GPL-2.0-or-later. */
 #include "client/client.h"
 #include "sys/sys_local.h"
@@ -11,8 +11,9 @@
 #define DEAD 14         /* of 128: the stick does not come back to exactly 0 */
 
 extern "C" { unsigned char jk_isLocal[1024]; int jk_foes; }
-jkPad_t jk_pads[4], jk_padTest[4];
-float jk_view[4][3];
+jkPad_t jk_pads[JK_PADS], jk_padTest[JK_PADS];
+static_assert( JK_PADS == JK_PLAYERS, "a controller for each player" );
+float jk_view[JK_PLAYERS][3];
 static struct {
 	int before;                 /* buttons */
 	int layer, layerTime;       /* 1: L is down, 2: and was used, or is no longer short */
@@ -20,7 +21,7 @@ static struct {
 	int hold, tap;              /* BUTTON_*: now, and since the last command */
 	int forward, right, up, upTap;
 	int actions;                /* JK_ACT_* */
-} player[4];
+} player[JK_PLAYERS];
 static cvar_t *invert, *speed;
 
 static const struct { int pad, first, second; } acts[] = {
@@ -46,7 +47,7 @@ int JK_Players( void ) {
 		players = Cvar_Get( "jk_players", "1", 0 );
 	}
 	const int n = players->integer;
-	return n < 1 ? 1 : n > 4 ? 4 : n;
+	return n < 1 ? 1 : n > JK_PLAYERS ? JK_PLAYERS : n;
 }
 int JK_Versus( void ) {
 	static cvar_t *versus;
@@ -71,7 +72,7 @@ static float stick( int v ) {
 void JK_Pad( int ms ) {
 	const int menu = Key_GetCatcher() != 0, players = JK_Players();
 	int n, i;
-	for ( n = 0; n < 4; n++ ) {
+	for ( n = 0; n < JK_PLAYERS; n++ ) {
 		jkPad_t p = jk_pads[n];
 		float *view = n ? jk_view[n] : cl.viewangles, turn;
 		if ( jk_padTest[n].present ) {

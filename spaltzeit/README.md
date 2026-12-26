@@ -100,16 +100,32 @@ Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
 
 ## Steuerung
 
-| Taste | Wirkung |
-|---|---|
-| Stick | Umsehen |
-| Y / A / X / B | vor / zurück / links / rechts |
-| R / L | schießen / zielen, auch am Maschinengewehr; Bogen: R halten spannt, loslassen schießt; Schwert: schlagen / Schild heben |
-| Steuerkreuz unten | ducken und aufstehen |
-| Steuerkreuz oben | springen |
-| Steuerkreuz links | laufen an und aus |
-| Steuerkreuz rechts | nachladen, mit dem Schwert Schildstoß |
-| Start | weiter, Pause |
+| Controller | Tastatur und Maus | Wirkung |
+|---|---|---|
+| Stick | Maus oder Pfeiltasten | Umsehen |
+| Y / A / X / B | W / S / A / D | vor / zurück / links / rechts |
+| R | linke Maustaste | schießen, auch am Maschinengewehr; Bogen: halten spannt, loslassen schießt; Schwert: schlagen |
+| L | rechte Maustaste | zielen, Schild heben |
+| Steuerkreuz unten | C | ducken und aufstehen |
+| Steuerkreuz oben | Leertaste | springen |
+| Steuerkreuz links | Umschalt halten | laufen (Controller: an und aus) |
+| Steuerkreuz rechts | R | nachladen, mit dem Schwert Schildstoß |
+| Start | Esc | Pause |
+| Steuerkreuz und A | Pfeiltasten und Enter | Menü |
+
+Alle Geräte gelten zugleich, umschalten muss man nichts.
+
+## Sprache und Spielstand
+
+Texte gibt es auf Deutsch und Englisch, umgestellt wird auf dem Titelbild. Beim
+ersten Start gilt die Sprache der Konsole, Englisch bei allen anderen als
+Deutsch.
+
+Das Spiel sichert von selbst auf der Memory Card, sobald ein neuer Abschnitt
+beginnt, in der einen Datei `SPALTZEIT.SAV` (2 Blöcke). „Weiterspielen“ setzt am
+Anfang dieses Abschnitts ein. Wer ein anderes Kapitel anwählt, behält seinen
+Stand, bis dort der zweite Abschnitt erreicht ist. Ohne Karte oder bei voller
+Karte läuft das Spiel normal weiter und sagt es; fremde Dateien rührt es nie an.
 
 ## Bauen
 
@@ -132,6 +148,8 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 
 | Datei | Inhalt |
 |---|---|
+| `src/text.cpp` | Englische Fassung; `tests/texts.py` prüft, dass kein Text fehlt und jede Zeile passt |
+| `src/save.cpp` | Spielstand auf der Memory Card, im Hintergrund geschrieben und danach zurückgelesen |
 | `tools/make_assets.py` | Insel (480 × 480 m), Pflanzen, eingerechnetes Licht, Texturen, Modelle, Töne |
 | `tools/import_models.py` | Macht aus den 3D-Vorlagen `art/*.skn` und `*.msh`: backt Farbe und Licht in eine Textur, vereinfacht, bindet ans Skelett (braucht Blender als Python-Modul `bpy`, nur bei neuen Vorlagen) |
 | `tools/import_heads.py` | Köpfe aus den Daten von MakeHuman: Form mischen, Haut, Augen, Brauen, Bart und Schmutz in eine eigene Textur je Gesicht backen |
@@ -174,11 +192,19 @@ mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
 lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
 Kapitel 2 0,54 MB, in Kapitel 3 nur 0,07 MB.
 
-Letzter Durchlauf aller Kapitel von der Disc: teuerstes Bild in Vorspiel und
-Kapitel 1 31,8 ms, in Kapitel 2 30,2 ms, in Kapitel 3 31,0 ms, in Kapitel 4
-34,3 ms (Einschlag in der Torgasse; fünf Bilder über 30,5 ms), nichts verworfen.
-In Kapitel 4 bleiben 0,06 MB Texturspeicher frei. Der Testspieler meldet jedes
-Bild über 30,5 ms mit seinen Anteilen als `[teuer]`.
+Letzter Durchlauf aller Kapitel von der Disc: teuerstes Bild in
+Vorspiel und Kapitel 1 38,6 ms (eins über 30,5 ms), in Kapitel 2 29,6 ms, in
+Kapitel 3 30,3 ms, in Kapitel 4 33,0 ms (19 über 30,5 ms), nichts verworfen. Zu
+spät kamen 7, 5, 3 und 6 Bilder, jedes um einen Bildschirmtakt; ein einzelnes
+teures Bild fängt die Warteschlange meist ab.
+In Kapitel 4 bleiben 0,06 MB Texturspeicher frei. Der Testspieler meldet alle
+300 Bilder als `[takt]`, wie oft der Bildschirm ein altes Bild noch einmal
+zeigen musste, und das teuerste Bild mit seinen Anteilen. Nie je Bild etwas
+ausgeben: Eine Zeile auf die serielle Konsole dauert selbst 10 ms und mehr.
+Die Spielzeit läuft im Takt der gezeigten Bilder (`stats.beat`), nicht nach der
+Uhr, sonst zittern gleichmäßige Bewegungen. Häuser rechnen nur die Wände, die
+zur Kamera zeigen; Gefallene behalten Haltung und Schatten, bis sich etwas an
+ihnen ändert.
 In Kapitel 3 zeigen nur die drei vordersten Kämpfer alle Feinheiten (`fine`),
 und `skin` nimmt eine gröbere Stufe, bevor der Eckpunktspeicher voll ist. Ohne
 `ease`, also in der Rundreise, überschreiten einzelne Bilder dort 33 ms.
@@ -271,7 +297,6 @@ Offen:
 - Test auf einer echten Dreamcast, vor allem Füllrate bei Laub und Rauch
 - Schwierigkeit: bisher nur vom Testspieler gespielt, der sehr genau zielt
 - Musik und Ton sind nach Messwerten abgestimmt, aber noch von niemandem angehört
-- Speichern auf der VMU, Tastatur und Maus
 - Ruiz bleibt an seinem Ort und kämpft nicht mit
 - Gesichter bewegen sich nicht, auch nicht beim Sprechen
 - Weitere Kapitel hinter dem Spalt
