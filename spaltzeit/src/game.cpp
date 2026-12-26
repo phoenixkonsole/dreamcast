@@ -251,6 +251,12 @@ void Game::checkpoint() {
     if (act == WAR) {
         screen = PLAY;
         if (field == war::ADVANCE && phase >= 3) beginStorm();
+        else if (field == war::HOLD && wave > 0) {          // an der Mauer geht es mit der laufenden Welle weiter
+            const int now = wave;
+            beginWar(war::HOLD);
+            wave = now;
+            if (wave >= 3) phase = 3;
+        }
         else beginWar(field <= war::MUSTER ? war::WAKE : field == war::POWDER ? war::VILLAGE : field);
         return;
     }
