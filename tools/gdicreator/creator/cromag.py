@@ -19,6 +19,7 @@ import hashlib
 import http.client
 import io
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -476,6 +477,8 @@ def _file(game: str, name: str) -> dict[str, bytes] | list[Image.Image]:
             return {name: blob, txt: text}
         if low.endswith((".png", ".jpg")):
             return {name: _picture(name, data)}
+        if low == "system/strings.csv":                 # the button that goes back, in all languages
+            data = re.sub("((?:PRESS|APPUIE SUR|PULSA|PREMI)) (?:ESC|ÉCHAP) ", r"\1 B ", data.decode("utf-8")).encode("utf-8")
         return {name: data}
     except (ValueError, KeyError, IndexError, struct.error, OSError) as e:
         raise DataError(tr("The game data is damaged: {}", f"{name}: {e}")) from e

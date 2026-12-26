@@ -1,8 +1,9 @@
 #include "world.h"
 #include <cstring>
+#include "ice.h"
 #include "story.h"
 
-World world, maps[3];
+World world, maps[5];
 
 static_assert(sizeof(Ground) == 12 && sizeof(Plant) == 16, "Dateiformat");
 
@@ -33,13 +34,16 @@ float Mound::at(float px, float py) const {
 }
 
 float World::height(float x, float y) const {
+    if (lid.at) if (const int k = ice::slabAt({x, y}); k >= 0) return lid.cracks > lid.at[k] ? -1.1f : 0;
     const float h = land(x, y);
+    if (deckCount) return fmaxf(h, deck(x, y));
     return mound ? fmaxf(h, mound->at(x, y)) : h;
 }
 
 bool World::passable(Vec from, Vec to) const {
     const float d = flat(from, to), h = height(to.x, to.y);
     if (h < -1.5f) return false;
+    if (deckCount && (deck(to.x, to.y) > -50 || deck(from.x, from.y) > -50)) return h - from.z < .5f;      // Stufen ja, Mauern nein
     if (onMound(to.x, to.y)) {              // die Wangen der Treppe halten auf, von außen kommt man hinein
         const bool side = fabsf(from.x - mound->x) < mound->stair && fabsf(to.x - mound->x) >= mound->stair;
         if (side && to.y > mound->foot + 1.5f && to.y < mound->y - mound->top - .5f) return false;
@@ -79,6 +83,9 @@ static float trunk(const Plant &p) {
         case HORSETAIL: return .14f * s;
         case BAMBOO: return .34f * s;
         case BOULDER: return 1.15f * s;
+        case FIR: return .26f * s;
+        case SNAG: return .30f * s;
+        case CRAG: return 1.2f * s;
         default: return 0;
     }
 }
@@ -100,15 +107,15 @@ void World::push(Vec &p, float radius) const {
             for (float t = -3; t < 3.1f; t += .75f) away(q.x + cosf(a) * t * s, q.y + sinf(a) * t * s, .42f * s);
         }
     });
-    for (int k = 0; k < blockCount; ++k) {          // zur nächsten Wand hinaus
-        const Block &q = blocks[k];
+    nearBlocks(p, [&](const Block &q) {             // zur nächsten Wand hinaus
+        if (p.z > q.top - .6f) return;
         float dx = p.x - q.x, dy = p.y - q.y, u = dx * q.c + dy * q.s, v = dy * q.c - dx * q.s;
         float a = q.a + radius - fabsf(u), b = q.b + radius - fabsf(v);
-        if (a <= 0 || b <= 0) continue;
+        if (a <= 0 || b <= 0) return;
         if (a < b) u += u < 0 ? -a : a; else v += v < 0 ? -b : b;
         p.x = q.x + u * q.c - v * q.s;
         p.y = q.y + u * q.s + v * q.c;
-    }
+    });
 }
 
 bool World::cover(Vec p) const {
@@ -124,15 +131,15 @@ bool World::cover(Vec p) const {
 bool World::solid(Vec p) const {
     const float ground = height(p.x, p.y);
     if (p.z < ground) return true;
-    for (int k = 0; k < blockCount; ++k) {
-        const Block &q = blocks[k];
-        const float dx = p.x - q.x, dy = p.y - q.y;
-        if (p.z < ground + q.h && fabsf(dx * q.c + dy * q.s) < q.a && fabsf(dy * q.c - dx * q.s) < q.b) return true;
-    }
     bool hit = false;
+    nearBlocks(p, [&](const Block &q) {
+        const float dx = p.x - q.x, dy = p.y - q.y;
+        hit |= p.z < fminf(ground + q.h, q.top) && fabsf(dx * q.c + dy * q.s) < q.a && fabsf(dy * q.c - dx * q.s) < q.b;
+    });
+    if (hit) return true;
     nearPlants(*this, p, 1.6f, [&](const Plant &q) {
         const float r = trunk(q), dx = p.x - q.x, dy = p.y - q.y;
-        hit |= r > 0 && dx * dx + dy * dy < r * r && p.z < q.z + (q.kind == BOULDER ? 1.0f : 9.f) * q.scale * .01f;
+        hit |= r > 0 && dx * dx + dy * dy < r * r && p.z < q.z + (q.kind == BOULDER ? 1.0f : q.kind == CRAG ? 2.2f : 9.f) * q.scale * .01f;
     });
     return hit;
 }
@@ -142,7 +149,7 @@ float World::trace(Vec o, Vec d, float range) const {
     // nur Hindernisse nahe am Strahl prüfen, sonst kostet jeder Schritt alle
     static const Block *near[256];
     int count = 0;
-    for (int k = 0; k < blockCount && k < 256; ++k) {
+    for (int k = 0; k < blockCount && count < 256; ++k) {
         const Block &q = blocks[k];
         const float dx = q.x - o.x, dy = q.y - o.y, r = q.a + q.b + .01f, along = dx * d.x + dy * d.y, off = dx * d.y - dy * d.x;
         if (off * off < r * r && along > -r && along < range + r) near[count++] = &q;
@@ -155,7 +162,7 @@ float World::trace(Vec o, Vec d, float range) const {
         for (int k = 0; k < count && !wall; ++k) {
             const Block &q = *near[k];
             float dx = p.x - q.x, dy = p.y - q.y;
-            wall = p.z < ground + q.h && fabsf(dx * q.c + dy * q.s) < q.a && fabsf(dy * q.c - dx * q.s) < q.b;
+            wall = p.z < fminf(ground + q.h, q.top) && fabsf(dx * q.c + dy * q.s) < q.a && fabsf(dy * q.c - dx * q.s) < q.b;
         }
         if (wall) { hit = t; break; }
     }
@@ -168,7 +175,7 @@ float World::trace(Vec o, Vec d, float range) const {
             float dx = q.x - o.x, dy = q.y - o.y, along = (dx * d.x + dy * d.y) / flat2;
             if (along < .3f || along > hit) return;
             float off = fabsf(dx * d.y - dy * d.x) / sqrtf(flat2), z = o.z + d.z * along - q.z;
-            float top = (q.kind == BOULDER ? 1.0f : q.kind == TREE ? 11.f : q.kind == GIANT ? 16.f : 6.f) * q.scale * .01f;
+            float top = (q.kind == BOULDER ? 1.0f : q.kind == CRAG ? 2.2f : q.kind == TREE ? 11.f : q.kind == GIANT ? 16.f : 6.f) * q.scale * .01f;
             if (off < r && z < top) hit = along;
         });
     return hit;

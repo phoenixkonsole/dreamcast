@@ -44,15 +44,51 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Holz der Feuerstellen | [Campfire](https://sketchfab.com/3d-models/campfire-fb573067b02f49e193e293b6112e7712) | [Tactical_Beard](https://sketchfab.com/Tactical_Beard) |
 | Federn | [Bird feathers atlas](https://sketchfab.com/3d-models/bird-feathers-atlas-3251932626ff424889c2a1c9479e1e13) | [den4ik4irik](https://sketchfab.com/den4ik4irik) |
 | Schädelhaufen | [Pile of Skulls](https://sketchfab.com/3d-models/pile-of-skulls-11d46d32494c44218a55192adc067e57) | [Abimael Gonzalez](https://sketchfab.com/abimaelgonzalez) |
+| Ritter von Artus | [Letholdus The Crusader](https://sketchfab.com/3d-models/letholdus-the-crusader-e318f536fd0249efae3b5e30c2a13159) | [Wolf3D](https://sketchfab.com/wolfprint3d) |
+| Ritter von Morcant | [Knight with spear and shield](https://sketchfab.com/3d-models/knight-with-spear-and-shield-f38944bdd22b45b5aad63ea553b2d8f2) | [mykola](https://sketchfab.com/fedotov2002nikolai) |
+| Artus | [The Swordman](https://sketchfab.com/3d-models/the-swordman-fac346b163ee4c38b4141867d570189b) | [SomeDude](https://sketchfab.com/Patyot.Suttipreecha) |
+| Morcant | [Heavy Knight](https://sketchfab.com/3d-models/heavy-knight-2343cc4a52be4f1eaa64c995886f8273) | [JakeHoughton](https://sketchfab.com/JakeHoughton) |
+| Pferd | [Armored Horse](https://sketchfab.com/3d-models/armored-horse-98c3f1c40a6b422dba76bf5403e0a3d8) | [naminoff](https://sketchfab.com/naminoff) |
+| Schwert | [LP Knightly Arming Sword](https://sketchfab.com/3d-models/lp-knightly-arming-sword-cb54fa7311434029bf969e2345c03e35) | [m4rcu5j4ck50n](https://sketchfab.com/m4rcu5j4ck50n) |
+| Axt | [War Axe](https://sketchfab.com/3d-models/war-axe-e046eea42aba438ebca8f1c432e5748a) | [soidev](https://sketchfab.com/soidev) |
+| Eigener Schild | [Medieval Wood Heater Shield](https://sketchfab.com/3d-models/medieval-wood-heater-shield-2a3aba2c1ef041168fab0c595e2e5882) | [iedalton](https://sketchfab.com/iedalton) |
+| Roter Schild | [Knight with spear and shield](https://sketchfab.com/3d-models/knight-with-spear-and-shield-f38944bdd22b45b5aad63ea553b2d8f2) | [mykola](https://sketchfab.com/fedotov2002nikolai) |
+| Blauer Schild | [Teardrop Shields - Two Color, Two Pattern](https://sketchfab.com/3d-models/teardrop-shields-two-color-two-pattern-0a46f4ef0b854efdb8f8b9d26ed506e3) | [IZ](https://sketchfab.com/I.Z.) |
+| Lanze und Spieß | [Knight with spear and shield](https://sketchfab.com/3d-models/knight-with-spear-and-shield-f38944bdd22b45b5aad63ea553b2d8f2) | [mykola](https://sketchfab.com/fedotov2002nikolai) |
+| Topfhelm | [Crusader Helmet](https://sketchfab.com/3d-models/crusader-helmet-62f2b06e7adc4cd29ba9dccbede57ddb) | [Raymond](https://sketchfab.com/rookieray) |
+| Krone von Artus | [Crown Set Collection FBX Low Poly FREE](https://sketchfab.com/3d-models/crown-set-collection-fbx-low-poly-free-3dd2357f8d894aeebfc76a1549aeb6d8) | [Lady Lion Studios](https://sketchfab.com/LadyLionStudios) |
+| Krone von Morcant | [Crown Set Collection FBX Low Poly FREE](https://sketchfab.com/3d-models/crown-set-collection-fbx-low-poly-free-3dd2357f8d894aeebfc76a1549aeb6d8) | [Lady Lion Studios](https://sketchfab.com/LadyLionStudios) |
+| Zelt im Heerlager | [Medieval Tent](https://sketchfab.com/3d-models/medieval-tent-acb06bbe35f44700800638b2ff657c24) | [LucasPresoto](https://sketchfab.com/LucasPresoto) |
+| Karren | [Old Cart with Crates](https://sketchfab.com/3d-models/old-cart-with-crates-c478d881e6e34f0f8da705008c5bfa87) | [Peter Nox](https://sketchfab.com/Peter.Nox) |
+| Katapult | [( FREE ) Catapult](https://sketchfab.com/3d-models/free-catapult-7e220a92e1064da797e80d43a1cdc349) | [ArchViz](https://sketchfab.com/Archivz) |
+| Felsen im Schnee | [Rock LD01](https://sketchfab.com/3d-models/rock-ld01-10d61a11a1f449a3aef502b6a2901971) | [crowinhand](https://sketchfab.com/crowinhand) |
+| Felsblock | [Rock LD02](https://sketchfab.com/3d-models/rock-ld02-583c6d4b2c5e47329302ae981dee5d5a) | [crowinhand](https://sketchfab.com/crowinhand) |
+| Toter Baum | [Low Poly: Dead Tree](https://sketchfab.com/3d-models/low-poly-dead-tree-addc2aef9e534a93a8798320fea440ef) | [ClintonAbbott.Art](https://sketchfab.com/clintonabbott.art) |
+| Mabon und Merlin (eigene Farben und Bart) (Kapitel 4) | [cultist](https://sketchfab.com/3d-models/cultist-60f6f26ac2054b09a0b4757fbc771d18) | [DJMaesen](https://sketchfab.com/bumstrum) |
+| Bürgerin (Kittel ergänzt) (Kapitel 4) | [Medieval poor woman](https://sketchfab.com/3d-models/medieval-poor-woman-24db154842a84717bfecea3ace0f7cfa) | [carmenpaloma](https://sketchfab.com/carmenpaloma) |
+| Bürger (Kapitel 4) | [Peasant](https://sketchfab.com/3d-models/peasant-cc029597c54e4b0ba8c4d0702f17629e) | [jubabuba2512](https://sketchfab.com/jubabuba2512) |
+| Tribok (Kapitel 4) | [Trebuchet](https://sketchfab.com/3d-models/trebuchet-15d2af4910dd456b96bc767b91894a4c) | [iedalton](https://sketchfab.com/iedalton) |
+| Marktstand (Kapitel 4) | [Medieval stall](https://sketchfab.com/3d-models/medieval-stall-4a5a40e78e4b481bafbb576303f992cd) | [Cyril43](https://sketchfab.com/Cyril43) |
+| Heuwagen (Kapitel 4) | [Stylized medieval cart with a lamp and hay](https://sketchfab.com/3d-models/stylized-medieval-cart-with-a-lamp-and-hay-47288f6859c4445bb787f78e76e64e37) | [3D_Kod](https://sketchfab.com/3D_Kod) |
+| Amboss (Kapitel 4) | [Blacksmith's Anvil](https://sketchfab.com/3d-models/blacksmiths-anvil-4b11b76fe069496ebd8ccd98f7d37ade) | [m4rcu5j4ck50n](https://sketchfab.com/m4rcu5j4ck50n) |
+| Thron (Kapitel 4) | [Throne](https://sketchfab.com/3d-models/throne-090686ea4d314b789b4b47470d3057cd) | [Matt LeMoine](https://sketchfab.com/Matt_LeMoine) |
+| Kronleuchter (Kapitel 4) | [Rusted Medieval Chandelier](https://sketchfab.com/3d-models/rusted-medieval-chandelier-0b116d7adcdb4427a9a30b28f86e7051) | [matthew.baldini](https://sketchfab.com/matthew.baldini) |
+| Feuerkorb (Kapitel 4) | [Brazier](https://sketchfab.com/3d-models/brazier-0ca02f79407448a5b37bf7983927390e) | [persnetto](https://sketchfab.com/persnetto) |
 
 Bezogen über [Objaverse](https://huggingface.co/datasets/allenai/objaverse),
 das die Dateien samt Lizenzangabe von Sketchfab führt.
+
+Wiehern in Kapitel 3: [Zebra Whinny](https://opengameart.org/content/zebra-whinny)
+von Peet J van Eeden, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/),
+gekürzt und tiefer gestimmt.
 
 ## Creative Commons Zero (gemeinfrei)
 
 Von [Poly Haven](https://polyhaven.com): die Flächen `coast_sand_01`,
 `leafy_grass`, `forest_leaves_03`, `rock_face_03` und `bark_brown_02` sowie
 Blätter und Gräser aus `island_tree_02` und `grass_bermuda_01`.
+Für Kapitel 4 außerdem `cobblestone_floor_08`, `medieval_blocks_03`, `castle_wall_slates`,
+`plaster_stone_wall_01`, `weathered_planks`, `medieval_wood` und `roof_slates_03`.
 
 Von [MakeHuman](http://www.makehumancommunity.org): Grundform, Formziele, Haut und
 Brauen der Köpfe sowie Körper, Haut und Rock der Krieger und des Hohepriesters (`makehuman_system_assets_cc0`, `mpfb` 2.0.6; Copyright der
@@ -65,10 +101,13 @@ Von [OpenGameArt](https://opengameart.org), dort als CC0 angeboten: Schüsse aus
 (wahlweise OGA-BY 3.0 oder CC0), Explosion aus
 [Basic Sound Effects](https://opengameart.org/content/basic-sound-effects) und
 [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx).
+Für Kapitel 3 ebenfalls von dort und CC0: Schwertklirren und Aufschläge von
+StarNinjas, „100 CC0 SFX“ und „40 CC0 water / splash / slime SFX“ von rubberduck,
+„War Horns“ von Eldritch Grim, Wind von Luke.RUSTLTD.
 
 ## Schrift
 
 DejaVu Sans Bold, [freie Lizenz](https://dejavu-fonts.github.io/License.html).
 
-Geschichte, Karten, die Pyramide samt Mauerwerk, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
+Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
 Bewegungen, die übrigen Töne und das Programm sind eigene Arbeit.

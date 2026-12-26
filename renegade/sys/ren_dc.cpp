@@ -201,6 +201,7 @@ void measured(uint64_t a, uint64_t b, uint64_t c) {
 }
 
 void playMatch() {
+    if (!tour.file) randomStart(unsigned(timer_us_gettime64()));        // no two matches are alike
     gameStart(options.team, options.soldiers, options.skill, options.minutes);
     viewStart();
     Input in = {};

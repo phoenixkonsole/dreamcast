@@ -68,6 +68,10 @@ ENTRIES = (
           "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
           "split screen for two to four players, tournament and battles.",
           144, "Folder of Cro-Mag Rally (with the folder Data)"),
+    Entry("redline", "Redline Atlas", FREE, "Road racing by day, dusk and night",
+          "Three tracks and three cars of its own, races, knockout and time trial with a ghost. Tracks and cars of the racing games "
+          "Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a folder of yours.",
+          own="Folder with the game or demo, or with its .zip"),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
           "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
           "Contains drastic violence."),
