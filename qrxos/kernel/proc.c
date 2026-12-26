@@ -235,6 +235,23 @@ int qrx_cpu_load(void)                                  /* from the time of the 
 }
 
 /* ------------------------------------------------------------------ paths and files */
+/* The CD file system of KallistiOS copies what is left of a path to the stack, where 127 characters fit, and
+ * takes all characters from 0x80 on for three bytes long, even at the end: a letter with an accent as UTF-8 or
+ * Latin-1 is written in three here, and a path that is too long ends (nothing on a disc has that name). */
+static void cd_name(char *p, int n)
+{
+    char t[256];
+    const uint8_t *s = (const uint8_t *)p;
+    int k = 0, i;
+    for (i = 0; *s && i < 120 && k + 4 < n && k + 4 < (int)sizeof t; i++) {
+        int c = *s++;
+        if (c >= 0xE0 && c < 0xF0 && (s[0] & 0xC0) == 0x80 && (s[1] & 0xC0) == 0x80) { t[k++] = c; t[k++] = *s++; t[k++] = *s++; continue; }
+        if (c >= 0xC2 && c < 0xE0 && (s[0] & 0xC0) == 0x80) c = (c & 31) << 6 | (*s++ & 63);
+        if (c < 0x80) t[k++] = c;
+        else { t[k++] = 0xE0; t[k++] = 0x80 | c >> 6; t[k++] = 0x80 | (c & 63); }
+    }
+    memcpy(p, t, k); p[k] = 0;
+}
 char *qrx_path(const char *s, char *out, int n)
 {
     static const struct { const char *amiga, *real; } vol[] = {
@@ -271,6 +288,7 @@ char *qrx_path(const char *s, char *out, int n)
     }
     if (d == out) *d++ = '/';
     *d = 0;
+    if (!strncmp(out, "/cd/", 4)) cd_name(out, n);
     return out;
 }
 FILE *qrx_fopen(const char *path, const char *mode)

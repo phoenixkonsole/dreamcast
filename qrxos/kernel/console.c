@@ -52,7 +52,7 @@ void qcon_clear(QConsole *c)
     mark(c, 0, c->rows);
     mutex_unlock(&c->lock);
 }
-static void blank(QConsole *c, int from, int to) { for (; from < to; from++) c->cell[from] = BLANK(c); }
+static void blank(QConsole *c, int from, int to) { if (to > c->cols * c->rows) to = c->cols * c->rows; for (; from < to; from++) c->cell[from] = BLANK(c); }
 static void scroll(QConsole *c, int n)                  /* n > 0: up */
 {
     int w = c->cols, a = c->sy0, b = c->sy1, k = n < 0 ? -n : n;
@@ -146,7 +146,7 @@ static void putch(QConsole *c, int ch)
         return;
     }
     if (c->esc == 2) {
-        if (ch >= '0' && ch <= '9') { if (!c->npar) c->npar = 1; c->par[c->npar - 1] = c->par[c->npar - 1] * 10 + ch - '0'; return; }
+        if (ch >= '0' && ch <= '9') { if (!c->npar) c->npar = 1; if (c->par[c->npar - 1] < 1000) c->par[c->npar - 1] = c->par[c->npar - 1] * 10 + ch - '0'; return; }
         if (ch == ';') { if (!c->npar) c->npar = 1; if (c->npar < 8) c->npar++; return; }
         if (ch == '?' || ch == '>') { c->priv = 1; return; }
         if (ch < 0x40) return;
