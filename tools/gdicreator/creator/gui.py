@@ -9,7 +9,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, build, demo, lang
+from . import COPYRIGHT, VERSION, build, demo, lang, tdm
 from .lang import tr
 
 
@@ -44,8 +44,12 @@ class App(tk.Tk):
             self.label(ttk.Label(f), text).grid(row=row, sticky="w", pady=3)
             ttk.Entry(f, textvariable=var).grid(row=row, column=1, sticky="ew", padx=6)
             self.label(ttk.Button(f, command=pick), "Choose …").grid(row=row, column=2, sticky="e")
-        self.fetch = self.label(ttk.Button(f, command=self.start_demo), "Download the free Doom 3 demo …")
-        self.fetch.grid(row=4, column=1, columnspan=2, sticky="w", padx=6)
+        extra = ttk.Frame(f)
+        extra.grid(row=4, column=1, columnspan=2, sticky="ew", padx=(6, 0))
+        self.fetch = self.label(ttk.Button(extra, command=self.start_demo), "Download the free Doom 3 demo …")
+        self.fetch.grid(row=0, column=0, sticky="w")
+        self.fetch_tdm = self.label(ttk.Button(extra, command=self.start_tdm), "Download The Dark Mod (free) …")
+        self.fetch_tdm.grid(row=0, column=1, padx=6, sticky="w")
         box = self.label(ttk.LabelFrame(f, padding=8), "Output")
         box.grid(row=5, columnspan=3, sticky="ew", pady=8)
         for key, text in (("gdi", "GDI: for emulators and optical drive emulators (GDEMU, MODE)"),
@@ -155,7 +159,7 @@ class App(tk.Tk):
     def begin(self, work, *args):
         self.stop.clear()
         self.running = True
-        self.fetch["state"] = "disabled"
+        self.fetch["state"] = self.fetch_tdm["state"] = "disabled"
         self.label(self.button, "Cancel")
         threading.Thread(target=self.guarded, args=(work, *args), daemon=True).start()
 
@@ -164,24 +168,29 @@ class App(tk.Tk):
         if path:
             self.begin(self.work_demo, os.path.join(path, "Doom3Demo"))
 
-    def work_demo(self, folder):
+    def start_tdm(self):
+        path = filedialog.askdirectory(title=tr("Folder for The Dark Mod (2.5 GB of free space needed)"))
+        if path:
+            self.begin(self.work_demo, os.path.join(path, "TheDarkMod200"), tdm)
+
+    def work_demo(self, folder, source=demo):
         put = self.messages.put
 
         def accept(text):
             answer: queue.Queue = queue.Queue()
-            put(("licence", text, answer))
+            put(("licence", text, answer, tr("Licence of The Dark Mod" if source is tdm else "Licence of the demo")))
             while not self.stop.is_set():
                 try:
                     return answer.get(timeout=.2)
                 except queue.Empty:
                     pass
             return False
-        put(("demo", demo.fetch(folder, accept, lambda p, t: put(("progress", p, t)), lambda t: put(("line", t)),
+        put(("demo", source.fetch(folder, accept, lambda p, t: put(("progress", p, t)), lambda t: put(("line", t)),
                                 self.stop.is_set)))
 
-    def ask_licence(self, text, answer):
+    def ask_licence(self, text, answer, title):
         top = tk.Toplevel(self)
-        top.title(tr("Licence of the demo"))
+        top.title(title)
         top.transient(self)
 
         def close(yes):
@@ -245,7 +254,7 @@ class App(tk.Tk):
                 self.log["state"] = "disabled"
             if kind != "line":
                 self.running = False
-                self.fetch["state"] = "normal"
+                self.fetch["state"] = self.fetch_tdm["state"] = "normal"
                 self.label(self.button, "Create image")
                 self.label(self.status, {"done": "Done", "demo": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
                 if kind == "done":

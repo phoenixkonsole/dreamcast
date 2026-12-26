@@ -41,11 +41,12 @@ def main():
     p.add_argument("--mission", action="append", default=[], metavar="FILE",
                    help=tr("file with a mission of The Dark Mod, can be repeated"))
     p.add_argument("--get-demo", metavar="FOLDER", help=tr("download the free Doom 3 demo to this folder"))
-    p.add_argument("--accept-licence", action="store_true", help=tr("accept the licence of the demo without asking"))
+    p.add_argument("--get-tdm", metavar="FOLDER", help=tr("download The Dark Mod 2.0, a free game, to this folder"))
+    p.add_argument("--accept-licence", action="store_true", help=tr("accept the licence of the download without asking"))
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    if not a.get_demo and not (a.gamedata and a.output):
+    if not (a.get_demo or a.get_tdm) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]
@@ -66,6 +67,10 @@ def main():
     try:
         if a.get_demo:
             print(demo.fetch(a.get_demo, accept, progress, lambda s: print(s, file=sys.stderr)))
+            return
+        if a.get_tdm:
+            from creator import tdm
+            print(tdm.fetch(a.get_tdm, accept, progress, lambda s: print(s, file=sys.stderr)))
             return
         for path in build.build(a.gamedata, a.output, formats, a.maps, a.keep, progress,
                                 line=lambda s: print(s, file=sys.stderr), missions=a.mission):
