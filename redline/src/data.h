@@ -6,14 +6,15 @@
 typedef struct {
     char magic[4]; uint32_t size, nblock, nnode, ntex, biggest, closed, texbytes;
     uint32_t blocks, nodes, verts, batches, quads, textable, texdata;      /* from the start of the file */
-    uint32_t zenith, horizon; char name[32]; uint32_t pad[7];
+    uint32_t zenith, horizon; char name[32];
+    uint16_t panel, npanel; uint32_t clouds; float angle, low, high; uint32_t pad[2];      /* horizon: first picture, how many (0: none), height of its edges over distance */
 } TrackHead;
 typedef struct { float x, y, z, r, scale; uint32_t vert; uint16_t nvert, nhigh, nlow, pad; uint32_t batch; } BlockRec;  /* low batches follow the high ones */
 typedef struct { float p[3], r[3], left, right; int16_t h[PROFILE]; uint16_t rough, block, pad; } NodeRec;
 typedef struct { int16_t x, y, z; uint16_t c; } VertRec;
 typedef struct { uint16_t tex, n; uint32_t quad; } BatchRec;
 typedef struct { uint16_t v[4]; uint8_t uv[8]; } QuadRec;                  /* uv: 64 is once the picture */
-typedef struct { uint32_t at; uint16_t side, alpha; } TexRec;
+typedef struct { uint32_t at; uint16_t side, alpha; } TexRec;                    /* alpha: 1 has holes, 2 lies on the road */
 
 typedef struct { uint16_t nv, nt; uint32_t at; } MeshRec;
 typedef struct {
@@ -24,7 +25,9 @@ typedef struct { int16_t p[3]; int8_t n[3], pad; int16_t uv[2]; } CarVert;  /* p
 
 typedef struct { char name[32], file[16], origin[16]; float length; int8_t map[64][2]; } TrackEntry;
 typedef struct { char name[32], file[16], origin[16]; float mass, top, accel, grip; } CarEntry;
-typedef struct { char magic[4]; uint32_t ntrack, ncar, pad[5]; } Catalog;
+typedef struct { char name[32], file[16]; } SongEntry;
+typedef struct { char magic[4]; uint32_t ntrack, ncar, ncivil, npolice, nsong, pad[2]; } Catalog;     /* then the entries in this order; civil and police: CarEntry */
+typedef struct { uint32_t id, rate, at, bytes; } SoundRec;                        /* RLS1: magic, number, then these */
 
 _Static_assert(sizeof(TrackHead) == 128 && sizeof(BlockRec) == 36 && sizeof(NodeRec) == 56 && sizeof(QuadRec) == 16, "track");
 _Static_assert(sizeof(CarHead) == 172 && sizeof(CarVert) == 14 && sizeof(TrackEntry) == 196 && sizeof(CarEntry) == 80, "car");

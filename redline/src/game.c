@@ -6,15 +6,22 @@
 Game g; Car cars[NCAR];
 const TrackHead *trk; const NodeRec *node; int nnode; float tracklen;
 #define MAXNODE 6000
-static float dirx[MAXNODE], dirz[MAXNODE], start_of[MAXNODE + 1], fast[MAXNODE];        /* fast: speed the bend allows at grip 1 */
+float dirx[MAXNODE], dirz[MAXNODE], start_of[MAXNODE + 1], fast[MAXNODE];        /* fast: speed the bend allows at grip 1 */
 #define G 9.81f
 
-static inline int wrapn(int i) { return i < 0 ? i + nnode : i >= nnode ? i - nnode : i; }
+static int ticks; static uint32_t dice = 9001;
+int chance(int n) { dice = dice * 1103515245 + 12345; return (dice >> 16) % n; }
+int node_from(int seg, int way, float dist) {
+    for (int k = 0; dist > 0 && k < nnode; k++) { int e = way > 0 ? seg : wrapn(seg - 1); dist -= start_of[e + 1] - start_of[e]; seg = wrapn(seg + way); }
+    return seg;
+}
+float gap_to(const Car *a, const Car *b) { float d = (b->along - a->along) * g.dir; return d - tracklen * floorf(d / tracklen + 0.5f); }
 
 int track_check(const void *file, uint32_t size) {
     const TrackHead *h = file;
-    if (size < sizeof *h || memcmp(h->magic, "RLT1", 4) || h->size > size || h->nnode < 8 || h->nnode > MAXNODE || !h->nblock) return -1;
+    if (size < sizeof *h || memcmp(h->magic, "RLT2", 4) || h->size > size || h->nnode < 8 || h->nnode > MAXNODE || !h->nblock) return -1;
     if (h->nodes + h->nnode * sizeof(NodeRec) > size || h->blocks + h->nblock * sizeof(BlockRec) > size || h->texdata + h->texbytes > size) return -1;
+    if (h->panel + h->npanel > h->ntex || h->clouds >= h->ntex || h->npanel > 16) return -1;
     const NodeRec *n = (const NodeRec *)((const char *)file + h->nodes);
     for (uint32_t i = 0; i < h->nnode; i++) if (n[i].block >= h->nblock || !(n[i].left + n[i].right > 1)) return -1;
     return 0;
@@ -76,12 +83,18 @@ float ground_at(float x, float z, int *seg, float *lat, float *along, int *rough
 static void place(Car *c) {                              /* after a change of the position */
     int r; float a; c->y = ground_at(c->x, c->z, &c->seg, &c->lat, &a, &r, NULL); c->along = a; c->rough = r; c->ground = 1; c->vy = 0;
 }
-static void put_on_road(Car *c, int seg, float lat) {
+void put_on_road(Car *c, int seg, float lat, int way) {
     const NodeRec *n = &node[seg];
-    c->seg = seg; c->x = n->p[0] + dirz[seg] * lat; c->z = n->p[2] - dirx[seg] * lat; c->yaw = atan2f(dirx[seg] * g.dir, dirz[seg] * g.dir);
+    c->seg = seg; c->x = n->p[0] + dirz[seg] * lat; c->z = n->p[2] - dirx[seg] * lat; c->yaw = atan2f(dirx[seg] * way, dirz[seg] * way);
     c->vx = c->vz = c->vf = c->vl = c->turn = 0; place(c);
 }
 
+void lean(Car *c, float dt) {                            /* as the ground lies */
+    int s = c->seg, r; float q, w, fx = sinf(c->yaw), fz = cosf(c->yaw);
+    float f = ground_at(c->x + fx * 1.4f, c->z + fz * 1.4f, &s, &w, &q, &r, NULL), b = ground_at(c->x - fx * 1.4f, c->z - fz * 1.4f, &s, &w, &q, &r, NULL);
+    float e = ground_at(c->x + fz * 0.8f, c->z - fx * 0.8f, &s, &w, &q, &r, NULL), l = ground_at(c->x - fz * 0.8f, c->z + fx * 0.8f, &s, &w, &q, &r, NULL), k = fminf(1, 14 * dt);
+    c->pitch += (clampf((f - b) / 2.8f, -0.6f, 0.6f) - c->pitch) * k; c->roll += (clampf((e - l) / 1.6f, -0.5f, 0.5f) - c->roll) * k;
+}
 void drive(Car *c, float steer, float gas, float brake, int hand, float dt) {
     float fx = sinf(c->yaw), fz = cosf(c->yaw);
     float vf = c->vx * fx + c->vz * fz, vl = c->vx * fz - c->vz * fx, v = fabsf(vf);
@@ -136,12 +149,7 @@ void drive(Car *c, float steer, float gas, float brake, int hand, float dt) {
         if (!c->ground && c->vy < -5) c->bump = fmaxf(c->bump, 3.5f);
         c->vy = clampf((y - c->y) / dt, -30, 30); c->y = y; c->ground = 1;
     } else { c->y = ny; c->ground = 0; }
-    if (c->ground) {                                     /* lean with the ground */
-        int s = c->seg, r; float q, w; fx = sinf(c->yaw); fz = cosf(c->yaw);
-        float f = ground_at(c->x + fx * 1.4f, c->z + fz * 1.4f, &s, &w, &q, &r, NULL), b = ground_at(c->x - fx * 1.4f, c->z - fz * 1.4f, &s, &w, &q, &r, NULL);
-        float e = ground_at(c->x + fz * 0.8f, c->z - fx * 0.8f, &s, &w, &q, &r, NULL), l = ground_at(c->x - fz * 0.8f, c->z + fx * 0.8f, &s, &w, &q, &r, NULL), k = fminf(1, 14 * dt);
-        c->pitch += (clampf((f - b) / 2.8f, -0.6f, 0.6f) - c->pitch) * k; c->roll += (clampf((e - l) / 1.6f, -0.5f, 0.5f) - c->roll) * k;
-    } else c->pitch -= 0.25f * dt;
+    if (c->ground) { if ((ticks + (int)(c - cars)) & 1) lean(c, 2 * dt); } else c->pitch -= 0.25f * dt;
     c->spin += c->vf * dt / 0.33f; if (c->spin > 2 * PI) c->spin -= 2 * PI; if (c->spin < 0) c->spin += 2 * PI;
     /* six gears for the ear and the dial */
     static const float up[7] = { 0, 0.20f, 0.36f, 0.53f, 0.70f, 0.86f, 1.1f };
@@ -151,31 +159,48 @@ void drive(Car *c, float steer, float gas, float brake, int hand, float dt) {
     c->rpm += (0.15f + 0.85f * w - c->rpm) * fminf(1, 12 * dt);
 }
 
-static void think(Car *c, float dt) {
-    float v = fmaxf(c->vf, 0), reach = 7 + v * 0.42f, s = c->along; int i = c->seg, far;
-    for (float d = 0; d < reach; ) { int e = g.dir > 0 ? i : wrapn(i - 1); d += start_of[e + 1] - start_of[e]; i = wrapn(i + g.dir); }
-    far = i; (void)s;
-    /* keep to an own line, but go round whoever is in the way */
-    float want = c->line, room = fminf(node[far].left, node[far].right);
-    for (int k = 0; k < g.ncar; k++) {
-        const Car *o = &cars[k]; if (o == c || o->out) continue;
-        float gap = o->progress - c->progress, gl = o->lat - c->lat;
-        gap -= tracklen * floorf(gap / tracklen + 0.5f);
-        if (gap > 0 && gap < 8 + v * 0.45f && fabsf(gl) < 2.6f && o->vf < c->vf + 2) want = o->lat + (gl > 0 || (gl == 0 && k & 1) ? -3.2f : 3.2f);
+/* drives along the road: WANT metres beside the middle, at most MAY fast; avoid: goes round whoever is in the way */
+void pilot(const Car *c, int way, float want, float may, int avoid, float *steer_, float *gas_, float *brake_) {
+    float v = fmaxf(c->vf, 0); int far = node_from(c->seg, way, 7 + v * 0.42f), blocked = 0;
+    float room = fmaxf(fminf(fminf(node[far].left, node[far].right) - 1.8f, avoid ? 5.5f : 9), 0), nearest = 1e9f;
+    for (int k = 0; k < NCAR && avoid; k++) {
+        const Car *o = &cars[k]; if (o == c || !o->on) continue;
+        float gap = gap_to(c, o) * way * g.dir, gl = o->lat - c->lat; if (gap <= 0 || gap > 120) continue;
+        float speed = (o->vx * dirx[o->seg] + o->vz * dirz[o->seg]) * way, reach = o->role == R_CIVIL || o->cop == C_BLOCK ? 12 + (v - speed) * 1.25f : 8 + v * 0.45f, wide = o->cop == C_BLOCK ? 3.6f : 2.6f + (o->s.wid - 1.8f);
+        if (gap > reach || gap > nearest || fabsf(gl) > wide || speed > v + 2) continue;
+        nearest = gap; float left = o->lat - wide - 0.6f, right = o->lat + wide + 0.6f;
+        if (left < -room) want = right; else if (right > room) want = left; else want = gl > 0 || (gl == 0 && k & 1) ? left : right;
+        blocked = fabsf(gl) < 1.7f && gap < (v - speed) * 0.7f + 3;
     }
-    room = fminf(room - 1.8f, 5.5f); if (room < 0) room = 0;
     want = clampf(want, -room, room);
     float tx = node[far].p[0] + dirz[far] * want, tz = node[far].p[2] - dirx[far] * want;
     float err = wrap(atan2f(tx - c->x, tz - c->z) - c->yaw), steer = clampf(err * (2.2f + v * 0.06f), -1, 1);
-    float may = fast[c->seg] * sqrtf(c->s.grip) * c->skill;
-    if (c->ai == 1 && g.mode != M_TRIAL && !cars[0].done) {      /* a close race: who is far ahead takes it easier */
+    float gas = v < may ? 1 : 0, brake = v > may + 2 ? clampf((v - may) * 0.18f, 0, 1) : 0;
+    if (blocked && v > 12) { gas = 0; brake = fmaxf(brake, 0.6f); }
+    if (fabsf(err) > 1.9f) { steer = err > 0 ? 1 : -1; gas = 0.6f; brake = 0; }
+    if (c->hold > 0) { gas = 0; brake = c->vf > 0.5f; }
+    *steer_ = steer; *gas_ = gas; *brake_ = brake;
+}
+void follow(Car *c, int way, float want, float may, int avoid, float dt) {
+    float room = fmaxf(fminf(node[c->seg].left, node[c->seg].right) - 1.8f, 0);
+    if (((ticks + (int)(c - cars)) & 3) == 0) pilot(c, way, want, may, avoid, &c->ps, &c->pg, &c->pb);      /* thirty decisions a second are enough */
+    drive(c, c->ps, c->pg, c->pb, 0, dt);
+    c->stuck = g.state != S_GRID && fabsf(c->vf) < 2 && c->hold <= 0 && may > 3 ? c->stuck + dt : 0;
+    if (c->stuck > 2.5f || fabsf(c->lat) > node[c->seg].left + node[c->seg].right) { put_on_road(c, c->seg, clampf(c->line, -room, room), way); c->stuck = 0; }
+}
+static void think(Car *c, float dt) {
+    float skill = c->skill + g.level;
+    if (g.mode == M_PATROL) { float d = fabsf(gap_to(&cars[0], c)); c->warm = clampf(c->warm + (d < 90 ? dt : -dt * 0.4f), 0, 4); skill = c->done ? 0 : 0.70f + 0.05f * c->warm; }
+    float may = fast[c->seg] * sqrtf(c->s.grip) * skill, want = c->line;
+    if (c->ai == 1 && g.mode != M_TRIAL && g.mode != M_PATROL && !cars[0].done) {      /* a close race: who is far ahead takes it easier */
         float lead = c->progress - cars[0].progress; may *= clampf(1 - lead * 0.0004f, 0.90f, 1.06f);
     }
-    float gas = v < may ? 1 : 0, brake = v > may + 2 ? clampf((v - may) * 0.18f, 0, 1) : 0;
-    if (fabsf(err) > 1.9f) { steer = err > 0 ? 1 : -1; gas = 0.6f; brake = 0; }
-    drive(c, steer, gas, brake, 0, dt);
-    c->stuck = g.state != S_GRID && fabsf(c->vf) < 2 ? c->stuck + dt : 0;
-    if (c->stuck > 2.5f || fabsf(c->lat) > node[c->seg].left + node[c->seg].right) { put_on_road(c, c->seg, clampf(c->line, -room, room)); c->stuck = 0; }
+    if (g.mode == M_PATROL && c->done) { may = fmaxf(0, c->vf - 5); want = 7; }                  /* pulls over */
+    follow(c, g.dir, want, may, !(g.mode == M_PATROL && c->done), dt);
+}
+float par_time(const Spec *s) {
+    float t = 0; for (int i = 0; i < nnode; i++) t += (start_of[i + 1] - start_of[i]) / fminf(fast[i] * sqrtf(s->grip) * 0.95f, s->top * 0.93f);
+    return t;
 }
 
 static void collide(Car *a, Car *b) {
@@ -189,28 +214,32 @@ static void collide(Car *a, Car *b) {
     float rel = (b->vx - a->vx) * nx + (b->vz - a->vz) * nz; if (rel >= 0) return;
     float j = -rel * 1.3f; a->vx -= nx * j * wa; a->vz -= nz * j * wa; b->vx += nx * j * wb; b->vz += nz * j * wb;
     if (-rel > 2) { a->bump = fmaxf(a->bump, -rel); b->bump = fmaxf(b->bump, -rel); }
+    world_hit(a, b, -rel);
 }
 
 static void rank(void);
 void game_start(const Spec *spec, const int *model, const int *skins, int n) {
     g.dir = g.reverse ? -1 : 1; plan();
-    if (g.mode == M_TRIAL) n = 1;
+    if (g.mode == M_TRIAL || g.mode == M_GETAWAY) n = 1;
+    if (g.mode == M_PATROL && n > NOFFENDER + 1) n = NOFFENDER + 1;
     g.ncar = n; memset(cars, 0, sizeof cars);
     if (g.ghosttrack != g.track || g.ghostrev != g.reverse) { g.nghost = 0; g.ghosttime = 0; g.ghosttrack = g.track; g.ghostrev = g.reverse; }
+    for (int i = 0; i < NCAR; i++) { cars[i].s = spec[i]; cars[i].model = model[i]; cars[i].skin = skins[i]; }
     for (int i = 0; i < n; i++) {
         Car *c = &cars[i]; int slot = n - 1 - i;         /* the player starts last... but one: the grid is short */
         if (i == 0) slot = n > 2 ? n - 1 : 0; else slot = i - 1;
-        c->s = spec[i]; c->model = model[i]; c->skin = skins[i]; c->ai = i > 0; c->gear = 1;
+        c->ai = i > 0; c->gear = 1; c->on = 1; c->way = g.dir; c->health = 1;
         float back = 8 + slot * 7.0f, lat = slot & 1 ? 2.6f : -2.6f; int s = 0;
-        for (float d = 0; d < back; ) { int e = g.dir > 0 ? wrapn(s - 1) : s; d += start_of[e + 1] - start_of[e]; s = wrapn(s - g.dir); }
-        float room = fmaxf(0, fminf(node[s].left, node[s].right) - 1.5f); put_on_road(c, s, clampf(lat, -room, room));
+        s = g.mode == M_PATROL && i ? node_from(0, g.dir, 140 + (i - 1) * (tracklen - 200) / NOFFENDER) : node_from(0, -g.dir, back);
+        float room = fmaxf(0, fminf(node[s].left, node[s].right) - 1.5f); put_on_road(c, s, clampf(lat, -room, room), g.dir);
         float al = c->along * g.dir; if (al > tracklen / 2) al -= tracklen; if (al < -tracklen / 2) al += tracklen;
         c->progress = al; c->line = ((i * 5) % 7 - 3) * 0.9f; c->skill = 0.93f + 0.022f * ((i * 3) % 5);
     }
-    g.state = S_GRID; g.count = 3.99f; g.t = 0; g.nrec = 0; g.message = 0; g.newbest = 0; g.camyaw = cars[0].yaw; g.look = 0; rank();
+    g.state = S_GRID; g.count = 3.99f; g.t = 0; g.nrec = 0; g.message = 0; g.newbest = 0; g.camyaw = cars[0].yaw; g.look = 0;
+    dice += (uint32_t)(g.camyaw * 1000) + g.track * 77 + g.mode; world_start(); rank();
 }
 
-static void say(const char *s, float t) { snprintf(g.text, sizeof g.text, "%s", s); g.message = t; }
+void say(const char *s, float t) { snprintf(g.text, sizeof g.text, "%s", s); g.message = t; }
 
 static void rank(void) {
     for (int i = 0; i < g.ncar; i++) {
@@ -238,14 +267,14 @@ static void lap_done(Car *c, int i) {
         int in = 0, behind = -1, late = 0;
         for (int k = 0; k < g.ncar; k++) if (!cars[k].out) { in++; if (cars[k].lap < c->lap) { late++; behind = k; } }
         if (late == 1 && in > 1) {
-            cars[behind].out = c->lap; g.events |= E_OUT;
+            cars[behind].out = c->lap; cars[behind].on = 0; g.events |= E_OUT;
             char b[40]; snprintf(b, sizeof b, behind ? "RIVAL %d IS OUT" : "YOU ARE OUT", behind); say(b, 2.5f);
             if (in == 2 || behind == 0) { for (int k = 0; k < g.ncar; k++) if (!cars[k].out) { cars[k].done = 1; cars[k].finish = g.t; } g.state = S_FINISH; g.count = 0; }
         }
-    } else if (g.mode == M_RACE && c->lap > g.laps && !c->done) {
+    } else if ((g.mode == M_RACE || g.mode == M_GETAWAY) && c->lap > g.laps && !c->done) {
         c->done = 1; c->finish = g.t; rank();
         if (i == 0) { g.state = S_FINISH; g.count = 0; g.events |= E_LAP; }
-    } else if (i == 0 && g.mode == M_RACE && c->lap == g.laps && g.laps > 1) say("LAST LAP", 2);
+    } else if (i == 0 && (g.mode == M_RACE || g.mode == M_GETAWAY) && c->lap == g.laps && g.laps > 1) say("LAST LAP", 2);
 }
 int ghost_at(float t, float *x, float *y, float *z, float *yaw) {
     int i = (int)(t / GHOSTRATE); if (g.mode != M_TRIAL || i < 0 || i + 1 >= g.nghost) return 0;
@@ -255,8 +284,10 @@ int ghost_at(float t, float *x, float *y, float *z, float *yaw) {
     return 1;
 }
 static void tick(const Input *in) {
+    ticks++;
     if (g.state == S_GRID) {
-        int before = (int)g.count; g.count -= TICK;
+        int before = (int)g.count; if (g.count > 3.98f) g.events |= E_THREE;
+        g.count -= TICK;
         if ((int)g.count != before && g.count > 0) g.events |= (int)g.count ? E_BEEP : E_GO;
         if (g.count < 1) { g.state = S_DRIVE; say("GO", 1); }
         for (int i = 0; i < g.ncar; i++) cars[i].rpm += (0.15f + (i ? 0.4f : 0.7f * in->gas) - cars[i].rpm) * 0.05f;
@@ -265,12 +296,14 @@ static void tick(const Input *in) {
     g.t += TICK;
     for (int i = 0; i < g.ncar; i++) {
         Car *c = &cars[i]; if (c->out) continue;
-        c->before = c->progress;
-        if (i == 0 && !c->done && !g.attract) drive(c, in->steer, in->gas, in->brake, in->hand, TICK); else think(c, TICK);
+        c->before = c->progress; if (c->hold > 0) c->hold -= TICK;
+        if (i == 0 && (g.busted || c->hold > 0)) drive(c, in->steer * 0.3f, 0, c->vf > 0.3f, 0, TICK);
+        else if (i == 0 && !c->done && !g.attract) drive(c, in->steer, in->gas, in->brake, in->hand, TICK); else think(c, TICK);
         c->laptime += TICK;
         if (c->progress >= c->lap * tracklen && c->before < c->lap * tracklen) lap_done(c, i);
     }
-    for (int i = 0; i < g.ncar; i++) for (int k = i + 1; k < g.ncar; k++) if (!cars[i].out && !cars[k].out) collide(&cars[i], &cars[k]);
+    world_tick(TICK);
+    for (int i = 0; i < NCAR; i++) if (cars[i].on) for (int k = i + 1; k < NCAR; k++) if (cars[k].on) collide(&cars[i], &cars[k]);
     if (g.mode == M_TRIAL && cars[0].lap && g.nrec < MAXGHOST && cars[0].laptime >= g.nrec * GHOSTRATE)
         g.rec[g.nrec++] = (Ghost){ (int16_t)(cars[0].x * 8), (int16_t)(cars[0].y * 8), (int16_t)(cars[0].z * 8), (int16_t)(cars[0].yaw / (2e-4f * PI)) };
     rank();
@@ -279,8 +312,8 @@ void game_drive(const Input *in, float dt) {
     static float rest; rest = fminf(rest + dt, 0.1f);
     while (rest >= TICK) { rest -= TICK; tick(in); }
     Car *p = &cars[0]; g.look = in->look; if (g.message > 0) g.message -= dt;
-    if (p->bump > 3) g.events |= E_CRASH;
-    for (int i = 0; i < g.ncar; i++) cars[i].bump = 0;
+    if (p->bump > 6) g.events |= E_CRASH; else if (p->bump > 2.5f) g.events |= E_THUD;
+    for (int i = 0; i < NCAR; i++) cars[i].bump = 0;
     if (g.state == S_FINISH) g.count += dt;
     g.camyaw = wrap(g.camyaw + wrap(p->yaw + p->vl * 0.012f - g.camyaw) * fminf(1, 7 * dt));
 }

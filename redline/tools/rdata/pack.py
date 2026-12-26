@@ -177,12 +177,14 @@ def pack_track(track: Track, closed=True) -> bytes:
     track.left_w, track.right_w = (np.clip(np.nan_to_num(w), 1, 200) for w in (track.left_w, track.right_w))
     n, nb = len(track.pos), len(track.blocks)
     used = sorted({int(t) for b in track.blocks for q in (b.high, b.low) for t in np.unique(q.tex)})
-    if not 8 <= n <= NODE_LIMIT or not 1 <= nb <= BLOCK_LIMIT or len(used) > TEX_LIMIT:
+    if not 8 <= n <= NODE_LIMIT or not 1 <= nb <= BLOCK_LIMIT or len(used) > TEX_LIMIT - 20:
         raise ValueError("this track is too large or empty")
     height, rough = _ground(track)
     renumber = np.zeros(max(used, default=0) + 1, int)
     renumber[used] = np.arange(len(used))
-    pics = _textures([track.textures[t] for t in used], 128, 3_600_000)
+    around = track.around
+    more = (around.panels + ([around.clouds] if around.clouds is not None else [])) if around else []
+    pics = _textures([track.textures[t] for t in used] + more, 128, 3_400_000)
     heads, verts, batches, quads, nv, nbatch, nq, biggest = b"", [], [], [], 0, 0, 0, 0
     for b in track.blocks:
         centre = (b.verts.max(0) + b.verts.min(0)) / 2
@@ -210,8 +212,8 @@ def pack_track(track: Track, closed=True) -> bytes:
     node["block"] = track.node_block
     parts = [heads, node.tobytes(), b"".join(verts), b"".join(batches), b"".join(quads), b""]
     table, at = b"", 0
-    for data, side, alpha in pics:
-        table += struct.pack("<IHH", at, side, alpha)
+    for k, (data, side, alpha) in enumerate(pics):
+        table += struct.pack("<IHH", at, side, alpha | 2 * (k < len(used) and used[k] in track.flat))
         parts[5] += data + bytes(-len(data) % 32)
         at = len(parts[5])
     parts.insert(5, table)
@@ -220,8 +222,10 @@ def pack_track(track: Track, closed=True) -> bytes:
         parts[k] = p + bytes(-len(p) % 32)
         offsets.append(at)
         at += len(parts[k])
-    head = b"RLT1" + struct.pack("<7I", at, nb, n, len(used), biggest, int(closed), len(parts[6])) + struct.pack("<7I", *offsets) \
+    head = b"RLT2" + struct.pack("<7I", at, nb, n, len(pics), biggest, int(closed), len(parts[6])) + struct.pack("<7I", *offsets) \
         + struct.pack("<2I", *(_rgb(c) for c in track.sky)) + track.name.encode("ascii", "replace")[:31].ljust(32, b"\0")
+    if around:                                  # pad: first and number of the panels, the clouds or 0, angle, lower and upper edge
+        head += struct.pack("<2HI3f", len(used), len(around.panels), len(pics) - 1 if around.clouds is not None else 0, around.angle, around.low, around.high)
     return head.ljust(128, b"\0") + b"".join(parts)
 
 
@@ -240,6 +244,33 @@ def _mesh(m: Mesh | None):
         raise ValueError("this car has too many corners")
     t = index.reshape(-1).astype("<u2").tobytes()
     return len(v), len(m.tris), v.tobytes() + bytes(-len(v) * 14 % 4) + t + bytes(-len(t) % 4)
+
+
+def _quiet(x, n):
+    return np.convolve(x, np.ones(n) / n, "same")
+
+
+def pack_sound(s, most=65000) -> tuple[int, bytes]:
+    """rate and 16-bit samples; of a loop only what repeats. The sound chip takes 65535 samples at most"""
+    x, rate = s.samples if s.loop is None else s.samples[s.loop[0]:s.loop[1]], s.rate
+    while len(x) > most or rate > 32000:
+        x, rate = _quiet(x, 2)[::2], rate // 2
+        if rate < 5000:
+            x = x[:most]
+            break
+    x = x[:len(x) // 16 * 16] if len(x) >= 16 else np.zeros(16)
+    return rate, (np.clip(x, -1, 1) * 32000).astype("<i2").tobytes()
+
+
+def pack_sounds(some: dict) -> bytes:
+    """RLS1: number, then for each: which one, rate, place, bytes"""
+    head, body, base = b"", b"", 8 + 16 * len(some)
+    base += -base % 32
+    for k, s in some.items():
+        rate, data = pack_sound(s)
+        head += struct.pack("<4I", k, rate, base + len(body), len(data))
+        body += data
+    return (b"RLS1" + struct.pack("<I", len(some)) + head).ljust(base, b"\0") + body
 
 
 def pack_car(car: Car) -> bytes:

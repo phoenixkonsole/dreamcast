@@ -65,12 +65,29 @@ def effects() -> dict[str, np.ndarray]:
         out[name] = np.sin(2 * np.pi * freq * t + .8 * np.sin(4 * np.pi * freq * t)) * np.minimum(1, (s - t) * 30) * .6
     t = _t(.5)
     out["LAP"] = sum(np.sin(2 * np.pi * h * (t - d)) * np.exp(-7 * (t - d)) * (t > d) for h, d in ((660, 0), (880, .1), (1320, .2))) * .4
+    n = RATE * 24 // 10 // 16 * 16              # up and down, twice in the loop
+    t = np.arange(n) / RATE
+    pitch = 760 + 330 * -np.cos(2 * np.pi * t * 2 / (n / RATE))
+    phase = 2 * np.pi * np.cumsum(pitch) / RATE
+    phase *= np.round(phase[-1] / (2 * np.pi)) * 2 * np.pi / phase[-1]
+    out["SIREN"] = np.tanh(1.6 * np.sin(phase) + .5 * np.sin(2 * phase)) * .5
+    t = _t(.42)
+    out["RADIO"] = (np.sign(np.sin(2 * np.pi * 1240 * t)) * ((t < .09) | ((t > .13) & (t < .2))) * .22
+                    + _low(rng.normal(0, 1, len(t)), 2) * .16 * (t > .2) * np.minimum(1, (.42 - t) * 20))
+    t = _t(.7)
+    out["COIN"] = sum(np.sin(2 * np.pi * h * (t - d)) * np.exp(-9 * (t - d)) * (t > d) for h, d in ((1319, 0), (1661, .07), (1976, .14), (2637, .21))) * .33
+    t = _t(.35)
+    out["THUD"] = np.tanh((np.sin(2 * np.pi * (70 * t + 2 * (1 - np.exp(-t * 40)))) + _low(rng.normal(0, 1, len(t)), 14) * 2) * np.exp(-13 * t) * 1.4)
     return out
 
 
-def music() -> np.ndarray:
-    """thirty-two bars at 132 beats: drums, bass, chords and a lead made up here"""
-    rng, beat = np.random.default_rng(132), 60 / 132
+SONGS = {"MUSIC.BIN": ("OPEN ROAD", 132, 132, [45, 41, 48, 43, 45, 41, 38, 40], {45, 38, 40}, [69, 72, 74, 76, 79, 81]),       # A F C G A F D E
+         "CHASE.BIN": ("NO WAY BACK", 77, 156, [40, 40, 43, 38, 40, 40, 36, 35], {40, 38}, [64, 67, 69, 70, 71, 74])}           # E E G D E E C B
+
+
+def music(seed=132, tempo=132, roots=(), minor=(), scale=()) -> np.ndarray:
+    """thirty-two bars: drums, bass, chords and a lead made up here"""
+    rng, beat, fast = np.random.default_rng(seed), 60 / tempo, tempo > 145
     total = int(RATE * beat * 128)
     mix = np.zeros(total + RATE)
 
@@ -89,9 +106,6 @@ def music() -> np.ndarray:
     snare = (rng.normal(0, .5, len(t)) + .6 * np.sin(2 * np.pi * 190 * t)) * np.exp(-t * 20)
     t = _t(.05)
     hat = np.diff(rng.normal(0, .5, len(t) + 1)) * np.exp(-t * 90)
-    roots = [45, 41, 48, 43, 45, 41, 38, 40]    # A F C G A F D E
-    minor = {45, 38, 40}
-    scale = [69, 72, 74, 76, 79, 81]
     line, k = [], 2
     for _ in range(64):                         # a walk over the scale, repeated so that it is a tune
         k = int(np.clip(k + rng.choice((-2, -1, 0, 1, 1, 2)), 0, 5))
@@ -105,8 +119,13 @@ def music() -> np.ndarray:
                 put(b + q, snare, .45)
             put(b + q + .5, hat, .4)
             put(b + q + .25, hat, .16)
+            if fast:
+                put(b + q + .75, hat, .22)
+                put(b + q + (.5 if q == 2 else .75), kick, .5 * (bar >= 4 and q > 1))
         for e in range(8):
             put(b + e * .5, saw(r - (0 if e % 4 != 3 else -12), beat * .42, 5), .34)
+            if fast:                            # the bass never rests
+                put(b + e * .5 + .25, saw(r + (12 if e % 2 else 0), beat * .2, 7), .24)
         third = 3 if r in minor else 4
         for note in (12, 12 + third, 19):
             put(b, saw(r + note, beat * 3.8, 1.2), .085)
@@ -139,6 +158,6 @@ def ui() -> bytes:
     return b"RLU1" + struct.pack("<I", len(fx)) + bytes(widths) + table.ljust(16 * 8, b"\0") + bytes(24) + px + body
 
 
-def song() -> bytes:
-    data = adpcm(music())
-    return b"RLM1" + struct.pack("<II", RATE, len(data)) + bytes(20) + data
+def song(x=None, rate=RATE) -> bytes:
+    data = adpcm(x)
+    return b"RLM1" + struct.pack("<II", rate, len(data)) + bytes(20) + data
