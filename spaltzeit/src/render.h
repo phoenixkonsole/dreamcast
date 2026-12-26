@@ -62,6 +62,7 @@ bool hidden(Vec c, float r, float height); // Säule ab c ganz hinter Büschen o
 int castBegin(const void *who, Vec foot, bool still = false);
 void cast(Vec a, float ra, Vec b, float rb);
 void castEnd();
+extern bool modern;                     // Kapitel 6: Uniformen und Gewehre von 1944
 extern bool sabres;                     // Kapitel 5: Reiter tragen Säbel statt Lanzen
 extern bool pale;                       // die nächste Figur ist tot und läuft trotzdem
 extern float shadowReach;                              // bis hier werfen Figuren Schatten

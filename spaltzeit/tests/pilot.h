@@ -316,6 +316,87 @@ inline Input playWar(const Game &g) {
     return in;
 }
 
+// Kapitel 6: von Deckung zu Deckung, solange das MG feuert liegen bleiben, dann Graben und MG
+inline Input playShore(const Game &g) {
+    Input in;
+    using namespace shore;
+    const Player &m = g.me;
+    const Vec eye = g.eye();
+    if (g.beach == BOAT) { in.turn = sinf(g.time * .4f) * .25f; return in; }
+    Vec to{}, aim{};
+    bool enemy = false;
+    float best = 70;
+    auto consider = [&](Vec p) {
+        const Vec d = p - eye;
+        const float l = length(d);
+        if (l < best && (m.gunner ? fabsf(wrap(atan2f(d.y, d.x) - GUNNER_YAW)) < 1 : world.trace(eye, d * (1 / l), l) > l - .5f)) { best = l; aim = p; enemy = true; }
+    };
+    if (m.armed && g.beach >= GAP) {
+        for (const Soldier &f : g.foe) if (f.active && f.health > 0 && !f.ours && f.fight) consider(f.pos + Vec{0, 0, 1.15f - f.crouch * .45f});
+        for (int k = GIS; k < GIS + GRENADIERS; ++k) if (const Extra &e = g.extra[k]; e.active && e.fall <= 0) consider(e.pos + Vec{0, 0, e.mode == 2 ? .4f : .95f});
+    }
+    if (enemy && g.beach != FUSE && !(g.beach == BUNKER && g.fuse >= 0)) {
+        to = aim - eye;
+        in.fire = true;
+        in.aim = best > 14;
+        if (!m.gunner) in.side = sinf(g.time * 1.7f) > 0 ? .5f : -.5f;
+        if (g.beach == GAP) { in.side = 0; in.crouch = m.reload > 0; }
+        if (!m.gunner && best > 6 && g.beach > GAP) in.forward = .7f;
+        if (m.gunner && g.heat > .9f) in.fire = false;
+        if (m.reload > 0) in.fire = false;
+    } else {
+        Vec next = g.target();
+        if (g.beach == BEACH || g.beach == LANDING) {
+            // nächste Deckung vor ihm; bleibt dort, bis das MG schweigt
+            int k = 0;
+            while (k + 1 < COVERS && COVER[k].y < m.pos.y + .8f) ++k;
+            next = COVER[k];
+            const bool safe = k > 0 && flat(m.pos, COVER[k - 1]) < 1.6f;
+            in.forward = safe && (g.firing() || m.health < 40) ? 0 : 1;
+            in.crouch = in.forward == 0;
+            if (g.beach == LANDING && m.pos.y < 112) next = {240, 113};
+        } else in.forward = 1;
+        if (g.beach == WALL && !g.carrying && m.pos.y > 211 && (g.firing() || m.health < 70)) { in.forward = 0; in.crouch = true; }
+        if (g.beach == WALL && g.carrying && flat(m.pos, TORPEDO) < 2.2f && (g.firing() || m.health < 70)) { in.forward = 0; in.crouch = true; }
+        if (g.beach == WALL && g.carrying && m.pos.y > 210.4f) next = {240, 212.4f};
+        if (g.beach == BLOW && flat(m.pos, next) < 1.5f) { in.forward = 0; in.crouch = true; }
+        if (g.beach == HOLD && flat(m.pos, next) < .8f) in.forward = 0;
+        if (g.beach == FUSE && m.pos.y > 325 && flat(m.pos, next) < 2.6f) in.forward = 0;
+        if (g.beach == BUNKER && g.fuse >= 0) next = m.pos.y < 304.5f && m.pos.x > 280 ? Vec{284.5f, 306.25f} : Vec{270, 306.25f};
+        if (g.beach == BUNKER && g.phase == 1) in.forward = 0;
+        if (g.beach == BATTERY && g.foe[Game::HIGH].health > 0 && !g.foe[Game::HIGH].fight && flat(m.pos, DOOR) < 1) in.forward = 0;
+        if (m.health < 45 && g.beach > GAP && g.beach != FUSE && !(g.beach == BUNKER && g.fuse >= 0)) in.forward = 0;
+        in.run = true;
+        in.reload = m.clip < ARMS[m.arm].clip / 2;
+        to = next - m.pos;
+        to.z = 0;
+        // um Sperren, Panzer und Mauerecken herum: die nächste freie Richtung
+        const float want = atan2f(to.y, to.x);
+        auto open = [&](float a) {
+            Vec at = m.pos;
+            for (float r = .4f; r < 2.6f && r < flat(next, m.pos); r += .4f) {
+                Vec p = m.pos + Vec{cosf(a), sinf(a)} * r, q = p;
+                p.z = q.z = world.height(p.x, p.y);
+                world.push(q, .42f);
+                if (flat(p, q) > .01f || !world.passable(at, p)) return false;
+                at = p;
+            }
+            return true;
+        };
+        const float first = m.pos.x < next.x ? -1 : 1;
+        for (float a = 0; a < 2.2f; a += .3f) {
+            if (open(want + a * first)) { to = Vec{cosf(want + a * first), sinf(want + a * first)}; break; }
+            if (open(want - a * first)) { to = Vec{cosf(want - a * first), sinf(want - a * first)}; break; }
+        }
+    }
+    const float yaw = wrap(atan2f(to.y, to.x) - m.yaw), pitch = (to.z != 0 ? atan2f(to.z, sqrtf(to.x * to.x + to.y * to.y)) : 0) - m.pitch;
+    in.turn = clamp(-yaw * 9, -1, 1);
+    in.look = clamp(pitch * 9, -1, 1);
+    if (fabsf(yaw) > (best < 4 ? .3f : .05f)) in.fire = false;
+    if (fabsf(yaw) > .9f) in.forward = 0;
+    return in;
+}
+
 inline Input play(const Game &g) {
     Input in;
     if (g.screen != Game::PLAY) { in.use = true; return in; }
@@ -324,6 +405,7 @@ inline Input play(const Game &g) {
     if (g.act == Game::ICE) return playIce(g);
     if (g.act == Game::CITY) return playCity(g);
     if (g.act == Game::WAR) return playWar(g);
+    if (g.act == Game::DDAY) return playShore(g);
     const Dino *enemy = nullptr;
     float best = 34;
     for (const Dino &d : g.dino) if (d.active && d.species == RAPTOR && d.mood != DEAD) {

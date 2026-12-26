@@ -363,6 +363,77 @@ static void fifth(Game &g, int only) {
     }
 }
 
+// Kapitel 6: Wege, Deckung und dreimal ganz durch
+static void sixth(Game &g, int only) {
+    using namespace shore;
+    g.reset();
+    g.beginShore(HOLD);
+    auto road = [&](const Vec *p, int n, const char *name) {
+        for (int i = 0; i + 1 < n; ++i) {
+            Vec at = p[i];
+            at.z = world.height(at.x, at.y);
+            for (int k = 1; k <= 60; ++k) {
+                const Vec a = mix(p[i], p[i + 1], k / 60.f);
+                Vec q = a;
+                q.z = world.height(a.x, a.y);
+                world.push(q, .4f);
+                if (!world.passable(at, a) || flat(a, q) > .6f) { printf("%s %d bei %.1f %.1f: Höhe %.2f nach %.2f, Neigung %.2f, geschoben %.1f\n", name, i, a.x, a.y, at.z, q.z, world.normal(a.x, a.y).z, flat(a, q)); check(false, "Kapitel 6: Weg versperrt"); }
+                at = {a.x, a.y, world.height(a.x, a.y)};
+            }
+        }
+    };
+    road(PATH, PATHS, "Schlucht");
+    road(TRENCH, TRENCHES, "Graben");
+    road(SIDE, 3, "Seitengraben");
+    for (int c = 0; c < CRATERS; ++c) for (int k = 0; k < 8; ++k) {     // aus jedem Trichter kommt man heraus
+        Vec at{CRATER[c].x, CRATER[c].y, world.height(CRATER[c].x, CRATER[c].y)};
+        for (int n = 1; n <= 80; ++n) {
+            Vec a = CRATER[c] + Vec{cosf(k * .785f), sinf(k * .785f)} * (n * .1f);
+            a.z = world.height(a.x, a.y);
+            if (!world.passable(at, a)) { printf("Trichter %d, Richtung %d: %.1f %.1f, Höhe %.2f nach %.2f\n", c, k, a.x, a.y, at.z, a.z); break; }
+            at = a;
+        }
+    }
+    // Geduckt deckt jede Stelle auf dem Weg, im Stehen keine
+    g.beginShore(BEACH);
+    bool bad = false;
+    for (int k = 1; k < COVERS; ++k) for (float tall : {.95f, 1.7f}) {
+        g.me.pos = {COVER[k].x, COVER[k].y, world.height(COVER[k].x, COVER[k].y)};
+        g.me.eye = tall;
+        int seen = 0;
+        for (int n = 1; n < 3; ++n) seen += g.exposed(g.nest[n].at + Vec{0, -3.4f, 1.75f});
+        if (tall < 1 ? seen > 0 : seen == 0) { printf("Deckung %d (%.1f %.1f), Auge %.2f: %d Nester sehen ihn\n", k, COVER[k].x, COVER[k].y, tall, seen); bad |= tall < 1; }
+    }
+    check(!bad, "Kapitel 6: Deckung schützt nicht");
+    int run = 0;
+    for (float dt : {1 / 60.f, 1 / 30.f, 1 / 20.f}) {
+        if (only && only != ++run) continue;
+        g.reset();
+        g.embark(6);
+        float t = 0, last = 0;
+        int part = -1, step = -9;
+        while (g.screen != Game::OUTRO) {
+            if (g.beach != part || g.phase + g.wave * 10 != step) {
+                printf("  %5.1f s (%3.0f)  Abschnitt %d.%d  Welle %d  Leben %.0f  %d+%d Schuss, %d gefallen, %d Neustarts\n", t, t - last, part = g.beach, g.phase, g.wave, g.me.health, g.me.clip, g.me.spare, g.foesDown, g.deaths);
+                step = g.phase + g.wave * 10;
+                last = t;
+            }
+            const int died = g.deaths;
+            g.step(heard(g), dt);
+            if (g.deaths != died) printf("        Neustart in Abschnitt %d\n", g.beach);
+            t += dt;
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z + g.me.yaw), "Kapitel 6: Spieler ungültig");
+            for (const Soldier &f : g.foe) if (f.active) check(std::isfinite(f.pos.x + f.pos.y + f.pos.z + f.yaw), "Kapitel 6: Figur ungültig");
+            for (const Extra &e : g.extra) if (e.active) check(std::isfinite(e.pos.x + e.pos.y + e.pos.z), "Kapitel 6: Fußvolk ungültig");
+            if (g.beach > LANDING) check(flat(g.squad[WHITLOCK].pos, g.me.pos) < 60, "Kapitel 6: Whitlock verloren");
+            if (t > 700) { const Input in = play(g); const Vec to = g.target(); printf("Eingabe: vor %.1f seit %.1f dreh %.1f Feuer %d geduckt %d, Ziel %.1f %.1f, Blick %.2f, Gesundheit %.0f, Laden %.1f, Schuss %d+%d\n", in.forward, in.side, in.turn, in.fire, in.crouch, to.x, to.y, g.me.yaw, g.me.health, g.me.reload, g.me.clip, g.me.spare); for (const Soldier &f : g.foe) if (f.active && f.health > 0) printf("  %d %.1f %.1f %.1f Kampf %d\n", f.ours, f.pos.x, f.pos.y, f.pos.z, f.fight); printf("steht bei %.1f %.1f %.1f, Abschnitt %d.%d, noch %d Gegner\n", g.me.pos.x, g.me.pos.y, g.me.pos.z, g.beach, g.phase, g.foesLeft()); check(false, "Kapitel 6 nicht geschafft"); }
+        }
+        check(g.beach == DONE && g.breach > 0 && g.ruin > 0, "Kapitel 6: Ablauf unvollständig");
+        programme();
+        printf("dt %.3f: Kapitel 6 %.0f s, %d Neustarts, %d Schüsse, %d gefallen\n", dt, t, g.deaths, g.shots, g.foesDown);
+    }
+}
+
 // Spielstand: Von jedem Abschnitt aus lässt sich das Kapitel zu Ende spielen, Unsinn wird abgelehnt
 static void resumed(Game &g, int chapter) {
     int good = 0;
@@ -392,7 +463,7 @@ static void resumed(Game &g, int chapter) {
         check(g.mark() == Mark{uint8_t(chapter + 1), 0, Mark::FRESH}, "nach dem Kapitel wartet nicht das nächste");
         printf("  Spielstand Kapitel %d, Karte %d, Abschnitt %d: geschafft nach %.0f s, %d Neustarts, %d weitere Marken\n", chapter, act, stage, t, g.deaths, int(seen.size()) - 1);
     }
-    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : 0), "Zahl der Abschnitte");
+    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : chapter == 6 ? 10 : 0), "Zahl der Abschnitte");
 }
 
 // Titelbild: Zeilen, Auswahl und Sprache; die Maus dreht unabhängig von der Bildrate
@@ -435,9 +506,9 @@ static void menu(Game &g) {
 }
 
 int main(int argc, char **argv) {
-    static std::vector<uint8_t> data[6];
-    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin", "/war.bin"};
-    for (int act = 0; act < 6; ++act) {
+    static std::vector<uint8_t> data[7];
+    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin", "/war.bin", "/shore.bin"};
+    for (int act = 0; act < 7; ++act) {
         std::string path = std::string(argc > 1 ? argv[1] : ".") + names[act];
         FILE *f = fopen(path.c_str(), "rb");
         check(f, "Karte fehlt");
@@ -467,6 +538,7 @@ int main(int argc, char **argv) {
         printf("Spielstand Kapitel %d bestanden\n", c);
         return 0;
     }
+    if (argc > 2 && *argv[2] == '6') { sixth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 6 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '5') { fifth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 5 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '4') { fourth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 4 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '3') { third(g); puts("Kapitel 3 bestanden"); return 0; }

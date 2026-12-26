@@ -47,8 +47,16 @@ FIFTH = """things5.tex:things.tex church.tex:house.tex rubble.tex autumn.tex:fir
     stonewall0.msh stonewall1.msh fence0.msh fence1.msh haybale0.msh haybale1.msh cart50.msh cannon0.msh cannon1.msh kegs0.msh camp50.msh logs50.msh sabre0.msh:sword0.msh sabre1.msh:sword1.msh sabre2.msh:sword2.msh nock_r.msh
     brownbess0.msh brownbess1.msh brownbess2.msh brownbess3.msh brownbess_l.msh brownbess_r.msh
     clash.wav block.wav cut.wav gallop.wav neigh.wav cheer.wav shout.wav agony2.wav tearing.wav wind.wav thunk.wav din5.wav:din.wav musketshot.wav muskets.wav ramrod.wav cannonshot.wav shell.wav nebel.snm linie.snm marsch.snm""".split()
+# nur in Kapitel 6
+SIXTH = """things6.tex:things.tex concrete.tex:rubble.tex boards.tex:house.tex hedge.tex:fir.tex downs.tex:snow.tex strand.tex:ice.tex shadow6.tex:shadow.tex crowd6.tex:crowd.tex landser.tex:knight.tex gi.tex:artus.tex
+    head_ruiz.tex head_kowalski.tex head_dale.tex head_miller.tex head_ruiz.skn head_kowalski.skn head_dale.skn head_miller.skn landser.skn:knight.skn leutnant.skn:norman.skn shore.bin
+    shoak.msh:oak.msh shhedge.msh:maple.msh shsnag.msh:birch.msh shweed.msh:weed.msh seawall0.msh seawall1.msh wire0.msh revet0.msh revet1.msh casemate0.msh casemate1.msh casemate2.msh fieldgun0.msh fieldgun1.msh craft0.msh craft1.msh craft2.msh bowramp0.msh
+    shlog0.msh shsign0.msh shpost0.msh shbags0.msh shbags1.msh shcrates0.msh shcrates1.msh sherman0.msh sherman1.msh hedgehog0.msh hedgehog1.msh pillbox0.msh pillbox1.msh p470.msh p471.msh stump.msh
+    kar980.msh:ak.msh kar981.msh:ak_far.msh garand0.msh:brownbess0.msh garand1.msh:brownbess1.msh garand2.msh:brownbess2.msh garand2.msh:brownbess3.msh garand_l.msh:brownbess_l.msh garand_r.msh:brownbess_r.msh
+    thompson0.msh:sword0.msh thompson1.msh:sword1.msh thompson1.msh:sword2.msh thompson_r.msh:sword_r.msh thompson_l.msh:heater_l.msh mg420.msh:m60.msh mg42_l.msh:m60_l.msh mg42_r.msh:m60_r.msh
+    garandshot.wav ping.wav tommyshot.wav karshot.wav mgburst.wav rampfall.wav plane.wav shell.wav brandung.wav:wind.wav diesel.wav:rotor.wav din6.wav:din.wav agony.wav agony2.wav shout.wav horn.wav creak.wav bolts.wav tearing.wav splash.wav boom.wav ebbe.snm strand.snm""".split()
 # Vorstufen, die kein Kapitel braucht
-SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh""".split()
+SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh sandbags0.msh sandbags1.msh sandbags2.msh mg421.msh mk20.msh mk21.msh stick0.msh stick1.msh ammobox0.msh ammobox1.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh""".split()
 BOTH = """longneck.tex longneck.skn boom.wav""".split()
 
 
@@ -87,8 +95,10 @@ second = [f.split(":")[0] for f in SECOND]
 third = [f.split(":")[0] for f in THIRD]
 fourth = [f.split(":")[0] for f in FOURTH]
 fifth = [f.split(":")[0] for f in FIFTH]
-missing = [f for f in COMMON + second + third + fourth + fifth + SPARE + BOTH if f not in every]
+sixth = [f.split(":")[0] for f in SIXTH]
+missing = [f for f in COMMON + second + third + fourth + fifth + sixth + SPARE + BOTH if f not in every]
 assert not missing, missing
-own = [f for f in third + fourth + fifth if f not in ("agony2.wav",)]              # was sonst kein Kapitel hat
+ALSO = "agony.wav agony2.wav boom.wav stump.msh head_ruiz.tex head_kowalski.tex head_dale.tex head_miller.tex head_ruiz.skn head_kowalski.skn head_dale.skn head_miller.skn".split()      # auch in Kapitel 1
+own = [f for f in third + fourth + fifth + sixth if f not in ALSO]              # was sonst kein Kapitel hat
 first = [f for f in every if f not in COMMON + second + own + SPARE]
-pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"]), pack("kapitel5", FIFTH + ["boom.wav"])))
+pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"]), pack("kapitel5", FIFTH + ["boom.wav"]), pack("kapitel6", SIXTH)))
