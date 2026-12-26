@@ -30,6 +30,7 @@
 #include "content/fetch.h"
 #include "content/urldb.h"
 #include "css/utils.h"
+#include "css/select.h"
 #include "css/hints.h"
 #include "desktop/gui_internal.h"
 #include "desktop/browser_private.h"
@@ -3052,6 +3053,14 @@ METHOD(d_computed)
 	if (name == NULL)
 		return JS_EXCEPTION;
 	box = place_box(t, n);
+	if (name[0] == '-' && name[1] == '-') {
+		size_t l = 0;
+		char *v = nscss_custom_property(n, name, &l);
+		JSValue s = JS_NewStringLen(ctx, v != NULL ? v : "", l);
+		free(v);
+		JS_FreeCString(ctx, name);
+		return s;
+	}
 	if (box == NULL || box->style == NULL) {
 		if (strcmp(name, "display") == 0 && t->c->had_initial_layout) {
 			r = "none";

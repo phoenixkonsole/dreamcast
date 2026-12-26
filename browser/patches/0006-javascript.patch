@@ -56,10 +56,10 @@ index cb1f0ff..963f037 100644
  	CSS_N_PROPERTIES
  };
 diff --git a/libcss/include/libcss/select.h b/libcss/include/libcss/select.h
-index 25317e5..db87f46 100644
+index 25317e5..f2d501b 100644
 --- a/libcss/include/libcss/select.h
 +++ b/libcss/include/libcss/select.h
-@@ -223,6 +223,13 @@ css_error css_select_style(css_select_ctx *ctx, void *node,
+@@ -223,6 +223,21 @@ css_error css_select_style(css_select_ctx *ctx, void *node,
  		const css_media *media, const css_stylesheet *inline_style,
  		css_select_handler *handler, void *pw,
  		css_select_results **result);
@@ -70,9 +70,75 @@ index 25317e5..db87f46 100644
 +css_error css_select_from_node_data(const void *libcss_node_data,
 +		css_select_results **result);
 +
++/**
++ * The value of a custom property (with both dashes) of a node.
++ *
++ * \param value  the caller must not unref it; NULL if there is none
++ */
++css_error css_node_data_custom_property(const void *libcss_node_data,
++		lwc_string *name, lwc_string **value);
++
  css_error css_select_results_destroy(css_select_results *results);
  
  css_error css_select_font_faces(css_select_ctx *ctx,
+diff --git a/libcss/include/libcss/types.h b/libcss/include/libcss/types.h
+index 3fb28d3..2f4ea6a 100644
+--- a/libcss/include/libcss/types.h
++++ b/libcss/include/libcss/types.h
+@@ -99,6 +99,9 @@ typedef enum css_unit {
+ 	CSS_UNIT_VMAX               = 0x10,
+ 	CSS_UNIT_Q                  = 0x11,
+ 
++	CSS_UNIT_CALC               = 0x12,	/* calc() without percentages */
++	CSS_UNIT_CALC_PCT           = 0x13,	/* calc() with percentages */
++
+ 	CSS_UNIT_PCT                = 0x15,	/* Percentage */
+ 
+ 	CSS_UNIT_DEG                = 0x16,
+diff --git a/libcss/include/libcss/unit.h b/libcss/include/libcss/unit.h
+index 67194c1..34887ac 100644
+--- a/libcss/include/libcss/unit.h
++++ b/libcss/include/libcss/unit.h
+@@ -148,6 +148,24 @@ css_fixed css_unit_len2device_px(
+ 		const css_fixed length,
+ 		const css_unit unit);
+ 
++/** Whether a length depends on the size of something around it */
++static inline bool css_unit_is_percentage(const css_unit unit)
++{
++	return unit == CSS_UNIT_PCT || unit == CSS_UNIT_CALC_PCT;
++}
++
++/**
++ * Convert a length that may have percentages in it to device pixels.
++ *
++ * \param[in]  whole   What 100% are, in device pixels.
++ */
++css_fixed css_unit_part2device_px(
++		const css_computed_style *style,
++		const css_unit_ctx *ctx,
++		const css_fixed length,
++		const css_unit unit,
++		const css_fixed whole);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/libcss/src/bytecode/bytecode.h b/libcss/src/bytecode/bytecode.h
+index ccfdcac..e060caa 100644
+--- a/libcss/src/bytecode/bytecode.h
++++ b/libcss/src/bytecode/bytecode.h
+@@ -55,8 +55,10 @@ typedef enum unit {
+ 	UNIT_VMIN = (1u << 8) + 15,
+ 	UNIT_VMAX = (1u << 8) + 16,
+ 	UNIT_Q    = (1u << 8) + 17,
++	UNIT_CALC = (1u << 8) + 18,	/* see parse/calc.h */
+ 
+ 	UNIT_PCT = (1 << 9),
++	UNIT_CALC_PCT = (1 << 9) + 1,
+ 
+ 	UNIT_ANGLE = (1 << 10),
+ 	UNIT_DEG  = (1 << 10) + 0,
 diff --git a/libcss/src/bytecode/opcodes.h b/libcss/src/bytecode/opcodes.h
 index 7a1377b..e465f56 100644
 --- a/libcss/src/bytecode/opcodes.h
@@ -96,6 +162,772 @@ index 7a1377b..e465f56 100644
  enum op_widows {
  	WIDOWS_SET			= 0x0080
  };
+diff --git a/libcss/src/lex/lex.c b/libcss/src/lex/lex.c
+index 5269db3..8ba45e0 100644
+--- a/libcss/src/lex/lex.c
++++ b/libcss/src/lex/lex.c
+@@ -636,6 +636,11 @@ css_error CDCOrIdentOrFunctionOrNPD(css_lexer *lexer, css_token **token)
+ 			APPEND(lexer, cptr, clen);
+ 
+ 			t->type = CSS_TOKEN_CDC;
++		} else if (startNMStart(c) || isDigit(c) || c == '-') {
++			/* the name of a custom property */
++			lexer->state = sIDENT;
++			lexer->substate = 0;
++			return IdentOrFunction(lexer, token);
+ 		} else {
+ 			/* Remove the '-' we read above */
+ 			lexer->bytesReadForToken -= 1;
+diff --git a/libcss/src/parse/Makefile b/libcss/src/parse/Makefile
+index 6d11096..4d57429 100644
+--- a/libcss/src/parse/Makefile
++++ b/libcss/src/parse/Makefile
+@@ -1,4 +1,4 @@
+ # Sources
+-DIR_SOURCES := parse.c language.c important.c propstrings.c font_face.c mq.c
++DIR_SOURCES := parse.c language.c important.c propstrings.c font_face.c mq.c calc.c var.c
+ 
+ include $(NSBUILD)/Makefile.subdir
+diff --git a/libcss/src/parse/calc.c b/libcss/src/parse/calc.c
+new file mode 100644
+index 0000000..24abac1
+--- /dev/null
++++ b/libcss/src/parse/calc.c
+@@ -0,0 +1,483 @@
++/*
++ * This file is part of LibCSS.
++ * Licensed under the MIT License,
++ *                http://www.opensource.org/licenses/mit-license.php
++ */
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <strings.h>
++
++#include "bytecode/bytecode.h"
++#include "lex/lex.h"
++#include "parse/calc.h"
++#include "parse/properties/utils.h"
++#include "select/helpers.h"
++
++#define MAX_OPS 64
++#define MAX_DEPTH 24
++#define MAX_CALCS 4096
++#define BUCKETS 256
++
++enum { OP_LEN, OP_SCALE, OP_ADD, OP_MIN, OP_MAX };
++
++/** One step for a machine with a stack */
++struct op {
++	uint16_t op;
++	uint16_t unit;		/**< css_unit */
++	float v;
++};
++
++struct calc {
++	uint16_t n;
++	uint16_t next;		/**< in the bucket, index + 1 */
++	uint32_t hash;
++	struct op ops[];
++};
++
++static struct calc **calcs;
++static uint32_t n_calcs, room_calcs;
++static uint16_t buckets[BUCKETS];
++
++struct parse {
++	const parserutils_vector *vector;
++	int32_t ctx;
++	int depth;
++	int n;
++	struct op ops[MAX_OPS];
++};
++
++/** A part of a calculation: its steps go from start to the end */
++struct part {
++	int start;
++	bool single;		/**< only one step, OP_LEN */
++	uint32_t unit;		/**< 0 for a number, UNIT_LENGTH for a mix */
++};
++
++static const struct {
++	uint32_t from, to;
++	float factor;
++} same_units[] = {
++	{ UNIT_IN, UNIT_PX, 96 }, { UNIT_CM, UNIT_PX, 96 / 2.54f },
++	{ UNIT_MM, UNIT_PX, 96 / 25.4f }, { UNIT_Q, UNIT_PX, 96 / 101.6f },
++	{ UNIT_PT, UNIT_PX, 96 / 72.f }, { UNIT_PC, UNIT_PX, 16 },
++	{ UNIT_GRAD, UNIT_DEG, 0.9f }, { UNIT_RAD, UNIT_DEG, 57.29578f },
++	{ UNIT_TURN, UNIT_DEG, 360 }, { UNIT_S, UNIT_MS, 1000 },
++	{ UNIT_KHZ, UNIT_HZ, 1000 },
++};
++
++static const struct {
++	uint32_t unit;
++	const char *name;
++} unit_names[] = {
++	{ UNIT_PX, "px" }, { UNIT_EM, "em" }, { UNIT_REM, "rem" },
++	{ UNIT_VW, "vw" }, { UNIT_VH, "vh" }, { UNIT_EX, "ex" },
++	{ UNIT_CH, "ch" }, { UNIT_LH, "lh" }, { UNIT_VI, "vi" },
++	{ UNIT_VB, "vb" }, { UNIT_VMIN, "vmin" }, { UNIT_VMAX, "vmax" },
++	{ UNIT_DEG, "deg" }, { UNIT_MS, "ms" }, { UNIT_HZ, "Hz" },
++};
++
++static bool named(const css_token *t, const char *name)
++{
++	size_t n = strlen(name);
++
++	return t->idata != NULL && lwc_string_length(t->idata) == n &&
++		strncasecmp(lwc_string_data(t->idata), name, n) == 0;
++}
++
++static bool is_calc(const css_token *t)
++{
++	return t->type == CSS_TOKEN_FUNCTION && (named(t, "calc") ||
++		named(t, "min") || named(t, "max") || named(t, "clamp") ||
++		named(t, "-webkit-calc"));
++}
++
++static const css_token *next(struct parse *p)
++{
++	const css_token *t;
++
++	do {
++		t = parserutils_vector_iterate(p->vector, &p->ctx);
++	} while (t != NULL && t->type == CSS_TOKEN_S);
++	return t;
++}
++
++static bool take(struct parse *p, char c)
++{
++	int32_t was = p->ctx;
++
++	if (tokenIsChar(next(p), c))
++		return true;
++	p->ctx = was;
++	return false;
++}
++
++static bool emit(struct parse *p, int op, float v)
++{
++	if (p->n == MAX_OPS)
++		return false;
++	p->ops[p->n].op = op;
++	p->ops[p->n].unit = 0;
++	p->ops[p->n++].v = v;
++	return true;
++}
++
++static bool length_like(uint32_t unit)
++{
++	return (unit & (UNIT_LENGTH | UNIT_PCT)) != 0;
++}
++
++/** Put two parts of the same kind together, the second one follows the first */
++static bool join(struct parse *p, struct part *a, const struct part *b, int op)
++{
++	float *x = &p->ops[a->start].v, y = p->ops[b->start].v;
++
++	if (a->single && b->single && a->unit == b->unit) {
++		if (op == OP_ADD)
++			*x += y;
++		else if (op == OP_MIN ? y < *x : y > *x)
++			*x = y;
++		p->n = a->start + 1;
++		return true;
++	}
++	if (!length_like(a->unit) || !length_like(b->unit))
++		return false;
++	a->single = false;
++	a->unit = UNIT_LENGTH;
++	return emit(p, op, 0);
++}
++
++static bool scale(struct parse *p, struct part *a, float v)
++{
++	if (a->single) {
++		p->ops[a->start].v *= v;
++		return true;
++	}
++	return emit(p, OP_SCALE, v);
++}
++
++static bool sum(struct parse *p, struct part *a);
++
++static bool function(struct parse *p, const css_token *t, struct part *a)
++{
++	struct part b, c;
++
++	if (named(t, "calc") || named(t, "-webkit-calc"))
++		return sum(p, a) && take(p, ')');
++	if (named(t, "clamp")) {
++		return sum(p, a) && take(p, ',') && sum(p, &b) &&
++				take(p, ',') && sum(p, &c) && take(p, ')') &&
++				join(p, &b, &c, OP_MIN) &&
++				join(p, a, &b, OP_MAX);
++	}
++	if (named(t, "min") || named(t, "max")) {
++		if (!sum(p, a))
++			return false;
++		while (take(p, ','))
++			if (!sum(p, &b) || !join(p, a, &b,
++					named(t, "min") ? OP_MIN : OP_MAX))
++				return false;
++		return take(p, ')');
++	}
++	return false;
++}
++
++static bool value(struct parse *p, struct part *a)
++{
++	const css_token *t = next(p);
++	size_t used = 0, i;
++	const char *s;
++	float v;
++
++	if (t == NULL)
++		return false;
++	if (tokenIsChar(t, '('))
++		return sum(p, a) && take(p, ')');
++	if (t->type == CSS_TOKEN_FUNCTION)
++		return function(p, t, a);
++
++	a->start = p->n;
++	a->single = true;
++	a->unit = 0;
++	if (t->type == CSS_TOKEN_IDENT) {
++		if (named(t, "pi"))
++			return emit(p, OP_LEN, 3.14159265f);
++		if (named(t, "e"))
++			return emit(p, OP_LEN, 2.71828183f);
++		if (named(t, "infinity"))
++			return emit(p, OP_LEN, 1e9f);
++		if (named(t, "-infinity"))
++			return emit(p, OP_LEN, -1e9f);
++		return false;
++	}
++	if (t->type != CSS_TOKEN_NUMBER && t->type != CSS_TOKEN_PERCENTAGE &&
++			t->type != CSS_TOKEN_DIMENSION)
++		return false;
++
++	v = FIXTOFLT(css__number_from_lwc_string(t->idata, false, &used));
++	s = lwc_string_data(t->idata);
++	if (used < 16) {
++		/* more digits than there are in a css_fixed */
++		char number[16];
++		memcpy(number, s, used);
++		number[used] = 0;
++		v = strtof(number, NULL);
++	}
++	if (t->type == CSS_TOKEN_PERCENTAGE) {
++		a->unit = UNIT_PCT;
++	} else if (t->type == CSS_TOKEN_DIMENSION) {
++		if (css__parse_unit_keyword(s + used,
++				lwc_string_length(t->idata) - used,
++				&a->unit) != CSS_OK ||
++				a->unit == UNIT_CALC || a->unit == UNIT_CALC_PCT)
++			return false;
++		for (i = 0; i < N_ELEMENTS(same_units); i++) {
++			if (same_units[i].from == a->unit) {
++				a->unit = same_units[i].to;
++				v *= same_units[i].factor;
++				break;
++			}
++		}
++	}
++	if (!emit(p, OP_LEN, v))
++		return false;
++	p->ops[a->start].unit = css__to_css_unit(a->unit);
++	return true;
++}
++
++static bool product(struct parse *p, struct part *a)
++{
++	if (!value(p, a))
++		return false;
++	for (;;) {
++		struct part b;
++		bool divide = take(p, '/');
++		float v;
++
++		if (!divide && !take(p, '*'))
++			return true;
++		if (!value(p, &b))
++			return false;
++		if (b.unit == 0) {
++			v = p->ops[b.start].v;
++			p->n = b.start;
++			if (divide && v == 0)
++				return false;
++			if (!scale(p, a, divide ? 1 / v : v))
++				return false;
++		} else if (a->unit == 0 && !divide) {
++			/* the number is in front of what it goes with */
++			v = p->ops[a->start].v;
++			p->n--;
++			memmove(&p->ops[a->start], &p->ops[b.start],
++				(p->n - a->start) * sizeof(p->ops[0]));
++			b.start = a->start;
++			*a = b;
++			if (!scale(p, a, v))
++				return false;
++		} else {
++			return false;
++		}
++	}
++}
++
++static bool sum(struct parse *p, struct part *a)
++{
++	bool ok = ++p->depth < MAX_DEPTH && product(p, a);
++
++	while (ok) {
++		struct part b;
++		bool minus = take(p, '-');
++
++		if (!minus && !take(p, '+'))
++			break;
++		ok = product(p, &b) && (!minus || scale(p, &b, -1)) &&
++				join(p, a, &b, OP_ADD);
++	}
++	p->depth--;
++	return ok;
++}
++
++/** Find or add the steps in the table, -1 if it is full */
++static int intern(const struct parse *p)
++{
++	uint32_t hash = 2166136261u;
++	const uint8_t *s = (const uint8_t *) p->ops;
++	size_t i, size = p->n * sizeof(p->ops[0]);
++	struct calc *c;
++
++	for (i = 0; i < size; i++)
++		hash = (hash ^ s[i]) * 16777619u;
++	for (i = buckets[hash % BUCKETS]; i != 0; i = c->next) {
++		c = calcs[i - 1];
++		if (c->hash == hash && c->n == p->n &&
++				memcmp(c->ops, p->ops, size) == 0)
++			return i - 1;
++	}
++	if (n_calcs == MAX_CALCS)
++		return -1;
++	if (n_calcs == room_calcs) {
++		struct calc **more = realloc(calcs,
++				(room_calcs + 64) * sizeof(*more));
++		if (more == NULL)
++			return -1;
++		calcs = more;
++		room_calcs += 64;
++	}
++	c = malloc(sizeof(*c) + size);
++	if (c == NULL)
++		return -1;
++	c->n = p->n;
++	c->hash = hash;
++	c->next = buckets[hash % BUCKETS];
++	memcpy(c->ops, p->ops, size);
++	calcs[n_calcs++] = c;
++	buckets[hash % BUCKETS] = n_calcs;
++	return n_calcs - 1;
++}
++
++/** Work out a calculation; its first token has been taken */
++static bool calculate(struct parse *p, const css_token *t, css_token *result)
++{
++	struct part a;
++	char text[40];
++	int n, i;
++
++	p->depth = p->n = 0;
++	if (!function(p, t, &a))
++		return false;
++
++	/* a size below zero is none, but only if it was calculated */
++	if (a.single && (p->ops[0].v >= 0 || !length_like(a.unit))) {
++		float v = p->ops[0].v;
++
++		if (v > 2e6f)
++			v = 2e6f;
++		else if (v < -2e6f)
++			v = -2e6f;
++		n = snprintf(text, 24, "%.4f", v);
++		while (text[n - 1] == '0')
++			n--;
++		if (text[n - 1] == '.')
++			n--;
++		if (a.unit == 0) {
++			result->type = CSS_TOKEN_NUMBER;
++		} else if (a.unit == UNIT_PCT) {
++			result->type = CSS_TOKEN_PERCENTAGE;
++		} else {
++			result->type = CSS_TOKEN_DIMENSION;
++			for (i = 0; unit_names[i].unit != a.unit; )
++				if (++i == N_ELEMENTS(unit_names))
++					return false;
++			strcpy(text + n, unit_names[i].name);
++			n += strlen(unit_names[i].name);
++		}
++	} else {
++		int index = intern(p), mark = CALC_MARK;
++
++		if (index < 0)
++			return false;
++		for (i = 0; i < p->n; i++)
++			if (p->ops[i].op == OP_LEN &&
++					p->ops[i].unit == CSS_UNIT_PCT)
++				mark = CALC_PCT_MARK;
++		result->type = CSS_TOKEN_DIMENSION;
++		/* never 0, that is a length some look for */
++		n = snprintf(text, sizeof(text), "%d%c", index + 1, mark);
++	}
++	result->data.data = NULL;
++	result->data.len = 0;
++	return lwc_intern_string(text, n, &result->idata) == lwc_error_ok;
++}
++
++css_error css__calc_rewrite(const parserutils_vector *in,
++		parserutils_vector **out)
++{
++	parserutils_vector *v;
++	const css_token *t;
++	struct parse p;
++	int32_t ctx = 0;
++
++	*out = NULL;
++	while ((t = parserutils_vector_iterate(in, &ctx)) != NULL)
++		if (is_calc(t))
++			break;
++	if (t == NULL)
++		return CSS_OK;
++
++	if (parserutils_vector_create(sizeof(css_token), 16, &v) !=
++			PARSERUTILS_OK)
++		return CSS_NOMEM;
++	p.vector = in;
++	p.ctx = 0;
++	while ((t = parserutils_vector_iterate(in, &p.ctx)) != NULL) {
++		css_token copy = *t;
++
++		if (is_calc(t)) {
++			if (!calculate(&p, t, &copy)) {
++				css__calc_free(v);
++				return CSS_INVALID;
++			}
++		} else if (copy.idata != NULL) {
++			copy.idata = lwc_string_ref(copy.idata);
++		}
++		if (parserutils_vector_append(v, &copy) != PARSERUTILS_OK) {
++			if (copy.idata != NULL)
++				lwc_string_unref(copy.idata);
++			css__calc_free(v);
++			return CSS_NOMEM;
++		}
++	}
++	*out = v;
++	return CSS_OK;
++}
++
++void css__calc_free(parserutils_vector *vector)
++{
++	const css_token *t;
++	int32_t ctx = 0;
++
++	if (vector == NULL)
++		return;
++	while ((t = parserutils_vector_iterate(vector, &ctx)) != NULL)
++		if (t->idata != NULL)
++			lwc_string_unref(t->idata);
++	parserutils_vector_destroy(vector);
++}
++
++float css__calc_eval(css_fixed index, css__calc_leaf leaf, void *pw)
++{
++	uint32_t i = FIXTOINT(index) - 1;
++	const struct op *o, *end;
++	float stack[MAX_OPS], *top = stack - 1;
++
++	if (i >= n_calcs)
++		return 0;
++	o = calcs[i]->ops;
++	for (end = o + calcs[i]->n; o < end; o++) {
++		switch (o->op) {
++		case OP_LEN:
++			*++top = leaf(o->v, o->unit, pw);
++			break;
++		case OP_SCALE:
++			*top *= o->v;
++			break;
++		case OP_ADD:
++			top--;
++			top[0] += top[1];
++			break;
++		case OP_MIN:
++			top--;
++			if (top[1] < top[0])
++				top[0] = top[1];
++			break;
++		case OP_MAX:
++			top--;
++			if (top[1] > top[0])
++				top[0] = top[1];
++			break;
++		}
++	}
++	return *top > 1e6f ? 1e6f : *top < -1e6f ? -1e6f : *top;
++}
+diff --git a/libcss/src/parse/calc.h b/libcss/src/parse/calc.h
+new file mode 100644
+index 0000000..3d6b649
+--- /dev/null
++++ b/libcss/src/parse/calc.h
+@@ -0,0 +1,40 @@
++/*
++ * This file is part of LibCSS.
++ * Licensed under the MIT License,
++ *                http://www.opensource.org/licenses/mit-license.php
++ *
++ * calc(), min(), max() and clamp() in all properties.
++ *
++ * Before a property is parsed its calculations are replaced by one token. Most
++ * can be worked out at once and become a plain number or length. The others
++ * (100% - 20px) go into a table and become a length with the unit UNIT_CALC, or
++ * UNIT_CALC_PCT if there is a percentage in it, and the index as its value.
++ */
++#ifndef css_parse_calc_h_
++#define css_parse_calc_h_
++
++#include <parserutils/utils/vector.h>
++#include <libcss/errors.h>
++#include <libcss/types.h>
++
++/* what no page can write follows the index in the token */
++#define CALC_MARK 1
++#define CALC_PCT_MARK 2
++
++/**
++ * Replace the calculations in a declaration.
++ *
++ * \param out  the new vector for css__calc_free(), NULL when there is nothing
++ *             to replace
++ * \return CSS_INVALID if one of them is wrong
++ */
++css_error css__calc_rewrite(const parserutils_vector *in,
++		parserutils_vector **out);
++void css__calc_free(parserutils_vector *vector);
++
++/** One length or percentage in pixels */
++typedef float (*css__calc_leaf)(float value, css_unit unit, void *pw);
++
++float css__calc_eval(css_fixed index, css__calc_leaf leaf, void *pw);
++
++#endif
+diff --git a/libcss/src/parse/language.c b/libcss/src/parse/language.c
+index 936ab3d..9982aa1 100644
+--- a/libcss/src/parse/language.c
++++ b/libcss/src/parse/language.c
+@@ -12,11 +12,13 @@
+ 
+ #include "stylesheet.h"
+ #include "lex/lex.h"
++#include "parse/calc.h"
+ #include "parse/font_face.h"
+ #include "parse/important.h"
+ #include "parse/language.h"
+ #include "parse/mq.h"
+ #include "parse/parse.h"
++#include "parse/var.h"
+ #include "parse/propstrings.h"
+ #include "parse/properties/properties.h"
+ #include "parse/properties/utils.h"
+@@ -1842,15 +1844,71 @@ css_error parseSelectorList(css_language *c, const parserutils_vector *vector,
+  * Property parsing functions						      *
+  ******************************************************************************/
+ 
++/* Exported function, documented in parse/language.h */
++css_error css__parse_property_value(css_language *c, uint32_t property,
++		const parserutils_vector *vector, int32_t *ctx,
++		css_style *style)
++{
++	css_prop_handler handler = property_handlers[property];
++	parserutils_vector *plain = NULL;
++	uint8_t flags = 0;
++	css_error error;
++
++	assert(handler != NULL);
++
++	/* the layout works out the calculations in the tracks of a grid */
++	switch (property + FIRST_PROP) {
++	case GRID_TEMPLATE_COLUMNS: case GRID_TEMPLATE_ROWS:
++	case GRID_AUTO_COLUMNS: case GRID_AUTO_ROWS:
++	case GRID: case GRID_TEMPLATE:
++		break;
++	default:
++		error = css__calc_rewrite(vector, &plain);
++		if (error != CSS_OK)
++			return error;
++	}
++	if (plain != NULL)
++		vector = plain;
++	error = handler(c, vector, ctx, style);
++
++	/* Determine if this declaration is important or not */
++	if (error == CSS_OK)
++		error = css__parse_important(c, vector, ctx, &flags);
++
++	if (error == CSS_OK) {
++		/* Ensure that we've exhausted all the input */
++		consumeWhitespace(vector, ctx);
++		if (parserutils_vector_iterate(vector, ctx) != NULL)
++			error = CSS_INVALID;
++	}
++
++	/* If it's important, then mark the style appropriately */
++	if (error == CSS_OK && flags != 0)
++		css__make_style_important(style);
++
++	css__calc_free(plain);
++	return error;
++}
++
+ css_error parseProperty(css_language *c, const css_token *property,
+ 		const parserutils_vector *vector, int32_t *ctx, css_rule *rule)
+ {
+ 	css_error error;
+-	css_prop_handler handler = NULL;
+ 	int i = 0;
+-	uint8_t flags = 0;
+ 	css_style *style = NULL;
+-	const css_token *token;
++
++	if (css__is_custom_name(property->idata)) {
++		error = css__stylesheet_style_create(c->sheet, &style);
++		if (error != CSS_OK)
++			return error;
++		error = css__parse_custom(c, property->idata, vector, ctx,
++				style);
++		if (error != CSS_OK) {
++			css__stylesheet_style_destroy(style);
++			return error;
++		}
++		goto append;
++	}
+ 
+ 	/* Find property index */
+ 	/** \todo improve on this linear search */
+@@ -1864,10 +1922,6 @@ css_error parseProperty(css_language *c, const css_token *property,
+ 	if (i == LAST_PROP + 1)
+ 		return CSS_INVALID;
+ 
+-	/* Get handler */
+-	handler = property_handlers[i - FIRST_PROP];
+-	assert(handler != NULL);
+-
+ 	/* allocate style */
+ 	error = css__stylesheet_style_create(c->sheet, &style);
+ 	if (error != CSS_OK)
+@@ -1875,33 +1929,24 @@ css_error parseProperty(css_language *c, const css_token *property,
+ 
+ 	assert (style != NULL);
+ 
+-	/* Call the handler */
+-	error = handler(c, vector, ctx, style);
+-	if (error != CSS_OK) {
+-		css__stylesheet_style_destroy(style);
+-		return error;
++	if (css__has_var(vector, *ctx)) {
++		error = css__parse_var(c, i - FIRST_PROP, vector, ctx, style);
++		if (error != CSS_OK) {
++			css__stylesheet_style_destroy(style);
++			return error;
++		}
++		goto append;
+ 	}
+ 
+-	/* Determine if this declaration is important or not */
+-	error = css__parse_important(c, vector, ctx, &flags);
++	/* Call the handler */
++	error = css__parse_property_value(c, i - FIRST_PROP, vector, ctx,
++			style);
+ 	if (error != CSS_OK) {
+ 		css__stylesheet_style_destroy(style);
+ 		return error;
+ 	}
+ 
+-	/* Ensure that we've exhausted all the input */
+-	consumeWhitespace(vector, ctx);
+-	token = parserutils_vector_iterate(vector, ctx);
+-	if (token != NULL) {
+-		/* Trailing junk, so discard declaration */
+-                css__stylesheet_style_destroy(style);
+-		return CSS_INVALID;
+-	}
+-
+-	/* If it's important, then mark the style appropriately */
+-	if (flags != 0)
+-		css__make_style_important(style);
+-
++append:
+ 	/* Append style to rule */
+ 	error = css__stylesheet_rule_append_style(c->sheet, rule, style);
+ 	if (error != CSS_OK) {
+diff --git a/libcss/src/parse/language.h b/libcss/src/parse/language.h
+index 81a096a..dd694a4 100644
+--- a/libcss/src/parse/language.h
++++ b/libcss/src/parse/language.h
+@@ -18,6 +18,8 @@
+ #include "parse/parse.h"
+ #include "parse/propstrings.h"
+ 
++typedef struct css_style css_style;
++
+ /**
+  * CSS namespace mapping
+  */
+@@ -54,6 +56,15 @@ css_error css__language_create(css_stylesheet *sheet, css_parser *parser,
+ 		void **language);
+ css_error css__language_destroy(css_language *language);
+ 
++/**
++ * Parse the value of a property up to the end of the declaration.
++ *
++ * \param property  its number, the first one is 0
++ */
++css_error css__parse_property_value(css_language *c, uint32_t property,
++		const parserutils_vector *vector, int32_t *ctx,
++		css_style *style);
++
+ /******************************************************************************
+  * Helper functions                                                           *
+  ******************************************************************************/
+diff --git a/libcss/src/parse/parse.c b/libcss/src/parse/parse.c
+index d7cb357..757dec5 100644
+--- a/libcss/src/parse/parse.c
++++ b/libcss/src/parse/parse.c
+@@ -17,6 +17,7 @@
+ 
+ #include "charset/detect.h"
+ #include "lex/lex.h"
++#include "parse/var.h"
+ #include "parse/parse.h"
+ #include "utils/parserutilserror.h"
+ #include "utils/utils.h"
+@@ -1729,6 +1730,14 @@ css_error parseValue1(css_parser *parser)
+ 				lwc_string_length(token->idata) == 1 &&
+ 				(lwc_string_data(token->idata)[0] == ';' ||
+ 				lwc_string_data(token->idata)[0] == '}')) {
++			const css_token *name =
++				parserutils_vector_peek(parser->tokens, 0);
++
++			/* --name: ; is an empty custom property */
++			if (name != NULL && name->type == CSS_TOKEN_IDENT &&
++					css__is_custom_name(name->idata))
++				return done(parser);
++
+ 			/* Parse error */
+ 			parser->parseError = true;
+ 
 diff --git a/libcss/src/parse/properties/Makefile b/libcss/src/parse/properties/Makefile
 index df84d49..dfd79cf 100644
 --- a/libcss/src/parse/properties/Makefile
@@ -108,6 +940,19 @@ index df84d49..dfd79cf 100644
  	list_style.c			\
  	list_style_type.c		\
  	margin.c			\
+diff --git a/libcss/src/parse/properties/border_width.c b/libcss/src/parse/properties/border_width.c
+index b11ca05..2bcb36a 100644
+--- a/libcss/src/parse/properties/border_width.c
++++ b/libcss/src/parse/properties/border_width.c
+@@ -99,7 +99,7 @@ css_error css__parse_border_width(css_language *c,
+ 
+ 			error = css__parse_unit_specifier(c, vector, ctx, UNIT_PX, &side_length[side_count], &side_unit[side_count]);
+ 			if (error == CSS_OK) {
+-				if (side_unit[side_count] == UNIT_PCT ||
++				if (side_unit[side_count] & UNIT_PCT ||
+ 				    side_unit[side_count] & UNIT_ANGLE ||
+ 				    side_unit[side_count] & UNIT_TIME ||
+ 				    side_unit[side_count] & UNIT_FREQ) {
 diff --git a/libcss/src/parse/properties/flex.c b/libcss/src/parse/properties/flex.c
 index a29309b..fc26c45 100644
 --- a/libcss/src/parse/properties/flex.c
@@ -143,6 +988,19 @@ index a29309b..fc26c45 100644
  		error = css__stylesheet_style_append(grow_style, grow_num);
  		if (error != CSS_OK)
  			goto css__parse_flex_cleanup;
+diff --git a/libcss/src/parse/properties/font.c b/libcss/src/parse/properties/font.c
+index 16a6cc4..f71d309 100644
+--- a/libcss/src/parse/properties/font.c
++++ b/libcss/src/parse/properties/font.c
+@@ -37,6 +37,8 @@ static inline uint32_t css__to_parse_unit(css_unit u)
+ 	case CSS_UNIT_VMIN: return UNIT_VMIN;
+ 	case CSS_UNIT_VMAX: return UNIT_VMAX;
+ 	case CSS_UNIT_Q:    return UNIT_Q;
++	case CSS_UNIT_CALC: return UNIT_CALC;
++	case CSS_UNIT_CALC_PCT: return UNIT_CALC_PCT;
+ 	case CSS_UNIT_PCT:  return UNIT_PCT;
+ 	case CSS_UNIT_DEG:  return UNIT_DEG;
+ 	case CSS_UNIT_GRAD: return UNIT_GRAD;
 diff --git a/libcss/src/parse/properties/grid.c b/libcss/src/parse/properties/grid.c
 new file mode 100644
 index 0000000..9cb854f
@@ -768,6 +1626,389 @@ index 17b7f41..8be121a 100644
  #define UNIT_MASK_COLUMN_RULE_COLOR     (0)
  #define UNIT_MASK_COLUMN_RULE_STYLE     (0)
  #define UNIT_MASK_COLUMN_RULE_WIDTH     (UNIT_LENGTH)
+diff --git a/libcss/src/parse/properties/utils.c b/libcss/src/parse/properties/utils.c
+index e6ab872..12a7ffb 100644
+--- a/libcss/src/parse/properties/utils.c
++++ b/libcss/src/parse/properties/utils.c
+@@ -13,6 +13,7 @@
+ #include "bytecode/bytecode.h"
+ #include "bytecode/opcodes.h"
+ #include "parse/properties/properties.h"
++#include "parse/calc.h"
+ #include "parse/properties/utils.h"
+ #include "utils/parserutilserror.h"
+ 
+@@ -351,6 +352,132 @@ static void HSL_to_RGB(css_fixed hue, css_fixed sat, css_fixed lit, uint8_t *r,
+ #undef ORGB
+ }
+ 
++static uint8_t colour_byte(css_fixed v)
++{
++	int32_t i = FIXTOINT(v + F_0_5);
++
++	return i < 0 ? 0 : i > 255 ? 255 : i;
++}
++
++/**
++ * Parse rgb(), rgba(), hsl() or hsla() behind the bracket: three or four values
++ * with commas, or with spaces and a slash in front of the last one
++ */
++static bool parse_colour_function(css_language *c, lwc_string *name,
++		const parserutils_vector *vector, int32_t *ctx,
++		uint8_t *r, uint8_t *g, uint8_t *b, uint8_t *a)
++{
++	css_fixed v[4] = { 0, 0, 0, F_1 };
++	bool pct[4] = { false }, match, rgb, commas = false;
++	const css_token *token;
++	int n;
++
++	if (lwc_string_caseless_isequal(name, c->strings[RGB], &match) ==
++			lwc_error_ok && !match)
++		lwc_string_caseless_isequal(name, c->strings[RGBA], &match);
++	rgb = match;
++	if (!match && lwc_string_caseless_isequal(name, c->strings[HSL],
++			&match) == lwc_error_ok && !match)
++		lwc_string_caseless_isequal(name, c->strings[HSLA], &match);
++	if (!match)
++		return false;
++
++	for (n = 0; ; n++) {
++		size_t used = 0;
++
++		consumeWhitespace(vector, ctx);
++		token = parserutils_vector_iterate(vector, ctx);
++		if (token == NULL)
++			return false;
++		if (tokenIsChar(token, ')'))
++			break;
++		if (n == 4)
++			return false;
++		if (n > 0 && tokenIsChar(token, ',')) {
++			if (n == 1)
++				commas = true;
++			else if (!commas)
++				return false;
++		} else if (n > 0 && commas) {
++			return false;
++		} else if ((n == 3) != tokenIsChar(token, '/')) {
++			return false;
++		}
++		if (tokenIsChar(token, ',') || tokenIsChar(token, '/')) {
++			consumeWhitespace(vector, ctx);
++			token = parserutils_vector_iterate(vector, ctx);
++			if (token == NULL)
++				return false;
++		}
++
++		if (token->type == CSS_TOKEN_IDENT) {
++			if (lwc_string_caseless_isequal(token->idata,
++					c->strings[NONE], &match) !=
++					lwc_error_ok || !match)
++				return false;
++			if (n == 3)
++				v[n] = 0;
++			continue;
++		}
++		if (token->type != CSS_TOKEN_NUMBER &&
++				token->type != CSS_TOKEN_PERCENTAGE &&
++				(token->type != CSS_TOKEN_DIMENSION ||
++				 rgb || n > 0))
++			return false;
++		v[n] = css__number_from_lwc_string(token->idata, false, &used);
++		pct[n] = token->type == CSS_TOKEN_PERCENTAGE;
++		if (token->type == CSS_TOKEN_DIMENSION) {
++			uint32_t unit = 0;
++
++			if (css__parse_unit_keyword(
++					lwc_string_data(token->idata) + used,
++					lwc_string_length(token->idata) - used,
++					&unit) != CSS_OK)
++				return false;
++			switch (unit) {
++			case UNIT_DEG:
++				break;
++			case UNIT_GRAD:
++				v[n] = FMUL(v[n], FLTTOFIX(0.9));
++				break;
++			case UNIT_RAD:
++				v[n] = FMUL(v[n], FLTTOFIX(57.29578));
++				break;
++			case UNIT_TURN:
++				v[n] = FMUL(v[n], F_360);
++				break;
++			default:
++				return false;
++			}
++		} else if (used != lwc_string_length(token->idata)) {
++			return false;
++		}
++	}
++	if (n < 3)
++		return false;
++
++	*a = colour_byte(pct[3] ? FDIV(FMUL(v[3], F_255), F_100) :
++			FMUL(v[3], F_255));
++	if (rgb) {
++		for (n = 0; n < 3; n++)
++			if (pct[n])
++				v[n] = FDIV(FMUL(v[n], F_255), F_100);
++		*r = colour_byte(v[0]);
++		*g = colour_byte(v[1]);
++		*b = colour_byte(v[2]);
++	} else {
++		if (pct[0])
++			return false;
++		v[0] %= F_360;
++		if (v[0] < 0)
++			v[0] += F_360;
++		for (n = 1; n < 3; n++)
++			v[n] = v[n] < 0 ? 0 : v[n] > F_100 ? F_100 : v[n];
++		HSL_to_RGB(v[0], v[1], v[2], r, g, b);
++	}
++	return true;
++}
++
+ /**
+  * Parse a colour specifier
+  *
+@@ -441,222 +568,10 @@ css_error css__parse_colour_specifier(css_language *c,
+ 			goto invalid;
+ 	} else if (token->type == CSS_TOKEN_FUNCTION) {
+ 		uint8_t r = 0, g = 0, b = 0, a = 0xff;
+-		int colour_channels = 0;
+-
+-		if ((lwc_string_caseless_isequal(
+-				token->idata, c->strings[RGB],
+-				&match) == lwc_error_ok && match)) {
+-			colour_channels = 3;
+-		} else if ((lwc_string_caseless_isequal(
+-				token->idata, c->strings[RGBA],
+-				&match) == lwc_error_ok && match)) {
+-			colour_channels = 4;
+-		} if ((lwc_string_caseless_isequal(
+-				token->idata, c->strings[HSL],
+-				&match) == lwc_error_ok && match)) {
+-			colour_channels = 5;
+-		} else if ((lwc_string_caseless_isequal(
+-				token->idata, c->strings[HSLA],
+-				&match) == lwc_error_ok && match)) {
+-			colour_channels = 6;
+-		}
+-
+-		if (colour_channels == 3 || colour_channels == 4) {
+-			int i;
+-			css_token_type valid = CSS_TOKEN_NUMBER;
+-			uint8_t *components[4] = { &r, &g, &b, &a };
+-
+-			for (i = 0; i < colour_channels; i++) {
+-				uint8_t *component;
+-				css_fixed num;
+-				size_t consumed = 0;
+-				int32_t intval;
+-				bool int_only;
+-
+-				component = components[i];
+-
+-				consumeWhitespace(vector, ctx);
+-
+-				token = parserutils_vector_peek(vector, *ctx);
+-				if (token == NULL || (token->type !=
+-						CSS_TOKEN_NUMBER &&
+-						token->type !=
+-						CSS_TOKEN_PERCENTAGE))
+-					goto invalid;
+-
+-				if (i == 0)
+-					valid = token->type;
+-				else if (i < 3 && token->type != valid)
+-					goto invalid;
+-
+-				/* The alpha channel may be a float */
+-				if (i < 3)
+-					int_only = (valid == CSS_TOKEN_NUMBER);
+-				else
+-					int_only = false;
+-
+-				num = css__number_from_lwc_string(token->idata,
+-						int_only, &consumed);
+-				if (consumed != lwc_string_length(token->idata))
+-					goto invalid;
+-
+-				if (valid == CSS_TOKEN_NUMBER) {
+-					if (i == 3) {
+-						/* alpha channel */
+-						intval = FIXTOINT(
+-							FMUL(num, F_255));
+-					} else {
+-						/* colour channels */
+-						intval = FIXTOINT(num);
+-					}
+-				} else {
+-					intval = FIXTOINT(
+-						FDIV(FMUL(num, F_255), F_100));
+-				}
+-
+-				if (intval > 255)
+-					*component = 255;
+-				else if (intval < 0)
+-					*component = 0;
+-				else
+-					*component = intval;
+-
+-				parserutils_vector_iterate(vector, ctx);
+-
+-				consumeWhitespace(vector, ctx);
+-
+-				token = parserutils_vector_peek(vector, *ctx);
+-				if (token == NULL)
+-					goto invalid;
+-
+-				if (i != (colour_channels - 1) &&
+-						tokenIsChar(token, ',')) {
+-					parserutils_vector_iterate(vector, ctx);
+-				} else if (i == (colour_channels - 1) &&
+-						tokenIsChar(token, ')')) {
+-					parserutils_vector_iterate(vector, ctx);
+-				} else {
+-					goto invalid;
+-				}
+-			}
+-		} else if (colour_channels == 5 || colour_channels == 6) {
+-			/* hue - saturation - lightness */
+-			size_t consumed = 0;
+-			css_fixed hue, sat, lit;
+-			int32_t alpha = 255;
+-
+-			/* hue is a number without a unit representing an
+-			 * angle (0-360) degrees
+-			 */
+-			consumeWhitespace(vector, ctx);
+ 
+-			token = parserutils_vector_iterate(vector, ctx);
+-			if ((token == NULL) || (token->type != CSS_TOKEN_NUMBER))
+-				goto invalid;
+-
+-			hue = css__number_from_lwc_string(token->idata, false, &consumed);
+-			if (consumed != lwc_string_length(token->idata))
+-				goto invalid; /* failed to consume the whole string as a number */
+-
+-			/* Normalise hue to the range [0, 360) */
+-			while (hue < 0)
+-				hue += F_360;
+-			while (hue >= F_360)
+-				hue -= F_360;
+-
+-			consumeWhitespace(vector, ctx);
+-
+-			token = parserutils_vector_iterate(vector, ctx);
+-			if (!tokenIsChar(token, ','))
+-				goto invalid;
+-
+-
+-			/* saturation */
+-			consumeWhitespace(vector, ctx);
+-
+-			token = parserutils_vector_iterate(vector, ctx);
+-			if ((token == NULL) || (token->type != CSS_TOKEN_PERCENTAGE))
+-				goto invalid;
+-
+-			sat = css__number_from_lwc_string(token->idata, false, &consumed);
+-			if (consumed != lwc_string_length(token->idata))
+-				goto invalid; /* failed to consume the whole string as a number */
+-
+-			/* Normalise saturation to the range [0, 100] */
+-			if (sat < INTTOFIX(0))
+-				sat = INTTOFIX(0);
+-			else if (sat > INTTOFIX(100))
+-				sat = INTTOFIX(100);
+-
+-			consumeWhitespace(vector, ctx);
+-
+-			token = parserutils_vector_iterate(vector, ctx);
+-			if (!tokenIsChar(token, ','))
+-				goto invalid;
+-
+-
+-			/* lightness */
+-			consumeWhitespace(vector, ctx);
+-
+-			token = parserutils_vector_iterate(vector, ctx);
+-			if ((token == NULL) || (token->type != CSS_TOKEN_PERCENTAGE))
+-				goto invalid;
+-
+-			lit = css__number_from_lwc_string(token->idata, false, &consumed);
+-			if (consumed != lwc_string_length(token->idata))
+-				goto invalid; /* failed to consume the whole string as a number */
+-
+-			/* Normalise lightness to the range [0, 100] */
+-			if (lit < INTTOFIX(0))
+-				lit = INTTOFIX(0);
+-			else if (lit > INTTOFIX(100))
+-				lit = INTTOFIX(100);
+-
+-			consumeWhitespace(vector, ctx);
+-
+-			token = parserutils_vector_iterate(vector, ctx);
+-
+-			if (colour_channels == 6) {
+-				/* alpha */
+-
+-				if (!tokenIsChar(token, ','))
+-					goto invalid;
+-
+-				consumeWhitespace(vector, ctx);
+-
+-				token = parserutils_vector_iterate(vector, ctx);
+-				if ((token == NULL) || (token->type != CSS_TOKEN_NUMBER))
+-					goto invalid;
+-
+-				alpha = css__number_from_lwc_string(token->idata, false, &consumed);
+-				if (consumed != lwc_string_length(token->idata))
+-					goto invalid; /* failed to consume the whole string as a number */
+-
+-				alpha = FIXTOINT(FMUL(alpha, F_255));
+-
+-				consumeWhitespace(vector, ctx);
+-
+-				token = parserutils_vector_iterate(vector, ctx);
+-
+-			}
+-
+-			if (!tokenIsChar(token, ')'))
+-				goto invalid;
+-
+-			/* have a valid HSV entry, convert to RGB */
+-			HSL_to_RGB(hue, sat, lit, &r, &g, &b);
+-
+-			/* apply alpha */
+-			if (alpha > 255)
+-				a = 255;
+-			else if (alpha < 0)
+-				a = 0;
+-			else
+-				a = alpha;
+-
+-		} else {
++		if (!parse_colour_function(c, token->idata, vector, ctx,
++				&r, &g, &b, &a))
+ 			goto invalid;
+-		}
+ 
+ 		*result = ((unsigned)a << 24) | (r << 16) | (g << 8) | b;
+ 	}
+@@ -1010,7 +925,11 @@ css_error css__parse_unit_specifier(css_language *c,
+  */
+ css_error css__parse_unit_keyword(const char *ptr, size_t len, uint32_t *unit)
+ {
+-	if (len == 4) {
++	if (len == 1 && *ptr == CALC_MARK) {
++		*unit = UNIT_CALC;
++	} else if (len == 1 && *ptr == CALC_PCT_MARK) {
++		*unit = UNIT_CALC_PCT;
++	} else if (len == 4) {
+ 		if (strncasecmp(ptr, "grad", 4) == 0)
+ 			*unit = UNIT_GRAD;
+ 		else if (strncasecmp(ptr, "turn", 4) == 0)
 diff --git a/libcss/src/parse/propstrings.c b/libcss/src/parse/propstrings.c
 index c57bc1b..dfcd258 100644
 --- a/libcss/src/parse/propstrings.c
@@ -845,8 +2086,946 @@ index 8491e72..bfdaa74 100644
  
  	/* Named colours */
  	FIRST_COLOUR,
+diff --git a/libcss/src/parse/var.c b/libcss/src/parse/var.c
+new file mode 100644
+index 0000000..b6427f5
+--- /dev/null
++++ b/libcss/src/parse/var.c
+@@ -0,0 +1,837 @@
++/*
++ * This file is part of LibCSS.
++ * Licensed under the MIT License,
++ *                http://www.opensource.org/licenses/mit-license.php
++ */
++
++#include <ctype.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <strings.h>
++
++#include "charset/detect.h"
++#include "bytecode/bytecode.h"
++#include "bytecode/opcodes.h"
++#include "lex/lex.h"
++#include "parse/calc.h"
++#include "parse/important.h"
++#include "parse/properties/properties.h"
++#include "parse/properties/utils.h"
++#include "parse/var.h"
++
++#define MAX_TEXT 32768
++#define MAX_DEPTH 16
++#define VARS_BUCKETS 64
++#define FAST 64			/* entries, a power of two */
++#define STYLE_BUCKETS 64
++#define MAX_STYLES 512
++
++bool css__vars_used;
++
++struct var {
++	lwc_string *name;
++	lwc_string *value;	/**< NULL: hides the one of an ancestor */
++};
++
++struct css_vars {
++	uint32_t refs;
++	uint32_t id;
++	uint32_t hash;
++	struct css_vars *parent;
++	struct css_vars *next;	/**< in the bucket */
++	uint16_t n, depth;
++	struct var list[];	/**< by the address of the name */
++};
++
++/** Bytecode for a text without variables */
++struct resolved {
++	struct resolved *next;
++	lwc_string *text;
++	css_code_t opv;
++	css_style *style;
++};
++
++struct css_var_cache {
++	struct {
++		uint32_t vars, text;
++		css_code_t opv;
++		const css_style *style;
++	} fast[FAST];
++	struct resolved *buckets[STYLE_BUCKETS];
++	uint32_t n;
++};
++
++struct buf {
++	char *s;
++	size_t n, room;
++};
++
++static struct css_vars *all_vars[VARS_BUCKETS];
++static uint32_t last_id, last_customs;
++
++static bool put(struct buf *b, const char *s, size_t n)
++{
++	if (b->n + n > b->room) {
++		size_t room = (b->n + n) * 2 + 64;
++		char *more;
++
++		if (b->n + n > MAX_TEXT || (more = realloc(b->s, room)) == NULL)
++			return false;
++		b->s = more;
++		b->room = room;
++	}
++	if (n > 0)
++		memcpy(b->s + b->n, s, n);
++	b->n += n;
++	return true;
++}
++
++static bool name_char(char c)
++{
++	return isalnum((unsigned char) c) || c == '-' || c == '_' ||
++			(c & 0x80) != 0 || c == '\\' || c == '%' || c == '.';
++}
++
++static bool put_name(struct buf *b, const char *s, size_t n)
++{
++	size_t i;
++
++	for (i = 0; i < n; i++) {
++		if (!isalnum((unsigned char) s[i]) && s[i] != '-' &&
++				s[i] != '_' && (s[i] & 0x80) == 0) {
++			char hex[8];
++			if (!put(b, hex, sprintf(hex, "\\%x ",
++					(unsigned char) s[i])))
++				return false;
++		} else if (!put(b, s + i, 1)) {
++			return false;
++		}
++	}
++	return true;
++}
++
++static bool put_string(struct buf *b, const char *s, size_t n)
++{
++	size_t i;
++
++	if (!put(b, "\"", 1))
++		return false;
++	for (i = 0; i < n; i++) {
++		if (s[i] == '"' || s[i] == '\\' || (s[i] >= 0 && s[i] < 32)) {
++			char hex[8];
++			if (!put(b, hex, sprintf(hex, "\\%x ", s[i])))
++				return false;
++		} else if (!put(b, s + i, 1)) {
++			return false;
++		}
++	}
++	return put(b, "\"", 1);
++}
++
++/** Write a token so that the lexer makes the same one of it */
++static bool put_token(struct buf *b, const css_token *t)
++{
++	const char *s = t->idata != NULL ? lwc_string_data(t->idata) : "";
++	size_t n = t->idata != NULL ? lwc_string_length(t->idata) : 0;
++
++	switch (t->type) {
++	case CSS_TOKEN_IDENT:
++		return put_name(b, s, n);
++	case CSS_TOKEN_ATKEYWORD:
++		return put(b, "@", 1) && put_name(b, s, n);
++	case CSS_TOKEN_HASH:
++		return put(b, "#", 1) && put_name(b, s, n);
++	case CSS_TOKEN_FUNCTION:
++		return put_name(b, s, n) && put(b, "(", 1);
++	case CSS_TOKEN_STRING:
++		return put_string(b, s, n);
++	case CSS_TOKEN_URI:
++		return put(b, "url(", 4) && put_string(b, s, n) &&
++				put(b, ")", 1);
++	case CSS_TOKEN_PERCENTAGE:
++		return put(b, s, n) && put(b, "%", 1);
++	case CSS_TOKEN_CHAR:
++	case CSS_TOKEN_NUMBER:
++	case CSS_TOKEN_DIMENSION:
++	case CSS_TOKEN_UNICODE_RANGE:
++		return put(b, s, n);
++	case CSS_TOKEN_S:
++		return put(b, " ", 1);
++	case CSS_TOKEN_INVALID_STRING:
++		return false;
++	default:
++		return true;
++	}
++}
++
++static lwc_string *trimmed(const char *s, size_t n)
++{
++	lwc_string *r;
++
++	while (n > 0 && isspace((unsigned char) *s))
++		s++, n--;
++	while (n > 0 && isspace((unsigned char) s[n - 1]))
++		n--;
++	if (lwc_intern_string(n > 0 ? s : "", n, &r) != lwc_error_ok)
++		return NULL;
++	return r;
++}
++
++/** Read the rest of a declaration as text, without its !important */
++static css_error read_text(css_language *c, const parserutils_vector *vector,
++		int32_t *ctx, lwc_string **text, bool *important)
++{
++	struct buf b = { NULL, 0, 0 };
++	const css_token *t;
++	int32_t was = *ctx;
++
++	*important = false;
++	while ((t = parserutils_vector_iterate(vector, ctx)) != NULL) {
++		if (tokenIsChar(t, '!')) {
++			uint8_t flags = 0;
++
++			*ctx = was;
++			if (css__parse_important(c, vector, ctx, &flags) !=
++					CSS_OK || flags == 0 ||
++			    parserutils_vector_iterate(vector, ctx) != NULL) {
++				free(b.s);
++				return CSS_INVALID;
++			}
++			*important = true;
++			break;
++		}
++		if (!put_token(&b, t)) {
++			free(b.s);
++			return CSS_INVALID;
++		}
++		was = *ctx;
++	}
++	*text = trimmed(b.s, b.n);
++	free(b.s);
++	return *text != NULL ? CSS_OK : CSS_NOMEM;
++}
++
++static bool is(const lwc_string *s, const char *word)
++{
++	size_t n = strlen(word);
++
++	return lwc_string_length(s) == n &&
++			strncasecmp(lwc_string_data(s), word, n) == 0;
++}
++
++bool css__is_custom_name(const lwc_string *name)
++{
++	return lwc_string_length(name) > 2 &&
++			memcmp(lwc_string_data(name), "--", 2) == 0;
++}
++
++bool css__has_var(const parserutils_vector *vector, int32_t ctx)
++{
++	const css_token *t;
++
++	while ((t = parserutils_vector_iterate(vector, &ctx)) != NULL)
++		if (t->type == CSS_TOKEN_FUNCTION &&
++				(is(t->idata, "var") || is(t->idata, "env")))
++			return true;
++	return false;
++}
++
++static css_error add_custom(css_style *style, const css_custom *custom)
++{
++	struct css_customs *l = style->custom;
++
++	if (l == NULL || l->n == l->room) {
++		uint32_t room = l == NULL ? 1 : l->room < 4 ? 8 : l->room * 2;
++
++		l = realloc(l, sizeof(*l) + room * sizeof(l->list[0]));
++		if (l == NULL)
++			return CSS_NOMEM;
++		if (style->custom == NULL)
++			l->n = 0;
++		l->room = room;
++		style->custom = l;
++	}
++	l->id = ++last_customs;
++	l->list[l->n++] = *custom;
++	return CSS_OK;
++}
++
++css_error css__parse_custom(css_language *c, lwc_string *name,
++		const parserutils_vector *vector, int32_t *ctx,
++		css_style *style)
++{
++	css_custom custom;
++	bool important, var = css__has_var(vector, *ctx);
++	css_error error;
++
++	error = read_text(c, vector, ctx, &custom.value, &important);
++	if (error != CSS_OK)
++		return error;
++	custom.important = important;
++	custom.kind = var ? CSS_CUSTOM_VAR :
++		is(custom.value, "initial") ? CSS_CUSTOM_INITIAL :
++		is(custom.value, "inherit") || is(custom.value, "unset") ||
++		is(custom.value, "revert") || is(custom.value, "revert-layer") ?
++				CSS_CUSTOM_INHERIT : CSS_CUSTOM_TEXT;
++	custom.name = lwc_string_ref(name);
++	error = add_custom(style, &custom);
++	if (error != CSS_OK) {
++		lwc_string_unref(custom.name);
++		lwc_string_unref(custom.value);
++	}
++	css__vars_used = true;
++	return error;
++}
++
++css_error css__parse_var(css_language *c, uint32_t property,
++		const parserutils_vector *vector, int32_t *ctx,
++		css_style *style)
++{
++	lwc_string *text;
++	bool important;
++	uint32_t number;
++	css_error error;
++
++	error = read_text(c, vector, ctx, &text, &important);
++	if (error == CSS_OK)
++		error = css__stylesheet_string_add(c->sheet, text, &number);
++	if (error != CSS_OK)
++		return error;
++	style->uses_var = true;
++	css__vars_used = true;
++	return css__stylesheet_style_vappend(style, 2, buildOPV(CSS_OP_VAR,
++			important ? FLAG_IMPORTANT : 0, property), number);
++}
++
++css_error css__customs_merge(css_style *target, css_style *style)
++{
++	target->uses_var |= style->uses_var;
++	if (style->custom == NULL)
++		return CSS_OK;
++	if (target->custom == NULL) {
++		target->custom = style->custom;
++		style->custom = NULL;
++		return CSS_OK;
++	}
++	while (style->custom->n > 0) {
++		/* there is only one in the style of a declaration */
++		css_error error = add_custom(target,
++				&style->custom->list[style->custom->n - 1]);
++		if (error != CSS_OK)
++			return error;
++		style->custom->n--;
++	}
++	return CSS_OK;
++}
++
++void css__customs_destroy(struct css_customs *customs)
++{
++	uint32_t i;
++
++	if (customs == NULL)
++		return;
++	for (i = 0; i < customs->n; i++) {
++		lwc_string_unref(customs->list[i].name);
++		lwc_string_unref(customs->list[i].value);
++	}
++	free(customs);
++}
++
++/* the variables of a node */
++
++struct css_vars *css__vars_ref(struct css_vars *vars)
++{
++	if (vars != NULL)
++		vars->refs++;
++	return vars;
++}
++
++void css__vars_unref(struct css_vars *vars)
++{
++	while (vars != NULL && --vars->refs == 0) {
++		struct css_vars *parent = vars->parent, **p;
++		uint32_t i;
++
++		for (p = &all_vars[vars->hash % VARS_BUCKETS]; *p != vars; )
++			p = &(*p)->next;
++		*p = vars->next;
++		for (i = 0; i < vars->n; i++) {
++			lwc_string_unref(vars->list[i].name);
++			if (vars->list[i].value != NULL)
++				lwc_string_unref(vars->list[i].value);
++		}
++		free(vars);
++		vars = parent;
++	}
++}
++
++static const struct var *find(const struct css_vars *vars,
++		const lwc_string *name)
++{
++	for (; vars != NULL; vars = vars->parent) {
++		uint32_t a = 0, z = vars->n;
++
++		while (a < z) {
++			uint32_t m = (a + z) / 2;
++
++			if (vars->list[m].name == name)
++				return &vars->list[m];
++			if ((uintptr_t) vars->list[m].name < (uintptr_t) name)
++				a = m + 1;
++			else
++				z = m;
++		}
++	}
++	return NULL;
++}
++
++lwc_string *css__vars_get(const struct css_vars *vars, const lwc_string *name)
++{
++	const struct var *v = find(vars, name);
++
++	return v != NULL ? v->value : NULL;
++}
++
++/** Where the variables of a text come from */
++struct source {
++	const struct css_vars *vars;	/**< of the parent if there are own */
++	const css_custom *own;
++	uint32_t n;
++	struct {
++		lwc_string *value;
++		enum { NEW, BUSY, DONE } state;
++	} *result;
++};
++
++static bool replace(struct source *from, const char *s, size_t n,
++		struct buf *b, int depth);
++
++static lwc_string *own_value(struct source *from, uint32_t i, int depth)
++{
++	const css_custom *o = &from->own[i];
++	struct buf b = { NULL, 0, 0 };
++	lwc_string *v = NULL;
++
++	if (from->result[i].state == DONE)
++		return from->result[i].value;
++	if (from->result[i].state == BUSY || depth == MAX_DEPTH) {
++		/* one of a circle: nobody there gets a value */
++		from->result[i].state = DONE;
++		return NULL;
++	}
++	from->result[i].state = BUSY;
++	switch (o->kind) {
++	case CSS_CUSTOM_TEXT:
++		v = lwc_string_ref(o->value);
++		break;
++	case CSS_CUSTOM_VAR:
++		if (replace(from, lwc_string_data(o->value),
++				lwc_string_length(o->value), &b, depth + 1) &&
++				from->result[i].state == BUSY)
++			v = trimmed(b.s, b.n);
++		free(b.s);
++		break;
++	case CSS_CUSTOM_INHERIT:
++		v = css__vars_get(from->vars, o->name);
++		if (v != NULL)
++			v = lwc_string_ref(v);
++		break;
++	}
++	from->result[i].state = DONE;
++	from->result[i].value = v;
++	return v;
++}
++
++static lwc_string *source_value(struct source *from, const char *s, size_t n,
++		int depth)
++{
++	lwc_string *name, *v;
++	uint32_t i;
++
++	if (lwc_intern_string(s, n, &name) != lwc_error_ok)
++		return NULL;
++	for (i = 0; i < from->n; i++)
++		if (from->own[i].name == name)
++			break;
++	v = i < from->n ? own_value(from, i, depth) :
++			css__vars_get(from->vars, name);
++	lwc_string_unref(name);
++	return v;
++}
++
++/** The end of a string that starts at i */
++static size_t skip_string(const char *s, size_t n, size_t i)
++{
++	char quote = s[i++];
++
++	while (i < n && s[i] != quote)
++		i += s[i] == '\\' ? 2 : 1;
++	return i < n ? i + 1 : n;
++}
++
++/** Put a value where a var() was, two names must not become one */
++static bool put_value(struct buf *b, const char *s, size_t n)
++{
++	return (b->n == 0 || n == 0 || !name_char(b->s[b->n - 1]) ||
++			!name_char(*s) || put(b, " ", 1)) && put(b, s, n);
++}
++
++/** Write a text with the values of its variables */
++static bool replace(struct source *from, const char *s, size_t n,
++		struct buf *b, int depth)
++{
++	size_t i = 0, start = 0;
++
++	if (depth > MAX_DEPTH)
++		return false;
++	while (i < n) {
++		size_t name, name_end, back = 0, end;
++		lwc_string *v = NULL;
++		bool env;
++		int open;
++
++		if (s[i] == '"' || s[i] == '\'') {
++			i = skip_string(s, n, i);
++			continue;
++		}
++		if (n - i < 4 || s[i + 3] != '(' ||
++				(i > 0 && name_char(s[i - 1])) ||
++				(strncasecmp(s + i, "var", 3) != 0 &&
++				 strncasecmp(s + i, "env", 3) != 0)) {
++			i++;
++			continue;
++		}
++		if (!put(b, s + start, i - start))
++			return false;
++		env = (s[i] | 32) == 'e';
++
++		for (name = i + 4; name < n && s[name] == ' '; )
++			name++;
++		for (name_end = name; name_end < n && s[name_end] != ' ' &&
++				s[name_end] != ',' && s[name_end] != ')'; )
++			name_end++;
++		for (end = name_end, open = 1; end < n; end++) {
++			if (s[end] == '"' || s[end] == '\'') {
++				end = skip_string(s, n, end) - 1;
++			} else if (s[end] == '(') {
++				open++;
++			} else if (s[end] == ')' && --open == 0) {
++				break;
++			} else if (s[end] == ',' && open == 1 && back == 0) {
++				back = end + 1;
++			}
++		}
++
++		if (!env)
++			v = source_value(from, s + name, name_end - name, depth);
++		if (v != NULL) {
++			if (!put_value(b, lwc_string_data(v),
++					lwc_string_length(v)))
++				return false;
++		} else if (env && name_end - name > 15 && strncasecmp(s + name,
++				"safe-area-inset", 15) == 0) {
++			if (!put(b, "0px", 3))
++				return false;
++		} else if (back != 0) {
++			struct buf other = { NULL, 0, 0 };
++			bool ok;
++
++			while (back < end && s[back] == ' ')
++				back++;
++			ok = replace(from, s + back, end - back, &other,
++					depth + 1) &&
++					put_value(b, other.s, other.n);
++			free(other.s);
++			if (!ok)
++				return false;
++		} else {
++			return false;
++		}
++		i = start = end < n ? end + 1 : n;
++		if (i < n && b->n > 0 && name_char(b->s[b->n - 1]) &&
++				name_char(s[i]) && !put(b, " ", 1))
++			return false;
++	}
++	return put(b, s + start, n - start);
++}
++
++static int by_name(const void *a, const void *b)
++{
++	uintptr_t x = (uintptr_t) ((const struct var *) a)->name;
++	uintptr_t y = (uintptr_t) ((const struct var *) b)->name;
++
++	return x < y ? -1 : x > y;
++}
++
++struct css_vars *css__vars_create(struct css_vars *parent,
++		const css_custom *own, uint32_t n)
++{
++	struct source from = { parent, own, n, NULL };
++	struct css_vars *vars, *up;
++	uint32_t i, k = 0, hash, room = n;
++
++	if (n == 0)
++		return css__vars_ref(parent);
++	/* short ways to all of them: now and then one gets those of all */
++	if (parent != NULL && parent->depth >= 6)
++		for (up = parent; up != NULL; up = up->parent)
++			room += up->n;
++	from.result = calloc(n, sizeof(from.result[0]));
++	vars = malloc(sizeof(*vars) + room * sizeof(vars->list[0]));
++	if (from.result == NULL || vars == NULL) {
++		free(from.result);
++		free(vars);
++		return css__vars_ref(parent);
++	}
++
++	for (i = 0; i < n; i++) {
++		lwc_string *v = own_value(&from, i, 0);
++
++		if (v == css__vars_get(parent, own[i].name)) {
++			/* nothing new */
++			if (v != NULL)
++				lwc_string_unref(v);
++			from.result[i].value = NULL;
++			from.result[i].state = NEW;
++		}
++	}
++	for (i = 0; i < n; i++) {
++		if (from.result[i].state == NEW)
++			continue;
++		vars->list[k].name = lwc_string_ref(own[i].name);
++		vars->list[k++].value = from.result[i].value;
++	}
++	free(from.result);
++	if (k == 0) {
++		free(vars);
++		return css__vars_ref(parent);
++	}
++	if (room > n) {
++		uint32_t mine = k, j;
++
++		for (up = parent; up != NULL; up = up->parent) {
++			for (i = 0; i < up->n; i++) {
++				if (find(parent, up->list[i].name) !=
++						&up->list[i])
++					continue;
++				for (j = 0; j < mine; j++)
++					if (vars->list[j].name ==
++							up->list[i].name)
++						break;
++				if (j < mine || up->list[i].value == NULL)
++					continue;
++				vars->list[k].name =
++					lwc_string_ref(up->list[i].name);
++				vars->list[k++].value =
++					lwc_string_ref(up->list[i].value);
++			}
++		}
++		parent = NULL;
++	}
++	qsort(vars->list, k, sizeof(vars->list[0]), by_name);
++
++	hash = parent != NULL ? parent->id : 0;
++	for (i = 0; i < k; i++)
++		hash = (hash * 31 + (uintptr_t) vars->list[i].name) * 31 +
++				(uintptr_t) vars->list[i].value;
++	hash ^= hash >> 12;
++	for (up = all_vars[hash % VARS_BUCKETS]; up != NULL; up = up->next) {
++		if (up->hash == hash && up->parent == parent && up->n == k &&
++				memcmp(up->list, vars->list,
++					k * sizeof(vars->list[0])) == 0) {
++			for (i = 0; i < k; i++) {
++				lwc_string_unref(vars->list[i].name);
++				if (vars->list[i].value != NULL)
++					lwc_string_unref(vars->list[i].value);
++			}
++			free(vars);
++			return css__vars_ref(up);
++		}
++	}
++	vars->refs = 1;
++	vars->id = ++last_id;
++	vars->hash = hash;
++	vars->parent = css__vars_ref(parent);
++	vars->depth = parent != NULL ? parent->depth + 1 : 0;
++	vars->n = k;
++	vars->next = all_vars[hash % VARS_BUCKETS];
++	all_vars[hash % VARS_BUCKETS] = vars;
++	return vars;
++}
++
++/* declarations with variables */
++
++/** Make tokens of a text, free them with css__calc_free() */
++static parserutils_vector *tokens(const char *s, size_t n)
++{
++	parserutils_inputstream *input;
++	parserutils_vector *v = NULL;
++	css_lexer *lexer;
++	css_token *t;
++	bool space = true, ok = false;
++
++	if (parserutils_inputstream_create("UTF-8", CSS_CHARSET_DICTATED,
++			css__charset_extract, &input) != PARSERUTILS_OK)
++		return NULL;
++	if (css__lexer_create(input, &lexer) != CSS_OK) {
++		parserutils_inputstream_destroy(input);
++		return NULL;
++	}
++	if ((n == 0 || parserutils_inputstream_append(input,
++			(const uint8_t *) s, n) == PARSERUTILS_OK) &&
++	    parserutils_inputstream_append(input, NULL, 0) == PARSERUTILS_OK &&
++	    parserutils_vector_create(sizeof(css_token), 16, &v) ==
++			PARSERUTILS_OK) {
++		while (css__lexer_get_token(lexer, &t) == CSS_OK) {
++			css_token copy = *t;
++
++			if (t->type == CSS_TOKEN_EOF) {
++				ok = true;
++				break;
++			}
++			if (t->type == CSS_TOKEN_S && space)
++				continue;
++			space = t->type == CSS_TOKEN_S;
++			copy.idata = NULL;
++			copy.data.data = NULL;
++			copy.data.len = 0;
++			if (t->type < CSS_TOKEN_LAST_INTERN &&
++					t->data.data != NULL &&
++					lwc_intern_string((char *) t->data.data,
++						t->data.len, &copy.idata) !=
++						lwc_error_ok)
++				break;
++			if (parserutils_vector_append(v, &copy) !=
++					PARSERUTILS_OK) {
++				if (copy.idata != NULL)
++					lwc_string_unref(copy.idata);
++				break;
++			}
++		}
++	}
++	css__lexer_destroy(lexer);
++	parserutils_inputstream_destroy(input);
++	if (!ok) {
++		css__calc_free(v);
++		v = NULL;
++	}
++	return v;
++}
++
++/** Parse the value of a property; what is wrong gives an empty style */
++static css_style *parse(css_stylesheet *sheet, css_code_t opv,
++		const char *s, size_t n)
++{
++	css_language c;
++	css_style *style;
++	parserutils_vector *v = tokens(s, n);
++	int32_t ctx = 0;
++
++	if (css__stylesheet_style_create(sheet, &style) != CSS_OK) {
++		css__calc_free(v);
++		return NULL;
++	}
++	memset(&c, 0, sizeof(c));
++	c.sheet = sheet;
++	c.strings = sheet->propstrings;
++	if (v == NULL || css__parse_property_value(&c, getValue(opv), v, &ctx,
++			style) != CSS_OK)
++		style->used = 0;
++	css__calc_free(v);
++	if (style->used > 0 && (getFlags(opv) & FLAG_IMPORTANT))
++		css__make_style_important(style);
++	return style;
++}
++
++const css_style *css__var_style(css_stylesheet *sheet, css_code_t opv,
++		uint32_t text, const struct css_vars *vars)
++{
++	struct css_var_cache *cache = sheet->var_cache;
++	uint32_t id = vars != NULL ? vars->id : 0, i, bucket;
++	struct source from = { vars, NULL, 0, NULL };
++	struct buf b = { NULL, 0, 0 };
++	lwc_string *s;
++	struct resolved *r;
++
++	if (cache != NULL && cache->n > MAX_STYLES) {
++		css__var_cache_destroy(sheet);
++		cache = NULL;
++	}
++	if (cache == NULL) {
++		cache = sheet->var_cache = calloc(1, sizeof(*cache));
++		if (cache == NULL)
++			return NULL;
++	}
++	i = (id * 7 + text * 3 + getValue(opv)) % FAST;
++	if (cache->fast[i].style != NULL && cache->fast[i].vars == id &&
++			cache->fast[i].text == text &&
++			cache->fast[i].opv == opv)
++		return cache->fast[i].style;
++
++	if (css__stylesheet_string_get(sheet, text, &s) != CSS_OK)
++		return NULL;
++	if (replace(&from, lwc_string_data(s), lwc_string_length(s), &b, 0))
++		s = trimmed(b.s, b.n);
++	else if (lwc_intern_string("unset", 5, &s) != lwc_error_ok)
++		s = NULL;
++	free(b.s);
++	if (s == NULL)
++		return NULL;
++
++	bucket = lwc_string_hash_value(s) % STYLE_BUCKETS;
++	for (r = cache->buckets[bucket]; r != NULL; r = r->next)
++		if (r->text == s && r->opv == opv)
++			break;
++	if (r != NULL) {
++		lwc_string_unref(s);
++	} else {
++		r = malloc(sizeof(*r));
++		if (r == NULL) {
++			lwc_string_unref(s);
++			return NULL;
++		}
++		r->style = parse(sheet, opv, lwc_string_data(s),
++				lwc_string_length(s));
++		if (r->style != NULL && r->style->used == 0) {
++			css__stylesheet_style_destroy(r->style);
++			r->style = parse(sheet, opv, "unset", 5);
++		}
++		if (r->style == NULL) {
++			lwc_string_unref(s);
++			free(r);
++			return NULL;
++		}
++		r->text = s;
++		r->opv = opv;
++		r->next = cache->buckets[bucket];
++		cache->buckets[bucket] = r;
++		cache->n++;
++	}
++	cache->fast[i].vars = id;
++	cache->fast[i].text = text;
++	cache->fast[i].opv = opv;
++	cache->fast[i].style = r->style;
++	return r->style;
++}
++
++void css__var_cache_destroy(css_stylesheet *sheet)
++{
++	struct css_var_cache *cache = sheet->var_cache;
++	uint32_t i;
++
++	if (cache == NULL)
++		return;
++	for (i = 0; i < STYLE_BUCKETS; i++) {
++		struct resolved *r = cache->buckets[i], *next;
++
++		for (; r != NULL; r = next) {
++			next = r->next;
++			lwc_string_unref(r->text);
++			css__stylesheet_style_destroy(r->style);
++			free(r);
++		}
++	}
++	free(cache);
++	sheet->var_cache = NULL;
++}
+diff --git a/libcss/src/parse/var.h b/libcss/src/parse/var.h
+new file mode 100644
+index 0000000..7530910
+--- /dev/null
++++ b/libcss/src/parse/var.h
+@@ -0,0 +1,89 @@
++/*
++ * This file is part of LibCSS.
++ * Licensed under the MIT License,
++ *                http://www.opensource.org/licenses/mit-license.php
++ *
++ * Custom properties (--name) and var().
++ *
++ * The text of a custom property is kept with the style of its rule. A
++ * declaration with var() becomes the opcode CSS_OP_VAR, the property and the
++ * number of its text. When a node is selected for, its own custom properties and
++ * those of its parent are known only after all rules, so everything from the
++ * first style with a var() on waits until then. The bytecode for a text with all
++ * variables replaced stays with the sheet: most nodes find it there.
++ */
++#ifndef css_parse_var_h_
++#define css_parse_var_h_
++
++#include <parserutils/utils/vector.h>
++#include "stylesheet.h"
++#include "parse/language.h"
++
++#define CSS_OP_VAR 0x3ff
++
++/** What to do with a custom property */
++enum css_custom_kind {
++	CSS_CUSTOM_TEXT,
++	CSS_CUSTOM_VAR,			/**< there is a var() in the text */
++	CSS_CUSTOM_INITIAL,
++	CSS_CUSTOM_INHERIT
++};
++
++typedef struct css_custom {
++	lwc_string *name;		/**< with both dashes */
++	lwc_string *value;
++	uint16_t kind;
++	uint16_t important;
++} css_custom;
++
++/** The custom properties of a rule */
++struct css_customs {
++	uint32_t n, room;
++	uint32_t id;			/**< no others ever have it */
++	css_custom list[];
++};
++
++/** All custom properties of a node; nodes with the same ones share them */
++struct css_vars;
++
++/** Whether any sheet has had a custom property or a var() */
++extern bool css__vars_used;
++
++bool css__is_custom_name(const lwc_string *name);
++bool css__has_var(const parserutils_vector *vector, int32_t ctx);
++
++/** Parse the value of a custom property into a style */
++css_error css__parse_custom(css_language *c, lwc_string *name,
++		const parserutils_vector *vector, int32_t *ctx,
++		css_style *style);
++/** Put a declaration with var() into a style */
++css_error css__parse_var(css_language *c, uint32_t property,
++		const parserutils_vector *vector, int32_t *ctx,
++		css_style *style);
++css_error css__customs_merge(css_style *target, css_style *style);
++void css__customs_destroy(struct css_customs *customs);
++
++struct css_vars *css__vars_ref(struct css_vars *vars);
++void css__vars_unref(struct css_vars *vars);
++lwc_string *css__vars_get(const struct css_vars *vars, const lwc_string *name);
++/**
++ * The variables of a node.
++ *
++ * \param parent  those of its parent, may be NULL
++ * \param own     its own, at most one for each name
++ */
++struct css_vars *css__vars_create(struct css_vars *parent,
++		const css_custom *own, uint32_t n);
++
++/**
++ * The bytecode for a declaration with var()
++ *
++ * \param opv     the opcode, the number of the text follows
++ * \return belongs to the sheet and stays until the next call, NULL if there is
++ *         no memory
++ */
++const css_style *css__var_style(css_stylesheet *sheet, css_code_t opv,
++		uint32_t text, const struct css_vars *vars);
++void css__var_cache_destroy(css_stylesheet *sheet);
++
++#endif
 diff --git a/libcss/src/select/computed.c b/libcss/src/select/computed.c
-index 78f3b80..9abac03 100644
+index 78f3b80..adeb7d1 100644
 --- a/libcss/src/select/computed.c
 +++ b/libcss/src/select/computed.c
 @@ -186,6 +186,8 @@ css_error css_computed_style_destroy(css_computed_style *style)
@@ -927,7 +3106,93 @@ index 78f3b80..9abac03 100644
  uint8_t css_computed_order(const css_computed_style *style,
  		int32_t *order)
  {
-@@ -1355,6 +1351,14 @@ css_error css__compute_absolute_values(const css_computed_style *parent,
+@@ -1125,6 +1121,53 @@ uint8_t css_computed_order(const css_computed_style *style,
+  * Library internals                                                          *
+  ******************************************************************************/
+ 
++/**
++ * Work out the calculations that children inherit, with the font of the element
++ */
++static css_error compute_inherited_calc(css_computed_style *style,
++		const css_unit_ctx *ctx)
++{
++	static const struct {
++		uint8_t (*get)(const css_computed_style *style,
++				css_fixed *len, css_unit *unit);
++		css_error (*set)(css_computed_style *style, uint8_t type,
++				css_fixed len, css_unit unit);
++	} p[] = {
++		{ get_letter_spacing, set_letter_spacing },
++		{ get_word_spacing, set_word_spacing },
++		{ get_text_indent, set_text_indent },
++		{ get_line_height, set_line_height },
++	};
++	css_fixed a = 0, b = 0;
++	css_unit u = CSS_UNIT_PX, v = CSS_UNIT_PX;
++	css_error error;
++	uint8_t type;
++	size_t i;
++
++	for (i = 0; i < N_ELEMENTS(p); i++) {
++		u = CSS_UNIT_PX;
++		type = p[i].get(style, &a, &u);
++		if (u == CSS_UNIT_CALC || (u == CSS_UNIT_CALC_PCT &&
++				p[i].get == get_line_height)) {
++			a = css__unit_calc2css_px(style, ctx, a,
++				css_unit_len2css_px(style, ctx, F_1,
++						CSS_UNIT_EM));
++			error = p[i].set(style, type, a, CSS_UNIT_PX);
++			if (error != CSS_OK)
++				return error;
++		}
++	}
++	type = get_border_spacing(style, &a, &u, &b, &v);
++	if (type == CSS_BORDER_SPACING_SET &&
++			(u == CSS_UNIT_CALC || v == CSS_UNIT_CALC)) {
++		a = css_unit_len2css_px(style, ctx, a, u);
++		b = css_unit_len2css_px(style, ctx, b, v);
++		return set_border_spacing(style, type, a, CSS_UNIT_PX,
++				b, CSS_UNIT_PX);
++	}
++	return CSS_OK;
++}
++
+ /**
+  * Compute the absolute values of a style
+  *
+@@ -1156,6 +1199,20 @@ css_error css__compute_absolute_values(const css_computed_style *parent,
+ 			&size.data.length.value,
+ 			&size.data.length.unit);
+ 
++	/* a calculation uses the font of the parent */
++	if (size.status == CSS_FONT_SIZE_DIMENSION &&
++			(size.data.length.unit == CSS_UNIT_CALC ||
++			 size.data.length.unit == CSS_UNIT_CALC_PCT)) {
++		size.data.length.value = css__unit_calc2css_px(parent,
++				unit_ctx, size.data.length.value,
++				parent == NULL ? unit_ctx->font_size_default :
++				css_unit_len2css_px(parent, unit_ctx, F_1,
++						CSS_UNIT_EM));
++		if (size.data.length.value < 0)
++			size.data.length.value = 0;
++		size.data.length.unit = CSS_UNIT_PX;
++	}
++
+ 	error = css_unit_compute_absolute_font_size(ref_length,
+ 			unit_ctx->root_style,
+ 			unit_ctx->font_size_default,
+@@ -1169,6 +1226,10 @@ css_error css__compute_absolute_values(const css_computed_style *parent,
+ 	if (error != CSS_OK)
+ 		return error;
+ 
++	error = compute_inherited_calc(style, unit_ctx);
++	if (error != CSS_OK)
++		return error;
++
+ 	/* Compute the size of an ex unit */
+ 	ex_size.status = CSS_FONT_SIZE_DIMENSION;
+ 	ex_size.data.length.value = INTTOFIX(1);
+@@ -1355,6 +1416,14 @@ css_error css__compute_absolute_values(const css_computed_style *parent,
  	if (error != CSS_OK)
  		return error;
  
@@ -1016,6 +3281,19 @@ index cee9335..008b5b6 100644
 +		0,
  	}
  };
+diff --git a/libcss/src/select/helpers.h b/libcss/src/select/helpers.h
+index 19ff7de..b9975c1 100644
+--- a/libcss/src/select/helpers.h
++++ b/libcss/src/select/helpers.h
+@@ -32,6 +32,8 @@ static inline css_unit css__to_css_unit(uint32_t u)
+ 	case UNIT_VMIN: return CSS_UNIT_VMIN;
+ 	case UNIT_VMAX: return CSS_UNIT_VMAX;
+ 	case UNIT_Q:    return CSS_UNIT_Q;
++	case UNIT_CALC: return CSS_UNIT_CALC;
++	case UNIT_CALC_PCT: return CSS_UNIT_CALC_PCT;
+ 	case UNIT_PCT:  return CSS_UNIT_PCT;
+ 	case UNIT_DEG:  return CSS_UNIT_DEG;
+ 	case UNIT_GRAD: return CSS_UNIT_GRAD;
 diff --git a/libcss/src/select/properties/Makefile b/libcss/src/select/properties/Makefile
 index eee6cc3..2285cff 100644
 --- a/libcss/src/select/properties/Makefile
@@ -1243,14 +3521,102 @@ index cb0b213..828d994 100644
  PROPERTY_FUNCS(outline_color);
  PROPERTY_FUNCS(outline_style);
 diff --git a/libcss/src/select/select.c b/libcss/src/select/select.c
-index da0aa61..75d1846 100644
+index da0aa61..353a1c7 100644
 --- a/libcss/src/select/select.c
 +++ b/libcss/src/select/select.c
-@@ -1538,6 +1538,32 @@ css_error css_select_results_destroy(css_select_results *results)
+@@ -15,6 +15,7 @@
+ #include "bytecode/bytecode.h"
+ #include "bytecode/opcodes.h"
+ #include "stylesheet.h"
++#include "parse/var.h"
+ #include "select/arena.h"
+ #include "select/computed.h"
+ #include "select/dispatch.h"
+@@ -122,6 +123,7 @@ static css_error match_detail(css_select_ctx *ctx, void *node,
+ 		const css_selector_detail *detail, css_select_state *state,
+ 		bool *match, css_pseudo_element *pseudo_element);
+ static css_error cascade_style(const css_style *style, css_select_state *state);
++static css_error cascade_waiting(css_select_state *state, void *parent);
+ 
+ static css_error select_font_faces_from_sheet(
+ 		const css_stylesheet *sheet,
+@@ -158,6 +160,8 @@ static void css__destroy_node_data(struct css_node_data *node_data)
+ 		free(node_data->bloom);
+ 	}
+ 
++	css__vars_unref(node_data->vars);
++
+ 	for (i = 0; i < CSS_PSEUDO_ELEMENT_COUNT; i++) {
+ 		if (node_data->partial.styles[i] != NULL) {
+ 			css_computed_style_destroy(
+@@ -1188,6 +1192,12 @@ static css_error css__select_revert_property(
+ {
+ 	css_error error;
+ 
++	if (select_state->revert == NULL) {
++		/* it came out of a variable */
++		prop_state->explicit_default = FLAG_VALUE_UNSET;
++		return CSS_OK;
++	}
++
+ 	switch (prop_state->origin) {
+ 	case CSS_ORIGIN_AUTHOR:
+ 		error = css__select_revert_property_to_origin(
+@@ -1294,6 +1304,7 @@ css_error css_select_style(css_select_ctx *ctx, void *node,
+ 		printf("style:\t%s\tSHARED!\n",
+ 				lwc_string_data(state.element.name));
+ #endif
++		state.node_data->vars = css__vars_ref(share->vars);
+ 		goto complete;
+ 	}
+ #ifdef DEBUG_STYLE_SHARING
+@@ -1385,6 +1396,8 @@ css_error css_select_style(css_select_ctx *ctx, void *node,
+ 		if (sel->style != NULL) {
+ 			/* Inline style applies to base element only */
+ 			state.current_pseudo = CSS_PSEUDO_ELEMENT_NONE;
++			state.current_origin = CSS_ORIGIN_AUTHOR;
++			state.current_specificity = UINT32_MAX;
+ 			state.computed = state.results->styles[
+ 					CSS_PSEUDO_ELEMENT_NONE];
+ 
+@@ -1394,6 +1407,23 @@ css_error css_select_style(css_select_ctx *ctx, void *node,
+ 		}
+ 	}
+ 
++	if (css__vars_used) {
++		error = cascade_waiting(&state, parent);
++		if (error != CSS_OK)
++			goto cleanup;
++	}
++
++	/* There is nothing before or after a node without content */
++	for (j = 0; j < CSS_PSEUDO_ELEMENT_COUNT; j++) {
++		if ((j == CSS_PSEUDO_ELEMENT_BEFORE ||
++		     j == CSS_PSEUDO_ELEMENT_AFTER) &&
++				state.results->styles[j] != NULL &&
++				!state.props[CSS_PROP_CONTENT][j].set) {
++			css_computed_style_destroy(state.results->styles[j]);
++			state.results->styles[j] = NULL;
++		}
++	}
++
+ 	/* Fix up any remaining unset properties. */
+ 
+ 	/* Base element */
+@@ -1538,6 +1568,41 @@ css_error css_select_results_destroy(css_select_results *results)
  	return CSS_OK;
  }
  
 +/* exported function documented in libcss/select.h */
++css_error css_node_data_custom_property(const void *libcss_node_data,
++		lwc_string *name, lwc_string **value)
++{
++	const struct css_node_data *data = libcss_node_data;
++
++	*value = data != NULL ? css__vars_get(data->vars, name) : NULL;
++	return CSS_OK;
++}
++
 +css_error css_select_from_node_data(const void *libcss_node_data,
 +		css_select_results **result)
 +{
@@ -1279,6 +3645,296 @@ index da0aa61..75d1846 100644
  /**
   * Search a selection context for defined font faces
   *
+@@ -2223,8 +2288,10 @@ css_error match_selector_chain(css_select_ctx *ctx,
+ 	/* If we got here, then the entire selector chain matched, so cascade */
+ 	state->current_specificity = selector->specificity;
+ 
+-	/* Ensure that the appropriate computed style exists */
+-	if (state->results->styles[pseudo] == NULL) {
++	/* Ensure that the appropriate computed style exists, but not just for
++	 * custom properties */
++	if (state->results->styles[pseudo] == NULL &&
++			((css_rule_selector *) selector->rule)->style->used > 0) {
+ 		error = css__computed_style_create(
+ 				&state->results->styles[pseudo]);
+ 		if (error != CSS_OK)
+@@ -2727,7 +2794,254 @@ css_error match_detail(css_select_ctx *ctx, void *node,
+ 	return error;
+ }
+ 
++/** A custom property of the node, the winner so far */
++struct custom {
++	uint32_t rank;		/**< by origin and importance */
++	uint32_t specificity;
++	const css_custom *custom;
++};
++
++/** A style that has a var(), or comes after one that has */
++struct waiting {
++	const css_style *style;
++	uint32_t pseudo;
++	css_origin origin;
++	uint32_t specificity;
++};
++
++/* one node at a time */
++static struct custom *customs;
++static struct waiting *waiting, *noted;
++static uint32_t room_customs, room_waiting, room_noted;
++
++/** Many nodes have the same rules with custom properties and the same parent */
++#define SAME_RULES 6
++#define SAME_VARS 64		/* a power of two */
++
++static struct same_vars {
++	uint32_t n;		/**< of the rules, 0 for a free entry */
++	struct {
++		uint32_t customs, origin, specificity;
++	} rule[SAME_RULES];
++	struct css_vars *inherited, *vars;
++} same_vars[SAME_VARS];
++
++/** Note the custom properties of a rule that matches */
++static css_error note_customs(const css_style *style,
++		css_select_state *state)
++{
++	if (state->n_noted == room_noted) {
++		struct waiting *more = realloc(noted,
++				(room_noted * 2 + 16) * sizeof(*more));
++		if (more == NULL)
++			return CSS_NOMEM;
++		noted = more;
++		room_noted = room_noted * 2 + 16;
++	}
++	noted[state->n_noted].style = style;
++	noted[state->n_noted].pseudo = state->current_pseudo;
++	noted[state->n_noted].origin = state->current_origin;
++	noted[state->n_noted++].specificity = state->current_specificity;
++	return CSS_OK;
++}
++
++/** Find out which custom properties win; there is one entry for each name */
++static css_error collect_customs(const struct waiting *w, uint32_t *n)
++{
++	uint32_t i, j;
++
++	for (i = 0; i < w->style->custom->n; i++) {
++		const css_custom *c = &w->style->custom->list[i];
++		struct custom new = {
++			c->important ? 5 - w->origin : w->origin,
++			w->specificity, c
++		};
++
++		for (j = 0; j < *n; j++)
++			if (customs[j].custom->name == c->name)
++				break;
++		if (j < *n) {
++			if (new.rank < customs[j].rank ||
++					(new.rank == customs[j].rank &&
++					 new.specificity <
++						customs[j].specificity))
++				continue;
++		} else {
++			if (j == room_customs) {
++				struct custom *more = realloc(customs,
++					(room_customs * 2 + 32) * sizeof(*more));
++				if (more == NULL)
++					return CSS_NOMEM;
++				customs = more;
++				room_customs = room_customs * 2 + 32;
++			}
++			(*n)++;
++		}
++		customs[j] = new;
++	}
++	return CSS_OK;
++}
++
++static css_error wait_for_customs(const css_style *style,
++		css_select_state *state)
++{
++	if (state->n_waiting == room_waiting) {
++		struct waiting *more = realloc(waiting,
++				(room_waiting * 2 + 16) * sizeof(*more));
++		if (more == NULL)
++			return CSS_NOMEM;
++		waiting = more;
++		room_waiting = room_waiting * 2 + 16;
++	}
++	waiting[state->n_waiting].style = style;
++	waiting[state->n_waiting].pseudo = state->current_pseudo;
++	waiting[state->n_waiting].origin = state->current_origin;
++	waiting[state->n_waiting++].specificity = state->current_specificity;
++	return CSS_OK;
++}
++
++/** The variables of the nearest ancestor that has a style */
++static css_error parent_vars(css_select_state *state, void *node,
++		struct css_vars **vars)
++{
++	*vars = NULL;
++	while (node != NULL) {
++		struct css_node_data *data = NULL;
++		css_error error = state->handler->get_libcss_node_data(
++				state->pw, node, (void **) (void *) &data);
++
++		if (error != CSS_OK)
++			return error;
++		if (data != NULL && data->partial.styles[
++				CSS_PSEUDO_ELEMENT_NONE] != NULL) {
++			*vars = data->vars;
++			break;
++		}
++		error = state->handler->parent_node(state->pw, node, &node);
++		if (error != CSS_OK)
++			return error;
++	}
++	return CSS_OK;
++}
++
++/** The variables of the node or one of its pseudo elements */
++static struct css_vars *own_vars(css_select_state *state, uint32_t pseudo,
++		struct css_vars *inherited)
++{
++	struct same_vars key, *same = NULL;
++	struct css_vars *vars;
++	css_custom *own;
++	uint32_t i, n = 0, hash = (uintptr_t) inherited >> 4;
++
++	memset(&key, 0, sizeof(key));
++	for (i = 0; i < state->n_noted; i++) {
++		if (noted[i].pseudo != pseudo)
++			continue;
++		if (key.n < SAME_RULES) {
++			key.rule[key.n].customs = noted[i].style->custom->id;
++			key.rule[key.n].origin = noted[i].origin;
++			key.rule[key.n].specificity = noted[i].specificity;
++			hash = hash * 31 + key.rule[key.n].customs;
++		}
++		key.n++;
++	}
++	if (key.n == 0)
++		return css__vars_ref(inherited);
++	if (key.n <= SAME_RULES) {
++		same = &same_vars[(hash ^ hash >> 8) % SAME_VARS];
++		if (same->n == key.n && same->inherited == inherited &&
++				memcmp(same->rule, key.rule,
++					sizeof(key.rule)) == 0)
++			return css__vars_ref(same->vars);
++	}
++
++	for (i = 0; i < state->n_noted; i++)
++		if (noted[i].pseudo == pseudo &&
++				collect_customs(&noted[i], &n) != CSS_OK)
++			return css__vars_ref(inherited);
++	own = malloc(n * sizeof(*own));
++	if (own == NULL)
++		return css__vars_ref(inherited);
++	for (i = 0; i < n; i++)
++		own[i] = *customs[i].custom;
++	vars = css__vars_create(inherited, own, n);
++	free(own);
++
++	if (same != NULL) {
++		css__vars_unref(same->inherited);
++		css__vars_unref(same->vars);
++		*same = key;
++		same->inherited = css__vars_ref(inherited);
++		same->vars = css__vars_ref(vars);
++	}
++	return vars;
++}
++
++static css_error cascade_code(const css_style *style, css_select_state *state);
++
++/** All rules are known: now to the variables and what waits for them */
++static css_error cascade_waiting(css_select_state *state, void *parent)
++{
++	struct css_vars *vars, *pseudo_vars[CSS_PSEUDO_ELEMENT_COUNT] = { NULL };
++	uint32_t i, n = state->n_waiting;
++	css_error error;
++
++	error = parent_vars(state, parent, &vars);
++	if (error != CSS_OK)
++		return error;
++	state->node_data->vars = own_vars(state, CSS_PSEUDO_ELEMENT_NONE, vars);
++
++	for (i = 0; i < n && error == CSS_OK; i++) {
++		uint32_t pseudo = waiting[i].pseudo;
++		css_style s = *waiting[i].style;
++
++		vars = state->node_data->vars;
++		if (pseudo != CSS_PSEUDO_ELEMENT_NONE) {
++			if (pseudo_vars[pseudo] == NULL)
++				pseudo_vars[pseudo] = own_vars(state, pseudo,
++						vars);
++			vars = pseudo_vars[pseudo];
++		}
++		state->current_pseudo = pseudo;
++		state->current_origin = waiting[i].origin;
++		state->current_specificity = waiting[i].specificity;
++		state->computed = state->results->styles[pseudo];
++		state->sheet = s.sheet;
++
++		while (s.used > 0 && error == CSS_OK) {
++			css_code_t opv = *s.bytecode;
++
++			advance_bytecode(&s, sizeof(opv));
++			if (getOpcode(opv) == CSS_OP_VAR) {
++				const css_style *style = css__var_style(
++						s.sheet, opv, *s.bytecode, vars);
++				advance_bytecode(&s, sizeof(opv));
++				error = style == NULL ? CSS_NOMEM :
++						cascade_code(style, state);
++			} else {
++				error = prop_dispatch[getOpcode(opv)].cascade(
++						opv, &s, state);
++			}
++		}
++	}
++	for (i = 0; i < CSS_PSEUDO_ELEMENT_COUNT; i++)
++		css__vars_unref(pseudo_vars[i]);
++	return error;
++}
++
+ css_error cascade_style(const css_style *style, css_select_state *state)
++{
++	if (style->custom != NULL) {
++		css_error error = note_customs(style, state);
++		if (error != CSS_OK)
++			return error;
++	}
++	if (style->used > 0 && (style->uses_var || state->n_waiting > 0))
++		return wait_for_customs(style, state);
++	return cascade_code(style, state);
++}
++
++static css_error cascade_code(const css_style *style, css_select_state *state)
+ {
+ 	css_style s = *style;
+ 
+diff --git a/libcss/src/select/select.h b/libcss/src/select/select.h
+index 5170e58..67d7286 100644
+--- a/libcss/src/select/select.h
++++ b/libcss/src/select/select.h
+@@ -56,6 +56,7 @@ struct css_node_data {
+ 	css_select_results partial;
+ 	css_bloom *bloom;
+ 	css_node_flags flags;
++	struct css_vars *vars;	/**< custom properties, own and inherited */
+ };
+ 
+ struct revert_data {
+@@ -96,6 +97,9 @@ typedef struct css_select_state {
+ 
+ 	struct css_node_data *node_data;	/* Data we'll store on node */
+ 
++	uint32_t n_noted;		/* Rules with custom properties */
++	uint32_t n_waiting;		/* Styles that wait for them */
++
+ 	prop_state props[CSS_N_PROPERTIES][CSS_PSEUDO_ELEMENT_COUNT];
+ } css_select_state;
+ 
 diff --git a/libcss/src/select/select_config.py b/libcss/src/select/select_config.py
 index 1cfe05c..03d8a14 100644
 --- a/libcss/src/select/select_config.py
@@ -1318,6 +3974,252 @@ index 1cfe05c..03d8a14 100644
      ('column_rule_color', 2, 'color', None,
          'CSS_COLUMN_RULE_COLOR_CURRENT_COLOR'),
      ('column_rule_style', 4, None, None, 'CSS_COLUMN_RULE_STYLE_NONE'),
+diff --git a/libcss/src/select/unit.c b/libcss/src/select/unit.c
+index c0c226e..9befb11 100644
+--- a/libcss/src/select/unit.c
++++ b/libcss/src/select/unit.c
+@@ -8,6 +8,7 @@
+ 
+ #include <libcss/stylesheet.h>
+ 
++#include "parse/calc.h"
+ #include "utils/utils.h"
+ 
+ #include "propget.h"
+@@ -267,16 +268,91 @@ static inline css_fixed css_unit__px_per_unit(
+ 				viewport_width);
+ 
+ 	case CSS_UNIT_VH:
+-		return FDIV(viewport_width, F_100);
++		return FDIV(viewport_height, F_100);
+ 
+ 	case CSS_UNIT_VW:
+-		return FDIV(viewport_height, F_100);
++		return FDIV(viewport_width, F_100);
+ 
+ 	default:
+ 		return 0;
+ 	}
+ }
+ 
++/**
++ * A length in units of the viewport, in CSS pixels. A hundredth of the viewport
++ * is too small to be rounded.
++ */
++static inline bool css_unit__viewport_len(
++		const css_computed_style *style,
++		const css_fixed viewport_height,
++		const css_fixed viewport_width,
++		const css_unit unit,
++		css_fixed *length)
++{
++	if (unit < CSS_UNIT_VH || unit > CSS_UNIT_VMAX)
++		return false;
++	*length = FDIV(FMUL(*length, css_unit__map_viewport_units(style,
++			viewport_height, viewport_width, unit) == CSS_UNIT_VH ?
++			viewport_height : viewport_width), F_100);
++	return true;
++}
++
++/** What a calculation needs to know about its parts */
++struct css_unit__calc {
++	const css_computed_style *style;
++	const css_unit_ctx *ctx;
++	float whole;
++};
++
++static float css_unit__calc_css(float value, css_unit unit, void *pw)
++{
++	const struct css_unit__calc *c = pw;
++
++	if (unit == CSS_UNIT_PCT)
++		return value * c->whole / 100;
++	return FIXTOFLT(css_unit_len2css_px(c->style, c->ctx,
++			FLTTOFIX(value), unit));
++}
++
++static float css_unit__calc_device(float value, css_unit unit, void *pw)
++{
++	const struct css_unit__calc *c = pw;
++
++	if (unit == CSS_UNIT_PCT)
++		return value * c->whole / 100;
++	return FIXTOFLT(css_unit_len2device_px(c->style, c->ctx,
++			FLTTOFIX(value), unit));
++}
++
++/* Exported function, documented in unit.h. */
++css_fixed css__unit_calc2css_px(
++		const css_computed_style *style,
++		const css_unit_ctx *ctx,
++		const css_fixed calc,
++		const css_fixed whole)
++{
++	struct css_unit__calc c = { style, ctx, FIXTOFLT(whole) };
++
++	return FLTTOFIX(css__calc_eval(calc, css_unit__calc_css, &c));
++}
++
++/* Exported function, documented in libcss/unit.h. */
++css_fixed css_unit_part2device_px(
++		const css_computed_style *style,
++		const css_unit_ctx *ctx,
++		const css_fixed length,
++		const css_unit unit,
++		const css_fixed whole)
++{
++	struct css_unit__calc c = { style, ctx, FIXTOFLT(whole) };
++
++	if (unit == CSS_UNIT_PCT)
++		return FDIV(FMUL(length, whole), F_100);
++	if (unit != CSS_UNIT_CALC && unit != CSS_UNIT_CALC_PCT)
++		return css_unit_len2device_px(style, ctx, length, unit);
++	return FLTTOFIX(css__calc_eval(length, css_unit__calc_device, &c));
++}
++
+ /* Exported function, documented in unit.h. */
+ css_fixed css_unit_len2px_mq(
+ 		const css_unit_ctx *ctx,
+@@ -285,7 +361,12 @@ css_fixed css_unit_len2px_mq(
+ {
+ 	/* In the media query context there is no reference or root element
+ 	 * style, so these are hard-coded to NULL. */
+-	css_fixed px_per_unit = css_unit__px_per_unit(
++	css_fixed px_per_unit, viewport = length;
++
++	if (css_unit__viewport_len(NULL, ctx->viewport_height,
++			ctx->viewport_width, unit, &viewport))
++		return viewport;
++	px_per_unit = css_unit__px_per_unit(
+ 			ctx->measure,
+ 			NULL,
+ 			NULL,
+@@ -311,7 +392,14 @@ css_fixed css_unit_len2css_px(
+ 		const css_fixed length,
+ 		const css_unit unit)
+ {
+-	css_fixed px_per_unit = css_unit__px_per_unit(
++	css_fixed px_per_unit, viewport = length;
++
++	if (unit == CSS_UNIT_CALC || unit == CSS_UNIT_CALC_PCT)
++		return css__unit_calc2css_px(style, ctx, length, 0);
++	if (css_unit__viewport_len(style, ctx->viewport_height,
++			ctx->viewport_width, unit, &viewport))
++		return viewport;
++	px_per_unit = css_unit__px_per_unit(
+ 			ctx->measure,
+ 			style,
+ 			ctx->root_style,
+@@ -337,7 +425,15 @@ css_fixed css_unit_len2device_px(
+ 		const css_fixed length,
+ 		const css_unit unit)
+ {
+-	css_fixed px_per_unit = css_unit__px_per_unit(
++	css_fixed px_per_unit, viewport = length;
++
++	if (unit == CSS_UNIT_CALC || unit == CSS_UNIT_CALC_PCT)
++		return css_unit_part2device_px(style, ctx, length, unit, 0);
++	if (css_unit__viewport_len(style, ctx->viewport_height,
++			ctx->viewport_width, unit, &viewport))
++		return TRUNCATEFIX((css_unit_css2device_px(viewport,
++				ctx->device_dpi) + F_0_5));
++	px_per_unit = css_unit__px_per_unit(
+ 			ctx->measure,
+ 			style,
+ 			ctx->root_style,
+diff --git a/libcss/src/select/unit.h b/libcss/src/select/unit.h
+index 6a677b6..c438ff6 100644
+--- a/libcss/src/select/unit.h
++++ b/libcss/src/select/unit.h
+@@ -39,4 +39,16 @@ css_error css_unit_compute_absolute_font_size(
+ 		css_fixed font_size_default,
+ 		css_hint *size);
+ 
++/**
++ * Work out a calculation in CSS pixels.
++ *
++ * \param[in] style  Style with the font size for its units, or NULL.
++ * \param[in] whole  What 100% are, in CSS pixels.
++ */
++css_fixed css__unit_calc2css_px(
++		const css_computed_style *style,
++		const css_unit_ctx *ctx,
++		const css_fixed calc,
++		const css_fixed whole);
++
+ #endif
+diff --git a/libcss/src/stylesheet.c b/libcss/src/stylesheet.c
+index 22c7681..9bdc3bd 100644
+--- a/libcss/src/stylesheet.c
++++ b/libcss/src/stylesheet.c
+@@ -13,6 +13,7 @@
+ #include "bytecode/bytecode.h"
+ #include "parse/language.h"
+ #include "parse/mq.h"
++#include "parse/var.h"
+ #include "utils/parserutilserror.h"
+ #include "utils/utils.h"
+ #include "select/dispatch.h"
+@@ -282,6 +283,8 @@ css_error css_stylesheet_destroy(css_stylesheet *sheet)
+ 	if (sheet->parser != NULL)
+ 		css__parser_destroy(sheet->parser);
+ 
++	css__var_cache_destroy(sheet);
++
+ 	if (sheet->cached_style != NULL)
+ 		css__stylesheet_style_destroy(sheet->cached_style);
+ 
+@@ -662,6 +665,8 @@ css_error css__stylesheet_style_create(css_stylesheet *sheet, css_style **style)
+ 	s->allocated = CSS_STYLE_DEFAULT_SIZE;
+ 	s->used = 0;
+ 	s->sheet = sheet;
++	s->custom = NULL;
++	s->uses_var = false;
+ 
+ 	*style = s;
+ 
+@@ -696,7 +701,7 @@ css_error css__stylesheet_merge_style(css_style *target, css_style *style)
+ 
+ 	target->used += style->used;
+ 
+-	return CSS_OK;
++	return css__customs_merge(target, style);
+ 
+ }
+ 
+@@ -759,6 +764,10 @@ css_error css__stylesheet_style_destroy(css_style *style)
+ 
+ 	sheet = style->sheet;
+ 
++	css__customs_destroy(style->custom);
++	style->custom = NULL;
++	style->uses_var = false;
++
+ 	if (sheet->cached_style == NULL) {
+ 		sheet->cached_style = style;
+ 		style->used = 0;
+diff --git a/libcss/src/stylesheet.h b/libcss/src/stylesheet.h
+index 673bc95..c3b893c 100644
+--- a/libcss/src/stylesheet.h
++++ b/libcss/src/stylesheet.h
+@@ -31,6 +31,8 @@ typedef struct css_style {
+ 	uint32_t used;		      /**< number of code entries used */
+ 	uint32_t allocated;	      /**< number of allocated code entries */
+ 	struct css_stylesheet *sheet; /**< containing sheet */
++	struct css_customs *custom;   /**< custom properties, see parse/var.h */
++	bool uses_var;		      /**< there is a CSS_OP_VAR in the code */
+ } css_style;
+ 
+ typedef enum css_selector_type {
+@@ -214,6 +216,8 @@ struct css_stylesheet {
+ 						 * length in entries */
+ 	uint32_t string_vector_c;               /**< The number of string
+ 						 * vector entries used */
++
++	struct css_var_cache *var_cache;	/**< Bytecode for var() */
+ };
+ 
+ css_error css__stylesheet_style_create(css_stylesheet *sheet,
 diff --git a/libdom/src/core/element.c b/libdom/src/core/element.c
 index 05dc8c6..44bbec9 100644
 --- a/libdom/src/core/element.c
@@ -1497,6 +4399,21 @@ index 0e4184c..1557cb0 100644
  			type == TEXTAREA || type == WBR ||
  			(treebuilder->context.enable_scripting && 
  					type == NOSCRIPT)) {
+diff --git a/netsurf/content/handlers/css/dump.c b/netsurf/content/handlers/css/dump.c
+index 950a6f8..83f160d 100644
+--- a/netsurf/content/handlers/css/dump.c
++++ b/netsurf/content/handlers/css/dump.c
+@@ -91,6 +91,10 @@ static void dump_css_unit(FILE *stream, css_fixed val, css_unit unit)
+ 	case CSS_UNIT_PC:
+ 		fprintf(stream, "pc");
+ 		break;
++	case CSS_UNIT_CALC:
++	case CSS_UNIT_CALC_PCT:
++		fprintf(stream, "(calc)");
++		break;
+ 	case CSS_UNIT_PCT:
+ 		fprintf(stream, "%%");
+ 		break;
 diff --git a/netsurf/content/handlers/css/hints.c b/netsurf/content/handlers/css/hints.c
 index 145cf81..c2ce0d3 100644
 --- a/netsurf/content/handlers/css/hints.c
@@ -1510,7 +4427,7 @@ index 145cf81..c2ce0d3 100644
  		break;
  	case DOM_HTML_ELEMENT_TYPE_OL:
 diff --git a/netsurf/content/handlers/css/select.c b/netsurf/content/handlers/css/select.c
-index c77644b..eb5f979 100644
+index c77644b..854ece8 100644
 --- a/netsurf/content/handlers/css/select.c
 +++ b/netsurf/content/handlers/css/select.c
 @@ -239,6 +239,27 @@ static void nscss_dom_user_data_handler(dom_node_operation operation,
@@ -1564,7 +4481,47 @@ index c77644b..eb5f979 100644
  
  	if (error != CSS_OK || styles == NULL) {
  		/* Failed selecting partial style -- bail out */
-@@ -1744,7 +1775,7 @@ css_error set_libcss_node_data(void *pw, void *node, void *libcss_node_data)
+@@ -323,6 +354,39 @@ css_select_results *nscss_get_style(nscss_select_ctx *ctx, dom_node *n,
+ 	return styles;
+ }
+ 
++/* exported interface documented in content/handlers/css/select.h */
++char *nscss_custom_property(dom_node *n, const char *name, size_t *size)
++{
++	lwc_string *key, *value = NULL;
++	void *data = NULL;
++	dom_node *up;
++	char *copy = NULL;
++
++	if (lwc_intern_string(name, strlen(name), &key) != lwc_error_ok)
++		return NULL;
++	/* only what is shown has data */
++	for (n = dom_node_ref(n); n != NULL; n = up) {
++		if (dom_node_get_user_data(n,
++				corestring_dom___ns_key_libcss_node_data,
++				&data) == DOM_NO_ERR && data != NULL) {
++			dom_node_unref(n);
++			css_node_data_custom_property(data, key, &value);
++			break;
++		}
++		if (dom_node_get_parent_node(n, &up) != DOM_NO_ERR)
++			up = NULL;
++		dom_node_unref(n);
++	}
++	lwc_string_unref(key);
++	if (value != NULL) {
++		*size = lwc_string_length(value);
++		copy = malloc(*size + 1);
++		if (copy != NULL)
++			memcpy(copy, lwc_string_data(value), *size);
++	}
++	return copy;
++}
++
+ /**
+  * Get a blank style
+  *
+@@ -1744,7 +1808,7 @@ css_error set_libcss_node_data(void *pw, void *node, void *libcss_node_data)
  		return CSS_NOMEM;
  	}
  
@@ -1574,10 +4531,10 @@ index c77644b..eb5f979 100644
  	return CSS_OK;
  }
 diff --git a/netsurf/content/handlers/css/select.h b/netsurf/content/handlers/css/select.h
-index c17caad..3a7d9df 100644
+index c17caad..bb78f63 100644
 --- a/netsurf/content/handlers/css/select.h
 +++ b/netsurf/content/handlers/css/select.h
-@@ -44,6 +44,12 @@ typedef struct nscss_select_ctx
+@@ -44,6 +44,21 @@ typedef struct nscss_select_ctx
  css_stylesheet *nscss_create_inline_style(const uint8_t *data, size_t len,
  		const char *charset, const char *url, bool allow_quirks);
  
@@ -1586,6 +4543,15 @@ index c17caad..3a7d9df 100644
 +
 +/** Something changed that the style of an element may depend on */
 +void nscss_forget_style(dom_node *n);
++
++/**
++ * The value of a custom property of an element, also an inherited one.
++ *
++ * \param name  with both dashes
++ * \param size  set to the length of the value
++ * \return a copy to free, NULL if it has none
++ */
++char *nscss_custom_property(dom_node *n, const char *name, size_t *size);
 +
  css_select_results *nscss_get_style(nscss_select_ctx *ctx, dom_node *n,
  		const css_media *media,
@@ -1830,9 +4796,18 @@ index a218326..9215ee3 100644
   * Determine if a box is visible when the tree is rendered.
   *
 diff --git a/netsurf/content/handlers/html/box_special.c b/netsurf/content/handlers/html/box_special.c
-index 5c44f75..3495b5c 100644
+index 5c44f75..ee5a14c 100644
 --- a/netsurf/content/handlers/html/box_special.c
 +++ b/netsurf/content/handlers/html/box_special.c
+@@ -774,7 +774,7 @@ box_body(dom_node *n,
+ 	if (nscss_color_is_transparent(color)) {
+ 		content->background_colour = NS_TRANSPARENT;
+ 	} else {
+-		content->background_colour = nscss_color_to_ns(color);
++		content->background_colour = nscss_color_over(color, 0xffffff);
+ 	}
+ 
+ 	return true;
 @@ -1023,6 +1023,124 @@ box_frameset(dom_node *n,
  }
  
@@ -1958,6 +4933,18 @@ index 5c44f75..3495b5c 100644
  /**
   * Inline subwindow [16.5].
   */
+@@ -1235,9 +1353,9 @@ box_image(dom_node *n,
+ 	htype = css_computed_height(box->style, &value, &hunit);
+ 
+ 	if (wtype == CSS_WIDTH_SET &&
+-	    wunit != CSS_UNIT_PCT &&
++	    !css_unit_is_percentage(wunit) &&
+ 	    htype == CSS_HEIGHT_SET &&
+-	    hunit != CSS_UNIT_PCT) {
++	    !css_unit_is_percentage(hunit)) {
+ 		/* We know the dimensions the image will be shown at
+ 		 * before it's fetched. */
+ 		box->flags |= REPLACE_DIM;
 @@ -1906,6 +2024,11 @@ convert_special_elements(dom_node *node,
  		res = box_canvas(node, content, box, convert_children);
  		break;
@@ -2799,7 +5786,7 @@ index 026ef1e..75ec9b3 100644
  
  /* Documented in html_internal.h */
 diff --git a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/html/layout.c
-index 314d0d9..041078b 100644
+index 314d0d9..ba98b45 100644
 --- a/netsurf/content/handlers/html/layout.c
 +++ b/netsurf/content/handlers/html/layout.c
 @@ -231,6 +231,14 @@ layout_get_object_dimensions(struct box *box,
@@ -2817,6 +5804,44 @@ index 314d0d9..041078b 100644
  
  /**
   * Calculate the text-indent length.
+@@ -248,8 +256,8 @@ static int layout_text_indent(
+ 
+ 	css_computed_text_indent(style, &value, &unit);
+ 
+-	if (unit == CSS_UNIT_PCT) {
+-		return FPCT_OF_INT_TOINT(value, width);
++	if (css_unit_is_percentage(unit)) {
++		return lh__part(style, unit_len_ctx, value, unit, width);
+ 	} else {
+ 		return FIXTOINT(css_unit_len2device_px(style, unit_len_ctx,
+ 				value, unit));
+@@ -415,7 +423,7 @@ static void layout_minmax_table(struct box *table,
+ 
+ 	/* fixed width takes priority, unless it is too narrow */
+ 	wtype = css_computed_width(table->style, &value, &unit);
+-	if (wtype == CSS_WIDTH_SET && unit != CSS_UNIT_PCT) {
++	if (wtype == CSS_WIDTH_SET && !css_unit_is_percentage(unit)) {
+ 		int width = FIXTOINT(css_unit_len2device_px(
+ 					table->style,
+ 					&content->unit_len_ctx,
+@@ -462,7 +470,7 @@ static inline bool box_has_percentage_max_width(struct box *b)
+ 	assert(b != NULL);
+ 
+ 	type = css_computed_max_width(b->style, &value, &unit);
+-	return ((type == CSS_MAX_WIDTH_SET) && (unit == CSS_UNIT_PCT));
++	return ((type == CSS_MAX_WIDTH_SET) && (css_unit_is_percentage(unit)));
+ }
+ 
+ /**
+@@ -685,7 +693,7 @@ layout_minmax_line(struct box *first,
+ 		wtype = css_computed_width(b->style, &value, &unit);
+ 		bs = css_computed_box_sizing(block->style);
+ 		if (wtype == CSS_WIDTH_SET) {
+-			if (unit == CSS_UNIT_PCT) {
++			if (css_unit_is_percentage(unit)) {
+ 				width = AUTO;
+ 			} else {
+ 				width = FIXTOINT(css_unit_len2device_px(
 @@ -899,6 +907,9 @@ static void layout_minmax_block(
  	enum css_box_sizing_e bs = CSS_BOX_SIZING_CONTENT_BOX;
  	bool using_min_border_box = false;
@@ -2914,7 +5939,7 @@ index 314d0d9..041078b 100644
  			}
  
  			if (child_has_height)
-@@ -1049,13 +1099,18 @@ static void layout_minmax_block(
+@@ -1049,29 +1099,36 @@ static void layout_minmax_block(
  		}
  	}
  
@@ -2934,16 +5959,113 @@ index 314d0d9..041078b 100644
  		bool border_box = bs == CSS_BOX_SIZING_BORDER_BOX;
  		enum css_max_width_e max_type;
  		enum css_min_width_e min_type;
-@@ -2246,6 +2301,8 @@ static bool layout_apply_minmax_height(
+ 		css_unit unit = CSS_UNIT_PX;
+ 		css_fixed value = 0;
+ 
+-		if (wtype == CSS_WIDTH_SET && wunit != CSS_UNIT_PCT) {
++		if (wtype == CSS_WIDTH_SET && !css_unit_is_percentage(wunit)) {
+ 			min = max = FIXTOINT(
+ 					css_unit_len2device_px(block->style,
+ 					&content->unit_len_ctx, width, wunit));
++			if (min < 0)
++				min = max = 0;
+ 			using_max_border_box = border_box;
+ 			using_min_border_box = border_box;
+ 		}
+ 
+ 		min_type = css_computed_min_width(block->style, &value, &unit);
+-		if (min_type == CSS_MIN_WIDTH_SET && unit != CSS_UNIT_PCT) {
++		if (min_type == CSS_MIN_WIDTH_SET && !css_unit_is_percentage(unit)) {
+ 			int val = FIXTOINT(css_unit_len2device_px(block->style,
+ 					&content->unit_len_ctx, value, unit));
+ 
+@@ -1082,7 +1139,7 @@ static void layout_minmax_block(
+ 		}
+ 
+ 		max_type = css_computed_max_width(block->style, &value, &unit);
+-		if (max_type == CSS_MAX_WIDTH_SET && unit != CSS_UNIT_PCT) {
++		if (max_type == CSS_MAX_WIDTH_SET && !css_unit_is_percentage(unit)) {
+ 			int val = FIXTOINT(css_unit_len2device_px(block->style,
+ 					&content->unit_len_ctx, value, unit));
+ 
+@@ -1093,7 +1150,7 @@ static void layout_minmax_block(
+ 		}
+ 	}
+ 
+-	if (htype == CSS_HEIGHT_SET && hunit != CSS_UNIT_PCT &&
++	if (htype == CSS_HEIGHT_SET && !css_unit_is_percentage(hunit) &&
+ 			height > INTTOFIX(0)) {
+ 		block->flags |= MAKE_HEIGHT;
+ 		block->flags |= HAS_HEIGHT;
+@@ -1721,8 +1778,8 @@ bool layout_table(
+ 	/* find specified table width, or available width if auto-width */
+ 	wtype = css_computed_width(style, &value, &unit);
+ 	if (wtype == CSS_WIDTH_SET) {
+-		if (unit == CSS_UNIT_PCT) {
+-			table_width = FPCT_OF_INT_TOINT(value, available_width);
++		if (css_unit_is_percentage(unit)) {
++			table_width = lh__part(style, &content->unit_len_ctx, value, unit, available_width);
+ 		} else {
+ 			table_width =
+ 				FIXTOINT(css_unit_len2device_px(
+@@ -1752,7 +1809,7 @@ bool layout_table(
+ 	/* Find any table height specified within CSS/HTML */
+ 	htype = css_computed_height(style, &value, &unit);
+ 	if (htype == CSS_HEIGHT_SET) {
+-		if (unit == CSS_UNIT_PCT) {
++		if (css_unit_is_percentage(unit)) {
+ 			/* This is the minimum height for the table
+ 			 * (see 17.5.3) */
+ 			if (css_computed_position(table->style) ==
+@@ -1799,7 +1856,7 @@ bool layout_table(
+ 				/* Table is absolutely positioned or its
+ 				 * containing block has a valid specified
+ 				 * height. (CSS 2.1 Section 10.5) */
+-				min_height = FPCT_OF_INT_TOINT(value,
++				min_height = lh__part(style, &content->unit_len_ctx, value, unit,
+ 						containing_block->height);
+ 			}
+ 		} else {
+@@ -1996,7 +2053,7 @@ bool layout_table(
+ 			int row_height = 0;
+ 
+ 			htype = css_computed_height(row->style, &value, &unit);
+-			if (htype == CSS_HEIGHT_SET && unit != CSS_UNIT_PCT) {
++			if (htype == CSS_HEIGHT_SET && !css_unit_is_percentage(unit)) {
+ 				row_height = FIXTOINT(css_unit_len2device_px(
+ 						row->style,
+ 						&content->unit_len_ctx,
+@@ -2033,7 +2090,7 @@ bool layout_table(
+ 						&value, &unit);
+ 
+ 				if (htype == CSS_HEIGHT_SET &&
+-						unit != CSS_UNIT_PCT) {
++						!css_unit_is_percentage(unit)) {
+ 					/* some sites use height="1" or similar
+ 					 * to attempt to make cells as small as
+ 					 * possible, so treat it as a minimum */
+@@ -2234,7 +2291,7 @@ static bool layout_apply_minmax_height(
+ 		/* max-height */
+ 		if (css_computed_max_height(box->style, &value, &unit) ==
+ 				CSS_MAX_HEIGHT_SET) {
+-			if (unit == CSS_UNIT_PCT) {
++			if (css_unit_is_percentage(unit)) {
+ 				if (containing_block &&
+ 					containing_block->height != AUTO &&
+ 					(css_computed_position(box->style) ==
+@@ -2244,8 +2301,10 @@ static bool layout_apply_minmax_height(
+ 					 * containing block has a valid
+ 					 * specified height. (CSS 2.1
  					 * Section 10.5) */
- 					h = FPCT_OF_INT_TOINT(value,
+-					h = FPCT_OF_INT_TOINT(value,
++					h = lh__part(box->style, unit_len_ctx, value, unit,
  						containing_block->height);
 +					layout_handle_box_sizing(unit_len_ctx, box,
 +							containing_block->width, false, &h);
  					if (h < box->height) {
  						box->height = h;
  						updated = true;
-@@ -2255,6 +2312,9 @@ static bool layout_apply_minmax_height(
+@@ -2255,6 +2314,9 @@ static bool layout_apply_minmax_height(
  				h = FIXTOINT(css_unit_len2device_px(
  						box->style, unit_len_ctx,
  						value, unit));
@@ -2953,16 +6075,28 @@ index 314d0d9..041078b 100644
  				if (h < box->height) {
  					box->height = h;
  					updated = true;
-@@ -2277,6 +2337,8 @@ static bool layout_apply_minmax_height(
+@@ -2265,7 +2327,7 @@ static bool layout_apply_minmax_height(
+ 		/* min-height */
+ 		if (ns_computed_min_height(box->style, &value, &unit) ==
+ 				CSS_MIN_HEIGHT_SET) {
+-			if (unit == CSS_UNIT_PCT) {
++			if (css_unit_is_percentage(unit)) {
+ 				if (containing_block &&
+ 					containing_block->height != AUTO &&
+ 					(css_computed_position(box->style) ==
+@@ -2275,8 +2337,10 @@ static bool layout_apply_minmax_height(
+ 					 * containing block has a valid
+ 					 * specified height. (CSS 2.1
  					 * Section 10.5) */
- 					h = FPCT_OF_INT_TOINT(value,
+-					h = FPCT_OF_INT_TOINT(value,
++					h = lh__part(box->style, unit_len_ctx, value, unit,
  						containing_block->height);
 +					layout_handle_box_sizing(unit_len_ctx, box,
 +							containing_block->width, false, &h);
  					if (h > box->height) {
  						box->height = h;
  						updated = true;
-@@ -2286,6 +2348,9 @@ static bool layout_apply_minmax_height(
+@@ -2286,6 +2350,9 @@ static bool layout_apply_minmax_height(
  				h = FIXTOINT(css_unit_len2device_px(
  						box->style, unit_len_ctx,
  						value, unit));
@@ -2972,7 +6106,7 @@ index 314d0d9..041078b 100644
  				if (h > box->height) {
  					box->height = h;
  					updated = true;
-@@ -2609,7 +2674,8 @@ static bool layout_float(struct box *b, int width, html_content *content)
+@@ -2609,7 +2676,8 @@ static bool layout_float(struct box *b, int width, html_content *content)
  	       b->type == BOX_FLEX ||
  	       b->type == BOX_INLINE_FLEX);
  	layout_float_find_dimensions(&content->unit_len_ctx, width, b->style, b);
@@ -2982,8 +6116,52 @@ index 314d0d9..041078b 100644
  		if (b->type == BOX_TABLE) {
  			if (!layout_table(b, width, content))
  				return false;
+@@ -4520,8 +4588,8 @@ layout_compute_offsets(const css_unit_ctx *unit_len_ctx,
+ 	/* left */
+ 	type = css_computed_left(box->style, &value, &unit);
+ 	if (type == CSS_LEFT_SET) {
+-		if (unit == CSS_UNIT_PCT) {
+-			*left = FPCT_OF_INT_TOINT(value,
++		if (css_unit_is_percentage(unit)) {
++			*left = lh__part(box->style, unit_len_ctx, value, unit,
+ 					containing_block->width);
+ 		} else {
+ 			*left = FIXTOINT(css_unit_len2device_px(
+@@ -4535,8 +4603,8 @@ layout_compute_offsets(const css_unit_ctx *unit_len_ctx,
+ 	/* right */
+ 	type = css_computed_right(box->style, &value, &unit);
+ 	if (type == CSS_RIGHT_SET) {
+-		if (unit == CSS_UNIT_PCT) {
+-			*right = FPCT_OF_INT_TOINT(value,
++		if (css_unit_is_percentage(unit)) {
++			*right = lh__part(box->style, unit_len_ctx, value, unit,
+ 					containing_block->width);
+ 		} else {
+ 			*right = FIXTOINT(css_unit_len2device_px(
+@@ -4550,8 +4618,8 @@ layout_compute_offsets(const css_unit_ctx *unit_len_ctx,
+ 	/* top */
+ 	type = css_computed_top(box->style, &value, &unit);
+ 	if (type == CSS_TOP_SET) {
+-		if (unit == CSS_UNIT_PCT) {
+-			*top = FPCT_OF_INT_TOINT(value,
++		if (css_unit_is_percentage(unit)) {
++			*top = lh__part(box->style, unit_len_ctx, value, unit,
+ 					containing_block->height);
+ 		} else {
+ 			*top = FIXTOINT(css_unit_len2device_px(
+@@ -4565,8 +4633,8 @@ layout_compute_offsets(const css_unit_ctx *unit_len_ctx,
+ 	/* bottom */
+ 	type = css_computed_bottom(box->style, &value, &unit);
+ 	if (type == CSS_BOTTOM_SET) {
+-		if (unit == CSS_UNIT_PCT) {
+-			*bottom = FPCT_OF_INT_TOINT(value,
++		if (css_unit_is_percentage(unit)) {
++			*bottom = lh__part(box->style, unit_len_ctx, value, unit,
+ 					containing_block->height);
+ 		} else {
+ 			*bottom = FIXTOINT(css_unit_len2device_px(
 diff --git a/netsurf/content/handlers/html/layout_flex.c b/netsurf/content/handlers/html/layout_flex.c
-index 61adcaa..4c7221e 100644
+index 61adcaa..d46e015 100644
 --- a/netsurf/content/handlers/html/layout_flex.c
 +++ b/netsurf/content/handlers/html/layout_flex.c
 @@ -37,6 +37,7 @@
@@ -3065,7 +6243,7 @@ index 61adcaa..4c7221e 100644
  /**
   * Calculate an item's base and target main sizes.
   *
-@@ -266,15 +303,20 @@ static inline bool layout_flex__base_and_main_sizes(
+@@ -266,15 +303,21 @@ static inline bool layout_flex__base_and_main_sizes(
  	int content_min_width = b->min_width;
  	int content_max_width = b->max_width;
  	int delta_outer_main = lh__delta_outer_main(ctx->flex, b);
@@ -3075,21 +6253,23 @@ index 61adcaa..4c7221e 100644
  			b, delta_outer_main);
  
  	if (item->basis == CSS_FLEX_BASIS_SET) {
- 		if (item->basis_unit == CSS_UNIT_PCT) {
+-		if (item->basis_unit == CSS_UNIT_PCT) {
 -			item->base_size = FPCT_OF_INT_TOINT(
 -					item->basis_length,
 -					available_width);
++		if (css_unit_is_percentage(item->basis_unit)) {
 +			int size = ctx->horizontal ? available_width :
 +					ctx->available_main;
 +
 +			/* a part of a height that is not known: the content */
 +			item->base_size = size == AUTO ? AUTO :
-+					FPCT_OF_INT_TOINT(item->basis_length,
-+							size);
++					max(0, lh__part(b->style, ctx->unit_len_ctx,
++							item->basis_length,
++							item->basis_unit, size));
  		} else {
  			item->base_size = FIXTOINT(css_unit_len2device_px(
  					b->style, ctx->unit_len_ctx,
-@@ -290,9 +332,28 @@ static inline bool layout_flex__base_and_main_sizes(
+@@ -290,9 +333,28 @@ static inline bool layout_flex__base_and_main_sizes(
  
  	if (ctx->horizontal == false) {
  		if (b->width == AUTO) {
@@ -3121,7 +6301,7 @@ index 61adcaa..4c7221e 100644
  		}
  
  		if (!layout_flex_item(ctx, item, b->width)) {
-@@ -300,7 +361,14 @@ static inline bool layout_flex__base_and_main_sizes(
+@@ -300,7 +362,14 @@ static inline bool layout_flex__base_and_main_sizes(
  		}
  	}
  
@@ -3136,7 +6316,7 @@ index 61adcaa..4c7221e 100644
  		if (ctx->horizontal == false) {
  			item->base_size = b->height;
  		} else {
-@@ -308,23 +376,38 @@ static inline bool layout_flex__base_and_main_sizes(
+@@ -308,23 +377,38 @@ static inline bool layout_flex__base_and_main_sizes(
  		}
  	}
  
@@ -3184,7 +6364,7 @@ index 61adcaa..4c7221e 100644
  	}
  
  	NSLOG(flex, DEEPDEBUG, "flex-item box: %p: base_size: %i, main_size %i",
-@@ -347,9 +430,11 @@ static void layout_flex_ctx__populate_item_data(
+@@ -347,9 +431,11 @@ static void layout_flex_ctx__populate_item_data(
  {
  	size_t i = 0;
  	bool horizontal = ctx->horizontal;
@@ -3196,7 +6376,7 @@ index 61adcaa..4c7221e 100644
  
  		b->float_container = b->parent;
  		layout_find_dimensions(ctx->unit_len_ctx, available_width, -1,
-@@ -371,8 +456,23 @@ static void layout_flex_ctx__populate_item_data(
+@@ -371,8 +457,23 @@ static void layout_flex_ctx__populate_item_data(
  		css_computed_flex_shrink(b->style, &item->shrink);
  		css_computed_flex_grow(b->style, &item->grow);
  
@@ -3220,7 +6400,7 @@ index 61adcaa..4c7221e 100644
  }
  
  /**
-@@ -417,6 +517,7 @@ static struct flex_line_data *layout_flex__build_line(struct flex_ctx *ctx,
+@@ -417,6 +518,7 @@ static struct flex_line_data *layout_flex__build_line(struct flex_ctx *ctx,
  	enum box_side end_side = layout_flex__main_end_side(ctx);
  	struct flex_line_data *line;
  	int used_main = 0;
@@ -3228,7 +6408,7 @@ index 61adcaa..4c7221e 100644
  
  	if (!layout_flex_ctx__ensure_line(ctx)) {
  		return NULL;
-@@ -438,14 +539,17 @@ static struct flex_line_data *layout_flex__build_line(struct flex_ctx *ctx,
+@@ -438,14 +540,17 @@ static struct flex_line_data *layout_flex__build_line(struct flex_ctx *ctx,
  				b->height + lh__delta_outer_main(ctx->flex, b);
  
  		if (ctx->wrap == CSS_FLEX_WRAP_NOWRAP ||
@@ -3249,7 +6429,7 @@ index 61adcaa..4c7221e 100644
  
  				if (b->margin[start_side] == AUTO) {
  					line->main_auto_margin_count++;
-@@ -534,7 +638,7 @@ static inline int layout_flex__remaining_free_main(
+@@ -534,7 +639,7 @@ static inline int layout_flex__remaining_free_main(
  		int free_space = FIXTOINT(FMUL(INTTOFIX(initial_free_main),
  				*unfrozen_factor_sum));
  
@@ -3258,7 +6438,7 @@ index 61adcaa..4c7221e 100644
  			remaining_free_main = free_space;
  		}
  	}
-@@ -570,27 +674,20 @@ static inline int layout_flex__get_min_max_violations(
+@@ -570,27 +675,20 @@ static inline int layout_flex__get_min_max_violations(
  		if (item->freeze) {
  			continue;
  		}
@@ -3296,7 +6476,7 @@ index 61adcaa..4c7221e 100644
  		}
  
  		if (target_main_size < 0) {
-@@ -713,10 +810,18 @@ static bool layout_flex__resolve_line(
+@@ -713,10 +811,18 @@ static bool layout_flex__resolve_line(
  	bool grow;
  
  	if (available_main == AUTO) {
@@ -3316,7 +6496,7 @@ index 61adcaa..4c7221e 100644
  	initial_free_main = available_main;
  
  	NSLOG(flex, DEEPDEBUG, "box %p: line %zu: first: %zu, count: %zu",
-@@ -810,19 +915,29 @@ static bool layout_flex__place_line_items_main(
+@@ -810,19 +916,29 @@ static bool layout_flex__place_line_items_main(
  	int post_multiplier = ctx->main_reversed ? 0 : 1;
  	int pre_multiplier = ctx->main_reversed ? -1 : 0;
  	size_t item_count = line->first + line->count;
@@ -3352,7 +6532,7 @@ index 61adcaa..4c7221e 100644
  
  			extra_remainder = extra % line->main_auto_margin_count;
  			extra /= line->main_auto_margin_count;
-@@ -847,6 +962,32 @@ static bool layout_flex__place_line_items_main(
+@@ -847,6 +963,32 @@ static bool layout_flex__place_line_items_main(
  			if (!layout_flex_item(ctx, item, b->width)) {
  				return false;
  			}
@@ -3385,7 +6565,7 @@ index 61adcaa..4c7221e 100644
  		}
  
  		box_size_main = lh__box_size_main(ctx->horizontal, b);
-@@ -878,6 +1019,9 @@ static bool layout_flex__place_line_items_main(
+@@ -878,6 +1020,9 @@ static bool layout_flex__place_line_items_main(
  					(extra_total + box_size_main +
  					 lh__delta_outer_main(ctx->flex, b));
  
@@ -3395,7 +6575,7 @@ index 61adcaa..4c7221e 100644
  			cross_size = box_size_cross + lh__delta_outer_cross(
  					ctx->flex, b);
  			if (line->cross_size < cross_size) {
-@@ -923,6 +1067,9 @@ static bool layout_flex__collect_items_into_lines(
+@@ -923,6 +1068,9 @@ static bool layout_flex__collect_items_into_lines(
  			return false;
  		}
  
@@ -3405,7 +6585,7 @@ index 61adcaa..4c7221e 100644
  		ctx->cross_size += line->cross_size;
  		if (ctx->main_size < line->main_size) {
  			ctx->main_size = line->main_size;
-@@ -932,6 +1079,30 @@ static bool layout_flex__collect_items_into_lines(
+@@ -932,6 +1080,30 @@ static bool layout_flex__collect_items_into_lines(
  	return true;
  }
  
@@ -3436,7 +6616,7 @@ index 61adcaa..4c7221e 100644
  /**
   * Align items on a line.
   *
-@@ -955,6 +1126,11 @@ static void layout_flex__place_line_items_cross(struct flex_ctx *ctx,
+@@ -955,6 +1127,11 @@ static void layout_flex__place_line_items_cross(struct flex_ctx *ctx,
  		box_pos_cross = ctx->horizontal ? &b->y : &b->x;
  		box_size_cross = lh__box_size_cross_ptr(ctx->horizontal, b);
  
@@ -3448,7 +6628,7 @@ index 61adcaa..4c7221e 100644
  		cross_free_space = line->cross_size + extra - *box_size_cross -
  				lh__delta_outer_cross(ctx->flex, b);
  
-@@ -962,12 +1138,34 @@ static void layout_flex__place_line_items_cross(struct flex_ctx *ctx,
+@@ -962,12 +1139,34 @@ static void layout_flex__place_line_items_cross(struct flex_ctx *ctx,
  		default:
  			/* Fall through. */
  		case CSS_ALIGN_SELF_STRETCH:
@@ -3489,7 +6669,7 @@ index 61adcaa..4c7221e 100644
  				}
  			}
  			/* Fall through. */
-@@ -1005,13 +1203,24 @@ static void layout_flex__place_line_items_cross(struct flex_ctx *ctx,
+@@ -1005,13 +1204,24 @@ static void layout_flex__place_line_items_cross(struct flex_ctx *ctx,
  static void layout_flex__place_lines(struct flex_ctx *ctx)
  {
  	bool reversed = ctx->wrap == CSS_FLEX_WRAP_WRAP_REVERSE;
@@ -3514,7 +6694,7 @@ index 61adcaa..4c7221e 100644
  	    ctx->available_cross > ctx->cross_size &&
  	    ctx->line.count > 0) {
  		extra = ctx->available_cross - ctx->cross_size;
-@@ -1027,6 +1236,8 @@ static void layout_flex__place_lines(struct flex_ctx *ctx)
+@@ -1027,6 +1237,8 @@ static void layout_flex__place_lines(struct flex_ctx *ctx)
  		line->pos = line_pos;
  		line_pos += post_multiplier * line->cross_size +
  				extra + extra_remainder;
@@ -3523,7 +6703,7 @@ index 61adcaa..4c7221e 100644
  
  		layout_flex__place_line_items_cross(ctx, line,
  				extra + extra_remainder);
-@@ -1049,9 +1260,14 @@ bool layout_flex(struct box *flex, int available_width,
+@@ -1049,9 +1261,14 @@ bool layout_flex(struct box *flex, int available_width,
  		html_content *content)
  {
  	int max_height, min_height;
@@ -3538,7 +6718,7 @@ index 61adcaa..4c7221e 100644
  	ctx = layout_flex_ctx__create(content, flex);
  	if (ctx == NULL) {
  		return false;
-@@ -1066,6 +1282,9 @@ bool layout_flex(struct box *flex, int available_width,
+@@ -1066,6 +1283,9 @@ bool layout_flex(struct box *flex, int available_width,
  			flex, flex->style, NULL, &flex->height,
  			NULL, NULL, &max_height, &min_height,
  			flex->margin, flex->padding, flex->border);
@@ -3548,7 +6728,7 @@ index 61adcaa..4c7221e 100644
  
  	available_width = min(available_width, flex->width);
  
-@@ -1076,6 +1295,10 @@ bool layout_flex(struct box *flex, int available_width,
+@@ -1076,6 +1296,10 @@ bool layout_flex(struct box *flex, int available_width,
  		ctx->available_main = ctx->flex->height;
  		ctx->available_cross = available_width;
  	}
@@ -3559,7 +6739,7 @@ index 61adcaa..4c7221e 100644
  
  	NSLOG(flex, DEEPDEBUG, "box %p: available_main: %i",
  			flex, ctx->available_main);
-@@ -1090,6 +1313,28 @@ bool layout_flex(struct box *flex, int available_width,
+@@ -1090,6 +1314,28 @@ bool layout_flex(struct box *flex, int available_width,
  		goto cleanup;
  	}
  
@@ -5051,7 +8231,7 @@ index 0000000..e6b89f7
 +	return ok;
 +}
 diff --git a/netsurf/content/handlers/html/layout_internal.h b/netsurf/content/handlers/html/layout_internal.h
-index d094462..4713c02 100644
+index d094462..088a7fe 100644
 --- a/netsurf/content/handlers/html/layout_internal.h
 +++ b/netsurf/content/handlers/html/layout_internal.h
 @@ -71,6 +71,32 @@ bool layout_flex(
@@ -5087,7 +8267,7 @@ index d094462..4713c02 100644
  typedef uint8_t (*css_len_func)(
  		const css_computed_style *style,
  		css_fixed *length, css_unit *unit);
-@@ -167,6 +193,146 @@ static inline bool lh__box_is_absolute(const struct box *b)
+@@ -167,6 +193,173 @@ static inline bool lh__box_is_absolute(const struct box *b)
  	       css_computed_position(b->style) == CSS_POSITION_FIXED;
  }
  
@@ -5177,6 +8357,33 @@ index d094462..4713c02 100644
 +	}
 +}
 +
++/** A length that may have percentages in it, in pixels */
++static inline int lh__part(const css_computed_style *style,
++		const css_unit_ctx *units, css_fixed value, css_unit unit,
++		int whole)
++{
++	if (unit == CSS_UNIT_PCT)
++		return FPCT_OF_INT_TOINT(value, whole);
++	return FIXTOINT(css_unit_part2device_px(style, units, value, unit,
++			INTTOFIX(whole)));
++}
++
++/** Add a length with percentages to fixed pixels and a fraction */
++static inline void lh__fraction(const css_computed_style *style,
++		const css_unit_ctx *units, css_fixed value, css_unit unit,
++		int *fixed, float *frac)
++{
++	if (unit == CSS_UNIT_PCT) {
++		*frac += FIXTOFLT(FDIV(value, F_100));
++	} else {
++		int none = lh__part(style, units, value, unit, 0);
++
++		*fixed += none;
++		*frac += (lh__part(style, units, value, unit, 1000) - none) /
++				1000.f;
++	}
++}
++
 +/** column-gap or row-gap of a flex or grid container in pixels */
 +static inline int lh__gap(const struct box *b, const css_unit_ctx *units,
 +		bool rows, int size)
@@ -5189,8 +8396,8 @@ index d094462..4713c02 100644
 +
 +	if (type != CSS_COLUMN_GAP_SET || length <= 0)
 +		return 0;
-+	if (unit == CSS_UNIT_PCT)
-+		return size == AUTO ? 0 : FPCT_OF_INT_TOINT(length, size);
++	if (css_unit_is_percentage(unit))
++		return size == AUTO ? 0 : lh__part(b->style, units, length, unit, size);
 +	return FIXTOINT(css_unit_len2device_px(b->style, units, length, unit));
 +}
 +
@@ -5200,7 +8407,7 @@ index d094462..4713c02 100644
 +	css_unit unit;
 +
 +	return css_computed_height(b->style, &length, &unit) != CSS_HEIGHT_SET ||
-+			unit == CSS_UNIT_PCT;
++			css_unit_is_percentage(unit);
 +}
 +
 +/** A box that keeps its own size when others are stretched */
@@ -5225,7 +8432,7 @@ index d094462..4713c02 100644
 +
 +		if (c->style != NULL && css_computed_height(c->style,
 +				&length, &unit) == CSS_HEIGHT_SET &&
-+				unit == CSS_UNIT_PCT)
++				css_unit_is_percentage(unit))
 +			return true;
 +	}
 +	return false;
@@ -5234,7 +8441,31 @@ index d094462..4713c02 100644
  static inline bool lh__flex_main_is_horizontal(const struct box *flex)
  {
  	const css_computed_style *style = flex->style;
-@@ -411,6 +577,40 @@ static inline void layout_handle_box_sizing(
+@@ -334,8 +527,9 @@ static inline void calculate_mbp_width(
+ 
+ 		type = margin_funcs[side](style, &value, &unit);
+ 		if (type == CSS_MARGIN_SET) {
+-			if (unit == CSS_UNIT_PCT) {
+-				*frac += FIXTOFLT(FDIV(value, F_100));
++			if (css_unit_is_percentage(unit)) {
++				lh__fraction(style, unit_len_ctx, value, unit,
++						fixed, frac);
+ 			} else {
+ 				*fixed += FIXTOINT(css_unit_len2device_px(
+ 						style, unit_len_ctx,
+@@ -358,8 +552,9 @@ static inline void calculate_mbp_width(
+ 	/* padding */
+ 	if (padding) {
+ 		padding_funcs[side](style, &value, &unit);
+-		if (unit == CSS_UNIT_PCT) {
+-			*frac += FIXTOFLT(FDIV(value, F_100));
++		if (css_unit_is_percentage(unit)) {
++			lh__fraction(style, unit_len_ctx, value, unit,
++					fixed, frac);
+ 		} else {
+ 			*fixed += FIXTOINT(css_unit_len2device_px(
+ 					style, unit_len_ctx,
+@@ -411,6 +606,40 @@ static inline void layout_handle_box_sizing(
  	}
  }
  
@@ -5265,7 +8496,7 @@ index d094462..4713c02 100644
 +
 +	/* CSS_WIDTH_SET, CSS_MIN_WIDTH_SET and CSS_MAX_WIDTH_SET are the same */
 +	if (get(b->style, &value, &unit) != CSS_WIDTH_SET ||
-+			unit == CSS_UNIT_PCT)
++			css_unit_is_percentage(unit))
 +		return AUTO;
 +	v = FIXTOINT(css_unit_len2device_px(b->style, units, value, unit));
 +	layout_handle_box_sizing(units, b, 0, true, &v);
@@ -5275,7 +8506,37 @@ index d094462..4713c02 100644
  /**
   * Calculate width, height, and thickness of margins, paddings, and borders.
   *
-@@ -530,6 +730,8 @@ static inline void layout_find_dimensions(
+@@ -457,9 +686,8 @@ static inline void layout_find_dimensions(
+ 		wtype = css_computed_width(style, &value, &unit);
+ 
+ 		if (wtype == CSS_WIDTH_SET) {
+-			if (unit == CSS_UNIT_PCT) {
+-				*width = FPCT_OF_INT_TOINT(
+-						value, available_width);
++			if (css_unit_is_percentage(unit)) {
++				*width = lh__part(style, unit_len_ctx, value, unit, available_width);
+ 			} else {
+ 				*width = FIXTOINT(css_unit_len2device_px(
+ 						style, unit_len_ctx,
+@@ -470,6 +698,8 @@ static inline void layout_find_dimensions(
+ 		}
+ 
+ 		if (*width != AUTO) {
++			if (*width < 0)
++				*width = 0;
+ 			layout_handle_box_sizing(unit_len_ctx, box,
+ 					available_width, true, width);
+ 		}
+@@ -483,7 +713,7 @@ static inline void layout_find_dimensions(
+ 		htype = css_computed_height(style, &value, &unit);
+ 
+ 		if (htype == CSS_HEIGHT_SET) {
+-			if (unit == CSS_UNIT_PCT) {
++			if (css_unit_is_percentage(unit)) {
+ 				enum css_height_e cbhtype;
+ 
+ 				if (css_computed_position(box->style) ==
+@@ -530,19 +760,21 @@ static inline void layout_find_dimensions(
  					containing_block->height != AUTO &&
  					(css_computed_position(box->style) ==
  							CSS_POSITION_ABSOLUTE ||
@@ -5284,17 +8545,89 @@ index d094462..4713c02 100644
  						cbhtype == CSS_HEIGHT_SET)) {
  					/* Box is absolutely positioned or its
  					 * containing block has a valid
-@@ -633,6 +835,9 @@ static inline void layout_find_dimensions(
+ 					 * specified height.
+ 					 * (CSS 2.1 Section 10.5) */
+-					*height = FPCT_OF_INT_TOINT(value,
++					*height = lh__part(style, unit_len_ctx, value, unit,
+ 						containing_block->height);
+ 				} else if ((!box->parent ||
+ 						!box->parent->parent) &&
+ 						viewport_height >= 0) {
+ 					/* If root element or it's child
+ 					 * (HTML or BODY) */
+-					*height = FPCT_OF_INT_TOINT(value,
++					*height = lh__part(style, unit_len_ctx, value, unit,
+ 							viewport_height);
+ 				} else {
+ 					/* precentage height not permissible
+@@ -559,6 +791,8 @@ static inline void layout_find_dimensions(
+ 		}
+ 
+ 		if (*height != AUTO) {
++			if (*height < 0)
++				*height = 0;
+ 			layout_handle_box_sizing(unit_len_ctx, box,
+ 					available_width, false, height);
+ 		}
+@@ -572,14 +806,16 @@ static inline void layout_find_dimensions(
+ 		type = css_computed_max_width(style, &value, &unit);
+ 
+ 		if (type == CSS_MAX_WIDTH_SET) {
+-			if (unit == CSS_UNIT_PCT) {
+-				*max_width = FPCT_OF_INT_TOINT(value,
++			if (css_unit_is_percentage(unit)) {
++				*max_width = lh__part(style, unit_len_ctx, value, unit,
+ 						available_width);
+ 			} else {
+ 				*max_width = FIXTOINT(css_unit_len2device_px(
+ 						style, unit_len_ctx,
+ 						value, unit));
+ 			}
++			if (*max_width < 0)
++				*max_width = 0;
+ 		} else {
+ 			/* Inadmissible */
+ 			*max_width = -1;
+@@ -599,8 +835,8 @@ static inline void layout_find_dimensions(
+ 		type = ns_computed_min_width(style, &value, &unit);
+ 
+ 		if (type == CSS_MIN_WIDTH_SET) {
+-			if (unit == CSS_UNIT_PCT) {
+-				*min_width = FPCT_OF_INT_TOINT(value,
++			if (css_unit_is_percentage(unit)) {
++				*min_width = lh__part(style, unit_len_ctx, value, unit,
+ 						available_width);
+ 			} else {
+ 				*min_width = FIXTOINT(css_unit_len2device_px(
+@@ -626,13 +862,18 @@ static inline void layout_find_dimensions(
+ 		type = css_computed_max_height(style, &value, &unit);
+ 
+ 		if (type == CSS_MAX_HEIGHT_SET) {
+-			if (unit == CSS_UNIT_PCT) {
++			if (css_unit_is_percentage(unit)) {
+ 				/* TODO: handle percentage */
+ 				*max_height = -1;
+ 			} else {
  				*max_height = FIXTOINT(css_unit_len2device_px(
  						style, unit_len_ctx,
  						value, unit));
++				if (*max_height < 0)
++					*max_height = 0;
 +				layout_handle_box_sizing(unit_len_ctx, box,
 +						available_width, false,
 +						max_height);
  			}
  		} else {
  			/* Inadmissible */
-@@ -655,6 +860,9 @@ static inline void layout_find_dimensions(
+@@ -648,13 +889,16 @@ static inline void layout_find_dimensions(
+ 		type = ns_computed_min_height(style, &value, &unit);
+ 
+ 		if (type == CSS_MIN_HEIGHT_SET) {
+-			if (unit == CSS_UNIT_PCT) {
++			if (css_unit_is_percentage(unit)) {
+ 				/* TODO: handle percentage */
+ 				*min_height = 0;
+ 			} else {
  				*min_height = FIXTOINT(css_unit_len2device_px(
  						style, unit_len_ctx,
  						value, unit));
@@ -5304,11 +8637,68 @@ index d094462..4713c02 100644
  			}
  		} else {
  			/* Inadmissible */
+@@ -671,8 +915,8 @@ static inline void layout_find_dimensions(
+ 			type = margin_funcs[i](style, &value, &unit);
+ 
+ 			if (type == CSS_MARGIN_SET) {
+-				if (unit == CSS_UNIT_PCT) {
+-					margin[i] = FPCT_OF_INT_TOINT(value,
++				if (css_unit_is_percentage(unit)) {
++					margin[i] = lh__part(style, unit_len_ctx, value, unit,
+ 							available_width);
+ 				} else {
+ 					margin[i] = FIXTOINT(css_unit_len2device_px(
+@@ -690,14 +934,16 @@ static inline void layout_find_dimensions(
+ 
+ 			padding_funcs[i](style, &value, &unit);
+ 
+-			if (unit == CSS_UNIT_PCT) {
+-				padding[i] = FPCT_OF_INT_TOINT(value,
++			if (css_unit_is_percentage(unit)) {
++				padding[i] = lh__part(style, unit_len_ctx, value, unit,
+ 						available_width);
+ 			} else {
+ 				padding[i] = FIXTOINT(css_unit_len2device_px(
+ 						style, unit_len_ctx,
+ 						value, unit));
+ 			}
++			if (padding[i] < 0)
++				padding[i] = 0;
+ 		}
+ 
+ 		/* Table cell borders are populated in table.c */
 diff --git a/netsurf/content/handlers/html/object.c b/netsurf/content/handlers/html/object.c
-index a1f020b..620454c 100644
+index a1f020b..b181714 100644
 --- a/netsurf/content/handlers/html/object.c
 +++ b/netsurf/content/handlers/html/object.c
-@@ -699,12 +699,99 @@ nserror html_object_free_objects(html_content *html)
+@@ -265,20 +265,22 @@ html_object_callback(hlcache_handle *object,
+ 				if (hunit == CSS_UNIT_PCT) {
+ 					l = (width - w) * hpos / INTTOFIX(100);
+ 				} else {
+-					l = FIXTOINT(css_unit_len2device_px(
++					l = FIXTOINT(css_unit_part2device_px(
+ 							box->style,
+ 							&c->unit_len_ctx,
+-							hpos, hunit));
++							hpos, hunit,
++							INTTOFIX(width - w)));
+ 				}
+ 
+ 				h = content_get_height(box->background);
+ 				if (vunit == CSS_UNIT_PCT) {
+ 					t = (height - h) * vpos / INTTOFIX(100);
+ 				} else {
+-					t = FIXTOINT(css_unit_len2device_px(
++					t = FIXTOINT(css_unit_part2device_px(
+ 							box->style,
+ 							&c->unit_len_ctx,
+-							vpos, vunit));
++							vpos, vunit,
++							INTTOFIX(height - h)));
+ 				}
+ 
+ 				/* Redraw area depends on background-repeat */
+@@ -699,12 +701,99 @@ nserror html_object_free_objects(html_content *html)
  		}
  
  		html->object_list = victim->next;
@@ -5408,7 +8798,7 @@ index a1f020b..620454c 100644
  /* exported interface documented in html/object.h */
  bool
  html_fetch_object(html_content *c,
-@@ -722,6 +809,9 @@ html_fetch_object(html_content *c,
+@@ -722,6 +811,9 @@ html_fetch_object(html_content *c,
  	if (c->aborted)
  		return true;
  
@@ -5418,7 +8808,7 @@ index a1f020b..620454c 100644
  	child.charset = c->encoding;
  	child.quirks = c->base.quirks;
  
-@@ -756,6 +846,7 @@ html_fetch_object(html_content *c,
+@@ -756,6 +848,7 @@ html_fetch_object(html_content *c,
  		free(object);
  		return error != NSERROR_NOMEM;
  	}
@@ -5452,7 +8842,7 @@ index 67d770c..fd89939 100644
 +
  #endif
 diff --git a/netsurf/content/handlers/html/private.h b/netsurf/content/handlers/html/private.h
-index 56cd957..ce3d5d2 100644
+index 56cd957..40fb30f 100644
 --- a/netsurf/content/handlers/html/private.h
 +++ b/netsurf/content/handlers/html/private.h
 @@ -210,6 +210,18 @@ typedef struct html_content {
@@ -5474,6 +8864,21 @@ index 56cd957..ce3d5d2 100644
  } html_content;
  
  /**
+@@ -302,12 +314,12 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
+ /* in html/redraw_border.c */
+ bool html_redraw_borders(struct box *box, int x_parent, int y_parent,
+ 		int p_width, int p_height, const struct rect *clip, float scale,
+-		const struct redraw_context *ctx);
++		colour under, const struct redraw_context *ctx);
+ 
+ 
+ bool html_redraw_inline_borders(struct box *box, struct rect b,
+ 		const struct rect *clip, float scale, bool first, bool last,
+-		const struct redraw_context *ctx);
++		colour under, const struct redraw_context *ctx);
+ 
+ 
+ /* in html/script.c */
 @@ -368,4 +380,20 @@ extern struct dom_string *html_dom_string_text_javascript;
  extern struct dom_string *html_dom_string_type;
  extern struct dom_string *html_dom_string_src;
@@ -5496,7 +8901,7 @@ index 56cd957..ce3d5d2 100644
 +
  #endif
 diff --git a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/html/redraw.c
-index f770699..65966d3 100644
+index f770699..d66a18d 100644
 --- a/netsurf/content/handlers/html/redraw.c
 +++ b/netsurf/content/handlers/html/redraw.c
 @@ -62,6 +62,7 @@
@@ -5542,7 +8947,129 @@ index f770699..65966d3 100644
  /**
   * Plot a checkbox.
   *
-@@ -1755,6 +1784,20 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -672,9 +701,10 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
+ 				content_get_width(background->background)) *
+ 				scale * FIXTOFLT(hpos) / 100.;
+ 		} else {
+-			x += (int) (FIXTOFLT(css_unit_len2device_px(
++			x += (int) (FIXTOFLT(css_unit_part2device_px(
+ 					background->style, unit_len_ctx,
+-					hpos, hunit)) * scale);
++					hpos, hunit, INTTOFIX(width -
++					content_get_width(background->background)))) * scale);
+ 		}
+ 
+ 		if (vunit == CSS_UNIT_PCT) {
+@@ -682,9 +712,10 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
+ 				content_get_height(background->background)) *
+ 				scale * FIXTOFLT(vpos) / 100.;
+ 		} else {
+-			y += (int) (FIXTOFLT(css_unit_len2device_px(
++			y += (int) (FIXTOFLT(css_unit_part2device_px(
+ 					background->style, unit_len_ctx,
+-					vpos, vunit)) * scale);
++					vpos, vunit, INTTOFIX(height -
++					content_get_height(background->background)))) * scale);
+ 		}
+ 	}
+ 
+@@ -745,7 +776,8 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
+ 		css_computed_background_color(background->style, &bgcol);
+ 
+ 		if (nscss_color_is_transparent(bgcol) == false) {
+-			*background_colour = nscss_color_to_ns(bgcol);
++			*background_colour = nscss_color_over(bgcol,
++					*background_colour);
+ 			pstyle_fill_bg.fill_colour = *background_colour;
+ 			if (plot_colour) {
+ 				res = ctx->plot->rectangle(ctx, &pstyle_fill_bg, &r);
+@@ -885,9 +917,10 @@ static bool html_redraw_inline_background(int x, int y, struct box *box,
+ 				plot_content = false;
+ 			}
+ 		} else {
+-			x += (int) (FIXTOFLT(css_unit_len2device_px(
++			x += (int) (FIXTOFLT(css_unit_part2device_px(
+ 					box->style, unit_len_ctx,
+-					hpos, hunit)) * scale);
++					hpos, hunit, INTTOFIX((int) ((b.x1 - b.x0) / scale) -
++					content_get_width(box->background)))) * scale);
+ 		}
+ 
+ 		if (vunit == CSS_UNIT_PCT) {
+@@ -895,9 +928,10 @@ static bool html_redraw_inline_background(int x, int y, struct box *box,
+ 					content_get_height(box->background) *
+ 					scale) * FIXTOFLT(vpos) / 100.;
+ 		} else {
+-			y += (int) (FIXTOFLT(css_unit_len2device_px(
++			y += (int) (FIXTOFLT(css_unit_part2device_px(
+ 					box->style, unit_len_ctx,
+-					vpos, vunit)) * scale);
++					vpos, vunit, INTTOFIX((int) ((b.y1 - b.y0) / scale) -
++					content_get_height(box->background)))) * scale);
+ 		}
+ 	}
+ 
+@@ -905,7 +939,8 @@ static bool html_redraw_inline_background(int x, int y, struct box *box,
+ 	css_computed_background_color(box->style, &bgcol);
+ 
+ 	if (nscss_color_is_transparent(bgcol) == false) {
+-		*background_colour = nscss_color_to_ns(bgcol);
++		*background_colour = nscss_color_over(bgcol,
++					*background_colour);
+ 		pstyle_fill_bg.fill_colour = *background_colour;
+ 
+ 		if (plot_colour) {
+@@ -1083,7 +1118,7 @@ static bool html_redraw_text_decoration(struct box *box,
+ 	css_color col;
+ 
+ 	css_computed_color(box->style, &col);
+-	fgcol = nscss_color_to_ns(col);
++	fgcol = nscss_color_over(col, background_colour);
+ 
+ 	/* antialias colour for under/overline */
+ 	if (html_redraw_printing == false)
+@@ -1137,9 +1172,12 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
+ {
+ 	bool excluded = (box->object != NULL);
+ 	plot_font_style_t fstyle;
++	css_color col;
+ 
+ 	font_plot_style_from_css(&html->unit_len_ctx, box->style, &fstyle);
+ 	fstyle.background = current_background_color;
++	css_computed_color(box->style, &col);
++	fstyle.foreground = nscss_color_over(col, current_background_color);
+ 
+ 	if (!text_redraw(box->text,
+ 			 box->length,
+@@ -1536,7 +1574,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 	    (border_top || border_right || border_bottom || border_left)) {
+ 		if (!html_redraw_borders(box, x_parent, y_parent,
+ 				padding_width, padding_height, &r,
+-				scale, ctx))
++				scale, current_background_color, ctx))
+ 			return false;
+ 	}
+ 
+@@ -1601,7 +1639,8 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 				if (ctx->plot->clip(ctx, &r) != NSERROR_OK)
+ 					return false;
+ 				if (!html_redraw_inline_borders(box, b, &r,
+-						scale, first, false, ctx))
++						scale, first, false,
++						current_background_color, ctx))
+ 					return false;
+ 				/* reset coords */
+ 				b.x0 = ib_x - ib_b_left;
+@@ -1634,7 +1673,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 		if (ctx->plot->clip(ctx, &r) != NSERROR_OK)
+ 			return false;
+ 		if (!html_redraw_inline_borders(box, b, &r, scale, first, true,
+-				ctx))
++				current_background_color, ctx))
+ 			return false;
+ 
+ 	}
+@@ -1755,6 +1794,20 @@ bool html_redraw_box(const html_content *html, struct box *box,
  		tag_type = DOM_HTML_ELEMENT_TYPE__UNKNOWN;
  	}
  
@@ -5563,7 +9090,7 @@ index f770699..65966d3 100644
  	if (box->object && width != 0 && height != 0) {
  		struct content_redraw_data obj_data;
  
-@@ -1864,6 +1907,13 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -1864,6 +1917,13 @@ bool html_redraw_box(const html_content *html, struct box *box,
  			return false;
  	}
  
@@ -5577,7 +9104,7 @@ index f770699..65966d3 100644
  	if (box->type == BOX_BLOCK || box->type == BOX_INLINE_BLOCK ||
  			box->type == BOX_TABLE_CELL || box->type == BOX_INLINE)
  		if (ctx->plot->clip(ctx, clip) != NSERROR_OK)
-@@ -1955,6 +2005,8 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
+@@ -1955,6 +2015,8 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
  
  	box = html->layout;
  	assert(box);
@@ -5586,6 +9113,98 @@ index f770699..65966d3 100644
  
  	/* The select menu needs special treating because, when opened, it
  	 * reaches beyond its layout box.
+diff --git a/netsurf/content/handlers/html/redraw_border.c b/netsurf/content/handlers/html/redraw_border.c
+index 39ed432..5b6e23a 100644
+--- a/netsurf/content/handlers/html/redraw_border.c
++++ b/netsurf/content/handlers/html/redraw_border.c
+@@ -447,6 +447,7 @@ html_redraw_borders(struct box *box,
+ 		    int p_height,
+ 		    const struct rect *clip,
+ 		    float scale,
++		    colour under,
+ 		    const struct redraw_context *ctx)
+ {
+ 	unsigned int sides[] = { LEFT, RIGHT, TOP, BOTTOM };
+@@ -527,7 +528,7 @@ html_redraw_borders(struct box *box,
+ 				square_end_2 = true;
+ 			}
+ 
+-			col = nscss_color_to_ns(box->border[side].c);
++			col = nscss_color_over(box->border[side].c, under);
+ 
+ 			res = html_redraw_border_plot(side,
+ 						      z,
+@@ -568,7 +569,7 @@ html_redraw_borders(struct box *box,
+ 				square_end_2 = true;
+ 			}
+ 
+-			col = nscss_color_to_ns(box->border[side].c);
++			col = nscss_color_over(box->border[side].c, under);
+ 
+ 			res = html_redraw_border_plot(side,
+ 						      z,
+@@ -616,7 +617,7 @@ html_redraw_borders(struct box *box,
+ 				square_end_2 = true;
+ 			}
+ 
+-			col = nscss_color_to_ns(box->border[side].c);
++			col = nscss_color_over(box->border[side].c, under);
+ 
+ 			res = html_redraw_border_plot(side,
+ 						      z,
+@@ -664,7 +665,7 @@ html_redraw_borders(struct box *box,
+ 				square_end_2 = true;
+ 			}
+ 
+-			col = nscss_color_to_ns(box->border[side].c);
++			col = nscss_color_over(box->border[side].c, under);
+ 
+ 			res = html_redraw_border_plot(side,
+ 						      z,
+@@ -709,6 +710,7 @@ html_redraw_inline_borders(struct box *box,
+ 			   float scale,
+ 			   bool first,
+ 			   bool last,
++			   colour under,
+ 			   const struct redraw_context *ctx)
+ {
+ 	int top = box->border[TOP].width;
+@@ -752,7 +754,7 @@ html_redraw_inline_borders(struct box *box,
+ 	if (left != 0 &&
+ 	    first &&
+ 	    nscss_color_is_transparent(box->border[LEFT].c) == false) {
+-		col = nscss_color_to_ns(box->border[LEFT].c);
++		col = nscss_color_over(box->border[LEFT].c, under);
+ 
+ 		z[0] = p[0];	z[1] = p[7];
+ 		z[2] = p[2];	z[3] = p[5];
+@@ -796,7 +798,7 @@ html_redraw_inline_borders(struct box *box,
+ 	if (right != 0 &&
+ 	    last &&
+ 	    nscss_color_is_transparent(box->border[RIGHT].c) == false) {
+-		col = nscss_color_to_ns(box->border[RIGHT].c);
++		col = nscss_color_over(box->border[RIGHT].c, under);
+ 
+ 		z[0] = p[6];	z[1] = p[1];
+ 		z[2] = p[4];	z[3] = p[3];
+@@ -839,7 +841,7 @@ html_redraw_inline_borders(struct box *box,
+ 	square_end_2 = (right == 0);
+ 	if (top != 0 &&
+ 	    nscss_color_is_transparent(box->border[TOP].c) == false) {
+-		col = nscss_color_to_ns(box->border[TOP].c);
++		col = nscss_color_over(box->border[TOP].c, under);
+ 
+ 		z[0] = p[2];	z[1] = p[3];
+ 		z[2] = p[0];	z[3] = p[1];
+@@ -884,7 +886,7 @@ html_redraw_inline_borders(struct box *box,
+ 	square_end_2 = (right == 0);
+ 	if (bottom != 0 &&
+ 	    nscss_color_is_transparent(box->border[BOTTOM].c) == false) {
+-		col = nscss_color_to_ns(box->border[BOTTOM].c);
++		col = nscss_color_over(box->border[BOTTOM].c, under);
+ 
+ 		z[0] = p[4];	z[1] = p[5];
+ 		z[2] = p[6];	z[3] = p[7];
 diff --git a/netsurf/content/handlers/html/script.c b/netsurf/content/handlers/html/script.c
 index 962386d..3e1432e 100644
 --- a/netsurf/content/handlers/html/script.c
@@ -5750,6 +9369,28 @@ index 962386d..3e1432e 100644
  		if (html->scripts[i].mimetype != NULL) {
  			dom_string_unref(html->scripts[i].mimetype);
  		}
+diff --git a/netsurf/content/handlers/html/table.c b/netsurf/content/handlers/html/table.c
+index 4ffccea..5558150 100644
+--- a/netsurf/content/handlers/html/table.c
++++ b/netsurf/content/handlers/html/table.c
+@@ -855,7 +855,7 @@ table_calculate_column_types(const css_unit_ctx *unit_len_ctx, struct box *table
+ 
+ 				/* fixed width takes priority over any other width type */
+ 				if (col[i].type != COLUMN_WIDTH_FIXED &&
+-				    type == CSS_WIDTH_SET && unit != CSS_UNIT_PCT) {
++				    type == CSS_WIDTH_SET && !css_unit_is_percentage(unit)) {
+ 					col[i].type = COLUMN_WIDTH_FIXED;
+ 					col[i].width = FIXTOINT(css_unit_len2device_px(
+ 							cell->style,
+@@ -922,7 +922,7 @@ table_calculate_column_types(const css_unit_ctx *unit_len_ctx, struct box *table
+ 
+ 				/* if cell is fixed width, and all spanned columns are fixed
+ 				 * or unknown width, split extra width among unknown columns */
+-				if (type == CSS_WIDTH_SET && unit != CSS_UNIT_PCT &&
++				if (type == CSS_WIDTH_SET && !css_unit_is_percentage(unit) &&
+ 				    fixed_columns + unknown_columns ==
+ 				    cell->columns) {
+ 					int width = (FIXTOFLT(css_unit_len2device_px(
 diff --git a/netsurf/content/handlers/javascript/Makefile b/netsurf/content/handlers/javascript/Makefile
 index 5cd0fc3..5615ede 100644
 --- a/netsurf/content/handlers/javascript/Makefile
@@ -6049,6 +9690,35 @@ index 23cbb4f..4041257 100644
  	return "text/html";
  }
  
+diff --git a/netsurf/include/netsurf/css.h b/netsurf/include/netsurf/css.h
+index 3c7ae28..e297214 100644
+--- a/netsurf/include/netsurf/css.h
++++ b/netsurf/include/netsurf/css.h
+@@ -62,4 +62,24 @@
+ #define nscss_color_is_transparent(color) \
+ 		(((color) >> 24) == 0)
+ 
++/**
++ * A colour as it looks on top of another one, for plotters that do not blend.
++ *
++ * \param c      css_color, may be translucent
++ * \param under  colour of the background, white if that is transparent
++ */
++static inline uint32_t nscss_color_over(uint32_t c, uint32_t under)
++{
++	uint32_t a = c >> 24, over = nscss_color_to_ns(c) & 0xffffff, rb, g;
++
++	if (a == 0xff)
++		return over;
++	if (under >> 24)
++		under = 0xffffff;
++	a += a >> 7;		/* 256 is all of it */
++	rb = ((over & 0xff00ff) * a + (under & 0xff00ff) * (256 - a)) >> 8;
++	g = ((over & 0xff00) * a + (under & 0xff00) * (256 - a)) >> 8;
++	return (rb & 0xff00ff) | (g & 0xff00);
++}
++
+ #endif
 diff --git a/netsurf/resources/default.css b/netsurf/resources/default.css
 index fa47c76..07a693c 100644
 --- a/netsurf/resources/default.css
