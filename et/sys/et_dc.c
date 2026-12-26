@@ -89,7 +89,7 @@ int RT_StackFree( void ) {
 /* What is left for levels: all but 64 KB of stack, the sounds (1 MB) and what the engine
  * allocates outside of the hunk. */
 #ifndef RT_OUTSIDE_KB
-#define RT_OUTSIDE_KB 1956
+#define RT_OUTSIDE_KB 1920
 #endif
 int RT_HunkSize( void ) {
 	int left = (int)( _arch_mem_top - 65536 - (uint32_t)sbrk( 0 ) );

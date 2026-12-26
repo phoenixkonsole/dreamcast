@@ -1027,7 +1027,14 @@ void CG_PredictPlayerState( void ) {
 
 	// run cmds
 	moved = qfalse;
-	for ( cmdNum = current - CMD_BACKUP + 1 ; cmdNum <= current ; cmdNum++ ) {
+	cmdNum = current - CMD_BACKUP + 1;
+#ifdef ET_PORT  // the server is here: it knows all but the last of them
+	trap_GetUserCmd( current - 8, &oldestCmd );
+	if ( oldestCmd.serverTime <= cg.predictedPlayerState.commandTime ) {
+		cmdNum = current - 8;
+	}
+#endif
+	for ( ; cmdNum <= current ; cmdNum++ ) {
 		// get the command
 		trap_GetUserCmd( cmdNum, &cg_pmove.cmd );
 		// get the previous command
