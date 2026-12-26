@@ -145,7 +145,8 @@ After changes to the engine: `make -C rtcw creator`.
 
 The creator downloads the demo for a single player (186 MB) from the [Internet Archive](https://archive.org/details/ea-mohaa-sp-demo),
 checks its SHA-256, shows the terms in it and goes on after you have accepted them. Nothing in the installer
-is run. Converting takes less than a minute.
+is run. Converting takes about a minute. Voices and music are new: a demo downloaded by an older
+version lacks them, so the creator downloads it once more.
 
 You play the mission of the demo. Tested in Flycast only, not on a real console. The full version does not work.
 The images contain data by Electronic Arts and are only for yourself. Controls and state:
@@ -392,7 +393,8 @@ Nach Änderungen an der Engine: `make -C rtcw creator`.
 
 Der Creator lädt die Einzelspieler-Demo (186 MB) aus dem [Internet Archive](https://archive.org/details/ea-mohaa-sp-demo),
 prüft ihre SHA-256, zeigt die enthaltenen Bedingungen und macht weiter, wenn du zugestimmt hast. Aus dem Installer
-wird nichts ausgeführt. Das Umwandeln dauert weniger als eine Minute.
+wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute. Stimmen und Musik sind neu: Einer Demo, die eine
+ältere Version geladen hat, fehlen sie, deshalb lädt der Creator sie einmal neu.
 
 Gespielt wird die Mission der Demo. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht
 nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst. Steuerung und Stand:

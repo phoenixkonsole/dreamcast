@@ -15,9 +15,14 @@ import numpy as np
 from . import pk3
 from .figures import name_hash
 
-ROOM = 1836 * 1024                # what KallistiOS leaves free
+ROOM = (1836 - 148) * 1024        # what KallistiOS and the streams (sys/moh_stream.h) leave free
 MOST = 65500                      # samples of one voice
 STEPS = np.array([230, 230, 230, 230, 307, 409, 512, 614])
+
+
+def for_map(line, level):
+    maps = re.search(r'maps\s+"([^"]*)"', line)
+    return not maps or any(level.startswith(w.lower()) for w in maps[1].split())
 
 
 def wanted(files, level):
@@ -28,8 +33,7 @@ def wanted(files, level):
             m = re.match(r'\s*alias(?:cache)?\s+\S+\s+(\S+)(.*)', re.sub(r'//.*', '', line), re.I)
             if not m:
                 continue
-            maps = re.search(r'maps\s+"([^"]*)"', m[2])
-            if (not maps or any(level.startswith(w.lower()) for w in maps[1].split())) and pk3.clean(m[1]) in files:
+            if for_map(m[2], level) and pk3.clean(m[1]) in files:
                 names.add(pk3.clean(m[1]))
     return sorted(names)
 
@@ -89,7 +93,7 @@ def rate_of(name):
 
 def build(files, level):
     """the content of sounds.dat"""
-    names = wanted(files, level.lower())
+    names = [n for n in wanted(files, level.lower()) if not files.beside(n)]
     sounds = [samples(files.read(n)) for n in names]
     seconds = [len(s) / r for s, r in sounds]
     rates = [min(r, rate_of(n)) for n, (_, r) in zip(names, sounds)]
