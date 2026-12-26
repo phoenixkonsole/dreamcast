@@ -62,6 +62,10 @@ ENTRIES = (
     Entry("tdm", "The Dark Mod", FREE, "A thief in the night",
           "A free stealth game with more than 200 missions. One mission makes one image; you can add missions of your own.",
           2400, "Folder of The Dark Mod (tdm_base01.pk4)", "Missions", "TheDarkMod200", True, "2.5 GB"),
+    Entry("et", "Wolfenstein: Enemy Territory", FREE, "Axis against Allies for up to four players",
+          "The free game with its six levels, for one to four players on one screen. There are no bots and no network game, "
+          "so it needs company.",
+          276, "Folder of the game or of its test version (pak0.pk3)", "Maps"),
     Entry("dullsville", "Dullsville Drift", FREE, "Arcade racing in the dullest town in the world",
           "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations."),
     Entry("cromag", "Cro-Mag Rally", FREE, "Cavemen race for up to four players",

@@ -12,6 +12,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 |---|---|
 | Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
 | [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade) | the free demo, downloaded by the creator |
+| [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
 | [Cro-Mag Rally](#cro-mag-rally) | a free game, downloaded by the creator |
@@ -142,6 +143,23 @@ python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
 ```
 
 After changes to the engine: `make -C rtcw creator`.
+
+### Wolfenstein: Enemy Territory
+
+The free game with a **split screen for up to four players** on one console. The creator downloads version 2.60b (276 MB)
+from Splash Damage, checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing in the
+installer is run. Converting takes one to two minutes. No direct download of the PC demo of 2003 was found; a folder
+with it should work too, but is not tested.
+
+There are no bots and no network game, so it needs at least two players. With several players it is slow: about 7 to 11
+frames per second with two, 4 to 8 with three or four in Flycast. Not tested on a real console. The images contain data by
+id Software and Splash Damage and are only for yourself. Controls and state: [et/README.md](../../et/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --et OUTPUT --gdi
+```
+
+After changes to the engine: `make -C et creator`.
 
 ### Medal of Honor: Allied Assault
 
@@ -285,6 +303,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 |---|---|
 | Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
 | [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1) | die kostenlose Demo, der Creator lädt sie |
+| [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
 | [Cro-Mag Rally](#cro-mag-rally-1) | freies Spiel, der Creator lädt es |
@@ -418,6 +437,24 @@ python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
 ```
 
 Nach Änderungen an der Engine: `make -C rtcw creator`.
+
+### Wolfenstein: Enemy Territory
+
+Das kostenlose Spiel mit **geteiltem Bildschirm für bis zu vier Spieler** an einer Konsole. Der Creator lädt Version 2.60b
+(276 MB) von Splash Damage, prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du zugestimmt hast. Aus
+dem Installer wird nichts ausgeführt. Das Umwandeln dauert ein bis zwei Minuten. Für die PC-Demo von 2003 fand sich keine
+direkte Quelle; ein Ordner damit sollte auch gehen, ist aber nicht getestet.
+
+Es gibt keine Bots und kein Netzwerkspiel, also braucht es mindestens zwei Spieler. Mit mehreren Spielern ist es langsam:
+in Flycast etwa 7 bis 11 Bilder pro Sekunde zu zweit, 4 bis 8 zu dritt oder viert. Nicht auf einer echten Konsole getestet.
+Die Images enthalten Daten von id Software und Splash Damage und sind nur für dich selbst. Steuerung und Stand:
+[et/README.md](../../et/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --et ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C et creator`.
 
 ### Medal of Honor: Allied Assault
 

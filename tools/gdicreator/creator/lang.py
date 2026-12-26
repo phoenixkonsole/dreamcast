@@ -173,10 +173,17 @@ GERMAN = {
     "Folder of Cro-Mag Rally (with the folder Data)": "Ordner von Cro-Mag Rally (mit dem Ordner Data)",
     "Downloading {}": "{} wird heruntergeladen",
     "Downloading the game from {}": "Das Spiel wird von {} heruntergeladen",
-    "Unpacking the game": "Das Spiel wird entpackt",
     "The game could not be downloaded: {}": "Das Spiel konnte nicht heruntergeladen werden: {}",
     "The game data is damaged: {}": "Die Spieldaten sind beschädigt: {}",
     "This is not the folder of {}: {}": "Das ist nicht der Ordner von {}: {}",
+    # Wolfenstein: Enemy Territory
+    "Unpacking the game": "Spiel auspacken",
+    "Axis against Allies for up to four players": "Achsenmächte gegen Alliierte für bis zu vier Spieler",
+    "The free game with its six levels, for one to four players on one screen. There are no bots and no network game, "
+    "so it needs company.":
+        "Das kostenlose Spiel mit seinen sechs Karten, für einen bis vier Spieler an einem Bildschirm. Es gibt keine Bots "
+        "und kein Netzwerkspiel, es braucht also Gesellschaft.",
+    "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
     # Command & Conquer: Renegade
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",
