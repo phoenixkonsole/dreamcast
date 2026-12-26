@@ -1,5 +1,5 @@
 /* Drives the packed tracks on the PC: every car has to come round, nobody may leave the world.
-   usage: sim_test TRACK.BIN ... */
+   usage: sim_test [CAR.BIN ...] TRACK.BIN ...      the cars are measured on a wide flat ring, then they race */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,14 +26,16 @@ static void robot(Input *in) {                                   /* a plain play
 /* the police, the traffic and being the police; HOW drives the player */
 static void chases(const char *name, int mode, int traffic, int laps, int stop) {
     static const int model[NCAR], skin[NCAR]; Input in; float t = 0, most = 0, limit = tracklen / 12 * (laps + 1) + 60; int seen = 0, blocks = 0, moved = 0, lost = 0, hot = 0; float behind = 0;
-    g.mode = mode; g.traffic = traffic; g.police = 1; g.laps = laps; g.reverse = traffic == 1; game_start(specs, model, skin, NRACER);
+    g.mode = mode; g.traffic = traffic; g.police = 1; g.laps = laps; g.reverse = traffic == 1; Spec mine = specs[0]; if (mode == M_PATROL) specs[0] = specs[NCAR - 1];       /* on duty in a police car */
+    game_start(specs, model, skin, NRACER); specs[0] = mine;
     for (; t < limit && g.state != S_FINISH; t += 1 / 60.0f) {
         robot(&in);
         if (mode == M_PATROL) {                          /* the nearest one ahead */
             const Car *b = NULL; for (int i = 1; i < g.ncar; i++) if (!cars[i].done && (!b || fabsf(gap_to(&cars[0], &cars[i])) < fabsf(gap_to(&cars[0], b)))) b = &cars[i];
             float gap = b ? gap_to(&cars[0], b) : 0; if (gap > 0) pilot(&cars[0], g.dir, 0, 200, 1, &in.steer, &in.gas, &in.brake);
-            in.gas = gap > 0 ? cars[0].vf < fast[cars[0].seg] * 0.95f : 0; in.brake = cars[0].vf > fast[cars[0].seg] + 3 || (gap < -4 && cars[0].vf > 12);
-            if (gap > 0 && gap < 25) { float e = wrap(atan2f(b->x - cars[0].x, b->z - cars[0].z) - cars[0].yaw); in.steer = clampf(e * 3, -1, 1); }
+            float want = b ? fminf(fast[cars[0].seg] * 0.98f, fmaxf(b->vf, 0) + clampf((gap - 7) * 0.6f, -8, 60)) : 0;      /* comes up behind and stays there */
+            if (!(gap > 0)) { float w; pilot(&cars[0], g.dir, 0, want, 1, &in.steer, &w, &w); want = fmaxf(want, 6); }
+            in.gas = cars[0].vf < want; in.brake = clampf((cars[0].vf - want - 1) * 0.3f, 0, 1);
         } else { pilot(&cars[0], g.dir, 0, fast[cars[0].seg] * 0.95f, 1, &in.steer, &in.gas, &in.brake); if (g.wanted && fabsf(cars[0].vf) < 2) in.gas = 1; }
         behind = g.wanted ? behind + 1 / 60.0f : 0; if (stop && behind > 4) in.gas = 0, in.brake = cars[0].vf > 1;
         g.events = 0; game_drive(&in, 1 / 60.0f); sane();
@@ -60,13 +62,41 @@ static void career(void) {
     CHECK(open, "with silver everywhere all chapters open"); CHECK(c.money > (uint32_t)car_price(&b) && career_buy(&c, &b) && career_owns(&c, text_id("B", 0)) == 1, "second car");
     Owned o = { .up = { 3, 3, 3 } }; Spec x = career_spec(&a, &o); CHECK(x.top > 60 && x.accel > 6 && x.grip > 1, "upgrades");
 }
+/* a ring of 3 km radius, 60 m wide, flat: as good as straight */
+#define RING 1000
+static struct { TrackHead h; NodeRec n[RING]; } ring;
+static void measure(const char *name, const Spec *s, float *hundred, float *stop, float *corner) {
+    for (int i = 0; i < RING; i++) { float a = 2 * PI * i / RING; NodeRec *q = &ring.n[i]; *q = (NodeRec){ .p = { 3000 * sinf(a), 0, 3000 * cosf(a) }, .r = { -sinf(a), 0, -cosf(a) }, .left = 30, .right = 30 }; }
+    ring.h.nodes = sizeof(TrackHead); ring.h.nnode = RING; g.dir = 1; track_use(&ring);
+    const float dt = 1 / 120.0f; Car c = { .s = *s, .gear = 1 }; put_on_road(&c, 0, 0, 1); float t = 0, st, ga, br; int gears = 1; *hundred = 0; g.mode = M_TRIAL;
+    for (; t < 90; t += dt) { pilot(&c, 1, 0, 999, 0, &st, &ga, &br); drive(&c, st, 1, 0, 0, dt); if (c.vf > 100 / 3.6f && !*hundred) *hundred = t; if (c.gear > gears) gears = c.gear; CHECK(c.rpm <= 1.01f, "too many revs"); }
+    float top = c.vf; int most = s->p ? (int)s->p->ngear : 6;
+    for (; c.vf > 100 / 3.6f; ) { pilot(&c, 1, 0, 999, 0, &st, &ga, &br); drive(&c, st, 0, 1, 0, dt); }
+    float from = c.progress; for (t = 0; c.vf > 0.1f && t < 20; t += dt) { pilot(&c, 1, 0, 999, 0, &st, &ga, &br); drive(&c, st, 0, 1, 0, dt); } *stop = c.progress - from;
+    /* full lock at 25 m/s, rolling and braking, and with full gas at 13: how hard it turns, how far the tail comes out;
+       and with the handbrake */
+    float side[4] = { 0 }, hard[4] = { 0 };
+    for (int k = 0; k < 4; k++) { Car d = { .s = *s, .gear = 2 }; put_on_road(&d, 0, -20, 1); float v0 = k == 1 ? 13 : 25; if (k == 1) d.gear = 1; d.vx = sinf(d.yaw) * v0; d.vz = cosf(d.yaw) * v0;
+        for (t = 0; t < 1.1f; t += dt) { drive(&d, 1, k == 1, k == 2, k == 3, dt); hard[k] = fmaxf(hard[k], fabsf(d.turn * d.vf)); side[k] = fmaxf(side[k], fabsf(d.vl)); } CHECK(fabsf(d.vl) < 14, "%s spins", name); }
+    *corner = hard[0];
+    printf("%-14s 0-100 %.1f s, top %.0f of %.0f km/h, gears %d, 100-0 %.0f m, corner %.1f m/s2 (gas %.1f, brake %.1f), slides %.1f, gas %.1f, brake %.1f, hand %.1f m/s\n", name, *hundred, top * 3.6f, s->top * 3.6f, gears, *stop, hard[0], hard[1], hard[2], side[0], side[1], side[2], side[3]);
+    CHECK(side[0] < 2 && side[3] > 1.5f, "%s: only the handbrake makes it drift", name);
+    CHECK(fabsf(top / s->top - 1) < 0.04f, "%s: wrong top speed", name); CHECK(gears == most, "%s: not all gears", name); CHECK(*hundred > 2 && *hundred < 15, "%s: 0-100", name); CHECK(*stop > 20 && *stop < 65, "%s: brakes", name);
+}
 int main(int n, char **v) {
     static const int model[NCAR], skin[NCAR];
     CHECK(n > 1, "no track given"); career();
     for (int i = CIVIL; i < COP; i++) specs[i] = (Spec){ 1200, 40, 4, 0.9f, 4.2f, 1.8f };
     for (int i = COP; i < NCAR; i++) specs[i] = (Spec){ 1640, 80, 9.2f, 1.1f, 4.7f, 1.9f };
+    float a, b_, c; measure("ordinary", &specs[0], &a, &b_, &c); int nc = 0;
     for (int k = 1; k < n; k++) {
-        uint32_t size; void *b = load(v[k], &size); CHECK(track_check(b, size) == 0, "%s refused", v[k]);
+        uint32_t size; void *b = load(v[k], &size);
+        if (!memcmp(b, "RLC2", 4)) {
+            const CarHead *h = b; Spec s = { h->mass, h->top, h->accel, h->grip, h->half[2] * 2, h->half[0] * 2, &h->phys }; measure(h->name, &s, &a, &b_, &c); Spec fast = s; fast.top *= 1.05f; fast.accel *= 1.15f; measure(" tuned", &fast, &a, &b_, &c);
+            for (int i = nc++; i < NRACER; i += 4) specs[i] = s;
+            continue;
+        }
+        CHECK(track_check(b, size) == 0, "%s refused", v[k]);
         CHECK(track_check(b, 100) != 0 && track_check(b, size / 2) != 0, "half a file accepted");
         track_use(b); g.traffic = g.police = 0;
         for (int run = 0; run < 4; run++) {
