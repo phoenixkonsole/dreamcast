@@ -125,12 +125,14 @@ void drive(Car *c, float steer, float gas, float brake, int hand, float dt) {
     gas = c->gas = toward(c->gas, gas, p->gas_on * dt, p->gas_off * dt); brake = c->brake = toward(c->brake, brake, p->brake_on * dt, p->brake_off * dt);
     float x = v * p->top / c->s.top, strong = c->s.accel / p->accel;
     if (c->ground) {
-        float grip = c->s.grip * (c->rough ? 0.62f : 1), limit = 13.5f * grip * (1 + p->down * v * v / G), a = 0, pull = 0, stop = 0;
+        float grip = c->s.grip * (c->rough ? 0.62f : 1) * (c->flat > 0 ? 0.72f : 1), limit = 13.5f * grip * (1 + p->down * v * v / G), a = 0, pull = 0, stop = 0;
         if (c->shift > 0) c->shift -= dt;
         else if (gas > 0 && vf > -1) pull = gas * strong * engine(p, c->gear, x);
         else if (gas > 0) pull = 14;                     /* from reverse: stops first */
+        if (c->flat > 0) { c->flat -= dt; pull *= 0.6f; if (vf > 14) stop += 1.5f + (vf - 14) * 0.12f; }      /* on the rims */
         if (vf > 0.6f) {
-            stop = brake * fminf(p->brake * c->s.grip, limit); if (!p->abs && brake > 0.95f) stop *= 0.88f;      /* the wheels lock */
+            float b = brake * fminf(p->brake * c->s.grip, limit); if (!p->abs && brake > 0.95f) b *= 0.88f;      /* the wheels lock */
+            stop += b;
             if (c->shift <= 0) stop += (1 - gas) * p->coast * strong * engine(p, c->gear, x) * fminf(1, v * 0.15f);
         } else if (brake > 0 && vf > -9) pull -= brake * 5;
         a = pull - stop;
@@ -203,6 +205,16 @@ void pilot(const Car *c, int way, float want, float may, int avoid, float *steer
         if (left < -room) want = right; else if (right > room) want = left; else want = gl > 0 || (gl == 0 && k & 1) ? left : right;
         blocked = fabsf(gl) < 1.7f && gap < (v - speed) * 0.7f + 3;
     }
+    if (avoid && c->role == R_RACER) for (int k = 0; k < NSPIKES; k++) {       /* who has seen the spikes goes round them */
+        const Spikes *s = &spikes[k]; if (!s->on || !(s->sees >> (c - cars) & 1)) continue;
+        float d = (s->along - c->along) * way; if (d < -tracklen / 2) d += tracklen; if (d > tracklen / 2) d -= tracklen;
+        if (d > -2 && d < 25 + v * 1.7f && fabsf(want - s->lat) < s->half + 1.6f) want = s->lat + (s->lat > 0 ? -1 : 1) * (s->half + 1.7f);
+    }
+    if (avoid && c->role != R_CIVIL) for (int k = 0; k < NBARRELS; k++) {
+        const Barrel *b = &barrels[k]; if ((b->on != B_FALLS && b->on != B_ROLLS) || !(b->sees >> (c - cars) & 1)) continue;
+        float d = (b->along - c->along) * way; if (d < -tracklen / 2) d += tracklen; if (d > tracklen / 2) d -= tracklen;
+        if (d > -2 && d < 20 + v * 1.7f && fabsf(want - b->lat) < 3) want = b->lat + (b->lat > 0 ? -3.2f : 3.2f);
+    }
     want = clampf(want, -room, room);
     float tx = node[far].p[0] + dirz[far] * want, tz = node[far].p[2] - dirx[far] * want;
     float err = wrap(atan2f(tx - c->x, tz - c->z) - c->yaw), steer = clampf(err * (2.2f + v * 0.06f), -1, 1);
@@ -221,10 +233,12 @@ void follow(Car *c, int way, float want, float may, int avoid, float dt) {
 }
 static void think(Car *c, float dt) {
     float skill = c->skill + g.level;
+    if (g.cops && !c->human) skill *= 0.86f;             /* or nobody would catch them */
     if (g.mode == M_PATROL) { float d = fabsf(gap_to(&cars[0], c)); c->warm = clampf(c->warm + (d < 90 ? dt : -dt * 0.4f), 0, 4); skill = c->done ? 0 : 0.56f + 0.05f * c->warm; }
-    float may = fast[c->seg] * sqrtf(c->s.grip) * skill, want = c->line;
-    if (c->ai == 1 && g.mode != M_TRIAL && g.mode != M_PATROL && !cars[0].done) {      /* a close race: who is far ahead takes it easier */
-        float lead = c->progress - cars[0].progress; may *= clampf(1 - lead * 0.0004f, 0.90f, 1.06f);
+    float may = fast[c->seg] * sqrtf(c->s.grip) * skill * (c->flat > 0 ? 0.8f : 1), want = c->line;
+    const Car *me = g.party ? NULL : &cars[0]; for (int h = 0; h < g.party; h++) { const Car *q = &cars[g.who[h].car]; if (g.who[h].role == R_RACER && !q->done && !q->out && (!me || q->progress > me->progress)) me = q; }
+    if (c->ai == 1 && g.mode != M_TRIAL && g.mode != M_PATROL && me && !me->done) {      /* a close race: who is far ahead takes it easier */
+        float lead = c->progress - me->progress; may *= clampf(1 - lead * 0.0004f, 0.90f, 1.06f);
     }
     if (g.mode == M_PATROL && c->done) { may = fmaxf(0, c->vf - 5); want = 7; }                  /* pulls over */
     follow(c, g.dir, want, may, !(g.mode == M_PATROL && c->done), dt);
@@ -254,6 +268,16 @@ static void collide(Car *a, Car *b) {
 }
 
 static void rank(void);
+int party_car(int h) { int n = 0; for (int k = 0; k < h; k++) n += g.who[k].role == g.who[h].role; return g.who[h].role == R_COP ? COP + n : n; }
+int watched(int h) {
+    int i = g.who[h].car; if (cars[i].on) return i;
+    for (int k = 0; k < g.ncar; k++) if (cars[k].place == 1) return k;
+    return i;
+}
+static void line_up(Car *c, float back, float lat) {
+    int s = node_from(0, -g.dir, back); float room = fmaxf(0, fminf(node[s].left, node[s].right) - 1.5f); put_on_road(c, s, clampf(lat, -room, room), g.dir);
+    c->gear = 1; c->on = 1; c->way = g.dir; c->health = 1; float al = c->along * g.dir; if (al > tracklen / 2) al -= tracklen; if (al < -tracklen / 2) al += tracklen; c->progress = al;
+}
 void game_start(const Spec *spec, const int *model, const int *skins, int n) {
     g.dir = g.reverse ? -1 : 1; plan();
     if (g.mode == M_TRIAL || g.mode == M_GETAWAY) n = 1;
@@ -271,11 +295,20 @@ void game_start(const Spec *spec, const int *model, const int *skins, int n) {
         float al = c->along * g.dir; if (al > tracklen / 2) al -= tracklen; if (al < -tracklen / 2) al += tracklen;
         c->progress = al; c->line = ((i * 5) % 7 - 3) * 0.9f; c->skill = 0.93f + 0.022f * ((i * 3) % 5);
     }
+    g.cops = 0; if (!g.party) cars[0].human = 1;
+    for (int h = 0; h < g.party; h++) {                  /* the players behind the rivals, the police behind all */
+        Human *w = &g.who[h]; w->car = party_car(h); w->look = w->crash = w->arrests = 0; w->message = w->far = 0; Car *c = &cars[w->car]; c->human = h + 1; c->ai = 0; if (w->role == R_COP) line_up(c, 8 + n * 7 + 24 + g.cops * 7, g.cops & 1 ? 2.2f : -2.2f), g.cops++;
+    }
+    for (int i = 0; i < n && g.party; i++) line_up(&cars[i], 8 + (n - 1 - i) * 7, i & 1 ? 2.6f : -2.6f);
+    for (int h = 0; h < g.party; h++) g.who[h].camyaw = cars[g.who[h].car].yaw;
+    g.arrests = 0; g.quota = g.cops ? (int)fminf(2 + n * g.laps, 5 + 2 * g.laps) : 0;
     g.state = S_GRID; g.count = 3.99f; g.t = 0; g.nrec = 0; g.message = 0; g.newbest = 0; g.camyaw = cars[0].yaw; g.look = 0;
     dice += (uint32_t)(g.camyaw * 1000) + g.track * 77 + g.mode; world_start(); rank();
 }
 
-void say(const char *s, float t) { snprintf(g.text, sizeof g.text, "%s", s); g.message = t; }
+void say(const char *s, float t) { snprintf(g.text, sizeof g.text, "%s", s); g.message = t; for (int h = 0; h < g.party; h++) put_text(&g.who[h], s, t); }
+void put_text(Human *h, const char *s, float t) { snprintf(h->text, sizeof h->text, "%s", s); h->message = t; }
+void tell(const Car *c, const char *s, float t) { if (g.party) { if (c->human) put_text(&g.who[c->human - 1], s, t); } else if (c == &cars[0]) say(s, t); }
 
 static void rank(void) {
     for (int i = 0; i < g.ncar; i++) {
@@ -290,10 +323,10 @@ static void rank(void) {
     }
 }
 static void lap_done(Car *c, int i) {
-    c->lap++;
+    const int me = c->human; c->lap++;
     if (c->lap > 1 || g.mode == M_TRIAL) {
         if (c->lap > 1) { if (!c->best || c->laptime < c->best) c->best = c->laptime; }
-        if (i == 0 && c->lap > 1) {
+        if (me && c->lap > 1) {
             if (g.mode == M_TRIAL && (!g.ghosttime || c->laptime < g.ghosttime)) { memcpy(g.ghost, g.rec, sizeof(Ghost) * g.nrec); g.nghost = g.nrec; g.ghosttime = c->laptime; g.newbest = 1; say("BEST LAP", 2.5f); }
             g.events |= E_LAP;
         }
@@ -304,13 +337,15 @@ static void lap_done(Car *c, int i) {
         for (int k = 0; k < g.ncar; k++) if (!cars[k].out) { in++; if (cars[k].lap < c->lap) { late++; behind = k; } }
         if (late == 1 && in > 1) {
             cars[behind].out = c->lap; cars[behind].on = 0; g.events |= E_OUT;
-            char b[40]; snprintf(b, sizeof b, behind ? "RIVAL %d IS OUT" : "YOU ARE OUT", behind); say(b, 2.5f);
-            if (in == 2 || behind == 0) { for (int k = 0; k < g.ncar; k++) if (!cars[k].out) { cars[k].done = 1; cars[k].finish = g.t; } g.state = S_FINISH; g.count = 0; }
+            int last = cars[behind].human, alone = !g.party && last; for (int h = 0, n = 0; h < g.party; h++) { n += !cars[g.who[h].car].out; if (h == g.party - 1) alone = !n; }
+            char b[40]; snprintf(b, sizeof b, !last ? "RIVAL %d IS OUT" : g.party ? "PLAYER %d IS OUT" : "YOU ARE OUT", last ? last : behind); say(b, 2.5f); tell(&cars[behind], "YOU ARE OUT", 60);
+            if (in == 2 || alone) { for (int k = 0; k < g.ncar; k++) if (!cars[k].out) { cars[k].done = 1; cars[k].finish = g.t; } g.state = S_FINISH; g.count = 0; }
         }
     } else if ((g.mode == M_RACE || g.mode == M_GETAWAY) && c->lap > g.laps && !c->done) {
         c->done = 1; c->finish = g.t; rank();
-        if (i == 0) { g.state = S_FINISH; g.count = 0; g.events |= E_LAP; }
-    } else if (i == 0 && (g.mode == M_RACE || g.mode == M_GETAWAY) && c->lap == g.laps && g.laps > 1) say("LAST LAP", 2);
+        if (g.party) { char b[40]; snprintf(b, sizeof b, "PLACE %d", c->place); tell(c, b, 60); if (me) g.events |= E_LAP; }      /* the others drive on, see world.c */
+        else if (i == 0) { g.state = S_FINISH; g.count = 0; g.events |= E_LAP; }
+    } else if (me && (g.mode == M_RACE || g.mode == M_GETAWAY) && c->lap == g.laps && g.laps > 1) tell(c, "LAST LAP", 2);
 }
 int ghost_at(float t, float *x, float *y, float *z, float *yaw) {
     int i = (int)(t / GHOSTRATE); if (g.mode != M_TRIAL || i < 0 || i + 1 >= g.nghost) return 0;
@@ -326,16 +361,17 @@ static void tick(const Input *in) {
         g.count -= TICK;
         if ((int)g.count != before && g.count > 0) g.events |= (int)g.count ? E_BEEP : E_GO;
         if (g.count < 1) { g.state = S_DRIVE; say("GO", 1); }
-        for (int i = 0; i < g.ncar; i++) cars[i].rpm += (0.15f + (i ? 0.4f : 0.7f * in->gas) - cars[i].rpm) * 0.05f;
+        for (int i = 0; i < NCAR; i++) if (i < g.ncar || cars[i].human) cars[i].rpm += (0.15f + (cars[i].human ? 0.7f * in[cars[i].human - 1].gas : 0.4f) - cars[i].rpm) * 0.05f;
         return;
     }
     g.t += TICK;
-    for (int i = 0; i < g.ncar; i++) {
-        Car *c = &cars[i]; if (c->out) continue;
+    for (int i = 0; i < NCAR; i++) {
+        Car *c = &cars[i]; if (c->out || (i >= g.ncar && !c->human)) continue;
+        const Input *w = c->human ? &in[c->human - 1] : NULL; 
         c->before = c->progress; if (c->hold > 0) c->hold -= TICK;
-        if (i == 0 && (g.busted || c->hold > 0)) drive(c, in->steer * 0.3f, 0, c->vf > 0.3f, 0, TICK);
-        else if (i == 0 && !c->done && !g.attract) drive(c, in->steer, in->gas, in->brake, in->hand, TICK); else think(c, TICK);
-        c->laptime += TICK;
+        if (w && ((g.busted && !g.party) || c->hold > 0)) drive(c, w->steer * 0.3f, 0, c->vf > 0.3f, 0, TICK);
+        else if (w && !c->done && !g.attract) drive(c, w->steer, w->gas, w->brake, w->hand, TICK); else think(c, TICK);
+        c->laptime += TICK; if (i >= g.ncar) continue;   /* the police drives no laps */
         if (c->progress >= c->lap * tracklen && c->before < c->lap * tracklen) lap_done(c, i);
     }
     world_tick(TICK);
@@ -345,10 +381,17 @@ static void tick(const Input *in) {
     rank();
 }
 void game_drive(const Input *in, float dt) {
+    if (g.mode == M_PATROL && g.state == S_DRIVE) { if (in->lay) order_spikes(&cars[0]); if (in->call) order_heli(&cars[0]); }
+    for (int h = 0; h < g.party && g.state == S_DRIVE; h++) if (g.who[h].role == R_COP) { if (in[h].lay) order_spikes(&cars[g.who[h].car]); if (in[h].call) order_heli(&cars[g.who[h].car]); }
     static float rest; rest = fminf(rest + dt, 0.1f);
     while (rest >= TICK) { rest -= TICK; tick(in); }
     Car *p = &cars[0]; g.look = in->look; if (g.message > 0) g.message -= dt;
-    if (p->bump > 6) g.events |= E_CRASH; else if (p->bump > 2.5f) g.events |= E_THUD;
+    for (int h = 0; h < g.party; h++) {
+        Human *w = &g.who[h]; const Car *c = &cars[watched(h)]; w->look = in[h].look; if (w->message > 0) w->message -= dt;
+        w->crash = c->bump > 6; if (w->crash) g.events |= E_CRASH; else if (c->bump > 2.5f) g.events |= E_THUD;
+        w->camyaw = wrap(w->camyaw + wrap(c->yaw + c->vl * 0.012f - w->camyaw) * fminf(1, 7 * dt));
+    }
+    if (g.party) { } else if (p->bump > 6) g.events |= E_CRASH; else if (p->bump > 2.5f) g.events |= E_THUD;
     for (int i = 0; i < NCAR; i++) cars[i].bump = 0;
     if (g.state == S_FINISH) g.count += dt;
     g.camyaw = wrap(g.camyaw + wrap(p->yaw + p->vl * 0.012f - g.camyaw) * fminf(1, 7 * dt));

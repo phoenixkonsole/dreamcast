@@ -39,6 +39,7 @@ python -m pytest redline/tests                # Konverter
 | B | Handbremse, zum Driften |
 | X | zurückschauen |
 | Y | Kamera (von innen mit Rückspiegel), mit importiertem Armaturenbrett auch das Cockpit; in der Autowahl das Datenblatt |
+| Steuerkreuz unten, oben | nur auf Streife: Nagelstreifen legen, Hubschrauber rufen |
 | Start | Pause |
 
 ## Fahren
@@ -57,10 +58,35 @@ Heck, **Mistral R** hat Allrad. Die Handbremse löst das Heck: antippen, gegenle
 | Getaway | allein vor der Polizei: Tempo, knappes Überholen und Entkommen geben Punkte |
 | Patrol | du bist die Polizei und hältst vier Raser auf, bevor die Zeit um ist |
 
+### Mehrspieler
+
+Zwei bis vier Spieler an einer Konsole, jeder mit eigenem Controller. Zu zweit liegen die Bilder übereinander, ab drei Spielern in den Ecken;
+zu dritt zeigt die freie Ecke Karte und Reihenfolge. Im Hauptmenü **Mehrspieler**, dann die Strecke. Auf der nächsten Seite steigt jeder mit A
+ein, wählt mit hoch und runter **Raser oder Polizei**, mit links und rechts das Auto, mit Y den Lack und meldet sich mit A fertig.
+Sind alle fertig, geht es mit A oder START weiter.
+
+- **Nur Raser**: Rennen oder Knockout, dazu bis zu vier Gegner und auf Wunsch die Polizei der Konsole. Ist der erste Spieler im Ziel, bleibt
+  den anderen eine Minute.
+- **Verfolgung**, sobald jemand Polizei ist: Die Raser müssen alle Runden schaffen, die Polizei braucht vorher genug Festnahmen. Wie viele,
+  hängt von Rasern und Runden ab. Nähe, Rammen, Nägel und Fässer leeren den Balken eines Rasers; ist er leer, steht das Auto fünf
+  Sekunden und ist danach kurz sicher. Mit Abstand erholt sich der Balken langsam.
+- **Polizei**: Steuerkreuz runter legt Nagelstreifen, hoch ruft den Hubschrauber; der Vorrat gilt für alle Polizisten zusammen. Wer zu weit
+  zurückfällt, übernimmt nach fünf Sekunden einen Wagen näher am Geschehen. Sind alle Spieler Polizei, jagen sie Raser der Konsole.
+- Y wechselt die Ansicht (nah, fern, Stoßstange). Rückspiegel, Cockpit, Funk und Beifahrer gibt es nur allein. Fällt ein Controller aus, hält das Spiel an.
+
+### Regeln
+
 - **Verkehr** (keiner, wenig, viel) fährt in beiden Richtungen und bleibt nach einem Unfall kurz stehen.
 - **Polizei**: Wer zu schnell an einer Streife vorbeifährt, wird verfolgt. Je länger die Jagd, desto mehr Wagen und
   Straßensperren. Wer eingeholt steht, ist gefasst. Im Rennen gibt es Strafzettel, beim dritten ist Schluss. Wer lange genug außer Sicht ist,
   ist entkommen.
+- **Nagelstreifen**: Wird die Jagd heiß, legt die Polizei Nagelstreifen und lässt an einer Seite eine Lücke. Wer darüberfährt, hat neun
+  Sekunden lang platte Reifen: weniger Haftung, weniger Tempo. Auch Gegner und Verkehr trifft es, die Polizei nicht.
+- **Hubschrauber**: Er fliegt etwa 45 Sekunden mit. Solange sein Licht auf dir liegt, kannst du nicht entkommen.
+  Ab und zu fliegt er voraus und wirft einen kurzen Nagelstreifen ab, bei jedem dritten Mal ein Fass. Das Fass rollt vor dir her und
+  explodiert, wenn ein Auto es trifft; das schleudert alle Autos im Umkreis von zehn Metern weg, auch Polizeiwagen.
+- **Auf Streife** hast du vier Nagelstreifen und einen Hubschrauber. Ist ein Raser hinter dir, fällt der Streifen gleich hinter dein Auto,
+  sonst legen ihn Kollegen vor den nächsten Raser. Dein Hubschrauber wirft Nägel und Fässer vor den Raser, den er verfolgt.
 - **Road Book**: 24 Prüfungen in sechs Kapiteln. Medaillen öffnen das nächste Kapitel, Preisgeld kauft Autos und
   Verbesserungen für Motor, Reifen und Getriebe. Das erste Auto ist frei. Importierte Strecken und Autos kommen mit vor.
 - **Wetter**: trocken oder Regen, vor dem Rennen wählbar. Regen kostet Haftung, die Autos ziehen Gischt, Lichter spiegeln sich auf der
@@ -89,13 +115,14 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
 | `speech/*.bnk`: Ansager, Polizeifunk, Lautsprecher, Beifahrer | III | mit den Dateien einer Demo getestet, Englisch |
 | `.can`: Kamerafahrten vor dem Start | III | mit den Dateien einer Demo getestet |
 | `hud98.fsh`, `dash.qfs`, Autofoto, `fedata`, `.ffn`, `text.ger`: Instrumente, Cockpit, Menübilder, Datenblatt, Schrift, Wörter | III | mit den Dateien einer Demo getestet |
-| `sfx.fsh`, `sky.fsh`, `tram??w.bnk`: Licht, Lack, Regengeräusch | III | mit den Dateien einer Demo getestet |
+| `sfx.fsh`, `sky.fsh`, `tram??w.bnk`: Licht, Lack, Nagelstreifen, Regengeräusch | III | mit den Dateien einer Demo getestet |
 | bewegte Objekte in `.frd` | III, Brennender Asphalt | nur mit selbst erzeugten Testdateien |
 | `.tgq` `.tgv` `.tqi` `.uv` `.uv2` `.mad` `.wve` `.dct` `.cmv`: Filme | alle | nur mit einem selbst erzeugten Film in anderem Format |
 | `.mus` mit `.map` oder `.lin`, `.asf`: Musik | alle | nur mit selbst erzeugten Testdateien |
 
 - Übernommen werden Gelände, Texturen, Markierungen, Himmel, Straßenverlauf, Modelle, Lackfarben, Masse, Höchstgeschwindigkeit,
   Fahrwerte, Klänge und Musik (je Stück bis 110 Sekunden). Autos aus den Ordnern für Verkehr und Polizei fahren auch hier in diesen Rollen.
+- Der Hubschrauber ist ein eigenes Modell, in der Demo des dritten Teils gibt es keinen.
 - Verkehr, Polizei und Road Book sind eigene Modi mit eigenen Regeln, nicht die der Vorlagen.
 - **Menüs**: Aufbau und Bedienung sind eigen, dazu kommen Titelbild, Fotos, Datenblätter, Schrift und Wörter aus deinen Dateien.
 - **Sprache**: Wer wann etwas sagt, ist eigene Logik (`src/radio.c`). Gibt es mehrere Sprachen, nimmt der Import Englisch.
@@ -115,6 +142,8 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
 - `src/render.c`: PowerVR2. Eine Strecke ist eine Reihe von Blöcken in 16-Bit-Zahlen mit eigenem Maßstab, die
   Matrixeinheit des SH4 rechnet sie direkt auf den Bildschirm. Texturen: VQ mit Mipmaps.
 - Autos sind Dreiecksstreifen. Der Rückspiegel ist ein zweiter Durchgang mit wenigen Blöcken, den der PowerVR2 auf seine Kacheln beschneidet.
+- Bei mehreren Spielern läuft das für jede Ansicht. Geschnitten wird nur alle 32 Zeilen, daher der Streifen in der Mitte. Sicht und Details sind kürzer;
+  in Flycast sind es mit zwei und drei Spielern 60 Bilder je Sekunde, mit vier 50 bis 60. Auf echter Hardware ist das nicht gemessen.
 - `src/radio.c`, `lang.c`: wer was sagt, Wörter in zwei Sprachen; beide laufen auch auf dem PC. `film.c`: Filme.
 - `src/main.c`: Menüs, Ton, Controller, Speicherkarte.
 - `tools/rdata`: Konverter in Python, dazu die eigenen Strecken, Autos, Klänge und die Musik.

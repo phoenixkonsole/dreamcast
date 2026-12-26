@@ -42,6 +42,11 @@ static const char *const table[][2] = {
     { "LAP #", "RUNDE #" }, { "LAP #/#", "RUNDE #/#" }, { "LAP #  #:#.#", "RUNDE #  #:#.#" }, { "# CARS LEFT", "NOCH # AUTOS" }, { "CONTINUE", "WEITER" }, { "RESTART", "NEUSTART" }, { "MENU", "MENÜ" }, { "PAUSE", "PAUSE" },
     { "KEEP MOVING", "NICHT ANHALTEN" }, { "HELD  #", "GESTOPPT  #" }, { "TICKETS  #/#", "STRAFZETTEL  #/#" }, { "STOPPED #/#", "GESTOPPT #/#" }, { "WRONG WAY", "FALSCHE RICHTUNG" },
     { "RIVAL # IS OUT", "GEGNER # IST RAUS" }, { "YOU ARE OUT", "DU BIST RAUS" }, { "LAST LAP", "LETZTE RUNDE" }, { "GO", "LOS" }, { "CLOSE  +#", "KNAPP  +#" }, { "POLICE BEHIND YOU", "POLIZEI HINTER DIR" },
+    { "MULTIPLAYER", "MEHRSPIELER" }, { "Two to four before one screen, racers and police", "Zwei bis vier vor einem Bildschirm, Raser und Polizei" }, { "WHO PLAYS", "WER SPIELT MIT" }, { "A join, ready   B back   up: side   left: car   Y paint", "A mitmachen, fertig   B zurück   hoch: Seite   links: Auto   Y Lack" },
+    { "CONTROLLER #", "CONTROLLER #" }, { "CONTROLLER # IS MISSING", "CONTROLLER # FEHLT" }, { "NOT CONNECTED", "NICHT ANGESCHLOSSEN" }, { "PRESS A", "A DRÜCKEN" }, { "READY", "FERTIG" }, { "RACER", "RASER" }, { "PAINT #", "LACK #" }, { "RIVALS", "GEGNER" }, { "RIVAL", "GEGNER" }, { "PLAYERS", "SPIELER" }, { "PLAYER #", "SPIELER #" }, { "CHASE", "VERFOLGUNG" },
+    { "Enough arrests before one is through", "Genug Festnahmen, bevor einer durch ist" }, { "First over the line wins", "Wer zuerst im Ziel ist, gewinnt" },
+    { "THE POLICE WINS", "DIE POLIZEI GEWINNT" }, { "THE RACERS WIN", "DIE RASER GEWINNEN" }, { "PLAYER # WINS", "SPIELER # GEWINNT" }, { "A RIVAL WINS", "EIN GEGNER GEWINNT" }, { "CAUGHT #", "GEFASST #" }, { "ARRESTS  #", "FESTNAHMEN  #" }, { "ARREST # OF #", "FESTNAHME # VON #" }, { "ARRESTED", "FESTGENOMMEN" }, { "ANOTHER PATROL CAR", "ANDERE STREIFE" },
+    { "SAFE FOR NOW", "ERST MAL SICHER" }, { "STAY FREE", "BLEIB FREI" }, { "YOU ARE THE POLICE", "DU BIST DIE POLIZEI" }, { "GET THROUGH", "KOMM DURCH" }, { "FIRST OVER THE LINE", "ALS ERSTER INS ZIEL" }, { "PLACE #", "PLATZ #" }, { "PLAYER # IS OUT", "SPIELER # IST RAUS" }, { "# s LEFT", "NOCH # s" }, { "TICKET #", "STRAFZETTEL #" }, { "TICKETS  #", "STRAFZETTEL  #" },
     { "TICKET # OF #", "STRAFZETTEL # VON #" }, { "ROAD BLOCK AHEAD", "STRASSENSPERRE" }, { "YOU LOST THEM  +#", "ABGEHÄNGT  +#" }, { "YOU LOST THEM", "ABGEHÄNGT" }, { "PATROL CAR OUT  +#", "STREIFE RAUS  +#" },
     { "STOPPED # OF #", "GESTOPPT # VON #" }, { "OUT OF TIME", "ZEIT ABGELAUFEN" }, { "FIRST LIGHT", "ERSTES LICHT" }, { "SUNDAY DRIVERS", "SONNTAGSFAHRER" }, { "AGAINST THE CLOCK", "GEGEN DIE UHR" },
     { "SHORT STRAW", "KÜRZERES ENDE" }, { "RADIO SILENCE", "FUNKSTILLE" }, { "FIRST RUN", "ERSTE FLUCHT" }, { "WRONG WAY ROUND", "FALSCH HERUM" }, { "ON DUTY", "IM DIENST" }, { "EVENING RUSH", "FEIERABEND" },
@@ -50,6 +55,9 @@ static const char *const table[][2] = {
     { "MIDNIGHT MAIL", "NACHTPOST" }, { "OUT OF THE ATLAS", "ÜBER DEN RAND" },
     { "DISPLACEMENT", "HUBRAUM" }, { "TORQUE", "DREHMOMENT" }, { "MAX REVS", "HÖCHSTDREHZAHL" }, { "WEIGHT", "GEWICHT" }, { "LENGTH", "LÄNGE" }, { "WIDTH", "BREITE" }, { "HEIGHT", "HÖHE" }, { "BRAKES", "BREMSEN" },
     { "GEARBOX", "GETRIEBE" },
+    { "SPIKES AHEAD", "NAGELSTREIFEN" }, { "TYRES GONE", "REIFEN PLATT" }, { "FLAT TYRES", "REIFEN PLATT" }, { "SPIKES HIT  +#", "NAGELSTREIFEN TRIFFT  +#" }, { "SPIKES ARE OUT", "NAGELSTREIFEN LIEGT" }, { "SPIKES  #", "NÄGEL  #" },
+    { "LOOK OUT: BARREL", "ACHTUNG: FASS" }, { "SPIKES FROM ABOVE", "NÄGEL VON OBEN" }, { "BARREL HIT  +#", "FASS TRIFFT  +#" },
+    { "HELICOPTER ABOVE YOU", "HUBSCHRAUBER ÜBER DIR" }, { "HELICOPTER IS COMING", "HUBSCHRAUBER KOMMT" }, { "HELICOPTER TURNS BACK", "HUBSCHRAUBER DREHT AB" }, { "HELICOPTER", "HUBSCHRAUBER" }, { "HELICOPTER  #", "HELI  #" },
 };
 #define NTABLE ((int)(sizeof table / sizeof *table))
 #define NMORE 64
