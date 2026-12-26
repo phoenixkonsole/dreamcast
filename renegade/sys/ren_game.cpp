@@ -8,7 +8,7 @@
 Match match;
 
 namespace {
-constexpr float kBack = 5, kCreditsPerSecond = 2, kHead = 5;
+constexpr float kCreditsPerSecond = 2, kHead = 5;
 constexpr int kWarheads = 29;
 enum { FLESH, KEVLAR, STRUCTURE, MCT };
 }
@@ -47,7 +47,10 @@ void hurt(Actor &a, float damage, int warhead, int by) {
         match.score[k.team] += 100;
         if (!k.bot) say("You killed a %s %s", a.team == GDI ? "GDI" : "Nod", a.kind().name);
         else if (!a.bot) say("A %s %s killed you", k.team == GDI ? "GDI" : "Nod", k.kind().name);
-    } else if (by <= -10 && !a.bot) say("The %s killed %s", game.buildings[-10 - by].name, victim);
+    } else if (by <= -10) {                 // the guard tower or the obelisk: counts for the team
+        match.score[1 - a.team] += 100;
+        if (!a.bot) say("The %s killed %s", game.buildings[-10 - by].name, victim);
+    }
 }
 
 namespace {
@@ -419,8 +422,9 @@ void defend(int number, float dt) {
 }
 }
 
+namespace { uint32_t seed = 12345; }
+void randomStart(unsigned from) { seed = from; }
 float random01() {
-    static uint32_t seed = 12345;
     seed = seed * 1664525 + 1013904223;
     return (seed >> 8 & 0xffff) / 65536.f;
 }
@@ -491,10 +495,11 @@ void gameStart(int team, int perTeam, int skill, float minutes) {
     match.skill = skill;
     match.limit = minutes * 60;
     match.winner = -1;
+    match.first = random01() < .5f ? GDI : NOD;
     for (int i = 0; i < kBuildings; ++i) {
         const BuildingData &d = game.buildings[i];
-        // the weapons sit at the top, in the middle
-        match.buildings[i] = {d.health, true, true, -99, 0, 0, -1, 0, {(d.low.x + d.high.x) / 2, (d.low.y + d.high.y) / 2, d.high.z - 1.5f}};
+        // the weapons sit at the top, in the middle; those of the guard tower under its roof
+        match.buildings[i] = {d.health, true, true, -99, 0, 0, -1, 0, {(d.low.x + d.high.x) / 2, (d.low.y + d.high.y) / 2, d.high.z - (i == 0 ? 6 : 1.5f)}};
     }
     for (int i = 0; i < match.count; ++i) {
         Actor &a = match.actors[i];
