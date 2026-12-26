@@ -1691,7 +1691,7 @@ bool idActor::UpdateAnimationControllers( void ) {
 	if ( dc_stepsLeft > 0 && IsType( idAI::Type ) ) {
 		return walkIK.IsInitialized();
 	}
-	if ( IsType( idPlayer::Type ) && !pm_thirdPerson.GetBool() ) {
+	if ( IsType( idPlayer::Type ) && !pm_thirdPerson.GetBool() && !gameLocal.Coop() ) {
 		return walkIK.IsInitialized();		// nobody sees the own legs
 	}
 #endif

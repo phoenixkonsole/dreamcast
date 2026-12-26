@@ -15,6 +15,7 @@ bool DC_WorldActive();
 // Draws one frame of the running map. The PVR must be initialized.
 // overlay: draws opaque 2D shapes in front of the world, NULL: nothing
 void DC_WorldFrame( void (*overlay)() );
+void DC_SplitStatus();		// dc_menu.cpp: health and ammunition of both players
 // Frees all video memory of the world. No frame may be in flight.
 void DC_WorldRelease();
 // Video memory for the CPU (through its cache), textures make room for it.

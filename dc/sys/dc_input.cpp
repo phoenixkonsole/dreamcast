@@ -31,6 +31,7 @@
 #include <kos/irq.h>
 #endif
 
+#include "framework/UsercmdGen.h"
 #include "dc_input.h"
 
 static const int	MAX_QUED_EVENTS = 256;
@@ -288,10 +289,10 @@ void DC_MenuState( dcPad_t &pad ) {
 	pad = menuNow;
 }
 
-static void ReadPad( dcPad_t &pad ) {
+static void ReadPad( dcPad_t &pad, int num = 0 ) {
 	memset( &pad, 0, sizeof( pad ) );
 #ifndef DC_HOST_ANALYSIS
-	maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_CONTROLLER );
+	maple_device_t *dev = maple_enum_type( num, MAPLE_FUNC_CONTROLLER );
 	const cont_state_t *s = dev ? (const cont_state_t *)maple_dev_status( dev ) : NULL;
 	if ( s ) {
 		pad.connected = true;
@@ -301,6 +302,83 @@ static void ReadPad( dcPad_t &pad ) {
 		pad.left = s->ltrig;
 		pad.right = s->rtrig;
 	}
+#endif
+}
+
+// ------------------------------------------------------- second player
+
+#ifdef DC_FRAMESTATS
+static idCVar g_coopWalk( "g_coopWalk", "0", CVAR_GAME | CVAR_INTEGER, "for tests: the second player turns, walks and shoots alone" );
+#endif
+
+// The second controller has the layout of the first one, DC_BindController.
+// idUsercmdGen has room for one player only.
+void DC_SecondUsercmd( usercmd_t &cmd, int msec ) {
+	static unsigned before;
+	static int lastForward = -1000;
+	static bool run, crouch;
+	static idVec2 angles, look;		// pitch, yaw
+	dcPad_t pad;
+	ReadPad( pad, 1 );
+	if ( dc_paused ) {
+		memset( &pad, 0, sizeof( pad ) );
+	}
+#ifndef DC_HOST_ANALYSIS
+	enum { LEFT = 1 << 16, RIGHT = 1 << 17 };
+	unsigned now = pad.buttons | ( pad.left > 64 ? LEFT : 0 ) | ( pad.right > 64 ? RIGHT : 0 );
+#ifdef DC_FRAMESTATS
+	if ( g_coopWalk.GetInteger() ) {
+		const int t = Sys_Milliseconds() % 8000;
+		pad.x = t < 1500 ? 60 : 0;
+		now |= ( t > 1500 && t < 3500 ? CONT_Y : 0 ) | ( t > 4000 && t < 6000 ? RIGHT : 0 );
+	}
+#endif
+	const unsigned pressed = now & ~before;
+	before = now;
+
+	const float axis[2] = { pad.y * ( 1.0f / 127.0f ), pad.x * ( 1.0f / 127.0f ) };
+	const float speed[2] = { cvarSystem->GetCVarFloat( "joy_pitchSpeed" ), -cvarSystem->GetCVarFloat( "joy_yawSpeed" ) };
+	for ( int i = 0; i < 2; i++ ) {
+		const float v = idMath::ClampFloat( 0.0f, 1.0f, ( idMath::Fabs( axis[i] ) - 0.15f ) / 0.85f );
+		if ( v <= 0.0f ) {
+			look[i] = 0.0f;
+			continue;
+		}
+		look[i] = Min( idMath::Pow( 1.04712854805f, v * 100.0f ) * 0.01f, look[i] + msec * 0.003f );
+		angles[i] += msec * 0.001f * look[i] * speed[i] * ( axis[i] < 0.0f ? -1.0f : 1.0f );
+	}
+	angles[0] = idMath::ClampFloat( -179.0f, 179.0f, angles[0] );
+	angles[1] = idMath::AngleNormalize180( angles[1] );
+
+	if ( pressed & CONT_Y ) {
+		const int time = Sys_Milliseconds();
+		run = time - lastForward < 350;
+		lastForward = time;
+	} else if ( !( now & CONT_Y ) ) {
+		run = false;
+	}
+	const bool shift = ( now & LEFT ) != 0;
+	int impulse = -1;
+	if ( pressed & CONT_DPAD_UP ) {
+		impulse = 11;		// flashlight; the PDA stays with one player
+	} else if ( pressed & CONT_DPAD_LEFT ) {
+		impulse = shift ? 15 : 13;
+	} else if ( pressed & CONT_DPAD_RIGHT ) {
+		impulse = shift ? 0 : 14;
+	} else if ( ( pressed & CONT_DPAD_DOWN ) && !shift ) {
+		crouch = !crouch;
+	}
+	if ( impulse >= 0 ) {
+		cmd.impulse = impulse;
+		cmd.flags ^= UCF_IMPULSE_SEQUENCE;
+	}
+	cmd.buttons = ( now & RIGHT ? BUTTON_ATTACK : 0 ) | ( run ? BUTTON_RUN : 0 ) | ( shift && ( now & CONT_DPAD_DOWN ) ? BUTTON_ZOOM : 0 );
+	cmd.forwardmove = ( now & CONT_Y ? 127 : 0 ) - ( now & CONT_A ? 127 : 0 );
+	cmd.rightmove = ( now & CONT_B ? 127 : 0 ) - ( now & CONT_X ? 127 : 0 );
+	cmd.upmove = shift ? 127 : crouch ? -127 : 0;
+	cmd.angles[PITCH] = ANGLE2SHORT( angles[0] );
+	cmd.angles[YAW] = ANGLE2SHORT( angles[1] );
+	cmd.angles[ROLL] = 0;
 #endif
 }
 

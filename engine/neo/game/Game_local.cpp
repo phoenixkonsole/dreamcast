@@ -2049,6 +2049,11 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 	}
 
 	mpGame.SpawnPlayer( clientNum );
+
+	if ( g_coop.GetBool() && !isMultiplayer && clientNum == 0 ) {
+		userInfo[ 1 ] = userInfo[ 0 ];
+		SpawnPlayer( 1 );
+	}
 }
 
 /*
@@ -2365,6 +2370,33 @@ static int CalcMSec( long long framenum ) {
 
 /*
 ================
+idGameLocal::SetUsercmds
+
+The session knows only the first player. The second one comes from the second
+controller of the same console.
+================
+*/
+void DC_SecondUsercmd( usercmd_t &cmd, int msec );		// dc/sys/dc_input.cpp
+
+// With two players there is no time for 60 steps a second: 30 of twice the
+// length, for Session.cpp as well.
+int DC_TicsPerStep( void ) {
+	return gameLocal.Coop() ? 2 : 1;
+}
+
+void idGameLocal::SetUsercmds( const usercmd_t *clientCmds ) {
+	if ( Coop() ) {
+		usercmds[ 0 ] = clientCmds[ 0 ];
+		usercmds[ 1 ].gameFrame = clientCmds[ 0 ].gameFrame;
+		usercmds[ 1 ].gameTime = clientCmds[ 0 ].gameTime;
+		DC_SecondUsercmd( usercmds[ 1 ], msec );
+	} else {
+		memcpy( usercmds, clientCmds, numClients * sizeof( usercmds[ 0 ] ) );
+	}
+}
+
+/*
+================
 idGameLocal::RunFrame
 ================
 */
@@ -2390,7 +2422,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		gameRenderWorld->DebugClearLines( time + 1 );
 
 		// set the user commands for this frame
-		memcpy( usercmds, clientCmds, numClients * sizeof( usercmds[ 0 ] ) );
+		SetUsercmds( clientCmds );
 
 		if ( player ) {
 			player->Think();
@@ -2405,6 +2437,11 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		framenum++;
 		previousTime = time;
 		msec = CalcMSec( framenum ); // dezo2/DG: recalculate each frame, see comment at CalcMSec()
+#ifdef ID_DREAMCAST_PORT
+		for ( int i = DC_TicsPerStep(); i > 1; i-- ) {
+			msec += CalcMSec( ++framenum );
+		}
+#endif
 		time += msec;
 		realClientTime = time;
 
@@ -2434,7 +2471,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		gameRenderWorld->DebugClearPolygons( time );
 
 		// set the user commands for this frame
-		memcpy( usercmds, clientCmds, numClients * sizeof( usercmds[ 0 ] ) );
+		SetUsercmds( clientCmds );
 
 		// free old smoke particles
 		smokeParticles->FreeSmokes();
@@ -2678,7 +2715,10 @@ bool idGameLocal::Draw( int clientNum ) {
 	}
 
 	// render the scene
-	player->playerView.RenderPlayerView( player->hud );
+	const int local = localClientNum;
+	localClientNum = clientNum;
+	player->playerView.RenderPlayerView( Coop() ? NULL : player->hud );		// the split screen has one of its own
+	localClientNum = local;
 
 	return true;
 }
@@ -3728,6 +3768,10 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
 
 		if ( !phys->ClipContents( cm ) ) {
 			continue;
+		}
+
+		if ( Coop() && ent->IsType( idPlayer::Type ) && hit->IsType( idPlayer::Type ) ) {
+			continue;		// no room for two, they share the place
 		}
 
 		// nail it

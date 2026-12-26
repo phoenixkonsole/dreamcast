@@ -456,7 +456,9 @@ void idPlayerView::SingleView( idUserInterface *hud, const renderView_t *view ) 
 	}
 
 	// place the sound origin for the player
-	gameSoundWorld->PlaceListener( view->vieworg, view->viewaxis, player->entityNumber + 1, gameLocal.time, hud ? hud->State().GetString( "location" ) : "Undefined" );
+	if ( player->entityNumber == 0 || !gameLocal.Coop() ) {		// one pair of ears for both
+		gameSoundWorld->PlaceListener( view->vieworg, view->viewaxis, player->entityNumber + 1, gameLocal.time, hud ? hud->State().GetString( "location" ) : "Undefined" );
+	}
 
 	// if the objective system is up, don't do normal drawing
 	if ( player->objectiveSystemOpen ) {

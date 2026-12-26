@@ -360,7 +360,14 @@ idItem::Pickup
 */
 bool idItem::Pickup( idPlayer *player ) {
 
-	if ( !GiveToPlayer( player ) ) {
+	bool gave = GiveToPlayer( player );
+	if ( gameLocal.Coop() ) {		// one of two players collects for both
+		idPlayer *other = gameLocal.GetClientByNum( player->entityNumber ^ 1 );
+		if ( other && other->health > 0 ) {
+			gave |= GiveToPlayer( other );
+		}
+	}
+	if ( !gave ) {
 		return false;
 	}
 
