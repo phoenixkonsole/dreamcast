@@ -16,6 +16,7 @@ from . import figures
 from . import images
 from . import level
 from . import mix
+from . import music
 from . import out
 from . import rules
 from . import sounds
@@ -59,7 +60,7 @@ def splash(folder, path):
     (p[..., 0] >> 3 << 11 | p[..., 1] >> 2 << 5 | p[..., 2] >> 3).astype("<u2").tofile(path)
 
 
-FILES = ("level.dat", "level.tex", "game.dat", "game.tex", "sounds.dat", "title.565")
+FILES = ("level.dat", "level.tex", "game.dat", "game.tex", "sounds.dat", "music.dat", "title.565")
 
 
 def main(folder, target, part="", step=lambda part: None):
@@ -88,6 +89,8 @@ def main(folder, target, part="", step=lambda part: None):
     if part != "world":
         step(.85)
         game(files, folder, target, lev, boxes, mct, starts, works, values)
+        step(.9)
+        music.write(folder, os.path.join(target, "music.dat"), lambda n: step(.9 + .1 * n))
     print(f"{time.time() - start:.0f} s")
 
 

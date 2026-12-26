@@ -2,16 +2,19 @@ import hashlib
 import os
 import struct
 import sys
+import wave
 import zipfile
 import zlib
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_creator import read_iso  # noqa: E402  (also sets the path)
 
 from creator import build, demo, games, image, mohaa  # noqa: E402
-from mohdata import installer, make, pk3  # noqa: E402
+from mohdata import installer, make, pack, pk3, sounds, streams  # noqa: E402
+from mohdata.figures import name_hash  # noqa: E402
 
 TERMS = b"Read me\r\nLegal Information\r\nNo \x93copies\x94.\r\n"
 
@@ -110,6 +113,24 @@ def test_archives(tmp_path):
         make.main(str(tmp_path), str(tmp_path / "out"))
 
 
+def test_streams(tmp_path):
+    pak(tmp_path, ["ubersound/ubersound.scr"], b'alias a sound/x/said.wav soundparms 1 maps "m3"\nalias b sound/x/other.wav maps "m1"\n')
+    pak(tmp_path, ["ubersound/uberdialog.scr"], b"", "Pak1.pk3")
+    (tmp_path / "deep").mkdir()
+    for name in ("Said.wav", "other.wav"):
+        with wave.open(str(tmp_path / "deep" / name), "wb") as w:
+            w.setparams((1, 2, 22050, 0, "NONE", ""))
+            w.writeframes(np.sin(np.arange(22050) * .1).__mul__(9000).astype("<i2").tobytes())
+    files = pk3.Files(str(tmp_path))
+    assert "sound/x/said.wav" in files and "x/said.wav" not in files
+    data = streams.build(files, "M3L3", None)
+    assert data[:4] == b"MOHV" and struct.unpack_from("<I", data, 4) == (1,)
+    name, place, count = struct.unpack_from("<3I", data, 16)
+    assert name == name_hash("sound/x/said") and place == 200 << 24 | 1 and count == 16000 and len(data) == 2048 * 5
+    sound = [int(v) for v in np.sin(np.arange(3000) * .1) * 9000]
+    assert streams.encode(sound) == sounds.adpcm([np.array(sound)])[0]      # both encoders agree
+
+
 def test_disc(tmp_path, monkeypatch):
     def convert(source, out, step):
         os.makedirs(os.path.join(out, "main"))
@@ -133,7 +154,7 @@ def test_disc(tmp_path, monkeypatch):
 
 
 def test_demo(tmp_path, monkeypatch):
-    disc(tmp_path / "source.iso", {"README.TXT": TERMS, **cabinets({n: (n.encode(), True) for n in mohaa.DATA})})
+    disc(tmp_path / "source.iso", {"README.TXT": TERMS, **cabinets({n: (n.encode(), True) for n in (*mohaa.DATA, mohaa.MUSIC, "Voice.wav")})})
     source, asked = (tmp_path / "source.iso").read_bytes(), []
 
     def download(path, progress, line, cancelled, sources, size, checksum):
@@ -147,7 +168,13 @@ def test_demo(tmp_path, monkeypatch):
     assert "No \u201ccopies\u201d." in asked[0] and "Read me" not in asked[0]
     assert os.listdir(folder) == [mohaa.DEMO]           # nothing is unpacked before
     assert mohaa.fetch(str(tmp_path / "out"), lambda text: True) == str(folder)
-    assert sorted(os.listdir(folder)) == sorted([*mohaa.DATA, "License.txt"])
+    assert sorted(os.listdir(folder)) == sorted([*mohaa.DATA, "License.txt", "sound"])
+    assert sorted(os.listdir(folder / "sound")) == [mohaa.MUSIC, "voice.wav"]
     assert (folder / "Pak3.pk3").read_bytes() == b"Pak3.pk3"
     monkeypatch.setattr(demo, "_download", None)        # not a second time
     assert mohaa.fetch(str(tmp_path / "out"), None) == str(folder)
+
+
+def test_scripts_without_comments():
+    text = b'a "x // y" // z\r\n  // gone "\r\n//*** gone\r\n/* gone\r\nq */ b\r\nc /* d\r\ne\r\n*/\r\nf \x85 g\r\n'
+    assert pack.without_comments(text) == b'a "x // y" // z\nb\nc\nf \x85 g\n'

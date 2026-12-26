@@ -7,10 +7,11 @@
     gdicreator.py --qrx FOLDER [--windows PATH] [--amiga PATH] [--linux PATH] [--gdi] [--cdi]
                                                     disc with QRX OS One and these programs
     gdicreator.py --descent3 FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --et FOLDER [GAME] [--gdi] [--cdi]
     gdicreator.py --mohaa FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
-                                                    disc with the free demo of this game
+                                                    disc with the free demo of this game (et: the free game)
     gdicreator.py --dullsville FOLDER [--gdi] [--cdi]
     gdicreator.py --spaltzeit FOLDER [--gdi] [--cdi]
                                                     disc with this free game
@@ -26,7 +27,7 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("descent3", "mohaa", "renegade", "rtcw"), ("dullsville", "redline", "spaltzeit")
+DEMOS, FREE = ("descent3", "et", "mohaa", "renegade", "rtcw"), ("dullsville", "redline", "spaltzeit")
 
 
 def main():

@@ -25,11 +25,14 @@ Läuft mit den 16 MB einer unveränderten Dreamcast, geprüft im Emulator Flycas
   Kaserne oder Hand von Nod gibt es keine Soldaten gegen Credits
 - Sieg durch Zerstören aller Gebäude oder nach Punkten, wenn die Zeit um ist
 - 2 gegen 2 bis 10 gegen 10, drei Stärken der Bots
+- Musik im Menü und im Spiel, im Menü regelbar; Motoren der Fahrzeuge in der Nähe, Tonhöhe nach
+  dem Tempo; Ansagen nacheinander, die Musik wird dabei leiser
 
 Noch offen oder anders als im Original:
 
 - **Auf echter Hardware nicht ausprobiert.** In Flycast 60 Bilder je Sekunde bei
-  6 gegen 6. Flycast rechnet nicht taktgenau, die Konsole kann langsamer sein.
+  6 gegen 6; die schwersten Stellen brauchen dort etwa 12 bis 14 von 16,7 ms. Flycast rechnet
+  nicht taktgenau, die Konsole kann langsamer sein.
 - Keine Ionenkanone, kein Atomschlag.
 - **Fahrzeuge vereinfacht:** Tempo, Beschleunigung und Lenkung sind geschätzt, nicht aus dem
   Original. Es gibt keine Mitfahrer, keine Wracks und kein Frachtflugzeug über der
@@ -38,11 +41,19 @@ Noch offen oder anders als im Original:
 - Unter sich zerstören die Bots fast nie ein Gebäude, dann entscheiden die Punkte. In 300
   Probespielen der Bots gewann GDI 151, Nod 149. Dauert ein Spiel 30 Minuten, ist GDI im Vorteil.
 - Abschüsse des Wachturms und des Obelisken zählen 100 Punkte für das Team; das ist eine eigene Regel.
-- Der Ton ist nicht angehört, nur im Emulator ohne Fehler gelaufen. Keine Musik.
+- Der Ton ist gemessen (Lautstärke, Spektrum, keine Aussetzer im Emulator), aber von niemandem angehört.
+- **Die Musik ist nicht die des Spiels:** In der Demo ist keine. Siehe unten.
 - Die Lichtkarten sind aufgehellt, spiegelnde Flächen matt, der Himmel ist ein Farbverlauf.
 - Gesichter bewegen sich nicht.
 - Die Tasten sind nur per Skript im Emulator gedrückt worden.
 - Die Vollversion und der Einzelspieler gehen nicht.
+
+## Musik
+
+Der Konverter berechnet drei eigene Stücke (`tools/rendata/music.py`). Wer eigene Aufnahmen hat, legt
+sie als mp3, ogg, flac oder wav in einen Ordner `Music` neben `ALWAYS.DAT`: mit „menu“ oder „options“
+im Namen laufen sie im Menü, alle anderen im Spiel. Zusammen passen etwa neun Minuten auf die Disc,
+der Rest wird abgeschnitten. Die Musik liegt im Arbeitsspeicher, das Laufwerk ruht während des Spiels.
 
 ## Steuerung
 
@@ -105,7 +116,7 @@ Bilder an den Stellen darin. Die Befehle stehen in `sys/ren_dc.cpp`.
 
 | Datei | Inhalt |
 |---|---|
-| `tools/rendata/` | Konverter: `mix` Archive, `w3d` Modelle, `persist` gespeicherte Objekte, `level` Karte, `ways` Wege der Bots, `figures` Figuren, `rules` Regeln, `sounds` Klänge |
+| `tools/rendata/` | Konverter: `mix` Archive, `w3d` Modelle, `persist` gespeicherte Objekte, `level` Karte, `ways` Wege der Bots, `figures` Figuren, `rules` Regeln, `sounds` Klänge, `music` Musik |
 | `sys/ren_game`, `ren_ride`, `ren_bots`, `ren_world` | Spiel, Fahrzeuge, Bots, Kollision; laufen auch auf dem PC |
 | `sys/ren_draw`, `ren_view`, `ren_sound`, `ren_dc` | Bild, Anzeigen, Ton, Programm für die Dreamcast |
 

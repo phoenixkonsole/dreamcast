@@ -102,7 +102,7 @@ unsigned long freeMemory() {
 }
 
 // tour.txt: "ride n" buys and boards vehicle n, "beside n" stands next to it, "terminal", "team n", "harvester team degrees",
-// "fight" and "skip seconds" go on without pictures,
+// "music n" sets its loudness, "fight" and "skip seconds" go on without pictures,
 // "at x y z yaw pitch" shows a place, "play seconds" lets a bot play for the player, "menu", "buy"
 struct Tour { FILE *file; float left; bool camera, bot; int hold; Camera view; int menu; } tour;
 
@@ -162,6 +162,7 @@ bool tourNext() {
         if (sscanf(line, "play %f", &x) == 1) { tour.camera = false; tour.left = x; tour.hold = 0; return true; }
         if (!strncmp(line, "menu", 4) || !strncmp(line, "buy", 3)) { tour.menu = line[0] == 'm' ? 1 : 2; tour.camera = false; tour.hold = 6; return true; }
         if (sscanf(line, "team %f", &x) == 1) { options.team = int(x); gameStart(options.team, options.soldiers, options.skill, options.minutes); viewStart(); }
+        if (sscanf(line, "music %f", &x) == 1) options.music = int(x);
         if (!strncmp(line, "terminal", 8)) {               // in front of the factory's terminal with enough for everything
             Actor &a = match.actors[0];
             a.body.at = placeAt(placeOf(game.buildings[a.team == GDI ? 4 : 9].console));
@@ -263,10 +264,12 @@ void playMatch() {
             if (what == MENU_END) { drawEnd(match.time); break; }
         }
         drawEnd(match.time);
+        soundFrame(dt, false, options.music);
         measured(now, middle, timer_us_gettime64());
         if (match.winner >= 0 && match.over > 8) break;
     }
     soundLoop(-1, 0);
+    for (int i = 0; i < 4; ++i) soundEngine(i, -1, 0, {}, 0, 1);
 }
 }
 
@@ -287,6 +290,7 @@ int main() {
             menuBackground(time += 1 / 60.f);
             bool go = menuMain(pressed());
             drawEnd(time);
+            soundFrame(1 / 60.f, true, options.music);
             if (go) break;
         }
         playMatch();
