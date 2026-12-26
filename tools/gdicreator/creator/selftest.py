@@ -42,7 +42,8 @@ def _wolfenstein(folder):
 
 def run():
     from . import browser, build, catalog, descent3, dullsville, image, mohaa, qrx, renegade, rtcw, spaltzeit
-    from d3dc import sounds, wasmtool
+    from d3dc import convert, sounds, wasmtool
+    assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
     os.environ["ADPCM_WASM"] = os.path.join(build.RESOURCES, "adpcm.wasm")
     with tempfile.TemporaryDirectory() as tmp:
