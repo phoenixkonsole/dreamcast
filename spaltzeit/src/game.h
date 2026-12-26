@@ -119,7 +119,7 @@ struct Player {
     float swing = 0, load = 0, guard = 0, guarded = 0, stamina = 100, stagger = 0;    // swing läuft von 0 bis 1
 };
 
-enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, SOUNDS };
+enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, STEPSTONE, STEPSNOW, SOUNDS };
 struct Heard { Sound sound; Vec at; float loud; bool world; };
 struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 
