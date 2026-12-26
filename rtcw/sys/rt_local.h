@@ -28,6 +28,7 @@ enum { PAD_A = 1, PAD_B = 2, PAD_X = 4, PAD_Y = 8, PAD_START = 16, PAD_UP = 32, 
 void RT_PadInit( void );
 void RT_Pad( int buttons, int ms );
 void RT_AutoStart( const char *places );    /* rt_auto.c */
+void RT_TourStart( const char *text );
 void RT_Auto( int ms );
 
 /* ---- the picture: rt_gl.c turns OpenGL calls into triangles on the screen */
@@ -46,6 +47,7 @@ typedef struct {
 	uint8_t src, dst;   /* GL factors & 15, RT_BLEND_* */
 	uint8_t depth, depthWrite;
 	uint8_t clampU, clampV;
+	uint16_t zero;      /* states are compared as memory: no gaps with random contents */
 } rtState_t;
 
 /* blend factors in the order of the PowerVR2 */

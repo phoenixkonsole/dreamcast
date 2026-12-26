@@ -466,7 +466,8 @@ void AAS_SetAASBlockingEntity( vec3_t absmin, vec3_t absmax, qboolean blocking )
 	int numareas, i, w;
 	//
 	// check for resetting AAS blocking
-	if ( VectorCompare( absmin, absmax ) && !blocking ) {
+	// g_save.c asks for it with -1. Without it the enemies take doors that are open in the saved game for closed
+	if ( VectorCompare( absmin, absmax ) && blocking != qtrue ) {
 		for ( w = 0; w < MAX_AAS_WORLDS; w++ ) {
 			AAS_SetCurrentWorld( w );
 			//
