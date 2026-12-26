@@ -356,6 +356,8 @@ void Sam_BeginState( bool bLoad)
   _ctTicks = 0;
 }
 
+bool Sam_StateBegins(void) { return _ctTicks>=0 && _ctTicks<BASE_TICK; }
+
 // after each tick of the game
 void Sam_AfterTick(void)
 {

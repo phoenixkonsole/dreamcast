@@ -206,6 +206,8 @@ static void NewStart( const char *strLevel, int iKind)
 }
 
 // bSaved: with the things of the saved game
+static CTimerValue _tvStarted(-1.0f);     // when the level was there
+
 static BOOL StartLevel( const CTFileName &fnm, int iKind)
 {
   NewStart( fnm, iKind);
@@ -235,6 +237,7 @@ static BOOL StartLevel( const CTFileName &fnm, int iKind)
   SetPicture( _toLevel, fnm.NoExt()+"Tbn.tex");
   const BOOL bOk = _pGame->NewGame( fnm.FileName(), fnm, sp);
   Memory("level");
+  _tvStarted = _pTimer->GetHighPrecisionTimer();
     if (samTrace) BrushSizes();
   return bOk;
 }
@@ -543,6 +546,13 @@ static int Run( int argc, char **argv)
 
     const BOOL bGame = eState==GAME || eState==PAUSE || eState==DEMO;
     if( bGame) _pGame->GameMainLoop(); else _pNetwork->GameInactive();
+
+    // The saved game and what later ones are compared with take a second each.
+    // That still belongs to loading, whose picture stays until then.
+    if( eState==GAME && Sam_StateBegins() && (_pTimer->GetHighPrecisionTimer()-_tvStarted).GetSeconds()<5.0f) {
+      _pTimer->Sleep(5);
+      continue;
+    }
 
     if( bGame) {
       _pGame->GameRedrawView( _pdp, eState==PAUSE ? 0 : GRV_SHOWEXTRAS);

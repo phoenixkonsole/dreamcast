@@ -28,7 +28,7 @@ Speichererweiterung. Größere Level der Vollversion können daran scheitern:
 | NETRICSA, Spiegel, Mehrspieler | fehlt |
 | The Second Encounter | geht nicht |
 
-Bildzeit in Flycast: `KarnakDemo` am Start etwa 21 ms, `DesertTemple` bis 71 ms.
+Bildzeit in Flycast: `KarnakDemo` am Start etwa 17 ms, `DesertTemple` etwa 30 ms.
 Auf der Konsole kann es langsamer sein.
 
 ### Die großen Kämpfe in `KarnakDemo`
@@ -45,9 +45,16 @@ dreht sich und schießt. „Frei“ ist der kleinste Wert freier Speicher, in St
 | Hof mit dem Wasserbecken (Start 14) | 65 | 37 ms | 58 ms | 361 KB |
 | alle Kämpfe im Freien und im Hof auf einmal, 73 s Spielzeit | 167 | 66 ms | 114 ms | 136 KB |
 
-Die Tabelle stammt von der Fassung vor den letzten Verbesserungen. In den fünf Aufzeichnungen
-der Demo, alle mitten in Kämpfen, sank die Bildzeit seither im Mittel von 53 auf 40 ms, die längste
-von 128 auf 105 ms.
+Die Tabelle stammt von einer älteren Fassung. Seither wurde es schneller. Die fünf
+Aufzeichnungen der Demo, alle mitten in Kämpfen, in Flycast:
+
+| Aufzeichnung | Bildzeit im Mittel | 95 % der Bilder unter | längstes Bild |
+|---|---|---|---|
+| 1 | 32 ms | 49 ms | 80 ms |
+| 2 | 42 ms | 67 ms | 88 ms |
+| 3 | 39 ms | 50 ms | 72 ms |
+| 4 | 31 ms | 42 ms | 66 ms |
+| 5 | 26 ms | 35 ms | 61 ms |
 
 Beim ersten Anblick eines neuen Ortes steht das Bild bis zu 170 ms, dann werden
 Schatten berechnet. Speichern und Fortsetzen mitten im Kampf geht, mit 50 Gegnern
