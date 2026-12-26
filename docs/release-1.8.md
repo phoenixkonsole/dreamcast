@@ -48,7 +48,10 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 ### Redline Atlas
 
 - A road book with 24 events, traffic, police, and patrols in which you are the police
-- Besides tracks and cars it takes horizons, sounds and music from your copy or demo of Need for Speed II, II SE, III or High Stakes for the PC. Tested with files of a demo of the third game; music and the other games only with test files of our own
+- Cars drive by engine, gears, driven axles and tyres, so each of the three handles differently
+- In English and German, with a menu for options, a flight of the camera around the car before the start, and wind turbines, a balloon and a ship along our own tracks
+- Besides tracks and cars it takes horizons, sounds, music, speech, cockpits, pictures, moving objects and films from your copy or demo of Need for Speed II, II SE, III or High Stakes for the PC. Speech is in English, films need FFmpeg on your computer
+- Tested with files of a demo of the third game; music, films, moving objects and the other games only with test files of our own
 
 ### Please note
 
@@ -106,7 +109,10 @@ Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf ander
 ### Redline Atlas
 
 - Ein Road Book mit 24 Prüfungen, Verkehr, Polizei und Streifen, in denen du die Polizei bist
-- Übernimmt außer Strecken und Autos auch Himmel, Klänge und Musik aus deiner Kopie oder Demo von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Mit Dateien einer Demo des dritten Teils getestet, Musik und die anderen Teile nur mit eigenen Testdateien
+- Autos fahren nach Motor, Gängen, angetriebenen Achsen und Reifen, jedes der drei verhält sich anders
+- Auf Deutsch und Englisch, mit Optionen im Menü, einer Kamerafahrt ums Auto vor dem Start sowie Windrädern, Ballon und Schiff an den eigenen Strecken
+- Übernimmt außer Strecken und Autos auch Himmel, Klänge, Musik, Sprache, Cockpits, Bilder, bewegte Objekte und Filme aus deiner Kopie oder Demo von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Die Sprache ist Englisch, Filme brauchen FFmpeg auf deinem PC
+- Mit Dateien einer Demo des dritten Teils getestet; Musik, Filme, bewegte Objekte und die anderen Teile nur mit eigenen Testdateien
 
 ### Bitte beachten
 
