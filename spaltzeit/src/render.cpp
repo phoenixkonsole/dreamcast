@@ -1932,12 +1932,14 @@ void setScene(const Game &g) {
     static int hour = -1;
     inTown = g.act == Game::CITY;
     inField = sabres = g.act == Game::WAR;
-    crowded = g.act == Game::ICE || inField;
+    crowded = g.act == Game::ICE || g.act == Game::VALLEY || inField;
     atNight = g.act == Game::NIGHT || inTown;
+    const bool moved = !setAgain;
     if (inTown && hour != int(g.dusk * 24)) { hour = int(g.dusk * 24); setAgain = true; }
     if (inField && hour != int(g.mist * 40)) { hour = int(g.mist * 40); setAgain = true; }
     const Air *now = inField ? &LATE : inTown ? &DUSK : !atNight ? g.act == Game::ICE ? &WINTER : g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
     if (was == now && !setAgain) return;
+    const bool drifts = was == now && moved;    // nur eine Stufe weiter: das laufende Bild darf sie schon zeigen, Warten kostete bis zu 16 ms
     was = now;
     setAgain = false;
     air = *now;
@@ -1951,7 +1953,7 @@ void setScene(const Game &g) {
     }
     const Prepared &p = prepared[g.act];
     tiles = p.tiles; smallFrom = p.smallFrom; farColor = p.farColor; shaded = p.shaded;
-    pvr_wait_render_done();
+    if (!drifts) pvr_wait_render_done();
     pvr_fog_table_color(1, ((air.horizon >> 16) & 255) / 255.f, ((air.horizon >> 8) & 255) / 255.f, (air.horizon & 255) / 255.f);
     pvr_fog_table_linear(air.fog, air.far);
 }
