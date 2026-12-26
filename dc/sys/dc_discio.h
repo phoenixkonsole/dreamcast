@@ -30,4 +30,15 @@ void DC_ReleaseDisc();
 DcDiscStats DC_DiscStats();
 #endif
 
+#if defined(DC_FRAMESTATS) && defined(__cplusplus)  // what was opened last, for the report of slow pictures
+const int DC_OPENED = 256;
+struct DcOpened {
+    unsigned at;            // microseconds
+    char name[60];
+};
+extern unsigned DC_numOpened;
+extern DcOpened DC_opened[DC_OPENED];
+void DC_NoteOpened(const char *name, int offset);
+#endif
+
 #endif

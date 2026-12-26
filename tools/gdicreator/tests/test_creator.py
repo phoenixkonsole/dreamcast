@@ -126,7 +126,7 @@ def test_every_text_is_translated():
     from creator import lang
     folder = os.path.dirname(os.path.abspath(lang.__file__))
     used = set()
-    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py", "demo.py", "browser.py", "qrx.py", "games.py", "sam.py", "descent3.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "descent3.py", "rtcw.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
@@ -301,3 +301,88 @@ def test_script_functions_that_do_not_compile_are_left_out(tmp_path, monkeypatch
     monkeypatch.setattr(wasmtool, "run", lambda *a: (1, "Error: something else"))
     with pytest.raises(build.DataError):
         build._compile_scripts(str(tmp_path), "base", str(tmp_path / "o"), said.append, True)
+
+
+def test_log_of_a_failed_build(tmp_path, monkeypatch):
+    game, out = tmp_path / "game", tmp_path / "out"
+    game.mkdir()
+    out.mkdir()
+    (game / "pak000.pk4").write_bytes(b"12345")
+
+    def broken(source, target, line, **more):
+        line("first step")
+        raise SyntaxError("odd model")
+    monkeypatch.setattr(build, "_build", broken)
+    with pytest.raises(SyntaxError):
+        build.build(str(game), str(out), line=lambda s: None)
+    text = (out / build.LOG).read_text(encoding="utf-8")
+    assert "pak000.pk4  5" in text and "first step" in text and "SyntaxError: odd model" in text and "in broken" in text
+
+
+@pytest.fixture
+def tdm_server(tmp_path, monkeypatch):
+    """a release of two files on servers of which the first lacks one"""
+    import hashlib
+    import http.server
+    import io
+    import threading
+    from creator import tdm
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as z:
+        z.writestr("LICENSE.txt", "Terms\r\n")
+        z.writestr("TheDarkMod.exe", "x")
+    content = {"tdm_shared_stuff.zip": packed.getvalue(), "tdm_base01.pk4": os.urandom(3000), "fms/a/a.pk4": os.urandom(5000)}
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            server, name = self.path[1:].split(tdm.RELEASE)
+            asked.append((server, name))
+            if server == "one" and name == "fms/a/a.pk4":
+                return self.send_error(404)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(content[name])
+
+        def log_message(self, *args):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    entry = lambda n: (hashlib.sha256(content[n]).hexdigest(), len(content[n]), n)
+    monkeypatch.setattr(tdm, "SERVERS", [f"http://127.0.0.1:{server.server_port}/{n}" for n in ("one", "two")])
+    monkeypatch.setattr(tdm, "SHARED", entry("tdm_shared_stuff.zip"))
+    monkeypatch.setattr(tdm, "FILES", "\n".join("%s %d %s" % entry(n) for n in ("tdm_base01.pk4", "fms/a/a.pk4")))
+    yield tdm, content, asked
+    server.shutdown()
+
+
+def test_dark_mod_download(tmp_path, tdm_server):
+    tdm, content, asked = tdm_server
+    folder, seen, parts = str(tmp_path / "t"), [], []
+    with pytest.raises(build.Cancelled):
+        tdm.fetch(folder, lambda text: False, line=lambda s: None)
+    assert not os.path.exists(os.path.join(folder, "tdm_base01.pk4"))
+    assert tdm.fetch(folder, lambda text: seen.append(text) or True, lambda p, t: parts.append(p), lambda s: None) == folder
+    assert seen == ["Terms\n"] and parts == sorted(parts) and parts[-1] == 1
+    assert asked[-2:] == [("one", "fms/a/a.pk4"), ("two", "fms/a/a.pk4")]
+    assert open(os.path.join(folder, "fms", "a", "a.pk4"), "rb").read() == content["fms/a/a.pk4"]
+    assert sorted(os.listdir(folder)) == ["LICENSE.txt", "fms", "tdm_base01.pk4"]
+    assert build.is_tdm(build.find_game(folder)) and build._missions(folder)["a"]
+    before = len(asked)
+    assert tdm.fetch(folder, None, line=lambda s: None) == folder and len(asked) == before
+
+
+def test_dark_mod_with_wrong_content_is_refused(tmp_path, tdm_server):
+    tdm, content, _ = tdm_server
+    content["tdm_base01.pk4"] = bytes(3000)
+    with pytest.raises(build.DataError, match="Dark Mod"):
+        tdm.fetch(str(tmp_path), lambda text: True, line=lambda s: None)
+    assert not os.path.exists(tmp_path / "tdm_base01.pk4")
+
+
+def test_dark_mod_list_is_complete():
+    from creator import tdm
+    files = tdm._files()
+    assert len(files) == 62 and len({n for _, _, n in files}) == 62 and all(len(h) == 64 for h, _, _ in files)
+    assert all(n.endswith(".pk4") and ".." not in n for _, _, n in files)

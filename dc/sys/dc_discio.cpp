@@ -36,7 +36,13 @@
 #include <arch/timer.h>
 volatile unsigned DC_readUs;
 unsigned DC_numOpened;
-char DC_opened[16][64];
+DcOpened DC_opened[DC_OPENED];
+
+void DC_NoteOpened(const char *name, int offset) {
+    DcOpened &o = DC_opened[DC_numOpened++ % DC_OPENED];
+    o.at = (unsigned)timer_us_gettime64();
+    snprintf(o.name, sizeof(o.name), offset < 0 ? "%s" : "%s at %d", name, offset);
+}
 #endif
 
 namespace {
@@ -363,7 +369,7 @@ extern "C" FILE *DC_fopen(const char *path, const char *mode) {
     openFiles = f;
     stats.filesOpened++;
 #ifdef DC_FRAMESTATS
-    strncpy(DC_opened[DC_numOpened++ & 15], path + 4, 63);
+    DC_NoteOpened(path + 4, -1);
 #endif
     return fp;
 }

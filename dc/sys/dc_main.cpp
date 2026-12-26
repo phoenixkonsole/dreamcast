@@ -3,6 +3,8 @@
 #include <kos/thread.h>
 #include <stdio.h>
 
+#include "dc_crash.h"
+
 extern int DC_EngineMain(int argc, char **argv);
 
 struct EngineArgs {
@@ -81,6 +83,11 @@ int main(int argc, char **argv) {
         printf("[DC] Could not create engine thread\n");
         return 1;
     }
+    DC_CrashInit(engine);
+#ifdef DC_CRASHTEST
+    thd_sleep(DC_CRASHTEST);
+    __asm__(".word 0xfffd");     // no such instruction
+#endif
 #ifdef DC_PROFILE
     kthread_attr_t sampler = {};
     sampler.prio = PRIO_DEFAULT - 1;

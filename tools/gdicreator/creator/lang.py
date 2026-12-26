@@ -54,10 +54,16 @@ GERMAN = {
         "Bitte Spieldaten, Zielordner und mindestens eine Ausgabe wählen.",
     "Only for you: the image contains game data.": "Nur für dich: Das Image enthält Spieldaten.",
     "Unexpected error: {}": "Unerwarteter Fehler: {}",
+    "Please send the file {} from the output folder.": "Bitte schicke die Datei {} aus dem Zielordner.",
     "Cancel the build and quit?": "Erstellung abbrechen und beenden?",
     "Download the free Doom 3 demo …": "Kostenlose Doom-3-Demo herunterladen …",
     "Folder for the demo (1 GB of free space needed)": "Ordner für die Demo (1 GB freier Platz nötig)",
     "Licence of the demo": "Lizenz der Demo",
+    "Download The Dark Mod (free) …": "The Dark Mod herunterladen (kostenlos) …",
+    "Folder for The Dark Mod (2.5 GB of free space needed)": "Ordner für The Dark Mod (2,5 GB freier Platz nötig)",
+    "Licence of The Dark Mod": "Lizenz von The Dark Mod",
+    "Downloading The Dark Mod": "The Dark Mod herunterladen",
+    "The Dark Mod could not be downloaded: {}": "The Dark Mod ließ sich nicht herunterladen: {}",
     "Accept": "Annehmen",
     "Decline": "Ablehnen",
     "Downloading the demo": "Demo herunterladen",
@@ -74,6 +80,10 @@ GERMAN = {
     "This is not an archive of Descent 3.": "Das ist kein Archiv von Descent 3.",
     "This archive of Descent 3 is damaged.": "Dieses Archiv von Descent 3 ist beschädigt.",
     "Cannot convert {}": "{} lässt sich nicht umwandeln",
+    # Return to Castle Wolfenstein
+    "Make a Return to Castle Wolfenstein disc (free demo) …": "Return-to-Castle-Wolfenstein-Disc erstellen (kostenlose Demo) …",
+    "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
+        "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
     # QRX OS One
     "Make a QRX OS One disc …": "QRX-OS-One-Disc erstellen …",
     "QRX OS One disc": "QRX-OS-One-Disc",
@@ -155,6 +165,9 @@ GERMAN = {
     "make a disc with the free demo of Descent 3 in this folder; downloads the demo unless GAMEDATA is its folder":
         "eine Disc mit der kostenlosen Demo von Descent 3 in diesem Ordner erstellen; lädt die Demo, wenn GAMEDATA "
         "nicht ihr Ordner ist",
+    "make a disc with the free demo of Return to Castle Wolfenstein in this folder; downloads the demo unless GAMEDATA is its folder":
+        "eine Disc mit der kostenlosen Demo von Return to Castle Wolfenstein in diesem Ordner erstellen; lädt die Demo, "
+        "wenn GAMEDATA nicht ihr Ordner ist",
     "home page of the browser": "Startseite des Browsers",
     "folder with pak000.pk4, demo00.pk4, tdm_base01.pk4 or the .gro files of Serious Sam":
         "Ordner mit pak000.pk4, demo00.pk4, tdm_base01.pk4 oder den .gro-Dateien von Serious Sam",
@@ -166,7 +179,8 @@ GERMAN = {
     "file with a mission of The Dark Mod, can be repeated":
         "Datei mit einer Mission für The Dark Mod, mehrfach möglich",
     "download the free Doom 3 demo to this folder": "die kostenlose Doom-3-Demo in diesen Ordner laden",
-    "accept the licence of the demo without asking": "die Lizenz der Demo ohne Rückfrage annehmen",
+    "download The Dark Mod 2.0, a free game, to this folder": "das kostenlose Spiel The Dark Mod 2.0 in diesen Ordner laden",
+    "accept the licence of the download without asking": "die Lizenz des Downloads ohne Rückfrage annehmen",
     "Accept this licence? (yes/no)": "Diese Lizenz annehmen? (ja/nein)",
     "keep intermediate files": "Zwischendateien behalten",
     "language of the messages": "Sprache der Meldungen",
@@ -180,7 +194,8 @@ CONVERTER = {
     "Texturen": "textures", "Segmente": "segments", "Segment": "segment", "Modelle": "models", "größtes": "largest",
     "größte": "largest", "Portale": "portals", "Polygone": "polygons", "Skripte": "scripts", "bis": "up to",
     "Klänge": "sounds", "Minuten": "minutes", "werden von der Disc gespielt": "are played from the disc",
-    "nicht lesbar": "not readable", "zum Beispiel": "for example",
+    "nicht lesbar": "not readable", "Achtung": "Warning",
+    "zu wenig Speicher, es geht mit einem Prozess weiter": "too little memory, going on with one process", "zum Beispiel": "for example",
 }
 _words = re.compile(r"\b(" + "|".join(sorted(map(re.escape, CONVERTER), key=len, reverse=True)) + r")\b")
 

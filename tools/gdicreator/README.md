@@ -60,6 +60,13 @@ python tools/gdicreator/gdicreator.py --get-demo FOLDER
 python tools/gdicreator/gdicreator.py FOLDER OUTPUT --gdi
 ```
 
+### If something goes wrong
+
+`doom3dc-log.txt` in the output folder says what the program did and which game
+files it found. If the game stops on the console, it shows a blue screen: please
+send a photo of it. START + down + X + Y held for a second shows it for a
+picture that hangs.
+
 ### Command line and source code
 
 ```sh
@@ -75,7 +82,7 @@ are built by `.github/workflows/gdicreator.yml`.
 ### Descent 3
 
 "Make a Descent 3 disc (free demo)" makes a disc with [Descent 3](../../docs/DESCENT3.md) from the output folder and
-formats above. It downloads the demo for Linux (45 MB) from [Loki's server](https://updates.lokigames.com/loki_demos/)
+formats above. It downloads the demo for Linux (45 MB) from [Loki's server](https://updates.lokigames.com/loki_demos/) or, if that fails, [dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/)
 to the output folder, checks its SHA-256 and converts it, which takes less than a minute. Nothing in the
 installer is run. The images contain data of the game and are only for yourself.
 
@@ -100,6 +107,23 @@ python tools/gdicreator/gdicreator.py "Serious Sam" OUTPUT --gdi
 ```
 
 After changes to this game, make its program again with `make -C sam creator`.
+
+### Return to Castle Wolfenstein
+
+"Make a Return to Castle Wolfenstein disc (free demo) …" makes a disc from the output folder and
+formats above. It downloads the demo for a single player (118 MB) from the [Internet Archive](https://archive.org/details/WolfSPDemo)
+or [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), a mirror of id Software's
+former FTP server, checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing
+in the installer is run. Converting takes about two minutes.
+
+Tested in Flycast only, not on a real console. The full version does not work. The images contain data by
+id Software and are only for yourself. Controls and state: [rtcw/README.md](../../rtcw/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
+```
+
+After changes to the engine: `make -C rtcw creator`.
 
 ### Web browser
 
@@ -145,6 +169,9 @@ After changes in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Choose the folder with `tdm_base01.pk4` instead. The list then shows the
 missions from its folder `fms`. **Add mission …** adds more of them: pick the
 `.pk4` files, for example from [thedarkmod.com](https://www.thedarkmod.com/missions/).
+No game yet? **Download The Dark Mod (free) …** (`--get-tdm FOLDER`) fetches
+version 2.0, 2.4 GB, from the servers of its own installer after you accept
+its licence. If it breaks off, start it again: finished files stay.
 The game folder stays as it is. Every selected mission makes an image of its
 own, in about five minutes.
 
@@ -220,6 +247,13 @@ python tools/gdicreator/gdicreator.py --get-demo ORDNER
 python tools/gdicreator/gdicreator.py ORDNER ZIEL --gdi
 ```
 
+### Wenn etwas schiefgeht
+
+In `doom3dc-log.txt` im Zielordner steht, was das Programm getan und welche
+Spieldateien es gefunden hat. Bleibt das Spiel auf der Konsole stehen, zeigt es
+einen blauen Bildschirm: Bitte ein Foto davon schicken. Hängt nur das Bild,
+START + unten + X + Y eine Sekunde halten.
+
 ### Kommandozeile und Quelltext
 
 ```sh
@@ -236,7 +270,8 @@ Programme baut `.github/workflows/gdicreator.yml`.
 
 „Descent-3-Disc erstellen (kostenlose Demo)“ macht mit Zielordner und Ausgabe von oben eine Disc mit
 [Descent 3](../../docs/DESCENT3.md). Der Creator lädt die Demo für Linux (45 MB) von
-[Lokis Server](https://updates.lokigames.com/loki_demos/) in den Zielordner, prüft ihre SHA-256 und wandelt sie in
+[Lokis Server](https://updates.lokigames.com/loki_demos/), ersatzweise von
+[dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/), in den Zielordner, prüft ihre SHA-256 und wandelt sie in
 weniger als einer Minute um. Aus dem Installer wird nichts ausgeführt. Die Images enthalten Daten des Spiels und sind nur für dich.
 
 ```sh
@@ -260,6 +295,23 @@ python tools/gdicreator/gdicreator.py "Serious Sam" ZIEL --gdi
 ```
 
 Nach Änderungen an diesem Spiel sein Programm neu erzeugen: `make -C sam creator`.
+
+### Return to Castle Wolfenstein
+
+„Return-to-Castle-Wolfenstein-Disc erstellen (kostenlose Demo) …“ macht eine Disc mit Zielordner und Ausgabe
+von oben. Der Creator lädt die Einzelspieler-Demo (118 MB) aus dem [Internet Archive](https://archive.org/details/WolfSPDemo)
+oder von der [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), einem Spiegel des
+früheren FTP-Servers von id Software, prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du
+zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert etwa zwei Minuten.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten
+von id Software und sind nur für dich selbst. Steuerung und Stand: [rtcw/README.md](../../rtcw/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C rtcw creator`.
 
 ### Webbrowser
 
@@ -307,7 +359,10 @@ Nach Änderungen in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Stattdessen den Ordner mit `tdm_base01.pk4` wählen. Die Liste zeigt dann die
 Missionen aus dessen Ordner `fms`. **Mission hinzufügen …** nimmt weitere auf:
 einfach die `.pk4`-Dateien auswählen, zum Beispiel von
-[thedarkmod.com](https://www.thedarkmod.com/missions/). Der Spielordner bleibt
+[thedarkmod.com](https://www.thedarkmod.com/missions/). Noch kein Spiel? **The Dark Mod
+herunterladen (kostenlos) …** (`--get-tdm ORDNER`) holt Version 2.0, 2,4 GB, von
+den Servern des eigenen Installers, sobald du die Lizenz angenommen hast. Bricht
+es ab, einfach neu starten: Fertige Dateien bleiben. Der Spielordner bleibt
 unverändert. Jede gewählte Mission bekommt ein eigenes Image, das dauert jeweils
 etwa fünf Minuten.
 

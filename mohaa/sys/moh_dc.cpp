@@ -146,10 +146,12 @@ void placed(bool last) {
 // 30 pictures a second, evenly: every one begins two pictures of the screen after
 // the last, and is handed over in the same 16 ms before the screen takes it. So a
 // step of the server may take longer without a jerk. What is too slow takes three.
+// A picture may be made a little ahead: a quick one leaves its time to the next.
 constexpr int64_t kScreen = 16683, kPhase = 13300, kOpen = 20600, kClosed = 36000,
-    kCatchUp = 11000;                   // in us; after the start: handed over from here, until here
+    kCatchUp = 11000, kAhead = 12000;   // in us; after the start: handed over from here, until here
 volatile uint64_t screenAt;
 uint64_t pictureBegan;
+int pictureScreen;                      // the same, counted in screens
 unsigned late;                          // pictures that missed their time
 
 void screenBegins(uint32_t, void *) { screenAt = timer_us_gettime64(); }
@@ -162,10 +164,17 @@ unsigned nextPicture() {
     int64_t steps = (start - first + kScreen / 2) / kScreen;    // in step with the screen
     if (start < first - kScreen / 2) steps = 0;
     start = first + steps * kScreen;
-    waitUntil(start);
+    waitUntil(start - kAhead);
     int64_t passed = start - int64_t(pictureBegan);
     pictureBegan = start;
+    pictureScreen += (passed + kScreen / 2) / kScreen;
     return passed < 0 ? 0 : passed > 200000 ? 200000 : passed;
+}
+
+// The screen that takes this picture, for the film.
+int markNow() {
+    int64_t over = int64_t(timer_us_gettime64() - pictureBegan) - kClosed;
+    return (pictureScreen + (over > 0 ? over / kScreen + 1 : 0)) & 0xfffff;
 }
 
 void handOver() {
@@ -243,7 +252,7 @@ void *game(void *) {
         uint64_t a = timer_us_gettime64();
         if (tour || !stopped) playMove(tour ? walkInput(passed * 1e-6f) : pad(passed * 1e-6f), svs.time + sv.timeResidual);
         uint64_t b = timer_us_gettime64();
-        if (walkFilm) drawMark = pictureBegan / kScreen & 0xfffff;
+        if (walkFilm) drawMark = markNow;
         viewFrame(map, sv.timeResidual / 50.f, handOver);
         uint64_t c = timer_us_gettime64();
         static unsigned slowest, waits, sums[4], drops; 
@@ -259,7 +268,7 @@ void *game(void *) {
         if (frame == MOH_SAMPLE + 60) MOH_SamplePrint("running");
 #endif
         forServer += a - now; forPlayer += b - a; forPicture += c - b - drawStats.held;
-        if (frame % 300 == 0) {
+        if (tour && !walkFilm && frame % 300 == 0) {       // the serial line is slow: a jerk
             const playerState_t *ps = SV_GameClientNum(0);
             printf("[moh] 300 frames in %lu ms (server %lu, player %lu, picture %lu us each), at %d %d %d\n", (unsigned long)((c - since) / 1000), (unsigned long)(forServer / 300),
                    (unsigned long)(forPlayer / 300), (unsigned long)(forPicture / 300), int(ps->origin[0]), int(ps->origin[1]), int(ps->origin[2]));
