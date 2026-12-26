@@ -2218,7 +2218,20 @@ void G2API_ClearSkinGore ( CGhoul2Info_v &ghoul2 )
 void G2API_AddSkinGore(CGhoul2Info_v &ghoul2,SSkinGoreData &gore)
 {
 }
+
 #endif
+
+// asked several times per picture for every figure: usually it is still the same one
+static qhandle_t G2_Registered( const CGhoul2Info *g )
+{
+#ifdef JK_PORT
+	if ( g->mModel > 0 && g->mModel < tr.numModels && !strcmp( tr.models[g->mModel]->name, g->mFileName ) )
+	{
+		return g->mModel;
+	}
+#endif
+	return RE_RegisterModel( g->mFileName );
+}
 
 bool G2_TestModelPointers(CGhoul2Info *ghlInfo) // returns true if the model is properly set up
 {
@@ -2230,7 +2243,7 @@ bool G2_TestModelPointers(CGhoul2Info *ghlInfo) // returns true if the model is 
 	ghlInfo->mValid=false;
 	if (ghlInfo->mModelindex != -1)
 	{
-		ghlInfo->mModel = RE_RegisterModel(ghlInfo->mFileName);
+		ghlInfo->mModel = G2_Registered(ghlInfo);
 		ghlInfo->currentModel = R_GetModelByHandle(ghlInfo->mModel);
 		if (ghlInfo->currentModel)
 		{
@@ -2289,7 +2302,7 @@ bool G2_SetupModelPointers(CGhoul2Info *ghlInfo) // returns true if the model is
 	if (ghlInfo->mModelindex != -1)
 	{
 		G2ERROR(ghlInfo->mFileName[0],"empty ghlInfo->mFileName");
-		ghlInfo->mModel = RE_RegisterModel(ghlInfo->mFileName);
+		ghlInfo->mModel = G2_Registered(ghlInfo);
 		ghlInfo->currentModel = R_GetModelByHandle(ghlInfo->mModel);
 		G2ERROR(ghlInfo->currentModel,va("NULL Model (glm) %s",ghlInfo->mFileName));
 		if (ghlInfo->currentModel)

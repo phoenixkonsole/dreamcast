@@ -85,6 +85,13 @@ void CG_ClipMoveToEntities ( const vec3_t start, const vec3_t mins, const vec3_t
 	vec3_t		bmins, bmaxs;
 	vec3_t		origin, angles;
 	centity_t	*cent;
+#ifdef JK_PORT	// most are nowhere near; what moves is up to one frame of the game away from absmin
+	vec3_t		low, high;
+	for ( i = 0 ; i < 3 ; i++ ) {
+		low[i] = Q_min( start[i], end[i] ) + ( mins ? mins[i] : 0 ) - 64;
+		high[i] = Q_max( start[i], end[i] ) + ( maxs ? maxs[i] : 0 ) + 64;
+	}
+#endif
 
 	for ( i = 0 ; i < cg_numSolidEntities ; i++ ) {
 		cent = cg_solidEntities[ i ];
@@ -93,6 +100,13 @@ void CG_ClipMoveToEntities ( const vec3_t start, const vec3_t mins, const vec3_t
 		if ( ent->number == skipNumber ) {
 			continue;
 		}
+#ifdef JK_PORT
+		if ( cent->gent && cent->gent->linked && ( cent->gent->absmin[0] > high[0] || cent->gent->absmax[0] < low[0]
+			|| cent->gent->absmin[1] > high[1] || cent->gent->absmax[1] < low[1]
+			|| cent->gent->absmin[2] > high[2] || cent->gent->absmax[2] < low[2] ) ) {
+			continue;
+		}
+#endif
 
 		if ( ent->eType == ET_PUSH_TRIGGER ) {
 			continue;

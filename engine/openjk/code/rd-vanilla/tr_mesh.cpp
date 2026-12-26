@@ -299,6 +299,23 @@ R_AddMD3Surfaces
 
 =================
 */
+#ifdef JK_PORT
+extern float jk_coarse;		// jk_gl.cpp
+/* How many pixels a unit has at the distance of a thing; 0: too small to be seen */
+static float R_PixelsPerUnit( const md3Header_t *header, const trRefEntity_t *ent, float *radius ) {
+	vec3_t d;
+	if ( ent->e.renderfx & ( RF_DEPTHHACK | RF_FIRST_PERSON ) ) {
+		return *radius = 1e6f;
+	}
+	VectorSubtract( ent->e.origin, tr.viewParms.ori.origin, d );
+	float scale = tr.viewParms.projectionMatrix[0] * tr.viewParms.viewportWidth * 0.5f / ( VectorLength( d ) + 1.0f );
+	if ( ent->e.nonNormalizedAxes ) {
+		scale *= VectorLength( ent->e.axis[0] );
+	}
+	*radius = ( (const md3Frame_t *)( (const byte *)header + header->ofsFrames ) + ent->e.frame )->radius * scale;
+	return *radius < 1.5f ? 0 : scale;
+}
+#endif
 void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 	int				i;
 	md3Header_t		*header = 0;
@@ -375,6 +392,15 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 	// draw all surfaces
 	//
 	main_shader = R_GetShaderByHandle( ent->e.customShader );
+#ifdef JK_PORT
+	const bool small = tr.refdef.height < 240;		// split screen
+	float radius;
+	const float close = ( small ? 1.5f : 1.0f ) * jk_coarse;
+	const float scale = R_PixelsPerUnit( header, ent, &radius );
+	if ( !scale ) {
+		return;
+	}
+#endif
 
 	surface = (md3Surface_t *)( (byte *)header + header->ofsSurfaces );
 	for ( i = 0 ; i < header->numSurfaces ; i++ ) {
@@ -426,9 +452,25 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 		}
 
 		// don't add third_person objects if not viewing through a portal
+#ifdef JK_PORT
+		if ( !personalModel ) {
+			const int *far = (const int *)( surface->name + 56 );
+			int at = 0;
+			for ( int k = 0 ; k < 2 && far[k] ; k++ ) {		// a pixel off is not to be seen
+				if ( ( (const md3Far_t *)( (byte *)surface + far[k] ) )->off * scale < close ) {
+					at = far[k];
+				}
+			}
+			if ( shader->single && radius < 25 * close ) {
+				shader = shader->single;		// without what glows and shines
+			}
+			R_AddDrawSurf( (surfaceType_t *)( (byte *)surface + at ), shader, fogNum, qfalse );
+		}
+#else
 		if ( !personalModel ) {
 			R_AddDrawSurf( (surfaceType_t *)surface, shader, fogNum, qfalse );
 		}
+#endif
 
 		surface = (md3Surface_t *)( (byte *)surface + surface->ofsEnd );
 	}

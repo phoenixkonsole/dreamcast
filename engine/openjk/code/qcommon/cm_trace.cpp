@@ -22,6 +22,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "cm_local.h"
+#ifdef JK_PORT
+#include "cm_patch.h"
+#endif
 
 /*
 ===============================================================================
@@ -363,6 +366,13 @@ CM_TraceThroughPatch
 void CM_TraceThroughPatch( traceWork_t *tw, cPatch_t *patch ) {
 	float		oldFrac;
 
+#ifdef JK_PORT
+	if ( tw->bounds[0][0] > patch->pc->bounds[1][0] + 1 || tw->bounds[1][0] < patch->pc->bounds[0][0] - 1
+		|| tw->bounds[0][1] > patch->pc->bounds[1][1] + 1 || tw->bounds[1][1] < patch->pc->bounds[0][1] - 1
+		|| tw->bounds[0][2] > patch->pc->bounds[1][2] + 1 || tw->bounds[1][2] < patch->pc->bounds[0][2] - 1 ) {
+		return;
+	}
+#endif
 	c_patch_traces++;
 
 	oldFrac = tw->trace.fraction;
@@ -658,7 +668,9 @@ CM_TraceThroughTree( tw, local, node->children[1], p1f, p2f, p1, p2 );
 return;
 #endif
 			offset = tw->maxOffset;
+#ifndef JK_PORT	// went down both sides of every slanted plane
 			offset = 2048;
+#endif
 		}
 	}
 

@@ -11,6 +11,8 @@ import struct
 
 import numpy as np
 
+from .strips import in_strips
+
 FINE = re.compile(r"finger|thumb|index|middle|ring|pinky|digit|brow|eye|lip|jaw|cheek|face|blink", re.I)
 
 
@@ -27,8 +29,141 @@ def texture_places(st, scale):
     return short(st - np.floor(st.min(0)) if len(st) and np.abs(st).max() * scale > 32767 else st, scale)
 
 
+def away(p, a, b, c):
+    """Square of the distance of a point from a triangle."""
+    ab, ac, ap = [y - x for x, y in zip(a, b)], [y - x for x, y in zip(a, c)], [y - x for x, y in zip(a, p)]
+    d00, d01, d11 = sum(x * x for x in ab), sum(x * y for x, y in zip(ab, ac)), sum(x * x for x in ac)
+    d20, d21 = sum(x * y for x, y in zip(ap, ab)), sum(x * y for x, y in zip(ap, ac))
+    under = d00 * d11 - d01 * d01
+    if under > 1e-12:
+        v, w = (d11 * d20 - d01 * d21) / under, (d00 * d21 - d01 * d20) / under
+        if v >= 0 and w >= 0 and v + w <= 1:
+            return sum((x - v * y - w * z) ** 2 for x, y, z in zip(ap, ab, ac))
+    best = 1e30
+    for q, r in ((a, b), (b, c), (c, a)):
+        side, to = [y - x for x, y in zip(q, r)], [y - x for x, y in zip(q, p)]
+        size = sum(x * x for x in side)
+        t = min(1, max(0, sum(x * y for x, y in zip(side, to)) / size)) if size > 1e-12 else 0
+        best = min(best, sum((x - t * y) ** 2 for x, y in zip(to, side)))
+    return best
+
+
+def simpler(xyz, st, tris, limit):
+    """Fewer triangles, but no place of the surface moves further than the limit and nothing changes across a
+    seam of the picture. -> triangles with the same corners"""
+    _, group = np.unique(np.round(xyz * 64).astype(int), axis=0, return_inverse=True)
+    group = group.reshape(-1).tolist()
+    place, around, had = {}, {}, {}
+    for x, g in enumerate(group):
+        place[g] = tuple(map(float, xyz[x]))
+        around[g], had[g] = set(), [place[g]]
+    tris = [list(t) for t in tris.tolist() if len({group[x] for x in t}) == 3]
+    alive, sides = set(range(len(tris))), {}
+    for n, t in enumerate(tris):
+        for k in range(3):
+            around[group[t[k]]].add(n)
+            side = tuple(sorted((group[t[k]], group[t[k - 1]])))
+            sides[side] = sides.get(side, 0) + 1
+    rim = {side for side, n in sides.items() if n == 1}
+    edge = {}
+    for a, b in rim:
+        edge.setdefault(a, set()).add(b)
+        edge.setdefault(b, set()).add(a)
+    limit2 = limit * limit
+
+    def normal(a, b, c):
+        return (
+            (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
+            (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+
+    def pull(u, v):
+        """The triangles around u with u at the place of v, None if that is not good."""
+        new, other = {}, {}
+        both = [t for t in around[u] if any(group[x] == v for x in tris[t])]
+        for t in both:
+            x = next(x for x in tris[t] if group[x] == u)
+            other[x] = next(x for x in tris[t] if group[x] == v)
+        if u in edge:           # only along the rim
+            if v not in edge[u] or len(edge[u]) != 2:
+                return None
+            end = place[next(iter(edge[u] - {v}))] if len(edge[u] - {v}) else place[v]
+            if any(away(p, place[v], end, end) > limit2 for p in had[u]):
+                return None
+        for t in around[u].difference(both):
+            to = [other.get(x) if group[x] == u else x for x in tris[t]]
+            if None in to:
+                return None     # another part of the picture
+            a, b = normal(*(place[group[x]] for x in tris[t])), normal(*(place[group[x]] for x in to))
+            if sum(p * q for p, q in zip(a, b)) <= .5 * math.sqrt(sum(p * p for p in a) * sum(p * p for p in b)):
+                return None
+            new[t] = to
+        fan = [[place[group[x]] for x in t] for t in new.values()]
+        fan += [[place[group[x]] for x in tris[t]] for t in around[v].difference(both)]
+        worst = 0
+        for p in had[u]:
+            near = min((away(p, *t) for t in fan), default=1e30)
+            if near > limit2:
+                return None
+            worst = max(worst, near)
+        return worst, both, new
+    heap, state = [], dict.fromkeys(place, 0)
+
+    def look(u):
+        for v in {group[x] for t in around[u] for x in tris[t]} - {u}:
+            heapq.heappush(heap, (math.dist(place[u], place[v]), u, v, state[u], state[v]))
+    for u in place:
+        look(u)
+    while heap:
+        _, u, v, a, b = heapq.heappop(heap)
+        if state[u] != a or state[v] != b or not around[u]:
+            continue
+        done = pull(u, v)
+        if not done:
+            continue
+        for t in done[1]:
+            alive.discard(t)
+            for x in tris[t]:
+                around[group[x]].discard(t)
+        for t, to in done[2].items():
+            tris[t] = to
+            around[v].add(t)
+        around[u] = set()
+        had[v] += had[u]
+        if u in edge:
+            for w in edge.pop(u):
+                edge[w].discard(u)
+                if w != v:
+                    edge[w].add(v)
+                    edge[v].add(w)
+        for x in {group[y] for t in around[v] for y in tris[t]} | {u, v}:
+            state[x] += 1
+        for x in {group[y] for t in around[v] for y in tris[t]}:
+            look(x)
+    return np.array([tris[t] for t in sorted(alive)], int).reshape(-1, 3)
+
+
+def further(xyz, st, tris):
+    """Coarser levels of a thing for further away, up to two. They use the first corners of the thing.
+    -> the new order of the corners, [(corners, triangles, how far off in units)]"""
+    levels, t, off = [], tris, 0
+    size = float(np.linalg.norm(xyz.max(0) - xyz.min(0)))
+    for part in (.01, .02, .04, .08, .12):
+        new = simpler(xyz, st, t, size * part)
+        if len(new) and len(new) < .7 * len(t) and len(levels) < 2:
+            off += size * part      # one after the other: it adds up
+            levels.append((new, off))
+            t = new
+    order = np.zeros(0, int)
+    for t in [x[0] for x in levels[::-1]] + [np.arange(len(xyz))]:
+        order = np.concatenate([order, np.setdiff1d(t, order)])
+    new = np.empty(len(xyz), int)
+    new[order] = np.arange(len(xyz))
+    return order, new[tris], [(int(new[t].max()) + 1, new[t], off) for t, off in levels]
+
+
 def thing(name, data):
-    """MD3: 16-bit indexes and texture places."""
+    """MD3: 16-bit indexes and texture places, and coarser levels behind every surface."""
     head = list(struct.unpack_from("<4si64s9i", data))
     if head[:2] != [b"IDP3", 15]:
         raise ValueError("unknown model")
@@ -38,6 +173,12 @@ def thing(name, data):
         h = list(struct.unpack_from("<4s64s10i", data, p))
         frames, shaders, verts, triangles, at_tri, at_sh, at_st, at_xyz, end = h[3:]
         st = np.frombuffer(data, "<f4", 2 * verts, p + at_st).reshape(-1, 2)
+        tris = np.frombuffer(data, "<i4", 3 * triangles, p + at_tri).reshape(-1, 3)
+        xyz = np.frombuffer(data, "<i2", 4 * verts * frames, p + at_xyz).reshape(frames, verts, 4)
+        far, title = [], h[1].split(b"\0")[0]
+        if triangles > 40 and frames == 1 and len(title) < 56:
+            order, tris, far = further(xyz[0, :, :3] / 64, np.nan_to_num(st), tris)
+            st, xyz = st[order], xyz[:, order]
         for h[2] in range(8):           # the flags: how much coarser
             try:
                 st = texture_places(st, 1024 >> h[2]).tobytes()
@@ -45,14 +186,25 @@ def thing(name, data):
             except ValueError:
                 pass
         parts = [data[p + at_sh:p + at_sh + 68 * shaders],
-                 np.frombuffer(data, "<i4", 3 * triangles, p + at_tri).astype("<u2").tobytes(),
+                 in_strips(tris).astype("<u2").tobytes(),
                  st,
-                 data[p + at_xyz:p + at_xyz + 8 * verts * frames]]
+                 xyz.tobytes()]
         places, at = [], 108
         for i, x in enumerate(parts):
             parts[i] = x + b"\0" * (-len(x) % 4)
             places.append(at)
             at += len(parts[i])
+        # the end of the name says where they are: type (the engine sets it), way back to the surface, corners, indexes, how far off
+        title, place = title.ljust(56, b"\0"), [0, 0]
+        for i, (corners, t, off) in enumerate(far):
+            place[i] = at
+            parts.append(struct.pack("<4if", 0, at, corners, t.size, off) + in_strips(t).astype("<u2").tobytes())
+            parts[-1] += b"\0" * (-len(parts[-1]) % 4)
+            at += len(parts[-1])
+        if far:
+            h[1] = title + struct.pack("<2i", *place)
+        elif len(title) == 56:
+            h[1] = title + bytes(8)
         h[7], h[8], h[9], h[10], h[11] = places[1], places[0], places[2], places[3], at
         out.append(struct.pack("<4s64s10i", *h) + b"".join(parts))
         p += end
@@ -213,7 +365,7 @@ def figure(name, data, keep=()):
             new = np.empty(n, int)
             new[order] = np.arange(n)
             v, t, few, used = v[order], new[t], new[few], len(first)
-        t = t.astype("<u2").tobytes()
+        t = in_strips(t).astype("<u2").tobytes()
         t += b"\0" * (-len(t) % 4)
         end = p + s[9]
         bone = data[p + s[8]:p + s[8] + 4 * s[7]]
@@ -224,7 +376,7 @@ def figure(name, data, keep=()):
         s[9] = s[8] + len(bone)
         out.append(struct.pack("<10i", *s) + t + v.tobytes() + bone)
         if person:          # corners and bones are those of the first level
-            f = few.astype("<u2").tobytes() if few is not None else b""
+            f = in_strips(few).astype("<u2").tobytes() if few is not None else b""
             seconds.append((s, used, len(few) if few is not None else 0, place, f + b"\0" * (-len(f) % 4)))
         p = end
     lod = struct.pack(f"<{surfaces + 1}i", 4 + 4 * surfaces + sum(map(len, out)), *offsets) + b"".join(out)

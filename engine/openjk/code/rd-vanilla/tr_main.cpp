@@ -69,6 +69,28 @@ int R_CullLocalBox (const vec3_t bounds[2]) {
 		return CULL_CLIP;
 	}
 
+#ifdef JK_PORT	// the middle and the half sizes instead of eight corners
+	{
+		const float h0 = ( bounds[1][0] - bounds[0][0] ) * 0.5f, h1 = ( bounds[1][1] - bounds[0][1] ) * 0.5f, h2 = ( bounds[1][2] - bounds[0][2] ) * 0.5f;
+		int all = CULL_IN;
+		VectorMA( tr.ori.origin, bounds[0][0] + h0, tr.ori.axis[0], v );
+		VectorMA( v, bounds[0][1] + h1, tr.ori.axis[1], v );
+		VectorMA( v, bounds[0][2] + h2, tr.ori.axis[2], v );
+		for ( i = 0 ; i < 5 ; i++ ) {
+			frust = &tr.viewParms.frustum[i];
+			const float d = DotProduct( v, frust->normal ) - frust->dist;
+			const float r = fabsf( DotProduct( tr.ori.axis[0], frust->normal ) ) * h0 + fabsf( DotProduct( tr.ori.axis[1], frust->normal ) ) * h1
+				+ fabsf( DotProduct( tr.ori.axis[2], frust->normal ) ) * h2;
+			if ( d <= -r ) {
+				return CULL_OUT;
+			}
+			if ( d <= r ) {
+				all = CULL_CLIP;
+			}
+		}
+		return all;
+	}
+#endif
 	// transform into world space
 	for (i = 0 ; i < 8 ; i++) {
 		v[0] = bounds[i&1][0];

@@ -38,7 +38,7 @@ python -m pytest redline/tests                # Konverter
 | L | Bremse, rückwärts |
 | B | Handbremse, zum Driften |
 | X | zurückschauen |
-| Y | Kamera, mit importiertem Armaturenbrett auch das Cockpit; in der Autowahl das Datenblatt |
+| Y | Kamera (von innen mit Rückspiegel), mit importiertem Armaturenbrett auch das Cockpit; in der Autowahl das Datenblatt |
 | Start | Pause |
 
 ## Fahren
@@ -63,12 +63,15 @@ Heck, **Mistral R** hat Allrad. Die Handbremse löst das Heck: antippen, gegenle
   ist entkommen.
 - **Road Book**: 24 Prüfungen in sechs Kapiteln. Medaillen öffnen das nächste Kapitel, Preisgeld kauft Autos und
   Verbesserungen für Motor, Reifen und Getriebe. Das erste Auto ist frei. Importierte Strecken und Autos kommen mit vor.
+- **Wetter**: trocken oder Regen, vor dem Rennen wählbar. Regen kostet Haftung, die Autos ziehen Gischt, Lichter spiegeln sich auf der
+  Straße, innen laufen Scheibenwischer. Vier Prüfungen im Road Book finden im Regen statt.
+- **Licht**: Blendenflecke, wenn die Sonne frei steht, Mond, Sterne um die Scheinwerfer, Spiegelungen im Lack.
 - **Musik**: automatisch je nach Modus oder ein festes Stück, importierte Stücke wechseln sich ab.
 
 Jede Strecke geht auch rückwärts. Einstellungen, Bestzeiten und das Road Book kommen auf die Speicherkarte, der Geist bleibt
 nur bis zum Streckenwechsel oder Ausschalten.
 
-Die Optionen im Hauptmenü: Sprache, Stimmen, Beifahrer, Lautstärken, Instrumente, Filme. Beim ersten Start gilt die Sprache der
+Die Optionen im Hauptmenü: Sprache, Stimmen, Beifahrer, Lautstärken, Instrumente, Filme, Rückspiegel (nur innen, immer, aus). Beim ersten Start gilt die Sprache der
 Konsole. Vor dem Rennen fährt die Kamera einmal ums Auto, jede Taste bricht das ab. Auf den eigenen Strecken drehen sich
 Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
 
@@ -86,6 +89,7 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
 | `speech/*.bnk`: Ansager, Polizeifunk, Lautsprecher, Beifahrer | III | mit den Dateien einer Demo getestet, Englisch |
 | `.can`: Kamerafahrten vor dem Start | III | mit den Dateien einer Demo getestet |
 | `hud98.fsh`, `dash.qfs`, Autofoto, `fedata`, `.ffn`, `text.ger`: Instrumente, Cockpit, Menübilder, Datenblatt, Schrift, Wörter | III | mit den Dateien einer Demo getestet |
+| `sfx.fsh`, `sky.fsh`, `tram??w.bnk`: Licht, Lack, Regengeräusch | III | mit den Dateien einer Demo getestet |
 | bewegte Objekte in `.frd` | III, Brennender Asphalt | nur mit selbst erzeugten Testdateien |
 | `.tgq` `.tgv` `.tqi` `.uv` `.uv2` `.mad` `.wve` `.dct` `.cmv`: Filme | alle | nur mit einem selbst erzeugten Film in anderem Format |
 | `.mus` mit `.map` oder `.lin`, `.asf`: Musik | alle | nur mit selbst erzeugten Testdateien |
@@ -110,13 +114,14 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
   und werden auf dem PC getestet.
 - `src/render.c`: PowerVR2. Eine Strecke ist eine Reihe von Blöcken in 16-Bit-Zahlen mit eigenem Maßstab, die
   Matrixeinheit des SH4 rechnet sie direkt auf den Bildschirm. Texturen: VQ mit Mipmaps.
+- Autos sind Dreiecksstreifen. Der Rückspiegel ist ein zweiter Durchgang mit wenigen Blöcken, den der PowerVR2 auf seine Kacheln beschneidet.
 - `src/radio.c`, `lang.c`: wer was sagt, Wörter in zwei Sprachen; beide laufen auch auf dem PC. `film.c`: Filme.
 - `src/main.c`: Menüs, Ton, Controller, Speicherkarte.
 - `tools/rdata`: Konverter in Python, dazu die eigenen Strecken, Autos, Klänge und die Musik.
 - `tools/rdata/drive.py`: Fahrwerte aus `carp.txt` und die der eigenen Autos.
 - `src/data.h`: die Formate auf der Disc.
 
-In Flycast läuft es mit 60 Bildern je Sekunde bei 8 bis 14 ms Rechenzeit je Bild, auch mit einer importierten Strecke und
+In Flycast läuft es mit 60 Bildern je Sekunde bei im Mittel 3 bis 9 ms Rechenzeit je Bild, auch mit einer importierten Strecke und
 vollem Verkehr.
 **Auf einer echten Dreamcast ist es noch nicht getestet**, dort kann es langsamer sein.
 

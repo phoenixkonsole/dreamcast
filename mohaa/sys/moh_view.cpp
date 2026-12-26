@@ -60,6 +60,7 @@ void world(const Map &map, Vec eye) {
     vec3_t at = {eye.x, eye.y, eye.z};
     int cluster = CM_LeafCluster(CM_PointLeafnum(at));
     visibleClusters[me] = cluster < 0 || !cm.vised ? nullptr : CM_ClusterPVS(cluster);
+    if (drawAgain(cluster)) return;
     struct { int node, sides; } stack[128];
     int depth = 0;
     stack[depth++] = {0, kAllSides};
@@ -80,6 +81,7 @@ void world(const Map &map, Vec eye) {
         }
         for (int i = 0; i < box.models; ++i) drawPlaced(map.leafModels[box.model + i], thingSeen);
     }
+    drawKept(cluster);
 }
 
 bool inSight(int number, int player) {
@@ -432,8 +434,17 @@ static void viewOf(const Map &map, float part, float seconds) {
     if (turns[me] >= asked[me]) turns[me] = 0;
     asking = 0;
     looks = playCount > 1 ? 6 : 8;
+#ifdef MOH_COMPARE
+    uint64_t t[4] = {compareClock()};
+    world(map, c.eye);
+    t[1] = compareClock();
+    entities(map, part);
+    t[2] = compareClock();
+    compareTime[0] += t[1] - t[0]; compareTime[1] += t[2] - t[1];
+#else
     world(map, c.eye);
     entities(map, part);
+#endif
     if (!(ps->pm_flags & PMF_CAMERA_VIEW)) {
         float sideways = sinf(phase + 0.314f) * swing * 0.005f;
         drawHands(map, ps, c, {sideways * 0.1f + speed * -0.004f, sideways + speed * 0.003f, sinf(2 * phase + 1.26f) * swing * 0.003f - speed * 0.008f}, seconds);

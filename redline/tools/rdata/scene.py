@@ -74,6 +74,7 @@ class Track:
     flat: set = field(default_factory=set)  # textures that lie on the road
     sound: object = None                    # audio.Sound: what is heard all the time
     movers: list = field(default_factory=list)
+    balls: str | None = None                # file with pictures of mirroring balls
     flights: list = field(default_factory=list)         # of the camera before the start, menus.read_can
 
 

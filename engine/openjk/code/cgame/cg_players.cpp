@@ -3465,8 +3465,28 @@ static qboolean _PlayerShadow( const vec3_t origin, const float orientation, flo
 
 		// add the mark as a temporary, so it goes directly to the renderer
 		// without taking a spot in the cg_marks array
+#ifdef JK_PORT	// one square instead of pieces cut out of the floor: more than 1 ms each
+		{
+			vec3_t		side, front;
+			polyVert_t	v[4];
+			PerpendicularVector( side, trace.plane.normal );
+			CrossProduct( trace.plane.normal, side, front );
+			for ( int i = 0; i < 4; i++ ) {
+				const float a = i == 1 || i == 2 ? radius : -radius, b = i > 1 ? radius : -radius;
+				VectorMA( trace.endpos, 1, trace.plane.normal, v[i].xyz );
+				VectorMA( v[i].xyz, a, side, v[i].xyz );
+				VectorMA( v[i].xyz, b, front, v[i].xyz );
+				v[i].st[0] = i == 1 || i == 2;
+				v[i].st[1] = i > 1;
+				v[i].modulate[0] = v[i].modulate[1] = v[i].modulate[2] = 255;
+				v[i].modulate[3] = 255 * alpha;
+			}
+			cgi_R_AddPolyToScene( markShader, 4, v );
+		}
+#else
 		CG_ImpactMark( markShader, trace.endpos, trace.plane.normal,
 			orientation, 1,1,1,alpha, qfalse, radius, qtrue );
+#endif
 	}
 	return qtrue;
 }

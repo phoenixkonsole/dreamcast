@@ -541,6 +541,7 @@ def load(path: str, name: str) -> Track:
         t.sky = t.around.colours
     except (FormatError, ValueError, OSError):
         pass
+    t.balls = sky.balls(path)
     t.flights = menus.find_flights(os.path.dirname(path) or ".")
     try:
         t.sound = _ambience(path)

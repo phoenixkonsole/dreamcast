@@ -947,6 +947,17 @@ inline static uint32_t ComputeFinalVertexColor( const byte *colors ) {
 	if ( tess.shader->lightmapIndex[0] != LIGHTMAP_BY_VERTEX )
 		return result.ui;
 
+#ifdef JK_PORT	// nearly always one style
+	if ( MAXLIGHTMAPS == 1 && tess.shader->styles[0] < LS_UNUSED ) {
+		const byte *s = styleColors[tess.shader->styles[0]];
+		if ( ( s[0] & s[1] & s[2] ) < 255 ) {
+			result.b[0] = colors[0] * s[0] >> 8;
+			result.b[1] = colors[1] * s[1] >> 8;
+			result.b[2] = colors[2] * s[2] >> 8;
+		}
+		return result.ui;
+	}
+#endif
 	if ( r_fullbright->integer ) {
 		result.b[0] = 255;
 		result.b[1] = 255;
@@ -974,6 +985,89 @@ inline static uint32_t ComputeFinalVertexColor( const byte *colors ) {
 	return result.ui;
 }
 
+#ifdef JK_PORT
+/* Most of the level needs nothing of what tess is for: such surfaces go straight to the screen (JK_WorldAdd), and
+ * RB_EndSurface draws them stage by stage. */
+extern bool g_bRenderGlowingObjects;
+extern void R_BindAnimatedImage( const textureBundle_t *bundle );
+bool rb_direct;
+static bool directLight, directUv;
+void RB_DirectBegin( int entityNum, int dlighted ) {
+	const shader_t *sh = tess.shader;
+	rb_direct = directLight = directUv = false;
+	if ( entityNum != REFENTITYNUM_WORLD || dlighted || sh->sky || sh->numDeforms || sh->polygonOffset || sh->multitextureEnv || !sh->numUnfoggedPasses
+		|| g_bRenderGlowingObjects || sh == tr.distortionShader || sh == tr.shadowShader || r_debugSort->integer || r_lightmap->integer
+		|| ( backEnd.refdef.rdflags & RDF_SKYBOXPORTAL ) ) {
+		return;
+	}
+	if ( sh->lightmapIndex[0] == LIGHTMAP_BY_VERTEX ) {
+		const byte *s = sh->styles[0] < LS_UNUSED ? styleColors[sh->styles[0]] : NULL;
+		if ( !s || MAXLIGHTMAPS > 1 || ( s[0] & s[1] & s[2] ) != 255 ) {
+			return;
+		}
+	}
+	if ( tess.fogNum && sh->fogPass && r_drawfog->value
+#ifndef JK2_MODE
+		&& ( tess.fogNum != tr.world->globalFog || r_drawfog->value != 2 )
+#endif
+		) {
+		return;
+	}
+	bool plain = false;
+	for ( int i = 0; i < sh->numUnfoggedPasses; i++ ) {
+		const shaderStage_t *st = &sh->stages[i];
+		const textureBundle_t *b = &st->bundle[0];
+		const bool constant = st->rgbGen == CGEN_IDENTITY || st->rgbGen == CGEN_IDENTITY_LIGHTING;
+		if ( !st->active || st->ss || st->bundle[1].image || b->numTexMods || ( tess.fogNum && st->adjustColorsForFog != ACFF_NONE ) ) {
+			return;
+		}
+		if ( constant ? st->alphaGen != AGEN_IDENTITY && st->alphaGen != AGEN_SKIP
+			: !RB_CornerColors( st ) || ( st->alphaGen != AGEN_SKIP && st->alphaGen != AGEN_VERTEX ) || plain ) {
+			return;
+		}
+		plain |= constant;
+		if ( b->tcGen == TCGEN_LIGHTMAP ) {
+			directLight = true;
+		} else if ( b->tcGen == TCGEN_TEXTURE ) {
+			directUv = true;
+		} else {
+			return;
+		}
+	}
+	directUv &= directLight;
+	GL_Cull( sh->cullType );
+	rb_direct = true;
+}
+void RB_DirectEnd( void ) {
+	const shader_t *sh = tess.shader;
+	if ( JK_WorldWaits() ) {
+		bool light = false;
+		GL_Cull( sh->cullType );
+		for ( int i = 0; i < sh->numUnfoggedPasses; i++ ) {
+			shaderStage_t *st = &tess.xstages[i];
+			const bool other = ( st->bundle[0].tcGen == TCGEN_LIGHTMAP ) != light;
+			const unsigned c = st->rgbGen == CGEN_IDENTITY ? 255 : tr.identityLightByte;
+			light ^= other;
+			R_BindAnimatedImage( &st->bundle[0] );
+			GL_State( st->stateBits );
+			JK_WorldStage( i, RB_CornerColors( st ) ? 0 : 0xff000000 | c << 16 | c << 8 | c, other ? tess.svars.texcoords[light][0] : NULL );
+		}
+	}
+	JK_WorldEnd();
+}
+static bool RB_Direct( const packedVert_t *v, int nv, const packedSt_t *st, const unsigned short *idx, int count, bool cull ) {
+	int did;
+	while ( ( did = JK_WorldAdd( v, nv, st->base, r_vertScale, idx, count, cull, directUv ? tess.svars.texcoords[0][0] : NULL,
+			directLight ? tess.svars.texcoords[1][0] : NULL ) ) == 2 ) {
+		if ( !JK_WorldWaits() ) {
+			return false;		// too large
+		}
+		RB_DirectEnd();
+	}
+	return did == 1;
+}
+#endif
+
 /*
 =============
 RB_SurfaceTriangles
@@ -986,6 +1080,11 @@ void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 	byte		*color;
 	int			dlightBits;
 
+#ifdef JK_PORT
+	if ( rb_direct && RB_Direct( srf->verts, srf->numVerts, &srf->st, srf->indexes, srf->numIndexes, true ) ) {
+		return;
+	}
+#endif
 	dlightBits = srf->dlightBits;
 	tess.dlightBits |= dlightBits;
 
@@ -1184,7 +1283,11 @@ static void RB_SurfaceSaberGlow()
 /*
 ** LerpMeshVertexes
 */
+#ifdef JK_PORT
+static void LerpMeshVertexes( md3Surface_t *surf, float backlerp, int numVerts )
+#else
 static void LerpMeshVertexes (md3Surface_t *surf, float backlerp)
+#endif
 {
 	short	*oldXyz, *newXyz, *oldNormals, *newNormals;
 	float	*outXyz, *outNormal;
@@ -1192,7 +1295,9 @@ static void LerpMeshVertexes (md3Surface_t *surf, float backlerp)
 	float	oldNormalScale, newNormalScale;
 	int		vertNum;
 	unsigned lat, lng;
+#ifndef JK_PORT
 	int		numVerts;
+#endif
 
 	outXyz = tess.xyz[tess.numVertexes];
 	outNormal = tess.normal[tess.numVertexes];
@@ -1204,7 +1309,9 @@ static void LerpMeshVertexes (md3Surface_t *surf, float backlerp)
 	newXyzScale = MD3_XYZ_SCALE * (1.0 - backlerp);
 	newNormalScale = 1.0 - backlerp;
 
+#ifndef JK_PORT
 	numVerts = surf->numVerts;
+#endif
 
 	if ( backlerp == 0 ) {
 		//
@@ -1285,6 +1392,35 @@ static void LerpMeshVertexes (md3Surface_t *surf, float backlerp)
 RB_SurfaceMesh
 =============
 */
+#ifdef JK_PORT
+static void LerpMeshVertexes( md3Surface_t *surf, float backlerp, int numVerts );
+static void RB_SurfaceMeshPart( md3Surface_t *surface, const unsigned short *triangles, int indexes, int numVerts ) {
+	const refEntity_t *e = &backEnd.currentEntity->e;
+	const short *texCoords = (const short *)( (byte *)surface + surface->ofsSt );
+	const float scale = 1.0f / ( 1024 >> surface->flags );		// models.py
+	int j;
+	RB_CHECKOVERFLOW( numVerts, indexes );
+	LerpMeshVertexes( surface, e->oldframe == e->frame ? 0 : e->backlerp, numVerts );
+	const int first = tess.numVertexes;
+	glIndex_t *to = tess.indexes + tess.numIndexes;
+	for ( j = indexes; j > 0; j-- ) {
+		*to++ = *triangles++ + first;
+	}
+	tess.numIndexes += indexes;
+	float *st = tess.texCoords[first][0];
+	for ( j = numVerts; j > 0; j--, texCoords += 2, st += NUM_TEX_COORDS * 2 ) {
+		st[0] = texCoords[0] * scale;
+		st[1] = texCoords[1] * scale;
+	}
+	tess.numVertexes += numVerts;
+}
+static void RB_SurfaceMesh( md3Surface_t *s ) {
+	RB_SurfaceMeshPart( s, (const unsigned short *)( (byte *)s + s->ofsTriangles ), s->numTriangles * 3, s->numVerts );
+}
+static void RB_SurfaceMeshFar( const md3Far_t *f ) {
+	RB_SurfaceMeshPart( (md3Surface_t *)( (byte *)f - f->back ), f->indexes, f->numIndexes, f->numVerts );
+}
+#else
 void RB_SurfaceMesh(md3Surface_t *surface) {
 	int				j;
 	float			backlerp;
@@ -1325,6 +1461,8 @@ void RB_SurfaceMesh(md3Surface_t *surface) {
 
 	tess.numVertexes += surface->numVerts;
 }
+#endif
+
 
 
 /*
@@ -1349,6 +1487,11 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 	int			dlightBits;
 	byteAlias_t	ba;
 
+#ifdef JK_PORT	// what looks away is not in the list
+	if ( rb_direct && RB_Direct( surf->verts, surf->numPoints, &surf->st, surf->indexes, surf->numIndices, false ) ) {
+		return;
+	}
+#endif
 	RB_CHECKOVERFLOW( surf->numPoints, surf->numIndices );
 
 	dlightBits = surf->dlightBits;
@@ -1362,9 +1505,15 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 
 	Bob = tess.numVertexes;
 	tessIndexes = tess.indexes + tess.numIndexes;
+#ifdef JK_PORT
+	for ( i = surf->numIndices ; i > 0 ; i-- ) {
+		*tessIndexes++ = *indices++ + Bob;
+	}
+#else
 	for ( i = surf->numIndices-1 ; i >= 0  ; i-- ) {
 		tessIndexes[i] = indices[i] + Bob;
 	}
+#endif
 
 	tess.numIndexes += surf->numIndices;
 
@@ -1377,22 +1526,41 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 	numPoints = surf->numPoints;
 
 	//if ( tess.shader->needsNormal )
+#ifndef JK_PORT
 	{
 		normal = surf->plane.normal;
 		for ( i = 0, ndx = tess.numVertexes; i < numPoints; i++, ndx++ ) {
 			VectorCopy( normal, tess.normal[ndx] );
 		}
 	}
+#endif
 
 #ifdef JK_PORT
-	for ( i = 0, p = surf->verts, ndx = tess.numVertexes; i < numPoints; i++, p++, ndx++ ) {
-		UNPACK_XYZ( p->xyz, r_vertScale, tess.xyz[ndx] );
-		tess.texCoords[ndx][0][0] = surf->st.base[0] + p->st[0] * surf->st.step[0];
-		tess.texCoords[ndx][0][1] = surf->st.base[1] + p->st[1] * surf->st.step[1];
-		tess.texCoords[ndx][1][0] = p->light[0] * ( 1.0f / 65535 );
-		tess.texCoords[ndx][1][1] = p->light[1] * ( 1.0f / 65535 );
-		*(unsigned *)tess.vertexColors[ndx] = ComputeFinalVertexColor( p->color );
-		tess.vertexDlightBits[ndx] = dlightBits;
+	{	// one pass with everything in registers
+		const float scale = r_vertScale, light = 1.0f / 65535;
+		const float n0 = surf->plane.normal[0], n1 = surf->plane.normal[1], n2 = surf->plane.normal[2];
+		const float s0 = surf->st.base[0], s1 = surf->st.step[0], t0 = surf->st.base[1], t1 = surf->st.step[1];
+		const byte *s = tess.shader->styles[0] < LS_UNUSED ? styleColors[tess.shader->styles[0]] : NULL;
+		const bool lit = tess.shader->lightmapIndex[0] == LIGHTMAP_BY_VERTEX
+			&& !( MAXLIGHTMAPS == 1 && s && ( s[0] & s[1] & s[2] ) == 255 );
+		float *st = tess.texCoords[ndx][0], *xyz = tess.xyz[ndx], *nrm = tess.normal[ndx];
+		unsigned *color = (unsigned *)tess.vertexColors[ndx];
+		int *bits = &tess.vertexDlightBits[ndx];
+		for ( i = numPoints, p = surf->verts; i > 0; i--, p++ ) {
+			UNPACK_XYZ( p->xyz, scale, xyz );
+			xyz += 4;
+			nrm[0] = n0;
+			nrm[1] = n1;
+			nrm[2] = n2;
+			nrm += 4;
+			st[0] = s0 + p->st[0] * s1;
+			st[1] = t0 + p->st[1] * t1;
+			st[2] = p->light[0] * light;
+			st[3] = p->light[1] * light;
+			st += NUM_TEX_COORDS * 2;
+			*color++ = lit ? ComputeFinalVertexColor( p->color ) : p->color[0] | p->color[1] << 8 | p->color[2] << 16 | (unsigned)p->color[3] << 24;
+			*bits++ = dlightBits;
+		}
 	}
 #else
 	for ( i = 0, v = surf->points[0], ndx = tess.numVertexes; i < numPoints; i++, v += VERTEXSIZE, ndx++ ) {
@@ -2160,4 +2328,7 @@ Ghoul2 Insert End
 	(void(*)(void*))RB_SurfaceFlare,		// SF_FLARE,
 	(void(*)(void*))RB_SurfaceEntity,		// SF_ENTITY
 	(void(*)(void*))RB_SurfaceDisplayList	// SF_DISPLAY_LIST
+#ifdef JK_PORT
+	, (void(*)(void*))RB_SurfaceMeshFar
+#endif
 };

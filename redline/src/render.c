@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "render.h"
+#include <dc/fmath.h>
 #include "lang.h"
 
 #define NEARZ 0.35f
@@ -15,14 +16,24 @@ int stat_quads; Model models[NCAR]; const Catalog *catalog; float showyaw;
 static uint8_t *file; static const BlockRec *blocks; static const VertRec *verts; static const BatchRec *batches; static const QuadRec *quads; static const TexRec *texs;
 static pvr_ptr_t texmem; static pvr_poly_hdr_t *h_tex; static uint8_t *alpha_block;
 static pvr_poly_hdr_t h_car[NCAR], h_flat, h_flat_tr, h_font, h_glow, h_glow_add, h_mark, h_panel[16], h_cloud;
+Pic fxpic, skypic[NSKY]; int mirror_mode;
 static pvr_ptr_t fontmem, bigmem, glowmem; static uint8_t widths[2][192]; static pvr_poly_hdr_t h_big; static int has_big;
 Pic carpic[NCARPIC], dialpic[NDIAL]; int highest, game_dials = 1; static const MoverRec *movers;
 static matrix_t view __attribute__((aligned(32)));
 static float F, cam[3], R[3], U[3], D[3], far_, uvf[256];
 static float map0[2], maps;
 
-typedef struct { float x, y, w, u, v; uint32_t c, s; } TV;     /* x and y still times w */
+typedef struct { float w, x, y, z, u, v; uint32_t c, s; } TV;  /* in front: x, y on the screen, z = 1 / w; else x and y still times w and z 0 */
 static TV *cache; static uint32_t ncache;
+/* Where the corners go. HELD: into the main memory, for one of the lists that come later; MIRROR: the small picture at the top.
+   As constants of functions that are all inline each way has its own fast code. */
+enum { PLAIN = 0, HELD = 1, MIRROR = 2 };
+#define MX 320.0f
+#define MY 32.0f                                         /* middle of the mirror; it is eight parts wide and two high, as the chip can cut only there */
+#define MK 0.4f
+#define MZ 4000.0f                                       /* so near that neither the road ahead nor the dashboard covers it */
+#define INL static inline __attribute__((always_inline))
+typedef struct { pvr_vertex_t *at, *from; int most; } Held; static Held holes, shine; static Held *held = &holes;
 
 /* ------------------------------------------------------------ output */
 static inline void vert(uint32_t flags, float x, float y, float z, float u, float v, uint32_t c, uint32_t s) {
@@ -31,60 +42,98 @@ static inline void vert(uint32_t flags, float x, float y, float z, float u, floa
     pvr_dr_commit(o);
 }
 static void head(const pvr_poly_hdr_t *h) { pvr_prim(h, sizeof *h); }
+INL pvr_vertex_t *hold(void) { return held->at < held->from + held->most ? held->at++ : held->from + held->most; }        /* the last place is for what is too much */
+INL void header_to(const int m, const pvr_poly_hdr_t *h) {
+    if (!m) { head(h); return; }
+    uint32_t w[8] __attribute__((aligned(32))); memcpy(w, h, 32);
+    if (m & MIRROR) { w[0] |= 2 << 16; w[2] = (w[2] & ~(3u << 22)) | 2u << 22; }       /* only inside, and no haze: it goes by the depth */
+    if (m & HELD) memcpy(hold(), w, 32); else pvr_prim(w, 32);
+}
+INL void put(const int m, uint32_t flags, const TV *t, float u, float v) {
+    pvr_vertex_t *o = m & HELD ? hold() : pvr_dr_target();
+    o->flags = flags; o->x = t->x; o->y = t->y; o->z = t->z; o->u = u; o->v = v; o->argb = t->c; o->oargb = t->s;
+    if (!(m & HELD)) pvr_dr_commit(o);
+}
+static void mirror_cut(int hold_it) {                    /* from here on the chip knows where the mirror is */
+    uint32_t w[8] __attribute__((aligned(32))) = { PVR_CMD_USERCLIP, 0, 0, 0, 6, 0, 13, 1 };
+    if (hold_it) memcpy(hold(), w, 32); else pvr_prim(w, 32);
+}
+static void give(Held *h) { if (h->at > h->from) pvr_prim(h->from, (h->at - h->from) * 32); h->at = h->from; }
 static uint32_t mixc(uint32_t a, uint32_t b, float t) {
     uint32_t r = 0;
     for (int s = 0; s < 32; s += 8) r |= (uint32_t)((float)((a >> s) & 255) + ((float)((b >> s) & 255) - (float)((a >> s) & 255)) * t) << s;
     return r;
 }
-static inline void out(uint32_t f, const TV *t) { float z = 1.0f / t->w; vert(f, t->x * z, t->y * z, z, t->u, t->v, t->c, t->s); }
-APART void clipped(const TV *const *t, int n) {
-    TV o[8]; int m = 0;
+INL void project(const int m, float x, float y, float z, TV *t) {
+    float w = 1; mat_trans_nodiv(x, y, z, w); (void)z; t->w = w;
+    if (w < NEARZ) { t->x = x; t->y = y; t->z = 0; return; }
+    float k = frsqrt(w * w);                             /* 1 / w, but a division would take ten times as long */
+    if (m & MIRROR) { t->x = MX + (320 - x * k) * MK; t->y = MY + (y * k - 240) * MK; t->z = k * MZ; } else { t->x = x * k; t->y = y * k; t->z = k; }
+}
+APART void clipped(const int m, const TV *const *t, int n) {
+    TV p[4], o[8]; int k = 0, l = 0, r = 0, a_ = 0, b_ = 0;
     for (int i = 0; i < n; i++) {
-        const TV *a = t[i], *b = t[i + 1 < n ? i + 1 : 0];
-        if (a->w >= NEARZ) o[m++] = *a;
+        p[i] = *t[i]; TV *a = &p[i];
+        if (a->z != 0) { if (m & MIRROR) { a->x = 320 - (a->x - MX) / MK; a->y = (a->y - MY) / MK + 240; } a->x *= a->w; a->y *= a->w; }
+        l += a->x < 0; r += a->x > 640 * a->w; a_ += a->y < 0; b_ += a->y > 480 * a->w;
+    }
+    if (l == n || r == n || a_ == n || b_ == n) return;
+    for (int i = 0; i < n; i++) {
+        const TV *a = &p[i], *b = &p[i + 1 < n ? i + 1 : 0];
+        if (a->w >= NEARZ) o[k++] = *a;
         if ((a->w >= NEARZ) != (b->w >= NEARZ)) {
-            float k = (NEARZ - a->w) / (b->w - a->w);
-            o[m++] = (TV){ a->x + (b->x - a->x) * k, a->y + (b->y - a->y) * k, NEARZ, a->u + (b->u - a->u) * k, a->v + (b->v - a->v) * k, mixc(a->c, b->c, k), mixc(a->s, b->s, k) };
+            float q = (NEARZ - a->w) / (b->w - a->w);
+            o[k++] = (TV){ NEARZ, a->x + (b->x - a->x) * q, a->y + (b->y - a->y) * q, 0, a->u + (b->u - a->u) * q, a->v + (b->v - a->v) * q, mixc(a->c, b->c, q), mixc(a->s, b->s, q) };
         }
     }
-    for (int i = 2; i < m; i++) { out(PVR_CMD_VERTEX, &o[0]); out(PVR_CMD_VERTEX, &o[i - 1]); out(PVR_CMD_VERTEX_EOL, &o[i]); }
+    for (int i = 0; i < k; i++) {
+        TV *a = &o[i]; float q = 1 / a->w; a->x *= q; a->y *= q; a->z = q;
+        if (m & MIRROR) { a->x = MX + (320 - a->x) * MK; a->y = MY + (a->y - 240) * MK; a->z = q * MZ; }
+    }
+    for (int i = 2; i < k; i++) { put(m, PVR_CMD_VERTEX, &o[0], o[0].u, o[0].v); put(m, PVR_CMD_VERTEX, &o[i - 1], o[i - 1].u, o[i - 1].v); put(m, PVR_CMD_VERTEX_EOL, &o[i], o[i].u, o[i].v); }
 }
-static inline int outside(const TV *a, const TV *b, const TV *c, const TV *d) {
-    return (a->x < 0 && b->x < 0 && c->x < 0 && d->x < 0) || (a->x > 640 * a->w && b->x > 640 * b->w && c->x > 640 * c->w && d->x > 640 * d->w) ||
-           (a->y < 0 && b->y < 0 && c->y < 0 && d->y < 0) || (a->y > 480 * a->w && b->y > 480 * b->w && c->y > 480 * c->w && d->y > 480 * d->w);
+INL int outside(const int m, const TV *a, const TV *b, const TV *c, const TV *d) {       /* all are in front */
+    const float x0 = m & MIRROR ? MX - 128 : 0, x1 = m & MIRROR ? MX + 128 : 640, y0 = 0, y1 = m & MIRROR ? 64 : 480;
+    return (a->x < x0 && b->x < x0 && c->x < x0 && d->x < x0) || (a->x > x1 && b->x > x1 && c->x > x1 && d->x > x1) ||
+           (a->y < y0 && b->y < y0 && c->y < y0 && d->y < y0) || (a->y > y1 && b->y > y1 && c->y > y1 && d->y > y1);
 }
-static inline void quad(const TV *a, const TV *b, const TV *c, const TV *d) {        /* going round */
-    int in = (a->w >= NEARZ) + (b->w >= NEARZ) + (c->w >= NEARZ) + (d->w >= NEARZ);
-    if (!in || outside(a, b, c, d)) return;
-    stat_quads++;
-    if (in < 4) { const TV *t[4] = { a, b, c, d }; clipped(t, 4); return; }
-    out(PVR_CMD_VERTEX, a); out(PVR_CMD_VERTEX, b); out(PVR_CMD_VERTEX, d); out(PVR_CMD_VERTEX_EOL, c);
+INL void quad(const int m, const TV *a, const TV *b, const TV *c, const TV *d) {        /* going round */
+    if (a->z != 0 && b->z != 0 && c->z != 0 && d->z != 0) {
+        if (outside(m, a, b, c, d)) return;
+        stat_quads++; put(m, PVR_CMD_VERTEX, a, a->u, a->v); put(m, PVR_CMD_VERTEX, b, b->u, b->v); put(m, PVR_CMD_VERTEX, d, d->u, d->v); put(m, PVR_CMD_VERTEX_EOL, c, c->u, c->v);
+    } else if (a->z != 0 || b->z != 0 || c->z != 0 || d->z != 0) { const TV *t[4] = { a, b, c, d }; stat_quads++; clipped(m, t, 4); }
 }
-static inline void project(float x, float y, float z, TV *t) { float w = 1; mat_trans_nodiv(x, y, z, w); (void)z; t->x = x; t->y = y; t->w = w; }
 
 /* ------------------------------------------------------------ light */
 static uint32_t lut[8][3][64];                          /* colour of a corner by time of day; 0: unlit, 7: in the headlights */
 static uint32_t c_zenith, c_horizon; static float sun[3], ambient[3], direct[3];
-static int lit_time = -1, lit_night;
+static int lit_time = -1, lit_night, lit_rain; static uint32_t car_light[8][64], car_gloss[32];
 static float chan(uint32_t c, int s) { return (float)((c >> s) & 255) / 255; }
 static uint32_t rgb(float r, float g_, float b) { return 0xff000000 | (uint32_t)(clampf(r, 0, 1) * 255) << 16 | (uint32_t)(clampf(g_, 0, 1) * 255) << 8 | (uint32_t)(clampf(b, 0, 1) * 255); }
-static void daylight(int time) {
+static void daylight(int time, int rain) {
     static const float tint[NTIME][3] = { { 1, 1, 1 }, { 1.02f, .74f, .60f }, { .20f, .25f, .42f } };
     static const float amb[NTIME][3] = { { .50f, .53f, .60f }, { .42f, .34f, .42f }, { .14f, .17f, .28f } }, dir_[NTIME][3] = { { .62f, .60f, .52f }, { .78f, .46f, .24f }, { .16f, .20f, .30f } };
-    static const float s[NTIME][3] = { { .45f, .78f, -.44f }, { .86f, .22f, .46f }, { -.4f, .8f, .45f } };
+    static const float s[NTIME][3] = { { .45f, .78f, -.44f }, { .79f, .40f, .46f }, { -.4f, .8f, .45f } };
     static const float fogs[NTIME][2] = { { 140, 430 }, { 110, 400 }, { 50, 300 } };
     for (int l = 0; l < 8; l++) for (int k = 0; k < 3; k++) {
-        float lamp = l / 7.0f, warm = k == 2 ? .82f : 1, t = tint[time][k]; int n = k == 1 ? 64 : 32;
+        float lamp = l / 7.0f, warm = k == 2 ? .82f : 1, t = rain ? (time == D_NIGHT ? tint[time][k] * .85f : tint[D_DAY][k] * (time == D_DUSK ? .50f : .68f) + tint[time][k] * .06f) : tint[time][k]; int n = k == 1 ? 64 : 32;
         for (int i = 0; i < n; i++) { float c = (float)i / (n - 1) * (t + (warm * 1.5f - t) * lamp); if (c > 1) c = 1; lut[l][k][i] = (uint32_t)(c * 255) << (16 - 8 * k) | (k ? 0 : 0xff000000); }
     }
     memcpy(ambient, amb[time], 12); memcpy(direct, dir_[time], 12); memcpy(sun, s[time], 12);
     uint32_t z = trk ? trk->zenith : 0xff3070c0, h = trk ? trk->horizon : 0xffc0d8f0;
     if (time == D_DUSK) { z = mixc(z, 0xff382858, .75f); h = mixc(h, 0xfff09050, .8f); }
     if (time == D_NIGHT) { z = 0xff03050f; h = mixc(0xff101a30, h, .06f); }
-    c_zenith = z; c_horizon = h; far_ = fogs[time][1]; lit_night = time == D_NIGHT;
+    float from = fogs[time][0], to = fogs[time][1];
+    if (rain) {                                          /* a grey lid on everything */
+        uint32_t grey = time == D_NIGHT ? 0xff0c1018 : time == D_DUSK ? 0xff5c5860 : 0xff8c949c; z = mixc(z, mixc(grey, 0xff000000, .35f), .88f); h = mixc(h, grey, .85f); from *= .3f; to *= .78f;
+        for (int k = 0; k < 3; k++) { float m = (direct[0] + direct[1] + direct[2]) / 3; ambient[k] = ambient[k] * .8f + .03f; direct[k] = m * .30f; }
+    }
+    c_zenith = z; c_horizon = h; far_ = to; lit_night = time == D_NIGHT; lit_rain = rain;
+    for (int i = 0; i < 64; i++) for (int k = 0; k < 8; k++) { float n = i / 63.0f, up = .55f + (k + .5f) / 16; car_light[k][i] = rgb(ambient[0] * up + direct[0] * n, ambient[1] * up + direct[1] * n, ambient[2] * up + direct[2] * n); }
+    for (int i = 0; i < 32; i++) { float g_ = powf(i / 31.0f, 1.5f) * .5f; car_gloss[i] = rgb(g_ * direct[0], g_ * direct[1], g_ * direct[2]) & 0xffffff; }
     pvr_set_bg_color(chan(h, 16), chan(h, 8), chan(h, 0));
     pvr_fog_table_color(1, chan(h, 16), chan(h, 8), chan(h, 0));
-    pvr_fog_table_linear(fogs[time][0], far_ - 15);
+    pvr_fog_table_linear(from, far_ - 15);
     lit_time = time;
 }
 
@@ -100,11 +149,12 @@ static void look(const float *from, const float *to, float roll) {
     for (int k = 0; k < 3; k++) { view[k][0] = 320 * D[k] + F * R[k]; view[k][1] = 240 * D[k] - F * U[k]; view[k][2] = 0; view[k][3] = D[k]; }
     view[3][0] = -(320 * dc + F * rc); view[3][1] = -(240 * dc - F * uc); view[3][2] = 0; view[3][3] = -dc;
 }
+static float sunx, suny, sun_cover; static int sun_on;    /* the place of the sun on the screen and what is before it: 0 nothing .. 1 all */
 static float shake; static const float *flight; static int flight_n; static float flight_t;
 void render_flight(const float *points, int n, float t) { flight = points; flight_n = n > 1 ? n : 0; flight_t = t; }
 static float gap_node(int a, int b) { float d = start_of[a] - start_of[b]; return d > tracklen / 2 ? d - tracklen : d < -tracklen / 2 ? d + tracklen : d; }
 int in_cockpit(void) { return g.view == V_COCKPIT && !g.look && !g.attract; }
-APART void camera(float dt) {
+APART void eye_of(float dt) {
     const Car *c = &cars[0]; float from[3], to[3], a = g.camyaw + (g.look ? PI : 0), v = fabsf(c->vf);
     static float jump; jump = fmaxf(0, jump - dt); if (g.events & E_CRASH) jump = 0.35f; shake = jump * 0.25f * sinf(g.t * 90);
     F = 430 - v * 1.1f;
@@ -134,15 +184,21 @@ APART void camera(float dt) {
     }
     look(from, to, 0);
 }
+APART void camera(float dt) {
+    eye_of(dt); sun_on = 0; sun_cover = 0; if (lit_night || lit_rain) return;
+    float w = sun[0] * D[0] + sun[1] * D[1] + sun[2] * D[2]; if (w < .3f) return;
+    sunx = 320 + F * (sun[0] * R[0] + sun[1] * R[1] + sun[2] * R[2]) / w; suny = 240 - F * (sun[0] * U[0] + sun[1] * U[1] + sun[2] * U[2]) / w; sun_on = sunx > -30 && sunx < 670 && suny > -30 && suny < 510;
+}
+static float half_high = 240;                            /* of the picture; less in the mirror */
 static int seen(float x, float y, float z, float r) {
     float dx = x - cam[0], dy = y - cam[1], dz = z - cam[2], d = dx * D[0] + dy * D[1] + dz * D[2];
     if (d < -r || d > far_ + r) return 0;
-    float s = fabsf(dx * R[0] + dy * R[1] + dz * R[2]), kx = 320 / F, ky = 240 / F, t = fabsf(dx * U[0] + dy * U[1] + dz * U[2]);
-    return s - d * kx < r * sqrtf(1 + kx * kx) && t - d * ky < r * sqrtf(1 + ky * ky);
+    float s = fabsf(dx * R[0] + dy * R[1] + dz * R[2]), t = fabsf(dx * U[0] + dy * U[1] + dz * U[2]), kx = 320 / F, ky = half_high / F, a = r * sqrtf(1 + kx * kx), b = r * sqrtf(1 + ky * ky); s -= d * kx; t -= d * ky;
+    return s >= a || t >= b ? 0 : s < -a && t < -b && d - r > NEARZ ? 2 : 1;           /* 2: all of it */
 }
 
 /* ------------------------------------------------------------- track */
-typedef struct { int b; float d; } Near;
+typedef struct { int b, all; float d; } Near;            /* all: no part of it is out of the picture */
 static Near shown[1024]; static int nshown;
 static int nearer(const void *a, const void *b) { float d = ((const Near *)a)->d - ((const Near *)b)->d; return d < 0 ? -1 : d > 0; }
 static matrix_t mover_m[64] __attribute__((aligned(32))); static float moving;
@@ -151,7 +207,7 @@ APART void find_movers(void) {                           /* things that go round
         const MoverRec *m = &movers[i]; const BlockRec *b = &blocks[trk->nblock + i]; float at = fmodf(moving / m->step, m->nkey); uint32_t a = (uint32_t)at % m->nkey, z = (a + 1) % m->nkey; float k = at - floorf(at), q[4], p[3];
         const float *u = (const float *)((const char *)movers + m->at) + a * 7, *v = (const float *)((const char *)movers + m->at) + z * 7;
         for (int j = 0; j < 3; j++) p[j] = u[j] + (v[j] - u[j]) * k;
-        if (nshown >= 1024 || !seen(p[0], p[1], p[2], b->r)) continue;
+        int in; if (nshown >= 1024 || !(in = seen(p[0], p[1], p[2], b->r))) continue;
         float d = sqrtf((p[0] - cam[0]) * (p[0] - cam[0]) + (p[1] - cam[1]) * (p[1] - cam[1]) + (p[2] - cam[2]) * (p[2] - cam[2])) - b->r; if (d > far_) continue;
         float s = u[3] * v[3] + u[4] * v[4] + u[5] * v[5] + u[6] * v[6] < 0 ? -k : k, l = 0; for (int j = 0; j < 4; j++) { q[j] = u[3 + j] * (1 - k) + v[3 + j] * s; l += q[j] * q[j]; }
         l = 1 / (sqrtf(l) + 1e-9f); float x = q[0] * l, y = q[1] * l, w = q[3] * l, c = q[2] * l, e = b->scale; matrix_t *o = &mover_m[i]; memset(o, 0, sizeof *o);
@@ -159,78 +215,126 @@ APART void find_movers(void) {                           /* things that go round
         (*o)[1][0] = 2 * (x * y - w * c) * e; (*o)[1][1] = (1 - 2 * (x * x + c * c)) * e; (*o)[1][2] = 2 * (y * c + w * x) * e;
         (*o)[2][0] = 2 * (x * c + w * y) * e; (*o)[2][1] = 2 * (y * c - w * x) * e; (*o)[2][2] = (1 - 2 * (x * x + y * y)) * e;
         for (int j = 0; j < 3; j++) (*o)[3][j] = p[j];
-        (*o)[3][3] = 1; shown[nshown++] = (Near){ trk->nblock + i, d };
+        (*o)[3][3] = 1; shown[nshown++] = (Near){ trk->nblock + i, in > 1, d };
     }
 }
 APART void find_blocks(void) {
     nshown = 0;
     for (uint32_t i = 0; i < trk->nblock; i++) {
-        const BlockRec *b = &blocks[i]; if (!seen(b->x, b->y, b->z, b->r)) continue;
+        const BlockRec *b = &blocks[i]; int in = seen(b->x, b->y, b->z, b->r); if (!in) continue;
         float d = sqrtf((b->x - cam[0]) * (b->x - cam[0]) + (b->y - cam[1]) * (b->y - cam[1]) + (b->z - cam[2]) * (b->z - cam[2])) - b->r;
-        if (d < far_) shown[nshown++] = (Near){ i, d };
+        if (d < far_ && nshown < 1024) shown[nshown++] = (Near){ i, in > 1, d };
     }
     if (trk->nmover) find_movers();
     qsort(shown, nshown, sizeof *shown, nearer);         /* near first: the hidden parts cost no picture */
 }
-APART void draw_blocks(int alpha) {
-    const Car *me = &cars[0]; float lx = sinf(me->yaw), lz = cosf(me->yaw); int lamp = lit_night;
-    for (int i = 0; i < nshown; i++) {
-        const BlockRec *b = &blocks[shown[i].b]; if (alpha && !alpha_block[shown[i].b]) continue;
-        static matrix_t m __attribute__((aligned(32)));
-        memset(m, 0, sizeof m); m[0][0] = m[1][1] = m[2][2] = b->scale; m[3][0] = b->x; m[3][1] = b->y; m[3][2] = b->z; m[3][3] = 1;
-        int moves = shown[i].b >= (int)trk->nblock; mat_load(&view); mat_apply(moves ? &mover_m[shown[i].b - trk->nblock] : &m);
-        const VertRec *v = verts + b->vert; TV *t = cache; int lit = lamp && !moves && shown[i].d < 75;
-        for (int k = 0; k < b->nvert; k++, v++, t++) {
-            __builtin_prefetch(v + 8); project(v->x, v->y, v->z, t);
-            int l = 0; uint32_t c = v->c;
-            if (lit) {                                   /* a cone of light before the car */
-                float dx = v->x * b->scale + b->x - me->x, dz = v->z * b->scale + b->z - me->z, f = dx * lx + dz * lz, s = fabsf(dx * lz - dz * lx), y = v->y * b->scale + b->y - me->y;
-                if (f > -2 && f < 75) l = (int)(7.9f * clampf(1.4f - f / 55, 0, 1) * clampf(1.7f - s / (3 + f * 0.35f), 0, 1) * clampf(1.6f - y * 0.16f, 0.15f, 1));
-            }
-            t->c = lut[l][0][c >> 11] | lut[l][1][c >> 5 & 63] | lut[l][2][c & 31]; t->s = 0;
+static int over_sun(const TV *a, const TV *b, const TV *c) {
+    float p = (b->x - a->x) * (suny - a->y) - (b->y - a->y) * (sunx - a->x), q = (c->x - b->x) * (suny - b->y) - (c->y - b->y) * (sunx - b->x), r = (a->x - c->x) * (suny - c->y) - (a->y - c->y) * (sunx - c->x);
+    return (p >= 0 && q >= 0 && r >= 0) || (p <= 0 && q <= 0 && r <= 0);
+}
+APART void block_before_sun(const BlockRec *b, int high) {
+    const BatchRec *q = batches + b->batch + (high ? 0 : b->nhigh);
+    for (int n = high ? b->nhigh : b->nlow; n-- && sun_cover < 1; q++) {
+        const QuadRec *r = quads + q->quad;
+        for (int k = q->n; k--; r++) {
+            const TV *a = cache + r->v[0], *e = cache + r->v[1], *c = cache + r->v[2], *d = cache + r->v[3];
+            if (a->z != 0 && e->z != 0 && c->z != 0 && d->z != 0 && (over_sun(a, e, c) || over_sun(a, c, d))) { sun_cover = fminf(1, sun_cover + (texs[q->tex].alpha & 1 ? .6f : 1)); break; }
         }
-        int high = shown[i].d < 130; const BatchRec *q = batches + b->batch + (high ? 0 : b->nhigh);
+    }
+}
+INL void batch(const int m, const int whole, const BatchRec *q) {
+    header_to(m, &h_tex[q->tex]);
+    const QuadRec *r = quads + q->quad;
+    for (int k = q->n; k--; r++) {
+        TV *a = cache + r->v[0], *e = cache + r->v[1], *c = cache + r->v[2], *d = cache + r->v[3];
+        __builtin_prefetch(r + 2);
+        if (whole || (a->z != 0 && e->z != 0 && c->z != 0 && d->z != 0)) {
+            if (!whole && outside(m, a, e, c, d)) continue;
+            stat_quads++; put(m, PVR_CMD_VERTEX, a, uvf[r->uv[0]], uvf[r->uv[1]]); put(m, PVR_CMD_VERTEX, e, uvf[r->uv[2]], uvf[r->uv[3]]);
+            if (d != c) put(m, PVR_CMD_VERTEX, d, uvf[r->uv[6]], uvf[r->uv[7]]);
+            put(m, PVR_CMD_VERTEX_EOL, c, uvf[r->uv[4]], uvf[r->uv[5]]);
+        } else if (a->z != 0 || e->z != 0 || c->z != 0 || d->z != 0) {
+            const TV *t[4] = { a, e, c, d }; a->u = uvf[r->uv[0]]; a->v = uvf[r->uv[1]]; e->u = uvf[r->uv[2]]; e->v = uvf[r->uv[3]]; c->u = uvf[r->uv[4]]; c->v = uvf[r->uv[5]];
+            if (d != c) { d->u = uvf[r->uv[6]]; d->v = uvf[r->uv[7]]; }
+            stat_quads++; clipped(m, t, d != c ? 4 : 3);
+        }
+    }
+}
+/* one way through all blocks: what has holes waits in the main memory for its list */
+INL void blocks_to(const int m, const int lamp) {
+    const Car *me = &cars[0]; float lx = sinf(me->yaw), lz = cosf(me->yaw);
+    for (int i = 0; i < nshown; i++) {
+        const BlockRec *b = &blocks[shown[i].b];
+        static matrix_t m_ __attribute__((aligned(32)));
+        memset(m_, 0, sizeof m_); m_[0][0] = m_[1][1] = m_[2][2] = b->scale; m_[3][0] = b->x; m_[3][1] = b->y; m_[3][2] = b->z; m_[3][3] = 1;
+        int moves = shown[i].b >= (int)trk->nblock; mat_load(&view); mat_apply(moves ? &mover_m[shown[i].b - trk->nblock] : &m_);
+        const VertRec *v = verts + b->vert; TV *t = cache;
+        if (lamp && !moves && shown[i].d < 75) for (int k = b->nvert; k--; v++, t++) {         /* a cone of light before the car */
+            project(m, v->x, v->y, v->z, t); uint32_t c = v->c; int l = 0;
+            float dx = v->x * b->scale + b->x - me->x, dz = v->z * b->scale + b->z - me->z, f = dx * lx + dz * lz, s = fabsf(dx * lz - dz * lx), y = v->y * b->scale + b->y - me->y;
+            if (f > -2 && f < 75) l = (int)(7.9f * clampf(1.4f - f / 55, 0, 1) * clampf(1.7f - s / (3 + f * 0.35f), 0, 1) * clampf(1.6f - y * 0.16f, 0.15f, 1));
+            t->c = lut[l][0][c >> 11] | lut[l][1][c >> 5 & 63] | lut[l][2][c & 31]; t->s = 0;
+        } else for (int k = b->nvert; k--; v++, t++) {
+            __builtin_prefetch(v + 8); project(m, v->x, v->y, v->z, t);
+            uint32_t c = v->c; t->c = lut[0][0][c >> 11] | lut[0][1][c >> 5 & 63] | lut[0][2][c & 31]; t->s = 0;
+        }
+        int high = shown[i].d < (m & MIRROR ? 20 : 130), whole = shown[i].all; const BatchRec *q = batches + b->batch + (high ? 0 : b->nhigh);
         for (int n = high ? b->nhigh : b->nlow; n--; q++) {
-            if ((texs[q->tex].alpha & 1) != alpha) continue;
-            head(&h_tex[q->tex]);
-            const QuadRec *r = quads + q->quad;
-            for (int k = q->n; k--; r++) {
-                TV *a = cache + r->v[0], *e = cache + r->v[1], *c = cache + r->v[2], *d = cache + r->v[3];
-                __builtin_prefetch(r + 2);
-                a->u = uvf[r->uv[0]]; a->v = uvf[r->uv[1]]; e->u = uvf[r->uv[2]]; e->v = uvf[r->uv[3]]; c->u = uvf[r->uv[4]]; c->v = uvf[r->uv[5]];
-                if (d != c) { d->u = uvf[r->uv[6]]; d->v = uvf[r->uv[7]]; quad(a, e, c, d); }
-                else {
-                    int in = (a->w >= NEARZ) + (e->w >= NEARZ) + (c->w >= NEARZ); if (!in || outside(a, e, c, c)) continue;
-                    stat_quads++;
-                    if (in < 3) { const TV *p[3] = { a, e, c }; clipped(p, 3); } else { out(PVR_CMD_VERTEX, a); out(PVR_CMD_VERTEX, e); out(PVR_CMD_VERTEX_EOL, c); }
-                }
-            }
+            if (texs[q->tex].alpha & 1) { if (whole) batch(m | HELD, 1, q); else batch(m | HELD, 0, q); }
+            else if (whole) batch(m, 1, q); else batch(m, 0, q);
+        }
+        if (!(m & MIRROR) && sun_on && sun_cover < 1) {
+            float x = b->x - cam[0], y = b->y - cam[1], z = b->z - cam[2], l = x * sun[0] + y * sun[1] + z * sun[2];
+            if (!moves && l > -b->r && x * x + y * y + z * z - l * l < b->r * b->r) block_before_sun(b, high);
         }
     }
     mat_load(&view);
 }
+APART void draw_blocks(void) { held = &holes; if (lit_night) blocks_to(PLAIN, 1); else blocks_to(PLAIN, 0); }
+APART void mirror_blocks(void) { held = &holes; blocks_to(MIRROR, 0); }
 
 /* -------------------------------------------------------------- cars */
-APART void mesh(const CarHead *h, const MeshRec *m, const float *l, const float *e, float dim) {      /* l, e: sun and eye as the car sees them */
-    const CarVert *v = (const CarVert *)((const char *)h + m->at); const uint16_t *t = (const uint16_t *)((const char *)v + ((m->nv * sizeof *v + 3) & ~3));
-    if (m->nv > ncache) return;
-    float hx = l[0] + e[0], hy = l[1] + e[1], hz = l[2] + e[2], hl = 1 / (sqrtf(hx * hx + hy * hy + hz * hz) + 1e-6f) / 127; hx *= hl; hy *= hl; hz *= hl;
-    TV *o = cache;
-    for (int i = m->nv; i--; v++, o++) {
-        __builtin_prefetch(v + 3); project(v->p[0], v->p[1], v->p[2], o);
-        float n = (v->n[0] * l[0] + v->n[1] * l[1] + v->n[2] * l[2]) * (1 / 127.0f), up = 0.8f + v->n[1] * (0.25f / 127); if (n < 0) n = 0;
-        float s = v->n[0] * hx + v->n[1] * hy + v->n[2] * hz; s = s > 0 ? s * s : 0; s *= s; s *= s; s *= s * 0.5f * dim;
-        o->u = v->uv[0] * (1 / 4096.0f); o->v = v->uv[1] * (1 / 4096.0f);
-        o->c = rgb(ambient[0] * up + direct[0] * n, ambient[1] * up + direct[1] * n, ambient[2] * up + direct[2] * n);
-        uint32_t k = (uint32_t)(s * direct[0] * 255), q = (uint32_t)(s * direct[2] * 255); o->s = k << 16 | k << 8 | q;
-    }
-    for (int i = m->nt; i--; t += 3) {
-        const TV *a = cache + t[0], *b = cache + t[1], *c = cache + t[2]; int in = (a->w >= NEARZ) + (b->w >= NEARZ) + (c->w >= NEARZ);
-        if (!in || outside(a, b, c, c)) continue;
-        stat_quads++;
-        if (in < 3) { const TV *p[3] = { a, b, c }; clipped(p, 3); } else { out(PVR_CMD_VERTEX, a); out(PVR_CMD_VERTEX, b); out(PVR_CMD_VERTEX_EOL, c); }
+static struct { float u, v; uint32_t c; } *gloss; static float road_run;    /* what the corners of a car reflect; how far the surroundings went by */
+APART void reflect(const CarVert *v, int n, const float *e, float power) {      /* e: the eye as the car sees it */
+    float ex = e[0] * (1 / 127.0f), ey = e[1] * (1 / 127.0f), ez = e[2] * (1 / 127.0f); int most = (int)(255 * power); const uint32_t tint = lit_time == D_DUSK && !lit_rain ? 0xffa888 : 0xffffff;
+    for (int i = 0; i < n; i++, v++) {
+        __builtin_prefetch(v + 3); float f = v->n[0] * ex + v->n[1] * ey + v->n[2] * ez, up = 2 * f * v->n[1] * (1 / 127.0f) - e[1], k = f < 0 ? 0 : 1 - f;
+        gloss[i].u = v->p[2] * (.20f / 4096) + v->p[0] * (.12f / 4096) + v->n[0] * (.16f / 127) + road_run; gloss[i].v = .5f - .44f * up;
+        gloss[i].c = f < -.05f ? 0 : (uint32_t)(most * (.30f + .70f * k * k)) << 24 | tint;
     }
 }
+INL void rows(const int m, const TV *t, const uint16_t *i, int n, int whole) {
+    if (whole) { stat_quads += n / 2; while (n--) { int k = *i++; const TV *a = &t[k & 0x7fff]; __builtin_prefetch(i + 8); put(m, k & 0x8000 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, a, a->u, a->v); } return; }
+    const TV *a = NULL, *b = NULL; int have = 0;
+    while (n--) {                                        /* at the edge each triangle by itself */
+        int k = *i++; const TV *c = &t[k & 0x7fff];
+        if (have >= 2) {
+            if (a->z != 0 && b->z != 0 && c->z != 0) { if (!outside(m, a, b, c, c)) { stat_quads++; put(m, PVR_CMD_VERTEX, a, a->u, a->v); put(m, PVR_CMD_VERTEX, b, b->u, b->v); put(m, PVR_CMD_VERTEX_EOL, c, c->u, c->v); } }
+            else if (a->z != 0 || b->z != 0 || c->z != 0) { const TV *p[3] = { a, b, c }; stat_quads++; clipped(m, p, 3); }
+        }
+        a = b; b = c; have = k & 0x8000 ? 0 : have + 1;
+    }
+}
+INL void mesh_to(const int m, const CarHead *h, const MeshRec *r, const float *l, const float *e, float dim, int whole, float power) {      /* l, e: sun and eye as the car sees them */
+    const CarVert *v = (const CarVert *)((const char *)h + r->at); const uint16_t *t = (const uint16_t *)((const char *)v + ((r->nv * sizeof *v + 3) & ~3)); int n = r->nv;
+    if ((uint32_t)n > ncache) return;
+    float hx = l[0] + e[0], hy = l[1] + e[1], hz = l[2] + e[2], hl = 31.99f * dim / (sqrtf(hx * hx + hy * hy + hz * hz) + 1e-6f) / 127, lk = 63 / 127.0f, lx = l[0] * lk, ly = l[1] * lk, lz = l[2] * lk; hx *= hl; hy *= hl; hz *= hl;
+    TV *o = cache;
+    for (int i = n; i--; v++, o++) {
+        __builtin_prefetch(v + 3); project(m, v->p[0], v->p[1], v->p[2], o);
+        float a = v->n[0], b = v->n[1], c = v->n[2]; int light = (int)(a * lx + b * ly + c * lz), shiny = (int)(a * hx + b * hy + c * hz);
+        o->u = v->uv[0] * (1 / 4096.0f); o->v = v->uv[1] * (1 / 4096.0f); o->c = car_light[(v->n[1] + 128) >> 5][light < 0 ? 0 : light]; o->s = car_gloss[light <= 0 || shiny < 0 ? 0 : shiny];
+    }
+    rows(m, cache, t, r->ni, whole);
+    if (m & MIRROR || power <= 0) return;
+    v = (const CarVert *)((const char *)h + r->at); reflect(v, n, e, power); held = &shine;
+    for (int i = 0, a; i < r->ni; i = a) {               /* the same rows once more, only those that show something */
+        int some = 0, front = 1; for (a = i; a < r->ni; ) { int k = t[a++]; some |= gloss[k & 0x7fff].c != 0; front &= cache[k & 0x7fff].z != 0; if (k & 0x8000) break; }
+        if (some && front) for (int j = i; j < a; j++) { int k = t[j] & 0x7fff; TV q = cache[k]; q.c = gloss[k].c; q.s = 0; q.z *= 1.0002f; put(HELD, t[j] & 0x8000 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &q, gloss[k].u, gloss[k].v); }
+    }
+}
+APART void mesh(const CarHead *h, const MeshRec *r, const float *l, const float *e, float dim, int whole, float power) { mesh_to(PLAIN, h, r, l, e, dim, whole, power); }
+APART void mirror_mesh(const CarHead *h, const MeshRec *r, const float *l, const float *e, float dim, int whole) { mesh_to(MIRROR, h, r, l, e, dim, whole, 0); }
 static void axes(float yaw, float pitch, float roll, float *X, float *Y, float *Z) {      /* the car leans with the road */
     Z[0] = sinf(yaw); Z[1] = pitch; Z[2] = cosf(yaw); norm3(Z);
     X[0] = cosf(yaw); X[1] = roll; X[2] = -sinf(yaw); norm3(X);
@@ -241,25 +345,27 @@ static void place_matrix(const float *X, const float *Y, const float *Z, const f
     for (int k = 0; k < 3; k++) { m[0][k] = X[k] * s; m[1][k] = Y[k] * s; m[2][k] = Z[k] * s; m[3][k] = p[k]; m[k][3] = 0; }
     m[3][3] = 1; mat_load(&view); mat_apply(&m);
 }
+static int mirroring, env_on;
 APART void draw_car(int slot, float x, float y, float z, float yaw, float pitch, float roll, float spin, float steer) {
-    const CarHead *h = models[slot].h; if (!h || !seen(x, y, z, 3)) return;
-    float X[3], Y[3], Z[3], p[3] = { x, y, z }, l[3], e[3], d = hypotf(x - cam[0], z - cam[2]), to[3] = { cam[0] - x, cam[1] - y, cam[2] - z };
-    axes(yaw, pitch, roll, X, Y, Z); norm3(to); head(&h_car[slot]);
+    const CarHead *h = models[slot].h; int in; if (!h || !(in = seen(x, y, z, 3))) return;
+    float X[3], Y[3], Z[3], p[3] = { x, y, z }, l[3], e[3], to[3] = { cam[0] - x, cam[1] - y, cam[2] - z }, d = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+    axes(yaw, pitch, roll, X, Y, Z); norm3(to); header_to(mirroring ? MIRROR : PLAIN, &h_car[slot]);
     for (int k = 0; k < 3; k++) p[k] += Y[k] * models[slot].lift;
 #define TURNED(o, v) do { o[0] = X[0] * v[0] + X[1] * v[1] + X[2] * v[2]; o[1] = Y[0] * v[0] + Y[1] * v[1] + Y[2] * v[2]; o[2] = Z[0] * v[0] + Z[1] * v[1] + Z[2] * v[2]; } while (0)
-    TURNED(l, sun); TURNED(e, to);
-    place_matrix(X, Y, Z, p, 1 / 4096.0f);
-    mesh(h, &h->mesh[d > 35 && h->mesh[1].nt ? 1 : 0], l, e, 1);
+    TURNED(l, sun); TURNED(e, to); place_matrix(X, Y, Z, p, 1 / 4096.0f);
+    int far = (d > (mirroring ? 7 : 24)) && h->mesh[1].ni; const MeshRec *body = &h->mesh[far];
+    if (mirroring) mirror_mesh(h, body, l, e, lit_rain ? .8f : 1, in > 1);
+    else mesh(h, body, l, e, lit_rain ? .8f : 1, in > 1, env_on && !far ? clampf(1.6f - d / 20, 0, 1) * (lit_rain ? .62f : .50f) : 0);
     float beside = X[0] * to[0] + X[1] * to[1] + X[2] * to[2];
-    if (d < 70) for (int w = 0; w < 4; w++) {
-        const MeshRec *m = &h->mesh[2 + w]; if (!m->nt || (d > 9 && h->wheel[w][0] * beside < (d > 30 ? 0 : -.12f))) continue;      /* hidden by the body */
+    if (d < (mirroring ? 25 : 60)) for (int w = 0; w < 4; w++) {
+        const MeshRec *m = &h->mesh[2 + w]; if (!m->ni || (d > 9 && h->wheel[w][0] * beside < (d > 30 ? 0 : -.12f))) continue;      /* hidden by the body */
         float c[3], A[3], B[3], C[3], s = w < 2 ? steer * 0.45f : 0, cs = cosf(s), sn = sinf(s), cr = cosf(spin), sr = sinf(spin);
         for (int k = 0; k < 3; k++) {
             c[k] = p[k] + X[k] * h->wheel[w][0] + Y[k] * h->wheel[w][1] + Z[k] * h->wheel[w][2];
             float ax = X[k] * cs - Z[k] * sn, az = Z[k] * cs + X[k] * sn;
             A[k] = ax; B[k] = Y[k] * cr + az * sr; C[k] = az * cr - Y[k] * sr;
         }
-        place_matrix(A, B, C, c, 1 / 4096.0f); TURNED(l, sun); mesh(h, m, l, e, 0.2f);
+        place_matrix(A, B, C, c, 1 / 4096.0f); if (mirroring) mirror_mesh(h, m, l, e, .7f, in > 1); else mesh(h, m, l, e, .7f, in > 1, 0);
     }
     mat_load(&view);
 }
@@ -271,7 +377,7 @@ APART void sky(void) {
     float y[4] = { fminf(top, 0), top, h - 60, h + 6 }; uint32_t c[4] = { c_zenith, c_zenith, mixc(c_horizon, c_zenith, .28f), c_horizon };
     for (int i = 0; i < 4; i++) { vert(PVR_CMD_VERTEX, 0, y[i], 0.00001f, 0, 0, c[i], 0); vert(i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, 640, y[i], 0.00001f, 0, 0, c[i], 0); }
     if (h < 480) { for (int i = 0; i < 2; i++) { vert(PVR_CMD_VERTEX, 0, i ? 480 : h + 5, 0.00001f, 0, 0, c_horizon, 0); vert(i ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, 640, i ? 480 : h + 5, 0.00001f, 0, 0, c_horizon, 0); } }
-    if (lit_night) for (int i = 0; i < 90; i++) {        /* stars */
+    if (lit_night && !lit_rain) for (int i = 0; i < 90; i++) {        /* stars */
         float a = i * 2.39996f, e = 0.08f + 0.9f * (float)(i * 37 % 90) / 90, d[3] = { sinf(a) * cosf(e), sinf(e), cosf(a) * cosf(e) };
         float w = d[0] * D[0] + d[1] * D[1] + d[2] * D[2]; if (w < 0.2f) continue;
         float x = 320 + F * (d[0] * R[0] + d[1] * R[1] + d[2] * R[2]) / w, q = 240 - F * (d[0] * U[0] + d[1] * U[1] + d[2] * U[2]) / w, s = 0.8f + (i % 3) * 0.4f;
@@ -281,16 +387,18 @@ APART void sky(void) {
 }
 /* the pictures of what is far away stand in a ring; near the ground they fade into the haze */
 APART void panorama(void) {
+    held = &holes;
     static const float tint[NTIME][3] = { { 1, 1, 1 }, { 1, .70f, .60f }, { .26f, .29f, .42f } }, haze[NTIME] = { .62f, .66f, .5f }; const float r = 9000; int n = trk->npanel;
     TV t[4]; const float *w = tint[lit_time]; float k = haze[lit_time];
     for (int i = 0; i < n; i++) {
         for (int e = 0; e < 4; e++) {
             int right = e > 1, up = e == 1 || e == 2; float a = trk->angle + (i + right) * 2 * PI / n, m = up ? k * .12f : k, l = 1 - m;
-            project(cam[0] + sinf(a) * r, cam[1] + (up ? trk->high : trk->low) * r, cam[2] + cosf(a) * r, &t[e]);
+            project(HELD, cam[0] + sinf(a) * r, cam[1] + (up ? trk->high : trk->low) * r, cam[2] + cosf(a) * r, &t[e]);
             t[e].u = right; t[e].v = !up; t[e].c = rgb(w[0] * l, w[1] * l, w[2] * l); t[e].s = rgb(chan(c_horizon, 16) * m, chan(c_horizon, 8) * m, chan(c_horizon, 0) * m) & 0xffffff;
         }
-        if ((t[0].w < NEARZ && t[2].w < NEARZ) || outside(&t[0], &t[1], &t[2], &t[3])) continue;
-        head(&h_panel[i]); quad(&t[0], &t[1], &t[2], &t[3]);
+        if (t[0].z == 0 && t[2].z == 0) continue;
+        if (t[0].z != 0 && t[2].z != 0 && outside(PLAIN, &t[0], &t[1], &t[2], &t[3])) continue;
+        header_to(HELD, &h_panel[i]); quad(HELD, &t[0], &t[1], &t[2], &t[3]);
     }
 }
 APART void clouds(void) {
@@ -301,16 +409,19 @@ APART void clouds(void) {
         TV t[4];
         for (int e = 0; e < 4; e++) {
             int o = e == 1 || e == 2; float a = (i + (e > 1)) * 2 * PI / 10, r = ring[k + o], x = sinf(a) * r, z = cosf(a) * r, f = fade[k + o];
-            project(cam[0] + x, cam[1] + 8000, cam[2] + z, &t[e]); t[e].u = x / 16000 + drift; t[e].v = z / 16000 + drift * .6f; t[e].c = rgb(c[0] * f, c[1] * f, c[2] * f); t[e].s = 0;
+            project(PLAIN, cam[0] + x, cam[1] + 8000, cam[2] + z, &t[e]); t[e].u = x / 16000 + drift; t[e].v = z / 16000 + drift * .6f; t[e].c = rgb(c[0] * f, c[1] * f, c[2] * f); t[e].s = 0;
         }
-        quad(&t[0], &t[1], &t[2], &t[3]);
+        quad(PLAIN, &t[0], &t[1], &t[2], &t[3]);
     }
 }
-APART void sprite(float x, float y, float z, float r, uint32_t c) {        /* a soft ball in the world */
-    TV t; project(x, y, z, &t); if (t.w < 0.6f || t.w > far_) return;
-    float i = 1 / t.w, sx = t.x * i, sy = t.y * i, s = r * F * i; if (sx < -s || sx > 640 + s || sy < -s || sy > 480 + s) return;
-    vert(PVR_CMD_VERTEX, sx - s, sy + s, i, 0, 1, c, 0); vert(PVR_CMD_VERTEX, sx - s, sy - s, i, 0, 0, c, 0); vert(PVR_CMD_VERTEX, sx + s, sy + s, i, 1, 1, c, 0); vert(PVR_CMD_VERTEX_EOL, sx + s, sy - s, i, 1, 0, c, 0);
+/* a picture that always faces us; u, v, k: its part of the sheet, and how much nearer it lies than it is; tall: longer downwards */
+APART void sprite_of(float x, float y, float z, float r, uint32_t c, float u, float v, float k, float nearer, float tall) {
+    TV t; if (mirroring) project(MIRROR, x, y, z, &t); else project(PLAIN, x, y, z, &t);
+    if (t.w < 0.6f || t.w > far_) return;
+    float s = r * F / t.w * (mirroring ? MK : 1), sx = t.x, sy = t.y, i = t.z * nearer, h = s * tall; if (sx < -s || sx > 640 + s || sy < -h || sy > 480 + h) return;
+    vert(PVR_CMD_VERTEX, sx - s, sy + h, i, u, v + k, c, 0); vert(PVR_CMD_VERTEX, sx - s, sy - h, i, u, v, c, 0); vert(PVR_CMD_VERTEX, sx + s, sy + h, i, u + k, v + k, c, 0); vert(PVR_CMD_VERTEX_EOL, sx + s, sy - h, i, u + k, v, c, 0);
 }
+static void sprite(float x, float y, float z, float r, uint32_t c) { sprite_of(x, y, z, r, c, 0, 0, 1, 1, 1); }        /* a soft ball in the world */
 #define NPUFF 64
 #define NMARK 160
 static struct { float x, y, z, r, t, vx, vz; uint32_t c; } puffs[NPUFF]; static int npuff;
@@ -321,7 +432,7 @@ static void tyres(float dt) {
     for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0) { puffs[i].t -= dt; puffs[i].r += dt * 1.6f; puffs[i].y += dt * 0.7f; puffs[i].x += puffs[i].vx * dt; puffs[i].z += puffs[i].vz * dt; }
     if (!now) return;
     for (int i = 0; i < NCAR; i++) {
-        const Car *c = &cars[i]; float fx = sinf(c->yaw), fz = cosf(c->yaw); int skid = c->ground && c->skid > 0.25f && c->on, dust = c->ground && c->rough && fabsf(c->vf) > 9 && c->on;
+        const Car *c = &cars[i]; float fx = sinf(c->yaw), fz = cosf(c->yaw); int skid = c->ground && c->skid > (lit_rain ? .6f : 0.25f) && c->on, dust = !lit_rain && c->ground && c->rough && fabsf(c->vf) > 9 && c->on;
         for (int s = 0; s < 2; s++) {
             float o = s ? 0.72f : -0.72f, x = c->x - fx * 1.35f + fz * o, z = c->z - fz * 1.35f - fx * o, y = c->y - c->pitch * 1.35f + c->roll * o + 0.03f, *l = lastmark[i][s];
             if (skid && marking[i]) {
@@ -330,26 +441,55 @@ static void tyres(float dt) {
                 memcpy(p, q, sizeof q); marks[nmark].a = clampf(c->skid, 0, 1); nmark = (nmark + 1) % NMARK;
             }
             l[0] = x; l[1] = y; l[2] = z;
-            if (skid || dust) { puffs[npuff].x = x; puffs[npuff].y = y + 0.2f; puffs[npuff].z = z; puffs[npuff].r = 0.35f; puffs[npuff].t = 0.7f; puffs[npuff].vx = c->vx * 0.25f; puffs[npuff].vz = c->vz * 0.25f; puffs[npuff].c = dust ? 0x9c8462 : lit_night ? 0x606878 : 0xd8d8e0; npuff = (npuff + 1) % NPUFF; }
+            int wet = lit_rain && c->ground && c->on && fabsf(c->vf) > 14; if (skid || dust || wet) { puffs[npuff].x = x; puffs[npuff].y = y + 0.2f; puffs[npuff].z = z; puffs[npuff].r = 0.35f; puffs[npuff].t = wet ? .42f : 0.7f; puffs[npuff].vx = c->vx * 0.25f; puffs[npuff].vz = c->vz * 0.25f; puffs[npuff].c = wet ? lit_night ? 0x404a5c : 0xb0b8c0 : dust ? 0x9c8462 : lit_night ? 0x606878 : 0xd8d8e0; npuff = (npuff + 1) % NPUFF; }
         }
         marking[i] = skid;
     }
 }
 APART void flat(const float p[4][3], uint32_t c, float lift) {
     TV t[4]; static const float uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
-    for (int i = 0; i < 4; i++) { project(p[i][0], p[i][1], p[i][2], &t[i]); t[i].x *= lift; t[i].y *= lift; t[i].w *= lift; t[i].u = uv[i][0]; t[i].v = uv[i][1]; t[i].c = c; t[i].s = 0; }
-    quad(&t[0], &t[1], &t[2], &t[3]);
+    for (int i = 0; i < 4; i++) { project(PLAIN, p[i][0], p[i][1], p[i][2], &t[i]); if (t[i].z != 0) t[i].z /= lift; else { t[i].x *= lift; t[i].y *= lift; } t[i].w *= lift; t[i].u = uv[i][0]; t[i].v = uv[i][1]; t[i].c = c; t[i].s = 0; }
+    quad(PLAIN, &t[0], &t[1], &t[2], &t[3]);
+}
+static float glare;                                      /* how much of the sun is seen, slowly */
+static int far_place(const float *d, float *x, float *y) {      /* of something endlessly far */
+    float w = d[0] * D[0] + d[1] * D[1] + d[2] * D[2]; if (w < .3f) return 0;
+    *x = 320 + F * (d[0] * R[0] + d[1] * R[1] + d[2] * R[2]) / w; *y = 240 - F * (d[0] * U[0] + d[1] * U[1] + d[2] * U[2]) / w; return 1;
+}
+static void on_screen(float x, float y, float s, float z, uint32_t c, float u, float v, float k) {
+    vert(PVR_CMD_VERTEX, x - s, y + s, z, u, v + k, c, 0); vert(PVR_CMD_VERTEX, x - s, y - s, z, u, v, c, 0); vert(PVR_CMD_VERTEX, x + s, y + s, z, u + k, v + k, c, 0); vert(PVR_CMD_VERTEX_EOL, x + s, y - s, z, u + k, v, c, 0);
 }
 APART void sun_glow(void) {
-    if (!lit_night) {
-        float w = sun[0] * D[0] + sun[1] * D[1] + sun[2] * D[2];
-        if (w > 0.3f) {
-            float x = 320 + F * (sun[0] * R[0] + sun[1] * R[1] + sun[2] * R[2]) / w, y = 240 - F * (sun[0] * U[0] + sun[1] * U[1] + sun[2] * U[2]) / w;
-            head(&h_glow_add);
-            for (int k = 0; k < 2; k++) { float s = k ? 46 : 190; uint32_t c = k ? 0xfffff0d0 : lit_time == D_DUSK ? 0x90ff8040 : 0x60fff0c0;
-                vert(PVR_CMD_VERTEX, x - s, y + s, .00007f, 0, 1, c, 0); vert(PVR_CMD_VERTEX, x - s, y - s, .00007f, 0, 0, c, 0); vert(PVR_CMD_VERTEX, x + s, y + s, .00007f, 1, 1, c, 0); vert(PVR_CMD_VERTEX_EOL, x + s, y - s, .00007f, 1, 0, c, 0); }
-        }
-    }
+    float x, y; if (lit_night || lit_rain || !far_place(sun, &x, &y)) return;
+    head(&h_glow_add); on_screen(x, y, 190, .00007f, lit_time == D_DUSK ? 0x90ff8040 : 0x60fff0c0, 0, 0, 1); on_screen(x, y, 46, .00007f, 0xfffff0d0, 0, 0, 1);
+}
+APART void moon(void) {
+    static const float at[3] = { -.49f, .42f, .76f }; float x, y; if (!lit_night || lit_rain || !far_place(at, &x, &y)) return;
+    head(&h_glow_add); on_screen(x, y, 110, .00007f, 0x3890a8e0, 0, 0, 1);
+    if (skypic[SKY_MOON].mem) { head(&skypic[SKY_MOON].h); on_screen(x, y, 25, .000072f, 0xffffffff, 0, 0, 1); }
+}
+/* does a mountain of the horizon stand before it: looks into the patterns of the picture as the chip does */
+static int panel_before(const float *d) {
+    if (!trk->npanel) return 0;
+    float flat_ = sqrtf(d[0] * d[0] + d[2] * d[2]), up = d[1] / (flat_ + 1e-6f), a = atan2f(d[0], d[2]) - trk->angle; while (a < 0) a += 2 * PI;
+    float t = a / (2 * PI) * trk->npanel, v = (trk->high - up) / (trk->high - trk->low); int n = (int)t; if (v < 0 || n >= trk->npanel) return 0;
+    if (v > 1) return 1;
+    const TexRec *q = &texs[trk->panel + n]; if (!(q->alpha & 1)) return 1;
+    const uint8_t *book = file + trk->texdata + q->at; int side = q->side / 2, x = (int)((t - n) * q->side), y = (int)(v * (q->side - 1)), m = 0;
+    for (int b = 0; b < 9; b++) m |= (y >> (b + 1) & 1) << 2 * b | (x >> (b + 1) & 1) << (2 * b + 1);
+    int before = 1; for (int k = 1; k < side; k *= 2) before += k * k;             /* the small ones come first; the last texel has a block as well */
+    int c = book[2048 + before + m]; return ((const uint16_t *)book)[c * 4 + (x & 1) * 2 + (y & 1)] >> 15;
+}
+/* light that wanders about in the lens, on the line from the sun through the middle */
+APART void lens(float dt) {
+    if (sun_on && sun_cover < 1 && panel_before(sun)) sun_cover = 1;
+    float want = sun_on ? 1 - sun_cover : 0; glare += (want - glare) * fminf(1, dt * 11); if (glare < .02f || !sun_on || !fxpic.mem) return;
+    static const struct { float at, size; uint32_t c; int ring; } spot[] = { { .42f, 26, 0x58ffd890, 0 }, { .72f, 44, 0x3080c0ff, 1 }, { 1.28f, 20, 0x5090ff90, 0 }, { 1.52f, 62, 0x34ffffff, 1 }, { 1.80f, 34, 0x48ff9060, 0 }, { 2.15f, 104, 0x2cffffff, 1 } };
+    float dx = 320 - sunx, dy = 240 - suny, edge = clampf(1.25f - hypotf(dx, dy) / 520, 0, 1), k = glare * edge; int dusk = lit_time == D_DUSK;
+    head(&fxpic.h); on_screen(sunx, suny, 120 * (.8f + .2f * glare), 4.0f, (uint32_t)(255 * glare) << 24 | (dusk ? 0xffd0a0 : 0xfff8e8), 0, 0, .5f);
+    for (unsigned i = 0; i < sizeof spot / sizeof *spot; i++) if (spot[i].ring) on_screen(sunx + dx * spot[i].at, suny + dy * spot[i].at, spot[i].size, 4.0f, (uint32_t)((spot[i].c >> 24) * k) << 24 | (spot[i].c & 0xffffff), 0, .5f, .5f);
+    head(&h_glow_add); for (unsigned i = 0; i < sizeof spot / sizeof *spot; i++) if (!spot[i].ring) on_screen(sunx + dx * spot[i].at, suny + dy * spot[i].at, spot[i].size, 4.0f, (uint32_t)((spot[i].c >> 24) * k) << 24 | (spot[i].c & 0xffffff), 0, 0, 1);
+    on_screen(sunx, suny, 420, 4.0f, (uint32_t)(70 * k) << 24 | (dusk ? 0xff9858 : 0xfff0d0), 0, 0, 1);
 }
 APART void skid_marks(void) {
     head(&h_mark);
@@ -358,35 +498,88 @@ APART void skid_marks(void) {
 APART void shadow(const Car *c) {
     float fx = sinf(c->yaw), fz = cosf(c->yaw), l = c->s.len * 0.62f, w = c->s.wid * 0.68f, q[4][3]; int s = c->seg, r; float a, b, gy = ground_at(c->x, c->z, &s, &a, &b, &r, NULL) + 0.04f;
     for (int k = 0; k < 4; k++) { float f = k == 0 || k == 3 ? -l : l, o = k < 2 ? -w : w; q[k][0] = c->x + fx * f + fz * o; q[k][2] = c->z + fz * f - fx * o; q[k][1] = gy + c->pitch * f + c->roll * o; }
-    flat((const float (*)[3])q, lit_night ? 0xa0000000 : 0xff000000, 0.997f); if (!lit_night) flat((const float (*)[3])q, 0x80000000, 0.996f);
+    flat((const float (*)[3])q, lit_night || lit_rain ? 0xa0000000 : 0xff000000, 0.997f); if (!lit_night && !lit_rain) flat((const float (*)[3])q, 0x80000000, 0.996f);
 }
-APART void smoke(void) { for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0) sprite(puffs[i].x, puffs[i].y, puffs[i].z, puffs[i].r, (uint32_t)(puffs[i].t * 130) << 24 | puffs[i].c); }
-APART void lamp(const Car *c, float side, int back, float size) {
-    float l = c->s.len * (back ? -0.51f : 0.51f), o = side * c->s.wid * 0.36f, fx = sinf(c->yaw), fz = cosf(c->yaw);
-    sprite(c->x + fx * l + fz * o, c->y + 0.62f + c->pitch * l, c->z + fz * l - fx * o, size, back ? (c->brake > 0.1f ? 0xffff2818 : 0x90ff2010) : 0xfffff0d0);
+APART void smoke(void) { for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0) sprite(puffs[i].x, puffs[i].y, puffs[i].z, puffs[i].r, (uint32_t)(puffs[i].t * (lit_rain ? 90 : 130)) << 24 | puffs[i].c); }
+/* first the soft light of all, then the stars, so that the chip changes its picture only once */
+static struct { float x, y, z, r; uint32_t c; } star[48]; static int nstar;
+APART void lamp(const Car *c, float side, int back, float size, float front) {
+    float l = c->s.len * (back ? -0.51f : 0.51f), o = side * c->s.wid * 0.36f, fx = sinf(c->yaw), fz = cosf(c->yaw), x = c->x + fx * l + fz * o, y = c->y + 0.62f + c->pitch * l, z = c->z + fz * l - fx * o; uint32_t col = back ? (c->brake > 0.1f ? 0xffff2818 : 0x90ff2010) : 0xfffff0d0;
+    sprite(x, y, z, size, col);
+    if (lit_rain && !mirroring) sprite_of(x, y - 1.25f, z, size * .6f, (col & 0xffffff) | (back ? 0x60000000 : 0x78000000), 0, 0, 1, 1.03f, 2.6f);      /* on the wet road */
+    if (!back && front > .75f && nstar < 48) { star[nstar].x = x + fx * .2f; star[nstar].y = y; star[nstar].z = z + fz * .2f; star[nstar].r = (front - .75f) * 4.4f; star[nstar++].c = 0xe0fff4e0; }
 }
 APART void beacon(const Car *c, int i) {                 /* red and blue on the roof, one after the other */
     static const uint32_t col[2] = { 0xffff2428, 0xff3060ff }; float h = models[i].h ? models[i].h->half[1] * 2 + 0.06f : 1.4f, fx = sinf(c->yaw), fz = cosf(c->yaw), t = g.t * 5 + i * 0.37f; int k = (int)t & 1; float on = 1 - (t - floorf(t)) * 0.6f, o = k ? 0.38f : -0.38f;
     sprite(c->x + fz * o - fx * 0.4f, c->y + h, c->z - fx * o - fz * 0.4f, (lit_night ? 1.9f : 1.1f) * on, col[k]); sprite(c->x + fz * o - fx * 0.4f, c->y + h, c->z - fx * o - fz * 0.4f, 0.3f * on, 0xffffffff);
 }
 APART void lamps(void) {
-    head(&h_glow_add);
+    header_to(mirroring ? MIRROR : PLAIN, &h_glow_add); nstar = 0;
     for (int i = 0; i < NCAR; i++) {
-        const Car *c = &cars[i]; if (!c->on || (i == 0 && (g.view == V_BUMPER || g.view == V_COCKPIT) && !g.look) || !seen(c->x, c->y, c->z, 4)) continue;
+        const Car *c = &cars[i]; if (!c->on || (i == 0 && (mirroring || ((g.view == V_BUMPER || g.view == V_COCKPIT) && !g.look))) || !seen(c->x, c->y, c->z, 4)) continue;
         float dx = cam[0] - c->x, dz = cam[2] - c->z, f = (dx * sinf(c->yaw) + dz * cosf(c->yaw)) / (hypotf(dx, dz) + 0.1f); int back = f < 0;
         if (c->siren > 0) beacon(c, i);
-        if (!lit_night && (!back || c->brake < 0.1f)) continue;
-        float size = (back ? 0.42f : 0.9f) * fmaxf(fabsf(f), 0.3f); lamp(c, -1, back, size); lamp(c, 1, back, size);
+        if (!lit_night && !lit_rain && (!back || c->brake < 0.1f)) continue;
+        float size = (back ? 0.38f : 0.55f) * fmaxf(fabsf(f), 0.3f); lamp(c, -1, back, size, f); lamp(c, 1, back, size, f);
+    }
+    if (nstar && fxpic.mem) { header_to(mirroring ? MIRROR : PLAIN, &fxpic.h); for (int i = 0; i < nstar; i++) sprite_of(star[i].x, star[i].y, star[i].z, star[i].r, star[i].c, .5f, 0, .5f, 1, 1); }
+}
+/* the rain falls in a box that goes with the camera; what leaves it comes in on the other side */
+#define NDROP 230
+#define NRING 40
+APART void rain(float dt) {
+    static float fall, was[3], go[3]; static uint32_t dice = 77; static struct { float x, y, z, t; } ring[NRING];
+    const float wide = 26, high = 13; fall += dt * 17; if (fall > high * 64) fall -= high * 64;
+    for (int k = 0; k < 3; k++) { float v = dt > 1e-4f ? (cam[k] - was[k]) / dt : 0; if (fabsf(v) > 130) v = 0; go[k] += (v - go[k]) * .3f; was[k] = cam[k]; }
+    float e = 1 / 32.0f, sx = go[0] * e, sy = (17 + go[1]) * e, sz = go[2] * e; uint32_t c = lit_night ? 0x70a8b8d8 : 0x88e0e8f0;       /* as long as it moves while the shutter is open */
+    head(&h_flat_tr);
+    for (int i = 0; i < NDROP; i++) {
+        float x = i * 7.317f, y = i * 3.913f - fall * (1 + (i & 3) * .07f), z = i * 11.731f;
+        x -= cam[0]; y -= cam[1]; z -= cam[2]; x -= wide * floorf(x / wide + .5f); y -= high * floorf(y / high + .4f); z -= wide * floorf(z / wide + .5f);
+        x += D[0] * 9 + cam[0]; y += cam[1]; z += D[2] * 9 + cam[2];
+        TV a, b; project(PLAIN, x, y, z, &a); project(PLAIN, x + sx, y + sy, z + sz, &b); if (a.w < .9f || b.w < .5f || a.x < -20 || a.x > 660 || a.y < -40 || b.y > 490) continue;
+        float w = fminf(a.z * 7, 2.0f), dx = b.y - a.y, dy = a.x - b.x, l = w / (sqrtf(dx * dx + dy * dy) + .1f); if (dx * dx + dy * dy > 200 * 200) continue;
+        vert(PVR_CMD_VERTEX, a.x - dx * l, a.y - dy * l, a.z, 0, 0, c, 0); vert(PVR_CMD_VERTEX, a.x + dx * l, a.y + dy * l, a.z, 0, 0, c, 0); vert(PVR_CMD_VERTEX_EOL, b.x, b.y, b.z, 0, 0, (c & 0xffffff) | 0x10000000, 0);
+    }
+    if (!fxpic.mem) return;
+    head(&fxpic.h);
+    for (int i = 0; i < NRING; i++) {                    /* rings on the road */
+        ring[i].t += dt * 3.4f;
+        if (ring[i].t >= 1 || hypotf(ring[i].x - cam[0], ring[i].z - cam[2]) > 45) {
+            const Car *me = &cars[0]; dice = dice * 1103515245 + 12345; float a = (dice >> 16 & 1023) / 1023.0f, b = (dice >> 6 & 1023) / 1023.0f; int s = me->seg, r_; float l, al;
+            ring[i].x = cam[0] + D[0] * (3 + a * 26) + R[0] * (b - .5f) * (8 + a * 26); ring[i].z = cam[2] + D[2] * (3 + a * 26) + R[2] * (b - .5f) * (8 + a * 26); ring[i].y = ground_at(ring[i].x, ring[i].z, &s, &l, &al, &r_, NULL) + .02f; ring[i].t = b * .3f;
+        }
+        int k = (int)(ring[i].t * 4) & 3; const float w = .22f, x = ring[i].x, y = ring[i].y, z = ring[i].z; TV t[4]; static const float o[4][2] = { { -1, -1 }, { -1, 1 }, { 1, 1 }, { 1, -1 } };
+        for (int j = 0; j < 4; j++) { project(PLAIN, x + o[j][0] * w, y, z + o[j][1] * w, &t[j]); t[j].z *= 1.002f; t[j].u = .5f + (k & 1) * .25f + (o[j][0] > 0) * .25f; t[j].v = .5f + (k >> 1) * .25f + (o[j][1] > 0) * .25f; t[j].c = 0xb0ffffff; t[j].s = 0; }
+        if (t[0].z != 0 && t[1].z != 0 && t[2].z != 0 && t[3].z != 0) quad(PLAIN, &t[0], &t[1], &t[2], &t[3]);
     }
 }
-static void see_through(void) {
+static void see_through(float dt) {
     mat_load(&view);
-    if (trk->clouds) clouds();
-    if (!lit_night) sun_glow();
+    if (trk->clouds && !lit_rain) clouds();
+    sun_glow(); moon();
     skid_marks(); head(&h_glow);
     for (int i = 0; i < NCAR; i++) if (cars[i].on && models[i].h && seen(cars[i].x, cars[i].y, cars[i].z, 3)) shadow(&cars[i]);
-    smoke(); lamps();
+    give(&shine); head(&h_glow);
+    smoke(); lamps(); if (lit_rain) rain(dt);
+    lens(dt);
 }
+/* ------------------------------------------------------------ mirror */
+typedef struct { float F, cam[3], R[3], U[3], D[3], far_, high; matrix_t view; } Eye; static Eye ahead __attribute__((aligned(32))), behind __attribute__((aligned(32)));
+static void eye_keep(Eye *e) { e->F = F; memcpy(e->cam, cam, 12); memcpy(e->R, R, 12); memcpy(e->U, U, 12); memcpy(e->D, D, 12); e->far_ = far_; e->high = half_high; memcpy(e->view, view, sizeof view); }
+static void eye_use(const Eye *e) { F = e->F; memcpy(cam, e->cam, 12); memcpy(R, e->R, 12); memcpy(U, e->U, 12); memcpy(D, e->D, 12); far_ = e->far_; half_high = e->high; memcpy(view, e->view, sizeof view); mat_load(&view); }
+int mirror_on(void) { return mirror_mode < 2 && !g.attract && !g.look && (g.state == S_GRID || g.state == S_DRIVE) && (g.view == V_COCKPIT || g.view == V_BUMPER || (mirror_mode == 1 && (g.view == V_CHASE || g.view == V_FAR))); }
+static void show_cars(void);
+APART void mirror(void) {
+    const Car *c = &cars[0]; float fx = sinf(c->yaw), fz = cosf(c->yaw), from[3] = { c->x - fx * 1.2f, c->y + 1.25f, c->z - fz * 1.2f }, to[3] = { from[0] - fx * 10, from[1] - .15f - c->pitch * 10, from[2] - fz * 10 };
+    eye_keep(&ahead); F = 390; far_ = 125; half_high = 80; look(from, to, c->roll * .7f); mirroring = 1; find_blocks();
+    mirror_cut(0); held = &holes; mirror_cut(1); header_to(MIRROR, &h_flat);
+    float h = MY + (horizon() - 240) * MK; TV t = { .s = 0, .z = 24 }; const float y[4] = { 0, h, h, 64 }; const uint32_t q[4] = { mixc(c_horizon, c_zenith, .5f), c_horizon, mixc(c_horizon, 0xff303830, .45f), mixc(c_horizon, 0xff303830, .6f) };
+    for (int i = 0; i < 4; i++) { t.y = clampf(y[i], 0, 64); t.c = q[i]; t.x = MX - 128; put(PLAIN, PVR_CMD_VERTEX, &t, 0, 0); t.x = MX + 128; put(PLAIN, i & 1 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &t, 0, 0); }
+    mirror_blocks(); show_cars();
+    mirroring = 0; eye_keep(&behind); eye_use(&ahead);
+}
+APART void mirror_lights(void) { eye_use(&behind); mirroring = 1; mirror_cut(0); lamps(); mirroring = 0; eye_use(&ahead); }
 
 /* ----------------------------------------------------------- overlay */
 static float zed; static const pvr_poly_hdr_t *now;
@@ -444,24 +637,24 @@ void minimap(const TrackEntry *t, float x, float y, float size, int with) {
     float gx, gy, gz, w; if (ghost_at(cars[0].laptime, &gx, &gy, &gz, &w)) dot(x + (gx - map0[0]) * maps * size / 2, y - (gz - map0[1]) * maps * size / 2, 4, 0xc0ffffff);
 }
 APART void hud_police(void) {
-    const Car *c = &cars[0]; char b[40];
+    const Car *c = &cars[0]; char b[40]; const float d = mirror_on() ? 58 : 0;
     if (g.wanted) {
-        int blink = fmodf(g.t, .5f) < .25f; box(220, 14, 420, 52, 0xa0101620, 0xa0101620); text(232, 20, .5f, blink ? 0xffff5048 : 0xff5080ff, "POLICE");
-        for (int i = 0; i < 5; i++) { float k = clampf(g.heat - i, 0, 1), x = 308 + i * 21; box(x, 24, x + 17, 42, 0x80303840, 0x80303840); if (k > 0) box(x, 24, x + 17 * k, 42, 0xffffb830, 0xffff4020); }
-        if (g.lost > .2f) { box(220, 54, 420, 60, 0x80303840, 0x80303840); box(220, 54, 220 + 40 * fminf(g.lost, 5), 60, 0xff80e0a0, 0xff80e0a0); }
+        int blink = fmodf(g.t, .5f) < .25f; box(220, 14 + d, 420, 52 + d, 0xa0101620, 0xa0101620); text(232, 20 + d, .5f, blink ? 0xffff5048 : 0xff5080ff, "POLICE");
+        for (int i = 0; i < 5; i++) { float k = clampf(g.heat - i, 0, 1), x = 308 + i * 21; box(x, 24 + d, x + 17, 42 + d, 0x80303840, 0x80303840); if (k > 0) box(x, 24 + d, x + 17 * k, 42 + d, 0xffffb830, 0xffff4020); }
+        if (g.lost > .2f) { box(220, 54 + d, 420, 60 + d, 0x80303840, 0x80303840); box(220, 54 + d, 220 + 40 * fminf(g.lost, 5), 60 + d, 0xff80e0a0, 0xff80e0a0); }
     }
-    if (g.bust > .02f) { center(320, 92, .7f, 0xffff4030, "KEEP MOVING"); box(220, 124, 420, 136, 0xa0303840, 0xa0303840); box(220, 124, 220 + 200 * g.bust, 136, 0xffff3020, 0xffc01010); }
+    if (g.bust > .02f) { center(320, 92 + d, .7f, 0xffff4030, "KEEP MOVING"); box(220, 124 + d, 420, 136 + d, 0xa0303840, 0xa0303840); box(220, 124 + d, 220 + 200 * g.bust, 136 + d, 0xffff3020, 0xffc01010); }
     if (c->hold > 0 && !g.busted) { sprintf(b, "HELD  %d", (int)c->hold + 1); center(320, 200, .9f, 0xffffb830, b); }
     if (c->tickets && g.mode != M_GETAWAY) text(24, 90, .45f, 0xffff8070, "TICKETS  %d/3", c->tickets);
 }
 APART void hud_patrol(void) {
-    const Car *c = &cars[0], *o = NULL; char b[40]; int t = (int)g.left;
-    sprintf(b, "%d:%02d", t / 60, t % 60); center(320, 14, 1.2f, g.left < 15 && fmodf(g.left, .5f) < .25f ? 0xffff4030 : 0xffffffff, b); text(480, 20, .7f, 0xffffffff, "STOPPED %d/%d", g.stopped, g.ncar - 1);
+    const Car *c = &cars[0], *o = NULL; char b[40]; const float d_ = mirror_on() ? 58 : 0; int t = (int)g.left;
+    sprintf(b, "%d:%02d", t / 60, t % 60); center(320, 14 + d_, 1.2f, g.left < 15 && fmodf(g.left, .5f) < .25f ? 0xffff4030 : 0xffffffff, b); sprintf(b, "STOPPED %d/%d", g.stopped, g.ncar - 1); text(616 - text_width(.6f, b), 20, .6f, 0xffffffff, "%s", b);
     for (int i = 1; i < g.ncar; i++) if (!cars[i].done && (!o || fabsf(gap_to(c, &cars[i])) < fabsf(gap_to(c, o)))) o = &cars[i];
     if (!o) return;
-    float d = gap_to(c, o), a = wrap(atan2f(o->x - c->x, o->z - c->z) - c->yaw), s = sinf(a), k = cosf(a), x = 320, y = 84;
+    float d = gap_to(c, o), a = wrap(atan2f(o->x - c->x, o->z - c->z) - c->yaw), s = sinf(a), k = cosf(a), x = 320, y = 84 + d_;
     line(x - s * 16, y + k * 16, x + s * 16, y - k * 16, 5, 0xffffb830); line(x + s * 16, y - k * 16, x + s * 4 + k * 10, y - k * 4 + s * 10, 5, 0xffffb830); line(x + s * 16, y - k * 16, x + s * 4 - k * 10, y - k * 4 - s * 10, 5, 0xffffb830);
-    text(346, 72, .55f, 0xffffffff, "%d m", (int)fabsf(d)); if (fabsf(d) < 60) { box(270, 108, 370, 116, 0xa0303840, 0xa0303840); box(270, 108, 270 + 100 * clampf(o->health, 0, 1), 116, 0xffff4020, 0xffff4020); }
+    text(346, 72 + d_, .55f, 0xffffffff, "%d m", (int)fabsf(d)); if (fabsf(d) < 60) { box(270, 108 + d_, 370, 116 + d_, 0xa0303840, 0xa0303840); box(270, 108 + d_, 270 + 100 * clampf(o->health, 0, 1), 116 + d_, 0xffff4020, 0xffff4020); }
 }
 static void needle(float x, float y, float r, float turn) {   /* 0 is below, then clockwise */
     float a = PI + turn, s = sinf(a), k = cosf(a); line(x - s * r * .16f, y + k * r * .16f, x + s * r * .74f, y - k * r * .74f, 5, 0x80000000); line(x - s * r * .16f, y + k * r * .16f, x + s * r * .74f, y - k * r * .74f, 3, 0xffff5020); dot(x, y, r * .09f, 0xff282830);
@@ -479,6 +672,20 @@ APART void cockpit(const Car *c) {
     uint32_t l = lit_time == D_NIGHT ? 0xff707890 : lit_time == D_DUSK ? 0xffe0b8a0 : 0xffffffff; float y = shake * 60;
     picture(&carpic[P_DASH], 0, y, 640, 480 + y, l); turned_picture(&carpic[P_WHEEL], 274, 432 + y, 151, c->steer * 1.9f, l);
 }
+/* drops on the windscreen, and in the cockpit two wipers that take them away */
+APART void windscreen(int wipers) {
+    static struct { float x, y, r, t; } drop[44]; static float last, turn; static uint32_t dice = 5; float dt = clampf(g.t - last, 0, .1f), was = turn; last = g.t; turn = 1.15f * sinf(g.t * 3.4f);
+    static const float px[2] = { 150, 400 }, py = 372; float lo = fminf(was, turn) - .03f, hi = fmaxf(was, turn) + .03f, fast_ = fabsf(cars[0].vf) * .9f;
+    use(&h_glow);
+    for (int i = 0; i < 44; i++) {
+        drop[i].t -= dt; int gone = drop[i].t <= 0 || drop[i].y < -10;
+        if (wipers) for (int k = 0; k < 2; k++) { float a = atan2f(drop[i].x - px[k], py - drop[i].y), l = hypotf(drop[i].x - px[k], drop[i].y - py); if (l < 262 && l > 40 && a > lo && a < hi) gone = 1; }
+        if (gone) { dice = dice * 1103515245 + 12345; drop[i].x = (dice >> 8 & 1023) * .625f; drop[i].y = (dice >> 18 & 1023) * (wipers ? .32f : .46f); drop[i].r = 4 + (dice >> 5 & 7) * .8f; drop[i].t = .5f + (dice >> 12 & 63) * .04f; }
+        drop[i].x += (drop[i].x - 320) * fast_ * .004f * dt; drop[i].y -= fast_ * .5f * dt; float a = fminf(1, drop[i].t * 3), x = drop[i].x, y = drop[i].y, q = drop[i].r;
+        on_screen(x, y - q * .2f, q * 1.4f, zed, (uint32_t)(150 * a) << 24 | 0x10181e, 0, 0, 1); on_screen(x + q * .1f, y + q * .35f, q * .75f, zed + .005f, (uint32_t)(125 * a) << 24 | (lit_night ? 0x606c88 : 0xc8d4dc), 0, 0, 1);
+    }
+    if (wipers) for (int k = 0; k < 2; k++) { float s = sinf(turn), c = cosf(turn), x = px[k], y = py; line(x, y, x + s * 150, y - c * 150, 5, 0xff14161a); line(x + s * 40, y - c * 40, x + s * 262, y - c * 262, 7, 0xe00c0e12); }
+}
 APART void hud_dial(const Car *c, int kmh) {
     char b[32]; float x = 548, y = 388; box(x - 76, y - 74, x + 78, y + 72, 0x00000000, 0x90000000);
     for (int i = 0; i < 24; i++) {
@@ -490,7 +697,9 @@ APART void hud_dial(const Car *c, int kmh) {
 }
 void hud(void) {
     const Car *c = &cars[0]; char b[32]; int kmh = (int)(fabsf(c->vf) * 3.6f + 0.5f); if (g.view == V_FLIGHT) return;
+    if (lit_rain && !g.look && (g.view == V_COCKPIT || g.view == V_BUMPER)) windscreen(in_cockpit() && carpic[P_DASH].mem);
     if (in_cockpit()) cockpit(c);
+    if (mirror_on()) { line(190, 0, 190, 67, 4, 0xff181a20); line(450, 0, 450, 67, 4, 0xff181a20); line(188, 66, 452, 66, 4, 0xff181a20); }
     if (!hud_dials(c, kmh)) hud_dial(c, kmh);
     /* times */
     clock_text(b, g.t); text(24, 20, .62f, 0xffffffff, "%s", b);
@@ -513,27 +722,31 @@ void hud(void) {
 /* ------------------------------------------------------------- frame */
 #ifdef RA_TOUR
 static uint64_t part[8], part_at; static int part_n;
-static void did(int k) { uint64_t t = timer_us_gettime64(); if (k >= 0) part[k] += t - part_at; part_at = t; if (k == 5 && ++part_n == 240) { printf("RA parts: find %d sky+blocks %d cars %d holes %d glow %d hud %d us\n", (int)(part[0] / 240), (int)(part[1] / 240), (int)(part[2] / 240), (int)(part[3] / 240), (int)(part[4] / 240), (int)(part[5] / 240)); part_n = 0; memset(part, 0, sizeof part); } }
+static void did(int k) { uint64_t t = timer_us_gettime64(); if (k >= 0) part[k] += t - part_at; part_at = t; if (k == 5 && ++part_n == 240) { printf("RA parts: find %d sky+blocks %d cars %d mirror+holes %d glow %d hud %d us\n", (int)(part[0] / 240), (int)(part[1] / 240), (int)(part[2] / 240), (int)(part[3] / 240), (int)(part[4] / 240), (int)(part[5] / 240)); part_n = 0; memset(part, 0, sizeof part); } }
 #else
 #define did(k) ((void)0)
 #endif
+static void show_cars(void) {
+    for (int i = 0; i < NCAR; i++) { const Car *c = &cars[i]; if (c->on && !(i == 0 && (mirroring || ((g.view == V_BUMPER || g.view == V_COCKPIT) && !g.look)))) draw_car(i, c->x, c->y, c->z, c->yaw, c->pitch - clampf(c->gas * 0.012f - c->brake * 0.025f, -.03f, .03f) * (g.view != V_SHOW), c->roll + c->turn * c->vf * 0.0016f, c->spin, c->steer); }
+    float x, y, z, w; if (!mirroring && g.mode == M_TRIAL && cars[0].lap && ghost_at(cars[0].laptime, &x, &y, &z, &w) && hypotf(x - cars[0].x, z - cars[0].z) > 4) draw_car(0, x, y, z, w, 0, 0, 0, 0);
+}
 void render_frame(void (*overlay)(void), float dt, int scene) {
     stat_quads = 0; scene = scene && trk; did(-1);
-    if (scene) { if (lit_time != g.time) daylight(g.time); moving += dt; if (moving > 86400) moving = 0;
+    if (scene) { if (lit_time != g.time || lit_rain != g.rain) daylight(g.time, g.rain); road_run += cars[0].vf * dt * .035f; road_run -= floorf(road_run); moving += dt; if (moving > 86400) moving = 0;
         camera(dt); find_blocks(); tyres(dt); }
     did(0);
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
     if (scene) {
-        sky(); draw_blocks(0); did(1);
-        for (int i = 0; i < NCAR; i++) { const Car *c = &cars[i]; if (c->on && !(i == 0 && (g.view == V_BUMPER || g.view == V_COCKPIT) && !g.look)) draw_car(i, c->x, c->y, c->z, c->yaw, c->pitch - clampf(c->gas * 0.012f - c->brake * 0.025f, -.03f, .03f) * (g.view != V_SHOW), c->roll + c->turn * c->vf * 0.0016f, c->spin, c->steer); }
-        float x, y, z, w; if (g.mode == M_TRIAL && cars[0].lap && ghost_at(cars[0].laptime, &x, &y, &z, &w) && hypotf(x - cars[0].x, z - cars[0].z) > 4) draw_car(0, x, y, z, w, 0, 0, 0, 0);
+        sky(); if (trk->npanel) panorama(); draw_blocks(); did(1); env_on = skypic[lit_rain * 2 + lit_night].mem != NULL;
+        held = &shine; if (env_on) header_to(HELD, &skypic[lit_rain * 2 + lit_night].h);
+        show_cars(); did(2); if (mirror_on()) mirror();
     } else { head(&h_flat); vert(PVR_CMD_VERTEX, 0, 480, .001f, 0, 0, 0xff080a10, 0); vert(PVR_CMD_VERTEX, 0, 0, .001f, 0, 0, 0xff182030, 0); vert(PVR_CMD_VERTEX, 640, 480, .001f, 0, 0, 0xff080a10, 0); vert(PVR_CMD_VERTEX_EOL, 640, 0, .001f, 0, 0, 0xff182030, 0); }
-    pvr_list_finish(); did(2);
-    if (scene) { pvr_list_begin(PVR_LIST_PT_POLY); mat_load(&view); if (trk->npanel) panorama(); draw_blocks(1); pvr_list_finish(); }
+    pvr_list_finish();
+    if (scene) { pvr_list_begin(PVR_LIST_PT_POLY); give(&holes); pvr_list_finish(); }
     did(3);
     pvr_list_begin(PVR_LIST_TR_POLY);
-    if (scene) see_through();
+    if (scene) { see_through(dt); if (mirror_on()) mirror_lights(); }
     did(4);
     now = NULL; zed = 10; if (overlay) overlay();
     pvr_list_finish(); did(5);
@@ -555,6 +768,7 @@ int render_init(const uint8_t *ui) {
     if (pvr_init(&p) < 0) return -1;
     pvr_set_zclip(0.000001f);                            /* the sky is farther than usual */
     for (int i = 0; i < 256; i++) uvf[i] = i / 64.0f;
+    holes.most = 9000; shine.most = 7000; holes.at = holes.from = memalign(32, (holes.most + 1) * 32); shine.at = shine.from = memalign(32, (shine.most + 1) * 32); if (!holes.from || !shine.from) return -1;
     fontmem = pvr_mem_malloc(512 * 512 * 2); glowmem = pvr_mem_malloc(32 * 32 * 2); if (!fontmem || !glowmem) return -1;
     memcpy(widths[0], ui + 128 + 4, 192); pvr_txr_load_ex(ui + 128 + 224, fontmem, 512, 512, PVR_TXRLOAD_16BPP);
     static uint16_t ball[32 * 32] __attribute__((aligned(32)));
@@ -572,10 +786,11 @@ void render_font(const uint8_t *f) {
 }
 void pic_free(Pic *p) { if (p->mem) pvr_mem_free(p->mem); p->mem = NULL; }
 int pic_load(Pic *p, const void *data, int side, int kind) {
-    uint32_t bytes = kind == 2 ? side * side * 2 : 2048 + side * side / 4; if (p->mem && (p->side != side || p->kind != kind)) pic_free(p);
+    int how = kind & 3; uint32_t bytes = how == 2 ? side * side * 2 : 2048 + side * side / 4; if (p->mem && (p->side != side || p->kind != kind)) pic_free(p);
     if (!p->mem && !(p->mem = pvr_mem_malloc((bytes + 31) & ~31))) return -1;
     p->side = side; p->kind = kind; pvr_txr_load(data, p->mem, (bytes + 31) & ~31);
-    header(&p->h, PVR_LIST_TR_POLY, p->mem, (kind == 1 ? PVR_TXRFMT_ARGB1555 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_TWIDDLED | (kind == 2 ? 0 : PVR_TXRFMT_VQ_ENABLE), side, side, 0, 0, 0);
+    int fmt = (how == 1 ? PVR_TXRFMT_ARGB1555 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_TWIDDLED | (how == 2 ? 0 : PVR_TXRFMT_VQ_ENABLE); header(&p->h, PVR_LIST_TR_POLY, p->mem, fmt, side, side, 0, 0, kind >> 2);
+    if (kind & 4) { pvr_poly_cxt_t c; pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, fmt, side, side, p->mem, PVR_FILTER_BILINEAR); c.txr.env = PVR_TXRENV_MODULATEALPHA; c.txr.uv_clamp = PVR_UVCLAMP_V; c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; c.depth.write = PVR_DEPTHWRITE_DISABLE; c.depth.comparison = PVR_DEPTHCMP_GEQUAL; c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_ONE; pvr_poly_compile(&p->h, &c); }
     return 0;
 }
 void render_drop_track(void) {
@@ -586,9 +801,9 @@ int render_track(uint8_t *f) {
     render_drop_track(); track_use(f); file = f; uint32_t n = trk->ntex;
     blocks = (void *)(f + trk->blocks); verts = (void *)(f + trk->verts); batches = (void *)(f + trk->batches); quads = (void *)(f + trk->quads); texs = (void *)(f + trk->textable);
     uint32_t need = trk->biggest > 9000 ? trk->biggest : 9000;
-    if (need > ncache) { free(cache); cache = memalign(32, need * sizeof(TV)); ncache = cache ? need : 0; }
+    if (need > ncache) { free(cache); cache = memalign(32, need * sizeof(TV)); free(gloss); gloss = malloc(need * sizeof *gloss); ncache = cache && gloss ? need : 0; }
     h_tex = memalign(32, n * sizeof *h_tex); alpha_block = calloc(trk->nblock + trk->nmover, 1); movers = (void *)(f + trk->movers); texmem = pvr_mem_malloc(trk->texbytes);
-    if (!cache || !h_tex || !alpha_block || !texmem || n > MAXTEX) { render_drop_track(); return -1; }
+    if (!ncache || !h_tex || !alpha_block || !texmem || n > MAXTEX) { render_drop_track(); return -1; }
     pvr_txr_load(f + trk->texdata, texmem, trk->texbytes);
     for (uint32_t i = 0; i < n; i++) header(&h_tex[i], texs[i].alpha & 1 ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY, (pvr_ptr_t)((char *)texmem + texs[i].at), (texs[i].alpha & 1 ? PVR_TXRFMT_ARGB1555 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_TWIDDLED | PVR_TXRFMT_VQ_ENABLE, texs[i].side, texs[i].side, PVR_MIPMAP_ENABLE, 1, 0);
     for (uint32_t i = 0; i < trk->nblock + trk->nmover; i++) for (int k = 0; k < blocks[i].nhigh + blocks[i].nlow; k++) alpha_block[i] |= texs[batches[blocks[i].batch + k].tex].alpha & 1;
@@ -612,7 +827,7 @@ int render_car(int slot, CarHead *h, int skin) {
     if (m->h != h) free(m->h);
     m->tex = NULL; m->h = h; if (!h) return -1;
     uint32_t each = (h->skinbytes + 31) & ~31, last = 0;
-    for (int k = 0; k < 6; k++) { uint32_t e = h->mesh[k].at + ((h->mesh[k].nv * sizeof(CarVert) + 3) & ~3) + ((h->mesh[k].nt * 6 + 3) & ~3); if (h->mesh[k].nt && e > last) last = e; }
+    for (int k = 0; k < 6; k++) { uint32_t e = h->mesh[k].at + ((h->mesh[k].nv * sizeof(CarVert) + 3) & ~3) + ((h->mesh[k].ni * 2 + 3) & ~3); if (h->mesh[k].ni && e > last) last = e; }
     last = (last + 31) & ~31; m->skin = skin % h->nskin;
     if (!(m->tex = pvr_mem_malloc(each))) { m->h = NULL; free(h); return -1; }
     pvr_txr_load((char *)h + last + each * m->skin, m->tex, each);
@@ -620,7 +835,7 @@ int render_car(int slot, CarHead *h, int skin) {
     c.txr.mipmap = PVR_MIPMAP_ENABLE; c.txr.env = PVR_TXRENV_MODULATE; c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_TABLE; c.gen.specular = PVR_SPECULAR_ENABLE;
     pvr_poly_compile(&h_car[slot], &c);
     /* the wheels stand on the road */
-    float low = 1e9f; for (int w = 0; w < 4; w++) { const MeshRec *r = &h->mesh[2 + w]; const CarVert *v = (void *)((char *)h + r->at); for (int i = 0; i < r->nv && r->nt; i++) low = fminf(low, h->wheel[w][1] + v[i].p[1] / 4096.0f); }
+    float low = 1e9f; for (int w = 0; w < 4; w++) { const MeshRec *r = &h->mesh[2 + w]; const CarVert *v = (void *)((char *)h + r->at); for (int i = 0; i < r->nv && r->ni; i++) low = fminf(low, h->wheel[w][1] + v[i].p[1] / 4096.0f); }
     if (low > 1e8f) { const CarVert *v = (void *)((char *)h + h->mesh[0].at); for (int i = 0; i < h->mesh[0].nv; i++) low = fminf(low, v[i].p[1] / 4096.0f); }
     m->lift = -low;
     return 0;

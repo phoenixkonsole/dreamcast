@@ -1947,6 +1947,36 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 		}
 #endif
 
+#ifdef JK_PORT	// most of the world: one color, and the coordinates as they are
+		const int own = RF_DISINTEGRATE1 | RF_DISINTEGRATE2 | RF_VOLUMETRIC | RF_FORCE_ENT_ALPHA;
+		const bool oneColor = !input->fading && !forceAlphaGen && !forceRGBGen
+			&& ( pStage->rgbGen == CGEN_IDENTITY || pStage->rgbGen == CGEN_IDENTITY_LIGHTING )
+			&& ( pStage->alphaGen == AGEN_IDENTITY || pStage->alphaGen == AGEN_SKIP )
+			&& !( tess.fogNum && pStage->adjustColorsForFog != ACFF_NONE )
+			&& !( backEnd.currentEntity && ( backEnd.currentEntity->e.renderfx & own ) );
+		const bool plainSt = !pStage->bundle[1].image && !pStage->bundle[0].numTexMods
+			&& ( pStage->bundle[0].tcGen == TCGEN_TEXTURE || pStage->bundle[0].tcGen == TCGEN_LIGHTMAP );
+		if ( oneColor ) {
+			const byte light = pStage->rgbGen == CGEN_IDENTITY ? 255 : tr.identityLightByte;
+			qglDisableClientState( GL_COLOR_ARRAY );
+			qglColor4ub( light, light, light, 255 );
+		} else {
+			const bool corners = !input->fading && !forceAlphaGen && !forceRGBGen && RB_CornerColors( pStage )
+				&& ( pStage->alphaGen == AGEN_SKIP || pStage->alphaGen == AGEN_VERTEX ) && !( tess.fogNum && pStage->adjustColorsForFog != ACFF_NONE )
+				&& !( backEnd.currentEntity && ( backEnd.currentEntity->e.renderfx & own ) );
+			qglEnableClientState( GL_COLOR_ARRAY );
+			qglColorPointer( 4, GL_UNSIGNED_BYTE, 0, corners ? tess.vertexColors : input->svars.colors );
+			if ( !input->fading && !corners ) {
+				ComputeColors( pStage, forceAlphaGen, forceRGBGen );
+			}
+		}
+		if ( plainSt ) {
+			qglTexCoordPointer( 2, GL_FLOAT, sizeof( tess.texCoords[0] ), tess.texCoords[0][pStage->bundle[0].tcGen == TCGEN_LIGHTMAP] );
+		} else {
+			qglTexCoordPointer( 2, GL_FLOAT, 0, input->svars.texcoords[0] );
+			ComputeTexCoords( pStage );
+		}
+#else
 		if (!input->fading)
 		{ //this means ignore this, while we do a fade-out
 			ComputeColors( pStage, forceAlphaGen, forceRGBGen );
@@ -1958,6 +1988,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			qglEnableClientState( GL_COLOR_ARRAY );
 			qglColorPointer( 4, GL_UNSIGNED_BYTE, 0, input->svars.colors );
 		}
+#endif
 
 		if (pStage->bundle[0].isLightmap && r_debugStyle->integer >= 0)
 		{
@@ -1983,10 +2014,12 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 		{
 			static bool lStencilled = false;
 
+#ifndef JK_PORT
 			if ( !setArraysOnce )
 			{
 				qglTexCoordPointer( 2, GL_FLOAT, 0, input->svars.texcoords[0] );
 			}
+#endif
 
 			//
 			// set state
@@ -2041,6 +2074,11 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			}
 		}
 	}
+#ifdef JK_PORT
+	qglEnableClientState( GL_COLOR_ARRAY );
+	qglColorPointer( 4, GL_UNSIGNED_BYTE, 0, input->svars.colors );
+	qglTexCoordPointer( 2, GL_FLOAT, 0, input->svars.texcoords[0] );
+#endif
 #ifndef JK2_MODE
 	if (FogColorChange)
 	{
@@ -2207,6 +2245,11 @@ void RB_EndSurface( void ) {
 
 	input = &tess;
 
+#ifdef JK_PORT
+	if ( rb_direct ) {
+		RB_DirectEnd();
+	}
+#endif
 	if (input->numIndexes == 0) {
 		return;
 	}

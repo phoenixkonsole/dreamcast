@@ -33,7 +33,7 @@ static const char *const table[][2] = {
     { "FREE", "GRATIS" }, { "YOUR CAR", "DEIN AUTO" }, { "DRIVE THIS ONE", "DIESES FAHREN" }, { "FULL", "VOLL" }, { "BEST LAP", "BESTE RUNDE" }, { "BEST LAP  #:#.#", "BESTE RUNDE  #:#.#" },
     { "BEST LAP  #:#.#   NEW RECORD", "BESTE RUNDE  #:#.#   REKORD" }, { "BEST  #:#.#", "BESTE  #:#.#" },
     { "FRONT WHEEL DRIVE   # GEARS", "FRONTANTRIEB   # GÄNGE" }, { "REAR WHEEL DRIVE   # GEARS", "HECKANTRIEB   # GÄNGE" }, { "FOUR WHEEL DRIVE   # GEARS", "ALLRAD   # GÄNGE" },
-    { "MODE", "ART" }, { "LAPS", "RUNDEN" }, { "DIRECTION", "RICHTUNG" }, { "TRAFFIC", "VERKEHR" }, { "POLICE", "POLIZEI" }, { "MUSIC", "MUSIK" }, { "START", "START" }, { "REVERSE", "RÜCKWÄRTS" },
+    { "WEATHER", "WETTER" }, { "DRY", "TROCKEN" }, { "RAIN", "REGEN" }, { "MIRROR", "SPIEGEL" }, { "FROM INSIDE", "VON INNEN" }, { "ALWAYS", "IMMER" }, { "MODE", "ART" }, { "LAPS", "RUNDEN" }, { "DIRECTION", "RICHTUNG" }, { "TRAFFIC", "VERKEHR" }, { "POLICE", "POLIZEI" }, { "MUSIC", "MUSIK" }, { "START", "START" }, { "REVERSE", "RÜCKWÄRTS" },
     { "FORWARD", "VORWÄRTS" }, { "ON", "AN" }, { "OFF", "AUS" }, { "YOU", "DU" }, { "AUTOMATIC", "AUTOMATISCH" }, { "LOADING", "LÄDT" },
     { "LANGUAGE", "SPRACHE" }, { "ENGLISH", "DEUTSCH" }, { "SPEECH", "STIMMEN" }, { "CO-DRIVER", "BEIFAHRER" }, { "MUSIC VOLUME", "MUSIK" }, { "SOUND VOLUME", "KLÄNGE" }, { "DIALS", "INSTRUMENTE" },
     { "OF THE GAME", "AUS DEM SPIEL" }, { "OUR OWN", "EIGENE" }, { "FILM", "FILM" }, { "NOT ON THIS DISC", "NICHT AUF DER DISC" },

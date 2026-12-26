@@ -102,8 +102,10 @@ dc_SYS   := jk_sys jk_pad jk_stubs jk_sound jk_stream jk_pieces jk_gl jk_pvr jk_
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 
-dc_HOT   := $(addprefix rd/code/rd-vanilla/,tr_shade tr_shade_calc tr_surface tr_main tr_world tr_light tr_backend tr_ghoul2 tr_quicksprite) \
-  $(addprefix main/code/qcommon/,cm_trace cm_test) main/shared/qcommon/q_math main/code/client/snd_mix sys/jk_gl sys/jk_pvr
+dc_HOT   := $(addprefix rd/code/rd-vanilla/,tr_shade tr_shade_calc tr_surface tr_main tr_world tr_light tr_backend tr_ghoul2 tr_quicksprite \
+    tr_mesh tr_scene tr_cmds tr_sky tr_WorldEffects G2_API G2_bones G2_surfaces) \
+  $(addprefix game/$(GREL)/,cgame/cg_ents cgame/cg_players cgame/cg_predict game/bg_panimate game/bg_pmove game/bg_slidemove) \
+  $(addprefix main/code/qcommon/,cm_trace cm_test cm_patch) main/code/server/sv_world main/shared/qcommon/q_math main/code/client/snd_mix main/code/client/vmachine main/code/server/sv_game sys/jk_gl sys/jk_pvr sys/jk_pieces
 $(dc_HOT:%=$(OUT)/dc/%.o): HOT := -O2
 
 host: $(OUT)/host/$(GAME)

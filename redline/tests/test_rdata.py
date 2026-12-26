@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
-from rdata import archive, audio, cars, drive, film, make, menus, own, pack, sky, sound, speech, tracks, voices  # noqa: E402
+from rdata import archive, audio, cars, drive, film, fx, make, menus, own, pack, sky, sound, speech, tracks, voices  # noqa: E402
 
 N, PER, RAD = 6, 8, 120.0               # blocks, nodes of each, a circle of this radius
 STEPS = N * PER
@@ -331,7 +331,7 @@ def check_car(c):
         assert len(m.tris) == 12
     assert abs(min(at[1] + m.verts[:, 1].min() for at, m in c.wheels)) < .01, "on the ground"
     data = pack.pack_car(c)
-    assert data[:4] == b"RLC2" and all(struct.unpack_from("<H", data, 124 + 8 * k)[0] for k in (0, 2, 3, 4, 5))
+    assert data[:4] == b"RLC3" and all(struct.unpack_from("<H", data, 124 + 8 * k)[0] for k in (0, 2, 3, 4, 5))
 
 
 @pytest.mark.parametrize("four", [False, True])
@@ -920,3 +920,57 @@ def test_films(tmp_path):
 def test_what_the_console_reads_of_ours(tmp_path):
     names = make.build(str(tmp_path), line=lambda s: None)
     assert {f"CAM{i:02d}.BIN" for i in range(len(own.THEMES))} <= set(names) and "SPEECH.BIN" not in names and "FONT.BIN" not in names
+
+
+# ------------------------------------------------- light, rain, reflections, strips
+def rows_of(index):
+    row = []
+    for i in index:
+        row.append(i & 0x7fff)
+        if i & pack.END:
+            assert len(row) > 2
+            yield from (frozenset(row[k:k + 3]) for k in range(len(row) - 2))
+            row = []
+    assert not row, "the last row has an end"
+
+
+def test_strips_keep_every_triangle():
+    grid = [t for y in range(6) for x in range(6) for a in [y * 7 + x] for t in ((a, a + 1, a + 7), (a + 1, a + 8, a + 7))]
+    odd = [(100, 101, 102), (0, 1, 200), (5, 5, 6)]           # alone, at an edge that has two already, and none at all
+    index = pack.strips(grid + odd)
+    want = sorted(sorted(t) for t in grid + odd[:2])
+    assert sorted(sorted(t) for t in rows_of(index)) == want
+    assert len(index) < 2 * len(want), "hardly better than one by one"
+
+
+def test_light_is_black_at_its_edge():
+    for game in ({}, {"glw0": np.full((32, 32, 4), 255, np.uint8)}):
+        s = fx.sheet(game)[..., :3]
+        assert s.shape == (128, 128, 3) and s[32, 32].min() > 150
+        assert max(s[0, :64].max(), s[:64, 0].max(), s[63, :64].max(), s[:64, 63].max()) < 12
+    m = fx.moon()[..., :3]
+    assert m[32, 32].max() > 80 and m[0, 0].max() == 0
+
+
+def test_strip_has_the_sky_on_top_and_repeats():
+    ball = np.zeros((64, 64, 4), np.uint8)
+    ball[..., 3], ball[:32, :, 0], ball[32:, :, 2] = 255, 90, 250          # the sky is at the lower rim
+    s = fx.strip(ball).astype(int)
+    assert s[2, :, 2].min() > 150
+    assert np.abs(s[:, 0] - s[:, -1]).max() < 12, "a seam"
+
+
+def test_rain_only_from_the_bank_for_bad_weather(tmp_path):
+    assert fx.rain_of(str(tmp_path)) is None
+    (tmp_path / "tram00w.bnk").write_bytes(b"nothing")
+    (tmp_path / "tram00.bnk").write_bytes(b"nothing")
+    assert fx.rain_of(str(tmp_path)) is None
+    r = fx.rain()
+    assert r.loop and .05 < np.std(r.samples) < .5
+
+
+def test_files_of_light_and_rain(tmp_path):
+    names = make.build(str(tmp_path), [], lambda s: None)
+    assert {"FX.BIN", "RAIN.BIN"} | {f"SKY{k:02d}.BIN" for k in range(len(own.THEMES))} <= set(names)
+    f = (tmp_path / "RAIN.BIN").read_bytes()
+    assert struct.unpack_from("<2I", f, 4) == (1, 16)

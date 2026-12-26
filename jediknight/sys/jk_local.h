@@ -35,10 +35,11 @@ void JK_PadInit( void );
 void JK_Pad( int ms );
 
 /* ---- the picture: jk_gl.cpp turns OpenGL calls into triangles on the screen */
-typedef struct {
+typedef struct {        /* in the order of the PowerVR2 */
+	uint32_t flags;
 	float x, y, z;      /* pixels; z = 1/w, larger is nearer */
 	float u, v;
-	uint32_t argb;
+	uint32_t argb, zero;
 } jkVertex_t;
 
 enum { JK_LIST_OPAQUE, JK_LIST_PUNCH, JK_LIST_BLEND };

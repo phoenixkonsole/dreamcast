@@ -57,15 +57,16 @@ Läuft mit den **16 MB einer unveränderten Dreamcast**, geprüft im Emulator
 Flycast.
 
 - **Auf echter Hardware nicht ausprobiert.**
-- **Langsam:** in Flycast allein etwa 13 Bilder pro Sekunde (gemessen auf
-  Tatooine), zu zweit meist 7 bis 13, in Gefechten auf Tatooine 5 bis 6. Flycast
+- **Nicht schnell:** in Flycast allein etwa 33 Bilder pro Sekunde in Jedi
+  Outcast und 21 bis 25 in Jedi Academy, zu zweit meist 17 bis 27, zu zweit im Freien auf Tatooine 10 bis 13. Flycast
   rechnet nicht taktgenau, die Konsole kann langsamer sein.
 - Die Tasten hat im Emulator ein Skript gedrückt, auch zu zweit. Niemand hat
   bisher einen Level bis zum Ende gespielt.
 - Den Ton hat noch niemand angehört.
 - Kein Speichern und Laden.
-- Es fehlen: nachgebende Körper (Ragdolls) und Brandspuren an Wänden. Zu
-  mehreren haben Figuren weniger Ecken, und Glanz und bewegtes Licht fallen weg.
+- Es fehlen: nachgebende Körper (Ragdolls) und Brandspuren an Wänden. Was
+  weit weg ist, hat weniger Ecken, bei vollem Speicher des Grafikchips noch
+  weniger. Zu zweit fallen Glanz und bewegtes Licht weg.
 - Die Vollversionen laufen nicht.
 
 ## Bauen

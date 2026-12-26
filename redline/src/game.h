@@ -39,7 +39,7 @@ typedef struct { int16_t x, y, z, yaw; } Ghost;         /* 1/8 m, 1/10000 turn *
 typedef struct {
     int state, mode, laps, time, reverse, dir, ncar, track, car, skin, cursor;
     uint32_t events; float t, count, camyaw, message; char text[40]; int view, look, newbest, attract;
-    int traffic, police, wanted, busted, stopped; float heat, bust, lost, calm, score, left, level; int combo;   /* left: seconds on patrol */
+    int rain, traffic, police, wanted, busted, stopped; float heat, bust, lost, calm, score, left, level; int combo;   /* left: seconds on patrol */
     Ghost ghost[MAXGHOST], rec[MAXGHOST]; int nghost, nrec; float ghosttime; int ghosttrack, ghostrev;
 } Game;
 extern Game g; extern Car cars[NCAR];

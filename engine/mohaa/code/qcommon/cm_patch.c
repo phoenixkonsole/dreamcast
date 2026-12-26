@@ -481,7 +481,9 @@ int CM_FindPlane2(float plane[4], int *flipped) {
 	}
 
 	Vector4Copy( plane, planes[numPlanes].plane );
+#ifndef MOHAA_PORT
 	planes[numPlanes].signbits = CM_SignbitsForNormal( plane );
+#endif
 
 	numPlanes++;
 
@@ -535,7 +537,9 @@ static int CM_FindPlane( float *p1, float *p2, float *p3 ) {
 	}
 
 	Vector4Copy( plane, planes[numPlanes].plane );
+#ifndef MOHAA_PORT
 	planes[numPlanes].signbits = CM_SignbitsForNormal( plane );
+#endif
 
 	numPlanes++;
 
@@ -967,6 +971,53 @@ typedef enum {
 	EN_LEFT
 } edgeName_t;
 
+#ifdef MOHAA_PORT
+// Only the planes that a facet uses, and the facets without the room that is not needed.
+static void CM_PackPatch( patchCollide_t *pf ) {
+	short			*number = Z_Malloc( MAX_PATCH_PLANES * sizeof( *number ) );
+	unsigned short	*to;
+	patchPlane_t	*used;
+	int				i, j, shorts = 0, count = 0;
+
+	Com_Memset( number, 0, MAX_PATCH_PLANES * sizeof( *number ) );
+	for ( i = 0 ; i < numFacets ; i++ ) {
+		number[ facets[i].surfacePlane ] = 1;
+		for ( j = 0 ; j < facets[i].numBorders ; j++ ) {
+			number[ facets[i].borderPlanes[j] ] = 1;
+		}
+		shorts += 2 + facets[i].numBorders;
+	}
+	for ( i = 0 ; i < numPlanes ; i++ ) {
+		count += number[i];
+	}
+	pf->numPlanes = count;
+	pf->numFacets = numFacets;
+	pf->planes = NULL;
+	pf->facets = NULL;
+	if ( numFacets ) {
+		used = pf->planes = Hunk_Alloc( count * sizeof( *used ) + shorts * sizeof( *to ), h_dontcare );
+		pf->facets = to = (unsigned short *)( used + count );
+		for ( i = count = 0 ; i < numPlanes ; i++ ) {
+			if ( number[i] ) {
+				used[count] = planes[i];
+				number[i] = count++;
+			}
+		}
+		for ( i = 0 ; i < numFacets ; i++ ) {
+			*to++ = number[ facets[i].surfacePlane ];
+			*to++ = facets[i].numBorders;
+			for ( j = 0 ; j < facets[i].numBorders ; j++ ) {
+				*to++ = number[ facets[i].borderPlanes[j] ] | ( facets[i].borderInward[j] ? PATCH_INWARD : 0 );
+			}
+		}
+	}
+	Z_Free( number );
+}
+
+// How far the box reaches in the direction of the plane. It is centered, so the signs do not matter.
+#define PATCH_REACH( tw, p ) ( fabsf( (p)[0] ) * (tw)->size[1][0] + fabsf( (p)[1] ) * (tw)->size[1][1] + fabsf( (p)[2] ) * (tw)->size[1][2] )
+#endif
+
 /*
 ==================
 CM_PatchCollideFromGrid
@@ -1120,6 +1171,10 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 		}
 	}
 
+#ifdef MOHAA_PORT
+	CM_PackPatch( pf );
+	return;
+#endif
 	// copy the results out
 	pf->numPlanes = numPlanes;
     pf->numFacets = numFacets;
@@ -1247,6 +1302,22 @@ TRACE TESTING
 ================================================================================
 */
 
+#ifdef MOHAA_PORT
+#define NEXT_FACET		facet += 2 + facet[1]
+#define FACET_SURFACE	facet[0]
+#define FACET_BORDERS	facet[1]
+#define FACET_PLANE( j )	( facet[2 + ( j )] & PATCH_PLANE )
+#define FACET_INWARD( j )	( facet[2 + ( j )] >> 15 )
+typedef const unsigned short	*facetPlace_t;
+#else
+#define NEXT_FACET		facet++
+#define FACET_SURFACE	facet->surfacePlane
+#define FACET_BORDERS	facet->numBorders
+#define FACET_PLANE( j )	facet->borderPlanes[j]
+#define FACET_INWARD( j )	facet->borderInward[j]
+typedef const facet_t	*facetPlace_t;
+#endif
+
 /*
 ====================
 CM_TracePointThroughPatchCollide
@@ -1259,7 +1330,7 @@ void CM_TracePointThroughPatchCollide( traceWork_t *tw, const struct patchCollid
 	float		intersection[MAX_PATCH_PLANES];
 	float		intersect;
 	const patchPlane_t	*pcPlanes;
-	const facet_t	*facet;
+	facetPlace_t	facet;
 	int			i, j, k;
 	float		offset;
 	float		d1, d2;
@@ -1276,7 +1347,11 @@ void CM_TracePointThroughPatchCollide( traceWork_t *tw, const struct patchCollid
 	// determine the trace's relationship to all planes
 	pcPlanes = pc->planes;
 	for ( i = 0 ; i < pc->numPlanes ; i++, pcPlanes++ ) {
+#ifdef MOHAA_PORT
+		offset = 0;			// a point
+#else
 		offset = DotProduct( tw->offsets[ pcPlanes->signbits ], pcPlanes->plane );
+#endif
 		d1 = DotProduct( tw->start, pcPlanes->plane ) - pcPlanes->plane[3] + offset;
 		d2 = DotProduct( tw->end, pcPlanes->plane ) - pcPlanes->plane[3] + offset;
 		if ( d1 <= 0 ) {
@@ -1297,20 +1372,20 @@ void CM_TracePointThroughPatchCollide( traceWork_t *tw, const struct patchCollid
 
 	// see if any of the surface planes are intersected
 	facet = pc->facets;
-	for ( i = 0 ; i < pc->numFacets ; i++, facet++ ) {
-		if ( !frontFacing[facet->surfacePlane] ) {
+	for ( i = 0 ; i < pc->numFacets ; i++, NEXT_FACET ) {
+		if ( !frontFacing[FACET_SURFACE] ) {
 			continue;
 		}
-		intersect = intersection[facet->surfacePlane];
+		intersect = intersection[FACET_SURFACE];
 		if ( intersect < 0 ) {
 			continue;		// surface is behind the starting point
 		}
 		if ( intersect > tw->trace.fraction ) {
 			continue;		// already hit something closer
 		}
-		for ( j = 0 ; j < facet->numBorders ; j++ ) {
-			k = facet->borderPlanes[j];
-			if ( frontFacing[k] != facet->borderInward[j] ) {
+		for ( j = 0 ; j < FACET_BORDERS ; j++ ) {
+			k = FACET_PLANE( j );
+			if ( frontFacing[k] != FACET_INWARD( j ) ) {
 				if ( intersection[k] > intersect ) {
 					break;
 				}
@@ -1320,9 +1395,9 @@ void CM_TracePointThroughPatchCollide( traceWork_t *tw, const struct patchCollid
 				}
 			}
 		}
-		if ( j == facet->numBorders ) {
+		if ( j == FACET_BORDERS ) {
 			// we hit this facet
-#ifndef BSPC
+#if !defined(BSPC) && !defined(MOHAA_PORT)
 			if (!cv) {
 				cv = Cvar_Get( "r_debugSurfaceUpdate", "1", 0 );
 			}
@@ -1331,10 +1406,14 @@ void CM_TracePointThroughPatchCollide( traceWork_t *tw, const struct patchCollid
 				debugFacet = facet;
 			}
 #endif //BSPC
-			pcPlanes = &pc->planes[facet->surfacePlane];
+			pcPlanes = &pc->planes[FACET_SURFACE];
 
 			// calculate intersection with a slight pushoff
+#ifdef MOHAA_PORT
+			offset = 0;
+#else
 			offset = DotProduct( tw->offsets[ pcPlanes->signbits ], pcPlanes->plane );
+#endif
 			d1 = DotProduct( tw->start, pcPlanes->plane ) - pcPlanes->plane[3] + offset;
 			d2 = DotProduct( tw->end, pcPlanes->plane ) - pcPlanes->plane[3] + offset;
 			tw->trace.fraction = ( d1 - SURFACE_CLIP_EPSILON ) / ( d1 - d2 );
@@ -1404,7 +1483,7 @@ void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *
 	int i, j, hit, hitnum;
 	float offset, enterFrac, leaveFrac;
 	patchPlane_t *pcPlanes;
-	facet_t	*facet;
+	facetPlace_t	facet;
 	float plane[4] = {0, 0, 0, 0}, bestplane[4] = {0, 0, 0, 0};
 #ifndef BSPC
 	static cvar_t *cv;
@@ -1416,15 +1495,19 @@ void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *
 	}
 
 	facet = pc->facets;
-	for ( i = 0 ; i < pc->numFacets ; i++, facet++ ) {
+	for ( i = 0 ; i < pc->numFacets ; i++, NEXT_FACET ) {
 		enterFrac = -1.0;
 		leaveFrac = 1.0;
 		hitnum = -1;
 		//
-		pcPlanes = &pc->planes[ facet->surfacePlane ];
+		pcPlanes = &pc->planes[ FACET_SURFACE ];
 		VectorCopy(pcPlanes->plane, plane);
 		plane[3] = pcPlanes->plane[3];
+#ifdef MOHAA_PORT
+		plane[3] += PATCH_REACH( tw, plane );
+#else
 		plane[3] -= DotProduct( tw->offsets[ pcPlanes->signbits ], plane);
+#endif
 
 		if (!CM_CheckFacetPlane(plane, tw->start, tw->end, &enterFrac, &leaveFrac, &hit)) {
 			continue;
@@ -1433,9 +1516,9 @@ void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *
 			Vector4Copy(plane, bestplane);
 		}
 
-		for ( j = 0; j < facet->numBorders; j++ ) {
-			pcPlanes = &pc->planes[ facet->borderPlanes[j] ];
-			if (facet->borderInward[j]) {
+		for ( j = 0; j < FACET_BORDERS; j++ ) {
+			pcPlanes = &pc->planes[ FACET_PLANE( j ) ];
+			if (FACET_INWARD( j )) {
 				VectorNegate(pcPlanes->plane, plane);
 				plane[3] = -pcPlanes->plane[3];
 			}
@@ -1445,8 +1528,12 @@ void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *
 			}
 
 			// NOTE: this works even though the plane might be flipped because the bbox is centered
+#ifdef MOHAA_PORT
+			plane[3] += PATCH_REACH( tw, plane );
+#else
 			offset = DotProduct( tw->offsets[ pcPlanes->signbits ], plane);
 			plane[3] += fabs(offset);
+#endif
 
 			if( !CM_CheckFacetPlane( plane, tw->start, tw->end, &enterFrac, &leaveFrac, &hit ) ) {
 				break;
@@ -1456,13 +1543,13 @@ void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *
 				Vector4Copy(plane, bestplane);
 			}
 		}
-		if (j < facet->numBorders) continue;
+		if (j < FACET_BORDERS) continue;
 		//never clip against the back side
-		if (hitnum == facet->numBorders - 1) continue;
+		if (hitnum == FACET_BORDERS - 1) continue;
 
 		if (enterFrac <= leaveFrac && enterFrac >= 0) {
 			if (enterFrac < tw->trace.fraction) {
-#ifndef BSPC
+#if !defined(BSPC) && !defined(MOHAA_PORT)
 				if (!cv) {
 					cv = Cvar_Get( "r_debugSurfaceUpdate", "1", 0 );
 				}
@@ -1497,7 +1584,7 @@ CM_PositionTestInPatchCollide
 qboolean CM_PositionTestInPatchCollide( traceWork_t *tw, const struct patchCollide_s *pc ) {
     byte cross[4096];
     patchPlane_t* pcPlanes;
-    facet_t* facet;
+    facetPlace_t facet;
 	int i, j;
 	float offset, d;
 
@@ -1512,7 +1599,11 @@ qboolean CM_PositionTestInPatchCollide( traceWork_t *tw, const struct patchColli
 	for (i = 0; i < pc->numPlanes; i++) {
 		pcPlanes = &pc->planes[i];
 
+#ifdef MOHAA_PORT
+		offset = PATCH_REACH( tw, pcPlanes->plane );
+#else
 		offset = fabs(DotProduct(tw->offsets[pcPlanes->signbits], pcPlanes->plane));
+#endif
 		d = DotProduct(tw->start, pcPlanes->plane) - pcPlanes->plane[3];
 
 		if (-offset > d) {
@@ -1526,15 +1617,15 @@ qboolean CM_PositionTestInPatchCollide( traceWork_t *tw, const struct patchColli
 
 	j = 0;
 	facet = pc->facets;
-	for (i = 0; i < pc->numFacets; i++, facet++) {
-		if (cross[facet->surfacePlane] == 2) {
-			for (j = 0; j < facet->numBorders; j++) {
-				if (cross[facet->borderPlanes[j]] != 2 && cross[facet->borderPlanes[j]] != (uint8_t)facet->borderInward[j]) {
+	for (i = 0; i < pc->numFacets; i++, NEXT_FACET) {
+		if (cross[FACET_SURFACE] == 2) {
+			for (j = 0; j < FACET_BORDERS; j++) {
+				if (cross[FACET_PLANE( j )] != 2 && cross[FACET_PLANE( j )] != (uint8_t)FACET_INWARD( j )) {
 					break;
 				}
 			}
 
-			if (j < facet->numBorders) {
+			if (j < FACET_BORDERS) {
 				continue;
 			}
 
@@ -1554,6 +1645,7 @@ DEBUGGING
 */
 
 
+#ifndef MOHAA_PORT
 /*
 ==================
 CM_DrawDebugSurface
@@ -1721,3 +1813,4 @@ void CM_DrawDebugSurface( void (*drawPoly)(int color, int numPoints, float *poin
 	drawPoly( 4, v[0] );
 #endif
 }
+#endif
