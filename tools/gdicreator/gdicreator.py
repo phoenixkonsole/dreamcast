@@ -14,6 +14,8 @@
     gdicreator.py --dullsville FOLDER [--gdi] [--cdi]
     gdicreator.py --spaltzeit FOLDER [--gdi] [--cdi]
                                                     disc with this free game
+    gdicreator.py --cromag FOLDER [GAME] [--gdi] [--cdi]
+                                                    disc with this free game, which is downloaded
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
@@ -25,6 +27,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("descent3", "mohaa", "renegade", "rtcw"), ("dullsville", "spaltzeit")
+LOADED = ("cromag",)
 
 
 def main():
@@ -69,6 +72,10 @@ def main():
     for key in FREE:
         if key in names:
             p.add_argument("--" + key, metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", names[key]))
+    for key in LOADED:
+        if key in names:
+            p.add_argument("--" + key, metavar="FOLDER", help=tr(
+                "make a disc with {} in this folder; downloads the free game unless GAMEDATA is its folder", names[key]))
     p.add_argument("--qrx", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "QRX OS One"))
     for system in ("windows", "amiga", "linux"):
         p.add_argument("--" + system, action="append", default=[], metavar="PATH",
@@ -82,7 +89,7 @@ def main():
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    single = next((key for key in DEMOS + FREE if getattr(a, key, None)), None)
+    single = next((key for key in DEMOS + FREE + LOADED if getattr(a, key, None)), None)
     if not (a.get_demo or a.get_sam_demo or a.get_tdm or a.browser or a.qrx or single) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]

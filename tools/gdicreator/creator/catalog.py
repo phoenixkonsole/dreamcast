@@ -64,6 +64,10 @@ ENTRIES = (
           2400, "Folder of The Dark Mod (tdm_base01.pk4)", "Missions", "TheDarkMod200", True, "2.5 GB"),
     Entry("dullsville", "Dullsville Drift", FREE, "Arcade racing in the dullest town in the world",
           "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations."),
+    Entry("cromag", "Cro-Mag Rally", FREE, "Cavemen race for up to four players",
+          "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
+          "split screen for two to four players, tournament and battles.",
+          144, "Folder of Cro-Mag Rally (with the folder Data)"),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
           "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
           "Contains drastic violence."),

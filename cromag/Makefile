@@ -1,0 +1,48 @@
+# Cro-Mag Rally for the Dreamcast.
+#
+#   source $KOS_BASE/environ.sh && make -C cromag      build/cromag/cromag.elf
+#   make -C cromag creator                             program and boot sector for tools/gdicreator
+#
+# The game itself is not in this repository: fetch.sh gets it from its author.
+# For tests: TRACK=1..17 starts in a race, PLAYERS=1..4 as many share the screen,
+# BOT=1..4 lets as many controllers play by themselves, STATS=1 prints what a picture costs.
+OUT  := ../build/cromag
+UP   := $(OUT)/upstream
+KEY  := cromag
+DEFS := $(strip $(if $(TRACK),-DCM_TRACK=$(TRACK)) $(if $(PLAYERS),-DCM_PLAYERS=$(PLAYERS)) $(if $(BOT),-DCM_BOT=$(BOT)) $(if $(STATS),-DCM_STATS=1))
+NAME := $(subst =,,$(subst $() ,,$(subst -DCM_,-,$(DEFS))))
+OBJ  := $(OUT)/obj$(NAME)
+
+FLAGS := $(KOS_CFLAGS) -std=gnu11 -Iinclude -Isys -I$(UP)/Source/Headers -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing \
+         -fsigned-char -Wno-multichar -Wno-unused -Wno-unknown-pragmas -MMD -MP $(DEFS)
+
+GAME := $(filter-out %/stb_image.c,$(wildcard $(UP)/Source/*/*.c))
+OBJS := $(patsubst $(UP)/Source/%.c,$(OBJ)/%.o,$(GAME)) $(patsubst sys/%.c,$(OBJ)/sys/%.o,$(wildcard sys/*.c))
+ELF  := $(OUT)/cromag$(NAME).elf
+
+.PHONY: all elf creator clean
+all: $(UP)/.patched
+	@$(MAKE) --no-print-directory elf
+$(UP)/.patched: fetch.sh patches/cromag.patch
+	./fetch.sh $(UP)
+elf: $(ELF)
+$(ELF): $(OBJS)
+	kos-cc -o $@ $(OBJS) -lm
+	@$(KOS_SIZE) $@ 2>/dev/null || true
+$(OBJ)/sys/%.o: sys/%.c
+	@mkdir -p $(dir $@)
+	$(KOS_CC) $(FLAGS) -Wall -c $< -o $@
+$(OBJ)/%.o: $(UP)/Source/%.c
+	@mkdir -p $(dir $@)
+	$(KOS_CC) $(FLAGS) -c $< -o $@
+
+# GCC 15.2 stops with an internal error in this file otherwise
+$(OBJ)/Player/Player_Car.o: FLAGS += -mno-fsca
+
+creator: all
+	mkdir -p ../tools/gdicreator/resources/$(KEY)
+	$(KOS_OBJCOPY) -O binary -R .stack $(ELF) ../tools/gdicreator/resources/$(KEY)/1ST_READ.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "CRO-MAG RALLY" -c "PASCAL PAPARA" ../tools/gdicreator/resources/$(KEY)/IP.BIN
+clean:
+	rm -rf $(OUT)/obj* $(OUT)/*.elf
+-include $(OBJS:.o=.d)

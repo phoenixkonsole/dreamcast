@@ -39,7 +39,7 @@ datas += [(os.path.join(here, "resources", "mohaa", f), os.path.join("resources"
 datas += [(os.path.join(mohaa, "mohdata", "m3l3.txt"), "mohdata")]
 hidden += ["creator.mohaa", "mohdata"]
 hidden += ["mohdata." + f[:-3] for f in os.listdir(os.path.join(mohaa, "mohdata")) if f.endswith(".py") and f != "__init__.py"]
-for key in ("dullsville", "spaltzeit"):         # free games of our own
+for key in ("dullsville", "spaltzeit", "cromag"):         # free games
     if os.path.isfile(os.path.join(here, "creator", key + ".py")):
         folder = os.path.join(here, "resources", key)
         datas += [(os.path.join(r, f), os.path.join("resources", key, os.path.relpath(r, folder))) for r, _, fs in os.walk(folder) for f in fs]

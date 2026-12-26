@@ -40,6 +40,22 @@ def _wolfenstein(folder):
     assert len(rtcw.build(folder, folder + "-disc")) == 2
 
 
+def _cromag(folder):
+    """a model, a sound, a picture and a piece of ground, all made here"""
+    from PIL import Image
+    from . import cromag
+    data = cromag.example()
+    for name, content in data.items():
+        path = os.path.join(folder, "Data", *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if isinstance(content, Image.Image):
+            content.save(path)
+        else:
+            with open(path, "wb") as f:
+                f.write(content)
+    assert len(cromag.build(folder, folder + "-disc")) == 2
+
+
 def run():
     from . import browser, build, catalog, descent3, dullsville, image, mohaa, qrx, renegade, rtcw, spaltzeit
     from d3dc import convert, sounds, wasmtool
@@ -79,6 +95,7 @@ def run():
                 Image.open(e.picture).load()
         _wolfenstein(os.path.join(tmp, "rtcw"))
         _serious_sam(os.path.join(tmp, "sam"))
+        _cromag(os.path.join(tmp, "cromag"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
     print("selftest ok")
