@@ -127,6 +127,7 @@ struct  boneInfo_t
 	int			boneBlendStart;	// time bone angle blend with normal animation began
 	mdxaBone_t	newMatrix;		// This is the lerped matrix that Ghoul2 uses on the client side - does not go across the network
 
+#ifndef JK_PORT
 	//rww - RAGDOLL_BEGIN
 	int			lastTimeUpdated;  // if non-zero this is all intialized
 	int			lastContents;
@@ -191,6 +192,7 @@ struct  boneInfo_t
 
 	int			airTime; //base is in air, be more quick and sensitive about collisions
 	//rww - RAGDOLL_END
+#endif
 
 boneInfo_t():
 	boneNumber(-1),
@@ -232,7 +234,7 @@ boneInfo_t():
 		saved_game.write<int32_t>(boneBlendStart);
 		saved_game.write(newMatrix);
 
-#ifndef JK2_MODE
+#if !defined( JK2_MODE ) && !defined( JK_PORT )
 		saved_game.write<int32_t>(lastTimeUpdated);
 		saved_game.write<int32_t>(lastContents);
 		saved_game.write<float>(lastPosition);
@@ -308,7 +310,7 @@ boneInfo_t():
 		saved_game.read<int32_t>(boneBlendStart);
 		saved_game.read(newMatrix);
 
-#ifndef JK2_MODE
+#if !defined( JK2_MODE ) && !defined( JK_PORT )
 		saved_game.read<int32_t>(lastTimeUpdated);
 		saved_game.read<int32_t>(lastContents);
 		saved_game.read<float>(lastPosition);

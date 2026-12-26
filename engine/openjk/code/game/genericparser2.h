@@ -59,11 +59,15 @@ public:
 	{
 		return mValues.size() > 1;
 	}
+#ifdef JK_PORT
+	gsl::cstring_span GetTopValue() const NOEXCEPT { return mValues.empty() ? gsl::cstring_span() : mValues.front(); }
+#else
 	const gsl::cstring_span& GetTopValue() const NOEXCEPT
 	{
 		static gsl::cstring_span empty{};
 		return mValues.empty() ? empty : mValues.front();
 	}
+#endif
 	const Values& GetValues() const NOEXCEPT
 	{
 		return mValues;

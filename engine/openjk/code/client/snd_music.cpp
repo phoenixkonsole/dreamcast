@@ -253,7 +253,7 @@ static qboolean Music_ParseMusic( gsl::czstring filename, const CGenericParser2&
 				for( auto& prop : group.GetProperties() )
 				{
 					auto& key = prop.GetName();
-					auto& value = prop.GetTopValue();
+					auto value = prop.GetTopValue();
 
 					if( key == sKEY_NEXTFILE )
 					{
@@ -477,7 +477,7 @@ static qboolean Music_ParseLeveldata( gsl::czstring psLevelName )
 					for( auto& prop : pgThisLevelMusic->GetProperties() )
 					{
 						auto& key = prop.GetName();
-						auto& value = prop.GetTopValue();
+						auto value = prop.GetTopValue();
 
 						if( Q::stricmp( value, sKEY_PLACEHOLDER ) == Q::Ordering::EQ )
 						{

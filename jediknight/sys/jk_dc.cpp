@@ -73,6 +73,10 @@ int JK_HeapLeft( void ) {
 }
 int JK_HeapUsed( void ) { return mallinfo().uordblks; }
 void JK_Fatal( void ) {
+	int n = JK_HeapLeft();
+	JK_Memory( "end" );
+	while ( n > 0 && !malloc( n ) ) { n -= 16384; }
+	printf( "[JK] of that %d KB in one piece\n", n / 1024 );
 	thd_sleep( 3000 );
 	arch_exit();
 	for ( ;; ) { }

@@ -1281,7 +1281,7 @@ void R_LoadLightGrid( lump_t *l, world_t &worldData ) {
 			ri.Printf( PRINT_WARNING, "WARNING: light grid mismatch\n" );
 			return;
 		}
-		data = (byte *)JK_SlowAlloc( SLOW_GRID, size );
+		data = (byte *)JK_SlowAlloc( JK_SLOW_GRID, size );
 		if ( data ) {
 			JK_SlowWrite( data, g + 1, size );
 		} else {

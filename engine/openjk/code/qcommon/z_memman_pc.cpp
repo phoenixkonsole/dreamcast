@@ -374,6 +374,10 @@ void *Z_Malloc(int iSize, memtag_t eTag, qboolean bZeroit, int /*unusedAlign*/)
 			//
 			// findlabel:  "recovermem"
 
+#ifdef JK_PORT
+			void JK_Memory( const char *what );
+			JK_Memory( "too little memory" );
+#endif
 			Com_Printf(S_COLOR_RED"Z_Malloc(): Failed to alloc %d bytes (TAG_%s) !!!!!\n", iSize, psTagStrings[eTag]);
 			Z_Details_f();
 			Com_Error(ERR_FATAL,"(Repeat): Z_Malloc(): Failed to alloc %d bytes (TAG_%s) !!!!!\n", iSize, psTagStrings[eTag]);
@@ -642,6 +646,9 @@ int Z_Free(void *pvAddress)
 }
 
 
+#ifdef JK_PORT
+int JK_ZoneUsed( void ) { return TheZone.Stats.iCurrent; }
+#endif
 int Z_MemSize(memtag_t eTag)
 {
 	return TheZone.Stats.iSizesPerTag[eTag];

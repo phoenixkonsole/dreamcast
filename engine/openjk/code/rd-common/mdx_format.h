@@ -47,7 +47,11 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 //
 // normal version numbers...
 //
+#ifdef JK_PORT
+#define MDXM_VERSION 7		// packed by models.py
+#else
 #define MDXM_VERSION 6
+#endif //
 #define MDXA_VERSION 6
 
 // (Note that since there is now a "<modelname>_info.txt" file written out by carcass any changes made in here that
@@ -285,7 +289,11 @@ typedef struct {
 						// mdxTriangle_t - contains indexes into verts. One struct entry per poly.
 
 						typedef struct {
+#ifdef JK_PORT
+							unsigned short indexes[3];
+#else
 							int			indexes[3];
+#endif
 						} mdxmTriangle_t;
 				// }
 
@@ -294,6 +302,18 @@ typedef struct {
 				// {
 						// mdxVertex_t - this is an array with number of verts from the surface definition as its bounds. It contains normal info, texture coors and number of weightings for this bone
 						// (this is now kept at 32 bytes for cache-aligning)
+#ifdef JK_PORT
+						typedef struct {		// 20 instead of 40 bytes
+							short			xyz[3];			// * 1/64
+							signed char		n[3];			// * 1/127
+							byte			BoneWeightings[3];	// the last is what is left to 1
+							unsigned int	uiNmWeightsAndBoneIndexes;
+							short			st[2];			// * 1/2048
+						} mdxmVertex_t;
+#define MDX_UNPACK( v )	const vec3_t vertCoords = { (v)->xyz[0] * ( 1 / 64.f ), (v)->xyz[1] * ( 1 / 64.f ), (v)->xyz[2] * ( 1 / 64.f ) }; \
+						const vec3_t normal = { (v)->n[0] * ( 1 / 127.f ), (v)->n[1] * ( 1 / 127.f ), (v)->n[2] * ( 1 / 127.f ) };
+#define MDX_ST( v, i )	( (v)->st[i] * ( 1 / 2048.f ) )
+#else
 						typedef struct {
 							vec3_t			normal;
 							vec3_t			vertCoords;
@@ -309,6 +329,7 @@ typedef struct {
 							byte			BoneWeightings[iMAX_G2_BONEWEIGHTS_PER_VERT];	// 4
 
 						} mdxmVertex_t;
+#endif
 
 				// } vert
 

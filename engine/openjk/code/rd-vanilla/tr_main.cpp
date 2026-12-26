@@ -698,10 +698,20 @@ void R_PlaneForSurface (surfaceType_t *surfType, cplane_t *plane) {
 		return;
 	case SF_GRID:
 		grid = (srfGridMesh_t *)surfType;
+#ifdef JK_PORT
+		{
+			drawVert_t v[3];
+			for ( int i = 0; i < 3; i++ ) {
+				R_UnpackVert( &grid->verts[i], &grid->st, &v[i] );
+			}
+			PlaneFromPoints( plane4, v[2].xyz, v[1].xyz, v[0].xyz );
+		}
+#else
 		v1 = &grid->verts[0];
 		v2 = &grid->verts[1];
 		v3 = &grid->verts[2];
 		PlaneFromPoints( plane4, v3->xyz, v2->xyz, v1->xyz );
+#endif
 		VectorCopy( plane4, plane->normal );
 		plane->dist = plane4[3];
 		return;

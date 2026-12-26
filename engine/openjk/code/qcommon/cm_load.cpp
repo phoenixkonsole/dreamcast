@@ -527,10 +527,14 @@ void CMod_LoadVisibility( lump_t *l, clipMap_t &cm ) {
 		Com_Error( ERR_DROP, "%s: old data, use convert.py", cm.name );
 	}
 #endif
-	cm.visibility = (unsigned char *) Z_Malloc( len, TAG_BSP, qtrue );
 	cm.numClusters = LittleLong( ((int *)buf)[0] );
 	cm.clusterBytes = LittleLong( ((int *)buf)[1] );
+#ifdef JK_PORT
+	CM_SlowVis( &cm, buf + VIS_HEADER, len - VIS_HEADER );
+#else
+	cm.visibility = (unsigned char *) Z_Malloc( len, TAG_BSP, qtrue );
 	memcpy (cm.visibility, buf + VIS_HEADER, len - VIS_HEADER );
+#endif
 }
 
 //==================================================================

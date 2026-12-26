@@ -166,6 +166,9 @@ typedef struct {
 	int			floodvalid;
 	int			checkcount;					// incremented on each trace
 } clipMap_t;
+#ifdef JK_PORT
+void CM_SlowVis( clipMap_t *cm, const byte *data, int size );
+#endif
 
 // keep 1/8 unit away to keep the position valid before network snapping
 // and to avoid various numeric issues

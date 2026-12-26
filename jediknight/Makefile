@@ -23,7 +23,7 @@ rel = $(patsubst $(OJ)/%,%,$(basename $(1)))
 
 QCOMMON := cm_load cm_patch cm_polylib cm_test cm_trace cmd common cvar files md4 msg net_chan q_shared \
            stringed_ingame stringed_interface strip persistence z_memman_pc ojk_saved_game
-MAIN  := $(filter-out $(addprefix code/client/,cl_mp3 cl_cin snd_dma snd_mem snd_mix snd_music),$(call rel,$(wildcard $(SP)/client/*.cpp))) $(QCOMMON:%=code/qcommon/%) \
+MAIN  := $(filter-out $(addprefix code/client/,cl_mp3 cl_cin snd_dma snd_mem snd_mix),$(call rel,$(wildcard $(SP)/client/*.cpp))) $(QCOMMON:%=code/qcommon/%) \
          $(call rel,$(wildcard $(SP)/server/*.cpp)) code/game/genericparser2 \
          $(addprefix code/ui/,ui_atoms ui_connect ui_main ui_saber ui_shared ui_syscalls)
 SHARED := $(addprefix shared/qcommon/,q_color q_math q_string)
@@ -41,7 +41,7 @@ NDEBUG ?= -DNDEBUG
 DEFS  := -DJK_PORT=1 -D_JK2EXE $(NDEBUG) -DFINAL_BUILD $(GDEFS) -DNO_GZIP -DNOCRYPT -DNOUNCRYPT -DUSE_FILE32API -DBUILD_PORTABLE $(EXTRA)
 FLAGS  = $(DEFS) -Icompat -I$(OJ)/shared -I$(OJ)/lib/gsl-lite/include -I$(OJ)/lib/zlib -I$(OJ)/lib/zlib/include \
          -I$(OJ)/lib/minizip/include -I$(OJ)/lib/minizip/include/minizip -MMD -MP -w -fno-strict-aliasing -fsigned-char -fwrapv -fcommon \
-         -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables
+         -ffunction-sections -fdata-sections
 CXXFLAGS := -std=gnu++11 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -fpermissive
 MAINI := -I$(SP)
 RDI   := -I$(SP) -I$(SP)/rd-common -I$(SP)/rd-vanilla -DRENDERER
@@ -90,15 +90,15 @@ host_LD  := ld -m elf_i386
 host_OBJCOPY := objcopy
 host_US  :=
 host_OPT ?= -O1 -g -msse2 -mfpmath=sse
-host_SYS := jk_sys jk_pad jk_stubs jk_sound jk_pieces jk_gl jk_soft jk_texture jk_pc
+host_SYS := jk_sys jk_pad jk_stubs jk_sound jk_stream jk_pieces jk_gl jk_soft jk_texture jk_pc
 dc_CC    := kos-cc
 dc_CXX   := kos-c++
 dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 # the SH4 has a fast root and is slow with double
-dc_OPT   ?= -Os -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant -DARCH_STRING='"sh4"'
-dc_SYS   := jk_sys jk_pad jk_stubs jk_sound jk_pieces jk_gl jk_pvr jk_texture jk_dc
+dc_OPT   ?= -Os -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant -DARCH_STRING='"sh4"'
+dc_SYS   := jk_sys jk_pad jk_stubs jk_sound jk_stream jk_pieces jk_gl jk_pvr jk_texture jk_dc
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 

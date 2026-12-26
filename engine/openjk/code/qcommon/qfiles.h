@@ -94,7 +94,11 @@ typedef struct {
 */
 
 #define MD3_IDENT			(('3'<<24)+('P'<<16)+('D'<<8)+'I')
+#ifdef JK_PORT
+#define MD3_VERSION 16		// packed by models.py
+#else
 #define MD3_VERSION			15
+#endif //
 
 // limits
 #define MD3_MAX_LODS		3

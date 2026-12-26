@@ -635,7 +635,12 @@ typedef struct srfGridMesh_s {
 	int				width, height;
 	float			*widthLodError;
 	float			*heightLodError;
+#ifdef JK_PORT
+	packedSt_t		st;
+	packedVert_t	verts[1];		// variable sized
+#else
 	drawVert_t		verts[1];		// variable sized
+#endif
 } srfGridMesh_t;
 
 
@@ -695,12 +700,7 @@ typedef struct {
 #ifdef JK_PORT
 extern float r_vertScale;				// packedVerts_t.scale of the level
 void R_UnpackVert( const packedVert_t *p, const packedSt_t *st, drawVert_t *v );
-/* Memory of the graphics chip that no texture needs, for what is seldom read. Reading is slow there, writing only
- * works with JK_SlowWrite(), and the places are multiples of 4. Something new in a slot throws out the old. */
-enum { SLOW_PIECES, SLOW_SHADERS, SLOW_GRID, SLOW_SLOTS };
-void *JK_SlowAlloc( int slot, int size );		// NULL: none left
-void JK_SlowWrite( void *to, const void *from, int size );
-void JK_SlowRead( void *to, const void *from, int size );
+#include "../../../../jediknight/sys/jk_slow.h"
 #endif
 
 

@@ -759,6 +759,9 @@ qboolean RE_ProcessDissolve(void)
 //
 qboolean RE_InitDissolve(qboolean bForceCircularExtroWipe)
 {
+#ifdef JK_PORT
+	return qfalse;		// needs a copy of the screen, 2 MB
+#endif
 	R_IssuePendingRenderCommands();
 
 //	ri.Printf( PRINT_ALL, "RE_InitDissolve()\n");

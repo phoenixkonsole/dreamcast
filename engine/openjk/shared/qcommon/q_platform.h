@@ -122,7 +122,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 	#define QINLINE inline
 	#define PATH_SEP '/'
 	#define Q3_LITTLE_ENDIAN
-	#define DLL_EXT ""
+	#define DLL_EXT ".none"
 
 // Linux
 #elif defined(__linux__) || defined(__FreeBSD_kernel__)

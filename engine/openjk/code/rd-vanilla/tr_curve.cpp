@@ -293,6 +293,23 @@ static void PutPointsOnCurve( drawVert_t	ctrl[MAX_GRID_SIZE][MAX_GRID_SIZE],
 	}
 }
 
+#ifdef JK_PORT
+/* The opposite of R_UnpackVert(). */
+static void PackVert( const drawVert_t *v, const packedSt_t *st, packedVert_t *p ) {
+	float up = Com_Clamp( -1, 1, v->normal[2] );
+	for ( int i = 0; i < 3; i++ ) {
+		p->xyz[i] = (short)floorf( v->xyz[i] / r_vertScale + 0.5f );
+	}
+	for ( int i = 0; i < 2; i++ ) {
+		p->st[i] = st->step[i] ? (unsigned short)Com_Clamp( 0, 65535, ( v->st[i] - st->base[i] ) / st->step[i] + 0.5f ) : 0;
+		p->light[i] = (unsigned short)Com_Clamp( 0, 65535, v->lightmap[0][i] * 65535 + 0.5f );
+	}
+	p->normal[0] = (byte)( (int)( acosf( up ) * ( 128 / M_PI ) + 0.5f ) & 255 );
+	p->normal[1] = (byte)( (int)floorf( atan2f( v->normal[1], v->normal[0] ) * ( 128 / M_PI ) + 0.5f ) & 255 );
+	*(int *)p->color = *(const int *)v->color[0];
+}
+#endif
+
 /*
 =================
 R_SubdividePatchToGrid
@@ -459,7 +476,7 @@ srfGridMesh_t *R_SubdividePatchToGrid( int width, int height,
 	MakeMeshNormals( width, height, ctrl );
 
 	// copy the results out to a grid
-	grid = (struct srfGridMesh_s *) R_Hunk_Alloc( (width * height - 1) * sizeof( drawVert_t ) + sizeof( *grid ), qtrue );
+	grid = (struct srfGridMesh_s *) R_Hunk_Alloc( (width * height - 1) * sizeof( grid->verts[0] ) + sizeof( *grid ), qtrue );
 
 	grid->widthLodError = (float *) R_Hunk_Alloc( width * 4, qfalse );
 	memcpy( grid->widthLodError, errorTable[0], width * 4 );
@@ -470,11 +487,29 @@ srfGridMesh_t *R_SubdividePatchToGrid( int width, int height,
 	grid->width = width;
 	grid->height = height;
 	grid->surfaceType = SF_GRID;
+#ifdef JK_PORT
+	for ( k = 0 ; k < 2 ; k++ ) {
+		float low = ctrl[0][0].st[k], high = low;
+		for ( j = 0 ; j < height ; j++ ) {
+			for ( i = 0 ; i < width ; i++ ) {
+				low = Q_min( low, ctrl[j][i].st[k] );
+				high = Q_max( high, ctrl[j][i].st[k] );
+			}
+		}
+		grid->st.base[k] = low;
+		grid->st.step[k] = ( high - low ) / 65535;
+	}
+#endif
 	ClearBounds( grid->meshBounds[0], grid->meshBounds[1] );
 	for ( i = 0 ; i < width ; i++ ) {
 		for ( j = 0 ; j < height ; j++ ) {
+#ifdef JK_PORT
+			vert = &ctrl[j][i];
+			PackVert( vert, &grid->st, &grid->verts[j*width+i] );
+#else
 			vert = &grid->verts[j*width+i];
 			*vert = ctrl[j][i];
+#endif
 			AddPointToBounds( vert->xyz, grid->meshBounds[0], grid->meshBounds[1] );
 		}
 	}

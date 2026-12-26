@@ -1207,6 +1207,7 @@ void G2_TimingModel(boneInfo_t &bone,int currentTime,int numFramesInFile,int &cu
 //that should be used -rww
 int G2_Add_Bone (const model_t *mod, boneInfo_v &blist, const char *boneName);
 int G2_Find_Bone(CGhoul2Info *ghlInfo, boneInfo_v &blist, const char *boneName);
+#ifndef JK_PORT
 void G2_RagGetAnimMatrix(CGhoul2Info &ghoul2, const int boneNum, mdxaBone_t &matrix, const int frame)
 {
 	mdxaBone_t animMatrix;
@@ -1329,6 +1330,7 @@ void G2_RagGetAnimMatrix(CGhoul2Info &ghoul2, const int boneNum, mdxaBone_t &mat
 
 	matrix = bone.animFrameMatrix;
 }
+#endif
 
 // transform each individual bone's information - making sure to use any override information provided, both for angles and for animations, as
 // well as multiplying each bone's matrix by it's parents matrix
@@ -1872,6 +1874,7 @@ void G2_TransformGhoulBones(boneInfo_v &rootBoneList,mdxaBone_t &rootMatrix, CGh
 	{
 		ghoul2.mBoneCache->mLastTouch=ghoul2.mBoneCache->mLastLastTouch;
 
+#ifndef JK_PORT
 		if(ghoul2.mFlags & GHOUL2_RAG_STARTED)
 		{
 			for (size_t k=0;k<rootBoneList.size();k++)
@@ -1897,6 +1900,7 @@ void G2_TransformGhoulBones(boneInfo_v &rootBoneList,mdxaBone_t &rootMatrix, CGh
 				}
 			}
 		}
+#endif
 
 		ghoul2.mBoneCache->mSmoothFactor=val;
 		ghoul2.mBoneCache->mSmoothingActive=true;
@@ -1995,45 +1999,45 @@ void G2_ProcessSurfaceBolt2(CBoneCache &boneCache, const mdxmSurface_t *surface,
 		float fTotalWeight = 0.0f;
 		int iNumWeights = G2_GetVertWeights( vert0 );
  		for ( k = 0 ; k < iNumWeights ; k++ )
- 		{
+ 		{ MDX_UNPACK( vert0 )
 			int		iBoneIndex	= G2_GetVertBoneIndex( vert0, k );
 			float	fBoneWeight	= G2_GetVertBoneWeight( vert0, k, fTotalWeight, iNumWeights );
 
 			const mdxaBone_t &bone=boneCache.Eval(piBoneReferences[iBoneIndex]);
 
-			pTri[0][0] += fBoneWeight * ( DotProduct( bone.matrix[0], vert0->vertCoords ) + bone.matrix[0][3] );
- 			pTri[0][1] += fBoneWeight * ( DotProduct( bone.matrix[1], vert0->vertCoords ) + bone.matrix[1][3] );
- 			pTri[0][2] += fBoneWeight * ( DotProduct( bone.matrix[2], vert0->vertCoords ) + bone.matrix[2][3] );
+			pTri[0][0] += fBoneWeight * ( DotProduct( bone.matrix[0], vertCoords ) + bone.matrix[0][3] );
+ 			pTri[0][1] += fBoneWeight * ( DotProduct( bone.matrix[1], vertCoords ) + bone.matrix[1][3] );
+ 			pTri[0][2] += fBoneWeight * ( DotProduct( bone.matrix[2], vertCoords ) + bone.matrix[2][3] );
 		}
 
 //		w = vert1->weights;
 		fTotalWeight = 0.0f;
 		iNumWeights = G2_GetVertWeights( vert1 );
  		for ( k = 0 ; k < iNumWeights ; k++)
- 		{
+ 		{ MDX_UNPACK( vert1 )
 			int		iBoneIndex	= G2_GetVertBoneIndex( vert1, k );
 			float	fBoneWeight	= G2_GetVertBoneWeight( vert1, k, fTotalWeight, iNumWeights );
 
 			const mdxaBone_t &bone=boneCache.Eval(piBoneReferences[iBoneIndex]);
 
-      pTri[1][0] += fBoneWeight * ( DotProduct( bone.matrix[0], vert1->vertCoords ) + bone.matrix[0][3] );
- 			pTri[1][1] += fBoneWeight * ( DotProduct( bone.matrix[1], vert1->vertCoords ) + bone.matrix[1][3] );
- 			pTri[1][2] += fBoneWeight * ( DotProduct( bone.matrix[2], vert1->vertCoords ) + bone.matrix[2][3] );
+      pTri[1][0] += fBoneWeight * ( DotProduct( bone.matrix[0], vertCoords ) + bone.matrix[0][3] );
+ 			pTri[1][1] += fBoneWeight * ( DotProduct( bone.matrix[1], vertCoords ) + bone.matrix[1][3] );
+ 			pTri[1][2] += fBoneWeight * ( DotProduct( bone.matrix[2], vertCoords ) + bone.matrix[2][3] );
 		}
 
 //		w = vert2->weights;
 		fTotalWeight = 0.0f;
 		iNumWeights = G2_GetVertWeights( vert2 );
  		for ( k = 0 ; k < iNumWeights ; k++)
- 		{
+ 		{ MDX_UNPACK( vert2 )
 			int		iBoneIndex	= G2_GetVertBoneIndex( vert2, k );
 			float	fBoneWeight	= G2_GetVertBoneWeight( vert2, k, fTotalWeight, iNumWeights );
 
 			const mdxaBone_t &bone=boneCache.Eval(piBoneReferences[iBoneIndex]);
 
-			pTri[2][0] += fBoneWeight * ( DotProduct( bone.matrix[0], vert2->vertCoords ) + bone.matrix[0][3] );
- 			pTri[2][1] += fBoneWeight * ( DotProduct( bone.matrix[1], vert2->vertCoords ) + bone.matrix[1][3] );
-			pTri[2][2] += fBoneWeight * ( DotProduct( bone.matrix[2], vert2->vertCoords ) + bone.matrix[2][3] );
+			pTri[2][0] += fBoneWeight * ( DotProduct( bone.matrix[0], vertCoords ) + bone.matrix[0][3] );
+ 			pTri[2][1] += fBoneWeight * ( DotProduct( bone.matrix[1], vertCoords ) + bone.matrix[1][3] );
+			pTri[2][2] += fBoneWeight * ( DotProduct( bone.matrix[2], vertCoords ) + bone.matrix[2][3] );
 		}
 
    		vec3_t normal;
@@ -2097,6 +2101,7 @@ void G2_ProcessSurfaceBolt2(CBoneCache &boneCache, const mdxmSurface_t *surface,
  			VectorClear( pTri[j] );
  //			w = v->weights;
 
+			MDX_UNPACK( v )
 			const int iNumWeights = G2_GetVertWeights( v );
 
 			float fTotalWeight = 0.0f;
@@ -2107,9 +2112,9 @@ void G2_ProcessSurfaceBolt2(CBoneCache &boneCache, const mdxmSurface_t *surface,
 
 				const mdxaBone_t &bone=boneCache.Eval(piBoneReferences[iBoneIndex]);
 
-				pTri[j][0] += fBoneWeight * ( DotProduct( bone.matrix[0], v->vertCoords ) + bone.matrix[0][3] );
-				pTri[j][1] += fBoneWeight * ( DotProduct( bone.matrix[1], v->vertCoords ) + bone.matrix[1][3] );
-				pTri[j][2] += fBoneWeight * ( DotProduct( bone.matrix[2], v->vertCoords ) + bone.matrix[2][3] );
+				pTri[j][0] += fBoneWeight * ( DotProduct( bone.matrix[0], vertCoords ) + bone.matrix[0][3] );
+				pTri[j][1] += fBoneWeight * ( DotProduct( bone.matrix[1], vertCoords ) + bone.matrix[1][3] );
+				pTri[j][2] += fBoneWeight * ( DotProduct( bone.matrix[2], vertCoords ) + bone.matrix[2][3] );
  			}
 
  			v++;// = (mdxmVertex_t *)&v->weights[/*v->numWeights*/surface->maxVertBoneWeights];
@@ -2921,21 +2926,21 @@ void RB_SurfaceGhoul( CRenderableSurface *surf )
 
 	// first up, sanity check our numbers
 	baseVertex = tess.numVertexes;
-	triangles = (int *) ((byte *)surface + surface->ofsTriangles);
+	const unsigned short *corners = (unsigned short *) ((byte *)surface + surface->ofsTriangles);
 	baseIndex = tess.numIndexes;
 #if 0
 	indexes = surface->numTriangles * 3;
 	for (j = 0 ; j < indexes ; j++) {
-		tess.indexes[baseIndex + j] = baseVertex + triangles[j];
+		tess.indexes[baseIndex + j] = baseVertex + corners[j];
 	}
 	tess.numIndexes += indexes;
 #else
 	indexes = surface->numTriangles; //*3;	//unrolled 3 times, don't multiply
 	tessIndexes = &tess.indexes[baseIndex];
 	for (j = 0 ; j < indexes ; j++) {
-		*tessIndexes++ = baseVertex + *triangles++;
-		*tessIndexes++ = baseVertex + *triangles++;
-		*tessIndexes++ = baseVertex + *triangles++;
+		*tessIndexes++ = baseVertex + *corners++;
+		*tessIndexes++ = baseVertex + *corners++;
+		*tessIndexes++ = baseVertex + *corners++;
 	}
 	tess.numIndexes += indexes*3;
 #endif
@@ -2945,7 +2950,6 @@ void RB_SurfaceGhoul( CRenderableSurface *surf )
 	piBoneReferences = (int*) ((byte*)surface + surface->ofsBoneReferences);
 	baseVertex = tess.numVertexes;
 	v = (mdxmVertex_t *) ((byte *)surface + surface->ofsVerts);
-	pTexCoords = (mdxmVertexTexCoord_t *) &v[numVerts];
 
 //	if (r_ghoul2fastnormals&&r_ghoul2fastnormals->integer==0)
 #if 0
@@ -3001,21 +3005,22 @@ void RB_SurfaceGhoul( CRenderableSurface *surf )
 		const mdxaBone_t *bone2;
 		for ( j = 0; j < numVerts; j++, baseVertex++,v++ )
 		{
+			MDX_UNPACK( v )
 #ifdef JK2_MODE
 			bone = &bones->Eval(piBoneReferences[G2_GetVertBoneIndex( v, 0 )]);
 #else
 			bone = &bones->EvalRender(piBoneReferences[G2_GetVertBoneIndex( v, 0 )]);
 #endif // JK2_MODE
 			int iNumWeights = G2_GetVertWeights( v );
-			tess.normal[baseVertex][0] = DotProduct( bone->matrix[0], v->normal );
-			tess.normal[baseVertex][1] = DotProduct( bone->matrix[1], v->normal );
-			tess.normal[baseVertex][2] = DotProduct( bone->matrix[2], v->normal );
+			tess.normal[baseVertex][0] = DotProduct( bone->matrix[0], normal );
+			tess.normal[baseVertex][1] = DotProduct( bone->matrix[1], normal );
+			tess.normal[baseVertex][2] = DotProduct( bone->matrix[2], normal );
 
 			if (iNumWeights==1)
 			{
-				tess.xyz[baseVertex][0] = ( DotProduct( bone->matrix[0], v->vertCoords ) + bone->matrix[0][3] );
-				tess.xyz[baseVertex][1] = ( DotProduct( bone->matrix[1], v->vertCoords ) + bone->matrix[1][3] );
-				tess.xyz[baseVertex][2] = ( DotProduct( bone->matrix[2], v->vertCoords ) + bone->matrix[2][3] );
+				tess.xyz[baseVertex][0] = ( DotProduct( bone->matrix[0], vertCoords ) + bone->matrix[0][3] );
+				tess.xyz[baseVertex][1] = ( DotProduct( bone->matrix[1], vertCoords ) + bone->matrix[1][3] );
+				tess.xyz[baseVertex][2] = ( DotProduct( bone->matrix[2], vertCoords ) + bone->matrix[2][3] );
 			}
 			else
 			{
@@ -3035,22 +3040,22 @@ void RB_SurfaceGhoul( CRenderableSurface *surf )
 					v[2]*(w*(bone->matrix[0][2]-bone2->matrix[0][2])+bone2->matrix[0][2])+
 					w*(bone->matrix[0][3]-bone2->matrix[0][3]) + bone2->matrix[0][3];
 					*/
-					t1 = ( DotProduct( bone->matrix[0], v->vertCoords ) + bone->matrix[0][3] );
-					t2 = ( DotProduct( bone2->matrix[0], v->vertCoords ) + bone2->matrix[0][3] );
+					t1 = ( DotProduct( bone->matrix[0], vertCoords ) + bone->matrix[0][3] );
+					t2 = ( DotProduct( bone2->matrix[0], vertCoords ) + bone2->matrix[0][3] );
 					tess.xyz[baseVertex][0] = fBoneWeight * (t1-t2) + t2;
-					t1 = ( DotProduct( bone->matrix[1], v->vertCoords ) + bone->matrix[1][3] );
-					t2 = ( DotProduct( bone2->matrix[1], v->vertCoords ) + bone2->matrix[1][3] );
+					t1 = ( DotProduct( bone->matrix[1], vertCoords ) + bone->matrix[1][3] );
+					t2 = ( DotProduct( bone2->matrix[1], vertCoords ) + bone2->matrix[1][3] );
 					tess.xyz[baseVertex][1] = fBoneWeight * (t1-t2) + t2;
-					t1 = ( DotProduct( bone->matrix[2], v->vertCoords ) + bone->matrix[2][3] );
-					t2 = ( DotProduct( bone2->matrix[2], v->vertCoords ) + bone2->matrix[2][3] );
+					t1 = ( DotProduct( bone->matrix[2], vertCoords ) + bone->matrix[2][3] );
+					t2 = ( DotProduct( bone2->matrix[2], vertCoords ) + bone2->matrix[2][3] );
 					tess.xyz[baseVertex][2] = fBoneWeight * (t1-t2) + t2;
 				}
 				else
 				{
 
-					tess.xyz[baseVertex][0] = fBoneWeight * ( DotProduct( bone->matrix[0], v->vertCoords ) + bone->matrix[0][3] );
-					tess.xyz[baseVertex][1] = fBoneWeight * ( DotProduct( bone->matrix[1], v->vertCoords ) + bone->matrix[1][3] );
-					tess.xyz[baseVertex][2] = fBoneWeight * ( DotProduct( bone->matrix[2], v->vertCoords ) + bone->matrix[2][3] );
+					tess.xyz[baseVertex][0] = fBoneWeight * ( DotProduct( bone->matrix[0], vertCoords ) + bone->matrix[0][3] );
+					tess.xyz[baseVertex][1] = fBoneWeight * ( DotProduct( bone->matrix[1], vertCoords ) + bone->matrix[1][3] );
+					tess.xyz[baseVertex][2] = fBoneWeight * ( DotProduct( bone->matrix[2], vertCoords ) + bone->matrix[2][3] );
 
 					fTotalWeight=fBoneWeight;
 					for (k=1; k < iNumWeights-1 ; k++)
@@ -3064,9 +3069,9 @@ void RB_SurfaceGhoul( CRenderableSurface *surf )
 						fBoneWeight = G2_GetVertBoneWeightNotSlow( v, k);
 						fTotalWeight += fBoneWeight;
 
-						tess.xyz[baseVertex][0] += fBoneWeight * ( DotProduct( bone->matrix[0], v->vertCoords ) + bone->matrix[0][3] );
-						tess.xyz[baseVertex][1] += fBoneWeight * ( DotProduct( bone->matrix[1], v->vertCoords ) + bone->matrix[1][3] );
-						tess.xyz[baseVertex][2] += fBoneWeight * ( DotProduct( bone->matrix[2], v->vertCoords ) + bone->matrix[2][3] );
+						tess.xyz[baseVertex][0] += fBoneWeight * ( DotProduct( bone->matrix[0], vertCoords ) + bone->matrix[0][3] );
+						tess.xyz[baseVertex][1] += fBoneWeight * ( DotProduct( bone->matrix[1], vertCoords ) + bone->matrix[1][3] );
+						tess.xyz[baseVertex][2] += fBoneWeight * ( DotProduct( bone->matrix[2], vertCoords ) + bone->matrix[2][3] );
 					}
 
 #ifdef JK2_MODE
@@ -3076,14 +3081,14 @@ void RB_SurfaceGhoul( CRenderableSurface *surf )
 #endif // JK2_MODE
 					fBoneWeight	= 1.0f-fTotalWeight;
 
-					tess.xyz[baseVertex][0] += fBoneWeight * ( DotProduct( bone->matrix[0], v->vertCoords ) + bone->matrix[0][3] );
-					tess.xyz[baseVertex][1] += fBoneWeight * ( DotProduct( bone->matrix[1], v->vertCoords ) + bone->matrix[1][3] );
-					tess.xyz[baseVertex][2] += fBoneWeight * ( DotProduct( bone->matrix[2], v->vertCoords ) + bone->matrix[2][3] );
+					tess.xyz[baseVertex][0] += fBoneWeight * ( DotProduct( bone->matrix[0], vertCoords ) + bone->matrix[0][3] );
+					tess.xyz[baseVertex][1] += fBoneWeight * ( DotProduct( bone->matrix[1], vertCoords ) + bone->matrix[1][3] );
+					tess.xyz[baseVertex][2] += fBoneWeight * ( DotProduct( bone->matrix[2], vertCoords ) + bone->matrix[2][3] );
 				}
 			}
 
-			tess.texCoords[baseVertex][0][0] = pTexCoords[j].texCoords[0];
-			tess.texCoords[baseVertex][0][1] = pTexCoords[j].texCoords[1];
+			tess.texCoords[baseVertex][0][0] = MDX_ST( v, 0 );
+			tess.texCoords[baseVertex][0][1] = MDX_ST( v, 1 );
 		}
 #if 0
 	}

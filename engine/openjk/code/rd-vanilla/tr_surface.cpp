@@ -1288,8 +1288,8 @@ RB_SurfaceMesh
 void RB_SurfaceMesh(md3Surface_t *surface) {
 	int				j;
 	float			backlerp;
-	int				*triangles;
-	float			*texCoords;
+	const unsigned short *triangles;
+	const short		*texCoords;
 	int				indexes;
 	int				Bob, Doug;
 	int				numVerts;
@@ -1304,7 +1304,7 @@ void RB_SurfaceMesh(md3Surface_t *surface) {
 
 	LerpMeshVertexes (surface, backlerp);
 
-	triangles = (int *) ((byte *)surface + surface->ofsTriangles);
+	triangles = (const unsigned short *) ((byte *)surface + surface->ofsTriangles);
 	indexes = surface->numTriangles * 3;
 	Bob = tess.numIndexes;
 	Doug = tess.numVertexes;
@@ -1313,12 +1313,13 @@ void RB_SurfaceMesh(md3Surface_t *surface) {
 	}
 	tess.numIndexes += indexes;
 
-	texCoords = (float *) ((byte *)surface + surface->ofsSt);
+	texCoords = (const short *) ((byte *)surface + surface->ofsSt);
 
+	const float scale = 1.0f / ( 1024 >> surface->flags );		// models.py
 	numVerts = surface->numVerts;
 	for ( j = 0; j < numVerts; j++ ) {
-		tess.texCoords[Doug + j][0][0] = texCoords[j*2+0];
-		tess.texCoords[Doug + j][0][1] = texCoords[j*2+1];
+		tess.texCoords[Doug + j][0][0] = texCoords[j*2+0] * scale;
+		tess.texCoords[Doug + j][0][1] = texCoords[j*2+1] * scale;
 		// FIXME: fill in lightmapST for completeness?
 	}
 
@@ -1475,6 +1476,10 @@ void RB_SurfaceGrid( srfGridMesh_t *cv ) {
 	int		dlightBits;
 	int		*vDlightBits;
 
+#ifdef JK_PORT
+	drawVert_t unpacked;
+	dv = &unpacked;
+#endif
 	dlightBits = cv->dlightBits;
 	tess.dlightBits |= dlightBits;
 
@@ -1544,8 +1549,12 @@ void RB_SurfaceGrid( srfGridMesh_t *cv ) {
 
 		for ( i = 0 ; i < rows ; i++ ) {
 			for ( j = 0 ; j < lodWidth ; j++ ) {
+#ifdef JK_PORT
+				R_UnpackVert( cv->verts + heightTable[ used + i ] * cv->width + widthTable[ j ], &cv->st, &unpacked );
+#else
 				dv = cv->verts + heightTable[ used + i ] * cv->width
 					+ widthTable[ j ];
+#endif
 
 				xyz[0] = dv->xyz[0];
 				xyz[1] = dv->xyz[1];

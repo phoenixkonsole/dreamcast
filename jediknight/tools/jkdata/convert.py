@@ -18,7 +18,7 @@ from .level import level
 from .textures import texture
 
 PICTURES = (".tga", ".jpg", ".png")
-KINDS = {".bsp": "level", ".glm": "figure", ".gla": "movements"}
+KINDS = {".bsp": "level", ".glm": "figure", ".gla": "movements", ".md3": "thing"}
 STORED = (".mdp", ".jkx", ".wav")        # the engine reads from the middle of .mdp; the others are packed already
 
 
@@ -43,6 +43,8 @@ def one(job):
             return level(new, data)
         if kind == "figure":
             return models.figure(new, data)
+        if kind == "thing":
+            return models.thing(new, data)
         if kind == "movements":
             return models.movements(new, data)
         return [(new, data)]
@@ -65,6 +67,8 @@ def plan(z):
             continue
         elif ext == ".md3" and re.search(r"_[123]\.md3$", low) and low[:-6] + ".md3" in names:
             continue        # far away: the triangles are not worth the memory
+        elif re.search(r"^strings/\w+/(keynames|mp_\w+|multiplayer|siege|credits)\.str$", low):
+            continue
         elif ext not in (".roq", ".mp3", ".ifr", ".ffe", ".bak"):
             jobs.append((i.filename, low, KINDS.get(ext, "copy")))
     return jobs + [(n, s + ".jkx", "picture") for s, n in pictures.items()]
@@ -111,6 +115,18 @@ def shaders(data, pictures, used):
     return ("\n".join(keep) + "\n").encode("latin-1")
 
 
+TEXTS = r"menus_(yes|no|waitingforkey|entertochange|mylanguage)$"      # the only ones of the menus the engine asks for
+
+
+def texts(name, data):
+    """The texts are all in memory all the time, with a table entry each."""
+    head, *entries = re.split(r"^(?=REFERENCE\s)", data.decode("latin-1"), flags=re.M)
+    if name.endswith("/menus.str"):
+        end = "ENDMARKER\n" if "ENDMARKER" in data.decode("latin-1") else ""
+        entries = [e for e in entries if re.match(TEXTS, "menus_" + e.split()[1].lower())] + [end]
+    return (head + "".join(entries)).encode("latin-1")
+
+
 def which(z):
     return "jk2" if "maps/demo.bsp" in {n.lower() for n in z.namelist()} else "ja"
 
@@ -130,6 +146,8 @@ def convert_pack(source, target, workers=None, report=lambda done, total: None, 
                 else:
                     if name.endswith(".shader"):
                         data = shaders(data, pictures, used)
+                    if name.endswith(".str"):
+                        data = texts(name, data)
                     out.writestr(zipfile.ZipInfo(name, (2002, 1, 1, 0, 0, 0)), data, zipfile.ZIP_STORED if name.endswith(STORED) else zipfile.ZIP_DEFLATED)
             report(n + 1, len(jobs))
         for name, text in menus.files(game).items():

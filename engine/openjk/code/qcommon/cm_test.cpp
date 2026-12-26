@@ -507,9 +507,26 @@ void CM_ForgetVis( void ) {
 		visRow[i] = -1;
 	}
 }
+/* All of it is in the slow memory (jk_local.h) if there is room. */
+#include "../../../../jediknight/sys/jk_slow.h"
+static byte *visSlow;
+static int visSize;
+void CM_SlowVis( clipMap_t *cm, const byte *data, int size ) {
+	size = ( size + 3 ) & ~3;
+	visSize = size;
+	cm->visibility = NULL;
+	visSlow = (byte *)JK_SlowAlloc( JK_SLOW_VIS, size );
+	if ( visSlow ) {
+		JK_SlowWrite( visSlow, data, size );
+	} else {
+		cm->visibility = (byte *)Z_Malloc( size, TAG_BSP, qfalse );
+		memcpy( cm->visibility, data, size );
+	}
+}
 static byte *CM_UnpackVis( int cluster ) {
+	static byte row[2 * sizeof( visRows[0] ) + 8] __attribute__( ( aligned( 4 ) ) );
 	const int *table = (const int *)cmg.visibility + 1;		// behind VIS_PACKED
-	const byte *in = (const byte *)( table + cmg.numClusters ) + table[cluster];
+	const byte *in = (const byte *)( table + cmg.numClusters ) + ( visSlow ? 0 : table[cluster] );
 	byte *out, *end;
 	int i;
 	for ( i = 0; i < VIS_ROWS; i++ ) {
@@ -523,6 +540,14 @@ static byte *CM_UnpackVis( int cluster ) {
 	i = visNext;
 	visNext = ( visNext + 1 ) % VIS_ROWS;
 	visRow[i] = cluster;
+	if ( visSlow ) {
+		int at, from;
+		JK_SlowRead( &at, visSlow + 4 + cluster * 4, 4 );
+		at += 4 + cmg.numClusters * 4;
+		from = at & ~3;
+		JK_SlowRead( row, visSlow + from, Q_min( (int)sizeof( row ), visSize - from ) );
+		in = row + at - from;
+	}
 	out = visRows[i];
 	for ( end = out + cmg.clusterBytes; out < end; ) {
 		if ( ( *out++ = *in++ ) == 0 ) {

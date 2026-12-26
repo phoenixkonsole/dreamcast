@@ -23,7 +23,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/hd/demo" "$work/ld"
 sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
-ln -s "$data/demo/assets0.pk3" "$work/hd/demo/"
+for f in assets0.pk3 sound.bnk music; do [[ ! -e $data/demo/$f ]] || ln -s "$data/demo/$f" "$work/hd/demo/"; done
 [[ -z ${4:-} ]] || echo "$4" > "$work/hd/jk.cmd"
 [[ -z ${5:-} ]] || echo -n "$5" > "$work/hd/jk.steps"
 "$makeip" -f -g "JEDI KNIGHT TEST" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null

@@ -347,12 +347,22 @@ int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projectio
 
 					const int numClipPoints = 3;
 
+#ifdef JK_PORT
+					drawVert_t dv[4];		// the corners of the field
+					R_UnpackVert( cv->verts + m * cv->width + n, &cv->st, &dv[0] );
+					R_UnpackVert( cv->verts + m * cv->width + n + 1, &cv->st, &dv[1] );
+					R_UnpackVert( cv->verts + ( m + 1 ) * cv->width + n, &cv->st, &dv[2] );
+					R_UnpackVert( cv->verts + ( m + 1 ) * cv->width + n + 1, &cv->st, &dv[3] );
+#define BELOW 2
+#else
 					const drawVert_t * const dv = cv->verts + m * cv->width + n;
+#define BELOW cv->width
+#endif
 
 					VectorCopy(dv[0].xyz, clipPoints[0][0]);
 					VectorMA(clipPoints[0][0], MARKER_OFFSET, dv[0].normal, clipPoints[0][0]);
-					VectorCopy(dv[cv->width].xyz, clipPoints[0][1]);
-					VectorMA(clipPoints[0][1], MARKER_OFFSET, dv[cv->width].normal, clipPoints[0][1]);
+					VectorCopy(dv[BELOW].xyz, clipPoints[0][1]);
+					VectorMA(clipPoints[0][1], MARKER_OFFSET, dv[BELOW].normal, clipPoints[0][1]);
 					VectorCopy(dv[1].xyz, clipPoints[0][2]);
 					VectorMA(clipPoints[0][2], MARKER_OFFSET, dv[1].normal, clipPoints[0][2]);
 					// check the normal of this triangle
@@ -375,10 +385,10 @@ int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projectio
 
 					VectorCopy(dv[1].xyz, clipPoints[0][0]);
 					VectorMA(clipPoints[0][0], MARKER_OFFSET, dv[1].normal, clipPoints[0][0]);
-					VectorCopy(dv[cv->width].xyz, clipPoints[0][1]);
-					VectorMA(clipPoints[0][1], MARKER_OFFSET, dv[cv->width].normal, clipPoints[0][1]);
-					VectorCopy(dv[cv->width+1].xyz, clipPoints[0][2]);
-					VectorMA(clipPoints[0][2], MARKER_OFFSET, dv[cv->width+1].normal, clipPoints[0][2]);
+					VectorCopy(dv[BELOW].xyz, clipPoints[0][1]);
+					VectorMA(clipPoints[0][1], MARKER_OFFSET, dv[BELOW].normal, clipPoints[0][1]);
+					VectorCopy(dv[BELOW+1].xyz, clipPoints[0][2]);
+					VectorMA(clipPoints[0][2], MARKER_OFFSET, dv[BELOW+1].normal, clipPoints[0][2]);
 					// check the normal of this triangle
 					VectorSubtract(clipPoints[0][0], clipPoints[0][1], v1);
 					VectorSubtract(clipPoints[0][2], clipPoints[0][1], v2);

@@ -102,7 +102,7 @@ void SFxHelper::CloseFile( fileHandle_t fh )
 }
 
 //------------------------------------------------------
-void SFxHelper::PlaySound( vec3_t org, int entityNum, int entchannel, int sfxHandle )
+void SFxHelper::PlaySound( vec3_t org, int entityNum, int entchannel, sfxHandle_t sfxHandle )
 {
 	cgi_S_StartSound( org, entityNum, entchannel, sfxHandle );
 }

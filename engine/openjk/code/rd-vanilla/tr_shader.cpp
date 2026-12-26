@@ -3807,7 +3807,7 @@ static void ScanAndLoadShaderFiles( void )
 
 #ifdef JK_PORT
 	{
-		s_shaderText = (char *)JK_SlowAlloc( SLOW_SHADERS, sum + numShaderFiles * 4 + 8 );
+		s_shaderText = (char *)JK_SlowAlloc( JK_SLOW_SHADERS, sum + numShaderFiles * 4 + 8 );
 		const bool slow = s_shaderText != NULL;
 		if ( !slow ) {
 			s_shaderText = (char *)R_Hunk_Alloc( sum + numShaderFiles * 4 + 8, qfalse );

@@ -12,6 +12,57 @@ import numpy as np
 FINE = re.compile(r"finger|thumb|index|middle|ring|pinky|digit|brow|eye|lip|jaw|cheek|face|blink", re.I)
 
 
+def short(values, scale):
+    v = np.round(np.nan_to_num(values) * scale)
+    if len(v) and np.abs(v).max() > 32767:
+        raise ValueError("too large to be packed")
+    return v.astype("<i2")
+
+
+def texture_places(st, scale):
+    """Whole repetitions make no difference: they go, as far as the corners have them in common."""
+    st = np.nan_to_num(st)
+    return short(st - np.floor(st.min(0)) if len(st) and np.abs(st).max() * scale > 32767 else st, scale)
+
+
+def thing(name, data):
+    """MD3: 16-bit indexes and texture places."""
+    head = list(struct.unpack_from("<4si64s9i", data))
+    if head[:2] != [b"IDP3", 15]:
+        raise ValueError("unknown model")
+    surfaces, first = head[6], head[10]
+    out, p = [], first
+    for _ in range(surfaces):
+        h = list(struct.unpack_from("<4s64s10i", data, p))
+        frames, shaders, verts, triangles, at_tri, at_sh, at_st, at_xyz, end = h[3:]
+        st = np.frombuffer(data, "<f4", 2 * verts, p + at_st).reshape(-1, 2)
+        for h[2] in range(8):           # the flags: how much coarser
+            try:
+                st = texture_places(st, 1024 >> h[2]).tobytes()
+                break
+            except ValueError:
+                pass
+        parts = [data[p + at_sh:p + at_sh + 68 * shaders],
+                 np.frombuffer(data, "<i4", 3 * triangles, p + at_tri).astype("<u2").tobytes(),
+                 st,
+                 data[p + at_xyz:p + at_xyz + 8 * verts * frames]]
+        places, at = [], 108
+        for i, x in enumerate(parts):
+            parts[i] = x + b"\0" * (-len(x) % 4)
+            places.append(at)
+            at += len(parts[i])
+        h[7], h[8], h[9], h[10], h[11] = places[1], places[0], places[2], places[3], at
+        out.append(struct.pack("<4s64s10i", *h) + b"".join(parts))
+        p += end
+    if head[11] != p or max(head[8], head[9]) > first:
+        raise ValueError("unknown order")
+    head[1], head[11] = 16, first + sum(map(len, out))
+    return [(name, struct.pack("<4si64s9i", *head) + data[struct.calcsize("<4si64s9i"):first] + b"".join(out))]
+
+
+VERTEX = np.dtype([("xyz", "<i2", 3), ("n", "i1", 3), ("w", "u1", 3), ("bones", "<u4"), ("st", "<i2", 2)])
+
+
 def figure(name, data):
     """One level of detail: about 1000 triangles for a figure (jedi_* have several heads and clothes, of
     which the game shows one), 350 for a weapon."""
@@ -32,13 +83,28 @@ def figure(name, data):
     limit = 400 if "/weapons2/" in name or "/items/" in name else 1500
     pick = next((f for f in found if f[0] <= limit), found[min(2, lods - 1)])
     at = head[7]
-    lod = bytearray(data[pick[1]:pick[1] + pick[2]])
-    p = 4 + 4 * surfaces
-    for _ in range(surfaces):       # ofsHeader: the way back to the head of the file
-        struct.pack_into("<i", lod, p + 8, -(at + p))
-        p += struct.unpack_from("<i", lod, p + 36)[0]
-    head[6], head[10] = 1, at + len(lod)
-    return [(name, struct.pack("<4si64s64s7i", *head) + data[struct.calcsize("<4si64s64s7i"):at] + bytes(lod))]
+    p, out, offsets = pick[1] + 4 + 4 * surfaces, [], []
+    for _ in range(surfaces):
+        s = list(struct.unpack_from("<10i", data, p))   # ident index header verts at triangles at bones at end
+        n = s[3]
+        old = np.frombuffer(data, np.dtype([("n", "<f4", 3), ("xyz", "<f4", 3), ("bones", "<u4"), ("w", "u1", 4)]), n, p + s[4])
+        v = np.zeros(n, VERTEX)
+        v["xyz"], v["n"], v["w"], v["bones"] = short(old["xyz"], 64), np.round(np.clip(old["n"], -1, 1) * 127), old["w"][:, :3], old["bones"]
+        v["st"] = texture_places(np.frombuffer(data, "<f4", 2 * n, p + s[4] + 32 * n).reshape(-1, 2), 2048)
+        t = np.frombuffer(data, "<i4", 3 * s[5], p + s[6]).astype("<u2").tobytes()
+        t += b"\0" * (-len(t) % 4)
+        end = p + s[9]
+        bone = data[p + s[8]:p + s[8] + 4 * s[7]]
+        place = 4 + 4 * surfaces + sum(map(len, out))
+        offsets.append(place - 4)
+        # ofsHeader: the way back to the head of the file
+        s[2], s[6], s[4], s[8] = -(at + place), 40, 40 + len(t), 40 + len(t) + 20 * n
+        s[9] = s[8] + len(bone)
+        out.append(struct.pack("<10i", *s) + t + v.tobytes() + bone)
+        p = end
+    lod = struct.pack(f"<{surfaces + 1}i", 4 + 4 * surfaces + sum(map(len, out)), *offsets) + b"".join(out)
+    head[1], head[6], head[10] = 7, 1, at + len(lod)
+    return [(name, struct.pack("<4si64s64s7i", *head) + data[struct.calcsize("<4si64s64s7i"):at] + lod)]
 
 
 def bones(data, count):

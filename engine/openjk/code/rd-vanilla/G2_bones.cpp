@@ -1047,6 +1047,16 @@ qboolean G2_Stop_Bone_Angles(CGhoul2Info *ghlInfo, boneInfo_v &blist, const char
 }
 
 //rww - RAGDOLL_BEGIN
+#ifdef JK_PORT
+/* No rag dolls: their fields make a bone five times as large. */
+void G2_ResetRagDoll(CGhoul2Info_v &ghoul2V) {}
+void G2_SetRagDoll(CGhoul2Info_v &ghoul2V,CRagDollParams *parms) {}
+void G2_SetRagDollBullet(CGhoul2Info &ghoul2,const vec3_t rayStart,const vec3_t hit) {}
+void G2_Animate_Bone_List(CGhoul2Info_v &ghoul2, const int currentTime, const int index,CRagDollUpdateParams *params) {}
+void G2_InitIK(CGhoul2Info_v &ghoul2V, sharedRagDollUpdateParams_t *parms, int time, const mdxaHeader_t *mod_a, int model) {}
+qboolean G2_SetBoneIKState(CGhoul2Info_v &ghoul2, int time, const char *boneName, int ikState, sharedSetBoneIKStateParams_t *params) { return qfalse; }
+qboolean G2_IKMove(CGhoul2Info_v &ghoul2, int time, sharedIKMoveParams_t *params) { return qfalse; }
+#else
 /*
 
 
@@ -4756,11 +4766,15 @@ qboolean G2_IKMove(CGhoul2Info_v &ghoul2, int time, sharedIKMoveParams_t *params
 	return qtrue;
 }
 
+#endif
+
 // set the bone list to all unused so the bone transformation routine ignores it.
 void G2_Init_Bone_List(boneInfo_v &blist, int numBones)
 {
 	blist.clear();
+#ifndef JK_PORT
 	blist.reserve(numBones);
+#endif
 }
 
 int	G2_Get_Bone_Index(CGhoul2Info *ghoul2, const char *boneName, qboolean bAddIfNotFound)
@@ -4777,8 +4791,10 @@ int	G2_Get_Bone_Index(CGhoul2Info *ghoul2, const char *boneName, qboolean bAddIf
 
 void G2_FreeRag(void)
 {
+#ifndef JK_PORT
 	if(rag) {
 		delete rag;
 		rag = NULL;
 	}
+#endif
 }

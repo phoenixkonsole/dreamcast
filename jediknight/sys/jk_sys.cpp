@@ -280,8 +280,8 @@ void JK_Steps( void ) {
 }
 
 void JK_Memory( const char *what ) {
-	int JK_StackFree( void ), JK_HeapLeft( void );
-	printf( "[JK] %s: heap %i KB used, %i KB left, stack %i KB free\n", what, JK_HeapUsed() / 1024, JK_HeapLeft() / 1024, JK_StackFree() / 1024 );
+	int JK_StackFree( void ), JK_HeapLeft( void ), JK_ZoneUsed( void );
+	printf( "[JK] %s: heap %i KB used (zone %i), %i KB left, stack %i KB free\n", what, JK_HeapUsed() / 1024, JK_ZoneUsed() / 1024, JK_HeapLeft() / 1024, JK_StackFree() / 1024 );
 	fflush( stdout );
 }
 

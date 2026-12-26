@@ -10,7 +10,7 @@
 #include "jk_texture.h"
 
 #ifndef JK_BLEND_KB
-#define JK_BLEND_KB 512
+#define JK_BLEND_KB 384
 #endif
 #define MAXTEX 1280
 
