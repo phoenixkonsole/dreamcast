@@ -26,7 +26,7 @@ int drawBones(int count);                       // number of the first one, -1: 
 void drawBone(int number, const float bone[4][3]);
 // map: bone of the mesh -> bone of the figure; stays valid until drawEnd
 void drawFigurePart(int surface, int material, int bones, const uint8_t *map, const float light[3]);
-extern int drawMark;                     // -1, or a number for the lowest 8 lines: 20 bits, for tools/steady.py
+extern int (*drawMark)();                // gives a number for the lowest 8 lines: 20 bits, for tools/steady.py
 void drawEnd(void (*layers)(const Vec camera[3], Vec eye), void (*handOver)());    // "layers" draws with the following:
 // a small picture in the world, corners top left, top right, bottom left, bottom right
 void drawSprite(const Sprite &s, const Vec corner[4], uint32_t argb, bool near, float closer);

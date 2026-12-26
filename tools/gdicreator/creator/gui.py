@@ -9,7 +9,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, browser, build, demo, descent3, games, lang, qrx, sam
+from . import COPYRIGHT, VERSION, browser, build, demo, descent3, games, lang, qrx, renegade, rtcw, sam, tdm
 from .lang import tr
 
 
@@ -48,15 +48,21 @@ class App(tk.Tk):
         extra = ttk.Frame(f)
         extra.grid(row=4, column=1, columnspan=2, sticky="ew", padx=(6, 0))
         self.fetch = self.label(ttk.Button(extra, command=self.start_demo), "Download the free Doom 3 demo …")
-        self.fetch.grid(row=0, column=0, columnspan=2, sticky="w")
+        self.fetch.grid(row=0, column=0, sticky="w")
+        self.fetch_tdm = self.label(ttk.Button(extra, command=self.start_tdm), "Download The Dark Mod (free) …")
+        self.fetch_tdm.grid(row=0, column=1, padx=6, sticky="w")
         self.web = self.label(ttk.Button(extra, command=self.start_browser), "Make a browser disc")
         self.web.grid(row=1, column=0, pady=(4, 0), sticky="w")
         self.qrx = self.label(ttk.Button(extra, command=self.ask_qrx), "Make a QRX OS One disc …")
         self.qrx.grid(row=1, column=1, padx=6, pady=(4, 0), sticky="w")
         self.d3 = self.label(ttk.Button(extra, command=self.start_descent3), "Make a Descent 3 disc (free demo)")
-        self.d3.grid(row=2, column=0, columnspan=2, pady=(4, 0), sticky="w")
+        self.d3.grid(row=2, column=0, pady=(4, 0), sticky="w")
         self.sam = self.label(ttk.Button(extra, command=self.start_sam_demo), "Download the free Serious Sam demo …")
-        self.sam.grid(row=3, column=0, columnspan=2, pady=(4, 0), sticky="w")
+        self.sam.grid(row=2, column=1, padx=6, pady=(4, 0), sticky="w")
+        self.wolf = self.label(ttk.Button(extra, command=self.start_rtcw), "Make a Return to Castle Wolfenstein disc (free demo) …")
+        self.wolf.grid(row=3, column=0, columnspan=2, pady=(4, 0), sticky="w")
+        self.renegade = self.label(ttk.Button(extra, command=self.start_renegade), "Make a C&C Renegade disc (free demo) …")
+        self.renegade.grid(row=4, column=0, columnspan=2, pady=(4, 0), sticky="w")
         self.qrx_window = None
         box = self.label(ttk.LabelFrame(f, padding=8), "Output")
         box.grid(row=5, columnspan=3, sticky="ew", pady=8)
@@ -180,7 +186,7 @@ class App(tk.Tk):
     def begin(self, work, *args):
         self.stop.clear()
         self.running = True
-        self.fetch["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.sam["state"] = "disabled"
+        self.fetch["state"] = self.fetch_tdm["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.wolf["state"] = self.renegade["state"] = self.sam["state"] = "disabled"
         self.label(self.button, "Cancel")
         threading.Thread(target=self.guarded, args=(work, *args), daemon=True).start()
 
@@ -215,6 +221,32 @@ class App(tk.Tk):
                               line=lambda t: put(("line", t)), cancelled=self.stop.is_set)
         put(("done", tr("Done") + ":\n" + "\n".join(made)))
 
+    def start_rtcw(self):
+        formats = [k for k, v in self.formats.items() if v.get()]
+        if not self.target.get() or not formats:
+            messagebox.showinfo("Dreamcast", tr("Please choose an output folder and at least one output."))
+            return
+        self.begin(self.work_rtcw, self.target.get(), formats)
+
+    def work_rtcw(self, target, formats):
+        put = self.messages.put
+        made = rtcw.build("", target, formats, progress=lambda p, t: put(("progress", p, t)), line=lambda t: put(("line", t)),
+                          cancelled=self.stop.is_set, accept=self.accept)
+        put(("done", tr("Done") + ":\n" + "\n".join(made)))
+
+    def start_renegade(self):
+        formats = [k for k, v in self.formats.items() if v.get()]
+        if not self.target.get() or not formats:
+            messagebox.showinfo("Dreamcast", tr("Please choose an output folder and at least one output."))
+            return
+        self.begin(self.work_renegade, self.target.get(), formats)
+
+    def work_renegade(self, target, formats):
+        put = self.messages.put
+        made = renegade.build("", target, formats, progress=lambda p, t: put(("progress", p, t)), line=lambda t: put(("line", t)),
+                          cancelled=self.stop.is_set, accept=self.accept)
+        put(("done", tr("Done") + ":\n" + "\n".join(made)))
+
     def ask_qrx(self):
         if self.qrx_window and self.qrx_window.winfo_exists():
             self.qrx_window.lift()
@@ -245,31 +277,40 @@ class App(tk.Tk):
     def start_demo(self):
         path = filedialog.askdirectory(title=tr("Folder for the demo (1 GB of free space needed)"))
         if path:
-            self.begin(self.work_demo, demo.fetch, os.path.join(path, "Doom3Demo"))
+            self.begin(self.work_demo, os.path.join(path, "Doom3Demo"))
+
+    def accept(self, text, title="Licence of the demo"):
+        """shows a licence, called by the thread that works"""
+        answer: queue.Queue = queue.Queue()
+        self.messages.put(("licence", text, answer, tr(title)))
+        while not self.stop.is_set():
+            try:
+                return answer.get(timeout=.2)
+            except queue.Empty:
+                pass
+        return False
 
     def start_sam_demo(self):
         path = filedialog.askdirectory(title=tr("Folder for the demo (200 MB of free space needed)"))
         if path:
-            self.begin(self.work_demo, sam.fetch, path)
+            self.begin(self.work_demo, path, sam)
 
-    def work_demo(self, fetch, folder):
+    def start_tdm(self):
+        path = filedialog.askdirectory(title=tr("Folder for The Dark Mod (2.5 GB of free space needed)"))
+        if path:
+            self.begin(self.work_demo, os.path.join(path, "TheDarkMod200"), tdm)
+
+    def work_demo(self, folder, source=demo):
         put = self.messages.put
 
         def accept(text):
-            answer: queue.Queue = queue.Queue()
-            put(("licence", text, answer))
-            while not self.stop.is_set():
-                try:
-                    return answer.get(timeout=.2)
-                except queue.Empty:
-                    pass
-            return False
-        put(("demo", fetch(folder, accept, lambda p, t: put(("progress", p, t)), lambda t: put(("line", t)),
-                           self.stop.is_set)))
+            return self.accept(text, "Licence of The Dark Mod" if source is tdm else "Licence of the demo")
+        put(("demo", source.fetch(folder, accept, lambda p, t: put(("progress", p, t)), lambda t: put(("line", t)),
+                                self.stop.is_set)))
 
-    def ask_licence(self, text, answer):
+    def ask_licence(self, text, answer, title):
         top = tk.Toplevel(self)
-        top.title(tr("Licence of the demo"))
+        top.title(title)
         top.transient(self)
 
         def close(yes):
@@ -312,7 +353,10 @@ class App(tk.Tk):
             put(("error", str(e)))
         except Exception as e:
             put(("line", traceback.format_exc()))
-            put(("error", tr("Unexpected error: {}", e)))
+            text = tr("Unexpected error: {}", e)
+            if work == self.work:
+                text += "\n" + tr("Please send the file {} from the output folder.", build.LOG)
+            put(("error", text))
 
     def poll(self):
         while not self.messages.empty():
@@ -330,7 +374,7 @@ class App(tk.Tk):
                 self.log["state"] = "disabled"
             if kind != "line":
                 self.running = False
-                self.fetch["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.sam["state"] = "normal"
+                self.fetch["state"] = self.fetch_tdm["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.wolf["state"] = self.renegade["state"] = self.sam["state"] = "normal"
                 self.label(self.button, "Create image")
                 self.label(self.status, {"done": "Done", "demo": "Done", "browser": "Done", "qrx": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
                 if kind == "done":

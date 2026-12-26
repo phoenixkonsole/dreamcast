@@ -12,7 +12,7 @@
 #include <cstring>
 
 DrawStats drawStats;
-int drawMark = -1;
+int (*drawMark)();
 
 namespace {
 constexpr float kNear = 4, kWidth = 640, kHeight = 480;
@@ -757,7 +757,7 @@ void drawEnd(void (*layers)(const Vec camera[3], Vec eye), void (*handOver)()) {
     lastHeader = nullptr;
     budget += kLayers;                      // a full scene never hides the displays
     if (layers) layers(cameraAxis, viewer);
-    if (drawMark >= 0) mark(drawMark);
+    if (drawMark) mark(drawMark());
     pvr_list_finish();
     t0 = timer_us_gettime64();
     handOver();

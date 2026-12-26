@@ -60,6 +60,13 @@ python tools/gdicreator/gdicreator.py --get-demo FOLDER
 python tools/gdicreator/gdicreator.py FOLDER OUTPUT --gdi
 ```
 
+### If something goes wrong
+
+`doom3dc-log.txt` in the output folder says what the program did and which game
+files it found. If the game stops on the console, it shows a blue screen: please
+send a photo of it. START + down + X + Y held for a second shows it for a
+picture that hangs.
+
 ### Command line and source code
 
 ```sh
@@ -111,6 +118,40 @@ python tools/gdicreator/gdicreator.py "Serious Sam" OUTPUT --gdi
 
 After changes to this game, make its program again with `make -C sam creator`.
 
+### Return to Castle Wolfenstein
+
+"Make a Return to Castle Wolfenstein disc (free demo) …" makes a disc from the output folder and
+formats above. It downloads the demo for a single player (118 MB) from the [Internet Archive](https://archive.org/details/WolfSPDemo)
+or [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), a mirror of id Software's
+former FTP server, checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing
+in the installer is run. Converting takes about two minutes.
+
+Tested in Flycast only, not on a real console. The full version does not work. The images contain data by
+id Software and are only for yourself. Controls and state: [rtcw/README.md](../../rtcw/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
+```
+
+After changes to the engine: `make -C rtcw creator`.
+
+### Command & Conquer: Renegade
+
+"Make a C&C Renegade disc (free demo) …" makes a disc from the output folder and formats above. It downloads
+the demo for several players (93 MB) from the [Internet Archive](https://archive.org/details/SetupReleasePCGamer),
+checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing in the installer
+is run. Converting takes about a minute.
+
+You play the map "Under" with bots; there is no network game and there are no vehicles. Tested in Flycast only,
+not on a real console. The full version does not work. The images contain data by Electronic Arts and are only
+for yourself. Controls and state: [renegade/README.md](../../renegade/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --renegade OUTPUT --gdi
+```
+
+After changes to the program: `make -C renegade creator`.
+
 ### Web browser
 
 "Make a browser disc" makes a disc with a web browser (NetSurf with JavaScript)
@@ -155,6 +196,9 @@ After changes in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Choose the folder with `tdm_base01.pk4` instead. The list then shows the
 missions from its folder `fms`. **Add mission …** adds more of them: pick the
 `.pk4` files, for example from [thedarkmod.com](https://www.thedarkmod.com/missions/).
+No game yet? **Download The Dark Mod (free) …** (`--get-tdm FOLDER`) fetches
+version 2.0, 2.4 GB, from the servers of its own installer after you accept
+its licence. If it breaks off, start it again: finished files stay.
 The game folder stays as it is. Every selected mission makes an image of its
 own, in about five minutes.
 
@@ -230,6 +274,13 @@ python tools/gdicreator/gdicreator.py --get-demo ORDNER
 python tools/gdicreator/gdicreator.py ORDNER ZIEL --gdi
 ```
 
+### Wenn etwas schiefgeht
+
+In `doom3dc-log.txt` im Zielordner steht, was das Programm getan und welche
+Spieldateien es gefunden hat. Bleibt das Spiel auf der Konsole stehen, zeigt es
+einen blauen Bildschirm: Bitte ein Foto davon schicken. Hängt nur das Bild,
+START + unten + X + Y eine Sekunde halten.
+
 ### Kommandozeile und Quelltext
 
 ```sh
@@ -282,6 +333,40 @@ python tools/gdicreator/gdicreator.py "Serious Sam" ZIEL --gdi
 
 Nach Änderungen an diesem Spiel sein Programm neu erzeugen: `make -C sam creator`.
 
+### Return to Castle Wolfenstein
+
+„Return-to-Castle-Wolfenstein-Disc erstellen (kostenlose Demo) …“ macht eine Disc mit Zielordner und Ausgabe
+von oben. Der Creator lädt die Einzelspieler-Demo (118 MB) aus dem [Internet Archive](https://archive.org/details/WolfSPDemo)
+oder von der [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), einem Spiegel des
+früheren FTP-Servers von id Software, prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du
+zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert etwa zwei Minuten.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten
+von id Software und sind nur für dich selbst. Steuerung und Stand: [rtcw/README.md](../../rtcw/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C rtcw creator`.
+
+### Command & Conquer: Renegade
+
+„C&C-Renegade-Disc erstellen (kostenlose Demo) …“ macht eine Disc mit Zielordner und Ausgabe von oben. Der
+Creator lädt die Mehrspieler-Demo (93 MB) aus dem [Internet Archive](https://archive.org/details/SetupReleasePCGamer),
+prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du zugestimmt hast. Aus dem Installer
+wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute.
+
+Gespielt wird die Karte „Under“ mit Bots; ein Netzwerkspiel und Fahrzeuge gibt es nicht. Nur in Flycast getestet,
+nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und
+sind nur für dich selbst. Steuerung und Stand: [renegade/README.md](../../renegade/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --renegade ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C renegade creator`.
+
 ### Webbrowser
 
 „Browser-Disc erstellen“ macht mit Zielordner und Ausgabe von oben eine Disc mit
@@ -328,7 +413,10 @@ Nach Änderungen in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Stattdessen den Ordner mit `tdm_base01.pk4` wählen. Die Liste zeigt dann die
 Missionen aus dessen Ordner `fms`. **Mission hinzufügen …** nimmt weitere auf:
 einfach die `.pk4`-Dateien auswählen, zum Beispiel von
-[thedarkmod.com](https://www.thedarkmod.com/missions/). Der Spielordner bleibt
+[thedarkmod.com](https://www.thedarkmod.com/missions/). Noch kein Spiel? **The Dark Mod
+herunterladen (kostenlos) …** (`--get-tdm ORDNER`) holt Version 2.0, 2,4 GB, von
+den Servern des eigenen Installers, sobald du die Lizenz angenommen hast. Bricht
+es ab, einfach neu starten: Fertige Dateien bleiben. Der Spielordner bleibt
 unverändert. Jede gewählte Mission bekommt ein eigenes Image, das dauert jeweils
 etwa fünf Minuten.
 

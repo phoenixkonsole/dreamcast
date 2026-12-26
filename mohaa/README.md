@@ -68,10 +68,12 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 | Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
 | Ein Spielschritt (20 je Sekunde) | etwa 5 bis 10 ms |
 | Ein Bild | etwa 9 bis 17 ms, in dichten Kämpfen bis 28 ms |
-| Bilder je Sekunde | fest 30; im Dorf 0 bis 6 von 300 zu spät, in den dichtesten Kämpfen bis 59 |
+| Bilder je Sekunde | fest 30; in den dichtesten Kämpfen 0 bis 5 von 300 zu spät |
 
-Das Bild kommt immer nach zwei Bildschirmbildern. Was zu spät ist, dauert drei;
-`late` in der Ausgabe zählt es. Ferne Modelle und Figuren haben weniger Dreiecke,
+Das Bild kommt immer nach zwei Bildschirmbildern. Ist eins schnell fertig, fängt
+das nächste bis zu 12 ms früher an, so gleichen sich Bilder mit und ohne
+Spielschritt aus. Was zu spät ist, dauert länger; `late` in der Ausgabe zählt es
+(nur mit `walk.txt` und ohne `: film`, denn die Ausgabe selbst kostet Zeit). Ferne Modelle und Figuren haben weniger Dreiecke,
 was hinter Wänden steht, wird nicht gezeichnet (8 Sichtproben je Bild). Fehlt
 Platz für das Licht einer Wand, bekommt sie das Licht ihrer Ecken. Auf echter
 Hardware ist das alles noch nicht gemessen.
