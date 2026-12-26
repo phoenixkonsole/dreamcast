@@ -708,6 +708,21 @@ index 50cc879..9fd804f 100644
  
  		TextMesh_Update(message, 0, gGatherPrompt);
  	}
+diff --git a/Source/Screens/Settings.c b/Source/Screens/Settings.c
+index b8b21ff..f81ba77 100644
+--- a/Source/Screens/Settings.c
++++ b/Source/Screens/Settings.c
+@@ -99,9 +99,8 @@ static void OnChangeMSAA(const MenuItem* mi)
+ const MenuItem gSettingsMenuTree[] =
+ {
+ 	{.id='sett'},
+-	{kMIPick, STR_CONTROLS, .next='ctrl'},
++	{kMIPick, STR_CONTROLS, .next='gpad'},				// DREAMCAST: no keyboard, one kind of picture
+ 	{kMIPick, STR_SOUND, .next='soun'},
+-	{kMIPick, STR_GRAPHICS, .next='graf'},
+ 	{kMIPick, STR_LANGUAGE, .next='lang'},
+ 
+ 	{.id='ctrl'},
 diff --git a/Source/Skeleton/SkeletonObj.c b/Source/Skeleton/SkeletonObj.c
 index 34cafbe..50b3d93 100644
 --- a/Source/Skeleton/SkeletonObj.c

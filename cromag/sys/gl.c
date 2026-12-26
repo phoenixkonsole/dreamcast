@@ -16,7 +16,7 @@
 
 typedef struct { uint32_t cmd; float x, y, z, u, v; uint32_t c, c2; } TV;    /* as the chip takes them: 32 bytes */
 typedef struct { float x, y, w, u, v, c[4]; } CV;
-typedef struct { pvr_ptr_t mem; uint32_t fmt; uint16_t tw, th; float us, vs; uint8_t alpha, clamp_u, clamp_v, nearest, used, mip; } Tex;
+typedef struct { pvr_ptr_t mem; uint32_t fmt, size, sum; uint16_t tw, th; float us, vs; uint8_t alpha, clamp_u, clamp_v, nearest, used, mip; } Tex;
 enum { A_NONE, A_HOLES, A_SOFT };
 
 /* ------------------------------------------------------------- state */
@@ -205,7 +205,7 @@ void glDeleteTextures(int n, const GLuint *t) {
     while (n--) {
         unsigned k = *t++;
         if (!k || k >= MAXTEX || !tex[k].used) continue;
-        if (tex[k].mem) { pvr_wait_render_done(); pvr_mem_free(tex[k].mem); }
+        if (tex[k].mem) { pvr_wait_ready(); pvr_wait_render_done();   /* no picture may need it any more */ pvr_mem_free(tex[k].mem); }
         memset(&tex[k], 0, sizeof tex[k]);
         if (bound == k) bound = 0;
     }
@@ -219,6 +219,14 @@ void glTexParameteri(GLenum t, GLenum p, int v) {
     if (p == GL_TEXTURE_MAG_FILTER) tex[bound].nearest = v == GL_NEAREST;
 }
 bool DC_IsTexture(const void *p) { return !memcmp(p, "CMTX", 4); }
+#ifdef CM_STATS
+static uint32_t sum_of(const volatile uint32_t *p, uint32_t bytes) { uint32_t s = 0; for (uint32_t i = 0; i < bytes / 4; i++) s = (s << 1 | s >> 31) ^ p[i]; return s; }
+void dc_check_textures(void) {      /* is everything in video memory as it was put there? */
+    int n = 0, bad = 0;
+    for (int i = 0; i < MAXTEX; i++) if (tex[i].mem) { n++; if (sum_of(tex[i].mem, tex[i].size) != tex[i].sum) { bad++; printf("CM texture %d at %p has changed\n", i, tex[i].mem); } }
+    printf("CM %d textures, %d wrong\n", n, bad);
+}
+#endif
 void DC_TexImage(const DC_Texture *h) {
     Tex *t = &tex[bound];
     if (!bound || !DC_IsTexture(h)) { printf("CM not a texture\n"); return; }
@@ -228,6 +236,9 @@ void DC_TexImage(const DC_Texture *h) {
     t->mem = pvr_mem_malloc((h->size + 31) & ~31);
     if (!t->mem) { printf("CM no video memory for %dx%d, %lu bytes, %lu free\n", h->w, h->h, (unsigned long)h->size, (unsigned long)pvr_mem_available()); return; }
     pvr_txr_load(h + 1, t->mem, h->size);
+#ifdef CM_STATS
+    t->size = h->size; t->sum = sum_of((const uint32_t *)(h + 1), h->size);
+#endif
 }
 
 /* ------------------------------------------------------------ lists */

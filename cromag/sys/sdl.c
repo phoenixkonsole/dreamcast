@@ -13,6 +13,25 @@ static maple_device_t *pad_at(int port) {
     for (int u = 0; u < 6; u++) { maple_device_t *d = maple_enum_dev(port, u); if (d && d->valid && (d->info.functions & MAPLE_FUNC_CONTROLLER)) return d; }
     return NULL;
 }
+#ifdef CM_KEYS
+/* make KEYS=1: presses buttons at given times, for tests. After "KEYS" in the finished program: tenths of a second,
+ * port or * for all, button; "120 1A 135 *S" */
+static const volatile char keys[512] = "KEYS";
+static bool press(int i, cont_state_t *s) {            /* a controller is there from a second before its first button */
+    static const char name[] = "ABXYSUDLR"; static const uint32_t bit[] = { CONT_A, CONT_B, CONT_X, CONT_Y, CONT_START, CONT_DPAD_UP, CONT_DPAD_DOWN, CONT_DPAD_LEFT, CONT_DPAD_RIGHT };
+    int now = timer_ms_gettime64() / 100; bool in = false; memset(s, 0, sizeof *s);
+    for (int k = 4; keys[k]; ) {
+        int t = 0; while (keys[k] == ' ') k++;
+        while (keys[k] >= '0' && keys[k] <= '9') t = t * 10 + keys[k++] - '0';
+        if (!keys[k] || !keys[k + 1] || !keys[k + 2]) break;
+        k++; char port = keys[k++], b = keys[k++]; const char *f = strchr(name, b);
+        if (port != '*' && port - '1' != i) continue;
+        if (now >= t - 10) in = true;
+        if (now >= t && now < t + 2 && f) s->buttons |= bit[f - name];
+    }
+    return in;
+}
+#endif
 #ifdef CM_BOT
 static void bot(int i, cont_state_t *s) {               /* make BOT=1: plays by itself, for tests */
     static int t; if (!i) t++;
@@ -25,6 +44,9 @@ bool SDL_PollEvent(SDL_Event *e) {
     static int port = -1;
     while (++port < 4) {
         SDL_Gamepad *p = &pads[port]; maple_device_t *d = pad_at(port); cont_state_t *s = d ? maple_dev_status(d) : NULL; bool in = s != NULL;
+#ifdef CM_KEYS
+        static cont_state_t held; in = press(port, &held); s = &held;
+#endif
 #ifdef CM_BOT
         static cont_state_t fake; in = port < CM_BOT; bot(port, &fake); s = &fake;
 #endif
@@ -96,6 +118,7 @@ void SDL_GL_SwapWindow(SDL_Window *w) {
         pvr_stats_t s; pvr_get_stats(&s); struct mallinfo mi = mallinfo(); (void)idle_last;
         printf("CM fps %d.%d tris %d pt %d tr %d lost %d ta %lu/%lu <%d far %d render %lu us vram %lu ram used %d\n", (int)(n * 1000000ull / (now - last)), (int)(n * 10000000ull / (now - last) % 10), most, dc_stats.pt / 1024, dc_stats.tr / 1024,
                dc_stats.lost, (unsigned long)dc_stats.chip / 1024, (unsigned long)dc_stats.lists / 1024, dc_stats.spent / 1024, dc_stats.far, (unsigned long)(s.rnd_last_time / 1000), (unsigned long)pvr_mem_available() / 1024, mi.uordblks / 1024);
+        { extern void dc_check_textures(void); static int c; if (++c % 3 == 0) dc_check_textures(); }
         last = now; n = most = 0; dc_stats.lost = dc_stats.chip = dc_stats.lists = dc_stats.spent = dc_stats.far = 0;
     }
 #endif
