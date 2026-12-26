@@ -213,11 +213,12 @@ mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
 lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
 Kapitel 2 0,54 MB, in Kapitel 3 nur 0,07 MB.
 
-Letzter Durchlauf aller Kapitel von der Disc: teuerstes Bild in
-Vorspiel und Kapitel 1 38,6 ms (eins über 30,5 ms), in Kapitel 2 29,6 ms, in
-Kapitel 3 30,3 ms, in Kapitel 4 33,0 ms (19 über 30,5 ms), nichts verworfen. Zu
-spät kamen 7, 5, 3 und 6 Bilder, jedes um einen Bildschirmtakt; ein einzelnes
-teures Bild fängt die Warteschlange meist ab.
+Letzter Durchlauf aller Kapitel von der Disc: teuerstes Bild in Vorspiel und
+Kapitel 1 30,4 ms, in Kapitel 2 29,5 ms, in Kapitel 3 29,8 ms, in Kapitel 4
+32,1 ms und in Kapitel 5 31,5 ms (je ein Bild über 30,5 ms), nichts verworfen.
+Zu spät kamen 2, 3, 3, 11 und 14 Bildschirmtakte; ein einzelnes teures Bild
+fängt die Warteschlange meist ab. In Kapitel 5 bleiben 0,18 MB Texturspeicher
+frei.
 In Kapitel 4 bleiben 0,06 MB Texturspeicher frei. Der Testspieler meldet alle
 300 Bilder als `[takt]`, wie oft der Bildschirm ein altes Bild noch einmal
 zeigen musste, und das teuerste Bild mit seinen Anteilen. Nie je Bild etwas
