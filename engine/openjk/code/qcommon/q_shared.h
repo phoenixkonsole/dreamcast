@@ -615,6 +615,26 @@ typedef struct {
 //
 // per-level limits
 //
+#ifdef JK_PORT	// players 2 to 4 of one console are NPCs, but in every other way they are treated like player 1
+#ifdef __cplusplus
+extern "C"
+#else
+extern
+#endif
+unsigned char jk_isLocal[1024];
+#ifdef __cplusplus
+extern "C"
+#else
+extern
+#endif
+int jk_foes;							// they fight against each other
+#define JK_WHO( n ) ( (n) && jk_isLocal[(n) & 1023] ? 0 : (n) )
+#define JK_PLAYER( n ) ( !(n) || jk_isLocal[(n) & 1023] )
+#define JK_FOES( a, b ) ( jk_foes && (a) != (b) && JK_PLAYER( (a)->s.number ) && JK_PLAYER( (b)->s.number ) )
+#else
+#define JK_WHO( n ) (n)
+#define JK_FOES( a, b ) 0
+#endif
 #define	MAX_CLIENTS			1 // 128		// absolute limit
 #define MAX_TERRAINS		1 //32
 

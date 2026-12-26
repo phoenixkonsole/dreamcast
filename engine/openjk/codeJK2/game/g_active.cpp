@@ -22,6 +22,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_headers.h"
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 
 #include "g_local.h"
 #include "g_functions.h"
@@ -2101,7 +2104,11 @@ extern cvar_t	*g_skippingcin;
 				gi.cvar_set("timescale", "1");
 				gi.cvar_set("skippingCinematic", "0");
 			}
+#ifdef JK_PORT
+			if ( ent->client->ps.pm_type == PM_DEAD && cg.missionStatusDeadTime < level.time && !JK_Split() )
+#else
 			if ( ent->client->ps.pm_type == PM_DEAD && cg.missionStatusDeadTime < level.time )
+#endif
 			{//mission status screen is up because player is dead, stop all scripts
 				stop_icarus = qtrue;
 			}
@@ -2246,7 +2253,7 @@ extern cvar_t	*g_skippingcin;
 								ucmd->rightmove = -127;
 							}
 						}
-						if ( !ent->s.number && ucmd->upmove < 0 )
+						if ( !JK_WHO( ent->s.number ) && ucmd->upmove < 0 )
 						{//player who should roll- force it
 							int	rollAnim = BOTH_ROLL_F;
 							if ( ucmd->forwardmove >= 0 )
@@ -2359,7 +2366,7 @@ extern cvar_t	*g_skippingcin;
 	}
 
 	// set speed
-	if ( ent->NPC != NULL )
+	if ( ent->NPC != NULL && JK_WHO( ent->s.number ) )
 	{//we don't actually scale the ucmd, we use actual speeds
 		if ( ent->NPC->combatMove == qfalse )
 		{
@@ -2832,6 +2839,11 @@ extern cvar_t	*g_skippingcin;
 	// check for respawning
 	if ( client->ps.stats[STAT_HEALTH] <= 0 )
 	{
+#ifdef JK_PORT
+		if ( !ent->s.number && JK_PlayerDead( ent ) ) {
+			return;
+		}
+#endif
 		// wait for the attack button to be pressed
 		if ( ent->NPC == NULL && level.time > client->respawnTime )
 		{
@@ -2851,6 +2863,9 @@ extern cvar_t	*g_skippingcin;
 			// pressing attack or use is the normal respawn method
 			if ( ucmd->buttons & ( BUTTON_ATTACK ) )
 			{
+#ifdef JK_PORT
+				if ( !JK_Split() )
+#endif
 				respawn( ent );
 //				gi.SendConsoleCommand( va("disconnect;wait;wait;wait;wait;wait;wait;devmap %s\n",level.mapname) );
 			}

@@ -24,6 +24,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // g_combat.c
 
 #include "g_headers.h"
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 
 #include "g_local.h"
 #include "b_local.h"
@@ -380,6 +383,11 @@ void G_CheckVictoryScript(gentity_t *self)
 
 qboolean OnSameTeam( gentity_t *ent1, gentity_t *ent2 )
 {
+#ifdef JK_PORT
+	if ( ent1->client && ent2->client && JK_FOES( ent1, ent2 ) ) {
+		return qfalse;
+	}
+#endif
 	if ( !ent1->client || !ent2->client )
 	{
 		if ( ent1->noDamageTeam )
@@ -410,7 +418,7 @@ qboolean OnSameTeam( gentity_t *ent1, gentity_t *ent2 )
 //		return qtrue;
 //	}
 
-	return (qboolean)( ent1->client->playerTeam == ent2->client->playerTeam );
+	return (qboolean)( ( ent1->client->playerTeam == ent2->client->playerTeam && !JK_FOES( ent1, ent2 ) ) );
 }
 
 
@@ -2148,6 +2156,11 @@ static qboolean G_Dismemberable2( gentity_t *self, int hitLoc )
 extern qboolean G_StandardHumanoid( const char *modelName );
 qboolean G_DoDismemberment( gentity_t *self, vec3_t point, int mod, int damage, int hitLoc, qboolean force = qfalse )
 {
+#ifdef JK_PORT	// a player comes back whole
+	if ( JK_PLAYER( self->s.number ) && JK_Players() > 1 ) {
+		return qfalse;
+	}
+#endif
 extern cvar_t	*g_iscensored;
 	// dismemberment -- FIXME: should have a check for how long npc has been dead so people can't
 	// continue to dismember a dead body long after it's been dead
@@ -3369,6 +3382,10 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 		}
 		return;
 	}
+#ifdef JK_PORT
+	JK_LocalDied( self, attacker );
+#endif
+
 
 #ifndef FINAL_BUILD
 	if ( d_saberCombat->integer && attacker && attacker->client )
@@ -4795,6 +4812,11 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	vec3_t		newDir;
 	qboolean	alreadyDead = qfalse;
 
+#ifdef JK_PORT
+	if ( JK_NoHarm( targ, attacker ) ) {
+		return;
+	}
+#endif
 	if (!targ->takedamage) {
 		return;
 	}
@@ -4896,7 +4918,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	{
 		dflags |= DAMAGE_NO_KNOCKBACK;
 	}
-	if ( !attacker->s.number && targ->client && attacker->client && targ->client->playerTeam == attacker->client->playerTeam )
+	if ( !attacker->s.number && targ->client && attacker->client && ( targ->client->playerTeam == attacker->client->playerTeam && !JK_FOES( targ, attacker ) ) )
 	{//player doesn't do knockback against allies unless he kills them
 		dflags |= DAMAGE_DEATH_KNOCKBACK;
 	}
@@ -4983,7 +5005,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	{
 		knockback = 0;
 	}
-	else if ( targ->client && attacker->client && targ->client->playerTeam == attacker->client->playerTeam )
+	else if ( targ->client && attacker->client && ( targ->client->playerTeam == attacker->client->playerTeam && !JK_FOES( targ, attacker ) ) )
 	{
 		knockback = 0;
 	}
@@ -5003,7 +5025,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	{
 		if ( targ->client
 			&& attacker->client
-			&& targ->client->playerTeam == attacker->client->playerTeam
+			&& ( targ->client->playerTeam == attacker->client->playerTeam && !JK_FOES( targ, attacker ) )
 			&& (!targ->NPC || !targ->NPC->charmedTime) )
 		{//complain, but don't turn on them
 			G_FriendlyFireReaction( targ, attacker, dflags );
@@ -5027,12 +5049,12 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 
 		if ( attacker->s.number != 0 && targ->s.number != 0 &&//player not involved in any way in this exchange
 			attacker->client && targ->client &&//two NPCs
-			attacker->client->playerTeam == targ->client->playerTeam ) //on the same team
+			( attacker->client->playerTeam == targ->client->playerTeam && !JK_FOES( attacker, targ ) ) ) //on the same team
 		{//NPCs on same team don't hurt each other
 			return;
 		}
 
-		if ( targ->s.number == 0 &&//player was hit
+		if ( JK_WHO( targ->s.number ) == 0 &&//player was hit
 			attacker->client && targ->client &&//by an NPC
 			attacker->client->playerTeam == TEAM_PLAYER ) //on the same team
 		{
@@ -5058,7 +5080,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, vec3_
 	//FIXME: Do not use this method of difficulty changing
 	// Scale the amount of damage given to the player based on the skill setting
 	/*
-	if ( targ->s.number == 0 && targ != attacker )
+	if ( JK_WHO( targ->s.number ) == 0 && targ != attacker )
 	{
 		take *= ( g_spskill->integer + 1) * 0.75;
 	}

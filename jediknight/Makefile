@@ -32,7 +32,7 @@ MAINC  := $(SHARED) $(addprefix lib/zlib/,adler32 crc32 inffast inflate inftrees
 MAIN   += $(SAFE) shared/qcommon/safe/files
 
 GAMEO := $(call rel,$(wildcard $(GDIR)/game/*.cpp) $(wildcard $(GDIR)/cgame/*.cpp)) $(ICARUS:%=$(GREL)/icarus/%) $(GEXTRA) \
-         code/ui/gameinfo code/qcommon/tri_coll_test code/qcommon/q_shared $(SAFE) shared/qcommon/safe/files
+         shared/jk/jk_split shared/jk/jk_views code/ui/gameinfo code/qcommon/tri_coll_test code/qcommon/q_shared $(SAFE) shared/qcommon/safe/files
 GAMEO := $(filter-out code/game/g_vehicleLoad,$(GAMEO))
 RDO   := $(filter-out code/rd-vanilla/tr_arb,$(call rel,$(wildcard $(SP)/rd-vanilla/*.cpp))) \
          $(addprefix code/rd-common/,tr_font tr_image_load tr_image_tga tr_noise) code/qcommon/matcomp code/qcommon/q_shared $(SAFE)
@@ -111,5 +111,7 @@ $(OUT)/host/$(GAME): $(host_ALL)
 	@$(host_CXX) -Wl,--gc-sections -o $@ $^ -lm
 dc: $(OUT)/dc/$(GAME).elf
 $(OUT)/dc/$(GAME).elf: $(dc_ALL)
-	@kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+# nothing throws: without the tables for that
+	@mkdir -p $(OUT)/dc/lib && sh-elf-objcopy -R .eh_frame -R .gcc_except_table $$(kos-c++ -print-file-name=libstdc++.a) $(OUT)/dc/lib/libstdc++.a
+	@kos-c++ -Wl,--gc-sections -L$(OUT)/dc/lib -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@

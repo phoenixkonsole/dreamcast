@@ -497,6 +497,11 @@ static void ParseFace( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, index
 }
 
 
+#ifdef JK_PORT	// only while a level is loaded
+void *jk_curveWork;
+static drawVert_t *jk_meshWork;
+#endif
+
 /*
 ===============
 ParseMesh
@@ -507,7 +512,7 @@ static void ParseMesh ( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, worl
 	int				i, j, k;
 	int				width, height, numPoints;
 #ifdef JK_PORT
-	static drawVert_t *points;			// too much for the stack
+	drawVert_t *&points = jk_meshWork;			// too much for the stack
 	if ( !points ) {
 		points = (drawVert_t *)malloc( MAX_PATCH_SIZE * MAX_PATCH_SIZE * sizeof( *points ) );
 	}
@@ -1628,6 +1633,12 @@ void RE_LoadWorldMap( const char *name )
 	*(ri.gbUsingCachedMapDataRightNow()) = qtrue;	// !!!!!!!!!!!!
 
 		RE_LoadWorldMap_Actual( name, s_worldData, 0 );
+#ifdef JK_PORT
+	free( jk_curveWork );
+	free( jk_meshWork );
+	jk_curveWork = NULL;
+	jk_meshWork = NULL;
+#endif
 
 	*(ri.gbUsingCachedMapDataRightNow()) = qfalse;	// !!!!!!!!!!!!
 }

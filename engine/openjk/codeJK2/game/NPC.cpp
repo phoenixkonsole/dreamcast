@@ -25,6 +25,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 //
 
 #include "g_headers.h"
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 
 #include "b_local.h"
 #include "anims.h"
@@ -2002,6 +2005,11 @@ void NPC_Think ( gentity_t *self)//, int msec )
 
 	VectorCopy( self->client->ps.moveDir, oldMoveDir );
 	VectorClear( self->client->ps.moveDir );
+#ifdef JK_PORT
+	if ( JK_LocalThink( self ) ) {
+		return;
+	}
+#endif
 	// see if NPC ai is frozen
 	if ( debugNPCFreeze->value || (NPC->svFlags&SVF_ICARUS_FREEZE) )
 	{

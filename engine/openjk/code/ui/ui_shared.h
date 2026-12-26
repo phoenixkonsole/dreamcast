@@ -258,7 +258,11 @@ void UI_InitMemory( void );
 
 #define MAX_COLOR_RANGES	10
 #define MAX_MENUITEMS		150
+#ifdef JK_PORT
+#define MAX_MENUS			24
+#else
 #define MAX_MENUS			64
+#endif
 
 
 

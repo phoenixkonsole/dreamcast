@@ -255,7 +255,7 @@ int Pickup_Weapon (gentity_t *ent, gentity_t *other)
 	qboolean	hadWeapon = qfalse;
 
 	/*
-	if ( ent->count || (ent->activator && !ent->activator->s.number) )
+	if ( ent->count || (ent->activator && !JK_WHO( ent->activator->s.number )) )
 	{
 		quantity = ent->count;
 	}
@@ -287,7 +287,7 @@ int Pickup_Weapon (gentity_t *ent, gentity_t *other)
 		WP_SaberInitBladeData( other );
 	}
 
-	if ( other->s.number )
+	if ( JK_WHO( other->s.number ) )
 	{//NPC
 		if ( other->s.weapon == WP_NONE )
 		{//NPC with no weapon picked up a weapon, change to this weapon
@@ -527,7 +527,7 @@ void Touch_Item (gentity_t *ent, gentity_t *other, trace_t *trace) {
 	}
 	else if (!(ent->spawnflags &  ITMSF_TEAM) && !(ent->spawnflags &  ITMSF_MONSTER))
 	{// Only player can pick it up
-		if ( other->s.number != 0 )	// Not the player?
+		if ( JK_WHO( other->s.number ) != 0 )	// Not the player?
 		{
 			return;
 		}
@@ -770,7 +770,7 @@ Respawn the item
 */
 void Use_Item( gentity_t *ent, gentity_t *other, gentity_t *activator )
 {
-	if ( (ent->svFlags&SVF_PLAYER_USABLE) && other && !other->s.number )
+	if ( (ent->svFlags&SVF_PLAYER_USABLE) && other && !JK_WHO( other->s.number ) )
 	{//used directly by the player, pick me up
 		GEntity_TouchFunc( ent, other, NULL );
 	}

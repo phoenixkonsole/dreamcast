@@ -4263,6 +4263,15 @@ void CG_DrawActive( stereoFrame_t stereoView ) {
 	}
 
 
+#ifdef JK_PORT
+	extern qboolean JK_Split( void );
+	extern void JK_DrawViews( void );
+	if ( JK_Split() && !cg.levelShot ) {
+		JK_DrawViews();
+		return;
+	}
+#endif
+
 	// clear around the rendered view if sized down
 	CG_TileClear();
 

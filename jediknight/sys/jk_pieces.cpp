@@ -50,7 +50,7 @@ void JK_OpenPieces( const mdxaHeader_t *header, const char *name ) {
 	if ( !fastData ) {
 		fastData = (byte *)Z_Malloc( MEMORY, TAG_STATIC, qfalse );
 	}
-	for ( size = 1024 * 1024; !slowData && size >= 256 * 1024; size -= 128 * 1024 ) {
+	for ( size = 768 * 1024; !slowData && size >= 256 * 1024; size -= 128 * 1024 ) {
 		slowData = (byte *)JK_SlowAlloc( JK_SLOW_PIECES, size );
 		slow.memory = size;
 	}

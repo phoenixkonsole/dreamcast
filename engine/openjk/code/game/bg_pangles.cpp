@@ -676,14 +676,14 @@ qboolean PM_AdjustAnglesForSpinningFlip( gentity_t *ent, usercmd_t *ucmd, qboole
 
 qboolean PM_AdjustAnglesForBackAttack( gentity_t *ent, usercmd_t *ucmd )
 {
-	if ( (ent->s.number>=MAX_CLIENTS&&!G_ControlledByPlayer(ent)) )
+	if ( (JK_WHO( ent->s.number )>=MAX_CLIENTS&&!G_ControlledByPlayer(ent)) )
 	{
 		return qfalse;
 	}
 	if ( ( ent->client->ps.saberMove == LS_A_BACK || ent->client->ps.saberMove == LS_A_BACK_CR || ent->client->ps.saberMove == LS_A_BACKSTAB )
 		&& PM_InAnimForSaberMove( ent->client->ps.torsoAnim, ent->client->ps.saberMove ) )
 	{
-		if ( ent->client->ps.saberMove != LS_A_BACKSTAB || !ent->enemy || (ent->s.number>=MAX_CLIENTS&&!G_ControlledByPlayer(ent)) )
+		if ( ent->client->ps.saberMove != LS_A_BACKSTAB || !ent->enemy || (JK_WHO( ent->s.number )>=MAX_CLIENTS&&!G_ControlledByPlayer(ent)) )
 		{
 			if ( ent->client->ps.viewEntity <= 0 || ent->client->ps.viewEntity >= ENTITYNUM_WORLD )
 			{//don't clamp angles when looking through a viewEntity
@@ -743,7 +743,7 @@ int G_MinGetUpTime( gentity_t *ent )
 	{//alora springs up very quickly from knockdowns!
 		return 1000;
 	}
-	else if ( (ent->s.clientNum < MAX_CLIENTS||G_ControlledByPlayer(ent)) )
+	else if ( (JK_WHO( ent->s.clientNum ) < MAX_CLIENTS||G_ControlledByPlayer(ent)) )
 	{//player can get up faster based on his/her force jump skill
 		int getUpTime = PLAYER_KNOCKDOWN_HOLD_EXTRA_TIME;
 		if ( ent->client->ps.forcePowerLevel[FP_LEVITATION] >= FORCE_LEVEL_3 )
@@ -773,7 +773,7 @@ qboolean PM_AdjustAnglesForKnockdown( gentity_t *ent, usercmd_t *ucmd, qboolean 
 		if ( !angleClampOnly )
 		{
 			if ( ent->client->ps.legsAnimTimer > G_MinGetUpTime( ent )
-				|| (ent->s.number >= MAX_CLIENTS&&!G_ControlledByPlayer(ent)) )
+				|| (JK_WHO( ent->s.number ) >= MAX_CLIENTS&&!G_ControlledByPlayer(ent)) )
 			{//can't get up yet
 				ucmd->forwardmove = 0;
 				ucmd->rightmove = 0;
@@ -1340,7 +1340,7 @@ qboolean PM_AdjustAnglesForHeldByMonster( gentity_t *ent, gentity_t *monster, us
 
 qboolean G_OkayToLean( playerState_t *ps, usercmd_t *cmd, qboolean interruptOkay )
 {
-	if ( (ps->clientNum < MAX_CLIENTS||G_ControlledByPlayer(&g_entities[ps->clientNum]))//player
+	if ( (JK_WHO( ps->clientNum ) < MAX_CLIENTS||G_ControlledByPlayer(&g_entities[ps->clientNum]))//player
 		&& ps->groundEntityNum != ENTITYNUM_NONE//on ground
 		&& ( (interruptOkay//okay to interrupt a lean
 				&& PM_DodgeAnim( ps->torsoAnim ) )//already leaning
@@ -1399,7 +1399,7 @@ void PM_UpdateViewAngles( playerState_t *ps, usercmd_t *cmd, gentity_t *gent )
 //	{//can't turn
 //		return;
 //	}
-	if ( ps->clientNum != 0 && gent != NULL && gent->client != NULL )
+	if ( JK_WHO( ps->clientNum ) != 0 && gent != NULL && gent->client != NULL )
 	{
 		if(gent->client->renderInfo.renderFlags & RF_LOCKEDANGLE)
 		{

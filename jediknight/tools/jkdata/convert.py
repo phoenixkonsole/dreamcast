@@ -67,7 +67,7 @@ def plan(z):
             continue
         elif ext == ".md3" and re.search(r"_[123]\.md3$", low) and low[:-6] + ".md3" in names:
             continue        # far away: the triangles are not worth the memory
-        elif re.search(r"^strings/\w+/(keynames|mp_\w+|multiplayer|siege|credits)\.str$", low):
+        elif re.search(r"^strings/\w+/(keynames|tier\w+|mp_\w+|multiplayer|siege|credits)\.str$", low):
             continue
         elif ext not in (".roq", ".mp3", ".ifr", ".ffe", ".bak"):
             jobs.append((i.filename, low, KINDS.get(ext, "copy")))
@@ -124,6 +124,9 @@ def texts(name, data):
     if name.endswith("/menus.str"):
         end = "ENDMARKER\n" if "ENDMARKER" in data.decode("latin-1") else ""
         entries = [e for e in entries if re.match(TEXTS, "menus_" + e.split()[1].lower())] + [end]
+    if name.endswith("/briefings.str"):
+        end = "ENDMARKER\n" if "ENDMARKER" in data.decode("latin-1") else ""
+        entries = [e for e in entries if e.split()[1].lower() in ("none", "t1_sour", "t3_rift")] + [end]
     return (head + "".join(entries)).encode("latin-1")
 
 

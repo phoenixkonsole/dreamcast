@@ -26,6 +26,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 // this line must stay at top so the whole PCH thing works...
 #include "cg_headers.h"
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 
 #include "cg_media.h"
 #include "FxScheduler.h"
@@ -2094,6 +2097,12 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView ) {
 		|| ((g_entities[0].client&&g_entities[0].client->NPC_class==CLASS_ATST)
 		|| (cg.snap->ps.weapon == WP_SABER || cg.snap->ps.weapon == WP_MELEE) ));
 
+#ifdef JK_PORT
+	if ( JK_Split() ) {
+		cg.zoomMode = 0;
+		cg.renderingThirdPerson = qtrue;
+	}
+#endif
 	if ( cg.zoomMode )
 	{
 		// zoomed characters should never do third person stuff??

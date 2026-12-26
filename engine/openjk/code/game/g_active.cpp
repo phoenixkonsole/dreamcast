@@ -29,6 +29,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_vehicles.h"
 #include "b_local.h"
 #include "g_navigator.h"
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 
 #ifdef _DEBUG
 	#include <float.h>
@@ -4859,7 +4862,11 @@ extern cvar_t	*g_skippingcin;
 				gi.cvar_set("timescale", "1");
 				gi.cvar_set("skippingCinematic", "0");
 			}
+#ifdef JK_PORT
+			if ( ent->client->ps.pm_type == PM_DEAD && cg.missionStatusDeadTime < level.time && !JK_Split() )
+#else
 			if ( ent->client->ps.pm_type == PM_DEAD && cg.missionStatusDeadTime < level.time )
+#endif
 			{//mission status screen is up because player is dead, stop all scripts
 				stop_icarus = qtrue;
 			}
@@ -5104,7 +5111,7 @@ extern cvar_t	*g_skippingcin;
 									ucmd->rightmove = -127;
 								}
 							}
-							if ( !ent->s.number && ucmd->upmove < 0 )
+							if ( !JK_WHO( ent->s.number ) && ucmd->upmove < 0 )
 							{//player who should roll- force it
 								int	rollAnim = BOTH_ROLL_F;
 								if ( ucmd->forwardmove >= 0 )
@@ -5224,7 +5231,7 @@ extern cvar_t	*g_skippingcin;
 		}
 	}
 
-	if (!USENEWNAVSYSTEM || ent->s.number==0)
+	if (!USENEWNAVSYSTEM || JK_WHO( ent->s.number )==0)
 	{
 		ClientAlterSpeed(ent, ucmd, controlledByPlayer, 0);
 	}
@@ -5238,7 +5245,7 @@ extern cvar_t	*g_skippingcin;
 	WP_ForcePowersUpdate( ent, ucmd );
 
 	//if we have the saber in hand, check for starting a block to reflect shots
-	if ( ent->s.number < MAX_CLIENTS//player
+	if ( JK_WHO( ent->s.number ) < MAX_CLIENTS//player
 		|| ( ent->NPC && G_JediInNormalAI( ent ) ) )//NPC jedi not in a special AI mode
 	{
 		WP_SaberStartMissileBlockCheck( ent, ucmd  );
@@ -5478,6 +5485,11 @@ extern cvar_t	*g_skippingcin;
 	// check for respawning
 	if ( client->ps.stats[STAT_HEALTH] <= 0 )
 	{
+#ifdef JK_PORT
+		if ( !ent->s.number && JK_PlayerDead( ent ) ) {
+			return;
+		}
+#endif
 		// wait for the attack button to be pressed
 		if ( ent->NPC == NULL && level.time > client->respawnTime )
 		{
@@ -5497,6 +5509,9 @@ extern cvar_t	*g_skippingcin;
 			// pressing attack or use is the normal respawn method
 			if ( ucmd->buttons & ( BUTTON_ATTACK ) )
 			{
+#ifdef JK_PORT
+				if ( !JK_Split() )
+#endif
 				respawn( ent );
 			}
 		}

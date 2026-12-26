@@ -301,14 +301,14 @@ qboolean PM_AdjustAnglesForSpinningFlip( gentity_t *ent, usercmd_t *ucmd, qboole
 
 qboolean PM_AdjustAnglesForBackAttack( gentity_t *ent, usercmd_t *ucmd )
 {
-	if ( ent->s.number )
+	if ( JK_WHO( ent->s.number ) )
 	{
 		return qfalse;
 	}
 	if ( ( ent->client->ps.saberMove == LS_A_BACK || ent->client->ps.saberMove == LS_A_BACK_CR || ent->client->ps.saberMove == LS_A_BACKSTAB )
 		&& PM_InAnimForSaberMove( ent->client->ps.torsoAnim, ent->client->ps.saberMove ) )
 	{
-		if ( ent->client->ps.saberMove != LS_A_BACKSTAB || !ent->enemy || ent->s.number )
+		if ( ent->client->ps.saberMove != LS_A_BACKSTAB || !ent->enemy || JK_WHO( ent->s.number ) )
 		{
 			if ( ent->client->ps.viewEntity <= 0 || ent->client->ps.viewEntity >= ENTITYNUM_WORLD )
 			{//don't clamp angles when looking through a viewEntity

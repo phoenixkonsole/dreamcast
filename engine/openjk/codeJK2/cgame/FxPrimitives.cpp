@@ -22,6 +22,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #if !defined(FX_SCHEDULER_H_INC)
 	#include "FxScheduler.h"
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 #endif
 
 #include "cg_media.h"
@@ -112,6 +115,11 @@ void CParticle::Die()
 //----------------------------
 bool CParticle::Cull()
 {
+#ifdef JK_PORT
+	if ( JK_Split() ) {			// somebody else may see it
+		return false;
+	}
+#endif
 	vec3_t	dir;
 
 	// Get the direction to the view
@@ -590,6 +598,11 @@ void CParticle::UpdateAlpha()
 //----------------------------
 bool COrientedParticle::Cull()
 {
+#ifdef JK_PORT
+	if ( JK_Split() ) {			// somebody else may see it
+		return false;
+	}
+#endif
 	vec3_t	dir;
 
 	// Get the direction to the view
@@ -669,6 +682,11 @@ bool COrientedParticle::Update()
 
 bool CLine::Cull( void )
 {
+#ifdef JK_PORT
+	if ( JK_Split() ) {			// somebody else may see it
+		return false;
+	}
+#endif
 	vec3_t	dir;
 
 	VectorSubtract( mOrigin1, cg.refdef.vieworg, dir );
@@ -832,6 +850,11 @@ bool CElectricity::Update()
 //----------------------------
 bool CTail::Cull()
 {
+#ifdef JK_PORT
+	if ( JK_Split() ) {			// somebody else may see it
+		return false;
+	}
+#endif
 	vec3_t	dir;
 
 	// Get the direction to the view
@@ -1623,6 +1646,11 @@ bool CTrail::Update()
 //--------------------------
 bool CPoly::Cull()
 {
+#ifdef JK_PORT
+	if ( JK_Split() ) {			// somebody else may see it
+		return false;
+	}
+#endif
 	vec3_t	dir;
 
 	// Get the direction to the view

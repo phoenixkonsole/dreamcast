@@ -2168,6 +2168,9 @@ void G2API_ClearSkinGore ( CGhoul2Info_v &ghoul2 )
 extern int		G2_DecideTraceLod(CGhoul2Info &ghoul2, int useLod);
 void G2API_AddSkinGore(CGhoul2Info_v &ghoul2,SSkinGoreData &gore)
 {
+#ifdef JK_PORT	// burns on the figures are figures again: too much memory
+	return;
+#endif
 	if (VectorLength(gore.rayDirection)<.1f)
 	{
 		assert(0); // can't add gore without a shot direction

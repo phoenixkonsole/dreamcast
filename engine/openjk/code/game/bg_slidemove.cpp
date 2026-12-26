@@ -69,7 +69,7 @@ qboolean	PM_SlideMove( float gravMod ) {
 	qboolean	damageSelf = qtrue;
 	int			slideMoveContents = pm->tracemask;
 
-	if ( pm->ps->clientNum >= MAX_CLIENTS
+	if ( JK_WHO( pm->ps->clientNum ) >= MAX_CLIENTS
 		&& !PM_ControlledByPlayer() )
 	{//a non-player client, not an NPC under player control
 		if ( pml.walking //walking on the ground
@@ -86,7 +86,7 @@ qboolean	PM_SlideMove( float gravMod ) {
 				|| pm->gent->client->NPC_class != CLASS_VEHICLE//not a vehicle
 				|| !pm->gent->m_pVehicle //no vehicle
 				|| !pm->gent->m_pVehicle->m_pPilot//no pilot
-				|| pm->gent->m_pVehicle->m_pPilot->s.number >= MAX_CLIENTS )//pilot is not the player
+				|| JK_WHO( pm->gent->m_pVehicle->m_pPilot->s.number ) >= MAX_CLIENTS )//pilot is not the player
 			{//then treat do not enter brushes as SOLID
 				slideMoveContents |= CONTENTS_BOTCLIP;
 			}
@@ -460,7 +460,7 @@ void PM_StepSlideMove( float gravMod )
 		}
 		if ( g_stepSlideFix->integer )
 		{
-			if ( pm->ps->clientNum < MAX_CLIENTS
+			if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS
 				&& trace.plane.normal[2] < MIN_WALK_NORMAL )
 			{//normal players cannot step up slopes that are too steep to walk on!
 				vec3_t stepVec;

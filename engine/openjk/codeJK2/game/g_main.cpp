@@ -22,6 +22,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_headers.h"
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 
 #include "g_local.h"
 #include "g_functions.h"
@@ -1264,6 +1267,9 @@ void G_RunFrame( int levelTime ) {
 	level.framenum++;
 	level.previousTime = level.time;
 	level.time = levelTime;
+#ifdef JK_PORT
+	JK_SplitFrame();
+#endif
 	//msec = level.time - level.previousTime;
 
 	NAV_CheckCalcPaths();

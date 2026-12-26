@@ -877,7 +877,7 @@ int WP_SaberInitBladeData( gentity_t *ent )
 		}
 		ent->client->ps.saberLockEnemy = ENTITYNUM_NONE;
 		ent->client->ps.saberLockTime = 0;
-		if ( ent->s.number )
+		if ( JK_WHO( ent->s.number ) )
 		{
 			if ( !ent->client->ps.saberAnimLevel )
 			{
@@ -928,7 +928,7 @@ int WP_SaberInitBladeData( gentity_t *ent )
 		{
 			if ( !ent->client->ps.saberAnimLevel )
 			{//initialize, but don't reset
-				if (ent->s.number < MAX_CLIENTS)
+				if (JK_WHO( ent->s.number ) < MAX_CLIENTS)
 				{
 					if (!ent->client->ps.saberStylesKnown)
 					{
@@ -1419,7 +1419,7 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float baseDamage, int baseDFlags,
 						}
 						else
 						{//clamp the dmg between 5 and 100
-							if ( !victim->s.number && totalDmg[i] > 50 )
+							if ( !JK_WHO( victim->s.number ) && totalDmg[i] > 50 )
 							{//never do more than half full health damage to player
 								//prevents one-hit kills
 								totalDmg[i] = 50;
@@ -1485,7 +1485,7 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float baseDamage, int baseDFlags,
 							}
 							if ( baseDamage <= 1.0f )
 							{//very mild damage
-								if ( victim->s.number == 0 || victim->client->ps.weapon == WP_SABER || victim->client->NPC_class == CLASS_GALAKMECH )
+								if ( JK_WHO( victim->s.number ) == 0 || victim->client->ps.weapon == WP_SABER || victim->client->NPC_class == CLASS_GALAKMECH )
 								{//if it's the player or a saber-user, don't kill them with this blow
 									dFlags |= DAMAGE_NO_KILL;
 								}
@@ -1509,7 +1509,7 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float baseDamage, int baseDFlags,
 							&& g_saberDamageCapping->integer )
 						{//never cap the superbreak wins
 							if ( victim->client
-								&& victim->s.number >= MAX_CLIENTS )
+								&& JK_WHO( victim->s.number ) >= MAX_CLIENTS )
 							{
 								if ( victim->client->NPC_class == CLASS_SHADOWTROOPER
 									|| ( victim->NPC && (victim->NPC->aiFlags&NPCAI_BOSS_CHARACTER) ) )
@@ -1531,7 +1531,7 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float baseDamage, int baseDFlags,
 									}
 								}
 							}
-							if ( victim->s.number < MAX_CLIENTS
+							if ( JK_WHO( victim->s.number ) < MAX_CLIENTS
 								&& ent->NPC )
 							{
                                 if ( (ent->NPC->aiFlags&NPCAI_BOSS_CHARACTER)
@@ -1564,7 +1564,7 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float baseDamage, int baseDFlags,
 							dFlags &= ~DAMAGE_DEATH_KNOCKBACK;
 							dFlags &= ~DAMAGE_NO_KILL;
 						}
-						if ( ent->client && !ent->s.number )
+						if ( ent->client && !JK_WHO( ent->s.number ) )
 						{
 							switch( hitLoc[i] )
 							{
@@ -1686,7 +1686,7 @@ qboolean WP_SaberApplyDamage( gentity_t *ent, float baseDamage, int baseDFlags,
 						//vec3_t splashBackDir;
 						//VectorScale( dmgNormal[i], -1, splashBackDir );
 						//G_PlayEffect( G_EffectIndex( "blood_sparks" ), dmgSpot[i], splashBackDir );
-						if ( ent->s.number == 0 )
+						if ( JK_WHO( ent->s.number ) == 0 )
 						{
 							AddSoundEvent( victim->owner, dmgSpot[i], 256, AEL_DISCOVERED );
 							AddSightEvent( victim->owner, dmgSpot[i], 512, AEL_DISCOVERED, 50 );
@@ -2486,7 +2486,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 		}
 		if ( !useRadiusForDamage )
 		{//do normal check for larger-size saber traces
-			if ( !attacker->s.number
+			if ( !JK_WHO( attacker->s.number )
 				|| (attacker->client
 					&& (attacker->client->playerTeam==TEAM_PLAYER
 						|| attacker->client->NPC_class==CLASS_SHADOWTROOPER
@@ -2506,7 +2506,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 			gi.trace( &tr, start, traceMins, traceMaxs, end2, ignore, mask, G2_COLLIDE, 10 );//G2_SUPERSIZEDBBOX
 		}
 		/*
-		else if ( !attacker->s.number )
+		else if ( !JK_WHO( attacker->s.number ) )
 		{
 			vec3_t	traceMins = {-1,-1,-1}, traceMaxs = {1,1,1};
 			gi.trace( &tr, start, traceMins, traceMaxs, end2, ignore, mask, G2_COLLIDE, 10 );//G2_SUPERSIZEDBBOX
@@ -2580,7 +2580,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 			qboolean sabersIntersect = WP_SabersIntersect( attacker, saberNum, bladeNum, owner, qfalse );//qtrue );
 			float sabersDist;
 			if ( attacker && attacker->client && attacker->client->ps.saberInFlight
-				&& owner && owner->s.number == 0 && (g_saberAutoBlocking->integer||attacker->client->ps.saberBlockingTime>level.time) )//NPC flying saber hit player's saber bounding box
+				&& owner && JK_WHO( owner->s.number ) == 0 && (g_saberAutoBlocking->integer||attacker->client->ps.saberBlockingTime>level.time) )//NPC flying saber hit player's saber bounding box
 			{//players have g_saberAutoBlocking, do the more generous check against flying sabers
 				//FIXME: instead of hitting the player's saber bounding box
 				//and picking an anim afterwards, have him use AI similar
@@ -2667,7 +2667,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 #ifndef FINAL_BUILD
 				if ( d_saberCombat->integer > 1 )
 				{
-					if ( !attacker->s.number )
+					if ( !JK_WHO( attacker->s.number ) )
 					{
 						gi.Printf( S_COLOR_MAGENTA"%d saber hit owner through saber %4.2f, dist = %4.2f\n", level.time, saberHitFraction, sabersDist );
 					}
@@ -2704,7 +2704,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 #ifndef FINAL_BUILD
 						if ( d_saberCombat->integer > 1 )
 						{
-							if ( !attacker->s.number )
+							if ( !JK_WHO( attacker->s.number ) )
 							{
 								gi.Printf( S_COLOR_GREEN"%d saber hit saber dist %4.2f allsolid %4.2f\n", level.time, sabersDist, saberHitFraction );
 							}
@@ -2716,7 +2716,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 #ifndef FINAL_BUILD
 						if ( d_saberCombat->integer > 1 )
 						{
-							if ( !attacker->s.number )
+							if ( !JK_WHO( attacker->s.number ) )
 							{
 								gi.Printf( S_COLOR_BLUE"%d saber hit saber dist %4.2f, frac %4.2f\n", level.time, sabersDist, saberHitFraction );
 							}
@@ -2773,7 +2773,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 #ifndef FINAL_BUILD
 			if ( d_saberCombat->integer > 1 )
 			{
-				if ( !attacker->s.number )
+				if ( !JK_WHO( attacker->s.number ) )
 				{
 					gi.Printf( S_COLOR_RED"%d saber hit owner directly %4.2f\n", level.time, saberHitFraction );
 				}
@@ -3168,8 +3168,8 @@ qboolean WP_SabersCheckLock2( gentity_t *attacker, gentity_t *defender, sabersLo
 		attacker->client->ps.SaberDeactivate();
 		defender->client->ps.SaberDeactivate();
 		if ( d_slowmodeath->integer > 3
-			&& ( defender->s.number < MAX_CLIENTS
-				|| attacker->s.number < MAX_CLIENTS ) )
+			&& ( JK_WHO( defender->s.number ) < MAX_CLIENTS
+				|| JK_WHO( attacker->s.number ) < MAX_CLIENTS ) )
 		{
 			if( ValidAnimFileIndex( attacker->client->clientInfo.animFileIndex ) )
 			{
@@ -3466,7 +3466,7 @@ qboolean WP_SabersCheckLock2( gentity_t *attacker, gentity_t *defender, sabersLo
 		}
 		else
 		{//if a player is involved, clamp player's pitch and match NPC's to player
-			if ( !attacker->s.number )
+			if ( !JK_WHO( attacker->s.number ) )
 			{
 				//clamp to defPitch
 				if ( attacker->client->ps.viewangles[PITCH] > -defPitchAdd + 10 )
@@ -3489,7 +3489,7 @@ qboolean WP_SabersCheckLock2( gentity_t *attacker, gentity_t *defender, sabersLo
 				defender->client->ps.viewangles[PITCH] = attacker->client->ps.viewangles[PITCH]*-1;
 				defPitchAdd = defender->client->ps.viewangles[PITCH];
 			}
-			else if ( !defender->s.number )
+			else if ( !JK_WHO( defender->s.number ) )
 			{
 				//clamp to defPitch
 				if ( defender->client->ps.viewangles[PITCH] > defPitchAdd + 10 )
@@ -3570,7 +3570,7 @@ qboolean WP_SabersCheckLock2( gentity_t *attacker, gentity_t *defender, sabersLo
 
 qboolean WP_SabersCheckLock( gentity_t *ent1, gentity_t *ent2 )
 {
-	if ( ent1->client->playerTeam == ent2->client->playerTeam )
+	if ( ( ent1->client->playerTeam == ent2->client->playerTeam && !JK_FOES( ent1, ent2 ) ) )
 	{
 		return qfalse;
 	}
@@ -4045,7 +4045,7 @@ qboolean WP_SaberParry( gentity_t *victim, gentity_t *attacker, int saberNum, in
 	{
 		return qfalse;
 	}
-	if ( victim->s.number || g_saberAutoBlocking->integer || victim->client->ps.saberBlockingTime > level.time )
+	if ( JK_WHO( victim->s.number ) || g_saberAutoBlocking->integer || victim->client->ps.saberBlockingTime > level.time )
 	{//either an NPC or a player who is blocking
 		if ( !PM_SaberInTransitionAny( victim->client->ps.saberMove )
 			&& !PM_SaberInBounce( victim->client->ps.saberMove )
@@ -4369,7 +4369,7 @@ qboolean G_EnoughPowerForSpecialMove( int forcePower, int cost, qboolean kataMov
 
 void G_DrainPowerForSpecialMove( gentity_t *self, forcePowers_t fp, int cost, qboolean kataMove )
 {
-	if ( !self || !self->client || self->s.number >= MAX_CLIENTS )
+	if ( !self || !self->client || JK_WHO( self->s.number ) >= MAX_CLIENTS )
 	{
 		return;
 	}
@@ -4529,7 +4529,7 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 		return;
 	}
 
-	if ( !ent->s.number )
+	if ( !JK_WHO( ent->s.number ) )
 	{//player never uses these
 		ent->client->ps.saberEventFlags &= ~SEF_EVENTS;
 	}
@@ -4577,7 +4577,7 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 	{
 		entPowerLevel = SaberDroid_PowerLevelForSaberAnim( ent );
 	}
-	else if ( !ent->s.number && (ent->client->ps.forcePowersActive&(1<<FP_SPEED)) )
+	else if ( !JK_WHO( ent->s.number ) && (ent->client->ps.forcePowersActive&(1<<FP_SPEED)) )
 	{
 		entPowerLevel = FORCE_LEVEL_3;
 	}
@@ -4616,7 +4616,7 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 		}
 		else
 		{
-			if ( !ent->s.number )
+			if ( !JK_WHO( ent->s.number ) )
 			{//cheat for player
 				baseDamage = 10.0f;
 			}
@@ -4742,7 +4742,7 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 				else
 				{
 					if ( g_spskill->integer > 0
-						&& ent->s.number < MAX_CLIENTS
+						&& JK_WHO( ent->s.number ) < MAX_CLIENTS
 						&& ( ent->client->ps.torsoAnim == BOTH_ROLL_STAB
 							|| ent->client->ps.torsoAnim == BOTH_SPINATTACK6
 							|| ent->client->ps.torsoAnim == BOTH_SPINATTACK7
@@ -4886,7 +4886,7 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 			baseDamage = 25.0f;
 		}
 	}
-	else if ( ((!ent->s.number&&ent->client->ps.forcePowersActive&(1<<FP_SPEED))||ent->client->ps.forcePowersActive&(1<<FP_RAGE))
+	else if ( ((!JK_WHO( ent->s.number )&&ent->client->ps.forcePowersActive&(1<<FP_SPEED))||ent->client->ps.forcePowersActive&(1<<FP_RAGE))
 		&& g_timescale->value < 1.0f )
 	{
 		baseDamage *= (1.0f-g_timescale->value);
@@ -5136,8 +5136,8 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 				qboolean hitOwnerDefending = qfalse;
 				qboolean forceLock = qfalse;
 
-				if ( (ent->client->NPC_class == CLASS_KYLE && (ent->spawnflags&1) && hitOwner->s.number < MAX_CLIENTS )
-					|| (hitOwner->client->NPC_class == CLASS_KYLE && (hitOwner->spawnflags&1) && ent->s.number < MAX_CLIENTS ) )
+				if ( (ent->client->NPC_class == CLASS_KYLE && (ent->spawnflags&1) && JK_WHO( hitOwner->s.number ) < MAX_CLIENTS )
+					|| (hitOwner->client->NPC_class == CLASS_KYLE && (hitOwner->spawnflags&1) && JK_WHO( ent->s.number ) < MAX_CLIENTS ) )
 				{//Player vs. Kyle Boss == lots of saberlocks
 					if ( !Q_irand( 0, 2 ) )
 					{
@@ -5504,7 +5504,7 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 							//FIXME: what if the damage was done before the parry?
 							WP_SaberClearDamageForEntNum( ent, hitOwner->s.number, saberNum, bladeNum );
 							/*
-							if ( ent->s.number || g_saberAutoBlocking->integer || ent->client->ps.saberBlockingTime > level.time )
+							if ( JK_WHO( ent->s.number ) || g_saberAutoBlocking->integer || ent->client->ps.saberBlockingTime > level.time )
 							{//either an NPC or a player who has blocking
 								if ( !PM_SaberInTransitionAny( ent->client->ps.saberMove ) && !PM_SaberInBounce( ent->client->ps.saberMove ) )
 								{//I'm not attacking, in transition or in a bounce, so play a parry
@@ -5768,7 +5768,7 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 	{
 		//just so Jedi knows that he hit a wall
 		ent->client->ps.saberEventFlags |= SEF_HITWALL;
-		if ( ent->s.number == 0 )
+		if ( JK_WHO( ent->s.number ) == 0 )
 		{
 			AddSoundEvent( ent, ent->currentOrigin, 128, AEL_DISCOVERED, qfalse, qtrue );//FIXME: is this impact on ground or not?
 			AddSightEvent( ent, ent->currentOrigin, 256, AEL_DISCOVERED, 50 );
@@ -5896,7 +5896,7 @@ void WP_SaberImpact( gentity_t *owner, gentity_t *saber, trace_t *trace )
 			{
 				G_PlayEffect( "saber/saber_cut", trace->endpos, dir );
 			}
-			if ( owner->s.number == 0 )
+			if ( JK_WHO( owner->s.number ) == 0 )
 			{
 				AddSoundEvent( owner, trace->endpos, 256, AEL_DISCOVERED );
 				AddSightEvent( owner, trace->endpos, 512, AEL_DISCOVERED, 50 );
@@ -5933,7 +5933,7 @@ void WP_SaberImpact( gentity_t *owner, gentity_t *saber, trace_t *trace )
 		}
 	}
 
-	if ( owner && owner->s.number == 0 && owner->client )
+	if ( owner && JK_WHO( owner->s.number ) == 0 && owner->client )
 	{
 		//Add the event
 		if ( owner->client->ps.SaberLength() > 0 )
@@ -6232,7 +6232,7 @@ void WP_SaberInFlightReflectCheck( gentity_t *self, usercmd_t *ucmd  )
 				else
 				{//bounce it
 					vec3_t	reflectAngle, forward;
-					if ( self->client && !self->s.number )
+					if ( self->client && !JK_WHO( self->s.number ) )
 					{
 						self->client->sess.missionStats.saberBlocksCnt++;
 					}
@@ -6274,7 +6274,7 @@ qboolean WP_SaberValidateEnemy( gentity_t *self, gentity_t *enemy )
 		return qfalse;
 	}
 	*/
-	if ( enemy->s.number >= MAX_CLIENTS )
+	if ( JK_WHO( enemy->s.number ) >= MAX_CLIENTS )
 	{//NPCs can cheat and use the homing saber throw 3 on the player
 		if ( enemy->client->ps.forcePowersKnown )
 		{//not other jedi?
@@ -6293,7 +6293,7 @@ qboolean WP_SaberValidateEnemy( gentity_t *self, gentity_t *enemy )
 		return qfalse;
 	}
 
-	if ( enemy->client->playerTeam == self->client->playerTeam )
+	if ( ( enemy->client->playerTeam == self->client->playerTeam && !JK_FOES( enemy, self ) ) )
 	{//on same team
 		return qfalse;
 	}
@@ -6460,7 +6460,7 @@ void WP_RunSaber( gentity_t *self, gentity_t *saber )
 		vec3_t	forward, saberHome, saberDest, fwdangles = {0};
 
 		VectorCopy( self->client->ps.viewangles, fwdangles );
-		if ( self->s.number )
+		if ( JK_WHO( self->s.number ) )
 		{
 			fwdangles[0] -= 8;
 		}
@@ -6601,7 +6601,7 @@ qboolean WP_SaberLaunch( gentity_t *self, gentity_t *saber, qboolean thrown, qbo
 				}
 			}
 		}
-		if ( !self->s.number && (cg.zoomMode || in_camera) )
+		if ( !JK_WHO( self->s.number ) && (cg.zoomMode || in_camera) )
 		{//can't saber throw when zoomed in or in cinematic
 			return qfalse;
 		}
@@ -7035,7 +7035,7 @@ void WP_SaberThrow( gentity_t *self, usercmd_t *ucmd )
 		{//still holding it, not still holding attack from a previous throw, so throw it.
 			if ( !(self->client->ps.saberEventFlags&SEF_INWATER) && WP_SaberLaunch( self, saberent, qtrue ) )
 			{
-				if ( self->client && !self->s.number )
+				if ( self->client && !JK_WHO( self->s.number ) )
 				{
 					self->client->sess.missionStats.saberThrownCnt++;
 				}
@@ -7103,7 +7103,7 @@ void WP_SaberThrow( gentity_t *self, usercmd_t *ucmd )
 				self->client->ps.saberEntityNum = ENTITYNUM_NONE;
 				return;
 			}
-			if ( (!self->s.number && level.time - saberent->aimDebounceTime > 15000)
+			if ( (!JK_WHO( self->s.number ) && level.time - saberent->aimDebounceTime > 15000)
 				|| (self->s.number && level.time - saberent->aimDebounceTime > 5000) )
 			{//(only for player) been missing for 15 seconds, automagicially return
 				WP_SaberCatch( self, saberent, qfalse );
@@ -7281,7 +7281,7 @@ void WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlo
 		return;
 	}
 	//NPCs don't auto-block
-	if ( !missileBlock && self->s.number != 0 && self->client->ps.saberBlocked != BLOCKED_NONE )
+	if ( !missileBlock && JK_WHO( self->s.number ) != 0 && self->client->ps.saberBlocked != BLOCKED_NONE )
 	{
 		return;
 	}
@@ -7347,7 +7347,7 @@ void WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlo
 #ifndef FINAL_BUILD
 	if ( d_saberCombat->integer )
 	{
-		if ( !self->s.number )
+		if ( !JK_WHO( self->s.number ) )
 		{
 			gi.Printf( "EyeZ: %4.2f  HitZ: %4.2f  zdiff: %4.2f  rdot: %4.2f\n", self->client->renderInfo.eyePoint[2], hitloc[2], zdiff, rightdot );
 			switch ( self->client->ps.saberBlocked )
@@ -7484,7 +7484,7 @@ void WP_SaberStartMissileBlockCheck( gentity_t *self, usercmd_t *ucmd  )
 				return;
 			}
 
-			if ( self->s.number < MAX_CLIENTS )
+			if ( JK_WHO( self->s.number ) < MAX_CLIENTS )
 			{
 				if ( !self->client->ps.SaberLength() )
 				{//player doesn't auto-activate
@@ -7503,7 +7503,7 @@ void WP_SaberStartMissileBlockCheck( gentity_t *self, usercmd_t *ucmd  )
 			}
 		}
 
-		if ( !self->s.number )
+		if ( !JK_WHO( self->s.number ) )
 		{//don't do this if already attacking!
 			if ( ucmd->buttons & BUTTON_ATTACK
 				|| PM_SaberInAttack( self->client->ps.saberMove )
@@ -7614,7 +7614,7 @@ void WP_SaberStartMissileBlockCheck( gentity_t *self, usercmd_t *ucmd  )
 		}
 		else
 		{
-			if ( ent->s.pos.trType == TR_STATIONARY && !self->s.number )
+			if ( ent->s.pos.trType == TR_STATIONARY && !JK_WHO( self->s.number ) )
 			{//nothing you can do with a stationary missile if you're the player
 				continue;
 			}
@@ -7658,7 +7658,7 @@ void WP_SaberStartMissileBlockCheck( gentity_t *self, usercmd_t *ucmd  )
 			//FIXME: handle tripmines and detpacks somehow...
 			//			maybe do a force-gesture that makes them explode?
 			//			But what if we're within it's splashradius?
-			if ( !self->s.number )
+			if ( !JK_WHO( self->s.number ) )
 			{//players don't auto-handle these at all
 				continue;
 			}
@@ -7737,7 +7737,7 @@ void WP_SaberStartMissileBlockCheck( gentity_t *self, usercmd_t *ucmd  )
 			if ( (dot1 = DotProduct( dir, forward )) < SABER_REFLECT_MISSILE_CONE )
 				continue;
 		}
-		else if ( !self->s.number )
+		else if ( !JK_WHO( self->s.number ) )
 		{//player never auto-blocks thrown sabers
 			continue;
 		}//NPCs always try to block sabers coming from behind!
@@ -7764,7 +7764,7 @@ void WP_SaberStartMissileBlockCheck( gentity_t *self, usercmd_t *ucmd  )
 					continue;
 				}
 			}
-			if ( self->s.number != 0 )
+			if ( JK_WHO( self->s.number ) != 0 )
 			{//An NPC
 				if ( self->NPC && !self->enemy && ent->owner )
 				{
@@ -7986,7 +7986,7 @@ void WP_SaberUpdate( gentity_t *self, usercmd_t *ucmd )
 		{//FIXME: keep bbox in front of player, even when wide?
 			vec3_t	saberOrg;
 			if ( !forceBlock
-				&& ( (self->s.number&&!Jedi_SaberBusy(self)&&!g_saberRealisticCombat->integer) || (self->s.number == 0 && self->client->ps.saberBlocking == BLK_WIDE && (g_saberAutoBlocking->integer||self->client->ps.saberBlockingTime>level.time)) )
+				&& ( (JK_WHO( self->s.number )&&!Jedi_SaberBusy(self)&&!g_saberRealisticCombat->integer) || (JK_WHO( self->s.number ) == 0 && self->client->ps.saberBlocking == BLK_WIDE && (g_saberAutoBlocking->integer||self->client->ps.saberBlockingTime>level.time)) )
 				&& self->client->ps.weaponTime <= 0
 				&& !G_InCinematicSaberAnim( self ) )
 			{//full-size blocking for non-attacking player with g_saberAutoBlocking on
@@ -8422,7 +8422,7 @@ void WP_ResistForcePush( gentity_t *self, gentity_t *pusher, qboolean noPenalty 
 		return;
 	}
 
-	if ( (!self->s.number
+	if ( (!JK_WHO( self->s.number )
 			||( self->NPC && (self->NPC->aiFlags&NPCAI_BOSS_CHARACTER) )
 			||( self->client && self->client->NPC_class == CLASS_SHADOWTROOPER )
 			/*
@@ -8529,7 +8529,7 @@ void WP_ForceKnockdown( gentity_t *self, gentity_t *pusher, qboolean pull, qbool
 
 	if ( self->health > 0 )
 	{
-		if ( !self->s.number )
+		if ( !JK_WHO( self->s.number ) )
 		{
 			NPC_SetPainEvent( self );
 		}
@@ -8570,7 +8570,7 @@ void WP_ForceKnockdown( gentity_t *self, gentity_t *pusher, qboolean pull, qbool
 			{//desann always knocks down, unless you're Luke
 				strongKnockdown = qtrue;
 			}
-			if ( !self->s.number
+			if ( !JK_WHO( self->s.number )
 				&& !strongKnockdown
 				&& ( (!pull&&(self->client->ps.forcePowerLevel[FP_PUSH]>FORCE_LEVEL_1||!g_spskill->integer)) || (pull&&(self->client->ps.forcePowerLevel[FP_PULL]>FORCE_LEVEL_1||!g_spskill->integer)) )	)
 			{//player only knocked down if pushed *hard*
@@ -8622,7 +8622,7 @@ void WP_ForceKnockdown( gentity_t *self, gentity_t *pusher, qboolean pull, qbool
 				knockAnim = BOTH_KNOCKDOWN2;
 			}
 			NPC_SetAnim( self, SETANIM_BOTH, knockAnim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
-			if ( self->s.number >= MAX_CLIENTS )
+			if ( JK_WHO( self->s.number ) >= MAX_CLIENTS )
 			{//randomize getup times - but not for boba
 				int addTime;
 				if ( self->client->NPC_class == CLASS_BOBAFETT )
@@ -8729,7 +8729,7 @@ qboolean WP_ForceThrowable( gentity_t *ent, gentity_t *forwardEnt, gentity_t *se
 								{//not a limb
 									if ( ent->s.weapon == WP_TURRET && !Q_stricmp( "PAS", ent->classname ) && ent->s.apos.trType == TR_STATIONARY )
 									{//can knock over placed turrets
-										if ( !self->s.number || self->enemy != ent )
+										if ( !JK_WHO( self->s.number ) || self->enemy != ent )
 										{//only NPCs who are actively mad at this turret can push it over
 											return qfalse;
 										}
@@ -8768,7 +8768,7 @@ qboolean WP_ForceThrowable( gentity_t *ent, gentity_t *forwardEnt, gentity_t *se
 			{//FIXME: maybe can pull them out?
 				return qfalse;
 			}
-			else if ( ent->client->playerTeam == self->client->playerTeam && self->enemy && self->enemy != ent )
+			else if ( ( ent->client->playerTeam == self->client->playerTeam && !JK_FOES( ent, self ) ) && self->enemy && self->enemy != ent )
 			{//can't accidently push a teammate while in combat
 				return qfalse;
 			}
@@ -8789,7 +8789,7 @@ qboolean WP_ForceThrowable( gentity_t *ent, gentity_t *forwardEnt, gentity_t *se
 				&& ent->item->giTag == INV_SECURITY_KEY )
 				//&& (ent->flags&FL_DROPPED_ITEM) ???
 			{//dropped security keys can't be pushed?  But placed ones can...?  does this make any sense?
-				if ( !pull || self->s.number )
+				if ( !pull || JK_WHO( self->s.number ) )
 				{//can't push, NPC's can't do anything to it
 					return qfalse;
 				}
@@ -8981,7 +8981,7 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 	{//already pull-attacking
 		return;
 	}
-	if ( !self->s.number && (cg.zoomMode || in_camera) )
+	if ( !JK_WHO( self->s.number ) && (cg.zoomMode || in_camera) )
 	{//can't force throw/pull when zoomed in or in cinematic
 		return;
 	}
@@ -9258,8 +9258,8 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 				float	knockback = pull?0:200;
 
 				//SIGH band-aid...
-				if ( push_list[x]->s.number >= MAX_CLIENTS
-					&& self->s.number < MAX_CLIENTS )
+				if ( JK_WHO( push_list[x]->s.number ) >= MAX_CLIENTS
+					&& JK_WHO( self->s.number ) < MAX_CLIENTS )
 				{
 					if ( (push_list[x]->client->ps.forcePowersActive&(1<<FP_GRIP))
 						//&& push_list[x]->client->ps.forcePowerDebounce[FP_GRIP] < level.time
@@ -9326,7 +9326,7 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 					}
 					continue;
 				}
-				else if ( !push_list[x]->s.number )
+				else if ( !JK_WHO( push_list[x]->s.number ) )
 				{//player
 					if ( !noResist && ShouldPlayerResistForceThrow(push_list[x], self, pull) )
 					{
@@ -9352,7 +9352,7 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 				}
 
 				//okay, everyone else (or player who couldn't resist it)...
-				if ( ((self->s.number == 0 && Q_irand( 0, 2 ) ) || Q_irand( 0, 2 ) ) && push_list[x]->client && push_list[x]->health > 0 //a living client
+				if ( ((JK_WHO( self->s.number ) == 0 && Q_irand( 0, 2 ) ) || Q_irand( 0, 2 ) ) && push_list[x]->client && push_list[x]->health > 0 //a living client
 						&& push_list[x]->client->ps.weapon == WP_SABER //Jedi
 						&& push_list[x]->health > 0 //alive
 						&& push_list[x]->client->ps.forceRageRecoveryTime < level.time //not recobering from rage
@@ -9360,7 +9360,7 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 						&& push_list[x]->client->ps.groundEntityNum != ENTITYNUM_NONE //on the ground
 						&& InFront( self->currentOrigin, push_list[x]->currentOrigin, push_list[x]->client->ps.viewangles, 0.3f ) //I'm in front of him
 						&& ( push_list[x]->client->ps.powerups[PW_FORCE_PUSH] > level.time ||//he's pushing too
-								(push_list[x]->s.number != 0 && push_list[x]->client->ps.weaponTime < level.time)//not the player and not attacking (NPC jedi auto-defend against pushes)
+								(JK_WHO( push_list[x]->s.number ) != 0 && push_list[x]->client->ps.weaponTime < level.time)//not the player and not attacking (NPC jedi auto-defend against pushes)
 						   )
 					)
 				{//Jedi don't get pushed, they resist as long as they aren't already attacking and are on the ground
@@ -9386,7 +9386,7 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 						}
 					}
 					int resistChance = Q_irand(0, 2);
-					if ( push_list[x]->s.number >= MAX_CLIENTS )
+					if ( JK_WHO( push_list[x]->s.number ) >= MAX_CLIENTS )
 					{//NPC
 						if ( g_spskill->integer == 1 )
 						{//stupid tweak for graham
@@ -9548,13 +9548,13 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 
 					if ( push_list[x]->health > 0 )
 					{//target is still alive
-						if ( (push_list[x]->s.number||(cg.renderingThirdPerson&&!cg.zoomMode)) //NPC or 3rd person player
+						if ( (JK_WHO( push_list[x]->s.number )||(cg.renderingThirdPerson&&!cg.zoomMode)) //NPC or 3rd person player
 							&& ((!pull&&self->client->ps.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_2 && push_list[x]->client->ps.forcePowerLevel[FP_PUSH] < FORCE_LEVEL_1) //level 1 push
 								|| (pull && self->client->ps.forcePowerLevel[FP_PULL] < FORCE_LEVEL_2 && push_list[x]->client->ps.forcePowerLevel[FP_PULL] < FORCE_LEVEL_1)) )//level 1 pull
 						{//NPC or third person player (without force push/pull skill), and force push/pull level is at 1
 							WP_ForceKnockdown( push_list[x], self, pull, (qboolean)(!pull&&knockback>150), qfalse );
 						}
-						else if ( !push_list[x]->s.number )
+						else if ( !JK_WHO( push_list[x]->s.number ) )
 						{//player, have to force an anim on him
 							WP_ForceKnockdown( push_list[x], self, pull, (qboolean)(!pull&&knockback>150), qfalse );
 						}
@@ -9577,7 +9577,7 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 					else */if ( push_list[x]->owner && push_list[x]->owner->client && push_list[x]->owner->client->ps.SaberActive() && push_list[x]->s.pos.trType == TR_LINEAR && push_list[x]->owner->client->ps.saberEntityState != SES_RETURNING )
 					{//it's on and being controlled
 						//FIXME: prevent it from damaging me?
-						if ( self->s.number == 0 || Q_irand( 0, 2 ) )
+						if ( JK_WHO( self->s.number ) == 0 || Q_irand( 0, 2 ) )
 						{//certain chance of throwing it aside and turning it off?
 							//give it some velocity away from me
 							//FIXME: maybe actually push or pull it?
@@ -9796,7 +9796,7 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 							&& !InFront(push_list[x]->currentOrigin, self->enemy->currentOrigin, self->enemy->currentAngles, -0.25f)//object is generally behind enemy
 							//FIXME: check dist to enemy and clear LOS to enemy and clear Path between object and enemy?
 							&& ( (self->NPC&&(noResist||Q_irand(0,RANK_CAPTAIN)<self->NPC->rank) )//NPC with enough skill
-								||( self->s.number<MAX_CLIENTS ) )
+								||( JK_WHO( self->s.number )<MAX_CLIENTS ) )
 							)
 						{//if I have an auto-enemy & he's in front of me, push it toward him!
 							/*
@@ -9843,7 +9843,7 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 							&& InFront(push_list[x]->currentOrigin, self->enemy->currentOrigin, self->enemy->currentAngles, 0.25f)//object is generally in front of enemy
 							//FIXME: check dist to enemy and clear LOS to enemy and clear Path between object and enemy?
 							&& ( (self->NPC&&(noResist||Q_irand(0,RANK_CAPTAIN)<self->NPC->rank) )//NPC with enough skill
-								||( self->s.number<MAX_CLIENTS ) )
+								||( JK_WHO( self->s.number )<MAX_CLIENTS ) )
 							)
 						{//if I have an auto-enemy & he's in front of me, push it toward him!
 							/*
@@ -10169,7 +10169,7 @@ void WP_StopForceHealEffects( gentity_t *self )
 
 int FP_MaxForceHeal( gentity_t *self )
 {
-	if ( self->s.number >= MAX_CLIENTS )
+	if ( JK_WHO( self->s.number ) >= MAX_CLIENTS )
 	{
 		return MAX_FORCE_HEAL_HARD;
 	}
@@ -10270,7 +10270,7 @@ qboolean WP_CheckBreakControl( gentity_t *self )
 	{
 		return qfalse;
 	}
-	if ( !self->s.number )
+	if ( !JK_WHO( self->s.number ) )
 	{//player
 		if ( self->client && self->client->ps.forcePowerLevel[FP_TELEPATHY] > FORCE_LEVEL_3 )
 		{//control-level
@@ -10468,7 +10468,7 @@ void ForceTelepathy( gentity_t *self )
 			}
 			WP_ForcePowerStart( self, FP_TELEPATHY, override );
 		}
-		else if ( traceEnt->client->playerTeam == self->client->playerTeam )
+		else if ( ( traceEnt->client->playerTeam == self->client->playerTeam && !JK_FOES( traceEnt, self ) ) )
 		{//an ally
 			//maybe just have him look at you?  Respond?  Take your enemy?
 			if ( traceEnt->client->ps.pm_type < PM_DEAD && traceEnt->NPC!=NULL && !(traceEnt->NPC->scriptFlags&SCF_NO_RESPONSE) )
@@ -10523,7 +10523,7 @@ void ForceGrip( gentity_t *self )
 	{
 		return;
 	}
-	if ( !self->s.number && (cg.zoomMode || in_camera) )
+	if ( !JK_WHO( self->s.number ) && (cg.zoomMode || in_camera) )
 	{//can't force grip when zoomed in or in cinematic
 		return;
 	}
@@ -10588,7 +10588,7 @@ void ForceGrip( gentity_t *self )
 			if ( DistanceSquared( self->enemy->currentOrigin, self->currentOrigin ) < FORCE_GRIP_DIST_SQUARED )
 			{//close enough to grab
 				float minDot = 0.5f;
-				if ( self->s.number < MAX_CLIENTS )
+				if ( JK_WHO( self->s.number ) < MAX_CLIENTS )
 				{//player needs to be facing more directly
 					minDot = 0.2f;
 				}
@@ -10734,7 +10734,7 @@ void ForceGrip( gentity_t *self )
 		{//FIXME: maybe can pull them out?
 			return;
 		}
-		if ( self->enemy && traceEnt != self->enemy && traceEnt->client->playerTeam == self->client->playerTeam )
+		if ( self->enemy && traceEnt != self->enemy && ( traceEnt->client->playerTeam == self->client->playerTeam && !JK_FOES( traceEnt, self ) ) )
 		{//can't accidently grip your teammate in combat
 			return;
 		}
@@ -10913,7 +10913,7 @@ void ForceLightning( gentity_t *self )
 	{
 		return;
 	}
-	if ( !self->s.number && (cg.zoomMode || in_camera) )
+	if ( !JK_WHO( self->s.number ) && (cg.zoomMode || in_camera) )
 	{//can't force lightning when zoomed in or in cinematic
 		return;
 	}
@@ -11063,7 +11063,7 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 					&& !PM_SuperBreakWinAnim( traceEnt->client->ps.torsoAnim )
 					&& !PM_SaberInSpecialAttack( traceEnt->client->ps.torsoAnim )
 					&& !PM_InSpecialJump( traceEnt->client->ps.torsoAnim )
-					&& (!traceEnt->s.number||(traceEnt->NPC&&traceEnt->NPC->rank>=RANK_LT_COMM)) )//the player or a tough jedi/reborn
+					&& (!JK_WHO( traceEnt->s.number )||(traceEnt->NPC&&traceEnt->NPC->rank>=RANK_LT_COMM)) )//the player or a tough jedi/reborn
 				{
 					if ( Q_irand( 0, traceEnt->client->ps.forcePowerLevel[FP_SABER_DEFENSE]*3 ) > 0 )//more of a chance of defending if saber defense is high
 					{
@@ -11163,7 +11163,7 @@ void ForceShootLightning( gentity_t *self )
 	{
 		return;
 	}
-	if ( !self->s.number && cg.zoomMode )
+	if ( !JK_WHO( self->s.number ) && cg.zoomMode )
 	{//can't force lightning when zoomed in
 		return;
 	}
@@ -11278,7 +11278,7 @@ void ForceShootLightning( gentity_t *self )
 			traceEnt = &g_entities[tr.entityNum];
 			//NOTE: only NPCs do this auto-dodge
 			if ( traceEnt
-				&& traceEnt->s.number >= MAX_CLIENTS
+				&& JK_WHO( traceEnt->s.number ) >= MAX_CLIENTS
 				&& traceEnt->client
 				&& traceEnt->client->ps.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0 )//&& traceEnt->NPC
 			{//FIXME: need a more reliable way to know we hit a jedi?
@@ -11345,7 +11345,7 @@ qboolean ForceDrain2( gentity_t *self )
 		return qtrue;
 	}
 
-	if ( !self->s.number && (cg.zoomMode || in_camera) )
+	if ( !JK_WHO( self->s.number ) && (cg.zoomMode || in_camera) )
 	{//can't force grip when zoomed in or in cinematic
 		return qtrue;
 	}
@@ -11761,7 +11761,7 @@ void ForceDrainDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, vec3_t 
 				{
 					/*
 					if ( traceEnt->s.number == self->client->ps.forceDrainEntityNum
-						|| traceEnt->s.number < MAX_CLIENTS )
+						|| JK_WHO( traceEnt->s.number ) < MAX_CLIENTS )
 					{//grip-draining (or player - only does sound)
 					*/
 						NPC_SetPainEvent( traceEnt );
@@ -11907,7 +11907,7 @@ void ForceShootDrain( gentity_t *self )
 				}
 
 				if ( traceEnt
-					&& traceEnt->s.number >= MAX_CLIENTS
+					&& JK_WHO( traceEnt->s.number ) >= MAX_CLIENTS
 					&& traceEnt->client
 					&& traceEnt->client->ps.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0 )//&& traceEnt->NPC
 				{
@@ -11949,7 +11949,7 @@ void ForceShootDrain( gentity_t *self )
 				traceEnt = &g_entities[tr.entityNum];
 				//NOTE: only NPCs do this auto-dodge
 				if ( traceEnt
-					&& traceEnt->s.number >= MAX_CLIENTS
+					&& JK_WHO( traceEnt->s.number ) >= MAX_CLIENTS
 					&& traceEnt->client
 					&& traceEnt->client->ps.forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0 )//&& traceEnt->NPC
 				{
@@ -12019,7 +12019,7 @@ void ForceDrainEnt( gentity_t *self, gentity_t *drainEnt )
 		ForceDrainDamage( self, drainEnt, fwd, drainEnt->currentOrigin );
 		drainEnt->painDebounceTime = level.time + 2000;
 
-		if ( drainEnt->s.number )
+		if ( JK_WHO( drainEnt->s.number ) )
 		{
 			if ( self->client->ps.forcePowerLevel[FP_DRAIN] > FORCE_LEVEL_2 )
 			{//do damage faster at level 3
@@ -12124,7 +12124,7 @@ void ForceProtect( gentity_t *self )
 			{
 				self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
 				self->client->ps.pm_time = self->client->ps.weaponTime = self->client->ps.torsoAnimTimer;
-				if ( self->s.number )
+				if ( JK_WHO( self->s.number ) )
 				{//NPC
 					self->painDebounceTime = level.time + self->client->ps.torsoAnimTimer;
 				}
@@ -12205,7 +12205,7 @@ void ForceAbsorb( gentity_t *self )
 			{//can't move
 				self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
 				self->client->ps.pm_time = self->client->ps.legsAnimTimer = self->client->ps.torsoAnimTimer;// = self->client->ps.forcePowerDuration[FP_ABSORB];
-				if ( self->s.number )
+				if ( JK_WHO( self->s.number ) )
 				{//NPC
 					self->painDebounceTime = level.time + self->client->ps.pm_time;//self->client->ps.forcePowerDuration[FP_ABSORB];
 				}
@@ -12248,7 +12248,7 @@ void ForceRage( gentity_t *self )
 		return;
 	}
 
-	if ( self->s.number < MAX_CLIENTS
+	if ( JK_WHO( self->s.number ) < MAX_CLIENTS
 		&& self->health < 25 )
 	{//have to have at least 25 health to start it
 		return;
@@ -12285,7 +12285,7 @@ void ForceRage( gentity_t *self )
 				self->client->ps.weaponTime = self->client->ps.torsoAnimTimer;
 				self->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
 				self->client->ps.pm_time = self->client->ps.torsoAnimTimer;
-				if ( self->s.number )
+				if ( JK_WHO( self->s.number ) )
 				{//NPC
 					self->painDebounceTime = level.time + self->client->ps.torsoAnimTimer;
 				}
@@ -12315,7 +12315,7 @@ void ForceJumpCharge( gentity_t *self, usercmd_t *ucmd )
 	{
 		return;
 	}
-	if ( !self->s.number && cg.zoomMode )
+	if ( !JK_WHO( self->s.number ) && cg.zoomMode )
 	{//can't force jump when zoomed in
 		return;
 	}
@@ -12434,7 +12434,7 @@ void ForceJump( gentity_t *self, usercmd_t *ucmd )
 	{
 		return;
 	}
-	if ( !self->s.number && (cg.zoomMode || in_camera) )
+	if ( !JK_WHO( self->s.number ) && (cg.zoomMode || in_camera) )
 	{//can't force jump when zoomed in or in cinematic
 		return;
 	}
@@ -12788,7 +12788,7 @@ void WP_ForcePowerStart( gentity_t *self, forcePowers_t forcePower, int override
 
 	WP_ForcePowerDrain( self, forcePower, overrideAmt );
 
-	if ( !self->s.number )
+	if ( !JK_WHO( self->s.number ) )
 	{
 		self->client->sess.missionStats.forceUsed[(int)forcePower]++;
 	}
@@ -12846,7 +12846,7 @@ qboolean WP_ForcePowerUsable( gentity_t *self, forcePowers_t forcePower, int ove
 		return qfalse;
 	}
 
-	if ( in_camera && self->s.number < MAX_CLIENTS )
+	if ( in_camera && JK_WHO( self->s.number ) < MAX_CLIENTS )
 	{//player can't turn on force powers duing cinematics
 		return qfalse;
 	}
@@ -13089,7 +13089,7 @@ void WP_ForcePowerStop( gentity_t *self, forcePowers_t forcePower )
 								//lock them in place for a bit
 								gripEnt->client->ps.pm_time = gripEnt->client->ps.torsoAnimTimer;
 								gripEnt->client->ps.pm_flags |= PMF_TIME_KNOCKBACK;
-								if ( gripEnt->s.number )
+								if ( JK_WHO( gripEnt->s.number ) )
 								{//NPC
 									gripEnt->painDebounceTime = level.time + gripEnt->client->ps.torsoAnimTimer;
 								}
@@ -13286,7 +13286,7 @@ void WP_ForcePowerStop( gentity_t *self, forcePowers_t forcePower )
 			self->client->ps.weaponTime = 0;
 			self->client->ps.pm_flags &= ~PMF_TIME_KNOCKBACK;
 			self->client->ps.pm_time = 0;
-			if ( self->s.number )
+			if ( JK_WHO( self->s.number ) )
 			{//NPC
 				self->painDebounceTime = 0;
 			}
@@ -13356,7 +13356,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 			if ( !Q3_TaskIDPending( self, TID_CHAN_VOICE ) )
 			{
 				int index = Q_irand( 1, 4 );
-				if ( self->s.number < MAX_CLIENTS )
+				if ( JK_WHO( self->s.number ) < MAX_CLIENTS )
 				{
 					G_SoundOnEnt( self, CHAN_VOICE, va( "sound/weapons/force/heal%d_%c.mp3", index, g_sex->string[0] ) );
 				}
@@ -13398,7 +13398,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 			{//have available power
 				int healInterval = FP_ForceHealInterval( self );
 				int	healAmount = 1;//hard, normal healing rate
-				if ( self->s.number < MAX_CLIENTS )
+				if ( JK_WHO( self->s.number ) < MAX_CLIENTS )
 				{
 					if ( g_spskill->integer == 1 )
 					{//medium, heal twice as fast
@@ -13489,7 +13489,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 		break;
 	case FP_GRIP:
 		if ( !WP_ForcePowerAvailable( self, FP_GRIP, 0 )
-			|| (self->client->ps.forcePowerLevel[FP_GRIP]>FORCE_LEVEL_1&&!self->s.number&&!(cmd->buttons&BUTTON_FORCEGRIP)) )
+			|| (self->client->ps.forcePowerLevel[FP_GRIP]>FORCE_LEVEL_1&&!JK_WHO( self->s.number )&&!(cmd->buttons&BUTTON_FORCEGRIP)) )
 		{
 			WP_ForcePowerStop( self, FP_GRIP );
 			return;
@@ -13693,7 +13693,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 							//FIXME: why does he turn back to his original angles once he dies or is let go?
 						}
 					}
-					else if ( !gripEnt->s.number )
+					else if ( !JK_WHO( gripEnt->s.number ) )
 					{
 						//vectoangles( dir, angles );
 						//gripEnt->client->ps.viewangles[0] = -angles[0];
@@ -13752,7 +13752,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 						}
 						G_Damage( gripEnt, self, self, dir, gripOrg, gripDmg, DAMAGE_NO_ARMOR, MOD_CRUSH );//MOD_???
 					}
-					if ( gripEnt->s.number )
+					if ( JK_WHO( gripEnt->s.number ) )
 					{
 						if ( self->client->ps.forcePowerLevel[FP_GRIP] > FORCE_LEVEL_2 )
 						{//do damage faster at level 3
@@ -13814,7 +13814,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 					{
 						if ( gripEnt->client
 							&& gripEnt->client->playerTeam == TEAM_PLAYER
-							&& self->s.number < MAX_CLIENTS
+							&& JK_WHO( self->s.number ) < MAX_CLIENTS
 							&& self->client
 							&& self->client->playerTeam == TEAM_PLAYER )
 						{//this shouldn't make allies instantly turn on you, let the damage->pain routine determine how allies should react to this
@@ -13942,7 +13942,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 		{//holding someone
 			if ( !WP_ForcePowerAvailable( self, FP_DRAIN, 0 )
 				|| (self->client->ps.forcePowerLevel[FP_DRAIN]>FORCE_LEVEL_1
-					&& !self->s.number
+					&& !JK_WHO( self->s.number )
 					&& !(cmd->buttons&BUTTON_FORCE_DRAIN)
 					&& self->client->ps.forcePowerDuration[FP_DRAIN]<level.time) )
 			{
@@ -14073,7 +14073,7 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 							RestoreNPCGlobals();
 							//FIXME: why does he turn back to his original angles once he dies or is let go?
 						}
-						else if ( !drainEnt->s.number )
+						else if ( !JK_WHO( drainEnt->s.number ) )
 						{
 							drainEnt->enemy = self;
 							NPC_SetLookTarget( drainEnt, self->s.number, level.time+1000 );
@@ -14272,7 +14272,7 @@ void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd )
 
 	WP_CheckForcedPowers( self, ucmd );
 
-	if ( !self->s.number )
+	if ( !JK_WHO( self->s.number ) )
 	{//player uses different kind of force-jump
 	}
 	else
@@ -14305,7 +14305,7 @@ void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd )
 		ForceGrip( self );
 	}
 
-	if ( !self->s.number
+	if ( !JK_WHO( self->s.number )
 		&& self->client->NPC_class == CLASS_BOBAFETT )
 	{//Boba Fett
 		if ( ucmd->buttons & BUTTON_FORCE_LIGHTNING )
@@ -14406,7 +14406,7 @@ void WP_InitForcePowers( gentity_t *ent )
 	ent->client->ps.forceDrainTime = 0;
 	ent->client->ps.pullAttackTime = 0;
 
-	if ( ent->s.number < MAX_CLIENTS )
+	if ( JK_WHO( ent->s.number ) < MAX_CLIENTS )
 	{//player
 		if ( !g_cheats->integer )//devmaps give you all the FP
 		{

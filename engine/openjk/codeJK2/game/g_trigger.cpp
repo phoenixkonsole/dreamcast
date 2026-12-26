@@ -100,7 +100,7 @@ void multi_trigger_run( gentity_t *ent )
 		//ent->nextthink = level.time + FRAMETIME;
 		//ent->think = G_FreeEntity;
 	}
-	if( ent->activator && ent->activator->s.number == 0 )
+	if( ent->activator && JK_WHO( ent->activator->s.number ) == 0 )
 	{	// mark the trigger as being touched by the player
 		ent->aimDebounceTime = level.time;
 	}
@@ -191,7 +191,7 @@ void Touch_Multi( gentity_t *self, gentity_t *other, trace_t *trace )
 
 	if ( self->spawnflags & 1 )
 	{
-		if ( other->s.number != 0 )
+		if ( JK_WHO( other->s.number ) != 0 )
 		{
 			return;
 		}
@@ -269,7 +269,7 @@ void Touch_Multi( gentity_t *self, gentity_t *other, trace_t *trace )
 
 		//FIXME: do we care about the sniper rifle or not?
 
-		if( other->s.number == 0 && ( other->client->ps.weapon > MAX_PLAYER_WEAPONS || other->client->ps.weapon <= WP_NONE ) )
+		if( JK_WHO( other->s.number ) == 0 && ( other->client->ps.weapon > MAX_PLAYER_WEAPONS || other->client->ps.weapon <= WP_NONE ) )
 		{//don't care about non-player weapons if this is the player
 			return;
 		}
@@ -643,7 +643,7 @@ void trigger_push_touch (gentity_t *self, gentity_t *other, trace_t *trace ) {
 
 	if ( self->spawnflags & 1 )
 	{//PLAYERONLY
-		if ( other->s.number != 0 )
+		if ( JK_WHO( other->s.number ) != 0 )
 		{
 			return;
 		}
@@ -706,7 +706,7 @@ void trigger_push_touch (gentity_t *self, gentity_t *other, trace_t *trace ) {
 		self->painDebounceTime = level.time;
 
 	}
-	if( other && !other->s.number )
+	if( other && !JK_WHO( other->s.number ) )
 	{	// mark that the player has activated this trigger this frame
 		self->aimDebounceTime =level.time;
 	}
@@ -1135,7 +1135,7 @@ void hurt_touch( gentity_t *self, gentity_t *other, trace_t *trace )
 
 	if ( self->spawnflags & 2 )
 	{//player only
-		if ( other->s.number )
+		if ( JK_WHO( other->s.number ) )
 		{
 			return;
 		}
@@ -1220,7 +1220,7 @@ void hurt_touch( gentity_t *self, gentity_t *other, trace_t *trace )
 		{
 			G_Damage (other, self, self, NULL, NULL, actualDmg, dflags, MOD_TRIGGER_HURT);
 		}
-		if( other && !other->s.number )
+		if( other && !JK_WHO( other->s.number ) )
 		{
 			self->aimDebounceTime = level.time;
 		}

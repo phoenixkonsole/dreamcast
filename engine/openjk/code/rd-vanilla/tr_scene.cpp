@@ -414,9 +414,9 @@ void RE_RenderScene( const refdef_t *fd ) {
 	RE_RenderWorldEffects();
 #ifdef JK_PORT	// draw it now: up to four views would need four times the memory
 	R_IssuePendingRenderCommands();
-	r_firstSceneDrawSurf = 0;
-	r_numentities = r_firstSceneEntity = 0;
-	r_numdlights = r_firstSceneDlight = 0;
-	r_numpolys = r_firstScenePoly = r_numpolyverts = 0;
+	r_firstSceneDrawSurf = r_firstSceneEntity = r_firstSceneDlight = r_firstScenePoly = 0;
+	if ( !( fd->rdflags & RDF_AGAIN ) ) {
+		r_numentities = r_numdlights = r_numpolys = r_numpolyverts = 0;
+	}
 #endif
 }

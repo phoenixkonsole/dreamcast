@@ -31,6 +31,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "anims.h"
 #include "objectives.h"
 #include "../cgame/cg_local.h"	// yeah I know this is naughty, but we're shipping soon...
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 
 //rww - RAGDOLL_BEGIN
 #include "../ghoul2/ghoul2_gore.h"
@@ -1909,6 +1912,9 @@ void G_RunFrame( int levelTime ) {
 	level.framenum++;
 	level.previousTime = level.time;
 	level.time = levelTime;
+#ifdef JK_PORT
+	JK_SplitFrame();
+#endif
 
 	//ResetTeamCounters();
 	NAV::DecayDangerSenses();

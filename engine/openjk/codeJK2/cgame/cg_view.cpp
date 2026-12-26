@@ -30,6 +30,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "../game/wp_saber.h"
 #include "../game/anims.h"
 #include "../game/g_functions.h"
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 
 #define MASK_CAMERACLIP (MASK_SOLID)
 #define CAMERA_SIZE	4
@@ -1904,6 +1907,12 @@ wasForceSpeed=isForceSpeed;
 		(g_entities[0].client &&
 			g_entities[0].client->NPC_class == CLASS_ATST));
 
+#ifdef JK_PORT
+	if ( JK_Split() ) {
+		cg.zoomMode = 0;
+		cg.renderingThirdPerson = qtrue;
+	}
+#endif
 	if ( cg.zoomMode )
 	{
 		// zoomed characters should never do third person stuff??

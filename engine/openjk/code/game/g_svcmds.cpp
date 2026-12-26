@@ -164,8 +164,16 @@ extern cvar_t	*g_skippingcin;
 	}
 }
 
+#ifdef JK_PORT
+extern gentity_t *jk_cmdSelf;
+#endif
 gentity_t *G_GetSelfForPlayerCmd( void )
 {
+#ifdef JK_PORT
+	if ( jk_cmdSelf ) {
+		return jk_cmdSelf;
+	}
+#endif
 	if ( g_entities[0].client->ps.viewEntity > 0
 		&& g_entities[0].client->ps.viewEntity < ENTITYNUM_WORLD
 		&& g_entities[g_entities[0].client->ps.viewEntity].client

@@ -2076,7 +2076,7 @@ qboolean PM_CheckEnemyInBack( float backCheckDist )
 	{
 		return qfalse;
 	}
-	if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer())
+	if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer())
 		&& !g_saberAutoAim->integer && pm->cmd.forwardmove >= 0 )
 	{//don't auto-backstab
 		return qfalse;
@@ -2101,7 +2101,7 @@ qboolean PM_CheckEnemyInBack( float backCheckDist )
 			&& traceEnt->client->playerTeam == pm->gent->client->enemyTeam
 			&& traceEnt->client->ps.groundEntityNum != ENTITYNUM_NONE )
 		{
-			if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) )
+			if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) )
 			{//player
 				if ( pm->gent )
 				{//set player enemy to traceEnt so he auto-aims at him
@@ -2184,14 +2184,14 @@ saberMoveName_t PM_CheckStabDown( void )
 	{
 		return LS_NONE;
 	}
-	if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
+	if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
 	{//player
 		if ( G_TryingKataAttack( pm->gent, &pm->cmd ) )//(pm->cmd.buttons&BUTTON_FORCE_FOCUS) )//Holding focus
 		{//want to try a special
 			return LS_NONE;
 		}
 	}
-	if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) )
+	if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) )
 	{//player
 		if ( pm->ps->groundEntityNum == ENTITYNUM_NONE )//in air
 		{//sorry must be on ground (or have just jumped)
@@ -2220,7 +2220,7 @@ saberMoveName_t PM_CheckStabDown( void )
 		pm->ps->velocity[2] = 0;
 		pm->cmd.upmove = 0;
 	}
-	else if ( (pm->ps->clientNum >= MAX_CLIENTS&&!PM_ControlledByPlayer()) )
+	else if ( (JK_WHO( pm->ps->clientNum ) >= MAX_CLIENTS&&!PM_ControlledByPlayer()) )
 	{//NPC
 		if ( pm->ps->groundEntityNum == ENTITYNUM_NONE )//in air
 		{//sorry must be on ground (or have just jumped)
@@ -2257,7 +2257,7 @@ saberMoveName_t PM_CheckStabDown( void )
 		&& !PM_InGetUpNoRoll( &pm->gent->enemy->client->ps )//not getting up yet
 		&& enemyZDiff <= 20 )
 	{//guy is on the ground below me, do a top-down attack
-		if ( pm->gent->enemy->s.number >= MAX_CLIENTS
+		if ( JK_WHO( pm->gent->enemy->s.number ) >= MAX_CLIENTS
 			|| !G_ControlledByPlayer( pm->gent->enemy ) )
 		{//don't get up while I'm doing this
 			//stop them from trying to get up for at least another 3 seconds
@@ -2332,7 +2332,7 @@ saberMoveName_t PM_AttackForEnemyPos( qboolean allowFB, qboolean allowStabDown )
 				return stabDownMove;
 			}
 		}
-		if ( (pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer())
+		if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer())
 			&& dot > 0.65f
 			&& enemyDist <= 64 && pm->gent->enemy->client
 			&& (enemyZDiff <= 20 || PM_InKnockDownOnGround( &pm->gent->enemy->client->ps ) || PM_CrouchAnim( pm->gent->enemy->client->ps.legsAnim ) ) )
@@ -2346,7 +2346,7 @@ saberMoveName_t PM_AttackForEnemyPos( qboolean allowFB, qboolean allowStabDown )
 			{//okay to do backstabs with this saber
 				if ( enemyDist > 200 || pm->gent->enemy->health <= 0 )
 				{//hmm, look in back for an enemy
-					if ( pm->ps->clientNum && !PM_ControlledByPlayer() )
+					if ( JK_WHO( pm->ps->clientNum ) && !PM_ControlledByPlayer() )
 					{//player should never do this automatically
 						if ( pm->ps->groundEntityNum != ENTITYNUM_NONE )
 						{//only when on ground
@@ -2362,8 +2362,8 @@ saberMoveName_t PM_AttackForEnemyPos( qboolean allowFB, qboolean allowStabDown )
 				}
 			}
 			//this is the default only if they're *right* in front...
-			if ( (pm->ps->clientNum&&!PM_ControlledByPlayer())
-				|| ((pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode) )
+			if ( (JK_WHO( pm->ps->clientNum )&&!PM_ControlledByPlayer())
+				|| ((JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode) )
 			{//NPC or player not in 1st person
 				if ( PM_CheckFlipOverAttackMove( qtrue ) )
 				{//enemy must be close and in front
@@ -2435,7 +2435,7 @@ saberMoveName_t PM_AttackForEnemyPos( qboolean allowFB, qboolean allowStabDown )
 					{//fast back-stab
 						if ( !(pm->ps->pm_flags&PMF_DUCKED) && pm->cmd.upmove >= 0 )
 						{//can't do it while ducked?
-							if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) || (pm->gent->NPC && pm->gent->NPC->rank >= RANK_LT_JG) )
+							if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) || (pm->gent->NPC && pm->gent->NPC->rank >= RANK_LT_JG) )
 							{//only fencers and above can do this
 								autoMove = LS_A_BACKSTAB;
 							}
@@ -2444,7 +2444,7 @@ saberMoveName_t PM_AttackForEnemyPos( qboolean allowFB, qboolean allowStabDown )
 					else if ( pm->ps->saberAnimLevel != SS_FAST
 						&& pm->ps->saberAnimLevel != SS_STAFF )
 					{//higher level back spin-attacks
-						if ( (pm->ps->clientNum&&!PM_ControlledByPlayer()) || ((pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode) )
+						if ( (JK_WHO( pm->ps->clientNum )&&!PM_ControlledByPlayer()) || ((JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode) )
 						{
 							if ( (pm->ps->pm_flags&PMF_DUCKED) || pm->cmd.upmove < 0 )
 							{
@@ -2591,7 +2591,7 @@ qboolean PM_CheckLungeAttackMove( void )
 		|| pm->ps->saberAnimLevel == SS_DESANN
 		|| pm->ps->dualSabers )
 	{//alt+back+attack using fast, dual or staff attacks
-		if ( pm->ps->clientNum >= MAX_CLIENTS && !PM_ControlledByPlayer() )
+		if ( JK_WHO( pm->ps->clientNum ) >= MAX_CLIENTS && !PM_ControlledByPlayer() )
 		{//NPC
 			if ( pm->cmd.upmove < 0 || (pm->ps->pm_flags&PMF_DUCKED) )
 			{//ducking
@@ -2712,7 +2712,7 @@ saberMoveName_t PM_SaberJumpForwardAttackMove( void )
 
 qboolean PM_CheckJumpForwardAttackMove( void )
 {
-	if ( pm->ps->clientNum < MAX_CLIENTS
+	if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS
 		&& PM_InSecondaryStyle() )
 	{
 		return qfalse;
@@ -2762,7 +2762,7 @@ qboolean PM_CheckJumpForwardAttackMove( void )
 				&& pm->ps->weaponTime <= 0//not busy
 				&& (pm->cmd.buttons&BUTTON_ATTACK) )//want to attack
 			{
-				if ( pm->ps->clientNum >= MAX_CLIENTS && !PM_ControlledByPlayer() )
+				if ( JK_WHO( pm->ps->clientNum ) >= MAX_CLIENTS && !PM_ControlledByPlayer() )
 				{//NPC
 					if ( pm->cmd.upmove > 0 || (pm->ps->pm_flags&PMF_JUMPING) )//jumping NPC
 					{
@@ -2799,7 +2799,7 @@ qboolean PM_CheckJumpForwardAttackMove( void )
 					|| pm->ps->legsAnim == BOTH_SABERSLOW_STANCE
 					|| level.time-pm->ps->lastStationary <= 250 )//standing or just started moving
 				*/
-				if ( pm->ps->clientNum >= MAX_CLIENTS && !PM_ControlledByPlayer() )
+				if ( JK_WHO( pm->ps->clientNum ) >= MAX_CLIENTS && !PM_ControlledByPlayer() )
 				{//NPC
 					if ( pm->cmd.upmove > 0 || (pm->ps->pm_flags&PMF_JUMPING) )//NPC jumping
 					{
@@ -2930,7 +2930,7 @@ saberMoveName_t PM_SaberFlipOverAttackMove( void )
 
 qboolean PM_CheckFlipOverAttackMove( qboolean checkEnemy )
 {
-	if ( pm->ps->clientNum < MAX_CLIENTS
+	if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS
 		&& PM_InSecondaryStyle() )
 	{
 		return qfalse;
@@ -2972,7 +2972,7 @@ qboolean PM_CheckFlipOverAttackMove( qboolean checkEnemy )
 		)
 	{
 		qboolean tryMove = qfalse;
-		if ( pm->ps->clientNum >= MAX_CLIENTS && !PM_ControlledByPlayer() )
+		if ( JK_WHO( pm->ps->clientNum ) >= MAX_CLIENTS && !PM_ControlledByPlayer() )
 		{//NPC
 			if ( pm->cmd.upmove > 0//want to jump
 				|| (pm->ps->pm_flags&PMF_JUMPING) )//jumping
@@ -3069,7 +3069,7 @@ saberMoveName_t PM_SaberBackflipAttackMove( void )
 
 qboolean PM_CheckBackflipAttackMove( void )
 {
-	if ( pm->ps->clientNum < MAX_CLIENTS
+	if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS
 		&& PM_InSecondaryStyle() )
 	{
 		return qfalse;
@@ -3119,7 +3119,7 @@ qboolean PM_CheckBackflipAttackMove( void )
 				&& pm->ps->weaponTime <= 0//not busy
 				&& (pm->cmd.buttons&BUTTON_ATTACK) )//want to attack
 			{//not already attacking
-				if ( pm->ps->clientNum >= MAX_CLIENTS && !PM_ControlledByPlayer() )
+				if ( JK_WHO( pm->ps->clientNum ) >= MAX_CLIENTS && !PM_ControlledByPlayer() )
 				{//NPC
 					if ( pm->gent
 						&& pm->gent->NPC
@@ -3140,7 +3140,7 @@ qboolean PM_CheckBackflipAttackMove( void )
 
 saberMoveName_t PM_CheckDualSpinProtect( void )
 {
-	if ( pm->ps->clientNum < MAX_CLIENTS
+	if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS
 		&& PM_InSecondaryStyle() )
 	{
 		return LS_NONE;
@@ -3206,7 +3206,7 @@ saberMoveName_t PM_CheckDualSpinProtect( void )
 
 saberMoveName_t PM_CheckStaffKata( void )
 {
-	if ( pm->ps->clientNum < MAX_CLIENTS
+	if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS
 		&& PM_InSecondaryStyle() )
 	{
 		return LS_NONE;
@@ -3273,7 +3273,7 @@ saberMoveName_t PM_CheckStaffKata( void )
 extern qboolean WP_ForceThrowable( gentity_t *ent, gentity_t *forwardEnt, gentity_t *self, qboolean pull, float cone, float radius, vec3_t forward );
 saberMoveName_t PM_CheckPullAttack( void )
 {
-	if ( pm->ps->clientNum < MAX_CLIENTS
+	if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS
 		&& PM_InSecondaryStyle() )
 	{
 		return LS_NONE;
@@ -3390,7 +3390,7 @@ saberMoveName_t PM_CheckPullAttack( void )
 
 saberMoveName_t PM_CheckPlayerAttackFromParry( int curmove )
 {
-	if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() )
+	if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() )
 	{
 		if ( curmove >= LS_PARRY_UP
 			&& curmove <= LS_REFLECT_LL )
@@ -3424,7 +3424,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 {
 	qboolean noSpecials = qfalse;
 
-	if ( pm->ps->clientNum < MAX_CLIENTS
+	if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS
 		&& PM_InSecondaryStyle() )
 	{
 		noSpecials = qtrue;
@@ -3483,8 +3483,8 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 			&& (pm->cmd.buttons&BUTTON_ATTACK)//hitting attack
 			&& pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0//have force jump 1 at least
 			&& G_EnoughPowerForSpecialMove( pm->ps->forcePower, SABER_ALT_ATTACK_POWER_LR )//pm->ps->forcePower >= SABER_ALT_ATTACK_POWER_LR//have enough power
-			&& (((pm->ps->clientNum>=MAX_CLIENTS&&!PM_ControlledByPlayer())&&pm->cmd.upmove > 0)//jumping NPC
-				||((pm->ps->clientNum<MAX_CLIENTS||PM_ControlledByPlayer())&&G_TryingCartwheel(pm->gent, &pm->cmd)/*(pm->cmd.buttons&BUTTON_FORCE_FOCUS)*/)) )//focus-holding player
+			&& (((JK_WHO( pm->ps->clientNum )>=MAX_CLIENTS&&!PM_ControlledByPlayer())&&pm->cmd.upmove > 0)//jumping NPC
+				||((JK_WHO( pm->ps->clientNum )<MAX_CLIENTS||PM_ControlledByPlayer())&&G_TryingCartwheel(pm->gent, &pm->cmd)/*(pm->cmd.buttons&BUTTON_FORCE_FOCUS)*/)) )//focus-holding player
 		{//cartwheel right
 			vec3_t right, fwdAngles = {0, pm->ps->viewangles[YAW], 0};
 			if ( pm->gent )
@@ -3529,7 +3529,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 		else if ( pm->ps->legsAnim != BOTH_CARTWHEEL_RIGHT
 			&& pm->ps->legsAnim != BOTH_ARIAL_RIGHT )
 		{//not in a cartwheel/arial
-			if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
+			if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
 			{//player
 				if ( G_TryingSpecial(pm->gent, &pm->cmd)/*(pm->cmd.buttons&BUTTON_FORCE_FOCUS)*/ )//Holding focus
 				{//if no special worked, do nothing
@@ -3565,8 +3565,8 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 			&& (pm->cmd.buttons&BUTTON_ATTACK)//hitting attack
 			&& pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0//have force jump 1 at least
 			&& G_EnoughPowerForSpecialMove( pm->ps->forcePower, SABER_ALT_ATTACK_POWER_LR )//pm->ps->forcePower >= SABER_ALT_ATTACK_POWER_LR//have enough power
-			&& (((pm->ps->clientNum>=MAX_CLIENTS&&!PM_ControlledByPlayer())&&pm->cmd.upmove > 0)//jumping NPC
-				||((pm->ps->clientNum<MAX_CLIENTS||PM_ControlledByPlayer())&&G_TryingCartwheel(pm->gent, &pm->cmd)/*(pm->cmd.buttons&BUTTON_FORCE_FOCUS)*/)) )//focus-holding player
+			&& (((JK_WHO( pm->ps->clientNum )>=MAX_CLIENTS&&!PM_ControlledByPlayer())&&pm->cmd.upmove > 0)//jumping NPC
+				||((JK_WHO( pm->ps->clientNum )<MAX_CLIENTS||PM_ControlledByPlayer())&&G_TryingCartwheel(pm->gent, &pm->cmd)/*(pm->cmd.buttons&BUTTON_FORCE_FOCUS)*/)) )//focus-holding player
 		{//cartwheel left
 			vec3_t right, fwdAngles = {0, pm->ps->viewangles[YAW], 0};
 			if ( pm->gent )
@@ -3611,7 +3611,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 		else if ( pm->ps->legsAnim != BOTH_CARTWHEEL_LEFT
 			&& pm->ps->legsAnim != BOTH_ARIAL_LEFT )
 		{//not in a left cartwheel/arial
-			if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
+			if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
 			{//player
 				if ( G_TryingSpecial(pm->gent, &pm->cmd)/*(pm->cmd.buttons&BUTTON_FORCE_FOCUS)*/ )//Holding focus
 				{//if no special worked, do nothing
@@ -3648,7 +3648,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 			{
 				return stabDownMove;
 			}
-			if ( ((pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode) )//player in third person, not zoomed in
+			if ( ((JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode) )//player in third person, not zoomed in
 			{//player in thirdperson, not zoomed in
 				//flip-over attack logic
 				if ( !noSpecials && PM_CheckFlipOverAttackMove( qfalse ) )
@@ -3672,7 +3672,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 				&& pm->gent->enemy
 				&& pm->gent->enemy->client )
 			{//I have an active enemy
-				if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() )
+				if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() )
 				{//a player who is running at an enemy
 					//if the enemy is not a jedi, don't use top-down, pick a diagonal or side attack
 					if ( pm->gent->enemy->s.weapon != WP_SABER
@@ -3682,7 +3682,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 						&& pm->gent->enemy->client->NPC_class != CLASS_HOWLER//too short to do auto-aiming accurately
 						&& g_saberAutoAim->integer )
 					{
-						saberMoveName_t autoMove = PM_AttackForEnemyPos( qfalse, (qboolean)(pm->ps->clientNum>=MAX_CLIENTS&&!PM_ControlledByPlayer()) );
+						saberMoveName_t autoMove = PM_AttackForEnemyPos( qfalse, (qboolean)(JK_WHO( pm->ps->clientNum )>=MAX_CLIENTS&&!PM_ControlledByPlayer()) );
 						if ( autoMove != LS_INVALID )
 						{
 							return autoMove;
@@ -3690,7 +3690,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 					}
 				}
 
-				if ( pm->ps->clientNum>=MAX_CLIENTS && !PM_ControlledByPlayer() ) //NPC ONLY
+				if ( JK_WHO( pm->ps->clientNum )>=MAX_CLIENTS && !PM_ControlledByPlayer() ) //NPC ONLY
 				{//NPC
 					if ( PM_CheckFlipOverAttackMove( qtrue ) )
 					{
@@ -3700,7 +3700,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 			}
 
 			//Regular NPCs
-			if ( pm->ps->clientNum >= MAX_CLIENTS && !PM_ControlledByPlayer() ) //NPC ONLY
+			if ( JK_WHO( pm->ps->clientNum ) >= MAX_CLIENTS && !PM_ControlledByPlayer() ) //NPC ONLY
 			{//NPC or player in third person, not zoomed in
 				//fwd jump attack logic
 				if ( PM_CheckJumpForwardAttackMove() )
@@ -3714,7 +3714,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 				}
 			}
 
-			if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
+			if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
 			{//player
 				if ( G_TryingSpecial(pm->gent,&pm->cmd) )//(pm->cmd.buttons&BUTTON_FORCE_FOCUS) )//Holding focus
 				{//if no special worked, do nothing
@@ -3743,7 +3743,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 			}
 
 			if ( g_saberNewControlScheme->integer
-				&& (pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer())  //PLAYER ONLY
+				&& (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer())  //PLAYER ONLY
 				&& (pm->cmd.buttons&BUTTON_FORCE_FOCUS) )//Holding focus, trying special backwards attacks
 			{//player lunge attack logic
 				if ( ( pm->ps->dualSabers //or dual
@@ -3753,14 +3753,14 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 					PM_SaberLungeAttackMove( qfalse );
 				}
 			}
-			else if ( (pm->ps->clientNum&&!PM_ControlledByPlayer()) //NPC
-				|| ((pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode) )//player in third person, not zooomed
+			else if ( (JK_WHO( pm->ps->clientNum )&&!PM_ControlledByPlayer()) //NPC
+				|| ((JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode) )//player in third person, not zooomed
 			{//NPC or player in third person, not zoomed
 				if ( PM_CheckBackflipAttackMove() )
 				{
 					return PM_SaberBackflipAttackMove();//backflip attack
 				}
-				if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
+				if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
 				{//player
 					if ( G_TryingSpecial(pm->gent,&pm->cmd) )//(pm->cmd.buttons&BUTTON_FORCE_FOCUS) )//Holding focus
 					{//if no special worked, do nothing
@@ -3788,7 +3788,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 								{//fast attacks and Tavion
 									if ( !(pm->ps->pm_flags&PMF_DUCKED) && pm->cmd.upmove >= 0 )
 									{//can't do it while ducked?
-										if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) || (pm->gent->NPC && pm->gent->NPC->rank >= RANK_LT_JG) )
+										if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) || (pm->gent->NPC && pm->gent->NPC->rank >= RANK_LT_JG) )
 										{//only fencers and above can do this
 											return LS_A_BACKSTAB;
 										}
@@ -3818,7 +3818,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 									enemyDistSq > 16384) ||
 									pm->gent->enemy->health <= 0 )//128 squared
 								{//my enemy is pretty far in front of me and I'm using fast attacks
-									if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) ||
+									if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) ||
 										( pm->gent && pm->gent->client && pm->gent->NPC && pm->gent->NPC->rank >= RANK_LT_JG && Q_irand( 0, pm->gent->NPC->rank ) > RANK_ENSIGN ) )
 									{//only fencers and higher can do this, higher rank does it more
 										if ( PM_CheckEnemyInBack( 128 ) )
@@ -3829,7 +3829,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 								}
 								else if ( ((pm->ps->saberAnimLevel >= FORCE_LEVEL_2 || pm->gent->client->NPC_class == CLASS_DESANN) && enemyDistSq > 40000) || pm->gent->enemy->health <= 0 )//200 squared
 								{//enemy is very faw away and I'm using medium/strong attacks
-									if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) ||
+									if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) ||
 										( pm->gent && pm->gent->client && pm->gent->NPC && pm->gent->NPC->rank >= RANK_LT_JG && Q_irand( 0, pm->gent->NPC->rank ) > RANK_ENSIGN ) )
 									{//only fencers and higher can do this, higher rank does it more
 										if ( PM_CheckEnemyInBack( 164 ) )
@@ -3842,7 +3842,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 						}
 						else
 						{//no current enemy
-							if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->gent && pm->gent->client )
+							if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->gent && pm->gent->client )
 							{//only player
 								if ( PM_CheckEnemyInBack( 128 ) )
 								{
@@ -3854,7 +3854,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 				}
 			}
 
-			if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
+			if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
 			{//player
 				if ( G_TryingSpecial( pm->gent, &pm->cmd ) )//(pm->cmd.buttons&BUTTON_FORCE_FOCUS) )//Holding focus
 				{//if no special worked, do nothing
@@ -3876,7 +3876,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 		{//not moving in any direction
 			if ( PM_SaberInBounce( curmove ) )
 			{//bounces should go to their default attack if you don't specify a direction but are attacking
-				if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
+				if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
 				{//player
 					if ( G_TryingSpecial(pm->gent,&pm->cmd) )//(pm->cmd.buttons&BUTTON_FORCE_FOCUS) )//Holding focus
 					{//if no special worked, do nothing
@@ -3884,7 +3884,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 					}
 				}
 				saberMoveName_t newmove;
-				if ( pm->ps->clientNum && !PM_ControlledByPlayer() && Q_irand( 0, 3 ) )
+				if ( JK_WHO( pm->ps->clientNum ) && !PM_ControlledByPlayer() && Q_irand( 0, 3 ) )
 				{//use NPC random
 					newmove = PM_NPCSaberAttackFromQuad( saberMoveData[curmove].endQuad );
 				}
@@ -3903,7 +3903,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 			}
 			else if ( PM_SaberInKnockaway( curmove ) )
 			{//bounces should go to their default attack if you don't specify a direction but are attacking
-				if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
+				if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
 				{//player
 					if ( G_TryingSpecial( pm->gent, &pm->cmd ) )//(pm->cmd.buttons&BUTTON_FORCE_FOCUS) )//Holding focus
 					{//if no special worked, do nothing
@@ -3911,7 +3911,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 					}
 				}
 				saberMoveName_t newmove;
-				if ( pm->ps->clientNum && !PM_ControlledByPlayer() && Q_irand( 0, 3 ) )
+				if ( JK_WHO( pm->ps->clientNum ) && !PM_ControlledByPlayer() && Q_irand( 0, 3 ) )
 				{//use NPC random
 					newmove = PM_NPCSaberAttackFromQuad( saberMoveData[curmove].endQuad );
 				}
@@ -3954,7 +3954,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 						return LS_STAFF_SOULCAL;
 					}
 				}
-				if ( pm->ps->clientNum < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
+				if ( JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS || PM_ControlledByPlayer() ) //PLAYER ONLY
 				{//player
 					if ( G_TryingSpecial( pm->gent, &pm->cmd ) )//(pm->cmd.buttons&BUTTON_FORCE_FOCUS) )//Holding focus
 					{//if no special worked, do nothing
@@ -3968,7 +3968,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 					return parryAttackMove;
 				}
 				//check regular attacks
-				if ( pm->ps->clientNum || g_saberAutoAim->integer )
+				if ( JK_WHO( pm->ps->clientNum ) || g_saberAutoAim->integer )
 				{//auto-aim
 					if ( pm->gent && pm->gent->enemy )
 					{//based on enemy position, pick a proper attack
@@ -4672,8 +4672,8 @@ void PM_SetAnimFinal(int *torsoAnim,int *legsAnim,
 		if (LastAnimWarningNum!=anim)
 		{
 			if ((cg_debugAnim.integer==3)	||												// 3 = do everyone
- 				(cg_debugAnim.integer==1 && gent->s.number==0) ||							// 1 = only the player
-				(cg_debugAnim.integer==2 && gent->s.number!=0) ||							// 2 = only everyone else
+ 				(cg_debugAnim.integer==1 && JK_WHO( gent->s.number )==0) ||							// 1 = only the player
+				(cg_debugAnim.integer==2 && JK_WHO( gent->s.number )!=0) ||							// 2 = only everyone else
 				(cg_debugAnim.integer==4 && gent->s.number!=cg_debugAnimTarget.integer) 	// 4 = specific entnum
 				)
 			{
@@ -4892,8 +4892,8 @@ void PM_SetAnimFinal(int *torsoAnim,int *legsAnim,
 
 #ifndef FINAL_BUILD
 	if ((cg_debugAnim.integer==3)	||												// 3 = do everyone
-		(cg_debugAnim.integer==1 && gent->s.number==0) ||							// 1 = only the player
-		(cg_debugAnim.integer==2 && gent->s.number!=0) ||							// 2 = only everyone else
+		(cg_debugAnim.integer==1 && JK_WHO( gent->s.number )==0) ||							// 1 = only the player
+		(cg_debugAnim.integer==2 && JK_WHO( gent->s.number )!=0) ||							// 2 = only everyone else
 		(cg_debugAnim.integer==4 && gent->s.number!=cg_debugAnimTarget.integer) 	// 4 = specific entnum
 		)
 	{
@@ -5116,7 +5116,7 @@ bool TorsoAgainstWindTest( gentity_t* ent )
 	if (ent&&//valid ent
 		ent->client&&//a client
 		(ent->client->ps.weapon!=WP_SABER||ent->client->ps.saberMove==LS_READY)&&//either not holding a saber or the saber is in the ready pose
-		(ent->s.number<MAX_CLIENTS||G_ControlledByPlayer(ent)) &&
+		(JK_WHO( ent->s.number )<MAX_CLIENTS||G_ControlledByPlayer(ent)) &&
 		gi.WE_GetWindGusting(ent->currentOrigin) &&
 		gi.WE_IsOutside(ent->currentOrigin) )
 	{
@@ -5232,7 +5232,7 @@ void PM_TorsoAnimLightsaber()
 				}
 				else
 				{
-					if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
+					if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
 					{//using something
 						if ( !pm->ps->useTime )
 						{//stopped holding it, release
@@ -5314,7 +5314,7 @@ void PM_TorsoAnimLightsaber()
 			PM_SetAnim(pm,SETANIM_TORSO,BOTH_WALK_DUAL,SETANIM_FLAG_NORMAL);
 			pm->ps->saberMove = LS_READY;
 		}
-		else if( pm->ps->legsAnim == BOTH_CROUCH1IDLE && pm->ps->clientNum != 0 )//player falls through
+		else if( pm->ps->legsAnim == BOTH_CROUCH1IDLE && JK_WHO( pm->ps->clientNum ) != 0 )//player falls through
 		{
 			//??? Why nothing?  What if you were running???
 			//PM_SetAnim(pm,SETANIM_TORSO,BOTH_CROUCH1IDLE,SETANIM_FLAG_NORMAL);
@@ -5344,7 +5344,7 @@ void PM_TorsoAnimLightsaber()
 				}
 				else
 				{
-					if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
+					if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
 					{//using something
 						if ( !pm->ps->useTime )
 						{//stopped holding it, release
@@ -5469,7 +5469,7 @@ void PM_TorsoAnimLightsaber()
 					}
 					else
 					{
-						if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
+						if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
 						{//using something
 							if ( !pm->ps->useTime )
 							{//stopped holding it, release
@@ -5560,7 +5560,7 @@ void PM_TorsoAnimation( void )
 		}
 		return;
 	}
-/*	else if ( pm->gent && pm->gent->client && pm->gent->client->NPC_class == CLASS_VEHICLE && pm->ps->clientNum < MAX_CLIENTS && (m_pVehicleInfo[((CVehicleNPC *)pm->gent->NPC)->m_iVehicleTypeID].numHands == 2 || g_speederControlScheme->value == 2) )
+/*	else if ( pm->gent && pm->gent->client && pm->gent->client->NPC_class == CLASS_VEHICLE && JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS && (m_pVehicleInfo[((CVehicleNPC *)pm->gent->NPC)->m_iVehicleTypeID].numHands == 2 || g_speederControlScheme->value == 2) )
 	{//can't look around
 		PM_SetAnim(pm,SETANIM_TORSO,m_pVehicleInfo[((CVehicleNPC *)pm->gent->NPC)->m_iVehicleTypeID].riderAnim,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD);
 		return;
@@ -5698,7 +5698,7 @@ void PM_TorsoAnimation( void )
 					}
 					else
 					{
-						if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
+						if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
 						{//using something
 							if ( !pm->ps->useTime )
 							{//stopped holding it, release
@@ -5754,7 +5754,7 @@ void PM_TorsoAnimation( void )
 	{
 		return;
 	}
-	else if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.zoomTime > cg.time - 5000 )
+	else if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && cg.zoomTime > cg.time - 5000 )
 	{//if we used binoculars recently, aim weapon
 		weaponBusy = qtrue;
 		pm->ps->weaponstate = WEAPON_IDLE;
@@ -5809,7 +5809,7 @@ void PM_TorsoAnimation( void )
 		{
 			PM_SetAnim(pm,SETANIM_TORSO,BOTH_WALK_DUAL,SETANIM_FLAG_NORMAL);
 		}
-		else if( pm->ps->legsAnim == BOTH_CROUCH1IDLE && pm->ps->clientNum != 0 )//player falls through
+		else if( pm->ps->legsAnim == BOTH_CROUCH1IDLE && JK_WHO( pm->ps->clientNum ) != 0 )//player falls through
 		{
 			//??? Why nothing?  What if you were running???
 			//PM_SetAnim(pm,SETANIM_TORSO,BOTH_CROUCH1IDLE,SETANIM_FLAG_NORMAL);
@@ -5842,7 +5842,7 @@ void PM_TorsoAnimation( void )
 		}
 		else
 		{//Used to default to both_stand1 which is an arms-down anim
-			if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
+			if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
 			{//using something
 				if ( !pm->ps->useTime )
 				{//stopped holding it, release
@@ -5850,7 +5850,7 @@ void PM_TorsoAnimation( void )
 				}//else still holding, leave it as it is
 			}
 			else if ( pm->gent != NULL
-				&& (pm->gent->s.number<MAX_CLIENTS||G_ControlledByPlayer(pm->gent))
+				&& (JK_WHO( pm->gent->s.number )<MAX_CLIENTS||G_ControlledByPlayer(pm->gent))
 				&& pm->ps->weaponstate != WEAPON_CHARGING
 				&& pm->ps->weaponstate != WEAPON_CHARGING_ALT )
 			{//PLayer- temp hack for weapon frame
@@ -6003,7 +6003,7 @@ void PM_TorsoAnimation( void )
 							|| PM_JumpingAnim( pm->ps->legsAnim )
 							|| PM_SwimmingAnim( pm->ps->legsAnim ) )
 					{//running sniper weapon uses normal ready
-						if ( pm->ps->clientNum )
+						if ( JK_WHO( pm->ps->clientNum ) )
 						{
 							PM_SetAnim( pm, SETANIM_TORSO, TORSO_WEAPONREADY3, SETANIM_FLAG_NORMAL );
 						}
@@ -6014,7 +6014,7 @@ void PM_TorsoAnimation( void )
 					}
 					else
 					{
-						if ( pm->ps->clientNum )
+						if ( JK_WHO( pm->ps->clientNum ) )
 						{
 							PM_SetAnim( pm, SETANIM_TORSO, TORSO_WEAPONREADY4, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );//TORSO_WEAPONREADY4//SETANIM_FLAG_RESTART|
 						}
@@ -6040,7 +6040,7 @@ void PM_TorsoAnimation( void )
 					}
 					else
 					{
-						if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && (pm->ps->weaponstate == WEAPON_CHARGING || pm->ps->weaponstate == WEAPON_CHARGING_ALT) )
+						if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && (pm->ps->weaponstate == WEAPON_CHARGING || pm->ps->weaponstate == WEAPON_CHARGING_ALT) )
 						{//player pulling back to throw
 							if ( PM_StandingAnim( pm->ps->legsAnim ) )
 							{
@@ -6157,7 +6157,7 @@ void PM_TorsoAnimation( void )
 			//FIXME: or just use whatever's currently playing?
 			//PM_SetAnim( pm, SETANIM_TORSO, pm->ps->legsAnim, SETANIM_FLAG_NORMAL );
 		}
-		else if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
+		else if ( (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()) && pm->ps->torsoAnim == BOTH_BUTTON_HOLD )
 		{//using something
 			if ( !pm->ps->useTime )
 			{//stopped holding it, release
@@ -6173,7 +6173,7 @@ void PM_TorsoAnimation( void )
 				&& pm->ps->weapon != WP_ROCKET_LAUNCHER
 				&& pm->ps->weapon != WP_CONCUSSION
 				&& ( PM_RunningAnim( pm->ps->legsAnim )
-					|| (PM_WalkingAnim( pm->ps->legsAnim ) && (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()))
+					|| (PM_WalkingAnim( pm->ps->legsAnim ) && (JK_WHO( pm->ps->clientNum ) < MAX_CLIENTS||PM_ControlledByPlayer()))
 					|| PM_JumpingAnim( pm->ps->legsAnim )
 					|| PM_SwimmingAnim( pm->ps->legsAnim ) ) )
 			{//running w/1-handed or light 2-handed weapon uses full-body anim if you're not using the weapon right now
@@ -6320,7 +6320,7 @@ void PM_TorsoAnimation( void )
 							|| PM_JumpingAnim( pm->ps->legsAnim )
 							|| PM_SwimmingAnim( pm->ps->legsAnim ) )
 					{//running sniper weapon uses normal ready
-						if ( pm->ps->clientNum )
+						if ( JK_WHO( pm->ps->clientNum ) )
 						{
 							PM_SetAnim( pm, SETANIM_TORSO, TORSO_WEAPONREADY3, SETANIM_FLAG_NORMAL );
 						}
@@ -6331,7 +6331,7 @@ void PM_TorsoAnimation( void )
 					}
 					else
 					{
-						if ( pm->ps->clientNum )
+						if ( JK_WHO( pm->ps->clientNum ) )
 						{
 							PM_SetAnim( pm, SETANIM_TORSO, TORSO_WEAPONREADY4, SETANIM_FLAG_NORMAL );
 						}
@@ -6606,7 +6606,7 @@ qboolean PM_InOnGroundAnim ( playerState_t *ps )
 			return qtrue;
 		}
 		/*
-		else if ( ps->clientNum < MAX_CLIENTS
+		else if ( JK_WHO( ps->clientNum ) < MAX_CLIENTS
 			&& ps->legsAnimTimer < 300 + PLAYER_KNOCKDOWN_HOLD_EXTRA_TIME )
 		{
 			return qtrue;

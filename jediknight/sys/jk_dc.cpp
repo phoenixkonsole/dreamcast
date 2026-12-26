@@ -38,7 +38,7 @@ void JK_Init( void ) {
 	printf( "[JK] %u MB of memory\n", (unsigned)( HW_MEMSIZE >> 20 ) );
 }
 /* The engine has large tables on the stack: KallistiOS has 64 KB. */
-#define STACK ( 224 * 1024 )
+#define STACK ( 160 * 1024 )
 static uint32_t *stackEnd;
 static void *game( void *a ) {
 	int JK_Game( int argc, char **argv );

@@ -577,6 +577,16 @@ static clientSnapshot_t *SV_BuildClientSnapshot( client_t *client ) {
 	// add all the entities directly visible to the eye, which
 	// may include portal entities that merge other viewpoints
 	SV_AddEntitiesVisibleFromPoint( org, frame, &entityNumbers, qfalse );
+#ifdef JK_PORT	// what the other players of the console see
+	for ( i = 1 ; i < ge->num_entities && i < 1024 ; i++ ) {
+		if ( jk_isLocal[i] && SV_GentityNum( i )->inuse ) {
+			vec3_t eye;
+			VectorCopy( SV_GentityNum( i )->currentOrigin, eye );
+			eye[2] += 32;
+			SV_AddEntitiesVisibleFromPoint( eye, frame, &entityNumbers, qfalse );
+		}
+	}
+#endif
 	/*
 	//was in here for debugging- print list of all entities in snapshot when you go over the limit
 	if ( entityNumbers.numSnapshotEntities >= 256 )

@@ -1165,7 +1165,12 @@ void CFxScheduler::PlayEffect( int id, vec3_t origin, vec3_t axis[3], const int 
 
 		if ( prim->mCullRange )
 		{
-			if ( DistanceSquared( origin, cg.refdef.vieworg ) > prim->mCullRange )  // cull range has already been squared
+#ifdef JK_PORT
+			extern float JK_ViewDistance( const vec3_t origin );
+			if ( JK_ViewDistance( origin ) > prim->mCullRange )
+#else
+			if ( DistanceSquared( origin, cg.refdef.vieworg ) > prim->mCullRange )
+#endif  // cull range has already been squared
 			{
 				// is too far away, so don't add this primitive group
 				continue;

@@ -324,9 +324,10 @@ srfGridMesh_t *R_SubdividePatchToGrid( int width, int height,
 	int			dir;
 	int			t;
 #ifdef JK_PORT	// too much for the stack
-	static drawVert_t ( *ctrl )[MAX_GRID_SIZE];
+	extern void *jk_curveWork;
+	drawVert_t ( *ctrl )[MAX_GRID_SIZE] = (drawVert_t ( * )[MAX_GRID_SIZE])jk_curveWork;
 	if ( !ctrl ) {
-		ctrl = (drawVert_t ( * )[MAX_GRID_SIZE])malloc( MAX_GRID_SIZE * MAX_GRID_SIZE * sizeof( drawVert_t ) );
+		jk_curveWork = ctrl = (drawVert_t ( * )[MAX_GRID_SIZE])malloc( MAX_GRID_SIZE * MAX_GRID_SIZE * sizeof( drawVert_t ) );
 	}
 #else
 	drawVert_t	ctrl[MAX_GRID_SIZE][MAX_GRID_SIZE];

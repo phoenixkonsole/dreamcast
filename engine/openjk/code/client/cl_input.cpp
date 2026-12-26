@@ -695,6 +695,10 @@ usercmd_t CL_CreateCmd( void ) {
 
 	// get basic movement from joystick
 	CL_JoystickMove( &cmd );
+#ifdef JK_PORT
+	extern void JK_PadCmd( int n, usercmd_t *cmd );
+	JK_PadCmd( 0, &cmd );
+#endif
 
 	// check to make sure the angles haven't wrapped
 	if ( cl.viewangles[PITCH] - oldAngles[PITCH] > 90 ) {

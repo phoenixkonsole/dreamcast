@@ -452,7 +452,7 @@ int Pickup_Weapon (gentity_t *ent, gentity_t *other)
 	qboolean	hadWeapon = qfalse;
 
 	/*
-	if ( ent->count || (ent->activator && !ent->activator->s.number) )
+	if ( ent->count || (ent->activator && !JK_WHO( ent->activator->s.number )) )
 	{
 		quantity = ent->count;
 	}
@@ -487,7 +487,7 @@ int Pickup_Weapon (gentity_t *ent, gentity_t *other)
 		}
 	}
 
-	if ( other->s.number )
+	if ( JK_WHO( other->s.number ) )
 	{//NPC
 		if ( other->s.weapon == WP_NONE
 			|| ent->item->giTag == WP_SABER )
@@ -739,7 +739,7 @@ void Touch_Item (gentity_t *ent, gentity_t *other, trace_t *trace) {
 	}
 
 	// NPCs can pick it up
-	if ((ent->spawnflags &  ITMSF_ALLOWNPC) && (!other->s.number))
+	if ((ent->spawnflags &  ITMSF_ALLOWNPC) && (!JK_WHO( other->s.number )))
 	{
 		return;
 	}
@@ -779,7 +779,7 @@ void Touch_Item (gentity_t *ent, gentity_t *other, trace_t *trace) {
 	}
 	else if ( !(ent->spawnflags &  ITMSF_ALLOWNPC) )
 	{// NPCs cannot pick it up
-		if ( other->s.number != 0 )
+		if ( JK_WHO( other->s.number ) != 0 )
 		{// Not the player?
 			return;
 		}
@@ -815,7 +815,7 @@ void Touch_Item (gentity_t *ent, gentity_t *other, trace_t *trace) {
 		}
 	}
 
-	if ( other->s.number < MAX_CLIENTS
+	if ( JK_WHO( other->s.number ) < MAX_CLIENTS
 		&& (ent->spawnflags&ITMSF_USEPICKUP) )
 	{//only if player is holing use button
 		if ( !(other->client->usercmd.buttons&BUTTON_USE) )
@@ -1056,7 +1056,7 @@ Respawn the item
 */
 void Use_Item( gentity_t *ent, gentity_t *other, gentity_t *activator )
 {
-	if ( (ent->svFlags&SVF_PLAYER_USABLE) && other && !other->s.number )
+	if ( (ent->svFlags&SVF_PLAYER_USABLE) && other && !JK_WHO( other->s.number ) )
 	{//used directly by the player, pick me up
 		if ( (ent->spawnflags&ITMSF_USEPICKUP) )
 		{//player has to be touching me and hit use to pick it up, so don't allow this

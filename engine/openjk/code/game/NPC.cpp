@@ -30,6 +30,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "say.h"
 #include "Q3_Interface.h"
 #include "g_vehicles.h"
+#ifdef JK_PORT
+#include "../../shared/jk/jk_split.h"
+#endif
 
 extern vec3_t playerMins;
 extern vec3_t playerMaxs;
@@ -2374,6 +2377,11 @@ void NPC_Think ( gentity_t *self)//, int msec )
 
 	VectorCopy( self->client->ps.moveDir, oldMoveDir );
 	VectorClear( self->client->ps.moveDir );
+#ifdef JK_PORT
+	if ( JK_LocalThink( self ) ) {
+		return;
+	}
+#endif
 	// see if NPC ai is frozen
 	if ( debugNPCFreeze->integer || (NPC->svFlags&SVF_ICARUS_FREEZE) )
 	{

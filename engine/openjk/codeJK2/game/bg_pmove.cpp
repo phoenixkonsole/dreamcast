@@ -521,7 +521,7 @@ qboolean PM_ForceJumpingUp( gentity_t *gent )
 		return qfalse;
 	}
 
-	if ( !gent->s.number && in_camera )
+	if ( !JK_WHO( gent->s.number ) && in_camera )
 	{//player can't use force powers in cinematic
 		return qfalse;
 	}
@@ -865,7 +865,7 @@ static qboolean PM_CheckJump( void )
 		&& !(pm->ps->pm_flags&PMF_JUMP_HELD)
 		//&& !PM_InKnockDown( pm->ps )
 		&& pm->gent && WP_ForcePowerAvailable( pm->gent, FP_LEVITATION, 0 )
-		&& ((pm->ps->clientNum&&!PM_ControlledByPlayer())||((!pm->ps->clientNum||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode	&& !(pm->gent->flags&FL_LOCK_PLAYER_WEAPONS) )) )// yes this locked weapons check also includes force powers, if we need a separate check later I'll make one
+		&& ((JK_WHO( pm->ps->clientNum )&&!PM_ControlledByPlayer())||((!JK_WHO( pm->ps->clientNum )||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode	&& !(pm->gent->flags&FL_LOCK_PLAYER_WEAPONS) )) )// yes this locked weapons check also includes force powers, if we need a separate check later I'll make one
 	{
 		if ( pm->gent->NPC && pm->gent->NPC->rank != RANK_CREWMAN && pm->gent->NPC->rank <= RANK_LT_JG )
 		{//reborn who are not acrobats can't do any of these acrobatics
@@ -901,7 +901,7 @@ static qboolean PM_CheckJump( void )
 					anim = BOTH_WALL_FLIP_LEFT;
 				}
 			}
-			else if ( pm->ps->clientNum && !PM_ControlledByPlayer() && pm->cmd.forwardmove > 0 && pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1 )
+			else if ( JK_WHO( pm->ps->clientNum ) && !PM_ControlledByPlayer() && pm->cmd.forwardmove > 0 && pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1 )
 			{//run up wall, flip backwards
 				if ( VectorLengthSquared( pm->ps->velocity ) > 40000 /*200*200*/)
 				{//have to be moving... FIXME: make sure it's opposite the wall... or at least forward?
@@ -923,7 +923,7 @@ static qboolean PM_CheckJump( void )
 				{
 					/*
 					//Only tavion does these now
-					if ( pm->ps->clientNum && Q_irand( 0, 1 ) )
+					if ( JK_WHO( pm->ps->clientNum ) && Q_irand( 0, 1 ) )
 					{//butterfly... FIXME: does direction matter?
 						vertPush = JUMP_VELOCITY;
 						if ( Q_irand( 0, 1 ) )
@@ -936,7 +936,7 @@ static qboolean PM_CheckJump( void )
 						}
 					}
 					else
-					*/if ( pm->ps->clientNum && !PM_ControlledByPlayer() )//NOTE: pretty much useless, so player never does these
+					*/if ( JK_WHO( pm->ps->clientNum ) && !PM_ControlledByPlayer() )//NOTE: pretty much useless, so player never does these
 					{//jump-spin FIXME: does direction matter?
 						vertPush = forceJumpStrength[FORCE_LEVEL_2]/1.5f;
 						anim = Q_irand( BOTH_FJSS_TR_BL, BOTH_FJSS_TL_BR );
@@ -1274,7 +1274,7 @@ static qboolean PM_CheckJump( void )
 		&& pm->cmd.upmove > 0
 		&& pm->ps->weapon == WP_SABER
 		&& (pm->ps->weaponTime > 0||pm->cmd.buttons&BUTTON_ATTACK)
-		&& ((pm->ps->clientNum&&!PM_ControlledByPlayer())||((!pm->ps->clientNum||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode)) )
+		&& ((JK_WHO( pm->ps->clientNum )&&!PM_ControlledByPlayer())||((!JK_WHO( pm->ps->clientNum )||PM_ControlledByPlayer()) && cg.renderingThirdPerson && !cg.zoomMode)) )
 	{//okay, we just jumped and we're in an attack
 		if ( !PM_RollingAnim( pm->ps->legsAnim )
 			&& !PM_InKnockDown( pm->ps )
@@ -1297,7 +1297,7 @@ static qboolean PM_CheckJump( void )
 						&& !(pm->gent->flags&FL_LOCK_PLAYER_WEAPONS) // yes this locked weapons check also includes force powers, if we need a separate check later I'll make one
 						&& (pm->ps->groundEntityNum != ENTITYNUM_NONE||level.time-pm->ps->lastOnGround<=500) )//on ground or just jumped
 					{//flip over-forward down-attack
-						if ( ((!pm->ps->clientNum||PM_ControlledByPlayer())&&pm->cmd.forwardmove >= 0&&!pm->cmd.rightmove) ||
+						if ( ((!JK_WHO( pm->ps->clientNum )||PM_ControlledByPlayer())&&pm->cmd.forwardmove >= 0&&!pm->cmd.rightmove) ||
 							(pm->gent->NPC && (pm->gent->NPC->rank==RANK_CREWMAN||pm->gent->NPC->rank>=RANK_LT) ) )
 						{//only player or acrobat or boss and higher can do this
 							vec3_t fwdAngles = {0,pm->ps->viewangles[YAW],0};
@@ -1323,7 +1323,7 @@ static qboolean PM_CheckJump( void )
 							|| level.time-pm->ps->lastStationary <= 500 )//standing or just started moving
 						&& (pm->ps->groundEntityNum != ENTITYNUM_NONE||(pm->ps->clientNum&&!PM_ControlledByPlayer()&&level.time-pm->ps->lastOnGround<=500)))//on ground or just jumped if non-player
 					{//strong attack: jump-hack
-						if ( (!pm->ps->clientNum||PM_ControlledByPlayer()) ||
+						if ( (!JK_WHO( pm->ps->clientNum )||PM_ControlledByPlayer()) ||
 							(pm->gent && pm->gent->NPC && (pm->gent->NPC->rank==RANK_CREWMAN||pm->gent->NPC->rank>=RANK_LT) ) )
 						{//only player or acrobat or boss and higher can do this
 							PM_SetSaberMove( PM_SaberJumpAttackMove() );
@@ -1354,7 +1354,7 @@ static qboolean PM_CheckJump( void )
 
 	if ( d_JediAI->integer )
 	{
-		if ( pm->ps->clientNum && pm->ps->weapon == WP_SABER )
+		if ( JK_WHO( pm->ps->clientNum ) && pm->ps->weapon == WP_SABER )
 		{
 			Com_Printf( "jumping\n" );
 		}
@@ -1665,7 +1665,7 @@ static void PM_FlyMove( void )
 	// normal slowdown
 	PM_Friction ();
 
-	if ( pm->ps->gravity <= 0 && (!pm->ps->clientNum || (pm->gent&&pm->gent->NPC&&pm->gent->NPC->stats.moveType == MT_RUNJUMP)) )
+	if ( pm->ps->gravity <= 0 && (!JK_WHO( pm->ps->clientNum ) || (pm->gent&&pm->gent->NPC&&pm->gent->NPC->stats.moveType == MT_RUNJUMP)) )
 	{
 		PM_CheckJump();
 		accel = 1.0f;
@@ -1808,7 +1808,7 @@ static void PM_AirMove( void ) {
 		}
 	}
 
-	if ( !pm->ps->clientNum
+	if ( !JK_WHO( pm->ps->clientNum )
 		&& pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0
 		&& pm->ps->forceJumpZStart
 		&& pm->ps->velocity[2] > 0 )
@@ -1833,7 +1833,7 @@ static void PM_AirMove( void ) {
 	{
 		if ( g_timescale->value < 1.0f )
 		{
-			if ( pm->ps->clientNum == 0 )
+			if ( JK_WHO( pm->ps->clientNum ) == 0 )
 			{
 				gravMod *= (1.0f/g_timescale->value);
 			}
@@ -1937,7 +1937,7 @@ static void PM_WalkMove( void ) {
 	VectorNormalize (pml.forward);
 	VectorNormalize (pml.right);
 
-	if ( pm->ps->clientNum && !VectorCompare( pm->ps->moveDir, vec3_origin ) )
+	if ( JK_WHO( pm->ps->clientNum ) && !VectorCompare( pm->ps->moveDir, vec3_origin ) )
 	{//NPC
 		//FIXME: what if the ucmd was set directly.... sigh.... check movedir timestamp?
 		VectorScale( pm->ps->moveDir, pm->ps->speed, wishvel );
@@ -2182,7 +2182,7 @@ static float PM_DamageForDelta( int delta )
 			damage = 0;
 		}
 	}
-	else if ( !pm->ps->clientNum )
+	else if ( !JK_WHO( pm->ps->clientNum ) )
 	{
 		if ( damage < 50 )
 		{
@@ -2372,11 +2372,11 @@ static qboolean PM_TryRoll( void )
 	float rollDist = 192;//was 64;
 	if ( PM_SaberInAttack( pm->ps->saberMove ) || PM_SaberInSpecialAttack( pm->ps->torsoAnim )
 		|| PM_SpinningSaberAnim( pm->ps->legsAnim )
-		|| (!pm->ps->clientNum&&PM_SaberInStart( pm->ps->saberMove )) )
+		|| (!JK_WHO( pm->ps->clientNum )&&PM_SaberInStart( pm->ps->saberMove )) )
 	{//attacking or spinning (or, if player, starting an attack)
 		return qfalse;
 	}
-	if ( !pm->ps->clientNum && (!cg.renderingThirdPerson || cg.zoomMode) )
+	if ( !JK_WHO( pm->ps->clientNum ) && (!cg.renderingThirdPerson || cg.zoomMode) )
 	{//player can't do this in 1st person
 		return qfalse;
 	}
@@ -2384,7 +2384,7 @@ static qboolean PM_TryRoll( void )
 	{
 		return qfalse;
 	}
-	if ( pm->ps->clientNum && pm->ps->weapon != WP_SABER && pm->ps->weapon != WP_NONE )
+	if ( JK_WHO( pm->ps->clientNum ) && pm->ps->weapon != WP_SABER && pm->ps->weapon != WP_NONE )
 	{//only jedi
 		return qfalse;
 	}
@@ -2437,7 +2437,7 @@ static qboolean PM_TryRoll( void )
 	{
 		qboolean roll = qfalse;
 		int		clipmask = CONTENTS_SOLID;
-		if ( pm->ps->clientNum )
+		if ( JK_WHO( pm->ps->clientNum ) )
 		{
 			clipmask |= (CONTENTS_MONSTERCLIP|CONTENTS_BOTCLIP);
 		}
@@ -2468,7 +2468,7 @@ static qboolean PM_TryRoll( void )
 			}
 			else
 			{//hit an architectural obstruction
-				if ( pm->ps->clientNum )
+				if ( JK_WHO( pm->ps->clientNum ) )
 				{//NPCs don't care about rolling into walls, just off ledges
 					if ( !(trace.contents&CONTENTS_BOTCLIP) )
 					{
@@ -2528,7 +2528,7 @@ static void PM_CrashLand( void )
 			PM_CrashLandDamage( 1000 );
 		}
 
-		if ( pm->ps->jumpZStart && (pm->ps->forcePowerLevel[FP_LEVITATION] >= FORCE_LEVEL_1||!pm->ps->clientNum) )
+		if ( pm->ps->jumpZStart && (pm->ps->forcePowerLevel[FP_LEVITATION] >= FORCE_LEVEL_1||!JK_WHO( pm->ps->clientNum )) )
 		{//we were force-jumping
 			if ( pm->ps->origin[2] >= pm->ps->jumpZStart )
 			{//we landed at same height or higher than we landed
@@ -2659,7 +2659,7 @@ static void PM_CrashLand( void )
 		}
 		if ( pm->gent )
 		{
-			if ( pm->gent->s.number == 0 )
+			if ( JK_WHO( pm->gent->s.number ) == 0 )
 			{
 				vec3_t	bottom;
 
@@ -2691,7 +2691,7 @@ static void PM_CrashLand( void )
 				{
 					PM_CrashLandDamage( delta );
 				}
-				if ( pm->gent->s.number == 0 )
+				if ( JK_WHO( pm->gent->s.number ) == 0 )
 				{
 					vec3_t	bottom;
 
@@ -2713,7 +2713,7 @@ static void PM_CrashLand( void )
 		}
 		if ( pm->gent )
 		{
-			if ( pm->gent->s.number == 0 )
+			if ( JK_WHO( pm->gent->s.number ) == 0 )
 			{
 				vec3_t	bottom;
 
@@ -2864,7 +2864,7 @@ static void PM_GroundTraceMissed( void ) {
 
 
 	//FIXME: if in a contents_falldeath brush, play the falling death anim and sound?
-	if ( pm->ps->clientNum != 0 && pm->gent && pm->gent->NPC && pm->gent->client && pm->gent->client->NPC_class != CLASS_DESANN )//desann never falls to his death
+	if ( JK_WHO( pm->ps->clientNum ) != 0 && pm->gent && pm->gent->NPC && pm->gent->client && pm->gent->client->NPC_class != CLASS_DESANN )//desann never falls to his death
 	{
 		if ( pm->ps->groundEntityNum == ENTITYNUM_NONE )
 		{
@@ -2963,7 +2963,7 @@ static void PM_GroundTraceMissed( void ) {
 														}
 													}
 													dmg = 10 * VectorLength( pm->ps->velocity );
-													if ( !pm->ps->clientNum )
+													if ( !JK_WHO( pm->ps->clientNum ) )
 													{
 														dmg /= 2;
 													}
@@ -3264,7 +3264,7 @@ static void PM_GroundTrace( void ) {
 
 	pm->ps->groundEntityNum = trace.entityNum;
 	pm->ps->lastOnGround = level.time;
-	if ( !pm->ps->clientNum )
+	if ( !JK_WHO( pm->ps->clientNum ) )
 	{//if a player, clear the jumping "flag" so can't double-jump
 		pm->ps->forceJumpCharge = 0;
 	}
@@ -3454,7 +3454,7 @@ static void PM_CheckDuck (void)
 			//assert(0);
 		}
 
-		if ( !pm->ps->clientNum && pm->gent->client->NPC_class == CLASS_ATST && !cg.renderingThirdPerson )
+		if ( !JK_WHO( pm->ps->clientNum ) && pm->gent->client->NPC_class == CLASS_ATST && !cg.renderingThirdPerson )
 		{
 			standheight = crouchheight = 128;
 		}
@@ -3491,7 +3491,7 @@ static void PM_CheckDuck (void)
 	if ( PM_InRoll( pm->ps ) )
 	{
 		/*
-		if ( pm->ps->clientNum && pm->gent && pm->gent->client )
+		if ( JK_WHO( pm->ps->clientNum ) && pm->gent && pm->gent->client )
 		{
 			pm->maxs[2] = pm->gent->client->renderInfo.eyePoint[2]-pm->ps->origin[2] + 4;
 			if ( crouchheight > pm->maxs[2] )
@@ -3544,7 +3544,7 @@ static void PM_CheckDuck (void)
 		pm->ps->pm_flags |= PMF_DUCKED;
 		if ( d_JediAI->integer )
 		{
-			if ( pm->ps->clientNum && pm->ps->weapon == WP_SABER )
+			if ( JK_WHO( pm->ps->clientNum ) && pm->ps->weapon == WP_SABER )
 			{
 				Com_Printf( "ducking\n" );
 			}
@@ -3814,7 +3814,7 @@ qboolean PM_GettingUpFromKnockDown( float standheight, float crouchheight )
 					switch ( pm->ps->legsAnim )
 					{
 					case BOTH_KNOCKDOWN1:
-						if ( (pm->ps->clientNum&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!pm->ps->clientNum&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
+						if ( (JK_WHO( pm->ps->clientNum )&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!JK_WHO( pm->ps->clientNum )&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
 						{
 							anim = Q_irand( BOTH_FORCE_GETUP_B1, BOTH_FORCE_GETUP_B6 );//NOTE: BOTH_FORCE_GETUP_B5 takes soe steps forward at end
 							forceGetUp = qtrue;
@@ -3825,7 +3825,7 @@ qboolean PM_GettingUpFromKnockDown( float standheight, float crouchheight )
 						}
 						break;
 					case BOTH_KNOCKDOWN2:
-						if ( (pm->ps->clientNum&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!pm->ps->clientNum&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
+						if ( (JK_WHO( pm->ps->clientNum )&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!JK_WHO( pm->ps->clientNum )&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
 						{
 							anim = Q_irand( BOTH_FORCE_GETUP_B1, BOTH_FORCE_GETUP_B6 );//NOTE: BOTH_FORCE_GETUP_B5 takes soe steps forward at end
 							forceGetUp = qtrue;
@@ -3836,7 +3836,7 @@ qboolean PM_GettingUpFromKnockDown( float standheight, float crouchheight )
 						}
 						break;
 					case BOTH_KNOCKDOWN3:
-						if ( (pm->ps->clientNum&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!pm->ps->clientNum&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
+						if ( (JK_WHO( pm->ps->clientNum )&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!JK_WHO( pm->ps->clientNum )&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
 						{
 							anim = Q_irand( BOTH_FORCE_GETUP_F1, BOTH_FORCE_GETUP_F2 );
 							forceGetUp = qtrue;
@@ -3847,7 +3847,7 @@ qboolean PM_GettingUpFromKnockDown( float standheight, float crouchheight )
 						}
 						break;
 					case BOTH_KNOCKDOWN4:
-						if ( (pm->ps->clientNum&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!pm->ps->clientNum&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
+						if ( (JK_WHO( pm->ps->clientNum )&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!JK_WHO( pm->ps->clientNum )&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
 						{
 							anim = Q_irand( BOTH_FORCE_GETUP_B1, BOTH_FORCE_GETUP_B6 );//NOTE: BOTH_FORCE_GETUP_B5 takes soe steps forward at end
 							forceGetUp = qtrue;
@@ -3858,7 +3858,7 @@ qboolean PM_GettingUpFromKnockDown( float standheight, float crouchheight )
 						}
 						break;
 					case BOTH_KNOCKDOWN5:
-						if ( (pm->ps->clientNum&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!pm->ps->clientNum&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
+						if ( (JK_WHO( pm->ps->clientNum )&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_0) || (!JK_WHO( pm->ps->clientNum )&&pm->cmd.upmove>0&&pm->ps->forcePowerLevel[FP_LEVITATION] > FORCE_LEVEL_1) )
 						{
 							anim = Q_irand( BOTH_FORCE_GETUP_F1, BOTH_FORCE_GETUP_F2 );
 							forceGetUp = qtrue;
@@ -4520,7 +4520,7 @@ qboolean PM_AdjustStandAnimForSlope( void )
 	{//only ATST and player does this
 		return qfalse;
 	}
-	if ( !pm->ps->clientNum && (!cg.renderingThirdPerson || cg.zoomMode) )
+	if ( !JK_WHO( pm->ps->clientNum ) && (!cg.renderingThirdPerson || cg.zoomMode) )
 	{//first person doesn't do this
 		return qfalse;
 	}
@@ -4949,7 +4949,7 @@ static void PM_Footsteps( void )
 				return;
 			}
 			else if ( pm->ps->waterHeightLevel >= WHL_TORSO
-				&& (!pm->ps->clientNum||pm->ps->weapon==WP_SABER||pm->ps->weapon==WP_NONE||pm->ps->weapon==WP_MELEE) )//pm->waterlevel > 1 )	//in deep water
+				&& (!JK_WHO( pm->ps->clientNum )||pm->ps->weapon==WP_SABER||pm->ps->weapon==WP_NONE||pm->ps->weapon==WP_MELEE) )//pm->waterlevel > 1 )	//in deep water
 			{
 				if ( !PM_ForceJumpingUp( pm->gent ) )
 				{
@@ -5267,7 +5267,7 @@ static void PM_Footsteps( void )
 		else
 		{
 			bobmove = 0.3F;	// walking bobs slow
-			if ( pm->ps->clientNum && pm->ps->weapon == WP_SABER && pm->ps->saberActive )
+			if ( JK_WHO( pm->ps->clientNum ) && pm->ps->weapon == WP_SABER && pm->ps->saberActive )
 			{
 				PM_SetAnim(pm,SETANIM_LEGS,BOTH_WALK2,setAnimFlags);
 			}
@@ -5314,7 +5314,7 @@ DoFootSteps:
 				} else {
 					PM_AddEvent( PM_FootstepForSurface() );	//still on ground
 				}
-				if ( pm->gent && pm->gent->s.number == 0 )
+				if ( pm->gent && JK_WHO( pm->gent->s.number ) == 0 )
 				{
 //					if ( pm->gent->client && pm->gent->client->playerTeam != TEAM_DISGUISE )
 					{
@@ -5329,7 +5329,7 @@ DoFootSteps:
 			if ( footstep && !pm->noFootsteps )
 			{
 				PM_AddEvent( PM_FootstepForSurface() );
-				if ( pm->gent && pm->gent->s.number == 0 )
+				if ( pm->gent && JK_WHO( pm->gent->s.number ) == 0 )
 				{
 					vec3_t	bottom;
 
@@ -5353,7 +5353,7 @@ DoFootSteps:
 			{
 				PM_AddEvent( EV_FOOTSPLASH );
 			}
-			if ( pm->gent && pm->gent->s.number == 0 )
+			if ( pm->gent && JK_WHO( pm->gent->s.number ) == 0 )
 			{
 				vec3_t	bottom;
 
@@ -5379,7 +5379,7 @@ DoFootSteps:
 			{
 				PM_AddEvent( EV_FOOTWADE );
 			}
-			if ( pm->gent && pm->gent->s.number == 0 )
+			if ( pm->gent && JK_WHO( pm->gent->s.number ) == 0 )
 			{
 //				if ( pm->gent->client && pm->gent->client->playerTeam != TEAM_DISGUISE )
 				{
@@ -5419,7 +5419,7 @@ static void PM_WaterEvents( void ) {		// FIXME?
 		{
 			impact_splash = qtrue;
 		}
-		if ( pm->gent && !pm->ps->clientNum )
+		if ( pm->gent && !JK_WHO( pm->ps->clientNum ) )
 		{
 			AddSoundEvent( pm->gent, pm->ps->origin, 384, AEL_SUSPICIOUS );
 			AddSightEvent( pm->gent, pm->ps->origin, 512, AEL_SUSPICIOUS );
@@ -5435,7 +5435,7 @@ static void PM_WaterEvents( void ) {		// FIXME?
 		{
 			impact_splash = qtrue;
 		}
-		if ( pm->gent && !pm->ps->clientNum )
+		if ( pm->gent && !JK_WHO( pm->ps->clientNum ) )
 		{
 			AddSoundEvent( pm->gent, pm->ps->origin, 384, AEL_SUSPICIOUS );
 			AddSightEvent( pm->gent, pm->ps->origin, 512, AEL_SUSPICIOUS );
@@ -5471,7 +5471,7 @@ static void PM_WaterEvents( void ) {		// FIXME?
 	//
 	if (pml.previous_waterlevel != 3 && pm->waterlevel == 3) {
 		PM_AddEvent( EV_WATER_UNDER );
-		if ( pm->gent && !pm->ps->clientNum )
+		if ( pm->gent && !JK_WHO( pm->ps->clientNum ) )
 		{
 			AddSoundEvent( pm->gent, pm->ps->origin, 256, AEL_MINOR );
 			AddSightEvent( pm->gent, pm->ps->origin, 384, AEL_MINOR );
@@ -5490,7 +5490,7 @@ static void PM_WaterEvents( void ) {		// FIXME?
 		{
 			PM_AddEvent( EV_WATER_LEAVE );
 		}
-		if ( pm->gent && !pm->ps->clientNum )
+		if ( pm->gent && !JK_WHO( pm->ps->clientNum ) )
 		{
 			AddSoundEvent( pm->gent, pm->ps->origin, 256, AEL_MINOR );
 			AddSightEvent( pm->gent, pm->ps->origin, 384, AEL_SUSPICIOUS );
@@ -5859,7 +5859,7 @@ void PM_SetSaberMove(short newMove)
 		pm->ps->saberMove = newMove;
 		pm->ps->saberBlocking = saberMoveData[newMove].blocking;
 
-		if ( pm->ps->clientNum == 0 || PM_ControlledByPlayer() )
+		if ( JK_WHO( pm->ps->clientNum ) == 0 || PM_ControlledByPlayer() )
 		{
 			if ( pm->ps->saberBlocked >= BLOCKED_UPPER_RIGHT_PROJ && pm->ps->saberBlocked <= BLOCKED_TOP_PROJ
 				&& newMove >= LS_REFLECT_UP && newMove <= LS_REFLECT_LL )
@@ -6330,7 +6330,7 @@ void PM_SaberLockBreak( gentity_t *gent, gentity_t *genemy, saberLockResult_t re
 	}
 	else
 	{
-		if ( pm->ps->clientNum )
+		if ( JK_WHO( pm->ps->clientNum ) )
 		{//an NPC
 			pm->ps->saberEventFlags |= SEF_LOCK_WON;//tell the winner to press the advantage
 		}
@@ -6352,7 +6352,7 @@ void PM_SaberLockBreak( gentity_t *gent, gentity_t *genemy, saberLockResult_t re
 		{//one person won
 			if ( Q_irand( FORCE_LEVEL_1, FORCE_LEVEL_2 ) < pm->ps->forcePowerLevel[FP_SABER_OFFENSE] )
 			{
-				if ( (!genemy->s.number&&genemy->health<=25)//player low on health
+				if ( (!JK_WHO( genemy->s.number )&&genemy->health<=25)//player low on health
 					||(genemy->s.number&&genemy->client->NPC_class!=CLASS_LUKE&&genemy->client->NPC_class!=CLASS_TAVION&&genemy->client->NPC_class!=CLASS_DESANN)//any NPC that's not a boss character
 					||(genemy->s.number&&genemy->health<=50) )//boss character with less than 50 health left
 				{//possibly knock saber out of hand OR cut hand off!
@@ -6378,7 +6378,7 @@ void PM_SaberLockBreak( gentity_t *gent, gentity_t *genemy, saberLockResult_t re
 						break;
 					}
 					if ( Q_irand( 0, 25 ) < victoryStrength
-						&& ((!genemy->s.number&&genemy->health<=10)||genemy->s.number) )
+						&& ((!JK_WHO( genemy->s.number )&&genemy->health<=10)||JK_WHO( genemy->s.number )) )
 					{
 						NPC_SetAnim( genemy, SETANIM_BOTH, BOTH_RIGHTHANDCHOPPEDOFF, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );//force this
 						genemy->client->dismembered = qfalse;
@@ -6405,7 +6405,7 @@ void PM_SaberLockBreak( gentity_t *gent, gentity_t *genemy, saberLockResult_t re
 
 int G_SaberLockStrength( gentity_t *gent )
 {
-	if ( gent->s.number )
+	if ( JK_WHO( gent->s.number ) )
 	{
 		if ( gent->client->NPC_class == CLASS_DESANN || gent->client->NPC_class == CLASS_LUKE )
 		{
@@ -6544,7 +6544,7 @@ qboolean PM_SaberLocked( void )
 					}
 					if ( !Q_irand( 0, 2 ) )
 					{
-						if ( !pm->ps->clientNum )
+						if ( !JK_WHO( pm->ps->clientNum ) )
 						{
 							if ( !Q_irand( 0, 3 ) )
 							{
@@ -6834,7 +6834,7 @@ void PM_WeaponLightsaber(void)
 		}
 	}
 
-	if ( !pm->ps->clientNum || PM_ControlledByPlayer() )
+	if ( !JK_WHO( pm->ps->clientNum ) || PM_ControlledByPlayer() )
 	{//player
 		if ( pm->ps->saberBlocked >= BLOCKED_UPPER_RIGHT_PROJ && pm->ps->saberBlocked <= BLOCKED_TOP_PROJ )
 		{//blocking a projectile
@@ -6875,7 +6875,7 @@ void PM_WeaponLightsaber(void)
 
 		if ( pm->ps->saberBlocked != BLOCKED_ATK_BOUNCE )
 		{//can't attack for twice whatever your skill level's parry debounce time is
-			if ( pm->ps->clientNum == 0 || PM_ControlledByPlayer() )
+			if ( JK_WHO( pm->ps->clientNum ) == 0 || PM_ControlledByPlayer() )
 			{//player
 				if ( pm->ps->forcePowerLevel[FP_SABER_DEFENSE] <= FORCE_LEVEL_1 )
 				{
@@ -6933,7 +6933,7 @@ void PM_WeaponLightsaber(void)
 
 					if ( pm->cmd.buttons & BUTTON_ATTACK )
 					{//transition to a new attack
-						if ( pm->ps->clientNum && !PM_ControlledByPlayer() )
+						if ( JK_WHO( pm->ps->clientNum ) && !PM_ControlledByPlayer() )
 						{//NPC
 							nextMove = saberMoveData[pm->ps->saberMove].chain_attack;
 						}
@@ -6951,7 +6951,7 @@ void PM_WeaponLightsaber(void)
 					}
 					else
 					{//return to ready
-						if ( pm->ps->clientNum && !PM_ControlledByPlayer() )
+						if ( JK_WHO( pm->ps->clientNum ) && !PM_ControlledByPlayer() )
 						{//NPC
 							nextMove = saberMoveData[pm->ps->saberMove].chain_idle;
 						}
@@ -7169,7 +7169,7 @@ void PM_WeaponLightsaber(void)
 	if ( pm->ps->weaponstate == WEAPON_RAISING )
 	{//Just selected the weapon
 		pm->ps->weaponstate = WEAPON_IDLE;
-		if(pm->gent && pm->gent->s.number == 0)
+		if(pm->gent && JK_WHO( pm->gent->s.number ) == 0)
 		{
 			if( pm->ps->legsAnim == BOTH_WALK1 )
 			{
@@ -7273,7 +7273,7 @@ void PM_WeaponLightsaber(void)
 			}
 			else if ( PM_SaberInBounce( curmove ) )
 			{//in a bounce
-				if ( pm->ps->clientNum && !PM_ControlledByPlayer() )
+				if ( JK_WHO( pm->ps->clientNum ) && !PM_ControlledByPlayer() )
 				{//NPCs must play sequential attack
 					//going into another attack...
 					//allow endless chaining in level 1 attacks, several in level 2 and only one or a few in level 3
@@ -7335,7 +7335,7 @@ void PM_WeaponLightsaber(void)
 
 			if ( curmove >= LS_PARRY_UP && curmove <= LS_REFLECT_LL )
 			{//from a parry or reflection, can go directly into an attack
-				if ( pm->ps->clientNum && !PM_ControlledByPlayer() )
+				if ( JK_WHO( pm->ps->clientNum ) && !PM_ControlledByPlayer() )
 				{//NPCs
 					newmove = PM_NPCSaberAttackFromQuad( saberMoveData[curmove].endQuad );
 				}
@@ -7600,7 +7600,7 @@ static bool PM_DoChargedWeapons( void )
 
 		// alt-fire charges the weapon...but due to zooming being controlled by the alt-button, the main button actually charges...but only when zoomed.
 		//	lovely, eh?
-		if ( !pm->ps->clientNum )
+		if ( !JK_WHO( pm->ps->clientNum ) )
 		{
 			if ( cg.zoomMode == 2 )
 			{
@@ -7958,7 +7958,7 @@ static void PM_Weapon( void )
 	int			addTime, amount, trueCount = 1;
 	qboolean	delayed_fire = qfalse;
 
-	if (pm->ps->weapon == WP_SABER && (cg.zoomMode==3||!cg.zoomMode||pm->ps->clientNum) )		// WP_LIGHTSABER
+	if (pm->ps->weapon == WP_SABER && (cg.zoomMode==3||!cg.zoomMode||JK_WHO( pm->ps->clientNum )) )		// WP_LIGHTSABER
 	{	// Separate logic for lightsaber, but not for player when zoomed
 		PM_WeaponLightsaber();
 		if ( pm->gent && pm->gent->client && pm->ps->saberActive && pm->ps->saberInFlight )
@@ -7994,7 +7994,7 @@ static void PM_Weapon( void )
 		pm->gent->client->fireDelay -= pml.msec;
 		if(pm->gent->client->fireDelay <= 0)
 		{//just finished delay timer
-			if ( pm->ps->clientNum && pm->ps->weapon == WP_ROCKET_LAUNCHER )
+			if ( JK_WHO( pm->ps->clientNum ) && pm->ps->weapon == WP_ROCKET_LAUNCHER )
 			{
 				G_SoundOnEnt( pm->gent, CHAN_WEAPON, "sound/weapons/rocket/lock.wav" );
 				pm->cmd.buttons |= BUTTON_ALT_ATTACK;
@@ -8004,7 +8004,7 @@ static void PM_Weapon( void )
 		}
 		else
 		{
-			if ( pm->ps->clientNum && pm->ps->weapon == WP_ROCKET_LAUNCHER && Q_irand( 0, 1 ) )
+			if ( JK_WHO( pm->ps->clientNum ) && pm->ps->weapon == WP_ROCKET_LAUNCHER && Q_irand( 0, 1 ) )
 			{
 				G_SoundOnEnt( pm->gent, CHAN_WEAPON, "sound/weapons/rocket/tick.wav" );
 			}
@@ -8071,7 +8071,7 @@ static void PM_Weapon( void )
 		//Just selected the weapon
 		pm->ps->weaponstate = WEAPON_IDLE;
 
-		if(pm->gent && pm->gent->s.number == 0)
+		if(pm->gent && JK_WHO( pm->gent->s.number ) == 0)
 		{
 			PM_SetAnim(pm,SETANIM_TORSO,BOTH_STAND1,SETANIM_FLAG_NORMAL);
 		}
@@ -8141,7 +8141,7 @@ static void PM_Weapon( void )
 				else
 				{
 					int anim;
-					if ( !pm->ps->clientNum )
+					if ( !JK_WHO( pm->ps->clientNum ) )
 					{
 						if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
 						{
@@ -8173,8 +8173,8 @@ static void PM_Weapon( void )
 			break;
 
 		case WP_DISRUPTOR:
-			if ( (pm->ps->clientNum && pm->gent && pm->gent->NPC && (pm->gent->NPC->scriptFlags&SCF_ALT_FIRE)) ||
-				(!pm->ps->clientNum && cg.zoomMode == 2 ) )
+			if ( (JK_WHO( pm->ps->clientNum ) && pm->gent && pm->gent->NPC && (pm->gent->NPC->scriptFlags&SCF_ALT_FIRE)) ||
+				(!JK_WHO( pm->ps->clientNum ) && cg.zoomMode == 2 ) )
 			{//NPC or player in alt-fire, sniper mode
 				PM_SetAnim( pm, SETANIM_TORSO, BOTH_ATTACK4, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD );
 			}
@@ -8189,7 +8189,7 @@ static void PM_Weapon( void )
 			break;
 
 		case WP_THERMAL:
-			if ( pm->ps->clientNum )
+			if ( JK_WHO( pm->ps->clientNum ) )
 			{
 				PM_SetAnim(pm,SETANIM_TORSO,BOTH_ATTACK10,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
 			}
@@ -8555,7 +8555,7 @@ void PM_AdjustAttackStates( pmove_t *pm )
 		amount = pm->ps->ammo[weaponData[ pm->ps->weapon ].ammoIndex] - weaponData[pm->ps->weapon].energyPerShot;
 	}
 
-	if ( pm->ps->weapon == WP_SABER && (!cg.zoomMode||pm->ps->clientNum) )
+	if ( pm->ps->weapon == WP_SABER && (!cg.zoomMode||JK_WHO( pm->ps->clientNum )) )
 	{//don't let the alt-attack be interpreted as an actual attack command
 		//saber alt-attack does a normal swing, too
 		pm->cmd.buttons &= ~BUTTON_ALT_ATTACK;
@@ -8652,7 +8652,7 @@ void PM_AdjustAttackStates( pmove_t *pm )
 		if ( pm->cmd.buttons & BUTTON_ALT_ATTACK )
 		{
 			pm->ps->eFlags |= EF_ALT_FIRING;
-			if ( !pm->ps->clientNum && pm->gent && (pm->ps->eFlags&EF_IN_ATST) )
+			if ( !JK_WHO( pm->ps->clientNum ) && pm->gent && (pm->ps->eFlags&EF_IN_ATST) )
 			{//switch ATST barrels
 				pm->gent->alt_fire = qtrue;
 			}
@@ -8660,7 +8660,7 @@ void PM_AdjustAttackStates( pmove_t *pm )
 		else
 		{
 			pm->ps->eFlags &= ~EF_ALT_FIRING;
-			if ( !pm->ps->clientNum && pm->gent && (pm->ps->eFlags&EF_IN_ATST) )
+			if ( !JK_WHO( pm->ps->clientNum ) && pm->gent && (pm->ps->eFlags&EF_IN_ATST) )
 			{//switch ATST barrels
 				pm->gent->alt_fire = qfalse;
 			}
@@ -8690,7 +8690,7 @@ void PM_AdjustAttackStates( pmove_t *pm )
 	}
 
 	// disruptor should convert a main fire to an alt-fire if the gun is currently zoomed
-	if ( pm->ps->weapon == WP_DISRUPTOR && pm->gent && pm->gent->s.number == 0 )
+	if ( pm->ps->weapon == WP_DISRUPTOR && pm->gent && JK_WHO( pm->gent->s.number ) == 0 )
 	{
 		if ( pm->cmd.buttons & BUTTON_ATTACK && cg.zoomMode == 2 )
 		{
@@ -8824,7 +8824,7 @@ void Pmove( pmove_t *pmove )
 		pml.previous_waterlevel = pmove->waterlevel;
 	}
 	waterForceJump = qfalse;
-	if ( pmove->waterlevel && pm->ps->clientNum )
+	if ( pmove->waterlevel && JK_WHO( pm->ps->clientNum ) )
 	{
 		if ( pm->ps->forceJumpZStart//force jumping
 			||(pm->gent&&!TIMER_Done(pm->gent, "forceJumpChasing" )) )//force-jumping
@@ -8868,7 +8868,7 @@ void Pmove( pmove_t *pmove )
 		PM_WaterJumpMove();
 	}
 	else if ( pm->waterlevel > 1 //in water
-			 &&(!pm->ps->clientNum || !waterForceJump) )//player or NPC not force jumping
+			 &&(!JK_WHO( pm->ps->clientNum ) || !waterForceJump) )//player or NPC not force jumping
 	{//force-jumping NPCs should
 		// swimming or in ladder
 		PM_WaterMove();
