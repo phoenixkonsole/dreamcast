@@ -13,6 +13,7 @@
     gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
                                                     disc with the free demo of Command & Conquer: Renegade
     gdicreator.py --get-demo FOLDER                 the free demo as game data
+    gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
 """
 import argparse
@@ -51,6 +52,7 @@ def main():
     p.add_argument("--mission", action="append", default=[], metavar="FILE",
                    help=tr("file with a mission of The Dark Mod, can be repeated"))
     p.add_argument("--get-demo", metavar="FOLDER", help=tr("download the free Doom 3 demo to this folder"))
+    p.add_argument("--get-sam-demo", metavar="FOLDER", help=tr("download the free Serious Sam demo to this folder"))
     p.add_argument("--get-tdm", metavar="FOLDER", help=tr("download The Dark Mod 2.0, a free game, to this folder"))
     p.add_argument("--browser", metavar="FOLDER",
                    help=tr("make a disc with the web browser in this folder, no game data needed"))
@@ -78,7 +80,7 @@ def main():
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    if not (a.get_demo or a.get_tdm or a.browser or a.qrx or a.descent3 or a.rtcw or a.renegade) and not (a.gamedata and a.output):
+    if not (a.get_demo or a.get_sam_demo or a.get_tdm or a.browser or a.qrx or a.descent3 or a.rtcw or a.renegade) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]
@@ -99,6 +101,10 @@ def main():
     try:
         if a.get_demo:
             print(demo.fetch(a.get_demo, accept, progress, lambda s: print(s, file=sys.stderr)))
+            return
+        if a.get_sam_demo:
+            from creator import sam
+            print(sam.fetch(a.get_sam_demo, accept, progress, lambda s: print(s, file=sys.stderr)))
             return
         if a.get_tdm:
             from creator import tdm

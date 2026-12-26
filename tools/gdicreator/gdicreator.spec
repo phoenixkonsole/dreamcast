@@ -28,7 +28,7 @@ datas += [(os.path.join(here, "resources", "descent3", f), os.path.join("resourc
           for f in ("1ST_READ.BIN", "IP.BIN", "anarchy.ovl", "lan.ovl")]
 hidden += ["creator.descent3"]
 datas += [(os.path.join(here, "resources", "sam", f), os.path.join("resources", "sam"))
-          for f in ("1ST_READ.BIN", "IP.BIN", "SAM.EH")]
+          for f in ("1ST_READ.BIN", "IP.BIN", "SAM.EH", "DEMO-LICENCE.txt")]
 datas += [(os.path.join(here, "resources", "rtcw", f), os.path.join("resources", "rtcw")) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.rtcw", "rtcwdata.convert", "rtcwdata.split", "rtcwdata.unwise"]
 datas += [(os.path.join(here, "resources", "renegade", f), os.path.join("resources", "renegade")) for f in ("1ST_READ.BIN", "IP.BIN")]

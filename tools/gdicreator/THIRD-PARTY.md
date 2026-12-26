@@ -7,7 +7,8 @@
   `descent3/1ST_READ.BIN`, with the libraries in `engine/descent3/THIRD_PARTY.md`. Source code: this repository.
 - **Serious Engine** 1.10, Croteam, with the portable branch by Ryan C. Gordon and
   others: GPL v2. `sam/1ST_READ.BIN` and `sam/SAM.EH`, a program of its own.
-  Source code: this repository, `engine/serious` and `sam`.
+  Source code: this repository, `engine/serious` and `sam`. `sam/DEMO-LICENCE.txt` is the
+  licence text of the demo by Croteam; the demo itself is not included.
 - **Return to Castle Wolfenstein** single player source code, id Software, and **iortcw**: GPL v3 with
   additional terms. `rtcw/1ST_READ.BIN`. Source code: this repository, `engine/rtcw` and `rtcw`.
 - **Command & Conquer: Renegade**: a program of its own, GPL v3, with rules and file formats after the source
@@ -48,7 +49,8 @@
   `descent3/1ST_READ.BIN`, mit den Bibliotheken aus `engine/descent3/THIRD_PARTY.md`. Quelltext: dieses Repository.
 - **Serious Engine** 1.10, Croteam, mit dem portablen Zweig von Ryan C. Gordon und
   anderen: GPL v2. `sam/1ST_READ.BIN` und `sam/SAM.EH`, ein eigenes Programm.
-  Quelltext: dieses Repository, `engine/serious` und `sam`.
+  Quelltext: dieses Repository, `engine/serious` und `sam`. `sam/DEMO-LICENCE.txt` ist der
+  Lizenztext der Demo von Croteam; die Demo selbst ist nicht enthalten.
 - **Return to Castle Wolfenstein**, Quelltext für Einzelspieler, id Software, und **iortcw**: GPL v3 mit
   Zusatzbedingungen. `rtcw/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/rtcw` und `rtcw`.
 - **Command & Conquer: Renegade**: ein eigenes Programm, GPL v3, mit Regeln und Dateiformaten nach dem Quelltext

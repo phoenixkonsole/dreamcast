@@ -97,6 +97,16 @@ After changes to the engine: `make -C descent3 creator`.
 Choose the folder of the game with its `.gro` files, or the folder of the demo; the
 program recognises the game by itself. Making the image of the demo takes a few seconds.
 
+No game at hand? "Download the free Serious Sam demo …" first shows the licence of Croteam, then downloads the
+unchanged demo for Windows (83 MB) from the [Internet Archive](https://archive.org/details/SeriousSamDemo) to your
+computer, checks its SHA-256 and unpacks the data. Nothing in it is run, and this project does not contain or
+pass on the demo.
+
+```sh
+python tools/gdicreator/gdicreator.py --get-sam-demo FOLDER
+python tools/gdicreator/gdicreator.py FOLDER/SeriousSamDemo OUTPUT --gdi
+```
+
 Tested with the demo in Flycast. The full game and real consoles have not been tested yet,
 and large levels may not fit into the memory. The Second Encounter does not work.
 The image contains data by Croteam and is only for yourself.
@@ -301,6 +311,16 @@ Nach Änderungen an der Engine: `make -C descent3 creator`.
 
 Wähle den Ordner des Spiels mit den `.gro`-Dateien oder den Ordner der Demo. Das Programm
 erkennt das Spiel selbst. Das Image der Demo ist in wenigen Sekunden fertig.
+
+Kein Spiel zur Hand? „Kostenlose Serious-Sam-Demo laden …“ zeigt zuerst die Lizenz von Croteam, lädt dann die
+unveränderte Demo für Windows (83 MB) vom [Internet Archive](https://archive.org/details/SeriousSamDemo) auf deinen
+Rechner, prüft ihre SHA-256 und packt die Daten aus. Nichts darin wird ausgeführt, und dieses Projekt enthält die
+Demo nicht und gibt sie nicht weiter.
+
+```sh
+python tools/gdicreator/gdicreator.py --get-sam-demo ORDNER
+python tools/gdicreator/gdicreator.py ORDNER/SeriousSamDemo ZIEL --gdi
+```
 
 Getestet mit der Demo in Flycast. Vollversion und echte Konsolen sind noch nicht getestet,
 große Level passen womöglich nicht in den Speicher. The Second Encounter geht nicht.
