@@ -76,6 +76,7 @@ void Game::beginIce(Stage s) {
     for (Extra &e : extra) e = Extra{};
     for (Hail &h : hail) h = Hail{};
     town = city::NONE;
+    field = war::NONE;
     for (Spark &q : spark) q = Spark{};
     heli = Heli{};
     fires = nextBlast = nextTracer = nextShaft = crumbs = felled = parried = 0;
@@ -380,6 +381,11 @@ void Game::fighters(float dt) {
             f.down += dt;
             f.speed = 0;
             if (f.down > 40 || (f.down > 9 && flat(f.pos, me.pos) > 26)) f.active = false;
+        } else if (f.kind == Soldier::MUSKET || f.kind == Soldier::OFFICER) musketeer(f, k, dt);
+        else if (f.kind == Soldier::FOLK && act == WAR) {       // Ada: geht an ihren Platz und schaut dem Spieler zu
+            march(f, f.aim, 3.4f, dt);
+            const float to = f.speed > .3f ? angle(f.pos, f.aim) : angle(f.pos, me.pos);
+            f.yaw = wrap(f.yaw + clamp(wrap(to - f.yaw), -4 * dt, 4 * dt));
         } else if (f.kind == Soldier::FOLK) folk(f, k, dt);
         else if (f.kind == Soldier::MAGE) mage(f, dt);
         else if (f.climb <= 0) fighter(f, k, dt);

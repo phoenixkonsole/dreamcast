@@ -225,7 +225,7 @@ def write_map(file, H, ground, top, grass, rock, cast, objs, glow):
     rec["g"][..., 3] = np.rint(cast * 255)          # Alpha des Bodens trägt die Beschattung
     # Pflanzen nach Kacheln von 8 Zellen sortiert
     chunk = lambda o: int(o[2] / (8 * CELL)) * (N // 8) + int(o[1] / (8 * CELL))
-    objs.sort(key=lambda o: (chunk(o), o[0] in (2, 4, 7, 14)))       # was verdeckt, zuerst
+    objs.sort(key=lambda o: (chunk(o), o[0] in (2, 4, 7, 14, 19)))       # was verdeckt, zuerst
     first = np.zeros((N // 8) ** 2 + 1, "<u4")
     for o in objs:
         first[chunk(o) + 1] += 1
@@ -480,6 +480,7 @@ SHEET3 = {"tent3": (0, 0, 256), "catapult": (256, 0, 256), "cart": (512, 0, 256)
           "kite_b": (0, 512, 256), "helm": (256, 512, 256), "axe": (0, 768, 256), "crown": (256, 768, 128), "crown2": (384, 768, 128), "lance": (256, 896, 128), "pyre": (384, 896, 128), "rock3": (512, 768, 256)}      # Kapitel 3
 # Kapitel 4: was die Stadt nicht braucht, weicht neuen Dingen; der Rest bleibt an seinem Platz
 SHEET4 = {"treb": (0, 0, 256), "chandelier": (256, 0, 256), "trebarm": (512, 0, 256), "stall": (768, 0, 256), "haycart": (0, 256, 256), "throne": (512, 768, 256), "brazier": (384, 768, 128), "anvil": (384, 896, 128)}
+SHEET5 = {"farmhouse": (0, 0, 512), "barn": (512, 0, 512), "brownbess": (0, 512, 512), "house5": (512, 512, 256), "bridge": (512, 768, 256), "haybale": (768, 512, 128), "fence": (896, 512, 128), "church": (0, 0, 1024)}
 # dazu gemalte Felder: Banner, Holz, Schindeln, Fenster, Tor
 FLAG_BLUE, FLAG_RED, WOOD, SHINGLE, WINDOW, PORTAL = (512, 512, 256), (768, 512, 256), (768, 768, 128), (896, 768, 128), (768, 896, 128), (896, 896, 128)
 
@@ -1007,9 +1008,11 @@ def figures():
             continue
         d = f.read_bytes()
         name = f.stem[:-1] if f.stem[-1].isdigit() and f.stem != "m60" else f.stem
-        if name in SHEET or name in SHEET2 or name in SHEET3 or name in SHEET4:
-            x, y, n = {**SHEET, **SHEET2, **SHEET3, **SHEET4}[name]
+        if name in SHEET or name in SHEET2 or name in SHEET3 or name in SHEET4 or name in SHEET5:
+            x, y, n = {**SHEET, **SHEET2, **SHEET3, **SHEET4, **SHEET5}[name]
             d = bytearray(d)
+            if name == "church":
+                d[8:12] = struct.pack("<I", 18)            # eigenes Bild an der Stelle der Häuser von Camelot
             count, = struct.unpack_from("<I", d, 16)
             v = np.frombuffer(d, "<f4", count * 6, 24).reshape(-1, 6)
             e = 1.5 / n                                # Rand gegen Überlaufen in kleineren Stufen
@@ -1475,7 +1478,7 @@ def shadow_map(objs, models, H, name="shadow", wreck=WRECK, behind=None):
     Jede Pflanze wirft ihre echte Silhouette in Richtung der Sonne."""
     big, res = 2048, SIZE / 2048
     canvas = Image.new("L", (big, big), 0)
-    names = {0: "palm", 1: "tree", 3: "boulder", 5: "horsetail", 6: "giant", 7: "broadleaf", 8: "shrub", 9: "log", 11: "fir", 12: "snag", 13: "crag"}
+    names = {15: "oak", 16: "maple", 17: "birch", 18: "corn", 0: "palm", 1: "tree", 3: "boulder", 5: "horsetail", 6: "giant", 7: "broadleaf", 8: "shrub", 9: "log", 11: "fir", 12: "snag", 13: "crag"}
     stamps, turns, half = {}, 12, 26.0
     n = int(2 * half / res)
 

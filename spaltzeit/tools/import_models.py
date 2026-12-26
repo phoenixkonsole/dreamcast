@@ -176,6 +176,16 @@ MODELS.update({
                      [(-.04, .095, .9), (-.055, .095, .48), (-.07, .09, .08), (.10, .10, .02)]), mouth=None),
 })
 
+# Kapitel 5: ein Rotrock. Blaue und braune Röcke entstehen aus seiner Textur (make_war.py).
+MODELS.update({
+    "redcoat": dict(
+        file="e590ace3", turn=90, scale=.0715, unit=1.03, origin=(-.02, 0, -.595), size=1024, drop=["Icosphere"], rest=True, teeth={},
+        levels=(3000, 1300, 520, 180), keep=(4, 7, 10), voxel=.012, gain=1.35, saturation=.92,
+        bones=person([(0, 0, .39), (-.009, 0, .49), (-.027, 0, .66), (-.071, 0, .90), (-.051, 0, .965), (-.02, 0, 1.15)],
+                     [(-.071, .185, .831), (-.080, .45, .828), (-.06, .695, .823), (-.02, .83, .777)],
+                     [(.002, .101, .332), (-.008, .103, -.116), (-.04, .107, -.503), (.10, .154, -.583)]), mouth=None),
+})
+
 
 # Waffen: nach der Drehung zeigt der Lauf nach +x. `origin` liegt über dem Abzug,
 # `cut` wirft Flächen nach ihrer Lage weg (Meter, vom Ursprung aus).
@@ -302,6 +312,39 @@ THINGS.update({
     "brazier": dict(file="0ca02f79", turn=0, scale=1, unit=.38, origin=(0, 0, 0), size=128, gain=.9, saturation=.9, crumbs=(.05, .3, .4), levels=(520, 170, 60), centre=True, place={"DefaultMaterial": (1, 0, 512)}),
     "throne": dict(file="090686ea", turn=90, scale=1, unit=.0112, origin=(0, 0, 0), size=256, gain=1.2, saturation=.8, crumbs=(.5, .7), levels=(1000, 300), centre=True, place={"RustedThrone": (1, 0, 512)}),
     "chandelier": dict(file="0b116d7a", turn=0, scale=1, unit=1.9, origin=(0, 0, 0), size=128, gain=1.3, saturation=.9, crumbs=(.12, .5), levels=(800, 240), centre=True),
+})
+
+
+def bayonet(bm):
+    """Dreikantiges Bajonett mit Tülle vor der Mündung, etwas nach rechts versetzt."""
+    uv = bm.loops.layers.uv["pack"]
+    at = lambda x, y, z: bm.verts.new((x / .043 - 1.6, y / .043, z / .043 + .1))
+    n = 6
+    rings = [[at(x, r * math.cos(k * math.tau / n), .012 + r * math.sin(k * math.tau / n)) for k in range(n)] for x, r in ((1.02, .0155), (1.10, .0155))]
+    arm = [[at(x, y + w * c, .012 + w * s) for c, s in ((1, 0), (-.5, .87), (-.5, -.87))] for x, y, w in ((1.07, -.014, .007), (1.11, -.032, .007), (1.17, -.034, .0125), (1.50, -.034, .004), (1.54, -.034, .0006))]
+    faces = []
+    for a, b in zip(rings + arm, rings[1:] + [None] + arm[1:]):
+        if b is None or len(a) != len(b):
+            continue
+        faces += [bm.faces.new((a[k], a[(k + 1) % len(a)], b[(k + 1) % len(a)], b[k])) for k in range(len(a))]
+    for f in faces:
+        for l in f.loops:
+            l[uv].uv = (.62 + (l.vert.co.x * .043 % .2), .80 + l.vert.co.z * .01)
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+
+
+# Kapitel 5, auf dem fünften Blatt
+THINGS.update({
+    "brownbess": dict(file="534ede34", turn=0, scale=1, unit=.043, origin=(-1.6, 0, .1), size=512, gain=1.4, saturation=.95, levels=(2200, 480, 130, 44), edit=bayonet,
+                      place={"Stock0": (.5, 0, 256), "Barrel0": (.5, 256, 256), "Musket_58_no_hands0": (.5, 0, 512), "Trigger0": (.36, 256, 512), "Flint10": (.14, 440, 512), "Leather0": (.14, 440, 440)}),
+    "farmhouse": dict(file="442eb96d", turn=0, scale=1, unit=.92, origin=(0, 0, -1.85), size=512, gain=1.3, saturation=.9, levels=(1100, 340), place={"house": (1, 0, 512), "House": (.02, 0, 10)},
+                      edit=lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().x < -7.2], context="FACES")),      # der Schuppen daneben
+    "barn": dict(file="1d0b768a", turn=0, scale=.066, unit=1.0, origin=(0, 0, 0), size=512, gain=1.3, saturation=.95, levels=(1100,), weld=.05, centre=True),
+    "church": dict(file="ade44710", turn=0, scale=1, unit=3.3, origin=(0, 0, 0), size=512, gain=1.5, saturation=.8, levels=(900, 300), centre=True),
+    "house5": dict(file="bf729a0d", turn=0, scale=1, unit=1.75, origin=(0, 0, 0), size=256, gain=1.3, saturation=.7, levels=(420, 140), centre=True),
+    "bridge": dict(file="8fa6c9cf", turn=0, scale=.0053, unit=1.0, origin=(0, 0, 0), size=256, gain=1.3, saturation=.9, levels=(700, 240), centre=True),
+    "fence": dict(file="e9329e61", turn=90, scale=6.2, unit=1.0, origin=(0, 0, 0), size=128, gain=1.4, saturation=.9, levels=(110, 36), centre=True),
+    "haybale": dict(file="4d3a767e", turn=0, scale=1, unit=1.55, origin=(0, 0, 0), size=128, gain=1.3, saturation=.9, levels=(150, 50), centre=True),
 })
 
 

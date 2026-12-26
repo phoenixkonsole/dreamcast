@@ -171,6 +171,7 @@ void Game::beginCity(Stage s) {
     stage = night::OVER;
     vale = valley::NONE;
     lake = ice::NONE;
+    field = war::NONE;
     chapter = 4;
     for (Soldier &f : foe) f = Soldier{};
     for (Shaft &a : shaft) a = Shaft{};

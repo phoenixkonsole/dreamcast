@@ -40,7 +40,7 @@ int Game::alive(Species s) const {
 
 // Feste Bauten als Kästen: im Vorspiel Hütten und Hausrat, in der Bucht das Wrack
 void Game::travel(Act a) {
-    static Block block[ACTS][valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT];
+    static Block block[ACTS][valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT > war::SITE_COUNT + 8 ? valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT : war::SITE_COUNT + 8];
     act = a;
     world = maps[a];
     int n = 0;
@@ -66,6 +66,21 @@ void Game::travel(Act a) {
         world.decks = p.deck;
         world.deckCount = p.decks;
         return;
+    } else if (a == WAR) {
+        // halbe Seiten und Höhe je Art; 0: hält niemanden auf
+        static constexpr float half[war::KINDS][3] = {{4.7f, 7.0f, 7}, {7.6f, 5.7f, 7}, {2.7f, 3.7f, 7}, {7.4f, 4.4f, 9}, {}, {3.05f, .38f, 1.12f}, {1.6f, .09f, 1.0f}, {.75f, .65f, 1.1f}, {1.5f, .8f, 1.3f},
+                                                         {1.0f, 1.0f, 1.2f}, {.75f, .6f, .85f}, {.08f, .08f, 5}, {.08f, .08f, 5}, {.6f, .6f, .4f}, {1.6f, .45f, .7f}};
+        for (const war::Site &q : war::SITES) {
+            const float *h = half[q.kind];
+            if (h[0] > 0 && q.kind != war::CHURCH_) add(q.x, q.y, q.yaw, h[0], h[1], h[2]);
+        }
+        for (float x : {-1.75f, 1.75f}) add(war::BRIDGE.x + x, war::BRIDGE.y, PI / 2, 8.4f, .08f, 1.0f);          // Geländer
+        for (const war::Site &q : war::SITES) if (q.kind == war::CHURCH_) add(q.x, q.y, q.yaw, half[q.kind][0], half[q.kind][1], half[q.kind][2]);      // zuletzt: sie fliegt in die Luft
+        static Deck bridge{war::BRIDGE.x, war::BRIDGE.y, 0, 1, 8.6f, 1.75f, 0, 0};
+        bridge.z0 = maps[a].land(war::BRIDGE.x, war::BRIDGE.y - 8.6f) + .12f;
+        bridge.z1 = maps[a].land(war::BRIDGE.x, war::BRIDGE.y + 8.6f) + .12f;
+        world.decks = &bridge;
+        world.deckCount = 1;
     } else add(WRECK.x, WRECK.y, WRECK_YAW, 2.9f, 1.2f, 2.3f);
     world.blocks = block[a];
     world.blockCount = n;
@@ -134,7 +149,7 @@ void Game::embark(int c) {
     if (c == 1) { start(); return; }
     if (fetch) fetch(c);
     chapter = pick = c;
-    if (c == 4) beginCity(city::ARRIVE); else if (c == 3) beginIce(ice::LANDING); else beginValley(valley::ARRIVE);
+    if (c == 5) beginWar(war::WAKE); else if (c == 4) beginCity(city::ARRIVE); else if (c == 3) beginIce(ice::LANDING); else beginValley(valley::ARRIVE);
     screen = INTRO;
     screenTime = 0;
     card = 0;
@@ -173,6 +188,24 @@ void Game::enter(Goal g) {
 }
 
 Vec Game::target() const {
+    if (act == WAR) switch (field) {
+        case war::WAKE: {                               // von Punkt zu Punkt durch den Mais
+            constexpr int n = sizeof war::PATH / sizeof *war::PATH;
+            for (int k = 1; k < n; ++k) if (me.pos.y < war::PATH[k].y - 3) return war::PATH[k];
+            return war::CHEST;
+        }
+        case war::MUSTER: return war::CHEST;
+        case war::WOODS: case war::BATTERY: {
+            int k = 0;
+            for (int i = 0; i < war::FLANKS; ++i) if (flat(war::FLANK[i], me.pos) < flat(war::FLANK[k], me.pos)) k = i;
+            return k + 1 < war::FLANKS ? war::FLANK[k + 1] : war::PIECE;
+        }
+        case war::GUNS: return war::PIECE;
+        case war::ADVANCE: return phase >= 3 ? me.pos.y < 340 ? war::BRIDGE + Vec{0, -9} : Vec{182, 366} : Vec{182, company[4].pos.y + 2};
+        case war::VILLAGE: return foe[HIGH].pos;
+        case war::POWDER: return ruin > 4 ? war::RIFT : ruin > 0 ? me.pos : Vec{186, 384};
+        default: return me.pos;
+    }
     if (act == CITY) switch (town) {
         case city::ARRIVE: return city::TABLE + Vec{4.6f, 0};
         case city::ALARM: return Vec{me.pos.x < 144 ? 137.5f : 150.5f, 98, 8};
@@ -215,6 +248,12 @@ Vec Game::target() const {
 
 void Game::checkpoint() {
     ++deaths;
+    if (act == WAR) {
+        screen = PLAY;
+        if (field == war::ADVANCE && phase >= 3) beginStorm();
+        else beginWar(field <= war::MUSTER ? war::WAKE : field == war::POWDER ? war::VILLAGE : field);
+        return;
+    }
     if (act == CITY) { screen = PLAY; beginCity(town); return; }
     if (act == ICE) {
         screen = PLAY;
@@ -258,6 +297,7 @@ Mark Game::mark() const {
         case VALLEY: if (vale > valley::HUNTERS) m.stage = vale >= valley::PRIEST ? valley::PRIEST : vale; break;
         case ICE: if (lake > ice::CHOOSE) m.stage = lake == ice::BREAKING ? ice::RETREAT : lake; break;
         case CITY: if (town > city::FEAST) m.stage = town; break;
+        case WAR: if (field > war::MUSTER) m.stage = field == war::POWDER ? war::VILLAGE : field; break;
         default: break;
     }
     return m;
@@ -270,7 +310,8 @@ bool Game::resume(Mark m) {
     const bool good = m.chapter == 1 ? (m.act == NIGHT && (m.stage == night::TRAIL_RUN || m.stage == night::FLY)) || (m.act == BAY && m.stage >= GET_RIFLE && m.stage < story::DONE)
                     : m.chapter == 2 ? m.act == VALLEY && m.stage > valley::HUNTERS && m.stage <= valley::PRIEST
                     : m.chapter == 3 ? m.act == ICE && m.stage > ice::CHOOSE && m.stage < ice::DONE && m.stage != ice::BREAKING
-                                     : m.act == CITY && m.stage > city::FEAST && m.stage < city::DONE;
+                    : m.chapter == 4 ? m.act == CITY && m.stage > city::FEAST && m.stage < city::DONE
+                                     : m.act == WAR && m.stage > war::MUSTER && m.stage < war::POWDER;
     if (!good) return false;
     if (fetch) fetch(m.chapter);
     reset();
@@ -279,6 +320,7 @@ bool Game::resume(Mark m) {
     if (m.act == VALLEY) vale = valley::Stage(m.stage);
     if (m.act == ICE) lake = ice::Stage(m.stage);
     if (m.act == CITY) town = city::Stage(m.stage);
+    if (m.act == WAR) field = war::Stage(m.stage);
     act = Act(m.act);
     if (act == BAY) {
         stage = night::OVER;
@@ -305,7 +347,7 @@ void Game::movePlayer(const Input &in, float dt) {
 
     float wade = clamp(-me.pos.z / 1.2f, 0, 1);
     bool running = in.run && in.forward > .5f && !me.crouched && !in.aim;
-    float speed = (me.crouched ? 1.7f : running ? 6.4f : in.aim ? 2.2f : 4.0f) * (1 - .55f * wade);
+    float speed = (me.crouched ? 1.7f : me.musket && me.reload > 0 ? 2.6f : running ? 6.4f : in.aim ? 2.2f : 4.0f) * (1 - .55f * wade);
     float c = cosf(me.yaw), s = sinf(me.yaw), l = sqrtf(in.forward * in.forward + in.side * in.side);
     if (l > 1) l = 1 / l; else l = 1;
     Vec move{(c * in.forward + s * in.side) * l * speed * dt, (s * in.forward - c * in.side) * l * speed * dt};
@@ -345,11 +387,16 @@ void Game::movePlayer(const Input &in, float dt) {
     me.cool -= dt;
     if (me.hurt <= 0 && me.health < 60) me.health += 4 * dt;      // erholt sich nur teilweise
     if (me.reload > 0 && (me.reload -= dt) <= 0) {
-        int take = 20 - me.clip < me.spare ? 20 - me.clip : me.spare;
+        const int full = me.musket ? 1 : 20, take = full - me.clip < me.spare ? full - me.clip : me.spare;
         me.clip += take;
         me.spare -= take;
     }
     bool empty = me.clip == 0 && in.fire;
+    if (me.musket) {                                    // Pulver, Kugel, Ladestock: dauert, und wer rennt, lädt nicht
+        if (me.armed && me.reload <= 0 && me.clip < 1 && me.spare > 0 && me.stab <= 0 && me.cool <= 0) { me.reload = war::RELOAD_TIME; sound(RAMROD, me.pos, .8f, false); }
+        if (me.armed && me.pull && me.clip > 0 && me.stab <= 0 && me.cool <= 0) fireMusket();
+        return;
+    }
     if (me.armed && me.reload <= 0 && me.clip < 20 && me.spare > 0 && (in.reload || empty)) {
         me.reload = 1.7f;
         sound(RELOAD, me.pos, .8f, false);
@@ -739,7 +786,8 @@ void Game::step(const Input &in, float dt) {
     screenTime += dt;
     heardCount = 0;
     if (screen == INTRO || screen == OUTRO) {
-        const int cards = chapter == 4 ? screen == INTRO ? int(sizeof city::INTRO / sizeof *city::INTRO) : int(sizeof city::OUTRO / sizeof *city::OUTRO)
+        const int cards = chapter == 5 ? screen == INTRO ? int(sizeof war::INTRO / sizeof *war::INTRO) : int(sizeof war::OUTRO / sizeof *war::OUTRO)
+                        : chapter == 4 ? screen == INTRO ? int(sizeof city::INTRO / sizeof *city::INTRO) : int(sizeof city::OUTRO / sizeof *city::OUTRO)
                         : chapter == 3 ? screen == INTRO ? int(sizeof ice::INTRO / sizeof *ice::INTRO) : int(sizeof ice::OUTRO / sizeof *ice::OUTRO)
                         : screen == INTRO ? (chapter == 2 ? int(sizeof valley::INTRO / sizeof *valley::INTRO) : int(sizeof night::INTRO / sizeof *night::INTRO))
                                           : chapter == 2 ? int(sizeof valley::OUTRO / sizeof *valley::OUTRO) : int(sizeof story::OUTRO / sizeof *story::OUTRO);
@@ -785,6 +833,11 @@ void Game::step(const Input &in, float dt) {
     }
     if (act == CITY) {
         stepCity(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
+    if (act == WAR) {
+        stepWar(in, dt);
         if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
         return;
     }
