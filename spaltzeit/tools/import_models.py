@@ -53,6 +53,9 @@ M_LEG = [(-.09, .10, .0), (-.08, .125, -.42), (-.14, .145, -.80), (.06, .15, -.8
 T_L = [(-.85, .38, 2.1), (-.45, .36, 1.25), (-.52, .27, .72), (-.10, .30, .16), (.50, .36, .05)]
 T_R = [(-1.15, -.36, 2.1), (-1.85, -.34, 1.25), (-2.25, -.27, .72), (-2.0, -.30, .16), (-1.45, -.38, .05)]
 T_ARM = [(.85, .42, 2.0), (1.02, .50, 1.68), (1.13, .45, 1.45), (1.07, .38, 1.28)]
+HORSE_HIND = [(-.86, .15, .10), (-.84, .165, -.12), (-1.02, .165, -.44), (-.90, .175, -.99)]
+MORCANT_LEGS = [(0, .1, .9), (0, .13, .5), (-.05, .16, .1), (.08, .18, .03)]
+HORSE_FORE = [(.27, .15, .02), (.20, .17, -.50), (.165, .17, -.84), (.29, .175, -.99)]
 MODELS = {
     "raptor": dict(
         file="b227da6c", turn=90, scale=1, unit=1, origin=(-.42, 0, -.243), size=1024,
@@ -100,6 +103,80 @@ MODELS = {
 }
 
 
+def person(spine, arm, leg, turn=0, hands=(UP, UP)):
+    """Knochen eines aufrechten Menschen aus Gelenken, `turn` dreht sie mit der Vorlage (Grad)."""
+    c, n = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    at = lambda p: (p[0] * c - p[1] * n, p[0] * n + p[1] * c, p[2])
+    limbs = [arm] + ([mirror(arm)] if len(arm) == 4 else []), [leg] + ([mirror(leg)] if len(leg) == 4 else [])
+    limbs = [[c_[:4], c_[4:]] if len(c_) == 8 else [c_] for group in limbs for c_ in group]
+    chains = [list(map(at, q)) for group in limbs for q in group]
+    spine = list(map(at, spine))
+    return [(spine[k], spine[k + 1], FRONT) for k in range(5)] + [(q[k], q[k + 1], FRONT if k < 2 else hands[c_] if c_ < 2 else UP) for c_, q in enumerate(chains) for k in range(3)]
+
+
+# Kapitel 3: Ritter, Krieger, zwei Könige und ein Pferd
+MODELS.update({
+    "knight": dict(
+        spread="parts", file="e318f536", turn=90, scale=.001, unit=1.03, origin=(-.05, 0, 0), size=1024, drop=[], rest=True,
+        teeth={"Object_113": (0, 70), "Object_115": (0, 90)}, shrink={"defaultMat": 1.1},
+        levels=(3000, 1200, 580, 200), keep=(4, 7, 10), voxel=.012, gain=1.75, saturation=1.0,
+        bones=person([(-.045, 0, 1.0), (-.06, 0, 1.092), (-.087, 0, 1.26), (-.115, 0, 1.459), (-.088, 0, 1.531), (-.07, 0, 1.74)],
+                     [(-.119, .186, 1.389), (-.131, .382, 1.235), (-.052, .544, 1.15), (.036, .647, 1.051)],
+                     [(-.02, .08, .95), (-.016, .152, .522), (-.077, .191, .12), (.054, .202, .016)]), mouth=None),
+    "norman": dict(
+        spread=True, file="f38944bd", turn=90, scale=1, unit=.97, origin=(-.03, 0, 0), size=1024, drop=["polySurface55", "polySurface56"], teeth={},
+        shrink={"lambert12": .12, "lambert13": .12, "lambert9": .4, "lambert14": 2.6, "lambert15": .8},
+        levels=(3000, 1200, 560, 120), keep=(4, 7, 10), voxel=.012, gain=1.6, saturation=1.0,
+        bones=person([(-.02, 0, .98), (-.02, 0, 1.08), (-.02, 0, 1.28), (-.045, 0, 1.52), (-.02, 0, 1.60), (0, 0, 1.87)],
+                     [(-.09, .20, 1.46), (-.11, .42, 1.30), (-.02, .615, 1.17), (.06, .69, 1.05)],
+                     [(-.02, .11, .93), (-.03, .165, .50), (-.09, .20, .10), (.06, .215, .03)]), mouth=None),
+    "artus": dict(
+        spread=True, file="fac346b1", turn=129.6, scale=1, unit=.97, origin=(0, 0, 0), size=1024, drop=["UnknowSoldier_Sword"], rest=True, teeth={"Object_107": (0, 60)},
+        levels=(3000, 1200, 560), keep=(4, 7, 10), voxel=.012, gain=1.15, saturation=.9,
+        bones=person([(.028, -.024, 1.02), (.015, -.013, 1.199), (0, 0, 1.323), (-.03, .024, 1.56), (-.034, .028, 1.66), (-.03, .024, 1.90)],
+                     [(.119, .213, 1.496), (.252, .399, 1.495), (.413, .56, 1.489), (.515, .655, 1.489), (-.187, -.157, 1.496), (-.344, -.323, 1.495), (-.473, -.511, 1.489), (-.547, -.629, 1.489)],
+                     [(.1, .073, 1.034), (.081, .089, .587), (.02, .122, .17), (.129, .044, .044), (-.053, -.112, 1.034), (-.072, -.096, .587), (-.116, -.042, .17), (-.02, -.134, .043)], 39.6), mouth=None),
+    "morcant": dict(
+        spread=True, file="2343cc4a", turn=90, scale=.01, unit=1.13, origin=(-.02, 0, 0), size=1024, drop=["Cube", "blade_", "grip_", "guard0", "crossGuard"], teeth={}, under="underMesh",
+        shrink={"baseMesh": .35, "helmet2": 1.4},
+        levels=(3000, 1800, 700), keep=(4, 7, 10), voxel=.012, gain=1.7, saturation=.9,
+        bones=person([(-.02, 0, .96), (-.016, 0, 1.06), (-.05, 0, 1.243), (.01, -.005, 1.45), (.01, -.005, 1.53), (.04, -.025, 1.74)],
+                     [(.055, .21, 1.31), (.08, .272, 1.118), (.161, .277, .889), (.205, .275, .74), (-.007, -.255, 1.365), (.062, -.377, 1.214), (.105, -.482, 1.428), (.112, -.53, 1.57)],
+                     MORCANT_LEGS, 0, ((0, 1, .1), (0, -1, 0))), mouth=None),
+    "horse": dict(
+        spread=True, file="98c3f1c4", turn=90, scale=1, unit=1.12, origin=(-.35, 0, -1.005), size=1024, drop=[], tail=True, teeth={}, shrink={"Tail": .3}, levels=(2600, 1000, 320, 90), keep=(4, 5), voxel=.016, gain=1.35, saturation=1.0,
+        bones=[((-.80, 0, .22), (-.25, 0, .20), UP), ((-.25, 0, .20), (.28, 0, .18), UP), ((.28, 0, .22), (.52, 0, .50), UP), ((.52, 0, .50), (.70, 0, .74), UP),
+               ((.70, 0, .74), (.84, 0, .80), UP), ((.84, 0, .80), (1.10, 0, .47), FRONT),
+               ((-1.08, 0, .36), (-1.19, 0, .22), UP), ((-1.19, 0, .22), (-1.24, 0, .02), FRONT), ((-1.24, 0, .02), (-1.26, 0, -.18), FRONT), ((-1.26, 0, -.18), (-1.27, 0, -.38), FRONT), ((-1.27, 0, -.38), (-1.28, 0, -.56), FRONT)]
+        + [(c[k], c[k + 1], FRONT) for c in (HORSE_HIND, mirror(HORSE_HIND), HORSE_FORE, mirror(HORSE_FORE)) for k in range(3)], mouth=None),
+})
+
+
+# Kapitel 4: Hofzauberer, Merlin und die Leute von Camelot
+MODELS.update({
+    "mabon": dict(
+        spread=True, file="60f6f26a", turn=90, scale=.7358, unit=1.02, origin=(.03, 0, 0), size=1024, drop=["smgLow"], rest=True, teeth={}, shrink={"cultisthead": 1.6},
+        paint={"cultistbody": ((.62, .50, .72), 0)},
+        levels=(3000, 1500, 600), keep=(4, 7, 10), voxel=.012, gain=1.7, saturation=1.1,
+        bones=person([(.03, 0, .93), (.04, 0, 1.03), (.05, 0, 1.2), (.046, 0, 1.46), (.06, 0, 1.56), (.09, 0, 1.80)],
+                     [(.046, .177, 1.40), (.09, .40, 1.25), (.19, .57, 1.06), (.225, .68, .98)],
+                     [(.046, .108, .87), (.05, .125, .47), (.02, .147, .08), (.17, .15, .03)]), mouth=None),
+    "merlin": dict(like="mabon", own=True, beard=True, paint={"cultistbody": ((1.0, 1.04, 1.12), -1), "cultisthead": ((1.15, 1.0, .88), 0)}, gain=1.35, saturation=.9),
+    "woman": dict(
+        spread=True, file="24db1548", turn=90, scale=1.075, unit=.98, origin=(0, 0, 0), size=512, drop=["Object_8", "Object_10"], rest=True, teeth={},
+        levels=(2000, 900, 340, 110), keep=(4, 7, 10), voxel=.012, gain=1.5, saturation=1.0,
+        bones=person([(.03, 0, .92), (.054, 0, 1.0), (.04, 0, 1.16), (-.01, 0, 1.40), (-.004, 0, 1.49), (0, 0, 1.70)],
+                     [(-.025, .126, 1.339), (-.06, .355, 1.333), (-.048, .59, 1.325), (-.04, .76, 1.305)],
+                     [(.025, .089, .876), (.014, .10, .425), (-.058, .10, .08), (.10, .10, .03)]), mouth=None),
+    "man": dict(
+        spread=True, file="cc029597", turn=90, scale=.0246, unit=1.0, origin=(-.03, 0, 0), size=512, drop=["Object_17"], teeth={}, shrink={"van_facemap": 1.8},
+        levels=(2000, 900, 340, 110), keep=(4, 7, 10), voxel=.012, gain=1.6, saturation=1.0,
+        bones=person([(-.04, 0, .93), (-.04, 0, 1.03), (-.04, 0, 1.2), (-.03, 0, 1.47), (0, 0, 1.56), (.01, 0, 1.78)],
+                     [(-.07, .20, 1.42), (-.068, .38, 1.20), (-.04, .53, 1.02), (-.06, .62, .88)],
+                     [(-.04, .095, .9), (-.055, .095, .48), (-.07, .09, .08), (.10, .10, .02)]), mouth=None),
+})
+
+
 # Waffen: nach der Drehung zeigt der Lauf nach +x. `origin` liegt über dem Abzug,
 # `cut` wirft Flächen nach ihrer Lage weg (Meter, vom Ursprung aus).
 WEAPONS = {
@@ -145,6 +222,35 @@ def below(z):
     return lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < z], context="FACES")
 
 
+def inward(bm):
+    """Innenseite des Helms weg."""
+    c = sum((v.co for v in bm.verts), Vector()) / len(bm.verts)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.calc_center_median() - c).to_2d().dot(f.normal.to_2d()) < 0 and abs(f.normal.z) < .8 or f.normal.z < -.6], context="FACES")
+
+
+
+def loose(bm, size):
+    """Zusammenhängende Stücke wegwerfen, die kleiner als `size` sind."""
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=size * .004)
+    seen, drop = set(), []
+    for v in bm.verts:
+        if v in seen:
+            continue
+        part, todo = [], [v]
+        seen.add(v)
+        while todo:
+            u = todo.pop()
+            part.append(u)
+            for e in u.link_edges:
+                w = e.other_vert(u)
+                if w not in seen:
+                    seen.add(w)
+                    todo.append(w)
+        lo, hi = [min(c) for c in zip(*(u.co for u in part))], [max(c) for c in zip(*(u.co for u in part))]
+        if math.dist(lo, hi) < size:
+            drop += part
+    bmesh.ops.delete(bm, geom=drop, context="VERTS")
+
 # Kapitel 2, auf dem zweiten Blatt
 THINGS.update({
     "tent": dict(file="080f7ff0", turn=0, scale=1, unit=1.2, origin=(0, 0, 0), size=512, gain=1.7, saturation=1.0, levels=(1000, 300, 90), centre=True, drop=["pCylinder1"], place={"lambert2": (1, 0, 512)}),
@@ -163,10 +269,50 @@ THINGS.update({
     "feather": dict(file="32519326", turn=0, scale=1, unit=1, origin=(0, 0, 0), size=128, gain=1.5, saturation=1.1, levels=(30,), axis=(0, 0, 1), drop=[f"feather_{k:03d}" for k in range(11) if k != 1], place={"feather": (1, 0, 512)}),
 })
 
+# Kapitel 3, auf dem dritten Blatt. `snow`: ab dieser Steilheit (Normale nach oben) liegt Schnee.
+THINGS.update({
+    "tent3": dict(file="acb06bbe", turn=0, scale=1, unit=1.0, origin=(0, 0, 0), size=256, gain=1.5, saturation=.0, levels=(900, 260, 70), centre=True, snow=.93, place={"Material": (1, 0, 512)}),
+    "catapult": dict(file="7e220a92", turn=0, scale=1, unit=2.1, origin=(0, 0, 0), size=256, gain=1.5, saturation=.9, levels=(900, 280, 80), weld=.035, centre=True, snow=.72, place={"catapult": (1, 0, 512)}),
+    "cart": dict(file="c478d881", turn=90, scale=1, unit=.105, origin=(0, 0, 0), size=256, gain=1.6, saturation=.9, levels=(760, 260, 80), weld=.03, centre=True, snow=.75,
+                 place={"Material_tx_hr_cart03.dds": (.75, 0, 512), "Material.01_tx_clutter_crate02.dd": (.24, 388, 512), "Material.00_tx_clutter_crate02.dd": (.24, 388, 384)}),
+    "crag": dict(file="583c6d4b", turn=0, scale=1, unit=.05, origin=(0, 0, 0), size=256, gain=1.3, saturation=.8, levels=(420, 130, 46), centre=True, place={"material_0": (1, 0, 512)}),
+    "rock3": dict(file="10d61a11", turn=0, scale=1, unit=.045, origin=(0, 0, 0), size=256, gain=1.2, saturation=.8, levels=(300, 90, 36), centre=True, place={"material_0": (1, 0, 512)}),
+    "snag": dict(file="addc2aef", turn=0, scale=1, unit=.062, origin=(0, 0, 0), size=256, gain=1.3, saturation=.6, levels=(420, 150, 60), centre=True, snow=.45, place={"pCylinder2SG": (1, 0, 512)}),
+    "sword": dict(file="cb54fa73", turn=0, scale=1, unit=1.0, origin=(0, 0, 0), size=256, gain=1.6, saturation=.9, levels=(700, 90, 30), place={"material_0": (1, 0, 512)}),
+    "axe": dict(file="e046eea4", turn=0, scale=.001, unit=.72, origin=(0, 0, 0), size=256, gain=1.7, saturation=.9, levels=(620, 90, 30), axis=(0, 0, 1), place={"Handle": (.5, 0, 512), "Head": (.5, 256, 512)}),
+    "heater": dict(file="2a3aba2c", turn=90, scale=1, unit=.36, origin=(0, 0, 0), size=256, gain=1.6, saturation=.9, levels=(1100, 300), place={"Leather": (.5, 0, 512), "Steel": (.5, 256, 512), "Wood": (.5, 0, 256)}),
+    "kite_r": dict(file="f38944bd", turn=90, scale=1, unit=.92, origin=(0, 1.135, .80), size=256, gain=1.3, saturation=1.0, levels=(420, 90, 26), drop=["polySurface1", "polySurface2", "polySurface3", "polySurface4", "polySurface50", "polySurface51", "polySurface52", "polySurface53", "polySurface54", "polySurface56", "Plane"]),
+    "kite_b": dict(file="0a46f4ef", turn=0, scale=1, unit=.27, origin=(0, 2.23, 2.5), size=256, gain=1.4, saturation=1.2, levels=(420, 90, 26), drop=["Cube.000", "Cube.002", "Cube.003"], place={"Material": (1, 0, 512)}),
+    "helm": dict(file="62f2b06e", turn=90, scale=.01, unit=.76, origin=(0, 0, 0), size=256, gain=1.5, saturation=.9, levels=(500, 200, 70), weld=.03, edit=inward, drop=["Object_3"], place={"material_0": (1, 0, 512)}),
+    "crown": dict(file="3dd2357f", turn=0, scale=.001, unit=.31, origin=(1.146, .002, 0), size=128, gain=1.2, saturation=.75, levels=(620, 130, 40), weld=.006, drop=["Crown 1", "Crown 3", "Crown 4", "Sphere"], place={"Gold": (1, 0, 512)}),
+    "crown2": dict(file="3dd2357f", turn=0, scale=.001, unit=.33, origin=(-1.025, .008, 0), size=128, gain=.9, saturation=1.0, levels=(620, 130, 40), drop=["Crown 1", "Crown 2", "Crown 3", "Sphere"], place={"Silver": (1, 0, 512)}),
+    "lance": dict(file="f38944bd", turn=0, scale=1, unit=1.15, origin=(0, 0, 0), size=128, gain=1.5, saturation=1.0, levels=(110, 30), axis=(0, 0, 1), drop=["polySurface1", "polySurface2", "polySurface3", "polySurface4", "polySurface50", "polySurface51", "polySurface52", "polySurface53", "polySurface54", "polySurface55", "Plane"], place={"lambert8": (1, 0, 512)}),
+})
+
+
+# Kapitel 4, auf dem vierten Blatt. Der Wurfarm des Triboks ist ein eigenes Netz, er schwingt im Spiel.
+TREB_ARM = ["Cube.040", "Cube.042", "Cube.054", "Cube.072", "Cube.075", "Cylinder.007"]
+TREB_LOSE = ["Cylinder.009", "Cylinder.114", "Cylinder.140", "Rope", "Torus", "Cylinder.041", "Cylinder.024", "Cylinder.020"]
+THINGS.update({
+    "treb": dict(file="15d2af49", turn=90, scale=1, unit=.011, origin=(0, 0, -20), size=256, gain=1.1, saturation=.42, levels=(620, 220, 80), snow=.80, drop=TREB_ARM + TREB_LOSE),
+    "trebarm": dict(file="15d2af49", turn=90, scale=1, unit=.011, origin=(280, 0, 593), size=256, gain=1.1, saturation=.42, levels=(420, 150, 60), drop=TREB_LOSE + ["Cube.008", "Cube.010", "Cube.027", "Cube.035", "Cube.038", "Cube.083", "Cube_Wood"]),
+    "stall": dict(file="4a5a40e7", turn=0, scale=1, unit=.0105, origin=(0, 0, 0), size=512, gain=1.5, saturation=1.0, crumbs=(.12, 1.1), levels=(1200, 300), centre=True, place={"TD_Checker": (1, 0, 512)}),
+    "haycart": dict(file="47288f68", turn=0, scale=1, unit=.9, origin=(0, 0, 0), size=256, gain=1.5, saturation=.95, crumbs=(.1, .5, 1.0), levels=(700, 260, 80), centre=True, drop=["Object_10", "Object_14", "Object_6", "Object_8"]),
+    "anvil": dict(file="4b11b76f", turn=90, scale=1, unit=.28, origin=(0, 0, 0), size=128, gain=1.3, saturation=.9, levels=(360, 100), centre=True, place={"Root": (1, 0, 512)}),
+    "brazier": dict(file="0ca02f79", turn=0, scale=1, unit=.38, origin=(0, 0, 0), size=128, gain=.9, saturation=.9, crumbs=(.05, .3, .4), levels=(520, 170, 60), centre=True, place={"DefaultMaterial": (1, 0, 512)}),
+    "throne": dict(file="090686ea", turn=90, scale=1, unit=.0112, origin=(0, 0, 0), size=256, gain=1.2, saturation=.8, crumbs=(.5, .7), levels=(1000, 300), centre=True, place={"RustedThrone": (1, 0, 512)}),
+    "chandelier": dict(file="0b116d7a", turn=0, scale=1, unit=1.9, origin=(0, 0, 0), size=128, gain=1.3, saturation=.9, crumbs=(.12, .5), levels=(800, 240), centre=True),
+})
+
 
 def load(cfg):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(next(SRC.glob(cfg["file"] + "*.glb"))))
+    if cfg.get("rest"):                             # Vorlage steht in einer Haltung: zurück in die Grundstellung
+        for a in bpy.data.objects:
+            if a.type == "ARMATURE":
+                a.data.pose_position = "REST"
+        bpy.context.view_layer.update()
     M = Matrix.Scale(cfg["scale"], 4) @ Matrix.Rotation(math.radians(cfg["turn"]), 4, "Z")
     if "axis" in cfg:                               # Langes gerade auf +x legen, `axis` sagt ungefähr, wo vorn ist
         P = np.concatenate([[(o.matrix_world @ v.co)[:] for v in o.data.vertices] for o in bpy.data.objects if o.type == "MESH" and not any(d in o.name for d in cfg["drop"])])
@@ -184,7 +330,11 @@ def load(cfg):
         if any(d in o.name for d in cfg["drop"]):
             bpy.data.objects.remove(o)
             continue
+        if o.name.startswith("Icosphere") or not o.data.polygons:
+            bpy.data.objects.remove(o)
+            continue
         w = o.matrix_world.copy()
+        o.modifiers.clear()
         o.parent = None
         o.data.transform(M @ w)
         o.matrix_world = Matrix()
@@ -199,8 +349,20 @@ def load(cfg):
         while len(o.data.uv_layers) > 1:
             o.data.uv_layers.remove(o.data.uv_layers[-1])
         obs.append(o)
+    if cfg.get("under"):                            # was unter der Rüstung liegt, sieht keiner
+        inner = [o for o in obs if cfg["under"] in o.name]
+        trees = [BVHTree.FromPolygons([v.co[:] for v in o.data.vertices], [p.vertices[:] for p in o.data.polygons]) for o in obs if o not in inner]
+        for o in inner:
+            a = o.data.attributes["hide"].data
+            for p in o.data.polygons:
+                a[p.index].value = int(any(t.ray_cast(p.center + p.normal * .001, p.normal, .09)[0] is not None for t in trees))
+            print("  verdeckt:", sum(q.value for q in a), "von", len(a))
     if cfg.get("pith"):
         obs.append(pith())
+    if cfg.get("tail"):
+        obs.append(horsetail())
+    if cfg.get("beard"):
+        obs.append(beard())
     for o in list(bpy.data.objects):
         if o.type != "MESH":
             bpy.data.objects.remove(o)
@@ -247,6 +409,84 @@ def pith():
     return o
 
 
+def horsetail():
+    """Schweif des Pferdes: gewellte Strähnen um eine Kurve, die Vorlage hat keinen."""
+    n, rows, verts, faces = 10, 9, [], []
+    line = [(-1.07, .37, .035), (-1.15, .33, .045), (-1.20, .22, .062), (-1.235, .08, .078), (-1.25, -.06, .085), (-1.26, -.20, .082), (-1.27, -.34, .07), (-1.275, -.47, .045), (-1.28, -.58, .008)]
+    for i, (x, z, r) in enumerate(line):
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            q = r * (1 + .22 * math.sin(k * 2.51 + i * .7))
+            verts.append((x + q * .75 * math.cos(a), q * math.sin(a), z + .3 * q * math.cos(a) * (i < 3)))
+    for i in range(rows - 1):
+        for k in range(n):
+            faces.append((i * n + k, i * n + (k + 1) % n, (i + 1) * n + (k + 1) % n, (i + 1) * n + k))
+    me = bpy.data.meshes.new("tail")
+    me.from_pydata(verts, [], faces)
+    uv = me.uv_layers.new(name="old")
+    for p in me.polygons:
+        i, k = divmod(p.index, n)
+        for l, (a, b) in zip(p.loop_indices, ((0, 0), (0, 1), (1, 1), (1, 0))):
+            uv.data[l].uv = ((k + b) / n * .35, (i + a) / rows)
+    m = bpy.data.materials.new("Tail")
+    m.use_nodes = True
+    nt = m.node_tree
+    im = bpy.data.images.new("hair", 64, 128)
+    r = np.random.default_rng(5)
+    hair = np.clip(.055 + .035 * ndimage.gaussian_filter1d(r.standard_normal((128, 64)), 9, axis=0) * 4 + .012 * r.standard_normal((1, 64)), .015, .2)
+    im.pixels.foreach_set(np.dstack([hair * 1.15, hair * .9, hair * .7, np.ones_like(hair)]).astype("f4").ravel())
+    t = nt.nodes.new("ShaderNodeTexImage")
+    t.image = im
+    nt.links.new(t.outputs[0], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    me.materials.append(m)
+    for name in ("tag", "hide"):
+        me.attributes.new(name, "INT", "FACE")
+    o = bpy.data.objects.new("tail", me)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def beard():
+    """Merlins Bart: gewellte Strähnen vom Kinn bis auf die Brust."""
+    n, verts, faces = 11, [], []
+    line = [(1.655, .118, .052, .030), (1.62, .150, .066, .040), (1.57, .172, .068, .046), (1.50, .190, .064, .046), (1.42, .206, .056, .040), (1.34, .216, .044, .032), (1.26, .220, .026, .020), (1.19, .220, .004, .004)]
+    for i, (z, x, w, d) in enumerate(line):
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            q = 1 + .16 * math.sin(k * 2.51 + i * .8)
+            verts.append((x + d * q * math.cos(a), w * q * math.sin(a), z + .035 * abs(math.sin(a)) * (i < 2)))
+    for i in range(len(line) - 1):
+        for k in range(n):
+            faces.append((i * n + k, (i + 1) * n + k, (i + 1) * n + (k + 1) % n, i * n + (k + 1) % n))
+    return hairy("beard", verts, faces, n, len(line), (.62, .60, .56), .16)
+
+
+def hairy(name, verts, faces, n, rows, tint, deep):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    uv = me.uv_layers.new(name="old")
+    for p in me.polygons:
+        i, k = divmod(p.index, n)
+        for l, (a, b) in zip(p.loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            uv.data[l].uv = ((k + b) / n, (i + a) / rows)
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    im = bpy.data.images.new("strands", 128, 128)
+    r = np.random.default_rng(7)
+    h = np.clip(1 + deep * (ndimage.gaussian_filter1d(r.standard_normal((128, 128)), 9, axis=0) * 4 + r.standard_normal((1, 128))), .3, 1.4)
+    im.pixels.foreach_set(np.dstack([np.clip(h * t, 0, 1) for t in tint] + [np.ones_like(h)]).astype("f4").ravel())
+    t = nt.nodes.new("ShaderNodeTexImage")
+    t.image = im
+    nt.links.new(t.outputs[0], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    me.materials.append(m)
+    for a in ("tag", "hide"):
+        me.attributes.new(a, "INT", "FACE")
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
 def paint(img, tint, clean):
     """Grundfarbe tönen; `clean` überstreicht bunte Abzeichen, -1 entfärbt vorher."""
     a = np.empty(img.size[0] * img.size[1] * 4, "f4")
@@ -269,9 +509,29 @@ def bake(o, cfg, name):
     k = np.empty(len(me.loops) * 2, "f4")
     uv.data.foreach_get("uv", k)
     k = k.reshape(-1, 2)
+    piece = None
+    if cfg.get("spread") == "parts":            # ebenso jedes lose Teil
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bm.faces.ensure_lookup_table()
+        piece, n = [-1] * len(bm.faces), 0
+        for f in bm.faces:
+            if piece[f.index] < 0:
+                todo = [f]
+                piece[f.index] = n
+                while todo:
+                    for g in {g for e in todo.pop().edges for g in e.link_faces}:
+                        if piece[g.index] < 0:
+                            piece[g.index] = n
+                            todo.append(g)
+                n += 1
+        bm.free()
+        print("  lose Teile:", n)
     for p in me.polygons:
         mat, q = me.materials[p.material_index].name, slice(p.loop_start, p.loop_start + p.loop_total)
         k[q] *= cfg.get("shrink", {}).get(mat, 1)
+        if cfg.get("spread"):                   # jedes Material auf ein eigenes Feld, sonst gelten sie beim Packen als ein Stück
+            k[q, 0] += 4 * (p.material_index + (len(me.materials) * piece[p.index] if piece else 0))
         if mat in cfg.get("place", {}):         # Größe und linke untere Ecke in Punkten von 512
             s, x, y = cfg["place"][mat]
             k[q] = k[q] * s + (x / 512, 1 - y / 512)
@@ -378,6 +638,13 @@ def bake(o, cfg, name):
     skin = (a[..., 0] > a[..., 1] * 1.12) & (a[..., 0] > .35) & (name in ("soldier", "enemy"))
     floor = np.where(skin, .84, .55)            # zwischen den Fingern sähe man sonst Schlieren
     light = np.where(light < .8, .8 - (.8 - light) * (1 - floor) / .8, np.where(skin, np.minimum(light, 1), light))
+    if "snow" in cfg:
+        half.colorspace_settings.name = "Non-Color"
+        b.normal_space = "OBJECT"
+        up = ndimage.gaussian_filter(fill(take(half, "NORMAL", 1)[..., 2] * 2 - 1, empty), 1)
+        spots = ndimage.gaussian_filter(np.random.default_rng(3).standard_normal(up.shape), 5) * 2.2
+        white = ndimage.zoom(np.clip((up + spots * .3 - cfg["snow"]) / .12, 0, 1), 2, order=1)[..., None]
+        a = a * (1 - white) + np.array((.80, .85, .92)) / cfg["gain"] ** (1 / 2.2) * white
     a = a * light[..., None]
     print("  gebacken", flush=True)
     a = a * cfg["gain"] ** (1 / 2.2) * np.array(cfg.get("tint", (1, 1, 1)))
@@ -590,8 +857,15 @@ class Islands:
     """Zusammenhängende Stücke der Textur. Beim Vereinfachen verrutscht die
     Texturlage an Nähten; hier bekommt jede Ecke sie neu aus der Vorlage."""
 
-    def __init__(self, me):
+    def __init__(self, me, layers=False):
         uv = me.uv_layers["pack"].data
+        self.layer = None
+        if layers:                              # Kleidung in Schichten: nur im selben Material suchen
+            self.layer = {}
+            for k in range(len(me.materials)):
+                ids = [p.index for p in me.polygons if p.material_index == k]
+                if ids:
+                    self.layer[k] = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [me.polygons[i].vertices[:] for i in ids]), ids
         root = list(range(len(me.polygons)))
 
         def find(a):
@@ -622,17 +896,20 @@ class Islands:
                     uvs.append([Vector((*uv[ls[e]].uv, 0)) for e in (0, q, q + 1)])
             self.part[k] = (BVHTree.FromPolygons(co, tris), tris, uvs)
 
-    def pick(self, points, normal, old):
+    def pick(self, points, normal, old, mat=0):
         """Die mitgeführte Texturlage, solange sie stimmt, sonst die neu bestimmte."""
-        new = self.at(*points, normal)
+        new = self.at(*points, normal, mat)
         far = max(abs(o[k] - q[k]) for o, q in zip(old, new) for k in (0, 1))
         return old if far < .02 else new
 
-    def at(self, a, b, c, normal):
+    def at(self, a, b, c, normal, mat=0):
         """Texturlage der drei Ecken eines Dreiecks, alle auf demselben Stück."""
         mid = (a + b + c) / 3
-        near = self.all.find_nearest_range(mid, max((a - b).length, (b - c).length) * .5 + 1e-4)
-        near = [q for q in near if q[1].dot(normal) > .2] or [self.all.find_nearest(mid)]
+        tree, ids = self.layer[mat] if self.layer else (self.all, None)
+        near = tree.find_nearest_range(mid, max((a - b).length, (b - c).length) * .5 + 1e-4)
+        near = [q for q in near if q[1].dot(normal) > .2] or [tree.find_nearest(mid)]
+        if ids:
+            near = [(q[0], q[1], ids[q[2]], q[3]) for q in near]
         k = self.of[min(near, key=lambda q: q[3])[2]]
         tree, tris, uvs = self.part[k]
         out = []
@@ -756,6 +1033,12 @@ def weapon(name):
             bm = bmesh.new()
             bm.from_mesh(q.data)
             cfg["edit"](bm)
+            bm.to_mesh(q.data)
+            bm.free()
+        if "crumbs" in cfg:                         # Kettenglieder und Kleinkram, je Stufe ab dieser Größe (Meter)
+            bm = bmesh.new()
+            bm.from_mesh(q.data)
+            loose(bm, cfg["crumbs"][level] / cfg["unit"])
             bm.to_mesh(q.data)
             bm.free()
         if level and "weld" in cfg:                 # lose Flächen verbinden, sonst greift das Vereinfachen nicht
@@ -904,7 +1187,7 @@ def main(name):
         bmesh.ops.delete(bm, geom=[bm.faces[p.index] for p in o.data.polygons if old_head(o.data, p)], context="FACES")
         bm.to_mesh(cloth)
         bm.free()
-    islands = Islands(cloth)
+    islands = Islands(cloth, cfg.get("spread"))
     jaws(o, cfg)
     if cfg.get("mouth"):
         line = np.array(cfg["mouth"])
@@ -999,7 +1282,7 @@ def main(name):
             wt = [weights(v.co, t, tooth[v.index].value) for v in me.vertices]
             for p in me.polygons:
                 f = []
-                for vi, (tu, tv) in zip(p.vertices, islands.pick([me.vertices[v].co for v in p.vertices], p.normal, [tuple(uv[l].uv) for l in p.loop_indices])):
+                for vi, (tu, tv) in zip(p.vertices, islands.pick([me.vertices[v].co for v in p.vertices], p.normal, [tuple(uv[l].uv) for l in p.loop_indices], p.material_index)):
                     u = (round(tu * 2048) / 2048, round((1 - tv) * 2048) / 2048)
                     key = (t, vi, u)
                     if key not in index:
