@@ -139,6 +139,7 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `art/` | Ergebnis der beiden, Eingabe für `make_assets.py` |
 | `tools/import_hands.py`, `grasp.py` | Legt die Hände an die Waffen: Handteller anfahren, dann jedes Fingerglied schließen, bis es aufliegt |
 | `tools/import_sounds.py` | Schneidet freie Aufnahmen zu (`art/sfx/`), sie ersetzen errechnete Töne |
+| `tools/make_music.py`, `adpcm.cpp` | Die 13 Musikstücke als Noten, spielt sie mit fluidsynth und packt sie nach `art/music/` (nur bei neuen Noten nötig) |
 | `tools/make_night.py` | Karte des Vorspiels, liest Pfad, Dorf und Flugroute aus `src/night.h` |
 | `tools/make_valley.py` | Karte von Kapitel 2, liest Orte und Pfad aus `src/valley.h` |
 | `tools/make_ice.py` | Karte von Kapitel 3, liest Orte, Weg und Lager aus `src/ice.h` |
@@ -158,6 +159,8 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `src/game.*` | Spieler, Waffe, Dinosaurier, Handlung; läuft auch auf dem PC |
 | `src/creature.cpp` | Haltung der Figuren, jedes Bild neu berechnet, Arme und Beine mit inverser Kinematik |
 | `src/render.cpp` | PVR: Gelände mit drei Detailstufen, Wasser, Pflanzen, Himmel, Anzeige |
+| `src/score.h` | Welches Stück wann spielt und wie laut |
+| `src/music.*`, `adpcm.h` | Spielt die Musik aus dem Hauptspeicher, blendet zwischen Stücken über |
 | `src/main.cpp` | Start, Eingabe, Ton, Zeitmessung |
 
 ## Stand und Messung
@@ -251,12 +254,24 @@ Texturspeicher. `creature.cpp` wird mit `-mno-fsca` übersetzt, weil GCC 15.2
 sonst intern abbricht. Die Zahl „verworfen“ der Rundreise muss 0 sein, sonst ist
 eine Eckpunktliste voll und Teile des Bildes fehlen.
 
+Musik liegt als IMA-ADPCM (22.050 Hz, Mitte voll, Seite mit halber Rate) im
+Paket des Kapitels und wird aus dem Hauptspeicher gespielt, die Disc bleibt
+während des Spiels still. Ein eigener Faden füllt einen Puffer von 0,37 s. Das
+kostet rund 2 % Rechenzeit. Beim Kapitelwechsel muss `music::drop` vor dem
+Freigeben des alten Pakets laufen. Jedes Stück ist auf dieselbe Lautheit
+gebracht, die Töne haben Zielwerte am Ende von `sounds()` in `make_assets.py`.
+
+Das Kapitel im Speicher hat einen festen Platz, so groß wie das größte (steht im
+Kopf von `gemein.pak`). Nach Änderungen am Speicher `src/main.cpp` mit
+`-DPILOT=1 -DWECHSEL` bauen: das lädt nacheinander alle Kapitelwechsel. Mit
+`-DPILOT=1 -DDURCH` spielt der Testspieler vom Vorspiel bis Camelot am Stück.
+
 Offen:
 
 - Test auf einer echten Dreamcast, vor allem Füllrate bei Laub und Rauch
 - Schwierigkeit: bisher nur vom Testspieler gespielt, der sehr genau zielt
-- Ton ist eingebunden und nach Messwerten ausgesucht, aber noch von niemandem angehört
-- Musik, Speichern auf der VMU, Tastatur und Maus
+- Musik und Ton sind nach Messwerten abgestimmt, aber noch von niemandem angehört
+- Speichern auf der VMU, Tastatur und Maus
 - Ruiz bleibt an seinem Ort und kämpft nicht mit
 - Gesichter bewegen sich nicht, auch nicht beim Sprechen
 - Weitere Kapitel hinter dem Spalt

@@ -95,35 +95,63 @@ void lean(Car *c, float dt) {                            /* as the ground lies *
     float e = ground_at(c->x + fz * 0.8f, c->z - fx * 0.8f, &s, &w, &q, &r, NULL), l = ground_at(c->x - fz * 0.8f, c->z + fx * 0.8f, &s, &w, &q, &r, NULL), k = fminf(1, 14 * dt);
     c->pitch += (clampf((f - b) / 2.8f, -0.6f, 0.6f) - c->pitch) * k; c->roll += (clampf((e - l) / 1.6f, -0.5f, 0.5f) - c->roll) * k;
 }
+/* a car without a description */
+static const Phys plain = {
+    .up = { 0, 0.235f, 0.315f, 0.42f, 0.565f, 0.755f, 99 }, .revs = { 4.6f, 4.17f, 3.1f, 2.33f, 1.73f, 1.29f, 0.96f }, .pull = { 1.1f, 1, 0.745f, 0.56f, 0.415f, 0.31f, 0.23f },
+    .torque = { .70f, .72f, .74f, .76f, .79f, .81f, .83f, .85f, .87f, .89f, .91f, .92f, .94f, .95f, .96f, .97f, .98f, .99f, 1, 1, 1, 1, 1, .99f, .98f, .97f, .96f, .95f, .92f, .88f, .84f, .80f },
+    .top = 1, .accel = 0.99f, .drag = 0.19f, .idle = 0.15f, .shift = 0.16f, .brake = 11.5f, .front_brake = 0.6f, .front_grip = 0.5f, .transfer = 0.4f, .down = 0.0013f, .coast = 0.3f, .circle = 5,
+    .gas_on = 6, .gas_off = 10, .brake_on = 12, .brake_off = 10, .steer_in = 4.5f, .steer_out = 8, .ngear = 6, .abs = 1
+};
+/* what the engine gives in this gear; x: speed as the description counts it */
+static float engine(const Phys *p, int gear, float x) {
+    float r = fmaxf(x * p->revs[gear], p->idle); if (r > 1.02f) return 0;
+    r = fminf(r, 1) * (TORQUE - 1); int i = (int)r; if (i > TORQUE - 2) i = TORQUE - 2; r -= i;
+    return p->pull[gear] * (p->torque[i] * (1 - r) + p->torque[i + 1] * r);
+}
+static float toward(float now, float want, float on, float off) { return now + clampf(want - now, -off, on); }
+/* what is left of the grip of an axle for turning; share: of the weight on it now, own: at rest, used: m/s2 it drives or brakes */
+static float axle(float limit, float share, float own, float used) {
+    float u = fminf(0.88f * used / (limit * share), 0.92f); return limit * share / own * sqrtf(1 - u * u);
+}
 void drive(Car *c, float steer, float gas, float brake, int hand, float dt) {
+    const Phys *p = c->s.p ? c->s.p : &plain;
     float fx = sinf(c->yaw), fz = cosf(c->yaw);
     float vf = c->vx * fx + c->vz * fz, vl = c->vx * fz - c->vz * fx, v = fabsf(vf);
-    c->steer += clampf(steer - c->steer, -5 * dt, 5 * dt); c->gas = gas; c->brake = brake; c->hand = hand;
+    float wheel = fabsf(steer) > fabsf(c->steer) && steer * c->steer >= 0 ? p->steer_in : p->steer_out;
+    c->steer += clampf(steer - c->steer, -wheel * dt, wheel * dt); c->hand = hand;
+    gas = c->gas = toward(c->gas, gas, p->gas_on * dt, p->gas_off * dt); brake = c->brake = toward(c->brake, brake, p->brake_on * dt, p->brake_off * dt);
+    float x = v * p->top / c->s.top, strong = c->s.accel / p->accel;
     if (c->ground) {
-        float grip = c->s.grip * (c->rough ? 0.62f : 1), top = c->s.top * (c->rough ? 0.55f : 1);
-        /* the engine: strong from standstill, then limited by its power, and the air sets the end */
-        float power = c->s.accel * fminf(1, 0.34f * c->s.top / fmaxf(v, 1)), drag = c->s.accel * 0.34f * v * v / (top * top);
-        float a = 0;
-        if (c->shift > 0) { c->shift -= dt; gas *= 0.25f; }
-        if (gas > 0 && vf > -1) a += gas * power; else if (gas > 0) a += 14;
-        if (brake > 0) a += vf > 0.6f ? -brake * 15 * fminf(grip, 1.1f) : vf > -9 ? -brake * 5 : 0;
+        float grip = c->s.grip * (c->rough ? 0.62f : 1), limit = 13.5f * grip * (1 + p->down * v * v / G), a = 0, pull = 0, stop = 0;
+        if (c->shift > 0) c->shift -= dt;
+        else if (gas > 0 && vf > -1) pull = gas * strong * engine(p, c->gear, x);
+        else if (gas > 0) pull = 14;                     /* from reverse: stops first */
+        if (vf > 0.6f) {
+            stop = brake * fminf(p->brake * c->s.grip, limit); if (!p->abs && brake > 0.95f) stop *= 0.88f;      /* the wheels lock */
+            if (c->shift <= 0) stop += (1 - gas) * p->coast * strong * engine(p, c->gear, x) * fminf(1, v * 0.15f);
+        } else if (brake > 0 && vf > -9) pull -= brake * 5;
+        a = pull - stop;
         if (hand && v > 0.5f) a -= 5 * (vf > 0 ? 1 : -1);
-        a -= (drag + 0.35f * (v > 0.3f)) * (vf > 0 ? 1 : -1);
+        float air = strong * p->drag * x * x; if (c->rough) air *= 3.3f;
+        a -= (air + 0.25f * (v > 0.3f) * fmaxf(1 - x / p->top, 0)) * (vf > 0 ? 1 : -1);
+        c->ax += (a - c->ax) * fminf(1, 8 * dt);
         a -= G * c->pitch * 0.8f;                        /* uphill */
-        vf += a * dt;
+        vf += a * dt; if (stop > 0 && vf < 0) vf = 0;
         if (gas <= 0 && brake <= 0 && fabsf(vf) < 0.25f) vf = 0;
-        /* turning: the wheels ask for a circle, the grip says how tight it may be */
-        float limit = 13.5f * grip * (1 + 0.0000025f * v * v * v), angle = c->steer * (0.55f / (1 + v * 0.045f));
-        float want = vf * tanf(angle) / 2.6f, most = limit / fmaxf(v, 4);
-        if (hand) want *= 1.7f; else want = clampf(want, -most, most);
+        /* turning: the wheels ask for a circle, each axle says how tight it may be. Weight goes back with the gas and ahead with the brake */
+        float share = clampf(p->front_grip - p->transfer * 0.25f * c->ax / G, 0.25f, 0.75f), power = fabsf(pull);
+        float front = axle(limit, share, p->front_grip, power * p->front_drive + stop * p->front_brake), rear = axle(limit, 1 - share, 1 - p->front_grip, power * (1 - p->front_drive) + stop * (1 - p->front_brake));
+        float want = vf * c->steer / (p->circle * (1 + v * 0.035f)), most = fminf(front, rear * 1.12f) / fmaxf(v, 4);
+        if (hand) most *= 1.35f;
+        want = clampf(want, -most, most) * (1 - fminf(0.6f, fabsf(vl) * 0.05f));      /* sideways the front wheels already point the way */
         c->turn += (want - c->turn) * fminf(1, (hand ? 5 : 9) * dt);
-        float hold = limit * (hand ? 0.35f : fabsf(vl) > 5 ? 0.7f : 1) * dt * 1.25f;
+        float hold = rear * (hand ? 0.45f : fabsf(vl) > 5 ? 0.85f : 1) * dt * 1.04f;
         vl -= clampf(vl, -hold, hold);
-        c->skid = c->rough ? 0 : clampf((fabsf(vl) - 1.2f) * 0.25f + (brake > 0.9f && v > 8) * 0.5f + (gas > 0.9f && v < 7 && v > 0.5f) * 0.6f, 0, 1);
+        c->skid = c->rough ? 0 : clampf((fabsf(vl) - 1.2f) * 0.25f + (brake > 0.9f && v > 8) * (p->abs ? 0.35f : 0.6f) + (gas > 0.9f && v < 7 && v > 0.5f) * 0.6f, 0, 1);
     } else c->skid = 0;
-    c->yaw = wrap(c->yaw + c->turn * dt); fx = sinf(c->yaw); fz = cosf(c->yaw);
     c->vf = vf; c->vl = vl;
-    c->vx = fx * vf + fz * vl; c->vz = fz * vf - fx * vl;
+    c->vx = fx * vf + fz * vl; c->vz = fz * vf - fx * vl;    /* the car keeps its way when the nose turns; the tyres bring it round */
+    c->yaw = wrap(c->yaw + c->turn * dt); fx = sinf(c->yaw); fz = cosf(c->yaw);
     c->x += c->vx * dt; c->z += c->vz * dt;
     float wall[2], al; int rough;
     float y = ground_at(c->x, c->z, &c->seg, &c->lat, &al, &rough, wall);
@@ -151,12 +179,12 @@ void drive(Car *c, float steer, float gas, float brake, int hand, float dt) {
     } else { c->y = ny; c->ground = 0; }
     if (c->ground) { if ((ticks + (int)(c - cars)) & 1) lean(c, 2 * dt); } else c->pitch -= 0.25f * dt;
     c->spin += c->vf * dt / 0.33f; if (c->spin > 2 * PI) c->spin -= 2 * PI; if (c->spin < 0) c->spin += 2 * PI;
-    /* six gears for the ear and the dial */
-    static const float up[7] = { 0, 0.20f, 0.36f, 0.53f, 0.70f, 0.86f, 1.1f };
-    float k = fabsf(c->vf) / c->s.top; if (c->gear < 1) c->gear = 1;
-    if (k > up[c->gear] && c->gear < 6) { c->gear++; c->shift = 0.16f; } else if (c->gear > 1 && k < up[c->gear - 1] * 0.88f) c->gear--;
-    float w = clampf(k / up[c->gear], 0, 1); if (k < 0.02f) w = 0.15f + 0.6f * gas;
-    c->rpm += (0.15f + 0.85f * w - c->rpm) * fminf(1, 12 * dt);
+    if (c->gear < 1) c->gear = 1;
+    if (c->gear > (int)p->ngear) c->gear = p->ngear;
+    x = fabsf(c->vf) * p->top / c->s.top;
+    if (x > p->up[c->gear] && c->gear < (int)p->ngear) { c->gear++; c->shift = p->shift; } else while (c->gear > 1 && x < p->up[c->gear - 1] * 0.8f) c->gear--;
+    float w = c->vf < -0.5f ? x * p->revs[0] : x * p->revs[c->gear]; w = clampf(w, p->idle + (fabsf(c->vf) < 4 ? 0.5f * c->gas : 0), 1);
+    c->rpm += (w - c->rpm) * fminf(1, 12 * dt);
 }
 
 /* drives along the road: WANT metres beside the middle, at most MAY fast; avoid: goes round whoever is in the way */
@@ -190,7 +218,7 @@ void follow(Car *c, int way, float want, float may, int avoid, float dt) {
 }
 static void think(Car *c, float dt) {
     float skill = c->skill + g.level;
-    if (g.mode == M_PATROL) { float d = fabsf(gap_to(&cars[0], c)); c->warm = clampf(c->warm + (d < 90 ? dt : -dt * 0.4f), 0, 4); skill = c->done ? 0 : 0.70f + 0.05f * c->warm; }
+    if (g.mode == M_PATROL) { float d = fabsf(gap_to(&cars[0], c)); c->warm = clampf(c->warm + (d < 90 ? dt : -dt * 0.4f), 0, 4); skill = c->done ? 0 : 0.56f + 0.05f * c->warm; }
     float may = fast[c->seg] * sqrtf(c->s.grip) * skill, want = c->line;
     if (c->ai == 1 && g.mode != M_TRIAL && g.mode != M_PATROL && !cars[0].done) {      /* a close race: who is far ahead takes it easier */
         float lead = c->progress - cars[0].progress; may *= clampf(1 - lead * 0.0004f, 0.90f, 1.06f);
@@ -199,7 +227,12 @@ static void think(Car *c, float dt) {
     follow(c, g.dir, want, may, !(g.mode == M_PATROL && c->done), dt);
 }
 float par_time(const Spec *s) {
-    float t = 0; for (int i = 0; i < nnode; i++) t += (start_of[i + 1] - start_of[i]) / fminf(fast[i] * sqrtf(s->grip) * 0.95f, s->top * 0.93f);
+    const Phys *p = s->p ? s->p : &plain; float t = 0, v = s->top * 0.5f, k = p->top / s->top, strong = s->accel / p->accel;
+    for (int round = 0; round < 2; round++) for (int n = 0, i = 0; n < nnode; n++, i = wrapn(i + g.dir)) {      /* the first round only for the speed at the line */
+        int e = g.dir > 0 ? i : wrapn(i - 1); float d = start_of[e + 1] - start_of[e], x = v * k, best = 0;
+        for (int gear = 1; gear <= (int)p->ngear; gear++) best = fmaxf(best, engine(p, gear, x));
+        float u = v * v + 2 * d * strong * 0.95f * (best - p->drag * x * x); v = fminf(fminf(sqrtf(fmaxf(u, 25)), fast[i] * sqrtf(s->grip) * 0.95f), s->top); if (round) t += d / v;
+    }
     return t;
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The soundtrack: ten songs, streamed from the CD.
-usage: make_music.py MUSICDIR OUTDIR    writes MUS00.BIN .. MUS09.BIN and music.stamp
+"""The soundtrack: fourteen songs, streamed from the CD.
+usage: make_music.py MUSICDIR OUTDIR    writes MUS00.BIN .. MUS13.BIN and music.stamp
 
 A recording in MUSICDIR (wav, mp3, flac, ogg, m4a; needs ffmpeg) replaces the built-in piece if its
 name contains the title or starts with the number: "Beige Alert.mp3", "03 final.wav".
@@ -12,7 +12,8 @@ import hashlib, multiprocessing, os, re, struct, subprocess, sys
 import numpy as np
 
 TITLES = [("dullsvilledrift",), ("fortycupsofcoffee", "fortycups"), ("beigealert",), ("lunchbreakextended", "lunchbreak"), ("overtime",),
-          ("uphillpaperwork",), ("ordnungsamt", "publicorderoffice"), ("mamieairlines", "grannyairlines"), ("greypaintdries", "greypaint"), ("backbymonday",)]
+          ("uphillpaperwork",), ("ordnungsamt", "publicorderoffice"), ("mamieairlines", "grannyairlines"), ("greypaintdries", "greypaint"), ("backbymonday",),
+          ("sidewayspromotion",), ("quartermilereport", "quartermile"), ("loophole",), ("anyotherbusiness",)]
 CHUNK = 32768
 R = 22050
 HEAD = 32768
@@ -45,6 +46,8 @@ def song(seed, bpm, bars, key, roots, kick, snare, hat, bass, chord, chords, voi
     def lead_note(m, s):
         t = T(s); v = .01 * np.sin(2 * np.pi * 5.5 * t); e = np.minimum(1, (s - t) * 40)
         if voice == "flute": return (np.sin(2 * np.pi * hz(m) * t + 3 * v * 20) + .06 * noise(s)) * np.minimum(1, t * 25) * np.exp(-1.2 * t) * e
+        if voice == "cow": return low(pulse(hz(m), t, .5) + pulse(hz(m) * 1.483, t, .5), 2) * .5 * np.exp(-9 * t) * e              # a cowbell with a tune
+        if voice == "saucer": return np.sin(2 * np.pi * hz(m) * t - 9 * np.exp(-7 * t) + 5 * np.sin(2 * np.pi * 6.2 * t) * np.minimum(1, t * 3)) * np.minimum(1, t * 14) * np.minimum(1, (s - t) * 9) * 1.2
         if voice == "bell": return np.sin(2 * np.pi * hz(m) * t + 2 * np.exp(-6 * t) * np.sin(2 * np.pi * hz(m) * 3.01 * t)) * np.exp(-3.5 * t) * e
         if voice == "saw": return low(saw(hz(m), t + v / hz(m), 9) * .7, 2) * np.exp(-1.6 * t) * e
         return low(pulse(1, t * hz(m) + v, .35), 3) * np.exp(-2.4 * t) * e
@@ -88,7 +91,15 @@ PIECES = [
     dict(seed=9, bpm=84, bars=16, key=36, roots=[0, 9, 2, 7], kick=["x......x..x....."], snare="....x.......x...", hat="x.o.x.o.x.o.x.o.", bass=SLOW, chord="piano", chords="x.....x...x.....", voice="bell", busy=.5, swing=.3,
          tune=[[(2, 16, 3), (6, 19, 3), (10, 17, 5)], [(2, 16, 3), (6, 12, 8)], [(2, 14, 3), (6, 17, 3), (10, 16, 5)], [(2, 14, 3), (6, 11, 8)]]),
     dict(seed=10, bpm=92, bars=20, key=38, roots=[0, 8, 3, 10], kick=["x......x..x.....", "x..x......x....."], snare="....x..o....x...", hat="x.oox.o.x.oox.o.", bass=SLOW, chord="organ", chords="x.....x.........", voice="flute", busy=.5, swing=.2,
-         tune=[[(0, 7, 6), (7, 10, 3), (10, 12, 6)], [(2, 8, 4), (7, 7, 3), (10, 3, 6)], [(0, 7, 6), (7, 5, 3), (10, 3, 6)], [(2, 2, 4), (7, 5, 3), (10, 2, 6)]])]
+         tune=[[(0, 7, 6), (7, 10, 3), (10, 12, 6)], [(2, 8, 4), (7, 7, 3), (10, 3, 6)], [(0, 7, 6), (7, 5, 3), (10, 3, 6)], [(2, 2, 4), (7, 5, 3), (10, 2, 6)]]),
+    dict(seed=11, bpm=120, bars=28, key=37, roots=[0, 0, 8, 8, 3, 3, 10, 7], kick=["x...x...x...x.x.", "x...x..xx...x..."], snare="....x.......x..o", hat="x.xxx.xxx.xxxoxo", bass=[(0, 0, 2.5), (3, 0, 2.5), (6, 12, 1.5), (8, 0, 2.5), (11, 0, 1.5), (14, 10, 1.5)], chord="organ", chords="x.......x.......", voice="cow",
+         tune=[[(0, 12, 2), (3, 12, 2), (6, 15, 2), (8, 19, 2), (11, 17, 2), (14, 15, 2)], [(0, 12, 2), (3, 12, 2), (6, 10, 2), (8, 7, 2), (11, 10, 3)], [(0, 20, 2), (3, 19, 2), (6, 15, 2), (8, 12, 2), (11, 15, 2), (14, 12, 2)], [(0, 14, 2), (3, 15, 2), (6, 14, 2), (8, 10, 4)]]),
+    dict(seed=12, bpm=164, bars=36, key=40, roots=[0, 0, 0, 0, 3, 3, 5, 6], kick=["x.x...x.x.x...x.", "x.x...x.x.xx..x."], snare="....x.......x.xo", hat="x.x.x.x.x.x.x.x.", bass=[(s, 0, 1) for s in range(0, 14)] + [(14, 10, 1), (15, 11, 1)], chord="guitar", chords="x..x..x...x.x...", voice="saw",
+         tune=[[(0, 12, 2), (2, 15, 2), (4, 17, 2), (6, 18, 2), (8, 17, 2), (10, 15, 2), (12, 12, 4)], [(0, 12, 2), (2, 15, 2), (4, 17, 4), (8, 22, 7)]]),
+    dict(seed=13, bpm=150, bars=32, key=42, roots=[0, 0, 5, 5, 8, 8, 7, 7], kick=["x...x...x...x...", "x..x..x.x...x.x."], snare="..o.x..o..o.x.oo", hat="..x...x...x...xx", bass=[(0, 0, 1.8), (2, 7, 1.8), (4, 12, 1.8), (6, 7, 1.8), (8, 0, 1.8), (10, 7, 1.8), (12, 12, 1.8), (14, 16, 1.5)], chord="brass", chords="..x...x...x...x.", voice="square",
+         tune=[[(0, 0, 1.5), (2, 4, 1.5), (4, 7, 1.5), (6, 12, 1.5), (8, 16, 3), (12, 19, 3)], [(0, 24, 1.5), (2, 19, 1.5), (4, 16, 1.5), (6, 12, 1.5), (8, 7, 6)], [(0, 5, 1.5), (2, 9, 1.5), (4, 12, 1.5), (6, 17, 1.5), (8, 21, 6)], [(0, 24, 3), (4, 21, 3), (8, 17, 3), (12, 12, 3)]]),
+    dict(seed=14, bpm=108, bars=20, key=38, roots=[0, 1, 0, 6, 0, 1, 8, 7], kick=["x.....x...x.....", "x..x......x..x.."], snare="....x.......x..o", hat="x..ox..ox..ox.oo", bass=[(0, 0, 5), (6, 1, 1.5), (8, 0, 3), (12, 6, 3)], chord="organ", chords="x...........x...", voice="saucer",
+         tune=[[(0, 12, 7), (8, 15, 7)], [(0, 13, 5), (6, 18, 9)], [(0, 19, 7), (8, 18, 3), (12, 15, 3)], [(0, 13, 14)]])]
 
 # ------------------------------------------------------------ files
 NEXT = np.clip(np.arange(24577)[:, None] * FACTOR[:8] >> 8, 127, 24576)          # step size and code -> next step size

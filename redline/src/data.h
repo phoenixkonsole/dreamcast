@@ -17,9 +17,16 @@ typedef struct { uint16_t v[4]; uint8_t uv[8]; } QuadRec;                  /* uv
 typedef struct { uint32_t at; uint16_t side, alpha; } TexRec;                    /* alpha: 1 has holes, 2 lies on the road */
 
 typedef struct { uint16_t nv, nt; uint32_t at; } MeshRec;
+#define TORQUE 32
+typedef struct {                                         /* tools/rdata/drive.py; the arrays by gear, 0 is reverse */
+    float up[8], revs[8], pull[8], torque[TORQUE];       /* m/s to change up; share of the highest revs for each m/s; m/s2 with full torque; share of it from 0 to the highest revs */
+    float top, accel, drag, idle, shift, brake, front_brake, front_drive, front_grip, transfer, down, coast, circle;
+    float gas_on, gas_off, brake_on, brake_off, steer_in, steer_out; uint32_t ngear, abs;
+} Phys;
 typedef struct {
     char magic[4]; uint32_t nskin, side, skinbytes; char name[32];
     float mass, top, accel, grip, half[3], wheel[4][3]; MeshRec mesh[6];   /* body, body from afar, four wheels */
+    Phys phys;
 } CarHead;
 typedef struct { int16_t p[3]; int8_t n[3], pad; int16_t uv[2]; } CarVert;  /* p and uv: 4096 is 1 */
 
@@ -30,5 +37,5 @@ typedef struct { char magic[4]; uint32_t ntrack, ncar, ncivil, npolice, nsong, p
 typedef struct { uint32_t id, rate, at, bytes; } SoundRec;                        /* RLS1: magic, number, then these */
 
 _Static_assert(sizeof(TrackHead) == 128 && sizeof(BlockRec) == 36 && sizeof(NodeRec) == 56 && sizeof(QuadRec) == 16, "track");
-_Static_assert(sizeof(CarHead) == 172 && sizeof(CarVert) == 14 && sizeof(TrackEntry) == 196 && sizeof(CarEntry) == 80, "car");
+_Static_assert(sizeof(CarHead) == 480 && sizeof(CarVert) == 14 && sizeof(TrackEntry) == 196 && sizeof(CarEntry) == 80, "car");
 #endif

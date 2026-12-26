@@ -8,6 +8,8 @@
                                                     disc with QRX OS One and these programs
     gdicreator.py --descent3 FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --et FOLDER [GAME] [--gdi] [--cdi]
+    gdicreator.py --jk2 FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --ja FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --mohaa FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
@@ -27,7 +29,7 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("descent3", "et", "mohaa", "renegade", "rtcw"), ("dullsville", "redline", "spaltzeit")
+DEMOS, FREE = ("descent3", "et", "ja", "jk2", "mohaa", "renegade", "rtcw"), ("dullsville", "redline", "spaltzeit")
 
 
 def main():

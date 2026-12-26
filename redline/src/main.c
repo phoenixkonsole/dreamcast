@@ -205,7 +205,7 @@ static const CarEntry *held[NCAR]; static int held_skin[NCAR];        /* what th
 static int use_model(int slot, const CarEntry *e, int skin) {
     if (held[slot] == e && held_skin[slot] == skin && models[slot].h) return 1;
     size_t size; CarHead *h = load(e->file, &size); held[slot] = NULL;
-    if (h && (size < sizeof *h || memcmp(h->magic, "RLC1", 4) || !h->nskin)) { free(h); h = NULL; }
+    if (h && (size < sizeof *h || memcmp(h->magic, "RLC2", 4) || !h->nskin)) { free(h); h = NULL; }
     if (render_car(slot, h, skin)) return 0;
     held[slot] = e; held_skin[slot] = skin; return 1;
 }
@@ -216,7 +216,7 @@ static const Owned *my_car(int *n) {                     /* the car chosen in th
     for (int k = 0; k < c->nown; k++) { int o = (c->sel + k) % c->nown; for (int i = 0; i < (int)catalog->ncar; i++) if (text_id(car_entry(i)->name, 0) == c->own[o].id) { *n = i; return &c->own[o]; } }
     return NULL;                                         /* none of them is on this disc */
 }
-static Spec spec_of(const CarEntry *e, int slot) { const CarHead *h = models[slot].h; return (Spec){ e->mass, e->top, e->accel, e->grip, h ? h->half[2] * 2 : 4.4f, h ? fminf(h->half[0] * 2, 2.6f) : 1.8f }; }
+static Spec spec_of(const CarEntry *e, int slot) { const CarHead *h = models[slot].h; return (Spec){ e->mass, e->top, e->accel, e->grip, h ? h->half[2] * 2 : 4.4f, h ? fminf(h->half[0] * 2, 2.6f) : 1.8f, h ? &h->phys : NULL }; }
 /* starts a race; attract: the console drives behind the menus */
 static void begin(int attract) {
     static Spec s[NCAR]; static int model[NCAR], skin[NCAR]; int mode = book >= 0 && !attract ? ev.mode : opt.mode, n = !attract && (mode == M_TRIAL || mode == M_GETAWAY) ? 1 : !attract && mode == M_PATROL ? 1 + NOFFENDER : attract == 2 ? 1 : NRACER, mine = opt.car;
@@ -233,7 +233,7 @@ static void begin(int attract) {
         const CarEntry *e = i == 0 && duty ? police_entry(catalog->npolice - 1) : car_entry(c);
         skin[i] = i ? roll(4) : duty ? 0 : own ? own->skin : opt.skin; model[i] = c; if (!use_model(i, e, skin[i])) printf("RA car %s not loaded\n", e->file);
         s[i] = spec_of(e, i);
-        if (i == 0 && own && !duty) { Spec q = career_spec(e, own); q.len = s[0].len; q.wid = s[0].wid; s[0] = q; }
+        if (i == 0 && own && !duty) { Spec q = career_spec(e, own); q.len = s[0].len; q.wid = s[0].wid; q.p = s[0].p; s[0] = q; }
         if (i == 0 && duty) { s[0].top = fmaxf(s[0].top, me->top * 1.1f); s[0].accel = fmaxf(s[0].accel, me->accel * 1.1f); s[0].grip = fmaxf(s[0].grip, 1.1f); }
         if (i) { s[i].top += (s[0].top - s[i].top) * 0.6f; s[i].accel += (s[0].accel - s[i].accel) * 0.6f; s[i].grip += (s[0].grip - s[i].grip) * 0.6f; }
     }
@@ -313,6 +313,7 @@ static void draw_menu(void) {
         frame_box("CHOOSE A CAR", "A choose    B back    left and right: car    up and down: paint"); const CarEntry *c = car_entry(opt.car);
         box(0, 296, 640, 438, 0x00101620, 0xd0101620); text(32, 316, 1.2f, 0xffffffff, "%s", c->name); text(32, 366, .5f, PALE, "%.0f kg   %.0f km/h", (double)c->mass, (double)c->top * 3.6);
         text(32, 392, .45f, PALE, "%s      %d of %d", c->origin, opt.car + 1, (int)catalog->ncar);
+        if (models[0].h) { const Phys *q = &models[0].h->phys; text(32, 412, .45f, PALE, "%s WHEEL DRIVE   %d GEARS", q->front_drive > .9f ? "FRONT" : q->front_drive > .05f ? "FOUR" : "REAR", (int)q->ngear); }
         bar(310, 330, "TOP SPEED", (c->top - 40) / 60); bar(310, 358, "ACCELERATION", (c->accel - 3) / 8); bar(310, 386, "GRIP", (c->grip - .7f) / .6f);
     } else if (menu == S_SETUP) {
         frame_box("RACE", "A change, or start    B back"); box(100, 80, 540, 430, 0xc0101620, 0xc0101620); int m = opt.mode;
@@ -362,7 +363,7 @@ static void to_menu(int m) {
     menu = m; pick = 0; menu_t = 0; if (!g.attract || back_at < 0) { if (back_at < 0 && !use_track(0)) fail("Cannot read a track from the CD"); begin(1); } g.view = V_FAR; }
 static void show_car(int n, int skin, int first) {       /* a car stands at the side of the start */
     if (first) { int c = opt.car, k = opt.skin; opt.car = n; opt.skin = skin; begin(2); opt.car = c; opt.skin = k; g.view = V_SHOW; }
-    else { pvr_wait_ready(); pvr_wait_render_done(); use_model(0, car_entry(n), skin); }
+    else { pvr_wait_ready(); pvr_wait_render_done(); use_model(0, car_entry(n), skin); cars[0].s = spec_of(car_entry(n), 0); }      /* the old description is gone */
 }
 static int cycle(int v, int by, int n) { return (v + by + n) % n; }
 static void menu_frame(const Input *in, float dt) {

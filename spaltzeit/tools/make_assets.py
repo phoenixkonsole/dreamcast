@@ -1686,6 +1686,56 @@ def sounds():
     for f in (ART / "sfx").glob("*.wav"):                # Aufnahmen aus tools/import_sounds.py ersetzen Errechnetes
         (OUT / f.name).write_bytes(f.read_bytes())
 
+    def load(name):
+        return np.frombuffer((OUT / f"{name}.wav").read_bytes()[44:], "<i2") / 32768
+
+    # Untergrund: Pflaster klackt, Schnee knirscht
+    t = T(.17)
+    save("stepstone", band(r.standard_normal(len(t)), 700, 3000) * np.exp(-t * 85) + .8 * band(r.standard_normal(len(t)), 90, 420) * 2 * np.exp(-t * 40) + .35 * band(r.standard_normal(len(t)), 900, 2600) * np.exp(-np.maximum(t - .055, 0) * 80) * (t > .055), .6)
+    t = T(.30)
+    grain = (r.random(len(t) // 26 + 1) > .45)[np.arange(len(t)) // 26] * r.uniform(.4, 1, len(t))
+    save("stepsnow", band(r.standard_normal(len(t)) * grain, 500, 3600) * np.sin(np.pi * np.minimum(t / .27, 1)) ** .7 + .5 * band(r.standard_normal(len(t)), 80, 300) * np.exp(-t * 18), .6)
+
+    def scatter(n, parts):
+        """Verteilt Töne über eine geschlossene Schleife: Name, Zahl, Lautstärke, Tonhöhe von bis, dumpf ab."""
+        out = np.zeros(n)
+        for name, count, loud, lo, hi, dull in parts:
+            a = load(name)
+            for k in range(count):
+                speed = r.uniform(lo, hi)
+                q = np.interp(np.arange(0, len(a) - 1, speed), np.arange(len(a)), a)
+                q = band(np.concatenate([q, np.zeros(400)]), 60, dull) * loud * r.uniform(.5, 1)
+                at = int((k + r.uniform(0, 1)) * n / count)
+                np.add.at(out, (at + np.arange(len(q))) % n, q)
+        return out + .35 * np.roll(out, rate // 6) + .2 * np.roll(out, rate // 3)
+    # Schlacht in der Ferne: Klingen, Schilde, Rufe, alles gedämpft und mit Hall
+    save("din", scatter(int(rate * 5.8), (("clash", 26, .8, .8, 1.25, 2600), ("block", 18, .8, .7, 1.1, 1500), ("shout", 11, .5, .75, 1.2, 1700), ("cheer", 5, .8, .7, .95, 1300), ("agony2", 2, .35, .8, 1.1, 1500))), .7)
+    # Markt am Abend: Stimmengewirr, aus der Schmiede der Hammer
+    n = int(rate * 5.8)
+    t = np.arange(n) / rate
+    talk = scatter(n, (("cheer", 12, .5, .55, .75, 900), ("shout", 5, .12, .6, .9, 900)))
+    anvil = np.zeros(n)
+    for k in (0, .62, 1.24, 2.9, 3.52, 4.14):
+        q = T(.5)
+        ring = sum(np.sin(2 * np.pi * f * q) * np.exp(-q * l) * w for f, l, w in ((1480, 9, 1), (2310, 13, .6), (3890, 22, .4))) + band(r.standard_normal(len(q)), 700, 4000) * np.exp(-q * 90)
+        np.add.at(anvil, (int(k * rate) + np.arange(len(q))) % n, ring * r.uniform(.7, 1))
+    save("market", talk / np.abs(talk).max() + .16 * anvil / np.abs(anvil).max() + .05 * band(r.standard_normal(n), 100, 500), .6)
+
+    # Gleiche Bühne für alle: Lautheit des stärksten Augenblicks in dB, oben weich begrenzt
+    for name, goal in dict(snap=-16, reload=-19, step=-20, stepstone=-19, stepsnow=-19, stomp=-17, thunk=-16, bells=-12, bowshot=-14, chant=-14, bolts=-14, tearing=-13, creak=-13,
+                           scream=-10.5, whistle=-12, agony=-11.5, agony2=-11, cut=-14, clash=-12.5).items():
+        a = load(name)
+        f = np.fft.rfftfreq(len(a), 1 / rate)
+        w = np.fft.irfft(np.fft.rfft(a) * (f / (f + 200)), len(a))
+        k = min(int(.12 * rate), len(a))
+        g = 10 ** (goal / 20) / np.sqrt(np.convolve(w * w, np.ones(k) / k, "valid").max())
+        a = a * g
+        hot = np.abs(a) > .6
+        a = np.where(hot, np.sign(a) * (.6 + .36 * np.tanh((np.abs(a) - .6) / .36)), a)
+        save(name, a, np.abs(a).max())
+    for f in (ART / "music").glob("*.snm"):              # aus tools/make_music.py
+        (OUT / f.name).write_bytes(f.read_bytes())
+
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

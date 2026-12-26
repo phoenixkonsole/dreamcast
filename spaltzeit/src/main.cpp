@@ -6,6 +6,8 @@
 #include <dc/maple/controller.h>
 #include <dc/sound/sfxmgr.h>
 #include <dc/sound/sound.h>
+#include "music.h"
+#include "score.h"
 #include <kos.h>
 #include <malloc.h>
 
@@ -17,12 +19,12 @@
 
 namespace {
 Game game;
-sfxhnd_t sfx[SOUNDS], ambient, hum, rotor, blaze, drum, wind;
-int ambientChannel = -1, humChannel = -1, rotorChannel = -1, blazeChannel = -1, drumChannel = -1;
+sfxhnd_t sfx[SOUNDS], ambient, hum, rotor, blaze, drum, wind, din, market;
+int ambientChannel = -1, humChannel = -1, rotorChannel = -1, blazeChannel = -1, drumChannel = -1, dinChannel = -1, marketChannel = -1;
 
-constexpr int LOOPING = 6, TONES = SOUNDS + LOOPING;
-constexpr const char *SFX[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap", "bowshot", "thunk", "shout", "chant", "bolts", "tearing", "clash", "block", "cut", "horn", "crack", "splash", "gallop", "neigh", "cheer", "bells", "creak"};
-struct Loop { const char *name; sfxhnd_t *handle; } LOOPS[] = {{"ambient", &ambient}, {"rift", &hum}, {"rotor", &rotor}, {"fire", &blaze}, {"drums", &drum}, {"wind", &wind}};
+constexpr int LOOPING = 8, TONES = SOUNDS + LOOPING;
+constexpr const char *SFX[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap", "bowshot", "thunk", "shout", "chant", "bolts", "tearing", "clash", "block", "cut", "horn", "crack", "splash", "gallop", "neigh", "cheer", "bells", "creak", "stepstone", "stepsnow"};
+struct Loop { const char *name; sfxhnd_t *handle; } LOOPS[] = {{"ambient", &ambient}, {"rift", &hum}, {"rotor", &rotor}, {"fire", &blaze}, {"drums", &drum}, {"wind", &wind}, {"din", &din}, {"market", &market}};
 bool kept[TONES];                  // aus dem gemeinsamen Paket, bleibt im Tonspeicher
 int loaded;                             // Kapitel im Speicher
 
@@ -34,8 +36,11 @@ void take(const char *name, const uint8_t *data, size_t size) {
     const char *dot = strrchr(name, '.');
     for (int k = 0; k < TONES; ++k) {
         const char *want = k < SOUNDS ? SFX[k] : LOOPS[k - SOUNDS].name;
-        if (dot && !strncmp(want, name, dot - name) && !want[dot - name])
+        if (dot && !strncmp(want, name, dot - name) && !want[dot - name]) {
+            if (slot(k) != SFXHND_INVALID && !kept[k]) snd_sfx_unload(slot(k));       // zweiter Anlauf nach einem Lesefehler
             slot(k) = snd_sfx_load_buf(const_cast<char *>(reinterpret_cast<const char *>(data)));
+            if (slot(k) == SFXHND_INVALID) printf("[spaltzeit] Kein Platz für %s\n", name);
+        }
     }
 }
 
@@ -52,8 +57,13 @@ void load(int chapter) {
     if (loaded == chapter) return;
     const uint64_t begin = timer_us_gettime64();
     loaded = chapter;
+    // Das Titelstück bleibt immer im Speicher und trägt über das Laden; alles andere wird gleich überschrieben
+    size_t length;
+    const uint8_t *const theme = asset("titel.snm", length);
+    music::drop(theme);
+    music::play(theme, .7f);
     for (int k = 0; k < 3; ++k) gfx::loading(TITLES[chapter], 0);      // das alte Bild ist damit sicher fertig
-    for (int *c : {&ambientChannel, &humChannel, &rotorChannel, &blazeChannel, &drumChannel}) if (*c >= 0) { snd_sfx_stop(*c); snd_sfx_chn_free(*c); *c = -1; }
+    for (int *c : {&ambientChannel, &humChannel, &rotorChannel, &blazeChannel, &drumChannel, &dinChannel, &marketChannel}) if (*c >= 0) { snd_sfx_stop(*c); snd_sfx_chn_free(*c); *c = -1; }
     for (int k = 0; k < TONES; ++k) if (!kept[k] && slot(k) != SFXHND_INVALID) { snd_sfx_unload(slot(k)); slot(k) = SFXHND_INVALID; }
     gfx::clear();
     for (World &w : maps) w = World{};
@@ -72,6 +82,9 @@ void load(int chapter) {
            unsigned((timer_us_gettime64() - begin) / 1000), mem.uordblks / 1024, unsigned(pvr_mem_available() / 1024), unsigned(snd_mem_available() / 1024));
 }
 
+// Alle Geräusche gemeinsam; so bleibt in der Belagerung Luft, wenn vieles zugleich klingt
+constexpr float EFFECTS = .5f;
+
 void loopSound(int &channel, sfxhnd_t h, int volume) {
     if (h == SFXHND_INVALID) return;
     if (channel < 0) {
@@ -79,7 +92,7 @@ void loopSound(int &channel, sfxhnd_t h, int volume) {
         sfx_play_data_t d{};
         d.chn = channel;
         d.idx = h;
-        d.vol = volume;
+        d.vol = int(volume * EFFECTS);
         d.pan = 128;
         d.loop = 1;
         snd_sfx_play_ex(&d);
@@ -95,8 +108,8 @@ void endLoop(int &channel) {
 
 // Schleife, deren Lautstärke in Stufen folgt; neu gestartet wird nur beim Stufenwechsel
 void followSound(int &channel, sfxhnd_t h, float volume) {
-    static int levels[3];
-    int &level = levels[&channel == &blazeChannel ? 1 : &channel == &drumChannel ? 2 : 0], now = int(clamp(volume, 0, 1) * 4 + .5f);
+    static int levels[5];
+    int &level = levels[&channel == &blazeChannel ? 1 : &channel == &drumChannel ? 2 : &channel == &dinChannel ? 3 : &channel == &marketChannel ? 4 : 0], now = int(clamp(volume, 0, 1) * 4 + .5f);
     if (now == level && (channel >= 0) == (now > 0)) return;
     endLoop(channel);
     level = now;
@@ -104,11 +117,18 @@ void followSound(int &channel, sfxhnd_t h, float volume) {
 }
 
 void playSounds() {
+    size_t length;
+    const char *want = score::track(game);
+    music::play(want ? asset(want, length) : nullptr, score::level(game));
+    // Getöse der Schlacht und das Leben auf dem Markt
+    const bool play = game.screen == Game::PLAY, field = play && game.act == Game::ICE && game.lake >= ice::MELEE && game.lake <= ice::BREAKING, storm = play && game.act == Game::CITY && game.town >= city::ALARM && game.town <= city::STREET;
+    followSound(dinChannel, din, field ? .8f : !storm ? 0 : game.town == city::RAMPART ? .75f : game.town == city::BREACH ? .6f : .3f);
+    followSound(marketChannel, market, play && game.act == Game::CITY && game.town <= city::FEAST ? clamp(1.05f - flat(game.me.pos, city::MARKET) / 70, 0, .7f) : 0);
     loopSound(ambientChannel, wind != SFXHND_INVALID ? wind : ambient, wind != SFXHND_INVALID ? 120 : 105);     // im Winter schweigt der Dschungel
     const bool vale = game.act == Game::VALLEY;
     float near = flat(game.me.pos, vale ? valley::RIFT : story::RIFT);
     // Trommeln: im Tal fern, am Dorf laut, sie verstummen mit dem Hohepriester
-    followSound(drumChannel, drum, vale && game.screen == Game::PLAY && game.vale < valley::RIFT_OPEN ? clamp(1.15f - flat(game.me.pos, valley::VILLAGE) / 170, .3f, .8f) : 0);
+    followSound(drumChannel, drum, vale && game.screen == Game::PLAY && game.vale < valley::RIFT_OPEN ? clamp(1.15f - flat(game.me.pos, valley::VILLAGE) / 170, .3f, .8f) * (game.vale == valley::PRIEST ? 0 : .8f) : 0);      // beim Hohepriester trommelt die Musik
     if ((vale || game.goal == story::REACH_RIFT) && near < (vale ? 30 : 60)) loopSound(humChannel, hum, 150);
     else endLoop(humChannel);
     const bool on = game.screen == Game::PLAY && game.prologue(), siege = game.screen == Game::PLAY && game.act == Game::CITY;
@@ -126,7 +146,19 @@ void playSounds() {
             const Vec f = game.forward();
             if (d > 1) pan += 105 * (to.x * f.y - to.y * f.x) / (d * fmaxf(sqrtf(f.x * f.x + f.y * f.y), .2f));
         }
-        if (volume > .02f && sfx[h.sound] != SFXHND_INVALID) snd_sfx_play(sfx[h.sound], int(volume * 250), int(pan));
+        const Sound s = h.sound != STEP ? h.sound : game.act == Game::ICE ? STEPSNOW : game.act == Game::CITY ? STEPSTONE : STEP;
+        if (volume <= .02f || sfx[s] == SFXHND_INVALID) continue;
+        // Jedes Mal ein wenig höher oder tiefer; Glocke, Horn, Gesang und Flugzeug bleiben gestimmt
+        static uint32_t dice = 77;
+        dice = dice * 1664525 + 1013904223;
+        const bool tuned = s == BELLS || s == HORN || s == CHANT || s == JET || s == WHISTLE;
+        sfx_play_data_t d{};
+        d.chn = -1;
+        d.idx = sfx[s];
+        d.vol = int(fminf(volume * 250, 255) * EFFECTS);
+        d.pan = int(clamp(pan, 0, 255));
+        d.freq = tuned ? 11025 : 11025 + int(dice >> 20) * 1500 / 4096 - 750;
+        snd_sfx_play_ex(&d);
     }
 }
 
@@ -702,6 +734,18 @@ int main() {
     for (int k = 0; k < TONES; ++k) kept[k] = slot(k) != SFXHND_INVALID;
     gfx::common();
     fetch = load;
+    music::init();
+#ifdef WECHSEL                          // jeder Wechsel zwischen zwei Kapiteln, mit Musik daraus
+    for (int k : {1, 2, 3, 4, 1, 3, 1, 4, 2, 4, 3, 2, 1, 2, 3, 4}) {
+        load(k);
+        static const char *const piece[] = {"", "flug.snm", "tal.snm", "schlacht.snm", "sturm.snm"};
+        size_t length;
+        music::play(asset(piece[k], length), .6f);
+        thd_sleep(400);
+    }
+    printf("[wechsel] fertig\n");
+    return 0;
+#endif
 #ifdef TOUR
     load(TOUR);
 #else
@@ -737,9 +781,11 @@ int main() {
         if (game.screen == Game::OUTRO && done != game.chapter) printf("[pilot] Kapitel %d geschafft, %d Neustarts\n", done = game.chapter, game.deaths);
         if (game.act == Game::ICE && game.screen == Game::PLAY && game.lake != lake) printf("[pilot] Eis %d, Leben %d, Neustarts %d\n", lake = game.lake, int(game.me.health), game.deaths);
         if (game.act == Game::CITY && game.screen == Game::PLAY && game.town != town) printf("[pilot] Stadt %d, Leben %d, Neustarts %d\n", town = game.town, int(game.me.health), game.deaths);
+#ifndef DURCH                           // sonst spielt er bis zum letzten Kapitel weiter
         if (PILOT == 3 && town > 0) { printf("[pilot] Kapitel 4 läuft\n"); return 0; }
         if (PILOT == 2 && lake > 0) { printf("[pilot] Kapitel 3 läuft\n"); return 0; }
         if (PILOT == 1 && vale > 0) { printf("[pilot] Kapitel 2 läuft\n"); return 0; }
+#endif
         if (done == 4 && game.card == int(sizeof city::OUTRO / sizeof *city::OUTRO) - 1) return 0;
 #endif
         if (!game.paused) {
@@ -770,6 +816,8 @@ int main() {
 #endif
         if (++frames == 300) {
             printf("[spaltzeit] %u us je Bild, Zeichnen %u (max %u), Logik %u, höchstens %u Eckpunkte, %u verworfen\n", unsigned((now - since) / 300), cpu / 300, worst, logic / 300, most, lost);
+            const music::Report r = music::report();
+            printf("[musik] %s, %u Blöcke, %u spät, %u us je Sekunde, Spitze %d\n", score::track(game) ? score::track(game) : "still", r.blocks, r.late, r.micros / 10, r.peak);
             most = lost = frames = cpu = worst = logic = 0;
             since = now;
         }

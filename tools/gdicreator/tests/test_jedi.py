@@ -1,0 +1,162 @@
+import hashlib
+import io
+import os
+import struct
+import sys
+import zipfile
+import zlib
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_creator import read_iso  # noqa: E402  (also sets the path)
+
+from creator import build, demo, games, image, ja, jk2  # noqa: E402
+from d3dc import sounds  # noqa: E402
+from jkdata import installer, models  # noqa: E402
+
+LICENCE = b"Licence \x93A\x94\r\n" * 9
+
+
+def pak(folder, names):
+    os.makedirs(folder)
+    path = os.path.join(folder, "assets0.pk3")
+    with zipfile.ZipFile(path, "w") as z:
+        for n in names:
+            z.writestr(n, sounds.test_wave() if n.endswith((".wav", ".mp3")) else b"x")
+    return path
+
+
+def cabinet(files):
+    """like the real ones: a program with a cabinet, whose blocks need the block before"""
+    data, blocks, last = b"".join(files.values()), b"", b""
+    parts = [data[i:i + 32768] for i in range(0, len(data), 32768)]
+    for part in parts:
+        c = zlib.compressobj(wbits=-15, zdict=last) if last else zlib.compressobj(wbits=-15)
+        packed, last = b"CK" + c.compress(part) + c.flush(), part
+        blocks += struct.pack("<IHH", 0, len(packed), len(part)) + packed
+    names, at = b"", 0
+    for name, content in files.items():
+        names += struct.pack("<IIHHHH", len(content), at, 0, 0, 0, 0) + name.encode() + b"\0"
+        at += len(content)
+    head = struct.pack("<4sIIIIIBBHHHHH", b"MSCF", 0, 0, 0, 44, 0, 3, 1, 1, len(files), 0, 0, 0)
+    return b"MZ" + b"MSCF\0\0\0\0" + bytes(90) + head + struct.pack("<IHH", 44 + len(names), len(parts), 1) + names + blocks
+
+
+def shield(files):
+    """data1.hdr, data2.cab"""
+    folders = sorted({os.path.dirname(n) for n in files})
+    texts, body, rows = b"\0", bytes(512), []
+
+    def text(s):
+        nonlocal texts
+        texts += s.encode() + b"\0"
+        return len(texts) - len(s) - 1
+    base = 4 * len(folders)
+    places = [text(f.replace("/", "\\")) for f in folders]
+    for name, content in files.items():
+        packed = b""
+        for i in range(0, len(content), 32768):
+            c = zlib.compressobj(wbits=-15)
+            part = c.compress(content[i:i + 32768]) + c.flush()
+            packed += struct.pack("<H", len(part)) + part
+        rows.append((len(content), len(packed), len(body), hashlib.md5(content).digest(), text(os.path.basename(name)), folders.index(os.path.dirname(name))))
+        body += packed
+    second = base + len(texts)
+    table = b"".join(struct.pack("<I", base + p) for p in places) + texts
+    for size, packed, offset, md5, name, folder in rows:
+        table += (struct.pack("<HIIIIII16s", 4, size, 0, packed, 0, offset, 0, md5).ljust(58, b"\0") + struct.pack("<IH", base + name, folder)).ljust(85, b"\0") + struct.pack("<H", 2)
+    head = struct.pack("<4sIII", b"ISc(", 0x100600c, 0, 512).ljust(512, b"\0")
+    head += (bytes(12) + struct.pack("<I", 64) + bytes(12) + struct.pack("<I8xII", len(folders), len(files), second)).ljust(64, b"\0")
+    return head + table, body
+
+
+def test_which_game(tmp_path):
+    pak(tmp_path / "a" / "GameData" / "demo", ["maps/demo.bsp"])
+    assert games.detect(str(tmp_path / "a")) == (jk2, str(tmp_path / "a" / "GameData" / "demo"))
+    pak(tmp_path / "b", ["maps/t1_sour.bsp", "maps/t3_rift.bsp"])
+    assert games.detect(str(tmp_path / "b")) == (ja, str(tmp_path / "b"))
+    pak(tmp_path / "c", ["maps/yavin1.bsp", "maps/t1_sour.bsp"])
+    with pytest.raises(build.DataError):
+        games.detect(str(tmp_path / "c"))
+    pak(tmp_path / "d", ["maps/ffa_bespin.bsp"])
+    assert games.detect(str(tmp_path / "d"))[0] is None
+
+
+@pytest.mark.parametrize("game", [jk2, ja])
+def test_disc(tmp_path, game, monkeypatch):
+    monkeypatch.setenv("ADPCM_WASM", os.path.join(build.RESOURCES, "adpcm.wasm"))
+    source = os.path.dirname(pak(tmp_path / "a", ["ext_data/test.txt", "sound/a.wav", "music/b.mp3"]))
+    seen = []
+    made = game.build(source, str(tmp_path / "out"), ["gdi"], None, lambda p, t: seen.append(p), pytest.fail)
+    folder = game.GAME.short + "_GDI"
+    assert [os.path.relpath(m, tmp_path) for m in made] == [os.path.join("out", folder, "disc.gdi")]
+    assert seen == sorted(seen) and seen[-1] == 1
+    files = {n: c for n, (_, c) in read_iso((tmp_path / "out" / folder / "track03.iso").read_bytes(), image.GD_START).items()}
+    assert files["1ST_READ.BIN"] and files["demo/music/b.sad"][:4] == b"SADS"
+    assert files["demo/sound.bnk"][:8] == b"JKSB\1\0\0\0"
+    assert len(files["demo/assets0.pk3"]) % 2048 == 0       # the engine reads whole sectors
+    assert "ext_data/test.txt" in zipfile.ZipFile(io.BytesIO(files["demo/assets0.pk3"])).namelist()
+    assert os.listdir(tmp_path / "out") == [folder]
+
+
+@pytest.mark.parametrize("game", [jk2, ja])
+def test_demo(tmp_path, monkeypatch, game):
+    noise = np.random.default_rng(1).bytes(70000)
+    names = ["maps/demo.bsp", "maps/t1_sour.bsp"][game is ja]
+    archive = open(pak(tmp_path / "a", [names]), "rb").read()
+    files = {game.GAME.licence: LICENCE, "x/noise": noise, game.GAME.pak: archive}
+    if game is ja:
+        head, body = shield(files)
+        files = {"Disk1\\data1.hdr": head, "Disk1\\data1.cab": b"ISc(", "Disk1\\data2.cab": body}
+    data = cabinet(files)
+    monkeypatch.setattr(game.GAME, "size", len(data))
+    monkeypatch.setattr(game.GAME, "sha256", hashlib.sha256(data).hexdigest())
+    asked = []
+
+    def download(path, progress, line, cancelled, sources, size, sha256):
+        asked.append(sources)
+        with open(path, "wb") as f:
+            f.write(data)
+    monkeypatch.setattr(demo, "_download", download)
+    out = str(tmp_path / "out")
+    with pytest.raises(build.Cancelled):
+        game.fetch(out, lambda text: False)
+    folder = game.fetch(out, lambda text: text == "Licence “A”\n" * 9)      # does not download again
+    assert len(asked) == 1 and sorted(os.listdir(folder)) == ["License.txt", "assets0.pk3"]
+    assert open(os.path.join(folder, "assets0.pk3"), "rb").read() == archive
+    assert game.fetch(out, None) == folder == game.find(out)
+
+
+def test_damaged_cabinet():
+    data = cabinet({"a": bytes(50000), "b": b"x" * 40000})
+    out = io.BytesIO()
+    installer.Cabinet(io.BytesIO(data)).extract({"b": out})
+    assert out.getvalue() == b"x" * 40000
+    with pytest.raises((ValueError, struct.error, zlib.error)):
+        installer.Cabinet(io.BytesIO(data[:-20])).extract({"b": io.BytesIO()})
+    with pytest.raises(ValueError):
+        installer.Cabinet(io.BytesIO(b"MZ" + bytes(1000)))
+
+
+def test_coarser():
+    """a bent sheet: fewer triangles, the corners at the seam stay"""
+    n = 12
+    x, y = np.meshgrid(np.arange(n), np.arange(n))
+    xyz = np.stack([x.ravel(), y.ravel(), np.sin(x.ravel() / 4)], 1).astype(float)
+    a = (np.arange(n - 1)[:, None] * n + np.arange(n - 1)).ravel()
+    tris = np.concatenate([np.stack([a, a + 1, a + n], 1), np.stack([a + 1, a + n + 1, a + n], 1)])
+    seam = x.ravel() == 0
+    few = models.coarser(xyz, xyz[:, :2] / n, [(0,)] * n * n, tris, seam, 60)
+    assert len(few) <= 80 and set(np.flatnonzero(seam)) <= set(few.ravel())
+    a, b = xyz[few[:, 1], :2] - xyz[few[:, 0], :2], xyz[few[:, 2], :2] - xyz[few[:, 0], :2]
+    area = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum() / 2
+    assert area == pytest.approx((n - 1) ** 2, rel=.02)
+
+
+def test_cancel(tmp_path):
+    source = os.path.dirname(pak(tmp_path / "a", ["ui/test.txt"]))
+    with pytest.raises(build.Cancelled):
+        jk2.build(source, str(tmp_path / "out"), cancelled=lambda: True)
+    assert os.listdir(tmp_path / "out") == []
