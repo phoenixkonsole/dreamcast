@@ -35,7 +35,11 @@ If you have questions concerning this license or the applicable additional terms
 // needs to be larger than PACKET_BACKUP
 
 
+#ifdef ET_PORT
+#define MAX_ENTITIES_IN_SNAPSHOT    256
+#else
 #define MAX_ENTITIES_IN_SNAPSHOT    512
+#endif
 
 // snapshots are a view of the server at a given time
 
@@ -53,7 +57,11 @@ typedef struct {
 	playerState_t ps;                       // complete information about the current player at this time
 
 	int numEntities;                        // all of the entities that need to be presented
+#ifdef ET_PORT
+	entityState_t *entities;    // shared by the views of a split screen
+#else
 	entityState_t entities[MAX_ENTITIES_IN_SNAPSHOT];   // at the time of this snapshot
+#endif
 
 	int numServerCommands;                  // text based server commands to execute when this
 	int serverCommandSequence;              // snapshot becomes current

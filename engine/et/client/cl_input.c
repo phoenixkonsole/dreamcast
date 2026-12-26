@@ -743,6 +743,9 @@ void CL_CreateNewCommands( void ) {
 	cmdNum = cl.cmdNumber & CMD_MASK;
 	cl.cmds[cmdNum] = CL_CreateCmd();
 	cmd = &cl.cmds[cmdNum];
+#ifdef ET_PORT
+	CL_SplitCommands();
+#endif
 }
 
 /*

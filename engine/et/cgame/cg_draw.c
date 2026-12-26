@@ -4634,7 +4634,11 @@ void CG_DrawActive( stereoFrame_t stereoView ) {
 
 	if ( !cg.showGameView ) {
 		// draw status bar and other floating elements
+#ifdef ET_PORT
+		CG_SplitDraw2D();
+#else
 		CG_Draw2D();
+#endif
 	} else {
 		CG_LimboPanel_Draw();
 	}

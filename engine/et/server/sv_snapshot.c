@@ -302,6 +302,11 @@ static void SV_AddEntToSnapshot( sharedEntity_t* clientEnt, svEntity_t *svEnt, s
 SV_AddEntitiesVisibleFromPoint
 ===============
 */
+#ifdef ET_PORT
+static int viewer;      // the client who looks; frame->ps is that of the first player of a split screen
+#else
+#define viewer frame->ps.clientNum
+#endif
 static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *frame,
 //									snapshotEntityNumbers_t *eNums, qboolean portal, clientSnapshot_t *oldframe, qboolean localClient ) {
 //									snapshotEntityNumbers_t *eNums, qboolean portal ) {
@@ -334,7 +339,7 @@ static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *fra
 
 	c_fullsend = 0;
 
-	playerEnt = SV_GentityNum( frame->ps.clientNum );
+	playerEnt = SV_GentityNum( viewer );
 	if ( playerEnt->r.svFlags & SVF_SELF_PORTAL ) {
 		SV_AddEntitiesVisibleFromPoint( playerEnt->s.origin2, frame, eNums );
 	}
@@ -359,13 +364,13 @@ static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *fra
 
 		// entities can be flagged to be sent to only one client
 		if ( ent->r.svFlags & SVF_SINGLECLIENT ) {
-			if ( ent->r.singleClient != frame->ps.clientNum ) {
+			if ( ent->r.singleClient != viewer ) {
 				continue;
 			}
 		}
 		// entities can be flagged to be sent to everyone but one client
 		if ( ent->r.svFlags & SVF_NOTSINGLECLIENT ) {
-			if ( ent->r.singleClient == frame->ps.clientNum ) {
+			if ( ent->r.singleClient == viewer ) {
 				continue;
 			}
 		}
@@ -566,6 +571,10 @@ static void SV_BuildClientSnapshot( client_t *client ) {
 	}
 	svEnt = &sv.svEntities[ clientNum ];
 
+#ifdef ET_PORT
+	viewer = clientNum;
+	if ( rtSplit.players == 1 )         // else the others have to see this player
+#endif
 	svEnt->snapshotCounter = sv.snapshotCounter;
 
 	if ( clent->r.svFlags & SVF_SELF_PORTAL_EXCLUSIVE ) {
@@ -590,6 +599,23 @@ static void SV_BuildClientSnapshot( client_t *client ) {
 	// add all the entities directly visible to the eye, which
 	// may include portal entities that merge other viewpoints
 	SV_AddEntitiesVisibleFromPoint( org, frame, &entityNumbers /*, qfalse, client->netchan.remoteAddress.type == NA_LOOPBACK*/ );
+
+#ifdef ET_PORT
+	{
+		int n;
+		for ( n = 1; n < rtSplit.players; n++ ) {
+			playerState_t *other = SV_GameClientNum( n );
+			if ( svs.clients[n].state != CS_ACTIVE ) {
+				continue;
+			}
+			SV_SplitKeepState( n, client->netchan.outgoingSequence );
+			viewer = other->clientNum;
+			VectorCopy( other->origin, org );
+			org[2] += other->viewheight;
+			SV_AddEntitiesVisibleFromPoint( org, frame, &entityNumbers );
+		}
+	}
+#endif
 
 	// if there were portals visible, there may be out of order entities
 	// in the list which will need to be resorted for the delta compression
@@ -861,6 +887,11 @@ void SV_SendClientMessages( void ) {
 			continue;
 		}
 
+#ifdef ET_PORT
+		if ( SV_IsSplit( c ) ) {
+			continue;
+		}
+#endif
 		if ( svs.time < c->nextSnapshotTime ) {
 			continue;       // not time yet
 		}

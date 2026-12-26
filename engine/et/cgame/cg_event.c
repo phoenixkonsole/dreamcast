@@ -56,6 +56,9 @@ static void CG_Obituary( entityState_t *ent ) {
 	if ( target < 0 || target >= MAX_CLIENTS ) {
 		CG_Error( "CG_Obituary: target out of range" );
 	}
+#ifdef ET_PORT
+	CG_SplitObituary( target, attacker );
+#endif
 	ci = &cgs.clientinfo[target];
 
 	if ( attacker < 0 || attacker >= MAX_CLIENTS ) {
@@ -2896,6 +2899,13 @@ CG_CheckEvents
 */
 void CG_CheckEvents( centity_t *cent ) {
 	int i, event;
+
+#ifdef ET_PORT
+	if ( cent->currentState.eType == ET_PLAYER && CG_SplitPredicts( cent->currentState.number ) ) {
+		cent->previousEventSequence = cent->currentState.eventSequence;
+		return;     // this player has a view of its own
+	}
+#endif
 
 	// calculate the position at exactly the frame time
 	BG_EvaluateTrajectory( &cent->currentState.pos, cg.snap->serverTime, cent->lerpOrigin, qfalse, cent->currentState.effect2Time );

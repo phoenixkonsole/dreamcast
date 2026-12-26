@@ -253,6 +253,11 @@ static void CG_CalcVrect( void ) {
 	}
 
 	CG_Letterbox( 100, 100, qtrue );
+#ifdef ET_PORT
+	if ( CG_SplitViews() > 1 ) {
+		CG_SplitRect( cgView, &cg.refdef.x, &cg.refdef.y, &cg.refdef.width, &cg.refdef.height );
+	}
+#endif
 }
 
 //==============================================================================
@@ -445,6 +450,10 @@ void CG_KickAngles( void ) {
 	}
 
 	// NERVE - SMF - only change cg_recoilPitch cvar when we need to
+#ifdef ET_PORT
+	rtSplit.recoil[cgView] = cg.recoilPitchAngle;
+	return;
+#endif
 	trap_Cvar_VariableStringBuffer( "cg_recoilPitch", buf, sizeof( buf ) );
 
 	if ( atof( buf ) != cg.recoilPitchAngle ) {
@@ -912,7 +921,12 @@ Fixed fov at intermissions, otherwise account for fov variable and zooms.
 #define WAVE_FREQUENCY  0.4
 
 static int CG_CalcFov( void ) {
+#ifdef ET_PORT
+	static float lastfovs[MAX_SPLIT] = { 90, 90, 90, 90 };
+#define lastfov lastfovs[cgView]
+#else
 	static float lastfov = 90;      // for transitions back from zoomed in modes
+#endif
 	float x;
 	float phase;
 	float v;
@@ -1475,6 +1489,7 @@ CG_DrawSkyBoxPortal
 */
 void CG_DrawSkyBoxPortal( qboolean fLocalView ) {
 	refdef_t rd;
+#undef lastfov
 	static float lastfov = 90;      // for transitions back from zoomed in modes
 
 
@@ -1741,63 +1756,15 @@ Generates and draws a game scene and status information at the given time.
 
 qboolean CG_CalcMuzzlePoint( int entityNum, vec3_t muzzle );
 
-void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demoPlayback ) {
+/*
+=================
+CG_DrawView
+
+The picture of one player, taken out of CG_DrawActiveFrame: a split screen has several.
+=================
+*/
+static void CG_DrawView( stereoFrame_t stereoView ) {
 	int inwater;
-
-#ifdef DEBUGTIME_ENABLED
-	int dbgTime = trap_Milliseconds(),elapsed;
-	int dbgCnt = 0;
-#endif
-
-	cg.time = serverTime;
-	cgDC.realTime = cg.time;
-	cg.demoPlayback = demoPlayback;
-
-#ifdef FAKELAG
-	cg.time -= snapshotDelayTime;
-#endif // _DEBUG
-
-
-#ifdef DEBUGTIME_ENABLED
-	CG_Printf( "\n" );
-#endif
-	DEBUGTIME
-
-	// update cvars
-	CG_UpdateCvars();
-
-	DEBUGTIME
-
-	// if we are only updating the screen as a loading
-	// pacifier, don't even try to read snapshots
-	if ( cg.infoScreenText[0] != 0 ) {
-		CG_DrawInformation( qfalse );
-		return;
-	}
-
-	CG_PB_ClearPolyBuffers();
-
-	CG_UpdatePMLists();
-
-	// any looped sounds will be respecified as entities
-	// are added to the render list
-	trap_S_ClearLoopingSounds();
-
-	CG_UpdateBufferedSoundScripts();
-
-	DEBUGTIME
-
-	// set up cg.snap and possibly cg.nextSnap
-	CG_ProcessSnapshots();
-
-	DEBUGTIME
-
-	// if we haven't received any snapshots yet, all
-	// we can draw is the information screen
-	if ( !cg.snap || ( cg.snap->snapFlags & SNAPFLAG_NOT_ACTIVE ) ) {
-		CG_DrawInformation( qfalse );
-		return;
-	}
 
 	// check for server set weapons we might not know about
 	// (FIXME: this is a hack for the time being since a scripted "selectweapon" does
@@ -1830,7 +1797,11 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 	}
 
 	// this counter will be bumped for every valid scene we generate
+#ifdef ET_PORT
+	cg.clientFrame = CG_SplitFrame();
+#else
 	cg.clientFrame++;
+#endif
 
 	// update cg.predictedPlayerState
 	CG_PredictPlayerState();
@@ -1883,6 +1854,9 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 
 			DEBUGTIME
 
+#ifdef ET_PORT
+			if ( cgView == 0 )
+#endif
 			CG_AddScriptSpeakers();
 
 			DEBUGTIME
@@ -1901,6 +1875,9 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 
 			DEBUGTIME
 
+#ifdef ET_PORT
+			if ( CG_SplitViews() == 1 )
+#endif
 			CG_AddAtmosphericEffects();
 		}
 
@@ -1927,6 +1904,9 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 		}
 
 		// NERVE - SMF - play buffered voice chats
+#ifdef ET_PORT
+		if ( cgView == 0 )
+#endif
 		CG_PlayBufferedVoiceChats();
 
 		DEBUGTIME
@@ -1988,5 +1968,82 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 
 	// let the client system know what our weapon, holdable item and zoom settings are
 	trap_SetUserCmdValue( cg.weaponSelect, cg.showGameView ? 0x01 : 0x00, cg.zoomSensitivity, cg.identifyClientRequest );
+}
+
+void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demoPlayback ) {
+
+#ifdef DEBUGTIME_ENABLED
+	int dbgTime = trap_Milliseconds(),elapsed;
+	int dbgCnt = 0;
+#endif
+
+	cg.time = serverTime;
+	cgDC.realTime = cg.time;
+	cg.demoPlayback = demoPlayback;
+
+#ifdef FAKELAG
+	cg.time -= snapshotDelayTime;
+#endif // _DEBUG
+
+
+#ifdef DEBUGTIME_ENABLED
+	CG_Printf( "\n" );
+#endif
+	DEBUGTIME
+
+	// update cvars
+	CG_UpdateCvars();
+
+	DEBUGTIME
+
+	// if we are only updating the screen as a loading
+	// pacifier, don't even try to read snapshots
+	if ( cg.infoScreenText[0] != 0 ) {
+		CG_DrawInformation( qfalse );
+		return;
+	}
+
+	CG_PB_ClearPolyBuffers();
+
+	CG_UpdatePMLists();
+
+	// any looped sounds will be respecified as entities
+	// are added to the render list
+	trap_S_ClearLoopingSounds();
+
+	CG_UpdateBufferedSoundScripts();
+
+	DEBUGTIME
+
+	// set up cg.snap and possibly cg.nextSnap
+	CG_ProcessSnapshots();
+
+	DEBUGTIME
+
+	// if we haven't received any snapshots yet, all
+	// we can draw is the information screen
+	if ( !cg.snap || ( cg.snap->snapFlags & SNAPFLAG_NOT_ACTIVE ) ) {
+		CG_DrawInformation( qfalse );
+		return;
+	}
+
+#ifdef ET_PORT
+	{
+		int n;
+		for ( n = 0; n < CG_SplitViews(); n++ ) {
+			CG_SplitView( n );
+			if ( n ) {
+				cg.time = serverTime > cg.snap->serverTime ? serverTime : cg.snap->serverTime;
+				cg.demoPlayback = qfalse;
+				CG_SplitServerCommands();
+				CG_PB_ClearPolyBuffers();
+			}
+			CG_DrawView( stereoView );
+		}
+		CG_SplitView( 0 );
+	}
+#else
+	CG_DrawView( stereoView );
+#endif
 }
 

@@ -7,8 +7,8 @@ NDEBUG ?= -DNDEBUG
 OUT := ../build/et
 
 QCOMMON := cm_load cm_patch cm_polylib cm_test cm_trace cmd common cvar dl_main_stubs files huffman md4 msg net_chan unzip vm
-CLIENT  := cl_cgame cl_console cl_input cl_keys cl_main cl_net_chan cl_parse cl_scrn cl_ui snd_adpcm snd_dma snd_mem snd_mix snd_wavelet
-SERVER  := sv_bot sv_ccmds sv_client sv_game sv_init sv_main sv_net_chan sv_snapshot sv_world
+CLIENT  := cl_cgame cl_console cl_input cl_keys cl_main cl_net_chan cl_parse cl_scrn cl_split cl_ui snd_adpcm snd_dma snd_mem snd_mix snd_wavelet
+SERVER  := sv_bot sv_ccmds sv_client sv_game sv_init sv_main sv_net_chan sv_snapshot sv_split sv_world
 # only the parser of scripts: the maps of the game have no navigation data for bots
 BOTLIB  := botlib_stub l_crc l_libvar l_log l_memory l_precomp l_script l_struct
 RENDER  := $(basename $(notdir $(wildcard $(RT)/renderer/*.c)))

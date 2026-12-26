@@ -288,6 +288,13 @@ extern serverStatic_t svs;                  // persistant server info across map
 extern server_t sv;                         // cleared each map
 extern vm_t            *gvm;                // game virtual machine
 
+#ifdef ET_PORT
+#include "../qcommon/split.h"
+qboolean SV_IsSplit( client_t *cl );
+void SV_SplitAddCommand( client_t *cl, const char *cmd );
+void SV_SplitKeepState( int n, int messageNum );
+#endif
+
 
 #define MAX_MASTER_SERVERS  5
 

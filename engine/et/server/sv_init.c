@@ -638,7 +638,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 					SV_DropClient( &svs.clients[i], "" );
 					continue;
 				}
-				isBot = qtrue;
+				isBot = !SV_IsSplit( &svs.clients[i] );
 			} else {
 				isBot = qfalse;
 			}
@@ -650,7 +650,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 				// was connected before the level change
 				SV_DropClient( &svs.clients[i], denied );
 			} else {
-				if ( !isBot ) {
+				if ( !isBot && !SV_IsSplit( &svs.clients[i] ) ) {
 					// when we get the next packet from a connected client,
 					// the new gamestate will be sent
 					svs.clients[i].state = CS_CONNECTED;
@@ -916,6 +916,7 @@ before Sys_Quit or Sys_Error
 ================
 */
 void SV_Shutdown( char *finalmsg ) {
+	rtSplit.players = 1;
 	if ( !com_sv_running || !com_sv_running->integer ) {
 		return;
 	}

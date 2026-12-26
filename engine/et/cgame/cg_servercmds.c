@@ -992,6 +992,9 @@ static void CG_MapRestart( void ) {
 	CG_ParseTagConnects();
 
 	trap_Cvar_Set( "cg_thirdPerson", "0" );
+#ifdef ET_PORT
+	CG_SplitMapRestart();
+#endif
 }
 // NERVE - SMF
 

@@ -246,10 +246,20 @@ void    trap_S_ClearSounds( qboolean killmusic ) {
 }
 
 void    trap_S_AddLoopingSound( const vec3_t origin, const vec3_t velocity, sfxHandle_t sfx, int volume, int soundTime ) {
+#ifdef ET_PORT
+	if ( cgView ) {
+		return;         // the loop over the entities of view 0 has had it
+	}
+#endif
 	syscall( CG_S_ADDLOOPINGSOUND, origin, velocity, 1250, sfx, volume, soundTime );        // volume was previously removed from CG_S_ADDLOOPINGSOUND.  I added 'range'
 }
 
 void    trap_S_AddRealLoopingSound( const vec3_t origin, const vec3_t velocity, sfxHandle_t sfx, int range, int volume, int soundTime ) {
+#ifdef ET_PORT
+	if ( cgView ) {
+		return;         // the loop over the entities of view 0 has had it
+	}
+#endif
 	syscall( CG_S_ADDREALLOOPINGSOUND, origin, velocity, range, sfx, volume, soundTime );
 }
 

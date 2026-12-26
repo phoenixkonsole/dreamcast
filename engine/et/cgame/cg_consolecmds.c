@@ -954,7 +954,12 @@ static consoleCommand_t commands[] =
 	{ "nextskin", CG_TestModelNextSkin_f },
 	{ "prevskin", CG_TestModelPrevSkin_f },
 	{ "viewpos", CG_Viewpos_f },
+#ifdef ET_PORT
+	{ "splitmenu", CG_SplitMenu_f },
+	{ "+scores", CG_SplitScores_f },
+#else
 	{ "+scores", CG_ScoresDown_f },
+#endif
 	{ "-scores", CG_ScoresUp_f },
 	{ "zoomin", CG_ZoomIn_f },
 	{ "zoomout", CG_ZoomOut_f },

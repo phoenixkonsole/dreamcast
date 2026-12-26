@@ -3,7 +3,7 @@
 #include "../../engine/et/client/snd_local.h"
 #include "et_local.h"
 void IN_Init( void *w ) { RT_PadInit(); }
-void IN_Frame( void ) { RT_Steps(); RT_Pad( 0, 50 ); }
+void IN_Frame( void ) { RT_Steps(); RT_Pad(); }
 void IN_Shutdown( void ) { }
 void IN_Restart( void ) { }
 static short ring[8192];

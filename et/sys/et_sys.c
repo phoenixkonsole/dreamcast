@@ -5,6 +5,7 @@
  */
 #include "../../engine/et/game/q_shared.h"
 #include "../../engine/et/qcommon/qcommon.h"
+#include "../../engine/et/qcommon/split.h"
 #include <dirent.h>
 #include <errno.h>
 #include <sys/stat.h>
@@ -292,9 +293,14 @@ void RT_Steps( void ) {
 			break;
 		} else if ( sscanf( cmd, "down %d", &a ) == 1 ) {
 			Com_QueueEvent( 0, SE_KEY, a, qtrue, 0, NULL );
-		} else if ( sscanf( cmd, "pad %d", &a ) == 1 ) {    // PAD_*, held until the next pad
-			extern int rt_padTest;
-			rt_padTest = a;
+		} else if ( !strncmp( cmd, "pad ", 4 ) ) {          // socket, RT_BTN_*, stick x and y in percent: held until the next one
+			int x = 0, y = 0;
+			if ( sscanf( cmd, "pad %d %d %d %d", &a, &b, &x, &y ) >= 2 && a >= 0 && a < MAX_SPLIT ) {
+				rtPads[a].connected = 1;
+				rtPads[a].buttons = b;
+				rtPads[a].x = x / 100.0f;
+				rtPads[a].y = y / 100.0f;
+			}
 		} else if ( sscanf( cmd, "mouse %d %d", &a, &b ) == 2 ) {
 			Com_QueueEvent( 0, SE_MOUSE, a, b, 0, NULL );
 		} else {

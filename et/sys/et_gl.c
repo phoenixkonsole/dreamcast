@@ -224,7 +224,8 @@ static int factor( GLenum f ) {
 }
 
 /* from clip space to the screen; set by window() */
-static float winX, winY, winW, winH, winZ, winRight;
+static float winX, winY, winW, winH, winZ, winRight, winTop, winBottom;
+static qboolean part;            // the view is not the whole screen
 static void window( void ) {
 	winW = 0.5f * gl.vw;
 	winX = gl.vx + winW;
@@ -233,6 +234,9 @@ static void window( void ) {
 	/* the range of the depth: the weapon in front of everything, the sky behind */
 	winZ = sceneDepth * ( gl.zNear >= 1 ? 0.0005f : gl.zFar < 0.5f ? 16.0f : 1.0f );
 	winRight = gl.vx + gl.vw;
+	winBottom = gl.screenH - gl.vy;
+	winTop = winBottom - gl.vh;
+	part = gl.vx > 0 || winTop > 0 || winRight < glConfig.vidWidth || gl.vy > 0;
 }
 static inline void project( rtVertex_t *o, const float *c ) {
 	float w = 1.0f / c[3];
@@ -241,7 +245,7 @@ static inline void project( rtVertex_t *o, const float *c ) {
 	o->z = winZ * w;
 }
 /* where a corner is outside: before the near plane, left, above, right, below */
-enum { OUT_NEAR = 1, OUT_LEFT = 2, OUT_TOP = 4, OUT_RIGHT = 8, OUT_BOTTOM = 16 };
+enum { OUT_NEAR = 1, OUT_LEFT = 2, OUT_TOP = 4, OUT_RIGHT = 8, OUT_BOTTOM = 16, OUT_SIDES = 30 };
 static unsigned char outside[SHADER_MAX_VERTEXES];
 
 static uint32_t mix( uint32_t a, uint32_t b, float t ) {
@@ -255,6 +259,41 @@ static uint32_t mix( uint32_t a, uint32_t b, float t ) {
 }
 
 #define NEARW 1.0f
+
+/* a polygon on the screen, cut at the four sides of the view. The PowerVR2 could do this only for
+ * whole tiles of 32 pixels, and half of 480 is none. Returns the number of corners, up to 7. */
+static int cutSides( rtVertex_t *p, int n ) {
+	rtVertex_t q[9];
+	int side, i;
+	for ( side = 0; side < 4 && n > 2; side++ ) {
+		float edge = side == 0 ? gl.vx : side == 1 ? winRight : side == 2 ? winTop : winBottom, sign = side & 1 ? -1 : 1;
+		int m = 0;
+#define DIST( v ) ( ( ( side < 2 ? ( v )->x : ( v )->y ) - edge ) * sign )
+		for ( i = 0; i < n; i++ ) {
+			const rtVertex_t *a = &p[i], *b = &p[i + 1 == n ? 0 : i + 1];
+			float da = DIST( a ), db = DIST( b );
+			if ( da >= 0 && m < 8 ) {
+				q[m++] = *a;
+			}
+			if ( ( da >= 0 ) != ( db >= 0 ) && m < 8 ) {
+				float t = da / ( da - db ), ka, kb;
+				rtVertex_t *o = &q[m++];
+				o->x = a->x + ( b->x - a->x ) * t;
+				o->y = a->y + ( b->y - a->y ) * t;
+				o->z = a->z + ( b->z - a->z ) * t;
+				ka = a->z * ( 1 - t ) / o->z;       /* z is 1/w: linear on the screen, u and v are not */
+				kb = b->z * t / o->z;
+				o->u = a->u * ka + b->u * kb;
+				o->v = a->v * ka + b->v * kb;
+				o->argb = mix( a->argb, b->argb, kb );
+			}
+		}
+#undef DIST
+		memcpy( p, q, m * sizeof( *p ) );
+		n = m;
+	}
+	return n;
+}
 
 int rt_sameTriangles;      /* the list is that of the last call: the strips are known */
 /* index: 32 bits or, with idx NULL, 0..count-1 */
@@ -304,7 +343,7 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 		} else if ( c[3] >= NEARW ) {
 			rtVertex_t *o = &out[i];
 			project( o, c );
-			outside[i] = ( o->x < 0 ? OUT_LEFT : o->x > winRight ? OUT_RIGHT : 0 ) | ( o->y < 0 ? OUT_TOP : o->y > gl.screenH ? OUT_BOTTOM : 0 );
+			outside[i] = ( o->x < gl.vx ? OUT_LEFT : o->x > winRight ? OUT_RIGHT : 0 ) | ( o->y < winTop ? OUT_TOP : o->y > winBottom ? OUT_BOTTOM : 0 );
 		} else {
 			outside[i] = OUT_NEAR;
 		}
@@ -360,7 +399,7 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 		if ( oa & ob & oc ) {
 			continue;
 		}
-		if ( !( ( oa | ob | oc ) & OUT_NEAR ) ) {
+		if ( !( ( oa | ob | oc ) & ( part ? OUT_NEAR | OUT_SIDES : OUT_NEAR ) ) ) {
 			if ( gl.cull ) {
 				float ax = out[a].x, ay = out[a].y;
 				float area = ( out[b].x - ax ) * ( out[c].y - ay ) - ( out[c].x - ax ) * ( out[b].y - ay );
@@ -377,9 +416,9 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 				whole = qfalse;
 			}
 		} else {
-			/* cut at the near plane: three or four corners */
-			static const unsigned short fan[6] = { 0, 1, 2, 0, 2, 3 };
-			rtVertex_t p[4];
+			/* cut at the near plane: three or four corners; at the sides of a view of a split screen: up to eight */
+			static const unsigned short fan[18] = { 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7 };
+			rtVertex_t p[9];
 			int v[3], k, q = 0;
 			whole = qfalse;
 			v[0] = a; v[1] = b; v[2] = c;
@@ -406,7 +445,12 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 					continue;
 				}
 			}
-			RTB_Triangles( &s, p, fan, q == 4 ? 6 : 3 );
+			if ( part ) {
+				q = cutSides( p, q );
+			}
+			if ( q > 2 ) {
+				RTB_Triangles( &s, p, fan, ( q - 2 ) * 3 );
+			}
 		}
 	}
 	same.triangles = whole && same.on;

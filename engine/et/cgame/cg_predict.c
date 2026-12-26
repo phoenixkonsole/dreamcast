@@ -805,7 +805,12 @@ to ease the jerk.
 // appear to be set for prediction runs where they previously weren't
 // is a Bad Thing.  This is my bugfix for #166.
 
+#ifdef ET_PORT
+static pmoveExt_t oldpmexts[MAX_SPLIT][CMD_BACKUP];
+#define oldpmext oldpmexts[cgView]
+#else
 pmoveExt_t oldpmext[CMD_BACKUP];
+#endif
 
 void CG_PredictPlayerState( void ) {
 	int cmdNum, current;
@@ -860,6 +865,9 @@ void CG_PredictPlayerState( void ) {
 		return;
 	}
 
+#ifdef ET_PORT
+	cg_pmove.ps = &cg.predictedPlayerState;
+#endif
 	if ( cg_pmove.ps && cg_pmove.ps->eFlags & EF_MOUNTEDTANK ) {
 		centity_t* tank = &cg_entities[cg_entities[cg.snap->ps.clientNum].tagParent];
 

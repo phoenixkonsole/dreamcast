@@ -624,6 +624,12 @@ int CL_CgameSystemCalls( int *args ) {
 		Cmd_RemoveCommand( VMA( 1 ) );
 		return 0;
 	case CG_SENDCLIENTCOMMAND:
+#ifdef ET_PORT
+		if ( rtSplit.view ) {
+			CL_SplitSendCommand( rtSplit.view, VMA( 1 ) );
+			return 0;
+		}
+#endif
 		CL_AddReliableCommand( VMA( 1 ) );
 		return 0;
 	case CG_UPDATESCREEN:
@@ -716,6 +722,12 @@ int CL_CgameSystemCalls( int *args ) {
 		return S_GetCurrentSoundTime();
 
 	case CG_S_RESPATIALIZE:
+#ifdef ET_PORT
+		S_Listener( rtSplit.view, VMA( 2 ), VMA( 3 ) );
+		if ( rtSplit.view ) {
+			return 0;
+		}
+#endif
 		S_Respatialize( args[1], VMA( 2 ), VMA( 3 ), args[4] );
 		return 0;
 	case CG_S_REGISTERSOUND:
@@ -835,11 +847,27 @@ int CL_CgameSystemCalls( int *args ) {
 	case CG_GETCURRENTCMDNUMBER:
 		return CL_GetCurrentCmdNumber();
 	case CG_GETUSERCMD:
+#ifdef ET_PORT
+		if ( rtSplit.view && args[1] > cl.cmdNumber - CMD_BACKUP ) {
+			return CL_SplitUserCmd( rtSplit.view, args[1], VMA( 2 ) );
+		}
+#endif
 		return CL_GetUserCmd( args[1], VMA( 2 ) );
 	case CG_SETUSERCMDVALUE:
+#ifdef ET_PORT
+		if ( rtSplit.view ) {
+			CL_SplitUserCmdValue( rtSplit.view, args[1], args[2], VMF( 3 ), args[4] );
+			return 0;
+		}
+#endif
 		CL_SetUserCmdValue( args[1], args[2], VMF( 3 ), args[4] );
 		return 0;
 	case CG_SETCLIENTLERPORIGIN:
+#ifdef ET_PORT
+		if ( rtSplit.view ) {
+			return 0;
+		}
+#endif
 		CL_SetClientLerpOrigin( VMF( 1 ), VMF( 2 ), VMF( 3 ) );
 		return 0;
 	case CG_MEMORY_REMAINING:

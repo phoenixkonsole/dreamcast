@@ -2039,7 +2039,31 @@ typedef struct {
 //==============================================================================
 
 extern cgs_t cgs;
+#ifdef ET_PORT
+#include "../qcommon/split.h"
+extern cg_t cgViews[MAX_SPLIT];     // one for each player at this screen
+extern cg_t *cgv;                   // the one being worked on
+extern int cgView;
+#define cg ( *cgv )
+void CG_SplitView( int n );
+int CG_SplitViews( void );
+int CG_SplitFrame( void );
+qboolean CG_SplitOther( int number );
+qboolean CG_SplitPredicts( int number );
+void CG_SplitRect( int n, int *x, int *y, int *w, int *h );
+void CG_SplitReadSnapshot( int number, snapshot_t *snap );
+void CG_SplitInitialSnapshot( void );
+void CG_SplitNextSnap( void );
+void CG_SplitTransition( void );
+void CG_SplitMapRestart( void );
+void CG_SplitServerCommands( void );
+void CG_SplitObituary( int target, int attacker );
+void CG_SplitDraw2D( void );
+void CG_SplitMenu_f( void );
+void CG_SplitScores_f( void );
+#else
 extern cg_t cg;
+#endif
 extern centity_t cg_entities[MAX_GENTITIES];
 extern weaponInfo_t cg_weapons[MAX_WEAPONS];
 extern itemInfo_t cg_items[MAX_ITEMS];

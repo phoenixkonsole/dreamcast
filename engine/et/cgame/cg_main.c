@@ -59,6 +59,9 @@ int vmMain( int command, int arg0, int arg1, int arg2, int arg3, int arg4, int a
 #if __GNUC__ >= 4
 #pragma GCC visibility pop
 #endif
+#ifdef ET_PORT
+	CG_SplitView( rtSplit.view );
+#endif
 	switch ( command ) {
 	case CG_INIT:
 		CG_Init( arg0, arg1, arg2, arg3 );
@@ -71,6 +74,9 @@ int vmMain( int command, int arg0, int arg1, int arg2, int arg3, int arg4, int a
 		return CG_ConsoleCommand();
 	case CG_DRAW_ACTIVE_FRAME:
 		CG_DrawActiveFrame( arg0, arg1, arg2 );
+#ifdef ET_PORT
+		CG_SplitView( 0 );
+#endif
 		return 0;
 	case CG_CROSSHAIR_PLAYER:
 		return CG_CrosshairPlayer();
@@ -102,7 +108,9 @@ int vmMain( int command, int arg0, int arg1, int arg2, int arg3, int arg4, int a
 	return -1;
 }
 
+#ifndef ET_PORT
 cg_t cg;
+#endif
 cgs_t cgs;
 centity_t cg_entities[MAX_GENTITIES];
 weaponInfo_t cg_weapons[MAX_WEAPONS];
@@ -2656,7 +2664,12 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum, qb
 
 	// clear everything
 	memset( &cgs, 0, sizeof( cgs ) );
+#ifdef ET_PORT
+	memset( cgViews, 0, sizeof( cgViews ) );
+	memset( rtSplit.menu, 0, sizeof( rtSplit.menu ) );
+#else
 	memset( &cg, 0, sizeof( cg ) );
+#endif
 	memset( cg_entities, 0, sizeof( cg_entities ) );
 	memset( cg_weapons, 0, sizeof( cg_weapons ) );
 	memset( cg_items, 0, sizeof( cg_items ) );

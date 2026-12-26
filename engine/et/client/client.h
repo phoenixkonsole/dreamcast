@@ -405,6 +405,8 @@ extern cvar_t  *cl_pitchspeed;
 extern cvar_t  *cl_run;
 extern cvar_t  *cl_anglespeedkey;
 
+#include "../qcommon/split.h"
+void S_Listener( int n, const vec3_t head, vec3_t axis[3] );
 extern cvar_t  *cl_recoilPitch;     // RF
 
 extern cvar_t  *cl_bypassMouseInput;    // NERVE - SMF

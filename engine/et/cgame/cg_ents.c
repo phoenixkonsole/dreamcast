@@ -2714,6 +2714,11 @@ void CG_AddPacketEntities( void ) {
 
 	// Gordon: changing to a single loop, child will request that their parents are added first anyway
 	for ( num = 0; num < cg.snap->numEntities ; num++ ) {
+#ifdef ET_PORT
+		if ( cg.snap->entities[ num ].number == cg.snap->ps.clientNum ) {
+			continue;       // only in the snapshot for the others
+		}
+#endif
 		CG_AddCEntity_Filter( &cg_entities[ cg.snap->entities[ num ].number ] );
 	}
 

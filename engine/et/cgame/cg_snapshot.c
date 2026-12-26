@@ -43,6 +43,9 @@ If you have questions concerning this license or the applicable additional terms
 // rain - minor optimization - we only want to reset ents that were valid
 // in the last frame
 static qboolean oldValid[MAX_GENTITIES];
+#ifdef ET_PORT
+static entityState_t snapEntities[2][MAX_ENTITIES_IN_SNAPSHOT];
+#endif
 
 /*
 ==================
@@ -186,7 +189,10 @@ void CG_SetInitialSnapshot( snapshot_t *snap ) {
 	}
 
 	cg_fxflags = 0;
-
+#ifdef ET_PORT
+	CG_SplitInitialSnapshot();
+	return;         // the menu of cg_split.c opens by itself
+#endif
 
 	trap_Cvar_VariableStringBuffer( "r_oldMode", buff, sizeof( buff ) );
 	if ( atoi( buff ) ) {
@@ -343,6 +349,9 @@ static void CG_TransitionSnapshot( void ) {
 			CG_TransitionPlayerState( ps, ops );
 		}
 	}
+#ifdef ET_PORT
+	CG_SplitTransition();
+#endif
 
 }
 
@@ -399,6 +408,9 @@ static void CG_SetNextSnap( snapshot_t *snap ) {
 		cg.nextFrameTeleport = qtrue;
 	}
 
+#ifdef ET_PORT
+	CG_SplitNextSnap();
+#endif
 	// sort out solid entities
 	CG_BuildSolidList();
 }
@@ -433,7 +445,15 @@ static snapshot_t *CG_ReadNextSnapshot( void ) {
 
 		// try to read the snapshot from the client system
 		cgs.processedSnapshotNum++;
+#ifdef ET_PORT
+		dest->entities = snapEntities[dest - cg.activeSnapshots];
+#endif
 		r = trap_GetSnapshot( cgs.processedSnapshotNum, dest );
+#ifdef ET_PORT
+		if ( r ) {
+			CG_SplitReadSnapshot( cgs.processedSnapshotNum, dest );
+		}
+#endif
 
 		// FIXME: why would trap_GetSnapshot return a snapshot with the same server time
 		if ( cg.snap && r && dest->serverTime == cg.snap->serverTime ) {

@@ -529,7 +529,7 @@ static void SV_MapRestart_f( void ) {
 			if ( SV_GameIsSinglePlayer() || SV_GameIsCoop() ) {
 				continue;   // dont carry across bots in single player
 			}
-			isBot = qtrue;
+			isBot = !SV_IsSplit( client );
 		} else {
 			isBot = qfalse;
 		}

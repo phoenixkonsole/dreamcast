@@ -3367,6 +3367,9 @@ void CL_Init( void ) {
 
 	// RF
 	cl_recoilPitch = Cvar_Get( "cg_recoilPitch", "0", CVAR_ROM );
+#ifdef ET_PORT
+	CL_SplitInit();
+#endif
 
 	cl_bypassMouseInput = Cvar_Get( "cl_bypassMouseInput", "0", 0 ); //CVAR_ROM );			// NERVE - SMF
 

@@ -147,6 +147,13 @@ not have future snapshot_t executed before it is executed
 void SV_AddServerCommand( client_t *client, const char *cmd ) {
 	int index, i;
 
+#ifdef ET_PORT
+	if ( SV_IsSplit( client ) ) {
+		SV_SplitAddCommand( client, cmd );
+		return;
+	}
+#endif
+
 	client->reliableSequence++;
 	// if we would be losing an old command that hasn't been acknowledged,
 	// we must drop the connection

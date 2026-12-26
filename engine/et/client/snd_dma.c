@@ -78,6 +78,10 @@ dma_t dma;
 static int listener_number;
 static vec3_t listener_origin;
 static vec3_t listener_axis[3];
+#ifdef ET_PORT
+static vec3_t listeners[MAX_SPLIT];
+void S_Listener( int n, const vec3_t head, vec3_t axis[3] ) { VectorCopy( head, listeners[n] ); }
+#endif
 
 int s_soundtime;                // sample PAIRS
 int s_paintedtime;              // sample PAIRS
@@ -603,6 +607,17 @@ void S_SpatializeOrigin( vec3_t origin, int master_vol, int *left_vol, int *righ
 //	dist_mult = range*0.00000064f;		// default range of 1250 gives .0008
 
 	// calculate stereo seperation and distance attenuation
+#ifdef ET_PORT
+	if ( rtSplit.players > 1 ) {        // the nearest player hears it, left and right mean nothing
+		int n, best = 0;
+		for ( n = 1; n < rtSplit.players; n++ ) {
+			if ( DistanceSquared( origin, listeners[n] ) < DistanceSquared( origin, listeners[best] ) ) {
+				best = n;
+			}
+		}
+		VectorSubtract( origin, listeners[best], source_vec );
+	} else
+#endif
 	VectorSubtract( origin, listener_origin, source_vec );
 
 	dist = VectorNormalize( source_vec );
@@ -621,7 +636,11 @@ void S_SpatializeOrigin( vec3_t origin, int master_vol, int *left_vol, int *righ
 
 //	dot = -vec[1];
 
-	if ( dma.channels == 1 || noAttenuation ) { // no attenuation = no spatialization
+	if ( dma.channels == 1 || noAttenuation
+#ifdef ET_PORT
+		 || rtSplit.players > 1
+#endif
+		 ) { // no attenuation = no spatialization
 		rscale = 1.0;
 		lscale = 1.0;
 	} else
