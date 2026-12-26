@@ -589,6 +589,9 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	int i;
 	drawSurf_t      *drawSurf;
 	int oldSort;
+#ifdef ET_PORT
+	int oldFrontFace = 0;
+#endif
 	float originalTime;
 #ifdef __MACOS__
 	int macEventTime;
@@ -632,6 +635,9 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		// a "entityMergable" shader is a shader that can have surfaces from seperate
 		// entities merged into a single batch, like smoke and blood puff sprites
 		if ( shader != oldShader || fogNum != oldFogNum || dlighted != oldDlighted
+#ifdef ET_PORT
+			 || frontFace != oldFrontFace
+#endif
 			 || ( entityNum != oldEntityNum && !shader->entityMergable ) ) {
 			if ( oldShader != NULL ) {
 #ifdef __MACOS__    // crutch up the mac's limited buffer queue size
@@ -646,6 +652,9 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 				RB_EndSurface();
 			}
 			RB_BeginSurface( shader, fogNum );
+#ifdef ET_PORT
+			tess.isFar = oldFrontFace = frontFace;
+#endif
 			oldShader = shader;
 			oldFogNum = fogNum;
 			oldDlighted = dlighted;

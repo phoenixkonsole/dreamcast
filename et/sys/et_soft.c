@@ -7,6 +7,7 @@
 #include <string.h>
 #include "et_local.h"
 #include "et_texture.h"
+extern struct { float least, flat, perUnit, part; } rt_detail;
 
 enum { W = 640, H = 480, MAXTEX = 1280 };
 static uint32_t *color;
@@ -81,6 +82,8 @@ static int wrap( float f, int n, int clamp ) {
 	if ( clamp ) { return i < 0 ? 0 : i >= n ? n - 1 : i; }
 	return i & ( n - 1 );
 }
+static uint32_t fogColor;
+void RTB_FogColor( uint32_t rgb ) { fogColor = rgb; }
 static void raster( const rtState_t *s, const rtVertex_t *a, const rtVertex_t *b, const rtVertex_t *c ) {
 	float area = ( b->x - a->x ) * ( c->y - a->y ) - ( c->x - a->x ) * ( b->y - a->y );
 	int x, y, k, x0, x1, y0, y1;
@@ -112,6 +115,17 @@ static void raster( const rtState_t *s, const rtVertex_t *a, const rtVertex_t *b
 				int sh = k * 8;
 				o[k] = ( wa * ( a->argb >> sh & 255 ) + wb * ( b->argb >> sh & 255 ) + wc * ( c->argb >> sh & 255 ) ) / 255 * ( t >> sh & 255 ) / 255;
 				d[k] = ( color[at] >> sh & 255 ) / 255.0f;
+			}
+			if ( s->more ) {
+				float m[4];
+				for ( k = 0; k < 4; k++ ) {
+					int sh = k * 8;
+					m[k] = ( wa * ( a->more >> sh & 255 ) + wb * ( b->more >> sh & 255 ) + wc * ( c->more >> sh & 255 ) ) / 255;
+				}
+				for ( k = 0; k < 3; k++ ) {
+					o[k] = fminf( 1, o[k] + m[k] );
+					if ( s->more == RT_MORE_FOG ) { o[k] += ( ( fogColor >> k * 8 & 255 ) / 255.0f - o[k] ) * m[3]; }
+				}
 			}
 			if ( s->list == RT_LIST_PUNCH && o[3] < 0.5f ) { continue; }
 			t = 0;
@@ -157,6 +171,7 @@ void RTB_Screenshot( const char *name ) {
 	for ( i = 0; i < W * H; i++ ) { fputc( color[i] >> 16, f ); fputc( color[i] >> 8, f ); fputc( color[i], f ); }
 	fclose( f );
 }
+int RTB_Corners( void ) { return triangles * 8 / 5; }   /* what the strips of the Dreamcast need */
 void RTB_EndFrame( void ) {
 	int i, k;
 	for ( i = 0; i < nblend; i++ ) {
@@ -168,7 +183,7 @@ void RTB_EndFrame( void ) {
 		char n[256];
 		snprintf( n, sizeof( n ), "%s/shot%04d.ppm", getenv( "RT_SHOTDIR" ) ? getenv( "RT_SHOTDIR" ) : "/tmp", frame + 1 );
 		RTB_Screenshot( n );
-		printf( "[RT] picture %s: %d triangles, %d KB textures\n", n, triangles, RTB_TextureMemory() / 1024 );
+		printf( "[RT] picture %s: %d triangles, %d KB textures, detail %.1f\n", n, triangles, RTB_TextureMemory() / 1024, rt_detail.least );
 		shots++;
 	}
 	frame++;

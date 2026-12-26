@@ -26,6 +26,7 @@ from PIL import Image
 from rtcwdata import convert as rtcw
 
 from . import level
+from .simpler import in_strips, simpler
 
 LEVELS = "battery fueldump goldrush oasis radar railgun".split()
 DROP_FOLDERS = ("ui/", "menu/", "botfiles/", "fonts/", "gfx/limbo/", "gfx/loading/", "sound/menu/", "sound/scenaric/", "sound/music/menu",
@@ -213,7 +214,7 @@ def md3(name, data):
 
 
 def mdc(name, data):
-    """A .mdc in version 3, see qfiles.h of the engine: less than half of what a .md3 with one frame takes."""
+    """A .mdc in version 4, see qfiles.h of the engine: less than half of what a .md3 with one frame takes."""
     (name, data), *pieces = rtcw.mdc(name, data)
     apart_file = bytearray(pieces[0][1]) if pieces else bytearray()
     magic, version, own, flags, frames, tags, surfaces, skins, at_frames, at_names, at_tags, at, _ = struct.unpack_from("<4si64s11i", data)[:13]
@@ -240,33 +241,55 @@ def mdc(name, data):
         v = list(struct.unpack_from("<14i", data, at + 68))
         sflags, comp, base, shaders, verts, tris, o_tris, o_shaders, o_st, o_xyz, o_comp, o_bases, o_comps, end = v
         s = data[at:at + end]
-        index = np.frombuffer(s, "<i4", 3 * tris, o_tris)
+        index = np.frombuffer(s, "<i4", 3 * tris, o_tris).reshape(-1, 3)
         st = np.nan_to_num(np.frombuffer(s, "<f4", 2 * verts, o_st).reshape(-1, 2).astype(np.float64))
+        # the points and, where frames differ little from others, what is added to them
+        points = np.frombuffer(*((apart_file, "<i2", 4 * verts * base, -o_xyz - 1) if o_xyz < 0 else (s, "<i2", 4 * verts * base, o_xyz)))
+        points = points.reshape(base, verts, 4)
+        added = np.frombuffer(*((apart_file, "<u4", verts * comp, -o_comp - 1) if o_xyz < 0 else (s, "<u4", verts * comp, o_comp))) if comp else np.zeros(0, "<u4")
+        added = added.reshape(comp, verts)
+        simple = [index, index]
+        if tris > 24:
+            some = points[sorted({0, base // 2, base - 1}), :, :3] / 64.0
+            simple = simpler(some, st, index, (max(tris * 45 // 100, 16), max(tris // 5, 12)))
+        # those of the simplest version come first, then those of the next one
+        rank = np.full(verts, 3)
+        for k, t in enumerate([index] + simple):
+            rank[t.reshape(-1)] = 2 - k
+        order = np.argsort(rank, kind="stable")
+        back = np.empty(verts, np.int64)
+        back[order] = np.arange(verts)
+        st, points, added = st[order], points[:, order], added[:, order]
+        index = back[np.concatenate([in_strips(t) for t in [index] + simple]).reshape(-1)]
+        if o_xyz < 0:
+            apart_file[-o_xyz - 1:-o_xyz - 1 + points.size * 2] = points.tobytes()
+            apart_file[-o_comp - 1:-o_comp - 1 + added.size * 4] = added.tobytes()
+        levels = struct.pack("<4H", *(x for k, t in enumerate(simple) for x in (int((rank <= 1 - k).sum()), len(t))))
         start = st.min(0) if verts else np.zeros(2)
         step = np.maximum((st.max(0) - start) / 65535, 1e-9) if verts else np.ones(2)
-        parts = [s[o_shaders:o_shaders + 68 * shaders]]
+        parts = [s[o_shaders:o_shaders + 68 * shaders] + levels]
         apart = o_xyz < 0
         coordinates = np.concatenate([start, step]).astype("<f4").tobytes() + np.rint((st - start) / step).astype("<u2").tobytes()
         triangles = index.astype("u1" if verts <= 256 else "<u2").tobytes()
         if base == 1 and not comp and len(coordinates) + len(triangles) + 8 * verts > 400:
             # all of it in one piece, see RB_SurfaceCMesh()
-            piece = coordinates + s[o_xyz:o_xyz + 8 * verts] + triangles
-            o = 124 + 68 * shaders
+            piece = coordinates + points.tobytes() + triangles
+            o = 124 + 68 * shaders + 8
             tables = s[o_bases:o_bases + 2 * frames] + s[o_comps:o_comps + 2 * frames]
             v[6:] = [0, 124, -len(apart_file) - 1, 0, 0, o, o + 2 * frames, o + 4 * frames]
             out += s[:68] + struct.pack("<14i", *v) + parts[0] + tables
             apart_file += piece.ljust(len(piece) + -len(piece) % 4, b"\0")
             at += end
             continue
-        parts.append(b"" if apart else s[o_xyz:o_xyz + 8 * verts * base])
-        parts.append(b"" if apart else s[o_comp:o_comp + 4 * verts * comp])
+        parts.append(b"" if apart else points.tobytes())
+        parts.append(b"" if apart else added.tobytes())
         parts += [coordinates, s[o_bases:o_bases + 2 * frames], s[o_comps:o_comps + 2 * frames], triangles]
         o = np.cumsum([124] + [len(p) for p in parts]).tolist()
         o[-1] += -o[-1] % 4
         v[6:] = [o[6], o[0], o[3], v[9] if apart else o[1], v[10] if apart else o[2], o[4], o[5], o[7]]
         out += (s[:68] + struct.pack("<14i", *v) + b"".join(parts)).ljust(o[7], b"\0")
         at += end
-    head = struct.pack("<4si64s10i", b"IDPC", 3, own, flags, frames, tags, surfaces, skins, 112, 168, tags_at, first, first + len(out) - (first - 168))
+    head = struct.pack("<4si64s10i", b"IDPC", 4, own, flags, frames, tags, surfaces, skins, 112, 168, tags_at, first, first + len(out) - (first - 168))
     box = np.concatenate([low, high, middle, [radius]]).astype("<f4").tobytes() + bytes(16)
     return [(name, head + box + bytes(out))] + ([(name[:-4] + ".mdp", bytes(apart_file))] if apart_file else [])
 
@@ -298,7 +321,7 @@ def convert(job):
         if ext in ("script", "weap", "char", "sounds") or low.startswith("animations/scripts/"):
             return [(name, script(data))], None
         if ext == "bsp":
-            return level.convert(name, *data), None
+            return level.convert(name, data[0], data[1], [np.asarray(Image.open(io.BytesIO(p)).convert("RGB")) for p in data[2]]), None
         if ext == "wav":
             return [(name, rtcw.sound(data))], None
         if ext in ("md3", "mdc") and data.startswith(b"SAME"):
@@ -395,7 +418,8 @@ def _convert_pack(source, target, pool, progress, line, levels):
     def read(n):
         data = src.read(n)
         if n.endswith(".bsp"):
-            return data, entries
+            light = sorted(k for k in src.files if re.fullmatch(re.escape(n[:-4]) + r"/lm_\d+\.tga", k))
+            return data, entries, [src.read(k) for k in light]
         # the five classes of a side have the same figure, many weapons the same hand
         if n.endswith((".mdm", ".md3", ".mdc")) and n[-6:-4] not in ("_1", "_2"):
             first = models.setdefault(hashlib.sha256(data).digest(), n)

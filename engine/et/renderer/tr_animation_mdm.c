@@ -263,6 +263,9 @@ static float R_CalcMDMLod( refEntity_t *refent, vec3_t origin, float radius, flo
 	}
 
 	flod -= 0.25 * ( r_lodbias->value ) + modelBias;
+#ifdef ET_PORT
+	flod *= 2.0f / rt_detail.least < 0.35f ? 0.35f : 2.0f / rt_detail.least;
+#endif
 
 	if ( flod < 0.0 ) {
 		flod = 0.0;

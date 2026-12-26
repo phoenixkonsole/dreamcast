@@ -78,7 +78,7 @@ typedef struct {
 } cbrush_t;
 #define CM_FirstSide( b ) ( ( b )->firstSide | ( b )->firstSideHigh << 16 )
 typedef struct { int ident, checksum; float vertScale; int size[18]; float brushOrigin[3], brushScale; } cmHead_t;
-#define CM_IDENT 0x34544544
+#define CM_IDENT 0x36544544
 enum { PART_ENTITIES, PART_SHADERS, PART_PLANES, PART_NODES, PART_LEAFS, PART_LEAFSURFACES, PART_LEAFBRUSHES, PART_MODELS, PART_BRUSHES,
 	   PART_SIDES, PART_VERTS, PART_INDEXES, PART_FOGS, PART_SURFACES, PART_AXIAL, PART_GRID, PART_VISIBILITY, PART_LEAFBOXES };
 #else

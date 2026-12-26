@@ -328,6 +328,19 @@ void R_AddMDCSurfaces( trRefEntity_t *ent ) {
 	}
 
 	header = tr.currentModel->model.mdc[lod];
+#ifdef ET_PORT
+	if ( tr.refdef.rdflags & RDF_NOWORLDMODEL ) {
+		ent->simple = 0;
+	} else if ( ent->e.renderfx & ( RF_FIRST_PERSON | RF_DEPTHHACK ) ) {
+		ent->simple = tr.refdef.width < glConfig.vidWidth;     // a small view shows a simpler weapon
+	} else {
+		const md3Frame_t *box = ( const md3Frame_t * )( (byte *)header + header->ofsFrames );
+		ent->simple = R_Simple( ent->e.origin, box->radius * ( ent->e.nonNormalizedAxes ? VectorLength( ent->e.axis[0] ) : 1 ) );
+		if ( ent->simple == 3 ) {
+			return;
+		}
+	}
+#endif
 
 	//
 	// cull the entire model if merged bounding box of both frames

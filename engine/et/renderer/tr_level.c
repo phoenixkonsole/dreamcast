@@ -364,11 +364,38 @@ static void R_RecursiveWorldNode( int n, int planeBits ) {
 	}
 }
 
+/* The chip has memory for 28000 corners a picture; half of it takes half of the time. */
+#ifndef RT_CORNERS
+#define RT_CORNERS 20000
+#endif
+rtDetail_t rt_detail = { 2, 30, 0, 2 };
+void R_SetDetail( int corners ) {
+	float much = corners / (float)RT_CORNERS;
+	if ( much > 1 ) {
+		rt_detail.least *= much < 2 ? 1 + ( much - 1 ) * 0.4f : 1.4f;
+	} else if ( much < 0.85f ) {
+		rt_detail.least *= much < 0.7f ? 0.95f : 0.99f;
+	}
+	rt_detail.least = Com_Clamp( 2, 40, rt_detail.least );
+	rt_detail.flat = 15 * rt_detail.least;
+	rt_detail.part = rt_detail.least < 7 ? rt_detail.least : 7;     // more would be holes in walls
+}
+
+/* which version of a model is enough */
+int R_Simple( const vec3_t origin, float radius ) {
+	vec3_t way;
+	float pixels, much = rt_detail.least * 0.5f;
+	VectorSubtract( origin, tr.refdef.vieworg, way );
+	pixels = radius * rt_detail.perUnit / ( VectorLength( way ) + 1 );
+	return pixels < 1.5f ? 3 : pixels < 20 * much ? 2 : pixels < 60 * much ? 1 : 0;
+}
+
 void R_AddWorldSurfaces( void ) {
 	int i;
 	if ( !r_drawworld->integer || tr.refdef.rdflags & RDF_NOWORLDMODEL ) {
 		return;
 	}
+	rt_detail.perUnit = tr.viewParms.viewportWidth * 0.5f / tan( DEG2RAD( tr.viewParms.fovX * 0.5f ) );
 	tr.currentEntityNum = ENTITYNUM_WORLD;
 	tr.shiftedEntityNum = tr.currentEntityNum << QSORT_ENTITYNUM_SHIFT;
 	tr.currentBModel = &tr.world->bmodels[0];
@@ -485,7 +512,13 @@ void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 			tess.texCoords1[base + i].v[1] = l[1] * ( 1.0f / 65535 );
 		}
 	}
-	if ( srf->flags & SURF_HAS_COLOR ) {
+	if ( tess.isFar ) {         // alpha says where which ground is
+		const unsigned light = *(const unsigned *)srf->farLight & 0xffffff;
+		in = srf->verts + stride - 1;
+		for ( i = 0; i < count; i++, in += stride ) {
+			*(unsigned *)tess.vertexColors[base + i].v = light | ( srf->flags & SURF_HAS_COLOR ? (unsigned)*in << 24 : 0xff000000u );
+		}
+	} else if ( srf->flags & SURF_HAS_COLOR ) {
 		in = srf->verts + stride - 4;
 		for ( i = 0; i < count; i++, in += stride ) {
 			*(int *)tess.vertexColors[base + i].v = *(const int *)in;

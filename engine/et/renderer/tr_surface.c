@@ -1079,6 +1079,7 @@ void R_LatLongToNormal( vec3_t outNormal, short latLong ) {
 */
 #ifdef ET_PORT
 static short *cmeshPoints;         // of a surface that is one piece
+static int cmeshVerts;             // so many are needed
 #endif
 static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 	short   *oldXyz, *newXyz, *oldNormals, *newNormals;
@@ -1144,7 +1145,11 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 	newXyzScale = MD3_XYZ_SCALE * ( 1.0 - backlerp );
 	newNormalScale = 1.0 - backlerp;
 
+#ifdef ET_PORT
+	numVerts = cmeshVerts;
+#else
 	numVerts = surf->numVerts;
+#endif
 
 	if ( backlerp == 0 ) {
 		//
@@ -1266,6 +1271,8 @@ RB_SurfaceCMesh
 void RB_SurfaceCMesh( mdcSurface_t *surface ) {
 #ifdef ET_PORT
 	const byte *cmeshPiece = NULL;
+	const mdcSimple_t *simple;
+	int numTriangles, skip = 0;
 #endif
 	int j;
 	float backlerp;
@@ -1292,9 +1299,18 @@ void RB_SurfaceCMesh( mdcSurface_t *surface ) {
 
 #ifdef ET_PORT
 	cmeshPoints = NULL;
+	simple = ( const mdcSimple_t * )( (byte *)surface + surface->ofsShaders + surface->numShaders * sizeof( md3Shader_t ) );
+	cmeshVerts = surface->numVerts;
+	numTriangles = surface->numTriangles;
+	if ( ( j = backEnd.currentEntity->simple ) > 0 ) {
+		skip = numTriangles + ( j > 1 ? simple[0].numTriangles : 0 );
+		cmeshVerts = simple[j - 1].numVerts;
+		numTriangles = simple[j - 1].numTriangles;
+	}
 	if ( surface->ofsSt < 0 ) {
 		int n = surface->numVerts;
-		cmeshPiece = R_Piece( surface->flags, -surface->ofsSt - 1, 16 + n * 12 + surface->numTriangles * ( n <= 256 ? 3 : 6 ) );
+		cmeshPiece = R_Piece( surface->flags, -surface->ofsSt - 1, 16 + n * 12
+							  + ( surface->numTriangles + simple[0].numTriangles + simple[1].numTriangles ) * ( n <= 256 ? 3 : 6 ) );
 		cmeshPoints = (short *)( cmeshPiece + 16 + n * 4 );
 	}
 #endif
@@ -1307,9 +1323,10 @@ void RB_SurfaceCMesh( mdcSurface_t *surface ) {
 		const unsigned short *st = ( const unsigned short * )( range + 4 );
 		glIndex_t *to = tess.indexes + tess.numIndexes;
 		Doug = tess.numVertexes;
-		indexes = surface->numTriangles * 3;
-		numVerts = surface->numVerts;
-		if ( numVerts <= 256 ) {
+		indexes = numTriangles * 3;
+		numVerts = cmeshVerts;
+		small += skip * ( surface->numVerts <= 256 ? 3 : 6 );
+		if ( surface->numVerts <= 256 ) {
 			for ( j = 0; j < indexes; j++ ) {
 				to[j] = Doug + small[j];
 			}

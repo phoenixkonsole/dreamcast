@@ -29,7 +29,11 @@ If you have questions concerning this license or the applicable additional terms
 // tr_sky.c
 #include "tr_local.h"
 
+#ifdef ET_PORT
+#define SKY_SUBDIVISIONS        4   // four views may show it
+#else
 #define SKY_SUBDIVISIONS        8
+#endif
 #define HALF_SKY_SUBDIVISIONS   ( SKY_SUBDIVISIONS / 2 )
 
 static float s_cloudTexCoords[6][SKY_SUBDIVISIONS + 1][SKY_SUBDIVISIONS + 1][2];

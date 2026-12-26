@@ -85,6 +85,9 @@ typedef struct {
 	vec3_t directedLight;
 	int entityLightInt[ ENTITY_LIGHT_STEPS ];
 	float brightness;
+#ifdef ET_PORT
+	int simple;                 // 0 the whole model, 1, 2 simpler ones, 3 too small to be seen; see R_Simple()
+#endif
 } trRefEntity_t;
 
 typedef struct {
@@ -742,8 +745,19 @@ typedef struct srfGeneric_s
 	int viewCount;                  // if == tr.viewCount, already added; in the file the light map
 	struct shader_s *shader;        // in the file its number
 	int dlightBits[ SMP_FRAMES ];
+	color4ub_t farLight;            // the mean of its part of the light map; [3]: half the radius of its largest part
 }
 srfGeneric_t;
+/* How much is drawn: meshes with parts of less than .part pixels are not, those below .flat are
+ * drawn once, without their light map. The number of corners of the last picture decides. */
+/* The fog of a whole level needs no triangles of its own. depth: from where on nothing else can be
+ * seen, 0: none; until the next call */
+void RT_Fog( float depth, const byte *rgb );
+typedef struct { float least, flat, perUnit, part; } rtDetail_t;
+extern rtDetail_t rt_detail;
+void R_SetDetail( int corners );
+struct trRefEntity_s;
+int R_Simple( const vec3_t origin, float radius );
 #define SURF_HAS_LIGHT 1
 #define SURF_HAS_COLOR 2
 typedef srfGeneric_t srfTriangles_t;
@@ -1793,6 +1807,9 @@ typedef struct shaderCommands_s
 	int fogNum;
 
 	int dlightBits;         // or together of all vertexDlightBits
+#ifdef ET_PORT
+	qboolean isFar;         // these meshes have one color instead of the light map: see R_SetDetail()
+#endif
 
 	int numIndexes;
 	int numVertexes;

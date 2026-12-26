@@ -231,6 +231,24 @@ static qboolean R_CullSurface( surfaceType_t *surface, shader_t *shader, int *fr
 		tr.pc.c_sphere_cull_in++;
 	}
 
+#ifdef ET_PORT
+	*frontFace = 0;
+	if ( !shader->isSky ) {
+		vec3_t way;
+		float pixels = gen->radius * rt_detail.perUnit, d2;
+		VectorSubtract( gen->origin, tr.orientation.viewOrigin, way );
+		d2 = DotProduct( way, way );
+		float part = gen->farLight[3] == 255 ? pixels : gen->farLight[3] * 2 * rt_detail.perUnit;
+		if ( part > pixels ) {
+			part = pixels;
+		}
+		if ( part * part < rt_detail.part * rt_detail.part * d2 || pixels * pixels < rt_detail.least * rt_detail.least * d2 ) {
+			return qtrue;
+		}
+		*frontFace = gen->flags & SURF_HAS_LIGHT && pixels * pixels < rt_detail.flat * rt_detail.flat * d2;
+	}
+#endif
+
 	// must be visible
 	return qfalse;
 }

@@ -286,6 +286,7 @@ static int cutSides( rtVertex_t *p, int n ) {
 				o->u = a->u * ka + b->u * kb;
 				o->v = a->v * ka + b->v * kb;
 				o->argb = mix( a->argb, b->argb, kb );
+				o->more = mix( a->more, b->more, kb );
 			}
 		}
 #undef DIST
@@ -293,6 +294,33 @@ static int cutSides( rtVertex_t *p, int n ) {
 		n = m;
 	}
 	return n;
+}
+
+static float fogScale;
+static uint32_t fogAt[SHADER_MAX_VERTEXES];     /* 0..255 */
+void RT_Fog( float depth, const byte *rgb ) {
+	fogScale = depth > 0 ? 255 / depth : 0;
+	if ( fogScale ) {
+		RTB_FogColor( rgb[0] << 16 | rgb[1] << 8 | rgb[2] );
+	}
+	same.points = qfalse;
+}
+/* What the fog does to the corners. With what is already there multiplied, white has to stay in the
+ * distance and not the color of the fog; where something is added, nothing. */
+static int fog( const rtState_t *s, int nv ) {
+	int i, half = s->src == RT_OTHER && s->dst == RT_OTHER;
+	if ( s->src == RT_ONE && s->dst == RT_ZERO || s->src == RT_SRC_ALPHA && s->dst == RT_INV_SRC_ALPHA ) {
+		for ( i = 0; i < nv; i++ ) {
+			out[i].more = fogAt[i] << 24;
+		}
+		return RT_MORE_FOG;
+	}
+	for ( i = 0; i < nv; i++ ) {
+		uint32_t c = out[i].argb, f = fogAt[i], k = 256 - f;
+		out[i].argb = ( c & 0xff000000 ) | ( ( c & 0xff00ff ) * k >> 8 & 0xff00ff ) | ( ( c & 0xff00 ) * k >> 8 & 0xff00 );
+		out[i].more = s->src == RT_OTHER || s->dst == RT_OTHER ? ( half ? f >> 1 : f ) * 0x10101 : 0;
+	}
+	return RT_MORE_COLOR;
 }
 
 int rt_sameTriangles;      /* the list is that of the last call: the strips are known */
@@ -340,6 +368,10 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 		c[1] = m[1] * p[0] + m[5] * p[1] + m[9] * z + m[13];
 		c[3] = m[3] * p[0] + m[7] * p[1] + m[11] * z + m[15];
 #endif
+		if ( fogScale ) {
+			int f = c[3] * fogScale;
+			fogAt[i] = f < 0 ? 0 : f > 255 ? 255 : f;
+		}
 		if ( ortho ) {
 			project( &out[i], c );
 			outside[i] = 0;
@@ -381,6 +413,13 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 	if ( gl.alphaTest && s.list == RT_LIST_BLEND && !gl.blend ) {
 		s.src = RT_SRC_ALPHA;
 		s.dst = RT_INV_SRC_ALPHA;
+	}
+	s.pad = 0;
+	s.more = fogScale && !ortho ? fog( &s, nv ) : RT_MORE_NONE;
+	if ( !s.more ) {
+		for ( i = 0; i < nv; i++ ) {
+			out[i].more = 0;
+		}
 	}
 
 	i = gl.cull ? gl.cullFace : 0;
@@ -439,6 +478,7 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 					p[q].u = out[x].u + ( out[y].u - out[x].u ) * t;
 					p[q].v = out[x].v + ( out[y].v - out[x].v ) * t;
 					p[q].argb = mix( out[x].argb, out[y].argb, t );
+					p[q].more = mix( out[x].more, out[y].more, t );
 					project( &p[q++], e );
 				}
 			}
@@ -579,6 +619,7 @@ void GLimp_Shutdown( void ) { IN_Shutdown(); }
 void GLimp_EndFrame( void ) {
 	extern int rtPictures;
 	rtPictures++;
+	R_SetDetail( RTB_Corners() );
 	RTB_EndFrame();
 	beginFrame();
 }

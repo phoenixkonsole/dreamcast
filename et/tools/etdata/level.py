@@ -19,11 +19,14 @@ import struct
 
 import numpy as np
 
-IDENT = 0x34544544          # "DET4"
+from .simpler import in_strips
+
+IDENT = 0x36544544          # "DET6"
 ENTS, SHADERS, PLANES, NODES, LEAFS, LEAFSURFS, LEAFBRUSHES, MODELS, BRUSHES, SIDES, VERTS, INDEXES, FOGS, SURFS, LMAPS, GRID, VIS \
     = range(17)
 PLANAR, PATCH, SOUP, FLARE, FOLIAGE = 1, 2, 3, 4, 5
 SURF_NODRAW, SURF_SKY = 0x80, 0x4
+PARTS = 24, 64, 160        # meshes with parts up to these radii are apart: small ones are not drawn far away
 CELL = 640                  # meshes are not larger than this, unless one surface is
 MOST = 255                  # vertices of a mesh
 TOLERANCE = 5.0             # of curves, in units
@@ -110,10 +113,11 @@ def axis_code(n):
 class Meshes:
     """Collects the packed meshes of a level."""
 
-    def __init__(self, scale):
+    def __init__(self, scale, pictures=()):
+        self.pictures = pictures        # of the light
         self.scale, self.verts, self.indexes, self.surfs, self.at, self.first = scale, [], [], [], 0, 0
 
-    def add(self, v, tris, shader, fog, flags, plane, light):
+    def add(self, v, tris, shader, fog, flags, plane, light, largest=510):
         """v: [n, 14] position 3, texture 2, light 2, normal 3, color 4. Returns the numbers of the meshes."""
         done, new = [], []
         for part in self.cut(tris):
@@ -121,6 +125,7 @@ class Meshes:
             new.append((v[use], index.reshape(-1)))
         for q, index in new:
             n = len(q)
+            index = in_strips(index).reshape(-1)
             st = q[:, 3:5].astype(np.float64)
             st = st - np.floor(st.min(0)) if abs(st).max() > 64 else st
             low = st.min(0)
@@ -144,13 +149,26 @@ class Meshes:
             self.surfs.append(struct.pack("<i3fff3hH 2f2f iiBBBb iii", 0, *middle, np.linalg.norm(high3 - middle), dist,
                                           *(int(round(c * 32767)) for c in normal), len(index), *low, *step, self.at, self.first,
                                           n, flags | wide | (HAS_PLANE if plane is not None else 0), fog + 1, grid,
-                                          light, shader, 0))        # light: number of the light map
+                                          light, shader, 0) + self.mean_light(q, index, light) + bytes([min(int(largest + 1) // 2, 255)]))        # light: number of the light map
             self.verts.append(raw.tobytes())
             self.indexes.append(index.astype("u1").tobytes())
             self.at += raw.size
             self.first += len(index)
             done.append(len(self.surfs) - 1)
         return done
+
+    def mean_light(self, q, index, light):
+        """The color of the light on a mesh: from far away it is drawn with this one, and only once."""
+        if not 0 <= light < len(self.pictures):
+            return b"\xff\xff\xff"
+        p = self.pictures[light]
+        t = q[index.reshape(-1, 3)]
+        area = np.linalg.norm(np.cross(t[:, 1, :3] - t[:, 0, :3], t[:, 2, :3] - t[:, 0, :3]), axis=1) + 1e-3
+        at = np.concatenate([t.mean(1)[:, 5:7]] + [t[:, k, 5:7] * .6 + t.mean(1)[:, 5:7] * .4 for k in range(3)])
+        x = np.clip(at[:, 0] * p.shape[1], 0, p.shape[1] - 1).astype(int)
+        y = np.clip(at[:, 1] * p.shape[0], 0, p.shape[0] - 1).astype(int)
+        c = np.average(p[y, x, :3], axis=0, weights=np.tile(area, 4))
+        return bytes(int(v) for v in np.clip(np.rint(c), 0, 255))
 
     @staticmethod
     def cut(tris):
@@ -176,13 +194,13 @@ def merge_vertices(v, tris):
     return v[first], tris[good]
 
 
-def meshes(surf, vert, index, models, shader_flags, entry, names):
+def meshes(surf, vert, index, models, shader_flags, entry, names, pictures):
     """Returns the packed meshes, their numbers for every old surface, and first and number for every model."""
     biggest = max(np.abs(vert["xyz"]).max(), 1)
     scale = 8.0
     while biggest * scale > 32760:
         scale /= 2
-    out = Meshes(scale)
+    out = Meshes(scale, pictures)
     new = [[] for _ in surf]
     where = []
     for first, count in models:
@@ -216,10 +234,12 @@ def meshes(surf, vert, index, models, shader_flags, entry, names):
                 n = s[20:23].astype("<i4").view("<f4").astype(np.float64)
                 normal = tuple(np.round(n, 3) + 0.0)
             c = tuple(((v[:, :3].min(0) + v[:, :3].max(0)) / 2 // CELL).astype(int))
+            size = float(np.linalg.norm(v[:, :3].max(0) - v[:, :3].min(0))) / 2
+            c += next((i for i, most in enumerate(PARTS) if size <= most), len(PARTS)),
             groups.setdefault((sh, fog, form, light, c), {}).setdefault(normal, []).append((k, v, tris, n if normal else None))
         for k, v, tris, sh, fog, form, light in single:
             new[k] += out.add(v, tris, sh, fog, form, None, light)
-        for (sh, fog, form, light, _), by_normal in groups.items():
+        for (sh, fog, form, light, c), by_normal in groups.items():
             rest, jobs = [], []
             for normal, items in by_normal.items():
                 if normal is None or sum(len(i[2]) for i in items) < 12:
@@ -235,7 +255,7 @@ def meshes(surf, vert, index, models, shader_flags, entry, names):
                 v, tris = merge_vertices(v, tris)
                 if not len(tris):
                     continue
-                numbers = out.add(v, tris, sh, fog, form, plane, light)
+                numbers = out.add(v, tris, sh, fog, form, plane, light, (PARTS + (510,))[c[3]])
                 for i in items:
                     new[i[0]] += numbers
         where.append((begin, len(out.surfs) - begin))
@@ -407,8 +427,8 @@ def entities(text):
     return b"".join(keep)
 
 
-def convert(name, data, entry, report=None):
-    """data: a level of the PC; entry: shader_entries() of all shaders. Returns the files [(name, bytes)]"""
+def convert(name, data, entry, pictures=(), report=None):
+    """data: a level of the PC; entry: shader_entries() of all shaders; pictures: of the light, [h, w, 3]. Returns the files [(name, bytes)]"""
     if struct.unpack_from("<4si", data) != (b"IBSP", 47):
         raise ValueError("unknown level")
     lump = [data[o:o + n] for o, n in struct.iter_unpack("<ii", data[8:8 + 17 * 8])]
@@ -424,7 +444,7 @@ def convert(name, data, entry, report=None):
     shader = np.frombuffer(lump[SHADERS], np.dtype([("name", "S64"), ("flags", "<u4"), ("contents", "<u4")]))
     names = [n.decode("latin-1").lower() for n in shader["name"]]
     range_of = [(int(m[6]), int(m[7])) for m in model]
-    mesh, new, where = meshes(surf, vert, index, range_of, shader["flags"], entry, names)
+    mesh, new, where = meshes(surf, vert, index, range_of, shader["flags"], entry, names, [brighter(p) for p in pictures])
     brushes, sides, axial, curves, boxes, grid = collisions(brush, brush_side, plane, surf, vert, model, shader["contents"], shader["flags"])
 
     leaf_surf, leaf_brush, leafs, models = [], [], [], []

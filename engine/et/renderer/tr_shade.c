@@ -428,6 +428,9 @@ void RB_BeginSurface( shader_t *shader, int fogNum ) {
 	tess.shader = state;
 	tess.fogNum = fogNum;
 	tess.dlightBits = 0;        // will be OR'd in by surface functions
+#ifdef ET_PORT
+	tess.isFar = qfalse;
+#endif
 	tess.xstages = state->stages;
 	tess.numPasses = state->numUnfoggedPasses;
 	tess.currentStageIteratorFunc = state->optimalStageIteratorFunc;
@@ -794,11 +797,36 @@ RB_FogPass
 Blends a fog texture on top of everything else
 ===================
 */
+#ifdef ET_PORT
+static fog_t *RB_LevelFog( void ) {
+	fog_t *fog;
+	if ( !tess.fogNum || !tess.shader->fogPass || tess.shader->noFog || !r_wolffog->integer
+		 || backEnd.refdef.rdflags & ( RDF_SNOOPERVIEW | RDF_NOWORLDMODEL ) ) {
+		return NULL;
+	}
+	fog = tr.world->fogs + tess.fogNum;
+	return fog->originalBrushNumber < 0 ? fog : NULL;
+}
+static void RB_BeginFog( void ) {
+	fog_t *fog = RB_LevelFog();
+	if ( fog ) {
+		RT_Fog( fog->shader->fogParms.depthForOpaque, (const byte *)&fog->shader->fogParms.colorInt );
+	} else {
+		RT_Fog( 0, NULL );
+	}
+}
+#endif
 static void RB_FogPass( void ) {
 	fog_t       *fog;
 	int i;
 
 
+#ifdef ET_PORT
+	if ( RB_LevelFog() ) {
+		RT_Fog( 0, NULL );      // the pictures behind this have none
+		return;
+	}
+#endif
 	// no fog pass in snooper
 	if ( tr.refdef.rdflags & RDF_SNOOPERVIEW || tess.shader->noFog || !r_wolffog->integer ) {
 		return;
@@ -1248,6 +1276,9 @@ void SetIteratorFog( void ) {
 */
 static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 	int stage;
+#ifdef ET_PORT
+	qboolean first = qtrue;
+#endif
 
 	for ( stage = 0; stage < MAX_SHADER_STAGES; stage++ )
 	{
@@ -1257,8 +1288,24 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 			break;
 		}
 
+#ifdef ET_PORT
+		if ( tess.isFar && pStage->bundle[0].isLightmap ) {
+			continue;
+		}
+#endif
 		ComputeColors( pStage );
 		ComputeTexCoords( pStage );
+#ifdef ET_PORT
+		if ( tess.isFar && ( first || ( pStage->stateBits & GLS_SRCBLEND_BITS ) == GLS_SRCBLEND_SRC_ALPHA ) ) {
+			int i;
+			for ( i = 0; i < input->numVertexes; i++ ) {
+				byte *c = input->svars.colors[i], *light = input->vertexColors[i].v;
+				c[0] = light[0];
+				c[1] = light[1];
+				c[2] = light[2];
+			}
+		}
+#endif
 
 		if ( !setArraysOnce ) {
 			qglEnableClientState( GL_COLOR_ARRAY );
@@ -1338,6 +1385,12 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 							( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO );
 				GL_State( stateBits );
 			} else {
+#ifdef ET_PORT
+				/* the light map would have come before */
+				if ( tess.isFar && first && stage && tess.xstages[0]->bundle[0].isLightmap ) {
+					GL_State( ( pStage->stateBits & ~( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS | GLS_DEPTHFUNC_EQUAL ) ) | GLS_DEPTHMASK_TRUE );
+				} else
+#endif
 				GL_State( pStage->stateBits );
 			}
 
@@ -1345,6 +1398,9 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 			// draw
 			//
 			R_DrawElements( input->numIndexes, input->indexes );
+#ifdef ET_PORT
+			first = qfalse;
+#endif
 		}
 
 		// allow skipping out to show just lightmaps during development
@@ -1430,6 +1486,9 @@ void RB_StageIteratorGeneric( void ) {
 	//
 	// call shader function
 	//
+#ifdef ET_PORT
+	RB_BeginFog();
+#endif
 	RB_IterateStagesGeneric( input );
 
 	//

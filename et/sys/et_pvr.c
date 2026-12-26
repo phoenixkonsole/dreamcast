@@ -13,6 +13,8 @@
 #define RT_BLEND_KB 512
 #endif
 #define MAXTEX 1280
+#define PACK 7                      /* words of a corner that waits */
+#define VERTEX_KB 900
 
 static struct { pvr_ptr_t mem; int size; uint16_t w, h; uint8_t format, vq, alpha, used; } tex[MAXTEX];
 static uint32_t *wait[2];           /* punch-through grows up, blended grows down */
@@ -31,14 +33,14 @@ void RTB_Init( int *w, int *h ) {
 	if ( !ready ) {
 		pvr_init_params_t p = {
 			{ PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_8 },
-			900 * 1024, 0, 0, 1 /* no sorting */, 3, 0
+			VERTEX_KB * 1024, 0, 0, 1 /* no sorting */, 3, 0
 		};
 		vid_set_mode( DM_640x480, PM_RGB565 );
 		pvr_init( &p );
 		pvr_set_bg_color( 0, 0, 0 );
 		pvr_set_zclip( 1e-20f );        /* the sky is further away than the usual background */
 		buffer = memalign( 32, RT_BLEND_KB * 1024 );
-		bufferEnd = buffer + RT_BLEND_KB * 256 / 6 * 6;
+		bufferEnd = buffer + RT_BLEND_KB * 256 / PACK * PACK;
 		ready = 1;
 		printf( "[RT] video memory %u KB free\n", (unsigned)pvr_mem_available() / 1024 );
 	}
@@ -129,7 +131,8 @@ static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	c.gen.alpha = s->list == RT_LIST_OPAQUE ? PVR_ALPHA_DISABLE : PVR_ALPHA_ENABLE;
 	c.gen.culling = PVR_CULLING_NONE;       /* rt_gl.c has done it */
 	c.gen.shading = PVR_SHADE_GOURAUD;
-	c.gen.fog_type = PVR_FOG_DISABLE;
+	c.gen.fog_type = s->more == RT_MORE_FOG ? PVR_FOG_VERTEX : PVR_FOG_DISABLE;
+	c.gen.specular = s->more ? PVR_SPECULAR_ENABLE : PVR_SPECULAR_DISABLE;
 	c.blend.src = s->list == RT_LIST_PUNCH ? PVR_BLEND_SRCALPHA : s->src;   /* RT_* are in the order of the hardware */
 	c.blend.dst = s->list == RT_LIST_PUNCH ? PVR_BLEND_INVSRCALPHA : s->dst;
 	/* EQUAL as "not behind": the second pass has the same corners, but may be split differently */
@@ -146,7 +149,7 @@ static void fill( pvr_vertex_t *o, const rtVertex_t *v, int end ) {
 	o->u = v->u;
 	o->v = v->v;
 	o->argb = v->argb;
-	o->oargb = 0;
+	o->oargb = v->more;
 }
 
 void RTB_BeginFrame( void ) {
@@ -164,6 +167,7 @@ void RTB_BeginFrame( void ) {
 /* Joins neighbouring triangles to strips: half of the corners for the chip, and for its memory.
  * Nothing is culled there, so the direction of a triangle does not matter. */
 #define LAST 0x8000
+#define MOST_CORNERS ( VERTEX_KB * 32 - 600 )      /* some are headers */
 #define MAXSTRIP 6144
 static unsigned short strip[MAXSTRIP];
 extern int rt_sameTriangles;
@@ -209,9 +213,16 @@ static int strips( const unsigned short *t, int count ) {
 	return n;
 }
 
-/* What waits is packed to six words. The depth is never negative: its sign marks the end of a strip,
+void RTB_FogColor( uint32_t rgb ) {
+	static uint32_t now = 1u << 31;
+	if ( rgb != now ) {
+		now = rgb;
+		pvr_fog_vertex_color( ( rgb >> 16 ) / 255.0f, ( rgb >> 8 & 255 ) / 255.0f, ( rgb & 255 ) / 255.0f );
+	}
+}
+
+/* What waits is packed to seven words. The depth is never negative: its sign marks the end of a strip,
  * depth 0 a header. */
-#define PACK 6
 static void pack( uint32_t *o, const rtVertex_t *v, int end ) {
 	float *f = (float *)o;
 	f[0] = v->z;
@@ -220,6 +231,7 @@ static void pack( uint32_t *o, const rtVertex_t *v, int end ) {
 	f[3] = v->u;
 	f[4] = v->v;
 	o[5] = v->argb;
+	o[6] = v->more;
 	if ( !( o[0] & 0x7fffffff ) ) { o[0] = 1; }
 	o[0] = ( o[0] & 0x7fffffff ) | ( end ? 0x80000000u : 0 );
 }
@@ -248,6 +260,12 @@ void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned shor
 	} else {
 		n = stripsNow = strips( idx, count );
 		stripsOf = count;
+	}
+	/* the chip writes on behind the end of its memory; the text comes last and has to find room */
+	if ( corners + n > ( s->depth == RT_DEPTH_ALWAYS ? MOST_CORNERS : MOST_CORNERS - 2000 ) ) {
+		corners += n;       /* for R_SetDetail() */
+		dropped += count / 3;
+		return;
 	}
 	if ( s->list == RT_LIST_OPAQUE ) {
 		if ( fresh ) {
@@ -303,10 +321,12 @@ static void submit( const uint32_t *p ) {
 		o[4] = p[3];
 		o[5] = p[4];
 		o[6] = p[5];
-		o[7] = 0;
+		o[7] = p[6];
 	}
 	pvr_dr_commit( o );
 }
+int RTB_Corners( void ) { return corners; }
+static int RTB_Detail( void ) { extern float rt_detail[3]; return (int)( rt_detail[0] * 10 ); }
 void RTB_EndFrame( void ) {
 	uint32_t *p;
 	pvr_dr_finish();
@@ -324,8 +344,8 @@ void RTB_EndFrame( void ) {
 	pvr_scene_finish();
 	busy += timer_us_gettime64() - started;
 	if ( ++frames % 120 == 0 ) {
-		printf( "[RT] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free\n", frames,
-				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), RTB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024 );
+		printf( "[RT] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free, detail %d/10\n", frames,
+				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), RTB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024, RTB_Detail() );
 		{
 			extern int rt_piecesRead, rt_piecesMs;
 			static uint64_t was;

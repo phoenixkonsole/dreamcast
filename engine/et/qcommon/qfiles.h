@@ -273,10 +273,12 @@ typedef struct {
 	short angles[3];
 } mdcTag_t;
 
-/* Version 3 is what et/tools/etdata/convert.py makes: one box for all frames, tags as mdcTag_t or with MDC_LONG_TAGS as
+/* Version 4 is what et/tools/etdata/convert.py makes: one box for all frames, tags as mdcTag_t or with MDC_LONG_TAGS as
 mdcLongTag_t, texture coordinates as two shorts behind their start and step (4 floats), and triangles of bytes, or of
-shorts if there are more than 256 vertices. */
-#define MDC_SMALL_VERSION 3
+shorts if there are more than 256 vertices. Behind the shaders of a surface is mdcSimple_t[2]: how many of the vertices, from
+the first on, and triangles two simpler versions have. Their triangles are behind those of the whole surface. */
+typedef struct { unsigned short numVerts, numTriangles; } mdcSimple_t;
+#define MDC_SMALL_VERSION 4
 #define MDC_LONG_TAGS 0x10000
 typedef struct {
 	short xyz[3];
