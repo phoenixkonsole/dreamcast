@@ -1198,8 +1198,17 @@ void Q_strncpyz( char *dest, const char *src, size_t destsize ) {
         return;
     }
 
+#ifdef MOHAA_PORT
+    // strncpy fills the rest of the buffer: 4 % of the loading time
+    {
+        const size_t length = strnlen( src, destsize - 1 );
+        memmove( dest, src, length );
+        dest[ length ] = 0;
+    }
+#else
     strncpy( dest, src, destsize - 1 );
     dest[ destsize - 1 ] = 0;
+#endif
 }
                  
 int Q_stricmpn( const char *s1, const char *s2, size_t n ) {

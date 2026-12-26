@@ -456,6 +456,12 @@ void mmInterface::SetMusicRegion(int region) {
     D3MusicStart("mainmenu.omf");
     SetMusicRegion(MM_MUSIC_REGION);
   } else {
+#ifdef D3_PORT
+    // the demo has no music for the menus below: the one of the main menu goes on
+    static const char *const first[] = {nullptr, "MenuMainSubAA.osf", "MenuMainSubB.osf", "MenuMainSubC.osf"};
+    if (region > 0 && region < 4 && !cfexist(first[region]))
+      region = MM_MUSIC_REGION;
+#endif
     D3MusicSetRegion(region, true);
   }
 }

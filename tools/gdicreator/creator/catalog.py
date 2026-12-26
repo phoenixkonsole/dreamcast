@@ -73,8 +73,9 @@ ENTRIES = (
           "split screen for two to four players, tournament and battles.",
           144, "Folder of Cro-Mag Rally (with the folder Data)"),
     Entry("redline", "Redline Atlas", FREE, "Road racing by day, dusk and night",
-          "Three tracks and three cars of its own, races, knockout and time trial with a ghost. Tracks and cars of the racing games "
-          "Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a folder of yours.",
+          "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
+          "Tracks, cars, sounds and music of Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a "
+          "folder of yours.",
           own="Folder with the game or demo, or with its .zip"),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
           "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "

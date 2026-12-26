@@ -27,7 +27,7 @@ def test_without_data(tmp_path):
     assert seen == sorted(seen) and seen[-1] == 1
     files = disc(tmp_path)
     assert struct.unpack_from("<II", files["CATALOG.BIN"][1], 4) == (3, 3)
-    assert {"UI.BIN", "MUSIC.BIN", "TRACK02.BIN", "CAR02.BIN"} <= set(files) and "TRACK03.BIN" not in files
+    assert {"UI.BIN", "MUSIC.BIN", "CHASE.BIN", "CIVIL02.BIN", "POLICE00.BIN", "TRACK02.BIN", "CAR02.BIN"} <= set(files) and "TRACK03.BIN" not in files
     assert sorted(os.listdir(tmp_path)) == ["RedlineAtlas.cdi", "RedlineAtlas_GDI"]
     with pytest.raises(build.Cancelled):
         redline.build("", str(tmp_path), cancelled=lambda: True)
@@ -39,6 +39,8 @@ def test_folder_with_archive(tmp_path):
     (game / "fast").mkdir()
     (game / "fast" / "car.viv").write_bytes(own.viv({"car.fce": own.fce(False), "car00.tga": own.tga(128)}))
     own.write(tmp_path / "x" / "gamedata" / "trk009", 3)
+    (tmp_path / "x" / "gamedata" / "trk009" / "siren.bnk").write_bytes(own.bnk([own.wave(800)]))
+    (tmp_path / "x" / "gamedata" / "trk009" / "a.asf").write_bytes(own.piece(100, 1))
     with zipfile.ZipFile(game / "demo.zip", "w") as z:
         for n in os.listdir(tmp_path / "x" / "gamedata" / "trk009"):
             z.write(tmp_path / "x" / "gamedata" / "trk009" / n, "gamedata/trk009/" + n)
@@ -48,6 +50,7 @@ def test_folder_with_archive(tmp_path):
     redline.build(str(game), str(tmp_path / "out"), ["gdi"], line=lambda s: None)
     files = disc(tmp_path / "out")
     assert struct.unpack_from("<II", files["CATALOG.BIN"][1], 4) == (5, 4)
+    assert {"SOUNDS.BIN", "SONG02.BIN"} <= set(files)
     assert not list(tmp_path.rglob("outside.frd"))
     redline.build(str(game / "demo.zip"), str(tmp_path / "zip"), ["gdi"], line=lambda s: None)
     assert struct.unpack_from("<II", disc(tmp_path / "zip")["CATALOG.BIN"][1], 4) == (4, 3)
