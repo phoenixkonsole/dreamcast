@@ -22,7 +22,7 @@ constexpr Vec CRATER[] = {{232, 138}, {238, 166}, {236, 197}, {252, 170}, {214, 
 constexpr Vec MINES[] = {{234, 224}, {247, 224}, {236, 232}, {251, 236}, {243, 245}, {231, 238}, {238, 251}, {252, 248}, {248, 259}, {228, 230}, {256, 228}, {262, 256}, {224, 246}, {232, 262}, {264, 243}, {240, 260}};
 constexpr int PATHS = sizeof PATH / sizeof *PATH, TRENCHES = sizeof TRENCH / sizeof *TRENCH, COVERS = sizeof COVER / sizeof *COVER, CRATERS = sizeof CRATER / sizeof *CRATER, MINE_COUNT = sizeof MINES / sizeof *MINES;
 
-enum Kind : uint8_t { HEDGEHOG, LOG, TANK, BAGS, SEAWALL, WIRE, PILLBOX, REVET, CASEMATE, CRATES, GUN, WRECKED, SIGN, POST, KINDS };
+enum Kind : uint8_t { HEDGEHOG, LOG, TANK, BAGS, SEAWALL, WIRE, PILLBOX, REVET, CASEMATE, CRATES, GUN, WRECKED, SIGN, POST, STEELGATE, KINDS };
 struct Site { float x, y, yaw; int kind; };
 constexpr Site SITES[] = {
     // Sperren und Panzer, von Hand auf dem Weg des Spielers
@@ -50,6 +50,23 @@ constexpr Site SITES[] = {
     {230, 218.4f, 0, 5}, {235, 218.4f, 0, 5}, {245, 218.4f, 0, 5}, {250, 218.4f, 0, 5}, {255, 218.4f, 0, 5}, {260, 218.4f, 0, 5}, {265, 218.4f, 0, 5}, {270, 218.4f, 0, 5},
     {275, 218.4f, 0, 5}, {280, 218.4f, 0, 5}, {285, 218.4f, 0, 5}, {290, 218.4f, 0, 5}, {295, 218.4f, 0, 5}, {300, 218.4f, 0, 5}, {305, 218.4f, 0, 5}, {310, 218.4f, 0, 5},
     {315, 218.4f, 0, 5}, {240, 216, 0, 5},
+    // Drahtverhaue auf dem Strand, dazwischen Lücken
+    {219, 134.4f, 0.05f, 5}, {224, 134, -0.05f, 5}, {250.6f, 137.4f, 0.08f, 5}, {255.6f, 137.8f, 0.05f, 5}, {250.4f, 157, -0.06f, 5}, {255.4f, 156.7f, -0.05f, 5}, {217.6f, 168.4f, 0.03f, 5}, {222.6f, 168.6f, 0.04f, 5},
+    {250, 174.4f, 0.06f, 5}, {255, 174.8f, 0.08f, 5}, {220, 191, -0.05f, 5}, {225, 190.7f, -0.04f, 5}, {250.6f, 194, 0.04f, 5}, {255.6f, 194.3f, 0.06f, 5},
+    {126, 137.95f, -0.0f, 5}, {131, 136.8f, 0.02f, 5}, {136, 137.86f, -0.02f, 5}, {141, 135.68f, 0.04f, 5}, {161, 135.88f, 0.0f, 5}, {166, 135.57f, 0.01f, 5}, {171, 135.67f, 0.04f, 5}, {176, 137.98f, -0.02f, 5},
+    {196, 137.92f, 0.04f, 5}, {201, 136.93f, -0.04f, 5}, {206, 137.21f, 0.05f, 5}, {211, 135.58f, 0.02f, 5}, {267, 138.11f, 0.05f, 5}, {272, 137.7f, 0.02f, 5}, {277, 138.17f, -0.06f, 5}, {282, 136.14f, -0.02f, 5},
+    {302, 135.43f, 0.05f, 5}, {307, 135.46f, 0.02f, 5}, {312, 135.57f, -0.0f, 5}, {317, 137.09f, 0.04f, 5}, {337, 136.82f, 0.03f, 5}, {342, 137.27f, 0.05f, 5}, {347, 137.23f, -0.01f, 5}, {352, 135.48f, 0.06f, 5},
+    {126, 158.39f, 0.03f, 5}, {131, 159.17f, -0.03f, 5}, {141, 157.24f, 0.05f, 5}, {161, 157.46f, 0.04f, 5}, {166, 156.96f, 0.02f, 5}, {171, 156.42f, 0.03f, 5}, {176, 158.48f, 0.03f, 5}, {196, 157.83f, -0.05f, 5},
+    {201, 158.31f, -0.03f, 5}, {206, 159.1f, -0.03f, 5}, {211, 157.53f, 0.01f, 5}, {267, 158.46f, -0.0f, 5}, {272, 158.33f, -0.02f, 5}, {277, 158.25f, 0.02f, 5}, {307, 157.14f, -0.02f, 5}, {312, 156.98f, 0.04f, 5},
+    {337, 157.81f, -0.01f, 5}, {342, 157.84f, 0.03f, 5}, {347, 158.81f, -0.02f, 5}, {126, 172.89f, -0.04f, 5}, {136, 173.39f, 0.03f, 5}, {156, 171.99f, -0.0f, 5}, {161, 171.81f, -0.04f, 5}, {166, 172.15f, -0.04f, 5},
+    {171, 171.44f, -0.05f, 5}, {191, 173.45f, 0.05f, 5}, {196, 173.78f, -0.04f, 5}, {201, 172.92f, 0.01f, 5}, {267, 173.43f, 0.02f, 5}, {272, 172.99f, 0.05f, 5}, {297, 172.39f, -0.01f, 5}, {302, 172.3f, -0.05f, 5},
+    {307, 172.67f, -0.03f, 5}, {332, 174.0f, -0.03f, 5}, {342, 174.09f, -0.06f, 5}, {347, 173.94f, 0.02f, 5}, {126, 192.85f, -0.04f, 5}, {131, 192.87f, 0.06f, 5}, {136, 194.13f, 0.02f, 5}, {141, 191.41f, 0.03f, 5},
+    {161, 192.07f, -0.0f, 5}, {166, 191.41f, -0.05f, 5}, {171, 191.34f, 0.0f, 5}, {176, 193.19f, -0.04f, 5}, {196, 193.34f, -0.03f, 5}, {201, 193.59f, 0.05f, 5}, {206, 193.03f, -0.02f, 5}, {211, 192.1f, 0.03f, 5},
+    {267, 193.06f, -0.02f, 5}, {272, 193.42f, -0.01f, 5}, {282, 192.23f, 0.03f, 5}, {302, 192.43f, -0.02f, 5}, {307, 192.66f, -0.04f, 5}, {312, 191.84f, -0.05f, 5}, {317, 193.86f, -0.05f, 5}, {337, 192.94f, -0.02f, 5},
+    {342, 193.56f, 0.03f, 5}, {347, 193.59f, 0.05f, 5}, {352, 191.96f, 0.03f, 5},
+    // Stahltore im flachen Wasser, weitere Panzersperren auf dem Weg
+    {228, 119.6f, -1.5f, 14}, {247.5f, 119.2f, -1.65f, 14}, {209.5f, 117.8f, -1.5f, 14}, {263.5f, 118.4f, -1.6f, 14}, {283, 118, -1.5f, 14}, {190, 118.6f, -1.62f, 14}, {172.6f, 119, -1.5f, 14}, {311.5f, 118.3f, -1.6f, 14}, {331, 118.6f, -1.52f, 14}, {154.8f, 118.5f, -1.6f, 14}, {136.6f, 118.4f, -1.55f, 14}, {349, 118.7f, -1.6f, 14},
+    {241.5f, 131.5f, 0.4f, 0}, {233.6f, 154.6f, 1.9f, 0}, {247.6f, 164.8f, 0.7f, 0}, {226.8f, 199.4f, 2.2f, 0}, {248, 201.5f, 0.9f, 0}, {236.6f, 186.8f, 1.4f, 0}, {217, 143, 2.6f, 0}, {262.6f, 150.6f, 0.5f, 0}, {214.5f, 176, 1.2f, 0}, {259.6f, 184.6f, 2.4f, 0}, {210.8f, 190.5f, 0.6f, 0}, {268.6f, 172.4f, 1.7f, 0},
     // Minenschilder am weißen Band
     {233, 225, -1.4f, 12}, {250, 233, -1.7f, 12}, {229, 246, -1.5f, 12}, {262, 250, -1.6f, 12}, {214, 232, -1.6f, 12}, {278, 238, -1.5f, 12},
     // Bunker an der Kante: Schießscharte zum Meer
@@ -84,6 +101,13 @@ constexpr int BOATS = 11, NESTS = 4, CREW = 26, GIS = BOATS * CREW, GRENADIERS =
 struct Boat { Vec pos; float yaw = 0, ramp = 0, clock = 0, start = 0, sink = 0; bool doomed = false; uint8_t out = 0, state = 0; };        // ramp: 0 zu, 1 liegt; state: 0 fährt an, 1 liegt am Strand, 2 fährt zurück
 struct Nest { Vec at; float yaw = 0, cool = 0; bool alive = true; };
 struct Fount { Vec pos; float age = 9, size = 1; bool wet = false; };       // Einschlag: Säule aus Sand oder Wasser
+constexpr int SPURTS = 28, TRAILS = 14, CHUNKS = 12, DOGS = 4;
+struct Spurt { Vec pos; float age = 9; bool wet = false; };                 // Einschlag einer einzelnen Kugel
+struct Trail { Vec a, b; float age = 9; };                                  // Kugel unter Wasser, zieht Blasen hinter sich her
+struct Chunk { Vec pos, vel; float turn = 0, age = 99; uint8_t kind = 0; bool still = false; };      // abgerissen: 0 Bein, 1 Arm, 2 Gewehr
+struct Dog { Vec pos; float yaw = 0, speed = 0, phase = 0, fall = 0, health = 0, cool = 0, wait = 0, leap = 0, side = 1, stuck = 0; bool active = false; };
+constexpr float FLIGHT = .7f, RISE = 4.9f, SURFACE = 6.3f, THROWN = 4.3f;     // Sturz über Bord: Eintauchen, Auftauchen; Zeit bis dahin
+constexpr Vec DEEP{244.6f, 106.2f}, OUT_AT{243.4f, 110.8f};                  // tiefes Loch neben dem Boot; hier fasst der Spieler wieder Fuß
 struct Shell { Vec at; float fuse = -1; };                                  // Werfergranate, pfeift vorher
 enum Arm : uint8_t { M16, GARAND, THOMPSON };
 struct Gun { int clip; float pace, reload, wide, power; };
@@ -101,7 +125,7 @@ constexpr Card OUTRO[] = {
     {"Dann ist es heiß.\nFarne. Harz. Fauliges Wasser.\nDiesen Geruch kennen wir."},
     {"Wir sind zurück, wo alles anfing.\nNur stehen jetzt zwei Sonnen am Himmel."},
     {"Eine davon wird größer."},
-    {"Vorlagen in Kapitel 6 (CC BY 4.0, verändert):\nHerdyn, Armored Wave, Raymond, Tactical_Beard,\nL. Virolainen, Danya, Killian_Delias,\nKelisei Ventura, mudroljub, avhatar"},
+    {"Vorlagen in Kapitel 6 (CC BY 4.0, verändert):\nHerdyn, Armored Wave, Raymond, Tactical_Beard,\nL. Virolainen, Danya, Killian_Delias,\nKelisei Ventura, mudroljub, avhatar,\nPaleo Modelist"},
     {"SPALTZEIT\nEnde von Kapitel 6"},
 };
 constexpr Line PRAYER{"Pfc. Weiss", "Der Herr ist mein Hirte, mir wird nichts mangeln … mir wird nichts mangeln …"};
@@ -111,7 +135,10 @@ constexpr Line RIFLES{"Lt. Callahan", "Ihr zwei! Wo sind eure Gewehre? Nehmt die
 constexpr Line ORDERS{"Lt. Callahan", "Eine Minute! Raus und weg von der Rampe! Nicht stehen bleiben! Wer am Wasser liegen bleibt, stirbt!"};
 constexpr Line CLOSE{"Bootsführer", "Dreißig Sekunden! Gott mit euch!"};
 constexpr Line GATE{"Lt. Callahan", "Rampe!"};
-constexpr Line OUT{"Sgt. Whitlock", "Raus, Brandt! Runter ins Wasser! Beweg dich!"};
+constexpr Line OUT{"Sgt. Whitlock", "Nicht nach vorn! Über die Seite, Brandt! Über die Seite!"};
+constexpr Line ASHORE{"Sgt. Whitlock", "Brandt! Atmen! Du lebst! Und jetzt raus aus dem Wasser!"};
+constexpr Line TORN{"Sgt. Whitlock", "Sieh nicht hin! Du kannst ihnen nicht helfen! Weiter!"};
+constexpr Line HOUNDS{"Cpl. Moreno", "Hunde! Sie hetzen die Hunde auf uns!"};
 constexpr Line HEDGES{"Sgt. Whitlock", "Hinter die Sperren! Von da nehmen wir das nächste Loch!"};
 constexpr Line BELT{"Sgt. Whitlock", "Er lädt nach! Jetzt! Lauf!"};
 constexpr Line DOWN{"Sgt. Whitlock", "Er hat dich! Runter!"};

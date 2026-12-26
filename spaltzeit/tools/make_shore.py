@@ -193,6 +193,9 @@ def nature():
 
 
 def uniforms():
+    dog = np.asarray(art("hund").convert("RGB")).astype(float) / 255
+    dog = np.where(dog[..., 2:] > dog[..., :1], dog.mean(2, keepdims=True) * (1.02, .98, .92), dog)      # kein blauer Schimmer im Fell
+    A.texture("hund", rgb(np.clip(dog * 1.18 + .012, 0, 1)).resize((256, 256), Image.LANCZOS), 0, vq=True)
     a = np.asarray(art("gi").convert("RGB")).astype(float) / 255 * 1.25
     skin = smooth(.06, .16, a[..., 0] - a[..., 2] - .15 * a[..., 0])[..., None] * smooth(.25, .4, a[..., 0])[..., None]
     g = a.mean(2, keepdims=True)
@@ -543,7 +546,26 @@ def small():
     beam(post, (0, 0, -.3), (.04, .03, 1.3), .12, .12, PLANK, (.66, .62, .55))
     for z in (.55, .95):
         beam(post, (0, 0, z), (6.0, .5, z + .02), .018, .018, STEEL, (.7, .6, .5))
-    return {"shlog0": [(THINGS, 0, log)], "shsign0": [(THINGS, 0, sign)], "shpost0": [(THINGS, 0, post)]}
+    return {"shlog0": [(THINGS, 0, log)], "shsign0": [(THINGS, 0, sign)], "shpost0": [(THINGS, 0, post)], "steelgate0": gate(True), "steelgate1": gate(False)}
+
+
+def gate(fine):
+    """Stahltor aus Winkeleisen gegen Landungsboote, Schauseite zum Meer (+x), hinten abgestützt."""
+    m = Mesh()
+    c, d = (.62, .56, .50), (.46, .40, .35)
+    for y in (-1.45, -.5, .5, 1.45) if fine else (-1.45, 0, 1.45):
+        beam(m, (0, y, -.3), (0, y, 2.35), .11, .11, STEEL, c)
+    for z in (.25, .95, 1.65, 2.3) if fine else (.3, 1.3, 2.3):
+        beam(m, (.05, -1.5, z), (.05, 1.5, z), .09, .09, STEEL, d if z < 1 else c)
+    for y in (-1.45, 1.45):
+        beam(m, (0, y, 2.2), (-2.1, y * .9, -.2), .10, .10, STEEL, d)
+        if fine:
+            beam(m, (0, y, .3), (-1.95, y * .9, .02), .10, .10, STEEL, d)
+    if fine:
+        beam(m, (.04, -1.45, .3), (.04, 1.45, 2.25), .07, .07, STEEL, d)
+        for y in (-1.0, 0, 1.0):                             # obenauf Tellerminen
+            lathe(m, (.02, y, 2.34), (.02, y, 2.46), [(0, 0), (0, .17), (.7, .15), (1, .05), (1, 0)], 8, STEEL, (.72, .70, .62))
+    return [(THINGS, 0, m)]
 
 
 def join(name, *more):
@@ -627,6 +649,8 @@ def terrain():
         d = np.hypot(X - x, Y - y)
         pits = np.minimum(pits, d / r)
         H += np.where(d < r * 1.6, (-2.0 if big else -1.55) * smooth(1, .3, d / r) + (.55 if big else .30) * np.exp(-((d / r - 1.12) / .22) ** 2), 0)
+    d = np.hypot(X - 245, Y - 106)                           # hier geht der Spieler über Bord: eine Bombe hat das tief ausgehoben
+    H = np.minimum(H, H * smooth(3, 6, d) - 3.1 * smooth(6, 3, d))
     H = np.where(Y > 122, np.maximum(H, -.95), H)            # vollgelaufene Trichter: man watet, ertrinkt aber nicht
     for x in np.arange(GUN_AT[0] - 40, GUN_AT[0] + 42, 5):   # die Bomber haben die Ebene umgepflügt
         if abs(x - GUN_AT[0]) > 12:
@@ -760,6 +784,22 @@ def sounds():
         q = a[:-x].copy()
         q[:x] = q[:x] * w + a[-x:] * w[::-1]
         return q
+    t = T(5.4)                                               # unter Wasser: alles dumpf, der eigene Puls, Blasen, ferne Einschläge
+    deep = band(white(t), 30, 170) * 3.2 * (.7 + .3 * np.sin(t * 2.1)) + band(white(t), 500, 900) * .10
+    for at in np.arange(.35, 5.2, .74):                      # Herzschlag
+        for off, w in ((0, 1.0), (.21, .7)):
+            q = t - at - off
+            deep += np.where(q > 0, np.sin(2 * np.pi * (48 + 30 * np.exp(-np.maximum(q, 0) * 30)) * q) * np.exp(-np.maximum(q, 0) * 15) * 2.1 * w, 0)
+    for k in range(34):                                      # Blasen steigen: kurze Töne, die nach oben ziehen
+        at, f0 = r.uniform(0, 1) ** 1.6 * 4.6, r.uniform(260, 760)
+        q = np.maximum(t - at, 0)
+        deep += np.where(t > at, np.sin(2 * np.pi * (f0 * q + f0 * 2.6 * q * q)) * np.exp(-q * 26) * r.uniform(.3, .9), 0)
+    for at in (1.7, 3.3, 4.4):
+        q = np.maximum(t - at, 0)
+        deep += np.where(t > at, band(white(t), 35, 140) * 9 * np.exp(-q * 6), 0)
+    save("beneath", np.tanh(deep * .8), -12, .5)
+    t = T(3.6)                                               # Ohrensausen nach dem Einschlag
+    save("ringing", (np.sin(2 * np.pi * 3130 * t) + .6 * np.sin(2 * np.pi * 3171 * t) + .25 * np.sin(2 * np.pi * 1890 * t)) * np.exp(-t * .9) * np.minimum(t * 8, 1), -20, .8)
     t = T(6.0)                                               # Brandung und Wind
     swell = .45 + .55 * np.sin(np.pi * (t / 2.87 % 1)) ** 2
     save("brandung", close(band(white(t), 250, 2600) * swell + band(white(t), 60, 300) * 1.2 + band(white(t), 1500, 4500) * .35 * swell ** 3), -17, 0)

@@ -333,6 +333,7 @@ inline Input playShore(const Game &g) {
     };
     if (m.armed && g.beach >= GAP) {
         for (const Soldier &f : g.foe) if (f.active && f.health > 0 && !f.ours && f.fight) consider(f.pos + Vec{0, 0, 1.15f - f.crouch * .45f});
+        for (const Dog &d : g.dog) if (d.active && d.health > 0 && d.wait <= 0) consider(d.pos + Vec{0, 0, .5f});
         for (int k = GIS; k < GIS + GRENADIERS; ++k) if (const Extra &e = g.extra[k]; e.active && e.fall <= 0) consider(e.pos + Vec{0, 0, e.mode == 2 ? .4f : .95f});
     }
     if (enemy && g.beach != FUSE && !(g.beach == BUNKER && g.fuse >= 0)) {
@@ -354,7 +355,7 @@ inline Input playShore(const Game &g) {
             const bool safe = k > 0 && flat(m.pos, COVER[k - 1]) < 1.6f;
             in.forward = safe && (g.firing() || m.health < 40) ? 0 : 1;
             in.crouch = in.forward == 0;
-            if (g.beach == LANDING && m.pos.y < 112) next = {240, 113};
+            if (g.beach == LANDING && m.pos.y < 113) next = {243, 115};
         } else in.forward = 1;
         if (g.beach == WALL && !g.carrying && m.pos.y > 211 && (g.firing() || m.health < 70)) { in.forward = 0; in.crouch = true; }
         if (g.beach == WALL && g.carrying && flat(m.pos, TORPEDO) < 2.2f && (g.firing() || m.health < 42)) { in.forward = 0; in.crouch = true; }

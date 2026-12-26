@@ -48,8 +48,9 @@ sprengt die Kirche, in deren Feuer der nächste Spalt steht. Dahinter: Diesel un
 Salzwasser. Das ist gebaut und spielbar.
 
 **6 Der Strand.** Omaha Beach am Morgen des 6. Juni 1944. Im Landungsboot
-betet jemand, dann fällt die Rampe. Durch die Brandung und von Deckung zu
-Deckung, solange das MG nachlädt, bis an die Ufermauer. Eine Sprengladung
+betet jemand, dann fällt die Rampe, und die vorderen Reihen sterben, bevor sie
+einen Schritt tun. Brandt stürzt über Bord in rotes Wasser, Kugeln ziehen
+Blasenspuren durch die Sinkenden. Danach von Deckung zu Deckung, solange das MG nachlädt, bis an die Ufermauer. Eine Sprengladung
 öffnet den Draht, ein weißes Band führt durch das Minenfeld, oben warten Graben,
 MG-Nest und Geschützbunker. Leutnant Falk hört darin seit drei Nächten den Spalt
 brüllen. Nach der Sprengung den Gegenangriff mit dem eroberten MG aufhalten.

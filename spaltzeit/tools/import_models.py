@@ -269,6 +269,16 @@ MODELS.update({
 })
 
 
+# Kapitel 6: Wachhund, dieselbe Knochenfolge wie beim Pferd
+DOG_HIND = [(-.05, .15, -1.07), (.03, .16, -1.28), (-.385, .17, -1.52), (-.39, .17, -1.80)]
+DOG_FORE = [(.78, .12, -1.08), (.75, .14, -1.27), (.813, .14, -1.52), (.85, .14, -1.80)]
+MODELS["hund"] = dict(
+    file="2f9986e6", turn=180, shift=(0, -.073, 0), scale=1, unit=.53, origin=(.32, 0, -1.83), size=512, drop=["Object_43", "Object_7="], teeth={}, levels=(1700, 800, 360, 140), keep=(4, 5), voxel=.02, gain=1.9, saturation=1.0,
+    bones=[((-.17, 0, -1.0), (.281, 0, -.98), UP), ((.281, 0, -.98), (.732, 0, -.96), UP), ((.732, 0, -.92), (.83, 0, -.76), UP), ((.83, 0, -.76), (.92, 0, -.62), UP),
+           ((.92, 0, -.62), (1.0, 0, -.49), UP), ((1.0, 0, -.49), (1.34, 0, -.50), UP)]
+    + [((-.22 - k * .03, 0, -1.0 - k * .03), (-.25 - k * .03, 0, -1.03 - k * .03), UP) for k in range(5)]
+    + [(c[k], c[k + 1], FRONT) for c in (DOG_HIND, mirror(DOG_HIND), DOG_FORE, mirror(DOG_FORE)) for k in range(3)], mouth=None)
+
 # Waffen: nach der Drehung zeigt der Lauf nach +x. `origin` liegt über dem Abzug,
 # `cut` wirft Flächen nach ihrer Lage weg (Meter, vom Ursprung aus).
 WEAPONS = {
@@ -458,7 +468,7 @@ def load(cfg):
         bpy.context.view_layer.update()
     if cfg.get("retouch"):
         cfg["retouch"](next(i for i in bpy.data.images if i.size[0] == 1024))
-    M = Matrix.Scale(cfg["scale"], 4) @ Matrix.Rotation(math.radians(cfg["turn"]), 4, "Z")
+    M = Matrix.Translation(cfg.get("shift", (0, 0, 0))) @ Matrix.Scale(cfg["scale"], 4) @ Matrix.Rotation(math.radians(cfg["turn"]), 4, "Z")
     if "axis" in cfg:                               # Langes gerade auf +x legen, `axis` sagt ungefähr, wo vorn ist
         P = np.concatenate([[(o.matrix_world @ v.co)[:] for v in o.data.vertices] for o in bpy.data.objects if o.type == "MESH" and not any(d in o.name for d in cfg["drop"])])
         c = P.mean(0)
@@ -472,7 +482,7 @@ def load(cfg):
     for o in list(bpy.data.objects):
         if o.type != "MESH":
             continue
-        if any(d in o.name for d in cfg["drop"]):
+        if any(d in o.name + "=" for d in cfg["drop"]):
             bpy.data.objects.remove(o)
             continue
         if o.name.startswith("Icosphere") or not o.data.polygons:

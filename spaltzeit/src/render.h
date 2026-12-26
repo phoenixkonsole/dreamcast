@@ -75,3 +75,5 @@ bool visible(Vec center, float radius);
 void drawDino(const Dino &d, float time);
 void drawSoldier(const Soldier &m, float time, const Heli &heli);
 void drawRider(const Rider &r, float time);
+void drawDog(const shore::Dog &d, float time);
+void drawLimb(Vec at, Vec x, Vec z, int kind, float light);     // 0 Unterschenkel, 1 Unterarm

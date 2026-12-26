@@ -84,7 +84,7 @@ void Game::travel(Act a) {
     } else if (a == DDAY) {
         using namespace shore;
         static Block built[SITE_COUNT + 16];
-        static constexpr float half[KINDS][3] = {{.8f, .8f, 1.3f}, {}, {3.1f, 1.35f, 2.3f}, {.95f, .36f, .85f}, {2.5f, .35f, 1.35f}, {2.5f, .5f, .3f}, {3.4f, 2.2f, 3.5f}, {2.5f, 1.2f, .75f}, {}, {.6f, .4f, .5f}, {1.3f, 1.0f, 1.6f}, {5.4f, 1.7f, 1.7f}, {}, {}};
+        static constexpr float half[KINDS][3] = {{.8f, .8f, 1.3f}, {}, {3.1f, 1.35f, 2.3f}, {.95f, .36f, .85f}, {2.5f, .35f, 1.35f}, {2.5f, .5f, .3f}, {3.4f, 2.2f, 3.5f}, {2.5f, 1.2f, .75f}, {}, {.6f, .4f, .5f}, {1.3f, 1.0f, 1.6f}, {5.4f, 1.7f, 1.7f}, {}, {}, {1.5f, .45f, 2.4f}};
         auto put = [&](float x, float y, float yaw, float along, float across, float h, float top = 1e9f) { built[n++] = {x, y, cosf(yaw), sinf(yaw), along, across, h, top}; };
         const Site *last = nullptr;
         for (const Site &q : SITES) {
@@ -441,6 +441,7 @@ void Game::movePlayer(const Input &in, float dt) {
     }
     world.push(next, .4f);
     float moved = flat(next, me.pos), floor = world.height(next.x, next.y);
+    if (act == DDAY) floor = fmaxf(floor, -1.2f);      // im tiefen Wasser schwimmt er
     me.pos.x = next.x;
     me.pos.y = next.y;
     if (me.grounded && in.jump) { me.fall = 4.6f; me.grounded = false; }
@@ -532,7 +533,9 @@ void Game::shoot() {
         const float along = dot(c - o, dir);
         if (along > 0 && along < hit && length(c - o - dir * along) < .45f) { hit = along; far = &e; man = nullptr; }
     }
+    shore::Dog *beast = act == DDAY ? dogHit(o, dir, hit, 0) : nullptr;
     Vec at = o + dir * hit;
+    if (beast) { beast->health -= gun.power; smoke(at, {0, 0, .4f}, .35f, .3f, 0xff8a2418); return; }
     if (far) { far->fall = .01f; ++foesDown; smoke(at, {0, 0, .4f}, .35f, .3f, 0xff8a2418); return; }
     if (act == DDAY && ++shots % 3 == 0) streak(o + dir * 2, at, true);
     if (act == NIGHT && ++shots % 3 == 0) streak(o + dir * 2, at, true);

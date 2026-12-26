@@ -70,7 +70,7 @@ static void strips(const std::vector<Dot> &v, const uint16_t *w, const Picture *
 namespace gfx {
 Vec camera;
 const Soldier *closest;
-bool pale, sabres, modern;
+bool pale, sabres, modern, cramped;
 float shadowReach = 40;
 float fine = 1e9f;
 float ease = 1;
@@ -93,7 +93,7 @@ static const char *const RIGS[G_COUNT] = {"raptor", "tyrant", "longneck", "soldi
     "head_whitlock", "head_ruiz", "head_kowalski", "head_dale", "head_miller", "head_enemy_a", "head_enemy_b", "head_warrior_a", "head_warrior_b", "head_priest"};
 static const bool landing = getenv("LANDUNG");      // Kapitel 6
 static bool coated;                     // Kapitel 5: das Netz des Ritters ist dort der Rotrock
-static std::vector<uint8_t> &rigData(Model m) { static std::vector<uint8_t> d[G_COUNT]; if (d[m].empty()) d[m] = read(RD + "/" + (landing && m == G_KNIGHT ? "landser" : landing && m == G_ARTUS ? "gi" : landing && m == G_NORMAN ? "leutnant" : coated && m == G_KNIGHT ? "redcoat" : RIGS[m]) + ".skn"); return d[m]; }
+static std::vector<uint8_t> &rigData(Model m) { static std::vector<uint8_t> d[G_COUNT]; if (d[m].empty()) d[m] = read(RD + "/" + (landing && m == G_KNIGHT ? "landser" : landing && m == G_ARTUS ? "gi" : landing && m == G_HORSE ? "hund" : landing && m == G_NORMAN ? "leutnant" : coated && m == G_KNIGHT ? "redcoat" : RIGS[m]) + ".skn"); return d[m]; }
 const Bind *skeleton(Model m, int &bones) { auto &d = rigData(m); memcpy(&bones, &d[4], 4); return reinterpret_cast<const Bind *>(&d[12]); }
 void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool) {
     auto &d = rigData(m);
@@ -118,7 +118,7 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool) {
                 n[in->point] += dot(unit(p.x) * float(in->nx) + unit(p.y) * float(in->ny) + unit(p.z) * float(in->nz), SUN) / 127;
             }
             for (uint32_t i = 0; i < points; ++i) { v[i].u = uv[i * 2]; v[i].v = uv[i * 2 + 1]; v[i].l = fminf((fmaxf(n[i] * .8f + .12f, 0) + .5f + .1f * n[i]) * light, 1.3f); }
-            strips(v, s, &picture(landing && mat == M_KNIGHT ? "landser" : landing && mat == M_ARTUS ? "gi" : coated && m == G_KNIGHT ? mat == M_KNIGHT ? "redcoat" : mat == M_ARTUS ? "militia" : "continental" : RIGS[m]));
+            strips(v, s, &picture(landing && mat == M_KNIGHT ? "landser" : landing && mat == M_ARTUS ? "gi" : landing && mat == M_HORSE ? "hund" : coated && m == G_KNIGHT ? mat == M_KNIGHT ? "redcoat" : mat == M_ARTUS ? "militia" : "continental" : RIGS[m]));
             return;
         }
         w = reinterpret_cast<const uint32_t *>(s + words);
@@ -184,7 +184,12 @@ int main(int argc, char **argv) {
         m.ready = v[1]; m.draw = v[2]; m.swing = v[3]; m.cut = uint8_t(v[4]); m.guard = v[5]; m.stun = v[6]; m.speed = v[7]; m.phase = v[8]; m.fall = v[9];
         closest = v[10] < 4 ? &m : nullptr;
         const std::string n = kind;
-        if (n == "reiter" || n == "koenig") {
+        if (n == "bein" || n == "arm") drawLimb(at + Vec{0, 0, .6f}, {0, 1, 0}, {0, 0, 1}, n == "arm", 1);
+        else if (n == "hund") {
+            shore::Dog d;
+            d.active = true; d.pos = at; d.health = v[9] > 0 ? 0 : 60; d.fall = v[9]; d.speed = v[7]; d.phase = v[8]; d.leap = v[5];
+            drawDog(d, 3);
+        } else if (n == "reiter" || n == "koenig") {
             Rider r;
             r.active = true; r.pos = at; r.speed = v[7]; r.phase = v[8]; r.sink = v[6]; r.king = n == "koenig";
             if (r.sink > 0) r.pos.z = -r.sink * 2.6f;

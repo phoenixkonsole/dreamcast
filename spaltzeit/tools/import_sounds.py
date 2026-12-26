@@ -119,3 +119,8 @@ save("neigh", cut(speed(read(P + "zebra.ogg"), .82), .15, 1.7, .3), drive=1.2)
 crowd = [read(Y + f) for f in ("3yell16.wav", "yell10.wav", "3grunt5.wav")]
 save("cheer", blend(*[(cut(speed(crowd[k % 2], .8 + .07 * k), .2, 1.1, .5), .05 * k, .6) for k in range(7)]), .8, 1.3)
 save("wind", loop(read(P + "wind3.wav"), 4.6), .7)
+# Wachhunde für Kapitel 6: bellen, knurren, aufjaulen
+D = "hund/"
+save("hound", blend((hit(D + "a/Dog/Dog Bark.wav", .36, .84), 0, 1), (hit(D + "a/Dog/Dog Bark 2.wav", .34, .88), .33, .95)), drive=1.8)
+save("gnarl", blend((hit(D + "b/dog/dog-snarl.flac", .7, .86), 0, 1), (hit(D + "c/growl.ogg", .6, .8), .18, .8)), drive=1.8)
+save("yelp", speed(cut(read(D + "a/Dog/Sad Dog.wav"), .93, .62), 1.5), drive=1.4)

@@ -28,7 +28,7 @@ sfxhnd_t sfx[SOUNDS], ambient, hum, rotor, blaze, drum, wind, din, market;
 int ambientChannel = -1, humChannel = -1, rotorChannel = -1, blazeChannel = -1, drumChannel = -1, dinChannel = -1, marketChannel = -1;
 
 constexpr int LOOPING = 8, TONES = SOUNDS + LOOPING;
-constexpr const char *SFX[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap", "bowshot", "thunk", "shout", "chant", "bolts", "tearing", "clash", "block", "cut", "horn", "crack", "splash", "gallop", "neigh", "cheer", "bells", "creak", "stepstone", "stepsnow", "musketshot", "muskets", "ramrod", "cannonshot", "shell", "garandshot", "ping", "tommyshot", "karshot", "mgburst", "rampfall", "plane"};
+constexpr const char *SFX[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap", "bowshot", "thunk", "shout", "chant", "bolts", "tearing", "clash", "block", "cut", "horn", "crack", "splash", "gallop", "neigh", "cheer", "bells", "creak", "stepstone", "stepsnow", "musketshot", "muskets", "ramrod", "cannonshot", "shell", "garandshot", "ping", "tommyshot", "karshot", "mgburst", "rampfall", "plane", "hound", "gnarl", "yelp", "beneath", "ringing"};
 struct Loop { const char *name; sfxhnd_t *handle; } LOOPS[] = {{"ambient", &ambient}, {"rift", &hum}, {"rotor", &rotor}, {"fire", &blaze}, {"drums", &drum}, {"wind", &wind}, {"din", &din}, {"market", &market}};
 bool kept[TONES];                  // aus dem gemeinsamen Paket, bleibt im Tonspeicher
 int loaded;                             // Kapitel im Speicher
@@ -124,10 +124,11 @@ void followSound(int &channel, sfxhnd_t h, float volume) {
 void playSounds() {
     size_t length;
     const char *want = score::track(game);
-    music::play(want ? asset(want, length) : nullptr, score::level(game));
+    const float clear = 1 - .85f * game.deaf;            // taube Ohren und unter Wasser
+    music::play(want ? asset(want, length) : nullptr, score::level(game) * clear);
     // Getöse der Schlacht und das Leben auf dem Markt
     const bool play = game.screen == Game::PLAY, field = play && game.act == Game::ICE && game.lake >= ice::MELEE && game.lake <= ice::BREAKING, front = play && game.act == Game::WAR && game.field >= war::HOLD && game.field <= war::VILLAGE, coast = play && game.act == Game::DDAY, storm = play && game.act == Game::CITY && game.town >= city::ALARM && game.town <= city::STREET;
-    followSound(dinChannel, din, coast ? game.beach == shore::BOAT ? .45f : game.beach == shore::HOLD ? .3f : game.beach >= shore::OPEN ? .1f : game.beach >= shore::TRENCHES_ ? .35f : .7f : field ? .8f : front ? game.field == war::WOODS || game.field == war::BATTERY ? .35f : .6f : !storm ? 0 : game.town == city::RAMPART ? .75f : game.town == city::BREACH ? .6f : .3f);
+    followSound(dinChannel, din, coast ? game.beach == shore::BOAT ? .45f : game.beach == shore::HOLD ? .3f : game.beach >= shore::OPEN ? .1f : game.beach >= shore::TRENCHES_ ? .35f : .7f * clear : field ? .8f : front ? game.field == war::WOODS || game.field == war::BATTERY ? .35f : .6f : !storm ? 0 : game.town == city::RAMPART ? .75f : game.town == city::BREACH ? .6f : .3f);
     followSound(marketChannel, market, play && game.act == Game::CITY && game.town <= city::FEAST ? clamp(1.05f - flat(game.me.pos, city::MARKET) / 70, 0, .7f) : 0);
     loopSound(ambientChannel, wind != SFXHND_INVALID ? wind : ambient, wind != SFXHND_INVALID ? 120 : 105);     // im Winter schweigt der Dschungel
     const bool vale = game.act == Game::VALLEY, tear = (game.act == Game::WAR || coast) && game.tearSize > 0;
@@ -143,7 +144,7 @@ void playSounds() {
     followSound(blazeChannel, blaze, (on || siege) && !game.riding() ? 1.1f - close / 26 : 0);
     for (int k = 0; k < game.heardCount; ++k) {
         const Heard &h = game.heard[k];
-        float volume = h.loud, pan = 128;
+        float volume = h.loud * (h.sound == BENEATH || h.sound == RINGING ? 1 : clear), pan = 128;
         if (h.world) {
             Vec to = h.at - game.eye();
             float d = sqrtf(to.x * to.x + to.y * to.y);
@@ -894,7 +895,20 @@ const ShoreStop SHORE_STOPS[] = {
     {"boot3", shore::BOAT, {}, -1.3f, .06f, 12, 2},
     {"boot4", shore::BOAT, {}, 1.57f, .04f, 24, 2},
     {"rampe", shore::LANDING, {}, 1.57f, .02f, 1.3f, 2},
-    {"brandung", shore::LANDING, {240, 112}, 1.57f, .02f, 3, 0},
+    {"rampe2", shore::LANDING, {}, 1.57f, .0f, 2.7f, 2},
+    {"rampe3", shore::LANDING, {}, 1.57f, -.12f, 3.9f, 2},
+    {"bord", shore::LANDING, {}, 0, 0, 4.75f, 11},
+    {"tief1", shore::LANDING, {}, 0, 0, 6.9f, 11},
+    {"tief2", shore::LANDING, {}, 0, 0, 8.6f, 11},
+    {"tief3", shore::LANDING, {}, 0, 0, 10.1f, 11},
+    {"brandung", shore::LANDING, {}, 0, 0, 11.2f, 11},
+    {"granate", shore::BEACH, {1, 0}, 0, 0, 1.75f, 12},
+    {"granate2", shore::BEACH, {2, 0}, 0, 0, .45f, 12},
+    {"granate3", shore::BEACH, {2, 0}, 0, 0, 1.4f, 12},
+    {"arm", shore::BEACH, {4, 0}, 0, 0, 1.5f, 12},
+    {"hunde", shore::GAP, {1, 0}, 0, 0, 1.6f, 13},
+    {"hunde2", shore::GAP, {1, 0}, 0, 0, 2.5f, 13},
+    {"hunde3", shore::TRENCHES_, {}, 0, 0, 2.1f, 13},
     {"strand1", shore::BEACH, {238, 120}, 1.57f, .03f, 6, 0},
     {"strand2", shore::BEACH, {246, 146}, 1.3f, .03f, 9, 0},
     {"strand3", shore::BEACH, {238, 165}, 1.9f, .03f, 9, 0},
@@ -933,7 +947,7 @@ void visitShore() {
         game.reset();
         game.screen = Game::PLAY;
         game.beginShore(s.stage);
-        const bool still = s.wait == 0, acted = s.pose == 11, aboard = s.pose == 2;
+        const bool still = s.wait == 0, acted = s.pose >= 11, aboard = s.pose == 2;
         gfx::adapt = true;
         auto hold = [&] {
             game.me.health = 100;
@@ -946,10 +960,13 @@ void visitShore() {
         };
         hold();
         const int from = game.beach;
+        if (s.pose >= 12) for (int k = 0; k < 2400 && game.phase < int(s.at.x); ++k) { game.step(play(game), 1 / 30.f); hold(); }
         for (int k = 0; k < int(s.wait * 30); ++k) {
             Input in;
             in.fire = game.me.gunner && k % 40 < 12;
-            game.step(acted ? play(game) : in, 1 / 30.f);
+            if (acted) in = play(game);
+            if (s.pose == 13) in.fire = false;
+            game.step(in, 1 / 30.f);
             hold();
             if (game.beach != from) break;
         }
@@ -972,7 +989,7 @@ void visitShore() {
         }
         const int stage = game.beach;
         measure(s.name, [&](int, bool) {
-            if (still) game.time += .02f; else { game.step(acted ? play(game) : Input{}, acted ? .001f : .004f); hold(); }
+            if (still) game.time += .02f; else { Input in = acted ? play(game) : Input{}; if (s.pose == 13) in.fire = false; game.step(in, acted ? .001f : .004f); hold(); }
             game.beach = shore::Stage(stage);
             if (s.pose == 1 || s.pose == 4) game.me.zoom = 1;
             if (s.pose == 3 || s.pose == 5) game.me.reload = shore::ARMS[game.me.arm].reload * .62f;

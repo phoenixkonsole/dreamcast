@@ -98,6 +98,7 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Panzer (Ketten ergänzt) (Kapitel 6) | [Hybrid Sherman Firefly](https://sketchfab.com/3d-models/hybrid-sherman-firefly-67d31315d8ef40e1bc115931ecfc9c4d) | [Kelisei Ventura](https://sketchfab.com/frankestudios71) |
 | Jagdbomber (Kapitel 6) | [Republic P-47 Thunderbolt](https://sketchfab.com/3d-models/republic-p-47-thunderbolt-8abfbb19897e4c4caa53a2d1c9642b9f) | [mudroljub](https://sketchfab.com/mudroljub) |
 | Munitionskisten (Kapitel 6) | [Ammo Crate PBR](https://sketchfab.com/3d-models/ammo-crate-pbr-4c1ae64a96934083b0250752cac78595) | [avhatar](https://sketchfab.com/avhatar) |
+| Wachhund (Kapitel 6) | [dog](https://sketchfab.com/3d-models/dog-2f9986e6ba4345fdabf71ed43c1086dd) | [Paleo Modelist](https://sketchfab.com/victory_) |
 
 Bezogen über [Objaverse](https://huggingface.co/datasets/allenai/objaverse),
 das die Dateien samt Lizenzangabe von Sketchfab führt.
@@ -128,6 +129,9 @@ Von [OpenGameArt](https://opengameart.org), dort als CC0 angeboten: Schüsse aus
 Für Kapitel 3 ebenfalls von dort und CC0: Schwertklirren und Aufschläge von
 StarNinjas, „100 CC0 SFX“ und „40 CC0 water / splash / slime SFX“ von rubberduck,
 „War Horns“ von Eldritch Grim, Wind von Luke.RUSTLTD.
+Für Kapitel 6 ebenso: die Hunde aus [Dog sounds](https://opengameart.org/content/dog-sounds)
+von pauliuw, [Dog snarl grunt grumble](https://opengameart.org/content/dog-snarl-grunt-grumble)
+von qubodup und [Dog growl](https://opengameart.org/content/dog-growl) von bonebrah.
 
 ## Musik
 

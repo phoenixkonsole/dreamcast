@@ -48,10 +48,10 @@ FIFTH = """things5.tex:things.tex church.tex:house.tex rubble.tex autumn.tex:fir
     brownbess0.msh brownbess1.msh brownbess2.msh brownbess3.msh brownbess_l.msh brownbess_r.msh
     clash.wav block.wav cut.wav gallop.wav neigh.wav cheer.wav shout.wav agony2.wav tearing.wav wind.wav thunk.wav din5.wav:din.wav musketshot.wav muskets.wav ramrod.wav cannonshot.wav shell.wav nebel.snm linie.snm marsch.snm""".split()
 # nur in Kapitel 6
-SIXTH = """things6.tex:things.tex concrete.tex:rubble.tex boards.tex:house.tex hedge.tex:fir.tex downs.tex:snow.tex strand.tex:ice.tex shadow6.tex:shadow.tex crowd6.tex:crowd.tex landser.tex:knight.tex gi.tex:artus.tex
+SIXTH = """things6.tex:things.tex concrete.tex:rubble.tex boards.tex:house.tex hedge.tex:fir.tex downs.tex:snow.tex strand.tex:ice.tex shadow6.tex:shadow.tex crowd6.tex:crowd.tex landser.tex:knight.tex gi.tex:artus.tex hund.tex:horse.tex hund.skn:horse.skn hound.wav gnarl.wav yelp.wav beneath.wav ringing.wav
     head_ruiz.tex head_kowalski.tex head_dale.tex head_miller.tex head_ruiz.skn head_kowalski.skn head_dale.skn head_miller.skn landser.skn:knight.skn gi.skn:artus.skn leutnant.skn:norman.skn shore.bin
     shoak.msh:oak.msh shhedge.msh:maple.msh shsnag.msh:birch.msh shweed.msh:weed.msh seawall0.msh seawall1.msh wire0.msh revet0.msh revet1.msh casemate0.msh casemate1.msh casemate2.msh fieldgun0.msh fieldgun1.msh craft0.msh craft1.msh craft2.msh bowramp0.msh
-    shlog0.msh shsign0.msh shpost0.msh shbags0.msh shbags1.msh shcrates0.msh shcrates1.msh sherman0.msh sherman1.msh hedgehog0.msh hedgehog1.msh pillbox0.msh pillbox1.msh p470.msh p471.msh stump.msh
+    shlog0.msh shsign0.msh shpost0.msh steelgate0.msh steelgate1.msh shbags0.msh shbags1.msh shcrates0.msh shcrates1.msh sherman0.msh sherman1.msh hedgehog0.msh hedgehog1.msh pillbox0.msh pillbox1.msh p470.msh p471.msh stump.msh
     kar980.msh:ak.msh kar981.msh:ak_far.msh garand0.msh:brownbess0.msh garand1.msh:brownbess1.msh garand2.msh:brownbess2.msh garand2.msh:brownbess3.msh garand_l.msh:brownbess_l.msh garand_r.msh:brownbess_r.msh
     thompson0.msh:sword0.msh thompson1.msh:sword1.msh thompson1.msh:sword2.msh thompson_r.msh:sword_r.msh thompson_l.msh:heater_l.msh mg420.msh:m60.msh mg42_l.msh:m60_l.msh mg42_r.msh:m60_r.msh
     garandshot.wav ping.wav tommyshot.wav karshot.wav mgburst.wav rampfall.wav plane.wav shell.wav brandung.wav:wind.wav diesel.wav:rotor.wav din6.wav:din.wav agony.wav agony2.wav shout.wav horn.wav creak.wav bolts.wav tearing.wav splash.wav boom.wav ebbe.snm strand.snm""".split()

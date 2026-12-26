@@ -135,7 +135,7 @@ struct Player {
     float stab = 0;                     // Stoß mit dem Bajonett, von 0 bis 1
 };
 
-enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, STEPSTONE, STEPSNOW, MUSKETSHOT, MUSKETS, RAMROD, CANNONSHOT, SHELL, GARANDSHOT, PING, TOMMYSHOT, KARSHOT, MGBURST, RAMPFALL, PLANE, SOUNDS };
+enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, STEPSTONE, STEPSNOW, MUSKETSHOT, MUSKETS, RAMROD, CANNONSHOT, SHELL, GARANDSHOT, PING, TOMMYSHOT, KARSHOT, MGBURST, RAMPFALL, PLANE, HOUND, GNARL, YELP, BENEATH, RINGING, SOUNDS };
 struct Heard { Sound sound; Vec at; float loud; bool world; };
 struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 
@@ -232,6 +232,12 @@ struct Game {
     shore::Shell mortar[SHELLS_];
     Vec wakes[WAKES];                    // Spur des Spielers, der die Gruppe folgt
     bool mined[shore::MINE_COUNT] = {};
+    shore::Spurt spurt[shore::SPURTS];
+    shore::Trail trails[shore::TRAILS];
+    shore::Chunk chunk[shore::CHUNKS];
+    shore::Dog dog[shore::DOGS];
+    float sunk = 0, tilt = 0, deaf = 0, cue = 0;        // sunk: Zeit seit dem Sturz über Bord; tilt: Kopf schräg; deaf: Ohren taub, 0..1
+    int nextSpurt = 0, nextTrail = 0, nextChunk = 0;
     float belt = 0, aimed = 0, spray = 0, breach = 0, fuse = -1;      // belt: Takt der MG; aimed: wie nah die Garbe ist; breach: Zeit seit der Sprengung des Drahts
     int wakeCount = 0, nextFount = 0, sweep = 0;
     bool carrying = false;              // trägt die Sprengladung
@@ -361,7 +367,17 @@ private:
     void grenadiers(float dt);
     void nests(float dt);
     void mortars(float dt);
-    void burst(Vec at, float size);     // Einschlag im Sand oder Wasser
+    void burst(Vec at, float size);
+    void spatter(Vec at);               // eine Kugel schlägt ein
+    void pierce(Vec chest);             // eine MG-Kugel geht durch einen Mann hindurch
+    void fling(Vec at, int count);      // was eine Granate übrig lässt
+    void mangle(Soldier &f, int lost);
+    void massacre(float dt);
+    void overboard(const Input &in, float dt);
+    void carnage(float dt);
+    void release(Vec at, float yaw);
+    void dogs(float dt);
+    shore::Dog *dogHit(Vec o, Vec dir, float &hit, float slack);     // Einschlag im Sand oder Wasser
     void defender(Vec p, float watch, bool guard = false);
     void turret(const Input &in, float dt);
     bool clear(Vec from, Vec to) const;

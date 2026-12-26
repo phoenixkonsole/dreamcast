@@ -40,6 +40,8 @@ constexpr Air ALOFT{0xff1a2230, 26, 165, {.30f, .36f, .46f}, {.34f, .42f, .58f}}
 constexpr Air DUSK{0xff8a6a6c, 26, 175, {.66f, .56f, .56f}, {.60f, .60f, .78f}};         // Camelot am Abend und im Sturm
 constexpr Air SIEGE{0xff241c26, 24, 165, {.34f, .39f, .52f}, {.36f, .42f, .60f}};
 bool inField, onBeach;                  // Kapitel 5 und 6
+float bled;                             // 0 vor der Landung, dann färbt sich das Meer rot
+bool submerged;                         // die Kamera ist unter Wasser
 bool atNight, inTown, crowded;           // crowded: Schlacht, der Speicher muss für alle reichen
 Vec ambient{.40f, .48f, .64f};          // was nachts ohne Feuer bleibt
 constexpr Vec SUN{-.5494f, -.3496f, .7592f};
@@ -646,6 +648,13 @@ void drawTile(int ci, int cj) {
     }
 }
 
+// Vor den Booten und in der Brandung färbt sich das Meer
+uint32_t bloody(uint32_t c, float x, float y, float time) {
+    const float patch = .55f + .45f * sinf(x * .21f + time * .10f) * sinf(y * .33f - time * .08f + x * .05f);
+    const float surf = clamp((y - 92) * .06f, 0, 1), boat = expf(-((x - 241) * (x - 241) + (y - 111) * (y - 111)) * .0045f);
+    return blend(c, 0xff6e1812, clamp(surf * patch * .62f + boat * .8f, 0, .88f) * bled);
+}
+
 void drawWater(int ci, int cj, float time) {
     const int C = World::CHUNK, row = world.n + 1;
     int step = tiles[cj * world.chunks + ci].step == 4 ? 4 : 2, m = C / step;
@@ -655,11 +664,12 @@ void drawWater(int ci, int cj, float time) {
         float wx = gi * world.cell, wy = gj * world.cell, depth = -(world.ground[gj * row + gi].h * (1 / 512.f) - 16);
         float wave = (gi & 3) || (gj & 3) ? 0 : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
         float k = clamp(depth * .22f, 0, 1);
-        uint32_t c = onBeach ? blend(0xff8c8a78, 0xff44545a, k) : inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
+        uint32_t c = submerged ? blend(0xffb8a088, 0xff8c4a38, .5f + .5f * sinf(wx * .9f + time) * sinf(wy * .8f)) : onBeach ? bloody(blend(0xff8c8a78, 0xff44545a, k), wx, wy, time) : inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
         // Schaum, wo das Wasser flach wird
         float foam = clamp(1 - fabsf(depth - .12f - .16f * sinf(time * .9f + wx * .08f)) * 3.2f, 0, 1);
         c = blend(c, 0xffffffff, foam * (atNight ? .08f : .7f));
-        uint32_t a = uint32_t(clamp(.42f + depth * .2f + foam * .3f, .3f, .94f) * 255);
+        if (submerged) wave = .12f * sinf(wx * 1.3f + time * 2) + .1f * sinf(wy * 1.6f + time * 2.6f);
+        uint32_t a = submerged ? 215 : uint32_t(clamp(.42f + depth * .2f + foam * .3f, .3f, .94f) * 255);
         p[y][x] = {project({wx, wy, wave}), wx * .125f - ci * C * world.cell * .125f + time * .021f, wy * .125f - cj * C * world.cell * .125f + time * .034f, (c & 0xffffff) | a << 24};
     }
     for (int y = 0; y < m; ++y) {
@@ -939,7 +949,7 @@ void drawSky(float time) {
     loadMatrix(view);
     const uint32_t HORIZON = air.horizon;
     const bool field = inField, late = HORIZON == LATE.horizon || field, grey = onBeach, winter = HORIZON == WINTER.horizon;
-    struct { float el; uint32_t c; } band[] = {{-.30f, HORIZON}, {.05f, HORIZON}, {.20f, grey ? 0xffa7b0b5 : winter ? 0xffb4c4d6 : late ? 0xffd6c8ac : 0xffb4cfd2}, {.50f, grey ? 0xff8b969e : winter ? 0xff93abc6 : late ? 0xff9db4bc : 0xff83b3cc}, {1.55f, winter ? 0xff6484a8 : late ? 0xff56809f : 0xff4d86b4}};
+    struct { float el; uint32_t c; } band[] = {{-.30f, HORIZON}, {.05f, HORIZON}, {.20f, submerged ? HORIZON : grey ? 0xffa7b0b5 : winter ? 0xffb4c4d6 : late ? 0xffd6c8ac : 0xffb4cfd2}, {.50f, submerged ? HORIZON : grey ? 0xff8b969e : winter ? 0xff93abc6 : late ? 0xff9db4bc : 0xff83b3cc}, {1.55f, submerged ? HORIZON : winter ? 0xff6484a8 : late ? 0xff56809f : 0xff4d86b4}};
     constexpr int SEG = 12;
     for (int b = 0; b < 4; ++b) for (int half = 0; half < 2; ++half) {
         Point p[SEG + 2];
@@ -951,6 +961,7 @@ void drawSky(float time) {
         }
         emit(M_SKY, p, SEG + 2);
     }
+    if (submerged) return;
     if (grey) {                                         // Wolkenbänke ziehen, dahinter ein heller Fleck
         sprite(M_GLOW, SUN, 590, 200, 0x50fff4e0);
         for (int k = 0; k < 14; ++k) {
@@ -1785,8 +1796,12 @@ void hud(const Game &g) {
         float k = fmaxf(m.hurt * .45f, m.health < 30 ? .16f + .06f * sinf(g.time * 5) : 0);
         rect(M_FILL, 0, 0, 640, 480, 90, uint32_t(k * 255) << 24 | 0x900808);
     }
+    if (onBeach && g.sunk > shore::FLIGHT) rect(M_FILL, 0, 0, 640, 480, 90, uint32_t(clamp((g.sunk - shore::FLIGHT) * 5, .2f, 1) * (submerged ? 58 : 40)) << 24 | (submerged ? 0x7a1408 : 0x601008));
+    else if (onBeach && g.beach == shore::LANDING && g.stageTime > shore::THROWN + shore::SURFACE && g.stageTime < shore::THROWN + shore::SURFACE + 3)      // Blut und Salz in den Augen
+        rect(M_FILL, 0, 0, 640, 480, 90, uint32_t((shore::THROWN + shore::SURFACE + 3 - g.stageTime) * 22) << 24 | 0x701008);
     if (g.white > 0) rect(M_FILL, 0, 0, 640, 480, 95, uint32_t(g.white * 255) << 24 | 0xf0fffa);
     if (g.black > 0) rect(M_FILL, 0, 0, 640, 480, 96, uint32_t(clamp(g.black, 0, 1) * 255) << 24);
+    if (onBeach && g.beach == shore::LANDING && (g.sunk > 0 || g.stageTime < shore::THROWN)) { subtitle(g); return; }      // wie im Film: nichts im Bild
     if (g.riding()) {
         if (g.stage == night::FLY) {
             text(36, 408, "Rumpf", 0xc0e8e4c8, .7f);
@@ -1940,6 +1955,7 @@ void lookAt(const Game &g) {
     view.r = {sy, -cy, 0};
     view.u = cross(view.r, view.f);
     if (g.screen == Game::FALLEN) { Vec r = view.r * .8f + view.u * .6f; view.u = view.u * .8f - view.r * .6f; view.r = r; }
+    if (g.tilt != 0 && g.screen == Game::PLAY) { const float c = cosf(g.tilt), s = sinf(g.tilt); const Vec r = view.r * c + view.u * s; view.u = view.u * c - view.r * s; view.r = r; }
     view.focal = mix(400, 720, m.zoom * m.zoom);
     if (g.riding()) {                       // der Blick hängt am Hubschrauber
         const Heli &h = g.heli;
@@ -1963,12 +1979,14 @@ void setScene(const Game &g) {
     inTown = g.act == Game::CITY;
     inField = sabres = g.act == Game::WAR;
     onBeach = modern = g.act == Game::DDAY;
+    submerged = onBeach && g.screen == Game::PLAY && g.eye().z < 0;
+    bled = !onBeach || g.beach < shore::LANDING ? 0 : g.beach == shore::LANDING ? clamp((g.stageTime - .8f) * .35f, 0, 1) : 1;
     crowded = g.act == Game::ICE || g.act == Game::VALLEY || inField || onBeach;
     atNight = g.act == Game::NIGHT || inTown;
     const bool moved = !setAgain;
     if (inTown && hour != int(g.dusk * 24)) { hour = int(g.dusk * 24); setAgain = true; }
     if (inField && hour != int(g.mist * 40)) { hour = int(g.mist * 40); setAgain = true; }
-    const Air *now = onBeach ? &OVERCAST : inField ? &LATE : inTown ? &DUSK : !atNight ? g.act == Game::ICE ? &WINTER : g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
+    const Air *now = submerged ? &MURK : onBeach ? &OVERCAST : inField ? &LATE : inTown ? &DUSK : !atNight ? g.act == Game::ICE ? &WINTER : g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
     if (was == now && !setAgain) return;
     const bool drifts = was == now && moved;    // nur eine Stufe weiter: das laufende Bild darf sie schon zeigen, Warten kostete bis zu 16 ms
     was = now;
@@ -2409,18 +2427,22 @@ void frame(const Game &g) {
         for (const Dino &d : g.dino) if ((bay || vale) && d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
         if (cold) drawHosts(g);
         if (inField) { drawStandins(g); drawRanks(g); }
-        if (onBeach) { drawNearMen(g); drawMasses(g); }
+        if (onBeach) { drawNearMen(g); drawTorn(g); drawMasses(g); }
         if (inTown) { loadMatrix(view); drawLegion(g); }
         mark(FIGURES);
         for (const Puff &p : g.puff) if (p.age < p.life) {
             float k = p.age / p.life;
+            if (submerged) {                                // im Wasser zieht Blut in weichen Schwaden
+                for (int n = 0; n < 3; ++n) billboard(M_SMOKE, p.pos + Vec{.3f * sinf(n * 2.1f + p.pos.x * 9), .1f * n, .22f * cosf(n * 2.1f + p.pos.y * 7)} * (p.size * (.5f + k)), p.size * (.7f + 1.4f * k + .2f * n), uint32_t((1 - k) * clamp(k * 5, 0, 1) * 92) << 24 | (p.color & 0xffffff), n * 2.f + p.pos.x * 5 + k);
+                continue;
+            }
             billboard(M_SMOKE, p.pos, p.size * (.4f + 1.5f * k), uint32_t((1 - k) * clamp(k * 6, 0, 1) * 215) << 24 | (atNight ? warmed(tinted(p.color, {120, 130, 150}), glowAt(p.pos.x, p.pos.y) * .4f) & 0xffffff : p.color & 0xffffff), p.pos.x * 3 + k);
         }
         if (inTown) { drawTorches(g); drawWarfare(g); drawShafts(g); drawWinter(g); drawTownAir(g); }
         else if (atNight) { drawWarfare(g); drawTear(g); }
         else if (vale) { drawWarfare(g); drawShafts(g); drawRift(g); }
         else if (inField) { drawWarfare(g); drawSmoke(g); drawRift(g); }
-        else if (onBeach) { drawWarfare(g); drawFountains(g); drawTear(g, .07f); }
+        else if (onBeach) { drawGore(g); drawWarfare(g); if (!submerged) drawFountains(g); drawTear(g, .07f); }
         else if (bay) drawRift(g);
         else if (cold) { drawWarfare(g); drawWinter(g); }
 
@@ -2464,7 +2486,7 @@ void frame(const Game &g) {
             if (g.choice) text(320, 288, "Der letzte Abschnitt beginnt dann von vorn", 0xc0ffffff, .65f, true);
         }
     } else cards(g);
-    if (g.notice >= Game::WRITING && g.noticeTime > 0) {
+    if (g.notice >= Game::WRITING && g.noticeTime > 0 && !(onBeach && g.screen == Game::PLAY && g.beach == shore::LANDING)) {
         static const char *const says[] = {"Speichert …", "Gesichert", "Memory Card voll: 2 Blöcke nötig", "Speichern misslungen"};
         const char *s = text::tr(says[g.notice - Game::WRITING]);
         text(604 - width(s, .7f), 458, s, uint32_t(clamp(g.noticeTime * 2, 0, 1) * 220) << 24 | (g.notice >= Game::CARD_FULL ? 0xff9060 : g.screen == Game::OUTRO ? 0x405850 : 0xe8e4c8), .7f);
@@ -2482,7 +2504,7 @@ void frame(const Game &g) {
         const float step = t > 32500 || stats.dropped ? -.3f : t > 30000 || stats.vertices > 29500 ? -.15f : tight ? -.05f : t < (inTown ? 21500u : 23000u) && stats.vertices < 25500 ? .01f : 0;
         // Wo gleich viele Figuren auf einmal ins Bild kommen, fängt die Regelung nicht bei voller Feinheit an
         const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
-        ease = clamp(ease + step, .35f, crowd ? .7f : 1);
+        ease = clamp(ease + step, .35f, crowd || cramped ? .7f : 1);
     }
 }
 
@@ -2625,7 +2647,7 @@ static void openMeshes() {
         {&beachMesh[shore::HEDGEHOG][0], "hedgehog0.msh"}, {&beachMesh[shore::HEDGEHOG][1], "hedgehog1.msh"}, {&beachMesh[shore::LOG][0], "shlog0.msh"}, {&beachMesh[shore::TANK][0], "sherman0.msh"}, {&beachMesh[shore::TANK][1], "sherman1.msh"},
         {&beachMesh[shore::BAGS][0], "shbags0.msh"}, {&beachMesh[shore::BAGS][1], "shbags1.msh"}, {&beachMesh[shore::SEAWALL][0], "seawall0.msh"}, {&beachMesh[shore::SEAWALL][1], "seawall1.msh"}, {&beachMesh[shore::WIRE][0], "wire0.msh"},
         {&beachMesh[shore::PILLBOX][0], "pillbox0.msh"}, {&beachMesh[shore::PILLBOX][1], "pillbox1.msh"}, {&beachMesh[shore::REVET][0], "revet0.msh"}, {&beachMesh[shore::REVET][1], "revet1.msh"}, {&beachMesh[shore::CRATES][0], "shcrates0.msh"}, {&beachMesh[shore::CRATES][1], "shcrates1.msh"},
-        {&beachMesh[shore::GUN][0], "fieldgun0.msh"}, {&beachMesh[shore::GUN][1], "fieldgun1.msh"}, {&beachMesh[shore::SIGN][0], "shsign0.msh"}, {&beachMesh[shore::POST][0], "shpost0.msh"},
+        {&beachMesh[shore::GUN][0], "fieldgun0.msh"}, {&beachMesh[shore::GUN][1], "fieldgun1.msh"}, {&beachMesh[shore::SIGN][0], "shsign0.msh"}, {&beachMesh[shore::POST][0], "shpost0.msh"}, {&beachMesh[shore::STEELGATE][0], "steelgate0.msh"}, {&beachMesh[shore::STEELGATE][1], "steelgate1.msh"},
         {&casemate[0], "casemate0.msh"}, {&casemate[1], "casemate1.msh"}, {&casemate[2], "casemate2.msh"}, {&craft[0], "craft0.msh"}, {&craft[1], "craft1.msh"}, {&craft[2], "craft2.msh"}, {&bowRamp, "bowramp0.msh"}, {&plane[0], "p470.msh"}, {&plane[1], "p471.msh"},
         {&props[P_BESS], "brownbess0.msh"}, {&props[P_BESS + 1], "brownbess1.msh"}, {&props[P_BESS + 2], "brownbess2.msh"}, {&props[P_BESS + 3], "brownbess3.msh"}, {&props[P_BESS_L], "brownbess_l.msh"}, {&props[P_BESS_R], "brownbess_r.msh"},
         {&engine[0], "treb0.msh"}, {&engine[1], "treb1.msh"}, {&engine[2], "treb2.msh"}, {&sweep[0], "trebarm0.msh"}, {&sweep[1], "trebarm1.msh"}, {&sweep[2], "trebarm2.msh"},

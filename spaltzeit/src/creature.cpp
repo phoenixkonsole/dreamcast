@@ -663,7 +663,9 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     const bool old = kind != Soldier::RIFLEMAN && !lying && !hurt && !m.pinned;     // Bogen, Speer, Stab
     bool armed = !hurt && !(aboard && m.who == WHITLOCK && !m.look) && !(ride && m.who == KOWALSKI) && !old;
     const float reach = length(at - gfx::camera);
-    if (m.climb > 0 || (folk && !lying)) for (int q = 0; q < 2; ++q) {
+    const bool maimed = (m.lost & 4) && !lying;         // irrt umher, die Waffe ist fort
+    if (maimed) armed = false;
+    if (m.climb > 0 || ((folk || maimed) && !lying)) for (int q = 0; q < 2; ++q) {
         const float sgn = q ? -1 : 1, swing = sinf(beat + (q ? 0 : PI)), scared = folk ? clamp((m.speed - 3) * .5f, 0, 1) : 0;
         const Vec shoulder = q ? right : left;
         if (m.climb > 0) { armTo(k, q ? RIGHT : LEFT, shoulder, at + flatForward * .34f + b.l * (sgn * .22f) + Vec{0, 0, 1.52f + .22f * swing}, up + b.f * .3f, b.f * -1, b.l * sgn - up); continue; }
@@ -726,7 +728,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     }
     static const char ids[24] = {};
     if (!ride && !aboard && !m.pinned && flat(at, gfx::camera) < gfx::shadowReach) ground(enemy ? static_cast<const void *>(&m) : &ids[int(m.who)], at, k, flatForward, {-s, c, 0}, sitting || lying ? .8f : .45f, .45f, m.fall * m.side * -1.3f);
-    const int level = gi ? !gfx::cramped && far < 2 * gfx::ease && &m == gfx::closest ? 0 : far < (gfx::cramped ? 1.8f : 4.5f) * gfx::ease && far <= gfx::fine ? 1 : far < (gfx::cramped ? 3.6f : 9) * gfx::ease ? 2 : 3 : whole ? far < (kind == Soldier::KING ? 3.6f : 2.4f) * gfx::ease && &m == gfx::closest ? 0 : far < 6.5f * gfx::ease && far <= gfx::fine ? 1 : far < (model == gfx::G_NORMAN || folk || line || fritz ? 14 : 30) * gfx::ease ? 2 : 3 : far < (native ? 3 : enemy ? 5 : melee ? 1.9f : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
+    const int level = gi && gfx::cramped && lying ? far < 3 ? 2 : 3 : gi ? !gfx::cramped && far < 2 * gfx::ease && &m == gfx::closest ? 0 : far < (gfx::cramped ? 1.8f : 4.5f) * gfx::ease && far <= gfx::fine ? 1 : far < (gfx::cramped ? 3.6f : 9) * gfx::ease ? 2 : 3 : whole ? far < (kind == Soldier::KING ? 3.6f : 2.4f) * gfx::ease && &m == gfx::closest ? 0 : far < 6.5f * gfx::ease && far <= gfx::fine ? 1 : far < (model == gfx::G_NORMAN || folk || line || fritz ? 14 : 30) * gfx::ease ? 2 : 3 : far < (native ? 3 : enemy ? 5 : melee ? 1.9f : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
     const bool ahead = gfx::inFront(at + Vec{0, 0, still ? .5f : .9f}, 1.6f);
     const int kin = int(reinterpret_cast<uintptr_t>(&m) / sizeof(Soldier) & 1);
     gfx::pale = m.undead;
@@ -777,6 +779,78 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
         memcpy(r.pose, k.pose, sizeof r.pose);
         r.head = head;
     }
+}
+
+// Ein Glied für sich: alle anderen Knochen schrumpfen auf den Stumpf
+void drawLimb(Vec at, Vec x, Vec z, int kind, float light) {
+    Skeleton k(gfx::G_ARTUS, 1);
+    const int bone = kind ? LEFT + 1 : THIGH + 4;
+    for (int q = 0; q < k.n; ++q) k.pose[q] = {at, x * .02f, cross(z, x) * .02f, z * .02f};
+    const Frame a{at, x, cross(z, x), z};
+    // Der Knochen liegt entlang x, das Ende schließt an wie in der Ruhestellung
+    const Vec along = unit(k.bone(bone)), up = k.bind[bone].up, across = cross(up, along);
+    k.pose[bone] = {at, x, a.l, z};
+    const Vec v = k.bind[bone + 1].head - k.bind[bone].head, w = unit(k.bone(bone + 1)), n = k.bind[bone + 1].up;
+    auto turn = [&](Vec q) { return x * dot(q, along) + a.l * dot(q, across) + z * dot(q, up); };
+    const Vec f = turn(w), u = turn(n);
+    k.pose[bone + 1] = {at + turn(v), f, cross(u, f), u};
+    gfx::skin(M_ARTUS, gfx::G_ARTUS, length(at - gfx::camera) < 9 ? 1 : 2, k.pose, light, gfx::inFront(at, .7f));
+    gfx::prop(gfx::P_STUMP, at + x * .015f, x * -1, z, light);
+}
+
+// Wachhund: Galopp, Sprung an die Kehle, Sturz. Dieselbe Knochenfolge wie beim Pferd.
+void drawDog(const shore::Dog &d, float time) {
+    if (!gfx::visible(d.pos + Vec{0, 0, .5f}, 1)) return;
+    Skeleton k(gfx::G_HORSE, 1);
+    const float c = cosf(d.yaw), s = sinf(d.yaw), beat = d.phase * 2 * PI, go = clamp(d.speed / 5, 0, 1) * (d.leap > 0 ? .2f : 1), dead = d.health <= 0 ? smooth(clamp(d.fall * 2.6f, 0, 1)) : 0;
+    const float air = d.leap > 0 ? sinf(clamp(d.leap, 0, 1) * PI) : 0, bark = d.wait > 0 ? fmaxf(sinf(time * 11), 0) : 0;
+    const float rock = sinf(beat) * .17f * go, tall = k.bind[PELVIS].head.z;
+    Frame b{d.pos, {c, s, 0}, {-s, c, 0}, {0, 0, 1}};
+    const Vec foot = b.o;
+    b.o.z += .09f * (.5f + .5f * sinf(beat + 1.2f)) * go + air * .34f;
+    b = bend(b, 0, rock * (1 - air) + air * .26f - bark * .03f);
+    if (dead > 0) { b = roll(b, dead * 1.45f * d.side); b.o = b.o + Vec{0, 0, .12f * dead} - b.l * 0; }
+    Frame hips = b;
+    hips.o = b.at(k.bind[PELVIS].head);
+    hips = bend(hips, 0, -rock * 1.1f);
+    k.set(PELVIS, hips);
+    const Frame chest = k.hang(hips, PELVIS, CHEST, 0, rock * 1.5f);      // der Rücken arbeitet mit
+    k.set(CHEST, chest);
+    Frame a = chest;
+    int from = CHEST;
+    for (int q = NECK; q <= SKULL; ++q) {
+        a = k.hang(a, from, q, dead * .12f, -rock * .38f - .13f * go + (q == SKULL ? .28f * go + .12f * bark : 0) - .10f * dead);
+        from = q;
+        k.set(q, a);
+    }
+    a = hips;
+    from = PELVIS;
+    for (int q = TAIL; q < TAIL + 5; ++q) { a = k.hang(a, from, q); from = q; k.set(q, a); }
+    const float reach = tall * 1.15f;
+    for (int q = 0; q < 4; ++q) {
+        const bool front = q > 1;
+        const int at = HIND + q * 3;
+        constexpr float when[4] = {0, .10f, .46f, .58f}, duty = .28f;
+        float ph = d.phase + when[q];
+        ph -= floorf(ph);
+        const float sw = ph < duty ? 0 : (ph - duty) / (1 - duty), swing = smooth(sw);
+        float x = (ph < duty ? .5f - ph / duty : swing - .5f) * reach * go, lift = sinf(sw * PI) * go * tall * (front ? .42f : .34f);
+        const Vec sole = k.bind[at + 2].tail, root = (front ? chest : hips).at(k.bind[at].head - k.bind[front ? CHEST : PELVIS].head);
+        if (front) { x += air * tall * .75f; lift += air * tall * .5f; } else x -= air * tall * .5f;
+        x += dead * (front ? .12f : -.08f) * (q & 1 ? 1.f : .3f);
+        Vec paw = b.at({sole.x + x, sole.y, sole.z + lift + dead * .06f});
+        if (dead <= 0 && air <= 0) paw.z = foot.z + sole.z + lift;
+        const Frame shin = bend({paw, b.f, b.l, b.u}, 0, -lift / tall * (front ? 2.4f : 1.8f));
+        Vec ankle = paw - shin.turn(k.bone(at + 2));
+        // Ellbogen nach hinten, Knie nach vorn; das Sprunggelenk steckt im untersten Knochen
+        const Vec toward = b.f * (front ? -1.f : 1.f), knee = joint(root, ankle, k.bind[at].length, k.bind[at + 1].length, toward);
+        k.span(at, root, knee, b.f);
+        k.span(at + 1, knee, ankle, b.f);
+        k.set(at + 2, {ankle, shin.f, shin.l, shin.u});
+    }
+    const float far = length(d.pos - gfx::camera), light = gfx::lightAt(d.pos);
+    ground(&d, d.pos, k, b.f, Vec{-s, c, 0}, .62f, .24f);
+    gfx::skin(M_HORSE, gfx::G_HORSE, far < 3 * gfx::ease ? 0 : far < 8 * gfx::ease ? 1 : far < 20 * gfx::ease ? 2 : 3, k.pose, light, gfx::inFront(d.pos + Vec{0, 0, .5f}, 1));
 }
 
 // Pferd im Galopp, darauf ein Reiter mit eingelegter Lanze. Im brechenden Eis

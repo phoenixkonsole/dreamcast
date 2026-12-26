@@ -116,12 +116,15 @@ bei der laufenden Welle wieder ein.
 
 ## Kapitel 6: Der Strand
 
-1. Omaha Beach, 6. Juni 1944: im Landungsboot auf den Strand zu, dann fällt die
-   Rampe
-2. Von Deckung zu Deckung bis zur Ufermauer. Das MG feuert in Stößen: Wer beim
+1. Omaha Beach, 6. Juni 1944: im Landungsboot auf den Strand zu. Die Rampe fällt,
+   und das MG mäht die ersten Reihen nieder. Der Spieler geht über Bord, sinkt
+   zwischen die Toten und kämpft sich zurück an die Oberfläche
+2. Zwischen Stahlsperren und Drahtverhauen von Deckung zu Deckung bis zur
+   Ufermauer. Das MG feuert in Stößen: Wer beim
    Nachladen läuft, kommt durch; Wasser und Mulden schützen geduckt
 3. Die Sprengladung vom Strand holen und unter den Draht schieben
-4. Durch das Minenfeld, das weiße Band zeigt den sicheren Weg
+4. Durch das Minenfeld, das weiße Band zeigt den sicheren Weg; oben lassen die
+   Deutschen die Hunde los
 5. Schützengraben, MG-Nest und Geschützbunker mit Leutnant Falk
 6. Den Gegenangriff mit dem eroberten MG 42 aufhalten, bis der Spalt offen ist
 

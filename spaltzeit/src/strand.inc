@@ -3,6 +3,7 @@
 // wird dort eingebunden.
 
 Mesh beachMesh[shore::KINDS][2], casemate[3], craft[3], bowRamp, plane[2];
+constexpr Air MURK{0xff4a3228, .3f, 15, {.80f, .66f, .56f}, {.86f, .72f, .62f}};
 constexpr Air OVERCAST{0xffb9c0c2, 46, 262, {.97f, .95f, .90f}, {.93f, .97f, 1.04f}};
 
 Vec grounded(Vec p) { p.z = world.height(p.x, p.y); return p; }
@@ -165,15 +166,14 @@ void drawTape(const Game &g) {
 void drawBeach(const Game &g) {
     using namespace shore;
     loadMatrix(view);
-    drawFleet(g.time);
-    drawBalloons(g.time);
+    if (!submerged) { drawFleet(g.time); drawBalloons(g.time); }
     drawBoats(g);
     static constexpr struct { float big, near, reach; } size[shore::KINDS] = {
-        {1.4f, 17, 150}, {2.6f, 0, 120}, {4.0f, 26, 190}, {1.6f, 11, 90}, {3.2f, 22, 230}, {3.1f, 0, 110}, {5.2f, 30, 262}, {3.2f, 20, 80}, {12, 60, 262}, {1.2f, 9, 60}, {4.6f, 24, 60}, {6.4f, 0, 190}, {1.1f, 0, 60}, {1.5f, 0, 70}};
+        {1.4f, 17, 150}, {2.6f, 0, 120}, {4.0f, 26, 190}, {1.6f, 11, 90}, {3.2f, 22, 230}, {3.1f, 0, 110}, {5.2f, 30, 262}, {3.2f, 20, 80}, {12, 60, 262}, {1.2f, 9, 60}, {4.6f, 24, 60}, {6.4f, 0, 190}, {1.1f, 0, 60}, {1.5f, 0, 70}, {3.2f, 24, 170}};
     for (const Site &s : SITES) {
         const auto &q = size[s.kind];
         const float d = flat({s.x, s.y}, view.o);
-        if (d > fminf(q.reach * (.5f + .5f * ease), air.far + q.big)) continue;
+        if (d > fminf(q.reach * (.5f + .5f * ease), air.far + q.big) || (cramped && ((s.kind == shore::WIRE && d > 45) || (s.kind == HEDGEHOG && d > 60) || (s.kind == STEELGATE && d > 38)))) continue;
         if (s.kind == shore::WIRE && g.breach > 0 && fabsf(s.x - BREACH.x) < 3) continue;
         if (s.kind == shore::GUN && g.ruin > .1f) continue;
         Vec at{s.x, s.y, world.land(s.x, s.y)};
@@ -245,6 +245,7 @@ void drawNearMen(const Game &g) {
         m.ready = e.mode == 3 && !e.ours ? 1 : e.mode == 2 ? .5f : 0;
         m.flash = e.mode == 3 && e.sink > 0 ? .05f : 0;
         if (e.fall > 0) m.yaw = k * 1.3f;
+        if (e.ours && e.fall > 0 && e.sink > 0) { m.lost = uint8_t(int(e.sink) == 1 ? 1 : int(e.sink) == 2 ? 6 : 3); m.burnt = .4f; }
         drawSoldier(m, g.time, g.heli);
     }
 }
@@ -284,6 +285,73 @@ void drawMasses(const Game &g) {
             const Vec o = e.pos + Vec{0, -.9f, 1.4f};
             billboard(M_GLOW, o, .9f, 0xffffa040);
             billboard(M_GLOW, o, .4f, 0xfffff4d0);
+        }
+    }
+}
+
+// Abgerissene Glieder und die Hunde
+void drawTorn(const Game &g) {
+    for (const shore::Dog &d : g.dog) if (d.active && flat(d.pos, view.o) < 130) drawDog(d, g.time);
+    for (const shore::Chunk &q : g.chunk) if (q.age < 60 && flat(q.pos, view.o) < 34 * ease + 4 && visible(q.pos, .6f)) {
+        const float c = cosf(q.turn), s = sinf(q.turn), a = q.turn * .37f;
+        const Vec x = q.still ? Vec{cosf(a), sinf(a), 0} : Vec{c * cosf(a), c * sinf(a), s}, z = q.still ? Vec{-sinf(a) * .8f, cosf(a) * .8f, .6f} : Vec{-s * cosf(a), -s * sinf(a), c};
+        if (q.kind == 2) prop(P_BESS + 2 < P_COUNT ? Prop(P_BESS + 2) : P_BESS, q.pos, x, z, lightAt(q.pos));
+        else drawLimb(q.pos, x, z, q.kind, lightAt(q.pos));
+    }
+    loadMatrix(view);
+}
+
+// Lachen im Sand, Schlieren im Wasser, Kugeln in Reihen
+void drawGore(const Game &g) {
+    auto pool = [&](Vec p, float size, float turn, uint32_t c) {
+        const float ground = world.height(p.x, p.y);
+        const bool wet = ground < -.02f;
+        if (submerged && wet) return;
+        const float a = turn, r = wet ? size * 1.5f : size;
+        const Vec f{cosf(a) * r, sinf(a) * r, 0}, l{-f.y * .7f, f.x * .7f, 0};
+        Corner q[4];
+        for (int k = 0; k < 4; ++k) {
+            Vec e = p + f * (k & 1 ? 1.f : -1.f) + l * (k & 2 ? 1.f : -1.f);
+            e.z = wet ? .07f : world.height(e.x, e.y) + .035f;
+            q[k] = {e, float(k & 1), float(k >> 1), c};
+        }
+        strip(M_SHADOW, q, 4);
+    };
+    for (int k = 0; k < shore::GIS; ++k) {
+        const Extra &e = g.extra[k];
+        if (!e.active || e.fall < .4f || flat(e.pos, view.o) > 24 * ease || !visible(e.pos, 1.2f)) continue;
+        pool(e.pos, fminf(.45f + e.fall * .12f, 1.0f), k * 1.3f, 0xb0500808);
+    }
+    for (int k = 0; k < Game::FOES; ++k) if (const Soldier &m = g.foe[k]; m.active && m.health <= 0 && m.fall > .5f && !m.ride && !m.lost && flat(m.pos, view.o) < 26) pool(m.pos, fminf(.45f + m.down * .12f, 1.0f), m.yaw, 0xb0500808);
+    for (const shore::Spurt &q : g.spurt) if (q.age < .55f) {
+        const float d = flat(q.pos, view.o), t = q.age / .55f;
+        if (d > 110 || submerged || !visible(q.pos + Vec{0, 0, .6f}, 1)) continue;
+        const float rise = sinf(fminf(t * 1.25f, 1) * PI * .62f) * (q.wet ? 1.5f : .95f), w = (.09f + .20f * t) * (1 + d * .012f);
+        const uint32_t c = uint32_t((1 - t * t) * 235) << 24 | (q.wet ? 0xf0f4f6 : 0xa08c6c);
+        const Vec s = view.r * w;
+        const Corner p[4] = {{q.pos - s * 1.4f - Vec{0, 0, .1f}, 0, 1, c}, {q.pos - s + Vec{0, 0, rise}, 0, 0, c}, {q.pos + s * 1.4f - Vec{0, 0, .1f}, 1, 1, c}, {q.pos + s + Vec{0, 0, rise}, 1, 0, c}};
+        strip(M_SMOKE, p, 4);
+        billboard(M_SMOKE, q.pos + Vec{0, 0, .1f}, .18f + .35f * t, c, t);
+    }
+    if (submerged) {
+        for (const shore::Trail &q : g.trails) if (q.age < 1.5f) {        // weiße Fäden aus Blasen
+            const float run = clamp(q.age * 7, 0, 1), fade = clamp(1.5f - q.age, 0, 1);
+            const Vec e = mix(q.a, q.b, run);
+            const uint32_t c = uint32_t(fade * 210) << 24 | 0xf0ece0;
+            segment(M_SMOKE, q.a, e, .035f + .05f * q.age, c & 0xffffff, c);
+            segment(M_GLOW, mix(q.a, e, .3f), e, .012f, c & 0xffffff, c);
+            for (int k = 0; k < 6; ++k) billboard(M_SMOKE, mix(q.a, e, (k + .5f) / 6) + Vec{.05f * sinf(k * 3.f + q.age * 4), 0, q.age * .22f}, .035f + .03f * (k % 3), c, k);
+        }
+        for (int k = 0; k < 16; ++k) {                      // Schwebstoffe und Luft
+            auto in = [](float v, float o) { v = (v - o) / 5 + .5f; return o + (v - floorf(v) - .5f) * 5; };
+            const Vec p{in(k * 1.93f + .1f * sinf(g.time + k), view.o.x), in(k * 3.17f, view.o.y), in(k * 1.31f + g.time * (k & 1 ? .5f : -.08f), view.o.z)};
+            if (p.z < -.05f) billboard(M_SMOKE, p, k & 1 ? .035f : .02f, k & 1 ? 0xb0e0dcd0 : 0x90b09080, k);
+        }
+        // das Licht bricht von oben herein
+        for (int k = 0; k < 5; ++k) {
+            const float x = view.o.x - 5 + k * 2.6f + .5f * sinf(g.time * .5f + k), y = view.o.y + 4 + (k * 7 % 5);
+            const uint32_t c = uint32_t(34 + 20 * sinf(g.time * .9f + k * 2)) << 24 | 0xe8c8a0;
+            segment(M_BEAM, {x, y, .1f}, {x + 1.2f, y - .8f, -3.2f}, .5f, c, c & 0xffffff);
         }
     }
 }
@@ -331,7 +399,7 @@ void drawPlanes(const Game &g) {
 // Garand oder Thompson in den eigenen Händen
 void drawArm(const Game &g) {
     const Player &m = g.me;
-    if (!m.armed || m.gunner) return;
+    if (!m.armed || m.gunner || g.sunk > 0) return;
     const bool garand = m.arm == shore::GARAND;
     const float whole = shore::ARMS[m.arm].reload;
     const float z = m.zoom * m.zoom * (3 - 2 * m.zoom), t = m.reload > 0 ? clamp(1 - m.reload / whole, 0, 1) : 0, re = m.reload > 0 ? sinf(clamp(m.reload / whole, 0, 1) * PI) : 0;
