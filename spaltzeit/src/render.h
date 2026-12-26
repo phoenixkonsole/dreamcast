@@ -1,6 +1,7 @@
 // Zeichnen auf dem PowerVR. Alle Listen werden im RAM gesammelt und am Ende
 // des Bildes am Stück übergeben.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include "game.h"
 
@@ -14,6 +15,11 @@ struct Corner { Vec p; float u, v; uint32_t c; };
 
 namespace gfx {
 bool init();
+bool pass(const char *name, const uint8_t *data, size_t size);     // eine Textur aus einem Paket
+void common();                          // nach dem gemeinsamen Paket
+void clear();                           // Texturen und Netze des alten Kapitels fort
+void chapter();                         // nach dem Paket des Kapitels, die Karten sind da
+void loading(const char *title, float done);
 void frame(const Game &g);
 enum Part { PREPARE, PLANTS, TERRAIN, MODELS, SKY, FIGURES, EFFECTS, SEND, PARTS };       // Abschnitte des Bildes für die Messung
 struct Stats { unsigned vertices, dropped, hidden, buildUs, waitUs, list[3], part[PARTS]; };

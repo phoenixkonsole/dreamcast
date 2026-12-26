@@ -31,4 +31,4 @@ struct World {
     float trace(Vec from, Vec dir, float range) const;
 };
 extern World world;                      // die Karte, auf der gerade gespielt wird
-extern World maps[2];                    // Vorspiel und Bucht, siehe Game::travel
+extern World maps[3];                    // Vorspiel, Bucht und Tal, siehe Game::travel

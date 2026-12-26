@@ -2,6 +2,8 @@
 
 using namespace story;
 
+void (*fetch)(int) = nullptr;
+
 static float eyeHeight(const Player &p) { return p.crouched ? .95f : 1.7f; }
 
 void Game::sound(Sound s, Vec at, float loud, bool inWorld) {
@@ -37,7 +39,7 @@ int Game::alive(Species s) const {
 
 // Feste Bauten als Kästen: im Vorspiel Hütten und Hausrat, in der Bucht das Wrack
 void Game::travel(Act a) {
-    static Block block[2][night::SITE_COUNT + 1];
+    static Block block[ACTS][night::SITE_COUNT + 1];
     act = a;
     world = maps[a];
     int n = 0;
@@ -58,6 +60,7 @@ void Game::reset() {
 }
 
 void Game::title() {                    // das Spiel verrät am Anfang nichts von der Bucht
+    if (fetch) fetch(1);
     reset();
     beginNight(night::MUSTER);
     screen = TITLE;

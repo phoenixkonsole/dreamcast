@@ -227,6 +227,16 @@ inline uint32_t warmed(uint32_t c, float glow) {    // für Farben, in denen das
 
 // ---------------------------------------------------------------- Modelle
 
+// Speicher, der mit dem Kapitel oder erst mit dem Programm endet
+void *owned[320];
+int ownedCount, ownedShared;
+template <class T> T *own(size_t n) {
+    void *p = ownedCount < int(sizeof owned / sizeof *owned) ? memalign(32, n * sizeof(T) + 32) : nullptr;
+    if (!p) { printf("[spaltzeit] Kein Speicher für %u Byte\n", unsigned(n * sizeof(T))); abort(); }
+    owned[ownedCount++] = p;
+    return static_cast<T *>(p);
+}
+
 struct Mesh { const uint8_t *data; uint32_t parts; } palm, tree, fern, tuft, horsetail, boulder, wreck, props[P_COUNT], giant, broadleaf, shrub, logMesh, bamboo, huey[2], things[5][2];
 bool meshInside;                        // ganz im Bild: Prüfung je Fläche entfällt
 struct MeshPart { uint32_t texture, list, vertices, triangles; };       // oberstes Bit von `triangles`: Streifen, dann Zahl der Wörter
@@ -396,9 +406,9 @@ bool openRig(Rig &r, const char *name) {
         l.count = w + 3;
         const Influence *in = reinterpret_cast<const Influence *>(l.count + r.bones);
         l.uv = reinterpret_cast<const float *>(in + influences);
-        Pull *pull = static_cast<Pull *>(memalign(32, influences * sizeof(Pull)));
-        uint16_t *first = new uint16_t[r.bones];
-        if (!pull) return false;
+        Pull *pull = own<Pull>(influences);
+        uint16_t *first = own<uint16_t>(r.bones);
+        if (!pull || !first) return false;
         l.pull = pull;
         l.first = first;
         static uint8_t hit[SKIN_MAX];
@@ -432,7 +442,8 @@ struct Tile { float lo, hi; uint8_t step; bool seen; };
 Tile *tiles;
 uint32_t *smallFrom;                    // je Kachel: ab hier nur noch Kleinpflanzen, die nichts verdecken
 uint8_t *shaded;                        // je Geländezelle: liegt hier Schatten?
-struct Prepared { Tile *tiles; uint32_t *smallFrom, *farColor; uint8_t *shaded; } prepared[2];
+struct Prepared { Tile *tiles; uint32_t *smallFrom, *farColor; uint8_t *shaded; } prepared[Game::ACTS];
+bool setAgain;                          // neues Kapitel: setScene muss alles neu greifen
 uint32_t *farColor;                     // Boden, Gras und Fels zu einer Farbe gemischt
 
 uint32_t texel(Tex t) { return 0xff000000 | info[t].mean; }      // Durchschnittsfarbe
@@ -448,15 +459,15 @@ uint32_t modulate(uint32_t a, uint32_t over, uint32_t under) {      // a * over 
 
 void prepareTerrain() {
     uint32_t c = world.chunks, n = world.n;
-    tiles = new Tile[c * c];
-    smallFrom = new uint32_t[c * c];
+    tiles = own<Tile>(c * c);
+    smallFrom = own<uint32_t>(c * c);
     for (uint32_t k = 0; k < c * c; ++k) {
         uint32_t i = world.first[k];
         auto small = [](uint8_t q) { return q == FERN || q == TUFT || q == BROADLEAF; };
         while (i < world.first[k + 1] && !small(world.plants[i].kind)) ++i;
         smallFrom[k] = i;
     }
-    farColor = new uint32_t[(n + 1) * (n + 1)];
+    farColor = own<uint32_t>((n + 1) * (n + 1));
     for (uint32_t j = 0; j < c; ++j) for (uint32_t i = 0; i < c; ++i) {
         float lo = 1e9f, hi = -1e9f;
         for (int y = 0; y <= World::CHUNK; ++y) for (int x = 0; x <= World::CHUNK; ++x) {
@@ -1368,8 +1379,9 @@ void setScene(const Game &g) {
     static const Air *was;
     atNight = g.act == Game::NIGHT;
     const Air *now = !atNight ? &DAY : g.riding() ? &ALOFT : &DARK;
-    if (was == now) return;
+    if (was == now && !setAgain) return;
     was = now;
+    setAgain = false;
     air = *now;
     const Prepared &p = prepared[g.act];
     tiles = p.tiles; smallFrom = p.smallFrom; farColor = p.farColor; shaded = p.shaded;
@@ -1599,6 +1611,29 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead
     drawStrips(mat, l.strips, whole || ahead);
 }
 
+static uint64_t submit() {
+    // Fester Takt von 30 Bildern: die Zeit steckt in den Figuren, und ein
+    // gleichmäßiges Bild wirkt ruhiger als ein Wechsel zwischen 30 und 60.
+    static int shown;
+    while (pvr_get_vbl_count() - shown < 2) vid_waitvbl();
+    pvr_wait_ready();
+    shown = pvr_get_vbl_count();
+    const uint64_t ready = timer_us_gettime64();
+    pvr_scene_begin();
+    static const pvr_list_t kind[3] = {PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY};
+    stats.vertices = 0;
+    for (int k = 0; k < 3; ++k) {
+        if (!lists[k].used) continue;
+        pvr_list_begin(kind[k]);
+        pvr_prim(lists[k].data, lists[k].used * 32);
+        pvr_list_finish();
+        stats.vertices += lists[k].used;
+        stats.list[k] = lists[k].used;
+    }
+    pvr_scene_finish();
+    return ready;
+}
+
 void frame(const Game &g) {
     uint64_t begin = timer_us_gettime64(), lap = begin;
     auto mark = [&](Part p) { uint64_t t = timer_us_gettime64(); stats.part[p] = unsigned(t - lap); lap = t; };
@@ -1710,55 +1745,40 @@ void frame(const Game &g) {
     mark(EFFECTS);
     uint64_t built = timer_us_gettime64();
 
-    // Fester Takt von 30 Bildern: die Zeit steckt in den Figuren, und ein
-    // gleichmäßiges Bild wirkt ruhiger als ein Wechsel zwischen 30 und 60.
-    static int shown;
-    while (pvr_get_vbl_count() - shown < 2) vid_waitvbl();
-    pvr_wait_ready();
-    shown = pvr_get_vbl_count();
-    uint64_t ready = timer_us_gettime64();
-    pvr_scene_begin();
-    static const pvr_list_t kind[3] = {PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY};
-    stats.vertices = 0;
-    for (int k = 0; k < 3; ++k) {
-        if (!lists[k].used) continue;
-        pvr_list_begin(kind[k]);
-        pvr_prim(lists[k].data, lists[k].used * 32);
-        pvr_list_finish();
-        stats.vertices += lists[k].used;
-        stats.list[k] = lists[k].used;
-    }
-    pvr_scene_finish();
+    const uint64_t ready = submit();
     stats.part[SEND] = unsigned(timer_us_gettime64() - ready);
     stats.buildUs = unsigned(built - begin + (timer_us_gettime64() - ready));
     stats.waitUs = unsigned(ready - built);
     if (adapt) ease = clamp(ease + (stats.buildUs > 28000 ? -.05f : stats.buildUs < 23000 ? .01f : 0), .5f, 1);
 }
 
-bool init() {
-    pvr_init_params_t params{};
-    params.opb_sizes[0] = PVR_BINSIZE_32;
-    params.opb_sizes[2] = PVR_BINSIZE_32;
-    params.opb_sizes[4] = PVR_BINSIZE_32;
-    params.vertex_buf_size = 1024 * 1024;
-    params.opb_overflow_count = 3;
-    if (pvr_init(&params) < 0) return false;
-    pvr_set_bg_color(0, 0, 0);
-
-    static const char *const names[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "ruiz", "rifle", "billboard", "smoke", "glow", "rift", "font", "foliage2", "shadow", "enemy", "hands", "things", "m60", "ak", "fire",
+static const char *const TEXTURES[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "ruiz", "rifle", "billboard", "smoke", "glow", "rift", "font", "foliage2", "shadow", "enemy", "hands", "things", "m60", "ak", "fire",
         "head_whitlock", "head_ruiz", "head_kowalski", "head_dale", "head_miller", "head_enemy_a", "head_enemy_b"};
-    for (int t = 0; t < T_COUNT; ++t) {
-        char path[32];
-        snprintf(path, sizeof path, "%s.tex", names[t]);
-        size_t size;
-        const uint8_t *d = asset(path, size);
-        if (!d || size < 32) { printf("[spaltzeit] Textur fehlt: %s\n", path); return false; }
-        memcpy(&info[t], d, sizeof *info);
-        uint32_t bytes = info[t].bytes;
-        if (size < 32 + bytes || !(texture[t] = pvr_mem_malloc(bytes))) return false;
-        pvr_txr_load(d + 32, texture[t], bytes);
-    }
 
+// Texturen kommen einzeln vorbei, auf dem Weg von der Disc in den Texturspeicher
+bool pass(const char *name, const uint8_t *d, size_t size) {
+    const char *dot = strrchr(name, '.');
+    if (!dot || strcmp(dot, ".tex") || size < 32) return false;
+    for (int t = 0; t < T_COUNT; ++t) if (!strncmp(TEXTURES[t], name, dot - name) && !TEXTURES[t][dot - name]) {
+        memcpy(&info[t], d, sizeof *info);
+        const uint32_t bytes = info[t].bytes;
+        if (size < 32 + bytes || !(texture[t] = pvr_mem_malloc(bytes))) printf("[spaltzeit] Kein Platz für %s\n", name);
+        else pvr_txr_load(d + 32, texture[t], bytes);
+        return true;
+    }
+    return false;
+}
+
+// Was zum alten Kapitel gehört, freigeben. Die gemeinsamen Texturen tragen `shared`.
+static bool shared[T_COUNT];
+void clear() {
+    pvr_wait_render_done();
+    for (int t = 0; t < T_COUNT; ++t) if (texture[t] && !shared[t]) { pvr_mem_free(texture[t]); texture[t] = nullptr; }
+    while (ownedCount > ownedShared) free(owned[--ownedCount]);
+    for (Prepared &p : prepared) p = Prepared{};
+}
+
+static void bindTextures() {
     enum { FOG = 1, NOFOG = 2, ADD = 4, NOWRITE = 8, ALWAYS = 16 };
     struct Desc { int list; int tex; int flags; };
     static const Desc desc[M_COUNT] = {
@@ -1776,7 +1796,7 @@ bool init() {
     for (int m = 0; m < M_COUNT; ++m) {
         const Desc &d = desc[m];
         pvr_poly_cxt_t c;
-        if (d.tex >= 0) {
+        if (d.tex >= 0 && texture[d.tex]) {
             const TexInfo &t = info[d.tex];
             pvr_poly_cxt_txr(&c, kind[d.list], formats[t.format & 7] | PVR_TXRFMT_TWIDDLED | (t.format & 8 ? PVR_TXRFMT_VQ_ENABLE : 0), t.size, t.size, texture[d.tex], PVR_FILTER_BILINEAR);
             c.txr.mipmap = t.mip ? PVR_MIPMAP_ENABLE : PVR_MIPMAP_DISABLE;
@@ -1792,6 +1812,66 @@ bool init() {
         pvr_poly_compile(&header[m], &c);
         listOf[m] = d.list;
     }
+}
+
+static bool heldRig[G_COUNT];
+static void openMeshes() {
+    struct { Mesh *mesh; const char *name; } all[] = {
+        {&palm, "palm.msh"},
+        {&tree, "tree.msh"},
+        {&fern, "fern.msh"},
+        {&tuft, "tuft.msh"},
+        {&horsetail, "horsetail.msh"},
+        {&boulder, "boulder.msh"},
+        {&wreck, "wreck.msh"},
+        {&props[P_RIFLE], "rifle0.msh"},
+        {&props[P_RIFLE_FAR], "rifle1.msh"},
+        {&props[P_RIFLE_L], "rifle_l.msh"},
+        {&props[P_RIFLE_R], "rifle_r.msh"},
+        {&props[P_M60], "m60.msh"},
+        {&props[P_M60_L], "m60_l.msh"},
+        {&props[P_M60_R], "m60_r.msh"},
+        {&props[P_AK], "ak.msh"},
+        {&props[P_AK_FAR], "ak_far.msh"},
+        {&props[P_STUMP], "stump.msh"},
+        {&props[P_WHIP], "whip.msh"},
+        {&bamboo, "bamboo.msh"},
+        {&huey[0], "huey0.msh"},
+        {&huey[1], "huey1.msh"},
+        {&things[0][0], "hut_a0.msh"},
+        {&things[0][1], "hut_a1.msh"},
+        {&things[1][0], "hut_b0.msh"},
+        {&things[1][1], "hut_b1.msh"},
+        {&things[2][0], "bunker0.msh"},
+        {&things[3][0], "crate0.msh"},
+        {&things[4][0], "pots0.msh"},
+        {&props[P_RADIO], "radio.msh"},
+        {&props[P_BANDAGE], "bandage.msh"},
+        {&giant, "giant.msh"},
+        {&broadleaf, "broadleaf.msh"},
+        {&shrub, "shrub.msh"},
+        {&logMesh, "log.msh"},
+    };
+    for (auto &m : all) if (!openMesh(*m.mesh, m.name)) *m.mesh = Mesh{};
+    static const char *const rigs[G_COUNT] = {"raptor.skn", "tyrant.skn", "longneck.skn", "soldier.skn", "enemy.skn",
+        "head_whitlock.skn", "head_ruiz.skn", "head_kowalski.skn", "head_dale.skn", "head_miller.skn", "head_enemy_a.skn", "head_enemy_b.skn"};
+    for (int k = 0; k < G_COUNT; ++k) {
+        if (heldRig[k]) continue;
+        if (!openRig(rig[k], rigs[k])) rig[k] = Rig{};
+        else if (!ownedShared) heldRig[k] = true;
+    }
+}
+
+bool init() {
+    pvr_init_params_t params{};
+    params.opb_sizes[0] = PVR_BINSIZE_32;
+    params.opb_sizes[2] = PVR_BINSIZE_32;
+    params.opb_sizes[4] = PVR_BINSIZE_32;
+    params.vertex_buf_size = 1024 * 1024;
+    params.opb_overflow_count = 3;
+    if (pvr_init(&params) < 0) return false;
+    pvr_set_bg_color(0, 0, 0);
+
     pvr_set_pal_format(PVR_PAL_ARGB8888);
     for (int k = 0; k < 16; ++k) pvr_set_pal_entry(k, uint32_t(k * 9.6f) << 24 | 0x040a14);
     for (int set = 0; set < 3; ++set) for (int k = 0; k < CASTS; ++k) {
@@ -1815,9 +1895,15 @@ bool init() {
         if (!lists[k].data) return false;
     }
 
+    return true;
+}
+
+void common() {                         // nach dem gemeinsamen Paket, vor dem ersten Kapitel
     size_t size;
+    for (int t = 0; t < T_COUNT; ++t) shared[t] = texture[t];
+    bindTextures();
     const uint8_t *f = asset("font.tab", size);
-    if (!f) return false;
+    if (!f) return;
     uint32_t count;
     memcpy(&count, f, 4);
     for (uint32_t k = 0; k < count; ++k) {
@@ -1827,23 +1913,25 @@ bool init() {
         (c == 0x2013 ? dash : c == 0x2026 ? dots : glyph[c & 255]) = g;
     }
     glyph[' '].w = 0;
-    if (!openMesh(palm, "palm.msh") || !openMesh(tree, "tree.msh") || !openMesh(fern, "fern.msh") || !openMesh(tuft, "tuft.msh") ||
-        !openMesh(horsetail, "horsetail.msh") || !openMesh(boulder, "boulder.msh") || !openMesh(wreck, "wreck.msh") || !openMesh(props[P_RIFLE], "rifle0.msh") || !openMesh(props[P_RIFLE_FAR], "rifle1.msh") ||
-        !openMesh(props[P_RIFLE_L], "rifle_l.msh") || !openMesh(props[P_RIFLE_R], "rifle_r.msh") || !openMesh(props[P_M60], "m60.msh") || !openMesh(props[P_M60_L], "m60_l.msh") || !openMesh(props[P_M60_R], "m60_r.msh") ||
-        !openMesh(props[P_AK], "ak.msh") || !openMesh(props[P_AK_FAR], "ak_far.msh") || !openMesh(props[P_STUMP], "stump.msh") || !openMesh(props[P_WHIP], "whip.msh") || !openMesh(bamboo, "bamboo.msh") ||
-        !openMesh(huey[0], "huey0.msh") || !openMesh(huey[1], "huey1.msh") || !openMesh(things[0][0], "hut_a0.msh") || !openMesh(things[0][1], "hut_a1.msh") || !openMesh(things[1][0], "hut_b0.msh") || !openMesh(things[1][1], "hut_b1.msh") ||
-        !openMesh(things[2][0], "bunker0.msh") || !openMesh(things[3][0], "crate0.msh") || !openMesh(things[4][0], "pots0.msh") ||
-        !openMesh(props[P_RADIO], "radio.msh") || !openMesh(props[P_BANDAGE], "bandage.msh") ||
-        !openMesh(giant, "giant.msh") || !openMesh(broadleaf, "broadleaf.msh") || !openMesh(shrub, "shrub.msh") || !openMesh(logMesh, "log.msh")) return false;
-    static const char *const rigs[G_COUNT] = {"raptor.skn", "tyrant.skn", "longneck.skn", "soldier.skn", "enemy.skn",
-        "head_whitlock.skn", "head_ruiz.skn", "head_kowalski.skn", "head_dale.skn", "head_miller.skn", "head_enemy_a.skn", "head_enemy_b.skn"};
-    for (int k = 0; k < G_COUNT; ++k) if (!openRig(rig[k], rigs[k])) return false;
-    shadeMap = asset("shadow.tex", size) + 32;
-    for (int act = 0; act < 2; ++act) {
+    openMeshes();
+    glowMap = own<uint8_t>(193 * 193);
+    memset(glowMap, 0, 193 * 193);
+    ownedShared = ownedCount;
+}
+
+void chapter() {
+    size_t size;
+    // Die Schattenkarte braucht auch die CPU, darum liegt sie bei dem, was bleibt
+    if (const uint8_t *shadow = asset("shadow.tex", size)) { pass("shadow.tex", shadow, size); shadeMap = shadow + 32; }
+    bindTextures();
+    openMeshes();
+    setAgain = true;
+    for (int act = 0; act < Game::ACTS; ++act) if (maps[act].n) {
         world = maps[act];
-        shaded = new uint8_t[world.n * world.n]();
+        shaded = own<uint8_t>(world.n * world.n);
+        memset(shaded, 0, world.n * world.n);
         float texel = world.n * world.cell / 1024;
-        if (act == Game::BAY) for (uint32_t j = 0; j < uint32_t(world.n); ++j) for (uint32_t i = 0; i < uint32_t(world.n); ++i) {
+        if (act != Game::NIGHT) for (uint32_t j = 0; j < uint32_t(world.n); ++j) for (uint32_t i = 0; i < uint32_t(world.n); ++i) {
             float most = 0;                               // samt einem Texel Rand, wegen der Filterung
             for (float y = -texel; y <= world.cell + texel; y += texel) for (float x = -texel; x <= world.cell + texel; x += texel)
                 most = fmaxf(most, shadeAt(i * world.cell + x, j * world.cell + y));
@@ -1852,7 +1940,15 @@ bool init() {
         prepareTerrain();
         prepared[act] = {tiles, smallFrom, farColor, shaded};
     }
-    glowMap = new uint8_t[(world.n + 1) * (world.n + 1)]();
-    return true;
+}
+
+// Ladebild: Titel des Kapitels und ein Balken
+void loading(const char *title, float done) {
+    for (List &l : lists) { l.used = 0; l.mat = -1; }
+    rect(M_FILL, 0, 0, 640, 480, 90, 0xff060806);
+    text(320, 196, title, 0xffe8e4c8, 1.1f, true);
+    rect(M_FILL, 200, 330, 240, 4, 91, 0xff2a2c24);
+    rect(M_FILL, 200, 330, 240 * clamp(done, 0, 1), 4, 92, 0xffd8b060);
+    submit();
 }
 }  // namespace gfx

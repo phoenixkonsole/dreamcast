@@ -1,11 +1,13 @@
 // SPALTZEIT, Kapitel 1. Start, Eingabe, Ton und Zeitmessung.
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
 #include <dc/sound/sfxmgr.h>
 #include <dc/sound/sound.h>
 #include <kos.h>
+#include <malloc.h>
 
 #include "assets.h"
 #include "render.h"
@@ -13,34 +15,59 @@
 #include "../tests/pilot.h"
 #endif
 
-const uint8_t *asset(const char *name, size_t &size) {
-    char path[48];
-    snprintf(path, sizeof path, "/rd/%s", name);
-    file_t f = fs_open(path, O_RDONLY);
-    if (f == FILEHND_INVALID) return nullptr;
-    size = fs_total(f);
-    const uint8_t *d = static_cast<const uint8_t *>(fs_mmap(f));
-    fs_close(f);
-    return d;
-}
-
 namespace {
 Game game;
 sfxhnd_t sfx[SOUNDS], ambient, hum, rotor, blaze;
 int ambientChannel = -1, humChannel = -1, rotorChannel = -1, blazeChannel = -1;
 
-void initSound() {
-    static const char *const names[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap"};
-    snd_stream_init();
-    char path[32];
-    for (int k = 0; k < SOUNDS; ++k) {
-        snprintf(path, sizeof path, "/rd/%s.wav", names[k]);
-        if ((sfx[k] = snd_sfx_load(path)) == SFXHND_INVALID) printf("[spaltzeit] Ton fehlt: %s\n", path);
+constexpr const char *SFX[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap"};
+struct Loop { const char *name; sfxhnd_t *handle; } LOOPS[] = {{"ambient", &ambient}, {"rift", &hum}, {"rotor", &rotor}, {"fire", &blaze}};
+bool kept[SOUNDS + 4];                  // aus dem gemeinsamen Paket, bleibt im Tonspeicher
+int loaded;                             // Kapitel im Speicher
+
+sfxhnd_t &slot(int k) { return k < SOUNDS ? sfx[k] : *LOOPS[k - SOUNDS].handle; }
+
+// Texturen und Töne eines Pakets, während es gelesen wird
+void take(const char *name, const uint8_t *data, size_t size) {
+    if (gfx::pass(name, data, size)) return;
+    const char *dot = strrchr(name, '.');
+    for (int k = 0; k < SOUNDS + 4; ++k) {
+        const char *want = k < SOUNDS ? SFX[k] : LOOPS[k - SOUNDS].name;
+        if (dot && !strncmp(want, name, dot - name) && !want[dot - name])
+            slot(k) = snd_sfx_load_buf(const_cast<char *>(reinterpret_cast<const char *>(data)));
     }
-    ambient = snd_sfx_load("/rd/ambient.wav");
-    hum = snd_sfx_load("/rd/rift.wav");
-    rotor = snd_sfx_load("/rd/rotor.wav");
-    blaze = snd_sfx_load("/rd/fire.wav");
+}
+
+const char *const TITLES[] = {"", "SPALTZEIT", "Kapitel 2\nDie Pyramide"};
+void progress(float done) {
+    static float shown = 0;
+    if (done < shown) shown = 0;
+    if (done - shown < .04f && done < 1) return;
+    shown = done;
+    gfx::loading(TITLES[loaded], done);
+}
+
+void load(int chapter) {
+    if (loaded == chapter) return;
+    const uint64_t begin = timer_us_gettime64();
+    loaded = chapter;
+    for (int k = 0; k < 3; ++k) gfx::loading(TITLES[chapter], 0);      // das alte Bild ist damit sicher fertig
+    for (int *c : {&ambientChannel, &humChannel, &rotorChannel, &blazeChannel}) if (*c >= 0) { snd_sfx_stop(*c); snd_sfx_chn_free(*c); *c = -1; }
+    for (int k = 0; k < SOUNDS + 4; ++k) if (!kept[k] && slot(k) != SFXHND_INVALID) { snd_sfx_unload(slot(k)); slot(k) = SFXHND_INVALID; }
+    gfx::clear();
+    for (World &w : maps) w = World{};
+    char name[16];
+    snprintf(name, sizeof name, "kapitel%d", chapter);
+    bool ok = openPack(CHAPTER, name, take, progress);
+    static const char *const file[] = {"night.bin", "world.bin", "valley.bin"};
+    size_t size;
+    for (int act = 0; ok && act < Game::ACTS; ++act)
+        if (const uint8_t *data = asset(file[act], size)) ok = maps[act].load(data, size);
+    if (!ok) for (;;) gfx::loading("Die Disc lässt sich nicht lesen.\nBitte neu starten.", 0);
+    gfx::chapter();
+    const struct mallinfo mem = mallinfo();
+    printf("[spaltzeit] Kapitel %d geladen in %u ms, Heap %d KB, Texturspeicher frei %u KB, Tonspeicher frei %u KB\n", chapter,
+           unsigned((timer_us_gettime64() - begin) / 1000), mem.uordblks / 1024, unsigned(pvr_mem_available() / 1024), unsigned(snd_mem_available() / 1024));
 }
 
 void loopSound(int &channel, sfxhnd_t h, int volume) {
@@ -420,16 +447,18 @@ void tour() {
 }  // namespace
 
 int main() {
-    size_t size;
-    for (int act = 0; act < 2; ++act) {
-        const uint8_t *data = asset(act == Game::BAY ? "world.bin" : "night.bin", size);
-        if (!data || !maps[act].load(data, size)) { printf("[spaltzeit] Karte %d fehlt oder ist beschädigt\n", act); return 1; }
-    }
-    if (!gfx::init()) { printf("[spaltzeit] Grafik nicht bereit\n"); return 1; }
-    initSound();
+    for (int k = 0; k < SOUNDS + 4; ++k) slot(k) = SFXHND_INVALID;
+    snd_stream_init();
+    if (!gfx::init() || !openPack(SHARED, "gemein", take, nullptr)) { printf("[spaltzeit] Grafik oder Disc nicht bereit\n"); return 1; }
+    for (int k = 0; k < SOUNDS + 4; ++k) kept[k] = slot(k) != SFXHND_INVALID;
+    gfx::common();
+    fetch = load;
+#ifdef TOUR
+    load(TOUR);
+#else
     game.title();
-    struct mallinfo mem = mallinfo();
-    printf("[spaltzeit] bereit, Heap %d KB, Texturspeicher frei %u KB\n", mem.uordblks / 1024, unsigned(pvr_mem_available() / 1024));
+#endif
+    printf("[spaltzeit] bereit\n");
 #ifdef TOUR
     tour();
 #endif

@@ -78,9 +78,14 @@ enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HUR
 struct Heard { Sound sound; Vec at; float loud; bool world; };
 struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 
+// Holt die Daten eines Kapitels von der Disc und kehrt zurück, wenn sie da sind.
+// Bleibt auf dem PC leer, dort liegen alle Karten schon bereit.
+extern void (*fetch)(int chapter);
+
 struct Game {
     static constexpr int DINOS = 16, PUFFS = 80, CRUMBS = 32;
-    enum Act : uint8_t { NIGHT, BAY } act = BAY;
+    enum Act : uint8_t { NIGHT, BAY, VALLEY, ACTS } act = BAY;
+    int chapter = 1;
     enum Screen { TITLE, INTRO, PLAY, FALLEN, OUTRO } screen = TITLE;
     story::Goal goal = story::WAKE;
     Player me;

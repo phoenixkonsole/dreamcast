@@ -2,7 +2,7 @@
 #include <cstring>
 #include "story.h"
 
-World world, maps[2];
+World world, maps[3];
 
 static_assert(sizeof(Ground) == 12 && sizeof(Plant) == 16, "Dateiformat");
 
