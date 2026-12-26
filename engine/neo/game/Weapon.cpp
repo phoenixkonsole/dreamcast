@@ -26,6 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include "dc_rates.h"
 #include "sys/platform.h"
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclSkin.h"
@@ -1851,7 +1852,7 @@ void idWeapon::AlertMonsters( void ) {
 #ifdef ID_DREAMCAST_PORT
 	// A character in the light has to be posed for every trace. 15 traces a
 	// second, in turns along the middle and beside it, wake monsters as well.
-	if ( gameLocal.framenum & 3 ) {
+	if ( !dcRates::due( gameLocal.framenum, 4 ) ) {
 		return;
 	}
 	if ( gameLocal.framenum & 4 ) {

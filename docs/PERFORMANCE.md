@@ -1386,4 +1386,17 @@ Verworfen: die Dekoration der Karte zusammenfassen (`--statics`). Das bringt hie
 2 % und kostet 390 KB freien Grafikspeicher. Auch gröbere Modelle lohnen nicht, die
 Vorlagen haben kaum Dreiecke übrig.
 
-Den Rest teilen sich Karte (28 ms), Modelle (22), Spiellogik (24) und Figuren (13).
+### Zweiter Durchgang: Spiellogik und ferne Kleinteile
+
+Zu zweit 112 → 104 ms, allein 68 → 67 ms. Rund 70 % der Spiellogik waren die beiden
+Spieler selbst, je knapp 2 ms pro Schritt, auch im Stehen:
+
+- **Munitionsanzeige:** Jeder Schritt setzte ihre Werte (0,5 ms), das Zeichnen der
+  Anzeige danach noch einmal. Jetzt nur noch dort.
+- **Fußstellung, Kopfgelenke und der Ort für die Gegner-KI** entstehen nur im letzten
+  Schritt vor dem Bild, wie bei den Gegnern schon länger.
+- **Bodenprüfung im Stehen:** einmal statt zweimal pro Bild.
+- **Ferne Kleinteile, nur zu zweit** (`r_dcSmall`, 0 schaltet es ab): Gegenstände unter
+  10 Pixel Radius und Stücke der Karte unter 4,5 entfallen. Lampen, Bildschirme und
+  Figuren bleiben. Rund 2,5 ms. Mit 12 Pixeln fehlten sichtbar Fässer, und größere
+  Schwellen für die Karte rissen Löcher in ferne Decken.
