@@ -60,6 +60,13 @@ python tools/gdicreator/gdicreator.py --get-demo FOLDER
 python tools/gdicreator/gdicreator.py FOLDER OUTPUT --gdi
 ```
 
+### If something goes wrong
+
+`doom3dc-log.txt` in the output folder says what the program did and which game
+files it found. If the game stops on the console, it shows a blue screen: please
+send a photo of it. START + down + X + Y held for a second shows it for a
+picture that hangs.
+
 ### Command line and source code
 
 ```sh
@@ -77,6 +84,9 @@ are built by `.github/workflows/gdicreator.yml`.
 Choose the folder with `tdm_base01.pk4` instead. The list then shows the
 missions from its folder `fms`. **Add mission …** adds more of them: pick the
 `.pk4` files, for example from [thedarkmod.com](https://www.thedarkmod.com/missions/).
+No game yet? **Download The Dark Mod (free) …** (`--get-tdm FOLDER`) fetches
+version 2.0, 2.4 GB, from the servers of its own installer after you accept
+its licence. If it breaks off, start it again: finished files stay.
 The game folder stays as it is. Every selected mission makes an image of its
 own, in about five minutes.
 
@@ -151,6 +161,13 @@ python tools/gdicreator/gdicreator.py --get-demo ORDNER
 python tools/gdicreator/gdicreator.py ORDNER ZIEL --gdi
 ```
 
+### Wenn etwas schiefgeht
+
+In `doom3dc-log.txt` im Zielordner steht, was das Programm getan und welche
+Spieldateien es gefunden hat. Bleibt das Spiel auf der Konsole stehen, zeigt es
+einen blauen Bildschirm: Bitte ein Foto davon schicken. Hängt nur das Bild,
+START + unten + X + Y eine Sekunde halten.
+
 ### Kommandozeile und Quelltext
 
 ```sh
@@ -168,7 +185,10 @@ Programme baut `.github/workflows/gdicreator.yml`.
 Stattdessen den Ordner mit `tdm_base01.pk4` wählen. Die Liste zeigt dann die
 Missionen aus dessen Ordner `fms`. **Mission hinzufügen …** nimmt weitere auf:
 einfach die `.pk4`-Dateien auswählen, zum Beispiel von
-[thedarkmod.com](https://www.thedarkmod.com/missions/). Der Spielordner bleibt
+[thedarkmod.com](https://www.thedarkmod.com/missions/). Noch kein Spiel? **The Dark Mod
+herunterladen (kostenlos) …** (`--get-tdm ORDNER`) holt Version 2.0, 2,4 GB, von
+den Servern des eigenen Installers, sobald du die Lizenz angenommen hast. Bricht
+es ab, einfach neu starten: Fertige Dateien bleiben. Der Spielordner bleibt
 unverändert. Jede gewählte Mission bekommt ein eigenes Image, das dauert jeweils
 etwa fünf Minuten.
 
