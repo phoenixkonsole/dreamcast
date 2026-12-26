@@ -4,6 +4,8 @@
 #include "../../engine/mohaa/code/server/server.h"
 #include "moh_play.h"
 
+float playKick[2];
+
 bool playJoin() {
     client_t *c = &svs.clients[0];
     usercmd_t cmd = {};
@@ -35,6 +37,11 @@ void playMove(const PlayInput &in, int time) {
     cmd.forwardmove = part(in.forward);
     cmd.rightmove = part(in.side);
     cmd.upmove = part(in.up);
+    // the eyes: shots start there, and the enemies look for them
+    const playerState_t *ps = SV_GameClientNum(0);
+    c->lastEyeinfo.ofs[0] = c->lastEyeinfo.ofs[1] = 0;
+    c->lastEyeinfo.ofs[2] = (signed char)ps->viewheight;
+    for (int i = 0; i < 2; ++i) c->lastEyeinfo.angles[i] = ps->viewangles[i] + playKick[i];
     SV_ClientThink(c, &cmd);
 }
 

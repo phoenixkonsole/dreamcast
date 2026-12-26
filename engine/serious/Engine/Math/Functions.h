@@ -527,8 +527,13 @@ inline ANGLE ATan2(FLOAT y, FLOAT x) {
   return AngleRad (atan2f(y, x));
 }
 #else
+#ifdef SAM_PORT
+inline FLOAT SinFast(ANGLE a) { return Sin(a); };
+inline FLOAT CosFast(ANGLE a) { return Cos(a); };
+#else
 inline ENGINE_API FLOAT SinFast(ANGLE a) { return (FLOAT)sin(a*(PI/ANGLE_180)); };
 inline ENGINE_API FLOAT CosFast(ANGLE a) { return (FLOAT)cos(a*(PI/ANGLE_180)); };
+#endif
 inline ENGINE_API FLOAT TanFast(ANGLE a) { return (FLOAT)tan(a*(PI/ANGLE_180)); };
 inline ANGLE ASin(FLOAT y) {
   return AngleRad (asin(Clamp(y, -1.0f, 1.0f)));

@@ -1734,6 +1734,11 @@ qboolean Item_EnableShowViaCvar( itemDef_t *item, int flag ) {
 	if ( item && item->enableCvar && *item->enableCvar && item->cvarTest && *item->cvarTest ) {
 		char buff[1024];
 		DC->getCVarString( item->cvarTest, buff, sizeof( buff ) );
+#ifdef RTCW_PORT	// the orders and the notebook are those of the whole level
+		if ( !Q_stricmp( item->cvarTest, "mapname" ) ) {
+			COM_WholeLevel( buff );
+		}
+#endif
 
 		Q_strcat( script, 1024, item->enableCvar );
 		p = script;

@@ -353,6 +353,9 @@ public:
 #define BPOF_STAIRS                 (1UL<< 7)    // polygon is part of a staircase
 #define BPOF_SELECTED               (1UL<< 8)    // set if the polygon is selected
 #define BPOF_SELECTEDFORCSG         (1UL<< 9)    // set if the polygon is selected for CSG
+#ifdef SAM_PORT
+#define BPOF_SEEN                   (1UL<< 9)    // was visible in the last picture (the editor is not in the program)
+#endif
 #define BPOF_WASPORTAL              (1UL<<10)    // set if it was portal before CSG
 #define BPOF_PASSABLE               (1UL<<11)    // set if not a physical barrier
 #define BPOF_DOESNOTCASTSHADOW      (1UL<<12)    // set to make a wall passable for light beams

@@ -22,9 +22,11 @@ struct SamState {
     unsigned texture;
 };
 
-struct SamVertex {             // on the screen
+struct SamVertex {             // on the screen; a line of the cache of the console
+    uint32_t flags;
     float x, y, z, u, v;       // z: 1/w, larger is nearer
     uint32_t color;            // ARGB
+    uint32_t outcode;          // beyond which borders it lies
 };
 
 struct SamStats { int triangles, drawn, clipped, batches, textures, textureBytes, failedUploads, dropped, reloaded; };
@@ -50,9 +52,10 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
 
 unsigned SamR_NewTexture();
 void SamR_DeleteTexture(unsigned id);
-void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat format, bool mipmaps);
+void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat format);
 // A texture as tools/sedc writes it: this header, then the data for the PowerVR.
-struct SamPacked { uint16_t w, h; uint8_t format, vq; uint16_t reserved; uint32_t bytes; };
+// Mipmaps start with the smallest one.
+struct SamPacked { uint16_t w, h; uint8_t format, vq; uint16_t mipmaps; uint32_t bytes; };
 void SamR_UploadPacked(unsigned id, const SamPacked *packed);
 bool SamR_Loaded(unsigned id);
 void SamR_Reloadable(unsigned id);
@@ -74,7 +77,7 @@ void SamB_BeginFrame();
 void SamB_EndFrame(uint32_t background);
 void SamB_State(SamList list, const SamState &state, const int scissor[4]);
 void SamB_Strip(SamList list, const SamVertex *const *vertices, int count);
-bool SamB_Upload(SamTexture &texture, const uint32_t *abgr, int w, int h, SamFormat format, bool mipmaps);
+bool SamB_Upload(SamTexture &texture, const uint32_t *abgr, int w, int h, SamFormat format);
 bool SamB_UploadPacked(SamTexture &texture, const SamPacked *packed);
 void SamB_Free(SamTexture &texture);
 

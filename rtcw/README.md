@@ -26,10 +26,9 @@ Noch offen:
 - Kein kompletter Durchlauf: Die Übergänge zwischen den Teilen sind einzeln
   geprüft, dazwischen wurde der Spieler versetzt.
 - Der Ton ist nur gemessen, nicht angehört. Musik und Sprache sind 11 kHz mono.
-- Der Controller ist nicht von Hand getestet, die Tests drücken Tasten über
-  ein Skript.
-- Treten, Zoom, Gegenstände und Notizbuch liegen auf keiner Taste. „System“ im
-  Menü des Spiels hat keine Funktion.
+- Den Controller hatte noch niemand in der Hand: Die Tasten sind im Emulator
+  per Skript gedrückt worden.
+- „System“ im Menü des Spiels hat keine Funktion.
 - Die Vollversion ist nicht ausprobiert. Ihre Karten müssten erst geteilt
   werden.
 
@@ -69,17 +68,27 @@ rtcw/tools/make-disc.sh daten abbild "+spmap escape1"
 
 ## Steuerung
 
-| Taste | im Spiel | im Menü |
-|---|---|---|
-| Stick | umsehen | Zeiger bewegen |
-| Steuerkreuz | laufen | |
-| R | schießen | |
-| L | nächste Waffe | |
-| A | benutzen | klicken |
-| B | nachladen | zurück |
-| X | springen | |
-| Y | ducken | |
-| Start | Menü, Zwischensequenz überspringen | zurück |
+| Taste | im Spiel | mit gehaltenem L | im Menü |
+|---|---|---|---|
+| Stick | umsehen | umsehen | Zeiger bewegen |
+| Steuerkreuz hoch | vorwärts | sprinten | |
+| Steuerkreuz runter | rückwärts | Notizbuch | |
+| Steuerkreuz links/rechts | seitwärts | Gegenstand wählen | |
+| R | schießen | zweite Funktion der Waffe | klicken |
+| L kurz drücken | nächste Waffe | | |
+| A | benutzen | treten | klicken |
+| B | nachladen | vorige Waffe | zurück |
+| X | springen | Fernglas, solange gehalten | |
+| Y | ducken | Gegenstand benutzen | |
+| Start | Menü, Zwischensequenz überspringen | Menü | zurück |
+
+Das Fernglas geht nur, wenn man eines hat; in `crypt1` ist es von Anfang an
+dabei. Zur Seite lehnen liegt auf keiner Taste. Die Belegung steht in
+`rtcw/sys/rt_pad.c`.
+
+Für Tests und Videos gibt es einen Autopiloten (`rtcw/sys/rt_auto.c`): Der
+Schritt `auto X Y X Y ...` in einem Testskript lässt die Figur diese Punkte
+ablaufen und auf sichtbare Gegner schießen. Im normalen Spiel ist er aus.
 
 Eine Maus geht auch.
 

@@ -133,14 +133,14 @@ void SamB_EndFrame(uint32_t background) {
     fclose(f);
 }
 
-bool SamB_Upload(SamTexture &t, const uint32_t *abgr, int w, int h, SamFormat, bool mipmaps) {
+bool SamB_Upload(SamTexture &t, const uint32_t *abgr, int w, int h, SamFormat) {
     if (!t.data) t.data = malloc(w * h * 4);
     uint32_t *out = static_cast<uint32_t *>(t.data);
     for (int i = 0; i < w * h; ++i) {
         const uint32_t p = abgr[i];
         out[i] = (p & 0xff00ff00) | (p & 0xff) << 16 | (p >> 16 & 0xff);
     }
-    t.bytes = w * h * 2 * (mipmaps && w == h ? 4 : 3) / 3;  // what it takes on the console
+    t.bytes = w * h * 2;  // what it takes on the console
     return true;
 }
 // Unpacks the texture as the PowerVR reads it.
@@ -148,6 +148,7 @@ bool SamB_UploadPacked(SamTexture &t, const SamPacked *p) {
     uint32_t *out = static_cast<uint32_t *>(malloc(p->w * p->h * 4));
     const uint8_t *data = reinterpret_cast<const uint8_t *>(p + 1);
     const int scale = p->vq ? 2 : 1, w = p->w / scale, h = p->h / scale, small = w < h ? w : h;
+    const int smaller = p->mipmaps ? (w * h - 1) / 3 + 1 : 0;   // the levels before the largest
     int bits = 0;
     while ((1 << bits) < small) ++bits;
     for (int y = 0; y < p->h; ++y) for (int x = 0; x < p->w; ++x) {
@@ -155,7 +156,7 @@ bool SamB_UploadPacked(SamTexture &t, const SamPacked *p) {
         unsigned at = (w > h ? bx >> bits : by >> bits) << (2 * bits);
         for (int b = 0; b < bits; ++b) at |= (by >> b & 1) << (2 * b) | (bx >> b & 1) << (2 * b + 1);
         const uint16_t *texels = reinterpret_cast<const uint16_t *>(data);
-        const unsigned v = p->vq ? texels[data[2048 + at] * 4 + (x & 1) * 2 + (y & 1)] : texels[at];
+        const unsigned v = p->vq ? texels[data[2048 + smaller + at] * 4 + (x & 1) * 2 + (y & 1)] : texels[at];
         unsigned r, g, b, a = 255;
         if (p->format == SAM_RGB565) { r = (v >> 11) * 255 / 31; g = (v >> 5 & 63) * 255 / 63; b = (v & 31) * 255 / 31; }
         else if (p->format == SAM_ARGB1555) { a = v >> 15 ? 255 : 0; r = (v >> 10 & 31) * 255 / 31; g = (v >> 5 & 31) * 255 / 31; b = (v & 31) * 255 / 31; }

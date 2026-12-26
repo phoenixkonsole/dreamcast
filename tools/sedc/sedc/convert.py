@@ -11,8 +11,10 @@ from concurrent.futures import ProcessPoolExecutor
 from . import gamefiles, models, order, sounds, textures
 
 # only for the editor, other games of the engine or not used on the console
-SKIP = re.compile(r"^(thumbnails|demos|movies|bin|temp|savegame|players|modelsmp/editor|models/editor/ska|models/skastudio)/"
-                  r"|\.(tbn|sha|smc|bm|bs|ba|exe|dll|dem|avi|mpg|url|vis|lwo|scr|pcx|tga|asf|bak|log)$", re.I)
+SKIP = re.compile(r"^(thumbnails|movies|bin|temp|savegame|players|modelsmp/editor|models/editor/ska|models/skastudio)/"
+                  r"|\.(tbn|sha|smc|bm|bs|ba|exe|dll|avi|mpg|url|vis|lwo|scr|pcx|tga|asf|bak|log)$"
+                  # of the recorded games those that the title shows
+                  r"|^demos/(?!auto-demo\d+(\.dem|tbn\.tex)$)", re.I)
 # the engine reads the pixels of these itself (Particles.cpp)
 GRADIENT = re.compile(r"gradient|heightmap|effects/heatmaps/|items/particles/star0[78]", re.I)
 
@@ -24,7 +26,7 @@ def _job(a):
     name, data, limit, pixels, rate = a
     try:
         if name.lower().endswith(".tex"):
-            return name, textures.convert(data, limit, pixels), None
+            return name, textures.convert(data, limit, pixels, mipmaps=not FLAT.search(name)), None
         if name.lower().endswith(".mdl"):
             hand = "models/weapons/" in name.lower()
             # Sam himself is only seen in mirrors
@@ -41,12 +43,16 @@ def limit_of(name: str, normal: int) -> int:
     n = name.lower()
     if n.startswith("fonts/") or "/interface/" in n or "/logo/" in n:
         return 256
-    if n.startswith(("models", "textures/effects", "texturesmp/effects")):
+    if n.startswith(("textures/effects", "texturesmp/effects")):
         return min(normal, 128)
     return normal
 
 
-def convert(folder: str, out: str, levels: list[str] | None = None, texture: int = 128, rate: int = 16000,
+# always seen in about their own size
+FLAT = re.compile(r"^(fonts|levels|demos)/|/(interface|logo|computer|background|effects)/", re.I)
+
+
+def convert(folder: str, out: str, levels: list[str] | None = None, texture: int = 256, rate: int = 16000,
             progress=None, jobs: int | None = None) -> dict:
     files = gamefiles.GameFiles(folder)
     names = [n for n in files.names() if not SKIP.search(n)]
@@ -54,6 +60,12 @@ def convert(folder: str, out: str, levels: list[str] | None = None, texture: int
         keep = {l.lower().removesuffix(".wld") for l in levels}
         names = [n for n in names if not n.lower().startswith("levels/")
                  or os.path.splitext(n[len("levels/"):])[0].lower() in keep]
+    # a recorded game is of use only with its level
+    there = {n.lower() for n in names}
+    for n in [n for n in names if n.lower().endswith(".dem")]:
+        found = re.search(rb"levels[\\/][^\0]{1,100}?\.wld", files.read(n), re.I)
+        if not found or found[0].decode("latin-1").replace("\\", "/").lower() not in there:
+            names = [m for m in names if not m.lower().startswith(os.path.splitext(n)[0].lower())]
     bases = set()
     for n in names:
         if n.lower().endswith(".tex"):

@@ -470,6 +470,15 @@ char *SkipWhitespace( char *data, qboolean *hasNewLines ) {
 	return data;
 }
 
+#ifdef RTCW_PORT
+/* The name of the level that a map is a part of: escape1_3 -> escape1 (see rtcw/tools/split.py) */
+void COM_WholeLevel( char *map ) {
+	int n = strlen( map );
+	if ( n > 2 && map[n - 2] == '_' && map[n - 1] >= '2' && map[n - 1] <= '9' ) {
+		map[n - 2] = '\0';
+	}
+}
+#endif
 int COM_Compress( char *data_p ) {
 	char *in, *out;
 	int c;

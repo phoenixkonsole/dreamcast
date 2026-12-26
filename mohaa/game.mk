@@ -56,7 +56,7 @@ host_LD  := ld -m elf_i386
 host_OBJCOPY := objcopy
 host_US  :=
 host_OPT ?= -O1 -g -msse2 -mfpmath=sse
-host_SYS := moh_sys moh_disc moh_anim moh_pool moh_play moh_host moh_profile
+host_SYS := moh_sys moh_disc moh_anim moh_pool moh_play moh_walk moh_host moh_profile
 bake_CC  := $(host_CC) -DMOHAA_BAKE
 bake_CXX := $(host_CXX) -DMOHAA_BAKE
 bake_LD  := $(host_LD)
@@ -71,7 +71,7 @@ dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 dc_OPT   ?= -Os -fstack-usage
 dc_COPT  := -fno-unwind-tables -fno-asynchronous-unwind-tables
-dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_map moh_draw moh_view moh_sound moh_events moh_dc moh_sample
+dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_walk moh_map moh_draw moh_view moh_sound moh_effects moh_hud moh_events moh_dc moh_sample
 $(eval $(call platform,host))
 $(eval $(call platform,bake))
 $(eval $(call platform,dc))

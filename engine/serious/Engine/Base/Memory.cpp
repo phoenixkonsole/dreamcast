@@ -149,10 +149,20 @@ static BOOL ArenaFree( void *pv)
   return TRUE;
 }
 
+// set by the program: gives something back, or FALSE
+BOOL (*samMakeRoom)(void) = NULL;
+
+static void *Malloc( size_t size)
+{
+  void *pv = malloc( size);
+  while( pv==NULL && samMakeRoom!=NULL && samMakeRoom()) pv = malloc( size);
+  return pv;
+}
+
 static void *NewMemory( size_t size)
 {
   if( _iUseArena>0 && size<=2048) return ArenaAlloc( size);
-  void *pv = malloc( size>0 ? size : 1);
+  void *pv = Malloc( size>0 ? size : 1);
   if( pv==NULL) FatalError( TRANS("Not enough memory (%d bytes needed)!"), INDEX(size));
   return pv;
 }
@@ -172,8 +182,10 @@ void *AllocMemory( SLONG memsize )
   }
 #ifdef SAM_PORT
   if (_iUseArena>0 && memsize<=2048) return ArenaAlloc( memsize);
-#endif
+  pmem = Malloc( memsize);
+#else
   pmem = malloc( memsize);
+#endif
   // memory handler asures no null results here?!
   if (pmem==NULL) {
     _CrtCheckMemory();

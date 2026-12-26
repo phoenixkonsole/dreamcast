@@ -16,6 +16,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <Engine/StdH.h>
 
 #include <Engine/Graphics/ShadowMap.h>
+#include <Engine/Base/ListIterator.inl>
 
 #include <Engine/Base/Console.h>
 #include <Engine/Base/Memory.h>
@@ -82,6 +83,12 @@ ULONG CShadowMap::GetShadowSize(void)
   return pixSizeU*pixSizeV *BYTES_PER_TEXEL;
 }
 
+
+#ifdef SAM_PORT
+// Stands for a shadow that is only in video memory. The copy in the main memory is needed
+// again for a finer level and to mix dynamic lights into it, then it is computed anew.
+static ULONG _ulUploaded;
+#endif
 
 // cache the shadow map
 void CShadowMap::Cache( INDEX iWantedMipLevel)
@@ -250,7 +257,7 @@ void CShadowMap::MarkDrawn(void)
   ASSERT( sm_lnInGfx.IsLinked());
   sm_lnInGfx.Remove();
   // set time stamp
-  sm_tvLastDrawn = _pTimer->GetHighPrecisionTimer();
+  sm_tvLastDrawn = _pGfx->gl_tvFrameTime;
   // put at the end of the list
   _pGfx->gl_lhCachedShadows.AddTail(sm_lnInGfx);
 }
@@ -277,6 +284,10 @@ SLONG CShadowMap::Uncache( void)
   if( sm_pulCachedShadowMap!=NULL) {
     // release memory
     ASSERT( sm_slMemoryUsed>0 && sm_slMemoryUsed<=SHADOWMAXBYTES);
+#ifdef SAM_PORT
+    if( sm_pulCachedShadowMap==&_ulUploaded) NOTHING;
+    else
+#endif
     if( sm_pulCachedShadowMap!=&sm_colFlat) {
       FreeMemory( sm_pulCachedShadowMap);
       slFreed += sm_slMemoryUsed;
@@ -294,6 +305,26 @@ SLONG CShadowMap::Uncache( void)
   return slFreed;
 }
 
+
+#ifdef SAM_PORT
+// Memory is short: gives back some of the shadows that have not been seen for longest.
+// They are computed again when they are needed. FALSE if there are none.
+BOOL SamFreeShadows( SLONG slBytes)
+{
+  CListHead &lh = _pGfx->gl_lhCachedShadows;
+  BOOL bFreed = FALSE;
+  FORDELETELIST( CShadowMap, sm_lnInGfx, lh, itsm) {
+    CShadowMap &sm = *itsm;
+    if( slBytes<=0) break;
+    // not what this picture or the one before it needs
+    if( (_pGfx->gl_tvFrameTime.tv_llValue-sm.sm_tvLastDrawn.tv_llValue)*2 < _pTimer->tm_llPerformanceCounterFrequency) break;
+    if( sm.sm_pulCachedShadowMap==&_ulUploaded || sm.sm_pulCachedShadowMap==&sm.sm_colFlat) continue;
+    slBytes -= sm.Uncache();
+    bFreed = TRUE;
+  }
+  return bFreed;
+}
+#endif
 
 // clear the object
 void CShadowMap::Clear()
@@ -476,6 +507,9 @@ void CShadowMap::Prepare(void)
   ASSERT(this!=NULL);
   extern BOOL ProbeMode( CTimerValue tvLast);
   BOOL bUseProbe = ProbeMode(sm_tvLastDrawn);
+#ifdef SAM_PORT
+  if( sm_lnInGfx.IsLinked()) MarkDrawn();    // from here on it is needed, see SamFreeShadows()
+#endif
 
   // determine and clamp to max allowed shadow dimension
   shd_iStaticSize = Clamp( shd_iStaticSize, 5, 8);
@@ -501,6 +535,14 @@ void CShadowMap::Prepare(void)
     else iWantedMipLevel += iMipOffset;
   }
 
+#ifdef SAM_PORT
+  if( sm_pulCachedShadowMap==&_ulUploaded && (iWantedMipLevel<sm_iFirstCachedMipLevel
+   || ((sm_ulFlags&SMF_DYNAMICINVALID) && HasDynamicLayers()))) {
+    iWantedMipLevel = Min( iWantedMipLevel, INDEX(sm_iFirstCachedMipLevel));
+    sm_pulCachedShadowMap = NULL;
+    sm_iFirstCachedMipLevel = 31;
+  }
+#endif
   // cache if it is not cached at all of not in this mip level
   if( sm_pulCachedShadowMap==NULL || iWantedMipLevel<sm_iFirstCachedMipLevel) {
     Cache( iWantedMipLevel);
@@ -508,6 +550,9 @@ void CShadowMap::Prepare(void)
     sm_iFirstUploadMipLevel = sm_iFirstCachedMipLevel;
   }
 
+#ifdef SAM_PORT
+  MarkDrawn();
+#endif
   // update the dynamic layers if they're invalid
   if( sm_ulFlags&SMF_DYNAMICINVALID) {
     INDEX iRet = UpdateDynamicLayers();
@@ -616,6 +661,13 @@ void CShadowMap::SetAsCurrent(void)
       MarkDrawn(); // mark that shadowmap has been referenced
       gfxSetTexture( sm_ulObject, tpLocal);
       gfxUploadTexture( pulShadowMap, pixWidth, pixHeight, ulInternalFormat, bUseSubImage);
+#ifdef SAM_PORT
+      if( sm_pulDynamicShadowMap==NULL && !HasDynamicLayers()) {
+        FreeMemory( sm_pulCachedShadowMap);
+        sm_pulCachedShadowMap = &_ulUploaded;
+        sm_slMemoryUsed = 0;
+      }
+#endif
     }
     // paranoid android
     ASSERT( sm_iFirstCachedMipLevel<31 && sm_pulCachedShadowMap!=NULL);

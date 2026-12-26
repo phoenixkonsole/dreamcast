@@ -2,8 +2,8 @@
 #include "../../engine/rtcw/client/client.h"
 #include "../../engine/rtcw/client/snd_local.h"
 #include "rt_local.h"
-void IN_Init( void *w ) { }
-void IN_Frame( void ) { RT_Steps(); }
+void IN_Init( void *w ) { RT_PadInit(); }
+void IN_Frame( void ) { RT_Steps(); RT_Pad( 0, 50 ); }
 void IN_Shutdown( void ) { }
 void IN_Restart( void ) { }
 static short ring[8192];

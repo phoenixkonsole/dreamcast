@@ -719,8 +719,13 @@ extern MEM_BlockAlloc<Event> Event_allocator;
 #    define EVENT_DebugPrintf Com_DebugPrintf
 #    define EVENT_DPrintf     Com_DPrintf
 #    define EVENT_Printf      Com_Printf
+#    ifdef MOHAA_PORT // no client
+#        define EVENT_time 0.0f
+#        define EVENT_msec 0
+#    else
 #    define EVENT_time        (((float)cls.realtime / 1000.0f))
 #    define EVENT_msec        cls.realtime
+#    endif
 #    define EVENT_realtime    Sys_Milliseconds()
 #    define EVENT_Error       Com_Error
 
@@ -733,8 +738,13 @@ extern MEM_BlockAlloc<Event> Event_allocator;
 #    define EVENT_DebugPrintf Com_DebugPrintf
 #    define EVENT_DPrintf     Com_DPrintf
 #    define EVENT_Printf      Com_Printf
+#    ifdef MOHAA_PORT // no client
+#        define EVENT_time 0.0f
+#        define EVENT_msec 0
+#    else
 #    define EVENT_time        (((float)cls.realtime / 1000.0f))
 #    define EVENT_msec        cls.realtime
+#    endif
 #    define EVENT_realtime    Sys_Milliseconds()
 #    define EVENT_Error       Com_Error
 

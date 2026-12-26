@@ -1,6 +1,7 @@
 # converter output and user game data never belong in the repository
 /out/
 *.pk4
+*.565
 __pycache__/
 *.pyc
 # Dreamcast build output

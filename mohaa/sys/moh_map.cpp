@@ -44,6 +44,7 @@ const char *Map::open(const char *path) {
     get("FMSH", figures); get("FSRF", figureSurfaces); get("FVRT", figureVerts); get("FXTR", extras);
     get("FIDX", figureIndexes); get("FMAT", figureMaterials); get("LGRD", grid);
     get("INFO", info); get("MATS", materials);
+    get("SPRT", sprites); get("PALT", palettes); get("SPAG", spritePage); get("FONT", letters); get("EFFT", effects);
     if (bad) return bad;
     if (info.count != 1) return "INFO";
     for (size_t i = 0; i < surfaces.count; ++i) {
@@ -57,7 +58,7 @@ const char *Map::open(const char *path) {
         const FigureSurface &s = figureSurfaces[i];
         if (s.vert + s.verts > figureVerts.count || s.extra + s.blended > extras.count || s.index + s.indexes > figureIndexes.count) return "FSRF";
     }
-    return nullptr;
+    return letters.count == 256 && effects.count && !effects[effects.count - 1] ? nullptr : "FONT";
 }
 
 uint32_t nameHash(const char *name) {
@@ -84,6 +85,11 @@ template <class T> int find(const List<T> &list, uint32_t h) {
 }
 
 int Map::figure(const char *path) const { return find(figures, nameHash(path)); }
+int Map::sprite(const char *name) const {
+    uint32_t h = nameHash(name);
+    for (size_t i = 0; i < sprites.count; ++i) if (sprites[i].hash == h) return int(i);     // the first of its frames
+    return -1;
+}
 int Map::material(const char *shader) const {
     int i = find(figureMaterials, nameHash(shader));
     return i < 0 ? -1 : int(figureMaterials[i].material);

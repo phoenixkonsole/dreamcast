@@ -32,6 +32,11 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "../botlib/botlib.h"
 
+#if defined( RTCW_PORT ) && defined( __DREAMCAST__ )	// the compiler fails on these in the system calls
+#undef sin
+#undef cos
+#endif
+
 botlib_export_t *botlib_export;
 
 // these functions must be used instead of pointer arithmetic, because

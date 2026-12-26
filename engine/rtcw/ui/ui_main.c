@@ -1568,6 +1568,9 @@ static void UI_DrawMapLevelshot( rectDef_t *rect ) {
 	qhandle_t levelshot = 0;
 
 	DC->getCVarString( "mapname", levelname, sizeof( levelname ) );
+#ifdef RTCW_PORT
+	COM_WholeLevel( levelname );
+#endif
 
 	if ( levelname[0] != 0 ) {
 		levelshot = trap_R_RegisterShaderNoMip( va( "levelshots/%s.tga", levelname ) );

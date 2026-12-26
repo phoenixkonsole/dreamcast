@@ -2,7 +2,7 @@
 """Serious Sam: The First Encounter for the Dreamcast: the data of your own
 copy to the data folder of the disc.
 
-  tools/sedc/convert.py GAME_FOLDER OUT [--levels NAME ...] [--texture 128] [--rate 16000]
+  tools/sedc/convert.py GAME_FOLDER OUT [--levels NAME ...] [--texture 256] [--rate 16000]
 
 The result contains data of the game: keep it to yourself."""
 import argparse
@@ -18,7 +18,7 @@ def main() -> int:
     p.add_argument("game")
     p.add_argument("out")
     p.add_argument("--levels", nargs="*")
-    p.add_argument("--texture", type=int, default=128, help="largest side of a texture (default 128)")
+    p.add_argument("--texture", type=int, default=256, help="largest side of a texture (default 256)")
     p.add_argument("--rate", type=int, default=16000, help="samples per second of the sounds")
     a = p.parse_args()
 

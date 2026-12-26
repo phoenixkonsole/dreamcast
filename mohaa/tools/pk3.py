@@ -53,6 +53,8 @@ class Shader:
         self.name = name
         self.image = None
         self.mirror = None
+        self.frames, self.rate = [], 0
+        self.scale = 1.0
         self.alpha = 'opaque'     # opaque, test, blend, add, filter
         self.two_sided = False
         self.hidden = False
@@ -107,6 +109,8 @@ def outer(shader, words):
             shader.sky = shader.sky or ''
     elif key == 'skyparms' and len(words) > 1:
         shader.sky = words[1]
+    elif key == 'spritescale' and len(words) > 1:
+        shader.scale = float(words[1])
 
 
 def inner(shader, stage, words):
@@ -121,6 +125,8 @@ def inner(shader, stage, words):
     elif key in ('animmap', 'animmaponce', 'animmapphase') and len(words) > 2 and not stage['map']:
         images = [w for w in words[2:] if not re.fullmatch(r'[-\d.]+', w)]
         stage['map'] = images[0] if images else None
+        if not shader.image:
+            shader.frames, shader.rate = images, float(words[1]) if re.fullmatch(r'[\d.]+', words[1]) else 10
     elif key == 'alphafunc':
         stage['test'] = True
     elif key == 'tcgen' and len(words) > 1 and words[1].startswith('environment'):
