@@ -16,9 +16,90 @@ current = "en"
 
 GERMAN = {
     # window
-    "Doom 3, The Dark Mod and Serious Sam for Dreamcast": "Doom 3, The Dark Mod und Serious Sam für Dreamcast",
-    "Makes a disc image from your own game data. The program finds out which game it is.":
-        "Erstellt aus deinen eigenen Spieldaten ein Disc-Image. Welches Spiel es ist, erkennt das Programm.",
+    "Open folder": "Ordner öffnen",
+    "Details": "Details",
+    "Hide details": "Details ausblenden",
+    "Disc": "Disc",
+    "Download": "Herunterladen",
+    "Starting …": "Wird gestartet …",
+    "Downloaded. Now choose the missions.": "Heruntergeladen. Wähle jetzt die Missionen.",
+    "What do you want to play?": "Was möchtest du spielen?",
+    "I have a folder with game data …": "Ich habe einen Ordner mit Spieldaten …",
+    "All games": "Alle Spiele",
+    "Tested in the Flycast emulator, not on a real Dreamcast.": "Getestet im Emulator Flycast, nicht auf einer echten Dreamcast.",
+    "Download the free demo ({})": "Kostenlose Demo herunterladen ({})",
+    "Download the free game ({})": "Kostenloses Spiel herunterladen ({})",
+    "From a public archive, checked and never run.": "Aus einem öffentlichen Archiv, geprüft und nie ausgeführt.",
+    "Needs {} of free space.": "Braucht {} freien Platz.",
+    "Use my own folder": "Eigenen Ordner verwenden",
+    "One mission makes one image.": "Eine Mission ergibt ein Image.",
+    "Select none for all of them.": "Ohne Auswahl kommen alle auf die Disc.",
+    "Maps": "Karten",
+    "Levels": "Level",
+    "Home page": "Startseite",
+    "Leave this empty for the start page with search and bookmarks.": "Leer lassen für die Startseite mit Suche und Lesezeichen.",
+    "Programs for the disc": "Programme für die Disc",
+    "for emulators and optical drive emulators (GDEMU, MODE)": "für Emulatoren und Laufwerksersatz (GDEMU, MODE)",
+    "for burning to a CD-R (80 minutes)": "zum Brennen auf CD-R (80 Minuten)",
+    "Separate CD tracks": "Einzelne CD-Tracks",
+    "for burning with cdrecord/wodim": "zum Brennen mit cdrecord/wodim",
+    # games
+    "Games with a free demo": "Spiele mit kostenloser Demo",
+    "The creator downloads the demo. With some games your own copy works as well.":
+        "Der Creator lädt die Demo herunter. Bei manchen Spielen geht auch deine eigene Kopie.",
+    "Free games": "Kostenlose Spiele",
+    "Complete games, no game data of others needed.": "Vollständige Spiele, ohne Spieldaten anderer.",
+    "Programs": "Programme",
+    "Discs for more than playing.": "Discs für mehr als Spielen.",
+    "The horror classic by id Software": "Der Horror-Klassiker von id Software",
+    "The whole campaign of your own copy, or the first level with the free demo. With real-time light and shadow.":
+        "Die ganze Kampagne aus deiner eigenen Kopie oder der Anfang aus der kostenlosen Demo. Mit Licht und Schatten in Echtzeit.",
+    "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)": "Ordner von Doom 3 oder der Demo (pak000.pk4 oder demo00.pk4)",
+    "A mission in Normandy, 1944": "Ein Einsatz in der Normandie, 1944",
+    "The mission of the free demo: a village behind the front, with the soldiers, scripts and weapons of the original.":
+        "Die Mission der kostenlosen Demo: ein Dorf hinter der Front, mit den Soldaten, Skripten und Waffen des Originals.",
+    "Folder of the demo (its .pk3 files)": "Ordner der Demo (die .pk3-Dateien)",
+    "Escape from the castle": "Flucht aus der Burg",
+    "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.":
+        "Die ersten Level der Kampagne aus der kostenlosen Demo, mit Filmszenen, Musik und Speichern auf der Memory Card.",
+    "Folder of the demo (pak0.pk3)": "Ordner der Demo (pak0.pk3)",
+    "Hordes of monsters in Egypt": "Monsterhorden in Ägypten",
+    "The levels of the demo, or your own copy of the full game. Save in the middle of a level on the memory card.":
+        "Die Level der Demo oder deine eigene Kopie des ganzen Spiels. Speichert mitten im Level auf die Memory Card.",
+    "Folder of the game or of its demo (.gro files)": "Ordner des Spiels oder der Demo (.gro-Dateien)",
+    "Free flight through tunnels and canyons": "Freier Flug durch Tunnel und Schluchten",
+    "The level of the free demo with briefing, map and music, and two arenas for the network game.":
+        "Der Level der kostenlosen Demo mit Einsatzbesprechung, Karte und Musik, dazu zwei Arenen für das Netzwerkspiel.",
+    "Folder of the demo (d3demo.hog)": "Ordner der Demo (d3demo.hog)",
+    "GDI against Nod in first person": "GDI gegen Nod aus der Ich-Perspektive",
+    "The map Under of the free demo, with the bases of both sides, vehicles, and bots as team mates and enemies.":
+        "Die Karte Under der kostenlosen Demo, mit den Basen beider Seiten, Fahrzeugen und Bots als Mitspieler und Gegner.",
+    "Folder of the demo (ALWAYS.DAT)": "Ordner der Demo (ALWAYS.DAT)",
+    "A thief in the night": "Ein Dieb in der Nacht",
+    "A free stealth game with more than 200 missions. One mission makes one image; you can add missions of your own.":
+        "Ein freies Schleichspiel mit mehr als 200 Missionen. Eine Mission ergibt ein Image, eigene lassen sich hinzufügen.",
+    "Folder of The Dark Mod (tdm_base01.pk4)": "Ordner von The Dark Mod (tdm_base01.pk4)",
+    "Arcade racing in the dullest town in the world": "Arcade-Rennen in der langweiligsten Stadt der Welt",
+    "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations.":
+        "Eine offene Insel mit Verkehr, Rivalen, Boost und Crashes, gezeichnet wie ein Comic. Rennen, Verfolgungen und ein Radio "
+        "mit zehn Sendern.",
+    "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
+    "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
+    "Contains drastic violence.":
+        "Ein Shooter mit eigener Geschichte: 1968 stürzt ein Hubschrauber durch einen Spalt in der Zeit. Vorspiel und zwei Kapitel. "
+        "Enthält drastische Gewalt.",
+    "Web browser": "Webbrowser",
+    "Web pages and YouTube on the Dreamcast": "Webseiten und YouTube auf der Dreamcast",
+    "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
+    "Needs a broadband or LAN adapter.":
+        "NetSurf mit Bedienung für Joypad, Maus und Tastatur, mit JavaScript, Filmen und Werbeblocker. "
+        "Braucht einen Breitband- oder LAN-Adapter.",
+    "A desktop for programs of Windows, Amiga and Linux": "Ein Desktop für Programme von Windows, Amiga und Linux",
+    "Put your own programs on the disc and start them on the console. 16 MB of memory limit what runs.":
+        "Lege eigene Programme auf die Disc und starte sie auf der Konsole. 16 MB Speicher begrenzen, was läuft.",
+    # Medal of Honor
+    "Only the free demo of Medal of Honor: Allied Assault works, not the full game.":
+        "Es geht nur die kostenlose Demo von Medal of Honor: Allied Assault, nicht das ganze Spiel.",
     # Serious Sam
     "The game data in {} is damaged.": "Die Spieldaten in {} sind beschädigt.",
     "This is Serious Sam: The Second Encounter. Only The First Encounter works.":
@@ -29,20 +110,12 @@ GERMAN = {
     "Game data": "Spieldaten",
     "Output folder": "Zielordner",
     "Choose …": "Auswählen …",
-    "Output": "Ausgabe",
-    "GDI: for emulators and optical drive emulators (GDEMU, MODE)":
-        "GDI: für Emulatoren und Laufwerksersatz (GDEMU, MODE)",
-    "CDI: for burning to a CD-R (80 minutes)": "CDI: zum Brennen auf CD-R (80 Minuten)",
-    "Separate CD tracks: for burning with cdrecord/wodim":
-        "Einzelne CD-Tracks: zum Brennen mit cdrecord/wodim",
     "Keep intermediate files (makes the next run faster)":
         "Zwischendateien behalten (nächster Lauf geht schneller)",
-    "Maps (none selected: all) or missions": "Karten (keine Auswahl: alle) oder Missionen",
     "Add mission …": "Mission hinzufügen …",
     "Missions of The Dark Mod": "Missionen für The Dark Mod",
     "Missions": "Missionen",
     "All files": "Alle Dateien",
-    "Create image": "Image erstellen",
     "Cancel": "Abbrechen",
     "Ready": "Bereit",
     "Done": "Fertig",
@@ -50,17 +123,11 @@ GERMAN = {
     "Cancelled": "Abgebrochen",
     "Cancelling …": "Wird abgebrochen …",
     "Folder with the game data": "Ordner mit den Spieldaten",
-    "Please choose the game data, an output folder and at least one output.":
-        "Bitte Spieldaten, Zielordner und mindestens eine Ausgabe wählen.",
     "Only for you: the image contains game data.": "Nur für dich: Das Image enthält Spieldaten.",
     "Unexpected error: {}": "Unerwarteter Fehler: {}",
     "Please send the file {} from the output folder.": "Bitte schicke die Datei {} aus dem Zielordner.",
     "Cancel the build and quit?": "Erstellung abbrechen und beenden?",
-    "Download the free Doom 3 demo …": "Kostenlose Doom-3-Demo herunterladen …",
-    "Folder for the demo (1 GB of free space needed)": "Ordner für die Demo (1 GB freier Platz nötig)",
     "Licence of the demo": "Lizenz der Demo",
-    "Download The Dark Mod (free) …": "The Dark Mod herunterladen (kostenlos) …",
-    "Folder for The Dark Mod (2.5 GB of free space needed)": "Ordner für The Dark Mod (2,5 GB freier Platz nötig)",
     "Licence of The Dark Mod": "Lizenz von The Dark Mod",
     "Downloading The Dark Mod": "The Dark Mod herunterladen",
     "The Dark Mod could not be downloaded: {}": "The Dark Mod ließ sich nicht herunterladen: {}",
@@ -72,25 +139,22 @@ GERMAN = {
     "the checksum is wrong": "die Prüfsumme stimmt nicht",
     "the connection broke off": "die Verbindung ist abgebrochen",
     "The demo could not be downloaded: {}": "Die Demo ließ sich nicht herunterladen: {}",
-    "Make a browser disc": "Browser-Disc erstellen",
     "Please choose an output folder and at least one output.": "Bitte Zielordner und mindestens eine Ausgabe wählen.",
+    # Serious Sam's demo
+    "There is something else in {}. Please choose another folder.":
+        "In {} liegt schon etwas anderes. Bitte einen anderen Ordner wählen.",
     # Descent 3
-    "Make a Descent 3 disc (free demo)": "Descent-3-Disc erstellen (kostenlose Demo)",
     "{} is missing in this folder.": "{} fehlt in diesem Ordner.",
     "This is not an archive of Descent 3.": "Das ist kein Archiv von Descent 3.",
     "This archive of Descent 3 is damaged.": "Dieses Archiv von Descent 3 ist beschädigt.",
     "Cannot convert {}": "{} lässt sich nicht umwandeln",
     # Return to Castle Wolfenstein
-    "Make a Return to Castle Wolfenstein disc (free demo) …": "Return-to-Castle-Wolfenstein-Disc erstellen (kostenlose Demo) …",
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
     # Command & Conquer: Renegade
-    "Make a C&C Renegade disc (free demo) …": "C&C-Renegade-Disc erstellen (kostenlose Demo) …",
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",
     # QRX OS One
-    "Make a QRX OS One disc …": "QRX-OS-One-Disc erstellen …",
-    "QRX OS One disc": "QRX-OS-One-Disc",
     "Programs for the disc. Files, folders and archives (.zip, .lha) go to the folders Windows, Amiga and Linux.":
         "Programme für die Disc. Dateien, Ordner und Archive (.zip, .lha) kommen in die Ordner Windows, Amiga und Linux.",
     "Program": "Programm",
@@ -102,7 +166,6 @@ GERMAN = {
     "Programs and archives": "Programme und Archive",
     "Folder with a program": "Ordner mit einem Programm",
     "Create disc": "Disc erstellen",
-    "Close": "Schließen",
     "Reading the programs": "Programme lesen",
     "Only pass on images with software that you may pass on.":
         "Gib nur Images mit Software weiter, die du weitergeben darfst.",
@@ -121,8 +184,6 @@ GERMAN = {
     "Warning: {}": "Achtung: {}",
     "QRX OS One is not part of this copy of the program.": "QRX OS One ist in dieser Ausgabe des Programms nicht dabei.",
     "The disc could not be made: {}": "Die Disc ließ sich nicht erstellen: {}",
-    "make a disc with QRX OS One in this folder, no game data needed":
-        "eine Disc mit QRX OS One in diesem Ordner erstellen, ohne Spieldaten",
     "program for the folder {} of the QRX disc: file, folder, .zip or .lha, can be repeated":
         "Programm für den Ordner {} der QRX-Disc: Datei, Ordner, .zip oder .lha, mehrfach möglich",
     "program for the QRX disc, the creator finds the system":
@@ -164,17 +225,9 @@ GERMAN = {
     "{} textures failed, for example {}": "{} Texturen fehlerhaft, zum Beispiel {}",
     "This is not an address of a web page: {}": "Das ist keine Adresse einer Webseite: {}",
     # command line
-    "make a disc with the web browser in this folder, no game data needed":
-        "eine Disc mit dem Webbrowser in diesem Ordner erstellen, ohne Spieldaten",
-    "make a disc with the free demo of Descent 3 in this folder; downloads the demo unless GAMEDATA is its folder":
-        "eine Disc mit der kostenlosen Demo von Descent 3 in diesem Ordner erstellen; lädt die Demo, wenn GAMEDATA "
-        "nicht ihr Ordner ist",
-    "make a disc with the free demo of Return to Castle Wolfenstein in this folder; downloads the demo unless GAMEDATA is its folder":
-        "eine Disc mit der kostenlosen Demo von Return to Castle Wolfenstein in diesem Ordner erstellen; lädt die Demo, "
-        "wenn GAMEDATA nicht ihr Ordner ist",
-    "make a disc with the free demo of Command & Conquer: Renegade in this folder; downloads the demo unless GAMEDATA is its folder":
-        "eine Disc mit der kostenlosen Demo von Command & Conquer: Renegade in diesem Ordner erstellen; lädt die Demo, "
-        "wenn GAMEDATA nicht ihr Ordner ist",
+    "make a disc with {} in this folder, no game data needed": "eine Disc mit {} in diesem Ordner erstellen, ohne Spieldaten",
+    "make a disc with the free demo of {} in this folder; downloads the demo unless GAMEDATA is its folder":
+        "eine Disc mit der kostenlosen Demo von {} in diesem Ordner erstellen; lädt die Demo, wenn GAMEDATA nicht ihr Ordner ist",
     "home page of the browser": "Startseite des Browsers",
     "folder with pak000.pk4, demo00.pk4, tdm_base01.pk4 or the .gro files of Serious Sam":
         "Ordner mit pak000.pk4, demo00.pk4, tdm_base01.pk4 oder den .gro-Dateien von Serious Sam",
@@ -186,6 +239,7 @@ GERMAN = {
     "file with a mission of The Dark Mod, can be repeated":
         "Datei mit einer Mission für The Dark Mod, mehrfach möglich",
     "download the free Doom 3 demo to this folder": "die kostenlose Doom-3-Demo in diesen Ordner laden",
+    "download the free Serious Sam demo to this folder": "die kostenlose Serious-Sam-Demo in diesen Ordner laden",
     "download The Dark Mod 2.0, a free game, to this folder": "das kostenlose Spiel The Dark Mod 2.0 in diesen Ordner laden",
     "accept the licence of the download without asking": "die Lizenz des Downloads ohne Rückfrage annehmen",
     "Accept this licence? (yes/no)": "Diese Lizenz annehmen? (ja/nein)",

@@ -4,7 +4,7 @@
 #   make -C renegade test DATA=../out/renegade           plays a match of bots on the PC
 OUT := ../build/renegade
 DATA ?= ../out/renegade
-NAMES := ren_data ren_world ren_game ren_bots ren_view ren_draw ren_sound ren_dc
+NAMES := ren_data ren_world ren_game ren_ride ren_bots ren_view ren_draw ren_sound ren_dc
 OBJECTS := $(NAMES:%=$(OUT)/%.o)
 FAST := -ffast-math
 FLAGS = -std=gnu++17 -O2 $(FAST) -fno-exceptions -fno-rtti -Wall -Wextra -ffunction-sections -fdata-sections -MMD
@@ -26,7 +26,7 @@ $(OUT)/%.o: sys/%.cpp
 $(OUT)/renegade.elf: $(OBJECTS)
 	kos-c++ -Wl,--gc-sections -o $@ $^ -lm
 	@sh-elf-size $@
-$(OUT)/renhost: tests/host.cpp $(wildcard sys/*.h) $(patsubst %,sys/%.cpp,ren_data ren_world ren_game ren_bots)
+$(OUT)/renhost: tests/host.cpp $(wildcard sys/*.h) $(patsubst %,sys/%.cpp,ren_data ren_world ren_game ren_ride ren_bots)
 	@mkdir -p $(OUT)
 	g++ -std=gnu++17 -O2 -g -Wall -Wextra -o $@ $(filter %.cpp,$^)
 test: $(OUT)/renhost

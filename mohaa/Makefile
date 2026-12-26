@@ -4,24 +4,26 @@
 #   make -C mohaa check                           plays 600 steps on the PC with this data
 #   source $KOS_BASE/environ.sh && make -C mohaa disc
 #
-# "data" and "check" need a 32-bit g++ (g++-multilib), Python 3, numpy and Pillow.
+# "data" needs Python 3, numpy and Pillow, "names" and "check" a 32-bit g++ (g++-multilib).
 MAP  := m3l3
 DATA := ../out/mohaa
 FULL := $(DATA)/full
 PROGRAMS := ../build/mohaa
 TOUR :=
-.PHONY: data check disc program
+.PHONY: data names check disc program creator
 
 data:
 	@test -d "$(DEMO)" || { echo "DEMO=folder with the unpacked demo is missing"; exit 1; }
-	$(MAKE) -f game.mk host bake
 	@mkdir -p $(FULL)/main $(DATA)
 	find "$(realpath $(DEMO))" -iname '*.pk3' -exec ln -sf {} $(abspath $(FULL)/main)/ \;
-	$(PROGRAMS)/bake/mohbake $(FULL)/main +set fs_basepath $(abspath $(FULL))
+	PYTHONPATH=tools python3 -m mohdata.make $(FULL) $(DATA)
+
+# which files, figures and weapons the map uses: needed again when the game logic or the map changes
+names:
+	$(MAKE) -f game.mk host
+	ln -sf ../../main/anims.dat $(FULL)/main/anims.dat
 	$(PROGRAMS)/host/mohgame 60 +set dedicated 1 +set fs_debug 1 +set fs_basepath $(abspath $(FULL)) +map $(MAP) > $(DATA)/order.log
-	tools/convert.py $(FULL) $(MAP) $(DATA) $(DATA)/order.log
-	tools/sounds.py $(FULL) $(MAP) $(DATA)
-	tools/pack.py $(FULL) $(MAP) $(FULL)/main/anims.dat $(DATA) $(DATA)/order.log
+	PYTHONPATH=tools python3 -m mohdata.names < $(DATA)/order.log > tools/mohdata/$(MAP).txt
 
 check:
 	$(MAKE) -f game.mk host
@@ -33,3 +35,11 @@ program:
 
 disc: program
 	tools/disc.sh $(PROGRAMS)/dc/mohgame.elf $(DATA) $(PROGRAMS)/disc $(TOUR)
+
+# what the image creator ships
+CREATOR := ../tools/gdicreator/resources/mohaa
+creator: program
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack $(PROGRAMS)/dc/mohgame.elf $(CREATOR)/1ST_READ.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "MEDAL OF HONOR AA" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*

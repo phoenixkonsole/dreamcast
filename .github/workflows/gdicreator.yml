@@ -1,6 +1,7 @@
 # Builds the image creator for Windows, macOS and Linux. No game data involved.
 # Started by hand with the tag of an existing release, it builds that version
-# and puts the packages and their checksums into the release.
+# and puts the packages and their checksums into the release. The same happens
+# by itself when somebody publishes a release.
 name: GDI Creator
 on:
   workflow_dispatch:
@@ -9,14 +10,18 @@ on:
         description: "Tag of an existing release to put the packages into, such as v1.4. Empty: only build"
         type: string
         default: ""
+  release:
+    types: [published]
   push:
     branches: ["claude/epic-noether-em14jp", the-dark-mod-dc, main]
     paths: ["tools/gdicreator/**", ".github/workflows/gdicreator.yml"]
 permissions:
   contents: read
 concurrency:       # a newer push replaces the build of the one before
-  group: creator-${{ github.ref }}-${{ inputs.release }}
+  group: creator-${{ github.ref }}-${{ inputs.release || github.event.release.tag_name }}
   cancel-in-progress: true
+env:
+  TAG: ${{ inputs.release || github.event.release.tag_name }}
 jobs:
   build:
     strategy:
@@ -32,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release && format('refs/tags/{0}', inputs.release) || github.sha }}
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -r tools/gdicreator/requirements.txt pytest pyinstaller
@@ -59,14 +64,13 @@ jobs:
     needs: build
     # Also with a package missing: GitHub does not always have a free Mac.
     # "Re-run failed jobs" builds that one and runs this job again.
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.release != '' }}
+    if: ${{ !cancelled() && (github.event_name == 'release' || inputs.release != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ inputs.release }}
     steps:
       - uses: actions/download-artifact@v4
         with: {path: packages, pattern: Doom3DC-Creator-*, merge-multiple: true}

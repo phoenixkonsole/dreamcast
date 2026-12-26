@@ -35,7 +35,7 @@ struct Weapon {
     int16_t held, own, hands[4], gun[4];    // models; animations: idle, fire, reload, enter
     int16_t style, clip, most, warhead, fireSound, reloadSound;
     float reload, rate, damage, range, speed, gravity, spread, count, fuse;
-    float blastRadius, blastDamage, blastPad;
+    float blastRadius, blastDamage, homing;  // homing: radians a second
     int32_t blastWarhead;
     Vec offset;
     float iconUv[4];
@@ -43,6 +43,13 @@ struct Weapon {
     int16_t missile;
 };
 struct Soldier { char name[20]; int16_t team, weapon, price, hands, model[4]; float health, armour, speed; };
+struct Vehicle {                            // bones: -1 without
+    char name[20];
+    int16_t team, price, weapon, second, model[3], turret, barrel, muzzle[2], muzzle2[2], wheels, wheel[8], tracked, skin, shield, sounds[3], anim, pad;
+    float health, armour, turning, low, high, speed, push, turn, worth, kill, rest, radius;     // worth: points for damage, kill: for the end
+    Vec centre, half;                       // of the body
+};
+struct Work { Vec at; float yaw; };         // tools/level.py, works()
 struct BuildingData { char name[24]; int16_t team, pad, attacked[2], lost[2]; float health; Vec console, low, high; };
 struct Start { Vec at; float yaw; int32_t team; };
 struct Info { Vec sun, sunColour, ambient, fog; float fogFrom, fogTo; };
@@ -80,10 +87,12 @@ struct Level {
     Table<int16_t> corners;
     Table<Triangle> triangles;
     Table<Node> nodes;
-    Table<Ways> ways;
-    Table<Place> places;
-    Table<uint16_t> cells;
-    Table<uint8_t> goals;
+    struct Net {
+        Table<Ways> ways;
+        Table<Place> places;
+        Table<uint16_t> cells;
+        Table<uint8_t> goals;
+    } nets[2];                              // on foot, in a vehicle
 };
 struct Game {
     Table<Texture> textures;
@@ -100,6 +109,8 @@ struct Game {
     Table<int16_t> keys;
     Table<Weapon> weapons;
     Table<Soldier> soldiers;
+    Table<Vehicle> vehicles;
+    Table<Work> works;
     Table<int16_t> moves;                   // [hold style][legs], then the deaths
     Table<BuildingData> buildings;
     Table<Start> starts;

@@ -48,7 +48,7 @@ int main(int argc, char **argv) {
         }
         fclose(f);
     }
-    for (int i = 1; i < MAX_MODELS; ++i) {              // for tools/figures.py: all models, how many are there now
+    for (int i = 1; i < MAX_MODELS; ++i) {              // for tools/mohdata/figures.py: all models, how many are there now
         const char *name = sv.configstrings[CS_MODELS + i];
         int used = 0;
         for (int k = 0; k < ge->num_entities; ++k) used += SV_GentityNum(k)->inuse && !SV_GentityNum(k)->r.bmodel && SV_GentityNum(k)->s.modelindex == i;

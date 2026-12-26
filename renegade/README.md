@@ -18,7 +18,10 @@ Läuft mit den 16 MB einer unveränderten Dreamcast, geprüft im Emulator Flycas
 
 - ganze Karte mit Innenräumen, Türen, Lichtkarten, Nebel
 - 7 Soldaten je Seite, 10 Waffen, darunter Zeitbombe (C4) und Reparaturgerät
-- Gebäude mit ihren Folgen: ohne Kraftwerk schweigen Wachturm und Obelisk, ohne
+- 11 Fahrzeuge vom Humm-vee bis zum Mammut- und Tarnpanzer: kaufen, einsteigen, fahren,
+  schießen; auch die Bots kaufen und fahren sie. Leere Fahrzeuge der Gegner darf man nehmen
+- zwei Sammler, die Tiberium holen; wird einer zerstört, fehlen dem Team die Credits
+- Gebäude mit ihren Folgen: ohne Waffenfabrik oder Landebahn keine Fahrzeuge, ohne Kraftwerk schweigen Wachturm und Obelisk, ohne
   Kaserne oder Hand von Nod gibt es keine Soldaten gegen Credits
 - Sieg durch Zerstören aller Gebäude oder nach Punkten, wenn die Zeit um ist
 - 2 gegen 2 bis 10 gegen 10, drei Stärken der Bots
@@ -27,10 +30,13 @@ Noch offen oder anders als im Original:
 
 - **Auf echter Hardware nicht ausprobiert.** In Flycast 60 Bilder je Sekunde bei
   6 gegen 6. Flycast rechnet nicht taktgenau, die Konsole kann langsamer sein.
-- **Keine Fahrzeuge**, keine Ionenkanone, kein Atomschlag. Der Sammler fährt nicht
-  sichtbar, seine Credits kommen in festen Abständen.
+- Keine Ionenkanone, kein Atomschlag.
+- **Fahrzeuge vereinfacht:** Tempo, Beschleunigung und Lenkung sind geschätzt, nicht aus dem
+  Original. Es gibt keine Mitfahrer, keine Wracks und kein Frachtflugzeug über der
+  Landebahn. Bots steigen gleich an der Fabrik ein, auch wenn sie noch auf dem Weg sind.
 - **Kein Netzwerkspiel.** Die Bots sind neu; die Demo hat keine.
-- Unter sich zerstören die Bots selten ein Gebäude, meist entscheiden die Punkte.
+- Unter sich zerstören die Bots selten ein Gebäude, meist entscheiden die Punkte. In den
+  letzten Probespielen der Bots gewann dabei immer GDI knapp bis deutlich.
 - Der Ton ist nicht angehört, nur im Emulator ohne Fehler gelaufen. Keine Musik.
 - Die Lichtkarten sind aufgehellt, spiegelnde Flächen matt, der Himmel ist ein Farbverlauf.
 - Gesichter bewegen sich nicht.
@@ -49,7 +55,19 @@ Noch offen oder anders als im Original:
 | Steuerkreuz unten | nachladen |
 | Steuerkreuz links | im eigenen Gebäude: Munition und Gesundheit auffüllen |
 | Steuerkreuz rechts | nächste Waffe |
-| START | Kaufterminal und Menü |
+| START | Kaufterminal und Menü; links und rechts wechseln zwischen Soldaten und Fahrzeugen |
+
+Fahrzeuge gibt es nur an einem Terminal im eigenen Gebäude. Sie stehen nach fünf Sekunden
+vor der Waffenfabrik oder auf der Landebahn. Im Fahrzeug gilt:
+
+| Taste | Funktion |
+|---|---|
+| Steuerkreuz links | ein- und aussteigen |
+| Y, A | vorwärts, rückwärts |
+| X, B | nach links, nach rechts lenken |
+| Stick | zielen; der Turm folgt, das kleine Kreuz zeigt, wohin er schon weist |
+| R | schießen |
+| L | zweite Waffe (Raketen des Mammutpanzers) |
 
 Gebäude fallen am schnellsten von innen: C4 an das Terminal (Master Control Terminal) legen.
 
@@ -87,7 +105,7 @@ Bilder an den Stellen darin. Die Befehle stehen in `sys/ren_dc.cpp`.
 | Datei | Inhalt |
 |---|---|
 | `tools/rendata/` | Konverter: `mix` Archive, `w3d` Modelle, `persist` gespeicherte Objekte, `level` Karte, `ways` Wege der Bots, `figures` Figuren, `rules` Regeln, `sounds` Klänge |
-| `sys/ren_game`, `ren_bots`, `ren_world` | Spiel, Bots, Kollision; laufen auch auf dem PC |
+| `sys/ren_game`, `ren_ride`, `ren_bots`, `ren_world` | Spiel, Fahrzeuge, Bots, Kollision; laufen auch auf dem PC |
 | `sys/ren_draw`, `ren_view`, `ren_sound`, `ren_dc` | Bild, Anzeigen, Ton, Programm für die Dreamcast |
 
 (c) 2026 Pascal Papara. GPL v3 oder später. Command & Conquer und Renegade sind Marken

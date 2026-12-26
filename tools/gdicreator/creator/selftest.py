@@ -41,8 +41,9 @@ def _wolfenstein(folder):
 
 
 def run():
-    from . import browser, build, descent3, image, qrx, renegade, rtcw
-    from d3dc import sounds, wasmtool
+    from . import browser, build, catalog, descent3, dullsville, image, mohaa, qrx, renegade, rtcw, spaltzeit
+    from d3dc import convert, sounds, wasmtool
+    assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
     os.environ["ADPCM_WASM"] = os.path.join(build.RESOURCES, "adpcm.wasm")
     with tempfile.TemporaryDirectory() as tmp:
@@ -67,6 +68,15 @@ def run():
         assert all(renegade._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         from rendata import convert         # with all its parts
         assert len(convert.FILES) == 6
+        assert all(mohaa._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
+        from mohdata import installer, make         # with all its parts
+        assert installer and os.path.getsize(make.NAMES) > 1000
+        assert len(dullsville.build("", os.path.join(tmp, "own"))) == len(spaltzeit.build("", os.path.join(tmp, "own"))) == 2
+        assert len(catalog.entries()) == len(catalog.ENTRIES)
+        from PIL import Image
+        for e in catalog.entries():
+            if os.path.isfile(e.picture):
+                Image.open(e.picture).load()
         _wolfenstein(os.path.join(tmp, "rtcw"))
         _serious_sam(os.path.join(tmp, "sam"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)

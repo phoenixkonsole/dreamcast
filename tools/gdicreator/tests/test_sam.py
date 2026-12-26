@@ -1,15 +1,17 @@
+import hashlib
 import io
 import os
 import struct
 import sys
 import zipfile
+import zlib
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_creator import read_iso  # noqa: E402  (also sets the path)
 
-from creator import build, games, image, sam  # noqa: E402
+from creator import build, demo, games, image, sam  # noqa: E402
 from d3dc import sounds  # noqa: E402
 
 
@@ -117,3 +119,60 @@ def test_mipmaps(shape, monkeypatch):
         at += side * side
         side *= 2
     assert len(data) - at < 32
+
+
+def cabinet(files):
+    """MSZIP: each block of 32 KB goes on from the one before"""
+    whole, names, blocks, last = b"".join(files.values()), b"", [], None
+    position = 0
+    for name, data in files.items():
+        names += struct.pack("<IIHHHH", len(data), position, 0, 0, 0, 0) + name.encode() + b"\0"
+        position += len(data)
+    for i in range(0, len(whole), 32768):
+        block = whole[i:i + 32768]
+        z = zlib.compressobj(9, zlib.DEFLATED, -15, zdict=last) if last else zlib.compressobj(9, zlib.DEFLATED, -15)
+        packed = b"CK" + z.compress(block) + z.flush()
+        blocks.append(struct.pack("<IHH", 0, len(packed), len(block)) + packed)
+        last = block
+    data = 44 + len(names)
+    return struct.pack("<4sIIIIIBBHHHHH", b"MSCF", 0, data + sum(map(len, blocks)), 0, 44, 0, 3, 1, 1, len(files), 0, 0, 0) \
+        + struct.pack("<IHH", data, len(blocks), 1) + names + b"".join(blocks)
+
+
+def test_demo(tmp_path, monkeypatch):
+    game(tmp_path / "a", NAMES)
+    gro = (tmp_path / "a/1_00c.gro").read_bytes()
+    level = os.urandom(20000) * 5       # over several blocks, repeats from the block before
+    whole = b"MZ program" + cabinet({
+        "\\Disk1\\1_00c_demo.gro": gro, "\\Disk1\\Setup.exe": b"no", "\\Disk1\\Levels\\KarnakDemo.wld": level,
+        "\\Disk1\\Demos\\..\\..\\..\\evil": b"no", "\\Disk1\\Locales\\deu\\T.gro": b"no", "\\Disk1\\Data\\Empty": b"",
+        "\\Disk1\\Demos\\Auto-Demo0001.dem": b"recorded"})
+    monkeypatch.setattr(sam, "DEMO_CABINET", 10)
+    monkeypatch.setattr(sam, "DEMO_SHA256", hashlib.sha256(whole).hexdigest())
+    asked, answer = [], [whole]
+
+    def download(path, progress, line, cancelled, sources, size, sha256):
+        asked.append(sha256)
+        with open(path, "wb") as f:
+            f.write(answer[0])
+    monkeypatch.setattr(demo, "_download", download)
+    folder = str(tmp_path / "new")
+    with pytest.raises(build.Cancelled):
+        sam.fetch(folder, lambda text: False)
+    assert not asked and not os.path.exists(folder)         # the licence counts from the download on
+    answer[0] = whole[:-40]                                 # nothing half unpacked stays
+    with pytest.raises(build.DataError):
+        sam.fetch(folder, lambda text: True)
+    assert os.listdir(folder) == [sam.DEMO]
+    answer[0], texts = whole, []
+    data = sam.fetch(folder, lambda text: texts.append(text) or True)
+    assert "LIMITED USE SOFTWARE LICENSE AGREEMENT" in texts[0]
+    assert os.listdir(folder) == [sam.DEMO_FOLDER] and sam.find(folder) == data
+    got = {os.path.relpath(os.path.join(r, n), data).replace(os.sep, "/") for r, _, ns in os.walk(data) for n in ns}
+    assert got == {"1_00c_demo.gro", "Levels/KarnakDemo.wld", "Data/Empty", "Demos/Auto-Demo0001.dem", "License.txt"}
+    with open(os.path.join(data, "Levels", "KarnakDemo.wld"), "rb") as f:
+        assert f.read() == level
+    assert sam.fetch(folder, pytest.fail) == data and len(asked) == 2      # already there
+    os.remove(os.path.join(data, "1_00c_demo.gro"))
+    with pytest.raises(build.DataError):
+        sam.fetch(folder, pytest.fail)

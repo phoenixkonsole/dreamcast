@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local GD-ROM image from the program and a folder of tools/convert.py and tools/pack.py.
+# Local GD-ROM image from the program and a folder of "make data".
 # It contains data of the game: keep it to yourself.
 #
 #   disc.sh mohaa.elf CONVERTED OUTDIR [tour.txt | walk.txt]

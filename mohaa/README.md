@@ -34,16 +34,30 @@ Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 
 ## Bauen
 
+Am einfachsten mit dem [Creator](../tools/gdicreator/README.md): Er lädt die
+Demo, prüft sie und schreibt das Disc-Image, ohne Compiler.
+
+```sh
+python tools/gdicreator/gdicreator.py --mohaa ZIEL --gdi
+```
+
+Zum Entwickeln:
+
 ```sh
 # 1. Demo entpacken (die CAB-Dateien des Installers), z. B. mit unshield
 unshield -d mohaa-demo x data1.cab
-# 2. umwandeln: braucht g++-multilib (32 Bit), Python 3, numpy, Pillow
+# 2. umwandeln: Python 3, numpy, Pillow
 make -C mohaa data DEMO=$PWD/mohaa-demo
-# 3. auf dem PC 600 Spielschritte prüfen
+# 3. auf dem PC 600 Spielschritte prüfen (braucht g++-multilib, 32 Bit)
 make -C mohaa check
 # 4. Programm und lokales Disc-Image (KallistiOS, genisoimage)
 source $KOS_BASE/environ.sh && make -C mohaa disc
+# 5. das Programm für den Creator
+make -C mohaa creator
 ```
+
+Welche Dateien, Figuren und Waffen die Karte braucht, steht in
+`tools/mohdata/m3l3.txt`; `make -C mohaa names` erneuert die Liste.
 
 | Eingabe | Funktion |
 |---|---|

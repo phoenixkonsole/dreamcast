@@ -37,3 +37,12 @@ clean:
 
 .PHONY: all test clean FORCE
 -include $(OBJ:.o=.d)
+
+# what the image creator ships
+CREATOR := ../tools/gdicreator/resources/dullsville
+.PHONY: creator
+creator: all
+	@mkdir -p $(CREATOR)
+	cp $(B)/1ST_READ.BIN $(B)/data/TEX.BIN $(B)/data/SFX.BIN $(B)/data/MUS??.BIN $(CREATOR)/
+	$(KOS_BASE)/utils/makeip/makeip -f -g "DULLSVILLE DRIFT" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*

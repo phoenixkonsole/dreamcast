@@ -15,7 +15,9 @@ enum { STAND, FORWARD, BACKWARD, LEFT, RIGHT, JUMP, CROUCH, CROUCHED };
 struct Looks { int anim, before; float frame, frameBefore, blend, smooth; Vec at; } looks[kActors];
 struct Particle { Vec at, speed; float size, grow, age, life; uint32_t rgb; uint8_t material, mode; float turned; } particles[kParticles];
 struct Beam { Vec from, to; float age, life, wide; uint32_t rgb; bool laser; } beams[kBeams];
-int nextParticle, nextBeam, said, icons[16];
+int nextParticle, nextBeam, said, icons[32];
+float boarded;
+int rode;
 float doorOpen[32], hurtShown, shake, bob, kick;
 char shown[5][64];
 int shownCount;
@@ -41,7 +43,7 @@ void explosion(Vec at, float size) {
 void figure(int number, float dt) {
     Actor &a = match.actors[number];
     Looks &l = looks[number];
-    if (!a.active) return;
+    if (!a.active || a.ride >= 0) return;
     Vec at = a.body.at;
     // steps of a stair are smoothed
     if (length(at - l.at) > 2) { l.at = at; l.anim = l.before = -1; }
@@ -98,8 +100,28 @@ void figure(int number, float dt) {
         pose(game.models[w.held].tree, -1, 0, bones[kGunBone], gunBones);
         drawModel(w.held, gunBones, a.sinceFire < .05f);
     }
-    if (a.sinceFire < .05f && far < 80 && a.weapons[a.hand] != FLAMES && a.weapons[a.hand] != TIMED_C4)
+    if (a.sinceFire < .05f && far < 80 && !burns(a.weapons[a.hand]) && a.weapons[a.hand] != TIMED_C4)
         drawSprite(GLOW, bones[kGunBone].at + ahead(a.yaw, a.pitch) * .7f, .35f, 0xc0ffc060, GLOWING);
+}
+
+void vehicles(float dt) {
+    static float puff;
+    const Actor &me = match.actors[0];
+    const Vec eye = me.eye();
+    bool smokes = (puff += dt) > .09f;
+    if (smokes) puff = 0;
+    for (const Ride &r : match.rides) {
+        if (!r.used || !drawSees(r.middle(), r.hull.half + 2.5f) || rideHidden(r, me)) continue;
+        const Vehicle &v = r.data();
+        float far = length(r.hull.at - eye);
+        ridePose(r, bones);
+        drawModel(v.model[far < 22 ? 0 : far < 55 ? 1 : 2], bones, r.sinceFire[0] < .06f || r.sinceFire[1] < .06f);
+        if (!smokes || far > 90) continue;
+        const Vec back_ = r.hull.at - Vec{cosf(r.hull.yaw), sinf(r.hull.yaw), 0} * r.hull.half;
+        if (r.health < v.health * .5f) particle(SMOKE, r.middle() + around(.6f), Vec{0, 0, 1.6f} + around(.3f), .3f, .8f, 1.2f, r.health < v.health * .25f ? 0x282420 : 0x706860, BLENDED);
+        if (r.health < v.health * .25f) particle(FIRE1, r.middle() + around(.7f), Vec{0, 0, 1.2f}, .35f, .3f, .4f, 0xffffff, GLOWING);
+        if (fabsf(r.hull.speed) > 4 && r.hull.ground) particle(SMOKE, back_ + around(.8f) + Vec{0, 0, .3f}, {0, 0, .5f}, .35f, .9f, .7f, 0xd8dce0, BLENDED);        // snow
+    }
 }
 
 void ownWeapon(const Camera &c, float dt) {
@@ -146,6 +168,7 @@ void shotsAndFire(float dt) {
     for (const Shot &s : match.shots) {
         if (!s.used) continue;
         const Weapon &w = game.weapons[s.weapon];
+        const bool shell = s.weapon > OBELISK && w.homing <= 0;
         if (w.missile >= 0) {
             Vec d = s.stuck ? s.speed : unit(s.speed);
             Mat m = facing(atan2f(d.y, d.x), atan2f(d.z, flat(d)), s.at);
@@ -154,6 +177,7 @@ void shotsAndFire(float dt) {
             drawModel(w.missile, gunBones, true);
         }
         if (s.stuck) { if (s.left - floorf(s.left) > .8f) drawSprite(GLOW, s.at + s.speed * .1f, .12f, 0xffff2010, GLOWING); }
+        else if (shell) drawSprite(GLOW, s.at, .45f, 0xffffc070, GLOWING);
         else if (s.weapon != TIMED_C4) {
             particle(SMOKE, s.at + around(.05f), around(.2f), .08f, .35f, .6f, 0x909090, BLENDED);
             if (s.weapon != GRENADES) drawSprite(GLOW, s.at, .3f, 0xffffb060, GLOWING);
@@ -211,8 +235,12 @@ void radar(const Actor &a) {
     for (int i = 0; i < kBuildings; ++i) if (match.buildings[i].alive) dot_(game.buildings[i].console, game.buildings[i].team == GDI ? 0xa0e0b020 : 0xa0e02020, 6);
     for (int i = 1; i < match.count; ++i) {
         const Actor &o = match.actors[i];
-        if (o.dead > 0 || (o.team != a.team && o.sinceFire > 2 && length(o.body.at - a.body.at) > 25)) continue;
+        if (o.dead > 0 || o.ride >= 0 || (o.team != a.team && o.sinceFire > 2 && length(o.body.at - a.body.at) > 25)) continue;
         dot_(o.body.at, o.team == GDI ? 0xffffd040 : 0xffff4030, 4);
+    }
+    for (const Ride &r : match.rides) {
+        if (!r.used || (r.driver >= 0 && r.team != a.team && (rideHidden(r, a) || (r.sinceFire[0] > 3 && length(r.hull.at - a.body.at) > 45)))) continue;
+        dot_(r.hull.at, r.driver < 0 && !r.harvester() ? 0xffa0a0a0 : r.team == GDI ? 0xffffd040 : 0xffff4030, 6);
     }
     dot_(a.body.at, 0xffffffff, 4);
 }
@@ -222,11 +250,19 @@ void displays(float dt) {
     char line[96];
     const uint32_t tone = a.team == GDI ? 0xffffd860 : 0xffff7060;
     // sight, and what is in it
-    int building;
-    Actor *other = a.dead > 0 ? nullptr : gameAim(a, 120, building);
+    int building, ride = -1;
+    const Ride *own = a.ride >= 0 ? &match.rides[a.ride] : nullptr;
+    Actor *other = a.dead > 0 ? nullptr : gameAim(a, own ? 200 : 120, building, ride);
+    if (ride >= 0 && rideHidden(match.rides[ride], a)) { ride = -1; other = nullptr; }
     uint32_t sight = 0xc0ffffff;
     if (a.dead <= 0) {
-        if (other) {
+        if (ride >= 0) {
+            const Ride &r = match.rides[ride];
+            const Vehicle &v = r.data();
+            sight = r.driver < 0 && !r.harvester() ? 0xffe0e0e0 : r.team == a.team ? 0xff40ff40 : 0xffff3020;
+            drawText(320 - textWide(v.name, .75f) / 2, 286, v.name, sight, .75f);
+            bar(270, 308, 100, 5, (r.health + r.armour) / (v.health + v.armour), sight);
+        } else if (other) {
             sight = other->team == a.team ? 0xff40ff40 : 0xffff3020;
             const char *name = other->kind().name;
             drawText(320 - textWide(name, .75f) / 2, 286, name, sight, .75f);
@@ -237,34 +273,68 @@ void displays(float dt) {
             drawText(320 - textWide(d.name, .75f) / 2, 286, d.name, c, .75f);
             bar(260, 308, 120, 5, match.buildings[building].health / d.health, match.buildings[building].alive ? part(match.buildings[building].health / d.health) : 0);
         }
+        if (own && own->data().turret >= 0) {   // where the gun points already
+            Mat gun[48];
+            ridePose(*own, gun);
+            const Vehicle &v = own->data();
+            const Mat &m = gun[v.barrel >= 0 ? v.barrel : v.turret];
+            float x, y;
+            if (drawWhere(m.at + m.x * larger(20, length(own->aim - m.at)), x, y)) {
+                if (game.weapons[v.weapon].homing > 0) y = 240;         // launchers always look up
+                drawBox(x - 7, y - 1, 14, 2, 0xc0ffe080);
+                drawBox(x - 1, y - 7, 2, 14, 0xc0ffe080);
+            }
+        }
         drawImage(RETICLE, 304, 224, 32, 32, sight);
         drawBox(319, 239, 2, 2, sight);
     }
     if (hurtShown > 0) { drawBox(0, 0, 640, 480, uint32_t(hurtShown * 110) << 24 | 0xc00000); hurtShown -= dt * 2; }
     radar(a);
-    // health and armour
-    drawBox(18, 410, 190, 54, 0x60000000);
-    snprintf(line, sizeof(line), "%d", int(ceilf(a.health)));
-    drawText(24, 412, line, 0xffffffff);
-    bar(78, 420, 122, 9, a.health / a.kind().health, part(a.health / a.kind().health));
-    snprintf(line, sizeof(line), "%d", int(ceilf(a.armour)));
-    drawText(24, 438, line, 0xffa0d0ff);
-    bar(78, 446, 122, 9, a.armour / a.kind().armour, 0xff4090f0);
-    // weapon
-    const Weapon &w = a.weapon();
-    drawBox(452, 410, 170, 54, 0x60000000);
-    int icon = icons[a.weapons[a.hand]];
-    if (icon >= 0) {
-        const float *uv = w.iconUv;         // left, top, right, bottom in points of a picture 128 wide
-        drawImage(icon, 456, 412, 84, 50, 0xffffffff, uv[0] / 128, uv[1] / 128, uv[2] / 128, uv[3] / 128);
+    if (own) {
+        const Vehicle &v = own->data();
+        drawBox(18, 386, 190, 78, 0x60000000);
+        drawText(24, 388, v.name, tone, .8f);
+        snprintf(line, sizeof(line), "%d", int(ceilf(own->health)));
+        drawText(24, 412, line, 0xffffffff);
+        bar(78, 420, 122, 9, own->health / v.health, part(own->health / v.health));
+        snprintf(line, sizeof(line), "%d", int(ceilf(own->armour)));
+        drawText(24, 438, line, 0xffa0d0ff);
+        bar(78, 446, 122, 9, own->armour / v.armour, 0xff4090f0);
+        drawBox(452, 410, 170, 54, 0x60000000);
+        snprintf(line, sizeof(line), "%d km/h", int(fabsf(own->hull.speed) * 3.6f));
+        drawText(462, 412, line, 0xffffffff, .8f);
+        for (int i = 0; i < 2; ++i) {
+            const int number = i ? v.second : v.weapon;
+            if (number < 0) continue;
+            const Weapon &w = game.weapons[number];
+            const float y = 442 + i * 11, ready = own->reloading[i] > 0 ? 1 - own->reloading[i] / w.reload : w.clip > 1 ? float(own->clip[i]) / w.clip : 1;
+            bar(462, y, 150, 6, ready, own->reloading[i] > 0 ? 0xffb0b0b0 : 0xffffc040);
+        }
+    } else {
+        // health and armour
+        drawBox(18, 410, 190, 54, 0x60000000);
+        snprintf(line, sizeof(line), "%d", int(ceilf(a.health)));
+        drawText(24, 412, line, 0xffffffff);
+        bar(78, 420, 122, 9, a.health / a.kind().health, part(a.health / a.kind().health));
+        snprintf(line, sizeof(line), "%d", int(ceilf(a.armour)));
+        drawText(24, 438, line, 0xffa0d0ff);
+        bar(78, 446, 122, 9, a.armour / a.kind().armour, 0xff4090f0);
+        // weapon
+        const Weapon &w = a.weapon();
+        drawBox(452, 410, 170, 54, 0x60000000);
+        int icon = icons[a.weapons[a.hand]];
+        if (icon >= 0) {
+            const float *uv = w.iconUv;         // left, top, right, bottom in points of a picture 128 wide
+            drawImage(icon, 456, 412, 84, 50, 0xffffffff, uv[0] / 128, uv[1] / 128, uv[2] / 128, uv[3] / 128);
+        }
+        if (w.clip > 0) {
+            snprintf(line, sizeof(line), "%d", a.clip[a.hand]);
+            drawText(546, 410, line, a.clip[a.hand] * 4 < w.clip ? 0xffff6040 : 0xffffffff, 1.1f);
+            if (a.stock[a.hand] >= 0) snprintf(line, sizeof(line), "/ %d", a.stock[a.hand]); else snprintf(line, sizeof(line), "/ --");
+            drawText(546, 438, line, 0xffb0b0b0, .85f);
+        }
+        if (a.reloading > 0) bar(280, 330, 80, 5, 1 - a.reloading / w.reload, 0xffe0e0e0);
     }
-    if (w.clip > 0) {
-        snprintf(line, sizeof(line), "%d", a.clip[a.hand]);
-        drawText(546, 410, line, a.clip[a.hand] * 4 < w.clip ? 0xffff6040 : 0xffffffff, 1.1f);
-        if (a.stock[a.hand] >= 0) snprintf(line, sizeof(line), "/ %d", a.stock[a.hand]); else snprintf(line, sizeof(line), "/ --");
-        drawText(546, 438, line, 0xffb0b0b0, .85f);
-    }
-    if (a.reloading > 0) bar(280, 330, 80, 5, 1 - a.reloading / w.reload, 0xffe0e0e0);
     // credits, time, buildings
     snprintf(line, sizeof(line), "$%d", int(a.credits));
     drawText(622 - textWide(line), 14, line, tone);
@@ -291,7 +361,11 @@ void displays(float dt) {
         shownAge[i] += dt;
         if (shownAge[i] < 6) drawText(20, 126 + i * 20, shown[i], uint32_t(255 * clamp(6 - shownAge[i], 0, 1)) << 24 | (tone & 0xffffff), .75f);
     }
-    if (a.dead <= 0 && gameAtHome(a)) drawText(320 - textWide("Left: refill    START: buy", .7f) / 2, 380, "Left: refill    START: buy", 0xc0ffffff, .7f);
+    if (a.dead <= 0 && own) { if (match.time - boarded < 6) drawText(320 - textWide("Left: get out", .7f) / 2, 380, "Left: get out", 0xc0ffffff, .7f); }
+    else if (int near_ = a.dead <= 0 ? rideNear(a) : -1; near_ >= 0) {
+        snprintf(line, sizeof(line), "Left: get into the %s", match.rides[near_].data().name);
+        drawText(320 - textWide(line, .7f) / 2, 380, line, 0xffffffff, .7f);
+    } else if (a.dead <= 0 && gameAtHome(a)) drawText(320 - textWide("Left: refill    START: buy", .7f) / 2, 380, "Left: refill    START: buy", 0xc0ffffff, .7f);
     if (a.dead > 0) {
         snprintf(line, sizeof(line), "Back in %d", int(5.99f - a.dead));
         drawText(320 - textWide(line) / 2, 330, line, 0xffffffff);
@@ -313,19 +387,26 @@ void viewStart() {
     memset(doorOpen, 0, sizeof(doorOpen));
     said = shownCount = 0;
     hurtShown = shake = 0;
-    for (size_t i = 0; i < game.weapons.count && i < 16; ++i) {
+    for (size_t i = 0; i < game.weapons.count && i < 32; ++i) {
         icons[i] = -1;
         for (size_t m = 0; m < game.materials.count; ++m) if (game.weapons[i].icon != kNone && game.materials[m].texture == game.weapons[i].icon) { icons[i] = int(m); break; }
     }
     soundHere(SND_START);
     soundLoop(SND_WIND, .12f);
+    rode = -1;
 }
 
 void viewEvents() {
     const Actor &me = match.actors[0];
     soundListener(me.eye(), me.yaw);
     static float before;
-    float now = me.health + me.armour;
+    if (me.ride != rode) {                  // the engine or the wind
+        rode = me.ride;
+        boarded = match.time;
+        before = 0;
+        soundLoop(rode >= 0 ? int(match.rides[rode].data().sounds[1]) : int(SND_WIND), rode >= 0 ? .3f : .12f);
+    }
+    float now = rode >= 0 ? match.rides[rode].health + match.rides[rode].armour : me.health + me.armour;
     if (now < before - .5f && me.dead <= 0) hurtShown = clamp(hurtShown + (before - now) * .02f, .25f, 1);
     before = now;
     for (int i = 0; i < match.eventCount; ++i) {
@@ -338,14 +419,18 @@ void viewEvents() {
         case EV_SPEECH: soundHere(e.number, .9f); break;
         case EV_SHOT: {
             if (e.number == REPAIR_GUN) { particle(SPARKS, e.to, {0, 0, .5f}, .2f, .5f, .2f, 0x80c0ff, GLOWING); break; }
-            if (e.number == FLAMES) break;
+            if (burns(e.number)) break;
             Vec from = e.from;
-            if (e.who == 0) from += Vec{sinf(me.yaw) * .12f, -cosf(me.yaw) * .12f, -.12f};
+            if (e.who == 0 && me.ride < 0) from += Vec{sinf(me.yaw) * .12f, -cosf(me.yaw) * .12f, -.12f};
             float far = length(e.to - from);
             beams[nextBeam = (nextBeam + 1) % kBeams] = {from, e.to, 0, larger(.03f, far / 350), .035f, 0xffffff, false};
             break;
         }
         case EV_FLAME: {
+            if (e.number == FLAME_TANK) {
+                for (int k = 0; k < 2; ++k) particle(k ? FIRE1 : FIRE2, e.from, e.to * 30 + around(1.5f), .25f, 2.6f, .8f, 0xffd0a0, GLOWING);
+                break;
+            }
             Vec from = e.from + e.to * .9f + Vec{sinf(match.actors[e.who].yaw) * .15f, -cosf(match.actors[e.who].yaw) * .15f, -.2f};
             for (int k = 0; k < 2; ++k) particle(k ? FIRE1 : FIRE2, from, e.to * 22 + around(1.2f), .12f, 1.8f, .55f, 0xffd0a0, GLOWING);
             break;
@@ -353,7 +438,7 @@ void viewEvents() {
         case EV_LASER: beams[nextBeam = (nextBeam + 1) % kBeams] = {e.from, e.to, 0, .5f, .35f, 0xff3018, true}; break;
         case EV_IMPACT:
             if (e.number == REPAIR_GUN) break;
-            if (random01() < .5f) soundPlay(e.number == FLAMES ? -1 : random01() < .5f ? SND_DIRT : SND_CLANG, e.from, .4f, 30);
+            if (random01() < .5f) soundPlay(burns(e.number) ? -1 : random01() < .5f ? int(SND_DIRT) : int(SND_CLANG), e.from, .4f, 30);
             particle(SPARKS, e.from + e.to * .05f, e.to, .12f, .6f, .15f, 0xffe0b0, GLOWING);
             particle(SMOKE, e.from + e.to * .05f, e.to * .6f, .06f, .5f, .5f, 0xa09880, BLENDED);
             break;
@@ -362,7 +447,7 @@ void viewEvents() {
             break;
         case EV_BLAST: {
             const Weapon &w = game.weapons[e.number];
-            explosion(e.from, w.blastRadius > 0 ? w.blastRadius * .55f : 1);
+            explosion(e.from, e.number == WRECK ? 6 : e.number > OBELISK ? 3 : w.blastRadius > 0 ? w.blastRadius * .55f : 1);
             soundPlay(random01() < .5f ? SND_EXPLOSION : SND_EXPLOSION2, e.from, 1.2f, 160);
             break;
         }
@@ -379,7 +464,12 @@ void viewFrame(const Input &in, float dt, bool still, const Camera *other) {
     high += (eye.z - high) * clamp(dt * 16, 0, 1);
     eye.z = high;
     Camera c = {eye, in.yaw, in.pitch, 0, 75 * kPi / 180};
-    if (a.weapons[a.hand] == SNIPER && in.crouch && a.dead <= 0) c.fov = 24 * kPi / 180;
+    if (a.ride >= 0) {                      // behind and above, what is ahead stays the aim
+        const Hull &h = match.rides[a.ride].hull;
+        const Vec back_ = ahead(in.yaw, in.pitch) * -(h.half * 1.3f + 3.5f);
+        Hit hit;
+        c.eye = eye + back_ * (worldRay(eye, eye + back_, SOLID_BODY, &hit) ? hit.part * .9f : 1);
+    } else if (a.weapons[a.hand] == SNIPER && in.crouch && a.dead <= 0) c.fov = 24 * kPi / 180;
     if (a.dead > 0) {                       // looks at itself from above
         Vec back_ = ahead(a.yaw, 0) * -3.5f;
         c.eye = a.body.at + Vec{back_.x, back_.y, 2.6f};
@@ -392,9 +482,10 @@ void viewFrame(const Input &in, float dt, bool still, const Camera *other) {
     drawBegin(c);
     if (still) dt = 0;
     for (int i = other || a.dead > 0 ? 0 : 1; i < match.count; ++i) figure(i, dt);
+    vehicles(dt);
     doors(dt);
     shotsAndFire(dt);
-    if (!other) { ownWeapon(c, dt); if (!still) displays(dt); }
+    if (!other) { if (a.ride < 0) ownWeapon(c, dt); if (!still) displays(dt); }
 }
 
 namespace {
@@ -448,30 +539,43 @@ bool menuMain(unsigned keys) {
 }
 
 int menuMatch(unsigned keys) {
+    static bool vehicles_;
     Actor &a = match.actors[0];
-    int first = a.team == GDI ? 0 : 7;
-    if (keys & KEY_UP) buyRow = (buyRow + 8) % 9;
-    if (keys & KEY_DOWN) buyRow = (buyRow + 1) % 9;
+    const bool home = gameAtHome(a);
+    const int first = vehicles_ ? (a.team == GDI ? HUMVEE : BUGGY) : a.team == GDI ? 0 : 7, count = vehicles_ ? (a.team == GDI ? 5 : 6) : 7, rows = count + 2;
+    if (buyRow >= rows) buyRow = rows - 1;
+    if (keys & KEY_UP) buyRow = (buyRow + rows - 1) % rows;
+    if (keys & KEY_DOWN) buyRow = (buyRow + 1) % rows;
     if (keys & (KEY_NO | KEY_START)) return MENU_BACK;
+    if (keys & (KEY_LEFT | KEY_RIGHT)) { vehicles_ = !vehicles_; buyRow = 0; soundHere(SND_MENU, .5f); return MENU_STAY; }
     if (keys & KEY_YES) {
-        if (buyRow == 7) return MENU_BACK;
-        if (buyRow == 8) return MENU_END;
-        bool now = gameAtHome(a), good = gameBuy(a, first + buyRow);
+        if (buyRow == count) return MENU_BACK;
+        if (buyRow == count + 1) return MENU_END;
+        bool good = a.ride < 0 && (vehicles_ ? rideBuy(a, first + buyRow) : gameBuy(a, first + buyRow));
         soundHere(good ? SND_AMMO : SND_BACK);
-        if (good) { if (!now) say("%s after the next start", game.soldiers[first + buyRow].name); return MENU_BACK; }
+        if (good) {
+            if (vehicles_) say("The %s is being built", game.vehicles[first + buyRow].name);
+            else if (!home) say("%s after the next start", game.soldiers[first + buyRow].name);
+            return MENU_BACK;
+        }
     } else if (keys) soundHere(SND_MENU, .5f);
     drawBox(120, 60, 400, 366, 0xb8000000);
-    drawText(156, 72, gameAtHome(a) ? "Purchase terminal" : "Soldier for the next start", 0xffffffff);
-    char text[32];
-    bool barracks = match.buildings[a.team == GDI ? 1 : 6].alive;
-    for (int i = 0; i < 7; ++i) {
-        const Soldier &s = game.soldiers[first + i];
-        if (!s.price) strcpy(text, "free"); else if (!barracks) strcpy(text, "--"); else snprintf(text, sizeof(text), "$%d", s.price);
-        choice(i, buyRow, 106 + i * 30, s.name, text);
+    const char *title = vehicles_ ? "Vehicles" : home ? "Soldiers" : "For the next start", *other = vehicles_ ? "< Soldiers >" : "< Vehicles >";
+    drawText(156, 72, title, 0xffffffff);
+    drawText(484 - textWide(other, .75f), 76, other, 0xffa0a0a0, .75f);
+    char text[48];
+    const bool works = match.buildings[(a.team == GDI ? 1 : 6) + (vehicles_ ? 3 : 0)].alive;
+    for (int i = 0; i < count; ++i) {
+        const int price = vehicles_ ? game.vehicles[first + i].price : game.soldiers[first + i].price;
+        if (!price) strcpy(text, "free"); else if (!works) strcpy(text, "--"); else snprintf(text, sizeof(text), "$%d", price);
+        choice(i, buyRow, 106 + i * 30, vehicles_ ? game.vehicles[first + i].name : game.soldiers[first + i].name, text);
     }
-    choice(7, buyRow, 336, "Back to the match", "");
-    choice(8, buyRow, 366, "End the match", "");
-    snprintf(text, sizeof(text), "You have $%d", int(a.credits));
+    choice(count, buyRow, 336, "Back to the match", "");
+    choice(count + 1, buyRow, 366, "End the match", "");
+    const bool busy = match.factories[a.team].kind >= 0;
+    if (vehicles_ && !home) snprintf(text, sizeof(text), "$%d - only at a terminal", int(a.credits));
+    else if (vehicles_ && busy) snprintf(text, sizeof(text), "$%d - the factory is busy", int(a.credits));
+    else snprintf(text, sizeof(text), "You have $%d", int(a.credits));
     drawText(156, 398, text, 0xffffd860, .8f);
     return MENU_STAY;
 }

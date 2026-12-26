@@ -1,0 +1,80 @@
+"""What the creator can put on a disc. (c) 2026 Pascal Papara. GPL v3.
+
+The English texts are keys for lang.tr. A picture of every entry, taken from
+the current version on the Dreamcast, is resources/shots/KEY.png.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+from typing import NamedTuple
+
+from .build import RESOURCES
+
+DEMO, FREE, SYSTEM = "demo", "free", "system"
+GROUPS = ((DEMO, "Games with a free demo", "The creator downloads the demo. With some games your own copy works as well."),
+          (FREE, "Free games", "Complete games, no game data of others needed."),
+          (SYSTEM, "Programs", "Discs for more than playing."))
+
+
+class Entry(NamedTuple):
+    key: str            # also the name of the module
+    name: str
+    group: str
+    short: str          # on the card
+    text: str           # on the page
+    size: int = 0       # MB to download, 0: nothing
+    own: str = ""       # what the folder of the player can hold, "": there is none
+    lists: str = ""     # what the player can choose from the data
+    folder: str = ""    # below the output folder, for what is downloaded; "": the module knows
+    keep: bool = False  # can keep intermediate files
+    space: str = ""     # needed for the download
+
+    @property
+    def module(self):
+        return importlib.import_module("." + {"doom3": "demo"}.get(self.key, self.key), __package__)
+
+    @property
+    def picture(self) -> str:
+        return os.path.join(RESOURCES, "shots", self.key + ".png")
+
+
+ENTRIES = (
+    Entry("doom3", "Doom 3", DEMO, "The horror classic by id Software",
+          "The whole campaign of your own copy, or the first level with the free demo. With real-time light and shadow.",
+          485, "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)", "Maps", "Doom3Demo", True, "1 GB"),
+    Entry("mohaa", "Medal of Honor: Allied Assault", DEMO, "A mission in Normandy, 1944",
+          "The mission of the free demo: a village behind the front, with the soldiers, scripts and weapons of the original.",
+          186, "Folder of the demo (its .pk3 files)"),
+    Entry("rtcw", "Return to Castle Wolfenstein", DEMO, "Escape from the castle",
+          "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.",
+          118, "Folder of the demo (pak0.pk3)"),
+    Entry("sam", "Serious Sam: The First Encounter", DEMO, "Hordes of monsters in Egypt",
+          "The levels of the demo, or your own copy of the full game. Save in the middle of a level on the memory card.",
+          83, "Folder of the game or of its demo (.gro files)", "Levels", "SeriousSamDemo"),
+    Entry("descent3", "Descent 3", DEMO, "Free flight through tunnels and canyons",
+          "The level of the free demo with briefing, map and music, and two arenas for the network game.",
+          45, "Folder of the demo (d3demo.hog)"),
+    Entry("renegade", "Command & Conquer: Renegade", DEMO, "GDI against Nod in first person",
+          "The map Under of the free demo, with the bases of both sides, vehicles, and bots as team mates and enemies.",
+          93, "Folder of the demo (ALWAYS.DAT)"),
+    Entry("tdm", "The Dark Mod", FREE, "A thief in the night",
+          "A free stealth game with more than 200 missions. One mission makes one image; you can add missions of your own.",
+          2400, "Folder of The Dark Mod (tdm_base01.pk4)", "Missions", "TheDarkMod200", True, "2.5 GB"),
+    Entry("dullsville", "Dullsville Drift", FREE, "Arcade racing in the dullest town in the world",
+          "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations."),
+    Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
+          "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
+          "Contains drastic violence."),
+    Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
+          "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
+          "Needs a broadband or LAN adapter."),
+    Entry("qrx", "QRX OS One", SYSTEM, "A desktop for programs of Windows, Amiga and Linux",
+          "Put your own programs on the disc and start them on the console. 16 MB of memory limit what runs."),
+)
+
+
+def entries() -> list[Entry]:
+    """the ones this copy of the program holds"""
+    return [e for e in ENTRIES if e.key == "doom3" or os.path.isfile(os.path.join(RESOURCES, e.key, "1ST_READ.BIN"))]

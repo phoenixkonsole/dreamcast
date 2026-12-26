@@ -84,8 +84,18 @@ void krn_service(void *(*fn)(void *))
  * bytes takes a way of its own that can wait forever; here the stream is ended before (a seek does
  * it) and the rest comes from the sector cache. Linked with --wrap=fs_read. */
 #include <kos/mutex.h>
+#include <kos/thread.h>
 #include <kos/fs.h>
 ssize_t __real_fs_read(file_t f, void *buf, size_t n);
+/* A read may fail only for now: the drive's last DMA has not reported yet, or the disc has a scratch. Again then */
+static ssize_t cd_try(file_t f, void *buf, size_t n)
+{
+    off_t pos = fs_tell(f);
+    ssize_t r;
+    int i;
+    for (i = 0; (r = __real_fs_read(f, buf, n)) < 0 && i < 4; i++) { thd_sleep(5 << i); if (fs_seek(f, pos, SEEK_SET) < 0) break; }
+    return r;
+}
 static ssize_t cd_read(file_t f, void *buf, size_t n)
 {
     size_t left, tail;
@@ -96,12 +106,12 @@ static ssize_t cd_read(file_t f, void *buf, size_t n)
     left = left > (size_t)pos ? left - pos : 0;
     if (left > n) left = n;
     tail = left & 31;
-    if (left > tail) { r = __real_fs_read(f, buf, left - tail); if (r != (ssize_t)(left - tail)) return r; }
+    if (left > tail) { r = cd_try(f, buf, left - tail); if (r != (ssize_t)(left - tail)) return r; }
     if (!tail) return r;
     pos += r;
     fs_seek(f, pos ? pos - 1 : pos + 1, SEEK_SET);
     fs_seek(f, pos, SEEK_SET);
-    t = __real_fs_read(f, (char *)buf + r, tail);
+    t = cd_try(f, (char *)buf + r, tail);
     return t < 0 ? (r ? r : t) : r + t;
 }
 /* Small or unaligned reads otherwise cost the drive one command a sector: they are served from 16 KB read ahead */

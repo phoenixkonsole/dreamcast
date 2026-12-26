@@ -1,4 +1,4 @@
-// What of a converted map (tools/convert.py) is only there to be seen: meshes,
+// What of a converted map (tools/mohdata/convert.py) is only there to be seen: meshes,
 // materials, light. Tree, visibility and collision come from the engine (cm).
 #pragma once
 #include <cstdint>
@@ -21,14 +21,14 @@ struct MeshVertex { Vec p; float u, v; };
 struct Placed { Vec axis[3], origin; uint16_t part, parts; float radius; uint32_t light, pad; };
 // Meshes on a skeleton. A vertex hangs on one bone; the last "blended" ones of a
 // surface also hang on the bone of an Extra, their positions are already weighted.
-uint32_t nameHash(const char *name);     // tools/figures.py, name_hash()
+uint32_t nameHash(const char *name);     // tools/mohdata/figures.py, name_hash()
 struct FigureMesh { uint32_t hash; uint16_t surface, surfaces; };
 struct FigureSurface { uint32_t vert, extra, index; uint16_t verts, blended, indexes, farIndexes; float us, vs; };
 struct FigureVertex { int16_t p[3]; uint8_t u, v, normal, bone; };        // bone | 128: not in the distance
 struct Extra { int16_t p[3]; uint8_t bone, weight; };
 struct FigureMaterial { uint32_t hash, material; };
 struct LightGrid { Vec low; int32_t wide, deep, tall; float step, up; uint8_t colours[256][3]; uint32_t column[1]; };
-// Small pictures (tools/sprites.py): "frames" of them follow each other.
+// Small pictures (tools/mohdata/sprites.py): "frames" of them follow each other.
 struct Sprite { uint32_t hash; uint8_t page, kind, frames, rate; uint16_t u, v, w, h; uint8_t look, pad[3]; float wide, high, middle; };
 struct Letter { uint8_t x, y, w, h; };
 enum { SPRITE_BLEND, SPRITE_ADD, SPRITE_FILTER };
