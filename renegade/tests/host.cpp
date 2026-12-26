@@ -23,6 +23,25 @@ int main(int argc, char **argv) {
             if (p < 0 || length(placeAt(p) - game.buildings[g].console) > 4) ++lost;
         }
     printf("ways that do not arrive: %d\n", lost);
+    // every soldier can blow up a building: one stands at each console, alone, and has time
+    int whole = 0;
+    for (int g = 0; g < kBuildings; ++g) {
+        gameStart(GDI, 2, 2, 30);
+        int who = game.buildings[g].team == GDI ? 1 : 0;
+        for (int i = 0; i < match.count; ++i) match.actors[i].active = i == who;
+        Actor &a = match.actors[who];
+        a.bot = true;
+        Input none = {};
+        for (int i = 0; i < 3 && match.buildings[g].alive; ++i)
+            for (int k = 0; k < 40 * 30; ++k) {
+                if (k == 0) { a.body.at = game.buildings[g].console; a.body.at = placeAt(placeOf(a.body.at)) + Vec{0, 0, .1f}; for (int h = 0; h < 3; ++h) a.clip[h] = a.weapon().clip > 0 ? 100 : 1; a.clip[2] = 1; a.health = 100; a.dead = 0; }
+                a.goal = g; a.planTime = 40; a.plan = 0;
+                match.eventCount = 0;
+                gameTick(none, 1 / 30.f);
+            }
+        printf("%s: %.0f left after three charges\n", game.buildings[g].name, match.buildings[g].health);
+        whole += match.buildings[g].health > game.buildings[g].health * .5f;
+    }
     gameStart(GDI, team, skill, minutes);
     match.actors[0].bot = true;
     auto begin = std::chrono::steady_clock::now();
@@ -45,5 +64,5 @@ int main(int argc, char **argv) {
     for (int i = 0; i < match.count; ++i) { kills += match.actors[i].kills; deaths += match.actors[i].deaths; }
     printf("winner %d after %d s; %d shots, %d kills, %d deaths, stuck %.1f %%, off the ways %.1f %%, %.3f ms per step\n", match.winner, int(match.time), shots, kills, deaths,
            100.f * stuck / (ticks * match.count), 100.f * outside / (ticks * match.count), ms / ticks);
-    return bad || lost;
+    return bad || lost || whole;
 }

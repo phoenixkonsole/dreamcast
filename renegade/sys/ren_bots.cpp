@@ -92,10 +92,18 @@ void botThink(Actor &a, Input &in, float dt) {
     const BuildingData &goal = game.buildings[a.goal];
     Vec console = goal.console + Vec{0, 0, .8f};
     float toConsole = length(console - a.eye());
-    bool there = toConsole < 3 && !worldRay(a.eye(), a.eye() + (console - a.eye()) * .8f, SOLID_SHOT);
+    Hit hit;
+    // free sight, or what is in between is the terminal itself
+    bool there = toConsole < 3 && (!worldRay(a.eye(), console, SOLID_SHOT, &hit) || (hit.owner == a.goal + 1 && (1 - hit.part) * toConsole < .75f));
     bool engineer = a.weapons[0] == REPAIR_GUN;
+    // now and then a whole team storms: it shoots, but does not stay
+    const float phase = fmodf(match.time + a.team * 100, 200);
+    const bool storm = a.plan == ATTACK && phase > 100;
+    bool gather = false;                    // before that, who is at home waits for the others
+    if (a.plan == ATTACK && phase > 65 && phase <= 100)
+        for (int i = 0; i < 5; ++i) gather |= flat(game.buildings[(a.team == GDI ? 0 : 5) + i].console - a.body.at) < 35;
     int hand = 0;
-    if (a.enemy >= 0) {
+    if (a.enemy >= 0 && !(storm && there && a.clip[2] > 0)) {
         const Actor &o = match.actors[a.enemy];
         const Weapon &w = game.weapons[a.weapons[0]];
         Vec d = o.body.at - a.body.at;
@@ -124,16 +132,21 @@ void botThink(Actor &a, Input &in, float dt) {
         if (a.hand == hand && lined(a, console, .2f)) in.fire = true;
         return a.hand != hand && a.entering <= 0 && a.reloading <= 0 && a.ready <= 0 ? void(in.next = true) : void();
     }
+    // rockets, grenades and fire also harm a building from outside
+    if (a.enemy < 0 && a.plan == ATTACK && hand == 0 && toConsole < 60 && (a.weapons[0] == ROCKETS || a.weapons[0] == GRENADES || a.weapons[0] == FLAMES)) {
+        int building;
+        if (!gameAim(a, a.weapons[0] == FLAMES ? 12 : 45, building) && building == a.goal && a.hand == 0) in.fire = true;
+    }
     if (a.hand != hand && a.entering <= 0 && a.reloading <= 0 && a.ready <= 0) in.next = true;
 
     // on the way
     if (a.place < 0) { in.forward = 1; in.jump = a.body.ground; in.yaw = a.yaw + dt * 2; return; }
     int next = placeNext(a.place, a.goal);
-    bool wait = a.plan == DEFEND && toConsole < 12;
-    if (a.enemy >= 0) {
+    bool wait = gather || (a.plan == DEFEND && toConsole < 12);
+    if (a.enemy >= 0 && !(there && storm)) {
         float far = length(match.actors[a.enemy].body.at - a.body.at);
         // shoots while walking, but stays when it is close; sideways in both cases
-        bool stay = far < 25 && a.weapons[0] != FLAMES;
+        bool stay = far < (storm ? 0 : 25) && a.weapons[0] != FLAMES;
         if (next >= 0 && !stay) walk(in, a, placeAt(next));
         const Place &p = level.places[a.place];
         if (p.room >= 2 || !stay) in.side = clamp(in.side + a.strafe * .8f, -1, 1);
