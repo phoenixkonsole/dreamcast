@@ -751,7 +751,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
             gfx::piece(gfx::P_FEATHER, head.at({-.085f, n * .022f, high ? .20f : .155f}) + x * (high ? .13f : .04f), x * (high ? 1.1f : .72f), cross(x, y) * .8f, y * (high ? 1.1f : .9f), light);
         }
     }
-    const bool close = far < 7;
+    const bool close = far < (fritz ? 7 * gfx::ease * gfx::ease : 7);      // im Bunker stehen ein Dutzend auf einmal da, jedes Gewehr zählt
     if (kind != Soldier::RIFLEMAN) {
         if (lying && far < 24 && !folk && !mage) dropped(m, flatForward, light);
         if (rests) {

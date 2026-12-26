@@ -2317,7 +2317,8 @@ void frame(const Game &g) {
         stats.points[p] = now - sum; sum = now;
     };
     stats.dropped = stats.hidden = 0;
-    budget = VERTEX_BUFFER / 32 - 64 - HUD_SHARE;
+    const bool bare = g.act == Game::DDAY && g.screen == Game::PLAY && g.beach == shore::LANDING && g.stageTime < shore::SURFACE;
+    budget = VERTEX_BUFFER / 32 - 64 - (bare ? 0 : HUD_SHARE);          // bei der Landung gibt es keine Anzeige
     for (List &l : lists) { l.used = 0; l.mat = -1; }
     ++frameCount;
     setScene(g);
@@ -2422,7 +2423,20 @@ void frame(const Game &g) {
         if (cold) for (const Rider &r : g.rider) if (r.active) rank(r.pos);
         fine = third[2];
         shadowReach = inTown ? 5 + 20 * ease : inField || onBeach ? 6 + 26 * ease : 40;
-        if (atNight || vale || cold || inField || onBeach) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far && !(inTown && distant(m))) drawSoldier(m, g.time, g.heli);
+        // Im Geschützbunker verdecken die Wände fast alle: Kopf und beide Seiten müssen dahinter liegen
+        const bool boxed = onBeach && fabsf(view.o.x - shore::GUN_AT.x) < 9 && fabsf(view.o.y - 319) < 8;
+        auto walled = [&](Vec p) {
+            const float d = flat(p, view.o);
+            if (d < 2.5f) return false;
+            const Vec side = Vec{view.o.y - p.y, p.x - view.o.x, 0} * (.8f / d);
+            for (int n = -1; n < 2; ++n) for (float z = .4f; z < 2; z += 1.3f) {
+                const Vec to = p + side * float(n) + Vec{0, 0, z} - view.o;
+                const float l = length(to);
+                if (world.trace(view.o, to * (1 / l), l) > l - .3f) return false;
+            }
+            return true;
+        };
+        if (atNight || vale || cold || inField || onBeach) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far && !(inTown && distant(m)) && !(boxed && walled(m.pos))) drawSoldier(m, g.time, g.heli);
 
         for (const Dino &d : g.dino) if ((bay || vale) && d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
         if (cold) drawHosts(g);
@@ -2449,7 +2463,7 @@ void frame(const Game &g) {
         if (g.screen == Game::PLAY) {
             if (g.stage == night::FLY || g.stage == night::HIT) { if (atNight && !inTown) drawGun(g); }
             else if (g.stage != night::FALL) { if (g.me.blade || inField || onBeach) {} else if (g.me.bow) drawBow(g); else drawRifle(g); }
-            budget += HUD_SHARE;
+            if (!bare) budget += HUD_SHARE;
             hud(g);
         }
         if (g.screen == Game::TITLE) {
