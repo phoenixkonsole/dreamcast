@@ -27,6 +27,7 @@ Everything new since v1.6.
 
 - Music, three pieces of our own; your own recordings in a folder `Music` replace them. Engine sounds of the vehicles, announcements wait for each other
 - The guard tower shoots, and both teams are equally strong: in 300 matches between bots GDI won 151 and Nod 149
+- Large fights no longer overdrive the sound
 - About a fifth less time for each picture
 
 ### Please note
@@ -61,6 +62,7 @@ Everything new since v1.6.
 
 - Musik, drei eigene Stücke; eigene Aufnahmen in einem Ordner `Music` ersetzen sie. Motorgeräusche der Fahrzeuge, Ansagen warten aufeinander
 - Der Wachturm schießt, und beide Seiten sind gleich stark: In 300 Spielen der Bots gewann GDI 151, Nod 149
+- In großen Gefechten übersteuert der Ton nicht mehr
 - Etwa ein Fünftel weniger Zeit pro Bild
 
 ### Bitte beachten
