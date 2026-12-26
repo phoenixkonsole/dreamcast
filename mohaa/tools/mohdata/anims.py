@@ -113,7 +113,9 @@ class Movement:
     def __init__(self, data, names):
         """data: of a file"""
         self.locals = []                    # number of the name of every channel, -1: unused
-        if data[:4] == b'SKAN':
+        if data[:8] == b'SKAN\x0e\0\0\0':    # of Spearhead: a packed one behind a name and a version
+            self.spearhead(unpacked(data[8:]), names)
+        elif data[:4] == b'SKAN':
             self.animator(data, names)
         else:
             self.sorted(unpacked(data), names)
@@ -162,6 +164,33 @@ class Movement:
             end = data.index(b'\0', at)
             self.name(names, names.add(data[at:end].decode('latin1')))
             at = end + 1
+
+    def spearhead(self, data, names):
+        channels, self.flags, self.time, *delta, turn, frames, has_delta, has_upper, has_morph = struct.unpack_from('<hi5fi3B', data)
+        self.delta, self.turn, self.frames, self.has = delta, turn, frames, (has_delta != 0, has_morph != 0, has_upper != 0)
+        at, own = 33, []
+        for _ in range(channels):
+            end = data.index(b'\0', at)
+            own.append(data[at:end].decode('latin1'))
+            self.name(names, names.add(own[-1]))
+            at = end + 1
+        table = np.frombuffer(data, '<f4', frames * 11 + 6, at)
+        self.steps, self.bounds = table[:-6].reshape(-1, 11)[:, 6:], table[-6:]
+        at += 4 * len(table)
+        self.keys = []
+        for name in own:
+            count, = struct.unpack_from('<h', data, at)
+            at += 2
+            form = kind(name)
+            if form is None:                # only the number is there
+                self.keys.append((np.zeros(0, '<i2'), np.zeros((0, 4), '<f4')))
+                continue
+            row = np.dtype([('frame', '<i2'), ('before', '<i2'), ('value', '<f4', ((4, 3, 1)[form],))])
+            keys = np.frombuffer(data, row, count, at)
+            self.keys.append((keys['frame'], keys['value']))
+            at += row.itemsize * count
+        if len(data) - at > 32:
+            raise ValueError(f'{len(data) - at} bytes too many in a movement')
 
     def pack(self, names):
         """bytes and number of channels"""

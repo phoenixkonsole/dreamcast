@@ -140,13 +140,14 @@ void figure(const Map &map, gentity_t *e, dtiki_t *tiki, const Pose &pose, const
             if (known < 0 || boneMapsUsed + mesh->numBones > int(sizeof(boneMaps))) continue;
             uint8_t *names = boneMaps + boneMapsUsed;
             boneMapsUsed += mesh->numBones;
+            const float unit = float(1 << map.figures[known - 1].coarse) / 32;      // SCALE in tools/mohdata/figures.py
             for (int i = 0; i < mesh->numBones; ++i) {
                 int bone = tiki->m_boneList.GetLocalFromGlobal(mesh->pBones[i].channel);
                 if (bone < 0 || bone >= count) bone = 0;
                 names[i] = uint8_t(bone);
                 if (done[bone >> 5] >> (bone & 31) & 1) continue;
                 done[bone >> 5] |= 1u << (bone & 31);
-                drawBone(bones + bone, skeletor->GetBoneFrame(bone).val);
+                drawBone(bones + bone, skeletor->GetBoneFrame(bone).val, unit);
             }
             const FigureMesh &f = map.figures[known - 1];
             for (int i = 0; i < f.surfaces && start + i < tiki->num_surfaces; ++i) {

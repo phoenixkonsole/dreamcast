@@ -31,7 +31,7 @@ void drawMover(int number, const Vec axis[3], Vec origin);
 // "coarse": from far away.
 void drawFigure(const Vec axis[3], Vec origin, bool near, bool coarse);
 int drawBones(int count);                       // number of the first one, -1: too many
-void drawBone(int number, const float bone[4][3]);
+void drawBone(int number, const float bone[4][3], float unit);     // unit: of the vertices on it
 // map: bone of the mesh -> bone of the figure; stays valid until drawEnd
 void drawFigurePart(int surface, int material, int bones, const uint8_t *map, const float light[3]);
 extern int (*drawMark)();                // gives a number for the lowest 8 lines: 20 bits, for tools/steady.py

@@ -29,7 +29,7 @@ Statische Modelle: Eckpunkte der `.skd` brauchen die Achsentauschung
 
 ## Ausgabe des Konverters
 
-`map.dat` (nur das Bild): `MOH3`, Zahl der Abschnitte, Größe, 0, dann Tabelle
+`map.dat` (nur das Bild): `MOH4`, Zahl der Abschnitte, Größe, 0, dann Tabelle
 aus Kennung, Offset und Länge. Die Strukturen stehen in `sys/moh_map.h`. Baum,
 Sichtbarkeit und Kollision nimmt das Programm aus der Engine. `VERT` ist in
 Stücke zu 4096 Eckpunkten geteilt, eine Fläche liegt immer ganz in einem Stück.

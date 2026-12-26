@@ -1,6 +1,7 @@
 // PC test of the game logic: loads a map, runs it and reports memory and entities.
 //   mohgame FRAMES [+set name value ...] +map m3l3
 // MOH_PLAYERS=4: so many players against each other (g_gametype above 0, sv_maxclients 4).
+// MOH_ARMS=1: they take every weapon in turns, to load all of them once.
 // MOH_SIDE=allies: all of them on this side, for data without figures of the other one.
 #include <initializer_list>
 #include "../../engine/mohaa/code/qcommon/q_shared.h"
@@ -40,7 +41,11 @@ int main(int argc, char **argv) {
         if (players > 1 && i > 20) {
             for (int n = 0; n < players; ++n) {
                 if (i == 30) playSay(n, side ? va("join_team %s", side) : n & 1 ? "join_team axis" : "join_team allies");
-                if (i == 40) playSay(n, n & 1 ? "primarydmweapon smg" : "primarydmweapon rifle");
+                static constexpr const char *arms[] = {"rifle", "smg", "mg", "sniper", "shotgun", "heavy"};
+                if (getenv("MOH_ARMS")) {
+                    if (i % 80 == 40) playSay(n, va("primarydmweapon %s", arms[(i / 80 + n / 2) % 6]));
+                    if (i % 80 == 60) playSay(n, "kill");
+                } else if (i == 40) playSay(n, n & 1 ? "primarydmweapon smg" : "primarydmweapon rifle");
                 playMove(n, walkOther(n, 0.05f), svs.time);
             }
         }

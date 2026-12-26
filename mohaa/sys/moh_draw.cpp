@@ -62,7 +62,8 @@ Vec cameraAxis[3];
 pvr_poly_hdr_t *spriteHeaders;           // per page: blend, add, filter, screen
 const void *lastHeader;
 float focus;                            // points on the screen for one unit at distance one
-float farAway;
+float farAway, farthest;                // what is seen now, and what the map allows
+int needed[kViews], lost[kViews];        // corners the views wanted in the last picture, and those left out
 matrix_t camera __attribute__((aligned(32)));
 
 // What belongs to one of the views. The variables above are those of the open one.
@@ -73,7 +74,7 @@ struct View {
     Part2D part;
     int16_t *first;
     int surfaces[2], models[2], parts[2];       // from, to
-    int budget, forLight;
+    int budget, forLight, had;
 } views[kViews] __attribute__((aligned(32)));
 int viewCount = 1, viewNow = -1;
 Part2D area = {0, 0, 640, 480};
@@ -389,6 +390,7 @@ void drawSurfaces(const Map &map, int list) {
             else strips(&map.indexes[s.index], s.indexes, p, visible[n].near, [=](int k) { return Look{v[k].t[0] * (1 / 256.f), v[k].t[1] * (1 / 256.f), colour(v[k].c)}; });
             visible[n].lit = lit;
             if (lit) { forLight += before - budget; budget -= before - budget; }
+            else if (visible[n].point + s.verts == usedPoints) usedPoints = visible[n].point;      // only the light needs them again
         }
     }
 }
@@ -402,7 +404,7 @@ void drawLight(const Map &map) {
         if (page != s.page) send(lightHeaders[page = s.page]);
         const Vertex *v = map.vertex(s.vert);
         strips(&map.indexes[s.index], s.indexes, points + visible[n].point, visible[n].near, [=](int k) {
-            return Look{v[k].l[0] * (1 / 65536.f), v[k].l[1] * (1 / 65536.f), 0xffffffffu};
+            return Look{v[k].l[0] * (1 / 256.f), v[k].l[1] * (1 / 256.f), 0xffffffffu};
         });
     }
 }
@@ -606,7 +608,9 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)(), int pl
         pvr_poly_compile(&headers[side], &c);
     }
     const Info &info = map.info[0];
-    farAway = info.far > 0 ? info.far : 12000;
+    farAway = farthest = info.far > 0 ? info.far : 12000;
+    memset(needed, 0, sizeof(needed));
+    memset(lost, 0, sizeof(lost));
     pvr_set_bg_color(info.fog[0], info.fog[1], info.fog[2]);
     if (info.far > 0) {
         pvr_fog_table_color(1, info.fog[0], info.fog[1], info.fog[2]);
@@ -707,8 +711,7 @@ int drawBones(int count) {
     return first;
 }
 
-void drawBone(int number, const float b[4][3]) {
-    constexpr float s = 1 / 32.f;           // SCALE in tools/mohdata/figures.py
+void drawBone(int number, const float b[4][3], float s) {
     matrix_t own __attribute__((aligned(32))) = {
         {b[0][0] * s, b[0][1] * s, b[0][2] * s, 0}, {b[1][0] * s, b[1][1] * s, b[1][2] * s, 0}, {b[2][0] * s, b[2][1] * s, b[2][2] * s, 0}, {b[3][0], b[3][1], b[3][2], 1}};
     matrix_t &to = bones[number];
@@ -804,12 +807,35 @@ void mark(unsigned number) {
 }
 }
 
+namespace {
+// Several players: who looks at a wall leaves room for who looks over the harbour.
+void shareOut(int all) {
+    int want[kViews], sum = 0;
+    for (int i = 0; i < viewCount; ++i) sum += want[i] = (needed[i] + lost[i]) * 5 / 4 + 1000;
+    for (int i = 0; i < viewCount; ++i)
+        views[i].had = views[i].budget = sum > all ? int(float(all) * want[i] / sum) : want[i] + (all - sum) / viewCount;
+}
+
+// When it is still too much, the fog comes nearer until everything in front of it can be drawn.
+void reach() {
+    if (viewCount < 2 || scene->info[0].far <= 0) return;
+    int missing = 0;
+    for (int i = 0; i < viewCount; ++i) missing += lost[i];
+    float now = missing > 600 ? farAway * 0.93f : missing > 0 ? farAway * 0.98f : farAway * 1.004f;
+    now = now > farthest ? farthest : now < 1200 ? 1200 : now;
+    if (now == farAway) return;
+    farAway = now;
+    pvr_fog_table_linear(farAway * 0.3f, farAway);
+}
+}
+
 void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over)(), void (*handOver)()) {
     const Map &map = *scene;
     closeView();
     const int layerRoom = viewCount > 2 ? kLayersSmall : kLayers / viewCount;
     const int share = (kVertexBuffer / 32 - kHeaders - kMoreHeaders * (viewCount - 1)) / viewCount - layerRoom;
-    for (int i = 0; i < viewCount; ++i) { views[i].budget = share; views[i].forLight = 0; }
+    shareOut(share * viewCount);
+    for (int i = 0; i < viewCount; ++i) views[i].forLight = lost[i] = 0;
     drawStats.surfaces = visibleCount;
     drawStats.models = modelCount;
     drawStats.movers = moverCount;
@@ -824,7 +850,7 @@ void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over
         for (int i = 0; i < viewCount; ++i) {
             enter(i);
             clipTo(area);
-            int last = budget;
+            int last = budget, before = drawStats.dropped;
             auto part = [&](int k) { drawStats.part[k] += last - budget; last = budget; };
             if (list == PVR_LIST_OP_POLY && map.info[0].far <= 0) drawSky(map, viewer);      // otherwise the fog closes the view
             if (list == PVR_LIST_TR_POLY) { last += forLight; drawLight(map); part(3); }
@@ -833,12 +859,14 @@ void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over
             drawFigureParts(map, list); part(2);
             if (list == PVR_LIST_TR_POLY) {
                 lastHeader = nullptr;
+                needed[i] = views[i].had - budget;
                 budget += layerRoom;            // a full scene never hides the displays
                 cornerX = area.x;
                 cornerY = area.y;
                 if (layers) layers(i, cameraAxis, viewer);
                 cornerX = cornerY = 0;
             }
+            lost[i] += drawStats.dropped - before;
             leave();
         }
         if (list == PVR_LIST_TR_POLY) {
@@ -854,5 +882,6 @@ void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over
     handOver();
     drawStats.held = timer_us_gettime64() - t0;
     pvr_scene_finish();
-    for (int i = 0; i < viewCount; ++i) drawStats.vertices += share + layerRoom - views[i].budget;
+    for (int i = 0; i < viewCount; ++i) drawStats.vertices += views[i].had + layerRoom - views[i].budget;
+    reach();
 }
