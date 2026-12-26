@@ -50,7 +50,6 @@ bool DC_CoopGame( void ) { return false; }
 int DC_PdaPlayer( void ) { return -1; }
 void DC_JoinPartner( int ) { }
 void DC_PlayerStatus( int, int status[4] ) { memset( status, 0, 4 * sizeof( int ) ); }
-int DC_TicsPerStep( void ) { return 1; }
 #endif
 extern idRenderWorld *gameRenderWorld;
 
