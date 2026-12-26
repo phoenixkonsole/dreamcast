@@ -1,0 +1,238 @@
+// The program on the Dreamcast.
+//
+//   stick        look              Y A X B    forwards, back, left, right
+//   R            fire              L          crouch (sniper: telescope)
+//   d-pad up     jump              d-pad down reload
+//   d-pad left   refill at home    d-pad right next weapon
+//   START        purchase terminal, menu
+//
+// A disc with tour.txt plays for itself (tools/tour.sh).
+// (c) 2026 Pascal Papara. GPL v3 or later.
+#include "ren_sound.h"
+#include "ren_view.h"
+#define Vec KosVec
+#include <kos.h>
+#undef Vec
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <malloc.h>
+
+KOS_INIT_FLAGS(INIT_DEFAULT);
+
+namespace {
+bool picture(const char *path) {
+    FILE *f = openLarge(path);
+    if (!f) return false;
+    bool good = true;
+    static uint16_t line[640 * 16];
+    for (int y = 0; y < 480 && good; y += 16) {
+        good = fread(line, 1, sizeof(line), f) == sizeof(line);
+        memcpy(vram_s + y * 640, line, sizeof(line));
+    }
+    fclose(f);
+    return good;
+}
+
+void loaded(int percent) {
+    for (int y = 456; y < 466; ++y)
+        for (int x = 0; x < 260; ++x) vram_s[y * 640 + 190 + x] = y < 458 || y > 463 || x < 2 || x > 257 ? 0x4208 : (x - 2) * 100 < percent * 256 ? 0xfd80 : 0;
+}
+
+[[noreturn]] void stop(const char *why) {
+    printf("[ren] Error: %s\n", why);
+    vid_set_mode(DM_640x480, PM_RGB565);
+    vid_clear(40, 0, 0);
+    bfont_draw_str(vram_s + 640 * 200 + 40, 640, true, why);
+    bfont_draw_str(vram_s + 640 * 230 + 40, 640, true, "Disc without data? See renegade/README.md");
+    for (;;) thd_sleep(1000);
+}
+
+cont_state_t *controller() {
+    maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+    return device ? static_cast<cont_state_t *>(maple_dev_status(device)) : nullptr;
+}
+
+unsigned pressed() {
+    static uint32_t before;
+    cont_state_t *s = controller();
+    uint32_t now = s ? s->buttons : 0, fresh = now & ~before;
+    before = now;
+    static const struct { uint32_t from; unsigned to; } keys[] = {{CONT_START, KEY_START}, {CONT_DPAD_UP, KEY_UP}, {CONT_DPAD_DOWN, KEY_DOWN},
+        {CONT_DPAD_LEFT, KEY_LEFT}, {CONT_DPAD_RIGHT, KEY_RIGHT}, {CONT_A, KEY_YES}, {CONT_B, KEY_NO}};
+    unsigned out = 0;
+    for (auto &k : keys) if (fresh & k.from) out |= k.to;
+    return out;
+}
+
+float stick(int v) {
+    float a = fabsf(float(v)) - 12;
+    if (a <= 0) return 0;
+    a /= 116;
+    return (v < 0 ? -1 : 1) * a * (.4f + .6f * a);          // fine in the middle
+}
+
+void pad(Input &in, float dt) {
+    static bool nextBefore;
+    cont_state_t *s = controller();
+    float yaw = in.yaw, pitch = in.pitch;
+    in = {0, 0, yaw, pitch, false, false, false, false, false, false};
+    if (!s) return;
+    auto held = [&](uint32_t b) { return (s->buttons & b) != 0; };
+    const Actor &a = match.actors[0];
+    float speed = options.speed * .2f * (a.weapons[a.hand] == SNIPER && s->ltrig > 64 ? .3f : 1);
+    in.yaw = turned(yaw - stick(s->joyx) * 2.9f * speed * dt);
+    in.pitch = clamp(pitch + stick(s->joyy) * (options.inverted ? 1.8f : -1.8f) * speed * dt, -1.4f, 1.4f);
+    in.forward = float(held(CONT_Y)) - float(held(CONT_A));
+    in.side = float(held(CONT_B)) - float(held(CONT_X));
+    in.fire = s->rtrig > 64;
+    in.crouch = s->ltrig > 64;
+    in.jump = held(CONT_DPAD_UP);
+    in.reload = held(CONT_DPAD_DOWN);
+    in.use = held(CONT_DPAD_LEFT);
+    in.next = held(CONT_DPAD_RIGHT) && !nextBefore;
+    nextBefore = held(CONT_DPAD_RIGHT);
+}
+
+unsigned long freeMemory() {
+    struct mallinfo m = mallinfo();
+    return (unsigned long)(0x8d000000 - reinterpret_cast<uintptr_t>(sbrk(0))) + m.fordblks;
+}
+
+// tour.txt: "fight" and "skip seconds" go on without pictures,
+// "at x y z yaw pitch" shows a place, "play seconds" lets a bot play for the player, "menu", "buy"
+struct Tour { FILE *file; float left; bool camera, bot; int hold; Camera view; int menu; } tour;
+
+bool tourNext() {
+    char line[96];
+    while (fgets(line, sizeof(line), tour.file)) {
+        float x, y, z, yaw, pitch;
+        if (sscanf(line, "at %f %f %f %f %f", &x, &y, &z, &yaw, &pitch) == 5) {
+            tour.view = {{x, y, z}, yaw * kPi / 180, pitch * kPi / 180, 0, 75 * kPi / 180};
+            tour.camera = true;
+            tour.hold = 8;
+            return true;
+        }
+        if (sscanf(line, "skip %f", &x) == 1) {             // seconds of the match without pictures
+            match.actors[0].bot = true;
+            for (int i = 0; i < int(x * 30); ++i) { Input none = {}; gameTick(none, 1 / 30.f); match.eventCount = 0; }
+        }
+        if (!strncmp(line, "fight", 5)) {                   // on until the player shoots, at most two minutes
+            match.actors[0].bot = true;
+            for (int i = 0; i < 3600; ++i) {
+                Input none = {};
+                gameTick(none, 1 / 30.f);
+                match.eventCount = 0;
+                if (match.actors[0].dead <= 0 && match.actors[0].sinceFire < .05f) break;
+            }
+        }
+        if (sscanf(line, "play %f", &x) == 1) { tour.camera = false; tour.left = x; tour.hold = 0; return true; }
+        if (!strncmp(line, "menu", 4) || !strncmp(line, "buy", 3)) { tour.menu = line[0] == 'm' ? 1 : 2; tour.camera = false; tour.hold = 6; return true; }
+        if (sscanf(line, "soldier %f", &x) == 1) { Actor &a = match.actors[0]; a.credits += 1000; a.wanted = int(x) + (a.team == GDI ? 0 : 7); gameBuy(a, a.wanted); }
+    }
+    return false;
+}
+
+struct Timing { uint32_t frames, game, view, slowest; uint64_t since; } timing;
+
+void measured(uint64_t a, uint64_t b, uint64_t c) {
+    timing.game += b - a;
+    timing.view += c - b - drawStats.waited;
+    uint32_t all = c - a - drawStats.waited;
+    if (all > timing.slowest) timing.slowest = all;
+    if (++timing.frames < 300) return;
+    const Vec &p = match.actors[0].body.at;
+    printf("[ren] 300 frames in %lu ms (game %lu, picture %lu, slowest %lu us), %d surfaces, %d models, %d corners, %d dropped, at %d %d %d, %lu bytes free\n",
+           (unsigned long)((c - timing.since) / 1000), (unsigned long)(timing.game / 300), (unsigned long)(timing.view / 300), (unsigned long)timing.slowest,
+           drawStats.surfaces, drawStats.models, drawStats.corners, drawStats.dropped, int(p.x), int(p.y), int(p.z), freeMemory());
+    timing = {0, 0, 0, 0, c};
+}
+
+void playMatch() {
+    gameStart(options.team, options.soldiers, options.skill, options.minutes);
+    viewStart();
+    Input in = {};
+    in.yaw = match.actors[0].yaw;
+    uint64_t before = timer_us_gettime64();
+    timing = {0, 0, 0, 0, before};
+    float health = 0;
+    bool menu = false;
+    for (;;) {
+        uint64_t now = timer_us_gettime64();
+        float dt = clamp((now - before) * 1e-6f, .001f, .1f);
+        before = now;
+        unsigned keys = pressed();
+        bool still = false;
+        if (tour.file) {
+            keys = 0;
+            if (tour.hold > 0 && --tour.hold == 0) {
+                printf("[ren] place\n");
+                thd_sleep(700);
+                before = timer_us_gettime64();
+                tour.left = 0;
+                tour.menu = 0;
+            }
+            if (tour.hold == 0 && (tour.left -= dt) <= 0) {
+                if (!tour.camera && !tour.menu && tour.bot) { printf("[ren] place\n"); thd_sleep(700); before = timer_us_gettime64(); }
+                if (!tourNext()) { printf("[ren] tour complete\n"); fclose(tour.file); tour.file = nullptr; }
+                tour.bot = !tour.camera && !tour.menu;
+                now = before = timer_us_gettime64();
+            }
+            match.actors[0].bot = true;
+            still = tour.camera || tour.menu;
+        } else if (menu || match.winner >= 0) {
+            still = menu;
+            float yaw = in.yaw, pitch = in.pitch;
+            in = {0, 0, yaw, pitch, false, false, false, false, false, false};
+        } else {
+            if (keys & KEY_START) { menu = true; keys = 0; }
+            pad(in, dt);
+        }
+        if (!still) {                       // steps of at most 1/30 s
+            int steps = 1 + int(dt / .034f);
+            for (int i = 0; i < steps; ++i) { gameTick(in, dt / steps); in.next = in.jump = false; }
+        }
+        const Actor &a = match.actors[0];
+        if (a.bot) { in.yaw = a.yaw; in.pitch = a.pitch; }
+        else if (health <= 0 && a.health > 0) { in.yaw = a.yaw; in.pitch = 0; }     // a new start
+        health = a.dead > 0 ? 0 : a.health;
+        viewEvents();
+        uint64_t middle = timer_us_gettime64();
+        viewFrame(in, dt, still, tour.file && tour.camera ? &tour.view : nullptr);
+        if (tour.menu == 1) menuMain(0);
+        else if (tour.menu == 2) menuMatch(0);
+        else if (menu) {
+            int what = menuMatch(keys);
+            if (what != MENU_STAY) menu = false;
+            if (what == MENU_END) { drawEnd(match.time); break; }
+        }
+        drawEnd(match.time);
+        measured(now, middle, timer_us_gettime64());
+        if (match.winner >= 0 && match.over > 8) break;
+    }
+    soundLoop(-1, 0);
+}
+}
+
+int main() {
+    uint64_t begin = timer_ms_gettime64();
+    vid_set_mode(DM_640x480, PM_RGB565);
+    picture("/cd/title.565");
+    loaded(5);
+    if (const char *bad = dataLoad("/cd")) stop(bad);
+    loaded(45);
+    if (!drawInit("/cd", [] { picture("/cd/title.565"); loaded(50); })) stop("the textures do not fit");
+    if (!soundInit("/cd")) printf("[ren] no sound\n");
+    printf("[ren] loaded in %lu ms, %lu bytes free\n", (unsigned long)(timer_ms_gettime64() - begin), freeMemory());
+    tour.file = fopen("/cd/tour.txt", "r");
+    for (;;) {
+        float time = 0;
+        while (!tour.file) {
+            menuBackground(time += 1 / 60.f);
+            bool go = menuMain(pressed());
+            drawEnd(time);
+            if (go) break;
+        }
+        playMatch();
+    }
+}

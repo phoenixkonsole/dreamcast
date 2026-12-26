@@ -78,17 +78,22 @@ def parts(mesh, look, normals=None, light=None, textures=None):
                 name = textures.get(name, name)
             second = source.textures[t1][0] if t1 != 0xFFFFFFFF else ""
             lit = second if "+" in second else ""
-            if "+" in name:         # a pass that is only the light
-                lit, name = "", name
+            picture, lights = stage[0], stage[1]
+            if "+" in name and second:          # the light lies below, the picture is multiplied
+                name, lit, picture, lights = second, name, stage[1], stage[0]
+            shade = 1.0
+            if lit and (layer or kind not in (OPAQUE, TEST)):
+                lit, shade = "", 1.0 if layer else .6       # the light of the first layer is enough
             flags = (TWO_SIDED if mesh.flags & w3d.TWO_SIDED else 0) | (ENVIRONMENT if environment else 0)
-            if t0 != 0xFFFFFFFF and source.textures[t0][1] & 0x18:
+            shown = t1 if picture is stage[1] else t0
+            if shown != 0xFFFFFFFF and source.textures[shown][1] & 0x18:
                 flags |= CLAMP
             texture = look.texture(name, light="+" in name)
             material = look.material(texture, kind, flags, scroll)
             light_texture = look.texture(lit, light=True) if lit else NONE
             corners = mesh.triangles[chosen].reshape(-1).astype(int)
-            uv = _uv(stage[0], chosen, corners)
-            luv = _uv(stage[1], chosen, corners) if lit else np.zeros((len(corners), 2))
+            uv = _uv(picture, chosen, corners)
+            luv = _uv(lights, chosen, corners) if lit else np.zeros((len(corners), 2))
             colour = np.full((len(corners), 4), 255.0)
             base = np.array(diffuse, float)
             if p.dcg is not None:
@@ -106,7 +111,7 @@ def parts(mesh, look, normals=None, light=None, textures=None):
                 rgb = np.array(emissive, float) + light(normals[corners]) * base
             else:
                 rgb = np.array(emissive, float) + base
-            colour[:, :3] = np.minimum(rgb, 255)
+            colour[:, :3] = np.minimum(rgb, 255) * shade
             # corners that are the same in every respect become one
             row = np.concatenate([corners[:, None], np.rint(uv * 1024), np.rint(luv * 8192), np.rint(colour)], 1)
             _, first, inverse = np.unique(row, axis=0, return_index=True, return_inverse=True)

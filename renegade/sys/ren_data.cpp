@@ -11,8 +11,15 @@ static_assert(sizeof(Surface) == 28 && sizeof(Vertex) == 20 && sizeof(Triangle) 
 static_assert(sizeof(Model) == 36 && sizeof(Part) == 20 && sizeof(ModelVertex) == 16 && sizeof(Pivot) == 32 && sizeof(Anim) == 32 && sizeof(Track) == 8);
 static_assert(sizeof(Weapon) == 136 && sizeof(Soldier) == 48 && sizeof(BuildingData) == 76 && sizeof(Start) == 20 && sizeof(Info) == 56 && sizeof(Door) == 52);
 
-bool File::open(const char *path) {
+FILE *openLarge(const char *path) {
+    alignas(32) static char buffer[65536];
     FILE *f = fopen(path, "rb");
+    if (f) setvbuf(f, buffer, _IOFBF, sizeof(buffer));
+    return f;
+}
+
+bool File::open(const char *path) {
+    FILE *f = openLarge(path);
     if (!f) return false;
     uint32_t head[4];
     bool good = fread(head, 1, 16, f) == 16 && !memcmp(head, "REN1", 4) && head[1] < 64 && head[2] < 8u << 20;

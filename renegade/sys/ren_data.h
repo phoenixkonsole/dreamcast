@@ -2,6 +2,7 @@
 #pragma once
 #include "ren_math.h"
 #include <cstddef>
+#include <cstdio>
 
 constexpr float kStep = 1 / 100.f;          // of the points of the level (tools/level.py, SCALE)
 constexpr uint16_t kNone = 0xffff;
@@ -55,6 +56,8 @@ template <class T> struct Table {
     const T *begin() const { return data; }
     const T *end() const { return data + count; }
 };
+
+FILE *openLarge(const char *path);           // reads many sectors at once; one file at a time
 
 struct File {
     uint8_t *memory = nullptr;
