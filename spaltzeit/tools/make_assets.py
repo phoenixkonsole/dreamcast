@@ -980,7 +980,7 @@ def billboards(models):
 
 # ------------------------------------------------------------- Schattenkarte
 
-def shadow_map(objs, models, H):
+def shadow_map(objs, models, H, name="shadow", wreck=WRECK, behind=None):
     """Schatten aller festen Dinge, 1024 x 1024 mit 16 Stufen über der Insel.
     Jede Pflanze wirft ihre echte Silhouette in Richtung der Sonne."""
     big, res = 2048, SIZE / 2048
@@ -1014,14 +1014,23 @@ def shadow_map(objs, models, H):
             stamps[key] = stamp(names[kind], (key[1] + .5) * 2 * math.pi / turns)
         im = stamps[key]
         paste(im.resize((max(1, int(n * s)),) * 2, Image.BILINEAR), x, y)
-    paste(stamp("wreck", 2.5), *WRECK)
+    if wreck:
+        paste(stamp("wreck", 2.5), *wreck)
+    if behind:                                         # Bauwerk als Höhenfunktion: Strahl zur Sonne
+        g = (np.arange(1024) + .5) * SIZE / 1024
+        X, Y = np.meshgrid(g, g)
+        i, j = (np.minimum((q / CELL).astype(int), N) for q in (X, Y))
+        dark = np.zeros((1024, 1024), bool)
+        for t in np.arange(.5, 60, .7):
+            dark |= behind(X + SUN[0] / SUN[2] * t, Y + SUN[1] / SUN[2] * t, H[j, i] + t)
+        canvas.paste(235, (0, 0), Image.fromarray((dark * 255).astype("u1")).resize((big, big)))
     a = np.asarray(canvas.filter(ImageFilter.GaussianBlur(1.1)).resize((1024, 1024), Image.BOX)) / 255
     # Texel als Halbbytes, verschränkt wie der PVR sie erwartet
     level = np.rint(a * 15).astype("u1")
     flat = np.zeros(1024 * 1024, "u1")
     flat[twiddle_index(1024)] = level
-    (OUT / "shadow.tex").write_bytes(struct.pack("<IIIII12x", 1024, 3, 0, 1024 * 512, 0) + (flat[0::2] | flat[1::2] << 4).tobytes())
-    Image.fromarray((255 - a * 200).astype("u1")[::-1]).save(PREVIEW / "shadow.png")
+    (OUT / f"{name}.tex").write_bytes(struct.pack("<IIIII12x", 1024, 3, 0, 1024 * 512, 0) + (flat[0::2] | flat[1::2] << 4).tobytes())
+    Image.fromarray((255 - a * 200).astype("u1")[::-1]).save(PREVIEW / f"{name}.png")
     # mittlere Beschattung je Geländepunkt, für die Ferne und das Licht der Pflanzen
     soft = np.asarray(Image.fromarray((a * 255).astype("u1")).filter(ImageFilter.GaussianBlur(3.5))) / 255
     k = np.minimum((np.arange(N + 1) * CELL / SIZE * 1024).astype(int), 1023)

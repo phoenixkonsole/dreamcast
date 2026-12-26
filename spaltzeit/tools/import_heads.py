@@ -49,7 +49,56 @@ HEADS = {
                     mix={"head/head-oval": .5, "cheek/{}-cheek-bones-incr": .4, "eyes/{}-eye-height2-incr": .5}),
     "enemy_b": dict(race="asian", old=.5, skin="middleage_asian_male", brow="eyebrow008", eyes=(.23, .15, .10), tone=(.64, .45, .32), beard=.25, dirt=.8, moustache=.35,
                     mix={"head/head-diamond": .5, "head/head-fat-decr": .5, "cheek/{}-cheek-volume-decr": .5, "nose/nose-width3-incr": .4}),
+    # Kapitel 2: ein erfundenes Volk, Bemalung nach Lust und Laune. Den Körper dazu baut import_warriors.py.
+    "warrior_a": dict(race="caucasian", old=.05, muscle="max", bare=True, skin="young_asian_male", brow="eyebrow008", eyes=(.22, .16, .10), tone=(.50, .325, .225), beard=.05, dirt=.4, paint="mask", scalp=1,
+                      mix={"head/head-square": .5, "cheek/{}-cheek-bones-incr": .7, "nose/nose-hump-incr": .4, "nose/nose-scale-depth-decr": .3, "chin/chin-prominent-incr": .4, "forehead/forehead-nubian-decr": .3}),
+    "warrior_b": dict(race="asian", old=.3, muscle="max", bare=True, skin="middleage_asian_male", brow="eyebrow012", eyes=(.20, .14, .09), tone=(.46, .295, .20), beard=.12, dirt=.5, paint="bars", scalp=1,
+                      mix={"head/head-rectangular": .6, "cheek/{}-cheek-bones-incr": .5, "nose/nose-width2-incr": .5, "chin/chin-width-incr": .4, "nose/nose-volume-incr": .3}),
+    "priest": dict(race="caucasian", old=.75, muscle="average", bare=True, skin="old_asian_male", brow="eyebrow012", eyes=(.62, .66, .60), tone=(.52, .35, .26), beard=.1, dirt=.3, paint="skull", scalp=.3,
+                   mix={"head/head-diamond": .5, "head/head-fat-decr": .8, "cheek/{}-cheek-volume-decr": .9, "cheek/{}-cheek-bones-incr": .8, "nose/nose-hump-incr": .6, "chin/chin-prominent-incr": .5}),
 }
+WHITE, OCHRE, SOOT = np.array((.86, .82, .72)), np.array((.62, .20, .09)), np.array((.07, .06, .06))
+
+
+def warpaint(kind, p, ey, ez, mouth_z, rough):
+    """Farbe und Deckung je Punkt; `rough` macht die Ränder uneben."""
+    x, y, z = p.T
+    front = smooth(-.055, -.02, x)
+    z = z + .003 * rough
+    cover, tint = np.zeros(len(p)), np.zeros((len(p), 3))
+
+    def lay(k, c):
+        nonlocal cover, tint
+        k = np.clip(k * (.86 + .22 * rough), 0, 1)
+        tint = tint * (1 - k[:, None]) + c * k[:, None]
+        cover = cover + (1 - cover) * k
+    band = lambda v, a, b, e=.0015: smooth(a - e, a + e, v) * smooth(b + e, b - e, v)
+    if kind == "mask":                          # rotes Band über den Augen, weiße Linien am Kinn
+        lay(band(z, ez - .013, ez + .012) * front, OCHRE)
+        lay(band(z, ez - .018, ez - .014) * front, WHITE)
+        lay(band(abs(y), .000, .004) * band(z, .60, mouth_z - .008) * front, WHITE)
+        for q in (.016, .028):
+            lay(band(abs(y), q, q + .004) * band(z, .60, mouth_z - .004) * front, WHITE)
+    elif kind == "bars":                        # schwarze untere Hälfte, helle Streifen auf den Wangen
+        lay(smooth(mouth_z + .012, mouth_z + .006, z) * smooth(-.07, -.05, x), SOOT)
+        for q in range(3):
+            lay(band(z + .35 * abs(y), ez - .016 - q * .011, ez - .011 - q * .011) * smooth(.018, .024, abs(y)) * front, WHITE)
+        lay(band(abs(y), 0, .005) * smooth(ez, ez + .01, z) * front, OCHRE)
+    elif kind == "skull":                       # Totenschädel: weiß, dunkle Höhlen, Zähne
+        lay(smooth(.585, .60, z) * smooth(-.075, -.045, x), WHITE)
+        for sgn in (1, -1):
+            lay(smooth(.024, .019, np.hypot((y - sgn * ey) * .95, (z - ez) * 1.15)) * front, SOOT)
+        lay(smooth(.011, .008, np.hypot(y, (z - mouth_z - .024) * .75)) * smooth(.035, .05, x), SOOT)
+        lay(band(z, mouth_z - .012, mouth_z + .012, .001) * smooth(.042, .036, abs(y)) * smooth(.62, .82, abs((y / .0085) % 1 - .5) * 2) * front, SOOT)
+        lay(np.exp(-(((abs(y) - .043) / .010) ** 2 + ((z - mouth_z - .006) / .018) ** 2)) * front * .85, SOOT)
+    return tint, cover
+
+
+def scalp_of(p):
+    """Wo Haar wächst: über der Stirn, hinter den Schläfen, bis in den Nacken."""
+    x, y, z = p.T
+    line = np.interp(x, (-.16, -.10, -.045, -.01, .02), (.665, .675, .745, .800, .812))
+    return smooth(line - .006, line + .010, z)
 
 
 # ---------------------------------------------------------------- MakeHuman lesen
@@ -89,7 +138,7 @@ def shaped(cfg):
     v = BASE[0].copy()
     for age, k in (("young", 1 - cfg["old"]), ("old", cfg["old"])):
         if k:
-            v += k * (target(f"macrodetails/{cfg['race']}-male-{age}") + target(f"macrodetails/universal-male-{age}-averagemuscle-averageweight"))
+            v += k * (target(f"macrodetails/{cfg['race']}-male-{age}") + target(f"macrodetails/universal-male-{age}-{cfg.get('muscle', 'average')}muscle-averageweight"))
     for name, k in cfg["mix"].items():
         for side in "lr" if "{}" in name else "l":
             v += k * target(name.format(side))
@@ -177,27 +226,32 @@ def noise(p, scale, seed):
 
 # ---------------------------------------------------------------- Bauen
 
-def build(name, helmet):
-    cfg = HEADS[name]
-    print(name, flush=True)
-    raw = shaped(cfg)
-    v = game(raw)
-    b = game(BASE[0])
-    # Anpassen: Kinn, Scheitel und Stirn liegen wie beim alten Kopf
+def placing(raw):
+    """Anpassen: Kinn, Scheitel und Stirn liegen wie beim alten Kopf der Vorlage."""
+    v, b = game(raw), game(BASE[0])
     body = np.unique([i for g, a, _ in BASE[2] if g == "body" for i in a])
     top = body[b[body, 2].argmax()]
     mid = [i for i in body if abs(b[i, 1]) < .004 and b[top, 2] - .27 < b[i, 2] < b[top, 2] - .17]
     front = max(b[i, 0] for i in mid)
     chin = min((i for i in mid if b[i, 0] > front - .035), key=lambda i: b[i, 2])
     s = (.863 - .637) / (v[top, 2] - v[chin, 2])
-    place = lambda q: (q - v[chin]) * s
-    h = place(v)
+    h = (v - v[chin]) * s
     brow = [i for i in body if abs(h[i, 1]) < .02 and .14 < h[i, 2] < .17]
     move = np.array((.031 - max(h[i, 0] for i in brow), 0, .637))
-    h += move
+    return (lambda q: (q - v[chin]) * s), move, s
+
+
+def build(name, helmet):
+    cfg = HEADS[name]
+    print(name, flush=True)
+    raw = shaped(cfg)
+    v = game(raw)
+    place, move, s = placing(raw)
+    h = place(v) + move
     k = smooth(.650, .605, h[:, 2])             # unten schlank, sonst sticht der Hals durch den Kragen
     r = np.hypot(h[:, 0] - AXIS, h[:, 1])
-    h[:, :2] = (AXIS, 0) + (h[:, :2] - (AXIS, 0)) * (1 - k + k * np.minimum(1, .052 / (r + 1e-9)))[:, None]
+    if not cfg.get("bare"):
+        h[:, :2] = (AXIS, 0) + (h[:, :2] - (AXIS, 0)) * (1 - k + k * np.minimum(1, .052 / (r + 1e-9)))[:, None]
     eyes = {side: np.unique([i for g, a, _ in BASE[2] if g == f"helper-{side}-eye" for i in a]) for side in "lr"}
     ball = {k: (h[i].mean(0), np.linalg.norm(h[i] - h[i].mean(0), axis=1).mean()) for k, i in eyes.items()}
     skin = [(t, u) for t, u in triangles([f for f in BASE[2] if f[0] == "body"]) if h[list(t), 2].min() > LOW and abs(h[list(t), 1]).max() < .13]
@@ -385,6 +439,15 @@ def build(name, helmet):
     b = sample(ei, bu)
     k = (b[:, 3] * bw * 1.15).clip(0, 1)[:, None]
     col = col * (1 - k) + np.array(cfg.get("hair", (.16, .11, .08))) * (.7 + .6 * b[:, :3].mean(1, keepdims=True)) * k
+    if cfg.get("scalp"):
+        k = scalp_of(real)
+        strand = .75 + .35 * noise(real * (1, 1, .25), 500, 12)
+        k = (k * (isball == 0) * cfg["scalp"] * .92)[:, None]
+        col = col * (1 - k) + np.array((.10, .075, .06)) * strand[:, None] * k
+    if cfg.get("paint"):
+        tint, k = warpaint(cfg["paint"], real, ey, ez, mouth_z, .6 * f2 + .5 * f3)
+        k = (k * (isball == 0) * .9)[:, None]
+        col = col * (1 - k) + tint * k
     # Schmutz und Schweiß
     k = (smooth(.05, .7, f1 * .7 + f2 * .4) * .5 + .16 * smooth(.66, .60, z)) * cfg["dirt"]
     col *= 1 - k[:, None] * np.array((.42, .47, .52))

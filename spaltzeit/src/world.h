@@ -9,6 +9,15 @@ struct Plant { float x, y, z; uint8_t kind, rot, scale, light; };
 enum PlantKind { PALM, TREE, FERN, BOULDER, TUFT, HORSETAIL, GIANT, BROADLEAF, SHRUB, LOG, BAMBOO };
 struct Block { float x, y, c, s, a, b, h; };        // fester Kasten: Mitte, Drehung, halbe Seiten, Höhe
 
+// Stufenpyramide mit einer Treppe auf der Seite nach -y. Sie liegt auf dem
+// Gelände und zählt für alle Figuren als Boden.
+struct Mound {
+    float x, y, base, top, height; int tiers; float stair, foot, ground;
+    float half(int k) const { return base - (base - top) * k / (tiers - 1); }
+    float slope() const { return height / (y - top - foot); }
+    float at(float px, float py) const;     // Höhe über dem Meer, sonst -100
+};
+
 struct World {
     static constexpr int CHUNK = 8;
     uint32_t n = 0, chunks = 0;
@@ -18,10 +27,17 @@ struct World {
     const Plant *plants = nullptr;
     const Block *blocks = nullptr;
     int blockCount = 0;
+    const Mound *mound = nullptr;
 
     bool load(const uint8_t *data, size_t size);
     float vertex(int i, int j) const { return ground[j * (n + 1) + i].h * (1 / 512.f) - 16; }
     float height(float x, float y) const;
+    float land(float x, float y) const;     // nur das Gelände
+    bool onMound(float x, float y) const { return mound && fabsf(x - mound->x) < mound->base + 1.5f && y > mound->foot - 1.5f && y < mound->y + mound->base + 1.5f; }
+    // Kommt jemand, der bei `from` steht, einen kleinen Schritt weiter nach `to`?
+    bool passable(Vec from, Vec to) const;
+    // Steckt der Punkt im Boden, in einem Stamm oder in einem Bau? Für Pfeile.
+    bool solid(Vec p) const;
     Vec normal(float x, float y) const;
     // Schiebt einen Kreis aus Stämmen, Felsen und Bauten.
     void push(Vec &p, float radius) const;

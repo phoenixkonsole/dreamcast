@@ -62,10 +62,78 @@ inline Input playNight(const Game &g) {
     return in;
 }
 
+// Kapitel 2: dem Pfad nach, mit dem Bogen vorhalten, die Treppe hinauf
+inline Input playValley(const Game &g) {
+    Input in;
+    using namespace valley;
+    const Vec eye = g.eye();
+    Vec aim{};
+    bool enemy = false;
+    float best = g.vale == PRIEST ? 60 : g.me.bow ? 36 : 45;
+    const float speed = 46;
+    auto consider = [&](Vec at, Vec vel) {
+        const float r = flat(at, eye);
+        if (r > best) return;
+        const Vec d = at - eye;
+        const float l = length(d);
+        if (world.trace(eye, d * (1 / l), l) < l - 1.5f) return;
+        best = r;
+        enemy = true;
+        aim = at + vel * (r / speed) + (g.me.bow ? Vec{0, 0, 4.9f * r / speed * (r - 25) / speed} : Vec{});
+    };
+    for (const Soldier &f : g.foe) if (f.active && f.health > 0 && !(f.kind == Soldier::PRIEST && g.shield > .3f) && (f.fight || g.me.bow))
+        consider(f.pos + Vec{0, 0, 1.15f - f.crouch * .4f}, Vec{cosf(f.yaw), sinf(f.yaw)} * f.speed);
+    for (const Dino &d : g.dino) if (d.active && d.mood != DEAD && d.mood != ROAM) consider(d.pos + Vec{0, 0, .9f + d.lift}, Vec{cosf(d.yaw), sinf(d.yaw)} * d.speed);
+    Vec to;
+    const bool dry = g.me.bow ? g.me.arrows <= 0 && g.me.draw <= 0 : g.me.clip <= 0;
+    const bool rest = g.me.health < 45 && g.vale != PRIEST && g.vale != RIFT_OPEN && !enemy;
+    if (enemy && !dry) {
+        to = aim - eye;
+        in.fire = !g.me.bow || g.me.draw < 1;
+        in.side = sinf(g.time * 1.3f) > 0 ? .8f : -.8f;     // in Bewegung bleiben
+        if (world.onMound(g.me.pos.x, g.me.pos.y) && g.vale != PRIEST) in.side = 0;
+    } else {
+        Vec next = g.target();
+        const Vec at = g.me.pos;
+        const bool stairs = at.y > PYRAMID.foot - 8 || g.vale >= CLIMB;
+        const float low = (at.z - PYRAMID.ground) / PYRAMID.slope() + PYRAMID.foot;     // hier trifft der Absatz die Treppe
+        if (at.y > PYRAMID.foot + 4 && at.z > PYRAMID.ground + 2 && at.z < PYRAMID.ground + PYRAMID.height - 1 && fabsf(at.x - PYRAMID.x) > PYRAMID.stair - .5f)
+            next = at.y > low + 1.5f ? Vec{at.x, low} : Vec{PYRAMID.x, low + .6f};       // heruntergefallen: am Rand zurück zur Treppe
+        else if (stairs && g.vale == RIFT_OPEN) next = RIFT;
+        else if (stairs) next = at.y < PYRAMID.foot - 2 ? Vec{240, 305} : at.y < TOP.y - 4 ? Vec{240, at.y + 4} : Vec{240 + sinf(g.time * .7f) * 6, 346};
+        else if (g.vale != TAKE_BOW) {
+            int near = 0;
+            float least = 1e9f;
+            for (int k = 0; k + 1 < TRAILS; ++k) {
+                const Vec a = valley::TRAIL[k], d = valley::TRAIL[k + 1] - a;
+                const float t = clamp(((at.x - a.x) * d.x + (at.y - a.y) * d.y) / (d.x * d.x + d.y * d.y), 0, 1), r = flat(at, a + d * t);
+                if (r < least) { least = r; near = k; }
+            }
+            const Vec a = valley::TRAIL[near], b = valley::TRAIL[near + 1], d = (b - a) * (1 / flat(a, b));
+            const float t = (at.x - a.x) * d.x + (at.y - a.y) * d.y;
+            next = t + 5 < flat(a, b) ? a + d * (t + 5) : near + 2 < TRAILS ? b + (valley::TRAIL[near + 2] - b) * .12f : Vec{240, 304};
+        }
+        to = next - at;
+        to.z = 0;
+        in.forward = rest ? 0 : 1;
+        in.run = true;
+        if (fmodf(g.time, 9) > 7.5f) in.side = fmodf(g.time, 18) > 9 ? 1 : -1;      // löst sich von Hütten
+        if (stairs) in.side = 0;
+    }
+    const float yaw = wrap(atan2f(to.y, to.x) - g.me.yaw), pitch = atan2f(to.z, sqrtf(to.x * to.x + to.y * to.y)) - g.me.pitch;
+    in.turn = clamp(-yaw * 9, -1, 1);
+    in.look = clamp(pitch * 9, -1, 1);
+    if (g.me.bow) { if (enemy && g.me.draw >= 1) in.fire = fabsf(yaw) > .025f || fabsf(pitch) > .025f; }
+    else if (fabsf(yaw) > .1f) in.fire = false;
+    if (fabsf(yaw) > .9f) in.forward = 0;
+    return in;
+}
+
 inline Input play(const Game &g) {
     Input in;
     if (g.screen != Game::PLAY) { in.use = true; return in; }
     if (g.prologue()) return playNight(g);
+    if (g.act == Game::VALLEY) return playValley(g);
     const Dino *enemy = nullptr;
     float best = 34;
     for (const Dino &d : g.dino) if (d.active && d.species == RAPTOR && d.mood != DEAD) {

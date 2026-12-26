@@ -11,7 +11,7 @@ OUT  := ../build/spaltzeit
 RD   := $(OUT)/romdisk
 PK   := $(OUT)/pakete
 KAP  := 1
-SRC  := main game night world render creature assets
+SRC  := main game night valley world render creature assets
 HDR  := $(wildcard src/*.h)
 OBJ  := $(SRC:%=$(OUT)/%.o)
 REST := $(filter-out $(OUT)/main.o,$(OBJ))
@@ -30,7 +30,10 @@ $(RD)/world.bin: tools/make_assets.py $(wildcard art/* art/sfx/*)
 $(RD)/night.bin: tools/make_night.py src/night.h $(RD)/world.bin
 	python3 tools/make_night.py $(RD)
 
-$(PK)/gemein.pak: tools/make_packs.py $(RD)/world.bin $(RD)/night.bin
+$(RD)/valley.bin: tools/make_valley.py src/valley.h $(RD)/world.bin
+	python3 tools/make_valley.py $(RD)
+
+$(PK)/gemein.pak: tools/make_packs.py $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin
 	python3 tools/make_packs.py $(RD) $(PK)
 
 $(OUT)/romdisk%.o: $(PK)/gemein.pak
@@ -71,9 +74,10 @@ $(OUT)/offen%.elf: $(OUT)/main-offen%.o $(REST) $(OUT)/start-rd.o $(OUT)/romdisk
 	kos-c++ -o $@ $^ -lm
 .PRECIOUS: $(OUT)/romdisk%.o $(OUT)/main-tour%.o $(OUT)/main-offen%.o
 
-test: $(RD)/world.bin $(RD)/night.bin
-	g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/playthrough.cpp src/game.cpp src/night.cpp src/world.cpp -o $(OUT)/playthrough
-	$(OUT)/playthrough $(RD)
+# Beide Kapitel zugleich, die Ausgabe von Kapitel 2 folgt am Ende
+test: $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin
+	g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/playthrough.cpp src/game.cpp src/night.cpp src/valley.cpp src/world.cpp -o $(OUT)/playthrough
+	$(OUT)/playthrough $(RD) 2 > $(OUT)/kapitel2.txt 2>&1 & two=$$!; $(OUT)/playthrough $(RD) && wait $$two; ok=$$?; cat $(OUT)/kapitel2.txt; exit $$ok
 
 clean:
 	rm -rf $(OUT)

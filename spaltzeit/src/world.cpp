@@ -20,7 +20,35 @@ bool World::load(const uint8_t *d, size_t size) {
     return true;
 }
 
+float Mound::at(float px, float py) const {
+    const float dx = fabsf(px - x), d = fmaxf(dx, fabsf(py - y));
+    float z = -100;
+    if (d < base) {
+        int k = 0;
+        while (k + 1 < tiers && d < half(k + 1)) ++k;
+        z = ground + (k + 1) * height / tiers;
+    }
+    if (dx < stair && py > foot && py < y) z = fmaxf(z, ground + fminf((py - foot) * slope(), height));
+    return z;
+}
+
 float World::height(float x, float y) const {
+    const float h = land(x, y);
+    return mound ? fmaxf(h, mound->at(x, y)) : h;
+}
+
+bool World::passable(Vec from, Vec to) const {
+    const float d = flat(from, to), h = height(to.x, to.y);
+    if (h < -1.5f) return false;
+    if (onMound(to.x, to.y)) {              // die Wangen der Treppe halten auf, von außen kommt man hinein
+        const bool side = fabsf(from.x - mound->x) < mound->stair && fabsf(to.x - mound->x) >= mound->stair;
+        if (side && to.y > mound->foot + 1.5f && to.y < mound->y - mound->top - .5f) return false;
+        return h - from.z < .45f;
+    }
+    return !(d > 1e-4f && h - from.z > .35f && normal(to.x, to.y).z < .72f) && !(d > 1e-4f && normal(to.x, to.y).z < .66f && h > from.z);
+}
+
+float World::land(float x, float y) const {
     float fx = clamp(x / cell, 0, n - .001f), fy = clamp(y / cell, 0, n - .001f);
     int i = int(fx), j = int(fy);
     float u = fx - i, v = fy - j;
@@ -91,6 +119,22 @@ bool World::cover(Vec p) const {
         found += dx * dx + dy * dy < 2.2f * 2.2f;
     });
     return found > 0;
+}
+
+bool World::solid(Vec p) const {
+    const float ground = height(p.x, p.y);
+    if (p.z < ground) return true;
+    for (int k = 0; k < blockCount; ++k) {
+        const Block &q = blocks[k];
+        const float dx = p.x - q.x, dy = p.y - q.y;
+        if (p.z < ground + q.h && fabsf(dx * q.c + dy * q.s) < q.a && fabsf(dy * q.c - dx * q.s) < q.b) return true;
+    }
+    bool hit = false;
+    nearPlants(*this, p, 1.6f, [&](const Plant &q) {
+        const float r = trunk(q), dx = p.x - q.x, dy = p.y - q.y;
+        hit |= r > 0 && dx * dx + dy * dy < r * r && p.z < q.z + (q.kind == BOULDER ? 1.0f : 9.f) * q.scale * .01f;
+    });
+    return hit;
 }
 
 float World::trace(Vec o, Vec d, float range) const {

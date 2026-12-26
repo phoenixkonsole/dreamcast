@@ -140,10 +140,43 @@ def ops_on(*obs):
     bpy.context.view_layer.objects.active = obs[0]
 
 
+def below(z):
+    """Bodenplatte der Vorlage weg."""
+    return lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < z], context="FACES")
+
+
+# Kapitel 2, auf dem zweiten Blatt
+THINGS.update({
+    "tent": dict(file="080f7ff0", turn=0, scale=1, unit=1.2, origin=(0, 0, 0), size=512, gain=1.7, saturation=1.0, levels=(1000, 300), centre=True, drop=["pCylinder1"], place={"lambert2": (1, 0, 512)}),
+    "totem": dict(file="488f3ba0", turn=90, scale=1, unit=1.65, origin=(0, 0, 0), size=256, gain=2.0, saturation=1.0, levels=(900, 240), centre=True, edit=below(-.94), place={"Ground_material": (.02, 0, 10), "Statue_material": (1, 0, 512)}),
+    "face": dict(file="a0af6e81", turn=0, scale=.01, unit=.30, origin=(0, 0, 0), size=256, gain=1.5, saturation=1.0, levels=(700, 180), centre=True, place={"Material": (1, 0, 512)}),
+    "column": dict(file="c820670f", turn=0, scale=50, unit=.36, origin=(0, 0, 0), size=256, gain=1.6, saturation=.9, levels=(560, 150), centre=True, drop=["Object_3"],
+                   place={"fire_pillar_06lambert2.001": (.5, 256, 512), "stone_column": (.5, 0, 512)}),
+    "basket": dict(file="0783e48c", turn=0, scale=1, unit=.75, origin=(.15, -.25, 0), size=256, gain=1.7, saturation=1.0, levels=(420, 130), drop=["_02_", "_04_"], place={"Side": (.5, 0, 512), "Spiral": (.5, 256, 512)}),
+    "skulls": dict(file="11d46d32", turn=0, scale=.01, unit=1.15, origin=(0, 0, 0), size=256, gain=1.4, saturation=.9, levels=(420, 130), centre=True, place={"03_-_Default": (1, 0, 512)}),
+    "logs": dict(file="fb573067", turn=0, scale=1, unit=.42, origin=(0, 0, 0), size=128, gain=1.7, saturation=1.0, levels=(150,), centre=True, place={"DefaultMaterial": (1, 0, 512)}),
+    "headdress": dict(file="2d7c4e88", turn=0, scale=.1, unit=.20, origin=(0, 0, 0), size=256, gain=1.4, saturation=1.0, levels=(900, 240), drop=["Object_2"], axis=(1, 0, 0), place={"Skull": (1, 0, 512)}),
+    "spear": dict(file="93114e93", turn=0, scale=1, unit=.48, origin=(0, 0, 0), size=128, gain=1.5, saturation=1.0, levels=(110, 40), axis=(-1, 0, 0), place={"Madera.001": (.5, 0, 512), "FIshtailLP": (.5, 256, 512)}),
+    "bow": dict(file="1cff6d62", turn=0, scale=.01, unit=1.05, origin=(0, 0, 0), size=256, gain=1.5, saturation=1.0, levels=(620, 160), drop=["arrow", "quiver"], place={"Simple_Bow_mat": (1, 0, 512)}),
+    "arrow": dict(file="1cff6d62", turn=0, scale=.01, unit=.95, origin=(0, 0, 0), size=128, gain=1.5, saturation=1.0, levels=(60, 20), drop=["ectra1", "quiver"], edit=lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if max(math.hypot(v.co.y, v.co.z) for v in f.verts) > .022 and f.calc_center_median().x < 0], context="FACES"), axis=(0, 0, -1), place={"Simple_Bow_mat": (1, 0, 512)}),
+    "quiver": dict(file="1cff6d62", turn=0, scale=.01, unit=.85, origin=(0, 0, 0), size=128, gain=1.5, saturation=1.0, levels=(130,), drop=["ectra1", "arrow"], axis=(0, 0, 1), place={"Simple_Bow_mat": (1, 0, 512)}),
+    "feather": dict(file="32519326", turn=0, scale=1, unit=1, origin=(0, 0, 0), size=128, gain=1.5, saturation=1.1, levels=(30,), axis=(0, 0, 1), drop=[f"feather_{k:03d}" for k in range(11) if k != 1], place={"feather": (1, 0, 512)}),
+})
+
+
 def load(cfg):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(next(SRC.glob(cfg["file"] + "*.glb"))))
     M = Matrix.Scale(cfg["scale"], 4) @ Matrix.Rotation(math.radians(cfg["turn"]), 4, "Z")
+    if "axis" in cfg:                               # Langes gerade auf +x legen, `axis` sagt ungefähr, wo vorn ist
+        P = np.concatenate([[(o.matrix_world @ v.co)[:] for v in o.data.vertices] for o in bpy.data.objects if o.type == "MESH" and not any(d in o.name for d in cfg["drop"])])
+        c = P.mean(0)
+        x = np.linalg.svd(P[::max(1, len(P) // 4000)] - c, full_matrices=False)[2][0]
+        x = Vector(x * (1 if x @ np.array(cfg["axis"]) > 0 else -1))
+        up = Vector((0, 0, 1)) if abs(x.z) < .8 else Vector((0, 1, 0))
+        z = (up - x * up.dot(x)).normalized()
+        y = z.cross(x)
+        M = M @ Matrix((x, y, z)).to_4x4() @ Matrix.Translation(-Vector(c))
     obs = []
     for o in list(bpy.data.objects):
         if o.type != "MESH":
@@ -257,6 +290,11 @@ def bake(o, cfg, name):
     targets = []
     for m in me.materials:
         nt = m.node_tree
+        if not any(q.type == "BSDF_PRINCIPLED" for q in nt.nodes):      # unbeleuchtete Vorlage
+            tex = next(q for q in nt.nodes if q.type == "TEX_IMAGE")
+            q = nt.nodes.new("ShaderNodeBsdfPrincipled")
+            nt.links.new(tex.outputs[0], q.inputs["Base Color"])
+            nt.links.new(q.outputs[0], next(q for q in nt.nodes if q.type == "OUTPUT_MATERIAL").inputs[0])
         for q in nt.nodes:
             if q.type == "BSDF_PRINCIPLED":
                 if m.name in cfg.get("paint", {}):

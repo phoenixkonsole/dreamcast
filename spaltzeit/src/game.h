@@ -3,6 +3,7 @@
 #include <cstdint>
 #include "night.h"
 #include "story.h"
+#include "valley.h"
 #include "vec.h"
 #include "world.h"
 
@@ -23,6 +24,7 @@ struct Dino {
     float yaw = 0, speed = 0, phase = 0, timer = 0, health = 0, scale = 1;
     float jaw = 0, neck = 0, dead = 0, flinch = 0, lift = 0, orbit = 1;
     bool bitten = false, onMate = false;       // hinter Whitlock her statt hinter dem Spieler
+    bool tame = false;                         // Jagdtier der Krieger, ruhig bis zum Alarm
 };
 
 // Kameraden und Gegner. In der Bucht sitzt Ruiz verletzt am Funkgerät, Whitlock zieht mit.
@@ -41,6 +43,20 @@ struct Soldier {
     float side = 1;                     // fällt nach hinten (1) oder vorn (-1)
     Vec aim;                            // Gegner: Feuerstellung
     int burst = 0;
+    // Kapitel 2
+    enum Kind : uint8_t { RIFLEMAN, ARCHER, SPEAR, PRIEST } kind = RIFLEMAN;
+    uint8_t group = 0;
+    bool fight = false, struck = false;
+    float alert = 0, draw = 0, swing = 0;       // 0..1: bemerkt, Bogen oder Speer gespannt, Stoß oder Zauber
+};
+
+// Pfeile, Speere und die Blitze des Priesters. Was steckt, bleibt liegen.
+struct Shaft {
+    enum Kind : uint8_t { ARROW, LANCE, BOLT } kind = ARROW;
+    bool live = false, stuck = false, ours = false, mate = false;
+    int8_t in = -1;                             // steckt in diesem Gegner
+    float age = 0, power = 1, roll = 0;
+    Vec pos, vel;                               // Spitze; beim steckenden Pfeil gibt vel die Richtung
 };
 
 struct Heli {
@@ -72,9 +88,12 @@ struct Player {
     int clip = 0, spare = 0;
     bool armed = false, grounded = true, crouched = false, hidden = false;
     float zoom = 0, sway = 0;
+    bool bow = false;
+    int arrows = 0;
+    float draw = 0;                     // 0..1 gespannt
 };
 
-enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, SOUNDS };
+enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, SOUNDS };
 struct Heard { Sound sound; Vec at; float loud; bool world; };
 struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 
@@ -85,7 +104,8 @@ extern void (*fetch)(int chapter);
 struct Game {
     static constexpr int DINOS = 16, PUFFS = 80, CRUMBS = 32;
     enum Act : uint8_t { NIGHT, BAY, VALLEY, ACTS } act = BAY;
-    int chapter = 1;
+    int chapter = 1, pick = 1;          // pick: Auswahl auf dem Titelbild
+    bool nudged = false;
     enum Screen { TITLE, INTRO, PLAY, FALLEN, OUTRO } screen = TITLE;
     story::Goal goal = story::WAKE;
     Player me;
@@ -116,6 +136,15 @@ struct Game {
     int fires = 0, nextBlast = 0, nextTracer = 0, wave = 0, camp = 0, saidLines = 0, shots = 0, foesDown = 0, mateHits = 0;
     bool riding() const { return stage >= night::FLY && stage <= night::FALL; }
     bool prologue() const { return act == NIGHT || stage == night::FALL; }
+    // Kapitel 2, siehe valley.cpp
+    static constexpr int SHAFTS = 48, HIGH = FOES - 1;     // HIGH: Platz des Hohepriesters
+    valley::Stage vale = valley::NONE;
+    Shaft shaft[SHAFTS];
+    int nextShaft = 0, phase = 0, arrowsOut = 0, silent = 0;
+    bool alarm[4] = {};
+    float shield = 0, blink = 0, cast = 0, wound = 0, chant = 0;
+    int volley = 0;
+    bool basket[valley::SITE_COUNT] = {};
     Heard heard[24];
     int heardCount = 0;
 
@@ -136,6 +165,8 @@ struct Game {
     void travel(Act a);                 // Karte wechseln
     void skip(night::Stage s) { enterNight(s); }     // für Tests und Bilder
     void beginNight(night::Stage s);    // Vorspiel ab einem Abschnitt neu aufstellen
+    void beginValley(valley::Stage s);  // Kapitel 2 ab einem Abschnitt
+    void embark(int c);                 // in ein Kapitel, mit Karten davor
     void explode(Vec at, float size);
     void ignite(Vec at, float size);
 
@@ -171,6 +202,22 @@ private:
     void streak(Vec a, Vec b, bool ours);
     void launch(Vec from, Vec to, float speed, bool fatal);
     void once(int bit, story::Line l) { if (!(saidLines >> bit & 1)) { saidLines |= 1 << bit; say(l); } }
+    // valley.cpp
+    void enterValley(valley::Stage s);
+    void stepValley(const Input &in, float dt);
+    void post(const valley::Post &p, bool fight);
+    void warriors(float dt);
+    void warrior(Soldier &f, float dt);
+    void priest(Soldier &f, float dt);
+    void shafts(float dt);
+    void bow(const Input &in, float dt);
+    void escort(const Input &in, float dt);
+    void raise(int group);
+    void loose(Shaft::Kind kind, Vec from, Vec vel, bool ours, bool mate = false, float power = 1);
+    bool sees(const Soldier &f) const;
+    int standing(int group) const;
+    void follow(Soldier &w, const Input &in, float want, float gap, bool busy, float dt);
+    void trail();
     void enter(story::Goal g);
     void spawn(int slot, Species s, Vec at, Mood m);
     int alive(Species s) const;

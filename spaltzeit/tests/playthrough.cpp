@@ -47,10 +47,106 @@ static void idle(Game &g) {
     check(false, "Der Flug ist ohne Gegenwehr zu schaffen");
 }
 
+// Kapitel 2: Karte, Schleichen, Bogen, dann der ganze Weg
+static void second(Game &g) {
+    using namespace valley;
+    g.reset();
+    g.beginValley(ARRIVE);
+    for (int i = 0; i + 1 < TRAILS; ++i) for (int k = 0; k <= 60; ++k) {
+        Vec p = mix(valley::TRAIL[i], valley::TRAIL[i + 1], k / 60.f), q = p;
+        world.push(q, .5f);
+        if (world.normal(p.x, p.y).z < .74f || flat(p, q) > (p.y > 230 ? 2.f : .01f)) { printf("Pfad %d bei %.0f %.0f\n", i, p.x, p.y); check(false, "Kapitel 2: Pfad versperrt"); }
+    }
+    for (const Post &p : POSTS) {
+        Vec a{p.x, p.y}, q = a;
+        world.push(q, .4f);
+        if (flat(a, q) > .3f) { printf("Posten %.0f %.0f\n", p.x, p.y); check(false, "Posten steckt fest"); }
+    }
+    // Die Treppe trägt, die Absätze halten auf
+    Vec p{PYRAMID.x, PYRAMID.foot - 3, PYRAMID.ground};
+    for (float y = p.y; y < TOP.y; y += .3f) { Vec q{p.x, y, 0}; check(world.passable(p, q), "Treppe versperrt"); p = {q.x, q.y, world.height(q.x, q.y)}; }
+    check(fabsf(p.z - PYRAMID.ground - PYRAMID.height) < .1f, "Treppe endet nicht oben");
+    check(!world.passable({PYRAMID.x + 20, PYRAMID.y - PYRAMID.base - .2f, PYRAMID.ground}, {PYRAMID.x + 20, PYRAMID.y - PYRAMID.base + .2f}), "Stufenwand ist offen");
+
+    // Bogen: auf 15, 25 und 40 m trifft, wer richtig zielt
+    for (float r : {15.f, 25.f, 40.f}) {
+        g.beginValley(SNEAK);
+        g.screen = Game::PLAY;
+        for (Soldier &f : g.foe) f.active = false;
+        for (Dino &d : g.dino) d.active = false;
+        g.me.pos = {240, 300 - r, 0};
+        g.me.pos.z = world.height(g.me.pos.x, g.me.pos.y);
+        g.vale = NONE;
+        g.silent = g.arrowsOut = 0;
+        Soldier &f = g.foe[0];
+        f = Soldier{};
+        f.kind = Soldier::ARCHER; f.active = true; f.group = 0; f.burnt = f.yaw = PI / 2;
+        f.pos = {240, 300, world.height(240, 300)};
+        const Vec to = f.pos + Vec{0, 0, 1.15f + 4.9f * r / 46 * (r - 25) / 46} - g.eye();
+        g.me.yaw = PI / 2;
+        g.me.pitch = atan2f(to.z, r);
+        Input in;
+        in.fire = in.aim = true;
+        for (int i = 0; i < 40; ++i) g.step(in, 1 / 30.f);
+        check(g.me.draw >= 1, "Bogen spannt nicht");
+        in.fire = false;
+        for (int i = 0; i < 45; ++i) g.step(in, 1 / 30.f);
+        if (f.health > 0) { printf("Entfernung %.0f\n", r); check(false, "Pfeil trifft nicht"); }
+        check(g.silent == 1 && g.arrowsOut == 1, "lautloser Treffer nicht gezählt");
+    }
+    // Geduckt im Gras bleibt man unentdeckt, stehend nicht
+    for (bool hide : {true, false}) {
+        g.beginValley(SNEAK);
+        g.screen = Game::PLAY;
+        for (Dino &d : g.dino) d.active = false;
+        for (Soldier &f : g.foe) f.active = false;
+        Vec at{};
+        for (uint32_t i = 0; i < world.first[world.chunks * world.chunks] && at.x == 0; ++i) {
+            const Plant &q = world.plants[i];
+            if (q.kind != TUFT || flat({q.x, q.y}, VILLAGE) > 32) continue;
+            const Vec o{q.x, q.y + 11, world.height(q.x, q.y + 11) + 1.55f};
+            const Vec d = Vec{q.x, q.y, q.z + 1.2f} - o;
+            if (world.trace(o, unit(d), length(d)) > length(d) - .8f) at = {q.x, q.y, q.z};
+        }
+        check(at.x > 0, "kein Gras im Dorf");
+        g.me.pos = at;
+        Soldier &f = g.foe[0];
+        f = Soldier{};
+        f.kind = Soldier::ARCHER; f.active = true; f.group = 1; f.burnt = f.yaw = -PI / 2;
+        f.pos = {at.x, at.y + 11, world.height(at.x, at.y + 11)};
+        Input in;
+        in.crouch = hide;
+        for (int i = 0; i < 180; ++i) g.step(in, 1 / 30.f);
+        check(g.alarm[1] != hide, hide ? "im Gras entdeckt" : "stehend nicht entdeckt");
+    }
+    for (float dt : {1 / 60.f, 1 / 30.f, 1 / 20.f}) {
+        g.reset();
+        g.embark(2);
+        float t = 0;
+        int stage = -1;
+        while (g.screen != Game::OUTRO) {
+            if (g.screen == Game::PLAY && g.vale != stage) printf("  %5.1f s  Kapitel 2, Abschnitt %d  Leben %.0f  Pfeile %d  %d erlegt, Whitlock %d\n", t, stage = g.vale, g.me.health, g.me.arrows, g.foesDown, g.mateHits);
+            const int deaths = g.deaths;
+            g.step(play(g), dt);
+            if (g.deaths != deaths) printf("  %5.1f s  Neustart in Abschnitt %d\n", t, g.vale);
+            t += dt;
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z), "Kapitel 2: Spieler ungültig");
+            for (const Soldier &s : g.foe) if (s.active) check(std::isfinite(s.pos.x + s.pos.y + s.pos.z + s.yaw + s.pitch), "Kapitel 2: Krieger ungültig");
+            for (const Shaft &s : g.shaft) if (s.live) check(std::isfinite(s.pos.x + s.pos.y + s.pos.z + s.vel.x + s.vel.z), "Kapitel 2: Pfeil ungültig");
+            const Soldier &w = g.squad[WHITLOCK];
+            check(std::isfinite(w.pos.x + w.pos.y + w.pos.z + w.yaw + w.pitch) && flat(w.pos, g.me.pos) < 60, "Kapitel 2: Whitlock verloren");
+            check(g.me.pos.z > world.height(g.me.pos.x, g.me.pos.y) - .1f, "Kapitel 2: Spieler unter dem Boden");
+            if (t > 900) { printf("steht bei %.0f %.0f %.0f, Abschnitt %d, Leben %.0f, Pfeile %d\n", g.me.pos.x, g.me.pos.y, g.me.pos.z, g.vale, g.me.health, g.me.arrows); check(false, "Kapitel 2 nicht geschafft"); }
+        }
+        printf("dt %.3f: Kapitel 2 nach %.0f s, %d erlegt, davon %d lautlos, Whitlock %d, %d Schuss, %d Neustarts\n", dt, t, g.foesDown, g.silent, g.mateHits, g.arrowsOut, g.deaths);
+    }
+}
+
 int main(int argc, char **argv) {
-    static std::vector<uint8_t> data[2];
-    for (int act = 0; act < 2; ++act) {
-        std::string path = std::string(argc > 1 ? argv[1] : ".") + (act ? "/world.bin" : "/night.bin");
+    static std::vector<uint8_t> data[3];
+    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin"};
+    for (int act = 0; act < 3; ++act) {
+        std::string path = std::string(argc > 1 ? argv[1] : ".") + names[act];
         FILE *f = fopen(path.c_str(), "rb");
         check(f, "Karte fehlt");
         data[act].resize(4 << 20);
@@ -66,6 +162,7 @@ int main(int argc, char **argv) {
         world.push(q, .5f);
         if (world.normal(p.x, p.y).z < .74f || flat(p, q) > .01f) { printf("Pfad %d bei %.0f %.0f\n", i, p.x, p.y); check(false, "Dschungelpfad versperrt"); }
     }
+    if (argc > 2) { second(g); puts("Kapitel 2 bestanden"); return 0; }
     for (float dt : {1 / 60.f, 1 / 30.f, 1 / 20.f}) prologue(g, dt);
     idle(g);
     g.travel(Game::BAY);

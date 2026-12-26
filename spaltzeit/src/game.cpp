@@ -39,7 +39,7 @@ int Game::alive(Species s) const {
 
 // Feste Bauten als Kästen: im Vorspiel Hütten und Hausrat, in der Bucht das Wrack
 void Game::travel(Act a) {
-    static Block block[ACTS][night::SITE_COUNT + 1];
+    static Block block[ACTS][valley::SITE_COUNT + night::SITE_COUNT];
     act = a;
     world = maps[a];
     int n = 0;
@@ -48,6 +48,10 @@ void Game::travel(Act a) {
         static constexpr float half[][3] = {{3.0f, 3.6f, 5}, {2.4f, 2.6f, 3.4f}, {1.8f, 1.6f, 1.7f}, {.22f, .62f, .3f}, {1.0f, .6f, .7f}};
         for (const night::Site &s : night::SITES) add(s.x, s.y, s.yaw, half[s.kind][0], half[s.kind][1], half[s.kind][2]);
         add(night::LZ.x, night::LZ.y, PI, 2.4f, 1.0f, 2.4f);
+    } else if (a == VALLEY) {
+        static constexpr float half[][3] = {{2.3f, 1.4f, 2.0f}, {.35f, .35f, 3.2f}, {.7f, .7f, .4f}, {.3f, .3f, .6f}, {.5f, .5f, 1.5f}, {.75f, .75f, 1.5f}, {.8f, .8f, .6f}, {.6f, .6f, 3.4f}};
+        for (const valley::Site &s : valley::SITES) add(s.x, s.y, s.yaw, half[s.kind][0], half[s.kind][1], half[s.kind][2]);
+        world.mound = &valley::PYRAMID;
     } else add(WRECK.x, WRECK.y, WRECK_YAW, 2.9f, 1.2f, 2.3f);
     world.blocks = block[a];
     world.blockCount = n;
@@ -60,8 +64,10 @@ void Game::reset() {
 }
 
 void Game::title() {                    // das Spiel verrät am Anfang nichts von der Bucht
+    const int last = pick;
     if (fetch) fetch(1);
     reset();
+    pick = last;
     beginNight(night::MUSTER);
     screen = TITLE;
     lineTime = 0;
@@ -101,6 +107,16 @@ void Game::start() {
     beginNight(night::MUSTER);          // hinter den schwarzen Tafeln
 }
 
+void Game::embark(int c) {
+    if (c == 1) { start(); return; }
+    if (fetch) fetch(c);
+    chapter = pick = c;
+    beginValley(valley::ARRIVE);
+    screen = INTRO;
+    screenTime = 0;
+    card = 0;
+}
+
 void Game::enter(Goal g) {
     goal = g;
     goalTime = 0;
@@ -134,6 +150,15 @@ void Game::enter(Goal g) {
 }
 
 Vec Game::target() const {
+    if (act == VALLEY) switch (vale) {
+        case valley::ARRIVE: return valley::CAMP;
+        case valley::TAKE_BOW: return valley::BOW;
+        case valley::SNEAK: return me.pos.y < valley::GATE.y - 4 ? valley::GATE : Vec{valley::PYRAMID.x, valley::PYRAMID.foot};
+        case valley::CLIMB: return valley::TOP;
+        case valley::PRIEST: return foe[HIGH].pos;
+        case valley::RIFT_OPEN: return valley::RIFT;
+        default: return me.pos;
+    }
     switch (goal) {
         case GET_RIFLE: return RIFLE;
         case FIND_OPERATOR: case DEFEND: return OPERATOR;
@@ -145,6 +170,11 @@ Vec Game::target() const {
 
 void Game::checkpoint() {
     ++deaths;
+    if (act == VALLEY) {
+        screen = PLAY;
+        beginValley(vale <= valley::HUNTERS ? valley::ARRIVE : vale >= valley::PRIEST ? valley::PRIEST : vale);
+        return;
+    }
     if (prologue()) {
         screen = PLAY;
         beginNight(stage <= night::STRIKE ? night::MUSTER : stage < night::FLY ? night::TRAIL_RUN : night::FLY);
@@ -189,11 +219,7 @@ void Game::movePlayer(const Input &in, float dt) {
     next.x = clamp(next.x, 8, world.n * world.cell - 8);
     next.y = clamp(next.y, 8, world.n * world.cell - 8);
     // Steile Wände halten auf: erst ganz, dann je Achse
-    auto blocked = [&](Vec p) {
-        float d = flat(p, me.pos), h = world.height(p.x, p.y);
-        return h < -1.5f || (d > 1e-4f && h - me.pos.z > .35f && world.normal(p.x, p.y).z < .72f) ||
-               (d > 1e-4f && world.normal(p.x, p.y).z < .66f && h > me.pos.z);
-    };
+    auto blocked = [&](Vec p) { return !world.passable(me.pos, p); };
     if (blocked(next)) {
         Vec a{next.x, me.pos.y}, b{me.pos.x, next.y};
         next = !blocked(a) ? a : !blocked(b) ? b : me.pos;
@@ -234,7 +260,7 @@ void Game::movePlayer(const Input &in, float dt) {
         me.reload = 1.7f;
         sound(RELOAD, me.pos, .8f, false);
     }
-    if (me.armed && in.fire && me.clip > 0 && me.reload <= 0 && me.cool <= 0) shoot();
+    if (me.armed && !me.bow && in.fire && me.clip > 0 && me.reload <= 0 && me.cool <= 0) shoot();
 }
 
 void Game::shoot() {
@@ -420,8 +446,8 @@ void Game::think(Dino &d, float dt) {
     switch (d.mood) {
         case ROAM: case SEARCH:
             if (d.timer <= 0) { float a = random() * 6.28f; d.aim = d.home + Vec{cosf(a), sinf(a)} * 12; d.timer = 5; }
-            walk(d, d.aim, 1.6f, 3, dt);
-            if (dist < (me.hidden ? 4 : 32) || noise > dist) { d.mood = STALK; d.timer = 2; }
+            walk(d, d.aim, d.tame ? .9f : 1.6f, 3, dt);
+            if (dist < (me.hidden ? 4 : d.tame && !alarm[1] ? 9 : 32) || noise > dist || (d.tame && alarm[1])) { d.mood = STALK; d.timer = 2; }
             break;
         case STALK: {
             float a = atan2f(d.pos.y - at.y, d.pos.x - at.x) + .5f * d.orbit;
@@ -464,12 +490,42 @@ void Game::gather() {
     // auf der Spur des Spielers, sonst einfach hinter ihm
     Vec at = me.pos - Vec{cosf(me.yaw), sinf(me.yaw)} * 3;
     for (int k = 0; k < crumbs; ++k) if (flat(crumb[k], me.pos) > 7 && flat(crumb[k], me.pos) < 16) at = crumb[k];
-    if (world.normal(at.x, at.y).z < .74f || world.height(at.x, at.y) < -.3f) at = me.pos;
+    if (world.onMound(at.x, at.y) ? fabsf(world.height(at.x, at.y) - me.pos.z) > 3 : world.normal(at.x, at.y).z < .74f || world.height(at.x, at.y) < -.3f) at = me.pos;
     at.z = world.height(at.x, at.y);
     w.pos = at;
     w.yaw = me.yaw;
     w.stuck = w.speed = 0;
     crumbs = 0;
+}
+
+void Game::trail() {
+    // Spur des Spielers merken; Whitlock läuft sie nach und bleibt so auf begehbarem Boden
+    if (crumbs && flat(crumb[crumbs - 1], me.pos) <= 1.6f) return;
+    if (crumbs == CRUMBS) { for (int k = 1; k < CRUMBS; ++k) crumb[k - 1] = crumb[k]; --crumbs; }
+    crumb[crumbs++] = me.pos;
+}
+
+void Game::follow(Soldier &w, const Input &in, float want, float gap, bool busy, float dt) {
+    auto face = [&](float want, float rate) { w.yaw = wrap(w.yaw + clamp(wrap(want - w.yaw), -rate * dt, rate * dt)); };
+    while (crumbs > 1 && flat(crumb[0], w.pos) < 1.4f) { for (int k = 1; k < crumbs; ++k) crumb[k - 1] = crumb[k]; --crumbs; }
+    w.speed = approach(w.speed, want, dt * 9);
+    if (w.speed > .05f) {
+        // auf den nächsten Punkt der Spur, bei freier Sicht direkt zum Spieler
+        Vec to = gap < 9 || !crumbs ? me.pos : crumb[0];
+        float a = atan2f(to.y - w.pos.y, to.x - w.pos.x);
+        Vec next = w.pos + Vec{cosf(a), sinf(a)} * (w.speed * dt);
+        world.push(next, .4f);
+        float moved = flat(next, w.pos);
+        bool wall = world.mound ? !world.passable(w.pos, next) : world.normal(next.x, next.y).z < .66f && world.height(next.x, next.y) > w.pos.z;
+        if (!wall) { w.pos.x = next.x; w.pos.y = next.y; }
+        w.stuck = wall || moved < w.speed * dt * .3f ? w.stuck + dt : 0;
+        w.phase += w.speed * dt / mix(1.4f, 2.5f, clamp((w.speed - 1.8f) / 3, 0, 1));
+        w.phase -= floorf(w.phase);
+        if (!busy) face(a, 7);
+    } else if (!busy) face(me.yaw + sinf(time * .23f) * 1.1f, 1.5f);
+    if (gap > 48 || w.stuck > 2.5f) gather();
+    w.pos.z = mix(w.pos.z, world.height(w.pos.x, w.pos.y), clamp(dt * 16, 0, 1));
+    (void)in;
 }
 
 void Game::companion(const Input &in, float dt) {
@@ -491,11 +547,7 @@ void Game::companion(const Input &in, float dt) {
     }
     if (w.health < 60) w.health += 3 * dt;
 
-    // Spur des Spielers merken; Whitlock läuft sie nach und bleibt so auf begehbarem Boden
-    if (!crumbs || flat(crumb[crumbs - 1], me.pos) > 1.6f) {
-        if (crumbs == CRUMBS) { for (int k = 1; k < CRUMBS; ++k) crumb[k - 1] = crumb[k]; --crumbs; }
-        crumb[crumbs++] = me.pos;
-    }
+    trail();
 
     // Nächster Räuber, auf den er schießen kann, und der gefährlichste, den der Spieler nicht sieht
     const Vec eye = w.pos + Vec{0, 0, 1.5f - w.crouch * .5f};
@@ -534,24 +586,7 @@ void Game::companion(const Input &in, float dt) {
     if (gap > (w.speed > .1f ? 4.2f : 6.5f)) want = gap > 13 ? 6.6f : gap > 8 ? 4.4f : 2.6f;
     if (mark && gap < 16) want = gap > 9 ? 2.2f : 0;
     if (w.crouch > .5f) want = fminf(want, 2);
-    while (crumbs > 1 && flat(crumb[0], w.pos) < 1.4f) { for (int k = 1; k < crumbs; ++k) crumb[k - 1] = crumb[k]; --crumbs; }
-    w.speed = approach(w.speed, want, dt * 9);
-    if (w.speed > .05f) {
-        // auf den nächsten Punkt der Spur, bei freier Sicht direkt zum Spieler
-        Vec to = gap < 9 || !crumbs ? me.pos : crumb[0];
-        float a = atan2f(to.y - w.pos.y, to.x - w.pos.x);
-        Vec next = w.pos + Vec{cosf(a), sinf(a)} * (w.speed * dt);
-        world.push(next, .4f);
-        float moved = flat(next, w.pos);
-        bool wall = world.normal(next.x, next.y).z < .66f && world.height(next.x, next.y) > w.pos.z;
-        if (!wall) { w.pos.x = next.x; w.pos.y = next.y; }
-        w.stuck = wall || moved < w.speed * dt * .3f ? w.stuck + dt : 0;
-        w.phase += w.speed * dt / mix(1.4f, 2.5f, clamp((w.speed - 1.8f) / 3, 0, 1));
-        w.phase -= floorf(w.phase);
-        if (!mark) face(a, 7);
-    } else if (!mark) face(me.yaw + sinf(time * .23f) * 1.1f, 1.5f);
-    if (gap > 48 || w.stuck > 2.5f) gather();
-    w.pos.z = mix(w.pos.z, world.height(w.pos.x, w.pos.y), clamp(dt * 16, 0, 1));
+    follow(w, in, want, gap, mark, dt);
 
     if (!mark) { w.pitch = approach(w.pitch, 0, dt * 2); return; }
     Vec to = mark->pos + Vec{0, 0, .9f + mark->lift} - eye;
@@ -610,15 +645,25 @@ void Game::step(const Input &in, float dt) {
     screenTime += dt;
     heardCount = 0;
     if (screen == INTRO || screen == OUTRO) {
-        const int cards = screen == INTRO ? int(sizeof night::INTRO / sizeof *night::INTRO) : int(sizeof story::OUTRO / sizeof *story::OUTRO);
+        const int cards = screen == INTRO ? (chapter == 2 ? int(sizeof valley::INTRO / sizeof *valley::INTRO) : int(sizeof night::INTRO / sizeof *night::INTRO))
+                                          : chapter == 2 ? int(sizeof valley::OUTRO / sizeof *valley::OUTRO) : int(sizeof story::OUTRO / sizeof *story::OUTRO);
         if (screenTime > 4.2f || (in.use && screenTime > .4f)) {
-            if (screen == OUTRO && card == cards - 1) { if (in.use) title(); return; }
+            if (screen == OUTRO && card == cards - 1) {
+                if (chapter == 1) embark(2); else if (in.use) { pick = 1; title(); }
+                return;
+            }
             screenTime = 0;
             if (++card == cards && screen == INTRO) { screen = PLAY; black = 1; }
         }
         return;
     }
-    if (screen == TITLE) { if (in.use) start(); return; }
+    if (screen == TITLE) {
+        const int side = in.side > .5f ? 1 : in.side < -.5f ? -1 : 0;
+        if (side && !nudged) pick = side > 0 ? 2 : 1;
+        nudged = side;
+        if (in.use) embark(pick);
+        return;
+    }
     lineTime -= dt;
     for (Puff &p : puff) if (p.age < p.life) {
         p.age += dt;
@@ -636,6 +681,11 @@ void Game::step(const Input &in, float dt) {
         return;
     }
     effects(dt);
+    if (act == VALLEY) {
+        stepValley(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
     if (goal != REACH_RIFT) white = fmaxf(white - dt * .5f, 0);
     movePlayer(in, dt);
     for (Dino &d : dino) think(d, dt);
