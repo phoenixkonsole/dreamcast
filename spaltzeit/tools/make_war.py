@@ -324,9 +324,10 @@ def sheet5():
         if name == "brownbess":                            # blankes Eisen, nicht weiß
             pale = smooth(.55, .8, a.min(2))[..., None]
             a = a * (1 - pale * .42)
+            a = a * np.array((.74, .66, .58))                  # dunkles Nussholz
             grey = smooth(.10, .05, a.max(2) - a.min(2))[..., None]
             worn = noise(a.shape[0], 9, 411, 4)[..., None]
-            a = a * (1 - grey) + (a * (.40 + .34 * worn) * np.array((1.0, .99, .97))) * grey
+            a = a * (1 - grey) + (a * (.40 + .34 * worn) * np.array((1.38, 1.50, 1.68))) * grey
         im.paste(rgb(a).resize((n, n), Image.LANCZOS), (x, y))
     put = lambda f, a: im.paste(rgb(a).resize((f[2], f[2]), Image.LANCZOS), f[:2])
     us, uk = flags()

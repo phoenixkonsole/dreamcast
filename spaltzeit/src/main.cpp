@@ -785,7 +785,8 @@ void visitTown() {
     }
 }
 
-// Kapitel 5. `pose`: 1 zielen, 2 und 3 laden, 4 stechen, 5 Rotrock, 6 Kontinentaler, 7 Bauer, 8 Offizier, 9 Ada, 10 Rotrock legt an
+// Kapitel 5. `pose`: 1 zielen, 2 und 3 laden, 4 stechen, 5 Rotrock, 6 Kontinentaler, 7 Bauer, 8 Offizier, 9 Ada, 10 Rotrock legt an,
+// 11 der Testspieler spielt bis dahin
 struct FieldStop { const char *name; war::Stage stage; Vec at; float yaw, pitch, wait; int pose; };
 const FieldStop FIELD_STOPS[] = {
     {"nebel", war::WAKE, {150, 67}, 1.62f, .02f, 3, 0},
@@ -817,6 +818,18 @@ const FieldStop FIELD_STOPS[] = {
     {"offizier", war::MUSTER, {160, 183}, .35f, -.08f, 0, 8},
     {"ada", war::MUSTER, {160, 183}, .35f, -.08f, 0, 9},
     {"rotrock2", war::MUSTER, {160, 183}, .35f, -.08f, 0, 10},
+    {"spiel1", war::HOLD, {}, 0, 0, 22, 11},
+    {"spiel2", war::HOLD, {}, 0, 0, 34, 11},
+    {"spiel3", war::HOLD, {}, 0, 0, 62, 11},
+    {"spiel4", war::HOLD, {}, 0, 0, 90, 11},
+    {"spiel5", war::BATTERY, {}, 0, 0, 8, 11},
+    {"spiel6", war::GUNS, {}, 0, 0, 16, 11},
+    {"spiel7", war::ADVANCE, {}, 0, 0, 18, 11},
+    {"spiel8", war::ADVANCE, {}, 0, 0, 40, 11},
+    {"spiel9", war::ADVANCE, {}, 0, 0, 60, 11},
+    {"spiel10", war::VILLAGE, {}, 0, 0, 24, 11},
+    {"spiel11", war::VILLAGE, {}, 0, 0, 45, 11},
+    {"spiel12", war::POWDER, {}, 0, 0, 7, 11},
 };
 
 void visitField() {
@@ -824,8 +837,10 @@ void visitField() {
         game.reset();
         game.screen = Game::PLAY;
         game.beginWar(s.stage);
-        const bool still = s.wait == 0;
+        const bool still = s.wait == 0, acted = s.pose == 11;
+        gfx::adapt = true;
         auto hold = [&] {
+            if (acted) { game.me.health = 100; return; }
             if (!game.me.gunner) { game.me.pos = grounded(s.at); game.me.yaw = s.yaw; }
             else game.me.yaw = game.gunYaw = s.yaw;
             game.me.pitch = s.pitch;
@@ -837,7 +852,7 @@ void visitField() {
         for (int k = 0; k < int(s.wait * 30); ++k) {
             Input in;
             in.fire = game.me.gunner && k % 150 == 60;
-            game.step(in, 1 / 30.f);
+            game.step(acted ? play(game) : in, 1 / 30.f);
             hold();
             if (game.field != from) break;
         }
@@ -859,7 +874,7 @@ void visitField() {
         }
         const int stage = game.field;
         measure(s.name, [&](int, bool) {
-            if (still) game.time += .02f; else { game.step(Input{}, .004f); hold(); }
+            if (still) game.time += .02f; else { game.step(acted ? play(game) : Input{}, acted ? .001f : .004f); hold(); }
             game.field = war::Stage(stage);
             if (s.pose == 1) game.me.zoom = 1;
             if (s.pose == 2 || s.pose == 3) { game.me.clip = 0; game.me.reload = war::RELOAD_TIME * (s.pose == 2 ? .78f : .45f); }

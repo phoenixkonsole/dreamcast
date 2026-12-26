@@ -203,7 +203,7 @@ Vec Game::target() const {
         case war::GUNS: return war::PIECE;
         case war::ADVANCE: return phase >= 3 ? me.pos.y < 340 ? war::BRIDGE + Vec{0, -9} : Vec{182, 366} : Vec{182, company[4].pos.y + 2};
         case war::VILLAGE: return foe[HIGH].pos;
-        case war::POWDER: return ruin > 4 ? war::RIFT : ruin > 0 ? me.pos : Vec{186, 384};
+        case war::POWDER: return ruin > 4 ? war::RIFT : ruin > 0 ? me.pos : Vec{184, 362};
         default: return me.pos;
     }
     if (act == CITY) switch (town) {

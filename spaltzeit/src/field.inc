@@ -4,7 +4,7 @@
 Mesh built[war::KINDS][2];
 Air fieldAir(float mist) {              // je dichter der Nebel, desto näher und heller die Ferne
     const float k = clamp(mist, 0, 1), q = k * k;
-    return {blend(0xffc6cbc8, 0xffc3c4bd, k), mix(48, 5, k), mix(265, 74, q), mix(Vec{1.02f, .91f, .74f}, Vec{.90f, .88f, .84f}, k), mix(Vec{.86f, .92f, 1.06f}, Vec{.94f, .96f, 1.0f}, k)};
+    return {blend(0xffc6cbc8, 0xffc3c4bd, k), mix(110, 5, sqrtf(k)), mix(265, 74, q), mix(Vec{1.02f, .91f, .74f}, Vec{.90f, .88f, .84f}, k), mix(Vec{.86f, .92f, 1.06f}, Vec{.94f, .96f, 1.0f}, k)};
 }
 
 // Fahne am Mast, das Tuch weht im Wind
@@ -240,8 +240,8 @@ void drawMusket(const Game &g) {
     v.o = {0, 0, 0}; v.f = {1, 0, 0}; v.r = {0, -1, 0}; v.u = {0, 0, 1};
     v.focal = 430;
     const Vec hold{mix(.41f, .46f, z) - m.kick * .055f + push, mix(-.155f, .003f, z) + bx + m.sway * .02f, mix(-.215f, -.076f, z) + bz - clamp(m.pitch, -1, 1) * .012f - .03f * low};
-    const Vec up3{.70f, -.05f, -1.06f}, at = mix(hold, up3 + Vec{0, bx, bz}, stand);
-    const Vec ax = unit(mix(Vec{1, mix(.075f, 0, z) + m.sway * .05f, m.kick * .05f + mix(.045f, .004f, z) + .05f * low}, Vec{.20f, .10f, .97f}, stand));
+    const Vec up3{.50f, -.05f, -1.27f}, at = mix(hold, up3 + Vec{0, bx, bz}, stand);
+    const Vec ax = unit(mix(Vec{1, mix(.075f, 0, z) + m.sway * .05f, m.kick * .05f + mix(.045f, .004f, z) + .05f * low}, Vec{.02f, .08f, .99f}, stand));
     const Vec top = mix(Vec{-.02f, -.05f * (1 - z), 1}, Vec{.6f, -.75f, 0}, stand), ay = unit(cross(top, ax)), az = cross(ax, ay);
     const float light = clamp(lightAt(m.pos) + (m.flash > 0 ? .3f : 0), 0, 1);
     view = v;
@@ -255,8 +255,9 @@ void drawMusket(const Game &g) {
         const bool ram = t > .33f && t < .87f;
         const float stroke = .5f - .5f * cosf(beat * 2 * PI);
         Vec hand = ram ? muzzle + ax * (.05f + .24f * stroke) : mix(away, Vec{.40f, -.05f, -.10f}, sinf(clamp((t - .10f) / .23f, 0, 1) * PI));     // zum Mund und zurück
-        const Vec y = unit(Vec{-.35f, .93f, 0} - ax * dot(Vec{-.35f, .93f, 0}, ax)), n = cross(ax, y);
-        part(P_NOCK_R, hand, y, n * -1, cross(y, n * -1));
+        // die Faust schließt sich um den Stock, der Unterarm kommt von rechts hinten ins Bild
+        const Vec want{.95f, .20f, .30f}, x = unit(want - ax * (dot(want, ax) * .8f)), n = unit(cross(ax, x));
+        part(P_NOCK_R, hand, x, n, cross(x, n));
         if (ram) {
             loadMatrix(view);
             segment(M_PLAIN, muzzle, hand + ax * .09f, .0042f, 0xff8c8a84, 0xffb8b6b0);

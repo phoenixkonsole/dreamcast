@@ -443,7 +443,7 @@ void Game::gunnery(const Input &in, float dt) {
         flare = fmaxf(flare, .5f);
         ++shots;
         sound(CANNONSHOT, PIECE, 1, false);
-        for (int k = 0; k < 3; ++k) veil(o + d * (2.f + k * 2.2f), 1.9f + k * .6f, 5 + random() * 2);
+        for (int k = 0; k < 3; ++k) veil(o + d * (2.f + k * 2.2f), 1.7f + k * .5f, 2.4f + random());
     }
     me.held = in.fire;
 }
@@ -545,7 +545,7 @@ void Game::beginWar(Stage s) {
     black = 1;
     if (s == WAKE) saidLines = 0;
     for (const Site &q : SITES) if (q.kind == CAMP5) ignite({q.x, q.y}, .6f);
-    mist = s <= MUSTER ? 1 : s == HOLD ? .85f : s == WOODS || s == BATTERY ? .7f : .4f;
+    mist = s <= MUSTER ? 1 : s == HOLD ? .85f : s == WOODS || s == BATTERY ? .7f : s == GUNS ? .22f : .3f;
 
     me = Player{};
     const Vec at = s == WAKE ? START : s <= HOLD ? Vec{172, 188} : s == WOODS ? Vec{214, 191} : s == BATTERY ? Vec{271, 262} : s == GUNS ? Vec{287, 289} : s == ADVANCE ? Vec{190, 232} : Vec{180, 356};
@@ -601,7 +601,7 @@ void Game::enterWar(Stage s) {
                 company[c].order = MARCH;
                 company[c].clock = 0;
                 company[c].pace = 2.1f;
-                company[c].goal.x = 132.f - c * 22;
+                company[c].goal.x = 148.f - c * 22;
                 for (int k = 0; k < MEN; ++k) { Extra &e = extra[c * MEN + k]; e.pos = grounded(onRoad(company[c].goal.x - e.post.y, e.post.x)); e.speed = 2.1f; }
             }
             redcoats(THEIRS, {{136, 128}, {176, 134}}, -PI / 2, false);
@@ -703,7 +703,7 @@ void Game::beginStorm() {
 void Game::stepWar(const Input &in, float dt) {
     stageTime += dt;
     goalTime += dt;
-    if (field >= WOODS || (field == HOLD && phase >= 1)) mist = approach(mist, field >= ADVANCE ? .32f : field >= BATTERY ? .42f : .62f, dt * .02f);
+    if (field >= WOODS || (field == HOLD && phase >= 1)) mist = approach(mist, field >= ADVANCE ? .28f : field == GUNS ? .15f : field >= BATTERY ? .42f : .62f, dt * .02f);
     if (me.gunner) gunnery(in, dt);
     else {
         if (me.musket) bayonet(in, dt);
