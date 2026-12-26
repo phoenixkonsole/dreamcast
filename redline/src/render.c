@@ -879,9 +879,9 @@ static void hud_one(int v) {
     sprintf(b, "%d", kmh); text(x1 - 26 - text_width(.8f, b), y1 - 38, .8f, 0xffffffff, "%s", b); text(x1 - 18, y1 - 38, .8f, 0xffffb830, "%c", c->vf < -.5f ? 'R' : '0' + c->gear); gauge(x1 - 90, y1 - 7, 90, c->rpm, c->rpm > .85f ? 0xffff3020 : 0xffffb830, c->rpm > .85f ? 0xffff3020 : 0xffff7020);
     if (c->flat > 0) { center(cx, y1 - 26, .42f, 0xffff7040, "FLAT TYRES"); gauge(cx - 40, y1 - 7, 80, c->flat / 9, 0xffff7040, 0xffff4020); }
     if (own->hold > 0) { sprintf(b, "HELD  %d", (int)own->hold + 1); center(cx, r[1] + 100, .7f, 0xffffb830, b); }
-    float fx, fz; ahead_of(c->seg, &fx, &fz); if (!police && c == own && c->vf > 4 && (sinf(c->yaw) * fx + cosf(c->yaw) * fz) * g.dir < -.3f) center(cx, r[1] + 78, .65f, 0xffff4030, "WRONG WAY");
+    float fx, fz; ahead_of(c->seg, &fx, &fz); if (!police && c == own && c->vf > 4 && (sinf(c->yaw) * fx + cosf(c->yaw) * fz) * g.dir < -.3f) center(cx, r[1] + 102, .65f, 0xffff4030, "WRONG WAY");
     if (g.state == S_GRID && g.count >= 1) { sprintf(b, "%d", (int)g.count); center(cx, r[1] + 66, 1.6f, 0xffffb830, b); if (g.count > 1.2f) center(cx, r[1] + 134, .5f, who_colour[v], police ? "YOU ARE THE POLICE" : g.cops ? "GET THROUGH" : "FIRST OVER THE LINE"); }
-    if (h->message > 0) { float k = .75f, w = text_width(k, h->text), room = r[2] - r[0] - 30; if (w > room) k *= room / w; center(cx, r[1] + 62, k, (uint32_t)(clampf(h->message * 2, 0, 1) * 255) << 24 | 0xffffff, h->text); }
+    if (h->message > 0) { float k = .75f, w = text_width(k, h->text), room = r[2] - r[0] - 30; if (w > room) k *= room / w; center(cx, r[1] + 74, k, (uint32_t)(clampf(h->message * 2, 0, 1) * 255) << 24 | 0xffffff, h->text); }
 }
 void hud_party(void) {
     char b[40], t[24]; const int n = g.party; for (int v = 0; v < n; v++) hud_one(v);
