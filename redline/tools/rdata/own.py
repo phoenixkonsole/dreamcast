@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .scene import Block, Car, Mesh, Quads, Track
+from .scene import Block, Car, Mesh, Quads, Sky, Track
 
 STEP, HALF = 6.0, 7.0                   # metres between two nodes; half the width of the road
 LAT = np.array((-110, -62, -32, -17, -10.5, -HALF, 0, HALF, 10.5, 17, 32, 62, 110.0))
@@ -98,15 +98,65 @@ def _gantry(d):
             d.rectangle((i * 8, j * 8, i * 8 + 7, j * 8 + 7), fill=(240, 240, 240) if (i + j) % 2 else (24, 24, 30))
 
 
+def _ridge(rng, n, height, rough):
+    """a line of hills that closes round the track, 0..1"""
+    a, y = np.arange(n) * 2 * np.pi / n, np.zeros(n)
+    for k in (1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144):
+        y += np.cos(k * a + rng.uniform(0, 6.28)) * rng.uniform(.5, 1) / k ** (1.35 - rough)
+    return height * (.62 + .38 * y / np.abs(y).max())
+
+
+def around(th) -> Sky:
+    """eight pictures of what is far away, and the clouds"""
+    rng, n, h = np.random.default_rng(th["seed"] + 100), 1024, 128
+    im, row = np.zeros((h, n, 4), np.float32), np.arange(h)[:, None]
+    low = np.array(th["sky"][1], float)
+    for i, (height, rough, colour, mist) in enumerate(th["ridges"]):
+        top = h - 1 - _ridge(rng, n, height, rough) * (h - 6)
+        if th["sea"] and i == len(th["ridges"]) - 1:             # the open sea to the west
+            a = np.arange(n) / n
+            k = np.clip(np.minimum(a - .48, 1 - a) / .06, 0, 1)
+            top = top + (np.maximum(top, h - 9) - top) * k * k * (3 - 2 * k)
+        inside = row >= top[None]
+        grain = _noise(rng, n, 64)[:h] * .5 + _noise(rng, n, 128)[:h] * .5
+        side = np.clip(np.gradient(np.convolve(np.tile(top, 3), np.ones(9) / 9, "same")[n:2 * n]) * .8, -.35, .35)
+        c = np.array(colour, float) * (.78 + .34 * grain + side[None])[..., None]
+        k = np.clip(mist + (row - top[None]) / h * .5, 0, .92)[..., None]
+        im[inside] = np.dstack((c * (1 - k) + low * k, np.full((h, n), 255)))[inside]
+    if th["seed"] == 37:                        # a town with lit windows
+        d = Image.fromarray(im.clip(0, 255).astype(np.uint8))
+        draw = ImageDraw.Draw(d)
+        for x in range(0, n, 12):
+            if rng.random() < .8:
+                w, t = int(rng.integers(9, 22)), int(rng.integers(14, 84) * (.45 + .55 * abs(np.sin(x / n * 9))))
+                shade = int(rng.integers(16, 34))
+                draw.rectangle((x, h - t, min(x + w, n - 1), h), fill=(shade, shade, shade + 16, 255))
+                for wx in range(x + 2, min(x + w - 1, n - 1), 3):
+                    for wy in range(h - t + 3, h - 8, 4):
+                        if rng.random() < .3:
+                            draw.point((wx, wy), fill=(255, 214, 130, 255) if rng.random() < .8 else (190, 220, 255, 255))
+        im = np.asarray(d).astype(np.float32)
+    im = im.clip(0, 255).astype(np.uint8)
+    k = np.zeros((64, 64))
+    for cells, a in ((3, .5), (6, .28), (12, .15), (24, .07)):
+        k += a * _noise(rng, 64, cells)
+    k = np.clip((k - .46) * 3.2, 0, 1)
+    clouds = np.dstack([k * 200 * c for c in (.98, .98, 1)] + [np.full((64, 64), 255)]).astype(np.uint8)
+    return Sky([im[:, 128 * i:128 * i + 128] for i in range(8)], clouds, -.05, .30 if th["seed"] == 23 else .22, 0.0, th["sky"])
+
+
 # --------------------------------------------------------------- tracks
 THEMES = [
-    dict(name="CAPE MERIDIAN", seed=11, radius=560, sky=((52, 116, 200), (206, 222, 232)), light=(1.0, .98, .92), shade=(.50, .56, .68),
+    dict(name="CAPE MERIDIAN", seed=11, ridges=((.55, .25, (112, 138, 168), .45), (.34, .3, (84, 118, 92), .2)),
+         radius=560, sky=((52, 116, 200), (206, 222, 232)), light=(1.0, .98, .92), shade=(.50, .56, .68),
          ground=((86, 124, 58), (134, 158, 80)), far=((180, 160, 120), (150, 128, 96)), tree=((40, 84, 44), (122, 168, 76), "round"),
          hill=16, sea=True, density=.55, houses=.10, line=(236, 236, 230), edge=(236, 236, 230), rail=.55),
-    dict(name="COPPER PASS", seed=23, radius=500, sky=((70, 72, 130), (246, 176, 120)), light=(1.0, .84, .66), shade=(.46, .42, .56),
+    dict(name="COPPER PASS", seed=23, ridges=((.95, .35, (142, 104, 112), .42), (.62, .4, (128, 82, 62), .2), (.34, .3, (92, 74, 48), .1)),
+         radius=500, sky=((70, 72, 130), (246, 176, 120)), light=(1.0, .84, .66), shade=(.46, .42, .56),
          ground=((120, 100, 58), (168, 132, 72)), far=((126, 112, 104), (92, 82, 84)), tree=((110, 48, 28), (232, 142, 52), "round"),
          hill=44, sea=False, density=.75, houses=.04, line=(240, 196, 60), edge=(230, 226, 214), rail=.7),
-    dict(name="NIGHT HARBOUR", seed=37, radius=430, sky=((8, 10, 26), (44, 38, 70)), light=(.52, .54, .74), shade=(.24, .26, .42),
+    dict(name="NIGHT HARBOUR", seed=37, ridges=((.4, .2, (30, 30, 52), .3),),
+         radius=430, sky=((8, 10, 26), (44, 38, 70)), light=(.52, .54, .74), shade=(.24, .26, .42),
          ground=((70, 72, 80), (96, 98, 106)), far=((58, 60, 70), (74, 76, 86)), tree=((18, 40, 38), (44, 88, 70), "pine"),
          hill=6, sea=True, density=.12, houses=.62, line=(236, 236, 230), edge=(240, 200, 70), rail=.35),
 ]
@@ -267,7 +317,7 @@ def track(th) -> Track:
         blocks.append(p.block())
     wide = np.linspace(-11, 11, 9)
     return Track(th["name"], textures, blocks, pos, right, np.full(n, 11.0), np.full(n, 11.0), np.arange(n) // 8, th["sky"], "REDLINE ATLAS",
-                 np.tile(np.abs(wide) > HALF + .5, (n, 1)))
+                 np.tile(np.abs(wide) > HALF + .5, (n, 1)), around(th))
 
 
 # ----------------------------------------------------------------- cars
@@ -283,8 +333,25 @@ CARS = [
          shape=((-2.15, .86, .80, .72, .92), (-1.8, .97, .86, .70, .98), (-.7, .98, .80, .52, 1.10), (.1, .95, .74, .52, 1.12), (.95, .94, .68, .62, .78),
                 (1.7, .94, .60, .66, .64), (2.2, .82, .40, .62, .43))),
 ]
+# in the way: other people. blind: no windows behind this place
+TRAFFIC = [
+    dict(name="PEBBLE", paints=((86, 148, 170), (190, 190, 184), (150, 40, 44), (226, 202, 110)), mass=960, top=44, accel=4, grip=.95, wheel=.28,
+         shape=((-1.7, .70, .80, .56, 1.30), (-1.45, .76, .86, .60, 1.42), (-.3, .78, .88, .62, 1.46), (.5, .78, .86, .62, 1.0), (1.4, .76, .78, .62, .86),
+                (1.75, .70, .60, .56, .66))),
+    dict(name="PARCEL 9", paints=((232, 232, 226), (58, 96, 148), (206, 150, 40), (92, 112, 84)), mass=2100, top=40, accel=3.4, grip=.85, wheel=.34, blind=.7,
+         shape=((-2.5, .90, 1.0, .84, 2.02), (-2.35, .94, 1.1, .86, 2.10), (.6, .94, 1.1, .86, 2.12), (1.3, .94, 1.1, .82, 2.0), (2.0, .92, 1.0, .74, 1.12),
+                (2.5, .86, .74, .70, .82))),
+    dict(name="LONG HAUL", paints=((176, 60, 44), (70, 74, 84), (40, 110, 92), (214, 210, 200)), mass=8200, top=33, accel=2.4, grip=.8, wheel=.48, blind=1.9,
+         shape=((-4.3, 1.18, 1.3, 1.16, 3.0), (-4.2, 1.2, 1.3, 1.18, 3.1), (1.7, 1.2, 1.3, 1.18, 3.1), (1.9, 1.12, 1.3, 1.02, 2.6), (3.3, 1.12, 1.3, .98, 2.5),
+                (3.7, 1.08, 1.1, .94, 1.4))),
+]
+POLICE = [
+    dict(name="WARDEN GT", paints=((236, 238, 242), (30, 34, 44)), mass=1640, top=80, accel=9.2, grip=1.1, wheel=.35, bar=True,
+         shape=((-2.35, .84, .84, .72, .90), (-2.0, .93, .92, .72, .98), (-1.1, .94, .94, .64, 1.32), (-.1, .94, .94, .66, 1.38), (.6, .94, .92, .76, 1.02),
+                (1.9, .92, .84, .76, .90), (2.35, .86, .64, .72, .68))),
+]
 SKIN = dict(paint=(0, 0, 64, 64), glass=(64, 0, 64, 32), dark=(64, 32, 32, 32), lamp=(96, 32, 16, 32), tail=(112, 32, 16, 32), rim=(0, 64, 64, 64),
-            grille=(64, 64, 64, 32), plate=(64, 96, 64, 32))
+            grille=(64, 64, 64, 32), plate=(64, 96, 64, 16), stripe=(64, 112, 64, 8), bar=(64, 120, 64, 8))
 
 
 def _skin(paint):
@@ -317,7 +384,13 @@ def _skin(paint):
         d.line((x + 10, i, w - 10, i), fill=(96, 98, 104), width=5)
     d.rectangle(area("plate"), fill=tuple(int(c * .8) for c in paint))
     x, y, w, h = area("plate")
-    d.rectangle((x + 80, y + 36, w - 80, h - 40), fill=(232, 232, 226))
+    d.rectangle((x + 80, y + 18, w - 80, h - 16), fill=(232, 232, 226))
+    x, y, w, h = area("stripe")                 # blue and yellow fields
+    for i in range(8):
+        d.rectangle((x + i * 32, y, x + i * 32 + 31, h), fill=(24, 84, 190) if i % 2 else (244, 214, 40))
+    x, y, w, h = area("bar")
+    d.rectangle((x, y, x + 120, h), fill=(226, 30, 36))
+    d.rectangle((x + 136, y, w, h), fill=(40, 90, 250))
     im = im.filter(ImageFilter.GaussianBlur(1)).resize((128, 128), Image.BOX)
     return np.dstack((np.asarray(im), np.full((128, 128), 255, np.uint8)))
 
@@ -377,10 +450,12 @@ def car(c) -> Car:
     for a, b, sa, sb in zip(rings, rings[1:], shape, shape[1:]):
         cabin = sa[4] - sa[2] > .2 or sb[4] - sb[2] > .2
         steep = abs(sa[4] - sb[4]) > .16
+        if sb[0] <= c.get("blind", -99):
+            cabin = steep = False
         for side in (-1, 1):
             f = [[(x * side, y, z) for x, y, z in r] for r in (a, b)]
             for k in range(5):
-                part = "dark" if k == 0 else "glass" if (k == 3 and cabin) or (k == 4 and steep) else "paint"
+                part = "dark" if k == 0 else "glass" if (k == 3 and cabin) or (k == 4 and steep) else "stripe" if k == 2 and c.get("bar") else "paint"
                 m.face([f[0][k], f[0][k + 1], f[1][k + 1], f[1][k]], part, (side * (4 - k), k - 1, 0))
         m.face([(-a[0][0], floor, a[0][2]), (a[0][0], floor, a[0][2]), (b[0][0], floor, b[0][2]), (-b[0][0], floor, b[0][2])], "dark", (0, -1, 0))
     for r, z, lamp, middle in ((rings[-1], 1, "lamp", "grille"), (rings[0], -1, "tail", "plate")):
@@ -399,6 +474,14 @@ def car(c) -> Car:
             m.face([(-.86, y, -2.2), (-.86, y, -1.9), (.86, y, -1.9), (.86, y, -2.2)], "dark", (0, y - 1.14, 0))
         for x in (-.6, .6):
             m.face([(x, .9, -2.1), (x, 1.12, -2.1), (x, 1.12, -1.95), (x, .9, -1.95)], "dark", (x, 0, 0))
+    if c.get("bar"):                            # blue light on the roof
+        z, y = -.55, 1.33
+        a = [(x, yy, zz) for x in (-.55, .55) for yy in (y, y + .14) for zz in (z - .14, z + .14)]
+        for q, o in (((0, 2, 6, 4), (0, 0, -1)), ((1, 3, 7, 5), (0, 0, 1)), ((2, 3, 7, 6), (0, 1, 0))):
+            m.face([a[i] for i in q] if o != (0, 1, 0) else [a[2], a[3], a[7], a[6]], "bar", o)
+        for i, x in ((0, -1), (4, 1)):
+            m.face([a[i], a[i + 2], a[i + 3], a[i + 1]], "dark", (x, 0, 0))
     r, track_w, front, rear = c["wheel"], max(s[1] for s in shape) - .1, shape[-1][0] - .78, shape[0][0] + .78
     wheels = [(np.array((s * track_w, r, z), np.float32), _wheel(r, .12, 12, s)) for z in (front, rear) for s in (-1, 1)]
-    return Car(c["name"], [_skin(p) for p in c["paints"]], m.mesh(), wheels, None, c["mass"], c["top"], c["accel"], c["grip"], "REDLINE ATLAS")
+    return Car(c["name"], [_skin(p) for p in c["paints"]], m.mesh(), wheels, None, c["mass"], c["top"], c["accel"], c["grip"], "REDLINE ATLAS",
+               lightbar=bool(c.get("bar")))

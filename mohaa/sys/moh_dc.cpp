@@ -48,8 +48,12 @@ uint32_t buttons() {
 void waitForStart(const char *text) {
     bfont_draw_str(vram_s + 640 * 420 + 320 - int(strlen(text)) * 6, 640, true, text);
     printf("[moh] waiting for START\n");
-    while (buttons() & CONT_START) thd_sleep(20);
-    while (!(buttons() & CONT_START)) thd_sleep(20);
+    auto pause = [] { soundVolume(1, options.music * 0.1f); thd_sleep(20); };
+    soundMusic("sound/music/mus_maintheme.mp3");
+    while (buttons() & CONT_START) pause();
+    while (!(buttons() & CONT_START)) pause();
+    soundMusic(nullptr);
+    for (int i = 0; i < 40; ++i) pause();       // until it is silent
 }
 
 unsigned menuButtons() {
@@ -185,11 +189,23 @@ void handOver() {
 
 Map map;
 
+// The scripts of the maps order the music from the console of the player.
+void musicOrder(const char *text) {
+    Cmd_TokenizeString(text);
+    if (strcmp(Cmd_Argv(0), "stufftext")) return;
+    static char order[128];
+    Q_strncpyz(order, Cmd_Argv(1), sizeof(order));
+    Cmd_TokenizeString(order);
+    if (!strncmp(Cmd_Argv(0), "tmstart", 7)) soundMusic(Cmd_Argv(1));
+    else if (!strcmp(Cmd_Argv(0), "tmstop")) soundMusic(nullptr);
+}
+
 void *game(void *) {
     static char line[] = "+set dedicated 1 +set g_gametype 0 +map m3l3";
     MOH_Memory("start");
     uint64_t begin = timer_ms_gettime64();
     MOH_SampleStart();
+    if (!soundOpen("/cd/streams.dat")) printf("[moh] no voices and no music\n");
     FILE *tour = fopen("/cd/walk.txt", "r");
     if (picture("/cd/title.565") && !tour) waitForStart("Press START");
     if (!picture("/cd/briefing.565")) write(0, "Medal of Honor: loading the map ...");
@@ -240,7 +256,7 @@ void *game(void *) {
         bool stopped = hudMenu(menuButtons() | menuKeys);
         menuKeys = 0;
         if (options.restart) arch_reboot();
-        soundVolume(options.volume * 0.1f);
+        soundVolume(options.volume * 0.1f, options.music * 0.1f);
         left += stopped ? 0 : passed;
         int ms = left / 1000, tick = svs.time;
         left %= 1000;
@@ -248,7 +264,7 @@ void *game(void *) {
         Cbuf_Execute(ms);
         SV_Frame(ms);
         if (svs.time != tick) { viewTick(); eventsTick(); }
-        while (const char *text = playCommand()) { if (tour) printf("[to player] %s\n", text); hudCommand(text); }
+        while (const char *text = playCommand()) { if (tour) printf("[to player] %s\n", text); musicOrder(text); hudCommand(text); }
         uint64_t a = timer_us_gettime64();
         if (tour || !stopped) playMove(tour ? walkInput(passed * 1e-6f) : pad(passed * 1e-6f), svs.time + sv.timeResidual);
         uint64_t b = timer_us_gettime64();

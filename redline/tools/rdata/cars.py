@@ -10,6 +10,7 @@ import struct
 
 import numpy as np
 
+from . import audio
 from .archive import FormatError, read_fsh, read_tga, read_viv
 from .scene import Car, Mesh
 
@@ -156,8 +157,17 @@ def from_viv(data: bytes, name: str) -> Car:
         body = [Mesh(solid[0][1].verts + solid[0][0], *(getattr(solid[0][1], k) for k in ("norms", "tris", "uv")))]
         wheels = dict(enumerate(solid[1:5])) if len(solid) >= 5 else {}
     carp = _carp(files.get("carp.txt", b"").decode("latin-1"))
-    return _finish(name, _skins(read_tga(picture), first, second, generation), _join(body), [wheels[k] for k in sorted(wheels)],
+    car = _finish(name, _skins(read_tga(picture), first, second, generation), _join(body), [wheels[k] for k in sorted(wheels)],
                    min(low)[2] if low else None, generation, (carp.get(2) or [None])[0], (carp.get(14) or [None])[0])
+    for bank in ("car.bnk", "careng.bnk", "ocar.bnk"):
+        try:
+            b = audio.read_bank(files[bank]) if bank in files else {}
+        except FormatError:
+            continue
+        if 0 in b and b[0].loop:            # the engine under load, and rolling
+            car.engine = (b[0],) + ((b[1],) if 1 in b and b[1].loop else ())
+            break
+    return car
 
 
 # ---------------------------------------------------------- second game
@@ -228,8 +238,14 @@ def from_geo(geo: bytes, qfs: bytes, name: str) -> Car:
     return _finish(name, [sheet], mesh(groups[0]), wheels, None, 2)
 
 
+def role(path: str) -> str:
+    """"p": police, "v": other traffic, "c": a car to race with"""
+    ways = [w.lower() for w in re.split(r"[\\/]", path)]
+    return "p" if any("pursuit" in w or w.startswith("cop") for w in ways) else "v" if "traffic" in ways else "c"
+
+
 def find(folder: str):
-    """[(name, function that loads the car)] in all folders below"""
+    """[(name, function that loads the car, role)] in all folders below"""
     out = []
 
     def data(path):
@@ -241,10 +257,10 @@ def find(folder: str):
         for n in sorted(low):
             stem, ext = os.path.splitext(n)
             if ext == ".geo" and stem + ".qfs" in low:
-                out.append((stem, lambda g=low[n], q=low[stem + ".qfs"], s=stem: from_geo(data(g), data(q), s.upper())))
+                out.append((stem, lambda g=low[n], q=low[stem + ".qfs"], s=stem: from_geo(data(g), data(q), s.upper()), role(os.path.relpath(low[n], folder))))
             elif n == "car.viv":
                 s = os.path.basename(root)
-                out.append((s, lambda p=low[n], s=s: from_viv(data(p), s.upper())))
+                out.append((s, lambda p=low[n], s=s: from_viv(data(p), s.upper()), role(os.path.relpath(low[n], folder))))
             elif n == "cardata.viv":            # the pictures stay outside
                 try:
                     inside = read_viv(data(low[n]))
@@ -253,5 +269,5 @@ def find(folder: str):
                 pics = {f[:-4].lower(): os.path.join(r, f) for r, _, fs in os.walk(folder) for f in fs if f.lower().endswith(".qfs")}
                 for m in sorted(inside):
                     if m.endswith(".geo") and m[:-4] in pics:
-                        out.append((m[:-4], lambda g=inside[m], q=pics[m[:-4]], s=m[:-4]: from_geo(g, data(q), s.upper())))
+                        out.append((m[:-4], lambda g=inside[m], q=pics[m[:-4]], s=m[:-4]: from_geo(g, data(q), s.upper()), "c"))
     return out

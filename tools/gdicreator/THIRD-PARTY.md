@@ -11,6 +11,8 @@
   licence text of the demo by Croteam; the demo itself is not included.
 - **Return to Castle Wolfenstein** single player source code, id Software, and **iortcw**: GPL v3 with
   additional terms. `rtcw/1ST_READ.BIN`. Source code: this repository, `engine/rtcw` and `rtcw`.
+- **Wolfenstein: Enemy Territory** source code, id Software and Splash Damage: GPL v3 with additional terms.
+  `et/1ST_READ.BIN`. Source code: this repository, `engine/et` and `et`.
 - **Command & Conquer: Renegade**: a program of its own, GPL v3, with rules and file formats after the source
   code by Electronic Arts (GPL v3 with additional terms). `renegade/1ST_READ.BIN`. Source code: this repository, `renegade`.
 - **OpenMoHAA**, The OpenMoHAA Team, based on **ioquake3** and the source code of Quake III Arena by id Software: GPL v2.
@@ -22,7 +24,7 @@
 - **Redline Atlas**: a game of its own of this project. `redline/`, with letters from **DejaVu Sans** (Bitstream Vera
   license). Its converter follows the description of the file formats in **LibOpenNFS** (MIT license). It holds no data of
   other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `redline`.
-- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
   `redline/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
@@ -64,6 +66,8 @@
   Lizenztext der Demo von Croteam; die Demo selbst ist nicht enthalten.
 - **Return to Castle Wolfenstein**, Quelltext für Einzelspieler, id Software, und **iortcw**: GPL v3 mit
   Zusatzbedingungen. `rtcw/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/rtcw` und `rtcw`.
+- **Wolfenstein: Enemy Territory**, Quelltext, id Software und Splash Damage: GPL v3 mit Zusatzbedingungen.
+  `et/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/et` und `et`.
 - **Command & Conquer: Renegade**: ein eigenes Programm, GPL v3, mit Regeln und Dateiformaten nach dem Quelltext
   von Electronic Arts (GPL v3 mit Zusatzbedingungen). `renegade/1ST_READ.BIN`. Quelltext: dieses Repository, `renegade`.
 - **OpenMoHAA**, The OpenMoHAA Team, auf Grundlage von **ioquake3** und dem Quelltext von Quake III Arena von id Software: GPL v2.
@@ -75,7 +79,7 @@
 - **Redline Atlas**: ein eigenes Spiel dieses Projekts. `redline/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz).
   Der Konverter folgt der Beschreibung der Dateiformate in **LibOpenNFS** (MIT-Lizenz). Es enthält keine Daten anderer Spiele;
   was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `redline`.
-- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
   `redline/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.

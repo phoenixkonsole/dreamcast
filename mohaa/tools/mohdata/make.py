@@ -6,7 +6,7 @@
 DATA is the folder with YOUR .pk3 archives of the demo. The output contains
 data of the game: keep it to yourself, it is not in this repository.
 
-Needs Python 3 with numpy and Pillow. Format of the files: mohaa/docs/FORMAT.md
+Needs Python 3 with numpy, Pillow and miniaudio. Format of the files: mohaa/docs/FORMAT.md
 """
 import concurrent.futures
 import os
@@ -15,10 +15,10 @@ import sys
 # one process per core: no further threads inside of them
 os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 
-from . import anims, convert, pack, pk3, sounds
+from . import anims, convert, pack, pk3, sounds, streams
 
 LEVEL = 'm3l3'
-FILES = ('title.565', 'briefing.565', 'map.dat', 'map.tex', 'sounds.dat', 'main/pak0.pk3', 'main/anims.dat')
+FILES = ('title.565', 'briefing.565', 'map.dat', 'map.tex', 'sounds.dat', 'streams.dat', 'main/pak0.pk3', 'main/anims.dat')
 NAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), LEVEL + '.txt')
 
 
@@ -33,10 +33,13 @@ def main(data, out, names=NAMES, step=lambda first, last: lambda done, total: No
     os.makedirs(os.path.join(out, 'main'), exist_ok=True)
     pool = concurrent.futures.ProcessPoolExecutor()
     try:
-        convert.build(files, LEVEL, log, out, pool, step(0, .6))
+        convert.build(files, LEVEL, log, out, pool, step(0, .55))
+        step(.55, .65)(0, 1)
+        with open(os.path.join(out, 'streams.dat'), 'wb') as f:
+            f.write(streams.build(files, LEVEL, pool))
     finally:
         pool.shutdown(cancel_futures=True)
-    step(.6, .7)(0, 1)
+    step(.65, .7)(0, 1)
     made = sounds.build(files, LEVEL)
     with open(os.path.join(out, 'sounds.dat'), 'wb') as f:
         f.write(made)

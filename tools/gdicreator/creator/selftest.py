@@ -40,6 +40,17 @@ def _wolfenstein(folder):
     assert len(rtcw.build(folder, folder + "-disc")) == 2
 
 
+def _enemy_territory(folder):
+    """an archive whose level is none: the converter starts, finds its parts and says so"""
+    import zipfile
+    from . import et
+    os.mkdir(folder)
+    with zipfile.ZipFile(os.path.join(folder, "pak0.pk3"), "w") as z:
+        z.writestr("maps/fueldump.bsp", b"x")
+    said = []
+    assert len(et.build(folder, folder + "-disc", line=said.append)) == 2 and len(said) == 1, said
+
+
 def run():
     from . import browser, build, catalog, descent3, dullsville, image, mohaa, qrx, redline, renegade, rtcw, spaltzeit
     from d3dc import convert, sounds, wasmtool
@@ -67,7 +78,7 @@ def run():
         assert all(rtcw._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         assert all(renegade._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         from rendata import convert         # with all its parts
-        assert len(convert.FILES) == 6
+        assert len(convert.FILES) == 7
         assert all(mohaa._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         from mohdata import installer, make         # with all its parts
         assert installer and os.path.getsize(make.NAMES) > 1000
@@ -79,6 +90,7 @@ def run():
             if os.path.isfile(e.picture):
                 Image.open(e.picture).load()
         _wolfenstein(os.path.join(tmp, "rtcw"))
+        _enemy_territory(os.path.join(tmp, "et"))
         _serious_sam(os.path.join(tmp, "sam"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)

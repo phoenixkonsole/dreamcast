@@ -84,10 +84,12 @@ GERMAN = {
         "Eine offene Insel mit Verkehr, Rivalen, Boost und Crashes, gezeichnet wie ein Comic. Rennen, Verfolgungen und ein Radio "
         "mit zehn Sendern.",
     "Road racing by day, dusk and night": "Straßenrennen bei Tag, Dämmerung und Nacht",
-    "Three tracks and three cars of its own, races, knockout and time trial with a ghost. Tracks and cars of the racing games "
-    "Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a folder of yours.":
-        "Drei eigene Strecken und drei eigene Autos, Rennen, Ausscheiden und Zeitfahren mit Geist. Strecken und Autos der Rennspiele "
-        "Need for Speed II, III und Brennender Asphalt für den PC oder ihrer Demos kommen aus einem Ordner von dir dazu.",
+    "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
+    "Tracks, cars, sounds and music of Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a "
+    "folder of yours.":
+        "Drei eigene Strecken und drei eigene Autos, ein Road Book mit 24 Prüfungen, Verkehr, Polizei und Streifen, in denen du die "
+        "Polizei bist. Strecken, Autos, Klänge und Musik aus Need for Speed II, III und Brennender Asphalt für den PC oder ihren "
+        "Demos kommen aus einem Ordner von dir dazu.",
     "Folder with the game or demo, or with its .zip": "Ordner mit dem Spiel oder der Demo oder mit deren .zip",
     "Only what belongs to the game": "Nur was zum Spiel gehört",
     "Unpacking the archives": "Archive werden entpackt",
@@ -164,6 +166,14 @@ GERMAN = {
     # Return to Castle Wolfenstein
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
+    # Wolfenstein: Enemy Territory
+    "Unpacking the game": "Spiel auspacken",
+    "Axis against Allies for up to four players": "Achsenmächte gegen Alliierte für bis zu vier Spieler",
+    "The free game with its six levels, for one to four players on one screen. There are no bots and no network game, "
+    "so it needs company.":
+        "Das kostenlose Spiel mit seinen sechs Karten, für einen bis vier Spieler an einem Bildschirm. Es gibt keine Bots "
+        "und kein Netzwerkspiel, es braucht also Gesellschaft.",
+    "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
     # Command & Conquer: Renegade
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",
