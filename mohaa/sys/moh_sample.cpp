@@ -1,5 +1,5 @@
 // Where the time goes: every 20 ms a second thread notes at which place the
-// game is. "make -f game.mk dc EXTRA=-DMOH_SAMPLE"; tools/samples.py reads the log.
+// game is. "make -f game.mk dc EXTRA=-DMOH_SAMPLE=540" watches the 60 pictures from number 540 on; tools/samples.py reads the log.
 #ifdef MOH_SAMPLE
 #include <kos.h>
 #include <cstdio>
@@ -20,6 +20,7 @@ void MOH_SampleStart() {
     kthread_t *t = thd_create(true, watch, nullptr);
     thd_set_prio(t, PRIO_DEFAULT - 5);
 }
+void MOH_SampleReset() { count = 0; }
 void MOH_SamplePrint(const char *what) {
     unsigned n = count;
     printf("[sample] %s %u\n", what, n);

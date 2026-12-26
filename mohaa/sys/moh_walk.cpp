@@ -12,24 +12,39 @@ bool (*own)(const char *);
 void (*ready)(bool);
 float burst, rest;                      // of ": fight"
 
-// The middle of the nearest living German in sight.
+bool german(const gentity_t *e) {
+    if (!e->inuse || !e->r.contents || (e->r.contents & CONTENTS_TRIGGER) || (e->s.renderfx & RF_DONTDRAW)) return false;
+    const char *model = sv.configstrings[CS_MODELS + e->s.modelindex];
+    return model && strstr(model, "human/") && strstr(model, "german");
+}
+
+// The middle of a near living German in sight. Only a few looks at a time: they take long.
 bool enemy(Vec eye, Vec &at) {
-    float best = 2600 * 2600;
-    for (int i = sv_maxclients->integer; i < ge->num_entities; ++i) {
-        gentity_t *e = SV_GentityNum(i);
-        if (!e->inuse || !e->r.contents || (e->r.contents & CONTENTS_TRIGGER) || (e->s.renderfx & RF_DONTDRAW)) continue;
-        const char *model = sv.configstrings[CS_MODELS + e->s.modelindex];
-        if (!model || !strstr(model, "human/") || !strstr(model, "german")) continue;
-        vec3_t from = {eye.x, eye.y, eye.z}, to = {(e->r.absmin[0] + e->r.absmax[0]) / 2, (e->r.absmin[1] + e->r.absmax[1]) / 2, e->r.absmin[2] + (e->r.absmax[2] - e->r.absmin[2]) * 0.7f};
+    static int target, next;
+    int looks = 3, count = ge->num_entities, begin = sv_maxclients->integer;
+    vec3_t from = {eye.x, eye.y, eye.z};
+    auto look = [&](int i, float &best) {
+        const gentity_t *e = SV_GentityNum(i);
+        if (i < begin || !german(e)) return false;
+        vec3_t to = {(e->r.absmin[0] + e->r.absmax[0]) / 2, (e->r.absmin[1] + e->r.absmax[1]) / 2, e->r.absmin[2] + (e->r.absmax[2] - e->r.absmin[2]) * 0.7f};
         float d = DistanceSquared(from, to);
-        if (d >= best) continue;
+        if (d >= best) return false;
+        --looks;
+        if (!CM_BoxSightTrace(from, to, vec3_origin, vec3_origin, 0, CONTENTS_SOLID | CONTENTS_FENCE, qfalse)) return false;
         trace_t t;
         SV_Trace(&t, from, vec3_origin, vec3_origin, to, 0, MASK_SHOT & ~CONTENTS_TRIGGER, qfalse, qfalse);
-        if (t.fraction < 1 && t.entityNum != i) continue;
+        if (t.fraction < 1 && t.entityNum != i) return false;
         best = d;
         at = {to[0], to[1], to[2]};
+        return true;
+    };
+    float best = 2600 * 2600;
+    if (!look(target, best)) target = 0;
+    for (int i = 0; i < count && looks > 0; ++i) {
+        if (++next >= count) next = begin;
+        if (next != target && look(next, best)) target = next;
     }
-    return best < 2600 * 2600;
+    return target != 0;
 }
 
 // Turns like a hand at the stick.
@@ -76,7 +91,7 @@ PlayInput walkInput(float seconds) {
     static bool foe;
     static Vec seen;
     static int looked;
-    if (looked != svs.time) { looked = svs.time; bool was = foe; foe = burst > 0 && enemy(eye, seen); if (foe && !was) printf("[walk] enemy at %d %d %d, %d away\n", int(seen.x), int(seen.y), int(seen.z), int(hypotf(seen.x - eye.x, seen.y - eye.y))); }
+    if (looked != svs.time) { looked = svs.time; foe = burst > 0 && enemy(eye, seen); }
     at = seen;
     if (foe) {
         turnTo(eye, at, yaw, pitch, seconds, 7, off);
@@ -98,7 +113,8 @@ PlayInput walkInput(float seconds) {
     in.pitch = pitch;
     if (past >= s.seconds) {
         past = 0;
-        printf("[moh] place %d at %d %d %d turned %d %d\n", ++step, int(me->origin[0]), int(me->origin[1]), int(me->origin[2]), int(me->viewangles[YAW]), int(me->viewangles[PITCH]));
+        ++step;
+        if (!walkFilm) printf("[moh] place %d at %d %d %d turned %d %d\n", step, int(me->origin[0]), int(me->origin[1]), int(me->origin[2]), int(me->viewangles[YAW]), int(me->viewangles[PITCH]));
         if (ready) ready(step == stepCount);
     }
     return in;

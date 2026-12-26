@@ -13,6 +13,7 @@ SKIP = ('models/fx/', 'models/emitters/', 'models/human/hands/hand_')
 # vertices that stay: (part of the path, number); the first that fits
 KEEP = (('/heads/', 190), ('models/human/hands/', 330), ('models/human/', 430), ('models/player/', 900), ('models/weapons/', 480),
         ('models/vehicles/', 900), ('models/statweapons/mg42', 480), ('models/statweapons/', 850), ('', 0.45))
+COARSE = 0.33       # part of the vertices that stays in the distance
 SCALE = 32
 
 
@@ -39,12 +40,10 @@ def limit(path, total):
             return min(total, keep if keep > 1 else max(40, int(total * keep)))
 
 
-def reduced(data, path):
-    """[(name, triangles, vertices)] with the level of detail the game itself would take from further away"""
+def level(data, want):
+    """[(name, triangles, vertices)] with about "want" vertices: the level of detail the game itself would take from further away"""
     _, meshes = skel.read_skd(data)
     extra = skel.read_collapse(data)
-    total = sum(len(m[2]) for m in meshes)
-    want = limit(path, total)
     steps = sorted({int(v) for _, order in extra for v in order})
     cut = 0
     for step in steps:
@@ -72,9 +71,12 @@ def build(files, log, textures, strips):
         if path.startswith(SKIP) or path not in files or files.read(path)[:4] != b'SKMD':
             continue
         first = len(surfaces)
-        for name, index, points in reduced(files.read(path), path):
+        data = files.read(path)
+        fine = limit(path, sum(len(m[2]) for m in skel.read_skd(data)[1]))
+        for (name, index, points), (_, coarse, _) in zip(level(data, fine), level(data, fine * COARSE)):
             before += len(points)
             used = np.unique(index)
+            far = set(np.unique(coarse).tolist())
             rows = []
             for old in used:
                 normal, uv, weights = points[old]
@@ -99,13 +101,15 @@ def build(files, log, textures, strips):
                 if np.abs(p).max() > 32767:
                     raise SystemExit(f'{path} is too large')
                 n = int(np.argmax(table @ np.array(normal)))
-                verts.append(struct.pack('<3h4B', *p.astype(int), *np.rint(t / span * 255).astype(int), n, weights[0][0]))
+                verts.append(struct.pack('<3h4B', *p.astype(int), *np.rint(t / span * 255).astype(int), n, weights[0][0] | (0 if old in far else 128)))
+                if weights[0][0] > 127:
+                    raise SystemExit(f'{path} has too many bones')
                 if second:
                     q = np.rint(np.array(weights[1][2:]) * (second / 255) * SCALE).astype(int)
                     extras.append(struct.pack('<3h2B', *q, weights[1][0], second))
-            runs = strips([[number[v] for v in t] for t in index])
-            strip = [k | (0x8000 if n == len(s) - 1 else 0) for s in runs for n, k in enumerate(s)]
-            surfaces.append(struct.pack('<3I4H2f', nverts, nextras, nindexes, len(rows), len(rows) - single, len(strip), 0, *(span / 255)))
+            strip, distant = (strips([[number[v] for v in t] for t in i]) for i in (index, coarse))
+            surfaces.append(struct.pack('<3I4H2f', nverts, nextras, nindexes, len(rows), len(rows) - single, len(strip), len(distant), *(span / 255)))
+            strip += distant
             indexes.append(np.array(strip, '<u2'))
             nverts += len(rows)
             nextras += len(rows) - single

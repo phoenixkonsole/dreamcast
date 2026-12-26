@@ -11,8 +11,10 @@ void MOH_Memory(const char *when);
 #endif
 #ifdef MOH_SAMPLE
 void MOH_SampleStart();
+void MOH_SampleReset();
 void MOH_SamplePrint(const char *what);
 #else
 inline void MOH_SampleStart() {}
+inline void MOH_SampleReset() {}
 inline void MOH_SamplePrint(const char *) {}
 #endif

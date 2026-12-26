@@ -12,45 +12,51 @@
 #include <cstring>
 
 DrawStats drawStats;
+int drawMark = -1;
 
 namespace {
 constexpr float kNear = 4, kWidth = 640, kHeight = 480;
 constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 64, kMaxBones = 1100, kMaxParts = 160, kVertexBuffer = 1472 * 1024;
 constexpr int kHeaders = 1500, kLayers = 1500;     // parts of it: headers, and vertices kept for effects and displays
+constexpr float kCoarseModel = 60;      // points on the screen: smaller models get the coarse picture
 constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
 
-struct Point { float x, y, w; };        // screen position times w
-struct Visible { uint16_t surface; int16_t next; int16_t mover; int32_t point; };
-struct VisibleModel { uint16_t placed; };
+constexpr float kBehind = 32768;
+// On the screen, z = 1/w. In front of the near plane: position times w, and w - kBehind.
+struct Point { float x, y, z; };
+struct Visible { uint16_t surface; int16_t next; int16_t mover; bool near, lit; int32_t point; };
+struct VisibleModel { uint16_t placed; bool coarse; };
 
 pvr_ptr_t *memory;
 pvr_poly_hdr_t *headers, *lightHeaders;
 Point *points;
 int usedPoints, budget;
+int forLight;                           // corners set aside for the layer of the light
 Visible *visible;
 int visibleCount;
 VisibleModel models[kMaxModels];
 int modelCount;
 matrix_t movers[kMaxMovers] __attribute__((aligned(32)));    // camera and place in one
 int moverCount, loadedMover;
-struct FigurePart { uint16_t surface, material; int16_t bones; bool near; const uint8_t *map; uint8_t light[3]; };
+struct FigurePart { uint16_t surface, material; int16_t bones; bool near, coarse; const uint8_t *map; uint8_t light[3]; };
 FigurePart parts[kMaxParts];
 matrix_t *bones;                        // to the screen; third column: the light, seen from the bone
 matrix_t owner __attribute__((aligned(32)));
 Vec ownerLight;                         // direction to the light in the axes of the figure
-bool ownerNear;
+bool ownerNear, ownerCoarse;
 int partCount, boneCount;
 float nearBy = kNear, depth = 1;        // for the weapon in the hands
 Vec normals[256];
 const Map *scene;
 Vec viewer;
 int16_t *first;                         // per material: chain of surfaces
-uint32_t *surfaceFrame, *modelFrame;
+uint32_t *surfaceFrame, *modelFrame;    // the last one that showed it; surfaces: times two, 1: flat, seen from one side
 uint32_t frame;
 struct Plane { Vec n; float d; } frustum[5];
 Vec cameraAxis[3];
 pvr_poly_hdr_t *spriteHeaders;           // per page: blend, add, filter, screen
 const void *lastHeader;
+float focus;                            // points on the screen for one unit at distance one
 float farAway;
 matrix_t camera __attribute__((aligned(32)));
 
@@ -111,7 +117,14 @@ inline void send(float x, float y, float z, float u, float v, uint32_t argb, boo
     --budget;
 }
 
-struct Corner { Point p; float u, v; uint32_t argb; };
+struct Look { float u, v; uint32_t argb; };
+struct Corner { float x, y, w; Look look; };
+
+inline Point screenPoint(float x, float y, float w, bool &near) {
+    if (w < nearBy) { near = true; return {x, y, w - kBehind}; }
+    float z = 1 / w;
+    return {x * z, y * z, z};
+}
 
 uint32_t mix(uint32_t a, uint32_t b, float t) {
     uint32_t out = 0;
@@ -128,12 +141,12 @@ void clipped(const Corner *c, bool odd) {
     int n = 0;
     for (int i = 0; i < 3; ++i) {
         const Corner &a = c[i], &b = c[(i + 1) % 3];
-        bool ia = a.p.w >= nearBy, ib = b.p.w >= nearBy;
+        bool ia = a.w >= nearBy, ib = b.w >= nearBy;
         if (ia) out[n++] = a;
         if (ia != ib) {
-            float t = (nearBy - a.p.w) / (b.p.w - a.p.w);
-            out[n++] = {{a.p.x + (b.p.x - a.p.x) * t, a.p.y + (b.p.y - a.p.y) * t, nearBy},
-                        a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t, mix(a.argb, b.argb, t)};
+            float t = (nearBy - a.w) / (b.w - a.w);
+            out[n++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, nearBy,
+                        {a.look.u + (b.look.u - a.look.u) * t, a.look.v + (b.look.v - a.look.v) * t, mix(a.look.argb, b.look.argb, t)}};
         }
     }
     if (n < 3) return;
@@ -141,30 +154,50 @@ void clipped(const Corner *c, bool odd) {
     const int *order = n == 3 ? (odd ? odd3 : even3) : (odd ? odd4 : even4);
     for (int i = 0; i < n; ++i) {
         const Corner &v = out[order[i]];
-        float z = 1 / v.p.w;
-        send(v.p.x * z, v.p.y * z, z * depth, v.u, v.v, v.argb, i == n - 1);
+        float z = 1 / v.w;
+        send(v.x * z, v.y * z, z * depth, v.look.u, v.look.v, v.look.argb, i == n - 1);
     }
 }
 
-// Strips with their corners from "corner(k)".
-template <class Get> void strips(const uint16_t *index, int count, const Point *p, Get corner) {
+// Strips with the look of their corners from "look(k)". "near": some points are in front of the near plane.
+template <class Get> inline void strips(const uint16_t *index, int count, const Point *p, bool near, Get look) {
+    if (!near && budget >= count) {         // nearly always
+        budget -= count;
+        float deep = depth;
+        for (const uint16_t *end = index + count; index < end; ++index) {
+            int k = *index & 0x7fff;
+            const Point &at = p[k];
+            const Look l = look(k);
+            pvr_vertex_t *to = static_cast<pvr_vertex_t *>(pvr_dr_target());
+            to->flags = *index & 0x8000 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+            to->x = at.x; to->y = at.y; to->z = at.z * deep; to->u = l.u; to->v = l.v; to->argb = l.argb; to->oargb = 0;
+            pvr_dr_commit(to);
+        }
+        return;
+    }
+    auto corner = [&](int k) {
+        const Point &q = p[k];
+        if (q.z <= 0) return Corner{q.x, q.y, q.z + kBehind, look(k)};
+        float w = 1 / q.z;
+        return Corner{q.x * w, q.y * w, w, look(k)};
+    };
     int start = 0;
     while (start < count) {
         int end = start;
-        bool near = false, any = false;
+        bool cut = false, any = false;
         for (;; ++end) {
-            bool in = p[index[end] & 0x7fff].w >= nearBy;
-            near |= !in;
+            bool in = p[index[end] & 0x7fff].z > 0;
+            cut |= !in;
             any |= in;
             if (index[end] & 0x8000) break;
         }
         int length = end - start + 1;
-        if (budget < length * 3) { drawStats.dropped += length; start = end + 1; continue; }
-        if (!near) {
+        if (any && budget < (cut ? length * 4 : length)) drawStats.dropped += length;
+        else if (!cut) {
             for (int i = start; i <= end; ++i) {
-                Corner c = corner(index[i] & 0x7fff);
-                float z = 1 / c.p.w;
-                send(c.p.x * z, c.p.y * z, z * depth, c.u, c.v, c.argb, i == end);
+                const Point &at = p[index[i] & 0x7fff];
+                const Look l = look(index[i] & 0x7fff);
+                send(at.x, at.y, at.z * depth, l.u, l.v, l.argb, i == end);
             }
         } else if (any) {
             for (int i = 0; i + 2 < length; ++i) {
@@ -182,7 +215,8 @@ void setCamera(const Camera &c) {
     float cy = cosf(c.yaw * k), sy = sinf(c.yaw * k), cp = cosf(c.pitch * k), sp = -sinf(c.pitch * k), cr = cosf(c.roll * k), sr = sinf(c.roll * k);
     Vec eye = c.eye, ahead{cp * cy, cp * sy, sp}, right0{sy, -cy, 0}, up0{-sp * cy, -sp * sy, cp};
     Vec right = right0 * cr - up0 * sr, up = up0 * cr + right0 * sr;
-    float side = tanf(c.fov * k / 2), height = side * kHeight / kWidth, focus = kWidth / 2 / side;
+    float side = tanf(c.fov * k / 2), height = side * kHeight / kWidth;
+    focus = kWidth / 2 / side;
     Vec x = right * focus + ahead * (kWidth / 2), y = up * -focus + ahead * (kHeight / 2);
     // columns: x, y (times w), unused, w
     float m[4][4] = {{x.x, y.x, 0, ahead.x}, {x.y, y.y, 0, ahead.y}, {x.z, y.z, 0, ahead.z},
@@ -197,12 +231,19 @@ void setCamera(const Camera &c) {
     frustum[4].d -= farAway;
 }
 
-bool boxInside(const float *low, const float *high) {
-    for (const Plane &p : frustum) {
-        float d = p.n.x * (p.n.x > 0 ? high[0] : low[0]) + p.n.y * (p.n.y > 0 ? high[1] : low[1]) + p.n.z * (p.n.z > 0 ? high[2] : low[2]);
-        if (d < p.d) return false;
+int boxSides(const int16_t *low, const int16_t *high, float scale, int sides) {
+    if (!sides) return 0;
+    float x = (low[0] + high[0]) * scale * 0.5f, y = (low[1] + high[1]) * scale * 0.5f, z = (low[2] + high[2]) * scale * 0.5f;
+    float wide = high[0] * scale - x, deep = high[1] * scale - y, tall = high[2] * scale - z;
+    int cut = 0;
+    for (int i = 0; i < 5; ++i) {
+        if (!(sides >> i & 1)) continue;
+        const Plane &p = frustum[i];
+        float d = p.n.x * x + p.n.y * y + p.n.z * z - p.d, r = fabsf(p.n.x) * wide + fabsf(p.n.y) * deep + fabsf(p.n.z) * tall;
+        if (d < -r) return -1;
+        if (d < r) cut |= 1 << i;
     }
-    return true;
+    return cut;
 }
 
 bool ballInside(Vec at, float radius) {
@@ -210,10 +251,39 @@ bool ballInside(Vec at, float radius) {
     return true;
 }
 
+Vec corner(const Surface &s, int i) {
+    const Vertex &v = scene->vertex(s.vert)[scene->indexes[s.index + i] & 0x7fff];
+    return {v.p[0] * 0.25f, v.p[1] * 0.25f, v.p[2] * 0.25f};
+}
+
+Vec cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+
+// Only for flat ones: do we look at the side that is not drawn?
+bool fromBehind(const Surface &s) {
+    Vec a = corner(s, 0), n = cross(corner(s, 1) - a, corner(s, 2) - a);
+    return dot(n, viewer - a) > 0;
+}
+
+bool flat(const Surface &s) {
+    if (s.indexes < 3 || scene->materials[s.material].flags & MAT_TWO_SIDED) return false;
+    Vec a = corner(s, 0), n = cross(corner(s, 1) - a, corner(s, 2) - a);
+    float size = sqrtf(dot(n, n));
+    if (size < 16) return false;
+    for (int i = 0, start = 0; i < s.indexes; ++i) {
+        if (fabsf(dot(n, corner(s, i) - a)) > size * 0.5f) return false;
+        if (i >= start + 2) {               // all triangles on the same side
+            Vec b = corner(s, i - 2), m = cross(corner(s, i - 1) - b, corner(s, i) - b);
+            if (dot(m, n) * ((i - start) & 1 ? -1 : 1) < 0) return false;
+        }
+        if (scene->indexes[s.index + i] & 0x8000) start = i + 1;
+    }
+    return true;
+}
+
 void add(int number, int mover) {
     const Surface &s = scene->surfaces[number];
     if (!s.indexes || visibleCount == kMaxSurfaces) return;
-    visible[visibleCount] = {uint16_t(number), first[s.material], int16_t(mover), -1};
+    visible[visibleCount] = {uint16_t(number), first[s.material], int16_t(mover), false, false, -1};
     first[s.material] = int16_t(visibleCount++);
 }
 
@@ -232,7 +302,7 @@ const Point *project(const Map &map, Visible &v, const Surface &s) {
         for (int i = 0; i < s.verts; ++i, ++from, ++to) {
             float x = from->p[0] * 0.25f, y = from->p[1] * 0.25f, z = from->p[2] * 0.25f, w;
             mat_trans_single3_nodivw(x, y, z, w);
-            to->x = x; to->y = y; to->w = w;
+            *to = screenPoint(x, y, w, v.near);
         }
     }
     return points + v.point;
@@ -240,7 +310,7 @@ const Point *project(const Map &map, Visible &v, const Surface &s) {
 
 bool lightmapped(const Surface &s, const Point *p) {
     if (s.page < 0) return false;
-    for (int i = 0; i < s.verts; ++i) if (p[i].w < kLightmapFar) return true;
+    for (int i = 0; i < s.verts; ++i) if (p[i].z > 1 / kLightmapFar || p[i].z <= 0) return true;
     return false;
 }
 
@@ -255,25 +325,28 @@ void drawSurfaces(const Map &map, int list) {
             const Point *p = project(map, visible[n], s);
             if (!p) { drawStats.dropped += s.verts; continue; }
             const Vertex *v = map.vertex(s.vert);
-            bool layered = list == PVR_LIST_OP_POLY && lightmapped(s, p);
-            strips(&map.indexes[s.index], s.indexes, p, [&](int k) {
-                return Corner{p[k], v[k].t[0] * (1 / 256.f), v[k].t[1] * (1 / 256.f), layered ? 0xffffffffu : colour(v[k].c)};
-            });
+            // White, with the light on top: only when there is room for both.
+            // Otherwise the light at the corners must do.
+            bool lit = list == PVR_LIST_OP_POLY && lightmapped(s, p) && budget > s.indexes * 4;
+            int before = budget;
+            if (lit) strips(&map.indexes[s.index], s.indexes, p, visible[n].near, [=](int k) { return Look{v[k].t[0] * (1 / 256.f), v[k].t[1] * (1 / 256.f), 0xffffffffu}; });
+            else strips(&map.indexes[s.index], s.indexes, p, visible[n].near, [=](int k) { return Look{v[k].t[0] * (1 / 256.f), v[k].t[1] * (1 / 256.f), colour(v[k].c)}; });
+            visible[n].lit = lit;
+            if (lit) { forLight += before - budget; budget -= before - budget; }
         }
     }
 }
 
 void drawLight(const Map &map) {
     int page = -1;
+    budget += forLight;
     for (int n = 0; n < visibleCount; ++n) {
+        if (!visible[n].lit) continue;
         const Surface &s = map.surfaces[visible[n].surface];
-        if (map.materials[s.material].kind != KIND_OPAQUE || visible[n].point < 0) continue;
-        const Point *p = points + visible[n].point;
-        if (!lightmapped(s, p)) continue;
         if (page != s.page) send(lightHeaders[page = s.page]);
         const Vertex *v = map.vertex(s.vert);
-        strips(&map.indexes[s.index], s.indexes, p, [&](int k) {
-            return Corner{p[k], v[k].l[0] * (1 / 65536.f), v[k].l[1] * (1 / 65536.f), 0xffffffffu};
+        strips(&map.indexes[s.index], s.indexes, points + visible[n].point, visible[n].near, [=](int k) {
+            return Look{v[k].l[0] * (1 / 65536.f), v[k].l[1] * (1 / 65536.f), 0xffffffffu};
         });
     }
 }
@@ -296,16 +369,19 @@ void drawModels(const Map &map, int list) {
                 mat_apply(&own);
                 loaded = true;
             }
+            bool coarse = models[n].coarse && list == PVR_LIST_OP_POLY;     // leaves stay
+            int verts = coarse ? part.farVerts : part.verts;
             const MeshVertex *v = &map.meshVerts[part.vert];
             const uint16_t *light = &map.light[m.light + part.light];
-            for (int i = 0; i < part.verts; ++i) {
+            bool near = false;
+            for (int i = 0; i < verts; ++i) {
                 float x = v[i].p.x, y = v[i].p.y, z = v[i].p.z, w;
                 mat_trans_single3_nodivw(x, y, z, w);
-                local[i] = {x, y, w};
+                local[i] = screenPoint(x, y, w, near);
             }
             send(headers[part.material]);
-            strips(&map.meshIndexes[part.index], part.indexes, local, [&](int i) {
-                return Corner{local[i], v[i].u, v[i].v, colour(light[i])};
+            strips(&map.meshIndexes[part.index + (coarse ? part.indexes : 0)], coarse ? part.farIndexes : part.indexes, local, near, [=](int i) {
+                return Look{v[i].u, v[i].v, colour(light[i])};
             });
         }
     }
@@ -328,22 +404,28 @@ void drawFigureParts(const Map &map, int list) {
         const FigureVertex *v = &map.figureVerts[s.vert];
         const Extra *e = &map.extras[s.extra];
         int bone = -1, whole = s.verts - s.blended;
+        bool near = false;
+        const uint8_t skip = f.coarse ? 128 : 0;
         Vec light{0, 0, 0};
+        nearBy = f.near ? 1 : kNear;
+        depth = f.near ? 12 : 1;
         for (int i = 0; i < s.verts; ++i) {
-            if (v[i].bone != bone) loadBone(f, bone = v[i].bone, light);
+            if (v[i].bone & skip) continue;
+            if ((v[i].bone & 127) != bone) loadBone(f, bone = v[i].bone & 127, light);
             float x = v[i].p[0], y = v[i].p[1], z = v[i].p[2], w = i < whole ? 1 : (255 - e[i - whole].weight) * (1 / 255.f);
             mat_trans_nodiv(x, y, z, w);
-            local[i] = {x, y, w};
+            local[i] = i < whole ? screenPoint(x, y, w, near) : Point{x, y, w};
             float d = dot(normals[v[i].normal], light);
             shade[i] = uint8_t(d > 0 ? 8 + d * 23 : 8 + d * 5);
         }
         bone = -1;
         for (int i = whole; i < s.verts; ++i) {
+            if (v[i].bone & skip) continue;
             const Extra &q = e[i - whole];
             if (q.bone != bone) loadBone(f, bone = q.bone, light);
             float x = q.p[0], y = q.p[1], z = q.p[2], w = q.weight * (1 / 255.f);
             mat_trans_nodiv(x, y, z, w);
-            local[i].x += x; local[i].y += y; local[i].w += w;
+            local[i] = screenPoint(local[i].x + x, local[i].y + y, local[i].z + w, near);
         }
         uint32_t colours[32];
         for (int i = 0; i < 32; ++i) {
@@ -354,11 +436,9 @@ void drawFigureParts(const Map &map, int list) {
             }
             colours[i] = c;
         }
-        nearBy = f.near ? 1 : kNear;
-        depth = f.near ? 12 : 1;
         send(headers[f.material]);
-        strips(&map.figureIndexes[s.index], s.indexes, local, [&](int i) {
-            return Corner{local[i], v[i].u * s.us, v[i].v * s.vs, colours[shade[i]]};
+        strips(&map.figureIndexes[s.index + (f.coarse ? s.indexes : 0)], f.coarse ? s.farIndexes : s.indexes, local, near, [&](int i) {
+            return Look{v[i].u * s.us, v[i].v * s.vs, colours[shade[i]]};
         });
     }
     nearBy = kNear;
@@ -377,14 +457,15 @@ void drawSky(const Map &map, Vec eye) {
     for (int i = 0; i < 6; ++i) {
         if (map.info[0].sky[i] < 0) continue;
         Point p[4];
+        bool near = false;
         for (int k = 0; k < 4; ++k) {
             Vec at = eye + (sides[i][0] + sides[i][1] * (k & 1 ? 1.f : -1.f) + sides[i][2] * (k & 2 ? 1.f : -1.f)) * size;
             float x = at.x, y = at.y, z = at.z, w;
             mat_trans_single3_nodivw(x, y, z, w);
-            p[k] = {x, y, w};
+            p[k] = screenPoint(x, y, w, near);
         }
         send(headers[map.info[0].sky[i]]);
-        strips(index, 4, p, [&](int k) { return Corner{p[k], k & 1 ? 0.998f : 0.002f, k & 2 ? 0.998f : 0.002f, 0xffffffffu}; });
+        strips(index, 4, p, near, [&](int k) { return Look{k & 1 ? 0.998f : 0.002f, k & 2 ? 0.998f : 0.002f, 0xffffffffu}; });
     }
 }
 }
@@ -434,6 +515,10 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
         compile(m, memory[i], light ? PVR_LIST_TR_POLY : listOf(m), headers[i], light);
     }
     free(buffer);
+    scene = &map;
+    int flats = 0;
+    for (size_t i = 0; i < map.surfaces.count; ++i) flats += surfaceFrame[i] = map.surfaces[i].indexes && flat(map.surfaces[i]);
+    printf("[moh] %d of %d surfaces are flat\n", flats, int(map.surfaces.count));
     pvr_set_pal_format(PVR_PAL_ARGB8888);
     for (size_t i = 0; i < map.palettes.count; ++i) pvr_set_pal_entry(i, map.palettes[i]);
     size_t pages = map.palettes.count / 256;
@@ -483,27 +568,31 @@ void drawBegin(const Map &map, const Camera &c) {
     setCamera(c);
 }
 
-bool drawBoxInside(const int16_t *low, const int16_t *high) {
-    float l[3] = {float(low[0]), float(low[1]), float(low[2])}, h[3] = {float(high[0]), float(high[1]), float(high[2])};
-    return boxInside(l, h);
-}
+int drawBoxSides(const int16_t *low, const int16_t *high, int sides) { return boxSides(low, high, 1, sides); }
 bool drawBallInside(Vec at, float radius) { return ballInside(at, radius); }
+float drawSize(Vec at, float radius) {
+    Vec d = at - viewer;
+    float far = dot(d, d);
+    return radius * radius >= far ? 1e6f : radius * focus / sqrtf(far);
+}
 
-void drawSurface(int number) {
-    if (surfaceFrame[number] == frame) return;
-    surfaceFrame[number] = frame;
+void drawSurface(int number, int sides) {
+    uint32_t &seen = surfaceFrame[number];
+    if (seen >> 1 == frame) return;
+    seen = frame << 1 | (seen & 1);
     const Surface &s = scene->surfaces[number];
     if (!s.indexes) return;
-    float low[3], high[3];
-    for (int k = 0; k < 3; ++k) { low[k] = s.low[k] * 0.25f; high[k] = s.high[k] * 0.25f; }
-    if (boxInside(low, high)) add(number, -1);
+    if (boxSides(s.low, s.high, 0.25f, sides) >= 0 && !((seen & 1) && fromBehind(s))) add(number, -1);
 }
 
-void drawPlaced(int number) {
+void drawPlaced(int number, bool (*seen)(int number, Vec at, float radius)) {
     if (modelFrame[number] == frame) return;
     modelFrame[number] = frame;
     const Placed &m = scene->placed[number];
-    if (m.parts && modelCount < kMaxModels && ballInside(m.origin, m.radius)) models[modelCount++].placed = uint16_t(number);
+    if (m.parts && modelCount < kMaxModels && ballInside(m.origin, m.radius)) {
+        float size = drawSize(m.origin, m.radius);
+        if (size > 2 && seen(number, m.origin, m.radius)) models[modelCount++] = {uint16_t(number), size < kCoarseModel};
+    }
 }
 
 void drawMover(int number, const Vec axis[3], Vec origin) {
@@ -518,7 +607,7 @@ void drawMover(int number, const Vec axis[3], Vec origin) {
     ++moverCount;
 }
 
-void drawFigure(const Vec axis[3], Vec o, bool near) {
+void drawFigure(const Vec axis[3], Vec o, bool near, bool coarse) {
     matrix_t own __attribute__((aligned(32))) = {
         {axis[0].x, axis[0].y, axis[0].z, 0}, {axis[1].x, axis[1].y, axis[1].z, 0}, {axis[2].x, axis[2].y, axis[2].z, 0}, {o.x, o.y, o.z, 1}};
     mat_load(&camera);
@@ -528,6 +617,7 @@ void drawFigure(const Vec axis[3], Vec o, bool near) {
     float size = 1 / sqrtf(dot(axis[0], axis[0]));
     ownerLight = Vec{dot(axis[0], sun), dot(axis[1], sun), dot(axis[2], sun)} * size;
     ownerNear = near;
+    ownerCoarse = coarse;
     ++drawStats.figures;
 }
 
@@ -552,7 +642,7 @@ void drawBone(int number, const float b[4][3]) {
 void drawFigurePart(int surface, int material, int firstBone, const uint8_t *map, const float light[3]) {
     if (partCount == kMaxParts || !scene->figureSurfaces[surface].indexes) return;
     FigurePart &f = parts[partCount++];
-    f = {uint16_t(surface), uint16_t(material), int16_t(firstBone), ownerNear, map, {}};
+    f = {uint16_t(surface), uint16_t(material), int16_t(firstBone), ownerNear, ownerCoarse, map, {}};
     for (int k = 0; k < 3; ++k) f.light[k] = uint8_t(light[k] < 0 ? 0 : light[k] > 255 ? 255 : light[k]);
 }
 
@@ -561,15 +651,16 @@ void drawSprite(const Sprite &s, const Vec corner[4], uint32_t argb, bool near, 
     const pvr_poly_hdr_t *h = &spriteHeaders[s.page * 4 + s.kind];
     if (lastHeader != h) { send(*h); lastHeader = h; mat_load(&camera); }
     Point p[4];
+    bool cut = false;
+    nearBy = near ? 1 : kNear;
+    depth = near ? 13 : closer;
     for (int i = 0; i < 4; ++i) {
         float x = corner[i].x, y = corner[i].y, z = corner[i].z, w;
         mat_trans_single3_nodivw(x, y, z, w);
-        p[i] = {x, y, w};
+        p[i] = screenPoint(x, y, w, cut);
     }
-    nearBy = near ? 1 : kNear;
-    depth = near ? 13 : closer;
     float u = s.u / 256.f, v = s.v / 256.f, uw = s.w / 256.f, vh = s.h / 256.f;
-    strips(index, 4, p, [&](int k) { return Corner{p[k], u + (k & 1 ? uw : 0), v + (k & 2 ? vh : 0), argb}; });
+    strips(index, 4, p, cut, [&](int k) { return Look{u + (k & 1 ? uw : 0), v + (k & 2 ? vh : 0), argb}; });
     nearBy = kNear;
     depth = 1;
 }
@@ -611,38 +702,66 @@ float drawText(const char *text, float x, float y, uint32_t argb, bool really) {
     return x - start;
 }
 
-void drawEnd(void (*layers)(const Vec camera[3], Vec eye)) {
+namespace {
+void mark(unsigned number) {
+    pvr_poly_cxt_t c;
+    pvr_poly_hdr_t h;
+    pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY);
+    c.gen.alpha = PVR_ALPHA_DISABLE;
+    c.gen.culling = PVR_CULLING_NONE;
+    c.gen.fog_type = PVR_FOG_DISABLE;
+    c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+    c.blend.src = PVR_BLEND_ONE;
+    c.blend.dst = PVR_BLEND_ZERO;
+    pvr_poly_compile(&h, &c);
+    send(h);
+    unsigned bits = number << 2 | 1;        // in front white and black, so that it can be found
+    for (int i = 0; i < 40; ++i) for (int k = 0; k < 4; ++k)
+        send((i + (k & 1)) * 16.f, k & 2 ? 480 : 472, 200, 0, 0, i < 22 && bits >> i & 1 ? 0xffffffffu : 0xff000000u, k == 3);
+}
+}
+
+void drawEnd(void (*layers)(const Vec camera[3], Vec eye), void (*handOver)()) {
     const Map &map = *scene;
     budget = kVertexBuffer / 32 - kHeaders - kLayers;
     drawStats.surfaces = visibleCount;
     drawStats.models = modelCount;
     drawStats.movers = moverCount;
+    uint64_t t0 = timer_us_gettime64();
+    forLight = 0;
     pvr_wait_ready();
+    drawStats.waited = timer_us_gettime64() - t0;
+    int last = 0;
+    auto part = [&](int k) { int used = (kVertexBuffer / 32 - kHeaders - kLayers) - budget; drawStats.part[k] += used - last; last = used; };
     pvr_scene_begin();
     int before = budget;
 
     pvr_list_begin(PVR_LIST_OP_POLY);
     if (map.info[0].far <= 0) drawSky(map, viewer);      // otherwise the fog closes the view
-    drawSurfaces(map, PVR_LIST_OP_POLY);
-    drawModels(map, PVR_LIST_OP_POLY);
-    drawFigureParts(map, PVR_LIST_OP_POLY);
+    drawSurfaces(map, PVR_LIST_OP_POLY); part(0);
+    drawModels(map, PVR_LIST_OP_POLY); part(1);
+    drawFigureParts(map, PVR_LIST_OP_POLY); part(2);
     pvr_list_finish();
 
     pvr_list_begin(PVR_LIST_PT_POLY);
-    drawSurfaces(map, PVR_LIST_PT_POLY);
-    drawModels(map, PVR_LIST_PT_POLY);
-    drawFigureParts(map, PVR_LIST_PT_POLY);
+    drawSurfaces(map, PVR_LIST_PT_POLY); part(0);
+    drawModels(map, PVR_LIST_PT_POLY); part(1);
+    drawFigureParts(map, PVR_LIST_PT_POLY); part(2);
     pvr_list_finish();
 
     pvr_list_begin(PVR_LIST_TR_POLY);
-    drawLight(map);
-    drawSurfaces(map, PVR_LIST_TR_POLY);
-    drawModels(map, PVR_LIST_TR_POLY);
-    drawFigureParts(map, PVR_LIST_TR_POLY);
+    drawLight(map); part(3);
+    drawSurfaces(map, PVR_LIST_TR_POLY); part(0);
+    drawModels(map, PVR_LIST_TR_POLY); part(1);
+    drawFigureParts(map, PVR_LIST_TR_POLY); part(2);
     lastHeader = nullptr;
     budget += kLayers;                      // a full scene never hides the displays
     if (layers) layers(cameraAxis, viewer);
+    if (drawMark >= 0) mark(drawMark);
     pvr_list_finish();
+    t0 = timer_us_gettime64();
+    handOver();
+    drawStats.held = timer_us_gettime64() - t0;
     pvr_scene_finish();
     drawStats.vertices = before + kLayers - budget;
 }

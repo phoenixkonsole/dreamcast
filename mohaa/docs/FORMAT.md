@@ -29,7 +29,7 @@ Statische Modelle: Eckpunkte der `.skd` brauchen die Achsentauschung
 
 ## Ausgabe des Konverters
 
-`map.dat` (nur das Bild): `MOH2`, Zahl der Abschnitte, Größe, 0, dann Tabelle
+`map.dat` (nur das Bild): `MOH3`, Zahl der Abschnitte, Größe, 0, dann Tabelle
 aus Kennung, Offset und Länge. Die Strukturen stehen in `sys/moh_map.h`. Baum,
 Sichtbarkeit und Kollision nimmt das Programm aus der Engine. `VERT` ist in
 Stücke zu 4096 Eckpunkten geteilt, eine Fläche liegt immer ganz in einem Stück.
@@ -39,6 +39,11 @@ Flächen in `FSRF`. Ein Eckpunkt in `FVRT` hat 10 Byte: Position in 1/32 relativ
 zu seinem Knochen, Texturkoordinaten, Richtung, Knochen. Hängt er an zwei
 Knochen, steht der zweite Anteil in `FXTR`. `FMAT` ordnet Shader den Materialien
 zu. Die Zahl der Eckpunkte sinkt über die Detailstufen, die in den `.skd` stehen.
+
+Für die Ferne haben Modelle (`Part`) und Figuren (`FSRF`) eine zweite, gröbere
+Liste von Ecken (`farIndexes`) gleich hinter der ersten. Sie benutzt dieselben
+Eckpunkte: bei Modellen die ersten `farVerts`, bei Figuren die, deren Knochen
+nicht das Bit 128 trägt.
 
 `LGRD`: das Lichtraster der Karte (Lumps 17 bis 19) in Schritten von 128 × 128 ×
 64 statt 32 Einheiten, je Säule nur der Bereich mit Licht.

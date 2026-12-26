@@ -131,11 +131,47 @@ bool ownCommand(const char *text) {
 }
 
 void placed(bool last) {
+    if (walkFilm) {                         // the log takes time, and nobody shall see that
+        if (last) printf("[moh] tour complete\n");
+        return;
+    }
     printf("[moh] %d surfaces, %d models, %d movers, %d figures, %d vertices, %d dropped\n",
            drawStats.surfaces, drawStats.models, drawStats.movers, drawStats.figures, drawStats.vertices, drawStats.dropped);
     MOH_Memory("place");
-    if (!walkFilm) { thd_sleep(500); waited = true; }
+    thd_sleep(500);
+    waited = true;
     if (last) printf("[moh] tour complete\n");
+}
+
+// 30 pictures a second, evenly: every one begins two pictures of the screen after
+// the last, and is handed over in the same 16 ms before the screen takes it. So a
+// step of the server may take longer without a jerk. What is too slow takes three.
+constexpr int64_t kScreen = 16683, kPhase = 13300, kOpen = 20600, kClosed = 36000,
+    kCatchUp = 11000;                   // in us; after the start: handed over from here, until here
+volatile uint64_t screenAt;
+uint64_t pictureBegan;
+unsigned late;                          // pictures that missed their time
+
+void screenBegins(uint32_t, void *) { screenAt = timer_us_gettime64(); }
+void waitUntil(uint64_t time) { while (timer_us_gettime64() < time) thd_pass(); }
+
+// Returns the time since the last picture.
+unsigned nextPicture() {
+    int64_t now = timer_us_gettime64(), wanted = pictureBegan + 2 * kScreen;
+    int64_t start = now > wanted + kCatchUp ? now : wanted, first = screenAt + kPhase;
+    int64_t steps = (start - first + kScreen / 2) / kScreen;    // in step with the screen
+    if (start < first - kScreen / 2) steps = 0;
+    start = first + steps * kScreen;
+    waitUntil(start);
+    int64_t passed = start - int64_t(pictureBegan);
+    pictureBegan = start;
+    return passed < 0 ? 0 : passed > 200000 ? 200000 : passed;
+}
+
+void handOver() {
+    int64_t used = timer_us_gettime64() - pictureBegan;
+    if (used > kClosed) ++late;
+    waitUntil(pictureBegan + kOpen);
 }
 
 Map map;
@@ -182,14 +218,16 @@ void *game(void *) {
     MOH_SamplePrint("loading");
 
     if (!tour) waitForStart("Press START");
-    uint64_t before = timer_us_gettime64(), since = before, forServer = 0, forPlayer = 0, forPicture = 0;
+    vblank_handler_add(screenBegins, nullptr);
+    thd_sleep(40);
+    pictureBegan = timer_us_gettime64();
+    uint64_t since = pictureBegan, forServer = 0, forPlayer = 0, forPicture = 0;
     unsigned left = 0;
     for (int frame = 1;; ++frame) {
+        unsigned passed = nextPicture();
         uint64_t now = timer_us_gettime64();
-        unsigned passed = now - before > 200000 ? 200000 : now - before;
         if (waited) passed = 20000;
         waited = false;
-        before = now;
         bool stopped = hudMenu(menuButtons() | menuKeys);
         menuKeys = 0;
         if (options.restart) arch_reboot();
@@ -205,16 +243,32 @@ void *game(void *) {
         uint64_t a = timer_us_gettime64();
         if (tour || !stopped) playMove(tour ? walkInput(passed * 1e-6f) : pad(passed * 1e-6f), svs.time + sv.timeResidual);
         uint64_t b = timer_us_gettime64();
-        viewFrame(map, sv.timeResidual / 50.f);
+        if (walkFilm) drawMark = pictureBegan / kScreen & 0xfffff;
+        viewFrame(map, sv.timeResidual / 50.f, handOver);
         uint64_t c = timer_us_gettime64();
-        forServer += a - now; forPlayer += b - a; forPicture += c - b;
+        static unsigned slowest, waits, sums[4], drops; 
+        if (c - now - drawStats.held > slowest) slowest = c - now - drawStats.held;
+        waits += drawStats.waited; drops += drawStats.dropped > 0;
+        for (int k = 0; k < 4; ++k) sums[k] += drawStats.part[k];
+#ifdef MOH_SAMPLE                               // the pictures that came too late, and why
+        static struct { int frame, server, player, picture; } bad[60];
+        static int bads;
+        if (int64_t(c - pictureBegan - drawStats.held) > kClosed && bads < 60) bad[bads++] = {frame, int(a - now), int(b - a), int(c - b - drawStats.held)};
+        if (frame % 300 == 0) { for (int i = 0; i < bads; ++i) printf("[late] %d %d %d %d\n", bad[i].frame, bad[i].server, bad[i].player, bad[i].picture); bads = 0; }
+        if (frame == MOH_SAMPLE) MOH_SampleReset();
+        if (frame == MOH_SAMPLE + 60) MOH_SamplePrint("running");
+#endif
+        forServer += a - now; forPlayer += b - a; forPicture += c - b - drawStats.held;
         if (frame % 300 == 0) {
             const playerState_t *ps = SV_GameClientNum(0);
             printf("[moh] 300 frames in %lu ms (server %lu, player %lu, picture %lu us each), at %d %d %d\n", (unsigned long)((c - since) / 1000), (unsigned long)(forServer / 300),
                    (unsigned long)(forPlayer / 300), (unsigned long)(forPicture / 300), int(ps->origin[0]), int(ps->origin[1]), int(ps->origin[2]));
+            printf("[moh] slowest %u us, waited %u us, corners: world %u, models %u, figures %u, light %u; %u pictures incomplete, %u late\n", slowest, waits / 300, sums[0] / 300, sums[1] / 300, sums[2] / 300, sums[3] / 300, drops, late);
+            late = 0;
+            slowest = waits = drops = 0; memset(sums, 0, sizeof(sums));
             since = c;
             forServer = forPlayer = forPicture = 0;
-            if (frame == 600) { MOH_SamplePrint("running"); MOH_Memory("running"); }
+            if (frame == 600) MOH_Memory("running");
         }
     }
 }

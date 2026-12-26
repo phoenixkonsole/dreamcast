@@ -123,20 +123,19 @@ void run(gentity_t *e, const dtiki_t *tiki, char **args, int count, bool onlySte
 // the animations an entity had at the last step
 struct Track { short entity, seen; short anim[MAX_FRAMEINFOS]; float time[MAX_FRAMEINFOS]; } tracks[96];
 constexpr int kHands = MAX_GENTITIES;
+byte trackOf[MAX_GENTITIES + 1];         // where in tracks, if it still is there
 
 void follow(gentity_t *e, dtiki_t *tiki, const frameInfo_t *frames, int number, int step) {
-    Track *t = nullptr, *empty = nullptr;
-    for (Track &k : tracks) {
-        if (k.seen && k.entity == number) { t = &k; break; }
-        if (!k.seen && !empty) empty = &k;
-    }
-    bool fresh = !t;
-    if (!t) {
+    Track *t = &tracks[trackOf[number]];
+    bool fresh = !t->seen || t->entity != number;
+    if (fresh) {
         bool any = false;
         for (int i = 0; i < MAX_FRAMEINFOS; ++i)
             if (frames[i].weight > 0 && frames[i].index >= 0 && frames[i].index < tiki->a->num_anims && tiki->a->animdefs[frames[i].index]->num_client_cmds) any = true;
-        if (!any || !empty) return;
-        t = empty;
+        if (!any) return;
+        for (t = tracks; t < tracks + ARRAY_LEN(tracks) && t->seen; ++t) ;
+        if (t == tracks + ARRAY_LEN(tracks)) return;
+        trackOf[number] = byte(t - tracks);
         t->entity = short(number);
         for (short &a : t->anim) a = -1;
     }

@@ -25,28 +25,56 @@ Place places[MAX_GENTITIES];
 const byte *visibleClusters;            // nullptr: everything
 bool sees(int cluster) { return cluster >= 0 && (!visibleClusters || visibleClusters[cluster >> 3] >> (cluster & 7) & 1); }
 
+// Who stands behind a wall is not drawn. A few looks per picture, each at another
+// point of a body. What just came into the picture counts as seen, and so does
+// everything near.
+struct Watch { int asked, seen; } people[MAX_GENTITIES], things[512];
+int turn, asking, looks;
+Vec eyes;
+
+bool seen(Watch &w, Vec low, Vec high) {
+    if (svs.time - w.asked > 300 || svs.time < w.asked) w.seen = svs.time;
+    w.asked = svs.time;
+    if (asking++ >= turn && looks > 0) {
+        --looks;
+        turn = asking;
+        auto any = [](float a, float b) { return a + (b - a) * (0.1f + 0.8f / 32768 * (rand() & 0x7fff)); };
+        vec3_t from = {eyes.x, eyes.y, eyes.z}, to = {any(low.x, high.x), any(low.y, high.y), any(low.z, high.z)};
+        if (CM_BoxSightTrace(from, to, vec3_origin, vec3_origin, 0, CONTENTS_SOLID, qfalse)) w.seen = svs.time;
+    }
+    return svs.time - w.seen < 450;
+}
+
+bool thingSeen(int number, Vec at, float radius) {
+    Vec d = at - eyes;
+    if (number >= 512 || radius > 200 || dot(d, d) < 400 * 400) return true;
+    float r = radius * 0.6f;
+    return seen(things[number], {at.x - r, at.y - r, at.z}, {at.x + r, at.y + r, at.z + r});
+}
+
 void world(const Map &map, Vec eye) {
     vec3_t at = {eye.x, eye.y, eye.z};
     int cluster = CM_LeafCluster(CM_PointLeafnum(at));
     visibleClusters = cluster < 0 || !cm.vised ? nullptr : CM_ClusterPVS(cluster);
-    int stack[128], depth = 0;
-    stack[depth++] = 0;
+    struct { int node, sides; } stack[128];
+    int depth = 0;
+    stack[depth++] = {0, kAllSides};
     while (depth) {
-        int n = stack[--depth];
+        int n = stack[--depth].node, sides = stack[depth].sides;
         if (n >= 0) {
-            if (!drawBoxInside(map.nodes[n].low, map.nodes[n].high)) continue;
-            if (depth < 126) { stack[depth++] = cm.nodes[n].children[0]; stack[depth++] = cm.nodes[n].children[1]; }
+            if ((sides = drawBoxSides(map.nodes[n].low, map.nodes[n].high, sides)) < 0) continue;
+            if (depth < 126) { stack[depth++] = {cm.nodes[n].children[0], sides}; stack[depth++] = {cm.nodes[n].children[1], sides}; }
             continue;
         }
         const cLeaf_t &leaf = cm.leafs[-1 - n];
         const LeafBox &box = map.leafs[-1 - n];
-        if (!sees(leaf.cluster) || !drawBoxInside(box.low, box.high)) continue;
-        for (int i = 0; i < leaf.numLeafSurfaces; ++i) drawSurface(cm.leafsurfaces[leaf.firstLeafSurface + i]);
+        if (!sees(leaf.cluster) || (sides = drawBoxSides(box.low, box.high, sides)) < 0) continue;
+        for (int i = 0; i < leaf.numLeafSurfaces; ++i) drawSurface(cm.leafsurfaces[leaf.firstLeafSurface + i], sides);
         for (int i = 0; i < leaf.numLeafTerrains; ++i) {
             const cTerrain_t *t = cm.leafterrains[leaf.firstLeafTerrain + i];
-            if (t) drawSurface(map.info[0].terrain + int(t - cm.terrain));
+            if (t) drawSurface(map.info[0].terrain + int(t - cm.terrain), sides);
         }
-        for (int i = 0; i < box.models; ++i) drawPlaced(map.leafModels[box.model + i]);
+        for (int i = 0; i < box.models; ++i) drawPlaced(map.leafModels[box.model + i], thingSeen);
     }
 }
 
@@ -89,7 +117,7 @@ int materialOf(const Map &map, dtikisurface_t &s, int skin) {
 }
 
 // A figure with everything it carries. "axis" without the scale.
-void figure(const Map &map, gentity_t *e, dtiki_t *tiki, const Pose &pose, const byte *hidden, const Vec axis[3], Vec at, float scale, const float light[3], bool near, float part) {
+void figure(const Map &map, gentity_t *e, dtiki_t *tiki, const Pose &pose, const byte *hidden, const Vec axis[3], Vec at, float scale, const float light[3], bool near, float part, bool coarse = false) {
     skeletor_c *skeletor = static_cast<skeletor_c *>(TIKI_GetSkeletor(tiki, ENTITYNUM_NONE));
     TIKI_SetPoseInternal(skeletor, pose.frames, pose.tags, pose.turns, pose.action);
     float size = scale * tiki->load_scale;
@@ -98,7 +126,7 @@ void figure(const Map &map, gentity_t *e, dtiki_t *tiki, const Pose &pose, const
     int bones = drawBones(count);
     if (bones >= 0) {
         uint32_t done[TIKI_MAX_BONES / 32 + 1] = {};
-        drawFigure(big, at + big[0] * tiki->load_origin[0] + big[1] * tiki->load_origin[1] + big[2] * tiki->load_origin[2], near);
+        drawFigure(big, at + big[0] * tiki->load_origin[0] + big[1] * tiki->load_origin[1] + big[2] * tiki->load_origin[2], near, coarse);
         for (int m = 0; m < tiki->numMeshes; ++m) {
             const skelHeaderGame_t *mesh = TIKI_GetSkel(tiki->mesh[m]);
             int16_t &known = figures[tiki->mesh[m]];
@@ -154,7 +182,7 @@ void figure(const Map &map, gentity_t *e, dtiki_t *tiki, const Pose &pose, const
         if (h == heldPlaces + 40) h = oldest;
         *h = {held[i].number, svs.time, {held[i].number, c->tiki, {own[0], own[1], own[2]}, place, c->s.scale * scale, near}};
         const Pose p = {c->s.frameInfo, c->s.bone_tag, c->s.bone_quat, c->s.actionWeight};
-        figure(map, c, c->tiki, p, c->s.surfaces, own, place, c->s.scale * scale, light, near, part);
+        figure(map, c, c->tiki, p, c->s.surfaces, own, place, c->s.scale * scale, light, near, part, coarse);
     }
 }
 
@@ -178,19 +206,23 @@ void entities(const Map &map, float part) {
         vec3_t at, turn, axis[3];
         now(i, e, part, at, turn);
         Vec middle{at[0] + (e->r.mins[0] + e->r.maxs[0]) / 2, at[1] + (e->r.mins[1] + e->r.maxs[1]) / 2, at[2] + (e->r.mins[2] + e->r.maxs[2]) / 2};
-        vec3_t size;
-        VectorSubtract(e->r.maxs, e->r.mins, size);
-        float radius = VectorLength(size) * (turn[0] || turn[1] || turn[2] ? 1 : 0.5f);
+        vec3_t box;
+        VectorSubtract(e->r.maxs, e->r.mins, box);
+        float radius = VectorLength(box) * (turn[0] || turn[1] || turn[2] ? 1 : 0.5f);
         if (!e->r.bmodel) radius = fmaxf(radius, e->tiki->radius * e->s.scale) + 24;
         if (!drawBallInside(middle, radius)) continue;
         AnglesToAxis(turn, axis);
         const Vec a[3] = {vec(axis[0]), vec(axis[1]), vec(axis[2])};
         if (e->r.bmodel) { drawMover(e->s.modelindex, a, vec(at)); continue; }
         if (!e->tiki->a || !e->tiki->numMeshes) continue;
+        const float size = drawSize(middle, fmaxf(e->tiki->radius * e->s.scale, 8));
+        if (size < 2) continue;
+        Vec away = middle - eyes;
+        if (dot(away, away) > 400 * 400 && !seen(people[i], vec(e->r.absmin), vec(e->r.absmax))) continue;
         float light[3];
         map.lightAt({at[0], at[1], at[2] + 32}, light);
         const Pose p = {e->s.frameInfo, e->s.bone_tag, e->s.bone_quat, e->s.actionWeight};
-        figure(map, e, e->tiki, p, e->s.surfaces, a, vec(at), e->s.scale, light, false, part);
+        figure(map, e, e->tiki, p, e->s.surfaces, a, vec(at), e->s.scale, light, false, part, size < 40);
     }
 }
 
@@ -341,7 +373,7 @@ void viewKick(const char *const *a, int n) {
     for (int i = 0; i < 2; ++i) playKick[i] = fmaxf(-f(7 + i), fminf(f(7 + i), playKick[i]));
 }
 
-void viewFrame(const Map &map, float part) {
+void viewFrame(const Map &map, float part, void (*handOver)()) {
     const playerState_t *ps = SV_GameClientNum(0);
     Camera c;
     static float height, phase, swing;
@@ -375,6 +407,10 @@ void viewFrame(const Map &map, float part) {
         k = k > 0 ? fmaxf(0, k - back) : fminf(0, k + back);
     }
     drawBegin(map, c);
+    eyes = c.eye;
+    if (turn >= asking) turn = 0;
+    asking = 0;
+    looks = 8;
     world(map, c.eye);
     entities(map, part);
     if (!(ps->pm_flags & PMF_CAMERA_VIEW)) {
@@ -382,5 +418,5 @@ void viewFrame(const Map &map, float part) {
         drawHands(map, ps, c, {sideways * 0.1f + speed * -0.004f, sideways + speed * 0.003f, sinf(2 * phase + 1.26f) * swing * 0.003f - speed * 0.008f}, seconds);
     }
     passed = seconds;
-    drawEnd(layers);
+    drawEnd(layers, handOver);
 }

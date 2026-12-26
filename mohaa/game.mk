@@ -69,12 +69,19 @@ dc_CXX   := kos-c++
 dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
-dc_OPT   ?= -Os -fstack-usage
+dc_OPT   ?= -Os -fno-math-errno -fstack-usage
 dc_COPT  := -fno-unwind-tables -fno-asynchronous-unwind-tables
 dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_walk moh_map moh_draw moh_view moh_sound moh_effects moh_hud moh_events moh_dc moh_sample
 $(eval $(call platform,host))
 $(eval $(call platform,bake))
 $(eval $(call platform,dc))
+
+# What runs for every corner of the picture is made for speed, not for size.
+$(OUT)/dc/sys/moh_draw.o: dc_OPT := -O2 -ffast-math -finline-functions -finline-limit=400
+$(OUT)/dc/sys/moh_view.o $(OUT)/dc/sys/moh_map.o: dc_OPT := -O2 -fno-math-errno -finline-functions
+# And what the game does most: hits against the map, boxes, bones.
+FAST := main/qcommon/cm_trace.c main/qcommon/cm_test.c main/qcommon/cm_patch.c main/qcommon/cm_fencemask.c main/server/sv_world.c main/qcommon/q_math.c game/fgame/g_phys.cpp game/fgame/animate.cpp game/fgame/g_utils.cpp
+$(FAST:%=$(OUT)/dc/%.o) $(patsubst %,$(OUT)/dc/main/%.o,$(filter skeletor/%,$(MAIN))): dc_OPT := -O2 -fno-math-errno
 
 $(OUT)/host/mohgame: $(host_ALL)
 	g++ -m32 -no-pie -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm

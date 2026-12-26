@@ -11,6 +11,7 @@ contains data of the game: keep it to yourself, it is not in this repository.
 Needs Python 3 with numpy and Pillow. Format of the files: mohaa/docs/FORMAT.md
 """
 import collections
+import heapq
 import concurrent.futures
 import io
 import os
@@ -127,39 +128,60 @@ class Textures:
 
 
 def strips(triangles):
-    """Greedy triangle strips. Winding is kept: every strip starts even."""
+    """Triangle strips. Winding is kept: every strip starts even. Lonely triangles
+    go first; where a strip would end, one corner again may turn it (a new strip costs two)."""
     tris = [tuple(int(v) for v in t) for t in triangles if len(set(int(v) for v in t)) == 3]
     edges = collections.defaultdict(list)
     for n, (a, b, c) in enumerate(tris):
         for u, v, w in ((a, b, c), (b, c, a), (c, a, b)):
             edges[u, v].append((n, w))
-    used = [False] * len(tris)
+    beside = [[m for u, v in ((a, b), (b, c), (c, a)) for m, _ in edges.get((v, u), ())] for a, b, c in tris]
 
-    def walk(start, turn, mark):
-        a, b, c = (tris[start][turn:] + tris[start][:turn])
-        strip, seen, odd = [a, b, c], {start}, True
-        while True:
-            # the next triangle holds the last edge in the opposite direction
-            edge = (strip[-1], strip[-2]) if not odd else (strip[-2], strip[-1])
-            edge = (edge[1], edge[0])
-            found = next(((n, w) for n, w in edges.get(edge, ()) if not used[n] and n not in seen), None)
-            if not found:
-                break
-            seen.add(found[0])
-            strip.append(found[1])
-            odd = not odd
-        if mark:
-            for n in seen:
-                used[n] = True
-        return strip
+    def run(lonely, turning):
+        used = [False] * len(tris)
+        degree = [len(b) for b in beside]
 
-    result = []
-    for n in range(len(tris)):
-        if used[n]:
-            continue
-        turn = max(range(3), key=lambda t: len(walk(n, t, False)))
-        result.append(walk(n, turn, True))
-    return result
+        def follow(edge, seen):
+            return min(((degree[n], n, w) for n, w in edges.get(edge, ()) if not used[n] and n not in seen), default=None)
+
+        def walk(start, turn):
+            strip, seen = list(tris[start][turn:] + tris[start][:turn]), {start}
+            while True:
+                a, b, c = strip[-3:]
+                odd = len(strip) % 2            # the last triangle was an even one
+                found = follow((c, b) if odd else (b, c), seen)
+                if turning and not found and len(strip) > 3 and a != c:
+                    found = follow((a, c) if odd else (c, a), seen)
+                    if found:
+                        strip[-1:] = [a, c]
+                if not found:
+                    return strip, seen
+                seen.add(found[1])
+                strip.append(found[2])
+
+        heap = [(degree[n] if lonely else 0, n) for n in range(len(tris))]
+        heapq.heapify(heap)
+        result = []
+        while heap:
+            d, n = heapq.heappop(heap)
+            if used[n] or (lonely and d != degree[n]):
+                continue
+            strip, seen = max((walk(n, t) for t in range(3)), key=lambda r: 2 * len(r[1]) - len(r[0]))
+            result.append(strip)
+            for m in seen:
+                used[m] = True
+            for m in seen:
+                for k in beside[m]:
+                    if not used[k]:
+                        degree[k] -= 1
+                        heapq.heappush(heap, (degree[k] if lonely else 0, k))
+        return result
+    return min((run(lonely, turning) for lonely in (True, False) for turning in (True, False)), key=lambda r: sum(map(len, r)))
+
+
+def marked(runs):
+    """One list, 0x8000 at the end of every strip."""
+    return [k | (0x8000 if n == len(s) - 1 else 0) for s in runs for n, k in enumerate(s)]
 
 
 def strip_triangles(strip):
@@ -206,8 +228,7 @@ class Geometry:
         v['t'] = np.rint(uv * 256)
         v['l'] = np.clip(np.rint(light * 65536), 0, 65535)
         v['c'] = pvrtex.pack(np.concatenate([colour, np.full((len(pos), 1), 255)], 1), pvrtex.RGB565)
-        runs = strips(triangles)
-        index = [k | (0x8000 if n == len(s) - 1 else 0) for s in runs for n, k in enumerate(s)]
+        index = marked(strips(triangles))
         if not index:
             self.surfaces.append(None)
             return
@@ -300,6 +321,9 @@ def reduce_mesh(index, collapse, target):
     return index[good]
 
 
+STATIC = 900        # vertices of a model at most
+
+
 def static_models(files, bsp, textures, limit=500):
     """Meshes once, then every placement with its light."""
     meshes, parts, verts, indexes = {}, [], [], []
@@ -316,29 +340,37 @@ def static_models(files, bsp, textures, limit=500):
                 if path not in files or files.read(path)[:4] != b'SKMD':
                     skipped[f'{name}: {path}'] += 1
                     continue
-                _, surfaces = skel.read_skd(files.read(path))
-                for surface, tris, points in surfaces:
+                data = files.read(path)
+                count = sum(len(s[2]) for s in skel.read_skd(data)[1])
+                fine = min(count, STATIC)
+                for (surface, tris, points), (_, coarse, _) in zip(figures.level(data, fine), figures.level(data, fine * figures.COARSE)):
+                    # first the corners of the coarse picture, for the distance
+                    order = np.concatenate([np.unique(coarse), np.setdiff1d(tris, coarse)]).astype(int)
+                    renumber = np.zeros(len(points), int)
+                    renumber[order] = np.arange(len(order))
                     pos = np.array([p[2][0][2:] for p in points])[:, [2, 0, 1]] * tik['scale'] + tik['origin']
-                    groups.append((surface, tris, pos, np.array([p[1] for p in points]), total))
+                    groups.append((surface, renumber[tris], renumber[coarse], pos[order], np.array([p[1] for p in points])[order], order + total))
                     total += len(points)
             if groups:
                 start = len(parts)
-                for surface, tris, pos, uv, base in groups:
+                base = 0
+                for surface, tris, coarse, pos, uv, order in groups:
                     material = textures.get(tik['surfaces'].get(surface.lower(), surface))
-                    runs = strips(tris)
-                    index = [k | (0x8000 if n == len(s) - 1 else 0) for s in runs for n, k in enumerate(s)]
-                    parts.append(struct.pack('<2I4H', nverts, nindexes, len(pos), len(index), material, base))
+                    index, far = (marked(strips(t)) for t in (tris, coarse))
+                    parts.append(struct.pack('<2I6H', nverts, nindexes, len(pos), len(index), material, base, len(np.unique(coarse)), len(far)))
+                    index += far
+                    base += len(pos)
                     verts.append(np.concatenate([pos, uv], 1).astype('<f4'))
                     indexes.append(np.array(index, '<u2'))
                     nverts += len(pos)
                     nindexes += len(index)
-                points = np.concatenate([g[2] for g in groups])
-                meshes[name] = (start, len(parts) - start, float(np.linalg.norm(points, axis=1).max()), total)
+                points = np.concatenate([g[3] for g in groups])
+                meshes[name] = (start, len(parts) - start, float(np.linalg.norm(points, axis=1).max()), total, np.concatenate([g[5] for g in groups]))
         mesh = meshes[name]
         if mesh is None:
             placed.append(struct.pack('<12f2Hf2I', *([0.0] * 12), 0, 0, 0.0, 0, 0))
             continue
-        start, number_parts, radius, total = mesh
+        start, number_parts, radius, total, order = mesh
         x, y, z, pitch, yaw, roll, scale = place
         scale = scale or 1.0
         cp, sp = np.cos(np.radians(pitch)), np.sin(np.radians(pitch))
@@ -351,8 +383,8 @@ def static_models(files, bsp, textures, limit=500):
         if number != total:
             skipped[f'light of {name}: {number} instead of {total}'] += 1
             raw = np.full((total, 3), 128.0)
-        raw = brighten(raw, 255)
-        light.append(pvrtex.pack(np.concatenate([raw, np.full((total, 1), 255)], 1), pvrtex.RGB565))
+        raw = brighten(raw[order], 255)
+        light.append(pvrtex.pack(np.concatenate([raw, np.full((len(raw), 1), 255)], 1), pvrtex.RGB565))
         placed.append(struct.pack('<12f2Hf2I', *turn.T.reshape(-1), x, y, z, start, number_parts, radius * scale,
                                   sum(len(l) for l in light[:-1]), 0))
     join = lambda parts, t: np.concatenate(parts).astype(t).tobytes() if parts else b''
@@ -428,7 +460,7 @@ def main():
     names, first_terrain, count = world(bsp, textures, geometry, pages)
     models, skipped = static_models(files, bsp, textures)
     log = open(sys.argv[4], encoding='latin1').read() if len(sys.argv) == 5 else ''
-    bodies = figures.build(files, log, textures, strips)
+    bodies = figures.build(files, log, textures, lambda t: marked(strips(t)))
     whole = struct.unpack_from('<6f', bsp.models)
     grid = figures.light_grid(bsp.gridcolours, bsp.gridoffsets, bsp.griddata, whole[:3], whole[3:], brighten)
     faces = sky(files, textures, bsp, names)
@@ -460,7 +492,7 @@ def main():
     for tag, data in sections:
         table += struct.pack('<4s2I', tag.encode(), base + len(body), len(data))
         body += data + bytes(-len(data) % 32)
-    head = struct.pack('<4s3I', b'MOH2', len(sections), base + len(body), 0) + table
+    head = struct.pack('<4s3I', b'MOH3', len(sections), base + len(body), 0) + table
     sprites.screens(files, sys.argv[3])
     with open(os.path.join(sys.argv[3], 'map.dat'), 'wb') as f:
         f.write(head + bytes(base - len(head)) + body)

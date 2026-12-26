@@ -67,7 +67,14 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 | Töne im Speicher des Soundchips | 333 Töne, 1,87 von 1,90 MB |
 | Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
 | Ein Spielschritt (20 je Sekunde) | etwa 5 bis 10 ms |
-| Bilder je Sekunde beim Gehen | etwa 33 |
+| Ein Bild | etwa 9 bis 17 ms, in dichten Kämpfen bis 28 ms |
+| Bilder je Sekunde | fest 30; im Dorf 0 bis 6 von 300 zu spät, in den dichtesten Kämpfen bis 59 |
+
+Das Bild kommt immer nach zwei Bildschirmbildern. Was zu spät ist, dauert drei;
+`late` in der Ausgabe zählt es. Ferne Modelle und Figuren haben weniger Dreiecke,
+was hinter Wänden steht, wird nicht gezeichnet (8 Sichtproben je Bild). Fehlt
+Platz für das Licht einer Wand, bekommt sie das Licht ihrer Ecken. Auf echter
+Hardware ist das alles noch nicht gemessen.
 
 Der Speicher ist fast voll. Die Bewegungen teilen sich deshalb einen festen Platz
 von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
@@ -75,12 +82,14 @@ und liest sie bei Bedarf wieder.
 
 Werkzeuge: `tools/tour.sh` spielt eine Test-Disc in Flycast und macht Bilder,
 mit `SOUND=1` nimmt es auch den Ton auf, mit `VIDEO=1` das Bild als Film.
+`tools/steady.py` setzt die Bilder des Films an ihre Zeit im Spiel (`: film` in
+`walk.txt` schreibt sie unten ins Bild), ohne die Aussetzer der Aufnahme.
 Das Spiel spielt dabei von selbst nach den Schritten in `walk.txt` auf der Disc
 (gehen, zielen, kämpfen; siehe `sys/moh_walk.h`). Auf dem PC nimmt `mohgame` sie
 aus der Datei in `MOH_WALK`, `MOH_ANIMS` setzt dort den Platz der Bewegungen in
 Bytes. Der PC hat keinen Ton, Skripte, die auf ein Tonende warten (Sprengladung),
 bleiben dort stehen. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton.
-`make -f game.mk dc EXTRA=-DMOH_SAMPLE` misst, wo die Rechenzeit bleibt,
+`make -f game.mk dc EXTRA=-DMOH_SAMPLE=540` misst, wo die Rechenzeit bleibt,
 `tools/samples.py` wertet es aus.
 
 Bekannte Einschränkungen: Der Himmel wird nur ohne Nebel gezeichnet. Laub und

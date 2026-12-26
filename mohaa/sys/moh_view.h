@@ -11,4 +11,4 @@ bool viewPlace(int entity, Source &to);
 void viewKick(const char *const *args, int count);      // "viewkick" of a weapon
 bool viewSees(int entity);                      // in the visible part of the map
 bool viewTag(Source &from, const char *tag);    // moves to a tag of the model
-void viewFrame(const Map &map, float part);     // part of a step since then, 0..1
+void viewFrame(const Map &map, float part, void (*handOver)());     // part of a step since then, 0..1
