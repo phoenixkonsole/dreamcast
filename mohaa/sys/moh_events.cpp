@@ -13,6 +13,7 @@
 #include "moh_sound.h"
 #include "moh_view.h"
 #include "moh_effects.h"
+#include "moh_play.h"
 
 extern "C" qboolean MOH_NextMessageValue(int *value);
 
@@ -67,7 +68,7 @@ void groundSound(const char *start, const gentity_t *e, float volume, bool ladde
         to[2] -= 64;
     }
     trace_t t;
-    SV_Trace(&t, from, low, high, to, e->s.number, e->s.number ? MASK_MONSTERSOLID : MASK_PLAYERSOLID, qfalse, qfalse);
+    SV_Trace(&t, from, low, high, to, e->s.number, e->s.number >= playCount ? MASK_MONSTERSOLID : MASK_PLAYERSOLID, qfalse, qfalse);
     if (t.fraction == 1) return;
     const char *what = surfaceName(t.surfaceFlags);
     if (SV_PointContents(t.endpos, -1) & MASK_WATER) {
@@ -96,7 +97,7 @@ void run(gentity_t *e, const dtiki_t *tiki, char **args, int count, bool onlySte
     if (!onlySteps && count > 1) {
         if (!Q_stricmp(what, "viewkick")) {
             const gentity_t *g = SV_GentityNum(e->s.number);        // the weapon in the hands of the player
-            if (g->s.parent == 0) viewKick(args, count);
+            if (g->s.parent >= 0 && g->s.parent < playCount) viewKick(g->s.parent, args, count);
             return;
         }
         if (!Q_stricmp(what, "sound")) { playAlias(tiki, args[1], e->s.number, middle(e)); return; }
@@ -122,8 +123,8 @@ void run(gentity_t *e, const dtiki_t *tiki, char **args, int count, bool onlySte
 
 // the animations an entity had at the last step
 struct Track { short entity, seen; short anim[MAX_FRAMEINFOS]; float time[MAX_FRAMEINFOS]; } tracks[96];
-constexpr int kHands = MAX_GENTITIES;
-byte trackOf[MAX_GENTITIES + 1];         // where in tracks, if it still is there
+constexpr int kHands = MAX_GENTITIES;       // of player n: this + n
+byte trackOf[MAX_GENTITIES + kPlayers];         // where in tracks, if it still is there
 
 void follow(gentity_t *e, dtiki_t *tiki, const frameInfo_t *frames, int number, int step) {
     Track *t = &tracks[trackOf[number]];
@@ -150,7 +151,7 @@ void follow(gentity_t *e, dtiki_t *tiki, const frameInfo_t *frames, int number, 
             const dtikianimdef_t *def = tiki->a->animdefs[number];
             for (int k = 0; k < def->num_client_cmds; ++k) {
                 const dtikicmd_t &c = def->client_cmds[k];
-                if (c.num_args && fits(c.frame_num)) run(e, tiki, c.args, c.num_args, number != kHands && e->s.number == 0, number == kHands);
+                if (c.num_args && fits(c.frame_num)) run(e, tiki, c.args, c.num_args, number < kHands && e->s.number < playCount, number >= kHands);
             }
         };
         if (old >= 0 && old != anim && old < tiki->a->num_anims) commands(old, [](int n) { return n == TIKI_FRAME_EXIT; });
@@ -173,13 +174,19 @@ void follow(gentity_t *e, dtiki_t *tiki, const frameInfo_t *frames, int number, 
 // "autosteps": a foot of the skeleton comes down
 byte feet[MAX_GENTITIES];
 
-void steps(gentity_t *e, Vec ears) {
+struct Listeners { Ears ears[kPlayers]; int count; };
+
+bool nearOne(const Listeners &l, Vec at, float far) {
+    for (int i = 0; i < l.count; ++i) { Vec d = at - l.ears[i].at; if (dot(d, d) <= far * far) return true; }
+    return false;
+}
+
+void steps(gentity_t *e, const Listeners &ears) {
     dtiki_t *tiki = e->tiki;
     int flags = 0;
     for (const frameInfo_t &f : e->s.frameInfo) if (f.weight > 0 && f.index >= 0 && f.index < tiki->a->num_anims) flags |= tiki->a->animdefs[f.index]->flags;
     byte &down = feet[e->s.number];
-    Vec d = vec(e->s.origin) - ears;
-    if (!(flags & TAF_AUTOSTEPS) || !(flags & TAF_AUTOSTEPS_RUNNING) || dot(d, d) > 1500 * 1500) { down = 3; return; }    // walking is silent
+    if (!(flags & TAF_AUTOSTEPS) || !(flags & TAF_AUTOSTEPS_RUNNING) || !nearOne(ears, vec(e->s.origin), 1500)) { down = 3; return; }    // walking is silent
     TIKI_SetPoseInternal(TIKI_GetSkeletor(tiki, ENTITYNUM_NONE), e->s.frameInfo, e->s.bone_tag, e->s.bone_quat, e->s.actionWeight);
     for (int side = 0; side < 2; ++side) {
         int foot = TIKI_Tag_NameToNum(tiki, side ? "Bip01 L Foot" : "Bip01 R Foot");
@@ -194,7 +201,7 @@ void steps(gentity_t *e, Vec ears) {
 
 dtiki_t *started[MAX_GENTITIES];
 
-void animations(Vec ears) {
+void animations(const Listeners &ears) {
     static short step;
     if (++step <= 0) step = 1;
     for (int i = 0; i < ge->num_entities; ++i) {
@@ -209,7 +216,7 @@ void animations(Vec ears) {
         steps(e, ears);
     }
     dtiki_t *tiki;
-    if (const frameInfo_t *frames = viewHands(tiki)) follow(SV_GentityNum(0), tiki, frames, kHands, step);
+    for (int n = 0; n < playCount; ++n) if (const frameInfo_t *frames = viewHands(n, tiki)) follow(SV_GentityNum(n), tiki, frames, kHands + n, step);
     for (Track &t : tracks) if (t.seen != step) t.seen = 0;
     for (Later &l : later) if (l.count && svs.time >= l.time) {
         gentity_t *e = SV_GentityNum(l.entity);
@@ -290,13 +297,15 @@ void bullet(Vec from, Vec to, int large, const Vec *barrel) {
         hit(vec(t.endpos), vec(t.plane.normal), large, t.contents & CONTENTS_WATER ? "puddle" : surfaceName(t.surfaceFlags));
     if (barrel) effectTracer(*barrel, t.fraction < 1 ? vec(t.endpos) : to);
     // it whistles when it passes close by
-    const playerState_t *ps = SV_GameClientNum(0);
-    Vec ears{ps->origin[0], ps->origin[1], ps->origin[2] + ps->viewheight}, d = ears - from;
-    float along = dot(d, way);
-    if (along <= 128 || along >= length - 128) return;
-    Vec closest = from + way * along;
-    d = closest - ears;
-    if (dot(d, d) < 255 * 255) playAlias(nullptr, "snd_b_zing", ENTITYNUM_NONE, closest);
+    for (int n = 0; n < playCount; ++n) {
+        const playerState_t *ps = SV_GameClientNum(n);
+        Vec ears{ps->origin[0], ps->origin[1], ps->origin[2] + ps->viewheight}, d = ears - from;
+        float along = dot(d, way);
+        if (along <= 128 || along >= length - 128) continue;
+        Vec closest = from + way * along;
+        d = closest - ears;
+        if (dot(d, d) < 255 * 255) { playAlias(nullptr, "snd_b_zing", ENTITYNUM_NONE, closest); break; }
+    }
 }
 
 // g_protocol of the demo is older than the message numbers of the source
@@ -372,9 +381,16 @@ const char *soundName(int index) {
 }
 
 void sounds() {
-    client_t *c = &svs.clients[0];
-    for (int i = 0; i < c->number_of_server_sounds; ++i) {
-        const server_sound_t &s = c->server_sounds[i];
+    // The server tells every player. Told to all, it sounds once.
+    const client_t *one = &svs.clients[0];
+    auto same = [](const server_sound_t &a, const server_sound_t &b) {
+        return a.entity_number == b.entity_number && a.channel == b.channel && a.stop_flag == b.stop_flag && (a.stop_flag || a.sound_index == b.sound_index);
+    };
+    for (int n = 0; n < playCount; ++n) for (int i = 0; i < svs.clients[n].number_of_server_sounds; ++i) {
+        const server_sound_t &s = svs.clients[n].server_sounds[i];
+        bool told = false;
+        for (int k = 0; n && k < one->number_of_server_sounds && !told; ++k) told = same(s, one->server_sounds[k]);
+        if (told) continue;
         int entity = s.entity_number & (MAX_GENTITIES - 1);
         if (s.stop_flag) { soundStop(entity, s.channel); continue; }
 #ifdef MOH_SOUNDLOG
@@ -383,7 +399,7 @@ void sounds() {
         soundStart(soundName(s.sound_index), {entity, s.channel, entity == ENTITYNUM_NONE ? vec(s.origin) : middle(SV_GentityNum(entity)), s.volume, s.min_dist, s.maxDist, s.pitch},
                    s.entity_number & S_FLAG_DO_CALLBACK);
     }
-    c->number_of_server_sounds = 0;
+    for (int n = 0; n < playCount; ++n) svs.clients[n].number_of_server_sounds = 0;
     for (int i = 0; i < ge->num_entities; ++i) {
         const gentity_t *e = SV_GentityNum(i);
         if (!e->inuse || !e->s.loopSound || (e->r.svFlags & SVF_NOCLIENT)) continue;
@@ -399,19 +415,23 @@ void eventsTick() {
     static bool told;
     if (!told) { told = true; AliasList_t *g = Alias_GetGlobalList(); printf("[sound] %d names\n", g ? g->num_in_list : -1); }
 #endif
-    const playerState_t *ps = SV_GameClientNum(0);
-    bool camera = ps->pm_flags & PMF_CAMERA_VIEW;
-    Vec ears = camera ? vec(ps->camera_origin) : Vec{ps->origin[0], ps->origin[1], ps->origin[2] + ps->viewheight};
-    static bool ground = true;
-    static int landed;
-    if (ground != bool(ps->walking)) {
-        ground = ps->walking;
-        if (ground || svs.time > landed) groundSound(ground ? "snd_landing_" : "snd_step_", SV_GentityNum(0), 1, false);
-        if (!ground) landed = svs.time + 200;
+    Listeners ears = {{}, playCount};
+    static struct { bool air; int landed; } feet[kPlayers];
+    for (int n = 0; n < playCount; ++n) {
+        const playerState_t *ps = SV_GameClientNum(n);
+        bool camera = ps->pm_flags & PMF_CAMERA_VIEW;
+        ears.ears[n] = {camera ? vec(ps->camera_origin) : Vec{ps->origin[0], ps->origin[1], ps->origin[2] + ps->viewheight}, camera ? ps->camera_angles[YAW] : ps->viewangles[YAW]};
+        auto &f = feet[n];
+        if (ps->pm_flags & PMF_SPECTATING) { f.air = false; continue; }
+        if (f.air == bool(ps->walking)) {
+            f.air = !ps->walking;
+            if (!f.air || svs.time > f.landed) groundSound(f.air ? "snd_step_" : "snd_landing_", SV_GentityNum(n), 1, false);
+            if (f.air) f.landed = svs.time + 200;
+        }
     }
     sounds();
     animations(ears);
     messages();
     effectsTick();
-    soundTick(ears, camera ? ps->camera_angles[YAW] : ps->viewangles[YAW]);
+    soundTick(ears.ears, ears.count);
 }

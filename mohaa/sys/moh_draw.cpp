@@ -15,9 +15,10 @@ DrawStats drawStats;
 int (*drawMark)();
 
 namespace {
-constexpr float kNear = 4, kWidth = 640, kHeight = 480;
-constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 64, kMaxBones = 1100, kMaxParts = 160, kVertexBuffer = 1472 * 1024;
-constexpr int kHeaders = 1500, kLayers = 1500;     // parts of it: headers, and vertices kept for effects and displays
+constexpr float kNear = 4;
+constexpr int kViews = 4;
+constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 128, kMaxBones = 1600, kMaxParts = 256, kVertexBuffer = 1472 * 1024;
+constexpr int kHeaders = 1500, kMoreHeaders = 700, kLayers = 1500;     // parts of it: headers, and vertices kept for effects and displays
 constexpr float kCoarseModel = 60;      // points on the screen: smaller models get the coarse picture
 constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
 
@@ -48,6 +49,7 @@ int partCount, boneCount;
 float nearBy = kNear, depth = 1;        // for the weapon in the hands
 Vec normals[256];
 const Map *scene;
+int boneRoom;
 Vec viewer;
 int16_t *first;                         // per material: chain of surfaces
 uint32_t *surfaceFrame, *modelFrame;    // the last one that showed it; surfaces: times two, 1: flat, seen from one side
@@ -59,6 +61,53 @@ const void *lastHeader;
 float focus;                            // points on the screen for one unit at distance one
 float farAway;
 matrix_t camera __attribute__((aligned(32)));
+
+// What belongs to one of the views. The variables above are those of the open one.
+struct View {
+    matrix_t camera;
+    Vec viewer, axis[3];
+    float focus;
+    Part2D part;
+    int16_t *first;
+    int surfaces[2], models[2], parts[2];       // from, to
+    int budget, forLight;
+} views[kViews] __attribute__((aligned(32)));
+int viewCount = 1, viewNow = -1;
+Part2D area = {0, 0, 640, 480};
+int16_t *firsts;                        // of all views
+uint32_t clipBits;                      // "only inside of the rectangle", for every header
+float cornerX, cornerY;                 // of the view, for pictures on the screen
+
+void closeView() {
+    if (viewNow < 0) return;
+    View &v = views[viewNow];
+    v.surfaces[1] = visibleCount; v.models[1] = modelCount; v.parts[1] = partCount;
+    viewNow = -1;
+}
+
+// Takes up a view again to draw it; its rectangle goes to every list anew.
+void enter(int number) {
+    const View &v = views[number];
+    memcpy(camera, v.camera, sizeof(camera));
+    viewer = v.viewer;
+    memcpy(cameraAxis, v.axis, sizeof(cameraAxis));
+    focus = v.focus;
+    first = v.first;
+    budget = v.budget;
+    forLight = v.forLight;
+    area = v.part;
+    viewNow = number;
+}
+void leave() { views[viewNow].budget = budget; views[viewNow].forLight = forLight; }
+
+void clipTo(const Part2D &p) {
+    if (viewCount == 1) return;
+    uint32_t *to = reinterpret_cast<uint32_t *>(pvr_dr_target());
+    to[0] = PVR_CMD_USERCLIP;
+    to[1] = to[2] = to[3] = 0;
+    to[4] = p.x / 32; to[5] = p.y / 32; to[6] = (p.x + p.w) / 32 - 1; to[7] = (p.y + p.h) / 32 - 1;
+    pvr_dr_commit(to);
+}
 
 int format(const Material &m) {
     static const int forms[] = {PVR_TXRFMT_ARGB1555, PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444};
@@ -106,6 +155,7 @@ inline uint32_t colour(uint16_t c) {
 inline void send(const pvr_poly_hdr_t &h) {
     pvr_poly_hdr_t *to = static_cast<pvr_poly_hdr_t *>(pvr_dr_target());
     *to = h;
+    *reinterpret_cast<uint32_t *>(to) |= clipBits;
     pvr_dr_commit(to);
 }
 
@@ -215,9 +265,11 @@ void setCamera(const Camera &c) {
     float cy = cosf(c.yaw * k), sy = sinf(c.yaw * k), cp = cosf(c.pitch * k), sp = -sinf(c.pitch * k), cr = cosf(c.roll * k), sr = sinf(c.roll * k);
     Vec eye = c.eye, ahead{cp * cy, cp * sy, sp}, right0{sy, -cy, 0}, up0{-sp * cy, -sp * sy, cp};
     Vec right = right0 * cr - up0 * sr, up = up0 * cr + right0 * sr;
-    float side = tanf(c.fov * k / 2), height = side * kHeight / kWidth;
-    focus = kWidth / 2 / side;
-    Vec x = right * focus + ahead * (kWidth / 2), y = up * -focus + ahead * (kHeight / 2);
+    float side = tanf(c.fov * k / 2);
+    if (area.w > area.h * 2) side *= 1.4f;      // two players: wide and low, or little would be seen above and below
+    float height = side * area.h / area.w;
+    focus = area.w * 0.5f / side;
+    Vec x = right * focus + ahead * (area.x + area.w * 0.5f), y = up * -focus + ahead * (area.y + area.h * 0.5f);
     // columns: x, y (times w), unused, w
     float m[4][4] = {{x.x, y.x, 0, ahead.x}, {x.y, y.y, 0, ahead.y}, {x.z, y.z, 0, ahead.z},
                      {-dot(x, eye), -dot(y, eye), 1, -dot(ahead, eye)}};
@@ -340,7 +392,7 @@ void drawSurfaces(const Map &map, int list) {
 void drawLight(const Map &map) {
     int page = -1;
     budget += forLight;
-    for (int n = 0; n < visibleCount; ++n) {
+    for (int n = views[viewNow].surfaces[0]; n < views[viewNow].surfaces[1]; ++n) {
         if (!visible[n].lit) continue;
         const Surface &s = map.surfaces[visible[n].surface];
         if (page != s.page) send(lightHeaders[page = s.page]);
@@ -355,7 +407,7 @@ void drawModels(const Map &map, int list) {
     static_assert(sizeof(Point) == 12);
     Point *local = points + usedPoints;          // the rest of the memory for corners
     int room = kCache - usedPoints;
-    for (int n = 0; n < modelCount; ++n) {
+    for (int n = views[viewNow].models[0]; n < views[viewNow].models[1]; ++n) {
         const Placed &m = map.placed[models[n].placed];
         bool loaded = false;
         for (int k = 0; k < m.parts; ++k) {
@@ -397,7 +449,7 @@ void drawFigureParts(const Map &map, int list) {
     Point *local = points + usedPoints;
     static uint8_t shade[1000];
     int room = kCache - usedPoints;
-    for (int n = 0; n < partCount; ++n) {
+    for (int n = views[viewNow].parts[0]; n < views[viewNow].parts[1]; ++n) {
         const FigurePart &f = parts[n];
         const FigureSurface &s = map.figureSurfaces[f.surface];
         if (listOf(map.materials[f.material]) != list || s.verts > room || s.verts > sizeof(shade)) continue;
@@ -470,7 +522,7 @@ void drawSky(const Map &map, Vec eye) {
 }
 }
 
-bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
+bool drawInit(const Map &map, const char *textureFile, void (*cleared)(), int players) {
     pvr_init_params_t params = {};
     params.opb_sizes[PVR_LIST_OP_POLY] = PVR_BINSIZE_32;
     params.opb_sizes[PVR_LIST_TR_POLY] = PVR_BINSIZE_32;
@@ -485,7 +537,8 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
         float z = 1 - (2 * i + 1) / 256.f, a = i * 2.399963229728653f, r = sqrtf(1 - z * z);
         normals[i] = {r * cosf(a), r * sinf(a), z};
     }
-    bones = static_cast<matrix_t *>(aligned_alloc(32, kMaxBones * sizeof(matrix_t)));
+    boneRoom = players > 1 ? kMaxBones : 1100;
+    bones = static_cast<matrix_t *>(aligned_alloc(32, boneRoom * sizeof(matrix_t)));
     if (!bones) return false;
     size_t n = map.materials.count;
     memory = static_cast<pvr_ptr_t *>(calloc(n, sizeof(*memory)));
@@ -493,7 +546,7 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
     lightHeaders = headers + map.info[0].page;
     points = static_cast<Point *>(malloc(kCache * sizeof(*points)));
     visible = static_cast<Visible *>(malloc(kMaxSurfaces * sizeof(*visible)));
-    first = static_cast<int16_t *>(malloc(n * sizeof(*first)));
+    firsts = static_cast<int16_t *>(malloc(n * players * sizeof(*firsts)));
     surfaceFrame = static_cast<uint32_t *>(calloc(map.surfaces.count, sizeof(uint32_t)));
     modelFrame = static_cast<uint32_t *>(calloc(map.placed.count + 1, sizeof(uint32_t)));
     uint32_t most = 0;
@@ -501,7 +554,7 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
     uint8_t *buffer = static_cast<uint8_t *>(aligned_alloc(32, (most + 63) & ~31u));
     Disc f;
     bool found = discOpen(f, textureFile);
-    if (!memory || !headers || !points || !visible || !first || !surfaceFrame || !modelFrame || !buffer || !found) return false;
+    if (!memory || !headers || !points || !visible || !firsts || !surfaceFrame || !modelFrame || !buffer || !found) return false;
     for (size_t i = 0; i < n; ++i) {
         const Material &m = map.materials[i];
         uint32_t bytes = (m.bytes + 31) & ~31u;
@@ -558,14 +611,35 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
     return true;
 }
 
-void drawBegin(const Map &map, const Camera &c) {
+Part2D drawPart(int view, int count) {
+    if (count == 1) return {0, 0, 640, 480};
+    const int low = kBandTop + kBandHigh;
+    if (count == 2) return {0, view ? low : 0, 640, kBandTop};
+    return {view & 1 ? 320 : 0, view & 2 ? low : 0, 320, kBandTop};
+}
+
+void drawStart(const Map &map, int count) {
     scene = &map;
-    viewer = c.eye;
     drawStats = {};
     visibleCount = modelCount = usedPoints = moverCount = partCount = boneCount = 0;
+    viewCount = 0;
+    viewNow = -1;
+    for (int i = 0; i < count; ++i) views[i].part = drawPart(i, count);
+}
+
+void drawBegin(const Map &map, const Camera &c) {
+    closeView();
+    View &v = views[viewNow = viewCount++];
+    area = v.part;
+    first = v.first = firsts + (v.part.w == 640 && v.part.h == 480 ? 0 : viewNow * map.materials.count);
+    v.surfaces[0] = visibleCount; v.models[0] = modelCount; v.parts[0] = partCount;
+    viewer = v.viewer = c.eye;
     ++frame;
     memset(first, -1, map.materials.count * sizeof(*first));
     setCamera(c);
+    memcpy(v.camera, camera, sizeof(camera));
+    memcpy(v.axis, cameraAxis, sizeof(cameraAxis));
+    v.focus = focus;
 }
 
 int drawBoxSides(const int16_t *low, const int16_t *high, int sides) { return boxSides(low, high, 1, sides); }
@@ -622,7 +696,7 @@ void drawFigure(const Vec axis[3], Vec o, bool near, bool coarse) {
 }
 
 int drawBones(int count) {
-    if (boneCount + count > kMaxBones) return -1;
+    if (boneCount + count > boneRoom) return -1;
     int first = boneCount;
     boneCount += count;
     return first;
@@ -675,6 +749,8 @@ void screen(int page) {
 void drawPicture(const Sprite &s, float x, float y, float w, float h, uint32_t argb, float turn, float from, float to) {
     if (budget < 100) return;
     screen(s.page);
+    x += cornerX;
+    y += cornerY;
     float cx = x + w / 2, cy = y + h / 2, a = turn * F_PI / 180, c = cosf(a), n = sinf(a);
     for (int k = 0; k < 4; ++k) {
         float dx = k & 1 ? w / 2 : -w / 2, dy = h * ((k & 2 ? to : from) - 0.5f);
@@ -685,13 +761,15 @@ void drawPicture(const Sprite &s, float x, float y, float w, float h, uint32_t a
 void drawPictureMirrored(const Sprite &s, float x, float y, float w, float h, uint32_t argb, bool right, bool down) {
     if (budget < 100) return;
     screen(s.page);
+    x += cornerX;
+    y += cornerY;
     for (int k = 0; k < 4; ++k)
         send(x + (k & 1 ? w : 0), y + (k & 2 ? h : 0), 100, (s.u + (((k & 1) != 0) != right ? s.w : 0)) / 256.f, (s.v + (((k & 2) != 0) != down ? s.h : 0)) / 256.f, argb, k == 3);
 }
 
 float drawText(const char *text, float x, float y, uint32_t argb, bool really) {
+    if (really) { screen(1); x += cornerX; y += cornerY; }
     float start = x;
-    if (really) screen(1);
     for (; *text; ++text) {
         const Letter &l = scene->letters[uint8_t(*text)];
         if (really && l.w && *text != ' ' && budget > 100)
@@ -721,47 +799,54 @@ void mark(unsigned number) {
 }
 }
 
-void drawEnd(void (*layers)(const Vec camera[3], Vec eye), void (*handOver)()) {
+void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over)(), void (*handOver)()) {
     const Map &map = *scene;
-    budget = kVertexBuffer / 32 - kHeaders - kLayers;
+    closeView();
+    const int layerRoom = kLayers / viewCount, share = (kVertexBuffer / 32 - kHeaders - kMoreHeaders * (viewCount - 1) - kLayers) / viewCount;
+    for (int i = 0; i < viewCount; ++i) { views[i].budget = share; views[i].forLight = 0; }
     drawStats.surfaces = visibleCount;
     drawStats.models = modelCount;
     drawStats.movers = moverCount;
     uint64_t t0 = timer_us_gettime64();
-    forLight = 0;
     pvr_wait_ready();
     drawStats.waited = timer_us_gettime64() - t0;
-    int last = 0;
-    auto part = [&](int k) { int used = (kVertexBuffer / 32 - kHeaders - kLayers) - budget; drawStats.part[k] += used - last; last = used; };
+    clipBits = viewCount > 1 ? 2u << 16 : 0;        // PVR_USERCLIP_INSIDE
     pvr_scene_begin();
-    int before = budget;
 
-    pvr_list_begin(PVR_LIST_OP_POLY);
-    if (map.info[0].far <= 0) drawSky(map, viewer);      // otherwise the fog closes the view
-    drawSurfaces(map, PVR_LIST_OP_POLY); part(0);
-    drawModels(map, PVR_LIST_OP_POLY); part(1);
-    drawFigureParts(map, PVR_LIST_OP_POLY); part(2);
-    pvr_list_finish();
-
-    pvr_list_begin(PVR_LIST_PT_POLY);
-    drawSurfaces(map, PVR_LIST_PT_POLY); part(0);
-    drawModels(map, PVR_LIST_PT_POLY); part(1);
-    drawFigureParts(map, PVR_LIST_PT_POLY); part(2);
-    pvr_list_finish();
-
-    pvr_list_begin(PVR_LIST_TR_POLY);
-    drawLight(map); part(3);
-    drawSurfaces(map, PVR_LIST_TR_POLY); part(0);
-    drawModels(map, PVR_LIST_TR_POLY); part(1);
-    drawFigureParts(map, PVR_LIST_TR_POLY); part(2);
-    lastHeader = nullptr;
-    budget += kLayers;                      // a full scene never hides the displays
-    if (layers) layers(cameraAxis, viewer);
-    if (drawMark) mark(drawMark());
-    pvr_list_finish();
+    for (int list : {PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY}) {
+        pvr_list_begin(pvr_list_t(list));
+        for (int i = 0; i < viewCount; ++i) {
+            enter(i);
+            clipTo(area);
+            int last = budget;
+            auto part = [&](int k) { drawStats.part[k] += last - budget; last = budget; };
+            if (list == PVR_LIST_OP_POLY && map.info[0].far <= 0) drawSky(map, viewer);      // otherwise the fog closes the view
+            if (list == PVR_LIST_TR_POLY) { last += forLight; drawLight(map); part(3); }
+            drawSurfaces(map, list); part(0);
+            drawModels(map, list); part(1);
+            drawFigureParts(map, list); part(2);
+            if (list == PVR_LIST_TR_POLY) {
+                lastHeader = nullptr;
+                budget += layerRoom;            // a full scene never hides the displays
+                cornerX = area.x;
+                cornerY = area.y;
+                if (layers) layers(i, cameraAxis, viewer);
+                cornerX = cornerY = 0;
+            }
+            leave();
+        }
+        if (list == PVR_LIST_TR_POLY) {
+            clipBits = 0;
+            lastHeader = nullptr;
+            if (over) { budget = 800; over(); }
+            if (drawMark) mark(drawMark());
+        }
+        pvr_list_finish();
+    }
+    viewNow = -1;
     t0 = timer_us_gettime64();
     handOver();
     drawStats.held = timer_us_gettime64() - t0;
     pvr_scene_finish();
-    drawStats.vertices = before + kLayers - budget;
+    for (int i = 0; i < viewCount; ++i) drawStats.vertices += share + layerRoom - views[i].budget;
 }

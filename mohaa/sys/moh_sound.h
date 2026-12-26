@@ -8,4 +8,5 @@ void soundVolume(float volume);         // of everything, 0..1
 void soundStart(const char *file, const SoundPlace &place, bool report);
 void soundStop(int entity, int channel);
 void soundLoop(const char *file, const SoundPlace &place);      // again after every step, or it ends
-void soundTick(Vec ears, float yaw);                            // once per step, after the others
+struct Ears { Vec at; float yaw; };
+void soundTick(const Ears *ears, int count);                    // once per step, after the others: who listens
