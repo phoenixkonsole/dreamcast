@@ -461,7 +461,7 @@ def bags(fine):
         c, s = math.cos(a), math.sin(a)
         put = lambda p: (x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c, z + p[2])
         tone_ = r.uniform(.80, 1.08)
-        rings = [(-1, .12, .06), (-.80, .88, .86), (0, 1, 1), (.80, .88, .86), (1, .12, .06)] if fine else [(-1, .4, .1), (-.5, 1, 1), (.5, 1, 1), (1, .4, .1)]
+        rings = [(-1, .12, .06), (-.80, .88, .86), (0, 1, 1), (.80, .88, .86), (1, .12, .06)] if fine else [(-1, .5, .3), (0, 1.06, 1), (1, .5, .3)]
         sides = 8 if fine else 4
         P = []
         for t, wide, high in rings:
@@ -475,6 +475,7 @@ def bags(fine):
             P.append(row)
         for i in range(len(P) - 1):
             for k in range(sides):
+                if not fine and k == 2: continue             # die Unterseite sieht aus der Ferne niemand
                 q = [P[i][k], P[i + 1][k], P[i + 1][(k + 1) % sides], P[i][(k + 1) % sides]]
                 u0, u1 = i / (len(P) - 1), (i + 1) / (len(P) - 1)
                 v0, v1 = k / sides, (k + 1) / sides

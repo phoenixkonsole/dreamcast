@@ -2500,11 +2500,12 @@ void frame(const Game &g) {
     stats.waitUs = unsigned(ready - built);
     if (adapt) {
         const unsigned t = stats.buildUs;
-        const bool tight = t > (inTown ? 25500u : 28000u) || stats.vertices > 28500;
-        const float step = t > 32500 || stats.dropped ? -.3f : t > 30000 || stats.vertices > 29500 ? -.15f : tight ? -.05f : t < (inTown ? 21500u : 23000u) && stats.vertices < 25500 ? .01f : 0;
+        const bool tight = t > (inTown ? 25500u : 28000u) || stats.vertices > (onBeach ? 26000 : 28500);
+        const float step = t > 32500 || stats.dropped || (onBeach && stats.vertices > 29500) ? -.3f : t > 30000 || stats.vertices > (onBeach ? 27500 : 29500) ? -.15f : tight ? -.05f : t < (inTown ? 21500u : 23000u) && stats.vertices < (onBeach ? 23500 : 25500) ? .01f : 0;
         // Wo gleich viele Figuren auf einmal ins Bild kommen, fängt die Regelung nicht bei voller Feinheit an
         const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
-        ease = clamp(ease + step, .35f, crowd || cramped ? .7f : 1);
+        const bool dug = onBeach && g.beach >= shore::BATTERY;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
+        ease = clamp(ease + step, .35f, crowd || cramped || dug ? .7f : 1);
     }
 }
 
