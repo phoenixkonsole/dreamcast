@@ -108,7 +108,15 @@ Damit die Karten in 16 MB passen, ist für sie manches anders als bei der Missio
 - Jede Seite hat eine Figur (US-Armee, Wehrmacht). Die Waffen der Briten und
   der Russen fehlen, denn nur deren Figuren bekämen sie.
 - Der Film am Rundenende von Druckkammern mit den Offizieren fehlt.
-- Reicht der Platz für die Eckpunkte nicht, rückt der Nebel näher.
+- Reicht der Platz für die Eckpunkte nicht oder braucht ein Bild länger als
+  32 ms, rückt der Nebel näher.
+- Hat sich eine Kamera kaum bewegt, zeigt jedes zweite Bild die Wände des
+  vorigen noch einmal (`drawAgain`). Sie sind mit Rand gesammelt, damit nichts fehlt.
+
+`EXTRA=-DMOH_COMPARE=1` schaltet das alle 16 Bilder ab und wieder an und druckt
+beide Zeiten. So sind sie vergleichbar, zwei Läufe sind es nicht: Druckkammern
+18,3 ms ohne und 17,4 ms mit, Malta 19,3 und 18,7 ms. Verdeckte Wände mit einem
+groben Tiefenbild wegzulassen kostete zu zweit mehr, als es sparte.
 
 Flycast 2.7, zwei Spieler, die von selbst umhergehen und schießen (`: run` in `walk.txt`):
 
@@ -116,7 +124,7 @@ Flycast 2.7, zwei Spieler, die von selbst umhergehen und schießen (`: run` in `
 |---|---:|---:|
 | Laden | 7,0 s | 9,3 s |
 | Bilder je Sekunde | 30 | 30, höchstens 4 von 300 zu spät |
-| Speicher frei | 3,1 MB | 0,8 MB |
+| Speicher frei | 3,3 MB | 1,3 MB |
 
 Mehr als zwei Spieler sind nicht vorgesehen: Zu viert waren es etwa 24 und 17
 Bilder je Sekunde.
