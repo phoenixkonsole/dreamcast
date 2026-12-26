@@ -2864,10 +2864,11 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 }
 
 // Geometry of a static model that moved out of main memory: this header,
-// the vertices, 16 bit indexes. Not on the disc in this form, so it stays
+// the vertices, 16 bit indexes, the same as strips. Not on the disc in this form, so it stays
 // until the model is freed.
 struct VideoVertex { float xyz[3]; float st[2]; signed char normal[3]; byte pad; };
-struct VideoSurface { int numVerts, numIndexes; float bounds[6]; };
+struct VideoSurface { int numVerts, numIndexes; float bounds[6]; int stripped, strips, pad[6]; };	// so many indexes, where
+struct VideoPiece { unsigned short low, corners, bytes, indexes; };		// then strips like those of the map
 
 ID_INLINE void Corner3( const VideoVertex &v, Out &o, float *normal ) {
 	mat_trans_single3_nodiv_nomod( v.xyz[0], v.xyz[1], v.xyz[2], o.x, o.y, o.w );
@@ -2878,7 +2879,7 @@ ID_INLINE void Corner3( const VideoVertex &v, Out &o, float *normal ) {
 	normal[2] = v.normal[2] * ( 1.0f / 127.0f );
 	normal[3] = 0.0f;
 }
-static_assert( sizeof( VideoVertex ) == 24 && sizeof( VideoSurface ) == 32, "written in 32 byte blocks" );
+static_assert( sizeof( VideoVertex ) == 24 && sizeof( VideoSurface ) == 64, "written in 32 byte blocks" );
 
 struct VideoWriter {
 	byte		block[2048] __attribute__( ( aligned( 32 ) ) );
@@ -2904,19 +2905,153 @@ struct VideoWriter {
 	}
 };
 
+// Writes triangles with corners below MAX_CHUNK_VERTS as strips: the number of
+// corners, then these. Every other triangle is the other way round.
+class StripMaker {
+public:
+	int Make( const byte *triangles, int num, byte *out ) {
+		byte *const begin = out;
+		tris = triangles;
+		stamp = 0;
+		memset( heads, -1, sizeof( heads ) );
+		memset( used, 0, sizeof( used ) );
+		for ( int i = num * 3 - 1; i >= 0; i-- ) {
+			short &head = heads[Hash( tris[i], tris[Next( i )] )];
+			next[i] = head;
+			head = i;
+		}
+		for ( int i = 0; i < num; i++ ) {
+			if ( used[i] ) {
+				continue;
+			}
+			int most = 0, best = 0;
+			for ( int k = 0; k < 3; k++ ) {
+				const int n = Follow( i, k, NULL );
+				if ( n > most ) {
+					most = n;
+					best = k;
+				}
+			}
+			*out++ = (byte)most;
+			out += Follow( i, best, out );
+		}
+		return (int)( out - begin );
+	}
+
+	static const int MOST = 256;		// triangles
+
+private:
+	static int Next( int i ) {
+		return i % 3 == 2 ? i - 2 : i + 1;
+	}
+	static int Hash( int a, int b ) {
+		return ( a * 37 + b ) & 511;
+	}
+	bool Free( int t ) const {
+		return !used[t] && seen[t] != stamp;
+	}
+	// the length of the strip from corner k of a triangle, written if out is given
+	int Follow( int t, int k, byte *out ) {
+		if ( ++stamp == 1 ) {
+			memset( seen, 0, sizeof( seen ) );
+		}
+		const byte *c = tris + t * 3;
+		int a = c[k], b = c[( k + 1 ) % 3], last = c[( k + 2 ) % 3], n = 3;
+		if ( out ) {
+			out[0] = a;
+			out[1] = b;
+			out[2] = last;
+		}
+		for ( ;; ) {
+			seen[t] = stamp;
+			if ( out ) {
+				used[t] = 1;
+			}
+			a = b;
+			b = last;
+			if ( n == 255 ) {
+				break;
+			}
+			// the neighbour has this edge the other way round
+			const int from = n & 1 ? b : a, to = n & 1 ? a : b;
+			int i = heads[Hash( from, to )];
+			while ( i >= 0 && !( tris[i] == from && tris[Next( i )] == to && Free( i / 3 ) ) ) {
+				i = next[i];
+			}
+			if ( i < 0 ) {
+				break;
+			}
+			t = i / 3;
+			last = tris[Next( Next( i ) )];
+			if ( out ) {
+				out[n] = last;
+			}
+			n++;
+		}
+		return n;
+	}
+
+	const byte *	tris;
+	int				stamp;
+	short			heads[512], next[MOST * 3];
+	int				seen[MOST];
+	byte			used[MOST];
+};
+
+// The strips of a surface, *stripped: of so many indexes. NULL if its triangles
+// are too scattered. The caller frees it.
+byte *MakeStrips( const srfTriangles_t *tri, int *stripped, int *bytes ) {
+	static StripMaker maker;
+	static byte local[StripMaker::MOST * 3];
+	// at worst 4 bytes for a triangle, and one alone in its piece
+	byte *out = (byte *)Mem_Alloc( tri->numIndexes / 3 * ( 4 + sizeof( VideoPiece ) + 1 ) + 4 );
+	int at = 0, done = 0;
+	while ( done + 2 < tri->numIndexes ) {
+		const glIndex_t *from = tri->indexes + done;
+		int low = 0x7fffffff, high = -1, num = 0;
+		for ( ; done + num + 2 < tri->numIndexes && num < StripMaker::MOST * 3; num += 3 ) {
+			const int a = Min( low, (int)Min3( from[num], from[num + 1], from[num + 2] ) );
+			const int b = Max( high, (int)Max3( from[num], from[num + 1], from[num + 2] ) );
+			if ( b - a >= MAX_CHUNK_VERTS ) {
+				break;
+			}
+			low = a;
+			high = b;
+		}
+		if ( !num || num < high - low + 1 ) {
+			break;			// most corners would be for nothing, see DrawRun
+		}
+		for ( int i = 0; i < num; i++ ) {
+			local[i] = from[i] - low;
+		}
+		VideoPiece piece = { (unsigned short)low, (unsigned short)( high - low + 1 ), 0, (unsigned short)num };
+		piece.bytes = maker.Make( local, num / 3, out + at + sizeof( piece ) );
+		memcpy( out + at, &piece, sizeof( piece ) );
+		at = ( at + sizeof( piece ) + piece.bytes + 1 ) & ~1;
+		done += num;
+	}
+	*stripped = done;
+	*bytes = at;
+	return out;
+}
+
 void *StoreVideo( const srfTriangles_t *tri ) {
 	if ( tri->numVerts > 65535 ) {
 		return NULL;
 	}
-	const int size = ( sizeof( VideoSurface ) + tri->numVerts * sizeof( VideoVertex ) + tri->numIndexes * 2 + 31 ) & ~31;
+	int stripped, stripBytes;
+	byte *strips = MakeStrips( tri, &stripped, &stripBytes );
+	const int stripsAt = sizeof( VideoSurface ) + tri->numVerts * sizeof( VideoVertex ) + tri->numIndexes * 2;
+	const int size = ( stripsAt + stripBytes + 31 ) & ~31;
 	pvr_ptr_t mem = AllocVideo( size );
 	if ( !mem ) {
+		Mem_Free( strips );
 		return NULL;
 	}
 	static VideoWriter w;
 	w.dst = (byte *)mem;
 	w.used = 0;
-	VideoSurface head = { tri->numVerts, tri->numIndexes, {} };
+	VideoSurface head = { tri->numVerts, tri->numIndexes, {}, stripped, stripsAt, {} };
 	memcpy( head.bounds, &tri->bounds, sizeof( head.bounds ) );
 	w.Add( &head, sizeof( head ) );
 	for ( int i = 0; i < tri->numVerts; i++ ) {
@@ -2935,7 +3070,11 @@ void *StoreVideo( const srfTriangles_t *tri ) {
 		const unsigned short index = tri->indexes[i];
 		w.Add( &index, 2 );
 	}
+	for ( int i = 0; i < stripBytes; i += 32 ) {		// it takes no more at once
+		w.Add( strips + i, Min( 32, stripBytes - i ) );
+	}
 	w.Finish();
+	Mem_Free( strips );
 	dcache_inval_range( (uintptr_t)Cached( mem ), size );
 	return mem;
 }
@@ -2954,8 +3093,28 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 	if ( anim.quads && DrawQuads( verts, indexes, head.numVerts, head.numIndexes, bright ) ) {
 		return;
 	}
-	const int before = anim.matrix ? 0 : DrawRuns( verts, indexes, head.numIndexes, bright );
-	for ( int i = before; i + 2 < head.numIndexes; i += 3 ) {
+	if ( !anim.matrix ) {
+		const byte *s = p + head.strips;
+		for ( int done = 0; done < head.stripped; ) {
+			const VideoPiece &piece = *(const VideoPiece *)s;
+			s += sizeof( piece );
+			const int n = piece.corners;
+			const VideoVertex *v = verts + piece.low;
+			bool clip = false;
+			for ( int i = 0; i < n; i++ ) {
+				Corner3( v[i], work[i], normals[i] );
+				clip |= work[i].w < NEAR_Z;
+				work[i].color = brightColor;
+			}
+			if ( !bright ) {
+				ShadeNormals( n );
+			}
+			EmitStrips( s, piece.bytes, n, clip );
+			s += ( piece.bytes + 1 ) & ~1;
+			done += piece.indexes;
+		}
+	}
+	for ( int i = anim.matrix ? 0 : head.stripped; i + 2 < head.numIndexes; i += 3 ) {
 		const Out *t[3];
 		Out spare[2];
 		for ( int k = 0; k < 3; k++ ) {
