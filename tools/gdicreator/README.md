@@ -75,7 +75,7 @@ are built by `.github/workflows/gdicreator.yml`.
 ### Descent 3
 
 "Make a Descent 3 disc (free demo)" makes a disc with [Descent 3](../../docs/DESCENT3.md) from the output folder and
-formats above. It downloads the demo for Linux (45 MB) from [Loki's server](https://updates.lokigames.com/loki_demos/)
+formats above. It downloads the demo for Linux (45 MB) from [Loki's server](https://updates.lokigames.com/loki_demos/) or, if that fails, [dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/)
 to the output folder, checks its SHA-256 and converts it, which takes less than a minute. Nothing in the
 installer is run. The images contain data of the game and are only for yourself.
 
@@ -246,7 +246,8 @@ Programme baut `.github/workflows/gdicreator.yml`.
 
 „Descent-3-Disc erstellen (kostenlose Demo)“ macht mit Zielordner und Ausgabe von oben eine Disc mit
 [Descent 3](../../docs/DESCENT3.md). Der Creator lädt die Demo für Linux (45 MB) von
-[Lokis Server](https://updates.lokigames.com/loki_demos/) in den Zielordner, prüft ihre SHA-256 und wandelt sie in
+[Lokis Server](https://updates.lokigames.com/loki_demos/), ersatzweise von
+[dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/), in den Zielordner, prüft ihre SHA-256 und wandelt sie in
 weniger als einer Minute um. Aus dem Installer wird nichts ausgeführt. Die Images enthalten Daten des Spiels und sind nur für dich.
 
 ```sh
