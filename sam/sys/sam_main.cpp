@@ -206,7 +206,7 @@ static void NewStart( const char *strLevel, int iKind)
 }
 
 // bSaved: with the things of the saved game
-static CTimerValue _tvStarted(-1.0f);     // when the level was there
+static CTimerValue _tvStarted((__int64)0);     // when the level was there
 
 static BOOL StartLevel( const CTFileName &fnm, int iKind)
 {
