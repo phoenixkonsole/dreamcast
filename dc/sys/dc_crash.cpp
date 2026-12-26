@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <kos/dbgio.h>
 #include <kos.h>
 #include <dc/biosfont.h>
 #include <dc/matrix.h>
@@ -115,6 +116,7 @@ void show(const char *what, const irq_context_t *context, const char *detail) {
         }
     }
     if (n > 3) print("%s", row);
+    dbgio_enable();
     for (int i = 0; i < line; ++i) printf("[CRASH] %s\n", text[i]);
 
     // the graphics chip must not write over it

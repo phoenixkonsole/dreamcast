@@ -187,8 +187,10 @@ Karte und prüft keinen Ton.
 ### Karte laden
 
 Auf der Dreamcast gibt es keine Kommandozeile. Stattdessen führt die Engine
-nach dem Start `dc_startup.cfg` aus dem Spielverzeichnis aus.
-`make-test-disc.sh --map` schreibt sie, `--overlay` legt die
+nach dem Start `dc_startup.cfg` aus dem Spielverzeichnis aus. Meldungen über die
+serielle Schnittstelle schreibt das Programm nur, wenn `SERIAL.TXT` auf der Disc
+liegt (Test-Discs haben die Datei), denn jedes Zeichen kostet Zeit.
+`make-test-disc.sh --map` schreibt `dc_startup.cfg`, `--overlay` legt die
 Engine-Kartendateien des Konverters über die pk4:
 
 ```sh

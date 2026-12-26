@@ -62,6 +62,7 @@ if [[ -n $map ]]; then
     printf '%s\nmap %s\n' "${BEFORE_MAP:-}" "$map" > "$work/hd/$game/dc_startup.cfg"
     if [[ $game == base ]]; then echo "$map" > "$work/hd/base/currentfm.txt"; fi
 fi
+echo "write messages to the serial port" > "$work/hd/SERIAL.TXT"  # see dc/sys/dc_main.cpp
 "$makeip" -f -g "$title" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null
 
 python3 scripts/disc_index.py reserve "$work/hd"
