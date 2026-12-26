@@ -907,6 +907,14 @@ static qboolean R_LoadMD3 (model_t *mod, int lod, void *buffer, const char *mod_
 
 		// change to surface identifier
 		surf->ident = SF_MD3;
+#ifdef JK_PORT
+		for ( j = 0 ; j < 2 ; j++ ) {
+			const int at = ( (const int *)( surf->name + 56 ) )[j];
+			if ( at ) {
+				( (md3Far_t *)( (byte *)surf + at ) )->ident = SF_MD3_FAR;
+			}
+		}
+#endif
 
 		// lowercase the surface name so skin compares are faster
 		Q_strlwr( surf->name );

@@ -155,6 +155,15 @@ typedef struct {
 
 	int		ofsEnd;				// next surface follows
 } md3Surface_t;
+#ifdef JK_PORT	// a coarser level of a surface, models.py; where they are stands in the last 8 bytes of its name
+typedef struct {
+	int			ident;		// SF_MD3_FAR
+	int			back;		// to the surface
+	int			numVerts, numIndexes;
+	float		off;		// from the finest level, in units
+	unsigned short indexes[1];
+} md3Far_t;
+#endif
 
 typedef struct {
 	char			name[MAX_QPATH];
@@ -419,7 +428,8 @@ typedef struct {
 
 	byte		lightmapStyles[MAXLIGHTMAPS], vertexStyles[MAXLIGHTMAPS];
 #ifdef JK_PORT
-	byte		pad[2];
+	byte		lightOff;		// how far the light of the corners is from the light map, 0..255
+	byte		pad;
 #endif
 	int			lightmapNum[MAXLIGHTMAPS];
 #ifdef JK_PORT

@@ -3018,7 +3018,20 @@ static shader_t *FinishShader( void ) {
 	{
 		if (shader.lightmapIndex[0] == LIGHTMAP_BY_VERTEX)
 		{
+#ifdef JK_PORT	// only what multiplies the light; else the light stays a stage of its own
+			const int next = stages[1].stateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS );
+			const bool times = next == ( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO ) || next == ( GLS_SRCBLEND_ZERO | GLS_DSTBLEND_SRC_COLOR );
+			if ( lmStage == 1 && times && !( stages[0].stateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS ) )
+				&& ( stages[0].rgbGen == CGEN_IDENTITY || stages[0].rgbGen == CGEN_IDENTITY_LIGHTING ) )
+			{	// the texture first, then the light
+				memmove( &stages[1], &stages[2], sizeof( shaderStage_t ) * ( MAX_SHADER_STAGES - 2 ) );
+				memset( &stages[MAX_SHADER_STAGES-1], 0, sizeof( shaderStage_t ) );
+				lmStage = 0;
+			}
+			else if ( lmStage == 0 && stages[1].active && times )
+#else
 			if (lmStage == 0)	//< MAX_SHADER_STAGES-1)
+#endif
 			{//copy the rest down over the lightmap slot
 				memmove(&stages[lmStage], &stages[lmStage+1], sizeof(shaderStage_t) * (MAX_SHADER_STAGES-lmStage-1));
 				memset(&stages[MAX_SHADER_STAGES-1], 0, sizeof(shaderStage_t));
@@ -3501,6 +3514,20 @@ shader_t *R_FindShader( const char *name, const int *lightmapIndex, const byte *
 			shader.defaultShader = true;
 		}
 		sh = FinishShader();
+#ifdef JK_PORT	// for far away: only the first stage, if the others only add light
+		if ( sh->lightmapIndex[0] == LIGHTMAP_NONE && sh->numUnfoggedPasses > 1 && !sh->sky
+			&& !( sh->stages[0].stateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS ) ) ) {
+			int k = 1;
+			while ( k < sh->numUnfoggedPasses && ( sh->stages[k].stateBits & GLS_DSTBLEND_BITS ) == GLS_DSTBLEND_ONE ) { k++; }
+			if ( k == sh->numUnfoggedPasses ) {
+				shader = *sh;
+				shader.name[0] = '^';			// not to be found
+				shader.numUnfoggedPasses = 1;
+				stages[0] = sh->stages[0];
+				sh->single = GeneratePermanentShader();
+			}
+		}
+#endif
 		return sh;
 	}
 

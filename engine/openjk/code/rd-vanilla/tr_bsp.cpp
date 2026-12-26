@@ -351,6 +351,10 @@ static	void R_LoadVisibility( lump_t *l, world_t &worldData ) {
 
 //===============================================================================
 
+#ifdef JK_PORT
+#define JK_LIGHT_OFF 12		// not to be seen
+static int jk_lightOff = 255;	// of the surface that is loaded
+#endif
 /*
 ===============
 ShaderForShaderNum
@@ -362,6 +366,13 @@ static shader_t *ShaderForShaderNum( int shaderNum, const int *lightmapNum, cons
 	const byte	*styles;
 
 	styles = lightmapStyles;
+#ifdef JK_PORT
+	const int lightOff = jk_lightOff;
+	jk_lightOff = 255;
+	if ( lightmapNum[0] >= 0 && lightOff < JK_LIGHT_OFF ) {
+		lightmapNum = lightmapsVertex;
+	}
+#endif
 
 	shaderNum = LittleLong( shaderNum );
 	if ( shaderNum < 0 || shaderNum >= worldData.numShaders ) {
@@ -392,6 +403,12 @@ static shader_t *ShaderForShaderNum( int shaderNum, const int *lightmapNum, cons
 	if ( shader->defaultShader ) {
 		return tr.defaultShader;
 	}
+#ifdef JK_PORT
+	if ( lightmapNum[0] >= 0 && lightOff < 255 && !shader->single && !shader->sky ) {
+		shader_t *single = R_FindShader( dsh->shader, lightmapsVertex, vertexStyles, qtrue );
+		shader->single = single->defaultShader ? shader : single;
+	}
+#endif
 
 	return shader;
 }
@@ -807,6 +824,9 @@ static	void R_LoadSurfaces( lump_t *surfs, lump_t *verts, lump_t *indexLump, wor
 	// now do regular loop...
 	//
 	for ( i = 0 ; i < count ; i++, in++, out++ ) {
+#ifdef JK_PORT
+		out->lightOff = jk_lightOff = in->lightOff;
+#endif
 		switch ( LittleLong( in->surfaceType ) ) {
 		case MST_PATCH:
 			ParseMesh ( in, dv, out, worldData, index );

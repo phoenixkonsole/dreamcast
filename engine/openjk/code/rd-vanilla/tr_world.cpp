@@ -279,6 +279,9 @@ static int R_DlightSurface( msurface_t *surf, int dlightBits ) {
 R_AddWorldSurface
 ======================
 */
+#ifdef JK_PORT
+extern float jk_coarse;		// jk_gl.cpp
+#endif
 static void R_AddWorldSurface( msurface_t *surf, int dlightBits, qboolean noViewCount = qfalse ) {
 	/*
 	if ( surf->viewCount == tr.viewCount ) {
@@ -326,7 +329,27 @@ static void R_AddWorldSurface( msurface_t *surf, int dlightBits, qboolean noView
 		dlightBits = ( dlightBits != 0 );
 	}
 
+#ifdef JK_PORT	// far away the light may be further off, in small pictures more so
+	shader_t *shader = surf->shader;
+	if ( shader->single && surf->lightOff < 255 ) {
+		vec3_t at;
+		const packedVert_t *v = *surf->data == SF_FACE ? ( (srfSurfaceFace_t *)surf->data )->verts
+			: *surf->data == SF_TRIANGLES ? ( (srfTriangles_t *)surf->data )->verts : NULL;
+		if ( v ) {
+			UNPACK_XYZ( v->xyz, r_vertScale, at );
+		} else {
+			VectorCopy( ( (srfGridMesh_t *)surf->data )->localOrigin, at );
+		}
+		VectorSubtract( at, tr.ori.viewOrigin, at );
+		const float far = ( surf->lightOff - 12 ) * ( tr.refdef.height < 240 ? 32.0f : 96.0f ) / jk_coarse;
+		if ( DotProduct( at, at ) > far * far ) {
+			shader = shader->single;
+		}
+	}
+	R_AddDrawSurf( surf->data, shader, surf->fogIndex, dlightBits );
+#else
 	R_AddDrawSurf( surf->data, surf->shader, surf->fogIndex, dlightBits );
+#endif
 }
 
 /*
@@ -487,13 +510,9 @@ void RE_GetBModelVerts( int bmodelIndex, vec3_t *verts, vec3_t normal )
 */
 
 
-static int R_NodeSide( const mnode_t *node, cplane_t *p ) {
-	vec3_t mins, maxs;
-	mins[0] = node->mins[0], mins[1] = node->mins[1], mins[2] = node->mins[2];
-	maxs[0] = node->maxs[0], maxs[1] = node->maxs[1], maxs[2] = node->maxs[2];
-	return BoxOnPlaneSide( mins, maxs, p );
-}
-
+#ifdef JK_PORT
+static int jk_seen;		// the bit of this view in visframe
+#endif
 /*
 ================
 R_RecursiveWorldNode
@@ -505,7 +524,11 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 		int			newDlights[2];
 
 		// if the node wasn't marked as potentially visible, exit
+#ifdef JK_PORT
+		if ( !( node->visframe & jk_seen ) ) {
+#else
 		if (node->visframe != tr.visCount) {
+#endif
 			return;
 		}
 
@@ -513,58 +536,22 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 		// inside can be visible OPTIMIZE: don't do this all the way to leafs?
 
 		if ( r_nocull->integer!=1 ) {
-			int		r;
-
-			if ( planeBits & 1 ) {
-				r = R_NodeSide( node, &tr.viewParms.frustum[0]);
-				if (r == 2) {
-					return;						// culled
-				}
-				if ( r == 1 ) {
-					planeBits &= ~1;			// all descendants will also be in front
-				}
-			}
-
-			if ( planeBits & 2 ) {
-				r = R_NodeSide( node, &tr.viewParms.frustum[1]);
-				if (r == 2) {
-					return;						// culled
-				}
-				if ( r == 1 ) {
-					planeBits &= ~2;			// all descendants will also be in front
+			// twice the middle and twice the half size, against each plane
+			const float m0 = node->mins[0] + node->maxs[0], m1 = node->mins[1] + node->maxs[1], m2 = node->mins[2] + node->maxs[2];
+			const float h0 = node->maxs[0] - node->mins[0], h1 = node->maxs[1] - node->mins[1], h2 = node->maxs[2] - node->mins[2];
+			const cplane_t *p = tr.viewParms.frustum;
+			for ( int bit = 1; bit <= planeBits; bit += bit, p++ ) {
+				if ( planeBits & bit ) {
+					const float d = m0 * p->normal[0] + m1 * p->normal[1] + m2 * p->normal[2] - 2 * p->dist;
+					const float r = h0 * fabsf( p->normal[0] ) + h1 * fabsf( p->normal[1] ) + h2 * fabsf( p->normal[2] );
+					if ( d < -r ) {
+						return;						// culled
+					}
+					if ( d >= r ) {
+						planeBits &= ~bit;			// all descendants will also be in front
+					}
 				}
 			}
-
-			if ( planeBits & 4 ) {
-				r = R_NodeSide( node, &tr.viewParms.frustum[2]);
-				if (r == 2) {
-					return;						// culled
-				}
-				if ( r == 1 ) {
-					planeBits &= ~4;			// all descendants will also be in front
-				}
-			}
-
-			if ( planeBits & 8 ) {
-				r = R_NodeSide( node, &tr.viewParms.frustum[3]);
-				if (r == 2) {
-					return;						// culled
-				}
-				if ( r == 1 ) {
-					planeBits &= ~8;			// all descendants will also be in front
-				}
-			}
-
-			if ( planeBits & 16 ) {
-				r = R_NodeSide( node, &tr.viewParms.frustum[4]);
-				if (r == 2) {
-					return;						// culled
-				}
-				if ( r == 1 ) {
-					planeBits &= ~16;			// all descendants will also be in front
-				}
-			}
-
 		}
 
 		if ( node->contents != -1 ) {
@@ -745,6 +732,58 @@ static void R_MarkLeaves (void) {
 	leaf = R_PointInLeaf( tr.viewParms.pvsOrigin );
 	cluster = leaf->cluster;
 
+#ifdef JK_PORT	// what the last four places see is kept, a bit in visframe each: the sky and several players take turns
+	{
+		static struct { int cluster, used; const void *world; byte areas[MAX_MAP_AREA_BYTES]; } was[4];
+		static int clock;
+		int k, old = 0;
+		for ( k = 0 ; k < 4 ; k++ ) {
+			if ( was[k].world == tr.world->nodes && was[k].cluster == cluster && !memcmp( was[k].areas, tr.refdef.areamask, sizeof( was[k].areas ) ) ) {
+				break;
+			}
+			if ( was[k].used < was[old].used ) {
+				old = k;
+			}
+		}
+		if ( tr.viewCluster == -1 ) {			// a new level
+			memset( was, 0, sizeof( was ) );
+			k = 4;
+			old = 0;
+		}
+		tr.viewCluster = cluster == -1 ? -2 : cluster;
+		if ( k < 4 ) {
+			was[k].used = ++clock;
+			jk_seen = 1 << k;
+			return;
+		}
+		was[old].world = tr.world->nodes;
+		was[old].cluster = cluster;
+		was[old].used = ++clock;
+		memcpy( was[old].areas, tr.refdef.areamask, sizeof( was[old].areas ) );
+		jk_seen = 1 << old;
+		vis = cluster < 0 ? NULL : R_ClusterPVS( cluster );
+		for ( i = 0, leaf = tr.world->nodes ; i < tr.world->numnodes ; i++, leaf++ ) {
+			leaf->visframe &= ~jk_seen;
+		}
+		for ( i = 0, leaf = tr.world->nodes ; i < tr.world->numnodes ; i++, leaf++ ) {
+			if ( !vis || r_novis->integer ) {
+				if ( leaf->contents != CONTENTS_SOLID ) {
+					leaf->visframe |= jk_seen;
+				}
+				continue;
+			}
+			if ( leaf->contents == -1 || leaf->cluster < 0 || leaf->cluster >= tr.world->numClusters
+				|| !( vis[leaf->cluster >> 3] & ( 1 << ( leaf->cluster & 7 ) ) )
+				|| ( tr.refdef.areamask[leaf->area >> 3] & ( 1 << ( leaf->area & 7 ) ) ) ) {
+				continue;
+			}
+			for ( parent = leaf ; parent && !( parent->visframe & jk_seen ) ; parent = parent->parent ) {
+				parent->visframe |= jk_seen;
+			}
+		}
+		return;
+	}
+#endif
 	// if the cluster is the same and the area visibility matrix
 	// hasn't changed, we don't need to mark everything again
 

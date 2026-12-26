@@ -837,12 +837,15 @@ static int R_GComputeFogNum( trRefEntity_t *ent ) {
 }
 
 // work out lod for this entity.
+#ifdef JK_PORT
+extern float jk_coarse;		// jk_gl.cpp
+#endif
 static int G2_ComputeLOD( trRefEntity_t *ent, const model_t *currentModel, int lodBias )
 {
 #ifdef JK_PORT	// the second level has half of the corners
 	if ( currentModel->numLods > 1 ) {
 		vec3_t d;
-		const float far = tr.refdef.height > 240 ? 400 : 250;
+		const float far = ( tr.refdef.height > 240 ? 400 : 180 ) / jk_coarse;
 		VectorSubtract( ent->e.origin, tr.viewParms.ori.origin, d );
 		return VectorLengthSquared( d ) > far * far ? currentModel->numLods - 1 : 0;
 	}
@@ -2373,6 +2376,11 @@ void RenderSurfaces(CRenderSurface &RS)
 			CRenderableSurface *newSurf = AllocRS();
 			newSurf->surfaceData = surface;
 			newSurf->boneCache = RS.boneCache;
+#ifdef JK_PORT
+			if ( RS.lod && shader->single ) {
+				R_AddDrawSurf( (surfaceType_t *)newSurf, shader->single, RS.fogNum, qfalse );
+			} else
+#endif
 			R_AddDrawSurf( (surfaceType_t *)newSurf, shader, RS.fogNum, qfalse );
 
 #ifdef _G2_GORE
@@ -3023,6 +3031,56 @@ void RB_SurfaceGhoul( CRenderableSurface *surf )
 		float fBoneWeight;
 		float t1;
 		float t2;
+#ifdef JK_PORT	// the bones once per surface, everything of a corner in registers
+	{
+		const float *table[1 << iG2_BITS_PER_BONEREF];
+		const int count = surface->numBoneReferences < ( 1 << iG2_BITS_PER_BONEREF ) ? surface->numBoneReferences : ( 1 << iG2_BITS_PER_BONEREF );
+		for ( k = 0; k < count; k++ ) {
+#ifdef JK2_MODE
+			table[k] = bones->Eval( piBoneReferences[k] ).matrix[0];
+#else
+			table[k] = bones->EvalRender( piBoneReferences[k] ).matrix[0];
+#endif
+		}
+		float *xyz = tess.xyz[baseVertex], *nrm = tess.normal[baseVertex], *st = tess.texCoords[baseVertex][0];
+		for ( j = numVerts; j > 0; j--, v++ ) {
+			const float x = v->xyz[0] * ( 1 / 64.f ), y = v->xyz[1] * ( 1 / 64.f ), z = v->xyz[2] * ( 1 / 64.f );
+			const float nx = v->n[0] * ( 1 / 127.f ), ny = v->n[1] * ( 1 / 127.f ), nz = v->n[2] * ( 1 / 127.f );
+			unsigned bits = v->uiNmWeightsAndBoneIndexes;
+			const int weights = ( bits >> 30 ) + 1;
+			const float *b = table[bits & ( ( 1 << iG2_BITS_PER_BONEREF ) - 1 )];
+			float ox = b[0] * x + b[1] * y + b[2] * z + b[3];
+			nrm[0] = b[0] * nx + b[1] * ny + b[2] * nz;
+			float oy = b[4] * x + b[5] * y + b[6] * z + b[7];
+			nrm[1] = b[4] * nx + b[5] * ny + b[6] * nz;
+			float oz = b[8] * x + b[9] * y + b[10] * z + b[11];
+			nrm[2] = b[8] * nx + b[9] * ny + b[10] * nz;
+			nrm += 4;
+			if ( weights > 1 ) {
+				float w = G2_GetVertBoneWeightNotSlow( v, 0 ), rest = 1.0f - w;
+				ox *= w;
+				oy *= w;
+				oz *= w;
+				for ( k = 1; k < weights; k++ ) {
+					bits >>= iG2_BITS_PER_BONEREF;
+					b = table[bits & ( ( 1 << iG2_BITS_PER_BONEREF ) - 1 )];
+					w = k == weights - 1 ? rest : G2_GetVertBoneWeightNotSlow( v, k );
+					rest -= w;
+					ox += w * ( b[0] * x + b[1] * y + b[2] * z + b[3] );
+					oy += w * ( b[4] * x + b[5] * y + b[6] * z + b[7] );
+					oz += w * ( b[8] * x + b[9] * y + b[10] * z + b[11] );
+				}
+			}
+			xyz[0] = ox;
+			xyz[1] = oy;
+			xyz[2] = oz;
+			xyz += 4;
+			st[0] = MDX_ST( v, 0 );
+			st[1] = MDX_ST( v, 1 );
+			st += NUM_TEX_COORDS * 2;
+		}
+	}
+#else
 		const mdxaBone_t *bone;
 		const mdxaBone_t *bone2;
 		for ( j = 0; j < numVerts; j++, baseVertex++,v++ )
@@ -3112,6 +3170,7 @@ void RB_SurfaceGhoul( CRenderableSurface *surf )
 			tess.texCoords[baseVertex][0][0] = MDX_ST( v, 0 );
 			tess.texCoords[baseVertex][0][1] = MDX_ST( v, 1 );
 		}
+#endif
 #if 0
 	}
 #endif

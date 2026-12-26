@@ -121,7 +121,21 @@ int CM_PointLeafnum( const vec3_t p ) {
 	if ( !cmg.numNodes ) {	// map not loaded
 		return 0;
 	}
+#ifdef JK_PORT	// the eye and the things that stand around are asked for in every picture
+	static struct { int p[3], leaf; const cNode_t *of; } last[256];
+	const int *k = (const int *)p;
+	const unsigned h = ( k[0] ^ k[1] * 5 ^ k[2] * 11 ) * 2654435761u >> 24;
+	if ( last[h].of != cmg.nodes || last[h].p[0] != k[0] || last[h].p[1] != k[1] || last[h].p[2] != k[2] ) {
+		last[h].p[0] = k[0];
+		last[h].p[1] = k[1];
+		last[h].p[2] = k[2];
+		last[h].of = cmg.nodes;
+		last[h].leaf = CM_PointLeafnum_r( p, 0, &cmg );
+	}
+	return last[h].leaf;
+#else
 	return CM_PointLeafnum_r (p, 0, &cmg);
+#endif
 }
 
 

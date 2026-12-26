@@ -2038,7 +2038,13 @@ void CG_DrawMiscEnts(void)
 		VectorCopy(MiscEnt->origin, cullOrigin);
 		cullOrigin[2] += MiscEnt->zOffset+1.0f;
 
+#ifdef JK_PORT	// behind the camera: no need to look further
+		VectorSubtract( cullOrigin, cg.refdef.vieworg, difference );
+		const float ahead = DotProduct( difference, cg.refdef.viewaxis[0] ) + 64;
+		if ( ( ahead >= 0 || ahead * ahead < MiscEnt->radius ) && gi.inPVS( cg.refdef.vieworg, cullOrigin ) )
+#else
 		if (gi.inPVS(cg.refdef.vieworg, cullOrigin))
+#endif
 		{
 			VectorSubtract(MiscEnt->origin, cg.refdef.vieworg, difference);
 			if (VectorLengthSquared(difference)-(MiscEnt->radius) <= 8192*8192/*RMG_distancecull.value*/)

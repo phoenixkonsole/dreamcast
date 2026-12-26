@@ -5,6 +5,7 @@
  */
 #ifdef __DREAMCAST__
 #include <dc/matrix.h>
+#include <dc/fmath.h>
 #endif
 #include "qcommon/q_shared.h"
 #include "qcommon/qcommon.h"
@@ -42,8 +43,7 @@ static float imXyz[1024][4];
 static float imSt[1024][2];
 static uint32_t imCol[1024];
 static float curSt[2];
-static jkVertex_t out[SHADER_MAX_VERTEXES + 8];
-static float clipPos[SHADER_MAX_VERTEXES][4];
+static jkVertex_t out[SHADER_MAX_VERTEXES + 8] __attribute__(( aligned( 32 ) ));
 static unsigned short idxOut[MAX_TMP];
 
 #define TEXTURES 1280
@@ -52,9 +52,10 @@ static struct { short slot; byte clampU, clampV; } texs[TEXTURES];
 static struct {
 	qboolean on, points, triangles;     // locked; what of the last call is still right
 	const GLuint *idx;
-	int nv, count, n, cull;
+	const byte *p;
+	int nv, count, n, cull, locked, any, all;
 } same;     // the passes of a surface have the same points: they are calculated once
-static void lock( GLint f, GLsizei n ) { same.on = qtrue; same.points = same.triangles = qfalse; }
+static void lock( GLint f, GLsizei n ) { same.on = qtrue; same.points = same.triangles = qfalse; same.locked = n; }
 static void unlock( void ) { same.on = qfalse; }
 /* ------------------------------------------------------------- matrices */
 #define CUR gl.m[gl.mode][gl.sp[gl.mode]]
@@ -271,11 +272,35 @@ static void window( void ) {
 		winClip.y1 = ( gl.screenH - 1 ) >> 5;
 	}
 }
-static inline void project( jkVertex_t *o, const float *c ) {
-	float w = 1.0f / c[3];
-	o->x = winX + c[0] * w * winW;
-	o->y = winY + c[1] * w * winH;
+#define NEARW 1.0f
+/* The matrix with the window in it: x / w and y / w are pixels */
+static float toScreen[16];
+static void screenMatrix( const float *m ) {
+	int i;
+	for ( i = 0; i < 16; i += 4 ) {
+		toScreen[i] = m[i] * winW + m[i + 3] * winX;
+		toScreen[i + 1] = m[i + 1] * winH + m[i + 3] * winY;
+		toScreen[i + 2] = 0;
+		toScreen[i + 3] = m[i + 3];
+	}
+}
+static inline void project( jkVertex_t *o, float x, float y, float w ) {
+#ifdef __DREAMCAST__
+	w = frsqrt( w * w );        /* quicker than dividing; w > 0 */
+#else
+	w = 1.0f / w;
+#endif
+	o->x = x * w;
+	o->y = y * w;
 	o->z = winZ * w;
+}
+/* for what is cut at the near plane */
+static void corner( const array_t *pos, int i, float *c ) {
+	const float *p = (const float *)( pos->p + i * pos->stride ), *m = toScreen;
+	float z = pos->size > 2 ? p[2] : 0;
+	c[0] = m[0] * p[0] + m[4] * p[1] + m[8] * z + m[12];
+	c[1] = m[1] * p[0] + m[5] * p[1] + m[9] * z + m[13];
+	c[2] = m[3] * p[0] + m[7] * p[1] + m[11] * z + m[15];
 }
 /* where a corner is outside: before the near plane, left, above, right, below */
 enum { OUT_NEAR = 1, OUT_LEFT = 2, OUT_TOP = 4, OUT_RIGHT = 8, OUT_BOTTOM = 16 };
@@ -291,85 +316,72 @@ static uint32_t mix( uint32_t a, uint32_t b, float t ) {
 	return r;
 }
 
-#define NEARW 1.0f
 
-int jk_sameTriangles;      /* the list is that of the last call: the strips are known */
-/* index: 32 bits or, with idx NULL, 0..count-1 */
-static void draw( const array_t *pos, const array_t *st, const array_t *col, int nv, const glIndex_t *idx, int count ) {
-	jkState_t s = {};
-	int i, n = 0;
-	const float *m = gl.mvp;
-	qboolean ortho, reuse, front, whole = qtrue;
-
-	if ( nv <= 0 || nv > SHADER_MAX_VERTEXES ) {
-		return;
-	}
-	reuse = (qboolean)( same.on && same.points && !gl.dirty && same.nv == nv );
-	same.points = same.on;
-	same.nv = nv;
-	if ( gl.dirty ) {
-		mul( gl.m[1][gl.sp[1]], gl.m[0][gl.sp[0]], gl.mvp );
-		gl.dirty = qfalse;
-	}
-	if ( gl.depthTest ) {
-		sceneUsed = qtrue;
-		sceneNow.x = gl.vx;
-		sceneNow.y = gl.vy;
-		sceneNow.w = gl.vw;
-		sceneNow.h = gl.vh;
-	}
-#ifdef __DREAMCAST__
-	if ( !reuse ) {
-		static matrix_t forLoad;        // has the alignment
-		memcpy( forLoad, m, sizeof( forLoad ) );
-		mat_load( &forLoad );
-	}
-#endif
-	ortho = (qboolean)( m[3] == 0 && m[7] == 0 && m[11] == 0 );
-	window();
-	for ( i = 0; i < nv && !reuse; i++ ) {
-		const float *p = (const float *)( pos->p + i * pos->stride );
-		float z = pos->size > 2 ? p[2] : 0, *c = clipPos[i];
-#ifdef __DREAMCAST__
-		float x = p[0], y = p[1], w = 1;
-		mat_trans_nodiv( x, y, z, w );
-		c[0] = x;
-		c[1] = y;
-		c[3] = w;
+#ifdef JK_BENCH
+#include <arch/timer.h>
+extern int jk_ct[8];
+#define COUNT( n, by ) ( jk_ct[n] += ( by ) )
 #else
-		c[0] = m[0] * p[0] + m[4] * p[1] + m[8] * z + m[12];
-		c[1] = m[1] * p[0] + m[5] * p[1] + m[9] * z + m[13];
-		c[3] = m[3] * p[0] + m[7] * p[1] + m[11] * z + m[15];
+#define COUNT( n, by )
 #endif
-		if ( ortho ) {
-			project( &out[i], c );
-			outside[i] = 0;
-		} else if ( c[3] >= NEARW ) {
-			jkVertex_t *o = &out[i];
-			project( o, c );
-			outside[i] = ( o->x < winLeft ? OUT_LEFT : o->x > winRight ? OUT_RIGHT : 0 ) | ( o->y < winTop ? OUT_TOP : o->y > winBottom ? OUT_BOTTOM : 0 );
-		} else {
-			outside[i] = OUT_NEAR;
+/* The usual case of what draw() does with the corners: three floats every 16 bytes, not the flat projection.
+ * COLORS: they have one each. Written from the end to the start, which the SH4 has instructions for. -> any | all << 8 */
+template<bool COLORS> static int corners( const float *p, const byte *t, int tStep, const byte *c, int cStep, uint32_t argb, int n ) {
+	const float left = winLeft, right = winRight, top = winTop, bottom = winBottom, depth = winZ;
+	unsigned char *where = outside;
+	float *o = &out[0].v + 1;
+	uint32_t was = COLORS ? ~*(const uint32_t *)c : 0;
+	int any = 0, all = 255;
+	do {
+		float x = *p++, y = *p++, z = *p++, w = 1;
+		int at = OUT_NEAR;
+		p++;
+#ifdef __DREAMCAST__
+		mat_trans_nodiv( x, y, z, w );
+#else
+		const float *m = toScreen, px = x, py = y;
+		x = m[0] * px + m[4] * py + m[8] * z + m[12];
+		y = m[1] * px + m[5] * py + m[9] * z + m[13];
+		w = m[3] * px + m[7] * py + m[11] * z + m[15];
+#endif
+		if ( COLORS ) {
+			const uint32_t now = *(const uint32_t *)c;
+			c += cStep;
+			if ( now != was ) {
+				was = now;
+				argb = ( now & 0xff00ff00 ) | ( now >> 16 & 255 ) | ( now & 255 ) << 16;
+			}
 		}
-	}
-	if ( st ) {
-		const char *t = (const char *)st->p;
-		for ( i = 0; i < nv; i++, t += st->stride ) {
-			out[i].u = ( (const float *)t )[0];
-			out[i].v = ( (const float *)t )[1];
+		*(uint32_t *)o = argb;
+		*--o = ( (const float *)t )[1];
+		*--o = ( (const float *)t )[0];
+		t += tStep;
+		if ( w >= NEARW ) {
+#ifdef __DREAMCAST__
+			w = frsqrt( w * w );
+#else
+			w = 1.0f / w;
+#endif
+			x *= w;
+			y *= w;
+			*--o = depth * w;
+			*--o = y;
+			*--o = x;
+			o += 3;
+			at = 0;
+			if ( x < left ) { at = OUT_LEFT; } else if ( x > right ) { at = OUT_RIGHT; }
+			if ( y < top ) { at |= OUT_TOP; } else if ( y > bottom ) { at |= OUT_BOTTOM; }
 		}
-	}
-	if ( gl.replace || !col ) {
-		uint32_t argb = gl.replace ? 0xffffffff : gl.argb;
-		for ( i = 0; i < nv; i++ ) {
-			out[i].argb = argb;
-		}
-	} else {
-		for ( i = 0; i < nv; i++ ) {
-			out[i].argb = rgba( col->p + i * col->stride );
-		}
-	}
-
+		o += 10;
+		*where++ = at;
+		any |= at;
+		all &= at;
+	} while ( --n );
+	return any | all << 8;
+}
+float jk_coarse = 1;       /* 1-4: how much coarser far things have to be, so that the corners fit in the memory of the chip */
+int jk_sameTriangles;      /* the list is that of the last call: the strips are known */
+static void setState( jkState_t &s, bool st ) {
 	s.texture = gl.texOn && gl.tex && texs[gl.tex].slot && st ? texs[gl.tex].slot - 1 : -1;
 	s.clip = winClip;
 	s.clampU = texs[gl.tex].clampU;
@@ -384,6 +396,128 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 		s.src = JK_SRC_ALPHA;
 		s.dst = JK_INV_SRC_ALPHA;
 	}
+}
+/* index: 32 bits or, with idx NULL, 0..count-1 */
+static void draw( const array_t *pos, const array_t *st, const array_t *col, int nv, const glIndex_t *idx, int count ) {
+	jkState_t s = {};
+	int i, n = 0;
+	int any, all;
+	uint32_t argb;
+	float sign;
+	qboolean ortho, reuse, whole = qtrue;
+
+	if ( nv <= 0 || nv > SHADER_MAX_VERTEXES ) {
+		return;
+	}
+	reuse = (qboolean)( same.on && same.points && !gl.dirty && same.nv == nv && same.p == pos->p );
+	COUNT( 0, 1 ); COUNT( reuse ? 1 : 2, reuse ? 1 : nv ); COUNT( 3, count );
+	same.points = same.on;
+	same.nv = nv;
+	same.p = pos->p;
+	if ( gl.dirty ) {
+		mul( gl.m[1][gl.sp[1]], gl.m[0][gl.sp[0]], gl.mvp );
+		gl.dirty = qfalse;
+	}
+	if ( gl.depthTest ) {
+		sceneUsed = qtrue;
+		sceneNow.x = gl.vx;
+		sceneNow.y = gl.vy;
+		sceneNow.w = gl.vw;
+		sceneNow.h = gl.vh;
+	}
+	window();
+	{
+		/* everything of a corner at once; what is the same for all has the step 0 */
+		static const float none[2] = { 0, 0 };
+		const byte *t = st ? st->p : (const byte *)none, *c = (const byte *)&argb;
+		int tStep = st ? st->stride : 0, cStep = 0;
+		uint32_t was, now;
+		jkVertex_t *o = out;
+		argb = gl.replace ? 0xffffffff : gl.argb;
+		if ( !gl.replace && col ) {
+			c = col->p;
+			cStep = col->stride;
+			was = ~*(const uint32_t *)c;
+		} else {
+			was = argb;
+		}
+		if ( reuse ) {
+			for ( i = nv; i > 0; i--, o++, t += tStep, c += cStep ) {
+				o->u = ( (const float *)t )[0];
+				o->v = ( (const float *)t )[1];
+				if ( ( now = *(const uint32_t *)c ) != was ) {
+					was = now;
+					argb = ( now & 0xff00ff00 ) | ( now >> 16 & 255 ) | ( now & 255 ) << 16;
+				}
+				o->argb = argb;
+			}
+			any = same.any;
+			all = same.all;
+		} else {
+			const byte *p = pos->p;
+			const int step = pos->stride;
+			const bool flat = pos->size < 3;
+			const float left = winLeft, right = winRight, top = winTop, bottom = winBottom;
+			unsigned char *where = outside;
+			screenMatrix( gl.mvp );
+			ortho = (qboolean)( gl.mvp[3] == 0 && gl.mvp[7] == 0 && gl.mvp[11] == 0 );
+#ifdef __DREAMCAST__
+			{
+				static matrix_t forLoad;        // has the alignment
+				memcpy( forLoad, toScreen, sizeof( forLoad ) );
+				mat_load( &forLoad );
+			}
+#endif
+			any = 0;
+			all = 255;
+			i = nv;
+			if ( !ortho && !flat && step == 16 ) {
+				all = cStep ? corners<true>( (const float *)p, t, tStep, c, cStep, argb, nv ) : corners<false>( (const float *)p, t, tStep, c, cStep, argb, nv );
+				any = all & 255;
+				all >>= 8;
+				i = 0;
+			}
+			for ( ; i > 0; i--, o++, t += tStep, c += cStep, p += step ) {
+				float x = ( (const float *)p )[0], y = ( (const float *)p )[1], z = flat ? 0 : ( (const float *)p )[2], w = 1;
+				int at;
+#ifdef __DREAMCAST__
+				mat_trans_nodiv( x, y, z, w );
+#else
+				const float *m = toScreen, px = x, py = y;
+				x = m[0] * px + m[4] * py + m[8] * z + m[12];
+				y = m[1] * px + m[5] * py + m[9] * z + m[13];
+				w = m[3] * px + m[7] * py + m[11] * z + m[15];
+#endif
+				o->u = ( (const float *)t )[0];
+				o->v = ( (const float *)t )[1];
+				if ( ( now = *(const uint32_t *)c ) != was ) {
+					was = now;
+					argb = ( now & 0xff00ff00 ) | ( now >> 16 & 255 ) | ( now & 255 ) << 16;
+				}
+				o->argb = argb;
+				at = OUT_NEAR;
+				if ( ortho ) {
+					project( o, x, y, w );
+					at = 0;
+				} else if ( w >= NEARW ) {
+					project( o, x, y, w );
+					at = 0;
+					if ( o->x < left ) { at = OUT_LEFT; } else if ( o->x > right ) { at = OUT_RIGHT; }
+					if ( o->y < top ) { at |= OUT_TOP; } else if ( o->y > bottom ) { at |= OUT_BOTTOM; }
+				}
+				*where++ = at;
+				any |= at;
+				all &= at;
+			}
+			same.any = any;
+			same.all = all;
+		}
+	}
+	if ( all ) {
+		return;             /* nothing of it is on the screen */
+	}
+
+	setState( s, st != NULL );
 
 	i = gl.cull ? gl.cullFace : 0;
 	if ( reuse && same.triangles && same.idx == (const GLuint *)idx && same.count == count && same.cull == i ) {
@@ -397,18 +531,41 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 	same.idx = (const GLuint *)idx;
 	same.count = count;
 	same.cull = i;
-	front = (qboolean)( gl.cullFace == GL_FRONT );
-	for ( i = 0; i + 2 < count; i += 3 ) {
+	sign = gl.cullFace == GL_FRONT ? 1 : -1;
+	i = 0;
+	if ( idx && !any && count < MAX_TMP - 3 ) {      /* all of it is inside: the usual case */
+		const glIndex_t *t = idx, *end = idx + count / 3 * 3;
+		unsigned short *to = idxOut;
+		i = count;
+		for ( ; t < end; t += 3 ) {
+			const int a = t[0], b = t[1], c = t[2];
+			if ( gl.cull ) {
+				const jkVertex_t *va = &out[a], *vb = &out[b], *vc = &out[c];
+				const float ax = va->x, ay = va->y;
+				if ( ( ( vb->x - ax ) * ( vc->y - ay ) - ( vc->x - ax ) * ( vb->y - ay ) ) * sign <= 0 ) {
+					COUNT( 5, 3 );
+					continue;
+				}
+			}
+			to[0] = a;
+			to[1] = b;
+			to[2] = c;
+			to += 3;
+		}
+		n = to - idxOut;
+	}
+	for ( ; i + 2 < count; i += 3 ) {
 		int a = idx ? idx[i] : i, b = idx ? idx[i + 1] : i + 1, c = idx ? idx[i + 2] : i + 2;
 		int oa = outside[a], ob = outside[b], oc = outside[c];
 		if ( oa & ob & oc ) {
+			COUNT( 4, 3 );
 			continue;
 		}
 		if ( !( ( oa | ob | oc ) & OUT_NEAR ) ) {
 			if ( gl.cull ) {
 				float ax = out[a].x, ay = out[a].y;
-				float area = ( out[b].x - ax ) * ( out[c].y - ay ) - ( out[c].x - ax ) * ( out[b].y - ay );
-				if ( front ? area <= 0 : area >= 0 ) {
+				if ( ( ( out[b].x - ax ) * ( out[c].y - ay ) - ( out[c].x - ax ) * ( out[b].y - ay ) ) * sign <= 0 ) {
+					COUNT( 5, 3 );
 					continue;
 				}
 			}
@@ -424,24 +581,26 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 			/* cut at the near plane: three or four corners */
 			static const unsigned short fan[6] = { 0, 1, 2, 0, 2, 3 };
 			jkVertex_t p[4];
+			float cp[3][3];
 			int v[3], k, q = 0;
 			whole = qfalse;
 			v[0] = a; v[1] = b; v[2] = c;
 			for ( k = 0; k < 3; k++ ) {
+				corner( pos, v[k], cp[k] );
+			}
+			for ( k = 0; k < 3; k++ ) {
 				int x = v[k], y = v[( k + 1 ) % 3];
-				bool ix = clipPos[x][3] >= NEARW, iy = clipPos[y][3] >= NEARW;
+				const float *cx = cp[k], *cy = cp[( k + 1 ) % 3];
+				bool ix = !( outside[x] & OUT_NEAR ), iy = !( outside[y] & OUT_NEAR );
 				if ( ix ) {
 					p[q++] = out[x];
 				}
 				if ( ix != iy ) {
-					float t = ( NEARW - clipPos[x][3] ) / ( clipPos[y][3] - clipPos[x][3] ), e[4];
-					e[0] = clipPos[x][0] + ( clipPos[y][0] - clipPos[x][0] ) * t;
-					e[1] = clipPos[x][1] + ( clipPos[y][1] - clipPos[x][1] ) * t;
-					e[3] = NEARW;
+					float t = ( NEARW - cx[2] ) / ( cy[2] - cx[2] );
 					p[q].u = out[x].u + ( out[y].u - out[x].u ) * t;
 					p[q].v = out[x].v + ( out[y].v - out[x].v ) * t;
 					p[q].argb = mix( out[x].argb, out[y].argb, t );
-					project( &p[q++], e );
+					project( &p[q++], cx[0] + ( cy[0] - cx[0] ) * t, cx[1] + ( cy[1] - cx[1] ) * t, NEARW );
 				}
 			}
 			if ( gl.cull ) {
@@ -459,6 +618,215 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 		JKB_Triangles( &s, out, idxOut, n );
 	}
 }
+
+/* ---- surfaces of the level, straight from the packed corners to the screen: tr_surface.cpp, RB_Direct.
+ * They wait in out[], which nobody else uses between RB_BeginSurface and RB_EndSurface. */
+static int worldVerts, worldIndexes;
+/* Textures: st[0], st[1] + st[2], st[3] per unit. uv, light: also kept there, if not NULL. -> 1: done;
+ * 2: no room, first JK_WorldEnd() */
+int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, const unsigned short *idx, int count, int cull, float *uv, float *light ) {
+	/* room for some cuts, which make up to four corners and six indexes of a triangle */
+	if ( worldVerts + nv + nv / 4 + 16 > SHADER_MAX_VERTEXES || worldIndexes + count + count / 4 + 48 > MAX_TMP - 3 ) {
+		return 2;
+	}
+	if ( !worldVerts ) {
+		if ( gl.dirty ) {
+			mul( gl.m[1][gl.sp[1]], gl.m[0][gl.sp[0]], gl.mvp );
+			gl.dirty = qfalse;
+		}
+		if ( gl.depthTest ) {
+			sceneUsed = qtrue;
+			sceneNow.x = gl.vx;
+			sceneNow.y = gl.vy;
+			sceneNow.w = gl.vw;
+			sceneNow.h = gl.vh;
+		}
+		window();
+		screenMatrix( gl.mvp );
+		for ( int i = 0; i < 12; i++ ) {
+			toScreen[i] *= scale;
+		}
+#ifdef __DREAMCAST__
+		static matrix_t forLoad;        // has the alignment
+		memcpy( forLoad, toScreen, sizeof( forLoad ) );
+		mat_load( &forLoad );
+#endif
+		same.points = qfalse;
+	}
+	COUNT( 6, nv );
+	const float left = winLeft, right = winRight, top = winTop, bottom = winBottom, depth = winZ;
+	const float s0 = st[0], t0 = st[1], s1 = st[2], t1 = st[3];
+	const int first = worldVerts;
+	unsigned char *where = outside + first;
+	float *o = &out[first].v + 1;
+	const packedVert_t *p = v;
+	uint32_t was = ~*(const uint32_t *)p->color, argb = 0;
+	int any = 0, all = 255, n = nv;
+	do {
+		float x = p->xyz[0], y = p->xyz[1], z = p->xyz[2], w = 1;
+		const uint32_t now = *(const uint32_t *)p->color;
+		int at = 0;
+#ifdef __DREAMCAST__
+		mat_trans_nodiv( x, y, z, w );
+#else
+		const float *m = toScreen, px = x, py = y;
+		x = m[0] * px + m[4] * py + m[8] * z + m[12];
+		y = m[1] * px + m[5] * py + m[9] * z + m[13];
+		w = m[3] * px + m[7] * py + m[11] * z + m[15];
+#endif
+		if ( now != was ) {
+			was = now;
+			argb = ( now & 0xff00ff00 ) | ( now >> 16 & 255 ) | ( now & 255 ) << 16;
+		}
+		*(uint32_t *)o = argb;
+		*--o = t0 + p->st[1] * t1;
+		*--o = s0 + p->st[0] * s1;
+		if ( w < NEARW ) {
+			at = OUT_NEAR;
+			o += 10;
+		} else {
+#ifdef __DREAMCAST__
+			w = frsqrt( w * w );
+#else
+			w = 1.0f / w;
+#endif
+			x *= w;
+			y *= w;
+			*--o = depth * w;
+			*--o = y;
+			*--o = x;
+			o += 13;
+			if ( x < left ) { at = OUT_LEFT; } else if ( x > right ) { at = OUT_RIGHT; }
+			if ( y < top ) { at |= OUT_TOP; } else if ( y > bottom ) { at |= OUT_BOTTOM; }
+		}
+		p++;
+		*where++ = at;
+		any |= at;
+		all &= at;
+	} while ( --n );
+	if ( all ) {
+		return 1;
+	}
+	int more = first + nv;          /* corners that the near plane makes */
+	unsigned short *to = idxOut + worldIndexes;
+	const unsigned short *end = idx + count / 3 * 3;
+	const float sign = gl.cullFace == GL_FRONT ? 1 : -1;
+	cull = cull && gl.cull;
+	if ( !any && !cull ) {
+		while ( idx < end ) {
+			*to++ = *idx++ + first;
+		}
+	} else for ( ; idx < end; idx += 3 ) {
+		const int a = idx[0] + first, b = idx[1] + first, c = idx[2] + first;
+		if ( outside[a] & outside[b] & outside[c] ) {
+			continue;
+		}
+		if ( ( outside[a] | outside[b] | outside[c] ) & OUT_NEAR ) {
+			float cp[3][3];
+			int k, q = more;
+			if ( more + 4 > SHADER_MAX_VERTEXES || to - idxOut > MAX_TMP - 8 ) {
+				continue;
+			}
+			for ( k = 0; k < 3; k++ ) {
+				const short *c3 = v[idx[k]].xyz;
+				const float *m = toScreen;
+				cp[k][0] = m[0] * c3[0] + m[4] * c3[1] + m[8] * c3[2] + m[12];
+				cp[k][1] = m[1] * c3[0] + m[5] * c3[1] + m[9] * c3[2] + m[13];
+				cp[k][2] = m[3] * c3[0] + m[7] * c3[1] + m[11] * c3[2] + m[15];
+			}
+			for ( k = 0; k < 3; k++ ) {
+				const int l = k == 2 ? 0 : k + 1, x = idx[k], y = idx[l];
+				const jkVertex_t *ox = &out[x + first], *oy = &out[y + first];
+				const bool ix = cp[k][2] >= NEARW, iy = cp[l][2] >= NEARW;
+				if ( ix ) {
+					out[q] = *ox;
+					if ( light ) {
+						light[q * 2] = v[x].light[0] * ( 1.0f / 65535 );
+						light[q * 2 + 1] = v[x].light[1] * ( 1.0f / 65535 );
+					}
+					q++;
+				}
+				if ( ix != iy ) {
+					const float t = ( NEARW - cp[k][2] ) / ( cp[l][2] - cp[k][2] );
+					out[q].u = ox->u + ( oy->u - ox->u ) * t;
+					out[q].v = ox->v + ( oy->v - ox->v ) * t;
+					out[q].argb = mix( ox->argb, oy->argb, t );
+					if ( light ) {
+						light[q * 2] = ( v[x].light[0] + ( v[y].light[0] - v[x].light[0] ) * t ) * ( 1.0f / 65535 );
+						light[q * 2 + 1] = ( v[x].light[1] + ( v[y].light[1] - v[x].light[1] ) * t ) * ( 1.0f / 65535 );
+					}
+					project( &out[q++], cp[k][0] + ( cp[l][0] - cp[k][0] ) * t, cp[k][1] + ( cp[l][1] - cp[k][1] ) * t, NEARW );
+				}
+			}
+			if ( q - more < 3 ) {
+				continue;
+			}
+			if ( cull ) {
+				const jkVertex_t *p0 = &out[more];
+				if ( ( ( p0[1].x - p0->x ) * ( p0[2].y - p0->y ) - ( p0[2].x - p0->x ) * ( p0[1].y - p0->y ) ) * sign <= 0 ) {
+					continue;
+				}
+			}
+			for ( k = more + 2; k < q; k++ ) {
+				*to++ = more;
+				*to++ = k - 1;
+				*to++ = k;
+			}
+			more = q;
+			continue;
+		}
+		if ( cull ) {
+			const float ax = out[a].x, ay = out[a].y;
+			if ( ( ( out[b].x - ax ) * ( out[c].y - ay ) - ( out[c].x - ax ) * ( out[b].y - ay ) ) * sign <= 0 ) {
+				continue;
+			}
+		}
+		to[0] = a;
+		to[1] = b;
+		to[2] = c;
+		to += 3;
+	}
+	if ( uv ) {
+		uv += first * 2;
+		for ( int i = first; i < more; i++ ) {
+			*uv++ = out[i].u;
+			*uv++ = out[i].v;
+		}
+	}
+	if ( light ) {
+		light += first * 2;
+		for ( p = v, n = nv; n > 0; n--, p++ ) {
+			*light++ = p->light[0] * ( 1.0f / 65535 );
+			*light++ = p->light[1] * ( 1.0f / 65535 );
+		}
+	}
+	worldVerts = more;
+	worldIndexes = to - idxOut;
+	return 1;
+}
+int JK_WorldWaits( void ) { return worldIndexes; }
+/* One stage of all that waits, with the state of GL. argb 0: the colors of the corners, only before another color was used;
+ * uv: other places in the texture, NULL: as they are */
+void JK_WorldStage( int stage, unsigned argb, const float *uv ) {
+	jkState_t s = {};
+	int i;
+	if ( argb ) {
+		for ( i = 0; i < worldVerts; i++ ) {
+			out[i].argb = argb;
+		}
+	}
+	if ( uv ) {
+		for ( i = 0; i < worldVerts; i++, uv += 2 ) {
+			out[i].u = uv[0];
+			out[i].v = uv[1];
+		}
+	}
+	setState( s, true );
+	jk_sameTriangles = stage > 0;
+	JKB_Triangles( &s, out, idxOut, worldIndexes );
+	jk_sameTriangles = 0;
+}
+void JK_WorldEnd( void ) { worldVerts = worldIndexes = 0; }
 
 #define PTR( a ) void gl##a##Pointer
 static void setArray( array_t *a, int size, int type, int stride, const void *p, int elem ) {
@@ -485,8 +853,8 @@ void glDrawElements( GLenum mode, GLsizei count, GLenum type, const GLvoid *indi
 	if ( mode != GL_TRIANGLES || !gl.pos.p ) {
 		return;
 	}
-	if ( same.on && same.points && same.idx == (const GLuint *)idx && same.count == count ) {
-		max = same.nv - 1;
+	if ( same.on && same.locked > 0 ) {
+		max = same.locked - 1;
 	} else for ( i = 0; i < count; i++ ) {
 		if ( (int)idx[i] > max ) {
 			max = idx[i];
@@ -580,7 +948,18 @@ window_t WIN_Init( const windowDesc_t *desc, glconfig_t *c ) {
 	w.api = GRAPHICS_API_OPENGL;
 	return w;
 }
+#ifdef JK_BENCH
+int jk_ct[8];
+#endif
 void WIN_Present( window_t *window ) {
+#ifdef JK_BENCH         /* EXTRA=-DJK_BENCH: time and amounts for comparisons of two programs */
+	extern int jk_stepFrame;
+	if ( jk_stepFrame % 20 == 0 ) {
+		printf( "[FT] %d %llu\n[CT] draws %d reuse %d corners %d indices %d outside %d culled %d\n", jk_stepFrame, (unsigned long long)timer_us_gettime64(),
+				jk_ct[0], jk_ct[1], jk_ct[2], jk_ct[3], jk_ct[4], jk_ct[5] );
+	}
+	memset( jk_ct, 0, sizeof( jk_ct ) );
+#endif
 	JKB_EndFrame();
 	beginFrame();
 }

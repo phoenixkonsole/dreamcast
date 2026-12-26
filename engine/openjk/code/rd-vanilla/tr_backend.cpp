@@ -654,6 +654,9 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	trRefEntity_t	*curEnt;
 	postRender_t	*pRender;
 	bool			didShadowPass = false;
+#ifdef JK_PORT
+	bool			direct = false;
+#endif
 
 	if (g_bRenderGlowingObjects)
 	{ //only shadow on initial passes
@@ -767,6 +770,9 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			oldShader = shader;
 			oldFogNum = fogNum;
 			oldDlighted = dlighted;
+#ifdef JK_PORT
+			direct = true;
+#endif
 		}
 
 		//
@@ -829,6 +835,12 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			oldEntityNum = entityNum;
 		}
 
+#ifdef JK_PORT	// now the matrix is the right one
+		if ( direct ) {
+			direct = false;
+			RB_DirectBegin( entityNum, dlighted );
+		}
+#endif
 		// add the triangles for this surface
 		rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
 	}

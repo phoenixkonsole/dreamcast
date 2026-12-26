@@ -431,6 +431,9 @@ typedef struct {
 
 
 typedef struct shader_s {
+#ifdef JK_PORT
+	struct shader_s	*single;			// the same with the light of the corners: one pass instead of two
+#endif
 	char		name[MAX_QPATH];		// game path, including extension
 	int			lightmapIndex[MAXLIGHTMAPS];	// for a shader to match, both name and lightmapIndex must match
 	byte		styles[MAXLIGHTMAPS];
@@ -578,6 +581,9 @@ Ghoul2 Insert End
 	SF_ENTITY,				// beams, rails, lightning, etc that can be determined by entity
 	SF_DISPLAY_LIST,
 
+#ifdef JK_PORT
+	SF_MD3_FAR,				// md3Far_t
+#endif
 	SF_NUM_SURFACE_TYPES,
 	SF_MAX = 0xffffffff			// ensures that sizeof( surfaceType_t ) == sizeof( int )
 } surfaceType_t;
@@ -726,7 +732,12 @@ BRUSH MODELS
 typedef struct msurface_s {
 	int					viewCount;		// if == tr.viewCount, already added
 	struct shader_s		*shader;
+#ifdef JK_PORT
+	short				fogIndex;
+	short				lightOff;		// see dsurface_t
+#else
 	int					fogIndex;
+#endif
 
 	surfaceType_t		*data;			// any of srf*_t
 } msurface_t;
@@ -1495,6 +1506,18 @@ extern	bool		styleUpdated[MAX_LIGHT_STYLES];
 
 void RB_BeginSurface(shader_t *shader, int fogNum );
 void RB_EndSurface(void);
+#ifdef JK_PORT	// jk_gl.cpp
+int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, const unsigned short *idx, int count, int cull, float *uv, float *light );
+int JK_WorldWaits( void );
+void JK_WorldStage( int stage, unsigned argb, const float *uv );
+void JK_WorldEnd( void );
+void RB_DirectBegin( int entityNum, int dlighted );
+void RB_DirectEnd( void );
+static inline bool RB_CornerColors( const shaderStage_t *st ) {
+	return st->rgbGen == CGEN_EXACT_VERTEX || ( st->rgbGen == CGEN_VERTEX && tr.identityLightByte == 255 );
+}
+extern bool rb_direct;
+#endif
 void RB_CheckOverflow( int verts, int indexes );
 #define RB_CHECKOVERFLOW(v,i) if (tess.numVertexes + (v) >= SHADER_MAX_VERTEXES || tess.numIndexes + (i) >= SHADER_MAX_INDEXES ) {RB_CheckOverflow(v,i);}
 
