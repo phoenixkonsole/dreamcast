@@ -110,8 +110,8 @@ Die Messwerte der erledigten Punkte sind der Stand, als sie entstanden.
   Laden nur wenig Heap frei. Weitere Kandidaten: Namen und Objekte der
   Deklarationen (~1,3 MB), Variablen der Skripte (~0,55 MB).
 - 🟠 Wechsel auf echter Hardware messen: Texte der Deklarationen werden einzeln
-  nachgelesen, das kostet auf einem echten Laufwerk viele Kopfbewegungen.
-  Abhilfe: die Texte je Karte gesammelt ablegen.
+  nachgelesen, seit `dctext/` ohne Entpacken und mit 4 KB je Text. Bleiben die
+  Kopfbewegungen zu teuer: die Texte je Karte gesammelt ablegen.
 - [x] KI-Daten binär (`<datei>.aas48.dcb`, gestreamt über 16 KB) und pro
   Segment nur mit den Erreichbarkeiten innerhalb des Segments
   (`mars_city1`: 3.509 statt 10.985). Text- und Binärlader ergeben auf
@@ -257,8 +257,10 @@ Die Messwerte der erledigten Punkte sind der Stand, als sie entstanden.
   Animationen der Zwischensequenz gegenseitig, und die Hauptschleife stand.
 - [x] **Die Karte wird gezeichnet** (`dc/sys/dc_world.cpp`), siehe Grafik
 - 🟠 Mehr Reserve für Waffen, GUIs und Figuren im Spielverlauf
-- 🟠 Ruckler beim ersten Ziehen einer Waffe (80–115 ms in Flycast, `[SLOW]` im
-  Mess-Build nennt Dateien und Deklarationen): Materialien vorher lesen
+- [x] Deklarationen liegen ein zweites Mal ungepackt auf der Disc (`dctext/`,
+  `lean.texts`): Waffe ziehen 94 → 59 ms, Wechsel des Kartenteils 4,4 → 3,0 s,
+  siehe [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Rest beim ersten Ziehen einer Waffe: Animation und Geschoss vorher lesen
 - 🟠 Ruckler beim Nachladen (Waffe aufnehmen, erstes Zeichnen einer Figur)
   auf der Dreamcast messen
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
@@ -360,6 +362,12 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🟡 Vertex-Puffer des PVR: Volle Szenen brauchten bis zu 1,6 MB bei 640 KB
   pro Bild. Jetzt sind es höchstens 698 von 712 KB, mit fester Grenze (siehe
   `PERFORMANCE.md`). Offen ist die Bestätigung auf einer echten Konsole.
+  Erster Bericht von einer Konsole mit GDEMU (vermutlich v1.4): Absturz in der
+  ersten Zwischensequenz. Nachgemessen: v1.4 schickt bei der Landung des
+  Shuttles mindestens 1,2 MB, reserviert waren 512 KB; heute sind es dort
+  höchstens 568 von 712 KB. Wahrscheinliche Ursache, noch nicht bestätigt
+- [x] Absturz-Bildschirm für die Suche auf echter Hardware, siehe
+  [CRASH.md](CRASH.md); Protokolldatei `doom3dc-log.txt` des Creators
 - [x] Flackernde, schaltbare und zerstörbare Lampen der Karte ändern ihr Licht
   auch auf Wänden und Gegenständen, siehe [PERFORMANCE.md](PERFORMANCE.md)
 - [x] Lampen an beweglichen Dingen (`dcMoved` in `idLight`): Sobald eine Lampe
@@ -387,6 +395,10 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 ## Spiel
 
+- [x] Kampf im Licht der Taschenlampe: 20–27 → 30–35 FPS mit einem Zombie direkt
+  vor dem Spieler, siehe [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Kämpfe: Kollisionsabfragen der Bewegung (rund 12 %) und Zeichnen naher
+  Figuren (`DrawSkinChunk`, 12 %)
 - [x] Spiellogik beschleunigt: Posen und Blickrichtung nur einmal pro Bild,
   siehe [PERFORMANCE.md](PERFORMANCE.md)
 - 🟠 The Dark Mod: Räume mit vielen Figuren (sieben Gäste: rund 33 FPS, vorher 17)

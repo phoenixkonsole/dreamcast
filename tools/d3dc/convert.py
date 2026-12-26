@@ -290,12 +290,17 @@ def cmd_engine(a):
                   f"{st['primitives_dropped']} Brushes/Patches entfernt, CRC {crc}); "
                   f".cm {mb(len(cm_raw))} -> .dcm {mb(len(dcm))}")
     if not a.map:
+        failed = []
         # animations: header in memory, frames on demand (Anim_dc.cpp)
         from d3dc import anims
         n = a_in = a_out = 0
         for e in vfs.files("models/", ".md5anim"):
             raw = vfs.read(e.name)
-            data = anims.write_dca(anims.parse_md5anim(raw))
+            try:
+                data = anims.write_dca(anims.parse_md5anim(raw))
+            except Exception as ex:  # the engine complains when it needs this one
+                failed.append(f"{e.name}: {ex!r}")
+                continue
             dst = os.path.join(a.overlay, e.name + ".dca")
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with open(dst, "wb") as f:
@@ -311,7 +316,11 @@ def cmd_engine(a):
         n = a_in = a_out = 0
         for e in vfs.files("models/", ".md5mesh"):
             raw = vfs.read(e.name)
-            data = md5mesh.write_dmb(md5mesh.parse_md5mesh(raw))
+            try:
+                data = md5mesh.write_dmb(md5mesh.parse_md5mesh(raw))
+            except Exception as ex:
+                failed.append(f"{e.name}: {ex!r}")
+                continue
             dst = os.path.join(a.overlay, e.name + ".dmb")
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with open(dst, "wb") as f:
@@ -322,6 +331,8 @@ def cmd_engine(a):
         total_in += a_in
         total_out += a_out
         print(f"{n} Meshes: {mb(a_in)} Text -> {mb(a_out)} (.dmb)")
+        for text in failed:
+            print(f"Achtung: nicht lesbar: {text}")
     print(f"Engine-Overlay in {a.overlay}: {mb(total_in)} -> {mb(total_out)}")
 
 
@@ -352,16 +363,18 @@ def _skin_job(args):
     from d3dc import md5mesh, viewmodels, world
     gamedir, names, index = args
     vfs = GameVFS(gamedir)
-    out = []
+    out, failed = [], []
     for n in names:
-        m = md5mesh.parse_md5mesh(vfs.read(n))
-        out.append((world.path_hash(n), world.skin_blob(viewmodels.smooth_skin(m, n), index, not viewmodels.is_view(n))))
-    return out
+        try:
+            m = md5mesh.parse_md5mesh(vfs.read(n))
+            out.append((world.path_hash(n), world.skin_blob(viewmodels.smooth_skin(m, n), index, not viewmodels.is_view(n))))
+        except Exception as ex:      # one odd model of an add-on must not stop the build
+            failed.append(f"{n}: {ex!r}")
+    return out, failed
 
 
 def cmd_render(a):
     """textures.dcp, materials.dct and a .dcw per map for dc/sys/dc_world.cpp"""
-    from concurrent.futures import ProcessPoolExecutor
     from d3dc import world
     vfs = GameVFS(a.gamedir)
     with open(os.path.join(a.textures, "textures_manifest.json")) as f:
@@ -370,8 +383,11 @@ def cmd_render(a):
                                         os.path.join(a.overlay, "dcworld"))
     print(f"{len(index)} Materialien, Texturen {mb(size)}")
     skins = [e.name for e in vfs.files("models/", ".md5mesh")]
-    with ProcessPoolExecutor(max_workers=min(3, os.cpu_count() or 1)) as ex:
-        blobs = [b for part in ex.map(_skin_job, [(a.gamedir, skins[i::12], index) for i in range(12)]) for b in part]
+    blobs = []
+    for part, failed in pipeline.pooled(_skin_job, [(a.gamedir, skins[i::12], index) for i in range(12)]):
+        blobs += part
+        for text in failed:
+            print(f"Achtung: nicht lesbar: {text}")
     data = world.pack(blobs)
     with open(os.path.join(a.overlay, "dcworld", "models.dcw"), "wb") as f:
         f.write(data)
@@ -379,9 +395,8 @@ def cmd_render(a):
     names = [os.path.splitext(e.name)[0] for e in vfs.files("maps/", ".proc")]
     jobs = [(a.gamedir, n, index, os.path.join(a.overlay, n + ".dcw"), a.overlay, a.statics) for n in names
             if vfs.exists(n + ".map") and wanted(a, n)]
-    with ProcessPoolExecutor(max_workers=min(3, os.cpu_count() or 1)) as ex:
-        for name, n, st in pipeline.cancellable(ex, ex.map(_world_job, jobs)):
-            print(f"{name}: {mb(n)}, {st}")
+    for name, n, st in pipeline.pooled(_world_job, jobs):
+        print(f"{name}: {mb(n)}, {st}")
 
 
 def cmd_scripts(a):
