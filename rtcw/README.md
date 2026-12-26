@@ -113,7 +113,15 @@ sind, stellt man im Menü unter „System“ ein.
 
 Für Tests und Videos gibt es einen Autopiloten (`rtcw/sys/rt_auto.c`): Der
 Schritt `auto X Y X Y ...` in einem Testskript lässt die Figur diese Punkte
-ablaufen und auf sichtbare Gegner schießen. Im normalen Spiel ist er aus.
+ablaufen und auf sichtbare Gegner schießen. Der Schritt `tour` spielt von Level
+zu Level; die Wege durch die ganze Demo stehen in `rtcw/tools/tour.txt`. Im
+normalen Spiel ist er aus. Auf dem PC, schneller als in Echtzeit:
+
+```bash
+cd daten && RT_FAST=33 RT_FRAMES=12000 RT_STEPS="150:tour
+$(cat ../rtcw/tools/tour.txt)
+" ../build/rtcw/host/rtcw +set g_gameskill 0 +spdevmap crypt1 | grep TOUR
+```
 
 Eine Maus geht auch.
 

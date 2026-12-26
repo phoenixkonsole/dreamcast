@@ -2772,7 +2772,7 @@ int PC_ReadToken( source_t *source, token_t *token ) {
 			} //end if
 		} //end if
 		  //copy token for unreading
-		memcpy( &source->token, token, sizeof( token_t ) );
+		TOKEN_COPY( &source->token, token );
 		//found a token
 		return qtrue;
 	} //end while
@@ -2921,7 +2921,7 @@ int PC_CheckTokenType( source_t *source, int type, int subtype, token_t *token )
 	//if the type matches
 	if ( tok.type == type &&
 		 ( tok.subtype & subtype ) == subtype ) {
-		memcpy( token, &tok, sizeof( token_t ) );
+		TOKEN_COPY( token, &tok );
 		return qtrue;
 	} //end if
 	  //
@@ -3191,6 +3191,9 @@ int PC_ReadTokenHandle( int handle, pc_token_t *pc_token ) {
 	}
 
 	ret = PC_ReadToken( sourceFiles[handle], &token );
+	if ( !ret ) {
+		token.string[0] = 0;        // an unfinished one has no end
+	}
 	strcpy( pc_token->string, token.string );
 	pc_token->type = token.type;
 	pc_token->subtype = token.subtype;

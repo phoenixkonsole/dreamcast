@@ -4,7 +4,8 @@
 #include "rt_chip.h"
 static void listen( int ms );
 void IN_Init( void *w ) { RT_PadInit(); }
-void IN_Frame( void ) { RT_Steps(); RT_Pad( 0, 50 ); listen( 50 ); }
+void RT_FastTick( void );
+void IN_Frame( void ) { RT_FastTick(); RT_Steps(); RT_Pad( 0, getenv( "RT_FAST" ) ? cls.frametime : 50 ); listen( 50 ); }
 void IN_Shutdown( void ) { }
 void IN_Restart( void ) { }
 int rt_discFor;
