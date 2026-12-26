@@ -113,6 +113,14 @@ bool tourNext() {
             tour.hold = 8;
             return true;
         }
+        if (sscanf(line, "look %f %f", &x, &y) == 2) {      // at soldier x, from the direction y
+            const Actor &a = match.actors[int(x)];
+            float to = a.yaw + y * kPi / 180;
+            tour.view = {a.body.at + Vec{cosf(to) * 2.4f, sinf(to) * 2.4f, 1.3f}, turned(to + kPi), -.1f, 0, 60 * kPi / 180};
+            tour.camera = true;
+            tour.hold = 8;
+            return true;
+        }
         if (sscanf(line, "skip %f", &x) == 1) {             // seconds of the match without pictures
             match.actors[0].bot = true;
             for (int i = 0; i < int(x * 30); ++i) { Input none = {}; gameTick(none, 1 / 30.f); match.eventCount = 0; }

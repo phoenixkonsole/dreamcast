@@ -24,7 +24,7 @@ struct Set {
     pvr_ptr_t *memory;
     pvr_poly_hdr_t *headers, *light, *quads;                    // per material; per texture; per texture two
 } world, things;
-pvr_poly_hdr_t boxHeader __attribute__((aligned(32)));
+pvr_poly_hdr_t boxHeader __attribute__((aligned(32))), skyHeader __attribute__((aligned(32)));
 
 Point *points, scratch[1200];
 uint32_t shade[1200];
@@ -265,6 +265,24 @@ void drawLight() {
     }
 }
 
+// from the colour of the fog at the horizon to a dark blue above
+void drawSky() {
+    const Info &info = game.info[0];
+    send(skyHeader);
+    auto at = [&](float y) {
+        float rise = atan2f(axis[0].z * focus - axis[2].z * (y - kHigh / 2), focus * flat(axis[0]) + .001f);
+        float t = clamp(rise / 1.1f, 0, 1);
+        t = 1 - (1 - t) * (1 - t);
+        return 0xff000000u | uint32_t(255 * info.fog.x * (1 - .62f * t)) << 16 | uint32_t(255 * info.fog.y * (1 - .58f * t)) << 8 | uint32_t(255 * info.fog.z * (1 - .38f * t));
+    };
+    for (int i = 0; i <= 12; ++i) {
+        float y = i * kHigh / 12;
+        uint32_t c = at(y);
+        send(0, y, .0001f, 0, 0, c, false);
+        send(kWide, y, .0001f, 0, 0, c, i == 12);
+    }
+}
+
 void drawThings(int list) {
     const Info &info = game.info[0];
     for (int i = 0; i < drawnCount; ++i) {
@@ -284,7 +302,7 @@ void drawThings(int list) {
                 const Mat &bone = bones[d.bones + run.bone];
                 place(bone, m.scale);
                 Vec sun = back(bone, info.sun) * (1 / 127.f);
-                Vec c = info.sunColour * (d.light * 1.25f), a = info.ambient * (d.light * 1.25f);
+                Vec c = info.sunColour * (d.light * 1.6f), a = info.ambient * (d.light * 1.6f);
                 for (int e = k + run.vertices; k < e; ++k, ++from) {
                     float x = from->p[0], y = from->p[1], z = from->p[2], w;
                     mat_trans_single3_nodivw(x, y, z, w);
@@ -344,6 +362,9 @@ bool drawInit(const char *folder, void (*cleared)()) {
     c.gen.culling = PVR_CULLING_NONE;
     c.depth.write = PVR_DEPTHWRITE_DISABLE;
     pvr_poly_compile(&boxHeader, &c);
+    pvr_poly_cxt_col(&c, PVR_LIST_OP_POLY);
+    c.gen.culling = PVR_CULLING_NONE;
+    pvr_poly_compile(&skyHeader, &c);
     points = static_cast<Point *>(malloc(kPoints * sizeof(Point)));
     first = static_cast<int16_t *>(malloc(level.materials.count * 2));
     bones = static_cast<Mat *>(malloc(kBones * sizeof(Mat)));
@@ -466,6 +487,7 @@ void drawEnd(float time) {
     budget = kVertexBuffer / 32;
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
+    drawSky();
     drawLevel(PVR_LIST_OP_POLY, time, false);
     drawThings(PVR_LIST_OP_POLY);
     pvr_list_finish();

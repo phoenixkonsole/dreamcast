@@ -74,6 +74,9 @@ class Look:
                 size = min(max(image.shape[0], image.shape[1], 8), 256 if light else largest)
                 size = 1 << (size - 1).bit_length()
                 image = images.resize(image, size, size)
+                if light:               # the bases are very dark on a television
+                    image = image.astype(float)
+                    image[..., :3] = 255 * (image[..., :3] / 255) ** .72
                 a = image[..., 3]
                 kind = kinds.get(number, {OPAQUE})
                 if light or not kind & {TEST, BLEND} or a.min() > 250:

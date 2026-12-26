@@ -9,6 +9,7 @@ TREE  first pivot, pivots; PIVT  parent, 0, translation f3, quaternion f4
 ANIM  name[20], tree, frames, first track, tracks, rate (<20sHHHHf)
 TRCK  pivot, 0 translation / 1 quaternion, frames, first key; KEYS s16
 """
+import copy
 import struct
 
 import numpy as np
@@ -88,6 +89,15 @@ class Figures:
             under = g.models.get(other.lower())
             places = level.pose(self.tree(under.tree, g)[1]) if under else None
             for b, _, mesh, flags in self.pieces(other, detail, g, (*above, name.lower())):
+                if places and mesh.bones is not None and (mesh.flags & 0xFF0000) == w3d.SKIN:
+                    # a head has bones of its own for the face: it keeps the shape of rest
+                    mesh = copy.copy(mesh)
+                    m = np.stack(places)[mesh.bones.astype(int)]
+                    mesh.vertices = np.einsum("nij,nj->ni", m[:, :, :3], mesh.vertices) + m[:, :, 3]
+                    mesh.normals = np.einsum("nij,nj->ni", m[:, :, :3], mesh.normals)
+                    mesh.bones, b = None, 0
+                    yield bone, None, mesh, flags
+                    continue
                 yield bone, places[b] if places else None, mesh, flags | (FLASH if other.lower().startswith("mz_") else 0)
 
     def model(self, name, detail=0, title=None, swap=None):
