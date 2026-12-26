@@ -64,6 +64,7 @@ struct Shot { int weapon, owner; Vec at, speed; float left; bool used, stuck; in
 enum EventKind { EV_SOUND, EV_SHOT, EV_BLAST, EV_IMPACT, EV_LASER, EV_TEXT, EV_FLAME, EV_HIT, EV_SPEECH };
 struct Event { int kind, number, who; Vec from, to; };          // number: sound, weapon, text
 
+constexpr float kBack = 8;                                  // seconds until the next start
 struct Match {
     Actor actors[kActors];
     BuildingState buildings[kBuildings];
@@ -75,6 +76,7 @@ struct Match {
     int texts, eventCount, count, player, skill;
     float time, limit, over;
     int winner;                             // -1: none yet
+    int first;                              // this team storms first
     float score[2];
 };
 extern Match match;
@@ -88,6 +90,7 @@ void botThink(Actor &a, Input &in, float seconds);
 void event(int kind, int number, int who, Vec from, Vec to = {0, 0, 0});
 void say(const char *text, ...);
 float random01();
+void randomStart(unsigned from);
 bool sees(const Actor &a, const Actor &b);
 Vec aimAt(const Actor &a);                                 // where to hit somebody, also in a vehicle
 
@@ -116,5 +119,6 @@ void rideBlast(const Weapon &w, Vec at, int by, int except);
 void ridePush(Actor &a);
 bool rideHidden(const Ride &r, const Actor &from);         // a stealth tank
 int botGoal(Actor &a);                                     // ren_bots.cpp
+float botPhase(int team);
 void botLook(Actor &a, Input &in, Vec to, float seconds, float speed);
 bool botLined(const Actor &a, Vec to, float within);

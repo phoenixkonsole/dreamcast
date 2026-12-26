@@ -27,6 +27,8 @@
 #include "port.h"
 #include "renderer.h"
 
+int gr_Waiting, gr_Lost; // bytes for what waits for its list; polygons without room
+
 namespace {
 constexpr float kEpoch = 1024.0f, kTop = 12.0f;
 constexpr uint32_t kNoState = 0xffffffff;
@@ -54,22 +56,31 @@ struct Header { uint32_t isp, tsp, tcw; };
 bool operator==(const Header &a, const Header &b) { return a.isp == b.isp && a.tsp == b.tsp && a.tcw == b.tcw; }
 
 // What waits for its list: words "kNoState, isp, tsp, tcw" and strips "n, n * 6 words".
+// In small pieces, which also fit between other things when memory is short.
+// What a big fight needed is given back when it is over.
 class Waiting {
-  static constexpr uint32_t kWords = 8192;
+  static constexpr uint32_t kWords = 1020; // 4 KB with the head and that of malloc
+  static constexpr int kPatience = 60;     // pictures
   struct Chunk { Chunk *next; uint32_t used, w[kWords]; };
   Chunk *m_first = nullptr, *m_now = nullptr;
+  int m_idle = 0;
   Header m_state{};
   bool m_any = false;
 
 public:
   uint32_t *strip(const Header &h, int n) {
     const uint32_t need = 1 + n * 6 + 4;
+    if (need > kWords)
+      return nullptr;
     if (!m_now || m_now->used + need > kWords) {
       Chunk *c = m_now ? m_now->next : m_first;
       if (!c) {
         c = (Chunk *)malloc(sizeof(Chunk));
-        if (!c)
+        if (!c) {
+          gr_Lost++;
           return nullptr;
+        }
+        gr_Waiting += sizeof(Chunk);
         c->next = nullptr;
         (m_now ? m_now->next : m_first) = c;
       }
@@ -88,6 +99,20 @@ public:
   }
   void send(uint32_t cmd);
   void clear() {
+    Chunk *&rest = m_now ? m_now->next : m_first;
+    if (!rest) {
+      m_idle = 0;
+    } else if (++m_idle > kPatience) {
+      m_idle = 0;
+      Chunk *c = rest;
+      rest = nullptr;
+      while (c) {
+        Chunk *next = c->next;
+        free(c);
+        gr_Waiting -= sizeof(Chunk);
+        c = next;
+      }
+    }
     m_now = nullptr;
     m_any = false;
   }
@@ -518,12 +543,16 @@ void grb_Fan(const GrState &st, const GrVertex *v, int n) {
 void grb_Flip() {
   Begin();
   pvr_list_finish();
-  if (!Cutouts.empty()) {
+  if (Cutouts.empty()) {
+    Cutouts.clear();
+  } else {
     pvr_list_begin(PVR_LIST_PT_POLY);
     Cutouts.send(Command(PVR_LIST_PT_POLY));
     pvr_list_finish();
   }
-  if (!Clear.empty()) {
+  if (Clear.empty()) {
+    Clear.clear();
+  } else {
     pvr_list_begin(PVR_LIST_TR_POLY);
     Clear.send(Command(PVR_LIST_TR_POLY));
     pvr_list_finish();
