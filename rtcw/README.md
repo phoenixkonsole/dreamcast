@@ -26,8 +26,11 @@ Noch offen:
 - Ein Level laden dauert mit nachgeahmtem Laufwerk (siehe unten) etwa 50
   Sekunden. Taucht eine Figur zum ersten Mal auf, kann das Bild bis zu 0,3
   Sekunden stehen, am Anfang von `cutscene1` 0,8.
-- Kein kompletter Durchlauf: Die Übergänge zwischen den Teilen sind einzeln
-  geprüft, dazwischen wurde der Spieler versetzt.
+- Die ganze Demo läuft durch, `cutscene1` bis zum Ende von `escape1_5` und
+  `crypt1` bis zum Ende von `crypt1_4`, jeweils ohne Neustart. Gespielt hat der
+  Autopilot im Emulator, unverwundbar gegen Gegner und auf der leichtesten
+  Stufe. Ein Mensch hat sie noch nicht durchgespielt.
+- In diesem Durchlauf stand das Bild vereinzelt bis zu 1,8 Sekunden.
 - Der Ton ist nur gemessen, nicht angehört.
 - Den Controller hatte noch niemand in der Hand: Die Tasten sind im Emulator
   per Skript gedrückt worden.
