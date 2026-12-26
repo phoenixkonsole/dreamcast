@@ -101,7 +101,8 @@ unsigned long freeMemory() {
     return (unsigned long)(0x8d000000 - reinterpret_cast<uintptr_t>(sbrk(0))) + m.fordblks;
 }
 
-// tour.txt: "fight" and "skip seconds" go on without pictures,
+// tour.txt: "ride n" buys and boards vehicle n, "beside n" stands next to it, "terminal", "team n", "harvester team degrees",
+// "fight" and "skip seconds" go on without pictures,
 // "at x y z yaw pitch" shows a place, "play seconds" lets a bot play for the player, "menu", "buy"
 struct Tour { FILE *file; float left; bool camera, bot; int hold; Camera view; int menu; } tour;
 
@@ -125,11 +126,11 @@ bool tourNext() {
             return true;
         }
         if (sscanf(line, "skip %f", &x) == 1) {             // seconds of the match without pictures
-            match.actors[0].bot = true;
+            match.actors[0].bot = tour.file != nullptr;     // afterwards the pad
             for (int i = 0; i < int(x * 30); ++i) { Input none = {}; gameTick(none, 1 / 30.f); match.eventCount = 0; }
         }
         if (!strncmp(line, "fight", 5)) {                   // on until the player shoots, at most two minutes
-            match.actors[0].bot = true;
+            match.actors[0].bot = tour.file != nullptr;     // afterwards the pad
             for (int i = 0; i < 3600; ++i) {
                 Input none = {};
                 gameTick(none, 1 / 30.f);
@@ -161,6 +162,24 @@ bool tourNext() {
         if (sscanf(line, "play %f", &x) == 1) { tour.camera = false; tour.left = x; tour.hold = 0; return true; }
         if (!strncmp(line, "menu", 4) || !strncmp(line, "buy", 3)) { tour.menu = line[0] == 'm' ? 1 : 2; tour.camera = false; tour.hold = 6; return true; }
         if (sscanf(line, "team %f", &x) == 1) { options.team = int(x); gameStart(options.team, options.soldiers, options.skill, options.minutes); viewStart(); }
+        if (!strncmp(line, "terminal", 8)) {               // in front of the factory's terminal with enough for everything
+            Actor &a = match.actors[0];
+            a.body.at = placeAt(placeOf(game.buildings[a.team == GDI ? 4 : 9].console));
+            a.credits += 5000;
+        }
+        if (sscanf(line, "beside %f", &x) == 1) {           // next to a new vehicle
+            Actor &a = match.actors[0];
+            rideBuy(a, int(x) + (a.team == GDI ? HUMVEE : BUGGY));
+            const Ride *r = nullptr;
+            for (int i = 0; i < 1200 && !r; ++i) {
+                Input none = {};
+                a.bot = false;
+                gameTick(none, 1 / 30.f);
+                match.eventCount = 0;
+                for (const Ride &o : match.rides) if (o.used && o.team == a.team && o.driver < 0 && !o.harvester() && o.leaving <= 0) r = &o;
+            }
+            if (r) a.body.at = r->hull.at + Vec{-sinf(r->hull.yaw), cosf(r->hull.yaw), 0} * (r->hull.wide + 1) + Vec{0, 0, .5f};
+        }
         if (sscanf(line, "soldier %f", &x) == 1) { Actor &a = match.actors[0]; a.credits += 1000; a.wanted = int(x) + (a.team == GDI ? 0 : 7); gameBuy(a, a.wanted); }
     }
     return false;
@@ -189,6 +208,7 @@ void playMatch() {
     uint64_t before = timer_us_gettime64();
     timing = {0, 0, 0, 0, before};
     float health = 0;
+    int rode = -1;
     bool menu = false;
     for (;;) {
         uint64_t now = timer_us_gettime64();
@@ -211,7 +231,7 @@ void playMatch() {
                 tour.bot = !tour.camera && !tour.menu;
                 now = before = timer_us_gettime64();
             }
-            match.actors[0].bot = true;
+            match.actors[0].bot = tour.file != nullptr;     // afterwards the pad
             still = tour.camera || tour.menu;
         } else if (menu || match.winner >= 0) {
             still = menu;
@@ -228,6 +248,8 @@ void playMatch() {
         const Actor &a = match.actors[0];
         if (a.bot) { in.yaw = a.yaw; in.pitch = a.pitch; }
         else if (health <= 0 && a.health > 0) { in.yaw = a.yaw; in.pitch = 0; }     // a new start
+        else if (a.ride != rode) { in.yaw = a.yaw; in.pitch = a.pitch; }            // got in or out
+        rode = a.ride;
         health = a.dead > 0 ? 0 : a.health;
         viewEvents();
         uint64_t middle = timer_us_gettime64();

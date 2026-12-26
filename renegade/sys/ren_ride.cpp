@@ -226,7 +226,13 @@ void produce(int team, float dt) {
     Hit hit;
     Vec at = w.at;
     if (worldRay(at + Vec{0, 0, 2}, at - Vec{0, 0, 6}, SOLID_BODY, &hit)) at = hit.at;
-    int i = create(f.kind, at, w.yaw);
+    float yaw = w.yaw;
+    if (team == NOD) {                      // on the strip it looks where the way leads, not at the sea
+        int place = placeOf(at + Vec{0, 0, .5f}, IN_VEHICLE);
+        for (int k = 0, next; k < 14 && place >= 0 && (next = placeNext(place, 0, IN_VEHICLE)) >= 0; ++k) place = next;
+        if (place >= 0) { Vec way = placeAt(place, IN_VEHICLE) - at; if (flat(way) > 3) yaw = atan2f(way.y, way.x); }
+    }
+    int i = create(f.kind, at, yaw);
     if (i >= 0) {
         Ride &r = match.rides[i];
         r.buyer = f.buyer;

@@ -17,6 +17,7 @@ struct Particle { Vec at, speed; float size, grow, age, life; uint32_t rgb; uint
 struct Beam { Vec from, to; float age, life, wide; uint32_t rgb; bool laser; } beams[kBeams];
 int nextParticle, nextBeam, said, icons[32];
 float boarded;
+int rode;
 float doorOpen[32], hurtShown, shake, bob, kick;
 char shown[5][64];
 int shownCount;
@@ -278,7 +279,11 @@ void displays(float dt) {
             const Vehicle &v = own->data();
             const Mat &m = gun[v.barrel >= 0 ? v.barrel : v.turret];
             float x, y;
-            if (drawWhere(m.at + m.x * larger(20, length(own->aim - m.at)), x, y)) { drawBox(x - 7, y - 1, 14, 2, 0xc0ffe080); drawBox(x - 1, y - 7, 2, 14, 0xc0ffe080); }
+            if (drawWhere(m.at + m.x * larger(20, length(own->aim - m.at)), x, y)) {
+                if (game.weapons[v.weapon].homing > 0) y = 240;         // launchers always look up
+                drawBox(x - 7, y - 1, 14, 2, 0xc0ffe080);
+                drawBox(x - 1, y - 7, 2, 14, 0xc0ffe080);
+            }
         }
         drawImage(RETICLE, 304, 224, 32, 32, sight);
         drawBox(319, 239, 2, 2, sight);
@@ -388,18 +393,18 @@ void viewStart() {
     }
     soundHere(SND_START);
     soundLoop(SND_WIND, .12f);
+    rode = -1;
 }
 
 void viewEvents() {
     const Actor &me = match.actors[0];
     soundListener(me.eye(), me.yaw);
     static float before;
-    static int rode = -1;
     if (me.ride != rode) {                  // the engine or the wind
         rode = me.ride;
         boarded = match.time;
         before = 0;
-        soundLoop(rode >= 0 ? match.rides[rode].data().sounds[1] : SND_WIND, rode >= 0 ? .3f : .12f);
+        soundLoop(rode >= 0 ? int(match.rides[rode].data().sounds[1]) : int(SND_WIND), rode >= 0 ? .3f : .12f);
     }
     float now = rode >= 0 ? match.rides[rode].health + match.rides[rode].armour : me.health + me.armour;
     if (now < before - .5f && me.dead <= 0) hurtShown = clamp(hurtShown + (before - now) * .02f, .25f, 1);
