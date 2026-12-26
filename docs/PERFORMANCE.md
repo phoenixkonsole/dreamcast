@@ -1271,3 +1271,20 @@ Archiv, das sind nur etwa 0,7 MB. Eine Kopie mit anderer Länge wird nicht benut
 In der Trainingsmission von The Dark Mod änderte sich in 30 s nichts Messbares.
 Auf echter Hardware dürfte der Gewinn größer sein, weil Flycast die gelesenen
 Mengen kaum berechnet (keine Messung).
+
+## Taschenlampe und Figuren im Licht
+
+`idWeapon::AlertMonsters` prüfte in jedem Spielschritt mit zwei Strahlen, ob das Licht
+ein Monster weckt. Trifft ein Strahl die Hülle einer Figur, wird sie dafür komplett
+verformt (`SkinModelTrace`, 8 % der Zeit). Jetzt ist es ein Strahl in jedem vierten
+Schritt, abwechselnd durch die Mitte und daneben.
+
+`demo_mc_underground`, ein Zombie schlägt auf den Spieler ein, Taschenlampe an, Mittel
+über je 60 Bilder, Mess-Build in Flycast:
+
+| | vorher | nachher |
+|---|---|---|
+| Zeit pro Bild | 37–51 ms | 28–33 ms |
+
+Danach kosten auf der Spielseite die Kollisionsabfragen der Bewegung am meisten
+(`TranslateTrm…`, zusammen rund 12 %).
