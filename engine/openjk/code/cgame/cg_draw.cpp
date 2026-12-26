@@ -4295,6 +4295,10 @@ void CG_DrawActive( stereoFrame_t stereoView ) {
 
 	// draw 3D view
 	cgi_R_RenderScene( &cg.refdef );
+#ifdef JK_PORT
+	extern void JK_SkyChecked( int n );
+	JK_SkyChecked( 0 );
+#endif
 
 	// restore original viewpoint if running stereo
 	if ( separation != 0 ) {

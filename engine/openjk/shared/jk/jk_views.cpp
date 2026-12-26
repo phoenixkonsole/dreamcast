@@ -22,6 +22,81 @@ static void rect( int n, int *x, int *y, int *w ) {
 }
 #define HEIGHT 224
 
+static void direction( int n, const gentity_t *ent, vec3_t angles ) {
+	VectorCopy( n ? jk_view[n] : cg.predicted_player_state.viewangles, angles );
+	angles[ROLL] = 0;
+	if ( ent->health <= 0 ) {
+		angles[PITCH] = 25;
+	}
+}
+static int lastPlayer( void ) {
+	int n = JK_Players() - 1;
+	while ( n > 0 && !JK_Local( n ) ) {
+		n--;
+	}
+	return n;
+}
+
+extern int jk_skySeen;                  /* jediknight/sys/jk_gl.cpp */
+void JK_SkipScene( int x, int y, int w, int h );
+static struct { int seen, time; } sky[JK_PLAYERS];
+static qboolean wanted( int n ) {
+	return (qboolean)( JK_Local( n ) && ( in_camera || cg.time < sky[n].time + 2000 ) );
+}
+void JK_SkyChecked( int n ) {
+	if ( jk_skySeen != sky[n].seen || cg.time < sky[n].time ) {
+		sky[n].time = cg.time;
+	}
+	sky[n].seen = jk_skySeen;
+}
+static void skipSky( int n ) {
+	int x, y, w;
+	rect( n, &x, &y, &w );
+	JK_SkipScene( x, y, w, HEIGHT );
+}
+qboolean JK_SkyWanted( void ) {
+	int n;
+	if ( !JK_Split() ) {
+		sky[0].seen = jk_skySeen;
+		if ( wanted( 0 ) ) {
+			return qtrue;
+		}
+		JK_SkipScene( cg.refdef.x, cg.refdef.y, cg.refdef.width, cg.refdef.height );
+		return qfalse;
+	}
+	for ( n = 0; n < JK_PLAYERS; n++ ) {
+		if ( wanted( n ) ) {
+			return qtrue;
+		}
+	}
+	for ( n = 0; n < JK_PLAYERS; n++ ) {
+		skipSky( n );
+	}
+	return qfalse;
+}
+
+void JK_DrawSkies( void ) {             /* only if JK_SkyWanted() */
+	const int flags = cg.refdef.rdflags;
+	int n, last = JK_PLAYERS - 1;
+	while ( last > 0 && !wanted( last ) ) {
+		skipSky( last-- );
+	}
+	for ( n = 0; n <= last; n++ ) {
+		vec3_t angles;
+		if ( !wanted( n ) ) {
+			skipSky( n );
+			continue;
+		}
+		direction( n, JK_Local( n ), angles );
+		AnglesToAxis( angles, cg.refdef.viewaxis );
+		rect( n, &cg.refdef.x, &cg.refdef.y, &cg.refdef.width );
+		cg.refdef.height = HEIGHT;
+		CG_CalcFOVFromX( 105 );
+		cg.refdef.rdflags = flags | ( n != last ? RDF_AGAIN : 0 );
+		cgi_R_RenderScene( &cg.refdef );
+	}
+}
+
 static void camera( int n, gentity_t *ent ) {
 	static const vec3_t mins = { -5, -5, -5 }, maxs = { 5, 5, 5 };
 	const centity_t *cent = &cg_entities[ent->s.number];
@@ -29,11 +104,7 @@ static void camera( int n, gentity_t *ent ) {
 	vec3_t angles, focus, end, forward;
 	trace_t tr;
 	float range;
-	VectorCopy( n ? jk_view[n] : cg.predicted_player_state.viewangles, angles );
-	angles[ROLL] = 0;
-	if ( ent->health <= 0 ) {
-		angles[PITCH] = 25;
-	}
+	direction( n, ent, angles );
 	VectorCopy( cent->lerpOrigin, view[n].look );
 	view[n].look[2] += ent->health > 0 ? ent->client->ps.viewheight : 0;
 	VectorCopy( view[n].look, focus );
@@ -146,12 +217,8 @@ void JK_DrawViews( void ) {
 	static const vec4_t line = { 0, 0, 0, 1 };
 	const refdef_t whole = cg.refdef;
 	refdef_t seen[JK_PLAYERS];
-	int n, last = 0, x, y, w;
-	for ( n = 0; n < players; n++ ) {
-		if ( JK_Local( n ) ) {
-			last = n;
-		}
-	}
+	const int last = lastPlayer();
+	int n, x, y, w;
 	for ( n = 0; n < players; n++ ) {
 		gentity_t *ent = JK_Local( n );
 		rect( n, &x, &y, &w );
@@ -175,7 +242,9 @@ void JK_DrawViews( void ) {
 			cg.refdef.rdflags |= RDF_ForceSightOn;
 		}
 #endif
+		sky[n].seen = jk_skySeen;
 		cgi_R_RenderScene( &cg.refdef );
+		JK_SkyChecked( n );
 		seen[n] = cg.refdef;
 		JK_Ears( n, players, ent->s.number, cg.refdef.vieworg, cg.refdef.viewaxis );
 	}

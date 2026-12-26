@@ -333,6 +333,7 @@ def figure(name, data, keep=()):
         found.append((triangles, at, size))
         at += size
     person = "/players/" in name
+    left_out = [False] * surfaces
     limit = 400 if "/weapons2/" in name or "/items/" in name else 1500
     if keep:
         # the names are in the hierarchy: name, flags, shader, number, parent, children
@@ -340,6 +341,8 @@ def figure(name, data, keep=()):
         for _ in range(surfaces):
             names.append(data[p:p + 64].split(b"\0")[0].decode("latin-1").lower())
             p += 144 + 4 * struct.unpack_from("<i", data, p + 140)[0]
+        # the ones with * are never seen: what a hand holds hangs on them
+        left_out = [n not in keep and not n.startswith("*") for n in names]
         limit = 9999
     pick = next((f for f in found if f[0] <= limit), found[min(2, lods - 1)])
     at = head[7]
@@ -351,13 +354,13 @@ def figure(name, data, keep=()):
         q = p
         for i in range(surfaces):
             s = struct.unpack_from("<10i", data, q)
-            for x in () if keep and names[i] not in keep else np.unique(np.frombuffer(data, np.dtype([("n", "<f4", 3), ("xyz", "<f4", 3), ("rest", "<u4", 2)]), s[3], q + s[4])["xyz"], axis=0).tolist():
+            for x in () if left_out[i] else np.unique(np.frombuffer(data, np.dtype([("n", "<f4", 3), ("xyz", "<f4", 3), ("rest", "<u4", 2)]), s[3], q + s[4])["xyz"], axis=0).tolist():
                 places[tuple(x)] = places.get(tuple(x), 0) + 1
             q += s[9]
     for i in range(surfaces):
         s = list(struct.unpack_from("<10i", data, p))   # ident index header verts at triangles at bones at end
         n = s[3]
-        if keep and names[i] not in keep:
+        if left_out[i]:
             n = s[3] = s[5] = s[7] = 0
         old = np.frombuffer(data, np.dtype([("n", "<f4", 3), ("xyz", "<f4", 3), ("bones", "<u4"), ("w", "u1", 4)]), n, p + s[4])
         v = np.zeros(n, VERTEX)

@@ -1804,6 +1804,11 @@ static void CG_DrawSkyBoxPortal(void)
 		// no skybox in this map
 		return;
 	}
+#ifdef JK_PORT
+	if ( !JK_SkyWanted() ) {
+		return;
+	}
+#endif
 
 	backuprefdef = cg.refdef;
 
@@ -1935,6 +1940,11 @@ static void CG_DrawSkyBoxPortal(void)
 
 	cgi_CM_SnapPVS( cg.refdef.vieworg, cg.refdef.areamask );	//fill in my areamask for this view origin
 	// draw the skybox
+#ifdef JK_PORT
+	if ( JK_Split() ) {
+		JK_DrawSkies();
+	} else
+#endif
 	cgi_R_RenderScene( &cg.refdef );
 
 	cg.refdef = backuprefdef;

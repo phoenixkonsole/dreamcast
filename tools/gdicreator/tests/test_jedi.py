@@ -217,6 +217,35 @@ def test_figure():
     assert at == end and counts[0][0] > counts[1][0] >= counts[2][0] and [c[1] for c in counts] == [1, 1, 1]
 
 
+def test_hand_of_a_dressed_figure():
+    """clothes that are not worn are left out, but not what the light saber hangs on"""
+    names, surfaces, tree = ("coat", "hat", "*r_hand"), [], b""
+    p = np.array([[0, 0, 0], [8, 0, 0], [0, 8, 0]], "f4")
+    for k, n in enumerate(names):
+        v = np.zeros(3, np.dtype([("n", "<f4", 3), ("xyz", "<f4", 3), ("bones", "<u4"), ("w", "u1", 4)]))
+        v["xyz"], v["n"][:, 2] = p, 1
+        body = struct.pack("<3i", 0, 1, 2) + v.tobytes() + bytes(24) + bytes(4)
+        surfaces.append(struct.pack("<10i", 0, k, 0, 3, 52, 1, 40, 1, 36 + len(body), 40 + len(body)) + body)
+        tree += n.encode().ljust(64, b"\0") + struct.pack("<I", 0) + bytes(64) + struct.pack("<3i", 0, -1, 0)
+    size = len(surfaces[0])
+    lod = struct.pack("<4i", 16 + 3 * size, *(12 + k * size for k in range(3))) + b"".join(surfaces)
+    head = struct.pack("<4si64s64s7i", b"2LGM", 6, b"f", b"f", 0, 1, 1, 164 + len(tree), 3, 164, 164 + len(tree) + len(lod))
+    data = models.figure("models/players/f/model.glm", head + tree + lod, {"coat"})[0][1]
+    at = struct.unpack_from("<i", data, 148)[0]
+    rows = [struct.unpack_from("<10i", data, at + 4 + struct.unpack_from("<i", data, at + 4 + 4 * k)[0]) for k in range(3)]
+    assert [(s[3], s[5]) for s in rows] == [(3, 1), (0, 0), (3, 1)]
+
+
+def test_alpha_nobody_announced():
+    """a .tga with alpha whose end says there is none"""
+    pixels = np.zeros((16, 16, 4), "u1")
+    pixels[4:12, 4:12, 3] = 255
+    tga = struct.pack("<3B5x4H2B", 0, 0, 2, 0, 0, 16, 16, 32, 0) + pixels.tobytes()
+    tga += struct.pack("<H", 495) + bytes(493) + struct.pack("<2I", len(tga), 0) + b"TRUEVISION-XFILE.\0"
+    p = np.frombuffer(textures.texture(tga, 16), "<u2", 256, struct.calcsize("<4sHHHHBBBB"))
+    assert (p == 0).sum() == 192
+
+
 def test_colors_without_alpha(tmp_path):
     """a skin whose alpha only says where the color of the player goes keeps its colors, a grating is cut out;
     the fog of a level stays"""
