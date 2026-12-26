@@ -10,6 +10,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <math.h>
 #include "sam_music.h"
 #include "sam_sound.h"
 
@@ -34,7 +35,7 @@ static const int MAX_WANTED = 128;
 
 struct Voice {
     unsigned serial, at;
-    int samples, rate, volume, pan;
+    int samples, from, rate, volume, pan;
     bool loop;
 };
 static Voice wanted[MAX_WANTED];
@@ -69,11 +70,11 @@ static void Command(int channel, uint32_t what, const Voice &v) {
     cmd->size = AICA_CMDSTR_CHANNEL_SIZE;
     cmd->cmd_id = channel;
     chan->cmd = what;
-    chan->base = v.at;
+    chan->base = v.at + v.from / 2;
     chan->type = AICA_SM_ADPCM;
-    chan->length = v.samples;
+    chan->length = v.samples - v.from;
     chan->loop = v.loop;
-    chan->loopend = v.samples;
+    chan->loopend = v.samples - v.from;
     chan->freq = v.rate;
     chan->vol = v.volume;
     chan->pan = v.pan;
@@ -94,17 +95,27 @@ void Sam_SoundFree(unsigned at) {
 
 void Sam_VoicesBegin(void) { wantedCount = 0; }
 
-void Sam_Voice(unsigned serial, unsigned at, int samples, bool loop, float rate, float left, float right) {
+// The chip makes one side quieter in steps of 3 dB, from the middle 8 numbers of KallistiOS each.
+static int Pan(float left, float right) {
+    const float loud = left > right ? left : right, quiet = left > right ? right : left;
+    int n = quiet < loud * 0.007f ? 15 : static_cast<int>(20 / 3.0f * log10f(loud / quiet) + 0.5f);
+    if (n > 15) n = 15;
+    return left > right ? 0x7f - n * 8 : 0x80 + n * 8;
+}
+
+void Sam_Voice(unsigned serial, unsigned at, int samples, int from, bool loop, float rate, float left, float right) {
     const float loud = left > right ? left : right;
     if (!at || loud < 0.004f || wantedCount == MAX_WANTED) return;
     Voice &v = wanted[wantedCount++];
     v.serial = serial;
     v.at = at;
     v.samples = samples;
+    // after a pause or too many louder ones it goes on where it was
+    v.from = loop || from < 0 || from >= samples ? 0 : from & ~3;
     v.loop = loop;
     v.rate = static_cast<int>(rate);
-    v.volume = loud >= 1 ? 255 : static_cast<int>(loud * 255);
-    v.pan = 128 + static_cast<int>((right - left) / loud * 127);
+    v.volume = Sam_ChipVolume(loud);
+    v.pan = Pan(left, right);
 }
 
 static int Louder(const void *a, const void *b) {
@@ -131,6 +142,7 @@ void Sam_VoicesEnd(void) {
         if (wanted[k].pan != c.v.pan) change |= AICA_CH_UPDATE_SET_PAN;
         if (!change) continue;
         if (!(change & AICA_CH_UPDATE_SET_FREQ)) wanted[k].rate = c.v.rate;
+        wanted[k].from = c.v.from;
         c.v = wanted[k];
         Command(c.number, AICA_CH_CMD_UPDATE | change, c.v);
     }

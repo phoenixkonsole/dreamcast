@@ -1662,7 +1662,7 @@ static void PlayOnChip( CSoundLibrary &sl)
       const INDEX ctSamples = itsd->sd_slBufferSampleSize;
       const FLOAT fRate = itsd->sd_wfeFormat.nSamplesPerSec * so.so_sp.sp_fPitchShift;
       const FLOAT fMaster = (so.so_slFlags&SOF_MUSIC) ? snd_fMusicVolume : snd_fSoundVolume;
-      Sam_Voice( so.so_ulSerial, itsd->sd_ulChipMemory, ctSamples, (so.so_slFlags&SOF_LOOP)!=0, fRate,
+      Sam_Voice( so.so_ulSerial, itsd->sd_ulChipMemory, ctSamples, (INDEX)so.so_fLeftOffset, (so.so_slFlags&SOF_LOOP)!=0, fRate,
                  so.so_sp.sp_fLeftVolume*fMaster, so.so_sp.sp_fRightVolume*fMaster);
       so.so_fLeftOffset += fRate*tmPassed;
       if( so.so_fLeftOffset>=ctSamples) {

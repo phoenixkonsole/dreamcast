@@ -21,7 +21,7 @@ Speichererweiterung. Größere Level der Vollversion können daran scheitern:
 |---|---|
 | Titel, Levelauswahl, Schwierigkeit, Pause | ✅ |
 | Level, Gegner, Waffen, Gegenstände, HUD | ✅ mit den Leveln der Demo |
-| Ton und Musik | ✅, Ende und Schleife der Musik ungeprüft |
+| Ton und Musik | ✅ auch Ende und Schleife der Musik; Geräusche hinter dem Spieler klingen nicht dumpfer als davor |
 | Speichern auf der Speicherkarte | ✅ mitten im Level, mit Gegnern und Türen; 9 bis 66 Blöcke in den Leveln der Demo |
 | Wechsel ins nächste Level | ✅ mit einem selbst gebauten Testlevel, die Demo hat keinen |
 | Aufgezeichnete Spiele im Titel | ✅ mit denen der Demo |

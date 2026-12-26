@@ -12,8 +12,11 @@ void Sam_SoundFree(unsigned at);
 
 // once for each mix: all voices that should be heard now
 void Sam_VoicesBegin(void);
-void Sam_Voice(unsigned serial, unsigned at, int samples, bool loop, float rate, float left, float right);
+void Sam_Voice(unsigned serial, unsigned at, int samples, int from, bool loop, float rate, float left, float right);
 void Sam_VoicesEnd(void);
+
+// 3 dB below the full volume of the chip, big fights are too much for it otherwise
+inline int Sam_ChipVolume(float loud) { return loud >= 1 ? 180 : static_cast<int>(loud * 180); }
 
 // `history` and `step` start as 0 and 127
 void Sam_UnpackSound(const unsigned char *from, short *to, int samples, int &history, int &step);
