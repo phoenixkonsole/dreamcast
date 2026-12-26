@@ -13,7 +13,11 @@
   additional terms. `rtcw/1ST_READ.BIN`. Source code: this repository, `engine/rtcw` and `rtcw`.
 - **Command & Conquer: Renegade**: a program of its own, GPL v3, with rules and file formats after the source
   code by Electronic Arts (GPL v3 with additional terms). `renegade/1ST_READ.BIN`. Source code: this repository, `renegade`.
-- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
+- **OpenMoHAA**, The OpenMoHAA Team, based on **ioquake3** and the source code of Quake III Arena by id Software: GPL v2.
+  `mohaa/1ST_READ.BIN`, a program of its own. Source code: this repository, `engine/mohaa` and `mohaa`.
+- **SPALTZEIT** uses free models and sounds of others under CC BY 4.0 and CC0: `spaltzeit/CREDITS.TXT`.
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+  `spaltzeit/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
   **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
@@ -55,7 +59,11 @@
   Zusatzbedingungen. `rtcw/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/rtcw` und `rtcw`.
 - **Command & Conquer: Renegade**: ein eigenes Programm, GPL v3, mit Regeln und Dateiformaten nach dem Quelltext
   von Electronic Arts (GPL v3 mit Zusatzbedingungen). `renegade/1ST_READ.BIN`. Quelltext: dieses Repository, `renegade`.
-- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
+- **OpenMoHAA**, The OpenMoHAA Team, auf Grundlage von **ioquake3** und dem Quelltext von Quake III Arena von id Software: GPL v2.
+  `mohaa/1ST_READ.BIN`, ein eigenes Programm. Quelltext: dieses Repository, `engine/mohaa` und `mohaa`.
+- **SPALTZEIT** nutzt freie Modelle und Töne anderer unter CC BY 4.0 und CC0: `spaltzeit/CREDITS.TXT`.
+- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+  `spaltzeit/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
   **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**

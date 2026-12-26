@@ -1,4 +1,4 @@
-# Doom 3 Dreamcast Image Creator
+# Dreamcast Disc Creator
 
 © 2026 Pascal Papara, GPL v3
 
@@ -6,17 +6,25 @@
 
 ## English
 
-Makes a disc image for the Dreamcast from your own data of Doom 3,
-[The Dark Mod](#the-dark-mod) or [Serious Sam](#serious-sam-the-first-encounter). Runs on Windows, macOS and Linux. Game data is not included.
+Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is not included.
+
+| Disc | Data |
+|---|---|
+| Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade) | the free demo, downloaded by the creator |
+| [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
+| [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
    switch it at the top right, or on the command line with `--lang en` or `de`.
-2. Choose the folder with the game data: `Doom 3/base` of the full version
-   (with patch 1.3.1) or `demo` of the demo. The BFG Edition does not work.
-   No game at hand? **Download the free Doom 3 demo …** fetches it for you, see
-   [below](#the-doom-3-demo).
-3. Choose the output folder and formats, then "Create image". The demo takes a
-   good three minutes on four cores, the full version much longer.
+2. Choose a game. Its page says what it needs: **Download** fetches the free data after you
+   have accepted the licence, **Use my own folder** takes data you have. With
+   "I have a folder with game data …" on the first page the program finds out by itself which game it is.
+   Doom 3 needs `Doom 3/base` of the full version (with patch 1.3.1) or `demo` of the demo;
+   the BFG Edition does not work.
+3. Choose the output folder and formats, then "Create disc". Most demos take a minute or two,
+   the one of Doom 3 a good three minutes on four cores, the full version much longer.
 
 | Output | Use |
 |---|---|
@@ -40,11 +48,11 @@ wodim dev=/dev/sr0 speed=8 -multi -xa Doom3_data.iso
 **Warning at the first start:** The program is not signed. Windows: "More
 info", "Run anyway". macOS: System Settings, Privacy & Security, "Open Anyway".
 
-**Sharing:** The images contain data by id Software and are only for yourself.
+**Sharing:** Images with data of a game are only for yourself.
 
 ### The Doom 3 demo
 
-id Software published the demo for free in 2004. The button downloads the unchanged
+id Software published the demo for free in 2004. The creator downloads the unchanged
 installer for Linux (version 1.1.1286, 485 MB) to your computer, checks its SHA-256,
 shows the licence in it and unpacks the data after you have accepted it. It works
 the same on Windows and macOS, nothing in the installer is run. Sources, in this order:
@@ -81,8 +89,7 @@ are built by `.github/workflows/gdicreator.yml`.
 
 ### Descent 3
 
-"Make a Descent 3 disc (free demo)" makes a disc with [Descent 3](../../docs/DESCENT3.md) from the output folder and
-formats above. It downloads the demo for Linux (45 MB) from [Loki's server](https://updates.lokigames.com/loki_demos/) or, if that fails, [dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/)
+A disc with [Descent 3](../../docs/DESCENT3.md). The creator downloads the demo for Linux (45 MB) from [Loki's server](https://updates.lokigames.com/loki_demos/) or, if that fails, [dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/)
 to the output folder, checks its SHA-256 and converts it, which takes less than a minute. Nothing in the
 installer is run. The images contain data of the game and are only for yourself.
 
@@ -97,7 +104,7 @@ After changes to the engine: `make -C descent3 creator`.
 Choose the folder of the game with its `.gro` files, or the folder of the demo; the
 program recognises the game by itself. Making the image of the demo takes a few seconds.
 
-No game at hand? "Download the free Serious Sam demo …" first shows the licence of Croteam, then downloads the
+No game at hand? The download first shows the licence of Croteam, then downloads the
 unchanged demo for Windows (83 MB) from the [Internet Archive](https://archive.org/details/SeriousSamDemo) to your
 computer, checks its SHA-256 and unpacks the data. Nothing in it is run, and this project does not contain or
 pass on the demo.
@@ -120,8 +127,7 @@ After changes to this game, make its program again with `make -C sam creator`.
 
 ### Return to Castle Wolfenstein
 
-"Make a Return to Castle Wolfenstein disc (free demo) …" makes a disc from the output folder and
-formats above. It downloads the demo for a single player (118 MB) from the [Internet Archive](https://archive.org/details/WolfSPDemo)
+The creator downloads the demo for a single player (118 MB) from the [Internet Archive](https://archive.org/details/WolfSPDemo)
 or [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), a mirror of id Software's
 former FTP server, checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing
 in the installer is run. Converting takes about two minutes.
@@ -135,14 +141,44 @@ python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
 
 After changes to the engine: `make -C rtcw creator`.
 
+### Medal of Honor: Allied Assault
+
+The creator downloads the demo for a single player (186 MB) from the [Internet Archive](https://archive.org/details/ea-mohaa-sp-demo),
+checks its SHA-256, shows the terms in it and goes on after you have accepted them. Nothing in the installer
+is run. Converting takes less than a minute.
+
+You play the mission of the demo. Tested in Flycast only, not on a real console. The full version does not work.
+The images contain data by Electronic Arts and are only for yourself. Controls and state:
+[mohaa/README.md](../../mohaa/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --mohaa OUTPUT --gdi
+```
+
+After changes to the engine: `make -C mohaa creator`.
+
+### Dullsville Drift and SPALTZEIT
+
+Two games made for this project, a racing game and a shooter. They need no data and are finished in a second.
+SPALTZEIT is in German; it uses free models of others, the list of their authors is on the disc
+([CREDITS.md](../../spaltzeit/CREDITS.md)). Both were tested in Flycast only. More: [dullsville/README.md](../../dullsville/README.md),
+[spaltzeit/README.md](../../spaltzeit/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --dullsville OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --spaltzeit OUTPUT --gdi
+```
+
+After changes: `make -C dullsville creator`, `make -C spaltzeit creator`.
+
 ### Command & Conquer: Renegade
 
-"Make a C&C Renegade disc (free demo) …" makes a disc from the output folder and formats above. It downloads
+The creator downloads
 the demo for several players (93 MB) from the [Internet Archive](https://archive.org/details/SetupReleasePCGamer),
 checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing in the installer
 is run. Converting takes about a minute.
 
-You play the map "Under" with bots; with vehicles to buy and drive; there is no network game. Tested in Flycast only,
+You play the map "Under" with bots and with vehicles to buy and drive; there is no network game. Tested in Flycast only,
 not on a real console. The full version does not work. The images contain data by Electronic Arts and are only
 for yourself. Controls and state: [renegade/README.md](../../renegade/README.md) (German).
 
@@ -154,8 +190,7 @@ After changes to the program: `make -C renegade creator`.
 
 ### Web browser
 
-"Make a browser disc" makes a disc with a web browser (NetSurf with JavaScript)
-from the output folder and formats above. It needs no game data. The console
+A disc with a web browser (NetSurf with JavaScript). It needs no game data. The console
 needs a broadband or LAN adapter; the modem is not supported. The browser starts
 in English, its menu switches to German. Settings, bookmarks and logins (cookies)
 stay on the memory card, not encrypted. YouTube has a search and a player of its
@@ -172,7 +207,7 @@ The browser does not check whether certificates have expired. After changes in
 
 ### QRX OS One with your own programs
 
-"Make a QRX OS One disc …" makes a disc with [QRX OS One for Dreamcast](../../qrxos/README.md),
+A disc with [QRX OS One for Dreamcast](../../qrxos/README.md),
 a desktop that runs programs for Windows (32 bit), the Amiga (68k) and Linux (i386).
 Add your programs there: files, folders or archives (`.zip`, `.lha`, `.exe` files
 that are zip archives). The creator looks at them and puts them into `Windows`,
@@ -196,7 +231,7 @@ After changes in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Choose the folder with `tdm_base01.pk4` instead. The list then shows the
 missions from its folder `fms`. **Add mission …** adds more of them: pick the
 `.pk4` files, for example from [thedarkmod.com](https://www.thedarkmod.com/missions/).
-No game yet? **Download The Dark Mod (free) …** (`--get-tdm FOLDER`) fetches
+No game yet? The download (`--get-tdm FOLDER`) fetches
 version 2.0, 2.4 GB, from the servers of its own installer after you accept
 its licence. If it breaks off, start it again: finished files stay.
 The game folder stays as it is. Every selected mission makes an image of its
@@ -215,19 +250,24 @@ changes there: `make -C dc GAME=tdm creator`.
 
 ## Deutsch
 
-Erzeugt aus deinen eigenen Daten von Doom 3, [The Dark Mod](#the-dark-mod-1)
-oder [Serious Sam](#serious-sam-the-first-encounter-1)
-ein Disc-Image für den Dreamcast.
-Läuft unter Windows, macOS und Linux. Spieldaten sind nicht enthalten.
+Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldaten sind nicht enthalten.
+
+| Disc | Daten |
+|---|---|
+| Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1) | die kostenlose Demo, der Creator lädt sie |
+| [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
+| [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
    sich oben rechts umschalten, in der Kommandozeile mit `--lang de` oder `en`.
-2. Ordner mit den Spieldaten wählen: `Doom 3/base` der Vollversion (mit
-   Patch 1.3.1) oder `demo` der Demo. Die BFG Edition geht nicht.
-   Kein Spiel zur Hand? **Kostenlose Doom-3-Demo herunterladen …** holt sie,
-   siehe [unten](#die-doom-3-demo).
-3. Zielordner und Ausgabe wählen, „Image erstellen“. Die Demo braucht auf vier
-   Kernen gut drei Minuten, die Vollversion deutlich länger.
+2. Ein Spiel wählen. Seine Seite sagt, was es braucht: Der Download holt die kostenlosen Daten, sobald du
+   die Lizenz angenommen hast, **Eigenen Ordner verwenden** nimmt vorhandene. Mit
+   „Ich habe einen Ordner mit Spieldaten …“ auf der ersten Seite erkennt das Programm das Spiel selbst.
+   Doom 3 braucht `Doom 3/base` der Vollversion (mit Patch 1.3.1) oder `demo` der Demo. Die BFG Edition geht nicht.
+3. Zielordner und Ausgabe wählen, dann „Disc erstellen“. Die meisten Demos brauchen ein bis zwei Minuten,
+   die von Doom 3 auf vier Kernen gut drei, die Vollversion deutlich länger.
 
 | Ausgabe | Wofür |
 |---|---|
@@ -252,12 +292,11 @@ Geräte haben die nötige MIL-CD-Unterstützung nicht mehr.
 „Weitere Informationen“, „Trotzdem ausführen“. macOS: Systemeinstellungen,
 Datenschutz & Sicherheit, „Dennoch öffnen“.
 
-**Weitergabe:** Die Images enthalten Daten von id Software und sind nur für
-dich selbst.
+**Weitergabe:** Images mit Spieldaten sind nur für dich selbst.
 
 ### Die Doom-3-Demo
 
-id Software hat die Demo 2004 kostenlos veröffentlicht. Der Knopf lädt das unveränderte
+id Software hat die Demo 2004 kostenlos veröffentlicht. Der Creator lädt das unveränderte
 Installationsprogramm für Linux (Version 1.1.1286, 485 MB) auf deinen Rechner, prüft die
 SHA-256-Summe, zeigt die enthaltene Lizenz und packt die Daten aus, sobald du sie
 angenommen hast. Das geht genauso unter Windows und macOS, ausgeführt wird daraus nichts.
@@ -295,7 +334,7 @@ Programme baut `.github/workflows/gdicreator.yml`.
 
 ### Descent 3
 
-„Descent-3-Disc erstellen (kostenlose Demo)“ macht mit Zielordner und Ausgabe von oben eine Disc mit
+Eine Disc mit
 [Descent 3](../../docs/DESCENT3.md). Der Creator lädt die Demo für Linux (45 MB) von
 [Lokis Server](https://updates.lokigames.com/loki_demos/), ersatzweise von
 [dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/), in den Zielordner, prüft ihre SHA-256 und wandelt sie in
@@ -312,7 +351,7 @@ Nach Änderungen an der Engine: `make -C descent3 creator`.
 Wähle den Ordner des Spiels mit den `.gro`-Dateien oder den Ordner der Demo. Das Programm
 erkennt das Spiel selbst. Das Image der Demo ist in wenigen Sekunden fertig.
 
-Kein Spiel zur Hand? „Kostenlose Serious-Sam-Demo laden …“ zeigt zuerst die Lizenz von Croteam, lädt dann die
+Kein Spiel zur Hand? Der Download zeigt zuerst die Lizenz von Croteam, lädt dann die
 unveränderte Demo für Windows (83 MB) vom [Internet Archive](https://archive.org/details/SeriousSamDemo) auf deinen
 Rechner, prüft ihre SHA-256 und packt die Daten aus. Nichts darin wird ausgeführt, und dieses Projekt enthält die
 Demo nicht und gibt sie nicht weiter.
@@ -335,8 +374,7 @@ Nach Änderungen an diesem Spiel sein Programm neu erzeugen: `make -C sam creato
 
 ### Return to Castle Wolfenstein
 
-„Return-to-Castle-Wolfenstein-Disc erstellen (kostenlose Demo) …“ macht eine Disc mit Zielordner und Ausgabe
-von oben. Der Creator lädt die Einzelspieler-Demo (118 MB) aus dem [Internet Archive](https://archive.org/details/WolfSPDemo)
+Der Creator lädt die Einzelspieler-Demo (118 MB) aus dem [Internet Archive](https://archive.org/details/WolfSPDemo)
 oder von der [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), einem Spiegel des
 früheren FTP-Servers von id Software, prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du
 zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert etwa zwei Minuten.
@@ -350,14 +388,43 @@ python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
 
 Nach Änderungen an der Engine: `make -C rtcw creator`.
 
+### Medal of Honor: Allied Assault
+
+Der Creator lädt die Einzelspieler-Demo (186 MB) aus dem [Internet Archive](https://archive.org/details/ea-mohaa-sp-demo),
+prüft ihre SHA-256, zeigt die enthaltenen Bedingungen und macht weiter, wenn du zugestimmt hast. Aus dem Installer
+wird nichts ausgeführt. Das Umwandeln dauert weniger als eine Minute.
+
+Gespielt wird die Mission der Demo. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht
+nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst. Steuerung und Stand:
+[mohaa/README.md](../../mohaa/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --mohaa ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C mohaa creator`.
+
+### Dullsville Drift und SPALTZEIT
+
+Zwei Spiele aus diesem Projekt, ein Rennspiel und ein Shooter. Sie brauchen keine Daten und sind in einer Sekunde
+fertig. SPALTZEIT nutzt freie Modelle anderer, die Liste der Urheber liegt auf der Disc
+([CREDITS.md](../../spaltzeit/CREDITS.md)). Nur in Flycast getestet. Mehr: [dullsville/README.md](../../dullsville/README.md),
+[spaltzeit/README.md](../../spaltzeit/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --dullsville ZIEL --gdi
+python tools/gdicreator/gdicreator.py --spaltzeit ZIEL --gdi
+```
+
+Nach Änderungen: `make -C dullsville creator`, `make -C spaltzeit creator`.
+
 ### Command & Conquer: Renegade
 
-„C&C-Renegade-Disc erstellen (kostenlose Demo) …“ macht eine Disc mit Zielordner und Ausgabe von oben. Der
-Creator lädt die Mehrspieler-Demo (93 MB) aus dem [Internet Archive](https://archive.org/details/SetupReleasePCGamer),
+Der Creator lädt die Mehrspieler-Demo (93 MB) aus dem [Internet Archive](https://archive.org/details/SetupReleasePCGamer),
 prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du zugestimmt hast. Aus dem Installer
 wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute.
 
-Gespielt wird die Karte „Under“ mit Bots; mit Fahrzeugen zum Kaufen und Fahren; ein Netzwerkspiel gibt es nicht. Nur in Flycast getestet,
+Gespielt wird die Karte „Under“ mit Bots und mit Fahrzeugen zum Kaufen und Fahren; ein Netzwerkspiel gibt es nicht. Nur in Flycast getestet,
 nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und
 sind nur für dich selbst. Steuerung und Stand: [renegade/README.md](../../renegade/README.md).
 
@@ -369,7 +436,7 @@ Nach Änderungen am Programm: `make -C renegade creator`.
 
 ### Webbrowser
 
-„Browser-Disc erstellen“ macht mit Zielordner und Ausgabe von oben eine Disc mit
+Eine Disc mit
 einem Webbrowser (NetSurf mit JavaScript). Spieldaten braucht sie nicht. Die
 Konsole braucht einen Breitband- oder LAN-Adapter, das Modem geht nicht. Der
 Browser startet auf Englisch, im Menü lässt er sich auf Deutsch umstellen.
@@ -389,7 +456,7 @@ Ob Zertifikate abgelaufen sind, prüft der Browser nicht. Nach Änderungen in
 
 ### QRX OS One mit eigenen Programmen
 
-„QRX-OS-One-Disc erstellen …“ macht eine Disc mit [QRX OS One für Dreamcast](../../qrxos/README.md),
+Eine Disc mit [QRX OS One für Dreamcast](../../qrxos/README.md),
 einem Desktop, der Programme für Windows (32 Bit), Amiga (68k) und Linux (i386) ausführt.
 Dort fügst du deine Programme hinzu: Dateien, Ordner oder Archive (`.zip`, `.lha`,
 `.exe`-Dateien, die Zip-Archive sind). Der Creator erkennt, wofür sie sind, und legt
@@ -413,8 +480,7 @@ Nach Änderungen in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Stattdessen den Ordner mit `tdm_base01.pk4` wählen. Die Liste zeigt dann die
 Missionen aus dessen Ordner `fms`. **Mission hinzufügen …** nimmt weitere auf:
 einfach die `.pk4`-Dateien auswählen, zum Beispiel von
-[thedarkmod.com](https://www.thedarkmod.com/missions/). Noch kein Spiel? **The Dark Mod
-herunterladen (kostenlos) …** (`--get-tdm ORDNER`) holt Version 2.0, 2,4 GB, von
+[thedarkmod.com](https://www.thedarkmod.com/missions/). Noch kein Spiel? Der Download (`--get-tdm ORDNER`) holt Version 2.0, 2,4 GB, von
 den Servern des eigenen Installers, sobald du die Lizenz angenommen hast. Bricht
 es ab, einfach neu starten: Fertige Dateien bleiben. Der Spielordner bleibt
 unverändert. Jede gewählte Mission bekommt ein eigenes Image, das dauert jeweils

@@ -57,7 +57,7 @@ ENTRIES = (
           "The level of the free demo with briefing, map and music, and two arenas for the network game.",
           45, "Folder of the demo (d3demo.hog)"),
     Entry("renegade", "Command & Conquer: Renegade", DEMO, "GDI against Nod in first person",
-          "The map Under of the free demo, with the bases of both sides and bots as team mates and enemies.",
+          "The map Under of the free demo, with the bases of both sides, vehicles, and bots as team mates and enemies.",
           93, "Folder of the demo (ALWAYS.DAT)"),
     Entry("tdm", "The Dark Mod", FREE, "A thief in the night",
           "A free stealth game with more than 200 missions. One mission makes one image; you can add missions of your own.",

@@ -72,8 +72,8 @@ GERMAN = {
         "Der Level der kostenlosen Demo mit Einsatzbesprechung, Karte und Musik, dazu zwei Arenen für das Netzwerkspiel.",
     "Folder of the demo (d3demo.hog)": "Ordner der Demo (d3demo.hog)",
     "GDI against Nod in first person": "GDI gegen Nod aus der Ich-Perspektive",
-    "The map Under of the free demo, with the bases of both sides and bots as team mates and enemies.":
-        "Die Karte Under der kostenlosen Demo, mit den Basen beider Seiten und Bots als Mitspieler und Gegner.",
+    "The map Under of the free demo, with the bases of both sides, vehicles, and bots as team mates and enemies.":
+        "Die Karte Under der kostenlosen Demo, mit den Basen beider Seiten, Fahrzeugen und Bots als Mitspieler und Gegner.",
     "Folder of the demo (ALWAYS.DAT)": "Ordner der Demo (ALWAYS.DAT)",
     "A thief in the night": "Ein Dieb in der Nacht",
     "A free stealth game with more than 200 missions. One mission makes one image; you can add missions of your own.":
