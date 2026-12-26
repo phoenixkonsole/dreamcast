@@ -7,18 +7,24 @@
     gdicreator.py --qrx FOLDER [--windows PATH] [--amiga PATH] [--linux PATH] [--gdi] [--cdi]
                                                     disc with QRX OS One and these programs
     gdicreator.py --descent3 FOLDER [DEMO] [--gdi] [--cdi]
-                                                    disc with the free demo of Descent 3
-    gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
-                                                    disc with the free demo of Return to Castle Wolfenstein
+    gdicreator.py --mohaa FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
-                                                    disc with the free demo of Command & Conquer: Renegade
+    gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
+                                                    disc with the free demo of this game
+    gdicreator.py --dullsville FOLDER [--gdi] [--cdi]
+    gdicreator.py --spaltzeit FOLDER [--gdi] [--cdi]
+                                                    disc with this free game
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
 """
 import argparse
+import importlib
+import inspect
 import multiprocessing
 import sys
+
+DEMOS, FREE = ("descent3", "mohaa", "renegade", "rtcw"), ("dullsville", "spaltzeit")
 
 
 def main():
@@ -32,7 +38,7 @@ def main():
         from creator import selftest
         selftest.run()
         return
-    from creator import COPYRIGHT, VERSION, build, demo, games
+    from creator import COPYRIGHT, VERSION, build, catalog, demo, games
     from creator.lang import tr
     first = argparse.ArgumentParser(add_help=False)     # the help needs the language already
     first.add_argument("--lang", choices=lang.NAMES)
@@ -42,6 +48,7 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         if stream:
             stream.reconfigure(errors="replace")        # Windows consoles without Unicode
+    names = {e.key: e.name for e in catalog.entries()}
     p = argparse.ArgumentParser(description=f"Doom 3 Dreamcast Image Creator {VERSION}  {COPYRIGHT}")
     p.add_argument("gamedata", nargs="?", help=tr("folder with pak000.pk4, demo00.pk4, tdm_base01.pk4 or the .gro files of Serious Sam"))
     p.add_argument("output", nargs="?", help=tr("output folder"))
@@ -54,20 +61,15 @@ def main():
     p.add_argument("--get-demo", metavar="FOLDER", help=tr("download the free Doom 3 demo to this folder"))
     p.add_argument("--get-sam-demo", metavar="FOLDER", help=tr("download the free Serious Sam demo to this folder"))
     p.add_argument("--get-tdm", metavar="FOLDER", help=tr("download The Dark Mod 2.0, a free game, to this folder"))
-    p.add_argument("--browser", metavar="FOLDER",
-                   help=tr("make a disc with the web browser in this folder, no game data needed"))
+    p.add_argument("--browser", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "NetSurf"))
     p.add_argument("--homepage", default="", metavar="URL", help=tr("home page of the browser"))
-    p.add_argument("--descent3", metavar="FOLDER",
-                   help=tr("make a disc with the free demo of Descent 3 in this folder; "
-                           "downloads the demo unless GAMEDATA is its folder"))
-    p.add_argument("--rtcw", metavar="FOLDER",
-                   help=tr("make a disc with the free demo of Return to Castle Wolfenstein in this folder; "
-                           "downloads the demo unless GAMEDATA is its folder"))
-    p.add_argument("--renegade", metavar="FOLDER",
-                   help=tr("make a disc with the free demo of Command & Conquer: Renegade in this folder; "
-                           "downloads the demo unless GAMEDATA is its folder"))
-    p.add_argument("--qrx", metavar="FOLDER",
-                   help=tr("make a disc with QRX OS One in this folder, no game data needed"))
+    for key in DEMOS:
+        p.add_argument("--" + key, metavar="FOLDER",
+                       help=tr("make a disc with the free demo of {} in this folder; downloads the demo unless GAMEDATA is its folder", names[key]))
+    for key in FREE:
+        if key in names:
+            p.add_argument("--" + key, metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", names[key]))
+    p.add_argument("--qrx", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "QRX OS One"))
     for system in ("windows", "amiga", "linux"):
         p.add_argument("--" + system, action="append", default=[], metavar="PATH",
                        help=tr("program for the folder {} of the QRX disc: file, folder, .zip or .lha, can be repeated",
@@ -80,7 +82,8 @@ def main():
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    if not (a.get_demo or a.get_sam_demo or a.get_tdm or a.browser or a.qrx or a.descent3 or a.rtcw or a.renegade) and not (a.gamedata and a.output):
+    single = next((key for key in DEMOS + FREE if getattr(a, key, None)), None)
+    if not (a.get_demo or a.get_sam_demo or a.get_tdm or a.browser or a.qrx or single) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]
@@ -114,20 +117,11 @@ def main():
             from creator import browser
             print(*browser.build(a.browser, formats, a.homepage, progress), sep="\n")
             return
-        if a.descent3:
-            from creator import descent3
-            print(*descent3.build(a.gamedata or "", a.descent3, formats, progress=progress,
-                                  line=lambda s: print(s, file=sys.stderr)), sep="\n")
-            return
-        if a.rtcw:
-            from creator import rtcw
-            print(*rtcw.build(a.gamedata or "", a.rtcw, formats, progress=progress, accept=accept,
-                              line=lambda s: print(s, file=sys.stderr)), sep="\n")
-            return
-        if a.renegade:
-            from creator import renegade
-            print(*renegade.build(a.gamedata or "", a.renegade, formats, progress=progress, accept=accept,
-                                  line=lambda s: print(s, file=sys.stderr)), sep="\n")
+        if single:
+            module = importlib.import_module("creator." + single)
+            more = {"accept": accept} if "accept" in inspect.signature(module.build).parameters else {}
+            print(*module.build(a.gamedata or "", getattr(a, single), formats, progress=progress,
+                                line=lambda s: print(s, file=sys.stderr), **more), sep="\n")
             return
         if a.qrx:
             from creator import qrx

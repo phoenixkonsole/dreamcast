@@ -123,10 +123,10 @@ def test_selftest():
 
 def test_every_text_is_translated():
     import ast
-    from creator import lang
+    from creator import catalog, lang
     folder = os.path.dirname(os.path.abspath(lang.__file__))
     used = set()
-    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "descent3.py", "rtcw.py", "renegade.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py", "catalog.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "descent3.py", "rtcw.py", "renegade.py", "mohaa.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
@@ -139,6 +139,10 @@ def test_every_text_is_translated():
     assert set(lang.GERMAN) <= used, set(lang.GERMAN) - used
     for en, de in lang.GERMAN.items():
         assert en.count("{}") == de.count("{}")
+    texts = [t for _, *names in catalog.GROUPS for t in names]
+    for e in catalog.ENTRIES:
+        texts += [e.short, e.text, *filter(None, (e.own, e.lists))]
+    assert set(texts) <= set(lang.GERMAN)
 
 
 def test_language_of_messages(tmp_path):
