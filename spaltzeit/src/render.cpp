@@ -2505,7 +2505,8 @@ void frame(const Game &g) {
         // Wo gleich viele Figuren auf einmal ins Bild kommen, fängt die Regelung nicht bei voller Feinheit an
         const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
         const bool dug = onBeach && g.beach >= shore::BATTERY;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
-        ease = clamp(ease + step, .35f, crowd || cramped || dug ? .7f : 1);
+        const bool surf = onBeach && g.beach == shore::LANDING;      // Rampe und Auftauchen: alles steht mit einem Schlag im Bild
+        ease = clamp(ease + step, .35f, surf ? .4f : crowd || cramped || dug ? .7f : 1);
     }
 }
 
