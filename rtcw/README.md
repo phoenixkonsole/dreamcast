@@ -25,12 +25,20 @@ Noch offen:
   taktgenau, die Konsole kann langsamer sein.
 - Kein kompletter Durchlauf: Die Übergänge zwischen den Teilen sind einzeln
   geprüft, dazwischen wurde der Spieler versetzt.
-- Der Ton ist nur gemessen, nicht angehört. Musik und Sprache sind 11 kHz mono.
+- Der Ton ist nur gemessen, nicht angehört.
 - Den Controller hatte noch niemand in der Hand: Die Tasten sind im Emulator
   per Skript gedrückt worden.
-- „System“ im Menü des Spiels hat keine Funktion.
 - Die Vollversion ist nicht ausprobiert. Ihre Karten müssten erst geteilt
   werden.
+
+### Ton
+
+Jeder Ton spielt auf einem eigenen Kanal des Tonchips, der Hauptprozessor
+mischt nichts (`rtcw/sys/rt_sound.c`). Alles ist ADPCM: Musik mit 22 kHz in
+Stereo, von der Disc mit gut zwei Sekunden Vorrat. Effekte und Sprache kommen
+aus der Richtung, in der sie passieren. Der Tonchip hat nur 2 MB, deshalb
+bekommt 22 kHz nur, was hörbare Höhen hat, der Rest 11 oder 8. Was nicht
+hineinpasst, wird beim ersten Abspielen gelesen.
 
 ### Geteilte Karten
 
@@ -73,7 +81,7 @@ rtcw/tools/make-disc.sh daten abbild "+spmap escape1"
 | Stick | umsehen | umsehen | Zeiger bewegen |
 | Steuerkreuz hoch | vorwärts | sprinten | |
 | Steuerkreuz runter | rückwärts | Notizbuch | |
-| Steuerkreuz links/rechts | seitwärts | Gegenstand wählen | |
+| Steuerkreuz links/rechts | seitwärts, mit gehaltenem A zur Seite lehnen | Gegenstand wählen | |
 | R | schießen | zweite Funktion der Waffe | klicken |
 | L kurz drücken | nächste Waffe | | |
 | A | benutzen | treten | klicken |
@@ -83,8 +91,8 @@ rtcw/tools/make-disc.sh daten abbild "+spmap escape1"
 | Start | Menü, Zwischensequenz überspringen | Menü | zurück |
 
 Das Fernglas geht nur, wenn man eines hat; in `crypt1` ist es von Anfang an
-dabei. Zur Seite lehnen liegt auf keiner Taste. Die Belegung steht in
-`rtcw/sys/rt_pad.c`.
+dabei. Die Belegung steht in `rtcw/sys/rt_pad.c`. Wie laut Musik und Effekte
+sind, stellt man im Menü unter „System“ ein.
 
 Für Tests und Videos gibt es einen Autopiloten (`rtcw/sys/rt_auto.c`): Der
 Schritt `auto X Y X Y ...` in einem Testskript lässt die Figur diese Punkte

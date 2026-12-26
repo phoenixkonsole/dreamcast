@@ -7,6 +7,7 @@
 #include <kos.h>
 #include <malloc.h>
 #include "rt_local.h"
+void RT_SoundLog( void );
 #include "rt_texture.h"
 
 #ifndef RT_BLEND_KB
@@ -307,6 +308,8 @@ static void submit( const uint32_t *p ) {
 	}
 	pvr_dr_commit( o );
 }
+static uint64_t lastPicture;
+static int longest, over;         /* pictures, for the log */
 void RTB_EndFrame( void ) {
 	uint32_t *p;
 	pvr_dr_finish();
@@ -323,6 +326,13 @@ void RTB_EndFrame( void ) {
 	pvr_list_finish();
 	pvr_scene_finish();
 	busy += timer_us_gettime64() - started;
+	{
+		uint64_t t = timer_us_gettime64();
+		int ms = lastPicture ? (int)( ( t - lastPicture ) / 1000 ) : 0;
+		lastPicture = t;
+		longest = ms > longest ? ms : longest;
+		over += ms > 66;
+	}
 	if ( ++frames % 120 == 0 ) {
 		printf( "[RT] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free\n", frames,
 				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), RTB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024 );
@@ -330,7 +340,10 @@ void RTB_EndFrame( void ) {
 			extern int rt_piecesRead, rt_piecesMs;
 			static uint64_t was;
 			uint64_t t = timer_us_gettime64();
-			printf( "[RT] %d ms from picture to picture; %d animation pieces read in %d ms\n", (int)( ( t - was ) / 120000 ), rt_piecesRead, rt_piecesMs );
+			printf( "[RT] %d ms from picture to picture, the longest %d, %d over 66; %d animation pieces read in %d ms\n",
+					(int)( ( t - was ) / 120000 ), longest, over, rt_piecesRead, rt_piecesMs );
+			longest = over = 0;
+			RT_SoundLog();
 			was = t;
 			rt_piecesRead = rt_piecesMs = 0;
 		}

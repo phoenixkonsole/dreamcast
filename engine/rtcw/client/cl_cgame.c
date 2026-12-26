@@ -571,7 +571,14 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 #endif  ///// (SA) DOOMSOUND
 	case CG_S_STARTBACKGROUNDTRACK:
 //		S_StartBackgroundTrack( VMA( 1 ), VMA( 2 ), args[3] );  //----(SA)	added fadeup time
+#ifdef RTCW_PORT	// music that gets loud, or waits for the end of the other
+		{
+			void RT_StartMusic( const char *intro, const char *loop, int fade );
+			RT_StartMusic( VMA( 1 ), VMA( 2 ), args[3] );
+		}
+#else
 		S_StartBackgroundTrack( VMA( 1 ), VMA( 2 ) );
+#endif
 		return 0;
 	case CG_S_FADESTREAMINGSOUND:
 		S_FadeStreamingSound( VMF( 1 ), args[2], args[3] ); //----(SA)	added music/all-streaming options

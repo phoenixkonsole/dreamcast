@@ -1,15 +1,20 @@
 import hashlib
+import io
 import os
+import struct
 import sys
+import wave
 import zipfile
 import zlib
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_creator import read_iso  # noqa: E402  (also sets the path)
 
 from creator import build, demo, games, image, rtcw  # noqa: E402
+from rtcwdata import convert  # noqa: E402
 
 
 def pak(folder, names):
@@ -83,3 +88,53 @@ def test_cancel(tmp_path):
     with pytest.raises(build.Cancelled):
         rtcw.build(source, str(tmp_path / "out"), cancelled=lambda: True)
     assert os.listdir(tmp_path / "out") == []
+
+
+def wav(left, right=None, rate=22050):
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1 if right is None else 2)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(np.array([left] if right is None else [left, right]).T.astype("<i2").tobytes())
+    return out.getvalue()
+
+
+def played(codes):
+    """what the sound chip makes of it"""
+    value, step, out = 0, 127, []
+    for c in (n for b in codes for n in (b & 15, b >> 4)):
+        change = min(step * (2 * (c & 7) + 1) >> 3, 32767)
+        value = max(-32768, min(32767, value - change if c & 8 else value + change))
+        step = max(127, min(24576, step * convert.ADPCM_STEPS[c & 7] >> 8))
+        out.append(value)
+    return np.array(out)
+
+
+def test_sounds():
+    t = np.arange(22050 * 4) / 22050
+    low, high = 9000 * np.sin(t * 300 * 6.283), 3000 * np.sin(t * 8000 * 6.283)
+
+    def parts(name, data):
+        d = convert.sound(name, data)
+        kind, rate, sides, late, count, mouth = struct.unpack_from("<4sHBBII", d)
+        assert kind == b"RTSD" and len(d) % 32 == 0
+        return rate, sides, late, count, d[32 + -(-mouth // 32) * 32:]
+
+    # as much as is needed: only high tones get 22 kHz, and only if one channel can play it at once
+    assert parts("sound/world/a.wav", wav(low))[0] == 8000
+    assert parts("sound/weapons/a.wav", wav(low[:22050] + high[:22050]))[0] == 22050
+    assert parts("sound/world/a.wav", wav(low + high))[0] == 11025
+    assert parts("sound/weapons/colt/a.wav", wav(low))[2] == 1
+    rate, sides, late, count, data = parts("sound/weapons/a.wav", wav(low[:22050] + high[:22050]))
+    assert (sides, late, count) == (1, 0, 22050)
+    wrong = played(data)[:count] - low[:22050] - high[:22050]
+    assert np.sqrt((wrong ** 2).mean()) < 900
+    # music: both sides in blocks, and at 0 again at the end, because it goes on with the start
+    rate, sides, late, count, data = parts("sound/music/a.wav", wav(low, high))
+    assert (rate, sides) == (22050, 2) and len(data) % 8192 == 0
+    for side, tone in enumerate((low, high)):
+        codes = b"".join(data[i:i + 4096] for i in range(side * 4096, len(data), 8192))
+        out = played(codes)
+        assert out[count - 1] == out[-1] == 0
+        assert np.sqrt(((out[:80000] - tone[:80000]) ** 2).mean()) < 900

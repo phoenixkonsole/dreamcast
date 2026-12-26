@@ -5,13 +5,14 @@
 
 Textures become twiddled PowerVR2 textures with a VQ code book, shader files
 lose comments and get their missing braces, the navigation data (AAS) loses
-the geometry only its compiler needs, sounds become 11 kHz mono. Everything
+the geometry only its compiler needs, sounds become ADPCM for the sound chip. Everything
 else is copied. The result contains data of id Software: keep it to yourself.
 GPL-3.0-or-later. Needs numpy and Pillow.
 """
 import argparse
 import binascii
 import collections
+import functools
 import io
 import os
 import re
@@ -480,27 +481,163 @@ def mdc(name, data):
 
 
 # -------------------------------------------------------------------- sounds
-def sound(data, rate=11025):
-    try:
-        w = wave.open(io.BytesIO(data))
-        ch, width, r, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
-        raw = w.readframes(n)
-    except (wave.Error, EOFError):
-        return data
-    s = np.frombuffer(raw, "<i2").astype(np.float32) if width == 2 else (np.frombuffer(raw, "u1").astype(np.float32) - 128) * 256
-    s = s[:len(s) // ch * ch].reshape(-1, ch).mean(1)
-    if r >= rate * 2 and len(s) > 8:        # low pass, then every second sample
-        k = np.sinc(np.arange(-12, 13) / 2) * np.hamming(25)
-        s = np.convolve(s, k / k.sum(), "same")
+ADPCM_STEPS = 230, 230, 230, 230, 307, 409, 512, 614
+SIMPLE = 65504          # samples: a channel of the sound chip plays no more without help
+BLOCK = 4096            # music: so many bytes for the left side, then as many for the right side
+# only read when they are played: they belong to weapons that are rare or not in the demo
+LATE = re.compile(r"flamethrower|flame|tesla|/colt/|/rocket/|loogie|sniper|venom|panzer|fg42|snooper|garand|thompson")
+
+
+@functools.lru_cache(None)
+def to_zero(value):
+    """An even number of codes that bring the decoder from value (small) and the smallest step to 0
+    and the smallest step."""
+    ways = {(value, 127): b""}
+    for n in range(40):
+        if n % 2 == 0 and (0, 127) in ways:
+            return ways[0, 127]
+        new = {}
+        for (v, step), codes in ways.items():
+            for c in (0, 1, 2, 3, 4, 8, 9, 10, 11, 12):
+                change = step * (2 * (c & 7) + 1) >> 3
+                to = v - change if c & 8 else v + change
+                if abs(to) < 300:
+                    new.setdefault((to, max(127, step * ADPCM_STEPS[c & 7] >> 8)), codes + bytes([c]))
+        ways = new
+    return b""
+
+
+def adpcm(samples, again=False):
+    """Yamaha ADPCM as the sound chip decodes it, low half of a byte first. again: afterwards the decoder
+    goes on with the start and is not reset, so it has to be at 0 then, or the error adds up."""
+    value, step, code = 0, 127, bytearray()
+    put = code.append
+    for x in samples:
+        d = x - value
+        sign = 0
+        if d < 0:
+            sign, d = 8, -d
+        size = (d << 2) // step
+        if size > 7:
+            size = 7
+        change = step * (2 * size + 1) >> 3
+        while change > 32767:       # the chip limits it, the error would stay
+            size -= 1
+            change = step * (2 * size + 1) >> 3
+        if sign:
+            value -= change
+            if value < -32768:
+                value = -32768
+        else:
+            value += change
+            if value > 32767:
+                value = 32767
+        step = step * ADPCM_STEPS[size] >> 8
+        if step < 127:
+            step = 127
+        elif step > 24576:
+            step = 24576
+        put(size | sign)
+    if len(code) & 1:
+        put(0)
+        value += step >> 3
+    if again:
+        code += to_zero(value)
+    return (np.frombuffer(bytes(code[0::2]), "u1") | np.frombuffer(bytes(code[1::2]), "u1") << 4).tobytes()
+
+
+def treble(s, rate, start=5400.0):
+    """How much of what is heard is above start (in Hz), 0 to 1 (with the A curve of the ear)."""
+    if len(s) < 64:
+        return 0
+    f2 = np.fft.rfftfreq(len(s), 1 / rate) ** 2
+    a = 12194.0 ** 2 * f2 * f2 / ((f2 + 20.6 ** 2) * np.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2)) * (f2 + 12194.0 ** 2))
+    power = (np.abs(np.fft.rfft(s - s.mean())) * a) ** 2
+    return power[f2 > start ** 2].sum() / (power.sum() + 1e-9)
+
+
+def talk(s, rate):
+    """How far the mouth is open, 30 times a second. The engine used to add up samples for that."""
+    n = rate // 110
+    at = (np.arange(int(len(s) * 30 / rate) + 1) * rate / 30).astype(int) + n
+    loud = np.append(np.where(np.abs(s) > 5000, s, 0), np.zeros(4 * n))
+    total = np.append(0, np.cumsum(loud))
+    v = np.abs(total[at + n] - total[at]) / (2 * n)
+    return np.where(v < 25, 0, np.minimum(v, 255)).astype(np.uint8).tobytes()
+
+
+def resampled(s, r, rate):
+    if r > rate * 1.1 and len(s) > 8:       # low pass, then fewer samples
+        k = np.sinc(np.arange(-24, 25) * rate / r) * np.hamming(49)
+        s = np.convolve(s, k / k.sum(), "same") if len(s) > 49 else s
     n = max(1, int(len(s) * rate / r))
-    s = np.interp(np.arange(n) * r / rate, np.arange(len(s)), s) if len(s) else np.zeros(1)
-    out = io.BytesIO()
-    with wave.open(out, "wb") as o:
-        o.setnchannels(1)
-        o.setsampwidth(2)
-        o.setframerate(rate)
-        o.writeframes(np.clip(np.rint(s), -32768, 32767).astype("<i2").tobytes())
-    return out.getvalue()
+    return np.interp(np.arange(n) * r / rate, np.arange(len(s)), s) if len(s) else np.zeros(1)
+
+
+def sound(name, data):
+    """Header of 32 bytes: RTSD, rate, channels, 1 = only when played, samples, bytes about the mouth.
+    Then these bytes and the samples, both filled up to whole 32 bytes. The name stays .wav."""
+    w = wave.open(io.BytesIO(data))
+    ch, width, r = w.getnchannels(), w.getsampwidth(), w.getframerate()
+    raw = w.readframes(w.getnframes())
+    s = np.frombuffer(raw, "<i2").astype(np.float64) if width == 2 else (np.frombuffer(raw, "u1").astype(np.float64) - 128) * 256
+    s = s[:len(s) // ch * ch].reshape(-1, ch)
+    low = name.lower()
+    jingle = re.search("/l_(failed|complete)", low) is not None        # played like a sound
+    music = low.startswith("sound/music/") and not jingle
+    sides = [s[:, i] for i in range(min(ch, 2))] if music else [s.mean(1)]
+    # The sound memory is too small for 22 kHz everywhere, and most sounds have nothing up there.
+    seconds = len(s) / r
+    speech = "/scenaric/" in low
+    rate = 11025
+    if r > 20000 and (music or jingle or (speech or seconds < SIMPLE / 22050) and treble(sides[0], r) > .03):
+        rate = 22050
+    elif not speech and treble(sides[0], r, 3800.0) < .01:
+        rate = 8000
+    sides = [resampled(x, r, rate) for x in sides]
+    n = len(sides[0])
+    again = music or n > SIMPLE
+    if again:                   # played round and round: the end has to fit to the start
+        fade = min(64, n)
+        for x in sides:
+            x[n - fade:] *= np.linspace(1, 0, fade)
+        sides = [np.append(x, np.zeros(32)) for x in sides]     # until the steps are small
+    mouth = b"" if music else talk(sides[0], rate)
+    codes = [adpcm(np.clip(np.rint(x), -32768, 32767).astype(int).tolist(), again) for x in sides]
+    if again:
+        n = max(map(len, codes)) * 2
+        codes = [c + b"\x80" * (n // 2 - len(c)) for c in codes]
+    late = jingle or LATE.search(low) is not None
+    out = struct.pack("<4sHBBII16x", b"RTSD", rate, len(codes), late, n, len(mouth))
+    out += mouth + bytes(-len(mouth) % 32)
+    if len(codes) == 2:
+        codes = [c + b"\x80" * (-len(c) % BLOCK) for c in codes]
+        return out + b"".join(c[i:i + BLOCK] for i in range(0, len(codes[0]), BLOCK) for c in codes)
+    return out + codes[0] + b"\x80" * (-len(codes[0]) % 32)
+
+
+# --------------------------------------------------------------------- menus
+def sound_menu(name, head):
+    """"System" is about video cards. What is left for a console is how loud it is."""
+    def item(what, y, text, cvar, normal):
+        return f"""
+	itemDef {{ name {what} type ITEM_TYPE_SLIDER text "{text}" cvarfloat "{cvar}" {normal} 0 1
+		rect 72 {y} 300 16 textalign ITEM_ALIGN_RIGHT textalignx 142 textaligny 13 textscale .25
+		style WINDOW_STYLE_FILLED backcolor 1 1 1 .07 forecolor 1 1 1 1 visible 1 }}"""
+    return (f"""#include "ui/menudef.h"
+{{
+menuDef {{ name "{name}" visible 0 fullscreen 0 rect 100 125 443 340 focusColor 1 .75 0 1 style 1 border 1
+	{head}
+	itemDef {{ name window rect 0 2 443 130 style WINDOW_STYLE_FILLED border 1 bordercolor .5 .5 .5 .5
+		forecolor 1 1 1 1 backcolor 0 0 0 .5 visible 1 decoration }}""" +
+            item("effects", 40, "Effects Volume:", "s_volume", .8) + item("music", 75, "Music Volume:", "s_musicvolume", .25) +
+            "\n}\n}\n").encode()
+
+
+MENUS = {
+    "ui/ingame_system.menu": sound_menu("ingame_system", "outOfBoundsClick"),
+    "ui/system.menu": sound_menu("system_menu", "onEsc { close system_menu ; close setup_menu ; open main }"),
+}
 
 
 # --------------------------------------------------------------------- files
@@ -518,7 +655,11 @@ def convert(job):
             return mdc(name, data), None
         if ext == "mds":
             return mds(name, data), None
-        todo = {"shader": shaders, "aas": aas, "rcd": rcd, "wav": sound}.get(ext)
+        if low in MENUS:
+            return [(name, MENUS[low])], None
+        if ext == "wav":
+            return [(name, sound(name, data))], None
+        todo = {"shader": shaders, "aas": aas, "rcd": rcd}.get(ext)
         if todo:
             return [(name, todo(*data) if isinstance(data, tuple) else todo(data))], None
     except Exception as e:      # keep the original and say so

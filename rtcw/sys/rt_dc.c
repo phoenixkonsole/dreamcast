@@ -4,13 +4,13 @@
 #include <kos/dbglog.h>
 #include <dc/spu.h>
 #include <dc/sound/sound.h>
-#include <dc/sound/stream.h>
+#include <dc/sound/aica_comm.h>
 #include <unistd.h>
 #undef EV_NONE          /* newlib and the game both have one */
 #include "../../engine/rtcw/client/client.h"
-#include "../../engine/rtcw/client/snd_local.h"
 #include "../../engine/rtcw/zlib-1.2.11/ioapi.h"
 #include "rt_local.h"
+#include "rt_chip.h"
 
 #ifdef RT_ROMDISK
 extern uint8 romdisk[];
@@ -259,88 +259,72 @@ void IN_Frame( void ) {
 	}
 }
 
-/* ---- sound: the mixer of the engine writes into a ring, a stream of the AICA empties it */
-#define RING 8192       /* samples, mono 16 bit */
-static int16_t ring[RING] __attribute__( ( aligned( 32 ) ) );
-static snd_stream_hnd_t stream = SND_STREAM_INVALID;
-static volatile uint32_t played;
-static volatile int loudest;
-static volatile uint32_t mixed, late;     /* how far the game has mixed; samples that were not ready */
-static int16_t chunk[4096] __attribute__( ( aligned( 32 ) ) );
-
-/* Feeds the sound chip. Not done by the game loop: that mixes only after the position moved. */
+/* ---- the sound chip, see rt_chip.h. Its own processor runs the program of KallistiOS. */
+static mutex_t chipLock = MUTEX_INITIALIZER;
+static uint32_t chipMemory;
+static kthread_t *feeder;
 static void *feed( void *p ) {
 	for ( ; ; ) {
-		snd_stream_poll( stream );
-		thd_sleep( 15 );
+		RT_SoundFeed();
+		thd_sleep( 40 );
 	}
 	return NULL;
 }
-static void *more( snd_stream_hnd_t h, int want, int *got ) {
-	int n = want / 2, i;
-	if ( n > 4096 ) { n = 4096; }
-	for ( i = 0; i < n; i++ ) {
-		int16_t *from = &ring[( played + i ) & ( RING - 1 )];
-		chunk[i] = *from;
-		*from = 0;      /* silence, not a loop, when the game does not mix for a while (loading) */
-		if ( chunk[i] > loudest ) { loudest = chunk[i]; }
+qboolean RT_ChipInit( int *base, int *size ) {
+	if ( !chipMemory ) {
+		snd_init();
+		*size = ( snd_mem_available() - 64 ) & ~31;
+		chipMemory = snd_mem_malloc( *size );
 	}
-	if ( (int)( mixed - played ) < n ) {
-		late += n - ( (int)( mixed - played ) > 0 ? mixed - played : 0 );
+	if ( !chipMemory ) {
+		return qfalse;
 	}
-	played += n;
-	*got = n * 2;
-	return chunk;
-}
-/* the sounds stay in the memory of the sound chip */
-static uint32_t soundBase;
-int RT_SoundMemory( void ) {
-	int size;
-	snd_stream_init_ex( 1, 8192 );
-	size = ( snd_mem_available() - 65536 ) & ~2047;     /* the rest is for the stream */
-	soundBase = snd_mem_malloc( size );
-	printf( "[RT] %d KB of the sound memory are for sounds\n", soundBase ? size / 1024 : 0 );
-	return soundBase ? size : 0;
-}
-void RT_SoundPut( int at, const void *data, int size ) { spu_memload( soundBase + at, data, size ); }
-void RT_SoundGet( int at, void *data, int size ) { spu_memread( data, soundBase + at, size ); }
-qboolean SNDDMA_Init( void ) {
-	if ( stream == SND_STREAM_INVALID ) {
-		snd_stream_init_ex( 1, 8192 );
-		stream = snd_stream_alloc( more, 4096 );      /* 93 ms at a time; with 2048 there is no sound */
-		if ( stream == SND_STREAM_INVALID ) {
-			return qfalse;
-		}
-		snd_stream_start( stream, 11025, 0 );
-		{
-			kthread_t *t = thd_create( 1, feed, NULL );
-			if ( !t ) {
-				return qfalse;
-			}
-			thd_set_prio( t, PRIO_DEFAULT - 1 );    /* before the game */
-		}
+	*base = chipMemory;
+	*size = snd_mem_available() ? *size : 0;
+	if ( !feeder && ( feeder = thd_create( 1, feed, NULL ) ) ) {
+		thd_set_prio( feeder, PRIO_DEFAULT - 1 );       /* before the game */
 	}
-	dma.channels = 1;
-	dma.samples = RING;
-	dma.fullsamples = RING;
-	dma.submission_chunk = 1;
-	dma.samplebits = 16;
-	dma.isfloat = 0;
-	dma.speed = 11025;
-	dma.buffer = (byte *)ring;
-	return qtrue;
+	return feeder != NULL;
 }
-/* for the log: what went to the sound chip since the last time */
-void RT_SoundLog( void ) {
-	printf( "[RT] sound: %lu samples played, %lu late, loudest %d\n", (unsigned long)played, (unsigned long)late, loudest );
-	loudest = 0;
-	late = 0;
+void RT_ChipShutdown( void ) { }
+int RT_ChipTime( void ) { return Sys_Milliseconds(); }
+void RT_ChipLock( void ) { mutex_lock( &chipLock ); }
+void RT_ChipUnlock( void ) { mutex_unlock( &chipLock ); }
+/* Not spu_memload_sq(): the picture may hold the store queues while the game waits for chipLock. */
+void RT_ChipPut( int at, const void *data, int size ) { spu_memload( at, (void *)data, size ); }
+void RT_ChipGet( int at, void *data, int size ) { spu_memread( data, at, size ); }
+int RT_ChipPos( int ch ) { return snd_get_pos( ch ); }
+static void order( int ch, int what, int at, int type, int loop, int samples, int rate, int volume, int pan ) {
+	AICA_CMDSTR_CHANNEL( tmp, cmd, chan );
+	memset( tmp, 0, sizeof( tmp ) );
+	cmd->cmd = AICA_CMD_CHAN;
+	cmd->size = AICA_CMDSTR_CHANNEL_SIZE;
+	cmd->cmd_id = ch;
+	chan->cmd = what;
+	chan->base = at;
+	chan->type = type;
+	chan->length = chan->loopend = samples;
+	chan->loop = loop;
+	chan->freq = rate;
+	chan->vol = volume;
+	chan->pan = pan;
+	snd_sh4_to_aica( tmp, cmd->size );
 }
-extern int s_soundtime;
-static uint32_t asked;
-int SNDDMA_GetDMAPos( void ) { return ( asked = played ) & ( RING - 1 ); }
-void SNDDMA_Shutdown( void ) { memset( ring, 0, sizeof( ring ) ); }
-void SNDDMA_BeginPainting( void ) { }
-void SNDDMA_Submit( void ) { mixed = asked + ( s_paintedtime - s_soundtime ); }
+void RT_ChipPlay( int ch, int at, int samples, int how, int rate, int volume, int pan ) {
+	order( ch, AICA_CH_CMD_START, at, how == CHIP_RING ? AICA_SM_ADPCM_LS : AICA_SM_ADPCM, how != CHIP_ONCE, samples, rate, volume, pan );
+}
+void RT_ChipPair( int left, int right, int samples, int rate, int volume ) {
+	snd_sh4_to_aica_stop();
+	order( 0, AICA_CH_CMD_START | AICA_CH_START_DELAY, left, AICA_SM_ADPCM_LS, 1, samples, rate, volume, right ? 0 : 128 );
+	if ( right ) {
+		order( 1, AICA_CH_CMD_START | AICA_CH_START_DELAY, right, AICA_SM_ADPCM_LS, 1, samples, rate, volume, 255 );
+	}
+	order( right ? 3 : 1, AICA_CH_CMD_START | AICA_CH_START_SYNC, 0, 0, 0, 0, 0, 0, 0 );
+	snd_sh4_to_aica_start();
+}
+void RT_ChipSet( int ch, int volume, int pan ) {
+	order( ch, AICA_CH_CMD_UPDATE | AICA_CH_UPDATE_SET_VOL | AICA_CH_UPDATE_SET_PAN, 0, 0, 0, 0, 0, volume, pan );
+}
+void RT_ChipStop( int ch ) { order( ch, AICA_CH_CMD_STOP, 0, 0, 0, 0, 0, 0, 0 ); }
 
 mode_t umask( mode_t m ) { return m; }        /* files.c asks for it, KallistiOS has none */
