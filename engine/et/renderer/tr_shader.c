@@ -2247,7 +2247,8 @@ static shader_t *GeneratePermanentShader( void ) {
 			static image_t *noImage;
 			if ( stages[i].bundle[b].image && stages[i].bundle[b].image[0] ) {
 				size = ( stages[i].bundle[b].numImageAnimations > 1 ? stages[i].bundle[b].numImageAnimations : 1 ) * sizeof( image_t * );
-				newShader->stages[i]->bundle[b].image = ri.Hunk_Alloc( size, h_low );
+				newShader->stages[i]->bundle[b].image = size > sizeof( image_t * ) ? ri.Hunk_Alloc( size, h_low ) :
+														&newShader->stages[i]->oneImage[b];
 				memcpy( newShader->stages[i]->bundle[b].image, stages[i].bundle[b].image, size );
 			} else {
 				newShader->stages[i]->bundle[b].image = &noImage;

@@ -18,7 +18,7 @@ static uint32_t wide( unsigned p, int format ) {
 	return a << 24 | r << 16 | g << 8 | b;
 }
 void RT_DecodeTexture( const rtTexture_t *t, uint32_t *o ) {
-	const uint16_t *d = (const uint16_t *)( t + 1 );
+	const uint16_t *d = (const uint16_t *)( t + 1 ) - 4 * RT_CODES_AWAY( t->vq );
 	unsigned x, y;
 	for ( y = 0; y < t->h; y++ ) {
 		for ( x = 0; x < t->w; x++ ) {

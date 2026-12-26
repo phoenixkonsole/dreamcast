@@ -496,12 +496,20 @@ void CM_PositionTest( traceWork_t *tw ) {
 	ll.lastLeaf = 0;
 	ll.overflowed = qfalse;
 
+#ifdef ET_PORT
+	CM_NextCheck();
+#else
 	cm.checkcount++;
+#endif
 
 	CM_BoxLeafnums_r( &ll, 0 );
 
 
+#ifdef ET_PORT
+	CM_NextCheck();
+#else
 	cm.checkcount++;
+#endif
 
 	// test the contents of the leafs
 	for ( i = 0 ; i < ll.count ; i++ ) {
@@ -1405,7 +1413,11 @@ static void CM_Trace( trace_t *results, const vec3_t start, const vec3_t end,
 
 	cmod = CM_ClipHandleToModel( model );
 
-	cm.checkcount++;        // for multi-check avoidance
+#ifdef ET_PORT
+	CM_NextCheck();
+#else
+	cm.checkcount++;
+#endif
 
 	c_traces++;             // for statistics, may be zeroed
 

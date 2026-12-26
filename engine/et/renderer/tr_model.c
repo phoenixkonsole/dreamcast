@@ -867,6 +867,14 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *mod_
 		}
 	}
 
+#ifdef ET_PORT
+	if ( mod->model.mdc[lod]->ofsTags < 0 ) {   // in the file, too
+		if ( ( pieces = R_OpenPieces( mod->model.mdc[lod], pieceName ) ) < 0 ) {
+			return qfalse;
+		}
+		mod->model.mdc[lod]->numSkins = pieces;
+	}
+#endif
 	// swap all the tags
 	tag = ( mdcTag_t * )( (byte *)mod->model.mdc[lod] + mod->model.mdc[lod]->ofsTags );
 	if ( LittleLong( 1 ) != 1 ) {
@@ -883,7 +891,7 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *mod_
 	for ( i = 0 ; i < mod->model.mdc[lod]->numSurfaces ; i++ ) {
 
 #ifdef ET_PORT
-		if ( surf->ofsXyzNormals < 0 ) {    // the pictures are in a file of their own, see tr_pieces.c
+		if ( surf->ofsXyzNormals < 0 || surf->ofsSt < 0 ) {    // the pictures are in a file of their own, see tr_pieces.c
 			if ( pieces < 0 && ( pieces = R_OpenPieces( surf, pieceName ) ) < 0 ) {
 				return qfalse;
 			}
@@ -1833,16 +1841,22 @@ static int R_GetMDCTag( byte *mod, int frame, const char *tagName, int startTagI
 #ifdef ET_PORT
 	{
 		int k, n = frame * mdc->numTags + i;
+		const byte *tags = mod + mdc->ofsTags;
 		*outTag = to;
+		if ( mdc->ofsTags < 0 ) {
+			int size = mdc->numTags * ( mdc->flags & MDC_LONG_TAGS ? sizeof( mdcLongTag_t ) : sizeof( mdcTag_t ) );
+			tags = R_Piece( mdc->numSkins, -mdc->ofsTags - 1 + frame * size, size );
+			n = i;
+		}
 		if ( mdc->flags & MDC_LONG_TAGS ) {
-			const mdcLongTag_t *t = ( const mdcLongTag_t * )( mod + mdc->ofsTags ) + n;
+			const mdcLongTag_t *t = (const mdcLongTag_t *)tags + n;
 			for ( k = 0; k < 3; k++ ) {
 				to->origin[k] = t->xyz[k] * MD3_XYZ_SCALE;
 				VectorScale( t->axis[k], 1 / 16000.0f, to->axis[k] );
 			}
 		} else {
 			vec3_t angles;
-			tag = ( mdcTag_t * )( mod + mdc->ofsTags ) + n;
+			tag = (mdcTag_t *)tags + n;
 			for ( k = 0; k < 3; k++ ) {
 				to->origin[k] = tag->xyz[k] * MD3_XYZ_SCALE;
 				angles[k] = tag->angles[k] * (float)MDC_TAG_ANGLE_SCALE;

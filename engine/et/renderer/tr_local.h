@@ -292,6 +292,14 @@ typedef struct {
 //#define	MAX_IMAGE_ANIMATIONS	8
 #define MAX_IMAGE_ANIMATIONS    16
 
+#ifdef ET_PORT	// a level has 2000 of them
+typedef byte flag_t;
+#define SMALL( type ) signed char
+#else
+typedef qboolean flag_t;
+#define SMALL( type ) type
+#endif
+
 // Arnout: FIXME change the is* qbooleans to a type index
 typedef struct {
 #ifdef ET_PORT  // most have one; see ownImages() and GeneratePermanentShader()
@@ -299,52 +307,53 @@ typedef struct {
 #else
 	image_t         *image[MAX_IMAGE_ANIMATIONS];
 #endif
-	int numImageAnimations;
 	float imageAnimationSpeed;
-
-	texCoordGen_t tcGen;
+	SMALL( int ) numImageAnimations;
+	SMALL( texCoordGen_t ) tcGen;
+	SMALL( int ) numTexMods;
+	SMALL( int ) videoMapHandle;
+	flag_t isLightmap;
+	flag_t isVideoMap;
 #ifdef ET_PORT
 	vec3_t *tcGenVectors;           // two, or NULL
 #else
 	vec3_t tcGenVectors[2];
 #endif
 
-	int numTexMods;
 	texModInfo_t    *texMods;
-
-	int videoMapHandle;
-	qboolean isLightmap;
-	qboolean isVideoMap;
 } textureBundle_t;
 
 #define NUM_TEXTURE_BUNDLES 2
 
 typedef struct {
-	qboolean active;
+	flag_t active;
 
 	textureBundle_t bundle[NUM_TEXTURE_BUNDLES];
 
 #ifndef ET_PORT
 	waveForm_t rgbWave;
 #endif
-	colorGen_t rgbGen;
+	SMALL( colorGen_t ) rgbGen;
 
 #ifndef ET_PORT
 	waveForm_t alphaWave;
 #endif
-	alphaGen_t alphaGen;
+	SMALL( alphaGen_t ) alphaGen;
 
 	byte constantColor[4];                      // for CGEN_CONST and AGEN_CONST
 
 	unsigned stateBits;                         // GLS_xxxx mask
 
-	acff_t adjustColorsForFog;
+	SMALL( acff_t ) adjustColorsForFog;
 
 	// Ridah
 	float zFadeBounds[2];
 
-	qboolean isDetail;
-	qboolean isFogged;              // used only for shaders that have fog disabled, so we can enable it for individual stages
+	flag_t isDetail;
+	flag_t isFogged;              // used only for shaders that have fog disabled, so we can enable it for individual stages
+#ifdef ET_PORT
+	image_t *oneImage[NUM_TEXTURE_BUNDLES];     // without an animation bundle[].image points here
+#endif
 #ifdef ET_PORT  // last: there is only memory for them if rgbGen or alphaGen needs it
 	waveForm_t rgbWave, alphaWave;
 #endif
@@ -391,20 +400,20 @@ typedef struct shader_s {
 
 	float sort;                         // lower numbered shaders draw before higher numbered
 
-	qboolean defaultShader;             // we want to return index 0 if the shader failed to
+	flag_t defaultShader;             // we want to return index 0 if the shader failed to
 										// load for some reason, but R_FindShader should
 										// still keep a name allocated for it, so if
 										// something calls RE_RegisterShader again with
 										// the same name, we don't try looking for it again
 
-	qboolean explicitlyDefined;         // found in a .shader file
+	flag_t explicitlyDefined;         // found in a .shader file
 
 	int surfaceFlags;                   // if explicitlyDefined, this will have SURF_* flags
 	int contentFlags;
 
-	qboolean entityMergable;            // merge across entites optimizable (smoke, blood)
+	flag_t entityMergable;            // merge across entites optimizable (smoke, blood)
 
-	qboolean isSky;
+	flag_t isSky;
 #ifndef ET_PORT
 	skyParms_t sky;
 	fogParms_t fogParms;
@@ -417,19 +426,19 @@ typedef struct shader_s {
 	int multitextureEnv;                // 0, GL_MODULATE, GL_ADD (FIXME: put in stage)
 
 	cullType_t cullType;                // CT_FRONT_SIDED, CT_BACK_SIDED, or CT_TWO_SIDED
-	qboolean polygonOffset;             // set for decals and other items that must be offset
-	qboolean noMipMaps;                 // for console fonts, 2D elements, etc.
-	qboolean noPicMip;                  // for images that must always be full resolution
+	flag_t polygonOffset;             // set for decals and other items that must be offset
+	flag_t noMipMaps;                 // for console fonts, 2D elements, etc.
+	flag_t noPicMip;                  // for images that must always be full resolution
 
 	fogPass_t fogPass;                  // draw a blended pass, possibly with depth test equals
 
-	qboolean needsNormal;               // not all shaders will need all data to be gathered
-	qboolean needsST1;
-	qboolean needsST2;
-	qboolean needsColor;
+	flag_t needsNormal;               // not all shaders will need all data to be gathered
+	flag_t needsST1;
+	flag_t needsST2;
+	flag_t needsColor;
 
 	// Ridah
-	qboolean noFog;
+	flag_t noFog;
 
 	int numDeforms;
 #ifndef ET_PORT
@@ -456,7 +465,7 @@ typedef struct shader_s {
 
 	struct shader_s *next;
 #ifdef ET_PORT  // last, because there is only memory for what is in use
-	qboolean hasFogParms;
+	flag_t hasFogParms;
 	fogParms_t fogParms;
 	skyParms_t sky;
 	deformStage_t deforms[MAX_SHADER_DEFORMS];
@@ -689,7 +698,7 @@ typedef struct srfPolyBuffer_s {
 #define MAX_WORLD_DECALS        1024
 #endif
 #ifdef ET_PORT	// 16 MB console
-#define MAX_ENTITY_DECALS 2
+#define MAX_ENTITY_DECALS 1
 #else
 #define MAX_ENTITY_DECALS       128
 #endif
@@ -722,25 +731,27 @@ typedef struct srfGeneric_s
 	surfaceType_t surfaceType;      // SF_TRIANGLES
 	vec3_t origin;                  // culling
 	float radius;
-	cplane_t plane;                 // behind it none of the triangles can be seen
+	float planeDist;                // SURF_HAS_PLANE: behind it none of the triangles can be seen
+	short planeNormal[3];           // / 32767
+	unsigned short numIndexes;
 	float stBase[2], stStep[2];     // of the texture coordinates
 	const byte *verts;              // see below
 	const byte *indexes;
-	unsigned short numVerts, numIndexes;
-	byte stride, flags;
-	unsigned short shaderNum;
-	int fogIndex;
-	int viewCount;                  // if == tr.viewCount, already added
-	struct shader_s *shader;
+	byte numVerts, flags, fogIndex;
+	signed char step;               // of the positions, a logarithm
+	int viewCount;                  // if == tr.viewCount, already added; in the file the light map
+	struct shader_s *shader;        // in the file its number
 	int dlightBits[ SMP_FRAMES ];
 }
 srfGeneric_t;
 #define SURF_HAS_LIGHT 1
 #define SURF_HAS_COLOR 2
 typedef srfGeneric_t srfTriangles_t;
+#define SURF_HAS_PLANE 4
 #define SURF_WIDE 8
+#define SURF_STRIDE( s ) ( ( ( s )->flags & SURF_WIDE ? 12 : 8 ) + ( ( s )->flags & SURF_HAS_LIGHT ? 4 : 0 ) + ( ( s )->flags & SURF_HAS_COLOR ? 4 : 0 ) )
 /* 12 bytes, or 16: a position, texture coordinates, then what the flags say: coordinates of the light map, a color.
- * The position are 11, 11 and 10 bit in steps of 2^plane.pad[0] from the middle, or with SURF_WIDE three shorts and a gap. */
+ * The position are 11, 11 and 10 bit in steps of 2^step from the middle, or with SURF_WIDE three shorts and a gap. */
 void R_SurfVert( const srfTriangles_t *srf, int i, vec3_t to );
 extern float r_vertScale;
 void RB_SurfaceTriangles( srfTriangles_t *srf );

@@ -1846,8 +1846,19 @@ void *Hunk_Alloc( int size, ha_pref preference ) {
 	size += sizeof( hunkblock_t );
 #endif
 
+#ifdef ET_PORT
+	/* thousands of small blocks; the large ones begin where a line of the cache does, for the DMA */
+	if ( size < 1024 ) {
+		size = ( size + 7 ) & ~7;
+	} else {
+		size = ( size + 31 ) & ~31;
+		hunk_permanent->permanent = ( hunk_permanent->permanent + 31 ) & ~31;
+		hunk_permanent->temp = hunk_permanent->permanent;
+	}
+#else
 	// round to cacheline
 	size = ( size + 31 ) & ~31;
+#endif
 
 	if ( hunk_low.temp + hunk_high.temp + size > s_hunkTotal ) {
 #ifdef HUNK_DEBUG

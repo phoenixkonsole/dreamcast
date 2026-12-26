@@ -69,16 +69,16 @@ typedef struct {
 /* The first six sides are the box. */
 typedef struct {
 	short bounds[2][3];             // see CM_Bounds()
-	int checkcount;                 // to avoid repeated testings
-	int firstSide;                  // of those behind the first six
+	unsigned short checkcount;      // to avoid repeated testings
+	unsigned short firstSide;       // of those behind the first six: the lower 16 bit, see CM_FirstSide()
+	byte numsides;                  // how many they are
+	byte firstSideHigh;
 	unsigned short shaderNum;       // the shader that determined the contents
-	byte numsides;                  // likewise without the first six
-	byte pad;
 	unsigned short axial;           // the shaders of the first six: a place in cm.axial
-	unsigned short pad2;
 } cbrush_t;
+#define CM_FirstSide( b ) ( ( b )->firstSide | ( b )->firstSideHigh << 16 )
 typedef struct { int ident, checksum; float vertScale; int size[18]; float brushOrigin[3], brushScale; } cmHead_t;
-#define CM_IDENT 0x33544544
+#define CM_IDENT 0x34544544
 enum { PART_ENTITIES, PART_SHADERS, PART_PLANES, PART_NODES, PART_LEAFS, PART_LEAFSURFACES, PART_LEAFBRUSHES, PART_MODELS, PART_BRUSHES,
 	   PART_SIDES, PART_VERTS, PART_INDEXES, PART_FOGS, PART_SURFACES, PART_AXIAL, PART_GRID, PART_VISIBILITY, PART_LEAFBOXES };
 #else
@@ -206,6 +206,7 @@ extern int box_contents;
 void CM_Bounds( const cbrush_t *b, vec3_t bounds[2] );
 void CM_Side( const cbrush_t *b, vec3_t bounds[2], int i, cplane_t *plane );
 int CM_SideFlags( const cbrush_t *b, int i );
+void CM_NextCheck( void );
 #define CM_Contents( b ) ( ( b ) == box_brush ? box_contents : cm.shaders[( b )->shaderNum].contentFlags )
 void *CM_ReadPart( const char *name, int part, int size, qboolean slow );
 #endif

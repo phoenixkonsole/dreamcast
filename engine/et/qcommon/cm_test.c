@@ -193,7 +193,11 @@ CM_BoxLeafnums
 int CM_BoxLeafnums( const vec3_t mins, const vec3_t maxs, int *list, int listsize, int *lastLeaf ) {
 	leafList_t ll;
 
+#ifdef ET_PORT
+	CM_NextCheck();
+#else
 	cm.checkcount++;
+#endif
 
 	VectorCopy( mins, ll.bounds[0] );
 	VectorCopy( maxs, ll.bounds[1] );
@@ -218,7 +222,11 @@ CM_BoxBrushes
 int CM_BoxBrushes( const vec3_t mins, const vec3_t maxs, cbrush_t **list, int listsize ) {
 	leafList_t ll;
 
+#ifdef ET_PORT
+	CM_NextCheck();
+#else
 	cm.checkcount++;
+#endif
 
 	VectorCopy( mins, ll.bounds[0] );
 	VectorCopy( maxs, ll.bounds[1] );

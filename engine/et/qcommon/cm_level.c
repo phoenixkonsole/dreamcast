@@ -60,6 +60,16 @@ dshader_t *CM_Shaders( int *count ) { *count = cm.numShaders; return cm.shaders;
 const cmodel_t *CM_Models( int *count ) { *count = cm.numSubModels; return cm.cmodels; }
 
 /* ------------------------------------------------------------- brushes */
+/* The brushes keep 16 bit of the number of the test. */
+void CM_NextCheck( void ) {
+	if ( ++cm.checkcount > 65535 ) {
+		int i;
+		for ( i = 0; i < cm.numBrushes; i++ ) {
+			cm.brushes[i].checkcount = 0;
+		}
+		cm.checkcount = 1;
+	}
+}
 void CM_Bounds( const cbrush_t *b, vec3_t bounds[2] ) {
 	if ( b == box_brush ) {
 		VectorCopy( box_bounds[0], bounds[0] );
@@ -86,7 +96,7 @@ void CM_Side( const cbrush_t *b, vec3_t bounds[2], int i, cplane_t *p ) {
 			p->signbits = 1 << axis;
 		}
 	} else {
-		const cbrushside_t *s = &cm.brushsides[b->firstSide + i - 6];
+		const cbrushside_t *s = &cm.brushsides[CM_FirstSide( b ) + i - 6];
 		/* the sides of an octahedron folded to a square */
 		float x = ( (int)( s->normal & 8191 ) - 4096 ) * ( 1.0f / 4095 ), y = ( (int)( s->normal >> 13 & 8191 ) - 4096 ) * ( 1.0f / 4095 );
 		float ax = fabs( x ), ay = fabs( y );
@@ -109,7 +119,7 @@ int CM_SideFlags( const cbrush_t *b, int i ) {
 		return 0;
 	}
 	if ( i >= 6 ) {
-		return cm.sideFlags[cm.brushsides[b->firstSide + i - 6].normal >> 26];
+		return cm.sideFlags[cm.brushsides[CM_FirstSide( b ) + i - 6].normal >> 26];
 	}
 	return cm.shaders[cm.axial[b->axial * 6 + i]].surfaceFlags;
 }

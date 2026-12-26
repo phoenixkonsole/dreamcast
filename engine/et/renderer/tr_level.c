@@ -40,7 +40,7 @@ static void R_LoadSurfaces( const char *name, const rHead_t *head ) {
 	s_worldData.surfaces = s;
 	s_worldData.numsurfaces = head->size[PART_SURFACES] / sizeof( *s );
 	for ( i = 0; i < s_worldData.numsurfaces; i++, s++ ) {
-		int n = s->shaderNum;
+		int n = (int)s->shader;
 		if ( n >= s_worldData.numShaders ) {
 			ri.Error( ERR_DROP, "%s: bad shader", name );
 		}
@@ -388,7 +388,7 @@ void R_AddWorldSurfaces( void ) {
 /* --------------------------------------------------------------- drawing */
 /* where the steps of the positions of a mesh begin */
 static float R_Steps( const srfTriangles_t *srf, vec3_t from ) {
-	int log = (signed char)srf->plane.pad[0];
+	int log = srf->step;
 	float step = log < 0 ? 1.0f / ( 1 << -log ) : 1.0f, per = log < 0 ? 1 << -log : 1.0f;
 	from[0] = ( floor( srf->origin[0] * per ) - 1024 ) * step;
 	from[1] = ( floor( srf->origin[1] * per ) - 1024 ) * step;
@@ -397,7 +397,7 @@ static float R_Steps( const srfTriangles_t *srf, vec3_t from ) {
 }
 
 void R_SurfVert( const srfTriangles_t *srf, int i, vec3_t to ) {
-	const byte *in = srf->verts + i * srf->stride;
+	const byte *in = srf->verts + i * SURF_STRIDE( srf );
 	if ( srf->flags & SURF_WIDE ) {
 		VectorScale( (const short *)in, r_vertScale, to );
 	} else {
@@ -412,9 +412,9 @@ void R_SurfVert( const srfTriangles_t *srf, int i, vec3_t to ) {
 /* No level has normals: few shaders ask for them. */
 static void R_Normals( const srfTriangles_t *srf, int base, const glIndex_t *index ) {
 	int i, k;
-	if ( srf->plane.type != PLANE_NON_PLANAR ) {
+	if ( srf->flags & SURF_HAS_PLANE ) {
 		for ( i = 0; i < srf->numVerts; i++ ) {
-			VectorCopy( srf->plane.normal, tess.normal[base + i].v );
+			VectorScale( srf->planeNormal, 1.0f / 32767, tess.normal[base + i].v );
 		}
 		return;
 	}
@@ -438,7 +438,7 @@ static void R_Normals( const srfTriangles_t *srf, int base, const glIndex_t *ind
 void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 	const float scale = r_vertScale, bs = srf->stBase[0], bt = srf->stBase[1], ss = srf->stStep[0], st = srf->stStep[1];
 	const byte *in = srf->verts;
-	const int stride = srf->stride, count = srf->numVerts;
+	const int stride = SURF_STRIDE( srf ), count = srf->numVerts;
 	int i, base;
 	glIndex_t *index;
 

@@ -1077,6 +1077,9 @@ void R_LatLongToNormal( vec3_t outNormal, short latLong ) {
 /*
 ** LerpCMeshVertexes
 */
+#ifdef ET_PORT
+static short *cmeshPoints;         // of a surface that is one piece
+#endif
 static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 	short   *oldXyz, *newXyz, *oldNormals, *newNormals;
 	float   *outXyz, *outNormal;
@@ -1129,6 +1132,13 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 		newXyz = piece[0];
 		newNormals = newXyz + 3;
 		newXyzComp = compPiece[0];
+	}
+#endif
+#ifdef ET_PORT
+	if ( cmeshPoints ) {                    // it has only one picture
+		newXyz = cmeshPoints;
+		newNormals = newXyz + 3;
+		backlerp = 0;
 	}
 #endif
 	newXyzScale = MD3_XYZ_SCALE * ( 1.0 - backlerp );
@@ -1254,6 +1264,9 @@ RB_SurfaceCMesh
 =============
 */
 void RB_SurfaceCMesh( mdcSurface_t *surface ) {
+#ifdef ET_PORT
+	const byte *cmeshPiece = NULL;
+#endif
 	int j;
 	float backlerp;
 	int             *triangles;
@@ -1277,12 +1290,20 @@ void RB_SurfaceCMesh( mdcSurface_t *surface ) {
 
 	RB_CHECKOVERFLOW( surface->numVerts, surface->numTriangles * 3 );
 
+#ifdef ET_PORT
+	cmeshPoints = NULL;
+	if ( surface->ofsSt < 0 ) {
+		int n = surface->numVerts;
+		cmeshPiece = R_Piece( surface->flags, -surface->ofsSt - 1, 16 + n * 12 + surface->numTriangles * ( n <= 256 ? 3 : 6 ) );
+		cmeshPoints = (short *)( cmeshPiece + 16 + n * 4 );
+	}
+#endif
 	LerpCMeshVertexes( surface, backlerp );
 
 #ifdef ET_PORT
 	{
-		const byte *small = (byte *)surface + surface->ofsTriangles;
-		const float *range = ( float * )( (byte *)surface + surface->ofsSt );   // start, step
+		const byte *small = cmeshPiece ? cmeshPiece + 16 + surface->numVerts * 12 : (byte *)surface + surface->ofsTriangles;
+		const float *range = ( float * )( cmeshPiece ? cmeshPiece : (byte *)surface + surface->ofsSt );   // start, step
 		const unsigned short *st = ( const unsigned short * )( range + 4 );
 		glIndex_t *to = tess.indexes + tess.numIndexes;
 		Doug = tess.numVertexes;

@@ -119,7 +119,7 @@ static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	int t = s->texture;
 	if ( t >= 0 && tex[t].mem ) {
 		pvr_poly_cxt_txr( &c, lists[s->list], formats[tex[t].format] | PVR_TXRFMT_TWIDDLED | ( tex[t].vq ? PVR_TXRFMT_VQ_ENABLE : 0 ),
-						  tex[t].w, tex[t].h, tex[t].mem, PVR_FILTER_BILINEAR );
+						  tex[t].w, tex[t].h, (char *)tex[t].mem - 8 * RT_CODES_AWAY( tex[t].vq ), PVR_FILTER_BILINEAR );
 		c.txr.env = PVR_TXRENV_MODULATEALPHA;
 		c.txr.alpha = tex[t].alpha ? PVR_TXRALPHA_ENABLE : PVR_TXRALPHA_DISABLE;
 		c.txr.uv_clamp = ( s->clampU ? PVR_UVCLAMP_U : 0 ) | ( s->clampV ? PVR_UVCLAMP_V : 0 );

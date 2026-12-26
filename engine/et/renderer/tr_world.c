@@ -187,8 +187,13 @@ static qboolean R_CullSurface( surfaceType_t *surface, shader_t *shader, int *fr
 	gen = (srfGeneric_t*) surface;
 
 	// plane cull
+#ifdef ET_PORT
+	if ( gen->flags & SURF_HAS_PLANE && r_facePlaneCull->integer ) {
+		d = DotProduct( tr.orientation.viewOrigin, gen->planeNormal ) * ( 1.0f / 32767 ) - gen->planeDist;
+#else
 	if ( gen->plane.type != PLANE_NON_PLANAR && r_facePlaneCull->integer ) {
 		d = DotProduct( tr.orientation.viewOrigin, gen->plane.normal ) - gen->plane.dist;
+#endif
 		if ( d > 0.0f ) {
 			*frontFace = 1;
 		}

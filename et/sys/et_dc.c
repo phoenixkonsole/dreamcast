@@ -256,7 +256,10 @@ static void *more( snd_stream_hnd_t h, int want, int *got ) {
 /* the sounds stay in the memory of the sound chip */
 static uint32_t soundBase;
 int RT_SoundMemory( void ) {
-	int size;
+	static int size;
+	if ( soundBase ) {      // of the level before
+		return size;
+	}
 	snd_stream_init_ex( 1, 8192 );
 	size = ( snd_mem_available() - 65536 ) & ~2047;     /* the rest is for the stream */
 	soundBase = snd_mem_malloc( size );

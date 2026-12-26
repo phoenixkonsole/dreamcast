@@ -15,11 +15,11 @@ typedef struct {
 } frameSlot_t;
 #define MDX_SLOTS 24        // the surfaces of several figures take turns
 static frameSlot_t frameSlots[MDX_SLOTS];
-#define MDX_FILES 32
-#define MDX_BLOCKS 128
-#define MDX_MEMORY ( 128 * 1024 )
+#define MDX_FILES 384
+#define MDX_BLOCKS 160
+#define MDX_MEMORY ( 160 * 1024 )
 #define SLOW_BLOCKS 512
-#define SLOW_MEMORY ( 1024 * 1024 )
+#define SLOW_MEMORY ( 832 * 1024 )
 #define MDX_AHEAD ( 32 * 1024 )
 #define CHUNK ( 16 * 1024 )
 #define CHUNK_MORE 4096      // the largest piece that may begin at the end of a chunk

@@ -804,15 +804,24 @@ void R_ProjectDecalOntoSurface( decalProjector_t *dp, msurface_t *surf, bmodel_t
 	}
 
 	/* planar surface */
-	if ( gen->plane.normal[ 0 ] || gen->plane.normal[ 1 ] || gen->plane.normal[ 2 ] ) {
+#ifdef ET_PORT
+	vec3_t genNormal;
+	VectorScale( gen->planeNormal, 1.0f / 32767, genNormal );
+#define GEN_NORMAL genNormal
+#define GEN_DIST gen->planeDist
+#else
+#define GEN_NORMAL gen->plane.normal
+#define GEN_DIST gen->plane.dist
+#endif
+	if ( GEN_NORMAL[ 0 ] || GEN_NORMAL[ 1 ] || GEN_NORMAL[ 2 ] ) {
 		/* backface check */
-		d = DotProduct( dp->planes[ 0 ], gen->plane.normal );
+		d = DotProduct( dp->planes[ 0 ], GEN_NORMAL );
 		if ( d < -0.0001 ) {
 			return;
 		}
 
 		/* plane-sphere check */
-		d = DotProduct( dp->center, gen->plane.normal ) - gen->plane.dist;
+		d = DotProduct( dp->center, GEN_NORMAL ) - GEN_DIST;
 		if ( fabs( d ) >= dp->radius ) {
 			return;
 		}

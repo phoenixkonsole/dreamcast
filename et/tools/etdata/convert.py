@@ -46,6 +46,29 @@ def texture_limit(name):
     return 64 if name.startswith(("icons/", "models/ammo", "gfx/misc", "gfx/hud", "gfx/damage", "sprites/")) else 128
 
 
+def picture(name, data):
+    """As texture() of rtcwdata, but small pictures have fewer codes: 700 of them must fit into 3 MB."""
+    packed = rtcw.texture(data, texture_limit(name))
+    _, w, h, ow, oh, fmt, vq, alpha, _ = struct.unpack_from("<4sHHHHBBBB", packed)
+    if w * h < 1024:
+        return packed
+    effect = name.startswith("sprites/") or w * h < 4096
+    kind = 3 if effect else 1 if w * h > 4096 and not name.startswith("models/mapobjects/") else 2      # 64, 256 or 128 codes
+    if vq and kind == 1:
+        return packed
+    p = Image.open(io.BytesIO(data)).convert("RGBA")
+    if p.size != (w, h):
+        p = p.resize((w, h), Image.Resampling.LANCZOS)
+    p = np.asarray(p, np.float32).copy()
+    if not alpha:
+        p[..., 3] = 255
+    codes = 512 >> kind
+    book, index = rtcw.codebook(p.reshape(h // 2, 2, w // 2, 2, 4).transpose(0, 2, 3, 1, 4).reshape(-1, 16), codes)
+    order = np.empty(len(index), np.uint8)
+    order[rtcw.twiddle(w // 2, h // 2).reshape(-1)] = index + 256 - codes
+    return rtcw.texture_head(w, h, ow, oh, fmt, kind, alpha) + rtcw.pack(book.reshape(codes, 4, 4), fmt).tobytes() + order.tobytes()
+
+
 def lightmap(data):
     p = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"))
     h, w = p.shape[:2]
@@ -192,6 +215,7 @@ def md3(name, data):
 def mdc(name, data):
     """A .mdc in version 3, see qfiles.h of the engine: less than half of what a .md3 with one frame takes."""
     (name, data), *pieces = rtcw.mdc(name, data)
+    apart_file = bytearray(pieces[0][1]) if pieces else bytearray()
     magic, version, own, flags, frames, tags, surfaces, skins, at_frames, at_names, at_tags, at, _ = struct.unpack_from("<4si64s11i", data)[:13]
     if magic != b"IDPC" or version != 2:
         raise ValueError("unknown model")
@@ -204,7 +228,13 @@ def mdc(name, data):
         middle = (low + high) / 2
         radius = np.linalg.norm(high - middle)
     size = (24 if flags >> 16 & 1 else 12) * frames * tags
-    out = bytearray(data[at_names:at_names + 64 * tags] + data[at_tags:at_tags + size])
+    out = bytearray(data[at_names:at_names + 64 * tags])
+    tags_at = 168 + 64 * tags
+    if size > 1024:         # of hands: only the picture that is seen
+        tags_at = -len(apart_file) - 1
+        apart_file += data[at_tags:at_tags + size]
+    else:
+        out += data[at_tags:at_tags + size]
     first = 112 + 56 + len(out)
     for _ in range(surfaces):
         v = list(struct.unpack_from("<14i", data, at + 68))
@@ -216,19 +246,29 @@ def mdc(name, data):
         step = np.maximum((st.max(0) - start) / 65535, 1e-9) if verts else np.ones(2)
         parts = [s[o_shaders:o_shaders + 68 * shaders]]
         apart = o_xyz < 0
+        coordinates = np.concatenate([start, step]).astype("<f4").tobytes() + np.rint((st - start) / step).astype("<u2").tobytes()
+        triangles = index.astype("u1" if verts <= 256 else "<u2").tobytes()
+        if base == 1 and not comp and len(coordinates) + len(triangles) + 8 * verts > 400:
+            # all of it in one piece, see RB_SurfaceCMesh()
+            piece = coordinates + s[o_xyz:o_xyz + 8 * verts] + triangles
+            o = 124 + 68 * shaders
+            tables = s[o_bases:o_bases + 2 * frames] + s[o_comps:o_comps + 2 * frames]
+            v[6:] = [0, 124, -len(apart_file) - 1, 0, 0, o, o + 2 * frames, o + 4 * frames]
+            out += s[:68] + struct.pack("<14i", *v) + parts[0] + tables
+            apart_file += piece.ljust(len(piece) + -len(piece) % 4, b"\0")
+            at += end
+            continue
         parts.append(b"" if apart else s[o_xyz:o_xyz + 8 * verts * base])
         parts.append(b"" if apart else s[o_comp:o_comp + 4 * verts * comp])
-        parts.append(np.concatenate([start, step]).astype("<f4").tobytes() + np.rint((st - start) / step).astype("<u2").tobytes())
-        parts += [s[o_bases:o_bases + 2 * frames], s[o_comps:o_comps + 2 * frames],
-                  index.astype("u1" if verts <= 256 else "<u2").tobytes()]
+        parts += [coordinates, s[o_bases:o_bases + 2 * frames], s[o_comps:o_comps + 2 * frames], triangles]
         o = np.cumsum([124] + [len(p) for p in parts]).tolist()
         o[-1] += -o[-1] % 4
         v[6:] = [o[6], o[0], o[3], v[9] if apart else o[1], v[10] if apart else o[2], o[4], o[5], o[7]]
         out += (s[:68] + struct.pack("<14i", *v) + b"".join(parts)).ljust(o[7], b"\0")
         at += end
-    head = struct.pack("<4si64s10i", b"IDPC", 3, own, flags, frames, tags, surfaces, skins, 112, 168, 168 + 64 * tags, first, first + len(out) - (first - 168))
+    head = struct.pack("<4si64s10i", b"IDPC", 3, own, flags, frames, tags, surfaces, skins, 112, 168, tags_at, first, first + len(out) - (first - 168))
     box = np.concatenate([low, high, middle, [radius]]).astype("<f4").tobytes() + bytes(16)
-    return [(name, head + box + bytes(out))] + pieces
+    return [(name, head + box + bytes(out))] + ([(name[:-4] + ".mdp", bytes(apart_file))] if apart_file else [])
 
 
 # --------------------------------------------------------------------- files
@@ -254,7 +294,7 @@ def convert(job):
             return [(low, data)], None
         if ext in TEXTURE:
             return [(low.rsplit(".", 1)[0] + ".rtx", lightmap(data) if re.match(r"maps/\w+/lm_", low) else
-                     rtcw.texture(data, texture_limit(low)))], None
+                     picture(low, data))], None
         if ext in ("script", "weap", "char", "sounds") or low.startswith("animations/scripts/"):
             return [(name, script(data))], None
         if ext == "bsp":

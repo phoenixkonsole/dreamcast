@@ -19,7 +19,7 @@ import struct
 
 import numpy as np
 
-IDENT = 0x33544544          # "DET3"
+IDENT = 0x34544544          # "DET4"
 ENTS, SHADERS, PLANES, NODES, LEAFS, LEAFSURFS, LEAFBRUSHES, MODELS, BRUSHES, SIDES, VERTS, INDEXES, FOGS, SURFS, LMAPS, GRID, VIS \
     = range(17)
 PLANAR, PATCH, SOUP, FLARE, FOLIAGE = 1, 2, 3, 4, 5
@@ -137,16 +137,14 @@ class Meshes:
             if flags & HAS_COLOR:
                 rows.append(q[:, 10:14].astype("u1"))
             raw = np.concatenate(rows, 1)
-            normal, dist, kind = (0, 0, 0), 0.0, 4       # PLANE_NON_PLANAR
+            normal, dist = (0, 0, 0), 0.0
             if plane is not None:
                 normal, dist = plane, float((q[:, :3] @ plane).min())
-                kind = next((k for k in range(3) if plane[k] == 1), 3)
-            bits = sum((c < 0) << k for k, c in enumerate(normal))
             # srfGeneric_t in tr_local.h
-            self.surfs.append(struct.pack("<i3ff 3ffBBBB 2f2f ii HHBBH 4i", 0, *middle, np.linalg.norm(high3 - middle),
-                                          *normal, dist, kind, bits, grid & 255, 0, *low, *step, self.at, self.first,
-                                          n, len(index), raw.shape[1], flags | wide | (HAS_PLANE if plane is not None else 0),
-                                          shader, fog + 1, light, 0, 0))      # light: number of the light map
+            self.surfs.append(struct.pack("<i3fff3hH 2f2f iiBBBb iii", 0, *middle, np.linalg.norm(high3 - middle), dist,
+                                          *(int(round(c * 32767)) for c in normal), len(index), *low, *step, self.at, self.first,
+                                          n, flags | wide | (HAS_PLANE if plane is not None else 0), fog + 1, grid,
+                                          light, shader, 0))        # light: number of the light map
             self.verts.append(raw.tobytes())
             self.indexes.append(index.astype("u1").tobytes())
             self.at += raw.size
@@ -328,9 +326,9 @@ def collisions(brush, brush_side, plane, surf, vert, models, contents, flags):
         nonlocal count
         number = axial.setdefault(six, len(axial))
         # cbrush_t in cm_local.h
-        out.append(struct.pack("<6hiiHBBH", *(int(x) for x in np.clip(np.floor((low - origin) * scale + .01), -32767, 32767)),
+        out.append(struct.pack("<6h5H", *(int(x) for x in np.clip(np.floor((low - origin) * scale + .01), -32767, 32767)),
                                *(int(x) for x in np.clip(np.ceil((high - origin) * scale - .01), -32767, 32767)),
-                               0, count, shader, len(rest), 0, number) + b"\0\0")
+                               0, count & 65535, count >> 16 << 8 | len(rest), shader, number))
         middle = (low + high) / 2
         sides.extend(side(n, d, middle, kinds.setdefault(int(flags[s]), len(kinds))) for n, d, s in rest)
         count += len(rest)
@@ -455,7 +453,7 @@ def convert(name, data, entry, report=None):
         own = [] if m is model[0] else range(m[8], m[8] + m[9])
         a = lists(range(m[6], m[6] + m[7]) if len(models) else (), list(own))
         models.append(m[:6].tobytes() + struct.pack("<10i", first, count, m[8], m[9], a[2], a[3], 0, 0, 0, 0))
-    if max(len(mesh.surfs), len(brushes) // 32) > 65535:
+    if max(len(mesh.surfs), len(brushes) // 22) > 65535:
         raise ValueError("too many meshes or brushes")
 
     used, node_plane = np.unique(node[:, 0], return_inverse=True)
