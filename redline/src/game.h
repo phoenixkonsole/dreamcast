@@ -7,7 +7,9 @@
 #define PI 3.14159265f
 #define NRACER 6
 #define NCIVIL 6
-#define NCOP 3
+#define NCOP 4
+#define NPATROL 3                                        /* so many of them the console drives */
+#define NHUMAN 4
 #define CIVIL NRACER                                    /* cars[]: racers, then other traffic, then police */
 #define COP (NRACER + NCIVIL)
 #define NCAR (NRACER + NCIVIL + NCOP)
@@ -32,15 +34,17 @@ typedef struct {
     float progress, before;                              /* metres since the start line */
     int on, role, way, cop, target, tickets;             /* on: is there; way: with (1) or against (-1) the row of the nodes */
     float ps, pg, pb;                                    /* what the console last decided for this car */
-    float lane, cruise, hit, hold, health, siren, near, warm, flat;   /* flat: seconds on bad tyres; hit: stunned; hold: stopped by the police; near: a close pass was counted */
+    float lane, cruise, hit, hold, health, siren, near, warm, flat, safe; int human;   /* human: 1 + its place in g.who, 0: the console drives; safe: cannot be stopped again yet; flat: seconds on bad tyres; hit: stunned; hold: stopped by the police; near: a close pass was counted */
     Spec s;
 } Car;
+typedef struct { int car, role, view, look, crash, arrests; float camyaw, message, far; char text[40]; } Human;     /* one player of several; far: seconds a patrol was far from everybody */
 typedef struct { int16_t x, y, z, yaw; } Ghost;         /* 1/8 m, 1/10000 turn */
 typedef struct {
     int state, mode, laps, time, reverse, dir, ncar, track, car, skin, cursor;
     uint32_t events; float t, count, camyaw, message; char text[40]; int view, look, newbest, attract;
     int rain, traffic, police, wanted, busted, stopped; float heat, bust, lost, calm, score, left, level; int combo;   /* left: seconds on patrol */
     Ghost ghost[MAXGHOST], rec[MAXGHOST]; int nghost, nrec; float ghosttime; int ghosttrack, ghostrev;
+    int party, cops, quota, arrests; Human who[NHUMAN];  /* party: so many players before one screen, 0: one alone; cops: of them are the police; quota: arrests they win with */
 } Game;
 #define NSPIKES 3
 typedef struct { int on; float x, y, z, dx, dz, half, lat, along, age, fall, vy; uint32_t hit, sees; } Spikes;      /* across the road; fall: still so high above it; dx, dz: along it; bits: who has been over it, who goes round it */
@@ -56,7 +60,9 @@ extern const TrackHead *trk; extern const NodeRec *node; extern int nnode; exter
 int track_check(const void *file, uint32_t size);       /* 0: this can be driven */
 void track_use(const void *file);
 void game_start(const Spec *spec, const int *model, const int *skins, int n);
-void game_drive(const Input *in, float dt);             /* S_GRID, S_DRIVE, S_FINISH */
+int  party_car(int h);                                   /* the place in cars[] of player h by the roles in g.who */
+int  watched(int h);                                     /* the car player h looks at */
+void game_drive(const Input *in, float dt);             /* in: one for each player; S_GRID, S_DRIVE, S_FINISH */
 float ground_at(float x, float z, int *seg, float *lat, float *along, int *rough, float *limit);
 void drive(Car *c, float steer, float gas, float brake, int hand, float dt);
 void ahead_of(int seg, float *fx, float *fz);
@@ -73,12 +79,15 @@ void put_on_road(Car *c, int seg, float lat, int way);
 void pilot(const Car *c, int way, float want, float may, int avoid, float *steer, float *gas, float *brake);
 void follow(Car *c, int way, float want, float may, int avoid, float dt);
 void lean(Car *c, float dt);
-void say(const char *s, float t);
+void say(const char *s, float t);                        /* to all */
+void tell(const Car *c, const char *s, float t);         /* only to who drives this car */
+void put_text(Human *h, const char *s, float t);
+int  offender(int i);                                    /* somebody the players on duty are after */
 int  chance(int n);
 /* world.c: other traffic and the police */
 void world_start(void);
 void world_tick(float dt);
 void world_hit(Car *a, Car *b, float speed);            /* two cars met */
 void busted(Car *c);
-void order_spikes(void); void order_heli(void);          /* by the player on patrol */
+void order_spikes(const Car *p); void order_heli(const Car *p);      /* by a player on patrol */
 #endif

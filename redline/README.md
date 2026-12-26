@@ -58,6 +58,24 @@ Heck, **Mistral R** hat Allrad. Die Handbremse löst das Heck: antippen, gegenle
 | Getaway | allein vor der Polizei: Tempo, knappes Überholen und Entkommen geben Punkte |
 | Patrol | du bist die Polizei und hältst vier Raser auf, bevor die Zeit um ist |
 
+### Mehrspieler
+
+Zwei bis vier Spieler an einer Konsole, jeder mit eigenem Controller. Zu zweit liegen die Bilder übereinander, ab drei Spielern in den Ecken;
+zu dritt zeigt die freie Ecke Karte und Reihenfolge. Im Hauptmenü **Mehrspieler**, dann die Strecke. Auf der nächsten Seite steigt jeder mit A
+ein, wählt mit hoch und runter **Raser oder Polizei**, mit links und rechts das Auto, mit Y den Lack und meldet sich mit A fertig.
+Sind alle fertig, geht es mit A oder START weiter.
+
+- **Nur Raser**: Rennen oder Knockout, dazu bis zu vier Gegner und auf Wunsch die Polizei der Konsole. Ist der erste Spieler im Ziel, bleibt
+  den anderen eine Minute.
+- **Verfolgung**, sobald jemand Polizei ist: Die Raser müssen alle Runden schaffen, die Polizei braucht vorher genug Festnahmen. Wie viele,
+  hängt von Rasern und Runden ab. Nähe, Rammen, Nägel und Fässer leeren den Balken eines Rasers; ist er leer, steht das Auto fünf
+  Sekunden und ist danach kurz sicher. Mit Abstand erholt sich der Balken langsam.
+- **Polizei**: Steuerkreuz runter legt Nagelstreifen, hoch ruft den Hubschrauber; der Vorrat gilt für alle Polizisten zusammen. Wer zu weit
+  zurückfällt, übernimmt nach fünf Sekunden einen Wagen näher am Geschehen. Sind alle Spieler Polizei, jagen sie Raser der Konsole.
+- Y wechselt die Ansicht (nah, fern, Stoßstange). Rückspiegel, Cockpit, Funk und Beifahrer gibt es nur allein. Fällt ein Controller aus, hält das Spiel an.
+
+### Regeln
+
 - **Verkehr** (keiner, wenig, viel) fährt in beiden Richtungen und bleibt nach einem Unfall kurz stehen.
 - **Polizei**: Wer zu schnell an einer Streife vorbeifährt, wird verfolgt. Je länger die Jagd, desto mehr Wagen und
   Straßensperren. Wer eingeholt steht, ist gefasst. Im Rennen gibt es Strafzettel, beim dritten ist Schluss. Wer lange genug außer Sicht ist,
@@ -124,6 +142,8 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
 - `src/render.c`: PowerVR2. Eine Strecke ist eine Reihe von Blöcken in 16-Bit-Zahlen mit eigenem Maßstab, die
   Matrixeinheit des SH4 rechnet sie direkt auf den Bildschirm. Texturen: VQ mit Mipmaps.
 - Autos sind Dreiecksstreifen. Der Rückspiegel ist ein zweiter Durchgang mit wenigen Blöcken, den der PowerVR2 auf seine Kacheln beschneidet.
+- Bei mehreren Spielern läuft das für jede Ansicht. Geschnitten wird nur alle 32 Zeilen, daher der Streifen in der Mitte. Sicht und Details sind kürzer;
+  in Flycast sind es mit zwei und drei Spielern 60 Bilder je Sekunde, mit vier 50 bis 60. Auf echter Hardware ist das nicht gemessen.
 - `src/radio.c`, `lang.c`: wer was sagt, Wörter in zwei Sprachen; beide laufen auch auf dem PC. `film.c`: Filme.
 - `src/main.c`: Menüs, Ton, Controller, Speicherkarte.
 - `tools/rdata`: Konverter in Python, dazu die eigenen Strecken, Autos, Klänge und die Musik.

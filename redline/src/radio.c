@@ -81,7 +81,7 @@ static void places(const Car *p, float dt) {
     int s = (int)((a->progress - p->progress) / fmaxf(p->vf, 25) + .5f); if (s >= 1) line(s <= 10 ? L_BACK1 + s - 1 : L_FARBACK, 2);
 }
 void radio_frame(float dt) {
-    const Car *p = &cars[0]; now += dt; if (g.attract) return;
+    const Car *p = &cars[0]; now += dt; if (g.attract || g.party) return;
     if (g.state == S_FINISH) { if (was.state != S_FINISH) result(p); was.state = g.state; return; }
     if (g.state != S_DRIVE) return;
     if (was.state != S_DRIVE && g.mode == M_PATROL) { line(L_UNIT, 4); line(L_GOAHEAD, 6); }

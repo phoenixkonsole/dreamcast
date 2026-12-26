@@ -81,6 +81,36 @@ static void chases(const char *name, int mode, int traffic, int laps, int stop) 
     if (stop) CHECK(g.busted && g.state == S_FINISH, "standing still is not punished"); else CHECK(g.state == S_FINISH, "not finished, lap %d of %d", cars[0].lap, g.laps);
     if (mode == M_PATROL) CHECK(g.stopped > 0, "nobody was stopped");
 }
+/* several players: ROLES with one letter each, r races, p is the police */
+static void players(const char *name, const char *roles, int mode, int rivals, int police, int stand) {
+    static const int model[NCAR], skin[NCAR]; static Input in[NHUMAN]; int n = (int)strlen(roles), nr = 0, taken = 0, msgs = 0, civil = 0, moved = 0, most = 0; float t = 0; const float limit = tracklen / 12 * (mode == M_KNOCKOUT ? 8 : 3) + 140;
+    memset(&g.who, 0, sizeof g.who); g.party = n; for (int h = 0; h < n; h++) nr += (g.who[h].role = roles[h] == 'p' ? R_COP : R_RACER) == R_RACER;
+    g.mode = mode; g.traffic = 2; g.police = police; g.laps = 2; g.reverse = n == 3; g.attract = 0; int cars_ = nr + rivals; if (cars_ > NRACER) cars_ = NRACER;
+    game_start(specs, model, skin, cars_); CHECK(g.ncar == cars_ && g.cops == n - nr, "%d cars, %d police", g.ncar, g.cops);
+    for (int h = 0; h < n; h++) { CHECK(!(taken >> g.who[h].car & 1) && cars[g.who[h].car].human == h + 1 && cars[g.who[h].car].on && cars[g.who[h].car].role == g.who[h].role, "player %d has no car", h); taken |= 1 << g.who[h].car; }
+    for (int i = 0; i < NCAR; i++) for (int k = i + 1; k < NCAR; k++) if (cars[i].on && cars[k].on) CHECK(hypotf(cars[i].x - cars[k].x, cars[i].z - cars[k].z) > 3.5f, "%d stands on %d", i, k);
+    for (; t < limit && g.state != S_FINISH; t += 1 / 60.0f) {
+        memset(in, 0, sizeof in);
+        for (int h = 0; h < n; h++) {
+            const Car *c = &cars[g.who[h].car], *b = NULL; float may = fast[c->seg] * (0.95f - 0.06f * h), gap = 1e9f; if (stand && h == n - 1 && roles[h] == 'r') { in[h].brake = c->vf > 1; continue; }
+            pilot(c, g.dir, 0, may, 1, &in[h].steer, &in[h].gas, &in[h].brake); if (roles[h] != 'p') continue;
+            for (int i = 0; i < g.ncar; i++) if (offender(i) && !cars[i].done && fabsf(gap_to(c, &cars[i])) < fabsf(gap)) { b = &cars[i]; gap = gap_to(c, b); }
+            float want = b ? fminf(fast[c->seg], fmaxf(b->vf, 0) + clampf((gap - 5) * .6f, -8, 60)) : 20, w; if (gap < 0) want = fmaxf(want, 6);
+            pilot(c, g.dir, b && fabsf(gap) < 40 ? b->lat : 0, want, 0, &in[h].steer, &w, &w); in[h].gas = c->vf < want; in[h].brake = clampf((c->vf - want - 1) * .3f, 0, 1); if (fmodf(t + h * 7, 25) < 1 / 60.0f) in[h].lay = in[h].call = 1;
+        }
+        g.events = 0; game_drive(in, 1 / 60.0f); sane();
+        for (int h = 0; h < n; h++) { const Car *c = &cars[g.who[h].car]; msgs += g.who[h].message > 0; if (c->vf > 15 && in[h].gas > 0) moved |= 1 << h; int w = watched(h); CHECK(w >= 0 && w < NCAR && (cars[w].on || g.state == S_FINISH), "player %d looks at nothing", h); }
+        int now = 0; for (int i = CIVIL; i < COP; i++) { civil |= cars[i].on << i; now += cars[i].on; } if (now > most) most = now;
+    }
+    int tickets = 0, out = 0, sum = 0; for (int i = 0; i < g.ncar; i++) { tickets += cars[i].tickets; out += !!cars[i].out; } for (int h = 0; h < n; h++) sum += g.who[h].arrests;
+    printf("%-14s players %-4s mode %d, %d cars%s: %.0f s, arrests %d of %d, tickets %d, out %d, %s, traffic %d\n", name, roles, mode, g.ncar, police ? ", police" : "", g.t, g.arrests, g.quota, tickets, out, g.busted ? "the police wins" : "through", most);
+    CHECK(g.state == S_FINISH, "never over"); CHECK(sum == g.arrests, "whose arrests"); CHECK(msgs > 60 && most > 2, "nothing said, or no traffic"); CHECK(stand || moved == (1 << n) - 1, "who drove: %x", moved);
+    if (g.cops) CHECK(g.arrests > 0, "nobody arrested"); else CHECK(!g.arrests && !g.busted, "arrested by nobody");
+    if (g.busted) CHECK(g.arrests >= g.quota, "too early");
+    if (stand && g.cops) CHECK(g.busted, "standing still is not punished");
+    if (stand && !g.cops && mode == M_RACE) CHECK(g.left <= 0 || nr == 1, "nobody waits for ever");
+    g.party = g.cops = 0; memset(cars, 0, sizeof cars);
+}
 static void career(void) {
     static Career c; CarEntry a = { .name = "A", .mass = 1200, .top = 60, .accel = 6, .grip = 1 }, b = { .name = "B", .mass = 1200, .top = 90, .accel = 9, .grip = 1.2f };
     memset(&c, 0, sizeof c); CHECK(career_buy(&c, &a) && !c.money && c.nown == 1, "first car"); CHECK(!career_buy(&c, &a) && !career_buy(&c, &b), "bought without money");
@@ -171,6 +201,7 @@ int main(int n, char **v) {
         }
         printf("%-14s par %.1f s\n", trk->name, par_time(&specs[0]));
         bends(trk->name); chases(trk->name, M_RACE, 2, 3, 0); chases(trk->name, M_RACE, 0, 9, 1); chases(trk->name, M_KNOCKOUT, 1, 9, 0); chases(trk->name, M_GETAWAY, 2, 3, 0); chases(trk->name, M_GETAWAY, 1, 2, 1); chases(trk->name, M_PATROL, 1, 9, 0);
+        g.mode = M_RACE; players(trk->name, "rr", M_RACE, 0, 0, 0); players(trk->name, "rr", M_RACE, 4, 1, 1); players(trk->name, "rrrr", M_KNOCKOUT, 2, 1, 0); players(trk->name, "rp", M_RACE, 0, 0, 0); players(trk->name, "prp", M_RACE, 2, 1, 0); players(trk->name, "pppp", M_RACE, 6, 0, 0); players(trk->name, "pr", M_RACE, 0, 0, 1); players(trk->name, "rrpp", M_RACE, 0, 0, 0);
         free(b);
     }
     CHECK(dropped > 1, "no barrels"); CHECK(laid > 5 && flats > 1 && flown > 1200 && lit > flown / 3, "spikes and helicopter hardly ever");
