@@ -79,3 +79,41 @@ def test_base_of_an_effect(tmp_path):
     convert.convert(str(folder), str(tmp_path / "out"), jobs=1)
     z = zipfile.ZipFile(tmp_path / "out/SAM.GRO")
     assert b"FRMS" in z.read("Textures/Base.tex") and b"DCTX" not in z.read("Textures/Base.tex")
+
+
+def test_recorded_games(tmp_path):
+    """The title plays them, but only those for one player and with their level on the disc."""
+    from sedc import convert
+    folder = tmp_path / "a"
+    game(folder, NAMES)
+    (folder / "Demos").mkdir()
+    for name, level in (("Auto-Demo0001", b"One"), ("Auto-Demo0002", b"Two"), ("Auto-DemoMP0001", b"Two"), ("mine", b"Two")):
+        (folder / "Demos" / (name + ".dem")).write_bytes(b"DEMO\0\0DFNM" + bytes(4) + b"Levels\\" + level + b".wld\0")
+    convert.convert(str(folder), str(tmp_path / "out"), ["Two"], jobs=1)
+    z = zipfile.ZipFile(tmp_path / "out/SAM.GRO")
+    assert [n for n in z.namelist() if n.startswith("Demos/")] == ["Demos/Auto-Demo0002.dem"]
+
+
+@pytest.mark.parametrize("shape", [(64, 64), (64, 128)])
+def test_mipmaps(shape, monkeypatch):
+    """The smallest first, and each level the picture in half the size."""
+    import numpy as np
+    from sedc import textures
+    monkeypatch.setenv("PVRTEX_WASM", os.path.join(build.RESOURCES, "pvrtex.wasm"))
+    img = np.zeros((*shape, 4), np.uint8)
+    img[..., 3] = 255
+    img[:shape[0] // 2, :, 0] = 255         # red above
+    img[shape[0] // 2:, :, 2] = 255         # blue below
+    data = textures.pack(img, "RGB565", True)
+    n = max(shape)
+    w, h, form, vq, mipmaps, size = struct.unpack_from("<HHBBHI", data)
+    assert (w, h, form, vq, mipmaps) == (n, n, textures.FORMATS["RGB565"], 1, 1) and size == len(data) - 12
+    book, at, side = np.frombuffer(data, "<u2", 1024, 12).reshape(256, 4), 12 + 2048 + 1, 1
+    while side <= n // 2:
+        level = np.frombuffer(data, np.uint8, side * side, at)
+        if side >= 4:       # the first quarter lies above on the left, the last one below on the right
+            above, below = book[level[side * side // 16]], book[level[-side * side // 16]]
+            assert (above >> 11 > 24).all() and (below & 31 > 24).all(), side
+        at += side * side
+        side *= 2
+    assert len(data) - at < 32

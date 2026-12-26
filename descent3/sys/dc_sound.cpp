@@ -30,7 +30,7 @@ struct Voice {
   bool on, loop, ending, paused;
   int file, stream;
   int64_t start, stop;
-  int loopStart, loopEnd, rate, vol, pan;
+  int loopStart, loopEnd, rate, vol, pan, set; // set: what the channel has, see Even()
 } V[kVoices];
 
 struct Stream {
@@ -75,6 +75,36 @@ void Levels(Voice &v, float left, float right) {
   const float m = std::max(left, right);
   v.vol = (int)(m * 255);
   v.pan = m <= 0 ? 128 : right < left ? (int)(128 * right / left) : 255 - (int)(127 * left / right);
+}
+
+// Several machines that hum with the same sound add up beat for beat, four of
+// them to more than the output can take. Together they get what as many
+// different sounds would have, and all that hums leaves room for the rest.
+int Even(const Voice &v) {
+  if (!v.loop || v.stream >= 0)
+    return v.vol;
+  constexpr float kMost = 200;
+  float all = 0, share = 1;
+  for (int i = 0; i < kVoices; i++) {
+    auto hums = [](const Voice &o) { return o.on && o.loop && !o.paused && o.stream < 0; };
+    if (!hums(V[i]))
+      continue;
+    float sum = 0, squares = 0;
+    bool first = true;
+    for (int k = 0; k < kVoices; k++)
+      if (hums(V[k]) && V[k].file == V[i].file) {
+        first = first && k >= i;
+        sum += V[k].vol, squares += V[k].vol * V[k].vol;
+      }
+    if (!first) // this sound is counted already
+      continue;
+    all += squares;
+    if (V[i].file == v.file && sum > 0)
+      share = sqrtf(squares) / sum;
+  }
+  if (all > kMost * kMost)
+    share *= kMost / sqrtf(all);
+  return (int)(v.vol * share);
 }
 
 bool Used(int file) {
@@ -237,7 +267,7 @@ bool shw_Play(int n, int file, bool loop, int from, int to, float left, float ri
   v.start = port_TimeUS();
   v.stop = v.start + f.samples * 1000000LL / f.rate;
   Command(kFirst + n, AICA_CH_CMD_START, f.mem, AICA_SM_ADPCM, f.samples, loop, v.loopStart, loop ? v.loopEnd : f.samples,
-          f.rate, v.vol, v.pan);
+          f.rate, v.set = Even(v), v.pan);
   return true;
 }
 
@@ -264,7 +294,7 @@ void shw_Volume(int n, float left, float right) {
   Voice &v = V[n];
   Levels(v, left, right);
   if (v.stream < 0) {
-    Update(kFirst + n, v.vol, v.pan);
+    Update(kFirst + n, v.set = Even(v), v.pan);
   } else if (St[v.stream].started) {
     for (int c = 0; c < St[v.stream].channels; c++)
       Update(kStreamFirst + v.stream * 2 + c, v.vol, St[v.stream].channels == 1 ? v.pan : c ? 255 : 0);
@@ -288,8 +318,8 @@ void shw_Pause(int n, bool paused) {
     Quiet(kFirst + n);
   } else if (v.loop) {
     const Effect &f = Fx[v.file];
-    Command(kFirst + n, AICA_CH_CMD_START, f.mem, AICA_SM_ADPCM, f.samples, true, v.loopStart, v.loopEnd, f.rate, v.vol,
-            v.pan);
+    Command(kFirst + n, AICA_CH_CMD_START, f.mem, AICA_SM_ADPCM, f.samples, true, v.loopStart, v.loopEnd, f.rate,
+            v.set = Even(v), v.pan);
   } else {
     v.stop = 0; // the rest of a short sound is not worth the trouble
   }
@@ -337,5 +367,9 @@ void shw_Frame() {
   for (int i = 0; i < kVoices; i++)
     if (V[i].ending)
       shw_Playing(i);
+  for (int i = 0; i < kVoices; i++) // others came or went
+    if (Voice &v = V[i]; v.on && v.loop && !v.paused && v.stream < 0)
+      if (const int vol = Even(v); vol != v.set)
+        Update(kFirst + i, v.set = vol, v.pan);
   busy = false;
 }

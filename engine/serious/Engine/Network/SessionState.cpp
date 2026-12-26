@@ -1652,6 +1652,7 @@ void CSessionState::ReadWorldAndState_t(CTStream *pstr)   // throw char *
   // read world filename from stream
   (*pstr)>>_pNetwork->ga_fnmWorld;
 
+#if !SAM_PORT   // files of an archive or a disc say nothing about their age
   if (CTFileName(pstr->GetDescription()).FileExt()==".dem" &&
     GetFileTimeStamp_t(pstr->GetDescription())<=GetFileTimeStamp_t(_pNetwork->ga_fnmWorld)) {
     ThrowF_t(
@@ -1660,6 +1661,7 @@ void CSessionState::ReadWorldAndState_t(CTStream *pstr)   // throw char *
       (const char *) CTString(pstr->GetDescription()),
       (const char *) CTString(_pNetwork->ga_fnmWorld));
   }
+#endif
 
   // prepare the world for loading
   _pNetwork->ga_World.DeletePredictors();

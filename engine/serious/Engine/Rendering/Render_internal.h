@@ -390,6 +390,9 @@ public:
   /* Make a screen edge from two vertices. */
   inline void MakeScreenEdge(CScreenEdge &sed, FLOAT fI0, FLOAT fJ0, FLOAT fI1, FLOAT fJ1);
   // set scene rendering parameters for one polygon texture
+#ifdef SAM_PORT
+  void SetOneTextureMapping(CBrushPolygon &bpo, ScenePolygon &spo, INDEX iLayer);
+#endif
   inline void SetOneTextureParameters(CBrushPolygon &bpo, ScenePolygon &spo, INDEX iTexture);
   /* Make a screen polygon for a brush polygon */
   CScreenPolygon *MakeScreenPolygon(CBrushPolygon &bpo);

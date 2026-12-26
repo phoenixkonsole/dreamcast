@@ -200,7 +200,7 @@ void UploadTexture_OGL( ULONG *pulTexture, PIX pixSizeU, PIX pixSizeV, GLenum eI
   if( eInternalFormat==GL_RGB5_A1) eFormat = SAM_ARGB1555;
   else if( eInternalFormat==GL_RGBA4 || eInternalFormat==GL_RGBA8 || eInternalFormat==GL_LUMINANCE8_ALPHA8) eFormat = SAM_ARGB4444;
   extern BOOL _bUploadSingleMipmap;
-  SamR_Upload( _ulBoundTexture, (const uint32_t*)pulTexture, pixSizeU, pixSizeV, eFormat, !_bUploadSingleMipmap);
+  SamR_Upload( _ulBoundTexture, (const uint32_t*)pulTexture, pixSizeU, pixSizeV, eFormat);
 }
 
 INDEX GetFormatPixRatio_OGL( GLenum eFormat) { return 2; }

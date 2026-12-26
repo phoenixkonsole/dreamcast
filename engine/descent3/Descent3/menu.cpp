@@ -658,6 +658,9 @@
 #include <sstream>
 #include <vector>
 
+#ifdef D3_PORT
+#include "attract.h"
+#endif
 #include "log.h"
 #include "menu.h"
 #include "mmItem.h"
@@ -804,6 +807,11 @@ int MainMenu() {
       res = main_menu.DoUI();
     }
     switch (res) {
+#ifdef D3_PORT
+    case IDV_ATTRACT:
+      attract_Start();
+      [[fallthrough]];
+#endif
     case IDV_NEWGAME:
       main_menu.SetMusicRegion(NEWGAME_MUSIC_REGION);
       DoWaitMessage(true);
@@ -816,6 +824,10 @@ int MainMenu() {
         MenuScene();
         rend_Flip();
       }
+#ifdef D3_PORT
+      else
+        attract_End();
+#endif
       break;
     case IDV_QUIT:
       if (DoMessageBox(TXT_MENUQUIT, TXT_QUITMESSAGE, MSGBOX_YESNO)) {

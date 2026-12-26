@@ -148,6 +148,12 @@ public:
   CStatForm(void);
   void Clear(void);
 
+#ifdef SAM_PORT  // nobody looks at them
+  inline void IncrementCounter(INDEX iCounter, FLOAT fAdd=1) {}
+  inline void StartTimer(INDEX iTimer) {}
+  inline void StopTimer(INDEX iTimer) {}
+  inline BOOL CheckTimer(INDEX iTimer) { return FALSE; }
+#else
   /* Increment counter by given count. */
   inline void IncrementCounter(INDEX iCounter, FLOAT fAdd=1) {
     sf_ascCounters[iCounter].sc_fCount += fAdd;
@@ -173,6 +179,7 @@ public:
     return (st.st_tvStarted.tv_llValue != -1);
   };
 
+#endif
   // initialize component
   void InitCounter(INDEX iCounter, INDEX iOrder, const char *strFormat, FLOAT fFactor);
   void InitTimer(INDEX iTimer, INDEX iOrder, const char *strFormat, FLOAT fFactor);

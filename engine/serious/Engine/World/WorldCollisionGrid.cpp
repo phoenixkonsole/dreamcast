@@ -137,7 +137,11 @@ void CCollisionGrid::Clear(void)
   cg_ageEntries.Clear();
 
   cg_aiFirstCells.New(GRID_HASHTABLESIZE);
+#ifdef SAM_PORT
+  cg_agcCells.SetAllocationStep(3072);   // rather once while loading than again in the game
+#else
   cg_agcCells.SetAllocationStep(1024);
+#endif
   cg_ageEntries.SetAllocationStep(1024);
 
   // mark all cells as unused

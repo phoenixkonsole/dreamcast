@@ -150,46 +150,103 @@ def _pack16(img: np.ndarray, fmt: str) -> np.ndarray:
     return q(a, 15) << 12 | q(r, 15) << 8 | q(g, 15) << 4 | q(b, 15)
 
 
-def pack(img: np.ndarray, fmt: str) -> bytes:
-    """One picture as SamPacked plus data."""
+def _double(a: np.ndarray, axis: int) -> np.ndarray:
+    """Twice as many pixels, between those of the picture, which repeats."""
+    before, after = np.roll(a, 1, axis), np.roll(a, -1, axis)
+    s = np.stack([a * 0.75 + before * 0.25, a * 0.75 + after * 0.25], axis + 1)
+    return s.reshape([n * 2 if i == axis else n for i, n in enumerate(a.shape)])
+
+
+def _square(img: np.ndarray) -> np.ndarray:
+    a = img.astype(np.float32)
+    while a.shape[0] != a.shape[1]:
+        a = _double(a, 0 if a.shape[0] < a.shape[1] else 1)
+    return np.clip(a + 0.5, 0, 255).astype(np.uint8)
+
+
+def _mipmaps(img: np.ndarray, fmt: str) -> list[np.ndarray]:
+    """All levels, the largest first. Transparent pixels do not count for the colour, and
+    of leaves and grids as much stays as there was: averages alone would thin them out."""
+    a = img.astype(np.float32)
+    out = [img]
+    cover = (a[:, :, 3] >= 128).mean()
+    while a.shape[0] > 1:
+        n = a.shape[0] // 2
+        s = a.reshape(n, 2, n, 2, 4)
+        weight = s[..., 3:] + 1e-3
+        a = np.concatenate([(s[..., :3] * weight).sum((1, 3)) / weight.sum((1, 3)), s[..., 3:].mean((1, 3))], 2)
+        p = a.copy()
+        if fmt == "ARGB1555":
+            solid = np.zeros(n * n, bool)
+            solid[np.argsort(-p[:, :, 3].ravel(), kind="stable")[:int(cover * n * n + 0.5)]] = True
+            p[:, :, 3] = solid.reshape(n, n) * 255
+        out.append(np.clip(p + 0.5, 0, 255).astype(np.uint8))
+    return out
+
+
+def mipmapped(w: int, h: int) -> bool:
+    """The PowerVR wants squares for this; the small ones do not need it."""
+    return max(w, h) >= 64 and max(w, h) <= 2 * min(w, h)
+
+
+def pack(img: np.ndarray, fmt: str, mipmaps: bool = False) -> bytes:
+    """One picture as SamPacked plus data. With mipmaps the smallest level comes first:
+    without its end the data is the same picture in half the size."""
     h, w = img.shape[:2]
+    if mipmaps and mipmapped(w, h):
+        img = _square(img)
+        n = img.shape[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            data = _vq(_mipmaps(img, fmt), fmt, tmp)
+        return struct.pack("<HHBBHI", n, n, FORMATS[fmt], 1, 1, len(data)) + data
     if w * h <= 32 * 32 or min(w, h) < 16:
         data, vq = _twiddle(_pack16(img, fmt)), 0
     else:
         with tempfile.TemporaryDirectory() as tmp:
-            data, vq = _vq(img, fmt, tmp), 1
+            data, vq = _vq([img], fmt, tmp), 1
     data += bytes(-len(data) % 32)
     return struct.pack("<HHBBHI", w, h, FORMATS[fmt], vq, 0, len(data)) + data
 
 
-def _pvrtex(tmp: str, options: list[str]) -> None:
+def _pvrtex(tmp: str, count: int, options: list[str]) -> None:
     """The native program or, with PVRTEX_WASM, its WebAssembly build."""
     wasm = os.environ.get("PVRTEX_WASM")
+    where = "/t" if wasm else tmp
+    args = [x for i in range(count) for x in ("-i", f"{where}/src{i}.png")] + ["-o", f"{where}/out.dt", *options]
     if wasm:
         from d3dc import wasmtool
-        code, log = wasmtool.run(wasm, ["pvrtex", "-i", "/t/src.png", "-o", "/t/out.dt", *options], {"/t": tmp})
+        code, log = wasmtool.run(wasm, ["pvrtex", *args], {"/t": tmp})
     else:
-        r = subprocess.run([pvr.find_pvrtex(), "-i", os.path.join(tmp, "src.png"), "-o", os.path.join(tmp, "out.dt"), *options],
-                           capture_output=True, text=True)
+        r = subprocess.run([pvr.find_pvrtex(), *args], capture_output=True, text=True)
         code, log = r.returncode, r.stderr or r.stdout
     if code or not os.path.exists(os.path.join(tmp, "out.dt")):
         raise RuntimeError(f"pvrtex failed: {log.strip()[-500:]}")
 
 
-def _vq(img: np.ndarray, fmt: str, tmp: str) -> bytes:
-    pil = Image.fromarray(img, "RGBA")
-    (pil.convert("RGB") if fmt == "RGB565" else pil).save(os.path.join(tmp, "src.png"))
-    _pvrtex(tmp, ["-f", fmt, "-c", "256"] + (["-d", "0.4"] if fmt != "ARGB1555" else []))
+def _vq(levels: list[np.ndarray], fmt: str, tmp: str) -> bytes:
+    for i, img in enumerate(levels):
+        pil = Image.fromarray(img, "RGBA")
+        (pil.convert("RGB") if fmt == "RGB565" else pil).save(os.path.join(tmp, f"src{i}.png"))
+    _pvrtex(tmp, len(levels), ["-f", fmt, "-c", "256"] + (["-m"] if len(levels) > 1 else [])
+            + (["-d", "0.4"] if fmt != "ARGB1555" else []))
     with open(os.path.join(tmp, "out.dt"), "rb") as f:
         d = f.read()
     extra, entries = d[9], d[10] + 1
     book = 2048 - entries * 8
     body = d[32 * (1 + extra):]
-    return bytes(book) + body[:entries * 8 + img.shape[0] * img.shape[1] // 4]
+    h, w = levels[0].shape[:2]
+    pixels = w * h // 4 if len(levels) == 1 else (w * h - 1) // 3 + 1
+    body = body[:entries * 8 + pixels]
+    if len(body) != entries * 8 + pixels:
+        raise RuntimeError("pvrtex wrote too little")
+    data = bytes(book) + body
+    return data + bytes(-len(data) % 32)
 
 
-def convert(data: bytes, limit: int, keep_pixels: bool, keep_limit: int = 64) -> bytes:
-    """keep_pixels: the engine reads the pixels itself, only make it smaller."""
+def convert(data: bytes, limit: int, keep_pixels: bool, keep_limit: int = 64,
+            mipmaps: bool = False) -> bytes:
+    """keep_pixels: the engine reads the pixels itself, only make it smaller.
+    mipmaps: for what is seen from far away."""
     t = read(data)
     if t.water and max(t.size) > 128:
         # drawn by the engine from a base of 64 pixels: 128 are enough
@@ -202,6 +259,8 @@ def convert(data: bytes, limit: int, keep_pixels: bool, keep_limit: int = 64) ->
     top = keep_limit if keep_pixels else limit
     # the height map of the particles and the gradients are lines: never shrink those
     nw, nh = w, h
+    if mipmaps and not keep_pixels and max(nw, nh) == 2 * min(nw, nh):
+        nw, nh = min(nw, top), min(nh, top)     # it becomes a square anyway
     while (nw > top or nh > top) and min(nw, nh) > 8:
         nw //= 2
         nh //= 2
@@ -223,7 +282,7 @@ def convert(data: bytes, limit: int, keep_pixels: bool, keep_limit: int = 64) ->
         n = 4 if t.flags & ALPHACHANNEL else 3
         return out + b"FRMS" + b"".join(f[:, :, :n].tobytes() for f in frames) + t.rest
     big = [np.asarray(Image.fromarray(f, "RGBA").resize((max(8, nw), max(8, nh)), Image.NEAREST)) if nw < 8 or nh < 8 else f for f in frames]
-    packed = [pack(f, fmt) for f in big]
+    packed = [pack(f, fmt, mipmaps) for f in big]
     # the size in the header stays the one of the original: texts and HUD count in its pixels
     out = b"TVER" + struct.pack("<i", 4) + b"TDAT" + struct.pack("<I5i", flags, t.width, t.height, t.fine, t.first, t.count)
     return out + b"DCTX" + struct.pack("<i", len(packed[0])) + b"".join(packed) + t.rest

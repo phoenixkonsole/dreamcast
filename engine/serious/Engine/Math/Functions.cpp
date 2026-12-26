@@ -71,15 +71,17 @@ double adCosQuadrants[4][2] =
 };
 
 #ifdef SAM_PORT
+// the nearest quarter of a turn and what is left, at most 45 degrees: the first members
+// of the series are exact enough for a float
 static inline FLOAT SinQuadrant(ANGLE a, INDEX iAdd)
 {
-  a = WrapAngle(a);
-  INDEX iQuadrant = INDEX(a*(1.0f/90.0f));
-  FLOAT fIn90 = a-iQuadrant*90.0f;
-  if (fIn90<0.0f) { iQuadrant--; fIn90 += 90.0f; }
+  INDEX iQuadrant = INDEX(a*(1.0f/90.0f) + (a<0 ? -0.5f : 0.5f));
+  const FLOAT f = (a-iQuadrant*90.0f)*(PI/180.0f), f2 = f*f;
   iQuadrant += iAdd;
-  const FLOAT f = sinf(((iQuadrant&1) ? 90.0f-fIn90 : fIn90)*(PI/180.0f));
-  return (iQuadrant&2) ? -f : f;
+  const FLOAT fSin = (iQuadrant&1)
+    ? 1.0f + f2*(-0.5f + f2*(4.1666645683e-2f + f2*(-1.3887316255e-3f + f2*2.4433157118e-5f)))
+    : f + f*f2*(-1.6666654611e-1f + f2*(8.3321608736e-3f + f2*-1.9515295891e-4f));
+  return (iQuadrant&2) ? -fSin : fSin;
 }
 FLOAT Sin(ANGLE a) { return SinQuadrant(a, 0); }
 FLOAT Cos(ANGLE a) { return SinQuadrant(a, 1); }
