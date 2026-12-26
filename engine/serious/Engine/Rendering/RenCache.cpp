@@ -885,6 +885,7 @@ void CRenderer::MakeSpan(CScreenPolygon &spo, CScreenEdge *psed0, CScreenEdge *p
     if( !spo.spo_ubSpanAdded) {
       spo.spo_ubSpanAdded = 1;
 #ifdef SAM_PORT
+      if( spo.spo_pbpoBrushPolygon!=NULL && spo.spo_pbpoBrushPolygon->bpo_bppProperties.bpp_ubMirrorType!=0) spo.spo_ubSpanAdded = 2;
       if( spo.spo_pbpoBrushPolygon!=NULL) spo.spo_pbpoBrushPolygon->bpo_ulFlags |= BPOF_SEEN;
 #endif
       // add mirror if needed

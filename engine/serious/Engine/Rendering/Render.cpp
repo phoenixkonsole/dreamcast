@@ -75,6 +75,10 @@ extern CStaticStackArray<GFXVertex3> _avtxScene;
 #endif
 
 // the renderer structures used in rendering
+#ifdef SAM_PORT
+extern void SamR_Mirror(bool inside);
+#endif
+
 #define MAX_RENDERERS 2
 static CRenderer _areRenderers[MAX_RENDERERS];
 static BOOL _bMirrorDrawn = FALSE;
@@ -772,7 +776,11 @@ void CRenderer::Render(void)
       // expand mirror in each direction, but keep it inside drawport
       PIX pixDPSizeI = re_pdpDrawPort->GetWidth();
       PIX pixDPSizeJ = re_pdpDrawPort->GetHeight();
+#ifdef SAM_PORT
+      mi.mi_boxOnScreen.Expand(2);     // only every other line was looked at
+#else
       mi.mi_boxOnScreen.Expand(1);
+#endif
       mi.mi_boxOnScreen &= PIXaabbox2D( PIX2D(0,0), PIX2D(pixDPSizeI,pixDPSizeJ));
 
       // get drawport and mirror coordinates
@@ -848,7 +856,13 @@ void CRenderer::Render(void)
         // render the view inside mirror
         StopStatsMode();
         _pfRenderProfile.StopTimer(CRenderProfile::PTI_RENDERING);
+#ifdef SAM_PORT
+        SamR_Mirror(true);
+#endif
         re.Render();
+#ifdef SAM_PORT
+        SamR_Mirror(false);
+#endif
         _pfRenderProfile.StartTimer(CRenderProfile::PTI_RENDERING);
         StartStatsMode(CStatForm::STI_WORLDTRANSFORM);
       } 

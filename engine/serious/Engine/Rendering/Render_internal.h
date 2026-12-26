@@ -67,7 +67,7 @@ public:
   INDEX spo_iInStack;                   // counter of additions to surface stack
   class CScreenEdge *spo_psedSpanStart;   // edge where polygon's span started
   UBYTE spo_ubIllumination;             // illumination of the polygon (when rendering shadows)
-  UBYTE spo_ubSpanAdded;    // set if polygon has created any span yet
+  UBYTE spo_ubSpanAdded;    // set if polygon has created any span yet (2: a mirror, which needs all of them)
   UBYTE spo_ubDirectionFlags; // set if should invert polygon edges
   UBYTE spo_ubDummy;
   INDEX spo_iEdgeVx0;   // first vertex of edge vertices

@@ -41,6 +41,9 @@ void SamR_View(const float *m);
 void SamR_TextureMatrix(const float *m);
 void SamR_ClipPlane( const float *plane, bool on);  // in view space
 void SamR_DepthRange(float nearest, float farthest);
+// The surface of a mirror: nothing that lies behind it is drawn any more.
+void SamR_Hole(const void *positions, int stride, const int *indices, int indexCount);
+void SamR_Mirror(bool inside); // what follows is seen in a mirror; the view itself comes last
 void SamR_Viewport(int x, int y, int w, int h);     // y counts from the bottom
 void SamR_Scissor(int x, int y, int w, int h);
 void SamR_ClearColor(float r, float g, float b);

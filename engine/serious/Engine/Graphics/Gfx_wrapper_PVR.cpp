@@ -150,7 +150,7 @@ static UBYTE BlendForPVR( GfxBlend eBlend)
 
 static BOOL StateForPVR( SamState &st)
 {
-  // drawing to the depth buffer alone is of no use here
+  // drawing to the depth buffer alone is of no use here, see SamR_Hole
   if( (_ulCurrentColorMask&(CT_RMASK|CT_GMASK|CT_BMASK))==0) return FALSE;
   st.textured   = GFX_abTexture[0] && _ulBoundTexture!=0 && _pfTexCoords!=NULL;
   st.blend      = GFX_bBlending && !(GFX_eBlendSrc==GFX_ONE && GFX_eBlendDst==GFX_ZERO);
@@ -171,7 +171,10 @@ static BOOL StateForPVR( SamState &st)
 static void DrawWithState( const void *pvPositions, INDEX iStride, INDEX ctVertices, INDEX ctElem, const INDEX *pidx)
 {
   SamState st;
-  if( !StateForPVR(st)) return;
+  if( !StateForPVR(st)) {
+    SamR_Hole( pvPositions, iStride, (const int*)pidx, ctElem);
+    return;
+  }
   SamR_Draw( st, pvPositions, iStride, ctVertices, _pfTexCoords, _bTexCoords4!=0,
              (const uint32_t*)(GFX_bColorArray ? _pulColors : NULL), _ulConstantColor, (const int*)pidx, ctElem);
 }

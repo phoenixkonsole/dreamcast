@@ -699,8 +699,8 @@ CScreenPolygon *CRenderer::ScanOneLine(void)
           }
           // generate a span for it
 #ifdef SAM_PORT
-          // how much of it is seen matters only to mirrors, and there are none
-          if( !spo.spo_ubSpanAdded || re_bRenderingShadows)
+          // how much of it is seen matters only to mirrors
+          if( spo.spo_ubSpanAdded!=1 || re_bRenderingShadows)
 #endif
           MakeSpan(spo, spo.spo_psedSpanStart, &sed);
 
@@ -734,7 +734,7 @@ CScreenPolygon *CRenderer::ScanOneLine(void)
           } else {
             // generate span for old top
 #ifdef SAM_PORT
-            if( !spoOldTop.spo_ubSpanAdded || re_bRenderingShadows)
+            if( spoOldTop.spo_ubSpanAdded!=1 || re_bRenderingShadows)
 #endif
             MakeSpan(spoOldTop, spoOldTop.spo_psedSpanStart, &sed);
           }

@@ -115,6 +115,7 @@ void SamB_Init() {
     vid_set_mode(DM_640x480, PM_RGB565);
     pvr_init(&params);
     PVR_SET(PVR_PT_ALPHA_REF, 0x80);
+    pvr_set_zclip(1e-9f);              // the sky in mirrors is that far away, see Depths
     // the chip drops back sides and, with them, what is smaller than this: nearly nothing
     const union { float f; uint32_t i; } smallest = { 0.001f };
     PVR_SET(PVR_OBJECT_CLIP, smallest.i);
