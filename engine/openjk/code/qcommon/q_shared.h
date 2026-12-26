@@ -517,7 +517,11 @@ Ghoul2 Insert Start
 Ghoul2 Insert End
 */
 
+#ifdef JK_PORT	// each trace copies them several times
+#define MAX_G2_COLLISIONS 8
+#else
 #define MAX_G2_COLLISIONS 16
+#endif
 // a trace is returned when a box is swept through the world
 typedef struct {
 	qboolean	allsolid;	// if true, plane is not valid

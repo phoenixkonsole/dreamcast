@@ -243,8 +243,16 @@ void Sys_ShowIP( void ) { }
 /* For tests, JK_STEPS (PC) or a file jk.steps on the disc:
  * "100:map demo;200:key 178;210:mouse 40 -3;300:pad 0 32 0 0": console commands, keys, mouse and
  * controllers (number, buttons, stick) by picture */
+#ifdef JK_BENCH
+int jk_stepFrame;
+#endif
+int jk_testing;     /* only then the state is printed while playing: the serial port holds everything up for 40 ms */
 void JK_Steps( void ) {
+#ifdef JK_BENCH
+	int &frame = jk_stepFrame;          /* two for each picture: before the server and before the client */
+#else
 	static int frame;
+#endif
 	static char *next;
 	static int up;
 	if ( !frame++ ) {
@@ -259,6 +267,7 @@ void JK_Steps( void ) {
 #else
 		next = getenv( "JK_STEPS" );
 #endif
+		jk_testing = next != NULL;
 	}
 	if ( up ) {
 		Sys_QueEvent( 0, SE_KEY, up, qfalse, 0, NULL );
@@ -362,7 +371,7 @@ int main( int argc, char **argv ) {
 		IN_Frame();
 		Com_Frame();
 		if ( i == 1 || i == 60 || !( i % 600 ) ) {
-			JK_Memory( va( "frame %i", i ) );
+			if ( jk_testing ) { JK_Memory( va( "frame %i", i ) ); }
 		}
 	}
 }

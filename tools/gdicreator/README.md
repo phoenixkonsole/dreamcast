@@ -204,7 +204,7 @@ accepted it. Nothing in the installer is run. Converting takes one to two minute
 The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it, and
 keep the images to yourself: they contain data by LucasArts and Raven Software.
 
-Tested in Flycast only, not on a real console. It is slow: about 13 frames per second alone, mostly 7 to 13 with two players, 5 to 6 in fights on Tatooine. No saved games.
+Tested in Flycast only, not on a real console. It is not fast: alone about 33 frames per second in Jedi Outcast and 21 to 25 in Jedi Academy, mostly 17 to 27 with two players, 10 to 13 with two outside on Tatooine. No saved games.
 The full versions do not work. Controls and state: [jediknight/README.md](../../jediknight/README.md) (German).
 
 ```sh
@@ -524,7 +524,7 @@ angenommen hast. Vom Installationsprogramm wird nichts ausgeführt. Das Umwandel
 Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie
 annimmst, und behalte die Images für dich: Sie enthalten Daten von LucasArts und Raven Software.
 
-Nur in Flycast getestet, nicht auf einer echten Konsole. Es ist langsam: allein etwa 13 Bilder pro Sekunde, zu zweit meist 7 bis 13, in Gefechten auf Tatooine 5 bis 6. Kein Speichern.
+Nur in Flycast getestet, nicht auf einer echten Konsole. Es ist nicht schnell: allein etwa 33 Bilder pro Sekunde in Jedi Outcast und 21 bis 25 in Jedi Academy, zu zweit meist 17 bis 27, zu zweit im Freien auf Tatooine 10 bis 13. Kein Speichern.
 Die Vollversionen laufen nicht. Tasten und Stand: [jediknight/README.md](../../jediknight/README.md).
 
 ```sh

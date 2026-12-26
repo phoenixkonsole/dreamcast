@@ -10,13 +10,13 @@
 #include "jk_texture.h"
 
 #ifndef JK_VERTEX_KB
-#define JK_VERTEX_KB 1500		/* there is one buffer, not two: two players need up to 1000 KB */
+#define JK_VERTEX_KB 900		/* of each of the two buffers: one is drawn while the other one is filled */
 #endif
 #ifndef JK_LISTS
-#define JK_LISTS 15          /* times 28 KB for full tiles */
+#define JK_LISTS 6           /* times 28 KB for full tiles, for both buffers */
 #endif
 #ifndef JK_BLEND_KB
-#define JK_BLEND_KB 512
+#define JK_BLEND_KB 320
 #endif
 #define MAXTEX 1280
 
@@ -24,7 +24,7 @@ int JK_HeapLeft( void );
 static struct { pvr_ptr_t mem; int size; uint16_t w, h; uint8_t format, vq, alpha, used; } tex[MAXTEX];
 static uint32_t *wait[2];           /* punch-through grows up, blended grows down */
 static uint32_t *buffer, *bufferEnd;
-static int frames, dropped, triangles, blendTris, corners, chip, chipMost;
+static int frames, dropped, triangles, blendTris, corners, chip, chipMost, waitMost;
 static jkState_t last;
 static int lastList = -1;
 static pvr_dr_state_t dr;
@@ -37,7 +37,7 @@ void JKB_Init( int *w, int *h ) {
 	if ( !ready ) {
 		pvr_init_params_t p = {
 			{ PVR_BINSIZE_8, PVR_BINSIZE_0, PVR_BINSIZE_8, PVR_BINSIZE_0, PVR_BINSIZE_8 },
-			JK_VERTEX_KB * 1024, 0, 0, 1 /* no sorting */, JK_LISTS, 1 /* one buffer */
+			JK_VERTEX_KB * 1024, 0, 0, 1 /* no sorting */, JK_LISTS, 0 /* two buffers */
 		};
 		vid_set_mode( DM_640x480, PM_RGB565 );
 		pvr_init( &p );
@@ -157,14 +157,16 @@ static void clipTo( uint32_t *o, const jkClip_t *c ) {
 static jkClip_t clipNow[3];
 
 static void fill( pvr_vertex_t *o, const jkVertex_t *v, int end ) {
-	o->flags = end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-	o->x = v->x;
-	o->y = v->y;
-	o->z = v->z;
-	o->u = v->u;
-	o->v = v->v;
-	o->argb = v->argb;
-	o->oargb = 0;
+	const uint32_t *f = &v->flags + 1;
+	uint32_t *t = (uint32_t *)o;
+	t[0] = end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+	t[1] = f[0];
+	t[2] = f[1];
+	t[3] = f[2];
+	t[4] = f[3];
+	t[5] = f[4];
+	t[6] = f[5];
+	t[7] = 0;
 }
 
 void JKB_BeginFrame( void ) {
@@ -186,6 +188,7 @@ void JKB_BeginFrame( void ) {
 #define MAXSTRIP 6144
 static unsigned short strip[MAXSTRIP];
 extern int jk_sameTriangles;
+extern float jk_coarse;
 static int stripsOf, stripsNow;
 static inline int has( const unsigned short *t, int a, int b ) {       /* the third corner, if a and b are corners */
 	if ( t[0] == a ) { return t[1] == b ? t[2] : t[2] == b ? t[1] : -1; }
@@ -280,6 +283,10 @@ void JKB_Triangles( const jkState_t *s, const jkVertex_t *v, const unsigned shor
 		n = stripsNow = strips( idx, count );
 		stripsOf = count;
 	}
+	if ( chip > ( JK_VERTEX_KB - 8 ) * 1024 ) {        /* it would write over other things */
+		dropped += count / 3;
+		return;
+	}
 	if ( s->list == JK_LIST_OPAQUE ) {
 		if ( clip ) {
 			uint32_t *o = (uint32_t *)pvr_dr_target( dr );
@@ -365,14 +372,24 @@ void JKB_EndFrame( void ) {
 	pvr_list_finish();
 	pvr_scene_finish();
 	chipMost = chip > chipMost ? chip : chipMost;
+	{	/* half full: coarser at once; finer again only slowly, so that it does not jump to and fro */
+		const float want = 1.0f + ( (float)chip / ( JK_VERTEX_KB * 1024 ) - 0.45f ) * 10.0f;
+		jk_coarse = want > jk_coarse ? want : jk_coarse * 0.99f;
+		jk_coarse = jk_coarse < 1.0f ? 1.0f : jk_coarse > 4.0f ? 4.0f : jk_coarse;
+	}
+	{
+		const int now = JK_BLEND_KB * 1024 - (int)( (char *)wait[1] - (char *)wait[0] );
+		waitMost = now > waitMost ? now : waitMost;
+	}
 	busy += timer_us_gettime64() - started;
-	if ( ++frames % 120 == 0 ) {
+	extern int jk_testing;
+	if ( ++frames % 120 == 0 && jk_testing ) {
 		printf( "[JK] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free, heap %d KB left\n", frames,
 				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), JKB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024, JK_HeapLeft() / 1024 );
 		{
 			static uint64_t was;
 			uint64_t t = timer_us_gettime64();
-			printf( "[JK] video chip: at most %d KB of %d KB for corners\n", chipMost / 1024, JK_VERTEX_KB );
+			printf( "[JK] video chip: at most %d KB of %d KB for corners; %d KB of %d KB waited\n", chipMost / 1024, JK_VERTEX_KB, waitMost / 1024, JK_BLEND_KB );
 			printf( "[JK] %d ms from picture to picture; %d animation pieces read in %d ms\n", (int)( ( t - was ) / 120000 ), jk_piecesRead, jk_piecesMs );
 			was = t;
 			jk_piecesRead = jk_piecesMs = 0;

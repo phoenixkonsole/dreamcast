@@ -8,6 +8,7 @@ import zlib
 
 import numpy as np
 
+from .strips import in_strips
 from .textures import RGB565, vq_texture
 
 (ENTS, SHADERS, PLANES, NODES, LEAFS, LEAFSURFS, LEAFBRUSHES, MODELS, BRUSHES, SIDES, VERTS, INDEXES, FOGS, SURFS,
@@ -21,10 +22,48 @@ SURF = np.dtype([("shader", "<i4"), ("fog", "<i4"), ("type", "<i4"), ("vert", "<
                  ("indexes", "<i4"), ("lstyle", "u1", 4), ("vstyle", "u1", 4), ("lightmap", "<i4", 4), ("x", "<i4", 4),
                  ("y", "<i4", 4), ("w", "<i4"), ("h", "<i4"), ("origin", "<f4", 3), ("vecs", "<f4", (3, 3)),
                  ("pw", "<i4"), ("ph", "<i4")])
-SURF_OUT = np.dtype([("head", "<i4", 7), ("lstyle", "u1"), ("vstyle", "u1"), ("pad", "u1", 2), ("lightmap", "<i4"),
+SURF_OUT = np.dtype([("head", "<i4", 7), ("lstyle", "u1"), ("vstyle", "u1"), ("off", "u1"), ("pad", "u1"), ("lightmap", "<i4"),
                      ("st", "<f4", 4), ("origin", "<f4", 3), ("vecs", "<f4", (3, 3)), ("pw", "<i4"), ("ph", "<i4")])
 PACKED = np.dtype([("xyz", "<i2", 3), ("normal", "u1", 2), ("st", "<u2", 2), ("light", "<u2", 2), ("color", "u1", 4)])
 SHADER = np.dtype([("name", "S64"), ("flags", "<i4"), ("contents", "<i4")])
+
+
+def corner_light(s, v, index, maps):
+    """The light maps at the corners, and for every surface how far the light between them is from that: 0..255.
+    Where it is close the engine takes the corners and draws the surface once instead of twice."""
+    off, colors = np.full(len(s), 255, "u1"), v["color"][:, 0].copy()
+    if not len(maps):
+        return off, colors
+    maps = maps.astype(np.float32)
+    uv = np.clip(np.nan_to_num(v["light"][:, 0]), 0, 1).astype(np.float32)
+
+    def look(k, p):
+        p = np.clip(p * 128 - 0.5, 0, 126.999)
+        i = p.astype(int)
+        f, g = (p - i)[..., :1], (p - i)[..., 1:]
+        x, y = i[..., 0], i[..., 1]
+        return (maps[k, y, x] * (1 - f) + maps[k, y, x + 1] * f) * (1 - g) + (maps[k, y + 1, x] * (1 - f) + maps[k, y + 1, x + 1] * f) * g
+
+    places = np.array([(a, b, 12 - a - b) for a in range(1, 11) for b in range(1, 12 - a)], np.float32) / 12
+    for k in np.nonzero(s["lightmap"][:, 0] >= 0)[0]:
+        a, c, m = s["vert"][k], s["verts"][k], s["lightmap"][k, 0]
+        if s["type"][k] == PATCH:
+            w, h = s["pw"][k], s["ph"][k]
+            n = np.arange(w * h).reshape(h, w)
+            q = [n[:-1, :-1], n[:-1, 1:], n[1:, :-1], n[1:, 1:]]
+            t = np.concatenate([np.stack([q[0], q[1], q[2]], -1).reshape(-1, 3), np.stack([q[1], q[3], q[2]], -1).reshape(-1, 3)])
+        else:
+            i = s["index"][k]
+            t = index[i:i + s["indexes"][k] // 3 * 3].reshape(-1, 3)
+        if not c or not len(t):
+            continue
+        p = uv[a:a + c]
+        light = look(m, p)
+        d = np.abs(np.einsum("pk,tkc->tpc", places, light[t]) - look(m, np.einsum("pk,tkc->tpc", places, p[t]))).max(-1)
+        colors[a:a + c, :3] = np.rint(light)
+        if s["lstyle"][k, 0] == s["vstyle"][k, 0]:
+            off[k] = min(255, np.ceil(max(np.percentile(d, 90), d.max() / 2)))
+    return off, colors
 
 
 def surfaces(parts):
@@ -44,6 +83,8 @@ def surfaces(parts):
         out[a] = s[b][:, 0]
     for n in ("origin", "vecs", "pw", "ph"):
         out[n] = s[n]
+    raw = np.frombuffer(parts[LMAPS], "u1").reshape(-1, 128, 128, 3)
+    out["off"], colors = corner_light(s, v, index, raw)
     verts, indexes, nv, ni = [], [], 0, 0
     for k in range(len(s)):
         a, c = s["vert"][k], s["verts"][k]
@@ -59,19 +100,19 @@ def surfaces(parts):
         p["normal"][:, 0] = np.rint(np.arccos(np.clip(m[:, 2], -1, 1)) * 256 / (2 * np.pi)).astype(int) & 255
         p["normal"][:, 1] = np.rint(np.arctan2(m[:, 1], m[:, 0]) * 256 / (2 * np.pi)).astype(int) & 255
         p["light"] = np.rint(np.clip(np.nan_to_num(x["light"][:, 0]), 0, 1) * 65535)
-        p["color"] = x["color"][:, 0]
+        p["color"] = colors[a:a + c]
         st = x["st"].astype(np.float64)
         low = st.min(0)
         step = np.maximum((st.max(0) - low) / 65535, 1e-9)
         p["st"] = np.rint((st - low) / step)
         out["st"][k] = [*low, *step]
         verts.append(p)
-        indexes.append(index[i:i + n].astype("<u2"))
+        t = index[i:i + n]
+        indexes.append((in_strips(t).reshape(-1) if n % 3 == 0 else t).astype("<u2"))
         nv, ni = nv + c, ni + n
     used = sorted({int(x) for x in out["lightmap"] if x >= 0})
     out["lightmap"] = [used.index(x) if x >= 0 else x for x in out["lightmap"]]
     # light in a corner of the big pictures is not possible: they are 128x128 as in the original
-    raw = np.frombuffer(parts[LMAPS], "u1").reshape(-1, 128, 128, 3)
     maps = b"".join(vq_texture(np.concatenate([raw[i], np.full((128, 128, 1), 255, "u1")], 2).astype(np.float32),
                                128, 128, 128, 128, RGB565, 0) for i in used)
     pack = np.concatenate(verts).tobytes()

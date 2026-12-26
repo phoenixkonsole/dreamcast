@@ -1586,6 +1586,70 @@ void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *
 		CM_TracePointThroughPatchCollide( tw, pc );
 		return;
 	}
+#ifdef JK_PORT	// the same for boxes, without copies and calls: most of the time goes here
+	if ( !tw->sphere.use ) {
+		const float *s = tw->start, *e = tw->end;
+		facet = pc->facets;
+		for ( i = 0 ; i < pc->numFacets ; i++, facet++ ) {
+			int best = -1;
+			float bestDist = 0, bestSign = 1;
+			enterFrac = -1;
+			leaveFrac = 1;
+			for ( j = -1 ; j < facet->numBorders ; j++ ) {
+				const patchPlane_t *pl = &pc->planes[ j < 0 ? facet->surfacePlane : facet->borderPlanes[j] ];
+				const float *o = tw->offsets[ pl->signbits ], *n = pl->plane;
+				float d1 = DotProduct( s, n ) - n[3], d2 = DotProduct( e, n ) - n[3], f, sign = 1;
+				offset = DotProduct( o, n );
+				if ( j < 0 ) {
+					f = -offset;
+				} else {
+					f = fabsf( offset );
+					if ( facet->borderInward[j] ) {
+						d1 = -d1;
+						d2 = -d2;
+						sign = -1;
+					}
+				}
+				d1 -= f;
+				d2 -= f;
+				if ( d1 > 0 ) {
+					if ( d2 >= SURFACE_CLIP_EPSILON || d2 >= d1 ) {
+						break;				// in front of it
+					}
+				} else if ( d2 <= 0 ) {
+					continue;
+				}
+				if ( d1 > d2 ) {
+					t = ( d1 - SURFACE_CLIP_EPSILON ) / ( d1 - d2 );
+					if ( t < 0 ) {
+						t = 0;
+					}
+					if ( t > enterFrac ) {
+						enterFrac = t;
+						best = j;
+						bestSign = sign;
+						bestDist = n[3] * sign + f;
+					}
+				} else {
+					t = ( d1 + SURFACE_CLIP_EPSILON ) / ( d1 - d2 );
+					if ( t < leaveFrac ) {
+						leaveFrac = t;
+					}
+				}
+			}
+			if ( j < facet->numBorders || best == facet->numBorders - 1 ) {
+				continue;
+			}
+			if ( enterFrac < leaveFrac && enterFrac >= 0 && enterFrac < tw->trace.fraction ) {
+				const float *n = pc->planes[ best < 0 ? facet->surfacePlane : facet->borderPlanes[best] ].plane;
+				tw->trace.fraction = enterFrac;
+				VectorScale( n, bestSign, tw->trace.plane.normal );
+				tw->trace.plane.dist = bestDist;
+			}
+		}
+		return;
+	}
+#endif
 #ifndef ADDBEVELS
 	CM_TracePointThroughPatchCollide( tw, pc );
 	return;
