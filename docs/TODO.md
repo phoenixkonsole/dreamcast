@@ -362,6 +362,12 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🟡 Vertex-Puffer des PVR: Volle Szenen brauchten bis zu 1,6 MB bei 640 KB
   pro Bild. Jetzt sind es höchstens 698 von 712 KB, mit fester Grenze (siehe
   `PERFORMANCE.md`). Offen ist die Bestätigung auf einer echten Konsole.
+  Erster Bericht von einer Konsole mit GDEMU (vermutlich v1.4): Absturz in der
+  ersten Zwischensequenz. Nachgemessen: v1.4 schickt bei der Landung des
+  Shuttles mindestens 1,2 MB, reserviert waren 512 KB; heute sind es dort
+  höchstens 568 von 712 KB. Wahrscheinliche Ursache, noch nicht bestätigt
+- [x] Absturz-Bildschirm für die Suche auf echter Hardware, siehe
+  [CRASH.md](CRASH.md); Protokolldatei `doom3dc-log.txt` des Creators
 - [x] Flackernde, schaltbare und zerstörbare Lampen der Karte ändern ihr Licht
   auch auf Wänden und Gegenständen, siehe [PERFORMANCE.md](PERFORMANCE.md)
 - [x] Lampen an beweglichen Dingen (`dcMoved` in `idLight`): Sobald eine Lampe

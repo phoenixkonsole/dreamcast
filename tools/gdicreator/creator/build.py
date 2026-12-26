@@ -10,10 +10,13 @@ import contextlib
 import functools
 import io
 import os
+import platform
 import re
 import shutil
 import sys
 import tempfile
+import time
+import traceback
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -350,7 +353,35 @@ def _build_tdm(game, mission, packs, target, formats, keep, step, line, cancelle
     return results
 
 
-def build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | None = None, keep: bool = False,
+LOG = "doom3dc-log.txt"
+
+
+def build(source: str, target: str, *args, line=print, **more) -> list[str]:
+    """As _build. What happened is also in a file in the target folder, for
+    questions about a build that went wrong."""
+    text = [f"{sys.platform} {platform.machine()}, Python {sys.version.split()[0]}, {time.strftime('%Y-%m-%d %H:%M')}"]
+    try:
+        with contextlib.suppress(OSError):
+            for r, _, files in os.walk(source):
+                if os.path.relpath(r, source).count(os.sep) < 3:
+                    text += [f"  {os.path.relpath(os.path.join(r, f), source)}  {os.path.getsize(os.path.join(r, f))}"
+                             for f in sorted(files) if f.lower().endswith((".pk4", ".resources"))]
+
+        def both(s):
+            text.append(s)
+            line(s)
+        return _build(source, target, *args, line=both, **more)
+    except Exception as e:
+        text.append(traceback.format_exc() if not isinstance(e, (DataError, Cancelled)) else str(e) or "cancelled")
+        raise
+    finally:
+        with contextlib.suppress(OSError):
+            if os.path.isdir(target):
+                with open(os.path.join(target, LOG), "w", encoding="utf-8") as f:
+                    f.write("\n".join(text) + "\n")
+
+
+def _build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | None = None, keep: bool = False,
           progress=lambda part, text: None, line=print, cancelled=lambda: False, missions=()) -> list[str]:
     """progress( 0..1, step ). missions: files with more missions of The Dark Mod. Returns the images."""
     import convert

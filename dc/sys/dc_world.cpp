@@ -35,6 +35,7 @@ bool DC_PreloadGui( idUserInterface *gui );
 
 #include "dc_area.h"
 #include "dc_world.h"
+#include "dc_crash.h"
 #ifdef DC_FRAMESTATS
 #include "dc_discio.h"
 #endif
@@ -6996,7 +6997,7 @@ void ShowView( float shiftX, float shiftY, unsigned rgb ) {
 	}
 	scaled = false;
 	scaleX = scaleY = 1.0f;
-	pvr_wait_ready();
+	DC_WaitGraphics();
 	pvr_scene_begin();
 	pvr_list_begin( PVR_LIST_OP_POLY );
 	const unsigned offset = 0x020102 & rgb;		// see DrawBefore
@@ -7091,7 +7092,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 	translucentOpen = false;
 	overlayFn = scaled ? NULL : overlay;
 
-	pvr_wait_ready();
+	DC_WaitGraphics();
 #ifdef DC_FRAMESTATS
 	const uint64_t startUs = timer_us_gettime64();
 #endif

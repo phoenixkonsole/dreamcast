@@ -202,6 +202,7 @@ void Sys_Mkdir( const char *path ) {
 
 #if defined( _arch_dreamcast ) && !defined( DC_HOST_ANALYSIS )
 #include "../../../../dc/sys/dc_discio.h"
+#include "../../../../dc/sys/dc_crash.h"
 #endif
 
 /*
@@ -1426,5 +1427,12 @@ void Sys_Error(const char *error, ...) {
 	va_end( argptr );
 	Sys_Printf( "\n" );
 
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+	static char text[300];
+	va_start( argptr, error );
+	idStr::vsnPrintf( text, sizeof( text ), error, argptr );
+	va_end( argptr );
+	DC_CrashText( text );
+#endif
 	Posix_Exit( EXIT_FAILURE );
 }

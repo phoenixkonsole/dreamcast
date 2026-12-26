@@ -301,3 +301,19 @@ def test_script_functions_that_do_not_compile_are_left_out(tmp_path, monkeypatch
     monkeypatch.setattr(wasmtool, "run", lambda *a: (1, "Error: something else"))
     with pytest.raises(build.DataError):
         build._compile_scripts(str(tmp_path), "base", str(tmp_path / "o"), said.append, True)
+
+
+def test_log_of_a_failed_build(tmp_path, monkeypatch):
+    game, out = tmp_path / "game", tmp_path / "out"
+    game.mkdir()
+    out.mkdir()
+    (game / "pak000.pk4").write_bytes(b"12345")
+
+    def broken(source, target, line, **more):
+        line("first step")
+        raise SyntaxError("odd model")
+    monkeypatch.setattr(build, "_build", broken)
+    with pytest.raises(SyntaxError):
+        build.build(str(game), str(out), line=lambda s: None)
+    text = (out / build.LOG).read_text(encoding="utf-8")
+    assert "pak000.pk4  5" in text and "first step" in text and "SyntaxError: odd model" in text and "in broken" in text

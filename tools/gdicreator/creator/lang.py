@@ -47,6 +47,7 @@ GERMAN = {
         "Bitte Spieldaten, Zielordner und mindestens eine Ausgabe wählen.",
     "Only for you: the image contains game data.": "Nur für dich: Das Image enthält Spieldaten.",
     "Unexpected error: {}": "Unerwarteter Fehler: {}",
+    "Please send the file {} from the output folder.": "Bitte schicke die Datei {} aus dem Zielordner.",
     "Cancel the build and quit?": "Erstellung abbrechen und beenden?",
     "Download the free Doom 3 demo …": "Kostenlose Doom-3-Demo herunterladen …",
     "Folder for the demo (1 GB of free space needed)": "Ordner für die Demo (1 GB freier Platz nötig)",
@@ -116,7 +117,8 @@ CONVERTER = {
     "Texturen": "textures", "Segmente": "segments", "Segment": "segment", "Modelle": "models", "größtes": "largest",
     "größte": "largest", "Portale": "portals", "Polygone": "polygons", "Skripte": "scripts", "bis": "up to",
     "Klänge": "sounds", "Minuten": "minutes", "werden von der Disc gespielt": "are played from the disc",
-    "nicht lesbar": "not readable", "zum Beispiel": "for example",
+    "nicht lesbar": "not readable", "Achtung": "Warning",
+    "zu wenig Speicher, es geht mit einem Prozess weiter": "too little memory, going on with one process", "zum Beispiel": "for example",
 }
 _words = re.compile(r"\b(" + "|".join(sorted(map(re.escape, CONVERTER), key=len, reverse=True)) + r")\b")
 
