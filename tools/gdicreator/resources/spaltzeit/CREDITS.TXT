@@ -105,6 +105,12 @@ Für Kapitel 3 ebenfalls von dort und CC0: Schwertklirren und Aufschläge von
 StarNinjas, „100 CC0 SFX“ und „40 CC0 water / splash / slime SFX“ von rubberduck,
 „War Horns“ von Eldritch Grim, Wind von Luke.RUSTLTD.
 
+## Musik
+
+Die Stücke sind eigene Kompositionen (`tools/make_music.py`). Gespielt sind sie mit
+den Instrumenten der SoundFont FluidR3 GM, Copyright © 2000-2002, 2008 Frank Wen,
+2008 Toby Smithe, freigegeben unter der [MIT-Lizenz](https://opensource.org/license/mit).
+
 ## Schrift
 
 DejaVu Sans Bold, [freie Lizenz](https://dejavu-fonts.github.io/License.html).

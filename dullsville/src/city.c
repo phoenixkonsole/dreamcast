@@ -5,6 +5,7 @@
 Cell city[GRID][GRID];
 float hmap[GRID + 1][GRID + 1];
 Crate crates[NCRATE];
+Stunt stunts[NSTUNT]; int nstunt;
 
 static uint32_t seed;
 static float r01(void) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) * (1.0f / 16777216.0f); }
@@ -141,6 +142,10 @@ float groundy(float x, float z, float y) {
     }
     if (z < -HROAD && x < BEACHX) return 4 + (z + HROAD) * 0.09f;
     float h = base(x, z);
+    for (int k = 0; k < nstunt; k++) {
+        const Stunt *q = &stunts[k]; float a = x - q->x, b = z - q->z, l = a * q->dx + b * q->dz, r = a * q->dz - b * q->dx;
+        if (q->kind == ST_KICK && l > 0 && l < KICKL && r > 1 && r < 11) h += KICKH * l / KICKL;
+    }
     int i = (int)(x / CELL), j = (int)(z / CELL);
     if (x > 0 && z > 0 && i < GRID && j < GRID) {
         const Cell *c = &city[i][j];
