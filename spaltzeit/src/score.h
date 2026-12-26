@@ -1,0 +1,28 @@
+#pragma once
+// Welches Stück gerade gehört wird. Ohne Dreamcast-Teile, damit der PC-Test es prüfen kann
+#include "game.h"
+#include "night.h"
+#include "valley.h"
+#include "ice.h"
+#include "city.h"
+
+namespace score {
+// null heißt Stille
+inline const char *track(const Game &g) {
+    if (g.screen == Game::TITLE || g.screen == Game::INTRO || g.screen == Game::OUTRO) return "titel.snm";
+    if (g.screen == Game::FALLEN) return nullptr;
+    switch (g.act) {
+        case Game::NIGHT: return g.stage >= night::HIT ? nullptr : g.stage == night::FLY ? "flug.snm" : "nacht.snm";      // der Absturz gehört dem Lärm
+        case Game::BAY: return "bucht.snm";
+        case Game::VALLEY: return g.vale == valley::HUNTERS || g.vale == valley::PRIEST ? "priester.snm" : "tal.snm";
+        case Game::ICE: return g.lake == ice::DUEL ? "zweikampf.snm" : g.lake >= ice::MELEE && g.lake <= ice::BREAKING ? "schlacht.snm" : "schnee.snm";
+        case Game::CITY: return g.town <= city::FEAST ? "stadt.snm" : g.town <= city::STREET ? "sturm.snm" : g.town == city::COURT || g.merlin < .5f ? "mabon.snm" : "merlin.snm";
+        default: return nullptr;
+    }
+}
+// Musik tritt hinter Gesprochenes und hinter die Pause zurück
+inline float level(const Game &g) {
+    const float base = g.screen != Game::PLAY ? .85f : g.act == Game::NIGHT || g.act == Game::BAY ? .55f : .62f;
+    return base * (g.paused ? .35f : g.screen == Game::PLAY && g.lineTime > 0 ? .62f : 1);
+}
+}

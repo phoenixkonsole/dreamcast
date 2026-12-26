@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
-from rdata import archive, cars, make, own, pack, tracks  # noqa: E402
+from rdata import archive, audio, cars, make, own, pack, sky, sound, tracks  # noqa: E402
 
 N, PER, RAD = 6, 8, 120.0               # blocks, nodes of each, a circle of this radius
 STEPS = N * PER
@@ -290,7 +290,8 @@ def test_fce_car(tmp_path, four):
     carp = "mass(2)\n1337.0\ntop speed(14)\n81.5\n".replace("(", " (")
     (tmp_path / "coup").mkdir()
     (tmp_path / "coup" / "Car.viv").write_bytes(viv({"car.fce": fce(four), "car00.tga": tga(224 if four else 128), "carp.txt": carp.encode()}))
-    (name, load), = cars.find(str(tmp_path))
+    (name, load, role), = cars.find(str(tmp_path))
+    assert role == "c"
     c = load()
     assert (name, c.name, c.origin, c.mass, c.top) == ("coup", "COUP", f"FORMAT {4 if four else 3}", 1337, 81.5)
     check_car(c)
@@ -319,7 +320,8 @@ def geo():
 def test_geo_car(tmp_path):
     (tmp_path / "car1.geo").write_bytes(geo())
     (tmp_path / "CAR1.QFS").write_bytes(refpack(fsh()))
-    (name, load), = cars.find(str(tmp_path))
+    (name, load, role), = cars.find(str(tmp_path))
+    assert role == "c"
     check_car(load())
 
 
@@ -338,6 +340,284 @@ def test_viv_and_fsh():
     assert a.rgba[0, 0, 0] == 255 and a.rgba[-1, 0, 2] == 255 and b.rgba[3, 3, 1] == 255
 
 
+# ---------------------------------------------------------------- sound
+def pt(**kv):
+    """a header: rate, channels, codec, bits, frames, first and last of the loop, place"""
+    codes = dict(rate=0x84, channels=0x82, codec=0x83, bits=0x81, frames=0x85, first=0x86, last=0x87, at=0x88)
+    return b"PT\0\0\x04\x01\0\xfd" + b"".join(bytes([codes[k], 4]) + struct.pack(">I", v) for k, v in kv.items()) + b"\xff"
+
+
+def bnk(sounds, version=4):
+    """sounds: [(header without the place, data)] or None for an empty place"""
+    base = (12 if version == 2 else 20) + 4 * len(sounds)
+    size = 80                           # of each header
+    table, heads, body, start = b"", b"", b"", base + size * len(sounds)
+    for i, s in enumerate(sounds):
+        if s is None:
+            table, heads = table + bytes(4), heads + bytes(size)
+            continue
+        table += struct.pack("<I", base + size * i - (base - 4 * len(sounds) + 4 * i))
+        heads += pt(at=start + len(body), **s[0]).ljust(size, b"\0")
+        body += s[1]
+    return (b"BNKl" + bytes([version, 0]) + struct.pack("<H", len(sounds)) + struct.pack("<I", base)).ljust(base - 4 * len(sounds), b"\0") + table + heads + body
+
+
+def wave(n, loops=True, rate=16000):
+    x = (np.sin(np.arange(n) / 9) * 20000).astype("<i2")
+    return dict(rate=rate, frames=n, **(dict(first=n // 4, last=n - 1) if loops else {})), x.tobytes()
+
+
+@pytest.mark.parametrize("version", [2, 4, 5])
+def test_bank(version):
+    n = 56
+    packed = (bytes([0x00]) + bytes([0x22]) * 14) * 2                       # no predictor, no shift: 2 << 12 each
+    stereo = (bytes([0x00, 0x00]) + bytes([0x13]) * 28) * 2
+    got = audio.read_bank(bnk([wave(400), None, (dict(rate=22050, codec=7, frames=n), packed), (dict(rate=22050, codec=7, channels=2, frames=n), stereo),
+                               (dict(rate=8000, bits=8, frames=4), bytes([64, 192, 0, 127])), (dict(rate=8000, codec=99, frames=4), b"x" * 9)], version))
+    assert sorted(got) == [0, 2, 3, 4]
+    assert got[0].loop == (100, 400) and got[0].rate == 16000 and np.allclose(got[0].samples, np.sin(np.arange(400) / 9) * 20000 / 32768, atol=1e-4)
+    assert len(got[2].samples) == n and np.allclose(got[2].samples, .25) and got[2].loop is None
+    assert np.allclose(got[3].samples, (1 + 3) / 2 / 8)
+    assert np.allclose(got[4].samples, (.5, -.5, 0, 127 / 128))
+
+
+def test_the_predictor_looks_back():
+    # 240/256 of the last one: falls slowly after a single push
+    x = audio.read_bank(bnk([(dict(rate=22050, codec=7, frames=28), bytes([0x10, 0x40]) + bytes(13))]))[0].samples * 32768
+    want, v = [], 0
+    for i in range(28):
+        v = ((4 << 20 if i == 0 else 0) + v * 240 + 128) >> 8
+        want.append(v)
+    assert np.allclose(x, want)
+
+
+def piece(n, level, rate=22050):
+    """streamed: two channels, LEVEL in both"""
+    def chunk(tag, d):
+        return tag + struct.pack("<I", 8 + len(d)) + d
+    body = b""
+    for left in range(0, n, 28):
+        body += bytes((0, 0)) + bytes([level * 17]) * min(28, n - left)
+    data = struct.pack("<I4h", n, 0, 0, 0, 0) + body
+    return chunk(b"SCHl", pt(rate=rate, channels=2, codec=7, frames=2 * n)) + chunk(b"SCCl", struct.pack("<I", 2)) + chunk(b"SCDl", data) * 2 + chunk(b"SCEl", b"")
+
+
+def pfd(starts, ways, first=0):
+    """MAP file: ways: for each piece [(lowest, highest tension, next piece)]"""
+    recs = b"".join((bytes([0, len(w), 0, 0]) + b"".join(bytes(x) for x in w)).ljust(28, b"\0") for w in ways)
+    return b"PFDx" + bytes([1, first, len(starts), 0, 0, 0, 0, 0]) + recs + struct.pack(f">{len(starts)}I", *starts)
+
+
+def test_music():
+    parts = [piece(100, 1), piece(100, 2), piece(100, 3)]
+    at = [0, len(parts[0]), len(parts[0] + parts[1])]
+    whole = b"".join(parts)
+    order = pfd(at, [[(0, 20, 1), (21, 127, 2)], [], [(0, 127, 0)]])       # at medium tension: 0, 2 and round
+    s = audio.read_music(whole, order)
+    assert s.rate == 22050 and len(s.samples) == 400
+    assert np.allclose(s.samples[::200], (1 / 8, 3 / 8))
+    assert np.allclose(audio.read_music(whole).samples[::200], (1 / 8, 2 / 8, 3 / 8)), "without a map one after the other"
+    assert len(audio.read_music(piece(22050, 1), seconds=1).samples) == 22050
+    with pytest.raises(archive.FormatError):
+        audio.read_music(b"nothing", None)
+
+
+@pytest.mark.parametrize("what", ["bank", "music"])
+def test_damaged_sound(what):
+    parts = piece(100, 1), piece(60, 2)
+    whole = bnk([wave(400), (dict(rate=22050, codec=7, frames=56), bytes(30))]) if what == "bank" else b"".join(parts)
+    order = pfd([0, len(parts[0])], [[(0, 127, 1)], []])
+    dice = np.random.default_rng(6)
+    for k in range(300):
+        bad, table = bytearray(whole), bytearray(order)
+        if k % 3 == 0:
+            bad = bad[:int(dice.integers(len(bad)))]
+        for at in dice.integers(0, min(len(bad), 220), 3) if len(bad) else ():
+            bad[at] = int(dice.integers(256))
+        table[int(dice.integers(len(table)))] = int(dice.integers(256))
+        try:
+            some = audio.read_bank(bytes(bad)).values() if what == "bank" else [audio.read_music(bytes(bad), bytes(table) if k % 2 else None)]
+            for s in some:
+                pack.pack_sound(s)
+        except archive.FormatError:
+            pass
+
+
+def test_packed_sounds():
+    s = audio.Sound(44100, (10, 150010), np.full(200000, .5, np.float32))
+    rate, data = pack.pack_sound(s)
+    assert rate == 44100 // 4 and len(data) // 2 <= 65000 and abs(len(data) // 2 - 150000 // 4) < 16
+    f = pack.pack_sounds({1: s, 8: s})
+    assert struct.unpack_from("<4sI", f) == (b"RLS1", 2)
+    k, rate, at, n = struct.unpack_from("<4I", f, 24)
+    assert (k, at % 4, at + n) == (8, 0, len(f))
+
+
+def test_ours():
+    ui = sound.ui()
+    table = np.frombuffer(ui, "<u4", 24, 104).reshape(-1, 2)
+    room = len(ui) - 256 - 512 * 256 * 2
+    assert (table[:, 1] > 0).all() and (table[:, 0] + table[:, 1] <= room).all() and (table[:, 1] // 2 <= 65000).all()
+
+
+# ------------------------------------------------------ horizon and lines
+HRZ2 = "/* a */ 1 1 2000 45 0 -20 400 50 10 20 30 0 0 0 0"
+HRZ3 = """/* r,g,b value at top of Gourad shaded SKY */
+10,20,30
+/* r,g,b values for base of Gourad shaded SKY */
+100,100,100
+200,120,140
+/* The radius of the horizon */
+1000
+/* The angle of rotation */
+90
+/* How high in the air the base of it is */
+-50
+/* Top of horizon pixmap */
+350
+/* Bottom of horizon pixmap */
+-50
+"""
+INI4 = """[strip]
+hrzfRadius=1000
+hrzBottomYOff=0
+hrzPmxTop=300
+hrzPmxBottom=-100
+hrzAngle=0.25
+hrzMirror=1
+hrzSkyTopColor=[1,2,3]
+hrzSunColor=[100,100,100]
+hrzOppositeSunColor=[200,200,200]
+"""
+
+
+@pytest.mark.parametrize("kind", [2, 3, 4])
+def test_horizon(tmp_path, kind):
+    write(tmp_path / "ring", kind)
+    eight = [f"{i:04d}" for i in range(9)]
+    if kind == 2:
+        (tmp_path / "ring" / "loop.hrz").write_text(HRZ2)
+        (tmp_path / "ring" / "loop0.qfs").write_bytes(refpack(fsh(eight)))
+    elif kind == 3:
+        (tmp_path / "ring" / "3TR09.HRZ").write_text(HRZ3)
+        (tmp_path / "ring" / "TR090.QFS").write_bytes(refpack(fsh(eight)))
+        (tmp_path / "ring" / "SKY.FSH").write_bytes(fsh(("CLDD", "XXXX")))
+    else:
+        (tmp_path / "ring" / "TR0.INI").write_text(INI4)
+        (tmp_path / "ring" / "SKY.QFS").write_bytes(refpack(fsh([f"HDC{i}" for i in range(8)] + ["CLDD"])))
+    (name, path), = make.find_tracks(str(tmp_path))
+    t = tracks.load(path, name)
+    s = t.around
+    assert s and len(s.panels) == {2: 16, 3: 8, 4: 16}[kind] and (s.clouds is not None) == (kind > 2)
+    assert np.allclose((s.low, s.high, s.angle), {2: (.09, .19, math.pi / 4), 3: (-.1, .3, math.pi / 2), 4: (-.1, .3, math.pi / 2)}[kind])
+    assert t.sky == s.colours and s.colours[0] == {2: (10, 20, 30), 3: (10, 20, 30), 4: (1, 2, 3)}[kind]
+    data = pack.pack_track(t)
+    assert data[:4] == b"RLT2"
+    first, n = struct.unpack_from("<2H", data, 100)
+    assert n == len(s.panels) and first == 1
+
+
+def test_a_track_without_its_horizon(tmp_path):
+    write(tmp_path / "ring", 3)
+    (tmp_path / "ring" / "3tr09.hrz").write_text("/* The radius of the horizon */ nothing")
+    (_, path), = make.find_tracks(str(tmp_path))
+    assert tracks.load(path, "X").around is None
+
+
+@pytest.mark.parametrize("kind", [3, 4])
+def test_lines_on_the_road(tmp_path, monkeypatch, kind):
+    """they lie on the road with the pictures of the game, a little higher"""
+    here = sys.modules[__name__]
+    if kind == 4:
+        whole = frd4()
+        at = 36 + STEPS * tracks.VROAD4.itemsize
+        heads = np.frombuffer(whole, tracks.HEAD4, N, at).copy()
+        out, a = b"", at + heads.nbytes
+        for b in range(N):
+            v, q = grid(b)
+            n = len(v) * 16 + 24 + 2 * len(q) * tracks.POLY4.itemsize
+            line = np.zeros(1, tracks.POLY4)
+            line["v"], line["tex"] = q[0], 1
+            heads[b]["sz"][6] = 1
+            out += whole[a:a + n] + line.tobytes()
+            a += n
+        data = whole[:at] + heads.tobytes() + out + whole[a:]
+        monkeypatch.setattr(here, "frd4", lambda: data)
+    else:
+        whole, polys = frd3(), np.zeros(1, tracks.POLY3)
+        tail = 4 + tracks.TEX3.itemsize
+        polys["v"], polys["tex"] = grid(0)[1][0], 1
+        tex = np.zeros(2, tracks.TEX3)
+        tex["uv"], tex["lane"][1], tex["qfs"][1] = tracks.CORNERS, 1, 1
+        some, at = b"", len(whole) - tail - 4 * (4 * N + 1)
+        size = 5 * 4 + 2 * (8 + 32 * tracks.POLY3.itemsize) + 16
+        assert at - N * size > 0
+        for b in range(N):
+            p = whole[at - (N - b) * size:at - (N - b - 1) * size]
+            some += p[:-20] + struct.pack("<II", 1, 1) + polys.tobytes() + p[-16:]           # the last list was empty
+        data = whole[:at - N * size] + some + bytes(4 * (4 * N + 1)) + struct.pack("<I", 2) + tex.tobytes()
+        monkeypatch.setattr(here, "frd3", lambda: data)
+    write(tmp_path / "gamedata" / "tracks" / "ring", kind)
+    (tmp_path / "gamedata" / "render" / "pc").mkdir(parents=True)
+    (tmp_path / "gamedata" / "render" / "pc" / "SFX.FSH").write_bytes(fsh(("lin0", "lin1")))
+    (_, path), = make.find_tracks(str(tmp_path))
+    t = tracks.load(path, "X")
+    assert len(t.flat) >= 1
+    for b in t.blocks:
+        on = np.isin(b.high.tex, list(t.flat))
+        assert on.sum() == 1 and np.allclose(b.verts[b.high.v[on]][..., 1], 5.04, atol=.005)
+        assert t.textures[b.high.tex[on][0]][3, 3, 1] == 255, "the green one, lin1"
+    assert struct.unpack_from("<I", pack.pack_track(t), 16)[0] == 2
+
+
+def test_front_and_back_of_a_sign():
+    v = np.array(((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)), np.float32)
+    p = np.zeros(2, tracks.POLY3)
+    p["v"] = (0, 1, 2, 3), (1, 0, 3, 2)
+    w, light, q = tracks._apart(v, np.zeros((4, 3)), p)
+    assert len(w) == len(light) == 12
+    a, b = w[q["v"][0]], w[q["v"][1]]
+    assert np.allclose(a[:, 2], -a[0, 2]) or np.allclose(a[:, 2], a[0, 2])
+    assert np.allclose(np.abs(a[:, 2] - b[:, 2]), .04)
+    assert tracks._apart(v, np.zeros((4, 3)), p[:1])[0] is v
+
+
+# --------------------------------------------------------------- together
+def test_kinds_of_cars(tmp_path):
+    for way in ("carmodel/fast", "carmodel/traffic/van", "carmodel/pursuit/unit", "carmodel/traffic/cop1"):
+        (tmp_path / way).mkdir(parents=True)
+        (tmp_path / way / "car.viv").write_bytes(viv({"car.fce": fce(False), "car00.tga": tga(128), "car.bnk": bnk([wave(400), wave(600)])}))
+    assert {n: k for n, _, k in cars.find(str(tmp_path))} == {"fast": "c", "van": "v", "unit": "p", "cop1": "p"}
+    names = make.build(str(tmp_path / "out"), [str(tmp_path)], lambda s: None)
+    c, v, p = len(own.CARS), len(own.TRAFFIC), len(own.POLICE)
+    assert {f"CAR{c:02d}.BIN", f"ENG{c:02d}.BIN", f"CIVIL{v:02d}.BIN", f"POLICE{p + 1:02d}.BIN"} <= set(names)
+    data = (tmp_path / "out" / f"ENG{c:02d}.BIN").read_bytes()
+    assert data[:8] == b"RLS1\x02\0\0\0"
+
+
+def test_sounds_and_songs_of_a_game(tmp_path):
+    sfx = tmp_path / "gamedata" / "audio" / "sfx"
+    sfx.mkdir(parents=True)
+    write(tmp_path / "gamedata" / "tracks" / "trk009", 3)
+    (sfx / "TRAM09.bnk").write_bytes(bnk([wave(100), wave(900), wave(2000, False)]))
+    (sfx / "SIREN.BNK").write_bytes(bnk([wave(800)]))
+    (sfx / "cnteng.bnk").write_bytes(bnk([wave(300, False)] * 3))         # the last word is missing
+    (tmp_path / "gamedata" / "song.mus").write_bytes(piece(100, 1))
+    (tmp_path / "gamedata" / "SONG.MAP").write_bytes(pfd([0], [[]]))
+    (tmp_path / "gamedata" / "other.asf").write_bytes(piece(100, 1))
+    (tmp_path / "gamedata" / "bad.asf").write_bytes(b"SCHl")
+    said = []
+    names = make.build(str(tmp_path / "out"), [str(tmp_path)], said.append)
+    n, m = len(own.THEMES), len(sound.SONGS)
+    assert {f"AMB{n:02d}.BIN", "SOUNDS.BIN", f"SONG{m:02d}.BIN", f"SONG{m + 1:02d}.BIN"} <= set(names) and f"SONG{m + 2:02d}.BIN" not in names
+    assert any(s.startswith("BAD: left out") for s in said)
+    f = (tmp_path / "out" / "SOUNDS.BIN").read_bytes()
+    assert struct.unpack_from("<2I", f, 4) == (1, 8), "only the siren"
+    f = (tmp_path / "out" / f"AMB{n:02d}.BIN").read_bytes()
+    assert struct.unpack_from("<2I", f, 4) == (1, 15) and struct.unpack_from("<I", f, 20)[0] == 2 * (675 // 16 * 16)
+    assert (tmp_path / "out" / f"SONG{m:02d}.BIN").read_bytes()[:4] == b"RLM1"
+
+
 def test_own_content_and_the_rest_together(tmp_path):
     for kind in (2, 3, 4):
         write(tmp_path / "in" / str(kind), kind)
@@ -347,4 +627,5 @@ def test_own_content_and_the_rest_together(tmp_path):
     n = len(own.THEMES) + 3
     assert f"TRACK{n - 1:02d}.BIN" in names and f"TRACK{n:02d}.BIN" not in names and any("left out" in s for s in said)
     cat = (tmp_path / "out" / "CATALOG.BIN").read_bytes()
-    assert struct.unpack_from("<II", cat, 4) == (n, len(own.CARS)) and len(cat) == 32 + 196 * n + 80 * len(own.CARS)
+    c, v, p, m = len(own.CARS), len(own.TRAFFIC), len(own.POLICE), len(sound.SONGS)
+    assert cat[:4] == b"RLK2" and struct.unpack_from("<5I", cat, 4) == (n, c, v, p, m) and len(cat) == 32 + 196 * n + 80 * (c + v + p) + 48 * m

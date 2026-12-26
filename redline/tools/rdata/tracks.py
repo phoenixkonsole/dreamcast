@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import os
+import re
 import struct
 
 import numpy as np
 
+from . import audio, sky
 from .archive import FormatError, read_fsh
 from .scene import Block, Quads, Track
 
@@ -139,6 +141,49 @@ def _quads3(p, tex, ntex, mirror=False):
     return Quads(p["v"][ok].astype(int), t["qfs"][ok].astype(int), uv)
 
 
+def _lift(b, verts, light, q, up=.04):
+    """lines on the road: with corners of their own a little above it"""
+    if len(q.v):
+        used, index = np.unique(q.v, return_inverse=True)
+        at = b.verts(verts[used] + np.array((0, up, 0), np.float32), light[used])
+        q = Quads(index.reshape(-1, 4) + at, q.tex, q.uv)
+        b.high.append(q)
+        b.low.append(q)
+
+
+def _apart(v, light, p, by=.02):
+    """the front and the back of a sign lie in one place: each a little to the side it is seen from"""
+    places, twins = {}, set()
+    for i, q in enumerate(p["v"]):
+        if q.max() < len(v):
+            places.setdefault(tuple(sorted(map(tuple, np.rint(np.nan_to_num(v[q]).clip(-1e6, 1e6) * 20).astype(int)))), []).append(i)
+    for some in places.values():
+        n = [np.cross(v[q[1]] - v[q[0]], v[q[2]] - v[q[0]]) for q in p["v"][some]]
+        for a in range(len(some)):
+            for b in range(a):
+                if n[a] @ n[b] < 0:
+                    twins |= {some[a], some[b]}
+    if not twins:
+        return v, light, p
+    p, more, shine = p.copy(), [v], [light]
+    for k, i in enumerate(sorted(twins)):
+        c = v[p["v"][i]]
+        n = np.cross(c[1] - c[0], c[2] - c[0])
+        more.append(c - n / (np.linalg.norm(n) + 1e-9) * by)
+        shine.append(light[p["v"][i]])
+        p["v"][i] = len(v) + 4 * k + np.arange(4)
+    return np.concatenate(more).astype(np.float32), np.concatenate(shine), p
+
+
+def _add_lines(pics, marks):
+    """behind the pictures of the track: number of the first, None if there are none"""
+    if not any(m is not None for m in marks):
+        return None
+    first = len(pics)
+    pics += [m if m is not None else np.zeros((8, 8, 4), np.uint8) for m in marks]
+    return first
+
+
 def col_blocks(data: bytes) -> dict:
     """number -> (records, position of the first)"""
     if data[:4] != b"COLL" or struct.unpack_from("<I", data, 4)[0] != 11:
@@ -155,8 +200,9 @@ VROAD2 = np.dtype([("at", "<i4", 3), ("normal", "i1", 3), ("ahead", "i1", 3), ("
                    ("u", "<u2"), ("lw", "<u2"), ("rw", "<u2"), ("crash", "<u2"), ("u2", "<u4")])
 
 
-def load3(frd: bytes, col: bytes, qfs: bytes, name: str) -> Track:
-    pics = read_fsh(qfs)
+def load3(frd: bytes, col: bytes, qfs: bytes, name: str, marks=()) -> Track:
+    pics = [p.rgba for p in read_fsh(qfs)]
+    ntex, line = len(pics), _add_lines(pics, marks)
     r = Reader(frd, 28)
     n = r.u32() + 1
     if not 1 <= n <= 500:
@@ -173,20 +219,28 @@ def load3(frd: bytes, col: bytes, qfs: bytes, name: str) -> Track:
         b.verts(verts, _light(light))
         lists, objects = polys[i]
         for k in (4, 5):
-            b.high.append(_quads3(lists[k], tex, len(pics)))
+            b.high.append(_quads3(lists[k], tex, ntex))
         b.road.append(b.high[0])
         for k in (0, 1):
-            b.low.append(_quads3(lists[k], tex, len(pics)))
+            b.low.append(_quads3(lists[k], tex, ntex))
+        if line is not None:
+            p = lists[6][(lists[6]["tex"] < len(tex)) & (lists[6]["v"].max(1, initial=0) < len(verts))]
+            t = tex[p["tex"]]
+            on = (t["lane"] != 0) & (t["qfs"] < len(marks))
+            p, t = p[on], t[on]
+            _lift(b, verts, _light(light), Quads(p["v"].astype(int), line + t["qfs"].astype(int), np.clip(np.nan_to_num(t["uv"]), -8, 8).astype(np.float32)))
         for o in objects:
-            b.high.append(_quads3(o, tex, len(pics)))
+            b.high.append(_quads3(o, tex, ntex))
             b.low.append(b.high[-1])
         # four groups for each block; the one after the last belongs to all
         for group in extra[4 * i:4 * i + 4] + (extra[-1:] if i == n - 1 else []):
             for v, l, p in group:
-                b.high.append(_quads3(p, tex, len(pics), True).moved(b.verts(v, _light(l))))
+                v, l, p = _apart(v, l, p)
+                b.high.append(_quads3(p, tex, ntex, True).moved(b.verts(v, _light(l))))
                 b.low.append(b.high[-1])
         blocks.append(b.block(len(pics)))
-    return Track(name, [p.rgba for p in pics], blocks, road["at"] * FIX, road["right"][:, :3] / 128, road["lw"] * FIX, road["rw"] * FIX, node_block)
+    return Track(name, pics, blocks, road["at"] * FIX, road["right"][:, :3] / 128, road["lw"] * FIX, road["rw"] * FIX, node_block,
+                 flat=set() if line is None else set(range(line, len(pics))))
 
 
 # ----------------------------------------------------------- fourth game
@@ -225,8 +279,9 @@ def _objects4(r: Reader, n: int):
     return out
 
 
-def load4(frd: bytes, qfs: bytes, name: str) -> Track:
-    pics = [p for p in read_fsh(qfs) if not any("<mirrored>" in t for t in p.texts)]
+def load4(frd: bytes, qfs: bytes, name: str, marks=()) -> Track:
+    pics = [p.rgba for p in read_fsh(qfs) if not any("<mirrored>" in t for t in p.texts)]
+    line = _add_lines(pics, marks)
     r = Reader(frd, 28)
     n, nroad = r.u32() + 1, r.u32()
     if not 1 < n <= 500 or (nroad + 7) // 8 != n:
@@ -241,18 +296,22 @@ def load4(frd: bytes, qfs: bytes, name: str) -> Track:
         b.high += [lists[k] for k in (4, 5, 7, 8, 9, 10)]
         b.road.append(lists[4])
         b.low += [lists[k] for k in (0, 1, 7, 8, 9, 10)]
+        if line is not None:
+            q = _check(lists[6], nv, len(marks))
+            _lift(b, verts, _light(light), Quads(q.v, q.tex + line, q.uv))
         for k in h["nobj"][:, 0]:
             _add4(b, _objects4(r, int(k)))
         builders.append(b)
     for _ in range(2):
         for o in _objects4(r, r.u32()):         # belong to the nearest block
             _add4(builders[int(np.argmin(((heads["centre"] - o[3]) ** 2).sum(1)))], [o])
-    return Track(name, [p.rgba for p in pics], [b.block(len(pics)) for b in builders], road["at"].astype(float), road["right"].astype(float),
-                 road["lw"].astype(float), road["rw"].astype(float), np.arange(nroad) // 8)
+    return Track(name, pics, [b.block(len(pics)) for b in builders], road["at"].astype(float), road["right"].astype(float),
+                 road["lw"].astype(float), road["rw"].astype(float), np.arange(nroad) // 8, flat=set() if line is None else set(range(line, len(pics))))
 
 
 def _add4(b, objects):
     for v, l, p, _ in objects:
+        v, l, p = _apart(v, l, p)
         b.high.append(_quads4(p).moved(b.verts(v, _light(l))))
         b.low.append(b.high[-1])
 
@@ -426,16 +485,41 @@ def _brighten(t: Track):
         t.textures = [np.dstack((255 * (p[:, :, :3] / 255) ** (1 / gain ** .75), p[:, :, 3])).astype(np.uint8) for p in t.textures]
 
 
+def _ambience(path: str):
+    """what is heard beside the track: the longest loop of its bank"""
+    m = re.search(r"\d+", os.path.basename(os.path.dirname(path)))
+    folder = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(path))))
+    if not m:
+        return None
+    for way in (("audio", "sfx"), ("Audio", "SFX")):
+        for name in (f"TRAM{int(m[0]):02d}.bnk", f"tram{int(m[0]):02d}.bnk", f"TRAM{int(m[0]):02d}.BNK"):
+            p = os.path.join(folder, *way, name)
+            if os.path.isfile(p):
+                loops = [s for s in audio.read_bank(_read(p)).values() if s.loop]
+                return max(loops, key=lambda s: s.loop[1] - s.loop[0], default=None)
+    return None
+
+
 def load(path: str, name: str) -> Track:
     kind = generation(path)
+    marks = sky.lines(path) if kind in (3, 4) else []
     if kind == 2:
         t = load2(_read(path), _read(_beside(path, ".col")), _read(_picture_file(path)), name)
     elif kind == 3:
-        t = load3(_read(path), _read(_beside(path, ".col")), _read(_picture_file(path)), name)
+        t = load3(_read(path), _read(_beside(path, ".col")), _read(_picture_file(path)), name, marks)
     elif kind == 4:
-        t = load4(_read(path), _read(_picture_file(path)), name)
+        t = load4(_read(path), _read(_picture_file(path)), name, marks)
     else:
         raise FormatError(f"{os.path.basename(path)} is not a known track")
     t.origin = f"FORMAT {kind}"
     _brighten(t)
+    try:                                        # a track without them is a track as well
+        t.around = sky.sky4(path) if kind == 4 else (sky.sky2 if kind == 2 else sky.sky3)(path, read_fsh(_read(_picture_file(path))))
+        t.sky = t.around.colours
+    except (FormatError, ValueError, OSError):
+        pass
+    try:
+        t.sound = _ambience(path)
+    except (FormatError, OSError):
+        pass
     return t

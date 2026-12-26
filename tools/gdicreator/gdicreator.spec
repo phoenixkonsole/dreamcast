@@ -35,7 +35,7 @@ datas += [(os.path.join(here, "resources", "sam", f), os.path.join("resources", 
 datas += [(os.path.join(here, "resources", "rtcw", f), os.path.join("resources", "rtcw")) for f in ("1ST_READ.BIN", "IP.BIN")]
 datas += [(os.path.join(here, "resources", "et", f), os.path.join("resources", "et")) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.et", "etdata.convert", "etdata.level", "etdata.simpler"]
-hidden += ["creator.rtcw", "rtcwdata.convert", "rtcwdata.split", "rtcwdata.unwise"]
+hidden += ["creator.rtcw", "rtcwdata.convert", "rtcwdata.order", "rtcwdata.split", "rtcwdata.unwise"]
 datas += [(os.path.join(here, "resources", "renegade", f), os.path.join("resources", "renegade")) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.renegade", "rendata"]
 hidden += ["rendata." + f[:-3] for f in os.listdir(os.path.join(renegade, "rendata")) if f.endswith(".py") and f != "__init__.py"]

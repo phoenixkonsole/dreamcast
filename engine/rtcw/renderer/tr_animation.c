@@ -103,7 +103,7 @@ static mdsSlot_t mdsSlots[MDS_SLOTS];
 #define MDS_BLOCKS 128
 #define MDS_MEMORY ( 128 * 1024 )
 #define SLOW_BLOCKS 512
-#define SLOW_MEMORY ( 1024 * 1024 )
+#define SLOW_MEMORY ( 1280 * 1024 )
 #define MDS_AHEAD ( 32 * 1024 )
 #define CHUNK ( 16 * 1024 )
 #define CHUNK_MORE 4096      // the largest piece that may begin at the end of a chunk
@@ -114,19 +114,56 @@ static mdsBlock_t mdsBlocks[MDS_BLOCKS], slowBlocks[SLOW_BLOCKS];
 static mdsRing_t mdsRing = { mdsBlocks, MDS_BLOCKS, MDS_MEMORY }, slowRing = { slowBlocks, SLOW_BLOCKS, SLOW_MEMORY };
 static byte mdsPieces[MDS_MEMORY] __attribute__( ( aligned( 4 ) ) );
 static byte *slowPieces;
-static int mdsFileCount;
+static int mdsFileCount, chunksRead;
+#define CHUNKS_ALL ( 160 * 1024 )
+/* In the game another thread reads movements, see R_HoldFrames(). */
+int RT_DiscRead( void *archive, int at, void *data, int size );
+void RT_ReadSoon( void );
+void RT_ReadWait( void );
+static struct { volatile int state; void *archive; int file, offset, size, first, blocks; const int *table; } moves;    // 1 = for the thread, 2 = done, 3 = failed
+static byte movesData[MDS_AHEAD + 4096] __attribute__( ( aligned( 32 ) ) );
+static struct { const mdsHeader_t *header; short legs, torso; } hold[MAX_GENTITIES];
+void R_MovesRead( void ) {
+	int skip = moves.offset & 2047, size = ( skip + moves.size + 2047 ) & ~2047;
+	if ( moves.state == 1 ) {
+		moves.state = RT_DiscRead( moves.archive, moves.offset - skip, movesData, size ) == size ? 2 : 3;
+	}
+}
 /* a new level may put another model at the same place */
 void R_MDSForget( void ) {
 	if ( !slowPieces ) {
 		slowPieces = RT_SlowAlloc( SLOW_PIECES, SLOW_MEMORY );
 	}
+	while ( moves.state == 1 ) { RT_ReadWait(); }
+	moves.state = 0;
+	memset( hold, 0, sizeof( hold ) );
 	memset( mdsSlots, 0, sizeof( mdsSlots ) );
+	chunksRead = 0;
 	mdsFileCount = mdsRing.count = mdsRing.next = slowRing.count = slowRing.next = 0;
 }
 /* The blocks of a model are in a file .mdp. This memory has those that were needed lately: a ring, the
  * new ones overwrite the oldest. Behind it is a larger ring in the memory of the graphics chip. */
 qboolean FS_StoredFile( const char *name, void **archive, int *offset );
 qboolean FS_ReadStored( void *archive, int offset, void *buffer, int len );
+extern int rt_discFor;
+static qboolean R_ReadStored( int file, int offset, void *to, int size ) {
+	qboolean ok;
+	rt_discFor = 1;
+	ok = FS_ReadStored( mdsFiles[file].archive, mdsFiles[file].offset + offset, to, size );
+	rt_discFor = 0;
+	return ok;
+}
+static const void *R_ChunkPiece( int file, int offset, int size );
+/* A flag in the wind needs all of its pieces again and again: they are read together with the level. */
+static void R_ReadChunks( int file, int size ) {
+	int at, all = ( size + CHUNK - 1 ) / CHUNK * ( CHUNK + CHUNK_MORE );
+	if ( slowPieces && size <= CHUNKS_ALL && chunksRead + all <= SLOW_MEMORY * 3 / 4 ) {
+		chunksRead += all;
+		for ( at = 0; at < size; at += CHUNK ) {
+			R_ChunkPiece( file, at, 4 );
+		}
+	}
+}
 /* returns the number of the file or -1 */
 int R_OpenPieces( const void *header, const char *name ) {
 	char part[MAX_QPATH];
@@ -137,6 +174,9 @@ int R_OpenPieces( const void *header, const char *name ) {
 		return -1;
 	}
 	mdsFiles[mdsFileCount].header = header;
+	if ( *(const int *)header != MDS_IDENT ) {
+		R_ReadChunks( mdsFileCount, ri.FS_ReadFile( part, NULL ) );
+	}
 	return mdsFileCount++;
 }
 static mdsBlock_t *R_RingFind( mdsRing_t *r, int file, int offset ) {
@@ -184,7 +224,7 @@ static const void *R_ChunkPiece( int file, int offset, int size ) {
 		to = mdsPieces + R_RingAdd( &mdsRing, -1, 0, CHUNK + CHUNK_MORE );
 		mdsRing.count--;        // only on the way
 		mdsRing.next = to - mdsPieces;
-		if ( !FS_ReadStored( mdsFiles[file].archive, mdsFiles[file].offset + number * CHUNK, to, CHUNK + CHUNK_MORE ) ) {
+		if ( !R_ReadStored( file, number * CHUNK, to, CHUNK + CHUNK_MORE ) ) {
 			return NULL;        // the end of the archive
 		}
 		rt_piecesRead++;
@@ -214,7 +254,7 @@ static const void *R_ReadPiece( int file, int offset, int size ) {
 		return to;
 	}
 	start = ri.Milliseconds();
-	if ( !FS_ReadStored( mdsFiles[file].archive, mdsFiles[file].offset + offset, to, size ) ) {
+	if ( !R_ReadStored( file, offset, to, size ) ) {
 		ri.Error( ERR_DROP, "R_Piece: read error" );
 	}
 	start = ri.Milliseconds() - start;
@@ -246,7 +286,7 @@ static const byte *R_MDSBlock( const mdsHeader_t *header, int num ) {
 		}
 		if ( last > num + 1 ) {
 			at = R_RingAdd( &mdsRing, i, table[num], table[last] - table[num] );
-			if ( !FS_ReadStored( mdsFiles[i].archive, mdsFiles[i].offset + table[num], mdsPieces + at, table[last] - table[num] ) ) {
+			if ( !R_ReadStored( i, table[num], mdsPieces + at, table[last] - table[num] ) ) {
 				ri.Error( ERR_DROP, "R_MDSBlock: read error" );
 			}
 			rt_piecesRead++;
@@ -261,6 +301,81 @@ static const byte *R_MDSBlock( const mdsHeader_t *header, int num ) {
 		}
 	}
 	return R_ReadPiece( i, table[num], table[num + 1] - table[num] );
+}
+/* is the block of this picture in the memory, or can it get there soon? */
+static qboolean R_HaveFrame( const mdsHeader_t *header, int num ) {
+	const int *table = (const int *)( (const byte *)header + header->ofsFrames );
+	int i, k;
+	if ( moves.state >= 2 ) {
+		const byte *data = movesData + ( moves.offset & 2047 );
+		for ( k = moves.first + moves.blocks - 1; k >= moves.first && moves.state == 2; k-- ) {
+			int size = moves.table[k + 1] - moves.table[k];
+			if ( !R_RingFind( &slowRing, moves.file, moves.table[k] ) ) {
+				RT_SlowWrite( slowPieces + R_RingAdd( &slowRing, moves.file, moves.table[k], size ), data + moves.table[k] - moves.table[moves.first], size );
+			}
+		}
+		moves.state = 0;
+	}
+	for ( i = 0; i < MDS_SLOTS; i++ ) {
+		if ( mdsSlots[i].header == header && mdsSlots[i].num == num ) {
+			return qtrue;
+		}
+	}
+	for ( i = 0; i < mdsFileCount && mdsFiles[i].header != header; i++ ) { }
+	k = num >> 4;
+	if ( i == mdsFileCount || num < 0 || num >= header->numFrames || !slowPieces || R_RingFind( &mdsRing, i, table[k] ) || R_RingFind( &slowRing, i, table[k] ) ) {
+		return qtrue;
+	}
+	if ( !moves.state ) {
+		int last = k + 1, blocks = ( header->numFrames + 15 ) >> 4;
+		while ( last < blocks && last < k + 6 && table[last + 1] - table[k] <= MDS_AHEAD && !R_RingFind( &slowRing, i, table[last] ) ) {
+			last++;
+		}
+		if ( table[last] - table[k] > MDS_AHEAD ) {
+			return qtrue;           // nobody waits for it, but it does not fit
+		}
+		moves.archive = mdsFiles[i].archive;
+		moves.file = i;
+		moves.table = table;
+		moves.first = k;
+		moves.blocks = last - k;
+		moves.offset = mdsFiles[i].offset + table[k];
+		moves.size = table[last] - table[k];
+		moves.state = 1;
+		rt_piecesRead++;
+		RT_ReadSoon();
+	}
+	return qfalse;
+}
+static void R_HoldFrame( const mdsHeader_t *header, qboolean known, short *last, int *old, int *now ) {
+	qboolean a = R_HaveFrame( header, *now ), b = *old == *now ? a : R_HaveFrame( header, *old );
+	if ( a ) {
+		if ( !b ) { *old = *now; }
+	} else if ( b ) {
+		*now = *old;
+	} else if ( known ) {
+		int i;
+		if ( !R_HaveFrame( header, *last ) ) {      // nobody has seen it for a while: any that another figure has now
+			for ( i = 0; i < MDS_SLOTS && mdsSlots[i].header != header; i++ ) { }
+			if ( i == MDS_SLOTS ) { return; }
+			*last = mdsSlots[i].num;
+		}
+		*old = *now = *last;
+	}
+	*last = *now;
+}
+/* A figure begins a movement that is still on the disc. A drive needs up to a third of a second for
+ * that: the figure stays as it was until then, and the game goes on. */
+void R_HoldFrames( qhandle_t handle, int entity, int *oldLegs, int *legs, int *oldTorso, int *torso ) {
+	model_t *m = R_GetModelByHandle( handle );
+	qboolean known;
+	if ( !m || m->type != MOD_MDS || m->mds->version == MDS_VERSION || entity < 0 || entity >= MAX_GENTITIES ) {
+		return;
+	}
+	known = hold[entity].header == m->mds;
+	hold[entity].header = m->mds;
+	R_HoldFrame( m->mds, known, &hold[entity].legs, oldLegs, legs );
+	R_HoldFrame( m->mds, known, &hold[entity].torso, oldTorso, torso );
 }
 static mdsFrame_t *R_MDSFrame( const mdsHeader_t *header, int num ) {
 	static int now;

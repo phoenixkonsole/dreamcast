@@ -1,4 +1,4 @@
-"""Redline Atlas, the racing game in redline/, with tracks and cars from games the player has.
+"""Redline Atlas, the racing game in redline/, with tracks, cars, sounds and music from games the player has.
 
 (c) 2026 Pascal Papara. Licensed under the GPL v3 like the program.
 
@@ -24,12 +24,13 @@ if not FROZEN:
 NAME = "Redline Atlas"
 FOLDER = os.path.join(RESOURCES, "redline")
 NOTE = b"Redline Atlas for Dreamcast. With tracks or cars of another game on it: do not distribute.\r\n"
-KINDS = (".trk", ".col", ".frd", ".qfs", ".fsh", ".viv", ".geo")
+KINDS = (".trk", ".col", ".frd", ".qfs", ".fsh", ".viv", ".geo", ".hrz", ".ini", ".bnk", ".mus", ".map", ".lin", ".asf")
+COMMON = ("UI.BIN", "MUSIC.BIN", "CHASE.BIN")
 MOST = 1 << 30                          # bytes to unpack
 
 
 def _zips(path: str) -> list[str]:
-    """archives with tracks or cars, in the folder itself"""
+    """archives with tracks, cars or music, in the folder itself"""
     if os.path.isfile(path):
         names = [path]
     else:
@@ -39,7 +40,7 @@ def _zips(path: str) -> list[str]:
         if name.lower().endswith(".zip"):
             try:
                 with zipfile.ZipFile(name) as z:
-                    if any(n.lower().endswith((".trk", ".frd", ".viv", ".geo")) for n in z.namelist()):
+                    if any(n.lower().endswith((".trk", ".frd", ".viv", ".geo", ".mus", ".asf")) for n in z.namelist()):
                         out.append(name)
             except (OSError, zipfile.BadZipFile):
                 continue
@@ -106,7 +107,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
                 folders.append(source)
         text = tr("Converting tracks and cars")
         names = make.build(data, folders, line, lambda part: step(.05 + .85 * part, text))
-        files = {n: os.path.join(data, n) for n in names} | {n: os.path.join(FOLDER, n) for n in ("UI.BIN", "MUSIC.BIN")}
+        files = {n: os.path.join(data, n) for n in names} | {n: os.path.join(FOLDER, n) for n in COMMON}
         with open(os.path.join(FOLDER, "1ST_READ.BIN"), "rb") as f:
             boot = f.read()
         with open(os.path.join(FOLDER, "IP.BIN"), "rb") as f:

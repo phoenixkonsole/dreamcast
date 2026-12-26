@@ -31,6 +31,16 @@ class Quads:
 
 
 @dataclass
+class Sky:
+    panels: list                            # RGBA, side by side round the track, holes show the sky
+    clouds: np.ndarray | None               # grey on black
+    low: float                              # height of the lower and the upper edge over distance
+    high: float
+    angle: float                            # where the first one begins, clockwise from +z
+    colours: tuple                          # zenith, horizon
+
+
+@dataclass
 class Block:
     verts: np.ndarray                       # (n, 3)
     cols: np.ndarray                        # (n, 3) uint8, light
@@ -52,6 +62,9 @@ class Track:
     sky: tuple = ((58, 112, 190), (196, 214, 228))      # zenith, horizon
     origin: str = ""                        # shown in the menu
     rough: np.ndarray | None = None         # (n, 9) off the road, None: from the colours of the ground
+    around: Sky | None = None
+    flat: set = field(default_factory=set)  # textures that lie on the road
+    sound: object = None                    # audio.Sound: what is heard all the time
 
 
 @dataclass
@@ -74,3 +87,5 @@ class Car:
     accel: float = 7.0                      # m/s2 from standstill
     grip: float = 1.0
     origin: str = ""
+    engine: tuple = ()                      # audio.Sound: with and without gas
+    lightbar: bool = False

@@ -2320,7 +2320,14 @@ void frame(const Game &g) {
     stats.part[SEND] = unsigned(timer_us_gettime64() - ready);
     stats.buildUs = unsigned(built - begin + (timer_us_gettime64() - ready));
     stats.waitUs = unsigned(ready - built);
-    if (adapt) ease = clamp(ease + (stats.buildUs > (inTown ? 25500 : 28000) || stats.vertices > 28500 ? stats.vertices > 30500 ? -.15f : -.05f : stats.buildUs < (inTown ? 21500 : 23000) && stats.vertices < 25500 ? .01f : 0), .35f, 1);
+    if (adapt) {
+        const unsigned t = stats.buildUs;
+        const bool tight = t > (inTown ? 25500u : 28000u) || stats.vertices > 28500;
+        const float step = t > 32500 || stats.dropped ? -.3f : t > 30000 || stats.vertices > 29500 ? -.15f : tight ? -.05f : t < (inTown ? 21500u : 23000u) && stats.vertices < 25500 ? .01f : 0;
+        // Wo gleich viele Figuren auf einmal ins Bild kommen, fängt die Regelung nicht bei voller Feinheit an
+        const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
+        ease = clamp(ease + step, .35f, crowd ? .7f : 1);
+    }
 }
 
 static const char *const TEXTURES[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "ruiz", "rifle", "billboard", "smoke", "glow", "rift", "font", "foliage2", "shadow", "enemy", "hands", "things", "m60", "ak", "fire", "stone", "warrior", "warrior2", "priest", "knight", "norman", "artus", "morcant", "horse", "snow", "ice", "fir", "crowd", "shield", "man", "woman", "mabon", "merlin", "rubble", "house",

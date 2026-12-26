@@ -77,10 +77,6 @@ int   		s_paintedtime; 		// sample PAIRS
 // MAX_SFX may be larger than MAX_SOUNDS because
 // of custom player sounds
 #define		MAX_SFX			4096
-#ifdef RTCW_PORT	// 16 MB console
-#undef MAX_SFX
-#define MAX_SFX 640
-#endif
 sfx_t		s_knownSfx[MAX_SFX];
 int			s_numSfx = 0;
 
@@ -333,18 +329,6 @@ void S_DefaultSound( sfx_t *sfx ) {
 	
 	int		i;
 
-#ifdef RTCW_PORT
-	short buzz[512];
-	for ( i = 0; i < 512; i++ ) {
-		buzz[i] = i;
-	}
-	sfx->soundLength = 512;
-	sfx->soundChannels = 1;
-	sfx->soundCompressionMethod = 1;
-	sfx->soundData = NULL;
-	S_AdpcmEncodeSound( sfx, buzz );
-	return;
-#endif
 	sfx->soundLength = 512;
 	sfx->soundData = SND_malloc();
 	sfx->soundData->next = NULL;
@@ -406,14 +390,6 @@ sfxHandle_t S_Base_RegisterSound( const char *name, qboolean compressed ) {
 
 	sfx->inMemory = qfalse;
 	sfx->soundCompressed = compressed;
-#ifdef RTCW_PORT
-	if ( !SND_HasPlace() ) {        // later, when it is played
-		if ( FS_ReadFile( sfx->soundName, NULL ) <= 0 && sfx->soundName[0] != '*' ) {
-			return 0;               // the demo has not all of them
-		}
-		return sfx - s_knownSfx;
-	}
-#endif
 
 //	if (!compressed) {
 	S_memoryLoad( sfx );
@@ -996,9 +972,6 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 	}
 
 	if ( !sfx->soundLength ) {
-#ifdef RTCW_PORT
-		return;     // no reason to end the game
-#endif
 		Com_Error( ERR_DROP, "%s has length 0", sfx->soundName );
 	}
 
@@ -1081,9 +1054,6 @@ void S_Base_AddRealLoopingSound( int entityNum, const vec3_t origin, const vec3_
 	}
 
 	if ( !sfx->soundLength ) {
-#ifdef RTCW_PORT
-		return;     // no reason to end the game
-#endif
 		Com_Error( ERR_DROP, "%s has length 0", sfx->soundName );
 	}
 	VectorCopy( origin, loopSounds[entityNum].origin );
@@ -1594,19 +1564,6 @@ void S_Update_(void) {
 	if (op < ma) {
 		ma = op;
 	}
-#ifdef RTCW_PORT	// enough for a picture as slow as the slowest of the last seconds
-	{
-		static float slowest;
-		slowest = sane > slowest * 0.98f ? sane : slowest * 0.98f;
-		if ( slowest > 400 ) {
-			slowest = 400;
-		}
-		ma = ( 0.07f + slowest * 0.0015f ) * dma.speed;
-		if ( ma < s_mixahead->value * dma.speed ) {
-			ma = s_mixahead->value * dma.speed;
-		}
-	}
-#endif
 
 	// mix ahead of current position
 	endtime = s_soundtime + ma;
@@ -1674,11 +1631,9 @@ static void S_OpenBackgroundStream( const char *filename ) {
 		return;
 	}
 
-#ifndef RTCW_PORT	// convert.py makes them 11k mono
 	if(s_backgroundStream->info.channels != 2 || s_backgroundStream->info.rate != 22050) {
 		Com_Printf(S_COLOR_YELLOW "WARNING: music file %s is not 22k stereo\n", filename );
 	}
-#endif
 
 	Cvar_Set( "s_currentMusic", s_backgroundLoop ); //----(SA)	so the savegame will have the right music
 }

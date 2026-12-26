@@ -11,7 +11,7 @@ OUT  := ../build/spaltzeit
 RD   := $(OUT)/romdisk
 PK   := $(OUT)/pakete
 KAP  := 1
-SRC  := main game night valley ice city world render creature assets
+SRC  := main game night valley ice city world render creature assets music
 HDR  := $(wildcard src/*.h) src/town.inc
 OBJ  := $(SRC:%=$(OUT)/%.o)
 REST := $(filter-out $(OUT)/main.o,$(OBJ))
