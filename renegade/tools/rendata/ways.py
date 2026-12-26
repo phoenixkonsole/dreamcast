@@ -5,6 +5,8 @@ CELL  first node of the column, sorted; the columns lie in a grid, see WAYS
 GOAL  a byte for every node and goal: direction 0..7, 255 without a way
 WAYS  x0, y0, columns, rows, nodes, goals (s16)
 
+The same four tables with an R in front (RWAY, RNOD, RCEL, RGOA) are for vehicles.
+
 Directions: 0 = +x, then to the left in steps of 45 degrees.
 """
 import struct
@@ -71,27 +73,55 @@ class Ground:
         same = (f[1:, 0] == f[:-1, 0]) & (f[1:, 1] == f[:-1, 1]) & (f[:-1, 2] - f[1:, 2] < .3)
         self.half = f[np.concatenate([[True], ~same])]
 
-    def clear(self, x, y, z, wide=WIDE):
+    def clear(self, x, y, z, wide=WIDE, head=HEAD):
         """room for somebody with the feet here?"""
         ok = np.ones(len(x), bool)
         for dx, dy in [(0, 0)] + [(wide * np.cos(t), wide * np.sin(t)) for t in np.arange(8) * np.pi / 4]:
             i = np.floor((x + dx - self.low[0]) / FINE).astype(int).clip(0, self.size[0] - 1)
             j = np.floor((y + dy - self.low[1]) / FINE).astype(int).clip(0, self.size[1] - 1)
-            for h in np.arange(STEP + .1, HEAD, FINE):
+            for h in np.arange(STEP + .1, head, FINE):
                 k = np.floor((z + h - self.low[2]) / FINE).astype(int).clip(0, self.size[2] - 1)
                 ok &= ~self.full[i, j, k]
         return ok
 
 
-def build(corners, faces, starts, goals, tables):
+    def even(self, h, among, wide):
+        """is there free ground at about the same height within this distance?"""
+        i, j, z = h[:, 0].astype(int), h[:, 1].astype(int), h[:, 2]
+        n = int(np.ceil(wide / HALF))
+        shape = (i.max() + 2 * n + 2, j.max() + 2 * n + 2)
+        a, b, c = i[among] + n, j[among] + n, z[among]
+        order = np.lexsort((c, b, a))
+        a, b, c = a[order], b[order], c[order]
+        level = np.arange(len(a)) - np.maximum.accumulate(np.where(np.r_[True, (a[1:] != a[:-1]) | (b[1:] != b[:-1])], np.arange(len(a)), 0))
+        grid = np.full((*shape, level.max() + 1), np.inf)
+        grid[a, b, level] = c
+        ok = among.copy()
+        for dx in range(-n, n + 1):
+            for dy in range(-n, n + 1):
+                far = np.hypot(dx, dy) * HALF
+                if far <= wide:
+                    ok &= (np.abs(grid[i + n + dx, j + n + dy] - z[:, None]) < .35 + .5 * far).any(1)
+        return ok
+
+
+def ground(corners, faces):
     low = np.array([*np.floor(np.minimum(corners[faces].reshape(-1, 3).min(0), 0))[:2].clip(-320), -40.0])
     high = np.array([*corners[faces].reshape(-1, 3).max(0)[:2].clip(None, 320), 45.0])
-    ground = Ground(corners, faces, low, high)
-    h = ground.half
+    return Ground(corners, faces, low, high)
+
+
+def build(ground, starts, goals, tables, tags=("WAYS", "NODE", "CELL", "GOAL"), ride=False):
+    low, h = ground.low.copy(), ground.half
     x, y, z = low[0] + (h[:, 0] + .5) * HALF, low[1] + (h[:, 1] + .5) * HALF, h[:, 2]
-    ok = ground.clear(x, y, z)
-    x, y, z = x[ok], y[ok], z[ok]
-    room = sum(ground.clear(x, y, z, w).astype(int) for w in (.6, .9, 1.3))
+    if ride:
+        ok = ground.even(h, ground.clear(x, y, z, .25, 2.5), 2.1)
+        room = sum(ground.even(h, ok, w).astype(int) for w in (.8, 1.5, 2.5))[ok]
+        x, y, z = x[ok], y[ok], z[ok]
+    else:
+        ok = ground.clear(x, y, z)
+        x, y, z = x[ok], y[ok], z[ok]
+        room = sum(ground.clear(x, y, z, w).astype(int) for w in (.6, .9, 1.3))
     # the best place of every square metre and floor
     cx, cy = np.floor(x - low[0]).astype(int), np.floor(y - low[1]).astype(int)
     order = np.lexsort((-room, np.round(z / 1.2), cy, cx))
@@ -111,7 +141,7 @@ def build(corners, faces, starts, goals, tables):
             for b in column.get((i + dx, j + dy), ()):
                 for a in here:
                     d = z[b] - z[a]
-                    if -2.5 < d < 1.1:
+                    if (-1 if ride else -2.5) < d < (.9 if ride else 1.1):
                         source.append(a); target.append(b); way.append(w)
     source, target, way = map(np.array, (source, target, way))
     good = np.ones(len(source), bool)
@@ -157,7 +187,7 @@ def build(corners, faces, starts, goals, tables):
             todo += [b for b, _ in out_[a] if not seen[b]]
     fields, lost = [], []
     import heapq
-    cost = 1 + .6 * (room == 0) + .25 * (room == 1)
+    cost = 1 + (np.array([3, 1.2, .4, 0])[room] if ride else .6 * (room == 0) + .25 * (room == 1))
     for goal in goals:
         far = np.full(n, 1e9)
         best = np.full(n, 255, np.uint8)
@@ -192,9 +222,9 @@ def build(corners, faces, starts, goals, tables):
     cells = np.searchsorted(cy[keep] * wide + cx[keep], np.arange(wide * deep + 1))
     if len(keep) > 65535:
         raise ValueError("too many places")
-    tables.add("WAYS", struct.pack("<6h", int(low[0]), int(low[1]), wide, deep, 0, len(goals)) + struct.pack("<I", len(keep)))
-    tables.add("NODE", row)
-    tables.add("CELL", cells.astype("<u2"))
-    tables.add("GOAL", np.stack([f[keep] for f in fields]))
-    print(f"ways: {len(keep)} places of {n}, {wide} x {deep} columns; goals (distance, places without a way): {lost}")
+    tables.add(tags[0], struct.pack("<6h", int(low[0]), int(low[1]), wide, deep, 0, len(goals)) + struct.pack("<I", len(keep)))
+    tables.add(tags[1], row)
+    tables.add(tags[2], cells.astype("<u2"))
+    tables.add(tags[3], np.stack([f[keep] for f in fields]))
+    print(f"{tags[0]}: {len(keep)} places of {n}, {wide} x {deep} columns; goals (distance, places without a way): {lost}")
     return np.stack([x, y, z], 1)[keep]

@@ -5,6 +5,7 @@
 //   d-pad up     jump              d-pad down reload
 //   d-pad left   refill at home    d-pad right next weapon
 //   START        purchase terminal, menu
+// In a vehicle: Y A X B drive, stick aims, R fires, L the second weapon, d-pad left gets in and out.
 //
 // A disc with tour.txt plays for itself (tools/tour.sh).
 // (c) 2026 Pascal Papara. GPL v3 or later.
@@ -73,14 +74,14 @@ float stick(int v) {
 }
 
 void pad(Input &in, float dt) {
-    static bool nextBefore;
+    static bool nextBefore, useBefore;
     cont_state_t *s = controller();
     float yaw = in.yaw, pitch = in.pitch;
     in = {0, 0, yaw, pitch, false, false, false, false, false, false};
     if (!s) return;
     auto held = [&](uint32_t b) { return (s->buttons & b) != 0; };
     const Actor &a = match.actors[0];
-    float speed = options.speed * .2f * (a.weapons[a.hand] == SNIPER && s->ltrig > 64 ? .3f : 1);
+    float speed = options.speed * .2f * (a.ride < 0 && a.weapons[a.hand] == SNIPER && s->ltrig > 64 ? .3f : 1);
     in.yaw = turned(yaw - stick(s->joyx) * 2.9f * speed * dt);
     in.pitch = clamp(pitch + stick(s->joyy) * (options.inverted ? 1.8f : -1.8f) * speed * dt, -1.4f, 1.4f);
     in.forward = float(held(CONT_Y)) - float(held(CONT_A));
@@ -89,7 +90,8 @@ void pad(Input &in, float dt) {
     in.crouch = s->ltrig > 64;
     in.jump = held(CONT_DPAD_UP);
     in.reload = held(CONT_DPAD_DOWN);
-    in.use = held(CONT_DPAD_LEFT);
+    in.use = held(CONT_DPAD_LEFT) && !useBefore;
+    useBefore = held(CONT_DPAD_LEFT);
     in.next = held(CONT_DPAD_RIGHT) && !nextBefore;
     nextBefore = held(CONT_DPAD_RIGHT);
 }
@@ -115,8 +117,9 @@ bool tourNext() {
         }
         if (sscanf(line, "look %f %f", &x, &y) == 2) {      // at soldier x, from the direction y
             const Actor &a = match.actors[int(x)];
-            float to = a.yaw + y * kPi / 180;
-            tour.view = {a.body.at + Vec{cosf(to) * 2.4f, sinf(to) * 2.4f, 1.3f}, turned(to + kPi), -.1f, 0, 60 * kPi / 180};
+            float to = (a.ride >= 0 ? match.rides[a.ride].hull.yaw : a.yaw) + y * kPi / 180, far = a.ride >= 0 ? 8.5f : 2.4f;
+            const Vec at = a.ride >= 0 ? match.rides[a.ride].hull.at + Vec{0, 0, 3.2f} : a.body.at + Vec{0, 0, 1.3f};
+            tour.view = {at + Vec{cosf(to) * far, sinf(to) * far, 0}, turned(to + kPi), a.ride >= 0 ? -.27f : -.1f, 0, 60 * kPi / 180};
             tour.camera = true;
             tour.hold = 8;
             return true;
@@ -134,8 +137,30 @@ bool tourNext() {
                 if (match.actors[0].dead <= 0 && match.actors[0].sinceFire < .05f) break;
             }
         }
+        if (sscanf(line, "harvester %f %f", &x, &y) == 2) {  // of team x, from the direction y
+            for (const Ride &r : match.rides) {
+                if (!r.used || r.kind != GDI_HARVESTER + int(x)) continue;
+                float to = r.hull.yaw + y * kPi / 180;
+                tour.view = {r.hull.at + Vec{cosf(to) * 10, sinf(to) * 10, 4}, turned(to + kPi), -.27f, 0, 60 * kPi / 180};
+                tour.camera = true;
+                tour.hold = 8;
+                return true;
+            }
+        }
+        if (sscanf(line, "ride %f", &x) == 1) {             // buys a vehicle and waits for it
+            Actor &a = match.actors[0];
+            a.bot = true;
+            a.dead = 0;
+            if (a.ride >= 0) rideLeave(a);
+            a.body.at = placeAt(placeOf(game.buildings[a.team == GDI ? 4 : 9].console));
+            a.credits += 2000;
+            match.factories[a.team].kind = -1;
+            rideBuy(a, int(x) + (a.team == GDI ? HUMVEE : BUGGY));
+            for (int i = 0; i < 1200 && (a.ride < 0 || match.rides[a.ride].leaving > 0); ++i) { Input none = {}; gameTick(none, 1 / 30.f); match.eventCount = 0; }
+        }
         if (sscanf(line, "play %f", &x) == 1) { tour.camera = false; tour.left = x; tour.hold = 0; return true; }
         if (!strncmp(line, "menu", 4) || !strncmp(line, "buy", 3)) { tour.menu = line[0] == 'm' ? 1 : 2; tour.camera = false; tour.hold = 6; return true; }
+        if (sscanf(line, "team %f", &x) == 1) { options.team = int(x); gameStart(options.team, options.soldiers, options.skill, options.minutes); viewStart(); }
         if (sscanf(line, "soldier %f", &x) == 1) { Actor &a = match.actors[0]; a.credits += 1000; a.wanted = int(x) + (a.team == GDI ? 0 : 7); gameBuy(a, a.wanted); }
     }
     return false;
@@ -198,7 +223,7 @@ void playMatch() {
         }
         if (!still) {                       // steps of at most 1/30 s
             int steps = 1 + int(dt / .034f);
-            for (int i = 0; i < steps; ++i) { gameTick(in, dt / steps); in.next = in.jump = false; }
+            for (int i = 0; i < steps; ++i) { gameTick(in, dt / steps); in.next = in.jump = in.use = false; }
         }
         const Actor &a = match.actors[0];
         if (a.bot) { in.yaw = a.yaw; in.pitch = a.pitch; }
