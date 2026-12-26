@@ -79,6 +79,9 @@ void load(int chapter) {
            unsigned((timer_us_gettime64() - begin) / 1000), mem.uordblks / 1024, unsigned(pvr_mem_available() / 1024), unsigned(snd_mem_available() / 1024));
 }
 
+// Alle Geräusche gemeinsam; so bleibt in der Belagerung Luft, wenn vieles zugleich klingt
+constexpr float EFFECTS = .5f;
+
 void loopSound(int &channel, sfxhnd_t h, int volume) {
     if (h == SFXHND_INVALID) return;
     if (channel < 0) {
@@ -86,7 +89,7 @@ void loopSound(int &channel, sfxhnd_t h, int volume) {
         sfx_play_data_t d{};
         d.chn = channel;
         d.idx = h;
-        d.vol = volume;
+        d.vol = int(volume * EFFECTS);
         d.pan = 128;
         d.loop = 1;
         snd_sfx_play_ex(&d);
@@ -149,7 +152,7 @@ void playSounds() {
         sfx_play_data_t d{};
         d.chn = -1;
         d.idx = sfx[s];
-        d.vol = int(fminf(volume * 250, 255));
+        d.vol = int(fminf(volume * 250, 255) * EFFECTS);
         d.pan = int(clamp(pan, 0, 255));
         d.freq = tuned ? 11025 : 11025 + int(dice >> 20) * 1500 / 4096 - 750;
         snd_sfx_play_ex(&d);

@@ -54,28 +54,45 @@ int volume = 0;                                         // 0..256, folgt want in
 Report seen;
 uint64_t lastPoll;
 
-void *fill(snd_stream_hnd_t, int need, int *got) {
+// Vorrat fertiger Paare. So kostet das Entpacken nie viel auf einmal, auch wenn der Tonstrom große Stücke holt
+constexpr unsigned STORE = 8192, BITE = 512;
+int16_t store[STORE * 2];
+unsigned made, taken;                                   // laufen frei, STORE ist eine Zweierpotenz
+
+// Ein Häppchen von BITE Paaren; lock gehört dem Aufrufer
+void decode() {
     const uint64_t begin = timer_us_gettime64();
+    const int target = int(want * 256);
+    memset(sum, 0, BITE * 8);
+    if (old.data) { old.mix(sum, BITE, -1); if (!old.gain) old.data = nullptr; }
+    if (now.data) now.mix(sum, BITE, 1);
+    volume += target > volume + 8 ? 8 : target < volume - 8 ? -8 : target - volume;
+    int16_t *out = store + made % STORE * 2;
+    for (unsigned k = 0; k < BITE * 2; ++k) {
+        int v = sum[k] * volume >> 8;
+        v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+        out[k] = int16_t(v);
+        if (v > seen.peak) seen.peak = v;
+    }
+    made += BITE;
+    seen.micros += unsigned(timer_us_gettime64() - begin);
+}
+
+void *fill(snd_stream_hnd_t, int need, int *got) {
     if (need > int(sizeof pcm)) need = sizeof pcm;
     need &= ~31;
-    const int pairs = need / 4;
+    const unsigned pairs = need / 4;
     mutex_lock(&lock);
-    for (int done = 0; done < pairs;) {
-        const int n = pairs - done < 512 ? pairs - done : 512, target = int(want * 256);
-        memset(sum, 0, n * 8);
-        if (old.data) { old.mix(sum, n, -1); if (!old.gain) old.data = nullptr; }
-        if (now.data) now.mix(sum, n, 1);
-        volume += target > volume + 8 ? 8 : target < volume - 8 ? -8 : target - volume;
-        for (int k = 0; k < n * 2; ++k) {
-            int v = sum[k] * volume >> 8;
-            v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
-            pcm[done * 2 + k] = int16_t(v);
-            if (v > seen.peak) seen.peak = v;
-        }
+    for (unsigned done = 0; done < pairs;) {
+        if (made == taken) decode();
+        unsigned n = made - taken, edge = STORE - taken % STORE;
+        if (n > pairs - done) n = pairs - done;
+        if (n > edge) n = edge;
+        memcpy(pcm + done * 2, store + taken % STORE * 2, n * 4);
+        taken += n;
         done += n;
     }
     ++seen.blocks;
-    seen.micros += unsigned(timer_us_gettime64() - begin);
     mutex_unlock(&lock);
     *got = need;
     return pcm;
@@ -87,7 +104,10 @@ void *run(void *) {
         if (lastPoll && t - lastPoll > 180000) ++seen.late;     // dann wäre der halbe Puffer schon verbraucht
         lastPoll = t;
         snd_stream_poll(stream);
-        thd_sleep(40);
+        mutex_lock(&lock);
+        if (made - taken <= STORE - BITE) decode();     // 512 Paare je 15 ms: gut 1,4-mal so schnell wie der Verbrauch
+        mutex_unlock(&lock);
+        thd_sleep(15);
     }
     return nullptr;
 }
