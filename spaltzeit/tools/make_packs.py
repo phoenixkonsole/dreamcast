@@ -46,10 +46,11 @@ SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.
 BOTH = """longneck.tex longneck.skn boom.wav""".split()
 
 
-def pack(name, files):
+def pack(name, files, room=0):
+    """room: so viel Speicher am Stück braucht das größte Kapitel, steht im gemeinsamen Paket."""
     passing = [f for f in files if f.endswith((".tex", ".wav")) and not f.endswith("shadow.tex")]
     staying = [f for f in files if f not in passing]
-    entries, body, at = [], [], -(-(24 + 32 * len(files)) // SECTOR) * SECTOR
+    entries, body, at = [], [], -(-(28 + 32 * len(files)) // SECTOR) * SECTOR
     start = at
 
     def add(f, step):
@@ -68,9 +69,10 @@ def pack(name, files):
         add(f, 32)
     size = -(-(at - block) // SECTOR) * SECTOR
     body.append(b"\0" * (block + size - at))
-    head = struct.pack("<4sIIIII", b"SPP1", len(files), len(passing), block, size, most) + b"".join(entries)
+    head = struct.pack("<4sIIIIII", b"SPP2", len(files), len(passing), block, size, most, room) + b"".join(entries)
     (OUT / f"{name}.pak").write_bytes(head + b"\0" * (start - len(head)) + b"".join(body))
     print(f"Paket {name}: {len(files)} Dateien, {(block + size) / 1e6:.2f} MB, davon bleiben {size / 1e6:.2f} MB im Speicher")
+    return size
 
 
 OUT.mkdir(parents=True, exist_ok=True)
@@ -82,8 +84,4 @@ missing = [f for f in COMMON + second + third + fourth + SPARE + BOTH if f not i
 assert not missing, missing
 own = [f for f in third + fourth if f not in ("agony2.wav",)]              # was sonst kein Kapitel hat
 first = [f for f in every if f not in COMMON + second + own + SPARE]
-pack("gemein", COMMON)
-pack("kapitel1", first)
-pack("kapitel2", SECOND + BOTH)
-pack("kapitel3", THIRD)
-pack("kapitel4", FOURTH + ["boom.wav"])
+pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"])))
