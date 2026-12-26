@@ -17,10 +17,11 @@ if __package__ in (None, ""):
     __package__ = "rdata"
     import rdata  # noqa: F401
 
-from . import audio, cars, own, pack, sound, tracks
+from . import audio, cars, film, menus, own, pack, sound, tracks, voices
 from .archive import FormatError
 
-MAX = {"t": 40, "c": 60, "v": 8, "p": 6, "m": 10}       # tracks, cars, other traffic, police, songs
+MAX = {"t": 40, "c": 60, "v": 8, "p": 6, "m": 10, "f": 12}       # tracks, cars, other traffic, police, songs, films
+FILMS = 400 << 20                       # bytes of all films
 # where our sounds are in the banks of the games: bank -> {number there: (ours, is it a loop)}
 SOUNDS = {"gen.bnk": {40: (1, True), 18: (3, False), 29: (11, False)}, "siren.bnk": {0: (8, True)},
           "cnteng.bnk": {0: (12, False), 1: (13, False), 2: (14, False), 3: (5, False)}}
@@ -81,8 +82,13 @@ def find_sounds(folder: str) -> dict:
     return out
 
 
+def _bytes(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
 def has_data(folder: str) -> bool:
-    return bool(find_tracks(folder) or cars.find(folder) or find_songs(folder))
+    return bool(find_tracks(folder) or cars.find(folder) or find_songs(folder) or film.find(folder))
 
 
 def _track_entry(name, file, t):
@@ -105,13 +111,13 @@ def _song_entry(name, file):
     return text(name, 32) + text(file, 16)
 
 
-FILES = {"t": "TRACK", "c": "CAR", "v": "CIVIL", "p": "POLICE", "m": "SONG"}
+FILES = {"t": "TRACK", "c": "CAR", "v": "CIVIL", "p": "POLICE", "m": "SONG", "f": "FILM"}
 
 
 def build(out: str, folders=(), line=print, step=lambda part: None) -> list[str]:
     """writes everything to OUT and returns the names of the files. What cannot be read is left out and reported."""
     os.makedirs(out, exist_ok=True)
-    names, lists, sounds = [], {k: [] for k in FILES}, {}
+    names, lists, sounds, extra, said, shown = [], {k: [] for k in FILES}, {}, {}, {}, {}
 
     def write(name, data):
         with open(os.path.join(out, name), "wb") as f:
@@ -131,6 +137,20 @@ def build(out: str, folders=(), line=print, step=lambda part: None) -> list[str]
         jobs += [(k, n, load) for n, load, k in cars.find(folder)]
         jobs += [("m", n, load) for n, load in find_songs(folder)]
         sounds = find_sounds(folder) | sounds
+        extra, said = menus.find(folder) | extra, said or voices.find(folder)
+        films = film.find(folder)
+        if films and not film.tool():
+            line(f"{len(films)} films left out: they need the program FFmpeg on this computer")
+        elif films:
+            jobs += [("f", n, lambda p=p: film.convert(p)) for n, p in films]
+    if "hud98.fsh" in extra:
+        try:
+            shown = menus.dials(extra["hud98.fsh"])
+            if dials := menus.dial_file(shown):
+                write("DIALS.BIN", dials)
+        except (FormatError, OSError) as e:
+            line(f"hud98.fsh: left out, {e}")
+    filmed = 0
     for i, (kind, name, load) in enumerate(jobs):
         step(i / (len(jobs) + 1))
         entries = lists[kind]
@@ -140,11 +160,22 @@ def build(out: str, folders=(), line=print, step=lambda part: None) -> list[str]
         try:
             thing, k = load(), len(entries)
             file = f"{FILES[kind]}{k:02d}.BIN"
-            write(file, pack.pack_track(thing) if kind == "t" else rate_of(thing) if kind == "m" else pack.pack_car(thing))
-            entries.append(_track_entry(thing.name, file, thing) if kind == "t" else _song_entry(name, file) if kind == "m" else _car_entry(file, thing))
+            if kind == "f":
+                filmed += len(thing)
+                if filmed > FILMS:
+                    raise FormatError("the films would not fit on the disc")
+            write(file, pack.pack_track(thing) if kind == "t" else thing if kind == "f" else rate_of(thing) if kind == "m" else pack.pack_car(thing))
+            entries.append(_track_entry(thing.name, file, thing) if kind == "t" else _song_entry(name, file) if kind in "mf" else _car_entry(file, thing))
             line(f"{name}: {file}, {os.path.getsize(os.path.join(out, file)) // 1024} KB")
             if kind == "t" and thing.sound:
                 write(f"AMB{k:02d}.BIN", pack.pack_sounds({15: thing.sound}))
+            if kind == "t":
+                write(f"CAM{k:02d}.BIN", menus.flights(thing.flights or menus.own_flights()))
+            if kind == "c" and thing.viv:
+                photo = extra.get(f"{thing.serial:02d}_00.qfs")
+                card = menus.show(thing.viv, _bytes(photo) if photo else None, shown)
+                if card:
+                    write(f"SHOW{k:02d}.BIN", card)
             if kind == "c" and thing.engine:
                 write(f"ENG{k:02d}.BIN", pack.pack_sounds(dict(enumerate(thing.engine))))
         except (FormatError, ValueError, OSError) as e:
@@ -152,7 +183,20 @@ def build(out: str, folders=(), line=print, step=lambda part: None) -> list[str]
     if sounds:
         write("SOUNDS.BIN", pack.pack_sounds(sounds))
         line(f"SOUNDS.BIN: {len(sounds)} sounds of the game instead of ours")
-    write("CATALOG.BIN", b"RLK2" + struct.pack("<7I", *(len(lists[k]) for k in "tcvpm"), 0, 0) + b"".join(b"".join(lists[k]) for k in "tcvpm"))
+    for name, file, what in (("TITLE.BIN", "title_e.qfs", lambda d: menus.pictures([(menus._first(d), 512, 0)])),
+                             ("FONT.BIN", "sci20.ffn", menus.font), ("WORDS.BIN", "text.eng", lambda d: menus.words(d, _bytes(extra["text.ger"])))):
+        try:
+            if file in extra:
+                write(name, what(_bytes(extra[file])))
+                line(f"{name}: {file}")
+        except (FormatError, OSError, KeyError, struct.error) as e:
+            line(f"{file}: left out, {e}")
+    if said:
+        speech = voices.speech(said)
+        if speech:
+            write("SPEECH.BIN", speech)
+            line(f"SPEECH.BIN: {struct.unpack_from('<I', speech, 4)[0]} spoken lines, {len(speech) // 1024} KB")
+    write("CATALOG.BIN", b"RLK3" + struct.pack("<7I", *(len(lists[k]) for k in "tcvpmf"), 0) + b"".join(b"".join(lists[k]) for k in "tcvpmf"))
     step(1)
     return names
 

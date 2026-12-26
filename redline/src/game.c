@@ -19,11 +19,14 @@ float gap_to(const Car *a, const Car *b) { float d = (b->along - a->along) * g.d
 
 int track_check(const void *file, uint32_t size) {
     const TrackHead *h = file;
-    if (size < sizeof *h || memcmp(h->magic, "RLT2", 4) || h->size > size || h->nnode < 8 || h->nnode > MAXNODE || !h->nblock) return -1;
-    if (h->nodes + h->nnode * sizeof(NodeRec) > size || h->blocks + h->nblock * sizeof(BlockRec) > size || h->texdata + h->texbytes > size) return -1;
+    if (size < sizeof *h || memcmp(h->magic, "RLT3", 4) || h->size > size || h->nnode < 8 || h->nnode > MAXNODE || !h->nblock) return -1;
+    if (h->nodes + h->nnode * sizeof(NodeRec) > size || h->nmover > 64 || h->blocks + (h->nblock + h->nmover) * sizeof(BlockRec) > size || h->texdata + h->texbytes > size) return -1;
     if (h->panel + h->npanel > h->ntex || h->clouds >= h->ntex || h->npanel > 16) return -1;
     const NodeRec *n = (const NodeRec *)((const char *)file + h->nodes);
     for (uint32_t i = 0; i < h->nnode; i++) if (n[i].block >= h->nblock || !(n[i].left + n[i].right > 1)) return -1;
+    const MoverRec *m = (const MoverRec *)((const char *)file + h->movers);
+    if (h->nmover && (h->movers & 3 || h->movers + h->nmover * sizeof *m > size)) return -1;
+    for (uint32_t i = 0; i < h->nmover; i++) if (!m[i].nkey || m[i].nkey > 65536 || !(m[i].step > 0) || m[i].at & 3 || m[i].at > size || h->movers + m[i].at + m[i].nkey * 28 > size) return -1;
     return 0;
 }
 

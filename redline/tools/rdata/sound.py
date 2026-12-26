@@ -140,22 +140,20 @@ def music(seed=132, tempo=132, roots=(), minor=(), scale=()) -> np.ndarray:
 
 
 def ui() -> bytes:
-    """font: 512 x 256, 4 bits for each of alpha and colour, 96 letters of 32 x 40; then their widths; then the sounds"""
-    sheet, d = Image.new("L", (512, 256), 0), None
-    d, font, widths = ImageDraw.Draw(sheet), ImageFont.truetype(FONT, 28), bytearray()
-    for i in range(96):
-        ch = chr(32 + i) if i < 95 else "\u00b7"
-        d.text((i % 16 * 32 + 2, i // 16 * 40 + 2), ch, font=font, fill=255)
-        widths.append(min(32, int(font.getlength(ch)) + 1))
-    a = np.asarray(sheet).astype(np.uint16) >> 4
-    px = (a << 12 | 0xFFF).astype("<u2").tobytes()
+    """how many sounds, where they are; the font (menus.sheet); the sounds"""
+    from . import menus
+    font, glyphs = ImageFont.truetype(FONT, 28), {}
+    for code in menus.letters():
+        im = Image.new("L", (32, 40), 0)
+        ImageDraw.Draw(im).text((2, 2), chr(code), font=font, fill=255)
+        glyphs[code] = np.asarray(im)[:, 1:], min(32, int(font.getlength(chr(code))) + 1), 0, 0
     table, body = b"", b""
     fx = effects()
     for x in fx.values():
         n = len(x) // 16 * 16
         table += struct.pack("<II", len(body), n * 2)
         body += (np.clip(x[:n], -1, 1) * 30000).astype("<i2").tobytes()
-    return b"RLU1" + struct.pack("<I", len(fx)) + bytes(widths) + table.ljust(16 * 8, b"\0") + bytes(24) + px + body
+    return b"RLU2" + struct.pack("<I", len(fx)) + table.ljust(16 * 8 - 8, b"\0") + menus.sheet(glyphs) + body
 
 
 def song(x=None, rate=RATE) -> bytes:

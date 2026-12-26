@@ -177,7 +177,7 @@ def pack_track(track: Track, closed=True) -> bytes:
     _along(track)
     track.left_w, track.right_w = (np.clip(np.nan_to_num(w), 1, 200) for w in (track.left_w, track.right_w))
     n, nb = len(track.pos), len(track.blocks)
-    used = sorted({int(t) for b in track.blocks for q in (b.high, b.low) for t in np.unique(q.tex)})
+    used = sorted({int(t) for b in track.blocks + [m.block for m in track.movers] for q in (b.high, b.low) for t in np.unique(q.tex)})
     if not 8 <= n <= NODE_LIMIT or not 1 <= nb <= BLOCK_LIMIT or len(used) > TEX_LIMIT - 20:
         raise ValueError("this track is too large or empty")
     height, rough = _ground(track)
@@ -187,8 +187,8 @@ def pack_track(track: Track, closed=True) -> bytes:
     more = (around.panels + ([around.clouds] if around.clouds is not None else [])) if around else []
     pics = _textures([track.textures[t] for t in used] + more, 128, 3_400_000)
     heads, verts, batches, quads, nv, nbatch, nq, biggest = b"", [], [], [], 0, 0, 0, 0
-    for b in track.blocks:
-        centre = (b.verts.max(0) + b.verts.min(0)) / 2
+    for i, b in enumerate(track.blocks + [m.block for m in track.movers]):
+        centre = (b.verts.max(0) + b.verts.min(0)) / 2 if i < nb else np.zeros(3)        # what moves turns round its own middle
         rel = b.verts - centre
         scale = max(float(np.abs(rel).max()) / 32000, 1 / 256)
         rec = np.zeros(len(rel), [("p", "<i2", 3), ("c", "<u2")])
@@ -218,15 +218,23 @@ def pack_track(track: Track, closed=True) -> bytes:
         parts[5] += data + bytes(-len(data) % 32)
         at = len(parts[5])
     parts.insert(5, table)
+    moves, keys = b"", b""
+    for m in track.movers:
+        moves += struct.pack("<IfII", len(m.keys), m.step, 16 * len(track.movers) + len(keys), 0)
+        keys += np.asarray(m.keys, "<f4").tobytes()
+    parts.append(moves + keys)
     at, offsets = 128, []
     for k, p in enumerate(parts):
         parts[k] = p + bytes(-len(p) % 32)
         offsets.append(at)
         at += len(parts[k])
-    head = b"RLT2" + struct.pack("<7I", at, nb, n, len(pics), biggest, int(closed), len(parts[6])) + struct.pack("<7I", *offsets) \
+    head = b"RLT3" + struct.pack("<7I", at, nb, n, len(pics), biggest, int(closed), len(parts[6])) + struct.pack("<7I", *offsets[:7]) \
         + struct.pack("<2I", *(_rgb(c) for c in track.sky)) + track.name.encode("ascii", "replace")[:31].ljust(32, b"\0")
+    if not around:
+        head += bytes(20)
     if around:                                  # pad: first and number of the panels, the clouds or 0, angle, lower and upper edge
         head += struct.pack("<2HI3f", len(used), len(around.panels), len(pics) - 1 if around.clouds is not None else 0, around.angle, around.low, around.high)
+    head += struct.pack("<2I", len(track.movers), offsets[7])
     return head.ljust(128, b"\0") + b"".join(parts)
 
 
