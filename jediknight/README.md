@@ -57,9 +57,10 @@ Läuft mit den **16 MB einer unveränderten Dreamcast**, geprüft im Emulator
 Flycast.
 
 - **Auf echter Hardware nicht ausprobiert.**
-- **Nicht schnell:** in Flycast allein etwa 33 Bilder pro Sekunde in Jedi
-  Outcast und 21 bis 25 in Jedi Academy, zu zweit meist 17 bis 27, zu zweit im Freien auf Tatooine 10 bis 13. Flycast
-  rechnet nicht taktgenau, die Konsole kann langsamer sein.
+- **Meist etwa 30 Bilder pro Sekunde** in Flycast: allein 46 in Jedi Outcast und
+  30 bis 39 in Jedi Academy (25, wo viel zu sehen ist), zu zweit 26 bis 29, im
+  Freien auf Tatooine aber nur 18 bis 20. Flycast rechnet nicht taktgenau, die
+  Konsole kann langsamer sein.
 - Die Tasten hat im Emulator ein Skript gedrückt, auch zu zweit. Niemand hat
   bisher einen Level bis zum Ende gespielt.
 - Den Ton hat noch niemand angehört.

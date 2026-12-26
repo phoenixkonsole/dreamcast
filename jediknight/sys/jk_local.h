@@ -53,13 +53,16 @@ typedef struct {
 	int texture;        /* -1: none */
 	uint8_t src, dst;   /* GL factors & 15, JK_* */
 	uint8_t depth, depthWrite;
-	uint8_t clampU, clampV, pad0, pad1;
+	uint8_t clampU, clampV, fog, pad1;
 	jkClip_t clip;
 } jkState_t;
 
 /* blend factors in the order of the PowerVR2 */
 enum { JK_ZERO, JK_ONE, JK_OTHER, JK_INV_OTHER, JK_SRC_ALPHA, JK_INV_SRC_ALPHA, JK_DST_ALPHA, JK_INV_DST_ALPHA };
 
+/* the fog of the level: a table in the chip, one for the whole picture. density: as GL_EXP2, or 0: from start to end; depth: z of a corner at distance 1 */
+typedef struct { float color[3], density, start, end, depth; } jkFog_t;
+void JKB_Fog( const jkFog_t *f );       /* from the next picture on */
 void JKB_Init( int *w, int *h );
 void JKB_BeginFrame( void );
 void JKB_EndFrame( void );

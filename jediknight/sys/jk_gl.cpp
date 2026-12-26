@@ -92,6 +92,8 @@ void glOrtho( GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble n, GLdoub
 }
 
 /* ---------------------------------------------------------------- state */
+static qboolean fogOn, fogOwn;     /* own: the color of the fog, not black or white for a pass that adds or multiplies */
+static jkFog_t fog;
 static qboolean *cap( GLenum c ) {
 	static qboolean other;
 	switch ( c ) {
@@ -101,6 +103,7 @@ static qboolean *cap( GLenum c ) {
 	case GL_CULL_FACE: return &gl.cull;
 	case GL_ALPHA_TEST: return &gl.alphaTest;
 	case GL_SCISSOR_TEST: return &gl.scissor;
+	case GL_FOG: return &fogOn;
 	}
 	other = qfalse;
 	return &other;
@@ -171,9 +174,23 @@ void glPolygonOffset( GLfloat f, GLfloat u ) { }
 void glPolygonMode( GLenum f, GLenum m ) { }
 void glShadeModel( GLenum m ) { }
 void glHint( GLenum t, GLenum m ) { }
-void glFogf( GLenum p, GLfloat v ) { }
-void glFogi( GLenum p, GLint v ) { }
-void glFogfv( GLenum p, const GLfloat *v ) { }
+static float fogDensity, fogMode;
+void glFogf( GLenum p, GLfloat v ) {
+	switch ( p ) {
+	case GL_FOG_MODE: fogMode = v; break;
+	case GL_FOG_DENSITY: fogDensity = v; break;
+	case GL_FOG_START: fog.start = v; break;
+	case GL_FOG_END: fog.end = v; break;
+	}
+	fog.density = fogMode == GL_LINEAR ? 0 : fogDensity;
+}
+void glFogi( GLenum p, GLint v ) { glFogf( p, v ); }
+void glFogfv( GLenum p, const GLfloat *v ) {
+	fogOwn = (qboolean)!( v[0] == v[1] && v[1] == v[2] && ( v[0] == 0 || v[0] == 1 ) );
+	if ( fogOwn ) {
+		VectorCopy( v, fog.color );
+	}
+}
 void glClipPlane( GLenum p, const GLdouble *e ) { }
 void glPixelStorei( GLenum p, GLint v ) { }
 void glDrawBuffer( GLenum m ) { }
@@ -381,6 +398,7 @@ template<bool COLORS> static int corners( const float *p, const byte *t, int tSt
 }
 float jk_coarse = 1;       /* 1-4: how much coarser far things have to be, so that the corners fit in the memory of the chip */
 int jk_sameTriangles;      /* the list is that of the last call: the strips are known */
+static float fogSent;
 static void setState( jkState_t &s, bool st ) {
 	s.texture = gl.texOn && gl.tex && texs[gl.tex].slot && st ? texs[gl.tex].slot - 1 : -1;
 	s.clip = winClip;
@@ -395,6 +413,14 @@ static void setState( jkState_t &s, bool st ) {
 	if ( gl.alphaTest && s.list == JK_LIST_BLEND && !gl.blend ) {
 		s.src = JK_SRC_ALPHA;
 		s.dst = JK_INV_SRC_ALPHA;
+	}
+	if ( fogOn && fogOwn && gl.zNear < 1 && gl.zFar >= 0.5f && ( s.list != JK_LIST_BLEND || ( s.src == JK_SRC_ALPHA && s.dst == JK_INV_SRC_ALPHA ) ) ) {
+		s.fog = 1;
+		if ( fog.depth != winZ || fogSent != fog.density + fog.color[0] + fog.color[1] + fog.color[2] + fog.start + fog.end ) {
+			fog.depth = winZ;
+			fogSent = fog.density + fog.color[0] + fog.color[1] + fog.color[2] + fog.start + fog.end;
+			JKB_Fog( &fog );
+		}
 	}
 }
 /* index: 32 bits or, with idx NULL, 0..count-1 */
@@ -624,7 +650,8 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 static int worldVerts, worldIndexes;
 /* Textures: st[0], st[1] + st[2], st[3] per unit. uv, light: also kept there, if not NULL. -> 1: done;
  * 2: no room, first JK_WorldEnd() */
-int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, const unsigned short *idx, int count, int cull, float *uv, float *light ) {
+template<bool MODEL> static int directAdd( const packedVert_t *v, const short *xyz, const short *mst, int nv, const float *st, float scale,
+		const unsigned short *idx, int count, int cull, float *uv, float *light, const jkLight_t *lit ) {
 	/* room for some cuts, which make up to four corners and six indexes of a triangle */
 	if ( worldVerts + nv + nv / 4 + 16 > SHADER_MAX_VERTEXES || worldIndexes + count + count / 4 + 48 > MAX_TMP - 3 ) {
 		return 2;
@@ -660,11 +687,12 @@ int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, co
 	unsigned char *where = outside + first;
 	float *o = &out[first].v + 1;
 	const packedVert_t *p = v;
-	uint32_t was = ~*(const uint32_t *)p->color, argb = 0;
+	const short *q3 = xyz, *qt = mst;
+	const int step = MODEL ? 4 : sizeof( packedVert_t ) / 2;
+	uint32_t was = MODEL ? 0 : ~*(const uint32_t *)p->color, argb = 0;
 	int any = 0, all = 255, n = nv;
 	do {
-		float x = p->xyz[0], y = p->xyz[1], z = p->xyz[2], w = 1;
-		const uint32_t now = *(const uint32_t *)p->color;
+		float x = q3[0], y = q3[1], z = q3[2], w = 1;
 		int at = 0;
 #ifdef __DREAMCAST__
 		mat_trans_nodiv( x, y, z, w );
@@ -674,13 +702,22 @@ int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, co
 		y = m[1] * px + m[5] * py + m[9] * z + m[13];
 		w = m[3] * px + m[7] * py + m[11] * z + m[15];
 #endif
-		if ( now != was ) {
-			was = now;
-			argb = ( now & 0xff00ff00 ) | ( now >> 16 & 255 ) | ( now & 255 ) << 16;
+		if ( MODEL ) {
+			*--o = qt[1] * t1;
+			*--o = qt[0] * s1;
+			qt += 2;
+		} else {
+			const uint32_t now = *(const uint32_t *)p->color;
+			if ( now != was ) {
+				was = now;
+				argb = ( now & 0xff00ff00 ) | ( now >> 16 & 255 ) | ( now & 255 ) << 16;
+			}
+			*(uint32_t *)o = argb;
+			*--o = t0 + p->st[1] * t1;
+			*--o = s0 + p->st[0] * s1;
+			p++;
 		}
-		*(uint32_t *)o = argb;
-		*--o = t0 + p->st[1] * t1;
-		*--o = s0 + p->st[0] * s1;
+		q3 += step;
 		if ( w < NEARW ) {
 			at = OUT_NEAR;
 			o += 10;
@@ -699,13 +736,33 @@ int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, co
 			if ( x < left ) { at = OUT_LEFT; } else if ( x > right ) { at = OUT_RIGHT; }
 			if ( y < top ) { at |= OUT_TOP; } else if ( y > bottom ) { at |= OUT_BOTTOM; }
 		}
-		p++;
 		*where++ = at;
 		any |= at;
 		all &= at;
 	} while ( --n );
 	if ( all ) {
 		return 1;
+	}
+	if ( MODEL && lit ) {		/* what RB_CalcDiffuseColor does */
+		const float *sine = lit->sine, d0 = lit->dir[0], d1 = lit->dir[1], d2 = lit->dir[2];
+		const float a0 = lit->ambient[0], a1 = lit->ambient[1], a2 = lit->ambient[2], l0 = lit->directed[0], l1 = lit->directed[1], l2 = lit->directed[2];
+		const float m0 = lit->most[0], m1 = lit->most[1], m2 = lit->most[2];
+		const uint32_t alpha = lit->alpha << 24;
+		const uint32_t dark = alpha | (int)a0 << 16 | (int)a1 << 8 | (int)a2;
+		jkVertex_t *c = out + first;
+		for ( q3 = xyz + 3, n = nv; n > 0; n--, q3 += 4, c++ ) {
+			const int k = *q3, lat = ( k >> 8 & 255 ) * 4, lng = ( k & 255 ) * 4;
+			const float side = sine[lng], in = ( sine[( lat + 256 ) & 1023] * d0 + sine[lat] * d1 ) * side + sine[( lng + 256 ) & 1023] * d2;
+			if ( in <= 0 ) {
+				c->argb = dark;
+			} else {
+				float r = a0 + in * l0, g = a1 + in * l1, b = a2 + in * l2;
+				if ( r > m0 ) { r = m0; }
+				if ( g > m1 ) { g = m1; }
+				if ( b > m2 ) { b = m2; }
+				c->argb = alpha | (int)r << 16 | (int)g << 8 | (int)b;
+			}
+		}
 	}
 	int more = first + nv;          /* corners that the near plane makes */
 	unsigned short *to = idxOut + worldIndexes;
@@ -728,7 +785,7 @@ int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, co
 				continue;
 			}
 			for ( k = 0; k < 3; k++ ) {
-				const short *c3 = v[idx[k]].xyz;
+				const short *c3 = xyz + idx[k] * step;
 				const float *m = toScreen;
 				cp[k][0] = m[0] * c3[0] + m[4] * c3[1] + m[8] * c3[2] + m[12];
 				cp[k][1] = m[1] * c3[0] + m[5] * c3[1] + m[9] * c3[2] + m[13];
@@ -740,7 +797,7 @@ int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, co
 				const bool ix = cp[k][2] >= NEARW, iy = cp[l][2] >= NEARW;
 				if ( ix ) {
 					out[q] = *ox;
-					if ( light ) {
+					if ( !MODEL && light ) {
 						light[q * 2] = v[x].light[0] * ( 1.0f / 65535 );
 						light[q * 2 + 1] = v[x].light[1] * ( 1.0f / 65535 );
 					}
@@ -751,7 +808,7 @@ int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, co
 					out[q].u = ox->u + ( oy->u - ox->u ) * t;
 					out[q].v = ox->v + ( oy->v - ox->v ) * t;
 					out[q].argb = mix( ox->argb, oy->argb, t );
-					if ( light ) {
+					if ( !MODEL && light ) {
 						light[q * 2] = ( v[x].light[0] + ( v[y].light[0] - v[x].light[0] ) * t ) * ( 1.0f / 65535 );
 						light[q * 2 + 1] = ( v[x].light[1] + ( v[y].light[1] - v[x].light[1] ) * t ) * ( 1.0f / 65535 );
 					}
@@ -793,7 +850,7 @@ int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, co
 			*uv++ = out[i].v;
 		}
 	}
-	if ( light ) {
+	if ( !MODEL && light ) {
 		light += first * 2;
 		for ( p = v, n = nv; n > 0; n--, p++ ) {
 			*light++ = p->light[0] * ( 1.0f / 65535 );
@@ -803,6 +860,14 @@ int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, co
 	worldVerts = more;
 	worldIndexes = to - idxOut;
 	return 1;
+}
+int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, const unsigned short *idx, int count, int cull, float *uv, float *light ) {
+	return directAdd<false>( v, v->xyz, NULL, nv, st, scale, idx, count, cull, uv, light, NULL );
+}
+/* the same for a model that does not move inside: MD3 corners with their normals, shorts for the texture; lit: NULL if its light is not needed */
+int JK_ModelAdd( const short *xyz, const short *mst, int nv, float stScale, float scale, const unsigned short *idx, int count, const jkLight_t *lit ) {
+	const float st[4] = { 0, 0, stScale, stScale };
+	return directAdd<true>( NULL, xyz, mst, nv, st, scale, idx, count, 1, NULL, NULL, lit );
 }
 int JK_WorldWaits( void ) { return worldIndexes; }
 /* One stage of all that waits, with the state of GL. argb 0: the colors of the corners, only before another color was used;

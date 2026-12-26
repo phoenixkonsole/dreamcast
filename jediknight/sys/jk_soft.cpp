@@ -137,6 +137,7 @@ void JKB_BeginFrame( void ) {
 	triangles = 0;
 }
 static int drawing( void ) { return every && ( frame + 1 ) % every == 0; }
+void JKB_Fog( const jkFog_t *f ) { }
 void JKB_Triangles( const jkState_t *s, const jkVertex_t *v, const unsigned short *idx, int count ) {
 	int i;
 	triangles += count / 3;

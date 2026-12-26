@@ -61,7 +61,8 @@ def codebook(v, n=256, rounds=8):
     return book, near[inverse]
 
 
-def texture(data, limit):
+def texture(data, limit, solid=False):
+    """solid: also drawn without its alpha, so the colors where that is 0 count too"""
     im = Image.open(io.BytesIO(data))
     alpha = im.mode in ("RGBA", "LA", "PA")
     im = im.convert("RGBA")
@@ -74,7 +75,11 @@ def texture(data, limit):
         return p
     w, h = side(ow), side(oh)
     if (w, h) != im.size:
-        im = im.resize((w, h), Image.Resampling.LANCZOS if min(ow, oh) > 8 else Image.Resampling.NEAREST)
+        how = Image.Resampling.LANCZOS if min(ow, oh) > 8 else Image.Resampling.NEAREST
+        if solid:           # Pillow multiplies the colors by the alpha otherwise
+            im = Image.merge("RGBA", [x.resize((w, h), how) for x in im.split()])
+        else:
+            im = im.resize((w, h), how)
     p = np.asarray(im, np.float32).copy()
     fmt = RGB565
     if alpha and p[..., 3].min() < 250:

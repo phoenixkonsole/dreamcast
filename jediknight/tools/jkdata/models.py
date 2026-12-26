@@ -1,4 +1,4 @@
-"""Figures (.glm) with two levels of detail and their movements (.gla) in blocks. GPL-3.0-or-later. Needs numpy.
+"""Figures (.glm) with several levels of detail and their movements (.gla) in blocks. GPL-3.0-or-later. Needs numpy.
 
 The movements are most of the data: 21000 pictures of 53 bones. Here 16 pictures are a block, and every bone in
 it keeps each 16th, 8th, 4th ... or every picture, whatever stays within the tolerance when the engine
@@ -177,6 +177,11 @@ def thing(name, data):
         xyz = np.frombuffer(data, "<i2", 4 * verts * frames, p + at_xyz).reshape(frames, verts, 4)
         far, title = [], h[1].split(b"\0")[0]
         if triangles > 40 and frames == 1 and len(title) < 56:
+            if "/weapons" not in name:      # what nobody sees goes at once, but not from what is right before the eyes
+                size = float(np.linalg.norm(np.ptp(xyz[0, :, :3] / 64, axis=0)))
+                new = simpler(xyz[0, :, :3] / 64, np.nan_to_num(st), tris, min(.1, size * .002))
+                tris = new if len(new) else tris
+                h[6] = len(tris)
             order, tris, far = further(xyz[0, :, :3] / 64, np.nan_to_num(st), tris)
             st, xyz = st[order], xyz[:, order]
         for h[2] in range(8):           # the flags: how much coarser
@@ -214,6 +219,8 @@ def thing(name, data):
     return [(name, struct.pack("<4si64s9i", *head) + data[struct.calcsize("<4si64s9i"):first] + b"".join(out))]
 
 
+PARTS = 750, 400, 220
+OFF = .35, 1
 VERTEX = np.dtype([("xyz", "<i2", 3), ("n", "i1", 3), ("w", "u1", 3), ("bones", "<u4"), ("st", "<i2", 2)])
 
 
@@ -308,8 +315,9 @@ def shown(name, read):
 
 
 def figure(name, data, keep=()):
-    """One level of detail: about 1000 triangles for a figure (jedi_* have several heads and clothes, of
-    which the game shows one), 350 for a weapon."""
+    """About 1000 triangles for a figure (jedi_* have several heads and clothes, of which the game shows one),
+    350 for a weapon, and coarser levels for further away: three of a figure, two of a weapon (OFF: how far off
+    in units). G2_ComputeLOD in the engine knows from where on they are good."""
     head = list(struct.unpack_from("<4si64s64s7i", data))
     if head[:2] != [b"2LGM", 6]:
         raise ValueError("unknown figure")
@@ -336,7 +344,9 @@ def figure(name, data, keep=()):
     pick = next((f for f in found if f[0] <= limit), found[min(2, lods - 1)])
     at = head[7]
     p, out, offsets = pick[1] + 4 + 4 * surfaces, [], []
-    places, second, seconds = {}, [], []
+    places = {}
+    levels = len(PARTS) if person else len(OFF)
+    seconds = [[] for _ in range(levels)]
     if person:              # corners that two surfaces share stay
         q = p
         for i in range(surfaces):
@@ -354,17 +364,24 @@ def figure(name, data, keep=()):
         v["xyz"], v["n"], v["w"], v["bones"] = short(old["xyz"], 64), np.round(np.clip(old["n"], -1, 1) * 127), old["w"][:, :3], old["bones"]
         v["st"] = texture_places(np.frombuffer(data, "<f4", 2 * n, p + s[4] + 32 * n).reshape(-1, 2), 2048)
         t = np.frombuffer(data, "<i4", 3 * s[5], p + s[6])
-        few, used = None, 0
-        if person and s[5]:
-            total = pick[0] if not keep else 1300
-            few = coarser(old["xyz"], v["st"] / 2048, [tuple(x) for x in zip(old["bones"].tolist())], t.reshape(-1, 3),
-                          [places[tuple(x)] > 1 for x in old["xyz"].tolist()], max(4, round(s[5] * min(.6, 400 / total))))
-            # its corners come first
-            first = np.unique(few)
-            order = np.concatenate([first, np.setdiff1d(np.arange(n), first)])
+        few, whole = [], t.reshape(-1, 3)
+        for k in range(levels) if s[5] else ():
+            if person:
+                total = pick[0] if not keep else 1300
+                whole = coarser(old["xyz"], v["st"] / 2048, [tuple(x) for x in zip(old["bones"].tolist())], whole,
+                                [places[tuple(x)] > 1 for x in old["xyz"].tolist()], max(4, round(s[5] * min((.8, .6, .4)[k], PARTS[k] / total))))
+            else:
+                new = simpler(old["xyz"], v["st"] / 2048, whole, OFF[k])
+                whole = new if len(new) else whole
+            few.append(whole)
+        if few:                 # the corners of the coarsest one come first, then those of the next one ...
+            order = np.zeros(0, int)
+            for x in few[::-1] + [np.arange(n)]:
+                order = np.concatenate([order, np.setdiff1d(x, order)])
             new = np.empty(n, int)
             new[order] = np.arange(n)
-            v, t, few, used = v[order], new[t], new[few], len(first)
+            v, t, few = v[order], new[t], [new[x] for x in few]
+        t0 = t
         t = in_strips(t).astype("<u2").tobytes()
         t += b"\0" * (-len(t) % 4)
         end = p + s[9]
@@ -375,21 +392,34 @@ def figure(name, data, keep=()):
         s[2], s[6], s[4], s[8] = -(at + place), 40, 40 + len(t), 40 + len(t) + 20 * n
         s[9] = s[8] + len(bone)
         out.append(struct.pack("<10i", *s) + t + v.tobytes() + bone)
-        if person:          # corners and bones are those of the first level
-            f = in_strips(few).astype("<u2").tobytes() if few is not None else b""
-            seconds.append((s, used, len(few) if few is not None else 0, place, f + b"\0" * (-len(f) % 4)))
+        for k in range(levels):     # corners and bones are those of the first level
+            x = few[k] if few else np.zeros((0, 3), int)
+            before = few[k - 1] if few and k else t0
+            if len(x) > .8 * len(before) or len(before) - len(x) < 6:       # nothing gained: that of the level before
+                seconds[k].append(None)
+                if few:
+                    few[k] = before
+                continue
+            f = in_strips(x).astype("<u2").tobytes() if len(x) else b""
+            seconds[k].append((s, int(x.max()) + 1 if len(x) else 0, len(x), place, f + b"\0" * (-len(f) % 4)))
         p = end
     lod = struct.pack(f"<{surfaces + 1}i", 4 + 4 * surfaces + sum(map(len, out)), *offsets) + b"".join(out)
     head[1], head[6] = 7, 1
-    if person:
+    last = [4 + o for o in offsets]         # where every surface is, from the first level on
+    for rows in seconds:
         body, starts, base = [], [], 4 + 4 * surfaces
-        for s, used, count, place, f in seconds:
+        for i, row in enumerate(rows):
+            if not row:
+                starts.append(last[i] - len(lod) - 4)
+                continue
+            s, used, count, place, f = row
             here = base + sum(map(len, body))
             back = len(lod) + here - place          # from this surface to the same one of the first level
             starts.append(here - 4)
+            last[i] = len(lod) + here
             body.append(struct.pack("<10i", s[0], s[1], -(at + len(lod) + here), used, s[4] - back, count, 40, s[7], s[8] - back, 40 + len(f)) + f)
         lod += struct.pack(f"<{surfaces + 1}i", base + sum(map(len, body)), *starts) + b"".join(body)
-        head[6] = 2
+    head[6] = 1 + levels
     head[10] = at + len(lod)
     return [(name, struct.pack("<4si64s64s7i", *head) + data[struct.calcsize("<4si64s64s7i"):at] + lod)]
 

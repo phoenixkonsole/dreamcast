@@ -395,7 +395,7 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 #ifdef JK_PORT
 	const bool small = tr.refdef.height < 240;		// split screen
 	float radius;
-	const float close = ( small ? 1.5f : 1.0f ) * jk_coarse;
+	const float close = ( small ? 1.5f : 1.3f ) * jk_coarse;
 	const float scale = R_PixelsPerUnit( header, ent, &radius );
 	if ( !scale ) {
 		return;

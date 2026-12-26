@@ -2345,6 +2345,34 @@ CG_AddCEntity
 
 ===============
 */
+#ifdef JK_PORT
+extern bool in_camera;
+extern qboolean G_ControlledByPlayer( gentity_t *self );
+// Somebody nobody sees: 10 times a second is enough, for the game they may be 200 ms old (CalcMuzzlePoint).
+// Not for players, sabers, whoever shoots, carries light or hangs on something.
+static bool CG_UnseenPlayer( const centity_t *cent )
+{
+	static int last[MAX_GENTITIES];
+	gentity_t *g = cent->gent;
+	const int n = cent->currentState.number;
+	if ( !g->client || g->client->ps.clientNum != n || in_camera || G_ControlledByPlayer( g ) || !g->NPC || g->owner || g->activator
+		|| cent->currentState.weapon == WP_SABER || cent->currentState.powerups || ( cent->currentState.eFlags & ( EF_FIRING | EF_ALT_FIRING | EF_LOCKED_TO_WEAPON ) )
+		|| (unsigned)( cg.time - cent->muzzleFlashTime ) < 300 || n == cg.snap->ps.viewEntity ) {
+		last[n] = cg.time;
+		return false;
+	}
+	vec3_t to;
+	VectorSubtract( cent->lerpOrigin, cg.refdef.vieworg, to );
+	const float half = DEG2RAD( cg.refdef.fov_x * 0.5f ), radius = 80 + 2 * Q_max( g->maxs[0], g->maxs[2] );
+	const float ahead = DotProduct( to, cg.refdef.viewaxis[0] );
+	const float beside = fabsf( DotProduct( to, cg.refdef.viewaxis[1] ) ) * cosf( half ) - ahead * sinf( half );
+	if ( ( ahead < -radius || beside > radius ) && (unsigned)( cg.time - last[n] ) < 100 ) {
+		return true;
+	}
+	last[n] = cg.time;
+	return false;
+}
+#endif
 static void CG_AddCEntity( centity_t *cent )
 {
 	// event-only entities will have been dealt with already
@@ -2362,6 +2390,11 @@ static void CG_AddCEntity( centity_t *cent )
 
 	// calculate the current origin
 	CG_CalcEntityLerpPositions( cent );
+#ifdef JK_PORT
+	if ( cent->currentState.eType == ET_PLAYER && CG_UnseenPlayer( cent ) ) {
+		return;
+	}
+#endif
 
 	// add automatic effects
 	CG_EntityEffects( cent );

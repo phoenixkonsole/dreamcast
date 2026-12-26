@@ -1508,6 +1508,7 @@ void RB_BeginSurface(shader_t *shader, int fogNum );
 void RB_EndSurface(void);
 #ifdef JK_PORT	// jk_gl.cpp
 int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, const unsigned short *idx, int count, int cull, float *uv, float *light );
+int JK_ModelAdd( const short *xyz, const short *mst, int nv, float stScale, float scale, const unsigned short *idx, int count, const jkLight_t *lit );
 int JK_WorldWaits( void );
 void JK_WorldStage( int stage, unsigned argb, const float *uv );
 void JK_WorldEnd( void );
@@ -1516,7 +1517,7 @@ void RB_DirectEnd( void );
 static inline bool RB_CornerColors( const shaderStage_t *st ) {
 	return st->rgbGen == CGEN_EXACT_VERTEX || ( st->rgbGen == CGEN_VERTEX && tr.identityLightByte == 255 );
 }
-extern bool rb_direct;
+extern bool rb_direct, rb_directModel;
 #endif
 void RB_CheckOverflow( int verts, int indexes );
 #define RB_CHECKOVERFLOW(v,i) if (tess.numVertexes + (v) >= SHADER_MAX_VERTEXES || tess.numIndexes + (i) >= SHADER_MAX_INDEXES ) {RB_CheckOverflow(v,i);}

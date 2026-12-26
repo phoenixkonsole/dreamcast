@@ -1798,12 +1798,9 @@ static vec4_t	GLFogOverrideColors[GLFOGOVERRIDE_MAX] =
 static const float logtestExp2 = (sqrt( -log( 1.0 / 255.0 ) ));
 #endif
 extern bool tr_stencilled; //tr_backend.cpp
-static void RB_IterateStagesGeneric( shaderCommands_t *input )
-{
-	int stage;
 #ifndef JK2_MODE
-	bool	UseGLFog = false;
-	bool	FogColorChange = false;
+// the fog that GL draws, NULL if there is none
+fog_t *RB_GLFog( void ) {
 	fog_t	*fog = NULL;
 
 	if (tess.fogNum && tess.shader->fogPass && (tess.fogNum == tr.world->globalFog || tess.fogNum == tr.world->numfogs)
@@ -1861,8 +1858,17 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 		}
 
 		qglEnable(GL_FOG);
-		UseGLFog = true;
 	}
+	return fog;
+}
+#endif
+static void RB_IterateStagesGeneric( shaderCommands_t *input )
+{
+	int stage;
+#ifndef JK2_MODE
+	bool	FogColorChange = false;
+	fog_t	*fog = RB_GLFog();
+	bool	UseGLFog = fog != NULL;
 #endif
 
 	for ( stage = 0; stage < input->shader->numUnfoggedPasses; stage++ )
@@ -2246,7 +2252,7 @@ void RB_EndSurface( void ) {
 	input = &tess;
 
 #ifdef JK_PORT
-	if ( rb_direct ) {
+	if ( rb_direct || rb_directModel ) {
 		RB_DirectEnd();
 	}
 #endif

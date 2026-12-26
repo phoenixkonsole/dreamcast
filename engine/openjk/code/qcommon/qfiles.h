@@ -399,6 +399,8 @@ typedef struct {
 	unsigned short	light[2];
 	byte			color[4];
 } packedVert_t;
+// the light of a model, for JK_ModelAdd
+typedef struct { float dir[3], ambient[3], directed[3], most[3]; unsigned alpha; const float *sine; } jkLight_t;
 #define UNPACK_XYZ( from, scale, to ) ( (to)[0] = (from)[0] * (scale), (to)[1] = (from)[1] * (scale), (to)[2] = (from)[2] * (scale) )
 typedef struct { float base[2], step[2]; } packedSt_t;	// of a surface
 typedef struct { int ident; float scale; packedVert_t v[1]; } packedVerts_t;

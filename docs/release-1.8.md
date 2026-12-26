@@ -8,7 +8,7 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 
 - Star Wars Jedi Knight II: Jedi Outcast and Star Wars Jedi Knight: Jedi Academy, each from the free PC demo, which the creator downloads (70 and 196 MB). One level and two levels
 - **Split screen for two players**, together or against each other, each with a controller, a view and displays of their own. L and START on the second controller joins in the middle of a game
-- **Not fast:** in Flycast alone about 33 frames per second in Jedi Outcast and 21 to 25 in Jedi Academy, mostly 17 to 27 with two players, 10 to 13 with two outside on Tatooine. No saved games. Nobody has played a level to its end yet or checked the sound by ear
+- Mostly about 30 frames per second in Flycast: alone 46 in Jedi Outcast and 30 to 39 in Jedi Academy (25 where there is much to see), with two players 26 to 29, but only 18 to 20 outside on Tatooine. No saved games. Nobody has played a level to its end yet or checked the sound by ear
 - The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it
 
 ### New: Medal of Honor: Spearhead
@@ -69,7 +69,7 @@ Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf ander
 
 - Star Wars Jedi Knight II: Jedi Outcast und Star Wars Jedi Knight: Jedi Academy, jeweils aus der kostenlosen PC-Demo, die der Creator lädt (70 und 196 MB). Ein Level und zwei Level
 - **Geteilter Bildschirm für zwei Spieler**, zusammen oder gegeneinander, jeder mit Controller, eigener Ansicht und eigenen Anzeigen. L und START auf dem zweiten Controller steigt mitten im Spiel ein
-- **Nicht schnell:** in Flycast allein etwa 33 Bilder pro Sekunde in Jedi Outcast und 21 bis 25 in Jedi Academy, zu zweit meist 17 bis 27, zu zweit im Freien auf Tatooine 10 bis 13. Kein Speichern. Noch hat niemand einen Level bis zum Ende gespielt oder den Ton angehört
+- In Flycast meist etwa 30 Bilder pro Sekunde: allein 46 in Jedi Outcast und 30 bis 39 in Jedi Academy (25, wo viel zu sehen ist), zu zweit 26 bis 29, im Freien auf Tatooine aber nur 18 bis 20. Kein Speichern. Noch hat niemand einen Level bis zum Ende gespielt oder den Ton angehört
 - Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie annimmst
 
 ### Neu: Medal of Honor: Spearhead
