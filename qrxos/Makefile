@@ -5,7 +5,7 @@ QRXOSONE ?=
 CC := kos-cc
 INC := -Isdk/include
 WARN := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation -Wno-misleading-indentation
-KSRC := main video qgl qhg qflat draw input sound net proc loader ramfs console cmds shell aros_glue
+KSRC := main video qgl qhg qflat draw input sound midi net proc loader ramfs console cmds shell aros_glue
 ASRC := aros_exec aros_dos aros_gfx aros_intui aros_gadtools aros_gfx2
 KOBJ := $(KSRC:%=$(O)/k/%.o) $(ASRC:%=$(O)/k/%.o) $(O)/k/exports.o $(O)/k/data.o
 PROTO := $(wildcard sdk/include/proto/*.h)

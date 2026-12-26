@@ -133,7 +133,8 @@ void glColor4ubv( const GLubyte *v ) { gl.argb = rgba( v ); }
 void glClearColor( GLclampf r, GLclampf g, GLclampf b, GLclampf a ) { }
 /* The transparent surfaces are only drawn at the end of the picture, so the depth cannot be cleared
  * between the sky scene and the world: every scene lies in front of all of the one before. */
-static float sceneDepth = 1;
+#define FIRST_DEPTH ( 1.0f / 128.0f )   /* the same for each view: there is one table of fog for all */
+static float sceneDepth = FIRST_DEPTH;
 static qboolean sceneUsed;
 typedef struct { int x, y, w, h; float depth; } scene_t;
 static scene_t sceneAt[8], sceneNow;        /* the ones of this picture, the last one that was drawn */
@@ -160,8 +161,21 @@ void glClear( GLbitfield m ) {
 			most = Q_max( most, o->depth );
 		}
 	}
-	sceneDepth = most ? most * 16384.0f : 1;
+	sceneDepth = most ? most * 16384.0f : FIRST_DEPTH;
 	sceneUsed = qfalse;
+}
+/* a scene nobody would see: the next one there gets the same depth as if it had been drawn */
+void JK_SkipScene( int x, int y, int w, int h ) {
+	gl.vx = x;
+	gl.vy = gl.screenH - y - h;
+	gl.vw = w;
+	gl.vh = h;
+	glClear( GL_DEPTH_BUFFER_BIT );
+	sceneNow.x = gl.vx;
+	sceneNow.y = gl.vy;
+	sceneNow.w = w;
+	sceneNow.h = h;
+	sceneUsed = qtrue;
 }
 void glClearDepth( GLclampd d ) { }
 void glClearStencil( GLint s ) { }
@@ -396,7 +410,8 @@ template<bool COLORS> static int corners( const float *p, const byte *t, int tSt
 	} while ( --n );
 	return any | all << 8;
 }
-float jk_coarse = 1;       /* 1-4: how much coarser far things have to be, so that the corners fit in the memory of the chip */
+int jk_skySeen;            /* counts the pieces of sky in the pictures of the level: without one nothing behind it is drawn */
+float jk_coarse = 1;       /* 1-10: how much coarser far things have to be, so that the corners fit in the memory of the chip */
 int jk_sameTriangles;      /* the list is that of the last call: the strips are known */
 static float fogSent;
 static void setState( jkState_t &s, bool st ) {
@@ -982,7 +997,7 @@ void glTexParameterfv( GLenum t, GLenum p, const GLfloat *v ) { }
 static qboolean inFrame;
 static void beginFrame( void ) {
 	JKB_BeginFrame();
-	sceneDepth = 1.0f / 128.0f;
+	sceneDepth = FIRST_DEPTH;
 	scenes = 0;
 	sceneUsed = qfalse;
 }

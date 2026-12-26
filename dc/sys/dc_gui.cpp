@@ -15,6 +15,10 @@ void DC_SetSkill(int skill) {
     cvarSystem->SetCVarInteger("g_skill", skill);
 }
 
+void DC_SetPlayers(int num) {
+    cvarSystem->SetCVarBool("g_coop", num > 1);
+}
+
 void DC_Command(const char *text) {
     cmdSystem->BufferCommandText(CMD_EXEC_APPEND, text);
 }

@@ -63,6 +63,8 @@ def codebook(v, n=256, rounds=8):
 
 def texture(data, limit, solid=False):
     """solid: also drawn without its alpha, so the colors where that is 0 count too"""
+    if data[-18:-2] == b"TRUEVISION-XFILE":     # what follows the picture may say it has no alpha; the game does not read that
+        data = data[:-26]
     im = Image.open(io.BytesIO(data))
     alpha = im.mode in ("RGBA", "LA", "PA")
     im = im.convert("RGBA")

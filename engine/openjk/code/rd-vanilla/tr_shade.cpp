@@ -2277,6 +2277,11 @@ void RB_EndSurface( void ) {
 		return;
 	}
 
+#ifdef JK_PORT
+	if ( tess.currentStageIteratorFunc == RB_StageIteratorSky && !( backEnd.refdef.rdflags & RDF_SKYBOXPORTAL ) ) {
+		jk_skySeen++;
+	}
+#endif
 	if ( skyboxportal )
 	{
 		// world

@@ -44,6 +44,7 @@ the Free Software Foundation, either version 3 of the License, or
 #ifdef ID_DREAMCAST_PORT
 
 extern void DC_HeapStats( const char *stage );
+extern void DC_HoldSounds( bool hold );		// sound/snd_dc.cpp
 
 idSegments dcSegments;
 
@@ -120,7 +121,9 @@ void idSegments::Clear( void ) {
 	ClearStates();
 	mapName.Clear();
 	bounds.Zero();
-	lastInside.Zero();
+	lastInside[0].Zero();
+	lastInside[1].Zero();
+	leader = 0;
 }
 
 void idSegments::ClearStates( void ) {
@@ -878,9 +881,11 @@ bool idSegments::Keep( idEntity *ent, const idList<byte> &wanted, int to, const 
 		return true;
 	}
 	// not bound to the player while the weapon has none to show, but needed for the next one
-	const idPlayer *player = gameLocal.GetLocalPlayer();
-	if ( player && player->weapon.GetEntity() && player->weapon.GetEntity()->IsWorldModel( ent ) ) {
-		return true;
+	for ( int i = 0; i < gameLocal.numClients; i++ ) {
+		const idPlayer *player = static_cast<const idPlayer *>( gameLocal.entities[i] );
+		if ( player && player->weapon.GetEntity() && player->weapon.GetEntity()->IsWorldModel( ent ) ) {
+			return true;
+		}
 	}
 	// the elevator under the player, with its doors
 	if ( ground && ( root == ground || ( ground->GetTeamMaster() && root->GetTeamMaster() == ground->GetTeamMaster() ) ) ) {
@@ -1073,7 +1078,7 @@ bool idSegments::Switch( int to ) {
 		return false;
 	}
 	const int startTime = Sys_Milliseconds();
-	idPlayer *player = gameLocal.GetLocalPlayer();
+	idPlayer *player = Player( leader );
 	int i, j;
 
 	DC_HeapStats( "segment: before" );
@@ -1168,21 +1173,27 @@ bool idSegments::Switch( int to ) {
 	}
 
 	// pointers to entities that are not checked by the game
-	if ( player ) {
-		player->focusGUIent = NULL;
-		player->focusUI = NULL;
-		player->focusCharacter = NULL;
-		player->focusVehicle = NULL;
+	for ( i = 0; i < 2; i++ ) {
+		if ( idPlayer *p = Player( i ) ) {
+			p->focusGUIent = NULL;
+			p->focusUI = NULL;
+			p->focusCharacter = NULL;
+			p->focusVehicle = NULL;
+		}
 	}
 	gameLocal.lastGUIEnt = NULL;
 
+	DC_HoldSounds( true );
 	const int numLeaving = leaving.Num();
 	for ( i = 0; i < leaving.Num(); i++ ) {
 		idEntity *ent = leaving[i].GetEntity();
 		if ( ent ) {
 			idThread::DC_EntityGone( ent->entityNumber );
-			if ( player && player->privateCameraView == ent ) {
-				player->privateCameraView = NULL;
+			for ( j = 0; j < 2; j++ ) {
+				idPlayer *p = Player( j );
+				if ( p && p->privateCameraView == ent ) {
+					p->privateCameraView = NULL;
+				}
 			}
 			for ( idEntity *l = gameLocal.spawnedEntities.Next(); l; l = l->spawnNode.Next() ) {
 				if ( l->IsType( idLight::Type ) && static_cast<idLight *>( l )->lightParent == ent ) {
@@ -1355,12 +1366,17 @@ bool idSegments::Switch( int to ) {
 	FreeEntityDefs( 16 * 1024 );
 	R_DC_MoveAllGeometry();
 
-	if ( player ) {
-		lastInside = player->GetPhysics()->GetOrigin();
-		const int at = SegmentForPoint( lastInside + idVec3( 0, 0, 16 ) );
-		if ( at >= 0 && at != current && gameLocal.inCinematic ) {
-			// only the camera is here: back as soon as it is done
-			lastInside.z += 2.0f * LEAVE_DISTANCE;
+	if ( gameLocal.Coop() && !gameLocal.inCinematic ) {
+		GatherPlayers();
+	}
+	for ( i = 0; i < 2; i++ ) {
+		if ( const idPlayer *p = Player( i ) ) {
+			lastInside[i] = p->GetPhysics()->GetOrigin();
+			const int at = SegmentForPoint( lastInside[i] + idVec3( 0, 0, 16 ) );
+			if ( at >= 0 && at != current && gameLocal.inCinematic ) {
+				// only the camera is here: back as soon as it is done
+				lastInside[i].z += 2.0f * LEAVE_DISTANCE;
+			}
 		}
 	}
 	int numStates = 0, bytes = 0;
@@ -1373,7 +1389,42 @@ bool idSegments::Switch( int to ) {
 	DC_HeapStats( "segment: loaded" );
 	gameLocal.Printf( "[DC] segment %d: %d entities left, %d spawned, %d states (%d bytes), %d calls waiting, %d script pages, %d ms\n",
 		current, numLeaving, spawned.Num(), numStates, bytes, queue.Num(), gameLocal.program.DC_ResidentStatements(), Sys_Milliseconds() - startTime );
+	DC_HoldSounds( false );
 	return true;
+}
+
+// NULL for the second one without two players
+idPlayer *idSegments::Player( int n ) const {
+	return n == 0 ? gameLocal.GetLocalPlayer() : gameLocal.Coop() ? static_cast<idPlayer *>( gameLocal.entities[n] ) : NULL;
+}
+
+/*
+================
+idSegments::GatherPlayers
+
+Only one segment is loaded: whoever is not in it comes to the player who is,
+also from the dead, where a body would have no floor. A few steps behind in
+the doorway are fine.
+================
+*/
+void idSegments::GatherPlayers( void ) {
+	bool inside[2], alive[2];
+	for ( int i = 0; i < 2; i++ ) {
+		alive[i] = Player( i )->health > 0;
+		inside[i] = alive[i] && SegmentForPoint( Player( i )->GetPhysics()->GetOrigin() + idVec3( 0, 0, 16 ) ) == current;
+	}
+	if ( inside[leader ^ 1] ? !inside[leader] : !alive[leader] ) {
+		leader ^= 1;			// a teleport took only one of them
+	}
+	idPlayer *first = Player( leader ), *other = Player( leader ^ 1 );
+	if ( !alive[leader] || inside[leader ^ 1] ) {
+		return;
+	}
+	if ( other->health <= 0 ) {
+		other->Revive( first );
+	} else if ( ( other->GetPhysics()->GetOrigin() - first->GetPhysics()->GetOrigin() ).LengthSqr() > Square( 2.0f * LEAVE_DISTANCE ) ) {
+		other->JoinPartner( first );
+	}
 }
 
 /*
@@ -1391,8 +1442,11 @@ void idSegments::Frame( void ) {
 	if ( !Active() || gameLocal.isMultiplayer ) {
 		return;
 	}
-	idPlayer *player = gameLocal.GetLocalPlayer();
-	if ( !player || gameLocal.inCinematic || player->health <= 0 ) {
+	bool alive = false;
+	for ( int i = 0; i < 2; i++ ) {
+		alive |= Player( i ) && Player( i )->health > 0;
+	}
+	if ( !alive || gameLocal.inCinematic ) {
 		pending = -1;
 		return;
 	}
@@ -1409,23 +1463,28 @@ void idSegments::Frame( void ) {
 	const int called = Called();
 #endif
 	if ( called >= 0 ) {
+		leader = 0;
 		pending = called;
 		pendingFrames = 0;
 		shown = false;
 		return;
 	}
-	const idVec3 org = player->GetPhysics()->GetOrigin();
-	const int seg = SegmentForPoint( org + idVec3( 0, 0, 16 ) );
-	if ( seg == current || seg < 0 ) {
-		if ( seg == current ) {
-			lastInside = org;
+	for ( int i = 0; i < 2; i++ ) {
+		const idPlayer *player = Player( i );
+		if ( !player || player->health <= 0 ) {
+			continue;
 		}
-		return;
-	}
-	if ( ( org - lastInside ).LengthSqr() > Square( LEAVE_DISTANCE ) ) {
-		pending = seg;
-		pendingFrames = 0;
-		shown = false;
+		const idVec3 org = player->GetPhysics()->GetOrigin();
+		const int seg = SegmentForPoint( org + idVec3( 0, 0, 16 ) );
+		if ( seg == current ) {
+			lastInside[i] = org;
+		} else if ( seg >= 0 && ( org - lastInside[i] ).LengthSqr() > Square( LEAVE_DISTANCE ) ) {
+			leader = i;			// the other one comes along
+			pending = seg;
+			pendingFrames = 0;
+			shown = false;
+			return;
+		}
 	}
 }
 

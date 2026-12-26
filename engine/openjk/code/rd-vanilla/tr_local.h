@@ -1508,6 +1508,7 @@ void RB_BeginSurface(shader_t *shader, int fogNum );
 void RB_EndSurface(void);
 #ifdef JK_PORT	// jk_gl.cpp
 int JK_WorldAdd( const packedVert_t *v, int nv, const float *st, float scale, const unsigned short *idx, int count, int cull, float *uv, float *light );
+extern int jk_skySeen;
 int JK_ModelAdd( const short *xyz, const short *mst, int nv, float stScale, float scale, const unsigned short *idx, int count, const jkLight_t *lit );
 int JK_WorldWaits( void );
 void JK_WorldStage( int stage, unsigned argb, const float *uv );

@@ -211,6 +211,10 @@ void JKB_BeginFrame( void ) {
 static unsigned short strip[MAXSTRIP];
 extern int jk_sameTriangles;
 extern float jk_coarse;
+static float coarseFor( void ) {        /* up to 4 while there is room, up to 10 when it is nearly full */
+	const float full = (float)chip / ( JK_VERTEX_KB * 1024 );
+	return full < 0.7f ? 1.0f + ( full - 0.4f ) * 10.0f : 4.0f + ( full - 0.7f ) * 20.0f;
+}
 static int stripsOf, stripsNow;
 static inline int has( const unsigned short *t, int a, int b ) {       /* the third corner, if a and b are corners */
 	if ( t[0] == a ) { return t[1] == b ? t[2] : t[2] == b ? t[1] : -1; }
@@ -305,6 +309,9 @@ void JKB_Triangles( const jkState_t *s, const jkVertex_t *v, const unsigned shor
 		n = stripsNow = strips( idx, count );
 		stripsOf = count;
 	}
+	if ( chip > JK_VERTEX_KB * 1024 / 2 && coarseFor() > jk_coarse ) {      /* already for the second player's view */
+		jk_coarse = coarseFor();
+	}
 	if ( chip > ( JK_VERTEX_KB - 8 ) * 1024 ) {        /* it would write over other things */
 		dropped += count / 3;
 		return;
@@ -395,9 +402,9 @@ void JKB_EndFrame( void ) {
 	pvr_scene_finish();
 	chipMost = chip > chipMost ? chip : chipMost;
 	{	/* half full: coarser at once; finer again only slowly, so that it does not jump to and fro */
-		const float want = 1.0f + ( (float)chip / ( JK_VERTEX_KB * 1024 ) - 0.4f ) * 10.0f;
+		const float want = coarseFor();
 		jk_coarse = want > jk_coarse ? want : jk_coarse * 0.997f;
-		jk_coarse = jk_coarse < 1.0f ? 1.0f : jk_coarse > 4.0f ? 4.0f : jk_coarse;
+		jk_coarse = jk_coarse < 1.0f ? 1.0f : jk_coarse;
 	}
 	{
 		const int now = JK_BLEND_KB * 1024 - (int)( (char *)wait[1] - (char *)wait[0] );

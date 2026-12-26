@@ -13,6 +13,9 @@
 #include <cstring>
 #include <cmath>
 #include <cstdio>
+
+bool DC_CoopGame();       // game/Player.cpp
+void DC_JoinPartner(int player);
 int DC_SegmentLoading();     // game/Segments_dc.cpp
 #ifdef DC_TDM
 void DC_TdmMenu(unsigned buttons);              // dc_menu_tdm.cpp
@@ -217,14 +220,18 @@ void pcInput(unsigned buttons) {
         if (hit & CONT_DPAD_RIGHT) selected = (selected+1)%6;
         if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) selected = (selected+3)%6;
         if (hit & (CONT_A|CONT_START)) {
+#ifdef DC_TDM
             const Page actions[] = {Difficulty,Unavailable,Unavailable,Options,Credits,Exit};
+#else
+            const Page actions[] = {Difficulty,Unavailable,Difficulty,Options,Credits,Exit};
+#endif
             page = actions[selected];
             if (selected == 1) savedGame = DC_SavedGame();
         }
     } else if (page == Difficulty) {
         if (hit & CONT_DPAD_UP) skill = (skill+2)%3;
         if (hit & CONT_DPAD_DOWN) skill = (skill+1)%3;
-        if (hit & CONT_A) { switchFailed=false; DC_SetSkill(skill); page = DC_StartGame() ? Home : DC_OpenArea() ? Area : Unavailable; }
+        if (hit & CONT_A) { switchFailed=false; DC_SetSkill(skill); DC_SetPlayers(selected == 2 ? 2 : 1); page = DC_StartGame() ? Home : DC_OpenArea() ? Area : Unavailable; }
     } else if (page == Area && !DC_IsRoute() && (hit & CONT_A)) {
         switchFailed = !DC_SwitchArea();
     } else if (page == Options) {
@@ -266,6 +273,10 @@ void pcDraw() {
         text(55,149,3,items[selected].label,focus);
         if (page == Difficulty) {
             for (int i=0;i<3;++i) row(i,skill,items[6+i].label);
+            if (selected == 2) {
+                const char *line = DC_NumControllers() > 1 ? "2 PLAYERS" : "CONNECT CONTROLLER 2";
+                text(585-12*(int)strlen(line),153,2,line,DC_NumControllers() > 1 ? muted : 0xffff5031);
+            }
         } else if (page == Options) {
             row(0,setting,amber ? "COLOR  AMBER" : "COLOR  BLUE");
             row(1,setting,DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF");
@@ -291,13 +302,12 @@ void pcDraw() {
 
 // Pause menu in front of the running map
 namespace {
-int pauseItem;
+enum { P_CONTINUE,
 #ifdef DC_TDM
-enum { P_CONTINUE, P_OBJECTIVES, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
-#else
-enum { P_CONTINUE, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
+    P_OBJECTIVES,
 #endif
-const int pauseStep = pauseItems > 10 ? 30 : 34;
+    P_PARTNER, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
+int pauseItem;
 int pauseControls;     // 1 controller, 2 keyboard and mouse
 int saving;            // frames since SAVE GAME, 0: not saving
 const char *question;  // LOAD GAME: what is on the card
@@ -325,8 +335,11 @@ void pauseInput(unsigned buttons) {
         else if (hit & CONT_A) pauseControls = (pauseControls+1)%3;
         return;
     }
-    if (hit & CONT_DPAD_UP) pauseItem = (pauseItem+pauseItems-1)%pauseItems;
-    if (hit & CONT_DPAD_DOWN) pauseItem = (pauseItem+1)%pauseItems;
+    if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) {
+        const int step = hit & CONT_DPAD_UP ? pauseItems-1 : 1;
+        do pauseItem = (pauseItem+step)%pauseItems;
+        while (pauseItem == P_PARTNER && !DC_CoopGame());
+    }
     if (hit & (CONT_B|CONT_START)) DC_SetPaused(false);
     else if (hit & CONT_A) {
         if (pauseItem == P_SAVE) saving = 1;
@@ -344,6 +357,7 @@ void pauseInput(unsigned buttons) {
 #ifdef DC_TDM
             if (pauseItem == P_OBJECTIVES) DC_TapObjectives();
 #endif
+            if (pauseItem == P_PARTNER) DC_JoinPartner(DC_MenuPlayer(CONT_A));
             if (pauseItem == P_RESTART) DC_RestartMap();
             if (pauseItem == P_MENU) DC_Command("disconnect\n");
         }
@@ -366,7 +380,8 @@ void pauseDraw() {
         textZ = 3;
         return;
     }
-    rect(150,44,340,58+pauseStep*pauseItems,0xff101924,back);
+    const int count = DC_CoopGame() ? pauseItems : pauseItems-1, pauseStep = count > 10 ? 31 : 34;
+    rect(150,44,340,58+pauseStep*count,0xff101924,back);
     rect(150,44,340,3,0xff9eddf8,front);
     textZ = top;
 #ifdef DC_TDM
@@ -392,7 +407,9 @@ void pauseDraw() {
             "F           FLASHLIGHT", "R           RELOAD", "TAB         PDA", "0 TO 9      WEAPONS"
 #endif
         };
-        for (int i=0; i<13; ++i) text(168,66+i*21,2,(pauseControls == 1 ? lines : keys)[i],white);
+        for (int i=0; i<13; ++i) {
+            text(168,66+i*21,2,(pauseControls == 1 ? lines : keys)[i],white);
+        }
     } else {
         char speed[24];
         sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(false));
@@ -400,14 +417,17 @@ void pauseDraw() {
 #ifdef DC_TDM
             "OBJECTIVES",
 #endif
+            "GO TO PARTNER",
             "SAVE GAME", "LOAD GAME", "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
             DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF", speed,
             DC_ToggleRumble(false) ? "JUMP PACK  ON" : "JUMP PACK  OFF",
             "RESTART MAP", "MAIN MENU"};
         text(170,60,3,"PAUSE",0xff9eddf8);
-        for (int i=0; i<pauseItems; ++i) {
-            if (i == pauseItem) rect(160,94+i*pauseStep,320,30,0xff345a71,front);
-            text(176,102+i*pauseStep,2,labels[i],i == pauseItem ? white : muted);
+        for (int i=0, y=94; i<pauseItems; ++i) {
+            if (i == P_PARTNER && !DC_CoopGame()) continue;
+            if (i == pauseItem) rect(160,y,320,30,0xff345a71,front);
+            text(176,y+8,2,labels[i],i == pauseItem ? white : muted);
+            y += pauseStep;
         }
     }
     textZ = 3;
@@ -423,6 +443,31 @@ void loadingDraw() {
     text(257,229,3,"LOADING",0xff9eddf8);
     textZ = 3;
 }
+}
+
+void DC_PlayerStatus(int num, int status[4]);   // game/Player.cpp
+
+// Two players: the line between them and what the HUD does not say
+void DC_SplitStatus() {
+    pvr_prim(&header,sizeof(header));
+    const float back = DC_WORLD_DEPTH*95, front = DC_WORLD_DEPTH*96;
+    rect(0,238,640,4,0xff101924,back);
+    textZ = front;
+    int s[2][4];
+    for (int i=0; i<2; ++i) DC_PlayerStatus(i,s[i]);
+    for (int i=0; i<2; ++i) {
+        const int y = i*240;
+        char line[32];
+        if (!DC_PadConnected(i)) {
+            snprintf(line,sizeof(line),"CONNECT CONTROLLER %d",i+1);
+            text(320-6*(int)strlen(line),y+40,2,line,0xff9eddf8);
+        }
+        if (s[i][0] <= 0) {
+            static const char *const hint[] = { "YOU ARE DOWN", "RIGHT TRIGGER - BACK TO YOUR PARTNER" };
+            for (int k=0; k<(s[i^1][0] > 0 ? 2 : 1); ++k) text(320-6*(int)strlen(hint[k]),y+100+k*20,2,hint[k],0xffd8e8f0);
+        }
+    }
+    textZ = 3;
 }
 
 bool DC_BenchScene(int scene) {

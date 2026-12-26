@@ -7,16 +7,20 @@ Programm startet und was es dann zeigt, nicht jede Funktion.
 
 | Spiel (Demo) | Ergebnis | Tempo |
 |---|---|---|
-| Doom 95 | Spiel mit Ton: gehen, drehen, schießen | 24 bis 36 Bilder/s in 640 × 400 (ohne `-v`), am Levelanfang 26 |
+| Doom 95 | Spiel mit Ton und Musik (MIDI): gehen, drehen, schießen | 24 bis 36 Bilder/s in 640 × 400 (ohne `-v`), am Levelanfang 26 |
 | WinQuake | Demolauf im Spiel, mit `-dibonly -nosound -nojoy -width 320 -height 240 -heapsize 6400` | 1 bis 2 Bilder/s im Spiel |
 | Sonic 3D Blast | Titel, Menü, Beginn des ersten Levels | 30 Bilder/s im Menü |
 | Norse by Norse West | Titel, Menü, Geschichte | 27 bis 31 Bilder/s |
 | The Neverhood | erster Raum | Vorspann 24, im Raum 2 Bilder/s, beim Laden Pausen |
-| Full Tilt! Space Cadet | Spielfenster mit Tisch | nicht gemessen |
+| Full Tilt! Space Cadet | spielbar, mit Ton; Musik über „Options, Music“ | nicht gemessen |
 | Lemmings Paintball | läuft nicht: findet seinen Registrierungseintrag nicht | – |
 
 Gemessen in Flycast mit Protokollausgabe (`qrx-win32 -v`), Doom 95 mit `-fps`. Flycast bildet weder die
 Wartezeiten des Speichers noch den Cache genau nach, eine echte Konsole kann langsamer sein. Die Demos liegen nicht in diesem Repository.
+
+**Musik:** `midiOut`, `midiStream` und der MCI-Sequencer (`.mid`-Dateien) spielen auf bis zu 24 Stimmen des Soundchips. Die Klänge
+berechnet QRX OS nach dem Start selbst (rund 500 KB Soundspeicher), sie klingen einfacher als aufgenommene
+Instrumente. Im Terminal spielt `play DATEI.mid`, `play stop` hält an. Der Code steht in `kernel/midi.c`.
 
 ## Rennspiele aus der Zeit von 8 bis 16 MB
 
@@ -26,7 +30,7 @@ Flüssig spielbar ist im Rennen keines.
 | Spiel (Demo) | Ergebnis | Tempo in der 3D-Szene |
 |---|---|---|
 | Ignition (`--paged`) | Vorspann, Menüs, Auto- und Streckenwahl, Rennen | 1,2 bis 1,6 Bilder/s, kurz nach dem Start 0,5; Menüs 5 bis 8 |
-| Road Rash (`--paged`) | Titel, Menü, Rennen. Ohne `--paged` Absturz, weil der Speicher voll ist. Meldet einen MIDI-Fehler | 3,5 bis 4,8 Bilder/s |
+| Road Rash (`--paged`) | Titel, Menü, Rennen mit Musik. Ohne `--paged` Absturz, weil der Speicher voll ist | 3,5 bis 4,8 Bilder/s |
 | Daytona USA | Vorführfahrt, Menüs, Wahl von Strecke und Getriebe, Start des Rennens. Tasten etwas länger halten | Vorführfahrt 5,2 bis 8,1 Bilder/s (mit `-soft` 2,3 bis 3), Rennen am Start 4 bis 5, Menüs 11 bis 20 |
 | Sega Rally Championship | Vorführfahrt mit „Press Enter key“, ein eigenes Rennen wurde nicht erreicht | Fahrt etwa 0,7 Bilder/s, Vorspann bis 7 |
 | Manx TT SuperBike (`--paged`) | Vorführfahrt, ein eigenes Rennen wurde nicht erreicht | 1,9 bis 2,5 Bilder/s |

@@ -26,6 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include "dc_rates.h"
 #include "sys/platform.h"
 #ifdef DC_HOST_ANALYSIS
 #include <malloc.h>
@@ -1415,6 +1416,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	SetServerInfo( si );
 
 	savegame.ReadInt( numClients );
+	g_coop.SetBool( numClients > 1 );		// for the next map
 	for( i = 0; i < numClients; i++ ) {
 		savegame.ReadDict( &userInfo[ i ] );
 		savegame.ReadUsercmd( usercmds[ i ] );
@@ -2049,6 +2051,11 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 	}
 
 	mpGame.SpawnPlayer( clientNum );
+
+	if ( g_coop.GetBool() && !isMultiplayer && clientNum == 0 ) {
+		userInfo[ 1 ] = userInfo[ 0 ];
+		SpawnPlayer( 1 );
+	}
 }
 
 /*
@@ -2365,6 +2372,34 @@ static int CalcMSec( long long framenum ) {
 
 /*
 ================
+idGameLocal::SetUsercmds
+
+The session knows only the first player. The second one comes from the second
+controller of the same console.
+================
+*/
+int DC_PdaPlayer( void );		// Player.cpp
+void DC_SecondUsercmd( usercmd_t &cmd, int msec );		// dc/sys/dc_input.cpp
+
+// With two players there is no time for 60 steps a second: 30 of twice the
+// length, for Session.cpp as well.
+int DC_TicsPerStep( void ) {
+	return gameLocal.Coop() ? 2 : 1;
+}
+
+void idGameLocal::SetUsercmds( const usercmd_t *clientCmds ) {
+	if ( Coop() ) {
+		usercmds[ 0 ] = clientCmds[ 0 ];
+		usercmds[ 1 ].gameFrame = clientCmds[ 0 ].gameFrame;
+		usercmds[ 1 ].gameTime = clientCmds[ 0 ].gameTime;
+		DC_SecondUsercmd( usercmds[ 1 ], msec );
+	} else {
+		memcpy( usercmds, clientCmds, numClients * sizeof( usercmds[ 0 ] ) );
+	}
+}
+
+/*
+================
 idGameLocal::RunFrame
 ================
 */
@@ -2390,7 +2425,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		gameRenderWorld->DebugClearLines( time + 1 );
 
 		// set the user commands for this frame
-		memcpy( usercmds, clientCmds, numClients * sizeof( usercmds[ 0 ] ) );
+		SetUsercmds( clientCmds );
 
 		if ( player ) {
 			player->Think();
@@ -2405,6 +2440,12 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		framenum++;
 		previousTime = time;
 		msec = CalcMSec( framenum ); // dezo2/DG: recalculate each frame, see comment at CalcMSec()
+#ifdef ID_DREAMCAST_PORT
+		dcRates::ticsPerStep() = DC_TicsPerStep();
+		for ( int i = DC_TicsPerStep(); i > 1; i-- ) {
+			msec += CalcMSec( ++framenum );
+		}
+#endif
 		time += msec;
 		realClientTime = time;
 
@@ -2434,7 +2475,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		gameRenderWorld->DebugClearPolygons( time );
 
 		// set the user commands for this frame
-		memcpy( usercmds, clientCmds, numClients * sizeof( usercmds[ 0 ] ) );
+		SetUsercmds( clientCmds );
 
 		// free old smoke particles
 		smokeParticles->FreeSmokes();
@@ -2485,7 +2526,20 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 				}
 			} else {
 				num = 0;
+#ifdef ID_DREAMCAST_PORT
+				const int reader = DC_PdaPlayer();
+				const idEntity *weapon = reader < 0 ? NULL : static_cast<idPlayer *>( entities[ reader ] )->weapon.GetEntity();
+#endif
 				for( ent = activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
+#ifdef ID_DREAMCAST_PORT
+					if ( reader >= 0 && ent->entityNumber != reader && ent != weapon ) {
+						ent->GetPhysics()->UpdateTime( time );		// as in a cutscene
+						if ( ent->entityNumber == ( reader ^ 1 ) ) {
+							static_cast<idPlayer *>( ent )->Wait();
+						}
+						continue;
+					}
+#endif
 					ent->Think();
 					num++;
 				}
@@ -2678,7 +2732,10 @@ bool idGameLocal::Draw( int clientNum ) {
 	}
 
 	// render the scene
+	const int local = localClientNum;
+	localClientNum = clientNum;
 	player->playerView.RenderPlayerView( player->hud );
+	localClientNum = local;
 
 	return true;
 }
@@ -3730,6 +3787,10 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
 			continue;
 		}
 
+		if ( Coop() && ent->IsType( idPlayer::Type ) && hit->IsType( idPlayer::Type ) ) {
+			continue;		// no room for two, they share the place
+		}
+
 		// nail it
 		if ( hit->IsType( idPlayer::Type ) && static_cast< idPlayer * >( hit )->IsInTeleport() ) {
 			static_cast< idPlayer * >( hit )->TeleportDeath( ent->entityNumber );
@@ -3757,6 +3818,10 @@ bool idGameLocal::RequirementMet( idEntity *activator, const idStr &requires, in
 			if ( item ) {
 				if ( removeItem ) {
 					player->RemoveInventoryItem( item );
+					item = player->Partner() ? player->Partner()->FindInventoryItem( requires ) : NULL;
+					if ( item ) {
+						player->Partner()->RemoveInventoryItem( item );
+					}
 				}
 				return true;
 			} else {
@@ -4119,6 +4184,9 @@ void idGameLocal::SetCamera( idCamera *cam ) {
 
 	// this should fix going into a cinematic when dead.. rare but happens
 	idPlayer *client = GetLocalPlayer();
+	if ( cam && Coop() && client->health <= 0 && client->Partner()->health > 0 ) {
+		client->Revive( client->Partner() );		// or the script would wait for the camera
+	}
 	if ( client->health <= 0 || client->AI_DEAD ) {
 		return;
 	}
