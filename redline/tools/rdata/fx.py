@@ -12,7 +12,8 @@ from PIL import Image
 from . import audio, menus
 from .archive import FormatError, read_fsh
 
-LIGHT, PLAIN = 4, 2                     # kinds of a picture, see film.picture: added to what is there; plain
+LIGHT, PLAIN, HOLES = 4, 2, 1                     # kinds of a picture, see film.picture: added to what is there; plain
+SPIKES = "spkb"                         # the picture of a spike in a game
 SIDE = 128                              # of the sheet: star, lamp, ring, four rings on the water
 
 
@@ -76,6 +77,25 @@ def sheet(game: dict) -> np.ndarray:
         y, x = half + k // 2 * 32, half + k % 2 * 32
         out[y:y + 32, x:x + 32] = _edge(_own_splash(32, k / 3))
     return _rgba(out)
+
+
+def spike(rgba=None):
+    """one spike on its chain; the next one follows at the side"""
+    if rgba is not None:
+        im = np.asarray(Image.fromarray(rgba).resize((32, 32), Image.NEAREST)).copy()
+        im[..., 3] = np.where(im[..., 3] > 127, 255, 0)
+        return im
+    out = np.zeros((32, 32, 4), np.uint8)
+    for y in range(32):
+        for x in range(32):
+            if y >= 20:                         # a link and a joint
+                c = 70 + 90 * np.sin((y - 19) / 13 * np.pi) - (60 if x % 16 in (0, 1) else 0)
+            elif abs(x - 15.5) < (y + 1) * .36 and y > 0:
+                c = 235 - 130 * (x - 15.5 + (y + 1) * .36) / ((y + 1) * .72)
+            else:
+                continue
+            out[y, x] = (*(int(max(0, min(255, c * k))) for k in (.96, .98, 1.0)), 255)
+    return out
 
 
 def moon(rgba=None):
@@ -149,13 +169,13 @@ def find(folder: str) -> dict:
         dirs.sort()
         for n in sorted(files):
             if n.lower() in ("sfx.fsh", "sfx.qfs"):
-                out = {k: v for k, v in _pics(os.path.join(root, n)).items() if k in ("glw0", "glw3")} | out
+                out = {k: v for k, v in _pics(os.path.join(root, n)).items() if k in ("glw0", "glw3", SPIKES)} | out
     return out
 
 
 def light(game: dict) -> bytes:
-    """FX.BIN"""
-    return menus.pictures([(sheet(game), SIDE, PLAIN | LIGHT)])
+    """FX.BIN: the sheet, a piece of the spikes"""
+    return menus.pictures([(sheet(game), SIDE, PLAIN | LIGHT), (spike(game.get(SPIKES)), 32, HOLES)])
 
 
 def sky(track) -> bytes:
@@ -198,3 +218,28 @@ def rain() -> audio.Sound:
         at, hz = int(rng.integers(n)), rng.uniform(1100, 4200)
         x[(at + np.arange(500)) % n] += np.sin(2 * np.pi * hz * t) * np.exp(-t * 420) * rng.uniform(.03, .16)
     return audio.Sound(rate, (0, n), np.clip(x, -1, 1))
+
+
+def rotor() -> audio.Sound:
+    """the helicopter: blades that beat the air, over a turbine; everything fits into the loop a whole number of times"""
+    rng, n, rate, beats = np.random.default_rng(6), 16384, 22050, 10
+    t = np.arange(n) / n
+    f = np.fft.rfftfreq(n, 1 / rate)
+    air = np.fft.irfft(np.fft.rfft(rng.normal(0, 1, n)) * np.exp(-((np.log2(np.maximum(f, 20) / 320)) / 1.3) ** 2), n)
+    beat = (.5 + .5 * np.cos(2 * np.pi * beats * t)) ** 5
+    x = air / air.std() * (.05 + .34 * beat)
+    x += .45 * beat * np.sin(2 * np.pi * beats * 5 * t) + .035 * np.sin(2 * np.pi * 1180 * t) + .02 * np.sin(2 * np.pi * 1770 * t)
+    return audio.Sound(rate, (0, n), np.tanh(x * 1.3) * .8)
+
+
+def burst() -> audio.Sound:
+    """tyres that lose their air"""
+    rng, rate = np.random.default_rng(8), 22050
+    t = np.arange(rate * 9 // 10) / rate
+    noise = rng.normal(0, 1, len(t))
+    hiss = noise - np.convolve(noise, np.ones(4) / 4, "same")
+    x = .30 * hiss * np.exp(-3.2 * t) * np.minimum(1, t * 30)
+    for at, k in ((0, 1), (.07, .7)):
+        s = t - at
+        x += k * (s > 0) * np.exp(-26 * np.maximum(s, 0)) * (np.sin(2 * np.pi * 95 * s) + .5 * noise)
+    return audio.Sound(rate, None, np.tanh(x * 1.5) * .85)

@@ -125,12 +125,14 @@ void drive(Car *c, float steer, float gas, float brake, int hand, float dt) {
     gas = c->gas = toward(c->gas, gas, p->gas_on * dt, p->gas_off * dt); brake = c->brake = toward(c->brake, brake, p->brake_on * dt, p->brake_off * dt);
     float x = v * p->top / c->s.top, strong = c->s.accel / p->accel;
     if (c->ground) {
-        float grip = c->s.grip * (c->rough ? 0.62f : 1), limit = 13.5f * grip * (1 + p->down * v * v / G), a = 0, pull = 0, stop = 0;
+        float grip = c->s.grip * (c->rough ? 0.62f : 1) * (c->flat > 0 ? 0.72f : 1), limit = 13.5f * grip * (1 + p->down * v * v / G), a = 0, pull = 0, stop = 0;
         if (c->shift > 0) c->shift -= dt;
         else if (gas > 0 && vf > -1) pull = gas * strong * engine(p, c->gear, x);
         else if (gas > 0) pull = 14;                     /* from reverse: stops first */
+        if (c->flat > 0) { c->flat -= dt; pull *= 0.6f; if (vf > 14) stop += 1.5f + (vf - 14) * 0.12f; }      /* on the rims */
         if (vf > 0.6f) {
-            stop = brake * fminf(p->brake * c->s.grip, limit); if (!p->abs && brake > 0.95f) stop *= 0.88f;      /* the wheels lock */
+            float b = brake * fminf(p->brake * c->s.grip, limit); if (!p->abs && brake > 0.95f) b *= 0.88f;      /* the wheels lock */
+            stop += b;
             if (c->shift <= 0) stop += (1 - gas) * p->coast * strong * engine(p, c->gear, x) * fminf(1, v * 0.15f);
         } else if (brake > 0 && vf > -9) pull -= brake * 5;
         a = pull - stop;
@@ -203,6 +205,11 @@ void pilot(const Car *c, int way, float want, float may, int avoid, float *steer
         if (left < -room) want = right; else if (right > room) want = left; else want = gl > 0 || (gl == 0 && k & 1) ? left : right;
         blocked = fabsf(gl) < 1.7f && gap < (v - speed) * 0.7f + 3;
     }
+    if (avoid && c->role == R_RACER) for (int k = 0; k < NSPIKES; k++) {       /* who has seen the spikes goes round them */
+        const Spikes *s = &spikes[k]; if (!s->on || !(s->sees >> (c - cars) & 1)) continue;
+        float d = (s->along - c->along) * way; if (d < -tracklen / 2) d += tracklen; if (d > tracklen / 2) d -= tracklen;
+        if (d > -2 && d < 25 + v * 1.7f && fabsf(want - s->lat) < s->half + 1.6f) want = s->lat + (s->lat > 0 ? -1 : 1) * (s->half + 1.7f);
+    }
     want = clampf(want, -room, room);
     float tx = node[far].p[0] + dirz[far] * want, tz = node[far].p[2] - dirx[far] * want;
     float err = wrap(atan2f(tx - c->x, tz - c->z) - c->yaw), steer = clampf(err * (2.2f + v * 0.06f), -1, 1);
@@ -222,7 +229,7 @@ void follow(Car *c, int way, float want, float may, int avoid, float dt) {
 static void think(Car *c, float dt) {
     float skill = c->skill + g.level;
     if (g.mode == M_PATROL) { float d = fabsf(gap_to(&cars[0], c)); c->warm = clampf(c->warm + (d < 90 ? dt : -dt * 0.4f), 0, 4); skill = c->done ? 0 : 0.56f + 0.05f * c->warm; }
-    float may = fast[c->seg] * sqrtf(c->s.grip) * skill, want = c->line;
+    float may = fast[c->seg] * sqrtf(c->s.grip) * skill * (c->flat > 0 ? 0.8f : 1), want = c->line;
     if (c->ai == 1 && g.mode != M_TRIAL && g.mode != M_PATROL && !cars[0].done) {      /* a close race: who is far ahead takes it easier */
         float lead = c->progress - cars[0].progress; may *= clampf(1 - lead * 0.0004f, 0.90f, 1.06f);
     }
@@ -345,6 +352,7 @@ static void tick(const Input *in) {
     rank();
 }
 void game_drive(const Input *in, float dt) {
+    if (g.mode == M_PATROL && g.state == S_DRIVE) { if (in->lay) order_spikes(); if (in->call) order_heli(); }
     static float rest; rest = fminf(rest + dt, 0.1f);
     while (rest >= TICK) { rest -= TICK; tick(in); }
     Car *p = &cars[0]; g.look = in->look; if (g.message > 0) g.message -= dt;

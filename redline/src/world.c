@@ -6,6 +6,8 @@
 #define LIMIT 24.0f                                      /* m/s a patrol car lets pass */
 #define SIGHT 75.0f
 
+Heli heli; Spikes spikes[NSPIKES]; static float trap;    /* trap: seconds until the police may lay spikes again */
+
 static float half_road(int s) {                          /* from the middle to where the ground gets rough */
     const NodeRec *n = &node[s]; float step = (n->left + n->right) / (PROFILE - 1); int m = (int)(n->left / step + 0.5f), a = m, b = m;
     if (m < 0 || m >= PROFILE) return 4;
@@ -62,8 +64,10 @@ static void park(Car *c, float dist) {                   /* waits beside the roa
 }
 static void chase(Car *c, int who) { c->cop = C_CHASE; c->target = who; c->siren = 1; c->warm = 0; c->stuck = 0; if (who == 0) { if (g.heat < 1) g.heat = 1; g.lost = 0; if (!g.wanted) { g.events |= E_COP; say("POLICE BEHIND YOU", 1.6f); } g.wanted++; } }
 static void leave(Car *c) { if (c->cop == C_CHASE && c->target == 0 && g.wanted) g.wanted--; c->cop = C_LEAVE; c->siren = 0; c->warm = 0; }
-static void all_leave(void) { for (int i = COP; i < NCAR; i++) if (cars[i].on && cars[i].cop != C_WAIT && cars[i].cop != C_WRECK) leave(&cars[i]); g.wanted = 0; g.bust = 0; g.lost = 0; }
+static void heli_leave(void);
+static void all_leave(void) { heli_leave(); for (int i = COP; i < NCAR; i++) if (cars[i].on && cars[i].cop != C_WAIT && cars[i].cop != C_WRECK) leave(&cars[i]); g.wanted = 0; g.bust = 0; g.lost = 0; }
 
+static void heli_leave(void) { if (heli.on == H_HERE) { heli.on = H_LEAVES; heli.t = 0; heli.lit = 0; } }
 void busted(Car *c) {
     int me = c == &cars[0]; c->tickets++; c->hold = me ? 5 : 4; char b[40];
     if (me) {
@@ -115,6 +119,79 @@ static void cop(Car *c, float dt) {
     }
     if (c->cop != C_BLOCK && fabsf(c->lat) > 60) park(c, 500);
 }
+/* ------------------------------------------------------------- spikes */
+static Spikes *lay(float ahead_, float lat, float half, int seen) {      /* SEEN: of a hundred drivers so many notice it in time */
+    Spikes *s = &spikes[0]; for (int i = 0; i < NSPIKES; i++) { if (!spikes[i].on) { s = &spikes[i]; break; } if (spikes[i].age > s->age) s = &spikes[i]; }
+    int k = node_from(cars[0].seg, ahead_ > 0 ? g.dir : -g.dir, fabsf(ahead_)); const NodeRec *n = &node[k]; int q = k, r; float l, a;
+    memset(s, 0, sizeof *s); s->on = 1; s->dx = dirx[k]; s->dz = dirz[k]; s->half = half; s->lat = lat; s->x = n->p[0] + dirz[k] * lat; s->z = n->p[2] - dirx[k] * lat;
+    s->y = ground_at(s->x, s->z, &q, &l, &a, &r, NULL); s->along = a; for (int i = 0; i < NRACER; i++) s->sees |= (uint32_t)(chance(100) < seen) << i;
+    return s;
+}
+static void across_road(float dist, int seen) {          /* leaves a gap at one side */
+    int k = node_from(cars[0].seg, g.dir, dist); float w = fminf(half_road(k), fminf(node[k].left, node[k].right) - 1), side = chance(2) ? 1 : -1, gap = 3.6f, half = fmaxf((2 * w + 0.6f - gap) * 0.5f, 1.4f);
+    lay(dist, side * (w + 0.6f - half), half, seen);
+}
+static void run_over(float dt) {
+    for (int i = 0; i < NSPIKES; i++) {
+        Spikes *s = &spikes[i]; if (!s->on) continue;
+        s->age += dt; float past = (cars[0].along - s->along) * g.dir; if (past < -tracklen / 2) past += tracklen; if (past > tracklen / 2) past -= tracklen;
+        if (s->age > 70 || (past > 90 && g.mode != M_PATROL)) { s->on = 0; continue; }
+        for (int k = 0; k < NCAR; k++) {
+            Car *c = &cars[k]; if (!c->on || c->role == R_COP || !c->ground || s->hit >> k & 1 || (g.mode == M_PATROL && k == 0)) continue;     /* the police drives on tyres that bear it */
+            float x = c->x - s->x, z = c->z - s->z, f = x * s->dx + z * s->dz; if (fabsf(f) > c->s.len * 0.5f || fabsf(x * s->dz - z * s->dx) > s->half + c->s.wid * 0.4f || fabsf(c->y - s->y) > 1) continue;
+            s->hit |= 1u << k;
+            if (c->role == R_CIVIL) { c->hit = fmaxf(c->hit, 3); continue; }
+            c->flat = 9; if (k == 0) { g.events |= E_FLAT; g.combo = 0; say("TYRES GONE", 1.8f); continue; }
+            if (hypotf(c->x - cars[0].x, c->z - cars[0].z) < 120) g.events |= E_FLAT;
+            if (g.mode == M_PATROL && !c->done) { c->health -= 0.25f; g.score += 150; say("SPIKES HIT  +150", 1.8f); }
+        }
+    }
+}
+/* -------------------------------------------------------- helicopter */
+static void heli_come(int target, float seconds) {
+    const Car *t = &cars[target]; heli.on = H_HERE; heli.target = target; heli.left = seconds; heli.t = 0; heli.lit = 0;
+    float dx = dirx[t->seg] * g.dir, dz = dirz[t->seg] * g.dir; heli.x = t->x - dx * 150 + dz * 60; heli.y = t->y + 55; heli.z = t->z - dz * 150 - dx * 60; heli.vx = dx * 45; heli.vz = dz * 45; heli.vy = 0; heli.yaw = atan2f(dx, dz);
+    heli.lx = t->x - dx * 40; heli.ly = t->y; heli.lz = t->z - dz * 40;
+}
+static void fly(float dt) {
+    if (heli.rest > 0) heli.rest -= dt;
+    if (!heli.on) return;
+    heli.t += dt; heli.spin += 34 * dt; if (heli.spin > 2 * PI) heli.spin -= 2 * PI;
+    const Car *t = &cars[heli.target]; float wx, wy, wz, ox = heli.vx, oz = heli.vz;
+    if (heli.on == H_HERE) {
+        heli.left -= dt; float side = sinf(heli.t * 0.45f) * 8, before = 36 + sinf(heli.t * 0.3f) * 6; int k = node_from(t->seg, g.dir, before);      /* before the car, or nobody would see it */
+        float ex = node[k].p[0] + dirz[k] * side - heli.x, ez = node[k].p[2] - dirx[k] * side - heli.z, ey = fmaxf(node[k].p[1], t->y) + 12.5f + sinf(heli.t * 0.8f) + clampf(hypotf(ex, ez) * 0.4f - 25, 0, 45) - heli.y;
+        wx = t->vx + ex * 1.1f; wy = ey * 1.2f; wz = t->vz + ez * 1.1f;
+        /* its light is always a little behind */
+        float lx = t->x + sinf(heli.t * 1.3f) * 1.6f - heli.lx, lz = t->z + cosf(heli.t * 1.7f) * 1.6f - heli.lz, vx = t->vx * 0.9f + lx * 1.7f, vz = t->vz * 0.9f + lz * 1.7f, v = hypotf(vx, vz), most = 70;
+        if (v > most) { vx *= most / v; vz *= most / v; }
+        heli.lx += vx * dt; heli.lz += vz * dt; heli.ly += (t->y - heli.ly) * fminf(1, 6 * dt); heli.lit = hypotf(t->x - heli.lx, t->z - heli.lz) < 5.5f;
+        if (heli.left <= 0) { heli_leave(); if (g.state == S_DRIVE) say("HELICOPTER TURNS BACK", 2); }
+    } else {
+        wx = sinf(heli.yaw) * 50; wz = cosf(heli.yaw) * 50; wy = 9;
+        if (heli.t > 9) { heli.on = H_AWAY; heli.rest = 45 + chance(30); return; }
+    }
+    float v = hypotf(wx, wz); if (v > 78) { wx *= 78 / v; wz *= 78 / v; }
+    float k = fminf(1, 1.8f * dt); heli.vx += (wx - heli.vx) * k; heli.vy += (clampf(wy, -14, 14) - heli.vy) * k; heli.vz += (wz - heli.vz) * k; heli.x += heli.vx * dt; heli.y += heli.vy * dt; heli.z += heli.vz * dt;
+    int s = t->seg; if (hypotf(heli.x - t->x, heli.z - t->z) < 70) { float l, a; int r; s = node_from(s, g.dir, 30); float low = ground_at(heli.x, heli.z, &s, &l, &a, &r, NULL) + 7; if (heli.y < low) { heli.y = low; heli.vy = fmaxf(heli.vy, 0); } }
+    /* the nose down when it is fast, over when it turns */
+    float want = heli.on == H_HERE && hypotf(heli.vx, heli.vz) > 6 ? atan2f(heli.vx, heli.vz) + 0.5f * sinf(heli.t * 0.35f) : heli.yaw, turn = clampf(wrap(want - heli.yaw) * 2, -1.4f, 1.4f), fx = sinf(heli.yaw), fz = cosf(heli.yaw);
+    float push = dt > 0 ? ((heli.vx - ox) * fx + (heli.vz - oz) * fz) / dt : 0, slide = dt > 0 ? ((heli.vx - ox) * fz - (heli.vz - oz) * fx) / dt : 0; heli.yaw = wrap(heli.yaw + turn * dt); k = fminf(1, 3 * dt);
+    heli.pitch += (clampf(-0.05f - (heli.vx * fx + heli.vz * fz) * 0.0025f - push * 0.02f, -0.35f, 0.25f) - heli.pitch) * k; heli.roll += (clampf(-turn * 0.22f - slide * 0.02f, -0.4f, 0.4f) - heli.roll) * k;
+}
+static const Car *speeder(void) {                        /* the nearest one that is still driving */
+    const Car *o = NULL; for (int i = 1; i < g.ncar; i++) if (!cars[i].done && (!o || fabsf(gap_to(&cars[0], &cars[i])) < fabsf(gap_to(&cars[0], o)))) o = &cars[i];
+    return o;
+}
+void order_spikes(void) {                                /* behind the own car if somebody follows, else colleagues lay them before the next one */
+    const Car *o = speeder(); if (!o || heli.strips <= 0) return;
+    float d = gap_to(&cars[0], o); heli.strips--; g.events |= E_COP;
+    if (d < 0 && d > -160) lay(-(cars[0].s.len * 0.5f + 1.5f), cars[0].lat, 2.6f, 25);
+    else across_road(fminf(fmaxf(d, 0) + 130 + fmaxf(o->vf, 0) * 1.5f, tracklen * 0.8f), 30);
+    say("SPIKES ARE OUT", 1.4f);
+}
+void order_heli(void) { const Car *o = speeder(); if (!o || heli.calls <= 0 || heli.on) return; heli.calls--; heli_come((int)(o - cars), 45); g.events |= E_COP; say("HELICOPTER IS COMING", 1.6f); }
+
 static void more_police(void) {                          /* when it gets hot: from behind, or across the road */
     int need = 1 + (int)(g.heat / 1.7f), busy = 0; if (need > NCOP) need = NCOP;
     for (int i = COP; i < NCAR; i++) busy += cars[i].on && ((cars[i].cop == C_CHASE && cars[i].target == 0) || cars[i].cop == C_BLOCK);
@@ -136,12 +213,19 @@ static void police(float dt) {
     if (g.mode == M_PATROL || p->done || g.state != S_DRIVE) { g.bust = 0; return; }
     if (!g.wanted) { g.heat = fmaxf(0, g.heat - dt * 0.2f); g.bust = 0; return; }
     g.heat = fminf(5, g.heat + dt * 0.03f); static float every; if ((every += dt) > 1.5f) { every = 0; more_police(); }
+    if (heli.on == H_HERE && heli.lit) g.heat = fminf(5, g.heat + dt * 0.02f);
+    const float hot = g.heat + (g.mode == M_GETAWAY ? 0.6f : 0);
+    if (hot >= 2.4f && !heli.on && heli.rest <= 0) { heli_come(0, 40 + chance(15)); say("HELICOPTER ABOVE YOU", 2); g.events |= E_COP; }
+    if ((trap -= dt) <= 0) {
+        trap = 1; int free = hot >= 2 && tracklen > 700 && p->vf > 12 && p->hold <= 0; for (int i = COP; i < NCAR; i++) free &= !(cars[i].on && cars[i].cop == C_BLOCK); for (int i = 0; i < NSPIKES; i++) free &= !spikes[i].on;
+        if (free) { across_road(230 + p->vf * 1.2f, 66); trap = 24 - g.heat * 2 + chance(16); say("SPIKES AHEAD", 1.8f); g.events |= E_COP; }
+    }
     float near = 1e9f; int close = 0;
     for (int i = COP; i < NCAR; i++) if (cars[i].on && cars[i].cop == C_CHASE && cars[i].target == 0) { float d = hypotf(cars[i].x - p->x, cars[i].z - p->z); if (d < near) near = d; close += d < 9; }
     g.score += g.mode == M_GETAWAY ? fmaxf(p->vf, 0) * dt * g.heat * 0.25f : 0;
     g.bust = clampf(g.bust + (close && fabsf(p->vf) < 5 ? dt * (0.4f + 0.15f * close) : -dt * 0.7f), 0, 1);
     if (g.bust >= 1) { busted(p); return; }
-    g.lost = near > 130 && p->vf > 5 ? g.lost + dt : fmaxf(0, g.lost - 2 * dt);
+    g.lost = near > 130 && p->vf > 5 && !(heli.on == H_HERE && heli.lit) ? g.lost + dt : fmaxf(0, g.lost - 2 * dt);
     if (g.lost > 5) {
         int n = 250 * (int)g.heat; char b[40]; all_leave(); g.calm = g.mode == M_GETAWAY ? 5 : 12; g.heat *= 0.5f; g.events |= E_COIN;
         if (g.mode == M_GETAWAY) { g.score += n; snprintf(b, sizeof b, "YOU LOST THEM  +%d", n); say(b, 2.2f); } else say("YOU LOST THEM", 2);
@@ -168,13 +252,16 @@ static void patrol(float dt) {                           /* the player is the po
     for (int i = 1; i < g.ncar; i++) {
         Car *c = &cars[i]; if (c->done) continue;
         if (hypotf(c->x - p->x, c->z - p->z) < 14) c->health -= dt * 0.07f;
+        if (heli.on == H_HERE && heli.lit && heli.target == i) c->health -= dt * 0.012f;
         if (c->health > 0) continue;
         c->done = 1; c->finish = g.t; g.stopped++; g.score += 500 + fmaxf(g.left, 0) * 5; char b[40]; snprintf(b, sizeof b, "STOPPED %d OF %d", g.stopped, all); say(b, 2.2f); g.events |= E_COIN; g.left += 35;
     }
-    if (g.stopped >= all || g.left <= 0) { if (g.left < 0) g.left = 0; g.state = S_FINISH; g.count = 0; p->done = 1; p->finish = g.t; if (g.stopped < all) { g.busted = 1; say("OUT OF TIME", 2.5f); } }
+    if (heli.on == H_HERE && cars[heli.target].done) { const Car *o = speeder(); if (!o) heli_leave(); else if (hypotf(o->x - heli.x, o->z - heli.z) > 400) heli_come((int)(o - cars), heli.left); else { heli.target = (int)(o - cars); heli.t = 0; } }
+    if (g.stopped >= all || g.left <= 0) { heli_leave(); if (g.left < 0) g.left = 0; g.state = S_FINISH; g.count = 0; p->done = 1; p->finish = g.t; if (g.stopped < all) { g.busted = 1; say("OUT OF TIME", 2.5f); } }
 }
 
 void world_start(void) {
+    memset(&heli, 0, sizeof heli); memset(spikes, 0, sizeof spikes); trap = 8; heli.calls = 1; heli.strips = 4;
     g.wanted = g.busted = g.stopped = g.combo = 0; g.heat = g.bust = g.lost = g.score = 0; g.calm = g.mode == M_GETAWAY ? 0 : 6; g.left = 110 + tracklen * 0.035f;
     for (int i = 0; i < NCAR; i++) cars[i].role = i < CIVIL ? R_RACER : i < COP ? R_CIVIL : R_COP;
     if (g.mode == M_TRIAL || g.attract) return;
@@ -189,5 +276,7 @@ void world_tick(float dt) {
     static int turn; turn ^= 1;
     if (g.mode == M_TRIAL || g.attract) return;
     if (turn && g.traffic) for (int i = CIVIL; i < COP; i++) if (cars[i].role == R_CIVIL && cars[i].gear) civil(&cars[i], 2 * dt);
-    if (g.mode == M_PATROL) patrol(dt); else if (cars[COP].gear) police(dt);
+    if (g.mode == M_PATROL) patrol(dt); else if (cars[COP].gear) police(dt); else return;
+    if (g.state != S_DRIVE && g.state != S_GRID) heli_leave();
+    run_over(dt); fly(dt);
 }

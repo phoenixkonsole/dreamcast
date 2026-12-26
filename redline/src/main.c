@@ -86,11 +86,11 @@ static void *vmu_write(void *arg) {
 static void autosave(void) { static Save s; if (!dirty || saving) return; dirty = 0; saving = 1; s = opt; if (!thd_create(1, vmu_write, &s)) saving = 0; }
 
 /* --------------------------------------------------------------- sound */
-enum { SND_ENGINE, SND_SKID, SND_WIND, SND_CRASH, SND_BEEP, SND_GO, SND_MENU, SND_LAP, SND_SIREN, SND_RADIO, SND_COIN, SND_THUD, SND_THREE, SND_TWO, SND_ONE, SND_AROUND, SND_RAIN, NSND };
+enum { SND_ENGINE, SND_SKID, SND_WIND, SND_CRASH, SND_BEEP, SND_GO, SND_MENU, SND_LAP, SND_SIREN, SND_RADIO, SND_COIN, SND_THUD, SND_THREE, SND_TWO, SND_ONE, SND_AROUND, SND_RAIN, SND_FLAT, SND_HELI, NSND };
 #define NOWNSND 12                                       /* so many are ours; the count and the surroundings come from a game or not at all */
 #define SND_RATE 22050
 static sfxhnd_t snd[NSND]; static int rate_of[NSND];
-typedef struct { int ch; sfxhnd_t s; int rate; } Loop; static Loop l_engine = { .ch = -1 }, l_roll = { .ch = -1 }, l_skid = { .ch = -1 }, l_wind = { .ch = -1 }, l_siren = { .ch = -1 }, l_around = { .ch = -1 }, l_other = { .ch = -1 }, l_rain = { .ch = -1 };
+typedef struct { int ch; sfxhnd_t s; int rate; } Loop; static Loop l_engine = { .ch = -1 }, l_roll = { .ch = -1 }, l_skid = { .ch = -1 }, l_wind = { .ch = -1 }, l_siren = { .ch = -1 }, l_around = { .ch = -1 }, l_other = { .ch = -1 }, l_rain = { .ch = -1 }, l_heli = { .ch = -1 };
 static sfxhnd_t car_snd[2]; static int car_rate[2], sound_car = -1, sound_track = -1;    /* the engine of an imported car: under load, rolling */
 static snd_stream_hnd_t stream = SND_STREAM_INVALID; static uint8_t *songfile; static const uint8_t *song; static uint32_t songbytes, songat; static int songvol = -1, song_now = -1;
 static void *music_cb(snd_stream_hnd_t h, int want, int *got) {
@@ -107,8 +107,8 @@ static void music_play(int n) {
     uint32_t rate; memcpy(&rate, songfile + 4, 4); memcpy(&songbytes, songfile + 8, 4); if (memcmp(songfile, "RLM1", 4) || songbytes < 64) { free(songfile); songfile = NULL; return; }
     song = songfile + 32; songat = 0; song_now = n; songvol = -1; snd_stream_start_adpcm(stream, rate, 0); printf("RA song %s\n", song_entry(n)->name);
 }
-#define NLOOP 8
-static Loop *const loops[NLOOP] = { &l_engine, &l_roll, &l_skid, &l_wind, &l_siren, &l_around, &l_other, &l_rain };
+#define NLOOP 9
+static Loop *const loops[NLOOP] = { &l_engine, &l_roll, &l_skid, &l_wind, &l_siren, &l_around, &l_other, &l_rain, &l_heli };
 static void film_sound(const void *data, uint32_t bytes, uint32_t rate) {
     static const uint8_t *film; if (stream == SND_STREAM_INVALID) return;
     if (song) snd_stream_stop(stream);
@@ -147,6 +147,7 @@ static void sound_init(char *ui) {
     sounds_from("SOUNDS.BIN", snd, rate_of, NSND);
     loop_set(&l_engine, snd[SND_ENGINE], SND_RATE); loop_set(&l_other, snd[SND_ENGINE], SND_RATE); loop_set(&l_skid, snd[SND_SKID], rate_of[SND_SKID]); loop_set(&l_wind, snd[SND_WIND], rate_of[SND_WIND]); loop_set(&l_siren, snd[SND_SIREN], rate_of[SND_SIREN]);
     sounds_from("RAIN.BIN", snd, rate_of, NSND); if (snd[SND_RAIN]) loop_set(&l_rain, snd[SND_RAIN], rate_of[SND_RAIN]);
+    if (snd[SND_HELI]) loop_set(&l_heli, snd[SND_HELI], rate_of[SND_HELI]);
     stream = snd_stream_alloc(music_cb, 16384); printf("RA sound memory free: %d KB\n", (int)snd_mem_available() / 1024);
 }
 static void sound_for(int car, int track) {              /* what belongs to this car and this track; -1: ours */
@@ -186,7 +187,7 @@ static void speak(float dt) {
 #endif
 }
 static void sound_frame(void) {
-    static const struct { uint16_t e; uint8_t s, vol; } map[] = { { E_CRASH, SND_CRASH, 140 }, { E_THUD, SND_THUD, 150 }, { E_GO, SND_GO, 220 }, { E_LAP, SND_LAP, 200 }, { E_OUT, SND_LAP, 170 }, { E_COP, SND_RADIO, 200 }, { E_COIN, SND_COIN, 200 }, { E_MENU, SND_MENU, 170 } };
+    static const struct { uint16_t e; uint8_t s, vol; } map[] = { { E_CRASH, SND_CRASH, 140 }, { E_THUD, SND_THUD, 150 }, { E_GO, SND_GO, 220 }, { E_LAP, SND_LAP, 200 }, { E_OUT, SND_LAP, 170 }, { E_COP, SND_RADIO, 200 }, { E_FLAT, SND_FLAT, 220 }, { E_COIN, SND_COIN, 200 }, { E_MENU, SND_MENU, 170 } };
     for (unsigned i = 0; i < sizeof map / sizeof *map; i++) if ((g.events & map[i].e) && !(g.attract && map[i].e != E_MENU && map[i].e != E_COIN)) play(map[i].s, map[i].vol);
     if (!g.attract && g.events & E_THREE && snd[SND_THREE]) play(SND_THREE, 230);
     if (!g.attract && g.events & E_BEEP) { int s = (int)g.count == 2 ? SND_TWO : SND_ONE; if (snd[s]) play(s, 230); else play(SND_BEEP, 200); }
@@ -201,6 +202,7 @@ static void sound_frame(void) {
     channel(&l_other, 0.42f + 1.2f * rpm, near < 60 ? (int)(70 * (1 - near / 60)) : 0);
     channel(&l_siren, 1, cop < 220 ? (int)((g.mode == M_PATROL ? 55 : 130) * (1 - cop / 220)) : 0);
     channel(&l_around, 1, on && !g.attract ? 60 : 0); channel(&l_rain, 1, on && g.rain ? g.view == V_COCKPIT ? 130 : 95 : 0);
+    { float d = heli.on ? hypotf(hypotf(heli.x - p->x, heli.z - p->z), heli.y - p->y) : 1e9f; channel(&l_heli, 1, on && d < 260 ? (int)(135 * (1 - d / 260)) : 0); }
     int want = (g.state == S_PAUSE ? 60 : on ? voice ? 70 : 105 : 160) * opt.music / 10;
     if (stream != SND_STREAM_INVALID && song) { if (want != songvol) snd_stream_volume(stream, songvol = want); snd_stream_poll(stream); }
 }
@@ -218,6 +220,7 @@ static void read_input(Input *in) {
     in->steer = clampf(x, -1, 1); in->gas = s->rtrig / 255.0f; in->brake = s->ltrig / 255.0f;
     if (b & CONT_A) in->gas = 1;
     in->hand = !!(b & CONT_B); in->look = !!(b & CONT_X); in->start = !!(p & CONT_START); in->a = !!(p & CONT_A); in->b = !!(p & CONT_B); in->y = !!(p & CONT_Y);
+    in->lay = !!(p & CONT_DPAD_DOWN); in->call = !!(p & CONT_DPAD_UP);
     int sy = s->joyy < -60 ? -1 : s->joyy > 60, sx = s->joyx < -60 ? -1 : s->joyx > 60;
     in->up = (p & CONT_DPAD_UP) || (sy < 0 && sticky >= 0); in->down = (p & CONT_DPAD_DOWN) || (sy > 0 && sticky <= 0); in->left = (p & CONT_DPAD_LEFT) || (sx < 0 && stickx >= 0); in->right = (p & CONT_DPAD_RIGHT) || (sx > 0 && stickx <= 0);
     sticky = sy; stickx = sx;
@@ -523,9 +526,10 @@ int main(void) {
     catalog = load("CATALOG.BIN", NULL); if (!catalog || memcmp(catalog->magic, "RLK3", 4) || !catalog->ntrack || !catalog->ncar || !catalog->nsong) fail("Cannot read CATALOG.BIN from the CD");
     if (render_init((uint8_t *)ui) < 0) fail("Not enough video memory");
     { size_t n; char *f = load_if("TITLE.BIN", &n, 0); if (f && !pics_from(f, n, &title, 1)) for (int i = 0; i < 3; i++) { pvr_wait_ready(); render_frame(show_title, 0, 0); } free(f); }
-    { size_t n; char *f = load_if("DIALS.BIN", &n, 0); if (f) pics_from(f, n, dialpic, NDIAL); free(f); f = load_if("FX.BIN", &n, 0); if (f) pics_from(f, n, &fxpic, 1); free(f); f = load_if("FONT.BIN", &n, 0); if (f && n >= 224 + 512 * 512 * 2) render_font((uint8_t *)f); free(f); f = load_if("WORDS.BIN", &n, 0); if (f) lang_words(f, n); }
+    { size_t n; char *f = load_if("DIALS.BIN", &n, 0); if (f) pics_from(f, n, dialpic, NDIAL); free(f); f = load_if("FX.BIN", &n, 0); if (f) { Pic two[2] = { fxpic, spikepic }; pics_from(f, n, two, 2); fxpic = two[0]; spikepic = two[1]; } free(f); f = load_if("FONT.BIN", &n, 0); if (f && n >= 224 + 512 * 512 * 2) render_font((uint8_t *)f); free(f); f = load_if("WORDS.BIN", &n, 0); if (f) lang_words(f, n); }
     flashrom_syscfg_t sys; if (flashrom_get_syscfg(&sys) >= 0 && sys.language == FLASHROM_LANG_GERMAN) opt.lang = GERMAN;
     vmu_load(); lang = opt.lang; codriver = !opt.nodriver; game_dials = !opt.nodials; mirror_mode = opt.mirror; speech_load(); sound_init(ui); free(ui); if (!opt.career.nown) opt.career.money = 0; g.dir = 1; if (catalog->nfilm) play_film(0);
+    { size_t n; CarHead *h = load_if("HELI.BIN", &n, 0); if (h && (n < sizeof *h || memcmp(h->magic, "RLC3", 4))) { free(h); h = NULL; } if (h) render_car(HELI, h, 0); }
     to_menu(S_TITLE); pvr_wait_ready(); pvr_wait_render_done(); pic_free(&title);
     printf("RA ready: %d tracks, %d cars, %d civil, %d police, %d songs\n", (int)catalog->ntrack, (int)catalog->ncar, (int)catalog->ncivil, (int)catalog->npolice, (int)catalog->nsong); malloc_stats();
     uint64_t last = timer_us_gettime64(), mark = last, busy = 0, worst = 0; int frames = 0, maxq = 0, was = S_DRIVE;

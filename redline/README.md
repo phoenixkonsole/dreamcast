@@ -39,6 +39,7 @@ python -m pytest redline/tests                # Konverter
 | B | Handbremse, zum Driften |
 | X | zurückschauen |
 | Y | Kamera (von innen mit Rückspiegel), mit importiertem Armaturenbrett auch das Cockpit; in der Autowahl das Datenblatt |
+| Steuerkreuz unten, oben | nur auf Streife: Nagelstreifen legen, Hubschrauber rufen |
 | Start | Pause |
 
 ## Fahren
@@ -61,6 +62,11 @@ Heck, **Mistral R** hat Allrad. Die Handbremse löst das Heck: antippen, gegenle
 - **Polizei**: Wer zu schnell an einer Streife vorbeifährt, wird verfolgt. Je länger die Jagd, desto mehr Wagen und
   Straßensperren. Wer eingeholt steht, ist gefasst. Im Rennen gibt es Strafzettel, beim dritten ist Schluss. Wer lange genug außer Sicht ist,
   ist entkommen.
+- **Nagelstreifen**: Wird die Jagd heiß, legt die Polizei Nagelstreifen und lässt an einer Seite eine Lücke. Wer darüberfährt, hat neun
+  Sekunden lang platte Reifen: weniger Haftung, weniger Tempo. Auch Gegner und Verkehr trifft es, die Polizei nicht.
+- **Hubschrauber**: Er fliegt etwa 45 Sekunden mit. Solange sein Licht auf dir liegt, kannst du nicht entkommen.
+- **Auf Streife** hast du vier Nagelstreifen und einen Hubschrauber. Ist ein Raser hinter dir, fällt der Streifen gleich hinter dein Auto,
+  sonst legen ihn Kollegen vor den nächsten Raser.
 - **Road Book**: 24 Prüfungen in sechs Kapiteln. Medaillen öffnen das nächste Kapitel, Preisgeld kauft Autos und
   Verbesserungen für Motor, Reifen und Getriebe. Das erste Auto ist frei. Importierte Strecken und Autos kommen mit vor.
 - **Wetter**: trocken oder Regen, vor dem Rennen wählbar. Regen kostet Haftung, die Autos ziehen Gischt, Lichter spiegeln sich auf der
@@ -89,13 +95,14 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
 | `speech/*.bnk`: Ansager, Polizeifunk, Lautsprecher, Beifahrer | III | mit den Dateien einer Demo getestet, Englisch |
 | `.can`: Kamerafahrten vor dem Start | III | mit den Dateien einer Demo getestet |
 | `hud98.fsh`, `dash.qfs`, Autofoto, `fedata`, `.ffn`, `text.ger`: Instrumente, Cockpit, Menübilder, Datenblatt, Schrift, Wörter | III | mit den Dateien einer Demo getestet |
-| `sfx.fsh`, `sky.fsh`, `tram??w.bnk`: Licht, Lack, Regengeräusch | III | mit den Dateien einer Demo getestet |
+| `sfx.fsh`, `sky.fsh`, `tram??w.bnk`: Licht, Lack, Nagelstreifen, Regengeräusch | III | mit den Dateien einer Demo getestet |
 | bewegte Objekte in `.frd` | III, Brennender Asphalt | nur mit selbst erzeugten Testdateien |
 | `.tgq` `.tgv` `.tqi` `.uv` `.uv2` `.mad` `.wve` `.dct` `.cmv`: Filme | alle | nur mit einem selbst erzeugten Film in anderem Format |
 | `.mus` mit `.map` oder `.lin`, `.asf`: Musik | alle | nur mit selbst erzeugten Testdateien |
 
 - Übernommen werden Gelände, Texturen, Markierungen, Himmel, Straßenverlauf, Modelle, Lackfarben, Masse, Höchstgeschwindigkeit,
   Fahrwerte, Klänge und Musik (je Stück bis 110 Sekunden). Autos aus den Ordnern für Verkehr und Polizei fahren auch hier in diesen Rollen.
+- Der Hubschrauber ist ein eigenes Modell, in der Demo des dritten Teils gibt es keinen.
 - Verkehr, Polizei und Road Book sind eigene Modi mit eigenen Regeln, nicht die der Vorlagen.
 - **Menüs**: Aufbau und Bedienung sind eigen, dazu kommen Titelbild, Fotos, Datenblätter, Schrift und Wörter aus deinen Dateien.
 - **Sprache**: Wer wann etwas sagt, ist eigene Logik (`src/radio.c`). Gibt es mehrere Sprachen, nimmt der Import Englisch.
