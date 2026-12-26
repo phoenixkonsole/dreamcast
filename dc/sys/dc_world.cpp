@@ -42,6 +42,11 @@ bool DC_PreloadGui( idUserInterface *gui );
 
 extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
 extern bool DC_TwoPlayers( void );
+#ifdef DC_TDM		// a thief works alone
+bool DC_TwoPlayers( void ) { return false; }
+void DC_PlayerStatus( int, int status[4] ) { memset( status, 0, 4 * sizeof( int ) ); }
+int DC_TicsPerStep( void ) { return 1; }
+#endif
 extern idRenderWorld *gameRenderWorld;
 
 static idCVar r_dcWorldLight( "r_dcWorldLight", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "the flashlight and muzzle flashes light the map" );
