@@ -232,7 +232,7 @@ After changes: `make -C redline creator`.
 ### Dullsville Drift and SPALTZEIT
 
 Two games made for this project, a racing game and a shooter. They need no data and are finished in a second.
-SPALTZEIT is in German; it uses free models of others, the list of their authors is on the disc
+SPALTZEIT is in English and German; it uses free models of others, the list of their authors is on the disc
 ([CREDITS.md](../../spaltzeit/CREDITS.md)). Both were tested in Flycast only. More: [dullsville/README.md](../../dullsville/README.md),
 [spaltzeit/README.md](../../spaltzeit/README.md) (German).
 
