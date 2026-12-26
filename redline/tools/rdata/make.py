@@ -145,7 +145,8 @@ def build(out: str, folders=(), line=print, step=lambda part: None) -> list[str]
         elif films:
             jobs += [("f", n, lambda p=p: film.convert(p)) for n, p in films]
     write("FX.BIN", fx.light(shine))
-    write("RAIN.BIN", pack.pack_sounds({16: wet or fx.rain()}))
+    write("RAIN.BIN", pack.pack_sounds({16: wet or fx.rain(), 17: fx.burst(), 18: fx.rotor(), 19: fx.boom()}))
+    write("HELI.BIN", pack.pack_car(own.helicopter()))
     if "hud98.fsh" in extra:
         try:
             shown = menus.dials(extra["hud98.fsh"])

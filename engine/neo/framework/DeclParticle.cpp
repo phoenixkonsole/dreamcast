@@ -745,6 +745,9 @@ idParticleStage::idParticleStage( void ) {
 	fadeIndexFraction = 0.0f;
 	hidden = false;
 	boundsExpansion = 0.0f;
+#ifdef ID_DREAMCAST_PORT
+	dcMeasured = false;
+#endif
 	bounds.Clear();
 	// DG: disable softeningRadius for now to avoid breaking the game ABI
 	//     (will always behave like if softeningRadius = -2.0f)
@@ -819,6 +822,9 @@ void idParticleStage::Default() {
 	fadeOutFraction = 0.25f;
 	fadeIndexFraction = 0.0f;
 	boundsExpansion = 0.0f;
+#ifdef ID_DREAMCAST_PORT
+	dcMeasured = false;
+#endif
 	randomDistribution = true;
 	entityColor = false;
 	cycleMsec = ( particleLife + deadTime ) * 1000;

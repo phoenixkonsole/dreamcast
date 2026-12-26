@@ -990,12 +990,16 @@ inline static uint32_t ComputeFinalVertexColor( const byte *colors ) {
  * RB_EndSurface draws them stage by stage. */
 extern bool g_bRenderGlowingObjects;
 extern void R_BindAnimatedImage( const textureBundle_t *bundle );
-bool rb_direct;
+bool rb_direct, rb_directModel;
+static bool directLit;
+static jkLight_t modelLight;
 static bool directLight, directUv;
 void RB_DirectBegin( int entityNum, int dlighted ) {
 	const shader_t *sh = tess.shader;
-	rb_direct = directLight = directUv = false;
-	if ( entityNum != REFENTITYNUM_WORLD || dlighted || sh->sky || sh->numDeforms || sh->polygonOffset || sh->multitextureEnv || !sh->numUnfoggedPasses
+	const refEntity_t *e = &backEnd.currentEntity->e;
+	const int own = RF_DISINTEGRATE1 | RF_DISINTEGRATE2 | RF_VOLUMETRIC | RF_FORCE_ENT_ALPHA | RF_ALPHA_FADE | RF_RGB_TINT | RF_DISTORTION;
+	rb_direct = rb_directModel = directLight = directUv = directLit = false;
+	if ( ( entityNum != REFENTITYNUM_WORLD && ( e->reType != RT_MODEL || ( e->renderfx & own ) ) ) || dlighted || sh->sky || sh->numDeforms || sh->polygonOffset || sh->multitextureEnv || !sh->numUnfoggedPasses
 		|| g_bRenderGlowingObjects || sh == tr.distortionShader || sh == tr.shadowShader || r_debugSort->integer || r_lightmap->integer
 		|| ( backEnd.refdef.rdflags & RDF_SKYBOXPORTAL ) ) {
 		return;
@@ -1013,7 +1017,7 @@ void RB_DirectBegin( int entityNum, int dlighted ) {
 		) {
 		return;
 	}
-	bool plain = false;
+	bool plain = false, corners = false, entity = false;
 	for ( int i = 0; i < sh->numUnfoggedPasses; i++ ) {
 		const shaderStage_t *st = &sh->stages[i];
 		const textureBundle_t *b = &st->bundle[0];
@@ -1021,6 +1025,19 @@ void RB_DirectBegin( int entityNum, int dlighted ) {
 		if ( !st->active || st->ss || st->bundle[1].image || b->numTexMods || ( tess.fogNum && st->adjustColorsForFog != ACFF_NONE ) ) {
 			return;
 		}
+		if ( backEnd.refdef.height < 240 && i && ( st->alphaGen == AGEN_LIGHTING_SPECULAR || b->tcGen == TCGEN_ENVIRONMENT_MAPPED ) ) {
+			continue;			// small pictures: no gloss
+		}
+		if ( st->rgbGen == CGEN_LIGHTING_DIFFUSE || st->rgbGen == CGEN_LIGHTING_DIFFUSE_ENTITY ) {
+			if ( entityNum == REFENTITYNUM_WORLD || ( st->alphaGen != AGEN_IDENTITY && st->alphaGen != AGEN_SKIP ) || plain
+				|| ( directLit && entity != ( st->rgbGen == CGEN_LIGHTING_DIFFUSE_ENTITY ) ) || b->tcGen != TCGEN_TEXTURE ) {
+				return;
+			}
+			directLit = true;
+			entity = st->rgbGen == CGEN_LIGHTING_DIFFUSE_ENTITY;
+			continue;
+		}
+		corners |= !constant;
 		if ( constant ? st->alphaGen != AGEN_IDENTITY && st->alphaGen != AGEN_SKIP
 			: !RB_CornerColors( st ) || ( st->alphaGen != AGEN_SKIP && st->alphaGen != AGEN_VERTEX ) || plain ) {
 			return;
@@ -1035,23 +1052,58 @@ void RB_DirectBegin( int entityNum, int dlighted ) {
 		}
 	}
 	directUv &= directLight;
+	if ( directLit ) {
+		if ( corners ) {
+			return;
+		}
+		const trRefEntity_t *t = backEnd.currentEntity;
+		for ( int i = 0; i < 3; i++ ) {
+			const float c = entity ? e->shaderRGBA[i] / 255.0f : 1.0f;
+			modelLight.dir[i] = t->lightDir[i];
+			modelLight.ambient[i] = t->ambientLight[i] * c;
+			modelLight.directed[i] = t->directedLight[i] * c;
+			modelLight.most[i] = 255 * c;
+		}
+		modelLight.alpha = entity ? e->shaderRGBA[3] : 255;
+		modelLight.sine = tr.sinTable;
+	}
 	GL_Cull( sh->cullType );
-	rb_direct = true;
+	rb_direct = !directLit;
+	rb_directModel = !corners && !directLight && entityNum != REFENTITYNUM_WORLD;
 }
 void RB_DirectEnd( void ) {
 	const shader_t *sh = tess.shader;
 	if ( JK_WorldWaits() ) {
 		bool light = false;
+#ifndef JK2_MODE
+		extern fog_t *RB_GLFog( void );
+		const bool fog = RB_GLFog() != NULL;
+#endif
 		GL_Cull( sh->cullType );
 		for ( int i = 0; i < sh->numUnfoggedPasses; i++ ) {
 			shaderStage_t *st = &tess.xstages[i];
+			if ( backEnd.refdef.height < 240 && i && ( st->alphaGen == AGEN_LIGHTING_SPECULAR || st->bundle[0].tcGen == TCGEN_ENVIRONMENT_MAPPED ) ) {
+				continue;
+			}
 			const bool other = ( st->bundle[0].tcGen == TCGEN_LIGHTMAP ) != light;
 			const unsigned c = st->rgbGen == CGEN_IDENTITY ? 255 : tr.identityLightByte;
 			light ^= other;
+#ifndef JK2_MODE
+			if ( fog && st->mGLFogColorOverride ) {
+				qglDisable( GL_FOG );
+			} else if ( fog ) {
+				qglEnable( GL_FOG );
+			}
+#endif
 			R_BindAnimatedImage( &st->bundle[0] );
 			GL_State( st->stateBits );
-			JK_WorldStage( i, RB_CornerColors( st ) ? 0 : 0xff000000 | c << 16 | c << 8 | c, other ? tess.svars.texcoords[light][0] : NULL );
+			JK_WorldStage( i, RB_CornerColors( st ) || st->rgbGen == CGEN_LIGHTING_DIFFUSE || st->rgbGen == CGEN_LIGHTING_DIFFUSE_ENTITY ? 0 : 0xff000000 | c << 16 | c << 8 | c, other ? tess.svars.texcoords[light][0] : NULL );
 		}
+#ifndef JK2_MODE
+		if ( fog ) {
+			qglDisable( GL_FOG );
+		}
+#endif
 	}
 	JK_WorldEnd();
 }
@@ -1399,6 +1451,16 @@ static void RB_SurfaceMeshPart( md3Surface_t *surface, const unsigned short *tri
 	const short *texCoords = (const short *)( (byte *)surface + surface->ofsSt );
 	const float scale = 1.0f / ( 1024 >> surface->flags );		// models.py
 	int j;
+	if ( rb_directModel && ( e->oldframe == e->frame || !e->backlerp ) ) {
+		const short *xyz = (const short *)( (byte *)surface + surface->ofsXyzNormals ) + e->frame * surface->numVerts * 4;
+		int did;
+		while ( ( did = JK_ModelAdd( xyz, texCoords, numVerts, scale, MD3_XYZ_SCALE, triangles, indexes, directLit ? &modelLight : NULL ) ) == 2 && JK_WorldWaits() ) {
+			RB_DirectEnd();
+		}
+		if ( did == 1 ) {
+			return;
+		}
+	}
 	RB_CHECKOVERFLOW( numVerts, indexes );
 	LerpMeshVertexes( surface, e->oldframe == e->frame ? 0 : e->backlerp, numVerts );
 	const int first = tess.numVertexes;

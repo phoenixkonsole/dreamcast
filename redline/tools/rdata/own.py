@@ -556,3 +556,72 @@ def car(c) -> Car:
     wheels = [(np.array((s * track_w, r, z), np.float32), _wheel(r, .12, 12, s)) for z in (front, rear) for s in (-1, 1)]
     return Car(c["name"], [_skin(p) for p in c["paints"]], m.mesh(), wheels, None, c["mass"], c["top"], c["accel"], c["grip"], "REDLINE ATLAS",
                lightbar=bool(c.get("bar")), drive=drive.made(c["top"], c["accel"], c["grip"], **c.get("how", {})))
+
+
+def _tube(m, rings, part, sides=10):
+    """rings: (z, half width, half height, height of the middle); glass where PART says so"""
+    a = np.linspace(0, 2 * np.pi, sides, endpoint=False) + np.pi / sides
+    pts = [np.stack((np.sin(a) * w, y + np.cos(a) * h, np.full(sides, z)), -1) for z, w, h, y in rings]
+    for k, (p, q) in enumerate(zip(pts, pts[1:])):
+        for i in range(sides):
+            j, up = (i + 1) % sides, np.cos((a[i] + np.pi / sides))
+            m.face([p[i], q[i], q[j], p[j]], part(k, up), p[i] + p[j] - (0, 2 * rings[k][3], 2 * rings[k][0]))
+    for p, r, z in ((pts[0], rings[0], -1), (pts[-1], rings[-1], 1)):
+        for i in range(sides):
+            m.face([(0, r[3], r[0]), p[i], p[(i + 1) % sides]], part(0 if z < 0 else len(rings) - 2, 0), (0, 0, z))
+
+
+def _bar(m, a, b, w, part):
+    """a beam with four sides from A to B"""
+    a, b = np.array(a, float), np.array(b, float)
+    d = b - a
+    s = np.cross(d, (0, 1, 0) if abs(d[1]) < .8 * np.linalg.norm(d) else (1, 0, 0))
+    s *= w / np.linalg.norm(s)
+    t = np.cross(d, s)
+    t *= w / np.linalg.norm(t)
+    for u, v in ((s, t), (t, -s), (-s, -t), (-t, s)):
+        m.face([a + u + v, a + u - v, b + u - v, b + u + v], part, u)
+
+
+def helicopter() -> Car:
+    """of the police. Its first two wheels are the rotors, lying round their own middle, the third is a barrel"""
+    m = _Model()
+    _tube(m, ((-1.7, .32, .40, .55), (-1.1, .82, .86, .35), (-.1, .98, 1.02, .22), (.9, .96, .98, .16), (1.7, .72, .74, .02), (2.15, .30, .34, -.12)),
+          lambda k, up: "glass" if (k == 2 and up > -.1) or (k == 3 and up > -.35) else "paint" if up > -.5 else "dark")
+    _tube(m, ((-6.1, .10, .13, .86), (-3.6, .19, .22, .72), (-1.5, .32, .40, .56)), lambda k, up: "stripe" if k and abs(up) < .5 else "paint", 6)
+    _tube(m, ((-1.2, .26, .16, 1.22), (-.5, .42, .30, 1.24), (.5, .34, .22, 1.22)), lambda k, up: "dark", 6)     # the turbine
+    _bar(m, (0, 1.4, -.2), (0, 1.86, -.2), .07, "dark")
+    for x in (-.03, .03):                       # the fin, and the small wings
+        m.face([(x, .9, -5.5), (x, 2.0, -6.4), (x, 2.0, -6.9), (x, .8, -6.2)], "paint", (x, 0, 0))
+        m.face([(x, .8, -5.7), (x, .1, -6.4), (x, .1, -6.7), (x, .7, -6.2)], "paint", (x, 0, 0))
+    for y in (-.02, .02):
+        m.face([(-1.1, .8 + y, -5.1), (-1.1, .8 + y, -4.6), (1.1, .8 + y, -4.6), (1.1, .8 + y, -5.1)], "paint", (0, y, 0))
+    for s in (-1, 1):                           # what it stands on
+        _bar(m, (s * 1.05, -1.35, -1.6), (s * 1.05, -1.35, 1.6), .05, "dark")
+        _bar(m, (s * 1.05, -1.35, 1.6), (s * 1.05, -1.15, 1.95), .05, "dark")
+        for z in (-.8, .8):
+            _bar(m, (s * .5, -.6, z), (s * 1.05, -1.35, z), .045, "dark")
+    _bar(m, (0, -.85, 1.0), (0, -.85, 1.45), .20, "dark")          # the lamp
+    m.face([(-.17, -1.02, 1.46), (-.17, -.68, 1.46), (.17, -.68, 1.46), (.17, -1.02, 1.46)], "lamp", (0, 0, 1))
+    big, small = _Model(), _Model()
+    for k in range(3):
+        a = k * 2 * np.pi / 3
+        d, w = np.array((np.sin(a), 0, np.cos(a))), np.array((np.cos(a), 0, -np.sin(a)))
+        for up in (-1, 1):
+            big.face([d * .2 - w * .13 + (0, up * .02, 0), d * 5.0 - w * .11 + (0, .12 + up * .01, 0), d * 5.0 + w * .11 + (0, .12 + up * .01, 0), d * .2 + w * .13 + (0, up * .02, 0)], "dark", (0, up, 0))
+    _bar(big, (0, -.1, 0), (0, .12, 0), .16, "dark")
+    for k in range(4):
+        a = k * np.pi / 2
+        d, w = np.array((0, np.sin(a), np.cos(a))), np.array((0, np.cos(a), -np.sin(a)))
+        for side in (-1, 1):
+            small.face([(side * .01, 0, 0) - w * .06, (side * .01, 0, 0) + d * .85 - w * .06, (side * .01, 0, 0) + d * .85 + w * .06, (side * .01, 0, 0) + w * .06], "dark", (side, 0, 0))
+    wheels = [(np.array((0, 1.86, -.2), np.float32), big.mesh(0)), (np.array((.16, .95, -6.25), np.float32), small.mesh(0))]
+    drum = _Model()                             # what it may drop, lying across
+    ring = [np.array((0, np.cos(a) * .42, np.sin(a) * .42)) for a in np.linspace(0, 2 * np.pi, 11)]
+    for p, q in zip(ring, ring[1:]):
+        for x0, x1, part in ((-.6, -.34, "tail"), (-.34, -.16, "lamp"), (-.16, .16, "tail"), (.16, .34, "lamp"), (.34, .6, "tail")):
+            drum.face([p + (x0, 0, 0), p + (x1, 0, 0), q + (x1, 0, 0), q + (x0, 0, 0)], part, p + q)
+        for x in (-.6, .6):
+            drum.face([(x, 0, 0), p + (x, 0, 0), q + (x, 0, 0)], "dark", (x, 0, 0))
+    wheels.append((np.zeros(3, np.float32), drum.mesh()))
+    return Car("HELICOPTER", [_skin((226, 230, 238))], m.mesh(), wheels, None, 1500, 70, 5, 1, "REDLINE ATLAS", lightbar=True)

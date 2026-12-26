@@ -343,6 +343,7 @@ extern void (*dc_drawScene)( const struct renderView_s *view );
 // true: the HUD of a moment ago was drawn again. Else the game draws it and
 // calls this once more with done.
 extern bool (*dc_hud)( int time, bool done );
+extern int dc_hudPart;		// what comes now: 0 no HUD, 1 its panels and texts, 2 the crosshair
 // game steps still to come before the next picture. Poses of monsters are only
 // worked out in the last one
 extern int dc_stepsLeft;

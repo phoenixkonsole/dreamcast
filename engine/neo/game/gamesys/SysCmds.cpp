@@ -284,6 +284,12 @@ Give items to a client
 ==================
 */
 void Cmd_Give_f( const idCmdArgs &args ) {
+	if ( gameLocal.Coop() && gameLocal.localClientNum == 0 ) {		// for both players
+		gameLocal.localClientNum = 1;
+		Cmd_Give_f( args );
+		gameLocal.localClientNum = 0;
+	}
+
 	const char *name;
 	int			i;
 	bool		give_all;
@@ -406,6 +412,12 @@ argv(0) god
 ==================
 */
 void Cmd_God_f( const idCmdArgs &args ) {
+	if ( gameLocal.Coop() && gameLocal.localClientNum == 0 ) {		// for both players
+		gameLocal.localClientNum = 1;
+		Cmd_God_f( args );
+		gameLocal.localClientNum = 0;
+	}
+
 	const char	*msg;
 	idPlayer	*player;
 

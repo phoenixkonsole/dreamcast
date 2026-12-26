@@ -193,6 +193,10 @@ public:
 	float					boundsExpansion;	// user tweak to fix poorly calculated bounds
 
 	idBounds				bounds;				// derived
+#ifdef ID_DREAMCAST_PORT
+	mutable idBounds		dcBounds;			// really around all of them, see StageBounds in dc_world.cpp
+	mutable bool			dcMeasured;
+#endif
 
 	/* Soft particles -- SteveL #3878
 	-2.0 is the value at initialization, meaning no user specification: "auto".

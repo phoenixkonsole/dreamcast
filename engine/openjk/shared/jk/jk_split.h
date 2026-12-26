@@ -21,6 +21,9 @@ int JK_LocalPower( int n );             /* the chosen force power: index of show
 int JK_LocalItem( int n );
 int JK_Score( int n );
 qboolean JK_Split( void );              /* several pictures now */
+qboolean JK_SkyWanted( void );          /* somebody saw the sky just now; if not, what lies behind the level is left out */
+void JK_DrawSkies( void );              /* what lies behind the level, for each picture */
+void JK_SkyChecked( int n );            /* after the picture of the level */
 void JK_SplitFrame( void );
 qboolean JK_LocalThink( struct gentity_s *self );
 qboolean JK_PlayerDead( struct gentity_s *self );       /* player 1: qtrue if it goes on */

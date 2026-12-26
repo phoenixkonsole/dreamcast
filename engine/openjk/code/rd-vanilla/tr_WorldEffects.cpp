@@ -738,7 +738,7 @@ public:
 			//--------------------------------
 			for (int zone=0; zone<mWeatherZones.size(); zone++)
 			{
-				SWeatherZone	wz = mWeatherZones[zone];
+				SWeatherZone	&wz = mWeatherZones[zone];
 
 				// Make Sure Point Contents Checks Occur At The CENTER Of The Cell
 				//-----------------------------------------------------------------
@@ -826,7 +826,7 @@ public:
 		}
 		for (int zone=0; zone<mWeatherZones.size(); zone++)
 		{
-			SWeatherZone	wz = mWeatherZones[zone];
+			SWeatherZone	&wz = mWeatherZones[zone];
 			if (wz.mExtents.In(pos))
 			{
 				int		bit, x, y, z;
@@ -846,7 +846,7 @@ public:
 	{
 		for (int zone=0; zone<mWeatherZones.size(); zone++)
 		{
-			SWeatherZone	wz = mWeatherZones[zone];
+			SWeatherZone	&wz = mWeatherZones[zone];
 			if (wz.mExtents.In(pos))
 			{
 				int		bit, x, y, z;
@@ -1172,7 +1172,6 @@ public:
 		CVec3		partMoved;
 		CVec3		partToCamera;
 		bool		partRendering;
-		bool		partOutside;
 		bool		partInRange;
 		bool		partInView;
 		int			particleNum;
@@ -1330,9 +1329,8 @@ public:
 
 			partToCamera	= (part->mPosition - mCameraPosition);
 			partRendering	= part->mFlags.get_bit(WFXParticle::FLAG_RENDER);
-			partOutside		= mOutside.PointOutside(part->mPosition, mWidth, mHeight);
 			partInRange		= mRange.In(part->mPosition);
-			partInView		= (partOutside && partInRange && (partToCamera.Dot(mCameraForward)>0.0f));
+			partInView		= (partInRange && (partToCamera.Dot(mCameraForward)>0.0f) && mOutside.PointOutside(part->mPosition, mWidth, mHeight));
 
 			// Process Respawn
 			//-----------------

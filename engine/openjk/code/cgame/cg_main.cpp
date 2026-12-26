@@ -2033,15 +2033,19 @@ void CG_DrawMiscEnts(void)
 	refEnt.reType = RT_MODEL;
 	refEnt.frame = 0;
 	refEnt.renderfx = RF_LIGHTING_ORIGIN;
+#ifdef JK_PORT
+	const float half = DEG2RAD( cg.refdef.fov_x * 0.5f ), sinHalf = sinf( half ), cosHalf = cosf( half );
+#endif
 	for(i=0;i<NumMiscEnts;i++)
 	{
 		VectorCopy(MiscEnt->origin, cullOrigin);
 		cullOrigin[2] += MiscEnt->zOffset+1.0f;
 
-#ifdef JK_PORT	// behind the camera: no need to look further
+#ifdef JK_PORT	// behind the camera or beside the picture: no need to look further
 		VectorSubtract( cullOrigin, cg.refdef.vieworg, difference );
-		const float ahead = DotProduct( difference, cg.refdef.viewaxis[0] ) + 64;
-		if ( ( ahead >= 0 || ahead * ahead < MiscEnt->radius ) && gi.inPVS( cg.refdef.vieworg, cullOrigin ) )
+		const float ahead = DotProduct( difference, cg.refdef.viewaxis[0] );
+		const float beside = fabsf( DotProduct( difference, cg.refdef.viewaxis[1] ) ) * cosHalf - ahead * sinHalf - 64;
+		if ( ( ahead >= -64 || ( ahead + 64 ) * ( ahead + 64 ) < MiscEnt->radius ) && ( beside <= 0 || beside * beside < MiscEnt->radius ) && gi.inPVS( cg.refdef.vieworg, cullOrigin ) )
 #else
 		if (gi.inPVS(cg.refdef.vieworg, cullOrigin))
 #endif

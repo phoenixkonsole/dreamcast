@@ -10,13 +10,13 @@
 #include "jk_texture.h"
 
 #ifndef JK_VERTEX_KB
-#define JK_VERTEX_KB 900		/* of each of the two buffers: one is drawn while the other one is filled */
+#define JK_VERTEX_KB 930		/* of each of the two buffers: one is drawn while the other one is filled */
 #endif
 #ifndef JK_LISTS
 #define JK_LISTS 6           /* times 28 KB for full tiles, for both buffers */
 #endif
 #ifndef JK_BLEND_KB
-#define JK_BLEND_KB 320
+#define JK_BLEND_KB 256
 #endif
 #define MAXTEX 1280
 
@@ -135,7 +135,7 @@ static void header( pvr_poly_hdr_t *out, const jkState_t *s ) {
 	c.gen.alpha = s->list == JK_LIST_OPAQUE ? PVR_ALPHA_DISABLE : PVR_ALPHA_ENABLE;
 	c.gen.culling = PVR_CULLING_NONE;       /* jk_gl.cpp has done it */
 	c.gen.shading = PVR_SHADE_GOURAUD;
-	c.gen.fog_type = PVR_FOG_DISABLE;
+	c.gen.fog_type = s->fog ? PVR_FOG_TABLE : PVR_FOG_DISABLE;
 	c.gen.clip_mode = PVR_USERCLIP_INSIDE;
 	c.blend.src = (pvr_blend_mode_t)( s->list == JK_LIST_PUNCH ? PVR_BLEND_SRCALPHA : s->src );   /* JK_* are in the order of the hardware */
 	c.blend.dst = (pvr_blend_mode_t)( s->list == JK_LIST_PUNCH ? PVR_BLEND_INVSRCALPHA : s->dst );
@@ -169,8 +169,30 @@ static void fill( pvr_vertex_t *o, const jkVertex_t *v, int end ) {
 	t[7] = 0;
 }
 
+static jkFog_t fogNow, fogNext;
+void JKB_Fog( const jkFog_t *f ) { fogNext = *f; }
+static void setFog( void ) {
+	const float farthest = 16384;
+	float t[129];
+	int i;
+	fogNow = fogNext;
+	/* the places in the table: z of the corners times a number, from 1 to 256 */
+	for ( i = 0; i < 129; i++ ) {
+		const float d = farthest / ( (float)( 1 << ( i >> 4 ) ) * ( ( i & 15 ) + 16 ) * ( 1.0f / 16 ) );
+		t[i] = fogNow.density > 0 ? 1.0f - expf( -d * d * fogNow.density * fogNow.density )
+			: fogNow.end > fogNow.start ? ( d - fogNow.start ) / ( fogNow.end - fogNow.start ) : 0;
+		t[i] = t[i] < 0 ? 0 : t[i] > 1 ? 1 : t[i];
+	}
+	pvr_fog_table_color( 1.0f, fogNow.color[0], fogNow.color[1], fogNow.color[2] );
+	pvr_fog_far_depth( farthest / fogNow.depth );
+	pvr_fog_table_custom( t );
+}
+
 void JKB_BeginFrame( void ) {
 	pvr_wait_ready();
+	if ( memcmp( &fogNow, &fogNext, sizeof( fogNow ) ) ) {
+		setFog();
+	}
 	started = timer_us_gettime64();
 	pvr_scene_begin();
 	pvr_list_begin( PVR_LIST_OP_POLY );
@@ -189,6 +211,10 @@ void JKB_BeginFrame( void ) {
 static unsigned short strip[MAXSTRIP];
 extern int jk_sameTriangles;
 extern float jk_coarse;
+static float coarseFor( void ) {        /* up to 4 while there is room, up to 10 when it is nearly full */
+	const float full = (float)chip / ( JK_VERTEX_KB * 1024 );
+	return full < 0.7f ? 1.0f + ( full - 0.4f ) * 10.0f : 4.0f + ( full - 0.7f ) * 20.0f;
+}
 static int stripsOf, stripsNow;
 static inline int has( const unsigned short *t, int a, int b ) {       /* the third corner, if a and b are corners */
 	if ( t[0] == a ) { return t[1] == b ? t[2] : t[2] == b ? t[1] : -1; }
@@ -283,6 +309,9 @@ void JKB_Triangles( const jkState_t *s, const jkVertex_t *v, const unsigned shor
 		n = stripsNow = strips( idx, count );
 		stripsOf = count;
 	}
+	if ( chip > JK_VERTEX_KB * 1024 / 2 && coarseFor() > jk_coarse ) {      /* already for the second player's view */
+		jk_coarse = coarseFor();
+	}
 	if ( chip > ( JK_VERTEX_KB - 8 ) * 1024 ) {        /* it would write over other things */
 		dropped += count / 3;
 		return;
@@ -373,9 +402,9 @@ void JKB_EndFrame( void ) {
 	pvr_scene_finish();
 	chipMost = chip > chipMost ? chip : chipMost;
 	{	/* half full: coarser at once; finer again only slowly, so that it does not jump to and fro */
-		const float want = 1.0f + ( (float)chip / ( JK_VERTEX_KB * 1024 ) - 0.45f ) * 10.0f;
-		jk_coarse = want > jk_coarse ? want : jk_coarse * 0.99f;
-		jk_coarse = jk_coarse < 1.0f ? 1.0f : jk_coarse > 4.0f ? 4.0f : jk_coarse;
+		const float want = coarseFor();
+		jk_coarse = want > jk_coarse ? want : jk_coarse * 0.997f;
+		jk_coarse = jk_coarse < 1.0f ? 1.0f : jk_coarse;
 	}
 	{
 		const int now = JK_BLEND_KB * 1024 - (int)( (char *)wait[1] - (char *)wait[0] );

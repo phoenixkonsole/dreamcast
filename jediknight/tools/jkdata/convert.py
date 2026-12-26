@@ -39,8 +39,8 @@ def one(job):
         data = z.read(name)
         keep = models.shown(new, z.read) if kind == "figure" else ()
     try:
-        if kind == "picture":
-            return [(new, texture(data, texture_limit(name.lower())))]
+        if kind in ("picture", "solid"):
+            return [(new, texture(data, texture_limit(name.lower()), kind == "solid"))]
         if kind == "level":
             return level(new, data)
         if kind == "figure":
@@ -52,6 +52,24 @@ def one(job):
         return [(new, data)]
     except Exception as e:      # a damaged file must not stop the rest
         return [(None, f"{name}: {e}")]
+
+
+def cut_out(z):
+    """The pictures that are only drawn with their alpha. All others need their colors where it is 0 too: there it
+    says where the skin has the color of the player, or what shines."""
+    seen, solid = set(), set()
+    for n in z.namelist():
+        if n.lower().endswith(".shader"):
+            text = re.sub(r"//[^\n]*|/\*.*?\*/", "", z.read(n).decode("latin-1"), flags=re.S).lower().replace("\\", "/")
+            for stage in re.findall(r"\{([^{}]*)\}", text):
+                maps = re.findall(r"^\s*(?:map|clampmap|oneshotclampmap)\s+([^\s$*]\S*)", stage, re.M)
+                for a in re.findall(r"^\s*(?:clamp|oneshot)?animmap\s+\S+\s+(.*)$", stage, re.M):
+                    maps += a.split()
+                maps = {re.sub(r"\.\w+$", "", m) for m in maps}
+                seen |= maps
+                if not re.search(r"^\s*(alphafunc\b|blendfunc\s+(blend\b|gl_(one_minus_)?src_alpha\b))", stage, re.M):
+                    solid |= maps
+    return seen - solid
 
 
 def plan(z):
@@ -73,17 +91,20 @@ def plan(z):
             continue
         elif ext not in (".roq", ".mp3", ".ifr", ".ffe", ".bak"):
             jobs.append((i.filename, low, KINDS.get(ext, "copy")))
-    return jobs + [(n, s + ".jkx", "picture") for s, n in pictures.items()]
+    cut = cut_out(z)
+    flat = ("gfx/2d/", "gfx/mp/", "gfx/menus/", "gfx/hud/", "menu/", "fonts/", "ui/", "levelshots/")      # drawn with it without a shader
+    return jobs + [(n, s + ".jkx", "picture" if s in cut or s.startswith(flat) else "solid") for s, n in pictures.items()]
 
 
 def walls(z):
-    """The shaders the levels use."""
+    """The shaders the levels use, their fogs too."""
     used = set()
     for n in z.namelist():
         if n.lower().endswith(".bsp"):
             data = z.read(n)
-            at, size = struct.unpack_from("<ii", data, 8 + 8)
-            used |= {data[i:i + 64].split(b"\0")[0].decode("latin-1").lower() for i in range(at, at + size, 72)}
+            for part in 1, 12:          # surfaces, fogs
+                at, size = struct.unpack_from("<ii", data, 8 + 8 * part)
+                used |= {data[i:i + 64].split(b"\0")[0].decode("latin-1").lower() for i in range(at, at + size, 72)}
     return used
 
 
@@ -140,7 +161,7 @@ def convert_pack(source, target, workers=None, report=lambda done, total: None, 
     with zipfile.ZipFile(source) as z:
         game = which(z)
         jobs = [(source, *j) for j in plan(z)]
-        pictures = {os.path.splitext(j[2])[0] for j in jobs if j[3] == "picture"}
+        pictures = {os.path.splitext(j[2])[0] for j in jobs if j[3] in ("picture", "solid")}
         used = walls(z)
     os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out, ProcessPoolExecutor(workers, get_context("spawn")) as pool:

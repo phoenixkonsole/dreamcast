@@ -5,7 +5,7 @@
 int codriver = 1;
 #define NQUEUE 6
 static struct { int line; float till; } queue[NQUEUE]; static int nqueue; static float now;
-static struct { int lap, place, said_place, wanted, tickets, state, stopped, blocks, wrecks, over, busted; float best, place_for, gap, halt, cook, crash, seen; int bend, bend_way; } was;
+static struct { int lap, place, said_place, wanted, tickets, state, stopped, blocks, wrecks, over, busted; float best, place_for, gap, halt, cook, crash, seen; int bend, bend_way, heli; } was;
 
 static void line(int l, float keep) { if (nqueue < NQUEUE) { queue[nqueue].line = l; queue[nqueue++].till = now + keep; } }
 void radio_reset(void) { memset(&was, 0, sizeof was); nqueue = 0; now = 0; was.gap = 25; was.lap = 1; was.said_place = was.place = -1; was.bend = -1; was.state = S_GRID; was.cook = 5; }
@@ -57,6 +57,8 @@ static void police(const Car *p, float dt) {
         if (o > was.over) { line(L_OVER + o - 1, 2); was.over = o; }
         if (blocks > was.blocks) { line(L_ASKBLOCK, 4); line(L_BLOCKALLOWED, 7); line(L_BLOCKREADY, 10); }
         else if (blocks < was.blocks) line(L_BLOCKFAILED, 4);
+        if (heli.on == H_HERE && !was.heli) { line(L_HELP, 4); line(L_GOAHEAD, 7); }
+        was.heli = heli.on == H_HERE;
         if ((was.crash -= dt) < 0 && g.events & E_CRASH) { line(L_CRASHED, 2); was.crash = 12; }
     }
     if (wrecks > was.wrecks) line(L_DISABLED, 5);
@@ -79,7 +81,7 @@ static void places(const Car *p, float dt) {
     int s = (int)((a->progress - p->progress) / fmaxf(p->vf, 25) + .5f); if (s >= 1) line(s <= 10 ? L_BACK1 + s - 1 : L_FARBACK, 2);
 }
 void radio_frame(float dt) {
-    const Car *p = &cars[0]; now += dt; if (g.attract) return;
+    const Car *p = &cars[0]; now += dt; if (g.attract || g.party) return;
     if (g.state == S_FINISH) { if (was.state != S_FINISH) result(p); was.state = g.state; return; }
     if (g.state != S_DRIVE) return;
     if (was.state != S_DRIVE && g.mode == M_PATROL) { line(L_UNIT, 4); line(L_GOAHEAD, 6); }

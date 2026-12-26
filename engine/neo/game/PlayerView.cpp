@@ -216,7 +216,7 @@ screenBlob_t *idPlayerView::GetScreenBlob() {
 }
 
 #ifdef ID_DREAMCAST_PORT
-void DC_Rumble( float strength );		// dc_input.cpp
+void DC_RumblePlayer( float strength, int player );		// dc_input.cpp
 #ifdef DC_HOST_ANALYSIS
 static void DC_ShowView( float, float, unsigned, bool ) {}
 #else
@@ -234,7 +234,7 @@ which will determine the head kick direction
 */
 void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef ) {
 #ifdef ID_DREAMCAST_PORT
-	DC_Rumble( 0.8f );
+	DC_RumblePlayer( 0.8f, player->entityNumber );
 #endif
 	if ( g_hitEffect.GetBool() ) {
 		//
@@ -373,7 +373,7 @@ void idPlayerView::WeaponFireFeedback( const idDict *weaponDef ) {
 
 	recoilTime = weaponDef->GetInt( "recoilTime" );
 #ifdef ID_DREAMCAST_PORT
-	DC_Rumble( recoilTime ? idMath::ClampFloat( 0.3f, 1.0f, recoilTime * ( 1.0f / 300.0f ) ) : 0.3f );
+	DC_RumblePlayer( recoilTime ? idMath::ClampFloat( 0.3f, 1.0f, recoilTime * ( 1.0f / 300.0f ) ) : 0.3f, player->entityNumber );
 #endif
 	// don't shorten a damage kick in progress
 	if ( recoilTime && kickFinishTime < gameLocal.time ) {
@@ -456,7 +456,9 @@ void idPlayerView::SingleView( idUserInterface *hud, const renderView_t *view ) 
 	}
 
 	// place the sound origin for the player
-	gameSoundWorld->PlaceListener( view->vieworg, view->viewaxis, player->entityNumber + 1, gameLocal.time, hud ? hud->State().GetString( "location" ) : "Undefined" );
+	if ( player->entityNumber == 0 || !gameLocal.Coop() || player->objectiveSystemOpen ) {		// one pair of ears for both
+		gameSoundWorld->PlaceListener( view->vieworg, view->viewaxis, player->entityNumber + 1, gameLocal.time, hud ? hud->State().GetString( "location" ) : "Undefined" );
+	}
 
 	// if the objective system is up, don't do normal drawing
 	if ( player->objectiveSystemOpen ) {

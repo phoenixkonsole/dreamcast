@@ -41,6 +41,7 @@ extern idCVar	r_aspectRatio;
 extern idCVar	g_monsters;
 extern idCVar	g_decals;
 extern idCVar	g_knockback;
+extern idCVar	g_coop;
 extern idCVar	g_skill;
 extern idCVar	g_gravity;
 extern idCVar	g_skipFX;

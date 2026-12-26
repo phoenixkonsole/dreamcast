@@ -842,12 +842,19 @@ extern float jk_coarse;		// jk_gl.cpp
 #endif
 static int G2_ComputeLOD( trRefEntity_t *ent, const model_t *currentModel, int lodBias )
 {
-#ifdef JK_PORT	// the second level has half of the corners
-	if ( currentModel->numLods > 1 ) {
+#ifdef JK_PORT	// the levels of models.py: 3 for weapons, off by about a pixel from there on, 4 for figures
+	if ( currentModel->numLods > 2 ) {
+		static const float figure[2][3] = { { 200, 400, 900 }, { 110, 180, 450 } }, weapon[2][2] = { { 140, 380 }, { 90, 250 } };
+		const int small = tr.refdef.height < 240;
+		const float *from = currentModel->numLods > 3 ? figure[small] : weapon[small];
 		vec3_t d;
-		const float far = ( tr.refdef.height > 240 ? 400 : 180 ) / jk_coarse;
+		int l = 0;
 		VectorSubtract( ent->e.origin, tr.viewParms.ori.origin, d );
-		return VectorLengthSquared( d ) > far * far ? currentModel->numLods - 1 : 0;
+		const float dist = VectorLength( d ) * jk_coarse;
+		while ( l < currentModel->numLods - 1 && dist > from[l] ) {
+			l++;
+		}
+		return l;
 	}
 #endif
 	float flod, lodscale;
@@ -2377,7 +2384,7 @@ void RenderSurfaces(CRenderSurface &RS)
 			newSurf->surfaceData = surface;
 			newSurf->boneCache = RS.boneCache;
 #ifdef JK_PORT
-			if ( RS.lod && shader->single ) {
+			if ( RS.lod > 1 && shader->single ) {
 				R_AddDrawSurf( (surfaceType_t *)newSurf, shader->single, RS.fogNum, qfalse );
 			} else
 #endif
@@ -3880,6 +3887,16 @@ qboolean R_LoadMDXM( model_t *mod, void *buffer, const char *mod_name, qboolean 
 		int	triCount = 0;
 
 		LL(lod->ofsEnd);
+#ifdef JK_PORT	// they use corners and bones of the first level, or all of a surface of a level before
+		if ( l ) {
+			const mdxmLODSurfOffset_t *at = (const mdxmLODSurfOffset_t *)( (byte *)lod + sizeof( mdxmLOD_t ) );
+			for ( i = 0 ; i < mdxm->numSurfaces ; i++ ) {
+				( (mdxmSurface_t *)( (byte *)at + at->offsets[i] ) )->ident = SF_MDX;
+			}
+			lod = (mdxmLOD_t *)( (byte *)lod + lod->ofsEnd );
+			continue;
+		}
+#endif
 		// swap all the surfaces
 		surf = (mdxmSurface_t *) ( (byte *)lod + sizeof (mdxmLOD_t) + (mdxm->numSurfaces * sizeof(mdxmLODSurfOffset_t)) );
 		for ( i = 0 ; i < mdxm->numSurfaces ; i++)
