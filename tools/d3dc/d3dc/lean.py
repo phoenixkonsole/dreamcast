@@ -50,3 +50,24 @@ def write(vfs: GameVFS, path: str, models: bool = False) -> dict:
             n += 1
             size += len(data)
     return {"files": n, "bytes": size, "packed": os.path.getsize(path)}
+
+
+# read again one by one while the game runs (idDeclLocal::GetText)
+TEXTS = (".mtr", ".def", ".prt", ".af", ".sndshd", ".skin", ".fx", ".pda")
+
+
+def texts(pack: str, overlay: str) -> int:
+    """The declarations of the archive once more, not packed: the engine reads
+    all of them from the archive at the start, but one of them in the middle
+    of a fight directly from where it is in the file."""
+    size = 0
+    with zipfile.ZipFile(pack) as z:
+        for n in z.namelist():
+            if n.lower().endswith(TEXTS) and ".." not in n.split("/"):
+                path = os.path.join(overlay, "dctext", *n.lower().strip("/").split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                data = z.read(n)
+                with open(path, "wb") as f:
+                    f.write(data)
+                size += len(data)
+    return size

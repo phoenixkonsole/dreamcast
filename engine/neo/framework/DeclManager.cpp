@@ -2102,13 +2102,21 @@ void idDeclLocal::GetText( char *text ) const {
 			return;
 		}
 #ifdef DC_FRAMESTATS
-		extern unsigned DC_numOpened;			// dc/sys/dc_discio.cpp
-		extern char DC_opened[16][64];
-		idStr::snPrintf( DC_opened[DC_numOpened++ & 15], 64, "%s at %d", name.c_str(), sourceTextOffset );
+		extern void DC_NoteOpened( const char *name, int offset );	// dc/sys/dc_discio.cpp
+		DC_NoteOpened( name.c_str(), sourceTextOffset );
 #endif
-		bool ok;
+		// The converter puts a second copy on the disc that is not packed. In
+		// the pk4 everything in front of the text would have to be unpacked.
+		bool ok, plain = true;
 		do {
-			idFile *input = fileSystem->OpenFileRead( sourceFile->fileName, false );
+			idFile *input = plain ? fileSystem->OpenFileRead( va( "dctext/%s", sourceFile->fileName.c_str() ), false ) : NULL;
+			if ( !input || input->Length() != sourceFile->fileSize ) {
+				if ( input ) {
+					fileSystem->CloseFile( input );
+				}
+				plain = false;
+				input = fileSystem->OpenFileRead( sourceFile->fileName, false );
+			}
 			ok = input && input->Seek( sourceTextOffset, FS_SEEK_CUR ) == 0
 				&& input->Read( text, textLength ) == (int)textLength;
 			if ( input ) {
