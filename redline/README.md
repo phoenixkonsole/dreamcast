@@ -53,7 +53,7 @@ python -m pytest redline/tests                # Konverter
 
 - **Verkehr** (keiner, wenig, viel) fährt in beiden Richtungen und bleibt nach einem Unfall kurz stehen.
 - **Polizei**: Wer zu schnell an einer Streife vorbeifährt, wird verfolgt. Je länger die Jagd, desto mehr Wagen und
-  Straßensperren. Wer eingeholt steht, ist gefasst. Im Rennen gibt es zuerst Strafzettel. Wer lange genug außer Sicht ist,
+  Straßensperren. Wer eingeholt steht, ist gefasst. Im Rennen gibt es Strafzettel, beim dritten ist Schluss. Wer lange genug außer Sicht ist,
   ist entkommen.
 - **Road Book**: 24 Prüfungen in sechs Kapiteln. Medaillen öffnen das nächste Kapitel, Preisgeld kauft Autos und
   Verbesserungen für Motor, Reifen und Getriebe. Das erste Auto ist frei. Importierte Strecken und Autos kommen mit vor.

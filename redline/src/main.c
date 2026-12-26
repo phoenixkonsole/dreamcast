@@ -149,16 +149,16 @@ static void sound_for(int car, int track) {              /* what belongs to this
 }
 static void play(int s, int vol) { if (snd[s]) snd_sfx_play(snd[s], vol, 128); }
 static void sound_frame(void) {
-    static const struct { uint16_t e; uint8_t s, vol; } map[] = { { E_CRASH, SND_CRASH, 230 }, { E_THUD, SND_THUD, 200 }, { E_GO, SND_GO, 220 }, { E_LAP, SND_LAP, 200 }, { E_OUT, SND_LAP, 170 }, { E_COP, SND_RADIO, 200 }, { E_COIN, SND_COIN, 200 }, { E_MENU, SND_MENU, 170 } };
+    static const struct { uint16_t e; uint8_t s, vol; } map[] = { { E_CRASH, SND_CRASH, 140 }, { E_THUD, SND_THUD, 150 }, { E_GO, SND_GO, 220 }, { E_LAP, SND_LAP, 200 }, { E_OUT, SND_LAP, 170 }, { E_COP, SND_RADIO, 200 }, { E_COIN, SND_COIN, 200 }, { E_MENU, SND_MENU, 170 } };
     for (unsigned i = 0; i < sizeof map / sizeof *map; i++) if ((g.events & map[i].e) && !(g.attract && map[i].e != E_MENU && map[i].e != E_COIN)) play(map[i].s, map[i].vol);
     if (!g.attract && g.events & E_THREE && snd[SND_THREE]) play(SND_THREE, 230);
     if (!g.attract && g.events & E_BEEP) { int s = (int)g.count == 2 ? SND_TWO : SND_ONE; if (snd[s]) play(s, 230); else play(SND_BEEP, 200); }
-    const Car *p = &cars[0]; int on = g.state == S_GRID || g.state == S_DRIVE || g.state == S_FINISH; float v = fabsf(p->vf); static float load_; load_ += (p->gas - load_) * (p->gas > load_ ? .3f : .08f);
+    const Car *p = &cars[0]; int on = !g.attract && (g.state == S_GRID || g.state == S_DRIVE || g.state == S_FINISH); float v = fabsf(p->vf); static float load_; load_ += (p->gas - load_) * (p->gas > load_ ? .3f : .08f);
     if (car_snd[0]) {
         float pitch = 0.16f + 2.0f * p->rpm, k = car_snd[1] ? sqrtf(load_) : 1; channel(&l_engine, pitch, on ? (int)((60 + 60 * load_) * k) : 0); channel(&l_roll, pitch, on && car_snd[1] ? (int)(110 * sqrtf(1 - load_)) : 0);
     } else channel(&l_engine, 0.45f + 1.25f * p->rpm, on ? 80 + (int)(p->gas * 60) : 0);
     channel(&l_skid, 1, on ? (int)(p->skid * 120) : 0);
-    channel(&l_wind, 0.7f + v * 0.008f, on ? (int)clampf((v - 15) * 1.8f + (p->rough && p->ground ? v * 2 : 0), 0, 120) : 0);
+    channel(&l_wind, 0.7f + v * 0.008f, on ? (int)clampf((v - 15) * 1.2f + (p->rough && p->ground ? v * 2 : 0), 0, 100) : 0);
     float near = 1e9f, cop = 1e9f, rpm = 0;
     for (int i = 0; i < NCAR && on && !g.attract; i++) if (cars[i].on) { float d = hypotf(cars[i].x - p->x, cars[i].z - p->z); if (i && d < near && cars[i].role != R_CIVIL) { near = d; rpm = cars[i].rpm; } if (cars[i].siren > 0 && d < cop) cop = d; }
     channel(&l_other, 0.42f + 1.2f * rpm, near < 60 ? (int)(70 * (1 - near / 60)) : 0);
@@ -279,7 +279,7 @@ static void draw_book(void) {
     sprintf(b, "PRIZE  %d", e.prize); center(499, 364, .5f, GOLD, b); int m; const Owned *o = my_car(&m); center(499, 394, .46f, 0xffffffff, o ? car_entry(m)->name : "choose a car first");
 }
 static void draw_garage(void) {
-    const Career *c = &opt.career; char b[40]; const CarEntry *e = car_entry(garage_car); int o = career_owns(c, text_id(e->name, 0)); frame_box("GARAGE", o >= 0 ? "A choose or buy    B back    left and right: car" : "A buy    B back    left and right: car");
+    const Career *c = &opt.career; char b[40]; const CarEntry *e = car_entry(garage_car); int o = career_owns(c, text_id(e->name, 0)); frame_box("GARAGE", o >= 0 ? "A choose or buy    Y paint    B back    left and right: car" : "A buy    B back    left and right: car");
     sprintf(b, "%d", (int)c->money); text(610 - text_width(.7f, b), 20, .7f, 0xff80e0a0, "%s", b);
     box(0, 276, 640, 438, 0x40101620, 0xd0101620); text(32, 286, 1.0f, 0xffffffff, "%s", e->name); text(32, 324, .45f, PALE, "%d of %d", garage_car + 1, (int)catalog->ncar);
     Spec s = o >= 0 ? career_spec(e, &c->own[o]) : (Spec){ e->mass, e->top, e->accel, e->grip, 0, 0 };
@@ -369,7 +369,7 @@ static void menu_frame(const Input *in, float dt) {
     int go = in->a || in->start, side = in->right - in->left, down = in->down - in->up; menu_t += dt; showyaw += dt * 0.6f;
     if (go || side || down || in->b) g.events |= E_MENU;
     switch (menu) {
-    case S_TITLE: if (go) { menu = S_MAIN; pick = opt.career.nown ? 0 : 1; } break;
+    case S_TITLE: if (go) { menu = S_MAIN; pick = 0; } break;
     case S_MAIN:
         pick = cycle(pick, down, 2);
         if (go && pick) { menu = S_TRACK; book = -1; } else if (go) menu = S_BOOK; else if (in->b) menu = S_TITLE;
@@ -433,9 +433,12 @@ int main(void) {
             if (step == 0) to_menu(S_TITLE); else if (step == 1) { menu = S_MAIN; pick = 0; } else if (step == 2) { menu = S_BOOK; if (!opt.career.nown) career_buy(&opt.career, car_entry(0)); opt.career.money = 12500; opt.career.medal[0] = 3; opt.career.medal[1] = 2; opt.career.event = 1; }
             else if (step == 3) { menu = S_GARAGE; garage_car = 0; garage_row = 1; show_car(0, 0, 1); } else if (step == 4) { begin(1); menu = S_TRACK; opt.track = n - 1; }
             else if (step == 5) { use_track(opt.track); menu = S_CAR; opt.car = catalog->ncar - 1; show_car(opt.car, 0, 1); } else if (step == 6) { menu = S_SETUP; pick = 0; opt.mode = M_GETAWAY; }
-            else { int k = step - 7; static const uint8_t md[] = { M_GETAWAY, M_PATROL, M_RACE, M_GETAWAY, M_KNOCKOUT, M_TRIAL }; opt.track = n - 1 - k / 2 % n; opt.car = (k + catalog->ncar - 1) % catalog->ncar; opt.time = k % NTIME; opt.mode = md[k % 6]; opt.traffic = 2; opt.police = 1; opt.view = k % 7 == 6 ? V_BUMPER : V_CHASE; use_track(opt.track); begin(0); g.count = 1.5f; }
+            else if (step == 7) { book = 0; ev = career_event(0, catalog->ntrack); use_track(ev.track); begin(0); g.count = .5f; }      /* and its end, below */
+            else { int k = step - 8; static const uint8_t md[] = { M_GETAWAY, M_PATROL, M_RACE, M_GETAWAY, M_KNOCKOUT, M_TRIAL }; opt.track = n - 1 - k / 2 % n; opt.car = (k + catalog->ncar - 1) % catalog->ncar; opt.time = k % NTIME; opt.mode = md[k % 6]; opt.traffic = 2; opt.police = 1; opt.view = k % 7 == 6 ? V_BUMPER : V_CHASE; use_track(opt.track); begin(0); g.count = 1.5f; }
         }
         memset(&in, 0, sizeof in);
+        if (step == 7 && tt > 4 && g.state == S_DRIVE) { g.state = S_FINISH; g.count = 0; cars[0].done = 1; cars[0].finish = g.t; cars[0].place = 1; for (int i = 1; i < g.ncar; i++) cars[i].place = i + 1; }
+        if (step == 7 && tt > 9.5f && !g.attract) in.b = 1;
         if (step >= 7) { pilot(&cars[0], g.dir, 0, fast[cars[0].seg] * .95f, 1, &in.steer, &in.gas, &in.brake); }
 #endif
         if (g.attract) { menu_frame(&in, dt); if (g.attract && g.view != V_SHOW) { Input none = { 0 }; uint32_t e = g.events; if (g.count > 1.2f && g.state == S_GRID) g.count = 1.2f; game_drive(&none, dt); g.events = e; } }
