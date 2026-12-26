@@ -620,7 +620,10 @@ void idTarget_Give::Event_Activate( idEntity *activator ) {
 				idEntity *ent = NULL;
 				if ( gameLocal.SpawnEntityDef( d2, &ent ) && ent && ent->IsType( idItem::Type ) ) {
 					idItem *item = static_cast<idItem*>(ent);
-					item->GiveToPlayer( gameLocal.GetLocalPlayer() );
+					item->GiveToPlayer( player );
+					if ( player->Partner() ) {
+						item->GiveToPlayer( player->Partner() );
+					}
 				}
 			}
 			kv = spawnArgs.MatchPrefix( "item", kv );
@@ -1375,6 +1378,9 @@ void idTarget_SetPrimaryObjective::Event_Activate( idEntity *activator ) {
 #ifdef ID_DREAMCAST_PORT
 	if ( player ) {
 		player->missionObjective = spawnArgs.GetString( "text", common->GetLanguageDict()->GetString( "#str_04253" ) );
+		if ( player->Partner() ) {
+			player->Partner()->missionObjective = player->missionObjective;
+		}
 	}
 #endif
 	if ( player && player->objectiveSystem ) {

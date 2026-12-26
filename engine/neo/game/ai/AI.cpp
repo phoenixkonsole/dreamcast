@@ -1206,8 +1206,11 @@ idAI::UpdateAIScript
 void idAI::UpdateAIScript( void ) {
 #ifdef ID_DREAMCAST_PORT
     if (!cinematic && !AI_HIT_ENEMY && gameLocal.GameState()==GAMESTATE_ACTIVE) {
-        idPlayer *viewer=gameLocal.GetLocalPlayer();
-        float dist2=viewer ? (viewer->GetPhysics()->GetOrigin()-GetPhysics()->GetOrigin()).LengthSqr() : 0;
+        float dist2=idMath::INFINITY;           // to the nearest of the players
+        for (int i=0; i<gameLocal.numClients; i++) {
+            const idEntity *viewer=gameLocal.entities[i];
+            if (viewer) dist2=Min(dist2,(viewer->GetPhysics()->GetOrigin()-GetPhysics()->GetOrigin()).LengthSqr());
+        }
         if (!dcRates::due(gameLocal.GetFrameNum(),dcRates::aiPeriod(dist2),entityNumber)) {
             if (dcRates::due(gameLocal.GetFrameNum(),2,entityNumber) &&
                 (allowHiddenMovement || !IsHidden())) UpdateAnimState();
