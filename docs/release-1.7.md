@@ -16,7 +16,7 @@ Everything new since v1.6.
 
 **Cro-Mag Rally** (free game, 144 MB)
 - The complete racing game by Pangea Software in the new edition by Iliyas Jorio: nine tracks, eight arenas, tournament, battles, music, six languages
-- **Split screen for up to four players**, one controller each. In Flycast an even 60 frames per second; with four players eight of the 17 tracks and arenas change to an even 30 for part or all of the race
+- **Split screen for up to four players**, one controller each. In Flycast an even 60 frames per second; with four players about half of the 17 tracks and arenas change to an even 30 for part or all of the race
 - Settings, progress and best times are saved on the memory card. No network game
 - With three and four players the view is a little shorter and distant ground coarser
 - Discs may be passed on but not sold (CC BY-NC-SA 4.0)
@@ -67,7 +67,7 @@ Everything new since v1.6.
 
 **Cro-Mag Rally** (freies Spiel, 144 MB)
 - Das vollständige Rennspiel von Pangea Software in der Neuausgabe von Iliyas Jorio: neun Strecken, acht Arenen, Turnier, Kämpfe, Musik, sechs Sprachen
-- **Geteilter Bildschirm für bis zu vier Spieler**, jeder mit einem Controller. In Flycast gleichmäßige 60 Bilder pro Sekunde, zu viert wechseln acht der 17 Strecken und Arenen zeitweise oder ganz auf gleichmäßige 30
+- **Geteilter Bildschirm für bis zu vier Spieler**, jeder mit einem Controller. In Flycast gleichmäßige 60 Bilder pro Sekunde, zu viert wechselt etwa die Hälfte der 17 Strecken und Arenen zeitweise oder ganz auf gleichmäßige 30
 - Einstellungen, Fortschritt und Bestzeiten liegen auf der Memory Card. Kein Netzwerkspiel
 - Zu dritt und zu viert ist die Sicht etwas kürzer und ferner Boden gröber
 - Discs dürfen weitergegeben, aber nicht verkauft werden (CC BY-NC-SA 4.0)

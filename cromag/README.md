@@ -48,9 +48,9 @@ Speichers nicht nachbildet.
 
 - Alle 17 Strecken und Arenen laden und laufen mit vier Spielern. Ein ganzes Rennen über drei Runden mit vier
   Autopiloten lief bis zur Siegerwertung durch.
-- Bildrate in Flycast: allein bis zu dritt durchgehend 60 (auf der Wüstenstrecke gemessen), zu viert auf neun der
-  17 Strecken und Arenen fast durchgehend 60. Auf den übrigen (alle Rennstrecken außer China und Atlantis, dazu die
-  Arena Stonehenge) wechselt das Spiel zu viert für einen Teil des Rennens oder ganz auf gleichmäßige 30.
+- Bildrate in Flycast: allein bis zu dritt durchgehend 60 (auf der Wüstenstrecke gemessen), zu viert auf etwa
+  der Hälfte der 17 Strecken und Arenen fast durchgehend 60. Auf den übrigen, vor allem auf den Rennstrecken, wechselt
+  das Spiel zu viert für einen Teil des Rennens oder ganz auf gleichmäßige 30.
 - Die Bilder kommen im festen Takt des Bildschirms (`keep_pace` in `sys/gl.c`). Wird es knapp, sinken zuerst die
   Einzelheiten in der Ferne. Reicht das nicht, gilt für den Rest des Rennens jeder zweite Takt, zurück geht es
   höchstens einmal.
