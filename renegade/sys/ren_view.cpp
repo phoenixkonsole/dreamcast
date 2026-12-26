@@ -367,7 +367,7 @@ void displays(float dt) {
         drawText(320 - textWide(line, .7f) / 2, 380, line, 0xffffffff, .7f);
     } else if (a.dead <= 0 && gameAtHome(a)) drawText(320 - textWide("Left: refill    START: buy", .7f) / 2, 380, "Left: refill    START: buy", 0xc0ffffff, .7f);
     if (a.dead > 0) {
-        snprintf(line, sizeof(line), "Back in %d", int(5.99f - a.dead));
+        snprintf(line, sizeof(line), "Back in %d", int(kBack + .99f - a.dead));
         drawText(320 - textWide(line) / 2, 330, line, 0xffffffff);
     }
     if (match.winner >= 0) {

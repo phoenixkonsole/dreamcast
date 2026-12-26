@@ -16,7 +16,14 @@
 - **OpenMoHAA**, The OpenMoHAA Team, based on **ioquake3** and the source code of Quake III Arena by id Software: GPL v2.
   `mohaa/1ST_READ.BIN`, a program of its own. Source code: this repository, `engine/mohaa` and `mohaa`.
 - **SPALTZEIT** uses free models and sounds of others under CC BY 4.0 and CC0: `spaltzeit/CREDITS.TXT`.
+- **Dullsville Drift**: a game of its own of this project, no data of other games. `dullsville/`, with letters
+  from **DejaVu Sans** (Bitstream Vera license). The photo in the corner of the picture is included with the
+  consent of the person in it. Source code: this repository, `dullsville`.
+- **Redline Atlas**: a game of its own of this project. `redline/`, with letters from **DejaVu Sans** (Bitstream Vera
+  license). Its converter follows the description of the file formats in **LibOpenNFS** (MIT license). It holds no data of
+  other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `redline`.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -62,7 +69,14 @@
 - **OpenMoHAA**, The OpenMoHAA Team, auf Grundlage von **ioquake3** und dem Quelltext von Quake III Arena von id Software: GPL v2.
   `mohaa/1ST_READ.BIN`, ein eigenes Programm. Quelltext: dieses Repository, `engine/mohaa` und `mohaa`.
 - **SPALTZEIT** nutzt freie Modelle und Töne anderer unter CC BY 4.0 und CC0: `spaltzeit/CREDITS.TXT`.
+- **Dullsville Drift**: ein eigenes Spiel dieses Projekts, ohne Daten anderer Spiele. `dullsville/`, mit Buchstaben
+  aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Das Foto in der Bildecke ist mit Einwilligung der abgebildeten
+  Person enthalten. Quelltext: dieses Repository, `dullsville`.
+- **Redline Atlas**: ein eigenes Spiel dieses Projekts. `redline/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz).
+  Der Konverter folgt der Beschreibung der Dateiformate in **LibOpenNFS** (MIT-Lizenz). Es enthält keine Daten anderer Spiele;
+  was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `redline`.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

@@ -34,8 +34,14 @@ Everything new since v1.4.
 - Controller, keyboard and mouse. No films, no further missions, no modem. Long sounds are of lower quality, those over 12 seconds end early
 
 **Dullsville Drift**, a racing game made for this project. No game data needed.
+- Open city with drawbridges, car parks, a mountain road, harbour, airport and beach
+- Free ride, sprint, hunt, time trial and hill climb, with boost, drifts, crashes and police with up to five stars
+- An opening story, music that follows the action or ten radio stations. English, German and French, saves on the memory card
 
-**SPALTZEIT**, a shooter made for this project that takes a squad from Vietnam to the dinosaurs. In German. No game data needed; the authors of the free models it uses are listed on the disc.
+**SPALTZEIT**, a shooter made for this project that takes a squad from Vietnam to the dinosaurs. No game data needed; the authors of the free models it uses are listed on the disc.
+- Prologue and two chapters: escape from a village at night, the bay of the dinosaurs, the pyramid. Either chapter can be chosen on the title screen
+- Chapter 2 brings a bow, stealth in the grass and a fight with a high priest
+- Contains drastic violence. In German only, no saving, no keyboard and mouse. The story stops at the end of chapter 2
 
 **Web browser** (NetSurf 3.11). No game data needed.
 - Interface for controller, keyboard and mouse, in English and German, with an on-screen keyboard and zoom
@@ -101,8 +107,14 @@ Everything new since v1.4.
 - Controller, Tastatur und Maus. Keine Filme, keine weiteren Missionen, kein Modem. Lange Klänge klingen schlechter, solche über 12 Sekunden enden zu früh
 
 **Dullsville Drift**, ein Rennspiel aus diesem Projekt. Braucht keine Spieldaten.
+- Offene Stadt mit Zugbrücken, Parkhäusern, Bergstraße, Hafen, Flughafen und Strand
+- Freie Fahrt, Sprint, Jagd, Zeitfahren und Bergrennen, mit Boost, Drifts, Unfällen und Polizei mit bis zu fünf Sternen
+- Eine Vorgeschichte, Musik passend zum Geschehen oder zehn Radiosender. Englisch, Deutsch und Französisch, speichert auf der Memory Card
 
 **SPALTZEIT**, ein Shooter aus diesem Projekt, der einen Trupp aus Vietnam zu den Dinosauriern bringt. Braucht keine Spieldaten; die Urheber der freien Modelle stehen auf der Disc.
+- Vorspiel und zwei Kapitel: Flucht aus einem Dorf bei Nacht, die Bucht der Dinosaurier, die Pyramide. Beide Kapitel sind im Titelbild wählbar
+- Kapitel 2 bringt einen Bogen, Anschleichen im Gras und einen Kampf gegen einen Hohepriester
+- Enthält drastische Gewalt. Kein Speichern, keine Tastatur und Maus. Die Geschichte endet nach Kapitel 2
 
 **Webbrowser** (NetSurf 3.11). Braucht keine Spieldaten.
 - Oberfläche für Controller, Tastatur und Maus, auf Englisch und Deutsch, mit Bildschirmtastatur und Zoom
