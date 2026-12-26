@@ -260,10 +260,12 @@ static void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 
 	RB_CHECKOVERFLOW( srf->numVerts, srf->numIndexes );
 
-	for ( i = 0 ; i < srf->numIndexes ; i += 3 ) {
-		tess.indexes[ tess.numIndexes + i + 0 ] = tess.numVertexes + srf->indexes[ i + 0 ];
-		tess.indexes[ tess.numIndexes + i + 1 ] = tess.numVertexes + srf->indexes[ i + 1 ];
-		tess.indexes[ tess.numIndexes + i + 2 ] = tess.numVertexes + srf->indexes[ i + 2 ];
+	{
+		glIndex_t *to = tess.indexes + tess.numIndexes;
+		const int first = tess.numVertexes, count = srf->numIndexes;
+		for ( i = 0 ; i < count ; i++ ) {
+			to[i] = first + srf->indexes[i];
+		}
 	}
 	tess.numIndexes += srf->numIndexes;
 
@@ -274,19 +276,29 @@ static void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 	normal = tess.normal[ tess.numVertexes ];
 	texCoords = tess.texCoords[ tess.numVertexes ][0];
 	color = tess.vertexColors[ tess.numVertexes ];
-	needsNormal = tess.shader->needsNormal;
+	needsNormal = tess.shader->needsNormal || dlightBits;      // ProjectDlightTexture() asks for the side
 
 #ifdef RTCW_PORT
-	for ( i = 0 ; i < srf->numVerts ; i++, xyz += 4, normal += 4, texCoords += 4, color += 4 ) {
-		drawVert_t v;
-		R_UnpackVert( &srf->verts[i], &srf->st, &v );
-		VectorCopy( v.xyz, xyz );
-		VectorCopy( v.normal, normal );
-		texCoords[0] = v.st[0];
-		texCoords[1] = v.st[1];
-		texCoords[2] = v.lightmap[0];
-		texCoords[3] = v.lightmap[1];
-		*(int *)color = *(int *)v.color;
+	{
+		const packedVert_t *p = srf->verts;
+		const float scale = r_vertScale, s0 = srf->st.base[0], t0 = srf->st.base[1], s1 = srf->st.step[0], t1 = srf->st.step[1];
+		const float light = 1.0f / 65535;
+		const int count = srf->numVerts;
+		for ( i = 0 ; i < count ; i++, p++, xyz += 4, texCoords += 4, color += 4 ) {
+			xyz[0] = p->xyz[0] * scale;
+			xyz[1] = p->xyz[1] * scale;
+			xyz[2] = p->xyz[2] * scale;
+			texCoords[0] = s0 + p->st[0] * s1;
+			texCoords[1] = t0 + p->st[1] * t1;
+			texCoords[2] = p->light[0] * light;
+			texCoords[3] = p->light[1] * light;
+			*(int *)color = *(const int *)p->color;
+		}
+		for ( i = 0 ; i < count && needsNormal ; i++, normal += 4 ) {
+			drawVert_t v;
+			R_UnpackVert( &srf->verts[i], &srf->st, &v );
+			VectorCopy( v.normal, normal );
+		}
 	}
 #else
 	for ( i = 0 ; i < srf->numVerts ; i++, dv++, xyz += 4, normal += 4, texCoords += 4, color += 4 ) {
@@ -310,8 +322,12 @@ static void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 	}
 #endif
 
-	for ( i = 0 ; i < srf->numVerts ; i++ ) {
-		tess.vertexDlightBits[ tess.numVertexes + i] = dlightBits;
+	{
+		int *to = tess.vertexDlightBits + tess.numVertexes;
+		const int count = srf->numVerts;
+		for ( i = 0 ; i < count ; i++ ) {
+			to[i] = dlightBits;
+		}
 	}
 
 	tess.numVertexes += srf->numVerts;
@@ -1120,7 +1136,7 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 
 	numPoints = surf->numPoints;
 
-	if ( tess.shader->needsNormal ) {
+	if ( tess.shader->needsNormal || dlightBits ) {
 		normal = surf->plane.normal;
 		for ( i = 0, ndx = tess.numVertexes; i < numPoints; i++, ndx++ ) {
 			VectorCopy( normal, tess.normal[ndx] );
@@ -1128,14 +1144,23 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 	}
 
 #ifdef RTCW_PORT
-	for ( i = 0, p = surf->verts, ndx = tess.numVertexes; i < numPoints; i++, p++, ndx++ ) {
-		VectorScale( p->xyz, r_vertScale, tess.xyz[ndx] );
-		tess.texCoords[ndx][0][0] = surf->st.base[0] + p->st[0] * surf->st.step[0];
-		tess.texCoords[ndx][0][1] = surf->st.base[1] + p->st[1] * surf->st.step[1];
-		tess.texCoords[ndx][1][0] = p->light[0] * ( 1.0f / 65535 );
-		tess.texCoords[ndx][1][1] = p->light[1] * ( 1.0f / 65535 );
-		*( unsigned int * ) &tess.vertexColors[ndx] = *( const unsigned int * ) p->color;
-		tess.vertexDlightBits[ndx] = dlightBits;
+	{
+		// copies, because the compiler must expect that writing to tess changes the originals
+		const float scale = r_vertScale, s0 = surf->st.base[0], t0 = surf->st.base[1], s1 = surf->st.step[0], t1 = surf->st.step[1];
+		const float light = 1.0f / 65535;
+		float *xyz = tess.xyz[tess.numVertexes], *st = tess.texCoords[tess.numVertexes][0];
+		unsigned int *color = (unsigned int *)tess.vertexColors[tess.numVertexes];
+		for ( i = 0, p = surf->verts, ndx = tess.numVertexes; i < numPoints; i++, p++, ndx++, xyz += 4, st += 4 ) {
+			xyz[0] = p->xyz[0] * scale;
+			xyz[1] = p->xyz[1] * scale;
+			xyz[2] = p->xyz[2] * scale;
+			st[0] = s0 + p->st[0] * s1;
+			st[1] = t0 + p->st[1] * t1;
+			st[2] = p->light[0] * light;
+			st[3] = p->light[1] * light;
+			*color++ = *(const unsigned int *)p->color;
+			tess.vertexDlightBits[ndx] = dlightBits;
+		}
 	}
 #else
 	for ( i = 0, v = surf->points[0], ndx = tess.numVertexes; i < numPoints; i++, v += VERTEXSIZE, ndx++ ) {
@@ -1274,7 +1299,7 @@ static void RB_SurfaceGrid( srfGridMesh_t *cv ) {
 		texCoords = tess.texCoords[numVertexes][0];
 		color = ( unsigned char * ) &tess.vertexColors[numVertexes];
 		vDlightBits = &tess.vertexDlightBits[numVertexes];
-		needsNormal = tess.shader->needsNormal;
+		needsNormal = tess.shader->needsNormal || dlightBits;      // ProjectDlightTexture() asks for the side
 
 		for ( i = 0 ; i < rows ; i++ ) {
 			for ( j = 0 ; j < lodWidth ; j++ ) {

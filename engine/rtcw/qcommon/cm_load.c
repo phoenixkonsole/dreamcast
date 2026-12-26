@@ -583,6 +583,37 @@ void CMod_LoadPatches( lump_t *surfs, lump_t *verts ) {
 	}
 }
 
+#ifdef RTCW_PORT
+/* A trace asks only for the patches of a leaf, but nearly all of its surfaces are flat: they are taken out of
+ * the list here instead of being skipped in every trace. */
+static void CM_OnlyPatches( cLeaf_t *leaf ) {
+	leafIndex_t *list = cm.leafsurfaces + leaf->firstLeafSurface;
+	int i, n = 0;
+	for ( i = 0; i < leaf->numLeafSurfaces; i++ ) {
+		if ( cm.surfaces[list[i]] ) {
+			list[n++] = list[i];
+		}
+	}
+	leaf->numLeafSurfaces = n;
+}
+static void CM_OnlyPatchesInLeafs( void ) {
+	int i, end = 0;
+	for ( i = 0; i < cm.numLeafs; i++ ) {       // two leafs with a common part of the list: leave them alone
+		if ( cm.leafs[i].numLeafSurfaces && cm.leafs[i].firstLeafSurface < end ) {
+			Com_Printf( "leafs share their surfaces\n" );
+			return;
+		}
+		end = MAX( end, cm.leafs[i].firstLeafSurface + cm.leafs[i].numLeafSurfaces );
+	}
+	for ( i = 0; i < cm.numLeafs; i++ ) {
+		CM_OnlyPatches( &cm.leafs[i] );
+	}
+	for ( i = 1; i < cm.numSubModels; i++ ) {
+		CM_OnlyPatches( &cm.cmodels[i].leaf );
+	}
+}
+#endif
+
 //==================================================================
 
 
@@ -791,6 +822,7 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 		Com_Error( ERR_DROP, "%s: old data, use convert.py", name );
 	}
 	CMod_LoadPatches( LUMP( LUMP_SURFACES ), NULL );
+	CM_OnlyPatchesInLeafs();
 #else
 	CMod_LoadPatches( LUMP( LUMP_SURFACES ), LUMP( LUMP_DRAWVERTS ) );
 #endif
