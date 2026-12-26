@@ -389,6 +389,10 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 ## Spiel
 
+- [x] Kampf im Licht der Taschenlampe: 20–27 → 30–35 FPS mit einem Zombie direkt
+  vor dem Spieler, siehe [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Kämpfe: Kollisionsabfragen der Bewegung (rund 12 %) und Zeichnen naher
+  Figuren (`DrawSkinChunk`, 12 %)
 - [x] Spiellogik beschleunigt: Posen und Blickrichtung nur einmal pro Bild,
   siehe [PERFORMANCE.md](PERFORMANCE.md)
 - 🟠 The Dark Mod: Räume mit vielen Figuren (sieben Gäste: rund 33 FPS, vorher 17)
