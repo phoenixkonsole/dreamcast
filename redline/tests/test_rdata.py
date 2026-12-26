@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
-from rdata import archive, audio, cars, make, own, pack, sky, sound, tracks  # noqa: E402
+from rdata import archive, audio, cars, drive, make, own, pack, sky, sound, tracks  # noqa: E402
 
 N, PER, RAD = 6, 8, 120.0               # blocks, nodes of each, a circle of this radius
 STEPS = N * PER
@@ -282,7 +282,7 @@ def check_car(c):
         assert len(m.tris) == 12
     assert abs(min(at[1] + m.verts[:, 1].min() for at, m in c.wheels)) < .01, "on the ground"
     data = pack.pack_car(c)
-    assert data[:4] == b"RLC1" and all(struct.unpack_from("<H", data, 124 + 8 * k)[0] for k in (0, 2, 3, 4, 5))
+    assert data[:4] == b"RLC2" and all(struct.unpack_from("<H", data, 124 + 8 * k)[0] for k in (0, 2, 3, 4, 5))
 
 
 @pytest.mark.parametrize("four", [False, True])
@@ -323,6 +323,42 @@ def test_geo_car(tmp_path):
     (name, load, role), = cars.find(str(tmp_path))
     assert role == "c"
     check_car(load())
+
+
+def carp(**change):
+    """the description of a car; numbers of our own"""
+    c = {2: [1500], 4: [8], 7: [-200, 0, 240, 150, 100, 75], 8: [2.7, 0, 2.6, 1.7, 1.2, .9], 9: [.8, 0, .9, .9, .9, .9], 10: [200 + 200 * math.sin(i / 30 * math.pi) for i in range(31)],
+         11: [3.5], 12: [800], 13: [6000], 14: [70], 16: [.25], 17: [0], 18: [9.5], 19: [.55], 20: [16] * 8, 22: [64, 32, 16, 8, 4, 2, 1, 1], 25: [.52], 28: [16], 30: [3.1], 33: [.4], 34: [6], 36: [225, 50, 16]}
+    return c | {int(k[1:]): v for k, v in change.items()}
+
+
+def test_physics_of_a_game():
+    d = drive.from_carp(carp())
+    assert np.allclose(d.revs, [200 / 6000, .04, .025, 100 / 6000, .0125]) and (d.top, d.front_drive, d.abs, d.brake, d.shift) == (70, .25, False, 9.5, .25)
+    radius = 16 * .0127 + 225 * 50 / 1e5
+    assert np.isclose(d.pull[1], 400 * 2.6 * 3.5 * .9 / radius / 1500), "torque, gears, tyre and mass"
+    assert np.isclose(d.drag * 70 ** 2, d.force(4, 70)), "the air ends it at the top speed"
+    assert all(a < b for a, b in zip(d.up, d.up[1:])) and all(u * r <= 1 for u, r in zip(d.up[1:-1], d.revs[1:]))
+    assert d.pedals[0] == 4 and d.pedals[2] == 16 and len(d.pack()) == drive.SIZE == 308
+    assert np.isclose(drive.from_carp(carp(_7=[])).revs[1], 2.6 * 3.5 / radius * 30 / math.pi / 6000), "without the table it is calculated"
+
+
+@pytest.mark.parametrize("change", [dict(_2=[0]), dict(_10=[1, 2]), dict(_10=[float("nan")] * 30), dict(_13=[]), dict(_8=[2.7, 0]), dict(_7=[1, 0, 50, 80, 90, 100]), dict(_14=[float("inf")]), dict(_36=[0, 0, 0])])
+def test_physics_that_cannot_be(change):
+    assert drive.from_carp(carp(**change)) is None
+
+
+def test_our_physics():
+    for c in own.CARS + own.TRAFFIC + own.POLICE:
+        d = drive.made(c["top"], c["accel"], c["grip"], **c.get("how", {}))
+        assert np.isclose(d.accel, c["accel"], rtol=.03) and d.top == c["top"] and .97 < d.torque.max() <= 1
+
+
+def test_a_car_brings_its_physics(tmp_path):
+    text = "".join(f"something({k})\n{','.join(map(str, v))}\n" for k, v in carp().items())
+    c = cars.from_viv(viv({"car.fce": fce(False), "car00.tga": tga(128), "carp.txt": text.encode()}), "X")
+    assert (c.mass, c.top, c.drive.front_drive) == (1500, 70, .25) and c.accel == c.drive.accel
+    assert struct.unpack_from("<f", pack.pack_car(c), 172 + 4)[0] > 10, "first gear to more than 10 m/s"
 
 
 # ----------------------------------------------------------- containers

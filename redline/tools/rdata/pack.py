@@ -1,4 +1,4 @@
-"""Writes the files the console loads: tracks (RLT1) and cars (RLC1). src/data.h describes both.
+"""Writes the files the console loads: tracks (RLT1) and cars (RLC2). src/data.h describes both.
 
 (c) 2026 Pascal Papara. GPL v3.
 """
@@ -9,6 +9,7 @@ import struct
 import numpy as np
 from PIL import Image
 
+from . import drive
 from .scene import Car, Mesh, Quads, Track
 
 PROFILE = 9                             # heights across the road
@@ -279,15 +280,16 @@ def pack_car(car: Car) -> bytes:
     meshes = [car.body, car.body_low] + [w[1] for w in car.wheels[:4]] + [None] * (4 - len(car.wheels))
     centres = [w[0] for w in car.wheels[:4]] + [(0, 0, 0)] * (4 - len(car.wheels))
     span = np.ptp(car.body.verts, axis=0)
-    head = b"RLC1" + struct.pack("<3I", len(skins), skins[0][1], len(skins[0][0])) + car.name.encode("ascii", "replace")[:31].ljust(32, b"\0")
+    head = b"RLC2" + struct.pack("<3I", len(skins), skins[0][1], len(skins[0][0])) + car.name.encode("ascii", "replace")[:31].ljust(32, b"\0")
     head += struct.pack("<7f", car.mass, car.top, car.accel, car.grip, *(float(x) / 2 for x in span))
     head += np.array(centres, "<f4").tobytes()
-    at, body = len(head) + 6 * 8, b""
+    how = (car.drive or drive.made(car.top, car.accel, car.grip)).pack()
+    at, body = len(head) + 6 * 8 + len(how), b""
     table = b""
     for m in meshes:
         nv, nt, data = _mesh(m)
         table += struct.pack("<HHI", nv, nt, at + len(body))
         body += data
-    out = head + table + body
+    out = head + table + how + body
     out += bytes(-len(out) % 32)
     return out + b"".join(s[0] + bytes(-len(s[0]) % 32) for s in skins)
