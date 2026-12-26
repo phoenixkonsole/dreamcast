@@ -324,6 +324,9 @@ def sheet5():
         if name == "brownbess":                            # blankes Eisen, nicht weiß
             pale = smooth(.55, .8, a.min(2))[..., None]
             a = a * (1 - pale * .42)
+            grey = smooth(.10, .05, a.max(2) - a.min(2))[..., None]
+            worn = noise(a.shape[0], 9, 411, 4)[..., None]
+            a = a * (1 - grey) + (a * (.40 + .34 * worn) * np.array((1.0, .99, .97))) * grey
         im.paste(rgb(a).resize((n, n), Image.LANCZOS), (x, y))
     put = lambda f, a: im.paste(rgb(a).resize((f[2], f[2]), Image.LANCZOS), f[:2])
     us, uk = flags()
@@ -383,6 +386,47 @@ def beam(m, a, b, w, h, f=PLANK, col=(1, 1, 1), taper=1.0):
     m.quad(cb, on(f, [(0, 0), (.2, 0), (.2, .24), (0, .24)]), col, d)
 
 
+def wheel(m, y, fine, grey, R=.71):
+    """Speichenrad um die Achse über dem Ursprung."""
+    sides, spokes = (18, 12) if fine else (8, 4)
+    o = np.array([0, y, R])
+    at = lambda k, r, w: o + (r * math.cos(k * math.tau / sides), w, r * math.sin(k * math.tau / sides))
+    for k in range(sides):
+        for (r0, w0), (r1, w1), f, c in (((R, -.045), (R, .045), IRON, (1.9, 1.85, 1.8)), ((R, .045), (R - .10, .045), PLANK, grey), ((R - .10, -.045), (R, -.045), PLANK, grey), ((R - .10, .045), (R - .10, -.045), PLANK, (.7, .7, .72))):
+            mid = np.array([math.cos((k + .5) * math.tau / sides), 0, math.sin((k + .5) * math.tau / sides)])
+            n = mid if f is IRON else -mid if r0 == r1 else (0, 1 if w0 > 0 and w1 > 0 else -1, 0)
+            m.quad([at(k, r0, w0), at(k + 1, r0, w0), at(k + 1, r1, w1), at(k, r1, w1)], on(f, [(0, 0), (.25, 0), (.25, .24), (0, .24)]), c, n)
+    for k in range(spokes):
+        a = (k + .5) * math.tau / spokes
+        beam(m, o + (0, y * .06, 0), o + ((R - .08) * math.cos(a), 0, (R - .08) * math.sin(a)), .055, .045, col=grey) if fine else m.quad(
+            [o + ((R - .08) * math.cos(a + e), 0, (R - .08) * math.sin(a + e)) if s else o + (.05 * math.cos(a + e), 0, .05 * math.sin(a + e)) for s, e in ((0, 0), (1, -.05), (1, .05), (0, .1))], on(PLANK, [(0, 0), (.3, 0), (.3, .2), (0, .2)]), grey, (0, 1, 0))
+    lathe(m, o - (0, .11, 0), o + (0, .11, 0), [(0, 0), (0, .07), (.5, .095), (1, .07), (1, 0)], 8 if fine else 5, PLANK, (.85, .85, .85))
+
+
+def cart():
+    """Zweirädriger Karren mit Säcken und Fässern, die Deichsel vorn am Boden."""
+    m = Mesh()
+    grey = (.86, .82, .78)
+    for y in (-.82, .82):
+        wheel(m, y, True, grey)
+    beam(m, (0, -.9, .71), (0, .9, .71), .10, .10, col=grey)
+    t = lambda x, z: (x * math.cos(.16) - z * math.sin(.16) * -1, z * math.cos(.16) - x * math.sin(.16) + .82)      # nach vorn geneigt
+    P = lambda x, y, z: (t(x, z)[0], y, t(x, z)[1])
+    for y in (-.5, -.25, 0, .25, .5):
+        beam(m, P(-1.25, y, 0), P(1.25, y, 0), .24, .05, col=grey)
+    for y in (-.62, .62):
+        for z in (.16, .40):
+            beam(m, P(-1.25, y, z), P(1.25, y, z), .05, .16, col=grey)
+        for x in (-1.2, 0, 1.2):
+            beam(m, P(x, y, -.05), P(x, y, .5), .07, .07, col=grey)
+        beam(m, P(1.2, y * .8, 0), P(3.1, y * .62, -.05), .08, .08, col=grey)
+    for z in (.16, .40):
+        beam(m, P(-1.25, -.62, z), P(-1.25, .62, z), .05, .16, col=grey)
+    for x, y in ((-.8, -.25), (-.3, .25), (.35, -.2)):
+        lathe(m, P(x, y, .03), P(x, y, .70), [(0, 0), (0, .19), (.5, .25), (1, .19), (.97, 0)], 9, KEG, (1, 1, 1), 1)
+    return [(THINGS, 0, m)]
+
+
 def cannon(fine):
     """Feldgeschütz, Mündung nach +x, Räder bei y = ±.78, die Achse über dem Ursprung."""
     m = Mesh()
@@ -401,20 +445,8 @@ def cannon(fine):
         beam(m, (.22, -.23, .84), (.22, .23, .84), .05, .05, IRON, (1.6, 1.6, 1.6))
         beam(m, (-.45, -.23, .78), (-.45, .23, .78), .05, .05, IRON, (1.6, 1.6, 1.6))
         lathe(m, (-.52, 0, .84), (-.52, 0, 1.02), [(0, .03), (1, .03), (1, .06), (1.1, .06), (1.1, 0)], 6, IRON, (1.6, 1.6, 1.6))
-    sides, spokes = (18, 12) if fine else (8, 4)
     for y in (-.78, .78):
-        o = np.array([0, y, R])
-        at = lambda k, r, w: o + (r * math.cos(k * math.tau / sides), w, r * math.sin(k * math.tau / sides))
-        for k in range(sides):
-            for (r0, w0), (r1, w1), f, c in (((R, -.045), (R, .045), IRON, (1.9, 1.85, 1.8)), ((R, .045), (R - .10, .045), PLANK, grey), ((R - .10, -.045), (R, -.045), PLANK, grey), ((R - .10, .045), (R - .10, -.045), PLANK, (.7, .7, .72))):
-                mid = np.array([math.cos((k + .5) * math.tau / sides), 0, math.sin((k + .5) * math.tau / sides)])
-                n = mid if f is IRON else -mid if r0 == r1 else (0, 1 if w0 > 0 and w1 > 0 else -1, 0)
-                m.quad([at(k, r0, w0), at(k + 1, r0, w0), at(k + 1, r1, w1), at(k, r1, w1)], on(f, [(0, 0), (.25, 0), (.25, .24), (0, .24)]), c, n)
-        for k in range(spokes):
-            a = (k + .5) * math.tau / spokes
-            beam(m, o + (0, y * .06, 0), o + ((R - .08) * math.cos(a), 0, (R - .08) * math.sin(a)), .055, .045, col=grey) if fine else m.quad(
-                [o + ((R - .08) * math.cos(a + e), 0, (R - .08) * math.sin(a + e)) if s else o + (.05 * math.cos(a + e), 0, .05 * math.sin(a + e)) for s, e in ((0, 0), (1, -.05), (1, .05), (0, .1))], on(PLANK, [(0, 0), (.3, 0), (.3, .2), (0, .2)]), grey, (0, 1, 0))
-        lathe(m, o - (0, .11, 0), o + (0, .11, 0), [(0, 0), (0, .07), (.5, .095), (1, .07), (1, 0)], 8 if fine else 5, PLANK, (.85, .85, .85))
+        wheel(m, y, fine, grey)
     return [(THINGS, 0, m)]
 
 
@@ -483,9 +515,10 @@ def coarse_barn():
     c = look[(V[:, 4] * 1024).astype(int).clip(0, 1023), (V[:, 3] * 1024).astype(int).clip(0, 1023)]
     roof, wall = np.quantile(c[V[:, 2] > 6], .75, axis=0), np.quantile(c[V[:, 2] < 4], .82, axis=0)
     m = Mesh()
-    plain = np.asarray(look[PLANK[1] + 4:PLANK[1] + 30, PLANK[0] + 4:PLANK[0] + 120]).mean((0, 1))
+    pale = (672, 700, 52, 52)                              # helle Bretter vom Haus
+    plain = look[pale[1]:pale[1] + 52, pale[0]:pale[0] + 52].mean((0, 1))
     x, y, eave, knee, ridge = 7.8, 5.8, 3.9, 6.9, 8.8
-    uv = lambda: on(PLANK, [(0, 0), (0, 1), (1, 1), (1, 0)])
+    uv = lambda: [((pale[0] + u * pale[2]) / 1024, (pale[1] + v * pale[3]) / 1024) for u, v in ((0, 0), (0, 1), (1, 1), (1, 0))]
     for s in (-1, 1):
         m.quad([(-x, s * y, 0), (x, s * y, 0), (x, s * y, eave), (-x, s * y, eave)], uv(), wall / plain, (0, s, .1))
         for (ya, za), (yb, zb) in (((y + .3, eave - .1), (y * .55, knee)), ((y * .55, knee), (0, ridge))):
@@ -493,6 +526,24 @@ def coarse_barn():
         m.quad([(s * x, -y, 0), (s * x, y, 0), (s * x, y, eave), (s * x, -y, eave)], uv(), wall / plain, (s, 0, .1))
         m.quad([(s * x, -y, eave), (s * x, y, eave), (s * x, y * .55, knee), (s * x, -y * .55, knee)], uv(), wall / plain * .9, (s, 0, .1))
         m.quad([(s * x, -y * .55, knee), (s * x, y * .55, knee), (s * x, 0, ridge), (s * x, 0, ridge)], uv(), wall / plain * .85, (s, 0, .1))
+    return [(THINGS, 0, m)]
+
+
+def sabre(steps):
+    """Säbel der Offiziere und Dragoner, die Klinge nach +x, die Schneide in der Hochkante."""
+    m = Mesh()
+    steel = (272, 522, 88)                                 # blankes Metall der Muskete
+    at = lambda t: np.array([.05 + .80 * t, 0, .11 * t * t - .02 * t])
+    for k in range(steps):
+        a, b = at(k / steps), at((k + 1) / steps)
+        wa, wb = (.019 if k else .021), (.019 if k < steps - 1 else .002)
+        for s in (-1, 1):
+            m.quad([a + (0, 0, -wa), b + (0, 0, -wb), b + (0, s * .003, wb), a + (0, s * .003, wa)], on(steel, [(k / steps, 0), ((k + 1) / steps, 0), ((k + 1) / steps, .3), (k / steps, .3)]), (1, 1, 1), (0, s, .1))
+    beam(m, (-.10, 0, -.004), (.05, 0, 0), .026, .032, IRON)
+    beam(m, (.045, 0, -.055), (.045, 0, .045), .05, .014, BRASS)
+    if steps > 2:                                          # Bügel
+        for p, q in (((.045, 0, -.05), (-.02, 0, -.065)), ((-.02, 0, -.065), (-.08, 0, -.045)), ((-.08, 0, -.045), (-.105, 0, -.005))):
+            beam(m, p, q, .012, .010, BRASS)
     return [(THINGS, 0, m)]
 
 
@@ -534,7 +585,7 @@ def uniforms():
     save = lambda name, a: A.texture(name, rgb(a).resize((512, 512), Image.LANCZOS), 0, vq=True)
     dull = lambda a, k: a * (1 - k) + a * np.array((.70, .58, .42)) * k
     save("redcoat", dull(a * (1 - red) + cloth * np.array((.56, .075, .065)) * red, white * (.25 + mud)))
-    save("continental", dull(a * (1 - red) + cloth * np.array((.13, .18, .34)) * red + black * np.array((.20, .035, .03)), white * (.35 + mud)) * (.9 + .1 * dirt))
+    save("continental", dull(a * (1 - red) + cloth * np.array((.13, .18, .34)) * red, white * (.35 + mud)) * (.9 + .1 * dirt))
     save("militia", dull(a * (1 - red) + cloth * np.array((.36, .25, .15)) * red * dirt + black * np.array((.12, .08, .04)), white * (.80 + mud)) * (.86 + .14 * dirt))
 
 
@@ -646,8 +697,9 @@ def main():
     sheet5()
     uniforms()
     models = trees()
-    for name, parts in (("stonewall0", stonewall(10)), ("stonewall1", stonewall(3)), ("cannon0", cannon(True)), ("cannon1", cannon(False)), ("kegs0", barrels()), ("camp50", camp()), ("logs50", logs()), ("barn1", coarse_barn()), ("brownbess2", coarse_musket(4)), ("brownbess3", coarse_musket(3))):
+    for name, parts in (("stonewall0", stonewall(10)), ("stonewall1", stonewall(3)), ("cannon0", cannon(True)), ("cannon1", cannon(False)), ("kegs0", barrels()), ("cart50", cart()), ("sabre0", sabre(7)), ("sabre1", sabre(3)), ("sabre2", sabre(2)), ("camp50", camp()), ("logs50", logs()), ("barn1", coarse_barn()), ("brownbess2", coarse_musket(4)), ("brownbess3", coarse_musket(3))):
         A.save_mesh(name, parts)
+    A.texture("crowd5", Image.open(A.ART / "crowd5.png").convert("RGBA"), 1, vq=True)
     n = 512                                                # Wiese im Oktober, dazwischen Laub
     a, b = (np.asarray(tone(art(q), c, 1.0)).astype(float) / 255 for q, c in (("floor", (.45, .41, .23)), ("litter", (.44, .33, .19))))
     k = smooth(.52, .66, noise(n, 5, 305, 5))[..., None]

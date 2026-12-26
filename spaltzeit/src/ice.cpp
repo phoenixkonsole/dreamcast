@@ -53,7 +53,7 @@ void Game::enroll(int slot, Vec at, bool ours, Soldier::Kind kind) {
     f.phase = random();
     f.cool = .5f + random();
     f.side = random() < .5f ? -1 : 1;
-    f.look = uint8_t(random() * 4);
+    f.look = act == WAR ? ours && kind == Soldier::MUSKET && slot % 3 : uint8_t(random() * 4);       // zwei von drei Verteidigern sind Bauern
 }
 
 void Game::beginIce(Stage s) {

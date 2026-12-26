@@ -15,6 +15,7 @@ constexpr Pair TABLE[] = {
     {"Kapitel 2: Die Pyramide", "Chapter 2: The Pyramid"},
     {"Kapitel 3: Das Eis", "Chapter 3: The Ice"},
     {"Kapitel 4: Camelot", "Chapter 4: Camelot"},
+    {"Kapitel 5: Rauch und Musketen", "Chapter 5: Smoke and Muskets"},
     {"Weiterspielen", "Continue"},
     {"Sprache: Deutsch", "Language: English"},
     {"START drücken", "Press START"},
@@ -223,10 +224,68 @@ constexpr Pair TABLE[] = {
     {"Ich kann euch nicht nach Hause schicken. Nur weiter. Manchmal ist das derselbe Weg.", "I cannot send you home. Only onward. Sometimes that is the same road."},
     {"Dein Platz am Tisch bleibt frei, Brandt.", "Your place at the table will be kept, Brandt."},
     {"Ich hatte mich gerade an das Bett gewöhnt. Los, bevor er zugeht.", "I was just getting used to that bed. Go, before it closes."},
+
+    // Kapitel 5
+    {"Schleich dich ungesehen durch den Mais zur Farm", "Sneak through the corn to the farm unseen"},
+    {"Nimm die Muskete von der Kiste", "Take the musket from the crate"},
+    {"Halte die Steinmauer", "Hold the stone wall"},
+    {"Durch den Wald auf den Hügel", "Through the woods and up the hill"},
+    {"Nimm die britischen Kanonen", "Take the British guns"},
+    {"Brich die Linie mit der Kanone", "Break the line with the cannon"},
+    {"Rücke mit der Linie vor bis über die Brücke", "Advance with the line across the bridge"},
+    {"Stell den Colonel im Dorf", "Face the colonel in the village"},
+    {"Weg von der Kirche!", "Get away from the church!"},
+    {"Kapitel 5\nRauch und Musketen", "Chapter 5\nSmoke and Muskets"},
+    {"Nordamerika.\nEin Morgen im Oktober 1777.", "North America.\nA morning in October 1777."},
+    {"Merlin hat den Spalt geöffnet.\nWohin er führt, hat er nicht gesagt.", "Merlin opened the rift.\nHe did not say where it leads."},
+    {"Der Rauch schließt sich hinter uns.\nIn den Geschichtsbüchern steht\nüber dieses Dorf kein Wort.", "The smoke closes behind us.\nThe history books do not\nmention this village at all."},
+    {"Diesmal riecht es nach Diesel.\nUnd nach Salzwasser.", "This time it smells of diesel.\nAnd of salt water."},
+    {"Vor uns ist eine Stahlwand.\nHinter uns betet jemand auf Englisch.\nDann fällt die Rampe.", "In front of us is a wall of steel.\nBehind us someone prays in English.\nThen the ramp drops."},
+    {"Vorlagen in Kapitel 5 (CC BY 4.0, verändert):\nThrillDaWill, Andy Woodhead, massive-graphisme,\nRaphael Escamilla, andrewriddle, adam127,\nadamnordgren, Akshat, evolveduk, atrodler,\ngilles.schaeck, GAIA", "Models in Chapter 5 (CC BY 4.0, modified):\nThrillDaWill, Andy Woodhead, massive-graphisme,\nRaphael Escamilla, andrewriddle, adam127,\nadamnordgren, Akshat, evolveduk, atrodler,\ngilles.schaeck, GAIA"},
+    {"SPALTZEIT\nEnde von Kapitel 5", "SPALTZEIT\nEnd of Chapter 5"},
+    {"Brandt. Unten bleiben. Hörst du das? Trommeln.", "Brandt. Stay low. Hear that? Drums."},
+    {"Rote Röcke. Musketen. Whitlock, das ist die Revolution.", "Red coats. Muskets. Whitlock, this is the Revolution."},
+    {"Dann wissen wir wenigstens, auf welcher Seite wir geboren sind. Durch den Mais, geduckt.", "Then at least we know which side we were born on. Through the corn, stay low."},
+    {"Da ist jemand im Mais! Feuer!", "Someone's in the corn! Fire!"},
+    {"Halt! Keinen Schritt! … Was in Gottes Namen tragt ihr da?", "Halt! Not one step! … What in God's name are you wearing?"},
+    {"Mir gleich. Ich habe vierzig Bauern und eine Mauer. Könnt ihr schießen? Nehmt euch eine Muskete.", "No matter. I have forty farmers and a wall. Can you shoot? Take a musket."},
+    {"Heute Nacht stand ein violettes Licht über der Kirche im Dorf. Der Colonel hat Wachen davorgestellt.", "Last night a violet light stood over the village church. The colonel has posted guards."},
+    {"Merlin hatte recht. Er sucht sich die Zeiten selbst. Immer die mit den meisten Toten.", "Merlin was right. It picks its own times. Always the ones with the most dead."},
+    {"Ein Schuss, dann laden! Zielt tief, und zieht den Kopf ein, wenn sie anlegen!", "One shot, then reload! Aim low, and get your head down when they present!"},
+    {"Da kommen sie. Niemand schießt, bevor sie stehen!", "Here they come. Nobody fires until they halt!"},
+    {"Kompanie, halt! Fertig!", "Company, halt! Make ready!"},
+    {"Legt an!", "Present!"},
+    {"Runter! Hinter die Mauer!", "Down! Behind the wall!"},
+    {"Der Offizier liegt! Jetzt wissen sie nicht mehr, wann sie schießen sollen!", "The officer's down! Now they don't know when to fire!"},
+    {"Bajonette! Sie kommen über die Mauer!", "Bayonets! They're coming over the wall!"},
+    {"Sie weichen! Laden, sie kommen wieder!", "They're falling back! Load, they'll be back!"},
+    {"Kanonen auf dem Hügel! Das hält die Mauer nicht aus!", "Guns on the hill! The wall won't stand that!"},
+    {"Ihr zwei! Durch den Wald und in ihre Flanke. Bringt diese Kanonen zum Schweigen!", "You two! Through the woods and into their flank. Silence those guns!"},
+    {"Lustig, Brandt. Diesmal sind wir die im Wald.", "Funny, Brandt. This time we're the ones in the trees."},
+    {"Da oben. Zwei Geschütze und die Mannschaft. Leise bis zum Rand, dann los.", "Up there. Two guns and the crews. Quiet to the edge, then go."},
+    {"Die gehört jetzt uns. Ich lade, du zielst. Dreh sie auf die Linie!", "She's ours now. I'll load, you aim. Turn her on the line!"},
+    {"Geladen!", "Loaded!"},
+    {"Sie kommen den Hügel hoch! Weg vom Geschütz!", "They're coming up the hill! Away from the gun!"},
+    {"Die Linie bricht! Ganze Front, vorwärts! Trommler, schlagt zum Angriff!", "Their line is breaking! Whole front, forward! Drummers, beat the charge!"},
+    {"Schließt die Lücken! Im Schritt bleiben, dicht zusammen!", "Close the gaps! Keep in step, close together!"},
+    {"Dragoner von links! Bajonette hoch!", "Dragoons on the left! Bayonets up!"},
+    {"Über die Brücke! Treibt sie ins Dorf!", "Across the bridge! Drive them into the village!"},
+    {"Der Colonel ist an der Kirche. Dort liegt sein ganzes Pulver!", "The colonel is at the church. All his powder is stored there!"},
+    {"Wenn der König dieses Licht nicht bekommt, bekommt es niemand. Die Lunte!", "If the King cannot have this light, no one shall. The fuse!"},
+    {"Das Pulver brennt! Lauf, Brandt! Lauf!", "The powder's burning! Run, Brandt! Run!"},
+    {"Da. Mitten im Feuer. Hörst du das auch? Motoren. Und Wellen.", "There. Right in the fire. You hear it too? Engines. And waves."},
+    {"Wer seid ihr? … Schon gut. Geht. Ich habe nichts gesehen.", "Who are you? … Never mind. Go. I saw nothing."},
+    {"Rotrock", "Redcoat"},
+    {"Britischer Offizier", "British officer"},
+    {"Lädt …", "Loading …"},
+    {"Whitlock lädt …", "Whitlock is loading …"},
+    {"Geladen", "Loaded"},
+    {"R: schießen, ganz nah zustechen\nL: zielen      Steuerkreuz runter: ducken", "R: fire, stab up close\nL: aim      D-pad down: crouch"},
+    {"Maus links: schießen, ganz nah zustechen\nMaus rechts: zielen      C: ducken", "Left mouse: fire, stab up close\nRight mouse: aim      C: crouch"},
 };
 constexpr uint32_t SLOTS = 512;
 static_assert(sizeof TABLE / sizeof *TABLE < SLOTS * 3 / 4);
-uint8_t slots[SLOTS];                   // Nummer in TABLE plus eins
+uint16_t slots[SLOTS];                  // Nummer in TABLE plus eins
 
 uint32_t mixed(const char *s) {
     uint32_t h = 2166136261u;
@@ -238,13 +297,12 @@ uint32_t mixed(const char *s) {
 const char *tr(const char *s) {
     static bool filled;
     if (!english) return s;
-    static_assert(sizeof TABLE / sizeof *TABLE < 255);
     if (!filled) {
         filled = true;
         for (uint32_t k = 0; k < sizeof TABLE / sizeof *TABLE; ++k) {
             uint32_t at = mixed(TABLE[k].de) % SLOTS;
             while (slots[at]) at = (at + 1) % SLOTS;
-            slots[at] = uint8_t(k + 1);
+            slots[at] = uint16_t(k + 1);
         }
     }
     for (uint32_t at = mixed(s) % SLOTS; slots[at]; at = (at + 1) % SLOTS)

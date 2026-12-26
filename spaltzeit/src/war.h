@@ -9,6 +9,7 @@ namespace war {
 constexpr Vec START{150, 66}, CORN{158, 142}, FARM{170, 166}, CHEST{173.5f, 181}, WALL{172, 192};
 constexpr Vec HILL{292, 284}, PIECE{284, 291}, PIECE2{291, 296}, FOOT{236, 236};
 constexpr Vec BRIDGE{180, 345}, SQUARE{186, 396}, CHURCH{190, 424}, RIFT{190, 419};
+constexpr float DECK = 4;                // so hoch liegt der Belag im Netz der Brücke
 constexpr float WALL_Y = 200, CREEK_Y = 345, FIELD_X = 176;
 // Landstraße, auf der am Anfang die Rotröcke ziehen; Weg durchs Maisfeld; Weg durch den Wald auf den Hügel; Dorfstraße
 constexpr Vec ROAD[] = {{10, 112}, {60, 116}, {110, 111}, {170, 115}, {230, 108}, {300, 118}, {380, 110}, {470, 116}};
@@ -46,7 +47,7 @@ constexpr int SITE_COUNT = sizeof SITES / sizeof *SITES;
 
 enum Stage : uint8_t { NONE, WAKE, MUSTER, HOLD, WOODS, BATTERY, GUNS, ADVANCE, VILLAGE, POWDER, DONE };
 constexpr const char *GOALS[] = {
-    "", "Schleich dich durch den Mais zur Farm, ohne gesehen zu werden", "Nimm die Muskete von der Kiste", "Halte die Steinmauer", "Durch den Wald auf den Hügel",
+    "", "Schleich dich ungesehen durch den Mais zur Farm", "Nimm die Muskete von der Kiste", "Halte die Steinmauer", "Durch den Wald auf den Hügel",
     "Nimm die britischen Kanonen", "Brich die Linie mit der Kanone", "Rücke mit der Linie vor bis über die Brücke", "Stell den Colonel im Dorf", "Weg von der Kirche!", ""};
 
 // Kompanien: je MEN Mann in RANKS Gliedern, das Fußvolk auf dem Feld
@@ -75,7 +76,7 @@ constexpr Card OUTRO[] = {
     {"Der Rauch schließt sich hinter uns.\nIn den Geschichtsbüchern steht\nüber dieses Dorf kein Wort."},
     {"Diesmal riecht es nach Diesel.\nUnd nach Salzwasser."},
     {"Vor uns ist eine Stahlwand.\nHinter uns betet jemand auf Englisch.\nDann fällt die Rampe."},
-    {"Vorlagen in Kapitel 5 (CC BY 4.0, verändert):\nThrillDaWill, Andy Woodhead, GeorgePickett,\nRaphael Escamilla, andrewriddle, adam127,\nadamnordgren, Akshat, evolveduk, atrodler,\ngilles.schaeck, GAÏA"},
+    {"Vorlagen in Kapitel 5 (CC BY 4.0, verändert):\nThrillDaWill, Andy Woodhead, massive-graphisme,\nRaphael Escamilla, andrewriddle, adam127,\nadamnordgren, Akshat, evolveduk, atrodler,\ngilles.schaeck, GAIA"},
     {"SPALTZEIT\nEnde von Kapitel 5"},
 };
 constexpr Line FOG{"Sgt. Whitlock", "Brandt. Unten bleiben. Hörst du das? Trommeln."};
