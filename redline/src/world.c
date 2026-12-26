@@ -78,6 +78,7 @@ static void cop_chase(Car *c, float dt) {
     int way = far > 5 ? (gap > 0 ? g.dir : -g.dir) : speed_along(t, g.dir) >= 0 ? g.dir : -g.dir; c->way = way;
     if (!t->on || t->done || t->out) { leave(c); return; }
     float hot = c->target ? 2 : g.heat, pace = 1 + clampf((far - 25) * 0.004f, 0, 0.22f), own = c->s.top, may = fast[c->seg] * sqrtf(c->s.grip) * (0.94f + hot * 0.022f) * pace;
+    { float tv = fmaxf(speed_along(t, way), 0); may = fminf(may, sqrtf(tv * tv + 2 * 7.5f * fmaxf(d - 6, 0)) + 5); }      /* so that it can still stop beside him */
     c->s.top = own * pace; c->line = t->lat;
     if (d > 16) follow(c, way, t->lat, may, 1, dt);
     else {                                               /* beside, then before him, and then slowly */
@@ -140,7 +141,7 @@ static void police(float dt) {
     g.score += g.mode == M_GETAWAY ? fmaxf(p->vf, 0) * dt * g.heat * 0.25f : 0;
     g.bust = clampf(g.bust + (close && fabsf(p->vf) < 5 ? dt * (0.4f + 0.15f * close) : -dt * 0.7f), 0, 1);
     if (g.bust >= 1) { busted(p); return; }
-    g.lost = near > 130 ? g.lost + dt : fmaxf(0, g.lost - 2 * dt);
+    g.lost = near > 130 && p->vf > 5 ? g.lost + dt : fmaxf(0, g.lost - 2 * dt);
     if (g.lost > 5) {
         int n = 250 * (int)g.heat; char b[40]; all_leave(); g.calm = g.mode == M_GETAWAY ? 5 : 12; g.heat *= 0.5f; g.events |= E_COIN;
         if (g.mode == M_GETAWAY) { g.score += n; snprintf(b, sizeof b, "YOU LOST THEM  +%d", n); say(b, 2.2f); } else say("YOU LOST THEM", 2);
@@ -166,7 +167,7 @@ static void patrol(float dt) {                           /* the player is the po
     int all = g.ncar - 1; g.left -= dt;
     for (int i = 1; i < g.ncar; i++) {
         Car *c = &cars[i]; if (c->done) continue;
-        if (hypotf(c->x - p->x, c->z - p->z) < 11) c->health -= dt * 0.055f;
+        if (hypotf(c->x - p->x, c->z - p->z) < 14) c->health -= dt * 0.07f;
         if (c->health > 0) continue;
         c->done = 1; c->finish = g.t; g.stopped++; g.score += 500 + fmaxf(g.left, 0) * 5; char b[40]; snprintf(b, sizeof b, "STOPPED %d OF %d", g.stopped, all); say(b, 2.2f); g.events |= E_COIN; g.left += 35;
     }
@@ -174,7 +175,7 @@ static void patrol(float dt) {                           /* the player is the po
 }
 
 void world_start(void) {
-    g.wanted = g.busted = g.stopped = g.combo = 0; g.heat = g.bust = g.lost = g.score = 0; g.calm = g.mode == M_GETAWAY ? 0 : 6; g.left = 90 + tracklen * 0.03f;
+    g.wanted = g.busted = g.stopped = g.combo = 0; g.heat = g.bust = g.lost = g.score = 0; g.calm = g.mode == M_GETAWAY ? 0 : 6; g.left = 110 + tracklen * 0.035f;
     for (int i = 0; i < NCAR; i++) cars[i].role = i < CIVIL ? R_RACER : i < COP ? R_CIVIL : R_COP;
     if (g.mode == M_TRIAL || g.attract) return;
     for (int i = 0; i < (g.traffic == 0 ? 0 : g.traffic == 1 ? 3 : NCIVIL); i++) { Car *c = &cars[CIVIL + i]; if (c->s.len <= 0) c->s = (Spec){ 1200, 40, 4, 0.9f, 4.2f, 1.8f }; c->gear = 1; c->health = 1; new_civil(c, 90 + i * 62); }

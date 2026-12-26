@@ -1,8 +1,15 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: sound, music and speed in four games.
+Everything new since v1.7: two new games, and sound, music and speed in four others.
 
 ## English
+
+### New: Jedi Outcast and Jedi Academy
+
+- Star Wars Jedi Knight II: Jedi Outcast and Star Wars Jedi Knight: Jedi Academy, each from the free PC demo, which the creator downloads (70 and 196 MB). One level and two levels
+- **Split screen for up to four players**, together or against each other, each with a controller, a view and displays of their own. L and START on another controller joins in the middle of a game
+- **Slow with four players:** about 5 to 8 frames per second in Flycast. No saved games. Nobody has played a level to its end yet or checked the sound by ear
+- The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it
 
 ### Medal of Honor: Allied Assault
 
@@ -42,7 +49,14 @@ Everything new since v1.7: sound, music and speed in four games.
 
 ## Deutsch
 
-Alles Neue seit v1.7: Ton, Musik und Tempo in vier Spielen.
+Alles Neue seit v1.7: zwei neue Spiele, dazu Ton, Musik und Tempo in vier anderen.
+
+### Neu: Jedi Outcast und Jedi Academy
+
+- Star Wars Jedi Knight II: Jedi Outcast und Star Wars Jedi Knight: Jedi Academy, jeweils aus der kostenlosen PC-Demo, die der Creator lädt (70 und 196 MB). Ein Level und zwei Level
+- **Geteilter Bildschirm für bis zu vier Spieler**, zusammen oder gegeneinander, jeder mit Controller, eigener Ansicht und eigenen Anzeigen. L und START auf einem weiteren Controller steigt mitten im Spiel ein
+- **Langsam zu viert:** in Flycast etwa 5 bis 8 Bilder pro Sekunde. Kein Speichern. Noch hat niemand einen Level bis zum Ende gespielt oder den Ton angehört
+- Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie annimmst
 
 ### Medal of Honor: Allied Assault
 

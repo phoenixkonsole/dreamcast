@@ -89,3 +89,4 @@ class Car:
     origin: str = ""
     engine: tuple = ()                      # audio.Sound: with and without gas
     lightbar: bool = False
+    drive: object = None                    # drive.Drive, None: an ordinary one

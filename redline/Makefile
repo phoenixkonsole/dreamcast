@@ -4,7 +4,7 @@
 #   make test                                      -> converter and simulation on this PC, needs no KallistiOS
 B    := ../build/redline$(if $(TOUR),-tour)
 OBJ  := $(addprefix $(B)/,game.o world.o career.o render.o main.o)
-CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -MMD -MP $(if $(TOUR),-DRA_TOUR)
+CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -MMD -MP $(if $(TOUR),-DRA_TOUR)
 
 all: $(B)/redline.cdi
 
@@ -26,8 +26,8 @@ $(B)/redline.cdi: $(B)/redline.elf tools/make_disc.py $(B)/data/CATALOG.BIN
 	python3 tools/make_disc.py $(B)/1ST_READ.BIN $(B)/data $(B)
 
 test: $(B)/data/CATALOG.BIN
-	cc -std=gnu11 -O2 -g -Wall -Wextra -fsanitize=undefined,address src/game.c src/world.c src/career.c tests/sim_test.c -lm -o $(B)/sim_test
-	$(B)/sim_test $(wildcard $(B)/data/TRACK*.BIN)
+	cc -std=gnu11 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -fsanitize=undefined,address src/game.c src/world.c src/career.c tests/sim_test.c -lm -o $(B)/sim_test
+	$(B)/sim_test $(wildcard $(B)/data/CAR*.BIN) $(wildcard $(B)/data/TRACK*.BIN)
 
 clean:
 	rm -rf $(B)

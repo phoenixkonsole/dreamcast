@@ -41,6 +41,12 @@ python -m pytest redline/tests                # Konverter
 | Y | Kamera |
 | Start | Pause |
 
+## Fahren
+
+Motor mit Drehmomentkurve und Automatik, Gewicht wandert beim Bremsen nach vorn und beim Gasgeben nach hinten, jede Achse hat
+ihre eigene Haftung. **Halcyon S** zieht mit den Vorderrädern und schiebt in Kurven nach außen, **Brocken V8** drückt mit dem
+Heck, **Mistral R** hat Allrad. Die Handbremse löst das Heck: antippen, gegenlenken, Gas.
+
 ## Modi
 
 | | |
@@ -72,13 +78,18 @@ nur bis zum Streckenwechsel oder Ausschalten.
 
 | `.hrz`, `sky.fsh`, `sfx.fsh`: Horizont, Wolken, Fahrbahnmarkierungen | III | mit den Dateien einer Demo getestet |
 | `.hrz` oder `sky.qfs` mit `tr0.ini` | II, Brennender Asphalt | nur mit selbst erzeugten Testdateien |
+| `carp.txt` in `car.viv`: Fahrwerte | III | mit den Dateien einer Demo getestet |
 | `.bnk`: Motor, Sirene, Reifen, Aufprall, Umgebung, Countdown | III | mit den Dateien einer Demo getestet |
 | `.mus` mit `.map` oder `.lin`, `.asf`: Musik | alle | nur mit selbst erzeugten Testdateien |
 
 - Übernommen werden Gelände, Texturen, Markierungen, Himmel, Straßenverlauf, Modelle, Lackfarben, Masse, Höchstgeschwindigkeit,
-  Klänge und Musik (je Stück bis 110 Sekunden). Autos aus den Ordnern für Verkehr und Polizei fahren auch hier in diesen Rollen.
+  Fahrwerte, Klänge und Musik (je Stück bis 110 Sekunden). Autos aus den Ordnern für Verkehr und Polizei fahren auch hier in diesen Rollen.
 - Verkehr, Polizei und Road Book sind eigene Modi mit eigenen Regeln, nicht die der Vorlagen.
-- Nicht übernommen werden Karriere, Menüs, Sprache, Filme, bewegte Objekte (sie stehen still) und die Fahrphysik.
+- Nicht übernommen werden Karriere, Menüs, Sprache, Filme und bewegte Objekte (sie stehen still).
+- **Fahrwerte** aus `carp.txt` (III, Brennender Asphalt): Drehmomentkurve, Gänge, Schaltzeit, Bremsen, Antriebsachse,
+  Gewichtsverteilung, Abtrieb, Wendekreis, Lenk- und Pedalrampen, Reifenhaftung. Gerechnet wird damit in eigenem Code; der
+  Programmcode der Vorlagen wurde nicht gelesen. Es fährt sich deshalb ähnlich, aber nicht genau gleich. Wo die Einheit einer
+  Zahl nicht feststeht (Haftung, Gewichtsverlagerung, Rampen), ist sie abgestimmt.
 - Der erste Teil und alle ab Porsche (2000) haben andere Formate und werden nicht gelesen.
 
 ## Technik
@@ -89,6 +100,7 @@ nur bis zum Streckenwechsel oder Ausschalten.
   Matrixeinheit des SH4 rechnet sie direkt auf den Bildschirm. Texturen: VQ mit Mipmaps.
 - `src/main.c`: Menüs, Ton, Controller, Speicherkarte.
 - `tools/rdata`: Konverter in Python, dazu die eigenen Strecken, Autos, Klänge und die Musik.
+- `tools/rdata/drive.py`: Fahrwerte aus `carp.txt` und die der eigenen Autos.
 - `src/data.h`: die Formate auf der Disc.
 
 In Flycast läuft es mit 60 Bildern je Sekunde bei 8 bis 14 ms Rechenzeit je Bild, auch mit einer importierten Strecke und

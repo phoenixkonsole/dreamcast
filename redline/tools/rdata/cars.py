@@ -10,7 +10,7 @@ import struct
 
 import numpy as np
 
-from . import audio
+from . import audio, drive
 from .archive import FormatError, read_fsh, read_tga, read_viv
 from .scene import Car, Mesh
 
@@ -106,7 +106,7 @@ def _carp(text: str) -> dict[int, list[float]]:
     return out
 
 
-def _finish(name, skins, body, wheels, low, generation, mass=None, top=None) -> Car:
+def _finish(name, skins, body, wheels, low, generation, mass=None, top=None, carp=None) -> Car:
     """on its wheels, in the middle, and of a sensible size"""
     size = np.ptp(body.verts[:, 2])
     if not 1 < size < 30:
@@ -125,6 +125,9 @@ def _finish(name, skins, body, wheels, low, generation, mass=None, top=None) -> 
     if top and 20 < top < 150:
         car.top = float(top)
         car.accel = 4.5 + min(max(car.top - 50, 0), 50) * .07
+    car.drive = drive.from_carp(carp or {})
+    if car.drive:
+        car.top, car.accel, car.grip = car.drive.top, car.drive.accel, car.drive.grip
     return car
 
 
@@ -158,7 +161,7 @@ def from_viv(data: bytes, name: str) -> Car:
         wheels = dict(enumerate(solid[1:5])) if len(solid) >= 5 else {}
     carp = _carp(files.get("carp.txt", b"").decode("latin-1"))
     car = _finish(name, _skins(read_tga(picture), first, second, generation), _join(body), [wheels[k] for k in sorted(wheels)],
-                   min(low)[2] if low else None, generation, (carp.get(2) or [None])[0], (carp.get(14) or [None])[0])
+                   min(low)[2] if low else None, generation, (carp.get(2) or [None])[0], (carp.get(14) or [None])[0], carp)
     for bank in ("car.bnk", "careng.bnk", "ocar.bnk"):
         try:
             b = audio.read_bank(files[bank]) if bank in files else {}

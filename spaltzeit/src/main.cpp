@@ -36,8 +36,11 @@ void take(const char *name, const uint8_t *data, size_t size) {
     const char *dot = strrchr(name, '.');
     for (int k = 0; k < TONES; ++k) {
         const char *want = k < SOUNDS ? SFX[k] : LOOPS[k - SOUNDS].name;
-        if (dot && !strncmp(want, name, dot - name) && !want[dot - name])
+        if (dot && !strncmp(want, name, dot - name) && !want[dot - name]) {
+            if (slot(k) != SFXHND_INVALID && !kept[k]) snd_sfx_unload(slot(k));       // zweiter Anlauf nach einem Lesefehler
             slot(k) = snd_sfx_load_buf(const_cast<char *>(reinterpret_cast<const char *>(data)));
+            if (slot(k) == SFXHND_INVALID) printf("[spaltzeit] Kein Platz für %s\n", name);
+        }
     }
 }
 
@@ -732,6 +735,17 @@ int main() {
     gfx::common();
     fetch = load;
     music::init();
+#ifdef WECHSEL                          // jeder Wechsel zwischen zwei Kapiteln, mit Musik daraus
+    for (int k : {1, 2, 3, 4, 1, 3, 1, 4, 2, 4, 3, 2, 1, 2, 3, 4}) {
+        load(k);
+        static const char *const piece[] = {"", "flug.snm", "tal.snm", "schlacht.snm", "sturm.snm"};
+        size_t length;
+        music::play(asset(piece[k], length), .6f);
+        thd_sleep(400);
+    }
+    printf("[wechsel] fertig\n");
+    return 0;
+#endif
 #ifdef TOUR
     load(TOUR);
 #else
@@ -767,9 +781,11 @@ int main() {
         if (game.screen == Game::OUTRO && done != game.chapter) printf("[pilot] Kapitel %d geschafft, %d Neustarts\n", done = game.chapter, game.deaths);
         if (game.act == Game::ICE && game.screen == Game::PLAY && game.lake != lake) printf("[pilot] Eis %d, Leben %d, Neustarts %d\n", lake = game.lake, int(game.me.health), game.deaths);
         if (game.act == Game::CITY && game.screen == Game::PLAY && game.town != town) printf("[pilot] Stadt %d, Leben %d, Neustarts %d\n", town = game.town, int(game.me.health), game.deaths);
+#ifndef DURCH                           // sonst spielt er bis zum letzten Kapitel weiter
         if (PILOT == 3 && town > 0) { printf("[pilot] Kapitel 4 läuft\n"); return 0; }
         if (PILOT == 2 && lake > 0) { printf("[pilot] Kapitel 3 läuft\n"); return 0; }
         if (PILOT == 1 && vale > 0) { printf("[pilot] Kapitel 2 läuft\n"); return 0; }
+#endif
         if (done == 4 && game.card == int(sizeof city::OUTRO / sizeof *city::OUTRO) - 1) return 0;
 #endif
         if (!game.paused) {
