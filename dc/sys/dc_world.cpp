@@ -4668,6 +4668,69 @@ idUserInterface *GuiOf( const idMaterial *m, const renderEntity_t &p ) {
 	return n >= 1 && n <= MAX_RENDERENTITY_GUI ? p.gui[n - 1] : NULL;
 }
 
+// Where the particles of a stage can be. The bounds of the engine come from one
+// single particle. These come from forty, with room for those farther out.
+const idBounds &StageBounds( const idParticleStage *stage ) {
+	idBounds &b = stage->dcBounds;
+	if ( stage->dcMeasured ) {
+		return b;
+	}
+	stage->dcMeasured = true;
+	static renderEntity_t entity;
+	entity.axis = mat3_identity;
+	particleGen_t g;
+	g.renderEnt = &entity;
+	g.renderView = &picView.renderView;
+	g.origin.Zero();
+	g.axis.Identity();
+	idRandom sizes( 0 );
+	b.Clear();
+	float size = 0.0f;
+	idVec3 room( 0.0f, 0.0f, 0.0f );		// for where chance would have others at the same age
+	for ( int k = 0; k <= 8; k++ ) {
+		g.frac = k * 0.125f;
+		g.age = g.frac * stage->particleLife;
+		idBounds now;
+		now.Clear();
+		idRandom random( 0 );
+		for ( int i = 0; i < 40; i++ ) {
+			g.random.SetSeed( random.RandomInt() );
+			g.originalRandom = g.random;
+			idVec3 origin;
+			stage->ParticleOrigin( &g, origin );
+			now.AddPoint( origin );
+			size = Max( size, stage->size.Eval( g.frac, sizes ) * Max( 1.0f, stage->aspect.Eval( g.frac, sizes ) ) );
+		}
+		b.AddBounds( now );
+		for ( int i = 0; i < 3; i++ ) {
+			room[i] = Max( room[i], ( now[1][i] - now[0][i] ) * 0.15f );
+		}
+	}
+	b[0] -= room;
+	b[1] += room;
+	b.ExpandSelf( size * 1.5f + 8.0f + stage->boundsExpansion );
+	if ( stage->worldGravity ) {		// down is anywhere for the entity
+		b.ExpandSelf( idMath::Fabs( stage->gravity ) * Square( stage->particleLife ) );
+	}
+	return b;
+}
+
+bool StageCulled( const idParticleStage *stage, const renderEntity_t &p ) {
+	if ( p.weaponDepthHack ) {
+		return false;
+	}
+	const idBounds &b = StageBounds( stage );
+	const idVec3 ext = ( b[1] - b[0] ) * 0.5f, center = p.origin + b.GetCenter() * p.axis;
+	for ( int i = 0; i < 4; i++ ) {			// CulledBox, but turned like the entity
+		const idVec3 &n = clipPlanes[i].Normal();
+		const float r = idMath::Fabs( n * p.axis[0] ) * ext.x + idMath::Fabs( n * p.axis[1] ) * ext.y + idMath::Fabs( n * p.axis[2] ) * ext.z;
+		if ( clipPlanes[i].Distance( center ) < -r ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 	renderEntity_t &p = e->parms;
 	if ( ( p.suppressSurfaceInViewID && p.suppressSurfaceInViewID == viewID ) ||
@@ -4762,6 +4825,9 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 			if ( stage->hidden || !stage->cycleMsec || !stage->material || !stage->material->IsDrawn() ) {
 				continue;
 			}
+			if ( StageCulled( stage, p ) ) {
+				continue;
+			}
 			const int material = MaterialIndex( stage->material );
 			if ( material >= 0 ) {
 				Defer( 1, 4, NULL, stage, e, material, false );
@@ -4839,7 +4905,7 @@ const int	MAX_HUD_BYTES = 20 * 1024;
 const int	HUD_MSEC = 100;
 struct Hud {
 	alignas( 32 ) byte	data[MAX_HUD_BYTES];
-	int			used, last, time;	// last: where the last batch starts
+	int			used, last, time, made;	// last: where the last batch starts; made: in which picture
 	bool		recording, valid;
 } huds[2];			// the second one for the second player
 #define hud huds[half > 0]
@@ -5279,9 +5345,11 @@ bool HudHook( int time, bool done ) {
 	hudBegin = timer_us_gettime64();
 #endif
 	const Batch *first = (const Batch *)hud.data, *end = (const Batch *)( hud.data + hud.used );
-	// two of them: half as often, and never both in the same picture
+	// two of them: half as often, and never both in the same picture. At least
+	// three pictures long, else a slow scene had to pay for one in every picture.
+	// Each half counts as a frame.
 	const int age = time - hud.time;
-	bool again = hud.valid && age >= 0 && age < ( half < 0 ? HUD_MSEC : half == 1 && huds[0].time == time ? 3 * HUD_MSEC : 2 * HUD_MSEC );
+	bool again = hud.valid && age >= 0 && ( half >= 0 && frame - hud.made < ( half == 1 && huds[0].made == frame - 1 ? 8 : 6 ) ? age < 1000 : age < ( half < 0 ? HUD_MSEC : half == 1 && huds[0].time == time ? 3 * HUD_MSEC : 2 * HUD_MSEC ) );
 	for ( const Batch *b = first; again && b < end; b = NextBatch( b ) ) {
 		const Resource *t = b->texture ? Texture( b->texture ) : NULL;
 		again = !b->texture || ( t && t->mem == b->mem );
@@ -5291,6 +5359,7 @@ bool HudHook( int time, bool done ) {
 		hud.recording = !missing;
 		hud.used = 0;
 		hud.time = time;
+		hud.made = frame;
 		return false;
 	}
 	OpenTranslucent();

@@ -1355,3 +1355,35 @@ noch gröbere Karte (kein Gewinn, andere Schattierung).
 
 Das Bild der oberen Hälfte (300 KB Videospeicher) bleibt in Zwischensequenzen belegt.
 Freigegeben fand es danach im Intro keinen zusammenhängenden Platz mehr.
+
+## Hangar am Ende des Intros
+
+Die teuerste Stelle der Demo: rund 23.000 Dreiecke je Ansicht. Mess-Build in Flycast,
+Zeit pro Bild nach einem ganzen Durchlauf des Intros:
+
+| | vorher | nachher |
+|---|---|---|
+| allein | 77 ms | 68 ms |
+| zu zweit | 241 ms | 112 ms |
+
+Der Wert 241 ms täuscht: Zu zweit war der Grafikspeicher voll, und KallistiOS meldete
+das bis zu 18-mal pro Bild über die serielle Schnittstelle. Normale Discs schalten sie
+ab. Der Fehler selbst war echt, Texturen und die Zahlen der Anzeige fehlten.
+
+- **Voller Grafikspeicher:** Die größten Texturen verlieren ihre feinste Stufe
+  (`ShrinkTextures`), bis wieder Platz ist. Bilder der Anzeige und der Monitore nicht.
+- **Nebel:** Eine Farbe je Bild mischt die PVR (`FOG_BLENDED`).
+- **Statische Modelle:** Beim Ablegen im Grafikspeicher entstehen Strips
+  (`StripMaker`). Modelle 25,5 → 21,8 ms zu zweit.
+- **Polygon-Header** bleiben von Bild zu Bild erhalten (`headers`), zu zweit 2,5 ms.
+- **Partikel:** Stufen, die ganz außerhalb des Bildes liegen, entfallen
+  (`StageCulled`), 6,7 → 4,0 ms. Die Ausdehnung aus der Engine taugt dafür nicht, sie
+  beruht auf einem einzigen Partikel. Ein Prüf-Build fand unter 13.181 aussortierten
+  Stufen keine mit sichtbarem Partikel.
+- **Anzeige zu zweit:** Eine Aufzeichnung gilt mindestens drei Bilder, 4,8 → 3,3 ms.
+
+Verworfen: die Dekoration der Karte zusammenfassen (`--statics`). Das bringt hier nur
+2 % und kostet 390 KB freien Grafikspeicher. Auch gröbere Modelle lohnen nicht, die
+Vorlagen haben kaum Dreiecke übrig.
+
+Den Rest teilen sich Karte (28 ms), Modelle (22), Spiellogik (24) und Figuren (13).

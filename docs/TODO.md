@@ -480,7 +480,9 @@ Im Hauptmenü unter MULTIPLAYER: Schwierigkeit wählen, los geht es zu zweit.
 - 🟠 Obere Bildhälfte auf echter Hardware ansehen: in Flycast wird sie grünlich, wo
   viele durchsichtige Schichten übereinander liegen, etwa bei Rauch. Vermutlich
   rundet der Emulator nach jeder Schicht auf 16 Bit, die Konsole erst am Ende
-- 🟠 Hangar am Ende des Intros: zu zweit rund 8 Bilder pro Sekunde, allein 13
+- 🟠 Hangar am Ende des Intros: zu zweit rund 9 Bilder pro Sekunde, allein 14,5
+  (vorher 13). Zu zweit war der Grafikspeicher voll, Texturen und Teile der Anzeige
+  fehlten; das ist behoben. Messwerte in `docs/PERFORMANCE.md`
 - 🟠 Zwei Rüttelpacks und zwei Controller auf echter Hardware testen
 
 ## Werkzeuge und Tests
