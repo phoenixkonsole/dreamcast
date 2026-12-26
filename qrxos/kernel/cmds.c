@@ -94,7 +94,7 @@ static const char help[] =
     "           execute FILE runs the commands of a file\n"
     "           run NAME [ARGS] in the background   open FILE   status   break N   kill N\n"
     "System     avail  threads  version  date  clear  echo TEXT  exit\n"
-    "Sound      play FILE.wav   beep [HZ]   volume [0-100]\n"
+    "Sound      play FILE.wav|FILE.mid|stop   beep [HZ]   volume [0-100]\n"
     "Network    dial   hangup   netstat   ping HOST   wget URL [FILE]\n"
     "Look       wallpaper FILE.565   overscan 0-12\n";
 
@@ -174,7 +174,7 @@ int shell_command(QConsole *c, char *line, char *cwd, int cwdn)
         QProc *p;
         for (p = proc_list; p; p = p->next) if (p->id == atoi(v[1]) && !p->done) { if (IS("kill", "kill")) qrx_kill(p); else qrx_break(p); return 0; }
         P("no program %s\n", v[1]);
-    } else if (IS("play", "play") && n > 1) { if (!qsnd_play_wav(full(cwd, v[1], b))) P("%s: not a WAV file with PCM sound\n", b); }
+    } else if (IS("play", "play") && n > 1) { if (!strcasecmp(v[1], "stop")) midi_play_file(NULL); else if (!qsnd_play_wav(full(cwd, v[1], b)) && !midi_play_file(b)) P("%s: neither a WAV file with PCM sound nor a MIDI file\n", b); }
     else if (IS("beep", "beep")) qsnd_beep(n > 1 ? atoi(v[1]) : 880, 200);
     else if (IS("volume", "vol")) { if (n > 1) { cfg.volume = atoi(v[1]); cfg_apply(); } P("volume %d\n", qsnd_get_master(NULL)); }
     else if (IS("wallpaper", "wallpaper") && n > 1) { if (!video_load_wallpaper(full(cwd, v[1], b))) P("%s: not a wallpaper\n", b); }

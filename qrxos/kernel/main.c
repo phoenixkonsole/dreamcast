@@ -15,6 +15,7 @@ int main(void)
     proc_init();
     cfg_load();
     sound_init();
+    midi_init();
     input_init();
     aros_init();
     shell_init();

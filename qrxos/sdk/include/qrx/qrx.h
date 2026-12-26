@@ -119,6 +119,17 @@ int  qsnd_play_wav(const char *path);                        /* 1 when it plays 
 void qsnd_beep(int hz, int ms);
 void qsnd_master(int percent, int mute);
 int  qsnd_get_master(int *mute);
+/* General MIDI on the voices of the sound chip; messages as for midiOutShortMsg: status | data1 << 8 | data2 << 16 */
+int  qmidi_open(void);                                       /* 0 when there is no synthesizer */
+void qmidi_short(uint32_t msg);
+void qmidi_reset(void);
+void qmidi_volume(int v);                                    /* 0..256 */
+typedef struct QMidiSong QMidiSong;                          /* a Standard MIDI File */
+QMidiSong *qmidi_song_open(const char *path);
+void qmidi_song_play(QMidiSong *s, int on, int loop);
+void qmidi_song_seek(QMidiSong *s, uint32_t ms);
+int  qmidi_song_state(QMidiSong *s, uint32_t *ms, uint32_t *total_ms);     /* 1 while it plays */
+void qmidi_song_close(QMidiSong *s);
 
 /* ------------------------------------------------------------------ consoles and programs */
 typedef struct QConsole QConsole;
