@@ -19,12 +19,15 @@ float ease = 1;
 bool culling = true;
 Vec camera;
 float lightAt(Vec p);
+bool hidden(Vec c, float r, float height);
+bool visible(Vec c, float r);
 
 namespace {
 constexpr float NEAR = .12f, FAR = 195;
 // Luft und Licht: Tag über der Bucht, Nacht im Vorspiel
 struct Air { uint32_t horizon; float fog, far; Vec key, sky; } air;
 constexpr Air DAY{0xffc9d6c8, 22, FAR, {.98f, .93f, .80f}, {.94f, .97f, 1.06f}};
+constexpr Air LATE{0xffd9c9a4, 24, FAR, {1.02f, .87f, .64f}, {.90f, .90f, 1.02f}};      // spät am Nachmittag, im Tal
 constexpr Air DARK{0xff1a2230, 10, 118, {.30f, .36f, .46f}, {.34f, .42f, .58f}};
 constexpr Air ALOFT{0xff1a2230, 26, 165, {.30f, .36f, .46f}, {.34f, .42f, .58f}};
 bool atNight;
@@ -237,12 +240,12 @@ template <class T> T *own(size_t n) {
     return static_cast<T *>(p);
 }
 
-struct Mesh { const uint8_t *data; uint32_t parts; } palm, tree, fern, tuft, horsetail, boulder, wreck, props[P_COUNT], giant, broadleaf, shrub, logMesh, bamboo, huey[2], things[5][2];
+struct Mesh { const uint8_t *data; uint32_t parts; } palm, tree, fern, tuft, horsetail, boulder, wreck, props[P_COUNT], giant, broadleaf, shrub, logMesh, bamboo, huey[2], things[5][2], sites[valley::KINDS][2], pyramid[4], stairs[2], gate;
 bool meshInside;                        // ganz im Bild: Prüfung je Fläche entfällt
 struct MeshPart { uint32_t texture, list, vertices, triangles; };       // oberstes Bit von `triangles`: Streifen, dann Zahl der Wörter
 struct MeshVertex { float x, y, z, u, v; uint32_t c; };
 constexpr int MESH_MAX = 5000;
-const uint8_t MESH_MAT[] = {M_GROUND, M_GRASS, M_ROCK, M_BARK, M_FOLIAGE, M_WATER, M_METAL, M_SOLDIER, M_FOLIAGE2, M_RIFLE, M_HANDS, M_THINGS, M_M60, M_AK};
+const uint8_t MESH_MAT[] = {M_GROUND, M_GRASS, M_ROCK, M_BARK, M_FOLIAGE, M_WATER, M_METAL, M_SOLDIER, M_FOLIAGE2, M_RIFLE, M_HANDS, M_THINGS, M_M60, M_AK, M_STONE};
 
 bool openMesh(Mesh &m, const char *name) {
     size_t size;
@@ -531,6 +534,11 @@ void drawTile(int ci, int cj) {
         float dx = gi * cell - view.o.x, dy = gj * cell - view.o.y;
         // die Schattenkarte blendet dort aus, wo die Ferne ihre gemittelte Farbe hat
         q.shade = simple ? 0 : clamp((50 - sqrtf(dx * dx + dy * dy)) * .06f, 0, 1);
+        if (!simple && q.shade < 1 && world.mound) {        // von der Pyramide aus sähe man die Grenze
+            const uint32_t k = 256 - uint32_t((q.ground >> 24) * (1 - q.shade)) * 5 / 8;
+            q.ground = dim(q.ground, k);
+            q.top = dim(q.top, k);
+        }
     }
     float ox = ci * C * cell, oy = cj * C * cell;
     for (int y = 0; y < m; ++y) {
@@ -665,11 +673,11 @@ void cover(float x0, float x1, float y, float depth) {
 
 // Ebene knapp unter der tiefsten Stelle einer Kachel: wer dahinter liegt, liegt
 // auch hinter dem Gelände. Lohnt nur für Hänge und Berge.
-void coverTile(int ci, int cj, float lo) {
+void coverPlate(float px, float py, float qx, float qy, float lo) {
     if (lo < view.o.z - 1) return;
-    float s = world.cell * World::CHUNK, x[4], y[4], far = 0;
+    float x[4], y[4], far = 0;
     for (int k = 0; k < 4; ++k) {
-        Screen q = project({(ci + (k == 1 || k == 2)) * s, (cj + (k > 1)) * s, lo - .4f});
+        Screen q = project({k == 1 || k == 2 ? qx : px, k > 1 ? qy : py, lo - .4f});
         if (q.d < 1) return;
         x[k] = q.x / q.d; y[k] = q.y / q.d;
         far = fmaxf(far, q.d);
@@ -686,6 +694,21 @@ void coverTile(int ci, int cj, float lo) {
     };
     int a = int(ceilf(fmaxf(x0, 0) * (1 / COL))), b = int(clamp(x1, 0, 640) * (1 / COL));
     for (int c = a; c < b; ++c) cover(c * COL, (c + 1) * COL, fmaxf(top(c * COL), top((c + 1) * COL)), far);
+}
+
+void coverTile(int ci, int cj, float lo) {
+    const float s = world.cell * World::CHUNK;
+    coverPlate(ci * s, cj * s, (ci + 1) * s, (cj + 1) * s, lo);
+}
+
+// Die Pyramide: je Stufe eine Platte auf Höhe ihrer Oberkante
+void coverMound() {
+    if (!world.mound || !hiding) return;
+    const Mound &m = *world.mound;
+    for (int k = 0; k < m.tiers; ++k) {
+        const float h = m.half(k) - .4f;
+        coverPlate(m.x - h, m.y - h, m.x + h, m.y + h, m.ground + (k + 1) * m.height / m.tiers);
+    }
 }
 
 void coverEnd() {
@@ -860,8 +883,9 @@ void drawNightSky(float time) {
 void drawSky(float time) {
     if (atNight) { drawNightSky(time); return; }
     loadMatrix(view);
-    constexpr uint32_t HORIZON = DAY.horizon;
-    struct { float el; uint32_t c; } band[] = {{-.30f, HORIZON}, {.05f, HORIZON}, {.20f, 0xffb4cfd2}, {.50f, 0xff83b3cc}, {1.55f, 0xff4d86b4}};
+    const uint32_t HORIZON = air.horizon;
+    const bool late = HORIZON == LATE.horizon;
+    struct { float el; uint32_t c; } band[] = {{-.30f, HORIZON}, {.05f, HORIZON}, {.20f, late ? 0xffd6c8ac : 0xffb4cfd2}, {.50f, late ? 0xff9db4bc : 0xff83b3cc}, {1.55f, late ? 0xff56809f : 0xff4d86b4}};
     constexpr int SEG = 12;
     for (int b = 0; b < 4; ++b) for (int half = 0; half < 2; ++half) {
         Point p[SEG + 2];
@@ -875,7 +899,7 @@ void drawSky(float time) {
     }
     // Ferne Bergketten im Norden, in zwei Schichten; ein Vulkan raucht
     for (int layer = 0; layer < 2; ++layer) {
-        uint32_t c = layer ? 0xffa3b8b4 : 0xffb6c8c2;
+        uint32_t c = late ? layer ? 0xffb0a88e : 0xffc4b898 : layer ? 0xffa3b8b4 : 0xffb6c8c2;
         Point p[26];
         for (int part = 0; part < 4; ++part) {
             for (int k = 0; k <= 12; ++k) {
@@ -941,11 +965,13 @@ void billboard(Mat m, Vec at, float size, uint32_t c, float spin = 0) {
 }
 
 void drawRift(const Game &g) {
-    using namespace story;
-    if (g.goal < REACH_RIFT) return;
+    const bool vale = g.act == Game::VALLEY;
+    if (!vale && g.goal < story::REACH_RIFT) return;
+    const Vec RIFT = vale ? valley::RIFT : story::RIFT;
     loadMatrix(view);
     float t = g.time, z = world.height(RIFT.x, RIFT.y);
-    Vec at{RIFT.x, RIFT.y, z + 3.4f};
+    Vec at{RIFT.x, RIFT.y, z + 3.7f};
+    if (!vale) at.z = z + 3.4f;
     // Lichtsäule als Wegweiser, weit über den Fels hinaus
     Vec side = unit(Vec{view.r.x, view.r.y, 0});
     for (int k = 0; k < 2; ++k) {
@@ -1159,10 +1185,11 @@ void drawWarfare(const Game &g) {
     for (const Blast &b : g.blast) if (b.age < .85f) {
         float t = b.age / .85f, s = b.size * (.5f + 1.3f * sqrtf(t));
         uint32_t a = uint32_t((1 - t) * 255) << 24;
-        billboard(M_GLOW, b.pos, s * 2.6f * (1 - t * .5f), a | 0xffa050);
+        const bool magic = g.act == Game::VALLEY;
+        billboard(M_GLOW, b.pos, s * 2.6f * (1 - t * .5f), a | (magic ? 0x50a0ff : 0xffa050));
         for (int k = 0; k < 5; ++k) {
             float q = k * 1.2566f + b.pos.x;
-            flame(b.pos + view.r * (cosf(q) * s * .55f) + Vec{0, 0, sinf(q) * s * .3f - s * .5f}, s * .75f, s * 1.5f, t * 13 + k * 3, a | 0xffffff);
+            flame(b.pos + view.r * (cosf(q) * s * .55f) + Vec{0, 0, sinf(q) * s * .3f - s * .5f}, s * .75f, s * 1.5f, t * 13 + k * 3, a | (magic ? 0x60a8ff : 0xffffff));
         }
         if (t < .3f) billboard(M_GLOW, b.pos, s * 1.4f, 0xffffffff);
     }
@@ -1212,6 +1239,124 @@ void drawTear(const Game &g) {
         segment(M_GLOW, g.tear, m, .6f, 0xffffffff, 0xffa0e8ff);
         segment(M_GLOW, m, g.tear + d * l, .5f, 0xffa0e8ff, 0x0060b0ff);
     }
+}
+
+// ---------------------------------------------------------------- Kapitel 2
+
+void drawPyramid() {
+    const Mound &m = *world.mound;
+    if (flat({m.x, m.y}, view.o) - m.base > air.far || !visible({m.x, m.y, m.ground + 17}, 62)) return;
+    loadMatrix(view);
+    // eine Seite ist nur von außen zu sehen, von oben alle Absätze
+    const bool above = view.o.z > m.ground + m.height / m.tiers;
+    const float out[4] = {m.y - view.o.y, view.o.x - m.x, view.o.y - m.y, m.x - view.o.x};
+    static constexpr Vec to[4] = {{0, -1, 0}, {1, 0, 0}, {0, 1, 0}, {-1, 0, 0}};
+    for (int k = 0; k < 4; ++k) if ((above || out[k] > m.top) && visible(Vec{m.x, m.y, m.ground + 12} + to[k] * 26, 43)) drawMesh(pyramid[k], 256);
+    const float dx = fmaxf(fabsf(view.o.x - m.x) - m.stair, 0), dy = fmaxf(fmaxf(m.foot - view.o.y, view.o.y - (m.y - m.top)), 0);
+    if (out[0] > m.top - 1 || above) drawMesh(stairs[dx * dx + dy * dy > 42 * 42], 256);
+    if (visible({m.x, m.y, m.ground + m.height + 5}, 17)) drawMesh(gate, 256);
+}
+
+void drawValley(const Game &g) {
+    drawPyramid();
+    for (int k = 0; k < valley::SITE_COUNT; ++k) {
+        const valley::Site &s = valley::SITES[k];
+        static constexpr struct { float big, near, reach; } size[] = {{3, 24, 150}, {2, 20, 130}, {.6f, 99, 70}, {.7f, 12, 60}, {1, 14, 110}, {.9f, 20, 110}, {.9f, 16, 80}, {2, 999, 150}};
+        const auto &q = size[s.kind];
+        const float d = flat({s.x, s.y}, view.o), z = world.height(s.x, s.y);
+        if (d > q.reach || !visible({s.x, s.y, z + q.big * .6f}, q.big)) continue;
+        if (hidden({s.x, s.y, z}, q.big, q.big * 1.8f)) continue;
+        // die Gesichter an der Treppe schauen dem Besucher entgegen
+        place(sites[s.kind][d > q.near && s.kind != valley::FIREPLACE && s.kind != valley::PILLAR], {s.x, s.y, z - .04f}, s.yaw, 1, uint32_t(256 * lightAt({s.x, s.y, z + 1})));
+        if (s.kind == valley::BASKET && !g.basket[k] && g.me.bow && d < 40) {
+            loadMatrix(view);
+            for (int n = 0; n < 5; ++n) {                   // Pfeile ragen heraus
+                const Vec up = unit(Vec{.18f * sinf(n * 2.3f + k), .18f * cosf(n * 1.7f + k), 1}), l = unit(cross(up, {1, 0, 0}));
+                piece(P_ARROW_FAR, Vec{s.x + .05f * sinf(n * 3.f), s.y + .05f * cosf(n * 3.f), z + .62f}, up * -1, l, cross(up * -1, l), 1);
+            }
+            billboard(M_GLOW, {s.x, s.y, z + .7f}, .55f + .1f * sinf(g.time * 4), 0x48ffe0a0);
+        }
+    }
+    loadMatrix(view);
+    if (g.vale < valley::SNEAK && flat(valley::BOW, view.o) < 60) {     // der Bogen lehnt am Feuer
+        const Vec at = Vec{valley::BOW.x, valley::BOW.y, world.height(valley::BOW.x, valley::BOW.y) + .56f};
+        const Vec up = unit(Vec{.35f, .3f, 1}), f = unit(cross(up, {.6f, -.8f, 0}));
+        piece(P_BOW, at, f, cross(up, f), up, 1);
+        piece(P_QUIVER, at + Vec{.35f, -.1f, -.25f}, up, unit(cross({1, 0, 0}, up)), unit(cross(up, unit(cross({1, 0, 0}, up)))), 1);
+        if (g.vale == valley::TAKE_BOW) billboard(M_GLOW, at, .8f + .1f * sinf(g.time * 4), 0x70ffe0a0);
+    }
+}
+
+void drawShafts(const Game &g) {
+    for (const Shaft &s : g.shaft) {
+        if (!s.live) continue;
+        Vec at = s.pos, d = s.stuck ? s.vel : unit(s.vel);
+        if (s.stuck && s.in >= 0) {                         // steckt in einem Gegner
+            const Soldier &f = g.foe[s.in];
+            const float c = cosf(f.yaw), q = sinf(f.yaw);
+            at = f.pos + Vec{at.x * c - at.y * q, at.x * q + at.y * c, at.z};
+            d = {d.x * c - d.y * q, d.x * q + d.y * c, d.z};
+        }
+        const float far = length(at - view.o);
+        if (far > (s.stuck ? 45 : 140) || !visible(at, 1.5f)) continue;
+        if (s.kind == Shaft::BOLT) {
+            const float w = 1 + .25f * sinf(g.time * 60 + s.roll);
+            billboard(M_GLOW, at, 1.1f * w, 0xff3878ff);
+            billboard(M_GLOW, at, .42f * w, 0xffe8f4ff);
+            segment(M_GLOW, at, at - d * 2.6f, .22f, 0xc060a0ff, 0x002040ff);
+            for (int k = 0; k < 4; ++k) {                   // zuckende Funken
+                const float a = k * 1.57f + floorf(g.time * 20) * 2.1f;
+                const Vec e = at + view.r * (cosf(a) * .7f) + view.u * (sinf(a) * .7f);
+                segment(M_GLOW, at, e, .05f, 0xffd0e8ff, 0x0060a0ff);
+            }
+            continue;
+        }
+        const bool lance = s.kind == Shaft::LANCE;
+        if (far > 30) { segment(M_PLAIN, at, at - d * (lance ? 2.1f : .76f), fmaxf(.012f, far * .0009f), 0xff4a3a28, 0xff4a3a28); continue; }
+        const Vec l = unit(cross(fabsf(d.z) < .95f ? Vec{0, 0, 1} : Vec{1, 0, 0}, d));
+        const float quiver = s.stuck && s.age < .5f ? sinf(s.age * 70) * .03f * (1 - s.age * 2) : 0;
+        piece(lance ? P_SPEAR : far < 8 ? P_ARROW : P_ARROW_FAR, at - d * .30f, unit(d + l * quiver), l, cross(d, l), lightAt(at));
+        if (!lance) {                                       // Federn, zwei gekreuzte Flächen
+            const Vec e = at - d * 1.04f, u = cross(d, l);
+            for (Vec w : {l * .030f, u * .030f}) for (int q = -1; q < 2; q += 2) {
+                const uint32_t c = 0xffc8b890;
+                tri(M_PLAIN, {e, 0, 0, c}, {e + d * .15f, 0, 0, c}, {e + w * float(q) + d * .02f, 0, 0, c});
+            }
+        } else if (s.stuck) continue;
+        if (s.stuck && s.kind == Shaft::ARROW && s.in < 0 && far < 25 && g.me.bow) billboard(M_GLOW, at - d * .8f, .16f + .03f * sinf(g.time * 5), 0x50ffe8b0);
+    }
+}
+
+// Bogen in der Ich-Ansicht. Lage wie in tools/import_hands.py: x vorn, die Hände
+// liegen fertig am Griff und an der Kerbe des Pfeils.
+void drawBow(const Game &g) {
+    const Player &m = g.me;
+    const float z = m.draw * m.draw * (3 - 2 * m.draw), bx = sinf(m.bob) * .010f * (1 - z), bz = -fabsf(cosf(m.bob)) * .010f * (1 - z);
+    const float after = m.cool > 0 ? clamp(m.cool / .42f, 0, 1) : 0, tremble = m.draw >= 1 ? .0012f * sinf(g.time * 31) : 0;
+    View v = view, keep = view;
+    v.o = {0, 0, 0}; v.f = {1, 0, 0}; v.r = {0, -1, 0}; v.u = {0, 0, 1};
+    v.focal = 430;
+    view = v;
+    const Vec at{mix(.68f, .80f, z), mix(-.05f, -.005f, z) + bx + m.sway * .02f + tremble, mix(-.265f, -.115f, z) + bz - clamp(m.pitch, -1, 1) * .012f - m.kick * .015f + tremble};
+    const float cant = mix(.80f, .30f, z), yaw = mix(.05f, .0f, z) + m.sway * .05f;
+    const Vec f = unit(Vec{1, yaw, .02f * m.kick}), r0{0, -sinf(cant), cosf(cant)}, l = unit(cross(r0, f)), u = cross(f, l);
+    const float bend = .45f * z, light = clamp(lightAt(m.pos), 0, 1);
+    piece(P_BOW, at, f * (1 + bend), l, u * (1 - .10f * z), light);
+    piece(P_BOW_L, at, f, l, u, light);
+    // Die Rechte greift nach dem Schuss hinter den Rücken und legt den nächsten Pfeil auf
+    const float reach = sinf(after * PI);
+    const Vec nock = at - f * mix(.30f, .44f, z) + u * .03f;
+    const Vec hand = nock - u * (reach * .30f) - f * (reach * .14f) - l * (reach * .10f);
+    const bool loaded = m.arrows > 0 && (after < .45f || m.draw > 0);
+    if (loaded) piece(P_ARROW, hand + f * .44f, f, l, u, light);
+    piece(P_NOCK_R, hand, f, l, u, light);
+    const Vec string = after > .5f || !loaded ? at - f * .29f + u * .03f : nock;
+    for (int s = -1; s < 2; s += 2) {
+        const Vec tip = at - f * (.275f * (1 + bend)) + u * (s * .615f * (1 - .10f * z)) + (s < 0 ? Vec{} : l * .0f);
+        segment(M_PLAIN, tip, string, .0016f, 0xffb8a888, 0xffb8a888);
+    }
+    view = keep;
+    loadMatrix(view);
 }
 
 // ---------------------------------------------------------------- Anzeige
@@ -1304,7 +1449,7 @@ void hud(const Game &g) {
     rect(M_FILL, 36, 432, 154, 12, 100, 0x80101410);
     rect(M_FILL, 38, 434, 150 * m.health / 100, 8, 101, m.health < 30 ? 0xffd04028 : 0xffc8d090);
     if (m.hidden) text(38, 404, "Versteckt", 0xffb8e098, .8f);
-    if (m.armed) {
+    if (m.armed && !m.bow) {
         snprintf(line, sizeof line, "%d / %d", m.clip, m.spare);
         text(604 - width(line, 1.1f), 422, line, m.clip < 5 ? 0xfff09060 : 0xfff0f0d8, 1.1f);
         if (m.zoom < .5f) {
@@ -1315,13 +1460,31 @@ void hud(const Game &g) {
             }
         }
     }
-    const char *goal = g.prologue() ? night::GOALS[g.stage] : story::GOALS[g.goal];
+    if (m.bow) {
+        snprintf(line, sizeof line, m.arrows == 1 ? "%d Pfeil" : "%d Pfeile", m.arrows);
+        text(604 - width(line, 1.f), 422, line, m.arrows < 4 ? 0xfff09060 : 0xfff0f0d8, 1.f);
+        const float gap = mix(16, 5, m.draw) + m.kick * 5;                  // zieht sich beim Spannen zusammen
+        const uint32_t c = m.draw >= 1 ? 0xf0ffe090 : 0xb0f0f0e0;
+        for (int k = 0; k < 4; ++k) {
+            float dx = k == 0 ? -gap - 7 : k == 1 ? gap : -1, dy = k == 2 ? -gap - 7 : k == 3 ? gap : -1;
+            rect(M_FILL, 320 + dx, 240 + dy, k < 2 ? 7 : 2, k < 2 ? 2 : 7, 100, c);
+        }
+        rect(M_FILL, 319, 239, 2, 2, 100, c);
+    }
+    const Soldier &high = g.foe[Game::HIGH];
+    if (g.act == Game::VALLEY && g.vale == valley::PRIEST && high.active) {
+        text(320, 408, "Hohepriester", 0xffe8d8b0, .75f, true);
+        rect(M_FILL, 200, 434, 240, 10, 100, 0x80101410);
+        rect(M_FILL, 202, 436, 236 * clamp(high.health / 600, 0, 1), 6, 101, g.shield > .3f ? 0xff60a0e0 : 0xffc04028);
+        for (int k = 1; k < 3; ++k) rect(M_FILL, 201 + 236 * k / 3.f, 434, 2, 10, 102, 0xff101410);
+    }
+    const char *goal = g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : story::GOALS[g.goal];
     const float since = g.prologue() ? g.stageTime : g.goalTime;
     if (*goal && since < 9) text(36, 34, goal, uint32_t(clamp(9 - since, 0, 1) * 255) << 24 | 0xf4e8b0);
     // Zielmarke am oberen Rand
     Vec to = g.target() - m.pos;
     float dist = sqrtf(to.x * to.x + to.y * to.y);
-    if (dist > 6) {
+    if (dist > 6 && !(g.act == Game::VALLEY && g.vale == valley::PRIEST)) {
         float a = wrap(m.yaw - atan2f(to.y, to.x)), x = 320 + clamp(a / .65f, -1, 1) * 190;
         text(x, 62, fabsf(a) > .65f ? a > 0 ? ">" : "<" : "v", 0xffffd060, .9f, true);
         snprintf(line, sizeof line, "%d m", int(dist));
@@ -1332,11 +1495,12 @@ void hud(const Game &g) {
 
 void cards(const Game &g) {
     uint32_t a = uint32_t(clamp(fminf(g.screenTime * 2, (4.2f - g.screenTime) * 2), 0, 1) * 255) << 24;
-    bool last = g.screen == Game::OUTRO && g.card == int(sizeof story::OUTRO / sizeof *story::OUTRO) - 1;
+    const bool two = g.chapter == 2;
+    bool last = g.screen == Game::OUTRO && g.card == int(two ? sizeof valley::OUTRO / sizeof *valley::OUTRO : sizeof story::OUTRO / sizeof *story::OUTRO) - 1;
     if (last) a = 0xff000000;
     bool light = g.screen == Game::OUTRO;
     rect(M_FILL, 0, 0, 640, 480, 90, light ? 0xffe8f4f2 : 0xff060806);
-    const char *s = (light ? story::OUTRO : night::INTRO)[g.card].text;
+    const char *s = (light ? two ? valley::OUTRO : story::OUTRO : two ? valley::INTRO : night::INTRO)[g.card].text;
     text(320, 196, s, a | (light ? 0x203438 : 0xe8e4c8), 1.1f, true);
 }
 
@@ -1378,7 +1542,7 @@ void lookAt(const Game &g) {
 void setScene(const Game &g) {
     static const Air *was;
     atNight = g.act == Game::NIGHT;
-    const Air *now = !atNight ? &DAY : g.riding() ? &ALOFT : &DARK;
+    const Air *now = !atNight ? g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
     if (was == now && !setAgain) return;
     was = now;
     setAgain = false;
@@ -1418,6 +1582,7 @@ void strip(Mat m, const Corner *c, int n) {
 
 float lightAt(Vec p) {
     if (atNight) return .9f;
+    if (world.mound && p.z > world.land(p.x, p.y) + .8f && world.onMound(p.x, p.y)) return 1;
     float dark = 0;
     for (int k = 0; k < 4; ++k) dark += shadeAt(p.x + (k & 1 ? .5f : -.5f), p.y + (k & 2 ? .5f : -.5f));
     int i = int(clamp(p.x / world.cell + .5f, 0, world.n)), j = int(clamp(p.y / world.cell + .5f, 0, world.n));
@@ -1433,6 +1598,18 @@ void drawCast(int slot) {
     // im Schatten der Bäume wirft niemand mehr einen eigenen
     float fade = clamp((38 - flat(castFoot, view.o)) * .15f, 0, 1) * clamp(lightAt(castFoot) * 1.9f - .85f, .25f, 1);
     uint32_t c = uint32_t(150 * fade) << 24 | 0x040a14;
+    if (world.onMound(castFoot.x, castFoot.y) && castFoot.z > world.land(castFoot.x, castFoot.y) + .3f) {        // auf Absatz oder Treppe: eine Ebene
+        const Mound &w = *world.mound;
+        const bool steps = fabsf(castFoot.x - w.x) < w.stair && castFoot.y < w.y - w.top;
+        Point p[4];
+        for (int k = 0; k < 4; ++k) {
+            const Vec v{k & 1 ? x1 : x0, k & 2 ? y1 : y0};
+            p[k] = {project({v.x, v.y, castFoot.z + (steps ? (v.y - castFoot.y) * w.slope() + .22f : .03f)}), float(k & 1), float(k >> 1), c};
+            p[k].s.x *= .996f; p[k].s.y *= .996f; p[k].s.d *= .996f;
+        }
+        emit(m, p, 4);
+        return;
+    }
     float cell = world.cell;
     int ci = int(clamp(x0 / cell, 0, world.n - 1)), ce = int(clamp(x1 / cell, 0, world.n - 1)) + 1, cj = int(clamp(y0 / cell, 0, world.n - 1)), cf = int(clamp(y1 / cell, 0, world.n - 1)) + 1;
     for (int j = cj; j < cf; ++j) for (int from = ci; from < ce; from += 8) {
@@ -1527,6 +1704,14 @@ void prop(Prop p, Vec at, Vec f, Vec u, float light) {
     drawMesh(props[p], uint32_t(256 * clamp(light, 0, 1)), 9, atNight ? glowAt(at.x, at.y) : 0);
     loadMatrix(view);
 }
+
+void piece(Prop p, Vec at, Vec x, Vec y, Vec z, float light) {
+    loadMatrix(view, x, y, z, at);
+    drawMesh(props[p], uint32_t(256 * clamp(light, 0, 1)));
+    loadMatrix(view);
+}
+
+void glow(Vec at, float size, uint32_t color) { billboard(M_GLOW, at, size, color); }
 
 void line(Vec a, Vec b, float width, uint32_t color) { segment(M_PLAIN, a, b, width, color, color); }
 
@@ -1670,6 +1855,7 @@ void frame(const Game &g) {
             uint32_t c = seen[k].j * N + seen[k].i;
             collectPlants(world.first[c], smallFrom[c], false);
         }
+        coverMound();
         coverEnd();
         for (int k = 0; k < candidateCount; ++k) drawPlant(candidates[k]);
 
@@ -1679,6 +1865,7 @@ void frame(const Game &g) {
             Vec lo{seen[k].i * s, seen[k].j * s, fmaxf(t.lo, -1)};
             Vec hi{lo.x + s, lo.y + s, fmaxf(t.hi, .2f)};
             bool ground = coveredBox(lo, hi);
+            if (const Mound *m = world.mound) ground |= lo.x > m->x - m->base + 3 && hi.x < m->x + m->base - 3 && lo.y > m->y - m->base + 3 && hi.y < m->y + m->base - 3;
             if (!ground) drawTile(seen[k].i, seen[k].j);
             if (seen[k].d < 60 + s * .72f && !(ground && coveredBox(lo - Vec{2, 2, 0}, hi + Vec{2, 2, 4}))) {
                 uint32_t c = seen[k].j * N + seen[k].i;
@@ -1695,9 +1882,10 @@ void frame(const Game &g) {
         drawSky(g.time);
         using namespace story;
         if (atNight) { drawHomes(); drawTraps(g); }
-        else drawSea(g.time);
+        else if (g.act == Game::BAY) drawSea(g.time);
         if (g.act == Game::NIGHT || g.stage == night::FALL) drawHeli(g);
-        const bool bay = !g.prologue();
+        const bool vale = g.act == Game::VALLEY, bay = !g.prologue() && !vale;
+        if (vale) drawValley(g);
         Vec w{WRECK.x, WRECK.y, world.height(WRECK.x, WRECK.y) - .12f};
         if (bay && visible(w, 14) && flat(w, view.o) < 150) place(wreck, w, WRECK_YAW, 1, 256);
         if (bay && g.goal <= GET_RIFLE && flat(RIFLE, view.o) < 60) {
@@ -1711,25 +1899,27 @@ void frame(const Game &g) {
 
         mark(SKY);
         for (const Soldier &m : g.squad) if (m.active && (m.ride || flat(m.pos, view.o) < air.far)) drawSoldier(m, g.time, g.heli);
-        if (atNight) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far) drawSoldier(m, g.time, g.heli);
+        if (atNight || vale) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far) drawSoldier(m, g.time, g.heli);
 
-        for (const Dino &d : g.dino) if (bay && d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
+        for (const Dino &d : g.dino) if ((bay || vale) && d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
         mark(FIGURES);
         for (const Puff &p : g.puff) if (p.age < p.life) {
             float k = p.age / p.life;
             billboard(M_SMOKE, p.pos, p.size * (.4f + 1.5f * k), uint32_t((1 - k) * clamp(k * 6, 0, 1) * 215) << 24 | (atNight ? warmed(tinted(p.color, {120, 130, 150}), glowAt(p.pos.x, p.pos.y) * .4f) & 0xffffff : p.color & 0xffffff), p.pos.x * 3 + k);
         }
         if (atNight) { drawWarfare(g); drawTear(g); }
+        else if (vale) { drawWarfare(g); drawShafts(g); drawRift(g); }
         else if (bay) drawRift(g);
 
         if (g.screen == Game::PLAY) {
             if (g.stage == night::FLY || g.stage == night::HIT) { if (atNight) drawGun(g); }
-            else if (g.stage != night::FALL) drawRifle(g);
+            else if (g.stage != night::FALL) { if (g.me.bow) drawBow(g); else drawRifle(g); }
             hud(g);
         }
         if (g.screen == Game::TITLE) {
             text(320, 84, "SPALTZEIT", 0xfffff0c8, 2.6f, true);
             text(320, 156, "Vietnam, 1968", 0xffffffff, .9f, true);
+            text(320, 342, g.pick == 2 ? "<  Kapitel 2: Die Pyramide  >" : "<  Kapitel 1: Der Spalt  >", 0xffffffff, .9f, true);
             if (sinf(g.time * 3) > -.4f) text(320, 392, "START drücken", 0xffffe8a0, 1, true);
         }
         if (g.screen == Game::FALLEN) {
@@ -1752,8 +1942,8 @@ void frame(const Game &g) {
     if (adapt) ease = clamp(ease + (stats.buildUs > 28000 ? -.05f : stats.buildUs < 23000 ? .01f : 0), .5f, 1);
 }
 
-static const char *const TEXTURES[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "ruiz", "rifle", "billboard", "smoke", "glow", "rift", "font", "foliage2", "shadow", "enemy", "hands", "things", "m60", "ak", "fire",
-        "head_whitlock", "head_ruiz", "head_kowalski", "head_dale", "head_miller", "head_enemy_a", "head_enemy_b"};
+static const char *const TEXTURES[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "ruiz", "rifle", "billboard", "smoke", "glow", "rift", "font", "foliage2", "shadow", "enemy", "hands", "things", "m60", "ak", "fire", "stone", "warrior", "warrior2", "priest",
+        "head_whitlock", "head_ruiz", "head_kowalski", "head_dale", "head_miller", "head_enemy_a", "head_enemy_b", "head_warrior_a", "head_warrior_b", "head_priest"};
 
 // Texturen kommen einzeln vorbei, auf dem Weg von der Disc in den Texturspeicher
 bool pass(const char *name, const uint8_t *d, size_t size) {
@@ -1784,7 +1974,8 @@ static void bindTextures() {
     static const Desc desc[M_COUNT] = {
         {0, T_GROUND, FOG}, {0, T_GRASS, FOG}, {0, T_ROCK, FOG}, {0, T_BARK, FOG}, {0, T_METAL, FOG}, {0, T_RAPTOR, FOG}, {0, T_LONGNECK, FOG}, {0, T_TYRANT, FOG}, {0, T_SOLDIER, FOG}, {0, T_RUIZ, FOG}, {0, T_RIFLE, FOG},
         {0, T_ENEMY, FOG}, {0, T_HANDS, FOG}, {0, T_THINGS, FOG}, {0, T_M60, FOG}, {0, T_AK, FOG},
-        {0, T_HEAD + 0, FOG}, {0, T_HEAD + 1, FOG}, {0, T_HEAD + 2, FOG}, {0, T_HEAD + 3, FOG}, {0, T_HEAD + 4, FOG}, {0, T_HEAD + 5, FOG}, {0, T_HEAD + 6, FOG},
+        {0, T_STONE, FOG}, {0, T_WARRIOR, FOG}, {0, T_WARRIOR2, FOG}, {0, T_PRIEST, FOG},
+        {0, T_HEAD + 0, FOG}, {0, T_HEAD + 1, FOG}, {0, T_HEAD + 2, FOG}, {0, T_HEAD + 3, FOG}, {0, T_HEAD + 4, FOG}, {0, T_HEAD + 5, FOG}, {0, T_HEAD + 6, FOG}, {0, T_HEAD + 7, FOG}, {0, T_HEAD + 8, FOG}, {0, T_HEAD + 9, FOG},
         {0, -1, FOG}, {0, -1, NOFOG}, {0, T_WATER, FOG},
         {1, T_FOLIAGE, FOG}, {1, T_BILLBOARD, FOG}, {1, T_FOLIAGE2, FOG},
         {2, T_GRASS, FOG}, {2, T_ROCK, FOG}, {2, T_SHADOW, FOG | NOWRITE},
@@ -1851,10 +2042,26 @@ static void openMeshes() {
         {&broadleaf, "broadleaf.msh"},
         {&shrub, "shrub.msh"},
         {&logMesh, "log.msh"},
+        {&sites[valley::TENT][0], "tent0.msh"}, {&sites[valley::TENT][1], "tent1.msh"},
+        {&sites[valley::TOTEM][0], "totem0.msh"}, {&sites[valley::TOTEM][1], "totem1.msh"},
+        {&sites[valley::FIREPLACE][0], "logs0.msh"},
+        {&sites[valley::BASKET][0], "basket0.msh"}, {&sites[valley::BASKET][1], "basket1.msh"},
+        {&sites[valley::COLUMN][0], "column0.msh"}, {&sites[valley::COLUMN][1], "column1.msh"},
+        {&sites[valley::FACESTONE][0], "face0.msh"}, {&sites[valley::FACESTONE][1], "face1.msh"},
+        {&sites[valley::SKULLS][0], "skulls0.msh"}, {&sites[valley::SKULLS][1], "skulls1.msh"},
+        {&sites[valley::PILLAR][0], "pillar.msh"},
+        {&pyramid[0], "pyr_s.msh"}, {&pyramid[1], "pyr_e.msh"}, {&pyramid[2], "pyr_n.msh"}, {&pyramid[3], "pyr_w.msh"},
+        {&stairs[0], "stairs0.msh"}, {&stairs[1], "stairs1.msh"}, {&gate, "gate.msh"},
+        {&props[P_BOW], "bow0.msh"}, {&props[P_BOW_FAR], "bow1.msh"},
+        {&props[P_ARROW], "arrow0.msh"}, {&props[P_ARROW_FAR], "arrow1.msh"},
+        {&props[P_SPEAR], "spear0.msh"}, {&props[P_SPEAR_FAR], "spear1.msh"},
+        {&props[P_QUIVER], "quiver0.msh"}, {&props[P_FEATHER], "feather0.msh"},
+        {&props[P_HEADDRESS], "headdress0.msh"}, {&props[P_HEADDRESS_FAR], "headdress1.msh"},
+        {&props[P_BOW_L], "bow_l.msh"}, {&props[P_NOCK_R], "nock_r.msh"},
     };
     for (auto &m : all) if (!openMesh(*m.mesh, m.name)) *m.mesh = Mesh{};
-    static const char *const rigs[G_COUNT] = {"raptor.skn", "tyrant.skn", "longneck.skn", "soldier.skn", "enemy.skn",
-        "head_whitlock.skn", "head_ruiz.skn", "head_kowalski.skn", "head_dale.skn", "head_miller.skn", "head_enemy_a.skn", "head_enemy_b.skn"};
+    static const char *const rigs[G_COUNT] = {"raptor.skn", "tyrant.skn", "longneck.skn", "soldier.skn", "enemy.skn", "warrior.skn", "priest.skn",
+        "head_whitlock.skn", "head_ruiz.skn", "head_kowalski.skn", "head_dale.skn", "head_miller.skn", "head_enemy_a.skn", "head_enemy_b.skn", "head_warrior_a.skn", "head_warrior_b.skn", "head_priest.skn"};
     for (int k = 0; k < G_COUNT; ++k) {
         if (heldRig[k]) continue;
         if (!openRig(rig[k], rigs[k])) rig[k] = Rig{};

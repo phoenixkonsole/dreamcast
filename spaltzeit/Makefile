@@ -3,7 +3,7 @@
 #   make          build/spaltzeit/spaltzeit.elf (KallistiOS-Umgebung nötig)
 #   make tour     dasselbe mit festen Ansichten für Bilder und Messungen
 #   make offen    Rundreise ohne Verdeckung, zum Bildvergleich
-#   make pilot    dasselbe mit Testspieler, für den Lauf in Flycast
+#   make pilot    das Spiel mit Testspieler, für den Lauf in Flycast; mit KAP=2 ab Kapitel 2
 # Das Spiel liest seine Pakete von der Disc (scripts/make-disc.sh). Rundreise und
 # offen tragen sie bei sich, mit KAP=2 die von Kapitel 2.
 #   make test     spielt das Kapitel auf dem PC durch
@@ -20,7 +20,7 @@ FLAGS := -std=gnu++20 -O2 -ffast-math $(if $(KOS_BASE),-mfsrra -mfsca) -Wall -We
 all: $(OUT)/spaltzeit.elf
 tour: $(OUT)/tour$(KAP).elf
 offen: $(OUT)/offen$(KAP).elf
-pilot: $(OUT)/pilot.elf
+pilot: $(OUT)/pilot$(KAP).elf
 assets: $(PK)/gemein.pak
 
 $(RD)/world.bin: tools/make_assets.py $(wildcard art/* art/sfx/*)
@@ -30,8 +30,8 @@ $(RD)/world.bin: tools/make_assets.py $(wildcard art/* art/sfx/*)
 $(RD)/night.bin: tools/make_night.py src/night.h $(RD)/world.bin
 	python3 tools/make_night.py $(RD)
 
-$(RD)/valley.bin: tools/make_valley.py src/valley.h $(RD)/world.bin
-	python3 tools/make_valley.py $(RD)
+$(RD)/valley.bin: tools/make_valley.py tools/make_pyramid.py src/valley.h $(RD)/world.bin
+	python3 tools/make_pyramid.py $(RD) & python3 tools/make_valley.py $(RD) && wait $$!
 
 $(PK)/gemein.pak: tools/make_packs.py $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin
 	python3 tools/make_packs.py $(RD) $(PK)
@@ -60,19 +60,19 @@ $(OUT)/main-tour%.o: src/main.cpp $(HDR)
 $(OUT)/main-offen%.o: src/main.cpp $(HDR)
 	kos-c++ $(FLAGS) -O1 -DTOUR=$* $(if $(VIEW),-DVIEW='"$(VIEW)"') -DOFFEN -c $< -o $@
 
-$(OUT)/main-pilot.o: src/main.cpp $(HDR) tests/pilot.h
-	kos-c++ $(FLAGS) -DPILOT -c $< -o $@
+$(OUT)/main-pilot%.o: src/main.cpp $(HDR) tests/pilot.h
+	kos-c++ $(FLAGS) -DPILOT=$* -c $< -o $@
 
 $(OUT)/spaltzeit.elf: $(OBJ) $(OUT)/start.o | $(PK)/gemein.pak
 	kos-c++ -o $@ $^ -lm
 	sh-elf-size $@
-$(OUT)/pilot.elf: $(OUT)/main-pilot.o $(REST) $(OUT)/start.o
+$(OUT)/pilot%.elf: $(OUT)/main-pilot%.o $(REST) $(OUT)/start.o
 	kos-c++ -o $@ $^ -lm
 $(OUT)/tour%.elf: $(OUT)/main-tour%.o $(REST) $(OUT)/start-rd.o $(OUT)/romdisk%.o
 	kos-c++ -o $@ $^ -lm
 $(OUT)/offen%.elf: $(OUT)/main-offen%.o $(REST) $(OUT)/start-rd.o $(OUT)/romdisk%.o
 	kos-c++ -o $@ $^ -lm
-.PRECIOUS: $(OUT)/romdisk%.o $(OUT)/main-tour%.o $(OUT)/main-offen%.o
+.PRECIOUS: $(OUT)/main-pilot%.o $(OUT)/romdisk%.o $(OUT)/main-tour%.o $(OUT)/main-offen%.o
 
 # Beide Kapitel zugleich, die Ausgabe von Kapitel 2 folgt am Ende
 test: $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin

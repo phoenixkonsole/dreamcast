@@ -53,6 +53,7 @@ constexpr Card INTRO[] = {
 constexpr Card OUTRO[] = {
     {"Ein Sturz durch weißes Licht.\nDann Schnee im Gesicht."},
     {"Hörner. Stahl.\nZwei Heere auf dem Eis,\nund wir genau dazwischen."},
+    {"Vorlagen in Kapitel 2 (CC BY 4.0, verändert):\nGeorgia.Perry, jesusmolina, naomimoore, flioink,\nrankinstudio, scrampunk, Amarveer, koss2712,\nTactical_Beard, den4ik4irik, Abimael Gonzalez"},
     {"SPALTZEIT\nEnde von Kapitel 2"},
 };
 constexpr Line DRUMS{"Sgt. Whitlock", "Trommeln. Hier leben Menschen. Halt den Kopf unten, Brandt."};

@@ -19,12 +19,12 @@ können sich ändern.
 
 ## Die Kapitel
 
-**2 Die Pyramide.** Hinter der Schlucht lebt ein feindliches Volk zwischen den
-Dinosauriern. Die Munition geht zu Ende, der erste Bogen kommt ins Spiel. Der
-Hohepriester hütet auf der Spitze einer Pyramide einen zweiten Spalt. Er führt
-ins Mittelalter. *Vorschlag:* Schleichen im Dorf, Aufstieg über die Stufen unter
-Beschuss, Kampf mit dem Priester auf der Plattform. Das Volk wird frei erfunden
-und keiner wirklichen Kultur nachgebaut.
+**2 Die Pyramide (spielbar).** Hinter der Schlucht lebt ein feindliches Volk
+zwischen den Dinosauriern. Die Munition geht zu Ende, der erste Bogen kommt ins
+Spiel: Überfall der Jäger, Schleichen im Dorf, Aufstieg über die Treppe unter
+Beschuss. Der Hohepriester hütet auf der Spitze einer Pyramide einen zweiten
+Spalt, der ihn schützt. Er führt ins Mittelalter. Das Volk ist frei erfunden und
+keiner wirklichen Kultur nachgebaut.
 
 **3 Das Eis.** Man landet mitten in einer Schlacht zweier Könige auf Eis und
 Schnee und entscheidet sich für Artus. Nahkampf ist neu: zuschlagen, parieren,
@@ -64,15 +64,13 @@ vor. Namen, Figuren und Formen sind eigene.
 
 ## Was die Technik dafür braucht
 
-1. **Kapitel von der Disc laden.** Programm und Daten belegen heute rund 12 der
-   16 MB, frei sind 0,24 MB Texturspeicher. Jedes Kapitel bekommt deshalb ein
-   eigenes Datenpaket; geladen wird im Spalt. Das ist der erste Schritt, ohne
-   ihn passt kein weiteres Kapitel.
+1. **Kapitel von der Disc laden.** Erledigt: ein gemeinsames Paket und eins je
+   Kapitel, Laden dauert in Flycast gut zwei Sekunden.
 2. **Speichern** auf der Memory Card, denn das Spiel wird lang.
-3. **Waffen verallgemeinern:** Bogen (spannen, Fallkurve), Nahkampf, langsames
+3. **Waffen verallgemeinern:** Der Bogen ist da (spannen, Fallkurve); es fehlen Nahkampf, langsames
    Nachladen, Energiewaffen.
-4. **Gegner verallgemeinern:** heute gibt es Schützen und Raubtiere. Dazu kommen
-   Nahkämpfer, Bogenschützen, Anführer, Maschinen.
+4. **Gegner verallgemeinern:** heute gibt es Gewehr- und Bogenschützen,
+   Speerkämpfer, einen Anführer und Raubtiere. Dazu kommen Ritter und Maschinen.
 5. **Viele Figuren:** Für die Schlachten braucht es Bilder statt Modelle in der
    Ferne, wie schon bei den Pflanzen.
 

@@ -51,6 +51,7 @@ void Game::travel(Act a) {
     } else if (a == VALLEY) {
         static constexpr float half[][3] = {{2.3f, 1.4f, 2.0f}, {.35f, .35f, 3.2f}, {.7f, .7f, .4f}, {.3f, .3f, .6f}, {.5f, .5f, 1.5f}, {.75f, .75f, 1.5f}, {.8f, .8f, .6f}, {.6f, .6f, 3.4f}};
         for (const valley::Site &s : valley::SITES) add(s.x, s.y, s.yaw, half[s.kind][0], half[s.kind][1], half[s.kind][2]);
+        for (float x : {-3.5f, 3.5f}) add(valley::RIFT.x + x, valley::RIFT.y, 0, .8f, .85f, 8);       // Tor auf der Spitze
         world.mound = &valley::PYRAMID;
     } else add(WRECK.x, WRECK.y, WRECK_YAW, 2.9f, 1.2f, 2.3f);
     world.blocks = block[a];

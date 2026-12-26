@@ -43,8 +43,27 @@ Boden, stirbt aber nicht. In der Nähe des großen Räubers schießt er nicht.
 
 Nach dem Tod geht es am Anfang des Abschnitts weiter.
 
+## Kapitel 2: Die Pyramide
+
+1. Mit dem letzten Magazin den Trommeln nach
+2. Jäger mit Pfeil und Speer überfallen den Trupp
+3. Am Feuer den ersten Bogen nehmen
+4. Durch das Dorf: geduckt im Gras unbemerkt bleiben oder kämpfen
+5. Die Treppe der Pyramide hinauf, unter Beschuss von den Absätzen
+6. Der Hohepriester. Zweimal schützt ihn der Spalt, dann ruft er Krieger; erst
+   wenn sie fallen, ist er wieder verwundbar
+7. Durch den zweiten Spalt, ins Mittelalter (Kapitel 3 gibt es noch nicht)
+
+Der Bogen spannt sich, solange R gedrückt ist, und schießt beim Loslassen. Ein
+voll gespannter Pfeil fliegt weiter und trifft härter, er fällt aber auf dem
+Weg. Pfeile, die im Boden stecken, kann man wieder aufheben, volle Körbe geben
+neue. Volk, Bauten und Sprache sind erfunden und keiner Kultur nachgebaut.
+
+Kapitel 2 schließt an Kapitel 1 an oder startet vom Titelbild (links/rechts).
+Der Testspieler braucht zwei bis drei Minuten.
+
 Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
-[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1.
+[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel, Kapitel 1 und 2.
 
 ## Steuerung
 
@@ -52,7 +71,7 @@ Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
 |---|---|
 | Stick | Umsehen |
 | Y / A / X / B | vor / zurück / links / rechts |
-| R / L | schießen / zielen, auch am Maschinengewehr |
+| R / L | schießen / zielen, auch am Maschinengewehr; Bogen: R halten spannt, loslassen schießt |
 | Steuerkreuz unten | ducken und aufstehen |
 | Steuerkreuz oben | springen |
 | Steuerkreuz links | laufen an und aus |
@@ -66,11 +85,15 @@ scripts/setup-toolchain.sh                # einmal, aus dem Hauptordner
 source ~/kallistios/environ.sh
 make -C spaltzeit                         # build/spaltzeit/spaltzeit.elf
 spaltzeit/scripts/make-disc.sh            # build/spaltzeit/disc/disc.gdi
-make -C spaltzeit test                    # spielt das Kapitel auf dem PC durch
-make -C spaltzeit tour && spaltzeit/scripts/shots.py build/spaltzeit/tour.elf bilder/
+make -C spaltzeit test                    # spielt beide Kapitel auf dem PC durch
+make -C spaltzeit tour && spaltzeit/scripts/shots.py build/spaltzeit/tour1.elf bilder/
+make -C spaltzeit tour KAP=2 VIEW=tal,dorf2 && spaltzeit/scripts/shots.py build/spaltzeit/tour2.elf bilder/ tal dorf2
+make -C spaltzeit pilot KAP=2 && spaltzeit/scripts/make-disc.sh probe build/spaltzeit/pilot2.elf
 ```
 
-Flycast startet das GDI oder die ELF-Datei direkt.
+Flycast startet das GDI. Das Spiel liest seine Daten von der Disc, die
+ELF-Datei allein genügt nicht: `make_packs.py` baut ein gemeinsames Paket und
+eins je Kapitel, geladen wird beim Kapitelwechsel.
 
 ## Aufbau
 
@@ -84,6 +107,11 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 | `tools/import_hands.py`, `grasp.py` | Legt die Hände an die Waffen: Handteller anfahren, dann jedes Fingerglied schließen, bis es aufliegt |
 | `tools/import_sounds.py` | Schneidet freie Aufnahmen zu (`art/sfx/`), sie ersetzen errechnete Töne |
 | `tools/make_night.py` | Karte des Vorspiels, liest Pfad, Dorf und Flugroute aus `src/night.h` |
+| `tools/make_valley.py` | Karte von Kapitel 2, liest Orte und Pfad aus `src/valley.h` |
+| `tools/make_pyramid.py` | Pyramide mit Treppe und Tor, Mauerwerk, eingerechnetes Licht |
+| `tools/import_warriors.py` | Krieger und Hohepriester aus den Daten von MakeHuman, samt Rock, Umhang und Bemalung |
+| `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
+| `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
 | `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |
 | `src/story.h` | Orte, Ziele und alle Texte |
 | `src/world.*` | Höhenfeld, Hindernisse, Deckung |
@@ -110,9 +138,9 @@ Für den Dschungel gibt es einen Messlauf: Der Testspieler rennt den Weg, jedes
 Bild zählt, die Zeit steht nach Teilen des Bildes aufgeschlüsselt im Protokoll.
 
 ```sh
-rm -f ../build/spaltzeit/main-tour.o
+rm -f ../build/spaltzeit/main-tour1.o
 make tour VIEW=lauf1,lauf2     # Fluchtweg bei Nacht, Pfad in der Bucht
-python3 scripts/shots.py ../build/spaltzeit/tour.elf bilder lauf1 lauf2
+python3 scripts/shots.py ../build/spaltzeit/tour1.elf bilder lauf1 lauf2
 grep lauf bilder/flycast.log
 ```
 
@@ -146,8 +174,8 @@ der Vergleich mit einer Fassung ohne Verdeckung, der überall 0 melden muss:
 
 ```sh
 make tour offen
-python3 scripts/shots.py ../build/spaltzeit/tour.elf bilder
-python3 scripts/shots.py ../build/spaltzeit/offen.elf bilder-offen
+python3 scripts/shots.py ../build/spaltzeit/tour1.elf bilder
+python3 scripts/shots.py ../build/spaltzeit/offen1.elf bilder-offen
 python3 scripts/compare.py bilder bilder-offen unterschiede
 ```
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Startet ein Programm in Flycast und fotografiert jede Ansicht der Rundreise.
 
-    spaltzeit/scripts/shots.py build/spaltzeit/tour.elf bilder/ [Ansicht ...]
+    spaltzeit/scripts/shots.py build/spaltzeit/tour1.elf bilder/ [Ansicht ...]
 
 FLYCAST nennt den Emulator (Standard scripts/flycast-flatpak.sh). Braucht Xvfb
 und Pillow. Der Lauf endet, sobald alle Ansichten da sind.

@@ -3,7 +3,7 @@
 SPALTZEIT nutzt freie 3D-Modelle und Fotos. Alles in `art/` stammt daraus und
 wurde **verändert**: vereinfacht, umgefärbt, neu texturiert, an ein eigenes
 Skelett gebunden, in Posen gebracht oder zugeschnitten (`tools/import_models.py`,
-`import_heads.py`, `import_hands.py`, `import_nature.py`, `import_sounds.py`). Wer das Spiel weitergibt, muss diese Liste
+`import_heads.py`, `import_warriors.py`, `import_hands.py`, `import_nature.py`, `import_sounds.py`). Wer das Spiel weitergibt, muss diese Liste
 beilegen. Sie steht gekürzt auch im Spiel.
 
 Die Urheber haben mit diesem Projekt nichts zu tun und unterstützen es nicht.
@@ -33,6 +33,17 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Bananenblatt | [Tropical plant](https://sketchfab.com/3d-models/tropical-plant-7365d3fc0eb148028c751364dd172952) | [adam127](https://sketchfab.com/adam127) |
 | Fensterblatt im Strauch | [Tropical Plant](https://sketchfab.com/3d-models/tropical-plant-3ee280726f1f496e9b2377d43b4cbb2d) | [alint](https://sketchfab.com/alint) |
 | Taroblatt im Strauch | [Taro](https://sketchfab.com/3d-models/taro-3c9390ddb8c04387afa22241ada26a7b) | [The_Structure_World](https://sketchfab.com/The_Structure_World) |
+| Bogen, Pfeil, Köcher | [Tribal Basic Bow](https://sketchfab.com/3d-models/tribal-basic-bow-1cff6d62c1774c2d8185f4a75ad06c3a) | [Georgia.Perry](https://sketchfab.com/Georgia.Perry) |
+| Speer und Stab | [Prehistoric Spear - Artifatcs Low Poly](https://sketchfab.com/3d-models/prehistoric-spear-artifatcs-low-poly-93114e93ffb343d1a835c6ac8e699957) | [jesusmolina](https://sketchfab.com/jesusmolina) |
+| Zelt | [Paleolithic Animal Hide Tent](https://sketchfab.com/3d-models/paleolithic-animal-hide-tent-080f7ff0eeb04e1dbc800c4fa02e66f3) | [naomimoore](https://sketchfab.com/naomimoore) |
+| Steinfigur im Dorf | [Totem](https://sketchfab.com/3d-models/totem-488f3ba0bed64acdb30360267227b6fa) | [flioink](https://sketchfab.com/flioink) |
+| Schädel des Hohepriesters | [Juvenile Teratophoneus curriei](https://sketchfab.com/3d-models/juvenile-teratophoneus-curriei-2d7c4e880c2e45289ebbade3ec479979) | [rankinstudio](https://sketchfab.com/rankinstudio) |
+| Steingesicht | [Stoneface Cube Ornament](https://sketchfab.com/3d-models/stoneface-cube-ornament-free-download-a0af6e81908b4913a713629b681f50fc) | [scrampunk](https://sketchfab.com/scrampunk) |
+| Feuersäule | [Stone Column Brazier](https://sketchfab.com/3d-models/stone-column-brazier-c820670f8cc64049878c89f2a668e78b) | [Amarveer](https://sketchfab.com/amarveer) |
+| Korb | [Wicker Basket Pack](https://sketchfab.com/3d-models/wicker-basket-pack-0783e48c8c71463582f4e0a4535aef9a) | [koss2712](https://sketchfab.com/koss2712) |
+| Holz der Feuerstellen | [Campfire](https://sketchfab.com/3d-models/campfire-fb573067b02f49e193e293b6112e7712) | [Tactical_Beard](https://sketchfab.com/Tactical_Beard) |
+| Federn | [Bird feathers atlas](https://sketchfab.com/3d-models/bird-feathers-atlas-3251932626ff424889c2a1c9479e1e13) | [den4ik4irik](https://sketchfab.com/den4ik4irik) |
+| Schädelhaufen | [Pile of Skulls](https://sketchfab.com/3d-models/pile-of-skulls-11d46d32494c44218a55192adc067e57) | [Abimael Gonzalez](https://sketchfab.com/abimaelgonzalez) |
 
 Bezogen über [Objaverse](https://huggingface.co/datasets/allenai/objaverse),
 das die Dateien samt Lizenzangabe von Sketchfab führt.
@@ -44,7 +55,7 @@ Von [Poly Haven](https://polyhaven.com): die Flächen `coast_sand_01`,
 Blätter und Gräser aus `island_tree_02` und `grass_bermuda_01`.
 
 Von [MakeHuman](http://www.makehumancommunity.org): Grundform, Formziele, Haut und
-Brauen der Köpfe (`makehuman_system_assets_cc0`, `mpfb` 2.0.6; Copyright der
+Brauen der Köpfe sowie Körper, Haut und Rock der Krieger und des Hohepriesters (`makehuman_system_assets_cc0`, `mpfb` 2.0.6; Copyright der
 Vorlagen Data Collection AB, Joel Palmius, Jonas Hauquier, freigegeben als CC0).
 
 Von [OpenGameArt](https://opengameart.org), dort als CC0 angeboten: Schüsse aus
@@ -59,5 +70,5 @@ Von [OpenGameArt](https://opengameart.org), dort als CC0 angeboten: Schüsse aus
 
 DejaVu Sans Bold, [freie Lizenz](https://dejavu-fonts.github.io/License.html).
 
-Geschichte, Karten, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
+Geschichte, Karten, die Pyramide samt Mauerwerk, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
 Bewegungen, die übrigen Töne und das Programm sind eigene Arbeit.

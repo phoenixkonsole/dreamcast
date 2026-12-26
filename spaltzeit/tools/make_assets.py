@@ -473,6 +473,8 @@ def foliage(r):
 
 
 SHEET = {"huey": (0, 0, 512), "hut_a": (512, 0, 512), "hut_b": (0, 512, 512), "bunker": (512, 512, 256), "crate": (768, 512, 256), "pots": (512, 768, 256)}
+SHEET2 = {"tent": (0, 0, 512), "totem": (512, 0, 256), "face": (768, 0, 256), "column": (512, 256, 256), "basket": (768, 256, 256), "skulls": (0, 512, 256), "headdress": (256, 512, 256),
+          "bow": (512, 512, 256), "arrow": (768, 512, 128), "spear": (896, 512, 128), "logs": (768, 640, 128), "quiver": (896, 640, 128), "feather": (512, 768, 128)}      # Kapitel 2
 
 
 def figures():
@@ -514,11 +516,22 @@ def figures():
             a = a * (1 - pale) + np.array((.34, .36, .25) if name == "huey" else (.50, .40, .26)) * pale * (.6 + .5 * a.mean(2, keepdims=True))
         sheet.paste(rgb(a).resize((n, n), Image.LANCZOS), (x, y))
     texture("things", sheet, 0, vq=True)
+    sheet = Image.new("RGB", (1024, 1024), (90, 76, 58))
+    for name, (x, y, n) in SHEET2.items():
+        a = grade(name, 1.0, 1.15)
+        if name == "face":                             # wie der Stein der Pyramide
+            a = a.mean(2, keepdims=True) * np.array((1.15, 1.02, .80))
+        if name == "totem":
+            a = a * np.array((1.9, 1.6, 1.25))
+        sheet.paste(rgb(a).resize((n, n), Image.LANCZOS), (x, y))
+    texture("things2", sheet, 0, vq=True)
+    for name in ("warrior", "warrior2", "priest"):
+        texture(name, rgb(grade(name, .88, 1.3)), 0, vq=True)
     for f in [*ART.glob("*.skn"), *ART.glob("*.msh")]:
         d = f.read_bytes()
         name = f.stem if f.stem == "m60" else f.stem.rstrip("01")
-        if name in SHEET:
-            x, y, n = SHEET[name]
+        if name in SHEET or name in SHEET2:
+            x, y, n = {**SHEET, **SHEET2}[name]
             d = bytearray(d)
             count, = struct.unpack_from("<I", d, 16)
             v = np.frombuffer(d, "<f4", count * 6, 24).reshape(-1, 6)
@@ -1128,6 +1141,36 @@ def sounds():
     save("whoosh", band(r.standard_normal(len(t)), 250, 3000) * np.exp(-((t - .3) / .2) ** 2) + .5 * band(r.standard_normal(len(t)), 80, 400) * np.exp(-t * 3), .8)
     t = T(.35)
     save("snap", band(r.standard_normal(len(t)), 700, 4500) * np.exp(-t * 60) + band(r.standard_normal(len(t)), 300, 1400) * np.exp(-np.maximum(t - .12, 0) * 25) * (t > .12) * .9)
+    # Kapitel 2
+    t = T(.5)
+    save("bowshot", np.sin(2 * np.pi * np.cumsum(150 - 90 * np.minimum(t * 6, 1)) / rate) * np.exp(-t * 16) + .8 * band(r.standard_normal(len(t)), 500, 3200) * np.exp(-t * 11) * np.minimum(t * 90, 1), .8)
+    t = T(.28)
+    save("thunk", band(r.standard_normal(len(t)), 90, 700) * 3 * np.exp(-t * 34) + np.sin(2 * np.pi * 190 * t) * np.exp(-t * 26) + .2 * np.sin(2 * np.pi * 47 * t) * np.exp(-t * 9), .8)
+    t = T(.8)
+    cry = sum(voice((205 + d + 150 * np.sin(np.pi * np.minimum(t / .55, 1))) * (1 + .02 * np.sin(t * 37 + d)), .35, t, 14, .3) for d in (0, 23, -31))
+    save("shout", cry * np.minimum(t * 18, 1) * np.minimum((.8 - t) * 5, 1))
+    t = T(2.8)
+    syll = np.abs(np.sin(np.pi * t / .47)) ** .6 * (.6 + .4 * (np.floor(t / .47) % 3 != 1))
+    notes = np.array([92, 92, 104, 82, 92, 70])[np.minimum((t / .47).astype(int), 5)]
+    low = sum(voice(notes * m * (1 + .012 * np.sin(t * 29 + m)), .12, t, 22, .25) * w for m, w in ((1, 1), (.5, .9), (1.5, .35)))
+    low += .5 * np.roll(low, rate // 7) + .3 * np.roll(low, rate // 4)      # Hall
+    save("chant", low * syll * np.minimum(t * 12, 1) * np.minimum((2.8 - t) * 3, 1))
+    t = T(.7)
+    crack = band(r.standard_normal(len(t)), 600, 4800) * (r.random(len(t) // 60 + 1)[(np.arange(len(t)) // 60)] > .55)
+    save("bolts", crack * np.exp(-t * 6) + np.sin(2 * np.pi * np.cumsum(900 * np.exp(-t * 5) + 90) / rate) * np.exp(-t * 6), .8)
+    t = T(.9)
+    save("tearing", (band(r.standard_normal(len(t)), 250, 4200) * (.5 + .5 * np.sin(2 * np.pi * (26 + 60 * t) * t)) + np.sin(2 * np.pi * np.cumsum(120 + 900 * t ** 2) / rate) * .5) * np.minimum(t * 9, 1) * np.minimum((.9 - t) * 6, 1))
+    n = int(rate * 3.2)                                  # Trommeln: vier Takte, in sich geschlossen
+    drums = np.zeros(n)
+    for b in range(32):
+        hit = {0: 1, 3: .5, 4: .8, 6: .45, 7: .6}.get(b % 8, 0) * (1.15 if b % 16 == 0 else 1)
+        for f, l, w in (((58, .5, hit),) if b % 8 in (0, 4) else ((104, .25, hit),)):
+            if not w:
+                continue
+            q = T(l)
+            s = (np.sin(2 * np.pi * np.cumsum(f * (1 + .7 * np.exp(-q * 40))) / rate) * np.exp(-q * (9 if f < 80 else 17)) + .25 * band(r.standard_normal(len(q)), 150, 1500) * np.exp(-q * 60)) * w
+            drums[(b * n // 32 + np.arange(len(q))) % n] += s
+    save("drums", drums + .25 * np.roll(drums, rate // 5), .85)
     n = rate * 12 // 11                                  # Rotor: zwölf Schläge, nahtlos
     t = np.arange(n) / rate
     beat = (t * 11) % 1

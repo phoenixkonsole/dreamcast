@@ -46,6 +46,7 @@ struct Soldier {
     // Kapitel 2
     enum Kind : uint8_t { RIFLEMAN, ARCHER, SPEAR, PRIEST } kind = RIFLEMAN;
     uint8_t group = 0;
+    float watch = 0;                    // Blickrichtung auf Wache
     bool fight = false, struck = false;
     float alert = 0, draw = 0, swing = 0;       // 0..1: bemerkt, Bogen oder Speer gespannt, Stoß oder Zauber
 };

@@ -20,7 +20,7 @@ sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
 cp build/spaltzeit/pakete/*.pak "$work/hd/"
 "$makeip" -f -g "SPALTZEIT" -c "HOMEBREW" "$work/IP.BIN" >/dev/null
 genisoimage -quiet -l -C 0,45000 -V SPALTZEIT -G "$work/IP.BIN" -o "$out/track03.iso" "$work/hd"
-echo "SPALTZEIT, Kapitel 1" > "$work/ld/README.TXT"
+echo "SPALTZEIT, Kapitel 1 und 2" > "$work/ld/README.TXT"
 cp spaltzeit/CREDITS.md "$work/ld/CREDITS.TXT"
 genisoimage -quiet -l -V SPALTZEIT -o "$out/track01.iso" "$work/ld"
 t1=$(( $(stat -c %s "$out/track01.iso") / 2048 ))

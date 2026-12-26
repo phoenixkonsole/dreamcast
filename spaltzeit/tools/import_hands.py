@@ -31,6 +31,12 @@ GRIPS = {
     "m60": dict(solid=[((.13, -.05, -.05), (.45, .05, .06)), ((-.03, -.03, -.13), (.05, .03, -.035)), ((-.12, -.05, -.05), (.12, .05, .06))],
                 r=dict(at=(-.012, -.012, -.078), dir=(.92, .10, -.14), back=(-.35, -1, .05), thumb=(.3, 1, -.1), fixed={1: (14, 40, 30)}, spread={1: -10}, elbow=(-.1, -.8, -1), shoulder=(-.44, -.10, -.10)),
                 l=dict(at=(.360, .030, -.028), dir=(.72, -.62, .22), back=(-.10, .85, -.75), thumb=(.1, -1, .5), elbow=(-.2, .5, -1), shoulder=(-.30, .34, -.10))),
+    # Bogen: die Linke umfasst den Griff. Die Rechte hat ihren eigenen Ursprung, die Kerbe des Pfeils an der Sehne.
+    "bow": dict(solid=[((-.1, -1, -.10), (.2, 1, .02))],
+                l=dict(at=(-.012, .012, -.045), dir=(.94, -.10, .12), back=(-.20, 1, .10), thumb=(.2, -1, .1), elbow=(-.1, .6, -1), shoulder=(-.60, .10, -.16))),
+    "nock": dict(points=[(x, y, z) for x in (-.004, .004) for y in (-.004, .004) for z in (-.12, .12)] + [(x, y, z) for x in (-.03, .12) for y in (-.006, .006) for z in (-.006, .006)],
+                 solid=[((-.02, -1, -1), (.02, 1, 1)), ((-.04, -1, -.01), (1, 1, .01))],
+                 r=dict(at=(-.040, -.022, -.012), dir=(.96, .22, .06), back=(-.10, -1, .12), thumb=(.2, 1, -.2), fixed={0: (10, 25, 20), 1: (14, 62, 48), 2: (16, 66, 50), 3: (20, 68, 50), 4: (34, 70, 50)}, elbow=(-.5, -1, .1), shoulder=(-.42, -.30, -.10))),
 }
 
 
@@ -201,7 +207,9 @@ def save(o, P, keep, name, count, others):
 
 
 def gun(name):
-    cfg = im.WEAPONS[name]
+    if "points" in GRIPS[name]:
+        return np.array(GRIPS[name]["points"], float), None
+    cfg = {**im.WEAPONS, **im.THINGS}[name]
     with bpy.data.libraries.load(str(OUT / f"{name}.blend")) as (a, b):
         b.objects = a.objects
     o = next(q for q in b.objects if q and q.type == "MESH")
@@ -216,10 +224,14 @@ if __name__ == "__main__":
     o, heads, P, W = load()
     cloth(o, W)
     for name, cfg in GRIPS.items():
+        if sys.argv[3:] and name not in sys.argv[3:]:
+            continue
         print(name)
         points, tree = gun(name)
         solid = Solid(points, cfg["solid"])
         for side in "RL":
+            if side.lower() not in cfg:
+                continue
             mine = split(o, W, side)
             q = arm(P, W, heads, side, mine, cfg[side.lower()], solid)
-            save(o, q, mine, f"{name}_{side.lower()}", 1500, [tree])
+            save(o, q, mine, f"{name}_{side.lower()}", 1500, [tree] if tree else [])

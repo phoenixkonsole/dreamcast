@@ -129,6 +129,9 @@ def build(name):
         if z < low + .02:
             h[i, 2] += .05 * math.sin(math.atan2(y, x) * 7) ** 2 * (1 if name == "warrior" else .5)
     skirt_id = {i: k for k, i in enumerate(rag)}
+    # Beine unter dem Rock weglassen, sonst stoßen sie beim Gehen durch
+    legs = lambda f: h[f[1], 2].max() < waist - .07 and h[f[1], 2].min() > low + (.16 if name == "warrior" else .09) and abs(h[f[1], 1]).max() < .34
+    body = [f for f in body if not legs(f)]
 
     # Punkte und Texturlage in ein Netz: Teil 0 Haut, 1 Rock, 2 Umhang
     P, F, UV, PART = [], [], [], []

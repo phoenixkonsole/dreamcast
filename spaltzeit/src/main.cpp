@@ -17,12 +17,13 @@
 
 namespace {
 Game game;
-sfxhnd_t sfx[SOUNDS], ambient, hum, rotor, blaze;
-int ambientChannel = -1, humChannel = -1, rotorChannel = -1, blazeChannel = -1;
+sfxhnd_t sfx[SOUNDS], ambient, hum, rotor, blaze, drum;
+int ambientChannel = -1, humChannel = -1, rotorChannel = -1, blazeChannel = -1, drumChannel = -1;
 
-constexpr const char *SFX[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap"};
-struct Loop { const char *name; sfxhnd_t *handle; } LOOPS[] = {{"ambient", &ambient}, {"rift", &hum}, {"rotor", &rotor}, {"fire", &blaze}};
-bool kept[SOUNDS + 4];                  // aus dem gemeinsamen Paket, bleibt im Tonspeicher
+constexpr int LOOPING = 5, TONES = SOUNDS + LOOPING;
+constexpr const char *SFX[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap", "bowshot", "thunk", "shout", "chant", "bolts", "tearing"};
+struct Loop { const char *name; sfxhnd_t *handle; } LOOPS[] = {{"ambient", &ambient}, {"rift", &hum}, {"rotor", &rotor}, {"fire", &blaze}, {"drums", &drum}};
+bool kept[TONES];                  // aus dem gemeinsamen Paket, bleibt im Tonspeicher
 int loaded;                             // Kapitel im Speicher
 
 sfxhnd_t &slot(int k) { return k < SOUNDS ? sfx[k] : *LOOPS[k - SOUNDS].handle; }
@@ -31,7 +32,7 @@ sfxhnd_t &slot(int k) { return k < SOUNDS ? sfx[k] : *LOOPS[k - SOUNDS].handle; 
 void take(const char *name, const uint8_t *data, size_t size) {
     if (gfx::pass(name, data, size)) return;
     const char *dot = strrchr(name, '.');
-    for (int k = 0; k < SOUNDS + 4; ++k) {
+    for (int k = 0; k < TONES; ++k) {
         const char *want = k < SOUNDS ? SFX[k] : LOOPS[k - SOUNDS].name;
         if (dot && !strncmp(want, name, dot - name) && !want[dot - name])
             slot(k) = snd_sfx_load_buf(const_cast<char *>(reinterpret_cast<const char *>(data)));
@@ -52,8 +53,8 @@ void load(int chapter) {
     const uint64_t begin = timer_us_gettime64();
     loaded = chapter;
     for (int k = 0; k < 3; ++k) gfx::loading(TITLES[chapter], 0);      // das alte Bild ist damit sicher fertig
-    for (int *c : {&ambientChannel, &humChannel, &rotorChannel, &blazeChannel}) if (*c >= 0) { snd_sfx_stop(*c); snd_sfx_chn_free(*c); *c = -1; }
-    for (int k = 0; k < SOUNDS + 4; ++k) if (!kept[k] && slot(k) != SFXHND_INVALID) { snd_sfx_unload(slot(k)); slot(k) = SFXHND_INVALID; }
+    for (int *c : {&ambientChannel, &humChannel, &rotorChannel, &blazeChannel, &drumChannel}) if (*c >= 0) { snd_sfx_stop(*c); snd_sfx_chn_free(*c); *c = -1; }
+    for (int k = 0; k < TONES; ++k) if (!kept[k] && slot(k) != SFXHND_INVALID) { snd_sfx_unload(slot(k)); slot(k) = SFXHND_INVALID; }
     gfx::clear();
     for (World &w : maps) w = World{};
     char name[16];
@@ -93,8 +94,8 @@ void endLoop(int &channel) {
 
 // Schleife, deren Lautstärke in Stufen folgt; neu gestartet wird nur beim Stufenwechsel
 void followSound(int &channel, sfxhnd_t h, float volume) {
-    static int levels[2];
-    int &level = levels[&channel == &blazeChannel], now = int(clamp(volume, 0, 1) * 4 + .5f);
+    static int levels[3];
+    int &level = levels[&channel == &blazeChannel ? 1 : &channel == &drumChannel ? 2 : 0], now = int(clamp(volume, 0, 1) * 4 + .5f);
     if (now == level && (channel >= 0) == (now > 0)) return;
     endLoop(channel);
     level = now;
@@ -103,8 +104,11 @@ void followSound(int &channel, sfxhnd_t h, float volume) {
 
 void playSounds() {
     loopSound(ambientChannel, ambient, 105);
-    float near = flat(game.me.pos, story::RIFT);
-    if (game.goal == story::REACH_RIFT && near < 60) loopSound(humChannel, hum, 150);
+    const bool vale = game.act == Game::VALLEY;
+    float near = flat(game.me.pos, vale ? valley::RIFT : story::RIFT);
+    // Trommeln: im Tal fern, am Dorf laut, sie verstummen mit dem Hohepriester
+    followSound(drumChannel, drum, vale && game.screen == Game::PLAY && game.vale < valley::RIFT_OPEN ? clamp(1.15f - flat(game.me.pos, valley::VILLAGE) / 170, .3f, .8f) : 0);
+    if ((vale || game.goal == story::REACH_RIFT) && near < (vale ? 30 : 60)) loopSound(humChannel, hum, 150);
     else endLoop(humChannel);
     const bool on = game.screen == Game::PLAY && game.prologue();
     followSound(rotorChannel, rotor, !on ? 0 : game.riding() ? game.stage == night::FALL && game.black >= 1 ? 0 : 1 : 1.1f - flat(game.me.pos, night::LZ) / 130);
@@ -375,6 +379,7 @@ void run(const char *name, bool night) {
     game.reset();
     game.screen = Game::PLAY;
     if (night) game.beginNight(night::TRAIL_RUN);
+    else if (TOUR == 2) game.beginValley(valley::SNEAK);
     else {
         game.goal = story::FIND_OPERATOR;
         game.me.armed = true;
@@ -386,14 +391,14 @@ void run(const char *name, bool night) {
     unsigned frames = 0, over = 0, worst = 0, slow[gfx::PARTS] = {};
     uint64_t sum = 0, part[gfx::PARTS] = {};
     float most = 0;
-    for (; game.screen == Game::PLAY && frames < 900 && (night ? game.stage == night::TRAIL_RUN : game.goal == story::FIND_OPERATOR); ++frames) {
-        for (int k = 0; k < 2; ++k) game.step(play(game), 1 / 30.f);
+    for (; game.screen == Game::PLAY && frames < 1000 && (TOUR == 2 ? game.vale <= valley::PRIEST : night ? game.stage == night::TRAIL_RUN : game.goal == story::FIND_OPERATOR); ++frames) {
+        for (int k = 0; k < (TOUR == 2 ? 4 : 2); ++k) { game.step(play(game), 1 / 30.f); if (TOUR == 2) game.me.health = 100; }
         gfx::frame(game);
         const gfx::Stats &s = gfx::stats;
         sum += s.buildUs;
         over += s.buildUs > 30000;
         for (int k = 0; k < gfx::PARTS; ++k) part[k] += s.part[k];
-        if (s.buildUs > worst) { worst = s.buildUs; most = night ? game.way : flat(game.me.pos, TRAIL[0]); memcpy(slow, s.part, sizeof slow); }
+        if (s.buildUs > worst) { worst = s.buildUs; most = TOUR == 2 ? game.me.pos.y : night ? game.way : flat(game.me.pos, TRAIL[0]); memcpy(slow, s.part, sizeof slow); }
     }
     printf("[lauf] %s %u Bilder, Mittel %u, Spitze %u bei %d m, über 30 ms: %u\n", name, frames, unsigned(sum / frames), worst, int(most), over);
     static const char *const names[] = {"Vorarbeit", "Pflanzen", "Boden", "Modelle", "Himmel", "Figuren", "Effekte", "Senden"};
@@ -402,11 +407,91 @@ void run(const char *name, bool night) {
     for (int f = 0; f < 25; ++f) gfx::frame(game);
 }
 
+// Kapitel 2: wie beim Vorspiel. `pose` stellt Figuren vor den Spieler: 1 und 2
+// Bogenschütze in Ruhe und gespannt, 3 bis 5 Speer in Ruhe, zum Stoß, zum Wurf,
+// 6 und 7 Hohepriester, 8 Whitlock mit Bogen, 9 Gefallener
+struct ValeStop { const char *name; valley::Stage stage; Vec at; float yaw, pitch, wait; int pose; };
+const ValeStop VALE_STOPS[] = {
+    {"tal", valley::ARRIVE, {240, 52}, 1.75f, 0, 1.5f, 0},
+    {"hinterhalt", valley::HUNTERS, {207, 124}, 1.35f, 0, 2.2f, 0},
+    {"lager", valley::TAKE_BOW, {209.5f, 146.5f}, 1.15f, -.16f, 1, 0},
+    {"tor", valley::SNEAK, {257, 194}, 1.57f, .02f, 1, 0},
+    {"dorf2", valley::SNEAK, {258, 217}, 1.62f, .02f, .5f, 0},
+    {"kampf", valley::SNEAK, {258, 222}, 1.62f, 0, 3.5f, 0},
+    {"pyramide", valley::CLIMB, {246, 279}, 1.63f, .16f, .7f, 0},
+    {"treppe", valley::CLIMB, {240, 310}, 1.57f, .38f, 1, 0},
+    {"rueckschau", valley::CLIMB, {240, 336}, -1.57f, -.22f, .5f, 0},
+    {"hoherpriester", valley::PRIEST, {240, 342.5f}, 1.57f, .02f, 2.9f, 0},
+    {"spalt2", valley::RIFT_OPEN, {242, 344}, 1.72f, .10f, 1, 0},
+    {"bogen", valley::SNEAK, {258, 217}, 1.62f, 0, 0, 0},
+    {"gespannt", valley::SNEAK, {258, 217}, 1.62f, 0, 0, 0},
+    {"schuetze", valley::SNEAK, {258, 217}, 1.62f, -.10f, 0, 1},
+    {"schuetze2", valley::SNEAK, {258, 217}, 1.62f, -.10f, 0, 2},
+    {"speer", valley::SNEAK, {258, 217}, 1.62f, -.10f, 0, 3},
+    {"speer2", valley::SNEAK, {258, 217}, 1.62f, -.10f, 0, 4},
+    {"speer3", valley::SNEAK, {258, 217}, 1.62f, -.10f, 0, 5},
+    {"stab", valley::SNEAK, {258, 217}, 1.62f, -.06f, 0, 6},
+    {"stab2", valley::SNEAK, {258, 217}, 1.62f, -.06f, 0, 7},
+    {"whitlock2", valley::SNEAK, {258, 217}, 1.62f, -.10f, 0, 8},
+    {"gefallener", valley::SNEAK, {258, 217}, 1.62f, -.4f, 0, 9},
+};
+
+void visitVale() {
+    for (const ValeStop &s : VALE_STOPS) if (wanted(s.name)) {
+        game.reset();
+        game.screen = Game::PLAY;
+        game.beginValley(s.stage);
+        const Vec ahead{cosf(s.yaw), sinf(s.yaw)}, right{ahead.y, -ahead.x};
+        auto hold = [&] {
+            game.me.pos = grounded(s.at);
+            game.me.yaw = s.yaw;
+            game.me.pitch = s.pitch;
+            game.me.health = 100;
+            game.me.hurt = 0;
+        };
+        hold();
+        for (int k = 0; k < int(s.wait * 30); ++k) { game.step(Input{}, 1 / 30.f); hold(); if (s.stage == valley::SNEAK && s.wait > 2) game.noise = 80; }
+        const bool still = s.wait == 0;
+        if (still) {
+            for (Soldier &w : game.squad) w.active = false;
+            game.time = 7;
+            game.black = game.lineTime = 0;
+            if (!strcmp(s.name, "gespannt")) game.me.draw = 1;
+            if (s.pose) {
+                game.me.bow = false;
+                game.me.armed = false;
+                Soldier w;
+                w.who = s.pose == 8 ? WHITLOCK : ENEMY;
+                w.kind = s.pose == 6 || s.pose == 7 ? Soldier::PRIEST : s.pose > 2 && s.pose < 6 ? Soldier::SPEAR : Soldier::ARCHER;
+                w.active = w.fight = true;
+                w.pos = grounded(s.at + ahead * 2.7f + right * .1f);
+                w.yaw = s.yaw + PI - .7f;
+                w.ready = s.pose == 2 || s.pose == 4 || s.pose == 5 || s.pose >= 7;
+                w.draw = s.pose == 2 || s.pose == 5 || s.pose == 7 || s.pose == 8;
+                if (s.pose == 4) w.swing = .5f;
+                if (s.pose == 9) { w.fall = 1; w.health = 0; w.ready = w.draw = 0; w.yaw += .9f; }
+                if (s.pose == 8) game.squad[WHITLOCK] = w; else game.foe[s.pose & 1] = w;
+            }
+        }
+        measure(s.name, [&](int, bool) {
+            const float draw = game.me.draw;
+            if (still) game.time += .02f; else { game.step(Input{}, .004f); hold(); game.me.draw = draw; }
+            if (s.wait > 0 && s.wait < 3) game.lineTime = 0;
+            game.black = 0;
+        });
+    }
+}
+
 void tour() {
 #ifdef OFFEN
     gfx::culling = false;
 #endif
     for (;;) {
+        if (TOUR == 2) {
+            if (*only) run("lauf3", false);
+            visitVale();
+            continue;
+        }
         if (*only) run("lauf1", true);
         if (*only) run("lauf2", false);
         visitNight();
@@ -447,10 +532,10 @@ void tour() {
 }  // namespace
 
 int main() {
-    for (int k = 0; k < SOUNDS + 4; ++k) slot(k) = SFXHND_INVALID;
+    for (int k = 0; k < TONES; ++k) slot(k) = SFXHND_INVALID;
     snd_stream_init();
     if (!gfx::init() || !openPack(SHARED, "gemein", take, nullptr)) { printf("[spaltzeit] Grafik oder Disc nicht bereit\n"); return 1; }
-    for (int k = 0; k < SOUNDS + 4; ++k) kept[k] = slot(k) != SFXHND_INVALID;
+    for (int k = 0; k < TONES; ++k) kept[k] = slot(k) != SFXHND_INVALID;
     gfx::common();
     fetch = load;
 #ifdef TOUR
@@ -472,12 +557,17 @@ int main() {
         last = now;
         Input in = readInput();
 #ifdef PILOT
+        if (game.screen == Game::TITLE) game.pick = PILOT;
         in = play(game);
         static int goal = -1;
         static int stage = -1;
         if (game.prologue() && game.screen == Game::PLAY && game.stage != stage) printf("[pilot] Abschnitt %d, Leben %d, Rumpf %d\n", stage = game.stage, int(game.me.health), int(game.heli.hull));
         if (game.goal != goal) printf("[pilot] Ziel %d, Leben %d\n", goal = game.goal, int(game.me.health));
-        if (game.screen == Game::OUTRO && game.card == 5) { printf("[pilot] Kapitel geschafft, %d Neustarts\n", game.deaths); return 0; }
+        static int vale = -1, done = 0;
+        if (game.act == Game::VALLEY && game.screen == Game::PLAY && game.vale != vale) printf("[pilot] Tal %d, Leben %d, Pfeile %d\n", vale = game.vale, int(game.me.health), game.me.arrows);
+        if (game.screen == Game::OUTRO && done != game.chapter) printf("[pilot] Kapitel %d geschafft, %d Neustarts\n", done = game.chapter, game.deaths);
+        if (PILOT == 1 && vale > 0) { printf("[pilot] Kapitel 2 läuft\n"); return 0; }
+        if (done == 2 && game.card == int(sizeof valley::OUTRO / sizeof *valley::OUTRO) - 1) return 0;
 #endif
         if (!game.paused) {
             // höchstens 1/30 s je Schritt, damit niemand durch Wände läuft

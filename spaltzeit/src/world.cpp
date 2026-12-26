@@ -139,13 +139,21 @@ bool World::solid(Vec p) const {
 
 float World::trace(Vec o, Vec d, float range) const {
     float hit = range;
+    // nur Hindernisse nahe am Strahl prüfen, sonst kostet jeder Schritt alle
+    static const Block *near[256];
+    int count = 0;
+    for (int k = 0; k < blockCount && k < 256; ++k) {
+        const Block &q = blocks[k];
+        const float dx = q.x - o.x, dy = q.y - o.y, r = q.a + q.b + .01f, along = dx * d.x + dy * d.y, off = dx * d.y - dy * d.x;
+        if (off * off < r * r && along > -r && along < range + r) near[count++] = &q;
+    }
     for (float t = 1; t < range; t += t < 30 ? .7f : 2) {
         Vec p = o + d * t;
         float ground = height(p.x, p.y);
         if (p.z < ground) { hit = t; break; }
         bool wall = false;
-        for (int k = 0; k < blockCount && !wall; ++k) {
-            const Block &q = blocks[k];
+        for (int k = 0; k < count && !wall; ++k) {
+            const Block &q = *near[k];
             float dx = p.x - q.x, dy = p.y - q.y;
             wall = p.z < ground + q.h && fabsf(dx * q.c + dy * q.s) < q.a && fabsf(dy * q.c - dx * q.s) < q.b;
         }

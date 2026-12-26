@@ -22,21 +22,28 @@ COMMON = """font.tab font.tex smoke.tex glow.tex rift.tex water.tex metal.tex ba
     soldier.skn head_whitlock.skn raptor.skn rifle0.msh rifle1.msh rifle_l.msh rifle_r.msh
     palm.msh tree.msh fern.msh tuft.msh horsetail.msh giant.msh broadleaf.msh shrub.msh log.msh boulder.msh bamboo.msh
     ambient.wav rift.wav fire.wav shot.wav screech.wav bark.wav roar.wav call.wav step.wav stomp.wav reload.wav hurt.wav whistle.wav scream.wav whoosh.wav""".split()
-SECOND = """""".split()                        # nur in Kapitel 2
-BOTH = """longneck.tex longneck.skn""".split()
+# nur in Kapitel 2; „a:b“ heißt, dass die Datei a im Paket b heißt
+SECOND = """things2.tex:things.tex shadow2.tex:shadow.tex stone.tex warrior.tex warrior2.tex priest.tex head_warrior_a.tex head_warrior_b.tex head_priest.tex
+    warrior.skn priest.skn head_warrior_a.skn head_warrior_b.skn head_priest.skn valley.bin
+    pyr_s.msh pyr_e.msh pyr_n.msh pyr_w.msh stairs0.msh stairs1.msh gate.msh pillar.msh
+    tent0.msh tent1.msh totem0.msh totem1.msh face0.msh face1.msh column0.msh column1.msh basket0.msh basket1.msh skulls0.msh skulls1.msh logs0.msh
+    headdress0.msh headdress1.msh spear0.msh spear1.msh bow0.msh bow1.msh arrow0.msh arrow1.msh quiver0.msh feather0.msh bow_l.msh nock_r.msh
+    bowshot.wav thunk.wav shout.wav chant.wav bolts.wav tearing.wav drums.wav""".split()
+BOTH = """longneck.tex longneck.skn boom.wav""".split()
 
 
 def pack(name, files):
-    passing = [f for f in files if f.endswith((".tex", ".wav")) and f != "shadow.tex"]
+    passing = [f for f in files if f.endswith((".tex", ".wav")) and not f.endswith("shadow.tex")]
     staying = [f for f in files if f not in passing]
     entries, body, at = [], [], -(-(24 + 32 * len(files)) // SECTOR) * SECTOR
     start = at
 
     def add(f, step):
         nonlocal at
+        f, name = (f.split(":") * 2)[:2] if ":" in f else (f, f)
         d = (SRC / f).read_bytes()
-        assert len(f) < 24, f
-        entries.append(struct.pack("<24sII", f.encode(), at, len(d)))
+        assert len(name) < 24, name
+        entries.append(struct.pack("<24sII", name.encode(), at, len(d)))
         d += b"\0" * (-len(d) % step)
         body.append(d)
         at += len(d)
@@ -54,10 +61,10 @@ def pack(name, files):
 
 OUT.mkdir(parents=True, exist_ok=True)
 every = sorted(p.name for p in SRC.iterdir() if p.is_file())
-missing = [f for f in COMMON + SECOND + BOTH if f not in every]
+second = [f.split(":")[0] for f in SECOND]
+missing = [f for f in COMMON + second + BOTH if f not in every]
 assert not missing, missing
-first = [f for f in every if f not in COMMON + SECOND]
+first = [f for f in every if f not in COMMON + second]
 pack("gemein", COMMON)
 pack("kapitel1", first)
-if SECOND:
-    pack("kapitel2", SECOND + BOTH)
+pack("kapitel2", SECOND + BOTH)

@@ -46,7 +46,7 @@ void Game::post(const Post &p, bool fight) {
     f.pos = f.aim = grounded({p.x, p.y});
     f.yaw = f.pitch = p.yaw;
     f.pitch = 0;
-    f.burnt = p.yaw;                                // Blickrichtung der Wache
+    f.watch = p.yaw;
     f.phase = random();
     f.fight = fight;
     f.cool = .5f + random() * 1.5f;
@@ -370,7 +370,7 @@ void Game::warrior(Soldier &f, float dt) {
         else if (heard_) f.alert += dt * (noise > 60 ? 4.f : .5f);
         else f.alert = fmaxf(f.alert - dt * .12f, 0);
         if (f.alert > .35f) face(atan2f(me.pos.y - f.pos.y, me.pos.x - f.pos.x), 1.6f);
-        else face(f.burnt + sinf(time * .35f + f.phase * 6) * .7f, .8f);
+        else face(f.watch + sinf(time * .35f + f.phase * 6) * .7f, .8f);
         f.ready = approach(f.ready, f.alert > .35f ? 1 : 0, dt * 2);
         // ein Gefallener in Sichtweite
         for (const Soldier &q : foe) if (q.active && q.health <= 0 && q.group == f.group && q.down > .6f && q.down < 6 && flat(q.pos, f.pos) < 9 &&
