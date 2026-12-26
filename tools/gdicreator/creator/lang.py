@@ -55,10 +55,23 @@ GERMAN = {
     "The whole campaign of your own copy, or the first level with the free demo. With real-time light and shadow.":
         "Die ganze Kampagne aus deiner eigenen Kopie oder der Anfang aus der kostenlosen Demo. Mit Licht und Schatten in Echtzeit.",
     "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)": "Ordner von Doom 3 oder der Demo (pak000.pk4 oder demo00.pk4)",
+    "Kyle Katarn against the Empire, for up to four": "Kyle Katarn gegen das Imperium, für bis zu vier",
+    "The level of the free demo with weapons, lightsaber and the Force. Up to four players on one screen, together or against each other.":
+        "Das Level der kostenlosen Demo mit Waffen, Lichtschwert und der Macht. Bis zu vier Spieler an einem Bildschirm, miteinander oder gegeneinander.",
+    "A student of the Force, for up to four": "Schülerin der Macht, für bis zu vier",
+    "The two levels of the free demo, Tatooine and Corellia. Up to four players on one screen, together or against each other.":
+        "Die zwei Level der kostenlosen Demo, Tatooine und Corellia. Bis zu vier Spieler an einem Bildschirm, miteinander oder gegeneinander.",
+    "Folder of the demo (assets0.pk3)": "Ordner der Demo (assets0.pk3)",
     "A mission in Normandy, 1944": "Ein Einsatz in der Normandie, 1944",
     "The mission of the free demo: a village behind the front, with the soldiers, scripts and weapons of the original.":
         "Die Mission der kostenlosen Demo: ein Dorf hinter der Front, mit den Soldaten, Skripten und Waffen des Originals.",
     "Folder of the demo (its .pk3 files)": "Ordner der Demo (die .pk3-Dateien)",
+    "Split screen for up to four soldiers": "Geteilter Bildschirm für bis zu vier Soldaten",
+    "The maps Malta and Druckkammern of the free demo for several players. Two to four of you share one screen, "
+    "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.":
+        "Die Karten Malta und Druckkammern der kostenlosen Demo für mehrere Spieler. Ihr spielt zu zweit bis zu viert an einem "
+        "Bildschirm, jeder gegen jeden, in Teams oder als Tauziehen. Es gibt keine Bots, es braucht also Mitspieler.",
+    "Folder of the demo (pak1.pk3)": "Ordner der Demo (pak1.pk3)",
     "Escape from the castle": "Flucht aus der Burg",
     "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.":
         "Die ersten Level der Kampagne aus der kostenlosen Demo, mit Filmszenen, Musik und Speichern auf der Memory Card.",
@@ -115,6 +128,10 @@ GERMAN = {
     # Medal of Honor
     "Only the free demo of Medal of Honor: Allied Assault works, not the full game.":
         "Es geht nur die kostenlose Demo von Medal of Honor: Allied Assault, nicht das ganze Spiel.",
+    # Jedi Knight
+    "Only the free demo of {} works, not the full game.": "Es geht nur die kostenlose Demo von {}, nicht das ganze Spiel.",
+    "Converting textures and models": "Texturen und Modelle umwandeln",
+    "Converting sounds and music": "Klänge und Musik umwandeln",
     # Serious Sam
     "The game data in {} is damaged.": "Die Spieldaten in {} sind beschädigt.",
     "This is Serious Sam: The Second Encounter. Only The First Encounter works.":
@@ -153,6 +170,7 @@ GERMAN = {
     "Unpacking the demo": "Demo auspacken",
     "the checksum is wrong": "die Prüfsumme stimmt nicht",
     "the connection broke off": "die Verbindung ist abgebrochen",
+    "the server sends whole files only": "der Server schickt nur ganze Dateien",
     "The demo could not be downloaded: {}": "Die Demo ließ sich nicht herunterladen: {}",
     "Please choose an output folder and at least one output.": "Bitte Zielordner und mindestens eine Ausgabe wählen.",
     # Serious Sam's demo

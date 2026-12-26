@@ -351,9 +351,11 @@ void RTB_EndFrame( void ) {
 				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), RTB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024, RTB_Detail() );
 		{
 			extern int rt_piecesRead, rt_piecesMs;
+			void RT_DiscUse( void );
 			static uint64_t was;
 			uint64_t t = timer_us_gettime64();
 			printf( "[RT] %d ms from picture to picture; %d animation pieces read in %d ms\n", (int)( ( t - was ) / 120000 ), rt_piecesRead, rt_piecesMs );
+			RT_DiscUse();
 			was = t;
 			rt_piecesRead = rt_piecesMs = 0;
 		}

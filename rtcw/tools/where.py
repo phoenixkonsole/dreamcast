@@ -9,7 +9,7 @@ syms = [(int(a, 16), n) for a, t, n in (l.split() for l in nm.split("\n") if len
 at = [a for a, n in syms]
 name = lambda a: syms[bisect.bisect_right(at, a) - 1][1].lstrip("_") if a >= at[0] else "?"
 if profile:
-    c = collections.Counter(name(int(a, 16)) for l in open(log, errors="replace") if l.startswith("[PC]") for a in l.split()[1:] if len(a) == 8)
+    c = collections.Counter(name(int(a, 16)) for l in open(log, errors="replace") if l.startswith("[PC]") for a in l.split()[1:] if len(a) == 8 and a[:2] == "8c")
     for n, k in c.most_common(int(sys.argv[3]) if len(sys.argv) > 3 else 40):
         print(f"{100 * k / sum(c.values()):5.1f} %  {n}")
     sys.exit()

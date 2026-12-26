@@ -91,9 +91,9 @@ def rate_of(name):
     return 14000 if '/explo/' in name or '/impact/' in name else 11025
 
 
-def build(files, level):
-    """the content of sounds.dat"""
-    names = [n for n in wanted(files, level.lower()) if not files.beside(n)]
+def build(files, level, unused=lambda path: False):
+    """the content of sounds.dat; unused( path ): sounds nobody would hear"""
+    names = [n for n in wanted(files, level.lower()) if not files.beside(n) and not unused(n)]
     sounds = [samples(files.read(n)) for n in names]
     seconds = [len(s) / r for s, r in sounds]
     rates = [min(r, rate_of(n)) for n, (_, r) in zip(names, sounds)]

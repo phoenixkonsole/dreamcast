@@ -1,8 +1,22 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: sound, music and speed in four games.
+Everything new since v1.7: three new games, and sound, music and speed in five others.
 
 ## English
+
+### New: Jedi Outcast and Jedi Academy
+
+- Star Wars Jedi Knight II: Jedi Outcast and Star Wars Jedi Knight: Jedi Academy, each from the free PC demo, which the creator downloads (70 and 196 MB). One level and two levels
+- **Split screen for up to four players**, together or against each other, each with a controller, a view and displays of their own. L and START on another controller joins in the middle of a game
+- **Slow with four players:** about 5 to 8 frames per second in Flycast. No saved games. Nobody has played a level to its end yet or checked the sound by ear
+- The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it
+
+### New: Medal of Honor: Spearhead
+
+- The maps Malta and Druckkammern from the free PC demo for several players, which the creator downloads (149 MB)
+- **Split screen for two to four players:** every one for himself, in teams, or Tug of War. Each has a controller, a view, a menu and displays of their own
+- With four players about 24 pictures per second on Malta and 17 on Druckkammern in Flycast. When there is too much to draw, the fog comes nearer
+- No bots. One figure for each side, without the weapons of the British and Russians. Nobody has played a whole round with others yet or checked the sound by ear
 
 ### Medal of Honor: Allied Assault
 
@@ -12,7 +26,7 @@ Everything new since v1.7: sound, music and speed in four games.
 - Statistics at the end of the mission: shots, hits, accuracy, enemies
 - Loads in 13.1 instead of 14.3 seconds in Flycast
 - The creator downloads the demo (186 MB) once more, because older versions did not unpack the recordings
-- About 0.1 MB of memory is left during the game. Saving and subtitles are still missing
+- About 0.4 MB of memory is left during the game. Saving and subtitles are still missing
 
 ### Return to Castle Wolfenstein
 
@@ -20,6 +34,10 @@ Everything new since v1.7: sound, music and speed in four games.
 - **Made for a real drive:** files lie on the disc in the order in which the game reads them. With an imitated drive a level loads in about 50 seconds; before, it had not finished after minutes
 - During the game nothing waits for music, sounds and most movements any more. When a figure appears for the first time, the picture can still stop for up to 0.3 seconds
 - Volume under "System" in the menu. Lean with A and the d-pad to the left or right
+
+### Wolfenstein: Enemy Territory
+
+- **Made for a real drive:** with an imitated drive a level loads in about 70 seconds instead of four minutes. When a movement appears for the first time, the picture can still stop for a moment
 
 ### Descent 3
 
@@ -42,7 +60,21 @@ Everything new since v1.7: sound, music and speed in four games.
 
 ## Deutsch
 
-Alles Neue seit v1.7: Ton, Musik und Tempo in vier Spielen.
+Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf anderen.
+
+### Neu: Jedi Outcast und Jedi Academy
+
+- Star Wars Jedi Knight II: Jedi Outcast und Star Wars Jedi Knight: Jedi Academy, jeweils aus der kostenlosen PC-Demo, die der Creator lädt (70 und 196 MB). Ein Level und zwei Level
+- **Geteilter Bildschirm für bis zu vier Spieler**, zusammen oder gegeneinander, jeder mit Controller, eigener Ansicht und eigenen Anzeigen. L und START auf einem weiteren Controller steigt mitten im Spiel ein
+- **Langsam zu viert:** in Flycast etwa 5 bis 8 Bilder pro Sekunde. Kein Speichern. Noch hat niemand einen Level bis zum Ende gespielt oder den Ton angehört
+- Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie annimmst
+
+### Neu: Medal of Honor: Spearhead
+
+- Die Karten Malta und Druckkammern aus der kostenlosen PC-Demo für mehrere Spieler, die der Creator lädt (149 MB)
+- **Geteilter Bildschirm für zwei bis vier Spieler:** jeder gegen jeden, in Teams oder als Tauziehen. Jeder hat Controller, Ansicht, Menü und Anzeigen für sich
+- Zu viert in Flycast etwa 24 Bilder pro Sekunde auf Malta und 17 auf Druckkammern. Ist zu viel zu zeichnen, rückt der Nebel näher
+- Keine Bots. Eine Figur je Seite, ohne die Waffen der Briten und Russen. Noch hat niemand eine ganze Runde mit anderen gespielt oder den Ton angehört
 
 ### Medal of Honor: Allied Assault
 
@@ -52,7 +84,7 @@ Alles Neue seit v1.7: Ton, Musik und Tempo in vier Spielen.
 - Statistik am Ende der Mission: Schüsse, Treffer, Genauigkeit, Gegner
 - Lädt in Flycast in 13,1 statt 14,3 Sekunden
 - Der Creator lädt die Demo (186 MB) einmal neu, weil ältere Versionen die Aufnahmen nicht ausgepackt haben
-- Im Spiel sind noch etwa 0,1 MB Speicher frei. Speichern und Untertitel fehlen weiterhin
+- Im Spiel sind noch etwa 0,4 MB Speicher frei. Speichern und Untertitel fehlen weiterhin
 
 ### Return to Castle Wolfenstein
 
@@ -60,6 +92,10 @@ Alles Neue seit v1.7: Ton, Musik und Tempo in vier Spielen.
 - **Für ein echtes Laufwerk gemacht:** Die Dateien liegen in der Reihenfolge auf der Disc, in der das Spiel sie liest. Mit nachgeahmtem Laufwerk lädt ein Level in etwa 50 Sekunden, vorher war es nach Minuten nicht fertig
 - Im Spiel wartet nichts mehr auf Musik, Töne und die meisten Bewegungen. Taucht eine Figur zum ersten Mal auf, kann das Bild noch bis zu 0,3 Sekunden stehen
 - Lautstärke unter „System“ im Menü. Lehnen mit A und Steuerkreuz links oder rechts
+
+### Wolfenstein: Enemy Territory
+
+- **Für ein echtes Laufwerk gemacht:** Mit nachgeahmtem Laufwerk lädt eine Karte in etwa 70 Sekunden statt vier Minuten. Kommt eine Bewegung zum ersten Mal vor, kann das Bild noch kurz stehen
 
 ### Descent 3
 

@@ -261,6 +261,11 @@ kostet rund 2 % Rechenzeit. Beim Kapitelwechsel muss `music::drop` vor dem
 Freigeben des alten Pakets laufen. Jedes Stück ist auf dieselbe Lautheit
 gebracht, die Töne haben Zielwerte am Ende von `sounds()` in `make_assets.py`.
 
+Das Kapitel im Speicher hat einen festen Platz, so groß wie das größte (steht im
+Kopf von `gemein.pak`). Nach Änderungen am Speicher `src/main.cpp` mit
+`-DPILOT=1 -DWECHSEL` bauen: das lädt nacheinander alle Kapitelwechsel. Mit
+`-DPILOT=1 -DDURCH` spielt der Testspieler vom Vorspiel bis Camelot am Stück.
+
 Offen:
 
 - Test auf einer echten Dreamcast, vor allem Füllrate bei Laub und Rauch

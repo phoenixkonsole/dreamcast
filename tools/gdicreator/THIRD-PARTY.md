@@ -17,6 +17,8 @@
   code by Electronic Arts (GPL v3 with additional terms). `renegade/1ST_READ.BIN`. Source code: this repository, `renegade`.
 - **OpenMoHAA**, The OpenMoHAA Team, based on **ioquake3** and the source code of Quake III Arena by id Software: GPL v2.
   `mohaa/1ST_READ.BIN`, a program of its own. Source code: this repository, `engine/mohaa` and `mohaa`.
+- **OpenJK**, The OpenJK contributors, based on the source code of Jedi Outcast and Jedi Academy by Raven Software and Activision: GPL v2.
+  `jk2/1ST_READ.BIN` and `ja/1ST_READ.BIN`, programs of their own. Source code: this repository, `engine/openjk` and `jediknight`.
 - **SPALTZEIT** uses free models and sounds of others under CC BY 4.0 and CC0: `spaltzeit/CREDITS.TXT`.
 - **Dullsville Drift**: a game of its own of this project, no data of other games. `dullsville/`, with letters
   from **DejaVu Sans** (Bitstream Vera license). The photo in the corner of the picture is included with the
@@ -24,7 +26,7 @@
 - **Redline Atlas**: a game of its own of this project. `redline/`, with letters from **DejaVu Sans** (Bitstream Vera
   license). Its converter follows the description of the file formats in **LibOpenNFS** (MIT license). It holds no data of
   other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `redline`.
-- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
   `redline/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
@@ -72,6 +74,8 @@
   von Electronic Arts (GPL v3 mit Zusatzbedingungen). `renegade/1ST_READ.BIN`. Quelltext: dieses Repository, `renegade`.
 - **OpenMoHAA**, The OpenMoHAA Team, auf Grundlage von **ioquake3** und dem Quelltext von Quake III Arena von id Software: GPL v2.
   `mohaa/1ST_READ.BIN`, ein eigenes Programm. Quelltext: dieses Repository, `engine/mohaa` und `mohaa`.
+- **OpenJK**, die Mitwirkenden an OpenJK, auf Grundlage des Quelltexts von Jedi Outcast und Jedi Academy von Raven Software und Activision: GPL v2.
+  `jk2/1ST_READ.BIN` und `ja/1ST_READ.BIN`, eigene Programme. Quelltext: dieses Repository, `engine/openjk` und `jediknight`.
 - **SPALTZEIT** nutzt freie Modelle und Töne anderer unter CC BY 4.0 und CC0: `spaltzeit/CREDITS.TXT`.
 - **Dullsville Drift**: ein eigenes Spiel dieses Projekts, ohne Daten anderer Spiele. `dullsville/`, mit Buchstaben
   aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Das Foto in der Bildecke ist mit Einwilligung der abgebildeten
@@ -79,7 +83,7 @@
 - **Redline Atlas**: ein eigenes Spiel dieses Projekts. `redline/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz).
   Der Konverter folgt der Beschreibung der Dateiformate in **LibOpenNFS** (MIT-Lizenz). Es enthält keine Daten anderer Spiele;
   was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `redline`.
-- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
   `redline/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
