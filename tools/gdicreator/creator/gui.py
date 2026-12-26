@@ -69,7 +69,7 @@ class App(tk.Tk):
         self.bind("<Escape>", lambda _: self.show(None))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.draw()
-        self.after(100, self.poll)
+        self.timer = self.after(100, self.poll)
 
     # ---------------------------------------------------------------- frame
     def draw(self):
@@ -132,9 +132,12 @@ class App(tk.Tk):
             self.button.show(tr("Download"), "main")
         else:
             self.button.show(tr("Create disc"), "main")
-        self.button.enable(bool(self.running or self.entry))
+        if self.running or self.entry:
+            self.button.pack(side="right", before=self.more)
+        else:
+            self.button.pack_forget()
         if self.results and not self.running:
-            self.open.pack(side="right", after=self.button, padx=(self.look.px(8), self.look.px(8)))
+            self.open.pack(side="right", before=self.more, padx=(self.look.px(8), 0))
         else:
             self.open.pack_forget()
 
@@ -236,7 +239,7 @@ class App(tk.Tk):
         inside = round(width / look.factor) - 14
         parts = [tk.Label(card, bg=CARD, bd=0, image=look.shot(entry.picture, inside, round(inside * .6), CARD))]
         parts[0].pack(padx=look.px(6), pady=(look.px(6), 0))
-        parts.append(label(card, look, entry.name, "bold", wraplength=look.px(inside - 12)))
+        parts.append(label(card, look, self.name(entry.key), "bold", wraplength=look.px(inside - 12)))
         parts[1].pack(fill="x", padx=look.px(12), pady=(look.px(8), 0))
         parts.append(label(card, look, tr(entry.short), "small", SOFT, wraplength=look.px(inside - 12)))
         parts[2].pack(fill="x", padx=look.px(12), pady=(look.px(2), look.px(12)))
@@ -262,7 +265,7 @@ class App(tk.Tk):
         tk.Label(top, bg=BACK, bd=0, image=look.shot(entry.picture, 400, 300, BACK)).grid(row=0, column=0, sticky="n")
         side = tk.Frame(top, bg=BACK)
         side.grid(row=0, column=1, sticky="nsew", padx=(look.px(24), 0))
-        follow(label(side, look, entry.name, "title")).pack(fill="x")
+        follow(label(side, look, self.name(entry.key), "title")).pack(fill="x")
         follow(label(side, look, tr(entry.text), colour=SOFT)).pack(fill="x", pady=(look.px(4), look.px(14)))
         if entry.group != catalog.SYSTEM:
             follow(label(side, look, tr("Tested in the Flycast emulator, not on a real Dreamcast."), "small", SOFT)).pack(side="bottom", fill="x")
@@ -615,10 +618,10 @@ class App(tk.Tk):
                 self.fetched(*rest)
             else:
                 self.finished(kind, *rest)
-        self.after(100, self.poll)
+        self.timer = self.after(100, self.poll)
 
     def name(self, key):
-        return next((e.name for e in self.entries if e.key == key), "")
+        return tr("Web browser") if key == "browser" else next((e.name for e in self.entries if e.key == key), "")
 
     def fetched(self, key, folder):
         """from now on the download is a folder of the player"""
@@ -663,3 +666,7 @@ class App(tk.Tk):
         if not self.running or messagebox.askokcancel(TITLE, tr("Cancel the build and quit?")):
             self.stop.set()
             self.destroy()
+
+    def destroy(self):
+        self.after_cancel(self.timer)
+        super().destroy()

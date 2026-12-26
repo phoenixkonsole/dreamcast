@@ -45,8 +45,11 @@ class Look:
         for side in ("Vertical", "Horizontal"):
             style.configure(side + ".TScrollbar", troughcolor=BACK, background=LINE, bordercolor=BACK, lightcolor=LINE,
                             darkcolor=LINE, arrowcolor=SOFT, gripcount=0)
+            style.layout(side + ".TScrollbar", [(side + ".Scrollbar.trough", {"sticky": "nswe", "children": [
+                (side + ".Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])        # without arrows
             style.map(side + ".TScrollbar", background=[("disabled", BACK), ("active", SOFT)])
-        style.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=TEXT, bordercolor=LINE, borderwidth=0,
+        style.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=TEXT, bordercolor=LINE, lightcolor=FIELD,
+                        darkcolor=FIELD, borderwidth=1,
                         rowheight=self.px(24), font=self.fonts["normal"])
         style.configure("Treeview.Heading", background=CARD, foreground=SOFT, relief="flat", font=self.fonts["small"])
         style.map("Treeview", background=[("selected", ACCENT)], foreground=[("selected", "white")])
@@ -74,7 +77,7 @@ class Look:
             part = min(image.width / size[0], image.height / size[1])
             w, h = size[0] * part, size[1] * part
             x, y = (image.width - w) / 2, (image.height - h) / 2
-            image = image.resize(size, Image.LANCZOS, (x, y, x + w, y + h))
+            image = image.resize(size, Image.LANCZOS, (max(x, 0), max(y, 0), min(x + w, image.width), min(y + h, image.height)))
             result.paste(image, (0, 0), rounded(size, self.px(8), "white").getchannel("A"))
             return result
         return self.picture((path, size, back), make)
@@ -138,7 +141,9 @@ class Choice(tk.Frame):
         parts[1].grid(row=0, column=1, sticky="w")
         if note:
             parts.append(tk.Label(self, bg=self["bg"], fg=SOFT, text=note, font=look.fonts["small"], anchor="w", justify="left"))
-            parts[2].grid(row=1, column=1, sticky="w")
+            parts[2].grid(row=1, column=1, sticky="ew")
+            follow(parts[2])
+        self.columnconfigure(1, weight=1)
         for part in parts:
             part.bind("<Button-1>", self.press)
             part["cursor"] = "hand2"
