@@ -126,7 +126,7 @@ Flycast (`shots.py` und `make pilot`): fester Takt von 30 Bildern pro Sekunde.
 Zeichnen braucht in den festen Ansichten im Mittel höchstens 24 ms von 33 ms in
 der Bucht und 26 ms in Kapitel 2 (Überfall der Jäger). Beim Testspieler liegt
 das teuerste Bild in Kapitel 2 bei 30,9 ms (Hohepriester mit gerufenen
-Kriegern), in Vorspiel und Kapitel 1 bei 33,6 ms (Absturz); dazu kommt die Logik
+Kriegern), in Vorspiel und Kapitel 1 bei 33,6 ms (Beginn des Flugs); dazu kommt die Logik
 mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
 lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
 Kapitel 2 0,54 MB.
