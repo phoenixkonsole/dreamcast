@@ -877,10 +877,16 @@ int main() {
     uint64_t last = timer_us_gettime64();
     unsigned frames = 0, cpu = 0, worst = 0, logic = 0, most = 0, lost = 0;
     uint64_t since = last;
+#ifdef PILOT
+    unsigned late = 0, dear = 0, part[gfx::PARTS]{};
+    struct { int beat; unsigned draw, think; } latest{};
+    Vec where;
+#endif
     for (;;) {
         uint64_t now = timer_us_gettime64();
-        float dt = clamp((now - last) * 1e-6f, .001f, .1f);
-        last = now;
+        // Die Zeit läuft im Takt der Bilder, die man sieht: 2/60 s je Bild. Die Uhr
+        // schwankt mit der Rechenzeit, damit zitterte jede gleichmäßige Bewegung.
+        const float dt = clamp(gfx::stats.beat * (1 / 59.94f), 1 / 60.f, .1f);
         Input in = readInput();
         pause(in);
 #ifdef PILOT
@@ -913,8 +919,9 @@ int main() {
         if (done == 4 && game.card == int(sizeof city::OUTRO / sizeof *city::OUTRO) - 1) return 0;
 #endif
         if (!game.paused) {
-            // höchstens 1/30 s je Schritt, damit niemand durch Wände läuft
-            int steps = dt > 1 / 30.f ? 1 + int(dt * 30) : 1;
+            // Kurze Schritte, damit niemand durch Wände läuft. Ein gewöhnliches Bild
+            // dauert 33,37 ms, also etwas über 1/30 s, und kommt mit einem Schritt aus.
+            int steps = dt > .036f ? 1 + int(dt * 30) : 1;
             for (int k = 0; k < steps; ++k) {
                 game.step(in, dt / steps);
                 playSounds();
@@ -924,18 +931,26 @@ int main() {
             }
         }
         keep(dt);
-        logic += unsigned(timer_us_gettime64() - now);
+        const unsigned thought = unsigned(timer_us_gettime64() - now);
+        logic += thought;
         gfx::frame(game);
         cpu += gfx::stats.buildUs;
         if (gfx::stats.buildUs > worst) worst = gfx::stats.buildUs;
         if (unsigned(gfx::stats.vertices) > most) most = gfx::stats.vertices;
         lost += gfx::stats.dropped;
 #ifdef PILOT
-        static int told = 0, slow = 0;
-        if (gfx::stats.buildUs > 30500 && ++slow < 200) {
-            const unsigned *q = gfx::stats.part;
-            printf("[teuer] %u us bei %.0f,%.0f: Vorlauf %u, Pflanzen %u, Boden %u, Modelle %u, Himmel %u, Figuren %u, Rest %u, Stufe %.2f, Punkte %u\n", gfx::stats.buildUs, double(game.me.pos.x), double(game.me.pos.y), q[0], q[1], q[2], q[3], q[4], q[5], q[6], double(gfx::ease), gfx::stats.vertices);
+        // Nur sammeln: Eine Zeile auf die serielle Konsole dauert selbst 10 ms und
+        // mehr und ließe das nächste Bild ausfallen.
+        static unsigned draw = 0, think = 0;            // vom Bild davor, denn dt misst dieses
+        static int told = 0;
+        if (gfx::stats.beat > 2 && frames) {            // der Bildschirm zeigte das alte Bild noch einmal
+            late += gfx::stats.beat - 2;
+            if (draw + think > latest.draw + latest.think) latest = {gfx::stats.beat, draw, think};
         }
+        draw = gfx::stats.buildUs;
+        think = thought;
+        if (draw > 30500) ++dear;
+        if (draw >= worst) { memcpy(part, gfx::stats.part, sizeof part); where = game.me.pos; }
         if (gfx::stats.vertices > 29500 && ++told % 5 == 1) {
             const unsigned *q = gfx::stats.points;
             printf("[voll] Pflanzen %u, Boden %u, Modelle %u, Himmel %u, Figuren %u, Rest %u, Stufe %.2f\n", q[1], q[2], q[3], q[4], q[5], q[6], double(gfx::ease));
@@ -943,6 +958,12 @@ int main() {
 #endif
         if (++frames == 300) {
             printf("[spaltzeit] %u us je Bild, Zeichnen %u (max %u), Logik %u, höchstens %u Eckpunkte, %u verworfen\n", unsigned((now - since) / 300), cpu / 300, worst, logic / 300, most, lost);
+#ifdef PILOT
+            printf("[takt] %u Takte zu spät, längstes %d Takte nach Zeichnen %u und Logik %u us; %u teuer, teuerstes bei %.0f,%.0f: Vorlauf %u, Pflanzen %u, Boden %u, Modelle %u, Himmel %u, Figuren %u, Rest %u, Stufe %.2f\n", late, latest.beat, latest.draw, latest.think, dear,
+                double(where.x), double(where.y), part[0], part[1], part[2], part[3], part[4], part[5], part[6], double(gfx::ease));
+            late = dear = 0;
+            latest = {};
+#endif
             const music::Report r = music::report();
             printf("[musik] %s, %u Blöcke, %u spät, %u us je Sekunde, Spitze %d\n", score::track(game) ? score::track(game) : "still", r.blocks, r.late, r.micros / 10, r.peak);
             most = lost = frames = cpu = worst = logic = 0;

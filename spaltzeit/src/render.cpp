@@ -884,7 +884,7 @@ float shadeAt(float x, float y) {
 constexpr int CASTS = M_CAST_END - M_CAST, SIZE = 64, LIMBS = 150;
 struct Limb { float ax, ay, bx, by, ra, rb; } limbs[LIMBS];
 int limbCount, castSlot;
-struct Kept { const void *who; uint32_t seen; int buffer, half; float x0, y0, x1, y1; } kept[CASTS];
+struct Kept { const void *who; uint32_t seen; int buffer, half; bool still; float x0, y0, x1, y1; } kept[CASTS];
 Vec castFoot;
 pvr_ptr_t castTexture[3][CASTS];
 pvr_poly_hdr_t castHeader[2][3][CASTS]; // 64 und 32 Texel
@@ -1716,15 +1716,30 @@ void subtitle(const Game &g) {
     if (g.lineTime > 0) {
         uint32_t a = uint32_t(clamp(g.lineTime * 2, 0, 1) * 255) << 24;
         text(320, 344, g.line.who, a | 0xffd070, .8f, true);
-        // lange Zeilen an einem Leerzeichen umbrechen
-        char b[160];
-        snprintf(b, sizeof b, "%s", text::tr(g.line.text));
-        for (char *s = b; width(s, .85f) > 540;) {
-            char *cut = nullptr;
-            for (char *q = s; *q; ++q) if (*q == ' ') { *q = 0; bool fits = width(s, .85f) <= 540; *q = ' '; if (!fits) break; cut = q; }
-            if (!cut) break;
-            *cut = '\n';
-            s = cut + 1;
+        // Lange Zeilen an Leerzeichen umbrechen, alle etwa gleich lang, damit kein
+        // Wort allein steht. Nur neu rechnen, wenn der Text wechselt.
+        static char b[160];
+        static const char *last;
+        if (const char *line = text::tr(g.line.text); line != last) {
+            last = line;
+            auto wrapAt = [&](float most) {
+                snprintf(b, sizeof b, "%s", line);
+                int lines = 1;
+                for (char *s = b; width(s, .85f) > most; ++lines) {
+                    char *cut = nullptr;
+                    for (char *q = s; *q; ++q) if (*q == ' ') { *q = 0; bool fits = width(s, .85f) <= most; *q = ' '; if (!fits) break; cut = q; }
+                    if (!cut) return 99;
+                    *cut = '\n';
+                    s = cut + 1;
+                }
+                return lines;
+            };
+            const int lines = wrapAt(540);
+            if (lines > 1 && lines < 99) {
+                float most = width(line, .85f) / lines;
+                while (most < 540 && wrapAt(most) > lines) most += 8;
+                if (most >= 540) wrapAt(540);
+            }
         }
         text(320, 366, b, a | 0xffffff, .85f, true);
     }
@@ -1979,7 +1994,7 @@ void drawCast(int slot) {
     }
 }
 
-int castBegin(const void *who, Vec foot) {
+int castBegin(const void *who, Vec foot, bool still) {
     float d = flat(foot, view.o);
     if (d > 38 || view.o.z > foot.z + 9) return 0;       // aus der Luft sieht man sie nicht
     int slot = -1;
@@ -1996,7 +2011,9 @@ int castBegin(const void *who, Vec foot) {
     castFoot = foot;
     // Der Umriss wird nur jedes zweite Bild neu gerechnet, in der Ferne jedes
     // vierte. Dazwischen wandert er mit der Figur.
-    if (!fresh && (frameCount + slot) % (d > 14 ? 4 : 2)) { drawCast(slot); return 2; }
+    // Der Schatten eines Toten bleibt, wie er ist.
+    if (!fresh && ((still && q.still) || (frameCount + slot) % (d > 14 ? 4 : 2))) { drawCast(slot); return 2; }
+    q.still = still;
     castSlot = slot;
     limbCount = 0;
     return 1;
@@ -2178,7 +2195,9 @@ static uint64_t submit() {
     static int shown;
     while (pvr_get_vbl_count() - shown < 2) vid_waitvbl();
     pvr_wait_ready();
-    shown = pvr_get_vbl_count();
+    const int at = pvr_get_vbl_count();
+    stats.beat = at - shown;
+    shown = at;
     const uint64_t ready = timer_us_gettime64();
     pvr_scene_begin();
     static const pvr_list_t kind[3] = {PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY};
