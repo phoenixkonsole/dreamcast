@@ -2109,6 +2109,14 @@ typedef struct {
 	int gradientType;       //----(SA)	added
 	float angle;            // NERVE - SMF
 } stretchPicCommand_t;
+#ifdef ET_PORT  // The same in half the room: four menus have more than a thousand letters.
+typedef struct {
+	int commandId;
+	shader_t    *shader;
+	short x, y, w, h;           // eighths
+	short s1, t1, s2, t2;       // 1 / 8192
+} smallPicCommand_t;
+#endif
 
 typedef struct {
 	int commandId;
@@ -2144,6 +2152,9 @@ typedef enum {
 	RC_END_OF_LIST,
 	RC_SET_COLOR,
 	RC_STRETCH_PIC,
+#ifdef ET_PORT
+	RC_SMALL_PIC,
+#endif
 	RC_2DPOLYS,
 	RC_ROTATED_PIC,
 	RC_STRETCH_PIC_GRADIENT,    // (SA) added

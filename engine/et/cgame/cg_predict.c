@@ -134,6 +134,45 @@ void CG_BuildSolidList( void ) {
 	}
 }
 
+#ifdef ET_PORT
+/* Does the way from start to end stay clear of a ball? A level has some forty parts that can move, and
+ * following a line through every one of them took more time than drawing the picture. */
+static qboolean CG_PassesBy( const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, const vec3_t centre, float radius ) {
+	vec3_t way, to;
+	float length, at = 0;
+	int i;
+	if ( mins && maxs ) {
+		for ( i = 0; i < 3; i++ ) {
+			to[i] = -mins[i] > maxs[i] ? -mins[i] : maxs[i];
+		}
+		radius += VectorLength( to );
+	}
+	radius += 2;
+	VectorSubtract( end, start, way );
+	VectorSubtract( centre, start, to );
+	length = DotProduct( way, way );
+	if ( length > 0 ) {
+		at = DotProduct( to, way ) / length;
+		at = at < 0 ? 0 : at > 1 ? 1 : at;
+	}
+	VectorMA( to, -at, way, to );
+	return DotProduct( to, to ) > radius * radius;
+}
+/* the same for a part of the level */
+static qboolean CG_PassesByModel( const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int model,
+								  const vec3_t origin, const vec3_t angles ) {
+	vec3_t centre;
+	if ( (unsigned)model >= MAX_MODELS || !cgs.inlineModelRadius[model] ) {
+		return qfalse;
+	}
+	if ( angles[0] || angles[1] || angles[2] ) {    // it turns around its origin
+		return CG_PassesBy( start, mins, maxs, end, origin, cgs.inlineModelRadius[model] + VectorLength( cgs.inlineModelMidpoints[model] ) );
+	}
+	VectorAdd( origin, cgs.inlineModelMidpoints[model], centre );
+	return CG_PassesBy( start, mins, maxs, end, centre, cgs.inlineModelRadius[model] );
+}
+#endif
+
 /*
 ====================
 CG_ClipMoveToEntities
@@ -165,6 +204,11 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 //			VectorCopy( cent->lerpOrigin, origin );
 			BG_EvaluateTrajectory( &cent->currentState.apos, cg.physicsTime, angles, qtrue, cent->currentState.effect2Time );
 			BG_EvaluateTrajectory( &cent->currentState.pos, cg.physicsTime, origin, qfalse, cent->currentState.effect2Time );
+#ifdef ET_PORT
+			if ( CG_PassesByModel( start, mins, maxs, end, ent->modelindex, origin, angles ) ) {
+				continue;
+			}
+#endif
 		} else {
 			// encoded bbox
 			x = ( ent->solid & 255 );
@@ -176,6 +220,11 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 			bmins[2] = -zd;
 			bmaxs[2] = zu;
 
+#ifdef ET_PORT
+			if ( CG_PassesBy( start, mins, maxs, end, cent->lerpOrigin, VectorLength( bmins ) + VectorLength( bmaxs ) ) ) {
+				continue;
+			}
+#endif
 			//cmodel = trap_CM_TempCapsuleModel( bmins, bmaxs );
 			cmodel = trap_CM_TempBoxModel( bmins, bmaxs );
 
@@ -360,6 +409,11 @@ int     CG_PointContents( const vec3_t point, int passEntityNum ) {
 			continue;
 		}
 
+#ifdef ET_PORT
+		if ( CG_PassesByModel( point, NULL, NULL, point, ent->modelindex, cent->lerpOrigin, cent->lerpAngles ) ) {
+			continue;
+		}
+#endif
 		contents |= trap_CM_TransformedPointContents( point, cmodel, cent->lerpOrigin, cent->lerpAngles );
 		// Gordon: again, need to use the projected water position to allow for moving entity based water.
 //		contents |= trap_CM_TransformedPointContents( point, cmodel, ent->origin, ent->angles );

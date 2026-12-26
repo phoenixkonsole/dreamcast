@@ -151,9 +151,14 @@ void SND_setup() {
 	scs = RT_SoundMemory() / SND_CHUNK_SIZE_BYTE;
 #endif
 
+#ifdef ET_PORT		// comes here with every level, and there are always as many
+	if ( !buffer ) {
+		buffer = malloc( scs * sizeof( sndBuffer ) );
+	}
+	memset( blocks, 0, sizeof( blocks ) );
+#else
 	buffer = malloc( scs * sizeof( sndBuffer ) );
 	// allocate the stack based hunk allocator
-#ifndef ET_PORT
 	sfxScratchBuffer = malloc( SND_CHUNK_SIZE * sizeof( short ) * 4 );  //Hunk_Alloc(SND_CHUNK_SIZE * sizeof(short) * 4);
 #endif
 	sfxScratchPointer = NULL;

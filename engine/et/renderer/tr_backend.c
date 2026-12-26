@@ -1476,6 +1476,25 @@ void RB_ExecuteRenderCommands( const void *data ) {
 		case RC_STRETCH_PIC:
 			data = RB_StretchPic( data );
 			break;
+#ifdef ET_PORT
+		case RC_SMALL_PIC:
+		{
+			const smallPicCommand_t *pic = data;
+			stretchPicCommand_t full;
+			full.shader = pic->shader;
+			full.x = pic->x * 0.125f;
+			full.y = pic->y * 0.125f;
+			full.w = pic->w * 0.125f;
+			full.h = pic->h * 0.125f;
+			full.s1 = pic->s1 * ( 1.0f / 8192 );
+			full.t1 = pic->t1 * ( 1.0f / 8192 );
+			full.s2 = pic->s2 * ( 1.0f / 8192 );
+			full.t2 = pic->t2 * ( 1.0f / 8192 );
+			RB_StretchPic( &full );
+			data = pic + 1;
+			break;
+		}
+#endif
 		case RC_2DPOLYS:
 			data = RB_Draw2dPolys( data );
 			break;

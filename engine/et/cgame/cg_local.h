@@ -1907,6 +1907,9 @@ typedef struct {
 	int numInlineModels;
 	qhandle_t inlineDrawModel[MAX_MODELS];
 	vec3_t inlineModelMidpoints[MAX_MODELS];
+#ifdef ET_PORT
+	float inlineModelRadius[MAX_MODELS];	// around the midpoint
+#endif
 
 	clientInfo_t clientinfo[MAX_CLIENTS];
 

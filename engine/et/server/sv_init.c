@@ -644,7 +644,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 			char    *denied;
 
 			if ( svs.clients[i].netchan.remoteAddress.type == NA_BOT ) {
-				if ( killBots || SV_GameIsSinglePlayer() || SV_GameIsCoop() ) {
+				if ( !SV_IsSplit( &svs.clients[i] ) && ( killBots || SV_GameIsSinglePlayer() || SV_GameIsCoop() ) ) {
 					SV_DropClient( &svs.clients[i], "" );
 					continue;
 				}
@@ -741,6 +741,15 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 
 	Com_Printf( "-----------------------------------\n" );
 
+#ifdef ET_PORT
+	// the places for players are those of this level: the game registering the variable is no change,
+	// which would load the whole level again when the match starts
+	sv_maxclients->modified = qfalse;
+	{
+		void RT_Memory( const char *what );
+		RT_Memory( server );
+	}
+#endif
 }
 
 /*
@@ -895,6 +904,10 @@ to totally exit after returning from this function.
 ==================
 */
 void SV_FinalCommand( char *cmd, qboolean disconnect ) {
+#ifdef ET_PORT
+	// Everybody plays at this machine and knows already. The pictures sent here would wait behind the
+	// parts of another one and arrive in the next level, with things that level does not have.
+#else
 	int i, j;
 	client_t    *cl;
 
@@ -918,6 +931,7 @@ void SV_FinalCommand( char *cmd, qboolean disconnect ) {
 			}
 		}
 	}
+#endif
 }
 
 

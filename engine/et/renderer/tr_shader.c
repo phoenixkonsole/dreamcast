@@ -2071,6 +2071,11 @@ static void FixRenderCommandList( int newShader ) {
 				curCmd = (const void *)( sc_cmd + 1 );
 				break;
 			}
+#ifdef ET_PORT
+			case RC_SMALL_PIC:
+				curCmd = (const smallPicCommand_t *)curCmd + 1;
+				break;
+#endif
 			case RC_STRETCH_PIC:
 			case RC_ROTATED_PIC:
 			case RC_STRETCH_PIC_GRADIENT:

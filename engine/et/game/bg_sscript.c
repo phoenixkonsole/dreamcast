@@ -30,7 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "bg_public.h"
 
 #ifdef ET_PORT    // 16 MB console
-#define MAX_SCRIPTSPEAKERS 128
+#define MAX_SCRIPTSPEAKERS 244  // radar has 243
 #else
 #define MAX_SCRIPTSPEAKERS 256
 #endif

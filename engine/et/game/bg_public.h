@@ -2420,10 +2420,17 @@ typedef enum {
 } speakerBroadcastType_t;
 
 typedef struct bg_speaker_s {
+#ifdef ET_PORT		// both modules have a list of them; the longest names are 37 and 24
+	char filename[40];
+	qhandle_t noise;
+	vec3_t origin;
+	char targetname[28];
+#else
 	char filename[MAX_QPATH];
 	qhandle_t noise;
 	vec3_t origin;
 	char targetname[32];
+#endif
 	long targetnamehash;
 
 	speakerLoopType_t loop;

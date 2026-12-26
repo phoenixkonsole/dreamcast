@@ -1098,7 +1098,11 @@ static void   zcfree  OF((voidp opaque, voidp ptr));
 
 
 #ifndef UNZ_BUFSIZE
+#ifdef ET_PORT       // taken for every open file; et_dc.c reads in larger pieces anyway
+#define UNZ_BUFSIZE (4096)
+#else
 #define UNZ_BUFSIZE (65536)
+#endif
 #endif
 
 #ifndef UNZ_MAXFILENAMEINZIP

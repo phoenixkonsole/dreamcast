@@ -278,6 +278,25 @@ void RE_StretchPic( float x, float y, float w, float h,
 					float s1, float t1, float s2, float t2, qhandle_t hShader ) {
 	stretchPicCommand_t *cmd;
 
+#ifdef ET_PORT
+	if ( fabs( x ) < 4000 && fabs( y ) < 4000 && fabs( w ) < 4000 && fabs( h ) < 4000
+		 && fabs( s1 ) < 3.9f && fabs( t1 ) < 3.9f && fabs( s2 ) < 3.9f && fabs( t2 ) < 3.9f ) {
+		smallPicCommand_t *pic = R_GetCommandBuffer( sizeof( *pic ) );
+		if ( pic ) {
+			pic->commandId = RC_SMALL_PIC;
+			pic->shader = R_GetShaderByHandle( hShader );
+			pic->x = x * 8;
+			pic->y = y * 8;
+			pic->w = w * 8;
+			pic->h = h * 8;
+			pic->s1 = s1 * 8192;
+			pic->t1 = t1 * 8192;
+			pic->s2 = s2 * 8192;
+			pic->t2 = t2 * 8192;
+		}
+		return;
+	}
+#endif
 	cmd = R_GetCommandBuffer( sizeof( *cmd ) );
 	if ( !cmd ) {
 		return;
