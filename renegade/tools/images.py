@@ -82,9 +82,11 @@ def load(files, name):
 def resize(image, width, height):
     """by halves, then to the nearest points"""
     while image.shape[0] >= 2 * height and image.shape[0] > 1:
-        image = (image[0::2] + image[1::2]) / 2
+        n = image.shape[0] & ~1
+        image = (image[0:n:2] + image[1:n:2]) / 2
     while image.shape[1] >= 2 * width and image.shape[1] > 1:
-        image = (image[:, 0::2] + image[:, 1::2]) / 2
+        n = image.shape[1] & ~1
+        image = (image[:, 0:n:2] + image[:, 1:n:2]) / 2
     if image.shape[:2] != (height, width):
         y = np.arange(height) * image.shape[0] // height
         x = np.arange(width) * image.shape[1] // width

@@ -13,7 +13,6 @@ from strips import strips
 SCALE = 100         # steps for a metre
 CELL = 44.0         # surfaces of the same look within this distance become one
 BUILDINGS = ("mgagd", "mgbar", "mgpwr", "mgref", "mgwep", "mnobl", "mnhnd", "mnpwr", "mnref", "mnatr")
-MCT = 0x80
 
 
 def matrix(v):
@@ -107,10 +106,22 @@ def owner(name):
     return 0
 
 
+def nearest(who, middle, consoles):
+    """The two refineries share models, and the guard tower has rooms of the barracks: a building is where its console is."""
+    if not who or np.linalg.norm(middle - consoles[who]) < 45:
+        return who
+    return min(consoles, key=lambda k: np.linalg.norm(middle - consoles[k]))
+
+
+def consoles(level):
+    """the places of the master control terminals"""
+    return {owner(name): place[:, 3] for _, name, place in level.placed if name.split(".")[0].endswith("_mct")}
+
+
 def convert(level, look, tables):
     groups, corners, faces, marks = {}, [], [], []
     base = 0
-    mct = {}
+    mct = consoles(level)
     boxes = {}
     for kind, mesh, place, name in level.meshes():
         who = owner(name)
@@ -121,11 +132,10 @@ def convert(level, look, tables):
         else:
             v, t = mesh.vertices, mesh.triangles.astype(int)
         world = v @ place[:, :3].T + place[:, 3]
+        who = nearest(who, (world.min(0) + world.max(0)) / 2, mct)
         if who:
             low, high = boxes.get(who, (world.min(0), world.max(0)))
             boxes[who] = np.minimum(low, world.min(0)), np.maximum(high, world.max(0))
-            if "mct_scn" in name:
-                mct.setdefault(who, []).append(world)
         solid = mesh.flags & (w3d.PHYSICAL | w3d.PROJECTILE | w3d.VEHICLE)
         if solid:
             corners.append(world)
@@ -195,7 +205,7 @@ def convert(level, look, tables):
     tables.add("INDX", np.concatenate(index))
     print(f"level: {len(surf) // 28} surfaces, {triangles} triangles, {first_vertex} corners, {first_index} in strips")
     collision(np.concatenate(corners), np.concatenate(faces), np.array(marks), tables)
-    return boxes, {k: np.concatenate(v).mean(0) for k, v in mct.items()}
+    return boxes, mct, np.concatenate(corners), np.concatenate(faces)
 
 
 def collision(corners, faces, marks, tables):
@@ -233,3 +243,17 @@ def collision(corners, faces, marks, tables):
     tables.add("CTRI", row)
     tables.add("CNOD", b"".join(nodes))
     print(f"collision: {len(faces)} triangles, {len(points)} corners, {len(nodes)} nodes")
+
+
+def spawns(level):
+    """(team, place, direction) of the starting places"""
+    out = []
+    names = {1220: 0, 1219: 1}          # objects.ddb: "GDI Spawner", "Nod Spawner"
+    for chunk in level.dynamic:
+        for group in ([chunk] if chunk.kind == 0x36A82EA9 else chunk.all(0x36A82EA9)):
+            for s in group.parts:
+                own = next((x for x in s.leaves() if x.records and x.get(2) and len(x.get(2)) == 48), None)
+                if own is not None and own.get(3, "i") in names:
+                    m = matrix(own.get(2))
+                    out.append((names[own.get(3, "i")], m[:, 3], math.atan2(m[1, 0], m[0, 0])))
+    return out

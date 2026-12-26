@@ -38,7 +38,7 @@ class Look:
 
     def __init__(self, files, largest=128):
         self.files, self.largest = files, largest
-        self.textures, self.materials, self.missing = {}, {}, set()
+        self.textures, self.materials, self.missing, self.made = {}, {}, set(), {}
 
     def texture(self, name, light=False, largest=None, alpha=True):
         if not name:
@@ -52,6 +52,12 @@ class Look:
                 return NONE
         return self.textures[key][0]
 
+    def picture(self, name, image):
+        """a texture that is not a file"""
+        self.made[name] = image
+        self.textures[name] = (len(self.textures), False, max(image.shape[:2]))
+        return self.textures[name][0]
+
     def material(self, texture, kind, flags=0, scroll=(0, 0)):
         key = (texture, kind, flags, round(scroll[0], 3), round(scroll[1], 3))
         return self.materials.setdefault(key, len(self.materials))
@@ -64,7 +70,7 @@ class Look:
             kinds.setdefault(texture, set()).add(kind)
         with open(path, "wb") as f:
             for name, (number, light, largest) in self.textures.items():
-                image = images.load(self.files, name)
+                image = self.made[name] if name in self.made else images.load(self.files, name)
                 size = min(max(image.shape[0], image.shape[1], 8), 256 if light else largest)
                 size = 1 << (size - 1).bit_length()
                 image = images.resize(image, size, size)
