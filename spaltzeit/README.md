@@ -148,7 +148,13 @@ das teuerste Bild in Kapitel 2 bei 30,9 ms (Hohepriester mit gerufenen
 Kriegern), in Vorspiel und Kapitel 1 bei 33,6 ms (Beginn des Flugs); dazu kommt die Logik
 mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
 lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
-Kapitel 2 0,54 MB.
+Kapitel 2 0,54 MB, in Kapitel 3 nur 0,07 MB.
+
+Letzter Durchlauf aller Kapitel von der Disc: teuerstes Bild in Vorspiel und
+Kapitel 1 32,2 ms, in Kapitel 2 30,6 ms, in Kapitel 3 30,0 ms, nichts verworfen.
+In Kapitel 3 zeigen nur die drei vordersten Kämpfer alle Feinheiten (`fine`),
+und `skin` nimmt eine gröbere Stufe, bevor der Eckpunktspeicher voll ist. Ohne
+`ease`, also in der Rundreise, überschreiten einzelne Bilder dort 33 ms.
 
 Alle Eckpunkte eines Bildes müssen in 1 MB passen, rund 32.700 Stück. Wird es
 eng, rücken die Detailstufen näher heran (`ease` in `render.cpp`), und 1.200
