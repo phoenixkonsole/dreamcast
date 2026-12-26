@@ -481,8 +481,8 @@ SHEET3 = {"tent3": (0, 0, 256), "catapult": (256, 0, 256), "cart": (512, 0, 256)
 # Kapitel 4: was die Stadt nicht braucht, weicht neuen Dingen; der Rest bleibt an seinem Platz
 SHEET4 = {"treb": (0, 0, 256), "chandelier": (256, 0, 256), "trebarm": (512, 0, 256), "stall": (768, 0, 256), "haycart": (0, 256, 256), "throne": (512, 768, 256), "brazier": (384, 768, 128), "anvil": (384, 896, 128)}
 SHEET5 = {"farmhouse": (0, 0, 512), "barn": (512, 0, 512), "brownbess": (0, 512, 512), "house5": (512, 512, 256), "bridge": (512, 768, 256), "haybale": (768, 512, 128), "fence": (896, 512, 128), "church": (0, 0, 1024)}
-SHEET6 = {"garand": (0, 0, 512), "sherman": (512, 0, 512), "pillbox": (0, 512, 256), "sandbags": (256, 512, 256), "thompson": (512, 512, 256), "mg42": (768, 512, 256), "p47": (0, 768, 256), "kar98": (256, 768, 256),
-          "ammobox": (512, 768, 128), "hedgehog": (640, 768, 128), "stick": (768, 768, 128), "mk2": (896, 768, 128)}      # Kapitel 6
+SHEET6 = {"garand": (0, 0, 512), "sherman": (512, 0, 512), "pillbox": (0, 512, 256), "thompson": (512, 512, 256), "mg42": (768, 512, 256), "p47": (0, 768, 256), "kar98": (256, 768, 256),
+          "ammobox": (512, 768, 128), "hedgehog": (640, 768, 128)}      # Kapitel 6
 # dazu gemalte Felder: Banner, Holz, Schindeln, Fenster, Tor
 FLAG_BLUE, FLAG_RED, WOOD, SHINGLE, WINDOW, PORTAL = (512, 512, 256), (768, 512, 256), (768, 768, 128), (896, 768, 128), (768, 896, 128), (896, 896, 128)
 

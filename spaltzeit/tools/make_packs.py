@@ -56,7 +56,7 @@ SIXTH = """things6.tex:things.tex concrete.tex:rubble.tex boards.tex:house.tex h
     thompson0.msh:sword0.msh thompson1.msh:sword1.msh thompson1.msh:sword2.msh thompson_r.msh:sword_r.msh thompson_l.msh:heater_l.msh mg420.msh:m60.msh mg42_l.msh:m60_l.msh mg42_r.msh:m60_r.msh
     garandshot.wav ping.wav tommyshot.wav karshot.wav mgburst.wav rampfall.wav plane.wav shell.wav brandung.wav:wind.wav diesel.wav:rotor.wav din6.wav:din.wav agony.wav agony2.wav shout.wav horn.wav creak.wav bolts.wav tearing.wav splash.wav boom.wav ebbe.snm strand.snm""".split()
 # Vorstufen, die kein Kapitel braucht
-SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh sandbags0.msh sandbags1.msh sandbags2.msh mg421.msh mk20.msh mk21.msh stick0.msh stick1.msh ammobox0.msh ammobox1.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh""".split()
+SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh mg421.msh ammobox0.msh ammobox1.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh""".split()
 BOTH = """longneck.tex longneck.skn boom.wav""".split()
 
 

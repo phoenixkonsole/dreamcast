@@ -101,7 +101,7 @@ constexpr Card OUTRO[] = {
     {"Dann ist es heiß.\nFarne. Harz. Fauliges Wasser.\nDiesen Geruch kennen wir."},
     {"Wir sind zurück, wo alles anfing.\nNur stehen jetzt zwei Sonnen am Himmel."},
     {"Eine davon wird größer."},
-    {"Vorlagen in Kapitel 6 (CC BY 4.0, verändert):\nHerdyn, Armored Wave, Raymond, Tactical_Beard,\nL. Virolainen, Danya, Killian_Delias,\ncapus.design, Kelisei Ventura, mudroljub, avhatar"},
+    {"Vorlagen in Kapitel 6 (CC BY 4.0, verändert):\nHerdyn, Armored Wave, Raymond, Tactical_Beard,\nL. Virolainen, Danya, Killian_Delias,\nKelisei Ventura, mudroljub, avhatar"},
     {"SPALTZEIT\nEnde von Kapitel 6"},
 };
 constexpr Line PRAYER{"Pfc. Weiss", "Der Herr ist mein Hirte, mir wird nichts mangeln … mir wird nichts mangeln …"};
