@@ -645,7 +645,7 @@ def terrain():
     H = H * (1 - w) + TOP * w
     pits = np.full_like(H, 99)
     for k, (x, y) in enumerate(CRATER):
-        big = k < 3                                          # die Trichter auf dem Weg müssen einen Mann decken
+        big = k < 4                                          # die Trichter auf dem Weg müssen einen Mann decken
         r = 5.6 if big else 3.6 + 1.4 * ((x * 7 + y * 3) % 5) / 5
         d = np.hypot(X - x, Y - y)
         pits = np.minimum(pits, d / r)
