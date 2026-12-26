@@ -99,7 +99,7 @@ OSErr SndDisposeChannel(SndChannelPtr c, Boolean now) { (void)now; if (c->ch >= 
 
 static void loudness(const struct SndChannel *c, int *vol, int *pan) {
     int l = c->left, r = c->right, m = l > r ? l : r;
-    *vol = c->paused ? 0 : m * 255 / 256; if (*vol > 255) *vol = 255;
+    *vol = c->paused ? 0 : m * 224 / 256;             /* four engines and the music together stay below the limit */ if (*vol > 255) *vol = 255;
     float q = m <= 0 ? 1 : (float)(l < r ? l : r) / m; int s = q < 0.006f ? 15 : (int)(-2 * log2f(q) + 0.5f);      /* 3 dB each */
     *pan = l > r ? 128 - 8 * s : 128 + 8 * s; if (*pan > 255) *pan = 255;
 }

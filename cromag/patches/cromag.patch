@@ -738,10 +738,10 @@ index 34cafbe..50b3d93 100644
  }
  
 diff --git a/Source/System/File.c b/Source/System/File.c
-index c75cca2..de8703d 100644
+index c75cca2..e1c3df8 100644
 --- a/Source/System/File.c
 +++ b/Source/System/File.c
-@@ -419,126 +419,14 @@ SkeletonFile_AnimHeader_Type	*animHeaderPtr;
+@@ -419,129 +419,16 @@ SkeletonFile_AnimHeader_Type	*animHeaderPtr;
  
  #pragma mark -
  
@@ -869,8 +869,11 @@ index c75cca2..de8703d 100644
 +	return DC_Save(filename, magic, payloadPtr, payloadLength);
  }
  
+-
+ #pragma mark -
  
-@@ -953,11 +841,10 @@ static void ReadDataFromPlayfieldFile(FSSpec *specPtr)
+ /******************** LOAD PREFS **********************/
+@@ -953,11 +840,10 @@ static void ReadDataFromPlayfieldFile(FSSpec *specPtr)
  {
  Handle					hand;
  PlayfieldHeaderType		**header;
@@ -883,7 +886,7 @@ index c75cca2..de8703d 100644
  
  				/* OPEN THE REZ-FORK */
  
-@@ -1400,14 +1287,6 @@ Ptr						tempBuffer16 = nil;
+@@ -1400,14 +1286,6 @@ Ptr						tempBuffer16 = nil;
  		/********************************************/
  
  
@@ -898,7 +901,7 @@ index c75cca2..de8703d 100644
  				/* OPEN THE DATA FORK */
  
  	iErr = FSpOpenDF(specPtr, fsRdPerm, &fRefNum);
-@@ -1419,8 +1298,6 @@ Ptr						tempBuffer16 = nil;
+@@ -1419,8 +1297,6 @@ Ptr						tempBuffer16 = nil;
  			/* CLOSE THE FILE */
  
  	FSClose(fRefNum);
@@ -907,7 +910,7 @@ index c75cca2..de8703d 100644
  }
  
  #if !HQ_TERRAIN
-@@ -1429,47 +1306,26 @@ static void LoadTerrainSuperTileTextures(short fRefNum)
+@@ -1429,47 +1305,26 @@ static void LoadTerrainSuperTileTextures(short fRefNum)
  {
  			/* ALLOC BUFFERS */
  
@@ -964,6 +967,19 @@ index c75cca2..de8703d 100644
  	SafeDisposePtr(pixels);
  }
  
+diff --git a/Source/System/Input.c b/Source/System/Input.c
+index aa90c7b..8469e63 100644
+--- a/Source/System/Input.c
++++ b/Source/System/Input.c
+@@ -41,7 +41,7 @@ typedef struct Gamepad
+ 	float					needAnalog[NUM_CONTROL_NEEDS];
+ } Gamepad;
+ 
+-Boolean				gUserPrefersGamepad = false;
++Boolean				gUserPrefersGamepad = true;				// DREAMCAST: there is nothing else
+ 
+ static Boolean		gPlayerGamepadMappingLocked = false;
+ Gamepad				gGamepads[MAX_LOCAL_PLAYERS];
 diff --git a/Source/System/InputDefaults.c b/Source/System/InputDefaults.c
 index e3f82a6..458daa0 100644
 --- a/Source/System/InputDefaults.c

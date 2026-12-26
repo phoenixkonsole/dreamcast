@@ -14,6 +14,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade) | the free demo, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Cro-Mag Rally](#cro-mag-rally) | a free game, downloaded by the creator |
 | [Redline Atlas](#redline-atlas) | none needed; tracks and cars of your own racing games if you like |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -158,6 +159,19 @@ python tools/gdicreator/gdicreator.py --mohaa OUTPUT --gdi
 
 After changes to the engine: `make -C mohaa creator`.
 
+### Cro-Mag Rally
+
+The complete racing game by Pangea Software in the free new edition by Iliyas Jorio, with nine tracks, eight arenas and
+split screen for up to four players, one controller each. The creator downloads it (144 MB) after you have accepted the
+licence. It is under CC BY-NC-SA 4.0: you may pass discs on under the same terms, but not sell them. Tested in Flycast only.
+With four players it reaches about 20 to 45 frames per second there. More: [cromag/README.md](../../cromag/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag OUTPUT --gdi
+```
+
+After changes: `make -C cromag creator`.
+
 ### Redline Atlas
 
 A racing game made for this project, complete with three tracks and three cars of its own. Give it a folder or .zip with
@@ -273,6 +287,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1) | die kostenlose Demo, der Creator lädt sie |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Cro-Mag Rally](#cro-mag-rally-1) | freies Spiel, der Creator lädt es |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; auf Wunsch Strecken und Autos deiner Rennspiele |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -419,6 +434,20 @@ python tools/gdicreator/gdicreator.py --mohaa ZIEL --gdi
 ```
 
 Nach Änderungen an der Engine: `make -C mohaa creator`.
+
+### Cro-Mag Rally
+
+Das vollständige Rennspiel von Pangea Software in der freien Neuausgabe von Iliyas Jorio, mit neun Strecken, acht Arenen
+und geteiltem Bild für bis zu vier Spieler mit je einem Controller. Der Creator lädt es (144 MB), sobald du die Lizenz
+angenommen hast. Es steht unter CC BY-NC-SA 4.0: Discs darfst du unter denselben Bedingungen weitergeben, aber nicht
+verkaufen. Nur in Flycast getestet, dort sind es mit vier Spielern etwa 20 bis 45 Bilder pro Sekunde. Mehr:
+[cromag/README.md](../../cromag/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag ZIEL --gdi
+```
+
+Nach Änderungen: `make -C cromag creator`.
 
 ### Redline Atlas
 

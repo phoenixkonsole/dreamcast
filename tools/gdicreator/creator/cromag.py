@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import io
+import multiprocessing
 import os
 import re
 import shutil
@@ -503,7 +504,8 @@ def convert(game: str, target: str, progress=lambda done, total: None, only=None
     files: dict[str, bytes] = {}
     grounds: dict[str, list] = {}
     done, total = 0, len(names)
-    with ProcessPoolExecutor(min(61, os.cpu_count() or 2)) as pool:
+    # started anew, not forked: a copy of a process that has used wasmtime before can wait for ever
+    with ProcessPoolExecutor(min(61, os.cpu_count() or 2), multiprocessing.get_context("spawn")) as pool:
         waiting = {pool.submit(_file, game, name): (name, -1) for name in names}
         try:
             while waiting:
