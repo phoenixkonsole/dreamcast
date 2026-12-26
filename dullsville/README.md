@@ -24,8 +24,11 @@ die MIL-CDs starten) und `gdi/disc.gdi` für Emulatoren und Laufwerksersatz.
 | A | Boost, sobald die Leiste voll ist |
 | B | Handbremse: driften |
 | X | Blick zurück |
-| Y | Rennen starten (in einer Leuchtsäule) |
+| Y | Rennkarte öffnen; in einer Leuchtsäule: dieses Rennen starten |
 | Start | Pause |
+
+Im Drag Race: A schaltet hoch (die Nadel im grünen Bereich gibt Schub), links und rechts wechseln die Spur, X zündet
+den Boost. Wer die Nadel zu lange im Roten lässt, verliert den Motor. Schon im Countdown zählt die richtige Drehzahl.
 
 Die Leiste füllen: Gegenverkehr, knappes Überholen, Driften, Sprünge, Rammen, Gratiskaffee.
 
@@ -48,13 +51,35 @@ wechselt, und jeder Titel läuft dort weiter, wo er aufgehört hat. Die Wahl wir
 
 Eigene Aufnahmen gehören in den Ordner [`music`](music/README.md); für fehlende spielt ein erzeugtes Stück.
 
-## Modi
+## Rennkarte und Rennarten
 
-- **Freie Fahrt**: 40 Becher Gratiskaffee suchen, sieben Leuchtsäulen starten Rennen.
-- **Sprint**: gegen fünf Rivalen durch die Tore, jedes Tor gibt Zeit.
-- **Jagd**: fünf Rivalen in zwei Minuten rammen.
-- **Zeitfahren**: allein gegen die Uhr.
-- **Bergrennen**: gegen fünf Rivalen über die Serpentinen von Mount Mild.
+Die Karte zeigt 28 feste Rennen mit Strecke, Schwierigkeit, Rekord und Medaille. A startet, Y setzt einen Wegweiser
+zum Startpunkt, B geht zurück. Gold, Silber und Bronze werden gespeichert.
+
+| Art | Anzahl | Medaillen |
+|---|---|---|
+| Sprint und Rundkurs | 9 | Platz 1 bis 3 gegen fünf Rivalen, jedes Tor gibt Zeit |
+| Drift | 4 | 16000, 9000, 4000 Punkte; Tore erhöhen den Faktor bis x8, ein Aufprall löscht die laufende Kette |
+| Drag Race | 4 | Platz 1 bis 3, sechs Gänge, vier Spuren mit Verkehr |
+| Takedown | 3 | 8, 5, 3 Rivalen rammen; jeder bringt acht Sekunden, nach vier eigenen Totalschäden ist Schluss |
+| Zeitfahren | 2 | nach der Restzeit |
+| Bergrennen | 2 | Platz 1 bis 3 über Mount Mild |
+| Stuntrennen | 4 | Platz 1 bis 3 über Rampen und durch Loopings; zu langsam im Looping heißt Absturz |
+
+In der **freien Fahrt** markieren farbige Leuchtsäulen dieselben Rennen, dazu gibt es 40 Becher Gratiskaffee.
+Crashes und Takedowns laufen allein in Zeitlupe mit eigener Kamera.
+
+## Mehrspieler
+
+Zwei bis vier Spieler an einer Konsole, jeder mit eigenem Controller und eigenem Bild. In der Lobby steigt man mit A ein,
+wählt links und rechts den Wagen, hoch und runter den Lack; Spieler 1 öffnet mit Start die Karte. Alle Rennarten sind
+möglich, freie Plätze im Feld füllen Rivalen. Nach dem ersten im Ziel haben die anderen 30 Sekunden.
+
+## Tag und Nacht
+
+Ein Tag dauert 200 Sekunden, die Dämmerung beginnt wenige Sekunden nach dem Start der freien Fahrt. Nachts leuchten
+Fenster, Schaufenster, Neonröhren an den Häusern, Laternen, Ampeln und Scheinwerfer; Spieler und Rivalen haben Neonlicht
+unter dem Wagen. Rennen haben eine feste Startzeit, die meisten sind nachts.
 
 ## Orte
 
@@ -62,13 +87,14 @@ Eigene Aufnahmen gehören in den Ordner [`music`](music/README.md); für fehlend
 - **Parkhäuser**: zwei, vier Rampen hoch, vom Dach geht es im Sprung hinunter
 - **Mount Mild**: Serpentinen über den Gipfel, darunter ein Tunnel
 - **Flughafen**: Landebahn zum Ausfahren, ein Flugzeug startet und landet
-- **Werkstätten**: vier Stück (rosa Säulen); Lack und Streifen wählen, voller Boost, das Ordnungsamt verliert die Spur
+- **Werkstätten**: vier Stück (rosa Säulen); Lack, Streifen und Neonfarbe wählen, voller Boost, das Ordnungsamt verliert die Spur
 - **Industrie, Hafen mit Kränen, Wald mit Pisten, Strand, Innenstadt, Altstadt, Parks**
 
 Auf den Straßen stehen geparkte Autos, Baustellen, Pylonen, Schilder, Bänke, Mülleimer und
-Hydranten; alles lässt sich umfahren, in beiden Bedeutungen.
+Hydranten; alles lässt sich umfahren, in beiden Bedeutungen. Im Verkehr fahren auch Lastwagen, Tanklaster und eine Feuerwehr,
+die mit Blaulicht über rote Ampeln fährt.
 
-**Boost:** zündet mit Knall und Stoßwelle, blaue Flammen bei allen Fahrern, rote Leuchtspuren der Rücklichter.
+**Boost:** zündet mit Knall und Stoßwelle, blaue Flammen bei allen Fahrern, Leuchtspuren der Rücklichter, nachts in der Neonfarbe.
 Driften und starkes Bremsen hinterlassen Reifenspuren.
 
 **Passanten:** Büroleute, Spaziergänger, Jogger und Inlineskater sind unterwegs, manche überqueren die Straße.
@@ -80,7 +106,8 @@ erscheint eine Scheibe Toast.
 **Ordnungsamt:** Rammen und Sachschaden bringen in der freien Fahrt bis zu fünf Sterne. Außer
 Sichtweite verfallen sie, in der Werkstatt sofort. Wer neben einem Dienstwagen steht, zahlt.
 
-Gespeichert wird automatisch auf der VMU in Port A (Sprache, Wagen, Lack, Radio, Punkte, Kaffee, Bestzeiten).
+Gespeichert wird automatisch auf der VMU in Port A (Sprache, Wagen, Lack, Radio, Neon, Punkte, Kaffee, Rekorde, Medaillen).
+Spielstände der Fassung vor der Rennkarte werden übernommen, ihre Bestzeiten nicht.
 
 Rennen und Verkehr nutzen die Straßen samt Tunnel und Brücken, das Bergrennen die Serpentinen; Parkhäuser,
 Strand, Waldpisten und Landebahn gehören zur freien Fahrt.

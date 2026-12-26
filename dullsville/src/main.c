@@ -137,7 +137,7 @@ static void sound_frame(float dt) {
     static const struct { uint32_t e; uint8_t s, vol; } map[] = {
         { E_CRASH, SND_CRASH, 255 }, { E_WRECK, SND_CRASH, 170 }, { E_HIT, SND_HIT, 190 }, { E_PICK, SND_PICK, 200 }, { E_BEEP, SND_BEEP, 210 },
         { E_GO, SND_GO, 210 }, { E_CHECK, SND_CHECK, 200 }, { E_WHOOSH, SND_WHOOSH, 230 }, { E_WIN, SND_WIN, 230 }, { E_LOSE, SND_LOSE, 230 }, { E_MENU, SND_MENU, 180 }, { E_LAND, SND_HIT, 150 }, { E_SPLASH, SND_SPLASH, 240 }, { E_BOOST, SND_IGNITE, 255 }, { E_PED, SND_BOING, 230 }, { E_TOASTY, SND_TOASTY, 240 }, { E_POP, SND_POP, 230 },
-        { E_GLASS, SND_GLASS, 255 }, { E_HORN, SND_HORN, 200 }, { E_DING, SND_DING, 220 }, { E_TUNE, SND_TUNE, 170 } };
+        { E_GLASS, SND_GLASS, 255 }, { E_HORN, SND_HORN, 200 }, { E_DING, SND_DING, 220 }, { E_TUNE, SND_TUNE, 170 }, { E_SHIFT, SND_SHIFT, 220 } };
     for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++) if (g.events & map[i].e) snd_sfx_play(snd[map[i].s], map[i].vol, 128);
     /* five gears: the pitch falls back with every one */
     static const float top[6] = { 0, 16, 30, 46, 64, 96 };
@@ -145,8 +145,9 @@ static void sound_frame(float dt) {
     while (gear < 5 && v > top[gear]) gear++;
     float want = 0.55f + 0.95f * (v - top[gear - 1] * 0.55f) / (top[gear] - top[gear - 1] * 0.55f) + (p->ground ? 0 : 0.25f);
     if (v < 2) want = 0.4f + p->gas * 0.7f;
+    if (g.mode == G_DRAG && g.state == S_PLAY && !p->finish) want = 0.4f + 1.25f * clampf(p->rpm, 0, 1.1f);
     rev += (want - rev) * 0.2f;
-    int quiet = g.state == S_PAUSE || g.state == S_INTRO || p->wreck > 0;
+    int quiet = g.state == S_PAUSE || g.state == S_INTRO || g.state == S_MAP || g.state == S_LOBBY || p->wreck > 0;
     float slow = 0.6f + 0.4f * g.slow;
     int away = g.state == S_INTRO && intro.scene == IN_DRIVE;                       /* only the stolen one is heard */
     if (away) rev = 0.6f + fminf(intro.carv, 30) * 0.035f;
@@ -156,15 +157,19 @@ static void sound_frame(float dt) {
     channel(ch_boost, (int)(SND_RATE * (p->boosting ? 1.25f : 0.7f) * slow), quiet ? 0 : p->boosting ? 200 : (int)clampf(v * 0.8f, 0, 70));
     float near = 1e9f;
     if (g.state == S_PLAY && g.heat >= 1) for (int i = FIRSTP; i < FIRSTT; i++) if (cars[i].kind && cars[i].wreck <= 0) near = fminf(near, hypotf(cars[i].x - p->x, cars[i].z - p->z));
+    if (g.state == S_PLAY) for (int i = FIRSTT; i < NCAR; i++) if (cars[i].kind && cars[i].model == M_FIRE && cars[i].wreck <= 0) near = fminf(near, 60 + hypotf(cars[i].x - p->x, cars[i].z - p->z));       /* the fire brigade, a little softer */
     channel(ch_siren, (int)(SND_RATE * slow), near < 200 ? (int)(150 - near * 0.75f) : 0);
     music_frame(dt);
 }
 
 /* ---------------------------------------------------------- controller */
-static void read_input(Input *in) {
-    static uint32_t old;
+static void read_input(Input *in, int n) {      /* the n-th controller, whatever socket it is in */
+    static uint32_t was[NPLAYER]; static int sticks[NPLAYER], sides[NPLAYER];
+#define old was[n]
+#define stick sticks[n]
+#define side sides[n]
     memset(in, 0, sizeof *in);
-    maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+    maple_device_t *dev = maple_enum_type(n, MAPLE_FUNC_CONTROLLER);
     cont_state_t *s = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
     if (!s) { old = ~0u; return; }
     uint32_t b = s->buttons, p = b & ~old; old = b;
@@ -177,15 +182,16 @@ static void read_input(Input *in) {
     in->gas = s->rtrig / 255.0f; in->brake = s->ltrig / 255.0f;
     in->boost = !!(b & CONT_A); in->hand = !!(b & CONT_B); in->back = !!(b & CONT_X);
     in->start = !!(p & CONT_START); in->a = !!(p & CONT_A); in->b = !!(p & CONT_B); in->y = !!(p & CONT_Y);
-    static int stick;
     int sy = s->joyy < -60 ? -1 : s->joyy > 60 ? 1 : 0;
     in->radio = !!(p & CONT_DPAD_UP) - !!(p & CONT_DPAD_DOWN);
     in->up = (p & CONT_DPAD_UP) || (sy < 0 && stick >= 0); in->down = (p & CONT_DPAD_DOWN) || (sy > 0 && stick <= 0);
     stick = sy;
-    static int side;
     int sx = s->joyx < -60 ? -1 : s->joyx > 60 ? 1 : 0;
     in->left = (p & CONT_DPAD_LEFT) || (sx < 0 && side >= 0); in->right = (p & CONT_DPAD_RIGHT) || (sx > 0 && side <= 0);
     side = sx;
+#undef old
+#undef stick
+#undef side
 }
 
 /* -------------------------------------------------------- memory card */
@@ -195,7 +201,7 @@ static void vmu_load(void) {
     maple_device_t *vmu = maple_enum_type(0, MAPLE_FUNC_MEMCARD); void *b = NULL; int n = 0; vmu_pkg_t p; Save s;
     if (!vmu) { printf("DD no memory card\n"); return; }
     if (vmufs_read(vmu, SAVEFILE, &b, &n) < 0 || !b) { printf("DD nothing saved\n"); return; }
-    if (vmu_pkg_parse(b, n, &p) == 0 && p.data_len >= (int)sizeof s) { memcpy(&s, p.data, sizeof s); printf("DD saved game %s\n", game_load(&s) ? "loaded" : "refused"); }
+    if (vmu_pkg_parse(b, n, &p) == 0 && p.data_len >= 64) { memset(&s, 0, sizeof s); memcpy(&s, p.data, p.data_len < (int)sizeof s ? p.data_len : (int)sizeof s); printf("DD saved game %s\n", game_load(&s) ? "loaded" : "refused"); }
     else printf("DD saved game unreadable\n");
     free(b);
 }
@@ -243,29 +249,35 @@ int main(void) {
 #endif
     printf("DD ready\n");
     malloc_stats();
-    uint64_t last = timer_us_gettime64(), mark = last, busy = 0, worst = 0; int frames = 0, maxq = 0, state = -1;
+    uint64_t last = timer_us_gettime64(), mark = last, busy = 0, worst = 0, think = 0; int frames = 0, maxq = 0, state = -1;
     for (;;) {
         uint64_t now = timer_us_gettime64(); float dt = (now - last) * 1e-6f; last = now;
-        Input in; read_input(&in);
+        Input in; read_input(&in, 0); for (int k = 1; k < NPLAYER; k++) read_input(&pads[k], k);
 #ifdef DD_TOUR                                    /* make TOUR=1: stands at every sight for the pictures */
         {
-            static const float at[][5] = { { 485, 350, 0, 0, 3 }, { 805, 510, 0, 0, 3 }, { 880, 474, 0, 0, 3 }, { 880, 509, PI, 1, 4 }, { 880, 509, PI, 2, 4 }, { 804, 530, 0, 3, 14 }, { 1140, RUNZ, 1.57f, 0, 3 }, { 300, -20, 1.5f, 0, 3 },
-                { 1190, 30, 0.8f, 0, 3 }, { 0, 0, 0, 4, 3 }, { 645, 195, 0, 0, 3 }, { 330, 645, 1.57f, 0, 3 }, { 0, 0, 0, 6, 14 }, { 0, 0, 0, 5, 14 }, { 818, 336, 0, 7, 5 }, { 818, 326, 0, 8, 9 } };
+            /* x, z, yaw, seconds, hour, what: 0 a sight, 1 the map, 2 the lobby, 3 players n, event e; 4 one player, event e; 5 workshop */
+            static const struct { float x, z, yaw, len, tod; int what, e, n; } at[] = {
+                { 805, 510, 0, 5, .15f, 0, 0, 0 }, { 805, 510, 0, 5, .39f, 0, 0, 0 }, { 805, 510, 0, 5, .42f, 0, 0, 0 }, { 805, 510, 0, 5, .6f, 0, 0, 0 }, { 645, 195, 0, 5, .6f, 0, 0, 0 }, { 300, -20, 1.5f, 5, .39f, 0, 0, 0 }, { 1190, 30, .8f, 5, .6f, 0, 0, 0 }, { 330, 645, 1.57f, 5, .95f, 0, 0, 0 },
+                { 0, 0, 0, 6, .6f, 1, 5, 0 }, { 0, 0, 0, 6, .6f, 1, 24, 0 }, { 0, 0, 0, 6, .6f, 2, 0, 0 }, { 0, 0, 0, 14, 0, 3, 4, 2 }, { 0, 0, 0, 14, 0, 3, 5, 3 }, { 0, 0, 0, 14, 0, 3, 8, 4 }, { 0, 0, 0, 12, 0, 3, 13, 4 },
+                { 0, 0, 0, 16, 0, 4, 13, 0 }, { 0, 0, 0, 22, 0, 4, 26, 0 }, { 0, 0, 0, 12, 0, 4, 1, 0 }, { 0, 0, 0, 16, 0, 4, 9, 0 }, { 880, 509, PI, 5, .6f, 5, 0, 0 }, { 805, 510, 0, 5, .6f, 6, M_FIRE, 0 }, { 805, 510, 0, 5, .15f, 6, M_FIRE, 0 }, { 805, 510, 0, 5, .15f, 6, M_TANKER, 0 },
+                { 0, 0, 0, 8, .42f, 7, 0, 0 }, { 0, 0, 0, 8, 0, 8, 9, 0 }, { 0, 0, 0, 8, 0, 9, 4, 4 }, { 0, 0, 0, 14, 0, 4, 18, 0 } };
             enum { NSPOT = sizeof at / sizeof at[0] };
-            static int k = 0; static int first = 1; static float t = 99; t += dt; Car *c = &cars[0];
-            if (first || t > at[k][4]) {
-                first = 0; t = 0; k = (k + NSPOT - 1) % NSPOT; printf("DD spot %d\n", k); g.state = S_PLAY; int e = (int)at[k][3];
-                game_start(e == 4 ? G_HILL : e == 5 || e == 6 ? G_SPRINT : G_FREE); g.autopilot = e == 5 || e == 6; g.msgt = 0;
-                if (e < 4 || e > 6) { c->x = at[k][0]; c->z = at[k][1]; c->yaw = g.camyaw = at[k][2]; c->y = groundy(c->x, c->z, street_y(c->x, c->z) + 1); }
-                if (e == 1 || e == 2) { g.paint = e == 1 ? 2 : 4; g.stripe = 1; c->model = e == 1 ? M_COUPE : M_MUSCLE; c->color = paints[g.paint]; c->stripe = stripes[g.stripe]; g.shop = 0; }
-                if (e == 3) g.heat = 3.5f;
+            static int k = -1; static float t = 99; t += dt; Car *c = &cars[0];
+            int skip = in.y; memset(&in, 0, sizeof in);
+            if (k < 0 || skip || t > at[k].len) {
+                k = (k + 1) % NSPOT; t = 0; printf("DD spot %d\n", k); int w = at[k].what, e = at[k].e;
+                game_title(); g.autopilot = 0; g.msgt = 0;
+                if (w == 0 || w == 5 || w == 6) { game_start(G_FREE); g.msgt = 0; g.tod = at[k].tod; c->x = at[k].x; c->z = at[k].z; c->yaw = g.camyaw = at[k].yaw; c->y = groundy(c->x, c->z, street_y(c->x, c->z) + 1); if (w == 5) g.shop = 0; }
+                if (w == 1) { g.state = S_MAP; g.from = S_TITLE; g.menu = e; g.tod = .6f; event_route(e); }
+                if (w == 2) { g.state = S_LOBBY; for (int i = 0; i < 4; i++) { g.join[i] = i < 3; g.pad[i] = i; g.coat[i] = i * 2; } }
+                if (w == 7) g.tod = at[k].tod;
+                if (w == 8) { g.autopilot = 1; event_start(e); g.state = S_RESULT; g.won3 = 3; cars[0].pts = 18250; g.count = 0; }
+                if (w == 3 || w == 9) { g.nh = at[k].n; for (int i = 0; i < g.nh; i++) { cars[i].model = i; cars[i].color = paints[i * 2]; cars[i].stripe = stripes[1]; cars[i].neon = neons[i + 1]; } g.autopilot = 1; event_start(e); if (w == 9) { g.state = S_RESULT; g.count = 0; for (int i = 0; i < 4; i++) { cars[i].place = 4 - i; cars[i].finish = i ? 71.3f - i : 9999; } } }
+                if (w == 4) { g.autopilot = 1; event_start(e); }
             }
-            if (at[k][3] == 5 || at[k][3] == 6) for (int i = at[k][3] == 6; i <= NRIVAL; i++) if (cars[i].boost < 2 || t < 0.1f) cars[i].boost = 100;
-            if (at[k][3] >= 7 && t < 0.1f) for (int i = 0; i < NPED; i++) {
-                int e8 = at[k][3] == 8; peds[i] = (Ped){ .state = i < 6 ? PD_WALK : PD_OFF, .kind = (i + e8 * 5) % 6, .ci = 5, .cj = 2, .side = 3, .dir = e8 ? -1 : 1, .s = e8 ? 126 - i * 14 : 138.5f - (i % 3) * 0.6f, .d = 17.6f + (e8 ? 0 : (i - 2.5f) * 1.1f), .d0 = 17.6f, .speed = 0.4f, .phase = i, .color = i ? 0xffe85038 + i * 0x181830 : 0xffa8a098, .color2 = 0xff38a0a8, .hop = 9, .yaw = 2.6f }; peds[i].x = 5 * CELL + peds[i].d; peds[i].z = 3 * CELL - peds[i].s;
-            }
-            if (at[k][3] == 8) { c->vx = c->vf = 0; c->vz = 13; c->yaw = 0; } else
-            if (g.mode == G_FREE) { c->vx = c->vy = c->vz = 0; c->wreck = 0; c->safe = 0; g.slow = 1; c->yaw = at[k][2]; if (at[k][3] == 3) { g.bust = 0; } }
+            if (at[k].what == 6) { Car *o = &cars[FIRSTT]; o->kind = K_TRAFFIC; o->model = at[k].e; o->x = 797 + 6; o->z = 527; o->y = groundy(o->x, o->z, c->y + 1); o->yaw = 0.9f; o->vx = o->vz = o->vf = 0; o->wreck = 0; o->color = at[k].e == M_FIRE ? 0xffe02818 : 0xffe8e8f0; o->stripe = at[k].e == M_FIRE ? 0xfff8f8f8 : 0xff2868c8; }
+            if (g.mode == G_FREE && g.state == S_PLAY) { c->vx = c->vy = c->vz = 0; c->wreck = 0; c->safe = 0; g.slow = 1; c->yaw = at[k].yaw; }
+            if (g.state == S_PLAY && g.mode != G_FREE) g.limit = fmaxf(g.limit, 9);
         }
 #endif
         game_frame(&in, dt);
@@ -276,13 +288,13 @@ int main(void) {
         uint64_t b = timer_us_gettime64();
         render_frame();
         uint64_t used = (a - now) + (timer_us_gettime64() - b);
-        busy += used; if (used > worst) worst = used;
+        think += a - now; busy += used; if (used > worst) worst = used;
         if (stat_quads > maxq) maxq = stat_quads;
         if (g.state != state) { state = g.state; printf("DD state %d mode %d\n", g.state, g.mode); }
         if (++frames == 300) {
-            printf("DD fps %.1f cpu %.1f ms worst %.1f quads %d at %.0f %.0f v %.0f gaps %d\n", 300e6 / (double)(now - mark), (double)busy / 300e3, (double)worst / 1e3, maxq,
+            printf("DD fps %.1f cpu %.1f ms (game %.1f) worst %.1f quads %d at %.0f %.0f v %.0f gaps %d\n", 300e6 / (double)(now - mark), (double)busy / 300e3, (double)think / 300e3, (double)worst / 1e3, maxq,
                    (double)cars[0].x, (double)cars[0].z, (double)cars[0].vf, starved);
-            mark = now; busy = worst = 0; frames = maxq = 0;
+            mark = now; busy = worst = think = 0; frames = maxq = 0;
         }
     }
 }

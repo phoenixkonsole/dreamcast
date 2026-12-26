@@ -7,14 +7,17 @@ enum { EN, DE, FR, NLANG };
     X(LANGUAGE, "Language: English", "Sprache: Deutsch", "Langue : Français") \
     X(FREE, "Free Ride", "Freie Fahrt", "Balade libre") \
     X(SPRINT, "Sprint", "Sprint", "Sprint") \
-    X(HUNT, "Hunt", "Jagd", "Chasse") \
+    X(HUNT, "Takedown", "Takedown", "Takedown") \
     X(TIME, "Time Trial", "Zeitfahren", "Contre-la-montre") \
-    X(HILL, "Hill Climb", "Bergrennen", "Course de côte") \
+    X(HILL, "Hill Climb", "Bergrennen", "Course de côte") X(DRIFT, "Drift", "Drift", "Drift") X(DRAG, "Drag Race", "Drag Race", "Dragster") X(STUNT, "Stunt Race", "Stuntrennen", "Course de cascades") \
     X(H_FREE, "Nothing ever happens here. Go on, then.", "Hier passiert nie etwas. Na dann los.", "Ici, il ne se passe jamais rien.") \
     X(H_SPRINT, "Finish first, gates give time", "Als Erster ins Ziel, Tore geben Zeit", "Finissez premier, portes : +temps") \
     X(H_HUNT, "Ram the rivals into the walls", "Ramme die Rivalen in die Wände", "Poussez vos rivaux dans les murs") \
     X(H_TIME, "Every gate gives time", "Jedes Tor gibt Zeit", "Chaque porte donne du temps") \
     X(H_HILL, "Up, over, and mind the edge", "Hoch, drüber und Vorsicht am Rand", "Montez, descendez, attention au bord") \
+    X(H_DRIFT, "Slide for points, gates multiply", "Quer gibt Punkte, Tore vervielfachen", "Glissez : points, portes : multiplicateur") \
+    X(H_DRAG, "A: shift, left/right: lane, X: boost", "A: Schalten, links/rechts: Spur, X: Boost", "A : vitesse, gauche/droite : file, X : boost") \
+    X(H_STUNT, "Ramps, loops, first place", "Rampen, Loopings, Platz eins", "Tremplins, loopings, première place") \
     X(CAR, "Car: %s", "Wagen: %s", "Voiture : %s") \
     X(CAR0, "Memo", "Aktennotiz", "Mémo") X(CAR1, "Overtime", "Überstunde", "Heure sup") \
     X(CAR2, "Stapler", "Tacker", "Agrafeuse") X(CAR3, "Lunch Break", "Mittagspause", "Pause déjeuner") \
@@ -28,7 +31,7 @@ enum { EN, DE, FR, NLANG };
     X(GO, "GO!", "LOS!", "PARTEZ !") \
     X(BOOSTING, "BOOST!", "BOOST!", "BOOST !") X(READY, "BOOST READY", "BOOST BEREIT", "BOOST PRÊT") \
     X(ONCOMING, "ONCOMING", "GEGENVERKEHR", "CONTRESENS") \
-    X(OF6, "of 6", "von 6", "sur 6") X(GATES, "Gate %d/%d", "Tor %d/%d", "Porte %d/%d") X(CRATES, "Coffee %d/%d", "Kaffee %d/%d", "Cafés %d/%d") \
+    X(OF6, "of %d", "von %d", "sur %d") X(GATES, "Gate %d/%d", "Tor %d/%d", "Porte %d/%d") X(CRATES, "Coffee %d/%d", "Kaffee %d/%d", "Cafés %d/%d") \
     X(STARTRACE, "Y: Start race", "Y: Rennen starten", "Y : Lancer la course") \
     X(PAUSE, "PAUSED", "PAUSE", "PAUSE") X(CONTINUE, "Continue", "Weiter", "Continuer") X(TOTITLE, "Title screen", "Zum Titel", "Écran titre") \
     X(WON, "YOU WIN!", "GEWONNEN!", "GAGNÉ !") X(BEATEN, "BEATEN", "GESCHLAGEN", "BATTU") X(TIMEUP, "TIME UP", "ZEIT VORBEI", "TEMPS ÉCOULÉ") \
@@ -89,6 +92,18 @@ enum { EN, DE, FR, NLANG };
     X(AREA7, "AIRPORT", "FLUGHAFEN", "AÉROPORT") X(AREA7S, "All flights go to Dullsville", "Alle Flüge gehen nach Dullsville", "Tous les vols vont à Dullsville") \
     X(AREA8, "MOUNT MILD", "MITTELBERG", "MONT MOYEN") X(AREA8S, "The view is adequate", "Die Aussicht ist ausreichend", "La vue est correcte") \
     X(AREA9, "TUNNEL", "TUNNEL", "TUNNEL") X(AREA9S, "Highlight of the city tour", "Höhepunkt der Stadtrundfahrt", "Clou de la visite guidée") \
+    X(CIRCUIT, "Circuit", "Rundkurs", "Circuit") X(RACEMAP, "Race Map", "Rennkarte", "Carte des courses") X(MULTI, "Multiplayer", "Mehrspieler", "Multijoueur") \
+    X(FOLLOW, "Follow the arrow", "Folge dem Pfeil", "Suivez la flèche") X(OPENMAP, "Y: Race map", "Y: Rennkarte", "Y : Carte") \
+    X(MAPKEYS, "A: Start   Y: Drive there   B: Back", "A: Start   Y: Hinfahren   B: Zurück", "A : Jouer   Y : Y aller   B : Retour") X(MAPKEYS2, "A: Start   B: Back", "A: Start   B: Zurück", "A : Jouer   B : Retour") \
+    X(BEST, "Best: %s", "Rekord: %s", "Record : %s") X(NEVER, "Not driven yet", "Noch nie gefahren", "Jamais courue") X(LEVEL, "Rivals", "Gegner", "Rivaux") X(LAPS, "%d laps", "%d Runden", "%d tours") \
+    X(MEDALS, "Medals %d/%d", "Medaillen %d/%d", "Médailles %d/%d") X(NEON, "Neon", "Neon", "Néon") \
+    X(N0, "None", "Keins", "Aucun") X(N1, "Cyan", "Cyan", "Cyan") X(N2, "Pink", "Pink", "Rose") X(N3, "Green", "Grün", "Vert") X(N4, "Violet", "Violett", "Violet") X(N5, "Orange", "Orange", "Orange") X(N6, "Red", "Rot", "Rouge") X(N7, "Blue", "Blau", "Bleu") \
+    X(JOIN, "A: Join", "A: Mitmachen", "A : Rejoindre") X(PLAYER, "Player %d", "Spieler %d", "Joueur %d") X(NEEDTWO, "One more controller, please", "Noch ein Controller, bitte", "Encore une manette, svp") \
+    X(LOBBYKEYS, "Left/right: Car   Up/down: Paint   Start: Map", "Links/rechts: Wagen   Hoch/runter: Lack   Start: Karte", "Gauche/droite : Voiture   Haut/bas : Peinture   Start : Carte") \
+    X(PERFECT, "PERFECT SHIFT", "PERFEKT GESCHALTET", "PASSAGE PARFAIT") X(GOODSHIFT, "GOOD SHIFT", "GUT GESCHALTET", "BON PASSAGE") X(EARLY, "TOO EARLY", "ZU FRÜH", "AVANT L'HEURE") X(LATE, "TOO LATE", "ZU SPÄT", "TROP TARD") \
+    X(LAUNCH, "PERFECT LAUNCH", "PERFEKTER START", "DÉPART PARFAIT") X(BLOWN, "ENGINE RESIGNED", "MOTOR HAT GEKÜNDIGT", "MOTEUR DÉMISSIONNÉ") X(BLOWNSUB, "Effective immediately", "Fristlos", "Effet immédiat") X(SHIFT, "SHIFT!", "SCHALTEN!", "PASSEZ !") \
+    X(LOOPING, "LOOPHOLE!", "LOOPING!", "LOOPING !") X(TOOSLOW, "GRAVITY WINS", "SCHWERKRAFT SIEGT", "LA GRAVITÉ GAGNE") X(TOOSLOWSUB, "Loops need speed", "Loopings brauchen Tempo", "Un looping demande de la vitesse") \
+    X(FINISHED, "FINISHED", "IM ZIEL", "ARRIVÉE") X(GOLD, "GOLD", "GOLD", "OR") X(SILVER, "SILVER", "SILBER", "ARGENT") X(BRONZE, "BRONZE", "BRONZE", "BRONZE") X(POINTS, "%d points", "%d Punkte", "%d points") X(NOTDONE, "not finished", "nicht im Ziel", "abandon") \
     X(PLACE, "Place %d  -  %s", "Platz %d  -  %s", "Place %d  -  %s") X(AGAIN, "Try again", "Nochmal", "Rejouer")
 enum {
 #define X(id, e, d, f) L_##id,

@@ -54,7 +54,8 @@ static float tour(const char *name, const float (*p)[2], int n, float speed, flo
     return k == n ? top : -1;
 }
 int main(int argc, char **argv) {
-    /* sim_test [SEED [PART]]: part 1 sights and title, 2 events, 3 police, workshops, saving, wild inputs; 0 all */
+    /* sim_test [SEED [PART]]: part 1 sights and title, 2 events, 3 police, workshops, saving, wild inputs,
+       4 every race of the map, 5 more players; 0 all */
     int part = argc > 2 ? atoi(argv[2]) : 0;
 #define PART(n) (!part || part == (n))
     Input in; memset(&in, 0, sizeof in);
@@ -141,11 +142,11 @@ int main(int argc, char **argv) {
         intro_start(IN_HALL, 0); in.start = 1; game_frame(&in, DT); CHECK(intro.scene == IN_PICK); in = no;
         intro_start(IN_HALL, 0); in.a = 1; for (f = 0; f < IN_PICK; f++) game_frame(&in, DT);
         CHECK(intro.scene == IN_PICK); in = no; game_title();
-        for (int e = NMODE; e <= NMODE + 1; e++) {                  /* both lines of the menu */
+        for (int e = 3; e <= 4; e++) {                              /* both lines of the menu */
             game_title(); in.down = 1; for (f = 0; f < 20 && g.menu != e; f++) game_frame(&in, DT);
-            in = no; in.a = 1; game_frame(&in, DT); in = no; CHECK(g.state == S_INTRO && intro.scene == (e == NMODE ? IN_PICK : IN_HALL));
+            in = no; in.a = 1; game_frame(&in, DT); in = no; CHECK(g.state == S_INTRO && intro.scene == (e == 3 ? IN_PICK : IN_HALL));
         }
-        static const int fits[NMODE] = { MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL };
+        static const int fits[NMODE] = { MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL, MU_TIME, MU_SPRINT, MU_CHASE };
         g.radio = 0; g.heat = 0; game_title(); CHECK(song_wanted() == MU_TITLE);
         for (int m = 0; m < NMODE; m++) { game_start(m); g.heat = 0; CHECK(song_wanted() == fits[m]); }
         game_start(G_FREE); g.heat = 1; CHECK(song_wanted() == MU_CHASE); g.heat = 0; CHECK(song_wanted() == MU_FREE);
@@ -196,11 +197,69 @@ int main(int argc, char **argv) {
             const float w[][2] = { { shops[i][0], shops[i][2] - 24 }, { shops[i][0], shops[i][2] } }; tour("workshop", w, 2, 9, 5.5f);
             memset(&in, 0, sizeof in); in.gas = 0.3f; for (f = 0; f < 200 && g.state == S_PLAY; f++) game_frame(&in, DT);
             CHECK(g.state == S_PAINT); g.heat = 4; memset(&in, 0, sizeof in); in.right = 1; game_frame(&in, DT); in.right = 0; in.down = 1; game_frame(&in, DT); in.down = 0; in.right = 1; game_frame(&in, DT);
+            in.right = 0; in.down = 1; game_frame(&in, DT); in.down = 0; in.right = 1; game_frame(&in, DT); in.right = 0; CHECK(p->neon == neons[(i + 2) % NNEON]);
             in.right = 0; in.a = 1; game_frame(&in, DT); in.a = 0; CHECK(g.state == S_PLAY && g.heat == 0 && p->color == paints[(i + 1) % NPAINT] && p->stripe == stripes[(i + 1) % NSTRIPE] && p->boost == 100);
             in.gas = 1; for (f = 0; f < 110; f++) { game_frame(&in, DT); check(); } CHECK(p->z < shops[i][2] - 12 && g.state == S_PLAY);
         }
         Save a, b; memset(&in, 0, sizeof in); g.lang = FR; g.best[G_HILL] = 61.5f; game_save(&a); game_init(); CHECK(g.lang == EN && game_load(&a)); game_save(&b); CHECK(!memcmp(&a, &b, sizeof a) && g.lang == FR);
         a.score++; CHECK(!game_load(&a)); g.lang = EN;
+        /* a game saved by the version before the map */
+        struct { uint32_t magic, sum; int32_t lang, model, paint, stripe, score; float best[5]; uint8_t crate[NCRATE]; } o; memset(&o, 0, sizeof o); memset(&a, 0, sizeof a);
+        o.magic = 0x31444c44; o.lang = DE; o.model = 2; o.paint = 3; o.score = 777; o.crate[5] = 1; uint32_t h = 0x811c9dc5; for (const uint8_t *q = (uint8_t *)&o.lang; q < (uint8_t *)(&o + 1); q++) h = (h ^ *q) * 0x01000193;
+        o.sum = h; memcpy(&a, &o, sizeof o); CHECK(game_load(&a) && g.lang == DE && cars[0].model == 2 && g.score == 777 && g.ncrate == 1 && g.best[0] == 0); game_init();
+    }
+    if (PART(4)) { /* the map: every race exists, can be reached with the cursor and driven to its end */
+        int seen[NEVENT] = { 0 }, todo = 1; memset(&in, 0, sizeof in); seen[0] = 1;
+        for (int e = 0; e < NEVENT; e++) for (int k = 0; k < e; k++) CHECK(events[e].i != events[k].i || events[e].j != events[k].j);
+        while (todo) { todo = 0; for (int e = 0; e < NEVENT; e++) if (seen[e] == 1) { seen[e] = 2; todo = 1; for (int d = 0; d < 4; d++) {
+            game_title(); in.down = 1; game_frame(&in, DT); in.down = 0; in.a = 1; game_frame(&in, DT); in.a = 0; CHECK(g.state == S_MAP);
+            g.menu = e; in.up = d == 0; in.right = d == 1; in.down = d == 2; in.left = d == 3; game_frame(&in, DT); memset(&in, 0, sizeof in); if (!seen[g.menu]) seen[g.menu] = 1; } } }
+        for (int e = 0; e < NEVENT; e++) { if (!seen[e]) printf("race %d cannot be reached\n", e); CHECK(seen[e]); }
+        for (int e = 0; e < NEVENT; e++) for (int again = 0; again < 1 + (events[e].mode == G_STUNT); again++) {
+            const Event *v = &events[e]; float jump = 0; int loops = 0, was = 0; double t0;
+            event_route(e); int n = g.nroute; short a[NROUTE], b[NROUTE]; for (int k = 0; k < n; k++) { a[k] = g.rx[k]; b[k] = g.rz[k]; if (k) CHECK(street(a[k - 1], b[k - 1], a[k], b[k])); }
+            rnd(); event_route(e); CHECK(n == g.nroute); for (int k = 0; k < n; k++) CHECK(a[k] == g.rx[k] && b[k] == g.rz[k]);           /* always the same */
+            if (v->w) CHECK(g.nroute == 1 + 2 * v->laps * (v->w + abs(v->h)) && a[0] == a[n - 1] && b[0] == b[n - 1]);
+            g.autopilot = 1; event_start(e); crashes = 0; vmax = 0; memset(g.medal, 0, sizeof g.medal); CHECK(v->mode != G_STUNT || nstunt >= 3); t0 = g.t;
+            CHECK(night() == (v->night == 1 ? 1 : v->night ? night() : 0));
+            while (g.state == S_PLAY && g.t - t0 < 400) { if (v->mode != G_HUNT && v->mode != G_DRIFT) g.limit = fmaxf(g.limit, 5); game_frame(&in, DT); check(); jump = fmaxf(jump, cars[0].air); if (cars[0].loop && !was) loops++; was = cars[0].loop; }
+            int fin = 0; for (int i = 1; i <= NRIVAL; i++) fin += cars[i].kind == K_RIVAL && cars[i].cp == g.ncp;
+            printf("%-20s mode %d: %5.1f s, place %d, medal %d, crashes %d, %3.0f km/h, air %.1f, %d stunts, %d loops, rivals in %d, takedowns %d, points %.0f\n", v->name, v->mode, (double)g.clock, g.place, g.won3, crashes, (double)vmax * 3.6, (double)jump, nstunt, loops, fin, cars[0].hunted, (double)cars[0].pts);
+            CHECK(g.state == S_RESULT && g.medal[e] == g.won3 && (v->mode == G_HUNT || v->mode == G_DRIFT || cars[0].finish > 0));
+            for (int f = 0; f < 240; f++) { game_frame(&in, DT); check(); }
+            game_start(G_FREE); CHECK(!nstunt); g.autopilot = 0;
+        }
+        /* somebody who slides around the first drift course */
+        float best = 0; for (int r = 0; r < 3; r++) { g.autopilot = 0; event_start(9); while (g.state == S_PLAY) { Car *c = &cars[0]; float e = wrap(atan2f(g.cpx[c->cp] - c->x, g.cpz[c->cp] - c->z) - c->yaw); in.gas = c->vf < 30; in.steer = clampf(e * 1.4f + 0.8f * sinf((float)g.t * (2 + r * 0.4f)), -1, 1); in.hand = fabsf(in.steer) > 0.5f; game_frame(&in, DT); check(); } printf("drift: %.0f points, medal %d, gates %d\n", (double)cars[0].pts, g.won3, cars[0].cp); best = fmaxf(best, cars[0].pts); }
+        CHECK(best > 3000);
+        /* a drag race by hand: good and bad gear changes */
+        float took[3]; for (int r = 0; r < 3; r++) { memset(&in, 0, sizeof in); g.autopilot = 0; event_start(13); in.gas = 1; while (g.state == S_PLAY) { Car *c = &cars[0]; in.gas = g.count > 0.6f ? 0.5f : 1; in.a = c->rpm > (r == 0 ? 0.9f : 0.6f) && g.count <= 0 && r < 2; in.back = r == 0 && (c->boost >= 100 || c->boosting); for (int i = FIRSTT; i < NCAR; i++) cars[i].kind = K_NONE; took[r] = g.clock; game_frame(&in, DT); check(); } printf("drag %d: place %d, %.1f s, gear %d, blown %d\n", r, g.place, (double)g.clock, cars[0].gear, cars[0].blown); CHECK(r || g.place == 1); CHECK(r != 1 || took[1] > took[0] + 0.7f); CHECK(r < 2 || (cars[0].blown && !g.won3)); }
+        memset(&in, 0, sizeof in); g.tod = 0.3f; game_start(G_FREE); float t0 = g.t; while (night() < 1) game_frame(&in, DT); printf("night after %.0f s\n", (double)(g.t - t0)); CHECK(g.t - t0 < 40); while (night() > 0) game_frame(&in, DT); printf("day after %.0f s\n", (double)(g.t - t0)); CHECK(g.t - t0 < 150);
+        int fire = 0, tank = 0, truck = 0; for (int f = 0; f < 60 * 120; f++) { game_frame(&in, DT); check(); int n = 0; for (int i = FIRSTT; i < NCAR; i++) if (cars[i].kind) { n += cars[i].model == M_FIRE; tank |= cars[i].model == M_TANKER; truck |= cars[i].model == M_TRUCK; } fire |= n; CHECK(n < 2); } CHECK(fire && tank && truck);
+        game_init();
+    }
+    if (PART(5)) { /* two to four players */
+        Input all[NPLAYER];
+        for (int n = 2; n <= 4; n++) for (int e = 0; e < NEVENT; e += 1 + (e + n) % 3) {
+            memset(&in, 0, sizeof in); memset(pads, 0, sizeof pads); memset(all, 0, sizeof all); game_title(); in.down = 1; game_frame(&in, DT); game_frame(&in, DT); in.down = 0; in.a = 1; game_frame(&in, DT); in.a = 0; CHECK(g.state == S_LOBBY);
+            for (int k = 1; k < 4; k++) g.join[k] = 0;
+            in.start = 1; game_frame(&in, DT); CHECK(g.state == S_LOBBY && g.nh == 1);          /* nobody else there */
+            in.start = 0; for (int k = 1; k < n; k++) pads[k].a = 1; game_frame(&in, DT); memset(pads, 0, sizeof pads); in.start = 1; game_frame(&in, DT); in.start = 0; CHECK(g.state == S_MAP && g.nh == n);
+            g.menu = e; event_route(e); in.a = 1; game_frame(&in, DT); in.a = 0; CHECK(g.state == S_PLAY && g.ev == e && cars[n - 1].kind == K_PLAYER && cars[n].kind != K_PLAYER);
+            int bot = e & 1; g.autopilot = bot; int f = 0, m = 0; float t0 = g.t;
+            for (; g.state == S_PLAY && f < 60 * 260; f++) {
+                if (!bot && f % 15 == 0) for (int k = 0; k < n; k++) { Input *q = &all[k]; q->steer = (rnd() % 201 - 100.f) / 100; q->gas = rnd() % 5 ? 1 : 0; q->brake = rnd() % 8 == 0; q->hand = rnd() % 5 == 0; q->boost = rnd() & 1; q->a = rnd() % 4 == 0; }
+                for (int k = 1; k < n; k++) pads[k] = all[k];
+                if (!bot && f > 60 * 90) break;
+                game_frame(bot ? &in : &all[0], DT); check(); CHECK(g.who == 0); for (int k = 0; k < n; k++) m |= (k ? views[k].msgt : g.msgt) > 0 ? 1 << k : 0;
+                for (int k = 1; k < n; k++) CHECK(isfinite(views[k].cam[0]) && hypotf(views[k].cam[0] - cars[k].x, views[k].cam[2] - cars[k].z) < 60);
+            }
+            printf("%d players, %-20s %s: %.0f s,", n, events[e].name, bot ? "bots" : "wild", (double)(g.t - t0)); for (int k = 0; k < n; k++) printf(" place %d gate %d down %d lost %d pts %.0f;", cars[k].place, cars[k].cp, cars[k].hunted, cars[k].lost, (double)cars[k].pts); printf("\n");
+            CHECK(m == (1 << n) - 1); if (bot) CHECK(g.state == S_RESULT);
+            for (f = 0; f < 120; f++) { game_frame(&in, DT); check(); }
+            int seen = 0; for (int k = 0; k <= NRIVAL; k++) if (cars[k].kind) { CHECK(!(seen >> cars[k].place & 1)); seen |= 1 << cars[k].place; }
+        }
+        game_title(); CHECK(g.nh == 1); memset(pads, 0, sizeof pads); memset(&in, 0, sizeof in); game_init();
     }
     int ok = 0;
     for (int r = 0; r < (PART(2) ? 8 : 0); r++) {
@@ -217,7 +276,8 @@ int main(int argc, char **argv) {
     g.autopilot = 0; srand(1);
     for (int f = 0; f < (PART(3) ? 60 * 900 : 0); f++) {
         if (f % 20 == 0) { in.steer = (rand() % 201 - 100) / 100.f; in.gas = rand() % 4 ? 1 : 0; in.brake = rand() % 6 ? 0 : 1; in.boost = rand() % 2; in.hand = rand() % 5 == 0; }
-        in.start = rand() % 900 == 0; in.a = rand() % 40 == 0; in.y = rand() % 60 == 0; in.up = rand() % 100 == 0; in.radio = rand() % 200 ? 0 : rand() % 3 - 1; in.right = rand() % 150 == 0; in.b = rand() % 300 == 0;
+        for (int k = 1; k < 4; k++) { pads[k] = (Input){ 0 }; pads[k].steer = in.steer; pads[k].gas = in.gas; pads[k].a = rand() % 50 == 0; pads[k].b = rand() % 400 == 0; pads[k].left = rand() % 99 == 0; }
+        in.start = rand() % 900 == 0; in.left = rand() % 150 == 0; in.a = rand() % 40 == 0; in.y = rand() % 60 == 0; in.up = rand() % 100 == 0; in.radio = rand() % 200 ? 0 : rand() % 3 - 1; in.right = rand() % 150 == 0; in.b = rand() % 300 == 0;
         cars[0].boost = fmaxf(cars[0].boost, 20);
         game_frame(&in, (rand() % 5 + 1) * DT * 0.7f); check();
     }

@@ -100,7 +100,7 @@ extern float shops[NSHOP][3];
 extern float chimneys[8][3];
 
 /* ---------------------------------------------------------------- cars */
-enum { M_COUPE, M_MUSCLE, M_WEDGE, M_HATCH, M_VAN, M_TRUCK, M_OFFICE, NMODEL };
+enum { M_COUPE, M_MUSCLE, M_WEDGE, M_HATCH, M_VAN, M_TRUCK, M_OFFICE, M_FIRE, M_TANKER, NMODEL };
 enum { K_NONE, K_PLAYER, K_RIVAL, K_TRAFFIC, K_POLICE };
 typedef struct {
     float x, y, z, vx, vy, vz;
@@ -109,7 +109,7 @@ typedef struct {
     float steer, gas, brake;            /* input */
     uint8_t hand, boostkey;
     uint8_t kind, model, ground, boosting;
-    uint32_t color, stripe;             /* stripe 0: none */
+    uint32_t color, stripe, neon;       /* stripe, neon 0: none */
     float drift, boost, damage, wheel, air;
     float wreck;                        /* > 0: seconds left as a wreck */
     float safe;                         /* seconds without crashes after a reset */
@@ -121,7 +121,12 @@ typedef struct {
     int path;                           /* index into the route */
     int cp;                             /* next checkpoint */
     float finish;                       /* time, 0 = still racing */
+    int place, hunted, lost;            /* in the race; takedowns; own wrecks */
+    uint8_t by, loop, gear, blown;      /* who rammed it; 1 + the stunt whose loop it is in; drag race */
+    float la, rpm, heat, kick;          /* angle in the loop; revs 0..1; engine; seconds of a good gear change */
+    float chain, grace, pts; int mult;  /* drifting for points */
 } Car;
+extern const float half[NMODEL];                  /* metres from the middle to the outer circles that collide */
 #define NRIVAL 5
 #define NPOLICE 4
 #define NTRAFFIC 38
@@ -135,15 +140,39 @@ typedef struct { float x, y, z, vx, vy, vz, life, max, size; uint32_t color; uin
 #define NPART 220
 
 /* ---------------------------------------------------------------- game */
-enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT, S_PAINT, S_INTRO };
-enum { G_FREE, G_SPRINT, G_HUNT, G_TIME, G_HILL, NMODE };
+enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT, S_PAINT, S_INTRO, S_MAP, S_LOBBY };
+enum { G_FREE, G_SPRINT, G_HUNT, G_TIME, G_HILL, G_DRIFT, G_DRAG, G_STUNT, NMODE };      /* hunt: takedown */
 enum { E_CRASH = 1, E_HIT = 2, E_BOOST = 4, E_PICK = 8, E_BEEP = 16, E_GO = 32, E_CHECK = 64, E_WHOOSH = 128,
        E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096, E_SPLASH = 8192, E_PED = 16384, E_TOASTY = 32768, E_POP = 65536,
-       E_GLASS = 1 << 17, E_HORN = 1 << 18, E_DING = 1 << 19, E_TUNE = 1 << 20 };
+       E_GLASS = 1 << 17, E_HORN = 1 << 18, E_DING = 1 << 19, E_TUNE = 1 << 20, E_SHIFT = 1 << 21 };
 /* the songs, in the order of tools/make_music.py */
 enum { MU_TITLE, MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL, MU_CHASE, MU_COAST, MU_SHOP, MU_RESULT, NSONG };
 extern const char *const songs[NSONG], *const stations[NSONG];
-#define NROUTE 40
+#define NROUTE 64
+#define NPLAYER 4
+/* races on the map. w, h: a circuit w blocks ahead, then h to the left (negative: right); otherwise a sprint of len blocks */
+typedef struct { const char *name; uint8_t i, j, dir, mode, night, level; int8_t w, h; uint8_t laps, len; uint16_t seed; } Event;
+#define NEVENT 28
+#define MAXEVENT 32
+extern const Event events[NEVENT];
+/* ramps and loops, only during a stunt race; x, z: on the axis of the street, dx, dz: the direction */
+enum { ST_KICK, ST_LOOP };
+typedef struct { float x, z, y, dx, dz; uint8_t kind; } Stunt;
+#define NSTUNT 14
+extern const int driftgoal[3];                   /* bronze, silver, gold */
+extern Stunt stunts[NSTUNT]; extern int nstunt;
+#define KICKL 14.0f
+#define KICKH 3.4f
+#define LOOPR 10.0f
+#define LOOPIN 8.5f                             /* metres right of the axis: way in and out */
+#define LOOPOUT 1.5f
+/* what every player has: messages and a camera. g has those of player g.who, views[] the others */
+#define VIEWFIELDS \
+    char msg[48]; float msgt; char sub[64]; float subt; \
+    float cam[3], look[3], camyaw, fov, shake, orbit; int lookback; \
+    int focus; float focust;            /* a car worth watching, and how long */
+typedef struct { VIEWFIELDS } View;
+extern View views[NPLAYER];
 typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, left, right, y, radio; } Input;   /* start..radio: pressed now; radio -1, 0, 1 */
 typedef struct {
     int state, mode, menu, lang, area;
@@ -151,13 +180,11 @@ typedef struct {
     int rx[NROUTE], rz[NROUTE], nroute; /* crossings of the route */
     float cpx[NROUTE], cpz[NROUTE]; int cppath[NROUTE], ncp;    /* the gates, in metres */
     int hunted, goal, place, won, score, ncrate;
-    float best[NMODE];
-    char msg[48]; float msgt;
-    char sub[64]; float subt;
+    float best[MAXEVENT]; uint8_t medal[MAXEVENT];      /* of every race: time or points; 3 gold, 2 silver, 1 bronze */
     uint32_t events;
     float slow;                         /* time scale */
-    float cam[3], look[3], camyaw, fov, shake, orbit;
-    int lookback;
+    union { struct { VIEWFIELDS }; View view; };
+    int who, nh;                        /* whose view; players on this console */
     float heat, calm, bust;             /* the Public Order Office: stars, seconds unseen, seconds caught */
     int paint, stripe, shop;            /* choice in the workshop; shop: has to leave first */
     float toast;                        /* seconds left of the picture in the corner */
@@ -165,7 +192,12 @@ typedef struct {
     int radio; float radiot;            /* 0 the song that fits, 1..NSONG a station, NSONG + 1 off; seconds the name stays */
     int seen;                           /* knows the beginning */
     int dirty;                          /* something to save */
-    int near_event;                     /* event at this crossing, 0 = none */
+    int near_event;                     /* 1 + race at this crossing, 0 = none */
+    int ev, won3, from, guide;          /* race that runs or -1; its medal; where the map was opened; 1 + race the arrow points to */
+    float tod;                          /* time of day 0..1, see night() */
+    int neon, dragx;                    /* choice in the workshop; the drag race runs along x */
+    float over;                         /* seconds since the first one arrived, more than one player */
+    int join[NPLAYER], pad[NPLAYER], car[NPLAYER], coat[NPLAYER];     /* the lobby */
     int oncoming;
     int autopilot;                      /* the AI drives the player: title screen and tests */
 } Game;
@@ -182,13 +214,12 @@ typedef struct {
 } Ped;
 #define NPED 40
 extern Ped peds[NPED];
-#define NEVENT 7
-extern const int event_at[NEVENT][3];        /* crossing x, z, mode */
 
 #define NPAINT 10
 #define NSTRIPE 5
-extern const uint32_t paints[NPAINT], stripes[NSTRIPE];
-typedef struct { uint32_t magic, sum; int32_t lang, model, paint, stripe, score; float best[NMODE]; uint8_t crate[NCRATE]; } Save;
+#define NNEON 8
+extern const uint32_t paints[NPAINT], stripes[NSTRIPE], neons[NNEON];
+typedef struct { uint32_t magic, sum; int32_t lang, model, paint, stripe, score, neon; float best[MAXEVENT]; uint8_t medal[MAXEVENT], crate[NCRATE]; } Save;
 void game_save(Save *s);
 int game_load(const Save *s);
 void game_init(void);
@@ -196,7 +227,19 @@ void game_title(void);
 int song_wanted(void);                  /* what should be heard now, -1: nothing */
 void part(int kind, float x, float y, float z, float vx, float vy, float vz, float life, float size, uint32_t color);
 void game_frame(const Input *in, float dt);     /* real time */
-void game_start(int mode);
+void game_start(int mode);                      /* somewhere near */
+void event_start(int e);                        /* a race of the map */
+void event_route(int e);                        /* only its way, for the map */
+void use_view(int k);
+float night(void);                              /* 0 day .. 1 night */
+extern Input pads[NPLAYER];                     /* 1..3: the other controllers */
+#define DAYLEN 200.0f                           /* seconds from morning to morning */
+#define DUSK 0.36f
+#define NIGHT 0.46f
+#define DAWN 0.90f
+static const float gears[7] = { 0, 15, 27, 41, 57, 75, 97 };                 /* metres per second at full revs */
+#define SHIFT0 0.86f                            /* the green part */
+#define SHIFT1 0.97f
 int green(int alongx);                  /* traffic light */
 uint32_t rnd(void);
 float frnd(void);
