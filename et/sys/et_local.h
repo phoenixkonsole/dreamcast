@@ -59,6 +59,7 @@ void IN_Shutdown( void );
 void RTB_Init( int *w, int *h );
 void RTB_BeginFrame( void );
 void RTB_EndFrame( void );
+void RTB_ClearColor( uint32_t rgb );
 void RTB_FogColor( uint32_t rgb );      /* one for the whole picture */
 void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned short *idx, int count );
 /* format 0: RGBA8888 as OpenGL takes it; returns a slot */

@@ -142,8 +142,11 @@ static void raster( const rtState_t *s, const rtVertex_t *a, const rtVertex_t *b
 		}
 	}
 }
+static uint32_t clearColor;
+void RTB_ClearColor( uint32_t rgb ) { clearColor = rgb; }
 void RTB_BeginFrame( void ) {
-	memset( color, 0, W * H * 4 );
+	int i;
+	for ( i = 0; i < W * H; i++ ) { color[i] = clearColor; }
 	memset( depth, 0, W * H * 4 );
 	triangles = 0;
 }

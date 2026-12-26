@@ -243,7 +243,10 @@ static qboolean R_CullSurface( surfaceType_t *surface, shader_t *shader, int *fr
 			part = pixels;
 		}
 		if ( part * part < rt_detail.part * rt_detail.part * d2 || pixels * pixels < rt_detail.least * rt_detail.least * d2 ) {
-			return qtrue;
+			// what is near stays longer: holes in the wall of a room are worse than those in one of the town
+			if ( d2 > 1000 * 1000 || pixels * 1000 < rt_detail.least * d2 || part * 1000 < rt_detail.part * d2 ) {
+				return qtrue;
+			}
 		}
 		*frontFace = gen->flags & SURF_HAS_LIGHT && pixels * pixels < rt_detail.flat * rt_detail.flat * d2;
 	}

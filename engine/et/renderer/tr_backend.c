@@ -524,6 +524,12 @@ void RB_BeginDrawingView( void ) {
 	}
 
 
+#ifdef ET_PORT  // parts that are left out far away would be black holes
+	if ( tr.world && tr.world->globalFog < 0 && !glfogsettings[FOG_CURRENT].registered ) {
+		extern vec3_t rt_farColor;
+		qglClearColor( rt_farColor[0], rt_farColor[1], rt_farColor[2], 1 );
+	}
+#endif
 	// ydnar: don't clear the color buffer when no world model is specified
 	if ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) {
 		clearBits &= ~GL_COLOR_BUFFER_BIT;

@@ -126,8 +126,13 @@ void qglColor3f( GLfloat r, GLfloat g, GLfloat b ) { setColor( r, g, b, 1 ); }
 void qglColor3fv( const GLfloat *v ) { setColor( v[0], v[1], v[2], 1 ); }
 static uint32_t rgba( const byte *c ) { return (uint32_t)c[3] << 24 | c[0] << 16 | c[1] << 8 | c[2]; }
 void qglColor4ubv( const GLubyte *v ) { gl.argb = rgba( v ); }
-/* nothing to do */
-void qglClearColor( GLclampf r, GLclampf g, GLclampf b, GLclampf a ) { }
+/* where nothing is drawn, from the next picture on */
+void qglClearColor( GLclampf r, GLclampf g, GLclampf b, GLclampf a ) {
+	uint32_t old = gl.argb;
+	setColor( r, g, b, 1 );
+	RTB_ClearColor( gl.argb & 0xffffff );
+	gl.argb = old;
+}
 /* The transparent surfaces are only drawn at the end of the picture, so the depth cannot be cleared
  * between the sky scene and the world: every scene lies in front of all of the one before. */
 static float sceneDepth = 1;

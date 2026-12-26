@@ -197,6 +197,24 @@ static void R_LoadLightGrid( const char *name, const rHead_t *head ) {
 	w->lightGridIndex = (unsigned short *)( w->lightGridData + grid[1] * 8 );
 }
 
+/* half of the mean light of the level, the larger surfaces count for more */
+vec3_t rt_farColor;
+static void R_FarColor( void ) {
+	float all = 0;
+	int i, k;
+	VectorClear( rt_farColor );
+	for ( i = 0; i < s_worldData.numsurfaces; i++ ) {
+		const srfGeneric_t *g = &s_worldData.surfaces[i];
+		if ( g->flags & SURF_HAS_LIGHT ) {
+			for ( k = 0; k < 3; k++ ) {
+				rt_farColor[k] += g->radius * g->farLight[k] / 255.0f;
+			}
+			all += g->radius;
+		}
+	}
+	VectorScale( rt_farColor, all > 0 ? 0.5f / all : 0, rt_farColor );
+}
+
 void RE_LoadWorldMap( const char *name ) {
 	char dir[MAX_QPATH];
 	const rHead_t *head = CM_Head();
@@ -228,6 +246,7 @@ void RE_LoadWorldMap( const char *name ) {
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
 	R_LoadTree();
 	R_LoadModels();
+	R_FarColor();
 	R_LoadFogs( name, head );
 	R_LoadEntities();
 	R_LoadLightGrid( name, head );
@@ -366,7 +385,7 @@ static void R_RecursiveWorldNode( int n, int planeBits ) {
 
 /* The chip has memory for 28000 corners a picture; half of it takes half of the time. */
 #ifndef RT_CORNERS
-#define RT_CORNERS 20000
+#define RT_CORNERS 24000
 #endif
 rtDetail_t rt_detail = { 2, 30, 0, 2 };
 void R_SetDetail( int corners ) {
@@ -374,9 +393,9 @@ void R_SetDetail( int corners ) {
 	if ( much > 1 ) {
 		rt_detail.least *= much < 2 ? 1 + ( much - 1 ) * 0.4f : 1.4f;
 	} else if ( much < 0.85f ) {
-		rt_detail.least *= much < 0.7f ? 0.95f : 0.99f;
+		rt_detail.least *= much < 0.5f ? 0.8f : much < 0.7f ? 0.93f : 0.985f;
 	}
-	rt_detail.least = Com_Clamp( 2, 40, rt_detail.least );
+	rt_detail.least = Com_Clamp( 2, 60, rt_detail.least );
 	rt_detail.flat = 15 * rt_detail.least;
 	rt_detail.part = rt_detail.least < 7 ? rt_detail.least : 7;     // more would be holes in walls
 }

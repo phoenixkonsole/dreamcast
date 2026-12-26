@@ -152,6 +152,9 @@ static void fill( pvr_vertex_t *o, const rtVertex_t *v, int end ) {
 	o->oargb = v->more;
 }
 
+void RTB_ClearColor( uint32_t rgb ) {
+	pvr_set_bg_color( ( rgb >> 16 ) / 255.0f, ( rgb >> 8 & 255 ) / 255.0f, ( rgb & 255 ) / 255.0f );
+}
 void RTB_BeginFrame( void ) {
 	pvr_wait_ready();
 	started = timer_us_gettime64();
