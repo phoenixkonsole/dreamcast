@@ -357,6 +357,11 @@ public:
 	void					SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles );
 	void					SpawnFromSpawnSpot( void );
 	idVec3					PlaceBeside( const idPlayer *other, float yaw );
+							// two players on one console
+	idPlayer *				Partner( void ) const;
+	void					Revive( const idPlayer *beside );
+	void					JoinPartner( const idPlayer *beside );
+	void					FadeView( const idVec4 &color, int time );		// for a scene: of both players
 	void					SpawnToPoint( const idVec3	&spawn_origin, const idAngles &spawn_angles );
 	void					SetClipModel( void );	// spectator mode uses a different bbox size
 

@@ -2250,6 +2250,31 @@ idVec3 idPlayer::PlaceBeside( const idPlayer *other, float yaw ) {
 	return place;
 }
 
+idPlayer *idPlayer::Partner( void ) const {
+	return gameLocal.Coop() ? static_cast<idPlayer *>( gameLocal.entities[ entityNumber ^ 1 ] ) : NULL;
+}
+
+// a dead player is back next to the other one, with everything collected
+void idPlayer::Revive( const idPlayer *beside ) {
+	health = 100;
+	SavePersistantInfo();
+	SpawnToPoint( PlaceBeside( beside, beside->viewAngles.yaw ), idAngles( 0.0f, beside->viewAngles.yaw, 0.0f ) );
+}
+
+void idPlayer::FadeView( const idVec4 &color, int time ) {
+	playerView.Fade( color, time );
+	if ( idPlayer *partner = Partner() ) {
+		partner->playerView.Fade( color, time );
+	}
+}
+
+void idPlayer::JoinPartner( const idPlayer *beside ) {
+	const idAngles angles( 0.0f, beside->viewAngles.yaw, 0.0f );
+	Teleport( PlaceBeside( beside, angles.yaw ), angles, NULL );
+	gameLocal.DPrintf( "[DC] player %d to player %d: %s, yaw %g, beside %s\n", entityNumber + 1, beside->entityNumber + 1,
+		physicsObj.GetOrigin().ToString( 0 ), angles.yaw, beside->physicsObj.GetOrigin().ToString( 0 ) );
+}
+
 /*
 ===========
 idPlayer::SpawnToPoint
@@ -2371,7 +2396,7 @@ void idPlayer::SavePersistantInfo( void ) {
 
 	playerInfo.Clear();
 	inventory.GetPersistantData( playerInfo );
-	playerInfo.SetInt( "health", health );
+	playerInfo.SetInt( "health", gameLocal.Coop() && health <= 0 ? 50 : health );		// died while the other one left the map
 	playerInfo.SetInt( "current_weapon", currentWeapon );
 }
 
@@ -5698,6 +5723,15 @@ void idPlayer::PerformImpulse( int impulse ) {
 		case IMPULSE_19: {
 			// when we're not in single player, IMPULSE_19 is used for showScores
 			// otherwise it opens the pda
+#ifdef ID_DREAMCAST_PORT
+			if ( gameLocal.Coop() ) {		// no PDA on half a screen: the way to the partner
+				if ( health > 0 && Partner()->health > 0 && !gameLocal.inCinematic && gameLocal.time > lastTeleFX + 3000 ) {
+					lastTeleFX = gameLocal.time;
+					JoinPartner( Partner() );
+				}
+				break;
+			}
+#endif
 			if ( !gameLocal.isMultiplayer ) {
 				if ( objectiveSystemOpen ) {
 					TogglePDA();
@@ -5773,11 +5807,9 @@ void idPlayer::EvaluateControls( void ) {
 
 	// in MP, idMultiplayerGame decides spawns
 	if ( forceRespawn && gameLocal.Coop() ) {
-		idPlayer *other = static_cast<idPlayer *>( gameLocal.entities[ entityNumber ^ 1 ] );
+		const idPlayer *other = Partner();
 		if ( other && other->health > 0 ) {
-			health = 100;
-			SavePersistantInfo();		// keeps what was collected
-			SpawnToPoint( PlaceBeside( other, other->viewAngles.yaw ), idAngles( 0.0f, other->viewAngles.yaw, 0.0f ) );
+			Revive( other );
 			return;
 		}
 	}
@@ -6365,16 +6397,14 @@ void idPlayer::Think( void ) {
 	walkIK.ClearJointMods();
 
 #ifdef ID_DREAMCAST_PORT
-	// Only one part of the map is loaded: whoever stays far behind the first
-	// player comes along.
-	if ( gameLocal.Coop() && entityNumber > 0 && health > 0 && !gameLocal.inCinematic ) {
-		const idPlayer *first = static_cast<const idPlayer *>( gameLocal.entities[ 0 ] );
-		const idVec3 org = physicsObj.GetOrigin(), to = first->physicsObj.GetOrigin(), up( 0.0f, 0.0f, 16.0f );
-		const bool loaded = !dcSegments.Active() || dcSegments.SegmentForPoint( to + up ) == dcSegments.Current();
-		const bool left = dcSegments.Active() && dcSegments.SegmentForPoint( org + up ) != dcSegments.Current();
-		const float distance = ( org - to ).LengthSqr();
-		if ( first->health > 0 && loaded && distance > Square( left ? 300.0f : 2000.0f ) ) {
-			Teleport( PlaceBeside( first, first->viewAngles.yaw ), idAngles( 0.0f, first->viewAngles.yaw, 0.0f ), NULL );
+	// The cameras and scripts know the first player only: after a cutscene the
+	// second one is where the first one is. For the parts of the map see
+	// idSegments::Switch.
+	if ( gameLocal.Coop() && entityNumber > 0 && !gameLocal.inCinematic ) {
+		const idPlayer *first = Partner();
+		if ( health > 0 && first->health > 0 && gameLocal.cinematicStopTime && gameLocal.time < gameLocal.cinematicStopTime + 1000
+				&& ( physicsObj.GetOrigin() - first->physicsObj.GetOrigin() ).LengthSqr() > Square( 300.0f ) ) {
+			JoinPartner( first );
 		}
 		// they walk and shoot through each other: no door is too narrow for
 		// two, see idClip::GetTraceClipModels for the owner
@@ -8718,6 +8748,10 @@ What the local player sees, including cinematic cameras; NULL while no map
 runs. For dc/sys/dc_world.cpp.
 ===============
 */
+bool DC_CoopGame( void ) {
+	return gameLocal.GameState() == GAMESTATE_ACTIVE && gameLocal.Coop();
+}
+
 bool DC_TwoPlayers( void ) {
 	return gameLocal.GameState() == GAMESTATE_ACTIVE && gameLocal.Coop() && gameLocal.entities[ 1 ] && !gameLocal.GetCamera();
 }

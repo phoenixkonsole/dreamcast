@@ -248,10 +248,25 @@ bool DC_ToggleRumble( bool toggle ) {
 	return in_rumble.GetBool();
 }
 
+// Two players: each keeps the socket the controller was found in, so pulling
+// one out does not give the other one's to its player.
+extern bool DC_CoopGame( void );
+static int			padPort[2] = { -1, -1 };
+
 // One push that fades away. strength: 0..1
-void DC_Rumble( float strength ) {
+void DC_RumblePlayer( float strength, int player ) {
 #ifndef DC_HOST_ANALYSIS
-	maple_device_t *dev = in_rumble.GetBool() ? maple_enum_type( 0, MAPLE_FUNC_PURUPURU ) : NULL;
+	maple_device_t *dev = NULL;
+	if ( in_rumble.GetBool() ) {
+		if ( !DC_CoopGame() ) {
+			dev = maple_enum_type( 0, MAPLE_FUNC_PURUPURU );
+		} else if ( player >= 0 && player < 2 && padPort[player] >= 0 ) {
+			for ( int unit = 1; unit <= 2 && !dev; unit++ ) {
+				maple_device_t *d = maple_enum_dev( padPort[player], unit );
+				dev = d && ( d->info.functions & MAPLE_FUNC_PURUPURU ) ? d : NULL;
+			}
+		}
+	}
 	if ( !dev || strength <= 0.0f ) {
 		return;
 	}
@@ -267,6 +282,10 @@ void DC_Rumble( float strength ) {
 	printf( "[DC] rumble %d\n", (int)effect.fpow );
 #endif
 #endif
+}
+
+void DC_Rumble( float strength ) {
+	DC_RumblePlayer( strength, 0 );
 }
 
 // 1 to 10, then 1 again
@@ -292,7 +311,20 @@ void DC_MenuState( dcPad_t &pad ) {
 static void ReadPad( dcPad_t &pad, int num = 0 ) {
 	memset( &pad, 0, sizeof( pad ) );
 #ifndef DC_HOST_ANALYSIS
-	maple_device_t *dev = maple_enum_type( num, MAPLE_FUNC_CONTROLLER );
+	maple_device_t *dev = padPort[num] >= 0 ? maple_enum_dev( padPort[num], 0 ) : NULL;
+	if ( !dev || !( dev->info.functions & MAPLE_FUNC_CONTROLLER ) ) {
+		dev = NULL;
+		for ( int port = 0; port < MAPLE_PORT_COUNT && !dev; port++ ) {
+			if ( port == padPort[num ^ 1] ) {
+				continue;		// the other player's, pulled out or not
+			}
+			maple_device_t *d = maple_enum_dev( port, 0 );
+			if ( d && ( d->info.functions & MAPLE_FUNC_CONTROLLER ) ) {
+				dev = d;
+				padPort[num] = port;
+			}
+		}
+	}
 	const cont_state_t *s = dev ? (const cont_state_t *)maple_dev_status( dev ) : NULL;
 	if ( s ) {
 		pad.connected = true;
@@ -315,6 +347,12 @@ void DC_TapObjectives( void ) {
 
 // ------------------------------------------------------- second player
 
+static dcPad_t		padTwo;			// as of the last DC_SecondUsercmd or Sys_GenerateEvents
+
+bool DC_PadConnected( int player ) {
+	return player ? padTwo.connected : padNow.connected;
+}
+
 #ifdef DC_FRAMESTATS
 static idCVar g_coopWalk( "g_coopWalk", "0", CVAR_GAME | CVAR_INTEGER, "for tests: the second player turns, walks and shoots alone" );
 #endif
@@ -326,8 +364,8 @@ void DC_SecondUsercmd( usercmd_t &cmd, int msec ) {
 	static int lastForward = -1000;
 	static bool run, crouch;
 	static idVec2 angles, look;		// pitch, yaw
-	dcPad_t pad;
-	ReadPad( pad, 1 );
+	ReadPad( padTwo, 1 );
+	dcPad_t pad = padTwo;
 	if ( dc_paused ) {
 		memset( &pad, 0, sizeof( pad ) );
 	}
@@ -368,7 +406,7 @@ void DC_SecondUsercmd( usercmd_t &cmd, int msec ) {
 	const bool shift = ( now & LEFT ) != 0;
 	int impulse = -1;
 	if ( pressed & CONT_DPAD_UP ) {
-		impulse = 11;		// flashlight; the PDA stays with one player
+		impulse = shift ? 19 : 11;		// to the partner, flashlight
 	} else if ( pressed & CONT_DPAD_LEFT ) {
 		impulse = shift ? 15 : 13;
 	} else if ( pressed & CONT_DPAD_RIGHT ) {
@@ -397,9 +435,17 @@ void Sys_GenerateEvents( void ) {
 	static int lastForward = -1000;
 	static bool forward, run;
 	const unsigned DPAD = CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT;
+	if ( !DC_CoopGame() ) {
+		padPort[1] = -1;
+	}
 	ReadPad( padNow );
 	menuNow = padNow;
-	bool start = ( padNow.buttons & CONT_START ) != 0;
+	if ( DC_CoopGame() ) {		// both can open the menu and use it
+		ReadPad( padTwo, 1 );
+		menuNow.connected |= padTwo.connected;
+		menuNow.buttons |= padTwo.buttons;
+	}
+	bool start = ( menuNow.buttons & CONT_START ) != 0;
 	KeyboardAndMouse( menuNow, start );
 	dcPad_t pad = padNow;
 	if ( start != escape ) {

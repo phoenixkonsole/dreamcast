@@ -449,6 +449,26 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🟠 Laufwerk auf echter Hardware: reichen 1,3 s Vorrat je Stream, wenn die
   Engine gleichzeitig liest?
 
+## Koop am geteilten Bildschirm
+
+Einschalten bisher nur über die Konsole: `set g_coop 1` vor dem Laden der Karte.
+
+- [x] Etappe 1: zwei Spieler, zwei Bildhälften, Leben und Munition
+- [x] Etappe 2, in Flycast mit zwei Controllern getestet:
+  - Jeder behält den Anschluss seines Controllers. Fehlt einer, steht das in
+    seiner Bildhälfte. Start öffnet das Menü von beiden aus, jeder spürt nur
+    seine eigenen Treffer und Schüsse
+  - Wer zuerst über die Grenze eines Kartenteils geht, löst den Wechsel aus, der
+    andere kommt mit, auch ein toter (`idSegments::GatherPlayers`)
+  - Linker Trigger und Steuerkreuz hoch: zum Partner, etwa nach einem
+    verpassten Aufzug
+  - Wer stirbt, kommt mit dem rechten Trigger neben dem Partner zurück und
+    behält alles. Sind beide tot, geht es ins Hauptmenü
+  - Türen öffnen für beide. Nach einer Zwischensequenz stehen beide zusammen
+- 🟠 Etappe 3: Menüpunkt, eigenes HUD je Spieler, Speichern, alle Karten prüfen
+- 🟠 Hangar am Ende des Intros: zu zweit rund 8 Bilder pro Sekunde, allein 13
+- 🟠 Zwei Rüttelpacks und zwei Controller auf echter Hardware testen
+
 ## Werkzeuge und Tests
 
 - ✅ Image Creator (`tools/gdicreator`): GDI, CDI und CD-Tracks aus Demo oder
