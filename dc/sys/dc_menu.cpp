@@ -425,6 +425,35 @@ void loadingDraw() {
 }
 }
 
+void DC_PlayerStatus(int num, int status[4]);   // game/Player.cpp
+
+// Two players: the line between them, crosshairs, health, armor, ammunition
+void DC_SplitStatus() {
+    pvr_prim(&header,sizeof(header));
+    const float back = DC_WORLD_DEPTH*95, front = DC_WORLD_DEPTH*96;
+    rect(0,238,640,4,0xff101924,back);
+    textZ = front;
+    for (int i=0; i<2; ++i) {
+        const int y = i*240;
+        int s[4];
+        char line[32];
+        DC_PlayerStatus(i,s);
+        rect(312,y+119,5,2,0xffd8e8f0,front); rect(323,y+119,5,2,0xffd8e8f0,front);
+        rect(319,y+112,2,5,0xffd8e8f0,front); rect(319,y+123,2,5,0xffd8e8f0,front);
+        snprintf(line,sizeof(line),"%d",s[0]);
+        text(16,y+212,3,line,s[0] > 25 ? 0xff9eddf8 : 0xffff5031);
+        snprintf(line,sizeof(line),"%d",s[1]);
+        text(80,y+219,2,line,muted);
+        if (s[2] >= 0) {
+            snprintf(line,sizeof(line),"%d",s[2]);
+            text(588-18*(int)strlen(line),y+212,3,line,0xff9eddf8);
+            snprintf(line,sizeof(line),"%d",s[3] > 0 ? s[3] : 0);
+            text(592,y+219,2,line,muted);
+        }
+    }
+    textZ = 3;
+}
+
 bool DC_BenchScene(int scene) {
     if (page == Area) DC_CloseArea();
     page=Home;

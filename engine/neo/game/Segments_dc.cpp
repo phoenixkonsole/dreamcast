@@ -878,9 +878,11 @@ bool idSegments::Keep( idEntity *ent, const idList<byte> &wanted, int to, const 
 		return true;
 	}
 	// not bound to the player while the weapon has none to show, but needed for the next one
-	const idPlayer *player = gameLocal.GetLocalPlayer();
-	if ( player && player->weapon.GetEntity() && player->weapon.GetEntity()->IsWorldModel( ent ) ) {
-		return true;
+	for ( int i = 0; i < gameLocal.numClients; i++ ) {
+		const idPlayer *player = static_cast<const idPlayer *>( gameLocal.entities[i] );
+		if ( player && player->weapon.GetEntity() && player->weapon.GetEntity()->IsWorldModel( ent ) ) {
+			return true;
+		}
 	}
 	// the elevator under the player, with its doors
 	if ( ground && ( root == ground || ( ground->GetTeamMaster() && root->GetTeamMaster() == ground->GetTeamMaster() ) ) ) {

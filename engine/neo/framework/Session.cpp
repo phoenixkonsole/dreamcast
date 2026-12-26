@@ -39,6 +39,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 
 #include "framework/Session_local.h"
+
+#ifdef ID_DREAMCAST_PORT
+int DC_TicsPerStep( void );		// game/Game_local.cpp
+#endif
 #include "framework/File_Lzma.h"
 
 static idCVar com_compressSaveGames( "com_compressSaveGames", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE, "store savegames LZMA compressed" );
@@ -2943,6 +2947,9 @@ void idSessionLocal::Frame() {
 
 	int	gameTicsToRun = latchedTicNumber - lastGameTic;
 	int i;
+#ifdef ID_DREAMCAST_PORT
+	gameTicsToRun /= DC_TicsPerStep();
+#endif
 	for ( i = 0 ; i < gameTicsToRun ; i++ ) {
 #ifdef ID_DREAMCAST_PORT
 		dc_stepsLeft = gameTicsToRun - 1 - i;
@@ -3006,7 +3013,11 @@ void idSessionLocal::RunGameTic() {
 	if ( !cmdDemoFile ) {
 		// get a locally created command
 		cmd = usercmdGen->GetDirectUsercmd();
+#ifdef ID_DREAMCAST_PORT
+		lastGameTic += DC_TicsPerStep();
+#else
 		lastGameTic++;
+#endif
 	}
 
 	// run the game logic every player move

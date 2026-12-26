@@ -1455,7 +1455,7 @@ void idPlayer::Spawn( void ) {
 	skin = renderEntity.customSkin;
 
 	// only the local player needs guis
-	if ( !gameLocal.isMultiplayer || entityNumber == gameLocal.localClientNum ) {
+	if ( entityNumber == gameLocal.localClientNum ) {
 
 		// load HUD
 		if ( gameLocal.isMultiplayer ) {
@@ -2208,7 +2208,46 @@ void idPlayer::SpawnFromSpawnSpot( void ) {
 	idAngles	spawn_angles;
 
 	SelectInitialSpawnPoint( spawn_origin, spawn_angles );
+	if ( !gameLocal.isMultiplayer && entityNumber > 0 ) {
+		spawn_origin = PlaceBeside( static_cast<idPlayer *>( gameLocal.entities[ 0 ] ), spawn_angles.yaw );
+	}
 	SpawnToPoint( spawn_origin, spawn_angles );
+}
+
+/*
+===========
+idPlayer::PlaceBeside
+
+Two players: a free place next to the other one that can be reached from there
+and has a floor. If there is none both share the place until one leaves.
+============
+*/
+idVec3 idPlayer::PlaceBeside( const idPlayer *other, float yaw ) {
+	// to the right, to the left, behind; in front at last
+	static const float turn[] = { -90.0f, 90.0f, -135.0f, 135.0f, 180.0f, -45.0f, 45.0f, 0.0f };
+	const idVec3 origin = other->physicsObj.GetOrigin();
+	const idVec3 from = origin + idVec3( 0.0f, 0.0f, 20.0f );
+	const idClipModel *shape = other->physicsObj.GetClipModel();
+	idVec3 place = origin;
+	bool found = false;
+	physicsObj.DisableClip();		// this player is not in the way
+	for ( int ring = 0; ring < 3 && !found; ring++ ) {
+		for ( int i = 0; i < 8 && !found; i++ ) {
+			trace_t tr;
+			const idVec3 to = from + idAngles( 0.0f, yaw + turn[i], 0.0f ).ToForward() * ( 40.0f + ring * 16.0f );
+			gameLocal.clip.Translation( tr, from, to, shape, mat3_identity, MASK_PLAYERSOLID, other );
+			if ( tr.fraction < 1.0f ) {
+				continue;
+			}
+			gameLocal.clip.Translation( tr, to, to - idVec3( 0.0f, 0.0f, 60.0f ), shape, mat3_identity, MASK_PLAYERSOLID, other );
+			if ( tr.fraction < 1.0f ) {
+				place = tr.endpos;
+				found = true;
+			}
+		}
+	}
+	physicsObj.EnableClip();
+	return place;
 }
 
 /*
@@ -2291,7 +2330,7 @@ void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_a
 	}
 
 	// kill anything at the new position
-	if ( !spectating ) {
+	if ( !spectating && ( gameLocal.isMultiplayer || entityNumber == 0 ) ) {
 		physicsObj.SetClipMask( MASK_PLAYERSOLID ); // the clip mask is usually maintained in Move(), but KillBox requires it
 		gameLocal.KillBox( this );
 	}
@@ -5412,6 +5451,9 @@ idPlayer::TogglePDA
 */
 void idPlayer::TogglePDA( void ) {
 #ifdef ID_DREAMCAST_PORT
+	if ( !hud || gameLocal.Coop() ) {
+		return;		// not on half a screen
+	}
 	if ( objectiveSystem == NULL && !gameLocal.isMultiplayer && inventory.pdas.Num() > 0 && !objectiveSystemOpen ) {
 		objectiveSystem = uiManager->FindGui( "guis/pda.gui", true, false, true );
 	}
@@ -5730,6 +5772,15 @@ void idPlayer::EvaluateControls( void ) {
 	}
 
 	// in MP, idMultiplayerGame decides spawns
+	if ( forceRespawn && gameLocal.Coop() ) {
+		idPlayer *other = static_cast<idPlayer *>( gameLocal.entities[ entityNumber ^ 1 ] );
+		if ( other && other->health > 0 ) {
+			health = 100;
+			SavePersistantInfo();		// keeps what was collected
+			SpawnToPoint( PlaceBeside( other, other->viewAngles.yaw ), idAngles( 0.0f, other->viewAngles.yaw, 0.0f ) );
+			return;
+		}
+	}
 	if ( forceRespawn && !gameLocal.isMultiplayer && !g_testDeath.GetBool() ) {
 		// in single player, we let the session handle restarting the level or loading a game
 		gameLocal.sessionCommand = "died";
@@ -6046,8 +6097,10 @@ void idPlayer::Move( void ) {
 		// Only the collision of one map segment is loaded. Until the next one
 		// is there (Segments_dc.cpp) stop at the edge instead of falling out
 		// of the world; not in a real shaft and not after a teleport.
-		static idVec3 lastGood;
-		static int lastGoodTime = -1000;
+		static idVec3 lastGoodOf[2];
+		static int lastGoodTimeOf[2] = { -1000, -1000 };
+		idVec3 &lastGood = lastGoodOf[entityNumber & 1];
+		int &lastGoodTime = lastGoodTimeOf[entityNumber & 1];
 		trace_t down;
 		const idVec3 org = physicsObj.GetOrigin();
 		down.fraction = 0.0f;
@@ -6286,6 +6339,15 @@ void idPlayer::Think( void ) {
 
 	UpdatePlayerIcons();
 
+#ifdef ID_DREAMCAST_PORT
+	// GetLocalPlayer() is the one who thinks
+	struct Local {
+		int before;
+		Local( int now ) : before( gameLocal.localClientNum ) { if ( gameLocal.Coop() ) gameLocal.localClientNum = now; }
+		~Local() { gameLocal.localClientNum = before; }
+	} local( entityNumber );
+#endif
+
 	// latch button actions
 	oldButtons = usercmd.buttons;
 
@@ -6301,6 +6363,24 @@ void idPlayer::Think( void ) {
 
 	// clear the ik before we do anything else so the skeleton doesn't get updated twice
 	walkIK.ClearJointMods();
+
+#ifdef ID_DREAMCAST_PORT
+	// Only one part of the map is loaded: whoever stays far behind the first
+	// player comes along.
+	if ( gameLocal.Coop() && entityNumber > 0 && health > 0 && !gameLocal.inCinematic ) {
+		const idPlayer *first = static_cast<const idPlayer *>( gameLocal.entities[ 0 ] );
+		const idVec3 org = physicsObj.GetOrigin(), to = first->physicsObj.GetOrigin(), up( 0.0f, 0.0f, 16.0f );
+		const bool loaded = !dcSegments.Active() || dcSegments.SegmentForPoint( to + up ) == dcSegments.Current();
+		const bool left = dcSegments.Active() && dcSegments.SegmentForPoint( org + up ) != dcSegments.Current();
+		const float distance = ( org - to ).LengthSqr();
+		if ( first->health > 0 && loaded && distance > Square( left ? 300.0f : 2000.0f ) ) {
+			Teleport( PlaceBeside( first, first->viewAngles.yaw ), idAngles( 0.0f, first->viewAngles.yaw, 0.0f ), NULL );
+		}
+		// they walk and shoot through each other: no door is too narrow for
+		// two, see idClip::GetTraceClipModels for the owner
+		physicsObj.GetClipModel()->SetOwner( const_cast<idPlayer *>( first ) );
+	}
+#endif
 
 	// if this is the very first frame of the map, set the delta view angles
 	// based on the usercmd angles
@@ -6367,7 +6447,7 @@ void idPlayer::Think( void ) {
 	if ( !af.IsActive() ) {
 		AdjustBodyAngles();
 #ifdef ID_DREAMCAST_PORT
-		if ( pm_thirdPerson.GetBool() )		// nobody sees the own head
+		if ( pm_thirdPerson.GetBool() || gameLocal.Coop() )		// nobody sees the own head
 #endif
 		CopyJointsFromBodyToHead();
 	}
@@ -6822,6 +6902,10 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 	}
 	if ( !attacker ) {
 		attacker = gameLocal.world;
+	}
+
+	if ( gameLocal.Coop() && attacker != this && attacker->IsType( idPlayer::Type ) ) {
+		return;		// they are on the same side
 	}
 
 	if ( attacker->IsType( idAI::Type ) ) {
@@ -8634,6 +8718,19 @@ What the local player sees, including cinematic cameras; NULL while no map
 runs. For dc/sys/dc_world.cpp.
 ===============
 */
+bool DC_TwoPlayers( void ) {
+	return gameLocal.GameState() == GAMESTATE_ACTIVE && gameLocal.Coop() && gameLocal.entities[ 1 ] && !gameLocal.GetCamera();
+}
+
+void DC_PlayerStatus( int num, int status[4] ) {
+	const idPlayer *p = static_cast<const idPlayer *>( gameLocal.entities[ num ] );
+	const idWeapon *w = p->weapon.GetEntity();
+	status[0] = Max( p->health, 0 );
+	status[1] = p->inventory.armor;
+	status[2] = w ? w->AmmoInClip() : -1;		// less than 0: the weapon needs none
+	status[3] = w ? w->AmmoAvailable() - Max( status[2], 0 ) : -1;
+}
+
 const renderView_t *DC_PlayerView( void ) {
 	if ( gameLocal.GameState() != GAMESTATE_ACTIVE ) {
 		return NULL;

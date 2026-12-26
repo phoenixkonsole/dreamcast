@@ -41,6 +41,12 @@ bool DC_PreloadGui( idUserInterface *gui );
 #endif
 
 extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
+extern bool DC_TwoPlayers( void );
+#ifdef DC_TDM		// a thief works alone
+bool DC_TwoPlayers( void ) { return false; }
+void DC_PlayerStatus( int, int status[4] ) { memset( status, 0, 4 * sizeof( int ) ); }
+int DC_TicsPerStep( void ) { return 1; }
+#endif
 extern idRenderWorld *gameRenderWorld;
 
 static idCVar r_dcWorldLight( "r_dcWorldLight", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "the flashlight and muzzle flashes light the map" );
@@ -611,7 +617,11 @@ ID_INLINE float Turn( const Out &a, const Out &b, const Out &c ) {
 // While the view is drawn into a texture: from the 640 x 480 of the screen to
 // its size, see ShowView
 bool	scaled;
-float	scaleX = 1.0f, scaleY = 1.0f;
+float	scaleX = 1.0f, scaleY = 1.0f, moveY;
+
+// Two players, see DC_WorldFrame: which half of the screen is drawn. Either one
+// is worked on as if it had the 640 x 480 for itself.
+int		half = -1;
 
 // BUMP: black, the colour of the corner is for the relief, see BumpColors
 template<bool BUMP = false>
@@ -630,7 +640,7 @@ ID_INLINE void Emit( const Out &o, bool last ) {
 	to[3] = f3;
 	if ( __builtin_expect( scaled, 0 ) ) {
 		( (float *)to )[1] = o.x * scaleX;
-		( (float *)to )[2] = o.y * scaleY;
+		( (float *)to )[2] = o.y * scaleY + moveY;
 	}
 	const unsigned f4 = from[4], f5 = from[5], f6 = from[6];
 	to[4] = f4;
@@ -1526,13 +1536,17 @@ __attribute__( ( optimize( "O2" ) ) ) void AddLamps( const byte *blob, const Chu
 // Small decoration far away has a version of its first vertices, once that is
 // off by about a pixel. What lies before the vertices, tools/d3dc/d3dc/world.py:
 struct CoarseChunk { float off; unsigned short bytes, before; };
+// half as many lines for each of two players: twice as far off is fine
+float CoarseBy( void ) {
+	return r_dcCoarse.GetFloat() * ( half < 0 ? 1.0f : 2.0f );
+}
 const CoarseChunk *Coarse( const byte *blob, const Chunk &c ) {
 	if ( !c.numCoarse ) {
 		return NULL;
 	}
 	const CoarseChunk *coarse = (const CoarseChunk *)( blob + c.data ) - 1;
 	const idVec3 d( c.origin[0] + c.extent[0] * 0.0625f - view.origin.x, c.origin[1] + c.extent[1] * 0.0625f - view.origin.y, c.origin[2] + c.extent[2] * 0.0625f - view.origin.z );
-	const float allowed = r_dcCoarse.GetFloat(), off = coarse->off * view.sx;
+	const float allowed = CoarseBy(), off = coarse->off * view.sx;
 	return off * off < allowed * allowed * d.LengthSqr() ? coarse : NULL;
 }
 
@@ -2121,7 +2135,7 @@ void SendFigure( int first, int last ) {
 		to[3] = from[3];
 		if ( __builtin_expect( scaled, 0 ) ) {
 			( (float *)to )[1] = c->x * scaleX;
-			( (float *)to )[2] = c->y * scaleY;
+			( (float *)to )[2] = c->y * scaleY + moveY;
 		}
 		to[4] = from[4];
 		to[5] = from[5];
@@ -3240,9 +3254,9 @@ void SubmitVolume( const Out *nearer, const Out *farther, const int *away ) {
 			t.ax *= scaleX;
 			t.bx *= scaleX;
 			t.cx *= scaleX;
-			t.ay *= scaleY;
-			t.by *= scaleY;
-			t.cy *= scaleY;
+			t.ay = t.ay * scaleY + moveY;
+			t.by = t.by * scaleY + moveY;
+			t.cy = t.cy * scaleY + moveY;
 		}
 	}
 	pvr_mod_hdr_t header __attribute__( ( aligned( 32 ) ) );
@@ -4158,6 +4172,9 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		return;
 	}
 	const idVec3 center = p.origin + e->referenceBounds.GetCenter() * p.axis;
+	if ( half >= 0 && p.suppressSurfaceInViewID && ( center - view.origin ).ToVec2().LengthSqr() < Square( 32.0f ) && idMath::Fabs( center.z - view.origin.z ) < 80.0f ) {
+		return;		// inside the other player
+	}
 	const float radius = ( e->referenceBounds[1] - e->referenceBounds[0] ).Length() * 0.5f;
 	if ( !p.weaponDepthHack && CulledBox( center, idVec3( radius, radius, radius ) ) ) {
 		return;
@@ -4193,7 +4210,7 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		// The coarse version, once it is off by about a pixel. Hands and faces
 		// show it sooner than the ships.
 		const int numCoarse = ( (const int *)blob )[1], numFar = ( (const int *)blob )[3];
-		const float allowed = p.weaponDepthHack ? 0.0f : r_dcCoarse.GetFloat() * ( radius > 150.0f ? 2.0f : 1.0f ) * ( center - view.origin ).LengthFast() / ( radius * view.sx );
+		const float allowed = p.weaponDepthHack ? 0.0f : CoarseBy() * ( radius > 150.0f ? 2.0f : 1.0f ) * ( center - view.origin ).LengthFast() / ( radius * view.sx );
 		if ( numFar && ( (const float *)blob )[4] < allowed ) {
 			c += num + numCoarse;
 			num = numFar;
@@ -4438,7 +4455,7 @@ void SendBatch( const Batch &b, const Corner *c, float layer ) {
 		pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
 		v->flags = ( b.strip ? i % 4 == 3 : i % 3 == 2 ) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
 		v->x = c->x * ( 1.0f / 32.0f ) * scaleX;
-		v->y = c->y * ( 1.0f / 32.0f ) * scaleY;
+		v->y = c->y * ( 1.0f / 32.0f ) * scaleY + moveY;
 		v->z = z;
 		v->u = c->u;
 		v->v = c->v;
@@ -4770,7 +4787,7 @@ void ScreenCorner( float x, float y, float z, float s, float t, unsigned argb, b
 	pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
 	v->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
 	v->x = x * 640.0f * scaleX;
-	v->y = y * 480.0f * scaleY;
+	v->y = y * 480.0f * scaleY + moveY;
 	v->z = z;
 	v->u = screen.width == 640 ? s * ( 640.0f / 1024.0f ) : s;
 	v->v = screen.height == 480 ? t * ( 480.0f / 512.0f ) : t;
@@ -6357,7 +6374,7 @@ void SetupView( const renderView_t &rv ) {
 	view.origin = rv.vieworg;
 	view.axis = rv.viewaxis;
 	view.sx = 320.0f / idMath::Tan( DEG2RAD( rv.fov_x * 0.5f ) );
-	view.sy = 240.0f / idMath::Tan( DEG2RAD( rv.fov_y * 0.5f ) );
+	view.sy = ( half < 0 ? 240.0f : 480.0f ) / idMath::Tan( DEG2RAD( rv.fov_y * 0.5f ) );
 	PlanesOf( fullScreen, view.planes );
 	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
 }
@@ -6803,7 +6820,7 @@ void DrawScene( const renderView_t *rv ) {
 	DrawDeferred( 1, PVR_LIST_TR_POLY );
 	fog = NULL;
 	StartPictures( true );
-	if ( haze.num ) {
+	if ( haze.num && half < 0 ) {
 		screen.wanted = true;		// from the next frame on
 	}
 	if ( haze.shown ) {
@@ -7029,7 +7046,7 @@ void ShowView( float shiftX, float shiftY, unsigned rgb ) {
 // PlayerView.cpp: the view just drawn is shown twice, shiftX and shiftY apart,
 // both in this color. berserk: the frames smear.
 void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk ) {
-	if ( !dc_drawPic ) {
+	if ( !dc_drawPic || half >= 0 ) {
 		return;
 	}
 	screen.wanted = screen.game = true;
@@ -7066,70 +7083,142 @@ void ReportSlow( int drawUs ) {
 }
 #endif
 
+// Two players: the upper half goes into a texture of its own first, then the
+// lower one onto the screen, with that picture over what is above it. So both
+// have the whole vertex memory. No heat haze and no double vision then.
+static pvr_ptr_t	upper;
+static void (*splitOverlay)();
+
+static void DrawUpper() {
+	pvr_poly_cxt_t ctx;
+	pvr_poly_hdr_t hdr;
+	pvr_poly_cxt_txr( &ctx, PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED | PVR_TXRFMT_X32_STRIDE, 1024, 256, upper, PVR_FILTER_NONE );
+	ctx.gen.culling = PVR_CULLING_NONE;
+	ctx.txr.env = PVR_TXRENV_REPLACE;
+	pvr_poly_compile( &hdr, &ctx );
+	pvr_prim( &hdr, sizeof( hdr ) );
+	for ( int i = 0; i < 4; i++ ) {
+		pvr_vertex_t v = {};
+		v.flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+		v.x = i & 1 ? 640.0f : 0.0f;
+		v.y = i & 2 ? 240.0f : 0.0f;
+		v.z = DC_WORLD_DEPTH * 90.0f;		// nearer than the weapon
+		v.u = i & 1 ? 640.0f / 1024.0f : 0.0f;
+		v.v = i & 2 ? 240.0f / 256.0f : 0.0f;
+		v.argb = 0xffffffff;
+		pvr_prim( &v, sizeof( v ) );
+	}
+	DC_SplitStatus();
+	if ( splitOverlay ) {
+		splitOverlay();
+	}
+}
+
 void DC_WorldFrame( void (*overlay)() ) {
 	const int start = Sys_Milliseconds();
-
-	frame++;
-	loadBudget = frame <= firstFrame ? 0x7fffffff : LOAD_PER_FRAME;
-	missing = false;
-	statTris = statGuis = statAreas = statEnts = 0;
-	numDeferred[0] = numDeferred[1] = 0;
-	statShadowTris = statLitTris = 0;
-	numCasters = numThings = numBeams = numLit = 0;
-	figures.num = figures.numCorners = 0;
-	figures.material = -1;
-	guis.spent = 0;
-	guis.turn = guis.longest;
-	guis.longest = NULL;
-	guis.wait = 0.0f;
-	scaled = PrepareScreen();
-	haze.shown = scaled && !screen.game;
-	haze.num = 0;
-	screen.wanted = screen.both = screen.game = false;
-	screenOverlay = overlay;
-	shadowsOn = r_shadows.GetBool();
-	lightsOf = NULL;
-	translucentOpen = false;
-	overlayFn = scaled ? NULL : overlay;
-
-	DC_WaitGraphics();
+	const bool two = DC_TwoPlayers();
+	if ( two && !upper ) {
+		upper = AllocVideo( 640 * 240 * 2 );
+	} else if ( !two && upper ) {
+		pvr_wait_render_done();
+		pvr_mem_free( upper );
+		upper = NULL;
+	}
 #ifdef DC_FRAMESTATS
-	const uint64_t startUs = timer_us_gettime64();
+	uint64_t startUs = 0;
+	int waited = 0;
 #endif
-	pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
-	pvr_set_presort_mode( true );
-	pvr_set_zclip( 0.0000001f );		// the sky is not behind the background
-	if ( scaled ) {
-		scaleX = screen.width / 640.0f;
-		scaleY = screen.height / 480.0f;
-		pvr_txr_set_stride( 640 );
-		pvr_scene_begin_rtt( screen.mem[screen.turn], screen.width, screen.height, screen.width );
-	} else {
-		pvr_scene_begin();
-	}
-	pvr_list_begin( PVR_LIST_OP_POLY );
-	StartPictures( true );
+	statTris = statGuis = statAreas = statEnts = 0;
+	statShadowTris = statLitTris = 0;
+	for ( half = two && upper ? 0 : -1; half < 2; half = half < 0 ? 2 : half + 1 ) {
+		frame++;
+		loadBudget = frame <= firstFrame + ( half > 0 ) ? 0x7fffffff : LOAD_PER_FRAME;
+		missing = false;
+		numDeferred[0] = numDeferred[1] = 0;
+		numCasters = numThings = numBeams = numLit = 0;
+		figures.num = figures.numCorners = 0;
+		figures.material = -1;
+		guis.spent = 0;
+		guis.turn = guis.longest;
+		guis.longest = NULL;
+		guis.wait = 0.0f;
+		scaled = half < 0 && PrepareScreen();
+		haze.shown = scaled && !screen.game;
+		haze.num = 0;
+		screen.wanted = screen.both = screen.game = false;
+		screenOverlay = overlay;
+		shadowsOn = r_shadows.GetBool();
+		lightsOf = NULL;
+		translucentOpen = false;
+		overlayFn = scaled || half == 0 ? NULL : half == 1 ? DrawUpper : overlay;
+		splitOverlay = overlay;
 
-	// The game draws its view: DrawScene for the world, then the HUD, or
-	// only the PDA.
-	dc_drawScene = DrawScene;
-	dc_drawPic = DrawPicture;
-	dc_hud = HudHook;
-	game->Draw( 0 );
-	dc_drawScene = NULL;
-	dc_drawPic = NULL;
-	dc_hud = NULL;
+#ifdef DC_FRAMESTATS
+		const uint64_t waitUs = timer_us_gettime64();
+#endif
+		DC_WaitGraphics();
+#ifdef DC_FRAMESTATS
+		if ( startUs ) {
+			waited = (int)( timer_us_gettime64() - waitUs );
+		} else {
+			startUs = timer_us_gettime64();
+		}
+#endif
+		pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
+		pvr_set_presort_mode( true );
+		pvr_set_zclip( 0.0000001f );		// the sky is not behind the background
+		if ( half >= 0 ) {
+			scaled = true;
+			scaleX = 1.0f;
+			scaleY = 0.5f;
+			moveY = half * 240.0f;
+			pvr_txr_set_stride( 640 );
+			if ( half ) {
+				pvr_scene_begin();
+			} else {
+				pvr_scene_begin_rtt( upper, 640, 240, 640 );
+			}
+		} else if ( scaled ) {
+			scaleX = screen.width / 640.0f;
+			scaleY = screen.height / 480.0f;
+			pvr_txr_set_stride( 640 );
+			pvr_scene_begin_rtt( screen.mem[screen.turn], screen.width, screen.height, screen.width );
+		} else {
+			pvr_scene_begin();
+		}
+		pvr_list_begin( PVR_LIST_OP_POLY );
+		StartPictures( true );
 
-	if ( scaled ) {
-		ShowView( 0.0f, 0.0f, 0xffffff );		// the game did not
+		// The game draws its view: DrawScene for the world, then the HUD, or
+		// only the PDA.
+		dc_drawScene = DrawScene;
+		dc_drawPic = DrawPicture;
+		dc_hud = HudHook;
+		game->Draw( half > 0 ? 1 : 0 );
+		dc_drawScene = NULL;
+		dc_drawPic = NULL;
+		dc_hud = NULL;
+
+		if ( scaled && half < 0 ) {
+			ShowView( 0.0f, 0.0f, 0xffffff );		// the game did not
+		}
+		FinishScene();
+		if ( half >= 0 ) {
+			scaled = false;
+			scaleY = 1.0f;
+			moveY = 0.0f;
+			if ( half == 0 ) {
+				BalanceMemory();
+			}
+		}
 	}
-	FinishScene();
+	half = -1;
 
 #ifdef DC_FRAMESTATS		// make OPT="-Os -DDC_FRAMESTATS"
 	{
 		static int draw, frames, slowest, most, shadows, lits;
 		static uint64_t begin;
-		const uint64_t now = timer_us_gettime64();
+		const uint64_t now = timer_us_gettime64() - waited;		// without the wait between two halves
 		draw += (int)( now - startUs );
 		shadows += statShadowTris;
 		lits += statLitTris;

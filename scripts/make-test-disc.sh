@@ -6,7 +6,7 @@
 #   FLYCAST=... scripts/test-flycast.sh --demo out/test-disc/disc.gdi
 #
 # --map NAME writes demo/dc_startup.cfg, which the engine runs after start-up
-# ("map NAME"); scripts/test-flycast.sh --map then checks the map load.
+# (BEFORE_MAP="set g_coop 1", then "map NAME"); scripts/test-flycast.sh --map then checks the map load.
 # --overlay DIR adds the converter's engine overlay (convert.py engine) on top
 # of demo/: loose files there take precedence over the ones in the pk4.
 # --tdm makes a disc of The Dark Mod: the archive is the one of convert.py
@@ -65,7 +65,7 @@ if [[ -n $overlay ]]; then
     cp -rL --remove-destination "$overlay"/. "$work/hd/$game/"
 fi
 if [[ -n $map ]]; then
-    [[ -n $menu ]] || printf 'map %s\n' "$map" > "$work/hd/$game/dc_startup.cfg"
+    [[ -n $menu ]] || printf '%s\nmap %s\n' "${BEFORE_MAP:-}" "$map" > "$work/hd/$game/dc_startup.cfg"
     [[ -z $commands ]] || cat "$commands" >> "$work/hd/$game/dc_startup.cfg"
     if [[ $game == base ]]; then echo "$map" > "$work/hd/base/currentfm.txt"; fi
 fi
