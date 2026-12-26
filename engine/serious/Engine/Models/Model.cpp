@@ -1965,6 +1965,21 @@ void CModelObject::Read_t( CTStream *pFile) // throw char *
   }
 }
 
+BOOL CModelObject::IsSame( CModelObject &mo)
+{
+  return GetData()==mo.GetData() && mo_Stretch==mo.mo_Stretch
+      && mo_PatchMask==mo.mo_PatchMask && mo_iManualMipLevel==mo.mo_iManualMipLevel && mo_AutoMipModeling==mo.mo_AutoMipModeling
+      && mo_ColorMask==mo.mo_ColorMask && mo_colBlendColor==mo.mo_colBlendColor
+      && ao_tmAnimStart==mo.ao_tmAnimStart && ao_iCurrentAnim==mo.ao_iCurrentAnim
+      && ao_ulFlags==mo.ao_ulFlags && ao_iLastAnim==mo.ao_iLastAnim
+      && mo_toTexture.GetData()==mo.mo_toTexture.GetData()
+      && mo_toTexture.ao_tmAnimStart==mo.mo_toTexture.ao_tmAnimStart && mo_toTexture.ao_iCurrentAnim==mo.mo_toTexture.ao_iCurrentAnim
+      && mo_toTexture.ao_ulFlags==mo.mo_toTexture.ao_ulFlags && mo_toTexture.ao_iLastAnim==mo.mo_toTexture.ao_iLastAnim
+      && mo_toBump.GetData()==mo.mo_toBump.GetData() && mo_toReflection.GetData()==mo.mo_toReflection.GetData()
+      && mo_toSpecular.GetData()==mo.mo_toSpecular.GetData()
+      && mo_lhAttachments.IsEmpty() && mo.mo_lhAttachments.IsEmpty();
+}
+
 // retrieves model's texture width
 MEX CModelObject::GetWidth()
 {

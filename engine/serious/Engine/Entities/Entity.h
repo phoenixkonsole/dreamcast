@@ -187,7 +187,7 @@ public:
   CEntityClass *en_pecClass;         // class used to construct this entity
   union {   // rendering object
     CBrush3D *en_pbrBrush;            // brush -- if brush entity
-    CModelObject *en_pmoModelObject;  // model -- if model entity
+    CModelObject *en_pmoModelObject;  // model -- if model entity (see ShareEditorModel)
     CModelInstance *en_pmiModelInstance; // ska model -- if ska model entity
     CTerrain *en_ptrTerrain;          // terrain -- if terrain entity
   };
@@ -312,6 +312,8 @@ public:
   /* Initialize for beeing a field brush object. */
   void InitAsFieldBrush(void);
   /* Switch to Model/Editor model */
+  void ShareEditorModel(void);      // what only the editor shows: one model for all that look the same
+  void FreeModelObject(void);
   void SwitchToModel(void);
   void SwitchToEditorModel(void);
 

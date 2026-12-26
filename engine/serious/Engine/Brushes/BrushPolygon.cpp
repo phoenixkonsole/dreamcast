@@ -251,10 +251,10 @@ void CBrushPolygon::CopyFromSameSector(CBrushPolygon &bpoOriginal)
   bpo_colColor     = bpoOriginal.bpo_colColor;
   bpo_ulFlags      = bpoOriginal.bpo_ulFlags;
   BOOL bCopyMapping = TRUE;
+  bpo_abptTextures.Own();
   bpo_abptTextures[0].CopyTextureProperties( bpoOriginal.bpo_abptTextures[0], bCopyMapping);
   bpo_abptTextures[1].CopyTextureProperties( bpoOriginal.bpo_abptTextures[1], bCopyMapping);
   bpo_abptTextures[2].CopyTextureProperties( bpoOriginal.bpo_abptTextures[2], bCopyMapping);
-  bpo_mdShadow     = bpoOriginal.bpo_mdShadow;
   bpo_pbscSector   = bpoOriginal.bpo_pbscSector;
 
   // copy all edges
@@ -267,6 +267,7 @@ CBrushPolygon &CBrushPolygon::CopyProperties(CBrushPolygon &bpoOther, BOOL bCopy
   bpo_ulFlags |= (bpoOther.bpo_ulFlags&BPOF_MASK_FOR_COPYING);
   bpo_bppProperties = bpoOther.bpo_bppProperties;
   bpo_colShadow = bpoOther.bpo_colShadow;
+  bpo_abptTextures.Own();
   bpo_abptTextures[0].CopyTextureProperties( bpoOther.bpo_abptTextures[0], bCopyMapping);
   bpo_abptTextures[1].CopyTextureProperties( bpoOther.bpo_abptTextures[1], bCopyMapping);
   bpo_abptTextures[2].CopyTextureProperties( bpoOther.bpo_abptTextures[2], bCopyMapping);
@@ -284,6 +285,7 @@ CBrushPolygon &CBrushPolygon::CopyPropertiesWithoutTexture(CBrushPolygon &bpoOth
 
 /* Copy polygon's textures */
 CBrushPolygon &CBrushPolygon::CopyTextures(CBrushPolygon &bpoOther) {
+  bpo_abptTextures.Own();
   bpo_abptTextures[0].CopyTextureProperties( bpoOther.bpo_abptTextures[0], TRUE);
   bpo_abptTextures[1].CopyTextureProperties( bpoOther.bpo_abptTextures[1], TRUE);
   bpo_abptTextures[2].CopyTextureProperties( bpoOther.bpo_abptTextures[2], TRUE);
@@ -500,7 +502,6 @@ CBrushPolygon &CBrushPolygon::CopyPolygon(CBrushPolygon &bp)
   bpo_colColor=bp.bpo_colColor;
   bpo_ulFlags=bp.bpo_ulFlags;
   bpo_colShadow=bp.bpo_colShadow;
-  bpo_mdShadow=bp.bpo_mdShadow;
   bpo_bppProperties=bp.bpo_bppProperties;
   bpo_pspoScreenPolygon=NULL;
   bpo_boxBoundingBox=bp.bpo_boxBoundingBox;
@@ -520,7 +521,7 @@ SLONG CBrushPolygon::GetUsedMemory(void)
   // add arrays
   slUsedMemory += bpo_abpePolygonEdges.sa_Count      * sizeof(CBrushPolygonEdge);
   slUsedMemory += bpo_apbvxTriangleVertices.sa_Count * sizeof(CBrushVertex*);
-  slUsedMemory += bpo_aiTriangleElements.sa_Count    * sizeof(UWORD);
+  slUsedMemory += bpo_aiTriangleElements.Count()    * sizeof(UWORD);
   slUsedMemory += bpo_rsOtherSideSectors.Count()     * sizeof(CRelationSrc);
   // done
   return slUsedMemory;

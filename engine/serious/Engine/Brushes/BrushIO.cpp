@@ -19,6 +19,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <Engine/Base/Stream.h>
 #include <Engine/Base/ReplaceFile.h>
 #include <Engine/Brushes/BrushTransformed.h>
+#include <new>
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Math/Object3D.h>
 #include <Engine/Math/Float.h>
@@ -66,6 +67,140 @@ void CBrush3D::Write_t( CTStream *postrm) // throw char *
 }
 
 CBrushPolygonTexture CPolygonTextures::pt_bptNone;
+CMappingDefinition CBrushPolygon::bpo_mdShadow;
+
+static inline ULONG HashOf(const void *pv, INDEX ctBytes)
+{
+  ULONG ul = 2166136261u;
+  for (const UWORD *puw=(const UWORD*)pv; ctBytes>0; ctBytes-=2) { ul = (ul^*puw++)*16777619u; }
+  return ul^(ul>>15);
+}
+
+// from the memory for things that stay
+static void *Allocate(size_t size, BOOL bShared)
+{
+  if (!bShared) return operator new(size);
+  CUseArena ua;
+  return operator new(size);
+}
+
+CPolygonTextures::Set *CPolygonTextures::Make(INDEX ct, BOOL bShared)
+{
+  Set *ps = (Set*)Allocate(sizeof(Set)+(ct-1)*sizeof(CBrushPolygonTexture), bShared);
+  ps->psNext = NULL;
+  ps->ctTextures = ct;
+  ps->ctUsers = bShared ? 1 : 0;
+  for (INDEX i=0; i<ct; i++) new(&ps->abpt[i]) CBrushPolygonTexture;
+  return ps;
+}
+
+CPolygonTextures::Set **CPolygonTextures::List(const Set *ps)
+{
+  static Set *aps[512];
+  return &aps[HashOf(ps->abpt, ps->ctTextures*sizeof(CBrushPolygonTexture))&511];
+}
+
+void CPolygonTextures::Clear(void)
+{
+  Set *ps = pt_ps;
+  pt_ps = NULL;
+  if (ps==NULL) return;
+  if (ps->ctUsers>1) { ps->ctUsers--;  return; }
+  if (ps->ctUsers==1) {
+    Set **pps = List(ps);
+    while (*pps!=ps) pps = &(*pps)->psNext;
+    *pps = ps->psNext;
+  }
+  for (INDEX i=0; i<INDEX(ps->ctTextures); i++) ps->abpt[i].~CBrushPolygonTexture();
+  operator delete(ps);
+}
+
+void CPolygonTextures::Share(void)
+{
+  if (pt_ps==NULL || pt_ps->ctUsers>0) return;
+  const INDEX ct = pt_ps->ctTextures;
+  Set **ppsFirst = List(pt_ps), *ps = *ppsFirst;
+  while (ps!=NULL && (INDEX(ps->ctTextures)!=ct || memcmp(ps->abpt, pt_ps->abpt, ct*sizeof(CBrushPolygonTexture))!=0)) ps = ps->psNext;
+  if (ps!=NULL) {
+    ps->ctUsers++;
+  } else {
+    ps = Make(ct, TRUE);
+    for (INDEX i=0; i<ct; i++) ps->abpt[i] = pt_ps->abpt[i];
+    ps->psNext = *ppsFirst;
+    *ppsFirst = ps;
+  }
+  Clear();
+  pt_ps = ps;
+}
+
+void CPolygonTextures::Own(void)
+{
+  if (pt_ps==NULL || pt_ps->ctUsers==0) return;
+  const INDEX ct = pt_ps->ctTextures;
+  Set *ps = Make(ct, FALSE);
+  for (INDEX i=0; i<ct; i++) ps->abpt[i] = pt_ps->abpt[i];
+  Clear();
+  pt_ps = ps;
+}
+
+void CTriangleElements::Clear(void)
+{
+  if (te_pl!=NULL && !te_pl->bShared) operator delete(te_pl);
+  te_pl = NULL;
+}
+
+void CTriangleElements::New(INDEX ct)
+{
+  Clear();
+  if (ct<=0) return;
+  te_pl = (List*)Allocate(sizeof(List)+ct*sizeof(UWORD), FALSE);
+  te_pl->plNext = NULL;
+  te_pl->ct = ct;
+  te_pl->bShared = FALSE;
+}
+
+// what is shared stays for good: the next level has the same ones
+void CTriangleElements::Share(void)
+{
+  if (te_pl==NULL || te_pl->bShared) return;
+  static List *apl[256];
+  const INDEX ct = te_pl->ct;
+  List *&plFirst = apl[HashOf(te_pl->auw, ct*sizeof(UWORD))&255], *pl = plFirst;
+  while (pl!=NULL && (pl->ct!=ct || memcmp(pl->auw, te_pl->auw, ct*sizeof(UWORD))!=0)) pl = pl->plNext;
+  if (pl==NULL) {
+    pl = (List*)Allocate(_offsetof(List, auw)+ct*sizeof(UWORD), TRUE);
+    pl->ct = ct;
+    pl->bShared = TRUE;
+    memcpy(pl->auw, te_pl->auw, ct*sizeof(UWORD));
+    pl->plNext = plFirst;
+    plFirst = pl;
+  }
+  Clear();
+  te_pl = pl;
+}
+
+void CTriangleElements::Own(void)
+{
+  if (te_pl==NULL || !te_pl->bShared) return;
+  const List *pl = te_pl;
+  te_pl = NULL;
+  New(pl->ct);
+  memcpy(te_pl->auw, pl->auw, pl->ct*sizeof(UWORD));
+}
+
+CTriangleElements &CTriangleElements::operator=(const CTriangleElements &te)
+{
+  if (this==&te) return *this;
+  Clear();
+  te_pl = te.te_pl;
+  if (te_pl!=NULL && !te_pl->bShared) {
+    const List *pl = te_pl;
+    te_pl = NULL;
+    New(pl->ct);
+    memcpy(te_pl->auw, pl->auw, pl->ct*sizeof(UWORD));
+  }
+  return *this;
+}
 
 static void *_apvShared[256];
 
@@ -539,8 +674,9 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
           abpt[i].Read_t(*pistrm);
           if (abpt[i].bpt_toTexture.GetData()!=NULL) ct = i+1;
         }
-        { CUseArena ua;  bpo.bpo_abptTextures.New(ct); }
+        bpo.bpo_abptTextures.New(ct);
         for (INDEX i=0; i<ct; i++) bpo.bpo_abptTextures[i].CopyTextureProperties(abpt[i], TRUE);
+        bpo.bpo_abptTextures.Share();
       }
 
       // read other polygon properties
@@ -560,20 +696,22 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
       // read polygon flags
       (*pistrm)>>bpo.bpo_ulFlags;
       // read texture mapping
-      bpo.bpo_mdShadow.ReadOld_t(*pistrm);
+      // (for the textures only, the shadow has the default one like everywhere)
+      CMappingDefinition mdOld;
+      mdOld.ReadOld_t(*pistrm);
       // read other polygon properties
       (*pistrm)>>bpo.bpo_bppProperties;
 
       // adjust polygon and texture properties
-      bpo.bpo_abptTextures[0].bpt_mdMapping = bpo.bpo_mdShadow;
+      bpo.bpo_abptTextures[0].bpt_mdMapping = mdOld;
       bpo.bpo_abptTextures[0].s.bpt_ubBlend = BPT_BLEND_OPAQUE;
       bpo.bpo_abptTextures[0].s.bpt_colColor = C_WHITE|CT_OPAQUE;
 
-      bpo.bpo_abptTextures[1].bpt_mdMapping = bpo.bpo_mdShadow;
+      bpo.bpo_abptTextures[1].bpt_mdMapping = mdOld;
       bpo.bpo_abptTextures[1].s.bpt_ubBlend = BPT_BLEND_SHADE;
       bpo.bpo_abptTextures[1].s.bpt_colColor = C_WHITE|CT_OPAQUE;
 
-      bpo.bpo_abptTextures[2].bpt_mdMapping = bpo.bpo_mdShadow;
+      bpo.bpo_abptTextures[2].bpt_mdMapping = mdOld;
       bpo.bpo_abptTextures[2].s.bpt_ubBlend = BPT_BLEND_SHADE;
       bpo.bpo_abptTextures[2].s.bpt_colColor = C_WHITE|CT_OPAQUE;
 
@@ -643,12 +781,13 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
       INDEX ctElements;
       (*pistrm)>>ctElements;
       // allocate them
-      { CUseArena ua;  bpo.bpo_aiTriangleElements.New(ctElements); }
+      bpo.bpo_aiTriangleElements.New(ctElements);
       // read all element indices
       if (ctElements>0) {
         for (INDEX i = 0; i < ctElements; i++) {
         { INDEX iVx;  (*pistrm)>>iVx;  bpo.bpo_aiTriangleElements[i] = iVx; }
         }
+        bpo.bpo_aiTriangleElements.Share();
       }
     }
 

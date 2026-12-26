@@ -635,6 +635,7 @@ CScreenPolygon *CRenderer::MakeScreenPolygon(CBrushPolygon &bpo)
   // if this is a field brush
   if (br.br_pfsFieldSettings!=NULL) {
     // set the polygon up to render as a field brush
+    bpo.bpo_abptTextures.Own();
     bpo.bpo_abptTextures[0].bpt_toTexture.SetData(br.br_pfsFieldSettings->fs_toTexture.GetData());
     bpo.bpo_abptTextures[0].s.bpt_colColor = br.br_pfsFieldSettings->fs_colColor;
     bpo.bpo_abptTextures[0].s.bpt_ubScroll = 0;

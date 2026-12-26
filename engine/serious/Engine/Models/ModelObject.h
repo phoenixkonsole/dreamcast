@@ -38,6 +38,10 @@ private:
 
   // API version
   void RenderModel_View( CRenderModel &rm);
+public:
+  // the same model, looking the same, without attachments
+  BOOL IsSame( CModelObject &moOther);
+private:
   void RenderPatches_View( CRenderModel &rm);
   void AddSimpleShadow_View( CRenderModel &rm, const FLOAT fIntensity, const FLOATplane3D &plShadowPlane);
   void RenderShadow_View( CRenderModel &rm, const CPlacement3D &plLight,

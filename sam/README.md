@@ -15,7 +15,7 @@ Spiellogik von „The First Encounter“. Grundlage ist der portable Zweig von
 Getestet mit der **Demo** im Emulator Flycast. **Nicht getestet** sind die Vollversion
 und echte Hardware. Ziel ist eine unveränderte Dreamcast mit 16 MB, ohne
 Speichererweiterung. Größere Level der Vollversion können daran scheitern:
-`KarnakDemo` belegt in den großen Kämpfen bis zu 12,8 der rund 13,2 MB.
+`KarnakDemo` belegt in den Aufzeichnungen der Demo bis zu 11,7 der rund 13,2 MB.
 
 | Teil | Stand |
 |---|---|
@@ -110,6 +110,10 @@ die sich seit dem Levelstart geändert haben, gepackt als `.xz` (`sam_state.cpp`
 Nach dem Laden des ersten Levels ist der Speicher zerstückelt. Deshalb startet das
 Programm vor jedem weiteren Level neu (`sam_restart.cpp`) und nimmt mit, was
 der Spieler hat.
+
+Vieles in einem Level ist mehrfach gleich und wird nur einmal gehalten: die Textur-Angaben
+und Dreieckslisten der Flächen und die Modelle, die nur der Editor zeigt. Das spart in
+`KarnakDemo` 1 MB. Wer eine Angabe ändert, bekommt vorher eine eigene (`Own()` in `Brush.h`).
 
 Die berechneten Schatten liegen nur im Videospeicher, solange kein bewegtes Licht auf sie
 fällt. Wird der Speicher trotzdem knapp, gibt das Programm die am längsten nicht

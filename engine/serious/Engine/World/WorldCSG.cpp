@@ -1345,6 +1345,7 @@ void CWorld::FlipPolygon(CBrushPolygon &bpo)
   }}
   
   // invert order of triangle vertices
+  bpo.bpo_aiTriangleElements.Own();
   for( INDEX iVtx=0; iVtx<bpo.bpo_aiTriangleElements.Count(); iVtx+=3)
   {
     INDEX iOldFirst=bpo.bpo_aiTriangleElements[iVtx+0];

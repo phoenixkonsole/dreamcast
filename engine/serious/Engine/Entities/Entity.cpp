@@ -788,11 +788,8 @@ void CEntity::End_internal(void)
   case RT_MODEL:
   case RT_EDITORMODEL:
     // free its model object
-    delete en_pmoModelObject;
-    delete en_psiShadingInfo;
+    FreeModelObject();
     DiscardCollisionInfo();
-    en_pmoModelObject = NULL;
-    en_psiShadingInfo = NULL;
     break;
   // if it is ska model
   case RT_SKAMODEL:
@@ -2365,6 +2362,48 @@ void CEntity::InitAsFieldBrush(void)
   UpdateSpatialRange();
 }
 
+// Lights, triggers and markers have a model for the editor. A level has thousands
+// of them, but only some that differ.
+struct SharedModel { CModelObject mo;  INDEX ctUsers;  SharedModel *psmNext; };
+static SharedModel *_psmShared = NULL;
+
+void CEntity::ShareEditorModel(void)
+{
+  // some of the things that move get visible later, as do these holders of models
+  if (en_RenderType!=RT_EDITORMODEL || en_pmoModelObject->GetData()==NULL || IsDerivedFromClass(this, "MovableEntity")
+    || IsDerivedFromClass(this, "ModelHolder2") || IsDerivedFromClass(this, "ModelHolder3") || IsDerivedFromClass(this, "BasicEffect")
+    || !en_pmoModelObject->mo_lhAttachments.IsEmpty()) return;
+  SharedModel *psm = _psmShared;
+  while (psm!=NULL && !psm->mo.IsSame(*en_pmoModelObject)) psm = psm->psmNext;
+  if (psm==NULL) {
+    psm = new SharedModel;
+    psm->ctUsers = 0;
+    psm->mo.Copy(*en_pmoModelObject);
+    if (!psm->mo.IsSame(*en_pmoModelObject)) { delete psm;  return; }
+    psm->psmNext = _psmShared;
+    _psmShared = psm;
+  }
+  psm->ctUsers++;
+  FreeModelObject();
+  en_pmoModelObject = &psm->mo;
+}
+
+void CEntity::FreeModelObject(void)
+{
+  SharedModel **ppsm = &_psmShared;
+  while (*ppsm!=NULL && &(*ppsm)->mo!=en_pmoModelObject) ppsm = &(*ppsm)->psmNext;
+  if (*ppsm==NULL) {
+    delete en_pmoModelObject;
+  } else if (--(*ppsm)->ctUsers==0) {
+    SharedModel *psm = *ppsm;
+    *ppsm = psm->psmNext;
+    delete psm;
+  }
+  delete en_psiShadingInfo;
+  en_pmoModelObject = NULL;
+  en_psiShadingInfo = NULL;
+}
+
 /*
  *  Switch to Model/Editor model
  */
@@ -3383,6 +3422,7 @@ void CEntity::Read_t( CTStream *istr) // throw char *
 
     // read model
     ReadModelObject_t(*istr, *en_pmoModelObject);
+    ShareEditorModel();
   // if this is a ska model
   } else if( en_RenderType == RT_SKAMODEL || en_RenderType == RT_SKAEDITORMODEL) {
     en_pmiModelInstance = CreateModelInstance("Temp");
