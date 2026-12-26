@@ -308,6 +308,17 @@ int CM_TransformedPointContents( const vec3_t p, clipHandle_t model, const vec3_
 		p_l[2] = DotProduct( temp, up );
 	}
 
+#ifdef RTCW_PORT
+	if ( model ) {
+		const cmodel_t *cmod = CM_ClipHandleToModel( model );
+		int i;
+		for ( i = 0; i < 3; i++ ) {
+			if ( p_l[i] < cmod->mins[i] - 1 || p_l[i] > cmod->maxs[i] + 1 ) {
+				return 0;
+			}
+		}
+	}
+#endif
 	return CM_PointContents( p_l, model );
 }
 

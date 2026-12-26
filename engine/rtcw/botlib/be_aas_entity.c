@@ -71,6 +71,10 @@ enum {
 // Returns:					-
 // Changes Globals:		-
 //===========================================================================
+#ifdef RTCW_PORT	// the few that AAS_InvalidateEntities() has to change
+static short validList[MAX_GENTITIES];
+static int validCount;
+#endif
 int AAS_UpdateEntity( int entnum, bot_entitystate_t *state ) {
 	int relink;
 	aas_entity_t *ent;
@@ -107,6 +111,11 @@ int AAS_UpdateEntity( int entnum, bot_entitystate_t *state ) {
 	//number of the entity
 	ent->i.number = entnum;
 	//updated so set valid flag
+#ifdef RTCW_PORT
+	if ( !ent->i.valid && validCount < MAX_GENTITIES ) {
+		validList[validCount++] = entnum;
+	}
+#endif
 	ent->i.valid = qtrue;
 	//link everything the first frame
 
@@ -324,6 +333,15 @@ void AAS_ResetEntityLinks( void ) {
 //===========================================================================
 void AAS_InvalidateEntities( void ) {
 	int i;
+#ifdef RTCW_PORT
+	if ( ( *defaultaasworld ).numframes > 1 ) {
+		while ( validCount > 0 ) {
+			( *defaultaasworld ).entities[validList[--validCount]].i.valid = qfalse;
+		}
+		return;
+	}
+	validCount = 0;
+#endif
 	for ( i = 0; i < ( *defaultaasworld ).maxentities; i++ )
 	{
 		( *defaultaasworld ).entities[i].i.valid = qfalse;

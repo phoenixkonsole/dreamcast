@@ -1361,6 +1361,42 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 	CM_Trace( results, start, end, mins, maxs, model, vec3_origin, brushmask, capsule, NULL );
 }
 
+#ifdef RTCW_PORT
+/* Most doors and figures that a move is checked against are nowhere near it. This is what the whole
+ * calculation would find out, too. */
+static qboolean CM_FarFromModel( const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_t maxs,
+								 clipHandle_t model, const vec3_t origin, const vec3_t angles ) {
+	const cmodel_t *cmod = CM_ClipHandleToModel( model );
+	float turned = -1;
+	int i;
+	if ( model != BOX_MODEL_HANDLE && ( angles[0] || angles[1] || angles[2] ) ) {
+		// however it is turned, no corner is further away than this
+		float model2 = 0, box2 = 0;
+		for ( i = 0; i < 3; i++ ) {
+			float a = fabs( cmod->mins[i] ), b = fabs( cmod->maxs[i] ), c = fabs( mins[i] ), d = fabs( maxs[i] );
+			a = a > b ? a : b;
+			c = c > d ? c : d;
+			model2 += a * a;
+			box2 += c * c;
+		}
+		turned = sqrt( model2 ) + 2 * sqrt( box2 );
+	}
+	for ( i = 0; i < 3; i++ ) {
+		float low = start[i], high = end[i];
+		if ( low > high ) {
+			low = end[i];
+			high = start[i];
+		}
+		low -= origin[i];
+		high -= origin[i];
+		if ( turned >= 0 ? low > turned + 2 || high < -turned - 2 : low + mins[i] > cmod->maxs[i] + 2 || high + maxs[i] < cmod->mins[i] - 2 ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+#endif
+
 /*
 ==================
 CM_TransformedBoxTrace
@@ -1391,6 +1427,17 @@ void CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t 
 	if ( !maxs ) {
 		maxs = vec3_origin;
 	}
+
+#ifdef RTCW_PORT
+	if ( model && ( !capsule || maxs[0] - mins[0] == maxs[1] - mins[1] ) && CM_FarFromModel( start, end, mins, maxs, model, origin, angles ) ) {
+		Com_Memset( results, 0, sizeof( *results ) );
+		results->fraction = 1;
+		for ( i = 0 ; i < 3 ; i++ ) {
+			results->endpos[i] = start[i] + results->fraction * ( end[i] - start[i] );
+		}
+		return;
+	}
+#endif
 
 	// adjust so that mins and maxs are always symetric, which
 	// avoids some complications with plane expanding of rotated

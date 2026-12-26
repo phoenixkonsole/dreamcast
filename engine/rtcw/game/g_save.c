@@ -288,9 +288,19 @@ int G_SaveWrite( const void *buffer, int len, fileHandle_t f ) {
 
 funcList_t *G_FindFuncAtAddress( byte *adr ) {
 	int i;
+#ifdef RTCW_PORT	// a thousand names, asked for again and again
+	static funcList_t *found[64];
+	funcList_t **f = &found[( (unsigned int)(size_t)adr >> 2 ^ (unsigned int)(size_t)adr >> 8 ) & 63];
+	if ( *f && ( *f )->funcPtr == adr ) {
+		return *f;
+	}
+#endif
 
 	for ( i = 0; funcList[i].funcStr; i++ ) {
 		if ( funcList[i].funcPtr == adr ) {
+#ifdef RTCW_PORT
+			*f = &funcList[i];
+#endif
 			return &funcList[i];
 		}
 	}
