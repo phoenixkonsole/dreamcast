@@ -121,7 +121,7 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
 - `tools/rdata/drive.py`: Fahrwerte aus `carp.txt` und die der eigenen Autos.
 - `src/data.h`: die Formate auf der Disc.
 
-In Flycast läuft es mit 60 Bildern je Sekunde bei 8 bis 14 ms Rechenzeit je Bild, auch mit einer importierten Strecke und
+In Flycast läuft es mit 60 Bildern je Sekunde bei im Mittel 3 bis 9 ms Rechenzeit je Bild, auch mit einer importierten Strecke und
 vollem Verkehr.
 **Auf einer echten Dreamcast ist es noch nicht getestet**, dort kann es langsamer sein.
 
