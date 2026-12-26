@@ -153,12 +153,17 @@ static int R_CullModel( trRefEntity_t *ent ) {
 	}
 
 	// compute frame pointers
+#ifdef ET_PORT
+	newFrame = R_MDXFrame( newFrameHeader, ent->e.frame );
+	oldFrame = R_MDXFrame( oldFrameHeader, ent->e.oldframe );
+#else
 	newFrame = ( mdxFrame_t * )( ( byte * ) newFrameHeader + newFrameHeader->ofsFrames +
 								 ent->e.frame * (int) ( sizeof( mdxBoneFrameCompressed_t ) ) * newFrameHeader->numBones +
 								 ent->e.frame * sizeof( mdxFrame_t ) );
 	oldFrame = ( mdxFrame_t * )( ( byte * ) oldFrameHeader + oldFrameHeader->ofsFrames +
 								 ent->e.oldframe * (int) ( sizeof( mdxBoneFrameCompressed_t ) ) * oldFrameHeader->numBones +
 								 ent->e.oldframe * sizeof( mdxFrame_t ) );
+#endif
 
 	// cull bounding sphere ONLY if this is not an upscaled entity
 	if ( !ent->e.nonNormalizedAxes ) {
@@ -288,9 +293,13 @@ static int R_ComputeFogNum( trRefEntity_t *ent ) {
 	header = R_GetModelByHandle( ent->e.frameModel )->model.mdx;
 
 	// compute frame pointers
+#ifdef ET_PORT
+	mdxFrame = R_MDXFrame( header, ent->e.frame );
+#else
 	mdxFrame = ( mdxFrame_t * )( ( byte * ) header + header->ofsFrames +
 								 ent->e.frame * (int) ( sizeof( mdxBoneFrameCompressed_t ) ) * header->numBones +
 								 ent->e.frame * sizeof( mdxFrame_t ) );
+#endif
 
 	// FIXME: non-normalized axis issues
 	VectorAdd( ent->e.origin, mdxFrame->localOrigin, localOrigin );
@@ -1207,6 +1216,14 @@ static void R_CalcBones( const refEntity_t *refent, int *boneList, int numBones 
 		torsoFrontlerp = 1.0f - torsoBacklerp;
 	}
 
+#ifdef ET_PORT
+	frame = R_MDXFrame( mdxFrameHeader, refent->frame );
+	torsoFrame = R_MDXFrame( mdxTorsoFrameHeader, refent->torsoFrame );
+	oldFrame = R_MDXFrame( mdxOldFrameHeader, refent->oldframe );
+	oldTorsoFrame = R_MDXFrame( mdxOldTorsoFrameHeader, refent->oldTorsoFrame );
+	cBoneList = ( mdxBoneFrameCompressed_t * )( frame + 1 );
+	cBoneListTorso = ( mdxBoneFrameCompressed_t * )( torsoFrame + 1 );
+#else
 	frame = ( mdxFrame_t * )( (byte *)mdxFrameHeader + mdxFrameHeader->ofsFrames +
 							  refent->frame * (int) ( sizeof( mdxBoneFrameCompressed_t ) ) * mdxFrameHeader->numBones +
 							  refent->frame * sizeof( mdxFrame_t ) );
@@ -1231,6 +1248,7 @@ static void R_CalcBones( const refEntity_t *refent, int *boneList, int numBones 
 	cBoneListTorso = ( mdxBoneFrameCompressed_t * )( (byte *)mdxTorsoFrameHeader + mdxTorsoFrameHeader->ofsFrames +
 													 ( refent->torsoFrame + 1 ) * sizeof( mdxFrame_t ) +
 													 refent->torsoFrame * frameSize );
+#endif
 
 	boneInfo = ( mdxBoneInfo_t * )( (byte *)mdxFrameHeader + mdxFrameHeader->ofsBones );
 	boneRefs = boneList;
@@ -1258,12 +1276,17 @@ static void R_CalcBones( const refEntity_t *refent, int *boneList, int numBones 
 
 	} else {    // interpolated
 
+#ifdef ET_PORT
+		cOldBoneList = ( mdxBoneFrameCompressed_t * )( oldFrame + 1 );
+		cOldBoneListTorso = ( mdxBoneFrameCompressed_t * )( oldTorsoFrame + 1 );
+#else
 		cOldBoneList = ( mdxBoneFrameCompressed_t * )( (byte *)mdxOldFrameHeader + mdxOldFrameHeader->ofsFrames +
 													   ( refent->oldframe + 1 ) * sizeof( mdxFrame_t ) +
 													   refent->oldframe * frameSize );
 		cOldBoneListTorso = ( mdxBoneFrameCompressed_t * )( (byte *)mdxOldTorsoFrameHeader + mdxOldTorsoFrameHeader->ofsFrames +
 															( refent->oldTorsoFrame + 1 ) * sizeof( mdxFrame_t ) +
 															refent->oldTorsoFrame * frameSize );
+#endif
 
 		for ( i = 0; i < numBones; i++, boneRefs++ ) {
 
@@ -1334,7 +1357,15 @@ static void R_CalcBones( const refEntity_t *refent, int *boneList, int numBones 
 	}
 
 	// backup the final bones
+#ifdef ET_PORT  // only the new ones have changed
+	for ( i = 0; i < mdxFrameHeader->numBones; i++ ) {
+		if ( newBones[i] ) {
+			oldBones[i] = bones[i];
+		}
+	}
+#else
 	memcpy( oldBones, bones, sizeof( bones[0] ) * mdxFrameHeader->numBones );
+#endif
 }
 
 #ifdef DBG_PROFILE_BONES

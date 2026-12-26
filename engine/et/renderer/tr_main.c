@@ -970,10 +970,21 @@ void R_PlaneForSurface( surfaceType_t *surfType, cplane_t *plane ) {
 		return;
 	case SF_TRIANGLES:
 		tri = (srfTriangles_t *)surfType;
+#ifdef ET_PORT
+		{
+			vec3_t p[3];
+			int i;
+			for ( i = 0; i < 3; i++ ) {
+				VectorScale( SURF_VERT( tri, tri->indexes[i] )->xyz, r_vertScale, p[i] );
+			}
+			PlaneFromPoints( plane4, p[0], p[1], p[2] );
+		}
+#else
 		v1 = tri->verts + tri->indexes[0];
 		v2 = tri->verts + tri->indexes[1];
 		v3 = tri->verts + tri->indexes[2];
 		PlaneFromPoints( plane4, v1->xyz, v2->xyz, v3->xyz );
+#endif
 		VectorCopy( plane4, plane->normal );
 		plane->dist = plane4[3];
 		return;

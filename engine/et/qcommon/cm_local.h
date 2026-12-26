@@ -43,6 +43,46 @@ If you have questions concerning this license or the applicable additional terms
 // enable to make the collision detection a bunch faster
 #define MRE_OPTIMIZE
 
+#ifdef ET_PORT
+/* The files that et/tools/etdata/level.py makes of a level have exactly these. */
+typedef struct {                        // the renderer uses them, too
+	short planeNum;
+	short children[2];              // negative numbers are leafs
+	short mins[3], maxs[3];
+} cNode_t;
+typedef struct {
+	short cluster, area;
+	unsigned short numLeafBrushes, numLeafSurfaces;
+	int firstLeafBrush, firstLeafSurface;
+} cLeaf_t;
+typedef struct cmodel_s {
+	vec3_t mins, maxs;
+	int firstSurface, numSurfaces;  // for the renderer
+	int firstBrush, numBrushes;     // likewise, for fog
+	int firstLeafBrush, numLeafBrushes;
+	cLeaf_t leaf;
+} cmodel_t;
+typedef struct {
+	short normal[3];                // / 32767
+	unsigned short shaderNum;
+	float dist;
+} cbrushside_t;
+/* The first six sides are the box. */
+typedef struct {
+	short bounds[2][3];             // / 4
+	int checkcount;                 // to avoid repeated testings
+	int firstSide;                  // of those behind the first six
+	unsigned short shaderNum;       // the shader that determined the contents
+	byte numsides;                  // likewise without the first six
+	byte pad;
+	unsigned short axial;           // the shaders of the first six: a place in cm.axial
+	unsigned short pad2;
+} cbrush_t;
+typedef struct { int ident, checksum; float vertScale; int size[18]; } cmHead_t;
+#define CM_IDENT 0x31544544
+enum { PART_ENTITIES, PART_SHADERS, PART_PLANES, PART_NODES, PART_LEAFS, PART_LEAFSURFACES, PART_LEAFBRUSHES, PART_MODELS, PART_BRUSHES,
+	   PART_SIDES, PART_VERTS, PART_INDEXES, PART_FOGS, PART_SURFACES, PART_AXIAL, PART_GRID, PART_VISIBILITY, PART_LEAFBOXES };
+#else
 typedef struct {
 	cplane_t    *plane;
 	int children[2];                // negative numbers are leafs
@@ -78,6 +118,7 @@ typedef struct {
 	cbrushside_t    *sides;
 	int checkcount;             // to avoid repeated testings
 } cbrush_t;
+#endif
 
 
 typedef struct {
@@ -112,10 +153,17 @@ typedef struct {
 	cLeaf_t     *leafs;
 
 	int numLeafBrushes;
+#ifdef ET_PORT
+	unsigned short *leafbrushes, *leafsurfaces, *axial;
+#endif
+#ifndef ET_PORT
 	int         *leafbrushes;
+#endif
 
 	int numLeafSurfaces;
+#ifndef ET_PORT
 	int         *leafsurfaces;
+#endif
 
 	int numSubModels;
 	cmodel_t    *cmodels;
@@ -148,6 +196,15 @@ typedef struct {
 #define SURFACE_CLIP_EPSILON    ( 0.125 )
 
 extern clipMap_t cm;
+#ifdef ET_PORT
+extern cbrush_t *box_brush;             // of CM_TempBoxModel()
+extern int box_contents;
+void CM_Bounds( const cbrush_t *b, vec3_t bounds[2] );
+void CM_Side( const cbrush_t *b, vec3_t bounds[2], int i, cplane_t *plane );
+int CM_SideFlags( const cbrush_t *b, int i );
+#define CM_Contents( b ) ( ( b ) == box_brush ? box_contents : cm.shaders[( b )->shaderNum].contentFlags )
+void *CM_ReadPart( const char *name, int part, int size, qboolean slow );
+#endif
 extern int c_pointcontents;
 extern int c_traces, c_brush_traces, c_patch_traces;
 extern cvar_t      *cm_noAreas;

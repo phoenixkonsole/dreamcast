@@ -37,6 +37,21 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "../client/client.h"
 #include "unzip.h"
+#ifdef __DREAMCAST__    // see et_dc.c: whole pieces of the disc, shared by all files of an archive
+void *RT_ArchiveOpen( const char *name );
+int RT_ArchiveRead( void *buf, int size, void *file );
+int RT_ArchiveSeek( void *file, long offset, int origin );
+long RT_ArchiveTell( void *file );
+int RT_ArchiveClose( void *file );
+#define fopen( name, mode ) ( (FILE *)RT_ArchiveOpen( name ) )
+#define fread( buf, size, count, file ) ( RT_ArchiveRead( buf, ( size ) * ( count ), file ) / ( size ) )
+#define fseek( file, offset, origin ) RT_ArchiveSeek( file, offset, origin )
+#define ftell( file ) RT_ArchiveTell( file )
+#define fclose( file ) RT_ArchiveClose( file )
+#undef ferror
+#undef getc
+#define ferror( file ) 0
+#endif
 
 /* unzip.h -- IO for uncompress .zip files using zlib 
    Version 0.15 beta, Mar 19th, 1998,
@@ -4326,4 +4341,18 @@ void  zcfree (voidp opaque, voidp ptr)
     if (opaque) return; /* make compiler happy */
 }
 
-
+#ifdef ET_PORT
+/* stored data at this place of the archive */
+int unzReadAt( unzFile file, unsigned long pos, void *buf, unsigned len ) {
+	unz_s *s = (unz_s *)file;
+	if ( !s || fseek( s->file, pos, SEEK_SET ) != 0 ) {
+		return -1;
+	}
+	return fread( buf, 1, len, s->file );
+}
+/* where the data of the open file begins */
+unsigned long unzDataStart( unzFile file ) {
+	unz_s *s = (unz_s *)file;
+	return s->pfile_in_zip_read->pos_in_zipfile + s->pfile_in_zip_read->byte_before_the_zipfile;
+}
+#endif

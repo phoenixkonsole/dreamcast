@@ -43,9 +43,17 @@ typedef unsigned int glIndex_t;
 // everything that is needed by the backend needs
 // to be double buffered to allow it to run in
 // parallel on a dual cpu machine
+#ifdef ET_PORT	// 16 MB console
+#define SMP_FRAMES 1
+#else
 #define SMP_FRAMES      2
+#endif
 
+#ifdef ET_PORT	// 16 MB console
+#define MAX_SHADERS 2048
+#else
 #define MAX_SHADERS     8192
+#endif
 
 #define MAX_SHADER_STATES 2048
 #define MAX_STATES_PER_SHADER 32
@@ -282,7 +290,11 @@ typedef struct {
 
 // Arnout: FIXME change the is* qbooleans to a type index
 typedef struct {
+#ifdef ET_PORT  // most have one; see ownImages() and GeneratePermanentShader()
+	image_t         **image;
+#else
 	image_t         *image[MAX_IMAGE_ANIMATIONS];
+#endif
 	int numImageAnimations;
 	float imageAnimationSpeed;
 
@@ -403,7 +415,9 @@ typedef struct shader_s {
 	qboolean noFog;
 
 	int numDeforms;
+#ifndef ET_PORT
 	deformStage_t deforms[MAX_SHADER_DEFORMS];
+#endif
 
 	int numUnfoggedPasses;
 	shaderStage_t   *stages[MAX_SHADER_STAGES];
@@ -424,6 +438,9 @@ typedef struct shader_s {
 	int shaderStates[MAX_STATES_PER_SHADER];            // index to valid shader states
 
 	struct shader_s *next;
+#ifdef ET_PORT  // last, because there is only memory for those in use
+	deformStage_t deforms[MAX_SHADER_DEFORMS];
+#endif
 } shader_t;
 
 typedef struct corona_s {
@@ -646,8 +663,16 @@ typedef struct srfPolyBuffer_s {
 
 // ydnar: decals
 #define MAX_DECAL_VERTS         10  // worst case is triangle clipped by 6 planes
+#ifdef ET_PORT	// 16 MB console
+#define MAX_WORLD_DECALS 64
+#else
 #define MAX_WORLD_DECALS        1024
+#endif
+#ifdef ET_PORT	// 16 MB console
+#define MAX_ENTITY_DECALS 2
+#else
 #define MAX_ENTITY_DECALS       128
+#endif
 typedef struct srfDecal_s
 {
 	surfaceType_t surfaceType;
@@ -670,6 +695,37 @@ typedef struct srfFlare_s {
 
 
 // ydnar: normal map drawsurfaces must match this header
+#ifdef ET_PORT
+/* All surfaces of a level: meshes made by et/tools/etdata/level.py, which writes exactly this. */
+typedef struct srfGeneric_s
+{
+	surfaceType_t surfaceType;      // SF_TRIANGLES
+	vec3_t origin;                  // culling
+	float radius;
+	cplane_t plane;                 // behind it none of the triangles can be seen
+	float stBase[2], stStep[2];     // of the texture coordinates
+	const byte *verts;              // see R_UnpackVert()
+	const byte *indexes;
+	unsigned short numVerts, numIndexes;
+	byte stride, flags;
+	unsigned short shaderNum;
+	int fogIndex;
+	int viewCount;                  // if == tr.viewCount, already added
+	struct shader_s *shader;
+	int dlightBits[ SMP_FRAMES ];
+}
+srfGeneric_t;
+#define SURF_HAS_LIGHT 1
+#define SURF_HAS_COLOR 2
+typedef srfGeneric_t srfTriangles_t;
+/* 16 or 20 bytes: a position, a normal as two angles, texture coordinates, then what the flags say:
+ * coordinates of the light map and a color */
+typedef struct { short xyz[3]; byte normal[2]; unsigned short st[2]; } packedVert_t;
+extern float r_vertScale;
+void RB_SurfaceTriangles( srfTriangles_t *srf );
+void R_UnpackNormal( const byte *packed, float *normal );
+#define SURF_VERT( s, i ) ( (const packedVert_t *)( ( s )->verts + ( i ) * ( s )->stride ) )
+#else
 typedef struct srfGeneric_s
 {
 	surfaceType_t surfaceType;
@@ -684,6 +740,7 @@ typedef struct srfGeneric_s
 	int dlightBits[ SMP_FRAMES ];
 }
 srfGeneric_t;
+#endif
 
 
 typedef struct srfGridMesh_s
@@ -741,6 +798,7 @@ srfSurfaceFace_t;
 
 
 // misc_models in maps are turned into direct geometry by q3map2 ;D
+#ifndef ET_PORT
 typedef struct srfTriangles_s
 {
 	surfaceType_t surfaceType;
@@ -762,6 +820,7 @@ typedef struct srfTriangles_s
 	drawVert_t      *verts;
 }
 srfTriangles_t;
+#endif
 
 // Gordon: Test
 typedef struct srfTriangles2_s
@@ -851,6 +910,11 @@ BRUSH MODELS
 #define SIDE_BACK   1
 #define SIDE_ON     2
 
+#ifdef ET_PORT
+typedef srfGeneric_t msurface_t;
+#define SURF_DATA( s ) ( (surfaceType_t *)( s ) )
+#else
+#define SURF_DATA( s ) ( s )->data
 typedef struct msurface_s {
 	int viewCount;                  // if == tr.viewCount, already added
 	shader_t        *shader;
@@ -858,6 +922,7 @@ typedef struct msurface_s {
 
 	surfaceType_t   *data;          // any of srf*_t
 } msurface_t;
+#endif
 
 // ydnar: bsp model decal surfaces
 typedef struct decal_s
@@ -895,6 +960,22 @@ typedef struct mnode_s {
 
 
 
+#ifdef ET_PORT
+/* cNode_t, cLeaf_t and cmHead_t in cm_local.h */
+typedef struct rNode_s { short planeNum, children[2], mins[3], maxs[3]; } rNode_t;
+typedef struct rLeaf_s {
+	short cluster, area;
+	unsigned short numLeafBrushes, numLeafSurfaces;
+	int firstLeafBrush, firstLeafSurface;
+} rLeaf_t;
+typedef struct { int ident, checksum; float vertScale; int size[18]; } rHead_t;
+typedef struct {
+	vec3_t mins, maxs;
+	int firstSurface, numSurfaces, firstBrush, numBrushes;
+	int leaf[6];
+} rModel_t;
+#endif
+
 typedef struct bmodel_s {
 	vec3_t bounds[ 2 ];                 // for culling
 	msurface_t      *firstSurface;
@@ -931,10 +1012,23 @@ typedef struct {
 
 	int numnodes;               // includes leafs
 	int numDecisionNodes;
+#ifdef ET_PORT
+	const struct rNode_s *nodes;        // of the collision model
+	const struct rLeaf_s *leafs;
+	const unsigned short *leafSurfaces;
+	unsigned short *parents;            // of nodes, then leafs
+	unsigned short *visframes;          // likewise
+	unsigned short *lightGridIndex;     // two bytes for every place, which of the colors in lightGridData it has
+#else
 	mnode_t     *nodes;
+#endif
 
 	int numSkyNodes;
+#ifdef ET_PORT
+	int skyLeafs[WORLD_MAX_SKY_NODES];
+#else
 	mnode_t     **skyNodes;     // ydnar: don't walk the entire bsp when rendering sky
+#endif
 
 	int numsurfaces;
 	msurface_t  *surfaces;
@@ -1005,9 +1099,19 @@ typedef struct model_s {
 } model_t;
 
 
+#ifdef ET_PORT	// 16 MB console
+#define MAX_MOD_KNOWN 1024
+#else
 #define MAX_MOD_KNOWN   2048
+#endif
 
 void        R_ModelInit( void );
+#ifdef ET_PORT  // tr_pieces.c
+void R_ForgetPieces( void );
+int R_OpenPieces( const void *header, const char *name );
+const void *R_Piece( int file, int offset, int size );
+mdxFrame_t *R_MDXFrame( const mdxHeader_t *header, int num );
+#endif
 model_t     *R_GetModelByHandle( qhandle_t hModel );
 int         R_LerpTag( orientation_t *tag, const refEntity_t *refent, const char *tagName, int startIndex );
 void        R_ModelBounds( qhandle_t handle, vec3_t mins, vec3_t maxs );
@@ -1017,12 +1121,28 @@ void        R_Modellist_f( void );
 //====================================================
 extern refimport_t ri;
 
+#ifdef ET_PORT	// 16 MB console
+#define MAX_DRAWIMAGES 1024
+#else
 #define MAX_DRAWIMAGES          2048
+#endif
+#ifdef ET_PORT	// 16 MB console
+#define MAX_LIGHTMAPS 64
+#else
 #define MAX_LIGHTMAPS           256
+#endif
+#ifdef ET_PORT	// 16 MB console
+#define MAX_SKINS 128
+#else
 #define MAX_SKINS               1024
+#endif
 
 
+#ifdef ET_PORT	// 16 MB console
+#define MAX_DRAWSURFS 0x2000
+#else
 #define MAX_DRAWSURFS           0x40000
+#endif
 #define DRAWSURF_MASK           ( MAX_DRAWSURFS - 1 )
 
 /*
@@ -1884,7 +2004,11 @@ RENDERER BACK END COMMAND QUEUE
 =============================================================
 */
 
+#ifdef ET_PORT	// 16 MB console
+#define MAX_RENDER_COMMANDS 0xc000
+#else
 #define MAX_RENDER_COMMANDS 0x40000
+#endif
 
 typedef struct {
 	byte cmds[MAX_RENDER_COMMANDS];
@@ -1982,8 +2106,16 @@ typedef enum {
 // Ridah, these aren't enough for cool effects
 //#define	MAX_POLYS		256
 //#define	MAX_POLYVERTS	1024
+#ifdef ET_PORT	// 16 MB console
+#define MAX_POLYS 768
+#else
 #define MAX_POLYS       4096
+#endif
+#ifdef ET_PORT	// 16 MB console
+#define MAX_POLYVERTS 3072
+#else
 #define MAX_POLYVERTS   8192
+#endif
 // done.
 // Gordon: testing
 #define MAX_POLYINDICIES 8192
@@ -1991,7 +2123,11 @@ typedef enum {
 // ydnar: max decal projectors per frame, each can generate lots of polys
 #define MAX_DECAL_PROJECTORS    32  // uses bitmasks, don't increase
 #define DECAL_PROJECTOR_MASK    ( MAX_DECAL_PROJECTORS - 1 )
+#ifdef ET_PORT	// 16 MB console
+#define MAX_DECALS 128
+#else
 #define MAX_DECALS              1024
+#endif
 #define DECAL_MASK              ( MAX_DECALS - 1 )
 
 // all of the information needed by the back end must be

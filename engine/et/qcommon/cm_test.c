@@ -43,7 +43,11 @@ int CM_PointLeafnum_r( const vec3_t p, int num ) {
 	while ( num >= 0 )
 	{
 		node = cm.nodes + num;
+#ifdef ET_PORT
+		plane = cm.planes + node->planeNum;
+#else
 		plane = node->plane;
+#endif
 
 		if ( plane->type < 3 ) {
 			d = p[plane->type] - plane->dist;
@@ -115,7 +119,11 @@ void CM_StoreBrushes( leafList_t *ll, int nodenum ) {
 		}
 		b->checkcount = cm.checkcount;
 		for ( i = 0 ; i < 3 ; i++ ) {
+#ifdef ET_PORT
+			if ( b->bounds[0][i] >= ll->bounds[1][i] * 4 || b->bounds[1][i] <= ll->bounds[0][i] * 4 ) {
+#else
 			if ( b->bounds[0][i] >= ll->bounds[1][i] || b->bounds[1][i] <= ll->bounds[0][i] ) {
+#endif
 				break;
 			}
 		}
@@ -158,7 +166,11 @@ void CM_BoxLeafnums_r( leafList_t *ll, int nodenum ) {
 		}
 
 		node = &cm.nodes[nodenum];
+#ifdef ET_PORT
+		plane = cm.planes + node->planeNum;
+#else
 		plane = node->plane;
+#endif
 		s = BoxOnPlaneSide( ll->bounds[0], ll->bounds[1], plane );
 		if ( s == 1 ) {
 			nodenum = node->children[0];
@@ -259,6 +271,27 @@ int CM_PointContents( const vec3_t p, clipHandle_t model ) {
 		brushnum = cm.leafbrushes[leaf->firstLeafBrush + k];
 		b = &cm.brushes[brushnum];
 
+#ifdef ET_PORT
+		{
+			vec3_t bounds[2];
+			cplane_t plane;
+			CM_Bounds( b, bounds );
+			if ( p[0] < bounds[0][0] || p[1] < bounds[0][1] || p[2] < bounds[0][2] || p[0] > bounds[1][0] || p[1] > bounds[1][1]
+				 || p[2] > bounds[1][2] ) {
+				continue;
+			}
+			for ( i = 6 ; i < b->numsides + 6 ; i++ ) {
+				CM_Side( b, bounds, i, &plane );
+				if ( DotProduct( p, plane.normal ) > plane.dist ) {
+					break;
+				}
+			}
+			if ( i == b->numsides + 6 ) {
+				contents |= CM_Contents( b );
+			}
+			continue;
+		}
+#else
 		// see if the point is in the brush
 		for ( i = 0 ; i < b->numsides ; i++ ) {
 			d = DotProduct( p, b->sides[i].plane->normal );
@@ -272,6 +305,7 @@ int CM_PointContents( const vec3_t p, clipHandle_t model ) {
 		if ( i == b->numsides ) {
 			contents |= b->contents;
 		}
+#endif
 	}
 
 	return contents;
@@ -317,11 +351,58 @@ PVS
 ===============================================================================
 */
 
+#ifdef ET_PORT
+/* The rows are packed (level.py); the last few stay as they were. */
+#define VIS_ROWS 8
+static byte visRows[VIS_ROWS][1024];
+static int visRow[VIS_ROWS], visNext;
+void CM_ForgetVis( void ) {
+	int i;
+	for ( i = 0; i < VIS_ROWS; i++ ) {
+		visRow[i] = -1;
+	}
+}
+static byte *CM_UnpackVis( int cluster ) {
+	const int *table = (const int *)cm.visibility + 1;      // behind VIS_PACKED
+	const byte *in = (const byte *)( table + cm.numClusters ) + table[cluster];
+	byte *out, *end;
+	int i;
+	for ( i = 0; i < VIS_ROWS; i++ ) {
+		if ( visRow[i] == cluster ) {
+			return visRows[i];
+		}
+	}
+	if ( cm.clusterBytes > (int)sizeof( visRows[0] ) ) {
+		Com_Error( ERR_DROP, "CM_ClusterPVS: %i clusters are too many", cm.numClusters );
+	}
+	i = visNext;
+	visNext = ( visNext + 1 ) % VIS_ROWS;
+	visRow[i] = cluster;
+	out = visRows[i];
+	for ( end = out + cm.clusterBytes; out < end; ) {
+		if ( ( *out++ = *in++ ) == 0 ) {
+			int n = *in++ - 1;
+			while ( n-- > 0 && out < end ) {
+				*out++ = 0;
+			}
+		}
+	}
+	return visRows[i];
+}
+#endif
 byte    *CM_ClusterPVS( int cluster ) {
 	if ( cluster < 0 || cluster >= cm.numClusters || !cm.vised ) {
+#ifdef ET_PORT
+		if ( cm.vised ) {
+			return CM_UnpackVis( 0 );   // the row of cluster 0 as in the original
+		}
+#endif
 		return cm.visibility;
 	}
 
+#ifdef ET_PORT
+	return CM_UnpackVis( cluster );
+#endif
 	return cm.visibility + cluster * cm.clusterBytes;
 }
 

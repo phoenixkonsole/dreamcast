@@ -28,7 +28,9 @@ If you have questions concerning this license or the applicable additional terms
 
 
 #include "cm_local.h"
+#ifndef ET_PORT
 #include "cm_patch.h"
+#endif
 
 // always use bbox vs. bbox collision and never capsule vs. bbox or vice versa
 #define ALWAYS_BBOX_VS_BBOX
@@ -185,6 +187,14 @@ float SquareRootFloat( float number ) {
 }
 
 
+#ifdef ET_PORT
+#define BRUSH_CONTENTS( b ) CM_Contents( b )
+#define LEAD( i ) leadnum = i; plane = plane == unpacked ? unpacked + 1 : unpacked
+#else
+#define BRUSH_CONTENTS( b ) ( b )->contents
+#define LEAD( i ) leadside = side
+#endif
+
 /*
 ===============================================================================
 
@@ -207,18 +217,32 @@ void CM_TestBoxInBrush( traceWork_t *tw, cbrush_t *brush ) {
 	float t;
 	vec3_t startp;
 
+#ifndef ET_PORT
 	if ( !brush->numsides ) {
 		return;
 	}
+#endif
 
+#ifdef ET_PORT
+	vec3_t bounds[2];
+	cplane_t unpacked;
+	const int numsides = brush->numsides + 6;
+	CM_Bounds( brush, bounds );
+	plane = &unpacked;
+#define SIDE( i ) CM_Side( brush, bounds, i, plane )
+#else
+#define bounds brush->bounds
+#define numsides brush->numsides
+#define SIDE( i ) side = brush->sides + i; plane = side->plane
+#endif
 	// special test for axial
 	// the first 6 brush planes are always axial
-	if ( tw->bounds[0][0] > brush->bounds[1][0]
-		 || tw->bounds[0][1] > brush->bounds[1][1]
-		 || tw->bounds[0][2] > brush->bounds[1][2]
-		 || tw->bounds[1][0] < brush->bounds[0][0]
-		 || tw->bounds[1][1] < brush->bounds[0][1]
-		 || tw->bounds[1][2] < brush->bounds[0][2]
+	if ( tw->bounds[0][0] > bounds[1][0]
+		 || tw->bounds[0][1] > bounds[1][1]
+		 || tw->bounds[0][2] > bounds[1][2]
+		 || tw->bounds[1][0] < bounds[0][0]
+		 || tw->bounds[1][1] < bounds[0][1]
+		 || tw->bounds[1][2] < bounds[0][2]
 		 ) {
 		return;
 	}
@@ -226,9 +250,8 @@ void CM_TestBoxInBrush( traceWork_t *tw, cbrush_t *brush ) {
 	if ( tw->sphere.use ) {
 		// the first six planes are the axial planes, so we only
 		// need to test the remainder
-		for ( i = 6 ; i < brush->numsides ; i++ ) {
-			side = brush->sides + i;
-			plane = side->plane;
+		for ( i = 6 ; i < numsides ; i++ ) {
+			SIDE( i );
 
 			// adjust the plane distance apropriately for radius
 			dist = plane->dist + tw->sphere.radius;
@@ -249,9 +272,8 @@ void CM_TestBoxInBrush( traceWork_t *tw, cbrush_t *brush ) {
 	} else {
 		// the first six planes are the axial planes, so we only
 		// need to test the remainder
-		for ( i = 6 ; i < brush->numsides ; i++ ) {
-			side = brush->sides + i;
-			plane = side->plane;
+		for ( i = 6 ; i < numsides ; i++ ) {
+			SIDE( i );
 
 			// adjust the plane distance apropriately for mins/maxs
 			dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );
@@ -268,7 +290,7 @@ void CM_TestBoxInBrush( traceWork_t *tw, cbrush_t *brush ) {
 	// inside this brush
 	tw->trace.startsolid = tw->trace.allsolid = qtrue;
 	tw->trace.fraction = 0;
-	tw->trace.contents = brush->contents;
+	tw->trace.contents = BRUSH_CONTENTS( brush );
 }
 
 
@@ -278,6 +300,9 @@ void CM_TestBoxInBrush( traceWork_t *tw, cbrush_t *brush ) {
 CM_TestInLeaf
 ================
 */
+#ifndef ET_PORT
+#undef bounds
+#endif
 void CM_TestInLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 	int k;
 	int brushnum;
@@ -293,7 +318,7 @@ void CM_TestInLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 		}
 		b->checkcount = cm.checkcount;
 
-		if ( !( b->contents & tw->contents ) ) {
+		if ( !( BRUSH_CONTENTS( b ) & tw->contents ) ) {
 			continue;
 		}
 
@@ -303,6 +328,9 @@ void CM_TestInLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 		}
 	}
 
+#ifdef ET_PORT		// they are brushes
+	return;
+#else
 	// test against all patches
 #ifdef BSPC
 	if ( 1 ) {
@@ -331,6 +359,7 @@ void CM_TestInLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 			}
 		}
 	}
+#endif
 }
 
 /*
@@ -498,6 +527,7 @@ CM_TraceThroughPatch
 ================
 */
 
+#ifndef ET_PORT
 static void CM_TraceThroughPatch( traceWork_t *tw, cPatch_t *patch ) {
 	float oldFrac;
 
@@ -512,6 +542,7 @@ static void CM_TraceThroughPatch( traceWork_t *tw, cPatch_t *patch ) {
 		tw->trace.contents = patch->contents;
 	}
 }
+#endif
 
 #ifdef MRE_OPTIMIZE
 
@@ -616,7 +647,14 @@ static int CM_TraceThroughBounds( traceWork_t *tw, vec3_t mins, vec3_t maxs ) {
 CM_TraceThroughBrush
 ================
 */
+#ifdef ET_PORT
+static void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush, vec3_t bounds[2] ) {
+	cplane_t unpacked[2];
+	int leadnum = 0;
+	const int numsides = brush->numsides + 6;
+#else
 static void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
+#endif
 	int i;
 	cplane_t    *plane, *clipplane;
 	float dist;
@@ -632,10 +670,15 @@ static void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 	enterFrac = -1.0;
 	leaveFrac = 1.0;
 	clipplane = NULL;
+#ifdef ET_PORT
+	plane = unpacked;
+#endif
 
+#ifndef ET_PORT
 	if ( !brush->numsides ) {
 		return;
 	}
+#endif
 
 	c_brush_traces++;
 
@@ -650,9 +693,8 @@ static void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 		// find the latest time the trace crosses a plane towards the interior
 		// and the earliest time the trace crosses a plane towards the exterior
 		//
-		for ( i = 0; i < brush->numsides; i++ ) {
-			side = brush->sides + i;
-			plane = side->plane;
+		for ( i = 0; i < numsides; i++ ) {
+			SIDE( i );
 
 			// adjust the plane distance apropriately for radius
 			dist = plane->dist + tw->sphere.radius;
@@ -697,7 +739,7 @@ static void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 				if ( f > enterFrac ) {
 					enterFrac = f;
 					clipplane = plane;
-					leadside = side;
+					LEAD( i );
 				}
 			} else {    // leave
 				f = ( d1 + SURFACE_CLIP_EPSILON ) / ( d1 - d2 );
@@ -715,9 +757,8 @@ static void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 		// find the latest time the trace crosses a plane towards the interior
 		// and the earliest time the trace crosses a plane towards the exterior
 		//
-		for ( i = 0; i < brush->numsides; i++ ) {
-			side = brush->sides + i;
-			plane = side->plane;
+		for ( i = 0; i < numsides; i++ ) {
+			SIDE( i );
 
 			// adjust the plane distance apropriately for mins/maxs
 			dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );
@@ -751,7 +792,7 @@ static void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 				if ( f > enterFrac ) {
 					enterFrac = f;
 					clipplane = plane;
-					leadside = side;
+					LEAD( i );
 				}
 			} else {    // leave
 				f = ( d1 + SURFACE_CLIP_EPSILON ) / ( d1 - d2 );
@@ -785,8 +826,12 @@ static void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 			}
 			tw->trace.fraction = enterFrac;
 			tw->trace.plane = *clipplane;
+#ifdef ET_PORT
+			tw->trace.surfaceFlags = CM_SideFlags( brush, leadnum );
+#else
 			tw->trace.surfaceFlags = leadside->surfaceFlags;
-			tw->trace.contents = brush->contents;
+#endif
+			tw->trace.contents = BRUSH_CONTENTS( brush );
 		}
 	}
 }
@@ -798,6 +843,9 @@ CM_TraceThroughLeaf
 */
 static void CM_TraceThroughLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 	int k;
+#ifdef ET_PORT
+	vec3_t box[2];
+#endif
 	int brushnum;
 	cbrush_t    *brush;
 	cPatch_t    *patch;
@@ -816,16 +864,21 @@ static void CM_TraceThroughLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 		}
 		brush->checkcount = cm.checkcount;
 
-		if ( !( brush->contents & tw->contents ) ) {
+		if ( !( BRUSH_CONTENTS( brush ) & tw->contents ) ) {
 			continue;
 		}
 
 #ifdef MRE_OPTIMIZE
-#ifndef BSPC
+#if !defined( BSPC ) && !defined( ET_PORT )
 		if ( cm_optimize->integer )
 #endif
 		{
+#ifdef ET_PORT
+			CM_Bounds( brush, box );
+			if ( !CM_TraceThroughBounds( tw, box[0], box[1] ) ) {
+#else
 			if ( !CM_TraceThroughBounds( tw, brush->bounds[0], brush->bounds[1] ) ) {
+#endif
 				continue;
 			}
 		}
@@ -833,7 +886,11 @@ static void CM_TraceThroughLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 		fraction = tw->trace.fraction;
 #endif
 
+#ifdef ET_PORT
+		CM_TraceThroughBrush( tw, brush, box );
+#else
 		CM_TraceThroughBrush( tw, brush );
+#endif
 
 		if ( !tw->trace.fraction ) {
 			return;
@@ -846,6 +903,9 @@ static void CM_TraceThroughLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 #endif
 	}
 
+#ifdef ET_PORT		// they are brushes
+	return;
+#else
 	// trace line against all patches in the leaf
 #ifdef BSPC
 	if ( 1 ) {
@@ -892,6 +952,7 @@ static void CM_TraceThroughLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 #endif
 		}
 	}
+#endif
 }
 
 #define RADIUS_EPSILON      1.0f
@@ -1195,6 +1256,11 @@ trace volumes it is possible to hit something in a later leaf with
 a smaller intercept fraction.
 ==================
 */
+#ifdef ET_PORT
+#define NODE_PLANE( n ) plane = cm.planes + ( n )->planeNum
+#else
+#define NODE_PLANE( n ) plane = ( n )->plane
+#endif
 static void CM_TraceThroughTree( traceWork_t *tw, int num, float p1f, float p2f, vec3_t p1, vec3_t p2 ) {
 	cNode_t     *node;
 	cplane_t    *plane;
@@ -1220,7 +1286,7 @@ static void CM_TraceThroughTree( traceWork_t *tw, int num, float p1f, float p2f,
 	// and the offset for the size of the box
 	//
 	node = cm.nodes + num;
-	plane = node->plane;
+	NODE_PLANE( node );
 
 	// adjust the plane distance apropriately for mins/maxs
 	if ( plane->type < 3 ) {

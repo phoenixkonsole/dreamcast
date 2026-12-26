@@ -6,18 +6,20 @@ RT  := ../engine/et
 NDEBUG ?= -DNDEBUG
 OUT := ../build/et
 
-QCOMMON := cm_load cm_patch cm_polylib cm_test cm_trace cmd common cvar dl_main_stubs files huffman md4 msg net_chan unzip vm
+QCOMMON := cm_level cm_polylib cm_test cm_trace cmd common cvar dl_main_stubs files huffman md4 msg net_chan unzip vm
 CLIENT  := cl_cgame cl_console cl_input cl_keys cl_main cl_net_chan cl_parse cl_scrn cl_split cl_ui snd_adpcm snd_dma snd_mem snd_mix snd_wavelet
 SERVER  := sv_bot sv_ccmds sv_client sv_game sv_init sv_main sv_net_chan sv_snapshot sv_split sv_world
 # only the parser of scripts: the maps of the game have no navigation data for bots
 BOTLIB  := botlib_stub l_crc l_libvar l_log l_memory l_precomp l_script l_struct
-RENDER  := $(basename $(notdir $(wildcard $(RT)/renderer/*.c)))
+# tr_level has what these did
+RENDER  := $(filter-out tr_bsp tr_marks tr_curve tr_flares,$(basename $(notdir $(wildcard $(RT)/renderer/*.c))))
 SPLINES := math_angles math_matrix math_quaternion math_vector q_parse splines util_str
 SHARED  := q_math q_shared
 CGAME   := $(patsubst $(RT)/%.c,%,$(wildcard $(RT)/cgame/*.c)) ui/ui_shared \
            $(addprefix game/,bg_animation bg_animgroup bg_character bg_classes bg_misc bg_pmove bg_slidemove bg_sscript bg_stats bg_tracemap $(SHARED))
 QAGAME  := $(patsubst $(RT)/%.c,%,$(wildcard $(RT)/game/*.c))
-UI      := $(patsubst $(RT)/%.c,%,$(wildcard $(RT)/ui/*.c)) game/bg_misc game/bg_campaign game/bg_classes $(SHARED:%=game/%)
+# our own small menu instead of the one of the game
+UI      := et_ui ui/ui_syscalls $(SHARED:%=game/%)
 
 MAIN := $(QCOMMON:%=qcommon/%) $(CLIENT:%=client/%) $(SERVER:%=server/%) $(BOTLIB:%=botlib/%) \
         $(RENDER:%=renderer/%) $(SHARED:%=game/%)
@@ -48,6 +50,9 @@ $(OUT)/$(1)/qagame/%.o: $(RT)/%.c
 	@mkdir -p $$(dir $$@)
 	@echo "$(1) qagame $$*"; $$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) -DGAMEDLL $$< -o $$@
 $(OUT)/$(1)/ui/%.o: $(RT)/%.c
+	@mkdir -p $$(dir $$@)
+	@echo "$(1) ui $$*"; $$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) -DUI $$< -o $$@
+$(OUT)/$(1)/ui/%.o: sys/%.c
 	@mkdir -p $$(dir $$@)
 	@echo "$(1) ui $$*"; $$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) -DUI $$< -o $$@
 $(OUT)/$(1)/cgame.o: $$(CGAME:%=$(OUT)/$(1)/cgame/%.o)
@@ -82,7 +87,7 @@ dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 # the SH4 has a fast root and is slow with double
 dc_OPT   ?= -Os -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant
-dc_HOT   := $(addprefix main/renderer/,tr_shade tr_shade_calc tr_surface tr_animation_mdm tr_main tr_world tr_light tr_mesh tr_cmesh tr_marks tr_backend tr_model) \
+dc_HOT   := $(addprefix main/renderer/,tr_shade tr_shade_calc tr_surface tr_animation_mdm tr_main tr_world tr_light tr_mesh tr_cmesh tr_level tr_backend tr_model) \
   $(addprefix main/qcommon/,cm_trace cm_test) main/game/q_math main/client/snd_mix main/client/snd_adpcm sys/et_gl sys/et_pvr
 dc_SYS   := et_sys et_pack et_pad et_stubs et_cin et_gl et_pvr et_texture et_dc
 $(eval $(call platform,host))

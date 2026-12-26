@@ -1314,4 +1314,15 @@ void Com_GetHunkInfo( int* hunkused, int* hunkexpected );
 
 #endif
 
+#ifdef ET_PORT
+/* Memory of the graphics chip that no texture needs, for what is seldom read. Reading is slow there, writing only
+ * works with RT_SlowWrite(), and the places are multiples of 4. Something new in a slot throws out the old. */
+enum { SLOW_PIECES, SLOW_SHADERS, SLOW_GRID, SLOW_VIS, SLOW_ENTITIES, SLOW_SLOTS };
+void *RT_SlowAlloc( int slot, int size );       // NULL: none left
+void RT_SlowWrite( void *to, const void *from, int size );
+void RT_SlowRead( void *to, const void *from, int size );
+qboolean FS_StoredFile( const char *name, void **archive, int *offset );
+qboolean FS_ReadStored( void *archive, int offset, void *buffer, int len );
+#endif
+
 #endif // _QCOMMON_H_

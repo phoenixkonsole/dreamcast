@@ -43,8 +43,24 @@ static qboolean deferLoad;
 static char implicitMap[ MAX_QPATH ];
 static unsigned implicitStateBits;
 static cullType_t implicitCullType;
+#ifdef ET_PORT
+static image_t *stageImages[MAX_SHADER_STAGES][NUM_TEXTURE_BUNDLES][MAX_IMAGE_ANIMATIONS];
+static void ownImages( void ) {
+	int i, k;
+	memset( stageImages, 0, sizeof( stageImages ) );
+	for ( i = 0; i < MAX_SHADER_STAGES; i++ ) {
+		for ( k = 0; k < NUM_TEXTURE_BUNDLES; k++ ) {
+			stages[i].bundle[k].image = stageImages[i][k];
+		}
+	}
+}
+#endif
 
 #define FILE_HASH_SIZE      4096
+#ifdef ET_PORT	// 16 MB console
+#undef FILE_HASH_SIZE
+#define FILE_HASH_SIZE 1024
+#endif
 static shader_t*       hashTable[FILE_HASH_SIZE];
 
 // Ridah
@@ -2164,9 +2180,15 @@ static shader_t *GeneratePermanentShader( void ) {
 	}
 
 	// Ridah, caching system
+#ifdef ET_PORT
+	size = sizeof( shader_t ) - ( MAX_SHADER_DEFORMS - shader.numDeforms ) * sizeof( shader.deforms[0] );
+	newShader = ri.Hunk_Alloc( size, h_low );
+	memcpy( newShader, &shader, size );
+#else
 	newShader = R_CacheShaderAlloc( shader.lightmapIndex < 0 ? va( "%s lm: %i", shader.name, shader.lightmapIndex ) : NULL, sizeof( shader_t ) );
 
 	*newShader = shader;
+#endif
 
 	if ( shader.sort <= SS_SEE_THROUGH ) {  // ydnar: was SS_DECAL, this allows grates to be fogged
 		newShader->fogPass = FP_EQUAL;
@@ -2193,6 +2215,16 @@ static shader_t *GeneratePermanentShader( void ) {
 		*newShader->stages[i] = stages[i];
 
 		for ( b = 0 ; b < NUM_TEXTURE_BUNDLES ; b++ ) {
+#ifdef ET_PORT
+			static image_t *noImage;
+			if ( stages[i].bundle[b].image && stages[i].bundle[b].image[0] ) {
+				size = ( stages[i].bundle[b].numImageAnimations > 1 ? stages[i].bundle[b].numImageAnimations : 1 ) * sizeof( image_t * );
+				newShader->stages[i]->bundle[b].image = ri.Hunk_Alloc( size, h_low );
+				memcpy( newShader->stages[i]->bundle[b].image, stages[i].bundle[b].image, size );
+			} else {
+				newShader->stages[i]->bundle[b].image = &noImage;
+			}
+#endif
 			if ( !newShader->stages[i]->bundle[b].numTexMods ) {
 				// make sure unalloc'd texMods aren't pointing to some random point in memory
 				newShader->stages[i]->bundle[b].texMods = NULL;
@@ -3031,6 +3063,9 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 	// clear the global shader
 	memset( &shader, 0, sizeof( shader ) );
 	memset( &stages, 0, sizeof( stages ) );
+#ifdef ET_PORT
+	ownImages();
+#endif
 	Q_strncpyz( shader.name, strippedName, sizeof( shader.name ) );
 	shader.lightmapIndex = lightmapIndex;
 	for ( i = 0 ; i < MAX_SHADER_STAGES ; i++ ) {
@@ -3134,6 +3169,9 @@ qhandle_t RE_RegisterShaderFromImage( const char *name, int lightmapIndex, image
 	// clear the global shader
 	Com_Memset( &shader, 0, sizeof( shader ) );
 	Com_Memset( &stages, 0, sizeof( stages ) );
+#ifdef ET_PORT
+	ownImages();
+#endif
 	Q_strncpyz( shader.name, name, sizeof( shader.name ) );
 	shader.lightmapIndex = lightmapIndex;
 	for ( i = 0 ; i < MAX_SHADER_STAGES ; i++ ) {
@@ -3343,6 +3381,10 @@ void    R_ShaderList_f( void ) {
 // Ridah, optimized shader loading
 
 #define MAX_SHADER_STRING_POINTERS  100000
+#ifdef ET_PORT	// 16 MB console
+#undef MAX_SHADER_STRING_POINTERS
+#define MAX_SHADER_STRING_POINTERS 2048
+#endif
 shaderStringPointer_t shaderStringPointerList[MAX_SHADER_STRING_POINTERS];
 
 /*
@@ -3419,7 +3461,11 @@ Finds and loads all .shader files, combining them into
 a single large text block that can be scanned for shader names
 =====================
 */
+#ifdef ET_PORT
+#define MAX_SHADER_FILES    64
+#else
 #define MAX_SHADER_FILES    4096
+#endif
 static void ScanAndLoadShaderFiles( void ) {
 	char **shaderFiles;
 	char*   buffers     [MAX_SHADER_FILES];
@@ -3455,6 +3501,43 @@ static void ScanAndLoadShaderFiles( void ) {
 		}
 	}
 
+#ifdef ET_PORT
+	{
+		qboolean slow = qtrue;
+		char *textEnd;
+		s_shaderText = RT_SlowAlloc( SLOW_SHADERS, sum + numShaders * 4 + 8 );
+		if ( !s_shaderText ) {
+			slow = qfalse;
+			s_shaderText = ri.Hunk_Alloc( sum + numShaders * 4 + 8, h_low );
+		}
+		textEnd = s_shaderText;
+		// free in reverse order, so the temp files are all dumped
+		for ( i = numShaders - 1; i >= 0; i-- ) {
+			if ( buffers[i] ) {
+				char end[8];
+				int size, whole;
+				COM_FixPath( buffers[i] );
+				size = COM_Compress( buffers[i] );
+				whole = size & ~3;
+				memset( end, '\n', sizeof( end ) );
+				memcpy( end, buffers[i] + whole, size - whole );
+				if ( slow ) {
+					RT_SlowWrite( textEnd, buffers[i], whole );
+					RT_SlowWrite( textEnd + whole, end, 4 );
+				} else {
+					memcpy( textEnd, buffers[i], whole );
+					memcpy( textEnd + whole, end, 4 );
+				}
+				textEnd += whole + 4;
+				ri.FS_FreeFile( buffers[i] );
+			}
+		}
+		if ( slow ) {
+			int zero = 0;
+			RT_SlowWrite( textEnd, &zero, 4 );
+		}
+	}
+#else
 	// build single large buffer
 	s_shaderText = ri.Hunk_Alloc( sum + numShaders * 2, h_low );
 
@@ -3471,6 +3554,8 @@ static void ScanAndLoadShaderFiles( void ) {
 
 	// ydnar: unixify all shaders
 	COM_FixPath( s_shaderText );
+
+#endif
 
 	// free up memory
 	ri.FS_FreeFileList( shaderFiles );
@@ -3494,6 +3579,9 @@ static void CreateInternalShaders( void ) {
 	// init the default shader
 	memset( &shader, 0, sizeof( shader ) );
 	memset( &stages, 0, sizeof( stages ) );
+#ifdef ET_PORT
+	ownImages();
+#endif
 
 	Q_strncpyz( shader.name, "<default>", sizeof( shader.name ) );
 

@@ -219,6 +219,14 @@ qhandle_t RE_RegisterModel( const char *name ) {
 			loadmodel = mod;
 
 			ident = LittleLong( *(unsigned *)buf );
+#ifdef ET_PORT
+			if ( !memcmp( buf, "SAME", 4 ) ) {      // the same figure as in another file
+				model_t *other = R_GetModelByHandle( RE_RegisterModel( (char *)buf + 4 ) );
+				mod->type = other->type;
+				mod->model = other->model;
+				loaded = mod->type != MOD_BAD;
+			} else
+#endif
 			if ( ident == MDS_IDENT ) {
 				loaded = R_LoadMDS( mod, buf, name );
 			} else if ( ident == MDM_IDENT ) {
@@ -761,10 +769,21 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *mod_
 	mdcXyzCompressed_t  *xyzComp;
 	mdcTag_t            *tag;
 	short               *ps;
+#ifdef ET_PORT
+	int pieces = -1;
+	char pieceName[MAX_QPATH + 8];
+#endif
 	int version;
 	int size;
 
 	pinmodel = (mdcHeader_t *)buffer;
+#ifdef ET_PORT
+	COM_StripExtension( mod_name, pieceName );
+	if ( lod ) {
+		Q_strcat( pieceName, sizeof( pieceName ), va( "_%d", lod ) );
+	}
+	Q_strcat( pieceName, sizeof( pieceName ), ".mdc" );
+#endif
 
 	version = LittleLong( pinmodel->version );
 	if ( version != MDC_VERSION ) {
@@ -835,6 +854,14 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *mod_
 	surf = ( mdcSurface_t * )( (byte *)mod->model.mdc[lod] + mod->model.mdc[lod]->ofsSurfaces );
 	for ( i = 0 ; i < mod->model.mdc[lod]->numSurfaces ; i++ ) {
 
+#ifdef ET_PORT
+		if ( surf->ofsXyzNormals < 0 ) {    // the pictures are in a file of their own, see tr_pieces.c
+			if ( pieces < 0 && ( pieces = R_OpenPieces( surf, pieceName ) ) < 0 ) {
+				return qfalse;
+			}
+			surf->flags = pieces;
+		}
+#endif
 		LL( surf->ident );
 		LL( surf->flags );
 		LL( surf->numBaseFrames );
@@ -1545,6 +1572,11 @@ static qboolean R_LoadMDX( model_t *mod, void *buffer, const char *mod_name ) {
 	pinmodel = (mdxHeader_t *)buffer;
 
 	version = LittleLong( pinmodel->version );
+#ifdef ET_PORT
+	if ( version == ( MDX_VERSION | 0x200 ) ) {     // packed, see tr_pieces.c
+		version = MDX_VERSION;
+	}
+#endif
 	if ( version != MDX_VERSION ) {
 		ri.Printf( PRINT_WARNING, "R_LoadMDX: %s has wrong version (%i should be %i)\n",
 				   mod_name, version, MDX_VERSION );
@@ -1566,6 +1598,11 @@ static qboolean R_LoadMDX( model_t *mod, void *buffer, const char *mod_name ) {
 	LL( mdx->ofsBones );
 	LL( mdx->ofsEnd );
 	LL( mdx->torsoParent );
+#ifdef ET_PORT
+	if ( mdx->version != MDX_VERSION && R_OpenPieces( mdx, mod_name ) < 0 ) {
+		return qfalse;
+	}
+#endif
 
 	if ( LittleLong( 1 ) != 1 ) {
 		// swap all the frames
@@ -1633,6 +1670,9 @@ R_ModelInit
 void R_ModelInit( void ) {
 	model_t     *mod;
 
+#ifdef ET_PORT
+	R_ForgetPieces();
+#endif
 	// leave a space for NULL model
 	tr.numModels = 0;
 

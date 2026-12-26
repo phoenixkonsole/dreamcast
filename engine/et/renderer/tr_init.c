@@ -1043,7 +1043,7 @@ void R_Register( void ) {
 	// Ridah
 	// TTimo show_bug.cgi?id=440
 	//   with r_cache enabled, non-win32 OSes were leaking 24Mb per R_Init..
-	r_cache = ri.Cvar_Get( "r_cache", "1", CVAR_LATCH );  // leaving it as this for backwards compability. but it caches models and shaders also
+	r_cache = ri.Cvar_Get( "r_cache", "0", CVAR_LATCH );  // leaving it as this for backwards compability. but it caches models and shaders also
 // (SA) disabling cacheshaders
 //	ri.Cvar_Set( "r_cacheShaders", "0");
 	// Gordon: enabling again..
@@ -1074,7 +1074,11 @@ void R_Register( void ) {
 	r_skipBackEnd = ri.Cvar_Get( "r_skipBackEnd", "0", CVAR_CHEAT );
 
 	r_measureOverdraw = ri.Cvar_Get( "r_measureOverdraw", "0", CVAR_CHEAT );
+#ifdef ET_PORT
+	r_lodscale = ri.Cvar_Get( "r_lodscale", "3.5", CVAR_CHEAT );
+#else
 	r_lodscale = ri.Cvar_Get( "r_lodscale", "5", CVAR_CHEAT );
+#endif
 	r_norefresh = ri.Cvar_Get( "r_norefresh", "0", CVAR_CHEAT );
 	r_drawentities = ri.Cvar_Get( "r_drawentities", "1", CVAR_CHEAT );
 	r_ignore = ri.Cvar_Get( "r_ignore", "1", CVAR_CHEAT );

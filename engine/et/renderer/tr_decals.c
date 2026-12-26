@@ -701,15 +701,21 @@ static void ProjectDecalOntoTriangles( decalProjector_t *dp, msurface_t *surf, b
 
 
 	/* get surface */
-	srf = (srfTriangles_t*) surf->data;
+	srf = (srfTriangles_t*) SURF_DATA( surf );
 
 	/* walk triangle list */
 	for ( i = 0; i < srf->numIndexes; i += 3 )
 	{
 		/* make triangle */
+#ifdef ET_PORT
+		VectorScale( SURF_VERT( srf, srf->indexes[ i ] )->xyz, r_vertScale, points[ 0 ][ 0 ] );
+		VectorScale( SURF_VERT( srf, srf->indexes[ i + 1 ] )->xyz, r_vertScale, points[ 0 ][ 1 ] );
+		VectorScale( SURF_VERT( srf, srf->indexes[ i + 2 ] )->xyz, r_vertScale, points[ 0 ][ 2 ] );
+#else
 		VectorCopy( srf->verts[ srf->indexes[ i ] ].xyz, points[ 0 ][ 0 ] );
 		VectorCopy( srf->verts[ srf->indexes[ i + 1 ] ].xyz, points[ 0 ][ 1 ] );
 		VectorCopy( srf->verts[ srf->indexes[ i + 2 ] ].xyz, points[ 0 ][ 2 ] );
+#endif
 
 		/* chop it */
 		ProjectDecalOntoWinding( dp, 3, points, surf, bmodel );
@@ -731,7 +737,7 @@ static void ProjectDecalOntoGrid( decalProjector_t *dp, msurface_t *surf, bmodel
 
 
 	/* get surface */
-	srf = (srfGridMesh_t*) surf->data;
+	srf = (srfGridMesh_t*) SURF_DATA( surf );
 
 	/* walk mesh rows */
 	for ( y = 0; y < ( srf->height - 1 ); y++ )
@@ -783,7 +789,7 @@ void R_ProjectDecalOntoSurface( decalProjector_t *dp, msurface_t *surf, bmodel_t
 	tr.pc.c_decalTestSurfaces++;
 
 	/* get generic surface */
-	gen = (srfGeneric_t*) surf->data;
+	gen = (srfGeneric_t*) SURF_DATA( surf );
 
 	/* ignore certain surfacetypes */
 	if ( gen->surfaceType != SF_FACE &&
@@ -875,7 +881,7 @@ void R_AddDecalSurface( decal_t *decal ) {
 
 	/* dynamic lights? */
 	if ( decal->parent != NULL ) {
-		gen = (srfGeneric_t*) decal->parent->data;
+		gen = (srfGeneric_t*) SURF_DATA( decal->parent );
 		dlightMap = ( gen->dlightBits[ tr.smpFrame ] != 0 );
 	} else {
 		dlightMap = 0;

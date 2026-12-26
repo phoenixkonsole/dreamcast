@@ -279,6 +279,8 @@ static void centered( float y, float size, const vec4_t c, const char *s ) {
 	int n = length( s ), most = vw / ( size * 0.8f );
 	text( ( vw - ( n < most ? n : most ) * size * 0.8f ) / 2, y, size, c, s, most );
 }
+/* the levels write * for a new line */
+#define NEWLINE( c ) ( ( c ) == '\n' || ( c ) == '*' )
 /* several lines, breaks at blanks; returns the height */
 static float block( float y, float size, const vec4_t c, const char *s, qboolean middle, float left, float width ) {
 	int most = width / ( size * 0.8f ), at = 0, lines = 0;
@@ -286,7 +288,7 @@ static float block( float y, float size, const vec4_t c, const char *s, qboolean
 	most = most > 100 ? 100 : most;
 	while ( s[at] && lines < 8 ) {
 		int n = 0, seen = 0, last = 0;
-		while ( s[at + n] && s[at + n] != '\n' && seen < most && n < 126 ) {
+		while ( s[at + n] && !NEWLINE( s[at + n] ) && seen < most && n < 126 ) {
 			if ( Q_IsColorString( s + at + n ) ) {
 				n += 2;
 				continue;
@@ -297,13 +299,13 @@ static float block( float y, float size, const vec4_t c, const char *s, qboolean
 			n++;
 			seen++;
 		}
-		if ( s[at + n] && s[at + n] != '\n' && s[at + n] != ' ' && last ) {
+		if ( s[at + n] && !NEWLINE( s[at + n] ) && s[at + n] != ' ' && last ) {
 			n = last;
 		}
 		memcpy( line, s + at, n );
 		line[n] = 0;
 		at += n;
-		while ( s[at] == '\n' || s[at] == ' ' ) {
+		while ( NEWLINE( s[at] ) || s[at] == ' ' ) {
 			at++;
 		}
 		if ( middle ) {

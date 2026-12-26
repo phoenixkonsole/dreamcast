@@ -4578,6 +4578,9 @@ void CG_DrawActive( stereoFrame_t stereoView ) {
 
 
 	// clear around the rendered view if sized down
+#ifdef ET_PORT
+	if ( rtSplit.players == 1 )
+#endif
 	CG_TileClear();
 
 	// offset vieworg appropriately if we're doing stereo separation

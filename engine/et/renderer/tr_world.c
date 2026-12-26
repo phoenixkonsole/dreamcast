@@ -379,10 +379,10 @@ static int R_DlightSurface( msurface_t *surface, int dlightBits ) {
 
 
 	// get generic surface
-	gen = (srfGeneric_t*) surface->data;
+	gen = (srfGeneric_t*) SURF_DATA( surface );
 
 	// ydnar: made surface dlighting generic, inline with q3map2 surface classification
-	switch ( (surfaceType_t) *surface->data )
+	switch ( (surfaceType_t) *SURF_DATA( surface ) )
 	{
 	case SF_FACE:
 	case SF_TRIANGLES:
@@ -454,7 +454,10 @@ static int R_DlightSurface( msurface_t *surface, int dlightBits ) {
 R_AddWorldSurface
 ======================
 */
-static void R_AddWorldSurface( msurface_t *surf, shader_t *shader, int dlightMap, int decalBits ) {
+#ifndef ET_PORT
+static
+#endif
+void R_AddWorldSurface( msurface_t *surf, shader_t *shader, int dlightMap, int decalBits ) {
 	int i, frontFace;
 
 
@@ -466,7 +469,7 @@ static void R_AddWorldSurface( msurface_t *surf, shader_t *shader, int dlightMap
 	// FIXME: bmodel fog?
 
 	// try to cull before dlighting or adding
-	if ( R_CullSurface( surf->data, shader, &frontFace ) ) {
+	if ( R_CullSurface( SURF_DATA( surf ), shader, &frontFace ) ) {
 		return;
 	}
 
@@ -487,7 +490,7 @@ static void R_AddWorldSurface( msurface_t *surf, shader_t *shader, int dlightMap
 		}
 	}
 
-	R_AddDrawSurf( surf->data, shader, surf->fogIndex, frontFace, dlightMap );
+	R_AddDrawSurf( SURF_DATA( surf ), shader, surf->fogIndex, frontFace, dlightMap );
 }
 
 /*
@@ -673,6 +676,7 @@ void R_AddBrushModelSurfaces( trRefEntity_t *ent ) {
 }
 
 
+#ifndef ET_PORT		// see tr_level.c
 /*
 =============================================================
 
@@ -1062,4 +1066,4 @@ void R_AddWorldSurfaces( void ) {
 	// clear brush model
 	tr.currentBModel = NULL;
 }
-
+#endif

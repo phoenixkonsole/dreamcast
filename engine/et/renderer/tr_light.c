@@ -148,6 +148,9 @@ void R_DlightBmodel( bmodel_t *bmodel ) {
 	for ( i = 0 ; i < bmodel->numSurfaces ; i++ ) {
 		surf = bmodel->firstSurface + i;
 
+#ifdef ET_PORT
+		surf->dlightBits[ tr.smpFrame ] = mask;
+#else
 		if ( *surf->data == SF_FACE ) {
 			( (srfSurfaceFace_t *)surf->data )->dlightBits[ tr.smpFrame ] = mask;
 		} else if ( *surf->data == SF_GRID ) {
@@ -158,6 +161,7 @@ void R_DlightBmodel( bmodel_t *bmodel ) {
 		} else if ( *surf->data == SF_FOLIAGE ) {   // ydnar
 			( (srfFoliage_t *)surf->data )->dlightBits[ tr.smpFrame ] = mask;
 		}
+#endif
 	}
 }
 
@@ -187,6 +191,9 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 	byte    *gridData;
 	float frac[3];
 	int gridStep[3];
+#ifdef ET_PORT
+	const unsigned short *gridIndex;
+#endif
 	vec3_t direction;
 	float totalFactor;
 
@@ -220,11 +227,18 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 	assert( tr.world->lightGridData ); // bk010103 - NULL with -nolight maps
 
 	// trilerp the light value
+#ifdef ET_PORT
+	gridStep[0] = 1;
+	gridStep[1] = tr.world->lightGridBounds[0];
+	gridStep[2] = tr.world->lightGridBounds[0] * tr.world->lightGridBounds[1];
+	gridIndex = tr.world->lightGridIndex + pos[0] + pos[1] * gridStep[1] + pos[2] * gridStep[2];
+#else
 	gridStep[0] = 8;
 	gridStep[1] = 8 * tr.world->lightGridBounds[0];
 	gridStep[2] = 8 * tr.world->lightGridBounds[0] * tr.world->lightGridBounds[1];
 	gridData = tr.world->lightGridData + pos[0] * gridStep[0]
 			   + pos[1] * gridStep[1] + pos[2] * gridStep[2];
+#endif
 
 	totalFactor = 0;
 	for ( i = 0 ; i < 8 ; i++ ) {
@@ -234,6 +248,26 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 		vec3_t normal;
 
 		factor = 1.0;
+#ifdef ET_PORT
+		{
+			const unsigned short *entry = gridIndex;
+			for ( j = 0; j < 3; j++ ) {
+				if ( i & ( 1 << j ) ) {
+					if ( pos[j] + 1 >= tr.world->lightGridBounds[j] ) {
+						break;
+					}
+					factor *= frac[j];
+					entry += gridStep[j];
+				} else {
+					factor *= 1.0f - frac[j];
+				}
+			}
+			if ( j < 3 || factor < 0.01f ) {
+				continue;
+			}
+			data = tr.world->lightGridData + *entry * 8;
+		}
+#else
 		data = gridData;
 		for ( j = 0 ; j < 3 ; j++ ) {
 			if ( i & ( 1 << j ) ) {
@@ -244,6 +278,7 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 			}
 		}
 
+#endif
 		if ( !( data[0] + data[1] + data[2] ) ) {
 			continue;   // ignore samples in walls
 		}
