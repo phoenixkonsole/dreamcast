@@ -38,6 +38,10 @@ static void *music_thread(void *arg) {
     for (;;) {
         mutex_lock(&song_lock);
         int want = song.wanted; uint32_t base = song.base, size = song.size, rate = song.rate; bool loop = song.loop; int v = song.hold ? 0 : song.volume;
+#ifdef CM_QUIET
+        v = 0;
+#endif
+
         mutex_unlock(&song_lock);
         if (want != now) { if (on) snd_stream_stop(stream); on = false; now = want; pos = 0; rin = rout = 0; vol = -1; }
         if (!size) { thd_sleep(20); continue; }

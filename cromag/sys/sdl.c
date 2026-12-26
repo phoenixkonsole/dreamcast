@@ -49,6 +49,9 @@ bool SDL_PollEvent(SDL_Event *e) {
 #endif
 #ifdef CM_BOT
         static cont_state_t fake; in = port < CM_BOT; bot(port, &fake); s = &fake;
+#ifdef CM_KEYS
+        fake.buttons |= held.buttons;
+#endif
 #endif
         if (in) {
             p->s = *s;

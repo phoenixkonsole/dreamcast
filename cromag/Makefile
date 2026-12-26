@@ -6,11 +6,12 @@
 # The game itself is not in this repository: fetch.sh gets it from its author.
 # For tests: TRACK=1..17 starts in a race, PLAYERS=1..4 as many share the screen,
 # BOT=1..4 lets as many controllers play by themselves, STATS=1 prints what a picture costs, STATS=2 also what the chip has to keep (slow),
-# PROFILE=1 where the time goes, KEYS=1 presses buttons by the clock, see sys/sdl.c.
+# PROFILE=1 where the time goes, KEYS=1 presses buttons by the clock, see sys/sdl.c,
+# QUIET=1 leaves the music out.
 OUT  := ../build/cromag
 UP   := $(OUT)/upstream
 KEY  := cromag
-DEFS := $(strip $(if $(TRACK),-DCM_TRACK=$(TRACK)) $(if $(PLAYERS),-DCM_PLAYERS=$(PLAYERS)) $(if $(BOT),-DCM_BOT=$(BOT)) $(if $(STATS),-DCM_STATS=$(STATS)) $(if $(PROFILE),-DCM_PROFILE=1) $(if $(KEYS),-DCM_KEYS=1))
+DEFS := $(strip $(if $(TRACK),-DCM_TRACK=$(TRACK)) $(if $(PLAYERS),-DCM_PLAYERS=$(PLAYERS)) $(if $(BOT),-DCM_BOT=$(BOT)) $(if $(STATS),-DCM_STATS=$(STATS)) $(if $(PROFILE),-DCM_PROFILE=1) $(if $(KEYS),-DCM_KEYS=1) $(if $(QUIET),-DCM_QUIET=1))
 NAME := $(subst =,,$(subst $() ,,$(subst -DCM_,-,$(DEFS))))
 OBJ  := $(OUT)/obj$(NAME)
 

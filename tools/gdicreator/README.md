@@ -182,7 +182,7 @@ After changes to the engine: `make -C mohaa creator`.
 The complete racing game by Pangea Software in the free new edition by Iliyas Jorio, with nine tracks, eight arenas and
 split screen for up to four players, one controller each. The creator downloads it (144 MB) after you have accepted the
 licence. It is under CC BY-NC-SA 4.0: you may pass discs on under the same terms, but not sell them. Tested in Flycast only.
-With four players it reaches about 20 to 45 frames per second there. More: [cromag/README.md](../../cromag/README.md) (German).
+With four players it averages 40 to 60 frames per second there, depending on the track. More: [cromag/README.md](../../cromag/README.md) (German).
 
 ```sh
 python tools/gdicreator/gdicreator.py --cromag OUTPUT --gdi
@@ -477,7 +477,7 @@ Nach Änderungen an der Engine: `make -C mohaa creator`.
 Das vollständige Rennspiel von Pangea Software in der freien Neuausgabe von Iliyas Jorio, mit neun Strecken, acht Arenen
 und geteiltem Bild für bis zu vier Spieler mit je einem Controller. Der Creator lädt es (144 MB), sobald du die Lizenz
 angenommen hast. Es steht unter CC BY-NC-SA 4.0: Discs darfst du unter denselben Bedingungen weitergeben, aber nicht
-verkaufen. Nur in Flycast getestet, dort sind es mit vier Spielern etwa 20 bis 45 Bilder pro Sekunde. Mehr:
+verkaufen. Nur in Flycast getestet, dort sind es mit vier Spielern je nach Strecke im Mittel 40 bis 60 Bilder pro Sekunde. Mehr:
 [cromag/README.md](../../cromag/README.md).
 
 ```sh

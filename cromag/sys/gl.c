@@ -8,6 +8,7 @@
 #include <math.h>
 #include <string.h>
 #include <SDL3/SDL_opengl.h>
+#include <dc/fmath.h>
 #include "dc.h"
 
 #define SCREEN_W 640
@@ -46,7 +47,7 @@ DC_Stats dc_stats;
 #define TRMAX (640 * 1024)
 static uint8_t ptbuf[PTMAX] __attribute__((aligned(32))), trbuf[TRMAX] __attribute__((aligned(32)));
 static uint8_t *ptpos, *trpos;
-static pvr_poly_hdr_t last[3]; static bool have[3];
+static bool have[3];
 
 #if CM_STATS > 1
 /* What the chip keeps of the triangles, as emulators don't: strips of at most six, one entry in each tile they touch. */
@@ -109,6 +110,7 @@ static inline uint32_t *vert_last(uint32_t *d, const TV *t) {
 }
 
 /* ---------------------------------------------------------- matrices */
+static inline void copy16(float *o, const float *i) { for (int k = 0; k < 16; k += 4) { float a = i[k], b = i[k + 1], c = i[k + 2], d = i[k + 3]; o[k] = a; o[k + 1] = b; o[k + 2] = c; o[k + 3] = d; } }
 static inline float *cur(int m) { return mats[m][top[m]]; }
 static M4 screen_m; static bool screen_ok; static float near_w;
 
@@ -116,10 +118,10 @@ static void mul(float *o, const float *a, const float *b) {     /* o = a * b, b 
     mat_load((const matrix_t *)a); mat_apply((const matrix_t *)b); mat_store((matrix_t *)o);
 }
 void glMatrixMode(GLenum m) { mode = m == GL_PROJECTION; }
-void glLoadMatrixf(const float *m) { memcpy(cur(mode), m, 64); screen_ok = false; }
+void glLoadMatrixf(const float *m) { copy16(cur(mode), m); screen_ok = false; }
 void glLoadIdentity(void) { static const float i[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }; glLoadMatrixf(i); }
-void glMultMatrixf(const float *m) { M4 t; memcpy(t, m, 64); mul(cur(mode), cur(mode), t); screen_ok = false; }
-void glPushMatrix(void) { if (top[mode] < STACK - 1) { memcpy(mats[mode][top[mode] + 1], cur(mode), 64); top[mode]++; } }
+void glMultMatrixf(const float *m) { M4 t; copy16(t, m); mul(cur(mode), cur(mode), t); screen_ok = false; }
+void glPushMatrix(void) { if (top[mode] < STACK - 1) { copy16(mats[mode][top[mode] + 1], cur(mode)); top[mode]++; } }
 void glPopMatrix(void) { if (top[mode] > 0) top[mode]--; screen_ok = false; }
 void glOrtho(double l, double r, double b, double t, double n, double f) {
     M4 m = { 2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -2 / (f - n), 0, -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1 };
@@ -170,10 +172,39 @@ static inline float inverse(float w) {                  /* of something positive
 /* What the corners of a box have in common: 1 right, 2 left, 4 above, 8 below, 16 before, 32 behind what is seen.
  * *some: what at least one has. base: NULL or from the box to the world. Boxes of less than two pixels, four in the small
  * pictures, count as behind. */
+static bool reach_ok; static float reach_x, reach_y, reach_z, reach_w, reach_n;     /* how much a step of 1 changes w - x, w - y, w - z, w and z at most */
 int DC_BoxCodes(const float *view, const float *base, const float *box, int *some) {
-    M4 a, b; memcpy(a, view, 64);
+    /* first the ball around the box: that decides most of them */
+    if (!reach_ok) {
+        float l[4]; for (int i = 0; i < 4; i++) l[i] = sqrtf(view[i] * view[i] + view[4 + i] * view[4 + i] + view[8 + i] * view[8 + i]);
+        reach_x = sqrtf(l[0] * l[0] + l[3] * l[3]); reach_y = sqrtf(l[1] * l[1] + l[3] * l[3]);    /* x, y and w are square to each other, z goes with w */
+        reach_z = fabsf(l[2] - l[3]) + 1e-5f; reach_w = l[3]; reach_n = l[2]; reach_ok = true;
+    }
+    {
+        float x = (box[0] + box[3]) * 0.5f, y = (box[1] + box[4]) * 0.5f, z = (box[2] + box[5]) * 0.5f, dx = box[3] - x, dy = box[4] - y, dz = box[5] - z, rr = dx * dx + dy * dy + dz * dz;
+        if (base) {
+            float X = base[0] * x + base[4] * y + base[8] * z + base[12], Y = base[1] * x + base[5] * y + base[9] * z + base[13], Z = base[2] * x + base[6] * y + base[10] * z + base[14];
+            float a = base[0] * base[0] + base[1] * base[1] + base[2] * base[2], b = base[4] * base[4] + base[5] * base[5] + base[6] * base[6], c = base[8] * base[8] + base[9] * base[9] + base[10] * base[10];
+            rr *= a > b ? (a > c ? a : c) : b > c ? b : c; x = X; y = Y; z = Z;
+        }
+        float r = sqrtf(rr), W = view[3] * x + view[7] * y + view[11] * z + view[15], X = fabsf(view[0] * x + view[4] * y + view[8] * z + view[12]);
+        int out = 0;
+        if (W + r * reach_w < 0) out = 16;
+        else if (X - W > r * reach_x) out = 1;
+        else {
+            float Y = fabsf(view[1] * x + view[5] * y + view[9] * z + view[13]), Z = view[2] * x + view[6] * y + view[10] * z + view[14];
+            if (Y - W > r * reach_y) out = 4;
+            else if (Z - W > r * reach_z) out = 32;
+            else {
+                if (base) { float near = (W + r) * ((coarse_ok ? 2.0f : 1.0f) / 0.9f) / vh; if (W > r && rr < near * near) out = 32; }
+                if (!out && W - X > r * reach_x && W - Y > r * reach_y && W - Z > r * reach_z && Z > r * reach_n) { if (some) *some = 0; return 0; }
+            }
+        }
+        if (out) { if (some) *some = out; return out; }
+    }
+    M4 a, b; copy16(a, view);
     mat_load((const matrix_t *)a);
-    if (base) { memcpy(b, base, 64); mat_apply((const matrix_t *)b); }
+    if (base) { copy16(b, base); mat_apply((const matrix_t *)b); }
     int all = 63, any = 0; float far = 0;
     for (int i = 0; i < 8; i++) {
         register float x __asm__("fr0") = box[i & 4 ? 3 : 0], y __asm__("fr1") = box[i & 2 ? 4 : 1], z __asm__("fr2") = box[i & 1 ? 5 : 2], w __asm__("fr3") = 1;
@@ -256,7 +287,7 @@ static int blend_of(GLenum f, bool src) {
 }
 /* Chooses the list and writes the header if it differs from the one before. Returns the fixed depth or 0,
  * less than 0 if there is no room for that many points. out: where they belong. */
-static uint32_t *out; static int out_list;
+static uint32_t *out; static int out_list; static uint32_t keys[3];
 static float begin(bool textured, uint32_t amin, bool cull, int most) {
     const Tex *t = textured ? &tex[bound] : NULL;
     bool plain = bsrc == GL_SRC_ALPHA && bdst == GL_ONE_MINUS_SRC_ALPHA, blend = on.blend, holes = false;
@@ -268,33 +299,37 @@ static float begin(bool textured, uint32_t amin, bool cull, int most) {
     else { if (phase) phase = 2; else fixed = FAR_Z; }
     int list = blend || phase == 2 ? 2 : holes ? (on.depth ? 1 : 2) : 0;
 
-    pvr_poly_cxt_t c;
-    int pl = list == 2 ? PVR_LIST_TR_POLY : list == 1 ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY;
-    if (t && t->mem) {
-        pvr_poly_cxt_txr(&c, pl, t->fmt & 0x7fffffff, t->tw, t->th, t->mem, t->nearest ? PVR_FILTER_NEAREST : PVR_FILTER_BILINEAR);
-        c.txr.mipmap = t->mip; c.txr.env = list ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_MODULATE; c.txr.alpha = kind == A_NONE;
-        c.txr.uv_clamp = t->clamp_u ? (t->clamp_v ? PVR_UVCLAMP_UV : PVR_UVCLAMP_U) : t->clamp_v ? PVR_UVCLAMP_V : PVR_UVCLAMP_NONE;
-    } else pvr_poly_cxt_col(&c, pl);
-    c.gen.culling = cull ? PVR_CULLING_CW : PVR_CULLING_NONE;
-    c.gen.alpha = list != 0; c.gen.clip_mode = PVR_USERCLIP_INSIDE;
-    c.depth.comparison = !on.depth && !fixed ? PVR_DEPTHCMP_ALWAYS : PVR_DEPTHCMP_GEQUAL;
-    c.depth.write = on.depth && zwrite && !(list == 2 && kind == A_SOFT) ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
-    if (list == 2) {
-        c.blend.src = blend ? blend_of(bsrc, true) : holes ? PVR_BLEND_SRCALPHA : PVR_BLEND_ONE;
-        c.blend.dst = blend ? blend_of(bdst, false) : holes ? PVR_BLEND_INVSRCALPHA : PVR_BLEND_ZERO;
-    } else if (list == 1) { c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_INVSRCALPHA; }
     out_list = list; out = list == 0 ? QUEUE : (uint32_t *)(list == 1 ? ptpos : trpos);
     if (list && (uint8_t *)out + (most + 2) * 32 > (list == 1 ? ptbuf + PTMAX : trbuf + TRMAX)) { dc_stats.lost++; return -1; }
     if (chip_used + most * 34 > CHIP_MAX - (!on.depth ? 2048 : list == 2 ? 220 * 1024 : 40 * 1024)) {
         dc_stats.lost++; if (dc_far > 0.7f) dc_far -= 0.002f;       /* smoke goes first, then the world, the displays never */
         return -1;
     }
-    pvr_poly_hdr_t h; memset(&h, 0, sizeof h); pvr_poly_compile(&h, &c);
+    uint32_t key = (t && t->mem ? bound : 0) | (uint32_t)blend << 10 | (uint32_t)holes << 11 | (uint32_t)cull << 12 | (uint32_t)on.depth << 13 | (uint32_t)(fixed != 0) << 14 | (uint32_t)zwrite << 15
+                 | (t ? t->clamp_u << 16 | t->clamp_v << 17 : 0) | (blend ? (blend_of(bsrc, true) | blend_of(bdst, false) << 3) << 18 : 0) | 1u << 31;
     if (clip_have[list] != clip_id) {
         uint32_t cut[8] = { PVR_CMD_USERCLIP, 0, 0, 0, clip_tiles[0], 0, clip_tiles[1], SCREEN_H / 32 - 1 };
         out = put32(out, cut); clip_have[list] = clip_id; have[list] = false;
     }
-    if (!have[list] || memcmp(&h, &last[list], 32)) { out = put32(out, (const uint32_t *)&h); last[list] = h; have[list] = true; }
+    if (!have[list] || keys[list] != key) {
+        pvr_poly_cxt_t c;
+        int pl = list == 2 ? PVR_LIST_TR_POLY : list == 1 ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY;
+        if (t && t->mem) {
+            pvr_poly_cxt_txr(&c, pl, t->fmt & 0x7fffffff, t->tw, t->th, t->mem, t->nearest ? PVR_FILTER_NEAREST : PVR_FILTER_BILINEAR);
+            c.txr.mipmap = t->mip; c.txr.env = list ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_MODULATE; c.txr.alpha = kind == A_NONE;
+            c.txr.uv_clamp = t->clamp_u ? (t->clamp_v ? PVR_UVCLAMP_UV : PVR_UVCLAMP_U) : t->clamp_v ? PVR_UVCLAMP_V : PVR_UVCLAMP_NONE;
+        } else pvr_poly_cxt_col(&c, pl);
+        c.gen.culling = cull ? PVR_CULLING_CW : PVR_CULLING_NONE;
+        c.gen.alpha = list != 0; c.gen.clip_mode = PVR_USERCLIP_INSIDE;
+        c.depth.comparison = !on.depth && !fixed ? PVR_DEPTHCMP_ALWAYS : PVR_DEPTHCMP_GEQUAL;
+        c.depth.write = on.depth && zwrite && !(list == 2 && kind == A_SOFT) ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
+        if (list == 2) {
+            c.blend.src = blend ? blend_of(bsrc, true) : holes ? PVR_BLEND_SRCALPHA : PVR_BLEND_ONE;
+            c.blend.dst = blend ? blend_of(bdst, false) : holes ? PVR_BLEND_INVSRCALPHA : PVR_BLEND_ZERO;
+        } else if (list == 1) { c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_INVSRCALPHA; }
+        static pvr_poly_hdr_t h __attribute__((aligned(32))); memset(&h, 0, sizeof h); pvr_poly_compile(&h, &c);
+        out = put32(out, (const uint32_t *)&h); keys[list] = key; have[list] = true;
+    }
     return fixed;
 }
 static inline void finish(uint32_t *d) { if (out_list == 1) ptpos = (uint8_t *)d; else if (out_list == 2) trpos = (uint8_t *)d; }
@@ -341,6 +376,30 @@ static uint32_t *clipped(uint32_t *to, const float *const p[3], const TV *const 
         o.cmd = PVR_CMD_VERTEX; to = i == n - 1 ? vert_last(to, &o) : vert(to, &o);
     }
     return to;
+}
+
+/* The same if nothing is too close, only over the border: everything is known from the points on the screen. */
+static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t k) {
+    if (a == b) return a;
+    uint32_t i = 256 - k;
+    return (((a & 0xff00ff) * i + (b & 0xff00ff) * k) >> 8 & 0xff00ff) | (((a >> 8 & 0xff00ff) * i + (b >> 8 & 0xff00ff) * k) & 0xff00ff00);
+}
+static uint32_t *at_border(uint32_t *to, const TV *a, const TV *b, const TV *c) {
+    static TV cut[2] __attribute__((aligned(32))); const TV *f[4], *t[3] = { a, b, c }; float d[3]; int n = 0, m = 0;
+    for (int i = 0; i < 3; i++) d[i] = sy * t[i]->y - ey;
+    for (int i = 0; i < 3; i++) {
+        int k = i == 2 ? 0 : i + 1; const TV *p = t[i], *q = t[k];
+        if (d[i] >= 0) f[n++] = p;
+        if ((d[i] >= 0) != (d[k] >= 0) && m < 2) {
+            float s = d[i] / (d[i] - d[k]), z = p->z + (q->z - p->z) * s, l = s * q->z / z; TV *o = &cut[m++];
+            o->cmd = PVR_CMD_VERTEX; o->c2 = 0; o->x = p->x + (q->x - p->x) * s; o->y = ey * sy; o->z = z;
+            o->u = p->u + (q->u - p->u) * l; o->v = p->v + (q->v - p->v) * l; o->c = mix(p->c, q->c, (int)(l * 256.0f)); f[n++] = o;
+        }
+    }
+    if (n < 3) return to;
+    to = vert(to, f[0]); to = vert(to, f[1]);
+    if (n == 3) return vert_last(to, f[2]);
+    to = vert(to, f[3]); return vert_last(to, f[2]);
 }
 
 /* Where the points are on the screen. Returns the bits all of them have, *any: at least one. */
@@ -469,7 +528,7 @@ static void draw(const float *pos, const float *nrm, const float *uv, const uint
             if (a & b & c) { ix += 3; continue; }
             if ((a | b | c) & CUT) {
                 const float *p[3] = { pos + 3 * i0, pos + 3 * p0, pos + 3 * p1 }; const TV *t3[3] = { &tv[i0], &tv[p0], &tv[p1] };
-                d = clipped(d, p, t3); ix += 3;
+                d = (a | b | c) & 1 || zfix ? clipped(d, p, t3) : at_border(d, t3[0], t3[1], t3[2]); ix += 3;
                 continue;
             }
         }
@@ -525,10 +584,73 @@ void glEnd(void) {
     draw(i_pos[0], NULL, i_uv[0], i_col[0], i_n, i_ix[0], n);
 }
 
+/* A band through n pairs of points with one colour for each pair, for the marks of the wheels */
+void DC_DrawBand(const float *pos, const float *rgba, int n) {
+    static uint16_t ix[128][3]; static uint8_t col[130][4] __attribute__((aligned(4)));
+    if (!ix[0][1]) for (int i = 0; i < 128; i++) { ix[i][0] = i + (i & 1); ix[i][1] = i + !(i & 1); ix[i][2] = i + 2; }
+    while (n > 1 && rgba[3] <= 0 && rgba[7] <= 0) { n--; pos += 6; rgba += 4; }         /* what has faded */
+    if (n > 65) n = 65;
+    if (n < 2) return;
+    for (int i = 0; i < n; i++, rgba += 4) {
+        uint32_t c = pack(rgba[2], rgba[1], rgba[0], rgba[3]);          /* red comes first in memory */
+        ((uint32_t *)col)[2 * i] = ((uint32_t *)col)[2 * i + 1] = c;
+    }
+    draw(pos, NULL, NULL, col[0], 2 * n, ix[0], 2 * n - 2);
+}
+
+/* ------------------------------------------------------- particles */
+/* Smoke, sparks, snow: squares that face the screen, n places of which used says who is there. uv: the picture, left top and
+ * right bottom of it at 0 and 4. The view is the current matrix, size belongs to a scale of 1. */
+void DC_DrawParticles(const uint8_t *used, const float *pos, const float *scale, const float *rot, const float *alpha, const float *uv, int n, float size, float yon) {
+    static struct { float x, y, z, s; short i, cut; } list[256]; int many = 0;
+    if (!in_scene || !bound || !tex[bound].mem) return;
+    load_matrix();
+    const float *v = cur(0), *q = cur(1), one = sqrtf(v[0] * v[0] + v[4] * v[4] + v[8] * v[8]);
+    const float hx = size * one * q[0] * vw * 0.5f, hy = size * one * q[5] * vh * 0.5f, back = 1 / yon;
+    for (int i = 0; i < n; i++) {
+        if (!(i & 3)) while (i + 4 <= n && !*(const uint32_t *)(used + i)) i += 4;
+        if (i >= n || !used[i]) continue;
+        float x, y, w; xform(pos + 3 * i, &x, &y, &w);
+        if (w <= near_w) continue;
+        float z = inverse(w), s = scale[i] * z, r = 1.42f * s * hx;
+        if (z < back) continue;
+        x *= z; y *= z;
+        if (r < 0.4f || x + r < cx0 || x - r > cx1 || y + r < cy0 || y - r > cy1) continue;
+        list[many].x = x; list[many].y = y; list[many].z = z; list[many].s = s; list[many].cut = y - r < cy0 || y + r > cy1; list[many++].i = i;
+    }
+    if (!many) return;
+    if (begin(true, 0, false, 6 * many) < 0) return;
+    const float us = tex[bound].us, vs = tex[bound].vs, u0 = uv[0] * us, v0 = uv[1] * vs, u1 = uv[4] * us, v1 = uv[5] * vs;
+    uint32_t *d = out, *const d0 = d; TV o[4] __attribute__((aligned(32))); int strips = 0;
+    for (int i = 0; i < 4; i++) { o[i].cmd = PVR_CMD_VERTEX; o[i].c2 = 0; }
+    o[0].u = o[1].u = u0; o[2].u = o[3].u = u1; o[0].v = o[2].v = v0; o[1].v = o[3].v = v1;        /* a strip: left above, left below, right above, right below */
+    for (int k = 0; k < many; k++) {
+        const int i = list[k].i; const float x = list[k].x, y = list[k].y; float c = list[k].s, s = 0;
+        int a = alpha[i] * 255.0f; if (a <= 0) continue; if (a > 255) a = 255;
+        if (rot[i] != 0) { fsincosr(rot[i], &s, &c); s *= list[k].s; c *= list[k].s; }
+        const float p = c + s, m = c - s, px = p * hx, py = p * hy, mx = m * hx, my = m * hy;
+        o[0].x = x - px; o[0].y = y - my; o[1].x = x - mx; o[1].y = y + py; o[2].x = x + mx; o[2].y = y - py; o[3].x = x + px; o[3].y = y + my;
+        o[0].z = o[1].z = o[2].z = o[3].z = list[k].z; o[0].c = o[1].c = o[2].c = o[3].c = (uint32_t)a << 24 | 0xffffff;
+        int cut = 0; if (list[k].cut) for (int j = 0; j < 4; j++) cut += sy * o[j].y < ey;
+        if (!cut) { d = vert(d, &o[0]); d = vert(d, &o[1]); d = vert(d, &o[2]); d = vert_last(d, &o[3]); strips++; continue; }
+        if (cut == 4) continue;
+        static const uint8_t round[4] = { 0, 1, 3, 2 }; TV f[6] __attribute__((aligned(32))); int g = 0;     /* over the border to the picture above or below */
+        for (int j = 0; j < 4; j++) {
+            const TV *b = &o[round[j]], *e = &o[round[(j + 1) & 3]]; float db = sy * b->y - ey, de = sy * e->y - ey;
+            if (db >= 0) f[g++] = *b;
+            if ((db >= 0) != (de >= 0)) { float t = db / (db - de); TV *w = &f[g++]; *w = *b; w->x += (e->x - b->x) * t; w->y += (e->y - b->y) * t; w->u += (e->u - b->u) * t; w->v += (e->v - b->v) * t; }
+        }
+        for (int j = 0; j < g; j++) { const TV *w = &f[j & 1 ? (j + 1) / 2 : j ? g - j / 2 : 0]; d = j == g - 1 ? vert_last(d, w) : vert(d, w); }
+        strips++;
+    }
+    dc_stats.tris += 2 * many;
+    spend((d - d0) / 8, strips); finish(d);
+}
+
 /* ------------------------------------------------------- the ground */
 /* A piece of the ground, 8 x 8 squares of 800 units. In the small pictures of three and four players those further
  * away have only 4 x 4; where such a piece begins the nearer one follows its edge, so there are no gaps. */
-void DC_GroundFrom(float x, float z, bool small) { eye_x = x; eye_z = z; coarse_ok = small; }
+void DC_GroundFrom(float x, float z, bool small) { eye_x = x; eye_z = z; coarse_ok = small; reach_ok = false; }
 static inline bool coarse(int row, int col) {
     float x = (col + 4) * 800.0f - eye_x, z = (row + 4) * 800.0f - eye_z;
     return coarse_ok && x * x + z * z > 11500.0f * 11500.0f;
@@ -575,7 +697,8 @@ void DC_DrawSuperTile(int row, int col, GLuint name) {
                     const float *pu = p[r * w + c], *pd = pu + 3 * w;
                     const float *pa[3] = { pd, pd + 3, pu }, *pb[3] = { pd + 3, pu + 3, pu }; const TV *ta[3] = { dl, dr, ul }, *tb[3] = { dr, ur, ul };
                     const float *qa[3] = { pu + 3, pu, pd }, *qb[3] = { pd + 3, pu + 3, pd }; const TV *sa[3] = { ur, ul, dl }, *sb[3] = { dr, ur, dl };
-                    if (fwd) { to = clipped(to, qa, sa); to = clipped(to, qb, sb); } else { to = clipped(to, pa, ta); to = clipped(to, pb, tb); }
+                    if (!(some & 1)) { if (fwd) { to = at_border(to, ur, ul, dl); to = at_border(to, dr, ur, dl); } else { to = at_border(to, dl, dr, ul); to = at_border(to, dr, ur, ul); } }
+                    else if (fwd) { to = clipped(to, qa, sa); to = clipped(to, qb, sb); } else { to = clipped(to, pa, ta); to = clipped(to, pb, tb); }
                     dc_stats.tris += 2;
                     continue;
                 }

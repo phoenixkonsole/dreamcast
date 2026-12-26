@@ -70,6 +70,8 @@ void DC_TexImage(const DC_Texture *);                   /* into the texture that
 int DC_BoxCodes(const float *view, const float *base, const float *box, int *some);
 void DC_GroundFrom(float x, float z, bool small);
 float DC_ViewScale(void);
+void DC_DrawBand(const float *pos, const float *rgba, int n);
+void DC_DrawParticles(const uint8_t *used, const float *pos, const float *scale, const float *rot, const float *alpha, const float *uv, int n, float size, float yon);
 void DC_DrawSuperTile(int row, int col, GLuint texture);
 #ifdef __cplusplus
 }

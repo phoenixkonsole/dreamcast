@@ -115,12 +115,54 @@ index 49e71b3..1caa8c1 100644
  
  
 diff --git a/Source/3D/Effects.c b/Source/3D/Effects.c
-index fc8166a..56c664b 100644
+index fc8166a..9da9045 100644
 --- a/Source/3D/Effects.c
 +++ b/Source/3D/Effects.c
-@@ -307,9 +307,9 @@ MOTriangleIndecies		*t;
+@@ -244,6 +244,7 @@ MOTriangleIndecies		*t;
+ 				/* INITIALIZE THE GROUP */
+ 
+ 			gParticleGroups[i]->type = def->type;						// set type
++			gParticleGroups[i]->around = (OGLBoundingBox) {.min = {1e9f,1e9f,1e9f}, .max = {-1e9f,-1e9f,-1e9f}};
+ 			for (p = 0; p < MAX_PARTICLES; p++)						// mark all unused
+ 				gParticleGroups[i]->isUsed[p] = false;
+ 
+@@ -270,15 +271,15 @@ MOTriangleIndecies		*t;
+ 
+ 			vertexArrayData.numPoints 		= 0;
+ 			vertexArrayData.numTriangles 	= 0;
+-			vertexArrayData.points 			= (OGLPoint3D *)AllocPtr(sizeof(OGLPoint3D) * MAX_PARTICLES * 4);
++			vertexArrayData.points 			= (OGLPoint3D *)AllocPtr(sizeof(OGLPoint3D) * 4);
+ 			vertexArrayData.normals 		= nil;
+-			vertexArrayData.uvs		 		= (OGLTextureCoord *)AllocPtr(sizeof(OGLTextureCoord) * MAX_PARTICLES * 4);
+-			vertexArrayData.colorsByte 		= (OGLColorRGBA_Byte *)AllocPtr(sizeof(OGLColorRGBA_Byte) * MAX_PARTICLES * 4);
++			vertexArrayData.uvs		 		= (OGLTextureCoord *)AllocPtr(sizeof(OGLTextureCoord) * 4);
++			vertexArrayData.colorsByte 		= (OGLColorRGBA_Byte *)AllocPtr(sizeof(OGLColorRGBA_Byte) * 4);
+ 			vertexArrayData.colorsFloat		= nil;
+-			vertexArrayData.triangles		= (MOTriangleIndecies *)AllocPtr(sizeof(MOTriangleIndecies) * MAX_PARTICLES * 2);
++			vertexArrayData.triangles		= (MOTriangleIndecies *)AllocPtr(sizeof(MOTriangleIndecies) * 2);
+ 
+-			vertexArrayData.pointCapacity	= MAX_PARTICLES * 4;
+-			vertexArrayData.triangleCapacity= MAX_PARTICLES * 2;
++			vertexArrayData.pointCapacity	= 4;
++			vertexArrayData.triangleCapacity= 2;
+ 
+ 					/* GET ATLAS SLICE */
+ 
+@@ -287,7 +288,7 @@ MOTriangleIndecies		*t;
+ 					/* INIT UV ARRAYS */
+ 
+ 			uv = vertexArrayData.uvs;
+-			for (j=0; j < (MAX_PARTICLES*4); j+=4)
++			for (j=0; j < (4); j+=4)
+ 			{
+ 				uv[j+0].u = glyph->u1;				// upper left
+ 				uv[j+0].v = glyph->v1;
+@@ -305,11 +306,11 @@ MOTriangleIndecies		*t;
+ 					/* INIT TRIANGLE ARRAYS */
+ 
  			t = vertexArrayData.triangles;
- 			for (j = k = 0; j < (MAX_PARTICLES*2); j+=2, k+=4)
+-			for (j = k = 0; j < (MAX_PARTICLES*2); j+=2, k+=4)
++			for (j = k = 0; j < (2); j+=2, k+=4)
  			{
 -				t[j].vertexIndices[0] = k;							// triangle A
 -				t[j].vertexIndices[1] = k+1;
@@ -131,58 +173,116 @@ index fc8166a..56c664b 100644
  
  				t[j+1].vertexIndices[0] = k;							// triangle B
  				t[j+1].vertexIndices[1] = k+2;
-@@ -575,14 +575,17 @@ OGLVector3D	*delta;
+@@ -339,6 +340,16 @@ MOTriangleIndecies		*t;
+ // Returns true if particle group was invalid or is full.
+ //
+ 
++static inline void IncludeParticle(OGLBoundingBox *b, const OGLPoint3D *c, float r)
++{
++	if (c->x - r < b->min.x) b->min.x = c->x - r;
++	if (c->x + r > b->max.x) b->max.x = c->x + r;
++	if (c->y - r < b->min.y) b->min.y = c->y - r;
++	if (c->y + r > b->max.y) b->max.y = c->y + r;
++	if (c->z - r < b->min.z) b->min.z = c->z - r;
++	if (c->z + r > b->max.z) b->max.z = c->z + r;
++}
++
+ Boolean AddParticleToGroup(NewParticleDefType *def)
+ {
+ short	p,group;
+@@ -354,6 +365,12 @@ short	p,group;
+ 	}
+ 
+ 
++			/* DREAMCAST: SMALL PICTURES DO WITH HALF OF THEM */
++
++	static Boolean other;
++	if (gNumSplitScreenPanes > 2 && (other = !other))
++		return(false);
++
+ 			/* SCAN FOR FREE SLOT */
+ 
+ 	for (p = 0; p < MAX_PARTICLES; p++)
+@@ -376,6 +393,7 @@ got_it:
+ 	gParticleGroups[group]->rotZ[p] = def->rotZ;
+ 	gParticleGroups[group]->rotDZ[p] = def->rotDZ;
+ 	gParticleGroups[group]->isUsed[p] = true;
++	IncludeParticle(&gParticleGroups[group]->around, def->where, def->scale * gParticleGroups[group]->baseScale * 1.8f);
+ 
+ 	return(false);
+ }
+@@ -406,8 +424,14 @@ OGLVector3D	*delta;
+ 			flags 		= gParticleGroups[i]->flags;
+ 
+ 			n = 0;															// init counter
++			gParticleGroups[i]->around = (OGLBoundingBox) {.min = {1e9f,1e9f,1e9f}, .max = {-1e9f,-1e9f,-1e9f}};
+ 			for (p = 0; p < MAX_PARTICLES; p++)
+ 			{
++				if (!(p & 3))												// DREAMCAST: over free places four at a time
++					while (p + 4 <= MAX_PARTICLES && !*(const uint32_t *) &gParticleGroups[i]->isUsed[p])
++						p += 4;
++				if (p >= MAX_PARTICLES)
++					break;
+ 				if (!gParticleGroups[i]->isUsed[p])							// make sure this particle is used
+ 					continue;
+ 
+@@ -556,6 +580,8 @@ OGLVector3D	*delta;
+ 				gParticleGroups[i]->alpha[p] -= fadeRate * fps;				// fade it
+ 				if (gParticleGroups[i]->alpha[p] <= 0.0f)					// see if gone
+ 					gParticleGroups[i]->isUsed[p] = false;
++				if (gParticleGroups[i]->isUsed[p])
++					IncludeParticle(&gParticleGroups[i]->around, coord, gParticleGroups[i]->scale[p] * baseScale * 1.8f);
+ 
+ 
+ 			}
+@@ -575,14 +601,7 @@ OGLVector3D	*delta;
  
  static void DrawParticleGroup(ObjNode *theNode)
  {
 -float				scale,baseScale;
 -long				g,p,n,i;
-+float				baseScale;
-+long				g,p,n;
- OGLColorRGBA_Byte	*vertexColors;
- MOVertexArrayData	*geoData;
+-OGLColorRGBA_Byte	*vertexColors;
+-MOVertexArrayData	*geoData;
 -OGLPoint3D		v[4],*camCoords,*coord;
 -OGLMatrix4x4	m;
 -static const OGLVector3D up = {0,1,0};
 -OGLBoundingBox	bbox;
-+const OGLPoint3D	*camCoords,*coord;
-+const float			*f = gLocalToFrustumMatrix.value;
-+float				yon = gGameView->yon;
 +Boolean				few = gNumSplitScreenPanes > 2;
-+float				reachW = sqrtf(f[M30]*f[M30] + f[M31]*f[M31] + f[M32]*f[M32]);
-+float				reachX = reachW + sqrtf(f[M00]*f[M00] + f[M01]*f[M01] + f[M02]*f[M02]);
-+float				reachY = reachW + sqrtf(f[M10]*f[M10] + f[M11]*f[M11] + f[M12]*f[M12]);
  
  				/* SETUP ENVIRONTMENT */
  
-@@ -595,9 +598,6 @@ OGLBoundingBox	bbox;
+@@ -591,127 +610,22 @@ OGLBoundingBox	bbox;
+ 	glEnable(GL_BLEND);
+ 	glColor4f(1,1,1,1);										// full white & alpha to start with
  
- 	for (g = 0; g < MAX_PARTICLE_GROUPS; g++)
+-	camCoords = &gGameView->cameraPlacement[gCurrentSplitScreenPane].cameraLocation;
+-
+-	for (g = 0; g < MAX_PARTICLE_GROUPS; g++)
++	for (int g = 0; g < MAX_PARTICLE_GROUPS; g++)
  	{
 -		float	minX,minY,minZ,maxX,maxY,maxZ;
 -		int		temp;
 -
- 		if (gParticleGroups[g])
- 		{
- 			geoData = &gParticleGroups[g]->geometryObj->objectData;			// get pointer to geometry object data
-@@ -608,83 +608,60 @@ OGLBoundingBox	bbox;
- 					/* ADD ALL PARTICLES TO TRIMESH */
- 					/********************************/
- 
+-		if (gParticleGroups[g])
+-		{
+-			geoData = &gParticleGroups[g]->geometryObj->objectData;			// get pointer to geometry object data
+-			vertexColors = geoData->colorsByte;								// get pointer to vertex color array
+-			baseScale = gParticleGroups[g]->baseScale;						// get base scale
+-
+-					/********************************/
+-					/* ADD ALL PARTICLES TO TRIMESH */
+-					/********************************/
+-
 -			minX = minY = minZ = 100000000;									// init bbox
 -			maxX = maxY = maxZ = -minX;
-+			const ParticleGroupType	*group = gParticleGroups[g];
- 
- 			for (p = n = 0; p < MAX_PARTICLES; p++)
- 			{
+-
+-			for (p = n = 0; p < MAX_PARTICLES; p++)
+-			{
 -				float			rot;
 -
 -				if (!gParticleGroups[g]->isUsed[p])							// make sure this particle is used
-+				if (!group->isUsed[p])										// make sure this particle is used
-+					continue;
-+				if (few && (p & 1))											// DREAMCAST: small pictures do with half of them
- 					continue;
- 
+-					continue;
+-
 -					/* TRANSFORM THIS PARTICLE'S VERTICES & ADD TO TRIMESH */
 -
 -				coord = &gParticleGroups[g]->coord[p];
@@ -218,38 +318,14 @@ index fc8166a..56c664b 100644
 -				v[3].z = 0;
 -
 -						/* TRANSFORM VERTS TO FINAL POSITION */
-+					/* DREAMCAST: SKIP IT IF THIS PICTURE DOESN'T SHOW IT */
- 
+-
 -				OGLPoint3D_TransformArray(&v[0], &m, &geoData->points[n*4], 4);
-+				coord = &group->coord[p];
-+				float cx = coord->x, cy = coord->y, cz = coord->z;
-+				float size = group->scale[p] * baseScale;
-+				if (few)
-+					size *= 1.2f;
-+				float hW = cx * f[M30] + cy * f[M31] + cz * f[M32] + f[M33];
-+				float reach = size * 1.5f;
-+				if (hW < -reach || hW - reach > yon)
-+					continue;
-+				float hX = cx * f[M00] + cy * f[M01] + cz * f[M02] + f[M03];
-+				if (fabsf(hX) > hW + reach * reachX)
-+					continue;
-+				float hY = cx * f[M10] + cy * f[M11] + cz * f[M12] + f[M13];
-+				if (fabsf(hY) > hW + reach * reachY)
-+					continue;
- 
-+					/* ITS FOUR CORNERS: UP IS ALWAYS UP, ACROSS IS SQUARE TO THE CAMERA */
- 
+-
+-
 -							/* UPDATE BBOX */
-+				float lx = cx - camCoords->x, ly = cy - camCoords->y, lz = cz - camCoords->z;
-+				float len = lx*lx + ly*ly + lz*lz;
-+				len = len > EPS ? 1.0f / sqrtf(len) : 0.0f;
-+				lx *= len;
-+				lz *= len;
- 
+-
 -				for (i = 0; i < 4; i++)
-+				float c = size, s = 0;
-+				if (group->rotZ[p] != 0.0f)
- 				{
+-				{
 -					if (geoData->points[n*4+i].x < minX)
 -						minX = geoData->points[n*4+i].x;
 -					if (geoData->points[n*4+i].x > maxX)
@@ -262,19 +338,10 @@ index fc8166a..56c664b 100644
 -						minZ = geoData->points[n*4+i].z;
 -					if (geoData->points[n*4+i].z > maxZ)
 -						maxZ = geoData->points[n*4+i].z;
-+					c = cosf(group->rotZ[p]) * size;
-+					s = sinf(group->rotZ[p]) * size;
- 				}
-+				float a = c + s, b = c - s;
-+
-+				OGLPoint3D	*v = &geoData->points[n*4];
-+				v[0].x = cx - a * lz;	v[0].y = cy + b;	v[0].z = cz + a * lx;
-+				v[1].x = cx - b * lz;	v[1].y = cy - a;	v[1].z = cz + b * lx;
-+				v[2].x = cx + a * lz;	v[2].y = cy - b;	v[2].z = cz - a * lx;
-+				v[3].x = cx + b * lz;	v[3].y = cy + a;	v[3].z = cz - b * lx;
- 
- 					/* UPDATE COLOR/TRANSPARENCY */
- 
+-				}
+-
+-					/* UPDATE COLOR/TRANSPARENCY */
+-
 -				temp = n*4;
 -				for (i = temp; i < (temp+4); i++)
 -				{
@@ -283,27 +350,48 @@ index fc8166a..56c664b 100644
 -					vertexColors[i].b = 0xff;
 -					vertexColors[i].a = gParticleGroups[g]->alpha[p] * 255.0f;		// set transparency alpha
 -				}
-+				OGLColorRGBA_Byte	color = {0xff, 0xff, 0xff, group->alpha[p] * 255.0f};
-+				OGLColorRGBA_Byte	*col = &vertexColors[n*4];
-+				col[0] = col[1] = col[2] = col[3] = color;
- 
- 				n++;											// inc particle count
- 			}
-@@ -697,14 +674,6 @@ OGLBoundingBox	bbox;
- 			geoData->numTriangles = n*2;
- 			geoData->numPoints = n*4;
- 
+-
+-				n++;											// inc particle count
+-			}
+-
+-			if (n == 0)											// if no particles, then skip
+-				continue;
+-
+-				/* UPDATE FINAL VALUES */
+-
+-			geoData->numTriangles = n*2;
+-			geoData->numPoints = n*4;
+-
 -			bbox.min.x = minX;									// build bbox for culling test
 -			bbox.min.y = minY;
 -			bbox.min.z = minZ;
 -			bbox.max.x = maxX;
 -			bbox.max.y = maxY;
 -			bbox.max.z = maxZ;
--
--			if (OGL_IsBBoxVisible(&bbox))						// do cull test on it
- 			{
- 					/* DRAW IT */
++		const ParticleGroupType	*group = gParticleGroups[g];
++		if (!group || group->around.min.x > group->around.max.x)
++			continue;
++		if (DC_BoxCodes(gLocalToFrustumMatrix.value, nil, &group->around.min.x, nil))
++			continue;
  
+-			if (OGL_IsBBoxVisible(&bbox))						// do cull test on it
+-			{
+-					/* DRAW IT */
++			/* DREAMCAST: NO MESH, THE SQUARES GO STRAIGHT TO THE CHIP */
+ 
+-				glBlendFunc(gParticleGroups[g]->srcBlend, gParticleGroups[g]->dstBlend);		// set blending mode
+-				MO_DrawObject(gParticleGroups[g]->geometryObj);									// draw geometry
+-			}
+-		}
++		const MOVertexArrayData	*geoData = &group->geometryObj->objectData;
++		MO_DrawMaterial(geoData->materials[0]);
++		glEnable(GL_BLEND);
++		glBlendFunc(group->srcBlend, group->dstBlend);
++		DC_DrawParticles(group->isUsed, &group->coord[0].x, group->scale, group->rotZ, group->alpha, &geoData->uvs[0].u,
++						MAX_PARTICLES, group->baseScale * (few ? 1.2f : 1.0f), gGameView->yon);
+ 	}
+ 
+ 			/* RESTORE MODES */
 diff --git a/Source/3D/MetaObjects.c b/Source/3D/MetaObjects.c
 index d5183ea..0941eca 100644
 --- a/Source/3D/MetaObjects.c
@@ -656,6 +744,18 @@ index 58e0129..52f5554 100644
  		{
  
  				/* GET TEXTURE INFO */
+diff --git a/Source/Headers/effects.h b/Source/Headers/effects.h
+index 57f4d59..66fe95e 100644
+--- a/Source/Headers/effects.h
++++ b/Source/Headers/effects.h
+@@ -40,6 +40,7 @@ typedef struct
+ 	OGLVector3D		delta[MAX_PARTICLES];
+ 
+ 	MOVertexArrayObject	*geometryObj;
++	OGLBoundingBox	around;						// DREAMCAST
+ 
+ }ParticleGroupType;
+ 
 diff --git a/Source/Headers/metaobjects.h b/Source/Headers/metaobjects.h
 index 5cbafd1..17f89c7 100644
 --- a/Source/Headers/metaobjects.h
@@ -693,6 +793,64 @@ index d74712f..5e8a9cf 100644
 +	OGLPoint3D		*skin[MAX_DECOMPOSED_TRIMESHES];	// points, then normals
 +
  }SkeletonObjDataType;
+ 
+ 
+diff --git a/Source/Player/SkidMarks.c b/Source/Player/SkidMarks.c
+index a709336..4f41cd9 100644
+--- a/Source/Player/SkidMarks.c
++++ b/Source/Player/SkidMarks.c
+@@ -250,7 +250,7 @@ static const OGLVector3D up = {0,1,0};
+ 
+ void DrawSkidMarks(void)
+ {
+-int		i,j,n;
++int		i;
+ 
+ 	OGL_PushState();
+ 
+@@ -272,43 +272,7 @@ int		i,j,n;
+ 		if (gSkidMarks[i].numSegments < 2)					// takes at least 2 segments to draw something
+ 			continue;
+ 
+-		glBegin(GL_QUADS);
+-
+-			/* DRAW EACH SEGMENT */
+-
+-		n = gSkidMarks[i].numSegments-1;
+-		for (j = 0; j < n; j++)
+-		{
+-			OGLPoint3D	*p1, *p2;
+-			float		a1,a2,r1,g1,b1,r2,g2,b2;
+-
+-			a1 = gSkidMarks[i].color[j].a;					// get alpha fade here
+-			a2 = gSkidMarks[i].color[j+1].a;
+-
+-			r1 = gSkidMarks[i].color[j].r;					// get rgb color
+-			r2 = gSkidMarks[i].color[j+1].r;
+-			g1 = gSkidMarks[i].color[j].g;
+-			g2 = gSkidMarks[i].color[j+1].g;
+-			b1 = gSkidMarks[i].color[j].b;
+-			b2 = gSkidMarks[i].color[j+1].b;
+-
+-			if ((a1 <= 0.0f) && (a2 <= 0.0f))				// if faded out, then skip segment
+-				continue;
+-
+-			p1 = &gSkidMarks[i].points[j][0];
+-			p2 = &gSkidMarks[i].points[j+1][1];
+-
+-			glColor4f(r1,g1,b1,a1);	glVertex3f(p1->x, p1->y, p1->z);
+-			p1++;
+-			glColor4f(r1,g1,b1,a1);	glVertex3f(p1->x, p1->y, p1->z);
+-
+-			glColor4f(r2,g2,b2,a2);	glVertex3f(p2->x, p2->y, p2->z);
+-			p2--;
+-			glColor4f(r2,g2,b2,a2);	glVertex3f(p2->x, p2->y, p2->z);
+-		}
+-
+-		glEnd();
+-
++		DC_DrawBand(&gSkidMarks[i].points[0][0].x, &gSkidMarks[i].color[0].r, gSkidMarks[i].numSegments);	// DREAMCAST
+ 	}
  
  
 diff --git a/Source/Screens/LocalGather.c b/Source/Screens/LocalGather.c

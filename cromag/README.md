@@ -49,7 +49,8 @@ Speichers nicht nachbildet.
 - Alle 17 Strecken und Arenen laden und laufen mit vier Spielern. Ein ganzes Rennen über drei Runden mit vier
   Autopiloten lief bis zur Siegerwertung durch.
 - Bildrate in Flycast: allein und zu zweit meist 55 bis 60, zu dritt etwa ebenso (beides auf der Wüstenstrecke
-  gemessen), zu viert je nach Strecke 20 bis 45 Bilder pro Sekunde.
+  gemessen), zu viert je nach Strecke im Mittel 40 bis 60, bei viel
+  Betrieb auch 30 Bilder pro Sekunde.
 - Zu dritt und zu viert ist die Sicht etwas kürzer, ferner Boden gröber und Rauch sparsamer. Der Grafikchip kann je Bild
   nur eine feste Menge Dreiecke speichern. Reicht sie nicht, kommt die Sichtgrenze näher.
 - Texturen sind kleiner und komprimiert, die Strecken dadurch weicher als am PC.
