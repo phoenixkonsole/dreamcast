@@ -25,6 +25,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [The Dark Mod](docs/THE_DARK_MOD.md) | freies Schleichspiel, eine Mission je Image |
 | [Medal of Honor: Allied Assault](mohaa/README.md) | die Mission der freien Demo |
 | [Return to Castle Wolfenstein](rtcw/README.md) | die ersten Level aus der freien Demo |
+| [Wolfenstein: Enemy Territory](et/README.md) | das kostenlose Spiel mit geteiltem Bildschirm für bis zu vier Spieler |
 | [Serious Sam: The First Encounter](sam/README.md) | mit der Demo oder der eigenen Kopie |
 | [Descent 3](docs/DESCENT3.md) | der Level der freien Demo, dazu ein Netzwerkspiel |
 | [Command & Conquer: Renegade](renegade/README.md) | eine Karte der freien Demo mit Bots |
