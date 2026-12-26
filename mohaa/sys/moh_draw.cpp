@@ -3,6 +3,7 @@
 // multiplied layer in the blended list ("destination times two").
 #include "moh_draw.h"
 #include "moh_disc.h"
+#include <initializer_list>
 #include <kos.h>
 #include <dc/pvr.h>
 #include <dc/matrix.h>

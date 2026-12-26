@@ -1,6 +1,7 @@
 // PC test of the game logic: loads a map, runs it and reports memory and entities.
 //   mohgame FRAMES [+set name value ...] +map m3l3
-// MOH_PLAYERS=4: so many players against each other (g_gametype above 0).
+// MOH_PLAYERS=4: so many players against each other (g_gametype above 0, sv_maxclients 4).
+// MOH_SIDE=allies: all of them on this side, for data without figures of the other one.
 #include "../../engine/mohaa/code/qcommon/q_shared.h"
 #include "../../engine/mohaa/code/qcommon/qcommon.h"
 #include "../../engine/mohaa/code/server/server.h"
@@ -19,6 +20,7 @@ int main(int argc, char **argv) {
     int frames = argc > 1 ? atoi(argv[1]) : 100;
     for (int i = 2; i < argc; ++i) { Q_strcat(line, sizeof(line), argv[i]); Q_strcat(line, sizeof(line), " "); }
     const int players = getenv("MOH_PLAYERS") ? atoi(getenv("MOH_PLAYERS")) : 1;
+    const char *side = getenv("MOH_SIDE");
     FILE *walk = getenv("MOH_WALK") ? fopen(getenv("MOH_WALK"), "r") : nullptr;     // moh_walk.h
     MOH_testClock = 0;
     srand(1);
@@ -28,10 +30,11 @@ int main(int argc, char **argv) {
     NET_Init();
     for (int i = 0; i < frames; ++i) {
         Com_Frame();
+        if (i > 2 && sv.state == SS_DEAD) { printf("[moh] Error: the server stopped at frame %d\n", i); fflush(stdout); _exit(1); }
         if (i == 2) for (int n = 0; n < players; ++n) printf("[moh] player joined: %d\n", playJoin());
         if (players > 1 && i > 20) {
             for (int n = 0; n < players; ++n) {
-                if (i == 30) playSay(n, n & 1 ? "join_team axis" : "join_team allies");
+                if (i == 30) playSay(n, side ? va("join_team %s", side) : n & 1 ? "join_team axis" : "join_team allies");
                 if (i == 40) playSay(n, n & 1 ? "primarydmweapon smg" : "primarydmweapon rifle");
                 playMove(n, walkOther(n, 0.05f), svs.time);
             }
