@@ -566,6 +566,9 @@ int main() {
         if (game.prologue() && game.screen == Game::PLAY && game.stage != stage) printf("[pilot] Abschnitt %d, Leben %d, Rumpf %d\n", stage = game.stage, int(game.me.health), int(game.heli.hull));
         if (game.goal != goal) printf("[pilot] Ziel %d, Leben %d\n", goal = game.goal, int(game.me.health));
         static int vale = -1, done = 0;
+#ifdef ETAPPE                           // gleich an einen Abschnitt von Kapitel 2
+        if (vale < 0 && game.act == Game::VALLEY && game.screen == Game::PLAY) game.beginValley(valley::Stage(ETAPPE));
+#endif
         if (game.act == Game::VALLEY && game.screen == Game::PLAY && game.vale != vale) printf("[pilot] Tal %d, Leben %d, Pfeile %d\n", vale = game.vale, int(game.me.health), game.me.arrows);
         if (game.screen == Game::OUTRO && done != game.chapter) printf("[pilot] Kapitel %d geschafft, %d Neustarts\n", done = game.chapter, game.deaths);
         if (PILOT == 1 && vale > 0) { printf("[pilot] Kapitel 2 läuft\n"); return 0; }
@@ -586,6 +589,13 @@ int main() {
         if (gfx::stats.buildUs > worst) worst = gfx::stats.buildUs;
         if (unsigned(gfx::stats.vertices) > most) most = gfx::stats.vertices;
         lost += gfx::stats.dropped;
+#ifdef PILOT
+        static int told = 0;
+        if (gfx::stats.vertices > 29500 && ++told % 5 == 1) {
+            const unsigned *q = gfx::stats.points;
+            printf("[voll] Pflanzen %u, Boden %u, Modelle %u, Himmel %u, Figuren %u, Rest %u, Stufe %.2f\n", q[1], q[2], q[3], q[4], q[5], q[6], double(gfx::ease));
+        }
+#endif
         if (++frames == 300) {
             printf("[spaltzeit] %u us je Bild, Zeichnen %u (max %u), Logik %u, höchstens %u Eckpunkte, %u verworfen\n", unsigned((now - since) / 300), cpu / 300, worst, logic / 300, most, lost);
             most = lost = frames = cpu = worst = logic = 0;

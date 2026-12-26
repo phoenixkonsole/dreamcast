@@ -123,12 +123,17 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 ## Stand und Messung
 
 Flycast (`shots.py` und `make pilot`): fester Takt von 30 Bildern pro Sekunde.
-Die CPU braucht in den 45 Ansichten je Bild im Mittel höchstens 23 ms von
-33 ms. Am teuersten ist die Bucht mit Whitlock, Ruiz und drei Raptoren zugleich
-(Mittel 22,6 ms, 31.700 Eckpunkte), im Vorspiel das brennende Dorf (17,7 ms).
-Der Testspieler hält im ganzen Spiel im Mittel 30 Bilder, höchstens 29 ms je
-Bild; nur ein Abschnitt gegen Ende des Vorspiels enthält eine Spitze von
-37,6 ms. Frei bleiben 0,24 MB Texturspeicher.
+Zeichnen braucht in den festen Ansichten im Mittel höchstens 24 ms von 33 ms in
+der Bucht und 26 ms in Kapitel 2 (Überfall der Jäger). Beim Testspieler liegt
+das teuerste Bild in Kapitel 2 bei 30,9 ms (Hohepriester mit gerufenen
+Kriegern), in Vorspiel und Kapitel 1 bei 33,6 ms (Absturz); dazu kommt die Logik
+mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
+lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
+Kapitel 2 0,54 MB.
+
+Alle Eckpunkte eines Bildes müssen in 1 MB passen, rund 32.700 Stück. Wird es
+eng, rücken die Detailstufen näher heran (`ease` in `render.cpp`), und 1.200
+bleiben für die Anzeige frei. „verworfen“ im Protokoll muss 0 sein.
 Flycast bildet Cache, Speicherzugriffe und Füllrate nur ungefähr ab. Auf
 echter Hardware ist noch nichts gemessen; dort kann das Bild unter 30 fallen,
 am ehesten vor großen Bränden, weil sich dort viele durchsichtige Flammen

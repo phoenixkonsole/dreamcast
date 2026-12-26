@@ -470,7 +470,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     }
     static const char ids[24] = {};
     if (!m.ride && !m.pinned && flat(at, gfx::camera) < 40) ground(enemy ? static_cast<const void *>(&m) : &ids[int(m.who)], at, k, flatForward, {-s, c, 0}, sitting || lying ? .8f : .45f, .45f, m.fall * m.side * -1.3f);
-    const int level = far < (native ? 4 : enemy ? 5 : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
+    const int level = far < (native ? 3 : enemy ? 5 : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
     const bool ahead = gfx::inFront(at + Vec{0, 0, still ? .5f : .9f}, 1.6f);
     const int kin = int(reinterpret_cast<uintptr_t>(&m) / sizeof(Soldier) & 1);
     gfx::skin(high ? M_PRIEST : native ? Mat(M_WARRIOR + kin) : enemy ? M_ENEMY : m.who == RUIZ ? M_RUIZ : M_SOLDIER, model, enemy && far > 28 ? 3 : level, k.pose, light, ahead);

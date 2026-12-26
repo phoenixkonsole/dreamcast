@@ -1960,7 +1960,7 @@ void frame(const Game &g) {
     stats.part[SEND] = unsigned(timer_us_gettime64() - ready);
     stats.buildUs = unsigned(built - begin + (timer_us_gettime64() - ready));
     stats.waitUs = unsigned(ready - built);
-    if (adapt) ease = clamp(ease + (stats.buildUs > 28000 || stats.vertices > 28500 ? stats.vertices > 30500 ? -.15f : -.05f : stats.buildUs < 23000 && stats.vertices < 25500 ? .01f : 0), .5f, 1);
+    if (adapt) ease = clamp(ease + (stats.buildUs > 28000 || stats.vertices > 28500 ? stats.vertices > 30500 ? -.15f : -.05f : stats.buildUs < 23000 && stats.vertices < 25500 ? .01f : 0), .35f, 1);
 }
 
 static const char *const TEXTURES[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "ruiz", "rifle", "billboard", "smoke", "glow", "rift", "font", "foliage2", "shadow", "enemy", "hands", "things", "m60", "ak", "fire", "stone", "warrior", "warrior2", "priest",
