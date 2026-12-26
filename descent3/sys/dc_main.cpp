@@ -45,6 +45,8 @@ int port_FreeMemory() {
 extern int test_Start(char **argv, int max);
 extern void test_Frame();
 
+extern int gr_Waiting, gr_Lost;
+
 // Once per picture: every few seconds a line for the test log.
 void dc_Frame() {
   dc_SaveFrame(false);
@@ -55,11 +57,12 @@ void dc_Frame() {
   const int64_t now = port_TimeUS();
   if (now - last < 5000000)
     return;
-  printf("[D3] frame %d, %d.%d fps, heap %d KB used, %d KB free, texture memory %d KB free, disc %u KB\n", frames,
+  printf("[D3] frame %d, %d.%d fps, heap %d KB used, %d KB free, texture memory %d KB free, disc %u KB, "
+         "%d KB of polygons wait, %d lost\n", frames,
          (int)((frames - lastFrames) * 1000000LL / (now - last)),
          (int)((frames - lastFrames) * 10000000LL / (now - last) % 10), mallinfo().uordblks / 1024,
          port_FreeMemory() / 1024, (int)(pvr_mem_available() / 1024),
-         pack_BytesRead / 1024);
+         pack_BytesRead / 1024, gr_Waiting / 1024, gr_Lost);
   last = now;
   lastFrames = frames;
 }
