@@ -141,7 +141,9 @@ struct Resource {
 	int			lastUsed;
 	pvr_ptr_t	base;		// textures: start of the code book
 	int			format;
-	short		side, grid;	// grid x grid pictures of a strip, 0: a plain one
+	short		side;
+	byte		grid;		// grid x grid pictures of a strip, 0: a plain one
+	mutable bool sharp;		// in a GUI: stays as it is
 };
 
 Container	mapFile, modelFile;
@@ -165,6 +167,7 @@ idStr		lampsOf;			// the map of lamps, without the segment
 int			frame, firstFrame;
 int			loadBudget;
 bool		missing;			// something did not get loaded in this frame
+int			videoWanted;		// bytes that found no place in the video memory
 
 unsigned HashName( const char *s ) {
 	unsigned h = 0x811C9DC5u;
@@ -268,10 +271,39 @@ bool DropOldest( void ) {
 	return true;
 }
 
+#ifdef DC_FRAMESTATS
+int			statNoVideo, statNoVideoSize;
+
+// what of the video memory the last two frames needed
+void ReportVideo() {
+	int bytes[2][2] = { }, num[2][2] = { };
+	for ( int pass = 0; pass < 2; pass++ ) {
+		const Resource *list = pass ? textures : blobs;
+		for ( int i = 0; i < ( pass ? MAX_TEXTURES : MAX_BLOBS ); i++ ) {
+			if ( list[i].mem ) {
+				const int old = list[i].lastUsed < frame - 2;
+				bytes[pass][old] += list[i].size;
+				num[pass][old]++;
+			}
+		}
+	}
+	common->Printf( "[STATS] video: geometry %d KB (%d) and %d KB (%d) unused, textures %d KB (%d) and %d KB (%d) unused, %d KB free, %d times none for the last %d bytes\n",
+		bytes[0][0] >> 10, num[0][0], bytes[0][1] >> 10, num[0][1], bytes[1][0] >> 10, num[1][0], bytes[1][1] >> 10, num[1][1],
+		(int)( pvr_mem_available() >> 10 ), statNoVideo, statNoVideoSize );
+	statNoVideo = 0;
+}
+#endif
+
 pvr_ptr_t AllocVideo( int size ) {
 	pvr_ptr_t mem;
 	while ( !( mem = pvr_mem_malloc( size ) ) && DropOldest() ) {
 	}
+#ifdef DC_FRAMESTATS
+	if ( !mem ) {
+		statNoVideo++;
+		statNoVideoSize = size;
+	}
+#endif
 	return mem;
 }
 
@@ -346,6 +378,7 @@ const byte *Blob( Container &c, unsigned hash ) {
 		loadBudget -= e->size;
 		pvr_ptr_t mem = AllocVideo( e->size );
 		if ( !mem ) {
+			videoWanted += e->size;
 			missing = true;
 			return NULL;
 		}
@@ -394,6 +427,7 @@ Resource *Texture( unsigned offset ) {
 		loadBudget -= size;
 		pvr_ptr_t mem = AllocVideo( size );
 		if ( !mem ) {
+			videoWanted += size;
 			missing = true;
 			return NULL;
 		}
@@ -413,6 +447,47 @@ Resource *Texture( unsigned offset ) {
 	}
 	r->lastUsed = frame;
 	return r->mem ? r : NULL;
+}
+
+// All that is in the video memory is in view and something still found no
+// place, as in the hangar with two players: the largest textures lose their
+// finest level. It is the last one in memory, nothing comes from the disc.
+bool ShrinkTextures( int wanted ) {
+	bool any = false;
+	pvr_wait_render_done();
+	for ( int turns = 0; wanted > 0 && turns < 16; turns++ ) {
+		Resource *r = NULL;
+		for ( Resource &t : textures ) {
+			if ( t.mem && !t.sharp && !t.grid && t.side >= 128 && ( t.format & ( 3u << 30 ) ) == ( 3u << 30 ) && ( !r || t.size > r->size ) ) {
+				r = &t;
+			}
+		}
+		if ( !r ) {
+			break;
+		}
+		const int side = r->side / 2, unused = (byte *)r->mem - (byte *)r->base;
+		const int size = ( 2048 - unused + side * side / 3 + 1 + 31 ) & ~31;
+		byte *copy = size < r->size ? (byte *)Mem_Alloc16( size ) : NULL;
+		if ( !copy ) {
+			break;
+		}
+		dcache_inval_range( (uintptr_t)Cached( r->mem ), size );
+		memcpy( copy, Cached( r->mem ), size );
+		pvr_mem_free( r->mem );
+		r->mem = pvr_mem_malloc( size );
+		if ( r->mem ) {
+			pvr_txr_load( copy, r->mem, size );
+			wanted -= r->size - size;
+			r->base = (byte *)r->mem - unused;
+			r->side = side;
+			r->size = size;
+		} else {
+			memset( r, 0, sizeof( *r ) );
+		}
+		Mem_Free16( copy );
+		any = true;
+	}
+	return any;
 }
 
 // stands in for a texture that is still on the disc
@@ -696,7 +771,11 @@ const int	MAX_FOGS = 8;
 Fog			fogs[MAX_FOGS * 2];		// of the map, then of the room with the sky
 int			firstFog, numFogs;		// those that count now: from .. to
 const Fog *	fog;					// of what is drawn now
-enum { FOG_OVER, FOG_WEAKER, FOG_WHITE } fogMode;
+enum { FOG_OVER, FOG_WEAKER, FOG_WHITE, FOG_BLENDED } fogMode;	// BLENDED: by the PVR
+// The PVR blends the fog over a surface itself, from the alpha of the second
+// colour, in one colour for the whole picture. Others are mixed by the CPU.
+unsigned	blendedFog = ~0u;
+int			blendedSeen;			// frame
 idCVar r_dcFog( "r_dcFog", "1", CVAR_RENDERER | CVAR_BOOL, "draw fog lights" );
 
 // FogFraction() of Image_init.cpp: the part of the way that is in the fog
@@ -773,7 +852,16 @@ void FindFogs( const idRenderWorldLocal *world ) {
 		for ( int k = 0; k <= 64; k++ ) {
 			f.enter[k] = (byte)idMath::ClampInt( 0, 255, (int)( FogEnter( idMath::ClampFloat( -32.0f, 31.0f, viewer ), k - 32.0f ) * 255.0f ) );
 		}
+		if ( f.color == blendedFog ) {
+			blendedSeen = frame;
+		}
 		numFogs++;
+	}
+	// not at once: the PVR may still draw the other half or the last picture
+	if ( numFogs > firstFog && ( blendedFog == ~0u || blendedSeen < frame - 4 ) ) {
+		blendedFog = fogs[firstFog].color;
+		blendedSeen = frame;
+		pvr_fog_vertex_color( ( blendedFog >> 16 ) * ( 1.0f / 255.0f ), ( blendedFog >> 8 & 255 ) * ( 1.0f / 255.0f ), ( blendedFog & 255 ) * ( 1.0f / 255.0f ) );
 	}
 	if ( numFogs > firstFog && !fogTable[255] ) {
 		float left = 1.0f;
@@ -824,6 +912,16 @@ __attribute__( ( optimize( "O2" ) ) ) void FogCorners( Out *o, int n ) {
 	const float a = f.height[0], b = f.height[1], c = f.height[2], d = f.height[3], perUnit = f.perUnit;
 	const unsigned redBlue = fogMode == FOG_WHITE ? 0xff00ffu : f.color & 0xff00ffu, green = fogMode == FOG_WHITE ? 0xff00u : f.color & 0xff00u;
 	const byte *enter = f.enter;
+	if ( fogMode == FOG_BLENDED ) {
+		for ( ; n > 0; n--, o++ ) {
+			const float w = o->w;
+			int far = (int)( w * perUnit ), high = (int)( o->x * a + o->y * b + w * c + d );
+			far = far < 0 ? 0 : far > 255 ? 255 : far;
+			high = high < 0 ? 0 : high > 64 ? 64 : high;
+			o->flags = (unsigned)( fogTable[far] * enter[high] ) >> 8 << 24;
+		}
+		return;
+	}
 	for ( ; n > 0; n--, o++ ) {
 		const float w = o->w;
 		int far = (int)( w * perUnit ), high = (int)( o->x * a + o->y * b + w * c + d );
@@ -1061,23 +1159,60 @@ unsigned	chunkAlpha;
 bool		clampTexture;		// SubmitHeader: do not repeat it
 enum { NOT_LIT, LIT, LIT_RELIEF } litPass;		// LIT_RELIEF: times the alpha of the picture
 
+// A picture has a thousand of them, nearly all as in the last one.
+struct Header {
+	pvr_poly_hdr_t	hdr;
+	unsigned		texture, format, state;		// what it depends on; state 0: free
+	int				side;
+};
+Header		headers[256] __attribute__( ( aligned( 32 ) ) );
+
 bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 	const int mode = glow ? m.glowMode : m.mode;
 	const int flags = glow ? m.glowFlags : m.flags;
-	Resource *t = Texture( glow ? m.glow : m.texture );
-	pvr_poly_cxt_t ctx;
-	pvr_poly_hdr_t hdr;
-
+	const Resource *t = Texture( glow ? m.glow : m.texture );
+	pvr_ptr_t dark = NULL;
 	if ( !t ) {
 		if ( glow || mode != OPAQUE_MODE ) {
 			return false;
 		}
 		// Not loaded yet: dark for a few frames. Without a texture the light
 		// alone would show, nearly white.
-		pvr_ptr_t dark = DarkTexture();
+		dark = DarkTexture();
 		if ( !dark ) {
 			return false;
 		}
+	}
+	chunkAlpha = list == PVR_LIST_OP_POLY ? 0 : 0xff000000u;
+	twoSided = ( flags & TWOSIDED ) != 0;
+	bool culls = false;			// the PVR
+#ifdef DC_FRAMESTATS
+	if ( !r_dcCull.GetBool() && !twoSided ) {
+		twoSided = culls = true;
+	}
+#endif
+	const bool shaded = list == PVR_LIST_OP_POLY && shadowsOn && receivesShadow && !( flags & FULLBRIGHT );
+	const bool fogged = fog && !litPass;
+	if ( fogged ) {
+		fogMode = mode == ADD || mode == DARKEN || mode == GLASS ? FOG_WEAKER : mode == FILTER ? FOG_WHITE : fog->color == blendedFog ? FOG_BLENDED : FOG_OVER;
+	}
+	brightColor = mode == GLASS ? 0xff202c34u : flags & BLACK ? 0xff000000u : 0xffffffffu;
+
+	const unsigned texture = (unsigned)(uintptr_t)( t ? t->base : dark ), format = t ? t->format : 0;
+	const int side = t ? t->side : 8;
+	const unsigned state = 1u << 31 | list << 16 | mode << 12 | (int)litPass << 8 | ( fogged ? (int)fogMode + 1 : 0 ) << 4 | shaded << 3 | clampTexture << 2 | culls << 1;
+	Header &h = headers[( ( texture ^ state ^ state >> 13 ) * 2654435761u ) >> 24];
+	if ( h.state == state && h.texture == texture && h.format == format && h.side == side ) {
+		pvr_prim( &h.hdr, sizeof( h.hdr ) );
+		return true;
+	}
+	h.state = state;
+	h.texture = texture;
+	h.format = format;
+	h.side = side;
+
+	pvr_poly_cxt_t ctx;
+	if ( !t ) {
 		pvr_poly_cxt_txr( &ctx, list, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, 8, 8, dark, PVR_FILTER_NONE );
 	} else {
 		pvr_poly_cxt_txr( &ctx, list, t->format & ~( 1u << 31 ), t->side, t->side, t->base, PVR_FILTER_BILINEAR );
@@ -1086,21 +1221,13 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 	if ( clampTexture ) {
 		ctx.txr.uv_clamp = PVR_UVCLAMP_UV;
 	}
-	ctx.gen.culling = PVR_CULLING_NONE;		// what is turned away does not come this far
-	chunkAlpha = 0xff000000u;
+	// what is turned away does not come this far
+	ctx.gen.culling = culls ? PVR_CULLING_CCW : PVR_CULLING_NONE;
 	if ( list == PVR_LIST_OP_POLY ) {
 		ctx.gen.alpha = PVR_ALPHA_ENABLE;
 		ctx.txr.env = PVR_TXRENV_MODULATEALPHA;
-		chunkAlpha = 0;
 	}
-	twoSided = ( flags & TWOSIDED ) != 0;
-#ifdef DC_FRAMESTATS
-	if ( !r_dcCull.GetBool() && !twoSided ) {
-		twoSided = true;
-		ctx.gen.culling = PVR_CULLING_CCW;
-	}
-#endif
-	if ( list == PVR_LIST_OP_POLY && shadowsOn && receivesShadow && !( flags & FULLBRIGHT ) ) {
+	if ( shaded ) {
 		ctx.fmt.modifier = true;
 		ctx.gen.modifier_mode = false;		// darker inside of the volumes
 	}
@@ -1123,15 +1250,16 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 			ctx.blend.dst = PVR_BLEND_ONE;
 		}
 	}
-	if ( fog && !litPass ) {
-		fogMode = mode == ADD || mode == DARKEN || mode == GLASS ? FOG_WEAKER : mode == FILTER ? FOG_WHITE : FOG_OVER;
+	if ( fogged ) {
+		if ( fogMode == FOG_BLENDED ) {
+			ctx.gen.fog_type = PVR_FOG_VERTEX;
+		}
 		if ( fogMode != FOG_WEAKER ) {
 			ctx.gen.specular = PVR_SPECULAR_ENABLE;
 		}
 	}
-	brightColor = mode == GLASS ? 0xff202c34u : flags & BLACK ? 0xff000000u : 0xffffffffu;
-	pvr_poly_compile( &hdr, &ctx );
-	pvr_prim( &hdr, sizeof( hdr ) );
+	pvr_poly_compile( &h.hdr, &ctx );
+	pvr_prim( &h.hdr, sizeof( h.hdr ) );
 	return true;
 }
 
@@ -2763,10 +2891,11 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 }
 
 // Geometry of a static model that moved out of main memory: this header,
-// the vertices, 16 bit indexes. Not on the disc in this form, so it stays
+// the vertices, 16 bit indexes, the same as strips. Not on the disc in this form, so it stays
 // until the model is freed.
 struct VideoVertex { float xyz[3]; float st[2]; signed char normal[3]; byte pad; };
-struct VideoSurface { int numVerts, numIndexes; float bounds[6]; };
+struct VideoSurface { int numVerts, numIndexes; float bounds[6]; int stripped, strips, pad[6]; };	// so many indexes, where
+struct VideoPiece { unsigned short low, corners, bytes, indexes; };		// then strips like those of the map
 
 ID_INLINE void Corner3( const VideoVertex &v, Out &o, float *normal ) {
 	mat_trans_single3_nodiv_nomod( v.xyz[0], v.xyz[1], v.xyz[2], o.x, o.y, o.w );
@@ -2777,7 +2906,7 @@ ID_INLINE void Corner3( const VideoVertex &v, Out &o, float *normal ) {
 	normal[2] = v.normal[2] * ( 1.0f / 127.0f );
 	normal[3] = 0.0f;
 }
-static_assert( sizeof( VideoVertex ) == 24 && sizeof( VideoSurface ) == 32, "written in 32 byte blocks" );
+static_assert( sizeof( VideoVertex ) == 24 && sizeof( VideoSurface ) == 64, "written in 32 byte blocks" );
 
 struct VideoWriter {
 	byte		block[2048] __attribute__( ( aligned( 32 ) ) );
@@ -2803,19 +2932,153 @@ struct VideoWriter {
 	}
 };
 
+// Writes triangles with corners below MAX_CHUNK_VERTS as strips: the number of
+// corners, then these. Every other triangle is the other way round.
+class StripMaker {
+public:
+	int Make( const byte *triangles, int num, byte *out ) {
+		byte *const begin = out;
+		tris = triangles;
+		stamp = 0;
+		memset( heads, -1, sizeof( heads ) );
+		memset( used, 0, sizeof( used ) );
+		for ( int i = num * 3 - 1; i >= 0; i-- ) {
+			short &head = heads[Hash( tris[i], tris[Next( i )] )];
+			next[i] = head;
+			head = i;
+		}
+		for ( int i = 0; i < num; i++ ) {
+			if ( used[i] ) {
+				continue;
+			}
+			int most = 0, best = 0;
+			for ( int k = 0; k < 3; k++ ) {
+				const int n = Follow( i, k, NULL );
+				if ( n > most ) {
+					most = n;
+					best = k;
+				}
+			}
+			*out++ = (byte)most;
+			out += Follow( i, best, out );
+		}
+		return (int)( out - begin );
+	}
+
+	static const int MOST = 256;		// triangles
+
+private:
+	static int Next( int i ) {
+		return i % 3 == 2 ? i - 2 : i + 1;
+	}
+	static int Hash( int a, int b ) {
+		return ( a * 37 + b ) & 511;
+	}
+	bool Free( int t ) const {
+		return !used[t] && seen[t] != stamp;
+	}
+	// the length of the strip from corner k of a triangle, written if out is given
+	int Follow( int t, int k, byte *out ) {
+		if ( ++stamp == 1 ) {
+			memset( seen, 0, sizeof( seen ) );
+		}
+		const byte *c = tris + t * 3;
+		int a = c[k], b = c[( k + 1 ) % 3], last = c[( k + 2 ) % 3], n = 3;
+		if ( out ) {
+			out[0] = a;
+			out[1] = b;
+			out[2] = last;
+		}
+		for ( ;; ) {
+			seen[t] = stamp;
+			if ( out ) {
+				used[t] = 1;
+			}
+			a = b;
+			b = last;
+			if ( n == 255 ) {
+				break;
+			}
+			// the neighbour has this edge the other way round
+			const int from = n & 1 ? b : a, to = n & 1 ? a : b;
+			int i = heads[Hash( from, to )];
+			while ( i >= 0 && !( tris[i] == from && tris[Next( i )] == to && Free( i / 3 ) ) ) {
+				i = next[i];
+			}
+			if ( i < 0 ) {
+				break;
+			}
+			t = i / 3;
+			last = tris[Next( Next( i ) )];
+			if ( out ) {
+				out[n] = last;
+			}
+			n++;
+		}
+		return n;
+	}
+
+	const byte *	tris;
+	int				stamp;
+	short			heads[512], next[MOST * 3];
+	int				seen[MOST];
+	byte			used[MOST];
+};
+
+// The strips of a surface, *stripped: of so many indexes. NULL if its triangles
+// are too scattered. The caller frees it.
+byte *MakeStrips( const srfTriangles_t *tri, int *stripped, int *bytes ) {
+	static StripMaker maker;
+	static byte local[StripMaker::MOST * 3];
+	// at worst 4 bytes for a triangle, and one alone in its piece
+	byte *out = (byte *)Mem_Alloc( tri->numIndexes / 3 * ( 4 + sizeof( VideoPiece ) + 1 ) + 4 );
+	int at = 0, done = 0;
+	while ( done + 2 < tri->numIndexes ) {
+		const glIndex_t *from = tri->indexes + done;
+		int low = 0x7fffffff, high = -1, num = 0;
+		for ( ; done + num + 2 < tri->numIndexes && num < StripMaker::MOST * 3; num += 3 ) {
+			const int a = Min( low, (int)Min3( from[num], from[num + 1], from[num + 2] ) );
+			const int b = Max( high, (int)Max3( from[num], from[num + 1], from[num + 2] ) );
+			if ( b - a >= MAX_CHUNK_VERTS ) {
+				break;
+			}
+			low = a;
+			high = b;
+		}
+		if ( !num || num < high - low + 1 ) {
+			break;			// most corners would be for nothing, see DrawRun
+		}
+		for ( int i = 0; i < num; i++ ) {
+			local[i] = from[i] - low;
+		}
+		VideoPiece piece = { (unsigned short)low, (unsigned short)( high - low + 1 ), 0, (unsigned short)num };
+		piece.bytes = maker.Make( local, num / 3, out + at + sizeof( piece ) );
+		memcpy( out + at, &piece, sizeof( piece ) );
+		at = ( at + sizeof( piece ) + piece.bytes + 1 ) & ~1;
+		done += num;
+	}
+	*stripped = done;
+	*bytes = at;
+	return out;
+}
+
 void *StoreVideo( const srfTriangles_t *tri ) {
 	if ( tri->numVerts > 65535 ) {
 		return NULL;
 	}
-	const int size = ( sizeof( VideoSurface ) + tri->numVerts * sizeof( VideoVertex ) + tri->numIndexes * 2 + 31 ) & ~31;
+	int stripped, stripBytes;
+	byte *strips = MakeStrips( tri, &stripped, &stripBytes );
+	const int stripsAt = sizeof( VideoSurface ) + tri->numVerts * sizeof( VideoVertex ) + tri->numIndexes * 2;
+	const int size = ( stripsAt + stripBytes + 31 ) & ~31;
 	pvr_ptr_t mem = AllocVideo( size );
 	if ( !mem ) {
+		Mem_Free( strips );
 		return NULL;
 	}
 	static VideoWriter w;
 	w.dst = (byte *)mem;
 	w.used = 0;
-	VideoSurface head = { tri->numVerts, tri->numIndexes, {} };
+	VideoSurface head = { tri->numVerts, tri->numIndexes, {}, stripped, stripsAt, {} };
 	memcpy( head.bounds, &tri->bounds, sizeof( head.bounds ) );
 	w.Add( &head, sizeof( head ) );
 	for ( int i = 0; i < tri->numVerts; i++ ) {
@@ -2834,7 +3097,11 @@ void *StoreVideo( const srfTriangles_t *tri ) {
 		const unsigned short index = tri->indexes[i];
 		w.Add( &index, 2 );
 	}
+	for ( int i = 0; i < stripBytes; i += 32 ) {		// it takes no more at once
+		w.Add( strips + i, Min( 32, stripBytes - i ) );
+	}
 	w.Finish();
+	Mem_Free( strips );
 	dcache_inval_range( (uintptr_t)Cached( mem ), size );
 	return mem;
 }
@@ -2853,8 +3120,28 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 	if ( anim.quads && DrawQuads( verts, indexes, head.numVerts, head.numIndexes, bright ) ) {
 		return;
 	}
-	const int before = anim.matrix ? 0 : DrawRuns( verts, indexes, head.numIndexes, bright );
-	for ( int i = before; i + 2 < head.numIndexes; i += 3 ) {
+	if ( !anim.matrix ) {
+		const byte *s = p + head.strips;
+		for ( int done = 0; done < head.stripped; ) {
+			const VideoPiece &piece = *(const VideoPiece *)s;
+			s += sizeof( piece );
+			const int n = piece.corners;
+			const VideoVertex *v = verts + piece.low;
+			bool clip = false;
+			for ( int i = 0; i < n; i++ ) {
+				Corner3( v[i], work[i], normals[i] );
+				clip |= work[i].w < NEAR_Z;
+				work[i].color = brightColor;
+			}
+			if ( !bright ) {
+				ShadeNormals( n );
+			}
+			EmitStrips( s, piece.bytes, n, clip );
+			s += ( piece.bytes + 1 ) & ~1;
+			done += piece.indexes;
+		}
+	}
+	for ( int i = anim.matrix ? 0 : head.stripped; i + 2 < head.numIndexes; i += 3 ) {
 		const Out *t[3];
 		Out spare[2];
 		for ( int k = 0; k < 3; k++ ) {
@@ -4381,6 +4668,69 @@ idUserInterface *GuiOf( const idMaterial *m, const renderEntity_t &p ) {
 	return n >= 1 && n <= MAX_RENDERENTITY_GUI ? p.gui[n - 1] : NULL;
 }
 
+// Where the particles of a stage can be. The bounds of the engine come from one
+// single particle. These come from forty, with room for those farther out.
+const idBounds &StageBounds( const idParticleStage *stage ) {
+	idBounds &b = stage->dcBounds;
+	if ( stage->dcMeasured ) {
+		return b;
+	}
+	stage->dcMeasured = true;
+	static renderEntity_t entity;
+	entity.axis = mat3_identity;
+	particleGen_t g;
+	g.renderEnt = &entity;
+	g.renderView = &picView.renderView;
+	g.origin.Zero();
+	g.axis.Identity();
+	idRandom sizes( 0 );
+	b.Clear();
+	float size = 0.0f;
+	idVec3 room( 0.0f, 0.0f, 0.0f );		// for where chance would have others at the same age
+	for ( int k = 0; k <= 8; k++ ) {
+		g.frac = k * 0.125f;
+		g.age = g.frac * stage->particleLife;
+		idBounds now;
+		now.Clear();
+		idRandom random( 0 );
+		for ( int i = 0; i < 40; i++ ) {
+			g.random.SetSeed( random.RandomInt() );
+			g.originalRandom = g.random;
+			idVec3 origin;
+			stage->ParticleOrigin( &g, origin );
+			now.AddPoint( origin );
+			size = Max( size, stage->size.Eval( g.frac, sizes ) * Max( 1.0f, stage->aspect.Eval( g.frac, sizes ) ) );
+		}
+		b.AddBounds( now );
+		for ( int i = 0; i < 3; i++ ) {
+			room[i] = Max( room[i], ( now[1][i] - now[0][i] ) * 0.15f );
+		}
+	}
+	b[0] -= room;
+	b[1] += room;
+	b.ExpandSelf( size * 1.5f + 8.0f + stage->boundsExpansion );
+	if ( stage->worldGravity ) {		// down is anywhere for the entity
+		b.ExpandSelf( idMath::Fabs( stage->gravity ) * Square( stage->particleLife ) );
+	}
+	return b;
+}
+
+bool StageCulled( const idParticleStage *stage, const renderEntity_t &p ) {
+	if ( p.weaponDepthHack ) {
+		return false;
+	}
+	const idBounds &b = StageBounds( stage );
+	const idVec3 ext = ( b[1] - b[0] ) * 0.5f, center = p.origin + b.GetCenter() * p.axis;
+	for ( int i = 0; i < 4; i++ ) {			// CulledBox, but turned like the entity
+		const idVec3 &n = clipPlanes[i].Normal();
+		const float r = idMath::Fabs( n * p.axis[0] ) * ext.x + idMath::Fabs( n * p.axis[1] ) * ext.y + idMath::Fabs( n * p.axis[2] ) * ext.z;
+		if ( clipPlanes[i].Distance( center ) < -r ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 	renderEntity_t &p = e->parms;
 	if ( ( p.suppressSurfaceInViewID && p.suppressSurfaceInViewID == viewID ) ||
@@ -4475,6 +4825,9 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 			if ( stage->hidden || !stage->cycleMsec || !stage->material || !stage->material->IsDrawn() ) {
 				continue;
 			}
+			if ( StageCulled( stage, p ) ) {
+				continue;
+			}
 			const int material = MaterialIndex( stage->material );
 			if ( material >= 0 ) {
 				Defer( 1, 4, NULL, stage, e, material, false );
@@ -4552,7 +4905,7 @@ const int	MAX_HUD_BYTES = 20 * 1024;
 const int	HUD_MSEC = 100;
 struct Hud {
 	alignas( 32 ) byte	data[MAX_HUD_BYTES];
-	int			used, last, time;	// last: where the last batch starts
+	int			used, last, time, made;	// last: where the last batch starts; made: in which picture
 	bool		recording, valid;
 } huds[2];			// the second one for the second player
 #define hud huds[half > 0]
@@ -4992,9 +5345,11 @@ bool HudHook( int time, bool done ) {
 	hudBegin = timer_us_gettime64();
 #endif
 	const Batch *first = (const Batch *)hud.data, *end = (const Batch *)( hud.data + hud.used );
-	// two of them: half as often, and never both in the same picture
+	// two of them: half as often, and never both in the same picture. At least
+	// three pictures long, else a slow scene had to pay for one in every picture.
+	// Each half counts as a frame.
 	const int age = time - hud.time;
-	bool again = hud.valid && age >= 0 && age < ( half < 0 ? HUD_MSEC : half == 1 && huds[0].time == time ? 3 * HUD_MSEC : 2 * HUD_MSEC );
+	bool again = hud.valid && age >= 0 && ( half >= 0 && frame - hud.made < ( half == 1 && huds[0].made == frame - 1 ? 8 : 6 ) ? age < 1000 : age < ( half < 0 ? HUD_MSEC : half == 1 && huds[0].time == time ? 3 * HUD_MSEC : 2 * HUD_MSEC ) );
 	for ( const Batch *b = first; again && b < end; b = NextBatch( b ) ) {
 		const Resource *t = b->texture ? Texture( b->texture ) : NULL;
 		again = !b->texture || ( t && t->mem == b->mem );
@@ -5004,6 +5359,7 @@ bool HudHook( int time, bool done ) {
 		hud.recording = !missing;
 		hud.used = 0;
 		hud.time = time;
+		hud.made = frame;
 		return false;
 	}
 	OpenTranslucent();
@@ -5224,6 +5580,9 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 		}
 		if ( image->imgName[0] != '_' ) {
 			t = Texture( ImageOffset( image ) );
+			if ( t ) {
+				t->sharp = true;
+			}
 			if ( !t ) {
 				continue;
 			}
@@ -7434,6 +7793,14 @@ void DC_WorldFrame( void (*overlay)() ) {
 			startUs = timer_us_gettime64();
 		}
 #endif
+		if ( videoWanted > 0 && ShrinkTextures( videoWanted ) ) {
+			// what is recorded holds addresses
+			for ( GuiRecord &g : guis.list ) {
+				g.valid = false;
+			}
+			huds[0].valid = huds[1].valid = false;
+		}
+		videoWanted = 0;
 		pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
 		pvr_set_presort_mode( true );
 		pvr_set_zclip( 0.0000001f );		// the sky is not behind the background
@@ -7518,6 +7885,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 			statGuiNew = statGuiBytes = 0;
 			memset( statPart, 0, sizeof( statPart ) );
 			memset( statPartNum, 0, sizeof( statPartNum ) );
+			ReportVideo();
 			common->Printf( "[STATS] lamps: %d vertices, %d us\n", statLampVerts / 60, statLampUs / 60 );
 			statLampVerts = statLampUs = 0;
 			common->Printf( "[STATS] lit: at most %d, %d pictures over the limit\n", statLitMost, statLitFull );
