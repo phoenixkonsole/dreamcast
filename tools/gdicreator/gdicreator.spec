@@ -26,7 +26,7 @@ datas += [(os.path.join(here, "resources", "descent3", f), os.path.join("resourc
           for f in ("1ST_READ.BIN", "IP.BIN", "anarchy.ovl", "lan.ovl")]
 hidden += ["creator.descent3"]
 datas += [(os.path.join(here, "resources", "sam", f), os.path.join("resources", "sam"))
-          for f in ("1ST_READ.BIN", "IP.BIN", "SAM.EH")]
+          for f in ("1ST_READ.BIN", "IP.BIN", "SAM.EH", "DEMO-LICENCE.txt")]
 datas += [(os.path.join(sedc, "sedc", f), "sedc") for f in ("classes.json", "start.txt")]
 hidden += ["sedc." + f[:-3] for f in os.listdir(os.path.join(sedc, "sedc")) if f.endswith(".py") and f != "__init__.py"]
 hidden += ["miniaudio", "_miniaudio", "_cffi_backend", "creator.games", "creator.sam"]

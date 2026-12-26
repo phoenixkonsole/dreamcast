@@ -68,6 +68,11 @@ GERMAN = {
     "The demo could not be downloaded: {}": "Die Demo ließ sich nicht herunterladen: {}",
     "Make a browser disc": "Browser-Disc erstellen",
     "Please choose an output folder and at least one output.": "Bitte Zielordner und mindestens eine Ausgabe wählen.",
+    # Serious Sam's demo
+    "Download the free Serious Sam demo …": "Kostenlose Serious-Sam-Demo laden …",
+    "Folder for the demo (200 MB of free space needed)": "Ordner für die Demo (200 MB freier Platz nötig)",
+    "There is something else in {}. Please choose another folder.":
+        "In {} liegt schon etwas anderes. Bitte einen anderen Ordner wählen.",
     # Descent 3
     "Make a Descent 3 disc (free demo)": "Descent-3-Disc erstellen (kostenlose Demo)",
     "{} is missing in this folder.": "{} fehlt in diesem Ordner.",
@@ -166,6 +171,7 @@ GERMAN = {
     "file with a mission of The Dark Mod, can be repeated":
         "Datei mit einer Mission für The Dark Mod, mehrfach möglich",
     "download the free Doom 3 demo to this folder": "die kostenlose Doom-3-Demo in diesen Ordner laden",
+    "download the free Serious Sam demo to this folder": "die kostenlose Serious-Sam-Demo in diesen Ordner laden",
     "accept the licence of the demo without asking": "die Lizenz der Demo ohne Rückfrage annehmen",
     "Accept this licence? (yes/no)": "Diese Lizenz annehmen? (ja/nein)",
     "keep intermediate files": "Zwischendateien behalten",

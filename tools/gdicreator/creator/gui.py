@@ -9,7 +9,7 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from . import COPYRIGHT, VERSION, browser, build, demo, descent3, games, lang, qrx
+from . import COPYRIGHT, VERSION, browser, build, demo, descent3, games, lang, qrx, sam
 from .lang import tr
 
 
@@ -55,6 +55,8 @@ class App(tk.Tk):
         self.qrx.grid(row=1, column=1, padx=6, pady=(4, 0), sticky="w")
         self.d3 = self.label(ttk.Button(extra, command=self.start_descent3), "Make a Descent 3 disc (free demo)")
         self.d3.grid(row=2, column=0, columnspan=2, pady=(4, 0), sticky="w")
+        self.sam = self.label(ttk.Button(extra, command=self.start_sam_demo), "Download the free Serious Sam demo …")
+        self.sam.grid(row=3, column=0, columnspan=2, pady=(4, 0), sticky="w")
         self.qrx_window = None
         box = self.label(ttk.LabelFrame(f, padding=8), "Output")
         box.grid(row=5, columnspan=3, sticky="ew", pady=8)
@@ -178,7 +180,7 @@ class App(tk.Tk):
     def begin(self, work, *args):
         self.stop.clear()
         self.running = True
-        self.fetch["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = "disabled"
+        self.fetch["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.sam["state"] = "disabled"
         self.label(self.button, "Cancel")
         threading.Thread(target=self.guarded, args=(work, *args), daemon=True).start()
 
@@ -243,9 +245,14 @@ class App(tk.Tk):
     def start_demo(self):
         path = filedialog.askdirectory(title=tr("Folder for the demo (1 GB of free space needed)"))
         if path:
-            self.begin(self.work_demo, os.path.join(path, "Doom3Demo"))
+            self.begin(self.work_demo, demo.fetch, os.path.join(path, "Doom3Demo"))
 
-    def work_demo(self, folder):
+    def start_sam_demo(self):
+        path = filedialog.askdirectory(title=tr("Folder for the demo (200 MB of free space needed)"))
+        if path:
+            self.begin(self.work_demo, sam.fetch, path)
+
+    def work_demo(self, fetch, folder):
         put = self.messages.put
 
         def accept(text):
@@ -257,8 +264,8 @@ class App(tk.Tk):
                 except queue.Empty:
                     pass
             return False
-        put(("demo", demo.fetch(folder, accept, lambda p, t: put(("progress", p, t)), lambda t: put(("line", t)),
-                                self.stop.is_set)))
+        put(("demo", fetch(folder, accept, lambda p, t: put(("progress", p, t)), lambda t: put(("line", t)),
+                           self.stop.is_set)))
 
     def ask_licence(self, text, answer):
         top = tk.Toplevel(self)
@@ -323,7 +330,7 @@ class App(tk.Tk):
                 self.log["state"] = "disabled"
             if kind != "line":
                 self.running = False
-                self.fetch["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = "normal"
+                self.fetch["state"] = self.web["state"] = self.qrx["state"] = self.d3["state"] = self.sam["state"] = "normal"
                 self.label(self.button, "Create image")
                 self.label(self.status, {"done": "Done", "demo": "Done", "browser": "Done", "qrx": "Done", "error": "Error", "cancelled": "Cancelled"}[kind])
                 if kind == "done":

@@ -7,7 +7,8 @@
   `descent3/1ST_READ.BIN`, with the libraries in `engine/descent3/THIRD_PARTY.md`. Source code: this repository.
 - **Serious Engine** 1.10, Croteam, with the portable branch by Ryan C. Gordon and
   others: GPL v2. `sam/1ST_READ.BIN` and `sam/SAM.EH`, a program of its own.
-  Source code: this repository, `engine/serious` and `sam`.
+  Source code: this repository, `engine/serious` and `sam`. `sam/DEMO-LICENCE.txt` is the
+  licence text of the demo by Croteam; the demo itself is not included.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -44,7 +45,8 @@
   `descent3/1ST_READ.BIN`, mit den Bibliotheken aus `engine/descent3/THIRD_PARTY.md`. Quelltext: dieses Repository.
 - **Serious Engine** 1.10, Croteam, mit dem portablen Zweig von Ryan C. Gordon und
   anderen: GPL v2. `sam/1ST_READ.BIN` und `sam/SAM.EH`, ein eigenes Programm.
-  Quelltext: dieses Repository, `engine/serious` und `sam`.
+  Quelltext: dieses Repository, `engine/serious` und `sam`. `sam/DEMO-LICENCE.txt` ist der
+  Lizenztext der Demo von Croteam; die Demo selbst ist nicht enthalten.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
