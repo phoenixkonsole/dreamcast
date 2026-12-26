@@ -187,6 +187,86 @@ MODELS.update({
 })
 
 
+def fieldgrey(img):
+    """Kapitel 6: Armbinde, Orden und alle anderen Abzeichen der Vorlage übermalen, graues Tuch wird feldgrau."""
+    a = np.empty(1024 * 1024 * 4, "f4")
+    img.pixels.foreach_get(a)
+    a = a.reshape(1024, 1024, 4)[::-1].copy()
+    c = a[..., :3]
+    rng = np.random.default_rng(6)
+    for (x0, y0, x1, y1), (x, y) in (((178, 660, 254, 920), (468, 660)), ((552, 768, 618, 828), (552, 700)), ((410, 676, 468, 895), (482, 676)), ((102, 762, 148, 802), (102, 704))):
+        c[y0:y1, x0:x1] = c[y:y + y1 - y0, x:x + x1 - x0].copy()
+    for (x0, y0, x1, y1), (u0, v0, u1, v1) in (((520, 272, 556, 304), (620, 200, 680, 250)), ((572, 312, 626, 334), (620, 200, 680, 250)), ((586, 254, 616, 284), (620, 200, 680, 250)), ((690, 352, 800, 460), (725, 465, 775, 495)),
+                                               ((296, 626, 338, 660), (380, 640, 440, 660)), ((502, 612, 548, 648), (380, 640, 440, 660)), ((520, 420, 660, 552), (620, 200, 680, 250))):
+        c[y0:y1, x0:x1] = c[v0:v1, u0:u1].reshape(-1, 3).mean(0) * rng.normal(1, .07, (y1 - y0, x1 - x0, 1))
+    board = c[55:190, 10:80]
+    red = board[..., 0] > board[..., 1] * 1.4
+    board[red] = (board[red] @ (.3, .59, .11))[:, None] * (.8, 1.0, .85)
+    most = c.max(2)
+    cloth = np.clip((.24 - (most - c.min(2)) / (most + .02)) / .08, 0, 1)[..., None]
+    cloth[880:, :460] = cloth[450:690, :290] = 0        # Brotbeutel und Blechbüchse, Stiefel
+    cloth[355:510, 685:805] *= .3               # Hemd
+    cloth[830:, 455:760] *= .3
+    c[:] = np.clip(c * (1 + cloth * (np.array((1.52, 1.72, 1.40), "f4") - 1)), 0, 1)
+    img.pixels.foreach_set(a[::-1].ravel())
+
+
+def stahlhelm():
+    """Helm auf den Kopf der Vorlage; die Mütze bekommt ein eigenes Material, `skip` lässt je Figur eins von beiden weg."""
+    body = next(o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("Object_2"))
+    have = set(bpy.data.objects)
+    cap = body.data.materials[0].copy()
+    cap.name = "Cap"
+    body.data.materials.append(cap)
+    uv = body.data.uv_layers[0].data
+    for p in body.data.polygons:
+        u, v = uv[p.loop_start].uv
+        x, y = u % 1 * 1024, (1 - v % 1) * 1024
+        if body.data.vertices[p.vertices[0]].co.z > 1.55 and (x > 700 and y < 690 and not (745 < x < 806 and y > 660)) and p.center.z > 1.60:
+            p.material_index = 1
+    bpy.ops.import_scene.gltf(filepath=str(next(SRC.glob("2a6bcfe1*.glb"))))
+    M = Matrix.Translation((-.030, 0, 1.655)) @ Matrix.Rotation(math.radians(-4), 4, "Y") @ Matrix.Scale(1.0, 4) @ Matrix.Rotation(math.radians(90), 4, "Z")
+    for o in [o for o in bpy.data.objects if o not in have]:
+        if o.type != "MESH":
+            continue
+        w = o.matrix_world.copy()
+        o.parent = None
+        o.data.transform(M @ w)
+        o.matrix_world = Matrix()
+        o.data.materials[0].name = "Helm"
+        bm = bmesh.new()                                    # Futter und Riemen sieht keiner
+        bm.from_mesh(o.data)
+        tree = BVHTree.FromBMesh(bm)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if tree.ray_cast(f.calc_center_median() + f.normal * .001, f.normal, .5)[0] is not None], context="FACES")
+        bm.to_mesh(o.data)
+        bm.free()
+        for name, v in (("tag", 1), ("hide", 0)):
+            a = o.data.attributes.new(name, "INT", "FACE")
+            a.data.foreach_set("value", [v] * len(o.data.polygons))
+        o.data.uv_layers[0].name = "old"
+        k = np.empty(len(o.data.loops) * 2, "f4")
+        o.data.uv_layers[0].data.foreach_get("uv", k)
+        o.data.uv_layers[0].data.foreach_set("uv", (k.reshape(-1, 2) * .4 + (4, 0)).ravel().astype("f4"))     # eigenes Feld, klein
+        for q in o.data.materials[0].node_tree.nodes:       # die Abzeichen am Helm weg: überall dasselbe Grün
+            if q.type == "BSDF_PRINCIPLED":
+                for l in list(q.inputs["Base Color"].links):
+                    o.data.materials[0].node_tree.links.remove(l)
+                q.inputs["Base Color"].default_value = (.060, .072, .055, 1)
+        return o
+
+
+# Kapitel 6: deutscher Infanterist mit Helm, Offizier mit Mütze; ein Netz, eine Textur
+MODELS.update({
+    "landser": dict(
+        file="719093ed", turn=90, scale=.0137, unit=1.02, origin=(-.03, 0, 0), size=1024, drop=[], teeth={"helm": (4, 420)}, retouch=fieldgrey, extra=stahlhelm, skip=("Cap",), floor=.86,
+        levels=(2800, 1200, 500, 190), keep=(4, 7, 10), voxel=.012, gain=1.45, saturation=1.0,
+        bones=person([(-.03, 0, .90), (-.03, 0, 1.0), (-.04, 0, 1.17), (-.07, 0, 1.42), (-.05, 0, 1.50), (-.01, 0, 1.70)],
+                     [(-.07, .18, 1.38), (-.075, .375, 1.17), (-.05, .50, .98), (-.055, .545, .89)],
+                     [(-.03, .10, .87), (-.02, .115, .47), (-.06, .115, .10), (.10, .115, .02)]), mouth=None),
+    "leutnant": dict(like="landser", skip=("Helm",), levels=(3000, 1300, 460)),
+})
+
+
 # Waffen: nach der Drehung zeigt der Lauf nach +x. `origin` liegt über dem Abzug,
 # `cut` wirft Flächen nach ihrer Lage weg (Meter, vom Ursprung aus).
 WEAPONS = {
@@ -348,6 +428,24 @@ THINGS.update({
 })
 
 
+# Kapitel 6, auf dem sechsten Blatt
+THINGS.update({
+    "garand": dict(file="8d639aed", turn=-90, scale=1, unit=.873, origin=(-.246, -.0626, -9.486), size=512, gain=1.5, saturation=.95, crumbs=(.01, .04, .2), levels=(2000, 480, 130), drop=["Bolt", "Bullet", "Casing", "Charging", "Clip", "Recieve"], place={"03_-_Default": (1, 0, 512)}),
+    "thompson": dict(file="fad89d93", turn=90, scale=1, unit=.84, origin=(.0595, .0755, .018), size=256, gain=1.4, saturation=.95, levels=(1500, 400), place={"Wood": (1, 0, 512)}),
+    "mg42": dict(spread=True, file="df8abf62", turn=0, scale=1, unit=.74, origin=(-96.655, -145.681, -32.595), size=256, gain=1.5, saturation=.9, crumbs=(.01, .05), levels=(1300, 380)),
+    "kar98": dict(spread=True, file="e88c90c8", turn=180, scale=1, unit=.555, origin=(-.369, .0116, 0), size=256, gain=1.4, saturation=.9, crumbs=(.01, .05), levels=(900, 300),
+                  edit=lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z > .15], context="FACES")),
+    "hedgehog": dict(file="483a5b96", turn=0, scale=1, unit=.022, origin=(0, 0, 0), size=128, gain=.9, saturation=.5, levels=(300, 70), centre=True, drop=["pSphere"]),
+    "pillbox": dict(file="65a0b828", turn=0, scale=1, unit=3.5, origin=(0, 0, 0), size=256, gain=1.25, saturation=.8, levels=(480, 150), centre=True),
+    "sandbags": dict(file="37e48b9c", turn=90, scale=1, unit=.95, origin=(0, 0, 0), size=256, gain=1.3, saturation=.85, levels=(420, 130, 40), centre=True, place={"DefaultMaterial": (1, 0, 512)}),
+    "sherman": dict(file="67d31315", turn=90, scale=1, unit=.0145, origin=(0, 0, 0), size=512, gain=1.6, saturation=.9, crumbs=(1.2, 1.2), levels=(420, 170), centre=True, drop=["Typhoon"], place={"Sherman": (1, 0, 512)}),
+    "p47": dict(file="8abfbb19", turn=180, scale=1, unit=.0294, origin=(-165, 0, 60), size=256, gain=1.2, saturation=.9, levels=(460, 130), drop=["Material5"], edit=lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(abs(v.co.x) < .5 for v in f.verts)], context="FACES")),
+    "ammobox": dict(file="4c1ae64a", turn=0, scale=1, unit=.011, origin=(0, 0, 0), size=128, gain=1.3, saturation=.8, levels=(130, 40), crumbs=(.05, .4), centre=True),
+    "stick": dict(file="9b169b37", turn=0, scale=1, unit=.19, origin=(0, 0, 0), size=128, gain=1.3, saturation=.9, levels=(220, 60)),
+    "mk2": dict(file="54af0de4", turn=0, scale=1, unit=1, origin=(0, 0, 0), size=128, gain=1.3, saturation=.9, levels=(240, 60), centre=True),
+})
+
+
 def load(cfg):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(next(SRC.glob(cfg["file"] + "*.glb"))))
@@ -356,6 +454,8 @@ def load(cfg):
             if a.type == "ARMATURE":
                 a.data.pose_position = "REST"
         bpy.context.view_layer.update()
+    if cfg.get("retouch"):
+        cfg["retouch"](next(i for i in bpy.data.images if i.size[0] == 1024))
     M = Matrix.Scale(cfg["scale"], 4) @ Matrix.Rotation(math.radians(cfg["turn"]), 4, "Z")
     if "axis" in cfg:                               # Langes gerade auf +x legen, `axis` sagt ungefähr, wo vorn ist
         P = np.concatenate([[(o.matrix_world @ v.co)[:] for v in o.data.vertices] for o in bpy.data.objects if o.type == "MESH" and not any(d in o.name for d in cfg["drop"])])
@@ -388,6 +488,8 @@ def load(cfg):
         a = o.data.attributes.new("hide", "INT", "FACE")
         mat = o.data.materials[0].name
         a.data.foreach_set("value", [int(cfg.get("hide", lambda *_: False)(o.name, mat, p.center)) for p in o.data.polygons])
+        if not o.data.uv_layers:
+            o.data.uv_layers.new(name="old")
         o.data.uv_layers[0].name = "old"
         while len(o.data.uv_layers) > 1:
             o.data.uv_layers.remove(o.data.uv_layers[-1])
@@ -400,6 +502,8 @@ def load(cfg):
             for p in o.data.polygons:
                 a[p.index].value = int(any(t.ray_cast(p.center + p.normal * .001, p.normal, .09)[0] is not None for t in trees))
             print("  verdeckt:", sum(q.value for q in a), "von", len(a))
+    if cfg.get("extra"):
+        obs.append(cfg["extra"]())
     if cfg.get("pith"):
         obs.append(pith())
     if cfg.get("tail"):
@@ -679,7 +783,7 @@ def bake(o, cfg, name):
     light = np.clip(light, 0, 1.3)
     light = ndimage.zoom(light, 2, order=1)
     skin = (a[..., 0] > a[..., 1] * 1.12) & (a[..., 0] > .35) & (name in ("soldier", "enemy"))
-    floor = np.where(skin, .84, .55)            # zwischen den Fingern sähe man sonst Schlieren
+    floor = np.where(skin, .84, cfg.get("floor", .55))            # zwischen den Fingern sähe man sonst Schlieren
     light = np.where(light < .8, .8 - (.8 - light) * (1 - floor) / .8, np.where(skin, np.minimum(light, 1), light))
     if "snow" in cfg:
         half.colorspace_settings.name = "Non-Color"
@@ -1275,7 +1379,7 @@ def main(name):
             q.data = o.data.copy()
             bpy.context.scene.collection.objects.link(q)
             ops_on(q)
-            kill = [p.index for p, a, h in zip(q.data.polygons, tag.data, o.data.attributes["hide"].data) if a.value != t or h.value or (cfg.get("headless") and old_head(o.data, p))]
+            kill = [p.index for p, a, h in zip(q.data.polygons, tag.data, o.data.attributes["hide"].data) if a.value != t or h.value or (cfg.get("headless") and old_head(o.data, p)) or o.data.materials[p.material_index].name in cfg.get("skip", ())]
             bm = bmesh.new()
             bm.from_mesh(q.data)
             bm.faces.ensure_lookup_table()
@@ -1287,7 +1391,7 @@ def main(name):
                 continue
             if t:
                 want = list(cfg["teeth"].values())[t - 1][1] // (1, 3, 9, 27)[level]
-                if level >= 2:
+                if level >= 2 and not cfg.get("skip"):
                     want = 0
                 keep = [0] * len(q.data.vertices)
             else:
