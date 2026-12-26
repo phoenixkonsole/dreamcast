@@ -62,6 +62,7 @@ typedef struct QWin {
     QEvent q[48];
     volatile int qh, qt;
     void (*notify)(struct QWin *w);     /* an event was queued (any thread) */
+    uint32_t ms2d;                      /* when something was drawn here without 3D */
 } QWin;
 
 QWin *qwin_open(int x, int y, int cw, int ch, const char *title, uint32_t flags);   /* cw x ch inside; x < 0: placed */
@@ -81,6 +82,15 @@ void qwin_blit32(QWin *w, int x, int y, const uint32_t *src, int pitch, int cw, 
 void qwin_blit16(QWin *w, int x, int y, const uint16_t *src, int pitch, int cw, int ch);
 /* 8-bit pixels through a palette of RGB565 */
 void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint16_t *pal, int cw, int ch);
+/* Textured quads for programs that draw in software: the PowerVR2 draws them in their order (kernel/qflat.c) */
+typedef struct { short x[4], y[4]; int tex; } QFlatQuad;        /* corners at the texels (0,0) (w,0) (w,h) (0,h); texture -1: black in every other pixel */
+#define QFLAT_KEY 0xF81F                                        /* what no quad covers */
+int  qflat_open(int w, int h);
+void qflat_close(void);
+int  qflat_texture(int id, const void *pix, int pitch, int w, int h, int keyed, unsigned key);      /* id 0..255 */
+void qflat_drop(int id);
+int  qflat_run(const QFlatQuad *q, int n, int *y0, int *y1);
+const uint16_t *qflat_row(int y);
 void qrx_lock(void);                                          /* the window list */
 void qrx_unlock(void);
 void qrx_mouse(int *x, int *y, unsigned *buttons);
@@ -142,6 +152,7 @@ void qrx_mutex_free(void *m);
 void *qrx_memalign(size_t align, size_t n);
 void *qrx_spare_memory(size_t *n);                           /* zeroed texture memory, slower; the program's until it ends */
 void qrx_low_memory(int (*give)(size_t n));                  /* called when there are not n (few) bytes: 1 some were freed */
+int  qrx_heap_window(size_t n, void *from, int (*mine)(const void *u), uint8_t **lo, uint8_t **hi);   /* a place for n bytes once mine() blocks have moved */
 void qrx_meminfo(uint32_t *freeb, uint32_t *total, uint32_t *vfree);
 int  qrx_cpu_load(void);                                     /* percent */
 int  qrx_net_up(char *ip, int n);                            /* 1 connected */

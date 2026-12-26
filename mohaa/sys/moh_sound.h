@@ -1,4 +1,4 @@
-// Sounds of the map, all in the memory of the sound chip (tools/sounds.py).
+// Sounds of the map, all in the memory of the sound chip (tools/mohdata/sounds.py).
 #pragma once
 #include "moh_map.h"
 struct SoundPlace { int entity, channel; Vec at; float volume, nearest, farthest, pitch; };     // full volume up to "nearest"

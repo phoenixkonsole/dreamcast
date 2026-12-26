@@ -16,20 +16,26 @@ Auf echter Hardware noch nicht getestet. Offene Punkte: [docs/TODO.md](docs/TODO
 Stand: [docs/ROADMAP.md](docs/ROADMAP.md). Ein Disc-Image aus deinen Daten baut
 der [Image Creator](tools/gdicreator/README.md).
 
-> **Weiteres Projekt in diesem Zweig:** [QRX OS One für Dreamcast](qrxos/README.md), ein nativer
-> Desktop für den SH-4 mit AROS-, Amiga-, Windows- und Linux-Programmen.
+## Was es sonst noch gibt
 
-> **Weiterer Port in diesem Zweig:** [Medal of Honor: Allied Assault](mohaa/README.md),
-> die Demokarte mit laufenden Skripten, noch ohne sichtbare Figuren und Ton.
+Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos lädt er selbst.
 
-> **Weiterer Port:** [Descent 3](docs/DESCENT3.md) mit den Daten der freien Demo,
-> mit Controller, Tastatur und Maus.
+| Projekt | Kurz |
+|---|---|
+| [The Dark Mod](docs/THE_DARK_MOD.md) | freies Schleichspiel, eine Mission je Image |
+| [Medal of Honor: Allied Assault](mohaa/README.md) | die Mission der freien Demo |
+| [Return to Castle Wolfenstein](rtcw/README.md) | die ersten Level aus der freien Demo |
+| [Serious Sam: The First Encounter](sam/README.md) | mit der Demo oder der eigenen Kopie |
+| [Descent 3](docs/DESCENT3.md) | der Level der freien Demo, dazu ein Netzwerkspiel |
+| [Command & Conquer: Renegade](renegade/README.md) | eine Karte der freien Demo mit Bots |
+| [Dullsville Drift](dullsville/README.md) | eigenes Rennspiel, ohne fremde Spieldaten |
+| [Redline Atlas](redline/README.md) | eigenes Rennspiel, nimmt Strecken und Autos aus Need for Speed II bis Brennender Asphalt von dir dazu |
+| [SPALTZEIT](spaltzeit/README.md) | eigener Shooter mit Zeitreise ([Vorlagen](spaltzeit/CREDITS.md)) |
+| [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
+| [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |
 
-> **Weiterer Port in diesem Zweig:** [Serious Sam: The First Encounter](sam/README.md),
-> spielbar mit der Demo in Flycast. Image mit demselben Image Creator.
-
-> **Weiterer Port:** [Command & Conquer: Renegade](renegade/README.md), die Karte der freien
-> Mehrspieler-Demo mit Bots, spielbar in Flycast. Der Image Creator lädt die Demo selbst.
+> **Weiteres Projekt in diesem Zweig:** [Dullsville Drift](dullsville/README.md), ein eigenständiges Rennspiel
+> im Comic-Stil, startet von CD-R.
 
 ## Hauptmenü auf der Dreamcast
 

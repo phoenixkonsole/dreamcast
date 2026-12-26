@@ -24,6 +24,8 @@ static int cascade;
 
 void qrx_lock(void) { mutex_lock(&wm_mutex); }
 void qrx_unlock(void) { mutex_unlock(&wm_mutex); }
+int qrx_trylock(int ms) { return mutex_lock_timed(&wm_mutex, ms) == 0; }
+int video_owner(void) { kthread_t *t = wm_mutex.holder; return t > (kthread_t *)0x8C000000 ? (int)t->tid : -1; }
 void video_dirty(void) { need = 1; }
 
 /* The PowerVR has one stride register for a whole scene. All pictures therefore live in one sheet
@@ -107,6 +109,13 @@ void video_free_later(void *t)
     struct srect *r = t ? sheet_find(t) : NULL;
     if (r) r->free_at = video_frames + 3;
     need = 1;
+}
+/* memory that no picture shows any more; 0 when it is none of the sheet's */
+int sheet_free_now(void *t)
+{
+    struct srect *r = (uint8_t *)t >= sheet && (uint8_t *)t < sheet + sheet_h * SHEET_W * 2 ? sheet_find(t) : NULL;
+    if (r) r->used = 0;
+    return r != NULL;
 }
 static void free_due(void)
 {
@@ -220,6 +229,44 @@ void wm_draw_frame(QWin *w)
     qwin_damage(w, 0, 0, w->w, w->h);
 }
 
+void qwin_drop_picture(QWin *w)
+{
+    if (w->flags & QWF_SHELL) return;
+    w->flags |= QWF_NOBACKING;
+    if (!w->tex) return;
+    over_gone(w);
+    video_free_later(w->tex); w->tex = NULL;
+    free(w->bm.pix); w->bm.pix = NULL;
+}
+/* there again, when something is drawn */
+static int win_picture(QWin *w)
+{
+    int i;
+    if (w->tex) return 1;
+    if (!(w->tex = sheet_alloc(w->bm.pitch, w->bm.h))) return 0;
+    for (i = 0; i < w->bm.h; i++) sq_set((uint8_t *)w->tex + i * SHEET_W * 2, 0, w->bm.pitch * 2);
+    return 1;
+}
+QWin *video_whole(void)
+{
+    QWin *w;
+    qrx_lock();
+    for (w = wm_top; w && !((w->flags & QWF_FULLSCREEN) && !w->minimized && !(w->flags & QWF_HIDDEN)); w = w->below) ;
+    qrx_unlock();
+    return w;
+}
+/* the owner has let go of w's picture in memory and draws all of it again */
+int qwin_new_backing(QWin *w)
+{
+    int ok = 0;
+    qrx_lock();
+    if (win_picture(w) && (w->bm.pix = memalign(32, w->bm.pitch * w->bm.h * 2))) {
+        memset(w->bm.pix, 0, w->bm.pitch * w->bm.h * 2);
+        wm_draw_frame(w); ok = 1;
+    }
+    qrx_unlock();
+    return ok;
+}
 QWin *qwin_open(int x, int y, int cw, int ch, const char *title, uint32_t flags)
 {
     QWin *w = calloc(1, sizeof *w);
@@ -270,6 +317,7 @@ void qwin_close(QWin *w)
     if (peek_win == w) peek_win = NULL;
     if (wm_active == w) { wm_active = NULL; activate_top(); }
     qgl_window_gone(w);
+    hg_window_gone(w);
     over_gone(w); over_forget(w);
     video_free_later(w->tex);
     free(w->bm.pix);
@@ -514,6 +562,8 @@ void qwin_blit32(QWin *w, int x, int y, const uint32_t *src, int pitch, int cw, 
     uint16_t row[QRX_SCREEN_W + 32];
     int i, j;
     CLIP_BLIT();
+    if (!win_picture(w)) return;
+    w->ms2d = qrx_ms();
     if (cw > QRX_SCREEN_W) cw = QRX_SCREEN_W;
     qrx_lock();
     over_touch(w, x, y, cw, ch);
@@ -528,6 +578,8 @@ void qwin_blit16(QWin *w, int x, int y, const uint16_t *src, int pitch, int cw, 
 {
     int j;
     CLIP_BLIT();
+    if (!win_picture(w)) return;
+    w->ms2d = qrx_ms();
     qrx_lock();
     over_touch(w, x, y, cw, ch);
     for (j = 0; j < ch; j++, src += pitch) put_row(w, x, y + j, src, cw);
@@ -561,6 +613,8 @@ void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint
     uint16_t row[QRX_SCREEN_W + 32];
     int i, j;
     CLIP_BLIT();
+    if (!win_picture(w)) return;
+    w->ms2d = qrx_ms();
     if (cw > QRX_SCREEN_W) cw = QRX_SCREEN_W;
     qrx_lock();
     if (!w->bm.pix && over_blit(w, x, y, src, pitch, pal, cw, ch)) ch = 0;
@@ -628,7 +682,7 @@ static void draw_win(QWin *w, float x, float y, float ww, float hh, float *z, in
         if (!(w->flags & QWF_NOFOCUS)) box(x + 4, y + 5, ww, hh, 0x50000000, *z);                                  /* the shadow */
         *z += 0.1f;
     }
-    picture(w->tex, w->bm.w, w->bm.h, x, y, ww, hh, alpha, *z, scaled);
+    if (w->tex) picture(w->tex, w->bm.w, w->bm.h, x, y, ww, hh, alpha, *z, scaled);
     *z += 0.1f;
     if (over.w == w) {
         float kx = ww / w->bm.w, ky = hh / w->bm.h;
@@ -683,11 +737,13 @@ void video_frame(void)
     float z = 1.0f, t;
     if (expo_on && expo_t < 1) { expo_t += 0.12f; if (expo_t > 1) expo_t = 1; need = 1; }
     if (!expo_on && expo_t > 0) { expo_t -= 0.15f; if (expo_t < 0) expo_t = 0; need = 1; }
-    if (qgl_pending()) need = 1;
+    if (qgl_pending() || hg_pending()) need = 1;
+    if (hg_direct(expo_on || expo_t > 0 || peek_win != NULL)) { need = 0; return; }
     if (!need) return;
     if (pvr_wait_ready() < 0) return;
     need = 0;
     video_frames++;
+    if (hg_windows()) { need = 1; if (pvr_wait_ready() < 0) return; }
     if (qgl_render()) { need = 1; if (pvr_wait_ready() < 0) return; }    /* programs' 3D scenes, into the sheet */
     qrx_lock();
     free_due();
@@ -761,7 +817,7 @@ static void make_cursor(void)
 void video_init(void)
 {
     pvr_init_params_t p = { .opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 },
-                            .vertex_buf_size = 384 * 1024, .opb_overflow_count = 3, .autosort_disabled = 0 };
+                            .vertex_buf_size = 384 * 1024, .opb_overflow_count = 3, .autosort_disabled = 1 };
     vid_set_mode(vid_check_cable() == CT_VGA ? DM_640x480_VGA : flashrom_get_region() == FLASHROM_REGION_EUROPE
                  ? DM_640x480_PAL_IL : DM_640x480_NTSC_IL, PM_RGB565);
     pvr_init(&p);

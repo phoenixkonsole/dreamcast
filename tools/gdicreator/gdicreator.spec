@@ -8,7 +8,9 @@ d3dc = os.path.join(here, "..", "d3dc")
 sedc = os.path.join(here, "..", "sedc")
 rtcw = os.path.join(here, "..", "..", "rtcw", "tools")
 renegade = os.path.join(here, "..", "..", "renegade", "tools")
-sys.path[:0] = [d3dc, sedc, rtcw, renegade]
+mohaa = os.path.join(here, "..", "..", "mohaa", "tools")
+redline = os.path.join(here, "..", "..", "redline", "tools")
+sys.path[:0] = [d3dc, sedc, rtcw, renegade, mohaa, redline]
 hidden = []
 # wasmtime loads its library from a folder named after the system
 root = os.path.dirname(wasmtime.__file__)
@@ -34,12 +36,25 @@ hidden += ["creator.rtcw", "rtcwdata.convert", "rtcwdata.split", "rtcwdata.unwis
 datas += [(os.path.join(here, "resources", "renegade", f), os.path.join("resources", "renegade")) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.renegade", "rendata"]
 hidden += ["rendata." + f[:-3] for f in os.listdir(os.path.join(renegade, "rendata")) if f.endswith(".py") and f != "__init__.py"]
+datas += [(os.path.join(here, "resources", "mohaa", f), os.path.join("resources", "mohaa")) for f in ("1ST_READ.BIN", "IP.BIN")]
+datas += [(os.path.join(mohaa, "mohdata", "m3l3.txt"), "mohdata")]
+hidden += ["creator.mohaa", "mohdata"]
+hidden += ["mohdata." + f[:-3] for f in os.listdir(os.path.join(mohaa, "mohdata")) if f.endswith(".py") and f != "__init__.py"]
+for key in ("dullsville", "redline", "spaltzeit"):         # free games of our own
+    if os.path.isfile(os.path.join(here, "creator", key + ".py")):
+        folder = os.path.join(here, "resources", key)
+        datas += [(os.path.join(r, f), os.path.join("resources", key, os.path.relpath(r, folder))) for r, _, fs in os.walk(folder) for f in fs]
+        hidden += ["creator." + key]
+hidden += ["rdata"] + ["rdata." + f[:-3] for f in os.listdir(os.path.join(redline, "rdata")) if f.endswith(".py") and f != "__init__.py"]
+datas += [(os.path.join(here, "resources", "shots", f), os.path.join("resources", "shots"))
+          for f in os.listdir(os.path.join(here, "resources", "shots"))]
+hidden += ["creator.catalog", "creator.widgets"]
 datas += [(os.path.join(sedc, "sedc", f), "sedc") for f in ("classes.json", "start.txt")]
 hidden += ["sedc." + f[:-3] for f in os.listdir(os.path.join(sedc, "sedc")) if f.endswith(".py") and f != "__init__.py"]
 hidden += ["miniaudio", "_miniaudio", "_cffi_backend", "creator.games", "creator.sam"]
 hidden += ["convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "creator.qrx", "creator.lha", "certifi"]
 hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
-a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, renegade], datas=datas, binaries=binaries,
+a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, renegade, mohaa, redline], datas=datas, binaries=binaries,
              hiddenimports=hidden)
 pyz = PYZ(a.pure)
 mac = sys.platform == "darwin"

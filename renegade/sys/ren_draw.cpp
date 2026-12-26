@@ -13,7 +13,7 @@
 DrawStats drawStats;
 
 namespace {
-constexpr int kVertexBuffer = 1408 * 1024, kPoints = 26000, kMostSurfaces = 900, kMostModels = 96, kBones = 1400, kQuads = 900, kReserve = 6000;
+constexpr int kVertexBuffer = 1408 * 1024, kPoints = 26000, kMostSurfaces = 900, kMostModels = 96, kBones = 1400, kQuads = 900, kReserve = 6000, kMostVertices = 1600;
 constexpr float kNearest = .12f, kFarthest = 420, kInside = 38, kBehind = 32768;
 
 struct Point { float x, y, z; };            // z = 1/w; before the near plane: place times w, w - kBehind
@@ -26,8 +26,8 @@ struct Set {
 } world, things;
 pvr_poly_hdr_t boxHeader __attribute__((aligned(32))), skyHeader __attribute__((aligned(32)));
 
-Point *points, scratch[1200];
-uint32_t shade[1200];
+Point *points, scratch[kMostVertices];
+uint32_t shade[kMostVertices];
 int used, budget, seenCount, drawnCount, boneCount, quadCount;
 Seen seen[kMostSurfaces];
 int16_t *first;
@@ -293,7 +293,7 @@ void drawThings(int list) {
         for (int j = 0; j < m.parts; ++j) {
             const Part &part = game.parts[m.part + j];
             const Material &material = game.materials[part.material];
-            if (listOf(material) != list || ((part.flags & FLASH) && !d.flash) || part.vertices > 1200) continue;
+            if (listOf(material) != list || ((part.flags & FLASH) && !d.flash) || part.vertices > kMostVertices) continue;
             bool cut = false, bright = (part.flags & FLASH) || material.kind == KIND_ADD;
             const ModelVertex *v = game.vertices.data + part.vertex, *from = v;
             int k = 0;

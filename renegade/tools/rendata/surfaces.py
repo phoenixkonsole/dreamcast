@@ -46,6 +46,10 @@ def kind_of(shader):
     return OPAQUE
 
 
+def _used(source, p, count):
+    return [source.shaders[i] for i in np.unique(_each(p.shaders, count))]
+
+
 def parts(mesh, look, normals=None, light=None, textures=None):
     """normals: in the world; light(normals) gives RGB 0..1 for meshes without prepared light"""
     source = mesh.best()
@@ -54,7 +58,12 @@ def parts(mesh, look, normals=None, light=None, textures=None):
     n = len(mesh.triangles)
     out = []
     prelit = source is not mesh.look
-    for layer, p in enumerate(source.passes):
+    # a first pass without a picture under an opaque one with a picture is never seen
+    passes = source.passes
+    while len(passes) > 1 and all(kind_of(s) == OPAQUE and not s[8] for s in _used(source, passes[0], n)) and \
+            all(kind_of(s) == OPAQUE and s[8] for s in _used(source, passes[1], n)):
+        passes = passes[1:]
+    for layer, p in enumerate(passes):
         shaders = _each(p.shaders, n)
         stage = [(_each(t, n) if t is not None else np.full(n, 0xFFFFFFFF, np.int64), uv, faces) for t, uv, faces in p.stages[:2]]
         while len(stage) < 2:

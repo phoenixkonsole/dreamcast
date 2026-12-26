@@ -1,0 +1,213 @@
+# SPALTZEIT
+
+Ein eigenes Dreamcast-Spiel, getrennt vom Doom-3-Port. Es beginnt 1968 als
+Vietnam-Shooter: Ein Trupp muss nachts aus einem Dorf fliehen und wird
+ausgeflogen. Der Hubschrauber wird getroffen und stürzt durch einen Spalt in
+der Luft. Die Überlebenden wachen in einer Bucht auf, in der noch Dinosaurier
+leben, und suchen einen Weg nach Hause. **Drastische Darstellung:** Fallen und
+Minen verstümmeln Kameraden vor den Augen des Spielers.
+
+Geschichte, Karten, Bewegungen und Programm sind eigene Arbeit. Figuren,
+Waffen, Hubschrauber, Hütten, Blätter, Bodentexturen und einige Töne beruhen auf freien Vorlagen aus dem Netz
+(CC BY 4.0 und CC0). **Wer das Spiel weitergibt, muss [CREDITS.md](CREDITS.md)
+beilegen**; `make-disc.sh` tut das. Es steckt kein Code aus der Doom-3-Engine
+darin.
+
+## Vorspiel: Die Nacht
+
+1. Das Dorf gegen drei Wellen halten, bis die Luftwaffe kommt
+2. Napalm auf die Reisfelder; das Feuer rückt nach, also laufen
+3. Durch den Dschungel zum Hubschrauber. Kowalski läuft in eine Bambusfalle,
+   Dale und Miller treten auf Minen. Stolperdrähte über dem Pfad treffen auch
+   den Spieler: ausweichen oder darüberspringen
+4. Flug über den brennenden Dschungel am Maschinengewehr in der linken Tür.
+   Das Rohr überhitzt bei Dauerfeuer; der Rumpf hält nicht ewig
+5. Nach gut anderthalb Minuten trifft eine Rakete, der Himmel reißt auf, und
+   der Hubschrauber stürzt in Spielgrafik in die Bucht
+
+Das Vorspiel dauert beim Testspieler rund 3:40 Minuten.
+
+## Kapitel 1: Die Bucht
+
+1. Am Wrack aufwachen, das Gewehr holen
+2. Dem Pfad zum roten Rauch folgen, wo Funker Ruiz liegt
+3. Ruiz gegen ein Rudel Raptoren verteidigen
+4. Das Funkgerät auf die Anhöhe bringen und die Stellung halten
+5. Am großen Räuber vorbei zum Spalt in der Schlucht. Er hört Schüsse und
+   Laufen; geduckt im Farn findet er dich nur aus nächster Nähe
+
+Sergeant Whitlock kommt mit. Er geht hinter dir oder neben dir, duckt sich mit
+dir, pfeift und ruft „links“, „rechts“ oder „hinter dir“, wenn sich ein Raptor
+nähert, und schießt mit. Räuber greifen auch ihn an; er geht dann kurz zu
+Boden, stirbt aber nicht. In der Nähe des großen Räubers schießt er nicht.
+
+Nach dem Tod geht es am Anfang des Abschnitts weiter.
+
+## Kapitel 2: Die Pyramide
+
+1. Mit dem letzten Magazin den Trommeln nach
+2. Jäger mit Pfeil und Speer überfallen den Trupp
+3. Am Feuer den ersten Bogen nehmen
+4. Durch das Dorf: geduckt im Gras unbemerkt bleiben oder kämpfen
+5. Die Treppe der Pyramide hinauf, unter Beschuss von den Absätzen
+6. Der Hohepriester. Zweimal schützt ihn der Spalt, dann ruft er Krieger; erst
+   wenn sie fallen, ist er wieder verwundbar
+7. Durch den zweiten Spalt, ins Mittelalter (Kapitel 3 gibt es noch nicht)
+
+Der Bogen spannt sich, solange R gedrückt ist, und schießt beim Loslassen. Ein
+voll gespannter Pfeil fliegt weiter und trifft härter, er fällt aber auf dem
+Weg. Pfeile, die im Boden stecken, kann man wieder aufheben, volle Körbe geben
+neue. Volk, Bauten und Sprache sind erfunden und keiner Kultur nachgebaut.
+
+Kapitel 2 schließt an Kapitel 1 an oder startet vom Titelbild (links/rechts).
+Der Testspieler braucht zwei bis drei Minuten.
+
+Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
+[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel, Kapitel 1 und 2.
+
+## Steuerung
+
+| Taste | Wirkung |
+|---|---|
+| Stick | Umsehen |
+| Y / A / X / B | vor / zurück / links / rechts |
+| R / L | schießen / zielen, auch am Maschinengewehr; Bogen: R halten spannt, loslassen schießt |
+| Steuerkreuz unten | ducken und aufstehen |
+| Steuerkreuz oben | springen |
+| Steuerkreuz links | laufen an und aus |
+| Steuerkreuz rechts | nachladen |
+| Start | weiter, Pause |
+
+## Bauen
+
+```sh
+scripts/setup-toolchain.sh                # einmal, aus dem Hauptordner
+source ~/kallistios/environ.sh
+make -C spaltzeit                         # build/spaltzeit/spaltzeit.elf
+spaltzeit/scripts/make-disc.sh            # build/spaltzeit/disc/disc.gdi
+make -C spaltzeit test                    # spielt beide Kapitel auf dem PC durch
+make -C spaltzeit tour && spaltzeit/scripts/shots.py build/spaltzeit/tour1.elf bilder/
+make -C spaltzeit tour KAP=2 VIEW=tal,dorf2 && spaltzeit/scripts/shots.py build/spaltzeit/tour2.elf bilder/ tal dorf2
+make -C spaltzeit pilot KAP=2 && spaltzeit/scripts/make-disc.sh probe build/spaltzeit/pilot2.elf
+```
+
+Flycast startet das GDI. Das Spiel liest seine Daten von der Disc, die
+ELF-Datei allein genügt nicht: `make_packs.py` baut ein gemeinsames Paket und
+eins je Kapitel, geladen wird beim Kapitelwechsel.
+
+## Aufbau
+
+| Datei | Inhalt |
+|---|---|
+| `tools/make_assets.py` | Insel (480 × 480 m), Pflanzen, eingerechnetes Licht, Texturen, Modelle, Töne |
+| `tools/import_models.py` | Macht aus den 3D-Vorlagen `art/*.skn` und `*.msh`: backt Farbe und Licht in eine Textur, vereinfacht, bindet ans Skelett (braucht Blender als Python-Modul `bpy`, nur bei neuen Vorlagen) |
+| `tools/import_heads.py` | Köpfe aus den Daten von MakeHuman: Form mischen, Haut, Augen, Brauen, Bart und Schmutz in eine eigene Textur je Gesicht backen |
+| `tools/import_nature.py` | Schneidet Blätter und Bodenfotos für `art/` zu |
+| `art/` | Ergebnis der beiden, Eingabe für `make_assets.py` |
+| `tools/import_hands.py`, `grasp.py` | Legt die Hände an die Waffen: Handteller anfahren, dann jedes Fingerglied schließen, bis es aufliegt |
+| `tools/import_sounds.py` | Schneidet freie Aufnahmen zu (`art/sfx/`), sie ersetzen errechnete Töne |
+| `tools/make_night.py` | Karte des Vorspiels, liest Pfad, Dorf und Flugroute aus `src/night.h` |
+| `tools/make_valley.py` | Karte von Kapitel 2, liest Orte und Pfad aus `src/valley.h` |
+| `tools/make_pyramid.py` | Pyramide mit Treppe und Tor, Mauerwerk, eingerechnetes Licht |
+| `tools/import_warriors.py` | Krieger und Hohepriester aus den Daten von MakeHuman, samt Rock, Umhang und Bemalung |
+| `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
+| `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
+| `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |
+| `src/story.h` | Orte, Ziele und alle Texte |
+| `src/world.*` | Höhenfeld, Hindernisse, Deckung |
+| `src/game.*` | Spieler, Waffe, Dinosaurier, Handlung; läuft auch auf dem PC |
+| `src/creature.cpp` | Haltung der Figuren, jedes Bild neu berechnet, Arme und Beine mit inverser Kinematik |
+| `src/render.cpp` | PVR: Gelände mit drei Detailstufen, Wasser, Pflanzen, Himmel, Anzeige |
+| `src/main.cpp` | Start, Eingabe, Ton, Zeitmessung |
+
+## Stand und Messung
+
+Flycast (`shots.py` und `make pilot`): fester Takt von 30 Bildern pro Sekunde.
+Zeichnen braucht in den festen Ansichten im Mittel höchstens 24 ms von 33 ms in
+der Bucht und 26 ms in Kapitel 2 (Überfall der Jäger). Beim Testspieler liegt
+das teuerste Bild in Kapitel 2 bei 30,9 ms (Hohepriester mit gerufenen
+Kriegern), in Vorspiel und Kapitel 1 bei 33,6 ms (Beginn des Flugs); dazu kommt die Logik
+mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
+lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
+Kapitel 2 0,54 MB.
+
+Alle Eckpunkte eines Bildes müssen in 1 MB passen, rund 32.700 Stück. Wird es
+eng, rücken die Detailstufen näher heran (`ease` in `render.cpp`), und 1.200
+bleiben für die Anzeige frei. „verworfen“ im Protokoll muss 0 sein.
+Flycast bildet Cache, Speicherzugriffe und Füllrate nur ungefähr ab. Auf
+echter Hardware ist noch nichts gemessen; dort kann das Bild unter 30 fallen,
+am ehesten vor großen Bränden, weil sich dort viele durchsichtige Flammen
+überdecken.
+
+Für den Dschungel gibt es einen Messlauf: Der Testspieler rennt den Weg, jedes
+Bild zählt, die Zeit steht nach Teilen des Bildes aufgeschlüsselt im Protokoll.
+
+```sh
+rm -f ../build/spaltzeit/main-tour1.o
+make tour VIEW=lauf1,lauf2     # Fluchtweg bei Nacht, Pfad in der Bucht
+python3 scripts/shots.py ../build/spaltzeit/tour1.elf bilder lauf1 lauf2
+grep lauf bilder/flycast.log
+```
+
+| | vorher | jetzt |
+|---|---|---|
+| Fluchtweg, Mittel | 23,3 ms | 17,9 ms |
+| Fluchtweg, teuerstes Bild | 36,3 ms | 29,6 ms |
+| Fluchtweg, Bilder über 30 ms (von 717) | 106 | 0 |
+| Bucht, Mittel | 16,0 ms | 14,5 ms |
+
+Über 30 ms liegt in der Bucht nur das erste Bild nach dem Kartenwechsel
+(34,8 ms). Netze und Figuren rechnen jeden Punkt einmal fertig aus (`ready` in
+`render.cpp`), die Streifen kopieren danach nur Blöcke zu 32 Byte. Neue Brände
+kommen einzeln in die Lichtkarte, statt sie jedes Mal ganz neu zu rechnen.
+
+Schatten gibt es auf zwei Wegen. Pflanzen, Felsen und das Wrack stehen in
+einer Schattenkarte der ganzen Insel (`shadow_map` in `make_assets.py`,
+1024 x 1024 mit 16 Stufen). Figuren melden ihre Glieder über `gfx::cast`,
+daraus entsteht jedes zweite Bild ein Umriss mit 32 oder 64 Texeln, der auf
+das Gelände gelegt wird. Pflanzen werden ab `Kind::near` in `render.cpp` zu
+Bildern, die zur Kamera zeigen.
+
+Verdecktes wird weggelassen (`horizon` in `render.cpp`): Je Bildstreifen von
+16 Punkten und Tiefenstufe von 4 m steht dort die Zeile, unter der Berge,
+Felsen und Büsche alles verdecken. Als dicht zählt beim Strauch nur der Kern,
+60 % der Breite und 68 % der Höhe, denn dort ist sein Bild zu rund 95 %
+deckend. Beim Zielen zählen Sträucher nicht, denn vergrößert sieht man durch
+die Lücken. Das spart bis zu 20 % der Eckpunkte und bis zu 1,8 ms. In manchen
+Ansichten bringt die Prüfung nichts und kostet bis zu 0,3 ms. Ob nichts Sichtbares fehlt, zeigt
+der Vergleich mit einer Fassung ohne Verdeckung, der überall 0 melden muss:
+
+```sh
+make tour offen
+python3 scripts/shots.py ../build/spaltzeit/tour1.elf bilder
+python3 scripts/shots.py ../build/spaltzeit/offen1.elf bilder-offen
+python3 scripts/compare.py bilder bilder-offen unterschiede
+```
+
+Jeder Kamerad hat ein eigenes Gesicht, die Gegner zwei (`head_*`, 256 x 256,
+870, 320 und 85 Dreiecke). Der Kopf ist eine eigene Figur am selben Skelett. Die
+Abwicklung ist ein Zylinder, der vorn gestreckt ist, damit das Gesicht den
+größten Teil der Textur bekommt.
+
+Figuren haben drei Stufen nach Entfernung, Gegner vier: Soldaten samt Kopf rund 4200,
+1800 und 430 Dreiecke, Gegner 3000, 1300, 200 und 140, Dinosaurier 4000 bis
+5200, 1700 bis 1900 und 420. Wird ein Bild knapp (über 28 ms), rücken die
+Grenzen der Stufen schrittweise näher und danach langsam wieder hinaus
+(`gfx::ease`). In der Rundreise ist das aus, damit Messwerte vergleichbar
+bleiben. Jeder Punkt hängt an höchstens zwei Knochen. Die
+Einflüsse sind nach Knochen sortiert und tragen ihr Gewicht schon in sich, so
+reicht je Knochen eine Matrix, und die Teilergebnisse werden addiert (`skin` in
+`render.cpp`). Texturen sind VQ-gepackt (8:1), sonst passten sie nicht in den
+Texturspeicher. `creature.cpp` wird mit `-mno-fsca` übersetzt, weil GCC 15.2
+sonst intern abbricht. Die Zahl „verworfen“ der Rundreise muss 0 sein, sonst ist
+eine Eckpunktliste voll und Teile des Bildes fehlen.
+
+Offen:
+
+- Test auf einer echten Dreamcast, vor allem Füllrate bei Laub und Rauch
+- Schwierigkeit: bisher nur vom Testspieler gespielt, der sehr genau zielt
+- Ton ist eingebunden und nach Messwerten ausgesucht, aber noch von niemandem angehört
+- Musik, Speichern auf der VMU, Tastatur und Maus
+- Ruiz bleibt an seinem Ort und kämpft nicht mit
+- Gesichter bewegen sich nicht, auch nicht beim Sprechen
+- Weitere Kapitel hinter dem Spalt

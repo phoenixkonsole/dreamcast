@@ -1,0 +1,513 @@
+// Dinosaurier und Soldaten: Netze aus art/*.skn an einem Skelett, das jedes
+// Bild neu gestellt wird. Rücken, Hals und Schwanz drehen sich Knochen für
+// Knochen, Beine und Arme laufen auf Zielpunkte zu (inverse Kinematik).
+// Gespeicherte Animationen gibt es nicht.
+#include "render.h"
+#include "grip.h"
+
+using gfx::Bind;
+using gfx::Pose;
+
+namespace {
+constexpr int BONES = 25;
+
+struct Frame {                          // gedrehter Körperteil: x vorn, y links, z oben
+    Vec o, f, l, u;
+    Vec turn(Vec v) const { return f * v.x + l * v.y + u * v.z; }
+    Vec at(Vec v) const { return o + turn(v); }
+};
+
+Frame bend(const Frame &a, float yaw, float pitch) {
+    float c = cosf(yaw), s = sinf(yaw), k = cosf(pitch), q = sinf(pitch);
+    Vec f = a.f * c + a.l * s;
+    return {a.o, f * k + a.u * q, a.l * c - a.f * s, a.u * k - f * q};
+}
+
+Frame roll(const Frame &a, float r) {
+    float c = cosf(r), s = sinf(r);
+    return {a.o, a.f, a.l * c + a.u * s, a.u * c - a.l * s};
+}
+
+struct Skeleton {
+    const Bind *bind;
+    int n;
+    float s;                            // Meter je Einheit des Netzes
+    Pose pose[BONES];
+
+    Skeleton(gfx::Model m, float scale) : s(scale) { bind = gfx::skeleton(m, n); }
+
+    Vec bone(int k) const { return bind[k].tail - bind[k].head; }
+    // Knochen k starr am Rahmen, der an seinem Anfang liegt
+    void set(int k, const Frame &a) {
+        Vec x = unit(bone(k));
+        Pose &p = pose[k];
+        p.o = a.o;
+        p.x = a.turn(x) * s;
+        p.z = a.turn(bind[k].up) * s;
+        p.y = cross(p.z, p.x) * (1 / s);
+    }
+    // Knochen k von a nach b gespannt; `hint` zeigt, wohin seine Oberseite schaut
+    void span(int k, Vec a, Vec b, Vec hint) {
+        Vec d = b - a;
+        float l = length(d);
+        Vec x = l > 1e-4f ? d * (1 / l) : Vec{1, 0, 0}, z = unit(hint - x * dot(hint, x));
+        pose[k] = {a, x * (l / bind[k].length), cross(z, x) * s, z * s};
+    }
+    // Rahmen von Knochen k, der an Knochen `from` hängt
+    Frame hang(const Frame &a, int from, int k, float yaw = 0, float pitch = 0) const {
+        Frame b = a;
+        b.o = a.at((bind[k].head - bind[from].head) * s);
+        return bend(b, yaw, pitch);
+    }
+    void shadow() const {
+        for (int k = 0; k < n; ++k) {
+            float r = bind[k].thick * s;
+            gfx::cast(pose[k].o, r, pose[k].o + pose[k].x * bind[k].length, r * .9f);
+        }
+    }
+};
+
+// Knie oder Ellbogen zwischen a und b, `toward` zeigt grob die Richtung
+Vec joint(Vec a, Vec &b, float l1, float l2, Vec toward) {
+    Vec d = b - a;
+    float l = length(d), most = (l1 + l2) * .995f;
+    if (l > most) { b = a + d * (most / l); d = b - a; l = most; }
+    Vec n = d * (1 / l);
+    float x = (l * l + l1 * l1 - l2 * l2) / (2 * l), y = sqrtf(fmaxf(l1 * l1 - x * x, 0));
+    return a + n * x + unit(toward - n * dot(toward, n)) * y;
+}
+
+// Schatten: Umriss auf dem Boden oder, wenn dafür kein Platz ist, ein Fleck
+void ground(const void *who, Vec at, const Skeleton &k, Vec f, Vec l, float a, float b, float shift = 0) {
+    Vec foot{at.x, at.y, world.height(at.x, at.y)};
+    int state = gfx::castBegin(who, foot);
+    if (state == 1) { k.shadow(); gfx::castEnd(); }
+    if (state) return;
+    at = at + f * shift;                            // wer liegt, liegt hinter oder vor seinen Füßen
+    Vec c[4] = {at + f * a + l * b, at + f * a - l * b, at - f * a + l * b, at - f * a - l * b};
+    Corner q[4];
+    for (int i = 0; i < 4; ++i) {
+        c[i].z = world.height(c[i].x, c[i].y) + .05f;
+        q[i] = {c[i], float(i & 1), float(i >> 1), 0x90000000};
+    }
+    gfx::strip(M_SHADOW, q, 4);
+}
+
+enum { PELVIS, CHEST, NECK, NECK2, HEAD, JAW, TAIL, LEG = TAIL + 5, ARM = LEG + 8 };       // Zweibeiner
+enum { NECK3 = 4, SKULL = 5, HIND = 11, FORE = 17 };                                       // Langhals
+
+float yawOf(Vec v) { return atan2f(v.y, v.x); }
+
+void legs2(Skeleton &k, const Dino &d, const Frame &b, const Frame &hips, float go) {
+    float duty = .52f, stride = (d.species == TYRANT ? 1.53f : 1.7f) * duty * go;
+    float middle = (k.bind[LEG + 3].head.x + k.bind[LEG + 7].head.x) * .5f, s = k.s;
+    for (int q = 0; q < 2; ++q) {
+        int at = LEG + q * 4, side = q ? -1 : 1;
+        float ph = d.phase + q * .5f;
+        ph -= floorf(ph);
+        float sw = ph < duty ? 0 : (ph - duty) / (1 - duty);
+        float x = ph < duty ? stride * (.5f - ph / duty) : stride * (sw - .5f), lift = sinf(sw * PI) * go;
+        const Vec toe = k.bind[at + 3].head;
+        Vec root = hips.at((k.bind[at].head - k.bind[PELVIS].head) * s);
+        Vec foot = b.at(Vec{middle + x + (go < .1f ? side * .06f : 0), toe.y, 0} * s), up{0, 0, 1};
+        // hinten hebt sich die Ferse, im Schwung zeigen die Zehen nach unten
+        float heel = ph < duty ? clamp(.5f - (.5f - ph / duty) * 1.3f - .55f, 0, 1) * go : (1 - sw) * .7f * go;
+        if (d.mood != DEAD) foot.z = world.height(foot.x, foot.y) + (toe.z + lift * .24f) * s + d.lift * .8f;
+        else {
+            foot = foot + b.f * (s * d.dead * (q ? .25f : -.15f)) + b.u * ((toe.z + .12f * d.dead) * s);
+            foot.z = fmaxf(foot.z, world.height(foot.x, foot.y) + .06f * s);
+            up = b.u;
+        }
+        Frame sole{foot, b.f, b.l, up}, instep = bend(sole, 0, -heel * .75f), toes = bend(sole, 0, -lift * .9f);
+        Vec ankle = foot - instep.turn(k.bone(at + 2)) * s;
+        Vec knee = joint(root, ankle, k.bind[at].length * s, k.bind[at + 1].length * s, b.f);
+        k.span(at, root, knee, b.f);
+        k.span(at + 1, knee, ankle, b.f);
+        k.span(at + 2, ankle, foot, b.f);
+        k.set(at + 3, toes);
+    }
+}
+
+void legs4(Skeleton &k, const Dino &d, const Frame &b, const Frame &hips, const Frame &chest, float go) {
+    constexpr float duty = .66f;
+    float stride = 1.33f * duty * go, s = k.s;
+    for (int q = 0; q < 4; ++q) {
+        bool front = q > 1;
+        int at = HIND + q * 3;
+        float ph = d.phase + (q & 1 ? .5f : 0) + (front ? .25f : 0);
+        ph -= floorf(ph);
+        float sw = ph < duty ? 0 : (ph - duty) / (1 - duty);
+        float x = ph < duty ? stride * (.5f - ph / duty) : stride * (sw - .5f), lift = sinf(sw * PI) * go;
+        const Vec sole = k.bind[at + 2].tail;
+        Vec root = (front ? chest : hips).at((k.bind[at].head - k.bind[front ? CHEST : PELVIS].head) * s);
+        float middle = front ? .47f : -.22f;
+        Vec foot = b.at(Vec{middle + x, sole.y, 0} * s);
+        foot.z = world.height(foot.x, foot.y) + lift * .14f * s;
+        Frame shin = bend({foot, b.f, b.l, {0, 0, 1}}, 0, -lift * .5f);
+        Vec ankle = foot - shin.turn(k.bone(at + 2)) * s;
+        Vec knee = joint(root, ankle, k.bind[at].length * s, k.bind[at + 1].length * s, b.f * (front ? -1 : 1));
+        k.span(at, root, knee, b.f);
+        k.span(at + 1, knee, ankle, b.f);
+        k.span(at + 2, ankle, foot, b.f);
+    }
+}
+
+void neck(Skeleton &k, const Dino &d, const Frame &chest, float time, float stoop, float go) {
+    bool four = d.species == LONGNECK;
+    float alive = 1 - d.dead, beat = d.phase * 2 * PI;
+    float breath = sinf(time * 2.1f + d.orbit * 2);
+    // Hals und Kopf: gerade nach vorn, dann dem Blick nach
+    Frame a = chest;
+    int from = CHEST, top = four ? int(SKULL) : int(HEAD);
+    float was = 0;
+    for (int q = NECK; q <= top; ++q) {
+        float bent = four ? yawOf(k.bone(q)) : 0, share = 1.f / (top - NECK + 1), pitch = 0;
+        if (four) pitch = sinf(time * .17f + d.scale * 20 + q * .5f) * .09f - .02f;
+        else if (q == NECK) pitch = -.42f * stoop - d.flinch * .2f;
+        else if (q == HEAD) pitch = .40f * stoop + d.flinch * .25f + breath * .02f + sinf(beat * 2 + 1) * .03f * go;
+        float yaw = d.neck * share * .8f * alive + (four ? .07f * sinf(time * .31f + d.scale * 9 + q * .6f) : 0);
+        a = k.hang(a, from, q, was - bent + yaw, pitch * alive - d.dead * .08f);
+        was = bent;
+        from = q;
+        k.set(q, a);
+    }
+    if (!four) k.set(JAW, k.hang(a, HEAD, JAW, 0, d.species == RAPTOR ? .20f - d.jaw * .55f : -d.jaw * .62f));
+}
+
+void tail(Skeleton &k, const Dino &d, const Frame &hips, float time, float stoop, float go) {
+    bool four = d.species == LONGNECK;
+    float alive = 1 - d.dead, beat = d.phase * 2 * PI;
+    // Schwanz schwingt nach, Knochen für Knochen später
+    Frame a = hips;
+    int from = PELVIS;
+    float was = 0;
+    float rate = four ? .7f : 1.6f;
+    for (int q = TAIL; q < TAIL + 5; ++q) {
+        float bent = yawOf(k.bone(q) * -1), w = (four ? .10f : .085f) + .05f * go;
+        if (d.species == TYRANT && q == TAIL) bent = 0;
+        float yaw = sinf(time * rate + beat * go - (q - TAIL) * .75f) * w * alive - d.neck * .07f * alive;
+        a = k.hang(a, from, q, was - bent + yaw, sinf(time * rate * .7f - q * .6f) * .02f + stoop * .015f);
+        was = bent;
+        from = q;
+        k.set(q, a);
+    }
+}
+}  // namespace
+
+void drawDino(const Dino &d, float time) {
+    bool raptor = d.species == RAPTOR, tyrant = d.species == TYRANT, four = d.species == LONGNECK;
+    float s = d.scale * (raptor ? 1 : tyrant ? 3.4f : 4.2f), wide = s * (raptor ? 2.2f : tyrant ? 2.6f : 2.4f);
+    if (!gfx::visible(d.pos + Vec{0, 0, s}, wide) || gfx::hidden(d.pos, wide, s * (four ? 2.8f : 1.9f))) return;
+    Skeleton k(raptor ? gfx::G_RAPTOR : tyrant ? gfx::G_TYRANT : gfx::G_LONGNECK, s);
+
+    float fall = d.dead * d.dead, c = cosf(d.yaw), si = sinf(d.yaw);
+    float go = clamp(d.speed / (raptor ? 3.f : 1.f), 0, 1), beat = d.phase * 2 * PI;
+    float bounce = sinf(beat * 2) * (four ? .006f : .022f) * go, breath = sinf(time * 2.1f + d.orbit * 2);
+    Frame b = roll({{}, {c, si, 0}, {-si, c, 0}, {0, 0, 1}}, fall * 1.45f);
+    b.o = d.pos + Vec{0, 0, d.lift + s * (bounce + fall * (four ? .3f : .14f))} - Vec{-si, c, 0} * (fall * .1f * s);
+
+    bool attack = d.mood == CHARGE || d.mood == BITE;
+    float stoop = attack ? 1 : d.mood == STALK ? .6f : 0;
+    Frame hips = b;
+    hips.o = b.at(k.bind[PELVIS].head * s);
+    hips = bend(hips, sinf(beat) * .05f * go, -.05f * stoop - sinf(beat * 2 + .6f) * .02f * go);
+    k.set(PELVIS, hips);
+    Frame chest = k.hang(hips, PELVIS, CHEST, -sinf(beat) * .07f * go, breath * .008f + stoop * .02f);
+    k.set(CHEST, chest);
+
+    neck(k, d, chest, time, stoop, go);
+    tail(k, d, hips, time, stoop, go);
+    if (four) legs4(k, d, b, hips, chest, go);
+    else {
+        legs2(k, d, b, hips, go);
+        for (int q = 0; q < 2; ++q) {
+            int at = ARM + q * 3, side = q ? -1 : 1;
+            float swing = sinf(beat + q * PI) * .22f * go, open = d.lift > 0 || attack ? 1 : 0;
+            Frame up = k.hang(chest, CHEST, at, side * .18f * open, swing + .35f * open), low = k.hang(up, at, at + 1, 0, .5f - .35f * open), hand = k.hang(low, at + 1, at + 2, 0, .55f * open);
+            k.set(at, up);
+            k.set(at + 1, low);
+            k.set(at + 2, hand);
+        }
+    }
+    ground(&d, d.pos, k, b.f, {-si, c, 0}, s * 1.15f, s * .42f);
+    float far = length(d.pos - gfx::camera) / s;
+    gfx::skin(raptor ? M_RAPTOR : tyrant ? M_TYRANT : M_LONGNECK, raptor ? gfx::G_RAPTOR : tyrant ? gfx::G_TYRANT : gfx::G_LONGNECK,
+              far < 3.6f * gfx::ease ? 0 : far < 11 * gfx::ease ? 1 : 2, k.pose, gfx::lightAt(d.pos), gfx::inFront(d.pos + Vec{0, 0, s}, wide));
+}
+
+// ------------------------------------------------------------------ Soldaten
+
+namespace {
+enum { HIPS, SPINE, RIBS, THROAT, FACE, LEFT = 5, RIGHT = 8, THIGH = 11 };
+
+// Arm von der Schulter zum Handgelenk; die Hand zeigt nach `dir`, `up` ist ihre Oberseite
+void armTo(Skeleton &k, int at, Vec shoulder, Vec wrist, Vec dir, Vec up, Vec elbow) {
+    float s = k.s, reach = length(wrist - shoulder) / ((k.bind[at].length + k.bind[at + 1].length) * s * .99f);
+    float more = reach > 1 ? reach : 1;             // lieber etwas längere Arme als eine Hand neben dem Schaft
+    Vec bow = joint(shoulder, wrist, k.bind[at].length * s * more, k.bind[at + 1].length * s * more, elbow);
+    dir = unit(dir);
+    up = unit(up - dir * dot(up, dir));
+    // Der Oberarm dreht sich mit dem Ellbogen, der Unterarm zur Hälfte mit der Hand
+    Vec front = elbow * -1 + dir * .2f;
+    k.span(at, shoulder, bow, front);
+    k.span(at + 1, bow, wrist, unit(front - dir * dot(front, dir)) + up * 1.2f);
+    k.pose[at + 2] = {wrist, dir * s, cross(up, dir) * s, up * s};
+}
+
+// Hände ans Gewehr; `left` und `right` sind die Schultern
+void holdRifle(Skeleton &k, const Frame &gun, Vec left, Vec right) {
+    armTo(k, RIGHT, right, gun.at(GRIP[1][0]), gun.turn(GRIP[1][1]), gun.turn(GRIP[1][2]), gun.u * -1 - gun.l * .8f);
+    armTo(k, LEFT, left, gun.at(GRIP[0][0]), gun.turn(GRIP[0][1]), gun.turn(GRIP[0][2]), gun.u * -1 + gun.l * .45f);
+}
+
+// Bogen, Speer oder Stab in den Händen. `eye` ist das Auge, `b` der Körper.
+void holdNative(Skeleton &k, const Soldier &m, const Frame &b, const Frame &ribs, Vec left, Vec right, Vec eye, float time, float light, float far) {
+    const Vec up{0, 0, 1};
+    const float cp = cosf(m.pitch), sp = sinf(m.pitch), ready = m.ready, d = m.draw;
+    const Vec aim = b.f * cp + up * sp;
+    const bool near = far < 9;
+    auto grip = [&](int hand, Vec shoulder, Vec at, Vec dir, Vec back, Vec elbow) { armTo(k, hand, shoulder, at - unit(dir) * .085f, dir, back, elbow); };
+    if (m.kind == Soldier::ARCHER) {
+        const Vec f = unit(mix(b.f * .75f + b.l * .45f - up * .55f, aim, ready)), l0 = unit(cross(up, f));
+        const Vec l = unit(l0 + cross(f, l0) * mix(.9f, .16f, ready)), u = cross(f, l);
+        const Vec at = mix(ribs.at({.26f, .24f, -.36f}), mix(left, eye, .35f) + aim * .60f - up * .06f, ready);
+        const float t = clamp(d * 5, 0, 1), pull = clamp((d - .15f) / .85f, 0, 1), bend = .45f * pull;
+        const Vec o = at - f * .03f + u * .045f, nock = o - f * (.29f + .36f * pull) + u * .02f;
+        // Rechts: am Oberschenkel, am Köcher über der Schulter oder an der Sehne
+        const Vec idle = mix(ribs.at({.10f, -.30f, -.46f}), ribs.at({-.02f, -.24f, .20f}), ready * clamp(m.cool * .8f, 0, 1) * (1 - t));
+        const Vec hand = mix(idle, nock, t), dir = mix(mix(b.f * .4f - up, up, ready * (1 - t)), f, t);
+        grip(LEFT, left, at, f, l * .9f - f * .1f, b.l * .7f - up);
+        grip(RIGHT, right, hand, dir, b.l * -1 + up * .25f, b.l * -1 + up * (.35f * t) - f * .4f);
+        if (far > 40) { gfx::line(at - u * .6f, at + u * .6f, .03f, 0xff3a2a1c); return; }
+        const Vec x = f * (1 + bend), z = u * (1 - .10f * pull);
+        gfx::piece(near ? gfx::P_BOW : gfx::P_BOW_FAR, o, x, l, z, light);
+        if (far < 16) for (int s = -1; s < 2; s += 2) gfx::line(o - x * .275f + z * (s * .615f), d > .05f ? nock : o - f * .29f, .003f, 0xffb0a080);
+        if (d > .12f) gfx::piece(near ? gfx::P_ARROW : gfx::P_ARROW_FAR, nock + f * .44f, f, l, u, light);
+        if (far < 22) {                             // Köcher auf dem Rücken
+            const Vec x = unit(ribs.u * .9f - ribs.l * .38f - ribs.f * .1f), y = unit(cross(ribs.f, x));
+            gfx::piece(gfx::P_QUIVER, ribs.at({-.17f, -.02f, .06f}), x, y, cross(x, y), light);
+        }
+        return;
+    }
+    if (m.kind == Soldier::SPEAR) {
+        const float thrust = m.swing > 0 && d <= 0 ? sinf(m.swing * PI) : 0, high = clamp(d * 3, 0, 1);
+        const bool thrown = m.cool > 2.4f && m.fight;           // bis er den nächsten Speer greift
+        const Vec rest = ribs.at({.28f, -.30f, -.12f}), low = ribs.at({.10f, -.27f, -.08f}) + aim * (.42f * thrust);
+        const Vec back = right + up * .30f - aim * (.10f + .28f * d) - b.l * .06f;
+        const Vec f = unit(mix(mix(up * .95f + b.f * .22f, aim + up * .10f, ready), aim + up * .16f, high)), l = unit(cross(mix(b.f * -1, up, clamp(ready * 2, 0, 1)), f)), u = cross(f, l);
+        Vec hand = mix(mix(rest, low, ready), back, high);
+        if (thrown) hand = mix(right + aim * .5f - up * .1f, ribs.at({.1f, -.32f, -.40f}), clamp((5 - m.cool) * .5f, 0, 1));
+        const Vec dir = ready > .5f || high > 0 ? f : unit(b.f + b.l * .3f);
+        grip(RIGHT, right, hand, thrown ? aim : dir, high > .3f ? u : b.l * -1, high > .3f ? b.l * -1 - f * .2f : b.l * -1 - up * .6f - f * .5f);
+        const float two = ready * (1 - high) * !thrown;
+        const Vec fore = mix(mix(ribs.at({.08f, .32f, -.44f}), left + aim * .52f + up * .05f, high), hand + f * .56f, two);
+        grip(LEFT, left, fore, two > .5f ? f - l * .5f : mix(b.f * .3f - up, aim, high), two > .5f ? l : b.l, b.l * .8f - up);
+        if (thrown) return;
+        const Vec o = hand + f * .92f;
+        if (far > 40) gfx::line(o - f * 1.8f, o + f * .3f, .03f, 0xff4a3a28);
+        else gfx::piece(near ? gfx::P_SPEAR : gfx::P_SPEAR_FAR, o, f, l, u, light);
+        return;
+    }
+    // Hohepriester: der Stab trägt einen Raptorschädel, beim Zaubern glüht er
+    const float rise = clamp(fmaxf(d, m.swing), 0, 1), c = rise * rise * (3 - 2 * rise);
+    const Vec at = mix(ribs.at({.34f, -.36f, -.06f}), ribs.at({.36f, -.30f, .38f}), c);
+    const Vec f = unit(up + b.f * (.10f + .25f * c) + b.l * (.03f * sinf(time * 1.3f))), l = unit(cross(b.f * -1, f)), u = cross(f, l);
+    grip(RIGHT, right, at, unit(b.f + b.l * .35f), b.l * -1, b.l * -1 - up * .7f);
+    const Vec palm = mix(ribs.at({.24f, .36f, -.30f}), ribs.at({.52f, .30f, .24f + .04f * sinf(time * 9)}), c);
+    grip(LEFT, left, palm, unit(mix(b.f - up * .8f, b.f + up * .9f, c)), b.f * -c + b.l * (1 - c), b.l - up * .6f);
+    const Vec o = at + f * .88f;
+    gfx::piece(gfx::P_SPEAR, o, f, l, u, light);
+    const Vec hf = unit(b.f - up * .2f), hl = unit(cross(up, hf));
+    const Vec skull = o + f * .36f;
+    gfx::piece(gfx::P_HEADDRESS_FAR, skull + hf * .06f, hf * .72f, hl * .72f, cross(hf, hl) * .72f, light);
+    const float beat = .5f + .5f * sinf(time * 5);
+    gfx::glow(skull + up * .03f, .35f + .9f * c, uint32_t(90 + 40 * beat + 120 * c) << 24 | 0x4890ff);
+    if (c > .1f) { gfx::glow(palm + b.f * .15f, .5f * c, 0xff60a8ff); gfx::glow(skull, .3f * c, 0xffffffff); }
+}
+
+void leg(Skeleton &k, int at, Vec root, Vec ankle, Vec knee, const Frame &foot) {
+    Vec bow = joint(root, ankle, k.bind[at].length * k.s, k.bind[at + 1].length * k.s, knee);
+    k.span(at, root, bow, knee);
+    k.span(at + 1, bow, ankle, knee);
+    Frame f = foot;
+    f.o = ankle;
+    k.set(at + 2, f);
+}
+}  // namespace
+
+// Liegen, Knien am Verletzten, am Spieß hängen: alles aus derselben Haltung
+// gerechnet, damit Übergänge weich bleiben.
+void drawSoldier(const Soldier &m, float time, const Heli &heli) {
+    const bool enemy = m.who == ENEMY, lying = m.fall > 0, still = lying || m.ride;
+    const Vec at = m.ride ? heli.at(m.pos) : m.pos;
+    if (!(m.ride ? gfx::visible(at + heli.u * .45f + heli.f * .15f, .75f) : gfx::visible(at + Vec{0, 0, .9f}, 1.6f)) || (!m.ride && gfx::hidden(at, 1, 2.2f))) return;
+    const bool sitting = m.sitting, hurt = sitting && !m.ride;
+    const bool native = enemy && m.kind != Soldier::RIFLEMAN, high = m.kind == Soldier::PRIEST;
+    const gfx::Model model = high ? gfx::G_PRIEST : native ? gfx::G_WARRIOR : enemy ? gfx::G_ENEMY : gfx::G_SOLDIER;
+    Skeleton k(model, 1);
+    float c = cosf(m.yaw), s = sinf(m.yaw), breath = sinf(time * (hurt ? 2.6f : 1.7f));
+    float go = clamp(m.speed / 1.2f, 0, 1), run = clamp((m.speed - 1.8f) / 3, 0, 1), beat = m.phase * 2 * PI;
+    float ready = m.ready * (1 - m.fall), dead = m.fall * (1 - m.pain), writhe = m.pain * m.fall * sinf(time * 5.3f + m.yaw);
+    Frame b{at, {c, s, 0}, {-s, c, 0}, {0, 0, 1}};
+    if (m.ride) b = {at, heli.f * c + heli.l * s, heli.l * c - heli.f * s, heli.u};
+    const Vec flatForward = b.f;
+    if (lying) {                                    // kippt um die Füße, federt nicht, liegt etwas gedreht
+        float q = m.fall * m.fall * (3 - 2 * m.fall);
+        b = bend(b, 0, m.side * q * 1.50f);
+        b.o = at + b.u * 0 - flatForward * (m.side * q * .55f) + Vec{0, 0, .13f * q};
+        b = roll(b, q * (.25f * sinf(m.yaw * 9) + writhe * .35f));
+    }
+    const Vec up = b.u;
+
+    // Rumpf: im Anschlag steht die linke Schulter vorn
+    const float stance = m.kind == Soldier::ARCHER ? -1.05f : high ? -.12f : m.kind == Soldier::SPEAR ? -.62f - .5f * m.draw + .5f * m.swing : -.62f;
+    float side = stance * ready * (1 - run * .6f), hip = k.bind[HIPS].head.z, slump = m.pinned ? 1 : 0;
+    float low = sitting ? hip - .13f : .015f + m.crouch * (1 - m.fall) * .36f + run * .05f - fabsf(sinf(beat)) * (.03f + .03f * run) * go + slump * .16f;
+    Frame hips = b;
+    hips.o = b.at({sitting ? -.05f : -m.crouch * (1 - m.fall) * .10f, 0, hip - low});
+    hips = bend(hips, side * .45f + sinf(beat) * .08f * go, hurt ? .30f : m.ride ? .05f : -.03f - .10f * run - m.crouch * .22f * (1 - m.fall) - slump * .12f);
+    k.set(HIPS, hips);
+    float curl = m.pain * m.fall * (-.28f - .12f * sinf(time * 3.1f)) * (m.lost & 1 ? 1 : -.35f), sag = slump * -.18f;
+    Frame a = k.hang(hips, HIPS, SPINE, side * .3f - sinf(beat) * .08f * go + writhe * .15f, (hurt ? -.12f : -.03f * ready - .04f * run - m.crouch * .06f) + breath * .006f * (1 - dead) + curl + sag);
+    k.set(SPINE, a);
+    Frame ribs = k.hang(a, SPINE, RIBS, side * .25f - sinf(beat) * .05f * go, (hurt ? -.16f : -.05f * ready) + breath * .008f * (1 - dead) + curl + sag);
+    k.set(RIBS, ribs);
+    // Der Kopf hält den Blick, auch wenn sich der Rumpf dreht
+    float look = sitting ? sinf(time * .45f) * .25f : -side * .5f + (1 - ready) * (1 - m.fall) * sinf(time * .45f) * .28f + dead * .5f * m.side + writhe * .5f;
+    float nod = hurt ? .04f : m.ride ? .03f : m.crouch * .13f * (1 - m.fall) + .02f + .07f * run - slump * .42f - dead * .1f + m.pain * m.fall * .25f * sinf(time * 4.1f);
+    a = k.hang(ribs, RIBS, THROAT, look * .4f, nod);
+    const float cheek = m.kind == Soldier::RIFLEMAN ? ready : 0;
+    a = roll(a, .10f * cheek);                      // Wange an den Kolben
+    k.set(THROAT, a);
+    a = roll(k.hang(a, THROAT, FACE, look * .6f, nod + m.pitch * ready * .7f - .06f * cheek), .12f * cheek);
+    k.set(FACE, a);
+    const Frame head = a;
+
+    float stride = mix(1.4f, 2.5f, run) * go, duty = mix(.6f, .42f, run);
+    Vec knees[2];
+    for (int q = 0; q < 2; ++q) {
+        int l = THIGH + q * 3, sgn = q ? -1 : 1;
+        Vec root = hips.at(k.bind[l].head - k.bind[HIPS].head), rest = k.bind[l + 2].head;
+        if (m.ride) {                               // Unterschenkel hängen senkrecht
+            leg(k, l, root, b.at({.46f, sgn * .16f, -.30f}), b.f + up * .3f, b);
+        } else if (hurt) {
+            Vec foot = b.at({q ? .68f : .50f, sgn * .15f, .09f});
+            leg(k, l, root, foot, q ? up + b.f * .2f : up, bend(b, q ? -.35f : .1f, q ? .75f : 0));
+        } else if (lying) {                         // Beine folgen dem Körper, im Schmerz zieht er sie an
+            float draw = m.pain * (.22f + .16f * sinf(time * 4.3f + q * 2)) + dead * (q ? .10f : .02f);
+            leg(k, l, root, b.at({rest.x + draw * 1.1f, rest.y + sgn * .10f * m.fall, rest.z + draw}), b.f + b.l * (sgn * .4f), bend(b, sgn * .3f * m.fall, -.5f * m.fall));
+        } else {
+            float ph = m.phase + q * .5f;
+            ph -= floorf(ph);
+            float sw = ph < duty ? 0 : (ph - duty) / (1 - duty), lift = sinf(sw * PI) * go;
+            float x = (ph < duty ? .5f - ph / duty : sw - .5f) * stride * duty;
+            x += (1 - go) * (sgn * .13f * ready + m.crouch * (sgn * .24f)) - slump * (q ? .22f : .08f);
+            Vec foot = b.at({rest.x + x, rest.y * (1 - .3f * run), 0});
+            foot.z = world.height(foot.x, foot.y) + rest.z + lift * mix(.12f, .30f, run) + (1 - go) * m.crouch * (q ? .10f : 0);
+            float toe = ph < duty ? clamp(ph / duty - .6f, 0, 1) * 1.1f * go : (1 - sw * 1.3f) * .8f * go;
+            if (q) toe = mix(toe, .8f, m.crouch * (1 - go));
+            leg(k, l, root, foot, b.f, bend(b, (1 - go) * sgn * .18f, -toe));
+        }
+        knees[q] = k.pose[l + 1].o;
+    }
+
+    // Gewehr: im Anschlag vor dem Auge, sonst schräg vor dem Bauch
+    Vec left = ribs.at(k.bind[LEFT].head - k.bind[RIBS].head), right = ribs.at(k.bind[RIGHT].head - k.bind[RIBS].head);
+    Frame gun{};
+    const bool old = m.kind != Soldier::RIFLEMAN && !lying && !hurt && !m.pinned;     // Bogen, Speer, Stab
+    bool armed = !hurt && !(m.ride && m.who == KOWALSKI) && !old;
+    const float reach = length(at - gfx::camera);
+    if (old) holdNative(k, m, b, ribs, left, right, k.pose[FACE].o + up * .085f + b.f * .05f, time, gfx::lightAt(at), reach);
+    else if (hurt) {
+        Vec thigh = k.pose[THIGH + 3].o + k.pose[THIGH + 3].x * (k.bind[THIGH].length * .62f);
+        Vec d = unit(b.f * .7f + b.l * .3f - up * .25f), e = unit(b.f * .6f + b.l * .5f - up * .35f);
+        armTo(k, RIGHT, right, thigh + up * .13f - b.f * .02f - d * .09f, d, up, b.l * -1 - b.f * .4f);
+        armTo(k, LEFT, left, b.at({.06f, .36f, .07f}) - e * .09f, e, up, b.l - b.f * .8f);
+    } else if (!armed) {                            // Pilot: Knüppel und Hebel
+        armTo(k, RIGHT, right, b.at({.40f, -.06f, .34f}), b.f - up * .4f, up - b.l * .3f, b.l * -1 - up);
+        armTo(k, LEFT, left, b.at({.26f, .30f, .16f}), b.f - up * .5f, up, b.l - up * .6f);
+    } else if (lying || m.pinned) {
+        // Waffe liegt daneben; Hände am Stumpf, am Gesicht oder schlaff
+        armed = !m.pinned && m.pain == 0 && m.fall < .5f;
+        float q = m.pinned ? 1 : m.fall;
+        for (int h = 0; h < 2; ++h) {
+            float sgn = h ? -1 : 1;
+            Vec shoulder = h ? right : left;
+            Vec limp = m.pinned ? shoulder - Vec{0, 0, .50f} + b.f * .10f : ribs.at({.10f + h * .16f, sgn * (.52f - h * .1f), .22f - h * .3f});
+            Vec grab = m.lost & 1 ? knees[1] + b.f * .10f + up * (h * .06f) : k.pose[FACE].o + b.f * .20f + up * .07f + b.l * (sgn * .06f);
+            Vec to = mix(ribs.at({.30f, sgn * .06f, -.10f}), mix(limp, grab + b.f * (.05f * sinf(time * 7 + h * 2)), m.pinned ? 0 : m.pain), q);
+            armTo(k, h ? RIGHT : LEFT, shoulder, to, m.pinned ? Vec{0, 0, -1} : unit(to - shoulder), m.pinned ? b.l * sgn : b.f, b.l * sgn - b.f * .3f);
+        }
+    }
+    if (armed) {
+        float cp = cosf(m.pitch), sp = sinf(m.pitch);
+        Vec aim = b.f * cp + up * sp, eye = k.pose[FACE].o + up * .085f + b.f * .05f;
+        Vec rest = m.ride ? b.f * .35f + b.l * .5f + up * .8f : b.f * .62f + b.l * .62f - up * (.42f - .2f * run);
+        Vec f = unit(mix(rest, aim, ready)), l = unit(cross(mix(up * .9f - b.l * .15f, up, m.ride ? 0 : ready), f));
+        gun = {{}, f, l, cross(f, l)};
+        gun.o = mix(ribs.at({.20f, -.12f, .02f}), eye + aim * (.25f - m.flash * .5f) - gun.u * .105f - gun.l * .045f, ready);
+        if (!lying) holdRifle(k, gun, left, right);
+    }
+
+    // Abgerissene Glieder: Knochen auf einen Punkt zusammengezogen, darüber der Stumpf
+    struct { int bit, bone, parts; } limb[] = {{1, THIGH + 3, 2}, {2, THIGH, 2}, {4, LEFT, 2}};
+    float far = length(at - gfx::camera), light = gfx::lightAt(at) * (1 - .62f * m.burnt) * (enemy && far > 25 ? native ? 1.15f : 1.6f : 1);     // fern heller, damit man sie findet
+    for (auto &q : limb) if (m.lost & q.bit) {
+        const Pose stump = k.pose[q.bone + 1];
+        for (int e = 1; e <= q.parts; ++e) k.pose[q.bone + e] = {stump.o, stump.x * .02f, stump.y * .02f, stump.z * .02f};
+        if (far < 30) gfx::prop(gfx::P_STUMP, stump.o - unit(k.pose[q.bone].x) * .015f, unit(k.pose[q.bone].x), unit(k.pose[q.bone].z), light);
+    }
+
+    if ((m.lost || m.pinned) && far < 40) {         // Blut unter den Verletzten
+        Vec o = m.pinned ? at : k.pose[m.lost & 1 ? THIGH + 3 : LEFT].o, r = flatForward * .8f, t = Vec{-s, c, 0} * .6f;
+        Corner q[4];
+        for (int i = 0; i < 4; ++i) {
+            Vec e = o + r * (i & 1 ? 1 : -1) + t * (i & 2 ? 1 : -1);
+            e.z = world.height(e.x, e.y) + .035f;
+            q[i] = {e, float(i & 1), float(i >> 1), 0xd0400404};
+        }
+        gfx::strip(M_SHADOW, q, 4);
+    }
+    static const char ids[24] = {};
+    if (!m.ride && !m.pinned && flat(at, gfx::camera) < 40) ground(enemy ? static_cast<const void *>(&m) : &ids[int(m.who)], at, k, flatForward, {-s, c, 0}, sitting || lying ? .8f : .45f, .45f, m.fall * m.side * -1.3f);
+    const int level = far < (native ? 3 : enemy ? 5 : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
+    const bool ahead = gfx::inFront(at + Vec{0, 0, still ? .5f : .9f}, 1.6f);
+    const int kin = int(reinterpret_cast<uintptr_t>(&m) / sizeof(Soldier) & 1);
+    gfx::skin(high ? M_PRIEST : native ? Mat(M_WARRIOR + kin) : enemy ? M_ENEMY : m.who == RUIZ ? M_RUIZ : M_SOLDIER, model, enemy && far > 28 ? 3 : level, k.pose, light, ahead);
+    // Jeder hat sein eigenes Gesicht, die Gegner zwei im Wechsel
+    const int face = high ? 9 : native ? 7 + kin : enemy ? int(ENEMY) + kin : int(m.who);
+    if (far < 60) gfx::skin(Mat(M_HEAD + face), gfx::Model(gfx::G_HEAD + face), level, k.pose, light, ahead);
+    if (hurt) {
+        const Pose &t = k.pose[THIGH + 3];
+        gfx::prop(gfx::P_BANDAGE, t.o + t.x * (k.bind[THIGH].length * .62f), unit(t.x), unit(t.z), light);
+        gfx::prop(gfx::P_RADIO, b.at({.02f, .62f, 0}), b.f * .9f + b.l * .43f, up, light);
+    }
+    if (native && far < 22) {                       // Kopfschmuck: Raptorschädel oder Federn
+        if (high) gfx::piece(far < 5 * gfx::ease ? gfx::P_HEADDRESS : gfx::P_HEADDRESS_FAR, head.at({.035f, 0, .165f}), bend(head, 0, .12f).f * 1.02f, head.l * 1.25f, bend(head, 0, .12f).u * .95f, light);
+        for (int n = high ? -3 : -kin; n <= (high ? 3 : kin); ++n) {
+            const Vec x = unit(head.u * (high ? 1.f : .9f) - head.f * .55f + head.l * (n * (high ? .30f : .22f))), y = unit(cross(head.f, x));
+            gfx::piece(gfx::P_FEATHER, head.at({-.085f, n * .022f, high ? .20f : .155f}) + x * (high ? .13f : .04f), x * (high ? 1.1f : .72f), cross(x, y) * .8f, y * (high ? 1.1f : .9f), light);
+        }
+    }
+    const bool close = far < 7;
+    if (m.kind != Soldier::RIFLEMAN) {              // die Waffe fällt neben ihn
+        if (lying && far < 24) {
+            Vec p = m.pos + Vec{-s, c, 0} * .8f;
+            p.z = world.height(p.x, p.y) + .05f;
+            const Vec x = unit(flatForward + Vec{-s, c, 0} * .5f);
+            if (m.kind == Soldier::ARCHER) gfx::piece(gfx::P_BOW_FAR, p, Vec{-x.y, x.x, 0}, {0, 0, 1}, x, light);
+            else gfx::piece(gfx::P_SPEAR_FAR, p + x * .8f, x, Vec{-x.y, x.x, 0}, {0, 0, 1}, light);
+        }
+        return;
+    }
+    const gfx::Prop weapon = enemy ? close ? gfx::P_AK : gfx::P_AK_FAR : close ? gfx::P_RIFLE : gfx::P_RIFLE_FAR;
+    if (armed && !lying) {
+        if (far > 24) gfx::line(gun.o - gun.f * .3f, gun.o + gun.f * .6f, .03f, 0xff181410);     // nur noch ein Strich
+        else gfx::prop(weapon, gun.o, gun.f, gun.u, light);
+        if (m.flash > 0) gfx::muzzle(gun.o + gun.f * .84f + gun.u * .034f, enemy ? .7f : .5f);
+    } else if ((lying || m.pinned) && far < 24) {   // fallen gelassen
+        Vec p = m.pos + Vec{-s, c, 0} * .75f + flatForward * .3f;
+        p.z = world.height(p.x, p.y) + .06f;
+        gfx::prop(weapon, p, unit(flatForward + Vec{-s, c, 0} * .6f), Vec{s, -c, .15f}, light);
+    }
+}

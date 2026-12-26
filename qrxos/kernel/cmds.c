@@ -130,6 +130,8 @@ int shell_command(QConsole *c, char *line, char *cwd, int cwdn)
         char l[256];
         int r = 0;
         if (!f) { P("%s: not found\n", b); return 0; }
+        if (fread(l, 1, 4, f) == 4 && (!memcmp(l, "\177ELF", 4) || !memcmp(l, "MZ", 2) || !memcmp(l, "\0\0\3\xF3", 4))) { fclose(f); P("%s: a program, not a file of commands\n", b); return 0; }
+        rewind(f);
         while (!r && !c->closing && fgets(l, sizeof l, f)) r = shell_command(c, l, cwd, cwdn);
         fclose(f);
         return r;

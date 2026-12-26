@@ -71,26 +71,34 @@ def main(folder, target, part="", step=lambda part: None):
     step(.05)
     boxes, mct, corners, faces = level.convert(lev, look, tables)
     starts = level.spawns(lev)
+    values = rules.Rules(files)
+    works = level.works(lev, values, mct)
     step(.3)
     if part != "game":
-        ways.build(corners, faces, [p for _, p, _ in starts], [mct[k] for k in sorted(mct)], tables)
+        consoles = [mct[k] for k in sorted(mct)]
+        ground = ways.ground(corners, faces)
+        ways.build(ground, [p for _, p, _ in starts], consoles, tables)
+        step(.45)
+        # vehicles: near every building, before both docks, to the tiberium
+        docks = [p + 10 * np.array([np.cos(a), np.sin(a), 0]) for p, a in works[2:4]]
+        ways.build(ground, [works[0][0], works[1][0]], consoles + docks + [works[4][0]], tables, ("RWAY", "RNOD", "RCEL", "RGOA"), True)
         step(.55)
         look.write(tables, os.path.join(target, "level.tex"), lambda n: step(.55 + .3 * n))
         print("level.dat", tables.write(os.path.join(target, "level.dat")), "missing textures:", sorted(look.missing) or "none")
     if part != "world":
         step(.85)
-        game(files, folder, target, lev, boxes, mct, starts)
+        game(files, folder, target, lev, boxes, mct, starts, works, values)
     print(f"{time.time() - start:.0f} s")
 
 
-def game(files, folder, target, lev, boxes, mct, starts):
+def game(files, folder, target, lev, boxes, mct, starts, works, values):
     look, tables = out.Look(files, 64), out.Tables()
     font(files, look, tables)
     for name in HUD:
         look.material(look.texture(name + ".tga", largest=128), out.BLEND)
     models = figures.Figures(files, look)
     info = [*lev.sun, *lev.sun_colour, *lev.ambient, .374, .418, .516, 150, 300]
-    names = rules.Rules(files).write(models, tables, look, info, boxes, mct, starts, lev.doors)
+    names = values.write(models, tables, look, info, boxes, mct, starts, lev.doors, works)
     models.write(tables)
     look.write(tables, os.path.join(target, "game.tex"))
     print("game.dat", tables.write(os.path.join(target, "game.dat")), "missing textures:", sorted(look.missing) or "none")

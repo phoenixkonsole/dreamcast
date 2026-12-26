@@ -34,7 +34,7 @@ aus Kennung, Offset und Länge. Die Strukturen stehen in `sys/moh_map.h`. Baum,
 Sichtbarkeit und Kollision nimmt das Programm aus der Engine. `VERT` ist in
 Stücke zu 4096 Eckpunkten geteilt, eine Fläche liegt immer ganz in einem Stück.
 
-Figuren (`tools/figures.py`): `FMSH` nennt je `.skd` (Hash des Namens) ihre
+Figuren (`tools/mohdata/figures.py`): `FMSH` nennt je `.skd` (Hash des Namens) ihre
 Flächen in `FSRF`. Ein Eckpunkt in `FVRT` hat 10 Byte: Position in 1/32 relativ
 zu seinem Knochen, Texturkoordinaten, Richtung, Knochen. Hängt er an zwei
 Knochen, steht der zweite Anteil in `FXTR`. `FMAT` ordnet Shader den Materialien
@@ -48,7 +48,7 @@ nicht das Bit 128 trägt.
 `LGRD`: das Lichtraster der Karte (Lumps 17 bis 19) in Schritten von 128 × 128 ×
 64 statt 32 Einheiten, je Säule nur der Bereich mit Licht.
 
-Effekte und Anzeigen (`tools/sprites.py`): zwei Seiten 256 × 256 mit 8 Bit je
+Effekte und Anzeigen (`tools/mohdata/sprites.py`): zwei Seiten 256 × 256 mit 8 Bit je
 Bildpunkt, die erste für Effekte, die zweite für Anzeigen und Schrift. `SPAG`
 nennt die Nummer der ersten Seite, `PALT` die Paletten, `SPRT` je Bild (32 Byte)
 Hash des Namens und Ausschnitt, `FONT` je Zeichen x, y, Breite und Höhe. `EFFT`
@@ -61,13 +61,13 @@ eine leere Zeile.
 (2048 Byte Codebuch, dann ein Byte je 2 × 2 Texel in Twiddled-Reihenfolge).
 Die Seiten der Effekte und Anzeigen stehen fertig sortiert ohne Codebuch darin.
 
-`sounds.dat` (`tools/sounds.py`): `MOHS`, Zahl der Töne, Bytes, 0, dann je Ton
+`sounds.dat` (`tools/mohdata/sounds.py`): `MOHS`, Zahl der Töne, Bytes, 0, dann je Ton
 Hash des Namens, Offset, Abtastwerte und Rate, nach dem Hash geordnet. Danach
 Yamaha-ADPCM (4 Bit, unteres Halbbyte zuerst), auf 32 Byte aufgefüllt, höchstens
 65498 Werte je Ton. Der Chip begrenzt eine Änderung auf 32767. Der Packer meidet
 größere, sonst bliebe das Signal danach verschoben.
 
-`main/pak0.pk3` (`tools/pack.py`): was die Spiellogik liest, in der Reihenfolge
+`main/pak0.pk3` (`tools/mohdata/pack.py`): was die Spiellogik liest, in der Reihenfolge
 des Ladens. Die Karte darin enthält nur Kollision, Entities und Sichtbarkeit.
 `ubersound/` nennt nur Töne, die es gibt oder die ein Skript der Karte erwähnt.
 

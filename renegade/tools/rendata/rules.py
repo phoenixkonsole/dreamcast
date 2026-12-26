@@ -10,7 +10,8 @@ GDI, NOD = 0, 1
 WARHEADS = ("None", "Steel", "Steel_NoBuilding", "Shrapnel", "Explosive", "Explosive_NoBuilding", "Shell", "Shell_NoBuilding", "Flamethrower", "TiberiumRaw",
             "TiberiumBullet", "TiberiumShrapnel", "C4", "Laser", "Laser_NoBuilding", "Repair", "IonCannon", "Nuke", "Fire", "Chem", "Electric", "Visceroid",
             "Earth", "RegenHealth", "BlamoKiller", "Death", "Harmless", "CNC_Flamethrower", "CNC_Chem")
-ARMOURS = ("SkinFlesh", "ShieldKevlar", "CNCStructureMedium", "CNCMCTSkin")
+ARMOURS = ("SkinFlesh", "ShieldKevlar", "CNCStructureMedium", "CNCMCTSkin", "CNCVehicleLight", "CNCVehicleHeavy")
+VEHICLE_ARMOUR = {27: 4, 29: 5}         # numbers in saved things (armor.ini, Armor_Save_IDs): rows of ARMOURS
 HOLD = {0: "a0", 2: "c2", 3: "d2", 5: "f2"}
 LEGS = ("a0", "a1", "a2", "a3", "a4", "j0", "c0", "c1", "c2", "c3", "c4")
 DEATHS = ("h_a_622a", "h_a_635a", "h_a_632a", "h_a_612a", "h_a_623a", "h_a_634a")
@@ -20,7 +21,8 @@ WEAPONS = ("Weapon_AutoRifle_Player", "Weapon_Shotgun_Player", "Weapon_GrenadeLa
            "Weapon_Chaingun_Player", "Weapon_RocketLauncher_Player", "CnC_Weapon_SniperRifle_Player", "Weapon_Pistol_Player", "CnC_Weapon_MineTimed_Player",
            "Weapon_AGT_HMG", "Weapon_AGT_Missile", "Weapon_Obelisk")
 CARRIED = 10            # the others belong to buildings
-SILENT = {"CNC_Weapon_Flamethrower_Player": "flamethrower_fire"}
+SILENT = {"CNC_Weapon_Flamethrower_Player": "flamethrower_fire", "Weapon_FlameTank_Player": "flamethrower_fire"}
+# After WEAPONS come the weapons of the vehicles in their order, then the second one of the Mammoth Tank and what a vehicle does when it blows up.
 
 # team, name, definition, model, weapon, price. The prices are those of the original's purchase terminal.
 SOLDIERS = (
@@ -38,6 +40,24 @@ SOLDIERS = (
     (NOD, "Officer", "CnC_Nod_Minigunner_1Off", "c_ag_nod_mgo", 5, 175),
     (NOD, "Rocket soldier", "CnC_Nod_RocketSoldier_1Off", "c_ag_nod_rko", 6, 225),
     (NOD, "Black Hand sniper", "CnC_Nod_Minigunner_2SF", "c_ag_nod_sniper", 7, 500),
+)
+# team, name, definition, model, price, metres a second, seconds to that, radians a second.
+# The prices are those of the original's purchase terminal. Its engine moves bodies by torque and springs;
+# the three numbers for the movement are an estimate from how that drives.
+VEHICLES = (
+    (GDI, "Humm-vee", "CnC_GDI_Humm-vee", "v_gdi_humvee", 350, 18, 2.0, 1.5),
+    (GDI, "APC", "CnC_GDI_APC", "v_gdi_apc", 500, 13, 1.8, 1.5),
+    (GDI, "MRLS", "CnC_GDI_MRLS", "v_gdi_mrls", 450, 9.5, 1.6, 1.3),
+    (GDI, "Medium Tank", "CnC_GDI_Medium_Tank", "v_gdi_medtnk", 800, 9.5, 1.5, 1.2),
+    (GDI, "Mammoth Tank", "CnC_GDI_Mammoth_Tank", "v_gdi_mammth", 1500, 5.5, 1.5, .8),
+    (NOD, "Buggy", "CnC_Nod_Buggy", "v_nod_buggy", 300, 19, 1.8, 1.6),
+    (NOD, "APC", "CnC_Nod_APC", "v_nod_apc", 500, 13, 1.8, 1.5),
+    (NOD, "Mobile Artillery", "CnC_Nod_Mobile_Artillery", "v_nod_artlry", 450, 9, 1.6, 1.2),
+    (NOD, "Light Tank", "CnC_Nod_Light_Tank", "v_nod_ltank", 600, 10.5, 1.4, 1.4),
+    (NOD, "Flame Tank", "CnC_Nod_Flame_Tank", "v_nod_flame", 800, 10, 1.4, 1.4),
+    (NOD, "Stealth Tank", "CnC_Nod_Stealth_Tank", "v_nod_stlth", 900, 12, 1.4, 1.5),
+    (GDI, "Harvester", "CnC_GDI_Harvester", "v_gdi_hrvstr", 0, 5, 2.0, .9),
+    (NOD, "Harvester", "CnC_Nod_Harvester", "v_nod_hrvstr", 0, 5, 2.0, .9),
 )
 # team, name, prefix in the level, definition, letters of its announcements
 BUILDINGS = (
@@ -70,9 +90,15 @@ class Rules:
                             if x.get(3, "s"):
                                 self.by_id[x.get(1, "i")] = c
                                 self.by_name.setdefault(x.get(3, "s").lower(), c)
+                            else:           # how things move: without a name
+                                self.by_id.setdefault(x.get(1, "i"), c)
                             break
         self.sounds = list(SOUNDS)
         self.armour = files.read("armor.ini").decode("latin-1")
+
+    def number(self, name):
+        c = self.by_name[name]
+        return next(x.get(1, "i") for x in c.all(0x100) if len(x.get(1) or b"") == 4)
 
     def leaf(self, c, kind):
         return next(x for x in c.leaves() if x.kind == kind)
@@ -101,7 +127,37 @@ class Rules:
         v = {k.strip().lower(): float(x) for k, x in re.findall(r"^\s*(\w+)\s*=\s*([\d.]+)", body, re.M)}
         return [v.get(w.lower(), 1.0) for w in WARHEADS]
 
-    def write(self, figures, tables, look, info, level_boxes, mct, spawns, doors):
+    def vehicle(self, figures, model, row, weapon, second):
+        """name[20], s16: team price weapon second model[3] turret barrel muzzle[2] muzzle2[2] wheels wheel[8] tracked skin shield sounds[3] anim 0,
+        float: health armour turning low high speed push turn worth kill rest radius centre[3] half[3]"""
+        team, name, definition, stem, price, speed, push, turn = row
+        c = self.by_name[definition.lower()]
+        life, gun, own = self.leaf(c, 0x6F90F7), self.leaf(c, 0x18EA33A6), self.leaf(c, 0x377DCE29)
+        f = figures.file(stem)
+        tree = f.trees[stem]
+        bones = [p[0].upper() for p in tree.pivots]
+        bone = lambda n: bones.index(n) if n in bones else -1
+        wheels = [i for i, n in enumerate(bones) if n.startswith("WHEELC")]
+        contact = [i for i, n in enumerate(bones) if n.startswith("WHEELP")]
+        box = f.boxes[stem + ".worldbox"]
+        details = [model(stem + ".w3d", d) for d in range(3)]
+        anim = -1
+        if f.anims:
+            if stem not in figures.anims:
+                figures.anim(stem)
+            anim = figures.anims[stem]
+        sounds = [self.sound(self.wave(own.get(n, "i"))) for n in (23, 24, 25)]
+        wheel = (wheels + [-1] * 8)[:8]
+        muzzle = [bone("MUZZLEA0"), bone("MUZZLEA1")]
+        muzzle2 = [bone("MUZZLEB0"), bone("MUZZLEB1")]
+        rest = -min(tree.pivots[i][2][2] for i in contact)
+        radius = max(tree.pivots[i][2][2] for i in wheels)
+        return struct.pack("<20s30h18f", name.encode(), team, price, weapon, second, *details, bone("TURRET"), bone("BARREL"), *muzzle, *muzzle2, len(wheels), *wheel,
+                           own.get(1, "i"), VEHICLE_ARMOUR[life.get(2, "i")], VEHICLE_ARMOUR[life.get(5, "i")], *sounds, anim, 0,
+                           life.get(0, "f"), life.get(3, "f"), gun.get(4, "f"), gun.get(2, "f"), gun.get(3, "f"), speed, speed / push, turn, life.get(6, "f"), life.get(7, "f"), rest, radius,
+                           *box.center, *box.extent)
+
+    def write(self, figures, tables, look, info, level_boxes, mct, spawns, doors, works):
         def model(path, detail=0):
             stem = re.sub(r"\.w3d$", "", (path or "").split("\\")[-1], flags=re.I).lower()
             if not stem or stem + ".w3d" not in self.files:
@@ -116,12 +172,21 @@ class Rules:
                 figures.anim(name)
             return figures.anims[name]
 
+        guns, second = [], []
+        for _, name, definition, *_ in VEHICLES:
+            c = self.leaf(self.by_name[definition.lower()], 0x18EA33A6)
+            for number, list_ in ((11, guns), (14, second)):
+                if c.get(number, "i"):
+                    w = self.by_id[c.get(number, "i")]
+                    title = next(x.get(3, "s") for x in w.all(0x100) if x.get(1)) or "Weapon_" + name
+                    list_.append((title, w))
+        weapons = [(name, self.by_name[name.lower()]) for name in WEAPONS] + guns + second
         rows = b""
-        for number, name in enumerate(WEAPONS):
-            w = self.values(self.by_name[name.lower()])
+        for number, (name, w) in enumerate(weapons):
+            w = self.values(w)
             a = self.values(self.by_id[w.get(27, "i")])
             carried = number < CARRIED
-            stem = w.get(22, "s").split("\\")[-1][5:].rsplit(".", 1)[0].lower()
+            stem = (w.get(22, "s") or "x_none.w3d").split("\\")[-1][5:].rsplit(".", 1)[0].lower()
             states = ("idle", "fire", "relod", "enter")
             bang = self.by_id.get(a.get(24, "i"))
             bang = self.leaf(bang, 0x33C0355) if bang is not None else None
@@ -139,9 +204,16 @@ class Rules:
                                 *[anim(f"f_ha_{stem}_{s}") if carried else -1 for s in states], *[anim(f"f_ga_{stem}_{s}") if carried else -1 for s in states],
                                 n(w, 1), n(w, 29), n(w, 35), n(a, 3), fire, reload_)
             rows += struct.pack("<9f", f(w, 9), f(a, 48), f(a, 4), f(a, 5), f(a, 6), f(a, 7), f(a, 10), n(a, 11), f(a, 35))
-            rows += struct.pack("<3fi", *((f(bang, 3), f(bang, 4), 0.0, n(bang, 5)) if bang is not None else (0, 0, 0, 0)))
-            rows += struct.pack("<3f4fHh", *offset, *icon_uv, icon, model(a.get(2, "s")) if f(a, 6) < 120 and carried or "Missile" in name else -1)
+            rows += struct.pack("<3fi", *((f(bang, 3), f(bang, 4), f(a, 18), n(bang, 5)) if bang is not None else (0, 0, 0, 0)))
+            rows += struct.pack("<3f4fHh", *offset, *icon_uv, icon, model(a.get(2, "s")) if f(a, 6) < 120 and (carried or number >= len(WEAPONS)) or "Missile" in name else -1)
+        # what is left of a vehicle: the explosion of the definition
+        bang = self.leaf(self.by_name["explosion_gdi_medium_tank"], 0x33C0355)
+        rows += struct.pack("<20s2h8h4h2h9f", b"Explosion", *[-1] * 10, 0, 0, 0, 0, self.sound("vehicle_explo_med1"), -1, 0, 1, 0, 1, 1, 0, 0, 1, 0)
+        rows += struct.pack("<3fi3f4fHh", bang.get(3, "f"), bang.get(4, "f"), 0, bang.get(5, "i"), *[0] * 7, 0xFFFF, -1)
         tables.add("WEAP", rows)
+        tables.add("RIDE", b"".join(self.vehicle(figures, model, v, len(WEAPONS) + i if i < len(guns) else -1,
+                                                 len(WEAPONS) + len(guns) if v[1] == "Mammoth Tank" else -1) for i, v in enumerate(VEHICLES)))
+        tables.add("WORK", b"".join(struct.pack("<4f", *p, a) for p, a in works))
 
         rows = b""
         for team, name, definition, look_, weapon, price in SOLDIERS:

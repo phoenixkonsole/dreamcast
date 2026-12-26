@@ -2,9 +2,11 @@
  * threads - is noted, and given back when it ends or is stopped. */
 #include "kernel.h"
 #include "qrx/qgl.h"
+#include <arch/arch.h>
 #include <arch/cache.h>
 #include <dc/vblank.h>
 #include <kos/dbgio.h>
+#include <dc/scif.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -32,7 +34,7 @@ void qrx_mutex_free(void *m) { qrx_free(m); }
 void serial_write(const char *s)
 {
     static mutex_t m = MUTEX_INITIALIZER;
-    mutex_lock(&m); dbgio_write_str(s); mutex_unlock(&m);
+    mutex_lock(&m); scif_write_buffer((const uint8_t *)s, (int)strlen(s), 1); mutex_unlock(&m);
 }
 void qrx_log(const char *fmt, ...)
 {
@@ -88,7 +90,10 @@ void *qrx_memalign(size_t al, size_t n)
     if (n >= 1u << 24) return NULL;
     if (!p) return memalign(al, n);
 again:
+    dbgio_disable();                                        /* (KallistiOS says every time that there is no more, at 57600 baud) */
     raw = al > 16 ? memalign(al, n + al) : malloc(n + 16);
+    dbgio_enable();
+    if (!raw && n >= 0x10000 && terminal_gives()) goto again;
     if (!raw && n < 0x30000 && proc_gives(n + al)) goto again;      /* (programs can do without the big ones) */
     if (!raw) { if (input_debug) mem_report(p, n); return NULL; }
     u = raw + (al > 16 ? al : 16);
@@ -103,7 +108,7 @@ again:
     return u;
 }
 void *qrx_malloc(size_t n) { return qrx_memalign(16, n); }
-static int ram(const void *p) { return ((uintptr_t)p & 0xFF000003) == 0x8C000000; }
+static int ram(const void *p) { return (uintptr_t)p >= 0x8C000000 && (uintptr_t)p < _arch_mem_top && !((uintptr_t)p & 3); }
 /* Pointers from the C library itself (getcwd and the like) have no note in front of them. */
 static int noted(void *u)
 {
@@ -120,6 +125,48 @@ void qrx_free(void *u)
     if (own) { h->next->prev = h->prev; h->prev->next = h->next; h->p->mem_used -= h->size & 0xFFFFFF; h->prev = h->next = NULL; }
     mutex_unlock(&plock);
     free(own ? (uint8_t *)u - PAD(h) : u);
+}
+/* For developers: the first block of the program whose neighbours or size were written over, or NULL */
+void *qrx_heap_bad(uint32_t *size)
+{
+    QProc *p = me;
+    QAlloc *h, *bad = NULL;
+    if (!p) return NULL;
+    mutex_lock(&plock);
+    for (h = p->mem.next; h != &p->mem && !bad; h = h->next) {
+        uint32_t n, sz, *raw;
+        if ((uint32_t)h < 0x8C000000 || (uint32_t)h >= _arch_mem_top || ((uint32_t)h & 7) || h->p != p || h->next->prev != h) { bad = h; break; }
+        n = h->size & 0xFFFFFF;
+        raw = (uint32_t *)((uint8_t *)(h + 1) - (16u << (h->size >> 24)));
+        sz = raw[-1] & ~7u;
+        if (sz < n + 16 || sz > n + (16u << (h->size >> 24)) + 256 || !(((uint32_t *)((uint8_t *)raw + sz))[-1] & 1)) bad = h;
+    }
+    mutex_unlock(&plock);
+    if (bad && size) *size = bad->size & 0xFFFFFF;
+    return bad ? bad + 1 : NULL;
+}
+/* Where are n bytes in one piece, if the blocks that mine() knows went elsewhere? From the block from on; the
+ * place with the fewest of them. Only a hint: other threads take and give memory at the same time. */
+int qrx_heap_window(size_t n, void *from, int (*mine)(const void *u), uint8_t **lo, uint8_t **hi)
+{
+    uint8_t *p = (uint8_t *)from - 16 - 8, *top = sbrk(0), *w = NULL, *q;
+    unsigned k = 0, best = ~0u, left = 200000;
+    if (!noted(from)) return 0;
+    n += 256;
+    for (; p + 8 < top && left--; p = q) {
+        uint32_t z = ((uint32_t *)p)[1] & ~7u;
+        int used, last;
+        if (z < 16 || p + z > top) return best != ~0u;
+        q = p + z; last = q + 8 >= top;
+        used = !last && (((uint32_t *)q)[1] & 1);
+        if (used && !mine(p + 8 + 16)) { w = NULL; continue; }
+        if (!w) { w = p; k = 0; }
+        k += used;
+        if (last) q = (uint8_t *)_arch_mem_top - 0x20000 > q ? (uint8_t *)_arch_mem_top - 0x20000 : q;      /* (what the heap may still grow by) */
+        if (q > w && (size_t)(q - w) >= n) { if (k < best) { best = k; *lo = w; *hi = q; } w = NULL; }
+        if (last) break;
+    }
+    return best != ~0u;
 }
 void *qrx_calloc(size_t a, size_t b)
 {
@@ -170,9 +217,9 @@ int qrx_asprintf(char **o, const char *fmt, ...) { va_list a; int n; va_start(a,
 void qrx_meminfo(uint32_t *freeb, uint32_t *total, uint32_t *vfree)
 {
     struct mallinfo m = mallinfo();
-    uint32_t top = 0x8D000000 - 65536 - (uint32_t)sbrk(0);
+    uint32_t top = _arch_mem_top - 65536 - (uint32_t)sbrk(0);
     if (freeb) *freeb = m.fordblks + top;
-    if (total) *total = 16 * 1024 * 1024;
+    if (total) *total = HW_MEMSIZE;
     if (vfree) *vfree = video_sheet_free();
 }
 int qrx_cpu_load(void)                                  /* from the time of the idle thread */
@@ -188,6 +235,23 @@ int qrx_cpu_load(void)                                  /* from the time of the 
 }
 
 /* ------------------------------------------------------------------ paths and files */
+/* The CD file system of KallistiOS copies what is left of a path to the stack, where 127 characters fit, and
+ * takes all characters from 0x80 on for three bytes long, even at the end: a letter with an accent as UTF-8 or
+ * Latin-1 is written in three here, and a path that is too long ends (nothing on a disc has that name). */
+static void cd_name(char *p, int n)
+{
+    char t[256];
+    const uint8_t *s = (const uint8_t *)p;
+    int k = 0, i;
+    for (i = 0; *s && i < 120 && k + 4 < n && k + 4 < (int)sizeof t; i++) {
+        int c = *s++;
+        if (c >= 0xE0 && c < 0xF0 && (s[0] & 0xC0) == 0x80 && (s[1] & 0xC0) == 0x80) { t[k++] = c; t[k++] = *s++; t[k++] = *s++; continue; }
+        if (c >= 0xC2 && c < 0xE0 && (s[0] & 0xC0) == 0x80) c = (c & 31) << 6 | (*s++ & 63);
+        if (c < 0x80) t[k++] = c;
+        else { t[k++] = 0xE0; t[k++] = 0x80 | c >> 6; t[k++] = 0x80 | (c & 63); }
+    }
+    memcpy(p, t, k); p[k] = 0;
+}
 char *qrx_path(const char *s, char *out, int n)
 {
     static const struct { const char *amiga, *real; } vol[] = {
@@ -224,6 +288,7 @@ char *qrx_path(const char *s, char *out, int n)
     }
     if (d == out) *d++ = '/';
     *d = 0;
+    if (!strncmp(out, "/cd/", 4)) cd_name(out, n);
     return out;
 }
 FILE *qrx_fopen(const char *path, const char *mode)
@@ -386,6 +451,8 @@ static void cleanup(QProc *p)
     sound_proc_gone(p);
     if (p->on_exit) p->on_exit(p);
     qgl_proc_gone(p);
+    hg_proc_gone(p);
+    qflat_proc_gone(p);
     video_proc_gone(p);
     thd_sleep(25);                                      /* the mixer lets go of the voices */
     for (i = 0; i < 24; i++) { if (p->files[i]) fclose(p->files[i]); free(p->fbuf[i]); if (p->fds[i] >= 0) close(p->fds[i]); }
@@ -595,12 +662,47 @@ static void prof_tick(uint32_t code, void *d)
     for (p = proc_list; p; p = p->next) if (c && c->pc - (uint32_t)p->image < p->image_size) { prof_base = (uint32_t)p->image; break; }
     prof[nprof].pc = p ? c->pc - prof_base : c->pc; prof[nprof].pr = c->pr; nprof++;
 }
+/* the samples so far, for a program that knows its own code better (J86_STAT) */
+int qrx_prof_at(int i, uint32_t *pc) { if (i >= nprof || i >= 2048) return 0; *pc = prof[i].pc; return 1; }
+static int prof_thread(kthread_t *t, void *d)
+{
+    char l[360], *q = l;
+    uint32_t *sp = (uint32_t *)t->context.r[15];
+    int i, n = 0;
+    (void)d;
+    q += snprintf(q, 100, "THREAD %d %s state %d, waits for %s %p, PC %lx PR %lx, calls", (int)t->tid, t->label, t->state, t->wait_msg ? t->wait_msg : "-", t->wait_obj, (unsigned long)t->context.pc, (unsigned long)t->context.pr);
+    for (i = 0; i < 400 && n < 16 && ((uint32_t)sp & 3) == 0; i++) {
+        QProc *p;
+        if (sp[i] > 0x8C010000 && sp[i] < 0x8C0E0000) { q += snprintf(q, 12, " %lx", (unsigned long)sp[i]); n++; }
+        else for (p = proc_list; p; p = p->next) if (sp[i] - (uint32_t)p->image < p->image_size) { q += snprintf(q, 12, " +%lx", (unsigned long)(sp[i] - (uint32_t)p->image)); n++; break; }
+    }
+    strcpy(q, "\n"); serial_write(l);
+    return 0;
+}
 void proc_prof(int show)
 {
     static int on;
     int i;
     if (!on) { on = 1; nprof = 2048; vblank_handler_add(prof_tick, NULL); }
     if (!show) { nprof = 0; return; }
+    thd_each(prof_thread, NULL);
     for (i = 0; i < nprof && i < 2048; i++) { char t[40]; snprintf(t, sizeof t, "PC %lx %lx\n", (unsigned long)prof[i].pc, (unsigned long)(prof[i].pr - prof_base)); serial_write(t); }
 }
+/* Startup: debug. Somebody who keeps the window system for seconds: where the threads are */
+static void *watch(void *p)
+{
+    int said = 0;
+    (void)p;
+    for (;;) {
+        thd_sleep(2000);
+        if (qrx_trylock(3000)) { qrx_unlock(); said = 0; continue; }
+        if (!said) { char l[60]; snprintf(l, sizeof l, "STUCK: the window system belongs to thread %d\n", video_owner()); serial_write(l); thd_each(prof_thread, NULL); }
+        said = 1;
+    }
+    return NULL;
+}
+/* Startup: "profile N": the profile of the ten seconds from second N on, without a terminal */
+static void *profile(void *p) { thd_sleep((int)(intptr_t)p * 1000); proc_prof(0); thd_sleep(10000); proc_prof(1); return NULL; }
+void proc_profile(int s) { thd_create(1, profile, (void *)(intptr_t)s); }
+void proc_watch(void) { thd_create(1, watch, NULL); }
 void proc_init(void) { }

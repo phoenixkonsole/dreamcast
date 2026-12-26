@@ -8,6 +8,8 @@
 #define FLAT_SYS 0x18000u               /* the pages below */
 struct qw_places qw_at = { 0x7F000000u, 0x00010000u, 0x00300000u, 0x00100000u, 0x7FFDE000u, 0x7FFD0000u, 0x00020000u, 0x00022000u, 0x01000000u };
 uint32_t qw_flat_image, qw_flat_room;   /* where the image goes, and how much it may be; 0: ordinary memory */
+int qw_mmx;                             /* --mmx: say that the CPU has MMX and SSE */
+int qw_paged;                           /* --paged: no flat memory. Slower, but every free page of the machine is the program's */
 static uint32_t flat_start, flat_end, code_end, flat_asked;
 static uint8_t *flat_mem;
 static qwin *flat_w;
@@ -18,7 +20,7 @@ static void flat_begin(qwin *w, const uint8_t *b, uint32_t n)
     uint32_t pe, img, fixed, room, total, vid, a;
     const uint8_t *o;
     qw_flat_image = 0;
-    if (n < 0x40 || b[0] != 'M' || b[1] != 'Z' || getenv("QRX_NOFLAT")) return;
+    if (n < 0x40 || b[0] != 'M' || b[1] != 'Z' || qw_paged) return;
     pe = fl32(b + 0x3C);
     if (n < 0x200 || pe > n - 0x100 || memcmp(b + pe, "PE\0\0", 4)) return;
     o = b + pe + 24;
@@ -51,7 +53,7 @@ static void flat_heap(qwin *w)
 }
 static void flat_go(qwin *w)
 {
-    if (!qw_flat_image) return;
+    if (!qw_flat_image) { x86_pack(&w->cpu); qrx_low_memory(x86_pack_give); return; }
     x86_flat(&w->cpu, (code_end + X86_PAGE_MASK) & ~X86_PAGE_MASK);
     if (w->verbose) { uint32_t f, a, v; qrx_meminfo(&f, &a, &v); qw_log(w, "flat memory: image %08x, code up to %08x, heap %08x-%08x; %lu KB left besides", qw_flat_image, code_end, w->heap_top, flat_end, (unsigned long)f / 1024); }
 }
@@ -83,8 +85,11 @@ int qw_flat_give(size_t n)
 int qw_flat_picture(int pw, int ph)
 {
     int i;
+    if (!qw_flat_image) return x86_pack_room((size_t)pw * (size_t)ph * 4 + 4096);
     for (i = 0; flat_w && i < QW_MAXWND; i++) if (flat_w->wnd[i].used && flat_w->wnd[i].fs_w > 0) return 0;
-    return flat_w && qw_flat_give((size_t)pw * (size_t)ph * 4 + 4096);
+    /* and the program needs to have some left: outside of the piece everything is several times slower */
+    if (!flat_w || flat_end < flat_w->heap_top + (size_t)pw * (size_t)ph * 4 + 0xC0000u) return 0;
+    return qw_flat_give((size_t)pw * (size_t)ph * 4 + 4096);
 }
 /* Address space without memory, as the C library's heap takes it: 4 MB, of which it uses a little. That
  * little is a block above the piece, at its real address again; whatever is needed behind it are pages

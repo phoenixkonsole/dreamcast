@@ -33,6 +33,22 @@ int  video_load_wallpaper(const char *path);
 void video_no_wallpaper(void);
 const char *video_cable_text(void);
 void video_free_later(void *tex);
+QWin *video_whole(void);                /* the window that has the whole screen */
+int qwin_new_backing(QWin *w);
+int terminal_gives(void);                /* no memory: terminals behind such a window let go of their pictures */
+void qwin_drop_picture(QWin *w);         /* what it shows comes from elsewhere from now on */
+int sheet_free_now(void *tex);
+extern int hg_debug;
+int qrx_trylock(int ms);
+int video_owner(void);
+void proc_watch(void);
+void proc_profile(int second);
+int hg_pending(void);                     /* qhg.c: triangles of the Windows programs */
+int hg_direct(int blocked);
+int hg_windows(void);
+void hg_window_gone(QWin *w);
+void hg_proc_gone(QProc *p);
+void qflat_proc_gone(QProc *p);
 void *sheet_alloc(int w, int h);          /* a picture in texture memory, video_free_later() frees it */
 #define SHEET_PITCH 640
 uint32_t video_sheet_free(void);

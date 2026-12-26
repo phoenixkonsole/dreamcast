@@ -1,10 +1,11 @@
 // (c) 2026 Pascal Papara. GPL v3 or later.
 #include "ren_world.h"
 #include "ren_data.h"
+#include <initializer_list>
 
 namespace {
 constexpr float kRadius = .35f, kStepUp = .6f, kGravity = 9.8f;
-constexpr int kMostNear = 400;
+constexpr int kMostNear = 900;
 struct Near { Vec a, b, c, n; };
 Near around[kMostNear];
 int nearby;
@@ -186,44 +187,131 @@ void worldMove(Body &b, float seconds) {
     if (b.at.z < -60) { b.at.z = -60; b.ground = true; b.speed.z = 0; }
 }
 
-Vec placeAt(int i) { const Place &p = level.places[i]; return {p.p[0] / 64.f, p.p[1] / 64.f, p.p[2] / 64.f}; }
+int hullDiscs(const Hull &h, Vec *discs) {
+    float c = cosf(h.yaw), s = sinf(h.yaw), reach = larger(0, h.half - h.wide);
+    int count = reach < .3f ? 1 : 2 + int(reach / h.wide);
+    if (count > kDiscs) count = kDiscs;
+    for (int i = 0; i < count; ++i) {
+        float x = h.middle + (count > 1 ? reach * (2.f * i / (count - 1) - 1) : 0);
+        discs[i] = {h.at.x + c * x, h.at.y + s * x, h.at.z};
+    }
+    return count;
+}
 
-static int inColumn(int x, int y, float z, float up, float down) {
-    const Ways &w = level.ways[0];
+void worldDrive(Hull &h, float turn, float seconds, bool free) {
+    float far = fabsf(h.speed) * seconds, r = h.half + fabsf(h.middle) + far + .5f;
+    collect({h.at.x - r, h.at.y - r, h.at.z - 2.5f}, {h.at.x + r, h.at.y + r, h.at.z + h.tall + 1.5f});
+    int steps = 1 + int(larger(far, fabsf(turn) * seconds * h.half) / .35f);
+    float part = seconds / steps;
+    h.bumped = 0;
+    for (int step = 0; step < steps; ++step) {
+        h.yaw += turn * part;
+        Vec front = {cosf(h.yaw), sinf(h.yaw), 0};
+        Vec along = unit(front - h.up * dot(front, h.up));
+        h.at += Vec{along.x, along.y, 0} * (h.speed * part);
+        // walls
+        for (int round = 0; round < 2 && !free; ++round) {
+            Vec discs[kDiscs];
+            int count = hullDiscs(h, discs);
+            bool moved = false;
+            for (int k = 0; k < count; ++k) {
+                float x = (discs[k].x - h.at.x) * front.x + (discs[k].y - h.at.y) * front.y;
+                for (float high : {1.05f, h.tall * .8f}) {
+                    Vec c = {discs[k].x, discs[k].y, h.at.z + along.z * x + high};
+                    for (int i = 0; i < nearby; ++i) {
+                        const Near &t = around[i];
+                        if (fabsf(t.n.z) > .65f || fabsf(dot(t.n, c - t.a)) > h.wide) continue;
+                        Vec d = c - closest(t, c);
+                        if (fabsf(d.z) > .45f) continue;        // over or under it
+                        float l = flat(d);
+                        if (l >= h.wide || l < .001f) continue;
+                        Vec n = {d.x / l, d.y / l, 0};
+                        float deep = h.wide - l;
+                        h.at += n * (deep * .9f);
+                        c += n * (deep * .9f);
+                        discs[k] += n * (deep * .9f);
+                        h.bumped += deep;
+                        // what hits a corner turns the vehicle, what hits the front stops it
+                        h.yaw += clamp((front.x * n.y - front.y * n.x) * x * deep / (h.half * h.half) * .8f, -.03f, .03f);
+                        float into = (front.x * n.x + front.y * n.y) * (h.speed < 0 ? -1 : 1);
+                        if (into < -.2f) h.speed *= larger(0, 1 + into * into * into);
+                        moved = true;
+                    }
+                }
+            }
+            if (!moved) break;
+        }
+        // the ground under the four corners
+        float z[4], sum = 0;
+        int found = 0;
+        Vec side = {-front.y, front.x, 0}, n;
+        const float l = h.half * .72f, w = h.wide * .75f;
+        for (int i = 0; i < 4; ++i) {
+            Vec o = front * (h.middle + (i < 2 ? l : -l)) + side * (i & 1 ? -w : w);
+            float plane = h.at.z - (h.up.x * o.x + h.up.y * o.y) / larger(h.up.z, .4f);
+            bool good = groundAt(h.at.x + o.x, h.at.y + o.y, plane + .8f, plane - 2.4f, z[i], n);
+            if (good) { sum += z[i]; ++found; } else z[i] = plane - .6f;
+        }
+        float middle = found ? 0 : h.at.z - 2;
+        if (found) for (float v : z) middle += v * .25f;
+        Vec x = {front.x, front.y, (z[0] + z[1] - z[2] - z[3]) / (4 * l)}, y = {side.x, side.y, (z[0] + z[2] - z[1] - z[3]) / (4 * w)};
+        Vec up = unit(cross(x, y));
+        middle -= x.z * h.middle;
+        if (h.at.z - middle > .25f) {           // in the air
+            h.fall += kGravity * part;
+            h.at.z = larger(middle, h.at.z - h.fall * part);
+            h.ground = h.at.z <= middle;
+        } else {
+            h.at.z += (middle - h.at.z) * clamp(part * 14, 0, 1);
+            h.fall = 0;
+            h.ground = true;
+        }
+        h.up = unit(h.up + (up - h.up) * clamp(part * 8, 0, 1));
+        if (h.up.z < .75f && h.ground) h.speed -= along.z * kGravity * 1.6f * part;        // too steep
+    }
+    h.yaw = turned(h.yaw);
+    if (h.at.z < -60) { h.at.z = -60; h.fall = 0; h.ground = true; }
+}
+
+Vec placeAt(int i, int net) { const Place &p = level.nets[net].places[i]; return {p.p[0] / 64.f, p.p[1] / 64.f, p.p[2] / 64.f}; }
+
+static int inColumn(int net, int x, int y, float z, float up, float down) {
+    const Ways &w = level.nets[net].ways[0];
     if (x < 0 || y < 0 || x >= w.wide || y >= w.deep) return -1;
-    const uint16_t *cell = level.cells.data + y * w.wide + x;
+    const uint16_t *cell = level.nets[net].cells.data + y * w.wide + x;
     int best = -1;
     float least = 1e9f;
     for (int i = cell[0]; i < cell[1]; ++i) {
-        float d = level.places[i].p[2] / 64.f - z;
+        float d = level.nets[net].places[i].p[2] / 64.f - z;
         if (d > up || d < -down) continue;
         if (fabsf(d) < least) { least = fabsf(d); best = i; }
     }
     return best;
 }
 
-int placeOf(Vec at) {
-    const Ways &w = level.ways[0];
+int placeOf(Vec at, int net) {
+    const Ways &w = level.nets[net].ways[0];
     int x = int(floorf(at.x - w.x)), y = int(floorf(at.y - w.y));
-    int i = inColumn(x, y, at.z, 1.3f, 1.6f);
+    int i = inColumn(net, x, y, at.z, 1.3f, 1.6f);
     if (i >= 0) return i;
     float least = 1e9f;
-    for (int dy = -2; dy <= 2; ++dy)
-        for (int dx = -2; dx <= 2; ++dx) {
-            int k = inColumn(x + dx, y + dy, at.z, 1.6f, 3);
+    const int r = net ? 4 : 2;
+    for (int dy = -r; dy <= r; ++dy)
+        for (int dx = -r; dx <= r; ++dx) {
+            int k = inColumn(net, x + dx, y + dy, at.z, 1.6f, 3);
             if (k < 0) continue;
-            Vec d = placeAt(k) - at;
+            Vec d = placeAt(k, net) - at;
             float l = dot(d, d);
             if (l < least) { least = l; i = k; }
         }
     return i;
 }
 
-int placeNext(int place, int goal) {
+int placeNext(int place, int goal, int net) {
     static const int8_t dx[8] = {1, 1, 0, -1, -1, -1, 0, 1}, dy[8] = {0, 1, 1, 1, 0, -1, -1, -1};
-    const Ways &w = level.ways[0];
-    int d = level.goals[size_t(goal) * w.places + place];
+    const Ways &w = level.nets[net].ways[0];
+    int d = level.nets[net].goals[size_t(goal) * w.places + place];
     if (d > 7) return -1;
-    Vec p = placeAt(place);
-    return inColumn(int(floorf(p.x - w.x)) + dx[d], int(floorf(p.y - w.y)) + dy[d], p.z, 1.2f, 2.6f);
+    Vec p = placeAt(place, net);
+    return inColumn(net, int(floorf(p.x - w.x)) + dx[d], int(floorf(p.y - w.y)) + dy[d], p.z, 1.2f, 2.6f);
 }

@@ -1,0 +1,655 @@
+FS_FOpenFileRead: default.cfg (found
+FS_FOpenFileRead: menu.cfg (found
+FS_FOpenFileRead: configs/omconfig_server.cfg (found
+FS_FOpenFileRead: maps/m3l3.bsp (found
+FS_FOpenFileRead: textures/common/foliageclip.tga (found
+FS_FOpenFileRead: textures/common/woodclip.fcm (found
+FS_FOpenFileRead: textures/common/metalclip.fcm (found
+FS_FOpenFileRead: textures/common/dirtclip.fcm (found
+FS_FOpenFileRead: textures/models/items/bplane.fcm (found
+FS_FOpenFileRead: textures/models/items/bspindle.fcm (found
+FS_FOpenFileRead: textures/models/items/hedgehog.tga (found
+FS_FOpenFileRead: textures/common/stoneclip.tga (found
+FS_FOpenFileRead: textures/common/glassclip.fcm (found
+FS_FOpenFileRead: textures/common/vis.tga (found
+FS_FOpenFileRead: textures/common/caulk.tga (found
+FS_FOpenFileRead: textures/misc_outside/treeline_cntr.fcm (found
+FS_FOpenFileRead: textures/misc_outside/treeline_cntr_shadowed.fcm (found
+FS_FOpenFileRead: textures/sky/dday_ed.tga (found
+FS_FOpenFileRead: textures/interior/hearthsides.tga (found
+FS_FOpenFileRead: textures/misc_outside/damaged_siding_1whole.fcm (found
+FS_FOpenFileRead: textures/interior/hearth_set1baseF.tga (found
+FS_FOpenFileRead: textures/mohtest/window4msk.fcm (found
+FS_FOpenFileRead: textures/interior/whitewoodbmtrm.tga (found
+FS_FOpenFileRead: textures/wilderness/m3l3hedgerowsml_culled.fcm (found
+FS_FOpenFileRead: textures/wilderness/m3l3hedgerowsml.fcm (found
+FS_FOpenFileRead: textures/misc_outside/hedgerowsml_culled.fcm (found
+FS_FOpenFileRead: textures/common/tankclip.tga (found
+FS_FOpenFileRead: maps/m3l3_precache.scr (found
+FS_FOpenFileRead: global/loadout_precache.scr (found
+FS_FOpenFileRead: models/weapons/m2frag_grenade_sp_start.tik (found
+FS_FOpenFileRead: models/weapons/m2frag_grenade_base.txt (found
+FS_FOpenFileRead: models/weapons/M2FragGrenade/grenade.skd (found
+FS_FOpenFileRead: models/projectiles/m2fgrenade_primary.tik (found
+FS_FOpenFileRead: models/projectiles/m2fgrenade_base.txt (found
+FS_FOpenFileRead: models/projectiles/M2FGrenade/grenade_air.skd (found
+FS_FOpenFileRead: models/fx/m2fgrenadeexplosion.tik (found
+FS_FOpenFileRead: models/fx/dummy/dummy2.skd (found
+FS_FOpenFileRead: models/projectiles/m2fgrenade.tik (found
+FS_FOpenFileRead: models/weapons/steilhandgranate_start.tik (found
+FS_FOpenFileRead: models/weapons/steilhandgranate_base.txt (found
+FS_FOpenFileRead: models/weapons/steilhandgranate/steilhandgranate.skd (found
+FS_FOpenFileRead: models/projectiles/steilhandgranate_primary.tik (found
+FS_FOpenFileRead: models/projectiles/steilhandgranate_base.txt (found
+FS_FOpenFileRead: models/projectiles/steilhandgranate/steilhandgranate.skd (found
+FS_FOpenFileRead: models/projectiles/steilhandgranate.tik (found
+FS_FOpenFileRead: models/weapons/colt45.tik (found
+FS_FOpenFileRead: models/weapons/colt45/colt45.skd (found
+FS_FOpenFileRead: models/ammo/colt_clip.tik (found
+FS_FOpenFileRead: models/ammo/coltclip/clip_colt.skd (found
+FS_FOpenFileRead: models/weapons/springfield.tik (found
+FS_FOpenFileRead: models/weapons/springfield/springfield.skd (found
+FS_FOpenFileRead: models/ammo/springfield_clip_reload.tik (found
+FS_FOpenFileRead: models/ammo/springfieldclip/springfield_round.skd (found
+FS_FOpenFileRead: models/weapons/thompsonsmg.tik (found
+FS_FOpenFileRead: models/weapons/ThompsonSMG/ThompsonSMG.skd (found
+FS_FOpenFileRead: models/ammo/thompson_clip.tik (found
+FS_FOpenFileRead: models/ammo/thompsonclip/thompsonclip.skd (found
+FS_FOpenFileRead: models/weapons/bar.tik (found
+FS_FOpenFileRead: models/weapons/BAR/BAR.skd (found
+FS_FOpenFileRead: models/ammo/bar_clip.tik (found
+FS_FOpenFileRead: models/ammo/barclip/barclip.skd (found
+FS_FOpenFileRead: models/weapons/panzerschreck.tik (found
+FS_FOpenFileRead: models/weapons/panzerschreck/panzerschreck.skd (found
+FS_FOpenFileRead: models/projectiles/panzerschreckshell.tik (found
+FS_FOpenFileRead: models/ammo/bazooka_shell/projectile_bazooka.skd (found
+FS_FOpenFileRead: models/fx/bazookaexplosion.tik (found
+FS_FOpenFileRead: models/projectiles/bazookashell_dm.tik (found
+FS_FOpenFileRead: models/ammo/panzer_shell.tik (found
+FS_FOpenFileRead: models/ammo/panzer_shell/panzer_shell.skd (found
+FS_FOpenFileRead: models/human/german_panzer_obershutze.tik (found
+FS_FOpenFileRead: models/human/heads/german_young_heads.tik (found
+FS_FOpenFileRead: models/human/animation/dialogue/generic_dialogue_german.tik (found
+FS_FOpenFileRead: models/human/animation/dialogue/Generic_dialogue_germanA.tik (found
+FS_FOpenFileRead: models/human/animation/dialogue/Generic_dialogue_germanC.tik (found
+FS_FOpenFileRead: models/human/animation/dialogue/Generic_dialogue_germanD.tik (found
+FS_FOpenFileRead: models/human/new_generic_human.tik (found
+FS_FOpenFileRead: models/human/animation/scripted/balcony.tik (found
+FS_FOpenFileRead: models/human/animation/human_grenade.tik (found
+FS_FOpenFileRead: models/human/animation/human_bar.tik (found
+FS_FOpenFileRead: models/human/animation/human_thompson.tik (found
+FS_FOpenFileRead: models/human/animation/human_pistol.tik (found
+FS_FOpenFileRead: models/human/animation/human_rifle.tik (found
+FS_FOpenFileRead: models/human/animation/human_mp40.tik (found
+FS_FOpenFileRead: models/human/animation/human_mg42.tik (found
+FS_FOpenFileRead: models/human/animation/human_unarmed.tik (found
+FS_FOpenFileRead: models/human/animation/scripted/tank.tik (found
+FS_FOpenFileRead: models/human/german_panzer_obershutze/german_panzer_obershutze.skd (found
+FS_FOpenFileRead: models/human/hands/hand.skd (found
+FS_FOpenFileRead: models/human/german_panzer_shutze.tik (found
+FS_FOpenFileRead: models/human/german_panzer_shutze/german_panzer_shutze.skd (found
+FS_FOpenFileRead: models/human/german_panzer_tankcommander.tik (found
+FS_FOpenFileRead: models/human/heads/german_old_heads.tik (found
+FS_FOpenFileRead: models/human/german_panzer_tankcommander/panzer_tankcommander.skd (found
+FS_FOpenFileRead: models/gear/g_headgear/officercap.skd (found
+FS_FOpenFileRead: models/human/german_waffenss_nco.tik (found
+FS_FOpenFileRead: models/human/german_waffenss_nco/ssnco.skd (found
+FS_FOpenFileRead: models/vehicles/sdkfz_green_d.tik (found
+FS_FOpenFileRead: models/vehicles/sdkfz_desert_d/sdkfz_desert_d.skd (found
+FS_FOpenFileRead: models/vehicles/tigertank_d.tik (found
+FS_FOpenFileRead: models/vehicles/tigertank_d/tigertank_d.skd (found
+FS_FOpenFileRead: models/weapons/kar98.tik (found
+FS_FOpenFileRead: models/weapons/KAR98/KAR98.skd (found
+FS_FOpenFileRead: models/ammo/kar98_clip_reload.tik (found
+FS_FOpenFileRead: models/ammo/kar98/kar98_clip.skd (found
+FS_FOpenFileRead: models/weapons/m1_garand.tik (found
+FS_FOpenFileRead: models/weapons/m1_Garand/garand.skd (found
+FS_FOpenFileRead: models/ammo/garand_clip_reload.tik (found
+FS_FOpenFileRead: models/ammo/garandclip/garand_clipreload.skd (found
+FS_FOpenFileRead: models/weapons/mp40.tik (found
+FS_FOpenFileRead: models/weapons/mp40/mp40.skd (found
+FS_FOpenFileRead: models/ammo/mp40_clip.tik (found
+FS_FOpenFileRead: models/ammo/mp40clip/mp40_clip.skd (found
+FS_FOpenFileRead: models/vehicles/sdkfz.tik (found
+FS_FOpenFileRead: models/vehicles/sdkfz/sdkfz.skd (found
+FS_FOpenFileRead: models/vehicles/tigertank.tik (found
+FS_FOpenFileRead: models/vehicles/tigertank/tigertank.skd (found
+FS_FOpenFileRead: models/vehicles/tigertank/tigersmgun.skd (found
+FS_FOpenFileRead: models/items/item_heavy_ammobox.tik (found
+FS_FOpenFileRead: models/ammo/bazooka_shell/shell_bazooka.skd (found
+FS_FOpenFileRead: models/vehicles/tigercannon.tik (found
+FS_FOpenFileRead: models/vehicles/tigertank/tigercannon.skd (found
+FS_FOpenFileRead: models/vehicles/tigersmgun.tik (found
+FS_FOpenFileRead: models/emitters/explosion_bombwall.tik (found
+FS_FOpenFileRead: models/fx/dummy/dummy3.skd (found
+FS_FOpenFileRead: models/vehicles/sdkfz_mg42.tik (found
+FS_FOpenFileRead: models/statweapons/mg42/mg42.skd (found
+FS_FOpenFileRead: models/fx/fx_tank_explosion.tik (found
+FS_FOpenFileRead: models/human/german_waffenss_shutze.tik (found
+FS_FOpenFileRead: models/human/german_waffenss_shutze/waffen_ss_shutze.skd (found
+FS_FOpenFileRead: models/fx/bh_paper_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_paper_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_wood_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_wood_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_metal_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_metal_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_stone_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_stone_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_dirt_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_dirt_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_grass_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_grass_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_mud_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_mud_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_water_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_water_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_glass_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_glass_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_sand_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_sand_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_foliage_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_foliage_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_snow_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_snow_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_carpet_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_carpet_hard.tik (found
+FS_FOpenFileRead: models/fx/bh_human_uniform_lite.tik (found
+FS_FOpenFileRead: models/fx/bh_human_uniform_hard.tik (found
+FS_FOpenFileRead: models/fx/water_trail_bubble.tik (found
+FS_FOpenFileRead: models/fx/grenexp_base.tik (found
+FS_FOpenFileRead: models/fx/bazookaexp_base.tik (found
+FS_FOpenFileRead: models/fx/grenexp_paper.tik (found
+FS_FOpenFileRead: models/fx/grenexp_wood.tik (found
+FS_FOpenFileRead: models/fx/grenexp_metal.tik (found
+FS_FOpenFileRead: models/fx/grenexp_stone.tik (found
+FS_FOpenFileRead: models/fx/grenexp_dirt.tik (found
+FS_FOpenFileRead: models/fx/grenexp_grass.tik (found
+FS_FOpenFileRead: models/fx/grenexp_mud.tik (found
+FS_FOpenFileRead: models/fx/grenexp_water.tik (found
+FS_FOpenFileRead: models/fx/grenexp_gravel.tik (found
+FS_FOpenFileRead: models/fx/grenexp_sand.tik (found
+FS_FOpenFileRead: models/fx/grenexp_foliage.tik (found
+FS_FOpenFileRead: models/fx/grenexp_snow.tik (found
+FS_FOpenFileRead: models/fx/grenexp_carpet.tik (found
+FS_FOpenFileRead: models/fx/water_ripple_still.tik (found
+FS_FOpenFileRead: models/fx/water_ripple_moving.tik (found
+FS_FOpenFileRead: models/fx/barrel_oil_leak_big.tik (found
+FS_FOpenFileRead: models/fx/barrel_oil_leak_medium.tik (found
+FS_FOpenFileRead: models/fx/barrel_oil_leak_small.tik (found
+FS_FOpenFileRead: models/fx/barrel_oil_leak_splat.tik (found
+FS_FOpenFileRead: models/fx/barrel_water_leak_big.tik (found
+FS_FOpenFileRead: models/fx/barrel_water_leak_medium.tik (found
+FS_FOpenFileRead: models/fx/barrel_water_leak_small.tik (found
+FS_FOpenFileRead: models/fx/barrel_water_leak_splat.tik (found
+FS_FOpenFileRead: models/fx/fs_light_dust.tik (found
+FS_FOpenFileRead: models/fx/fs_heavy_dust.tik (found
+FS_FOpenFileRead: models/fx/fs_dirt.tik (found
+FS_FOpenFileRead: models/fx/fs_grass.tik (found
+FS_FOpenFileRead: models/fx/fs_mud.tik (found
+FS_FOpenFileRead: models/fx/fs_puddle.tik (found
+FS_FOpenFileRead: models/fx/fs_sand.tik (found
+FS_FOpenFileRead: models/fx/fs_snow.tik (found
+FS_FOpenFileRead: models/items/binoculars.tik (found
+FS_FOpenFileRead: models/items/binoculars/binoculars.skd (found
+FS_FOpenFileRead: models/player/american_army_fps.tik (found
+FS_FOpenFileRead: models/player/base/include_fps.txt (found
+FS_FOpenFileRead: models/player/base/fps_anims_pistol.txt (found
+FS_FOpenFileRead: models/player/base/fps_anims_rifle.txt (found
+FS_FOpenFileRead: models/player/base/fps_anims_smg.txt (found
+FS_FOpenFileRead: models/player/base/fps_anims_mg.txt (found
+FS_FOpenFileRead: models/player/base/fps_anims_grenade.txt (found
+FS_FOpenFileRead: models/player/base/fps_anims_bazooka.txt (found
+FS_FOpenFileRead: models/player/base/fps_anims_shotgun.txt (found
+FS_FOpenFileRead: models/player/base/fps_anims_misc.txt (found
+FS_FOpenFileRead: models/player/base/anims_shared.txt (found
+FS_FOpenFileRead: models/player/US_Army/USarmyplyr.skd (found
+FS_FOpenFileRead: models/statweapons/mg42_gun_viewmodel.tik (found
+FS_FOpenFileRead: models/statweapons/mg42/mg42_viewmodel.skd (found
+FS_FOpenFileRead: models/items/cigarette.tik (found
+FS_FOpenFileRead: models/items/cigarette/cigaretteburn.skd (found
+FS_FOpenFileRead: models/emitters/breath_emitter.tik (found
+FS_FOpenFileRead: models/emitters/breath_emitter/breath_emitter.skd (found
+FS_FOpenFileRead: models/emitters/linger_smoke.tik (found
+FS_FOpenFileRead: models/statweapons/flak88base.tik (found
+FS_FOpenFileRead: models/statweapons/88mmflak/88base.skd (found
+FS_FOpenFileRead: models/statweapons/flak88_d.tik (found
+FS_FOpenFileRead: models/statweapons/88mmflak/88_d.skd (found
+FS_FOpenFileRead: models/items/item_25_healthbox.tik (found
+FS_FOpenFileRead: models/items/healthpacks/healthcanteen.skd (found
+FS_FOpenFileRead: models/items/item_grenade_ammobox.tik (found
+FS_FOpenFileRead: models/items/ammo_boxes/grenade_box.skd (found
+FS_FOpenFileRead: models/items/item_50_healthbox.tik (found
+FS_FOpenFileRead: models/items/healthpacks/firstaid.skd (found
+FS_FOpenFileRead: models/items/item_100_healthbox.tik (found
+FS_FOpenFileRead: models/items/healthpacks/surgeonpack.skd (found
+FS_FOpenFileRead: models/vehicles/panzer_iv_eud.tik (found
+FS_FOpenFileRead: models/vehicles/panzer_iv_d/panzer_iv_d.skd (found
+FS_FOpenFileRead: models/emitters/nebelwerfer_death.tik (found
+FS_FOpenFileRead: models/emitters/mortar_dirt.tik (found
+FS_FOpenFileRead: models/human/german_panzer_grenadier.tik (found
+FS_FOpenFileRead: models/human/german_panzer_grenadier/panzergrenadier.skd (found
+FS_FOpenFileRead: models/statweapons/nebelwerfer_d.tik (found
+FS_FOpenFileRead: models/statweapons/nebelwerfer_d/nebelwerfer_d.skd (found
+FS_FOpenFileRead: models/statweapons/mg42_bipod_nonstatic.tik (found
+FS_FOpenFileRead: models/statweapons/mg42/mg42_02.skd (found
+FS_FOpenFileRead: models/statweapons/mg42_gun.tik (found
+FS_FOpenFileRead: models/animate/explosive.tik (found
+FS_FOpenFileRead: models/items/explosive/explosive.skd (found
+FS_FOpenFileRead: models/animate/pulse_explosive.tik (found
+FS_FOpenFileRead: models/human/german_wehrmact_soldier.tik (found
+FS_FOpenFileRead: models/human/german_wehrmact_soldier/heerprivate.skd (found
+FS_FOpenFileRead: models/human/allied_airborne_soldier.tik (found
+FS_FOpenFileRead: models/human/heads/us_young_heads.tik (found
+FS_FOpenFileRead: models/human/animation/dialogue/generic_dialogue_US.tik (found
+FS_FOpenFileRead: models/human/animation/dialogue/M3L3_dialogue_US.tik (found
+FS_FOpenFileRead: models/human/animation/dialogue/Generic_dialogue_us_A.tik (found
+FS_FOpenFileRead: models/human/animation/dialogue/Generic_dialogue_us_C.tik (found
+FS_FOpenFileRead: models/human/animation/dialogue/Generic_dialogue_us_H.tik (found
+FS_FOpenFileRead: models/human/allied_airborne/airborne.skd (found
+FS_FOpenFileRead: models/equipment/USGear/airborne/airborne_gear.skd (found
+FS_FOpenFileRead: models/equipment/USGear/helmets/us_helmet.skd (found
+FS_FOpenFileRead: models/statweapons/nebelwerfer.tik (found
+FS_FOpenFileRead: models/statweapons/nebelwerfer/nebelwerfer.skd (found
+FS_FOpenFileRead: models/human/dday_ranger_captain.tik (found
+FS_FOpenFileRead: models/human/heads/us_old_heads.tik (found
+FS_FOpenFileRead: models/human/allied_ranger_soldier/assaultvest.skd (found
+FS_FOpenFileRead: models/animate/allied_airborne_soldier_dead3.tik (found
+FS_FOpenFileRead: models/human/heads/head1.skd (found
+FS_FOpenFileRead: models/animate/allied_airborne_soldier_dead2.tik (found
+FS_FOpenFileRead: models/human/heads/head7.skd (found
+FS_FOpenFileRead: models/animate/allied_airborne_soldier_dead.tik (found
+FS_FOpenFileRead: models/human/heads/head2.skd (found
+FS_FOpenFileRead: models/vehicles/vehiclesoundentity.tik (found
+FS_FOpenFileRead: models/fx/dummy.tik (found
+FS_FOpenFileRead: models/weapons/kar98sniper.tik (found
+FS_FOpenFileRead: models/weapons/KAR98sniper/KAR98sniper.skd (found
+FS_FOpenFileRead: models/player/american_army.tik (found
+FS_FOpenFileRead: models/player/base/include.txt (found
+FS_FOpenFileRead: models/player/base/anims_pistol.txt (found
+FS_FOpenFileRead: models/player/base/anims_rifle.txt (found
+FS_FOpenFileRead: models/player/base/anims_smg.txt (found
+FS_FOpenFileRead: models/player/base/anims_mg.txt (found
+FS_FOpenFileRead: models/player/base/anims_grenade.txt (found
+FS_FOpenFileRead: models/player/base/anims_steilhandgranate.txt (found
+FS_FOpenFileRead: models/player/base/anims_bazooka.txt (found
+FS_FOpenFileRead: models/player/base/anims_shotgun.txt (found
+FS_FOpenFileRead: models/player/base/anims_mp40.txt (found
+FS_FOpenFileRead: models/player/base/anims_mp44.txt (found
+FS_FOpenFileRead: models/player/base/anims_misc.txt (found
+FS_FOpenFileRead: models/human/allied_army_soldier/usarmy.skd (found
+FS_FOpenFileRead: models/gear/german_sshelmet.tik (found
+FS_FOpenFileRead: models/gear/g_headgear/flyoff_coveredhelmet.skd (found
+FS_FOpenFileRead: models/equipment/usgear/helmet_ranger_private.tik (found
+FS_FOpenFileRead: models/equipment/USGear/helmets/us_helmetflyoff.skd (found
+FS_FOpenFileRead: models/gear/german_helmet.tik (found
+FS_FOpenFileRead: models/gear/g_headgear/flyoff_helmet.skd (found
+FS_FOpenFileRead: models/fx/crates/debris_0.tik (found
+FS_FOpenFileRead: models/weapons/p38.tik (found
+FS_FOpenFileRead: models/weapons/P38/P38.skd (found
+FS_FOpenFileRead: models/ammo/p38_clip.tik (found
+FS_FOpenFileRead: models/ammo/p38_clip/p38_clip.skd (found
+FS_FOpenFileRead: models/fx/fx_nebelwerfer.tik (found
+FS_FOpenFileRead: models/emitters/mortar_dirt_nebelwerfer.tik (found
+FS_FOpenFileRead: models/emitters/explosion_mine.tik (found
+FS_FOpenFileRead: global/ai.scr (found
+FS_FOpenFileRead: global/aimat.scr (found
+FS_FOpenFileRead: global/aim_and_shoot.scr (found
+FS_FOpenFileRead: global/ai_hide.scr (found
+FS_FOpenFileRead: global/ai_show.scr (found
+FS_FOpenFileRead: global/alarmer.scr (found
+FS_FOpenFileRead: global/alarmlight.scr (found
+FS_FOpenFileRead: global/alarm_system.scr (found
+FS_FOpenFileRead: global/ambience.scr (found
+FS_FOpenFileRead: global/ambient.scr (found
+FS_FOpenFileRead: global/anim.scr (found
+FS_FOpenFileRead: global/animloop.scr (found
+FS_FOpenFileRead: global/anim_noclip.scr (found
+FS_FOpenFileRead: global/anim_scripted.scr (found
+FS_FOpenFileRead: global/autosave.scr (found
+FS_FOpenFileRead: global/barrel.scr (found
+FS_FOpenFileRead: global/bomber.scr (found
+FS_FOpenFileRead: global/breathe.scr (found
+FS_FOpenFileRead: global/briefing_save.scr (found
+FS_FOpenFileRead: global/bullethit.scr (found
+FS_FOpenFileRead: global/cabinet.scr (found
+FS_FOpenFileRead: global/cardgame.scr (found
+FS_FOpenFileRead: global/chainspawner.scr (found
+FS_FOpenFileRead: global/crate.scr (found
+FS_FOpenFileRead: global/crate_carry_to.scr (found
+FS_FOpenFileRead: global/credits.scr (found
+FS_FOpenFileRead: global/credits_data.scr (found
+FS_FOpenFileRead: global/crouch.scr (found
+FS_FOpenFileRead: global/crouchrunto.scr (found
+FS_FOpenFileRead: global/crouchto.scr (found
+FS_FOpenFileRead: global/crouchwalkto.scr (found
+FS_FOpenFileRead: global/curiouswalkto.scr (found
+FS_FOpenFileRead: global/dead.scr (found
+FS_FOpenFileRead: global/disable_ai.scr (found
+FS_FOpenFileRead: global/disc.scr (found
+FS_FOpenFileRead: global/dmprecache.scr (found
+FS_FOpenFileRead: global/door_locked.scr (found
+FS_FOpenFileRead: global/earthquake.scr (found
+FS_FOpenFileRead: global/emitters.scr (found
+FS_FOpenFileRead: global/enable_ai.scr (found
+FS_FOpenFileRead: global/entsound.scr (found
+FS_FOpenFileRead: global/error.scr (found
+FS_FOpenFileRead: global/exploder.scr (found
+FS_FOpenFileRead: global/firedeath.scr (found
+FS_FOpenFileRead: global/forceanim.scr (found
+FS_FOpenFileRead: global/forceanim_scripted.scr (found
+FS_FOpenFileRead: global/friendly.scr (found
+FS_FOpenFileRead: global/fullanim.scr (found
+FS_FOpenFileRead: global/giveall.scr (found
+FS_FOpenFileRead: global/grenade_throw.scr (found
+FS_FOpenFileRead: global/hammer.scr (found
+FS_FOpenFileRead: global/headaim.scr (found
+FS_FOpenFileRead: global/items.scr (found
+FS_FOpenFileRead: global/kill1.scr (found
+FS_FOpenFileRead: global/killed.scr (found
+FS_FOpenFileRead: global/loadout.scr (found
+FS_FOpenFileRead: global/loopsound.scr (found
+FS_FOpenFileRead: global/makearray.scr (found
+FS_FOpenFileRead: global/message_print.scr (found
+FS_FOpenFileRead: global/mg42.scr (found
+FS_FOpenFileRead: global/mg42_active.scr (found
+FS_FOpenFileRead: global/minefield.scr (found
+FS_FOpenFileRead: global/missioncomplete.scr (found
+FS_FOpenFileRead: global/model.scr (found
+FS_FOpenFileRead: global/movecrate.scr (found
+FS_FOpenFileRead: global/moveto.scr (found
+FS_FOpenFileRead: global/objectives.scr (found
+FS_FOpenFileRead: global/obj_dm.scr (found
+FS_FOpenFileRead: global/pain.scr (found
+FS_FOpenFileRead: global/patrol.scr (found
+FS_FOpenFileRead: global/patrol_path.scr (found
+FS_FOpenFileRead: global/prone.scr (found
+FS_FOpenFileRead: global/proneto.scr (found
+FS_FOpenFileRead: global/pronewalkto.scr (found
+FS_FOpenFileRead: global/randomorder.scr (found
+FS_FOpenFileRead: global/reach.scr (found
+FS_FOpenFileRead: global/runto.scr (found
+FS_FOpenFileRead: global/runto_shoot.scr (found
+FS_FOpenFileRead: global/savenames.scr (found
+FS_FOpenFileRead: global/say_to.scr (found
+FS_FOpenFileRead: global/scientist_standtable.scr (found
+FS_FOpenFileRead: global/scientist_wallchart.scr (found
+FS_FOpenFileRead: global/setdeathanim.scr (found
+FS_FOpenFileRead: global/setgroundtype.scr (found
+FS_FOpenFileRead: global/sethelmetfalloff.scr (found
+FS_FOpenFileRead: global/setisscientist.scr (found
+FS_FOpenFileRead: global/setsmoke.scr (found
+FS_FOpenFileRead: global/setweaponpose.scr (found
+FS_FOpenFileRead: global/shoot.scr (found
+FS_FOpenFileRead: global/shootatloop.scr (found
+FS_FOpenFileRead: global/shootifseen.scr (found
+FS_FOpenFileRead: global/shutter.scr (found
+FS_FOpenFileRead: global/spawner.scr (found
+FS_FOpenFileRead: global/spawn_enemy.scr (found
+FS_FOpenFileRead: global/spotlight.scr (found
+FS_FOpenFileRead: global/spotlight_old.scr (found
+FS_FOpenFileRead: global/stand.scr (found
+FS_FOpenFileRead: global/standrunto.scr (found
+FS_FOpenFileRead: global/standwalkto.scr (found
+FS_FOpenFileRead: global/string_format.scr (found
+FS_FOpenFileRead: global/track.scr (found
+FS_FOpenFileRead: global/try_throw_grenade.scr (found
+FS_FOpenFileRead: global/turnto.scr (found
+FS_FOpenFileRead: global/update_treads.scr (found
+FS_FOpenFileRead: global/vehicles_thinkers.scr (found
+FS_FOpenFileRead: global/walkto.scr (found
+FS_FOpenFileRead: global/wallclimb.scr (found
+FS_FOpenFileRead: global/weapon.scr (found
+FS_FOpenFileRead: global/weather.scr (found
+FS_FOpenFileRead: global/wrenching.scr (found
+FS_FOpenFileRead: maps/m3l3.pth (found
+FS_FOpenFileRead: models/items/item_smg_ammobox.tik (found
+FS_FOpenFileRead: models/items/ammo_boxes/smg_box.skd (found
+FS_FOpenFileRead: anim/pain.scr (found
+FS_FOpenFileRead: anim/killed.scr (found
+FS_FOpenFileRead: anim/attack.scr (found
+FS_FOpenFileRead: anim/sniper.scr (found
+FS_FOpenFileRead: maps/m3l3.scr (found
+FS_FOpenFileRead: models/gear/g_headgear/coveredhelmet.skd (found
+FS_FOpenFileRead: models/gear/ss/sskarclips.skd (found
+FS_FOpenFileRead: models/gear/ss/ssloadout.skd (found
+FS_FOpenFileRead: models/gear/g_headgear/germanhelmet.skd (found
+FS_FOpenFileRead: models/gear/heer/karclips.skd (found
+FS_FOpenFileRead: models/gear/panzer/pgrenadierloadout.skd (found
+FS_FOpenFileRead: models/gear/g_headgear/ssncocap.skd (found
+FS_FOpenFileRead: models/gear/ss/ssmp40clips.skd (found
+FS_FOpenFileRead: models/human/heads/head6.skd (found
+FS_FOpenFileRead: models/human/heads/head4.skd (found
+FS_FOpenFileRead: models/gear/us/m5bag1.skd (found
+FS_FOpenFileRead: models/human/heads/head8.skd (found
+FS_FOpenFileRead: models/gear/heer/loadout.skd (found
+FS_FOpenFileRead: models/gear/panzer/pgrenadiermp40clip.skd (found
+FS_FOpenFileRead: ubersound/uberdialog.scr (found
+FS_FOpenFileRead: ubersound/ubersound.scr (found
+FS_FOpenFileRead: anim/idle.scr (found
+FS_FOpenFileRead: anim/default_inithandler.scr (found
+FS_FOpenFileRead: anim/painhit.scr (found
+FS_FOpenFileRead: anim/stand.scr (found
+FS_FOpenFileRead: anim/stand_transition.scr (found
+FS_FOpenFileRead: global/mike_Legs.st (found
+FS_FOpenFileRead: global/mike_Torso.st (found
+FS_FOpenFileRead: anim/run.scr (found
+FS_FOpenFileRead: anim/smoking.scr (found
+FS_FOpenFileRead: anim/runto_casual.scr (found
+FS_FOpenFileRead: anim/motionblend.scr (found
+[mesh] models/weapons/M2FragGrenade/grenade.skd
+[skin] M2FragGrenade
+[mesh] models/projectiles/M2FGrenade/grenade_air.skd
+[mesh] models/fx/dummy/dummy2.skd
+[mesh] models/weapons/steilhandgranate/steilhandgranate.skd
+[skin] stielhandgranate
+[mesh] models/projectiles/steilhandgranate/steilhandgranate.skd
+[mesh] models/weapons/colt45/colt45.skd
+[skin] colt
+[mesh] models/ammo/coltclip/clip_colt.skd
+[mesh] models/weapons/springfield/springfield.skd
+[skin] lens
+[skin] springfield
+[mesh] models/ammo/springfieldclip/springfield_round.skd
+[skin] m1clip
+[mesh] models/weapons/ThompsonSMG/ThompsonSMG.skd
+[skin] ThompsonSMG
+[skin] thompsite
+[mesh] models/ammo/thompsonclip/thompsonclip.skd
+[mesh] models/weapons/BAR/BAR.skd
+[skin] bar
+[skin] barclip
+[mesh] models/ammo/barclip/barclip.skd
+[mesh] models/weapons/panzerschreck/panzerschreck.skd
+[skin] bazookashell
+[skin] panzerschreck
+[mesh] models/ammo/bazooka_shell/projectile_bazooka.skd
+[mesh] models/ammo/panzer_shell/panzer_shell.skd
+[skin] panzershell
+[mesh] models/human/german_panzer_obershutze/german_panzer_obershutze.skd
+[mesh] models/human/hands/hand.skd
+[skin] obershutze_tunic
+[skin] obershutze_pants
+[skin] handsnew
+[mesh] models/human/german_panzer_shutze/german_panzer_shutze.skd
+[skin] pshutze_pants
+[skin] pshutze_tunic
+[skin] pshutze_tunic_c
+[mesh] models/human/german_panzer_tankcommander/panzer_tankcommander.skd
+[mesh] models/gear/g_headgear/officercap.skd
+[skin] tc_coat
+[skin] tc_coat_c
+[skin] l_gloves
+[skin] tc_hat
+[mesh] models/human/german_waffenss_nco/ssnco.skd
+[skin] shutzshirt_nco
+[skin] cull_shutzshirt_nco
+[skin] shutzpants_nco
+[mesh] models/vehicles/sdkfz_desert_d/sdkfz_desert_d.skd
+[skin] sdkfz_tredz_d3
+[skin] sdkfz_i_cog_d3
+[skin] sdkfz_rims_d3
+[skin] sdkfz_f_cog_d3
+[skin] sdkfz_o_cog_d3
+[skin] sdkfz_w_tred_d3
+[skin] sdkfz_wheel_d3
+[skin] sdkfz_green_d3
+[mesh] models/vehicles/tigertank_d/tigertank_d.skd
+[skin] tiger_treads_d2
+[skin] frontwheel_d2
+[skin] innerwheel_d2
+[skin] outerwheel_d2
+[skin] backwheel_d2
+[skin] tigertank_d2
+[mesh] models/weapons/KAR98/KAR98.skd
+[skin] KAR98
+[mesh] models/ammo/kar98/kar98_clip.skd
+[mesh] models/weapons/m1_Garand/garand.skd
+[skin] Garand
+[mesh] models/ammo/garandclip/garand_clipreload.skd
+[mesh] models/weapons/mp40/mp40.skd
+[skin] MP40
+[mesh] models/ammo/mp40clip/mp40_clip.skd
+[mesh] models/vehicles/sdkfz/sdkfz.skd
+[skin] sdkfz_tredz
+[skin] sdkfz_i_cog
+[skin] sdkfz_rims
+[skin] sdkfz_f_cog
+[skin] sdkfz_o_cog
+[skin] sdkfz_w_tred
+[skin] sdkfz_wheel
+[skin] sdkfz
+[mesh] models/vehicles/tigertank/tigertank.skd
+[mesh] models/vehicles/tigertank/tigersmgun.skd
+[skin] tiger_treads
+[skin] frontwheel
+[skin] innerwheel
+[skin] outerwheel
+[skin] backwheel
+[skin] tigertank
+[skin] tigercull
+[skin] tankmg
+[mesh] models/ammo/bazooka_shell/shell_bazooka.skd
+[mesh] models/vehicles/tigertank/tigercannon.skd
+[skin] mg
+[mesh] models/fx/dummy/dummy3.skd
+[mesh] models/statweapons/mg42/mg42.skd
+[skin] mg42
+[mesh] models/human/german_waffenss_shutze/waffen_ss_shutze.skd
+[skin] shutzshirt
+[skin] shutzshirt_cull
+[skin] shutzpants
+[mesh] models/items/binoculars/binoculars.skd
+[skin] binoculars
+[mesh] models/player/US_Army/USarmyplyr.skd
+[skin] handview
+[skin] viewsleeves
+[mesh] models/statweapons/mg42/mg42_viewmodel.skd
+[mesh] models/items/cigarette/cigaretteburn.skd
+[skin] cigarette
+[skin] cherry_c
+[mesh] models/emitters/breath_emitter/breath_emitter.skd
+[skin] poopy
+[mesh] models/statweapons/88mmflak/88base.skd
+[skin] flak88
+[mesh] models/statweapons/88mmflak/88_d.skd
+[skin] flak88_d
+[mesh] models/items/healthpacks/healthcanteen.skd
+[skin] healthcanteen
+[mesh] models/items/ammo_boxes/grenade_box.skd
+[skin] grenade_box
+[mesh] models/items/healthpacks/firstaid.skd
+[skin] firstaid
+[mesh] models/items/healthpacks/surgeonpack.skd
+[skin] surgeonpack
+[mesh] models/vehicles/panzer_iv_d/panzer_iv_d.skd
+[skin] panzer_iv_t_eud2
+[skin] panzer_iv_smallwheelband_eud
+[skin] panzer_iv_undercarriage_eud
+[skin] panzer_iv_backwheelaxel_eud
+[skin] panzer_iv_backwheel_eud
+[skin] panzer_iv_backwheelband_eud
+[skin] panzer_iv_smallwheel_eud
+[skin] panzer_iv_verysmallwheel_eud
+[skin] panzer_iv_tread_eud
+[skin] panzer_iv_frontwheelband_eud
+[skin] panzer_iv_frontwheel_eud
+[skin] panzer_iv_turret_eud
+[skin] panzer_iv_boxes_eud
+[mesh] models/human/german_panzer_grenadier/panzergrenadier.skd
+[skin] panzerponcho
+[skin] panzergpants
+[mesh] models/statweapons/nebelwerfer_d/nebelwerfer_d.skd
+[skin] nebelwerfer_d
+[mesh] models/statweapons/mg42/mg42_02.skd
+[mesh] models/items/explosive/explosive.skd
+[skin] tnt
+[skin] pulsating_tnt
+[mesh] models/human/german_wehrmact_soldier/heerprivate.skd
+[skin] wehrmact_pants_fgrey
+[skin] wehrmact_tunic_fieldgrey
+[skin] wehrmact_tunic_fieldgrey_c
+[mesh] models/human/allied_airborne/airborne.skd
+[mesh] models/equipment/USGear/airborne/airborne_gear.skd
+[mesh] models/equipment/USGear/helmets/us_helmet.skd
+[skin] airborne_top
+[skin] airborne_top_cull
+[skin] airborne_pants
+[skin] airborne_gear
+[skin] blank_web
+[mesh] models/statweapons/nebelwerfer/nebelwerfer.skd
+[skin] nebelwerfer
+[mesh] models/human/allied_ranger_soldier/assaultvest.skd
+[skin] ranger_top
+[skin] ranger_pants
+[skin] av_ltnt_cap
+[mesh] models/human/heads/head1.skd
+[skin] dolf_dirty
+[mesh] models/human/heads/head7.skd
+[skin] slick_dirty
+[mesh] models/human/heads/head2.skd
+[skin] srg_dirty
+[mesh] models/weapons/KAR98sniper/KAR98sniper.skd
+[skin] k98scope
+[mesh] models/human/allied_army_soldier/usarmy.skd
+[skin] us_top
+[skin] army_blank
+[skin] us_top_c
+[skin] us-helmet_private
+[mesh] models/gear/g_headgear/flyoff_coveredhelmet.skd
+[skin] german-helmet_inside
+[skin] camohelm
+[mesh] models/equipment/USGear/helmets/us_helmetflyoff.skd
+[mesh] models/gear/g_headgear/flyoff_helmet.skd
+[skin] wehrmact_helmet
+[mesh] models/weapons/P38/P38.skd
+[skin] P38
+[mesh] models/ammo/p38_clip/p38_clip.skd
+[skin] p38
+[mesh] models/items/ammo_boxes/smg_box.skd
+[skin] smg_box
+[mesh] models/gear/g_headgear/coveredhelmet.skd
+[mesh] models/gear/ss/ssloadout.skd
+[mesh] models/gear/ss/ssmp40clips.skd
+[skin] gustav
+[skin] german_gear
+[skin] ammo_pouch
+[mesh] models/gear/g_headgear/germanhelmet.skd
+[mesh] models/gear/panzer/pgrenadierloadout.skd
+[mesh] models/gear/panzer/pgrenadiermp40clip.skd
+[skin] dolf
+[skin] hans
+[skin] roml
+[mesh] models/human/heads/head6.skd
+[mesh] models/human/heads/head4.skd
+[skin] bignose
+[skin] us_j
+[mesh] models/gear/ss/sskarclips.skd
+[skin] bensonazi
+[skin] german_riflebelt
+[mesh] models/gear/us/m5bag1.skd
+[skin] old_dog
+[skin] us-helmet_captain
+[skin] m5bag
+[skin] us_powzer
+[skin] gunter
+[mesh] models/human/heads/head8.skd

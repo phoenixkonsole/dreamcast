@@ -481,7 +481,7 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
     if (pvr_init(&params) < 0) return false;
     if (cleared) cleared();
 
-    for (int i = 0; i < 256; ++i) {         // tools/figures.py, normal_table()
+    for (int i = 0; i < 256; ++i) {         // tools/mohdata/figures.py, normal_table()
         float z = 1 - (2 * i + 1) / 256.f, a = i * 2.399963229728653f, r = sqrtf(1 - z * z);
         normals[i] = {r * cosf(a), r * sinf(a), z};
     }
@@ -629,7 +629,7 @@ int drawBones(int count) {
 }
 
 void drawBone(int number, const float b[4][3]) {
-    constexpr float s = 1 / 32.f;           // SCALE in tools/figures.py
+    constexpr float s = 1 / 32.f;           // SCALE in tools/mohdata/figures.py
     matrix_t own __attribute__((aligned(32))) = {
         {b[0][0] * s, b[0][1] * s, b[0][2] * s, 0}, {b[1][0] * s, b[1][1] * s, b[1][2] * s, 0}, {b[2][0] * s, b[2][1] * s, b[2][2] * s, 0}, {b[3][0], b[3][1], b[3][2], 1}};
     matrix_t &to = bones[number];
