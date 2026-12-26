@@ -68,10 +68,19 @@ typedef struct { char magic[4]; uint16_t w, h, tw, th; uint32_t fmt, size; uint8
 bool DC_IsTexture(const void *);
 void DC_TexImage(const DC_Texture *);                   /* into the texture that is bound */
 int DC_BoxCodes(const float *view, const float *base, const float *box, int *some);
+float DC_AllowedError(float reach);
 void DC_GroundFrom(float x, float z, bool small);
 float DC_ViewScale(void);
 void DC_DrawBand(const float *pos, const float *rgba, int n);
-void DC_DrawParticles(const uint8_t *used, const float *pos, const float *scale, const float *rot, const float *alpha, const float *uv, int n, float size, float yon);
+typedef struct DC_Dot { float x, y, z, size, s, c; uint32_t color, unused; } DC_Dot;     /* s, c: of its turn, times size */
+void DC_DrawParticles(const DC_Dot *dots, int n, const float *uv, float size, float yon);
+static inline void DC_SinCos(float angle, float size, float *s, float *c) {
+    register float a __asm__("fr4") = 0, b __asm__("fr5") = 1;
+    if (angle != 0) { int k = angle * 10430.37835f; __asm__("lds %2,fpul\n fsca fpul,dr4" : "=f"(a), "=f"(b) : "r"(k) : "fpul"); }
+    *s = a * size; *c = b * size;
+}
+void DC_SaveState(int place);
+void DC_RestoreState(int place);
 void DC_DrawSuperTile(int row, int col, GLuint texture);
 #ifdef __cplusplus
 }

@@ -116,3 +116,55 @@ def test_download(tmp_path, monkeypatch):
     assert sorted(os.listdir(out / "CroMagRally")) == ["Data", "LICENSE.md"] and not (tmp_path / "evil").exists()
     monkeypatch.setattr(cromag.urllib.request, "urlopen", None)
     assert cromag.fetch(str(out), None) == found
+
+
+def test_simpler_models():
+    """A ball gets versions for the distance: near its surface, made of its first points, and nothing of it is lost."""
+    points, uvs, tris = [], [], []
+    for y in range(9):
+        for x in range(17):
+            a, b = np.pi * y / 8, 2 * np.pi * x / 16
+            points.append((100 * np.sin(a) * np.cos(b), 100 * np.cos(a), 100 * np.sin(a) * np.sin(b)))
+            uvs.append((x / 16, y / 8))
+    for y in range(8):
+        for x in range(16):
+            i = y * 17 + x
+            tris += [t for t in ((i, i + 1, i + 17), (i + 1, i + 18, i + 17)) if y or t[0] != i]
+            if y == 7:
+                tris.pop()
+    n, points, uvs = len(points), np.array(points, ">f4"), np.array(uvs, ">f4")
+    data = b"BG3D" + bytes(16) + struct.pack(">I", 5) + bytes(28) + struct.pack(">2I", n, len(tris)) + bytes(16) + \
+        struct.pack(">I", 6) + points.tobytes() + struct.pack(">I", 8) + uvs.tobytes() + \
+        struct.pack(">I", 10) + np.array(tris, ">u4").tobytes() + struct.pack(">I", 11)
+    for skeleton in (False, True):
+        out = cromag._model(data, skeleton=skeleton)
+        pos = 20 + 4 + 52 + 4
+        moved = np.frombuffer(out, ">f4", 3 * n, pos).reshape(-1, 3)
+        pos += 12 * n + 4 + 8 * n + 4
+        full = np.frombuffer(out, ">u2", 3 * len(tris), pos).reshape(-1, 3)
+        pos += full.nbytes
+
+        def shape(p, t):
+            return sorted(min((a, b, c), (b, c, a), (c, a, b)) for a, b, c in ([tuple(p[i]) for i in f] for f in t))
+        assert shape(moved, full) == shape(points, tris)
+        tag, count, reach, went = struct.unpack_from(">IIfI", out, pos)
+        assert tag == 12 and count == 3 and reach == pytest.approx(100, abs=.01) and went == n * skeleton
+        pos += 16
+        head = [struct.unpack_from(">fII", out, pos + 12 * i) for i in range(count)]
+        pos += 12 * count
+        if skeleton:
+            assert (moved[np.frombuffer(out, ">u2", n, pos)] == points).all()
+            pos += 2 * n
+        assert [e for e, _, _ in head] == sorted(e for e, _, _ in head)
+        before = len(tris)
+        for error, used, size in head:
+            t = np.frombuffer(out, ">u2", 3 * size, pos).reshape(-1, 3).astype(int)
+            pos += 6 * size
+            assert size < before * .8 and t.max() == used - 1 and 0 < error < 30
+            before = size
+            corners = moved[t].astype(float)
+            outward = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+            first = np.cross(*(points[np.array(tris[20])].astype(float)[1:] - points[tris[20][0]]))
+            assert ((outward * corners.mean(1)).sum(1) * np.sign(first @ points[tris[20][0]]) > 0).all()   # nothing is turned over
+            assert np.linalg.norm(corners.mean(1), axis=1).min() > 50
+        assert struct.unpack_from(">I", out, pos) == (11,) and pos + 4 == len(out)

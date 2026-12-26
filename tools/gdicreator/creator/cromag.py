@@ -9,8 +9,9 @@ Everything ends up in one file, CMR.PAK (little endian):
     'CMRP', count, then for each file: 48 bytes name, offset, size
     the files, each from a sector of its own
 Most are as in the game. Pictures and textures are what the PowerVR reads
-behind a header of 32 bytes (_blob), the models hold such textures and
-triangles in the order of strips, the sounds are ADPCM (_effect, _song).
+behind a header of 32 bytes (_blob), the models hold such textures,
+triangles in the order of strips and simpler versions for the distance
+(_simpler), the sounds are ADPCM (_effect, _song).
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 import numpy as np
 from PIL import Image
 
-from . import demo, image
+from . import demo, image, simpler
 from .build import FORMATS, RESOURCES, Cancelled, DataError
 from .lang import tr
 
@@ -162,11 +163,58 @@ def _strips(tris: np.ndarray) -> np.ndarray:
     return np.array(out, ">u2").reshape(-1, 3)
 
 
-def _model(data: bytes, limit=256) -> bytes:
-    out, pos, points, triangles = [data[:20]], 20, 0, 0
+def _simpler(head: bytes, arrays: dict[int, np.ndarray], skeleton: bool) -> bytes:
+    """One mesh with its simpler versions for the distance. Their points are the first ones of the mesh, so each needs
+    only its triangles. That is tag 12, unknown to the game's own files: count of versions, the reach from the middle,
+    how many numbers follow, for each version its error, points and triangles; for skeletons where each point of the
+    file went (their bones count on the order there); the triangles of all versions."""
+    points, tris = arrays[6], arrays[10]
+    out, extra = [struct.pack(">I", 5) + head], b""
+    found = []
+    if len(tris) >= 20 and 8 in arrays and np.isfinite(points).all() and np.isfinite(arrays[8]).all():
+        found = [v for v in simpler.levels([tuple(map(float, p)) for p in points], [tuple(map(float, p)) for p in arrays[8]],
+                                           tris.tolist()) if len(v[2]) >= 4]
+    if found:
+        order = dict.fromkeys(i for _, keep, _ in reversed(found) for i in keep)
+        order.update(dict.fromkeys(i for i in tris.ravel().tolist()))
+        order.update(dict.fromkeys(range(len(points))))
+        order = np.array(list(order))
+        went = np.empty(len(order), int)
+        went[order] = np.arange(len(order))
+        reach = float(np.sqrt((points.astype(float) ** 2).sum(1).max()))
+        lists = [_strips(went[np.array(keep)[np.array(t)]]) for _, keep, t in found]
+        extra = struct.pack(">IIfI", 12, len(found), reach, len(points) if skeleton else 0)
+        extra += b"".join(struct.pack(">fII", e, len(keep), len(t)) for e, keep, t in found)
+        extra += went.astype(">u2").tobytes() * skeleton + b"".join(t.tobytes() for t in lists)
+        arrays = {k: a if k == 10 else a[order] for k, a in arrays.items()}
+        tris = went[tris]
+    for k, a in arrays.items():
+        out.append(struct.pack(">I", k) + (_strips(tris) if k == 10 else a).tobytes())
+    return b"".join(out) + extra
+
+
+def _model(data: bytes, limit=256, skeleton=False) -> bytes:
+    out, pos, head, arrays = [data[:20]], 20, b"", {}
     while True:
         tag, = struct.unpack_from(">I", data, pos)
         pos += 4
+        if head and not 6 <= tag <= 10:                     # the mesh is complete
+            out.append(_simpler(head, arrays, skeleton) if {6, 10} <= arrays.keys() else
+                       struct.pack(">I", 5) + head + b"".join(struct.pack(">I", k) + a.tobytes() for k, a in arrays.items()))
+            head, arrays = b"", {}
+        if tag == 5:
+            head = data[pos:pos + 52]
+            points, triangles = struct.unpack_from(">2I", data, pos + 28)
+            pos += 52
+            continue
+        if 6 <= tag <= 10 and head:
+            kind, wide = {6: (">f4", 3), 7: (">f4", 3), 8: (">f4", 2), 9: (">u4", 1), 10: (">u4", 3)}[tag]
+            count = triangles if tag == 10 else points
+            arrays[tag] = a = np.frombuffer(data, kind, count * wide, pos).reshape(-1, wide)
+            if tag == 10 and count and a.max() >= min(points, 65536):
+                raise ValueError("bg3d")
+            pos += a.nbytes
+            continue
         out.append(struct.pack(">I", tag))
         if tag == 2:
             w, h, src, dst, size = struct.unpack_from(">5I", data, pos)
@@ -179,18 +227,9 @@ def _model(data: bytes, limit=256) -> bytes:
             out.append(struct.pack(">5I", w, h, src, dst, len(blob)) + data[pos + 20:pos + 36] + blob)
             pos += 36 + size
             continue
-        if tag == 5:
-            points, triangles = struct.unpack_from(">2I", data, pos + 28)
-        elif tag == 10:
-            tris = np.frombuffer(data, ">u4", triangles * 3, pos).reshape(-1, 3)
-            if triangles and tris.max() >= min(points, 65536):
-                raise ValueError("bg3d")
-            out.append(_strips(tris).tobytes())
-            pos += 12 * triangles
-            continue
-        elif tag == 11:
+        if tag == 11:
             return b"".join(out)
-        n = {0: 4, 1: 16, 3: 0, 4: 0, 5: 52, 6: 12 * points, 7: 12 * points, 8: 8 * points, 9: 4 * points}.get(tag)
+        n = {0: 4, 1: 16, 3: 0, 4: 0}.get(tag)
         if n is None or pos + n > len(data):
             raise ValueError("bg3d")
         out.append(data[pos:pos + n])
@@ -467,7 +506,7 @@ def _file(game: str, name: str) -> dict[str, bytes] | list[Image.Image]:
         if low.endswith((".aiff", ".aif")):
             return {name: _song(data) if name.count("/") == 1 else _effect(data)}
         if low.endswith(".bg3d"):
-            return {name: _model(data)}
+            return {name: _model(data, skeleton=low.startswith("skeletons/"))}
         if low.endswith(".ter"):
             return _ground(data, read(name + ".rsrc"))
         if low.startswith("sprites/trackselect"):

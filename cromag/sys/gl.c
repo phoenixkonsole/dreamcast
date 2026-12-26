@@ -118,11 +118,13 @@ static void mul(float *o, const float *a, const float *b) {     /* o = a * b, b 
     mat_load((const matrix_t *)a); mat_apply((const matrix_t *)b); mat_store((matrix_t *)o);
 }
 void glMatrixMode(GLenum m) { mode = m == GL_PROJECTION; }
-void glLoadMatrixf(const float *m) { copy16(cur(mode), m); screen_ok = false; }
+static bool proj_new[STACK];             /* the projection is another one since it was pushed */
+static inline void touched(void) { if (mode) { screen_ok = false; proj_new[top[1]] = true; } }
+void glLoadMatrixf(const float *m) { copy16(cur(mode), m); touched(); }
 void glLoadIdentity(void) { static const float i[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }; glLoadMatrixf(i); }
-void glMultMatrixf(const float *m) { M4 t; copy16(t, m); mul(cur(mode), cur(mode), t); screen_ok = false; }
-void glPushMatrix(void) { if (top[mode] < STACK - 1) { copy16(mats[mode][top[mode] + 1], cur(mode)); top[mode]++; } }
-void glPopMatrix(void) { if (top[mode] > 0) top[mode]--; screen_ok = false; }
+void glMultMatrixf(const float *m) { M4 t; copy16(t, m); mul(cur(mode), cur(mode), t); touched(); }
+void glPushMatrix(void) { if (top[mode] < STACK - 1) { copy16(mats[mode][top[mode] + 1], cur(mode)); top[mode]++; if (mode) proj_new[top[1]] = false; } }
+void glPopMatrix(void) { if (mode && proj_new[top[1]]) screen_ok = false; if (top[mode] > 0) top[mode]--; }
 void glOrtho(double l, double r, double b, double t, double n, double f) {
     M4 m = { 2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -2 / (f - n), 0, -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1 };
     glMultMatrixf(m);
@@ -336,6 +338,9 @@ static inline void finish(uint32_t *d) { if (out_list == 1) ptpos = (uint8_t *)d
 
 /* --------------------------------------------------------- triangles */
 #define MAXV 4096
+#ifndef DETAIL
+#define DETAIL 1.4f      /* points on the screen */
+#endif
 static TV tv[MAXV] __attribute__((aligned(32))); static uint8_t codes[MAXV];
 static float zfix;
 
@@ -554,6 +559,12 @@ void glVertexPointer(int n, GLenum t, int s, const void *p) { (void)n; (void)t; 
 void glNormalPointer(GLenum t, int s, const void *p) { (void)t; (void)s; a_nrm = p; }
 void glTexCoordPointer(int n, GLenum t, int s, const void *p) { (void)n; (void)t; (void)s; a_uv = p; }
 void glColorPointer(int n, GLenum t, int s, const void *p) { (void)n; (void)t; (void)s; a_col = p; }
+float DC_AllowedError(float reach) {    /* how far the points of a mesh may be off before it shows, in its own units */
+    const float *m = cur(0), *p = cur(1);
+    if (p[11] == 0) return 0;                           /* flat pictures and menus */
+    float scale = sqrtf(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]), far = -m[14] - reach * scale;
+    return far > 0 ? DETAIL * far / (scale * p[5] * vh * 0.5f) : 0;
+}
 void glDrawElements(GLenum m, int count, GLenum points, const void *ix) {       /* always triangles with short indices, the type says how many points */
     (void)m;
     draw(a_pos, arr.nrm ? a_nrm : NULL, arr.uv ? a_uv : NULL, arr.col ? a_col : NULL, points, ix, count / 3);
@@ -601,22 +612,21 @@ void DC_DrawBand(const float *pos, const float *rgba, int n) {
 /* ------------------------------------------------------- particles */
 /* Smoke, sparks, snow: squares that face the screen, n places of which used says who is there. uv: the picture, left top and
  * right bottom of it at 0 and 4. The view is the current matrix, size belongs to a scale of 1. */
-void DC_DrawParticles(const uint8_t *used, const float *pos, const float *scale, const float *rot, const float *alpha, const float *uv, int n, float size, float yon) {
-    static struct { float x, y, z, s; short i, cut; } list[256]; int many = 0;
+void DC_DrawParticles(const DC_Dot *dot, int n, const float *uv, float size, float yon) {
+    static struct { float x, y, z; const DC_Dot *dot; } list[256]; int many = 0;
     if (!in_scene || !bound || !tex[bound].mem) return;
     load_matrix();
     const float *v = cur(0), *q = cur(1), one = sqrtf(v[0] * v[0] + v[4] * v[4] + v[8] * v[8]);
     const float hx = size * one * q[0] * vw * 0.5f, hy = size * one * q[5] * vh * 0.5f, back = 1 / yon;
-    for (int i = 0; i < n; i++) {
-        if (!(i & 3)) while (i + 4 <= n && !*(const uint32_t *)(used + i)) i += 4;
-        if (i >= n || !used[i]) continue;
-        float x, y, w; xform(pos + 3 * i, &x, &y, &w);
-        if (w <= near_w) continue;
-        float z = inverse(w), s = scale[i] * z, r = 1.42f * s * hx;
-        if (z < back) continue;
+    const float nw = near_w, x0 = cx0, x1 = cx1, y0 = cy0, y1 = cy1, reach = 1.42f * hx;
+    for (const DC_Dot *e = dot + n; dot < e && many < 256; dot++) {
+        float x, y, w; __builtin_prefetch(dot + 1); xform(&dot->x, &x, &y, &w);
+        if (w <= nw) continue;
+        float z = inverse(w), r = reach * dot->size * z;
+        if (z < back || r < 0.6f) continue;
         x *= z; y *= z;
-        if (r < 0.4f || x + r < cx0 || x - r > cx1 || y + r < cy0 || y - r > cy1) continue;
-        list[many].x = x; list[many].y = y; list[many].z = z; list[many].s = s; list[many].cut = y - r < cy0 || y + r > cy1; list[many++].i = i;
+        if (x + r < x0 || x - r > x1 || y + r < y0 || y - r > y1) continue;
+        list[many].x = x; list[many].y = y; list[many].z = z; list[many++].dot = dot;
     }
     if (!many) return;
     if (begin(true, 0, false, 6 * many) < 0) return;
@@ -625,13 +635,11 @@ void DC_DrawParticles(const uint8_t *used, const float *pos, const float *scale,
     for (int i = 0; i < 4; i++) { o[i].cmd = PVR_CMD_VERTEX; o[i].c2 = 0; }
     o[0].u = o[1].u = u0; o[2].u = o[3].u = u1; o[0].v = o[2].v = v0; o[1].v = o[3].v = v1;        /* a strip: left above, left below, right above, right below */
     for (int k = 0; k < many; k++) {
-        const int i = list[k].i; const float x = list[k].x, y = list[k].y; float c = list[k].s, s = 0;
-        int a = alpha[i] * 255.0f; if (a <= 0) continue; if (a > 255) a = 255;
-        if (rot[i] != 0) { fsincosr(rot[i], &s, &c); s *= list[k].s; c *= list[k].s; }
+        const DC_Dot *const a = list[k].dot; const float x = list[k].x, y = list[k].y, z = list[k].z, c = a->c * z, s = a->s * z, r = 1.42f * a->size * z * hy;
         const float p = c + s, m = c - s, px = p * hx, py = p * hy, mx = m * hx, my = m * hy;
         o[0].x = x - px; o[0].y = y - my; o[1].x = x - mx; o[1].y = y + py; o[2].x = x + mx; o[2].y = y - py; o[3].x = x + px; o[3].y = y + my;
-        o[0].z = o[1].z = o[2].z = o[3].z = list[k].z; o[0].c = o[1].c = o[2].c = o[3].c = (uint32_t)a << 24 | 0xffffff;
-        int cut = 0; if (list[k].cut) for (int j = 0; j < 4; j++) cut += sy * o[j].y < ey;
+        o[0].z = o[1].z = o[2].z = o[3].z = z; o[0].c = o[1].c = o[2].c = o[3].c = a->color;
+        int cut = 0; if (y - r < cy0 || y + r > cy1) for (int j = 0; j < 4; j++) cut += sy * o[j].y < ey;
         if (!cut) { d = vert(d, &o[0]); d = vert(d, &o[1]); d = vert(d, &o[2]); d = vert_last(d, &o[3]); strips++; continue; }
         if (cut == 4) continue;
         static const uint8_t round[4] = { 0, 1, 3, 2 }; TV f[6] __attribute__((aligned(32))); int g = 0;     /* over the border to the picture above or below */
@@ -725,6 +733,9 @@ static bool *flag(GLenum c) {
 void glEnable(GLenum c) { *flag(c) = true; }
 void glDisable(GLenum c) { *flag(c) = false; }
 GLboolean glIsEnabled(GLenum c) { return *flag(c); }
+static struct { typeof(on) on; float color[4]; GLenum src, dst; bool zwrite; } saved[32];
+void DC_SaveState(int i) { typeof(&saved[0]) s = &saved[i & 31]; s->on = on; for (int k = 0; k < 4; k++) s->color[k] = color[k]; s->src = bsrc; s->dst = bdst; s->zwrite = zwrite; }
+void DC_RestoreState(int i) { typeof(&saved[0]) s = &saved[i & 31]; on = s->on; for (int k = 0; k < 4; k++) color[k] = s->color[k]; bsrc = s->src; bdst = s->dst; zwrite = s->zwrite; }
 void glColor4f(float r, float g, float b, float a) { color[0] = r; color[1] = g; color[2] = b; color[3] = a; }
 void glColor3f(float r, float g, float b) { glColor4f(r, g, b, 1); }
 void glColor4fv(const float *c) { glColor4f(c[0], c[1], c[2], c[3]); }

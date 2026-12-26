@@ -115,18 +115,40 @@ index 49e71b3..1caa8c1 100644
  
  
 diff --git a/Source/3D/Effects.c b/Source/3D/Effects.c
-index fc8166a..9da9045 100644
+index fc8166a..ab63076 100644
 --- a/Source/3D/Effects.c
 +++ b/Source/3D/Effects.c
-@@ -244,6 +244,7 @@ MOTriangleIndecies		*t;
+@@ -50,7 +50,10 @@ static void MoveBubbleGenerator(ObjNode *theNode);
+ 
+ ParticleGroupType	*gParticleGroups[MAX_PARTICLE_GROUPS];
+ 
+-static float	gGravitoidDistBuffer[MAX_PARTICLES][MAX_PARTICLES];
++static float	gGravitoidDistBuffer[MAX_PARTICLE_GROUPS][MAX_PARTICLES];		// DREAMCAST: the rest was never used, 180 KB
++
++#define	MAX_DOTS	1536
++static DC_Dot	gDots[MAX_DOTS] __attribute__((aligned(32)));
+ 
+ NewParticleGroupDefType	gNewParticleGroupDef;
+ 
+@@ -223,7 +226,7 @@ short NewParticleGroup(NewParticleGroupDefType *def)
+ {
+ short					p,i,j,k;
+ OGLTextureCoord			*uv;
+-MOVertexArrayData 		vertexArrayData;
++MOVertexArrayData 		vertexArrayData = {0};					// DREAMCAST: nothing left open
+ MOTriangleIndecies		*t;
+ 
+ 			/*************************/
+@@ -244,6 +247,8 @@ MOTriangleIndecies		*t;
  				/* INITIALIZE THE GROUP */
  
  			gParticleGroups[i]->type = def->type;						// set type
++			gParticleGroups[i]->numDots = 0;
 +			gParticleGroups[i]->around = (OGLBoundingBox) {.min = {1e9f,1e9f,1e9f}, .max = {-1e9f,-1e9f,-1e9f}};
  			for (p = 0; p < MAX_PARTICLES; p++)						// mark all unused
  				gParticleGroups[i]->isUsed[p] = false;
  
-@@ -270,15 +271,15 @@ MOTriangleIndecies		*t;
+@@ -270,15 +275,15 @@ MOTriangleIndecies		*t;
  
  			vertexArrayData.numPoints 		= 0;
  			vertexArrayData.numTriangles 	= 0;
@@ -148,7 +170,7 @@ index fc8166a..9da9045 100644
  
  					/* GET ATLAS SLICE */
  
-@@ -287,7 +288,7 @@ MOTriangleIndecies		*t;
+@@ -287,7 +292,7 @@ MOTriangleIndecies		*t;
  					/* INIT UV ARRAYS */
  
  			uv = vertexArrayData.uvs;
@@ -157,7 +179,7 @@ index fc8166a..9da9045 100644
  			{
  				uv[j+0].u = glyph->u1;				// upper left
  				uv[j+0].v = glyph->v1;
-@@ -305,11 +306,11 @@ MOTriangleIndecies		*t;
+@@ -305,11 +310,11 @@ MOTriangleIndecies		*t;
  					/* INIT TRIANGLE ARRAYS */
  
  			t = vertexArrayData.triangles;
@@ -173,7 +195,7 @@ index fc8166a..9da9045 100644
  
  				t[j+1].vertexIndices[0] = k;							// triangle B
  				t[j+1].vertexIndices[1] = k+2;
-@@ -339,6 +340,16 @@ MOTriangleIndecies		*t;
+@@ -339,6 +344,16 @@ MOTriangleIndecies		*t;
  // Returns true if particle group was invalid or is full.
  //
  
@@ -190,7 +212,7 @@ index fc8166a..9da9045 100644
  Boolean AddParticleToGroup(NewParticleDefType *def)
  {
  short	p,group;
-@@ -354,6 +365,12 @@ short	p,group;
+@@ -354,6 +369,12 @@ short	p,group;
  	}
  
  
@@ -203,7 +225,7 @@ index fc8166a..9da9045 100644
  			/* SCAN FOR FREE SLOT */
  
  	for (p = 0; p < MAX_PARTICLES; p++)
-@@ -376,6 +393,7 @@ got_it:
+@@ -376,6 +397,7 @@ got_it:
  	gParticleGroups[group]->rotZ[p] = def->rotZ;
  	gParticleGroups[group]->rotDZ[p] = def->rotDZ;
  	gParticleGroups[group]->isUsed[p] = true;
@@ -211,31 +233,238 @@ index fc8166a..9da9045 100644
  
  	return(false);
  }
-@@ -406,8 +424,14 @@ OGLVector3D	*delta;
+@@ -383,6 +405,89 @@ got_it:
+ 
+ /****************** MOVE PARTICLE GROUPS *********************/
+ 
++static bool MoveSparks(ParticleGroupType *g, const DC_Dot *end, int turn)
++{
++const float	fps = gFramesPerSecondFrac, fall = g->gravity * fps, shrink = g->decayRate * fps, fade = g->fadeRate * fps, base = g->baseScale;
++const int	flags = g->flags;
++float		x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f, largest = 0;
++DC_Dot		*dot = (DC_Dot *) g->dots;
++int			n = 0;
++
++	for (int p = 0; p < MAX_PARTICLES; p++)
++	{
++		if (!(p & 3))
++		{
++			while (p + 4 <= MAX_PARTICLES && !*(const uint32_t *) &g->isUsed[p])
++				p += 4;
++			if (p >= MAX_PARTICLES)
++				break;
++		}
++		if (!g->isUsed[p])
++			continue;
++		n++;
++
++		OGLPoint3D	*c = &g->coord[p];
++		OGLVector3D	*d = &g->delta[p];
++		float		dy = d->y - fall;
++		float		x = c->x + d->x * fps, y = c->y + dy * fps, z = c->z + d->z * fps;
++		float		scale = g->scale[p] - shrink, alpha = g->alpha[p] - fade;
++		float		turned = g->rotZ[p] + g->rotDZ[p] * fps;
++
++		g->rotZ[p] = turned;
++		g->scale[p] = scale;
++		g->alpha[p] = alpha;
++		if (scale <= 0.0f || alpha <= 0.0f)
++			g->isUsed[p] = false;
++
++		if (!(flags & PARTICLE_FLAGS_DONTCHECKGROUND))
++		{
++			if (flags & PARTICLE_FLAGS_BOUNCE)
++			{
++				if (dy < 0.0f)
++				{
++					float ground = GetTerrainY(x, z) + 10.0f;
++					if (y < ground)
++					{
++						y = ground;
++						dy *= -.4f;
++						d->x += gRecentTerrainNormal.x * 300.0f;
++						d->z += gRecentTerrainNormal.z * 300.0f;
++					}
++				}
++			}
++			else if (((p ^ turn) & 1) && y < GetTerrainY(x, z) + 10.0f)		// they only vanish there: every other time will do
++				g->isUsed[p] = false;
++		}
++		c->x = x;
++		c->y = y;
++		c->z = z;
++		d->y = dy;
++
++		if (g->isUsed[p] && alpha > 0.03f && dot < end)
++		{
++			float size = scale * base;
++			dot->x = x;
++			dot->y = y;
++			dot->z = z;
++			dot->size = size;
++			dot->color = (uint32_t) (int) ((alpha < 1.0f ? alpha : 1.0f) * 255.0f) << 24 | 0xffffff;
++			DC_SinCos(turned, size, &dot->s, &dot->c);
++			dot++;
++			if (x < x0) x0 = x;
++			if (x > x1) x1 = x;
++			if (y < y0) y0 = y;
++			if (y > y1) y1 = y;
++			if (z < z0) z0 = z;
++			if (z > z1) z1 = z;
++			if (size > largest) largest = size;
++		}
++	}
++	largest *= 1.8f;
++	g->around = (OGLBoundingBox) {.min = {x0 - largest, y0 - largest, z0 - largest}, .max = {x1 + largest, y1 + largest, z1 + largest}};
++	g->numDots = dot - g->dots;
++	return n > 0;
++}
++
+ void MoveParticleGroups(void)
+ {
+ Byte		flags;
+@@ -393,10 +498,24 @@ float		decayRate,magnetism,fadeRate;
+ OGLPoint3D	*coord;
+ OGLVector3D	*delta;
+ 
++	static int turn;
++	int numDots = 0;												// DREAMCAST
++	turn ^= 1;
++
+ 	for (i = 0; i < MAX_PARTICLE_GROUPS; i++)
+ 	{
+ 		if (gParticleGroups[i])
+ 		{
++			ParticleGroupType *g = gParticleGroups[i];
++			g->dots = &gDots[numDots];
++			if (g->type == PARTICLE_TYPE_FALLINGSPARKS)						// DREAMCAST
++			{
++				if (!MoveSparks(g, &gDots[MAX_DOTS], turn))
++					DeleteParticleGroup(i);
++				else
++					numDots += g->numDots;
++				continue;
++			}
+ 			baseScale 	= gParticleGroups[i]->baseScale;					// get base scale
+ 			oneOverBaseScaleSquared = 1.0f/(baseScale*baseScale);
+ 			gravity 	= gParticleGroups[i]->gravity;						// get gravity
+@@ -406,14 +525,20 @@ OGLVector3D	*delta;
  			flags 		= gParticleGroups[i]->flags;
  
  			n = 0;															// init counter
-+			gParticleGroups[i]->around = (OGLBoundingBox) {.min = {1e9f,1e9f,1e9f}, .max = {-1e9f,-1e9f,-1e9f}};
++			g->around = (OGLBoundingBox) {.min = {1e9f,1e9f,1e9f}, .max = {-1e9f,-1e9f,-1e9f}};
  			for (p = 0; p < MAX_PARTICLES; p++)
  			{
+-				if (!gParticleGroups[i]->isUsed[p])							// make sure this particle is used
 +				if (!(p & 3))												// DREAMCAST: over free places four at a time
-+					while (p + 4 <= MAX_PARTICLES && !*(const uint32_t *) &gParticleGroups[i]->isUsed[p])
++					while (p + 4 <= MAX_PARTICLES && !*(const uint32_t *) &g->isUsed[p])
 +						p += 4;
 +				if (p >= MAX_PARTICLES)
 +					break;
- 				if (!gParticleGroups[i]->isUsed[p])							// make sure this particle is used
++				if (!g->isUsed[p])							// make sure this particle is used
  					continue;
  
-@@ -556,6 +580,8 @@ OGLVector3D	*delta;
- 				gParticleGroups[i]->alpha[p] -= fadeRate * fps;				// fade it
- 				if (gParticleGroups[i]->alpha[p] <= 0.0f)					// see if gone
- 					gParticleGroups[i]->isUsed[p] = false;
-+				if (gParticleGroups[i]->isUsed[p])
-+					IncludeParticle(&gParticleGroups[i]->around, coord, gParticleGroups[i]->scale[p] * baseScale * 1.8f);
+ 				n++;														// inc counter
+-				delta = &gParticleGroups[i]->delta[p];						// get ptr to deltas
+-				coord = &gParticleGroups[i]->coord[p];						// get ptr to coords
++				delta = &g->delta[p];						// get ptr to deltas
++				coord = &g->coord[p];						// get ptr to coords
+ 
+ 							/* ADD GRAVITY */
+ 
+@@ -422,12 +547,12 @@ OGLVector3D	*delta;
+ 
+ 						/* DO ROTATION */
+ 
+-				gParticleGroups[i]->rotZ[p] += gParticleGroups[i]->rotDZ[p] * fps;
++				g->rotZ[p] += g->rotDZ[p] * fps;
+ 
+ 
+ 
+ 
+-				switch(gParticleGroups[i]->type)
++				switch(g->type)
+ 				{
+ 							/* FALLING SPARKS */
+ 
+@@ -451,12 +576,12 @@ OGLVector3D	*delta;
+ 
+ 								if (p==j)									// dont check against self
+ 									continue;
+-								if (!gParticleGroups[i]->isUsed[j])			// make sure this particle is used
++								if (!g->isUsed[j])			// make sure this particle is used
+ 									continue;
+ 
+-								x = gParticleGroups[i]->coord[j].x;
+-								y = gParticleGroups[i]->coord[j].y;
+-								z = gParticleGroups[i]->coord[j].z;
++								x = g->coord[j].x;
++								y = g->coord[j].y;
++								z = g->coord[j].z;
+ 
+ 										/* calc 1/(dist2) */
+ 
+@@ -512,7 +637,8 @@ OGLVector3D	*delta;
+ 				/* SEE IF BOUNCE */
+ 				/*****************/
+ 
+-				if (!(flags & PARTICLE_FLAGS_DONTCHECKGROUND))
++				if (!(flags & PARTICLE_FLAGS_DONTCHECKGROUND) &&
++					((flags & PARTICLE_FLAGS_BOUNCE) || ((p ^ turn) & 1)))	// DREAMCAST: what only vanishes there is looked at every other time
+ 				{
+ 					y = GetTerrainY(coord->x, coord->z)+10.0f;					// get terrain coord at particle x/z
+ 
+@@ -539,7 +665,7 @@ OGLVector3D	*delta;
+ 					{
+ 						if (coord->y < y)									// if hit floor then nuke particle
+ 						{
+-							gParticleGroups[i]->isUsed[p] = false;
++							g->isUsed[p] = false;
+ 						}
+ 					}
+ 				}
+@@ -547,19 +673,34 @@ OGLVector3D	*delta;
+ 
+ 					/* DO SCALE */
+ 
+-				gParticleGroups[i]->scale[p] -= decayRate * fps;			// shrink it
+-				if (gParticleGroups[i]->scale[p] <= 0.0f)					// see if gone
+-					gParticleGroups[i]->isUsed[p] = false;
++				g->scale[p] -= decayRate * fps;			// shrink it
++				if (g->scale[p] <= 0.0f)					// see if gone
++					g->isUsed[p] = false;
+ 
+ 					/* DO FADE */
+ 
+-				gParticleGroups[i]->alpha[p] -= fadeRate * fps;				// fade it
+-				if (gParticleGroups[i]->alpha[p] <= 0.0f)					// see if gone
+-					gParticleGroups[i]->isUsed[p] = false;
++				g->alpha[p] -= fadeRate * fps;				// fade it
++				if (g->alpha[p] <= 0.0f)					// see if gone
++					g->isUsed[p] = false;
++				if (g->isUsed[p] && g->alpha[p] > 0.03f && numDots < MAX_DOTS)
++				{
++					DC_Dot *dot = &gDots[numDots++];
++					float size = g->scale[p] * baseScale, a = g->alpha[p];
++
++					IncludeParticle(&g->around, coord, size * 1.8f);
++					dot->x = coord->x;
++					dot->y = coord->y;
++					dot->z = coord->z;
++					dot->size = size;
++					DC_SinCos(g->rotZ[p], size, &dot->s, &dot->c);
++					dot->color = (uint32_t) ((a < 1.0f ? a : 1.0f) * 255.0f) << 24 | 0xffffff;
++				}
  
  
  			}
-@@ -575,14 +601,7 @@ OGLVector3D	*delta;
+ 
++			g->numDots = &gDots[numDots] - g->dots;
++
+ 				/* SEE IF GROUP WAS EMPTY, THEN DELETE */
+ 
+ 			if (n == 0)
+@@ -575,14 +716,7 @@ OGLVector3D	*delta;
  
  static void DrawParticleGroup(ObjNode *theNode)
  {
@@ -251,7 +480,7 @@ index fc8166a..9da9045 100644
  
  				/* SETUP ENVIRONTMENT */
  
-@@ -591,127 +610,22 @@ OGLBoundingBox	bbox;
+@@ -591,127 +725,21 @@ OGLBoundingBox	bbox;
  	glEnable(GL_BLEND);
  	glColor4f(1,1,1,1);										// full white & alpha to start with
  
@@ -387,13 +616,12 @@ index fc8166a..9da9045 100644
 +		MO_DrawMaterial(geoData->materials[0]);
 +		glEnable(GL_BLEND);
 +		glBlendFunc(group->srcBlend, group->dstBlend);
-+		DC_DrawParticles(group->isUsed, &group->coord[0].x, group->scale, group->rotZ, group->alpha, &geoData->uvs[0].u,
-+						MAX_PARTICLES, group->baseScale * (few ? 1.2f : 1.0f), gGameView->yon);
++		DC_DrawParticles(group->dots, group->numDots, &geoData->uvs[0].u, few ? 1.2f : 1.0f, gGameView->yon);
  	}
  
  			/* RESTORE MODES */
 diff --git a/Source/3D/MetaObjects.c b/Source/3D/MetaObjects.c
-index d5183ea..0941eca 100644
+index d5183ea..9db7dc5 100644
 --- a/Source/3D/MetaObjects.c
 +++ b/Source/3D/MetaObjects.c
 @@ -10,7 +10,6 @@
@@ -416,16 +644,51 @@ index d5183ea..0941eca 100644
  			glEnableClientState(GL_COLOR_ARRAY);				// enable color arrays
  		}
  		else
-@@ -675,7 +674,7 @@ use_current:
+@@ -675,7 +674,21 @@ use_current:
  
  
  //	glLockArraysEXT(0, data->numPoints);
 -	glDrawElements(GL_TRIANGLES,data->numTriangles*3,GL_UNSIGNED_INT,&data->triangles[0]);
-+	glDrawElements(GL_TRIANGLES,data->numTriangles*3,data->numPoints,&data->triangles[0]);
++	int numTriangles = data->numTriangles, numPoints = data->numPoints;			// DREAMCAST: what is small needs fewer triangles
++	const MOTriangleIndecies *triangles = data->triangles;
++	if (data->simpler)
++	{
++		float allowed = DC_AllowedError(data->simpler->reach);
++		for (int i = data->simpler->count - 1; i >= 0; i--)
++			if (data->simpler->level[i].error < allowed)
++			{
++				numTriangles = data->simpler->level[i].numTriangles;
++				numPoints = data->simpler->level[i].numPoints;
++				triangles = data->simpler->level[i].triangles;
++				break;
++			}
++	}
++	glDrawElements(GL_TRIANGLES,numTriangles*3,numPoints,triangles);
  	if (OGL_CheckError())
  		DoFatalAlert("MO_DrawGeometry_VertexArray: glDrawElements");
  //	glUnlockArraysEXT();
-@@ -1204,7 +1203,7 @@ int	i,n,s;
+@@ -1080,6 +1093,12 @@ void MO_DisposeObject_Geometry_VertexArray(MOVertexArrayData *data)
+ 		SafeDisposePtr((Ptr)data->triangles);
+ 		data->triangles = nil;
+ 	}
++
++	if (data->simpler)
++	{
++		SafeDisposePtr((Ptr)data->simpler);
++		data->simpler = nil;
++	}
+ }
+ 
+ 
+@@ -1114,6 +1133,7 @@ int	i,n,s;
+ 			/***********************************/
+ 
+ 	outData->numMaterials = n = inData->numMaterials;
++	outData->simpler = inData->simpler;						// DREAMCAST: only borrowed
+ 
+ 	for (i = 0; i < n; i++)
+ 	{
+@@ -1204,7 +1224,7 @@ int	i,n,s;
  			/* TRIANGLES */
  
  	n = outData->numTriangles = inData->numTriangles;
@@ -434,7 +697,7 @@ index d5183ea..0941eca 100644
  
  	if (inData->triangles)
  	{
-@@ -1322,8 +1321,6 @@ MetaObjectPtr	obj;
+@@ -1322,8 +1342,6 @@ MetaObjectPtr	obj;
  MOMaterialData	matData;
  int				width,height;
  Ptr				buffer;
@@ -443,7 +706,7 @@ index d5183ea..0941eca 100644
  
  #if _DEBUG
  	SDL_Log("MO_GetTextureFromFile: %s", path);
-@@ -1340,53 +1337,12 @@ uint32_t		pictRowBytes;
+@@ -1340,53 +1358,12 @@ uint32_t		pictRowBytes;
  		Ptr imageData = LoadDataFile(path, &imageLength);
  		GAME_ASSERT(imageData);
  
@@ -502,7 +765,7 @@ index d5183ea..0941eca 100644
  
  //	matData.setupInfo		= setupInfo;
 diff --git a/Source/3D/OGL_Support.c b/Source/3D/OGL_Support.c
-index 67c8591..4a63bf6 100644
+index 67c8591..59325fb 100644
 --- a/Source/3D/OGL_Support.c
 +++ b/Source/3D/OGL_Support.c
 @@ -11,7 +11,6 @@
@@ -647,6 +910,78 @@ index 67c8591..4a63bf6 100644
  
  
  
+@@ -1212,19 +1136,8 @@ int	i;
+ 		DoFatalAlert("OGL_PushState: stack overflow");
+ 
+ 	gStateStack_Lighting[i] = gMyState_Lighting;
+-	gStateStack_CullFace[i] = glIsEnabled(GL_CULL_FACE);
+-	gStateStack_DepthTest[i] = glIsEnabled(GL_DEPTH_TEST);
+-	gStateStack_Normalize[i] = glIsEnabled(GL_NORMALIZE);
+-	gStateStack_Texture2D[i] = glIsEnabled(GL_TEXTURE_2D);
+-	gStateStack_Fog[i] 		= glIsEnabled(GL_FOG);
+-	gStateStack_Blend[i] 	= glIsEnabled(GL_BLEND);
+ 	gStateStack_ProjectionType[i] = gMyState_ProjectionType;
+-
+-	glGetFloatv(GL_CURRENT_COLOR, &gStateStack_Color[i][0]);
+-
+-	glGetIntegerv(GL_BLEND_SRC, &gStateStack_BlendSrc[i]);
+-	glGetIntegerv(GL_BLEND_DST, &gStateStack_BlendDst[i]);
+-	glGetBooleanv(GL_DEPTH_WRITEMASK, &gStateStack_DepthMask[i]);
++	DC_SaveState(i);								// DREAMCAST: all in one
+ }
+ 
+ 
+@@ -1248,48 +1161,8 @@ int		i;
+ 	if (i < 0)
+ 		DoFatalAlert("OGL_PopState: stack underflow!");
+ 
+-	if (gStateStack_Lighting[i])
+-		OGL_EnableLighting();
+-	else
+-		OGL_DisableLighting();
+-
+-
+-	if (gStateStack_CullFace[i])
+-		glEnable(GL_CULL_FACE);
+-	else
+-		glDisable(GL_CULL_FACE);
+-
+-
+-	if (gStateStack_DepthTest[i])
+-		glEnable(GL_DEPTH_TEST);
+-	else
+-		glDisable(GL_DEPTH_TEST);
+-
+-	if (gStateStack_Normalize[i])
+-		glEnable(GL_NORMALIZE);
+-	else
+-		glDisable(GL_NORMALIZE);
+-
+-	if (gStateStack_Texture2D[i])
+-		glEnable(GL_TEXTURE_2D);
+-	else
+-		glDisable(GL_TEXTURE_2D);
+-
+-	if (gStateStack_Blend[i])
+-		glEnable(GL_BLEND);
+-	else
+-		glDisable(GL_BLEND);
+-
+-	if (gStateStack_Fog[i])
+-		glEnable(GL_FOG);
+-	else
+-		glDisable(GL_FOG);
+-
+-	glDepthMask(gStateStack_DepthMask[i]);
+-	glBlendFunc(gStateStack_BlendSrc[i], gStateStack_BlendDst[i]);
+-
+-	glColor4fv(&gStateStack_Color[i][0]);
+-
++	DC_RestoreState(i);								// DREAMCAST
++	gMyState_Lighting = gStateStack_Lighting[i];
+ 	gMyState_ProjectionType = gStateStack_ProjectionType[i];
+ 
+ }
 diff --git a/Source/3D/QuadMesh.c b/Source/3D/QuadMesh.c
 index e683b60..0b75cd3 100644
 --- a/Source/3D/QuadMesh.c
@@ -671,10 +1006,80 @@ index e683b60..0b75cd3 100644
  	}
  }
 diff --git a/Source/3D/bg3d.c b/Source/3D/bg3d.c
-index 58e0129..52f5554 100644
+index 58e0129..163a82c 100644
 --- a/Source/3D/bg3d.c
 +++ b/Source/3D/bg3d.c
-@@ -411,7 +411,10 @@ MOMaterialData	*data;
+@@ -38,6 +38,7 @@ static void ReadUVArray(short refNum);
+ static void ReadVertexColorArray(short refNum);
+ static void ReadTriangleArray(short refNum);
+ static void PreLoadTextureMaterials(void);
++static void ReadSimpler(short refNum);
+ 
+ 
+ /****************************/
+@@ -69,6 +70,50 @@ int						gNumObjectsInBG3DGroupList[MAX_BG3D_GROUPS];
+ OGLBoundingBox			gObjectGroupBBoxList[MAX_BG3D_GROUPS][MAX_OBJECTS_IN_GROUP];
+ 
+ 
++/****************** READ SIMPLER ***********************/
++//
++// DREAMCAST: the versions of the current mesh for the distance, all in one piece of memory
++//
++
++static void ReadSimpler(short refNum)
++{
++struct { uint32_t count; float reach; uint32_t went; } head;
++struct { float error; uint32_t points, triangles; } level[4];
++long	count = sizeof(head);
++int		total = 0;
++
++	FSRead(refNum, &count, (Ptr) &head);
++	UnpackStructs(">LfL", sizeof(head), 1, &head);
++	GAME_ASSERT(head.count <= 4);
++	count = sizeof(level[0]) * head.count;
++	FSRead(refNum, &count, (Ptr) level);
++	UnpackStructs(">fLL", sizeof(level[0]), head.count, level);
++	for (uint32_t i = 0; i < head.count; i++)
++		total += level[i].triangles * 3;
++
++	count = (head.went + total) * sizeof(uint16_t);
++	DC_Simpler *s = AllocPtr(sizeof(DC_Simpler) + count);
++	GAME_ASSERT(s);
++	uint16_t *numbers = (uint16_t *) (s + 1);
++	FSRead(refNum, &count, (Ptr) numbers);
++	UnpackStructs(">H", sizeof(uint16_t), head.went + total, numbers);
++
++	s->count = head.count;
++	s->reach = head.reach;
++	s->went = head.went ? numbers : nil;
++	numbers += head.went;
++	for (int i = 0; i < s->count; i++)
++	{
++		s->level[i].error = level[i].error;
++		s->level[i].numPoints = level[i].points;
++		s->level[i].numTriangles = level[i].triangles;
++		s->level[i].triangles = (MOTriangleIndecies *) numbers;
++		numbers += level[i].triangles * 3;
++	}
++	gBG3D_CurrentGeometryObj->objectData.simpler = s;
++}
++
++
+ /****************** INIT BG3D MANAGER ***********************/
+ 
+ void InitBG3DManager(void)
+@@ -261,6 +306,10 @@ MetaObjectPtr 	newObj;
+ 					ReadTriangleArray(refNum);
+ 					break;
+ 
++			case	BG3D_TAGTYPE_SIMPLER:
++					ReadSimpler(refNum);
++					break;
++
+ 			case	BG3D_TAGTYPE_ENDFILE:
+ 					done = true;
+ 					break;
+@@ -411,7 +460,10 @@ MOMaterialData	*data;
  		/* ASSIGN PIXELS TO CURRENT MATERIAL */
  
  	i = data->numMipmaps++;						// increment the mipmap count
@@ -686,7 +1091,15 @@ index 58e0129..52f5554 100644
  
  }
  
-@@ -633,11 +636,10 @@ OGLTextureCoord		*uvList;
+@@ -532,6 +584,7 @@ int		i;
+ 	vertexArrayData.colorsByte 		= nil;
+ 	vertexArrayData.colorsFloat		= nil;
+ 	vertexArrayData.triangles		= nil;
++	vertexArrayData.simpler			= nil;
+ 
+ 	/* SETUP MATERIAL LIST */
+ 	//
+@@ -633,11 +686,10 @@ OGLTextureCoord		*uvList;
  
  static void ReadVertexColorArray(short refNum)
  {
@@ -699,7 +1112,7 @@ index 58e0129..52f5554 100644
  
  	data = &gBG3D_CurrentGeometryObj->objectData;					// point to geometry data
  	numPoints = data->numPoints;									// get # colors to expect to read
-@@ -652,26 +654,6 @@ OGLColorRGBA		*colorsF;
+@@ -652,26 +704,6 @@ OGLColorRGBA		*colorsF;
  
  	data->colorsByte = colorList;									// assign color array to geometry header
  
@@ -726,7 +1139,7 @@ index 58e0129..52f5554 100644
  }
  
  
-@@ -693,7 +675,7 @@ MOTriangleIndecies	*triList;
+@@ -693,7 +725,7 @@ MOTriangleIndecies	*triList;
  		DoFatalAlert("ReadTriangleArray: AllocPtr failed!");
  
  	FSRead(refNum, &count, (Ptr) triList);								// read the data
@@ -735,7 +1148,7 @@ index 58e0129..52f5554 100644
  
  	data->triangles = triList;										// assign triangle array to geometry header
  }
-@@ -758,7 +740,7 @@ void				*pixels;
+@@ -758,7 +790,7 @@ void				*pixels;
  		mat = gBG3D_CurrentContainer->materials[i];
  		matData = &mat->objectData;
  
@@ -744,20 +1157,36 @@ index 58e0129..52f5554 100644
  		{
  
  				/* GET TEXTURE INFO */
+diff --git a/Source/Headers/bg3d.h b/Source/Headers/bg3d.h
+index 897935c..fc177c9 100644
+--- a/Source/Headers/bg3d.h
++++ b/Source/Headers/bg3d.h
+@@ -64,7 +64,8 @@ enum
+ 	BG3D_TAGTYPE_UVARRAY,
+ 	BG3D_TAGTYPE_COLORARRAY,
+ 	BG3D_TAGTYPE_TRIANGLEARRAY,
+-	BG3D_TAGTYPE_ENDFILE
++	BG3D_TAGTYPE_ENDFILE,
++	BG3D_TAGTYPE_SIMPLER				// DREAMCAST
+ };
+ 
+ 
 diff --git a/Source/Headers/effects.h b/Source/Headers/effects.h
-index 57f4d59..66fe95e 100644
+index 57f4d59..dfcca0d 100644
 --- a/Source/Headers/effects.h
 +++ b/Source/Headers/effects.h
-@@ -40,6 +40,7 @@ typedef struct
+@@ -40,6 +40,9 @@ typedef struct
  	OGLVector3D		delta[MAX_PARTICLES];
  
  	MOVertexArrayObject	*geometryObj;
 +	OGLBoundingBox	around;						// DREAMCAST
++	const struct DC_Dot	*dots;					// to be drawn, listed by MoveParticleGroups
++	int				numDots;
  
  }ParticleGroupType;
  
 diff --git a/Source/Headers/metaobjects.h b/Source/Headers/metaobjects.h
-index 5cbafd1..17f89c7 100644
+index 5cbafd1..7e314f1 100644
 --- a/Source/Headers/metaobjects.h
 +++ b/Source/Headers/metaobjects.h
 @@ -100,7 +100,7 @@ typedef struct
@@ -769,6 +1198,26 @@ index 5cbafd1..17f89c7 100644
  }MOTriangleIndecies;
  
  typedef struct
+@@ -117,10 +117,19 @@ typedef struct
+ 	OGLColorRGBA		*colorsFloat;
+ 	MOTriangleIndecies	*triangles;							// ptr to array of triangle triad indecies
+ 
++	struct DC_Simpler	*simpler;							// DREAMCAST: versions for the distance, they use the first points
+ 	int					pointCapacity;						// size of point buffer. If 0, assume it's no larger than numPoints.
+ 	int					triangleCapacity;					// size of triangle buffer. If 0, assume it's no larger than numTriangles.
+ }MOVertexArrayData;
+ 
++typedef struct DC_Simpler
++{
++	int					count;
++	float				reach;								// of the points from the middle
++	uint16_t			*went;								// skeletons: new number of each point of the file
++	struct { float error; int numPoints, numTriangles; MOTriangleIndecies *triangles; } level[4];
++}DC_Simpler;
++
+ typedef struct
+ {
+ 	MetaObjectHeader	objectHeader;
 diff --git a/Source/Headers/objects.h b/Source/Headers/objects.h
 index 5433592..acd657b 100644
 --- a/Source/Headers/objects.h
@@ -881,11 +1330,35 @@ index b8b21ff..f81ba77 100644
  	{kMIPick, STR_LANGUAGE, .next='lang'},
  
  	{.id='ctrl'},
+diff --git a/Source/Skeleton/Bones.c b/Source/Skeleton/Bones.c
+index dc6e6b2..7408cff 100644
+--- a/Source/Skeleton/Bones.c
++++ b/Source/Skeleton/Bones.c
+@@ -152,8 +152,10 @@ MOVertexArrayData	*data;
+ 				/* EXTRACT VERTECIES & NORMALS */
+ 				/*******************************/
+ 
+-	for (vertNum = 0; vertNum < numVertecies; vertNum++)
++	for (int v = 0; v < numVertecies; v++)
+ 	{
++		vertNum = data->simpler ? data->simpler->went[v] : v;							// DREAMCAST: the bones count on the order in the file
++
+ 			/* SEE IF THIS POINT IS ALREADY IN DECOMPOSED LIST */
+ 
+ 		for (pointNum=0; pointNum < gCurrentSkeleton->numDecomposedPoints; pointNum++)
 diff --git a/Source/Skeleton/SkeletonObj.c b/Source/Skeleton/SkeletonObj.c
-index 34cafbe..50b3d93 100644
+index 34cafbe..34a45ad 100644
 --- a/Source/Skeleton/SkeletonObj.c
 +++ b/Source/Skeleton/SkeletonObj.c
-@@ -348,6 +348,9 @@ void FreeSkeletonBaseData(SkeletonObjDataType *data)
+@@ -107,6 +107,7 @@ short	i;
+ 	{
+ 		for (i=0; i < gNumDecomposedTriMeshesInSkeleton[skeletonType]; i++)		// dispose of the local copies of the decomposed trimeshes
+ 		{
++			gLocalTriMeshesOfSkelType[skeletonType][i].simpler = nil;							// DREAMCAST: belongs to the original
+ 			MO_DisposeObject_Geometry_VertexArray(&gLocalTriMeshesOfSkelType[skeletonType][i]);		// dispose of sub references
+ 		}
+ 
+@@ -348,6 +349,9 @@ void FreeSkeletonBaseData(SkeletonObjDataType *data)
  
  			/* FREE THE SKELETON DATA */
  
