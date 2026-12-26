@@ -7,13 +7,15 @@ import zipfile
 
 
 class Files:
-    """Later archives win, as in the engine. Names are case-insensitive."""
+    """Later archives win, as in the engine. Names are case-insensitive.
+    Voices and music lie beside the archives: their folder does not count, no two have the same name."""
 
     def __init__(self, folder):
-        self.index, self.archives = {}, []
+        self.index, self.archives, self.loose = {}, [], {}
         paths = []
         for root, _, names in os.walk(folder):
             paths += [os.path.join(root, n) for n in names if n.lower().endswith('.pk3')]
+            self.loose.update((n.lower(), os.path.join(root, n)) for n in names if n.lower().endswith(('.wav', '.mp3')))
         if not paths:
             raise ValueError(f'no .pk3 archives below {folder}')
         for path in sorted(paths, key=lambda p: os.path.basename(p).lower()):
@@ -24,9 +26,18 @@ class Files:
                     self.index[clean(info.filename)] = (archive, info)
 
     def __contains__(self, name):
-        return clean(name) in self.index
+        return clean(name) in self.index or self.beside(name) is not None
+
+    def beside(self, name):
+        """the path of a sound outside of the archives"""
+        name = clean(name)
+        return self.loose.get(name.rsplit('/', 1)[-1]) if name.startswith('sound/') and name not in self.index else None
 
     def read(self, name):
+        path = self.beside(name)
+        if path:
+            with open(path, 'rb') as f:
+                return f.read()
         archive, info = self.index[clean(name)]
         return archive.read(info)
 

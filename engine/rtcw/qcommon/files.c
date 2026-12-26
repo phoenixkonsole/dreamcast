@@ -39,6 +39,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "q_shared.h"
 #include "qcommon.h"
 #include "../zlib-1.2.11/unzip.h"
+/* from the end of unzip.c */
+int unzReadAt( unzFile file, ZPOS64_T pos, void *buf, unsigned len );
+ZPOS64_T unzLocalOffset( unzFile file );
+int unzGoToLocal( unzFile file, ZPOS64_T pos, uLong size );
+unzFile unzAgain( unzFile file, const char *path );
+int unzIsStored( unzFile file );
 #ifdef RTCW_PORT	// saved games are not files on the disc, see rt_save.c
 int RT_SaveRename( const char *from, const char *to );
 int RT_SaveRemove( const char *path );
@@ -1523,7 +1529,7 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 					if(uniqueFILE)
 					{
 						// open a new file on the pakfile
-						fsh[*file].handleFiles.file.z = unzOpen(pak->pakFilename);
+						fsh[*file].handleFiles.file.z = unzAgain(pak->handle, pak->pakFilename);
 
 						if(fsh[*file].handleFiles.file.z == NULL)
 							Com_Error(ERR_FATAL, "Couldn't open %s", pak->pakFilename);
@@ -1535,7 +1541,8 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 					fsh[*file].zipFile = qtrue;
 
 					// set the file position in the zip file (also sets the current file info)
-					unzSetOffset(fsh[*file].handleFiles.file.z, pakFile->pos);
+					if(unzGoToLocal(fsh[*file].handleFiles.file.z, pakFile->pos, pakFile->len) != UNZ_OK)
+						Com_Error(ERR_FATAL, "%s: can't read %s", pak->pakFilename, filename);
 
 					// open the file in the zip
 					unzOpenCurrentFile(fsh[*file].handleFiles.file.z);
@@ -1972,7 +1979,7 @@ int FS_Seek( fileHandle_t f, long offset, int origin ) {
 				if ( remainder == currentPosition ) {
 					return offset;
 				}
-				unzSetOffset(fsh[f].handleFiles.file.z, fsh[f].zipFilePos);
+				unzGoToLocal(fsh[f].handleFiles.file.z, fsh[f].zipFilePos, fsh[f].zipFileLen);
 				unzOpenCurrentFile(fsh[f].handleFiles.file.z);
 				//fallthrough
 
@@ -2380,7 +2387,7 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename)
 		strcpy( buildBuffer[i].name, filename_inzip );
 		namePtr += strlen( filename_inzip ) + 1;
 		// store the file position in the zip
-		buildBuffer[i].pos = unzGetOffset(uf);
+		buildBuffer[i].pos = unzLocalOffset(uf);      // not that in the directory: see unzGoToLocal()
 		buildBuffer[i].len = file_info.uncompressed_size;
 		buildBuffer[i].next = pack->hashTable[hash];
 		pack->hashTable[hash] = &buildBuffer[i];
@@ -4524,21 +4531,35 @@ const char *FS_GetCurrentGameDir(void)
 
 
 #ifdef RTCW_PORT
-int unzReadAt( unzFile file, ZPOS64_T pos, void *buf, unsigned len );
 /* A file that is stored without compression, to read from it here and there without keeping it open. */
 qboolean FS_StoredFile( const char *name, void **archive, int *offset ) {
 	fileHandle_t f;
-	unz_file_info info;
 	if ( FS_FOpenFileRead( name, &f, qfalse ) <= 0 ) {
 		return qfalse;
 	}
 	*archive = NULL;
-	if ( fsh[f].zipFile && unzGetCurrentFileInfo( fsh[f].handleFiles.file.z, &info, NULL, 0, NULL, 0, NULL, 0 ) == UNZ_OK && !info.compression_method ) {
+	if ( fsh[f].zipFile && unzIsStored( fsh[f].handleFiles.file.z ) ) {
 		*archive = fsh[f].handleFiles.file.z;
 		*offset = (int)unzGetCurrentFileZStreamPos64( *archive );
 	}
 	FS_FCloseFile( f );
 	return *archive != NULL;
+}
+/* The same without looking at the disc. It relies on what tools/convert.py writes: stored, and no extra
+ * field between the name and the file. Returns the size, 0 = no such file. */
+int FS_StoredPlace( const char *name, void **archive, int *offset ) {
+	searchpath_t *s;
+	fileInPack_t *p;
+	for ( s = fs_searchpaths; s; s = s->next ) {
+		for ( p = s->pack ? s->pack->hashTable[FS_HashFileName( name, s->pack->hashSize )] : NULL; p; p = p->next ) {
+			if ( !FS_FilenameCompare( p->name, name ) ) {
+				*archive = s->pack->handle;
+				*offset = (int)p->pos + 30 + strlen( p->name );
+				return p->len;
+			}
+		}
+	}
+	return 0;
 }
 qboolean FS_ReadStored( void *archive, int offset, void *buffer, int len ) {
 	return unzReadAt( archive, offset, buffer, len ) == len;

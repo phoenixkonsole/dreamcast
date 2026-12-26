@@ -4,7 +4,7 @@
 #   make -C mohaa check                           plays 600 steps on the PC with this data
 #   source $KOS_BASE/environ.sh && make -C mohaa disc
 #
-# "data" needs Python 3, numpy and Pillow, "names" and "check" a 32-bit g++ (g++-multilib).
+# "data" needs Python 3, numpy, Pillow and miniaudio, "names" and "check" a 32-bit g++ (g++-multilib).
 MAP  := m3l3
 DATA := ../out/mohaa
 FULL := $(DATA)/full
@@ -15,7 +15,7 @@ TOUR :=
 data:
 	@test -d "$(DEMO)" || { echo "DEMO=folder with the unpacked demo is missing"; exit 1; }
 	@mkdir -p $(FULL)/main $(DATA)
-	find "$(realpath $(DEMO))" -iname '*.pk3' -exec ln -sf {} $(abspath $(FULL)/main)/ \;
+	find "$(realpath $(DEMO))" \( -iname '*.pk3' -o -iname '*.wav' -o -iname '*.mp3' \) -exec ln -sf {} $(abspath $(FULL)/main)/ \;
 	PYTHONPATH=tools python3 -m mohdata.make $(FULL) $(DATA)
 
 # which files, figures and weapons the map uses: needed again when the game logic or the map changes

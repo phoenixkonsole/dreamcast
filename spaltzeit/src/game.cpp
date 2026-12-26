@@ -39,7 +39,7 @@ int Game::alive(Species s) const {
 
 // Feste Bauten als Kästen: im Vorspiel Hütten und Hausrat, in der Bucht das Wrack
 void Game::travel(Act a) {
-    static Block block[ACTS][valley::SITE_COUNT + night::SITE_COUNT];
+    static Block block[ACTS][valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT];
     act = a;
     world = maps[a];
     int n = 0;
@@ -53,6 +53,18 @@ void Game::travel(Act a) {
         for (const valley::Site &s : valley::SITES) add(s.x, s.y, s.yaw, half[s.kind][0], half[s.kind][1], half[s.kind][2]);
         for (float x : {-3.5f, 3.5f}) add(valley::RIFT.x + x, valley::RIFT.y, 0, .8f, .85f, 8);       // Tor auf der Spitze
         world.mound = &valley::PYRAMID;
+    } else if (a == ICE) {
+        static constexpr float half[][3] = {{2.6f, 2.6f, 3}, {2.3f, 2.3f, 2.6f}, {.12f, .12f, 5}, {.12f, .12f, 5}, {2.0f, .9f, 1.4f}, {1.9f, 1.6f, 2.4f}, {.9f, .4f, 1.2f}, {.6f, .6f, .4f}};
+        for (const ice::Site &s : ice::SITES) add(s.x, s.y, s.yaw, half[s.kind][0], half[s.kind][1], half[s.kind][2]);
+    } else if (a == CITY) {
+        const city::Plan &p = city::plan;
+        world.blocks = p.block;
+        world.blockCount = p.blocks;
+        world.blockFirst = p.first;
+        world.blockList = p.list;
+        world.decks = p.deck;
+        world.deckCount = p.decks;
+        return;
     } else add(WRECK.x, WRECK.y, WRECK_YAW, 2.9f, 1.2f, 2.3f);
     world.blocks = block[a];
     world.blockCount = n;
@@ -112,7 +124,7 @@ void Game::embark(int c) {
     if (c == 1) { start(); return; }
     if (fetch) fetch(c);
     chapter = pick = c;
-    beginValley(valley::ARRIVE);
+    if (c == 4) beginCity(city::ARRIVE); else if (c == 3) beginIce(ice::LANDING); else beginValley(valley::ARRIVE);
     screen = INTRO;
     screenTime = 0;
     card = 0;
@@ -151,6 +163,28 @@ void Game::enter(Goal g) {
 }
 
 Vec Game::target() const {
+    if (act == CITY) switch (town) {
+        case city::ARRIVE: return city::TABLE + Vec{4.6f, 0};
+        case city::ALARM: return Vec{me.pos.x < 144 ? 137.5f : 150.5f, 98, 8};
+        case city::RAMPART: return Vec{clamp(me.pos.x, 100, 190), 98, 8};
+        case city::BREACH: return city::MARKET + Vec{0, -3};
+        case city::STREET: return city::KEEP_GATE + Vec{2, 9};
+        case city::COURT: return foe[HIGH].pos;
+        case city::MERLIN: return city::RIFT;
+        default: return me.pos;
+    }
+    if (act == ICE) switch (lake) {
+        case ice::CHOOSE: return ice::SWORD;
+        case ice::RETREAT: return ice::SHORE;
+        case ice::DUEL: return foe[KING].pos;
+        case ice::ROAD: {
+            // der nächste Punkt des Wegs, der noch vor dem Spieler liegt
+            int k = 0;
+            for (int i = 0; i < ice::TRAILS; ++i) if (flat(ice::TRAIL[i], me.pos) < flat(ice::TRAIL[k], me.pos)) k = i;
+            return ice::TRAIL[k + 1 < ice::TRAILS ? k + 1 : k];
+        }
+        default: return me.pos;
+    }
     if (act == VALLEY) switch (vale) {
         case valley::ARRIVE: return valley::CAMP;
         case valley::TAKE_BOW: return valley::BOW;
@@ -171,6 +205,12 @@ Vec Game::target() const {
 
 void Game::checkpoint() {
     ++deaths;
+    if (act == CITY) { screen = PLAY; beginCity(town); return; }
+    if (act == ICE) {
+        screen = PLAY;
+        beginIce(lake <= ice::CHOOSE ? ice::LANDING : lake == ice::BREAKING ? ice::RETREAT : lake);
+        return;
+    }
     if (act == VALLEY) {
         screen = PLAY;
         beginValley(vale <= valley::HUNTERS ? valley::ARRIVE : vale >= valley::PRIEST ? valley::PRIEST : vale);
@@ -491,7 +531,7 @@ void Game::gather() {
     // auf der Spur des Spielers, sonst einfach hinter ihm
     Vec at = me.pos - Vec{cosf(me.yaw), sinf(me.yaw)} * 3;
     for (int k = 0; k < crumbs; ++k) if (flat(crumb[k], me.pos) > 7 && flat(crumb[k], me.pos) < 16) at = crumb[k];
-    if (world.onMound(at.x, at.y) ? fabsf(world.height(at.x, at.y) - me.pos.z) > 3 : world.normal(at.x, at.y).z < .74f || world.height(at.x, at.y) < -.3f) at = me.pos;
+    if (world.deckCount ? fabsf(at.z - world.height(at.x, at.y)) > .6f : world.onMound(at.x, at.y) ? fabsf(world.height(at.x, at.y) - me.pos.z) > 3 : world.normal(at.x, at.y).z < .74f || world.height(at.x, at.y) < -.3f) at = me.pos;
     at.z = world.height(at.x, at.y);
     w.pos = at;
     w.yaw = me.yaw;
@@ -517,7 +557,7 @@ void Game::follow(Soldier &w, const Input &in, float want, float gap, bool busy,
         Vec next = w.pos + Vec{cosf(a), sinf(a)} * (w.speed * dt);
         world.push(next, .4f);
         float moved = flat(next, w.pos);
-        bool wall = world.mound ? !world.passable(w.pos, next) : world.normal(next.x, next.y).z < .66f && world.height(next.x, next.y) > w.pos.z;
+        bool wall = world.mound || world.deckCount ? !world.passable(w.pos, next) : world.normal(next.x, next.y).z < .66f && world.height(next.x, next.y) > w.pos.z;
         if (!wall) { w.pos.x = next.x; w.pos.y = next.y; }
         w.stuck = wall || moved < w.speed * dt * .3f ? w.stuck + dt : 0;
         w.phase += w.speed * dt / mix(1.4f, 2.5f, clamp((w.speed - 1.8f) / 3, 0, 1));
@@ -646,11 +686,13 @@ void Game::step(const Input &in, float dt) {
     screenTime += dt;
     heardCount = 0;
     if (screen == INTRO || screen == OUTRO) {
-        const int cards = screen == INTRO ? (chapter == 2 ? int(sizeof valley::INTRO / sizeof *valley::INTRO) : int(sizeof night::INTRO / sizeof *night::INTRO))
+        const int cards = chapter == 4 ? screen == INTRO ? int(sizeof city::INTRO / sizeof *city::INTRO) : int(sizeof city::OUTRO / sizeof *city::OUTRO)
+                        : chapter == 3 ? screen == INTRO ? int(sizeof ice::INTRO / sizeof *ice::INTRO) : int(sizeof ice::OUTRO / sizeof *ice::OUTRO)
+                        : screen == INTRO ? (chapter == 2 ? int(sizeof valley::INTRO / sizeof *valley::INTRO) : int(sizeof night::INTRO / sizeof *night::INTRO))
                                           : chapter == 2 ? int(sizeof valley::OUTRO / sizeof *valley::OUTRO) : int(sizeof story::OUTRO / sizeof *story::OUTRO);
         if (screenTime > 4.2f || (in.use && screenTime > .4f)) {
             if (screen == OUTRO && card == cards - 1) {
-                if (chapter == 1) embark(2); else if (in.use) { pick = 1; title(); }
+                if (chapter < CHAPTERS) embark(chapter + 1); else if (in.use) { pick = 1; title(); }
                 return;
             }
             screenTime = 0;
@@ -660,7 +702,7 @@ void Game::step(const Input &in, float dt) {
     }
     if (screen == TITLE) {
         const int side = in.side > .5f ? 1 : in.side < -.5f ? -1 : 0;
-        if (side && !nudged) pick = side > 0 ? 2 : 1;
+        if (side && !nudged) pick = side > 0 ? pick < CHAPTERS ? pick + 1 : CHAPTERS : pick > 1 ? pick - 1 : 1;
         nudged = side;
         if (in.use) embark(pick);
         return;
@@ -682,6 +724,16 @@ void Game::step(const Input &in, float dt) {
         return;
     }
     effects(dt);
+    if (act == ICE) {
+        stepIce(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
+    if (act == CITY) {
+        stepCity(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
     if (act == VALLEY) {
         stepValley(in, dt);
         if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }

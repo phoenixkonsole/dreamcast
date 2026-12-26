@@ -225,7 +225,7 @@ def write_map(file, H, ground, top, grass, rock, cast, objs, glow):
     rec["g"][..., 3] = np.rint(cast * 255)          # Alpha des Bodens trägt die Beschattung
     # Pflanzen nach Kacheln von 8 Zellen sortiert
     chunk = lambda o: int(o[2] / (8 * CELL)) * (N // 8) + int(o[1] / (8 * CELL))
-    objs.sort(key=lambda o: (chunk(o), o[0] in (2, 4, 7)))       # was verdeckt, zuerst
+    objs.sort(key=lambda o: (chunk(o), o[0] in (2, 4, 7, 14)))       # was verdeckt, zuerst
     first = np.zeros((N // 8) ** 2 + 1, "<u4")
     for o in objs:
         first[chunk(o) + 1] += 1
@@ -476,6 +476,478 @@ SHEET = {"huey": (0, 0, 512), "hut_a": (512, 0, 512), "hut_b": (0, 512, 512), "b
 SHEET2 = {"tent": (0, 0, 512), "totem": (512, 0, 256), "face": (768, 0, 256), "column": (512, 256, 256), "basket": (768, 256, 256), "skulls": (0, 512, 256), "headdress": (256, 512, 256),
           "bow": (512, 512, 256), "arrow": (768, 512, 128), "spear": (896, 512, 128), "logs": (768, 640, 128), "quiver": (896, 640, 128), "feather": (512, 768, 128)}      # Kapitel 2
 
+SHEET3 = {"tent3": (0, 0, 256), "catapult": (256, 0, 256), "cart": (512, 0, 256), "crag": (768, 0, 256), "snag": (0, 256, 256), "sword": (256, 256, 256), "heater": (512, 256, 256), "kite_r": (768, 256, 256),
+          "kite_b": (0, 512, 256), "helm": (256, 512, 256), "axe": (0, 768, 256), "crown": (256, 768, 128), "crown2": (384, 768, 128), "lance": (256, 896, 128), "pyre": (384, 896, 128), "rock3": (512, 768, 256)}      # Kapitel 3
+# Kapitel 4: was die Stadt nicht braucht, weicht neuen Dingen; der Rest bleibt an seinem Platz
+SHEET4 = {"treb": (0, 0, 256), "chandelier": (256, 0, 256), "trebarm": (512, 0, 256), "stall": (768, 0, 256), "haycart": (0, 256, 256), "throne": (512, 768, 256), "brazier": (384, 768, 128), "anvil": (384, 896, 128)}
+# dazu gemalte Felder: Banner, Holz, Schindeln, Fenster, Tor
+FLAG_BLUE, FLAG_RED, WOOD, SHINGLE, WINDOW, PORTAL = (512, 512, 256), (768, 512, 256), (768, 768, 128), (896, 768, 128), (768, 896, 128), (896, 896, 128)
+
+
+def banner(blue):
+    """Tuch mit Wappen: drei goldene Kronen auf Blau, schwarzer Rabe auf Rot."""
+    n = 512
+    y, x = np.mgrid[0:n, 0:n] / n
+    weave = .90 + .10 * noise(n, 64, 81, 2) + .16 * (noise(n, 5, 82 + blue, 4) - .5) + .05 * np.sin(x * 40 + 3 * noise(n, 4, 83, 2))
+    im = rgb(np.array((.10, .20, .52) if blue else (.56, .07, .06)) * weave[..., None])
+    mark = Image.new("L", (n, n))
+    d = ImageDraw.Draw(mark)
+    if blue:
+        for cx, cy in ((256, 120), (150, 300), (362, 300)):
+            d.polygon([(cx - 62, cy + 46), (cx - 78, cy - 38), (cx - 40, cy + 2), (cx, cy - 58), (cx + 40, cy + 2), (cx + 78, cy - 38), (cx + 62, cy + 46)], fill=255)
+            d.rectangle([cx - 62, cy + 54, cx + 62, cy + 70], fill=255)
+            for q in (-78, 0, 78):
+                d.ellipse([cx + q - 10, cy - (68 if q == 0 else 48) - 10, cx + q + 10, cy - (68 if q == 0 else 48) + 10], fill=255)
+    else:
+        for s in (-1, 1):                              # Schwingen mit fünf Federn
+            for k in range(5):
+                a = math.radians(-34 + k * 23)
+                blade(d, 256 + s * 22, 190 + k * 12, a if s > 0 else math.pi - a, 205 - k * 18, 62, 255, .5 * s)
+        d.ellipse([214, 150, 298, 330], fill=255)
+        d.ellipse([220, 62, 292, 140], fill=255)
+        d.rectangle([232, 110, 280, 200], fill=255)
+        d.polygon([(284, 78), (346, 106), (282, 120)], fill=255)
+        d.polygon([(226, 300), (286, 300), (316, 412), (256, 384), (196, 412)], fill=255)
+    m = np.asarray(mark.filter(ImageFilter.GaussianBlur(1.5))).astype(float)[..., None] / 255
+    a = np.asarray(im).astype(float) / 255
+    a = a * (1 - m) + np.array((.86, .64, .20) if blue else (.05, .04, .05)) * weave[..., None] * m
+    edge = (np.minimum(np.minimum(x, 1 - x), 1 - y) < .035)[..., None]         # Borte
+    a = np.where(edge, np.array((.80, .60, .22)) * weave[..., None], a)
+    return rgb(a * (.72 + .28 * smooth(1.0, .55, y))[..., None])
+
+
+def bricks(n, rows, seed, snow=True):
+    """Quadermauer, die sich in beiden Richtungen wiederholt."""
+    r = np.random.default_rng(seed)
+    y, x = np.mgrid[0:n, 0:n] / n
+    row = (y * rows).astype(int)
+    count = 6
+    u = x * count + (row % 2) * .5
+    tone_ = r.uniform(.72, 1.08, (rows, count))[row, u.astype(int) % count]
+    fx, fy = np.minimum(u % 1, 1 - u % 1) / count, np.minimum(y * rows % 1, 1 - y * rows % 1) / rows
+    joint = smooth(.0015, .006, np.minimum(fx, fy) + (noise(n, 24, seed + 1, 3) - .5) * .004)
+    k = tone_ * (.55 + .45 * joint) * (.80 + .42 * (noise(n, 12, seed + 2, 5) - .3))
+    a = k[..., None] * np.array((.60, .60, .62))
+    if snow:                                           # auf den Fugen liegt Schnee
+        top = smooth(.10, .02, y * rows % 1) * smooth(.45, .62, noise(n, 10, seed + 3, 4))
+        a = a * (1 - top[..., None] * .85) + np.array((.88, .92, 1.0)) * top[..., None] * .85
+    return a
+
+
+def winter():
+    """Texturen von Kapitel 3: Schnee, Eis, Tanne, Mauer, Dinge und Figuren."""
+    n = 512
+    y, x = np.mgrid[0:n, 0:n] / n
+    grain = np.asarray(tone(art("sand"), (.5, .5, .5), 1.0)).astype(float).mean(2) / 255 - .5
+    drift = noise(n, 4, 301, 4)
+    ripple = np.sin((y * 14 + 1.8 * drift) * 2 * math.pi) * .5 + .5
+    k = np.clip(.84 + .10 * (drift - .5) + .045 * ripple * smooth(.35, .65, noise(n, 5, 302, 2)) + grain * .30, 0, 1)
+    glint = (np.random.default_rng(303).random((n, n)) > .9975) * .2
+    texture("snow", rgb(np.dstack([k * .955 + glint, k * .985 + glint, k * 1.03 + glint])), 0, vq=True)
+    # Eis: dunkle Tiefe, milchige Schlieren, helle Risse als Grenzen von Zellen, Luftblasen
+    r = np.random.default_rng(304)
+    def cells(count, seed):
+        q = np.random.default_rng(seed).random((count, 2))
+        wx, wy = x + (noise(n, 6, seed + 1, 3) - .5) * .09, y + (noise(n, 6, seed + 2, 3) - .5) * .09
+        d = np.full((n, n, 2), 9.)
+        for a, b in q:
+            e = np.hypot((wx - a + .5) % 1 - .5, (wy - b + .5) % 1 - .5)
+            far = np.maximum(d[..., 0], np.minimum(d[..., 1], e))
+            d = np.dstack([np.minimum(d[..., 0], e), np.where(e < d[..., 0], d[..., 0], np.minimum(d[..., 1], e))])
+        return d[..., 1] - d[..., 0]
+    big, small = cells(9, 305), cells(34, 306)
+    crack = np.maximum(smooth(.010, .001, big), .55 * smooth(.006, .001, small) * smooth(.42, .6, noise(n, 5, 307, 3)))
+    haze = smooth(.030, .0, big) * .30
+    milk = smooth(.38, .72, noise(n, 4, 308, 5))
+    a = ramp(milk, (.40, .53, .60), (.58, .70, .76), (.82, .89, .92))
+    a = a + (noise(n, 48, 309, 2)[..., None] - .5) * .07 + haze[..., None] * np.array((.5, .55, .55))
+    dots = Image.new("L", (n, n))
+    d = ImageDraw.Draw(dots)
+    for _ in range(130):
+        px, py, s = *r.uniform(6, n - 6, 2), r.uniform(1, 4)
+        d.ellipse([px - s, py - s, px + s, py + s], fill=int(r.uniform(60, 170)))
+    a = a + np.asarray(dots.filter(ImageFilter.GaussianBlur(.8))).astype(float)[..., None] / 255 * .35
+    # Der eigene Schild füllt das halbe Bild: Bretter, Stahl und Leder in eigener Größe
+    m = 256
+    y, x = np.mgrid[0:m, 0:m] / m
+    plank = np.minimum((x / .75 * 6).astype(int), 5)
+    seam = np.abs(x / .75 * 6 % 1 - .5) * 2
+    warp = noise(m, 6, 321, 3)
+    strand = noise(m, 128, 322, 1)[:, (np.arange(m) * 1) % m]
+    grain = np.stack([np.interp((x[:, k] * 0 + k / m * 46 + warp[:, k] * 3.2 + plank[:, k] * 7.3) % 46, np.arange(46), r.uniform(0, 1, 46)) for k in range(m)], 1)
+    board = np.array([.92, 1.06, .97, 1.10, .90, 1.02])[plank] * (.78 + .30 * grain + .14 * strand) * (1 - .62 * smooth(.90, 1.0, seam))
+    wood = board[..., None] * np.array((.47, .33, .20)) * (.85 + .3 * noise(m, 5, 323, 4))[..., None]
+    steel = (.50 + .16 * noise(m, 40, 324, 3) + .10 * noise(m, 128, 325, 1))[..., None] * np.array((.98, 1.0, 1.04)) * (1 - .35 * smooth(.6, .75, noise(m, 12, 326, 4)))[..., None]
+    hide = (.75 + .35 * noise(m, 24, 327, 4))[..., None] * np.array((.27, .17, .10))
+    texture("shield", rgb(np.where((x < .75)[..., None], wood, np.where((x < .875)[..., None], steel, hide))), 0, vq=True)
+    d = bytearray((ART / "heater0.msh").read_bytes())
+    n_, = struct.unpack_from("<I", d, 16)
+    struct.pack_into("<I", d, 8, SHIELD)
+    v = np.frombuffer(d, "<f4", n_ * 6, 24).reshape(-1, 6)
+    look = np.asarray(art("heater").convert("RGB")).astype(int)
+    c = look[np.clip((v[:, 4] * len(look)).astype(int), 0, len(look) - 1), np.clip((v[:, 3] * len(look)).astype(int), 0, len(look) - 1)]
+    metal = np.ptp(c, axis=1) < 18
+    strap = ~metal & (v[:, 4] > .58)
+    v[:, 3] = np.where(metal, .81 + (v[:, 0] + .1) * .2, np.where(strap, .90 + (v[:, 1] + .3) * .12, .02 + (v[:, 1] + .30) / .60 * .71))
+    v[:, 4] = .5 + v[:, 2] * 1.3
+    (OUT / "shield.msh").write_bytes(d)
+    # Topfhelm für die Ferne: Rohr mit Deckel, das Kreuz als aufgelegte Streifen
+    f = (ART / "helm0.msh").read_bytes()
+    n_, = struct.unpack_from("<I", f, 16)
+    V = np.frombuffer(f, "<f4", n_ * 6, 24).reshape(-1, 6)
+    look = np.asarray(art("helm").convert("RGB")).astype(float)
+    c = look[np.clip((V[:, 4] * len(look)).astype(int), 0, len(look) - 1), np.clip((V[:, 3] * len(look)).astype(int), 0, len(look) - 1)]
+    gold = V[np.argmax(c[:, 0] - c[:, 2]), 3:5]
+    plain = V[np.argmin(np.abs(c.mean(1) - np.quantile(c.mean(1), .985)) + 4 * np.ptp(c, axis=1)), 3:5]
+    hx, hy, hz = SHEET3["helm"]
+    own_uv = lambda q: [((hx + q[0] * hz) / 1024, (hy + q[1] * hz) / 1024)] * 4
+    lo, hi = V[:, :3].min(0), V[:, :3].max(0)
+    mid, half = (lo + hi) / 2, (hi - lo) / 2
+    M = Mesh()
+    rings = [(lo[2], .93), (lo[2] + .45 * (hi[2] - lo[2]), 1.0), (hi[2] - .01, .86)]
+    at = lambda k, s: np.array([mid[0] + half[0] * s * math.cos(k * math.pi / 5), mid[1] + half[1] * s * math.sin(k * math.pi / 5), 0])
+    for (z0, s0), (z1, s1) in zip(rings, rings[1:]):
+        for k in range(10):
+            M.quad([at(k, s0) + (0, 0, z0), at(k + 1, s0) + (0, 0, z0), at(k + 1, s1) + (0, 0, z1), at(k, s1) + (0, 0, z1)], own_uv(plain), (1, 1, 1), at(k + .5, 1) - at(k + 5.5, 1))
+    for k in range(4):
+        M.quad([at(q, .86) + (0, 0, hi[2] - .01) for q in (k, k + 1, 8 - k, 9 - k)], own_uv(plain), (1, 1, 1), (0, 0, 1))
+    front, eye = mid[0] + half[0] * 1.04, rings[1][0]
+    for w, z0, z1 in ((.016, lo[2] + .02, hi[2] - .02), (half[1] * .62, eye - .014, eye + .014)):
+        M.quad([(front, -w, z0), (front, w, z0), (front, w, z1), (front, -w, z1)], own_uv(gold), (1, 1, 1), (1, 0, 0))
+    for w in (-1, 1):                                       # Sehschlitze
+        M.quad([(front + .004, w * .022, eye + .001), (front + .004, w * half[1] * .56, eye + .001), (front + .004, w * half[1] * .56, eye + .012), (front + .004, w * .022, eye + .012)], own_uv(gold), (.08, .08, .08), (1, 0, 0))
+    save_mesh("helm2", [(THINGS, 0, M)])
+    texture("ice", rgb(a * (1 - crack[..., None]) + np.array((.97, 1, 1)) * crack[..., None]), 0, vq=True)
+    texture("stone3", rgb(bricks(256, 8, 321)), 0, vq=False)
+
+    sheet = Image.new("RGB", (1024, 1024), (96, 92, 88))
+    gain = {"tent3": 2.6, "catapult": 1.5, "cart": 1.35, "sword": 1.2, "axe": 1.25, "heater": 1.15, "helm": 1.35, "lance": 1.3, "pyre": 1.1, "crown2": 1.2}
+    for name, (px, py, m) in SHEET3.items():
+        a = np.asarray(art(name).convert("RGB")).astype(float) / 255
+        a = a * gain.get(name, 1.1)
+        if name in ("crown", "helm"):                  # Messing statt Gelb
+            gold = smooth(.25, .45, a[..., 0] - a[..., 2])[..., None]
+            a = a * (1 - gold) + a.mean(2, keepdims=True) ** 1.3 * np.array((1.08, .80, .38)) * gold
+        if name == "tent3":                            # graues Tuch wird Leinen
+            a = np.clip(a, 0, .92) ** .85 * np.array((1.0, .96, .88))
+        sheet.paste(rgb(a).resize((m, m), Image.LANCZOS), (px, py))
+    paint = lambda f, a: sheet.paste((a if isinstance(a, Image.Image) else rgb(a)).resize((f[2], f[2]), Image.LANCZOS), f[:2])
+    paint(FLAG_BLUE, banner(1))
+    paint(FLAG_RED, banner(0))
+    m = 256
+    v, u = np.mgrid[0:m, 0:m] / m
+    wood = .55 + .5 * (np.asarray(Image.fromarray((noise(m, 32, 331, 3) * 255).astype("u1")).resize((m, m * 6), Image.BICUBIC).crop((0, 0, m, m))) / 255. - .5)
+    paint(WOOD, wood[..., None] * np.array((.62, .46, .32)))
+    rows = 9
+    row = (v * rows).astype(int)
+    q = u * 8 + (row % 2) * .5
+    shade = np.random.default_rng(332).uniform(.75, 1.1, (rows, 9))[row, q.astype(int) % 9] * (.45 + .55 * smooth(.0, .30, v * rows % 1)) * (.7 + .3 * smooth(0, .08, np.minimum(q % 1, 1 - q % 1)))
+    white = smooth(.40, .56, noise(m, 5, 333, 4) * .7 + .30 * smooth(.25, .95, v))[..., None]
+    paint(SHINGLE, shade[..., None] * np.array((.24, .31, .46)) * (1 - white) + np.array((.90, .94, 1.0)) * white * (.9 + .1 * noise(m, 16, 334, 2)[..., None]))
+    wall = bricks(256, 8, 322, False)
+    im = rgb(wall)
+    d = ImageDraw.Draw(im)
+    for a, c in ((26, (150, 150, 152)), (18, (24, 22, 26))):              # Rundbogen mit warmem Licht
+        d.ellipse([128 - a * 2, 52 - a, 128 + a * 2, 52 + a * 3], fill=c)
+        d.rectangle([128 - a * 2, 52 + a, 128 + a * 2, 214 + (a - 18)], fill=c)
+    d.rectangle([100, 120, 156, 206], fill=(236, 170, 84))
+    d.ellipse([100, 84, 156, 150], fill=(250, 196, 110))
+    d.line([(128, 60), (128, 210)], fill=(40, 34, 34), width=7)
+    d.line([(96, 140), (160, 140)], fill=(40, 34, 34), width=6)
+    paint(WINDOW, im.filter(ImageFilter.GaussianBlur(1)))
+    im = rgb(wall)
+    d = ImageDraw.Draw(im)
+    d.ellipse([20, 10, 236, 226], fill=(168, 168, 170)); d.rectangle([20, 118, 236, 256], fill=(168, 168, 170))
+    d.ellipse([44, 34, 212, 202], fill=(20, 16, 16)); d.rectangle([44, 118, 212, 256], fill=(20, 16, 16))
+    for q in range(58, 212, 26):
+        d.line([(q, 40), (q, 256)], fill=(74, 58, 44), width=8)
+    for q in range(66, 256, 34):
+        d.line([(48, q), (208, q)], fill=(74, 58, 44), width=7)
+    paint(PORTAL, im)
+    texture("things3", sheet, 0, vq=True)
+    for name, (px, py, m) in SHEET4.items():
+        sheet.paste(rgb(np.asarray(art(name).convert("RGB")).astype(float) / 255 * 1.1).resize((m, m), Image.LANCZOS), (px, py))
+    texture("things4", sheet, 0, vq=True)
+    for name, gamma, gain in (("man", .85, 1.15), ("woman", .85, 1.15), ("mabon", .80, 1.25), ("merlin", 1.0, .82)):
+        im = art(name).convert("RGB")
+        texture(name, rgb((np.asarray(im.resize((512, 512), Image.LANCZOS)).astype(float) / 255) ** gamma * gain), 0, vq=True)
+
+    # Artus' Ritter tragen Blau mit goldenem Kreuz
+    a = np.asarray(art("knight").convert("RGB")).astype(float) / 255
+    box = np.zeros(a.shape[:2])
+    for x0, y0, x1, y1 in ((0, 290, 222, 500), (0, 566, 212, 856), (0, 838, 204, 1024), (376, 696, 634, 1000)):
+        box[y0:y1, x0:x1] = 1
+    lum, sat = a.mean(2), a.max(2) - a.min(2)
+    cloth = box * smooth(.13, .24, lum) * smooth(.34, .24, sat)
+    red = box * smooth(.18, .30, a[..., 0] - a[..., 1]) * smooth(.10, .02, a[..., 1] - a[..., 2])
+    a = a * (1 - cloth[..., None]) + lum[..., None] * (.10 + .92 * lum[..., None]) * np.array((.21, .34, .72)) / np.maximum(lum[..., None], .05) * cloth[..., None]
+    a = a * (1 - red[..., None]) + np.array((.88, .66, .22)) * red[..., None]
+    size = lambda a: rgb(a).resize((512, 512), Image.LANCZOS)
+    texture("knight", size(a ** .92 * 1.22), 0, vq=True)
+    grade = lambda name, gamma, gain, tint=(1, 1, 1): (np.asarray(art(name).convert("RGB")).astype(float) / 255) ** gamma * gain * np.array(tint)
+    texture("norman", size(grade("norman", .80, 1.35)), 0, vq=True)
+    texture("artus", size(grade("artus", .85, 1.25)), 0, vq=True)
+    texture("morcant", size(grade("morcant", 1.05, .95, (.98, .96, 1.02))), 0, vq=True)
+    # Der Vorlage fehlt das Fell der linken Flanke, dort ist das Bild schwarz: Fuchs mit Striemen
+    a = grade("horse", .72, 1.35, (.82, .80, .84))
+    m = a.shape[0]
+    y, x = np.mgrid[0:m, 0:m] / m
+    fur = a[int(m * .27):int(m * .33), int(m * .42):int(m * .5)].mean((0, 1))
+    coat = fur * (.74 + .30 * noise(m, 7, 341, 4) + .16 * noise(m, 90, 342, 2))[..., None]
+    bare = (smooth(.17, .08, a.mean(2)) * (y > .585) * (x > .17))[..., None]
+    texture("horse", size(a * (1 - bare) + coat * bare), 0, vq=True)
+    texture("crowd", Image.open(ART / "crowd.png").convert("RGBA"), 1, vq=True)
+
+
+def branch(r, w, h, white):
+    """Tannenzweig von oben, der Stiel unten in der Mitte: Nadeln Strich für Strich, darauf Schnee."""
+    k = 3
+    im = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    twigs = [((w / 2, h * .995), (w / 2, h * .03), 1.0)]
+    for q in np.linspace(.90, .10, 15):
+        for s in (-1, 1):
+            l = w * .52 * (1 - abs(q - .72) * .95) * r.uniform(.8, 1.05) * (1 - .50 * (1 - q))
+            a = math.radians(r.uniform(36, 50))
+            y0 = h * (q + r.uniform(-.02, .02))
+            twigs.append(((w / 2, y0), (min(w * .985, max(w * .015, w / 2 + s * l * math.sin(a) * 1.25)), y0 - l * math.cos(a)), .8))
+    for turn in range(2):                              # erst dunkle Nadeln, dann helle und der Schnee
+        for (x0, y0), (x1, y1), f in twigs:
+            l = math.hypot(x1 - x0, y1 - y0)
+            ux, uy = (x1 - x0) / l, (y1 - y0) / l
+            if not turn:
+                d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=(70, 52, 38, 255), width=int(2.2 * k * f))
+            for t in np.arange(.02, 1.0, 1.15 / l):
+                for s in (-1, 1):
+                    e = r.uniform(5.5, 9.5) * (w / 128) * (1 - .45 * t)
+                    a = r.uniform(.55, .95)
+                    dx, dy = ux * math.cos(a) - s * uy * math.sin(a), uy * math.cos(a) + s * ux * math.sin(a)
+                    px, py = x0 + ux * l * t, y0 + uy * l * t
+                    snow = turn and r.random() < white * (.65 + .7 * (py < h * .6))
+                    g = r.uniform(.6, 1.15) if turn else .5
+                    c = tuple(int(q * r.uniform(.9, 1.0)) for q in (226, 236, 250)) if snow else (int(44 * g), int(78 * g), int(58 * g))
+                    d.line([px * k, py * k, (px + dx * e) * k, (py + dy * e) * k], fill=(*c, 255), width=k if not snow else int(k * 1.7))
+    a = np.asarray(im).astype(float)
+    w4 = a[..., 3:]
+    al = a[..., 3].reshape(h, k, w, k).mean((1, 3))
+    c = (a[..., :3] * w4).reshape(h, k, w, k, 3).sum((1, 3)) / (w4.reshape(h, k, w, k, 1).sum((1, 3)) + .01)
+    c[al < 20] = (120, 134, 136)
+    return Image.fromarray(np.dstack([c, np.where(al > 80, 255, 0)]).astype("u1"), "RGBA")
+
+
+SHIELD = 16     # eigener Schild in Kapitel 3
+FIR = 15        # viertes Blattbild, nur in Kapitel 3; Felder in Bildpunkten von 512
+BOUGH, BOUGH2, FAR_FIR, FAR_SNAG, FAR_FIR2, REEDS = (0, 0, 256, 256), (256, 0, 256, 256), (0, 256, 128, 256), (128, 256, 128, 256), (256, 256, 128, 256), (384, 256, 128, 128)
+
+
+def cell(f, pts, e=1.5):
+    return [((f[0] + e + (f[2] - 2 * e) * u) / 512, (f[1] + e + (f[3] - 2 * e) * v) / 512) for u, v in pts]
+
+
+def fir(seed=61, boughs=30):
+    """Tanne: Quirle aus Zweigen, nach oben kürzer, die unteren hängen unter dem Schnee."""
+    r = np.random.default_rng(seed)
+    trunk, m = Mesh(), Mesh()
+    trunk.tube([(0, 0, -.4), (0, 0, 4), (.05, 0, 10.6)], [.24, .16, .03], 5, (.62, .60, .62), .4)
+    for k in range(boughs):
+        t = (k + .5) / boughs
+        z, a = 1.9 + 8.3 * t ** .92, k * 2.39996 + r.uniform(-.15, .15)
+        l = (2.75 * (1 - t) ** .85 + .42) * r.uniform(.88, 1.1)
+        d, o = np.array([math.cos(a), math.sin(a), 0]), np.array([-math.sin(a), math.cos(a), 0]) * l * .50
+        droop = .98 - .75 * t
+        p0, p1, p2 = np.array([0, 0, z]) + d * .05, np.array([0, 0, z - droop * l * .34]) + d * l * .50, np.array([0, 0, z - droop * l * .92]) + d * l * .93
+        f = BOUGH if k % 3 else BOUGH2
+        lo, hi = .50 + .30 * t, .82 + .24 * t
+        n = (d[0] * .45, d[1] * .45, 1)
+        m.quad([p0 - o * .8, p0 + o * .8, p1 + o, p1 - o], cell(f, [(0, 1), (1, 1), (1, .48), (0, .48)]), (1, 1, 1), n, [lo, lo, hi, hi])
+        m.quad([p1 - o, p1 + o, p2 + o * .8, p2 - o * .8], cell(f, [(0, .48), (1, .48), (1, 0), (0, 0)]), (1, 1, 1), n, [hi, hi, hi + .08, hi + .08])
+    for a in (.4, 1.97):                               # Spitze
+        o = np.array([math.cos(a), math.sin(a), 0]) * .42
+        m.quad([(0, 0, 9.5) - o, (0, 0, 9.5) + o, (0, 0, 11.2) + o, (0, 0, 11.2) - o], cell(BOUGH2, [(0, 1), (1, 1), (1, 0), (0, 0)]), (1, 1, 1), (0, 0, 1), [.95] * 4)
+    return trunk, m
+
+
+def mesh_of(name):
+    """Eingelesenes Netz für raster()."""
+    tex, v, c, tris = load_mesh(name)
+    m = Mesh()
+    m.v, m.t = [(*v[k], tuple(c[k]), 1.) for k in range(len(v))], tris
+    return [(tex, 0, m)]
+
+
+def conifers():
+    r = np.random.default_rng(71)
+    im = Image.new("RGBA", (512, 512), (110, 124, 128, 0))
+    im.paste(branch(r, 256, 256, .34), BOUGH[:2])
+    im.paste(branch(r, 256, 256, .62), BOUGH2[:2])
+    k = 4                                              # trockene Halme im Schnee
+    reed = Image.new("RGBA", (128 * k, 128 * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(reed)
+    for q in range(46):
+        g = r.uniform(.6, 1.15)
+        blade(d, 128 * k * r.uniform(.25, .75), 128 * k * .99, -math.pi / 2 + r.uniform(-.45, .45), 128 * k * r.uniform(.45, .95), k * r.uniform(2.2, 3.6), (int(172 * g), int(146 * g), int(98 * g), 255), r.uniform(-.7, .7))
+    reed = np.asarray(reed.resize((128, 128), Image.BOX)).copy()
+    reed[..., :3] = np.where(reed[..., 3:] > 0, np.minimum(reed[..., :3] / np.maximum(reed[..., 3:] / 255., .2), 255), (150, 130, 96))
+    reed[..., 3] = np.where(reed[..., 3] > 70, 255, 0)
+    im.paste(Image.fromarray(reed.astype("u1"), "RGBA"), REEDS[:2])
+    SHEETS[FIR], SHEETS[THINGS] = np.asarray(im), np.asarray(Image.open(PREVIEW / "things3.png").convert("RGBA"))
+    def far(parts, f, half, height):
+        q = raster(parts, lambda p: np.stack([(p[:, 0] + half) / (2 * half) * f[2], (1 - p[:, 2] / height) * f[3], -p[:, 1]], 1), f[2], f[3])
+        solid = q[..., 3] > 0
+        c = np.where(solid[..., None], q[..., :3], q[solid][:, :3].mean(0)).astype("u1")
+        im.paste(Image.fromarray(np.dstack([c, q[..., 3]]), "RGBA"), f[:2])
+    models = {}
+    for f, seed, count in ((FAR_FIR2, 62, 90), (FAR_FIR, 61, 100)):
+        trunk, m = fir(seed, count)
+        far([(BARK, 0, trunk), (FIR, 1, m)], f, 2.9, 11.2)
+    far(mesh_of("snag1"), FAR_SNAG, 2.6, 6.3)
+    SHEETS[FIR] = np.asarray(im)
+    trunk, m = fir()
+    for a in (.9, 2.47):                               # innen füllt das Fernbild die Lücken
+        o = np.array([math.cos(a), math.sin(a), 0]) * 2.0
+        m.quad([(0, 0, .1) - o, (0, 0, .1) + o, (0, 0, 10.6) + o, (0, 0, 10.6) - o], cell(FAR_FIR, [(0, 1), (1, 1), (1, 0), (0, 0)]), (.62, .64, .66), (0, 0, 1), [1] * 4)
+    models["fir"] = save_mesh("fir", [(BARK, 0, trunk), (FIR, 1, m)])
+    m = Mesh()
+    for a in (.3, 1.87):
+        o = np.array([math.cos(a), math.sin(a), 0]) * .5
+        m.quad([(0, 0, -.05) - o, (0, 0, -.05) + o, (o[1] * .3, 0, .85) + o, (o[1] * .3, 0, .85) - o], cell(REEDS, [(0, 1), (1, 1), (1, 0), (0, 0)]), (1, 1, 1), (0, 0, 1), [.75, .75, 1.05, 1.05])
+    models["reed"] = save_mesh("reed", [(FIR, 1, m)])
+    texture("fir", im, 1, vq=True)
+    return models
+
+
+def field(f, pts, e=1.5):
+    return [((f[0] + e + (f[2] - 2 * e) * u) / 1024, (f[1] + e + (f[2] - 2 * e) * v) / 1024) for u, v in pts]
+
+
+def camelot():
+    """Die Burg gegenüber dem Aussichtspunkt. Ursprung im Hof, Tor nach -x, Maße in Metern."""
+    wall, extra = Mesh(), Mesh()
+    SQ = [(0, 1), (1, 1), (1, 0), (0, 0)]
+    def curtain(a, b, z0, z1, thick=1.6):              # Mauer mit Zinnen und verschneitem Wehrgang
+        a, b = np.array([*a, 0.]), np.array([*b, 0.])
+        l = np.linalg.norm(b - a)
+        d = (b - a) / l
+        o = np.array([d[1], -d[0], 0]) * thick / 2
+        n = max(1, round(l / 7))
+        for s in (1, -1):
+            for k in range(n):
+                p, q = a + d * l * k / n + o * s, a + d * l * (k + 1) / n + o * s
+                w, h = l / n / 5, (z1 - z0) / 5
+                wall.quad([p + (0, 0, z0), q + (0, 0, z0), q + (0, 0, z1), p + (0, 0, z1)], [(k * w, h), (k * w + w, h), (k * w + w, 0), (k * w, 0)], (1, 1, 1), o * s, [.72, .72, 1, 1])
+        extra.quad([a + o + (0, 0, z1), b + o + (0, 0, z1), b - o + (0, 0, z1), a - o + (0, 0, z1)], field(SHINGLE, [(.3, .98), (.6, .98), (.6, .9), (.3, .9)]), (1, 1, 1), (0, 0, 1))
+        for k in range(int(l / 2.2)):
+            c = a + d * (k + .5) * l / int(l / 2.2)
+            merlon(c + o * .75 + (0, 0, z1 + .55), d, 1.15, 1.1, .5)
+    def merlon(c, d, w, h, t):
+        o = np.array([d[1], -d[0], 0]) * t / 2
+        e = d * w / 2
+        for s in (1, -1):
+            wall.quad([c - e + o * s - (0, 0, h / 2), c + e + o * s - (0, 0, h / 2), c + e + o * s + (0, 0, h / 2), c - e + o * s + (0, 0, h / 2)], [(0, .2), (.22, .2), (.22, 0), (0, 0)], (1, 1, 1), o * s)
+        extra.quad([c - e + o + (0, 0, h / 2), c + e + o + (0, 0, h / 2), c + e - o + (0, 0, h / 2), c - e - o + (0, 0, h / 2)], field(SHINGLE, [(.3, .98), (.6, .98), (.6, .9), (.3, .9)]), (1, 1, 1), (0, 0, 1))
+    def tower(x, y, r, z0, z1, roof, sides=10, lights=()):
+        c = np.array([x, y, 0.])
+        ring = [np.array([math.cos(2 * math.pi * k / sides), math.sin(2 * math.pi * k / sides), 0]) for k in range(sides + 1)]
+        def band(r0, h0, r1, h1, mesh, uv, shade):
+            for k in range(sides):
+                a, b = ring[k], ring[k + 1]
+                mesh.quad([c + a * r0 + (0, 0, h0), c + b * r0 + (0, 0, h0), c + b * r1 + (0, 0, h1), c + a * r1 + (0, 0, h1)], uv(k), (1, 1, 1), (a + b) / 2 + (0, 0, (r0 - r1) / max(h1 - h0, .1)), shade)
+        around = 2 * math.pi * r / 5 / sides
+        for q in range(max(1, round((z1 - z0) / 12))):
+            n = max(1, round((z1 - z0) / 12))
+            h0, h1 = z0 + (z1 - z0) * q / n, z0 + (z1 - z0) * (q + 1) / n
+            band(r, h0, r, h1, wall, lambda k: [(k * around, (h1 - h0) / 5), (k * around + around, (h1 - h0) / 5), (k * around + around, 0), (k * around, 0)], [.70 if q == 0 else .9] * 2 + [1, 1])
+        band(r, z1, r * 1.18, z1 + 1.0, wall, lambda k: [(k * around, .2), (k * around + around, .2), (k * around + around, 0), (k * around, 0)], [.6, .6, .8, .8])
+        band(r * 1.18, z1 + 1.0, r * 1.18, z1 + 2.6, wall, lambda k: [(k * around, .32), (k * around + around, .32), (k * around + around, 0), (k * around, 0)], [.95] * 4)
+        if roof:
+            t = z1 + 2.6
+            band(r * 1.32, t - .3, r * .62, t + roof * .52, extra, lambda k: field(SHINGLE, [(k % 2 * .5, 1), (k % 2 * .5 + .5, 1), (k % 2 * .5 + .38, .35), (k % 2 * .5 + .12, .35)]), [.95, .95, 1.05, 1.05])
+            band(r * .62, t + roof * .52, .02, t + roof, extra, lambda k: field(SHINGLE, [(.05, .5), (.45, .5), (.27, .02), (.23, .02)]), [1.05, 1.05, 1.1, 1.1])
+            pole = c + (0, 0, t + roof)
+            extra.quad([pole - (.06, 0, .3), pole + (.06, 0, -.3), pole + (.06, 0, 2.6), pole + (-.06, 0, 2.6)], field(WOOD, SQ), (.8, .8, .8), (0, 0, 1))
+        else:
+            for k in range(sides):
+                d = ring[k + 1] - ring[k]
+                merlon(c + (ring[k] + ring[k + 1]) / 2 * r * 1.12 + (0, 0, z1 + 3.0), d / np.linalg.norm(d), r * .36, .9, .4)
+        for a, z in lights:
+            n = np.array([math.cos(a), math.sin(a), 0])
+            o = np.array([-n[1], n[0], 0]) * .8
+            p = c + n * (r * 1.01 + .05) + (0, 0, z)
+            extra.quad([p - o, p + o, p + o + (0, 0, 2.2), p - o + (0, 0, 2.2)], field(WINDOW, SQ), (1.5, 1.5, 1.5), (0, 0, 1))
+    W = math.pi                                        # die Schauseite zeigt nach -x
+    corners = [(-17, -15), (-17, 15), (15, 17), (15, -17)]
+    z = -6
+    curtain((-17, -15), (-17, -4.2), z, 8); curtain((-17, 4.2), (-17, 15), z, 8)
+    curtain(corners[1], corners[2], z, 8); curtain(corners[2], corners[3], z, 8); curtain(corners[3], corners[0], z, 8)
+    for k, (x, y) in enumerate(corners):
+        tower(x, y, 3.2, z - 2, 12 + (k % 2) * 2, 8.5, 10, [(W - .3, 7), (W + .5, 10)])
+    for y in (-4.4, 4.4):
+        tower(-17.6, y, 2.5, z, 11, 0, 8, [(W, 6)])
+    curtain((-17.2, -3), (-17.2, 3), z, 9.4, 2.4)
+    extra.quad([(-18.5, -2.4, -3.2), (-18.5, 2.4, -3.2), (-18.5, 2.4, 3.4), (-18.5, -2.4, 3.4)], field(PORTAL, SQ), (1, 1, 1), (-1, 0, .3))
+    # Palas und Bergfried
+    def hall(x0, y0, x1, y1, h, roof):
+        for (ax, ay), (bx, by) in (((x0, y0), (x0, y1)), ((x0, y1), (x1, y1)), ((x1, y1), (x1, y0)), ((x1, y0), (x0, y0))):
+            l = math.hypot(bx - ax, by - ay)
+            wall.quad([(ax, ay, z), (bx, by, z), (bx, by, h), (ax, ay, h)], [(0, (h - z) / 5), (l / 5, (h - z) / 5), (l / 5, 0), (0, 0)], (1, 1, 1), (-(by - ay), bx - ax, 0), [.72, .72, 1, 1])
+        ym, e = (y0 + y1) / 2, .7
+        for a, s in ((y0 - e, -1), (y1 + e, 1)):
+            n = 3
+            for k in range(n):
+                p, q = x0 - e + (x1 - x0 + 2 * e) * k / n, x0 - e + (x1 - x0 + 2 * e) * (k + 1) / n
+                extra.quad([(p, a, h - .5), (q, a, h - .5), (q, ym, h + roof), (p, ym, h + roof)], field(SHINGLE, SQ), (1, 1, 1), (0, s, .8))
+        for x in (x0, x1):
+            i = [wall.vert(p, t, wall.light((x - x0 - 1, 0, .2), (1, 1, 1))) for p, t in (((x, y0, h), (0, 0)), ((x, y1, h), ((y1 - y0) / 5, 0)), ((x, ym, h + roof), ((y1 - y0) / 10, -roof / 5)))]
+            wall.t.append(tuple(i))
+        for k in range(3):
+            y = y0 + (y1 - y0) * (k + .5) / 3
+            extra.quad([(x0 - .08, y - .9, h - 4.6), (x0 - .08, y + .9, h - 4.6), (x0 - .08, y + .9, h - 1.6), (x0 - .08, y - .9, h - 1.6)], field(WINDOW, SQ), (1.5, 1.5, 1.5), (-1, 0, .4))
+    hall(-6, -9, 9, 3, 13, 7)
+    tower(3, 9, 5.0, z, 25, 13, 12, [(W - .35, 12), (W + .3, 18), (W - .1, 23)])
+    tower(-6.5, 4.5, 2.4, z, 18, 9, 8, [(W, 14)])
+    tower(9, -9, 3.0, z, 20, 11, 10, [(W + .3, 15)])
+    return save_mesh("castle", [(STONE, 0, wall), (THINGS, 0, extra)])
+
+
+STONE = 14
+
+
+def clench(d, start=.095, r=.026):
+    """Offene Hände zur Faust um einen Griff schließen: was hinter den Knöcheln
+    liegt, wird um eine Walze quer zur Handfläche gewickelt."""
+    d = bytearray(d)
+    bones, levels = struct.unpack_from("<II", d, 4)
+    at = 12 + 44 * bones
+    kind = np.dtype([("p", "<i2", 3), ("w", "<i2"), ("n", "i1", 3), ("x", "i1"), ("i", "<u2"), ("y", "<u2")])
+    for _ in range(levels):
+        points, pulls, words = struct.unpack_from("<III", d, at)
+        first = np.cumsum([0, *np.frombuffer(d, "<u4", bones, at + 12)])
+        at += 12 + 4 * bones
+        e = np.frombuffer(d, kind, pulls, at).copy()
+        for b in (7, 10):                                  # linke und rechte Hand
+            q = e[first[b]:first[b + 1]]
+            w = np.maximum(q["w"], 1).astype(float)
+            x, z = (q["p"][:, k] / w for k in (0, 2))
+            far = (x > start) & (q["w"] > 300)
+            if far.sum() < 3:
+                continue
+            row = ((x - start) / .02).astype(int)
+            mid = np.array([(z[far & (row == k)].min() + z[far & (row == k)].max()) / 2 if (far & (row == k)).any() else np.nan for k in range(12)])
+            good = ~np.isnan(mid)
+            line = np.interp((x - start) / .02 - .5, np.flatnonzero(good), mid[good])
+            turn = np.minimum((x - start) / r, 3.9)
+            h = np.clip(z - line, -.012, .016)
+            nx = start + (r + h) * np.sin(turn)
+            nz = mid[good][0] - r + (r + h) * np.cos(turn)
+            q["p"][far, 0] = np.rint(nx * w)[far]
+            q["p"][far, 2] = np.rint(nz * w)[far]
+            a, c = q["n"][:, 0].astype(float), q["n"][:, 2].astype(float)
+            q["n"][far, 0] = np.rint(np.clip(a * np.cos(turn) + c * np.sin(turn), -127, 127))[far]
+            q["n"][far, 2] = np.rint(np.clip(c * np.cos(turn) - a * np.sin(turn), -127, 127))[far]
+        d[at:at + 16 * pulls] = e.tobytes()
+        at += 16 * pulls + 8 * points + 2 * words
+    return bytes(d)
+
 
 def figures():
     """Texturen der Figuren aus tools/import_models.py, Farben für das Spiel."""
@@ -528,10 +1000,15 @@ def figures():
     for name in ("warrior", "warrior2", "priest"):
         texture(name, rgb(grade(name, .88, 1.3)), 0, vq=True)
     for f in [*ART.glob("*.skn"), *ART.glob("*.msh")]:
+        if f.name == "helm2.msh":
+            continue                                       # kommt aus winter()
+        if f.name in ("knight.skn", "norman.skn", "artus.skn", "mabon.skn", "merlin.skn"):
+            (OUT / f.name).write_bytes(clench(f.read_bytes()))
+            continue
         d = f.read_bytes()
-        name = f.stem if f.stem == "m60" else f.stem.rstrip("01")
-        if name in SHEET or name in SHEET2:
-            x, y, n = {**SHEET, **SHEET2}[name]
+        name = f.stem[:-1] if f.stem[-1].isdigit() and f.stem != "m60" else f.stem
+        if name in SHEET or name in SHEET2 or name in SHEET3 or name in SHEET4:
+            x, y, n = {**SHEET, **SHEET2, **SHEET3, **SHEET4}[name]
             d = bytearray(d)
             count, = struct.unpack_from("<I", d, 16)
             v = np.frombuffer(d, "<f4", count * 6, 24).reshape(-1, 6)
@@ -998,7 +1475,7 @@ def shadow_map(objs, models, H, name="shadow", wreck=WRECK, behind=None):
     Jede Pflanze wirft ihre echte Silhouette in Richtung der Sonne."""
     big, res = 2048, SIZE / 2048
     canvas = Image.new("L", (big, big), 0)
-    names = {0: "palm", 1: "tree", 3: "boulder", 5: "horsetail", 6: "giant", 7: "broadleaf", 8: "shrub", 9: "log"}
+    names = {0: "palm", 1: "tree", 3: "boulder", 5: "horsetail", 6: "giant", 7: "broadleaf", 8: "shrub", 9: "log", 11: "fir", 12: "snag", 13: "crag"}
     stamps, turns, half = {}, 12, 26.0
     n = int(2 * half / res)
 
@@ -1160,6 +1637,20 @@ def sounds():
     save("bolts", crack * np.exp(-t * 6) + np.sin(2 * np.pi * np.cumsum(900 * np.exp(-t * 5) + 90) / rate) * np.exp(-t * 6), .8)
     t = T(.9)
     save("tearing", (band(r.standard_normal(len(t)), 250, 4200) * (.5 + .5 * np.sin(2 * np.pi * (26 + 60 * t) * t)) + np.sin(2 * np.pi * np.cumsum(120 + 900 * t ** 2) / rate) * .5) * np.minimum(t * 9, 1) * np.minimum((.9 - t) * 6, 1))
+    # Kapitel 4: Sturmglocke mit ihren schiefen Teiltönen, der knarrende Arm eines Triboks
+    t = T(3.4)
+    bell = np.zeros(len(t))
+    for from_, w in ((0, 1), (1.05, .8), (2.1, .9)):
+        q = np.maximum(t - from_, 0)
+        for f, l, k in ((.5, 1.1, .5), (1, 1.6, 1), (1.19, 2.0, .7), (1.5, 2.6, .45), (2, 2.4, .8), (2.74, 4.5, .4), (3.76, 7, .25)):
+            bell += (t >= from_) * w * k * np.sin(2 * np.pi * 262 * f * q) * np.exp(-q * l)
+        bell += (t >= from_) * w * .5 * band(r.standard_normal(len(t)), 900, 4000) * np.exp(-q * 60)
+    save("bells", bell * np.minimum((3.4 - t) * 3, 1), .85)
+    t = T(1.1)
+    pull = np.cumsum(38 + 60 * np.sin(np.pi * np.minimum(t / .7, 1)) + 12 * np.sin(t * 23)) / rate
+    creak = band(((pull * 1.0) % 1 < .16) * r.uniform(.5, 1, len(t)), 180, 1900) * np.minimum(t * 8, 1) * (t < .74)
+    creak = creak / np.abs(creak).max() + 1.3 * band(r.standard_normal(len(t)), 35, 260) / 1.2 * np.exp(-np.maximum(t - .72, 0) * 12) * (t > .72)
+    save("creak", creak * np.minimum((1.1 - t) * 8, 1), .85)
     n = int(rate * 3.2)                                  # Trommeln: vier Takte, in sich geschlossen
     drums = np.zeros(n)
     for b in range(32):
@@ -1195,6 +1686,56 @@ def sounds():
     for f in (ART / "sfx").glob("*.wav"):                # Aufnahmen aus tools/import_sounds.py ersetzen Errechnetes
         (OUT / f.name).write_bytes(f.read_bytes())
 
+    def load(name):
+        return np.frombuffer((OUT / f"{name}.wav").read_bytes()[44:], "<i2") / 32768
+
+    # Untergrund: Pflaster klackt, Schnee knirscht
+    t = T(.17)
+    save("stepstone", band(r.standard_normal(len(t)), 700, 3000) * np.exp(-t * 85) + .8 * band(r.standard_normal(len(t)), 90, 420) * 2 * np.exp(-t * 40) + .35 * band(r.standard_normal(len(t)), 900, 2600) * np.exp(-np.maximum(t - .055, 0) * 80) * (t > .055), .6)
+    t = T(.30)
+    grain = (r.random(len(t) // 26 + 1) > .45)[np.arange(len(t)) // 26] * r.uniform(.4, 1, len(t))
+    save("stepsnow", band(r.standard_normal(len(t)) * grain, 500, 3600) * np.sin(np.pi * np.minimum(t / .27, 1)) ** .7 + .5 * band(r.standard_normal(len(t)), 80, 300) * np.exp(-t * 18), .6)
+
+    def scatter(n, parts):
+        """Verteilt Töne über eine geschlossene Schleife: Name, Zahl, Lautstärke, Tonhöhe von bis, dumpf ab."""
+        out = np.zeros(n)
+        for name, count, loud, lo, hi, dull in parts:
+            a = load(name)
+            for k in range(count):
+                speed = r.uniform(lo, hi)
+                q = np.interp(np.arange(0, len(a) - 1, speed), np.arange(len(a)), a)
+                q = band(np.concatenate([q, np.zeros(400)]), 60, dull) * loud * r.uniform(.5, 1)
+                at = int((k + r.uniform(0, 1)) * n / count)
+                np.add.at(out, (at + np.arange(len(q))) % n, q)
+        return out + .35 * np.roll(out, rate // 6) + .2 * np.roll(out, rate // 3)
+    # Schlacht in der Ferne: Klingen, Schilde, Rufe, alles gedämpft und mit Hall
+    save("din", scatter(int(rate * 5.8), (("clash", 26, .8, .8, 1.25, 2600), ("block", 18, .8, .7, 1.1, 1500), ("shout", 11, .5, .75, 1.2, 1700), ("cheer", 5, .8, .7, .95, 1300), ("agony2", 2, .35, .8, 1.1, 1500))), .7)
+    # Markt am Abend: Stimmengewirr, aus der Schmiede der Hammer
+    n = int(rate * 5.8)
+    t = np.arange(n) / rate
+    talk = scatter(n, (("cheer", 12, .5, .55, .75, 900), ("shout", 5, .12, .6, .9, 900)))
+    anvil = np.zeros(n)
+    for k in (0, .62, 1.24, 2.9, 3.52, 4.14):
+        q = T(.5)
+        ring = sum(np.sin(2 * np.pi * f * q) * np.exp(-q * l) * w for f, l, w in ((1480, 9, 1), (2310, 13, .6), (3890, 22, .4))) + band(r.standard_normal(len(q)), 700, 4000) * np.exp(-q * 90)
+        np.add.at(anvil, (int(k * rate) + np.arange(len(q))) % n, ring * r.uniform(.7, 1))
+    save("market", talk / np.abs(talk).max() + .16 * anvil / np.abs(anvil).max() + .05 * band(r.standard_normal(n), 100, 500), .6)
+
+    # Gleiche Bühne für alle: Lautheit des stärksten Augenblicks in dB, oben weich begrenzt
+    for name, goal in dict(snap=-16, reload=-19, step=-20, stepstone=-19, stepsnow=-19, stomp=-17, thunk=-16, bells=-12, bowshot=-14, chant=-14, bolts=-14, tearing=-13, creak=-13,
+                           scream=-10.5, whistle=-12, agony=-11.5, agony2=-11, cut=-14, clash=-12.5).items():
+        a = load(name)
+        f = np.fft.rfftfreq(len(a), 1 / rate)
+        w = np.fft.irfft(np.fft.rfft(a) * (f / (f + 200)), len(a))
+        k = min(int(.12 * rate), len(a))
+        g = 10 ** (goal / 20) / np.sqrt(np.convolve(w * w, np.ones(k) / k, "valid").max())
+        a = a * g
+        hot = np.abs(a) > .6
+        a = np.where(hot, np.sign(a) * (.6 + .36 * np.tanh((np.abs(a) - .6) / .36)), a)
+        save(name, a, np.abs(a).max())
+    for f in (ART / "music").glob("*.snm"):              # aus tools/make_music.py
+        (OUT / f.name).write_bytes(f.read_bytes())
+
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
@@ -1207,6 +1748,9 @@ if __name__ == "__main__":
     small_plants(models)
     billboards(models)
     world(models)
+    winter()
+    conifers()
+    camelot()
     props()
     trap()
     font()

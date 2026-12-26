@@ -68,8 +68,17 @@ ENTRIES = (
     Entry("tdm", "The Dark Mod", FREE, "A thief in the night",
           "A free stealth game with more than 200 missions. One mission makes one image; you can add missions of your own.",
           2400, "Folder of The Dark Mod (tdm_base01.pk4)", "Missions", "TheDarkMod200", True, "2.5 GB"),
+    Entry("et", "Wolfenstein: Enemy Territory", FREE, "Axis against Allies for up to four players",
+          "The free game with its six levels, for one to four players on one screen. There are no bots and no network game, "
+          "so it needs company.",
+          276, "Folder of the game or of its test version (pak0.pk3)", "Maps"),
     Entry("dullsville", "Dullsville Drift", FREE, "Arcade racing in the dullest town in the world",
           "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations."),
+    Entry("redline", "Redline Atlas", FREE, "Road racing by day, dusk and night",
+          "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
+          "Tracks, cars, sounds and music of Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a "
+          "folder of yours.",
+          own="Folder with the game or demo, or with its .zip"),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
           "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
           "Contains drastic violence."),

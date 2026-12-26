@@ -25,10 +25,13 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [The Dark Mod](docs/THE_DARK_MOD.md) | freies Schleichspiel, eine Mission je Image |
 | [Medal of Honor: Allied Assault](mohaa/README.md) | die Mission der freien Demo |
 | [Return to Castle Wolfenstein](rtcw/README.md) | die ersten Level aus der freien Demo |
+| [Wolfenstein: Enemy Territory](et/README.md) | das kostenlose Spiel mit geteiltem Bildschirm für bis zu vier Spieler |
+| [Jedi Outcast und Jedi Academy](jediknight/README.md) | die Level der freien Demos, mit geteiltem Bildschirm für bis zu vier Spieler |
 | [Serious Sam: The First Encounter](sam/README.md) | mit der Demo oder der eigenen Kopie |
 | [Descent 3](docs/DESCENT3.md) | der Level der freien Demo, dazu ein Netzwerkspiel |
 | [Command & Conquer: Renegade](renegade/README.md) | eine Karte der freien Demo mit Bots |
 | [Dullsville Drift](dullsville/README.md) | eigenes Rennspiel, ohne fremde Spieldaten |
+| [Redline Atlas](redline/README.md) | eigenes Rennspiel, mit Verkehr, Polizei und Karriere; nimmt Strecken, Autos, Klänge und Musik aus Need for Speed II bis Brennender Asphalt von dir dazu |
 | [SPALTZEIT](spaltzeit/README.md) | eigener Shooter mit Zeitreise ([Vorlagen](spaltzeit/CREDITS.md)) |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |
