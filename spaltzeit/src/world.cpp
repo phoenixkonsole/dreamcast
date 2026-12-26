@@ -3,7 +3,7 @@
 #include "ice.h"
 #include "story.h"
 
-World world, maps[5];
+World world, maps[6];
 
 static_assert(sizeof(Ground) == 12 && sizeof(Plant) == 16, "Dateiformat");
 
@@ -86,6 +86,9 @@ static float trunk(const Plant &p) {
         case FIR: return .26f * s;
         case SNAG: return .30f * s;
         case CRAG: return 1.2f * s;
+        case OAK: return .60f * s;
+        case MAPLE: return .30f * s;
+        case BIRCH: return .20f * s;
         default: return 0;
     }
 }
@@ -121,7 +124,7 @@ void World::push(Vec &p, float radius) const {
 bool World::cover(Vec p) const {
     int found = 0;
     nearPlants(*this, p, 2.2f, [&](const Plant &q) {
-        if (q.kind != FERN && q.kind != TUFT && q.kind != BROADLEAF && q.kind != SHRUB) return;
+        if (q.kind != FERN && q.kind != TUFT && q.kind != BROADLEAF && q.kind != SHRUB && q.kind != CORN && q.kind != WEED) return;
         float dx = q.x - p.x, dy = q.y - p.y;
         found += dx * dx + dy * dy < 2.2f * 2.2f;
     });
@@ -146,25 +149,30 @@ bool World::solid(Vec p) const {
 
 float World::trace(Vec o, Vec d, float range) const {
     float hit = range;
-    // nur Hindernisse nahe am Strahl prüfen, sonst kostet jeder Schritt alle
-    static const Block *near[256];
-    int count = 0;
-    for (int k = 0; k < blockCount && count < 256; ++k) {
+    // Kästen genau schneiden: auch eine dünne Mauer darf keine Kugel durchlassen
+    for (int k = 0; k < blockCount; ++k) {
         const Block &q = blocks[k];
-        const float dx = q.x - o.x, dy = q.y - o.y, r = q.a + q.b + .01f, along = dx * d.x + dy * d.y, off = dx * d.y - dy * d.x;
-        if (off * off < r * r && along > -r && along < range + r) near[count++] = &q;
+        const float dx = o.x - q.x, dy = o.y - q.y, r = q.a + q.b + .01f, off = dx * d.y - dy * d.x;
+        if (off * off > r * r) continue;
+        const float u = dx * q.c + dy * q.s, v = dy * q.c - dx * q.s, du = d.x * q.c + d.y * q.s, dv = d.y * q.c - d.x * q.s;
+        float in = .05f, out = hit;
+        auto slab = [&](float at, float dir, float half) {
+            if (fabsf(dir) < 1e-5f) { if (fabsf(at) > half) out = -1; return; }
+            const float a = (-half - at) / dir, b = (half - at) / dir;
+            in = fmaxf(in, fminf(a, b));
+            out = fminf(out, fmaxf(a, b));
+        };
+        slab(u, du, q.a);
+        slab(v, dv, q.b);
+        if (in >= out) continue;
+        const Vec p = o + d * in, e = o + d * out;
+        const float top = fminf(height(q.x, q.y) + q.h, q.top);
+        if (p.z < top) hit = in;
+        else if (e.z < top && d.z < 0) hit = in + (p.z - top) / -d.z;
     }
-    for (float t = 1; t < range; t += t < 30 ? .7f : 2) {
-        Vec p = o + d * t;
-        float ground = height(p.x, p.y);
-        if (p.z < ground) { hit = t; break; }
-        bool wall = false;
-        for (int k = 0; k < count && !wall; ++k) {
-            const Block &q = *near[k];
-            float dx = p.x - q.x, dy = p.y - q.y;
-            wall = p.z < fminf(ground + q.h, q.top) && fabsf(dx * q.c + dy * q.s) < q.a && fabsf(dy * q.c - dx * q.s) < q.b;
-        }
-        if (wall) { hit = t; break; }
+    for (float t = 1; t < hit; t += t < 30 ? .7f : 2) {
+        const Vec p = o + d * t;
+        if (p.z < height(p.x, p.y)) { hit = t; break; }
     }
     float s = cell * CHUNK, flat2 = d.x * d.x + d.y * d.y;
     if (flat2 < 1e-4f) return hit;

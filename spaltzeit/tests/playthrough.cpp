@@ -312,6 +312,57 @@ static void fourth(Game &g, int only) {
     }
 }
 
+// Kapitel 5: Wege, Mauer als Deckung, dann der ganze Ablauf bei drei Bildraten
+static void fifth(Game &g, int only) {
+    using namespace war;
+    g.reset();
+    g.beginWar(WAKE);
+    auto road = [&](const Vec *p, int n, const char *name) {
+        for (int i = 0; i + 1 < n; ++i) for (int k = 0; k <= 40; ++k) {
+            const Vec a = mix(p[i], p[i + 1], k / 40.f);
+            Vec q = a;
+            q.z = world.height(a.x, a.y);
+            world.push(q, .45f);
+            if (world.normal(a.x, a.y).z < .74f || q.z < -.3f || flat(a, q) > .9f) { printf("%s %d bei %.0f %.0f: Neigung %.2f, Höhe %.1f, geschoben %.1f\n", name, i, a.x, a.y, world.normal(a.x, a.y).z, q.z, flat(a, q)); check(false, "Kapitel 5: Weg versperrt"); }
+        }
+    };
+    road(PATH, sizeof PATH / sizeof *PATH, "Mais");
+    road(FLANK, FLANKS, "Wald");
+    road(LANE, LANES - 1, "Dorf");
+    road(ROAD + 1, sizeof ROAD / sizeof *ROAD - 2, "Straße");
+    // Hinter der Mauer schützt Ducken, im Stehen nicht
+    g.beginWar(HOLD);
+    g.me.pos = {176, 198.8f, world.height(176, 198.8f)};
+    const Vec gun{176, 244, world.height(176, 244) + 1.5f};
+    g.me.eye = 1.7f;
+    check(g.exposed(gun), "Kapitel 5: im Stehen nicht zu treffen");
+    g.me.eye = .95f;
+    check(!g.exposed(gun), "Kapitel 5: die Mauer schützt nicht");
+    int run = 0;
+    for (float dt : {1 / 60.f, 1 / 30.f, 1 / 20.f}) {
+        if (only && only != ++run) continue;
+        g.reset();
+        g.embark(5);
+        float t = 0, last = 0;
+        int part = -1, step = -9;
+        while (g.screen != Game::OUTRO) {
+            if (g.field != part || g.phase != step) {
+                printf("  %5.1f s (%3.0f)  Abschnitt %d.%d  Welle %d  Leben %.0f  %d erlegt, %d gebrochen, %d Neustarts\n", t, t - last, part = g.field, step = g.phase, g.wave, g.me.health, g.kills, g.breaks, g.deaths);
+                last = t;
+            }
+            g.step(heard(g), dt);
+            t += dt;
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z + g.me.yaw), "Kapitel 5: Spieler ungültig");
+            for (const Soldier &f : g.foe) if (f.active) check(std::isfinite(f.pos.x + f.pos.y + f.pos.z + f.yaw), "Kapitel 5: Figur ungültig");
+            for (const Extra &e : g.extra) if (e.active) check(std::isfinite(e.pos.x + e.pos.y + e.pos.z), "Kapitel 5: Fußvolk ungültig");
+            if (t > 900) { printf("steht bei %.1f %.1f %.1f, Abschnitt %d.%d, noch %d Gegner\n", g.me.pos.x, g.me.pos.y, g.me.pos.z, g.field, g.phase, g.foesLeft()); check(false, "Kapitel 5 nicht geschafft"); }
+        }
+        check(g.field == DONE && g.ruin > 5, "Kapitel 5: Ablauf unvollständig");
+        programme();
+        printf("dt %.3f: Kapitel 5 %.0f s, %d Neustarts, %d Schüsse, %d erlegt, %d im letzten Abschnitt pariert, Whitlock %d\n", dt, t, g.deaths, g.shots, g.kills, g.parried, g.helped);
+    }
+}
+
 // Spielstand: Von jedem Abschnitt aus lässt sich das Kapitel zu Ende spielen, Unsinn wird abgelehnt
 static void resumed(Game &g, int chapter) {
     int good = 0;
@@ -341,7 +392,7 @@ static void resumed(Game &g, int chapter) {
         check(g.mark() == Mark{uint8_t(chapter + 1), 0, Mark::FRESH}, "nach dem Kapitel wartet nicht das nächste");
         printf("  Spielstand Kapitel %d, Karte %d, Abschnitt %d: geschafft nach %.0f s, %d Neustarts, %d weitere Marken\n", chapter, act, stage, t, g.deaths, int(seen.size()) - 1);
     }
-    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : 0), "Zahl der Abschnitte");
+    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : 0), "Zahl der Abschnitte");
 }
 
 // Titelbild: Zeilen, Auswahl und Sprache; die Maus dreht unabhängig von der Bildrate
@@ -384,9 +435,9 @@ static void menu(Game &g) {
 }
 
 int main(int argc, char **argv) {
-    static std::vector<uint8_t> data[5];
-    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin"};
-    for (int act = 0; act < 5; ++act) {
+    static std::vector<uint8_t> data[6];
+    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin", "/war.bin"};
+    for (int act = 0; act < 6; ++act) {
         std::string path = std::string(argc > 1 ? argv[1] : ".") + names[act];
         FILE *f = fopen(path.c_str(), "rb");
         check(f, "Karte fehlt");
@@ -411,11 +462,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && *argv[2] == 's') {
         const int c = atoi(argv[2] + 1);
-        if (c == 1) { menu(g); resumed(g, 0); resumed(g, 5); }
+        if (c == 1) { menu(g); resumed(g, 0); resumed(g, 6); }
         resumed(g, c);
         printf("Spielstand Kapitel %d bestanden\n", c);
         return 0;
     }
+    if (argc > 2 && *argv[2] == '5') { fifth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 5 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '4') { fourth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 4 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '3') { third(g); puts("Kapitel 3 bestanden"); return 0; }
     if (argc > 2) { second(g); puts("Kapitel 2 bestanden"); return 0; }

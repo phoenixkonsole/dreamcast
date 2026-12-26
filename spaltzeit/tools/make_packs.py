@@ -41,6 +41,12 @@ FOURTH = """things4.tex:things.tex stone4.tex:stone.tex cobble.tex:ice.tex snow.
     treb0.msh treb1.msh treb2.msh trebarm0.msh trebarm1.msh trebarm2.msh stall0.msh stall1.msh haycart0.msh haycart1.msh haycart2.msh anvil0.msh anvil1.msh brazier0.msh brazier1.msh brazier2.msh throne0.msh throne1.msh chandelier0.msh chandelier1.msh
     sword0.msh sword1.msh sword2.msh axe0.msh axe1.msh axe2.msh kite_r0.msh kite_r1.msh kite_r2.msh kite_b0.msh kite_b1.msh kite_b2.msh heater0.msh heater1.msh lance0.msh lance1.msh helm0.msh helm2.msh crown0.msh sword_r.msh heater_l.msh shield.msh
     clash.wav block.wav cut.wav horn.wav cheer.wav wind.wav shout.wav agony2.wav chant.wav bolts.wav tearing.wav thunk.wav bells.wav creak.wav stepstone.wav din.wav market.wav stadt.snm sturm.snm mabon.snm merlin.snm""".split()
+# nur in Kapitel 5
+FIFTH = """things5.tex:things.tex church.tex:house.tex rubble.tex autumn.tex:fir.tex meadow.tex:snow.tex shadow5.tex:shadow.tex crowd5.tex:crowd.tex redcoat.tex:knight.tex continental.tex:norman.tex militia.tex:artus.tex woman.tex horse.tex
+    redcoat.skn:knight.skn woman.skn horse.skn war.bin oak.msh maple.msh birch.msh corn.msh weed.msh farmhouse0.msh farmhouse1.msh barn0.msh barn1.msh house50.msh house51.msh church0.msh church1.msh bridge0.msh bridge1.msh
+    stonewall0.msh stonewall1.msh fence0.msh fence1.msh haybale0.msh haybale1.msh cart50.msh cannon0.msh cannon1.msh kegs0.msh camp50.msh logs50.msh sabre0.msh:sword0.msh sabre1.msh:sword1.msh sabre2.msh:sword2.msh nock_r.msh
+    brownbess0.msh brownbess1.msh brownbess2.msh brownbess3.msh brownbess_l.msh brownbess_r.msh
+    clash.wav block.wav cut.wav gallop.wav neigh.wav cheer.wav shout.wav agony2.wav tearing.wav wind.wav thunk.wav din5.wav:din.wav musketshot.wav muskets.wav ramrod.wav cannonshot.wav shell.wav nebel.snm linie.snm marsch.snm""".split()
 # Vorstufen, die kein Kapitel braucht
 SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh""".split()
 BOTH = """longneck.tex longneck.skn boom.wav""".split()
@@ -80,8 +86,9 @@ every = sorted(p.name for p in SRC.iterdir() if p.is_file())
 second = [f.split(":")[0] for f in SECOND]
 third = [f.split(":")[0] for f in THIRD]
 fourth = [f.split(":")[0] for f in FOURTH]
-missing = [f for f in COMMON + second + third + fourth + SPARE + BOTH if f not in every]
+fifth = [f.split(":")[0] for f in FIFTH]
+missing = [f for f in COMMON + second + third + fourth + fifth + SPARE + BOTH if f not in every]
 assert not missing, missing
-own = [f for f in third + fourth if f not in ("agony2.wav",)]              # was sonst kein Kapitel hat
+own = [f for f in third + fourth + fifth if f not in ("agony2.wav",)]              # was sonst kein Kapitel hat
 first = [f for f in every if f not in COMMON + second + own + SPARE]
-pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"])))
+pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"]), pack("kapitel5", FIFTH + ["boom.wav"])))

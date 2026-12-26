@@ -12,7 +12,7 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 STRING = r'"(?:[^"\\]|\\.)*"'
 JOINED = rf'{STRING}(?:\s*{STRING})*'
 SAME = {"SPALTZEIT", "Vietnam, 1968", "Mabon", "<", ">", "v", "%d / %d", "%d m", "%s – %s", "%s", "Brandt", "Sgt. Whitlock", "Ruiz",
-        "Kowalski", "Dale", "Miller", "Pilot", "Morcant", "Merlin", "Akhar sethu! Mar okhuun … sethu mar!", ""}
+        "Kowalski", "Dale", "Miller", "Pilot", "Morcant", "Merlin", "Captain Reed", "Ada", "Colonel Ashcombe", "Akhar sethu! Mar okhuun … sethu mar!", ""}
 
 
 def value(s):
@@ -28,7 +28,7 @@ def code(name):
 
 
 lines, cards, goals, other = set(), set(), set(), set()
-for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h"):
+for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h", "war.h"):
     s = re.sub(r"(?m)^#include.*$", "", code(name))
     found = set(strings(s))
     names = {value(m[0]) for m in re.findall(rf'\{{({STRING}), ({STRING})\}}', s)}
@@ -40,7 +40,7 @@ for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h"):
     other |= names
     rest = found - names - lines - goals - cards
     assert not rest, f"{name}: nicht zugeordnet {rest}"
-for name in ("render.cpp", "town.inc", "main.cpp"):
+for name in ("render.cpp", "town.inc", "field.inc", "main.cpp"):
     s = code(name)
     for m in re.findall(r"(?:\btext\(|\btr\(|\bloading\(|CHAPTERS\[\] = |TITLES\[\] = |says\[\] = |\bs = \")[^;]*;", s):
         other |= set(strings(m))

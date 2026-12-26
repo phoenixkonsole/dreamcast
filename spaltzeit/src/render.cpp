@@ -20,7 +20,7 @@ const Soldier *closest;
 float fine = 1e9f;
 float ease = 1;
 bool culling = true;
-bool pale;
+bool pale, sabres;
 float shadowReach = 40;
 Vec camera;
 float lightAt(Vec p);
@@ -38,6 +38,7 @@ constexpr Air DARK{0xff1a2230, 10, 118, {.30f, .36f, .46f}, {.34f, .42f, .58f}};
 constexpr Air ALOFT{0xff1a2230, 26, 165, {.30f, .36f, .46f}, {.34f, .42f, .58f}};
 constexpr Air DUSK{0xff8a6a6c, 26, 175, {.66f, .56f, .56f}, {.60f, .60f, .78f}};         // Camelot am Abend und im Sturm
 constexpr Air SIEGE{0xff241c26, 24, 165, {.34f, .39f, .52f}, {.36f, .42f, .60f}};
+bool inField;                           // Kapitel 5
 bool atNight, inTown, crowded;           // crowded: Schlacht, der Speicher muss für alle reichen
 Vec ambient{.40f, .48f, .64f};          // was nachts ohne Feuer bleibt
 constexpr Vec SUN{-.5494f, -.3496f, .7592f};
@@ -264,7 +265,7 @@ template <class T> T *own(size_t n) {
     return static_cast<T *>(p);
 }
 
-struct Mesh { const uint8_t *data; uint32_t parts; } palm, tree, fern, tuft, horsetail, boulder, wreck, props[P_COUNT], giant, broadleaf, shrub, logMesh, bamboo, huey[2], things[5][2], sites[valley::KINDS][3], pyramid[4], stairs[2], gate, fir, snag, crag, reed, camp[ice::KINDS][2], castle;
+struct Mesh { const uint8_t *data; uint32_t parts; } palm, tree, fern, tuft, horsetail, boulder, wreck, props[P_COUNT], giant, broadleaf, shrub, logMesh, bamboo, huey[2], things[5][2], sites[valley::KINDS][3], pyramid[4], stairs[2], gate, fir, snag, crag, reed, camp[ice::KINDS][2], castle, autumn[5];
 bool meshInside;                        // ganz im Bild: Prüfung je Fläche entfällt
 struct MeshPart { uint32_t texture, list, vertices, triangles; };       // oberstes Bit von `triangles`: Streifen, dann Zahl der Wörter
 struct MeshVertex { float x, y, z, u, v; uint32_t c; };
@@ -499,7 +500,7 @@ void prepareTerrain() {
     smallFrom = own<uint32_t>(c * c);
     for (uint32_t k = 0; k < c * c; ++k) {
         uint32_t i = world.first[k];
-        auto small = [](uint8_t q) { return q == FERN || q == TUFT || q == BROADLEAF || q == REED; };
+        auto small = [](uint8_t q) { return q == FERN || q == TUFT || q == BROADLEAF || q == REED || q == WEED; };
         while (i < world.first[k + 1] && !small(world.plants[i].kind)) ++i;
         smallFrom[k] = i;
     }
@@ -653,7 +654,7 @@ void drawWater(int ci, int cj, float time) {
         float wx = gi * world.cell, wy = gj * world.cell, depth = -(world.ground[gj * row + gi].h * (1 / 512.f) - 16);
         float wave = (gi & 3) || (gj & 3) ? 0 : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
         float k = clamp(depth * .22f, 0, 1);
-        uint32_t c = atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
+        uint32_t c = inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
         // Schaum, wo das Wasser flach wird
         float foam = clamp(1 - fabsf(depth - .12f - .16f * sinf(time * .9f + wx * .08f)) * 3.2f, 0, 1);
         c = blend(c, 0xffffffff, foam * (atNight ? .08f : .7f));
@@ -686,6 +687,12 @@ const Kind KINDS[] = {
     {&snag, FAR, 12, 2.6f, 6.3f, .25f, .5f, .25f, .5f, 0},
     {&crag, 150, 999, 2.6f, 3.0f, 0, 0, 0, 0, 0},
     {&reed, 45, 8, .5f, .85f, .75f, .5f, .25f, .25f, .10f},
+    // Kapitel 5: dieselben Felder in tools/make_war.py
+    {&autumn[0], FAR, 21, 6.4f, 11.6f, .25f, .3125f, .34375f, .5f, .006f},
+    {&autumn[1], FAR, 19, 4.2f, 11.4f, 0, .3125f, .25f, .5f, .007f},
+    {&autumn[2], FAR, 19, 3.6f, 11.8f, .59375f, .3125f, .21875f, .5f, .010f},
+    {&autumn[3], 75, 7, .95f, 2.5f, .8125f, .3125f, .1875f, .5f, .03f},
+    {&autumn[4], 38, 7, .62f, .85f, .3125f, .8125f, .25f, .1875f, .09f},
 };
 struct Instance { const Plant *plant; bool inside; float grow; } nearby[420];
 int nearbyCount;
@@ -930,7 +937,7 @@ void drawSky(float time) {
     if (atNight) { if (!inTown) drawNightSky(time); return; }
     loadMatrix(view);
     const uint32_t HORIZON = air.horizon;
-    const bool late = HORIZON == LATE.horizon, winter = HORIZON == WINTER.horizon;
+    const bool field = inField, late = HORIZON == LATE.horizon || field, winter = HORIZON == WINTER.horizon;
     struct { float el; uint32_t c; } band[] = {{-.30f, HORIZON}, {.05f, HORIZON}, {.20f, winter ? 0xffb4c4d6 : late ? 0xffd6c8ac : 0xffb4cfd2}, {.50f, winter ? 0xff93abc6 : late ? 0xff9db4bc : 0xff83b3cc}, {1.55f, winter ? 0xff6484a8 : late ? 0xff56809f : 0xff4d86b4}};
     constexpr int SEG = 12;
     for (int b = 0; b < 4; ++b) for (int half = 0; half < 2; ++half) {
@@ -942,6 +949,11 @@ void drawSky(float time) {
             p[k * 2 + q] = {project(view.o + dir * 600), 0, 0, blend(band[b + 1 - q].c, 0xfffff0cc, glow * glow * glow * .55f)};
         }
         emit(M_SKY, p, SEG + 2);
+    }
+    if (field) {                                        // der Nebel zieht auch den Himmel zu
+        sprite(M_GLOW, SUN, 590, 210, 0x90fff0d0);
+        sprite(M_GLOW, SUN, 590, 60, 0xc0fff8e4);
+        return;
     }
     // Ferne Bergketten im Norden, in zwei Schichten; ein Vulkan raucht
     for (int layer = 0; layer < 2; ++layer) {
@@ -1023,8 +1035,8 @@ void billboard(Mat m, Vec at, float size, uint32_t c, float spin = 0) {
 
 void drawRift(const Game &g) {
     const bool vale = g.act == Game::VALLEY;
-    if (!vale && g.goal < story::REACH_RIFT) return;
-    const Vec RIFT = vale ? valley::RIFT : story::RIFT;
+    if (inField ? g.tearSize <= 0 : !vale && g.goal < story::REACH_RIFT) return;
+    const Vec RIFT = inField ? war::RIFT : vale ? valley::RIFT : story::RIFT;
     loadMatrix(view);
     float t = g.time, z = world.height(RIFT.x, RIFT.y);
     Vec at{RIFT.x, RIFT.y, z + 3.7f};
@@ -1671,6 +1683,7 @@ void drawBlade(const Game &g) {
 // ---------------------------------------------------------------- Anzeige
 
 #include "town.inc"
+#include "field.inc"
 
 struct Glyph { uint8_t x, y, w, advance; };
 Glyph glyph[256];
@@ -1745,7 +1758,7 @@ void subtitle(const Game &g) {
     }
 }
 
-const char *const CHAPTERS[] = {"", "Kapitel 1: Der Spalt", "Kapitel 2: Die Pyramide", "Kapitel 3: Das Eis", "Kapitel 4: Camelot"};
+const char *const CHAPTERS[] = {"", "Kapitel 1: Der Spalt", "Kapitel 2: Die Pyramide", "Kapitel 3: Das Eis", "Kapitel 4: Camelot", "Kapitel 5: Rauch und Musketen"};
 
 void hud(const Game &g) {
     const Player &m = g.me;
@@ -1777,7 +1790,7 @@ void hud(const Game &g) {
     rect(M_FILL, 36, 432, 154, 12, 100, 0x80101410);
     rect(M_FILL, 38, 434, 150 * m.health / 100, 8, 101, m.health < 30 ? 0xffd04028 : 0xffc8d090);
     if (m.hidden) text(38, 404, "Versteckt", 0xffb8e098, .8f);
-    if (m.armed && !m.bow) {
+    if (m.armed && !m.bow && !m.musket) {
         snprintf(line, sizeof line, "%d / %d", m.clip, m.spare);
         text(604 - width(line, 1.1f), 422, line, m.clip < 5 ? 0xfff09060 : 0xfff0f0d8, 1.1f);
         if (m.zoom < .5f) {
@@ -1787,6 +1800,32 @@ void hud(const Game &g) {
                 rect(M_FILL, 320 + dx, 240 + dy, k < 2 ? 7 : 2, k < 2 ? 2 : 7, 100, 0xb0f0f0e0);
             }
         }
+    }
+    if (inField && (m.musket || m.gunner)) {
+        const float left = m.gunner ? g.gunLoad / Game::LOADING : m.clip ? 0 : m.reload > 0 ? m.reload / war::RELOAD_TIME : 1;
+        const char *s = text::tr(left > 0 ? m.gunner ? "Whitlock lädt …" : "Lädt …" : "Geladen");
+        text(604 - width(s, .75f), 404, s, left > 0 ? 0xfff0b070 : 0xfff0f0d8, .75f);
+        rect(M_FILL, 480, 434, 124, 10, 100, 0x80101410);
+        rect(M_FILL, 482, 436, 120 * (1 - left), 6, 101, left > 0 ? 0xffd8a050 : 0xffc8d090);
+        if (m.gunner || m.zoom < .5f) {
+            const float gap = (m.gunner ? 14 : 9) + m.kick * 10;
+            const uint32_t c = left > 0 ? 0x70f0c090 : 0xb0f0f0e0;
+            for (int k = 0; k < 4; ++k) {
+                const float dx = k == 0 ? -gap - 7 : k == 1 ? gap : -1, dy = k == 2 ? -gap - 7 : k == 3 ? gap : -1;
+                rect(M_FILL, 320 + dx, 240 + dy, k < 2 ? 7 : 2, k < 2 ? 2 : 7, 100, c);
+            }
+            rect(M_FILL, 319, 239, 2, 2, 100, c);
+        }
+        if (g.field == war::HOLD && g.stageTime > 1 && g.stageTime < 17) {
+            const uint32_t a = uint32_t(clamp(fminf(g.stageTime - 1, 17 - g.stageTime), 0, 1) * 230) << 24;
+            text(320, 78, g.keys ? "Maus links: schießen, ganz nah zustechen\nMaus rechts: zielen      C: ducken" : "R: schießen, ganz nah zustechen\nL: zielen      Steuerkreuz runter: ducken", a | 0xf0f0e0, .7f, true);
+        }
+    }
+    const Soldier &colonel = g.foe[Game::HIGH];
+    if (inField && g.field == war::VILLAGE && colonel.active && colonel.fight) {
+        text(320, 408, "Colonel Ashcombe", 0xffe8d0c8, .75f, true);
+        rect(M_FILL, 200, 434, 240, 10, 100, 0x80101410);
+        rect(M_FILL, 202, 436, 236 * clamp(colonel.health / 220, 0, 1), 6, 101, 0xffb03028);
     }
     if (m.bow) {
         snprintf(line, sizeof line, text::tr(m.arrows == 1 ? "%d Pfeil" : "%d Pfeile"), m.arrows);
@@ -1827,13 +1866,13 @@ void hud(const Game &g) {
         rect(M_FILL, 200, 434, 240, 10, 100, 0x80101410);
         rect(M_FILL, 202, 436, 236 * clamp((mabon.health - 90) / 730, 0, 1), 6, 101, 0xff9048d0);
     }
-    const char *goal = g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
+    const char *goal = inField ? war::GOALS[g.field] : g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
     const float since = g.prologue() ? g.stageTime : g.goalTime;
     if (*goal && since < 9) text(36, 34, goal, uint32_t(clamp(9 - since, 0, 1) * 255) << 24 | 0xf4e8b0);
     // Zielmarke am oberen Rand
     Vec to = g.target() - m.pos;
     float dist = sqrtf(to.x * to.x + to.y * to.y);
-    if (dist > 6 && !(g.act == Game::CITY && (g.town == city::FEAST || g.town == city::RAMPART || g.town == city::COURT || (g.town == city::MERLIN && !g.freed))) && !(g.act == Game::VALLEY && g.vale == valley::PRIEST) && !(g.act == Game::ICE && (g.lake == ice::LANDING || g.lake == ice::MELEE || g.lake == ice::BREAKING || g.lake == ice::DUEL))) {
+    if (dist > 6 && !m.gunner && !(inField && g.field == war::HOLD) && !(g.act == Game::CITY && (g.town == city::FEAST || g.town == city::RAMPART || g.town == city::COURT || (g.town == city::MERLIN && !g.freed))) && !(g.act == Game::VALLEY && g.vale == valley::PRIEST) && !(g.act == Game::ICE && (g.lake == ice::LANDING || g.lake == ice::MELEE || g.lake == ice::BREAKING || g.lake == ice::DUEL))) {
         float a = wrap(m.yaw - atan2f(to.y, to.x)), x = 320 + clamp(a / .65f, -1, 1) * 190;
         text(x, 62, fabsf(a) > .65f ? a > 0 ? ">" : "<" : "v", 0xffffd060, .9f, true);
         snprintf(line, sizeof line, "%d m", int(dist));
@@ -1844,12 +1883,12 @@ void hud(const Game &g) {
 
 void cards(const Game &g) {
     uint32_t a = uint32_t(clamp(fminf(g.screenTime * 2, (4.2f - g.screenTime) * 2), 0, 1) * 255) << 24;
-    const bool two = g.chapter == 2, three = g.chapter == 3, four = g.chapter == 4;
-    bool last = g.screen == Game::OUTRO && g.card == int(four ? sizeof city::OUTRO / sizeof *city::OUTRO : three ? sizeof ice::OUTRO / sizeof *ice::OUTRO : two ? sizeof valley::OUTRO / sizeof *valley::OUTRO : sizeof story::OUTRO / sizeof *story::OUTRO) - 1;
+    const bool two = g.chapter == 2, three = g.chapter == 3, four = g.chapter == 4, five = g.chapter == 5;
+    bool last = g.screen == Game::OUTRO && g.card == int(five ? sizeof war::OUTRO / sizeof *war::OUTRO : four ? sizeof city::OUTRO / sizeof *city::OUTRO : three ? sizeof ice::OUTRO / sizeof *ice::OUTRO : two ? sizeof valley::OUTRO / sizeof *valley::OUTRO : sizeof story::OUTRO / sizeof *story::OUTRO) - 1;
     if (last) a = 0xff000000;
     bool light = g.screen == Game::OUTRO;
     rect(M_FILL, 0, 0, 640, 480, 90, light ? 0xffe8f4f2 : 0xff060806);
-    const char *s = (light ? four ? city::OUTRO : three ? ice::OUTRO : two ? valley::OUTRO : story::OUTRO : four ? city::INTRO : three ? ice::INTRO : two ? valley::INTRO : night::INTRO)[g.card].text;
+    const char *s = (light ? five ? war::OUTRO : four ? city::OUTRO : three ? ice::OUTRO : two ? valley::OUTRO : story::OUTRO : five ? war::INTRO : four ? city::INTRO : three ? ice::INTRO : two ? valley::INTRO : night::INTRO)[g.card].text;
     text(320, 196, s, a | (light ? 0x203438 : 0xe8e4c8), 1.1f, true);
 }
 
@@ -1892,15 +1931,20 @@ void setScene(const Game &g) {
     static const Air *was;
     static int hour = -1;
     inTown = g.act == Game::CITY;
-    crowded = g.act == Game::ICE;
+    inField = sabres = g.act == Game::WAR;
+    crowded = g.act == Game::ICE || g.act == Game::VALLEY || inField;
     atNight = g.act == Game::NIGHT || inTown;
+    const bool moved = !setAgain;
     if (inTown && hour != int(g.dusk * 24)) { hour = int(g.dusk * 24); setAgain = true; }
-    const Air *now = inTown ? &DUSK : !atNight ? g.act == Game::ICE ? &WINTER : g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
+    if (inField && hour != int(g.mist * 40)) { hour = int(g.mist * 40); setAgain = true; }
+    const Air *now = inField ? &LATE : inTown ? &DUSK : !atNight ? g.act == Game::ICE ? &WINTER : g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
     if (was == now && !setAgain) return;
+    const bool drifts = was == now && moved;    // nur eine Stufe weiter: das laufende Bild darf sie schon zeigen, Warten kostete bis zu 16 ms
     was = now;
     setAgain = false;
     air = *now;
     ambient = {.40f, .48f, .64f};
+    if (inField) air = fieldAir(g.mist);
     if (inTown) {
         const float k = g.dusk;
         air = {blend(SIEGE.horizon, DUSK.horizon, k), mix(SIEGE.fog, DUSK.fog, k), mix(SIEGE.far, DUSK.far, k), mix(SIEGE.key, DUSK.key, k), mix(SIEGE.sky, DUSK.sky, k)};
@@ -1909,7 +1953,7 @@ void setScene(const Game &g) {
     }
     const Prepared &p = prepared[g.act];
     tiles = p.tiles; smallFrom = p.smallFrom; farColor = p.farColor; shaded = p.shaded;
-    pvr_wait_render_done();
+    if (!drifts) pvr_wait_render_done();
     pvr_fog_table_color(1, ((air.horizon >> 16) & 255) / 255.f, ((air.horizon >> 8) & 255) / 255.f, (air.horizon & 255) / 255.f);
     pvr_fog_table_linear(air.fog, air.far);
 }
@@ -2291,9 +2335,10 @@ void frame(const Game &g) {
         else if (atNight) { drawHomes(); drawTraps(g); }
         else if (g.act == Game::BAY) drawSea(g.time);
         if (g.act == Game::NIGHT || g.stage == night::FALL) drawHeli(g);
-        const bool vale = g.act == Game::VALLEY, cold = g.act == Game::ICE, bay = !g.prologue() && !vale && !cold && !inTown;
+        const bool vale = g.act == Game::VALLEY, cold = g.act == Game::ICE, bay = !g.prologue() && !vale && !cold && !inTown && !inField;
         if (vale) drawValley(g);
         if (cold) drawIce(g);
+        if (inField) drawSites(g);
         Vec w{WRECK.x, WRECK.y, world.height(WRECK.x, WRECK.y) - .12f};
         if (bay && visible(w, 14) && flat(w, view.o) < 150) place(wreck, w, WRECK_YAW, 1, 256);
         if (bay && g.goal <= GET_RIFLE && flat(RIFLE, view.o) < 60) {
@@ -2307,6 +2352,7 @@ void frame(const Game &g) {
 
         mark(SKY);
         if ((cold || inTown) && g.me.blade && g.screen == Game::PLAY) drawBlade(g);        // zuerst: die eigene Hand darf nie fehlen
+        if (inField && g.me.musket && g.screen == Game::PLAY) drawMusket(g);
         for (const Soldier &m : g.squad) if (m.active && (m.ride || flat(m.pos, view.o) < air.far)) drawSoldier(m, g.time, g.heli);
         float least = 1e9f;
         closest = nullptr;
@@ -2317,14 +2363,16 @@ void frame(const Game &g) {
             float d = flat(p, view.o);
             if (dot(p - view.o, view.f) > 0) for (float &t : third) if (d < t) { const float o = t; t = d; d = o; }
         };
-        if (cold || inTown) for (const Soldier &m : g.foe) if (m.active) rank(m.pos);
+        if (inField) { pickClose(g, int(STANDINS * clamp(ease * 1.25f, 0, 1))); for (int k = 0; k < stood; ++k) rank(g.extra[close5[k].k].pos); }
+        if (cold || inTown || inField) for (const Soldier &m : g.foe) if (m.active) rank(m.pos);
         if (cold) for (const Rider &r : g.rider) if (r.active) rank(r.pos);
         fine = third[2];
-        shadowReach = inTown ? 5 + 20 * ease : 40;
-        if (atNight || vale || cold) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far && !(inTown && distant(m))) drawSoldier(m, g.time, g.heli);
+        shadowReach = inTown ? 5 + 20 * ease : inField ? 6 + 26 * ease : 40;
+        if (atNight || vale || cold || inField) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far && !(inTown && distant(m))) drawSoldier(m, g.time, g.heli);
 
         for (const Dino &d : g.dino) if ((bay || vale) && d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
         if (cold) drawHosts(g);
+        if (inField) { drawStandins(g); drawRanks(g); }
         if (inTown) { loadMatrix(view); drawLegion(g); }
         mark(FIGURES);
         for (const Puff &p : g.puff) if (p.age < p.life) {
@@ -2334,12 +2382,13 @@ void frame(const Game &g) {
         if (inTown) { drawTorches(g); drawWarfare(g); drawShafts(g); drawWinter(g); drawTownAir(g); }
         else if (atNight) { drawWarfare(g); drawTear(g); }
         else if (vale) { drawWarfare(g); drawShafts(g); drawRift(g); }
+        else if (inField) { drawWarfare(g); drawSmoke(g); drawRift(g); }
         else if (bay) drawRift(g);
         else if (cold) { drawWarfare(g); drawWinter(g); }
 
         if (g.screen == Game::PLAY) {
             if (g.stage == night::FLY || g.stage == night::HIT) { if (atNight && !inTown) drawGun(g); }
-            else if (g.stage != night::FALL) { if (g.me.blade) {} else if (g.me.bow) drawBow(g); else drawRifle(g); }
+            else if (g.stage != night::FALL) { if (g.me.blade || inField) {} else if (g.me.bow) drawBow(g); else drawRifle(g); }
             budget += HUD_SHARE;
             hud(g);
         }
@@ -2530,6 +2579,12 @@ static void openMeshes() {
         {&props[P_HEATER], "heater0.msh"}, {&props[P_HEATER + 1], "heater1.msh"}, {&props[P_LANCE], "lance0.msh"}, {&props[P_LANCE + 1], "lance1.msh"},
         {&props[P_HELM], "helm0.msh"}, {&props[P_HELM + 1], "helm2.msh"}, {&props[P_CROWN], "crown0.msh"}, {&props[P_CROWN2], "crown20.msh"}, {&props[P_CROWN2_FAR], "crown21.msh"},
         {&props[P_SWORD_R], "sword_r.msh"}, {&props[P_SHIELD_L], "heater_l.msh"}, {&props[P_SHIELD], "shield.msh"},
+        {&autumn[0], "oak.msh"}, {&autumn[1], "maple.msh"}, {&autumn[2], "birch.msh"}, {&autumn[3], "corn.msh"}, {&autumn[4], "weed.msh"},
+        {&built[war::FARMHOUSE][0], "farmhouse0.msh"}, {&built[war::FARMHOUSE][1], "farmhouse1.msh"}, {&built[war::BARN][0], "barn0.msh"}, {&built[war::BARN][1], "barn1.msh"}, {&built[war::HOUSE][0], "house50.msh"}, {&built[war::HOUSE][1], "house51.msh"},
+        {&built[war::CHURCH_][0], "church0.msh"}, {&built[war::CHURCH_][1], "church1.msh"}, {&built[war::BRIDGE_][0], "bridge0.msh"}, {&built[war::BRIDGE_][1], "bridge1.msh"}, {&built[war::STONEWALL][0], "stonewall0.msh"}, {&built[war::STONEWALL][1], "stonewall1.msh"},
+        {&built[war::FENCE][0], "fence0.msh"}, {&built[war::FENCE][1], "fence1.msh"}, {&built[war::HAY][0], "haybale0.msh"}, {&built[war::HAY][1], "haybale1.msh"}, {&built[war::CART5][0], "cart50.msh"}, {&built[war::CANNON][0], "cannon0.msh"}, {&built[war::CANNON][1], "cannon1.msh"},
+        {&built[war::CRATES][0], "kegs0.msh"}, {&built[war::CAMP5][0], "camp50.msh"}, {&built[war::LOGS5][0], "logs50.msh"},
+        {&props[P_BESS], "brownbess0.msh"}, {&props[P_BESS + 1], "brownbess1.msh"}, {&props[P_BESS + 2], "brownbess2.msh"}, {&props[P_BESS + 3], "brownbess3.msh"}, {&props[P_BESS_L], "brownbess_l.msh"}, {&props[P_BESS_R], "brownbess_r.msh"},
         {&engine[0], "treb0.msh"}, {&engine[1], "treb1.msh"}, {&engine[2], "treb2.msh"}, {&sweep[0], "trebarm0.msh"}, {&sweep[1], "trebarm1.msh"}, {&sweep[2], "trebarm2.msh"},
         {&wares[0][0], "stall0.msh"}, {&wares[0][1], "stall1.msh"}, {&wares[1][0], "haycart0.msh"}, {&wares[1][1], "haycart1.msh"}, {&wares[1][2], "haycart2.msh"},
         {&wares[2][0], "anvil0.msh"}, {&wares[2][1], "anvil1.msh"}, {&wares[3][0], "brazier0.msh"}, {&wares[3][1], "brazier1.msh"}, {&wares[3][2], "brazier2.msh"},

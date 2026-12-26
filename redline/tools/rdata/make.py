@@ -17,7 +17,7 @@ if __package__ in (None, ""):
     __package__ = "rdata"
     import rdata  # noqa: F401
 
-from . import audio, cars, film, menus, own, pack, sound, tracks, voices
+from . import audio, cars, film, fx, menus, own, pack, sound, tracks, voices
 from .archive import FormatError
 
 MAX = {"t": 40, "c": 60, "v": 8, "p": 6, "m": 10, "f": 12}       # tracks, cars, other traffic, police, songs, films
@@ -117,7 +117,7 @@ FILES = {"t": "TRACK", "c": "CAR", "v": "CIVIL", "p": "POLICE", "m": "SONG", "f"
 def build(out: str, folders=(), line=print, step=lambda part: None) -> list[str]:
     """writes everything to OUT and returns the names of the files. What cannot be read is left out and reported."""
     os.makedirs(out, exist_ok=True)
-    names, lists, sounds, extra, said, shown = [], {k: [] for k in FILES}, {}, {}, {}, {}
+    names, lists, sounds, extra, said, shown, shine, wet = [], {k: [] for k in FILES}, {}, {}, {}, {}, {}, None
 
     def write(name, data):
         with open(os.path.join(out, name), "wb") as f:
@@ -137,12 +137,15 @@ def build(out: str, folders=(), line=print, step=lambda part: None) -> list[str]
         jobs += [(k, n, load) for n, load, k in cars.find(folder)]
         jobs += [("m", n, load) for n, load in find_songs(folder)]
         sounds = find_sounds(folder) | sounds
+        shine, wet = fx.find(folder) | shine, wet or fx.rain_of(folder)
         extra, said = menus.find(folder) | extra, said or voices.find(folder)
         films = film.find(folder)
         if films and not film.tool():
             line(f"{len(films)} films left out: they need the program FFmpeg on this computer")
         elif films:
             jobs += [("f", n, lambda p=p: film.convert(p)) for n, p in films]
+    write("FX.BIN", fx.light(shine))
+    write("RAIN.BIN", pack.pack_sounds({16: wet or fx.rain()}))
     if "hud98.fsh" in extra:
         try:
             shown = menus.dials(extra["hud98.fsh"])
@@ -170,6 +173,7 @@ def build(out: str, folders=(), line=print, step=lambda part: None) -> list[str]
             if kind == "t" and thing.sound:
                 write(f"AMB{k:02d}.BIN", pack.pack_sounds({15: thing.sound}))
             if kind == "t":
+                write(f"SKY{k:02d}.BIN", fx.sky(thing))
                 write(f"CAM{k:02d}.BIN", menus.flights(thing.flights or menus.own_flights()))
             if kind == "c" and thing.viv:
                 photo = extra.get(f"{thing.serial:02d}_00.qfs")

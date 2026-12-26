@@ -6,7 +6,7 @@
 
 struct Ground { uint16_t h; uint8_t grass, rock; uint32_t ground, top; };   // Farben 0xAARRGGBB, Alpha von ground: Beschattung
 struct Plant { float x, y, z; uint8_t kind, rot, scale, light; };
-enum PlantKind { PALM, TREE, FERN, BOULDER, TUFT, HORSETAIL, GIANT, BROADLEAF, SHRUB, LOG, BAMBOO, FIR, SNAG, CRAG, REED };
+enum PlantKind { PALM, TREE, FERN, BOULDER, TUFT, HORSETAIL, GIANT, BROADLEAF, SHRUB, LOG, BAMBOO, FIR, SNAG, CRAG, REED, OAK, MAPLE, BIRCH, CORN, WEED };
 struct Block { float x, y, c, s, a, b, h, top = 1e9f; };       // fester Kasten: Mitte, Drehung, halbe Seiten, Höhe; wer über `top` steht, geht darüber
 // Begehbare Fläche über dem Gelände, z steigt entlang der ersten Achse von z0 auf z1
 struct Deck {
@@ -76,4 +76,4 @@ struct World {
     float trace(Vec from, Vec dir, float range) const;
 };
 extern World world;                      // die Karte, auf der gerade gespielt wird
-extern World maps[5];                    // Vorspiel, Bucht, Tal, See und Stadt, siehe Game::travel
+extern World maps[6];                    // Vorspiel, Bucht, Tal, See, Stadt und Feld, siehe Game::travel

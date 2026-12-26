@@ -70,7 +70,7 @@ static void strips(const std::vector<Dot> &v, const uint16_t *w, const Picture *
 namespace gfx {
 Vec camera;
 const Soldier *closest;
-bool pale;
+bool pale, sabres;
 float shadowReach = 40;
 float fine = 1e9f;
 float ease = 1;
@@ -78,7 +78,7 @@ bool visible(Vec, float) { return true; }
 bool hidden(Vec, float, float) { return false; }
 bool inFront(Vec, float) { return true; }
 float lightAt(Vec) { return 1; }
-int castBegin(const void *, Vec) { return 2; }
+int castBegin(const void *, Vec, bool) { return 2; }
 void cast(Vec, float, Vec, float) {}
 void castEnd() {}
 void glow(Vec, float, uint32_t) {}
@@ -91,9 +91,10 @@ void line(Vec a, Vec b, float w, uint32_t c) {
 }
 static const char *const RIGS[G_COUNT] = {"raptor", "tyrant", "longneck", "soldier", "enemy", "warrior", "priest", "knight", "norman", "artus", "morcant", "horse", "man", "woman", "mabon", "merlin",
     "head_whitlock", "head_ruiz", "head_kowalski", "head_dale", "head_miller", "head_enemy_a", "head_enemy_b", "head_warrior_a", "head_warrior_b", "head_priest"};
-static std::vector<uint8_t> &rigData(Model m) { static std::vector<uint8_t> d[G_COUNT]; if (d[m].empty()) d[m] = read(RD + "/" + RIGS[m] + ".skn"); return d[m]; }
+static bool coated;                     // Kapitel 5: das Netz des Ritters ist dort der Rotrock
+static std::vector<uint8_t> &rigData(Model m) { static std::vector<uint8_t> d[G_COUNT]; if (d[m].empty()) d[m] = read(RD + "/" + (coated && m == G_KNIGHT ? "redcoat" : RIGS[m]) + ".skn"); return d[m]; }
 const Bind *skeleton(Model m, int &bones) { auto &d = rigData(m); memcpy(&bones, &d[4], 4); return reinterpret_cast<const Bind *>(&d[12]); }
-void skin(Mat, Model m, int level, const Pose *pose, float light, bool) {
+void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool) {
     auto &d = rigData(m);
     int bones, levels;
     memcpy(&bones, &d[4], 4); memcpy(&levels, &d[8], 4);
@@ -116,18 +117,20 @@ void skin(Mat, Model m, int level, const Pose *pose, float light, bool) {
                 n[in->point] += dot(unit(p.x) * float(in->nx) + unit(p.y) * float(in->ny) + unit(p.z) * float(in->nz), SUN) / 127;
             }
             for (uint32_t i = 0; i < points; ++i) { v[i].u = uv[i * 2]; v[i].v = uv[i * 2 + 1]; v[i].l = fminf((fmaxf(n[i] * .8f + .12f, 0) + .5f + .1f * n[i]) * light, 1.3f); }
-            strips(v, s, &picture(RIGS[m]));
+            strips(v, s, &picture(coated && m == G_KNIGHT ? mat == M_KNIGHT ? "redcoat" : mat == M_ARTUS ? "militia" : "continental" : RIGS[m]));
             return;
         }
         w = reinterpret_cast<const uint32_t *>(s + words);
     }
 }
 static const char *mesh(Prop p) {
-    static const char *const names[] = {"sword0", "sword1", "sword2", "axe0", "axe1", "axe2", "kite_r0", "kite_r1", "kite_r2", "kite_b0", "kite_b1", "kite_b2", "heater0", "heater1", "lance0", "lance1", "helm0", "crown0", "crown20", "crown21", "sword_r", "heater_l"};
+    static const char *const names[] = {"sword0", "sword1", "sword2", "axe0", "axe1", "axe2", "kite_r0", "kite_r1", "kite_r2", "kite_b0", "kite_b1", "kite_b2", "heater0", "heater1", "lance0", "lance1", "helm0", "helm2", "crown0", "crown20", "crown21", "sword_r", "heater_l", "shield", "brownbess0", "brownbess1", "brownbess2", "brownbess3", "brownbess_l", "brownbess_r"};
     return p >= P_SWORD ? names[p - P_SWORD] : "sword2";
 }
 void piece(Prop p, Vec at, Vec x, Vec y, Vec z, float light) {
     static std::map<int, std::vector<uint8_t>> all;
+    static const bool small = getenv("KRIEG") && *getenv("KRIEG") == '2';      // für das kleine Bild kräftiger
+    if (small && p >= P_BESS && p < P_BESS_L) { y = y * 2.6f; z = z * 1.7f; }
     auto &d = all[p];
     if (d.empty()) d = read(RD + "/" + mesh(p) + ".msh");
     if (d.empty()) { printf("fehlt: %s\n", mesh(p)); return; }
@@ -136,7 +139,10 @@ void piece(Prop p, Vec at, Vec x, Vec y, Vec z, float light) {
     std::vector<Dot> v(head[2]);
     const float *q = reinterpret_cast<const float *>(&d[24]);
     for (uint32_t i = 0; i < head[2]; ++i, q += 6) { uint32_t c; memcpy(&c, q + 5, 4); v[i] = {at + x * q[0] + y * q[1] + z * q[2], q[3], q[4], (c & 255) / 255.f * light}; }
-    strips(v, reinterpret_cast<const uint16_t *>(q), &picture(p >= P_SWORD_R ? "hands" : "things3"));
+    const uint16_t *t = reinterpret_cast<const uint16_t *>(q);
+    std::vector<uint16_t> loose;                    // einfache Netze stehen als einzelne Dreiecke da
+    if (!(head[3] >> 31)) { for (uint32_t i = 0; i < head[3]; ++i) loose.insert(loose.end(), {3, t[i * 3], t[i * 3 + 1], t[i * 3 + 2]}); loose.push_back(0); t = loose.data(); }
+    strips(v, t, &picture(p >= P_BESS && p < P_BESS_L ? "things5" : p >= P_SWORD_R ? "hands" : "things3"));
 }
 void prop(Prop p, Vec at, Vec f, Vec u, float light) { const Vec l = unit(cross(u, f)); piece(p, at, f, l, cross(f, l), light); }
 }  // namespace gfx
@@ -150,6 +156,7 @@ int main(int argc, char **argv) {
     maps[Game::ICE].load(map.data(), map.size());
     world = maps[Game::ICE];
     FILE *out = fopen(argv[3], "wb");
+    gfx::sabres = gfx::coated = getenv("KRIEG");
     for (int k = 7; k < argc; ++k) {
         char kind[16];
         float v[11] = {};
@@ -179,6 +186,7 @@ int main(int argc, char **argv) {
             if (n == "waxt") m.who = WHITLOCK;
             if (n == "mann" || n == "frau") { m.kind = Soldier::FOLK; m.woman = n == "frau"; }
             if (n == "mabon" || n == "merlin") { m.kind = Soldier::MAGE; m.ours = n == "merlin"; }
+            if (coated) { m.kind = strstr(kind, "off") ? Soldier::OFFICER : Soldier::MUSKET; m.ours = n[0] == 'b'; m.fight = strstr(kind, "k"); if (strstr(kind, "sturm")) m.group = 2; if (n[1] == 'w') m.who = WHITLOCK; }
             m.look = n.back() == '1' ? 1 : n.back() == '2' ? 2 : 0;
             drawSoldier(m, 3, Heli{});
         }

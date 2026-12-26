@@ -68,7 +68,8 @@ def _words(c, holes):
 
 
 def picture(rgba, side, kind) -> bytes:
-    """kind 0: patterns, 1: patterns with holes, 2: plain; square, the picture fills it"""
+    """kind 0: patterns, 1: patterns with holes, 2: plain; 4 more: the console adds it to what is there; square, the picture fills it"""
+    kind &= 3
     holes = kind == 1
     if holes and (rgba[..., 3] > 127).any():
         rgba = rgba.copy()

@@ -334,7 +334,67 @@ def merlin():
     return p
 
 
-PIECES = {f.__name__: f for f in (titel, nacht, flug, bucht, tal, priester, schnee, schlacht, zweikampf, stadt, sturm, mabon, merlin)}
+def nebel():
+    p = Piece(58, 40, 14)
+    f, s, c, l, w, d = p.voice(FLUTE, 84, 78, 110), p.voice(SLOW, 88, 56, 80), p.voice(CELLO, 88, 44, 70), p.voice(CONTRA, 84, 62, 60), p.voice(OOH, 50, 70, 110), p.kit(56, 110)
+    names = "Dm C Dm Am Bb F Gm A Dm Dm"
+    p.pad(s, 0, names, 4, 3, 58)
+    p.pad(w, 16, "Bb F Gm A Dm Dm", 4, 4, 44)
+    p.line(l, 0, "D2:4 C2 D2 A1 Bb1 F1 G1 A1 D2:8", 72)
+    p.line(f, 0, "-:2 D5:1.5 A5:.5 | G5:3 E5:1 | F5:1.5 E5:.5 D5:2 | C5:1 A4:3 | -:2 D5:1 F5 | A5:2.5 G5:.5 F5:1 | G5:1.5 F5:.5 D5:2 | E5:4 | D5:4 | -:4", 66)
+    p.line(c, 16, "D3:2 F3 | C3:3 A2:1 | Bb2:2 D3 | C#3:4 | D3:3 A2:1 | D3:4", 66)
+    for n in range(10):                                    # Trommeln, weit weg
+        p.beat(d, n * 4, 1, 4, {SNARE: "x.oox.oox.ooxooo" if n % 2 else "x.oox.oox.x....."}, 40)
+        p.add(d, n * 4, 1, LOW, 44)
+    return p
+
+
+def linie():
+    p = Piece(126, 80, 15)
+    s, c, h, b, l, t, k, d = p.voice(STRINGS, 98, 40, 50), p.voice(CELLO, 100, 54, 60), p.voice(HORN, 110, 76, 80), p.voice(TROMBONE, 88, 50, 60), p.voice(CONTRA, 106, 64, 40), p.voice(TAIKO, 108, 60, 70), p.voice(TIMPANI, 98, 66, 70), p.kit(96, 60)
+    names = "Gm Gm F Gm Eb Bb Cm D Gm Bb F Cm Gm Eb D D Gm F Eb D"
+    p.run(s, 0, names, 4, 3, (0, None, 0, 0, 2, 0, 3, 2), .5, 80, .5, 4)
+    roots = [{"Gm": "G1", "F": "F1", "Eb": "Eb2", "Bb": "Bb1", "Cm": "C2", "D": "D2"}[n] for n in names.split()]
+    p.line(l, 0, " ".join(f"{n}:1 {n} {n}:.5 {n} {n}:1" for n in roots), 90, .7)
+    p.line(c, 0, "G2:4 | Bb2:3 A2:1 | C3:2 A2 | G2:4 | G3:3 F3:1 | D3:4 | Eb3:2 C3 | D3:4", 84)
+    p.line(h, 32, "G4:3 D4:1 | F4:2 D4:1 F4 | A4:3 G4:1 | Eb4:2 G4 | Bb4:3 A4:1 | G4:2 Bb4 | A4:4^ | F#4:4 | D5:3 Bb4:1 | C5:2 A4 | Bb4:1.5 A4:.5 G4:2 | F#4:4", 96)
+    p.pad(b, 32, "G5 Bb5 F5 C5 G5 Eb5 D5 D5 G5 F5 Eb5 D5", 4, 2, 74, .9)
+    for n in range(20):                                    # die Marschtrommel führt
+        p.beat(d, n * 4, 1, 4, {SNARE: "x.ooxoo.x.oox.x." if n % 4 != 3 else "xoooxoooxoxoxxxx"}, 88)
+        p.line(t, n * 4, "D2:1^ -:.5 D2:.5_ D2:1^ D2:.5_ D2", 92)
+        if n % 4 == 0:
+            p.line(k, n * 4, ("G1" if roots[n] in ("G1", "Eb2") else "D2") + ":1^ -:3", 96)
+            p.add(d, n * 4, 1, CRASH, 74)
+    return p
+
+
+def marsch():
+    p = Piece(116, 96, 16)
+    f, g, h, b, s, l, k, d = p.voice(72, 104, 80, 70), p.voice(FLUTE, 84, 92, 70), p.voice(HORN, 108, 46, 80), p.voice(BRASS, 84, 60, 60), p.voice(STRINGS, 92, 36, 50), p.voice(CONTRA, 104, 64, 40), p.voice(TIMPANI, 100, 66, 70), p.kit(100, 60)
+    own = "D5:1 A5:.5 G5 F#5:1 D5 | E5:.5 F#5 G5 E5 A5:1 A4 | B4:.5 C#5 D5 E5 F#5:1 G5 | A5:.5 F#5 E5 C#5 D5:2 |"
+    end = "D5:1 A5:.5 B5 A5:1 F#5 | G5:.5 F#5 E5 D5 E5:1 A4 | B4:.5 D5 G5 F#5 E5 D5 C#5 E5 | D5:1 D5 D5:2 |"
+    doodle = "D5:.5 D5 E5 F#5 D5 F#5 E5 A4 | D5 D5 E5 F#5 D5:1 C#5 | D5:.5 D5 E5 F#5 G5 F#5 E5 D5 | C#5 A4 B4 C#5 D5:1 D5 | B4:.75 C#5:.25 B4:.5 A4 B4 C#5 D5:1 | A4:.75 B4:.25 A4:.5 G4 F#4:1 A4 | B4:.75 C#5:.25 B4:.5 A4 B4 C#5 D5 B4 | A4 D5 C#5 E5 D5:1 D5 |"
+    up = lambda t: t.replace("5:", "6:").replace("5 ", "6 ").replace("4:", "5:").replace("4 ", "5 ")
+    p.line(f, 0, own + end, 84, .8)
+    p.line(f, 32, up(doodle), 82, .75)                     # Yankee Doodle, um 1755
+    p.line(g, 32, doodle, 78, .75)
+    names = "D A G A D A G D  D D G A G D G D  Bm F#m G D Em A D D"
+    p.run(s, 0, names, 4, 3, (0, 2, 3, 2, 0, 2, 3, 2), .5, 72, .5, 4)
+    roots = [{"D": "D2", "A": "A1", "G": "G1", "Bm": "B1", "F#m": "F#1", "Em": "E2"}[n] for n in names.split()]
+    p.line(l, 0, " ".join(f"{n}:1 -:.5 {n}:.5 {n}:1 {n}" for n in roots), 90, .7)
+    p.line(h, 16, "D4:2 A4 | A4:3 G4:1 | B4:2 G4 | F#4:4", 90)
+    p.line(h, 64, "D4:2 F#4 | A4:3 C#5:1 | B4:2 D5 | A4:4 | G4:2 B4 | A4:1.5 G4:.5 E4:2 | D4:2 F#4:1 A4 | D5:3^ -:1", 98)
+    p.pad(b, 64, "Bm F#m G D Em A D D", 4, 3, 76, .9)
+    p.line(f, 64, "-:32", 60)
+    for n in range(24):
+        p.beat(d, n * 4, 1, 4, {SNARE: ("x.oox.oox.ooxooo" if n % 2 == 0 else "x.oox.oox.x.x...") if n % 8 != 7 else "xoxoxoxoxxxxxooo", KICK: "x.......x......."}, 92)
+        p.line(k, n * 4, ("D2" if roots[n] in ("D2", "B1", "F#1") else "A1") + ":1^ -:1 A1:1 -:1", 88)
+        if n % 8 == 0:
+            p.add(d, n * 4, 1, CRASH, 88)
+    return p
+
+
+PIECES = {f.__name__: f for f in (titel, nacht, flug, bucht, tal, priester, schnee, schlacht, zweikampf, stadt, sturm, mabon, merlin, nebel, linie, marsch)}
 
 
 def render(name, out, tools):

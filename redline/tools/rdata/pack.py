@@ -1,4 +1,4 @@
-"""Writes the files the console loads: tracks (RLT1) and cars (RLC2). src/data.h describes both.
+"""Writes the files the console loads: tracks (RLT1) and cars (RLC3). src/data.h describes both.
 
 (c) 2026 Pascal Papara. GPL v3.
 """
@@ -239,6 +239,37 @@ def pack_track(track: Track, closed=True) -> bytes:
 
 
 # ----------------------------------------------------------------- cars
+END = 0x8000
+
+
+def strips(tris) -> list[int]:
+    """rows of triangles in which each shares two corners with the one before; the last corner of a row has END. Which way round does not matter"""
+    tris = [tuple(map(int, t)) for t in tris if len(set(map(int, t))) == 3]
+    edges, free, out = {}, [True] * len(tris), []
+    for i, t in enumerate(tris):
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            edges.setdefault(frozenset((t[a], t[b])), []).append(i)
+
+    def follow(i, order):
+        row, used = [tris[i][k] for k in order], [i]
+        while True:
+            nxt = next((j for j in edges[frozenset(row[-2:])] if free[j] and j not in used), None)
+            if nxt is None:
+                return row, used
+            used.append(nxt)
+            row.append(next(v for v in tris[nxt] if v not in row[-2:]))
+
+    def alone(i):
+        return sum(free[j] for a, b in ((0, 1), (1, 2), (2, 0)) for j in edges[frozenset((tris[i][a], tris[i][b]))])
+    for i in sorted(range(len(tris)), key=alone):           # those with few neighbours first, or they stay alone
+        if free[i]:
+            row, used = max((follow(i, o) for o in ((0, 1, 2), (1, 2, 0), (2, 0, 1))), key=lambda x: len(x[0]))
+            for j in used:
+                free[j] = False
+            out += row[:-1] + [row[-1] | END]
+    return out
+
+
 def _mesh(m: Mesh | None):
     """corners with the same place, normal and picture are one"""
     if m is None or not len(m.tris):
@@ -251,8 +282,8 @@ def _mesh(m: Mesh | None):
     v, index = np.unique(rec.reshape(-1), return_inverse=True)
     if len(v) > 8000:
         raise ValueError("this car has too many corners")
-    t = index.reshape(-1).astype("<u2").tobytes()
-    return len(v), len(m.tris), v.tobytes() + bytes(-len(v) * 14 % 4) + t + bytes(-len(t) % 4)
+    t = np.array(strips(index.reshape(-1, 3)), "<u2").tobytes()
+    return len(v), len(t) // 2, v.tobytes() + bytes(-len(v) * 14 % 4) + t + bytes(-len(t) % 4)
 
 
 def _quiet(x, n):
@@ -288,7 +319,7 @@ def pack_car(car: Car) -> bytes:
     meshes = [car.body, car.body_low] + [w[1] for w in car.wheels[:4]] + [None] * (4 - len(car.wheels))
     centres = [w[0] for w in car.wheels[:4]] + [(0, 0, 0)] * (4 - len(car.wheels))
     span = np.ptp(car.body.verts, axis=0)
-    head = b"RLC2" + struct.pack("<3I", len(skins), skins[0][1], len(skins[0][0])) + car.name.encode("ascii", "replace")[:31].ljust(32, b"\0")
+    head = b"RLC3" + struct.pack("<3I", len(skins), skins[0][1], len(skins[0][0])) + car.name.encode("ascii", "replace")[:31].ljust(32, b"\0")
     head += struct.pack("<7f", car.mass, car.top, car.accel, car.grip, *(float(x) / 2 for x in span))
     head += np.array(centres, "<f4").tobytes()
     how = (car.drive or drive.made(car.top, car.accel, car.grip)).pack()

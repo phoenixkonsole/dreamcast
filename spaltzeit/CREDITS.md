@@ -74,6 +74,19 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Thron (Kapitel 4) | [Throne](https://sketchfab.com/3d-models/throne-090686ea4d314b789b4b47470d3057cd) | [Matt LeMoine](https://sketchfab.com/Matt_LeMoine) |
 | Kronleuchter (Kapitel 4) | [Rusted Medieval Chandelier](https://sketchfab.com/3d-models/rusted-medieval-chandelier-0b116d7adcdb4427a9a30b28f86e7051) | [matthew.baldini](https://sketchfab.com/matthew.baldini) |
 | Feuerkorb (Kapitel 4) | [Brazier](https://sketchfab.com/3d-models/brazier-0ca02f79407448a5b37bf7983927390e) | [persnetto](https://sketchfab.com/persnetto) |
+| Rotrock, Kontinentaler und Bauer (eigene Uniformfarben) (Kapitel 5) | [British Solider 3D Model *Rigged*](https://sketchfab.com/3d-models/british-solider-3d-model-rigged-e590ace38dce42899660c4c31a5076d5) | [ThrillDaWill](https://sketchfab.com/ThrillDaWill) |
+| Muskete (Kapitel 5) | [Flintlock Musket (no hands)](https://sketchfab.com/3d-models/flintlock-musket-no-hands-534ede346b2d46c18804260e0799631a) | [Andy Woodhead](https://sketchfab.com/Andywoodhead) |
+| Farmhaus (Kapitel 5) | [Farmhouse _low-poly](https://sketchfab.com/3d-models/farmhouse--low-poly-442eb96d05a24a3eb3325da990147264) | [Raphael Escamilla](https://sketchfab.com/Raffey) |
+| Scheune (Kapitel 5) | [American Old Barn](https://sketchfab.com/3d-models/american-old-barn-1d0b768a8e2449de990b3f69f94c5db6) | [andrewriddle](https://sketchfab.com/andrewriddle) |
+| Dorfhaus (Kapitel 5) | [Old house - Test](https://sketchfab.com/3d-models/old-house-test-bf729a0df9b04ea0bd8e0b2731def020) | [adamnordgren](https://sketchfab.com/adamnordgren) |
+| Kirche (Kapitel 5) | [Western church](https://sketchfab.com/3d-models/western-church-ade447109b3743eab39a92bb08a55cd0) | [adam127](https://sketchfab.com/adam127) |
+| Zaun (Kapitel 5) | [Fence](https://sketchfab.com/3d-models/fence-e9329e619f4f4deab3c110d3eef08877) | [adam127](https://sketchfab.com/adam127) |
+| Brücke (Kapitel 5) | [Wooden Bridge](https://sketchfab.com/3d-models/wooden-bridge-8fa6c9cf27f8494db2e52a8d27804eff) | [Akshat](https://sketchfab.com/shooter24994) |
+| Heuballen (Kapitel 5) | [hay bale](https://sketchfab.com/3d-models/hay-bale-4d3a767e8db5495ba26efa6441499cd7) | [GAIA](https://sketchfab.com/GAIA.) |
+| Eiche (Kapitel 5) | [Oak tree](https://sketchfab.com/3d-models/oak-tree-3dc59560f2d24345bdbe65c44636453b) | [massive-graphisme](https://sketchfab.com/greg-l) |
+| Ahorn (Kapitel 5) | [Maple tree](https://sketchfab.com/3d-models/maple-tree-4b27adcf92f644bdabf8ecc6c5bef399) | [atrodler](https://sketchfab.com/atrodler) |
+| Birke (Kapitel 5) | [Birch tree](https://sketchfab.com/3d-models/birch-tree-aa842dffd9654d33b8b91170ce83c172) | [evolveduk](https://sketchfab.com/evolveduk) |
+| Mais (Kapitel 5) | [Maize Corn Plant](https://sketchfab.com/3d-models/maize-corn-plant-5fd3b104d8104519b061469c365d4974) | [gilles.schaeck](https://sketchfab.com/gilles.schaeck) |
 
 Bezogen über [Objaverse](https://huggingface.co/datasets/allenai/objaverse),
 das die Dateien samt Lizenzangabe von Sketchfab führt.
@@ -115,5 +128,5 @@ den Instrumenten der SoundFont FluidR3 GM, Copyright © 2000-2002, 2008 Frank We
 
 DejaVu Sans Bold, [freie Lizenz](https://dejavu-fonts.github.io/License.html).
 
-Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
+Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Fahnen, Feldgeschütz, Karren, Steinmauern, Säbel, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
 Bewegungen, die übrigen Töne und das Programm sind eigene Arbeit.

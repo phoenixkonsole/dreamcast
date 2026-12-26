@@ -225,7 +225,7 @@ def write_map(file, H, ground, top, grass, rock, cast, objs, glow):
     rec["g"][..., 3] = np.rint(cast * 255)          # Alpha des Bodens trägt die Beschattung
     # Pflanzen nach Kacheln von 8 Zellen sortiert
     chunk = lambda o: int(o[2] / (8 * CELL)) * (N // 8) + int(o[1] / (8 * CELL))
-    objs.sort(key=lambda o: (chunk(o), o[0] in (2, 4, 7, 14)))       # was verdeckt, zuerst
+    objs.sort(key=lambda o: (chunk(o), o[0] in (2, 4, 7, 14, 19)))       # was verdeckt, zuerst
     first = np.zeros((N // 8) ** 2 + 1, "<u4")
     for o in objs:
         first[chunk(o) + 1] += 1
@@ -480,6 +480,7 @@ SHEET3 = {"tent3": (0, 0, 256), "catapult": (256, 0, 256), "cart": (512, 0, 256)
           "kite_b": (0, 512, 256), "helm": (256, 512, 256), "axe": (0, 768, 256), "crown": (256, 768, 128), "crown2": (384, 768, 128), "lance": (256, 896, 128), "pyre": (384, 896, 128), "rock3": (512, 768, 256)}      # Kapitel 3
 # Kapitel 4: was die Stadt nicht braucht, weicht neuen Dingen; der Rest bleibt an seinem Platz
 SHEET4 = {"treb": (0, 0, 256), "chandelier": (256, 0, 256), "trebarm": (512, 0, 256), "stall": (768, 0, 256), "haycart": (0, 256, 256), "throne": (512, 768, 256), "brazier": (384, 768, 128), "anvil": (384, 896, 128)}
+SHEET5 = {"farmhouse": (0, 0, 512), "barn": (512, 0, 512), "brownbess": (0, 512, 512), "house5": (512, 512, 256), "bridge": (512, 768, 256), "haybale": (768, 512, 128), "fence": (896, 512, 128), "church": (0, 0, 1024)}
 # dazu gemalte Felder: Banner, Holz, Schindeln, Fenster, Tor
 FLAG_BLUE, FLAG_RED, WOOD, SHINGLE, WINDOW, PORTAL = (512, 512, 256), (768, 512, 256), (768, 768, 128), (896, 768, 128), (768, 896, 128), (896, 896, 128)
 
@@ -1007,9 +1008,11 @@ def figures():
             continue
         d = f.read_bytes()
         name = f.stem[:-1] if f.stem[-1].isdigit() and f.stem != "m60" else f.stem
-        if name in SHEET or name in SHEET2 or name in SHEET3 or name in SHEET4:
-            x, y, n = {**SHEET, **SHEET2, **SHEET3, **SHEET4}[name]
+        if name in SHEET or name in SHEET2 or name in SHEET3 or name in SHEET4 or name in SHEET5:
+            x, y, n = {**SHEET, **SHEET2, **SHEET3, **SHEET4, **SHEET5}[name]
             d = bytearray(d)
+            if name == "church":
+                d[8:12] = struct.pack("<I", 18)            # eigenes Bild an der Stelle der Häuser von Camelot
             count, = struct.unpack_from("<I", d, 16)
             v = np.frombuffer(d, "<f4", count * 6, 24).reshape(-1, 6)
             e = 1.5 / n                                # Rand gegen Überlaufen in kleineren Stufen
@@ -1475,7 +1478,7 @@ def shadow_map(objs, models, H, name="shadow", wreck=WRECK, behind=None):
     Jede Pflanze wirft ihre echte Silhouette in Richtung der Sonne."""
     big, res = 2048, SIZE / 2048
     canvas = Image.new("L", (big, big), 0)
-    names = {0: "palm", 1: "tree", 3: "boulder", 5: "horsetail", 6: "giant", 7: "broadleaf", 8: "shrub", 9: "log", 11: "fir", 12: "snag", 13: "crag"}
+    names = {15: "oak", 16: "maple", 17: "birch", 18: "corn", 0: "palm", 1: "tree", 3: "boulder", 5: "horsetail", 6: "giant", 7: "broadleaf", 8: "shrub", 9: "log", 11: "fir", 12: "snag", 13: "crag"}
     stamps, turns, half = {}, 12, 26.0
     n = int(2 * half / res)
 
@@ -1721,9 +1724,36 @@ def sounds():
         np.add.at(anvil, (int(k * rate) + np.arange(len(q))) % n, ring * r.uniform(.7, 1))
     save("market", talk / np.abs(talk).max() + .16 * anvil / np.abs(anvil).max() + .05 * band(r.standard_normal(n), 100, 500), .6)
 
+    # Kapitel 5: Schwarzpulver. Erst zischt die Pfanne, dann der Schlag, danach rollt es nach
+    t = T(1.05)
+    late = np.maximum(t - .035, 0)
+    save("musketshot", .30 * band(r.standard_normal(len(t)), 1800, 5000) * np.exp(-t * 60) + (t > .035) * (r.standard_normal(len(t)) * np.exp(-late * 30) * 1.1 + band(r.standard_normal(len(t)), 45, 330) * 6 * np.exp(-late * 10) + band(r.standard_normal(len(t)), 300, 1500) * 1.1 * np.exp(-late * 6)) * np.minimum((1.05 - t) * 5, 1))
+    a = load("musketshot")
+    n = int(rate * 1.9)
+    out = np.zeros(n)
+    for k in range(26):                                  # Salve: 26 Musketen, nie ganz zugleich
+        q = np.interp(np.arange(0, len(a) - 1, r.uniform(.82, 1.25)), np.arange(len(a)), a) * r.uniform(.35, 1)
+        at = int(rate * min(abs(r.normal(.10, .12)), .5))
+        m = min(len(q), n - at)
+        out[at:at + m] += q[:m]
+    out += .4 * np.roll(band(out, 60, 900), rate // 5) + .22 * np.roll(band(out, 60, 600), rate // 2)
+    save("muskets", np.tanh(out / np.abs(out).max() * 2.4) * np.minimum((1.9 - np.arange(n) / rate) * 3, 1))
+    t = T(4.1)                                           # Laden: Papier, Pulver, Ladestock, zwei Stöße, Hahn
+    burst = lambda at, lo, hi, w, l: np.where(t > at, band(r.standard_normal(len(t)), lo, hi) * np.exp(-np.maximum(t - at, 0) * l) * w, 0)
+    rub = lambda a, b, lo, hi, w: band(r.standard_normal(len(t)), lo, hi) * np.clip((t - a) * 12, 0, 1) * np.clip((b - t) * 12, 0, 1) * w
+    ping = lambda at, f, w: np.where(t > at, np.sin(2 * np.pi * f * t) * np.exp(-np.maximum(t - at, 0) * 26) * w, 0)
+    save("ramrod", burst(.45, 1500, 5000, 1.0, 30) + rub(.75, 1.15, 2500, 5000, .22) + rub(1.35, 1.65, 1200, 3600, .8) + ping(1.62, 2350, .5) + rub(1.75, 2.05, 900, 2600, .5) + burst(2.05, 200, 1800, 1.5, 45)
+         + rub(2.2, 2.45, 900, 2600, .5) + burst(2.5, 200, 1800, 1.5, 45) + rub(2.7, 3.1, 1200, 3600, .7) + ping(3.1, 2100, .5) + burst(3.55, 900, 3800, 1.3, 70) + burst(3.72, 900, 3800, 1.6, 60))
+    t = T(2.2)
+    s = (np.sin(2 * np.pi * np.cumsum(38 + 60 * np.exp(-t * 14)) / rate) * 3.2 * np.exp(-t * 4) + r.standard_normal(len(t)) * 1.4 * np.exp(-t * 22) + band(r.standard_normal(len(t)), 30, 260) * 7 * np.exp(-t * 3.2) + band(r.standard_normal(len(t)), 200, 1200) * 1.5 * np.exp(-t * 3))
+    save("cannonshot", np.tanh(s * .8) * np.minimum((2.2 - t) * 3, 1))
+    t = T(1.1)                                           # die Kugel kommt
+    save("shell", (np.sin(2 * np.pi * np.cumsum(1150 - 520 * t / 1.1) / rate) * .5 + band(r.standard_normal(len(t)), 500, 1700)) * np.minimum(t * 3, 1) * np.minimum((1.1 - t) * 12, 1) * (.3 + t))
+    save("din5", scatter(int(rate * 5.8), (("musketshot", 34, .7, .7, 1.05, 1500), ("cannonshot", 3, 1.0, .75, .95, 700), ("shout", 9, .4, .75, 1.1, 1500), ("cheer", 3, .5, .7, .9, 1200), ("agony2", 2, .3, .8, 1.1, 1400))), .7)
+
     # Gleiche Bühne für alle: Lautheit des stärksten Augenblicks in dB, oben weich begrenzt
     for name, goal in dict(snap=-16, reload=-19, step=-20, stepstone=-19, stepsnow=-19, stomp=-17, thunk=-16, bells=-12, bowshot=-14, chant=-14, bolts=-14, tearing=-13, creak=-13,
-                           scream=-10.5, whistle=-12, agony=-11.5, agony2=-11, cut=-14, clash=-12.5).items():
+                           scream=-10.5, whistle=-12, agony=-11.5, agony2=-11, cut=-14, clash=-12.5, musketshot=-9.5, muskets=-8, ramrod=-19, cannonshot=-7, shell=-15).items():
         a = load(name)
         f = np.fft.rfftfreq(len(a), 1 / rate)
         w = np.fft.irfft(np.fft.rfft(a) * (f / (f + 200)), len(a))

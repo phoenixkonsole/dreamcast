@@ -31,6 +31,10 @@ GRIPS = {
     "m60": dict(solid=[((.13, -.05, -.05), (.45, .05, .06)), ((-.03, -.03, -.13), (.05, .03, -.035)), ((-.12, -.05, -.05), (.12, .05, .06))],
                 r=dict(at=(-.012, -.012, -.078), dir=(.92, .10, -.14), back=(-.35, -1, .05), thumb=(.3, 1, -.1), fixed={1: (14, 40, 30)}, spread={1: -10}, elbow=(-.1, -.8, -1), shoulder=(-.44, -.10, -.10)),
                 l=dict(at=(.360, .030, -.028), dir=(.72, -.62, .22), back=(-.10, .85, -.75), thumb=(.1, -1, .5), elbow=(-.2, .5, -1), shoulder=(-.30, .34, -.10))),
+    # Muskete: die Rechte am Kolbenhals, die Linke weit vorn unter dem Schaft
+    "brownbess": dict(solid=[((.18, -1, -1), (.60, 1, .03)), ((-.115, -1, -1), (-.045, 1, 0))],
+                      r=dict(at=(-.075, -.012, -.052), dir=(.93, .14, -.04), back=(-.22, -1, .10), thumb=(.1, 1, -.10), fixed={1: (18, 42, 30)}, spread={1: -10}, elbow=(-.1, -.5, -1), shoulder=(-.42, -.14, -.28)),
+                      l=dict(at=(.340, .008, -.034), dir=(.64, -.76, .12), back=(-.05, .30, -1), thumb=(.1, -1, .5), elbow=(-.2, .55, -1), shoulder=(-.34, .30, -.18))),
     # Bogen: die Linke umfasst den Griff. Die Rechte hat ihren eigenen Ursprung, die Kerbe des Pfeils an der Sehne.
     "bow": dict(solid=[((-.1, -1, -.10), (.2, 1, .02))],
                 l=dict(at=(-.012, .012, -.045), dir=(.94, -.10, .12), back=(-.20, 1, .10), thumb=(.2, -1, .1), elbow=(-.1, .6, -1), shoulder=(-.60, .10, -.16))),

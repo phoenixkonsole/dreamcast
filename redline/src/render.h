@@ -7,6 +7,8 @@ enum { V_CHASE, V_BUMPER, V_FAR, V_COCKPIT, NVIEW, V_SHOW, V_FLIGHT };        /*
 typedef struct { pvr_ptr_t mem; pvr_poly_hdr_t h; int side, kind; } Pic;
 enum { P_PHOTO, P_DASH, P_WHEEL, P_REVS, P_REVS_NIGHT, NCARPIC };          /* SHOWnn.BIN */
 enum { P_250, P_250_NIGHT, P_400, P_400_NIGHT, P_7000, P_7000_NIGHT, NDIAL };     /* DIALS.BIN */
+enum { SKY_DAY, SKY_NIGHT, SKY_RAIN, SKY_RAIN_NIGHT, SKY_MOON, NSKY };           /* SKYnn.BIN: what a car reflects, and the moon */
+extern Pic fxpic, skypic[NSKY]; extern int mirror_mode;    /* FX.BIN: star, lamp, ring, four rings on water; mirror: 0 from inside, 1 always, 2 never */
 extern Pic carpic[NCARPIC], dialpic[NDIAL]; extern int highest, game_dials;      /* highest: revs where carpic[P_REVS] ends */
 extern Model models[NCAR]; extern int stat_quads; extern const Catalog *catalog; extern float showyaw;
 static inline const TrackEntry *track_entry(int i) { return (const TrackEntry *)(catalog + 1) + i; }
@@ -26,6 +28,7 @@ void render_flight(const float *points, int n, float t);  /* t: 0..1; n 0: no mo
 int  pic_load(Pic *p, const void *data, int side, int kind);
 void pic_free(Pic *p);
 int  in_cockpit(void);
+int  mirror_on(void);
 /* overlay */
 void  picture(const Pic *p, float x0, float y0, float x1, float y1, uint32_t c);
 void  turned_picture(const Pic *p, float x, float y, float half, float angle, uint32_t c);
