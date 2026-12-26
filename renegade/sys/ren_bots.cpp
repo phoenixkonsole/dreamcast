@@ -32,8 +32,11 @@ int choose(Actor &a) {
     for (int i : order[(wave + (me % 3 == 2)) & 3]) if (match.buildings[other + i].alive) return other + i;
     return other;
 }
+}
 
-void look(Actor &a, Input &in, Vec to, float dt, float speed) {
+int botGoal(Actor &a) { return choose(a); }
+
+void botLook(Actor &a, Input &in, Vec to, float dt, float speed) {
     Vec d = to - a.eye();
     float yaw = atan2f(d.y, d.x), pitch = atan2f(d.z, flat(d));
     float most = speed * dt;
@@ -41,11 +44,12 @@ void look(Actor &a, Input &in, Vec to, float dt, float speed) {
     in.pitch = a.pitch + clamp(pitch - a.pitch, -most, most);
 }
 
-bool lined(const Actor &a, Vec to, float within) {
+bool botLined(const Actor &a, Vec to, float within) {
     Vec d = unit(to - a.eye());
     return dot(d, ahead(a.yaw, a.pitch)) > cosf(within);
 }
 
+namespace {
 void walk(Input &in, const Actor &a, Vec to) {
     Vec d = to - a.body.at;
     float l = flat(d);
@@ -53,6 +57,21 @@ void walk(Input &in, const Actor &a, Vec to) {
     float c = cosf(in.yaw), s = sinf(in.yaw);
     in.forward = (d.x * c + d.y * s) / l;
     in.side = (d.x * s - d.y * c) / l;
+}
+}
+
+namespace {
+bool engineer(const Actor &a) { return a.weapons[0] == REPAIR_GUN; }
+
+void buyRide(Actor &a) {
+    int mine = 0;
+    for (const Ride &r : match.rides) mine += r.used && !r.harvester() && r.team == a.team;
+    if (mine > match.count / 5) return;
+    // each one saves for what it wishes
+    static const int8_t wishes[2][10] = {{HUMVEE, GDI_APC, GDI_APC, MRLS, MRLS, MEDIUM_TANK, MEDIUM_TANK, MEDIUM_TANK, MEDIUM_TANK, MAMMOTH},
+                                         {BUGGY, NOD_APC, ARTILLERY, ARTILLERY, LIGHT_TANK, LIGHT_TANK, FLAMER, FLAMER, STEALTH, STEALTH}};
+    if (a.wish <= 0) a.wish = 1 + wishes[a.team][int(random01() * 10)];
+    if (rideBuy(a, a.wish - 1)) a.wish = 0;
 }
 }
 
@@ -83,9 +102,15 @@ void botThink(Actor &a, Input &in, float dt) {
             a.goal = choose(a);
             a.planTime = 40;
         }
-        // buys what it can afford after the next start
-        if (a.dead <= 0 && a.wanted < 14 && !game.soldiers[a.wanted].price && a.credits > 300)
-            a.wanted = (a.team == GDI ? 4 : 11) + int(random01() * (a.credits > 550 ? 3 : 2));
+        // one of three saves for a vehicle, the others buy a soldier for the next start
+        const bool driver = me / 2 % 3 == 1;
+        if (driver && !engineer(a) && a.credits >= 300 && gameAtHome(a)) buyRide(a);
+        if (!driver && a.dead <= 0 && a.wanted < 14 && !game.soldiers[a.wanted].price && a.credits > 300)
+{
+            int tanks = 0;                  // against those rockets help
+            for (const Ride &r : match.rides) tanks += r.used && r.driver >= 0 && r.team != a.team;
+            a.wanted = (a.team == GDI ? 4 : 11) + (random01() < tanks * .3f ? 1 : int(random01() * (a.credits > 550 ? 3 : 2)));
+        }
     }
     a.seen += dt;
     a.place = placeOf(a.body.at);
@@ -95,7 +120,7 @@ void botThink(Actor &a, Input &in, float dt) {
     Hit hit;
     // free sight, or what is in between is the terminal itself
     bool there = toConsole < 3 && (!worldRay(a.eye(), console, SOLID_SHOT, &hit) || (hit.owner == a.goal + 1 && (1 - hit.part) * toConsole < .75f));
-    bool engineer = a.weapons[0] == REPAIR_GUN;
+    const bool repairs = engineer(a);
     // now and then a whole team storms: it shoots, but does not stay
     const float phase = fmodf(match.time + a.team * 100, 200);
     const bool storm = a.plan == ATTACK && phase > 100;
@@ -108,17 +133,17 @@ void botThink(Actor &a, Input &in, float dt) {
         const Weapon &w = game.weapons[a.weapons[0]];
         Vec d = o.body.at - a.body.at;
         float far = length(d), range = a.weapons[0] == FLAMES ? 12 : a.weapons[0] == SHOTGUN ? 18 : a.weapons[0] == GRENADES ? 45 : smaller(w.range, 110);
-        if (engineer || far > range) hand = 1;
-        if (hand == 1 && !engineer && far > 40) hand = 0;
+        if (repairs || far > range) hand = 1;
+        if (hand == 1 && !repairs && far > 40) hand = 0;
         const Weapon &used = game.weapons[a.weapons[hand]];
-        Vec to = o.body.at + Vec{0, 0, o.crouched ? .7f : 1.1f} + a.aimError * (far * wrong[match.skill] * 2);
+        Vec to = aimAt(o) + a.aimError * (far * wrong[match.skill] * 2);
         if (used.speed < 120) {
             float t = far / used.speed;
             to += o.body.speed * t;
             to.z += used.gravity * 9.8f * .25f * t * t - .5f;
         }
-        look(a, in, to, dt, 5);
-        if (a.hand == hand && a.seen > slow[match.skill] && lined(a, to, .12f)) {
+        botLook(a, in, to, dt, 5);
+        if (a.hand == hand && a.seen > slow[match.skill] && botLined(a, to, .12f)) {
             a.burst -= dt;
             if (a.burst < -.6f) a.burst = .5f + random01();
             in.fire = a.burst > 0 || used.rate < 3;
@@ -126,18 +151,38 @@ void botThink(Actor &a, Input &in, float dt) {
         a.strafeTime -= dt;
         if (a.strafeTime <= 0) { a.strafeTime = .5f + random01(); a.strafe = random01() < .5f ? -1 : 1; }
     } else if (there && a.plan != DEFEND) {
-        look(a, in, console, dt, 4);
+        botLook(a, in, console, dt, 4);
         if (a.plan == ATTACK && a.clip[2] > 0) hand = 2;
-        else if (a.plan == ATTACK && engineer) hand = 1;
-        if (a.hand == hand && lined(a, console, .2f)) in.fire = true;
+        else if (a.plan == ATTACK && repairs) hand = 1;
+        if (a.hand == hand && botLined(a, console, .2f)) in.fire = true;
         return a.hand != hand && a.entering <= 0 && a.reloading <= 0 && a.ready <= 0 ? void(in.next = true) : void();
     }
     // rockets, grenades and fire also harm a building from outside
     if (a.enemy < 0 && a.plan == ATTACK && hand == 0 && toConsole < 60 && (a.weapons[0] == ROCKETS || a.weapons[0] == GRENADES || a.weapons[0] == FLAMES)) {
-        int building;
-        if (!gameAim(a, a.weapons[0] == FLAMES ? 12 : 45, building) && building == a.goal && a.hand == 0) in.fire = true;
+        int building, ride;
+        if (!gameAim(a, a.weapons[0] == FLAMES ? 12 : 45, building, ride) && ride < 0 && building == a.goal && a.hand == 0) in.fire = true;
     }
+    // an own vehicle close by: a damaged one is repaired, an empty one is taken
+    if (a.enemy < 0)
+        for (const Ride &r : match.rides) {
+            if (!r.used || r.team != a.team || r.leaving > 0 || length(r.hull.at - a.body.at) > 14) continue;
+            const bool help = repairs && r.health + r.armour < r.data().health + r.data().armour - 20;
+            if (!help && (repairs || r.driver >= 0 || r.harvester())) continue;
+            if (worldRay(a.eye(), r.middle(), SOLID_SHOT)) continue;
+            botLook(a, in, r.middle(), dt, 5);
+            const int number = int(&r - match.rides);
+            if (help) {
+                if (a.hand != 0) { in.next = a.entering <= 0 && a.reloading <= 0 && a.ready <= 0; return; }
+                in.fire = botLined(a, r.middle(), .2f);
+                if (length(r.hull.at - a.body.at) > r.hull.half + 2.5f) walk(in, a, r.hull.at);
+            } else if (rideNear(a) == number) in.use = true;
+            else walk(in, a, r.hull.at);
+            return;
+        }
     if (a.hand != hand && a.entering <= 0 && a.reloading <= 0 && a.ready <= 0) in.next = true;
+
+    // waits for the vehicle that was bought
+    if (a.enemy < 0 && match.factories[a.team].kind >= 0 && match.factories[a.team].buyer == me) return;
 
     // on the way
     if (a.place < 0) { in.forward = 1; in.jump = a.body.ground; in.yaw = a.yaw + dt * 2; return; }
@@ -148,7 +193,7 @@ void botThink(Actor &a, Input &in, float dt) {
         // shoots while walking, but stays when it is close; sideways in both cases
         bool stay = far < (storm ? 0 : 25) && a.weapons[0] != FLAMES;
         if (next >= 0 && !stay) walk(in, a, placeAt(next));
-        const Place &p = level.places[a.place];
+        const Place &p = level.nets[ON_FOOT].places[a.place];
         if (p.room >= 2 || !stay) in.side = clamp(in.side + a.strafe * .8f, -1, 1);
         if (a.weapons[0] == FLAMES || a.weapons[0] == SHOTGUN) in.forward = far > 5 ? 1 : 0;
     } else if (next >= 0 && !wait) {
@@ -157,7 +202,7 @@ void botThink(Actor &a, Input &in, float dt) {
         if (second >= 0 && flat(to - a.body.at) < .5f) to = placeAt(second);
         int further = second;
         for (int i = 0; i < 4 && further >= 0; ++i) { int k = placeNext(further, a.goal); if (k < 0) break; further = k; }
-        look(a, in, (further >= 0 ? placeAt(further) : to) + Vec{0, 0, 1.6f}, dt, 6);
+        botLook(a, in, (further >= 0 ? placeAt(further) : to) + Vec{0, 0, 1.6f}, dt, 6);
         walk(in, a, to);
     } else if (wait) {
         in.yaw = a.yaw + sinf(match.time * .7f + me) * dt;
@@ -165,7 +210,7 @@ void botThink(Actor &a, Input &in, float dt) {
         in.crouch = me % 3 == 0;
     } else {
         walk(in, a, goal.console);
-        look(a, in, console, dt, 4);
+        botLook(a, in, console, dt, 4);
     }
     // stuck?
     a.stuck += dt;

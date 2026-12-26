@@ -9,7 +9,7 @@ Game game;
 
 static_assert(sizeof(Surface) == 28 && sizeof(Vertex) == 20 && sizeof(Triangle) == 8 && sizeof(Node) == 20 && sizeof(Ways) == 16 && sizeof(Place) == 8);
 static_assert(sizeof(Model) == 36 && sizeof(Part) == 20 && sizeof(ModelVertex) == 16 && sizeof(Pivot) == 32 && sizeof(Anim) == 32 && sizeof(Track) == 8);
-static_assert(sizeof(Weapon) == 136 && sizeof(Soldier) == 48 && sizeof(BuildingData) == 76 && sizeof(Start) == 20 && sizeof(Info) == 56 && sizeof(Door) == 52);
+static_assert(sizeof(Weapon) == 136 && sizeof(Soldier) == 48 && sizeof(Vehicle) == 152 && sizeof(Work) == 16 && sizeof(BuildingData) == 76 && sizeof(Start) == 20 && sizeof(Info) == 56 && sizeof(Door) == 52);
 
 FILE *openLarge(const char *path) {
     alignas(32) static char buffer[65536];
@@ -51,12 +51,13 @@ const char *dataLoad(const char *folder) {
     if (!b.open(path)) return "game.dat is missing or broken";
     Level &l = level;
     if (!a.get("TEXI", l.textures) || !a.get("MATL", l.materials) || !a.get("SURF", l.surfaces) || !a.get("VERT", l.vertices) || !a.get("INDX", l.indexes) ||
-        !a.get("CPNT", l.corners) || !a.get("CTRI", l.triangles) || !a.get("CNOD", l.nodes) || !a.get("WAYS", l.ways) || !a.get("NODE", l.places) ||
-        !a.get("CELL", l.cells) || !a.get("GOAL", l.goals)) return "level.dat does not fit this program";
+        !a.get("CPNT", l.corners) || !a.get("CTRI", l.triangles) || !a.get("CNOD", l.nodes) || !a.get("WAYS", l.nets[0].ways) || !a.get("NODE", l.nets[0].places) ||
+        !a.get("CELL", l.nets[0].cells) || !a.get("GOAL", l.nets[0].goals) || !a.get("RWAY", l.nets[1].ways) || !a.get("RNOD", l.nets[1].places) ||
+        !a.get("RCEL", l.nets[1].cells) || !a.get("RGOA", l.nets[1].goals)) return "level.dat does not fit this program";
     Game &g = game;
     if (!b.get("TEXI", g.textures) || !b.get("MATL", g.materials) || !b.get("MODL", g.models) || !b.get("PART", g.parts) || !b.get("RUNS", g.runs) ||
         !b.get("MVRT", g.vertices) || !b.get("MIDX", g.indexes) || !b.get("TREE", g.trees) || !b.get("PIVT", g.pivots) || !b.get("ANIM", g.anims) ||
-        !b.get("TRCK", g.tracks) || !b.get("KEYS", g.keys) || !b.get("WEAP", g.weapons) || !b.get("SOLD", g.soldiers) || !b.get("MOVE", g.moves) ||
+        !b.get("TRCK", g.tracks) || !b.get("KEYS", g.keys) || !b.get("WEAP", g.weapons) || !b.get("SOLD", g.soldiers) || !b.get("RIDE", g.vehicles) || !b.get("WORK", g.works) || !b.get("MOVE", g.moves) ||
         !b.get("BLDG", g.buildings) || !b.get("SPWN", g.starts) || !b.get("ARMR", g.armour) || !b.get("INFO", g.info) || !b.get("DOOR", g.doors) ||
         !b.get("FONT", g.letters)) return "game.dat does not fit this program";
     return nullptr;

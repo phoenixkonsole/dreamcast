@@ -142,7 +142,7 @@ the demo for several players (93 MB) from the [Internet Archive](https://archive
 checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing in the installer
 is run. Converting takes about a minute.
 
-You play the map "Under" with bots; there is no network game and there are no vehicles. Tested in Flycast only,
+You play the map "Under" with bots; with vehicles to buy and drive; there is no network game. Tested in Flycast only,
 not on a real console. The full version does not work. The images contain data by Electronic Arts and are only
 for yourself. Controls and state: [renegade/README.md](../../renegade/README.md) (German).
 
@@ -357,7 +357,7 @@ Creator lädt die Mehrspieler-Demo (93 MB) aus dem [Internet Archive](https://ar
 prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du zugestimmt hast. Aus dem Installer
 wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute.
 
-Gespielt wird die Karte „Under“ mit Bots; ein Netzwerkspiel und Fahrzeuge gibt es nicht. Nur in Flycast getestet,
+Gespielt wird die Karte „Under“ mit Bots; mit Fahrzeugen zum Kaufen und Fahren; ein Netzwerkspiel gibt es nicht. Nur in Flycast getestet,
 nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und
 sind nur für dich selbst. Steuerung und Stand: [renegade/README.md](../../renegade/README.md).
 

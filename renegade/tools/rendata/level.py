@@ -257,3 +257,23 @@ def spawns(level):
                     m = matrix(own.get(2))
                     out.append((names[own.get(3, "i")], m[:, 3], math.atan2(m[1, 0], m[0, 0])))
     return out
+
+
+def works(level, rules, mct):
+    """Where vehicles are made, where harvesters unload, and the tiberium: [(place, direction)] * 5, GDI before Nod."""
+    docks, made, field = [], [], None
+    tiberium = rules.number("tiberium_field")
+    for chunk in level.dynamic:
+        for x in chunk.leaves():
+            if x.kind == 0x219044 and x.records:        # refinery: 6 = its dock; factory: 1 = what it makes
+                for number, out in ((6, docks), (1, made)):
+                    if len(x.get(number) or b"") == 48:
+                        m = matrix(x.get(number))
+                        out.append((m[:, 3], math.atan2(m[1, 0], m[0, 0])))
+        for zone in chunk.all(0x40122):
+            box = zone.find(0x3703BCBF)
+            if box is not None and any(x.kind == 0x364CA02F and x.get(2, "i") == tiberium for x in zone.leaves()):
+                field = struct.unpack("<15f", box.get(1))[9:]
+    near = lambda list_, building: min(list_, key=lambda p: np.linalg.norm(p[0] - mct[building]))
+    x, y, z, wide, _, high = field
+    return [near(made, 5), near(made, 10), near(docks, 4), near(docks, 9), (np.array([x, y, z - high]), wide)]
