@@ -117,4 +117,9 @@ ifdef WATCH
 $(OUT)/dc/sys/rt_dc.o: FLAGS += -DRT_WATCH=$(WATCH)
 $(OUT)/dc/sys/rt_dc.o: FORCE
 endif
+# DISC=1: reads as slowly as a real drive
+ifdef DISC
+$(OUT)/dc/sys/rt_dc.o: FLAGS += -DRT_DISC
+$(OUT)/dc/sys/rt_dc.o: FORCE
+endif
 FORCE:

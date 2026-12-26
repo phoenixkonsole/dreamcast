@@ -7,6 +7,7 @@ void IN_Init( void *w ) { RT_PadInit(); }
 void IN_Frame( void ) { RT_Steps(); RT_Pad( 0, 50 ); listen( 50 ); }
 void IN_Shutdown( void ) { }
 void IN_Restart( void ) { }
+int rt_discFor;
 int RT_StackFree( void ) { return 0; }
 
 /* ---- an imitation of the sound chip */
@@ -65,6 +66,11 @@ void RT_ChipPair( int left, int right, int samples, int rate, int volume ) {
 	RT_ChipPlay( 0, left, samples, CHIP_RING, rate, volume, right ? 0 : 128 );
 	if ( right ) { RT_ChipPlay( 1, right, samples, CHIP_RING, rate, volume, 255 ); }
 }
+/* no thread: read when the game waits for it, or after the next picture */
+qboolean unzReadAt( void *archive, uint64_t at, void *data, unsigned size );
+int RT_DiscRead( void *archive, int at, void *data, int size ) { return unzReadAt( archive, at, data, size ); }
+void RT_ReadSoon( void ) { }
+void RT_ReadWait( void ) { R_MovesRead(); RT_SoundRead(); }
 static void listen( int ms ) {
 	int i, c, n, start = heard;
 	for ( i = 0; soundFile && i < 22050 * ms / 1000; i++ ) {
@@ -91,4 +97,5 @@ static void listen( int ms ) {
 		fwrite( out, 4, 1, soundFile );
 	}
 	heard = start + ms;
+	RT_ReadWait();
 }

@@ -3,7 +3,10 @@
  * snd_dma.c, snd_mem.c and snd_mix.c of the engine. GPL-3.0-or-later.
  *
  * A channel plays at most 65504 samples. Longer sounds, and the music, go round and round in a small
- * ring in the memory of the chip, that RT_SoundFeed() fills; it runs in a thread of its own. */
+ * ring in the memory of the chip, that RT_SoundFeed() fills; it runs in a thread of its own.
+ *
+ * In the game nobody waits for the disc: another thread, RT_SoundRead(), reads one piece of music or
+ * one sound at a time. A sound that was not there yet starts when it is. */
 #include "../../engine/rtcw/client/client.h"
 #include "../../engine/rtcw/client/snd_local.h"
 #include "rt_local.h"
@@ -32,6 +35,10 @@ typedef struct snd_s {
 	int used;                       /* time it was played */
 	short level;                    /* number of the level that wants it */
 	byte missing, late;
+	byte noHead;                    /* nobody has looked at it, bytes is the size of the file */
+	byte ready;                     /* all of it has been read */
+	void *archive;                  /* where it is on the disc */
+	int offset, bytes;
 	byte stamp;                     /* loops: the last picture it was heard in */
 	float left, right;
 } snd_t;
@@ -65,9 +72,91 @@ static qboolean started, muted;
 static byte picture;
 static int listener;
 static vec3_t ear, axis[3];
-static byte part[BLOCK * 2] __attribute__( ( aligned( 32 ) ) );         /* the game loads with this */
+static byte part[BLOCK * 2] __attribute__( ( aligned( 32 ) ) );         /* a level is loaded with this */
 static byte carry[RING / 4 + 32] __attribute__( ( aligned( 32 ) ) );         /* the thread fills rings with this */
+extern int rt_discFor;
 int rt_soundLoads, rt_soundLate, rt_soundDropped;       /* for the log */
+
+typedef struct { char id[4]; unsigned short rate; byte channels, late; int samples, mouth, zero[4]; } head_t;
+
+/* ---- the thread that reads. The game fills in a job, the thread does it. */
+#define SECTORS 16384
+static struct {
+	volatile int state;             /* 0 = nothing to do, 1 = for the thread, 2 = done, 3 = could not be read */
+	snd_t *sound;                   /* NULL = music */
+	void *archive;
+	int offset, size, at;           /* at: where a sound goes */
+	int block, sides;               /* music: first block in the ring */
+	head_t head;
+	qboolean hasHead;               /* it is still unknown: read, too */
+} job;
+int FS_StoredPlace( const char *name, void **archive, int *offset );
+qboolean FS_StoredFile( const char *name, void **archive, int *offset );
+qboolean FS_ReadStored( void *archive, int offset, void *buffer, int len );
+static void Job_Put( int from, const byte *data, int n ) {
+	if ( job.hasHead ) {
+		if ( !from ) {
+			memcpy( &job.head, data, sizeof( head_t ) );
+			data += sizeof( head_t );
+			n -= sizeof( head_t );
+		} else {
+			from -= sizeof( head_t );
+		}
+	}
+	while ( n > 0 ) {
+		int to = job.at + from, k = n;
+		if ( !job.sound ) {         /* a block for the left side, a block for the right side */
+			int b = from / BLOCK, in = from % BLOCK;
+			k = BLOCK - in < n ? BLOCK - in : n;
+			to = tuneBase + b % job.sides * TUNE + ( job.block + b / job.sides ) % ( TUNE / BLOCK ) * BLOCK + in;
+		}
+		RT_ChipPut( to, data, k );
+		from += k;
+		data += k;
+		n -= k;
+	}
+}
+void RT_SoundRead( void ) {
+	static byte data[32 + SECTORS] __attribute__( ( aligned( 32 ) ) );
+	int skip = job.offset & 2047, at = job.offset - skip, done = 0, rest = 0;
+	if ( job.state != 1 ) {
+		return;
+	}
+	while ( done < job.size ) {         /* whole sectors; what is left of 32 bytes goes with the next */
+		int want = ( skip + job.size - done - rest + 2047 ) & ~2047, n;
+		byte *p = data + 32 + skip - rest;
+		if ( want > SECTORS ) { want = SECTORS; }
+		if ( RT_DiscRead( job.archive, at, data + 32, want ) != want ) {
+			job.state = 3;
+			return;
+		}
+		n = want - skip + rest;
+		if ( n >= job.size - done ) {
+			n = job.size - done;
+			rest = 0;
+		} else {
+			rest = n & 31;
+			n -= rest;
+		}
+		memmove( data, p, n );
+		Job_Put( done, data, n );
+		done += n;
+		memcpy( data + 32 - rest, p + n, rest );
+		at += want;
+		skip = 0;
+	}
+	job.state = 2;
+}
+static void Job_Finish( void );
+static void Job_Start( snd_t *s, void *archive, int offset, int size, qboolean hasHead ) {
+	job.hasHead = hasHead;
+	job.sound = s;
+	job.archive = archive;
+	job.offset = offset;
+	job.size = size;
+	job.state = 1;
+	RT_ReadSoon();
+}
 
 /* ---- volume */
 typedef struct { float from, to; int start, time; } fade_t;
@@ -198,10 +287,13 @@ static void Sound_Forget( snd_t *s ) {
 			break;
 		}
 	}
-	s->size = 0;
+	s->size = s->ready = 0;
 }
 static qboolean Sound_Busy( const snd_t *s ) {
 	int i;
+	if ( job.state && job.sound == s ) {
+		return qtrue;
+	}
 	for ( i = 0; i < VOICES; i++ ) {
 		if ( voices[i].sound == s ) {
 			return qtrue;
@@ -251,58 +343,117 @@ static qboolean Sound_Place( snd_t *s, int size, qboolean loading ) {
 	*( bestBefore ? &bestBefore->after : &first ) = s;
 	return qtrue;
 }
-typedef struct { char id[4]; unsigned short rate; byte channels, late; int samples, mouth, zero[4]; } head_t;
-static fileHandle_t Sound_Open( const char *name, head_t *h ) {
-	char file[MAX_QPATH];
-	fileHandle_t f;
+static struct {
+	void *archive;                          /* NULL = no music */
+	int offset;
+	char name[MAX_QPATH], loop[MAX_QPATH], queue[MAX_QPATH];
+	qboolean hasQueue, hasHead;
+	int rate, sides, blocks, block;         /* blocks of the file, the next one */
+	volatile int written;                   /* blocks that are in the ring since the start */
+	volatile unsigned heard;                /* bytes */
+	volatile int last, playing;
+	int volume, start;
+} tune;
+/* less than a second is left: before all sounds */
+static qboolean Tune_Urgent( void ) { return tune.archive && tune.written - (int)( tune.heard / BLOCK ) < 3; }
+
+static const char *File( const char *name ) {
+	static char file[MAX_QPATH];
 	Q_strncpyz( file, name, sizeof( file ) );
 	COM_DefaultExtension( file, sizeof( file ), ".wav" );
-	if ( FS_FOpenFileRead( file, &f, qtrue ) <= 0 || !f ) {
-		return 0;
-	}
-	if ( FS_Read( h, sizeof( *h ), f ) != sizeof( *h ) || memcmp( h->id, "RTSD", 4 ) ) {
-		Com_Printf( S_COLOR_YELLOW "WARNING: %s is not from this converter\n", file );
-		FS_FCloseFile( f );
-		return 0;
-	}
-	return f;
+	return file;
 }
-static qboolean Sound_Load( snd_t *s, qboolean loading ) {
-	head_t h;
-	fileHandle_t f;
-	int size, at, n;
-	if ( s->size ) {
-		return qtrue;
-	}
-	if ( s->missing || ( loading && s->late ) || !( f = Sound_Open( s->name, &h ) ) ) {
-		s->missing |= !s->late;
+/* where its samples are on the disc */
+static qboolean Sound_Open( const char *name, head_t *h, void **archive, int *offset ) {
+	const char *file = File( name );
+	*archive = NULL;
+	if ( !FS_StoredFile( file, archive, offset ) || !FS_ReadStored( *archive, *offset, h, sizeof( *h ) ) ) {
 		return qfalse;
 	}
-	s->rate = h.rate;
-	s->samples = h.samples;
-	s->mouth = h.mouth;
-	s->late = h.late;
-	s->data = ( h.mouth + 31 ) & ~31;
-	size = s->data + ( ( ( h.samples + 1 ) / 2 + 31 ) & ~31 );
-	if ( loading && s->late ) {
-		FS_FCloseFile( f );
-		return qtrue;
+	if ( memcmp( h->id, "RTSD", 4 ) ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s is not from this converter\n", file );
+		*archive = NULL;
+		return qfalse;
+	}
+	*offset += sizeof( *h );
+	return qtrue;
+}
+static void Sound_Head( snd_t *s, const head_t *h ) {
+	s->rate = h->rate;
+	s->samples = h->samples;
+	s->mouth = h->mouth;
+	s->late = h->late;
+	s->data = ( h->mouth + 31 ) & ~31;
+	s->bytes = s->data + ( ( ( h->samples + 1 ) / 2 + 31 ) & ~31 );
+}
+/* For a level that is loaded: reads it at once, if it is one of those that have to be there. */
+static void Sound_Read( snd_t *s ) {
+	head_t h;
+	int at, n;
+	if ( s->size || s->missing ) {      /* there, or on the way */
+		return;
+	}
+	if ( clc.state == CA_ACTIVE ) {     /* a script wants it now: Sound_Ready() finds out everything */
+		if ( !s->archive ) {
+			s->bytes = FS_StoredPlace( File( s->name ), &s->archive, &s->offset ) - (int)sizeof( h );
+			s->noHead = 1;
+			s->missing = s->bytes <= 0;
+		}
+		return;
+	}
+	if ( !s->archive || s->noHead ) {
+		s->noHead = 0;
+		if ( !Sound_Open( s->name, &h, &s->archive, &s->offset ) ) {
+			s->missing = 1;
+			return;
+		}
+		Sound_Head( s, &h );
+	}
+	if ( s->late ) {
+		return;
 	}
 	RT_ChipLock();
-	n = Sound_Place( s, size, loading );
+	n = Sound_Place( s, s->bytes, qtrue );
 	RT_ChipUnlock();
-	if ( n ) {
-		for ( at = 0; at < size; at += n ) {
-			n = size - at < (int)sizeof( part ) ? size - at : sizeof( part );
-			FS_Read( part, n, f );
-			RT_ChipPut( s->at + at, part, n );
-		}
-		if ( !loading ) {
-			rt_soundLoads++;
-		}
+	for ( at = 0; n && at < s->bytes; at += n ) {
+		n = s->bytes - at < (int)sizeof( part ) ? s->bytes - at : sizeof( part );
+		FS_ReadStored( s->archive, s->offset + at, part, n );
+		RT_ChipPut( s->at + at, part, n );
 	}
-	FS_FCloseFile( f );
-	return s->size != 0;
+	s->ready = s->size != 0;
+}
+/* In the game: is it there? If not, it is read as soon as the thread has time. */
+static qboolean Sound_Ready( snd_t *s ) {
+	if ( s->ready || s->missing || !s->archive || job.state || Tune_Urgent() ) {
+		return s->ready;
+	}
+	RT_ChipLock();
+	if ( Sound_Place( s, s->bytes, qfalse ) ) {
+		job.at = s->at;
+		Job_Start( s, s->archive, s->offset, s->bytes + ( s->noHead ? sizeof( head_t ) : 0 ), s->noHead );
+		rt_soundLoads++;
+	}
+	RT_ChipUnlock();
+	return qfalse;
+}
+
+/* sounds that start when they have been read */
+#define WAITING 16
+#define PATIENCE 1500           /* milliseconds; after that it would no longer fit to what happens */
+static struct { snd_t *sound; vec3_t origin; qboolean fixed; int entity, channel, flags, time; } waiting[WAITING];
+static void Wait_Add( snd_t *s, const vec3_t origin, int entity, int channel, int flags ) {
+	int i, best = 0;
+	for ( i = 0; i < WAITING && waiting[i].sound; i++ ) {
+		if ( waiting[i].time < waiting[best].time ) { best = i; }
+	}
+	i = i < WAITING ? i : best;
+	waiting[i].sound = s;
+	waiting[i].fixed = origin != NULL;
+	if ( origin ) { VectorCopy( origin, waiting[i].origin ); }
+	waiting[i].entity = entity;
+	waiting[i].channel = channel;
+	waiting[i].flags = flags;
+	waiting[i].time = RT_ChipTime();
 }
 
 /* ---- names */
@@ -335,10 +486,11 @@ static sfxHandle_t S_RT_Register( const char *name, qboolean compressed ) {
 		s->level = level;
 		s->used = 0;
 	}
-	Sound_Load( s, qtrue );
+	Sound_Read( s );
 	return s->missing ? 0 : s - sounds;
 }
 static void S_RT_BeginRegistration( void ) {
+	Job_Finish();
 	muted = qfalse;
 	level++;
 	if ( !count ) {
@@ -383,10 +535,16 @@ static void S_RT_StartSoundEx( vec3_t origin, int entity, int channel, sfxHandle
 		}
 	}
 	RT_ChipUnlock();
+	for ( i = 0; i < WAITING; i++ ) {               /* it would be the next one there */
+		if ( waiting[i].sound && waiting[i].entity == entity && waiting[i].channel == channel && channel != CHAN_AUTO ) {
+			waiting[i].sound = NULL;
+		}
+	}
 	if ( !handle ) {
 		return;
 	}
-	if ( !Sound_Load( s, qfalse ) ) {
+	if ( !Sound_Ready( s ) ) {
+		if ( !s->missing ) { Wait_Add( s, origin, entity, channel, flags ); }
 		return;
 	}
 	for ( i = 0; i < VOICES && voices[i].sound; i++ ) { }
@@ -524,7 +682,7 @@ static void S_RT_Respatialize( int entity, const vec3_t head, vec3_t view[3], in
 			int n;
 			s->stamp = 0;
 			for ( n = 0; n < VOICES && voices[n].sound; n++ ) { }
-			if ( n == VOICES || !Sound_Load( s, qfalse ) ) {
+			if ( n == VOICES || !Sound_Ready( s ) ) {
 				continue;
 			}
 			RT_ChipLock();
@@ -539,16 +697,6 @@ static void S_RT_Respatialize( int entity, const vec3_t head, vec3_t view[3], in
 }
 
 /* ---- music */
-static struct {
-	fileHandle_t file;
-	char name[MAX_QPATH], loop[MAX_QPATH], queue[MAX_QPATH];
-	qboolean hasQueue;
-	int rate, sides, blocks, block;         /* blocks of the file, the next one */
-	volatile int written;                   /* blocks that are in the ring since the start */
-	volatile unsigned heard;                /* bytes */
-	volatile int last, playing;
-	int volume, start;
-} tune;
 static void Tune_Silence( void ) {
 	RT_ChipLock();
 	if ( tune.playing ) {
@@ -558,29 +706,45 @@ static void Tune_Silence( void ) {
 	tune.playing = tune.written = tune.heard = tune.last = 0;
 	RT_ChipUnlock();
 }
+static void Tune_Head( const head_t *h ) {
+	tune.hasHead = qfalse;
+	tune.rate = h->rate;
+	tune.sides = h->channels == 2 ? 2 : 1;
+	tune.blocks = ( ( h->samples + 1 ) / 2 + BLOCK - 1 ) / BLOCK;
+}
 static qboolean Tune_Open( const char *name ) {
 	head_t h;
-	if ( tune.file ) {
-		FS_FCloseFile( tune.file );
+	int n;
+	if ( tune.archive && !Q_stricmp( name, tune.name ) ) {      /* again: everything is known */
+		tune.block = 0;
+		return qtrue;
 	}
 	Cvar_Set( "s_currentMusic", "" );
-	if ( !( tune.file = Sound_Open( name, &h ) ) ) {
+	tune.archive = NULL;
+	if ( ( n = FS_StoredPlace( File( name ), &tune.archive, &tune.offset ) ) <= (int)sizeof( h ) ) {
+		tune.archive = NULL;
 		Com_Printf( S_COLOR_YELLOW "WARNING: couldn't open music file %s\n", name );
 		return qfalse;
 	}
 	Q_strncpyz( tune.name, name, sizeof( tune.name ) );
 	Cvar_Set( "s_currentMusic", tune.loop );            /* saved games keep the music */
-	tune.rate = h.rate;
-	tune.sides = h.channels;
-	tune.blocks = ( ( h.samples + 1 ) / 2 + BLOCK - 1 ) / BLOCK;
+	tune.hasHead = qtrue;               /* until it is known: like all music of the game */
+	tune.rate = 22050;
+	tune.sides = 2;
+	tune.blocks = ( n - sizeof( h ) ) / ( 2 * BLOCK );
 	tune.block = 0;
+	if ( tune.playing || tune.blocks < 1 ) {        /* it goes on with the same ring: must be the same kind */
+		if ( Sound_Open( name, &h, &tune.archive, &tune.offset ) ) {
+			Tune_Head( &h );
+		}
+	}
 	return qtrue;
 }
 static void S_RT_StopBackgroundTrack( void ) {
-	if ( tune.file ) {
-		FS_FCloseFile( tune.file );
-		tune.file = 0;
+	if ( job.state && !job.sound ) {
+		Job_Finish();
 	}
+	tune.archive = NULL;
 	tune.hasQueue = qfalse;
 	Tune_Silence();
 }
@@ -604,7 +768,7 @@ void RT_StartMusic( const char *intro, const char *loop, int fade ) {
 	}
 	intro = intro ? intro : "";
 	loop = loop && loop[0] ? loop : intro;
-	if ( fade == -2 && tune.file ) {
+	if ( fade == -2 && tune.archive ) {
 		Q_strncpyz( tune.queue, intro, sizeof( tune.queue ) );
 		tune.hasQueue = qtrue;
 	} else {
@@ -617,18 +781,17 @@ static void S_RT_FadeStreamingSound( float to, int time, int which ) {
 		Fade_To( &tuneFade, to, time );
 	}
 }
-/* Reads ahead, one block for each side per picture (or more, if it is urgent). */
 static void Tune_Update( void ) {
 	float now = Fade_Now( &tuneFade );
-	int volume, i;
-	if ( !tune.file ) {
+	int volume, room, n;
+	if ( !tune.archive ) {
 		return;
 	}
 	if ( tune.hasQueue && now <= 0 && tuneFade.to <= 0 ) {
 		char next[MAX_QPATH];
 		Q_strncpyz( next, tune.queue, sizeof( next ) );
 		Tune_Start( next, next, 0 );
-		if ( !tune.file ) {
+		if ( !tune.archive ) {
 			return;
 		}
 		now = 1;
@@ -644,32 +807,96 @@ static void Tune_Update( void ) {
 		RT_ChipUnlock();
 	}
 	tune.volume = volume;
-	for ( i = 0; tune.written - (int)( tune.heard / BLOCK ) < TUNE / BLOCK - 1; i++ ) {
-		int side, ahead = tune.written - tune.heard / BLOCK;
-		if ( i && ahead >= 3 ) {
-			break;
+	if ( !tune.playing && tune.written >= 3 ) {
+		RT_ChipLock();
+		RT_ChipPair( tuneBase, tune.sides == 2 ? tuneBase + TUNE : 0, TUNE * 2, tune.rate, volume );
+		tune.start = RT_ChipTime();
+		tune.playing = 1;
+		RT_ChipUnlock();
+	}
+	room = TUNE / BLOCK - 1 - ( tune.written - (int)( tune.heard / BLOCK ) );
+	if ( job.state || room < 2 ) {              /* a little at a time would be many ways for the drive */
+		return;
+	}
+	if ( tune.block == tune.blocks ) {          /* what waits, or the same again */
+		if ( tune.hasQueue && tune.queue[0] ) {
+			Q_strncpyz( tune.loop, tune.queue, sizeof( tune.loop ) );
 		}
-		if ( tune.block == tune.blocks ) {      /* what waits, or the same again */
-			if ( tune.hasQueue && tune.queue[0] ) {
-				Q_strncpyz( tune.loop, tune.queue, sizeof( tune.loop ) );
+		tune.hasQueue = qfalse;
+		if ( !Tune_Open( tune.loop ) ) {
+			return;
+		}
+	}
+	n = tune.blocks - tune.block < room ? tune.blocks - tune.block : room;
+	job.block = tune.written;
+	job.sides = tune.sides;
+	job.at = 0;
+	Job_Start( NULL, tune.archive, tune.offset + tune.block * tune.sides * BLOCK, n * tune.sides * BLOCK + ( tune.hasHead ? sizeof( head_t ) : 0 ), tune.hasHead );
+	tune.block += n;
+}
+/* what the thread has done */
+static void Job_Done( void ) {
+	int i;
+	if ( job.state < 2 ) {
+		return;
+	}
+	if ( job.sound ) {
+		snd_t *s = job.sound;
+		qboolean good = job.state == 2;
+		job.state = 0;
+		if ( good && s->noHead ) {
+			good = !memcmp( job.head.id, "RTSD", 4 );
+			if ( good ) {
+				Sound_Head( s, &job.head );
+				s->offset += sizeof( head_t );
+				s->noHead = 0;
 			}
-			tune.hasQueue = qfalse;
-			if ( !Tune_Open( tune.loop ) ) {
-				return;
-			}
 		}
-		FS_Read( part, BLOCK * tune.sides, tune.file );
-		tune.block++;
-		for ( side = 0; side < tune.sides; side++ ) {
-			RT_ChipPut( tuneBase + side * TUNE + tune.written % ( TUNE / BLOCK ) * BLOCK, part + side * BLOCK, BLOCK );
-		}
-		tune.written++;
-		if ( !tune.playing && tune.written == 3 ) {
+		s->ready = good;
+		if ( !good ) {
 			RT_ChipLock();
-			RT_ChipPair( tuneBase, tune.sides == 2 ? tuneBase + TUNE : 0, TUNE * 2, tune.rate, volume );
-			tune.start = RT_ChipTime();
-			tune.playing = 1;
+			Sound_Forget( s );
 			RT_ChipUnlock();
+			s->missing = 1;
+		}
+	} else {
+		qboolean good = job.state == 2 && ( !job.hasHead || !memcmp( job.head.id, "RTSD", 4 ) );
+		RT_ChipLock();
+		if ( good && job.hasHead ) {
+			Tune_Head( &job.head );
+			tune.offset += sizeof( head_t );
+		}
+		if ( good && tune.sides == job.sides && job.block == tune.written ) {
+			tune.written += job.size / job.sides / BLOCK;
+		} else {                /* silence came between: it is needed from the start of the ring */
+			tune.block -= job.size / job.sides / BLOCK;
+			tune.archive = good ? tune.archive : NULL;
+		}
+		job.state = 0;
+		RT_ChipUnlock();
+	}
+	for ( i = 0; i < WAITING; i++ ) {
+		if ( waiting[i].sound && RT_ChipTime() - waiting[i].time > PATIENCE && waiting[i].channel != CHAN_VOICE && waiting[i].channel != CHAN_ANNOUNCER ) {
+			waiting[i].sound = NULL;
+			rt_soundDropped++;
+		}
+	}
+}
+static void Job_Finish( void ) {
+	while ( job.state == 1 ) {
+		RT_ReadWait();
+	}
+	Job_Done();
+}
+static void Wait_Update( void ) {
+	int i;
+	for ( i = 0; i < WAITING; i++ ) {
+		snd_t *s = waiting[i].sound;
+		if ( s && Sound_Ready( s ) ) {
+			waiting[i].sound = NULL;
+			S_RT_StartSoundEx( waiting[i].fixed ? waiting[i].origin : NULL, waiting[i].entity, waiting[i].channel, s - sounds, waiting[i].flags );
+		} else if ( s && s->missing ) {
+			waiting[i].sound = NULL;
 		}
 	}
 }
@@ -735,7 +962,11 @@ static void S_RT_Update( void ) {
 			}
 		}
 	}
+	Job_Done();
+	rt_discFor = 2;
 	Tune_Update();
+	rt_discFor = 0;
+	Wait_Update();
 }
 static void S_RT_ClearSoundBuffer( void ) {
 	int i;
@@ -743,6 +974,7 @@ static void S_RT_ClearSoundBuffer( void ) {
 		return;
 	}
 	S_RT_ClearLoopingSounds( qtrue );
+	memset( waiting, 0, sizeof( waiting ) );
 	RT_ChipLock();
 	for ( i = 0; i < VOICES; i++ ) {
 		Voice_Stop( &voices[i] );
@@ -786,6 +1018,7 @@ void RT_SoundLog( void ) {
 }
 static void S_RT_Shutdown( void ) {
 	S_RT_StopAllSounds();
+	Job_Finish();
 	started = qfalse;
 	count = 0;
 	first = NULL;

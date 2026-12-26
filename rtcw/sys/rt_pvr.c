@@ -8,6 +8,7 @@
 #include <malloc.h>
 #include "rt_local.h"
 void RT_SoundLog( void );
+void RT_DiscLog( void );
 #include "rt_texture.h"
 
 #ifndef RT_BLEND_KB
@@ -344,6 +345,7 @@ void RTB_EndFrame( void ) {
 					(int)( ( t - was ) / 120000 ), longest, over, rt_piecesRead, rt_piecesMs );
 			longest = over = 0;
 			RT_SoundLog();
+			RT_DiscLog();
 			was = t;
 			rt_piecesRead = rt_piecesMs = 0;
 		}

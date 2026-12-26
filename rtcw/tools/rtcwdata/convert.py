@@ -27,6 +27,7 @@ import numpy as np
 from PIL import Image
 
 from . import split
+from .order import ORDER
 
 RGB565, ARGB1555, ARGB4444 = 1, 0, 2
 
@@ -687,6 +688,23 @@ def convert_pack(source, target, jobs=None, progress=lambda done, total: None, l
             raise
 
 
+def in_order(path):
+    """Puts the files of an archive into the order in which the game reads them."""
+    place = {n: i for i, n in enumerate(ORDER)}
+    with zipfile.ZipFile(path) as src, open(path, "rb") as data, zipfile.ZipFile(path + ".new", "w") as dst:
+        files = sorted(src.infolist(), key=lambda f: f.header_offset)
+        ends = [f.header_offset for f in files[1:]] + [src.start_dir]
+        for f, end in sorted(zip(files, ends), key=lambda x: place.get(x[0].filename.lower(), len(place))):
+            data.seek(f.header_offset)
+            f.header_offset = dst.fp.tell()
+            dst.fp.write(data.read(end - data.tell()))      # as it is, not packed again
+            dst.filelist.append(f)
+            dst.NameToInfo[f.filename] = f
+        dst.start_dir = dst.fp.tell()
+        dst._didModify = True
+    os.replace(path + ".new", path)
+
+
 def _convert_pack(source, target, pool, progress, line):
     before, after, seen, bad = collections.Counter(), collections.Counter(), set(), 0
     with zipfile.ZipFile(source) as src, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as dst:
@@ -742,6 +760,7 @@ def _convert_pack(source, target, pool, progress, line):
                 seen.add(name)
                 # textures and sounds do not get smaller and would only cost time to unpack
                 dst.writestr(name, data, zipfile.ZIP_STORED if name.endswith((".rtx", ".wav", ".mdp")) else None)
+    in_order(target)
     with zipfile.ZipFile(target, "a") as dst:         # whole sectors: see the archive reader in rt_dc.c
         dst.comment = b" " * (-os.path.getsize(target) % 2048)
     return before, after, len(seen), bad

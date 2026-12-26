@@ -117,9 +117,36 @@ static struct { int archive; uint32_t at, used; } piece[PIECES];
 static uint8_t pieceData[PIECES][PIECE] __attribute__( ( aligned( 32 ) ) );
 typedef struct { int archive; uint32_t at; int bad; } archiveFile_t;
 
+/* All reading goes through here: the thread that reads music and sounds uses the disc, too.
+ * DISC=1 (make) makes an emulator as slow as a real drive: 150 ms to another place, 1 MB a second. */
+static mutex_t discLock = MUTEX_INITIALIZER;
+static int discJumps, discKB;
+static int discRead( int a, uint32_t at, void *buf, int want ) {
+	static uint32_t end;
+	static int last = -1;
+	int got = 0, n;
+	mutex_lock( &discLock );
+	n = last != a || end != at;
+	discJumps += n;
+	discKB += want / 1024;
+#ifdef RT_DISC
+	thd_sleep( ( n ? 150 : 1 ) + want / 1024 );
+#endif
+	if ( fs_seek( archive[a].f, at, SEEK_SET ) == at ) {
+		while ( got < want && ( n = fs_read( archive[a].f, (byte *)buf + got, want - got ) ) > 0 ) {
+			got += n;
+		}
+	}
+	last = a;
+	end = at + got;
+	mutex_unlock( &discLock );
+	return got;
+}
+int rt_discFor;         /* for the log: 1 movements, 2 music, 3 sounds, 0 the rest */
+static struct { int count, ms, longest; } disc[4];
 static uint8_t *archivePiece( int a, uint32_t at ) {
 	static uint32_t clock;
-	int i, old = 0, got = 0, n, want = PIECE;
+	int i, old = 0, got, want = PIECE;
 	for ( i = 0; i < PIECES; i++ ) {
 		if ( piece[i].used && piece[i].archive == a && piece[i].at == at ) {
 			piece[i].used = ++clock;
@@ -129,24 +156,35 @@ static uint8_t *archivePiece( int a, uint32_t at ) {
 			old = i;
 		}
 	}
+	uint32_t started = timer_ms_gettime64();
 	piece[old].used = 0;
 	if ( want > archive[a].size - at ) {
 		want = ( archive[a].size - at + 2047 ) & ~2047;
 	}
-	if ( fs_seek( archive[a].f, at, SEEK_SET ) != at ) {
-		return NULL;
-	}
-	while ( got < want && ( n = fs_read( archive[a].f, pieceData[old] + got, want - got ) ) > 0 ) {
-		got += n;
-	}
+	got = discRead( a, at, pieceData[old], want );
 	if ( got < want && at + got < archive[a].size ) {
 		printf( "[RT] %s: read error at %lu\n", archive[a].name, (unsigned long)at );
 		return NULL;
 	}
+	started = timer_ms_gettime64() - started;
+	disc[rt_discFor].count++;
+	disc[rt_discFor].ms += started;
+	if ( (int)started > disc[rt_discFor].longest ) { disc[rt_discFor].longest = started; }
 	piece[old].archive = a;
 	piece[old].at = at;
 	piece[old].used = ++clock;
 	return pieceData[old];
+}
+void RT_DiscLog( void ) {
+	static const char *what[4] = { "the rest", "movements", "music", "sounds" };
+	int i;
+	printf( "[RT] waited for the disc:" );
+	for ( i = 0; i < 4; i++ ) {
+		if ( disc[i].count ) { printf( " %s %d times %d ms, longest %d;", what[i], disc[i].count, disc[i].ms, disc[i].longest ); }
+	}
+	printf( " all %d jumps, %d KB\n", discJumps, discKB );
+	discJumps = discKB = 0;
+	memset( disc, 0, sizeof( disc ) );
 }
 static voidpf archiveOpen( voidpf o, const void *name, int mode ) {
 	archiveFile_t *h;
@@ -326,5 +364,26 @@ void RT_ChipSet( int ch, int volume, int pan ) {
 	order( ch, AICA_CH_CMD_UPDATE | AICA_CH_UPDATE_SET_VOL | AICA_CH_UPDATE_SET_PAN, 0, 0, 0, 0, 0, volume, pan );
 }
 void RT_ChipStop( int ch ) { order( ch, AICA_CH_CMD_STOP, 0, 0, 0, 0, 0, 0, 0 ); }
+
+/* ---- music and sounds are read while the game goes on */
+static semaphore_t readNow = SEM_INITIALIZER( 0 );
+static kthread_t *reader;
+static void *readSounds( void *p ) {
+	for ( ; ; ) {
+		sem_wait( &readNow );
+		R_MovesRead();
+		RT_SoundRead();
+	}
+	return NULL;
+}
+void RT_ReadSoon( void ) {
+	if ( !reader ) { reader = thd_create( 1, readSounds, NULL ); }
+	sem_signal( &readNow );
+}
+void RT_ReadWait( void ) { thd_sleep( 5 ); }
+int RT_DiscRead( void *zip, int at, void *data, int size ) {
+	voidpf unzStream( void *zip );
+	return discRead( ( (archiveFile_t *)unzStream( zip ) )->archive, at, data, size );
+}
 
 mode_t umask( mode_t m ) { return m; }        /* files.c asks for it, KallistiOS has none */

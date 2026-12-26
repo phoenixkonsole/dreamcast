@@ -15,3 +15,9 @@ int  RT_ChipTime( void );                      /* milliseconds */
 void RT_ChipLock( void );
 void RT_ChipUnlock( void );
 void RT_SoundFeed( void );                      /* call it every 40 ms */
+/* the disc, in whole sectors; from a thread other than that of the game, too */
+int  RT_DiscRead( void *archive, int at, void *data, int size );
+void RT_SoundRead( void );                     /* call both after RT_ReadSoon() */
+void R_MovesRead( void );
+void RT_ReadSoon( void );
+void RT_ReadWait( void );                      /* gives it time */

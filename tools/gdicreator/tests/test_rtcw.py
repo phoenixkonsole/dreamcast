@@ -138,3 +138,18 @@ def test_sounds():
         out = played(codes)
         assert out[count - 1] == out[-1] == 0
         assert np.sqrt(((out[:80000] - tone[:80000]) ** 2).mean()) < 900
+
+
+def test_order(tmp_path):
+    path = str(tmp_path / "a.pk3")
+    names = ["z/unknown.txt", convert.ORDER[5], "a/unknown.wav", convert.ORDER[2].upper()]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for n in names:
+            z.writestr(n, n.encode() * 50, zipfile.ZIP_STORED if n.endswith(".wav") else None)
+    convert.in_order(path)
+    with zipfile.ZipFile(path) as z:
+        assert z.testzip() is None
+        assert [i.filename for i in sorted(z.infolist(), key=lambda i: i.header_offset)] == [names[3], names[1], names[0], names[2]]
+        assert all(z.read(n) == n.encode() * 50 for n in names)
+        assert z.getinfo("a/unknown.wav").compress_type == zipfile.ZIP_STORED
+    assert os.listdir(tmp_path) == ["a.pk3"]

@@ -40,6 +40,20 @@ aus der Richtung, in der sie passieren. Der Tonchip hat nur 2 MB, deshalb
 bekommt 22 kHz nur, was hörbare Höhen hat, der Rest 11 oder 8. Was nicht
 hineinpasst, wird beim ersten Abspielen gelesen.
 
+### Lesen von der Disc
+
+Ein echtes Laufwerk braucht für jeden Sprung an eine andere Stelle viel länger
+als zum Lesen. Deshalb gilt:
+
+- `convert.py` legt die Dateien in der Reihenfolge ab, in der das Spiel sie
+  öffnet (`rtcwdata/order.py`), und das Verzeichnis des Archivs wird nur beim
+  Start gelesen.
+- Im Spiel liest ein eigener Thread Musik, Töne und Bewegungen. Ein Ton beginnt,
+  sobald er da ist; eine Figur behält bis dahin ihre Haltung.
+- `make -C rtcw dc DISC=1` macht das Lesen in einem Emulator so langsam wie auf
+  einem Laufwerk (150 ms je Sprung, 1 MB/s, geschätzt). Emulatoren lesen sonst
+  ohne Wartezeit, und solche Hänger fallen dort nicht auf.
+
 ### Geteilte Karten
 
 Ganz passen `escape1` und `crypt1` nicht in 16 MB. `convert.py` zerlegt sie in
