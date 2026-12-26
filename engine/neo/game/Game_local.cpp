@@ -26,6 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include "dc_rates.h"
 #include "sys/platform.h"
 #ifdef DC_HOST_ANALYSIS
 #include <malloc.h>
@@ -2440,6 +2441,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		previousTime = time;
 		msec = CalcMSec( framenum ); // dezo2/DG: recalculate each frame, see comment at CalcMSec()
 #ifdef ID_DREAMCAST_PORT
+		dcRates::ticsPerStep() = DC_TicsPerStep();
 		for ( int i = DC_TicsPerStep(); i > 1; i-- ) {
 			msec += CalcMSec( ++framenum );
 		}
