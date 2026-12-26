@@ -12,7 +12,10 @@
   additional terms. `rtcw/1ST_READ.BIN`. Source code: this repository, `engine/rtcw` and `rtcw`.
 - **Command & Conquer: Renegade**: a program of its own, GPL v3, with rules and file formats after the source
   code by Electronic Arts (GPL v3 with additional terms). `renegade/1ST_READ.BIN`. Source code: this repository, `renegade`.
-- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
+- **Dullsville Drift**: a game of its own of this project, no data of other games. `dullsville/`, with letters
+  from **DejaVu Sans** (Bitstream Vera license). The photo in the corner of the picture is included with the
+  consent of the person in it. Source code: this repository, `dullsville`.
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `dullsville/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
   **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
@@ -53,7 +56,10 @@
   Zusatzbedingungen. `rtcw/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/rtcw` und `rtcw`.
 - **Command & Conquer: Renegade**: ein eigenes Programm, GPL v3, mit Regeln und Dateiformaten nach dem Quelltext
   von Electronic Arts (GPL v3 mit Zusatzbedingungen). `renegade/1ST_READ.BIN`. Quelltext: dieses Repository, `renegade`.
-- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
+- **Dullsville Drift**: ein eigenes Spiel dieses Projekts, ohne Daten anderer Spiele. `dullsville/`, mit Buchstaben
+  aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Das Foto in der Bildecke ist mit Einwilligung der abgebildeten
+  Person enthalten. Quelltext: dieses Repository, `dullsville`.
+- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `dullsville/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
   **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**
