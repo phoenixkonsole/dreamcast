@@ -197,14 +197,14 @@ python tools/gdicreator/gdicreator.py --spearhead OUTPUT --gdi
 ### Jedi Outcast and Jedi Academy
 
 Two discs, each from the free demo for a single player: Star Wars Jedi Knight II: Jedi Outcast (70 MB, one level) and
-Star Wars Jedi Knight: Jedi Academy (196 MB, two levels). **New here: split screen for up to four players**, together or against each other.
+Star Wars Jedi Knight: Jedi Academy (196 MB, two levels). **New here: split screen for two players**, together or against each other.
 The creator downloads the demo from the Internet Archive, checks its SHA-256, shows the licence in it and goes on after you have
 accepted it. Nothing in the installer is run. Converting takes one to two minutes.
 
 The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it, and
 keep the images to yourself: they contain data by LucasArts and Raven Software.
 
-Tested in Flycast only, not on a real console. With four players it is slow, about 5 to 8 frames per second. No saved games.
+Tested in Flycast only, not on a real console. It is slow: about 13 frames per second alone, mostly 7 to 13 with two players, 5 to 6 in fights on Tatooine. No saved games.
 The full versions do not work. Controls and state: [jediknight/README.md](../../jediknight/README.md) (German).
 
 ```sh
@@ -517,14 +517,14 @@ python tools/gdicreator/gdicreator.py --spearhead ZIEL --gdi
 ### Jedi Outcast und Jedi Academy
 
 Zwei Discs, jede aus der kostenlosen Demo für einen Spieler: Star Wars Jedi Knight II: Jedi Outcast (70 MB, ein Level) und
-Star Wars Jedi Knight: Jedi Academy (196 MB, zwei Level). **Neu dabei: geteilter Bildschirm für bis zu vier Spieler**, zusammen oder gegeneinander.
+Star Wars Jedi Knight: Jedi Academy (196 MB, zwei Level). **Neu dabei: geteilter Bildschirm für zwei Spieler**, zusammen oder gegeneinander.
 Der Creator lädt die Demo aus dem Internet Archive, prüft ihre SHA-256, zeigt die Lizenz darin und macht weiter, wenn du sie
 angenommen hast. Vom Installationsprogramm wird nichts ausgeführt. Das Umwandeln dauert ein bis zwei Minuten.
 
 Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie
 annimmst, und behalte die Images für dich: Sie enthalten Daten von LucasArts und Raven Software.
 
-Nur in Flycast getestet, nicht auf einer echten Konsole. Zu viert ist es langsam, etwa 5 bis 8 Bilder pro Sekunde. Kein Speichern.
+Nur in Flycast getestet, nicht auf einer echten Konsole. Es ist langsam: allein etwa 13 Bilder pro Sekunde, zu zweit meist 7 bis 13, in Gefechten auf Tatooine 5 bis 6. Kein Speichern.
 Die Vollversionen laufen nicht. Tasten und Stand: [jediknight/README.md](../../jediknight/README.md).
 
 ```sh

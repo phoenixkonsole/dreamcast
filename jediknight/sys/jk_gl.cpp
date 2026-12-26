@@ -140,7 +140,7 @@ void glClear( GLbitfield m ) {
 	if ( !( m & GL_DEPTH_BUFFER_BIT ) || !sceneUsed ) {
 		return;
 	}
-	/* in front of what is there already, but only in this part of the screen: the views of four
+	/* in front of what is there already, but only in this part of the screen: the views of several
 	   players on top of each other are more than the depth can hold */
 	if ( scenes == 8 ) {
 		scenes--;

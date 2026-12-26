@@ -55,12 +55,12 @@ GERMAN = {
     "The whole campaign of your own copy, or the first level with the free demo. With real-time light and shadow.":
         "Die ganze Kampagne aus deiner eigenen Kopie oder der Anfang aus der kostenlosen Demo. Mit Licht und Schatten in Echtzeit.",
     "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)": "Ordner von Doom 3 oder der Demo (pak000.pk4 oder demo00.pk4)",
-    "Kyle Katarn against the Empire, for up to four": "Kyle Katarn gegen das Imperium, für bis zu vier",
-    "The level of the free demo with weapons, lightsaber and the Force. Up to four players on one screen, together or against each other.":
-        "Das Level der kostenlosen Demo mit Waffen, Lichtschwert und der Macht. Bis zu vier Spieler an einem Bildschirm, miteinander oder gegeneinander.",
-    "A student of the Force, for up to four": "Schülerin der Macht, für bis zu vier",
-    "The two levels of the free demo, Tatooine and Corellia. Up to four players on one screen, together or against each other.":
-        "Die zwei Level der kostenlosen Demo, Tatooine und Corellia. Bis zu vier Spieler an einem Bildschirm, miteinander oder gegeneinander.",
+    "Kyle Katarn against the Empire, for one or two": "Kyle Katarn gegen das Imperium, für einen oder zwei",
+    "The level of the free demo with weapons, lightsaber and the Force. One or two players on one screen, together or against each other.":
+        "Das Level der kostenlosen Demo mit Waffen, Lichtschwert und der Macht. Ein oder zwei Spieler an einem Bildschirm, miteinander oder gegeneinander.",
+    "A student of the Force, for one or two": "Schülerin der Macht, für einen oder zwei",
+    "The two levels of the free demo, Tatooine and Corellia. One or two players on one screen, together or against each other.":
+        "Die zwei Level der kostenlosen Demo, Tatooine und Corellia. Ein oder zwei Spieler an einem Bildschirm, miteinander oder gegeneinander.",
     "Folder of the demo (assets0.pk3)": "Ordner der Demo (assets0.pk3)",
     "A mission in Normandy, 1944": "Ein Einsatz in der Normandie, 1944",
     "The mission of the free demo: a village behind the front, with the soldiers, scripts and weapons of the original.":

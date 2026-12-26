@@ -1,6 +1,6 @@
-/* Players 2 to 4 at one console. The game knows one player, entity 0. The others are figures of the
- * game like its own companions, but their controllers think for them, and jk_isLocal makes the rules
- * of movement, sabers and Force treat them like player 1 (JK_WHO in q_shared.h).
+/* Player 2 at the same console. The game knows one player, entity 0. The other one is a figure of the
+ * game like its own companions, but the controller thinks for it, and jk_isLocal makes the rules
+ * of movement, sabers and Force treat it like player 1 (JK_WHO in q_shared.h).
  * Part of the game, for Jedi Outcast and Jedi Academy. GPL-2.0-or-later. */
 #include "g_local.h"
 #include "g_functions.h"
@@ -20,7 +20,7 @@ typedef struct {
 	int savedAt, diedAt, health, painAt;
 	int power, item, score;
 } local_t;
-static local_t local[4];
+static local_t local[JK_PLAYERS];
 static int nextTry, away;
 gentity_t *jk_cmdSelf;
 
@@ -181,11 +181,11 @@ static void equip( gentity_t *ent, int n ) {
 	ent->NPC->scriptFlags |= SCF_DONT_FIRE;
 	ent->NPC->aiFlags = 0;
 	{
-		static const saber_colors_t colors[4] = { SABER_BLUE, SABER_GREEN, SABER_YELLOW, SABER_ORANGE };
+		static const saber_colors_t colors[JK_PLAYERS] = { SABER_BLUE, SABER_GREEN };
 #ifdef JK2_MODE
 		ps->saberColor = colors[n];
 #else
-		static const byte tint[4][3] = { { 255, 255, 255 }, { 120, 220, 120 }, { 235, 215, 90 }, { 240, 130, 90 } };
+		static const byte tint[JK_PLAYERS][3] = { { 255, 255, 255 }, { 120, 220, 120 } };
 		ps->forcePowerRegenRate = from->forcePowerRegenRate;
 		ps->forcePowerRegenAmount = from->forcePowerRegenAmount;
 		ps->saberStylesKnown = from->saberStylesKnown;
@@ -215,8 +215,8 @@ static void spawn( int n ) {
 	gentity_t *s, *ent = NULL;
 	vec3_t org;
 	int i;
-	for ( i = 0; i < 4 && !( living( i ) && place( JK_Local( i ), NULL, org ) ); i++ );
-	if ( i == 4 || !( s = G_Spawn() ) ) {
+	for ( i = 0; i < JK_PLAYERS && !( living( i ) && place( JK_Local( i ), NULL, org ) ); i++ );
+	if ( i == JK_PLAYERS || !( s = G_Spawn() ) ) {
 		return;
 	}
 	s->classname = "NPC_spawner";
@@ -289,7 +289,7 @@ static qboolean revive( gentity_t *ent, int n ) {
 	gentity_t *near = NULL;
 	vec3_t org;
 	int i, saber = client->ps.saberEntityNum, shots;
-	for ( i = 0; i < 4 && !near; i++ ) {
+	for ( i = 0; i < JK_PLAYERS && !near; i++ ) {
 		if ( i != n && living( i ) && place( JK_Local( i ), ent, org ) ) {
 			near = JK_Local( i );
 		}
@@ -359,7 +359,7 @@ static qboolean revive( gentity_t *ent, int n ) {
 /* qtrue: back or on its way */
 static qboolean dead( gentity_t *ent, int n ) {
 	int i, others = 0;
-	for ( i = 0; i < 4; i++ ) {
+	for ( i = 0; i < JK_PLAYERS; i++ ) {
 		others += i != n && living( i );
 	}
 	if ( !local[n].diedAt ) {
@@ -421,7 +421,7 @@ void JK_SplitFrame( void ) {
 		started = qtrue;
 	}
 	jk_foes = players > 1 && JK_Versus();
-	for ( i = players; i < 4; i++ ) {
+	for ( i = players; i < JK_PLAYERS; i++ ) {
 		leave( i );
 	}
 	if ( players < 2 || !player || !player->client || !player->inuse ) {

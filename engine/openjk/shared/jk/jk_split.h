@@ -1,11 +1,12 @@
-/* Up to four players at one console. GPL-2.0-or-later. */
+/* Up to two players at one console. GPL-2.0-or-later. */
 #ifndef JK_SPLIT_H
 #define JK_SPLIT_H
+#define JK_PLAYERS 2                    /* four were possible, but far too slow */
 /* ---- jediknight/sys/jk_pad.cpp */
 enum { JK_ACT_WEAPON = 1, JK_ACT_STYLE = 2, JK_ACT_BACTA = 4, JK_ACT_PUSH = 8, JK_ACT_USEITEM = 16, JK_ACT_NEXTITEM = 32,
 	JK_ACT_PREVFORCE = 64, JK_ACT_NEXTFORCE = 128, JK_ACT_JOIN = 256 };
-extern float jk_view[4][3];             /* where players 2 to 4 look */
-int JK_Players( void );                 /* 1 to 4: what the menu says */
+extern float jk_view[JK_PLAYERS][3];    /* where player 2 looks */
+int JK_Players( void );                 /* 1 or 2: what the menu says */
 int JK_Versus( void );
 void JK_PadCmd( int n, usercmd_t *cmd );
 int JK_PadActions( int n );             /* JK_ACT_* since the last call */
@@ -15,7 +16,7 @@ void JK_Ears( int player, int players, int ent, const vec3_t origin, vec3_t axis
 
 /* ---- jk_split.cpp, in the game */
 struct gentity_s;
-struct gentity_s *JK_Local( int n );    /* player 2 to 4 (1 to 3), NULL: not there */
+struct gentity_s *JK_Local( int n );    /* player 2 is 1, NULL: not there */
 int JK_LocalPower( int n );             /* the chosen force power: index of showPowers */
 int JK_LocalItem( int n );
 int JK_Score( int n );

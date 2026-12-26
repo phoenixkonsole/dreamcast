@@ -25,11 +25,12 @@ void JK_Memory( const char *what );
 #include "jk_slow.h"
 extern int jk_piecesRead, jk_piecesMs;
 
-/* ---- the controllers: jk_pad.cpp. Up to four, player 0 is that of the game */
+/* ---- the controllers: jk_pad.cpp. Up to two, player 0 is that of the game */
 enum { PAD_A = 1, PAD_B = 2, PAD_X = 4, PAD_Y = 8, PAD_START = 16, PAD_UP = 32, PAD_DOWN = 64, PAD_LEFT = 128, PAD_RIGHT = 256,
 	PAD_L = 512, PAD_R = 1024 };
 typedef struct { int present, buttons, x, y; } jkPad_t;     /* stick: -128..127 */
-extern jkPad_t jk_pads[4];
+enum { JK_PADS = 2 };            /* as JK_PLAYERS in jk_split.h */
+extern jkPad_t jk_pads[JK_PADS], jk_padTest[JK_PADS];
 void JK_PadInit( void );
 void JK_Pad( int ms );
 

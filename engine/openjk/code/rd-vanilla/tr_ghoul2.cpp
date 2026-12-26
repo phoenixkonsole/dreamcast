@@ -842,7 +842,7 @@ static int G2_ComputeLOD( trRefEntity_t *ent, const model_t *currentModel, int l
 #ifdef JK_PORT	// the second level has half of the corners
 	if ( currentModel->numLods > 1 ) {
 		vec3_t d;
-		const float far = tr.refdef.width > 600 ? tr.refdef.height > 240 ? 400 : 250 : 110;
+		const float far = tr.refdef.height > 240 ? 400 : 250;
 		VectorSubtract( ent->e.origin, tr.viewParms.ori.origin, d );
 		return VectorLengthSquared( d ) > far * far ? currentModel->numLods - 1 : 0;
 	}
