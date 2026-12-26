@@ -3,8 +3,21 @@
 #include "moh_map.h"
 
 struct Camera { Vec eye; float yaw, pitch, roll, fov; };        // degrees, as in the engine: pitch down
-struct DrawStats { int part[4]; unsigned waited, held; int surfaces, models, movers, figures, vertices, dropped; };
+struct DrawStats { int part[4]; unsigned waited, held; int surfaces, models, movers, figures, vertices, dropped, far; };
 extern DrawStats drawStats;
+// "EXTRA=-DMOH_COMPARE=1" switches one of these off and on again every 16 pictures and prints what a picture takes both ways:
+// 1 hidden walls, 2 tiny surfaces, 4 coarse weapons in the hands, 8 fog by speed, 16 the same surfaces twice
+#ifdef MOH_COMPARE
+extern bool compareOff;
+extern unsigned compareTime[4];         // world, entities, hands, handing over
+uint64_t compareClock();
+constexpr int kCompare = MOH_COMPARE;
+#else
+constexpr bool compareOff = false;
+constexpr int kCompare = 0;
+#endif
+constexpr bool comparing(int what) { return (kCompare & what) != 0; }
+#define DRAW_USES(what) (!comparing(what) || !compareOff)
 
 // The start of the graphics chip clears the screen: "cleared" may paint it again.
 bool drawInit(const Map &map, const char *textureFile, void (*cleared)(), int players);
@@ -22,7 +35,15 @@ void drawBegin(const Map &map, const Camera &camera);
 constexpr int kAllSides = 31;
 int drawBoxSides(const int16_t *low, const int16_t *high, int sides);
 bool drawBallInside(Vec at, float radius);
+// Several players: behind walls that were already handed over with drawSurface. So the near ones should come first.
+bool drawHides();                        // this view looks for them now: only where it is worth the time
+bool drawHidden(Vec low, Vec high);
 float drawSize(Vec at, float radius);            // of a ball on the screen, in points
+// Several players: every other picture of a view may show the surfaces and models of the last one again, as long as
+// it has hardly moved. They were collected with a margin, so nothing is missing at the sides. drawAgain, right after
+// drawBegin: they are there, no need to walk through the map. drawKept: all have been handed over.
+bool drawAgain(int cluster);
+void drawKept(int cluster);
 void drawSurface(int number, int sides);
 void drawPlaced(int number, bool (*seen)(int number, Vec at, float radius));
 void drawMover(int number, const Vec axis[3], Vec origin);
@@ -37,6 +58,8 @@ void drawFigurePart(int surface, int material, int bones, const uint8_t *map, co
 extern int (*drawMark)();                // gives a number for the lowest 8 lines: 20 bits, for tools/steady.py
 // "layers" is called for every view, "over" (or nullptr) once for the whole screen. They draw with the
 // following; places on the screen count from the corner of the view.
+// How long the last picture took, in microseconds: with several players the fog comes nearer when it is too long.
+void drawPace(unsigned us);
 void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over)(), void (*handOver)());
 // a small picture in the world, corners top left, top right, bottom left, bottom right
 void drawSprite(const Sprite &s, const Vec corner[4], uint32_t argb, bool near, float closer);

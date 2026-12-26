@@ -108,15 +108,31 @@ Damit die Karten in 16 MB passen, ist für sie manches anders als bei der Missio
 - Jede Seite hat eine Figur (US-Armee, Wehrmacht). Die Waffen der Briten und
   der Russen fehlen, denn nur deren Figuren bekämen sie.
 - Der Film am Rundenende von Druckkammern mit den Offizieren fehlt.
-- Reicht der Platz für die Eckpunkte nicht, rückt der Nebel näher.
+- Reicht der Platz für die Eckpunkte nicht oder braucht ein Bild länger als
+  48 ms, rückt der Nebel näher.
+
+So wird mit mehreren Spielern Zeit gespart:
+
+- **Liste zweimal benutzen** (`drawAgain`): Hat sich eine Kamera kaum bewegt,
+  zeigt jedes zweite Bild die Wände des vorigen. Sie sind mit Rand gesammelt.
+- **Verdecktes weglassen** (`moh_hide.cpp`): Große nahe Wände kommen in ein
+  grobes Tiefenbild von 80 x 56 Zellen; was dahinter liegt, fällt weg. Das
+  kostet selbst Zeit, darum probiert jede Ansicht aus, ob es sich lohnt: auf
+  Malta oft, in den offenen Hallen von Druckkammern selten.
+- **Einfachere Waffen in den Händen** ab drei Spielern (`PARTY` in `figures.py`),
+  und Flächen unter zwei Punkten fallen weg.
+
+`EXTRA=-DMOH_COMPARE=23` schaltet das alle 16 Bilder ab und wieder an und druckt
+beide Zeiten: So sind sie vergleichbar, zwei Läufe sind es nicht. Vier Spieler:
+Druckkammern 42 bis 47 ms ohne, 31 bis 33 ms mit; Malta 28 bis 31 und 22 bis 23 ms.
 
 Flycast 2.7, vier Spieler, die von selbst umhergehen und schießen:
 
 | | Malta | Druckkammern |
 |---|---:|---:|
 | Laden | 7,0 s | 9,3 s |
-| Bilder je Sekunde | etwa 24 | etwa 17 |
-| Speicher frei | 2,8 MB | 0,5 MB |
+| Bilder je Sekunde | 23 bis 29 | 22 bis 27 |
+| Speicher frei | 3,0 MB | 0,9 MB |
 
 Noch niemand hat eine ganze Runde mit Menschen gespielt oder den Ton angehört.
 

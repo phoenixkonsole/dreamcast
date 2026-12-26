@@ -186,7 +186,7 @@ network game. The demo lies on the CD of a magazine in the
 installer (149 MB), checks its SHA-256 and shows the terms in the demo before. Nothing in the installer is run. Converting
 takes about a minute.
 
-Tested in Flycast only, not on a real console: with four players about 24 pictures per second on Malta and 17 on
+Tested in Flycast only, not on a real console: with four players 23 to 29 pictures per second on Malta and 22 to 27 on
 Druckkammern. The full version does not work. The images contain data by Electronic Arts and are only for yourself.
 Controls and state: [mohaa/README.md](../../mohaa/README.md) (German).
 
@@ -506,7 +506,7 @@ Netzwerkspiel. Die Demo liegt auf der CD einer Zeitschrift im
 Installer (149 MB), prüft seine SHA-256 und zeigt vorher die Bedingungen aus der Demo. Aus dem Installer wird nichts
 ausgeführt. Das Umwandeln dauert etwa eine Minute.
 
-Nur in Flycast getestet, nicht auf einer echten Konsole: zu viert etwa 24 Bilder pro Sekunde auf Malta und 17 auf
+Nur in Flycast getestet, nicht auf einer echten Konsole: zu viert 23 bis 29 Bilder pro Sekunde auf Malta und 22 bis 27 auf
 Druckkammern. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst.
 Steuerung und Stand: [mohaa/README.md](../../mohaa/README.md).
 
