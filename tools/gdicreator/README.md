@@ -14,6 +14,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade) | the free demo, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Redline Atlas](#redline-atlas) | none needed; tracks and cars of your own racing games if you like |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
@@ -157,6 +158,20 @@ python tools/gdicreator/gdicreator.py --mohaa OUTPUT --gdi
 
 After changes to the engine: `make -C mohaa creator`.
 
+### Redline Atlas
+
+A racing game made for this project, complete with three tracks and three cars of its own. Give it a folder or .zip with
+Need for Speed II, II SE, III or High Stakes for the PC, or with a demo of them, and their tracks and cars come along. The
+creator does not download these. Keep such discs to yourself. The import was tested with files of a demo of the third game,
+the others only with test files of our own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --redline OUTPUT --gdi
+python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
+```
+
+After changes: `make -C redline creator`.
+
 ### Dullsville Drift and SPALTZEIT
 
 Two games made for this project, a racing game and a shooter. They need no data and are finished in a second.
@@ -258,6 +273,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1) | die kostenlose Demo, der Creator lädt sie |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Redline Atlas](#redline-atlas-1) | keine nötig; auf Wunsch Strecken und Autos deiner Rennspiele |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
@@ -403,6 +419,21 @@ python tools/gdicreator/gdicreator.py --mohaa ZIEL --gdi
 ```
 
 Nach Änderungen an der Engine: `make -C mohaa creator`.
+
+### Redline Atlas
+
+Ein Rennspiel aus diesem Projekt, vollständig mit drei eigenen Strecken und Autos. Gib ihm einen Ordner oder ein .zip mit
+Need for Speed II, II SE, III oder Brennender Asphalt für den PC oder mit einer Demo davon, dann kommen deren Strecken und
+Autos dazu. Der Creator lädt sie nicht herunter. Behalte solche Discs für dich. Der Import ist mit Dateien einer Demo des
+dritten Teils getestet, die anderen nur mit eigenen Testdateien; die Disc nur in Flycast. Mehr:
+[redline/README.md](../../redline/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --redline ZIEL --gdi
+python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
+```
+
+Nach Änderungen: `make -C redline creator`.
 
 ### Dullsville Drift und SPALTZEIT
 

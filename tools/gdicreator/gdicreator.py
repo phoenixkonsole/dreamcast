@@ -15,6 +15,8 @@
     gdicreator.py --dullsville FOLDER [--gdi] [--cdi]
     gdicreator.py --spaltzeit FOLDER [--gdi] [--cdi]
                                                     disc with this free game
+    gdicreator.py --redline FOLDER [TRACKS] [--gdi] [--cdi]
+                                                    the same, with the tracks and cars in a folder or .zip of yours
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
@@ -25,7 +27,7 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("descent3", "et", "mohaa", "renegade", "rtcw"), ("dullsville", "spaltzeit")
+DEMOS, FREE = ("descent3", "et", "mohaa", "renegade", "rtcw"), ("dullsville", "redline", "spaltzeit")
 
 
 def main():

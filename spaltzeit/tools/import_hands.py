@@ -37,6 +37,11 @@ GRIPS = {
     "nock": dict(points=[(x, y, z) for x in (-.004, .004) for y in (-.004, .004) for z in (-.12, .12)] + [(x, y, z) for x in (-.03, .12) for y in (-.006, .006) for z in (-.006, .006)],
                  solid=[((-.02, -1, -1), (.02, 1, 1)), ((-.04, -1, -.01), (1, 1, .01))],
                  r=dict(at=(-.040, -.022, -.012), dir=(.96, .22, .06), back=(-.10, -1, .12), thumb=(.2, 1, -.2), fixed={0: (10, 25, 20), 1: (14, 62, 48), 2: (16, 66, 50), 3: (20, 68, 50), 4: (34, 70, 50)}, elbow=(-.5, -1, .1), shoulder=(-.42, -.30, -.10))),
+    # Schwert: Klinge nach +x, die Finger greifen nach +y um den Griff. Schild: Vorderseite +x, die Faust am Riemen
+    "sword": dict(points=[(x, .015 * np.cos(q), .013 * np.sin(q)) for x in (-.13, .02) for q in np.arange(0, 6.2, .5)], solid=[((-1, -1, -1), (1, 1, 1))],
+                  r=dict(at=(-.050, -.012, -.014), dir=(.30, .95, .05), back=(0, 0, -1), thumb=(.1, -.2, 1), elbow=(-.6, -.5, -.6), shoulder=(-.26, -.50, -.12))),
+    "heater": dict(points=[(-.075 + .012 * np.cos(q), -.10 + .013 * np.sin(q), z) for z in (-.09, .09) for q in np.arange(0, 6.2, .5)], solid=[((-1, -1, -1), (1, 1, 1))],
+                   l=dict(at=(-.060, -.085, 0), dir=(-.05, -.97, .10), back=(1, 0, .05), thumb=(-1, .2, .1), elbow=(-.2, .3, -1), shoulder=(-.20, .52, -.16))),
 }
 
 

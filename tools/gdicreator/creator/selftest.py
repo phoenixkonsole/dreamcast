@@ -52,7 +52,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import browser, build, catalog, descent3, dullsville, image, mohaa, qrx, renegade, rtcw, spaltzeit
+    from . import browser, build, catalog, descent3, dullsville, image, mohaa, qrx, redline, renegade, rtcw, spaltzeit
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -78,11 +78,12 @@ def run():
         assert all(rtcw._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         assert all(renegade._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         from rendata import convert         # with all its parts
-        assert len(convert.FILES) == 6
+        assert len(convert.FILES) == 7
         assert all(mohaa._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         from mohdata import installer, make         # with all its parts
         assert installer and os.path.getsize(make.NAMES) > 1000
         assert len(dullsville.build("", os.path.join(tmp, "own"))) == len(spaltzeit.build("", os.path.join(tmp, "own"))) == 2
+        assert len(redline.build("", os.path.join(tmp, "redline"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)
         from PIL import Image
         for e in catalog.entries():
