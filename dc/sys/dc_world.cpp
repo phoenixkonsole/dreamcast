@@ -41,9 +41,11 @@ bool DC_PreloadGui( idUserInterface *gui );
 #endif
 
 extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
-extern bool DC_TwoPlayers( void );
+extern bool DC_TwoPlayers( void );		// the screen is split
+extern bool DC_CoopGame( void );		// also during cutscenes
 #ifdef DC_TDM		// a thief works alone
 bool DC_TwoPlayers( void ) { return false; }
+bool DC_CoopGame( void ) { return false; }
 void DC_PlayerStatus( int, int status[4] ) { memset( status, 0, 4 * sizeof( int ) ); }
 int DC_TicsPerStep( void ) { return 1; }
 #endif
@@ -2287,16 +2289,134 @@ __attribute__( ( optimize( "O2" ) ) ) void SkinAngles( const short *v, int n ) {
 	}
 }
 
+// Two players see the same figures: what the first half has worked out, the
+// second one takes with one instruction per vertex. Before the division by the
+// distance the place on one screen follows from the place on the other.
+struct SkinShared { const idRenderEntityLocal *e; const SkinChunk *c; int at; bool shaded; };
+struct SkinCorner { float x, y, w; unsigned color; };
+const int		MAX_SHARED = 384;			// chunks
+const int		MAX_SHARED_CORNERS = 6144;	// 96 KB, only with two players
+SkinShared *	shared;
+SkinCorner *	sharedCorners;
+int				numShared, numSharedCorners, lastShared;
+matrix_t		toSecond __attribute__( ( aligned( 8 ) ) );
+
+// for SetupView of each half
+void ShareFigures( const idVec3 &origin ) {
+	static float first[3][3];			// row, column
+	static idVec3 from;
+	LoadMatrix( half ? from : origin, mat3_identity, 1.0f );
+	if ( half == 0 ) {
+		if ( !shared ) {
+			shared = (SkinShared *)Mem_Alloc( MAX_SHARED * sizeof( SkinShared ) );
+			sharedCorners = (SkinCorner *)Mem_Alloc16( MAX_SHARED_CORNERS * sizeof( SkinCorner ) );
+		}
+		from = origin;
+		for ( int r = 0; r < 3; r++ ) {
+			for ( int c = 0; c < 3; c++ ) {
+				first[r][c] = modelMatrix[c][r];
+			}
+		}
+		numShared = numSharedCorners = 0;
+		return;
+	}
+	lastShared = 0;
+	idMat3 inverse( first[0][0], first[0][1], first[0][2], first[1][0], first[1][1], first[1][2], first[2][0], first[2][1], first[2][2] );
+	if ( !inverse.InverseSelf() ) {
+		numShared = 0;
+	}
+	for ( int r = 0; r < 3; r++ ) {
+		for ( int c = 0; c < 3; c++ ) {
+			toSecond[c][r] = modelMatrix[0][r] * inverse[0][c] + modelMatrix[1][r] * inverse[1][c] + modelMatrix[2][r] * inverse[2][c];
+		}
+		toSecond[r][3] = 0.0f;
+		toSecond[3][r] = modelMatrix[3][r];
+	}
+	toSecond[3][3] = 1.0f;
+}
+
+const SkinShared *FindShared( const idRenderEntityLocal *e, const SkinChunk *c ) {
+	for ( int i = 0; i < numShared; i++ ) {			// mostly the next one
+		const SkinShared &s = shared[lastShared];
+		if ( s.c == c && s.e == e ) {
+			return &s;
+		}
+		lastShared = lastShared + 1 < numShared ? lastShared + 1 : 0;
+	}
+	return NULL;
+}
+
+__attribute__( ( optimize( "O2" ) ) ) void TakeShared( const SkinCorner *from, int n, float &nearest, float &farthest ) {
+	float low = 1e30f, high = -1e30f;
+	mat_load( &toSecond );
+	Out *o = work;
+	for ( ; n > 0; n--, from++, o++ ) {
+		__builtin_prefetch( from + 4 );
+		register float x __asm__( "fr0" ) = from->x;
+		register float y __asm__( "fr1" ) = from->y;
+		register float z __asm__( "fr2" ) = from->w;
+		register float w __asm__( "fr3" ) = 1.0f;
+		__asm__ __volatile__( "ftrv xmtrx, fv0" : "+f" ( x ), "+f" ( y ), "+f" ( z ), "+f" ( w ) );
+		o->x = x;
+		o->y = y;
+		o->w = z;
+		o->color = from->color;
+		low = z < low ? z : low;
+		high = z > high ? z : high;
+	}
+	nearest = low;
+	farthest = high;
+}
+
+void Share( const idRenderEntityLocal *e, const SkinChunk *c, int n, bool bright ) {
+	if ( e->parms.weaponDepthHack || e->parms.suppressSurfaceInViewID || numShared == MAX_SHARED || numSharedCorners + n > MAX_SHARED_CORNERS ) {
+		return;
+	}
+	for ( int i = numShared - 1; i >= 0 && shared[i].e == e; i-- ) {
+		if ( shared[i].c == c ) {
+			if ( bright || shared[i].shaded ) {
+				return;
+			}
+			shared[i].shaded = true;		// the second pass of a material
+			for ( int k = 0; k < n; k++ ) {
+				sharedCorners[shared[i].at + k].color = work[k].color;
+			}
+			return;
+		}
+	}
+	SkinShared &s = shared[numShared++];
+	s.e = e;
+	s.c = c;
+	s.at = numSharedCorners;
+	s.shaded = !bright;
+	SkinCorner *to = sharedCorners + s.at;
+	numSharedCorners += n;
+	for ( const Out *o = work; n > 0; n--, o++, to++ ) {
+		to->x = o->x;
+		to->y = o->y;
+		to->w = o->w;
+		to->color = o->color;
+	}
+}
+
 __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, const SkinChunk &c, const idRenderEntityLocal *e, bool bright ) {
 	TIME_PART( PART_SKIN );
 	const short *v = (const short *)( blob + c.verts );		// SkinVertex
 	const int n = Min( (int)c.numVerts, MAX_CHUNK_VERTS );
-	SetupJoints( e );
 	float nearest, farthest;
-	SkinPositions( v, (const short *)( blob + c.weights ), n, c.scale, nearest, farthest );
+	const SkinShared *known = half == 1 ? FindShared( e, &c ) : NULL;
+	if ( known ) {
+		TakeShared( sharedCorners + known->at, n, nearest, farthest );
+	} else {
+		SetupJoints( e );
+		SkinPositions( v, (const short *)( blob + c.weights ), n, c.scale, nearest, farthest );
+	}
 	statTris += c.numTris;
 	if ( farthest < NEAR_Z ) {
 		mat_load( &modelMatrix );
+		if ( half == 0 ) {
+			Share( e, &c, n, true );
+		}
 		return;				// behind the viewer
 	}
 	const float texel = 1.0f / 1024.0f;
@@ -2311,7 +2431,12 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, cons
 			work[i].color = brightColor;
 		}
 		mat_load( &modelMatrix );
+	} else if ( known && known->shaded ) {
+		mat_load( &modelMatrix );
 	} else {
+		if ( known ) {
+			SetupJoints( e );
+		}
 		SkinAngles( v, n );
 		relief = clip ? -1 : ReliefLight( blob, c, nearest );
 		if ( relief >= 0 ) {
@@ -2325,6 +2450,9 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, cons
 		} else {
 			ShadeAngles( n );
 		}
+	}
+	if ( half == 0 ) {
+		Share( e, &c, n, bright );
 	}
 	if ( anim.quads == DFRM_FLARE ) {
 		return;			// only on lamps
@@ -4292,9 +4420,10 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 		int num = *(const int *)blob;
 		const SkinChunk *c = (const SkinChunk *)( blob + 32 );
 		// The coarse version, once it is off by about a pixel. Hands and faces
-		// show it sooner than the ships.
+		// show it sooner than the ships. Two players: a third less to draw in a
+		// fight, and on half a screen hardly to be seen.
 		const int numCoarse = ( (const int *)blob )[1], numFar = ( (const int *)blob )[3];
-		const float allowed = p.weaponDepthHack ? 0.0f : CoarseBy() * ( radius > 150.0f ? 2.0f : 1.0f ) * ( center - view.origin ).LengthFast() / ( radius * view.sx );
+		const float allowed = p.weaponDepthHack ? 0.0f : CoarseBy() * ( half < 0 ? 1.0f : 2.1f ) * ( radius > 150.0f ? 2.0f : 1.0f ) * ( center - view.origin ).LengthFast() / ( radius * view.sx );
 		if ( numFar && ( (const float *)blob )[4] < allowed ) {
 			c += num + numCoarse;
 			num = numFar;
@@ -4329,7 +4458,8 @@ void DrawEntity( idRenderEntityLocal *e, int viewID ) {
 				}
 				continue;
 			}
-			figures.material = r_dcBump.GetBool() && !p.weaponDepthHack && r_dcFigureBump.GetBool() && ( figures.corners || ( figures.corners = (FigureCorner *)Mem_Alloc16( MAX_FIGURE_CORNERS * sizeof( FigureCorner ) ) ) ) && !( brokenMaterial && p.shaderParms[SHADERPARM_MODE] != 0.0f && brokenMaterial[material] >= 0 ) ? material : -1;
+			// two players: no time for the relief
+			figures.material = half < 0 && r_dcBump.GetBool() && !p.weaponDepthHack && r_dcFigureBump.GetBool() && ( figures.corners || ( figures.corners = (FigureCorner *)Mem_Alloc16( MAX_FIGURE_CORNERS * sizeof( FigureCorner ) ) ) ) && !( brokenMaterial && p.shaderParms[SHADERPARM_MODE] != 0.0f && brokenMaterial[material] >= 0 ) ? material : -1;
 			Passes( material, 1, blob, c, e, [&]( bool bright ) { DrawSkinChunk( blob, *c, e, bright ); } );
 		}
 		figures.material = -1;
@@ -6461,6 +6591,9 @@ void SetupView( const renderView_t &rv ) {
 	view.sy = ( half < 0 ? 240.0f : 480.0f ) / idMath::Tan( DEG2RAD( rv.fov_y * 0.5f ) );
 	PlanesOf( fullScreen, view.planes );
 	memcpy( clipPlanes, view.planes, sizeof( clipPlanes ) );
+	if ( half >= 0 ) {
+		ShareFigures( rv.vieworg );
+	}
 }
 
 }	// namespace
@@ -7201,12 +7334,20 @@ static void DrawUpper() {
 void DC_WorldFrame( void (*overlay)() ) {
 	const int start = Sys_Milliseconds();
 	const bool two = DC_TwoPlayers();
-	if ( two && !upper ) {
+	// kept through cutscenes: after them there may be no piece of that size
+	if ( DC_CoopGame() && !upper ) {
 		upper = AllocVideo( 640 * 240 * 2 );
-	} else if ( !two && upper ) {
+	} else if ( !DC_CoopGame() && upper ) {
 		pvr_wait_render_done();
 		pvr_mem_free( upper );
 		upper = NULL;
+		if ( shared ) {
+			Mem_Free( shared );
+			Mem_Free16( sharedCorners );
+			shared = NULL;
+			sharedCorners = NULL;
+		}
+		numShared = 0;
 	}
 #ifdef DC_FRAMESTATS
 	uint64_t startUs = 0;

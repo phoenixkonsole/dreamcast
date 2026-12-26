@@ -1334,3 +1334,24 @@ in Flycast, je 60 Bilder:
 Die Kollisionsabfragen machen hier noch rund 6 % aus. Vorausladen der Gewichte
 (`pref`) ist eingebaut, der Nutzen zeigt sich erst auf echter Hardware: Flycast
 bildet den Cache nicht ab.
+
+## Koop: beide Bildhälften teilen sich die Figuren
+
+Beide Spieler sehen oft dieselben Figuren. Was die obere Hälfte an Punkten und
+Farben berechnet, übernimmt die untere: Vor der Division durch die Tiefe folgt der
+Platz auf dem einen Bild mit einer Matrix aus dem auf dem anderen, ein `ftrv` je Punkt
+(`ShareFigures`, `TakeShared`, 96 KB, nur zu zweit belegt). Dazu gehen Figuren früher
+auf die gröbere Fassung, und das Relief auf ihnen entfällt.
+
+Mess-Build in Flycast, je 60 Bilder, Zeit pro Bild:
+
+| | vorher | nachher |
+|---|---|---|
+| `demo_mc_underground`, zwei Zombies direkt davor | 41,5 ms | 31,8 ms |
+| `demo_mars_city2`, Halle | 36,7–37,6 ms | 32,7–35,4 ms |
+
+Verworfen: die Bodensuche der Schatten für die zweite Hälfte merken (0,1 ms) und eine
+noch gröbere Karte (kein Gewinn, andere Schattierung).
+
+Das Bild der oberen Hälfte (300 KB Videospeicher) bleibt in Zwischensequenzen belegt.
+Freigegeben fand es danach im Intro keinen zusammenhängenden Platz mehr.

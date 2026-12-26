@@ -4163,6 +4163,9 @@ void idGameLocal::SetCamera( idCamera *cam ) {
 
 	// this should fix going into a cinematic when dead.. rare but happens
 	idPlayer *client = GetLocalPlayer();
+	if ( cam && Coop() && client->health <= 0 && client->Partner()->health > 0 ) {
+		client->Revive( client->Partner() );		// or the script would wait for the camera
+	}
 	if ( client->health <= 0 || client->AI_DEAD ) {
 		return;
 	}

@@ -12,6 +12,8 @@ bool DC_ToggleKeyboardMouse( bool toggle );
 int DC_MouseSpeed( bool next );
 bool DC_ToggleRumble( bool toggle );
 void DC_Rumble( float strength );		// 0..1
+void DC_RumblePlayer( float strength, int player );
+bool DC_PadConnected( int player );
 void DC_BindController( void );
 
 extern bool dc_paused;		// Session.cpp: no game frames while the pause menu is open

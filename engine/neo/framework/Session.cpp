@@ -1213,6 +1213,7 @@ void idSessionLocal::StartNewGame( const char *mapName, bool devmap ) {
 	// clear the userInfo so the player starts out with the defaults
 	mapSpawnData.userInfo[0].Clear();
 	mapSpawnData.persistentPlayerInfo[0].Clear();
+	mapSpawnData.persistentPlayerInfo[1].Clear();
 	mapSpawnData.userInfo[0] = *cvarSystem->MoveCVarsToDict( CVAR_USERINFO );
 
 	mapSpawnData.serverInfo.Clear();

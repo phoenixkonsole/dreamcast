@@ -412,6 +412,17 @@ void DC_SplitStatus() {
         int s[4];
         char line[32];
         DC_PlayerStatus(i,s);
+        int other[4];
+        DC_PlayerStatus(i^1,other);
+        if (!DC_PadConnected(i)) {
+            snprintf(line,sizeof(line),"CONNECT CONTROLLER %d",i+1);
+            text(320-6*(int)strlen(line),y+40,2,line,0xff9eddf8);
+        }
+        if (s[0] <= 0) {
+            static const char *const hint[] = { "YOU ARE DOWN", "RIGHT TRIGGER - BACK TO YOUR PARTNER" };
+            for (int k=0; k<(other[0] > 0 ? 2 : 1); ++k) text(320-6*(int)strlen(hint[k]),y+100+k*20,2,hint[k],0xffd8e8f0);
+            continue;
+        }
         rect(312,y+119,5,2,0xffd8e8f0,front); rect(323,y+119,5,2,0xffd8e8f0,front);
         rect(319,y+112,2,5,0xffd8e8f0,front); rect(319,y+123,2,5,0xffd8e8f0,front);
         snprintf(line,sizeof(line),"%d",s[0]);
