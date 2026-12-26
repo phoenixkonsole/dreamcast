@@ -10,6 +10,10 @@
 #include <string.h>
 #include "render.h"
 #include "career.h"
+#include "film.h"
+#include "lang.h"
+#include "radio.h"
+#include <dc/flashrom.h>
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
 static void music_poll(void);
@@ -31,8 +35,9 @@ static void fail(const char *why) {
 
 /* ------------------------------------------------- what the player chose */
 typedef struct { char magic[4]; uint8_t track, car, skin, mode, laps, time, reverse, view; struct { uint32_t id; float lap; } best[40];
-    uint8_t traffic, police, song, chase_car; Career career; } Save;      /* up to best[] as in the first version, RAS1 */
-static Save opt = { .magic = { 'R', 'A', 'S', '2' }, .laps = 3, .traffic = 1 };
+    uint8_t traffic, police, song, chase_car; Career career;
+    uint8_t lang, novoice, nodriver, music, effects, nodials, pad[2]; } Save;      /* up to best[] as in the first version, RAS1; up to career RAS2 */
+static Save opt = { .magic = { 'R', 'A', 'S', '3' }, .laps = 3, .traffic = 1, .music = 10, .effects = 10 };
 static int dirty, back_at = -1;                          /* back_at: the track the menus stand on */
 static uint32_t name_id(int t, int rev) { return text_id(track_entry(t)->name, rev); }
 static float *best_of(int t, int rev, int make) {
@@ -47,8 +52,9 @@ static void vmu_load(void) {
     maple_device_t *vmu = maple_enum_type(0, MAPLE_FUNC_MEMCARD); void *b = NULL; int n = 0; vmu_pkg_t p;
     if (!vmu || vmufs_read(vmu, SAVEFILE, &b, &n) < 0 || !b) return;
     if (vmu_pkg_parse(b, n, &p) == 0 && p.data_len >= (int)offsetof(Save, traffic) && !memcmp(p.data, "RAS", 3)) {
-        int old = ((const char *)p.data)[3] == '1'; if (!old && p.data_len < (int)sizeof opt) { free(b); return; }
-        memcpy(&opt, p.data, old ? offsetof(Save, traffic) : sizeof opt); opt.magic[3] = '2';
+        char v = ((const char *)p.data)[3]; int size = v == '1' ? offsetof(Save, traffic) : v == '2' ? offsetof(Save, lang) : sizeof opt; if (p.data_len < size) { free(b); return; }
+        memcpy(&opt, p.data, size); opt.magic[3] = '3'; opt.lang %= NLANG; opt.novoice &= 1; opt.nodriver &= 1; opt.nodials &= 1; if (opt.music > 10) opt.music = 10;
+        if (opt.effects > 10) opt.effects = 10;
         Career *c = &opt.career; if (c->nown > NOWN) c->nown = 0;
         if (c->sel >= c->nown) c->sel = 0;
         if (c->event >= NEVENT) c->event = 0;
@@ -101,9 +107,18 @@ static void music_play(int n) {
     uint32_t rate; memcpy(&rate, songfile + 4, 4); memcpy(&songbytes, songfile + 8, 4); if (memcmp(songfile, "RLM1", 4) || songbytes < 64) { free(songfile); songfile = NULL; return; }
     song = songfile + 32; songat = 0; song_now = n; songvol = -1; snd_stream_start_adpcm(stream, rate, 0); printf("RA song %s\n", song_entry(n)->name);
 }
+#define NLOOP 7
+static Loop *const loops[NLOOP] = { &l_engine, &l_roll, &l_skid, &l_wind, &l_siren, &l_around, &l_other };
+static void film_sound(const void *data, uint32_t bytes, uint32_t rate) {
+    static const uint8_t *film; if (stream == SND_STREAM_INVALID) return;
+    if (song) snd_stream_stop(stream);
+    if (!data && !film) return;
+    song = film = data; free(songfile); songfile = NULL; song_now = -1; songat = 0; songbytes = bytes; songvol = -1; if (data) { snd_stream_start_adpcm(stream, rate, 0); snd_stream_volume(stream, 20 * opt.music); }
+}
 static void channel(Loop *l, float pitch, int vol) {
     static int last[64]; if (l->ch < 0 || (vol <= 0 && last[l->ch & 63] <= 0)) return;
     last[l->ch & 63] = vol; if (vol < 0) vol = 0;
+    vol = vol * opt.effects / 10;
     AICA_CMDSTR_CHANNEL(tmp, cmd, chan);
     cmd->cmd = AICA_CMD_CHAN; cmd->timestamp = 0; cmd->size = AICA_CMDSTR_CHANNEL_SIZE; cmd->cmd_id = l->ch;
     chan->cmd = AICA_CH_CMD_UPDATE | AICA_CH_UPDATE_SET_FREQ | AICA_CH_UPDATE_SET_VOL; chan->freq = (int)(l->rate * pitch); chan->vol = vol > 255 ? 255 : vol; chan->pan = 128;
@@ -127,7 +142,7 @@ static void sounds_from(const char *name, sfxhnd_t *to, int *rate, int n) {
     free(f);
 }
 static void sound_init(char *ui) {
-    snd_stream_init(); const uint32_t *t = (const uint32_t *)(ui + 104); char *body = ui + 256 + 512 * 256 * 2;
+    snd_stream_init(); const uint32_t *t = (const uint32_t *)(ui + 8); char *body = ui + 128 + 224 + 512 * 512 * 2;
     for (int i = 0; i < NOWNSND; i++) { rate_of[i] = SND_RATE; if ((snd[i] = snd_sfx_load_raw_buf(body + t[2 * i], t[2 * i + 1], SND_RATE, 16, 1)) == SFXHND_INVALID) { printf("RA sound %d failed\n", i); snd[i] = 0; } }
     sounds_from("SOUNDS.BIN", snd, rate_of, NSND);
     loop_set(&l_engine, snd[SND_ENGINE], SND_RATE); loop_set(&l_other, snd[SND_ENGINE], SND_RATE); loop_set(&l_skid, snd[SND_SKID], rate_of[SND_SKID]); loop_set(&l_wind, snd[SND_WIND], rate_of[SND_WIND]); loop_set(&l_siren, snd[SND_SIREN], rate_of[SND_SIREN]);
@@ -147,7 +162,28 @@ static void sound_for(int car, int track) {              /* what belongs to this
         snprintf(b, sizeof b, "AMB%02d.BIN", track); sounds_from(b, snd, rate_of, NSND); if (snd[SND_AROUND]) loop_set(&l_around, snd[SND_AROUND], rate_of[SND_AROUND]);
     }
 }
-static void play(int s, int vol) { if (snd[s]) snd_sfx_play(snd[s], vol, 128); }
+static void play(int s, int vol) { if (snd[s]) snd_sfx_play(snd[s], vol * opt.effects / 10, 128); }
+/* one spoken line after the other; each comes from the main memory when its turn is */
+static char *speech; static uint32_t nspeech; static sfxhnd_t voice; static float voice_left; static int voices_said;
+static void speech_load(void) {
+    size_t size; speech = load_if("SPEECH.BIN", &size, 0); if (!speech) return;
+    memcpy(&nspeech, speech + 4, 4); const SpeechRec *r = (const SpeechRec *)(speech + 8); int bad = size < 8 || memcmp(speech, "RLV1", 4) || nspeech > 2000 || 8 + nspeech * sizeof *r > size;
+    for (uint32_t i = 0; !bad && i < nspeech; i++) bad = r[i].at & 3 || r[i].at > size || r[i].bytes > size - r[i].at || r[i].bytes > 32760 || r[i].rate < 4000;
+    if (bad) { free(speech); speech = NULL; nspeech = 0; }
+    printf("RA %d spoken lines\n", (int)nspeech);
+}
+static void speak(float dt) {
+    if (voice && (voice_left -= dt) > 0) return;
+    if (voice) { snd_sfx_unload(voice); voice = 0; }
+    int l = radio_take(), many = 0, k; if (l < 0 || !speech || opt.novoice || !opt.effects) return;
+    const SpeechRec *r = (const SpeechRec *)(speech + 8), *first = NULL; for (uint32_t i = 0; i < nspeech; i++) if (r[i].line == l) { if (!many++) first = &r[i]; }
+    if (!many) return;
+    k = (int)((uint32_t)timer_us_gettime64() / 64 % many); voice = snd_sfx_load_raw_buf(speech + first[k].at, first[k].bytes, first[k].rate, 4, 1); if (voice == SFXHND_INVALID) { voice = 0; return; }
+    voice_left = first[k].bytes * 2.0f / first[k].rate + .12f; snd_sfx_play(voice, 250 * opt.effects / 10, 128); voices_said++;
+#ifdef RA_TOUR
+    printf("RA says %d (%d)\n", l, k);
+#endif
+}
 static void sound_frame(void) {
     static const struct { uint16_t e; uint8_t s, vol; } map[] = { { E_CRASH, SND_CRASH, 140 }, { E_THUD, SND_THUD, 150 }, { E_GO, SND_GO, 220 }, { E_LAP, SND_LAP, 200 }, { E_OUT, SND_LAP, 170 }, { E_COP, SND_RADIO, 200 }, { E_COIN, SND_COIN, 200 }, { E_MENU, SND_MENU, 170 } };
     for (unsigned i = 0; i < sizeof map / sizeof *map; i++) if ((g.events & map[i].e) && !(g.attract && map[i].e != E_MENU && map[i].e != E_COIN)) play(map[i].s, map[i].vol);
@@ -164,7 +200,7 @@ static void sound_frame(void) {
     channel(&l_other, 0.42f + 1.2f * rpm, near < 60 ? (int)(70 * (1 - near / 60)) : 0);
     channel(&l_siren, 1, cop < 220 ? (int)((g.mode == M_PATROL ? 55 : 130) * (1 - cop / 220)) : 0);
     channel(&l_around, 1, on && !g.attract ? 60 : 0);
-    int want = g.state == S_PAUSE ? 60 : on ? 105 : 160;
+    int want = (g.state == S_PAUSE ? 60 : on ? voice ? 70 : 105 : 160) * opt.music / 10;
     if (stream != SND_STREAM_INVALID && song) { if (want != songvol) snd_stream_volume(stream, songvol = want); snd_stream_poll(stream); }
 }
 
@@ -188,8 +224,31 @@ static void read_input(Input *in) {
 
 /* ------------------------------------------------------------- loading */
 static const char *loading_what = "";
-static void loading(void) { center(320, 200, 1.1f, 0xffffffff, loading_what); center(320, 246, .6f, 0xffffb830, "LOADING"); }
+static Pic title;
+static void loading(void) { if (carpic[P_PHOTO].mem) { picture(&carpic[P_PHOTO], 0, 0, 640, 480, 0xffffffff); box(0, 380, 640, 480, 0x00000000, 0xe0000000); text(24, 420, .8f, 0xffffffff, "%s", loading_what); text(616 - text_width(.6f, "LOADING"), 426, .6f, 0xffffb830, "LOADING"); return; } center(320, 200, 1.1f, 0xffffffff, loading_what); center(320, 246, .6f, 0xffffb830, "LOADING"); }
 static void show_loading(const char *what) { loading_what = what; for (int i = 0; i < 3; i++) { pvr_wait_ready(); render_frame(loading, 0, 0); music_poll(); } pvr_wait_ready(); pvr_wait_render_done(); }
+static void show_title(void) { picture(&title, 0, 0, 640, 480, 0xffffffff); }
+static char *card; static const char *sheet[NLANG];       /* SHOWnn.BIN of the car: the file stays for its data sheet */
+static int pics_from(char *f, size_t size, Pic *to, int n) {
+    const PicHead *h = (const PicHead *)f; const PicRec *r = (const PicRec *)(h + 1); if (size < sizeof *h || memcmp(h->magic, "RLP1", 4) || h->npic > 16 || sizeof *h + h->npic * sizeof *r > size || h->text > size || h->textbytes > size - h->text || (h->textbytes && f[h->text + h->textbytes - 1])) return -1;
+    for (int i = 0; i < n; i++) {
+        if (i >= (int)h->npic || !r[i].side) { pic_free(&to[i]); continue; }
+        uint32_t s = r[i].side, need = r[i].kind == 2 ? s * s * 2 : 2048 + s * s / 4; if (s < 8 || s > 512 || s & (s - 1) || r[i].kind > 2 || r[i].at & 31 || r[i].at > size || need > size - r[i].at || pic_load(&to[i], f + r[i].at, s, r[i].kind)) pic_free(&to[i]);
+    }
+    return 0;
+}
+static int shown_car = -1, flight_now; static float *flights_; static uint32_t nflight; static const float *flight_pts[12]; static int flight_n[12]; static float flight_s[12];
+static void show_for(int car) {                          /* photo, dashboard and data sheet of this car */
+    if (car == shown_car) return;
+    char b[24]; size_t size; shown_car = car; pvr_wait_ready(); pvr_wait_render_done(); free(card); sheet[0] = sheet[1] = NULL; snprintf(b, sizeof b, "SHOW%02d.BIN", car); card = car < 0 ? NULL : load_if(b, &size, 0);
+    if (!card || pics_from(card, size, carpic, NCARPIC)) { for (int i = 0; i < NCARPIC; i++) pic_free(&carpic[i]); free(card); card = NULL; return; }
+    const PicHead *h = (const PicHead *)card; highest = h->revs; const char *t = card + h->text, *e = t + h->textbytes; if (t < e && *t) { sheet[0] = t; t += strlen(t) + 1; sheet[1] = t < e && *t ? t : sheet[0]; }
+}
+static void flights_for(int track) {                     /* of the camera before the start */
+    char b[24]; size_t size; snprintf(b, sizeof b, "CAM%02d.BIN", track); free(flights_); nflight = 0; flights_ = load_if(b, &size, 0); if (!flights_) return;
+    const uint32_t *w = (const uint32_t *)flights_; size_t at; if (size < 8 || memcmp(w, "RLK1", 4) || w[1] > 12 || (at = 8 + 8 * w[1]) > size) return;
+    for (uint32_t i = 0; i < w[1]; i++) { uint32_t n = w[2 + 2 * i]; if (n < 2 || n > 5000 || at + n * 24 > size) return; flight_n[i] = n; flight_s[i] = clampf(((const float *)flights_)[3 + 2 * i], 1, 12); flight_pts[i] = (const float *)((const char *)flights_ + at); at += n * 24; nflight = i + 1; }
+}
 static uint8_t *trackfile;
 static int use_track(int n) {
     if (back_at == n && trackfile) return 1;
@@ -197,7 +256,7 @@ static int use_track(int n) {
     size_t size; uint8_t *f = load(track_entry(n)->file, &size);
     if (!f) return 0;
     if (track_check(f, size) || render_track(f) < 0) { printf("RA track %d refused\n", n); render_drop_track(); free(f); return 0; }
-    trackfile = f; back_at = n; g.track = n;
+    trackfile = f; back_at = n; g.track = n; flights_for(n);
     printf("RA track %s: %d KB, %d nodes, %d blocks, %d textures, texture memory free: %d KB\n", trk->name, (int)size / 1024, nnode, (int)trk->nblock, (int)trk->ntex, (int)pvr_mem_available() / 1024);
     return 1;
 }
@@ -217,6 +276,7 @@ static const Owned *my_car(int *n) {                     /* the car chosen in th
     return NULL;                                         /* none of them is on this disc */
 }
 static Spec spec_of(const CarEntry *e, int slot) { const CarHead *h = models[slot].h; return (Spec){ e->mass, e->top, e->accel, e->grip, h ? h->half[2] * 2 : 4.4f, h ? fminf(h->half[0] * 2, 2.6f) : 1.8f, h ? &h->phys : NULL }; }
+static int flying; static float fly_t;
 /* starts a race; attract: the console drives behind the menus */
 static void begin(int attract) {
     static Spec s[NCAR]; static int model[NCAR], skin[NCAR]; int mode = book >= 0 && !attract ? ev.mode : opt.mode, n = !attract && (mode == M_TRIAL || mode == M_GETAWAY) ? 1 : !attract && mode == M_PATROL ? 1 + NOFFENDER : attract == 2 ? 1 : NRACER, mine = opt.car;
@@ -240,7 +300,9 @@ static void begin(int attract) {
     my_spec = s[0];
     if (g.traffic && mode != M_TRIAL && catalog->ncivil) for (int i = CIVIL; i < CIVIL + (g.traffic > 1 ? NCIVIL : 3); i++) { const CarEntry *e = civil_entry(roll(catalog->ncivil)); if (held[i] && roll(3)) e = held[i]; int k = held[i] == e ? held_skin[i] : roll(4); use_model(i, e, k); s[i] = spec_of(e, i); }
     if (g.police && mode != M_TRIAL && mode != M_PATROL && catalog->npolice) for (int i = COP; i < NCAR; i++) { const CarEntry *e = police_entry((i - COP) % catalog->npolice); use_model(i, e, 0); s[i] = spec_of(e, i); s[i].top = fmaxf(e->top, s[0].top * 1.04f); s[i].accel = fmaxf(e->accel, s[0].accel); }
-    render_reset(); game_start(s, model, skin, n); g.view = attract ? V_FAR : opt.view; won = 0; paid = 0; medal = 0;
+    if (attract != 1) show_for(duty ? -1 : mine);
+    render_reset(); game_start(s, model, skin, n); radio_reset(); flying = 0; g.view = attract ? V_FAR : opt.view == V_COCKPIT && !carpic[P_DASH].mem ? V_BUMPER : opt.view; won = 0;
+    if (!attract && nflight) { flight_now = (flight_now + 1) % nflight; flying = 1; fly_t = 0; } paid = 0; medal = 0;
     if (!attract) {
         sound_for(duty ? -1 : mine, g.track); int many = catalog->nsong, hunted = mode == M_GETAWAY || mode == M_PATROL; static int next = 1;
         if (opt.song) music_play(opt.song - 1); else if (many > 2) { if (++next >= many) next = 2; music_play(next); } else music_play(hunted && many > 1 ? 1 : 0);
@@ -252,16 +314,18 @@ static void begin(int attract) {
 #define PALE 0xffc0c8d0
 #define GOLD 0xffffb830
 static const char *const mode_name[] = { "RACE", "KNOCKOUT", "TIME TRIAL", "GETAWAY", "PATROL" }, *const mode_text[] = { "Six cars, first over the line wins", "The last car of every lap is out", "Alone against the clock and your ghost", "The police is after you. Stay free, earn points", "You are the police. Stop four speeders in time" };
-static const char *const traffic_name[] = { "NONE", "LIGHT", "HEAVY" }, *const up_name[] = { "ENGINE", "TYRES", "GEARS" };
+static const char *const traffic_name[] = { "NONE", "SOME", "HEAVY" }, *const up_name[] = { "ENGINE", "TYRES", "GEARS" };
 static const uint32_t medal_colour[] = { 0xff505860, 0xffc87838, 0xffc8d0d8, 0xffffc830 }; static const char *const medal_name[] = { "NO MEDAL", "BRONZE", "SILVER", "GOLD" };
-enum { S_MAIN = 20, S_BOOK, S_GARAGE };
+enum { S_MAIN = 20, S_BOOK, S_GARAGE, S_OPTIONS };
+static int data_sheet, film_pick; static int play_film(int n);
 static const char *const time_name[] = { "DAY", "DUSK", "NIGHT" };
 static float menu_t; static int pick, menu;              /* menu: S_TITLE, S_TRACK, S_CAR, S_SETUP */
 static void frame_box(const char *title, const char *help) {
     box(0, 0, 640, 66, 0xd0101620, 0x90101620); line(0, 66, 640, 66, 2, GOLD); text(32, 16, .95f, 0xffffffff, "%s", title);
     box(0, 438, 640, 480, 0x90101620, 0xe0101620); text(32, 446, .5f, PALE, "%s", help);
 }
-static void bar(float x, float y, const char *name, float k) { text(x, y, .5f, PALE, "%s", name); box(x + 130, y + 6, x + 300, y + 14, 0x80303840, 0x80303840); box(x + 130, y + 6, x + 130 + 170 * clampf(k, .03f, 1), y + 14, GOLD, 0xffff7020); }
+static void fit(float x, float y, float size, float room, uint32_t c, const char *s) { float w = text_width(size, s); if (w > room) { y += 20 * size * (1 - room / w); size *= room / w; } text(x, y, size, c, "%s", s); }
+static void bar(float x, float y, const char *name, float k) { fit(x, y, .5f, 124, PALE, name); box(x + 130, y + 6, x + 300, y + 14, 0x80303840, 0x80303840); box(x + 130, y + 6, x + 130 + 170 * clampf(k, .03f, 1), y + 14, GOLD, 0xffff7020); }
 static int garage_car, garage_row;
 static void draw_book(void) {
     const Career *c = &opt.career; char b[48]; int n = c->event, ch = n / PERCHAPTER, points = career_points(c), open = points >= career_need(ch); Event e = career_event(n, catalog->ntrack);
@@ -283,8 +347,8 @@ static void draw_garage(void) {
     sprintf(b, "%d", (int)c->money); text(610 - text_width(.7f, b), 20, .7f, 0xff80e0a0, "%s", b);
     box(0, 276, 640, 438, 0x40101620, 0xd0101620); text(32, 286, 1.0f, 0xffffffff, "%s", e->name); text(32, 324, .45f, PALE, "%d of %d", garage_car + 1, (int)catalog->ncar);
     Spec s = o >= 0 ? career_spec(e, &c->own[o]) : (Spec){ e->mass, e->top, e->accel, e->grip, 0, 0 };
-    text(32, 350, .45f, PALE, "TOP SPEED"); box(150, 358, 290, 366, 0x80303840, 0x80303840); box(150, 358, 150 + 140 * clampf((s.top - 40) / 60, .03f, 1), 366, GOLD, 0xffff7020);
-    text(32, 376, .45f, PALE, "POWER"); box(150, 384, 290, 392, 0x80303840, 0x80303840); box(150, 384, 150 + 140 * clampf((s.accel - 3) / 8, .03f, 1), 392, GOLD, 0xffff7020);
+    fit(32, 350, .45f, 112, PALE, "TOP SPEED"); box(150, 358, 290, 366, 0x80303840, 0x80303840); box(150, 358, 150 + 140 * clampf((s.top - 40) / 60, .03f, 1), 366, GOLD, 0xffff7020);
+    fit(32, 376, .45f, 112, PALE, "POWER"); box(150, 384, 290, 392, 0x80303840, 0x80303840); box(150, 384, 150 + 140 * clampf((s.accel - 3) / 8, .03f, 1), 392, GOLD, 0xffff7020);
     text(32, 402, .45f, PALE, "GRIP"); box(150, 410, 290, 418, 0x80303840, 0x80303840); box(150, 410, 150 + 140 * clampf((s.grip - .7f) / .6f, .03f, 1), 418, GOLD, 0xffff7020);
     if (o < 0) { if (c->nown) sprintf(b, "%d", car_price(e)); else strcpy(b, "FREE"); text(350, 330, .6f, PALE, c->nown ? "PRICE" : "YOUR FIRST CAR"); text(350, 360, 1.1f, c->nown && (int)c->money < car_price(e) ? 0xffff7060 : 0xff80e0a0, "%s", b); return; }
     for (int i = 0; i < 1 + NUP; i++) {
@@ -294,6 +358,20 @@ static void draw_garage(void) {
         for (int k = 0; k < 3; k++) box(452 + k * 20, y + 8, 468 + k * 20, y + 22, k < l ? GOLD : 0x80505860, k < l ? 0xffff7020 : 0x80505860);
         if (p) sprintf(b, "%d", p); else strcpy(b, "FULL"); text(616 - text_width(.5f, b), y + 2, .5f, p && (int)c->money < p ? 0xffff7060 : 0xffffffff, "%s", b);
     }
+}
+static void draw_sheet(void) {
+    const char *t = sheet[lang]; int n = 0; if (carpic[P_PHOTO].mem) picture(&carpic[P_PHOTO], 0, 0, 640, 480, 0xff585c68); frame_box("DATA SHEET", "B back    left and right: car"); box(24, 84, 616, 424, 0xa0101620, 0xa0101620);
+    while (*t && n < 16) {
+        char b[80]; const char *e = strchr(t, '\n'); int l = e ? (int)(e - t) : (int)strlen(t); if (l > 79) l = 79;
+        memcpy(b, t, l); b[l] = 0; char *v = strchr(b, '\t'); if (v) *v++ = 0; else v = b;
+        if (!n) text(40, 90, .8f, GOLD, "%s", b); else { float y = 106 + n * 21; text(40, y, .46f, PALE, "%s", b); text(300, y, .48f, 0xffffffff, "%s", v); }
+        n++; if (!e) break; t = e + 1;
+    }
+}
+static void draw_options(void) {
+    char m[8], e[8]; int nf = catalog->nfilm; frame_box("OPTIONS", "A change    B back"); box(80, 90, 560, 420, 0xc0101620, 0xc0101620); snprintf(m, sizeof m, "%d", opt.music); snprintf(e, sizeof e, "%d", opt.effects); const char *none = "NOT ON THIS DISC";
+    const char *name[] = { "LANGUAGE", "SPEECH", "CO-DRIVER", "MUSIC VOLUME", "SOUND VOLUME", "DIALS", "FILM" }, *val[] = { "ENGLISH", speech ? opt.novoice ? "OFF" : "ON" : none, speech ? opt.nodriver ? "OFF" : "ON" : none, m, e, dialpic[0].mem ? opt.nodials ? "OUR OWN" : "OF THE GAME" : "OUR OWN", nf ? film_entry(film_pick % nf)->name : none };
+    for (int i = 0; i < 7; i++) { float y = 104 + i * 44; if (i == pick) box(80, y - 3, 560, y + 34, 0xc0c03818, 0xc0802010); text(104, y + 2, .6f, i == pick ? 0xffffffff : PALE, "%s", name[i]); text(536 - text_width(.6f, val[i]), y + 2, .6f, 0xffffffff, "%s", val[i]); }
 }
 static void draw_menu(void) {
     char b[40];
@@ -310,9 +388,10 @@ static void draw_menu(void) {
         text(376, 322, .55f, 0xffffffff, "%.1f km", (double)t->length / 1000); text(376, 346, .45f, PALE, "%s", t->origin);
         float *l = best_of(opt.track, 0, 0); if (l) { clock_text(b, *l); text(376, 372, .5f, 0xff80e0a0, "BEST LAP  %s", b); }
     } else if (menu == S_CAR) {
-        frame_box("CHOOSE A CAR", "A choose    B back    left and right: car    up and down: paint"); const CarEntry *c = car_entry(opt.car);
+        if (data_sheet && sheet[0]) { draw_sheet(); return; }
+        frame_box("CHOOSE A CAR", sheet[0] ? "A choose   B back   Y data sheet   left, right: car   up, down: paint" : "A choose    B back    left and right: car    up and down: paint"); const CarEntry *c = car_entry(opt.car);
         box(0, 296, 640, 438, 0x00101620, 0xd0101620); text(32, 316, 1.2f, 0xffffffff, "%s", c->name); text(32, 366, .5f, PALE, "%.0f kg   %.0f km/h", (double)c->mass, (double)c->top * 3.6);
-        text(32, 392, .45f, PALE, "%s      %d of %d", c->origin, opt.car + 1, (int)catalog->ncar);
+        text(32, 392, .45f, PALE, "%s", c->origin); text(190, 392, .45f, PALE, "%d of %d", opt.car + 1, (int)catalog->ncar);
         if (models[0].h) { const Phys *q = &models[0].h->phys; text(32, 412, .45f, PALE, "%s WHEEL DRIVE   %d GEARS", q->front_drive > .9f ? "FRONT" : q->front_drive > .05f ? "FOUR" : "REAR", (int)q->ngear); }
         bar(310, 330, "TOP SPEED", (c->top - 40) / 60); bar(310, 358, "ACCELERATION", (c->accel - 3) / 8); bar(310, 386, "GRIP", (c->grip - .7f) / .6f);
     } else if (menu == S_SETUP) {
@@ -323,12 +402,13 @@ static void draw_menu(void) {
         for (int i = 0; i < 8; i++) { float y = 90 + i * 37 + (i == 7) * 6; if (i == pick) box(100, y - 3, 540, y + 32, 0xc0c03818, 0xc0802010); text(124, y, .66f, i == pick ? 0xffffffff : PALE, "%s", name[i]); text(516 - text_width(.66f, val[i]), y, .66f, 0xffffffff, "%s", val[i]); }
         center(320, 396, .5f, PALE, mode_text[m]);
     } else if (menu == S_MAIN) {
-        const char *name[] = { "ROAD BOOK", "SINGLE RACE" }, *what[] = { "24 events, prize money and a garage", "Any car, any track, five modes" };
+        const char *name[] = { "ROAD BOOK", "SINGLE RACE", "OPTIONS" }, *what[] = { "24 events, prize money and a garage", "Any car, any track, five modes", "Language, voices, sound, films" };
         center(320, 60, 1.6f, 0xffffffff, "REDLINE"); center(320, 112, .7f, GOLD, "A T L A S");
-        for (int i = 0; i < 2; i++) { float y = 190 + i * 96; box(130, y, 510, y + 80, i == pick ? 0xe0c03818 : 0xb0101620, i == pick ? 0xe0802010 : 0xb0101620); center(320, y + 8, 1.0f, i == pick ? 0xffffffff : PALE, name[i]); center(320, y + 50, .45f, i == pick ? 0xffffffff : PALE, what[i]); }
+        for (int i = 0; i < 3; i++) { float y = 158 + i * 90; box(130, y, 510, y + 80, i == pick ? 0xe0c03818 : 0xb0101620, i == pick ? 0xe0802010 : 0xb0101620); center(320, y + 8, 1.0f, i == pick ? 0xffffffff : PALE, name[i]); center(320, y + 50, .45f, i == pick ? 0xffffffff : PALE, what[i]); }
         box(0, 438, 640, 480, 0x90101620, 0xe0101620); text(32, 446, .5f, PALE, "A choose    B back");
     } else if (menu == S_BOOK) draw_book();
     else if (menu == S_GARAGE) draw_garage();
+    else if (menu == S_OPTIONS) draw_options();
 }
 static void draw_results(void) {
     char b[48]; box(110, 70, 530, 430, 0xd0101620, 0xe0101620); line(110, 70, 530, 70, 3, GOLD); int p = cars[0].place, m = g.mode;
@@ -354,7 +434,7 @@ static void settle(void) {                               /* once, when a race of
 static const char *const pause_item[] = { "CONTINUE", "RESTART", "MENU" };
 static void overlay(void) {
     if (g.attract) { draw_menu(); return; }
-    if (book >= 0 && g.state == S_GRID) { char b[48]; box(0, 84, 640, 134, 0x90101620, 0x90101620); center(320, 86, .6f, GOLD, ev.title); center(320, 110, .44f, 0xffffffff, career_goal(&ev, &my_spec, b, sizeof b)); }
+    if (book >= 0 && g.state == S_GRID && !flying) { char b[48]; box(0, 84, 640, 134, 0x90101620, 0x90101620); center(320, 86, .6f, GOLD, ev.title); center(320, 110, .44f, 0xffffffff, career_goal(&ev, &my_spec, b, sizeof b)); }
     if (g.state == S_FINISH && g.count > 2.2f) draw_results(); else hud();
     if (g.state == S_PAUSE) { box(200, 130, 440, 340, 0xe0101620, 0xe0101620); line(200, 130, 440, 130, 3, GOLD); center(320, 142, .9f, 0xffffffff, "PAUSE"); for (int i = 0; i < 3; i++) { float y = 196 + i * 44; if (i == pick) box(200, y - 5, 440, y + 34, 0xc0c03818, 0xc0802010); center(320, y, .72f, i == pick ? 0xffffffff : PALE, pause_item[i]); } }
 }
@@ -363,18 +443,32 @@ static void to_menu(int m) {
     menu = m; pick = 0; menu_t = 0; if (!g.attract || back_at < 0) { if (back_at < 0 && !use_track(0)) fail("Cannot read a track from the CD"); begin(1); } g.view = V_FAR; }
 static void show_car(int n, int skin, int first) {       /* a car stands at the side of the start */
     if (first) { int c = opt.car, k = opt.skin; opt.car = n; opt.skin = skin; begin(2); opt.car = c; opt.skin = k; g.view = V_SHOW; }
-    else { pvr_wait_ready(); pvr_wait_render_done(); use_model(0, car_entry(n), skin); cars[0].s = spec_of(car_entry(n), 0); }      /* the old description is gone */
+    else { show_for(n); pvr_wait_ready(); pvr_wait_render_done(); use_model(0, car_entry(n), skin); cars[0].s = spec_of(car_entry(n), 0); }      /* the old description is gone */
 }
 static int cycle(int v, int by, int n) { return (v + by + n) % n; }
+static int skip_film(void) { Input in; read_input(&in); return in.a || in.b || in.start; }
+static int play_film(int n) {
+    char b[40]; for (int i = 0; i < NLOOP; i++) channel(loops[i], 1, 0);
+    snprintf(b, sizeof b, "/cd/%s", film_entry(n)->file); int e = film_play(b, skip_film, film_sound, music_poll); music_play(0); return e;
+}
 static void menu_frame(const Input *in, float dt) {
     int go = in->a || in->start, side = in->right - in->left, down = in->down - in->up; menu_t += dt; showyaw += dt * 0.6f;
     if (go || side || down || in->b) g.events |= E_MENU;
     switch (menu) {
     case S_TITLE: if (go) { menu = S_MAIN; pick = 0; } break;
     case S_MAIN:
-        pick = cycle(pick, down, 2);
-        if (go && pick) { menu = S_TRACK; book = -1; } else if (go) menu = S_BOOK; else if (in->b) menu = S_TITLE;
+        pick = cycle(pick, down, 3);
+        if (go && pick == 2) { menu = S_OPTIONS; pick = 0; } else if (go && pick) { menu = S_TRACK; book = -1; } else if (go) menu = S_BOOK; else if (in->b) menu = S_TITLE;
         break;
+    case S_OPTIONS: {
+        pick = cycle(pick, down, 7); int by = side ? side : go, nf = catalog->nfilm; if (in->b) { menu = S_MAIN; pick = 2; if (dirty) autosave(); break; }
+        if (!by) break;
+        switch (pick) {
+            case 0: opt.lang = lang = cycle(opt.lang, by, NLANG); break; case 1: opt.novoice ^= 1; break; case 2: opt.nodriver ^= 1; codriver = !opt.nodriver; break;
+            case 3: opt.music = cycle(opt.music, by, 11); break; case 4: opt.effects = cycle(opt.effects, by, 11); break; case 5: opt.nodials ^= 1; game_dials = !opt.nodials; break;
+            case 6: if (nf && side) film_pick = cycle(film_pick % nf, side, nf); else if (nf) play_film(film_pick % nf); break;
+        }
+        dirty = 1; break; }
     case S_BOOK: {
         Career *c = &opt.career; int n = c->event; if (side) n = cycle(n / PERCHAPTER, side, NCHAPTER) * PERCHAPTER + n % PERCHAPTER;
         c->event = cycle(n, down, NEVENT); int m; const Owned *o = my_car(&m);
@@ -399,6 +493,8 @@ static void menu_frame(const Input *in, float dt) {
         if (go) { if (use_track(opt.track)) { menu = S_CAR; show_car(opt.car, opt.skin, 1); } else { opt.track = 0; to_menu(S_TITLE); } } else if (in->b) { menu = S_MAIN; pick = 1; }
         break;
     case S_CAR:
+        if (data_sheet && sheet[0]) { if (in->b || in->y || go) data_sheet = 0; if (side) { opt.car = cycle(opt.car, side, catalog->ncar); opt.skin = 0; show_car(opt.car, 0, 0); if (!sheet[0]) data_sheet = 0; } break; }
+        if (in->y && sheet[0]) { data_sheet = 1; break; }
         if (side) { opt.car = cycle(opt.car, side, catalog->ncar); opt.skin = 0; }
         if (down) opt.skin = cycle(opt.skin, down, models[0].h ? models[0].h->nskin : 1);
         if (side || down) show_car(opt.car, opt.skin, 0);
@@ -419,27 +515,34 @@ static void after_race(void) { if (book >= 0) { book = -1; to_menu(S_BOOK); } el
 
 int main(void) {
     vid_set_mode(DM_640x480, PM_RGB565); bfont_draw_str(vram_s + 640 * 228 + 220, 640, 1, "REDLINE ATLAS"); printf("RA start\n");
-    char *ui = load("UI.BIN", NULL); if (!ui || memcmp(ui, "RLU1", 4)) fail("Cannot read UI.BIN from the CD");
-    catalog = load("CATALOG.BIN", NULL); if (!catalog || memcmp(catalog->magic, "RLK2", 4) || !catalog->ntrack || !catalog->ncar || !catalog->nsong) fail("Cannot read CATALOG.BIN from the CD");
+    char *ui = load("UI.BIN", NULL); if (!ui || memcmp(ui, "RLU2", 4)) fail("Cannot read UI.BIN from the CD");
+    catalog = load("CATALOG.BIN", NULL); if (!catalog || memcmp(catalog->magic, "RLK3", 4) || !catalog->ntrack || !catalog->ncar || !catalog->nsong) fail("Cannot read CATALOG.BIN from the CD");
     if (render_init((uint8_t *)ui) < 0) fail("Not enough video memory");
-    vmu_load(); sound_init(ui); free(ui); if (!opt.career.nown) opt.career.money = 0; g.dir = 1; to_menu(S_TITLE);
+    { size_t n; char *f = load_if("TITLE.BIN", &n, 0); if (f && !pics_from(f, n, &title, 1)) for (int i = 0; i < 3; i++) { pvr_wait_ready(); render_frame(show_title, 0, 0); } free(f); }
+    { size_t n; char *f = load_if("DIALS.BIN", &n, 0); if (f) pics_from(f, n, dialpic, NDIAL); free(f); f = load_if("FONT.BIN", &n, 0); if (f && n >= 224 + 512 * 512 * 2) render_font((uint8_t *)f); free(f); f = load_if("WORDS.BIN", &n, 0); if (f) lang_words(f, n); }
+    flashrom_syscfg_t sys; if (flashrom_get_syscfg(&sys) >= 0 && sys.language == FLASHROM_LANG_GERMAN) opt.lang = GERMAN;
+    vmu_load(); lang = opt.lang; codriver = !opt.nodriver; game_dials = !opt.nodials; speech_load(); sound_init(ui); free(ui); if (!opt.career.nown) opt.career.money = 0; g.dir = 1; if (catalog->nfilm) play_film(0);
+    to_menu(S_TITLE); pvr_wait_ready(); pvr_wait_render_done(); pic_free(&title);
     printf("RA ready: %d tracks, %d cars, %d civil, %d police, %d songs\n", (int)catalog->ntrack, (int)catalog->ncar, (int)catalog->ncivil, (int)catalog->npolice, (int)catalog->nsong); malloc_stats();
     uint64_t last = timer_us_gettime64(), mark = last, busy = 0, worst = 0; int frames = 0, maxq = 0, was = S_DRIVE;
     for (;;) {
         uint64_t t = timer_us_gettime64(); float dt = clampf((t - last) * 1e-6f, 0, 0.1f); last = t; Input in; read_input(&in); g.events = 0;
 #ifdef RA_TOUR                                           /* make TOUR=1: shows every menu, then drives every track by itself, for pictures and measuring */
-        static float tt; static int step = -1; const float len = step < 7 ? 2.5f : 11; tt += dt;
+        static float tt; static int step = RA_TOUR - 2; const float len = step < 7 ? 2.5f : 14; tt += dt;
         if (step < 0 || tt > len) {
             tt = 0; step++; int n = catalog->ntrack; printf("RA step %d\n", step); book = -1;
             if (step == 0) to_menu(S_TITLE); else if (step == 1) { menu = S_MAIN; pick = 0; } else if (step == 2) { menu = S_BOOK; if (!opt.career.nown) career_buy(&opt.career, car_entry(0)); opt.career.money = 12500; opt.career.medal[0] = 3; opt.career.medal[1] = 2; opt.career.event = 1; }
             else if (step == 3) { menu = S_GARAGE; garage_car = 0; garage_row = 1; show_car(0, 0, 1); } else if (step == 4) { begin(1); menu = S_TRACK; opt.track = n - 1; }
             else if (step == 5) { use_track(opt.track); menu = S_CAR; opt.car = catalog->ncar - 1; show_car(opt.car, 0, 1); } else if (step == 6) { menu = S_SETUP; pick = 0; opt.mode = M_GETAWAY; }
             else if (step == 7) { book = 0; ev = career_event(0, catalog->ntrack); use_track(ev.track); begin(0); g.count = .5f; }      /* and its end, below */
-            else { int k = step - 8; static const uint8_t md[] = { M_GETAWAY, M_PATROL, M_RACE, M_GETAWAY, M_KNOCKOUT, M_TRIAL }; opt.track = n - 1 - k / 2 % n; opt.car = (k + catalog->ncar - 1) % catalog->ncar; opt.time = k % NTIME; opt.mode = md[k % 6]; opt.traffic = 2; opt.police = 1; opt.view = k % 7 == 6 ? V_BUMPER : V_CHASE; use_track(opt.track); begin(0); g.count = 1.5f; }
+            else { int k = step - 8; data_sheet = 0; opt.lang = lang = k & 1 ? ENGLISH : GERMAN; static const uint8_t md[] = { M_GETAWAY, M_PATROL, M_RACE, M_GETAWAY, M_KNOCKOUT, M_TRIAL }; opt.track = n - 1 - k / 2 % n; opt.car = (k + catalog->ncar - 1) % catalog->ncar; opt.time = k % NTIME; opt.mode = md[k % 6]; opt.traffic = 2; opt.police = 1; opt.view = k % 7 == 6 ? V_BUMPER : V_CHASE; use_track(opt.track); begin(0); g.count = 1.5f; }
         }
         memset(&in, 0, sizeof in);
-        if (step == 7 && tt > 4 && g.state == S_DRIVE) { g.state = S_FINISH; g.count = 0; cars[0].done = 1; cars[0].finish = g.t; cars[0].place = 1; for (int i = 1; i < g.ncar; i++) cars[i].place = i + 1; }
-        if (step == 7 && tt > 9.5f && !g.attract) in.b = 1;
+        if (step == 1 && tt > 1.2f && menu == S_MAIN) { menu = S_OPTIONS; pick = 5; }
+        if (step == 5 && tt > 1.2f && sheet[0]) data_sheet = 1;
+        if (step > 7 && !flying && !g.attract && carpic[P_DASH].mem && fmodf(tt, 6) > 3) g.view = V_COCKPIT; else if (step > 7 && !flying && g.view == V_COCKPIT) g.view = V_CHASE;
+        if (step == 7 && !flying && tt > 7 && g.state == S_DRIVE) { g.state = S_FINISH; g.count = 0; cars[0].done = 1; cars[0].finish = g.t; cars[0].place = 1; for (int i = 1; i < g.ncar; i++) cars[i].place = i + 1; }
+        if (step == 7 && tt > 11.5f && !g.attract) in.b = 1;
         if (step >= 7) { pilot(&cars[0], g.dir, 0, fast[cars[0].seg] * .95f, 1, &in.steer, &in.gas, &in.brake); }
 #endif
         if (g.attract) { menu_frame(&in, dt); if (g.attract && g.view != V_SHOW) { Input none = { 0 }; uint32_t e = g.events; if (g.count > 1.2f && g.state == S_GRID) g.count = 1.2f; game_drive(&none, dt); g.events = e; } }
@@ -447,14 +550,20 @@ int main(void) {
             pick = cycle(pick, in.down - in.up, 3); if (in.down || in.up) g.events |= E_MENU;
             if (in.start || (in.a && pick == 0)) g.state = was; else if (in.a && pick == 1) begin(0); else if (in.a) after_race();
         } else {
-            if (in.y) { opt.view = g.view = cycle(g.view, 1, NVIEW); }
+            if (flying) {                                /* once round the car, then the lights */
+                fly_t += dt; g.view = V_FLIGHT; render_flight(flight_pts[flight_now], flight_n[flight_now], fly_t / flight_s[flight_now]);
+                if (fly_t > flight_s[flight_now] || in.a || in.b || in.start) { flying = 0; g.view = opt.view == V_COCKPIT && !carpic[P_DASH].mem ? V_BUMPER : opt.view; memset(&in, 0, sizeof in); }
+            } else {
+            if (in.y) { opt.view = cycle(g.view, 1, NVIEW); if (opt.view == V_COCKPIT && !carpic[P_DASH].mem) opt.view = V_CHASE; g.view = opt.view; }
             game_drive(&in, dt);
+            }
             if (g.events & E_LAP && cars[0].best > 0) { float *b = best_of(g.track, g.reverse, 1); if (b && (!*b || cars[0].best < *b)) { *b = cars[0].best; g.newbest = 1; dirty = 1; } }
             if (book >= 0 && g.mode == M_TRIAL && g.state == S_DRIVE && cars[0].lap > ev.laps) { g.state = S_FINISH; g.count = 0; }
             if (g.state == S_FINISH && g.count > 2.2f) { settle(); if (in.a || in.start) begin(0); else if (in.b) after_race(); }
             else if (in.start && g.state != S_FINISH) { was = g.state; g.state = S_PAUSE; pick = 0; }
         }
-        sound_frame(); if (g.attract) autosave();
+        if (!flying && g.state != S_PAUSE) radio_frame(dt);
+        speak(dt); sound_frame(); if (g.attract) autosave();
         uint64_t a = timer_us_gettime64(); pvr_wait_ready(); uint64_t b = timer_us_gettime64();
         render_frame(overlay, g.state == S_PAUSE ? 0 : dt, 1);
         uint64_t used = (a - t) + (timer_us_gettime64() - b); busy += used; if (used > worst) worst = used;

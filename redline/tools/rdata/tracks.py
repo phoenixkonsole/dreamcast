@@ -10,9 +10,9 @@ import struct
 
 import numpy as np
 
-from . import audio, sky
+from . import menus, audio, sky
 from .archive import FormatError, read_fsh
-from .scene import Block, Quads, Track
+from .scene import Block, Mover, Quads, Track
 
 FIX = 1 / 65536
 CORNERS = np.array(((0, 0), (1, 0), (1, 1), (0, 1)), np.float32)
@@ -76,8 +76,20 @@ class Builder:
 
 
 # ------------------------------------------------------------ third game
+MOVERS, MOVE = 60, np.dtype([("at", "<i4", 3), ("q", "<i2", 4)])
 POLY3 = np.dtype([("v", "<u2", 4), ("tex", "<u2"), ("hs", "<u2"), ("flags", "u1"), ("anim", "u1")])
 TEX3 = np.dtype([("w", "<u2"), ("h", "<u2"), ("u1", "<u4"), ("uv", "<f4", (4, 2)), ("u2", "<u4"), ("lane", "u1"), ("qfs", "<u2")])
+
+
+def _keys(r: Reader, n: int, wait: int):
+    """where something that moves is, and the seconds between"""
+    k = r.arr(MOVE, n)
+    at, q = k["at"] * FIX, k["q"] / 16384
+    size = np.linalg.norm(q, axis=1, keepdims=True)
+    q = np.where(size > .1, q / np.maximum(size, .1), (0, 0, 0, 1.0))
+    if not np.isfinite(at).all():
+        raise FormatError("damaged moving object")
+    return np.concatenate((at, q), 1), min(max(wait, 1), 640) / 64
 
 
 def _frd3(r: Reader, nblocks: int):
@@ -106,7 +118,7 @@ def _frd3(r: Reader, nblocks: int):
                     if r.u32() == 1:
                         objects.append(r.arr(POLY3, r.u32()))
         polys.append((lists, objects))
-    extra = []
+    extra, moves = [], []
     for _ in range(4 * nblocks + 1):
         group = []
         for _ in range(r.u32()):
@@ -117,15 +129,16 @@ def _frd3(r: Reader, nblocks: int):
                 r.skip(4)
             elif kind == 3:
                 r.skip(20)
-                n = int(r.arr("<u2", 2)[0])
+                n, wait = (int(x) for x in r.arr("<u2", 2))
                 if not n:
                     raise FormatError("moving object without a position")
-                at = r.arr("<i4", n * 5).reshape(-1, 5)[0, :3] * FIX
+                moves.append(_keys(r, n, wait))
+                at = moves[-1]
             else:
                 raise FormatError("unknown object on the track")
             nv = r.u32()
             verts, light = r.arr("<f4", nv * 3).reshape(-1, 3), r.arr("<u4", nv)
-            group.append((verts + at, light, r.arr(POLY3, r.u32())))
+            group.append((verts, light, r.arr(POLY3, r.u32()), at) if kind == 3 else (verts + at, light, r.arr(POLY3, r.u32()), None))
         extra.append(group)
     tex = r.arr(TEX3, r.u32())
     return raw, polys, extra, tex
@@ -212,7 +225,7 @@ def load3(frd: bytes, col: bytes, qfs: bytes, name: str, marks=()) -> Track:
     if 15 not in where:
         raise FormatError("the COL file does not describe the road")
     road = np.frombuffer(col, VROAD3, *where[15])
-    blocks, node_block = [], np.zeros(len(road), int)
+    blocks, movers, node_block = [], [], np.zeros(len(road), int)
     for i, (verts, light, first, npos) in enumerate(raw):
         node_block[first:first + npos] = i
         b = Builder()
@@ -234,13 +247,18 @@ def load3(frd: bytes, col: bytes, qfs: bytes, name: str, marks=()) -> Track:
             b.low.append(b.high[-1])
         # four groups for each block; the one after the last belongs to all
         for group in extra[4 * i:4 * i + 4] + (extra[-1:] if i == n - 1 else []):
-            for v, l, p in group:
+            for v, l, p, moving in group:
                 v, l, p = _apart(v, l, p)
+                if moving is not None and len(p):
+                    m = Builder()
+                    m.high.append(_quads3(p, tex, ntex, True).moved(m.verts(v, _light(l))))
+                    movers.append(Mover(m.block(len(pics)), *moving))
+                    continue
                 b.high.append(_quads3(p, tex, ntex, True).moved(b.verts(v, _light(l))))
                 b.low.append(b.high[-1])
         blocks.append(b.block(len(pics)))
     return Track(name, pics, blocks, road["at"] * FIX, road["right"][:, :3] / 128, road["lw"] * FIX, road["rw"] * FIX, node_block,
-                 flat=set() if line is None else set(range(line, len(pics))))
+                 flat=set() if line is None else set(range(line, len(pics))), movers=movers[:MOVERS])
 
 
 # ----------------------------------------------------------- fourth game
@@ -264,18 +282,17 @@ def _quads4(p):
 def _objects4(r: Reader, n: int):
     out = []
     for h in r.arr(XHEAD4, n):
-        at = h["at"]
+        at, moving = h["at"], None
         if h["type"] == 3:
             r.skip(4)
-            keys = int(r.arr("<u2", 2)[0])
-            k = r.arr("<i4", keys * 5).reshape(-1, 5)
-            at = k[0, :3] * FIX if keys else at
+            keys, wait = (int(x) for x in r.arr("<u2", 2))
+            moving = _keys(r, keys, wait) if keys else None
         elif h["type"] == 6:
             at = r.arr("<f4", 3)
             r.skip(60)
         nv = int(h["nv"])
         verts, light = r.arr("<f4", nv * 3).reshape(-1, 3), r.arr("<u4", nv)
-        out.append((verts + at, light, r.arr(POLY4, int(h["npoly"])), at))
+        out.append((verts if moving else verts + at, light, r.arr(POLY4, int(h["npoly"])), moving[0][0, :3] if moving else at, moving))
     return out
 
 
@@ -286,7 +303,7 @@ def load4(frd: bytes, qfs: bytes, name: str, marks=()) -> Track:
     n, nroad = r.u32() + 1, r.u32()
     if not 1 < n <= 500 or (nroad + 7) // 8 != n:
         raise FormatError("not a FRD track")
-    road, heads, builders = r.arr(VROAD4, nroad), r.arr(HEAD4, n), []
+    road, heads, builders, movers = r.arr(VROAD4, nroad), r.arr(HEAD4, n), [], []
     for h in heads:
         nv, b = int(h["nv"]), Builder()
         verts, light = r.arr("<f4", nv * 3).reshape(-1, 3), r.arr("<u4", nv)
@@ -300,18 +317,24 @@ def load4(frd: bytes, qfs: bytes, name: str, marks=()) -> Track:
             q = _check(lists[6], nv, len(marks))
             _lift(b, verts, _light(light), Quads(q.v, q.tex + line, q.uv))
         for k in h["nobj"][:, 0]:
-            _add4(b, _objects4(r, int(k)))
+            _add4(b, _objects4(r, int(k)), movers, len(pics))
         builders.append(b)
     for _ in range(2):
         for o in _objects4(r, r.u32()):         # belong to the nearest block
-            _add4(builders[int(np.argmin(((heads["centre"] - o[3]) ** 2).sum(1)))], [o])
+            _add4(builders[int(np.argmin(((heads["centre"] - o[3]) ** 2).sum(1)))], [o], movers, len(pics))
     return Track(name, pics, [b.block(len(pics)) for b in builders], road["at"].astype(float), road["right"].astype(float),
-                 road["lw"].astype(float), road["rw"].astype(float), np.arange(nroad) // 8, flat=set() if line is None else set(range(line, len(pics))))
+                 road["lw"].astype(float), road["rw"].astype(float), np.arange(nroad) // 8, flat=set() if line is None else set(range(line, len(pics))),
+                 movers=movers[:MOVERS])
 
 
-def _add4(b, objects):
-    for v, l, p, _ in objects:
+def _add4(b, objects, movers, ntex):
+    for v, l, p, _, moving in objects:
         v, l, p = _apart(v, l, p)
+        if moving and len(p):
+            m = Builder()
+            m.high.append(_quads4(p).moved(m.verts(v, _light(l))))
+            movers.append(Mover(m.block(ntex), *moving))
+            continue
         b.high.append(_quads4(p).moved(b.verts(v, _light(l))))
         b.low.append(b.high[-1])
 
@@ -518,6 +541,7 @@ def load(path: str, name: str) -> Track:
         t.sky = t.around.colours
     except (FormatError, ValueError, OSError):
         pass
+    t.flights = menus.find_flights(os.path.dirname(path) or ".")
     try:
         t.sound = _ambience(path)
     except (FormatError, OSError):

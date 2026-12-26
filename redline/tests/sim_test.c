@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../src/career.h"
+#include "../src/lang.h"
+#include "../src/radio.h"
 #define CHECK(c, ...) do { if (!(c)) { printf("FAILED line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); exit(1); } } while (0)
 static void *load(const char *p, uint32_t *n) {
     FILE *f = fopen(p, "rb"); CHECK(f, "no %s", p); fseek(f, 0, SEEK_END); *n = ftell(f); rewind(f);
@@ -23,11 +25,27 @@ static void robot(Input *in) {                                   /* a plain play
     Car *c = &cars[0]; int s = (c->seg + g.dir * (3 + (int)(c->vf * 0.08f)) + nnode * 2) % nnode; memset(in, 0, sizeof *in);
     float e = wrap(atan2f(node[s].p[0] - c->x, node[s].p[2] - c->z) - c->yaw); in->steer = clampf(e * 3, -1, 1); in->gas = c->vf < 32 || fabsf(e) < 0.05f; in->brake = fabsf(e) > 0.35f && c->vf > 22;
 }
+/* what is said must fit to what happens */
+static int spoken[NLINE];
+static void listen(void) { radio_frame(1 / 60.0f); for (int l; (l = radio_take()) >= 0; ) { CHECK(l < NLINE, "line %d", l); spoken[l]++; } }
+static int said(int a, int b) { int n = 0; for (; a <= b; a++) n += spoken[a]; return n; }
+static void bends(const char *name) {
+    int n[8] = { 0 }; for (g.dir = -1; g.dir < 2; g.dir += 2) for (int i = 0; i < nnode; i++) { int len, l = bend_at(i, &len); if (l >= 0) { CHECK(l >= L_EASY && l <= L_HAIRPIN && len > 0, "bend %d", l); n[l - L_EASY]++; } }
+    g.dir = 1; printf("%-14s bends both ways: easy %d %d, medium %d %d, hard %d %d, hairpins %d\n", name, n[0], n[1], n[2], n[3], n[4], n[5], n[6]);
+    CHECK(n[0] + n[1] + n[2] + n[3] + n[4] + n[5] + n[6] > 3, "no bends");
+}
+static void words(void) {
+    lang = GERMAN; CHECK(!strcmp(word("LAP 2/13"), "RUNDE 2/13"), "%s", word("LAP 2/13")); CHECK(!strcmp(word("BEST LAP  1:02.33"), "BESTE RUNDE  1:02.33"), "numbers"); CHECK(!strcmp(word("COPPER PASS"), "COPPER PASS"), "names");
+    const char *n = "1 2 3 4 5 6 7 8 9 10"; CHECK(word(n) == n, "too many"); static char big[200]; memset(big, 'A', 199); CHECK(word(big) == big, "too long");
+    static const char more[] = "OPTIONS\0EXTRAS\0GO\0AB\0"; lang_words(more, sizeof more); CHECK(!strcmp(word("OPTIONS"), "EXTRAS") && !strcmp(word("GO"), "AB"), "words of a game"); lang_words("X", 1); lang_words("X\0Y", 3);
+    char b[64]; for (int i = 0; i < 24; i++) { Event e = career_event(i, 3); snprintf(b, sizeof b, "%s", e.title); CHECK(i == 23 || word(b) != b, "%s has no German word", b); Spec s = specs[0]; career_goal(&e, &s, b, sizeof b); CHECK(word(b) != b, "%s has no German words", b); }
+    lang = ENGLISH; CHECK(!strcmp(word("OPTIONS"), "OPTIONS"), "English");
+}
 /* the police, the traffic and being the police; HOW drives the player */
 static void chases(const char *name, int mode, int traffic, int laps, int stop) {
     static const int model[NCAR], skin[NCAR]; Input in; float t = 0, most = 0, limit = tracklen / 12 * (laps + 1) + 60; int seen = 0, blocks = 0, moved = 0, lost = 0, hot = 0; float behind = 0;
     g.mode = mode; g.traffic = traffic; g.police = 1; g.laps = laps; g.reverse = traffic == 1; Spec mine = specs[0]; if (mode == M_PATROL) specs[0] = specs[NCAR - 1];       /* on duty in a police car */
-    game_start(specs, model, skin, NRACER); specs[0] = mine;
+    game_start(specs, model, skin, NRACER); specs[0] = mine; radio_reset(); memset(spoken, 0, sizeof spoken);
     for (; t < limit && g.state != S_FINISH; t += 1 / 60.0f) {
         robot(&in);
         if (mode == M_PATROL) {                          /* the nearest one ahead */
@@ -38,13 +56,18 @@ static void chases(const char *name, int mode, int traffic, int laps, int stop) 
             in.gas = cars[0].vf < want; in.brake = clampf((cars[0].vf - want - 1) * 0.3f, 0, 1);
         } else { pilot(&cars[0], g.dir, 0, fast[cars[0].seg] * 0.95f, 1, &in.steer, &in.gas, &in.brake); if (g.wanted && fabsf(cars[0].vf) < 2) in.gas = 1; }
         behind = g.wanted ? behind + 1 / 60.0f : 0; if (stop && behind > 4) in.gas = 0, in.brake = cars[0].vf > 1;
-        g.events = 0; game_drive(&in, 1 / 60.0f); sane();
+        g.events = 0; game_drive(&in, 1 / 60.0f); sane(); listen();
         if (g.heat > most) most = g.heat;
         lost += !!(g.events & E_COIN); int busy = 0;
         for (int i = CIVIL; i < NCAR; i++) { seen |= cars[i].on << i; blocks += cars[i].cop == C_BLOCK; moved += i < COP && cars[i].on && cars[i].vf > 8; busy += i >= COP && cars[i].cop == C_CHASE && cars[i].target == 0; }
         CHECK(busy == g.wanted, "%d chase, %d wanted", busy, g.wanted); hot += busy > 0;
     }
     printf("%-14s mode %d traffic %d%s: %.0f s, score %.0f, heat %.1f, chased %.0f s, tickets %d, lost them %d, stopped %d with %.0f s left%s\n", name, mode, traffic, stop ? " standing" : "", g.t, g.score, most, hot / 60.0f, cars[0].tickets, lost, g.stopped, g.left, g.busted ? ", caught" : "");
+    for (int i = 0; i < 3; i++) listen();
+    printf("%-14s said: laps %d, places %d, gaps %d, result %d, bends %d, police %d, loudspeaker %d, arrest %d\n", name, said(L_LAP2, L_RECORD), said(L_PLACE1, L_LEAD), said(L_BACK1, L_FARBACK), said(L_FIRST, L_TOPCOP), said(L_EASY, L_SLOW), said(L_UNIT, L_BLOCKALLOWED), said(L_HALT, L_LASTWARNING), said(L_ARREST, L_ARREST));
+    if (g.busted && mode != M_PATROL) CHECK(spoken[L_ARREST] == 1, "arrested without a word");
+    if (hot) CHECK(spoken[L_UNIT] && spoken[L_HALT], "a chase without a word");
+    if (mode == M_RACE && !stop) CHECK(spoken[L_FINAL] == (laps > 1) && said(L_EASY, L_HAIRPIN) > 2 && (g.busted || said(L_FIRST, L_LAST) == 1), "a race without words");
     if (traffic) CHECK((seen & 7 << CIVIL) == 7 << CIVIL && moved > 60, "no traffic");
     if (mode == M_GETAWAY) CHECK(seen >> COP == 7 && hot > 60, "no police");
     if (stop) CHECK(g.busted && g.state == S_FINISH, "standing still is not punished"); else CHECK(g.state == S_FINISH, "not finished, lap %d of %d", cars[0].lap, g.laps);
@@ -85,7 +108,7 @@ static void measure(const char *name, const Spec *s, float *hundred, float *stop
 }
 int main(int n, char **v) {
     static const int model[NCAR], skin[NCAR];
-    CHECK(n > 1, "no track given"); career();
+    CHECK(n > 1, "no track given"); career(); words();
     for (int i = CIVIL; i < COP; i++) specs[i] = (Spec){ 1200, 40, 4, 0.9f, 4.2f, 1.8f };
     for (int i = COP; i < NCAR; i++) specs[i] = (Spec){ 1640, 80, 9.2f, 1.1f, 4.7f, 1.9f };
     float a, b_, c; measure("ordinary", &specs[0], &a, &b_, &c); int nc = 0;
@@ -115,7 +138,7 @@ int main(int n, char **v) {
             printf("\n");
         }
         printf("%-14s par %.1f s\n", trk->name, par_time(&specs[0]));
-        chases(trk->name, M_RACE, 2, 3, 0); chases(trk->name, M_RACE, 0, 9, 1); chases(trk->name, M_KNOCKOUT, 1, 9, 0); chases(trk->name, M_GETAWAY, 2, 3, 0); chases(trk->name, M_GETAWAY, 1, 2, 1); chases(trk->name, M_PATROL, 1, 9, 0);
+        bends(trk->name); chases(trk->name, M_RACE, 2, 3, 0); chases(trk->name, M_RACE, 0, 9, 1); chases(trk->name, M_KNOCKOUT, 1, 9, 0); chases(trk->name, M_GETAWAY, 2, 3, 0); chases(trk->name, M_GETAWAY, 1, 2, 1); chases(trk->name, M_PATROL, 1, 9, 0);
         free(b);
     }
     printf("ok\n");

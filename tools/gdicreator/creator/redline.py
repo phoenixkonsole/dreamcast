@@ -24,7 +24,9 @@ if not FROZEN:
 NAME = "Redline Atlas"
 FOLDER = os.path.join(RESOURCES, "redline")
 NOTE = b"Redline Atlas for Dreamcast. With tracks or cars of another game on it: do not distribute.\r\n"
-KINDS = (".trk", ".col", ".frd", ".qfs", ".fsh", ".viv", ".geo", ".hrz", ".ini", ".bnk", ".mus", ".map", ".lin", ".asf")
+KINDS = (".trk", ".col", ".frd", ".qfs", ".fsh", ".viv", ".geo", ".hrz", ".ini", ".bnk", ".mus", ".map", ".lin", ".asf",
+         ".can", ".ffn", ".eng", ".ger")
+FILMS = (".tgq", ".tgv", ".tqi", ".uv", ".uv2", ".mad", ".wve", ".dct", ".cmv")          # as in rdata/film.py
 COMMON = ("UI.BIN", "MUSIC.BIN", "CHASE.BIN")
 MOST = 1 << 30                          # bytes to unpack
 
@@ -40,7 +42,7 @@ def _zips(path: str) -> list[str]:
         if name.lower().endswith(".zip"):
             try:
                 with zipfile.ZipFile(name) as z:
-                    if any(n.lower().endswith((".trk", ".frd", ".viv", ".geo", ".mus", ".asf")) for n in z.namelist()):
+                    if any(n.lower().endswith((".trk", ".frd", ".viv", ".geo", ".mus", ".asf") + FILMS) for n in z.namelist()):
                         out.append(name)
             except (OSError, zipfile.BadZipFile):
                 continue
@@ -55,7 +57,7 @@ def _unpack(name: str, folder: str, cancelled):
             if cancelled():
                 raise Cancelled()
             parts = [p for p in info.filename.replace("\\", "/").split("/") if p not in ("", ".")]
-            if info.is_dir() or not parts or ".." in parts or ":" in info.filename or not parts[-1].lower().endswith(KINDS):
+            if info.is_dir() or not parts or ".." in parts or ":" in info.filename or not parts[-1].lower().endswith(KINDS + FILMS):
                 continue
             total += info.file_size
             if total > MOST:

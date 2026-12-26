@@ -162,6 +162,7 @@ def from_viv(data: bytes, name: str) -> Car:
     carp = _carp(files.get("carp.txt", b"").decode("latin-1"))
     car = _finish(name, _skins(read_tga(picture), first, second, generation), _join(body), [wheels[k] for k in sorted(wheels)],
                    min(low)[2] if low else None, generation, (carp.get(2) or [None])[0], (carp.get(14) or [None])[0], carp)
+    car.viv, car.serial = data, int((carp.get(0) or [0])[0])
     for bank in ("car.bnk", "careng.bnk", "ocar.bnk"):
         try:
             b = audio.read_bank(files[bank]) if bank in files else {}

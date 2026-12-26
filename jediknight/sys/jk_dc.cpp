@@ -192,7 +192,7 @@ void IN_Frame( void ) {
 	int ms = before ? (int)( now - before ) : 0, port, i;
 	before = now;
 	JK_Steps();
-	for ( port = 0; port < 4; port++ ) {
+	for ( port = 0; port < JK_PADS; port++ ) {
 		maple_device_t *dev = maple_enum_dev( port, 0 );
 		cont_state_t *c = dev && ( dev->info.functions & MAPLE_FUNC_CONTROLLER ) ? (cont_state_t *)maple_dev_status( dev ) : NULL;
 		jkPad_t *p = &jk_pads[port];

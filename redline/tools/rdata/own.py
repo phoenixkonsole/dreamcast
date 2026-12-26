@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from . import drive
-from .scene import Block, Car, Mesh, Quads, Sky, Track
+from .scene import Block, Car, Mesh, Mover, Quads, Sky, Track
 
 STEP, HALF = 6.0, 7.0                   # metres between two nodes; half the width of the road
 LAT = np.array((-110, -62, -32, -17, -10.5, -HALF, 0, HALF, 10.5, 17, 32, 62, 110.0))
@@ -205,6 +205,73 @@ class _Part:
                      *(Quads.join(self.q.get(k, [])) for k in ("high", "low", "road")))
 
 
+def _still(at, yaw=0.0):
+    return np.array([(*at, 0, np.sin(yaw / 2), 0, np.cos(yaw / 2))])
+
+
+def _round_trip(middle, a, b, n, y=None, ahead=True):
+    """an oval; the bow goes first"""
+    t = np.arange(n) * 2 * np.pi / n
+    at = np.stack((middle[0] + a * np.sin(t), np.full(n, middle[1]) if y is None else middle[1] + y * np.sin(2 * t), middle[2] + b * np.cos(t)), -1)
+    yaw = np.arctan2(a * np.cos(t), -b * np.sin(t)) if ahead else np.zeros(n)
+    return np.column_stack((at, np.zeros(n), np.sin(yaw / 2), np.zeros(n), np.cos(yaw / 2)))
+
+
+def _movers(th, grid, pos, right, light, shade):
+    """wind turbines that turn, a balloon, a ship that goes to and fro"""
+    x, y, z = np.eye(3)
+    out, mid, tone = [], pos.mean(0), (light + shade) / 2
+
+    def slab(p, a, b, c, tex, glow):
+        p.add([a, b, b + c, a + c], [glow] * 4, [0, 1, 2, 3], tex, [(0, 1), (0, 0), (1, 0), (1, 1)], ("high", "low"))
+    if th["seed"] != 37:
+        tower, rotor = _Part(), _Part()
+        for k in range(6):
+            a, b = (np.array((np.sin(t), 0, np.cos(t))) for t in (k * np.pi / 3, (k + 1) * np.pi / 3))
+            tower.add([a * 1.5 - y * 4, a * .8 + y * 34, b * .8 + y * 34, b * 1.5 - y * 4], [light if k < 3 else shade * 1.2] * 4, [0, 1, 2, 3], LAMP, [(0, 0)] * 4, ("high", "low"))
+        tower.box(y * 33.4 + z * .6, x, z, 1, 2, 2.2, LAMP, LAMP, light, shade, 9)
+        for k in range(3):
+            t = k * 2 * np.pi / 3
+            up, side = np.array((np.sin(t), np.cos(t), 0)), np.array((np.cos(t), -np.sin(t), 0))
+            rotor.add([-side * .9 + up, up * 17 - side * .25, up * 17 + side * .25, side * .9 + up], [light, light, tone, tone], [0, 1, 2, 3], LAMP, [(0, 0)] * 4, ("high", "low"))
+        n = len(pos)
+        for i in (n // 14, n // 14 + 14, n // 14 + 28, n * 5 // 8):
+            foot = grid[i % n, -2]                      # inside, up the hill
+            d = pos[i % n] - foot
+            yaw = float(np.arctan2(d[0], d[2]))
+            out.append(Mover(tower.block(), _still(foot, yaw), 1.0))
+            t = np.arange(24) * np.pi / 12
+            c, s = np.cos(yaw / 2), np.sin(yaw / 2)
+            hub = foot + (np.sin(yaw) * 3.1, 34.4, np.cos(yaw) * 3.1)
+            out.append(Mover(rotor.block(), np.column_stack((np.tile(hub, (24, 1)), s * np.sin(-t / 2), s * np.cos(t / 2), c * np.sin(-t / 2), c * np.cos(t / 2))), .16 + i % 3 * .02))
+        ball, ring = _Part(), ((-6.5, 1.2), (-3.5, 4.6), (0, 6.2), (3.6, 5.2), (6, 2.6), (6.8, 0))
+        for (h0, r0), (h1, r1) in zip(ring, ring[1:]):
+            for k in range(10):
+                a, b = (np.array((np.sin(t), 0, np.cos(t))) for t in (k * np.pi / 5, (k + 1) * np.pi / 5))
+                glow = np.array(((.95, .25, .16), (1, .92, .8), (.98, .7, .16))[(k + (h0 > 0)) % 3]) * (.72 + .28 * h1 / 7)
+                ball.add([a * r0 + y * h0, a * r1 + y * h1, b * r1 + y * h1, b * r0 + y * h0], [glow] * 4, [0, 1, 2, 3], LAMP, [(0, 0)] * 4, ("high", "low"))
+        ball.box(-y * 11, x, z, .9, 1.4, .9, ROOF, ROOF, light, shade, 3)
+        out.append(Mover(ball.block(), _round_trip(mid + y * (52 + th["hill"]), th["radius"] * .72, th["radius"] * .6, 24, 9, False), 14.0))
+    if th["sea"]:
+        ship = _Part()
+        low, high = np.array((.55, .14, .13)) * tone * 1.6, light
+        hull = [(-20, 5), (14, 5), (25, 0)]
+        for s in (-1, 1):
+            for (z0, w0), (z1, w1) in zip(hull, hull[1:]):
+                a, b = np.array((s * w0, -1, z0)), np.array((s * w1, -1, z1))
+                ship.add([a, a + (0, 4.4, 0), b + (0, 4.4, 0), b], [low] * 4, [0, 1, 2, 3], LAMP, [(0, 0)] * 4, ("high", "low"))
+        ship.add([(-5, 3.3, -20), (-5, 3.3, 14), (5, 3.3, 14), (5, 3.3, -20)], [tone] * 4, [0, 1, 2, 3], ROOF, [(0, 0), (0, 4), (1, 4), (1, 0)], ("high", "low"))
+        ship.add([(-5, 3.3, 14), (0, 3.4, 25), (5, 3.3, 14), (5, 3.3, 14)], [tone] * 4, [0, 1, 2, 3], ROOF, [(0, 0), (0, 1), (1, 1), (1, 0)], ("high", "low"))
+        slab(ship, np.array((-5, -1, -20.0)), np.array((-5, 3.4, -20.0)), np.array((10.0, 0, 0)), LAMP, low)
+        ship.box(y * 3.3 - z * 12, x, z, 4, 7, 5, WALL, ROOF, high, shade, 6)
+        ship.box(y * 10 - z * 12, x, z, 1.2, 4, 1.6, BEND, ROOF, high, shade, 4)
+        sea = grid[:, 0][np.argmin(np.where(grid[:, 0, 1] < 0, np.abs(np.arange(len(pos)) - len(pos) * .06), 1e9))]
+        far = sea - mid
+        far = far / np.hypot(far[0], far[2])
+        out.append(Mover(ship.block(), _round_trip((sea[0] + far[0] * 150, -1.2, sea[2] + far[2] * 150), 90, 90, 24), 9.0))
+    return out
+
+
 def track(th) -> Track:
     rng = np.random.default_rng(th["seed"])
     pos = _centre(th, rng)
@@ -318,7 +385,7 @@ def track(th) -> Track:
         blocks.append(p.block())
     wide = np.linspace(-11, 11, 9)
     return Track(th["name"], textures, blocks, pos, right, np.full(n, 11.0), np.full(n, 11.0), np.arange(n) // 8, th["sky"], "REDLINE ATLAS",
-                 np.tile(np.abs(wide) > HALF + .5, (n, 1)), around(th))
+                 np.tile(np.abs(wide) > HALF + .5, (n, 1)), around(th), movers=_movers(th, grid, pos, right, light, shade))
 
 
 # ----------------------------------------------------------------- cars

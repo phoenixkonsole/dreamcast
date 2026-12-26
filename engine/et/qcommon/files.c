@@ -219,6 +219,15 @@ or configs will never get loaded from disk!
 #endif
 #define MAX_FILEHASH_SIZE   1024
 
+#ifdef ET_PORT      // where a file itself is, not its entry in the directory
+unsigned long unzGetLocal( unzFile file );
+int unzSetLocal( unzFile file, unsigned long pos );
+int unzIsStored( unzFile file );
+#define FS_SetPosition unzSetLocal
+#else
+#define FS_SetPosition unzSetCurrentFileInfoPosition
+#endif
+
 typedef struct fileInPack_s {
 	char                    *name;      // name of the file
 	unsigned long pos;                  // file info position in zip
@@ -1206,7 +1215,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 					// in case the file was new
 					temp = zfi->file;
 					// set the file position in the zip file (also sets the current file info)
-					unzSetCurrentFileInfoPosition( pak->handle, pakFile->pos );
+					FS_SetPosition( pak->handle, pakFile->pos );
 					// copy the file info into the unzip structure
 					// rain - don't copy zfi over itself
 					if ( zfi != pak->handle ) {
@@ -1771,11 +1780,11 @@ int FS_Seek( fileHandle_t f, long offset, int origin ) {
 	if ( fsh[f].zipFile == qtrue ) {
 		if ( offset == 0 && origin == FS_SEEK_SET ) {
 			// set the file position in the zip file (also sets the current file info)
-			unzSetCurrentFileInfoPosition( fsh[f].handleFiles.file.z, fsh[f].zipFilePos );
+			FS_SetPosition( fsh[f].handleFiles.file.z, fsh[f].zipFilePos );
 			return unzOpenCurrentFile( fsh[f].handleFiles.file.z );
 		} else if ( offset < 65536 ) {
 			// set the file position in the zip file (also sets the current file info)
-			unzSetCurrentFileInfoPosition( fsh[f].handleFiles.file.z, fsh[f].zipFilePos );
+			FS_SetPosition( fsh[f].handleFiles.file.z, fsh[f].zipFilePos );
 			unzOpenCurrentFile( fsh[f].handleFiles.file.z );
 			return FS_Read( foo, offset, f );
 		} else {
@@ -2151,7 +2160,11 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename ) {
 		strcpy( buildBuffer[i].name, filename_inzip );
 		namePtr += strlen( filename_inzip ) + 1;
 		// store the file position in the zip
+#ifdef ET_PORT
+		buildBuffer[i].pos = unzGetLocal( uf );
+#else
 		unzGetCurrentFileInfoPosition( uf, &buildBuffer[i].pos );
+#endif
 		//
 		buildBuffer[i].next = pack->hashTable[hash];
 		pack->hashTable[hash] = &buildBuffer[i];
@@ -4354,12 +4367,11 @@ unsigned long unzDataStart( unzFile file );
 /* A file that is stored without compression, to read from it here and there without keeping it open. */
 qboolean FS_StoredFile( const char *name, void **archive, int *offset ) {
 	fileHandle_t f;
-	unz_file_info info;
 	if ( FS_FOpenFileRead( name, &f, qfalse ) <= 0 ) {
 		return qfalse;
 	}
 	*archive = NULL;
-	if ( fsh[f].zipFile && unzGetCurrentFileInfo( fsh[f].handleFiles.file.z, &info, NULL, 0, NULL, 0, NULL, 0 ) == UNZ_OK && !info.compression_method ) {
+	if ( fsh[f].zipFile && unzIsStored( fsh[f].handleFiles.file.z ) ) {
 		*archive = fsh[f].handleFiles.file.z;
 		*offset = (int)unzDataStart( *archive );
 	}

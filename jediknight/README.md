@@ -2,7 +2,7 @@
 
 Portierung von *Star Wars Jedi Knight II: Jedi Outcast* und *Star Wars Jedi
 Knight: Jedi Academy* auf Basis von [OpenJK](https://github.com/JACoders/OpenJK),
-mit geteiltem Bildschirm für bis zu vier Spieler. Der Code der Spiele liegt in
+mit geteiltem Bildschirm für zwei Spieler. Der Code der Spiele liegt in
 `engine/openjk/`, alles für die Dreamcast hier.
 
 **Hier sind keine Spieldaten enthalten.** Gebraucht werden die kostenlosen
@@ -21,13 +21,13 @@ und baut die Disc.
 | Jedi Outcast | `demo` |
 | Jedi Academy | `t1_sour` (Tatooine), `t3_rift` (Corellia) |
 
-- Ein bis vier Spieler, jeder mit eigenem Controller, eigener Ansicht und
-  eigenen Anzeigen. Zwei Spieler teilen den Bildschirm quer, drei und vier in
-  Viertel.
+- Ein oder zwei Spieler, jeder mit eigenem Controller (Anschluss A und B),
+  eigener Ansicht und eigenen Anzeigen. Zu zweit ist der Bildschirm quer
+  geteilt. Vier Spieler waren ausprobiert, liefen aber zu langsam.
 - **Zusammen** durch den Level oder **gegeneinander**, einstellbar im Menü.
-- Spieler 2 bis 4 steigen mit L + Start auch mitten im Spiel ein.
+- Spieler 2 steigt mit L + Start auch mitten im Spiel ein.
 - Beide Demos sind Einzelspieler. Der geteilte Bildschirm ist hier neu gebaut:
-  Die Mitspieler laufen im Spielcode für Einzelspieler mit.
+  Der zweite Spieler läuft im Spielcode für Einzelspieler mit.
 
 ## Tasten
 
@@ -46,7 +46,7 @@ und baut die Disc.
 | L + links/rechts | Macht wählen |
 | L + oben/unten | Gegenstand benutzen / wählen |
 | L + R | Machtstoß |
-| L + Start | mitspielen (Spieler 2 bis 4) |
+| L + Start | mitspielen (Spieler 2) |
 | Start | Menü |
 
 Im Menü: A bestätigt, B geht zurück.
@@ -57,9 +57,10 @@ Läuft mit den **16 MB einer unveränderten Dreamcast**, geprüft im Emulator
 Flycast.
 
 - **Auf echter Hardware nicht ausprobiert.**
-- **Langsam zu viert:** in Flycast etwa 5 bis 8 Bilder pro Sekunde. Flycast
+- **Langsam:** in Flycast allein etwa 13 Bilder pro Sekunde (gemessen auf
+  Tatooine), zu zweit meist 7 bis 13, in Gefechten auf Tatooine 5 bis 6. Flycast
   rechnet nicht taktgenau, die Konsole kann langsamer sein.
-- Die Tasten hat im Emulator ein Skript gedrückt, auch zu viert. Niemand hat
+- Die Tasten hat im Emulator ein Skript gedrückt, auch zu zweit. Niemand hat
   bisher einen Level bis zum Ende gespielt.
 - Den Ton hat noch niemand angehört.
 - Kein Speichern und Laden.
