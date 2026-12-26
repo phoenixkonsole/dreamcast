@@ -23,6 +23,7 @@
 #include <dc/sound/aica_comm.h>
 
 #include "dc_discio.h"
+#include "dc_reverb.h"
 
 namespace {
 
@@ -182,7 +183,62 @@ void *Run( void * ) {
 	return NULL;
 }
 
+// ---- the echo, see dc_reverb.cpp
+
+const uint32_t AICA_REGS = 0xa0700000;
+const int SEND = 13;			// to the processor at -6 dB: several loud voices fit
+reverbProgram_t	reverb;
+
+void OpenReverb( void ) {
+	const int bytes = REVERB_WORDS * 2;
+	const uint32_t memory = ( snd_mem_malloc( bytes + SECTOR ) + SECTOR - 1 ) & ~( SECTOR - 1 );
+	if ( memory < SECTOR ) {
+		return;
+	}
+	// silence as the processor writes it, 0 would be loud
+	for ( int i = 0; i < SECTOR / 2; i++ ) {
+		( (unsigned short *)buffer )[i] = 0x6000;
+	}
+	for ( int at = 0; at < bytes; at += SECTOR ) {
+		spu_memload_sq( memory + at, buffer, SECTOR );
+	}
+	DC_ReverbProgram( reverb );
+	g2_write_32( AICA_REGS + 0x2804, 1 << 13 | memory >> 11 );		// 16k words
+	for ( int i = 0; i < REVERB_STEPS; i++ ) {
+		g2_write_32( AICA_REGS + 0x3000 + i * 4, reverb.coef[i] );
+	}
+	for ( int i = 0; i < REVERB_MADRS; i++ ) {
+		g2_write_32( AICA_REGS + 0x3200 + i * 4, reverb.madrs[i] );
+	}
+	for ( int i = 0; i < REVERB_STEPS * 4; i++ ) {
+		g2_write_32( AICA_REGS + 0x3400 + i * 4, reverb.mpro[i >> 2][i & 3] );
+	}
+	g2_write_32( AICA_REGS + 0x2000, 15 << 8 | 0x1f );				// left
+	g2_write_32( AICA_REGS + 0x2004, 15 << 8 | 0x0f );				// right
+}
+
+// KallistiOS leaves this register alone
+void SendToReverb( int voice, bool echo ) {
+	static bool sends[SND_VOICES + SND_STREAMS];
+	if ( sends[voice] != echo ) {
+		sends[voice] = echo;
+		g2_write_32( AICA_REGS + ( FIRST_CHANNEL + voice ) * 0x80 + 0x20, echo ? SEND << 4 : 0 );
+	}
+}
+
 }	// namespace
+
+void SndHw_Reverb( float seconds, float damping, float level ) {
+	reverbProgram_t &p = reverb;
+	unsigned short before[REVERB_STEPS];
+	memcpy( before, p.coef, sizeof( before ) );
+	DC_ReverbCoefs( p, seconds, damping, level < 0.5f ? level * 2.0f : 1.0f );
+	for ( int i = 0; i < REVERB_STEPS; i++ ) {
+		if ( p.coef[i] != before[i] ) {
+			g2_write_32( AICA_REGS + 0x3000 + i * 4, p.coef[i] );
+		}
+	}
+}
 
 int SndHw_Open( const char *file ) {
 	unsigned size;
@@ -209,6 +265,7 @@ int SndHw_Open( const char *file ) {
 		}
 		spu_memload_sq( indexBase + at, buffer, SECTOR );
 	}
+	OpenReverb();
 	kthread_attr_t attr = {};
 	attr.stack_size = 8 * 1024;
 	attr.prio = PRIO_DEFAULT - 1;		// short work, but in time
@@ -325,12 +382,14 @@ bool SndHw_Idle( void ) {
 	return loadHead == loadTail;
 }
 
-void SndHw_Play( int voice, unsigned int address, int samples, bool loop, int rate, int volume, int pan ) {
+void SndHw_Play( int voice, unsigned int address, int samples, bool loop, int rate, int volume, int pan, bool echo ) {
+	SendToReverb( voice, echo );
 	Command( FIRST_CHANNEL + voice, AICA_CH_CMD_START, address, ADPCM, samples, loop, rate, volume, pan );
 }
 
-void SndHw_Stream( int voice, const sndPart_t parts[2], int offset, int rate, int volume, int pan ) {
+void SndHw_Stream( int voice, const sndPart_t parts[2], int offset, int rate, int volume, int pan, bool echo ) {
 	stream_t &s = streams[voice - SND_VOICES];
+	SendToReverb( voice, echo );
 	mutex_lock( &lock );
 	s.serial++;
 	s.parts[0] = parts[0];
@@ -444,8 +503,9 @@ bool SndHw_Load( unsigned int address, unsigned int sector, int bytes, volatile 
 }
 
 bool SndHw_Idle( void ) { return true; }
-void SndHw_Play( int voice, unsigned int address, int samples, bool loop, int rate, int volume, int pan ) {}
-void SndHw_Stream( int voice, const sndPart_t parts[2], int offset, int rate, int volume, int pan ) { started[voice - SND_VOICES] = true; }
+void SndHw_Play( int voice, unsigned int address, int samples, bool loop, int rate, int volume, int pan, bool echo ) {}
+void SndHw_Reverb( float seconds, float damping, float level ) {}
+void SndHw_Stream( int voice, const sndPart_t parts[2], int offset, int rate, int volume, int pan, bool echo ) { started[voice - SND_VOICES] = true; }
 bool SndHw_Started( int voice ) { return started[voice - SND_VOICES]; }
 void SndHw_Change( int voice, int rate, int volume, int pan ) {}
 void SndHw_Stop( int voice ) {}

@@ -44,6 +44,7 @@ the Free Software Foundation, either version 3 of the License, or
 #ifdef ID_DREAMCAST_PORT
 
 extern void DC_HeapStats( const char *stage );
+extern void DC_HoldSounds( bool hold );		// sound/snd_dc.cpp
 
 idSegments dcSegments;
 
@@ -1178,6 +1179,7 @@ bool idSegments::Switch( int to ) {
 	}
 	gameLocal.lastGUIEnt = NULL;
 
+	DC_HoldSounds( true );
 	const int numLeaving = leaving.Num();
 	for ( i = 0; i < leaving.Num(); i++ ) {
 		idEntity *ent = leaving[i].GetEntity();
@@ -1375,6 +1377,7 @@ bool idSegments::Switch( int to ) {
 	DC_HeapStats( "segment: loaded" );
 	gameLocal.Printf( "[DC] segment %d: %d entities left, %d spawned, %d states (%d bytes), %d calls waiting, %d script pages, %d ms\n",
 		current, numLeaving, spawned.Num(), numStates, bytes, queue.Num(), gameLocal.program.DC_ResidentStatements(), Sys_Milliseconds() - startTime );
+	DC_HoldSounds( false );
 	return true;
 }
 
