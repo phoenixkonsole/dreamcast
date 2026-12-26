@@ -1598,7 +1598,7 @@ void CG_DrawPlayerHead( rectDef_t *rect, bg_character_t* character, bg_character
 		head.renderfx |= /*RF_LIGHTING_ORIGIN |*/ RF_MINLIGHT;
 	}
 
-	CG_HudHeadAnimation( headcharacter, &cg.predictedPlayerEntity.pe.hudhead, &head.oldframe, &head.frame, &head.backlerp, animation );
+	CG_HudHeadAnimation( headcharacter, &CG_PE( &cg.predictedPlayerEntity )->hudhead, &head.oldframe, &head.frame, &head.backlerp, animation );
 
 	if ( drawHat ) {
 		memset( &hat, 0, sizeof( hat ) );

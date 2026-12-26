@@ -75,7 +75,11 @@ typedef struct ipGUID_s
 	char compare[33];
 } ipGUID_t;
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_IPFILTERS 1
+#else
 #define MAX_IPFILTERS   1024
+#endif
 
 #define MAX_XPSTORAGEITEMS  MAX_CLIENTS
 typedef struct ipXPStorageList_s {

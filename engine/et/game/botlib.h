@@ -49,7 +49,11 @@ struct bot_moveresult_s;
 struct bot_initmove_s;
 struct weaponinfo_s;
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_DEBUGPOLYS 1
+#else
 #define MAX_DEBUGPOLYS      4096
+#endif
 
 typedef struct bot_debugpoly_s {
 	int inuse;

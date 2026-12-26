@@ -309,7 +309,7 @@ static void CG_EntityEffects( centity_t *cent ) {
 			float alpha;
 			vec3_t muzzle;
 
-			if ( CG_CalcMuzzlePoint( ( cent - cg_entities ), muzzle ) ) {
+			if ( CG_CalcMuzzlePoint( ( CG_EntNum( cent ) ), muzzle ) ) {
 				muzzle[ 2 ] -= DEFAULT_VIEWHEIGHT;
 			} else {
 				VectorCopy( cent->lerpOrigin, muzzle );
@@ -428,7 +428,7 @@ static void CG_General( centity_t *cent ) {
 		if ( cent->currentState.otherEntityNum == cg.snap->ps.clientNum && cg.snap->ps.viewlocked ) {
 			AnglesToAxis( cg.predictedPlayerState.viewangles, ent.axis );
 		} else {
-			//AnglesToAxis( cg_entities[cent->currentState.otherEntityNum].lerpAngles, ent.axis );
+			//AnglesToAxis( CG_ENT( cent->currentState.otherEntityNum ).lerpAngles, ent.axis );
 			AnglesToAxis( cent->lerpAngles, ent.axis );
 		}
 /*		{
@@ -1723,13 +1723,13 @@ void CG_Mover_PostProcess( centity_t* cent ) {
 	}
 
 
-	if ( cg.snap->ps.eFlags & EF_MOUNTEDTANK && cg_entities[cg.snap->ps.clientNum].tagParent == cent->currentState.effect3Time ) {
+	if ( cg.snap->ps.eFlags & EF_MOUNTEDTANK && CG_ENT( cg.snap->ps.clientNum ).tagParent == cent->currentState.effect3Time ) {
 		i = cg.snap->ps.clientNum;
 	} else {
 		for ( i = 0; i < MAX_CLIENTS; i++ ) {
 			// Gordon: is this entity mounted on a tank, and attached to _OUR_ turret entity (which could be us)
-			if ( cg_entities[i].currentValid && ( cg_entities[i].currentState.eFlags & EF_MOUNTEDTANK ) ) {
-				if ( cg_entities[i].tagParent == cent->currentState.effect3Time ) {
+			if ( CG_ENT( i ).currentValid && ( CG_ENT( i ).currentState.eFlags & EF_MOUNTEDTANK ) ) {
+				if ( CG_ENT( i ).tagParent == cent->currentState.effect3Time ) {
 					break;
 				}
 			}
@@ -1738,7 +1738,7 @@ void CG_Mover_PostProcess( centity_t* cent ) {
 
 	if ( i != MAX_CLIENTS ) {
 		if ( i != cg.snap->ps.clientNum ) {
-			angles = cg_entities[i].lerpAngles;
+			angles = CG_ENT( i ).lerpAngles;
 		} else {
 			angles = cg.predictedPlayerState.viewangles;
 		}
@@ -1746,13 +1746,13 @@ void CG_Mover_PostProcess( centity_t* cent ) {
 		angles = vec3_origin;
 	}
 
-	cg_entities[cent->currentState.effect3Time].tankparent = cent - cg_entities;
-	CG_AttachBitsToTank( &cg_entities[cent->currentState.effect3Time], &mg42base, &mg42upper, &mg42gun, &player, &flash, angles, "tag_player", cent->currentState.density & 8 ? qtrue : qfalse );
+	CG_ENT( cent->currentState.effect3Time ).tankparent = CG_EntNum( cent );
+	CG_AttachBitsToTank( &CG_ENT( cent->currentState.effect3Time ), &mg42base, &mg42upper, &mg42gun, &player, &flash, angles, "tag_player", cent->currentState.density & 8 ? qtrue : qfalse );
 
 	// Gordon: if we (or someone we're spectating) is on this tank, recalc our view values
 	if ( cg.snap->ps.eFlags & EF_MOUNTEDTANK ) {
-		centity_t* tank = &cg_entities[cg_entities[cg.snap->ps.clientNum].tagParent];
-		if ( tank == &cg_entities[cent->currentState.effect3Time] ) {
+		centity_t* tank = &CG_ENT( CG_ENT( cg.snap->ps.clientNum ).tagParent );
+		if ( tank == &CG_ENT( cent->currentState.effect3Time ) ) {
 			CG_CalcViewValues();
 		}
 	}
@@ -2151,7 +2151,7 @@ void CG_AdjustPositionForMover( const vec3_t in, int moverNum, int fromTime, int
 		return;
 	}
 
-	cent = &cg_entities[ moverNum ];
+	cent = &CG_ENT( moverNum );
 
 	if ( cent->currentState.eType != ET_MOVER ) {
 		VectorCopy( in, out );
@@ -2435,7 +2435,7 @@ qboolean CG_AddLinkedEntity( centity_t *cent, qboolean ignoreframe, int atTime )
 	}
 
 	s1 = &cent->currentState;
-	centParent = &cg_entities[s1->torsoAnim];
+	centParent = &CG_ENT( s1->torsoAnim );
 	sParent = &( centParent->currentState );
 
 	// if parent isn't visible, then don't draw us
@@ -2592,7 +2592,7 @@ qboolean CG_AddEntityToTag( centity_t *cent ) {
 		return qfalse;
 	}
 
-	centParent =    &cg_entities[cent->tagParent];
+	centParent =    &CG_ENT( cent->tagParent );
 	sParent =       &centParent->currentState;
 
 	// if parent isn't visible, then don't draw us
@@ -2708,7 +2708,7 @@ void CG_AddPacketEntities( void ) {
 	CG_AddCEntity( &cg.predictedPlayerEntity );
 
 	// lerp the non-predicted value for lightning gun origins
-	CG_CalcEntityLerpPositions( &cg_entities[ cg.snap->ps.clientNum ] );
+	CG_CalcEntityLerpPositions( &CG_ENT( cg.snap->ps.clientNum ) );
 
 	cg.satchelCharge = NULL;
 
@@ -2719,13 +2719,13 @@ void CG_AddPacketEntities( void ) {
 			continue;       // only in the snapshot for the others
 		}
 #endif
-		CG_AddCEntity_Filter( &cg_entities[ cg.snap->entities[ num ].number ] );
+		CG_AddCEntity_Filter( &CG_ENT( cg.snap->entities[ num ].number ) );
 	}
 
 	// Gordon: Add tank bits as a second loop, to stop recursion problems with tank bits not on base entity
 	for ( num = 0; num < cg.snap->numEntities ; num++ ) {
-		if ( cg_entities[ cg.snap->entities[ num ].number ].currentState.eType == ET_MOVER ) {
-			CG_Mover_PostProcess( &cg_entities[ cg.snap->entities[ num ].number ] );
+		if ( CG_ENT( cg.snap->entities[ num ].number ).currentState.eType == ET_MOVER ) {
+			CG_Mover_PostProcess( &CG_ENT( cg.snap->entities[ num ].number ) );
 		}
 	}
 
@@ -2798,7 +2798,7 @@ void CG_AttachBitsToTank( centity_t* tank, refEntity_t* mg42base, refEntity_t* m
 
 		for ( i = 0; i < MAX_CLIENTS; i++ ) {
 			// Gordon: is this entity mounted on a tank, and attached to _OUR_ turret entity (which could be us)
-			if ( cg_entities[i].currentValid && cg_entities[i].currentState.eFlags & EF_MOUNTEDTANK && cg_entities[i].tagParent == tank - cg_entities ) {
+			if ( CG_ENT( i ).currentValid && CG_ENT( i ).currentState.eFlags & EF_MOUNTEDTANK && CG_ENT( i ).tagParent == CG_EntNum( tank ) ) {
 				angles[YAW] -= tank->lerpAngles[YAW];
 				angles[PITCH] -= tank->lerpAngles[PITCH];
 				break;

@@ -92,7 +92,11 @@ static qboolean Menu_OverActiveItem( menuDef_t *menu, float x, float y );
 #ifdef CGAME
 #define MEM_POOL_SIZE  128 * 1024
 #else
+#ifdef ET_PORT    // 16 MB console
+#define MEM_POOL_SIZE ( 8 * 1024 )
+#else
 #define MEM_POOL_SIZE  1536 * 1024  // Arnout: was 1024
+#endif
 #endif
 
 static char memoryPool[MEM_POOL_SIZE];

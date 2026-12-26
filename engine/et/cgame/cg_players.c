@@ -122,8 +122,8 @@ static void CG_LoadClientInfo( int clientNum ) {
 	// reset any existing players and bodies, because they might be in bad
 	// frames for this new model
 	for ( i = 0 ; i < MAX_GENTITIES ; i++ ) {
-		if ( cg_entities[i].currentState.clientNum == clientNum && cg_entities[i].currentState.eType == ET_PLAYER ) {
-			CG_ResetPlayerEntity( &cg_entities[i] );
+		if ( CG_ENT( i ).currentState.clientNum == clientNum && CG_ENT( i ).currentState.eType == ET_PLAYER ) {
+			CG_ResetPlayerEntity( &CG_ENT( i ) );
 		}
 	}
 }
@@ -564,8 +564,8 @@ void CG_SetLerpFrameAnimationRate( centity_t *cent, clientInfo_t *ci, lerpFrame_
 	lf->animation = anim;
 	lf->animationTime = lf->frameTime + anim->initialLerp;
 
-	if ( !( anim->flags & ANIMFL_FIRINGANIM ) || ( lf != &cent->pe.torso ) ) {
-		if ( ( lf == &cent->pe.legs ) && ( CG_IsCrouchingAnim( character->animModelInfo, newAnimation ) != CG_IsCrouchingAnim( character->animModelInfo, oldAnimNum ) ) ) {
+	if ( !( anim->flags & ANIMFL_FIRINGANIM ) || ( lf != &CG_PE( cent )->torso ) ) {
+		if ( ( lf == &CG_PE( cent )->legs ) && ( CG_IsCrouchingAnim( character->animModelInfo, newAnimation ) != CG_IsCrouchingAnim( character->animModelInfo, oldAnimNum ) ) ) {
 			if ( anim->moveSpeed || ( anim->movetype & ( ( 1 << ANIM_MT_TURNLEFT ) | ( 1 << ANIM_MT_TURNRIGHT ) ) ) ) { // if unknown movetype, go there faster
 				transitionMin = lf->frameTime + 200;    // slowly raise/drop
 			} else {
@@ -686,7 +686,7 @@ void CG_RunLerpFrameRate( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation, c
 		lf->oldFrameSnapshotTime = cg.latestSnapshotTime;
 	}
 	// adjust with manual setting (pain anims)
-	lf->animSpeedScale *= cent->pe.animSpeed;
+	lf->animSpeedScale *= CG_PE( cent )->animSpeed;
 
 	// if we have passed the current frame, move it to
 	// oldFrame and calculate a new frame
@@ -722,10 +722,10 @@ void CG_RunLerpFrameRate( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation, c
 
 		}
 
-		if ( lf == &cent->pe.legs ) {
-			otherAnim = cent->pe.torso.animation;
-		} else if ( lf == &cent->pe.torso ) {
-			otherAnim = cent->pe.legs.animation;
+		if ( lf == &CG_PE( cent )->legs ) {
+			otherAnim = CG_PE( cent )->torso.animation;
+		} else if ( lf == &CG_PE( cent )->torso ) {
+			otherAnim = CG_PE( cent )->legs.animation;
 		}
 
 		// get the next frame based on the animation
@@ -744,20 +744,20 @@ void CG_RunLerpFrameRate( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation, c
 			} else {
 				f = 0;
 			}
-		} else if ( ( lf == &cent->pe.legs ) && otherAnim && !( anim->flags & ANIMFL_FIRINGANIM ) && ( ( lf->animationNumber & ~ANIM_TOGGLEBIT ) == ( cent->pe.torso.animationNumber & ~ANIM_TOGGLEBIT ) ) && ( !anim->moveSpeed ) ) {
+		} else if ( ( lf == &CG_PE( cent )->legs ) && otherAnim && !( anim->flags & ANIMFL_FIRINGANIM ) && ( ( lf->animationNumber & ~ANIM_TOGGLEBIT ) == ( CG_PE( cent )->torso.animationNumber & ~ANIM_TOGGLEBIT ) ) && ( !anim->moveSpeed ) ) {
 			// legs should synch with torso
-			f = cent->pe.torso.frame - otherAnim->firstFrame;
+			f = CG_PE( cent )->torso.frame - otherAnim->firstFrame;
 			if ( f >= anim->numFrames || f < 0 ) {
 				f = 0;  // wait at the start for the legs to catch up (assuming they are still in an old anim)
 			}
-			lf->frameTime = cent->pe.torso.frameTime;
-		} else if ( ( lf == &cent->pe.torso ) && otherAnim && !( anim->flags & ANIMFL_FIRINGANIM ) && ( ( lf->animationNumber & ~ANIM_TOGGLEBIT ) == ( cent->pe.legs.animationNumber & ~ANIM_TOGGLEBIT ) ) && ( otherAnim->moveSpeed ) ) {
+			lf->frameTime = CG_PE( cent )->torso.frameTime;
+		} else if ( ( lf == &CG_PE( cent )->torso ) && otherAnim && !( anim->flags & ANIMFL_FIRINGANIM ) && ( ( lf->animationNumber & ~ANIM_TOGGLEBIT ) == ( CG_PE( cent )->legs.animationNumber & ~ANIM_TOGGLEBIT ) ) && ( otherAnim->moveSpeed ) ) {
 			// torso needs to sync with legs
-			f = cent->pe.legs.frame - otherAnim->firstFrame;
+			f = CG_PE( cent )->legs.frame - otherAnim->firstFrame;
 			if ( f >= anim->numFrames || f < 0 ) {
 				f = 0;  // wait at the start for the legs to catch up (assuming they are still in an old anim)
 			}
-			lf->frameTime = cent->pe.legs.frameTime;
+			lf->frameTime = CG_PE( cent )->legs.frameTime;
 		} else {
 			lf->frameTime = lf->oldFrameTime + (int)( (float)anim->frameLerp * ( 1.0 / lf->animSpeedScale ) );
 			if ( lf->frameTime < cg.time ) {
@@ -880,29 +880,29 @@ static void CG_PlayerAnimation( centity_t *cent, refEntity_t *body ) {
 	animIndex = cent->currentState.legsAnim;
 
 	// do the shuffle turn frames locally
-	if ( !( cent->currentState.eFlags & EF_DEAD ) && cent->pe.legs.yawing ) {
+	if ( !( cent->currentState.eFlags & EF_DEAD ) && CG_PE( cent )->legs.yawing ) {
 		//CG_Printf("turn: %i\n", cg.time );
-		tempIndex = BG_GetAnimScriptAnimation( clientNum, character->animModelInfo, cent->currentState.aiState, ( cent->pe.legs.yawing == SWING_RIGHT ? ANIM_MT_TURNRIGHT : ANIM_MT_TURNLEFT ) );
+		tempIndex = BG_GetAnimScriptAnimation( clientNum, character->animModelInfo, cent->currentState.aiState, ( CG_PE( cent )->legs.yawing == SWING_RIGHT ? ANIM_MT_TURNRIGHT : ANIM_MT_TURNLEFT ) );
 		if ( tempIndex > -1 ) {
 			animIndex = tempIndex;
 		}
 	}
 	// run the animation
-	CG_RunLerpFrameRate( ci, &cent->pe.legs, animIndex, cent, 0 );
+	CG_RunLerpFrameRate( ci, &CG_PE( cent )->legs, animIndex, cent, 0 );
 
-	body->oldframe = cent->pe.legs.oldFrame;
-	body->frame = cent->pe.legs.frame;
-	body->backlerp = cent->pe.legs.backlerp;
-	body->frameModel = cent->pe.legs.frameModel;
-	body->oldframeModel = cent->pe.legs.oldFrameModel;
+	body->oldframe = CG_PE( cent )->legs.oldFrame;
+	body->frame = CG_PE( cent )->legs.frame;
+	body->backlerp = CG_PE( cent )->legs.backlerp;
+	body->frameModel = CG_PE( cent )->legs.frameModel;
+	body->oldframeModel = CG_PE( cent )->legs.oldFrameModel;
 
-	CG_RunLerpFrameRate( ci, &cent->pe.torso, cent->currentState.torsoAnim, cent, 0 );
+	CG_RunLerpFrameRate( ci, &CG_PE( cent )->torso, cent->currentState.torsoAnim, cent, 0 );
 
-	body->oldTorsoFrame = cent->pe.torso.oldFrame;
-	body->torsoFrame = cent->pe.torso.frame;
-	body->torsoBacklerp = cent->pe.torso.backlerp;
-	body->torsoFrameModel = cent->pe.torso.frameModel;
-	body->oldTorsoFrameModel = cent->pe.torso.oldFrameModel;
+	body->oldTorsoFrame = CG_PE( cent )->torso.oldFrame;
+	body->torsoFrame = CG_PE( cent )->torso.frame;
+	body->torsoBacklerp = CG_PE( cent )->torso.backlerp;
+	body->torsoFrameModel = CG_PE( cent )->torso.frameModel;
+	body->oldTorsoFrameModel = CG_PE( cent )->torso.oldFrameModel;
 }
 
 /*
@@ -986,22 +986,22 @@ static void CG_AddPainTwitch( centity_t *cent, vec3_t torsoAngles ) {
 	int duration;
 	float direction;
 
-	if ( !cent->pe.animSpeed ) {
+	if ( !CG_PE( cent )->animSpeed ) {
 		// we need to inititialize this stuff
-		cent->pe.painAnimLegs = -1;
-		cent->pe.painAnimTorso = -1;
-		cent->pe.animSpeed = 1.0;
+		CG_PE( cent )->painAnimLegs = -1;
+		CG_PE( cent )->painAnimTorso = -1;
+		CG_PE( cent )->animSpeed = 1.0;
 	}
 
 	if ( cent->currentState.eFlags & EF_DEAD ) {
-		cent->pe.painAnimLegs = -1;
-		cent->pe.painAnimTorso = -1;
-		cent->pe.animSpeed = 1.0;
+		CG_PE( cent )->painAnimLegs = -1;
+		CG_PE( cent )->painAnimTorso = -1;
+		CG_PE( cent )->animSpeed = 1.0;
 		return;
 	}
 
-	if ( cent->pe.painDuration ) {
-		duration = cent->pe.painDuration;
+	if ( CG_PE( cent )->painDuration ) {
+		duration = CG_PE( cent )->painDuration;
 	} else {
 		duration = PAIN_TWITCH_TIME;
 	}
@@ -1012,15 +1012,15 @@ static void CG_AddPainTwitch( centity_t *cent, vec3_t torsoAngles ) {
 	if ( direction < 10 ) {
 		direction = 10;
 	}
-	direction *= (float)( cent->pe.painDirection * 2 ) - 1;
+	direction *= (float)( CG_PE( cent )->painDirection * 2 ) - 1;
 
-	t = cg.time - cent->pe.painTime;
+	t = cg.time - CG_PE( cent )->painTime;
 	if ( t >= duration ) {
 		return;
 	}
 
 	f = 1.0 - (float)t / duration;
-	if ( cent->pe.painDirection ) {
+	if ( CG_PE( cent )->painDirection ) {
 		torsoAngles[ROLL] += 20 * f;
 	} else {
 		torsoAngles[ROLL] -= 20 * f;
@@ -1075,14 +1075,14 @@ static void CG_PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t torso[3], v
 		||	 (BG_GetConditionValue( cent->currentState.clientNum, ANIM_COND_MOVETYPE, qfalse ) & ((1<<ANIM_MT_STRAFELEFT) | (1<<ANIM_MT_STRAFERIGHT)) )*/) {
 
 		// always point all in the same direction
-		cent->pe.torso.yawing = qtrue;  // always center
-		cent->pe.torso.pitching = qtrue;    // always center
-		cent->pe.legs.yawing = qtrue;   // always center
+		CG_PE( cent )->torso.yawing = qtrue;  // always center
+		CG_PE( cent )->torso.pitching = qtrue;    // always center
+		CG_PE( cent )->legs.yawing = qtrue;   // always center
 
 		// if firing, make sure torso and head are always aligned
 	} else if ( BG_GetConditionValue( cent->currentState.clientNum, ANIM_COND_FIRING, qtrue ) ) {
-		cent->pe.torso.yawing = qtrue;  // always center
-		cent->pe.torso.pitching = qtrue;    // always center
+		CG_PE( cent )->torso.yawing = qtrue;  // always center
+		CG_PE( cent )->torso.pitching = qtrue;    // always center
 	}
 
 	// adjust legs for movement dir
@@ -1104,7 +1104,7 @@ static void CG_PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t torso[3], v
 		}
 
 		// torso
-		CG_SwingAngles( torsoAngles[YAW], 25, clampTolerance, cg_swingSpeed.value, &cent->pe.torso.yawAngle, &cent->pe.torso.yawing );
+		CG_SwingAngles( torsoAngles[YAW], 25, clampTolerance, cg_swingSpeed.value, &CG_PE( cent )->torso.yawAngle, &CG_PE( cent )->torso.yawing );
 
 		// if the legs are yawing (facing heading direction), allow them to rotate a bit, so we don't keep calling
 		// the legs_turn animation while an AI is firing, and therefore his angles will be randomizing according to their accuracy
@@ -1112,22 +1112,22 @@ static void CG_PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t torso[3], v
 		clampTolerance = 150;
 
 		if ( BG_GetConditionBitFlag( ci->clientNum, ANIM_COND_MOVETYPE, ANIM_MT_IDLE ) ) {
-			cent->pe.legs.yawing = qfalse; // set it if they really need to swing
-			CG_SwingAngles( legsAngles[YAW], 20, clampTolerance, 0.5 * cg_swingSpeed.value, &cent->pe.legs.yawAngle, &cent->pe.legs.yawing );
+			CG_PE( cent )->legs.yawing = qfalse; // set it if they really need to swing
+			CG_SwingAngles( legsAngles[YAW], 20, clampTolerance, 0.5 * cg_swingSpeed.value, &CG_PE( cent )->legs.yawAngle, &CG_PE( cent )->legs.yawing );
 		} else if ( strstr( BG_GetAnimString( character->animModelInfo, legsSet ), "strafe" ) ) {
 			// FIXME: what is this strstr hack??
 			//if	( BG_GetConditionValue( ci->clientNum, ANIM_COND_MOVETYPE, qfalse ) & ((1<<ANIM_MT_STRAFERIGHT)|(1<<ANIM_MT_STRAFELEFT)) )
-			cent->pe.legs.yawing = qfalse; // set it if they really need to swing
+			CG_PE( cent )->legs.yawing = qfalse; // set it if they really need to swing
 			legsAngles[YAW] = headAngles[YAW];
-			CG_SwingAngles( legsAngles[YAW], 0, clampTolerance, cg_swingSpeed.value, &cent->pe.legs.yawAngle, &cent->pe.legs.yawing );
-		} else if ( cent->pe.legs.yawing ) {
-			CG_SwingAngles( legsAngles[YAW], 0, clampTolerance, cg_swingSpeed.value, &cent->pe.legs.yawAngle, &cent->pe.legs.yawing );
+			CG_SwingAngles( legsAngles[YAW], 0, clampTolerance, cg_swingSpeed.value, &CG_PE( cent )->legs.yawAngle, &CG_PE( cent )->legs.yawing );
+		} else if ( CG_PE( cent )->legs.yawing ) {
+			CG_SwingAngles( legsAngles[YAW], 0, clampTolerance, cg_swingSpeed.value, &CG_PE( cent )->legs.yawAngle, &CG_PE( cent )->legs.yawing );
 		} else {
-			CG_SwingAngles( legsAngles[YAW], 40, clampTolerance, cg_swingSpeed.value, &cent->pe.legs.yawAngle, &cent->pe.legs.yawing );
+			CG_SwingAngles( legsAngles[YAW], 40, clampTolerance, cg_swingSpeed.value, &CG_PE( cent )->legs.yawAngle, &CG_PE( cent )->legs.yawing );
 		}
 
-		torsoAngles[YAW] = cent->pe.torso.yawAngle;
-		legsAngles[YAW] = cent->pe.legs.yawAngle;
+		torsoAngles[YAW] = CG_PE( cent )->torso.yawAngle;
+		legsAngles[YAW] = CG_PE( cent )->legs.yawAngle;
 	}
 
 	// --------- pitch -------------
@@ -1138,14 +1138,14 @@ static void CG_PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t torso[3], v
 	} else {
 		dest = headAngles[PITCH] * 0.75;
 	}
-	//CG_SwingAngles( dest, 15, 30, 0.1, &cent->pe.torso.pitchAngle, &cent->pe.torso.pitching );
-	//torsoAngles[PITCH] = cent->pe.torso.pitchAngle;
+	//CG_SwingAngles( dest, 15, 30, 0.1, &CG_PE( cent )->torso.pitchAngle, &CG_PE( cent )->torso.pitching );
+	//torsoAngles[PITCH] = CG_PE( cent )->torso.pitchAngle;
 
 	if ( cent->currentState.eFlags & EF_PRONE ) {
 		torsoAngles[PITCH] = legsAngles[PITCH] - 3;
 	} else {
-		CG_SwingAngles( dest, 15, 30, 0.1, &cent->pe.torso.pitchAngle, &cent->pe.torso.pitching );
-		torsoAngles[PITCH] = cent->pe.torso.pitchAngle;
+		CG_SwingAngles( dest, 15, 30, 0.1, &CG_PE( cent )->torso.pitchAngle, &CG_PE( cent )->torso.pitching );
+		torsoAngles[PITCH] = CG_PE( cent )->torso.pitchAngle;
 	}
 
 
@@ -1496,7 +1496,7 @@ static qboolean CG_PlayerShadow( centity_t *cent, float *shadowPlane ) {
 		// now add shadows for the various body parts
 		for ( tagIndex = 0; shadowParts[tagIndex].tagname; tagIndex++ ) {
 			// grab each tag with this name
-			for ( subIndex = 0; ( subIndex = CG_GetOriginForTag( cent, &cent->pe.bodyRefEnt, shadowParts[tagIndex].tagname, subIndex, origin, axis ) ) >= 0; subIndex++ )
+			for ( subIndex = 0; ( subIndex = CG_GetOriginForTag( cent, &CG_PE( cent )->bodyRefEnt, shadowParts[tagIndex].tagname, subIndex, origin, axis ) ) >= 0; subIndex++ )
 			{
 				// project it onto the shadow plane
 				if ( origin[2] < *shadowPlane ) {
@@ -1522,7 +1522,7 @@ static qboolean CG_PlayerShadow( centity_t *cent, float *shadowPlane ) {
 
 				// ydnar: decal remix
 				//%	CG_ImpactMark( shadowParts[tagIndex].shader, origin, trace.plane.normal,
-				//%		angles[YAW]/*cent->pe.legs.yawAngle*/, alpha,alpha,alpha,1, qfalse, shadowParts[tagIndex].size, qtrue, -1 );
+				//%		angles[YAW]/*CG_PE( cent )->legs.yawAngle*/, alpha,alpha,alpha,1, qfalse, shadowParts[tagIndex].size, qtrue, -1 );
 
 				//%	CG_ImpactMark( shadowParts[ tagIndex ].shader, origin, up,
 				//%			cent->lerpAngles[ YAW ], 1.0f, 1.0f, 1.0f, 1.0f, qfalse, shadowParts[ tagIndex ].size, qtrue, -1 );
@@ -1639,23 +1639,23 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, int powerups, int team, enti
 	float alpha = 0.0;
 	float fireStart, fireEnd;
 
-	cent = &cg_entities[es->number];
+	cent = &CG_ENT( es->number );
 
 	ent->entityNum = es->number;
 
-/*	if (cent->pe.forceLOD) {
+/*	if (CG_PE( cent )->forceLOD) {
 		ent->reFlags |= REFLAG_FORCE_LOD;
 	}*/
 
 	backupRefEnt = *ent;
 
-	if ( CG_EntOnFire( &cg_entities[es->number] ) ) {
+	if ( CG_EntOnFire( &CG_ENT( es->number ) ) ) {
 		ent->reFlags |= REFLAG_FORCE_LOD;
 	}
 
 	trap_R_AddRefEntityToScene( ent );
 
-	if ( !onFire && CG_EntOnFire( &cg_entities[es->number] ) ) {
+	if ( !onFire && CG_EntOnFire( &CG_ENT( es->number ) ) ) {
 		onFire = qtrue;
 		// set the alpha
 		if ( ent->entityNum == cg.snap->ps.clientNum ) {
@@ -1690,7 +1690,7 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, int powerups, int team, enti
 		ent->customShader = cgs.media.onFireShader2;
 		trap_R_AddRefEntityToScene( ent );
 
-		if ( ent->hModel == cent->pe.bodyRefEnt.hModel ) {
+		if ( ent->hModel == CG_PE( cent )->bodyRefEnt.hModel ) {
 			trap_S_AddLoopingSound( ent->origin, vec3_origin, cgs.media.flameCrackSound, (int)( 255.0 * alpha ), 0 );
 		}
 	}
@@ -1795,7 +1795,7 @@ void CG_Player( centity_t *cent ) {
 	bg_character_t  *character;
 	float hilightIntensity = 0.f;
 
-	cgsnap = &cg_entities[cg.snap->ps.clientNum];
+	cgsnap = &CG_ENT( cg.snap->ps.clientNum );
 
 	shadow = qfalse;                                                // gjd added to make sure it was initialized
 	shadowPlane = 0.0;                                              // ditto
@@ -1823,14 +1823,14 @@ void CG_Player( centity_t *cent ) {
 	character = CG_CharacterForClientinfo( ci, cent );
 
 	if ( cent->currentState.eFlags & EF_MOUNTEDTANK ) {
-		VectorCopy( cg_entities[ cg_entities[ cent->currentState.clientNum ].tagParent ].mountedMG42Player.origin, playerOrigin );
+		VectorCopy( CG_ENT( CG_ENT( cent->currentState.clientNum ).tagParent ).mountedMG42Player.origin, playerOrigin );
 	} else if ( cent->currentState.eFlags & EF_MG42_ACTIVE || cent->currentState.eFlags & EF_AAGUN_ACTIVE ) {    // Arnout: see if we're attached to a gun
 		centity_t *mg42;
 		int num;
 
 		// find the mg42 we're attached to
 		for ( num = 0 ; num < cg.snap->numEntities ; num++ ) {
-			mg42 = &cg_entities[ cg.snap->entities[ num ].number ];
+			mg42 = &CG_ENT( cg.snap->entities[ num ].number );
 			if ( mg42->currentState.eType == ET_MG42_BARREL &&
 				 mg42->currentState.otherEntityNum == cent->currentState.number ) {
 				// found it, clamp behind gun
@@ -1951,7 +1951,7 @@ void CG_Player( centity_t *cent ) {
 	body.renderfx = renderfx;
 	VectorCopy( body.origin, body.oldorigin );  // don't positionally lerp at all
 
-	cent->pe.bodyRefEnt = body;
+	CG_PE( cent )->bodyRefEnt = body;
 
 	// if the model failed, allow the default nullmodel to be displayed
 	// Gordon: whoever wrote that comment sucks
@@ -2093,28 +2093,28 @@ void CG_Player( centity_t *cent ) {
 	head.renderfx = renderfx;
 
 	if ( cent->currentState.eFlags & EF_FIRING ) {
-		cent->pe.lastFiredWeaponTime = 0;
-		cent->pe.weaponFireTime += cg.frametime;
+		CG_PE( cent )->lastFiredWeaponTime = 0;
+		CG_PE( cent )->weaponFireTime += cg.frametime;
 	} else {
-		if ( cent->pe.weaponFireTime > 500 && cent->pe.weaponFireTime ) {
-			cent->pe.lastFiredWeaponTime = cg.time;
+		if ( CG_PE( cent )->weaponFireTime > 500 && CG_PE( cent )->weaponFireTime ) {
+			CG_PE( cent )->lastFiredWeaponTime = cg.time;
 		}
 
-		cent->pe.weaponFireTime = 0;
+		CG_PE( cent )->weaponFireTime = 0;
 	}
 
 	if ( cent->currentState.eType != ET_CORPSE && !( cent->currentState.eFlags & EF_DEAD ) ) {
 		hudHeadAnimNumber_t anim;
 
-		if ( cent->pe.weaponFireTime > 500 ) {
+		if ( CG_PE( cent )->weaponFireTime > 500 ) {
 			anim = HD_ATTACK;
-		} else if ( cg.time - cent->pe.lastFiredWeaponTime < 500 ) {
+		} else if ( cg.time - CG_PE( cent )->lastFiredWeaponTime < 500 ) {
 			anim = HD_ATTACK_END;
 		} else {
 			anim = HD_IDLE1;
 		}
 
-		CG_HudHeadAnimation( character, &cent->pe.head, &head.oldframe, &head.frame, &head.backlerp, anim );
+		CG_HudHeadAnimation( character, &CG_PE( cent )->head, &head.oldframe, &head.frame, &head.backlerp, anim );
 	} else {
 		head.frame = 0;
 		head.oldframe = 0;
@@ -2124,7 +2124,7 @@ void CG_Player( centity_t *cent ) {
 	// set blinking flag
 	CG_AddRefEntityWithPowerups( &head, cent->currentState.powerups, ci->team, &cent->currentState, cent->fireRiseDir );
 
-	cent->pe.headRefEnt = head;
+	CG_PE( cent )->headRefEnt = head;
 
 	// add the
 
@@ -2233,20 +2233,20 @@ void CG_ResetPlayerEntity( centity_t *cent ) {
 //	cent->extrapolated = qfalse;
 
 	if ( !( cent->currentState.eFlags & EF_DEAD ) ) {
-		CG_ClearLerpFrameRate( cent, &cgs.clientinfo[ cent->currentState.clientNum ], &cent->pe.legs, cent->currentState.legsAnim );
-		CG_ClearLerpFrame( cent, &cgs.clientinfo[ cent->currentState.clientNum ], &cent->pe.torso, cent->currentState.torsoAnim );
+		CG_ClearLerpFrameRate( cent, &cgs.clientinfo[ cent->currentState.clientNum ], &CG_PE( cent )->legs, cent->currentState.legsAnim );
+		CG_ClearLerpFrame( cent, &cgs.clientinfo[ cent->currentState.clientNum ], &CG_PE( cent )->torso, cent->currentState.torsoAnim );
 
-		memset( &cent->pe.legs, 0, sizeof( cent->pe.legs ) );
-		cent->pe.legs.yawAngle = cent->rawAngles[YAW];
-		cent->pe.legs.yawing = qfalse;
-		cent->pe.legs.pitchAngle = 0;
-		cent->pe.legs.pitching = qfalse;
+		memset( &CG_PE( cent )->legs, 0, sizeof( CG_PE( cent )->legs ) );
+		CG_PE( cent )->legs.yawAngle = cent->rawAngles[YAW];
+		CG_PE( cent )->legs.yawing = qfalse;
+		CG_PE( cent )->legs.pitchAngle = 0;
+		CG_PE( cent )->legs.pitching = qfalse;
 
-		memset( &cent->pe.torso, 0, sizeof( cent->pe.legs ) );
-		cent->pe.torso.yawAngle = cent->rawAngles[YAW];
-		cent->pe.torso.yawing = qfalse;
-		cent->pe.torso.pitchAngle = cent->rawAngles[PITCH];
-		cent->pe.torso.pitching = qfalse;
+		memset( &CG_PE( cent )->torso, 0, sizeof( CG_PE( cent )->legs ) );
+		CG_PE( cent )->torso.yawAngle = cent->rawAngles[YAW];
+		CG_PE( cent )->torso.yawing = qfalse;
+		CG_PE( cent )->torso.pitchAngle = cent->rawAngles[PITCH];
+		CG_PE( cent )->torso.pitching = qfalse;
 	}
 
 	BG_EvaluateTrajectory( &cent->currentState.pos, cg.time, cent->lerpOrigin, qfalse, cent->currentState.effect2Time );
@@ -2256,12 +2256,12 @@ void CG_ResetPlayerEntity( centity_t *cent ) {
 	VectorCopy( cent->lerpAngles, cent->rawAngles );
 
 	if ( cg_debugPosition.integer ) {
-		CG_Printf( "%i ResetPlayerEntity yaw=%i\n", cent->currentState.number, cent->pe.torso.yawAngle );
+		CG_Printf( "%i ResetPlayerEntity yaw=%i\n", cent->currentState.number, CG_PE( cent )->torso.yawAngle );
 	}
 
-	cent->pe.painAnimLegs = -1;
-	cent->pe.painAnimTorso = -1;
-	cent->pe.animSpeed = 1.0;
+	CG_PE( cent )->painAnimLegs = -1;
+	CG_PE( cent )->painAnimTorso = -1;
+	CG_PE( cent )->animSpeed = 1.0;
 
 }
 
@@ -2280,7 +2280,7 @@ void CG_GetBleedOrigin( vec3_t head_origin, vec3_t body_origin, int fleshEntityN
 
 	character = CG_CharacterForClientinfo( ci, NULL );
 
-	cent = &cg_entities [ fleshEntityNum ];
+	cent = &CG_ENT( fleshEntityNum );
 	backupCent = *cent;
 
 	memset( &body, 0, sizeof( body ) );
@@ -2329,13 +2329,13 @@ qboolean CG_GetTag( int clientNum, char *tagname, orientation_t *or ) {
 	if ( cg.snap && clientNum == cg.snap->ps.clientNum && cg.renderingThirdPerson ) {
 		cent = &cg.predictedPlayerEntity;
 	} else {
-		cent = &cg_entities[ci->clientNum];
+		cent = &CG_ENT( ci->clientNum );
 		if ( !cent->currentValid ) {
 			return qfalse;      // not currently in PVS
 		}
 	}
 
-	refent = &cent->pe.bodyRefEnt;
+	refent = &CG_PE( cent )->bodyRefEnt;
 
 	if ( trap_R_LerpTag( or, refent, tagname, 0 ) < 0 ) {
 		return qfalse;
@@ -2374,17 +2374,17 @@ qboolean CG_GetWeaponTag( int clientNum, char *tagname, orientation_t *or ) {
 	if ( cg.snap && clientNum == cg.snap->ps.clientNum && cg.renderingThirdPerson ) {
 		cent = &cg.predictedPlayerEntity;
 	} else {
-		cent = &cg_entities[ci->clientNum];
+		cent = &CG_ENT( ci->clientNum );
 		if ( !cent->currentValid ) {
 			return qfalse;      // not currently in PVS
 		}
 	}
 
-	if ( cent->pe.gunRefEntFrame < cg.clientFrame - 1 ) {
+	if ( CG_PE( cent )->gunRefEntFrame < cg.clientFrame - 1 ) {
 		return qfalse;
 	}
 
-	refent = &cent->pe.gunRefEnt;
+	refent = &CG_PE( cent )->gunRefEnt;
 
 	if ( trap_R_LerpTag( or, refent, tagname, 0 ) < 0 ) {
 		return qfalse;

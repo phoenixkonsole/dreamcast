@@ -643,14 +643,16 @@ void SV_SendClientGameState( client_t *client ) {
 
 	// write the baselines
 	memset( &nullstate, 0, sizeof( nullstate ) );
+#ifndef ET_PORT
 	for ( start = 0 ; start < MAX_GENTITIES; start++ ) {
-		base = &sv.svEntities[start].baseline;
+		base = SV_Baseline( start );
 		if ( !base->number ) {
 			continue;
 		}
 		MSG_WriteByte( &msg, svc_baseline );
 		MSG_WriteDeltaEntity( &msg, &nullstate, base, qtrue );
 	}
+#endif
 
 	MSG_WriteByte( &msg, svc_EOF );
 
@@ -1630,7 +1632,7 @@ static void SV_UserMove( client_t *cl, msg_t *msg, qboolean delta ) {
 	// also use the message acknowledge
 	key ^= cl->messageAcknowledge;
 	// also use the last acknowledged server command in the key
-	key ^= Com_HashKey( cl->reliableCommands[ cl->reliableAcknowledge & ( MAX_RELIABLE_COMMANDS - 1 ) ], 32 );
+	key ^= Com_HashKey( SV_COMMAND( cl, cl->reliableAcknowledge ), 32 );
 
 	memset( &nullcmd, 0, sizeof( nullcmd ) );
 	oldcmd = &nullcmd;

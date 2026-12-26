@@ -17,12 +17,12 @@ SPLINES := math_angles math_matrix math_quaternion math_vector q_parse splines u
 SHARED  := q_math q_shared
 CGAME   := $(patsubst $(RT)/%.c,%,$(wildcard $(RT)/cgame/*.c)) ui/ui_shared \
            $(addprefix game/,bg_animation bg_animgroup bg_character bg_classes bg_misc bg_pmove bg_slidemove bg_sscript bg_stats bg_tracemap $(SHARED))
-QAGAME  := $(patsubst $(RT)/%.c,%,$(wildcard $(RT)/game/*.c))
+QAGAME  := $(filter-out game/bg_shared,$(patsubst $(RT)/%.c,%,$(wildcard $(RT)/game/*.c)))
 # our own small menu instead of the one of the game
 UI      := et_ui ui/ui_syscalls $(SHARED:%=game/%)
 
 MAIN := $(QCOMMON:%=qcommon/%) $(CLIENT:%=client/%) $(SERVER:%=server/%) $(BOTLIB:%=botlib/%) \
-        $(RENDER:%=renderer/%) $(SHARED:%=game/%)
+        $(RENDER:%=renderer/%) $(SHARED:%=game/%) game/bg_shared
 
 DEFS  := -DET_PORT=1 -DC_ONLY $(NDEBUG) -DNO_BOT_SUPPORT -DBOTLIB $(EXTRA)
 FLAGS  = $(DEFS) -Icompat -MMD -MP -w -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections

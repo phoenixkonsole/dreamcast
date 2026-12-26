@@ -66,8 +66,8 @@ void CM_Bounds( const cbrush_t *b, vec3_t bounds[2] ) {
 		VectorCopy( box_bounds[1], bounds[1] );
 		return;
 	}
-	VectorScale( b->bounds[0], 0.25f, bounds[0] );
-	VectorScale( b->bounds[1], 0.25f, bounds[1] );
+	VectorMA( head.brushOrigin, head.brushScale, b->bounds[0], bounds[0] );
+	VectorMA( head.brushOrigin, head.brushScale, b->bounds[1], bounds[1] );
 }
 /* The order of the first six: -x x -y y -z z */
 void CM_Side( const cbrush_t *b, vec3_t bounds[2], int i, cplane_t *p ) {

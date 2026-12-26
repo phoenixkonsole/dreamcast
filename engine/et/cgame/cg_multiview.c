@@ -314,7 +314,7 @@ cg_window_t *CG_mvFindNonMainview( void ) {
 void CG_mvUpdateClientInfo( int pID ) {
 
 	if ( pID >= 0 && pID < MAX_MVCLIENTS && ( cg.mvClientList & ( 1 << pID ) ) ) {
-		int weap = cg_entities[pID].currentState.weapon;
+		int weap = CG_ENT( pID ).currentState.weapon;
 		int id = MAX_WEAPONS - 1 - ( pID * 2 );
 		clientInfo_t *ci = &cgs.clientinfo[pID];
 		playerState_t *ps = &cg.snap->ps;
@@ -362,7 +362,7 @@ void CG_mvUpdateClientInfo( int pID ) {
 //
 void CG_mvTransitionPlayerState( playerState_t* ps ) {
 	int x, mult, pID = ( cg.mvCurrentMainview->mvInfo & MV_PID );
-	centity_t* cent = &cg_entities[pID];
+	centity_t* cent = &CG_ENT( pID );
 	clientInfo_t *ci = &cgs.clientinfo[pID];
 
 	cg.predictedPlayerEntity.currentState = cent->currentState;
@@ -424,7 +424,7 @@ void CG_mvDraw( cg_window_t *sw ) {
 	float rd_x, rd_y, rd_w, rd_h;
 	float b_x, b_y, b_w, b_h;
 	float s = 1.0f;
-	centity_t *cent = &cg_entities[pID];
+	centity_t *cent = &CG_ENT( pID );
 
 
 	memset( &refdef, 0, sizeof( refdef_t ) );
@@ -602,7 +602,7 @@ void CG_mvWindowOverlay( int pID, float b_x, float b_y, float b_w, float b_h, fl
 	int x;
 	rectDef_t rect;
 	float fw = 8.0f, fh = 8.0f;
-	centity_t *cent = &cg_entities[pID];
+	centity_t *cent = &CG_ENT( pID );
 	clientInfo_t *ci = &cgs.clientinfo[pID];
 	const char *p_class = "?";
 	vec4_t *noSelectBorder = &colorDkGrey;
@@ -727,7 +727,7 @@ void CG_mvOverlayClientUpdate( int pID, int index ) {
 	cg_window_t *w;
 
 	cg.mvOverlay[index].pID = pID;
-	cg.mvOverlay[index].classID = cg_entities[pID].currentState.teamNum;
+	cg.mvOverlay[index].classID = CG_ENT( pID ).currentState.teamNum;
 	w = CG_mvClientLocate( pID );
 	cg.mvOverlay[index].w = w;
 	if ( w != NULL ) {
@@ -803,7 +803,7 @@ void CG_mvOverlayDisplay( void ) {
 			cg.mvTotalTeam[j]++;
 
 			// Update any class changes
-			if ( o->classID != cg_entities[pID].currentState.teamNum ) {
+			if ( o->classID != CG_ENT( pID ).currentState.teamNum ) {
 				CG_mvOverlayClientUpdate( o->pID, i );
 			}
 

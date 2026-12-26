@@ -29,7 +29,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "q_shared.h"
 #include "bg_public.h"
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_SCRIPTSPEAKERS 128
+#else
 #define MAX_SCRIPTSPEAKERS 256
+#endif
 
 static bg_speaker_t scriptSpeakers[MAX_SCRIPTSPEAKERS];
 static int numScriptSpeakers;

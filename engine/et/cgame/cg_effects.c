@@ -350,7 +350,7 @@ void CG_Bleed( vec3_t origin, int entityNum ) {
 	}
 #endif // SAVEGAME_SUPPORT
 
-	cent = &cg_entities[entityNum];
+	cent = &CG_ENT( entityNum );
 
 	// Ridah, blood spurts
 	if ( entityNum != cg.snap->ps.clientNum ) {
@@ -502,7 +502,7 @@ void CG_LoseHat( centity_t *cent, vec3_t dir ) {
 		return;
 	}
 
-	tagIndex = CG_GetOriginForTag( cent, &cent->pe.headRefEnt, "tag_mouth", 0, origin, NULL );
+	tagIndex = CG_GetOriginForTag( cent, &CG_PE( cent )->headRefEnt, "tag_mouth", 0, origin, NULL );
 
 	velocity[0] = dir[0] * ( 0.75 + random() ) * GIB_VELOCITY;
 	velocity[1] = dir[1] * ( 0.75 + random() ) * GIB_VELOCITY;
@@ -688,7 +688,7 @@ void CG_GibPlayer( centity_t *cent, vec3_t playerOrigin, vec3_t gdir ) {
 				continue;
 			}
 
-			re = &cent->pe.bodyRefEnt;
+			re = &CG_PE( cent )->bodyRefEnt;
 
 			for ( tagIndex = 0; ( tagIndex = CG_GetOriginForTag( cent, re, gibTags[gibIndex], tagIndex, origin, axis ) ) >= 0; count++, tagIndex++ ) {
 

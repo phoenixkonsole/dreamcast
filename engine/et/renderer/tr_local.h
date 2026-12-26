@@ -968,7 +968,7 @@ typedef struct rLeaf_s {
 	unsigned short numLeafBrushes, numLeafSurfaces;
 	int firstLeafBrush, firstLeafSurface;
 } rLeaf_t;
-typedef struct { int ident, checksum; float vertScale; int size[18]; } rHead_t;
+typedef struct { int ident, checksum; float vertScale; int size[18]; float brushOrigin[3], brushScale; } rHead_t;
 typedef struct {
 	vec3_t mins, maxs;
 	int firstSurface, numSurfaces, firstBrush, numBrushes;

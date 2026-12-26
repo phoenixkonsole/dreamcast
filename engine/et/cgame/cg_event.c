@@ -519,7 +519,7 @@ void CG_PainEvent( centity_t *cent, int health, qboolean crouching ) {
 	char    *snd;
 
 	// don't do more than two pain sounds a second
-	if ( cg.time - cent->pe.painTime < 500 ) {
+	if ( cg.time - CG_PE( cent )->painTime < 500 ) {
 		return;
 	}
 
@@ -536,8 +536,8 @@ void CG_PainEvent( centity_t *cent, int health, qboolean crouching ) {
 					   CG_CustomSound( cent->currentState.number, snd ) );
 
 	// save pain time for programitic twitch animation
-	cent->pe.painTime = cg.time;
-	cent->pe.painDirection ^= 1;
+	CG_PE( cent )->painTime = cg.time;
+	CG_PE( cent )->painDirection ^= 1;
 }
 
 
@@ -1830,7 +1830,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			}
 		}
 		trap_S_StartSound( NULL, es->number, CHAN_AUTO, cgs.media.landHurt );
-		cent->pe.painTime = cg.time;    // don't play a pain sound right after this
+		CG_PE( cent )->painTime = cg.time;    // don't play a pain sound right after this
 		if ( clientNum == cg.predictedPlayerState.clientNum ) {
 			// smooth landing z changes
 			cg.landChange = -16;
@@ -1847,7 +1847,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			}
 		}
 		trap_S_StartSound( NULL, es->number, CHAN_AUTO, cgs.media.landHurt );
-		cent->pe.painTime = cg.time;    // don't play a pain sound right after this
+		CG_PE( cent )->painTime = cg.time;    // don't play a pain sound right after this
 		if ( clientNum == cg.predictedPlayerState.clientNum ) {
 			// smooth landing z changes
 			cg.landChange = -16;
@@ -1864,7 +1864,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			}
 		}
 		trap_S_StartSound( NULL, es->number, CHAN_AUTO, cgs.media.landHurt );
-		cent->pe.painTime = cg.time;    // don't play a pain sound right after this
+		CG_PE( cent )->painTime = cg.time;    // don't play a pain sound right after this
 		if ( clientNum == cg.predictedPlayerState.clientNum ) {
 			// smooth landing z changes
 			cg.landChange = -24;
@@ -1881,7 +1881,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			}
 		}
 		trap_S_StartSound( NULL, es->number, CHAN_AUTO, cgs.media.landHurt );
-		cent->pe.painTime = cg.time;    // don't play a pain sound right after this
+		CG_PE( cent )->painTime = cg.time;    // don't play a pain sound right after this
 		if ( clientNum == cg.predictedPlayerState.clientNum ) {
 			// smooth landing z changes
 			cg.landChange = -24;
@@ -1898,7 +1898,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			}
 		}
 		trap_S_StartSound( NULL, es->number, CHAN_AUTO, cgs.media.landHurt );
-		cent->pe.painTime = cg.time;    // don't play a pain sound right after this
+		CG_PE( cent )->painTime = cg.time;    // don't play a pain sound right after this
 		// splat
 		break;
 
@@ -2074,7 +2074,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		if ( BG_PlayerMounted( es->eFlags ) ) {
 			trap_S_StartSoundVControl( NULL, es->number, CHAN_AUTO, cgs.media.hWeaponHeatSnd, 255 );
 		} else if ( es->eFlags & EF_MOUNTEDTANK ) {
-			if ( cg_entities[cg_entities[cg_entities[ es->number ].tagParent].tankparent].currentState.density & 8 ) {
+			if ( CG_ENT( CG_ENT( CG_ENT( es->number ).tagParent ).tankparent ).currentState.density & 8 ) {
 				trap_S_StartSoundVControl( NULL, es->number, CHAN_AUTO, cgs.media.hWeaponHeatSnd_2, 255 );
 			} else {
 				trap_S_StartSoundVControl( NULL, es->number, CHAN_AUTO, cgs.media.hWeaponHeatSnd, 255 );
@@ -2188,7 +2188,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		gdist = VectorNormalize( norm );
 		if ( gdist > 512 && gdist < 4096 ) {
 			VectorMA( cg.refdef_current->vieworg, 64, norm, gorg );
-			if ( cg_entities[cg_entities[cg_entities[ cent->currentState.number ].tagParent].tankparent].currentState.density & 8 ) { // should we use a browning?
+			if ( CG_ENT( CG_ENT( CG_ENT( cent->currentState.number ).tagParent ).tankparent ).currentState.density & 8 ) { // should we use a browning?
 				trap_S_StartSoundEx( gorg, cent->currentState.number, CHAN_WEAPON, cgs.media.hWeaponEchoSnd_2, SND_NOCUT );
 			} else {
 				trap_S_StartSoundEx( gorg, cent->currentState.number, CHAN_WEAPON, cgs.media.hWeaponEchoSnd, SND_NOCUT );

@@ -30,7 +30,7 @@ from . import level
 LEVELS = "battery fueldump goldrush oasis radar railgun".split()
 DROP_FOLDERS = ("ui/", "menu/", "botfiles/", "fonts/", "gfx/limbo/", "gfx/loading/", "sound/menu/", "sound/scenaric/", "sound/music/menu",
                 "models/players/hud/", "omnibot/", "video/", "mapscripts/", "textures/detail_sd/", "text/", "characters/")
-KEEP = ("default.cfg", "ui/assets/white.tga", "gfx/limbo/cc_", "sound/menu/filter.wav", "sound/menu/select.wav", "characters/temperate/")
+KEEP = ("sound/scripts/filelist.txt", "default.cfg", "ui/assets/white.tga", "gfx/limbo/cc_", "sound/menu/filter.wav", "sound/menu/select.wav", "characters/temperate/")
 DROP_TYPES = ("bak", "map", "srf", "menu", "so", "dll", "c", "h", "aas", "campaign", "dat", "roq", "exe", "txt")
 TEXTURE = ("tga", "jpg")
 
@@ -116,7 +116,7 @@ def shader_text(texts, pictures, wanted):
 # -------------------------------------------------------------------- models
 def mdx(name, data):
     """The movements of figures: as mds() of rtcwdata packs them, the frames of both formats are the same."""
-    magic, version, own, frames, bones, at, bone_at, end, torso = struct.unpack_from("<4si64s6i", data)
+    magic, version, own, frames, bones, at, bone_at, torso, end = struct.unpack_from("<4si64s6i", data)
     if magic != b"MDXW" or version != 2:
         raise ValueError("unknown movements")
     # the head of a .mds in front of the same tables, then back
@@ -128,7 +128,7 @@ def mdx(name, data):
     (_, packed), (_, blocks) = rtcw.mds(name, bytes(fake))
     table_at = struct.unpack_from("<i", packed, 88)[0]
     table = packed[table_at:table_at + 4 * ((frames + 15) // 16 + 1)]
-    out = struct.pack("<4si64s6i", b"MDXW", 0x202, own, frames, bones, 100 + 80 * bones, 100, 100 + 80 * bones + len(table), torso)
+    out = struct.pack("<4si64s6i", b"MDXW", 0x202, own, frames, bones, 96 + 80 * bones, 96, torso, 96 + 80 * bones + len(table))
     return [(name, out + data[bone_at:bone_at + 80 * bones] + table), (name.lower()[:-4] + ".mdp", blocks)]
 
 
@@ -200,6 +200,8 @@ def convert(job):
     low = name.lower()
     ext = low.rsplit(".", 1)[-1]
     try:
+        if low.endswith("_tracemap.tga"):       # heights, the game reads them
+            return [(low, data)], None
         if ext in TEXTURE:
             return [(low.rsplit(".", 1)[0] + ".rtx", lightmap(data) if re.match(r"maps/\w+/lm_", low) else
                      rtcw.texture(data, texture_limit(low)))], None
@@ -251,7 +253,7 @@ def wanted_file(n, levels):
         return False
     if n.startswith("levelshots/") and "_" in n:        # the maps for the commander: the split screen has none
         return False
-    return not (n.startswith("maps/") and n.endswith(("_lms.script", ".tag_", "_tracemap.tga")))
+    return not (n.startswith("maps/") and n.endswith("_lms.script"))
 
 
 def convert_pack(source, target, jobs=None, progress=lambda done, total: None, line=print, levels=None):

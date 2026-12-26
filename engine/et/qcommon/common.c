@@ -33,7 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include <setjmp.h>
 
 // htons
-#ifdef __linux__
+#if defined( __linux__ ) || defined( ET_PORT )
 #include <netinet/in.h>
 // getpid
 #include <unistd.h>

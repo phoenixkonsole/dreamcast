@@ -450,7 +450,7 @@ void CG_DrawMapEntity( mapEntityData_t *mEnt, float x, float y, float w, float h
 			return;
 		}
 
-		cent = &cg_entities[mEnt->data];
+		cent = &CG_ENT( mEnt->data );
 
 		if ( mEnt->type == ME_PLAYER_DISGUISED && !( cent->currentState.powerups & ( 1 << PW_OPS_DISGUISED ) ) ) {
 			return;
@@ -459,7 +459,7 @@ void CG_DrawMapEntity( mapEntityData_t *mEnt, float x, float y, float w, float h
 		classInfo = CG_PlayerClassForClientinfo( ci, cent );
 
 		// For these, if availaible, ignore the coordinate data and grab the most up to date pvs data
-		if ( cent - cg_entities == cg.clientNum ) {
+		if ( CG_EntNum( cent ) == cg.clientNum ) {
 			if ( !scissor ) {
 				mEnt->transformed[0] = ( ( cg.predictedPlayerEntity.lerpOrigin[0] - cg.mapcoordsMins[0] ) * cg.mapcoordsScale[0] ) * w;
 				mEnt->transformed[1] = ( ( cg.predictedPlayerEntity.lerpOrigin[1] - cg.mapcoordsMins[1] ) * cg.mapcoordsScale[1] ) * h;
@@ -599,7 +599,7 @@ void CG_DrawMapEntity( mapEntityData_t *mEnt, float x, float y, float w, float h
 
 			for ( j = 0; j < cg.snap->numEntities; j++ ) {
 				if ( cg.snap->entities[j].eType == ET_OID_TRIGGER && cg.snap->entities[j].teamNum == mEnt->data ) {
-					cent = &cg_entities[cg.snap->entities[j].number];
+					cent = &CG_ENT( cg.snap->entities[j].number );
 					if ( !scissor ) {
 						mEnt->transformed[0] = ( ( cent->lerpOrigin[0] - cg.mapcoordsMins[0] ) * cg.mapcoordsScale[0] ) * w;
 						mEnt->transformed[1] = ( ( cent->lerpOrigin[1] - cg.mapcoordsMins[1] ) * cg.mapcoordsScale[1] ) * h;
@@ -611,7 +611,7 @@ void CG_DrawMapEntity( mapEntityData_t *mEnt, float x, float y, float w, float h
 				}
 			}
 		} else if ( mEnt->type == ME_CONSTRUCT || mEnt->type == ME_DESTRUCT || mEnt->type == ME_DESTRUCT_2 ) {
-			cent = &cg_entities[mEnt->data];
+			cent = &CG_ENT( mEnt->data );
 
 			oidInfo = &cgs.oidInfo[ cent->currentState.modelindex2 ];
 

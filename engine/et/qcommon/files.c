@@ -44,7 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #ifdef _WIN32
 #include <direct.h>
 #endif
-#ifdef __linux__
+#if defined( __linux__ ) || defined( ET_PORT )
 #include <unistd.h>
 #endif
 
@@ -1438,7 +1438,7 @@ qboolean FS_CL_ExtractFromPakFile( const char *fullpath, const char *gamedir, co
 
 		FS_FCloseFile( f );
 
-#ifdef __linux__
+#if defined( __linux__ ) || defined( ET_PORT )
 		// show_bug.cgi?id=463
 		// need to keep track of what versions we extract
 		if ( cvar_lastVersion ) {

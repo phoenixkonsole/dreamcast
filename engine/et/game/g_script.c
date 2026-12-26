@@ -491,6 +491,9 @@ void G_Script_ScriptParse( gentity_t *ent ) {
 	qboolean inScript;
 	int eventNum;
 	g_script_event_t events[G_MAX_SCRIPT_STACK_ITEMS];
+#ifdef ET_PORT
+	static g_script_stack_item_t tempItems[G_MAX_SCRIPT_STACK_ITEMS];
+#endif
 	int numEventItems;
 	g_script_event_t *curEvent;
 	// DHM - Nerve :: Some of our multiplayer script commands have longer parameters
@@ -575,6 +578,10 @@ void G_Script_ScriptParse( gentity_t *ent ) {
 
 			curEvent = &events[numEventItems];
 			curEvent->eventNum = eventNum;
+#ifdef ET_PORT
+			curEvent->stack.items = tempItems;
+			memset( tempItems, 0, sizeof( tempItems ) );
+#endif
 			memset( params, 0, sizeof( params ) );
 
 			// parse any event params before the start of this event's actions
@@ -694,6 +701,12 @@ void G_Script_ScriptParse( gentity_t *ent ) {
 				}
 			}
 
+#ifdef ET_PORT
+			if ( curEvent->stack.numItems ) {
+				curEvent->stack.items = G_Alloc( curEvent->stack.numItems * sizeof( tempItems[0] ) );
+				memcpy( curEvent->stack.items, tempItems, curEvent->stack.numItems * sizeof( tempItems[0] ) );
+			}
+#endif
 			numEventItems++;
 		} else { // skip this character completely
 			// TTimo gcc: suggest parentheses around assignment used as truth value

@@ -96,7 +96,11 @@ If you have questions concerning this license or the applicable additional terms
 FT_Library ftLibrary = NULL;
 #endif
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_FONTS 1
+#else
 #define MAX_FONTS 10
+#endif
 static int registeredFontCount = 0;
 static fontInfo_t registeredFont[MAX_FONTS];
 

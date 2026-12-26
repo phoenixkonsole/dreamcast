@@ -40,8 +40,11 @@ If you have questions concerning this license or the applicable additional terms
 #define MIN_WORLD_HEIGHT            -MAX_MAP_SIZE   // minimum world height
 
 //#define TRACEMAP_SIZE				1024
-#define TRACEMAP_SIZE               256
+#ifndef ET_PORT
+#define TRACEMAP_SIZE 256
+#endif
 
+#ifndef ET_PORT
 typedef struct tracemap_s {
 	qboolean loaded;
 	float sky[TRACEMAP_SIZE][TRACEMAP_SIZE];
@@ -50,14 +53,25 @@ typedef struct tracemap_s {
 	vec2_t world_mins, world_maxs;
 	int groundfloor, groundceil;
 } tracemap_t;
+#endif
 
+#ifdef ET_PORT
+#define tracemap rtTracemap
+#else
 static tracemap_t tracemap;
+#endif
 
+#ifdef ET_PORT
+#define one_over_mapgrid_factor rtTracemap.factor
+#define HEIGHT( name, what, y, x ) height( what, y, x )
+#else
 static vec2_t one_over_mapgrid_factor;
+#define HEIGHT( name, what, y, x ) tracemap.name[y][x]
+#endif
 
 void etpro_FinalizeTracemapClamp( int *x, int *y );
 
-#ifdef CGAMEDLL
+#if defined( CGAMEDLL ) && !defined( ET_PORT )
 void CG_GenerateTracemap( void ) {
 	trace_t tr;
 	vec3_t start, end;
@@ -438,6 +452,53 @@ void CG_GenerateTracemap( void ) {
 }
 #endif // CGAMEDLL
 
+#ifdef ET_PORT
+/* Every second row and column of the picture, as it is: the heights are bytes between the numbers in its first six
+points, 0: the sky or the bottom of the world. */
+qboolean BG_LoadTraceMap( char *rawmapname, vec2_t world_mins, vec2_t world_maxs ) {
+#ifdef CGAMEDLL
+	return tracemap.loaded;
+#else
+	fileHandle_t f;
+	byte row[256][4];
+	int i, j, k;
+
+	if ( trap_FS_FOpenFile( va( "maps/%s_tracemap.tga", Q_strlwr( rawmapname ) ), &f, FS_READ ) < 0 ) {
+		return tracemap.loaded = qfalse;
+	}
+	trap_FS_Read( row, 18, f );
+	for ( i = 0; i < 256; i++ ) {
+		trap_FS_Read( row, sizeof( row ), f );
+		if ( !i ) {
+			for ( j = 0; j < 6; j++ ) {     // ground, skyground, sky
+				tracemap.range[j / 2][j & 1] = row[j][0] | ( row[j][1] << 8 ) | ( row[j][2] << 16 ) | ( row[j][3] << 24 );
+			}
+			memset( row, 0, 6 * 4 );
+		}
+		if ( i & 1 ) {
+			for ( j = 0; j < TRACEMAP_SIZE; j++ ) {
+				for ( k = 0; k < 3; k++ ) {
+					tracemap.height[TRACEMAP_SIZE - 1 - i / 2][j][k] = k && !row[j * 2][3] ? 0 : row[j * 2][2 - k];
+				}
+			}
+		}
+	}
+	trap_FS_FCloseFile( f );
+	Vector2Copy( world_mins, tracemap.world_mins );
+	Vector2Copy( world_maxs, tracemap.world_maxs );
+	one_over_mapgrid_factor[0] = TRACEMAP_SIZE / ( world_maxs[0] - world_mins[0] );
+	one_over_mapgrid_factor[1] = TRACEMAP_SIZE / ( world_maxs[1] - world_mins[1] );
+	tracemap.groundfloor = tracemap.range[0][0];
+	tracemap.groundceil = tracemap.range[0][1];
+	return tracemap.loaded = qtrue;
+#endif
+}
+static float height( int what, int y, int x ) {
+	int h = tracemap.height[y][x][what];
+	return h ? tracemap.range[what][0] + h * ( tracemap.range[what][1] - tracemap.range[what][0] ) * ( 1 / 254.0f )
+		   : what ? MAX_WORLD_HEIGHT : MIN_WORLD_HEIGHT;
+}
+#else
 qboolean BG_LoadTraceMap( char *rawmapname, vec2_t world_mins, vec2_t world_maxs ) {
 	int i, j;
 	fileHandle_t f;
@@ -616,6 +677,8 @@ qboolean BG_LoadTraceMap( char *rawmapname, vec2_t world_mins, vec2_t world_maxs
 	return( tracemap.loaded = qtrue );
 }
 
+#endif
+
 static void BG_ClampPointToTracemapExtends( vec3_t point, vec2_t out ) {
 
 	if ( point[0] < tracemap.world_mins[0] ) {
@@ -657,7 +720,7 @@ float BG_GetSkyHeightAtPoint( vec3_t pos ) {
 	etpro_FinalizeTracemapClamp( &i, &j );
 
 //	getskytime += trap_Milliseconds() - msec;
-	return( tracemap.sky[j][i] );
+	return( HEIGHT( sky, 2, j, i ) );
 }
 
 float BG_GetSkyGroundHeightAtPoint( vec3_t pos ) {
@@ -682,7 +745,7 @@ float BG_GetSkyGroundHeightAtPoint( vec3_t pos ) {
 	etpro_FinalizeTracemapClamp( &i, &j );
 
 //	getgroundtime += trap_Milliseconds() - msec;
-	return( tracemap.skyground[j][i] );
+	return( HEIGHT( skyground, 1, j, i ) );
 }
 
 float BG_GetGroundHeightAtPoint( vec3_t pos ) {
@@ -707,7 +770,7 @@ float BG_GetGroundHeightAtPoint( vec3_t pos ) {
 	etpro_FinalizeTracemapClamp( &i, &j );
 
 //	getgroundtime += trap_Milliseconds() - msec;
-	return( tracemap.ground[j][i] );
+	return( HEIGHT( ground, 0, j, i ) );
 }
 
 int BG_GetTracemapGroundFloor( void ) {

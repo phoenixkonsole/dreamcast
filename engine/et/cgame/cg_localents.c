@@ -34,7 +34,11 @@ If you have questions concerning this license or the applicable additional terms
 
 // Ridah, increased this
 //#define	MAX_LOCAL_ENTITIES	512
+#ifdef ET_PORT    // 16 MB console
+#define MAX_LOCAL_ENTITIES 256
+#else
 #define MAX_LOCAL_ENTITIES  768     // renderer can only handle 1024 entities max, so we should avoid
+#endif
 									// overwriting game entities
 // done.
 
@@ -159,7 +163,7 @@ void CG_BloodTrail( localEntity_t *le ) {
 #endif
 
 	centity_t   *cent;
-	cent = &cg_entities[le->ownerNum];
+	cent = &CG_ENT( le->ownerNum );
 
 	if ( !cg_blood.integer ) {
 		return;
@@ -319,7 +323,7 @@ void CG_ReflectVelocity( localEntity_t *le, trace_t *trace ) {
 
 	if ( le->leMarkType == LEMT_BLOOD && trace->startsolid ) {
 		//centity_t *cent;
-		//cent = &cg_entities[trace->entityNum];
+		//cent = &CG_ENT( trace->entityNum );
 		//if (cent && cent->currentState.apos.trType != TR_STATIONARY)
 		//	le->pos.trType = TR_STATIONARY;
 	} else if ( trace->allsolid || ( trace->plane.normal[2] > 0 && ( le->pos.trDelta[2] < 40 || le->pos.trDelta[2] < -cg.frametime * le->pos.trDelta[2] ) ) ) {

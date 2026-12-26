@@ -260,11 +260,19 @@ typedef struct {
 
 // Campaign saves
 // rain - 128 -> 512, campaigns are commonplace
+#ifdef ET_PORT    // 16 MB console
+#define MAX_CAMPAIGNS 1
+#else
 #define MAX_CAMPAIGNS           512
+#endif
 
 // START Mad Doc - TDF
 // changed this from 6 to 10
+#ifdef ET_PORT    // 16 MB console
+#define MAX_MAPS_PER_CAMPAIGN 1
+#else
 #define MAX_MAPS_PER_CAMPAIGN   10
+#endif
 // END Mad Doc - TDF
 
 #define CPS_IDENT   ( ( 'S' << 24 ) + ( 'P' << 16 ) + ( 'C' << 8 ) + 'I' )
@@ -340,7 +348,11 @@ extern const unsigned int aReinfSeeds[MAX_REINFSEEDS];
 #define MAX_MVCLIENTS               32
 #define MV_SCOREUPDATE_INTERVAL     5000    // in msec
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_CHARACTERS 8
+#else
 #define MAX_CHARACTERS  16
+#endif
 
 //
 // config strings are a general means of communicating variable length strings
@@ -1663,7 +1675,11 @@ void PM_ClipVelocity( vec3_t in, vec3_t normal, vec3_t out, float overbounce );
 #define MAX_ARENAS          64
 #define MAX_ARENAS_TEXT     8192
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_BOTS 1
+#else
 #define MAX_BOTS            64
+#endif
 #define MAX_BOTS_TEXT       8192
 
 #define MAX_CAMPAIGNS_TEXT  8192
@@ -1702,7 +1718,11 @@ typedef enum {
 //==================================================================
 // New Animation Scripting Defines
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_ANIMSCRIPT_MODELS 4
+#else
 #define MAX_ANIMSCRIPT_MODELS               32
+#endif
 #define MAX_ANIMSCRIPT_ITEMS_PER_MODEL      2048
 #define MAX_MODEL_ANIMATIONS                512     // animations per model
 #define MAX_ANIMSCRIPT_ANIMCOMMANDS         8
@@ -1841,6 +1861,21 @@ typedef struct
 	short int soundIndex;
 } animScriptCommand_t;
 
+#ifdef ET_PORT   // only what is used, all of it in one pool: BG_AnimScriptMemory()
+typedef struct animScriptItem_s
+{
+	short numConditions, numCommands;
+	animScriptCondition_t *conditions;
+	animScriptCommand_t *commands;
+	struct animScriptItem_s *next;                      // of the same script
+} animScriptItem_t;
+
+typedef struct
+{
+	int numItems;
+	animScriptItem_t    *first, *last;
+} animScript_t;
+#else
 typedef struct
 {
 	int numConditions;
@@ -1854,6 +1889,7 @@ typedef struct
 	int numItems;
 	animScriptItem_t    *items[MAX_ANIMSCRIPT_ITEMS];   // pointers into a global list of items
 } animScript_t;
+#endif
 
 typedef struct
 {
@@ -1878,7 +1914,9 @@ typedef struct
 	animScript_t scriptEvents[NUM_ANIM_EVENTTYPES];                             // events that trigger special anims
 
 	// global list of script items for this model
+#ifndef ET_PORT
 	animScriptItem_t scriptItems[MAX_ANIMSCRIPT_ITEMS_PER_MODEL];
+#endif
 	int numScriptItems;
 
 } animModelInfo_t;
@@ -2090,10 +2128,20 @@ void BG_DisableWeaponForAllClasses( int weapon );
 extern bg_playerclass_t bg_allies_playerclasses[NUM_PLAYER_CLASSES];
 extern bg_playerclass_t bg_axis_playerclasses[NUM_PLAYER_CLASSES];
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_PATH_CORNERS 128
+#else
 #define MAX_PATH_CORNERS        512
+#endif
+
+#ifdef ET_PORT
+#define PATH_NAME 32
+#else
+#define PATH_NAME 64
+#endif
 
 typedef struct {
-	char name[64];
+	char name[PATH_NAME];
 	vec3_t origin;
 } pathCorner_t;
 
@@ -2123,9 +2171,31 @@ extern const char* miniRankNames_Allies[NUM_EXPERIENCE_LEVELS];
 extern const char* rankSoundNames_Axis[NUM_EXPERIENCE_LEVELS];
 extern const char* rankSoundNames_Allies[NUM_EXPERIENCE_LEVELS];
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_SPLINE_PATHS 160
+#else
 #define MAX_SPLINE_PATHS        512
+#endif
 #define MAX_SPLINE_CONTROLS     4
 #define MAX_SPLINE_SEGMENTS     16
+
+#ifdef ET_PORT      // see bg_shared.c
+#define numSplinePaths rtNumSplinePaths
+#define splinePaths rtSplinePaths
+#define numPathCorners rtNumPathCorners
+#define pathCorners rtPathCorners
+#define TRACEMAP_SIZE 128
+typedef struct {
+	qboolean loaded;
+	byte height[TRACEMAP_SIZE][TRACEMAP_SIZE][3];       // ground, skyground, sky
+	float range[3][2];
+	vec2_t world_mins, world_maxs, factor;
+	int groundfloor, groundceil;
+} tracemap_t;
+extern tracemap_t rtTracemap;
+extern int rtNumPathCorners;
+extern pathCorner_t rtPathCorners[];
+#endif
 
 typedef struct splinePath_s splinePath_t;
 
@@ -2138,7 +2208,7 @@ typedef struct {
 struct splinePath_s {
 	pathCorner_t point;
 
-	char strTarget[64];
+	char strTarget[PATH_NAME];
 
 	splinePath_t*   next;
 	splinePath_t*   prev;

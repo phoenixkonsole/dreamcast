@@ -333,8 +333,16 @@ typedef struct {
 
 // =========================================
 // Gordon, these MUST NOT exceed the values for SHADER_MAX_VERTEXES/SHADER_MAX_INDEXES
+#ifdef ET_PORT    // 16 MB console
+#define MAX_PB_VERTS 257
+#else
 #define MAX_PB_VERTS    1025
+#endif
+#ifdef ET_PORT    // 16 MB console
+#define MAX_PB_INDICIES ( MAX_PB_VERTS * 2 )
+#else
 #define MAX_PB_INDICIES ( MAX_PB_VERTS * 6 )
+#endif
 
 typedef struct polyBuffer_s {
 	vec4_t xyz[MAX_PB_VERTS];

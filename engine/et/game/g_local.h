@@ -169,7 +169,11 @@ typedef struct
 //
 typedef struct
 {
+#ifdef ET_PORT     // only as many as there are
+	g_script_stack_item_t *items;
+#else
 	g_script_stack_item_t items[G_MAX_SCRIPT_STACK_ITEMS];
+#endif
 	int numItems;
 } g_script_stack_t;
 //
@@ -592,7 +596,7 @@ typedef struct {
 	int latchPlayerType;            // DHM - Nerve :: for GT_WOLF not archived
 	int latchPlayerWeapon;          // DHM - Nerve :: for GT_WOLF not archived
 	int latchPlayerWeapon2;         // Gordon: secondary weapon
-	int ignoreClients[MAX_CLIENTS / ( sizeof( int ) * 8 )];
+	int ignoreClients[( MAX_CLIENTS + 31 ) / ( sizeof( int ) * 8 )];
 	qboolean muted;
 	float skillpoints[SK_NUM_SKILLS];           // Arnout: skillpoints
 	float startskillpoints[SK_NUM_SKILLS];      // Gordon: initial skillpoints at map beginning
@@ -756,7 +760,11 @@ typedef struct debrisChunk_s {
 	char targetname[32];
 } debrisChunk_t;
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_DEBRISCHUNKS 64
+#else
 #define MAX_DEBRISCHUNKS        256
+#endif
 // ===================
 
 // this structure is cleared on each ClientSpawn(),

@@ -74,7 +74,11 @@ typedef struct flameChunk_s
 } flameChunk_t;
 
 // DHM - Nerve :: lowered this from 2048.  Still allows 6-9 people flaming.
+#ifdef ET_PORT    // 16 MB console
+#define MAX_FLAME_CHUNKS 384
+#else
 #define MAX_FLAME_CHUNKS    1024
+#endif
 static flameChunk_t flameChunks[MAX_FLAME_CHUNKS];
 static flameChunk_t *freeFlameChunks, *activeFlameChunks, *headFlameChunks;
 
@@ -833,7 +837,7 @@ void CG_AddFlameToScene( flameChunk_t *fHead ) {
 
 	isClientFlame = ( fHead == centFlameInfo[fHead->ownerCent].lastFlameChunk );
 
-	if ( ( cg_entities[fHead->ownerCent].currentState.eFlags & EF_FIRING ) && ( centFlameInfo[fHead->ownerCent].lastFlameChunk == fHead ) ) {
+	if ( ( CG_ENT( fHead->ownerCent ).currentState.eFlags & EF_FIRING ) && ( centFlameInfo[fHead->ownerCent].lastFlameChunk == fHead ) ) {
 		headTimeStart = fHead->timeStart;
 		firing = qtrue;
 	} else {

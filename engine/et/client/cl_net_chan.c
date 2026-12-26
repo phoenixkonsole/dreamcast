@@ -46,6 +46,9 @@ static void CL_Netchan_Encode( msg_t *msg ) {
 	int serverId, messageAcknowledge, reliableAcknowledge;
 	int i, index, srdc, sbit, soob;
 	byte key, *string;
+#ifdef ET_PORT   // the message goes from one array to another
+	return;
+#endif
 
 	if ( msg->cursize <= CL_ENCODE_START ) {
 		return;
@@ -67,7 +70,7 @@ static void CL_Netchan_Encode( msg_t *msg ) {
 	msg->bit = sbit;
 	msg->readcount = srdc;
 
-	string = (byte *)clc.serverCommands[ reliableAcknowledge & ( MAX_RELIABLE_COMMANDS - 1 ) ];
+	string = (byte *)CL_COMMAND( TO_CLIENT, reliableAcknowledge );
 	index = 0;
 	//
 	key = clc.challenge ^ serverId ^ messageAcknowledge;
@@ -100,6 +103,9 @@ static void CL_Netchan_Decode( msg_t *msg ) {
 	long reliableAcknowledge, i, index;
 	byte key, *string;
 	int srdc, sbit, soob;
+#ifdef ET_PORT   // the message goes from one array to another
+	return;
+#endif
 
 	srdc = msg->readcount;
 	sbit = msg->bit;
@@ -113,7 +119,7 @@ static void CL_Netchan_Decode( msg_t *msg ) {
 	msg->bit = sbit;
 	msg->readcount = srdc;
 
-	string = clc.reliableCommands[ reliableAcknowledge & ( MAX_RELIABLE_COMMANDS - 1 ) ];
+	string = CL_COMMAND( TO_SERVER, reliableAcknowledge );
 	index = 0;
 	// xor the client challenge with the netchan sequence number (need something that changes every message)
 	key = clc.challenge ^ LittleLong( *(unsigned *)msg->data );

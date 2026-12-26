@@ -37,7 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "../client/client.h"
 #include "unzip.h"
-#ifdef __DREAMCAST__    // see et_dc.c: whole pieces of the disc, shared by all files of an archive
+#if defined( __DREAMCAST__ )    // see et_dc.c: whole pieces of the disc, shared by all files of an archive
 void *RT_ArchiveOpen( const char *name );
 int RT_ArchiveRead( void *buf, int size, void *file );
 int RT_ArchiveSeek( void *file, long offset, int origin );

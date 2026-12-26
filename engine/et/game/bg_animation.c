@@ -55,6 +55,47 @@ extern vmCvar_t g_gametype;
 // this is used globally within this file to reduce redundant params
 static animScriptData_t *globalScriptData = NULL;
 
+#ifdef ET_PORT
+/* The items, conditions and commands of the scripts, one behind the other. */
+static int itemPool[36 * 1024 / 4], itemPoolUsed;
+static animScriptCondition_t tempConditions[NUM_ANIM_CONDITIONS];
+static animScriptCommand_t tempCommands[MAX_ANIMSCRIPT_ANIMCOMMANDS];
+static animScriptItem_t *openItem;          // its commands are still in tempCommands
+static void QDECL BG_AnimParseError( const char *msg, ... );
+void BG_ClearAnimScriptMemory( void ) {
+	itemPoolUsed = 0;
+	openItem = NULL;
+}
+static void *BG_GetMem( const void *from, int size ) {
+	int *p = &itemPool[itemPoolUsed];
+	size = ( size + 3 ) >> 2;
+	if ( itemPoolUsed + size > (int)( sizeof( itemPool ) / sizeof( itemPool[0] ) ) ) {
+		BG_AnimParseError( "no memory left for scripts" );
+	}
+	itemPoolUsed += size;
+	memcpy( p, from, size * 4 );
+	return p;
+}
+static void BG_FinishItem( void ) {
+	if ( openItem ) {
+		openItem->commands = BG_GetMem( tempCommands, openItem->numCommands * sizeof( tempCommands[0] ) );
+	}
+	openItem = NULL;
+}
+static animScriptItem_t *BG_AddItem( animScript_t *script, const animScriptItem_t *temp ) {
+	animScriptItem_t *item = BG_GetMem( temp, sizeof( *item ) );
+	item->conditions = BG_GetMem( tempConditions, item->numConditions * sizeof( tempConditions[0] ) );
+	item->commands = tempCommands;
+	item->next = NULL;
+	if ( script->last ) {
+		script->last->next = item;
+	} else {
+		script->first = item;
+	}
+	return openItem = script->last = item;
+}
+#endif
+
 #define MAX_ANIM_DEFINES    16
 
 static char *globalFilename;    // to prevent redundant params
@@ -773,7 +814,7 @@ static void BG_ParseCommands( char **input, animScriptItem_t *scriptItem, animMo
 				BG_AnimParseError( "BG_ParseCommands: exceeded maximum number of animations (%i)", MAX_ANIMSCRIPT_ANIMCOMMANDS );
 			}
 			command = &scriptItem->commands[scriptItem->numCommands++];
-			memset( command, 0, sizeof( command ) );
+			memset( command, 0, sizeof( *command ) );
 		}
 
 		command->bodyPart[partIndex] = BG_IndexForString( token, animBodyPartsStr, qtrue );
@@ -1056,6 +1097,9 @@ void BG_AnimParseAnimScript( animModelInfo_t *animModelInfo, animScriptData_t *s
 				}
 				//
 				memset( &tempScriptItem, 0, sizeof( tempScriptItem ) );
+#ifdef ET_PORT
+				tempScriptItem.conditions = tempConditions;
+#endif
 				indexes[indentLevel] = BG_ParseConditions( &text_p, &tempScriptItem );
 				// do we have enough room in this script for another item?
 				if ( currentScript->numItems >= MAX_ANIMSCRIPT_ITEMS ) {
@@ -1066,11 +1110,18 @@ void BG_AnimParseAnimScript( animModelInfo_t *animModelInfo, animScriptData_t *s
 					BG_AnimParseError( "BG_AnimParseAnimScript: exceeded maximum global items (%i)", MAX_ANIMSCRIPT_ITEMS_PER_MODEL );   // RF mod
 				}
 				// it was parsed ok, so grab an item from the global list to use
+#ifdef ET_PORT
+				BG_FinishItem();
+				animModelInfo->numScriptItems++;
+				currentScript->numItems++;
+				currentScriptItem = BG_AddItem( currentScript, &tempScriptItem );
+#else
 				currentScript->items[currentScript->numItems] = &animModelInfo->scriptItems[ animModelInfo->numScriptItems++ ];
 				currentScriptItem = currentScript->items[currentScript->numItems];
 				currentScript->numItems++;
 				// copy the data across from the temp script item
 				*currentScriptItem = tempScriptItem;
+#endif
 
 			} else if ( indentLevel == 3 ) {
 
@@ -1178,6 +1229,9 @@ void BG_AnimParseAnimScript( animModelInfo_t *animModelInfo, animScriptData_t *s
 				}
 				//
 				memset( &tempScriptItem, 0, sizeof( tempScriptItem ) );
+#ifdef ET_PORT
+				tempScriptItem.conditions = tempConditions;
+#endif
 				indexes[indentLevel] = BG_ParseConditions( &text_p, &tempScriptItem );
 				// do we have enough room in this script for another item?
 				if ( currentScript->numItems >= MAX_ANIMSCRIPT_ITEMS ) {
@@ -1188,11 +1242,18 @@ void BG_AnimParseAnimScript( animModelInfo_t *animModelInfo, animScriptData_t *s
 					BG_AnimParseError( "BG_AnimParseAnimScript: exceeded maximum global items (%i)", MAX_ANIMSCRIPT_ITEMS_PER_MODEL );   // RF mod
 				}
 				// it was parsed ok, so grab an item from the global list to use
+#ifdef ET_PORT
+				BG_FinishItem();
+				animModelInfo->numScriptItems++;
+				currentScript->numItems++;
+				currentScriptItem = BG_AddItem( currentScript, &tempScriptItem );
+#else
 				currentScript->items[currentScript->numItems] = &animModelInfo->scriptItems[ animModelInfo->numScriptItems++ ];
 				currentScriptItem = currentScript->items[currentScript->numItems];
 				currentScript->numItems++;
 				// copy the data across from the temp script item
 				*currentScriptItem = tempScriptItem;
+#endif
 
 			} else if ( indentLevel == 2 ) {
 
@@ -1219,6 +1280,10 @@ void BG_AnimParseAnimScript( animModelInfo_t *animModelInfo, animScriptData_t *s
 		}
 	}
 
+#ifdef ET_PORT
+	BG_FinishItem();
+	Com_DPrintf( "animation scripts: %i KB\n", itemPoolUsed / 256 );
+#endif
 	globalFilename = NULL;
 
 }
@@ -1273,6 +1338,14 @@ BG_FirstValidItem
 ===============
 */
 animScriptItem_t *BG_FirstValidItem( int client, animScript_t *script ) {
+#ifdef ET_PORT
+	animScriptItem_t *item;
+	for ( item = script->first; item; item = item->next ) {
+		if ( BG_EvaluateConditions( client, item ) ) {
+			return item;
+		}
+	}
+#else
 	animScriptItem_t **ppScriptItem;
 
 	int i;
@@ -1284,6 +1357,7 @@ animScriptItem_t *BG_FirstValidItem( int client, animScript_t *script ) {
 		}
 	}
 	//
+#endif
 	return NULL;
 }
 

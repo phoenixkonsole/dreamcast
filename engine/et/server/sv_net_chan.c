@@ -44,6 +44,9 @@ static void SV_Netchan_Encode( client_t *client, msg_t *msg, char *commandString
 	long reliableAcknowledge, i, index;
 	byte key, *string;
 	int srdc, sbit, soob;
+#ifdef ET_PORT   // the message goes from one array to another
+	return;
+#endif
 
 	if ( msg->cursize < SV_ENCODE_START ) {
 		return;
@@ -99,6 +102,9 @@ static void SV_Netchan_Decode( client_t *client, msg_t *msg ) {
 	int serverId, messageAcknowledge, reliableAcknowledge;
 	int i, index, srdc, sbit, soob;
 	byte key, *string;
+#ifdef ET_PORT   // the message goes from one array to another
+	return;
+#endif
 
 	srdc = msg->readcount;
 	sbit = msg->bit;
@@ -114,7 +120,7 @@ static void SV_Netchan_Decode( client_t *client, msg_t *msg ) {
 	msg->bit = sbit;
 	msg->readcount = srdc;
 
-	string = (byte *)client->reliableCommands[ reliableAcknowledge & ( MAX_RELIABLE_COMMANDS - 1 ) ];
+	string = (byte *)SV_COMMAND( client, reliableAcknowledge );
 	index = 0;
 	//
 	key = client->challenge ^ serverId ^ messageAcknowledge;

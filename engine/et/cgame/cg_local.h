@@ -70,7 +70,11 @@ If you have questions concerning this license or the applicable additional terms
 #define MAX_STEP_CHANGE     32
 
 #define MAX_VERTS_ON_POLY   10
+#ifdef ET_PORT    // 16 MB console
+#define MAX_MARK_POLYS 96
+#else
 #define MAX_MARK_POLYS      256 // JPW NERVE was 1024
+#endif
 
 #define STAT_MINUS          10  // num frame for '-' stats digit
 
@@ -309,7 +313,11 @@ typedef struct centity_s {
 	int miscTime;
 	int soundTime;                  // ydnar: so looping sounds can start when triggered
 
+#ifdef ET_PORT
+	int pe;                 // CG_PE()
+#else
 	playerEntity_t pe;
+#endif
 
 //	int				errorTime;		// decay the error from this time
 //	vec3_t			errorOrigin;
@@ -711,13 +719,21 @@ typedef struct {
 
 #define MAX_SOUNDSCRIPT_SOUNDS 16
 
+#ifdef ET_PORT       // names and sounds: CG_SoundText(), CG_SoundParseSounds()
+#define SOUND_TEXT( name, size ) const char *name
+#define SOUND_LIST( type, name, size ) type *name
+#else
+#define SOUND_TEXT( name, size ) char name[size]
+#define SOUND_LIST( type, name, size ) type name[size]
+#endif
+
 typedef struct soundScriptHandle_s {
-	char filename[MAX_QPATH];
+	SOUND_TEXT( filename, MAX_QPATH );
 	sfxHandle_t sfxHandle;
 } soundScriptHandle_t;
 
 typedef struct soundScriptSound_s {
-	soundScriptHandle_t sounds[MAX_SOUNDSCRIPT_SOUNDS];
+	SOUND_LIST( soundScriptHandle_t, sounds, MAX_SOUNDSCRIPT_SOUNDS );
 
 	int numsounds;
 	int lastPlayed;
@@ -728,7 +744,7 @@ typedef struct soundScriptSound_s {
 typedef struct soundScript_s
 {
 	int index;
-	char name[MAX_QPATH];
+	SOUND_TEXT( name, MAX_QPATH );
 	int channel;
 	int attenuation;
 	qboolean streaming;
@@ -768,7 +784,11 @@ typedef enum {
 
 void CG_ParseMapEntityInfo( int axis_number, int allied_number );
 
+#ifdef ET_PORT     // nothing uses them
+#define MAX_BACKUP_STATES 1
+#else
 #define MAX_BACKUP_STATES ( CMD_BACKUP + 2 )
+#endif
 
 typedef struct {
 	int clientFrame;                // incremented each frame
@@ -1760,7 +1780,11 @@ typedef struct {
 
 #define MAX_COMMAND_INFO MAX_CLIENTS
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_STATIC_GAMEMODELS 320
+#else
 #define MAX_STATIC_GAMEMODELS   1024
+#endif
 
 typedef struct cg_gamemodel_s {
 	qhandle_t model;
@@ -2064,7 +2088,19 @@ void CG_SplitScores_f( void );
 #else
 extern cg_t cg;
 #endif
+#ifdef ET_PORT
+centity_t *CG_Ent( int num );
+int CG_EntNum( const centity_t *cent );
+playerEntity_t *CG_PE( centity_t *cent );
+void CG_ClearEnts( void );
+#define CG_ENT( n ) ( *CG_Ent( n ) )
+#else
 extern centity_t cg_entities[MAX_GENTITIES];
+#define CG_ENT( n ) cg_entities[n]
+#define CG_EntNum( c ) ( ( c ) - cg_entities )
+#define CG_PE( c ) ( &( c )->pe )
+#define CG_ClearEnts() memset( cg_entities, 0, sizeof( cg_entities ) )
+#endif
 extern weaponInfo_t cg_weapons[MAX_WEAPONS];
 extern itemInfo_t cg_items[MAX_ITEMS];
 extern markPoly_t cg_markPolys[MAX_MARK_POLYS];

@@ -292,7 +292,7 @@ void CL_ParsePacketEntities( msg_t *msg, clSnapshot_t *oldframe, clSnapshot_t *n
 			if ( cl_shownet->integer == 3 ) {
 				Com_Printf( "%3i:  baseline: %i\n", msg->readcount, newnum );
 			}
-			CL_DeltaEntity( msg, newframe, newnum, &cl.entityBaselines[newnum], qfalse );
+			CL_DeltaEntity( msg, newframe, newnum, CL_BASELINE( newnum ), qfalse );
 			continue;
 		}
 
@@ -618,10 +618,10 @@ void CL_ParseGamestate( msg_t *msg ) {
 				Com_Error( ERR_DROP, "Baseline number out of range: %i", newnum );
 			}
 			memset( &nullstate, 0, sizeof( nullstate ) );
-			es = &cl.entityBaselines[ newnum ];
+			es = CL_BASELINE( newnum );
 			MSG_ReadDeltaEntity( msg, &nullstate, es, newnum );
 		} else {
-			Com_Error( ERR_DROP, "CL_ParseGamestate: bad command byte" );
+			Com_Error( ERR_DROP, "CL_ParseGamestate: bad command byte %i at %i of %i, last string %i", cmd, msg->readcount, msg->cursize, i );
 		}
 	}
 
@@ -825,8 +825,13 @@ void CL_ParseCommandString( msg_t *msg ) {
 	}
 	clc.serverCommandSequence = seq;
 
+#ifdef ET_PORT  // the server has put it into the list
+	(void)index;
+	return;
+#else
 	index = seq & ( MAX_RELIABLE_COMMANDS - 1 );
 	Q_strncpyz( clc.serverCommands[ index ], s, sizeof( clc.serverCommands[ index ] ) );
+#endif
 }
 
 /*

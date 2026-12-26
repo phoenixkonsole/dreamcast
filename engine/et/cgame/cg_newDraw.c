@@ -282,7 +282,7 @@ void CG_DrawPlayerWeaponIcon( rectDef_t *rect, qboolean drawHighlighted, int ali
 		return;
 	}
 
-	if ( cg.predictedPlayerEntity.currentState.eFlags & EF_MOUNTEDTANK && cg_entities[cg_entities[ cg_entities[ cg.snap->ps.clientNum ].tagParent ].tankparent].currentState.density & 8 ) {
+	if ( cg.predictedPlayerEntity.currentState.eFlags & EF_MOUNTEDTANK && CG_ENT( CG_ENT( CG_ENT( cg.snap->ps.clientNum ).tagParent ).tankparent ).currentState.density & 8 ) {
 		icon = cgs.media.browningIcon;
 	} else {
 		if ( drawHighlighted ) {

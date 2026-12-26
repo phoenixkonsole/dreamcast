@@ -49,6 +49,9 @@ typedef struct {
 /* blend factors in the order of the PowerVR2 */
 enum { RT_ZERO, RT_ONE, RT_OTHER, RT_INV_OTHER, RT_SRC_ALPHA, RT_INV_SRC_ALPHA, RT_DST_ALPHA, RT_INV_DST_ALPHA };
 
+void IN_Init( void *window );
+void IN_Frame( void );
+void IN_Shutdown( void );
 void RTB_Init( int *w, int *h );
 void RTB_BeginFrame( void );
 void RTB_EndFrame( void );

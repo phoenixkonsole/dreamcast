@@ -46,7 +46,11 @@ typedef struct {
 	int facing;
 } edgeDef_t;
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_EDGE_DEFS 1
+#else
 #define MAX_EDGE_DEFS   32
+#endif
 
 static edgeDef_t edgeDefs[SHADER_MAX_VERTEXES][MAX_EDGE_DEFS];
 static int numEdgeDefs[SHADER_MAX_VERTEXES];

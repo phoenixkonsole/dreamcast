@@ -257,11 +257,15 @@ void Sys_ShowIP( void ) { }
 
 /* For tests, RT_STEPS (PC) or a file et.steps on the disc:
  * "100:hunksmalllog;200:key 178;210:mouse 40 -3": console commands, keys and mouse by picture */
+int rtPictures;                 // shown so far
 void RT_Steps( void ) {
-	static int frame;
+	static int begun;
+	int frame = rtPictures;
 	static char *next;
 	static int up;
-	if ( !frame++ ) {
+	static rtPad_t pads[MAX_SPLIT];         // instead of real ones
+	int i;
+	if ( !begun++ ) {
 #ifdef __DREAMCAST__
 		static char text[4096];
 		FILE *f = fopen( RT_BASEPATH "/et.steps", "r" );
@@ -296,15 +300,20 @@ void RT_Steps( void ) {
 		} else if ( !strncmp( cmd, "pad ", 4 ) ) {          // socket, RT_BTN_*, stick x and y in percent: held until the next one
 			int x = 0, y = 0;
 			if ( sscanf( cmd, "pad %d %d %d %d", &a, &b, &x, &y ) >= 2 && a >= 0 && a < MAX_SPLIT ) {
-				rtPads[a].connected = 1;
-				rtPads[a].buttons = b;
-				rtPads[a].x = x / 100.0f;
-				rtPads[a].y = y / 100.0f;
+				pads[a].connected = 1;
+				pads[a].buttons = b;
+				pads[a].x = x / 100.0f;
+				pads[a].y = y / 100.0f;
 			}
 		} else if ( sscanf( cmd, "mouse %d %d", &a, &b ) == 2 ) {
 			Com_QueueEvent( 0, SE_MOUSE, a, b, 0, NULL );
 		} else {
 			Cbuf_AddText( va( "%s\n", cmd ) );
+		}
+	}
+	for ( i = 0; i < MAX_SPLIT; i++ ) {
+		if ( pads[i].connected ) {
+			rtPads[i] = pads[i];
 		}
 	}
 }

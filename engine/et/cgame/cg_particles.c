@@ -132,7 +132,11 @@ static int numShaderAnims;
 // done.
 
 #define     PARTICLE_GRAVITY    40
+#ifdef ET_PORT    // 16 MB console
+#define MAX_PARTICLES 1024
+#else
 #define     MAX_PARTICLES   1024 * 8
+#endif
 
 cparticle_t *active_particles, *free_particles;
 cparticle_t particles[MAX_PARTICLES];

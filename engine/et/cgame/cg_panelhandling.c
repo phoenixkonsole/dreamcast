@@ -90,14 +90,14 @@ void CG_PanelButton_RenderEdit( panel_button_t* button ) {
 
 qboolean CG_PanelButton_EditClick( panel_button_t* button, int key ) {
 	if ( key == K_MOUSE1 ) {
-		if ( !CG_CursorInRect( &button->rect ) && cg_focusButton == button ) {
-			CG_PanelButtons_SetFocusButton( NULL );
+		if ( !BG_CursorInRect( &button->rect ) && cg_focusButton == button ) {
+			BG_PanelButtons_SetFocusButton( NULL );
 			if ( button->onFinish ) {
 				button->onFinish( button );
 			}
 			return qfalse;
 		} else {
-			CG_PanelButtons_SetFocusButton( button );
+			BG_PanelButtons_SetFocusButton( button );
 			return qtrue;
 		}
 	} else {
@@ -243,7 +243,7 @@ qboolean CG_PanelButtonsKeyEvent( int key, qboolean down, panel_button_t** butto
 			button = ( *buttons );
 
 			if ( button->onKeyDown ) {
-				if ( CG_CursorInRect( &button->rect ) ) {
+				if ( BG_CursorInRect( &button->rect ) ) {
 					if ( button->onKeyDown( button, key ) ) {
 						return qtrue;
 					}
@@ -254,7 +254,7 @@ qboolean CG_PanelButtonsKeyEvent( int key, qboolean down, panel_button_t** butto
 		for ( ; *buttons; buttons++ ) {
 			button = ( *buttons );
 
-			if ( button->onKeyUp && CG_CursorInRect( &button->rect ) ) {
+			if ( button->onKeyUp && BG_CursorInRect( &button->rect ) ) {
 				if ( button->onKeyUp( button, key ) ) {
 					return qtrue;
 				}

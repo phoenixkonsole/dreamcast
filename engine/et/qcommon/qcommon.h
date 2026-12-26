@@ -143,7 +143,11 @@ NET
 ==============================================================
 */
 
+#ifdef ET_PORT    // 16 MB console
+#define PACKET_BACKUP 4
+#else
 #define PACKET_BACKUP   32  // number of old messages that must be kept on client and
+#endif
 							// server for delta comrpession and ping estimation
 #define PACKET_MASK     ( PACKET_BACKUP - 1 )
 
@@ -228,14 +232,18 @@ typedef struct {
 	// incoming fragment assembly buffer
 	int fragmentSequence;
 	int fragmentLength;
+#ifndef ET_PORT  // net_chan.c has them
 	byte fragmentBuffer[MAX_MSGLEN];
+#endif
 
 	// outgoing fragment buffer
 	// we need to space out the sending of large fragmented messages
 	qboolean unsentFragments;
 	int unsentFragmentStart;
 	int unsentLength;
+#ifndef ET_PORT
 	byte unsentBuffer[MAX_MSGLEN];
+#endif
 
 } netchan_t;
 
@@ -1186,7 +1194,7 @@ void Sys_OpenURL( const char *url, qboolean doexit );                       // N
 int Sys_GetHighQualityCPU();
 float Sys_GetCPUSpeed( void );
 
-#ifdef __linux__
+#if defined( __linux__ ) || defined( ET_PORT )
 // TTimo only on linux .. maybe on Mac too?
 // will OR with the existing mode (chmod ..+..)
 void Sys_Chmod( char *file, int mode );
@@ -1266,7 +1274,7 @@ void Com_GetHunkInfo( int* hunkused, int* hunkexpected );
 #define SYS_DLLNAME_UI_SHIFT 5
 #define SYS_DLLNAME_UI "zndrud}=;3iqq"
 
-#elif defined( __linux__ )
+#elif ( defined( __linux__ ) || defined( ET_PORT ) )
 
 // qagame.mp.i386.so
 #define SYS_DLLNAME_QAGAME_SHIFT 6
@@ -1317,6 +1325,12 @@ void Com_GetHunkInfo( int* hunkused, int* hunkexpected );
 #ifdef ET_PORT
 /* Memory of the graphics chip that no texture needs, for what is seldom read. Reading is slow there, writing only
  * works with RT_SlowWrite(), and the places are multiples of 4. Something new in a slot throws out the old. */
+/* the commands that may be needed again; there is one connection, both ends of it are here */
+enum { TO_CLIENT, TO_SERVER };
+struct entityState_s *SV_Baseline( int num );
+const char *Com_Command( int way, int num );
+void Com_KeepCommand( int way, int num, const char *text );
+void Com_QueueEvent( int time, sysEventType_t type, int value, int value2, int length, void *ptr );
 enum { SLOW_PIECES, SLOW_SHADERS, SLOW_GRID, SLOW_VIS, SLOW_ENTITIES, SLOW_SLOTS };
 void *RT_SlowAlloc( int slot, int size );       // NULL: none left
 void RT_SlowWrite( void *to, const void *from, int size );

@@ -33,12 +33,22 @@ If you have questions concerning this license or the applicable additional terms
 #include "q_shared.h"
 #include "bg_public.h"
 
+#ifdef ET_PORT   // 233 in the game
+#define MAX_ANIMPOOL_SIZE 320
+#else
 #define MAX_ANIMPOOL_SIZE 5 * MAX_MODEL_ANIMATIONS
+#endif
 
 static animation_t animationPool[MAX_ANIMPOOL_SIZE];
 
 void BG_ClearAnimationPool( void ) {
 	memset( animationPool, 0, sizeof( animationPool ) );
+#ifdef ET_PORT
+	{
+		void BG_ClearAnimScriptMemory( void );
+		BG_ClearAnimScriptMemory();
+	}
+#endif
 }
 
 #ifdef CGAMEDLL

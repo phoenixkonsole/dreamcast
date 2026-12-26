@@ -69,7 +69,7 @@ typedef struct {
 } cbrushside_t;
 /* The first six sides are the box. */
 typedef struct {
-	short bounds[2][3];             // / 4
+	short bounds[2][3];             // see CM_Bounds()
 	int checkcount;                 // to avoid repeated testings
 	int firstSide;                  // of those behind the first six
 	unsigned short shaderNum;       // the shader that determined the contents
@@ -78,8 +78,8 @@ typedef struct {
 	unsigned short axial;           // the shaders of the first six: a place in cm.axial
 	unsigned short pad2;
 } cbrush_t;
-typedef struct { int ident, checksum; float vertScale; int size[18]; } cmHead_t;
-#define CM_IDENT 0x31544544
+typedef struct { int ident, checksum; float vertScale; int size[18]; float brushOrigin[3], brushScale; } cmHead_t;
+#define CM_IDENT 0x32544544
 enum { PART_ENTITIES, PART_SHADERS, PART_PLANES, PART_NODES, PART_LEAFS, PART_LEAFSURFACES, PART_LEAFBRUSHES, PART_MODELS, PART_BRUSHES,
 	   PART_SIDES, PART_VERTS, PART_INDEXES, PART_FOGS, PART_SURFACES, PART_AXIAL, PART_GRID, PART_VISIBILITY, PART_LEAFBOXES };
 #else
@@ -197,7 +197,9 @@ typedef struct {
 
 extern clipMap_t cm;
 #ifdef ET_PORT
-extern cbrush_t *box_brush;             // of CM_TempBoxModel()
+extern cbrush_t *box_brush;
+void CM_ForgetVis( void );
+void CM_FloodAreaConnections( void );             // of CM_TempBoxModel()
 extern int box_contents;
 void CM_Bounds( const cbrush_t *b, vec3_t bounds[2] );
 void CM_Side( const cbrush_t *b, vec3_t bounds[2], int i, cplane_t *plane );

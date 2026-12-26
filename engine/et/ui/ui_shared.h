@@ -41,7 +41,11 @@ If you have questions concerning this license or the applicable additional terms
 #define MAX_ITEMACTION 64
 #define MAX_MENUDEFFILE 4096
 #define MAX_MENUFILE 32768
+#ifdef ET_PORT    // 16 MB console
+#define MAX_MENUS 1
+#else
 #define MAX_MENUS 128
+#endif
 //#define MAX_MENUITEMS 256
 #define MAX_MENUITEMS 128 // JPW NERVE q3ta was 96
 #define MAX_COLOR_RANGES 10
@@ -87,7 +91,11 @@ If you have questions concerning this license or the applicable additional terms
 #ifdef CGAME
 #define STRING_POOL_SIZE    128 * 1024
 #else
+#ifdef ET_PORT    // 16 MB console
+#define STRING_POOL_SIZE ( 8 * 1024 )
+#else
 #define STRING_POOL_SIZE    384 * 1024
+#endif
 #endif
 
 #define MAX_STRING_HANDLES  4096

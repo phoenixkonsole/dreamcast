@@ -30,6 +30,33 @@ If you have questions concerning this license or the applicable additional terms
 #include "../game/q_shared.h"
 #include "qcommon.h"
 
+#ifdef ET_PORT
+static char *keptCommands[2][MAX_RELIABLE_COMMANDS];
+const char *Com_Command( int way, int num ) {
+	char *s = keptCommands[way][num & ( MAX_RELIABLE_COMMANDS - 1 )];
+	return s ? s : "";
+}
+void Com_KeepCommand( int way, int num, const char *text ) {
+	char **s = &keptCommands[way][num & ( MAX_RELIABLE_COMMANDS - 1 )], *old = *s;
+	int n = strlen( text );
+	if ( n > MAX_STRING_CHARS - 1 ) {
+		n = MAX_STRING_CHARS - 1;
+	}
+	*s = Z_Malloc( n + 1 );
+	memcpy( *s, text, n );
+	( *s )[n] = 0;
+	if ( old ) {
+		Z_Free( old );
+	}
+}
+static byte netBuffers[2][2][MAX_MSGLEN];   // client and server; out and in
+#define UNSENT( c ) netBuffers[( c )->sock == NS_SERVER][0]
+#define FRAGMENT( c ) netBuffers[( c )->sock == NS_SERVER][1]
+#else
+#define UNSENT( c ) ( c )->unsentBuffer
+#define FRAGMENT( c ) ( c )->fragmentBuffer
+#endif
+
 /*
 
 packet header
@@ -132,7 +159,7 @@ void Netchan_TransmitNextFragment( netchan_t *chan ) {
 
 	MSG_WriteShort( &send, chan->unsentFragmentStart );
 	MSG_WriteShort( &send, fragmentLength );
-	MSG_WriteData( &send, chan->unsentBuffer + chan->unsentFragmentStart, fragmentLength );
+	MSG_WriteData( &send, UNSENT( chan ) + chan->unsentFragmentStart, fragmentLength );
 
 	// send the datagram
 	NET_SendPacket( chan->sock, send.cursize, send.data, chan->remoteAddress );
@@ -180,7 +207,7 @@ void Netchan_Transmit( netchan_t *chan, int length, const byte *data ) {
 	if ( length >= FRAGMENT_SIZE ) {
 		chan->unsentFragments = qtrue;
 		chan->unsentLength = length;
-		Com_Memcpy( chan->unsentBuffer, data, length );
+		Com_Memcpy( UNSENT( chan ), data, length );
 
 		// only send the first fragment now
 		Netchan_TransmitNextFragment( chan );
@@ -328,7 +355,7 @@ qboolean Netchan_Process( netchan_t *chan, msg_t *msg ) {
 
 		// copy the fragment to the fragment buffer
 		if ( fragmentLength < 0 || msg->readcount + fragmentLength > msg->cursize ||
-			 chan->fragmentLength + fragmentLength > sizeof( chan->fragmentBuffer ) ) {
+			 chan->fragmentLength + fragmentLength > sizeof( FRAGMENT( chan ) ) ) {
 			if ( showdrop->integer || showpackets->integer ) {
 				Com_Printf( "%s:illegal fragment length\n"
 							, NET_AdrToString( chan->remoteAddress ) );
@@ -336,7 +363,7 @@ qboolean Netchan_Process( netchan_t *chan, msg_t *msg ) {
 			return qfalse;
 		}
 
-		Com_Memcpy( chan->fragmentBuffer + chan->fragmentLength,
+		Com_Memcpy( FRAGMENT( chan ) + chan->fragmentLength,
 					msg->data + msg->readcount, fragmentLength );
 
 		chan->fragmentLength += fragmentLength;
@@ -358,7 +385,7 @@ qboolean Netchan_Process( netchan_t *chan, msg_t *msg ) {
 		// make sure the sequence number is still there
 		*(int *)msg->data = LittleLong( sequence );
 
-		Com_Memcpy( msg->data + 4, chan->fragmentBuffer, chan->fragmentLength );
+		Com_Memcpy( msg->data + 4, FRAGMENT( chan ), chan->fragmentLength );
 		msg->cursize = chan->fragmentLength + 4;
 		chan->fragmentLength = 0;
 		msg->readcount = 4; // past the sequence number

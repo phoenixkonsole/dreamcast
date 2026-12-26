@@ -48,7 +48,11 @@ If you have questions concerning this license or the applicable additional terms
 
 //static qboolean CG_LoadTraceMap( void );
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_ATMOSPHERIC_PARTICLES 400
+#else
 #define MAX_ATMOSPHERIC_PARTICLES       4000    // maximum # of particles
+#endif
 #define MAX_ATMOSPHERIC_DISTANCE        1000    // maximum distance from refdef origin that particles are visible
 #define MAX_ATMOSPHERIC_EFFECTSHADERS   6       // maximum different effectshaders for an atmospheric effect
 #define ATMOSPHERIC_DROPDELAY           1000

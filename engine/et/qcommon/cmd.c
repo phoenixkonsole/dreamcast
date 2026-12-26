@@ -31,7 +31,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "../game/q_shared.h"
 #include "qcommon.h"
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_CMD_BUFFER 16384
+#else
 #define MAX_CMD_BUFFER  131072
+#endif
 #define MAX_CMD_LINE    1024
 
 typedef struct {

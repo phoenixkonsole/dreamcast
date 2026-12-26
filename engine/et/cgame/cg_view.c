@@ -826,9 +826,9 @@ void CG_AdjustZoomVal( float val, int type ) {
 void CG_ZoomIn_f( void ) {
 	// Gordon: fixed being able to "latch" your zoom by weaponcheck + quick zoomin
 	// OSP - change for zoom view in demos
-	if ( cg_entities[cg.snap->ps.clientNum].currentState.weapon == WP_GARAND_SCOPE ) {
+	if ( CG_ENT( cg.snap->ps.clientNum ).currentState.weapon == WP_GARAND_SCOPE ) {
 		CG_AdjustZoomVal( -( cg_zoomStepSniper.value ), ZOOM_SNIPER );
-	} else if ( cg_entities[cg.snap->ps.clientNum].currentState.weapon == WP_K43_SCOPE ) {
+	} else if ( CG_ENT( cg.snap->ps.clientNum ).currentState.weapon == WP_K43_SCOPE ) {
 		CG_AdjustZoomVal( -( cg_zoomStepSniper.value ), ZOOM_SNIPER );
 	} else if ( cg.zoomedBinoc ) {
 		CG_AdjustZoomVal( -( cg_zoomStepSniper.value ), ZOOM_SNIPER ); // JPW NERVE per atvi request all use same vals to match menu (was zoomStepBinoc, ZOOM_BINOC);
@@ -836,9 +836,9 @@ void CG_ZoomIn_f( void ) {
 }
 
 void CG_ZoomOut_f( void ) {
-	if ( cg_entities[cg.snap->ps.clientNum].currentState.weapon == WP_GARAND_SCOPE ) {
+	if ( CG_ENT( cg.snap->ps.clientNum ).currentState.weapon == WP_GARAND_SCOPE ) {
 		CG_AdjustZoomVal( cg_zoomStepSniper.value, ZOOM_SNIPER );
-	} else if ( cg_entities[cg.snap->ps.clientNum].currentState.weapon == WP_K43_SCOPE ) {
+	} else if ( CG_ENT( cg.snap->ps.clientNum ).currentState.weapon == WP_K43_SCOPE ) {
 		CG_AdjustZoomVal( cg_zoomStepSniper.value, ZOOM_SNIPER );
 	} else if ( cg.zoomedBinoc ) {
 		CG_AdjustZoomVal( cg_zoomStepSniper.value, ZOOM_SNIPER ); // JPW NERVE per atvi request BINOC);
@@ -1263,13 +1263,13 @@ int CG_CalcViewValues( void ) {
 		VectorCopy( cgs.ccPortalPos, cg.refdef_current->vieworg );
 		if ( cg.showGameView && cgs.ccPortalEnt != -1 ) {
 			vec3_t vec;
-			VectorSubtract( cg_entities[cgs.ccPortalEnt].lerpOrigin, cg.refdef_current->vieworg, vec );
+			VectorSubtract( CG_ENT( cgs.ccPortalEnt ).lerpOrigin, cg.refdef_current->vieworg, vec );
 			vectoangles( vec, cg.refdefViewAngles );
 		} else {
 			VectorCopy( cgs.ccPortalAngles, cg.refdefViewAngles );
 		}
 	} else if ( cg.renderingThirdPerson && ( ps->eFlags & EF_MG42_ACTIVE || ps->eFlags & EF_AAGUN_ACTIVE ) ) { // Arnout: see if we're attached to a gun
-		centity_t *mg42 = &cg_entities[ps->viewlocked_entNum];
+		centity_t *mg42 = &CG_ENT( ps->viewlocked_entNum );
 		vec3_t forward;
 
 		AngleVectors( ps->viewangles, forward, NULL, NULL );
@@ -1277,7 +1277,7 @@ int CG_CalcViewValues( void ) {
 		cg.refdef_current->vieworg[2] = ps->origin[2];
 		VectorCopy( ps->viewangles, cg.refdefViewAngles );
 	} else if ( ps->eFlags & EF_MOUNTEDTANK ) {
-		centity_t *tank = &cg_entities[cg_entities[cg.snap->ps.clientNum].tagParent];
+		centity_t *tank = &CG_ENT( CG_ENT( cg.snap->ps.clientNum ).tagParent );
 
 		VectorCopy( tank->mountedMG42Player.origin, cg.refdef_current->vieworg );
 		VectorCopy( ps->viewangles, cg.refdefViewAngles );
@@ -1308,14 +1308,14 @@ int CG_CalcViewValues( void ) {
 			if (ps->viewlocked == 4)
 			{
 				centity_t *tent;
-				tent = &cg_entities[ps->viewlocked_entNum];
+				tent = &CG_ENT( ps->viewlocked_entNum );
 				VectorCopy (tent->currentState.apos.trBase, cg.refdefViewAngles);
 			}
 			else
 			*/
 			// DHM - Nerve :: don't bother evaluating if set to 7 (look at medic)
 			if ( ps->viewlocked != 7 && ps->viewlocked != 3 && ps->viewlocked != 2 ) {
-				BG_EvaluateTrajectory( &cg_entities[ps->viewlocked_entNum].currentState.apos, cg.time, cg.refdefViewAngles, qtrue, cg_entities[ps->viewlocked_entNum].currentState.effect2Time );
+				BG_EvaluateTrajectory( &CG_ENT( ps->viewlocked_entNum ).currentState.apos, cg.time, cg.refdefViewAngles, qtrue, CG_ENT( ps->viewlocked_entNum ).currentState.effect2Time );
 			}
 
 			if ( ps->viewlocked == 2 ) {
@@ -1342,14 +1342,14 @@ int CG_CalcViewValues( void ) {
 			centity_t   *tent;
 			vec3_t vec;
 
-			tent = &cg_entities[ps->viewlocked_entNum];
+			tent = &CG_ENT( ps->viewlocked_entNum );
 			VectorCopy( tent->lerpOrigin, vec );
 			VectorSubtract( vec, cg.refdef_current->vieworg, vec );
 			vectoangles( vec, cg.refdefViewAngles );
 		} else if ( ps->viewlocked == 4 )     {
 			vec3_t fwd;
 			AngleVectors( cg.refdefViewAngles, fwd, NULL, NULL );
-			VectorMA( cg_entities[ps->viewlocked_entNum].lerpOrigin, 16, fwd, cg.refdef_current->vieworg );
+			VectorMA( CG_ENT( ps->viewlocked_entNum ).lerpOrigin, 16, fwd, cg.refdef_current->vieworg );
 		} else if ( ps->viewlocked ) {
 			vec3_t fwd;
 			float oldZ;
@@ -1357,9 +1357,9 @@ int CG_CalcViewValues( void ) {
 			oldZ = cg.refdef_current->vieworg[2];
 			AngleVectors( cg.refdefViewAngles, fwd, NULL, NULL );
 			if ( cg.predictedPlayerState.eFlags & EF_AAGUN_ACTIVE ) {
-				VectorMA( cg_entities[ps->viewlocked_entNum].lerpOrigin, 0, fwd, cg.refdef_current->vieworg );
+				VectorMA( CG_ENT( ps->viewlocked_entNum ).lerpOrigin, 0, fwd, cg.refdef_current->vieworg );
 			} else {
-				VectorMA( cg_entities[ps->viewlocked_entNum].lerpOrigin, -34, fwd, cg.refdef_current->vieworg );
+				VectorMA( CG_ENT( ps->viewlocked_entNum ).lerpOrigin, -34, fwd, cg.refdef_current->vieworg );
 			}
 			cg.refdef_current->vieworg[2] = oldZ;
 		}
@@ -1473,13 +1473,13 @@ void CG_ParseTagConnect( int tagNum ) {
 
 	token = CG_MustParse( &pString, "Invalid TAGCONNECT configstring\n" );
 
-	cg_entities[entNum].tagParent = atoi( token );
-	if ( cg_entities[entNum].tagParent < 0 || cg_entities[entNum].tagParent >= MAX_GENTITIES ) {
+	CG_ENT( entNum ).tagParent = atoi( token );
+	if ( CG_ENT( entNum ).tagParent < 0 || CG_ENT( entNum ).tagParent >= MAX_GENTITIES ) {
 		CG_Error( "Invalid TAGCONNECT tagparent\n" );
 	}
 
 	token = CG_MustParse( &pString, "Invalid TAGCONNECT configstring\n" );
-	Q_strncpyz( cg_entities[entNum].tagName, token, MAX_QPATH );
+	Q_strncpyz( CG_ENT( entNum ).tagName, token, MAX_QPATH );
 }
 
 /*

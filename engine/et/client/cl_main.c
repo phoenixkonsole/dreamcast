@@ -218,8 +218,13 @@ void CL_AddReliableCommand( const char *cmd ) {
 		Com_Error( ERR_DROP, "Client command overflow" );
 	}
 	clc.reliableSequence++;
+#ifdef ET_PORT
+	Com_KeepCommand( TO_SERVER, clc.reliableSequence, cmd );
+	(void)index;
+#else
 	index = clc.reliableSequence & ( MAX_RELIABLE_COMMANDS - 1 );
 	Q_strncpyz( clc.reliableCommands[ index ], cmd, sizeof( clc.reliableCommands[ index ] ) );
+#endif
 }
 
 /*
@@ -228,6 +233,7 @@ CL_ChangeReliableCommand
 ======================
 */
 void CL_ChangeReliableCommand( void ) {
+#ifndef ET_PORT  // nobody calls it
 	int r, index, l;
 
 	// NOTE TTimo: what is the randomize for?
@@ -239,6 +245,7 @@ void CL_ChangeReliableCommand( void ) {
 	}
 	clc.reliableCommands[ index ][ l ] = '\n';
 	clc.reliableCommands[ index ][ l + 1 ] = '\0';
+#endif
 }
 
 /*
@@ -426,7 +433,7 @@ void CL_Record( const char* name ) {
 	// baselines
 	memset( &nullstate, 0, sizeof( nullstate ) );
 	for ( i = 0; i < MAX_GENTITIES ; i++ ) {
-		ent = &cl.entityBaselines[i];
+		ent = CL_BASELINE( i );
 		if ( !ent->number ) {
 			continue;
 		}
@@ -2755,7 +2762,11 @@ static cacheItem_t cacheGroups[CACHE_NUMGROUPS] = {
 	{{'m','o','d','e','l',0}, CACHE_MODELS},
 	{{'i','m','a','g','e',0}, CACHE_IMAGES},
 };
+#ifdef ET_PORT    // 16 MB console
+#define MAX_CACHE_ITEMS 1
+#else
 #define MAX_CACHE_ITEMS     4096
+#endif
 #define CACHE_HIT_RATIO     0.75        // if hit on this percentage of maps, it'll get cached
 
 static int cacheIndex;
@@ -4684,7 +4695,7 @@ static trans_t* LookupTrans( char *original, char *translated[MAX_LANGUAGES], qb
 
 	// see if we want to save out the translation table everytime a string is added
 	if ( cl_debugTranslation->integer == 2 && !isLoading ) {
-		CL_SaveTransTable();
+		CL_SaveTransTable( "scripts/translation.cfg", qfalse );
 	}
 
 	return newt;

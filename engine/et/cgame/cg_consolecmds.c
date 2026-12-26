@@ -1034,7 +1034,9 @@ static consoleCommand_t commands[] =
 	{ "+mapexpand", CG_AutomapExpandDown_f },
 	{ "-mapexpand", CG_AutomapExpandUp_f },
 
+#ifndef ET_PORT
 	{ "generateTracemap", CG_GenerateTracemap },
+#endif
 	// xkan, 11/27/2002, toggle automap on/off
 	{ "ToggleAutoMap", CG_ToggleAutomap_f },
 

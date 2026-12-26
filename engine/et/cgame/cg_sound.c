@@ -35,13 +35,35 @@ If you have questions concerning this license or the applicable additional terms
 #define FILE_HASH_SIZE          1024
 static soundScript_t*      hashTable[FILE_HASH_SIZE];
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_SOUND_SCRIPTS 320
+#else
 #define MAX_SOUND_SCRIPTS       4096
+#endif
 static soundScript_t soundScripts[MAX_SOUND_SCRIPTS];
 int numSoundScripts = 0;
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_SOUND_SCRIPT_SOUNDS 320
+#else
 #define MAX_SOUND_SCRIPT_SOUNDS 8192
+#endif
 static soundScriptSound_t soundScriptSounds[MAX_SOUND_SCRIPT_SOUNDS];
 int numSoundScriptSounds = 0;
+#ifdef ET_PORT
+static soundScriptHandle_t soundHandles[768];
+static char soundText[24 * 1024];
+static int numSoundHandles, soundTextUsed;
+static const char *CG_SoundText( const char *text ) {
+	int n = strlen( text ) + 1;
+	char *s = &soundText[soundTextUsed];
+	if ( soundTextUsed + n > sizeof( soundText ) ) {
+		CG_Error( "no memory left for sound scripts" );
+	}
+	soundTextUsed += n;
+	return strcpy( s, text );
+}
+#endif
 
 /*
 ================
@@ -296,13 +318,16 @@ static void CG_SoundParseSounds( char *filename, char *buffer ) {
 			// grab a free scriptSound
 			scriptSound = &soundScriptSounds[numSoundScriptSounds++];
 
-			if ( numSoundScripts == MAX_SOUND_SCRIPT_SOUNDS ) {
+			if ( numSoundScriptSounds == MAX_SOUND_SCRIPT_SOUNDS ) {
 				CG_Error( "MAX_SOUND_SCRIPT_SOUNDS exceeded.\nReduce number of sound scripts.\n" );
 			}
 
 			scriptSound->lastPlayed = 0;
 			scriptSound->next = sound.soundList;
 			scriptSound->numsounds = 0;
+#ifdef ET_PORT
+			scriptSound->sounds = &soundHandles[numSoundHandles];
+#endif
 			sound.soundList = scriptSound;
 
 			continue;
@@ -337,7 +362,11 @@ static void CG_SoundParseSounds( char *filename, char *buffer ) {
 				CG_Error( "'%s' unexpected after sound %s, file %s\n", token, sound.name, filename );
 			}
 			memset( &sound, 0, sizeof( sound ) );
+#ifdef ET_PORT
+			sound.name = CG_SoundText( token );
+#else
 			Q_strncpyz( sound.name, token, sizeof( sound.name ) );
+#endif
 			wantSoundName = qfalse;
 			sound.index = numSoundScripts;
 			// setup the new sound defaults
@@ -396,7 +425,14 @@ static void CG_SoundParseSounds( char *filename, char *buffer ) {
 			token = COM_ParseExt( text, qtrue );
 
 
+#ifdef ET_PORT
+			if ( ++numSoundHandles > sizeof( soundHandles ) / sizeof( soundHandles[0] ) ) {
+				CG_Error( "no memory left for sound scripts" );
+			}
+			scriptSound->sounds[scriptSound->numsounds].filename = CG_SoundText( token );
+#else
 			Q_strncpyz( scriptSound->sounds[scriptSound->numsounds].filename, token, sizeof( scriptSound->sounds[0].filename ) );
+#endif
 			scriptSound->numsounds++;
 
 			continue;

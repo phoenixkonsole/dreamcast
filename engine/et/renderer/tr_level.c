@@ -186,7 +186,7 @@ static void R_LoadLightGrid( const char *name, const rHead_t *head ) {
 	}
 	places = w->lightGridBounds[0] * w->lightGridBounds[1] * w->lightGridBounds[2];
 	grid = CM_ReadPart( name, PART_GRID, head->size[PART_GRID], qtrue );
-	if ( !grid || head->size[PART_GRID] != 8 + grid[1] * 8 + places * 2 ) {
+	if ( !grid || ( ( head->size[PART_GRID] + 3 ) & ~3 ) != ( ( 8 + grid[1] * 8 + places * 2 + 3 ) & ~3 ) ) {
 		ri.Printf( PRINT_WARNING, "WARNING: light grid mismatch\n" );
 		return;
 	}

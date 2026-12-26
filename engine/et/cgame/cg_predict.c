@@ -70,7 +70,7 @@ void CG_BuildSolidList( void ) {
 	}
 
 	for ( i = 0 ; i < snap->numEntities ; i++ ) {
-		cent = &cg_entities[ snap->entities[ i ].number ];
+		cent = &CG_ENT( snap->entities[ i ].number );
 		ent = &cent->currentState;
 
 		// rain - don't clip against temporarily non-solid SOLID_BMODELS
@@ -851,10 +851,10 @@ void CG_PredictPlayerState( void ) {
 
 		// Arnout: are we using an mg42?
 		if ( cg_pmove.ps->eFlags & EF_MG42_ACTIVE || cg_pmove.ps->eFlags & EF_AAGUN_ACTIVE ) {
-			cg.pmext.harc = cg_entities[cg_pmove.ps->viewlocked_entNum].currentState.origin2[0];
-			cg.pmext.varc = cg_entities[cg_pmove.ps->viewlocked_entNum].currentState.origin2[1];
+			cg.pmext.harc = CG_ENT( cg_pmove.ps->viewlocked_entNum ).currentState.origin2[0];
+			cg.pmext.varc = CG_ENT( cg_pmove.ps->viewlocked_entNum ).currentState.origin2[1];
 
-			VectorCopy( cg_entities[cg_pmove.ps->viewlocked_entNum].currentState.angles2, cg.pmext.centerangles );
+			VectorCopy( CG_ENT( cg_pmove.ps->viewlocked_entNum ).currentState.angles2, cg.pmext.centerangles );
 
 			cg.pmext.centerangles[PITCH] =  AngleNormalize180( cg.pmext.centerangles[PITCH] );
 			cg.pmext.centerangles[YAW] =    AngleNormalize180( cg.pmext.centerangles[YAW]   );
@@ -869,7 +869,7 @@ void CG_PredictPlayerState( void ) {
 	cg_pmove.ps = &cg.predictedPlayerState;
 #endif
 	if ( cg_pmove.ps && cg_pmove.ps->eFlags & EF_MOUNTEDTANK ) {
-		centity_t* tank = &cg_entities[cg_entities[cg.snap->ps.clientNum].tagParent];
+		centity_t* tank = &CG_ENT( CG_ENT( cg.snap->ps.clientNum ).tagParent );
 
 		cg.pmext.centerangles[YAW] = tank->lerpAngles[ YAW ];
 		cg.pmext.centerangles[PITCH] = tank->lerpAngles[ PITCH ];
@@ -878,21 +878,21 @@ void CG_PredictPlayerState( void ) {
 	// prepare for pmove
 	cg_pmove.ps = &cg.predictedPlayerState;
 	cg_pmove.pmext = &pmext; //&cg.pmext;
-	cg_pmove.character = CG_CharacterForClientinfo( &cgs.clientinfo[cg.snap->ps.clientNum], &cg_entities[cg.snap->ps.clientNum] );
+	cg_pmove.character = CG_CharacterForClientinfo( &cgs.clientinfo[cg.snap->ps.clientNum], &CG_ENT( cg.snap->ps.clientNum ) );
 	cg.pmext.airleft = ( cg.waterundertime - cg.time );
 
 	// Arnout: are we using an mg42?
 	if ( cg_pmove.ps->eFlags & EF_MG42_ACTIVE || cg_pmove.ps->eFlags & EF_AAGUN_ACTIVE ) {
-		cg.pmext.harc = cg_entities[cg_pmove.ps->viewlocked_entNum].currentState.origin2[0];
-		cg.pmext.varc = cg_entities[cg_pmove.ps->viewlocked_entNum].currentState.origin2[1];
+		cg.pmext.harc = CG_ENT( cg_pmove.ps->viewlocked_entNum ).currentState.origin2[0];
+		cg.pmext.varc = CG_ENT( cg_pmove.ps->viewlocked_entNum ).currentState.origin2[1];
 
-		VectorCopy( cg_entities[cg_pmove.ps->viewlocked_entNum].currentState.angles2, cg.pmext.centerangles );
+		VectorCopy( CG_ENT( cg_pmove.ps->viewlocked_entNum ).currentState.angles2, cg.pmext.centerangles );
 
 		cg.pmext.centerangles[PITCH] =  AngleNormalize180( cg.pmext.centerangles[PITCH] );
 		cg.pmext.centerangles[YAW] =    AngleNormalize180( cg.pmext.centerangles[YAW]   );
 		cg.pmext.centerangles[ROLL] =   AngleNormalize180( cg.pmext.centerangles[ROLL]  );
 	} else if ( cg_pmove.ps->eFlags & EF_MOUNTEDTANK ) {
-		centity_t* tank = &cg_entities[cg_entities[cg.snap->ps.clientNum].tagParent];
+		centity_t* tank = &CG_ENT( CG_ENT( cg.snap->ps.clientNum ).tagParent );
 
 		cg.pmext.centerangles[PITCH] = tank->lerpAngles[PITCH];
 	}

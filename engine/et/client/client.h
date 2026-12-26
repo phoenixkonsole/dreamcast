@@ -90,7 +90,11 @@ typedef struct {
 // the parseEntities array must be large enough to hold PACKET_BACKUP frames of
 // entities, so that when a delta compressed message arives from the server
 // it can be un-deltad from the original
+#ifdef ET_PORT    // 16 MB console
+#define MAX_PARSE_ENTITIES 512
+#else
 #define MAX_PARSE_ENTITIES  2048
+#endif
 
 extern int g_console_field_width;
 
@@ -148,7 +152,12 @@ typedef struct {
 	// big stuff at end of structure so most offsets are 15 bits or less
 	clSnapshot_t snapshots[PACKET_BACKUP];
 
+#ifdef ET_PORT
+#define CL_BASELINE( n ) SV_Baseline( n )
+#else
+#define CL_BASELINE( n ) &cl.entityBaselines[n]
 	entityState_t entityBaselines[MAX_GENTITIES];   // for delta compression when not in previous frame
+#endif
 
 	entityState_t parseEntities[MAX_PARSE_ENTITIES];
 
@@ -200,7 +209,12 @@ typedef struct {
 	int reliableSequence;
 	int reliableAcknowledge;                // the last one the server has executed
 	// TTimo - NOTE: incidentally, reliableCommands[0] is never used (always start at reliableAcknowledge+1)
+#ifdef ET_PORT
+#define CL_COMMAND( way, n ) Com_Command( way, n )
+#else
+#define CL_COMMAND( way, n ) ( ( way ) == TO_SERVER ? clc.reliableCommands : clc.serverCommands )[( n ) & ( MAX_RELIABLE_COMMANDS - 1 )]
 	char reliableCommands[MAX_RELIABLE_COMMANDS][MAX_TOKEN_CHARS];
+#endif
 
 	// unreliable binary data to send to server
 	int binaryMessageLength;
@@ -218,7 +232,9 @@ typedef struct {
 	// reliable messages received from server
 	int serverCommandSequence;
 	int lastExecutedServerCommand;              // last server command grabbed or executed with CL_GetServerCommand
+#ifndef ET_PORT
 	char serverCommands[MAX_RELIABLE_COMMANDS][MAX_TOKEN_CHARS];
+#endif
 
 	// file transfer from server
 	fileHandle_t download;
@@ -489,7 +505,7 @@ qboolean CL_GetLimboString( int index, char *buf );         // NERVE - SMF
 
 // NERVE - SMF - localization
 void CL_InitTranslation();
-void CL_SaveTransTable();
+void CL_SaveTransTable( const char *fileName, qboolean newOnly );
 void CL_ReloadTranslation();
 void CL_TranslateString( const char *string, char *dest_buffer );
 const char* CL_TranslateStringBuf( const char *string ); // TTimo
@@ -591,7 +607,11 @@ qboolean CL_UpdateVisiblePings_f( int source );
 #define NUM_CON_TIMES 4
 
 //#define		CON_TEXTSIZE	32768
+#ifdef ET_PORT    // 16 MB console
+#define CON_TEXTSIZE 8192
+#else
 #define     CON_TEXTSIZE    65536   // (SA) DM want's more console...
+#endif
 
 typedef struct {
 	qboolean initialized;

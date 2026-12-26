@@ -30,6 +30,18 @@ If you have questions concerning this license or the applicable additional terms
 #include "server.h"
 
 serverStatic_t svs;                 // persistant server info
+
+/* the server sends no first states of entities, a state of zeros is the base for both ends */
+entityState_t *SV_Baseline( int num ) {
+#ifdef ET_PORT
+	static entityState_t none;
+	(void)num;
+	return &none;
+#else
+	return &sv.svEntities[num].baseline;
+#endif
+}
+
 server_t sv;                        // local server
 vm_t            *gvm = NULL;                // game virtual machine // bk001212 init
 
@@ -162,14 +174,21 @@ void SV_AddServerCommand( client_t *client, const char *cmd ) {
 	if ( client->reliableSequence - client->reliableAcknowledge == MAX_RELIABLE_COMMANDS + 1 ) {
 		Com_Printf( "===== pending server commands =====\n" );
 		for ( i = client->reliableAcknowledge + 1 ; i <= client->reliableSequence ; i++ ) {
-			Com_Printf( "cmd %5d: %s\n", i, client->reliableCommands[ i & ( MAX_RELIABLE_COMMANDS - 1 ) ] );
+			Com_Printf( "cmd %5d: %s\n", i, SV_COMMAND( client, i ) );
 		}
 		Com_Printf( "cmd %5d: %s\n", i, cmd );
 		SV_DropClient( client, "Server command overflow" );
 		return;
 	}
+#ifdef ET_PORT
+	if ( client == svs.clients ) {
+		Com_KeepCommand( TO_CLIENT, client->reliableSequence, cmd );
+	}
+	(void)index;
+#else
 	index = client->reliableSequence & ( MAX_RELIABLE_COMMANDS - 1 );
 	Q_strncpyz( client->reliableCommands[ index ], cmd, sizeof( client->reliableCommands[ index ] ) );
+#endif
 }
 
 

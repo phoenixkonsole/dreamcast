@@ -321,7 +321,7 @@ qboolean CL_GetServerCommand( int serverCommandNumber ) {
 		return qfalse;
 	}
 
-	s = clc.serverCommands[ serverCommandNumber & ( MAX_RELIABLE_COMMANDS - 1 ) ];
+	s = (char *)CL_COMMAND( TO_CLIENT, serverCommandNumber );
 	clc.lastExecutedServerCommand = serverCommandNumber;
 
 	if ( cl_showServerCommands->integer ) {         // NERVE - SMF

@@ -19,7 +19,7 @@ import struct
 
 import numpy as np
 
-IDENT = 0x31544544          # "DET1"
+IDENT = 0x32544544          # "DET2"
 ENTS, SHADERS, PLANES, NODES, LEAFS, LEAFSURFS, LEAFBRUSHES, MODELS, BRUSHES, SIDES, VERTS, INDEXES, FOGS, SURFS, LMAPS, GRID, VIS \
     = range(17)
 PLANAR, PATCH, SOUP, FLARE, FOLIAGE = 1, 2, 3, 4, 5
@@ -286,13 +286,19 @@ def collisions(brush, brush_side, plane, surf, vert, models, contents):
     """Returns brushes, sides and for every model the brushes behind its own that were curves: {surface: [brush]}."""
     sides, out, axial = [], [], {}
     count = 0
+    # 16 bit for every edge: quarters of a unit from the middle of the level, or halves in a large one
+    ends = [(-plane[brush_side[f + k, 0], 3], plane[brush_side[f + k + 1, 0], 3]) for f, n, _ in brush.tolist() for k in (0, 2, 4)]
+    ends = np.asarray(ends, np.float64).reshape(-1, 3, 2)
+    least, most = ends[:, :, 0].min(0), ends[:, :, 1].max(0)
+    origin = np.rint((least + most) / 2)
+    scale = next(k for k in (4, 2, 1, .5) if (most - least).max() / 2 * k < 32700)
 
     def add(low, high, shader, six, rest):
         nonlocal count
         number = axial.setdefault(six, len(axial))
         # cbrush_t in cm_local.h
-        out.append(struct.pack("<6hiiHBBH", *(int(x) for x in np.clip(np.floor(low * 4 + .01), -32767, 32767)),
-                               *(int(x) for x in np.clip(np.ceil(high * 4 - .01), -32767, 32767)),
+        out.append(struct.pack("<6hiiHBBH", *(int(x) for x in np.clip(np.floor((low - origin) * scale + .01), -32767, 32767)),
+                               *(int(x) for x in np.clip(np.ceil((high - origin) * scale - .01), -32767, 32767)),
                                0, count, shader, len(rest), 0, number) + b"\0\0")
         middle = (low + high) / 2
         sides.extend(side(n, d, middle, s) for n, d, s in rest)
@@ -314,7 +320,7 @@ def collisions(brush, brush_side, plane, surf, vert, models, contents):
             boxes[len(out)] = low, high
             add(low, high, int(s[0]), (int(s[0]),) * 6, [(n, float(d), int(s[0])) for n, d in planes])
     table = b"".join(struct.pack("<6H", *six) for six in axial)
-    return b"".join(out), b"".join(sides), table, curves, boxes
+    return b"".join(out), b"".join(sides), table, curves, boxes, (*origin, 1 / scale)
 
 
 # ----------------------------------------------------------------------- level
@@ -380,7 +386,7 @@ def convert(name, data, entry, report=None):
     names = [n.decode("latin-1").lower() for n in shader["name"]]
     range_of = [(int(m[6]), int(m[7])) for m in model]
     mesh, new, where = meshes(surf, vert, index, range_of, shader["flags"], entry, names)
-    brushes, sides, axial, curves, boxes = collisions(brush, brush_side, plane, surf, vert, model, shader["contents"])
+    brushes, sides, axial, curves, boxes, grid = collisions(brush, brush_side, plane, surf, vert, model, shader["contents"])
 
     leaf_surf, leaf_brush, leafs, models = [], [], [], []
     old_surf, old_brush = i4(LEAFSURFS, 1).reshape(-1), i4(LEAFBRUSHES, 1).reshape(-1)
@@ -443,5 +449,5 @@ def convert(name, data, entry, report=None):
     if report:
         report(parts, mesh)
     base = name[:-4].lower()
-    head = struct.pack("<iIf18i", IDENT, binascii.crc32(data), 1 / mesh.scale, *(len(parts[i]) for i in range(18)))
+    head = struct.pack("<iIf18i4f", IDENT, binascii.crc32(data), 1 / mesh.scale, *(len(parts[i]) for i in range(18)), *grid)
     return [(base + ".bsp", head)] + [(f"{base}/{i:02}", p + b"\0" * (-len(p) % 4)) for i, p in sorted(parts.items()) if p]

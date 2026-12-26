@@ -1836,14 +1836,14 @@ static float CG_ScanForCrosshairEntity( float * zChange, qboolean * hitClient ) 
 	*zChange = trace.endpos[2] - start[2];
 
 	if ( trace.entityNum >= MAX_CLIENTS ) {
-		if ( cg_entities[trace.entityNum].currentState.eFlags & EF_TAGCONNECT ) {
-			trace.entityNum = cg_entities[trace.entityNum].tagParent;
+		if ( CG_ENT( trace.entityNum ).currentState.eFlags & EF_TAGCONNECT ) {
+			trace.entityNum = CG_ENT( trace.entityNum ).tagParent;
 		}
 
 		// is a tank with a healthbar
 		// this might have some side-effects, but none right now as the script_mover is the only one that sets effect1Time
-		if ( ( cg_entities[trace.entityNum].currentState.eType == ET_MOVER && cg_entities[trace.entityNum].currentState.effect1Time ) ||
-			 cg_entities[trace.entityNum].currentState.eType == ET_CONSTRUCTIBLE_MARKER ) {
+		if ( ( CG_ENT( trace.entityNum ).currentState.eType == ET_MOVER && CG_ENT( trace.entityNum ).currentState.effect1Time ) ||
+			 CG_ENT( trace.entityNum ).currentState.eType == ET_CONSTRUCTIBLE_MARKER ) {
 			// update the fade timer
 			cg.crosshairClientNum = trace.entityNum;
 			cg.crosshairClientTime = cg.time;
@@ -1874,7 +1874,7 @@ static float CG_ScanForCrosshairEntity( float * zChange, qboolean * hitClient ) 
 		cg.identifyClientRequest = cg.crosshairClientNum;
 	}
 
-	cent = &cg_entities[cg.crosshairClientNum];
+	cent = &CG_ENT( cg.crosshairClientNum );
 
 	if ( cent && cent->currentState.powerups & ( 1 << PW_OPS_DISGUISED ) ) {
 		if ( cgs.clientinfo[cg.crosshairClientNum].team == cgs.clientinfo[cg.clientNum].team ) {
@@ -1938,7 +1938,7 @@ void CG_CheckForCursorHints( void ) {
 
 	dist = trace.fraction * CH_DIST;
 
-	tracent = &cg_entities[ trace.entityNum ];
+	tracent = &CG_ENT( trace.entityNum );
 
 	// Arnout: invisible entities don't show hints
 	if ( trace.entityNum >= MAX_CLIENTS &&
@@ -2034,10 +2034,10 @@ static void CG_DrawCrosshairNames( void ) {
 		}
 
 		if ( cgs.clientinfo[cg.snap->ps.clientNum].team != TEAM_SPECTATOR ) {
-			if ( cg_entities[cg.crosshairClientNum].currentState.eType == ET_MOVER && cg_entities[cg.crosshairClientNum].currentState.effect1Time ) {
+			if ( CG_ENT( cg.crosshairClientNum ).currentState.eType == ET_MOVER && CG_ENT( cg.crosshairClientNum ).currentState.effect1Time ) {
 				isTank = qtrue;
 
-				playerHealth = cg_entities[cg.crosshairClientNum].currentState.dl_intensity;
+				playerHealth = CG_ENT( cg.crosshairClientNum ).currentState.dl_intensity;
 				maxHealth = 255;
 
 				s = Info_ValueForKey( CG_ConfigString( CS_SCRIPT_MOVER_NAMES ), va( "%i", cg.crosshairClientNum ) );
@@ -2047,7 +2047,7 @@ static void CG_DrawCrosshairNames( void ) {
 
 				w = CG_DrawStrlen( s ) * SMALLCHAR_WIDTH;
 				CG_DrawSmallStringColor( 320 - w / 2, 170, s, color );
-			} else if ( cg_entities[cg.crosshairClientNum].currentState.eType == ET_CONSTRUCTIBLE_MARKER ) {
+			} else if ( CG_ENT( cg.crosshairClientNum ).currentState.eType == ET_CONSTRUCTIBLE_MARKER ) {
 				s = Info_ValueForKey( CG_ConfigString( CS_CONSTRUCTION_NAMES ), va( "%i", cg.crosshairClientNum ) );
 				if ( *s ) {
 					w = CG_DrawStrlen( s ) * SMALLCHAR_WIDTH;
@@ -2061,7 +2061,7 @@ static void CG_DrawCrosshairNames( void ) {
 			return;
 		}
 	} else if ( cgs.clientinfo[cg.crosshairClientNum].team != cgs.clientinfo[cg.snap->ps.clientNum].team ) {
-		if ( ( cg_entities[cg.crosshairClientNum].currentState.powerups & ( 1 << PW_OPS_DISGUISED ) ) && cgs.clientinfo[cg.snap->ps.clientNum].team != TEAM_SPECTATOR ) {
+		if ( ( CG_ENT( cg.crosshairClientNum ).currentState.powerups & ( 1 << PW_OPS_DISGUISED ) ) && cgs.clientinfo[cg.snap->ps.clientNum].team != TEAM_SPECTATOR ) {
 			if ( cgs.clientinfo[cg.snap->ps.clientNum].team != TEAM_SPECTATOR &&
 				 cgs.clientinfo[cg.snap->ps.clientNum].skill[SK_SIGNALS] >= 4 && cgs.clientinfo[cg.snap->ps.clientNum].cls == PC_FIELDOPS ) {
 				s = CG_TranslateString( "Disguised Enemy!" );
@@ -2076,7 +2076,7 @@ static void CG_DrawCrosshairNames( void ) {
 				drawStuff = qtrue;
 
 				// determine player class
-				playerClass = BG_ClassLetterForNumber( ( cg_entities[ cg.crosshairClientNum ].currentState.powerups >> PW_OPS_CLASS_1 ) & 6 );
+				playerClass = BG_ClassLetterForNumber( ( CG_ENT( cg.crosshairClientNum ).currentState.powerups >> PW_OPS_CLASS_1 ) & 6 );
 
 				name = cgs.clientinfo[ cg.crosshairClientNum ].disguiseName;
 
@@ -2122,7 +2122,7 @@ static void CG_DrawCrosshairNames( void ) {
 		drawStuff = qtrue;
 
 		// determine player class
-		playerClass = BG_ClassLetterForNumber( cg_entities[ cg.crosshairClientNum ].currentState.teamNum );
+		playerClass = BG_ClassLetterForNumber( CG_ENT( cg.crosshairClientNum ).currentState.teamNum );
 
 		name = cgs.clientinfo[ cg.crosshairClientNum ].name;
 
@@ -3597,7 +3597,7 @@ static void CG_DrawNewCompass( void ) {
 //	if( !(cgs.ccFilter & CC_FILTER_REQUESTS) ) {
 	// draw voice chats
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
-		centity_t *cent = &cg_entities[i];
+		centity_t *cent = &CG_ENT( i );
 
 		if ( cg.predictedPlayerState.clientNum == i || !cgs.clientinfo[i].infoValid || cg.predictedPlayerState.persistant[PERS_TEAM] != cgs.clientinfo[i].team ) {
 			continue;
@@ -3622,7 +3622,7 @@ static void CG_DrawNewCompass( void ) {
 		// draw explosives if an engineer
 		if ( cg.predictedPlayerState.stats[ STAT_PLAYER_CLASS ] == PC_ENGINEER ) {
 			for ( i = 0; i < snap->numEntities; i++ ) {
-				centity_t *cent = &cg_entities[ snap->entities[ i ].number ];
+				centity_t *cent = &CG_ENT( snap->entities[ i ].number );
 
 				if ( cent->currentState.eType != ET_EXPLOSIVE_INDICATOR ) {
 					continue;
@@ -3663,7 +3663,7 @@ static void CG_DrawNewCompass( void ) {
 		// draw constructibles if an engineer
 		if ( cg.predictedPlayerState.stats[ STAT_PLAYER_CLASS ] == PC_ENGINEER ) {
 			for ( i = 0; i < snap->numEntities; i++ ) {
-				centity_t *cent = &cg_entities[ snap->entities[ i ].number ];
+				centity_t *cent = &CG_ENT( snap->entities[ i ].number );
 
 				if ( cent->currentState.eType != ET_CONSTRUCTIBLE_INDICATOR ) {
 					continue;
@@ -3680,7 +3680,7 @@ static void CG_DrawNewCompass( void ) {
 /*	if( !(cgs.ccFilter & CC_FILTER_WAYPOINTS) ) {
 		// draw waypoint icons
 		for ( i = 0; i < snap->numEntities; i++ ) {
-			centity_t *cent = &cg_entities[ snap->entities[ i ].number ];
+			centity_t *cent = &CG_ENT( snap->entities[ i ].number );
 
 			if( cent->currentState.eType != ET_WAYPOINT ) {
 				continue;
@@ -3735,7 +3735,7 @@ static int CG_PlayerAmmoValue( int *ammo, int *clips, int *akimboammo ) {
 	if ( cg.snap->ps.clientNum == cg.clientNum ) {
 		cent = &cg.predictedPlayerEntity;
 	} else {
-		cent = &cg_entities[cg.snap->ps.clientNum];
+		cent = &CG_ENT( cg.snap->ps.clientNum );
 	}
 	ps = &cg.snap->ps;
 

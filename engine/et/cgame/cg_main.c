@@ -112,7 +112,64 @@ int vmMain( int command, int arg0, int arg1, int arg2, int arg3, int arg4, int a
 cg_t cg;
 #endif
 cgs_t cgs;
+#ifdef ET_PORT
+/* An entity takes room as soon as it is in a snapshot, and the limbs of a figure only for players and corpses. */
+#define ENT_POOL 288
+#define PE_POOL 24
+static struct { int num; centity_t c; } entPool[ENT_POOL];
+static short entSlot[MAX_GENTITIES];            // + 1
+static int entNext;
+static struct { playerEntity_t p; const centity_t *owner; } pePool[PE_POOL];
+static int peNext;
+
+centity_t *CG_Ent( int num ) {
+	int i;
+	if ( num < 0 || num >= MAX_GENTITIES ) {
+		num = ENTITYNUM_NONE;
+	}
+	if ( entSlot[num] ) {
+		return &entPool[entSlot[num] - 1].c;
+	}
+	for ( i = 0; i < ENT_POOL; i++ ) {          // the one that was not seen for the longest time, more or less
+		entNext = ( entNext + 1 ) % ENT_POOL;
+		if ( !entPool[entNext].num || ( !entPool[entNext].c.currentValid && !entPool[entNext].c.interpolate && entPool[entNext].num > MAX_CLIENTS ) ) {
+			break;
+		}
+	}
+	if ( entPool[entNext].num ) {
+		entSlot[entPool[entNext].num - 1] = 0;
+	}
+	entPool[entNext].num = num + 1;
+	memset( &entPool[entNext].c, 0, sizeof( centity_t ) );
+	entSlot[num] = entNext + 1;
+	return &entPool[entNext].c;
+}
+int CG_EntNum( const centity_t *cent ) {
+	return (const byte *)cent >= (const byte *)entPool && (const byte *)cent < (const byte *)( entPool + ENT_POOL )
+		   ? ( (const int *)cent )[-1] - 1 : cent->currentState.number;
+}
+playerEntity_t *CG_PE( centity_t *cent ) {
+	int i;
+	if ( cent->pe && pePool[cent->pe - 1].owner == cent ) {
+		return &pePool[cent->pe - 1].p;
+	}
+	for ( i = 0; i < PE_POOL && pePool[i].owner != cent; i++ ) { }
+	if ( i == PE_POOL ) {
+		i = peNext++ % PE_POOL;
+	}
+	memset( &pePool[i], 0, sizeof( pePool[i] ) );
+	pePool[i].owner = cent;
+	cent->pe = i + 1;
+	return &pePool[i].p;
+}
+void CG_ClearEnts( void ) {
+	memset( entPool, 0, sizeof( entPool ) );
+	memset( entSlot, 0, sizeof( entSlot ) );
+	memset( pePool, 0, sizeof( pePool ) );
+}
+#else
 centity_t cg_entities[MAX_GENTITIES];
+#endif
 weaponInfo_t cg_weapons[MAX_WEAPONS];
 itemInfo_t cg_items[MAX_ITEMS];
 
@@ -963,7 +1020,7 @@ void CG_SetupDlightstyles( void ) {
 
 		token = COM_Parse( &str );   // ent num
 		entnum = atoi( token );
-		cent = &cg_entities[entnum];
+		cent = &CG_ENT( entnum );
 
 		token = COM_Parse( &str );   // stylestring
 		Q_strncpyz( cent->dl_stylestring, token, strlen( token ) );
@@ -1314,8 +1371,10 @@ static void CG_RegisterGraphics( void ) {
 
 	CG_LoadingString( "entities" );
 
+#ifndef ET_PORT  // the game has made them
 	numSplinePaths = 0;
 	numPathCorners = 0;
+#endif
 
 	cg.numOIDtriggers2 = 0;
 
@@ -2670,7 +2729,7 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum, qb
 #else
 	memset( &cg, 0, sizeof( cg ) );
 #endif
-	memset( cg_entities, 0, sizeof( cg_entities ) );
+	CG_ClearEnts();
 	memset( cg_weapons, 0, sizeof( cg_weapons ) );
 	memset( cg_items, 0, sizeof( cg_items ) );
 
@@ -2814,7 +2873,9 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum, qb
 
 	CG_InitLocalEntities();
 
+#ifndef ET_PORT
 	BG_BuildSplinePaths();
+#endif
 
 	CG_InitMarkPolys();
 

@@ -1675,7 +1675,7 @@ qboolean CG_GetPartFramesFromWeap( centity_t *cent, refEntity_t *part, refEntity
 	int frameoffset = 0;
 	animation_t *anim;
 
-	anim = cent->pe.weap.animation;
+	anim = CG_PE( cent )->weap.animation;
 
 	if ( partid == W_MAX_PARTS ) {
 		return qtrue;   // primary weap model drawn for all frames right now
@@ -1688,7 +1688,7 @@ qboolean CG_GetPartFramesFromWeap( centity_t *cent, refEntity_t *part, refEntity
 
 	// find part's start frame for this animation sequence
 	// rain - & out ANIM_TOGGLEBIT or we'll go way out of bounds
-	for ( i = 0; i < ( cent->pe.weap.animationNumber & ~ANIM_TOGGLEBIT ); i++ ) {
+	for ( i = 0; i < ( CG_PE( cent )->weap.animationNumber & ~ANIM_TOGGLEBIT ); i++ ) {
 		if ( wi->weapAnimations[i].moveSpeed & ( 1 << partid ) ) {   // this part has animation for this sequence
 			frameoffset += wi->weapAnimations[i].numFrames;
 		}
@@ -1849,14 +1849,14 @@ static void CG_WeaponAnimation( playerState_t *ps, weaponInfo_t *weapon, int *we
 		return;
 	}
 
-	CG_RunWeapLerpFrame( ci, weapon, &cent->pe.weap, ps->weapAnim, 1 );
+	CG_RunWeapLerpFrame( ci, weapon, &CG_PE( cent )->weap, ps->weapAnim, 1 );
 
-	*weapOld        = cent->pe.weap.oldFrame;
-	*weap           = cent->pe.weap.frame;
-	*weapBackLerp   = cent->pe.weap.backlerp;
+	*weapOld        = CG_PE( cent )->weap.oldFrame;
+	*weap           = CG_PE( cent )->weap.frame;
+	*weapBackLerp   = CG_PE( cent )->weap.backlerp;
 
 	if ( cg_debugAnim.integer == 3 ) {
-		CG_Printf( "oldframe: %d   frame: %d   backlerp: %f\n", cent->pe.weap.oldFrame, cent->pe.weap.frame, cent->pe.weap.backlerp );
+		CG_Printf( "oldframe: %d   frame: %d   backlerp: %f\n", CG_PE( cent )->weap.oldFrame, CG_PE( cent )->weap.frame, CG_PE( cent )->weap.backlerp );
 	}
 }
 
@@ -2088,8 +2088,8 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 			flash.renderfx = RF_LIGHTING_ORIGIN;
 			flash.hModel = cgs.media.mg42muzzleflash;
 
-			VectorCopy( cg_entities[cg_entities[ cent->currentState.number ].tagParent].mountedMG42Flash.origin, flash.origin );
-			AxisCopy( cg_entities[cg_entities[ cent->currentState.number ].tagParent].mountedMG42Flash.axis, flash.axis );
+			VectorCopy( CG_ENT( CG_ENT( cent->currentState.number ).tagParent ).mountedMG42Flash.origin, flash.origin );
+			AxisCopy( CG_ENT( CG_ENT( cent->currentState.number ).tagParent ).mountedMG42Flash.axis, flash.axis );
 
 			trap_R_AddRefEntityToScene( &flash );
 
@@ -2181,11 +2181,11 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 
 	if ( !ps ) {
 		// add weapon ready sound
-		cent->pe.lightningFiring = qfalse;
+		CG_PE( cent )->lightningFiring = qfalse;
 		if ( ( cent->currentState.eFlags & EF_FIRING ) && weapon->firingSound ) {
 			// lightning gun and guantlet make a different sound when fire is held down
 			trap_S_AddLoopingSound( cent->lerpOrigin, vec3_origin, weapon->firingSound, 255, 0 );
-			cent->pe.lightningFiring = qtrue;
+			CG_PE( cent )->lightningFiring = qtrue;
 		} else if ( weapon->readySound ) {
 			trap_S_AddLoopingSound( cent->lerpOrigin, vec3_origin, weapon->readySound, 255, 0 );
 		}
@@ -2488,12 +2488,12 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 	}
 
 	// make sure we aren't looking at cg.predictedPlayerEntity for LG
-	nonPredictedCent = &cg_entities[cent->currentState.clientNum];
+	nonPredictedCent = &CG_ENT( cent->currentState.clientNum );
 
 	// if the index of the nonPredictedCent is not the same as the clientNum
 	// then this is a fake player (like on the single player podiums), so
 	// go ahead and use the cent
-	if ( ( nonPredictedCent - cg_entities ) != cent->currentState.clientNum ) {
+	if ( ( CG_EntNum( nonPredictedCent ) ) != cent->currentState.clientNum ) {
 		nonPredictedCent = cent;
 	}
 
@@ -2535,8 +2535,8 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 	}
 
 	// store this position for other cgame elements to access
-	cent->pe.gunRefEnt = gun;
-	cent->pe.gunRefEntFrame = cg.clientFrame;
+	CG_PE( cent )->gunRefEnt = gun;
+	CG_PE( cent )->gunRefEntFrame = cg.clientFrame;
 
 	if ( ( weaponNum == WP_FLAMETHROWER ) && ( nonPredictedCent->currentState.eFlags & EF_FIRING ) ) {
 		// continuous flash
@@ -2753,7 +2753,7 @@ void CG_AddViewWeapon( playerState_t *ps ) {
 		AnglesToAxis( angles, hand.axis );
 		hand.renderfx = RF_DEPTHHACK | RF_FIRST_PERSON | RF_MINLIGHT;
 
-		if ( cg_entities[cg_entities[cg_entities[ ps->clientNum ].tagParent].tankparent].currentState.density & 8 ) { // should we use a browning?
+		if ( CG_ENT( CG_ENT( CG_ENT( ps->clientNum ).tagParent ).tankparent ).currentState.density & 8 ) { // should we use a browning?
 			hand.hModel = cgs.media.hMountedFPBrowning;
 		} else {
 			hand.hModel = cgs.media.hMountedFPMG42;
@@ -4417,7 +4417,7 @@ void CG_MG42EFX( centity_t *cent ) {
 
 	// find the mg42 we're attached to
 	for ( num = 0 ; num < cg.snap->numEntities ; num++ ) {
-		mg42 = &cg_entities[ cg.snap->entities[ num ].number ];
+		mg42 = &CG_ENT( cg.snap->entities[ num ].number );
 		if ( mg42->currentState.eType == ET_MG42_BARREL &&
 			 mg42->currentState.otherEntityNum == cent->currentState.number ) {
 			// found it, clamp behind gun
@@ -4631,7 +4631,7 @@ void CG_FireWeapon( centity_t *cent ) {
 
 	// Arnout: quick hack for EF_MOUNTEDTANK, need to change this - likely it needs to use viewlocked as well
 	if ( cent->currentState.eFlags & EF_MOUNTEDTANK ) {
-		if ( cg_entities[cg_entities[cg_entities[ cent->currentState.number ].tagParent].tankparent].currentState.density & 8 ) { // should we use a browning?
+		if ( CG_ENT( CG_ENT( CG_ENT( cent->currentState.number ).tagParent ).tankparent ).currentState.density & 8 ) { // should we use a browning?
 			trap_S_StartSound( NULL, cent->currentState.number, CHAN_WEAPON, cgs.media.hWeaponSnd_2 );
 		} else {
 			trap_S_StartSound( NULL, cent->currentState.number, CHAN_WEAPON, cgs.media.hWeaponSnd );
@@ -4689,7 +4689,7 @@ void CG_FireWeapon( centity_t *cent ) {
 
 	// lightning gun only does this this on initial press
 	if ( ent->weapon == WP_FLAMETHROWER ) {
-		if ( cent->pe.lightningFiring ) {
+		if ( CG_PE( cent )->lightningFiring ) {
 			return;
 		}
 	} else if (   ent->weapon == WP_GRENADE_LAUNCHER ||
@@ -4759,7 +4759,7 @@ void CG_FireWeapon( centity_t *cent ) {
 					vec3_t porg, gorg, norm;    // player/gun origin
 					float gdist;
 
-					cent = &cg_entities[ent->number];
+					cent = &CG_ENT( ent->number );
 					VectorCopy( cent->currentState.pos.trBase, gorg );
 					VectorCopy( cg.refdef_current->vieworg, porg );
 					VectorSubtract( gorg, porg, norm );
@@ -5601,7 +5601,7 @@ void CG_SpawnTracer( int sourceEnt, vec3_t pstart, vec3_t pend ) {
 	VectorCopy( pend, end );
 
 	// DHM - make MG42 tracers line up
-	if ( cg_entities[sourceEnt].currentState.eFlags & EF_MG42_ACTIVE ) {
+	if ( CG_ENT( sourceEnt ).currentState.eFlags & EF_MG42_ACTIVE ) {
 		start[2] -= 42;
 	}
 
@@ -5615,7 +5615,7 @@ void CG_SpawnTracer( int sourceEnt, vec3_t pstart, vec3_t pend ) {
 	if ( sourceEnt < cgs.maxclients ) {
 		// for visual purposes, find the actual tag_weapon for this client
 		// and offset the start and end accordingly
-		if ( !( cg_entities[sourceEnt].currentState.eFlags & EF_MG42_ACTIVE || cg_entities[sourceEnt].currentState.eFlags & EF_AAGUN_ACTIVE ) ) {    // not MG42
+		if ( !( CG_ENT( sourceEnt ).currentState.eFlags & EF_MG42_ACTIVE || CG_ENT( sourceEnt ).currentState.eFlags & EF_AAGUN_ACTIVE ) ) {    // not MG42
 			if ( CG_GetWeaponTag( sourceEnt, "tag_flash", &or ) ) {
 				VectorSubtract( or.origin, start, ofs );
 				if ( VectorLength( ofs ) < 64 ) {
@@ -5742,14 +5742,14 @@ qboolean CG_CalcMuzzlePoint( int entityNum, vec3_t muzzle ) {
 	if ( entityNum == cg.snap->ps.clientNum ) {
 		// Arnout: see if we're attached to a gun
 		if ( cg.snap->ps.eFlags & EF_MG42_ACTIVE ) {
-			centity_t *mg42 = &cg_entities[cg.snap->ps.viewlocked_entNum];
+			centity_t *mg42 = &CG_ENT( cg.snap->ps.viewlocked_entNum );
 			vec3_t forward;
 
 			AngleVectors( cg.snap->ps.viewangles, forward, NULL, NULL );
 			VectorMA( mg42->currentState.pos.trBase, 40, forward, muzzle );     // wsa -36, made 40 to be in sync with the actual muzzleflash drawing
 			muzzle[2] += cg.snap->ps.viewheight;
 		} else if ( cg.snap->ps.eFlags & EF_AAGUN_ACTIVE ) {
-			centity_t *aagun = &cg_entities[cg.snap->ps.viewlocked_entNum];
+			centity_t *aagun = &CG_ENT( cg.snap->ps.viewlocked_entNum );
 			vec3_t forward, right, up;
 
 			AngleVectors( cg.snap->ps.viewangles, forward, right, up );
@@ -5757,7 +5757,7 @@ qboolean CG_CalcMuzzlePoint( int entityNum, vec3_t muzzle ) {
 			BG_AdjustAAGunMuzzleForBarrel( muzzle, forward, right, up, ( aagun->currentState.modelindex2 + 3 ) % 4 );
 		} else if ( cg.snap->ps.eFlags & EF_MOUNTEDTANK ) {
 			if ( cg.renderingThirdPerson ) {
-				centity_t* tank = &cg_entities[cg_entities[cg.snap->ps.clientNum].tagParent];
+				centity_t* tank = &CG_ENT( CG_ENT( cg.snap->ps.clientNum ).tagParent );
 
 				VectorCopy( tank->mountedMG42Flash.origin, muzzle );
 				AngleVectors( cg.snap->ps.viewangles, forward, NULL, NULL );
@@ -5787,7 +5787,7 @@ qboolean CG_CalcMuzzlePoint( int entityNum, vec3_t muzzle ) {
 		return qtrue;
 	}
 
-	cent = &cg_entities[entityNum];
+	cent = &CG_ENT( entityNum );
 //----(SA)	removed check.  is this still necessary?  (this way works for ai's firing mg42)  should I check for mg42?
 //	if ( !cent->currentValid ) {
 //		return qfalse;
@@ -5805,7 +5805,7 @@ qboolean CG_CalcMuzzlePoint( int entityNum, vec3_t muzzle ) {
 		// find the mg42 we're attached to
 		for ( num = 0 ; num < cg.snap->numEntities ; num++ )
 		{
-			mg42 = &cg_entities[ cg.snap->entities[ num ].number ];
+			mg42 = &CG_ENT( cg.snap->entities[ num ].number );
 			if ( mg42->currentState.eType == ET_MG42_BARREL ) {
 				if ( mg42->currentState.number == cent->currentState.number ) {
 					// found it
@@ -5833,7 +5833,7 @@ qboolean CG_CalcMuzzlePoint( int entityNum, vec3_t muzzle ) {
 		#endif
 
 	} else if ( cent->currentState.eFlags & EF_MOUNTEDTANK ) {
-		centity_t* tank = &cg_entities[cent->tagParent];
+		centity_t* tank = &CG_ENT( cent->tagParent );
 
 		VectorCopy( tank->mountedMG42Flash.origin, muzzle );
 	} else if ( cent->currentState.eFlags & EF_AAGUN_ACTIVE ) {
@@ -5842,7 +5842,7 @@ qboolean CG_CalcMuzzlePoint( int entityNum, vec3_t muzzle ) {
 
 		// find the mg42 we're attached to
 		for ( num = 0; num < cg.snap->numEntities; num++ ) {
-			aagun = &cg_entities[ cg.snap->entities[ num ].number ];
+			aagun = &CG_ENT( cg.snap->entities[ num ].number );
 			if ( aagun->currentState.eType == ET_AAGUN && aagun->currentState.otherEntityNum == cent->currentState.number ) {
 				// found it
 				vec3_t forward, right, up;
@@ -5903,22 +5903,22 @@ void CG_Bullet( vec3_t end, int sourceEntityNum, vec3_t normal, qboolean flesh, 
 	static int lastBloodSpat;
 	centity_t *cent;
 
-	cent = &cg_entities[fleshEntityNum];
+	cent = &CG_ENT( fleshEntityNum );
 
 	// JPW NERVE -- don't ever shoot if we're binoced in
-	if ( cg_entities[sourceEntityNum].currentState.eFlags & EF_ZOOMING ) {
+	if ( CG_ENT( sourceEntityNum ).currentState.eFlags & EF_ZOOMING ) {
 		return;
 	}
 
 	// Arnout: snap tracers for MG42 to viewangle of client when antilag is enabled
-	if ( cgs.antilag && otherEntNum2 == cg.snap->ps.clientNum && cg_entities[otherEntNum2].currentState.eFlags & EF_MG42_ACTIVE ) {
+	if ( cgs.antilag && otherEntNum2 == cg.snap->ps.clientNum && CG_ENT( otherEntNum2 ).currentState.eFlags & EF_MG42_ACTIVE ) {
 		vec3_t muzzle, forward, right, up;
 		float r, u;
 		trace_t tr;
 
 		AngleVectors( cg.predictedPlayerState.viewangles, forward, right, up );
-		VectorCopy( cg_entities[cg.snap->ps.viewlocked_entNum].currentState.pos.trBase, muzzle );
-		if ( cg_entities[cg.snap->ps.viewlocked_entNum].currentState.onFireStart ) {
+		VectorCopy( CG_ENT( cg.snap->ps.viewlocked_entNum ).currentState.pos.trBase, muzzle );
+		if ( CG_ENT( cg.snap->ps.viewlocked_entNum ).currentState.onFireStart ) {
 			VectorMA( muzzle, 16, up, muzzle );
 		}
 
@@ -5994,7 +5994,7 @@ void CG_Bullet( vec3_t end, int sourceEntityNum, vec3_t normal, qboolean flesh, 
 		VectorScale( smokedir,tmpf,tmpv );
 		VectorAdd( end,tmpv,origin );
 		// whee, got a bullet impact point projected to center body
-		CG_GetOriginForTag( cent,&cent->pe.headRefEnt, "tag_mouth", 0, tmpv, NULL );
+		CG_GetOriginForTag( cent,&CG_PE( cent )->headRefEnt, "tag_mouth", 0, tmpv, NULL );
 		tmpv[2] += 5;
 		VectorSubtract( tmpv, origin, tmpv2 );
 		headshot = ( VectorLength( tmpv2 ) < 10 );
@@ -6035,8 +6035,8 @@ void CG_Bullet( vec3_t end, int sourceEntityNum, vec3_t normal, qboolean flesh, 
 			//CG_SoundPlayIndexedScript( cgs.media.bulletHitFleshScript, NULL, fleshEntityNum );
 			trap_S_StartSound( NULL, fleshEntityNum, CHAN_BODY, cgs.media.sfx_bullet_stonehit[rand() % MAX_IMPACT_SOUNDS] );
 		} else {
-			//CG_SoundPlayIndexedScript( cgs.media.bulletHitFleshScript, cg_entities[fleshEntityNum].currentState.origin, ENTITYNUM_WORLD ); // JPW NERVE changed from ,origin, to this
-			trap_S_StartSound( cg_entities[fleshEntityNum].currentState.origin, ENTITYNUM_WORLD, CHAN_BODY, cgs.media.sfx_bullet_stonehit[rand() % MAX_IMPACT_SOUNDS] );
+			//CG_SoundPlayIndexedScript( cgs.media.bulletHitFleshScript, CG_ENT( fleshEntityNum ).currentState.origin, ENTITYNUM_WORLD ); // JPW NERVE changed from ,origin, to this
+			trap_S_StartSound( CG_ENT( fleshEntityNum ).currentState.origin, ENTITYNUM_WORLD, CHAN_BODY, cgs.media.sfx_bullet_stonehit[rand() % MAX_IMPACT_SOUNDS] );
 		}
 
 		// if we haven't dropped a blood spat in a while, check if this is a good scenario
@@ -6097,11 +6097,11 @@ void CG_Bullet( vec3_t end, int sourceEntityNum, vec3_t normal, qboolean flesh, 
 
 	} else {    // (not flesh)
 		// Gordon: all bullet weapons have the same fx, and this stops pvs issues causing grenade explosions
-		int fromweap = WP_MP40; // cg_entities[sourceEntityNum].currentState.weapon;
+		int fromweap = WP_MP40; // CG_ENT( sourceEntityNum ).currentState.weapon;
 
 		if ( !fromweap ||
-			 cg_entities[sourceEntityNum].currentState.eFlags & EF_MG42_ACTIVE ||
-			 cg_entities[sourceEntityNum].currentState.eFlags & EF_MOUNTEDTANK ) { // mounted
+			 CG_ENT( sourceEntityNum ).currentState.eFlags & EF_MG42_ACTIVE ||
+			 CG_ENT( sourceEntityNum ).currentState.eFlags & EF_MOUNTEDTANK ) { // mounted
 			fromweap = WP_MP40;
 		}
 

@@ -570,10 +570,12 @@ void GLimp_Init( void ) {
 		beginFrame();
 		inFrame = qtrue;
 	}
-	IN_Init();
+	IN_Init( NULL );
 }
 void GLimp_Shutdown( void ) { IN_Shutdown(); }
 void GLimp_EndFrame( void ) {
+	extern int rtPictures;
+	rtPictures++;
 	RTB_EndFrame();
 	beginFrame();
 }

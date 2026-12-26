@@ -162,7 +162,7 @@ void CG_SetInitialSnapshot( snapshot_t *snap ) {
 
 //	trap_S_ClearSounds( qtrue );
 
-	BG_PlayerStateToEntityState( &snap->ps, &cg_entities[ snap->ps.clientNum ].currentState, qfalse );
+	BG_PlayerStateToEntityState( &snap->ps, &CG_ENT( snap->ps.clientNum ).currentState, qfalse );
 
 	// sort out solid entities
 	CG_BuildSolidList();
@@ -175,7 +175,7 @@ void CG_SetInitialSnapshot( snapshot_t *snap ) {
 
 	for ( i = 0 ; i < cg.snap->numEntities ; i++ ) {
 		state = &cg.snap->entities[ i ];
-		cent = &cg_entities[ state->number ];
+		cent = &CG_ENT( state->number );
 
 		memcpy( &cent->currentState, state, sizeof( entityState_t ) );
 		//cent->currentState = *state;
@@ -279,7 +279,7 @@ static void CG_TransitionSnapshot( void ) {
 
 	// clear the currentValid flag for all entities in the existing snapshot
 	for ( i = 0 ; i < cg.snap->numEntities ; i++ ) {
-		cent = &cg_entities[ cg.snap->entities[ i ].number ];
+		cent = &CG_ENT( cg.snap->entities[ i ].number );
 		cent->currentValid = qfalse;
 		oldValid[cg.snap->entities[i].number] = qtrue;
 	}
@@ -302,18 +302,18 @@ static void CG_TransitionSnapshot( void ) {
 		cg.xp = cg.snap->ps.stats[STAT_XP];
 	}
 
-	BG_PlayerStateToEntityState( &cg.snap->ps, &cg_entities[ cg.snap->ps.clientNum ].currentState, qfalse );
-	cg_entities[ cg.snap->ps.clientNum ].interpolate = qfalse;
+	BG_PlayerStateToEntityState( &cg.snap->ps, &CG_ENT( cg.snap->ps.clientNum ).currentState, qfalse );
+	CG_ENT( cg.snap->ps.clientNum ).interpolate = qfalse;
 
 	for ( i = 0 ; i < cg.snap->numEntities ; i++ ) {
 		id = cg.snap->entities[ i ].number;
-		CG_TransitionEntity( &cg_entities[ id ] );
+		CG_TransitionEntity( &CG_ENT( id ) );
 
 		// rain - #374 - ent doesn't exist in this frame, reset it.
 		// this is to fix the silent landmines bug, which is caused
 		// by a stale miscTime in the cent
-		if ( cg_entities[id].currentValid == qfalse && oldValid[id] == qtrue ) {
-			CG_ResetEntity( &cg_entities[id] );
+		if ( CG_ENT( id ).currentValid == qfalse && oldValid[id] == qtrue ) {
+			CG_ResetEntity( &CG_ENT( id ) );
 		}
 
 		if ( cg.mvTotalClients > 0 && CG_mvMergedClientLocate( id ) ) {
@@ -370,13 +370,13 @@ static void CG_SetNextSnap( snapshot_t *snap ) {
 
 	cg.nextSnap = snap;
 
-	BG_PlayerStateToEntityState( &snap->ps, &cg_entities[ snap->ps.clientNum ].nextState, qfalse );
-	cg_entities[ cg.snap->ps.clientNum ].interpolate = qtrue;
+	BG_PlayerStateToEntityState( &snap->ps, &CG_ENT( snap->ps.clientNum ).nextState, qfalse );
+	CG_ENT( cg.snap->ps.clientNum ).interpolate = qtrue;
 
 	// check for extrapolation errors
 	for ( num = 0 ; num < snap->numEntities ; num++ ) {
 		es = &snap->entities[num];
-		cent = &cg_entities[ es->number ];
+		cent = &CG_ENT( es->number );
 
 		memcpy( &cent->nextState, es, sizeof( entityState_t ) );
 		//cent->nextState = *es;
@@ -483,12 +483,12 @@ static snapshot_t *CG_ReadNextSnapshot( void ) {
 					//	memset( cg.cameraShake, 0, sizeof(cg.cameraShake) );
 					// go through an reset the cent's
 					for ( i = 0; i < MAX_GENTITIES; i++ ) {
-						backupCent = cg_entities[i];
-						memset( &cg_entities[i], 0, sizeof( centity_t ) );
-						cg_entities[i].currentState = backupCent.currentState;
-						cg_entities[i].nextState = backupCent.nextState;
-						cg_entities[i].currentValid = backupCent.currentValid;
-						cg_entities[i].interpolate = backupCent.interpolate;
+						backupCent = CG_ENT( i );
+						memset( &CG_ENT( i ), 0, sizeof( centity_t ) );
+						CG_ENT( i ).currentState = backupCent.currentState;
+						CG_ENT( i ).nextState = backupCent.nextState;
+						CG_ENT( i ).currentValid = backupCent.currentValid;
+						CG_ENT( i ).interpolate = backupCent.interpolate;
 					}
 					// reset the predicted cent
 					memset( &cg.predictedPlayerEntity, 0, sizeof( centity_t ) );

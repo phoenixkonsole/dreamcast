@@ -246,7 +246,7 @@ void Sys_PumpEvents( void );
 
 // the mac compiler can't handle >32k of locals, so we
 // just waste space and make big arrays static...
-#ifdef __linux__
+#if defined( __linux__ ) || defined( ET_PORT )
 
 #define MAC_STATIC
 
@@ -327,7 +327,11 @@ typedef int clipHandle_t;
 
 #define MAX_SAY_TEXT        150
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_BINARY_MESSAGE 16
+#else
 #define MAX_BINARY_MESSAGE  32768   // max length of binary message
+#endif
 
 typedef enum {
 	MESSAGE_EMPTY = 0,
@@ -1108,10 +1112,18 @@ typedef enum {
 //
 // per-level limits
 //
+#ifdef ET_PORT    // 16 MB console
+#define MAX_CLIENTS 8
+#else
 #define MAX_CLIENTS         64 // JPW NERVE back to q3ta default was 128		// absolute limit
+#endif
 
 #define GENTITYNUM_BITS     10  // JPW NERVE put q3ta default back for testing	// don't need to send any more
+#ifdef ET_PORT    // 16 MB console
+#define MAX_GENTITIES 640
+#else
 #define MAX_GENTITIES       ( 1 << GENTITYNUM_BITS )
+#endif
 
 // entitynums are communicated with GENTITY_BITS, so any reserved
 // values thatare going to be communcated over the net need to
@@ -1705,10 +1717,26 @@ typedef enum _flag_status {
 
 
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_GLOBAL_SERVERS 1
+#else
 #define MAX_GLOBAL_SERVERS          4096
+#endif
+#ifdef ET_PORT    // 16 MB console
+#define MAX_OTHER_SERVERS 1
+#else
 #define MAX_OTHER_SERVERS           128
+#endif
+#ifdef ET_PORT    // 16 MB console
+#define MAX_PINGREQUESTS 1
+#else
 #define MAX_PINGREQUESTS            16
+#endif
+#ifdef ET_PORT    // 16 MB console
+#define MAX_SERVERSTATUSREQUESTS 1
+#else
 #define MAX_SERVERSTATUSREQUESTS    16
+#endif
 
 #define CDKEY_LEN 16
 #define CDCHKSUM_LEN 2

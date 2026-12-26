@@ -53,7 +53,9 @@ typedef struct svEntity_s {
 	struct worldSector_s *worldSector;
 	struct svEntity_s *nextEntityInWorldSector;
 
+#ifndef ET_PORT  // a state of zeros is enough: nothing goes over a network
 	entityState_t baseline;         // for delta compression of initial sighting
+#endif
 	int numClusters;                // if -1, use headnode instead
 	int clusternums[MAX_ENT_CLUSTERS];
 	int lastCluster;                // if all the clusters don't fit in clusternums
@@ -154,7 +156,12 @@ typedef struct client_s {
 	clientState_t state;
 	char userinfo[MAX_INFO_STRING];                 // name, etc
 
+#ifdef ET_PORT
+#define SV_COMMAND( c, n ) Com_Command( TO_CLIENT, n )    // all but the first client get theirs at once
+#else
+#define SV_COMMAND( c, n ) ( c )->reliableCommands[( n ) & ( MAX_RELIABLE_COMMANDS - 1 )]
 	char reliableCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
+#endif
 	int reliableSequence;                   // last added reliable message, not necesarily sent or acknowledged yet
 	int reliableAcknowledge;                // last acknowledged reliable message
 	int reliableSent;                       // last sent reliable message, not necesarily acknowledged yet
@@ -227,7 +234,11 @@ typedef struct client_s {
 // MAX_CHALLENGES is made large to prevent a denial
 // of service attack that could cycle all of them
 // out before legitimate users connected
+#ifdef ET_PORT    // 16 MB console
+#define MAX_CHALLENGES 2
+#else
 #define MAX_CHALLENGES  1024
+#endif
 
 #define AUTHORIZE_TIMEOUT   5000
 

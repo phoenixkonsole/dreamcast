@@ -9,7 +9,7 @@
 #undef EV_NONE          /* newlib and the game both have one */
 #include "../../engine/et/client/client.h"
 #include "../../engine/et/client/snd_local.h"
-#include "../../engine/et/zlib-1.2.11/ioapi.h"
+#include "../../engine/et/qcommon/split.h"
 #include "et_local.h"
 
 #ifdef RT_ROMDISK
@@ -148,7 +148,8 @@ static uint8_t *archivePiece( int a, uint32_t at ) {
 	piece[old].used = ++clock;
 	return pieceData[old];
 }
-static voidpf archiveOpen( voidpf o, const void *name, int mode ) {
+/* in the place of fopen(), fread() ... in unzip.c */
+void *RT_ArchiveOpen( const char *name ) {
 	archiveFile_t *h;
 	int i;
 	for ( i = 0; i < 2 && strcmp( archive[i].name, name ); i++ ) { }
@@ -167,14 +168,14 @@ static voidpf archiveOpen( voidpf o, const void *name, int mode ) {
 	if ( h ) { h->archive = i; }
 	return h;
 }
-static uLong archiveRead( voidpf o, voidpf stream, void *buf, uLong size ) {
-	archiveFile_t *h = stream;
-	uLong done = 0;
+int RT_ArchiveRead( void *buf, int size, void *file ) {
+	archiveFile_t *h = file;
+	int done = 0;
 	while ( done < size && h->at < archive[h->archive].size ) {
 		uint32_t in = h->at & ( PIECE - 1 ), n = PIECE - in;
 		uint8_t *p = archivePiece( h->archive, h->at - in );
 		if ( !p ) { h->bad = 1; break; }
-		if ( n > size - done ) { n = size - done; }
+		if ( n > (uint32_t)( size - done ) ) { n = size - done; }
 		if ( n > archive[h->archive].size - h->at ) { n = archive[h->archive].size - h->at; }
 		memcpy( (byte *)buf + done, p + in, n );
 		done += n;
@@ -182,81 +183,41 @@ static uLong archiveRead( voidpf o, voidpf stream, void *buf, uLong size ) {
 	}
 	return done;
 }
-static uLong archiveWrite( voidpf o, voidpf stream, const void *buf, uLong size ) { return 0; }
-static ZPOS64_T archiveTell( voidpf o, voidpf stream ) { return ( (archiveFile_t *)stream )->at; }
-static long archiveSeek( voidpf o, voidpf stream, ZPOS64_T offset, int origin ) {
-	archiveFile_t *h = stream;
-	h->at = (uint32_t)offset + ( origin == ZLIB_FILEFUNC_SEEK_CUR ? h->at : origin == ZLIB_FILEFUNC_SEEK_END ? archive[h->archive].size : 0 );
+int RT_ArchiveSeek( void *file, long offset, int origin ) {
+	archiveFile_t *h = file;
+	h->at = (uint32_t)offset + ( origin == SEEK_CUR ? h->at : origin == SEEK_END ? archive[h->archive].size : 0 );
 	return 0;
 }
-static int archiveClose( voidpf o, voidpf stream ) { free( stream ); return 0; }
-static int archiveError( voidpf o, voidpf stream ) { return ( (archiveFile_t *)stream )->bad; }
-void RT_ArchiveFuncs( zlib_filefunc64_def *def ) {
-	def->zopen64_file = archiveOpen;
-	def->zread_file = archiveRead;
-	def->zwrite_file = archiveWrite;
-	def->ztell64_file = archiveTell;
-	def->zseek64_file = archiveSeek;
-	def->zclose_file = archiveClose;
-	def->zerror_file = archiveError;
-	def->opaque = NULL;
-}
+long RT_ArchiveTell( void *file ) { return ( (archiveFile_t *)file )->at; }
+int RT_ArchiveClose( void *file ) { free( file ); return 0; }
 
-/* ---- input. The menus have a pointer: the stick moves it, A clicks. */
-static void key( int k, int down ) { Com_QueueEvent( 0, SE_KEY, k, down, 0, NULL ); }
-
+/* ---- input: the controllers of all four sockets go to rtPads, see client/cl_split.c and et_pad.c */
 static const struct { uint32_t button; int pad; } buttons[] = {
-	{ CONT_A, PAD_A }, { CONT_B, PAD_B }, { CONT_X, PAD_X }, { CONT_Y, PAD_Y }, { CONT_START, PAD_START },
-	{ CONT_DPAD_UP, PAD_UP }, { CONT_DPAD_DOWN, PAD_DOWN }, { CONT_DPAD_LEFT, PAD_LEFT }, { CONT_DPAD_RIGHT, PAD_RIGHT },
+	{ CONT_A, RT_BTN_A }, { CONT_B, RT_BTN_B }, { CONT_X, RT_BTN_X }, { CONT_Y, RT_BTN_Y }, { CONT_START, RT_BTN_START },
+	{ CONT_DPAD_UP, RT_BTN_UP }, { CONT_DPAD_DOWN, RT_BTN_DOWN }, { CONT_DPAD_LEFT, RT_BTN_LEFT }, { CONT_DPAD_RIGHT, RT_BTN_RIGHT },
 };
-
-static float curve( int v ) {
-	float f = v / 128.0f, a = f < 0 ? -f : f;
-	return a < 0.12f ? 0 : f * a;
-}
 void IN_Init( void *w ) { RT_PadInit(); }
 void IN_Shutdown( void ) { }
 void IN_Restart( void ) { }
 void IN_Frame( void ) {
-	static uint64_t before;
-	uint64_t now = timer_ms_gettime64();
-	int ms = before ? (int)( now - before ) : 0, menu = cls.keyCatchers != 0, i, pad = 0;
-	maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_CONTROLLER );
-	cont_state_t *c = dev ? (cont_state_t *)maple_dev_status( dev ) : NULL;
-	before = now;
-	RT_Steps();
-	if ( ms > 100 ) {
-		ms = 100;
-	}
-	if ( c ) {
+	int n, i;
+	for ( n = 0; n < MAX_SPLIT; n++ ) {
+		maple_device_t *dev = maple_enum_dev( n, 0 );
+		cont_state_t *c = dev && dev->info.functions & MAPLE_FUNC_CONTROLLER ? (cont_state_t *)maple_dev_status( dev ) : NULL;
+		memset( &rtPads[n], 0, sizeof( rtPads[n] ) );
+		if ( !c ) {
+			continue;
+		}
+		rtPads[n].connected = 1;
 		for ( i = 0; i < (int)( sizeof( buttons ) / sizeof( buttons[0] ) ); i++ ) {
-			pad |= c->buttons & buttons[i].button ? buttons[i].pad : 0;
+			rtPads[n].buttons |= c->buttons & buttons[i].button ? buttons[i].pad : 0;
 		}
-		pad |= ( c->ltrig > 60 ? PAD_L : 0 ) | ( c->rtrig > 60 ? PAD_R : 0 );
-		{
-			static float rx, ry;
-			float speed = menu ? 0.4f : 0.9f;
-			int x, y;
-			rx += curve( c->joyx ) * ms * speed;
-			ry += curve( c->joyy ) * ms * speed * ( menu ? 1 : 0.6f );
-			x = (int)rx;
-			y = (int)ry;
-			rx -= x;
-			ry -= y;
-			if ( x || y ) { Com_QueueEvent( 0, SE_MOUSE, x, y, 0, NULL ); }
-		}
+		rtPads[n].buttons |= ( c->ltrig > 60 ? RT_BTN_L : 0 ) | ( c->rtrig > 60 ? RT_BTN_R : 0 );
+		rtPads[n].x = c->joyx * ( 1.0f / 128 );
+		rtPads[n].y = c->joyy * ( 1.0f / 128 );
 	}
-	RT_Pad( pad, ms );
-	if ( ( dev = maple_enum_type( 0, MAPLE_FUNC_MOUSE ) ) ) {
-		static uint32_t was;
-		mouse_state_t *m = (mouse_state_t *)maple_dev_status( dev );
-		if ( m ) {
-			if ( m->dx || m->dy ) { Com_QueueEvent( 0, SE_MOUSE, m->dx, m->dy, 0, NULL ); }
-			if ( ( m->buttons ^ was ) & MOUSE_LEFTBUTTON ) { key( K_MOUSE1, ( m->buttons & MOUSE_LEFTBUTTON ) != 0 ); }
-			if ( ( m->buttons ^ was ) & MOUSE_RIGHTBUTTON ) { key( K_MOUSE2, ( m->buttons & MOUSE_RIGHTBUTTON ) != 0 ); }
-			was = m->buttons;
-		}
-	}
+	RT_Steps();
+	RT_Pad();
 }
 
 /* ---- sound: the mixer of the engine writes into a ring, a stream of the AICA empties it */

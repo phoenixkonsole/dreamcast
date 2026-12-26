@@ -30,7 +30,11 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "cg_local.h"
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_PB_BUFFERS 8
+#else
 #define MAX_PB_BUFFERS  128
+#endif
 
 polyBuffer_t cg_polyBuffers[MAX_PB_BUFFERS];
 qboolean cg_polyBuffersInuse[MAX_PB_BUFFERS];

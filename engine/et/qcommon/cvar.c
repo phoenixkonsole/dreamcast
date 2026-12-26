@@ -35,7 +35,11 @@ cvar_t      *cvar_vars;
 cvar_t      *cvar_cheats;
 int cvar_modifiedFlags;
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_CVARS 1024
+#else
 #define MAX_CVARS   2048
+#endif
 cvar_t cvar_indexes[MAX_CVARS];
 int cvar_numIndexes;
 

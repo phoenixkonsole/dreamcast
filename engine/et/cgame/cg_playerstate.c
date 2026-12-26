@@ -305,13 +305,13 @@ void CG_CheckPlayerstateEvents_wolf( playerState_t *ps, playerState_t *ops ) {
 	centity_t   *cent;
 /*
 	if ( ps->externalEvent && ps->externalEvent != ops->externalEvent ) {
-		cent = &cg_entities[ ps->clientNum ];
+		cent = &CG_ENT( ps->clientNum );
 		cent->currentState.event = ps->externalEvent;
 		cent->currentState.eventParm = ps->externalEventParm;
 		CG_EntityEvent( cent, cent->lerpOrigin );
 	}
 */
-	cent = &cg.predictedPlayerEntity; // cg_entities[ ps->clientNum ];
+	cent = &cg.predictedPlayerEntity; // CG_ENT( ps->clientNum );
 	// go through the predictable events buffer
 	for ( i = ps->eventSequence - MAX_EVENTS ; i < ps->eventSequence ; i++ ) {
 		if ( ps->events[i & ( MAX_EVENTS - 1 )] != ops->events[i & ( MAX_EVENTS - 1 )]
@@ -331,13 +331,13 @@ void CG_CheckPlayerstateEvents( playerState_t *ps, playerState_t *ops ) {
 	centity_t   *cent;
 
 	if ( ps->externalEvent && ps->externalEvent != ops->externalEvent ) {
-		cent = &cg_entities[ ps->clientNum ];
+		cent = &CG_ENT( ps->clientNum );
 		cent->currentState.event = ps->externalEvent;
 		cent->currentState.eventParm = ps->externalEventParm;
 		CG_EntityEvent( cent, cent->lerpOrigin );
 	}
 
-	cent = &cg.predictedPlayerEntity; // cg_entities[ ps->clientNum ];
+	cent = &cg.predictedPlayerEntity; // CG_ENT( ps->clientNum );
 	// go through the predictable events buffer
 	for ( i = ps->eventSequence - MAX_EVENTS ; i < ps->eventSequence ; i++ ) {
 		// if we have a new predictable event
@@ -483,7 +483,7 @@ void CG_TransitionPlayerState( playerState_t *ps, playerState_t *ops ) {
 
 			// clear voicechat
 			cg.predictedPlayerEntity.voiceChatSpriteTime = 0;   // CHECKME: should we do this here?
-			cg_entities[ps->clientNum].voiceChatSpriteTime = 0;
+			CG_ENT( ps->clientNum ).voiceChatSpriteTime = 0;
 
 			*ops = *ps;
 		}
@@ -497,7 +497,7 @@ void CG_TransitionPlayerState( playerState_t *ps, playerState_t *ops ) {
 
 		// clear voicechat
 		cg.predictedPlayerEntity.voiceChatSpriteTime = 0;
-		cg_entities[ps->clientNum].voiceChatSpriteTime = 0;
+		CG_ENT( ps->clientNum ).voiceChatSpriteTime = 0;
 
 		// make sure we don't get any unwanted transition effects
 		*ops = *ps;

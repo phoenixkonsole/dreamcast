@@ -57,7 +57,11 @@ typedef struct trailJunc_s
 
 } trailJunc_t;
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_TRAILJUNCS 768
+#else
 #define MAX_TRAILJUNCS  4096
+#endif
 
 trailJunc_t trailJuncs[MAX_TRAILJUNCS];
 trailJunc_t *freeTrails, *activeTrails;
@@ -451,7 +455,11 @@ CG_AddTrailToScene
 ==============
 */
 static vec3_t vforward, vright, vup;
+#ifdef ET_PORT    // 16 MB console
+#define MAX_TRAIL_VERTS 512
+#else
 #define MAX_TRAIL_VERTS     2048
+#endif
 static polyVert_t verts[MAX_TRAIL_VERTS];
 static polyVert_t outVerts[MAX_TRAIL_VERTS * 3];
 

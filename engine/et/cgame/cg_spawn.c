@@ -111,6 +111,10 @@ char    *vtos( const vec3_t v ) {
 	return s;
 }
 
+#ifdef ET_PORT     // the game has made them, see bg_shared.c
+void SP_path_corner_2( void ) { }
+void SP_info_train_spline_main( void ) { }
+#else
 void SP_path_corner_2( void ) {
 	char* targetname;
 	vec3_t origin;
@@ -166,6 +170,8 @@ void SP_info_train_spline_main( void ) {
 		BG_AddSplineControl( spline, control );
 	}
 }
+
+#endif
 
 void SP_misc_gamemodel( void ) {
 	char* model;

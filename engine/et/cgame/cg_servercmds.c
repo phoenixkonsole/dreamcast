@@ -916,8 +916,10 @@ static void CG_MapRestart( void ) {
 
 	cg.pmext.bAutoReload = ( cg_autoReload.integer > 0 );
 
+#ifndef ET_PORT  // the game has made them
 	numSplinePaths = 0;
 	numPathCorners = 0;
+#endif
 	cg.numOIDtriggers2 = 0;
 
 	cgs.fadeStartTime = 0;
@@ -935,7 +937,9 @@ static void CG_MapRestart( void ) {
 
 	cg.editingSpeakers = qfalse;
 
+#ifndef ET_PORT
 	BG_BuildSplinePaths();
+#endif
 
 	InitSmokeSprites();
 
@@ -999,11 +1003,19 @@ static void CG_MapRestart( void ) {
 // NERVE - SMF
 
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_VOICEFILES 2
+#else
 #define MAX_VOICEFILES      8
+#endif
 
 // TAT - 10/28/2002 we've got some really big VO files now
 #define MAX_VOICEFILESIZE   32768
+#ifdef ET_PORT    // 16 MB console
+#define MAX_VOICECHATS 1
+#else
 #define MAX_VOICECHATS      272
+#endif
 // TAT - NOTE: If we're worried about space - do we really need 96 possible sounds for any one chat?
 //			I think this is used to allow multiple sound clips for one command, so do we need 96 available selection sounds?
 #define MAX_VOICESOUNDS     32
@@ -1171,6 +1183,9 @@ void CG_LoadVoiceChats( void ) {
 	voiceChatLists[0].numVoiceChats = 0;
 	voiceChatLists[1].numVoiceChats = 0;
 
+#ifdef ET_PORT   // nobody has a menu to say something
+	return;
+#endif
 	CG_ParseVoiceChats( "scripts/wm_axis_chat.voice", &voiceChatLists[0], MAX_VOICECHATS );
 	CG_ParseVoiceChats( "scripts/wm_allies_chat.voice", &voiceChatLists[1], MAX_VOICECHATS );
 
@@ -1299,12 +1314,12 @@ void CG_PlayVoiceChat( bufferedVoiceChat_t *vchat ) {
 					cg.predictedPlayerEntity.voiceChatSpriteTime = cg.time + cg_voiceSpriteTime.integer * 2;
 				}
 			} else {
-				cg_entities[ vchat->clientNum ].voiceChatSprite = vchat->sprite;
-				VectorCopy( vchat->origin, cg_entities[ vchat->clientNum ].lerpOrigin );            // NERVE - SMF
+				CG_ENT( vchat->clientNum ).voiceChatSprite = vchat->sprite;
+				VectorCopy( vchat->origin, CG_ENT( vchat->clientNum ).lerpOrigin );            // NERVE - SMF
 				if ( vchat->sprite == cgs.media.voiceChatShader ) {
-					cg_entities[ vchat->clientNum ].voiceChatSpriteTime = cg.time + cg_voiceSpriteTime.integer;
+					CG_ENT( vchat->clientNum ).voiceChatSpriteTime = cg.time + cg_voiceSpriteTime.integer;
 				} else {
-					cg_entities[ vchat->clientNum ].voiceChatSpriteTime = cg.time + cg_voiceSpriteTime.integer * 2;
+					CG_ENT( vchat->clientNum ).voiceChatSpriteTime = cg.time + cg_voiceSpriteTime.integer * 2;
 				}
 			}
 			// dhm - end

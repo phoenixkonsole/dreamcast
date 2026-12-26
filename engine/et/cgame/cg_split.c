@@ -217,7 +217,13 @@ void CG_SplitObituary( int target, int attacker ) {
 	}
 }
 
-int CG_SplitViews( void ) { return views; }
+int CG_SplitViews( void ) {
+	int n = 1;
+	while ( n < views && cgViews[n].snap ) {       // a new one has to wait for its second snapshot
+		n++;
+	}
+	return n;
+}
 
 /* ---- drawing, in pixels of a 640x480 screen, relative to the view */
 static int vx, vy, vw, vh;

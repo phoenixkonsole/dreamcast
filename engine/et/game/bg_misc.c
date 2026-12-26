@@ -105,11 +105,13 @@ const int skillLevels[NUM_SKILL_LEVELS] = {
 vec3_t playerlegsProneMins = { -13.5f, -13.5f, -24.f };
 vec3_t playerlegsProneMaxs = { 13.5f, 13.5f, -14.4f };
 
+#ifndef ET_PORT  // bg_shared.c
 int numSplinePaths;
 splinePath_t splinePaths[MAX_SPLINE_PATHS];
 
 int numPathCorners;
 pathCorner_t pathCorners[MAX_PATH_CORNERS];
+#endif
 
 // these defines are matched with the character torso animations
 #define DELAY_LOW       100 // machineguns, tesla, spear, flame
@@ -4385,7 +4387,7 @@ void BG_AddPathCorner( const char* name, vec3_t origin ) {
 	}
 
 	VectorCopy( origin, pathCorners[numPathCorners].origin );
-	Q_strncpyz( pathCorners[numPathCorners].name, name, 64 );
+	Q_strncpyz( pathCorners[numPathCorners].name, name, PATH_NAME );
 	numPathCorners++;
 }
 
@@ -4418,8 +4420,8 @@ splinePath_t* BG_AddSplinePath( const char* name, const char* target, vec3_t ori
 
 	VectorCopy( origin, spline->point.origin );
 
-	Q_strncpyz( spline->point.name, name,                       64 );
-	Q_strncpyz( spline->strTarget,  target ? target : "",        64 );
+	Q_strncpyz( spline->point.name, name, PATH_NAME );
+	Q_strncpyz( spline->strTarget,  target ? target : "", PATH_NAME );
 
 	spline->numControls = 0;
 
@@ -4433,7 +4435,7 @@ void BG_AddSplineControl( splinePath_t* spline, const char* name ) {
 		Com_Error( ERR_DROP, "MAX SPLINE CONTROLS (%i) hit", MAX_SPLINE_CONTROLS );
 	}
 
-	Q_strncpyz( spline->controls[spline->numControls].name, name, 64 );
+	Q_strncpyz( spline->controls[spline->numControls].name, name, PATH_NAME );
 
 	spline->numControls++;
 }

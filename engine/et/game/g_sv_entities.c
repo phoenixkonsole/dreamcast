@@ -40,7 +40,11 @@ If you have questions concerning this license or the applicable additional terms
 //		This is an alternate system so those don't clutter up the real game entities
 
 // how many of these entities?
+#ifdef ET_PORT    // 16 MB console
+#define MAX_SERVER_ENTITIES 1
+#else
 #define MAX_SERVER_ENTITIES 4096
+#endif
 
 // for now, statically allocate them
 g_serverEntity_t g_serverEntities[MAX_SERVER_ENTITIES];
