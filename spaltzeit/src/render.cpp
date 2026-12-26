@@ -2436,7 +2436,11 @@ void frame(const Game &g) {
             }
             return true;
         };
-        if (atNight || vale || cold || inField || onBeach) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far && !(inTown && distant(m)) && !(boxed && walled(m.pos))) drawSoldier(m, g.time, g.heli);
+        static bool behind[Game::FOES];                     // reihum vier je Bild, die Strahlen kosten sonst 8 ms
+        static bool was = false;
+        if (boxed) for (int k = 0; k < Game::FOES; ++k) if (const Soldier &m = g.foe[k]; !was || (k + frameCount) % 5 == 0) behind[k] = m.active && walled(m.pos);
+        was = boxed;
+        if (atNight || vale || cold || inField || onBeach) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far && !(inTown && distant(m)) && !(boxed && (visible(m.pos + Vec{0, 0, 1}, 1.6f) ? behind[&m - g.foe] : true))) drawSoldier(m, g.time, g.heli);
 
         for (const Dino &d : g.dino) if ((bay || vale) && d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
         if (cold) drawHosts(g);
