@@ -15,6 +15,7 @@
 #include <cstdio>
 
 bool DC_CoopGame();       // game/Player.cpp
+void DC_JoinPartner(int player);
 int DC_SegmentLoading();     // game/Segments_dc.cpp
 #ifdef DC_TDM
 void DC_TdmMenu(unsigned buttons);              // dc_menu_tdm.cpp
@@ -301,13 +302,12 @@ void pcDraw() {
 
 // Pause menu in front of the running map
 namespace {
-int pauseItem;
+enum { P_CONTINUE,
 #ifdef DC_TDM
-enum { P_CONTINUE, P_OBJECTIVES, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
-#else
-enum { P_CONTINUE, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
+    P_OBJECTIVES,
 #endif
-const int pauseStep = pauseItems > 10 ? 30 : 34;
+    P_PARTNER, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
+int pauseItem;
 int pauseControls;     // 1 controller, 2 keyboard and mouse
 int saving;            // frames since SAVE GAME, 0: not saving
 const char *question;  // LOAD GAME: what is on the card
@@ -335,8 +335,11 @@ void pauseInput(unsigned buttons) {
         else if (hit & CONT_A) pauseControls = (pauseControls+1)%3;
         return;
     }
-    if (hit & CONT_DPAD_UP) pauseItem = (pauseItem+pauseItems-1)%pauseItems;
-    if (hit & CONT_DPAD_DOWN) pauseItem = (pauseItem+1)%pauseItems;
+    if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) {
+        const int step = hit & CONT_DPAD_UP ? pauseItems-1 : 1;
+        do pauseItem = (pauseItem+step)%pauseItems;
+        while (pauseItem == P_PARTNER && !DC_CoopGame());
+    }
     if (hit & (CONT_B|CONT_START)) DC_SetPaused(false);
     else if (hit & CONT_A) {
         if (pauseItem == P_SAVE) saving = 1;
@@ -354,6 +357,7 @@ void pauseInput(unsigned buttons) {
 #ifdef DC_TDM
             if (pauseItem == P_OBJECTIVES) DC_TapObjectives();
 #endif
+            if (pauseItem == P_PARTNER) DC_JoinPartner(DC_MenuPlayer(CONT_A));
             if (pauseItem == P_RESTART) DC_RestartMap();
             if (pauseItem == P_MENU) DC_Command("disconnect\n");
         }
@@ -376,7 +380,8 @@ void pauseDraw() {
         textZ = 3;
         return;
     }
-    rect(150,44,340,58+pauseStep*pauseItems,0xff101924,back);
+    const int count = DC_CoopGame() ? pauseItems : pauseItems-1, pauseStep = count > 10 ? 31 : 34;
+    rect(150,44,340,58+pauseStep*count,0xff101924,back);
     rect(150,44,340,3,0xff9eddf8,front);
     textZ = top;
 #ifdef DC_TDM
@@ -403,9 +408,7 @@ void pauseDraw() {
 #endif
         };
         for (int i=0; i<13; ++i) {
-            const char *line = (pauseControls == 1 ? lines : keys)[i];
-            if (DC_CoopGame() && strstr(line,"PDA")) line = pauseControls == 1 ? "L   UP      TO PARTNER" : "TAB         TO PARTNER";
-            text(168,66+i*21,2,line,white);
+            text(168,66+i*21,2,(pauseControls == 1 ? lines : keys)[i],white);
         }
     } else {
         char speed[24];
@@ -414,14 +417,17 @@ void pauseDraw() {
 #ifdef DC_TDM
             "OBJECTIVES",
 #endif
+            "GO TO PARTNER",
             "SAVE GAME", "LOAD GAME", "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
             DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF", speed,
             DC_ToggleRumble(false) ? "JUMP PACK  ON" : "JUMP PACK  OFF",
             "RESTART MAP", "MAIN MENU"};
         text(170,60,3,"PAUSE",0xff9eddf8);
-        for (int i=0; i<pauseItems; ++i) {
-            if (i == pauseItem) rect(160,94+i*pauseStep,320,30,0xff345a71,front);
-            text(176,102+i*pauseStep,2,labels[i],i == pauseItem ? white : muted);
+        for (int i=0, y=94; i<pauseItems; ++i) {
+            if (i == P_PARTNER && !DC_CoopGame()) continue;
+            if (i == pauseItem) rect(160,y,320,30,0xff345a71,front);
+            text(176,y+8,2,labels[i],i == pauseItem ? white : muted);
+            y += pauseStep;
         }
     }
     textZ = 3;

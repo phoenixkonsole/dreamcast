@@ -1378,6 +1378,9 @@ void idTarget_SetPrimaryObjective::Event_Activate( idEntity *activator ) {
 #ifdef ID_DREAMCAST_PORT
 	if ( player ) {
 		player->missionObjective = spawnArgs.GetString( "text", common->GetLanguageDict()->GetString( "#str_04253" ) );
+		if ( player->Partner() ) {
+			player->Partner()->missionObjective = player->missionObjective;
+		}
 	}
 #endif
 	if ( player && player->objectiveSystem ) {

@@ -42,10 +42,13 @@ bool DC_PreloadGui( idUserInterface *gui );
 
 extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
 extern bool DC_TwoPlayers( void );		// the screen is split
+extern int DC_PdaPlayer( void );			// has the screen alone
 extern bool DC_CoopGame( void );		// also during cutscenes
 #ifdef DC_TDM		// a thief works alone
 bool DC_TwoPlayers( void ) { return false; }
 bool DC_CoopGame( void ) { return false; }
+int DC_PdaPlayer( void ) { return -1; }
+void DC_JoinPartner( int ) { }
 void DC_PlayerStatus( int, int status[4] ) { memset( status, 0, 4 * sizeof( int ) ); }
 int DC_TicsPerStep( void ) { return 1; }
 #endif
@@ -7461,7 +7464,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 		dc_drawScene = DrawScene;
 		dc_drawPic = DrawPicture;
 		dc_hud = HudHook;
-		game->Draw( half > 0 ? 1 : 0 );
+		game->Draw( half > 0 || DC_PdaPlayer() == 1 ? 1 : 0 );
 		dc_drawScene = NULL;
 		dc_drawPic = NULL;
 		dc_hud = NULL;

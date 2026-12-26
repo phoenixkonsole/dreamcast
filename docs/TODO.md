@@ -460,8 +460,12 @@ Im Hauptmenü unter MULTIPLAYER: Schwierigkeit wählen, los geht es zu zweit.
     seine eigenen Treffer und Schüsse
   - Wer zuerst über die Grenze eines Kartenteils geht, löst den Wechsel aus, der
     andere kommt mit, auch ein toter (`idSegments::GatherPlayers`)
-  - Linker Trigger und Steuerkreuz hoch: zum Partner, etwa nach einem
-    verpassten Aufzug
+  - Pausenmenü, „Go to partner“: zum Partner, etwa nach einem verpassten
+    Aufzug; es wechselt, wer den Knopf drückt
+  - PDA (L + hoch wie allein) für beide, über den ganzen Bildschirm. Immer
+    nur einer liest, die Welt steht solange still, auch der Partner. Zu geht
+    er mit derselben Taste oder mit Start von beiden. Seine Startseite mit
+    Zielen und Videos fehlte ab dem zweiten Öffnen, auch allein: behoben
   - Wer stirbt, kommt mit dem rechten Trigger neben dem Partner zurück und
     behält alles. Sind beide tot, geht es ins Hauptmenü
   - Türen öffnen für beide. Nach einer Zwischensequenz stehen beide zusammen
@@ -473,7 +477,6 @@ Im Hauptmenü unter MULTIPLAYER: Schwierigkeit wählen, los geht es zu zweit.
   - Speichern und Laden mit beiden Spielern: 3 KB mehr auf der VMU. Größter
     gemessener Stand 84 KB von 100 KB
   - Beide nehmen Gesundheit und Waffen auf die nächste Karte mit
-- 🟠 PDA zu zweit: er geht nicht auf, seine E-Mails mit Türcodes sind nicht zu lesen
 - 🟠 Obere Bildhälfte auf echter Hardware ansehen: in Flycast wird sie grünlich, wo
   viele durchsichtige Schichten übereinander liegen, etwa bei Rauch. Vermutlich
   rundet der Emulator nach jeder Schicht auf 16 Bit, die Konsole erst am Ende
