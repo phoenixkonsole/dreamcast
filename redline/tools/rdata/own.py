@@ -584,7 +584,7 @@ def _bar(m, a, b, w, part):
 
 
 def helicopter() -> Car:
-    """of the police. Its first two wheels are the rotors, lying round their own middle"""
+    """of the police. Its first two wheels are the rotors, lying round their own middle, the third is a barrel"""
     m = _Model()
     _tube(m, ((-1.7, .32, .40, .55), (-1.1, .82, .86, .35), (-.1, .98, 1.02, .22), (.9, .96, .98, .16), (1.7, .72, .74, .02), (2.15, .30, .34, -.12)),
           lambda k, up: "glass" if (k == 2 and up > -.1) or (k == 3 and up > -.35) else "paint" if up > -.5 else "dark")
@@ -616,4 +616,12 @@ def helicopter() -> Car:
         for side in (-1, 1):
             small.face([(side * .01, 0, 0) - w * .06, (side * .01, 0, 0) + d * .85 - w * .06, (side * .01, 0, 0) + d * .85 + w * .06, (side * .01, 0, 0) + w * .06], "dark", (side, 0, 0))
     wheels = [(np.array((0, 1.86, -.2), np.float32), big.mesh(0)), (np.array((.16, .95, -6.25), np.float32), small.mesh(0))]
+    drum = _Model()                             # what it may drop, lying across
+    ring = [np.array((0, np.cos(a) * .42, np.sin(a) * .42)) for a in np.linspace(0, 2 * np.pi, 11)]
+    for p, q in zip(ring, ring[1:]):
+        for x0, x1, part in ((-.6, -.34, "tail"), (-.34, -.16, "lamp"), (-.16, .16, "tail"), (.16, .34, "lamp"), (.34, .6, "tail")):
+            drum.face([p + (x0, 0, 0), p + (x1, 0, 0), q + (x1, 0, 0), q + (x0, 0, 0)], part, p + q)
+        for x in (-.6, .6):
+            drum.face([(x, 0, 0), p + (x, 0, 0), q + (x, 0, 0)], "dark", (x, 0, 0))
+    wheels.append((np.zeros(3, np.float32), drum.mesh()))
     return Car("HELICOPTER", [_skin((226, 230, 238))], m.mesh(), wheels, None, 1500, 70, 5, 1, "REDLINE ATLAS", lightbar=True)

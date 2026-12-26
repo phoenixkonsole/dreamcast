@@ -243,3 +243,17 @@ def burst() -> audio.Sound:
         s = t - at
         x += k * (s > 0) * np.exp(-26 * np.maximum(s, 0)) * (np.sin(2 * np.pi * 95 * s) + .5 * noise)
     return audio.Sound(rate, None, np.tanh(x * 1.5) * .85)
+
+
+def boom() -> audio.Sound:
+    """a barrel blows up: a crack, a deep push and what rolls after it"""
+    rng, rate = np.random.default_rng(9), 22050
+    t = np.arange(rate * 17 // 10) / rate
+    noise, f = rng.normal(0, 1, len(t)), np.fft.rfftfreq(len(t), 1 / rate)
+
+    def low(hz):
+        x = np.fft.irfft(np.fft.rfft(noise) / (1 + (f / hz) ** 2), len(t))
+        return x / x.std()
+    x = noise * .7 * np.exp(-45 * t) + low(900) * .55 * np.exp(-9 * t) + low(160) * .55 * np.exp(-2.6 * t) * np.minimum(1, t * 25)
+    x += 1.1 * np.sin(2 * np.pi * (38 * t + 3.2 * (1 - np.exp(-14 * t)))) * np.exp(-5 * t)
+    return audio.Sound(rate, None, np.tanh(x * 1.4) * np.minimum(1, (t[-1] - t) * 8) * .9)

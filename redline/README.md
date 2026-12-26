@@ -65,8 +65,10 @@ Heck, **Mistral R** hat Allrad. Die Handbremse löst das Heck: antippen, gegenle
 - **Nagelstreifen**: Wird die Jagd heiß, legt die Polizei Nagelstreifen und lässt an einer Seite eine Lücke. Wer darüberfährt, hat neun
   Sekunden lang platte Reifen: weniger Haftung, weniger Tempo. Auch Gegner und Verkehr trifft es, die Polizei nicht.
 - **Hubschrauber**: Er fliegt etwa 45 Sekunden mit. Solange sein Licht auf dir liegt, kannst du nicht entkommen.
+  Ab und zu fliegt er voraus und wirft einen kurzen Nagelstreifen ab, bei jedem dritten Mal ein Fass. Das Fass rollt vor dir her und
+  explodiert, wenn ein Auto es trifft; das schleudert alle Autos im Umkreis von zehn Metern weg, auch Polizeiwagen.
 - **Auf Streife** hast du vier Nagelstreifen und einen Hubschrauber. Ist ein Raser hinter dir, fällt der Streifen gleich hinter dein Auto,
-  sonst legen ihn Kollegen vor den nächsten Raser.
+  sonst legen ihn Kollegen vor den nächsten Raser. Dein Hubschrauber wirft Nägel und Fässer vor den Raser, den er verfolgt.
 - **Road Book**: 24 Prüfungen in sechs Kapiteln. Medaillen öffnen das nächste Kapitel, Preisgeld kauft Autos und
   Verbesserungen für Motor, Reifen und Getriebe. Das erste Auto ist frei. Importierte Strecken und Autos kommen mit vor.
 - **Wetter**: trocken oder Regen, vor dem Rennen wählbar. Regen kostet Haftung, die Autos ziehen Gischt, Lichter spiegeln sich auf der

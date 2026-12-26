@@ -86,7 +86,7 @@ static void *vmu_write(void *arg) {
 static void autosave(void) { static Save s; if (!dirty || saving) return; dirty = 0; saving = 1; s = opt; if (!thd_create(1, vmu_write, &s)) saving = 0; }
 
 /* --------------------------------------------------------------- sound */
-enum { SND_ENGINE, SND_SKID, SND_WIND, SND_CRASH, SND_BEEP, SND_GO, SND_MENU, SND_LAP, SND_SIREN, SND_RADIO, SND_COIN, SND_THUD, SND_THREE, SND_TWO, SND_ONE, SND_AROUND, SND_RAIN, SND_FLAT, SND_HELI, NSND };
+enum { SND_ENGINE, SND_SKID, SND_WIND, SND_CRASH, SND_BEEP, SND_GO, SND_MENU, SND_LAP, SND_SIREN, SND_RADIO, SND_COIN, SND_THUD, SND_THREE, SND_TWO, SND_ONE, SND_AROUND, SND_RAIN, SND_FLAT, SND_HELI, SND_BOOM, NSND };
 #define NOWNSND 12                                       /* so many are ours; the count and the surroundings come from a game or not at all */
 #define SND_RATE 22050
 static sfxhnd_t snd[NSND]; static int rate_of[NSND];
@@ -187,7 +187,7 @@ static void speak(float dt) {
 #endif
 }
 static void sound_frame(void) {
-    static const struct { uint16_t e; uint8_t s, vol; } map[] = { { E_CRASH, SND_CRASH, 140 }, { E_THUD, SND_THUD, 150 }, { E_GO, SND_GO, 220 }, { E_LAP, SND_LAP, 200 }, { E_OUT, SND_LAP, 170 }, { E_COP, SND_RADIO, 200 }, { E_FLAT, SND_FLAT, 220 }, { E_COIN, SND_COIN, 200 }, { E_MENU, SND_MENU, 170 } };
+    static const struct { uint16_t e; uint8_t s, vol; } map[] = { { E_CRASH, SND_CRASH, 140 }, { E_THUD, SND_THUD, 150 }, { E_GO, SND_GO, 220 }, { E_LAP, SND_LAP, 200 }, { E_OUT, SND_LAP, 170 }, { E_COP, SND_RADIO, 200 }, { E_FLAT, SND_FLAT, 220 }, { E_BOOM, SND_BOOM, 250 }, { E_COIN, SND_COIN, 200 }, { E_MENU, SND_MENU, 170 } };
     for (unsigned i = 0; i < sizeof map / sizeof *map; i++) if ((g.events & map[i].e) && !(g.attract && map[i].e != E_MENU && map[i].e != E_COIN)) play(map[i].s, map[i].vol);
     if (!g.attract && g.events & E_THREE && snd[SND_THREE]) play(SND_THREE, 230);
     if (!g.attract && g.events & E_BEEP) { int s = (int)g.count == 2 ? SND_TWO : SND_ONE; if (snd[s]) play(s, 230); else play(SND_BEEP, 200); }

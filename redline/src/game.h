@@ -20,7 +20,7 @@ enum { R_RACER, R_CIVIL, R_COP };
 enum { C_WAIT, C_CHASE, C_BLOCK, C_LEAVE, C_WRECK };     /* what a patrol car is doing */
 enum { S_TITLE, S_TRACK, S_CAR, S_SETUP, S_LOAD, S_GRID, S_DRIVE, S_FINISH, S_PAUSE };
 enum { D_DAY, D_DUSK, D_NIGHT, NTIME };
-enum { E_BEEP = 1, E_GO = 2, E_LAP = 4, E_CRASH = 8, E_MENU = 16, E_OUT = 32, E_COP = 64, E_COIN = 128, E_THUD = 256, E_THREE = 512, E_FLAT = 1024 };
+enum { E_BEEP = 1, E_GO = 2, E_LAP = 4, E_CRASH = 8, E_MENU = 16, E_OUT = 32, E_COP = 64, E_COIN = 128, E_THUD = 256, E_THREE = 512, E_FLAT = 1024, E_BOOM = 2048 };
 
 typedef struct { float steer, gas, brake; int hand, look, start, a, b, y, up, down, left, right, lay, call; } Input;
 typedef struct { float mass, top, accel, grip, len, wid; const Phys *p; } Spec;   /* p: how it drives, stretched to top and accel; NULL: an ordinary car */
@@ -43,10 +43,14 @@ typedef struct {
     Ghost ghost[MAXGHOST], rec[MAXGHOST]; int nghost, nrec; float ghosttime; int ghosttrack, ghostrev;
 } Game;
 #define NSPIKES 3
-typedef struct { int on; float x, y, z, dx, dz, half, lat, along, age; uint32_t hit, sees; } Spikes;      /* across the road; dx, dz: along it; bits: who has been over it, who goes round it */
+typedef struct { int on; float x, y, z, dx, dz, half, lat, along, age, fall, vy; uint32_t hit, sees; } Spikes;      /* across the road; fall: still so high above it; dx, dz: along it; bits: who has been over it, who goes round it */
+#define NBARRELS 3
+#define BLAST 10.0f                                      /* metres */
+enum { B_NONE, B_FALLS, B_ROLLS, B_BURNS };
+typedef struct { int on, seg; float x, y, z, vx, vy, vz, yaw, spin, lat, along, floor, age; uint32_t sees; } Barrel;     /* floor: the road under it; age: since it was dropped, or since it blew up */
 enum { H_AWAY, H_HERE, H_LEAVES };
-typedef struct { int on, target, lit, calls, strips; float x, y, z, vx, vy, vz, yaw, pitch, roll, spin, left, rest, lx, ly, lz, t; } Heli;   /* l: where its light falls; calls, strips: what a patrol may still ask for */
-extern Game g; extern Car cars[NCAR]; extern Heli heli; extern Spikes spikes[NSPIKES];
+typedef struct { int on, target, lit, calls, strips; float x, y, z, vx, vy, vz, yaw, pitch, roll, spin, left, rest, lx, ly, lz, t, drop, before; int load; } Heli;   /* l: where its light falls; calls, strips: what a patrol may still ask for; drop: seconds until it drops something; load: what, 1 spikes, 2 a barrel; before: how far it flies ahead */
+extern Game g; extern Car cars[NCAR]; extern Heli heli; extern Spikes spikes[NSPIKES]; extern Barrel barrels[NBARRELS];
 extern const TrackHead *trk; extern const NodeRec *node; extern int nnode; extern float tracklen;
 
 int track_check(const void *file, uint32_t size);       /* 0: this can be driven */

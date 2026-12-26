@@ -10,7 +10,7 @@ enum { P_250, P_250_NIGHT, P_400, P_400_NIGHT, P_7000, P_7000_NIGHT, NDIAL };   
 enum { SKY_DAY, SKY_NIGHT, SKY_RAIN, SKY_RAIN_NIGHT, SKY_MOON, NSKY };           /* SKYnn.BIN: what a car reflects, and the moon */
 extern Pic fxpic, spikepic, skypic[NSKY]; extern int mirror_mode;    /* FX.BIN: star, lamp, ring, four rings on water; mirror: 0 from inside, 1 always, 2 never */
 extern Pic carpic[NCARPIC], dialpic[NDIAL]; extern int highest, game_dials;      /* highest: revs where carpic[P_REVS] ends */
-#define HELI NCAR                                         /* its place among the models: mesh 2 and 3 are the rotors */
+#define HELI NCAR                                         /* its place among the models: mesh 2 and 3 are the rotors, 4 a barrel */
 extern Model models[NCAR + 1]; extern int stat_quads; extern const Catalog *catalog; extern float showyaw;
 static inline const TrackEntry *track_entry(int i) { return (const TrackEntry *)(catalog + 1) + i; }
 static inline const CarEntry *car_entry(int i) { return (const CarEntry *)(track_entry(catalog->ntrack)) + i; }

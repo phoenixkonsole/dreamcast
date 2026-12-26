@@ -973,17 +973,18 @@ def test_files_of_light_and_rain(tmp_path):
     names = make.build(str(tmp_path), [], lambda s: None)
     assert {"FX.BIN", "RAIN.BIN"} | {f"SKY{k:02d}.BIN" for k in range(len(own.THEMES))} <= set(names)
     f = (tmp_path / "RAIN.BIN").read_bytes()
-    assert struct.unpack_from("<I", f, 4)[0] == 3 and [struct.unpack_from("<I", f, 8 + 16 * k)[0] for k in range(3)] == [16, 17, 18]
+    assert struct.unpack_from("<I", f, 4)[0] == 4 and [struct.unpack_from("<I", f, 8 + 16 * k)[0] for k in range(4)] == [16, 17, 18, 19]
     f = (tmp_path / "HELI.BIN").read_bytes()
-    assert f[:4] == b"RLC3" and all(struct.unpack_from("<H", f, 124 + 8 * k)[0] for k in (0, 2, 3)), "a body and two rotors"
+    assert f[:4] == b"RLC3" and all(struct.unpack_from("<H", f, 124 + 8 * k)[0] for k in (0, 2, 3, 4)), "a body, two rotors, a barrel"
     f = (tmp_path / "FX.BIN").read_bytes()
     assert struct.unpack_from("<I", f, 4)[0] == 2 and struct.unpack_from("<2H", f, 32 + 8 + 4) == (32, 1), "spikes with holes"
 
 
 def test_helicopter():
     h = own.helicopter()
-    assert len(h.wheels) == 2 and 7 < np.ptp(h.body.verts[:, 2]) < 11 and len(h.body.tris) < 700
-    big, small = (w[1].verts for w in h.wheels)
+    assert len(h.wheels) == 3 and 7 < np.ptp(h.body.verts[:, 2]) < 11 and len(h.body.tris) < 700
+    big, small, drum = (w[1].verts for w in h.wheels)
+    assert np.allclose(np.ptp(drum, 0), (1.2, .84, .84), atol=.05)
     assert np.ptp(big[:, 1]) < .5 and np.hypot(big[:, 0], big[:, 2]).max() > 4.5, "the big rotor lies"
     assert np.ptp(small[:, 0]) < .1 and np.hypot(small[:, 1], small[:, 2]).max() < 1, "the small one stands"
 
@@ -999,5 +1000,5 @@ def test_spike():
 def test_rotor_fits_together():
     r = fx.rotor()
     assert r.loop == (0, len(r.samples)) and abs(r.samples[0] - r.samples[-1]) < .3 and np.abs(r.samples).max() <= 1
-    b = fx.burst()
-    assert b.loop is None and np.abs(b.samples[-2000:]).mean() < .05
+    for b in (fx.burst(), fx.boom()):
+        assert b.loop is None and np.abs(b.samples[-1000:]).mean() < .05 and np.abs(b.samples).max() <= 1

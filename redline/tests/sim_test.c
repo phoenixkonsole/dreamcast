@@ -41,7 +41,7 @@ static void words(void) {
     char b[64]; for (int i = 0; i < 24; i++) { Event e = career_event(i, 3); snprintf(b, sizeof b, "%s", e.title); CHECK(i == 23 || word(b) != b, "%s has no German word", b); Spec s = specs[0]; career_goal(&e, &s, b, sizeof b); CHECK(word(b) != b, "%s has no German words", b); }
     lang = ENGLISH; CHECK(!strcmp(word("OPTIONS"), "OPTIONS"), "English");
 }
-static int laid, flats, flown, lit;                      /* over all chases */
+static int laid, flats, flown, lit, dropped, blown;                      /* over all chases */
 /* the police, the traffic and being the police; HOW drives the player */
 static void chases(const char *name, int mode, int traffic, int laps, int stop) {
     static const int model[NCAR], skin[NCAR]; Input in; float t = 0, most = 0, limit = tracklen / 12 * (laps + 1) + 60; int seen = 0, blocks = 0, moved = 0, lost = 0, hot = 0; float behind = 0;
@@ -58,10 +58,11 @@ static void chases(const char *name, int mode, int traffic, int laps, int stop) 
         } else { pilot(&cars[0], g.dir, 0, fast[cars[0].seg] * 0.95f, 1, &in.steer, &in.gas, &in.brake); if (g.wanted && fabsf(cars[0].vf) < 2) in.gas = 1; }
         behind = g.wanted ? behind + 1 / 60.0f : 0; if (stop && behind > 4) in.gas = 0, in.brake = cars[0].vf > 1;
         if (mode == M_PATROL && fmodf(t, 20) < 1 / 60.0f) in.lay = in.call = 1;
-        int had = 0, have = 0; for (int i = 0; i < NSPIKES; i++) had += spikes[i].on;
+        int had = 0, have = 0, fell = 0; for (int i = 0; i < NBARRELS; i++) fell += barrels[i].on == B_FALLS; for (int i = 0; i < NSPIKES; i++) had += spikes[i].on;
         g.events = 0; game_drive(&in, 1 / 60.0f); sane(); listen();
         for (int i = 0; i < NSPIKES; i++) { have += spikes[i].on; CHECK(!spikes[i].on || (isfinite(spikes[i].x + spikes[i].y + spikes[i].z) && spikes[i].half > 1 && spikes[i].half < 10), "spikes"); }
-        laid += have > had; flats += !!(g.events & E_FLAT); flown += heli.on == H_HERE; lit += heli.lit;
+        for (int i = 0; i < NBARRELS; i++) { const Barrel *b = &barrels[i]; fell -= b->on == B_FALLS; CHECK(!b->on || (isfinite(b->x + b->y + b->z + b->vx + b->vz) && b->y > b->floor && fabsf(b->lat) < 60), "a barrel is nowhere"); }
+        dropped += fell < 0; blown += !!(g.events & E_BOOM); laid += have > had; flats += !!(g.events & E_FLAT); flown += heli.on == H_HERE; lit += heli.lit;
         if (heli.on) { int s = cars[heli.target].seg, r; float l, a; CHECK(isfinite(heli.x + heli.y + heli.z + heli.lx + heli.lz + heli.pitch + heli.roll), "helicopter is nowhere"); if (heli.on == H_HERE && heli.t > 12) CHECK(heli.y > ground_at(heli.x, heli.z, &s, &l, &a, &r, NULL) + 4 && hypotf(heli.x - cars[heli.target].x, heli.z - cars[heli.target].z) < 140, "helicopter lost him or hits the ground"); }
         if (g.heat > most) most = g.heat;
         lost += !!(g.events & E_COIN); int busy = 0;
@@ -71,7 +72,7 @@ static void chases(const char *name, int mode, int traffic, int laps, int stop) 
     printf("%-14s mode %d traffic %d%s: %.0f s, score %.0f, heat %.1f, chased %.0f s, tickets %d, lost them %d, stopped %d with %.0f s left%s\n", name, mode, traffic, stop ? " standing" : "", g.t, g.score, most, hot / 60.0f, cars[0].tickets, lost, g.stopped, g.left, g.busted ? ", caught" : "");
     for (int i = 0; i < 3; i++) listen();
     printf("%-14s said: laps %d, places %d, gaps %d, result %d, bends %d, police %d, loudspeaker %d, arrest %d\n", name, said(L_LAP2, L_RECORD), said(L_PLACE1, L_LEAD), said(L_BACK1, L_FARBACK), said(L_FIRST, L_TOPCOP), said(L_EASY, L_SLOW), said(L_UNIT, L_BLOCKALLOWED), said(L_HALT, L_LASTWARNING), said(L_ARREST, L_ARREST));
-    printf("%-14s so far: spikes %d, tyres %d, helicopter %d s, in its light %d s\n", name, laid, flats, flown / 60, lit / 60);
+    printf("%-14s so far: spikes %d, tyres %d, helicopter %d s, in its light %d s, barrels %d, blown up %d\n", name, laid, flats, flown / 60, lit / 60, dropped, blown);
     if (g.busted && mode != M_PATROL) CHECK(spoken[L_ARREST] == 1, "arrested without a word");
     if (hot) CHECK(spoken[L_UNIT] && spoken[L_HALT], "a chase without a word");
     if (mode == M_RACE && !stop) CHECK(spoken[L_FINAL] == (laps > 1) && said(L_EASY, L_HAIRPIN) > 2 && (g.busted || said(L_FIRST, L_LAST) == 1), "a race without words");
@@ -115,6 +116,17 @@ static void measure(const char *name, const Spec *s, float *hundred, float *stop
     CHECK(side[0] < 2 && side[3] > 1.5f, "%s: only the handbrake makes it drift", name);
     CHECK(fabsf(top / s->top - 1) < 0.04f, "%s: wrong top speed", name); CHECK(gears == most, "%s: not all gears", name); CHECK(*hundred > 2 && *hundred < 15, "%s: 0-100", name); CHECK(*stop > 20 && *stop < 65, "%s: brakes", name);
 }
+/* a barrel falls before one car and beside another */
+static void barrel(void) {
+    static const int model[NCAR], skin[NCAR]; g.mode = M_RACE; g.traffic = 0; g.police = 1; g.reverse = 0; g.laps = 9; game_start(specs, model, skin, 3); g.state = S_DRIVE;
+    int s = node_from(0, 1, 600), e = 0; float fastest = 0, up = 0; Input in = { .gas = 1 }; put_on_road(&cars[0], node_from(0, 1, 540), 0, 1); Car *c = &cars[0]; c->on = 1; c->vx = sinf(c->yaw) * 40; c->vz = cosf(c->yaw) * 40; c->vf = 40;
+    put_on_road(&cars[1], node_from(0, 1, 200), 0, 1); put_on_road(&cars[2], node_from(0, 1, 150), 0, 1);
+    barrels[0] = (Barrel){ .on = B_FALLS, .seg = s, .x = node[s].p[0], .y = node[s].p[1] + 8, .z = node[s].p[2], .vx = dirx[s] * 6, .vz = dirz[s] * 6 };
+    for (int i = 0; i < 200; i++) { g.events = 0; game_drive(&in, 1 / 60.0f); sane(); if (g.events & E_BOOM) { CHECK(!e, "blew up twice"); e = 1; } if (!e) fastest = c->vf; float l, a; int q = c->seg, r; up = fmaxf(up, c->y - ground_at(c->x, c->z, &q, &l, &a, &r, NULL)); }
+    CHECK(e && up > .3f && c->vf < fastest, "the barrel did nothing: %d, %.2f m up, %.1f after %.1f m/s", e, up, c->vf, fastest); CHECK(!barrels[0].on || barrels[0].on == B_BURNS, "still there");
+    barrels[0] = (Barrel){ .on = B_FALLS, .seg = s, .x = node[s].p[0], .y = node[s].p[1] + 8, .z = node[s].p[2] }; int t = 0; for (; t < 1200 && barrels[0].on; t++) { game_drive(&in, 1 / 60.0f); }
+    CHECK(t > 60 && t < 1200, "a barrel for ever");
+}
 /* one car straight over the spikes, one beside them, a patrol car over them */
 static void over_spikes(void) {
     static const int model[NCAR], skin[NCAR]; g.mode = M_RACE; g.traffic = 0; g.police = 1; g.reverse = 0; g.laps = 9; game_start(specs, model, skin, 3); g.state = S_DRIVE;
@@ -131,7 +143,7 @@ int main(int n, char **v) {
     for (int i = CIVIL; i < COP; i++) specs[i] = (Spec){ 1200, 40, 4, 0.9f, 4.2f, 1.8f };
     for (int i = COP; i < NCAR; i++) specs[i] = (Spec){ 1640, 80, 9.2f, 1.1f, 4.7f, 1.9f };
     float a, b_, c; measure("ordinary", &specs[0], &a, &b_, &c); int nc = 0;
-    over_spikes();
+    over_spikes(); barrel();
     for (int k = 1; k < n; k++) {
         uint32_t size; void *b = load(v[k], &size);
         if (!memcmp(b, "RLC3", 4)) {
@@ -161,6 +173,6 @@ int main(int n, char **v) {
         bends(trk->name); chases(trk->name, M_RACE, 2, 3, 0); chases(trk->name, M_RACE, 0, 9, 1); chases(trk->name, M_KNOCKOUT, 1, 9, 0); chases(trk->name, M_GETAWAY, 2, 3, 0); chases(trk->name, M_GETAWAY, 1, 2, 1); chases(trk->name, M_PATROL, 1, 9, 0);
         free(b);
     }
-    CHECK(laid > 5 && flats > 1 && flown > 1200 && lit > flown / 3, "spikes and helicopter hardly ever");
+    CHECK(dropped > 1, "no barrels"); CHECK(laid > 5 && flats > 1 && flown > 1200 && lit > flown / 3, "spikes and helicopter hardly ever");
     printf("ok\n");
 }

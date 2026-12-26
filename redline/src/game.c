@@ -210,6 +210,11 @@ void pilot(const Car *c, int way, float want, float may, int avoid, float *steer
         float d = (s->along - c->along) * way; if (d < -tracklen / 2) d += tracklen; if (d > tracklen / 2) d -= tracklen;
         if (d > -2 && d < 25 + v * 1.7f && fabsf(want - s->lat) < s->half + 1.6f) want = s->lat + (s->lat > 0 ? -1 : 1) * (s->half + 1.7f);
     }
+    if (avoid && c->role != R_CIVIL) for (int k = 0; k < NBARRELS; k++) {
+        const Barrel *b = &barrels[k]; if ((b->on != B_FALLS && b->on != B_ROLLS) || !(b->sees >> (c - cars) & 1)) continue;
+        float d = (b->along - c->along) * way; if (d < -tracklen / 2) d += tracklen; if (d > tracklen / 2) d -= tracklen;
+        if (d > -2 && d < 20 + v * 1.7f && fabsf(want - b->lat) < 3) want = b->lat + (b->lat > 0 ? -3.2f : 3.2f);
+    }
     want = clampf(want, -room, room);
     float tx = node[far].p[0] + dirz[far] * want, tz = node[far].p[2] - dirx[far] * want;
     float err = wrap(atan2f(tx - c->x, tz - c->z) - c->yaw), steer = clampf(err * (2.2f + v * 0.06f), -1, 1);

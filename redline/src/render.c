@@ -386,6 +386,16 @@ APART void draw_heli(void) {
     mat_load(&view);
 }
 
+APART void draw_barrels(void) {
+    const CarHead *h = models[HELI].h; int first = 1; if (!h || mirroring) return;
+    for (int i = 0; i < NBARRELS; i++) {
+        const Barrel *b = &barrels[i]; int in; if ((b->on != B_FALLS && b->on != B_ROLLS) || !(in = seen(b->x, b->y, b->z, 1))) continue;
+        float X[3], Y[3], Z[3], p[3] = { b->x, b->y, b->z }, l[3], e[3], to[3] = { cam[0] - p[0], cam[1] - p[1], cam[2] - p[2] }; if (first) header_to(PLAIN, &h_car[HELI]); first = 0;
+        axes(b->yaw, b->spin, b->on == B_FALLS ? b->age * 1.5f : 0, X, Y, Z); norm3(to); TURNED(l, sun); TURNED(e, to); place_matrix(X, Y, Z, p, 1 / 4096.0f); mesh(h, &h->mesh[4], l, e, 1, in > 1, 0);
+    }
+    if (!first) mat_load(&view);
+}
+
 /* ---------------------------------------------- sky, marks and smoke */
 static float horizon(void) { return 240 + F * D[1] / fmaxf(sqrtf(1 - D[1] * D[1]), 0.1f); }
 APART void sky(void) {
@@ -550,7 +560,7 @@ APART void draw_spikes(void) {
         const Spikes *s = &spikes[i]; float d = hypotf(s->x - cam[0], s->z - cam[2]); if (!s->on || d > 170) continue;
         const float rx = s->dz, rz = -s->dx, n = s->half / .19f; uint32_t c = lit_night ? d < 45 ? 0xffb0b0b4 : 0xff505058 : lit_time == D_DUSK || lit_rain ? 0xffb8aca8 : 0xffffffff;
         float away = (s->x - cam[0]) * s->dx + (s->z - cam[2]) * s->dz < 0 ? -1 : 1; int g_ = node_from(cars[0].seg, 1, 0), r_; float l_, a_, ey[2];
-        for (int k = 0; k < 2; k++) { float o = k ? s->half : -s->half; ey[k] = ground_at(s->x + rx * o, s->z + rz * o, &g_, &l_, &a_, &r_, NULL) + .03f; }
+        for (int k = 0; k < 2; k++) { float o = k ? s->half : -s->half; ey[k] = ground_at(s->x + rx * o, s->z + rz * o, &g_, &l_, &a_, &r_, NULL) + .03f + s->fall; }
         for (int up = 0; up < 2; up++) {
             TV t[4]; for (int k = 0; k < 4; k++) {
                 int far = k == 1 || k == 2, right = k > 1; float o = right ? s->half : -s->half, f = up ? 0 : (far ? .24f : -.24f) * away; project(PLAIN, s->x + rx * o + s->dx * f, ey[right] + (up && far ? .34f : 0), s->z + rz * o + s->dz * f, &t[k]);
@@ -561,7 +571,31 @@ APART void draw_spikes(void) {
         }
     }
     head(&h_glow_add); float on = fmodf(g.t, .5f) < .3f ? 1 : .35f;
-    for (int i = 0; i < NSPIKES; i++) if (spikes[i].on) for (int k = -1; k < 2; k += 2) { const Spikes *s = &spikes[i]; float x = s->x + s->dz * s->half * k, z = s->z - s->dx * s->half * k; sprite(x, s->y + .3f, z, .55f, (uint32_t)(230 * on) << 24 | 0xff3820); sprite(x, s->y + .3f, z, .12f, 0xffffd0c0); }
+    for (int i = 0; i < NSPIKES; i++) if (spikes[i].on) for (int k = -1; k < 2; k += 2) { const Spikes *s = &spikes[i]; float x = s->x + s->dz * s->half * k, z = s->z - s->dx * s->half * k; sprite(x, s->y + s->fall + .3f, z, .55f, (uint32_t)(230 * on) << 24 | 0xff3820); sprite(x, s->y + s->fall + .3f, z, .12f, 0xffffd0c0); }
+}
+/* the shadow under a barrel grows while it falls, with a red ring of light; then fire, sparks and smoke, all worked out from its age */
+APART void barrel_light(void) {
+    int any = 0; for (int i = 0; i < NBARRELS; i++) any |= barrels[i].on;
+    if (!any) return;
+    head(&h_glow);
+    for (int i = 0; i < NBARRELS; i++) {
+        const Barrel *b = &barrels[i];
+        if (b->on == B_FALLS || b->on == B_ROLLS) { float up = b->y - b->floor, r = .8f + fminf(up, 15) * .06f, q[4][3]; for (int k = 0; k < 4; k++) { q[k][0] = b->x + (k == 0 || k == 3 ? -r : r); q[k][1] = b->floor + .05f; q[k][2] = b->z + (k < 2 ? -r : r); } flat((const float (*)[3])q, (uint32_t)(230 - fminf(up, 15) * 8) << 24, .996f); }
+        else if (b->on == B_BURNS) for (int k = 0; k < 7; k++) {     /* the smoke comes a little later than the fire */
+            float t = b->age - .12f - k * .05f, a = k * 2.4f + i; if (t <= 0) continue;
+            float r = 1 + t * 2.4f, fade = 1 - t / 2.2f, o = .7f + t * 1.5f; if (fade > 0) sprite(b->x + sinf(a) * o, b->floor + .8f + t * (2 + k * .35f), b->z + cosf(a) * o, r, (uint32_t)(190 * fade * fminf(1, t * 6)) << 24 | (lit_night ? 0x141416 : 0x2c2a28));
+        }
+    }
+    head(&h_glow_add);
+    for (int i = 0; i < NBARRELS; i++) {
+        const Barrel *b = &barrels[i]; if (!b->on) continue;
+        if (b->on == B_FALLS) { float r = 1.6f + .5f * sinf(b->age * 18), q[4][3]; for (int k = 0; k < 4; k++) { q[k][0] = b->x + (k == 0 || k == 3 ? -r : r); q[k][1] = b->floor + .06f; q[k][2] = b->z + (k < 2 ? -r : r); } flat((const float (*)[3])q, 0xc0ff2010, .995f); }
+        if (b->on != B_BURNS) { sprite(b->x, b->y + .5f, b->z, .5f, fmodf(b->age, .3f) < .18f ? 0xffff3018 : 0x40ff3018); continue; }
+        float t = b->age, f = 1 - t / .85f; if (t < .16f) sprite(b->x, b->floor + 1, b->z, 6 - t * 14, (uint32_t)(255 * (1 - t / .16f)) << 24 | 0xfff4d8);
+        if (f > 0) { for (int k = 0; k < 6; k++) { float a = k * 1.9f + i, o = .4f + t * 3.2f; sprite(b->x + sinf(a) * o, b->floor + .7f + t * (1.5f + k * .9f), b->z + cosf(a) * o, 1 + t * 2.4f, (uint32_t)(255 * f) << 24 | (k & 1 ? 0xff7818 : 0xffb040)); }
+            float r = 7 + t * 5, q[4][3]; for (int k = 0; k < 4; k++) { q[k][0] = b->x + (k == 0 || k == 3 ? -r : r); q[k][1] = b->floor + .07f; q[k][2] = b->z + (k < 2 ? -r : r); } flat((const float (*)[3])q, (uint32_t)(200 * f) << 24 | 0xff9030, .996f); }
+        if (t < 1.3f) for (int k = 0; k < 12; k++) { float a = k * 2.39996f, v = 4 + k % 4 * 2.2f, y = .5f + (6 + k % 3 * 2) * t - 7 * t * t; if (y > 0) sprite(b->x + sinf(a) * v * t, b->floor + y, b->z + cosf(a) * v * t, .16f, (uint32_t)(255 * (1 - t / 1.3f)) << 24 | 0xffc860); }
+    }
 }
 /* the light of the helicopter: a cone in the air and a spot on the road; the disc of the rotor; red, green and white lamps */
 APART void heli_light(void) {
@@ -624,7 +658,7 @@ static void see_through(float dt) {
     skid_marks(); head(&h_glow);
     for (int i = 0; i < NCAR; i++) if (cars[i].on && models[i].h && seen(cars[i].x, cars[i].y, cars[i].z, 3)) shadow(&cars[i]);
     give(&shine); head(&h_glow);
-    draw_spikes(); head(&h_glow); smoke(); lamps(); heli_light(); if (lit_rain) rain(dt);
+    draw_spikes(); head(&h_glow); smoke(); lamps(); barrel_light(); heli_light(); if (lit_rain) rain(dt);
     lens(dt);
 }
 /* ------------------------------------------------------------ mirror */
@@ -698,6 +732,7 @@ void minimap(const TrackEntry *t, float x, float y, float size, int with) {
     for (int i = g.ncar - 1; i >= 0; i--) if (cars[i].on && !(g.mode == M_PATROL && cars[i].done && i)) dot(x + (cars[i].x - map0[0]) * maps * size / 2, y - (cars[i].z - map0[1]) * maps * size / 2, i ? 4 : 5.5f, i ? 0xff58c8ff : 0xffff3020);
     for (int i = COP; i < NCAR; i++) if (cars[i].on && cars[i].cop != C_WRECK && g.mode != M_PATROL) dot(x + (cars[i].x - map0[0]) * maps * size / 2, y - (cars[i].z - map0[1]) * maps * size / 2, 4, cars[i].siren > 0 ? fmodf(g.t, .4f) < .2f ? 0xffff3028 : 0xff3868ff : 0xff3050a0);
     for (int i = 0; i < NSPIKES; i++) if (spikes[i].on) dot(x + (spikes[i].x - map0[0]) * maps * size / 2, y - (spikes[i].z - map0[1]) * maps * size / 2, 3, 0xffffb830);
+    for (int i = 0; i < NBARRELS; i++) if (barrels[i].on == B_FALLS || barrels[i].on == B_ROLLS) dot(x + (barrels[i].x - map0[0]) * maps * size / 2, y - (barrels[i].z - map0[1]) * maps * size / 2, 4, 0xffff3020);
     if (heli.on) { float hx = x + (heli.x - map0[0]) * maps * size / 2, hy = y - (heli.z - map0[1]) * maps * size / 2, a = heli.t * 9, s = sinf(a) * 6, c = cosf(a) * 6; line(hx - s, hy - c, hx + s, hy + c, 2, 0xffffffff); line(hx - c, hy + s, hx + c, hy - s, 2, 0xffffffff); }
     float gx, gy, gz, w; if (ghost_at(cars[0].laptime, &gx, &gy, &gz, &w)) dot(x + (gx - map0[0]) * maps * size / 2, y - (gz - map0[1]) * maps * size / 2, 4, 0xc0ffffff);
 }
@@ -797,7 +832,7 @@ static void did(int k) { uint64_t t = timer_us_gettime64(); if (k >= 0) part[k] 
 static void show_cars(void) {
     for (int i = 0; i < NCAR; i++) { const Car *c = &cars[i]; if (c->on && !(i == 0 && (mirroring || ((g.view == V_BUMPER || g.view == V_COCKPIT) && !g.look)))) draw_car(i, c->x, c->y, c->z, c->yaw, c->pitch - clampf(c->gas * 0.012f - c->brake * 0.025f, -.03f, .03f) * (g.view != V_SHOW), c->roll + c->turn * c->vf * 0.0016f, c->spin, c->steer); }
     float x, y, z, w; if (!mirroring && g.mode == M_TRIAL && cars[0].lap && ghost_at(cars[0].laptime, &x, &y, &z, &w) && hypotf(x - cars[0].x, z - cars[0].z) > 4) draw_car(0, x, y, z, w, 0, 0, 0, 0);
-    draw_heli();
+    draw_heli(); draw_barrels();
 }
 void render_frame(void (*overlay)(void), float dt, int scene) {
     stat_quads = 0; scene = scene && trk; did(-1);
