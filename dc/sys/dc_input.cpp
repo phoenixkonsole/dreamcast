@@ -251,6 +251,7 @@ bool DC_ToggleRumble( bool toggle ) {
 // Two players: each keeps the socket the controller was found in, so pulling
 // one out does not give the other one's to its player.
 extern bool DC_CoopGame( void );
+extern int DC_PdaPlayer( void );
 static int			padPort[2] = { -1, -1 };
 
 // One push that fades away. strength: 0..1
@@ -351,6 +352,11 @@ int DC_NumControllers() {
 	return num;
 }
 
+// the one whose button the menu got; the keyboard belongs to the first
+int DC_MenuPlayer( unsigned button ) {
+	return ( padTwo.buttons & button ) && !( padNow.buttons & button ) ? 1 : 0;
+}
+
 bool DC_PadConnected( int player ) {
 	return player ? padTwo.connected : padNow.connected;
 }
@@ -368,11 +374,28 @@ void DC_SecondUsercmd( usercmd_t &cmd, int msec ) {
 	static idVec2 angles, look;		// pitch, yaw
 	ReadPad( padTwo, 1 );
 	dcPad_t pad = padTwo;
-	if ( dc_paused ) {
+	const int reader = DC_PdaPlayer();
+	if ( dc_paused || reader == 0 ) {
 		memset( &pad, 0, sizeof( pad ) );
 	}
 #ifndef DC_HOST_ANALYSIS
 	enum { LEFT = 1 << 16, RIGHT = 1 << 17 };
+	if ( reader == 1 ) {		// the stick moves the pointer of the PDA, A clicks
+		static float rest[2];
+		const int stick[2] = { pad.x, pad.y };
+		short *const to[2] = { &cmd.mx, &cmd.my };
+		for ( int i = 0; i < 2; i++ ) {
+			const float v = idMath::ClampFloat( 0.0f, 1.0f, ( abs( stick[i] ) * ( 1.0f / 127.0f ) - 0.15f ) / 0.85f );
+			rest[i] += ( stick[i] < 0 ? -1.0f : 1.0f ) * v * v * msec * 0.45f;
+			const int whole = (int)rest[i];
+			rest[i] -= whole;
+			*to[i] += whole;
+		}
+		if ( pad.buttons & CONT_A ) {
+			pad.right = 255;
+		}
+		pad.x = pad.y = 0;
+	}
 	unsigned now = pad.buttons | ( pad.left > 64 ? LEFT : 0 ) | ( pad.right > 64 ? RIGHT : 0 );
 #ifdef DC_FRAMESTATS
 	if ( g_coopWalk.GetInteger() ) {
@@ -408,7 +431,7 @@ void DC_SecondUsercmd( usercmd_t &cmd, int msec ) {
 	const bool shift = ( now & LEFT ) != 0;
 	int impulse = -1;
 	if ( pressed & CONT_DPAD_UP ) {
-		impulse = shift ? 19 : 11;		// to the partner, flashlight
+		impulse = shift ? 19 : 11;		// PDA, flashlight
 	} else if ( pressed & CONT_DPAD_LEFT ) {
 		impulse = shift ? 15 : 13;
 	} else if ( pressed & CONT_DPAD_RIGHT ) {

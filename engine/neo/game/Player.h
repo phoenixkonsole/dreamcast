@@ -360,6 +360,7 @@ public:
 							// two players on one console
 	idPlayer *				Partner( void ) const;
 	void					CopyObjective( const idPlayer *from );
+	void					Wait( void );
 	void					Revive( const idPlayer *beside );
 	void					JoinPartner( const idPlayer *beside );
 	void					FadeView( const idVec4 &color, int time );		// for a scene: of both players

@@ -2273,6 +2273,15 @@ void idPlayer::Revive( const idPlayer *beside ) {
 	}
 }
 
+// instead of Think while the partner reads the PDA: what the controller does
+// meanwhile must neither turn the view nor come in afterwards
+void idPlayer::Wait( void ) {
+	usercmd = gameLocal.usercmds[ entityNumber ];
+	oldButtons = usercmd.buttons;
+	oldFlags = usercmd.flags;
+	UpdateDeltaViewAngles( viewAngles );
+}
+
 void idPlayer::FadeView( const idVec4 &color, int time ) {
 	playerView.Fade( color, time );
 	if ( idPlayer *partner = Partner() ) {
@@ -5525,11 +5534,12 @@ idPlayer::TogglePDA
 */
 void idPlayer::TogglePDA( void ) {
 #ifdef ID_DREAMCAST_PORT
-	if ( !hud || gameLocal.Coop() ) {
-		return;		// not on half a screen
+	if ( !hud || ( Partner() && Partner()->objectiveSystemOpen ) ) {
+		return;		// it takes the whole screen, see DC_PdaPlayer
 	}
 	if ( objectiveSystem == NULL && !gameLocal.isMultiplayer && inventory.pdas.Num() > 0 && !objectiveSystemOpen ) {
 		objectiveSystem = uiManager->FindGui( "guis/pda.gui", true, false, true );
+		inventory.pdaOpened = false;		// UpdatePDAInfo has to set up its first page again
 	}
 #endif
 	if ( objectiveSystem == NULL ) {
@@ -5773,11 +5783,8 @@ void idPlayer::PerformImpulse( int impulse ) {
 			// when we're not in single player, IMPULSE_19 is used for showScores
 			// otherwise it opens the pda
 #ifdef ID_DREAMCAST_PORT
-			if ( gameLocal.Coop() ) {		// no PDA on half a screen: the way to the partner
-				if ( health > 0 && Partner()->health > 0 && !gameLocal.inCinematic && gameLocal.time > lastTeleFX + 3000 ) {
-					lastTeleFX = gameLocal.time;
-					JoinPartner( Partner() );
-				}
+			if ( gameLocal.Coop() && inventory.pdas.Num() == 0 && !objectiveSystemOpen ) {
+				ShowTip( spawnArgs.GetString( "text_infoTitle" ), spawnArgs.GetString( "text_noPDA" ), true );
 				break;
 			}
 #endif
@@ -5825,6 +5832,12 @@ bool idPlayer::HandleESC( void ) {
 	if ( gameLocal.inCinematic ) {
 		return SkipCinematic();
 	}
+#ifdef ID_DREAMCAST_PORT
+	if ( Partner() && Partner()->objectiveSystemOpen ) {
+		Partner()->TogglePDA();
+		return true;
+	}
+#endif
 
 	if ( objectiveSystemOpen ) {
 		TogglePDA();
@@ -6415,6 +6428,15 @@ idPlayer::Think
 Called every tic for each player
 ==============
 */
+#ifdef ID_DREAMCAST_PORT
+static int joinWanted = -1;
+
+// from the pause menu: the way to the partner, after a missed lift for example
+void DC_JoinPartner( int player ) {
+	joinWanted = player;
+}
+#endif
+
 void idPlayer::Think( void ) {
 	renderEntity_t *headRenderEnt;
 
@@ -6427,6 +6449,15 @@ void idPlayer::Think( void ) {
 		Local( int now ) : before( gameLocal.localClientNum ) { if ( gameLocal.Coop() ) gameLocal.localClientNum = now; }
 		~Local() { gameLocal.localClientNum = before; }
 	} local( entityNumber );
+#endif
+
+#ifdef ID_DREAMCAST_PORT
+	if ( joinWanted == entityNumber ) {
+		joinWanted = -1;
+		if ( Partner() && health > 0 && Partner()->health > 0 && !gameLocal.inCinematic ) {
+			JoinPartner( Partner() );
+		}
+	}
 #endif
 
 	// latch button actions
@@ -8814,8 +8845,20 @@ bool DC_CoopGame( void ) {
 	return gameLocal.GameState() == GAMESTATE_ACTIVE && gameLocal.Coop();
 }
 
+// Co-op: who reads the PDA, on the whole screen; -1: nobody. The world waits
+// meanwhile, as the other player sees nothing of it.
+int DC_PdaPlayer( void ) {
+	for ( int i = 0; gameLocal.Coop() && i < 2; i++ ) {
+		const idPlayer *p = static_cast<const idPlayer *>( gameLocal.entities[ i ] );
+		if ( p && p->objectiveSystemOpen ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 bool DC_TwoPlayers( void ) {
-	return gameLocal.GameState() == GAMESTATE_ACTIVE && gameLocal.Coop() && gameLocal.entities[ 1 ] && !gameLocal.GetCamera();
+	return gameLocal.GameState() == GAMESTATE_ACTIVE && gameLocal.Coop() && gameLocal.entities[ 1 ] && !gameLocal.GetCamera() && DC_PdaPlayer() < 0;
 }
 
 void DC_PlayerStatus( int num, int status[4] ) {

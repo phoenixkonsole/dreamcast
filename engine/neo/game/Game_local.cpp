@@ -2377,6 +2377,7 @@ The session knows only the first player. The second one comes from the second
 controller of the same console.
 ================
 */
+int DC_PdaPlayer( void );		// Player.cpp
 void DC_SecondUsercmd( usercmd_t &cmd, int msec );		// dc/sys/dc_input.cpp
 
 // With two players there is no time for 60 steps a second: 30 of twice the
@@ -2523,7 +2524,20 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 				}
 			} else {
 				num = 0;
+#ifdef ID_DREAMCAST_PORT
+				const int reader = DC_PdaPlayer();
+				const idEntity *weapon = reader < 0 ? NULL : static_cast<idPlayer *>( entities[ reader ] )->weapon.GetEntity();
+#endif
 				for( ent = activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
+#ifdef ID_DREAMCAST_PORT
+					if ( reader >= 0 && ent->entityNumber != reader && ent != weapon ) {
+						ent->GetPhysics()->UpdateTime( time );		// as in a cutscene
+						if ( ent->entityNumber == ( reader ^ 1 ) ) {
+							static_cast<idPlayer *>( ent )->Wait();
+						}
+						continue;
+					}
+#endif
 					ent->Think();
 					num++;
 				}
