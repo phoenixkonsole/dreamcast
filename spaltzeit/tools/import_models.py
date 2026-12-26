@@ -147,13 +147,13 @@ def below(z):
 
 # Kapitel 2, auf dem zweiten Blatt
 THINGS.update({
-    "tent": dict(file="080f7ff0", turn=0, scale=1, unit=1.2, origin=(0, 0, 0), size=512, gain=1.7, saturation=1.0, levels=(1000, 300), centre=True, drop=["pCylinder1"], place={"lambert2": (1, 0, 512)}),
-    "totem": dict(file="488f3ba0", turn=90, scale=1, unit=1.65, origin=(0, 0, 0), size=256, gain=2.0, saturation=1.0, levels=(900, 240), centre=True, edit=below(-.94), place={"Ground_material": (.02, 0, 10), "Statue_material": (1, 0, 512)}),
-    "face": dict(file="a0af6e81", turn=0, scale=.01, unit=.30, origin=(0, 0, 0), size=256, gain=1.5, saturation=1.0, levels=(700, 180), centre=True, place={"Material": (1, 0, 512)}),
-    "column": dict(file="c820670f", turn=0, scale=50, unit=.36, origin=(0, 0, 0), size=256, gain=1.6, saturation=.9, levels=(560, 150), centre=True, drop=["Object_3"],
+    "tent": dict(file="080f7ff0", turn=0, scale=1, unit=1.2, origin=(0, 0, 0), size=512, gain=1.7, saturation=1.0, levels=(1000, 300, 90), centre=True, drop=["pCylinder1"], place={"lambert2": (1, 0, 512)}),
+    "totem": dict(file="488f3ba0", turn=90, scale=1, unit=1.65, origin=(0, 0, 0), size=256, gain=2.0, saturation=1.0, levels=(900, 240, 70), centre=True, edit=below(-.94), place={"Ground_material": (.02, 0, 10), "Statue_material": (1, 0, 512)}),
+    "face": dict(file="a0af6e81", turn=0, scale=.01, unit=.30, origin=(0, 0, 0), size=256, gain=1.5, saturation=1.0, levels=(700, 180, 60), centre=True, place={"Material": (1, 0, 512)}),
+    "column": dict(file="c820670f", turn=0, scale=50, unit=.36, origin=(0, 0, 0), size=256, gain=1.6, saturation=.9, levels=(560, 150, 60), weld=.02, centre=True, drop=["Object_3"],
                    place={"fire_pillar_06lambert2.001": (.5, 256, 512), "stone_column": (.5, 0, 512)}),
-    "basket": dict(file="0783e48c", turn=0, scale=1, unit=.75, origin=(.15, -.25, 0), size=256, gain=1.7, saturation=1.0, levels=(420, 130), drop=["_02_", "_04_"], place={"Side": (.5, 0, 512), "Spiral": (.5, 256, 512)}),
-    "skulls": dict(file="11d46d32", turn=0, scale=.01, unit=1.15, origin=(0, 0, 0), size=256, gain=1.4, saturation=.9, levels=(420, 130), centre=True, place={"03_-_Default": (1, 0, 512)}),
+    "basket": dict(file="0783e48c", turn=0, scale=1, unit=.75, origin=(.15, -.25, 0), size=256, gain=1.7, saturation=1.0, levels=(420, 130, 50), weld=.03, drop=["_02_", "_04_"], place={"Side": (.5, 0, 512), "Spiral": (.5, 256, 512)}),
+    "skulls": dict(file="11d46d32", turn=0, scale=.01, unit=1.15, origin=(0, 0, 0), size=256, gain=1.4, saturation=.9, levels=(420, 130, 50), centre=True, place={"03_-_Default": (1, 0, 512)}),
     "logs": dict(file="fb573067", turn=0, scale=1, unit=.42, origin=(0, 0, 0), size=128, gain=1.7, saturation=1.0, levels=(150,), centre=True, place={"DefaultMaterial": (1, 0, 512)}),
     "headdress": dict(file="2d7c4e88", turn=0, scale=.1, unit=.20, origin=(0, 0, 0), size=256, gain=1.4, saturation=1.0, levels=(900, 240), drop=["Object_2"], axis=(1, 0, 0), place={"Skull": (1, 0, 512)}),
     "spear": dict(file="93114e93", turn=0, scale=1, unit=.48, origin=(0, 0, 0), size=128, gain=1.5, saturation=1.0, levels=(110, 40), axis=(-1, 0, 0), place={"Madera.001": (.5, 0, 512), "FIshtailLP": (.5, 256, 512)}),
@@ -756,6 +756,12 @@ def weapon(name):
             bm = bmesh.new()
             bm.from_mesh(q.data)
             cfg["edit"](bm)
+            bm.to_mesh(q.data)
+            bm.free()
+        if level and "weld" in cfg:                 # lose Flächen verbinden, sonst greift das Vereinfachen nicht
+            bm = bmesh.new()
+            bm.from_mesh(q.data)
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=cfg["weld"] * level / cfg["unit"])
             bm.to_mesh(q.data)
             bm.free()
         simplify(q, count, [0] * len(q.data.vertices))

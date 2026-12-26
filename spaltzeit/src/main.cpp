@@ -295,6 +295,7 @@ template <class F> void measure(const char *name, F advance) {
     }
     printf("[tour] %s cpu_us=%u max_us=%u bild_us=%u eckpunkte=%u verworfen=%u verdeckt=%u listen=%u/%u/%u\n", name, build / FRAMES, worst,
            unsigned((timer_us_gettime64() - begin) / FRAMES), vertices, dropped, gfx::stats.hidden, gfx::stats.list[0], gfx::stats.list[1], gfx::stats.list[2]);
+    printf("[tour] %s Pflanzen %u, Boden %u, Modelle %u, Himmel und Bauten %u, Figuren %u, Rest %u\n", name, gfx::stats.points[1], gfx::stats.points[2], gfx::stats.points[3], gfx::stats.points[4], gfx::stats.points[5], gfx::stats.points[6]);
     printf("[tour] bereit %s\n", name);
     for (int f = 0; f < 25; ++f) gfx::frame(game);
 }
@@ -422,6 +423,7 @@ const ValeStop VALE_STOPS[] = {
     {"treppe", valley::CLIMB, {240, 310}, 1.57f, .38f, 1, 0},
     {"rueckschau", valley::CLIMB, {240, 336}, -1.57f, -.22f, .5f, 0},
     {"hoherpriester", valley::PRIEST, {240, 342.5f}, 1.57f, .02f, 2.9f, 0},
+    {"wache", valley::PRIEST, {240, 341}, 1.57f, .02f, 6.5f, 0},
     {"spalt2", valley::RIFT_OPEN, {242, 344}, 1.72f, .10f, 1, 0},
     {"bogen", valley::SNEAK, {258, 217}, 1.62f, 0, 0, 0},
     {"gespannt", valley::SNEAK, {258, 217}, 1.62f, 0, 0, 0},
@@ -450,7 +452,7 @@ void visitVale() {
             game.me.hurt = 0;
         };
         hold();
-        for (int k = 0; k < int(s.wait * 30); ++k) { game.step(Input{}, 1 / 30.f); hold(); if (s.stage == valley::SNEAK && s.wait > 2) game.noise = 80; }
+        for (int k = 0; k < int(s.wait * 30); ++k) { game.step(Input{}, 1 / 30.f); hold(); if (s.stage == valley::SNEAK && s.wait > 2) game.noise = 80; if (s.wait > 6 && k == 90) game.foe[Game::HIGH].health = 390; }
         const bool still = s.wait == 0;
         if (still) {
             for (Soldier &w : game.squad) w.active = false;
@@ -549,7 +551,7 @@ int main() {
 #endif
     gfx::adapt = true;
     uint64_t last = timer_us_gettime64();
-    unsigned frames = 0, cpu = 0, worst = 0, logic = 0;
+    unsigned frames = 0, cpu = 0, worst = 0, logic = 0, most = 0, lost = 0;
     uint64_t since = last;
     for (;;) {
         uint64_t now = timer_us_gettime64();
@@ -582,9 +584,11 @@ int main() {
         gfx::frame(game);
         cpu += gfx::stats.buildUs;
         if (gfx::stats.buildUs > worst) worst = gfx::stats.buildUs;
+        if (unsigned(gfx::stats.vertices) > most) most = gfx::stats.vertices;
+        lost += gfx::stats.dropped;
         if (++frames == 300) {
-            printf("[spaltzeit] %u us je Bild, Zeichnen %u (max %u), Logik %u, %u Eckpunkte\n", unsigned((now - since) / 300), cpu / 300, worst, logic / 300, gfx::stats.vertices);
-            frames = cpu = worst = logic = 0;
+            printf("[spaltzeit] %u us je Bild, Zeichnen %u (max %u), Logik %u, höchstens %u Eckpunkte, %u verworfen\n", unsigned((now - since) / 300), cpu / 300, worst, logic / 300, most, lost);
+            most = lost = frames = cpu = worst = logic = 0;
             since = now;
         }
     }

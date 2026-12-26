@@ -470,7 +470,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     }
     static const char ids[24] = {};
     if (!m.ride && !m.pinned && flat(at, gfx::camera) < 40) ground(enemy ? static_cast<const void *>(&m) : &ids[int(m.who)], at, k, flatForward, {-s, c, 0}, sitting || lying ? .8f : .45f, .45f, m.fall * m.side * -1.3f);
-    const int level = far < (enemy ? 5 : 3.6f) * gfx::ease ? 0 : far < 12 * gfx::ease ? 1 : 2;
+    const int level = far < (native ? 4 : enemy ? 5 : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
     const bool ahead = gfx::inFront(at + Vec{0, 0, still ? .5f : .9f}, 1.6f);
     const int kin = int(reinterpret_cast<uintptr_t>(&m) / sizeof(Soldier) & 1);
     gfx::skin(high ? M_PRIEST : native ? Mat(M_WARRIOR + kin) : enemy ? M_ENEMY : m.who == RUIZ ? M_RUIZ : M_SOLDIER, model, enemy && far > 28 ? 3 : level, k.pose, light, ahead);
@@ -483,7 +483,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
         gfx::prop(gfx::P_RADIO, b.at({.02f, .62f, 0}), b.f * .9f + b.l * .43f, up, light);
     }
     if (native && far < 22) {                       // Kopfschmuck: Raptorschädel oder Federn
-        if (high) gfx::piece(far < 9 ? gfx::P_HEADDRESS : gfx::P_HEADDRESS_FAR, head.at({.035f, 0, .165f}), bend(head, 0, .12f).f * 1.02f, head.l * 1.25f, bend(head, 0, .12f).u * .95f, light);
+        if (high) gfx::piece(far < 5 * gfx::ease ? gfx::P_HEADDRESS : gfx::P_HEADDRESS_FAR, head.at({.035f, 0, .165f}), bend(head, 0, .12f).f * 1.02f, head.l * 1.25f, bend(head, 0, .12f).u * .95f, light);
         for (int n = high ? -3 : -kin; n <= (high ? 3 : kin); ++n) {
             const Vec x = unit(head.u * (high ? 1.f : .9f) - head.f * .55f + head.l * (n * (high ? .30f : .22f))), y = unit(cross(head.f, x));
             gfx::piece(gfx::P_FEATHER, head.at({-.085f, n * .022f, high ? .20f : .155f}) + x * (high ? .13f : .04f), x * (high ? 1.1f : .72f), cross(x, y) * .8f, y * (high ? 1.1f : .9f), light);

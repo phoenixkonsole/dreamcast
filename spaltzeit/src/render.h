@@ -23,8 +23,9 @@ void chapter();                         // nach dem Paket des Kapitels, die Kart
 void loading(const char *title, float done);
 void frame(const Game &g);
 enum Part { PREPARE, PLANTS, TERRAIN, MODELS, SKY, FIGURES, EFFECTS, SEND, PARTS };       // Abschnitte des Bildes für die Messung
-struct Stats { unsigned vertices, dropped, hidden, buildUs, waitUs, list[3], part[PARTS]; };
+struct Stats { unsigned vertices, dropped, hidden, buildUs, waitUs, list[3], part[PARTS], points[PARTS]; };
 extern Stats stats;
+extern const Soldier *closest;                          // nur dieser Krieger bekommt die feinste Stufe
 // Lastregelung: unter 1 wechseln Pflanzen und Figuren früher zur einfacheren
 // Stufe. In der Rundreise aus, damit Bilder und Messwerte vergleichbar bleiben.
 extern bool adapt;

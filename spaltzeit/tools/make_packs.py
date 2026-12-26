@@ -26,7 +26,7 @@ COMMON = """font.tab font.tex smoke.tex glow.tex rift.tex water.tex metal.tex ba
 SECOND = """things2.tex:things.tex shadow2.tex:shadow.tex stone.tex warrior.tex warrior2.tex priest.tex head_warrior_a.tex head_warrior_b.tex head_priest.tex
     warrior.skn priest.skn head_warrior_a.skn head_warrior_b.skn head_priest.skn valley.bin
     pyr_s.msh pyr_e.msh pyr_n.msh pyr_w.msh stairs0.msh stairs1.msh gate.msh pillar.msh
-    tent0.msh tent1.msh totem0.msh totem1.msh face0.msh face1.msh column0.msh column1.msh basket0.msh basket1.msh skulls0.msh skulls1.msh logs0.msh
+    tent0.msh tent1.msh tent2.msh totem0.msh totem1.msh totem2.msh face0.msh face1.msh face2.msh column0.msh column1.msh column2.msh basket0.msh basket1.msh basket2.msh skulls0.msh skulls1.msh skulls2.msh logs0.msh
     headdress0.msh headdress1.msh spear0.msh spear1.msh bow0.msh bow1.msh arrow0.msh arrow1.msh quiver0.msh feather0.msh bow_l.msh nock_r.msh
     bowshot.wav thunk.wav shout.wav chant.wav bolts.wav tearing.wav drums.wav""".split()
 BOTH = """longneck.tex longneck.skn boom.wav""".split()

@@ -15,6 +15,7 @@
 namespace gfx {
 Stats stats;
 bool adapt = false;
+const Soldier *closest;
 float ease = 1;
 bool culling = true;
 Vec camera;
@@ -43,6 +44,8 @@ uint8_t listOf[M_COUNT];
 
 // ---------------------------------------------------------------- Ausgabe
 
+constexpr int VERTEX_BUFFER = 1024 * 1024, HUD_SHARE = 1200;
+int budget = VERTEX_BUFFER / 32 - 64;                             // Eckpunkte für das Bild; ein Rest bleibt der Anzeige
 struct List {
     pvr_vertex_t *data;
     int used, capacity, mat;
@@ -50,7 +53,8 @@ struct List {
 
 pvr_vertex_t *room(Mat m, int n) {
     List &l = lists[listOf[m]];
-    if (l.used + n + 1 > l.capacity) { stats.dropped += n; return nullptr; }
+    // alle Listen zusammen müssen in den Eckpunktspeicher des Grafikchips passen
+    if (l.used + n + 1 > l.capacity || (culling && lists[0].used + lists[1].used + lists[2].used + n > budget)) { stats.dropped += n; return nullptr; }
     if (l.mat != m) { memcpy(&l.data[l.used++], &header[m], 32); l.mat = m; }
     pvr_vertex_t *v = l.data + l.used;
     l.used += n;
@@ -240,7 +244,7 @@ template <class T> T *own(size_t n) {
     return static_cast<T *>(p);
 }
 
-struct Mesh { const uint8_t *data; uint32_t parts; } palm, tree, fern, tuft, horsetail, boulder, wreck, props[P_COUNT], giant, broadleaf, shrub, logMesh, bamboo, huey[2], things[5][2], sites[valley::KINDS][2], pyramid[4], stairs[2], gate;
+struct Mesh { const uint8_t *data; uint32_t parts; } palm, tree, fern, tuft, horsetail, boulder, wreck, props[P_COUNT], giant, broadleaf, shrub, logMesh, bamboo, huey[2], things[5][2], sites[valley::KINDS][3], pyramid[4], stairs[2], gate;
 bool meshInside;                        // ganz im Bild: Prüfung je Fläche entfällt
 struct MeshPart { uint32_t texture, list, vertices, triangles; };       // oberstes Bit von `triangles`: Streifen, dann Zahl der Wörter
 struct MeshVertex { float x, y, z, u, v; uint32_t c; };
@@ -323,6 +327,12 @@ void drawStrips(Mat mat, const uint16_t *t, bool whole) {
                 continue;
             }
         }
+        int out = 15;                                   // ganz neben dem Bild?
+        for (int e = 0; e < n && out; ++e) {
+            const pvr_vertex_t &q = ready[t[e]];
+            out &= (q.x < 0) | (q.x > 640) << 1 | (q.y < 0) << 2 | (q.y > 480) << 3;
+        }
+        if (out) continue;
         if (pvr_vertex_t *o = room(mat, n)) copyStrip(o, t, n);
     }
 }
@@ -1261,15 +1271,16 @@ void drawValley(const Game &g) {
     drawPyramid();
     for (int k = 0; k < valley::SITE_COUNT; ++k) {
         const valley::Site &s = valley::SITES[k];
-        static constexpr struct { float big, near, reach; } size[] = {{3, 24, 150}, {2, 20, 130}, {.6f, 99, 70}, {.7f, 12, 60}, {1, 14, 110}, {.9f, 20, 110}, {.9f, 16, 80}, {2, 999, 150}};
+        // Größe, Grenzen der drei Stufen, Sichtweite
+        static constexpr struct { float big, near, mid, reach; } size[] = {{3, 13, 34, 150}, {2, 11, 28, 130}, {.6f, 999, 999, 70}, {.7f, 6, 16, 55}, {1, 8, 22, 100}, {.9f, 10, 24, 100}, {.9f, 8, 20, 70}, {2, 999, 999, 150}};
         const auto &q = size[s.kind];
         const float d = flat({s.x, s.y}, view.o), z = world.height(s.x, s.y);
         if (d > q.reach || !visible({s.x, s.y, z + q.big * .6f}, q.big)) continue;
         if (hidden({s.x, s.y, z}, q.big, q.big * 1.8f)) continue;
         // die Gesichter an der Treppe schauen dem Besucher entgegen
-        place(sites[s.kind][d > q.near && s.kind != valley::FIREPLACE && s.kind != valley::PILLAR], {s.x, s.y, z - .04f}, s.yaw, 1, uint32_t(256 * lightAt({s.x, s.y, z + 1})));
+        place(sites[s.kind][(d > q.near * ease) + (d > q.mid * ease)], {s.x, s.y, z - .04f}, s.yaw, 1, uint32_t(256 * lightAt({s.x, s.y, z + 1})));
+        loadMatrix(view);                                   // die nächste Prüfung rechnet wieder in Weltkoordinaten
         if (s.kind == valley::BASKET && !g.basket[k] && g.me.bow && d < 40) {
-            loadMatrix(view);
             for (int n = 0; n < 5; ++n) {                   // Pfeile ragen heraus
                 const Vec up = unit(Vec{.18f * sinf(n * 2.3f + k), .18f * cosf(n * 1.7f + k), 1}), l = unit(cross(up, {1, 0, 0}));
                 piece(P_ARROW_FAR, Vec{s.x + .05f * sinf(n * 3.f), s.y + .05f * cosf(n * 3.f), z + .62f}, up * -1, l, cross(up * -1, l), 1);
@@ -1277,7 +1288,6 @@ void drawValley(const Game &g) {
             billboard(M_GLOW, {s.x, s.y, z + .7f}, .55f + .1f * sinf(g.time * 4), 0x48ffe0a0);
         }
     }
-    loadMatrix(view);
     if (g.vale < valley::SNEAK && flat(valley::BOW, view.o) < 60) {     // der Bogen lehnt am Feuer
         const Vec at = Vec{valley::BOW.x, valley::BOW.y, world.height(valley::BOW.x, valley::BOW.y) + .56f};
         const Vec up = unit(Vec{.35f, .3f, 1}), f = unit(cross(up, {.6f, -.8f, 0}));
@@ -1821,8 +1831,15 @@ static uint64_t submit() {
 
 void frame(const Game &g) {
     uint64_t begin = timer_us_gettime64(), lap = begin;
-    auto mark = [&](Part p) { uint64_t t = timer_us_gettime64(); stats.part[p] = unsigned(t - lap); lap = t; };
+    int sum = 0;
+    auto mark = [&](Part p) {
+        const uint64_t t = timer_us_gettime64();
+        const int now = lists[0].used + lists[1].used + lists[2].used;
+        stats.part[p] = unsigned(t - lap); lap = t;
+        stats.points[p] = now - sum; sum = now;
+    };
     stats.dropped = stats.hidden = 0;
+    budget = VERTEX_BUFFER / 32 - 64 - HUD_SHARE;
     for (List &l : lists) { l.used = 0; l.mat = -1; }
     ++frameCount;
     setScene(g);
@@ -1899,6 +1916,9 @@ void frame(const Game &g) {
 
         mark(SKY);
         for (const Soldier &m : g.squad) if (m.active && (m.ride || flat(m.pos, view.o) < air.far)) drawSoldier(m, g.time, g.heli);
+        float least = 1e9f;
+        closest = nullptr;
+        for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < least) { least = flat(m.pos, view.o); closest = &m; }
         if (atNight || vale) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far) drawSoldier(m, g.time, g.heli);
 
         for (const Dino &d : g.dino) if ((bay || vale) && d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
@@ -1914,6 +1934,7 @@ void frame(const Game &g) {
         if (g.screen == Game::PLAY) {
             if (g.stage == night::FLY || g.stage == night::HIT) { if (atNight) drawGun(g); }
             else if (g.stage != night::FALL) { if (g.me.bow) drawBow(g); else drawRifle(g); }
+            budget += HUD_SHARE;
             hud(g);
         }
         if (g.screen == Game::TITLE) {
@@ -1939,7 +1960,7 @@ void frame(const Game &g) {
     stats.part[SEND] = unsigned(timer_us_gettime64() - ready);
     stats.buildUs = unsigned(built - begin + (timer_us_gettime64() - ready));
     stats.waitUs = unsigned(ready - built);
-    if (adapt) ease = clamp(ease + (stats.buildUs > 28000 ? -.05f : stats.buildUs < 23000 ? .01f : 0), .5f, 1);
+    if (adapt) ease = clamp(ease + (stats.buildUs > 28000 || stats.vertices > 28500 ? stats.vertices > 30500 ? -.15f : -.05f : stats.buildUs < 23000 && stats.vertices < 25500 ? .01f : 0), .5f, 1);
 }
 
 static const char *const TEXTURES[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "ruiz", "rifle", "billboard", "smoke", "glow", "rift", "font", "foliage2", "shadow", "enemy", "hands", "things", "m60", "ak", "fire", "stone", "warrior", "warrior2", "priest",
@@ -2042,13 +2063,13 @@ static void openMeshes() {
         {&broadleaf, "broadleaf.msh"},
         {&shrub, "shrub.msh"},
         {&logMesh, "log.msh"},
-        {&sites[valley::TENT][0], "tent0.msh"}, {&sites[valley::TENT][1], "tent1.msh"},
-        {&sites[valley::TOTEM][0], "totem0.msh"}, {&sites[valley::TOTEM][1], "totem1.msh"},
+        {&sites[valley::TENT][0], "tent0.msh"}, {&sites[valley::TENT][1], "tent1.msh"}, {&sites[valley::TENT][2], "tent2.msh"},
+        {&sites[valley::TOTEM][0], "totem0.msh"}, {&sites[valley::TOTEM][1], "totem1.msh"}, {&sites[valley::TOTEM][2], "totem2.msh"},
         {&sites[valley::FIREPLACE][0], "logs0.msh"},
-        {&sites[valley::BASKET][0], "basket0.msh"}, {&sites[valley::BASKET][1], "basket1.msh"},
-        {&sites[valley::COLUMN][0], "column0.msh"}, {&sites[valley::COLUMN][1], "column1.msh"},
-        {&sites[valley::FACESTONE][0], "face0.msh"}, {&sites[valley::FACESTONE][1], "face1.msh"},
-        {&sites[valley::SKULLS][0], "skulls0.msh"}, {&sites[valley::SKULLS][1], "skulls1.msh"},
+        {&sites[valley::BASKET][0], "basket0.msh"}, {&sites[valley::BASKET][1], "basket1.msh"}, {&sites[valley::BASKET][2], "basket2.msh"},
+        {&sites[valley::COLUMN][0], "column0.msh"}, {&sites[valley::COLUMN][1], "column1.msh"}, {&sites[valley::COLUMN][2], "column2.msh"},
+        {&sites[valley::FACESTONE][0], "face0.msh"}, {&sites[valley::FACESTONE][1], "face1.msh"}, {&sites[valley::FACESTONE][2], "face2.msh"},
+        {&sites[valley::SKULLS][0], "skulls0.msh"}, {&sites[valley::SKULLS][1], "skulls1.msh"}, {&sites[valley::SKULLS][2], "skulls2.msh"},
         {&sites[valley::PILLAR][0], "pillar.msh"},
         {&pyramid[0], "pyr_s.msh"}, {&pyramid[1], "pyr_e.msh"}, {&pyramid[2], "pyr_n.msh"}, {&pyramid[3], "pyr_w.msh"},
         {&stairs[0], "stairs0.msh"}, {&stairs[1], "stairs1.msh"}, {&gate, "gate.msh"},
@@ -2074,7 +2095,7 @@ bool init() {
     params.opb_sizes[0] = PVR_BINSIZE_32;
     params.opb_sizes[2] = PVR_BINSIZE_32;
     params.opb_sizes[4] = PVR_BINSIZE_32;
-    params.vertex_buf_size = 1024 * 1024;
+    params.vertex_buf_size = VERTEX_BUFFER;
     params.opb_overflow_count = 3;
     if (pvr_init(&params) < 0) return false;
     pvr_set_bg_color(0, 0, 0);
@@ -2095,7 +2116,7 @@ bool init() {
         pvr_poly_compile(&castHeader[half][set][k], &c);
         }
     }
-    static const int capacity[3] = {30000, 9000, 9000};
+    static const int capacity[3] = {34000, 9000, 9000};
     for (int k = 0; k < 3; ++k) {
         lists[k].data = static_cast<pvr_vertex_t *>(aligned_alloc(32, capacity[k] * 32));
         lists[k].capacity = capacity[k];
