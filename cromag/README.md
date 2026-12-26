@@ -48,9 +48,12 @@ Speichers nicht nachbildet.
 
 - Alle 17 Strecken und Arenen laden und laufen mit vier Spielern. Ein ganzes Rennen über drei Runden mit vier
   Autopiloten lief bis zur Siegerwertung durch.
-- Bildrate in Flycast: allein und zu zweit meist 55 bis 60, zu dritt etwa ebenso (beides auf der Wüstenstrecke
-  gemessen), zu viert je nach Strecke im Mittel 45 bis 60, bei viel
-  Betrieb auch unter 40 Bilder pro Sekunde.
+- Bildrate in Flycast: allein bis zu dritt durchgehend 60 (auf der Wüstenstrecke gemessen), zu viert auf 13 der 17
+  Strecken und Arenen fast durchgehend 60. In Wüste, Dschungel, Gletscher und Kreta wechselt das Spiel zu viert im
+  Rennen auf gleichmäßige 30.
+- Die Bilder kommen im festen Takt des Bildschirms (`keep_pace` in `sys/gl.c`). Wird es knapp, sinken zuerst die
+  Einzelheiten in der Ferne. Reicht das nicht, gilt für den Rest des Rennens jeder zweite Takt, zurück geht es
+  höchstens einmal.
 - Zu dritt und zu viert ist die Sicht etwas kürzer, ferner Boden gröber und Rauch sparsamer. Modelle, die im
   Bild klein sind, zeichnet das Spiel in einfacheren Fassungen, die der Creator anlegt (`creator/simpler.py`). Der Grafikchip kann je Bild
   nur eine feste Menge Dreiecke speichern. Reicht sie nicht, kommt die Sichtgrenze näher.

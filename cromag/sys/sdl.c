@@ -121,7 +121,9 @@ void SDL_GL_SwapWindow(SDL_Window *w) {
         pvr_stats_t s; pvr_get_stats(&s); struct mallinfo mi = mallinfo(); (void)idle_last;
         printf("CM fps %d.%d tris %d pt %d tr %d lost %d ta %lu/%lu <%d far %d render %lu us vram %lu ram used %d\n", (int)(n * 1000000ull / (now - last)), (int)(n * 10000000ull / (now - last) % 10), most, dc_stats.pt / 1024, dc_stats.tr / 1024,
                dc_stats.lost, (unsigned long)dc_stats.chip / 1024, (unsigned long)dc_stats.lists / 1024, dc_stats.spent / 1024, dc_stats.far, (unsigned long)(s.rnd_last_time / 1000), (unsigned long)pvr_mem_available() / 1024, mi.uordblks / 1024);
+#if CM_STATS > 1
         { extern void dc_check_textures(void); static int c; if (++c % 3 == 0) dc_check_textures(); }
+#endif
         last = now; n = most = 0; dc_stats.lost = dc_stats.chip = dc_stats.lists = dc_stats.spent = dc_stats.far = 0;
     }
 #endif

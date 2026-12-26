@@ -82,9 +82,40 @@ static void count_all(void) {               /* blocks of 32, 16 and 16 words, th
  * chip_used is never less than what it really takes: strips of six at most, 24 bytes a point, 12 for each strip.
  * Before it gets that far split screens see less far, dc_far. */
 #define CHIP_MAX (1100 * 1024)
+/* An even pace. A picture is given to the chip just after its vertical blank, not as soon as it is ready, so it appears
+ * at the next one whether it took long or not: what comes a few milliseconds late still makes it. If the work does not
+ * fit, less detail in the distance comes first (quality 1 to 0), then every second blank: 30 even pictures look
+ * smoother than 40 to 55 uneven ones. */
+static struct { int every, due, steps, age, easy, changes; float quality, missed, load; uint64_t from; } pace = { .every = 1, .steps = 1, .quality = 1 };
+static volatile int blanks;
+static void on_blank(uint32_t code, void *data) { (void)code; (void)data; blanks++; genwait_wake_all((void *)&blanks); }
+float DC_FrameSeconds(void) { return pace.steps / 59.94f; }        /* the time from the picture before to this one, as seen on the screen */
+static void keep_pace(void) {
+    const int work = timer_us_gettime64() - pace.from; const float load = work / (16683.0f * pace.every);
+    const int want = pace.due + pace.every;
+    int now = blanks;
+    if (now - want > 20) {                              /* loading: start afresh */
+        pace.every = 1; pace.quality = 1; pace.missed = pace.load = 0; pace.steps = 1; pace.due = now; pace.age = pace.easy = pace.changes = 0; return;
+    }
+    while (blanks < want) { irq_disable_scoped(); if (blanks < want) genwait_wait((void *)&blanks, "pace", 50); }
+    now = blanks;
+    const bool late = now > want;
+    pace.steps = now - pace.due; pace.due = now;
+    pace.load += (load - pace.load) * 0.1f;
+    if (load > 1.0f || late) pace.quality -= 0.05f; else if (pace.load > 0.92f) pace.quality -= 0.01f; else if (pace.load < 0.84f) pace.quality += 0.005f;
+    pace.quality = pace.quality < 0 ? 0 : pace.quality > 1 ? 1 : pace.quality;
+    pace.missed = pace.missed * 0.985f + late;
+    /* going back and forth would look uneven again, so there is one way back in a race. The flight over the track before
+     * the start doesn't count. */
+    if (++pace.age < 480) { pace.missed = 0; return; }
+    pace.easy = pace.every == 2 && pace.load < 0.45f ? pace.easy + 1 : 0;
+    if (pace.every == 1 ? pace.missed > 7 && pace.quality < 0.3f : pace.easy > 200 && pace.changes < 2) {
+        pace.every ^= 3; pace.changes++; pace.missed = pace.easy = 0; pace.quality = pace.every == 1 ? 0.5f : 1; pace.load = pace.every == 1 ? 0.9f : 0.6f;
+    }
+}
 static int chip_used; static float dc_far = 1;
 static inline void spend(int points, int strips) { chip_used += 34 * points - 18 * strips + (points ? 32 : 0); }
-float DC_ViewScale(void) { return dc_far; }
+float DC_ViewScale(void) { return dc_far * (0.65f + 0.35f * pace.quality); }
 /* Everything is written through the store queues or into memory in the same way, start to start + 32 and so on.
  * The queues for the chip repeat every 32 bytes, all their addresses lead to its input. */
 #define QUEUE ((uint32_t *)0xe0000000)
@@ -563,7 +594,7 @@ float DC_AllowedError(float reach) {    /* how far the points of a mesh may be o
     const float *m = cur(0), *p = cur(1);
     if (p[11] == 0) return 0;                           /* flat pictures and menus */
     float scale = sqrtf(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]), far = -m[14] - reach * scale;
-    return far > 0 ? DETAIL * far / (scale * p[5] * vh * 0.5f) : 0;
+    return far > 0 ? DETAIL * (2.5f - 1.5f * pace.quality) * far / (scale * p[5] * vh * 0.5f) : 0;
 }
 void glDrawElements(GLenum m, int count, GLenum points, const void *ix) {       /* always triangles with short indices, the type says how many points */
     (void)m;
@@ -760,7 +791,7 @@ void glClearColor(float r, float g, float b, float a) { (void)a; bg[0] = r; bg[1
 void glClear(GLbitfield b) {
     (void)b;
     if (in_scene) return;
-    pvr_wait_ready();
+    pvr_wait_ready(); pace.from = timer_us_gettime64();
     pvr_set_bg_color(bg[0], bg[1], bg[2]);
     pvr_scene_begin(); pvr_list_begin(PVR_LIST_OP_POLY);
     ptpos = ptbuf; trpos = trbuf; have[0] = have[1] = have[2] = false; clip_have[0] = clip_have[1] = clip_have[2] = -1; phase = 0; in_scene = true;
@@ -770,7 +801,9 @@ void dc_gl_swap(void) {
     if (!in_scene) return;
     pvr_list_finish();
     pvr_list_begin(PVR_LIST_PT_POLY); if (ptpos > ptbuf) pvr_prim(ptbuf, ptpos - ptbuf); pvr_list_finish();
-    pvr_list_begin(PVR_LIST_TR_POLY); if (trpos > trbuf) pvr_prim(trbuf, trpos - trbuf); pvr_list_finish();
+    pvr_list_begin(PVR_LIST_TR_POLY); if (trpos > trbuf) pvr_prim(trbuf, trpos - trbuf);
+    keep_pace();
+    pvr_list_finish();                                  /* the last list: the chip begins to draw */
     pvr_scene_finish(); in_scene = false;
     if (chip_used > CHIP_MAX * 7 / 8) dc_far = dc_far > 0.5f ? dc_far * 0.94f : 0.5f;
     else if (chip_used < CHIP_MAX * 3 / 4 && dc_far < 1) dc_far = dc_far < 0.99f ? dc_far + 0.01f : 1;
@@ -782,12 +815,15 @@ void dc_gl_swap(void) {
 #if CM_STATS > 1
     count_all();
 #endif
+#ifdef CM_STATS
+    { static int n, h[8], half; h[pace.steps > 7 ? 7 : pace.steps]++; half += pace.every == 2; if (++n % 300 == 0) { printf("GAPS"); for (int i = 0; i < 8; i++) printf(" %d", h[i]); printf(" of these at 30: %d quality %d load %d\n", half, (int)(pace.quality * 100), (int)(pace.load * 100)); memset(h, 0, sizeof h); half = 0; } }
+#endif
     dc_stats.pt = ptpos - ptbuf; dc_stats.tr = trpos - trbuf;
 }
 void dc_gl_init(void) {
     pvr_init_params_t p = { .opb_sizes = { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 },
         .vertex_buf_size = CHIP_MAX, .autosort_disabled = 1, .opb_overflow_count = 1 };
-    pvr_init(&p);
+    pvr_init(&p); vblank_handler_add(on_blank, NULL);
     for (int i = 0; i < MAXV; i++) { tv[i].cmd = PVR_CMD_VERTEX; tv[i].c2 = 0; }
     pvr_set_zclip(FAR_Z / 100);                         /* the plane behind everything */
     PVR_SET(PVR_PT_ALPHA_REF, 0x60);

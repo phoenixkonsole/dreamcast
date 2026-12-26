@@ -1689,6 +1689,19 @@ index e321745..1a07fa5 100644
  		InitPlayerInfo_Game();
  
  		if (gCommandLine.car)
+diff --git a/Source/System/Misc.c b/Source/System/Misc.c
+index 87b7497..0cc8d00 100644
+--- a/Source/System/Misc.c
++++ b/Source/System/Misc.c
+@@ -394,7 +394,7 @@ unsigned long deltaTime;
+ 	Microseconds(&currTime);
+ 	deltaTime = currTime.lo - time.lo;
+ 
+-	gFramesPerSecond = 1000000.0f / deltaTime;
++	gFramesPerSecond = 1.0f / DC_FrameSeconds();			// DREAMCAST: in steps of the screen, see keep_pace
+ 
+ 	if (gFramesPerSecond < DEFAULT_FPS)			// (avoid divide by 0's later)
+ 		gFramesPerSecond = DEFAULT_FPS;
 diff --git a/Source/System/Objects.c b/Source/System/Objects.c
 index 7d4771f..b3565d6 100644
 --- a/Source/System/Objects.c
