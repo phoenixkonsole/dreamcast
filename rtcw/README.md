@@ -23,6 +23,9 @@ Noch offen:
 - **Auf echter Hardware nicht ausprobiert.**
 - Meist 20 bis 45 ms je Bild, einzelne über 60 ms, direkt nach dem Laden mehr. Flycast rechnet nicht
   taktgenau, die Konsole kann langsamer sein.
+- Ein Level laden dauert mit nachgeahmtem Laufwerk (siehe unten) etwa 50
+  Sekunden. Taucht eine Figur zum ersten Mal auf, kann das Bild bis zu 0,3
+  Sekunden stehen, am Anfang von `cutscene1` 0,8.
 - Kein kompletter Durchlauf: Die Übergänge zwischen den Teilen sind einzeln
   geprüft, dazwischen wurde der Spieler versetzt.
 - Der Ton ist nur gemessen, nicht angehört.
