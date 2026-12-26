@@ -224,7 +224,10 @@ class App(tk.Tk):
             put(("error", str(e)))
         except Exception as e:
             put(("line", traceback.format_exc()))
-            put(("error", tr("Unexpected error: {}", e)))
+            text = tr("Unexpected error: {}", e)
+            if work == self.work:
+                text += "\n" + tr("Please send the file {} from the output folder.", build.LOG)
+            put(("error", text))
 
     def poll(self):
         while not self.messages.empty():
