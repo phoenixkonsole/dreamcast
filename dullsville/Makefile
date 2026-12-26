@@ -1,9 +1,9 @@
 # Dullsville Drift for the Dreamcast
 #   source $KOS_BASE/environ.sh && make        -> ../build/dullsville/dullsville.cdi and .gdi
 #   make test                                  -> the simulation on this PC, needs no KallistiOS
-B    := ../build/dullsville$(if $(TOUR),-tour)
+B    := ../build/dullsville$(if $(TOUR),-tour)$(if $(LAPS),-laps)
 OBJ  := $(addprefix $(B)/,game.o city.o intro.o render.o main.o)
-CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -MMD -MP -I$(B)/data $(if $(TOUR),-DDD_TOUR)
+CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -MMD -MP -I$(B)/data $(if $(TOUR),-DDD_TOUR) $(if $(LAPS),-DDD_LAPS)
 
 all: $(B)/dullsville.cdi
 

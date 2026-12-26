@@ -55,7 +55,7 @@ static float tour(const char *name, const float (*p)[2], int n, float speed, flo
 }
 int main(int argc, char **argv) {
     /* sim_test [SEED [PART]]: part 1 sights and title, 2 events, 3 police, workshops, saving, wild inputs,
-       4 every race of the map, 5 more players; 0 all */
+       4 every race of the map, 5 more players, 6 strange things and what is heard; 0 all */
     int part = argc > 2 ? atoi(argv[2]) : 0;
 #define PART(n) (!part || part == (n))
     Input in; memset(&in, 0, sizeof in);
@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
             game_title(); in.down = 1; for (f = 0; f < 20 && g.menu != e; f++) game_frame(&in, DT);
             in = no; in.a = 1; game_frame(&in, DT); in = no; CHECK(g.state == S_INTRO && intro.scene == (e == 3 ? IN_PICK : IN_HALL));
         }
-        static const int fits[NMODE] = { MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL, MU_TIME, MU_SPRINT, MU_CHASE };
+        static const int fits[NMODE] = { MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL, MU_DRIFT, MU_DRAG, MU_STUNT };
         g.radio = 0; g.heat = 0; game_title(); CHECK(song_wanted() == MU_TITLE);
         for (int m = 0; m < NMODE; m++) { game_start(m); g.heat = 0; CHECK(song_wanted() == fits[m]); }
         game_start(G_FREE); g.heat = 1; CHECK(song_wanted() == MU_CHASE); g.heat = 0; CHECK(song_wanted() == MU_FREE);
@@ -156,6 +156,7 @@ int main(int argc, char **argv) {
         in.radio = -1; game_frame(&in, DT); in = no; CHECK(g.radio == NSONG + 1);
         Save s; g.seen = 1; g.radio = 7; game_save(&s); g.radio = 0; g.seen = 0; CHECK(game_load(&s) && g.radio == 7 && g.seen == 1);
         g.radio = 0; g.seen = 0; g.lang = FR; game_save(&s); CHECK(s.lang == FR && game_load(&s) && g.lang == FR && !g.radio && !g.seen);      /* as before the radio */
+        g.radio = NSONG + 1; game_save(&s); g.radio = 0; CHECK(game_load(&s) && g.radio == NSONG + 1); g.radio = 0;
         g.radio = 99; game_save(&s); g.radio = 0; CHECK(!game_load(&s) && !g.radio);
         g.lang = EN; game_init();
     }
@@ -187,7 +188,7 @@ int main(int argc, char **argv) {
         int kinds[NOBJ] = { 0 }; for (int i = 0; i < nprop; i++) kinds[props[i].kind]++;
         for (int i = 0; i < NOBJ; i++) { printf("%d ", kinds[i]); CHECK(kinds[i] > 0); }
         printf("= %d things\n", nprop);
-        game_start(G_FREE); g.autopilot = 0; memset(&in, 0, sizeof in); Car *p = &cars[0];
+        game_start(G_FREE); weird.wait = 1e9f; g.autopilot = 0; memset(&in, 0, sizeof in); Car *p = &cars[0];
         p->x = 5 * CELL + 4; p->z = 3 * CELL + 50; p->yaw = 0; p->y = ground(p->x, p->z); p->wreck = 0; p->vx = p->vz = 0; g.heat = 3; g.score = 9000;
         int f = 0; for (; f < 60 * 60 && g.heat > 0; f++) { game_frame(&in, DT); check(); }
         printf("standing still with 3 stars: fined after %.1f s, score %d\n", f / 60.0, g.score); CHECK(g.heat == 0 && g.score >= 7500 && g.score <= 8000 && f < 60 * 45);     /* a clumsy officer may add 500 */
@@ -260,6 +261,40 @@ int main(int argc, char **argv) {
             int seen = 0; for (int k = 0; k <= NRIVAL; k++) if (cars[k].kind) { CHECK(!(seen >> cars[k].place & 1)); seen |= 1 << cars[k].place; }
         }
         game_title(); CHECK(g.nh == 1); memset(pads, 0, sizeof pads); memset(&in, 0, sizeof in); game_init();
+    }
+    if (PART(6)) { /* strange things: each can be won, each ends, nobody is left in the air */
+        static const char *const name[NWEIRD] = { "", "saucers", "newt", "sloth", "zombies" }; int won[NWEIRD] = { 0 }, lost[NWEIRD] = { 0 }, first = 0;
+        memset(&in, 0, sizeof in); game_init(); g.autopilot = 0; game_start(G_FREE); while (!weird.kind && first < 60 * 120) { game_frame(&in, DT); check(); first++; } printf("the first one comes after %.0f s\n", first / 60.0); CHECK(first > 60 * 30 && first < 60 * 70);
+        /* ordered on the map */
+        game_title(); in.down = 1; game_frame(&in, DT); in.down = 0; in.a = 1; game_frame(&in, DT); in.a = 0; CHECK(g.state == S_MAP); in.x = 1; game_frame(&in, DT); in.x = 0; CHECK(g.state == S_PLAY && g.mode == G_FREE && (weird.kind || weird.wait < 5));
+        for (int k = 1; k < NWEIRD; k++) for (int r = 0; r < 16; r++) for (int skill = 0; skill < 2; skill++) {
+            game_title(); g.autopilot = 0; game_start(G_FREE); g.heat = 0; memset(&in, 0, sizeof in); Car *p = &cars[0]; p->wreck = 0;
+            for (int t = 0; t < 40 && !weird.kind; t++) { int f = 0; if (t) { g.autopilot = 1; for (; f < 200; f++) game_frame(&in, DT); g.autopilot = 0; } p->wreck = 0; if (t > 9) { p->x = 4 * CELL; p->z = 2 * CELL + 40; p->y = groundy(p->x, p->z, street_y(p->x, p->z) + 1); p->vx = p->vz = p->vf = 0; }        /* no high-rises out here: downtown */
+                weird_start(k); if (!weird.kind) CHECK(k == W_SLOTH && weird.wait > 0 && weird.wait < 5); }
+            CHECK(weird.kind == k); int f = 0, wild = 0, m = 0, best = 0, wrecked = 0; uint32_t ev = 0; float grab = 0;
+            for (; weird.kind && f < 60 * 120; f++) {
+                float x = p->x, z = p->z; int on = weird_where(&x, &z); float d = hypotf(x - p->x, z - p->z);
+                if (skill && k == W_SLOTH) { p->safe = 1; p->x += 0.3f * sinf(f * 0.05f); }               /* hard to hit */
+                else if (skill && on && p->wreck <= 0) {                                                  /* the bot is allowed to fly there, but has to hit it properly */
+                    if (k == W_NEWT && weird.n.sink <= 0 && weird.n.hurt <= 0) { const float *o = weird.n.foot[f / 90 & 3]; if (f % 90 == 0) { float a = weird.n.yaw + (f / 90 & 1 ? 1.5f : -1.5f); p->x = o[0] + 9 * sinf(a); p->z = o[2] + 9 * cosf(a); } p->yaw = atan2f(o[0] - p->x, o[2] - p->z); p->y = street_y(p->x, p->z); p->vx = 32 * sinf(p->yaw); p->vz = 32 * cosf(p->yaw); p->vf = 32; }
+                    if (k == W_UFO) for (int i = 0; i < NSAUCER; i++) if (weird.s[i].beam > 0.5f) { const Saucer *s = &weird.s[i]; p->x = s->x + 3; p->z = s->z; p->y = groundy(p->x, p->z, street_y(p->x, p->z) + 1); p->yaw = 0; p->vx = 0; p->vz = 15; p->vf = 15; }
+                    if (k == W_ZOMBIE && f % 40 == 0) { p->x = x - 6; p->z = z; p->y = groundy(p->x, p->z, street_y(p->x, p->z) + 1); p->yaw = PI / 2; p->vz = 0; p->vx = 14; p->vf = 14; }
+                }
+                g.heat = 0; int was = p->wreck > 0, st = weird.count; game_frame(&in, DT); ev |= g.events; if (skill == 0) check(); (void)d; (void)wild; best = weird.kind ? weird.count : best; m |= g.nnoise > 0; wrecked += !was && p->wreck > 0; grab = fmaxf(grab, weird.grab); CHECK(weird.count >= st || !weird.kind);
+                CHECK(g.nnoise <= NNOISE); for (int i = 0; i < g.nnoise; i++) { float v, q; hear(g.noise[i].x, g.noise[i].z, 40, &v, &q); CHECK(v >= 0 && v <= 1 && q >= -1 && q <= 1); }
+                engines(DT); for (int i = 0; i < NVOICE; i++) { CHECK(voices[i].vol >= -0.01f && voices[i].vol < 1.2f && isfinite(voices[i].rate) && fabsf(voices[i].pan) <= 1); if (voices[i].car) for (int j = 0; j < i; j++) CHECK(voices[i].car != voices[j].car); }
+                for (int i = 0; i < NPED; i++) CHECK(!peds[i].state || (isfinite(peds[i].x) && isfinite(peds[i].y) && peds[i].y < 160));
+            }
+            CHECK(!weird.kind && f < 60 * 100); if (ev & E_WIN) won[k]++; else lost[k]++;
+            if (r < 2) printf("%s, %s: %s after %.0f s, count %d, taken %d, wrecked %d, grab %.1f\n", name[k], skill ? "bot" : "standing still", ev & E_WIN ? "won" : "lost", f / 60.0, best, weird.taken, wrecked, (double)grab);
+            for (int i = 0; i < 300; i++) { game_frame(&in, DT); if (!skill) check(); } for (int i = 0; i < NPED; i++) CHECK(peds[i].state != PD_ZOMBIE && peds[i].state != PD_BEAM && peds[i].state != PD_DROP);
+        }
+        for (int k = 1; k < NWEIRD; k++) { printf("%s: won %d, lost %d\n", name[k], won[k], lost[k]); CHECK(won[k] >= 8); }
+        /* what is on the right is heard on the right, what comes near gets louder */
+        game_start(G_FREE); weird.wait = 1e9f; for (int f = 0; f < 120; f++) game_frame(&in, DT);
+        float yaw = g.camyaw, v1, v2, q; hear(cars[0].x + 30 * cosf(yaw), cars[0].z - 30 * sinf(yaw), 40, &v1, &q); CHECK(q > 0.6f); hear(cars[0].x - 30 * cosf(yaw), cars[0].z + 30 * sinf(yaw), 40, &v2, &q); CHECK(q < -0.6f && fabsf(v1 - v2) < 0.01f); hear(cars[0].x, cars[0].z + 90, 40, &v2, &q); CHECK(v2 < v1);
+        g.autopilot = 1; event_start(0); int heard = 0; for (int f = 0; f < 60 * 30; f++) { game_frame(&in, DT); engines(DT); int n = 0; for (int i = 0; i < NVOICE; i++) n += voices[i].car > 0 && voices[i].vol > 0.1f; heard = n > heard ? n : heard; } printf("engines of others heard at once: %d\n", heard); CHECK(heard >= 3);
+        g.autopilot = 0; g.heat = 0; memset(&in, 0, sizeof in); game_init();
     }
     int ok = 0;
     for (int r = 0; r < (PART(2) ? 8 : 0); r++) {

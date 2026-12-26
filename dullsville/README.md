@@ -46,10 +46,25 @@ A springt zur nächsten Szene, Start direkt zur Auswahl. Der Menüpunkt „Wagen
 
 Ohne Zutun (AUTO-DJ) passt die Musik zum Geschehen: je ein Titel für Titelbild, freie Fahrt, jede Rennart,
 Verfolgung durch das Ordnungsamt, Strand und Flughafen, Werkstatt und Ergebnis. Während der Fahrt schalten
-Steuerkreuz hoch und runter durch zehn Sender, danach kommt „Radio aus“. Ein Sender bleibt, bis man ihn
+Steuerkreuz hoch und runter durch 14 Sender, danach kommt „Radio aus“. Ein Sender bleibt, bis man ihn
 wechselt, und jeder Titel läuft dort weiter, wo er aufgehört hat. Die Wahl wird gespeichert.
 
 Eigene Aufnahmen gehören in den Ordner [`music`](music/README.md); für fehlende spielt ein erzeugtes Stück.
+
+Alle Motoren in der Nähe sind zu hören, dazu Sirenen, Zusammenstöße, Boost und Hydranten: von links oder rechts, je nachdem,
+wo sie sind, und leiser mit der Entfernung. Bei 3 und 4 Spielern kommt der Ton aus der Richtung des eigenen Bildfelds.
+
+## Seltsame Ereignisse
+
+In der freien Fahrt eines einzelnen Spielers passiert nach 45 Sekunden das erste, danach alle 40 bis 70 Sekunden das
+nächste. X auf der Rennkarte löst sofort eins aus.
+
+| Ereignis | Aufgabe |
+|---|---|
+| Besuch von oben | Untertassen saugen Passanten auf. Durch den Lichtstrahl fahren, bis fünf abgestürzt sind |
+| Der Kanalmolch | Haushoch, zertritt Autos und spuckt Kanalwasser. Fünfmal mit über 90 km/h gegen die Zehen fahren |
+| Das Bürofaultier | Hängt am Hochhaus und wirft Aktenschränke auf die roten Kreise. Zwölf ausweichen |
+| Zombie-Pandemie | Horden beißen Passanten, die dann mitlaufen. 30 umfahren, ohne Sterne. Wer stehen bleibt, wird gefressen |
 
 ## Rennkarte und Rennarten
 
@@ -118,6 +133,7 @@ Strand, Waldpisten und Landebahn gehören zur freien Fahrt.
 |---|---|
 | `src/city.c` | Stadtgenerator, Gelände und Bodenhöhe auf mehreren Ebenen |
 | `src/game.c` | Fahren, Verkehr, Rivalen, Crashes, Regeln, Kamera |
+| `src/weird.h`, `src/weird_draw.h` | Seltsame Ereignisse: Verhalten und Aussehen, dazu was man von anderen hört |
 | `src/render.c` | PowerVR2: Lichtrampe in drei Stufen, Konturen als umgestülpte Hüllen, Anzeigen |
 | `src/intro.c`, `src/intro_draw.h` | Vorspann und Wagenauswahl: Ablauf, Kulissen und Figur |
 | `src/main.c` | Start, Controller, Ton, Musik von der CD |
@@ -125,5 +141,6 @@ Strand, Waldpisten und Landebahn gehören zur freien Fahrt.
 | `tools/make_music.py` | Musik: Aufnahmen umwandeln, fehlende Stücke erzeugen |
 | `tools/make_disc.py` | CDI und GDI |
 
-`make TOUR=1` baut eine Fassung, die alle Orte der Reihe nach zeigt (für Bilder).
+`make TOUR=1` baut eine Fassung, die alle Orte der Reihe nach zeigt (für Bilder), `make TOUR=1 LAPS=1` misst dabei die Zeit
+der einzelnen Schritte eines Bildes.
 

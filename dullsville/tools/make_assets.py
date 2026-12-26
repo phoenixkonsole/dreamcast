@@ -191,7 +191,7 @@ p.d.rounded_rectangle([68 * SS, 66 * SS, 124 * SS, 126 * SS], 14 * SS, fill=(26,
 tex["FX"] = p.done()
 
 # --- letters: slanted, white with an ink border
-chars = [chr(c) for c in range(33, 127) if chr(c) not in "\"#$&;<=>@[\\]^_`{|}~"] + list("ÄÖÜäöüßÀÇÈÉÊÎàâçèéêîôùû")
+chars = [chr(c) for c in range(33, 127) if chr(c) not in "\"#$&;<=>@[\\]^_`{|}~"] + list("ÄÖÜäöüßÀÇÈÉÊÎÏàâçèéêîôùû")
 import re
 lang = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src/lang.h"), encoding="utf-8").read().split("#define TEXTS")[1].split("enum {")[0]
 missing = set("".join(re.findall(r'"([^"]*)"', lang))) - set(chars) - {" "}
@@ -276,10 +276,17 @@ sfx["DING"] = (tone(1319, .9, 5) + .5 * tone(2638, .9, 8) + .6 * np.concatenate(
 t = T(.32); w = noise(.32); sfx["TUNE"] = (w - low(w, 6)) * .5 * np.minimum(1, (.32 - t) * 20) + .3 * np.sin(2 * np.pi * (900 * t + 2600 * t * t)) * np.exp(-9 * t)
 sfx["SIREN"] = np.concatenate([low(np.where((T(.5) * f) % 1 < .5, 1., -1.), 5) * np.minimum(1, np.minimum(T(.5), .5 - T(.5)) * 50) for f in (392, 330)]) * .5
 t = T(.16); sfx["SHIFT"] = np.tanh(low(noise(.16), 3) * 4 * np.exp(-40 * t) + np.sin(2 * np.pi * 150 * t) * np.exp(-26 * t) + low(noise(.16), 9) * 5 * np.sin(np.pi * t / .16) * .5)
+t = T(.75); sfx["STOMP"] = np.tanh(np.sin(2 * np.pi * (34 * t + 5 * (1 - np.exp(-9 * t)))) * np.exp(-5 * t) * 2.2 + low(noise(.75), 9) * 7 * np.exp(-9 * t))
+def growl(s, f, wob, form): t = T(s); ph = np.cumsum(f(t / s)) / R; return np.tanh(low(sum(np.sin(2 * np.pi * ph * k) / k ** .7 for k in range(1, 9)) * (1 + .6 * np.sin(2 * np.pi * wob * t)) + low(noise(s), 3) * 1.5, form) * 1.3) * np.minimum(1, t * 14) * np.minimum(1, (s - t) * 4)
+sfx["ROAR"] = growl(1.5, lambda q: 92 + 70 * np.sin(np.pi * q ** .6) - 30 * q, 27, 7) * .95          # a newt that has seen the canal
+sfx["YAWN"] = growl(1.8, lambda q: 150 + 120 * np.sin(np.pi * q ** .8) - 60 * q, 5, 10) * .8          # a sloth on a Monday
+sfx["GROAN"] = growl(1.1, lambda q: 118 - 34 * q + 6 * np.sin(q * 20), 11, 13) * .9
+t = T(1.2); sfx["ZAP"] = np.sin(2 * np.pi * (420 * t + 18 * np.sin(2 * np.pi * 7 * t) + 160 * t * t)) * .45 * np.minimum(1, t * 9) * np.minimum(1, (1.2 - t) * 3)
+t = np.arange(17600) / 17600; sfx["HUM"] = (np.sin(2 * np.pi * 176 * t + 5 * np.sin(2 * np.pi * 4 * t)) + .5 * np.sin(2 * np.pi * 264 * t + 3 * np.sin(2 * np.pi * 6 * t))) * .45        # whole periods
 sfx["MENU"] = tone(880, .06, 20, .5) * .5
 sblob, stable = b"", []
 for name, x in sfx.items():
-    d = (np.clip(x, -1, 1) * 30000).astype("<i2"); d = d[:len(d) // 16 * 16] if name in ("ENGINE", "SKID", "BOOST") else np.pad(d, (0, -len(d) % 16))
+    d = (np.clip(x, -1, 1) * 30000).astype("<i2"); d = d[:len(d) // 16 * 16] if name in ("ENGINE", "SKID", "BOOST", "HUM") else np.pad(d, (0, -len(d) % 16))
     assert len(d) < 65000; stable.append((name, len(sblob), len(d) * 2)); sblob += d.tobytes()
 open(out + "/SFX.BIN", "wb").write(sblob)
 

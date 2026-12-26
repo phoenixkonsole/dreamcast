@@ -144,9 +144,12 @@ enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT, S_PAINT, S_INTRO, S_MAP, S_LOBBY };
 enum { G_FREE, G_SPRINT, G_HUNT, G_TIME, G_HILL, G_DRIFT, G_DRAG, G_STUNT, NMODE };      /* hunt: takedown */
 enum { E_CRASH = 1, E_HIT = 2, E_BOOST = 4, E_PICK = 8, E_BEEP = 16, E_GO = 32, E_CHECK = 64, E_WHOOSH = 128,
        E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096, E_SPLASH = 8192, E_PED = 16384, E_TOASTY = 32768, E_POP = 65536,
-       E_GLASS = 1 << 17, E_HORN = 1 << 18, E_DING = 1 << 19, E_TUNE = 1 << 20, E_SHIFT = 1 << 21 };
+       E_GLASS = 1 << 17, E_HORN = 1 << 18, E_DING = 1 << 19, E_TUNE = 1 << 20, E_SHIFT = 1 << 21,
+       E_STOMP = 1 << 22, E_ROAR = 1 << 23, E_GROAN = 1 << 24, E_ZAP = 1 << 25, E_YAWN = 1 << 26 };
+typedef struct { uint32_t e; float x, z; } Noise;       /* an event with a place */
+#define NNOISE 12
 /* the songs, in the order of tools/make_music.py */
-enum { MU_TITLE, MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL, MU_CHASE, MU_COAST, MU_SHOP, MU_RESULT, NSONG };
+enum { MU_TITLE, MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL, MU_CHASE, MU_COAST, MU_SHOP, MU_RESULT, MU_DRIFT, MU_DRAG, MU_STUNT, MU_WEIRD, NSONG };
 extern const char *const songs[NSONG], *const stations[NSONG];
 #define NROUTE 64
 #define NPLAYER 4
@@ -173,7 +176,7 @@ extern Stunt stunts[NSTUNT]; extern int nstunt;
     int focus; float focust;            /* a car worth watching, and how long */
 typedef struct { VIEWFIELDS } View;
 extern View views[NPLAYER];
-typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, left, right, y, radio; } Input;   /* start..radio: pressed now; radio -1, 0, 1 */
+typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, left, right, y, x, radio; } Input;   /* start..radio: pressed now; radio -1, 0, 1 */
 typedef struct {
     int state, mode, menu, lang, area;
     float t, count, clock, limit;       /* count: countdown; clock: time in the event; limit: time left */
@@ -181,7 +184,8 @@ typedef struct {
     float cpx[NROUTE], cpz[NROUTE]; int cppath[NROUTE], ncp;    /* the gates, in metres */
     int hunted, goal, place, won, score, ncrate;
     float best[MAXEVENT]; uint8_t medal[MAXEVENT];      /* of every race: time or points; 3 gold, 2 silver, 1 bronze */
-    uint32_t events;
+    uint32_t events, placed;            /* placed: those of noise[] */
+    Noise noise[NNOISE]; int nnoise;
     float slow;                         /* time scale */
     union { struct { VIEWFIELDS }; View view; };
     int who, nh;                        /* whose view; players on this console */
@@ -206,14 +210,38 @@ extern Car cars[NCAR];
 extern Part parts[NPART];
 /* people: they walk around the blocks, some cross the street */
 enum { N_CLERK, N_WALKER, N_WOMAN, N_JOGGER, N_SKATER, N_GRANNY, NPK };
-enum { PD_OFF, PD_WALK, PD_CROSS, PD_FLY, PD_HIT, PD_GHOST };
+enum { PD_OFF, PD_WALK, PD_CROSS, PD_FLY, PD_HIT, PD_GHOST, PD_BEAM, PD_DROP, PD_ZOMBIE };      /* the last three: see weird.h */
 typedef struct {
     float x, y, z, yaw, vx, vy, vz, a, b, sa, sb;       /* a, b: tumbling, sa, sb: its speed */
     float s, d, d0, speed, phase, t, fear, hop;         /* s along the side of the block, d from the axis of the street */
     uint8_t state, kind, ci, cj, side; int8_t dir; uint32_t color, color2;
 } Ped;
-#define NPED 40
+#define NPED 64
+#define NFOLK 40                /* so many on an ordinary day, the others only as zombies */
 extern Ped peds[NPED];
+
+/* strange things, see weird.h */
+enum { W_NONE, W_UFO, W_NEWT, W_SLOTH, W_ZOMBIE, NWEIRD };
+#define NSAUCER 3
+#define NCABINET 4
+typedef struct { float x, y, z, vx, vy, vz, t, spin, tilt, beam; int on, falls, ped; } Saucer;
+typedef struct { float x, y, z, yaw, s, phase, sink, hurt, spit, charge, jet, aim, jaw, foot[4][3]; int ax, az, bx, bz; } Newt;
+typedef struct { float x, y, z, top, dx, dz, arm, t, lost; } Sloth;              /* dx, dz: away from the wall */
+typedef struct { float x, y, z, vx, vy, vz, a, t, T, tx, ty, tz; int on; } Cabinet;
+typedef struct {
+    int kind, last, count, goal, taken; float t, left, wait, mood, grab;         /* mood 0..1: colours the light */
+    Saucer s[NSAUCER]; Newt n; Sloth h; Cabinet c[NCABINET];
+} Weird;
+extern Weird weird;
+void weird_start(int kind);
+int weird_where(float *x, float *z);
+/* what is heard: the engines of the others, the nearest ones; pan -1..1 */
+#define NVOICE 5
+typedef struct { int car, go; float rate, vol, pan, rev; } Voice;
+extern Voice voices[NVOICE];
+void engines(float dt);
+float revs(const Car *c);
+int hear(float x, float z, float half_at, float *vol, float *pan);
 
 #define NPAINT 10
 #define NSTRIPE 5

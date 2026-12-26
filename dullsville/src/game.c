@@ -67,6 +67,11 @@ static void say(const char *m, const char *s) {
     snprintf(g.sub, sizeof g.sub, "%s", s); g.subt = 2.2f;
 }
 
+static void noise(uint32_t e, float x, float z) {        /* an event that is heard from where it is */
+    g.events |= e; g.placed |= e;
+    if (g.nnoise < NNOISE) g.noise[g.nnoise++] = (Noise){ e, x, z };
+}
+
 Ped peds[NPED];
 static Prop propsave[NPROP];
 static short moving[NPROP]; static int nmoving;
@@ -424,10 +429,12 @@ static void wreck(Car *c, float power) {
     c->lost++; c->chain = c->grace = 0; c->mult = 1; c->loop = 0;
     if (c->kind == K_PLAYER) {
         use_view(c - cars);
-        g.events |= E_CRASH; if (g.nh < 2) g.slow = 0.22f; g.shake = 1; g.orbit = 0; g.focust = 0;
+        if (g.nh < 2) g.slow = 0.22f;
+        g.shake = 1; g.orbit = 0; g.focust = 0;
         c->boost *= 0.6f;
         if (g.state == S_PLAY) { say(LN(JOKE0, rnd() % 10), L(WRECKED)); g.subt = g.msgt = 2.6f; }
-    } else if (d < 120) g.events |= E_WRECK;
+        noise(E_CRASH, c->x, c->z);
+    } else if (d < 120) noise(E_WRECK, c->x, c->z);
     if ((c->kind == K_RIVAL || c->kind == K_PLAYER) && c->rammed > 0 && c->by < g.nh && c->by != c - cars && g.state == S_PLAY && (g.nh < 2 || g.count <= 0.6f)) {
         Car *w = &cars[c->by]; use_view(c->by); w->hunted++;
         g.hunted++; g.score += 1000; if (g.mode == G_HUNT && g.nh < 2) g.limit += 8;
@@ -461,7 +468,7 @@ static void hit_wall(Car *c, float nx, float nz, float depth) {
         if (c->kind != K_TRAFFIC && (rnd() & 1)) part(P_SPARK, c->x - nx * 1.2f, c->y + 0.5f, c->z - nz * 1.2f,
             c->vx * 0.6f + nx * 3, 2 + frnd() * 2, c->vz * 0.6f + nz * 3, 0.5f, 0.1f, 0xffffc060);
     }
-    if (c->kind == K_PLAYER && -vn > 5) { g.events |= E_HIT; shake(c, -vn * 0.03f); c->chain = 0; c->mult = 1; }
+    if (c->kind == K_PLAYER && -vn > 5) { noise(E_HIT, c->x, c->z); shake(c, -vn * 0.03f); c->chain = 0; c->mult = 1; }
 }
 
 static int z_in(float z, float a, float b) { return z > a && z < b; }
@@ -543,7 +550,7 @@ static void car_pair(Car *a, Car *b) {
     a->vx -= nx * J * wa; a->vz -= nz * J * wa; b->vx += nx * J * wb; b->vz += nz * J * wb;
     if (closing > 3) burst((a->x + b->x) / 2, a->y + 0.4f, (a->z + b->z) / 2, a->vx, a->vz, closing > 9 ? 8 : 3);
     if (a->kind == K_PLAYER) {
-        if (closing > 2.5f) { g.events |= E_HIT; shake(a, clampf(closing * 0.03f, 0, 0.7f)); }
+        if (closing > 2.5f) { noise(E_HIT, b->x, b->z); shake(a, clampf(closing * 0.03f, 0, 0.7f)); }
         if (b->kind == K_PLAYER) {                                  /* two players: who drives into the other one? */
             float fa = a->vx * nx + a->vz * nz, fb = -(b->vx * nx + b->vz * nz); Car *w = fa > fb ? a : b, *v = w == a ? b : a;
             if (closing > 2.5f) { shake(b, clampf(closing * 0.03f, 0, 0.7f)); v->rammed = 1.6f; v->by = w - cars; w->boost = fminf(100, w->boost + 4); v->yawrate += (w == a ? 1 : -1) * (nx * (w == a ? cb : ca) - nz * (w == a ? sb : sa)) * closing * 0.1f; }
@@ -585,7 +592,7 @@ static void hit_props(Car *c) {
             o->vx = c->vx * 0.55f; o->vz = c->vz * 0.55f; o->vy = 1 + speed * 0.06f; o->tilt = (frnd() - 0.5f) * 2; o->roll = (r > 0 ? -1 : 1) * speed * 0.05f;
             burst(o->x, o->y + 0.5f, o->z, c->vx, c->vz, 14);
             c->vx *= 0.62f; c->vz *= 0.62f;
-            if (c->kind == K_PLAYER) { g.events |= E_HIT | E_WRECK; shake(c, 0.6f); g.score += 100; suspicion(0.4f); }
+            if (c->kind == K_PLAYER) { noise(E_HIT | E_WRECK, o->x, o->z); shake(c, 0.6f); g.score += 100; suspicion(0.4f); }
             if (fast > (c->kind == K_PLAYER ? 62 : 45)) { wreck(c, fast * 0.6f); return; }
             continue;
         }
@@ -654,10 +661,16 @@ static void ped_spawn(Ped *p, float near) {
     }
 }
 static void ped_hit(Ped *p, Car *c) {
+    int zombie = p->state == PD_ZOMBIE;
     p->state = PD_HIT; p->t = 0; p->vx = c->vx * 0.95f + (frnd() - 0.5f) * 4; p->vz = c->vz * 0.95f + (frnd() - 0.5f) * 4;
     p->vy = 5 + hypotf(c->vx, c->vz) * 0.09f; p->sa = (frnd() - 0.5f) * 16; p->sb = 6 + frnd() * 6;
     for (int i = 0; i < 9; i++) part(P_SPARK, p->x, p->y + 1, p->z, c->vx * 0.8f + (frnd() - 0.5f) * 9, 3 + frnd() * 6, c->vz * 0.8f + (frnd() - 0.5f) * 9, 0.6f + frnd() * 0.5f, 0.16f, 0xfffff080);
     if (g.state != S_PLAY || g.autopilot) return;
+    if (zombie) {                               /* nobody files a complaint */
+        weird.count++; g.score += 100; g.events |= E_PED; g.shake = fmaxf(g.shake, 0.15f); c->boost = fminf(100, c->boost + 5);
+        if (weird.count % 6 == 3) say(LN(WZ0, weird.count / 6 % 3), "");
+        return;
+    }
     int who = g.who; use_view(c - cars);
     g.events |= E_PED; g.shake = fmaxf(g.shake, 0.2f); g.nped++;
     int free = g.mode == G_FREE, fresh = free && g.heat < 2;
@@ -666,12 +679,18 @@ static void ped_hit(Ped *p, Car *c) {
     else { static int last; last = (last + 1 + rnd() % 4) % 5; if (g.nped == 2) last = 0; say(LN(PED0, last), fresh ? L(PEDSUB) : ""); g.msgt = g.subt = 2.8f; }
     use_view(who);
 }
+static int blocked(float x, float y, float z);
+#include "weird.h"
 static void people(void) {
     Car *c = &cars[0]; float cs = sinf(c->yaw), ck = cosf(c->yaw), v2 = c->vx * c->vx + c->vz * c->vz, v = sqrtf(v2); int crossing = 0;
     static float said; said -= DT; g.toast = fmaxf(0, g.toast - DT);
     for (int i = 0; i < NPED; i++) crossing += peds[i].state == PD_CROSS;
     for (Ped *p = peds; p < peds + NPED; p++) {
-        if (p->state == PD_OFF) { if ((rnd() & 15) == 0) ped_spawn(p, 80); continue; }
+        if (p->state == PD_OFF) {
+            int z = weird.kind == W_ZOMBIE; if (!z && p >= peds + NFOLK) continue;
+            if ((rnd() & (z ? 7 : 15)) == 0) { if (z && p >= peds + NFOLK / 2) shamble_in(p); else ped_spawn(p, z ? 45 : 80); }
+            continue;
+        }
         float dx = p->x - c->x, dz = p->z - c->z, dist2 = dx * dx + dz * dz;
         if (g.nh > 1) {                             /* the nearest player counts */
             c = &cars[0]; dist2 = 1e12f;
@@ -691,6 +710,12 @@ static void people(void) {
             continue;
         }
         if (p->state == PD_GHOST) { p->y += 2.4f * DT; p->yaw += 1.5f * DT; if (p->t > 4) p->state = PD_OFF; continue; }
+        if (p->state >= PD_BEAM) {
+            weird_ped(p, c, dist2);
+            float f = dx * cs + dz * ck, r = dx * ck - dz * cs;
+            if (p->state == PD_ZOMBIE && c->wreck <= 0 && v > 3 && fabsf(f) < 2.7f && fabsf(r) < 1.35f && fabsf(p->y - c->y) < 1.7f && f * c->vf > -2) ped_hit(p, c);
+            continue;
+        }
         if (p->state == PD_FLY) {
             p->vy = fmaxf(4.2f, p->vy - 7 * DT); p->y += p->vy * DT; p->x += (1.5f + sinf(p->t * 1.3f)) * DT; p->z += 1.2f * DT;
             p->a = 0.12f * sinf(p->t * 2.1f); p->b = 0.16f * sinf(p->t * 1.7f);
@@ -795,7 +820,7 @@ static void drive_step(Car *c) {
     if (c->rammed > 0) c->rammed -= DT;
     float vmax = c->kind == K_TRAFFIC ? (c->model == M_FIRE ? 31 : 24) : c->kind == K_POLICE ? 84 : 73, acc = c->kind == K_TRAFFIC ? 7 : 19;
     int start = c->boostkey && !c->boosting && c->boost >= 100;       /* only a full bar burns */
-    if (start) { c->boosting = 1; if (c->kind == K_PLAYER) { g.events |= E_BOOST; shake(c, 0.55f); } }
+    if (start) { c->boosting = 1; if (c->kind == K_PLAYER) { noise(E_BOOST, c->x, c->z); shake(c, 0.55f); } }
     if (!c->boostkey || c->boost <= 0 || c->kind == K_TRAFFIC) c->boosting = 0;
     if (c->boosting) { c->boost = fmaxf(0, c->boost - 15 * DT); vmax = 94; acc = 32; c->gas = 1; }
     if (c->gear && g.mode == G_DRAG && c->kind != K_TRAFFIC) {      /* short gears pull, long ones run */
@@ -844,7 +869,7 @@ static void drive_step(Car *c) {
     if (c->y < 0.3f && h < -1) {                /* the canal */
         for (int i = 0; i < 14; i++) part(P_SHARD, c->x, 1, c->z, (frnd() - 0.5f) * 12, 5 + frnd() * 8, (frnd() - 0.5f) * 12, 1, 0.4f, 0xffa0e8ff);
         c->safe = 0; wreck(c, 6); c->vx *= 0.2f; c->vz *= 0.2f; c->vy = 0;
-        if (c->kind == K_PLAYER) { g.events |= E_SPLASH; if (g.state == S_PLAY) { use_view(c - cars); say(L(WET), L(WETSUB)); g.msgt = g.subt = 2.6f; use_view(0); } }
+        if (c->kind == K_PLAYER) { noise(E_SPLASH, c->x, c->z); if (g.state == S_PLAY) { use_view(c - cars); say(L(WET), L(WETSUB)); g.msgt = g.subt = 2.6f; use_view(0); } }
         return;
     }
     if (h - c->y > 0.9f) {                      /* the side of a ramp */
@@ -975,7 +1000,8 @@ static void begin(int mode) {                   /* the route is there: everybody
         if (mode == G_DRIFT) g.limit = 75;
         if (mode == G_DRAG) g.limit = 60;
     }
-    p->finish = 0; g.heat = g.calm = g.bust = 0;
+    p->finish = 0; g.heat = g.calm = g.bust = 0; { int last = weird.last; memset(&weird, 0, sizeof weird); weird.last = last; weird.wait = FIRSTWAIT; }
+    for (int i = 0; i < NPED; i++) if (peds[i].state >= PD_BEAM) peds[i].state = PD_OFF;
     for (int i = 0; i < NPOLICE; i++) cars[FIRSTP + i].kind = K_NONE;
     for (int k = 0; k < g.nh; k++) {
         use_view(k); cars[k].cp = 0;
@@ -1203,6 +1229,7 @@ static void step(const Input *in) {
     parts_step();
     props_step();
     people();
+    weird_step();
     if (rnd() % 8 == 0) {                       /* smoke over the industry */
         const float *q = chimneys[rnd() & 7];
         if (q[1] > 0 && hypotf(q[0] - p->x, q[2] - p->z) < 330) part(P_SMOKE, q[0], q[1], q[2], 2.5f, 3, 1, 3.2f, 1.6f, 0xffd8d0dc);
@@ -1274,10 +1301,10 @@ static void camera(float dt) {                  /* of the player g.who */
 }
 
 /* ---------------------------------------------------------- the frame */
-const char *const songs[NSONG] = { "Dullsville Drift", "Forty Cups of Coffee", "Beige Alert", "Lunch Break Extended", "Overtime", "Uphill Paperwork", "Ordnungsamt", "Mamie Airlines", "Grey Paint Dries", "Back by Monday" };
-const char *const stations[NSONG] = { "DULL FM 88.1", "RADIO DECAF 90.4", "BEIGE ONE 92.2", "CANTEEN FM 94.7", "9 TO 5 FM 95.9", "MILD MOUNTAIN 97.3", "RADIO AMT 99.9", "GRANNY GOLD 101.4", "LIFT FM 104.0", "WEEKEND 107.7" };
+const char *const songs[NSONG] = { "Dullsville Drift", "Forty Cups of Coffee", "Beige Alert", "Lunch Break Extended", "Overtime", "Uphill Paperwork", "Ordnungsamt", "Mamie Airlines", "Grey Paint Dries", "Back by Monday", "Sideways Promotion", "Quarter Mile Report", "Loophole", "Any Other Business" };
+const char *const stations[NSONG] = { "DULL FM 88.1", "RADIO DECAF 90.4", "BEIGE ONE 92.2", "CANTEEN FM 94.7", "9 TO 5 FM 95.9", "MILD MOUNTAIN 97.3", "RADIO AMT 99.9", "GRANNY GOLD 101.4", "LIFT FM 104.0", "WEEKEND 107.7", "SLIDE FM 93.3", "REDLINE 89.7", "LOOP FM 98.6", "NIGHT DESK 106.6" };
 int song_wanted(void) {
-    static const uint8_t fits[NMODE] = { MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL, MU_TIME, MU_SPRINT, MU_CHASE };
+    static const uint8_t fits[NMODE] = { MU_FREE, MU_SPRINT, MU_HUNT, MU_TIME, MU_HILL, MU_DRIFT, MU_DRAG, MU_STUNT };
     static int coast; const Car *p = &cars[0];
     if (g.state == S_INTRO) return intro.scene < IN_WRECK ? MU_SHOP : MU_TITLE;
     if (g.state == S_TITLE || g.state == S_LOBBY) return MU_TITLE;
@@ -1286,6 +1313,7 @@ int song_wanted(void) {
     if (g.state == S_RESULT) return MU_RESULT;
     if (g.state == S_PAINT) return MU_SHOP;
     if (g.mode != G_FREE) return fits[g.mode];
+    if (weird.kind) return MU_WEIRD;
     if (STARS) return MU_CHASE;
     /* the beach and the airport; a little further out before it changes back */
     float m = coast ? 40 : 0;
@@ -1300,7 +1328,8 @@ static void solo(void) {                        /* one player again, with the ca
 void game_title(void) {
     Car *p = &cars[0];
     if (g.nh > 1) { p->model = g.car[0]; p->color = paints[g.paint]; p->stripe = stripes[g.stripe]; p->neon = neons[g.neon]; }
-    solo(); nstunt = 0; g.ev = -1; p->finish = 0;
+    solo(); nstunt = 0; g.ev = -1; p->finish = 0; weird.kind = W_NONE;
+    for (int i = 0; i < NPED; i++) if (peds[i].state >= PD_BEAM) peds[i].state = PD_OFF;
     g.state = S_TITLE; g.mode = G_FREE; g.menu = 0; g.autopilot = 1; g.count = 0; g.slow = 1; g.nroute = g.ncp = 0;
     if (p->wreck > 0) p->wreck = 0;
     reset_car(p, 20);
@@ -1318,7 +1347,7 @@ void game_init(void) {
     game_title();
     g.camyaw = p->yaw;
     for (int i = FIRSTT; i < NCAR; i++) spawn_traffic(&cars[i], 40, 400);
-    for (int i = 0; i < NPED; i++) ped_spawn(&peds[i], 25);
+    for (int i = 0; i < NPED; i++) if (i < NFOLK) ped_spawn(&peds[i], 25); else peds[i].state = PD_OFF;
 }
 
 /* --------------------------------------------------------- saved game */
@@ -1332,7 +1361,7 @@ static uint32_t checksum(const void *s, int n) {
 }
 void game_save(Save *s) {
     memset(s, 0, sizeof *s);
-    s->magic = MAGIC; s->lang = g.lang | g.radio << 8 | (g.seen != 0) << 16; s->model = g.nh > 1 ? g.car[0] : cars[0].model; s->paint = g.paint; s->stripe = g.stripe; s->neon = g.neon; s->score = g.score;
+    s->magic = MAGIC; s->lang = g.lang | g.radio << 8 | (g.seen != 0) << 16 | (g.radio != 0) << 17; s->model = g.nh > 1 ? g.car[0] : cars[0].model; s->paint = g.paint; s->stripe = g.stripe; s->neon = g.neon; s->score = g.score;
     memcpy(s->best, g.best, sizeof s->best); memcpy(s->medal, g.medal, sizeof s->medal);
     for (int i = 0; i < NCRATE; i++) s->crate[i] = crates[i].taken;
     s->sum = checksum(s, sizeof *s);
@@ -1344,6 +1373,7 @@ int game_load(const Save *in) {
         memset(&n, 0, sizeof n); n.lang = o.lang; n.model = o.model; n.paint = o.paint; n.stripe = o.stripe; n.score = o.score; n.neon = 1; memcpy(n.crate, o.crate, sizeof n.crate); s = &n;
     } else if (s->magic != MAGIC || s->sum != checksum(s, sizeof *s)) return 0;
     int lang = s->lang & 255, radio = s->lang >> 8 & 255;       /* games saved before the radio have zeros there */
+    if (radio == 11 && !(s->lang >> 17 & 1)) radio = NSONG + 1;    /* there were ten stations, then: off */
     if (s->lang < 0 || lang >= NLANG || radio > NSONG + 1 || s->model < 0 || s->model > 3 || s->paint < 0 || s->paint >= NPAINT || s->stripe < 0 || s->stripe >= NSTRIPE || s->neon < 0 || s->neon >= NNEON) return 0;
     g.lang = lang; g.radio = radio; g.seen = s->lang >> 16 & 1; g.paint = s->paint; g.stripe = s->stripe; g.neon = s->neon; g.score = s->score; memcpy(g.best, s->best, sizeof g.best);
     for (int i = 0; i < MAXEVENT; i++) g.medal[i] = s->medal[i] < 4 ? s->medal[i] : 0;
@@ -1381,6 +1411,9 @@ static void map_step(const Input *in) {
         g.events |= E_MENU; g.nroute = g.ncp = 0;
         if (g.nh > 1) { g.state = S_LOBBY; g.menu = 0; return; }
         if (g.from == S_PLAY) { g.state = S_PLAY; g.menu = 0; } else if (g.from == S_TITLE) game_title(); else { g.menu = 0; game_start(G_FREE); }
+    } else if (in->x && g.nh < 2) {             /* somebody orders trouble */
+        int busy = weird.kind; g.menu = 0; g.nroute = g.ncp = 0; if (g.from != S_PLAY) { g.autopilot = 0; g.tod = 0.40f; game_start(G_FREE); }
+        g.state = S_PLAY; if (!busy) weird_start(weird.last % (NWEIRD - 1) + 1);
     } else if (in->y && g.nh < 2) {             /* drive there */
         int e = g.menu; g.events |= E_PICK; g.menu = 0; g.nroute = g.ncp = 0;
         if (g.from != S_PLAY) { g.autopilot = 0; game_start(G_FREE); }
@@ -1411,7 +1444,7 @@ static void lobby_open(void) {
 
 void game_frame(const Input *in, float dt) {
     static float acc;
-    g.events = 0; use_view(0);
+    g.events = g.placed = 0; g.nnoise = 0; use_view(0);
     g.lookback = in->back;
     g.t += 0;
     for (int k = 0; k < g.nh; k++) { View *v = k ? &views[k] : &g.view; v->msgt = fmaxf(0, v->msgt - dt); v->subt = fmaxf(0, v->subt - dt); v->focust = fmaxf(0, v->focust - dt); if (k) v->lookback = pads[k].back; }
