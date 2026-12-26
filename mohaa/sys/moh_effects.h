@@ -1,6 +1,6 @@
 // Smoke, sparks, muzzle flashes, bullet holes: the commands of the original
 // effects ("originspawn ( model ... life ... )"), from animations of the
-// entities and from the texts in map.dat (tools/sprites.py).
+// entities and from the texts in map.dat (tools/mohdata/sprites.py).
 #pragma once
 #include "moh_map.h"
 struct dtiki_s;

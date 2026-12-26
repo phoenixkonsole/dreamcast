@@ -10,14 +10,15 @@ class Files:
     """Later archives win, as in the engine. Names are case-insensitive."""
 
     def __init__(self, folder):
-        self.index = {}
+        self.index, self.archives = {}, []
         paths = []
         for root, _, names in os.walk(folder):
             paths += [os.path.join(root, n) for n in names if n.lower().endswith('.pk3')]
         if not paths:
-            raise SystemExit(f'no .pk3 archives below {folder}')
+            raise ValueError(f'no .pk3 archives below {folder}')
         for path in sorted(paths, key=lambda p: os.path.basename(p).lower()):
             archive = zipfile.ZipFile(path)
+            self.archives.append(archive)
             for info in archive.infolist():
                 if not info.is_dir():
                     self.index[clean(info.filename)] = (archive, info)
@@ -31,6 +32,15 @@ class Files:
 
     def text(self, name):
         return self.read(name).decode('latin1')
+
+    def newest_first(self, suffix):
+        """in the order of the engine: archive by archive, the last one first"""
+        found = {}
+        for archive in reversed(self.archives):
+            for info in archive.infolist():
+                if info.filename.lower().endswith(suffix):
+                    found.setdefault(clean(info.filename))
+        return list(found)
 
     def names(self, prefix, suffix=''):
         return sorted(n for n in self.index if n.startswith(prefix) and n.endswith(suffix))

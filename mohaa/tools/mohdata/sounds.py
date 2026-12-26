@@ -8,13 +8,12 @@ name, offset, samples, rate; then the sounds as 4 bit ADPCM, each padded to 32."
 import io
 import re
 import struct
-import sys
 import wave
 
 import numpy as np
 
-import pk3
-from figures import name_hash
+from . import pk3
+from .figures import name_hash
 
 ROOM = 1836 * 1024                # what KallistiOS leaves free
 MOST = 65500                      # samples of one voice
@@ -88,11 +87,9 @@ def rate_of(name):
     return 14000 if '/explo/' in name or '/impact/' in name else 11025
 
 
-def main():
-    if len(sys.argv) != 4:
-        raise SystemExit(__doc__)
-    files = pk3.Files(sys.argv[1])
-    names = wanted(files, sys.argv[2].lower())
+def build(files, level):
+    """the content of sounds.dat"""
+    names = wanted(files, level.lower())
     sounds = [samples(files.read(n)) for n in names]
     seconds = [len(s) / r for s, r in sounds]
     rates = [min(r, rate_of(n)) for n, (_, r) in zip(names, sounds)]
@@ -103,10 +100,6 @@ def main():
     for name, rate, data in zip(names, rates, packed):
         table.append((name_hash(name), len(body), len(data) * 2, rate))
         body += data + bytes(-len(data) % 32)
-    with open(sys.argv[3] + '/sounds.dat', 'wb') as f:
-        f.write(struct.pack('<4s3I', b'MOHS', len(names), len(body), 0) + b''.join(struct.pack('<4I', *t) for t in sorted(table)) + body)
+    result = struct.pack('<4s3I', b'MOHS', len(names), len(body), 0) + b''.join(struct.pack('<4I', *t) for t in sorted(table)) + body
     print(f'sounds.dat: {len(names)} sounds, {sum(seconds):.0f} seconds, {len(body)} bytes, rates {min(rates)} to {max(rates)}')
-
-
-if __name__ == '__main__':
-    main()
+    return result

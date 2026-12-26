@@ -8,10 +8,9 @@ import struct
 import numpy as np
 from PIL import Image
 
-import pk3
-import skel
-from figures import name_hash
-from pvrtex import twiddle_order
+from . import pk3, skel
+from .figures import name_hash
+from .pvrtex import twiddle_order
 
 SIZE = 256
 KINDS = {'opaque': 0, 'test': 0, 'blend': 0, 'add': 1, 'filter': 2}
@@ -72,7 +71,7 @@ class Page:
             h, w = p.shape[:2]
             y, x = min((top[x:x + w].max(), x) for x in range(SIZE - w + 1))
             if y + h > SIZE:
-                raise SystemExit('the small pictures need more than one page')
+                raise ValueError('the small pictures need more than one page')
             canvas[y:y + h, x:x + w] = p
             places[i] = (x + 1, y + 1, w - 2, h - 2)
             top[x:x + w] = y + h

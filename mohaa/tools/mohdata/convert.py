@@ -1,34 +1,17 @@
-#!/usr/bin/env python3
-"""Medal of Honor: Allied Assault -> Dreamcast.
-
-    convert.py DATA MAP OUTDIR [LOG]     e.g.  convert.py ~/mohaa-demo m3l3 out/mohaa
-
-LOG: output of mohgame for this map; it says which figures and weapons there are.
-
-DATA is the folder with YOUR .pk3 archives (demo or full game). The output
-contains data of the game: keep it to yourself, it is not in this repository.
-
-Needs Python 3 with numpy and Pillow. Format of the files: mohaa/docs/FORMAT.md
-"""
+"""map.dat and map.tex: everything of a map that is drawn. Format: mohaa/docs/FORMAT.md"""
 import collections
 import heapq
-import concurrent.futures
 import io
 import os
 import re
 import struct
-import sys
 
 # one process per core: no further threads inside of them
 os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 import numpy as np
 from PIL import Image
 
-import figures
-import pk3
-import pvrtex
-import skel
-import sprites
+from . import figures, pk3, pvrtex, skel, sprites
 
 NODRAW_SURF = 0x80
 SKY_SURF = 0x4
@@ -49,11 +32,11 @@ class Bsp:
     def __init__(self, data):
         ident, version = struct.unpack_from('<4si', data)
         if ident != b'2015' or version != 18:
-            raise SystemExit(f'map format {ident} {version} is not supported yet (only 18, the one of the demo)')
+            raise ValueError(f'map format {ident} {version} is not supported yet (only 18, the one of the demo)')
         for name, (lump, size) in self.SIZES.items():
             offset, length = struct.unpack_from('<2i', data, 12 + 8 * lump)
             if length % size:
-                raise SystemExit(f'lump {name}: {length} bytes are no multiple of {size}')
+                raise ValueError(f'lump {name}: {length} bytes are no multiple of {size}')
             setattr(self, name, data[offset:offset + length])
 
     def rows(self, name, dtype):
@@ -70,11 +53,10 @@ def text(raw):
 
 
 class Textures:
-    def __init__(self, files, shaders):
-        self.files, self.shaders = files, shaders
+    def __init__(self, files, shaders, pool):
+        self.files, self.shaders, self.pool = files, shaders, pool
         self.index, self.blobs, self.info = {}, [], []
         self.missing = []
-        self.pool = concurrent.futures.ProcessPoolExecutor()
 
     def load(self, name):
         base = name.rsplit('.', 1)[0] if name[-4:-3] == '.' else name
@@ -121,8 +103,11 @@ class Textures:
         self.info.append((size, 3, KINDS['blend'], bank))
         self.blobs.append(data)
 
-    def finish(self):
-        blobs = [b if isinstance(b, bytes) else b.result() for b in self.blobs]
+    def finish(self, progress):
+        blobs = []
+        for number, blob in enumerate(self.blobs):
+            progress(number, len(self.blobs))
+            blobs.append(blob if isinstance(blob, bytes) else blob.result())
         self.info = [(*i, len(b)) for i, b in zip(self.info, blobs)]
         self.blobs = [b + bytes(-len(b) % 32) for b in blobs]
 
@@ -412,7 +397,7 @@ def start_point(bsp):
         pairs = dict(zip(words[1::4], words[3::4]))
         if pairs.get('classname') == 'info_player_start':
             return [float(v) for v in pairs['origin'].split()] + [float(pairs.get('angle', pairs.get('angles', '0 0 0').split()[1]))]
-    raise SystemExit('the map has no info_player_start')
+    raise ValueError('the map has no info_player_start')
 
 
 def far_plane(files, name):
@@ -445,21 +430,15 @@ def sky(files, textures, bsp, names):
     return [-1] * 6
 
 
-def main():
-    if len(sys.argv) not in (4, 5):
-        raise SystemExit(__doc__)
-    files = pk3.Files(sys.argv[1])
-    name = f'maps/{sys.argv[2]}.bsp'
-    if name not in files:
-        raise SystemExit('maps in this data: ' + ', '.join(n[5:-4] for n in files.names('maps/', '.bsp')))
-    bsp = Bsp(files.read(name))
-    textures = Textures(files, pk3.parse_shaders(files))
+def build(files, level, log, out, pool, progress=lambda done, total: None):
+    """writes map.dat, map.tex and the pictures before the game; pool: concurrent.futures executor"""
+    bsp = Bsp(files.read(f'maps/{level}.bsp'))
+    textures = Textures(files, pk3.parse_shaders(files), pool)
     pages = np.frombuffer(bsp.lightmaps, 'u1').reshape(-1, 128, 128, 3)
     pages = brighten(np.minimum(pages, 127), 127)
     geometry = Geometry()
     names, first_terrain, count = world(bsp, textures, geometry, pages)
     models, skipped = static_models(files, bsp, textures)
-    log = open(sys.argv[4], encoding='latin1').read() if len(sys.argv) == 5 else ''
     bodies = figures.build(files, log, textures, lambda t: marked(strips(t)))
     whole = struct.unpack_from('<6f', bsp.models)
     grid = figures.light_grid(bsp.gridcolours, bsp.gridoffsets, bsp.griddata, whole[:3], whole[3:], brighten)
@@ -470,7 +449,7 @@ def main():
         rgba = np.concatenate([page, np.full((128, 128, 1), 255, np.float32)], -1)
         textures.add(rgba, 128, pvrtex.RGB565, 0, False, False)
 
-    textures.finish()
+    textures.finish(progress)
     nothing = struct.pack('<2I2H2h3h3h', *([0] * 12))
     node_boxes, leaf_boxes = boxes(bsp)
     start = start_point(bsp)
@@ -481,11 +460,10 @@ def main():
         ('NBOX', node_boxes), ('LBOX', leaf_boxes), ('LSTA', bsp.staticindexes), ('MODL', movers(bsp)),
         ('MPAR', models[0]), ('MVER', models[1]), ('MIDX', models[2]), ('MPLA', models[3]), ('MLIT', models[4]),
         *bodies, grid, *pictures,
-        ('INFO', struct.pack('<8f8i', *start, *far_plane(files, sys.argv[2]), first_terrain, first_page, *faces)),
+        ('INFO', struct.pack('<8f8i', *start, *far_plane(files, level), first_terrain, first_page, *faces)),
         ('MATS', b''.join(struct.pack('<H4BHI', size, form, kind, flags, 0, 0, length)
                           for size, form, kind, flags, length in textures.info)),
     ]
-    os.makedirs(sys.argv[3], exist_ok=True)
     offset, table, body = 16 + 12 * len(sections), b'', b''
     offset += -offset % 32
     base = offset
@@ -493,10 +471,10 @@ def main():
         table += struct.pack('<4s2I', tag.encode(), base + len(body), len(data))
         body += data + bytes(-len(data) % 32)
     head = struct.pack('<4s3I', b'MOH3', len(sections), base + len(body), 0) + table
-    sprites.screens(files, sys.argv[3])
-    with open(os.path.join(sys.argv[3], 'map.dat'), 'wb') as f:
+    sprites.screens(files, out)
+    with open(os.path.join(out, 'map.dat'), 'wb') as f:
         f.write(head + bytes(base - len(head)) + body)
-    with open(os.path.join(sys.argv[3], 'map.tex'), 'wb') as f:
+    with open(os.path.join(out, 'map.tex'), 'wb') as f:
         f.write(b''.join(textures.blobs))
     for tag, data in sections:
         print(f'  {tag} {len(data):9}')
@@ -507,7 +485,3 @@ def main():
         print('no image:', what)
     for what, n in skipped.items():
         print('left out:', what, n)
-
-
-if __name__ == '__main__':
-    main()

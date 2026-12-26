@@ -1,22 +1,14 @@
-#!/usr/bin/env python3
-"""The files the game logic needs, in one small archive for the disc.
+"""pak0.pk3: the files the game logic needs, in one small archive for the disc.
 
-  pack.py GAMEFOLDER MAP anims.dat OUT [LOG]    writes OUT/main/pak0.pk3 and anims.dat
-
-LOG: of mohgame with "+set fs_debug 1". The files then lie in the order in which
-the game reads them, so the drive does not have to seek.
-
-Without pictures, sounds and movements; of the map only what collision, scripts
-and visibility need. anims.dat comes from build/mohaa/bake/mohbake.
-The result contains game data: keep it to yourself."""
+They lie in the order in which the game reads them, so the drive does not have
+to seek. Without pictures, sounds and movements; of the map only what
+collision, scripts and visibility need."""
 import os
 import re
-import shutil
 import struct
-import sys
 import zipfile
 
-from pk3 import Files, clean
+from .pk3 import clean
 
 TEXTS = ('.scr', '.tik', '.txt', '.st', '.skd', '.fcm', '.cfg')
 MASKS = ('textures/common/', 'textures/interior/', 'textures/models/items/', 'textures/sky/')
@@ -32,7 +24,7 @@ def small_map(data):
     the vertices of curved surfaces."""
     ident, version, checksum = struct.unpack_from('<4sii', data)
     if ident != b'2015' or version != 18:
-        raise SystemExit(f'unexpected map: {ident} version {version}')
+        raise ValueError(f'unexpected map: {ident} version {version}')
     count = 28
     lumps = [struct.unpack_from('<ii', data, 12 + 8 * i) for i in range(count)]
     parts = {i: data[lumps[i][0]:lumps[i][0] + lumps[i][1]] for i in LUMPS}
@@ -84,26 +76,20 @@ def sound_names(text, files, words):
     return '\n'.join(out + ['']).encode('latin1')
 
 
-def main():
-    if len(sys.argv) not in (5, 6):
-        raise SystemExit(__doc__)
-    folder, name, anims, out = sys.argv[1:5]
-    files = Files(folder)
-    if f'maps/{name}.bsp' not in files:
-        raise SystemExit(f'no maps/{name}.bsp below {folder}')
-    os.makedirs(f'{out}/main', exist_ok=True)
-    shutil.copyfile(anims, f'{out}/main/anims.dat')
+def build(files, name, log, target, progress=lambda done, total: None):
+    """writes pak0.pk3"""
     order = {}
-    if len(sys.argv) == 6:
-        for path in re.findall(r'FS_FOpenFileRead: (.+?) \(found', open(sys.argv[5], encoding='latin1').read()):
-            order.setdefault(clean(path), len(order))
+    for path in re.findall(r'FS_FOpenFileRead: (.+?) \(found', log):
+        order.setdefault(clean(path), len(order))
     words = set()
     for path in order:
         if path.endswith(('.scr', '.tik', '.txt')) and path in files and not path.startswith('ubersound/'):
             words |= set(re.findall(r'[\w-]+', files.text(path).lower()))
+    paths = sorted(files.names(''), key=lambda n: order.get(n, len(order)))
     count = 0
-    with zipfile.ZipFile(f'{out}/main/pak0.pk3', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as pack:
-        for path in sorted(files.names(''), key=lambda n: order.get(n, len(order))):
+    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as pack:
+        for number, path in enumerate(paths):
+            progress(number, len(paths))
             if path.startswith('maps/') and not path.startswith(f'maps/{name}'):
                 continue
             if path == f'maps/{name}.bsp':
@@ -117,8 +103,4 @@ def main():
                 continue
             pack.writestr(zipfile.ZipInfo(path), data, zipfile.ZIP_DEFLATED, 9)
             count += 1
-    print(f'{out}/main/pak0.pk3: {count} files, {os.path.getsize(f"{out}/main/pak0.pk3")} bytes')
-
-
-if __name__ == '__main__':
-    main()
+    print(f'pak0.pk3: {count} files, {os.path.getsize(target)} bytes')

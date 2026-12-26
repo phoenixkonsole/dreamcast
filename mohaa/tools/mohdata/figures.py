@@ -6,8 +6,8 @@ import struct
 
 import numpy as np
 
-import skel
-from pk3 import clean
+from . import skel
+from .pk3 import clean
 
 SKIP = ('models/fx/', 'models/emitters/', 'models/human/hands/hand_')
 # vertices that stay: (part of the path, number); the first that fits
@@ -99,11 +99,11 @@ def build(files, log, textures, strips):
                 w = 1 - second / 255
                 p = np.rint(np.array(weights[0][2:]) * w * SCALE)
                 if np.abs(p).max() > 32767:
-                    raise SystemExit(f'{path} is too large')
+                    raise ValueError(f'{path} is too large')
                 n = int(np.argmax(table @ np.array(normal)))
                 verts.append(struct.pack('<3h4B', *p.astype(int), *np.rint(t / span * 255).astype(int), n, weights[0][0] | (0 if old in far else 128)))
                 if weights[0][0] > 127:
-                    raise SystemExit(f'{path} has too many bones')
+                    raise ValueError(f'{path} has too many bones')
                 if second:
                     q = np.rint(np.array(weights[1][2:]) * (second / 255) * SCALE).astype(int)
                     extras.append(struct.pack('<3h2B', *q, weights[1][0], second))
@@ -144,7 +144,7 @@ def light_grid(palette, offsets, data, low, high, brighten, step=4, up=2):
     start = [32 * int(np.ceil(low[k] / 32)) for k in range(3)]
     offsets = np.frombuffer(offsets, '<u2')
     if len(offsets) != size[0] * size[1] + size[0]:
-        raise SystemExit('light grid of another size')
+        raise ValueError('light grid of another size')
     wide, deep, tall = (size[0] + step - 1) // step, (size[1] + step - 1) // step, (size[2] + up - 1) // up
     where, body, known = [], bytearray(), {}
     for x in range(wide):
