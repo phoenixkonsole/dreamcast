@@ -43,6 +43,9 @@ Boden, stirbt aber nicht. In der Nähe des großen Räubers schießt er nicht.
 
 Nach dem Tod geht es am Anfang des Abschnitts weiter.
 
+Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
+[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1.
+
 ## Steuerung
 
 | Taste | Wirkung |
@@ -75,6 +78,7 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 |---|---|
 | `tools/make_assets.py` | Insel (480 × 480 m), Pflanzen, eingerechnetes Licht, Texturen, Modelle, Töne |
 | `tools/import_models.py` | Macht aus den 3D-Vorlagen `art/*.skn` und `*.msh`: backt Farbe und Licht in eine Textur, vereinfacht, bindet ans Skelett (braucht Blender als Python-Modul `bpy`, nur bei neuen Vorlagen) |
+| `tools/import_heads.py` | Köpfe aus den Daten von MakeHuman: Form mischen, Haut, Augen, Brauen, Bart und Schmutz in eine eigene Textur je Gesicht backen |
 | `tools/import_nature.py` | Schneidet Blätter und Bodenfotos für `art/` zu |
 | `art/` | Ergebnis der beiden, Eingabe für `make_assets.py` |
 | `tools/import_hands.py`, `grasp.py` | Legt die Hände an die Waffen: Handteller anfahren, dann jedes Fingerglied schließen, bis es aufliegt |
@@ -91,12 +95,12 @@ Flycast startet das GDI oder die ELF-Datei direkt.
 ## Stand und Messung
 
 Flycast (`shots.py` und `make pilot`): fester Takt von 30 Bildern pro Sekunde.
-Die CPU braucht in den 42 Ansichten je Bild im Mittel höchstens 23 ms von
+Die CPU braucht in den 45 Ansichten je Bild im Mittel höchstens 23 ms von
 33 ms. Am teuersten ist die Bucht mit Whitlock, Ruiz und drei Raptoren zugleich
 (Mittel 22,6 ms, 31.700 Eckpunkte), im Vorspiel das brennende Dorf (17,7 ms).
 Der Testspieler hält im ganzen Spiel im Mittel 30 Bilder, höchstens 29 ms je
 Bild; nur ein Abschnitt gegen Ende des Vorspiels enthält eine Spitze von
-37,6 ms. Frei bleiben 0,4 MB Texturspeicher.
+37,6 ms. Frei bleiben 0,24 MB Texturspeicher.
 Flycast bildet Cache, Speicherzugriffe und Füllrate nur ungefähr ab. Auf
 echter Hardware ist noch nichts gemessen; dort kann das Bild unter 30 fallen,
 am ehesten vor großen Bränden, weil sich dort viele durchsichtige Flammen
@@ -147,8 +151,13 @@ python3 scripts/shots.py ../build/spaltzeit/offen.elf bilder-offen
 python3 scripts/compare.py bilder bilder-offen unterschiede
 ```
 
-Figuren haben drei Stufen nach Entfernung, Gegner vier: Soldaten rund 4100,
-1800 und 420 Dreiecke, Gegner 2800, 1300, 170 und 70, Dinosaurier 4000 bis
+Jeder Kamerad hat ein eigenes Gesicht, die Gegner zwei (`head_*`, 256 x 256,
+870, 320 und 85 Dreiecke). Der Kopf ist eine eigene Figur am selben Skelett. Die
+Abwicklung ist ein Zylinder, der vorn gestreckt ist, damit das Gesicht den
+größten Teil der Textur bekommt.
+
+Figuren haben drei Stufen nach Entfernung, Gegner vier: Soldaten samt Kopf rund 4200,
+1800 und 430 Dreiecke, Gegner 3000, 1300, 200 und 140, Dinosaurier 4000 bis
 5200, 1700 bis 1900 und 420. Wird ein Bild knapp (über 28 ms), rücken die
 Grenzen der Stufen schrittweise näher und danach langsam wieder hinaus
 (`gfx::ease`). In der Rundreise ist das aus, damit Messwerte vergleichbar

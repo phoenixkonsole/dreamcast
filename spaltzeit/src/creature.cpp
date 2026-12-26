@@ -397,7 +397,12 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     }
     static const char ids[24] = {};
     if (!m.ride && !m.pinned && flat(at, gfx::camera) < 40) ground(enemy ? static_cast<const void *>(&m) : &ids[int(m.who)], at, k, flatForward, {-s, c, 0}, sitting || lying ? .8f : .45f, .45f);
-    gfx::skin(enemy ? M_ENEMY : m.who == RUIZ ? M_RUIZ : M_SOLDIER, model, far < (enemy ? 5 : 3.6f) * gfx::ease ? 0 : far < 12 * gfx::ease ? 1 : enemy && far > 28 ? 3 : 2, k.pose, light, gfx::inFront(at + Vec{0, 0, still ? .5f : .9f}, 1.6f));
+    const int level = far < (enemy ? 5 : 3.6f) * gfx::ease ? 0 : far < 12 * gfx::ease ? 1 : 2;
+    const bool ahead = gfx::inFront(at + Vec{0, 0, still ? .5f : .9f}, 1.6f);
+    gfx::skin(enemy ? M_ENEMY : m.who == RUIZ ? M_RUIZ : M_SOLDIER, model, enemy && far > 28 ? 3 : level, k.pose, light, ahead);
+    // Jeder hat sein eigenes Gesicht, die Gegner zwei im Wechsel
+    const int face = enemy ? int(ENEMY) + int(reinterpret_cast<uintptr_t>(&m) / sizeof(Soldier) & 1) : int(m.who);
+    if (far < 60) gfx::skin(Mat(M_HEAD + face), gfx::Model(gfx::G_HEAD + face), level, k.pose, light, ahead);
     if (hurt) {
         const Pose &t = k.pose[THIGH + 3];
         gfx::prop(gfx::P_BANDAGE, t.o + t.x * (k.bind[THIGH].length * .62f), unit(t.x), unit(t.z), light);

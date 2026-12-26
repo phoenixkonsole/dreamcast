@@ -485,13 +485,17 @@ def figures():
     texture("tyrant", rgb(grade("tyrant", 1.5, 1.05, (1.0, .90, .78), 1.1)), 0, vq=True)
     texture("longneck", rgb(grade("longneck", 1.15, 1.35, (.92, .95, .78))), 0, vq=True)
     a = grade("soldier", 1.0, 1.25)
-    texture("soldier", rgb(a), 0, vq=True)
     # Ruiz: dunklere Haut, verblichene und verdreckte Uniform
     skin = smooth(.06, .16, a[..., 0] - a[..., 2] - .15 * a[..., 0])[..., None] * smooth(.25, .4, a[..., 0])[..., None]
+    texture("soldier", rgb(a * (1 - skin * (.13, .15, .15))), 0, vq=True)      # Hände wie die Gesichter
     dirt = (.72 + .5 * noise(a.shape[0], 6, 63, 5))[..., None]
     texture("ruiz", rgb(a * skin * (.74, .62, .54) + a * (1 - skin) * dirt * (1.08, .98, .86)).resize((512, 512), Image.LANCZOS), 0, vq=True)
+    for f in sorted(ART.glob("head_*.png")):              # Gesichter: gröbere Stufen etwas geschärft
+        texture(f.stem, Image.open(f).convert("RGB"), 0, vq=True)
     texture("rifle", rgb(grade("rifle", .9, 1.1)), 0, vq=True)
-    texture("enemy", rgb(grade("enemy", 1.0, 1.2)), 0, vq=True)
+    a = grade("enemy", 1.0, 1.2)
+    skin = smooth(.12, .22, a[..., 0] - a[..., 2] - .15 * a[..., 0])[..., None] * smooth(.4, .55, a[..., 0])[..., None]
+    texture("enemy", rgb(a * (1 - skin * (.24, .24, .20))), 0, vq=True)
     texture("hands", rgb(grade("hands", 1.0, 1.1)), 0, vq=True)
     y, x = np.mgrid[0:128, 0:128] / 128                    # Stahl: Bürstspuren, Flecken, blanke Kratzer
     brush = noise(128, 64, 41, 1)

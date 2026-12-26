@@ -192,10 +192,14 @@ const NightStop NIGHT_STOPS[] = {
     {"griff2", night::MUSTER, {240, 101}, -1.4f, -.12f, .1f},
     {"dale", night::MUSTER, {240, 101}, -1.4f, -.45f, .1f},
     {"miller", night::MUSTER, {240, 101}, -1.4f, -.45f, .1f},
+    {"gesichter", night::MUSTER, {240, 101}, -1.4f, -.02f, .1f},
+    {"gesichter2", night::MUSTER, {240, 101}, -1.4f, -.02f, .1f},
+    {"gesichter3", night::MUSTER, {240, 101}, -1.4f, -.02f, .1f},
     {"kowalski", night::MUSTER, {240, 101}, -1.4f, -.12f, .1f},
     {"absturz", night::FALL, {}, -.3f, -.35f, 3.7f},
 };
 
+Vec grounded(Vec p);
 void visit(const NightStop &s, const Input &in) {
     game.reset();
     game.screen = Game::PLAY;
@@ -223,7 +227,18 @@ void visit(const NightStop &s, const Input &in) {
         w.ready = !strcmp(s.name, "feind2") || !strcmp(s.name, "griff2");
         if (w.who == DALE || w.who == MILLER) { w.fall = w.pain = 1; w.lost = w.who == DALE ? 1 : 4; w.burnt = w.who == MILLER; w.yaw = s.yaw - 1.3f; w.pos = w.pos + Vec{sinf(s.yaw), -cosf(s.yaw)} * .7f; }
         if (w.who == KOWALSKI) { w.pinned = true; Trap &t = game.trap[0]; t.pos = w.pos; t.sprung = true; t.t = 5; t.yaw = w.yaw; }
-        game.squad[w.who == ENEMY ? WHITLOCK : w.who] = w;
+        if (!strncmp(s.name, "gesichter", 9)) {     // alle nebeneinander: Kameraden oder die beiden Gegner
+            const bool foes = strchr(s.name, '2');
+            const int from = strchr(s.name, '3') ? int(DALE) : 0, n = foes || from ? 2 : 3;
+            for (int k = 0; k < n; ++k) {
+                Soldier &q = foes ? game.foe[k] : game.squad[from + k];
+                q = w;
+                q.who = foes ? ENEMY : Trooper(from + k);
+                q.pos = grounded(s.at + ahead * 1.9f + Vec{ahead.y, -ahead.x} * ((k - (n - 1) * .5f) * .47f));
+                q.yaw = s.yaw + PI + (k - (n - 1) * .5f) * .22f;
+            }
+            game.me.zoom = 1;
+        } else game.squad[w.who == ENEMY ? WHITLOCK : w.who] = w;
         game.ignite(s.at - ahead * 1.2f + Vec{ahead.y, -ahead.x} * 1.5f, 1.6f);
         game.me.armed = false;
         if (!strncmp(s.name, "griff", 5)) game.me.zoom = 1;

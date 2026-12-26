@@ -5,8 +5,8 @@
 #include "game.h"
 
 enum Tex : uint8_t { T_GROUND, T_GRASS, T_ROCK, T_BARK, T_FOLIAGE, T_WATER, T_METAL,
-                     T_RAPTOR, T_LONGNECK, T_TYRANT, T_SOLDIER, T_RUIZ, T_RIFLE, T_BILLBOARD, T_SMOKE, T_GLOW, T_RIFT, T_FONT, T_FOLIAGE2, T_SHADOW, T_ENEMY, T_HANDS, T_THINGS, T_M60, T_AK, T_FIRE, T_COUNT };
-enum Mat : uint8_t { M_GROUND, M_GRASS, M_ROCK, M_BARK, M_METAL, M_RAPTOR, M_LONGNECK, M_TYRANT, M_SOLDIER, M_RUIZ, M_RIFLE, M_ENEMY, M_HANDS, M_THINGS, M_M60, M_AK, M_PLAIN, M_SKY, M_SEA,
+                     T_RAPTOR, T_LONGNECK, T_TYRANT, T_SOLDIER, T_RUIZ, T_RIFLE, T_BILLBOARD, T_SMOKE, T_GLOW, T_RIFT, T_FONT, T_FOLIAGE2, T_SHADOW, T_ENEMY, T_HANDS, T_THINGS, T_M60, T_AK, T_FIRE, T_HEAD, T_COUNT = T_HEAD + 7 };
+enum Mat : uint8_t { M_GROUND, M_GRASS, M_ROCK, M_BARK, M_METAL, M_RAPTOR, M_LONGNECK, M_TYRANT, M_SOLDIER, M_RUIZ, M_RIFLE, M_ENEMY, M_HANDS, M_THINGS, M_M60, M_AK, M_HEAD, M_PLAIN = M_HEAD + 7, M_SKY, M_SEA,
                      M_FOLIAGE, M_BILLBOARD, M_FOLIAGE2,
                      M_GRASS_T, M_ROCK_T, M_SHADE, M_CAST, M_CAST_END = M_CAST + 6, M_WATER = M_CAST_END, M_SMOKE, M_GLOW, M_FIRE, M_BEAM, M_BLUR, M_SHADOW, M_RIFT, M_TEXT, M_FILL, M_COUNT };
 
@@ -28,7 +28,7 @@ extern bool culling;                    // Verdecktes weglassen, nur zum Verglei
 extern Vec camera;
 // Netze mit Skelett (tools/import_models.py). Die Ruhelage steht in der Datei,
 // `pose` gibt je Knochen Ort und Achsen im Raum, samt Maßstab.
-enum Model { G_RAPTOR, G_TYRANT, G_LONGNECK, G_SOLDIER, G_ENEMY, G_COUNT };
+enum Model { G_RAPTOR, G_TYRANT, G_LONGNECK, G_SOLDIER, G_ENEMY, G_HEAD, G_COUNT = G_HEAD + 7 };
 struct Bind { Vec head, tail, up; float length, thick; };
 struct Pose { Vec o, x, y, z; };
 const Bind *skeleton(Model m, int &bones);

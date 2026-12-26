@@ -12,8 +12,8 @@ enum Goal { WAKE, GET_RIFLE, FIND_OPERATOR, DEFEND, CLIMB, SIGNAL, REACH_RIFT, D
 struct Card { const char *text; };
 constexpr Card OUTRO[] = {
     {"Hinter dem Spalt ist kein Lärm,\nkein Funkverkehr, kein Krieg."},
-    {"Nur kalte Luft.\nUnd Schnee, wo keiner sein dürfte."},
-    {"Der Weg nach Hause\nhat mehr als eine Tür."},
+    {"Nur wieder heißer, nasser Wald.\nUnd Trommeln."},
+    {"Über den Bäumen steht eine Pyramide.\nAuf ihrer Spitze flackert ein Spalt."},
     {"SPALTZEIT\nEnde von Kapitel 1"},
     {"Vorlagen, verändert, CC BY 4.0\n"
      "Tomas Ibar, Arion Digital, gutaro\nTactical_Beard, A Rem, evolveduk\n"
@@ -21,7 +21,7 @@ constexpr Card OUTRO[] = {
     {"Vorlagen, verändert, CC BY 4.0\n"
      "DJMaesen, jesamabin, skartemka\nDuane's Mind, 1catalogue, Dwi Widodo\n"
      "Kevin S. Tran, Berk Gedik, Kigha"},
-    {"Gemeinfrei: Fotos von Poly Haven,\nTöne von OpenGameArt\nLinks und Lizenzen: CREDITS.md"},
+    {"Gemeinfrei: Fotos von Poly Haven,\nKöpfe von MakeHuman,\nTöne von OpenGameArt\nLinks und Lizenzen: CREDITS.md"},
 };
 
 constexpr const char *GOALS[] = {

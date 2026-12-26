@@ -1745,7 +1745,8 @@ bool init() {
     if (pvr_init(&params) < 0) return false;
     pvr_set_bg_color(0, 0, 0);
 
-    static const char *const names[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "ruiz", "rifle", "billboard", "smoke", "glow", "rift", "font", "foliage2", "shadow", "enemy", "hands", "things", "m60", "ak", "fire"};
+    static const char *const names[T_COUNT] = {"ground", "grass", "rock", "bark", "foliage", "water", "metal", "raptor", "longneck", "tyrant", "soldier", "ruiz", "rifle", "billboard", "smoke", "glow", "rift", "font", "foliage2", "shadow", "enemy", "hands", "things", "m60", "ak", "fire",
+        "head_whitlock", "head_ruiz", "head_kowalski", "head_dale", "head_miller", "head_enemy_a", "head_enemy_b"};
     for (int t = 0; t < T_COUNT; ++t) {
         char path[32];
         snprintf(path, sizeof path, "%s.tex", names[t]);
@@ -1763,6 +1764,7 @@ bool init() {
     static const Desc desc[M_COUNT] = {
         {0, T_GROUND, FOG}, {0, T_GRASS, FOG}, {0, T_ROCK, FOG}, {0, T_BARK, FOG}, {0, T_METAL, FOG}, {0, T_RAPTOR, FOG}, {0, T_LONGNECK, FOG}, {0, T_TYRANT, FOG}, {0, T_SOLDIER, FOG}, {0, T_RUIZ, FOG}, {0, T_RIFLE, FOG},
         {0, T_ENEMY, FOG}, {0, T_HANDS, FOG}, {0, T_THINGS, FOG}, {0, T_M60, FOG}, {0, T_AK, FOG},
+        {0, T_HEAD + 0, FOG}, {0, T_HEAD + 1, FOG}, {0, T_HEAD + 2, FOG}, {0, T_HEAD + 3, FOG}, {0, T_HEAD + 4, FOG}, {0, T_HEAD + 5, FOG}, {0, T_HEAD + 6, FOG},
         {0, -1, FOG}, {0, -1, NOFOG}, {0, T_WATER, FOG},
         {1, T_FOLIAGE, FOG}, {1, T_BILLBOARD, FOG}, {1, T_FOLIAGE2, FOG},
         {2, T_GRASS, FOG}, {2, T_ROCK, FOG}, {2, T_SHADOW, FOG | NOWRITE},
@@ -1833,7 +1835,8 @@ bool init() {
         !openMesh(things[2][0], "bunker0.msh") || !openMesh(things[3][0], "crate0.msh") || !openMesh(things[4][0], "pots0.msh") ||
         !openMesh(props[P_RADIO], "radio.msh") || !openMesh(props[P_BANDAGE], "bandage.msh") ||
         !openMesh(giant, "giant.msh") || !openMesh(broadleaf, "broadleaf.msh") || !openMesh(shrub, "shrub.msh") || !openMesh(logMesh, "log.msh")) return false;
-    static const char *const rigs[G_COUNT] = {"raptor.skn", "tyrant.skn", "longneck.skn", "soldier.skn", "enemy.skn"};
+    static const char *const rigs[G_COUNT] = {"raptor.skn", "tyrant.skn", "longneck.skn", "soldier.skn", "enemy.skn",
+        "head_whitlock.skn", "head_ruiz.skn", "head_kowalski.skn", "head_dale.skn", "head_miller.skn", "head_enemy_a.skn", "head_enemy_b.skn"};
     for (int k = 0; k < G_COUNT; ++k) if (!openRig(rig[k], rigs[k])) return false;
     shadeMap = asset("shadow.tex", size) + 32;
     for (int act = 0; act < 2; ++act) {

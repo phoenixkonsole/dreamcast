@@ -3,7 +3,7 @@
 SPALTZEIT nutzt freie 3D-Modelle und Fotos. Alles in `art/` stammt daraus und
 wurde **verändert**: vereinfacht, umgefärbt, neu texturiert, an ein eigenes
 Skelett gebunden, in Posen gebracht oder zugeschnitten (`tools/import_models.py`,
-`import_hands.py`, `import_nature.py`, `import_sounds.py`). Wer das Spiel weitergibt, muss diese Liste
+`import_heads.py`, `import_hands.py`, `import_nature.py`, `import_sounds.py`). Wer das Spiel weitergibt, muss diese Liste
 beilegen. Sie steht gekürzt auch im Spiel.
 
 Die Urheber haben mit diesem Projekt nichts zu tun und unterstützen es nicht.
@@ -42,6 +42,10 @@ das die Dateien samt Lizenzangabe von Sketchfab führt.
 Von [Poly Haven](https://polyhaven.com): die Flächen `coast_sand_01`,
 `leafy_grass`, `forest_leaves_03`, `rock_face_03` und `bark_brown_02` sowie
 Blätter und Gräser aus `island_tree_02` und `grass_bermuda_01`.
+
+Von [MakeHuman](http://www.makehumancommunity.org): Grundform, Formziele, Haut und
+Brauen der Köpfe (`makehuman_system_assets_cc0`, `mpfb` 2.0.6; Copyright der
+Vorlagen Data Collection AB, Joel Palmius, Jonas Hauquier, freigegeben als CC0).
 
 Von [OpenGameArt](https://opengameart.org), dort als CC0 angeboten: Schüsse aus
 [Gunshot Sounds](https://opengameart.org/content/gunshot-sounds), Rotor aus

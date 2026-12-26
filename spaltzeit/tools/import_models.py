@@ -86,7 +86,7 @@ MODELS = {
         hide=lambda name, mat, c: mat in ("Chrome", "TanPlastic") or name in ("defaultMaterial.007", "defaultMaterial.009"),
         shrink={"Skin": 1.9, "Chrome": .5, "TanPlastic": .5},
         paint={"Cloth": ((1.42, 1.44, 1.12), 0), "Helmet": ((1.2, 1.26, .94), .09), "Leather": ((.8, .72, .66), 0)},
-        levels=(3800, 1700, 420), keep=(4, 7, 10), voxel=.012, gain=1.35, saturation=1.0,
+        headless=True, levels=(3000, 1400, 350), keep=(4, 7, 10), voxel=.012, gain=1.35, saturation=1.0,
         bones=[((-.09, 0, .02), (-.09, 0, .17), FRONT), ((-.09, 0, .17), (-.09, 0, .38), FRONT), ((-.09, 0, .38), (-.10, 0, .60), FRONT), ((-.10, 0, .60), (-.07, 0, .70), FRONT), ((-.07, 0, .70), (-.07, 0, .90), FRONT)]
         + [(c[k], c[k + 1], UP if k > 1 else FRONT) for c in (M_ARM, mirror(M_ARM)) for k in range(3)]
         + [(c[k], c[k + 1], UP if k > 1 else FRONT) for c in (M_LEG, mirror(M_LEG)) for k in range(3)],
@@ -96,7 +96,7 @@ MODELS = {
         hide=lambda name, mat, c: mat in ("Chrome", "TanPlastic", "Helmet") or name in ("defaultMaterial.007", "defaultMaterial.009", "defaultMaterial.005", "defaultMaterial.006", "Hut.inner"),
         drop=["defaultMaterial.019"],
         paint={"Cloth": ((1.30, 1.28, .80), 0), "Leather": ((.55, .50, .42), 0), "Skin": ((.80, .68, .56), 0)},
-        levels=(2200, 900, 170, 70)),
+        levels=(1500, 620, 120, 58)),
 }
 
 
@@ -782,6 +782,49 @@ def jaws(o, cfg):
     print(f"  {len([g for g in groups.values() if len(g) > 4])} Zähne, {up} oben")
 
 
+def old_head(me, p):
+    """Kopf und Hals der Vorlage; an ihre Stelle treten die Köpfe aus import_heads.py."""
+    return me.materials[p.material_index].name == "Skin" and abs(p.center.y) < .25 and p.center.z > .5
+
+
+def frames_of(bones):
+    """Achsen je Knochen: x entlang, z zum Hinweis hin."""
+    out = []
+    for a, b, hint in bones:
+        x = (b - a).normalized()
+        z = (hint - x * hint.dot(x)).normalized()
+        out.append((a, x, z.cross(x), z))
+    return out
+
+
+def pack_level(verts, T, frames, unit, level):
+    """Eine Detailstufe: Punkte (Ort, Normale, uv, Anteile), nach Knochen sortiert, und Streifen."""
+    S = strips(T)
+    # Punkte in der Reihenfolge der Streifen, damit der Zwischenspeicher hilft
+    order = {}
+    for s in S:
+        for v in s:
+            order.setdefault(v, len(order))
+    verts = [verts[v] for v in order]
+    inf = [[] for _ in frames]
+    for i, (co, nn, u, wt) in enumerate(verts):
+        for b, w in wt:
+            a, x, y, z = frames[b]
+            d = (co - a) * unit
+            pos = [d.dot(e) * w * 8192 for e in (x, y, z)]
+            nor = [nn.dot(e) * w * 127 for e in (x, y, z)]
+            assert max(map(abs, pos)) < 32767, (b, co)
+            inf[b].append(struct.pack("<hhhhbbbbHxx", *(round(c) for c in pos), round(w * 8192), *(round(c) for c in nor), 0, i))
+    words = [w for s in S for w in [len(s)] + [order[v] for v in s]]
+    words.append(0)
+    if len(words) & 1:
+        words.append(0)
+    body = struct.pack("<III", len(verts), sum(map(len, inf)), len(words)) + struct.pack(f"<{len(frames)}I", *map(len, inf))
+    body += b"".join(b"".join(q) for q in inf) + b"".join(struct.pack("<ff", *v[2]) for v in verts) + struct.pack(f"<{len(words)}H", *words)
+    print(f"  Stufe {level}: {len(T)} Dreiecke, {len(verts)} Punkte, {sum(map(len, inf))} Einflüsse, {len(S)} Streifen, {sum(map(len, S))} Eckpunkte, {len(body) // 1024} KB")
+    return body
+
+
 def main(name):
     cfg = dict(MODELS[name])
     base = cfg.pop("like", None)
@@ -798,9 +841,26 @@ def main(name):
         bpy.ops.wm.save_as_mainfile(filepath=str(done))
     if (base or name) == "soldier":
         grip(o, cfg)
+    if cfg.get("headless"):                     # Helm etwas höher und nach hinten: Brauen und Augen bleiben frei
+        for i in {i for p in o.data.polygons if o.data.materials[p.material_index].name in ("Helmet", "Pith") for i in p.vertices}:
+            c = o.data.vertices[i].co
+            c.z += .013 + .06 * (c.x + .06)
+        for i in {i for p in o.data.polygons if o.data.materials[p.material_index].name == "Leather" for i in p.vertices}:
+            c = o.data.vertices[i].co           # der Kinnriemen reicht weiter hinauf
+            if c.z > .7 and abs(c.y) < .12:
+                c.z += .035
+                c.y *= .97
     bones = bones_of(o, cfg)
     field = Weights(o, bones, cfg)
-    islands = Islands(o.data)
+    cloth = o.data.copy()
+    if cfg.get("headless"):                     # der Kragen soll sich seine Farbe nicht vom alten Hals holen
+        bm = bmesh.new()
+        bm.from_mesh(cloth)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[bm.faces[p.index] for p in o.data.polygons if old_head(o.data, p)], context="FACES")
+        bm.to_mesh(cloth)
+        bm.free()
+    islands = Islands(cloth)
     jaws(o, cfg)
     if cfg.get("mouth"):
         line = np.array(cfg["mouth"])
@@ -828,18 +888,15 @@ def main(name):
 
     out = struct.pack("<4sII", b"SPK1", len(bones), len(cfg["levels"]))
     org, unit = Vector(cfg["origin"]), cfg["unit"]
-    frames, thick = [], [[] for _ in bones]            # mittlere Dicke je Knochen, für den Schattenwurf
+    frames, thick = frames_of(bones), [[] for _ in bones]            # mittlere Dicke je Knochen, für den Schattenwurf
     for v in list(o.data.vertices)[::7]:
         k = weights(v.co, 0)[0][0]
         a, b, _ = bones[k]
         x = (b - a).normalized()
         thick[k].append(((v.co - a) - x * (v.co - a).dot(x)).length)
-    for a, b, hint in bones:
-        x = (b - a).normalized()
-        z = (hint - x * hint.dot(x)).normalized()
-        frames.append((a, x, z.cross(x), z))
-        thick[len(frames) - 1] = thick[len(frames) - 1] or [0]
-        out += struct.pack("<11f", *((a - org) * unit), *((b - org) * unit), *z, (b - a).length * unit, 1.15 * unit * sum(thick[len(frames) - 1]) / len(thick[len(frames) - 1]))
+    for (a, b, _), (_, _, _, z), t in zip(bones, frames, thick):
+        t = t or [0]
+        out += struct.pack("<11f", *((a - org) * unit), *((b - org) * unit), *z, (b - a).length * unit, 1.15 * unit * sum(t) / len(t))
     tag = o.data.attributes["tag"]
     for level, count in enumerate(cfg["levels"]):
         parts = []
@@ -848,7 +905,7 @@ def main(name):
             q.data = o.data.copy()
             bpy.context.scene.collection.objects.link(q)
             ops_on(q)
-            kill = [p.index for p, a, h in zip(q.data.polygons, tag.data, o.data.attributes["hide"].data) if a.value != t or h.value]
+            kill = [p.index for p, a, h in zip(q.data.polygons, tag.data, o.data.attributes["hide"].data) if a.value != t or h.value or (cfg.get("headless") and old_head(o.data, p))]
             bm = bmesh.new()
             bm.from_mesh(q.data)
             bm.faces.ensure_lookup_table()
@@ -908,30 +965,7 @@ def main(name):
                 if len(set(f)) == 3:
                     T.append(tuple(f))
             bpy.data.objects.remove(q)
-        S = strips(T)
-        # Punkte in der Reihenfolge der Streifen, damit der Zwischenspeicher hilft
-        order = {}
-        for s in S:
-            for v in s:
-                order.setdefault(v, len(order))
-        verts = [verts[v] for v in order]
-        inf = [[] for _ in bones]
-        for i, (co, nn, u, wt) in enumerate(verts):
-            for b, w in wt:
-                a, x, y, z = frames[b]
-                d = (co - a) * unit
-                pos = [d.dot(e) * w * 8192 for e in (x, y, z)]
-                nor = [nn.dot(e) * w * 127 for e in (x, y, z)]
-                assert max(map(abs, pos)) < 32767, (b, co)
-                inf[b].append(struct.pack("<hhhhbbbbHxx", *(round(c) for c in pos), round(w * 8192), *(round(c) for c in nor), 0, i))
-        words = [w for s in S for w in [len(s)] + [order[v] for v in s]]
-        words.append(0)
-        if len(words) & 1:
-            words.append(0)
-        body = struct.pack("<III", len(verts), sum(map(len, inf)), len(words)) + struct.pack(f"<{len(bones)}I", *map(len, inf))
-        body += b"".join(b"".join(q) for q in inf) + b"".join(struct.pack("<ff", *v[2]) for v in verts) + struct.pack(f"<{len(words)}H", *words)
-        out += body
-        print(f"  Stufe {level}: {len(T)} Dreiecke, {len(verts)} Punkte, {sum(map(len, inf))} Einflüsse, {len(S)} Streifen, {sum(map(len, S))} Eckpunkte, {len(body) // 1024} KB")
+        out += pack_level(verts, T, frames, unit, level)
     (OUT / f"{name}.skn").write_bytes(out)
 
 
