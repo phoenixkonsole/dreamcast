@@ -27,6 +27,17 @@ einem 512er-Raster. Geprüft: Alle 681 gemeinsamen Kanten stimmen exakt überein
 Statische Modelle: Eckpunkte der `.skd` brauchen die Achsentauschung
 (x, y, z) → (z, x, y). Geprüft an den Maßen in den `QUAKED`-Zeilen.
 
+## Karte von Spearhead: `EALA`, Version 21
+
+Wie Version 18, aber ohne Lump 13: Alles danach hat eine um eins kleinere
+Nummer. `convert.lumps()` gibt beiden die Nummern von Version 18. Das Lichtraster
+hat Schritte von 80 statt 32 Einheiten. Die Bewegungen (`.skc`) haben Version 14
+mit eigenem Aufbau, siehe `Movement.spearhead()` in `tools/mohdata/anims.py`.
+Geprüft an den beiden Karten der Mehrspieler-Demo.
+
+`convert.joined()` fügt Flächen zusammen, die Material, Lichtseite, Ebene und
+Blätter teilen: 26020 → etwa 20000 auf Druckkammern, bei gleichem Flächeninhalt.
+
 ## Ausgabe des Konverters
 
 `map.dat` (nur das Bild): `MOH4`, Zahl der Abschnitte, Größe, 0, dann Tabelle
@@ -38,7 +49,8 @@ Figuren (`tools/mohdata/figures.py`): `FMSH` nennt je `.skd` (Hash des Namens) i
 Flächen in `FSRF`. Ein Eckpunkt in `FVRT` hat 10 Byte: Position in 1/32 relativ
 zu seinem Knochen, Texturkoordinaten, Richtung, Knochen. Hängt er an zwei
 Knochen, steht der zweite Anteil in `FXTR`. `FMAT` ordnet Shader den Materialien
-zu. Die Zahl der Eckpunkte sinkt über die Detailstufen, die in den `.skd` stehen.
+zu. Reicht eine Figur weiter, als 1/32 erlaubt, nennt `FMSH`,
+um wie viele Stellen die Einheit gröber ist. Die Zahl der Eckpunkte sinkt über die Detailstufen, die in den `.skd` stehen.
 
 Für die Ferne haben Modelle (`Part`) und Figuren (`FSRF`) eine zweite, gröbere
 Liste von Ecken (`farIndexes`) gleich hinter der ersten. Sie benutzt dieselben
@@ -46,7 +58,7 @@ Eckpunkte: bei Modellen die ersten `farVerts`, bei Figuren die, deren Knochen
 nicht das Bit 128 trägt.
 
 `LGRD`: das Lichtraster der Karte (Lumps 17 bis 19) in Schritten von 128 × 128 ×
-64 statt 32 Einheiten, je Säule nur der Bereich mit Licht.
+64 statt 32 Einheiten (Spearhead: 160 × 160 × 80), je Säule nur der Bereich mit Licht.
 
 Effekte und Anzeigen (`tools/mohdata/sprites.py`): zwei Seiten 256 × 256 mit 8 Bit je
 Bildpunkt, die erste für Effekte, die zweite für Anzeigen und Schrift. `SPAG`

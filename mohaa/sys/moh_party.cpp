@@ -184,6 +184,7 @@ void partyDraw(int n) {
 
 void partyShared() {
     char text[48];
+    if (SV_GameClientNum(0)->pm_flags & PMF_INTERMISSION) partyOver();     // time or points reached
     // the free quarter with three players, and the lines between the parts
     if (playCount == 3) fill(320, 256, 320, 224, 0xff101418);
     if (playCount > 2) { fill(319, 0, 2, 224, 0xff000000); fill(319, 256, 2, 224, 0xff000000); }

@@ -11,7 +11,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | Disc | Data |
 |---|---|
 | Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
@@ -177,6 +177,23 @@ python tools/gdicreator/gdicreator.py --mohaa OUTPUT --gdi
 
 After changes to the engine: `make -C mohaa creator`.
 
+### Medal of Honor: Spearhead
+
+The two maps of the free demo for several players, Malta and Druckkammern, with **split screen for two to four players**
+at one console: every one for himself, in teams, or in Tug of War on Druckkammern. There are no bots and there is no
+network game. The demo lies on the CD of a magazine in the
+[Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); the creator downloads only its
+installer (149 MB), checks its SHA-256 and shows the terms in the demo before. Nothing in the installer is run. Converting
+takes about a minute.
+
+Tested in Flycast only, not on a real console: with four players about 24 pictures per second on Malta and 17 on
+Druckkammern. The full version does not work. The images contain data by Electronic Arts and are only for yourself.
+Controls and state: [mohaa/README.md](../../mohaa/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead OUTPUT --gdi
+```
+
 ### Jedi Outcast and Jedi Academy
 
 Two discs, each from the free demo for a single player: Star Wars Jedi Knight II: Jedi Outcast (70 MB, one level) and
@@ -310,7 +327,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | Disc | Daten |
 |---|---|
 | Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
@@ -479,6 +496,23 @@ python tools/gdicreator/gdicreator.py --mohaa ZIEL --gdi
 ```
 
 Nach Änderungen an der Engine: `make -C mohaa creator`.
+
+### Medal of Honor: Spearhead
+
+Die beiden Karten der kostenlosen Mehrspieler-Demo, Malta und Druckkammern, mit **geteiltem Bildschirm für zwei bis vier
+Spieler** an einer Konsole: jeder gegen jeden, in Teams oder als Tauziehen auf Druckkammern. Es gibt keine Bots und kein
+Netzwerkspiel. Die Demo liegt auf der CD einer Zeitschrift im
+[Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); der Creator lädt nur ihren
+Installer (149 MB), prüft seine SHA-256 und zeigt vorher die Bedingungen aus der Demo. Aus dem Installer wird nichts
+ausgeführt. Das Umwandeln dauert etwa eine Minute.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole: zu viert etwa 24 Bilder pro Sekunde auf Malta und 17 auf
+Druckkammern. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst.
+Steuerung und Stand: [mohaa/README.md](../../mohaa/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead ZIEL --gdi
+```
 
 ### Jedi Outcast und Jedi Academy
 

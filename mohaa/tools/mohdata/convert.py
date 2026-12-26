@@ -45,7 +45,7 @@ def joined(data):
     leafs, lists = np.frombuffer(part[8], '<i4').reshape(-1, 16).copy(), np.frombuffer(part[7], '<i4')
     seen = [[] for _ in surfaces]
     for n, leaf in enumerate(leafs):
-        for s in lists[leaf[8]:leaf[8] + leaf[9]]:
+        for s in set(lists[leaf[8]:leaf[8] + leaf[9]].tolist()):        # some are listed twice
             seen[s].append(n)
     models = bytearray(part[14])
     first, count = struct.unpack_from('<2i', models, 24)

@@ -24,6 +24,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 |---|---|
 | [The Dark Mod](docs/THE_DARK_MOD.md) | freies Schleichspiel, eine Mission je Image |
 | [Medal of Honor: Allied Assault](mohaa/README.md) | die Mission der freien Demo |
+| [Medal of Honor: Spearhead](mohaa/README.md#spearhead-mehrere-spieler-an-einer-konsole) | zwei Karten der freien Demo mit geteiltem Bildschirm für bis zu vier Spieler |
 | [Return to Castle Wolfenstein](rtcw/README.md) | die ersten Level aus der freien Demo |
 | [Wolfenstein: Enemy Territory](et/README.md) | das kostenlose Spiel mit geteiltem Bildschirm für bis zu vier Spieler |
 | [Jedi Outcast und Jedi Academy](jediknight/README.md) | die Level der freien Demos, mit geteiltem Bildschirm für bis zu vier Spieler |

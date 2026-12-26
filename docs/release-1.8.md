@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: two new games, and sound, music and speed in four others.
+Everything new since v1.7: three new games, and sound, music and speed in four others.
 
 ## English
 
@@ -11,6 +11,13 @@ Everything new since v1.7: two new games, and sound, music and speed in four oth
 - **Slow with four players:** about 5 to 8 frames per second in Flycast. No saved games. Nobody has played a level to its end yet or checked the sound by ear
 - The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it
 
+### New: Medal of Honor: Spearhead
+
+- The maps Malta and Druckkammern from the free PC demo for several players, which the creator downloads (149 MB)
+- **Split screen for two to four players:** every one for himself, in teams, or Tug of War. Each has a controller, a view, a menu and displays of their own
+- With four players about 24 pictures per second on Malta and 17 on Druckkammern in Flycast. When there is too much to draw, the fog comes nearer
+- No bots. One figure for each side, without the weapons of the British and Russians. Nobody has played a whole round with others yet or checked the sound by ear
+
 ### Medal of Honor: Allied Assault
 
 - **The soldiers speak:** 732 recordings of the demo that were missing before
@@ -19,7 +26,7 @@ Everything new since v1.7: two new games, and sound, music and speed in four oth
 - Statistics at the end of the mission: shots, hits, accuracy, enemies
 - Loads in 13.1 instead of 14.3 seconds in Flycast
 - The creator downloads the demo (186 MB) once more, because older versions did not unpack the recordings
-- About 0.1 MB of memory is left during the game. Saving and subtitles are still missing
+- About 0.4 MB of memory is left during the game. Saving and subtitles are still missing
 
 ### Return to Castle Wolfenstein
 
@@ -49,7 +56,7 @@ Everything new since v1.7: two new games, and sound, music and speed in four oth
 
 ## Deutsch
 
-Alles Neue seit v1.7: zwei neue Spiele, dazu Ton, Musik und Tempo in vier anderen.
+Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in vier anderen.
 
 ### Neu: Jedi Outcast und Jedi Academy
 
@@ -57,6 +64,13 @@ Alles Neue seit v1.7: zwei neue Spiele, dazu Ton, Musik und Tempo in vier andere
 - **Geteilter Bildschirm für bis zu vier Spieler**, zusammen oder gegeneinander, jeder mit Controller, eigener Ansicht und eigenen Anzeigen. L und START auf einem weiteren Controller steigt mitten im Spiel ein
 - **Langsam zu viert:** in Flycast etwa 5 bis 8 Bilder pro Sekunde. Kein Speichern. Noch hat niemand einen Level bis zum Ende gespielt oder den Ton angehört
 - Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie annimmst
+
+### Neu: Medal of Honor: Spearhead
+
+- Die Karten Malta und Druckkammern aus der kostenlosen PC-Demo für mehrere Spieler, die der Creator lädt (149 MB)
+- **Geteilter Bildschirm für zwei bis vier Spieler:** jeder gegen jeden, in Teams oder als Tauziehen. Jeder hat Controller, Ansicht, Menü und Anzeigen für sich
+- Zu viert in Flycast etwa 24 Bilder pro Sekunde auf Malta und 17 auf Druckkammern. Ist zu viel zu zeichnen, rückt der Nebel näher
+- Keine Bots. Eine Figur je Seite, ohne die Waffen der Briten und Russen. Noch hat niemand eine ganze Runde mit anderen gespielt oder den Ton angehört
 
 ### Medal of Honor: Allied Assault
 
@@ -66,7 +80,7 @@ Alles Neue seit v1.7: zwei neue Spiele, dazu Ton, Musik und Tempo in vier andere
 - Statistik am Ende der Mission: Schüsse, Treffer, Genauigkeit, Gegner
 - Lädt in Flycast in 13,1 statt 14,3 Sekunden
 - Der Creator lädt die Demo (186 MB) einmal neu, weil ältere Versionen die Aufnahmen nicht ausgepackt haben
-- Im Spiel sind noch etwa 0,1 MB Speicher frei. Speichern und Untertitel fehlen weiterhin
+- Im Spiel sind noch etwa 0,4 MB Speicher frei. Speichern und Untertitel fehlen weiterhin
 
 ### Return to Castle Wolfenstein
 

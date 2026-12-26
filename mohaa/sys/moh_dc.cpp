@@ -300,7 +300,7 @@ void *game(void *) {
     if (picture("/cd/title.565") && !tour && !party) waitForStart("Press START");
     if (party) {
         if (tour) chosenByTour(tour); else chooseGame();
-        Com_sprintf(line, sizeof(line), "+set dedicated 1 +set sv_maxclients %d +set g_gametype %d%s +map %s", kPlayers, setup.kinds[setup.kind].number, setup.settings, setup.maps[setup.map].folder);
+        Com_sprintf(line, sizeof(line), "+set dedicated 1 +set sv_maxclients %d +set g_gametype %d +set g_maxintermission 1000000%s +map %s", kPlayers, setup.kinds[setup.kind].number, setup.settings, setup.maps[setup.map].folder);
         for (char *c = line; (c = strstr(c, "+map ")); ++c) for (char *d = c + 5; *d; ++d) if (*d == '-') *d = '/';      // "dm-mohdm1" is maps/dm/mohdm1
     } else {
         setup.players = 1;

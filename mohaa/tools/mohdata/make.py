@@ -11,6 +11,7 @@ data of the game: keep it to yourself, it is not in this repository.
 Needs Python 3 with numpy, Pillow and miniaudio. Format of the files: mohaa/docs/FORMAT.md
 """
 import concurrent.futures
+import multiprocessing
 import os
 import re
 import sys
@@ -94,7 +95,7 @@ def main(data, out, names=NAMES, step=lambda first, last: lambda done, total: No
     os.makedirs(os.path.join(out, 'main'), exist_ok=True)
     sprites.save_screen(sprites.screen(files, ('main_b', 480), ('main_a', 0), logo='moh_loading'), os.path.join(out, 'title.565'))
     sprites.save_screen(sprites.screen(files, ('levelbriefing/m3l3_2', 384), ('levelbriefing/m3l3_1', 0)), os.path.join(out, 'briefing.565'))
-    pool = concurrent.futures.ProcessPoolExecutor()
+    pool = concurrent.futures.ProcessPoolExecutor(mp_context=multiprocessing.get_context("spawn"))      # fork may hang after wasmtime ran
     try:
         convert.build(files, LEVEL, log, out, pool, step(0, .55))
         step(.55, .65)(0, 1)
@@ -119,7 +120,7 @@ def spearhead(files, out, step):
     sprites.save_screen(canvas, os.path.join(out, 'title.565'))
     lines = [f'map {level.replace("/", "-")} {name}' for level, _, name in SPEARHEAD] + [' '.join(map(str, line)) for line in GAMES]
     write(out, 'games.txt', ('\n'.join(lines) + '\n').encode())
-    pool = concurrent.futures.ProcessPoolExecutor()
+    pool = concurrent.futures.ProcessPoolExecutor(mp_context=multiprocessing.get_context("spawn"))      # fork may hang after wasmtime ran
     try:
         for i, ((level, picture, _), log) in enumerate(zip(SPEARHEAD, logs)):
             folder, at = os.path.join(out, level.replace('/', '-')), .35 * i
