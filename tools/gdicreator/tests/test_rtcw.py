@@ -116,7 +116,7 @@ def test_sounds():
     low, high = 9000 * np.sin(t * 300 * 6.283), 3000 * np.sin(t * 8000 * 6.283)
 
     def parts(name, data):
-        d = convert.sound(name, data)
+        d = convert.chip_sound(name, data)
         kind, rate, sides, late, count, mouth = struct.unpack_from("<4sHBBII", d)
         assert kind == b"RTSD" and len(d) % 32 == 0
         return rate, sides, late, count, d[32 + -(-mouth // 32) * 32:]
@@ -138,6 +138,12 @@ def test_sounds():
         out = played(codes)
         assert out[count - 1] == out[-1] == 0
         assert np.sqrt(((out[:80000] - tone[:80000]) ** 2).mean()) < 900
+
+
+def test_plain_sound():
+    """et/tools/etdata/convert.py makes its sounds with it"""
+    with wave.open(io.BytesIO(convert.sound(wav(np.zeros(2205), np.zeros(2205))))) as w:
+        assert (w.getnchannels(), w.getframerate(), w.getnframes()) == (1, 11025, 1102)
 
 
 def test_order(tmp_path):

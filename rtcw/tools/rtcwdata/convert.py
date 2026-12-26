@@ -575,7 +575,7 @@ def resampled(s, r, rate):
     return np.interp(np.arange(n) * r / rate, np.arange(len(s)), s) if len(s) else np.zeros(1)
 
 
-def sound(name, data):
+def chip_sound(name, data):
     """Header of 32 bytes: RTSD, rate, channels, 1 = only when played, samples, bytes about the mouth.
     Then these bytes and the samples, both filled up to whole 32 bytes. The name stays .wav."""
     w = wave.open(io.BytesIO(data))
@@ -615,6 +615,30 @@ def sound(name, data):
         codes = [c + b"\x80" * (-len(c) % BLOCK) for c in codes]
         return out + b"".join(c[i:i + BLOCK] for i in range(0, len(codes[0]), BLOCK) for c in codes)
     return out + codes[0] + b"\x80" * (-len(codes[0]) % 32)
+
+
+def sound(data, rate=11025):
+    """A plain .wav, mono. Not for this port any more: et/tools uses it."""
+    try:
+        w = wave.open(io.BytesIO(data))
+        ch, width, r, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+        raw = w.readframes(n)
+    except (wave.Error, EOFError):
+        return data
+    s = np.frombuffer(raw, "<i2").astype(np.float32) if width == 2 else (np.frombuffer(raw, "u1").astype(np.float32) - 128) * 256
+    s = s[:len(s) // ch * ch].reshape(-1, ch).mean(1)
+    if r >= rate * 2 and len(s) > 8:        # low pass, then every second sample
+        k = np.sinc(np.arange(-12, 13) / 2) * np.hamming(25)
+        s = np.convolve(s, k / k.sum(), "same")
+    n = max(1, int(len(s) * rate / r))
+    s = np.interp(np.arange(n) * r / rate, np.arange(len(s)), s) if len(s) else np.zeros(1)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as o:
+        o.setnchannels(1)
+        o.setsampwidth(2)
+        o.setframerate(rate)
+        o.writeframes(np.clip(np.rint(s), -32768, 32767).astype("<i2").tobytes())
+    return out.getvalue()
 
 
 # --------------------------------------------------------------------- menus
@@ -659,7 +683,7 @@ def convert(job):
         if low in MENUS:
             return [(name, MENUS[low])], None
         if ext == "wav":
-            return [(name, sound(name, data))], None
+            return [(name, chip_sound(name, data))], None
         todo = {"shader": shaders, "aas": aas, "rcd": rcd}.get(ext)
         if todo:
             return [(name, todo(*data) if isinstance(data, tuple) else todo(data))], None
