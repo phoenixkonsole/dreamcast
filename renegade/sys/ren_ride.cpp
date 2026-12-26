@@ -517,10 +517,7 @@ int rideGoal(Actor &a) {
     const int gun = a.team == GDI ? 5 : 0;
     const BuildingState &b = match.buildings[gun];
     if (!b.alive || !b.power) return botGoal(a);
-    int mates = 0;
-    for (const Ride &r : match.rides) mates += r.used && r.driver >= 0 && r.team == a.team;
-    const float phase = fmodf(match.time + a.team * 100, 200);              // as the soldiers (ren_bots.cpp)
-    return mates >= 3 || (mates >= 2 && phase > 80) ? gun : kWayField;
+    return botPhase(a.team) > -20 ? gun : kWayField;       // together with the soldiers
 }
 }
 

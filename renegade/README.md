@@ -35,8 +35,9 @@ Noch offen oder anders als im Original:
   Original. Es gibt keine Mitfahrer, keine Wracks und kein Frachtflugzeug über der
   Landebahn. Bots steigen gleich an der Fabrik ein, auch wenn sie noch auf dem Weg sind.
 - **Kein Netzwerkspiel.** Die Bots sind neu; die Demo hat keine.
-- Unter sich zerstören die Bots selten ein Gebäude, meist entscheiden die Punkte. In den
-  letzten Probespielen der Bots gewann dabei immer GDI knapp bis deutlich.
+- Unter sich zerstören die Bots fast nie ein Gebäude, dann entscheiden die Punkte. In 300
+  Probespielen der Bots gewann GDI 151, Nod 149. Dauert ein Spiel 30 Minuten, ist GDI im Vorteil.
+- Abschüsse des Wachturms und des Obelisken zählen 100 Punkte für das Team; das ist eine eigene Regel.
 - Der Ton ist nicht angehört, nur im Emulator ohne Fehler gelaufen. Keine Musik.
 - Die Lichtkarten sind aufgehellt, spiegelnde Flächen matt, der Himmel ist ein Farbverlauf.
 - Gesichter bewegen sich nicht.
