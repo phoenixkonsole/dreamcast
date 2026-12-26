@@ -8,6 +8,8 @@
                                                     disc with QRX OS One and these programs
     gdicreator.py --descent3 FOLDER [DEMO] [--gdi] [--cdi]
                                                     disc with the free demo of Descent 3
+    gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
+                                                    disc with the free demo of Return to Castle Wolfenstein
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
 """
@@ -54,6 +56,9 @@ def main():
     p.add_argument("--descent3", metavar="FOLDER",
                    help=tr("make a disc with the free demo of Descent 3 in this folder; "
                            "downloads the demo unless GAMEDATA is its folder"))
+    p.add_argument("--rtcw", metavar="FOLDER",
+                   help=tr("make a disc with the free demo of Return to Castle Wolfenstein in this folder; "
+                           "downloads the demo unless GAMEDATA is its folder"))
     p.add_argument("--qrx", metavar="FOLDER",
                    help=tr("make a disc with QRX OS One in this folder, no game data needed"))
     for system in ("windows", "amiga", "linux"):
@@ -68,7 +73,7 @@ def main():
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    if not (a.get_demo or a.get_tdm or a.browser or a.qrx or a.descent3) and not (a.gamedata and a.output):
+    if not (a.get_demo or a.get_tdm or a.browser or a.qrx or a.descent3 or a.rtcw) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]
@@ -102,6 +107,11 @@ def main():
             from creator import descent3
             print(*descent3.build(a.gamedata or "", a.descent3, formats, progress=progress,
                                   line=lambda s: print(s, file=sys.stderr)), sep="\n")
+            return
+        if a.rtcw:
+            from creator import rtcw
+            print(*rtcw.build(a.gamedata or "", a.rtcw, formats, progress=progress, accept=accept,
+                              line=lambda s: print(s, file=sys.stderr)), sep="\n")
             return
         if a.qrx:
             from creator import qrx

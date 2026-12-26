@@ -42,7 +42,7 @@ einige Sekunden; Gesundheit, Waffen, Munition und erfüllte Ziele bleiben.
 - Gegner folgen nicht in den nächsten Teil.
 - Der dritte Teil von `crypt1` endet erst, wenn das Tagebuch gefunden ist.
 
-Wo geschnitten wird, steht in `LEVELS` in `rtcw/tools/split.py`.
+Wo geschnitten wird, steht in `LEVELS` in `rtcw/tools/rtcwdata/split.py`.
 
 ## Bauen
 
