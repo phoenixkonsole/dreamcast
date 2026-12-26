@@ -30,8 +30,18 @@ def _serious_sam(folder):
     assert len(made) == 2 and not problems, (made, problems)
 
 
+def _wolfenstein(folder):
+    """an archive without levels: the converter starts and finds its parts"""
+    import zipfile
+    from . import rtcw
+    os.mkdir(folder)
+    with zipfile.ZipFile(os.path.join(folder, "pak0.pk3"), "w") as z:
+        z.writestr("maps/test.txt", b"x")
+    assert len(rtcw.build(folder, folder + "-disc")) == 2
+
+
 def run():
-    from . import browser, build, descent3, image, qrx
+    from . import browser, build, descent3, image, qrx, rtcw
     from d3dc import sounds, wasmtool
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
     os.environ["ADPCM_WASM"] = os.path.join(build.RESOURCES, "adpcm.wasm")
@@ -53,6 +63,8 @@ def run():
         assert len(browser.build(os.path.join(tmp, "browser"))) == 2
         assert len(qrx.build(os.path.join(tmp, "qrx"))) == 2
         assert all(descent3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", *descent3.OVERLAYS))
+        assert all(rtcw._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
+        _wolfenstein(os.path.join(tmp, "rtcw"))
         _serious_sam(os.path.join(tmp, "sam"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)

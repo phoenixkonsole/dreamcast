@@ -100,6 +100,15 @@ $(OUT)/dc/rtcw.elf: $(dc_ALL)
 	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
 
+# what the image creator ships
+CREATOR := ../tools/gdicreator/resources/rtcw
+.PHONY: creator
+creator: dc
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack $(OUT)/dc/rtcw.elf $(CREATOR)/1ST_READ.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "WOLFENSTEIN" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*
+
 clean:
 	rm -rf $(OUT)
 

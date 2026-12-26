@@ -101,6 +101,23 @@ python tools/gdicreator/gdicreator.py "Serious Sam" OUTPUT --gdi
 
 After changes to this game, make its program again with `make -C sam creator`.
 
+### Return to Castle Wolfenstein
+
+"Make a Return to Castle Wolfenstein disc (free demo) …" makes a disc from the output folder and
+formats above. It downloads the demo for a single player (118 MB) from the [Internet Archive](https://archive.org/details/WolfSPDemo)
+or [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), a mirror of id Software's
+former FTP server, checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing
+in the installer is run. Converting takes about two minutes.
+
+Tested in Flycast only, not on a real console. The full version does not work. The images contain data by
+id Software and are only for yourself. Controls and state: [rtcw/README.md](../../rtcw/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
+```
+
+After changes to the engine: `make -C rtcw creator`.
+
 ### Web browser
 
 "Make a browser disc" makes a disc with a web browser (NetSurf with JavaScript)
@@ -260,6 +277,23 @@ python tools/gdicreator/gdicreator.py "Serious Sam" ZIEL --gdi
 ```
 
 Nach Änderungen an diesem Spiel sein Programm neu erzeugen: `make -C sam creator`.
+
+### Return to Castle Wolfenstein
+
+„Return-to-Castle-Wolfenstein-Disc erstellen (kostenlose Demo) …“ macht eine Disc mit Zielordner und Ausgabe
+von oben. Der Creator lädt die Einzelspieler-Demo (118 MB) aus dem [Internet Archive](https://archive.org/details/WolfSPDemo)
+oder von der [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), einem Spiegel des
+früheren FTP-Servers von id Software, prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du
+zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert etwa zwei Minuten.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten
+von id Software und sind nur für dich selbst. Steuerung und Stand: [rtcw/README.md](../../rtcw/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C rtcw creator`.
 
 ### Webbrowser
 

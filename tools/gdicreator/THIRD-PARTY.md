@@ -8,7 +8,9 @@
 - **Serious Engine** 1.10, Croteam, with the portable branch by Ryan C. Gordon and
   others: GPL v2. `sam/1ST_READ.BIN` and `sam/SAM.EH`, a program of its own.
   Source code: this repository, `engine/serious` and `sam`.
-- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
+- **Return to Castle Wolfenstein** single player source code, id Software, and **iortcw**: GPL v3 with
+  additional terms. `rtcw/1ST_READ.BIN`. Source code: this repository, `engine/rtcw` and `rtcw`.
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
   **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
@@ -45,7 +47,9 @@
 - **Serious Engine** 1.10, Croteam, mit dem portablen Zweig von Ryan C. Gordon und
   anderen: GPL v2. `sam/1ST_READ.BIN` und `sam/SAM.EH`, ein eigenes Programm.
   Quelltext: dieses Repository, `engine/serious` und `sam`.
-- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
+- **Return to Castle Wolfenstein**, Quelltext für Einzelspieler, id Software, und **iortcw**: GPL v3 mit
+  Zusatzbedingungen. `rtcw/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/rtcw` und `rtcw`.
+- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
   **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**

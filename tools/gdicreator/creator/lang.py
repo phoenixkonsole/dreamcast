@@ -74,6 +74,10 @@ GERMAN = {
     "This is not an archive of Descent 3.": "Das ist kein Archiv von Descent 3.",
     "This archive of Descent 3 is damaged.": "Dieses Archiv von Descent 3 ist beschädigt.",
     "Cannot convert {}": "{} lässt sich nicht umwandeln",
+    # Return to Castle Wolfenstein
+    "Make a Return to Castle Wolfenstein disc (free demo) …": "Return-to-Castle-Wolfenstein-Disc erstellen (kostenlose Demo) …",
+    "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
+        "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
     # QRX OS One
     "Make a QRX OS One disc …": "QRX-OS-One-Disc erstellen …",
     "QRX OS One disc": "QRX-OS-One-Disc",
@@ -155,6 +159,9 @@ GERMAN = {
     "make a disc with the free demo of Descent 3 in this folder; downloads the demo unless GAMEDATA is its folder":
         "eine Disc mit der kostenlosen Demo von Descent 3 in diesem Ordner erstellen; lädt die Demo, wenn GAMEDATA "
         "nicht ihr Ordner ist",
+    "make a disc with the free demo of Return to Castle Wolfenstein in this folder; downloads the demo unless GAMEDATA is its folder":
+        "eine Disc mit der kostenlosen Demo von Return to Castle Wolfenstein in diesem Ordner erstellen; lädt die Demo, "
+        "wenn GAMEDATA nicht ihr Ordner ist",
     "home page of the browser": "Startseite des Browsers",
     "folder with pak000.pk4, demo00.pk4, tdm_base01.pk4 or the .gro files of Serious Sam":
         "Ordner mit pak000.pk4, demo00.pk4, tdm_base01.pk4 oder den .gro-Dateien von Serious Sam",
