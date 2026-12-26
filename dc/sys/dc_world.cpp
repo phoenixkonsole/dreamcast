@@ -141,7 +141,9 @@ struct Resource {
 	int			lastUsed;
 	pvr_ptr_t	base;		// textures: start of the code book
 	int			format;
-	short		side, grid;	// grid x grid pictures of a strip, 0: a plain one
+	short		side;
+	byte		grid;		// grid x grid pictures of a strip, 0: a plain one
+	mutable bool sharp;		// in a GUI: stays as it is
 };
 
 Container	mapFile, modelFile;
@@ -165,6 +167,7 @@ idStr		lampsOf;			// the map of lamps, without the segment
 int			frame, firstFrame;
 int			loadBudget;
 bool		missing;			// something did not get loaded in this frame
+int			videoWanted;		// bytes that found no place in the video memory
 
 unsigned HashName( const char *s ) {
 	unsigned h = 0x811C9DC5u;
@@ -268,10 +271,39 @@ bool DropOldest( void ) {
 	return true;
 }
 
+#ifdef DC_FRAMESTATS
+int			statNoVideo, statNoVideoSize;
+
+// what of the video memory the last two frames needed
+void ReportVideo() {
+	int bytes[2][2] = { }, num[2][2] = { };
+	for ( int pass = 0; pass < 2; pass++ ) {
+		const Resource *list = pass ? textures : blobs;
+		for ( int i = 0; i < ( pass ? MAX_TEXTURES : MAX_BLOBS ); i++ ) {
+			if ( list[i].mem ) {
+				const int old = list[i].lastUsed < frame - 2;
+				bytes[pass][old] += list[i].size;
+				num[pass][old]++;
+			}
+		}
+	}
+	common->Printf( "[STATS] video: geometry %d KB (%d) and %d KB (%d) unused, textures %d KB (%d) and %d KB (%d) unused, %d KB free, %d times none for the last %d bytes\n",
+		bytes[0][0] >> 10, num[0][0], bytes[0][1] >> 10, num[0][1], bytes[1][0] >> 10, num[1][0], bytes[1][1] >> 10, num[1][1],
+		(int)( pvr_mem_available() >> 10 ), statNoVideo, statNoVideoSize );
+	statNoVideo = 0;
+}
+#endif
+
 pvr_ptr_t AllocVideo( int size ) {
 	pvr_ptr_t mem;
 	while ( !( mem = pvr_mem_malloc( size ) ) && DropOldest() ) {
 	}
+#ifdef DC_FRAMESTATS
+	if ( !mem ) {
+		statNoVideo++;
+		statNoVideoSize = size;
+	}
+#endif
 	return mem;
 }
 
@@ -346,6 +378,7 @@ const byte *Blob( Container &c, unsigned hash ) {
 		loadBudget -= e->size;
 		pvr_ptr_t mem = AllocVideo( e->size );
 		if ( !mem ) {
+			videoWanted += e->size;
 			missing = true;
 			return NULL;
 		}
@@ -394,6 +427,7 @@ Resource *Texture( unsigned offset ) {
 		loadBudget -= size;
 		pvr_ptr_t mem = AllocVideo( size );
 		if ( !mem ) {
+			videoWanted += size;
 			missing = true;
 			return NULL;
 		}
@@ -413,6 +447,47 @@ Resource *Texture( unsigned offset ) {
 	}
 	r->lastUsed = frame;
 	return r->mem ? r : NULL;
+}
+
+// All that is in the video memory is in view and something still found no
+// place, as in the hangar with two players: the largest textures lose their
+// finest level. It is the last one in memory, nothing comes from the disc.
+bool ShrinkTextures( int wanted ) {
+	bool any = false;
+	pvr_wait_render_done();
+	for ( int turns = 0; wanted > 0 && turns < 16; turns++ ) {
+		Resource *r = NULL;
+		for ( Resource &t : textures ) {
+			if ( t.mem && !t.sharp && !t.grid && t.side >= 128 && ( t.format & ( 3u << 30 ) ) == ( 3u << 30 ) && ( !r || t.size > r->size ) ) {
+				r = &t;
+			}
+		}
+		if ( !r ) {
+			break;
+		}
+		const int side = r->side / 2, unused = (byte *)r->mem - (byte *)r->base;
+		const int size = ( 2048 - unused + side * side / 3 + 1 + 31 ) & ~31;
+		byte *copy = size < r->size ? (byte *)Mem_Alloc16( size ) : NULL;
+		if ( !copy ) {
+			break;
+		}
+		dcache_inval_range( (uintptr_t)Cached( r->mem ), size );
+		memcpy( copy, Cached( r->mem ), size );
+		pvr_mem_free( r->mem );
+		r->mem = pvr_mem_malloc( size );
+		if ( r->mem ) {
+			pvr_txr_load( copy, r->mem, size );
+			wanted -= r->size - size;
+			r->base = (byte *)r->mem - unused;
+			r->side = side;
+			r->size = size;
+		} else {
+			memset( r, 0, sizeof( *r ) );
+		}
+		Mem_Free16( copy );
+		any = true;
+	}
+	return any;
 }
 
 // stands in for a texture that is still on the disc
@@ -696,7 +771,11 @@ const int	MAX_FOGS = 8;
 Fog			fogs[MAX_FOGS * 2];		// of the map, then of the room with the sky
 int			firstFog, numFogs;		// those that count now: from .. to
 const Fog *	fog;					// of what is drawn now
-enum { FOG_OVER, FOG_WEAKER, FOG_WHITE } fogMode;
+enum { FOG_OVER, FOG_WEAKER, FOG_WHITE, FOG_BLENDED } fogMode;	// BLENDED: by the PVR
+// The PVR blends the fog over a surface itself, from the alpha of the second
+// colour, in one colour for the whole picture. Others are mixed by the CPU.
+unsigned	blendedFog = ~0u;
+int			blendedSeen;			// frame
 idCVar r_dcFog( "r_dcFog", "1", CVAR_RENDERER | CVAR_BOOL, "draw fog lights" );
 
 // FogFraction() of Image_init.cpp: the part of the way that is in the fog
@@ -773,7 +852,16 @@ void FindFogs( const idRenderWorldLocal *world ) {
 		for ( int k = 0; k <= 64; k++ ) {
 			f.enter[k] = (byte)idMath::ClampInt( 0, 255, (int)( FogEnter( idMath::ClampFloat( -32.0f, 31.0f, viewer ), k - 32.0f ) * 255.0f ) );
 		}
+		if ( f.color == blendedFog ) {
+			blendedSeen = frame;
+		}
 		numFogs++;
+	}
+	// not at once: the PVR may still draw the other half or the last picture
+	if ( numFogs > firstFog && ( blendedFog == ~0u || blendedSeen < frame - 4 ) ) {
+		blendedFog = fogs[firstFog].color;
+		blendedSeen = frame;
+		pvr_fog_vertex_color( ( blendedFog >> 16 ) * ( 1.0f / 255.0f ), ( blendedFog >> 8 & 255 ) * ( 1.0f / 255.0f ), ( blendedFog & 255 ) * ( 1.0f / 255.0f ) );
 	}
 	if ( numFogs > firstFog && !fogTable[255] ) {
 		float left = 1.0f;
@@ -824,6 +912,16 @@ __attribute__( ( optimize( "O2" ) ) ) void FogCorners( Out *o, int n ) {
 	const float a = f.height[0], b = f.height[1], c = f.height[2], d = f.height[3], perUnit = f.perUnit;
 	const unsigned redBlue = fogMode == FOG_WHITE ? 0xff00ffu : f.color & 0xff00ffu, green = fogMode == FOG_WHITE ? 0xff00u : f.color & 0xff00u;
 	const byte *enter = f.enter;
+	if ( fogMode == FOG_BLENDED ) {
+		for ( ; n > 0; n--, o++ ) {
+			const float w = o->w;
+			int far = (int)( w * perUnit ), high = (int)( o->x * a + o->y * b + w * c + d );
+			far = far < 0 ? 0 : far > 255 ? 255 : far;
+			high = high < 0 ? 0 : high > 64 ? 64 : high;
+			o->flags = (unsigned)( fogTable[far] * enter[high] ) >> 8 << 24;
+		}
+		return;
+	}
 	for ( ; n > 0; n--, o++ ) {
 		const float w = o->w;
 		int far = (int)( w * perUnit ), high = (int)( o->x * a + o->y * b + w * c + d );
@@ -1124,7 +1222,10 @@ bool SubmitHeader( const Material &m, bool glow, pvr_list_t list ) {
 		}
 	}
 	if ( fog && !litPass ) {
-		fogMode = mode == ADD || mode == DARKEN || mode == GLASS ? FOG_WEAKER : mode == FILTER ? FOG_WHITE : FOG_OVER;
+		fogMode = mode == ADD || mode == DARKEN || mode == GLASS ? FOG_WEAKER : mode == FILTER ? FOG_WHITE : fog->color == blendedFog ? FOG_BLENDED : FOG_OVER;
+		if ( fogMode == FOG_BLENDED ) {
+			ctx.gen.fog_type = PVR_FOG_VERTEX;
+		}
 		if ( fogMode != FOG_WEAKER ) {
 			ctx.gen.specular = PVR_SPECULAR_ENABLE;
 		}
@@ -5224,6 +5325,9 @@ void DrawPicture( const idDrawVert *verts, const glIndex_t *indexes, int numInde
 		}
 		if ( image->imgName[0] != '_' ) {
 			t = Texture( ImageOffset( image ) );
+			if ( t ) {
+				t->sharp = true;
+			}
 			if ( !t ) {
 				continue;
 			}
@@ -7434,6 +7538,14 @@ void DC_WorldFrame( void (*overlay)() ) {
 			startUs = timer_us_gettime64();
 		}
 #endif
+		if ( videoWanted > 0 && ShrinkTextures( videoWanted ) ) {
+			// what is recorded holds addresses
+			for ( GuiRecord &g : guis.list ) {
+				g.valid = false;
+			}
+			huds[0].valid = huds[1].valid = false;
+		}
+		videoWanted = 0;
 		pvr_set_bg_color( 0.0f, 0.0f, 0.0f );
 		pvr_set_presort_mode( true );
 		pvr_set_zclip( 0.0000001f );		// the sky is not behind the background
@@ -7518,6 +7630,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 			statGuiNew = statGuiBytes = 0;
 			memset( statPart, 0, sizeof( statPart ) );
 			memset( statPartNum, 0, sizeof( statPartNum ) );
+			ReportVideo();
 			common->Printf( "[STATS] lamps: %d vertices, %d us\n", statLampVerts / 60, statLampUs / 60 );
 			statLampVerts = statLampUs = 0;
 			common->Printf( "[STATS] lit: at most %d, %d pictures over the limit\n", statLitMost, statLitFull );
