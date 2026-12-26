@@ -109,7 +109,7 @@ static void keep_pace(void) {
      * the start doesn't count. */
     if (++pace.age < 480) { pace.missed = 0; return; }
     pace.easy = pace.every == 2 && pace.load < 0.45f ? pace.easy + 1 : 0;
-    if (pace.every == 1 ? pace.missed > 7 && pace.quality < 0.3f : pace.easy > 200 && pace.changes < 2) {
+    if (pace.every == 1 ? pace.missed > 3 && pace.quality < 0.5f : pace.easy > 200 && pace.changes < 2) {
         pace.every ^= 3; pace.changes++; pace.missed = pace.easy = 0; pace.quality = pace.every == 1 ? 0.5f : 1; pace.load = pace.every == 1 ? 0.9f : 0.6f;
     }
 }
