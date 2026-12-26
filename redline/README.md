@@ -143,7 +143,9 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
   Matrixeinheit des SH4 rechnet sie direkt auf den Bildschirm. Texturen: VQ mit Mipmaps.
 - Autos sind Dreiecksstreifen. Der Rückspiegel ist ein zweiter Durchgang mit wenigen Blöcken, den der PowerVR2 auf seine Kacheln beschneidet.
 - Bei mehreren Spielern läuft das für jede Ansicht. Geschnitten wird nur alle 32 Zeilen, daher der Streifen in der Mitte. Sicht und Details sind kürzer;
-  in Flycast sind es mit zwei und drei Spielern 60 Bilder je Sekunde, mit vier 50 bis 60. Auf echter Hardware ist das nicht gemessen.
+  in Flycast sind es mit zwei bis vier Spielern 60 Bilder je Sekunde. Auf echter Hardware ist das nicht gemessen.
+- Beim Laden werden die Ecken jedes Blocks sortiert, damit in der Ferne nur die der einfachen Form gerechnet werden. Auch die eigenen Autos haben eine
+  einfache Form mit aufgemalten Rädern (`own.py`, `_afar`).
 - `src/radio.c`, `lang.c`: wer was sagt, Wörter in zwei Sprachen; beide laufen auch auf dem PC. `film.c`: Filme.
 - `src/main.c`: Menüs, Ton, Controller, Speicherkarte.
 - `tools/rdata`: Konverter in Python, dazu die eigenen Strecken, Autos, Klänge und die Musik.
