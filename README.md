@@ -33,6 +33,9 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |
 
+> **Weiteres Projekt in diesem Zweig:** [Dullsville Drift](dullsville/README.md), ein eigenständiges Rennspiel
+> im Comic-Stil, startet von CD-R.
+
 ## Hauptmenü auf der Dreamcast
 
 Der SH-4 liest die Positionen und Textschlüssel von sechs Schaltflächen und
