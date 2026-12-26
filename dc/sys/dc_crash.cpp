@@ -28,6 +28,11 @@ int main(int, char **);
 
 namespace {
 
+#ifdef DC_TDM
+#define GAME "The Dark Mod"
+#else
+#define GAME "DOOM 3"
+#endif
 const unsigned CODE = 0x8c010000;
 const int COLUMNS = 50, LINES = 18;
 char text[LINES][COLUMNS + 1];
@@ -83,7 +88,7 @@ void show(const char *what, const irq_context_t *context, const char *detail) {
     for (const uint16_t *p = reinterpret_cast<const uint16_t *>(&main); p < reinterpret_cast<const uint16_t *>(&mat_load); ++p) {
         sum = (sum << 1 | sum >> 31) + *p;
     }
-    print("DOOM 3 for Dreamcast stopped. Please take a photo\nof this screen and send it to the developer.\n ");
+    print(GAME " for Dreamcast stopped. Please take a photo\nof this screen and send it to the developer.\n ");
     print("%s", what);
     if (detail) print("%s", detail);
     print("code %08x  graphics %06lx of %06lx-%06lx", sum, PVR_GET(PVR_TA_VERTBUF_POS), PVR_GET(PVR_TA_VERTBUF_START),
