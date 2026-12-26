@@ -240,6 +240,29 @@ __attribute__((noinline)) void PutStrip(Target &to, const Corners &from, const u
     to.at = target.at;
 }
 
+// Cuts the back sides off both ends of a strip, returns how many corners are left.
+// The chip drops those in between; but all it gets takes room in the vertex memory.
+inline int Facing(const SamStrips &s, const uint16_t *&strip, int count) {
+    const SamPoint *a = &s.screen[s.points[strip[0]]], *b = &s.screen[s.points[strip[1]]];
+    float sign = s.cull > 0 ? 1.0f : -1.0f;
+    float ax = a->x, ay = a->y, bx = b->x, by = b->y;
+    int first = -1, last = 0;
+    for (int i = 0; i < count - 2; ++i) {
+        const SamPoint *c = &s.screen[s.points[strip[i + 2]]];
+        const float cx = c->x, cy = c->y;
+        if (((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) * sign > 0) {
+            if (first < 0) first = i;
+            last = i;
+        }
+        sign = -sign;
+        ax = bx, ay = by, bx = cx, by = cy;
+    }
+    if (first < 0) return 0;
+    first &= ~1;               // else the strip would turn the other way
+    strip += first;
+    return last - first + 3;
+}
+
 template <class Target>
 void PutStrips(Target &target, const SamStrips &s, const pvr_poly_hdr_t *header) {
     const Corners c = { reinterpret_cast<const char *>(s.screen), s.points, s.texcoords, s.colors };
@@ -248,14 +271,18 @@ void PutStrips(Target &target, const SamStrips &s, const pvr_poly_hdr_t *header)
                     : (s.colors ? PutStrip<Target, false, true> : PutStrip<Target, false, false>);
     int triangles = 0, drawn = 0;
     for (const uint16_t *k = s.strips; k < s.end; ) {
-        const int count = *k++;
-        const uint16_t *const strip = k;
+        int count = *k++;
+        const uint16_t *strip = k;
         k += count;
         triangles += count - 2;
         if (s.outside) {
             unsigned all = 0xff;
             for (const uint16_t *i = strip; i < k; ++i) all &= s.screen[s.points[*i]].outcode;
             if (all) continue;
+        }
+        if (s.cull) {
+            count = Facing(s, strip, count);
+            if (!count) continue;
         }
         drawn += count - 2;
         if (header) {
@@ -273,7 +300,6 @@ void PutStrips(Target &target, const SamStrips &s, const pvr_poly_hdr_t *header)
 
 }
 
-// Back sides are dropped by the chip: looking for them here would cost more than sending them.
 void SamB_Strips(SamList list, const SamStrips &s) {
     if (list == SAM_OPAQUE) {
         Direct direct;

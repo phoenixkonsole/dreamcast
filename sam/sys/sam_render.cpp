@@ -503,6 +503,7 @@ void SamR_DrawStrips(const SamState &state, const float *texcoords, const uint32
     s.texcoords = state.textured ? texcoords : NULL;
     s.colors = colors;
     s.one = state.doubled ? Twice(Argb(color)) : Argb(color);
+    s.cull = state.cull;
     s.outside = pointsOutside;
     SamB_Strips(list, s);
 }

@@ -92,6 +92,7 @@ struct SamStrips {
     const float *texcoords;    // may be NULL
     const uint32_t *colors;    // may be NULL: one
     uint32_t one;
+    int cull;                  // see SamState
     bool outside;              // some of the points are not on the screen
 };
 void SamB_State(SamList list, const SamState &state, const int scissor[4], bool culling = false);  // true: the back end drops back sides
