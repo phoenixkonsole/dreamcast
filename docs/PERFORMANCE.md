@@ -1288,3 +1288,28 @@ Schritt, abwechselnd durch die Mitte und daneben.
 
 Danach kosten auf der Spielseite die Kollisionsabfragen der Bewegung am meisten
 (`TranslateTrm…`, zusammen rund 12 %).
+
+## Wechsel des Kartenteils: ein Blick in den Speicher statt vier
+
+Zwischen zwei Teilen sucht `DC_FreeUnusedMedia`, worauf noch jemand zeigt: Modelle,
+Definitionen, Materialien und Bilder, jedes Mal ein Lauf über den ganzen Heap. Jetzt
+sagen alle vier Suchen zuerst, was sie suchen, ein Lauf merkt sich die Stellen
+(bis 64k Einträge, 128 KB, danach wieder frei), und die Suchen lesen nur noch diese.
+`-DDC_SCANCHECK` vergleicht beide Wege. Abweichungen gab es nur bei
+einzelnen Objekten, und keine war ein echter Zeiger: Freiliste von `malloc`, die
+gemerkten Stellen selbst, der Stapel der Suche.
+
+`idStrPool` schob beim Löschen eines Textes alle folgenden nach und ging die ganze
+Hashtabelle durch. Jetzt rückt der letzte Text an die Stelle.
+
+`demo_mc_underground`, Teile 19 und 8, Mess-Build in Flycast:
+
+| | vorher | nachher |
+|---|---|---|
+| Unbenutztes freigeben | 1.000–1.070 ms | 360–400 ms |
+| Wechsel im Ganzen | 2.400–2.700 ms | 1.530–1.800 ms |
+
+Meldungen auf der seriellen Schnittstelle: KOS wartet auf jedes Zeichen, auch ohne
+Kabel. Bis zur ersten Karte sind es 30 KB, bei 115.200 Baud gerechnet 2,7 s, je Wechsel
+3 KB oder 0,3 s. Flycast bildet das Warten nicht ab. Geschrieben wird jetzt nur
+noch mit `SERIAL.TXT` auf der Disc, in Mess-Builds und nach einem Absturz.

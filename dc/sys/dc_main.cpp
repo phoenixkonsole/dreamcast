@@ -1,7 +1,10 @@
 // KOS reserves 64 KiB for the initial thread. The engine exceeds that
 // during renderer initialization after loading the demo declarations.
+#include <kos/dbgio.h>
+#include <kos/fs.h>
 #include <kos/thread.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "dc_crash.h"
 
@@ -73,7 +76,21 @@ unsigned int DC_StackUsed(unsigned int *size) {
     return stackSize - n;
 }
 
+// The console waits for the serial port with every letter, cable or not: 30 KB
+// are written until the first map runs, that is 2.7 seconds. Only discs for
+// tests have this file (scripts/make-test-disc.sh); a crash turns it on again.
+static void SerialOutput() {
+#if !defined(DC_FRAMESTATS) && !defined(DC_PROFILE)
+    const char *device = dbgio_dev_get();
+    if (!device || strcmp(device, "scif")) return;
+    const file_t f = fs_open("/cd/SERIAL.TXT", O_RDONLY);
+    if (f >= 0) fs_close(f);
+    else dbgio_disable();
+#endif
+}
+
 int main(int argc, char **argv) {
+    SerialOutput();
     EngineArgs args = { argc, argv, 1 };
     kthread_attr_t attr = {};
     attr.stack_size = 128 * 1024;  // 87 KB used, see "stack:" in the heap report

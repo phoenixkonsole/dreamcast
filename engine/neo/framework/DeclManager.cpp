@@ -2561,10 +2561,18 @@ Between two map segments: definitions, and the images of their materials
 void DC_FreeUnusedMedia( void ) {
 	extern int R_DC_FreeUnusedImages( void );
 	const int start = Sys_Milliseconds();
+	if ( DC_DeclareReferences() ) {
+		renderModelManager->DC_PurgeUnusedModels();
+		declManager->DC_FreeUnusedDecls( false );
+		declManager->DC_FreeUnusedDecls( true );
+		R_DC_FreeUnusedImages();
+		DC_ScanReferences();
+	}
 	const int models = renderModelManager->DC_PurgeUnusedModels();
 	int decls = declManager->DC_FreeUnusedDecls( false );
 	decls += declManager->DC_FreeUnusedDecls( true );
 	const int images = R_DC_FreeUnusedImages();
+	DC_EndReferences();
 	common->Printf( "[DC] freed %d models, %d definitions and %d images nobody uses, %d ms\n", models, decls, images, Sys_Milliseconds() - start );
 }
 #endif

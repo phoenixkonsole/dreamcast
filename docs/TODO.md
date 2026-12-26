@@ -95,6 +95,9 @@ Die Messwerte der erledigten Punkte sind der Stand, als sie entstanden.
   - Dieselbe Rundreise auf der Dreamcast (Build mit `-DDC_SEGTOUR`, Flycast):
     alle drei Karten zweimal, 194 Wechsel, kein Abbruch, kein Zustand weicht
     ab, 1,8–6,5 s je Wechsel.
+  - [x] Suche nach Unbenutztem in einem Lauf statt vier, keine serielle
+    Ausgabe ohne `SERIAL.TXT`: 1,5–1,8 s statt 2,4–2,7 s (Flycast),
+    siehe `PERFORMANCE.md`. Offen: `.gui`-Dateien lose auf die Disc
   - Speicher: Skriptanweisungen liegen seitenweise im Tonspeicher (~540 KB),
     Dateinamen der PC-Bilder und -Töne werden nicht mehr gemerkt,
     statische Modelle (`.dsm`) und ihre Kollision (`.lwo.dcm`) kommen fertig von

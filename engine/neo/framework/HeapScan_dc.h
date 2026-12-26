@@ -35,4 +35,13 @@ struct dcHeapObject_t {
 // cleared afterwards.
 void DC_FindReferences( dcHeapObject_t *objects, int num, bool (*own)( uintptr_t at, const dcHeapObject_t &object ) );
 
+// Several searches in a row with one look at the memory (a quarter of a
+// second): first every search is called once and only says what it looks for,
+// all is found. DC_ScanReferences then notes the places of all pointers to
+// that, and the searches that follow only read those places again. Nobody may
+// store new pointers in between.
+bool DC_DeclareReferences( void );		// false: not possible, search one by one
+void DC_ScanReferences( void );
+void DC_EndReferences( void );
+
 #endif
