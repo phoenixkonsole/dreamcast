@@ -277,6 +277,12 @@ do the apropriate things.
 =============
 */
 void SG_Shutdown();
+#ifdef JK_PORT		// no C++ exceptions: their tables need 450 KB
+#include <setjmp.h>
+static jmp_buf com_errorJump;
+#define try			int jump = setjmp( com_errorJump ); if ( !jump )
+#define catch( c )	else for ( int code = jump - 1; jump; jump = 0 )
+#endif
 #ifdef JK2_MODE
 extern void SCR_UnprecacheScreenshot();
 #endif
@@ -323,7 +329,11 @@ void NORETURN QDECL Com_Error( int code, const char *fmt, ... ) {
 
 	SG_Shutdown();	// close any file pointers
 	if ( code == ERR_DISCONNECT || code == ERR_DROP ) {
+#ifdef JK_PORT
+		longjmp( com_errorJump, code + 1 );
+#else
 		throw code;
+#endif
 	} else {
 		SV_Shutdown (va("Server fatal crashed: %s\n", com_errorMessage));
 		CL_Shutdown ();
@@ -1253,7 +1263,9 @@ void Com_WriteConfiguration( void ) {
 	}
 	cvar_modifiedFlags &= ~CVAR_ARCHIVE;
 
+#ifndef JK_PORT
 	Com_WriteConfigToFile( Q3CONFIG_NAME );
+#endif
 }
 
 

@@ -4,18 +4,22 @@
     convert.py /path/to/demo/assets0.pk3 OUT/demo/assets0.pk3 [-j N]
 
 The result contains data of LucasArts and Raven: keep it to yourself.
-GPL-2.0-or-later. Needs numpy and Pillow.
+GPL-3.0-or-later. Needs numpy and Pillow.
 """
 import argparse
 import os
 import re
+import struct
 import zipfile
 from concurrent.futures import ProcessPoolExecutor
 
-from . import menus
+from . import menus, models
+from .level import level
 from .textures import texture
 
 PICTURES = (".tga", ".jpg", ".png")
+KINDS = {".bsp": "level", ".glm": "figure", ".gla": "movements"}
+STORED = (".mdp", ".jkx", ".wav")        # the engine reads from the middle of .mdp; the others are packed already
 
 
 def texture_limit(name):
@@ -35,6 +39,12 @@ def one(job):
     try:
         if kind == "picture":
             return [(new, texture(data, texture_limit(name.lower())))]
+        if kind == "level":
+            return level(new, data)
+        if kind == "figure":
+            return models.figure(new, data)
+        if kind == "movements":
+            return models.movements(new, data)
         return [(new, data)]
     except Exception as e:      # a damaged file must not stop the rest
         return [(None, f"{name}: {e}")]
@@ -42,6 +52,7 @@ def one(job):
 
 def plan(z):
     jobs, pictures = [], {}
+    names = {n.lower() for n in z.namelist()}
     for i in z.infolist():
         low = i.filename.lower()
         stem, ext = os.path.splitext(low)
@@ -52,9 +63,52 @@ def plan(z):
                 pictures[stem] = i.filename
         elif low.startswith("ui/") and low not in menus.KEEP:
             continue
+        elif ext == ".md3" and re.search(r"_[123]\.md3$", low) and low[:-6] + ".md3" in names:
+            continue        # far away: the triangles are not worth the memory
         elif ext not in (".roq", ".mp3", ".ifr", ".ffe", ".bak"):
-            jobs.append((i.filename, low, "copy"))
+            jobs.append((i.filename, low, KINDS.get(ext, "copy")))
     return jobs + [(n, s + ".jkx", "picture") for s, n in pictures.items()]
+
+
+def walls(z):
+    """The shaders the levels use."""
+    used = set()
+    for n in z.namelist():
+        if n.lower().endswith(".bsp"):
+            data = z.read(n)
+            at, size = struct.unpack_from("<ii", data, 8 + 8)
+            used |= {data[i:i + 64].split(b"\0")[0].decode("latin-1").lower() for i in range(at, at + size, 72)}
+    return used
+
+
+def shaders(data, pictures, used):
+    """No comments, no indentation; entries whose braces do not match are closed. The demos have
+    shaders of the full game: those of which no picture exists or that no level uses are left out."""
+    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", data.decode("latin-1").replace("\r", ""), flags=re.S)
+    text = re.sub(r"([{}])", r"\n\1\n", text)
+    keep, entry, depth = [], [], 0
+    for line in text.split("\n"):
+        line = " ".join(line.split())
+        if not line or depth and line.lower().startswith(("qer_", "q3map_")) and not line.lower().startswith("q3map_material"):
+            continue
+        entry.append(line)
+        depth += (line == "{") - (line == "}")
+        if depth <= 0 and line == "}":
+            depth = 0
+            body = "\n".join(entry).lower().replace("\\", "/")
+            name = body.split()[0]
+            maps = re.findall(r"^(?:map|clampmap|oneshotclampmap)\s+([^\s$*]\S*)", body, re.M)
+            for a in re.findall(r"^(?:clamp|oneshot)?animmap\s+\S+\s+(.*)$", body, re.M):
+                maps += a.split()
+            maps += [a + "_rt" for a in re.findall(r"^skyparms\s+([^\s-]\S*)", body, re.M)]
+            if name.startswith("textures/") and name not in used:
+                pass
+            elif not maps or any(re.sub(r"\.\w+$", "", m) in pictures for m in maps):
+                keep += entry
+            entry = []
+    if entry:
+        keep += entry + ["}"] * depth
+    return ("\n".join(keep) + "\n").encode("latin-1")
 
 
 def which(z):
@@ -65,6 +119,8 @@ def convert_pack(source, target, workers=None, report=lambda done, total: None, 
     with zipfile.ZipFile(source) as z:
         game = which(z)
         jobs = [(source, *j) for j in plan(z)]
+        pictures = {os.path.splitext(j[2])[0] for j in jobs if j[3] == "picture"}
+        used = walls(z)
     os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out, ProcessPoolExecutor(workers) as pool:
         for n, result in enumerate(pool.map(one, jobs, chunksize=8)):
@@ -72,10 +128,15 @@ def convert_pack(source, target, workers=None, report=lambda done, total: None, 
                 if name is None:
                     warn(data)
                 else:
-                    out.writestr(zipfile.ZipInfo(name, (2002, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
+                    if name.endswith(".shader"):
+                        data = shaders(data, pictures, used)
+                    out.writestr(zipfile.ZipInfo(name, (2002, 1, 1, 0, 0, 0)), data, zipfile.ZIP_STORED if name.endswith(STORED) else zipfile.ZIP_DEFLATED)
             report(n + 1, len(jobs))
         for name, text in menus.files(game).items():
             out.writestr(zipfile.ZipInfo(name, (2002, 1, 1, 0, 0, 0)), text.encode("latin-1"), zipfile.ZIP_DEFLATED)
+    size = os.path.getsize(target)          # whole sectors: a comment at the end
+    with zipfile.ZipFile(target, "a") as out:
+        out.comment = b" " * (-size % 2048)
 
 
 def main():

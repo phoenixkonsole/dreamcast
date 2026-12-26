@@ -412,4 +412,11 @@ void RE_RenderScene( const refdef_t *fd ) {
 
 	tr.frontEndMsec += ri.Milliseconds() - startTime;
 	RE_RenderWorldEffects();
+#ifdef JK_PORT	// draw it now: up to four views would need four times the memory
+	R_IssuePendingRenderCommands();
+	r_firstSceneDrawSurf = 0;
+	r_numentities = r_firstSceneEntity = 0;
+	r_numdlights = r_firstSceneDlight = 0;
+	r_numpolys = r_firstScenePoly = r_numpolyverts = 0;
+#endif
 }

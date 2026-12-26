@@ -23,7 +23,6 @@ static int lastList = -1;
 static pvr_dr_state_t dr;
 static uint64_t started, busy;
 
-int JK_HeapUsed( void ) { return mallinfo().uordblks; }
 void JKB_Init( int *w, int *h ) {
 	static int ready;
 	*w = 640;
@@ -37,7 +36,7 @@ void JKB_Init( int *w, int *h ) {
 		pvr_init( &p );
 		pvr_set_bg_color( 0, 0, 0 );
 		pvr_set_zclip( 1e-20f );        /* the sky is further away than the usual background */
-		buffer = memalign( 32, JK_BLEND_KB * 1024 );
+		buffer = (uint32_t *)memalign( 32, JK_BLEND_KB * 1024 );
 		bufferEnd = buffer + JK_BLEND_KB * 256 / 6 * 6;
 		ready = 1;
 		printf( "[JK] video memory %u KB free\n", (unsigned)pvr_mem_available() / 1024 );
@@ -76,7 +75,7 @@ static int reserve( int t, int size ) {
 	return tex[t].mem != NULL;
 }
 void JKB_UploadPacked( int t, const void *data, int size ) {
-	const jkTexture_t *h = data;
+	const jkTexture_t *h = (const jkTexture_t *)data;
 	int n = size - sizeof( *h );
 	tex[t].w = h->w;
 	tex[t].h = h->h;
@@ -90,7 +89,7 @@ void JKB_UploadPacked( int t, const void *data, int size ) {
 /* light maps and the few pictures the engine makes itself */
 void JKB_Upload( int t, int w, int h, const uint8_t *p, int alpha ) {
 	int tw = w < 8 ? 8 : w, th = h < 8 ? 8 : h, x, y;
-	uint16_t *o = memalign( 32, tw * th * 2 );
+	uint16_t *o = (uint16_t *)memalign( 32, tw * th * 2 );
 	if ( !o ) {
 		return;
 	}
@@ -130,13 +129,25 @@ static void header( pvr_poly_hdr_t *out, const jkState_t *s ) {
 	c.gen.culling = PVR_CULLING_NONE;       /* jk_gl.cpp has done it */
 	c.gen.shading = PVR_SHADE_GOURAUD;
 	c.gen.fog_type = PVR_FOG_DISABLE;
-	c.blend.src = s->list == JK_LIST_PUNCH ? PVR_BLEND_SRCALPHA : s->src;   /* JK_* are in the order of the hardware */
-	c.blend.dst = s->list == JK_LIST_PUNCH ? PVR_BLEND_INVSRCALPHA : s->dst;
+	c.gen.clip_mode = PVR_USERCLIP_INSIDE;
+	c.blend.src = (pvr_blend_mode_t)( s->list == JK_LIST_PUNCH ? PVR_BLEND_SRCALPHA : s->src );   /* JK_* are in the order of the hardware */
+	c.blend.dst = (pvr_blend_mode_t)( s->list == JK_LIST_PUNCH ? PVR_BLEND_INVSRCALPHA : s->dst );
 	/* EQUAL as "not behind": the second pass has the same corners, but may be split differently */
 	c.depth.comparison = s->depth == JK_DEPTH_ALWAYS ? PVR_DEPTHCMP_ALWAYS : PVR_DEPTHCMP_GEQUAL;
 	c.depth.write = s->depthWrite ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
 	pvr_poly_compile( out, &c );
 }
+
+/* the part of the screen for what follows, in tiles; every list has its own */
+static void clipTo( uint32_t *o, const jkClip_t *c ) {
+	o[0] = PVR_CMD_USERCLIP;
+	o[1] = o[2] = o[3] = 0;
+	o[4] = c->x0;
+	o[5] = c->y0;
+	o[6] = c->x1;
+	o[7] = c->y1;
+}
+static jkClip_t clipNow[3];
 
 static void fill( pvr_vertex_t *o, const jkVertex_t *v, int end ) {
 	o->flags = end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
@@ -158,6 +169,7 @@ void JKB_BeginFrame( void ) {
 	wait[0] = buffer;
 	wait[1] = bufferEnd;
 	lastList = -1;
+	memset( clipNow, 255, sizeof( clipNow ) );
 	triangles = blendTris = corners = 0;
 }
 
@@ -210,7 +222,7 @@ static int strips( const unsigned short *t, int count ) {
 }
 
 /* What waits is packed to six words. The depth is never negative: its sign marks the end of a strip,
- * depth 0 a header. */
+ * depth 0 a header or, with the first word behind it 0, a part of the screen. */
 #define PACK 6
 static void pack( uint32_t *o, const jkVertex_t *v, int end ) {
 	float *f = (float *)o;
@@ -229,11 +241,15 @@ static void packHeader( uint32_t *o, const jkState_t *s ) {
 	o[0] = 0;
 	memcpy( o + 1, &h, 16 );
 }
+static void packClip( uint32_t *o, const jkClip_t *c ) {
+	o[0] = o[1] = 0;
+	memcpy( o + 2, c, 4 );
+}
 
 /* The two waiting lists share one buffer. Blended triangles have to keep their
  * order, so they are written downwards as whole packets and sent from the top. */
 void JKB_Triangles( const jkState_t *s, const jkVertex_t *v, const unsigned short *idx, int count ) {
-	int i, n, fresh;
+	int i, n, fresh, clip;
 	while ( count > MAXSTRIP ) {
 		stripsOf = 0;
 		JKB_Triangles( s, v, idx, MAXSTRIP );
@@ -242,6 +258,7 @@ void JKB_Triangles( const jkState_t *s, const jkVertex_t *v, const unsigned shor
 		count -= MAXSTRIP;
 	}
 	fresh = s->list != lastList || memcmp( s, &last, sizeof( *s ) );
+	clip = memcmp( &s->clip, &clipNow[s->list], sizeof( s->clip ) ) != 0;
 	triangles += count / 3;
 	if ( jk_sameTriangles && stripsOf == count ) {
 		n = stripsNow;
@@ -250,6 +267,12 @@ void JKB_Triangles( const jkState_t *s, const jkVertex_t *v, const unsigned shor
 		stripsOf = count;
 	}
 	if ( s->list == JK_LIST_OPAQUE ) {
+		if ( clip ) {
+			uint32_t *o = (uint32_t *)pvr_dr_target( dr );
+			clipTo( o, &s->clip );
+			pvr_dr_commit( o );
+			clipNow[s->list] = s->clip;
+		}
 		if ( fresh ) {
 			pvr_poly_hdr_t *h = (pvr_poly_hdr_t *)pvr_dr_target( dr ), tmp;
 			header( &tmp, s );
@@ -258,27 +281,30 @@ void JKB_Triangles( const jkState_t *s, const jkVertex_t *v, const unsigned shor
 		}
 		corners += n;
 		for ( i = 0; i < n; i++ ) {
-			pvr_vertex_t *o = pvr_dr_target( dr );
+			pvr_vertex_t *o = (pvr_vertex_t *)pvr_dr_target( dr );
 			fill( o, &v[strip[i] & ~LAST], strip[i] & LAST );
 			pvr_dr_commit( o );
 		}
 	} else {
-		int words = ( n + fresh ) * PACK;
+		int words = ( n + fresh + clip ) * PACK;
 		uint32_t *o;
 		if ( wait[0] + words > wait[1] ) {
 			dropped += count / 3;
 			return;
 		}
+		clipNow[s->list] = s->clip;
 		blendTris += count / 3;
 		corners += n;
 		if ( s->list == JK_LIST_PUNCH ) {
 			o = wait[0];
 			wait[0] += words;
+			if ( clip ) { packClip( o, &s->clip ); o += PACK; }
 			if ( fresh ) { packHeader( o, s ); o += PACK; }
 			for ( i = 0; i < n; i++, o += PACK ) { pack( o, &v[strip[i] & ~LAST], strip[i] & LAST ); }
 		} else {
 			o = wait[1];
 			wait[1] -= words;
+			if ( clip ) { o -= PACK; packClip( o, &s->clip ); }
 			if ( fresh ) { o -= PACK; packHeader( o, s ); }
 			for ( i = 0; i < n; i++ ) { o -= PACK; pack( o, &v[strip[i] & ~LAST], strip[i] & LAST ); }
 		}
@@ -289,7 +315,9 @@ void JKB_Triangles( const jkState_t *s, const jkVertex_t *v, const unsigned shor
 
 static void submit( const uint32_t *p ) {
 	uint32_t *o = (uint32_t *)pvr_dr_target( dr );
-	if ( !p[0] ) {
+	if ( !p[0] && !p[1] ) {
+		clipTo( o, (const jkClip_t *)( p + 2 ) );
+	} else if ( !p[0] ) {
 		o[0] = p[1];
 		o[1] = p[2];
 		o[2] = p[3];
@@ -327,12 +355,11 @@ void JKB_EndFrame( void ) {
 		printf( "[JK] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free\n", frames,
 				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), JKB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024 );
 		{
-			extern int rt_piecesRead, rt_piecesMs;
 			static uint64_t was;
 			uint64_t t = timer_us_gettime64();
-			printf( "[JK] %d ms from picture to picture; %d animation pieces read in %d ms\n", (int)( ( t - was ) / 120000 ), rt_piecesRead, rt_piecesMs );
+			printf( "[JK] %d ms from picture to picture; %d animation pieces read in %d ms\n", (int)( ( t - was ) / 120000 ), jk_piecesRead, jk_piecesMs );
 			was = t;
-			rt_piecesRead = rt_piecesMs = 0;
+			jk_piecesRead = jk_piecesMs = 0;
 		}
 		busy = 0;
 		dropped = 0;
@@ -351,8 +378,8 @@ void *JK_SlowAlloc( int slot, int size ) {
 	return slow[slot];
 }
 void JK_SlowWrite( void *to, const void *from, int size ) {
-	volatile uint32_t *t = to;
-	const uint8_t *f = from;
+	volatile uint32_t *t = (volatile uint32_t *)to;
+	const uint8_t *f = (const uint8_t *)from;
 	uint32_t v;
 	for ( ; size > 0; size -= 4, f += 4 ) {
 		memcpy( &v, f, 4 );
@@ -360,8 +387,8 @@ void JK_SlowWrite( void *to, const void *from, int size ) {
 	}
 }
 void JK_SlowRead( void *to, const void *from, int size ) {
-	const volatile uint32_t *f = from;
-	uint32_t *t = to;
+	const volatile uint32_t *f = (const volatile uint32_t *)from;
+	uint32_t *t = (uint32_t *)to;
 	for ( ; size > 0; size -= 4 ) {
 		*t++ = *f++;
 	}

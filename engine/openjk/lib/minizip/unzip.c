@@ -2130,3 +2130,15 @@ extern int ZEXPORT unzSetOffset (unzFile file, uLong pos)
 {
     return unzSetOffset64(file,pos);
 }
+
+#ifdef JK_PORT
+/* Read from the archive itself, for files that are stored without compression. Reading a file goes on
+ * where it was, because unzReadCurrentFile() sets the position every time. */
+extern int ZEXPORT unzReadAt (unzFile file, ZPOS64_T pos, void* buf, unsigned len)
+{
+    unz64_s* s = (unz64_s*)file;
+    if (s == NULL || ZSEEK64(s->z_filefunc, s->filestream, pos, ZLIB_FILEFUNC_SEEK_SET) != 0)
+        return -1;
+    return (int)ZREAD64(s->z_filefunc, s->filestream, buf, len);
+}
+#endif

@@ -215,7 +215,19 @@ public:
 
 	AIGroupInfo_t	groups[MAX_FRAME_GROUPS];
 
+#ifdef JK_PORT
+	struct {		// each 34 KB: made when needed
+		animFileSet_t	*set[MAX_ANIM_FILES];
+		animFileSet_t	&operator[]( int i ) {
+			if ( !set[i] ) {
+				set[i] = NPC_NewAnimTable();
+			}
+			return *set[i];
+		}
+	} knownAnimFileSets;
+#else
 	animFileSet_t	knownAnimFileSets[MAX_ANIM_FILES];
+#endif
 	int				numKnownAnimFileSets;
 
 	int				worldFlags;
@@ -261,7 +273,9 @@ public:
 		saved_game.write<int32_t>(numAlertEvents);
 		saved_game.write<int32_t>(curAlertID);
 		saved_game.write<>(groups);
+#ifndef JK_PORT
 		saved_game.write<>(knownAnimFileSets);
+#endif
 		saved_game.write<int32_t>(numKnownAnimFileSets);
 		saved_game.write<int32_t>(worldFlags);
 		saved_game.write<int32_t>(dmState);
@@ -283,7 +297,9 @@ public:
 		saved_game.read<int32_t>(numAlertEvents);
 		saved_game.read<int32_t>(curAlertID);
 		saved_game.read<>(groups);
+#ifndef JK_PORT
 		saved_game.read<>(knownAnimFileSets);
+#endif
 		saved_game.read<int32_t>(numKnownAnimFileSets);
 		saved_game.read<int32_t>(worldFlags);
 		saved_game.read<int32_t>(dmState);

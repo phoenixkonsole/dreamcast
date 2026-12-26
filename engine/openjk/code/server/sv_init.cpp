@@ -157,7 +157,9 @@ void SV_CreateBaseline( void ) {
 		//
 		// take current state as baseline
 		//
+#ifndef JK_PORT
 		sv.svEntities[entnum].baseline = svent->s;
+#endif
 	}
 }
 

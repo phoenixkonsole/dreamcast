@@ -35,6 +35,23 @@ struct Point
 	long x, y;
 };
 
+#ifdef JK_PORT
+typedef unsigned short leafIndex_t;
+typedef struct {
+	cplane_t	*plane;
+	short		children[2];		// negative numbers are leafs
+} cNode_t;
+typedef struct {
+	short		cluster, area;
+	unsigned short numLeafBrushes, numLeafSurfaces;
+	int			firstLeafBrush, firstLeafSurface;
+} cLeaf_t;
+typedef struct cbrushside_s { unsigned short plane, shaderNum; } cbrushside_t;
+#define SIDE_PLANE( s )	( cmg.planes + ( s )->plane )
+void CM_ForgetVis( void );
+#else
+typedef int leafIndex_t;
+#define SIDE_PLANE( s )	( s )->plane
 typedef struct {
 	cplane_t	*plane;
 	int			children[2];		// negative numbers are leafs
@@ -50,16 +67,19 @@ typedef struct {
 	ptrdiff_t	firstLeafSurface;
 	int			numLeafSurfaces;
 } cLeaf_t;
+#endif
 
 typedef struct cmodel_s {
 	vec3_t		mins, maxs;
 	cLeaf_t		leaf;			// submodels don't reference the main tree
 } cmodel_t;
 
+#ifndef JK_PORT
 typedef struct cbrushside_s {
 	cplane_t	*plane;
 	int			shaderNum;
 } cbrushside_t;
+#endif
 
 typedef struct cbrush_s {
 	int					shaderNum;		// the shader that determined the contents
@@ -117,10 +137,10 @@ typedef struct {
 	cLeaf_t		*leafs;
 
 	int			numLeafBrushes;
-	int			*leafbrushes;
+	leafIndex_t	*leafbrushes;
 
 	int			numLeafSurfaces;
-	int			*leafsurfaces;
+	leafIndex_t	*leafsurfaces;
 
 	int			numSubModels;
 	cmodel_t	*cmodels;

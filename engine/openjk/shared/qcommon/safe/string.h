@@ -5,7 +5,9 @@
 #include "qcommon/q_platform.h"
 
 #include <cassert>
+#ifndef JK_PORT
 #include <iostream>
+#endif
 #include <string>
 
 namespace Q
@@ -32,6 +34,7 @@ namespace Q
 	float svtof( const gsl::cstring_span& view );
 }
 
+#ifndef JK_PORT
 // operator<< overloads
 namespace std
 {
@@ -51,3 +54,4 @@ namespace std
 		}
 	}
 }
+#endif

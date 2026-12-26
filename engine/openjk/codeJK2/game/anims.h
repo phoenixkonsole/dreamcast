@@ -1430,6 +1430,9 @@ public:
 	}
 }; // animFileSet_t
 #ifdef JK_PORT
+animFileSet_t *NPC_NewAnimTable( void );
+#endif
+#ifdef JK_PORT
 #define MAX_ANIM_FILES 12
 #else
 #define MAX_ANIM_FILES	64

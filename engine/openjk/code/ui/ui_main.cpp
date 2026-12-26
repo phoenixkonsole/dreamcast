@@ -75,7 +75,11 @@ static struct
 	int				savegameFromFlag;
 } s_savegame;
 
+#ifdef JK_PORT
+#define MAX_SAVELOADFILES	1
+#else
 #define MAX_SAVELOADFILES	100
+#endif
 #define MAX_SAVELOADNAME	32
 
 #ifdef JK2_MODE
@@ -2094,7 +2098,7 @@ static qboolean UI_OwnerDrawHandleKey(int ownerDraw, int flags, float *special, 
 //unfortunately we cannot rely on any game/cgame module code to do our animation stuff,
 //because the ui can be loaded while the game/cgame are not loaded. So we're going to recreate what we need here.
 #undef MAX_ANIM_FILES
-#define MAX_ANIM_FILES 4
+#define MAX_ANIM_FILES 1
 class ui_animFileSet_t
 {
 public:

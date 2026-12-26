@@ -171,6 +171,42 @@ R_LoadLightmaps
 ===============
 */
 #define	LIGHTMAP_SIZE	128
+#ifdef JK_PORT
+static	void R_LoadLightmaps( lump_t *l, const char *psMapName, world_t &worldData ) {	// textures, ready to use
+	image_t *R_CreatePackedImage( const char *name, const void *data, int size );
+	const int size = 16 + 2048 + LIGHTMAP_SIZE * LIGHTMAP_SIZE / 4;
+	if ( &worldData == &s_worldData ) {
+		tr.numLightmaps = 0;
+	}
+	worldData.startLightMapIndex = tr.numLightmaps;
+	R_IssuePendingRenderCommands();
+	for ( int i = 0; i < l->filelen / size; i++ ) {
+		tr.lightmaps[tr.numLightmaps] = R_CreatePackedImage( va( "$%s/lightmap%d", tr.worldDir, tr.numLightmaps ),
+															 fileBase + l->fileofs + i * size, size );
+		tr.numLightmaps++;
+	}
+}
+
+float r_vertScale;
+packedVerts_t *CM_Verts( void );
+unsigned short *CM_Indexes( void );
+cplane_t *CM_Planes( int *count );
+void R_UnpackVert( const packedVert_t *p, const packedSt_t *st, drawVert_t *v ) {
+	int a = p->normal[0] * ( FUNCTABLE_SIZE / 256 ), b = p->normal[1] * ( FUNCTABLE_SIZE / 256 );
+	UNPACK_XYZ( p->xyz, r_vertScale, v->xyz );
+	v->st[0] = st->base[0] + p->st[0] * st->step[0];
+	v->st[1] = st->base[1] + p->st[1] * st->step[1];
+	v->lightmap[0][0] = p->light[0] * ( 1.0f / 65535 );
+	v->lightmap[0][1] = p->light[1] * ( 1.0f / 65535 );
+	v->normal[0] = tr.sinTable[a] * tr.sinTable[( b + FUNCTABLE_SIZE / 4 ) & FUNCTABLE_MASK];
+	v->normal[1] = tr.sinTable[a] * tr.sinTable[b];
+	v->normal[2] = tr.sinTable[( a + FUNCTABLE_SIZE / 4 ) & FUNCTABLE_MASK];
+	*(int *)v->color[0] = *(const int *)p->color;
+}
+#define mapVert_t packedVert_t			// what ParseFace() and so on get
+typedef unsigned short index_t;
+#else
+typedef int index_t;
 static	void R_LoadLightmaps( lump_t *l, const char *psMapName, world_t &worldData )
 {
 	byte				*buf, *buf_p;
@@ -258,6 +294,7 @@ static	void R_LoadLightmaps( lump_t *l, const char *psMapName, world_t &worldDat
 		ri.Printf( PRINT_ALL, "Brightest lightmap value: %d\n", ( int ) ( maxIntensity * 255 ) );
 	}
 }
+#endif
 
 
 
@@ -298,6 +335,9 @@ static	void R_LoadVisibility( lump_t *l, world_t &worldData ) {
 
 	// CM_Load should have given us the vis data to share, so
 	// we don't need to allocate another copy
+#ifdef JK_PORT
+	tr.externalVisData = buf;		// R_ClusterPVS() asks the collision model
+#endif
 	if ( tr.externalVisData ) {
 		worldData.vis = tr.externalVisData;
 	} else {
@@ -361,7 +401,7 @@ static shader_t *ShaderForShaderNum( int shaderNum, const int *lightmapNum, cons
 ParseFace
 ===============
 */
-static void ParseFace( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, int *indexes, byte *&pFaceDataBuffer, world_t &worldData, int index )
+static void ParseFace( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, index_t *indexes, byte *&pFaceDataBuffer, world_t &worldData, int index )
 {
 	int			i, j, k;
 	srfSurfaceFace_t	*cv;
@@ -394,6 +434,16 @@ static void ParseFace( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, int *
 	numPoints = LittleLong( ds->numVerts );
 	numIndexes = LittleLong( ds->numIndexes );
 
+#ifdef JK_PORT
+	cv = (srfSurfaceFace_t *)pFaceDataBuffer;
+	pFaceDataBuffer += sizeof( *cv );
+	cv->surfaceType = SF_FACE;
+	cv->numPoints = numPoints;
+	cv->numIndices = numIndexes;
+	cv->st = ds->st;
+	cv->verts = verts + ds->firstVert;
+	cv->indexes = indexes + ds->firstIndex;
+#else
 	// create the srfSurfaceFace_t
 	sfaceSize = sizeof( *cv ) - sizeof( cv->points ) + sizeof( cv->points[0] ) * numPoints;
 	ofsIndexes = sfaceSize;
@@ -430,11 +480,16 @@ static void ParseFace( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, int *
 		((int *)((byte *)cv + cv->ofsIndices ))[i] = LittleLong( indexes[ i ] );
 	}
 
+#endif
 	// take the plane information from the lightmap vector
 	for ( i = 0 ; i < 3 ; i++ ) {
 		cv->plane.normal[i] = LittleFloat( ds->lightmapVecs[2][i] );
 	}
+#ifdef JK_PORT
+	cv->plane.dist = ( cv->verts->xyz[0] * cv->plane.normal[0] + cv->verts->xyz[1] * cv->plane.normal[1] + cv->verts->xyz[2] * cv->plane.normal[2] ) * r_vertScale;
+#else
 	cv->plane.dist = DotProduct( cv->points[0], cv->plane.normal );
+#endif
 	SetPlaneSignbits( &cv->plane );
 	cv->plane.type = PlaneTypeForNormal( cv->plane.normal );
 
@@ -451,7 +506,14 @@ static void ParseMesh ( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, worl
 	srfGridMesh_t	*grid;
 	int				i, j, k;
 	int				width, height, numPoints;
+#ifdef JK_PORT
+	static drawVert_t *points;			// too much for the stack
+	if ( !points ) {
+		points = (drawVert_t *)malloc( MAX_PATCH_SIZE * MAX_PATCH_SIZE * sizeof( *points ) );
+	}
+#else
 	drawVert_t points[MAX_PATCH_SIZE*MAX_PATCH_SIZE];
+#endif
 	int				lightmapNum[MAXLIGHTMAPS];
 	vec3_t			bounds[2];
 	vec3_t			tmpVec;
@@ -492,6 +554,9 @@ static void ParseMesh ( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, worl
 	verts += LittleLong( ds->firstVert );
 	numPoints = width * height;
 	for ( i = 0 ; i < numPoints ; i++ ) {
+#ifdef JK_PORT
+		R_UnpackVert( &verts[i], &ds->st, &points[i] );
+#else
 		for ( j = 0 ; j < 3 ; j++ ) {
 			points[i].xyz[j] = LittleFloat( verts[i].xyz[j] );
 			points[i].normal[j] = LittleFloat( verts[i].normal[j] );
@@ -507,6 +572,7 @@ static void ParseMesh ( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, worl
 		{
 			R_ColorShiftLightingBytes( verts[i].color[k], points[i].color[k] );
 		}
+#endif
 	}
 
 	// pre-tesseleate
@@ -531,7 +597,7 @@ static void ParseMesh ( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, worl
 ParseTriSurf
 ===============
 */
-static void ParseTriSurf( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, int *indexes, world_t &worldData, int index ) {
+static void ParseTriSurf( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, index_t *indexes, world_t &worldData, int index ) {
 	srfTriangles_t	*tri;
 	int				i, j, k;
 	int				numVerts, numIndexes;
@@ -559,6 +625,28 @@ static void ParseTriSurf( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, in
 		Com_Error(ERR_DROP, "ParseTriSurf: indices > MAX (%d > %d) on misc_model %s", numIndexes, SHADER_MAX_INDEXES, surf->shader->name );
 	}
 
+#ifdef JK_PORT
+	tri = (srfTriangles_t *)R_Hunk_Alloc( sizeof( *tri ), qfalse );
+	tri->dlightBits = 0;
+	tri->surfaceType = SF_TRIANGLES;
+	tri->numVerts = numVerts;
+	tri->numIndexes = numIndexes;
+	tri->verts = verts + ds->firstVert;
+	tri->indexes = indexes + ds->firstIndex;
+	tri->st = ds->st;
+	surf->data = (surfaceType_t *)tri;
+	ClearBounds( tri->bounds[0], tri->bounds[1] );
+	for ( i = 0 ; i < numVerts ; i++ ) {
+		vec3_t v;
+		UNPACK_XYZ( tri->verts[i].xyz, r_vertScale, v );
+		AddPointToBounds( v, tri->bounds[0], tri->bounds[1] );
+	}
+	for ( i = 0 ; i < numIndexes ; i++ ) {
+		if ( tri->indexes[i] >= numVerts ) {
+			Com_Error( ERR_DROP, "Bad index in triangle surface" );
+		}
+	}
+#else
 	tri = (srfTriangles_t *) R_Malloc( sizeof( *tri ) + numVerts * sizeof( tri->verts[0] ) + numIndexes * sizeof( tri->indexes[0] ), TAG_HUNKMISCMODELS, qfalse );
 	tri->dlightBits = 0; //JIC
 	tri->surfaceType = SF_TRIANGLES;
@@ -599,6 +687,7 @@ static void ParseTriSurf( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, in
 			Com_Error( ERR_DROP, "Bad index in triangle surface" );
 		}
 	}
+#endif
 }
 
 /*
@@ -606,7 +695,7 @@ static void ParseTriSurf( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, in
 ParseFlare
 ===============
 */
-static void ParseFlare( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, int *indexes, world_t &worldData, int index ) {
+static void ParseFlare( dsurface_t *ds, mapVert_t *verts, msurface_t *surf, index_t *indexes, world_t &worldData, int index ) {
 	srfFlare_t		*flare;
 	int				i;
 	int		lightmaps[MAXLIGHTMAPS] = { LIGHTMAP_BY_VERTEX };
@@ -644,8 +733,14 @@ R_LoadSurfaces
 static	void R_LoadSurfaces( lump_t *surfs, lump_t *verts, lump_t *indexLump, world_t &worldData, int index ) {
 	dsurface_t	*in;
 	msurface_t	*out;
+#ifdef JK_PORT
+	packedVert_t *dv = CM_Verts()->v;
+	unsigned short *indexes = CM_Indexes();
+	r_vertScale = CM_Verts()->scale;
+#else
 	mapVert_t	*dv;
 	int			*indexes;
+#endif
 	int			count;
 	int			numFaces, numMeshes, numTriSurfs, numFlares;
 	int			i;
@@ -660,6 +755,7 @@ static	void R_LoadSurfaces( lump_t *surfs, lump_t *verts, lump_t *indexLump, wor
 		Com_Error (ERR_DROP, "LoadMap: funny lump size in %s",worldData.name);
 	count = surfs->filelen / sizeof(*in);
 
+#ifndef JK_PORT
 	dv = (mapVert_t *)(fileBase + verts->fileofs);
 	if (verts->filelen % sizeof(*dv))
 		Com_Error (ERR_DROP, "LoadMap: funny lump size in %s",worldData.name);
@@ -668,6 +764,7 @@ static	void R_LoadSurfaces( lump_t *surfs, lump_t *verts, lump_t *indexLump, wor
 	if ( indexLump->filelen % sizeof(*indexes))
 		Com_Error (ERR_DROP, "LoadMap: funny lump size in %s",worldData.name);
 
+#endif
 	out = (struct msurface_s *) R_Hunk_Alloc ( count * sizeof(*out), qtrue );
 
 	worldData.surfaces = out;
@@ -684,8 +781,12 @@ static	void R_LoadSurfaces( lump_t *surfs, lump_t *verts, lump_t *indexLump, wor
 		{
 			case MST_PLANAR:
 
+#ifdef JK_PORT
+				int sfaceSize = sizeof( srfSurfaceFace_t );
+#else
 				int sfaceSize = sizeof( srfSurfaceFace_t ) - sizeof( float[1][VERTEXSIZE] ) + sizeof( float[VERTEXSIZE] ) * LittleLong(in->numVerts);
 					sfaceSize += sizeof( int ) * LittleLong(in->numIndexes);
+#endif
 
 				iFaceDataSizeRequired += sfaceSize;
 				break;
@@ -943,6 +1044,9 @@ R_LoadPlanes
 =================
 */
 static	void R_LoadPlanes( lump_t *l, world_t &worldData ) {
+#ifdef JK_PORT	// the collision model has the same ones
+	worldData.planes = CM_Planes( &worldData.numplanes );
+#else
 	int			i, j;
 	cplane_t	*out;
 	dplane_t 	*in;
@@ -971,6 +1075,7 @@ static	void R_LoadPlanes( lump_t *l, world_t &worldData ) {
 		out->type = PlaneTypeForNormal( out->normal );
 		out->signbits = bits;
 	}
+#endif
 }
 
 /*
@@ -1167,6 +1272,31 @@ void R_LoadLightGrid( lump_t *l, world_t &worldData ) {
 		w->lightGridBounds[i] = (maxs[i] - w->lightGridOrigin[i])/w->lightGridSize[i] + 1;
 	}
 
+#ifdef JK_PORT
+	if ( l->filelen ) {
+		const packedGrid_t *g = (packedGrid_t *)( fileBase + l->fileofs );
+		int size = l->filelen - sizeof( *g );
+		byte *data;
+		if ( g->ident != GRID_PACKED || memcmp( g->size, w->lightGridBounds, sizeof( g->size ) ) ) {
+			ri.Printf( PRINT_WARNING, "WARNING: light grid mismatch\n" );
+			return;
+		}
+		data = (byte *)JK_SlowAlloc( SLOW_GRID, size );
+		if ( data ) {
+			JK_SlowWrite( data, g + 1, size );
+		} else {
+			data = (byte *)R_Hunk_Alloc( size, qfalse );
+			memcpy( data, g + 1, size );
+		}
+		w->lightGridData = (packedLight_t *)data;
+		w->lightGridBlocks = (unsigned short *)( data + g->lights * sizeof( packedLight_t ) );
+		w->lightGridTable = w->lightGridBlocks + g->blocks * 64;
+		for ( i = 0 ; i < 3 ; i++ ) {
+			w->lightGridSizes[i] = ( w->lightGridBounds[i] + 3 ) / 4;
+		}
+	}
+}
+#else
 	int numGridDataElements = l->filelen / sizeof(*w->lightGridData);
 
 	w->lightGridData = (mgrid_t *)R_Hunk_Alloc( l->filelen, qfalse );
@@ -1215,6 +1345,7 @@ void R_LoadLightGridArray( lump_t *l, world_t &worldData ) {
 }
 
 
+#endif
 /*
 ================
 R_LoadEntities
@@ -1328,6 +1459,12 @@ RE_LoadWorldMap
 Called directly from cgame
 =================
 */
+#ifdef JK_PORT
+lump_t *CM_Part( const char *name, dheader_t *header, int num );
+void CM_PartsDone( void );
+#undef BSP_VERSION
+#define BSP_VERSION BSP_SPLIT
+#endif
 void RE_LoadWorldMap_Actual( const char *name, world_t &worldData, int index ) {
 	dheader_t	*header;
 	byte		*buffer = NULL;
@@ -1416,6 +1553,34 @@ void RE_LoadWorldMap_Actual( const char *name, world_t &worldData, int index ) {
 		((int *)header)[i] = LittleLong ( ((int *)header)[i]);
 	}
 
+#ifdef JK_PORT
+#define LUMP( n ) CM_Part( name, header, n )
+	fileBase = NULL;
+	R_LoadShaders( LUMP( LUMP_SHADERS ), worldData );
+	CM_PartsDone();
+	R_LoadLightmaps( LUMP( LUMP_LIGHTMAPS ), name, worldData );
+	CM_PartsDone();
+	R_LoadPlanes( NULL, worldData );
+	R_LoadFogs( LUMP( LUMP_FOGS ), LUMP( LUMP_BRUSHES ), LUMP( LUMP_BRUSHSIDES ), worldData, index );
+	CM_PartsDone();
+	R_LoadSurfaces( LUMP( LUMP_SURFACES ), NULL, NULL, worldData, index );
+	CM_PartsDone();
+	R_LoadMarksurfaces( LUMP( LUMP_LEAFSURFACES ), worldData );
+	CM_PartsDone();
+	R_LoadNodesAndLeafs( LUMP( LUMP_NODES ), LUMP( LUMP_LEAFS ), worldData );
+	CM_PartsDone();
+	R_LoadSubmodels( LUMP( LUMP_MODELS ), worldData, index );
+	CM_PartsDone();
+	R_LoadVisibility( LUMP( LUMP_VISIBILITY ), worldData );
+	CM_PartsDone();
+	if ( !index ) {
+		R_LoadEntities( LUMP( LUMP_ENTITIES ), worldData );
+		CM_PartsDone();
+		R_LoadLightGrid( LUMP( LUMP_LIGHTGRID ), worldData );
+		CM_PartsDone();
+		tr.world = &worldData;
+	}
+#else
 	// load into heap
 	R_LoadShaders( &header->lumps[LUMP_SHADERS], worldData );
 	R_LoadLightmaps( &header->lumps[LUMP_LIGHTMAPS], name, worldData );
@@ -1436,7 +1601,7 @@ void RE_LoadWorldMap_Actual( const char *name, world_t &worldData, int index ) {
 		// only set tr.world now that we know the entire level has loaded properly
 		tr.world = &worldData;
 	}
-
+#endif
 
 	if (ri.gpvCachedMapDiskImage() && !loadedSubBSP)
 	{

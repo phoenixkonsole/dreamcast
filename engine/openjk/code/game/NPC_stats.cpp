@@ -215,7 +215,7 @@ qboolean G_ParseLiteral( const char **data, const char *string )
 // NPC parameters file : ext_data/NPCs/*.npc*
 //
 #ifdef JK_PORT
-#define MAX_NPC_DATA_SIZE 0x20000
+#define MAX_NPC_DATA_SIZE 0x18000
 #else
 #define MAX_NPC_DATA_SIZE 0x80000
 #endif

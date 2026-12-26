@@ -413,7 +413,15 @@ void RE_GetBModelVerts( int bmodelIndex, vec3_t *verts, vec3_t normal )
 		face = ( srfSurfaceFace_t *)surfs->data;
 
 		// It seems that the safest way to handle this is by finding the area of the faces
+#ifdef JK_PORT
+		vec3_t p[4];
+		for ( int t = 0; t < 4; t++ ) {
+			UNPACK_XYZ( face->verts[t].xyz, r_vertScale, p[t] );
+		}
+		dist = GetQuadArea( p[0], p[1], p[2], p[3] );
+#else
 		dist = GetQuadArea( face->points[0], face->points[1], face->points[2], face->points[3] );
+#endif
 
 		// Check against the highest max
 		if ( dist > maxDist[0] )
@@ -462,7 +470,11 @@ void RE_GetBModelVerts( int bmodelIndex, vec3_t *verts, vec3_t normal )
 
 	for ( int t = 0; t < 4; t++ )
 	{
+#ifdef JK_PORT
+		UNPACK_XYZ( face->verts[t].xyz, r_vertScale, verts[t] );
+#else
 		VectorCopy(	face->points[t], verts[t] );
+#endif
 	}
 }
 
@@ -474,6 +486,13 @@ void RE_GetBModelVerts( int bmodelIndex, vec3_t *verts, vec3_t normal )
 =============================================================
 */
 
+
+static int R_NodeSide( const mnode_t *node, cplane_t *p ) {
+	vec3_t mins, maxs;
+	mins[0] = node->mins[0], mins[1] = node->mins[1], mins[2] = node->mins[2];
+	maxs[0] = node->maxs[0], maxs[1] = node->maxs[1], maxs[2] = node->maxs[2];
+	return BoxOnPlaneSide( mins, maxs, p );
+}
 
 /*
 ================
@@ -497,7 +516,7 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 			int		r;
 
 			if ( planeBits & 1 ) {
-				r = BoxOnPlaneSide(node->mins, node->maxs, &tr.viewParms.frustum[0]);
+				r = R_NodeSide( node, &tr.viewParms.frustum[0]);
 				if (r == 2) {
 					return;						// culled
 				}
@@ -507,7 +526,7 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 			}
 
 			if ( planeBits & 2 ) {
-				r = BoxOnPlaneSide(node->mins, node->maxs, &tr.viewParms.frustum[1]);
+				r = R_NodeSide( node, &tr.viewParms.frustum[1]);
 				if (r == 2) {
 					return;						// culled
 				}
@@ -517,7 +536,7 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 			}
 
 			if ( planeBits & 4 ) {
-				r = BoxOnPlaneSide(node->mins, node->maxs, &tr.viewParms.frustum[2]);
+				r = R_NodeSide( node, &tr.viewParms.frustum[2]);
 				if (r == 2) {
 					return;						// culled
 				}
@@ -527,7 +546,7 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 			}
 
 			if ( planeBits & 8 ) {
-				r = BoxOnPlaneSide(node->mins, node->maxs, &tr.viewParms.frustum[3]);
+				r = R_NodeSide( node, &tr.viewParms.frustum[3]);
 				if (r == 2) {
 					return;						// culled
 				}
@@ -537,7 +556,7 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 			}
 
 			if ( planeBits & 16 ) {
-				r = BoxOnPlaneSide(node->mins, node->maxs, &tr.viewParms.frustum[4]);
+				r = R_NodeSide( node, &tr.viewParms.frustum[4]);
 				if (r == 2) {
 					return;						// culled
 				}
@@ -676,6 +695,9 @@ static const byte *R_ClusterPVS (int cluster) {
 		return tr.world->novis;
 	}
 
+#ifdef JK_PORT
+	return ri.CM_ClusterPVS( cluster );
+#endif
 	return tr.world->vis + cluster * tr.world->clusterBytes;
 }
 

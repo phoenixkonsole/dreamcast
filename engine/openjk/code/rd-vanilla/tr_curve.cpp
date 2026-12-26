@@ -306,7 +306,14 @@ srfGridMesh_t *R_SubdividePatchToGrid( int width, int height,
 	float		len, maxLen;
 	int			dir;
 	int			t;
+#ifdef JK_PORT	// too much for the stack
+	static drawVert_t ( *ctrl )[MAX_GRID_SIZE];
+	if ( !ctrl ) {
+		ctrl = (drawVert_t ( * )[MAX_GRID_SIZE])malloc( MAX_GRID_SIZE * MAX_GRID_SIZE * sizeof( drawVert_t ) );
+	}
+#else
 	drawVert_t	ctrl[MAX_GRID_SIZE][MAX_GRID_SIZE];
+#endif
 	float		errorTable[2][MAX_GRID_SIZE];
 	srfGridMesh_t	*grid;
 	drawVert_t	*vert;

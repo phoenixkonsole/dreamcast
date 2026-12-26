@@ -671,15 +671,25 @@ void R_PlaneForSurface (surfaceType_t *surfType, cplane_t *plane) {
 	case SF_FACE:
 		*plane = ((srfSurfaceFace_t *)surfType)->plane;
 		return;
-	case SF_TRIANGLES:
+	case SF_TRIANGLES: {
 		tri = (srfTriangles_t *)surfType;
+#ifdef JK_PORT
+		drawVert_t v[3];
+		for ( int i = 0; i < 3; i++ ) {
+			R_UnpackVert( &tri->verts[tri->indexes[i]], &tri->st, &v[i] );
+		}
+		v1 = &v[0];
+		v2 = &v[1];
+		v3 = &v[2];
+#else
 		v1 = tri->verts + tri->indexes[0];
 		v2 = tri->verts + tri->indexes[1];
 		v3 = tri->verts + tri->indexes[2];
+#endif
 		PlaneFromPoints( plane4, v1->xyz, v2->xyz, v3->xyz );
 		VectorCopy( plane4, plane->normal );
 		plane->dist = plane4[3];
-		return;
+		return; }
 	case SF_POLY:
 		poly = (srfPoly_t *)surfType;
 		PlaneFromPoints( plane4, poly->verts[0].xyz, poly->verts[1].xyz, poly->verts[2].xyz );

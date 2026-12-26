@@ -58,6 +58,10 @@ int			c_traces, c_brush_traces, c_patch_traces;
 
 
 byte		*cmod_base;
+#ifdef JK_PORT
+static packedVerts_t *cmVerts;
+static unsigned short *cmIndexes;
+#endif
 
 #ifndef BSPC
 cvar_t		*cm_noAreas;
@@ -128,7 +132,7 @@ void CMod_LoadSubmodels( lump_t *l, clipMap_t	&cm ) {
 	dmodel_t	*in;
 	cmodel_t	*out;
 	int			i, j, count;
-	int			*indexes;
+	leafIndex_t	*indexes;
 
 	in = (dmodel_t *)(cmod_base + l->fileofs);
 	if (l->filelen % sizeof(*in))
@@ -168,14 +172,14 @@ void CMod_LoadSubmodels( lump_t *l, clipMap_t	&cm ) {
 
 		// make a "leaf" just to hold the model's brushes and surfaces
 		out->leaf.numLeafBrushes = LittleLong( in->numBrushes );
-		indexes = (int *) Z_Malloc( out->leaf.numLeafBrushes * 4, TAG_BSP, qfalse);
+		indexes = (leafIndex_t *) Z_Malloc( out->leaf.numLeafBrushes * sizeof( *indexes ), TAG_BSP, qfalse);
 		out->leaf.firstLeafBrush = indexes - cm.leafbrushes;
 		for ( j = 0 ; j < out->leaf.numLeafBrushes ; j++ ) {
 			indexes[j] = LittleLong( in->firstBrush ) + j;
 		}
 
 		out->leaf.numLeafSurfaces = LittleLong( in->numSurfaces );
-		indexes = (int *) Z_Malloc( out->leaf.numLeafSurfaces * 4, TAG_BSP, qfalse);
+		indexes = (leafIndex_t *) Z_Malloc( out->leaf.numLeafSurfaces * sizeof( *indexes ), TAG_BSP, qfalse);
 		out->leaf.firstLeafSurface = indexes - cm.leafsurfaces;
 		for ( j = 0 ; j < out->leaf.numLeafSurfaces ; j++ ) {
 			indexes[j] = LittleLong( in->firstSurface ) + j;
@@ -227,14 +231,14 @@ CM_BoundBrush
 =================
 */
 void CM_BoundBrush( cbrush_t *b ) {
-	b->bounds[0][0] = -b->sides[0].plane->dist;
-	b->bounds[1][0] = b->sides[1].plane->dist;
+	b->bounds[0][0] = -SIDE_PLANE( &b->sides[0] )->dist;
+	b->bounds[1][0] = SIDE_PLANE( &b->sides[1] )->dist;
 
-	b->bounds[0][1] = -b->sides[2].plane->dist;
-	b->bounds[1][1] = b->sides[3].plane->dist;
+	b->bounds[0][1] = -SIDE_PLANE( &b->sides[2] )->dist;
+	b->bounds[1][1] = SIDE_PLANE( &b->sides[3] )->dist;
 
-	b->bounds[0][2] = -b->sides[4].plane->dist;
-	b->bounds[1][2] = b->sides[5].plane->dist;
+	b->bounds[0][2] = -SIDE_PLANE( &b->sides[4] )->dist;
+	b->bounds[1][2] = SIDE_PLANE( &b->sides[5] )->dist;
 }
 
 
@@ -376,7 +380,7 @@ CMod_LoadLeafBrushes
 void CMod_LoadLeafBrushes (lump_t *l, clipMap_t &cm)
 {
 	int			i;
-	int			*out;
+	leafIndex_t	*out;
 	int		 	*in;
 	int			count;
 
@@ -385,7 +389,7 @@ void CMod_LoadLeafBrushes (lump_t *l, clipMap_t &cm)
 		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
 	count = l->filelen / sizeof(*in);
 
-	cm.leafbrushes = (int *) Z_Malloc( ( BOX_BRUSHES + count ) * sizeof( *cm.leafbrushes ), TAG_BSP, qfalse);
+	cm.leafbrushes = (leafIndex_t *) Z_Malloc( ( BOX_BRUSHES + count ) * sizeof( *cm.leafbrushes ), TAG_BSP, qfalse);
 	cm.numLeafBrushes = count;
 
 	out = cm.leafbrushes;
@@ -403,7 +407,7 @@ CMod_LoadLeafSurfaces
 void CMod_LoadLeafSurfaces( lump_t *l, clipMap_t &cm )
 {
 	int			i;
-	int			*out;
+	leafIndex_t	*out;
 	int		 	*in;
 	int			count;
 
@@ -412,7 +416,7 @@ void CMod_LoadLeafSurfaces( lump_t *l, clipMap_t &cm )
 		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
 	count = l->filelen / sizeof(*in);
 
-	cm.leafsurfaces = (int *) Z_Malloc( count * sizeof( *cm.leafsurfaces ), TAG_BSP, qfalse);
+	cm.leafsurfaces = (leafIndex_t *) Z_Malloc( count * sizeof( *cm.leafsurfaces ), TAG_BSP, qfalse);
 	cm.numLeafSurfaces = count;
 
 	out = cm.leafsurfaces;
@@ -448,7 +452,14 @@ void CMod_LoadBrushSides (lump_t *l, clipMap_t &cm)
 
 	for ( i=0 ; i<count ; i++, in++, out++) {
 		num = LittleLong( in->planeNum );
+#ifdef JK_PORT
+		if ( num < 0 || num + BOX_PLANES > 65535 ) {
+			Com_Error( ERR_DROP, "CMod_LoadBrushSides: bad plane %i", num );
+		}
+		out->plane = num;
+#else
 		out->plane = &cm.planes[num];
+#endif
 		out->shaderNum = LittleLong( in->shaderNum );
 		if ( out->shaderNum < 0 || out->shaderNum >= cm.numShaders ) {
 			Com_Error( ERR_DROP, "CMod_LoadBrushSides: bad shaderNum: %i", out->shaderNum );
@@ -510,6 +521,12 @@ void CMod_LoadVisibility( lump_t *l, clipMap_t &cm ) {
 	buf = cmod_base + l->fileofs;
 
 	cm.vised = qtrue;
+#ifdef JK_PORT
+	CM_ForgetVis();
+	if ( ( (int *)buf )[2] != VIS_PACKED ) {
+		Com_Error( ERR_DROP, "%s: old data, use convert.py", cm.name );
+	}
+#endif
 	cm.visibility = (unsigned char *) Z_Malloc( len, TAG_BSP, qtrue );
 	cm.numClusters = LittleLong( ((int *)buf)[0] );
 	cm.clusterBytes = LittleLong( ((int *)buf)[1] );
@@ -526,7 +543,11 @@ CMod_LoadPatches
 */
 #define	MAX_PATCH_VERTS		1024
 void CMod_LoadPatches( lump_t *surfs, lump_t *verts, clipMap_t &cm ) {
+#ifdef JK_PORT
+	packedVert_t *dv = cmVerts->v, *dv_p;
+#else
 	mapVert_t	*dv, *dv_p;
+#endif
 	dsurface_t	*in;
 	int			count;
 	int			i, j;
@@ -542,9 +563,11 @@ void CMod_LoadPatches( lump_t *surfs, lump_t *verts, clipMap_t &cm ) {
 	cm.numSurfaces = count = surfs->filelen / sizeof(*in);
 	cm.surfaces = (cPatch_t **) Z_Malloc( cm.numSurfaces * sizeof( cm.surfaces[0] ), TAG_BSP, qtrue );
 
+#ifndef JK_PORT
 	dv = (mapVert_t *)(cmod_base + verts->fileofs);
 	if (verts->filelen % sizeof(*dv))
 		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
+#endif
 
 	// scan through all the surfaces, but only load patches,
 	// not planar faces
@@ -566,9 +589,13 @@ void CMod_LoadPatches( lump_t *surfs, lump_t *verts, clipMap_t &cm ) {
 
 		dv_p = dv + LittleLong( in->firstVert );
 		for ( j = 0 ; j < c ; j++, dv_p++ ) {
+#ifdef JK_PORT
+			UNPACK_XYZ( dv_p->xyz, cmVerts->scale, points[j] );
+#else
 			points[j][0] = LittleFloat( dv_p->xyz[0] );
 			points[j][1] = LittleFloat( dv_p->xyz[1] );
 			points[j][2] = LittleFloat( dv_p->xyz[2] );
+#endif
 		}
 
 		shaderNum = LittleLong( in->shaderNum );
@@ -638,6 +665,54 @@ qboolean CM_DeleteCachedMap(qboolean bGuaranteedOkToDelete)
 
 	return bActuallyFreedSomething;
 }
+
+#ifdef JK_PORT
+/* A level never has to be in memory as a whole: see BSP_SPLIT in qfiles.h. */
+static struct { void *data[4]; int count; } parts;
+static void CM_PartName( char *part, int size, const char *name, int num ) {
+	COM_StripExtension( name, part, size - 3 );
+	sprintf( part + strlen( part ), "/%02i", num );		// not va(), the name may be from there
+}
+lump_t *CM_Part( const char *name, dheader_t *header, int num ) {
+	lump_t *l = &header->lumps[num];
+	char part[MAX_QPATH];
+	l->fileofs = 0;
+	if ( l->filelen ) {
+		void *data;
+		CM_PartName( part, sizeof( part ), name, num );
+		if ( FS_ReadFile( part, &data ) != l->filelen ) {
+			Com_Error( ERR_DROP, "%s: missing or of the wrong size", part );
+		}
+		parts.data[parts.count++] = data;
+		l->fileofs = (intptr_t)data;		// the base is 0
+	}
+	return l;
+}
+void CM_PartsDone( void ) {
+	while ( parts.count ) {
+		FS_FreeFile( parts.data[--parts.count] );
+	}
+}
+/* what the renderer uses as well */
+packedVerts_t *CM_Verts( void ) { return cmVerts; }
+unsigned short *CM_Indexes( void ) { return cmIndexes; }
+cplane_t *CM_Planes( int *count ) { *count = cmg.numPlanes; return cmg.planes; }
+static void *CM_Keep( const char *name, dheader_t *header, int num ) {
+	lump_t *l = &header->lumps[num];
+	char part[MAX_QPATH];
+	fileHandle_t f;
+	void *data;
+	CM_PartName( part, sizeof( part ), name, num );
+	if ( FS_FOpenFileRead( part, &f, qfalse ) != l->filelen ) {
+		Com_Error( ERR_DROP, "%s: missing or of the wrong size", part );
+	}
+	data = Z_Malloc( l->filelen + 4, TAG_BSP, qfalse );
+	FS_Read( data, l->filelen, f );
+	FS_FCloseFile( f );
+	return data;
+}
+#define LUMP( n ) CM_Part( name, &header, n )
+#endif
 
 static void CM_LoadMap_Actual( const char *name, qboolean clientload, int *checksum, clipMap_t &cm ) {
 	const int		*buf;
@@ -754,13 +829,21 @@ static void CM_LoadMap_Actual( const char *name, qboolean clientload, int *check
 
 		// carry on as before...
 
+#ifdef JK_PORT
+		last_checksum = buf[sizeof( dheader_t ) / 4];
+#else
 		last_checksum = LittleLong (Com_BlockChecksum (buf, iBSPLen));
+#endif
 
 		header = *(dheader_t *)buf;
 		for (i=0 ; i<sizeof(dheader_t)/4 ; i++) {
 			((int *)&header)[i] = LittleLong ( ((int *)&header)[i]);
 		}
 
+#ifdef JK_PORT
+#undef BSP_VERSION
+#define BSP_VERSION BSP_SPLIT
+#endif
 		if ( header.version != BSP_VERSION )
 		{
 			Z_Free(	gpvCachedMapDiskImage);
@@ -772,6 +855,39 @@ static void CM_LoadMap_Actual( const char *name, qboolean clientload, int *check
 
 		cmod_base = (byte *)buf;
 
+#ifdef JK_PORT
+		cmod_base = NULL;
+		parts.count = 0;
+		CMod_LoadShaders( LUMP( LUMP_SHADERS ), cm );
+		CM_PartsDone();
+		CMod_LoadLeafs( LUMP( LUMP_LEAFS ), cm );
+		CM_PartsDone();
+		CMod_LoadLeafBrushes( LUMP( LUMP_LEAFBRUSHES ), cm );
+		CM_PartsDone();
+		CMod_LoadLeafSurfaces( LUMP( LUMP_LEAFSURFACES ), cm );
+		CM_PartsDone();
+		CMod_LoadPlanes( LUMP( LUMP_PLANES ), cm );
+		CM_PartsDone();
+		CMod_LoadBrushSides( LUMP( LUMP_BRUSHSIDES ), cm );
+		CM_PartsDone();
+		CMod_LoadBrushes( LUMP( LUMP_BRUSHES ), cm );
+		CM_PartsDone();
+		CMod_LoadSubmodels( LUMP( LUMP_MODELS ), cm );
+		CM_PartsDone();
+		CMod_LoadNodes( LUMP( LUMP_NODES ), cm );
+		CM_PartsDone();
+		CMod_LoadEntityString( LUMP( LUMP_ENTITIES ), cm, name );
+		CM_PartsDone();
+		CMod_LoadVisibility( LUMP( LUMP_VISIBILITY ), cm );
+		CM_PartsDone();
+		cmVerts = (packedVerts_t *)CM_Keep( name, &header, LUMP_DRAWVERTS );
+		cmIndexes = (unsigned short *)CM_Keep( name, &header, LUMP_DRAWINDEXES );
+		if ( cmVerts->ident != VERTS_PACKED ) {
+			Com_Error( ERR_DROP, "%s: old data, use convert.py", name );
+		}
+		CMod_LoadPatches( LUMP( LUMP_SURFACES ), NULL, cm );
+		CM_PartsDone();
+#else
 		// load into heap
 		CMod_LoadShaders( &header.lumps[LUMP_SHADERS], cm );
 		CMod_LoadLeafs (&header.lumps[LUMP_LEAFS], cm);
@@ -785,6 +901,7 @@ static void CM_LoadMap_Actual( const char *name, qboolean clientload, int *check
 		CMod_LoadEntityString (&header.lumps[LUMP_ENTITIES], cm, name );
 		CMod_LoadVisibility( &header.lumps[LUMP_VISIBILITY], cm );
 		CMod_LoadPatches( &header.lumps[LUMP_SURFACES], &header.lumps[LUMP_DRAWVERTS], cm );
+#endif
 
 		TotalSubModels += cm.numSubModels;
 
@@ -971,6 +1088,12 @@ int		CM_NumInlineModels( void ) {
 	return cmg.numSubModels;
 }
 
+#ifdef JK_PORT
+void CM_FreeEntityString( void ) {
+	Z_Free( cmg.entityString );
+	cmg.entityString = NULL;
+}
+#endif
 char	*CM_EntityString( void ) {
 	return cmg.entityString;
 }
@@ -1030,7 +1153,11 @@ void CM_InitBoxHull (void)
 
 		// brush sides
 		s = &cmg.brushsides[cmg.numBrushSides+i];
+#ifdef JK_PORT
+		s->plane = cmg.numPlanes+i*2+side;
+#else
 		s->plane = 	cmg.planes + (cmg.numPlanes+i*2+side);
+#endif
 		s->shaderNum = cmg.numShaders;	//not storing flags directly anymore, so be sure to point @ a valid shader
 
 		// planes

@@ -96,7 +96,7 @@ static void *captureData = NULL;
 #define MEM_POOL_SIZE  (128 * 1024)
 #else
 #ifdef JK_PORT
-#define MEM_POOL_SIZE (320 * 1024)
+#define MEM_POOL_SIZE (112 * 1024)
 #else
 #define MEM_POOL_SIZE  (4 * 1024 * 1024)
 #endif

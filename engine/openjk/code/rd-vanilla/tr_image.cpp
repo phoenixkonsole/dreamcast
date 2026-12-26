@@ -28,7 +28,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "tr_local.h"
 #include "../rd-common/tr_common.h"
+#ifndef JK_PORT
 #include <png.h>
+#endif
 #include <map>
 
 static byte			 s_intensitytable[256];
@@ -1069,6 +1071,17 @@ image_t *R_CreateImage( const char *name, const byte *pic, int width, int height
 
 	return image;
 }
+#ifdef JK_PORT
+image_t *R_CreatePackedImage( const char *name, const void *data, int size ) {
+	const unsigned short *head = (const unsigned short *)data;
+	image_t *image;
+	jkPacked = data;
+	jkPackedSize = size;
+	image = R_CreateImage( name, NULL, head[2], head[3], GL_RGBA, qfalse, qfalse, qfalse, GL_CLAMP );
+	jkPacked = NULL;
+	return image;
+}
+#endif
 
 /*
 ===============

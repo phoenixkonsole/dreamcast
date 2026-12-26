@@ -59,41 +59,51 @@ static	shader_t*		sh_hashTable[FILE_HASH_SIZE];
 const int lightmapsNone[MAXLIGHTMAPS] =
 {
 	LIGHTMAP_NONE,
+#ifndef JK_PORT
 	LIGHTMAP_NONE,
 	LIGHTMAP_NONE,
 	LIGHTMAP_NONE
+#endif
 };
 
 const int lightmaps2d[MAXLIGHTMAPS] =
 {
 	LIGHTMAP_2D,
+#ifndef JK_PORT
 	LIGHTMAP_2D,
 	LIGHTMAP_2D,
 	LIGHTMAP_2D
+#endif
 };
 
 const int lightmapsVertex[MAXLIGHTMAPS] =
 {
 	LIGHTMAP_BY_VERTEX,
+#ifndef JK_PORT
 	LIGHTMAP_BY_VERTEX,
 	LIGHTMAP_BY_VERTEX,
 	LIGHTMAP_BY_VERTEX
+#endif
 };
 
 const int lightmapsFullBright[MAXLIGHTMAPS] =
 {
 	LIGHTMAP_WHITEIMAGE,
+#ifndef JK_PORT
 	LIGHTMAP_WHITEIMAGE,
 	LIGHTMAP_WHITEIMAGE,
 	LIGHTMAP_WHITEIMAGE
+#endif
 };
 
 const byte stylesDefault[MAXLIGHTMAPS] =
 {
 	LS_NORMAL,
+#ifndef JK_PORT
 	LS_NONE,
 	LS_NONE,
 	LS_NONE
+#endif
 };
 
 static void ClearGlobalShader(void)
@@ -3795,6 +3805,39 @@ static void ScanAndLoadShaderFiles( void )
 			sum += summand;
 	}
 
+#ifdef JK_PORT
+	{
+		s_shaderText = (char *)JK_SlowAlloc( SLOW_SHADERS, sum + numShaderFiles * 4 + 8 );
+		const bool slow = s_shaderText != NULL;
+		if ( !slow ) {
+			s_shaderText = (char *)R_Hunk_Alloc( sum + numShaderFiles * 4 + 8, qfalse );
+		}
+		textEnd = s_shaderText;
+		for ( i = numShaderFiles - 1; i >= 0; i-- ) {
+			char end[8];
+			int size = COM_Compress( buffers[i] ), whole = size & ~3;
+			memset( end, '\n', sizeof( end ) );
+			memcpy( end, buffers[i] + whole, size - whole );
+			if ( i == 0 ) {
+				memset( end + 4, 0, 4 );
+			}
+			if ( slow ) {
+				JK_SlowWrite( textEnd, buffers[i], whole );
+				JK_SlowWrite( textEnd + whole, end, i ? 4 : 8 );
+			} else {
+				memcpy( textEnd, buffers[i], whole );
+				memcpy( textEnd + whole, end, i ? 4 : 8 );
+			}
+			textEnd += whole + 4;
+			ri.FS_FreeFile( buffers[i] );
+		}
+		ri.FS_FreeFileList( shaderFiles );
+#ifdef USE_STL_FOR_SHADER_LOOKUPS
+		SetupShaderEntryPtrs();
+#endif
+		return;
+	}
+#endif
 	// build single large buffer
 	s_shaderText = (char *) R_Hunk_Alloc( sum + numShaderFiles*2, qtrue );
 	s_shaderText[0] = '\0';

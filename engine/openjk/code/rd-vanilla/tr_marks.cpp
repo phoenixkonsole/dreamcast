@@ -406,11 +406,18 @@ int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projectio
 				continue;
 			}
 
+#ifndef JK_PORT
 			const int * const indexes = (int *)( (byte *)surf + surf->ofsIndices );
+#endif
 
 			for ( k = 0 ; k < surf->numIndices ; k += 3 ) {
 				for ( j = 0 ; j < 3 ; j++ ) {
+#ifdef JK_PORT
+					vec3_t v;
+					UNPACK_XYZ( surf->verts[surf->indexes[k+j]].xyz, r_vertScale, v );
+#else
 					const float	* const v = surf->points[0] + VERTEXSIZE * indexes[k+j];
+#endif
 					VectorMA( v, MARKER_OFFSET, surf->plane.normal, clipPoints[0][j] );
 				}
 				// add the fragments of this face
@@ -431,19 +438,28 @@ int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projectio
 
 			for ( k = 0 ; k < surf->numIndexes ; k += 3 )
 			{
+#ifdef JK_PORT
+				vec3_t xyz[3];
+				for ( j = 0; j < 3; j++ ) {
+					UNPACK_XYZ( surf->verts[surf->indexes[k+j]].xyz, r_vertScale, xyz[j] );
+				}
+#define MARK_XYZ( i ) xyz[i-1]
+#else
 				int i1=surf->indexes[k];
 				int i2=surf->indexes[k+1];
 				int i3=surf->indexes[k+2];
-				VectorSubtract(surf->verts[i1].xyz,surf->verts[i2].xyz, v1);
-				VectorSubtract(surf->verts[i3].xyz,surf->verts[i2].xyz, v2);
+#define MARK_XYZ( n ) surf->verts[i##n].xyz
+#endif
+				VectorSubtract(MARK_XYZ( 1 ),MARK_XYZ( 2 ), v1);
+				VectorSubtract(MARK_XYZ( 3 ),MARK_XYZ( 2 ), v2);
 				CrossProduct(v1, v2, normal);
 				VectorNormalizeFast(normal);
 				// check the normal of this triangle
 				if (DotProduct(normal, projectionDir) < -0.1)
 				{
-					VectorMA(surf->verts[i1].xyz, MARKER_OFFSET, normal, clipPoints[0][0]);
-					VectorMA(surf->verts[i2].xyz, MARKER_OFFSET, normal, clipPoints[0][1]);
-					VectorMA(surf->verts[i3].xyz, MARKER_OFFSET, normal, clipPoints[0][2]);
+					VectorMA(MARK_XYZ( 1 ), MARKER_OFFSET, normal, clipPoints[0][0]);
+					VectorMA(MARK_XYZ( 2 ), MARKER_OFFSET, normal, clipPoints[0][1]);
+					VectorMA(MARK_XYZ( 3 ), MARKER_OFFSET, normal, clipPoints[0][2]);
 
 					// add the fragments of this triangle
 					R_AddMarkFragments( 3 , clipPoints,

@@ -32,7 +32,7 @@ cvar_t		*cvar_cheats;
 int			cvar_modifiedFlags;
 
 #ifdef JK_PORT
-#define MAX_CVARS 1536
+#define MAX_CVARS 640
 #else
 #define	MAX_CVARS	8192
 #endif

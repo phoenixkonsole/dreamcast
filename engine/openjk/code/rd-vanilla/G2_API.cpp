@@ -1110,7 +1110,7 @@ qboolean G2API_SetBoneAnim(CGhoul2Info *ghlInfo, const char *boneName, const int
 }
 
 qboolean G2API_GetBoneAnim(CGhoul2Info *ghlInfo, const char *boneName, const int AcurrentTime, float *currentFrame,
-						   int *startFrame, int *endFrame, int *flags, float *animSpeed, int *)
+						   int *startFrame, int *endFrame, int *flags, float *animSpeed, qhandle_t *)
 {
 	qboolean ret=qfalse;
 	G2ERROR(boneName,"NULL boneName");
@@ -1125,7 +1125,7 @@ qboolean G2API_GetBoneAnim(CGhoul2Info *ghlInfo, const char *boneName, const int
 }
 
 qboolean G2API_GetBoneAnimIndex(CGhoul2Info *ghlInfo, const int iBoneIndex, const int AcurrentTime, float *currentFrame,
-						   int *startFrame, int *endFrame, int *flags, float *animSpeed, int *)
+						   int *startFrame, int *endFrame, int *flags, float *animSpeed, qhandle_t *)
 {
 	qboolean ret=qfalse;
 	if (G2_SetupModelPointers(ghlInfo))

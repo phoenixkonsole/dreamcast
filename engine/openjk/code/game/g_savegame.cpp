@@ -114,7 +114,9 @@ static const save_field_t savefields_LevelLocals[] =
 	{strLLOFS(locationHead),	F_GENTITY},
 	{strLLOFS(alertEvents),		F_ALERTEVENT},
 	{strLLOFS(groups),			F_AIGROUPS},
+#ifndef JK_PORT
 	{strLLOFS(knownAnimFileSets),F_ANIMFILESETS},
+#endif
 	{NULL, 0, F_IGNORE}
 };
 

@@ -2165,6 +2165,20 @@ void NPC_InitAnimTable( void )
   (frameLerp of 0 * numFrames of 0 = 0)
 ==================================
 */
+#ifdef JK_PORT
+animFileSet_t *NPC_NewAnimTable( void )
+{
+	animFileSet_t *set = (animFileSet_t *)G_Alloc( sizeof( *set ) );
+	memset( set, 0, sizeof( *set ) );
+	for ( int j = 0; j < MAX_ANIMATIONS; j++ )
+	{
+		set->animations[j].frameLerp = 100;
+		set->animations[j].initialLerp = 100;
+	}
+	return set;
+}
+void NPC_InitAnimTable( void ) { }
+#else
 void NPC_InitAnimTable( void )
 {
 	for ( int i = 0; i < MAX_ANIM_FILES; i++ )
@@ -2178,6 +2192,7 @@ void NPC_InitAnimTable( void )
 		}
 	}
 }
+#endif
 
 void NPC_InitGame( void )
 {

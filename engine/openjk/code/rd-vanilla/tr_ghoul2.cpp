@@ -925,6 +925,10 @@ void Multiply_3x4Matrix(mdxaBone_t *out,const  mdxaBone_t *in2,const mdxaBone_t 
 	out->matrix[2][3] = (in2->matrix[2][0] * in->matrix[0][3]) + (in2->matrix[2][1] * in->matrix[1][3]) + (in2->matrix[2][2] * in->matrix[2][3]) + in2->matrix[2][3];
 }
 
+#ifdef JK_PORT
+void JK_OpenPieces( const mdxaHeader_t *header, const char *name );
+void JK_Bone( float mat[3][4], int bone, const mdxaHeader_t *header, int frame );
+#endif
 static int G2_GetBonePoolIndex(const mdxaHeader_t *pMDXAHeader, int iFrame, int iBone)
 {
 	assert(iFrame>=0&&iFrame<pMDXAHeader->numFrames);
@@ -939,6 +943,12 @@ static int G2_GetBonePoolIndex(const mdxaHeader_t *pMDXAHeader, int iFrame, int 
 
 /*static inline*/ void UnCompressBone(float mat[3][4], int iBoneIndex, const mdxaHeader_t *pMDXAHeader, int iFrame)
 {
+#ifdef JK_PORT
+	if ( !pMDXAHeader->ofsCompBonePool ) {
+		JK_Bone( mat, iBoneIndex, pMDXAHeader, iFrame );
+		return;
+	}
+#endif
 	mdxaCompQuatBone_t *pCompBonePool = (mdxaCompQuatBone_t *) ((byte *)pMDXAHeader + pMDXAHeader->ofsCompBonePool);
 	MC_UnCompressQuat(mat, pCompBonePool[ G2_GetBonePoolIndex( pMDXAHeader, iFrame, iBoneIndex ) ].Comp);
 }
@@ -3976,6 +3986,11 @@ qboolean R_LoadMDXA( model_t *mod, void *buffer, const char *mod_name, qboolean 
 		LL(mdxa->ofsEnd);
 	}
 
+#ifdef JK_PORT
+	if ( !mdxa->ofsCompBonePool ) {		// all but the "*default" of the engine
+		JK_OpenPieces( mdxa, mod_name );
+	}
+#endif
  	if ( mdxa->numFrames < 1 ) {
 		ri.Printf( PRINT_WARNING, "R_LoadMDXA: %s has no frames\n", mod_name );
 		return qfalse;

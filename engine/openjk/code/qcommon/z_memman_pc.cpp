@@ -48,15 +48,25 @@ static const char *psTagStrings[TAG_COUNT+1]=	// +1 because TAG_COUNT will itsel
 // This handles zone memory allocation.
 // It is a wrapper around malloc with a tag id and a magic number at the start
 
+#ifdef JK_PORT
+#define ZONE_MAGIC			0x6587
+#else
 #define ZONE_MAGIC			0x21436587
+#endif
 
 // if you change ANYTHING in this structure, be sure to update the tables below using DEF_STATIC...
 //
 typedef struct zoneHeader_s
 {
+#ifdef JK_PORT		// 16 bytes and no tail
+		unsigned short		iMagic;
+		unsigned char		eTag;
+		int					iSize;
+#else
 		int					iMagic;
 		memtag_t			eTag;
 		int					iSize;
+#endif
 struct	zoneHeader_s		*pNext;
 struct	zoneHeader_s		*pPrev;
 
@@ -77,7 +87,13 @@ typedef struct
 
 static inline zoneTail_t *ZoneTailFromHeader(zoneHeader_t *pHeader)
 {
+#ifdef JK_PORT
+	static zoneTail_t tail;
+	tail.iMagic = ZONE_MAGIC;
+	return &tail;
+#else
 	return (zoneTail_t*) ( (char*)pHeader + sizeof(*pHeader) + pHeader->iSize );
+#endif
 }
 
 #ifdef DETAILED_ZONE_DEBUG_CODE
@@ -263,7 +279,11 @@ void *Z_Malloc(int iSize, memtag_t eTag, qboolean bZeroit, int /*unusedAlign*/)
 	// Add in tracking info and round to a longword...  (ignore longword aligning now we're not using contiguous blocks)
 	//
 //	int iRealSize = (iSize + sizeof(zoneHeader_t) + sizeof(zoneTail_t) + 3) & 0xfffffffc;
+#ifdef JK_PORT
+	int iRealSize = iSize + sizeof( zoneHeader_t );
+#else
 	int iRealSize = (iSize + sizeof(zoneHeader_t) + sizeof(zoneTail_t));
+#endif
 
 	// Allocate a chunk...
 	//

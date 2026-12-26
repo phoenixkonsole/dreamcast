@@ -140,7 +140,11 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 	int				gridStep[3];
 	vec3_t			direction;
 	float			totalFactor;
+#ifdef JK_PORT
+	int				startGridPos;
+#else
 	unsigned short	*startGridPos;
+#endif
 
 	if (r_fullbright->integer || (tr.refdef.rdflags & RDF_doLAGoggles) )
 	{
@@ -186,8 +190,14 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 	gridStep[0] = 1;
 	gridStep[1] = tr.world->lightGridBounds[0];
 	gridStep[2] = tr.world->lightGridBounds[0] * tr.world->lightGridBounds[1];
+#ifdef JK_PORT
+	gridStep[1] = 1024;		// the coordinates, 10 bits each
+	gridStep[2] = 1024 * 1024;
+	startGridPos = pos[0] + pos[1] * 1024 + pos[2] * 1024 * 1024;
+#else
 	startGridPos = tr.world->lightGridArray	+ pos[0] * gridStep[0]
 					+ pos[1] * gridStep[1] 	+ pos[2] * gridStep[2];
+#endif
 #if ACCURATE_LIGHTGRID_SAMPLING
 	vec3_t	startGridOrg;
 	VectorCopy( tr.world->lightGridOrigin, startGridOrg );
@@ -198,8 +208,13 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 	totalFactor = 0;
 	for ( i = 0 ; i < 8 ; i++ ) {
 		float			factor;
+#ifdef JK_PORT
+		packedLight_t	place, *data = &place;
+		int				gridPos;
+#else
 		mgrid_t			*data;
 		unsigned short	*gridPos;
+#endif
 		int				lat, lng;
 		vec3_t			normal;
 #if ACCURATE_LIGHTGRID_SAMPLING
@@ -221,6 +236,25 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 			}
 		}
 
+#ifdef JK_PORT
+		{
+			const int x = gridPos & 1023, y = gridPos >> 10 & 1023, z = gridPos >> 20;
+			if ( x >= tr.world->lightGridBounds[0] || y >= tr.world->lightGridBounds[1] || z >= tr.world->lightGridBounds[2] ) {
+				continue;
+			}
+			const int block = tr.world->lightGridTable[( ( z >> 2 ) * tr.world->lightGridSizes[1] + ( y >> 2 ) ) * tr.world->lightGridSizes[0] + ( x >> 2 )];
+			const int light = tr.world->lightGridBlocks[block * 64 + ( z & 3 ) * 16 + ( y & 3 ) * 4 + ( x & 3 )];
+			if ( !light ) {
+				continue;	// in walls
+			}
+			JK_SlowRead( data, &tr.world->lightGridData[light], sizeof( *data ) );
+		}
+		totalFactor += factor;
+		for ( j = 0; j < 3; j++ ) {
+			ent->ambientLight[j] += factor * data->ambientLight[j] * styleColors[0][j] / 255.0f;
+			ent->directedLight[j] += factor * data->directLight[j] * styleColors[0][j] / 255.0f;
+		}
+#else
 		if (gridPos >= tr.world->lightGridArray + tr.world->numGridArrayElements)
 		{//we've gone off the array somehow
 			continue;
@@ -260,6 +294,7 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 				break;
 			}
 		}
+#endif
 
 		lat = data->latLong[1];
 		lng = data->latLong[0];
@@ -276,7 +311,7 @@ static void R_SetupEntityLightingGrid( trRefEntity_t *ent ) {
 
 		VectorMA( direction, factor, normal, direction );
 
-#if ACCURATE_LIGHTGRID_SAMPLING
+#if ACCURATE_LIGHTGRID_SAMPLING && !defined( JK_PORT )
 		if ( r_debugLight->integer && ent->e.hModel == -1 )
 		{
 			//draw

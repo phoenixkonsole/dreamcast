@@ -69,6 +69,15 @@ typedef struct {
 	int		signbits;		// signx + (signy<<1) + (signz<<2), used as lookup during collision
 } patchPlane_t;
 
+#ifdef JK_PORT
+typedef struct {			// 110 instead of 320 bytes
+	short		surfacePlane;
+	short		numBorders;
+	short		borderPlanes[4+6+16];
+	bool		borderInward[4+6+16];
+	bool		borderNoAdjust[4+6+16];
+} facet_t;
+#else
 typedef struct {
 	int			surfacePlane;
 	int			numBorders;		// 3 or four + 6 axial bevels + 4 or 3 * 4 edge bevels
@@ -76,6 +85,7 @@ typedef struct {
 	int			borderInward[4+6+16];
 	qboolean	borderNoAdjust[4+6+16];
 } facet_t;
+#endif
 
 typedef struct patchCollide_s {
 	vec3_t	bounds[2];

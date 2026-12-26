@@ -338,7 +338,11 @@ typedef struct {
 } dfog_t;
 
 // Light Style Constants
+#ifdef JK_PORT
+#define	MAXLIGHTMAPS	1		// light styles are left out, see jediknight/tools/jkdata/level.py
+#else
 #define	MAXLIGHTMAPS	4
+#endif
 #define LS_NORMAL		0x00
 #define LS_UNUSED		0xfe
 #define	LS_NONE			0xff
@@ -368,6 +372,28 @@ typedef struct
 	byte		latLong[2];
 }  dgrid_t;
 
+#ifdef JK_PORT
+/* Levels as jediknight/tools/jkdata/level.py writes them: every lump is a file of its own, maps/NAME/NN,
+ * and the header has this version and the check sum of the original behind the table. */
+#define BSP_SPLIT		0x201
+#define VERTS_PACKED	0x31564b4a
+#define GRID_PACKED		0x31474b4a
+#define VIS_PACKED		0x31534b4a
+typedef struct {
+	short			xyz[3];				// * packedVerts_t.scale
+	byte			normal[2];			// angles, 256 are a circle
+	unsigned short	st[2];				// over the range in packedSt_t
+	unsigned short	light[2];
+	byte			color[4];
+} packedVert_t;
+#define UNPACK_XYZ( from, scale, to ) ( (to)[0] = (from)[0] * (scale), (to)[1] = (from)[1] * (scale), (to)[2] = (from)[2] * (scale) )
+typedef struct { float base[2], step[2]; } packedSt_t;	// of a surface
+typedef struct { int ident; float scale; packedVert_t v[1]; } packedVerts_t;
+/* The light of the figures: a table of what differs, blocks of 4x4x4 places, and the number of its block for each */
+typedef struct { byte ambientLight[3], directLight[3], latLong[2]; } packedLight_t;
+typedef struct { int ident, lights, blocks, size[3]; } packedGrid_t;	// then lights, blocks (64 short each), short for every block
+#endif
+
 typedef enum {
 	MST_BAD,
 	MST_PLANAR,
@@ -388,9 +414,16 @@ typedef struct {
 	int			numIndexes;
 
 	byte		lightmapStyles[MAXLIGHTMAPS], vertexStyles[MAXLIGHTMAPS];
+#ifdef JK_PORT
+	byte		pad[2];
+#endif
 	int			lightmapNum[MAXLIGHTMAPS];
+#ifdef JK_PORT
+	packedSt_t	st;
+#else
 	int			lightmapX[MAXLIGHTMAPS], lightmapY[MAXLIGHTMAPS];
 	int			lightmapWidth, lightmapHeight;
+#endif
 
 	vec3_t		lightmapOrigin;
 	vec3_t		lightmapVecs[3];	// for patches, [0] and [1] are lodbounds

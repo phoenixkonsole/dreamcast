@@ -62,7 +62,7 @@ void CM_TestBoxInBrush( traceWork_t *tw, cbrush_t *brush ) {
 	// need to test the remainder
 	for ( i = 6 ; i < brush->numsides ; i++ ) {
 		side = brush->sides + i;
-		plane = side->plane;
+		plane = SIDE_PLANE( side );
 
 		// adjust the plane distance apropriately for mins/maxs
 		dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );
@@ -93,7 +93,7 @@ bool CM_PlaneCollision(traceWork_t *tw, cbrushside_t *side)
 {
 	float			dist, f;
 	float			d1, d2;
-	cplane_t		*plane = side->plane;
+	cplane_t		*plane = SIDE_PLANE( side );
 
 	// adjust the plane distance apropriately for mins/maxs
 	dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );
@@ -426,7 +426,7 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 	//
 	for (i=0 ; i<brush->numsides ; i++) {
 		side = brush->sides + i;
-		plane = side->plane;
+		plane = SIDE_PLANE( side );
 
 		// adjust the plane distance apropriately for mins/maxs
 		dist = plane->dist - DotProduct( tw->offsets[ plane->signbits ], plane->normal );

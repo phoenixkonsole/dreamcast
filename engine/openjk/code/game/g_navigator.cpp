@@ -112,7 +112,11 @@ namespace NAV
 
 
 		NUM_REGIONS			= NUM_NODES/3,	// Had to raise this up for bounty
+#ifdef JK_PORT
+		NUM_CELLS			= 20,
+#else
 		NUM_CELLS			= 32,	// should be the square root of NUM_NODES
+#endif
 		NUM_NODES_PER_CELL	= 60,	// had to raise this for t3_bounty
 		NUM_TARGETS			= 5,	// max number of outgoing edges from a given node
 
@@ -126,7 +130,7 @@ namespace NAV
 		NULL_PATH_USER_INDEX= -1,
 		
 #ifdef JK_PORT
-		MAX_PATH_USERS		= 40,
+		MAX_PATH_USERS		= 32,
 #else
 		MAX_PATH_USERS		= 100,
 #endif

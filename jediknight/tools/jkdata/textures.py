@@ -1,4 +1,4 @@
-"""Pictures as twiddled PowerVR2 textures with a VQ code book. GPL-2.0-or-later. Needs numpy and Pillow."""
+"""Pictures as twiddled PowerVR2 textures with a VQ code book. GPL-3.0-or-later. Needs numpy and Pillow."""
 import io
 import struct
 

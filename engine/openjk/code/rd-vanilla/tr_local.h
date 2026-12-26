@@ -656,8 +656,14 @@ typedef struct {
 	// triangle definitions (no normals at points)
 	int			numPoints;
 	int			numIndices;
+#ifdef JK_PORT
+	packedSt_t	st;
+	packedVert_t *verts;				// in the data of the collision model
+	unsigned short *indexes;
+#else
 	int			ofsIndices;
 	float		points[1][VERTEXSIZE];	// variable sized
+#endif
 										// there is a variable length list of indices here also
 } srfSurfaceFace_t;
 
@@ -676,11 +682,26 @@ typedef struct {
 
 	// triangle definitions
 	int				numIndexes;
-	int				*indexes;
-
 	int				numVerts;
+#ifdef JK_PORT
+	unsigned short	*indexes;
+	packedVert_t	*verts;
+	packedSt_t		st;
+#else
+	int				*indexes;
 	drawVert_t		*verts;
+#endif
 } srfTriangles_t;
+#ifdef JK_PORT
+extern float r_vertScale;				// packedVerts_t.scale of the level
+void R_UnpackVert( const packedVert_t *p, const packedSt_t *st, drawVert_t *v );
+/* Memory of the graphics chip that no texture needs, for what is seldom read. Reading is slow there, writing only
+ * works with JK_SlowWrite(), and the places are multiples of 4. Something new in a slot throws out the old. */
+enum { SLOW_PIECES, SLOW_SHADERS, SLOW_GRID, SLOW_SLOTS };
+void *JK_SlowAlloc( int slot, int size );		// NULL: none left
+void JK_SlowWrite( void *to, const void *from, int size );
+void JK_SlowRead( void *to, const void *from, int size );
+#endif
 
 
 extern	void (*rb_surfaceTable[SF_NUM_SURFACE_TYPES])(void *);
@@ -714,6 +735,18 @@ typedef struct msurface_s {
 
 #define	CONTENTS_NODE		-1
 
+#ifdef JK_PORT
+typedef struct mnode_s {				// 40 instead of 64 bytes
+	int			contents;
+	int			visframe;
+	short		mins[3], maxs[3];
+	struct mnode_s	*parent;
+	union {
+		struct { cplane_t *plane; struct mnode_s *children[2]; };			// contents == -1
+		struct { short cluster, area; msurface_t **firstmarksurface; int nummarksurfaces; };
+	};
+} mnode_t;
+#else
 typedef struct mnode_s {
 	// common with leaf and node
 	int			contents;		// -1 for nodes, to differentiate from leafs
@@ -732,6 +765,7 @@ typedef struct mnode_s {
 	msurface_t	**firstmarksurface;
 	int			nummarksurfaces;
 } mnode_t;
+#endif
 
 typedef struct {
 	vec3_t		bounds[2];		// for culling
@@ -778,8 +812,14 @@ typedef struct {
 	vec3_t		lightGridSize;
 	vec3_t		lightGridInverseSize;
 	int			lightGridBounds[3];
+#ifdef JK_PORT
+	packedLight_t	*lightGridData;		// see packedGrid_t
+	unsigned short	*lightGridBlocks, *lightGridTable;
+	int				lightGridSizes[3];	// in blocks
+#else
 	mgrid_t			*lightGridData;
 	unsigned short	*lightGridArray;
+#endif
 	int			numGridArrayElements;
 
 	int			numClusters;

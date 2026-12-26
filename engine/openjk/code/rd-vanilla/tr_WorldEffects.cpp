@@ -52,7 +52,11 @@ extern void			SetViewportAndScissor( void );
 #define MAX_WEATHER_ZONES		50	// so we can more zones that are smaller
 #define	MAX_PUFF_SYSTEMS		2
 #define	MAX_PARTICLE_CLOUDS		5
+#ifdef JK_PORT
+#define POINTCACHE_CELL_SIZE	96.0f
+#else
 #define POINTCACHE_CELL_SIZE	32.0f
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // Globals

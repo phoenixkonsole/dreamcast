@@ -22,6 +22,13 @@ int JK_HeapUsed( void );
 void JK_Steps( void );
 void JK_Memory( const char *what );
 
+/* memory of the graphics chip that no texture needs: see tr_local.h */
+enum { JK_SLOW_PIECES, JK_SLOW_SHADERS, JK_SLOW_GRID, JK_SLOW_SLOTS };
+void *JK_SlowAlloc( int slot, int size );
+void JK_SlowWrite( void *to, const void *from, int size );
+void JK_SlowRead( void *to, const void *from, int size );
+extern int jk_piecesRead, jk_piecesMs;
+
 /* ---- the controllers: jk_pad.cpp. Up to four, player 0 is that of the game */
 enum { PAD_A = 1, PAD_B = 2, PAD_X = 4, PAD_Y = 8, PAD_START = 16, PAD_UP = 32, PAD_DOWN = 64, PAD_LEFT = 128, PAD_RIGHT = 256,
 	PAD_L = 512, PAD_R = 1024 };

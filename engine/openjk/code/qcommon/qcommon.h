@@ -115,8 +115,12 @@ NET
 */
 
 
+#ifdef JK_PORT
+#define	PACKET_BACKUP	8
+#else
 #define	PACKET_BACKUP	16	// number of old messages that must be kept on client and
 													// server for delta comrpession and ping estimation
+#endif
 #define	PACKET_MASK		(PACKET_BACKUP-1)
 
 #define	MAX_PACKET_USERCMDS		32		// max number of usercmd_t in a packet

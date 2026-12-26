@@ -39,6 +39,9 @@ int		CM_ModelContents( clipHandle_t model, int subBSPIndex );
 
 int			CM_NumInlineModels( void );
 char		*CM_EntityString (void);
+#ifdef JK_PORT
+void		CM_FreeEntityString( void );
+#endif
 char		*CM_SubBSPEntityString (int index);
 int			CM_LoadSubBSP(const char *name, qboolean clientload);
 int			CM_FindSubBSP(int modelIndex);

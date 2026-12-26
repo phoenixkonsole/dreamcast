@@ -3167,3 +3167,25 @@ qboolean FS_WriteToTemporaryFile( const void *data, size_t dataLength, char **te
 	// SP doesn't need to do this.
 	return qfalse;
 }
+
+#ifdef JK_PORT
+extern "C" int unzReadAt( unzFile file, ZPOS64_T pos, void *buf, unsigned len );
+/* A file that is stored without compression, to read from it here and there without keeping it open. */
+qboolean FS_StoredFile( const char *name, void **archive, int *offset ) {
+	fileHandle_t f;
+	unz_file_info info;
+	if ( FS_FOpenFileRead( name, &f, qfalse ) <= 0 ) {
+		return qfalse;
+	}
+	*archive = NULL;
+	if ( fsh[f].zipFile && unzGetCurrentFileInfo( fsh[f].handleFiles.file.z, &info, NULL, 0, NULL, 0, NULL, 0 ) == UNZ_OK && !info.compression_method ) {
+		*archive = fsh[f].handleFiles.file.z;
+		*offset = (int)unzGetCurrentFileZStreamPos64( *archive );
+	}
+	FS_FCloseFile( f );
+	return (qboolean)( *archive != NULL );
+}
+qboolean FS_ReadStored( void *archive, int offset, void *buffer, int len ) {
+	return (qboolean)( unzReadAt( archive, offset, buffer, len ) == len );
+}
+#endif

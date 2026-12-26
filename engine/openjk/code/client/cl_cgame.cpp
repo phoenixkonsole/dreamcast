@@ -240,6 +240,15 @@ qboolean CL_GetDefaultState(int index, entityState_t *state)
 		return qfalse;
 	}
 
+#ifdef JK_PORT		// such entities do not change: no copies of them
+	gentity_t *ent = index < ge->num_entities ? SV_GentityNum( index ) : NULL;
+	if ( !ent || !ent->inuse || !( ent->s.eFlags & EF_PERMANENT ) )
+	{
+		return qfalse;
+	}
+	*state = ent->s;
+	return qtrue;
+#else
 	// Is this safe? I think so. But it's still ugly as sin.
 	if (!(sv.svEntities[index].baseline.eFlags & EF_PERMANENT))
 //	if (!(cl.entityBaselines[index].eFlags & EF_PERMANENT))
@@ -251,6 +260,7 @@ qboolean CL_GetDefaultState(int index, entityState_t *state)
 //	*state = cl.entityBaselines[index];
 
 	return qtrue;
+#endif
 }
 
 extern float cl_mPitchOverride;

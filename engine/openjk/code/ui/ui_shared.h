@@ -113,7 +113,7 @@ typedef struct multiDef_s {
 #define CVAR_SUBSTRING	0x00000010	//when using enable or disable, just check for strstr instead of ==
 
 #ifdef JK_PORT
-#define STRING_POOL_SIZE (128*1024)
+#define STRING_POOL_SIZE (16*1024)
 #else
 #define STRING_POOL_SIZE (2*1024*1024)
 #endif

@@ -1085,6 +1085,10 @@ void SV_InitGameProgs (void) {
 	// use the current msec count for a random seed
 	Z_TagFree(TAG_G_ALLOC);
 	ge->Init( sv_mapname->string, sv_spawntarget->string, sv_mapChecksum->integer, CM_EntityString(), sv.time, com_frameTime, Com_Milliseconds(), eSavedGameJustLoaded, qbLoadTransition );
+#ifdef JK_PORT
+	sv.entityParsePoint = NULL;		// the game has taken what it needs
+	CM_FreeEntityString();
+#endif
 
 	// clear all gentity pointers that might still be set from
 	// a previous level

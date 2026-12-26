@@ -443,7 +443,16 @@ PATCH COLLIDE GENERATION
 */
 
 static	int				numPlanes;
+#ifdef JK_PORT	// 460 KB for a moment while a level is loaded, neither static nor on the stack
+static struct patchWork_s {
+	patchPlane_t planes[MAX_PATCH_PLANES];
+	int gridPlanes[CM_MAX_GRID_SIZE][CM_MAX_GRID_SIZE][2];
+	cGrid_t grid;
+} *work;
+#define planes work->planes
+#else
 static	patchPlane_t	planes[MAX_PATCH_PLANES];
+#endif
 
 //static	int				numFacets;
 // static	facet_t			facets[MAX_PATCH_PLANES]; //maybe MAX_FACETS ??
@@ -1017,7 +1026,11 @@ CM_PatchCollideFromGrid
 static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 	int				i, j;
 	float			*p1, *p2, *p3;
+#ifdef JK_PORT
+	int				( *gridPlanes )[CM_MAX_GRID_SIZE][2] = work->gridPlanes;
+#else
 	int				gridPlanes[CM_MAX_GRID_SIZE][CM_MAX_GRID_SIZE][2];
+#endif
 	facet_t			*facet;
 	int				borders[4];
 	qboolean		noAdjust[4];
@@ -1177,8 +1190,13 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 	{
 		pf->facets = 0;
 	}
+#undef planes
 	pf->planes = (patchPlane_t *) Z_Malloc( numPlanes * sizeof( *pf->planes ), TAG_BSP, qfalse);
+#ifdef JK_PORT
+	memcpy( pf->planes, work->planes, numPlanes * sizeof( *pf->planes ) );
+#else
 	memcpy( pf->planes, planes, numPlanes * sizeof( *pf->planes ) );
+#endif
 
 	Z_Free(facets);
 }
@@ -1214,7 +1232,12 @@ Points is packed as concatenated rows.
 */
 struct patchCollide_s	*CM_GeneratePatchCollide( int width, int height, vec3_t *points ) {
 	patchCollide_t	*pf;
+#ifdef JK_PORT
+	work = (struct patchWork_s *)Z_Malloc( sizeof( *work ), TAG_TEMP_WORKSPACE, qfalse );
+	cGrid_t			&grid = work->grid;
+#else
 	cGrid_t			grid;
+#endif
 	int				i, j;
 
 	if ( width <= 2 || height <= 2 || !points ) {
@@ -1277,6 +1300,9 @@ struct patchCollide_s	*CM_GeneratePatchCollide( int width, int height, vec3_t *p
 	pf->bounds[1][1] += 1;
 	pf->bounds[1][2] += 1;
 
+#ifdef JK_PORT
+	Z_Free( work );
+#endif
 	return pf;
 }
 
