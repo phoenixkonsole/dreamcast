@@ -114,7 +114,7 @@ cg_t cg;
 cgs_t cgs;
 #ifdef ET_PORT
 /* An entity takes room as soon as it is in a snapshot, and the limbs of a figure only for players and corpses. */
-#define ENT_POOL 288
+#define ENT_POOL 208
 #define PE_POOL 24
 static struct { int num; centity_t c; } entPool[ENT_POOL];
 static short entSlot[MAX_GENTITIES];            // + 1

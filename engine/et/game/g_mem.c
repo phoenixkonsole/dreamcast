@@ -36,7 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 // Ridah, increased this (fixes Dan's crash)
 
 #ifdef ET_PORT    // 16 MB console
-#define POOLSIZE ( 384 * 1024 )
+#define POOLSIZE ( 160 * 1024 )
 #else
 #define POOLSIZE    ( 4 * 1024 * 1024 )
 #endif
@@ -58,13 +58,44 @@ void *G_Alloc( int size ) {
 
 	p = &memoryPool[allocPoint];
 
+#ifdef ET_PORT
+	allocPoint += ( size + 7 ) & ~7;
+#else
 	allocPoint += ( size + 31 ) & ~31;
+#endif
 
 	return p;
 }
 
+#ifdef ET_PORT
+/* Words of scripts and entities: the same one many times. It lies in the pool only once, nobody writes to it. */
+typedef struct word_s { struct word_s *next; char text[4]; } word_t;
+static word_t *words[256];
+char *G_KeepString( const char *s ) {
+	unsigned hash = 0;
+	const char *c;
+	word_t *w;
+	for ( c = s; *c; c++ ) {
+		hash = hash * 31 + *c;
+	}
+	for ( w = words[hash & 255]; w; w = w->next ) {
+		if ( !strcmp( w->text, s ) ) {
+			return w->text;
+		}
+	}
+	w = G_Alloc( sizeof( w->next ) + strlen( s ) + 1 );
+	strcpy( w->text, s );
+	w->next = words[hash & 255];
+	words[hash & 255] = w;
+	return w->text;
+}
+#endif
+
 void G_InitMemory( void ) {
 	allocPoint = 0;
+#ifdef ET_PORT
+	memset( words, 0, sizeof( words ) );
+#endif
 }
 
 void Svcmd_GameMem_f( void ) {

@@ -754,7 +754,15 @@ char *G_NewString( const char *string ) {
 
 	l = strlen( string ) + 1;
 
+#ifdef ET_PORT
+	char part[MAX_STRING_CHARS * 2];
+	if ( l > sizeof( part ) ) {
+		G_Error( "G_NewString: %i characters", l );
+	}
+	newb = part;
+#else
 	newb = G_Alloc( l );
+#endif
 
 	new_p = newb;
 
@@ -772,7 +780,11 @@ char *G_NewString( const char *string ) {
 		}
 	}
 
+#ifdef ET_PORT
+	return G_KeepString( part );
+#else
 	return newb;
+#endif
 }
 
 

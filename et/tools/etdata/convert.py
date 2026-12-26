@@ -156,17 +156,13 @@ def md3(name, data):
     magic, version, own, flags, frames, tags, surfaces, skins, at_frames, at_tags, at_surfaces, end = struct.unpack_from("<4si64s9i", data)
     if magic != b"IDP3" or version != 15:
         raise ValueError("unknown model")
-    if frames < 3:
-        return [(name, data)]
     tag = np.frombuffer(data, np.dtype([("name", "S64"), ("at", "<f4", 3), ("axis", "<f4", (3, 3))]), frames * tags, at_tags)
     angle = angles(tag["axis"].astype(np.float64)) if tags else np.zeros((0, 3))
-    if tags and (np.abs(axes(angle) - tag["axis"]).max() > .02 or np.abs(tag["at"]).max() > 511):
-        return [(name, data)]
+    # axes that are not at right angles or mirrored need all their numbers
+    long = bool(tags and np.abs(axes(angle) - tag["axis"]).max() > .08 and np.abs(tag["axis"]).max() < 2)
     body = data[at_frames:at_frames + 56 * frames] + b"".join(tag["name"][k].ljust(64, b"\0") for k in range(tags))
-    packed = np.zeros((frames * tags, 6), "<i2")
-    if tags:
-        packed[:, :3] = np.rint(tag["at"] * 64)
-        packed[:, 3:] = np.rint(((angle + 180) % 360 - 180) * 32700 / 360)
+    turn = np.rint(tag["axis"].reshape(-1, 9) * 16000) if long else np.rint(((angle + 180) % 360 - 180) * 32700 / 360)
+    packed = np.concatenate([np.rint(np.clip(tag["at"] * 64, -32767, 32767)), turn], 1).astype("<i2")
     head = 112
     at = at_surfaces
     out = bytearray()
@@ -188,12 +184,66 @@ def md3(name, data):
         out += a + b + c + xyz + np.array(base, "<i2").tobytes() + np.full(frames, -1, "<i2").tobytes()
         out += b"\0" * (begin + o[6] - len(out))
         at += size
-    o = head + 56 * frames, head + 56 * frames + 64 * tags, head + 56 * frames + 64 * tags + 12 * frames * tags
-    whole = struct.pack("<4si64s10i", b"IDPC", 2, own, flags, frames, tags, surfaces, skins, head, o[0], o[1], o[2], o[2] + len(out))
-    return rtcw.mdc(name.lower()[:-4] + ".mdc", whole + body + packed.tobytes() + bytes(out))
+    o = head + 56 * frames, head + 56 * frames + 64 * tags, head + 56 * frames + 64 * tags + len(packed.tobytes())
+    whole = struct.pack("<4si64s10i", b"IDPC", 2, own, flags & 0xffff | long << 16, frames, tags, surfaces, skins, head, o[0], o[1], o[2], o[2] + len(out))
+    return mdc(name.lower()[:-4] + ".mdc", whole + body + packed.tobytes() + bytes(out))
+
+
+def mdc(name, data):
+    """A .mdc in version 3, see qfiles.h of the engine: less than half of what a .md3 with one frame takes."""
+    (name, data), *pieces = rtcw.mdc(name, data)
+    magic, version, own, flags, frames, tags, surfaces, skins, at_frames, at_names, at_tags, at, _ = struct.unpack_from("<4si64s11i", data)[:13]
+    if magic != b"IDPC" or version != 2:
+        raise ValueError("unknown model")
+    boxes = np.frombuffer(data, "<f4", 14 * frames, at_frames).reshape(-1, 14)[:, :10]
+    low, high = boxes[:, :3].min(0), boxes[:, 3:6].max(0)
+    middle, radius = boxes[0, 6:9], boxes[:, 9].max()
+    if (boxes[:, 9] == 1).any():        # of an exporter that did not know
+        low, high, radius = np.full(3, 128), np.full(3, -128), 256
+    elif frames > 1:
+        middle = (low + high) / 2
+        radius = np.linalg.norm(high - middle)
+    size = (24 if flags >> 16 & 1 else 12) * frames * tags
+    out = bytearray(data[at_names:at_names + 64 * tags] + data[at_tags:at_tags + size])
+    first = 112 + 56 + len(out)
+    for _ in range(surfaces):
+        v = list(struct.unpack_from("<14i", data, at + 68))
+        sflags, comp, base, shaders, verts, tris, o_tris, o_shaders, o_st, o_xyz, o_comp, o_bases, o_comps, end = v
+        s = data[at:at + end]
+        index = np.frombuffer(s, "<i4", 3 * tris, o_tris)
+        st = np.nan_to_num(np.frombuffer(s, "<f4", 2 * verts, o_st).reshape(-1, 2).astype(np.float64))
+        start = st.min(0) if verts else np.zeros(2)
+        step = np.maximum((st.max(0) - start) / 65535, 1e-9) if verts else np.ones(2)
+        parts = [s[o_shaders:o_shaders + 68 * shaders]]
+        apart = o_xyz < 0
+        parts.append(b"" if apart else s[o_xyz:o_xyz + 8 * verts * base])
+        parts.append(b"" if apart else s[o_comp:o_comp + 4 * verts * comp])
+        parts.append(np.concatenate([start, step]).astype("<f4").tobytes() + np.rint((st - start) / step).astype("<u2").tobytes())
+        parts += [s[o_bases:o_bases + 2 * frames], s[o_comps:o_comps + 2 * frames],
+                  index.astype("u1" if verts <= 256 else "<u2").tobytes()]
+        o = np.cumsum([124] + [len(p) for p in parts]).tolist()
+        o[-1] += -o[-1] % 4
+        v[6:] = [o[6], o[0], o[3], v[9] if apart else o[1], v[10] if apart else o[2], o[4], o[5], o[7]]
+        out += (s[:68] + struct.pack("<14i", *v) + b"".join(parts)).ljust(o[7], b"\0")
+        at += end
+    head = struct.pack("<4si64s10i", b"IDPC", 3, own, flags, frames, tags, surfaces, skins, 112, 168, 168 + 64 * tags, first, first + len(out) - (first - 168))
+    box = np.concatenate([low, high, middle, [radius]]).astype("<f4").tobytes() + bytes(16)
+    return [(name, head + box + bytes(out))] + pieces
 
 
 # --------------------------------------------------------------------- files
+SCRIPT = re.compile(r'"[^"\n]*"|//[^\n]*|/\*.*?\*/|\s+', re.S)
+
+
+def script(data):
+    """Without comments and indentation; the lines stay. The parsers of the game keep whole files in the memory."""
+    def short(m):
+        t = m.group()
+        return t if t[0] == '"' else "\n" if "\n" in t else "" if t.startswith("//") else " "
+    # twice: a comment leaves blanks before and after it
+    return SCRIPT.sub(short, SCRIPT.sub(short, data.decode("latin-1").replace("\r", ""))).encode("latin-1")
+
+
 def convert(job):
     """Returns the new files [(name, data)] and an error or None."""
     name, data = job
@@ -205,12 +255,16 @@ def convert(job):
         if ext in TEXTURE:
             return [(low.rsplit(".", 1)[0] + ".rtx", lightmap(data) if re.match(r"maps/\w+/lm_", low) else
                      rtcw.texture(data, texture_limit(low)))], None
+        if ext in ("script", "weap", "char", "sounds") or low.startswith("animations/scripts/"):
+            return [(name, script(data))], None
         if ext == "bsp":
             return level.convert(name, *data), None
         if ext == "wav":
             return [(name, rtcw.sound(data))], None
+        if ext in ("md3", "mdc") and data.startswith(b"SAME"):
+            return [(low[:-4] + ".mdc", data)], None
         if ext in ("md3", "mdc", "mdx"):
-            return {"md3": md3, "mdc": rtcw.mdc, "mdx": mdx}[ext](name, data), None
+            return {"md3": md3, "mdc": mdc, "mdx": mdx}[ext](name, data), None
     except Exception as e:      # keep the original and say so
         return [(name, data[0] if isinstance(data, tuple) else data)], f"{name}: {type(e).__name__}: {e}"
     return [(name, data)], None
@@ -246,6 +300,8 @@ def wanted_file(n, levels):
     ext = n.rsplit(".", 1)[-1]
     if n.startswith(KEEP):
         return True
+    if ext == "cfg" and "/" not in n:      # what somebody at Splash Damage played with
+        return False
     if ext in DROP_TYPES or n.startswith(DROP_FOLDERS):
         return False
     m = re.match(r"(?:maps|levelshots|scripts|sound/maps|sound/vo)/([a-z]+)[/._]", n)
@@ -300,7 +356,8 @@ def _convert_pack(source, target, pool, progress, line, levels):
         data = src.read(n)
         if n.endswith(".bsp"):
             return data, entries
-        if n.endswith(".mdm"):          # the five classes of a side have the same figure
+        # the five classes of a side have the same figure, many weapons the same hand
+        if n.endswith((".mdm", ".md3", ".mdc")) and n[-6:-4] not in ("_1", "_2"):
             first = models.setdefault(hashlib.sha256(data).digest(), n)
             if first != n:
                 return b"SAME" + first.encode() + b"\0"

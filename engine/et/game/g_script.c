@@ -405,7 +405,11 @@ void G_Script_ScriptLoad( void ) {
 	// Arnout: make sure we terminate the script with a '\0' to prevent parser from choking
 	//level.scriptEntity = G_Alloc( len );
 	//trap_FS_Read( level.scriptEntity, len, f );
+#ifdef ET_PORT      // until all entities are there, see G_InitGame()
+	level.scriptEntity = Hunk_AllocateTempMemory( len + 1 );
+#else
 	level.scriptEntity = G_Alloc( len + 1 );
+#endif
 	trap_FS_Read( level.scriptEntity, len, f );
 	*( level.scriptEntity + len ) = '\0';
 
@@ -690,8 +694,12 @@ void G_Script_ScriptParse( gentity_t *ent ) {
 				}
 
 				if ( strlen( params ) ) { // copy the params into the event
+#ifdef ET_PORT
+					curEvent->stack.items[curEvent->stack.numItems].params = G_KeepString( params );
+#else
 					curEvent->stack.items[curEvent->stack.numItems].params = G_Alloc( strlen( params ) + 1 );
 					Q_strncpyz( curEvent->stack.items[curEvent->stack.numItems].params, params, strlen( params ) + 1 );
+#endif
 				}
 
 				curEvent->stack.numItems++;

@@ -445,7 +445,11 @@ static void CG_SoundParseSounds( char *filename, char *buffer ) {
 CG_SoundLoadSoundFiles
 ===============
 */
+#ifdef ET_PORT
+#define bigTextBuffer rtBigText
+#else
 extern char bigTextBuffer[100000];  // we got it anyway, might as well use it
+#endif
 
 #define MAX_SOUND_FILES     128
 static void CG_SoundLoadSoundFiles( void ) {

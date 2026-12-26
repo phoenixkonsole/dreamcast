@@ -975,7 +975,7 @@ void R_PlaneForSurface( surfaceType_t *surfType, cplane_t *plane ) {
 			vec3_t p[3];
 			int i;
 			for ( i = 0; i < 3; i++ ) {
-				VectorScale( SURF_VERT( tri, tri->indexes[i] )->xyz, r_vertScale, p[i] );
+				R_SurfVert( tri, tri->indexes[i], p[i] );
 			}
 			PlaneFromPoints( plane4, p[0], p[1], p[2] );
 		}
@@ -1605,7 +1605,7 @@ void R_DecomposeSort( unsigned sort, int *entityNum, shader_t **shader, int *fog
 	*fogNum = ( sort >> QSORT_FOGNUM_SHIFT ) & 31;
 	*shader = tr.sortedShaders[ ( sort >> QSORT_SHADERNUM_SHIFT ) & ( MAX_SHADERS - 1 ) ];
 //	*entityNum = ( sort >> QSORT_ENTITYNUM_SHIFT ) & 1023;
-	*entityNum = ( sort >> QSORT_ENTITYNUM_SHIFT ) & ( MAX_GENTITIES - 1 );   // (SA) uppded entity count for Wolf to 11 bits
+	*entityNum = ( sort >> QSORT_ENTITYNUM_SHIFT ) & 2047;   // (SA) uppded entity count for Wolf to 11 bits
 	*frontFace = ( sort >> QSORT_FRONTFACE_SHIFT ) & 1;
 	*dlightMap = sort & 1;
 }

@@ -708,9 +708,9 @@ static void ProjectDecalOntoTriangles( decalProjector_t *dp, msurface_t *surf, b
 	{
 		/* make triangle */
 #ifdef ET_PORT
-		VectorScale( SURF_VERT( srf, srf->indexes[ i ] )->xyz, r_vertScale, points[ 0 ][ 0 ] );
-		VectorScale( SURF_VERT( srf, srf->indexes[ i + 1 ] )->xyz, r_vertScale, points[ 0 ][ 1 ] );
-		VectorScale( SURF_VERT( srf, srf->indexes[ i + 2 ] )->xyz, r_vertScale, points[ 0 ][ 2 ] );
+		R_SurfVert( srf, srf->indexes[ i ], points[ 0 ][ 0 ] );
+		R_SurfVert( srf, srf->indexes[ i + 1 ], points[ 0 ][ 1 ] );
+		R_SurfVert( srf, srf->indexes[ i + 2 ], points[ 0 ][ 2 ] );
 #else
 		VectorCopy( srf->verts[ srf->indexes[ i ] ].xyz, points[ 0 ][ 0 ] );
 		VectorCopy( srf->verts[ srf->indexes[ i + 1 ] ].xyz, points[ 0 ][ 1 ] );

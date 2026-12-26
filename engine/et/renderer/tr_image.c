@@ -61,7 +61,11 @@ int gl_filter_max = GL_LINEAR;
 
 float gl_anisotropy = 1.0;
 
+#ifdef ET_PORT    // 16 MB console
+#define FILE_HASH_SIZE 1024
+#else
 #define FILE_HASH_SIZE      4096
+#endif
 static image_t*        hashTable[FILE_HASH_SIZE];
 
 // Ridah, in order to prevent zone fragmentation, all images will

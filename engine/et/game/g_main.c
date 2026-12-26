@@ -1840,6 +1840,12 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 
 	// parse the key/value pairs and spawn gentities
 	G_SpawnEntitiesFromString();
+#ifdef ET_PORT
+	if ( level.scriptEntity ) {     // every entity has its part
+		Hunk_FreeTempMemory( level.scriptEntity );
+		level.scriptEntity = NULL;
+	}
+#endif
 
 	// TAT 11/13/2002 - entities are spawned, so now we can do setup
 	InitialServerEntitySetup();

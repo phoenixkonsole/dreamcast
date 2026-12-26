@@ -32,7 +32,11 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "cg_local.h"
 
+#ifdef ET_PORT
+#define bigTextBuffer rtBigText
+#else
 char bigTextBuffer[100000];
+#endif
 
 // TTimo - defined but not used
 #if 0

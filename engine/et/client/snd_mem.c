@@ -72,6 +72,43 @@ void SND_free( sndBuffer *v ) {
 	totalInUse -= sizeof( sndBuffer );
 }
 
+#ifdef ET_PORT
+/* Several packed sounds play at the same time. Their last blocks stay unpacked. */
+#define ADPCM_BLOCKS 8
+static struct { const sndBuffer *chunk; int used; short samples[SND_CHUNK_SIZE_BYTE * 2]; } blocks[ADPCM_BLOCKS];
+short *S_AdpcmBlock( sndBuffer *chunk ) {
+	static int clock;
+	int i, old = 0;
+	if ( !chunk ) {             // behind the end, nobody reads this
+		return blocks[0].samples;
+	}
+	for ( i = 0; i < ADPCM_BLOCKS; i++ ) {
+		if ( blocks[i].chunk == chunk ) {
+			blocks[i].used = ++clock;
+			return blocks[i].samples;
+		}
+		if ( blocks[i].used < blocks[old].used ) {
+			old = i;
+		}
+	}
+	S_AdpcmGetSamples( chunk, blocks[old].samples );
+	blocks[old].chunk = chunk;
+	blocks[old].used = ++clock;
+	return blocks[old].samples;
+}
+static void S_AdpcmForget( const sndBuffer *chunk ) {
+	int i;
+	for ( i = 0; i < ADPCM_BLOCKS; i++ ) {
+		if ( blocks[i].chunk == chunk ) {
+			blocks[i].chunk = NULL;
+			blocks[i].used = 0;
+		}
+	}
+}
+/* loading a level: only as much as fits without throwing out others */
+qboolean SND_HasPlace( void ) { return inUse > 96 * (int)sizeof( sndBuffer ); }
+#endif
+
 /*
 ================
 SND_malloc
@@ -89,6 +126,9 @@ sndBuffer*  SND_malloc() {
 	totalAllocated += sizeof( sndBuffer );
 
 	v = freelist;
+#ifdef ET_PORT
+	S_AdpcmForget( v );
+#endif
 	freelist = *(sndBuffer **)freelist;
 	v->next = NULL;
 	return v;
@@ -107,10 +147,15 @@ void SND_setup() {
 	cv = Cvar_Get( "com_soundMegs", DEF_COMSOUNDMEGS, CVAR_LATCH | CVAR_ARCHIVE );
 
 	scs = cv->integer * 512;
+#ifdef ET_PORT
+	scs = RT_SoundMemory() / SND_CHUNK_SIZE_BYTE;
+#endif
 
 	buffer = malloc( scs * sizeof( sndBuffer ) );
 	// allocate the stack based hunk allocator
+#ifndef ET_PORT
 	sfxScratchBuffer = malloc( SND_CHUNK_SIZE * sizeof( short ) * 4 );  //Hunk_Alloc(SND_CHUNK_SIZE * sizeof(short) * 4);
+#endif
 	sfxScratchPointer = NULL;
 
 	inUse = scs * sizeof( sndBuffer );
@@ -120,7 +165,13 @@ void SND_setup() {
 	q = p + scs;
 	while ( --q > p ) {
 		*(sndBuffer **)q = q - 1;
+#ifdef ET_PORT
+		q->at = ( q - p ) * SND_CHUNK_SIZE_BYTE;
+#endif
 	}
+#ifdef ET_PORT
+	q->at = 0;
+#endif
 	*(sndBuffer **)q = NULL;
 	freelist = p + scs - 1;
 
@@ -135,6 +186,73 @@ WAV loading
 ===============================================================================
 */
 
+#ifdef ET_PORT
+/* What convert.py made has the rate of the output already. It goes piece by piece to where it stays:
+ * the usual way needs three times the size of the file, which is 1.5 MB for some speech. */
+static qboolean S_LoadInPieces( sfx_t *sfx ) {
+	short part[SND_CHUNK_SIZE_BYTE * 2];
+	char packed[SND_CHUNK_SIZE_BYTE] __attribute__( ( aligned( 4 ) ) ) = { 0 };
+	fileHandle_t f;
+	sndBuffer *chunk = NULL;
+	adpcm_state_t state = { 0 };
+	int left, n, at = 0, format, channels, rate, width;
+
+	if ( FS_FOpenFileRead( sfx->soundName, &f, qtrue ) <= 0 || !f ) {
+		return qfalse;
+	}
+	FS_Read( packed, 12, f );
+	if ( strncmp( packed + 8, "WAVE", 4 ) || !S_FindWavChunk( f, "fmt " ) ) {
+		FS_FCloseFile( f );
+		return qfalse;
+	}
+	format = FGetLittleShort( f );
+	channels = FGetLittleShort( f );
+	rate = FGetLittleLong( f );
+	FGetLittleLong( f );
+	FGetLittleShort( f );
+	width = FGetLittleShort( f );
+	left = S_FindWavChunk( f, "data" ) / 2;
+	if ( format != WAV_FORMAT_PCM || channels != 1 || width != 16 || rate != dma.speed || left <= 0 ) {
+		Com_Printf( "%s: %i channels, %i Hz\n", sfx->soundName, channels, rate );
+		FS_FCloseFile( f );
+		return qfalse;
+	}
+	sfx->lastTimeUsed = Sys_Milliseconds() + 1;
+	sfx->soundData = NULL;
+	sfx->soundLength = left;
+	sfx->soundCompressionMethod = 1;
+	for ( ; left > 0; left -= n, at += n ) {
+		sndBuffer *next;
+		n = SND_CHUNK_SIZE_BYTE * 2;
+		if ( n > left ) {
+			n = left;
+		}
+		if ( FS_Read( part, n * 2, f ) != n * 2 ) {
+			memset( part, 0, sizeof( part ) );
+		}
+		if ( !at ) {
+			state.sample = part[0];
+		}
+		next = SND_malloc();
+		if ( chunk ) {
+			chunk->next = next;
+		} else {
+			sfx->soundData = next;
+		}
+		chunk = next;
+		chunk->adpcm.index = state.index;
+		chunk->adpcm.sample = state.sample;
+		S_AdpcmEncode( part, packed, n, &state );
+		RT_SoundPut( chunk->at, packed, SND_CHUNK_SIZE_BYTE );
+	}
+	FS_FCloseFile( f );
+	return qtrue;
+}
+
+qboolean S_LoadSound( sfx_t *sfx ) {
+	return sfx->soundName[0] != '*' && S_LoadInPieces( sfx );
+}
+#else
 static byte    *data_p;
 static byte    *iff_end;
 static byte    *last_chunk;
@@ -544,6 +662,8 @@ qboolean S_LoadSound( sfx_t *sfx ) {
 
 	return qtrue;
 }
+
+#endif
 
 /*
 ================

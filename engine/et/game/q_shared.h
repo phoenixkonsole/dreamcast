@@ -1120,7 +1120,7 @@ typedef enum {
 
 #define GENTITYNUM_BITS     10  // JPW NERVE put q3ta default back for testing	// don't need to send any more
 #ifdef ET_PORT    // 16 MB console
-#define MAX_GENTITIES 640
+#define MAX_GENTITIES 560
 #else
 #define MAX_GENTITIES       ( 1 << GENTITYNUM_BITS )
 #endif
@@ -1650,6 +1650,15 @@ typedef enum {
 #define GLYPH_CHARSTART 32
 #define GLYPH_CHAREND 127
 #define GLYPHS_PER_FONT GLYPH_END - GLYPH_START + 1
+#ifdef ET_PORT      // a file has more, see RE_RegisterFont()
+#define FONT_FILE_SIZE ( 256 * 80 + 4 + MAX_QPATH )
+typedef struct {
+	short height, top, bottom, pitch, xSkip, imageWidth, imageHeight;
+	float s, t, s2, t2;
+	qhandle_t glyph;
+} glyphInfo_t;
+#else
+#define FONT_FILE_SIZE ( (int)sizeof( fontInfo_t ) )
 typedef struct {
 	int height;       // number of scan lines
 	int top;          // top of glyph in buffer
@@ -1665,6 +1674,7 @@ typedef struct {
 	qhandle_t glyph;  // handle to the shader with the glyph
 	char shaderName[32];
 } glyphInfo_t;
+#endif
 
 typedef struct {
 	glyphInfo_t glyphs [GLYPHS_PER_FONT];

@@ -212,7 +212,11 @@ or configs will never get loaded from disk!
 */
 
 #define MAX_ZPATH           256
+#ifdef ET_PORT    // 16 MB console
+#define MAX_SEARCH_PATHS 16
+#else
 #define MAX_SEARCH_PATHS    4096
+#endif
 #define MAX_FILEHASH_SIZE   1024
 
 typedef struct fileInPack_s {

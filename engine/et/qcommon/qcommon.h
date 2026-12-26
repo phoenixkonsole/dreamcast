@@ -206,7 +206,11 @@ void        NET_Sleep( int msec );
 
 
 //----(SA)	increased for larger submodel entity counts
+#ifdef ET_PORT    // 16 MB console
+#define MAX_MSGLEN 16384
+#else
 #define MAX_MSGLEN              32768       // max length of a message, which may
+#endif
 //#define	MAX_MSGLEN				16384		// max length of a message, which may
 // be fragmented into multiple packets
 #define MAX_DOWNLOAD_WINDOW         8       // max of eight download frames

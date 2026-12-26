@@ -45,12 +45,15 @@ static unsigned implicitStateBits;
 static cullType_t implicitCullType;
 #ifdef ET_PORT
 static image_t *stageImages[MAX_SHADER_STAGES][NUM_TEXTURE_BUNDLES][MAX_IMAGE_ANIMATIONS];
+static vec3_t stageVectors[MAX_SHADER_STAGES][NUM_TEXTURE_BUNDLES][2];
 static void ownImages( void ) {
 	int i, k;
+	memset( stageVectors, 0, sizeof( stageVectors ) );
 	memset( stageImages, 0, sizeof( stageImages ) );
 	for ( i = 0; i < MAX_SHADER_STAGES; i++ ) {
 		for ( k = 0; k < NUM_TEXTURE_BUNDLES; k++ ) {
 			stages[i].bundle[k].image = stageImages[i][k];
+			stages[i].bundle[k].tcGenVectors = stageVectors[i][k];
 		}
 	}
 }
@@ -2181,7 +2184,25 @@ static shader_t *GeneratePermanentShader( void ) {
 
 	// Ridah, caching system
 #ifdef ET_PORT
-	size = sizeof( shader_t ) - ( MAX_SHADER_DEFORMS - shader.numDeforms ) * sizeof( shader.deforms[0] );
+	size = (byte *)&shader.fogParms - (byte *)&shader;
+	shader.hasFogParms = shader.fogParms.depthForOpaque || shader.contentFlags & CONTENTS_FOG;
+	if ( shader.numDeforms ) {
+		size = (byte *)&shader.deforms[shader.numDeforms] - (byte *)&shader;
+	} else if ( shader.isSky || shader.sky.outerbox[0] || shader.sky.cloudHeight ) {
+		size = (byte *)&shader.deforms[0] - (byte *)&shader;
+	} else if ( shader.hasFogParms ) {
+		size = (byte *)&shader.sky - (byte *)&shader;
+	}
+	/* what the vertices have to bring */
+	shader.needsNormal = shader.numDeforms > 0;
+	for ( i = 0; i < MAX_SHADER_STAGES && stages[i].active; i++ ) {
+		shader.needsNormal |= stages[i].rgbGen == CGEN_LIGHTING_DIFFUSE || stages[i].alphaGen == AGEN_LIGHTING_SPECULAR
+							  || stages[i].alphaGen == AGEN_NORMALZFADE || stages[i].alphaGen == AGEN_PORTAL;
+		for ( b = 0; b < NUM_TEXTURE_BUNDLES; b++ ) {
+			texCoordGen_t gen = stages[i].bundle[b].tcGen;
+			shader.needsNormal |= gen == TCGEN_ENVIRONMENT_MAPPED || gen == TCGEN_FIRERISEENV_MAPPED;
+		}
+	}
 	newShader = ri.Hunk_Alloc( size, h_low );
 	memcpy( newShader, &shader, size );
 #else
@@ -2210,9 +2231,16 @@ static shader_t *GeneratePermanentShader( void ) {
 			break;
 		}
 		// Ridah, caching system
+#ifdef ET_PORT
+		size = stages[i].rgbGen == CGEN_WAVEFORM || stages[i].alphaGen == AGEN_WAVEFORM ? sizeof( stages[i] ) :
+			   (byte *)&stages[i].rgbWave - (byte *)&stages[i];
+		newShader->stages[i] = ri.Hunk_Alloc( size, h_low );
+		memcpy( newShader->stages[i], &stages[i], size );
+#else
 		newShader->stages[i] = R_CacheShaderAlloc( NULL, sizeof( stages[i] ) );
 
 		*newShader->stages[i] = stages[i];
+#endif
 
 		for ( b = 0 ; b < NUM_TEXTURE_BUNDLES ; b++ ) {
 #ifdef ET_PORT
@@ -2223,6 +2251,11 @@ static shader_t *GeneratePermanentShader( void ) {
 				memcpy( newShader->stages[i]->bundle[b].image, stages[i].bundle[b].image, size );
 			} else {
 				newShader->stages[i]->bundle[b].image = &noImage;
+			}
+			newShader->stages[i]->bundle[b].tcGenVectors = NULL;
+			if ( stages[i].bundle[b].tcGen == TCGEN_VECTOR ) {
+				newShader->stages[i]->bundle[b].tcGenVectors = ri.Hunk_Alloc( 2 * sizeof( vec3_t ), h_low );
+				memcpy( newShader->stages[i]->bundle[b].tcGenVectors, stages[i].bundle[b].tcGenVectors, 2 * sizeof( vec3_t ) );
 			}
 #endif
 			if ( !newShader->stages[i]->bundle[b].numTexMods ) {
@@ -3608,8 +3641,16 @@ static void CreateExternalShaders( void ) {
 //=============================================================================
 // Ridah, shader caching
 static int numBackupShaders = 0;
+#ifdef ET_PORT      // r_cache stays off
+static shader_t *backupShaders[1];
+#else
 static shader_t *backupShaders[MAX_SHADERS];
+#endif
+#ifdef ET_PORT      // r_cache stays off
+static shader_t *backupHashTable[1];
+#else
 static shader_t *backupHashTable[FILE_HASH_SIZE];
+#endif
 
 /*
 ===============
@@ -3662,6 +3703,9 @@ R_PurgeShaders
 
 qboolean purgeallshaders = qfalse;
 void R_PurgeShaders( int count ) {
+#ifdef ET_PORT
+	return;
+#endif
 	/*int i, j, c, b;
 	shader_t **sh;
 	static int lastPurged = 0;
@@ -3711,6 +3755,9 @@ void R_PurgeShaders( int count ) {
 }
 
 qboolean R_ShaderCanBeCached( shader_t *sh ) {
+#ifdef ET_PORT
+	return qfalse;
+#endif
 	int i,j,b;
 
 	if ( purgeallshaders ) {
@@ -3792,6 +3839,9 @@ R_BackupShaders
 ===============
 */
 void R_BackupShaders( void ) {
+#ifdef ET_PORT
+	return;
+#endif
 //	int i;
 //	long hash;
 
@@ -3859,6 +3909,9 @@ R_FindCachedShader
 ===============
 */
 shader_t *R_FindCachedShader( const char *name, int lightmapIndex, int hash ) {
+#ifdef ET_PORT
+	return NULL;
+#endif
 	shader_t *sh, *shPrev;
 
 	if ( !r_cacheShaders->integer ) {

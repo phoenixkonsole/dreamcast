@@ -1517,6 +1517,11 @@ int Team_ClassForString( char *string );
 //
 void *G_Alloc( int size );
 void G_InitMemory( void );
+#ifdef ET_PORT
+void *Hunk_AllocateTempMemory( int size );      // of the engine
+void Hunk_FreeTempMemory( void *buf );
+char *G_KeepString( const char *s );
+#endif
 void Svcmd_GameMem_f( void );
 
 //

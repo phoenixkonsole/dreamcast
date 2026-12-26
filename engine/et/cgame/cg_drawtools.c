@@ -1338,7 +1338,11 @@ void UI_DrawProportionalString( int x, int y, const char* str, int style, vec4_t
 	UI_DrawProportionalString2( x, y, str, color, sizeScale, cgs.media.charsetProp );
 }
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_VA_STRING 1024
+#else
 #define MAX_VA_STRING       32000
+#endif
 
 char* CG_TranslateString( const char *string ) {
 	static char staticbuf[2][MAX_VA_STRING];

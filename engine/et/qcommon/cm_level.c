@@ -87,17 +87,31 @@ void CM_Side( const cbrush_t *b, vec3_t bounds[2], int i, cplane_t *p ) {
 		}
 	} else {
 		const cbrushside_t *s = &cm.brushsides[b->firstSide + i - 6];
-		VectorScale( s->normal, 1.0f / 32767, p->normal );
+		/* the sides of an octahedron folded to a square */
+		float x = ( (int)( s->normal & 8191 ) - 4096 ) * ( 1.0f / 4095 ), y = ( (int)( s->normal >> 13 & 8191 ) - 4096 ) * ( 1.0f / 4095 );
+		float ax = fabs( x ), ay = fabs( y );
+		p->normal[2] = 1 - ax - ay;
+		if ( p->normal[2] < 0 ) {
+			p->normal[0] = x >= 0 ? 1 - ay : ay - 1;
+			p->normal[1] = y >= 0 ? 1 - ax : ax - 1;
+		} else {
+			p->normal[0] = x;
+			p->normal[1] = y;
+		}
+		VectorNormalizeFast( p->normal );
 		p->dist = s->dist;
 		p->type = PLANE_NON_AXIAL;
-		p->signbits = ( s->normal[0] < 0 ) | ( s->normal[1] < 0 ) << 1 | ( s->normal[2] < 0 ) << 2;
+		p->signbits = ( p->normal[0] < 0 ) | ( p->normal[1] < 0 ) << 1 | ( p->normal[2] < 0 ) << 2;
 	}
 }
 int CM_SideFlags( const cbrush_t *b, int i ) {
 	if ( b == box_brush ) {
 		return 0;
 	}
-	return cm.shaders[i < 6 ? cm.axial[b->axial * 6 + i] : cm.brushsides[b->firstSide + i - 6].shaderNum].surfaceFlags;
+	if ( i >= 6 ) {
+		return cm.sideFlags[cm.brushsides[b->firstSide + i - 6].normal >> 26];
+	}
+	return cm.shaders[cm.axial[b->axial * 6 + i]].surfaceFlags;
 }
 
 /* --------------------------------------------------------------- level */
@@ -132,6 +146,9 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	PART( leafsurfaces, numLeafSurfaces, PART_LEAFSURFACES );
 	PART( cmodels, numSubModels, PART_MODELS );
 	PART( brushsides, numBrushSides, PART_SIDES );
+	cm.sideFlags = (const int *)cm.brushsides;
+	cm.brushsides = (cbrushside_t *)( cm.sideFlags + 64 );
+	cm.numBrushSides -= 64 * sizeof( int ) / sizeof( *cm.brushsides );
 	cm.axial = CM_ReadPart( name, PART_AXIAL, head.size[PART_AXIAL], qfalse );
 	if ( cm.numSubModels > MAX_SUBMODELS - 2 ) {
 		Com_Error( ERR_DROP, "MAX_SUBMODELS exceeded" );

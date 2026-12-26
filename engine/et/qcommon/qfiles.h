@@ -273,6 +273,16 @@ typedef struct {
 	short angles[3];
 } mdcTag_t;
 
+/* Version 3 is what et/tools/etdata/convert.py makes: one box for all frames, tags as mdcTag_t or with MDC_LONG_TAGS as
+mdcLongTag_t, texture coordinates as two shorts behind their start and step (4 floats), and triangles of bytes, or of
+shorts if there are more than 256 vertices. */
+#define MDC_SMALL_VERSION 3
+#define MDC_LONG_TAGS 0x10000
+typedef struct {
+	short xyz[3];
+	short axis[3][3];               // / 16000
+} mdcLongTag_t;
+
 /*
 ** mdcSurface_t
 **

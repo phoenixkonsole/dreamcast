@@ -1080,9 +1080,14 @@ Ridah, modified this into a circular list, to further prevent stepping on
 previous strings
 ============
 */
+#if !defined( ET_PORT ) || !( defined( GAMEDLL ) || defined( CGAMEDLL ) || defined( UI ) )     // else that of the engine
 char    * QDECL va( char *format, ... ) {
 	va_list argptr;
+#ifdef ET_PORT
+	#define MAX_VA_STRING   16384
+#else
 	#define MAX_VA_STRING   32000
+#endif
 	static char temp_buffer[MAX_VA_STRING];
 	static char string[MAX_VA_STRING];      // in case va is called by nested functions
 	static int index = 0;
@@ -1109,6 +1114,7 @@ char    * QDECL va( char *format, ... ) {
 
 	return buf;
 }
+#endif
 
 /*
 =============
@@ -1154,9 +1160,15 @@ key and returns the associated value, or an empty string.
 FIXME: overflow check?
 ===============
 */
+#if !defined( ET_PORT ) || !( defined( GAMEDLL ) || defined( CGAMEDLL ) || defined( UI ) )     // else that of the engine
+#ifdef ET_PORT
+#define VALUES 4
+#else
+#define VALUES 2
+#endif
 char *Info_ValueForKey( const char *s, const char *key ) {
 	char pkey[BIG_INFO_KEY];
-	static char value[2][BIG_INFO_VALUE];   // use two buffers so compares
+	static char value[VALUES][BIG_INFO_VALUE];   // use two buffers so compares
 											// work without stomping on each other
 	static int valueindex = 0;
 	char    *o;
@@ -1169,7 +1181,7 @@ char *Info_ValueForKey( const char *s, const char *key ) {
 		Com_Error( ERR_DROP, "Info_ValueForKey: oversize infostring [%s] [%s]", s, key );
 	}
 
-	valueindex ^= 1;
+	valueindex = ( valueindex + 1 ) % VALUES;
 	if ( *s == '\\' ) {
 		s++;
 	}
@@ -1206,6 +1218,7 @@ char *Info_ValueForKey( const char *s, const char *key ) {
 
 	return "";
 }
+#endif
 
 
 /*

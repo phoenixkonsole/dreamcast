@@ -323,6 +323,9 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 #endif
 	ortho = m[3] == 0 && m[7] == 0 && m[11] == 0;
 	window();
+	if ( ortho ) {
+		winZ = sceneDepth * 32;     // text lies over the weapon
+	}
 	for ( i = 0; i < nv && !reuse; i++ ) {
 		const float *p = (const float *)( pos->p + i * pos->stride );
 		float z = pos->size > 2 ? p[2] : 0, *c = clipPos[i];

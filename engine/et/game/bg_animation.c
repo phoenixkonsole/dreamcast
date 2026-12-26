@@ -1282,7 +1282,7 @@ void BG_AnimParseAnimScript( animModelInfo_t *animModelInfo, animScriptData_t *s
 
 #ifdef ET_PORT
 	BG_FinishItem();
-	Com_DPrintf( "animation scripts: %i KB\n", itemPoolUsed / 256 );
+	Com_Printf( "animation scripts: %i KB\n", itemPoolUsed / 256 );
 #endif
 	globalFilename = NULL;
 

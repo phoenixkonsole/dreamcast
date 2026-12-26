@@ -1306,13 +1306,20 @@ typedef enum hudHeadAnimNumber_s {
 #define ANIMFL_FIRINGANIM   0x2
 #define ANIMFL_REVERSED     0x4
 
+#ifdef ET_PORT
+#define ANIM_FILE 48
+#define ANIM_NAME 32
+#else
+#define ANIM_FILE MAX_QPATH
+#define ANIM_NAME MAX_QPATH
+#endif
 typedef struct animation_s {
 #ifdef CGAMEDLL
 	qhandle_t mdxFile;
 #else
-	char mdxFileName[MAX_QPATH];
+	char mdxFileName[ANIM_FILE];
 #endif // CGAMEDLL
-	char name[MAX_QPATH];
+	char name[ANIM_NAME];
 	int firstFrame;
 	int numFrames;
 	int loopFrames;                 // 0 to numFrames
@@ -2193,6 +2200,7 @@ typedef struct {
 	int groundfloor, groundceil;
 } tracemap_t;
 extern tracemap_t rtTracemap;
+extern char rtBigText[65536];
 extern int rtNumPathCorners;
 extern pathCorner_t rtPathCorners[];
 #endif

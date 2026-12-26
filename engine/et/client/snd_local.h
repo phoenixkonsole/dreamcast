@@ -33,7 +33,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "../qcommon/qcommon.h"
 #include "snd_public.h"
 
+#ifdef ET_PORT    // 16 MB console
+#define PAINTBUFFER_SIZE 2048
+#else
 #define PAINTBUFFER_SIZE        4096                    // this is in samples
+#endif
 
 #define SND_CHUNK_SIZE          1024                    // samples
 #define SND_CHUNK_SIZE_FLOAT    ( SND_CHUNK_SIZE / 2 )      // floats
@@ -54,8 +58,20 @@ typedef struct adpcm_state {
 #endif
 } adpcm_state_t;
 
+#ifdef ET_PORT
+/* All sounds are packed (ADPCM) and stay in the memory of the sound chip, which has 2 MB of its own.
+ * A block comes back when it is mixed, see S_AdpcmBlock(). */
+int RT_SoundMemory( void );                                     // bytes that are free there
+void RT_SoundPut( int at, const void *data, int size );
+void RT_SoundGet( int at, void *data, int size );
+#endif
 typedef struct sndBuffer_s {
+#ifdef ET_PORT
+	short sndChunk[2];          // not used, but for the list of free ones
+	int at;
+#else
 	short sndChunk[SND_CHUNK_SIZE];
+#endif
 	struct sndBuffer_s      *next;
 	int size;
 	adpcm_state_t adpcm;
@@ -162,7 +178,11 @@ void    SNDDMA_Submit( void );
 #if defined( __MACOS__ )
 #define MAX_CHANNELS 64
 #else
+#ifdef ET_PORT    // 16 MB console
+#define MAX_CHANNELS 64
+#else
 #define MAX_CHANNELS            96
+#endif
 #endif
 
 extern channel_t s_channels[MAX_CHANNELS];
@@ -216,7 +236,11 @@ typedef struct {
 
 #define MAX_PUSHSTACK   64
 #define LOOP_HASH       128
+#ifdef ET_PORT    // 16 MB console
+#define MAX_LOOP_SOUNDS 256
+#else
 #define MAX_LOOP_SOUNDS 1024
+#endif
 
 // removed many statics into a common sound struct
 typedef struct {
@@ -255,8 +279,16 @@ typedef struct {
 
 extern snd_t snd;   // globals for sound
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_STREAMING_SOUNDS 2
+#else
 #define MAX_STREAMING_SOUNDS    12  // need to keep it low, or the rawsamples will get too big
+#endif
+#ifdef ET_PORT    // 16 MB console
+#define MAX_RAW_SAMPLES 4096
+#else
 #define MAX_RAW_SAMPLES         16384
+#endif
 
 extern streamingSound_t streamingSounds[MAX_STREAMING_SOUNDS];
 extern int s_rawend[MAX_STREAMING_SOUNDS];
@@ -321,3 +353,11 @@ extern int sfxScratchIndex;
 extern unsigned char s_entityTalkAmplitude[MAX_CLIENTS];
 
 extern float S_GetStreamingFade( streamingSound_t *ss );    //----(SA)	added
+#ifdef ET_PORT
+short *S_AdpcmBlock( sndBuffer *chunk );
+qboolean SND_HasPlace( void );
+int FGetLittleLong( const fileHandle_t f );
+int FGetLittleShort( const fileHandle_t f );
+int S_FindWavChunk( const fileHandle_t f, const char *chunk );
+void S_AdpcmEncode( short indata[], char outdata[], int len, struct adpcm_state *state );
+#endif

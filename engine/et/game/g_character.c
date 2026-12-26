@@ -32,7 +32,11 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "g_local.h"
 
+#ifdef ET_PORT
+#define text rtBigText
+#else
 static char text[100000];           // <- was causing callstacks >64k
+#endif
 
 /*
 =====================

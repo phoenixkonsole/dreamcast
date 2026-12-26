@@ -122,6 +122,9 @@ static void R_LoadFogs( const char *name, const rHead_t *head ) {
 		out->modelNum = in->model;
 		VectorCopy( in->bounds[0], out->bounds[0] );
 		VectorCopy( in->bounds[1], out->bounds[1] );
+		if ( !shader->hasFogParms ) {
+			ri.Error( ERR_DROP, "%s: fog without a color", in->shader );
+		}
 		out->parms = shader->fogParms;
 		out->shader = shader;
 		if ( in->brush == -1 ) {        // sets clear color and the farthest distance
@@ -383,11 +386,53 @@ void R_AddWorldSurfaces( void ) {
 }
 
 /* --------------------------------------------------------------- drawing */
-void R_UnpackNormal( const byte *packed, float *normal ) {
-	int a = packed[0] * ( FUNCTABLE_SIZE / 256 ), b = packed[1] * ( FUNCTABLE_SIZE / 256 );
-	normal[0] = tr.sinTable[a] * tr.sinTable[( b + FUNCTABLE_SIZE / 4 ) & FUNCTABLE_MASK];
-	normal[1] = tr.sinTable[a] * tr.sinTable[b];
-	normal[2] = tr.sinTable[( a + FUNCTABLE_SIZE / 4 ) & FUNCTABLE_MASK];
+/* where the steps of the positions of a mesh begin */
+static float R_Steps( const srfTriangles_t *srf, vec3_t from ) {
+	int log = (signed char)srf->plane.pad[0];
+	float step = log < 0 ? 1.0f / ( 1 << -log ) : 1.0f, per = log < 0 ? 1 << -log : 1.0f;
+	from[0] = ( floor( srf->origin[0] * per ) - 1024 ) * step;
+	from[1] = ( floor( srf->origin[1] * per ) - 1024 ) * step;
+	from[2] = ( floor( srf->origin[2] * per ) - 512 ) * step;
+	return step;
+}
+
+void R_SurfVert( const srfTriangles_t *srf, int i, vec3_t to ) {
+	const byte *in = srf->verts + i * srf->stride;
+	if ( srf->flags & SURF_WIDE ) {
+		VectorScale( (const short *)in, r_vertScale, to );
+	} else {
+		unsigned v = *(const unsigned *)in;
+		float step = R_Steps( srf, to );
+		to[0] += ( v & 2047 ) * step;
+		to[1] += ( v >> 11 & 2047 ) * step;
+		to[2] += ( v >> 22 ) * step;
+	}
+}
+
+/* No level has normals: few shaders ask for them. */
+static void R_Normals( const srfTriangles_t *srf, int base, const glIndex_t *index ) {
+	int i, k;
+	if ( srf->plane.type != PLANE_NON_PLANAR ) {
+		for ( i = 0; i < srf->numVerts; i++ ) {
+			VectorCopy( srf->plane.normal, tess.normal[base + i].v );
+		}
+		return;
+	}
+	memset( tess.normal[base].v, 0, srf->numVerts * sizeof( tess.normal[0] ) );
+	for ( i = 0; i < srf->numIndexes; i += 3 ) {
+		const float *a = tess.xyz[index[i]].v, *b = tess.xyz[index[i + 1]].v, *c = tess.xyz[index[i + 2]].v;
+		vec3_t ab, ac, n;
+		VectorSubtract( b, a, ab );
+		VectorSubtract( c, a, ac );
+		CrossProduct( ac, ab, n );
+		for ( k = 0; k < 3; k++ ) {
+			float *to = tess.normal[index[i + k]].v;
+			VectorAdd( to, n, to );
+		}
+	}
+	for ( i = 0; i < srf->numVerts; i++ ) {
+		VectorNormalizeFast( tess.normal[base + i].v );
+	}
 }
 
 void RB_SurfaceTriangles( srfTriangles_t *srf ) {
@@ -405,17 +450,35 @@ void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 		index[i] = base + srf->indexes[i];
 	}
 	tess.numIndexes += srf->numIndexes;
+	if ( srf->flags & SURF_WIDE ) {
+		for ( i = 0; i < count; i++, in += stride ) {
+			const short *v = (const short *)in;
+			float *xyz = tess.xyz[base + i].v;
+			xyz[0] = v[0] * scale;
+			xyz[1] = v[1] * scale;
+			xyz[2] = v[2] * scale;
+		}
+		in = srf->verts + 8;
+	} else {
+		vec3_t from;
+		const float step = R_Steps( srf, from );
+		for ( i = 0; i < count; i++, in += stride ) {
+			unsigned v = *(const unsigned *)in;
+			float *xyz = tess.xyz[base + i].v;
+			xyz[0] = from[0] + (int)( v & 2047 ) * step;
+			xyz[1] = from[1] + (int)( v >> 11 & 2047 ) * step;
+			xyz[2] = from[2] + (int)( v >> 22 ) * step;
+		}
+		in = srf->verts + 4;
+	}
 	for ( i = 0; i < count; i++, in += stride ) {
-		const packedVert_t *v = (const packedVert_t *)in;
-		float *xyz = tess.xyz[base + i].v, *t = tess.texCoords0[base + i].v;
-		xyz[0] = v->xyz[0] * scale;
-		xyz[1] = v->xyz[1] * scale;
-		xyz[2] = v->xyz[2] * scale;
-		t[0] = bs + v->st[0] * ss;
-		t[1] = bt + v->st[1] * st;
+		const unsigned short *v = (const unsigned short *)in;
+		float *t = tess.texCoords0[base + i].v;
+		t[0] = bs + v[0] * ss;
+		t[1] = bt + v[1] * st;
 	}
 	if ( srf->flags & SURF_HAS_LIGHT ) {
-		in = srf->verts + sizeof( packedVert_t );
+		in = srf->verts + ( srf->flags & SURF_WIDE ? 12 : 8 );
 		for ( i = 0; i < count; i++, in += stride ) {
 			const unsigned short *l = (const unsigned short *)in;
 			tess.texCoords1[base + i].v[0] = l[0] * ( 1.0f / 65535 );
@@ -431,10 +494,7 @@ void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 		memset( tess.vertexColors[base].v, 255, count * 4 );
 	}
 	if ( tess.shader->needsNormal || tess.dlightBits ) {
-		in = srf->verts + 6;
-		for ( i = 0; i < count; i++, in += stride ) {
-			R_UnpackNormal( in, tess.normal[base + i].v );
-		}
+		R_Normals( srf, base, index );
 	}
 	tess.numVertexes += count;
 }
@@ -558,7 +618,7 @@ int R_MarkFragments( int orientation, const vec3_t *points, const vec3_t project
 			vec3_t low, high;
 			ClearBounds( low, high );
 			for ( j = 0; j < 3; j++ ) {
-				VectorScale( SURF_VERT( s, s->indexes[k + j] )->xyz, r_vertScale, clip[0][j] );
+				R_SurfVert( s, s->indexes[k + j], clip[0][j] );
 				AddPointToBounds( clip[0][j], low, high );
 			}
 			if ( low[0] > maxs[0] || low[1] > maxs[1] || low[2] > maxs[2] || high[0] < mins[0] || high[1] < mins[1] || high[2] < mins[2]

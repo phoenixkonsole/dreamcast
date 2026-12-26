@@ -268,6 +268,21 @@ qhandle_t RE_RegisterModel( const char *name ) {
 			}
 		}
 
+#ifdef ET_PORT
+		if ( !memcmp( buf, "SAME", 4 ) ) {      // the same as in another file
+			model_t *other = R_GetModelByHandle( RE_RegisterModel( (char *)buf + 4 ) );
+			ri.FS_FreeFile( buf );
+			if ( other->type != MOD_MDC ) {
+				goto fail;
+			}
+			mod->type = MOD_MDC;
+			mod->model.mdc[lod] = other->model.mdc[0];
+			mod->numLods++;
+			numLoaded++;
+			ident = MDC_IDENT;
+			continue;
+		}
+#endif
 		loadmodel = mod;
 
 		ident = LittleLong( *(unsigned *)buf );
@@ -277,6 +292,11 @@ qhandle_t RE_RegisterModel( const char *name ) {
 			goto fail;
 		}
 
+#if defined( ET_PORT ) && !defined( __DREAMCAST__ )
+		if ( getenv( "RT_HUNKLOG" ) ) {
+			printf( "MO %s\n", filename );
+		}
+#endif
 		if ( ident == MD3_IDENT ) {
 			loaded = R_LoadMD3( mod, lod, buf, name );
 		} else {
@@ -786,7 +806,11 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *mod_
 #endif
 
 	version = LittleLong( pinmodel->version );
+#ifdef ET_PORT
+	if ( version != MDC_SMALL_VERSION ) {
+#else
 	if ( version != MDC_VERSION ) {
+#endif
 		ri.Printf( PRINT_WARNING, "R_LoadMDC: %s has wrong version (%i should be %i)\n",
 				   mod_name, version, MDC_VERSION );
 		return qfalse;
@@ -820,7 +844,11 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *mod_
 
 	// swap all the frames
 	frame = ( md3Frame_t * )( (byte *)mod->model.mdc[lod] + mod->model.mdc[lod]->ofsFrames );
+#ifdef ET_PORT
+	for ( i = 0 ; i < 1 ; i++ ) {
+#else
 	for ( i = 0 ; i < mod->model.mdc[lod]->numFrames ; i++, frame++ ) {
+#endif
 		frame->radius = LittleFloat( frame->radius );
 		if ( strstr( mod->name,"sherman" ) || strstr( mod->name, "mg42" ) ) {
 			frame->radius = 256;
@@ -1768,7 +1796,11 @@ static int R_GetTag( byte *mod, int frame, const char *tagName, int startTagInde
 R_GetMDCTag
 ================
 */
+#ifdef ET_PORT
+static int R_GetMDCTag( byte *mod, int frame, const char *tagName, int startTagIndex, md3Tag_t **outTag, md3Tag_t *to ) {
+#else
 static int R_GetMDCTag( byte *mod, int frame, const char *tagName, int startTagIndex, mdcTag_t **outTag ) {
+#endif
 	mdcTag_t        *tag;
 	mdcTagName_t    *pTagName;
 	int i;
@@ -1798,8 +1830,30 @@ static int R_GetMDCTag( byte *mod, int frame, const char *tagName, int startTagI
 		return -1;
 	}
 
+#ifdef ET_PORT
+	{
+		int k, n = frame * mdc->numTags + i;
+		*outTag = to;
+		if ( mdc->flags & MDC_LONG_TAGS ) {
+			const mdcLongTag_t *t = ( const mdcLongTag_t * )( mod + mdc->ofsTags ) + n;
+			for ( k = 0; k < 3; k++ ) {
+				to->origin[k] = t->xyz[k] * MD3_XYZ_SCALE;
+				VectorScale( t->axis[k], 1 / 16000.0f, to->axis[k] );
+			}
+		} else {
+			vec3_t angles;
+			tag = ( mdcTag_t * )( mod + mdc->ofsTags ) + n;
+			for ( k = 0; k < 3; k++ ) {
+				to->origin[k] = tag->xyz[k] * MD3_XYZ_SCALE;
+				angles[k] = tag->angles[k] * (float)MDC_TAG_ANGLE_SCALE;
+			}
+			AnglesToAxis( angles, to->axis );
+		}
+	}
+#else
 	tag = ( mdcTag_t * )( (byte *)mod + mdc->ofsTags ) + frame * mdc->numTags + i;
 	*outTag = tag;
+#endif
 	return i;
 }
 
@@ -1913,6 +1967,10 @@ int R_LerpTag( orientation_t *tag, const refEntity_t *refent, const char *tagNam
 		return -1;
 
 	} else {
+#ifdef ET_PORT
+		retval = R_GetMDCTag( (byte *)model->model.mdc[0], startFrame, tagName, startIndex, &start, &ustart );
+		retval = R_GetMDCTag( (byte *)model->model.mdc[0], endFrame, tagName, startIndex, &end, &uend );
+#else
 		// psuedo-compressed MDC tags
 		mdcTag_t    *cstart, *cend;
 
@@ -1937,6 +1995,7 @@ int R_LerpTag( orientation_t *tag, const refEntity_t *refent, const char *tagNam
 			start = NULL;
 			end = NULL;
 		}
+#endif
 
 	}
 
@@ -2165,7 +2224,11 @@ void R_Hunk_Reset( void ) {
 // TODO: convert the Hunk_Alloc's in the model loading to malloc's, so we don't have
 // to move so much memory around during transitions
 
+#ifdef ET_PORT      // r_cache stays off
+static model_t backupModels[1];
+#else
 static model_t backupModels[MAX_MOD_KNOWN];
+#endif
 static int numBackupModels = 0;
 
 /*
@@ -2202,6 +2265,9 @@ R_PurgeModels
 ===============
 */
 void R_PurgeModels( int count ) {
+#ifdef ET_PORT
+	return;
+#endif
 	static int lastPurged = 0;
 
 	if ( !numBackupModels ) {
@@ -2221,6 +2287,9 @@ R_BackupModels
 ===============
 */
 void R_BackupModels( void ) {
+#ifdef ET_PORT
+	return;
+#endif
 	int i, j;
 	model_t *mod, *modBack;
 
@@ -2345,6 +2414,9 @@ R_FindCachedModel
 ===============
 */
 qboolean R_FindCachedModel( const char *name, model_t *newmod ) {
+#ifdef ET_PORT
+	return qfalse;
+#endif
 	int i,j, index;
 	model_t *mod;
 

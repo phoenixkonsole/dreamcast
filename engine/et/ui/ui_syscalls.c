@@ -495,7 +495,11 @@ qboolean trap_GetLimboString( int index, char *buf ) {
 	return syscall( UI_CL_GETLIMBOSTRING, index, buf );
 }
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_VA_STRING 1024
+#else
 #define MAX_VA_STRING       32000
+#endif
 
 char* trap_TranslateString( const char *string ) {
 	static char staticbuf[2][MAX_VA_STRING];

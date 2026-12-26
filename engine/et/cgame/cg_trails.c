@@ -58,7 +58,7 @@ typedef struct trailJunc_s
 } trailJunc_t;
 
 #ifdef ET_PORT    // 16 MB console
-#define MAX_TRAILJUNCS 768
+#define MAX_TRAILJUNCS 384
 #else
 #define MAX_TRAILJUNCS  4096
 #endif

@@ -1198,7 +1198,13 @@ void R_Init( void ) {
 	}
 
 //	backEndData[0] = ri.Hunk_Alloc( sizeof( *backEndData[0] ), h_low );
+#ifdef ET_PORT  // the arrays in it are what is used
+	max_polys = MAX_POLYS;
+	max_polyverts = MAX_POLYVERTS;
+	backEndData[0] = ri.Hunk_Alloc( sizeof( *backEndData[0] ), h_low );
+#else
 	backEndData[0] = ri.Hunk_Alloc( sizeof( *backEndData[0] ) + sizeof( srfPoly_t ) * max_polys + sizeof( polyVert_t ) * max_polyverts, h_low );
+#endif
 
 	if ( r_smp->integer ) {
 //		backEndData[1] = ri.Hunk_Alloc( sizeof( *backEndData[1] ), h_low );

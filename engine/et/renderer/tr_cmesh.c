@@ -31,6 +31,11 @@ If you have questions concerning this license or the applicable additional terms
 // This is ripped from tr_mesh.c, and converted to use the compressed mesh format
 
 #include "tr_local.h"
+#ifdef ET_PORT
+#define FRAME( n ) 0        // one box for all of them
+#else
+#define FRAME( n ) ( n )
+#endif
 
 static float ProjectRadius( float r, vec3_t location ) {
 	float pr;
@@ -91,8 +96,8 @@ static int R_CullModel( mdcHeader_t *header, trRefEntity_t *ent ) {
 	int i;
 
 	// compute frame pointers
-	newFrame = ( md3Frame_t * )( ( byte * ) header + header->ofsFrames ) + ent->e.frame;
-	oldFrame = ( md3Frame_t * )( ( byte * ) header + header->ofsFrames ) + ent->e.oldframe;
+	newFrame = ( md3Frame_t * )( ( byte * ) header + header->ofsFrames ) + FRAME( ent->e.frame );
+	oldFrame = ( md3Frame_t * )( ( byte * ) header + header->ofsFrames ) + FRAME( ent->e.oldframe );
 
 	// cull bounding sphere ONLY if this is not an upscaled entity
 	if ( !ent->e.nonNormalizedAxes ) {
@@ -187,7 +192,7 @@ static int R_ComputeLOD( trRefEntity_t *ent ) {
 
 		frame = ( md3Frame_t * )( ( ( unsigned char * ) tr.currentModel->model.mdc[0] ) + tr.currentModel->model.mdc[0]->ofsFrames );
 
-		frame += ent->e.frame;
+		frame += FRAME( ent->e.frame );
 
 		radius = RadiusFromBounds( frame->bounds[0], frame->bounds[1] );
 
@@ -251,7 +256,7 @@ static int R_ComputeFogNum( mdcHeader_t *header, trRefEntity_t *ent ) {
 	}
 
 	// FIXME: non-normalized axis issues
-	md3Frame = ( md3Frame_t * )( ( byte * ) header + header->ofsFrames ) + ent->e.frame;
+	md3Frame = ( md3Frame_t * )( ( byte * ) header + header->ofsFrames ) + FRAME( ent->e.frame );
 	VectorAdd( ent->e.origin, md3Frame->localOrigin, localOrigin );
 	for ( i = 1 ; i < tr.world->numfogs ; i++ ) {
 		fog = &tr.world->fogs[i];

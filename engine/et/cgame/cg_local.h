@@ -127,10 +127,22 @@ If you have questions concerning this license or the applicable additional terms
 #define MVINFO_RIGHT        640 - 3
 #define MVINFO_TOP          100
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_WINDOW_COUNT 1
+#else
 #define MAX_WINDOW_COUNT        10
+#endif
+#ifdef ET_PORT    // 16 MB console
+#define MAX_WINDOW_LINES 4
+#else
 #define MAX_WINDOW_LINES        64
+#endif
 
+#ifdef ET_PORT    // 16 MB console
+#define MAX_STRINGS 4
+#else
 #define MAX_STRINGS             80
+#endif
 #define MAX_STRING_POOL_LENGTH  128
 
 #define WINDOW_FONTWIDTH    8       // For non-true-type: width to scale from
@@ -619,7 +631,11 @@ typedef enum {
 } modelViewType_t;
 
 typedef struct partModel_s {
+#ifdef ET_PORT
+	char tagName[24];
+#else
 	char tagName[MAX_QPATH];
+#endif
 	qhandle_t model;
 	qhandle_t skin[3];              // 0: neutral, 1: axis, 2: allied
 } partModel_t;

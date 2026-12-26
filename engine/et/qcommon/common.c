@@ -821,6 +821,66 @@ memzone_t   *smallzone;
 
 void Z_CheckHeap( void );
 
+#ifdef ET_PORT
+/* Blocks of malloc(): what is not taken here is free for levels. */
+typedef struct taken_s {
+	struct taken_s *prev, *next;
+	short tag, id;
+	int size;
+} taken_t;
+static taken_t taken = { &taken, &taken };
+static int zoneUsed;
+
+void Z_Free( void *ptr ) {
+	taken_t *b = (taken_t *)ptr - 1;
+	if ( !ptr ) {
+		Com_Error( ERR_DROP, "Z_Free: NULL pointer" );
+	}
+	if ( b->id != (short)ZONEID ) {
+		Com_Error( ERR_FATAL, "Z_Free: freed a pointer without ZONEID" );
+	}
+	if ( b->tag == TAG_STATIC ) {
+		return;
+	}
+	b->prev->next = b->next;
+	b->next->prev = b->prev;
+	zoneUsed -= b->size;
+	b->id = 0;
+	free( b );
+}
+void Z_FreeTags( int tag ) {
+	taken_t *b, *next;
+	for ( b = taken.next; b != &taken; b = next ) {
+		next = b->next;
+		if ( b->tag == tag ) {
+			Z_Free( b + 1 );
+		}
+	}
+}
+void *Z_TagMalloc( int size, int tag ) {
+	taken_t *b;
+	if ( !tag ) {
+		Com_Error( ERR_FATAL, "Z_TagMalloc: tried to use a 0 tag" );
+	}
+	b = malloc( sizeof( *b ) + size );
+	if ( !b ) {
+		Com_Error( ERR_FATAL, "Z_Malloc: failed on allocation of %i bytes, %i are in use", size, zoneUsed );
+	}
+	b->tag = tag;
+	b->id = ZONEID;
+	b->size = size;
+	b->next = taken.next;
+	b->prev = &taken;
+	taken.next->prev = b;
+	taken.next = b;
+	zoneUsed += size;
+	return b + 1;
+}
+void *Z_Malloc( int size ) { return memset( Z_TagMalloc( size, TAG_GENERAL ), 0, size ); }
+void *S_Malloc( int size ) { return Z_TagMalloc( size, TAG_SMALL ); }
+void Z_CheckHeap( void ) { }
+void Z_LogHeap( void ) { }
+#else
 /*
 ========================
 Z_ClearZone
@@ -1158,6 +1218,7 @@ void Z_LogHeap( void ) {
 	Z_LogZoneHeap( mainzone, "MAIN" );
 	Z_LogZoneHeap( smallzone, "SMALL" );
 }
+#endif
 
 // static mem blocks to reduce a lot of small zone overhead
 typedef struct memstatic_s {
@@ -1192,6 +1253,7 @@ CopyString
 char *CopyString( const char *in ) {
 	char    *out;
 
+#ifndef ET_PORT
 	if ( !in[0] ) {
 		return ( (char *)&emptystring ) + sizeof( memblock_t );
 	} else if ( !in[1] )     {
@@ -1199,6 +1261,7 @@ char *CopyString( const char *in ) {
 			return ( (char *)&numberstring[in[0] - '0'] ) + sizeof( memblock_t );
 		}
 	}
+#endif
 	out = S_Malloc( strlen( in ) + 1 );
 	strcpy( out, in );
 	return out;
@@ -1280,6 +1343,15 @@ static int s_smallZoneTotal;
 Com_Meminfo_f
 =================
 */
+#ifdef ET_PORT
+void Com_Meminfo_f( void ) {
+	Com_Printf( "%i KB for levels: %i + %i in use, %i KB free; %i KB others\n", s_hunkTotal / 1024, hunk_low.permanent / 1024,
+				hunk_high.permanent / 1024, Hunk_MemoryRemaining() / 1024, zoneUsed / 1024 );
+}
+void Com_TouchMemory( void ) { }
+void Com_InitSmallZoneMemory( void ) { }
+void Com_InitZoneMemory( void ) { }
+#else
 void Com_Meminfo_f( void ) {
 	memblock_t  *block;
 	int zoneBytes, zoneBlocks;
@@ -1481,6 +1553,7 @@ void Com_InitZoneMemory( void ) {
 	Z_ClearZone( mainzone, s_zoneTotal );
 
 }
+#endif
 
 /*
 =================
@@ -1600,6 +1673,12 @@ void Com_InitHunkMemory( void ) {
 	}
 
 
+#ifdef __DREAMCAST__
+	{
+		int RT_HunkSize( void );
+		s_hunkTotal = RT_HunkSize();    // what the machine has
+	}
+#endif
 	s_hunkData = malloc( s_hunkTotal + 31 );
 	if ( !s_hunkData ) {
 		Com_Error( ERR_FATAL, "Hunk data failed to allocate %i megs", s_hunkTotal / ( 1024 * 1024 ) );
@@ -1679,6 +1758,11 @@ The server calls this before shutting down or loading a new map
 =================
 */
 void Hunk_Clear( void ) {
+#if defined( ET_PORT ) && !defined( __DREAMCAST__ )
+	if ( getenv( "RT_HUNKLOG" ) ) {
+		printf( "HU 0\n" );
+	}
+#endif
 
 #ifndef DEDICATED
 	CL_ShutdownCGame();
@@ -1742,6 +1826,15 @@ void *Hunk_AllocDebug( int size, ha_pref preference, char *label, char *file, in
 void *Hunk_Alloc( int size, ha_pref preference ) {
 #endif
 	void    *buf;
+#if defined( ET_PORT ) && !defined( __DREAMCAST__ )
+	if ( getenv( "RT_HUNKLOG" ) ) {     // what takes the memory? see addr2line
+		void *where[4];
+		int backtrace( void **, int );
+		memset( where, 0, sizeof( where ) );
+		backtrace( where, 4 );
+		printf( "HU %d %p %p\n", size, where[1], where[2] );
+	}
+#endif
 
 	if ( s_hunkData == NULL ) {
 		Com_Error( ERR_FATAL, "Hunk_Alloc: Hunk memory system not initialized" );

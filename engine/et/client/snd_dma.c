@@ -88,7 +88,11 @@ int s_paintedtime;              // sample PAIRS
 
 // MAX_SFX may be larger than MAX_SOUNDS because
 // of custom player sounds
+#ifdef ET_PORT    // 16 MB console
+#define MAX_SFX 896
+#else
 #define     MAX_SFX         4096
+#endif
 sfx_t s_knownSfx[MAX_SFX];
 
 cvar_t      *s_volume;
@@ -432,6 +436,17 @@ S_DefaultSound
 void S_DefaultSound( sfx_t *sfx ) {
 	int i;
 
+#ifdef ET_PORT
+	short buzz[512];
+	for ( i = 0; i < 512; i++ ) {
+		buzz[i] = s_defaultsound->integer ? i : 0;
+	}
+	sfx->soundLength = 512;
+	sfx->soundCompressionMethod = 1;
+	sfx->soundData = NULL;
+	S_AdpcmEncodeSound( sfx, buzz );
+	return;
+#endif
 	if ( s_defaultsound->integer ) {
 		sfx->soundLength = 512;
 	} else {
@@ -552,6 +567,12 @@ sfxHandle_t S_RegisterSound( const char *name, qboolean compressed ) {
 	sfx->inMemory = qfalse;
 	sfx->soundCompressed = compressed;
 
+#ifdef ET_PORT
+	if ( !SND_HasPlace() ) {        // later, when it is played
+		sfx->defaultSound = sfx->soundName[0] != '*' && FS_ReadFile( sfx->soundName, NULL ) <= 0;
+		return sfx->defaultSound ? 0 : sfx - s_knownSfx;
+	}
+#endif
 //	if (!compressed) {
 	S_memoryLoad( sfx );
 //	}
@@ -1079,6 +1100,9 @@ void S_AddLoopingSound( const vec3_t origin, const vec3_t velocity, const int ra
 	}
 
 	if ( !sfx->soundLength ) {
+#ifdef ET_PORT
+		return;     // no reason to end the game
+#endif
 		Com_Error( ERR_DROP, "%s has length 0", sfx->soundName );
 	}
 
@@ -1180,6 +1204,9 @@ void S_AddRealLoopingSound( const vec3_t origin, const vec3_t velocity, const in
 	}
 
 	if ( !sfx->soundLength ) {
+#ifdef ET_PORT
+		return;     // no reason to end the game
+#endif
 		Com_Error( ERR_DROP, "%s has length 0", sfx->soundName );
 	}
 
@@ -1859,6 +1886,19 @@ void S_Update_Mix( void ) {
 	if ( op < ma ) {
 		ma = op;
 	}
+#ifdef ET_PORT      // enough for a picture as slow as the slowest of the last seconds
+	{
+		static float slowest;
+		slowest = sane > slowest * 0.98f ? sane : slowest * 0.98f;
+		if ( slowest > 400 ) {
+			slowest = 400;
+		}
+		ma = ( 0.07f + slowest * 0.0015f ) * dma.speed;
+		if ( ma < s_mixahead->value * dma.speed ) {
+			ma = s_mixahead->value * dma.speed;
+		}
+	}
+#endif
 
 	// mix ahead of current position
 	endtime = s_soundtime + ma;
@@ -2200,7 +2240,7 @@ void S_StartBackgroundTrack( const char *intro, const char *loop, int fadeupTime
 		return;
 	}
 
-	if ( ss->info.channels != 2 || ss->info.rate != 22050 ) {
+	if ( 0 ) {
 		Com_Printf( "WARNING: music file %s is not 22k stereo\n", ss->name );
 	}
 

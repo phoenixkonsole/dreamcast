@@ -56,7 +56,11 @@ typedef unsigned int glIndex_t;
 #endif
 
 #define MAX_SHADER_STATES 2048
+#ifdef ET_PORT	// nothing uses them
+#define MAX_STATES_PER_SHADER 1
+#else
 #define MAX_STATES_PER_SHADER 32
+#endif
 #define MAX_STATE_NAME 32
 
 // can't be increased without changing bit packing for drawsurfs
@@ -299,7 +303,11 @@ typedef struct {
 	float imageAnimationSpeed;
 
 	texCoordGen_t tcGen;
+#ifdef ET_PORT
+	vec3_t *tcGenVectors;           // two, or NULL
+#else
 	vec3_t tcGenVectors[2];
+#endif
 
 	int numTexMods;
 	texModInfo_t    *texMods;
@@ -316,10 +324,14 @@ typedef struct {
 
 	textureBundle_t bundle[NUM_TEXTURE_BUNDLES];
 
+#ifndef ET_PORT
 	waveForm_t rgbWave;
+#endif
 	colorGen_t rgbGen;
 
+#ifndef ET_PORT
 	waveForm_t alphaWave;
+#endif
 	alphaGen_t alphaGen;
 
 	byte constantColor[4];                      // for CGEN_CONST and AGEN_CONST
@@ -333,6 +345,9 @@ typedef struct {
 
 	qboolean isDetail;
 	qboolean isFogged;              // used only for shaders that have fog disabled, so we can enable it for individual stages
+#ifdef ET_PORT  // last: there is only memory for them if rgbGen or alphaGen needs it
+	waveForm_t rgbWave, alphaWave;
+#endif
 } shaderStage_t;
 
 struct shaderCommands_s;
@@ -390,8 +405,10 @@ typedef struct shader_s {
 	qboolean entityMergable;            // merge across entites optimizable (smoke, blood)
 
 	qboolean isSky;
+#ifndef ET_PORT
 	skyParms_t sky;
 	fogParms_t fogParms;
+#endif
 
 	float portalRange;                  // distance to fog out at
 
@@ -438,7 +455,10 @@ typedef struct shader_s {
 	int shaderStates[MAX_STATES_PER_SHADER];            // index to valid shader states
 
 	struct shader_s *next;
-#ifdef ET_PORT  // last, because there is only memory for those in use
+#ifdef ET_PORT  // last, because there is only memory for what is in use
+	qboolean hasFogParms;
+	fogParms_t fogParms;
+	skyParms_t sky;
 	deformStage_t deforms[MAX_SHADER_DEFORMS];
 #endif
 } shader_t;
@@ -704,7 +724,7 @@ typedef struct srfGeneric_s
 	float radius;
 	cplane_t plane;                 // behind it none of the triangles can be seen
 	float stBase[2], stStep[2];     // of the texture coordinates
-	const byte *verts;              // see R_UnpackVert()
+	const byte *verts;              // see below
 	const byte *indexes;
 	unsigned short numVerts, numIndexes;
 	byte stride, flags;
@@ -718,13 +738,12 @@ srfGeneric_t;
 #define SURF_HAS_LIGHT 1
 #define SURF_HAS_COLOR 2
 typedef srfGeneric_t srfTriangles_t;
-/* 16 or 20 bytes: a position, a normal as two angles, texture coordinates, then what the flags say:
- * coordinates of the light map and a color */
-typedef struct { short xyz[3]; byte normal[2]; unsigned short st[2]; } packedVert_t;
+#define SURF_WIDE 8
+/* 12 bytes, or 16: a position, texture coordinates, then what the flags say: coordinates of the light map, a color.
+ * The position are 11, 11 and 10 bit in steps of 2^plane.pad[0] from the middle, or with SURF_WIDE three shorts and a gap. */
+void R_SurfVert( const srfTriangles_t *srf, int i, vec3_t to );
 extern float r_vertScale;
 void RB_SurfaceTriangles( srfTriangles_t *srf );
-void R_UnpackNormal( const byte *packed, float *normal );
-#define SURF_VERT( s, i ) ( (const packedVert_t *)( ( s )->verts + ( i ) * ( s )->stride ) )
 #else
 typedef struct srfGeneric_s
 {
@@ -1210,8 +1229,16 @@ typedef struct {
 
 #define FOG_TABLE_SIZE      256
 
+#ifdef ET_PORT    // 16 MB console
+#define FUNCTABLE_SIZE 2048
+#else
 #define FUNCTABLE_SIZE      4096    //%	1024
+#endif
+#ifdef ET_PORT    // 16 MB console
+#define FUNCTABLE_SIZE2 11
+#else
 #define FUNCTABLE_SIZE2     12      //%	10
+#endif
 #define FUNCTABLE_MASK      ( FUNCTABLE_SIZE - 1 )
 
 // the renderer front end should never modify glstate_t
@@ -2125,6 +2152,7 @@ typedef enum {
 #define DECAL_PROJECTOR_MASK    ( MAX_DECAL_PROJECTORS - 1 )
 #ifdef ET_PORT	// 16 MB console
 #define MAX_DECALS 128
+#define MAX_SCENE_ENTITIES 512      // of all four views
 #else
 #define MAX_DECALS              1024
 #endif
@@ -2138,7 +2166,11 @@ typedef struct {
 	drawSurf_t drawSurfs[MAX_DRAWSURFS];
 	dlight_t dlights[MAX_DLIGHTS];
 	corona_t coronas[MAX_CORONAS];          //----(SA)
+#ifdef ET_PORT
+	trRefEntity_t entities[MAX_SCENE_ENTITIES];
+#else
 	trRefEntity_t entities[MAX_ENTITIES];
+#endif
 	srfPoly_t polys[MAX_POLYS];
 	srfPolyBuffer_t polybuffers[MAX_POLYS];
 	polyVert_t polyVerts[MAX_POLYVERTS];

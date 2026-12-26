@@ -377,7 +377,7 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 	}
 
 	len = ri.FS_ReadFile( name, NULL );
-	if ( len == sizeof( fontInfo_t ) ) {
+	if ( len == FONT_FILE_SIZE ) {
 		ri.FS_ReadFile( name, &faceData );
 		fdOffset = 0;
 		fdFile = faceData;
@@ -394,7 +394,11 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 			font->glyphs[i].s2          = readFloat();
 			font->glyphs[i].t2          = readFloat();
 			font->glyphs[i].glyph       = readInt();
+#ifdef ET_PORT
+			font->glyphs[i].glyph = i < GLYPH_END ? RE_RegisterShaderNoMip( (char *)&fdFile[fdOffset] ) : 0;
+#else
 			memcpy( font->glyphs[i].shaderName, &fdFile[fdOffset], 32 );
+#endif
 			fdOffset += 32;
 		}
 		font->glyphScale = readFloat();
@@ -402,9 +406,11 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 
 //		memcpy(font, faceData, sizeof(fontInfo_t));
 		Q_strncpyz( font->name, name, sizeof( font->name ) );
+#ifndef ET_PORT
 		for ( i = GLYPH_START; i < GLYPH_END; i++ ) {
 			font->glyphs[i].glyph = RE_RegisterShaderNoMip( font->glyphs[i].shaderName );
 		}
+#endif
 		memcpy( &registeredFont[registeredFontCount++], font, sizeof( fontInfo_t ) );
 		return;
 	}

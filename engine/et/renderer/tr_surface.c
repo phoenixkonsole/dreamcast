@@ -1279,6 +1279,33 @@ void RB_SurfaceCMesh( mdcSurface_t *surface ) {
 
 	LerpCMeshVertexes( surface, backlerp );
 
+#ifdef ET_PORT
+	{
+		const byte *small = (byte *)surface + surface->ofsTriangles;
+		const float *range = ( float * )( (byte *)surface + surface->ofsSt );   // start, step
+		const unsigned short *st = ( const unsigned short * )( range + 4 );
+		glIndex_t *to = tess.indexes + tess.numIndexes;
+		Doug = tess.numVertexes;
+		indexes = surface->numTriangles * 3;
+		numVerts = surface->numVerts;
+		if ( numVerts <= 256 ) {
+			for ( j = 0; j < indexes; j++ ) {
+				to[j] = Doug + small[j];
+			}
+		} else {
+			for ( j = 0; j < indexes; j++ ) {
+				to[j] = Doug + ( (const unsigned short *)small )[j];
+			}
+		}
+		for ( j = 0; j < numVerts; j++, st += 2 ) {
+			tess.texCoords0[Doug + j].v[0] = range[0] + st[0] * range[2];
+			tess.texCoords0[Doug + j].v[1] = range[1] + st[1] * range[3];
+		}
+		tess.numIndexes += indexes;
+		tess.numVertexes += numVerts;
+		return;
+	}
+#endif
 	triangles = ( int * )( (byte *)surface + surface->ofsTriangles );
 	indexes = surface->numTriangles * 3;
 	Bob = tess.numIndexes;

@@ -300,7 +300,11 @@ void SV_Startup( void ) {
 		svs.numSnapshotEntities = sv_maxclients->integer * PACKET_BACKUP * 64;
 	} else {
 		// we don't need nearly as many when playing locally
+#ifdef ET_PORT	// one connection, whose pictures arrive at once
+		svs.numSnapshotEntities = 384;
+#else
 		svs.numSnapshotEntities = sv_maxclients->integer * 4 * 64;
+#endif
 	}
 	svs.initialized = qtrue;
 
@@ -376,7 +380,11 @@ void SV_ChangeMaxClients( void ) {
 		svs.numSnapshotEntities = sv_maxclients->integer * PACKET_BACKUP * 64;
 	} else {
 		// we don't need nearly as many when playing locally
+#ifdef ET_PORT	// one connection, whose pictures arrive at once
+		svs.numSnapshotEntities = 384;
+#else
 		svs.numSnapshotEntities = sv_maxclients->integer * 4 * 64;
+#endif
 	}
 }
 

@@ -6,7 +6,7 @@ here: every part is a file with the bytes the engine keeps in memory.
 
   * Surfaces with the same shader close to each other become one mesh of at
     most 255 vertices. Curved surfaces become triangles.
-  * A vertex takes 16 or 20 bytes instead of 44, an index one instead of four.
+  * A vertex takes 12 bytes instead of 44, an index one instead of four.
   * The six axial sides of a brush are its box, the others have their plane
     with them, and a table of 180000 planes is not needed any more.
   * Curved surfaces collide as thin brushes.
@@ -19,7 +19,7 @@ import struct
 
 import numpy as np
 
-IDENT = 0x32544544          # "DET2"
+IDENT = 0x33544544          # "DET3"
 ENTS, SHADERS, PLANES, NODES, LEAFS, LEAFSURFS, LEAFBRUSHES, MODELS, BRUSHES, SIDES, VERTS, INDEXES, FOGS, SURFS, LMAPS, GRID, VIS \
     = range(17)
 PLANAR, PATCH, SOUP, FLARE, FOLIAGE = 1, 2, 3, 4, 5
@@ -27,7 +27,7 @@ SURF_NODRAW, SURF_SKY = 0x80, 0x4
 CELL = 640                  # meshes are not larger than this, unless one surface is
 MOST = 255                  # vertices of a mesh
 TOLERANCE = 5.0             # of curves, in units
-HAS_LIGHT, HAS_COLOR, HAS_PLANE = 1, 2, 4
+HAS_LIGHT, HAS_COLOR, HAS_PLANE, WIDE = 1, 2, 4, 8
 
 
 def brighter(c):
@@ -86,6 +86,20 @@ def patch(points, w, h):
     return v.reshape(nr * nc, -1), tris
 
 
+def positions(p, middle):
+    """32 bit for a place: 11, 11 and 10 bit from the middle of the mesh, in steps of 1/8 to 1 unit of the grid of
+    the level, so that neighbours meet. Returns them and the logarithm of the step; None if that is not exact enough."""
+    for log in range(-3, 1):
+        step = 2.0 ** log
+        at = np.rint(p / step) - np.floor(middle / step) + (1024, 1024, 512)
+        if at.min() >= 0 and (at.max(0) < (2048, 2048, 1024)).all():
+            if log > -2 and np.abs(np.rint(p / step) * step - p).max() > .26:
+                break
+            at = at.astype("<u4")
+            return (at[:, :1] | at[:, 1:2] << 11 | at[:, 2:] << 22), log
+    return None, 0
+
+
 def axis_code(n):
     n = n.astype(np.float64)
     n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
@@ -111,15 +125,18 @@ class Meshes:
             st = st - np.floor(st.min(0)) if abs(st).max() > 64 else st
             low = st.min(0)
             step = np.maximum((st.max(0) - low) / 65535, 1e-9)
-            rows = [np.rint(q[:, :3] * self.scale).astype("<i2").view("u1").reshape(n, 6), axis_code(q[:, 7:10]).astype("u1"),
-                    np.rint((st - low) / step).astype("<u2").view("u1").reshape(n, 4)]
+            low3, high3 = q[:, :3].min(0), q[:, :3].max(0)
+            middle = ((low3 + high3) / 2).astype("<f4")
+            places, grid = positions(q[:, :3].astype(np.float64), middle.astype(np.float64))
+            if places is None:
+                places = np.concatenate([np.rint(q[:, :3] * self.scale).astype("<i2"), np.zeros((n, 1), "<i2")], 1)
+            wide = WIDE if places.shape[1] == 4 else 0
+            rows = [np.ascontiguousarray(places).view("u1").reshape(n, -1), np.rint((st - low) / step).astype("<u2").view("u1").reshape(n, 4)]
             if flags & HAS_LIGHT:
                 rows.append(np.rint(np.clip(q[:, 5:7], 0, 1) * 65535).astype("<u2").view("u1").reshape(n, 4))
             if flags & HAS_COLOR:
                 rows.append(q[:, 10:14].astype("u1"))
             raw = np.concatenate(rows, 1)
-            low3, high3 = q[:, :3].min(0), q[:, :3].max(0)
-            middle = (low3 + high3) / 2
             normal, dist, kind = (0, 0, 0), 0.0, 4       # PLANE_NON_PLANAR
             if plane is not None:
                 normal, dist = plane, float((q[:, :3] @ plane).min())
@@ -127,8 +144,8 @@ class Meshes:
             bits = sum((c < 0) << k for k, c in enumerate(normal))
             # srfGeneric_t in tr_local.h
             self.surfs.append(struct.pack("<i3ff 3ffBBBB 2f2f ii HHBBH 4i", 0, *middle, np.linalg.norm(high3 - middle),
-                                          *normal, dist, kind, bits, 0, 0, *low, *step, self.at, self.first,
-                                          n, len(index), raw.shape[1], flags | (HAS_PLANE if plane is not None else 0),
+                                          *normal, dist, kind, bits, grid & 255, 0, *low, *step, self.at, self.first,
+                                          n, len(index), raw.shape[1], flags | wide | (HAS_PLANE if plane is not None else 0),
                                           shader, fog + 1, light, 0, 0))      # light: number of the light map
             self.verts.append(raw.tobytes())
             self.indexes.append(index.astype("u1").tobytes())
@@ -228,10 +245,24 @@ def meshes(surf, vert, index, models, shader_flags, entry, names):
 
 
 # ------------------------------------------------------------------ collisions
-def side(normal, dist, middle, shader):
-    """cbrushside_t: a plane with 16 bit for every number of the normal, exact in the middle of the brush."""
-    q = np.rint(np.asarray(normal, np.float64) * 32767)
-    return struct.pack("<3hHf", *q.astype(int), shader, dist + float((q / 32767 - normal) @ middle))
+def side(normal, dist, middle, kind):
+    """cbrushside_t: a plane with twice 13 bit for the normal, exact in the middle of the brush."""
+    n = np.asarray(normal, np.float64)
+    n = n / np.abs(n).sum()
+    x, y = float(n[0]), float(n[1])
+    if n[2] < 0:
+        x, y = (1 - abs(y)) * (1 if x >= 0 else -1), (1 - abs(x)) * (1 if y >= 0 else -1)
+    best = None
+    for a in (int(np.floor(x * 4095)), int(np.ceil(x * 4095))):
+        for b in (int(np.floor(y * 4095)), int(np.ceil(y * 4095))):
+            q = np.array([a / 4095, b / 4095, 1 - abs(a / 4095) - abs(b / 4095)])
+            if q[2] < 0:
+                q[0], q[1] = (1 - abs(b / 4095)) * (1 if a >= 0 else -1), (1 - abs(a / 4095)) * (1 if b >= 0 else -1)
+            q /= np.linalg.norm(q)
+            if best is None or q @ normal > best[0]:
+                best = q @ normal, a, b, q
+    _, a, b, q = best
+    return struct.pack("<If", a + 4096 | b + 4096 << 13 | kind << 26, dist + float((q - normal) @ middle))
 
 
 def patch_brushes(points, w, h):
@@ -282,9 +313,9 @@ def patch_brushes(points, w, h):
     return out
 
 
-def collisions(brush, brush_side, plane, surf, vert, models, contents):
+def collisions(brush, brush_side, plane, surf, vert, models, contents, flags):
     """Returns brushes, sides and for every model the brushes behind its own that were curves: {surface: [brush]}."""
-    sides, out, axial = [], [], {}
+    sides, out, axial, kinds = [], [], {}, {}
     count = 0
     # 16 bit for every edge: quarters of a unit from the middle of the level, or halves in a large one
     ends = [(-plane[brush_side[f + k, 0], 3], plane[brush_side[f + k + 1, 0], 3]) for f, n, _ in brush.tolist() for k in (0, 2, 4)]
@@ -301,7 +332,7 @@ def collisions(brush, brush_side, plane, surf, vert, models, contents):
                                *(int(x) for x in np.clip(np.ceil((high - origin) * scale - .01), -32767, 32767)),
                                0, count, shader, len(rest), 0, number) + b"\0\0")
         middle = (low + high) / 2
-        sides.extend(side(n, d, middle, s) for n, d, s in rest)
+        sides.extend(side(n, d, middle, kinds.setdefault(int(flags[s]), len(kinds))) for n, d, s in rest)
         count += len(rest)
     for first, number, shader in brush.tolist():
         s = brush_side[first:first + number]
@@ -320,7 +351,10 @@ def collisions(brush, brush_side, plane, surf, vert, models, contents):
             boxes[len(out)] = low, high
             add(low, high, int(s[0]), (int(s[0]),) * 6, [(n, float(d), int(s[0])) for n, d in planes])
     table = b"".join(struct.pack("<6H", *six) for six in axial)
-    return b"".join(out), b"".join(sides), table, curves, boxes, (*origin, 1 / scale)
+    if len(kinds) > 64:
+        raise ValueError("too many kinds of surfaces")
+    # in front of the sides: what their six bits mean
+    return b"".join(out), struct.pack("<64I", *kinds, *(0,) * (64 - len(kinds))) + b"".join(sides), table, curves, boxes, (*origin, 1 / scale)
 
 
 # ----------------------------------------------------------------------- level
@@ -356,15 +390,22 @@ def visibility(raw):
 
 
 def entities(text):
-    """Without what only the compiler of the level needs."""
-    keep = []
-    for body in re.findall(rb"\{[^{}]*\}", text):
-        words = dict(re.findall(rb'"([^"]*)"\s+"([^"]*)"', body))
-        name = words.get(b"classname", b"").lower()
-        if b"targetname" not in words and name in (b"light", b"info_null", b"misc_model", b"func_group", b"_decal"):
+    """Without what only the compiler of the level needs, and with places to start for eight players instead of 64."""
+    found = [dict(re.findall(rb'"([^"]*)"\s+"([^"]*)"', body)) for body in re.findall(rb"\{[^{}]*\}", text)]
+    name = lambda words: words.get(b"classname", b"").lower()
+    found = [w for w in found if b"targetname" in w or name(w) not in (b"light", b"info_null", b"misc_model", b"func_group", b"_decal")]
+    used = {v for w in found if name(w) != b"light" for k, v in w.items() if k != b"targetname"}
+    starts, keep = {}, []
+    for w in found:
+        if name(w) in (b"info_null", b"light") and w[b"targetname"] not in used:
             continue
-        keep.append(b"{\n" + b"".join(b'"%s" "%s"\n' % (k, v) for k, v in words.items() if not k.startswith(b"_")
-                                      or k in (b"_keep",)) + b"}\n")
+        if name(w) in (b"team_ctf_redspawn", b"team_ctf_bluespawn"):
+            near = starts.setdefault((name(w), w.get(b"targetname"), w.get(b"spawnflags")), [])
+            place = np.array(w.get(b"origin", b"0 0 0").split(), np.float64)
+            if sum(np.linalg.norm(place - other) < 1024 for other in near) >= 8:
+                continue
+            near.append(place)
+        keep.append(b"{\n" + b"".join(b'"%s" "%s"\n' % (k, v) for k, v in w.items() if not k.startswith(b"_")) + b"}\n")
     return b"".join(keep)
 
 
@@ -386,7 +427,7 @@ def convert(name, data, entry, report=None):
     names = [n.decode("latin-1").lower() for n in shader["name"]]
     range_of = [(int(m[6]), int(m[7])) for m in model]
     mesh, new, where = meshes(surf, vert, index, range_of, shader["flags"], entry, names)
-    brushes, sides, axial, curves, boxes, grid = collisions(brush, brush_side, plane, surf, vert, model, shader["contents"])
+    brushes, sides, axial, curves, boxes, grid = collisions(brush, brush_side, plane, surf, vert, model, shader["contents"], shader["flags"])
 
     leaf_surf, leaf_brush, leafs, models = [], [], [], []
     old_surf, old_brush = i4(LEAFSURFS, 1).reshape(-1), i4(LEAFBRUSHES, 1).reshape(-1)

@@ -35,7 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 // Ridah, increased this
 //#define	MAX_LOCAL_ENTITIES	512
 #ifdef ET_PORT    // 16 MB console
-#define MAX_LOCAL_ENTITIES 256
+#define MAX_LOCAL_ENTITIES 160
 #else
 #define MAX_LOCAL_ENTITIES  768     // renderer can only handle 1024 entities max, so we should avoid
 #endif

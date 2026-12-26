@@ -6,4 +6,5 @@ int rtNumSplinePaths;
 splinePath_t rtSplinePaths[MAX_SPLINE_PATHS];
 int rtNumPathCorners;
 pathCorner_t rtPathCorners[MAX_PATH_CORNERS];
+char rtBigText[65536];          // to read a file of text
 tracemap_t rtTracemap;

@@ -63,8 +63,7 @@ typedef struct cmodel_s {
 	cLeaf_t leaf;
 } cmodel_t;
 typedef struct {
-	short normal[3];                // / 32767
-	unsigned short shaderNum;
+	unsigned normal;                // 13 + 13 bit, see CM_Side(), and 6 for cm.sideFlags
 	float dist;
 } cbrushside_t;
 /* The first six sides are the box. */
@@ -79,7 +78,7 @@ typedef struct {
 	unsigned short pad2;
 } cbrush_t;
 typedef struct { int ident, checksum; float vertScale; int size[18]; float brushOrigin[3], brushScale; } cmHead_t;
-#define CM_IDENT 0x32544544
+#define CM_IDENT 0x33544544
 enum { PART_ENTITIES, PART_SHADERS, PART_PLANES, PART_NODES, PART_LEAFS, PART_LEAFSURFACES, PART_LEAFBRUSHES, PART_MODELS, PART_BRUSHES,
 	   PART_SIDES, PART_VERTS, PART_INDEXES, PART_FOGS, PART_SURFACES, PART_AXIAL, PART_GRID, PART_VISIBILITY, PART_LEAFBOXES };
 #else
@@ -141,6 +140,9 @@ typedef struct {
 	dshader_t   *shaders;
 
 	int numBrushSides;
+#ifdef ET_PORT
+	const int *sideFlags;
+#endif
 	cbrushside_t *brushsides;
 
 	int numPlanes;

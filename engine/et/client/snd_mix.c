@@ -321,20 +321,14 @@ void S_SetVoiceAmplitudeFromADPCM( const sfx_t *sc, int sampleOffset, int count,
 		i++;
 	}
 
-	if ( i != sfxScratchIndex || sfxScratchPointer != sc ) {
-		S_AdpcmGetSamples( chunk, sfxScratchBuffer );
-		sfxScratchIndex = i;
-		sfxScratchPointer = sc;
-	}
 
 	sfx_count = 0;
-	samples = sfxScratchBuffer;
+	samples = S_AdpcmBlock( chunk );
 	for ( i = 0; i < count; i++ ) {
 		if ( sampleOffset >= SND_CHUNK_SIZE * 4 ) {
 			chunk = chunk->next;
-			S_AdpcmGetSamples( chunk, sfxScratchBuffer );
+			samples = S_AdpcmBlock( chunk );
 			sampleOffset = 0;
-			sfxScratchIndex++;
 		}
 		data  = samples[sampleOffset++];
 		if ( abs( data ) > 5000 ) {
@@ -646,22 +640,16 @@ void S_PaintChannelFromADPCM( channel_t *ch, sfx_t *sc, int count, int sampleOff
 		i++;
 	}
 
-	if ( i != sfxScratchIndex || sfxScratchPointer != sc ) {
-		S_AdpcmGetSamples( chunk, sfxScratchBuffer );
-		sfxScratchIndex = i;
-		sfxScratchPointer = sc;
-	}
 
-	samples = sfxScratchBuffer;
+	samples = S_AdpcmBlock( chunk );
 	for ( i = 0; i < count; i++ ) {
 		if ( sampleOffset >= SND_CHUNK_SIZE * 4 ) {
 			chunk = chunk->next;
 			if ( !chunk ) {
 				chunk = sc->soundData;
 			}
-			S_AdpcmGetSamples( chunk, sfxScratchBuffer );
+			samples = S_AdpcmBlock( chunk );
 			sampleOffset = 0;
-			sfxScratchIndex++;
 		}
 		data = samples[sampleOffset++];
 		samp[i].left += ( data * leftvol ) >> 8;

@@ -4601,7 +4601,11 @@ qboolean CL_GetLimboString( int index, char *buf ) {
 
 // NERVE - SMF - Localization code
 #define FILE_HASH_SIZE      1024
+#ifdef ET_PORT    // 16 MB console
+#define MAX_VA_STRING 1024
+#else
 #define MAX_VA_STRING       32000
+#endif
 #define MAX_TRANS_STRING    4096
 
 #ifndef __MACOS__   //DAJ USA
