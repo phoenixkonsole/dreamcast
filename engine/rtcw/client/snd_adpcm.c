@@ -152,6 +152,38 @@ void S_AdpcmEncode( short indata[], char outdata[], int len, struct adpcm_state 
 }
 
 
+#ifdef RTCW_PORT
+/* the same with tables: what a step and a code add, and the next step */
+void S_AdpcmDecode( const char indata[], short *outdata, int len, struct adpcm_state *state ) {
+	static int add[89][16];
+	static byte next[89][16];
+	const byte *in = (const byte *)indata;
+	int v = state->sample, index = state->index, i, k;
+	if ( !add[0][7] ) {
+		for ( i = 0; i < 89; i++ ) {
+			for ( k = 0; k < 16; k++ ) {
+				int step = stepsizeTable[i], d = step >> 3, n = i + indexTable[k];
+				if ( k & 4 ) { d += step; }
+				if ( k & 2 ) { d += step >> 1; }
+				if ( k & 1 ) { d += step >> 2; }
+				add[i][k] = k & 8 ? -d : d;
+				next[i][k] = n < 0 ? 0 : n > 88 ? 88 : n;
+			}
+		}
+	}
+	for ( i = 0; i < len; i++ ) {
+		k = i & 1 ? in[i >> 1] & 15 : in[i >> 1] >> 4;
+		v += add[index][k];
+		index = next[index][k];
+		if ( v != (short)v ) {
+			v = v > 0 ? 32767 : -32768;
+		}
+		outdata[i] = v;
+	}
+	state->sample = v;
+	state->index = index;
+}
+#else
 /* static */ void S_AdpcmDecode( const char indata[], short *outdata, int len, struct adpcm_state *state ) {
     signed char *inp;		/* Input buffer pointer */
     int outp;			/* output buffer pointer */
@@ -225,6 +257,7 @@ void S_AdpcmEncode( short indata[], char outdata[], int len, struct adpcm_state 
     state->sample = valpred;
     state->index = index;
 }
+#endif
 
 
 /*

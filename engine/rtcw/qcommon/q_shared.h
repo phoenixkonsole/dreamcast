@@ -556,7 +556,7 @@ int Q_isnan(float x);
   #define Q_ftol lrintf
   #ifdef __DREAMCAST__    // newlib has it as a slow function
   #undef Q_ftol
-  static __inline__ long Q_ftol( float f ) { return (long)f; }
+  static __inline__ __attribute__( ( always_inline ) ) long Q_ftol( float f ) { return (long)f; }
   #endif
   #define Q_SnapVector(vec)\
 	do\

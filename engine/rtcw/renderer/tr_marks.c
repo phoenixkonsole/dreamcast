@@ -62,11 +62,12 @@ Out must have space for two more vertexes than in
 #define SIDE_FRONT  0
 #define SIDE_BACK   1
 #define SIDE_ON     2
-static void R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON_POLY],
+/* returns qfalse if the polygon is whole and still in inPoints */
+static qboolean R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON_POLY],
 								   int *numOutPoints, vec3_t outPoints[MAX_VERTS_ON_POLY],
 								   vec3_t normal, vec_t dist, vec_t epsilon ) {
-	float dists[MAX_VERTS_ON_POLY + 4] = { 0 };
-	int sides[MAX_VERTS_ON_POLY + 4] = { 0 };
+	float dists[MAX_VERTS_ON_POLY + 4];
+	int sides[MAX_VERTS_ON_POLY + 4];
 	int counts[3];
 	float dot;
 	int i, j;
@@ -74,9 +75,9 @@ static void R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON
 	float d;
 
 	// don't clip if it might overflow
-	if ( numInPoints >= MAX_VERTS_ON_POLY - 2 ) {
+	if ( numInPoints >= MAX_VERTS_ON_POLY - 2 || numInPoints <= 0 ) {
 		*numOutPoints = 0;
-		return;
+		return qtrue;
 	}
 
 	counts[0] = counts[1] = counts[2] = 0;
@@ -101,12 +102,11 @@ static void R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON
 	*numOutPoints = 0;
 
 	if ( !counts[0] ) {
-		return;
+		return qtrue;
 	}
 	if ( !counts[1] ) {
 		*numOutPoints = numInPoints;
-		memcpy( outPoints, inPoints, numInPoints * sizeof( vec3_t ) );
-		return;
+		return qfalse;
 	}
 
 	for ( i = 0 ; i < numInPoints ; i++ ) {
@@ -147,6 +147,7 @@ static void R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON
 
 		( *numOutPoints )++;
 	}
+	return qtrue;
 }
 
 /*
@@ -243,10 +244,11 @@ void R_AddMarkFragments( int numClipPoints, vec3_t clipPoints[2][MAX_VERTS_ON_PO
 
 	for ( i = 0 ; i < numPlanes ; i++ ) {
 
-		R_ChopPolyBehindPlane( numClipPoints, clipPoints[pingPong],
+		if ( R_ChopPolyBehindPlane( numClipPoints, clipPoints[pingPong],
 							   &numClipPoints, clipPoints[!pingPong],
-							   normals[i], dists[i], 0.5 );
-		pingPong ^= 1;
+							   normals[i], dists[i], 0.5 ) ) {
+			pingPong ^= 1;
+		}
 		if ( numClipPoints == 0 ) {
 			break;
 		}

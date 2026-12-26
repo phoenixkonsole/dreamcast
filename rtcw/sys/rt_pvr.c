@@ -166,7 +166,9 @@ void RTB_BeginFrame( void ) {
 #define LAST 0x8000
 #define MAXSTRIP 6144
 static unsigned short strip[MAXSTRIP];
-static int has( const unsigned short *t, int a, int b ) {       /* the third corner, if a and b are corners */
+extern int rt_sameTriangles;
+static int stripsOf, stripsNow;
+static inline int has( const unsigned short *t, int a, int b ) {       /* the third corner, if a and b are corners */
 	if ( t[0] == a ) { return t[1] == b ? t[2] : t[2] == b ? t[1] : -1; }
 	if ( t[1] == a ) { return t[0] == b ? t[2] : t[2] == b ? t[0] : -1; }
 	if ( t[2] == a ) { return t[0] == b ? t[1] : t[1] == b ? t[0] : -1; }
@@ -233,13 +235,20 @@ static void packHeader( uint32_t *o, const rtState_t *s ) {
 void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned short *idx, int count ) {
 	int i, n, fresh;
 	while ( count > MAXSTRIP ) {
+		stripsOf = 0;
 		RTB_Triangles( s, v, idx, MAXSTRIP );
+		stripsOf = 0;
 		idx += MAXSTRIP;
 		count -= MAXSTRIP;
 	}
 	fresh = s->list != lastList || memcmp( s, &last, sizeof( *s ) );
 	triangles += count / 3;
-	n = strips( idx, count );
+	if ( rt_sameTriangles && stripsOf == count ) {
+		n = stripsNow;
+	} else {
+		n = stripsNow = strips( idx, count );
+		stripsOf = count;
+	}
 	if ( s->list == RT_LIST_OPAQUE ) {
 		if ( fresh ) {
 			pvr_poly_hdr_t *h = (pvr_poly_hdr_t *)pvr_dr_target( dr ), tmp;
@@ -317,6 +326,14 @@ void RTB_EndFrame( void ) {
 	if ( ++frames % 120 == 0 ) {
 		printf( "[RT] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free\n", frames,
 				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), RTB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024 );
+		{
+			extern int rt_piecesRead, rt_piecesMs;
+			static uint64_t was;
+			uint64_t t = timer_us_gettime64();
+			printf( "[RT] %d ms from picture to picture; %d animation pieces read in %d ms\n", (int)( ( t - was ) / 120000 ), rt_piecesRead, rt_piecesMs );
+			was = t;
+			rt_piecesRead = rt_piecesMs = 0;
+		}
 		busy = 0;
 		dropped = 0;
 	}

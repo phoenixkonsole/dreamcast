@@ -89,7 +89,7 @@ static int totalrv, totalrt, totalv, totalt;    //----(SA)
 /* The movements as rtcw/tools/convert.py packs them: blocks of 16 pictures. In a block every
  * channel (13 bit fixed point sizes, then five angles per bone) has a byte with its step (bits 0-2:
  * 0 constant, 1-5 every 16th ... every value) and shift, a 16 bit base and 8 bit values.
- * R_CalcBones needs four pictures at the same time: the one not used for longest makes room. */
+ * R_CalcBones needs four pictures of a figure at the same time: the one not used for longest makes room. */
 #define MDS_PLACES 9
 typedef struct {
 	const mdsHeader_t *header;
@@ -97,12 +97,16 @@ typedef struct {
 	mdsFrame_t frame;
 	mdsBoneFrameCompressed_t more[MDS_MAX_BONES];
 } mdsSlot_t;
-static mdsSlot_t mdsSlots[8];
+#define MDS_SLOTS 24        // the surfaces of several figures take turns
+static mdsSlot_t mdsSlots[MDS_SLOTS];
 #define MDS_FILES 32
 #define MDS_BLOCKS 128
 #define MDS_MEMORY ( 128 * 1024 )
 #define SLOW_BLOCKS 512
-#define SLOW_MEMORY ( 768 * 1024 )
+#define SLOW_MEMORY ( 1024 * 1024 )
+#define MDS_AHEAD ( 32 * 1024 )
+#define CHUNK ( 16 * 1024 )
+#define CHUNK_MORE 4096      // the largest piece that may begin at the end of a chunk
 static struct { const void *header; void *archive; int offset; } mdsFiles[MDS_FILES];
 typedef struct { int file, offset, at, size; } mdsBlock_t;
 typedef struct { mdsBlock_t *blocks; int most, memory, count, next; } mdsRing_t;
@@ -169,10 +173,35 @@ static int R_RingAdd( mdsRing_t *r, int file, int offset, int size ) {
 	r->next = end;
 	return at;
 }
+int rt_piecesRead, rt_piecesMs;      /* for the log: read from the disc in the game */
+/* Models with moving points have thousands of small pieces: they come in chunks from the disc to the
+ * memory of the graphics chip, and one by one from there. The key of a chunk is a negative offset. */
+static const void *R_ChunkPiece( int file, int offset, int size ) {
+	int number = offset / CHUNK, in = offset % CHUNK, at;
+	mdsBlock_t *b = R_RingFind( &slowRing, file, -1 - number );
+	byte *to;
+	if ( !b ) {
+		to = mdsPieces + R_RingAdd( &mdsRing, -1, 0, CHUNK + CHUNK_MORE );
+		mdsRing.count--;        // only on the way
+		mdsRing.next = to - mdsPieces;
+		if ( !FS_ReadStored( mdsFiles[file].archive, mdsFiles[file].offset + number * CHUNK, to, CHUNK + CHUNK_MORE ) ) {
+			return NULL;        // the end of the archive
+		}
+		rt_piecesRead++;
+		at = R_RingAdd( &slowRing, file, -1 - number, CHUNK + CHUNK_MORE );
+		RT_SlowWrite( slowPieces + at, to, CHUNK + CHUNK_MORE );
+	} else {
+		at = b->at;
+	}
+	to = mdsPieces + R_RingAdd( &mdsRing, file, offset, size );
+	RT_SlowRead( to, slowPieces + at + in, size );
+	return to;
+}
 /* It stays there until as many others as fit have been read. */
-const void *R_Piece( int file, int offset, int size ) {
+static const void *R_ReadPiece( int file, int offset, int size ) {
 	mdsBlock_t *b = R_RingFind( &mdsRing, file, offset );
 	byte *to;
+	int start;
 	if ( b ) {
 		return mdsPieces + b->at;
 	}
@@ -184,19 +213,54 @@ const void *R_Piece( int file, int offset, int size ) {
 		RT_SlowRead( to, slowPieces + b->at, size );
 		return to;
 	}
+	start = ri.Milliseconds();
 	if ( !FS_ReadStored( mdsFiles[file].archive, mdsFiles[file].offset + offset, to, size ) ) {
 		ri.Error( ERR_DROP, "R_Piece: read error" );
 	}
+	start = ri.Milliseconds() - start;
+	rt_piecesRead++;
+	rt_piecesMs += start;
 	if ( slowPieces ) {
 		RT_SlowWrite( slowPieces + R_RingAdd( &slowRing, file, offset, size ), to, size );
 	}
 	return to;
 }
+/* for the models with moving points */
+const void *R_Piece( int file, int offset, int size ) {
+	const void *p;
+	if ( slowPieces && file >= 0 && file < mdsFileCount && offset >= 0 && !( offset & 3 ) && size <= CHUNK_MORE
+		 && !R_RingFind( &mdsRing, file, offset ) && ( p = R_ChunkPiece( file, offset, size ) ) ) {
+		return p;
+	}
+	return R_ReadPiece( file, offset, size );
+}
 static const byte *R_MDSBlock( const mdsHeader_t *header, int num ) {
 	const int *table = (const int *)( (const byte *)header + header->ofsFrames );
 	int i;
 	for ( i = 0; i < mdsFileCount && mdsFiles[i].header != header; i++ ) { }
-	return R_Piece( i, table[num], table[num + 1] - table[num] );
+	/* From the disc comes what follows in the movement, too: the way there takes longer than to read it. */
+	if ( i < mdsFileCount && slowPieces && !R_RingFind( &mdsRing, i, table[num] ) && !R_RingFind( &slowRing, i, table[num] ) ) {
+		int last = num + 1, blocks = ( header->numFrames + 15 ) >> 4, at, k;
+		while ( last < blocks && last < num + 6 && table[last + 1] - table[num] <= MDS_AHEAD && !R_RingFind( &slowRing, i, table[last] ) ) {
+			last++;
+		}
+		if ( last > num + 1 ) {
+			at = R_RingAdd( &mdsRing, i, table[num], table[last] - table[num] );
+			if ( !FS_ReadStored( mdsFiles[i].archive, mdsFiles[i].offset + table[num], mdsPieces + at, table[last] - table[num] ) ) {
+				ri.Error( ERR_DROP, "R_MDSBlock: read error" );
+			}
+			rt_piecesRead++;
+			for ( k = last - 1; k >= num; k-- ) {
+				int size = table[k + 1] - table[k];
+				RT_SlowWrite( slowPieces + R_RingAdd( &slowRing, i, table[k], size ), mdsPieces + at + table[k] - table[num], size );
+			}
+			/* only the first stays here */
+			mdsRing.blocks[mdsRing.count - 1].size = ( table[num + 1] - table[num] + 3 ) & ~3;
+			mdsRing.next = at + mdsRing.blocks[mdsRing.count - 1].size;
+			return mdsPieces + at;
+		}
+	}
+	return R_ReadPiece( i, table[num], table[num + 1] - table[num] );
 }
 static mdsFrame_t *R_MDSFrame( const mdsHeader_t *header, int num ) {
 	static int now;
@@ -215,7 +279,7 @@ static mdsFrame_t *R_MDSFrame( const mdsHeader_t *header, int num ) {
 								 num * ( sizeof( mdsFrame_t ) + ( header->numBones - 1 ) * sizeof( mdsBoneFrameCompressed_t ) ) );
 	}
 	now++;
-	for ( i = 0; i < 8; i++ ) {
+	for ( i = 0; i < MDS_SLOTS; i++ ) {
 		if ( mdsSlots[i].header == header && mdsSlots[i].num == num ) {
 			mdsSlots[i].used = now;
 			return &mdsSlots[i].frame;
@@ -1223,8 +1287,12 @@ void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList,
 		}
 	}
 
-	// backup the final bones
-	memcpy( oldBones, bones, sizeof( bones[0] ) * header->numBones );
+	// backup the final bones: only the new ones have changed
+	for ( i = 0; i < header->numBones; i++ ) {
+		if ( newBones[i] ) {
+			oldBones[i] = bones[i];
+		}
+	}
 }
 
 #ifdef DBG_PROFILE_BONES
