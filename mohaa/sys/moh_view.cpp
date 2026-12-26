@@ -56,21 +56,8 @@ bool thingSeen(int number, Vec at, float radius) {
     return seen(things[me][number], {at.x - r, at.y - r, at.z}, {at.x + r, at.y + r, at.z + r});
 }
 
-// Nodes and then leafs of the tree: a bit for every player from whom they were hidden. What was seen
-// lately is looked at only now and then.
-uint8_t *blindTo;
-unsigned walks;                         // through the tree, so far
-bool looksAt(int n) { return blindTo && (blindTo[n] >> me & 1 || !((n + (walks >> 2)) & 3)); }
-bool blind(int n, bool yes) {
-    if (yes) blindTo[n] |= 1 << me; else blindTo[n] &= ~(1 << me);
-    return yes;
-}
-
 void world(const Map &map, Vec eye) {
     vec3_t at = {eye.x, eye.y, eye.z};
-    if (playCount > 1 && !blindTo) blindTo = static_cast<uint8_t *>(calloc(cm.numNodes + cm.numLeafs, 1));
-    ++walks;
-    const bool hides = drawHides();
     int cluster = CM_LeafCluster(CM_PointLeafnum(at));
     visibleClusters[me] = cluster < 0 || !cm.vised ? nullptr : CM_ClusterPVS(cluster);
     if (drawAgain(cluster)) return;
@@ -81,20 +68,12 @@ void world(const Map &map, Vec eye) {
         int n = stack[--depth].node, sides = stack[depth].sides;
         if (n >= 0) {
             if ((sides = drawBoxSides(map.nodes[n].low, map.nodes[n].high, sides)) < 0) continue;
-            int far = 0;
-            if (hides) {                         // what is near comes first and hides the rest
-                const NodeBox &b = map.nodes[n];
-                if (looksAt(n) && blind(n, drawHidden({float(b.low[0]), float(b.low[1]), float(b.low[2])}, {float(b.high[0]), float(b.high[1]), float(b.high[2])}))) continue;
-                const cplane_t *p = cm.nodes[n].plane;
-                far = DotProduct(at, p->normal) >= p->dist;
-            }
-            if (depth < 126) { stack[depth++] = {cm.nodes[n].children[far], sides}; stack[depth++] = {cm.nodes[n].children[!far], sides}; }
+            if (depth < 126) { stack[depth++] = {cm.nodes[n].children[0], sides}; stack[depth++] = {cm.nodes[n].children[1], sides}; }
             continue;
         }
         const cLeaf_t &leaf = cm.leafs[-1 - n];
         const LeafBox &box = map.leafs[-1 - n];
         if (!sees(leaf.cluster, me) || (sides = drawBoxSides(box.low, box.high, sides)) < 0) continue;
-        if (hides && looksAt(cm.numNodes - 1 - n) && blind(cm.numNodes - 1 - n, drawHidden({float(box.low[0]), float(box.low[1]), float(box.low[2])}, {float(box.high[0]), float(box.high[1]), float(box.high[2])}))) continue;
         for (int i = 0; i < leaf.numLeafSurfaces; ++i) drawSurface(cm.leafsurfaces[leaf.firstLeafSurface + i], sides);
         for (int i = 0; i < leaf.numLeafTerrains; ++i) {
             const cTerrain_t *t = cm.leafterrains[leaf.firstLeafTerrain + i];
@@ -239,8 +218,6 @@ void entities(const Map &map, float part) {
         float radius = VectorLength(box) * (turn[0] || turn[1] || turn[2] ? 1 : 0.5f);
         if (!e->r.bmodel) radius = fmaxf(radius, e->tiki->radius * e->s.scale) + 24;
         if (!drawBallInside(middle, radius)) continue;
-        const Vec all{radius, radius, radius};
-        if (drawHidden(middle - all, middle + all)) continue;
         AnglesToAxis(turn, axis);
         const Vec a[3] = {vec(axis[0]), vec(axis[1]), vec(axis[2])};
         if (e->r.bmodel) { drawMover(e->s.modelindex, a, vec(at)); continue; }
@@ -339,7 +316,7 @@ void drawHands(const Map &map, const playerState_t *ps, const Camera &c, Vec swa
     Vec at = c.eye - a[0] * (eyes.origin[0] - sway.x) - a[1] * (eyes.origin[1] - sway.y) - a[2] * (eyes.origin[2] - sway.z);
     float light[3];
     map.lightAt(c.eye, light);
-    figure(map, e, hands.tiki, p, hidden, a, at, e->s.scale, light, true, 1, playCount > 2 && DRAW_USES(4));
+    figure(map, e, hands.tiki, p, hidden, a, at, e->s.scale, light, true, 1);
 }
 }
 
@@ -401,7 +378,7 @@ float passed;
 void layers(int view, const Vec camera[3], Vec eye) { effectsDraw(view, camera, eye, view ? 0 : passed); hudDraw(view); }
 }
 
-static float kickBacks[kPlayers][3] = {{1, 12, 25}, {1, 12, 25}, {1, 12, 25}, {1, 12, 25}};     // part per second, at least and at most in degrees
+static float kickBacks[kPlayers][3] = {{1, 12, 25}, {1, 12, 25}};     // part per second, at least and at most in degrees
 
 void viewKick(int player, const char *const *a, int n) {
     float *kickBack = kickBacks[player], *kick = playKick[player];
@@ -456,7 +433,7 @@ static void viewOf(const Map &map, float part, float seconds) {
     eyes = c.eye;
     if (turns[me] >= asked[me]) turns[me] = 0;
     asking = 0;
-    looks = playCount > 2 ? 4 : playCount > 1 ? 6 : 8;
+    looks = playCount > 1 ? 6 : 8;
 #ifdef MOH_COMPARE
     uint64_t t[4] = {compareClock()};
     world(map, c.eye);

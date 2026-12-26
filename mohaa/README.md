@@ -74,7 +74,7 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 ## Spearhead: mehrere Spieler an einer Konsole
 
 Aus der freien Mehrspieler-Demo von Spearhead: die Karten Malta und
-Druckkammern für zwei bis vier Spieler mit geteiltem Bild. Jeder gegen jeden,
+Druckkammern für zwei Spieler mit geteiltem Bild. Jeder gegen jeden,
 Teams, auf Druckkammern auch Tauziehen („Tug of War“). Bots gibt es nicht.
 
 ```sh
@@ -97,8 +97,8 @@ einem Ordner ihres Namens (`-` statt `/`). `# Karte Spielart Spieler` als erste
 Zeile von `walk.txt` wählt für Testdiscs aus. Auf dem PC:
 
 ```sh
-MOH_PLAYERS=4 build/mohaa/host/mohgame 3000 +set dedicated 1 +set com_target_game 1 +set com_target_demo 1 \
-    +set g_gametype 5 +set sv_maxclients 4 +set fs_basepath out/spearhead +map obj/mp_druckkammern_tow
+MOH_PLAYERS=2 build/mohaa/host/mohgame 3000 +set dedicated 1 +set com_target_game 1 +set com_target_demo 1 \
+    +set g_gametype 5 +set sv_maxclients 2 +set fs_basepath out/spearhead +map obj/mp_druckkammern_tow
 ```
 
 Damit die Karten in 16 MB passen, ist für sie manches anders als bei der Mission:
@@ -109,30 +109,25 @@ Damit die Karten in 16 MB passen, ist für sie manches anders als bei der Missio
   der Russen fehlen, denn nur deren Figuren bekämen sie.
 - Der Film am Rundenende von Druckkammern mit den Offizieren fehlt.
 - Reicht der Platz für die Eckpunkte nicht oder braucht ein Bild länger als
-  48 ms, rückt der Nebel näher.
+  32 ms, rückt der Nebel näher.
+- Hat sich eine Kamera kaum bewegt, zeigt jedes zweite Bild die Wände des
+  vorigen noch einmal (`drawAgain`). Sie sind mit Rand gesammelt, damit nichts fehlt.
 
-So wird mit mehreren Spielern Zeit gespart:
+`EXTRA=-DMOH_COMPARE=1` schaltet das alle 16 Bilder ab und wieder an und druckt
+beide Zeiten. So sind sie vergleichbar, zwei Läufe sind es nicht: Druckkammern
+18,3 ms ohne und 17,4 ms mit, Malta 19,3 und 18,7 ms. Verdeckte Wände mit einem
+groben Tiefenbild wegzulassen kostete zu zweit mehr, als es sparte.
 
-- **Liste zweimal benutzen** (`drawAgain`): Hat sich eine Kamera kaum bewegt,
-  zeigt jedes zweite Bild die Wände des vorigen. Sie sind mit Rand gesammelt.
-- **Verdecktes weglassen** (`moh_hide.cpp`): Große nahe Wände kommen in ein
-  grobes Tiefenbild von 80 x 56 Zellen; was dahinter liegt, fällt weg. Das
-  kostet selbst Zeit, darum probiert jede Ansicht aus, ob es sich lohnt: auf
-  Malta oft, in den offenen Hallen von Druckkammern selten.
-- **Einfachere Waffen in den Händen** ab drei Spielern (`PARTY` in `figures.py`),
-  und Flächen unter zwei Punkten fallen weg.
-
-`EXTRA=-DMOH_COMPARE=23` schaltet das alle 16 Bilder ab und wieder an und druckt
-beide Zeiten: So sind sie vergleichbar, zwei Läufe sind es nicht. Vier Spieler:
-Druckkammern 42 bis 47 ms ohne, 31 bis 33 ms mit; Malta 28 bis 31 und 22 bis 23 ms.
-
-Flycast 2.7, vier Spieler, die von selbst umhergehen und schießen:
+Flycast 2.7, zwei Spieler, die von selbst umhergehen und schießen (`: run` in `walk.txt`):
 
 | | Malta | Druckkammern |
 |---|---:|---:|
 | Laden | 7,0 s | 9,3 s |
-| Bilder je Sekunde | 23 bis 29 | 22 bis 27 |
-| Speicher frei | 3,0 MB | 0,9 MB |
+| Bilder je Sekunde | 30 | 30, höchstens 4 von 300 zu spät |
+| Speicher frei | 3,3 MB | 1,3 MB |
+
+Mehr als zwei Spieler sind nicht vorgesehen: Zu viert waren es etwa 24 und 17
+Bilder je Sekunde.
 
 Noch niemand hat eine ganze Runde mit Menschen gespielt oder den Ton angehört.
 

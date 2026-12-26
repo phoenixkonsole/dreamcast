@@ -7,15 +7,15 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 ### New: Jedi Outcast and Jedi Academy
 
 - Star Wars Jedi Knight II: Jedi Outcast and Star Wars Jedi Knight: Jedi Academy, each from the free PC demo, which the creator downloads (70 and 196 MB). One level and two levels
-- **Split screen for up to four players**, together or against each other, each with a controller, a view and displays of their own. L and START on another controller joins in the middle of a game
-- **Slow with four players:** about 5 to 8 frames per second in Flycast. No saved games. Nobody has played a level to its end yet or checked the sound by ear
+- **Split screen for two players**, together or against each other, each with a controller, a view and displays of their own. L and START on the second controller joins in the middle of a game
+- **Slow:** in Flycast about 13 frames per second alone, mostly 7 to 13 with two players, 5 to 6 in fights on Tatooine. No saved games. Nobody has played a level to its end yet or checked the sound by ear
 - The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it
 
 ### New: Medal of Honor: Spearhead
 
 - The maps Malta and Druckkammern from the free PC demo for several players, which the creator downloads (149 MB)
-- **Split screen for two to four players:** every one for himself, in teams, or Tug of War. Each has a controller, a view, a menu and displays of their own
-- With four players 23 to 29 pictures per second on Malta and 22 to 27 on Druckkammern in Flycast. When there is too much to draw, the fog comes nearer
+- **Split screen for two players:** every one for himself, in teams, or Tug of War. Each has a controller, a view, a menu and displays of their own
+- About 30 pictures per second in Flycast, on Druckkammern a few late ones where much is in sight. When there is too much to draw, the fog comes nearer
 - No bots. One figure for each side, without the weapons of the British and Russians. Nobody has played a whole round with others yet or checked the sound by ear
 
 ### Medal of Honor: Allied Assault
@@ -48,7 +48,10 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 ### Redline Atlas
 
 - A road book with 24 events, traffic, police, and patrols in which you are the police
-- Besides tracks and cars it takes horizons, sounds and music from your copy or demo of Need for Speed II, II SE, III or High Stakes for the PC. Tested with files of a demo of the third game; music and the other games only with test files of our own
+- Cars drive by engine, gears, driven axles and tyres, so each of the three handles differently
+- In English and German, with a menu for options, a flight of the camera around the car before the start, and wind turbines, a balloon and a ship along our own tracks
+- Besides tracks and cars it takes horizons, sounds, music, speech, cockpits, pictures, moving objects and films from your copy or demo of Need for Speed II, II SE, III or High Stakes for the PC. Speech is in English, films need FFmpeg on your computer
+- Tested with files of a demo of the third game; music, films, moving objects and the other games only with test files of our own
 
 ### Please note
 
@@ -65,15 +68,15 @@ Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf ander
 ### Neu: Jedi Outcast und Jedi Academy
 
 - Star Wars Jedi Knight II: Jedi Outcast und Star Wars Jedi Knight: Jedi Academy, jeweils aus der kostenlosen PC-Demo, die der Creator lädt (70 und 196 MB). Ein Level und zwei Level
-- **Geteilter Bildschirm für bis zu vier Spieler**, zusammen oder gegeneinander, jeder mit Controller, eigener Ansicht und eigenen Anzeigen. L und START auf einem weiteren Controller steigt mitten im Spiel ein
-- **Langsam zu viert:** in Flycast etwa 5 bis 8 Bilder pro Sekunde. Kein Speichern. Noch hat niemand einen Level bis zum Ende gespielt oder den Ton angehört
+- **Geteilter Bildschirm für zwei Spieler**, zusammen oder gegeneinander, jeder mit Controller, eigener Ansicht und eigenen Anzeigen. L und START auf dem zweiten Controller steigt mitten im Spiel ein
+- **Langsam:** in Flycast allein etwa 13 Bilder pro Sekunde, zu zweit meist 7 bis 13, in Gefechten auf Tatooine 5 bis 6. Kein Speichern. Noch hat niemand einen Level bis zum Ende gespielt oder den Ton angehört
 - Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie annimmst
 
 ### Neu: Medal of Honor: Spearhead
 
 - Die Karten Malta und Druckkammern aus der kostenlosen PC-Demo für mehrere Spieler, die der Creator lädt (149 MB)
-- **Geteilter Bildschirm für zwei bis vier Spieler:** jeder gegen jeden, in Teams oder als Tauziehen. Jeder hat Controller, Ansicht, Menü und Anzeigen für sich
-- Zu viert in Flycast 23 bis 29 Bilder pro Sekunde auf Malta und 22 bis 27 auf Druckkammern. Ist zu viel zu zeichnen, rückt der Nebel näher
+- **Geteilter Bildschirm für zwei Spieler:** jeder gegen jeden, in Teams oder als Tauziehen. Jeder hat Controller, Ansicht, Menü und Anzeigen für sich
+- In Flycast etwa 30 Bilder pro Sekunde, auf Druckkammern vereinzelt langsamer, wo viel zu sehen ist. Ist zu viel zu zeichnen, rückt der Nebel näher
 - Keine Bots. Eine Figur je Seite, ohne die Waffen der Briten und Russen. Noch hat niemand eine ganze Runde mit anderen gespielt oder den Ton angehört
 
 ### Medal of Honor: Allied Assault
@@ -106,7 +109,10 @@ Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf ander
 ### Redline Atlas
 
 - Ein Road Book mit 24 Prüfungen, Verkehr, Polizei und Streifen, in denen du die Polizei bist
-- Übernimmt außer Strecken und Autos auch Himmel, Klänge und Musik aus deiner Kopie oder Demo von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Mit Dateien einer Demo des dritten Teils getestet, Musik und die anderen Teile nur mit eigenen Testdateien
+- Autos fahren nach Motor, Gängen, angetriebenen Achsen und Reifen, jedes der drei verhält sich anders
+- Auf Deutsch und Englisch, mit Optionen im Menü, einer Kamerafahrt ums Auto vor dem Start sowie Windrädern, Ballon und Schiff an den eigenen Strecken
+- Übernimmt außer Strecken und Autos auch Himmel, Klänge, Musik, Sprache, Cockpits, Bilder, bewegte Objekte und Filme aus deiner Kopie oder Demo von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Die Sprache ist Englisch, Filme brauchen FFmpeg auf deinem PC
+- Mit Dateien einer Demo des dritten Teils getestet; Musik, Filme, bewegte Objekte und die anderen Teile nur mit eigenen Testdateien
 
 ### Bitte beachten
 

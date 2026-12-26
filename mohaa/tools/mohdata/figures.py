@@ -14,8 +14,6 @@ SKIP = ('models/fx/', 'models/emitters/', 'models/human/hands/hand_')
 KEEP = (('/heads/', 190), ('models/human/hands/', 330), ('models/human/', 430), ('models/player/', 900), ('models/weapons/', 480),
         ('models/vehicles/', 900), ('models/statweapons/mg42', 480), ('models/statweapons/', 850), ('', 0.45))
 COARSE = 0.33       # part of the vertices that stays in the distance
-# several players: what everybody holds is always drawn so. Scopes and thin barrels need more
-PARTY = (('models/human/hands/', 0.6), ('/g43/', 1), ('/kar98sniper/', 0.8), ('/mp44/', 0.8), ('/p38/', 0.8), ('/panzerschreck/', 0.8), ('models/weapons/', 0.6))
 SCALE = 32
 
 
@@ -64,7 +62,7 @@ def level(data, want):
     return out
 
 
-def build(files, log, textures, strips, party=False):
+def build(files, log, textures, strips):
     """sections FMSH, FSRF, FVRT, FXTR, FIDX, FMAT"""
     table = normal_table()
     meshes, surfaces, verts, extras, indexes = [], [], [], [], []
@@ -79,8 +77,7 @@ def build(files, log, textures, strips, party=False):
         reach = max((abs(v) for m in parts for p in m[2] for w in p[2] for v in w[2:]), default=0)
         coarser = next(k for k in range(8) if reach * SCALE < 32700 << k)        # a submarine is longer than 16 bits
         unit = SCALE / (1 << coarser)
-        part = next((keep for name, keep in PARTY if party and name in path), COARSE)
-        for (name, index, points), (_, coarse, _) in zip(level(data, fine), level(data, fine * part)):
+        for (name, index, points), (_, coarse, _) in zip(level(data, fine), level(data, fine * COARSE)):
             before += len(points)
             used = np.unique(index)
             far = set(np.unique(coarse).tolist())

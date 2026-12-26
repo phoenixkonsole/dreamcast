@@ -6,7 +6,7 @@
 //   d-pad left   use               d-pad right next weapon, held: reload
 //   START        menu
 //
-// With games.txt on the disc (tools/mohdata/make.py) up to four players at one console
+// With games.txt on the disc (tools/mohdata/make.py) two players at one console
 // play against each other: a menu asks for map, kind of game and players first. Lines
 // "map <folder> <title>", "kind <g_gametype> <title>", "set <variable> <value>".
 //
@@ -254,7 +254,7 @@ void chooseGame() {
                 Com_sprintf(line, sizeof(line), "%-46s", va("%s", line));
                 bfont_draw_str(vram_s + 640 * (330 + i * 28) + 44, 640, true, line);
             }
-            bfont_draw_str(vram_s + 640 * 424 + 44, 640, true, "START: play    more players: plug in controllers");
+            bfont_draw_str(vram_s + 640 * 424 + 44, 640, true, "START: play    two players: plug in a controller");
         }
         thd_sleep(20);
     }

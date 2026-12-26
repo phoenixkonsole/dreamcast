@@ -277,8 +277,7 @@ void JK_Steps( void ) {
 			Sys_QueEvent( 0, SE_KEY, a, qtrue, 0, NULL );
 			up = a;
 			break;
-		} else if ( sscanf( cmd, "pad %d %d %d %d", &a, &b, &x, &y ) >= 2 && a >= 0 && a < 4 ) {
-			extern jkPad_t jk_padTest[4];
+		} else if ( sscanf( cmd, "pad %d %d %d %d", &a, &b, &x, &y ) >= 2 && a >= 0 && a < JK_PADS ) {
 			jk_padTest[a].present = 1;
 			jk_padTest[a].buttons = b;
 			jk_padTest[a].x = x;

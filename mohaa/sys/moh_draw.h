@@ -6,7 +6,7 @@ struct Camera { Vec eye; float yaw, pitch, roll, fov; };        // degrees, as i
 struct DrawStats { int part[4]; unsigned waited, held; int surfaces, models, movers, figures, vertices, dropped, far; };
 extern DrawStats drawStats;
 // "EXTRA=-DMOH_COMPARE=1" switches one of these off and on again every 16 pictures and prints what a picture takes both ways:
-// 1 hidden walls, 2 tiny surfaces, 4 coarse weapons in the hands, 8 fog by speed, 16 the same surfaces twice
+// 1 the same surfaces twice
 #ifdef MOH_COMPARE
 extern bool compareOff;
 extern unsigned compareTime[4];         // world, entities, hands, handing over
@@ -35,9 +35,6 @@ void drawBegin(const Map &map, const Camera &camera);
 constexpr int kAllSides = 31;
 int drawBoxSides(const int16_t *low, const int16_t *high, int sides);
 bool drawBallInside(Vec at, float radius);
-// Several players: behind walls that were already handed over with drawSurface. So the near ones should come first.
-bool drawHides();                        // this view looks for them now: only where it is worth the time
-bool drawHidden(Vec low, Vec high);
 float drawSize(Vec at, float radius);            // of a ball on the screen, in points
 // Several players: every other picture of a view may show the surfaces and models of the last one again, as long as
 // it has hardly moved. They were collected with a margin, so nothing is missing at the sides. drawAgain, right after
