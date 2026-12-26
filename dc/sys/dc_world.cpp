@@ -1914,30 +1914,73 @@ __attribute__( ( optimize( "O2" ) ) ) void SetupJoints( const idRenderEntityLoca
 		skinJoints = (SkinJoint *)Mem_Alloc16( maxSkinJoints * sizeof( SkinJoint ) );
 	}
 	skinJointsOf = modelMatrixes;
+	// a column of the joint gives a column of the result with one instruction
+	mat_load( &modelMatrix );
 	for ( int i = 0; i < p.numJoints; i++ ) {
 		const float *j = p.joints[i].ToFloatPtr();
-		SkinJoint &to = skinJoints[i];
-		for ( int row = 0; row < 3; row++ ) {
-			const float x = modelMatrix[0][row], y = modelMatrix[1][row], z = modelMatrix[2][row];
-			for ( int k = 0; k < 4; k++ ) {
-				to.screen[row][k] = x * j[k] + y * j[4 + k] + z * j[8 + k];
-			}
-			to.screen[row][3] += modelMatrix[3][row];
-		}
-		for ( int l = 0; l < lights.num; l++ ) {
-			const float x = lights.dir[l].x * ( 1.0f / 127.0f ), y = lights.dir[l].y * ( 1.0f / 127.0f ), z = lights.dir[l].z * ( 1.0f / 127.0f );
-			for ( int k = 0; k < 3; k++ ) {
-				to.light[l][k] = x * j[k] + y * j[4 + k] + z * j[8 + k];
-			}
-			to.light[l][3] = 0.0f;
+		float *to = skinJoints[i].screen[0];
+		for ( int k = 0; k < 4; k++, j++, to++ ) {
+			register float x __asm__( "fr0" ) = j[0];
+			register float y __asm__( "fr1" ) = j[4];
+			register float z __asm__( "fr2" ) = j[8];
+			register float w __asm__( "fr3" ) = k == 3 ? 1.0f : 0.0f;
+			__asm__ __volatile__( "ftrv xmtrx, fv0" : "+f" ( x ), "+f" ( y ), "+f" ( z ), "+f" ( w ) );
+			to[0] = x;
+			to[4] = y;
+			to[8] = z;
 		}
 	}
+	if ( !lights.num ) {
+		return;
+	}
+	matrix_t m __attribute__( ( aligned( 8 ) ) );
+	memset( &m, 0, sizeof( m ) );
+	for ( int l = 0; l < lights.num; l++ ) {
+		m[0][l] = lights.dir[l].x * ( 1.0f / 127.0f );
+		m[1][l] = lights.dir[l].y * ( 1.0f / 127.0f );
+		m[2][l] = lights.dir[l].z * ( 1.0f / 127.0f );
+	}
+	mat_load( &m );
+	for ( int i = 0; i < p.numJoints; i++ ) {
+		const float *j = p.joints[i].ToFloatPtr();
+		float *to = skinJoints[i].light[0];
+		for ( int k = 0; k < 3; k++, j++, to++ ) {
+			register float x __asm__( "fr0" ) = j[0];
+			register float y __asm__( "fr1" ) = j[4];
+			register float z __asm__( "fr2" ) = j[8];
+			register float w __asm__( "fr3" ) = 0.0f;
+			__asm__ __volatile__( "ftrv xmtrx, fv0" : "+f" ( x ), "+f" ( y ), "+f" ( z ), "+f" ( w ) );
+			to[0] = x;
+			to[4] = y;
+			to[8] = z;
+			to[12] = w;
+		}
+		to[0] = to[4] = to[8] = to[12] = 0.0f;
+	}
+	mat_load( &modelMatrix );
 }
 
 // sum += the next four floats at p times the vector in fr0 to fr3
 #define ADD_ROW( sum, p ) \
 	__asm__ __volatile__( "fmov.s @%1+, fr4\n\tfmov.s @%1+, fr5\n\tfmov.s @%1+, fr6\n\tfmov.s @%1+, fr7\n\tfipr fv0, fv4\n\tfadd fr7, %0" \
 		: "+f" ( sum ), "+r" ( p ) : "f" ( x_ ), "f" ( y_ ), "f" ( z_ ), "f" ( w_ ) : "fr4", "fr5", "fr6", "fr7" )
+
+// XMTRX from the rows at p, for ftrv. The last one is not used with three.
+ID_INLINE void LoadRows3( const float *p ) {
+	__asm__ __volatile__( "frchg\n\t"
+		"fmov.s @%0+, fr0\n\tfmov.s @%0+, fr4\n\tfmov.s @%0+, fr8\n\tfmov.s @%0+, fr12\n\t"
+		"fmov.s @%0+, fr1\n\tfmov.s @%0+, fr5\n\tfmov.s @%0+, fr9\n\tfmov.s @%0+, fr13\n\t"
+		"fmov.s @%0+, fr2\n\tfmov.s @%0+, fr6\n\tfmov.s @%0+, fr10\n\tfmov.s @%0+, fr14\n\t"
+		"frchg" : "+r" ( p ) : : "memory" );
+}
+ID_INLINE void LoadRows4( const float *p ) {
+	__asm__ __volatile__( "frchg\n\t"
+		"fmov.s @%0+, fr0\n\tfmov.s @%0+, fr4\n\tfmov.s @%0+, fr8\n\tfmov.s @%0+, fr12\n\t"
+		"fmov.s @%0+, fr1\n\tfmov.s @%0+, fr5\n\tfmov.s @%0+, fr9\n\tfmov.s @%0+, fr13\n\t"
+		"fmov.s @%0+, fr2\n\tfmov.s @%0+, fr6\n\tfmov.s @%0+, fr10\n\tfmov.s @%0+, fr14\n\t"
+		"fmov.s @%0+, fr3\n\tfmov.s @%0+, fr7\n\tfmov.s @%0+, fr11\n\tfmov.s @%0+, fr15\n\t"
+		"frchg" : "+r" ( p ) : : "memory" );
+}
 
 ID_INLINE float RootInv( float x ) {		// 1 / sqrt( x )
 	__asm__( "fsrra %0" : "+f" ( x ) );
@@ -2168,67 +2211,108 @@ void DrawFigures( void ) {
 	figures.num = figures.numCorners = 0;
 }
 
+// Positions on the screen into work[]. Half of all vertices have one weight,
+// mostly the same joint as the one before: one instruction for those.
+__attribute__( ( optimize( "O2" ) ) ) void SkinPositions( const short *v, const short *w, int n, float scale, float &nearest, float &farthest ) {
+	const SkinJoint *joints = skinJoints;
+	// the weights are 1/65535, positions times scale
+	const float one = 1.0f / ( 65535.0f * scale );
+	float low = 1e30f, high = -1e30f;
+	int loaded = -1;
+	float *o = &work[0].x;
+	for ( ; n > 0; n--, v += 6, o += sizeof( Out ) / 4 ) {
+		int num = ( (const byte *)v )[7];
+		__builtin_prefetch( (const byte *)w + 64 );
+		float x, y, z;
+		if ( num == 1 ) {
+			register float x_ __asm__( "fr0" ) = (float)w[0];
+			register float y_ __asm__( "fr1" ) = (float)w[1];
+			register float z_ __asm__( "fr2" ) = (float)w[2];
+			register float w_ __asm__( "fr3" ) = (float)(int)(unsigned short)w[3] * one;
+			const int joint = (unsigned short)w[4];
+			if ( joint != loaded ) {
+				loaded = joint;
+				LoadRows3( joints[joint].screen[0] );
+			}
+			w += 6;
+			__asm__ __volatile__( "ftrv xmtrx, fv0" : "+f" ( x_ ), "+f" ( y_ ), "+f" ( z_ ), "+f" ( w_ ) );
+			x = x_;
+			y = y_;
+			z = z_;
+		} else {
+			x = y = z = 0.0f;
+			for ( ; num > 0; num--, w += 6 ) {
+				register float x_ __asm__( "fr0" ) = (float)w[0];
+				register float y_ __asm__( "fr1" ) = (float)w[1];
+				register float z_ __asm__( "fr2" ) = (float)w[2];
+				register float w_ __asm__( "fr3" ) = (float)(int)(unsigned short)w[3] * one;
+				const float *m = joints[(unsigned short)w[4]].screen[0];
+				ADD_ROW( x, m );
+				ADD_ROW( y, m );
+				ADD_ROW( z, m );
+			}
+		}
+		z *= scale;
+		o[0] = x * scale;
+		o[1] = y * scale;
+		o[2] = z;
+		low = z < low ? z : low;
+		high = z > high ? z : high;
+	}
+	nearest = low;
+	farthest = high;
+}
+
+// the angles to the lights into normals[]
+__attribute__( ( optimize( "O2" ) ) ) void SkinAngles( const short *v, int n ) {
+	const SkinJoint *joints = skinJoints;
+	int loaded = -1;
+	float *to = normals[0];
+	for ( ; n > 0; n--, v += 6, to += 4 ) {
+		const signed char *normal = (const signed char *)( v + 2 );
+		const int joint = (unsigned short)v[4];
+		if ( joint != loaded ) {
+			loaded = joint;
+			LoadRows4( joints[joint].light[0] );
+		}
+		register float x_ __asm__( "fr0" ) = (float)normal[0];
+		register float y_ __asm__( "fr1" ) = (float)normal[1];
+		register float z_ __asm__( "fr2" ) = (float)normal[2];
+		register float w_ __asm__( "fr3" ) = 0.0f;
+		__asm__ __volatile__( "ftrv xmtrx, fv0" : "+f" ( x_ ), "+f" ( y_ ), "+f" ( z_ ), "+f" ( w_ ) );
+		to[0] = x_;
+		to[1] = y_;
+		to[2] = z_;
+		to[3] = w_;
+	}
+}
+
 __attribute__( ( optimize( "O2" ) ) ) void DrawSkinChunk( const byte *blob, const SkinChunk &c, const idRenderEntityLocal *e, bool bright ) {
 	TIME_PART( PART_SKIN );
 	const short *v = (const short *)( blob + c.verts );		// SkinVertex
-	const short *w = (const short *)( blob + c.weights );	// SkinWeight
 	const int n = Min( (int)c.numVerts, MAX_CHUNK_VERTS );
 	SetupJoints( e );
-	const SkinJoint *joints = skinJoints;
-	// the weights are 1/65535, positions times c.scale
-	const float scale = c.scale, one = 1.0f / ( 65535.0f * scale ), texel = 1.0f / 1024.0f;
-	float nearest = 1e30f, farthest = -1e30f;
-	Out *o = work;
-	for ( int i = 0; i < n; i++, o++ ) {
-		float x = 0.0f, y = 0.0f, z = 0.0f;
-		const float s = (float)*v++, t = (float)*v++;
-		const signed char *normal = (const signed char *)v;
-		int num = (byte)normal[3];
-		v += 2;
-		const int joint = (unsigned short)*v;
-		v += 2;
-		for ( ; num > 0; num-- ) {
-			register float x_ __asm__( "fr0" ) = (float)*w++;
-			register float y_ __asm__( "fr1" ) = (float)*w++;
-			register float z_ __asm__( "fr2" ) = (float)*w++;
-			register float w_ __asm__( "fr3" ) = (float)(int)(unsigned short)*w++ * one;
-			const float *m = joints[(unsigned short)*w].screen[0];
-			w += 2;
-			ADD_ROW( x, m );
-			ADD_ROW( y, m );
-			ADD_ROW( z, m );
-		}
-		z *= scale;
-		o->x = x * scale;
-		o->y = y * scale;
-		o->w = z;
-		o->u = s * texel;
-		o->v = t * texel;
-		nearest = z < nearest ? z : nearest;
-		farthest = z > farthest ? z : farthest;
-		if ( !bright ) {
-			register float x_ __asm__( "fr0" ) = (float)normal[0];
-			register float y_ __asm__( "fr1" ) = (float)normal[1];
-			register float z_ __asm__( "fr2" ) = (float)normal[2];
-			register float w_ __asm__( "fr3" ) = 0.0f;
-			const float *m = joints[joint].light[0];
-			float *to = normals[i];
-			for ( int l = lights.num; l > 0; l-- ) {
-				float d = 0.0f;
-				ADD_ROW( d, m );
-				*to++ = d;
-			}
-		} else {
-			o->color = brightColor;
-		}
-	}
+	float nearest, farthest;
+	SkinPositions( v, (const short *)( blob + c.weights ), n, c.scale, nearest, farthest );
 	statTris += c.numTris;
 	if ( farthest < NEAR_Z ) {
+		mat_load( &modelMatrix );
 		return;				// behind the viewer
+	}
+	const float texel = 1.0f / 1024.0f;
+	for ( int i = 0; i < n; i++ ) {
+		work[i].u = (float)v[i * 6] * texel;
+		work[i].v = (float)v[i * 6 + 1] * texel;
 	}
 	bool clip = nearest < NEAR_Z;
 	int relief = -1;
-	if ( !bright ) {
+	if ( bright ) {
+		for ( int i = 0; i < n; i++ ) {
+			work[i].color = brightColor;
+		}
+		mat_load( &modelMatrix );
+	} else {
+		SkinAngles( v, n );
 		relief = clip ? -1 : ReliefLight( blob, c, nearest );
 		if ( relief >= 0 ) {
 			const idVec3 color = lights.color[relief];

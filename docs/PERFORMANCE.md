@@ -1313,3 +1313,24 @@ Meldungen auf der seriellen Schnittstelle: KOS wartet auf jedes Zeichen, auch oh
 Kabel. Bis zur ersten Karte sind es 30 KB, bei 115.200 Baud gerechnet 2,7 s, je Wechsel
 3 KB oder 0,3 s. Flycast bildet das Warten nicht ab. Geschrieben wird jetzt nur
 noch mit `SERIAL.TXT` auf der Disc, in Mess-Builds und nach einem Absturz.
+
+## Figuren: ein Matrixbefehl für Punkte mit einem Gelenk
+
+54 % der Punkte aller Figuren der Demo hängen an nur einem Gelenk, bei 87 % davon ist
+es dasselbe wie beim vorigen. `SkinPositions` lädt dessen Matrix nach XMTRX und
+rechnet den Punkt mit einem `ftrv` statt mit drei Zeilen. Die Winkel zu den Lichtern
+kommen in einem zweiten Lauf (`SkinAngles`), auch dort ein Befehl für alle vier.
+`SetupJoints` rechnet die Matrizen der Gelenke spaltenweise genauso.
+
+Verglichen mit der alten Rechnung im selben Programm: 1,1 Mio. Punkte, kein
+Unterschied. `demo_mc_underground`, zwei Zombies direkt vor dem Spieler, Mess-Build
+in Flycast, je 60 Bilder:
+
+| | vorher | nachher |
+|---|---|---|
+| Figuren zeichnen, pro Bild | 7,2–8,5 ms | 6,6–7,6 ms |
+| am Ende, beide Zombies nah | 8,1–8,2 ms | 6,9–7,1 ms |
+
+Die Kollisionsabfragen machen hier noch rund 6 % aus. Vorausladen der Gewichte
+(`pref`) ist eingebaut, der Nutzen zeigt sich erst auf echter Hardware: Flycast
+bildet den Cache nicht ab.
