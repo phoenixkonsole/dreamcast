@@ -69,6 +69,35 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 | Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
 | START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Neustart |
 
+## Mehrere Spieler an einer Konsole (in Arbeit, für Spearhead)
+
+Bis zu vier Spieler spielen mit geteiltem Bild gegeneinander, Ziel ist die
+Mehrspieler-Demo von Spearhead (Malta, Druckkammern). Ihre Daten liest der
+Konverter **noch nicht**, der Creator bietet sie deshalb nicht an. Das Programm
+selbst ist fertig zum Testen: Liegt `games.txt` auf der Disc, fragt es nach
+Karte, Spielart und Spielerzahl.
+
+```
+map m3l3 Testkarte
+kind 1 Free for all
+set timelimit 10
+```
+
+Jede Karte liegt mit `briefing.565`, `map.dat`, `map.tex` und `sounds.dat` in
+einem Ordner ihres Namens. `# Karte Spielart Spieler` als erste Zeile von
+`walk.txt` wählt für Testdiscs aus. Auf dem PC:
+
+```sh
+MOH_PLAYERS=4 build/mohaa/host/mohgame 3000 +set dedicated 1 +set g_gametype 1 \
+    +set sv_maxclients 4 +set fs_basepath DATEN +map m3l3
+```
+
+Geprüft in Flycast mit 2, 3 und 4 Spielern, aber nur auf der
+Einzelspielerkarte `m3l3` mit angepassten Daten (ohne Missionsskript, mit der
+US-Figur für beide Seiten) und 144 statt 288 KB für die Bewegungen
+(`EXTRA=-DMOH_ANIM_ROOM=144`), sonst reicht der Speicher dort nicht. Zwei
+Spieler hatten dabei 24 bis 25 Bilder je Sekunde, vier etwa 12.
+
 ## Messwerte
 
 Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.

@@ -2,6 +2,7 @@
 //   mohgame FRAMES [+set name value ...] +map m3l3
 // MOH_PLAYERS=4: so many players against each other (g_gametype above 0, sv_maxclients 4).
 // MOH_SIDE=allies: all of them on this side, for data without figures of the other one.
+#include <initializer_list>
 #include "../../engine/mohaa/code/qcommon/q_shared.h"
 #include "../../engine/mohaa/code/qcommon/qcommon.h"
 #include "../../engine/mohaa/code/server/server.h"
@@ -14,6 +15,8 @@
 #include "../../engine/mohaa/code/tiki/tiki_cache.h"
 #include <unistd.h>
 extern "C" void MOH_Profile(const char *file);
+
+static bool matchOver;      // like moh_dc.cpp: a limit is reached, there is no second map in memory
 
 int main(int argc, char **argv) {
     static char line[MAX_STRING_CHARS];
@@ -30,6 +33,8 @@ int main(int argc, char **argv) {
     NET_Init();
     for (int i = 0; i < frames; ++i) {
         Com_Frame();
+        if (!i && players > 1) for (const char *name : {"gamemap", "map", "restart"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { matchOver = true; }); }
+        if (matchOver) { printf("[moh] the match is over at frame %d\n", i); break; }
         if (i > 2 && sv.state == SS_DEAD) { printf("[moh] Error: the server stopped at frame %d\n", i); fflush(stdout); _exit(1); }
         if (i == 2) for (int n = 0; n < players; ++n) printf("[moh] player joined: %d\n", playJoin());
         if (players > 1 && i > 20) {

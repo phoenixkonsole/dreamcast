@@ -22,6 +22,8 @@ constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers 
 constexpr int kHeaders = 1500, kMoreHeaders = 700, kLayers = 1500;     // parts of it: headers, and vertices kept for effects and displays
 constexpr float kCoarseModel = 60;      // points on the screen: smaller models get the coarse picture
 constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
+constexpr float kLightmapFarSmall = 500;    // the same for a quarter of the screen
+constexpr int kLayersSmall = 700;       // what a small view has at least for effects and displays
 
 constexpr float kBehind = 32768;
 // On the screen, z = 1/w. In front of the near plane: position times w, and w - kBehind.
@@ -363,7 +365,8 @@ const Point *project(const Map &map, Visible &v, const Surface &s) {
 
 bool lightmapped(const Surface &s, const Point *p) {
     if (s.page < 0) return false;
-    for (int i = 0; i < s.verts; ++i) if (p[i].z > 1 / kLightmapFar || p[i].z <= 0) return true;
+    const float least = 1 / (viewCount > 2 ? kLightmapFarSmall : kLightmapFar);
+    for (int i = 0; i < s.verts; ++i) if (p[i].z > least || p[i].z <= 0) return true;
     return false;
 }
 
@@ -804,7 +807,8 @@ void mark(unsigned number) {
 void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over)(), void (*handOver)()) {
     const Map &map = *scene;
     closeView();
-    const int layerRoom = kLayers / viewCount, share = (kVertexBuffer / 32 - kHeaders - kMoreHeaders * (viewCount - 1) - kLayers) / viewCount;
+    const int layerRoom = viewCount > 2 ? kLayersSmall : kLayers / viewCount;
+    const int share = (kVertexBuffer / 32 - kHeaders - kMoreHeaders * (viewCount - 1)) / viewCount - layerRoom;
     for (int i = 0; i < viewCount; ++i) { views[i].budget = share; views[i].forLight = 0; }
     drawStats.surfaces = visibleCount;
     drawStats.models = modelCount;

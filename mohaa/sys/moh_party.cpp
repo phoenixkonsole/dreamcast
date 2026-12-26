@@ -83,7 +83,12 @@ void partyMessage(int player, const char *text, bool special) {
     memmove(p.lines, p.lines + 1, sizeof(p.lines) - sizeof(p.lines[0]));
     auto &l = p.lines[kLines - 1];
     int n = 0;
-    for (; *text && n < int(sizeof(l.text)) - 1; ++text) if (uint8_t(*text) >= ' ') l.text[n++] = *text;
+    while (*text && n < int(sizeof(l.text)) - 1) {
+        if (!strncmp(text, "Player ", 7) && text[7] >= '1' && text[7] <= '0' + kPlayers) { l.text[n++] = 'P'; text += 7; }      // as in the band
+        else if (!strncmp(text, "'s' ", 4)) { l.text[n++] = '\''; text += 2; if (n < int(sizeof(l.text)) - 1) l.text[n++] = 's'; ++text; }
+        else if (uint8_t(*text) >= ' ') l.text[n++] = *text++;
+        else ++text;
+    }
     l.text[n] = 0;
     l.time = svs.time;
     l.special = special;
