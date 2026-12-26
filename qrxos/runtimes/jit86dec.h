@@ -1,6 +1,6 @@
 /* 80386 instructions for jit86.h: what they are, how long, which flags they read and write */
-enum { J_BAD, J_NOP, J_MOV, J_MOVX, J_ALU, J_TEST, J_LEA, J_INC, J_PUSH, J_POP, J_SH, J_IMUL, J_MUL, J_DIV, J_NOT, J_NEG, J_XCHG, J_CDQ, J_CWDE,
-       J_BSWAP, J_SHD, J_SETCC, J_CMOV, J_EXEC, J_FPM, J_FPR, J_FSW, J_SAHF, J_LEAVE, J_PUSHA, J_POPA,
+enum { J_BAD, J_NOP, J_BT, J_MOV, J_MOVX, J_ALU, J_TEST, J_LEA, J_INC, J_PUSH, J_POP, J_SH, J_IMUL, J_MUL, J_DIV, J_NOT, J_NEG, J_XCHG, J_CDQ, J_CWDE,
+       J_BSWAP, J_SHD, J_SETCC, J_CMOV, J_EXEC, J_FPM, J_FPR, J_FSW, J_SAHF, J_FTOL, J_LEAVE, J_PUSHA, J_POPA,
        J_JCC, J_LOOP, J_JMP, J_CALL, J_RET, J_JMPR, J_CALLR };          /* from J_JCC on: the end of a block */
 #define J_NONE 0xFF
 #define JF_C 1u                         /* the carry; the other arithmetic flags */
@@ -23,7 +23,10 @@ typedef struct {
     uint8_t dir, imm, sx, len, fr, fw;  /* dir: reg is the destination; imm: the source is `val` */
     uint32_t disp, val, eip;
     const uint8_t *dp, *ip;             /* where `disp` and `val` were read from, if they have 4 bytes; then their places in the instruction */
+    uint8_t xop;                        /* the first byte of a floating point instruction */
     uint8_t dpos, ipos, soft;           /* soft: 1 val, 2 disp are words the program changes, see jit86.h */
+    uint8_t pass;                       /* it leaves the flags or some of them: reads them only when somebody wants them later */
+    uint8_t ib;                         /* ipos is the place of a single byte, the last one */
     j86_fn fn;
 } j86_op;
 static const uint8_t *j86_modrm(const uint8_t *p, j86_op *o)
@@ -51,8 +54,9 @@ static void j86_flagsof(j86_op *o)
     case J_ALU: o->fw = JF_ALL; if (o->alu == 2 || o->alu == 3) o->fr = JF_C; break;
     case J_TEST: case J_NEG: case J_IMUL: case J_MUL: o->fw = JF_ALL; break;
     case J_INC: o->fw = JF_R; break;
-    case J_SH: if (o->alu < 4 || !o->imm) o->fr = JF_ALL; o->fw = o->alu >= 4 && o->imm ? JF_ALL : 0; break;
-    case J_SHD: if (o->imm) o->fw = JF_ALL; else o->fr = JF_ALL; break;
+    case J_SH: if (o->alu < 4 || !o->imm) o->pass = 1; if (o->alu == 2 || o->alu == 3) o->fr = JF_C; o->fw = o->alu >= 4 && o->imm ? JF_ALL : 0; break;
+    case J_BT: o->fw = JF_C; o->pass = 1; break;
+    case J_SHD: if (o->imm) o->fw = JF_ALL; else o->pass = 1; break;
     case J_SETCC: case J_CMOV: case J_JCC: o->fr = ccf[o->cc >> 1]; break;
     case J_SAHF: o->fr = JF_R; o->fw = JF_C; break;
     case J_BAD: o->fr = JF_ALL; break;
@@ -129,7 +133,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
     case 0xC0: case 0xC1: case 0xD0 ... 0xD3:
         p = j86_modrm(p, o); o->k = J_SH; o->alu = o->reg; if (!(op & 1)) o->z = 0;
         if (op < 0xD0) { o->imm = 1; o->val = *p++ & 31; } else if (op < 0xD2) { o->imm = 1; o->val = 1; }
-        if (o->rm == J_NONE) goto exec;
+        if (o->rm == J_NONE && (o->alu < 4 || (o->imm && !o->val))) goto exec;
         if (o->imm && !o->val) o->k = J_NOP;
         break;
     case 0xC2: case 0xC3: if (z != 2) goto bad; o->k = J_RET; if (op == 0xC2) { o->val = ld16(p); p += 2; } break;
@@ -141,7 +145,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
     case 0xD8 ... 0xDF: {
         int f = 1;
         p = j86_modrm(p, o);
-        n = o->reg; o->alu = (uint8_t)n;
+        n = o->reg; o->alu = (uint8_t)n; o->xop = op;
         if (o->rm == J_NONE) {
             switch (op) {
             case 0xD8: o->fn = j86f_d8; break;
@@ -202,7 +206,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
             o->k = o->imm && !o->val ? J_NOP : J_SHD;
             break;
         case 0xA3: case 0xAB: case 0xB3: case 0xBB: case 0xB0: case 0xB1: case 0xC0: case 0xC1: case 0xBC: case 0xBD: p = j86_modrm(p, o); goto exec;
-        case 0xBA: p = j86_modrm(p, o) + 1; goto exec;
+        case 0xBA: p = j86_modrm(p, o) + 1; if (z != 2 || o->reg != 4) goto exec; o->k = J_BT; o->imm = 1; o->val = p[-1]; break;
         case 0x10 ... 0x17: case 0x28 ... 0x2D: case 0x50 ... 0x6F: case 0x74 ... 0x76: case 0x7E: case 0x7F: case 0xD1 ... 0xEF: case 0xF1 ... 0xFE:
             p = j86_modrm(p, o); exec_fr = 0; goto exec;
         case 0x2E: case 0x2F: p = j86_modrm(p, o); goto exec;
@@ -216,6 +220,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
     if (o->len > 15) goto bad;
     if (o->dp) o->dpos = (uint8_t)(o->dp - start);
     if (o->ip && o->imm) o->ipos = (uint8_t)(o->ip - start);
+    else if (o->imm && ((!o->z && (o->k == J_ALU || o->k == J_MOV || o->k == J_TEST)) || (o->z == 2 && o->k == J_ALU && !o->ip))) { o->ib = 1; o->ipos = (uint8_t)(o->len - 1); }
     j86_flagsof(o);
     return;
 exec:

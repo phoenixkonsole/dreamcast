@@ -26,7 +26,7 @@ int main(void)
     {   /* tests and special discs: commands run at the start */
         FILE *a = fopen("/cd/Startup", "r");
         char l[256];
-        if (a) { while (fgets(l, sizeof l, a)) if (l[0] > ' ' && l[0] != ';') { l[strcspn(l, "\r\n")] = 0; if (!strcmp(l, "debug")) input_debug = 1; else terminal_open(l); } fclose(a); }
+        if (a) { while (fgets(l, sizeof l, a)) if (l[0] > ' ' && l[0] != ';') { l[strcspn(l, "\r\n")] = 0; if (!strcmp(l, "debug")) input_debug = hg_debug = 1, proc_watch(); else if (!strncmp(l, "profile ", 8)) proc_profile(atoi(l + 8)); else terminal_open(l); } fclose(a); }
     }
     for (;;) {
         uint32_t t0 = qrx_ms(), d;

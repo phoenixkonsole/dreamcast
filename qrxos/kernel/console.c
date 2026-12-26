@@ -52,7 +52,7 @@ void qcon_clear(QConsole *c)
     mark(c, 0, c->rows);
     mutex_unlock(&c->lock);
 }
-static void blank(QConsole *c, int from, int to) { for (; from < to; from++) c->cell[from] = BLANK(c); }
+static void blank(QConsole *c, int from, int to) { if (to > c->cols * c->rows) to = c->cols * c->rows; for (; from < to; from++) c->cell[from] = BLANK(c); }
 static void scroll(QConsole *c, int n)                  /* n > 0: up */
 {
     int w = c->cols, a = c->sy0, b = c->sy1, k = n < 0 ? -n : n;
@@ -146,7 +146,7 @@ static void putch(QConsole *c, int ch)
         return;
     }
     if (c->esc == 2) {
-        if (ch >= '0' && ch <= '9') { if (!c->npar) c->npar = 1; c->par[c->npar - 1] = c->par[c->npar - 1] * 10 + ch - '0'; return; }
+        if (ch >= '0' && ch <= '9') { if (!c->npar) c->npar = 1; if (c->par[c->npar - 1] < 1000) c->par[c->npar - 1] = c->par[c->npar - 1] * 10 + ch - '0'; return; }
         if (ch == ';') { if (!c->npar) c->npar = 1; if (c->npar < 8) c->npar++; return; }
         if (ch == '?' || ch == '>') { c->priv = 1; return; }
         if (ch < 0x40) return;
@@ -366,6 +366,15 @@ static int con_event(QWin *w, const QEvent *e)
     }
     return 1;
 }
+int terminal_gives(void)
+{
+    int i, n = 0;
+    if (!video_whole()) return 0;
+    qrx_lock();
+    for (i = 0; i < 12; i++) if (cons[i] && cons[i]->win && cons[i]->win->bm.pix) { free(cons[i]->win->bm.pix); cons[i]->win->bm.pix = NULL; n++; }
+    qrx_unlock();
+    return n;
+}
 void terminal_tick(void)
 {
     static uint32_t last;
@@ -379,7 +388,10 @@ void terminal_tick(void)
         if (c->lazy == 2 && !c->win) { if (con_open(c)) c->lazy = 0; else c->lazy = 3; }
         if (!c->win) continue;
         if (blink && c->win->active) { c->blink ^= 1; c->dirty[c->cy] = 1; }
-        draw(c);
+        qrx_lock();
+        if (!c->win->bm.pix && !video_whole() && qwin_new_backing(c->win)) paint_all(c);
+        if (c->win->bm.pix) draw(c);
+        qrx_unlock();
     }
 }
 

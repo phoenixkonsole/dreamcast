@@ -24,6 +24,9 @@ static int drop_pictures(qwin *w)
     return n;
 }
 int qw_flat_give(size_t n);             /* flat_dc.h */
+/* a window larger than the screen shows the part that fits */
+static int fit_w(const qwnd *t) { return t->cw > QRX_SCREEN_W ? QRX_SCREEN_W : t->cw; }
+static int fit_h(const qwnd *t, int mbh) { return t->ch + mbh > QRX_SCREEN_H ? QRX_SCREEN_H : t->ch + mbh; }
 static void dc_create(qwin *w, qwnd *t)
 {
     int again = 1;
@@ -39,13 +42,19 @@ retry:
         b->q = qwin_open(0, 0, t->fs_w, t->fs_h, title, QWF_FULLSCREEN | QWF_NOBACKING);
     } else {
         b->mbh = user_menubar_height(w, t);
+        if (popup && t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H) t->x = t->y = 0; else
         if (t->x < 0 || t->x + t->cw > QRX_SCREEN_W) t->x = t->cw < QRX_SCREEN_W ? (QRX_SCREEN_W - t->cw) / 2 : 0;
+        if (popup && t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H) {} else
         if (t->y < 0 || t->y + t->ch > QRX_SCREEN_H - 40) t->y = t->ch < QRX_SCREEN_H - 90 ? (QRX_SCREEN_H - 40 - t->ch) / 2 : 24 + b->mbh;
+        if (t->cw >= QRX_SCREEN_W && t->ch >= QRX_SCREEN_H && !b->mbh && (popup || (t->x <= 0 && t->y <= 0))) {      /* it covers the screen: the picture in video memory alone will do */
+            t->x = t->y = 0;
+            b->q = qwin_open(0, 0, QRX_SCREEN_W, QRX_SCREEN_H, title, QWF_FULLSCREEN | QWF_NOBACKING);
+        } else
         b->q = qwin_open(popup ? t->x : t->x > 4 ? t->x - 4 : 0, popup ? t->y - b->mbh : t->y - b->mbh > 24 ? t->y - b->mbh - 24 : 0,
-                         t->cw, t->ch + b->mbh, title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
+                         fit_w(t), fit_h(t, b->mbh), title, t->cls && t->cls->name[0] == '#' && t->cls->name[4] == '6' ? QWF_POPUP : popup && t->cw == QRX_SCREEN_W && t->ch == QRX_SCREEN_H ? QWF_FULLSCREEN : popup || t->cw + 2 > QRX_SCREEN_W ? QWF_BORDERLESS : 0);
     }
     if (!b->q && again == 1 && (again = 2, drop_pictures(w))) goto retry;
-    if (!b->q && again && (again = 0, qw_flat_give((t->cw + 40u) * (t->ch + b->mbh + 40u) * 2u))) goto retry;
+    if (!b->q && again && (again = 0, x86_pack_room((t->cw + 40u) * (t->ch + b->mbh + 40u) * 2u) || qw_flat_give((t->cw + 40u) * (t->ch + b->mbh + 40u) * 2u))) goto retry;
     if (!b->q) { uint32_t f, a, v; qrx_meminfo(&f, &a, &v); free(b); qw_log(w, "no memory for a window of %dx%d (%lu KB free, %lu KB of video memory)", t->cw, t->ch, (unsigned long)f / 1024, (unsigned long)v / 1024); return; }
     b->q->icon = 0x3B82F6;
     b->q->user = b;
@@ -70,8 +79,8 @@ static void dc_present(qwin *w, qwnd *t)
     if (!b || !t->surf.pix) return;
     if (!b->own) {
         mbh = user_menubar_height(w, t);
-        if (mbh != b->mbh || t->cw != b->q->w - b->q->bl - b->q->br || t->ch + mbh != b->q->h - b->q->bt - b->q->bb) {
-            if (!qwin_resize(b->q, t->cw, t->ch + mbh)) return;
+        if (mbh != b->mbh || fit_w(t) != b->q->w - b->q->bl - b->q->br || fit_h(t, mbh) != b->q->h - b->q->bt - b->q->bb) {
+            if (!qwin_resize(b->q, fit_w(t), fit_h(t, mbh))) return;
             b->mbh = mbh; b->full = 1;
         }
         if (mbh && b->full) {
@@ -131,9 +140,22 @@ static int dc_present_frame(qwin *w, qwnd *t, uint32_t guest, int pitch, int sw,
     static uint32_t row[1280];
     bew *b = t->be;
     int y;
-    (void)pal;
-    if (!b || (bpp != 16 && bpp != 32) || sw > 1280) return 0;
+    if (!b || (bpp != 8 && bpp != 16 && bpp != 32) || sw > 1280) return 0;
+    if (bpp == 8 && (!pal || (w->cpu.flat && pitch - sw < 64))) return 0;       /* dc_present8 takes it as it lies there */
     if (!b->own) { if (sw > t->cw) sw = t->cw; if (sh > t->ch) sh = t->ch; }
+    if (bpp == 8 && sw > 0) {                                   /* some rows at a time: often there is no room for a copy of it all */
+        uint16_t p[256];
+        int n = (int)sizeof row / sw, i;
+        for (i = 0; i < 256; i++) p[i] = QRX_HEX(pal[i]);
+        for (y = 0; y < sh; y += n) {
+            if (n > sh - y) n = sh - y;
+            for (i = 0; i < n; i++) x86_read_mem(&w->cpu, guest + (uint32_t)(y + i) * (uint32_t)pitch, (uint8_t *)row + i * sw, (uint32_t)sw);
+            qwin_blit8(b->q, b->q->bl, b->q->bt + b->mbh + y, (uint8_t *)row, sw, p, sw, n);
+        }
+        t->frame_direct = 1;
+        frame_only(t);
+        return 1;
+    }
     for (y = 0; y < sh; y++) {
         x86_read_mem(&w->cpu, guest + (uint32_t)y * (uint32_t)pitch, row, (uint32_t)sw * (uint32_t)bpp / 8u);
         if (bpp == 16) qwin_blit16(b->q, b->q->bl, b->q->bt + b->mbh + y, (uint16_t *)row, sw, sw, 1);
