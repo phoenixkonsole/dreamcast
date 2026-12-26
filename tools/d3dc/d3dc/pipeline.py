@@ -6,6 +6,7 @@ import json
 import os
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import replace
 
 import numpy as np
@@ -211,6 +212,24 @@ def cancellable(executor, results):
         yield from results
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
+
+
+def pooled(work, jobs: list, workers: int = 3):
+    """work(job) for all of them in processes of their own. The large maps of
+    the full version need a lot of memory: if the system ends a process, the
+    rest is done one after the other."""
+    done = 0
+    for n in (min(workers, os.cpu_count() or 1), 1):
+        try:
+            with ProcessPoolExecutor(max_workers=n) as ex:
+                for result in cancellable(ex, ex.map(work, jobs[done:])):
+                    done += 1
+                    yield result
+            return
+        except BrokenProcessPool:
+            if n == 1:
+                raise MemoryError("a process of the converter was ended, probably there is too little memory") from None
+            print("Achtung: zu wenig Speicher, es geht mit einem Prozess weiter")
 
 
 def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,

@@ -8,6 +8,7 @@
 #include "dc_world.h"
 #include "dc_vmu.h"
 #include "dc_input.h"
+#include "dc_crash.h"
 #include <arch/arch.h>
 #include <cstring>
 #include <cmath>
@@ -520,7 +521,7 @@ void DC_MenuFrame() {
     (pc ? pcInput : input)(pad.buttons);
     if (!paused) angle = fmodf(angle+(pc ? 0.0007f : 0.013f),6.283185f);
     if (page == Preview) angle += pad.x * 0.0007f;
-    pvr_wait_ready();
+    DC_WaitGraphics();
     pvr_set_presort_mode(false);
     DC_BenchDraw();
     pvr_scene_begin();

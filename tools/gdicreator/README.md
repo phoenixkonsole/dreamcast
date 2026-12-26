@@ -60,6 +60,13 @@ python tools/gdicreator/gdicreator.py --get-demo FOLDER
 python tools/gdicreator/gdicreator.py FOLDER OUTPUT --gdi
 ```
 
+### If something goes wrong
+
+`doom3dc-log.txt` in the output folder says what the program did and which game
+files it found. If the game stops on the console, it shows a blue screen: please
+send a photo of it. START + down + X + Y held for a second shows it for a
+picture that hangs.
+
 ### Command line and source code
 
 ```sh
@@ -75,7 +82,7 @@ are built by `.github/workflows/gdicreator.yml`.
 ### Descent 3
 
 "Make a Descent 3 disc (free demo)" makes a disc with [Descent 3](../../docs/DESCENT3.md) from the output folder and
-formats above. It downloads the demo for Linux (45 MB) from [Loki's server](https://updates.lokigames.com/loki_demos/)
+formats above. It downloads the demo for Linux (45 MB) from [Loki's server](https://updates.lokigames.com/loki_demos/) or, if that fails, [dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/)
 to the output folder, checks its SHA-256 and converts it, which takes less than a minute. Nothing in the
 installer is run. The images contain data of the game and are only for yourself.
 
@@ -145,6 +152,9 @@ After changes in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Choose the folder with `tdm_base01.pk4` instead. The list then shows the
 missions from its folder `fms`. **Add mission …** adds more of them: pick the
 `.pk4` files, for example from [thedarkmod.com](https://www.thedarkmod.com/missions/).
+No game yet? **Download The Dark Mod (free) …** (`--get-tdm FOLDER`) fetches
+version 2.0, 2.4 GB, from the servers of its own installer after you accept
+its licence. If it breaks off, start it again: finished files stay.
 The game folder stays as it is. Every selected mission makes an image of its
 own, in about five minutes.
 
@@ -220,6 +230,13 @@ python tools/gdicreator/gdicreator.py --get-demo ORDNER
 python tools/gdicreator/gdicreator.py ORDNER ZIEL --gdi
 ```
 
+### Wenn etwas schiefgeht
+
+In `doom3dc-log.txt` im Zielordner steht, was das Programm getan und welche
+Spieldateien es gefunden hat. Bleibt das Spiel auf der Konsole stehen, zeigt es
+einen blauen Bildschirm: Bitte ein Foto davon schicken. Hängt nur das Bild,
+START + unten + X + Y eine Sekunde halten.
+
 ### Kommandozeile und Quelltext
 
 ```sh
@@ -236,7 +253,8 @@ Programme baut `.github/workflows/gdicreator.yml`.
 
 „Descent-3-Disc erstellen (kostenlose Demo)“ macht mit Zielordner und Ausgabe von oben eine Disc mit
 [Descent 3](../../docs/DESCENT3.md). Der Creator lädt die Demo für Linux (45 MB) von
-[Lokis Server](https://updates.lokigames.com/loki_demos/) in den Zielordner, prüft ihre SHA-256 und wandelt sie in
+[Lokis Server](https://updates.lokigames.com/loki_demos/), ersatzweise von
+[dotsrc.org](https://mirrors.dotsrc.org/lokigames/updates/loki_demos/), in den Zielordner, prüft ihre SHA-256 und wandelt sie in
 weniger als einer Minute um. Aus dem Installer wird nichts ausgeführt. Die Images enthalten Daten des Spiels und sind nur für dich.
 
 ```sh
@@ -307,7 +325,10 @@ Nach Änderungen in `qrxos/`: `make -C qrxos disc && qrxos/tools/creator.sh`.
 Stattdessen den Ordner mit `tdm_base01.pk4` wählen. Die Liste zeigt dann die
 Missionen aus dessen Ordner `fms`. **Mission hinzufügen …** nimmt weitere auf:
 einfach die `.pk4`-Dateien auswählen, zum Beispiel von
-[thedarkmod.com](https://www.thedarkmod.com/missions/). Der Spielordner bleibt
+[thedarkmod.com](https://www.thedarkmod.com/missions/). Noch kein Spiel? **The Dark Mod
+herunterladen (kostenlos) …** (`--get-tdm ORDNER`) holt Version 2.0, 2,4 GB, von
+den Servern des eigenen Installers, sobald du die Lizenz angenommen hast. Bricht
+es ab, einfach neu starten: Fertige Dateien bleiben. Der Spielordner bleibt
 unverändert. Jede gewählte Mission bekommt ein eigenes Image, das dauert jeweils
 etwa fünf Minuten.
 

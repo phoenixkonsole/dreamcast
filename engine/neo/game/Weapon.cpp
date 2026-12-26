@@ -1848,6 +1848,18 @@ void idWeapon::AlertMonsters( void ) {
 	idEntity *ent;
 	idVec3 end = muzzleFlash.origin + muzzleFlash.axis * muzzleFlash.target;
 
+#ifdef ID_DREAMCAST_PORT
+	// A character in the light has to be posed for every trace. 15 traces a
+	// second, in turns along the middle and beside it, wake monsters as well.
+	if ( gameLocal.framenum & 3 ) {
+		return;
+	}
+	if ( gameLocal.framenum & 4 ) {
+		end += muzzleFlash.axis * muzzleFlash.right * idMath::Sin16( MS2SEC( gameLocal.time ) * 31.34f );
+		end += muzzleFlash.axis * muzzleFlash.up * idMath::Sin16( MS2SEC( gameLocal.time ) * 12.17f );
+	}
+#endif
+
 	gameLocal.clip.TracePoint( tr, muzzleFlash.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
 	if ( g_debugWeapon.GetBool() ) {
 		gameRenderWorld->DebugLine( colorYellow, muzzleFlash.origin, end, 0 );
@@ -1864,6 +1876,7 @@ void idWeapon::AlertMonsters( void ) {
 		}
 	}
 
+#ifndef ID_DREAMCAST_PORT
 	// jitter the trace to try to catch cases where a trace down the center doesn't hit the monster
 	end += muzzleFlash.axis * muzzleFlash.right * idMath::Sin16( MS2SEC( gameLocal.time ) * 31.34f );
 	end += muzzleFlash.axis * muzzleFlash.up * idMath::Sin16( MS2SEC( gameLocal.time ) * 12.17f );
@@ -1882,6 +1895,7 @@ void idWeapon::AlertMonsters( void ) {
 			ent->ProcessEvent( &EV_Touch, owner, &tr );
 		}
 	}
+#endif
 }
 
 /*

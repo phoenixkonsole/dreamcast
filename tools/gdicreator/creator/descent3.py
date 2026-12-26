@@ -52,7 +52,8 @@ DEMO = "descent3-demo.run"
 DEMO_SIZE = 45118289
 DEMO_SHA256 = "9304dff200a062bb5bd1fa69517b5cc6c19db0a63c06b2084f05c98c9eca786c"
 DEMO_ARCHIVE = 5873             # where the .tar.gz starts
-DEMO_SOURCES = ("https://updates.lokigames.com/loki_demos/" + DEMO,)
+DEMO_SOURCES = ("https://updates.lokigames.com/loki_demos/" + DEMO,
+                "https://mirrors.dotsrc.org/lokigames/updates/loki_demos/" + DEMO)
 DEMO_INSIDE = "data/demos/descent3_demo/"
 
 

@@ -90,6 +90,15 @@ CXX_STD   := -std=gnu++11
 ifdef PROFILE
 D3_FLAGS  += -DDC_PROFILE
 endif
+# make CRASHTEST=20000: stops after 20 s, to look at the screen of sys/dc_crash.cpp
+ifdef CRASHTEST
+D3_FLAGS  += -DDC_CRASHTEST=$(CRASHTEST)
+endif
+# make ALIGN=1 BUILD=../build/align: finds what only the real console refuses, see sys/dc_align.cpp
+ifdef ALIGN
+D3_FLAGS  += -DDC_ALIGN -fsanitize=alignment
+ALIGN_WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+endif
 
 # ----------------------------------------------------------------- rules
 
@@ -106,7 +115,7 @@ CD_WRAP := -Wl,--wrap=syscall_gdrom_dma_check
 
 $(BUILD)/doom3.elf: $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a
 	@mkdir -p $(dir $@)
-	kos-c++ $(CD_WRAP) -o $@ $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a -lpthread -lm
+	kos-c++ $(CD_WRAP) $(ALIGN_WRAP) -o $@ $(DC_OBJ) $(ENGINE_OBJ) $(BUILD)/libidlib.a -lpthread -lm
 	@sh-elf-size $@
 
 # Favor speed in the per-vertex loop while keeping the rest of the engine small.
@@ -278,7 +287,7 @@ crowdprobe: $(BUILD)/crowdprobe.elf
 
 # reads files that end just before a sector does, with and without dc_cdwait.cpp
 $(BUILD)/cdtail.elf: $(BUILD)/dc/tests/cdtail.o $(BUILD)/dc/sys/dc_cdwait.o
-	kos-c++ $(CD_WRAP) -o $@ $^
+	kos-c++ $(CD_WRAP) $(ALIGN_WRAP) -o $@ $^
 $(BUILD)/cdtail-plain.elf: $(BUILD)/dc/tests/cdtail.o
 	kos-c++ -o $@ $^
 
