@@ -3,16 +3,16 @@
 #   make          build/spaltzeit/spaltzeit.elf (KallistiOS-Umgebung nötig)
 #   make tour     dasselbe mit festen Ansichten für Bilder und Messungen
 #   make offen    Rundreise ohne Verdeckung, zum Bildvergleich
-#   make pilot    das Spiel mit Testspieler, für den Lauf in Flycast; mit KAP=2 oder 3 ab dort
+#   make pilot    das Spiel mit Testspieler, für den Lauf in Flycast; mit KAP=2 bis 4 ab dort
 # Das Spiel liest seine Pakete von der Disc (scripts/make-disc.sh). Rundreise und
-# offen tragen sie bei sich, mit KAP=2 oder 3 die von dort.
+# offen tragen sie bei sich, mit KAP=2 bis 4 die von dort.
 #   make test     spielt das Kapitel auf dem PC durch
 OUT  := ../build/spaltzeit
 RD   := $(OUT)/romdisk
 PK   := $(OUT)/pakete
 KAP  := 1
-SRC  := main game night valley ice world render creature assets
-HDR  := $(wildcard src/*.h)
+SRC  := main game night valley ice city world render creature assets
+HDR  := $(wildcard src/*.h) src/town.inc
 OBJ  := $(SRC:%=$(OUT)/%.o)
 REST := $(filter-out $(OUT)/main.o,$(OBJ))
 FLAGS := -std=gnu++20 -O2 -ffast-math $(if $(KOS_BASE),-mfsrra -mfsca) -Wall -Wextra -Wno-missing-field-initializers
@@ -36,7 +36,10 @@ $(RD)/valley.bin: tools/make_valley.py tools/make_pyramid.py src/valley.h $(RD)/
 $(RD)/ice.bin: tools/make_ice.py src/ice.h $(RD)/world.bin
 	python3 tools/make_ice.py $(RD)
 
-$(PK)/gemein.pak: tools/make_packs.py $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin
+$(RD)/city.bin: tools/make_city.py src/city.h $(RD)/world.bin
+	python3 tools/make_city.py $(RD)
+
+$(PK)/gemein.pak: tools/make_packs.py $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin $(RD)/city.bin
 	python3 tools/make_packs.py $(RD) $(PK)
 
 $(OUT)/romdisk%.o: $(PK)/gemein.pak
@@ -77,11 +80,11 @@ $(OUT)/offen%.elf: $(OUT)/main-offen%.o $(REST) $(OUT)/start-rd.o $(OUT)/romdisk
 	kos-c++ -o $@ $^ -lm
 .PRECIOUS: $(OUT)/main-pilot%.o $(OUT)/romdisk%.o $(OUT)/main-tour%.o $(OUT)/main-offen%.o
 
-# Alle Kapitel zugleich, die Ausgabe von 2 und 3 folgt am Ende
-test: $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin
-	g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/playthrough.cpp src/game.cpp src/night.cpp src/valley.cpp src/ice.cpp src/world.cpp -o $(OUT)/playthrough
-	for k in 2 3; do $(OUT)/playthrough $(RD) $$k > $(OUT)/kapitel$$k.txt 2>&1 || touch $(OUT)/misslungen; done & \
-	$(OUT)/playthrough $(RD); ok=$$?; wait; cat $(OUT)/kapitel2.txt $(OUT)/kapitel3.txt; ! rm $(OUT)/misslungen 2>/dev/null && exit $$ok
+# Alle Kapitel zugleich, die Ausgabe von 2 bis 4 folgt am Ende
+test: $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin $(RD)/city.bin
+	g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/playthrough.cpp src/game.cpp src/night.cpp src/valley.cpp src/ice.cpp src/city.cpp src/world.cpp -o $(OUT)/playthrough
+	for k in 2 3 4; do $(OUT)/playthrough $(RD) $$k > $(OUT)/kapitel$$k.txt 2>&1 || touch $(OUT)/misslungen; done & \
+	$(OUT)/playthrough $(RD); ok=$$?; wait; cat $(OUT)/kapitel2.txt $(OUT)/kapitel3.txt $(OUT)/kapitel4.txt; ! rm $(OUT)/misslungen 2>/dev/null && exit $$ok
 
 clean:
 	rm -rf $(OUT)

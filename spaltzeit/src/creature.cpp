@@ -402,6 +402,25 @@ void holdMelee(Skeleton &k, const Soldier &m, const Frame &b, Vec left, Vec righ
     gfx::piece(gfx::Prop(heater ? gfx::P_HEATER + (near > 0) : (own ? gfx::P_KITE_B : gfx::P_KITE_R) + near), s + n * .07f, n, y, z, light);
 }
 
+// Zauberer: der Stab in der Rechten, die Linke greift in die Luft
+void holdStaff(Skeleton &k, const Soldier &m, const Frame &b, const Frame &ribs, Vec left, Vec right, float time, float light) {
+    const Vec up{0, 0, 1};
+    const float rise = clamp(fmaxf(m.draw, m.swing), 0, 1), c = rise * rise * (3 - 2 * rise);
+    const Vec at = ::mix(ribs.at({.36f, -.36f, -.12f}), ribs.at({.42f, -.28f, .24f}), c);
+    const Vec f = unit(up + b.f * (.08f + .30f * c) + b.l * (.03f * sinf(time * 1.3f))), l = unit(cross(b.f * -1, f)), u = cross(f, l);
+    fist(k, RIGHT, right, at, f, b.l * -1 - up * .7f, b);
+    const Vec palm = ::mix(ribs.at({.20f, .34f, -.42f}), ribs.at({.52f, .30f, .20f + .04f * sinf(time * 9)}), c), dir = unit(::mix(b.f * .5f - up, b.f + up * .7f, c));
+    armTo(k, LEFT, left, palm - dir * .085f, dir, b.f * -c + b.l * (1 - c), b.l - up * .6f);
+    const Vec o = at + f * .30f;
+    gfx::piece(gfx::P_LANCE, o, f * .72f, l * 1.3f, u * 1.3f, light);
+    const Vec tip = o + f * .56f;
+    const uint32_t tone = m.ours ? 0xd0e8ff : 0xa048ff;
+    const float beat = .5f + .5f * sinf(time * 5);
+    gfx::glow(tip, .45f + 1.1f * c, uint32_t(110 + 30 * beat + 115 * c) << 24 | tone);
+    gfx::glow(tip, .14f + .16f * c, 0xffffffff);
+    if (c > .1f) gfx::glow(palm + b.f * .15f, .55f * c, 0xff000000 | tone);
+}
+
 void leg(Skeleton &k, int at, Vec root, Vec ankle, Vec knee, const Frame &foot) {
     Vec bow = joint(root, ankle, k.bind[at].length * k.s, k.bind[at + 1].length * k.s, knee);
     k.span(at, root, bow, knee);
@@ -419,8 +438,9 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     const Vec at = m.ride ? heli.at(m.pos) : m.pos;
     if (!(m.ride ? gfx::visible(at + heli.u * .45f + heli.f * .15f, .75f) : gfx::visible(at + Vec{0, 0, .9f}, 1.6f)) || (!m.ride && gfx::hidden(at, 1, 2.2f))) return;
     const bool sitting = m.sitting, hurt = sitting && !m.ride;
-    const bool melee = m.kind >= Soldier::SWORD, native = enemy && m.kind != Soldier::RIFLEMAN, high = m.kind == Soldier::PRIEST;
-    const gfx::Model model = high ? gfx::G_PRIEST : melee && enemy ? m.kind == Soldier::KING ? m.ours ? gfx::G_ARTUS : gfx::G_MORCANT : m.ours ? gfx::G_KNIGHT : gfx::G_NORMAN : native ? gfx::G_WARRIOR : enemy ? gfx::G_ENEMY : gfx::G_SOLDIER;
+    const bool melee = m.melee(), mage = m.kind == Soldier::MAGE, folk = m.kind == Soldier::FOLK, whole = enemy && m.kind >= Soldier::SWORD;      // whole: ein Netz samt Kopf
+    const bool native = enemy && m.kind > Soldier::RIFLEMAN && m.kind < Soldier::SWORD, high = m.kind == Soldier::PRIEST;
+    const gfx::Model model = high ? gfx::G_PRIEST : folk ? m.woman ? gfx::G_WOMAN : gfx::G_MAN : mage ? m.ours ? gfx::G_MERLIN : gfx::G_MABON : melee && enemy ? m.kind == Soldier::KING ? m.ours ? gfx::G_ARTUS : gfx::G_MORCANT : m.ours ? gfx::G_KNIGHT : gfx::G_NORMAN : native ? gfx::G_WARRIOR : enemy ? gfx::G_ENEMY : gfx::G_SOLDIER;
     Skeleton k(model, 1);
     float c = cosf(m.yaw), s = sinf(m.yaw), breath = sinf(time * (hurt ? 2.6f : 1.7f));
     float go = clamp(m.speed / 1.2f, 0, 1), run = clamp((m.speed - 1.8f) / 3, 0, 1), beat = m.phase * 2 * PI;
@@ -437,7 +457,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     const Vec up = b.u;
 
     // Rumpf: im Anschlag steht die linke Schulter vorn
-    const float stance = m.kind == Soldier::ARCHER ? -1.05f : high ? -.12f : m.kind == Soldier::SPEAR ? -.62f - .5f * m.draw + .5f * m.swing : -.62f;
+    const float stance = m.kind == Soldier::ARCHER ? -1.05f : high || mage ? -.12f : folk ? 0 : m.kind == Soldier::SPEAR ? -.62f - .5f * m.draw + .5f * m.swing : -.62f;
     float side = stance * ready * (1 - run * .6f), lean = 0;
     if (melee) {                                    // der Rumpf dreht sich in den Hieb
         float part;
@@ -488,6 +508,12 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
             float x = (ph < duty ? .5f - ph / duty : sw - .5f) * stride * duty;
             x += (1 - go) * (sgn * .13f * ready + m.crouch * (sgn * .24f)) - slump * (q ? .22f : .08f);
             Vec foot = b.at({rest.x + x, rest.y * (1 - .3f * run), 0});
+            if (m.climb > 0) {                          // Sprosse um Sprosse
+                const float step = m.phase * 2 - floorf(m.phase * 2), high = (int(m.phase * 2) + q) & 1 ? .30f : .30f - .30f * step;
+                leg(k, l, root, at + flatForward * .16f + b.l * (sgn * .13f) + Vec{0, 0, high + rest.z}, b.f + b.l * (sgn * .5f), b);
+                knees[q] = k.pose[l + 1].o;
+                continue;
+            }
             foot.z = world.height(foot.x, foot.y) + rest.z + lift * mix(.12f, .30f, run) + (1 - go) * m.crouch * (q ? .10f : 0);
             float toe = ph < duty ? clamp(ph / duty - .6f, 0, 1) * 1.1f * go : (1 - sw * 1.3f) * .8f * go;
             if (q) toe = mix(toe, .8f, m.crouch * (1 - go));
@@ -502,7 +528,15 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     const bool old = m.kind != Soldier::RIFLEMAN && !lying && !hurt && !m.pinned;     // Bogen, Speer, Stab
     bool armed = !hurt && !(m.ride && m.who == KOWALSKI) && !old;
     const float reach = length(at - gfx::camera);
-    if (old && melee) holdMelee(k, m, b, left, right, gfx::lightAt(at), reach);
+    if (m.climb > 0 || (folk && !lying)) for (int q = 0; q < 2; ++q) {
+        const float sgn = q ? -1 : 1, swing = sinf(beat + (q ? 0 : PI)), scared = folk ? clamp((m.speed - 3) * .5f, 0, 1) : 0;
+        const Vec shoulder = q ? right : left;
+        if (m.climb > 0) { armTo(k, q ? RIGHT : LEFT, shoulder, at + flatForward * .34f + b.l * (sgn * .22f) + Vec{0, 0, 1.52f + .22f * swing}, up + b.f * .3f, b.f * -1, b.l * sgn - up); continue; }
+        const Vec down = ribs.at({.06f + .20f * swing * go, sgn * .30f, -.52f + .05f * fabsf(swing) * go}), high = ribs.at({.26f + .08f * swing, sgn * .24f, .28f});      // auf der Flucht über dem Kopf
+        const Vec hand = mix(down, high, scared), dir = unit(mix(b.f * (.25f + .3f * swing * go) - up, up + b.f * .4f, scared));
+        armTo(k, q ? RIGHT : LEFT, shoulder, hand, dir, b.l * sgn, b.l * (sgn * .5f) - b.f * .8f);
+    } else if (old && mage) holdStaff(k, m, b, ribs, left, right, time, gfx::lightAt(at));
+    else if (old && melee) holdMelee(k, m, b, left, right, gfx::lightAt(at), reach);
     else if (old) holdNative(k, m, b, ribs, left, right, k.pose[FACE].o + up * .085f + b.f * .05f, time, gfx::lightAt(at), reach);
     else if (hurt) {
         Vec thigh = k.pose[THIGH + 3].o + k.pose[THIGH + 3].x * (k.bind[THIGH].length * .62f);
@@ -537,7 +571,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
 
     // Abgerissene Glieder: Knochen auf einen Punkt zusammengezogen, darüber der Stumpf
     struct { int bit, bone, parts; } limb[] = {{1, THIGH + 3, 2}, {2, THIGH, 2}, {4, LEFT, 2}};
-    float far = length(at - gfx::camera), light = gfx::lightAt(at) * (1 - .62f * m.burnt) * (enemy && far > 25 ? native ? 1.15f : 1.6f : 1);     // fern heller, damit man sie findet
+    float far = length(at - gfx::camera), light = gfx::lightAt(at) * (1 - .62f * m.burnt) * (enemy && far > 25 && !folk && !mage ? native ? 1.15f : 1.6f : 1);     // fern heller, damit man sie findet
     for (auto &q : limb) if (m.lost & q.bit) {
         const Pose stump = k.pose[q.bone + 1];
         for (int e = 1; e <= q.parts; ++e) k.pose[q.bone + e] = {stump.o, stump.x * .02f, stump.y * .02f, stump.z * .02f};
@@ -555,11 +589,14 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
         gfx::strip(M_SHADOW, q, 4);
     }
     static const char ids[24] = {};
-    if (!m.ride && !m.pinned && flat(at, gfx::camera) < 40) ground(enemy ? static_cast<const void *>(&m) : &ids[int(m.who)], at, k, flatForward, {-s, c, 0}, sitting || lying ? .8f : .45f, .45f, m.fall * m.side * -1.3f);
-    const int level = melee && enemy ? far < (m.kind == Soldier::KING ? 3.6f : 2.4f) * gfx::ease && &m == gfx::closest ? 0 : far < 6.5f * gfx::ease && far <= gfx::fine ? 1 : far < (model == gfx::G_NORMAN ? 15 : 30) * gfx::ease ? 2 : 3 : far < (native ? 3 : enemy ? 5 : melee ? 1.9f : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
+    if (!m.ride && !m.pinned && flat(at, gfx::camera) < gfx::shadowReach) ground(enemy ? static_cast<const void *>(&m) : &ids[int(m.who)], at, k, flatForward, {-s, c, 0}, sitting || lying ? .8f : .45f, .45f, m.fall * m.side * -1.3f);
+    const int level = whole ? far < (m.kind == Soldier::KING ? 3.6f : 2.4f) * gfx::ease && &m == gfx::closest ? 0 : far < 6.5f * gfx::ease && far <= gfx::fine ? 1 : far < (model == gfx::G_NORMAN || folk ? 15 : 30) * gfx::ease ? 2 : 3 : far < (native ? 3 : enemy ? 5 : melee ? 1.9f : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
     const bool ahead = gfx::inFront(at + Vec{0, 0, still ? .5f : .9f}, 1.6f);
     const int kin = int(reinterpret_cast<uintptr_t>(&m) / sizeof(Soldier) & 1);
-    gfx::skin(melee && enemy ? Mat(int(M_KNIGHT) + int(model) - int(gfx::G_KNIGHT)) : high ? M_PRIEST : native ? Mat(M_WARRIOR + kin) : enemy ? M_ENEMY : m.who == RUIZ ? M_RUIZ : M_SOLDIER, model, enemy && far > 28 ? 3 : level, k.pose, light, ahead);
+    gfx::pale = m.undead;
+    gfx::skin(whole ? Mat(int(M_KNIGHT) + int(model) - int(gfx::G_KNIGHT)) : high ? M_PRIEST : native ? Mat(M_WARRIOR + kin) : enemy ? M_ENEMY : m.who == RUIZ ? M_RUIZ : M_SOLDIER, model, enemy && far > 28 ? 3 : level, k.pose, light, ahead);
+    gfx::pale = false;
+    if (m.undead && far < 45 && m.fall < .6f) for (int q = -1; q < 2; q += 2) gfx::glow(head.at({.115f, q * .033f, .085f}), far < 8 ? .045f : .09f, 0xff60ffe0);
     // Jeder hat sein eigenes Gesicht, die Gegner zwei im Wechsel
     const int face = high ? 9 : native ? 7 + kin : enemy ? int(ENEMY) + kin : int(m.who);
     if (melee && enemy && far < 26) {
@@ -567,7 +604,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
         if (m.kind == Soldier::KING) gfx::piece(m.ours ? gfx::P_CROWN : far < 6 ? gfx::P_CROWN2 : gfx::P_CROWN2_FAR, t.at(m.ours ? Vec{.02f, 0, .20f} : Vec{.02f, 0, .125f}), t.f, t.l, t.u, light);
         else if (m.ours && m.look & 2) gfx::piece(gfx::Prop(gfx::P_HELM + (far > 2.6f * gfx::ease)), t.at({.025f, 0, -.055f}), t.f, t.l, t.u, light);
     }
-    if (far < 60 && !(melee && enemy)) gfx::skin(Mat(M_HEAD + face), gfx::Model(gfx::G_HEAD + face), level, k.pose, light, ahead);
+    if (far < 60 && !whole) gfx::skin(Mat(M_HEAD + face), gfx::Model(gfx::G_HEAD + face), level, k.pose, light, ahead);
     if (hurt) {
         const Pose &t = k.pose[THIGH + 3];
         gfx::prop(gfx::P_BANDAGE, t.o + t.x * (k.bind[THIGH].length * .62f), unit(t.x), unit(t.z), light);
@@ -582,7 +619,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     }
     const bool close = far < 7;
     if (m.kind != Soldier::RIFLEMAN) {              // die Waffe fällt neben ihn
-        if (lying && far < 24) {
+        if (lying && far < 24 && !folk && !mage) {
             Vec p = m.pos + Vec{-s, c, 0} * .8f;
             p.z = world.height(p.x, p.y) + .05f;
             const Vec x = unit(flatForward + Vec{-s, c, 0} * .5f);

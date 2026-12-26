@@ -249,10 +249,48 @@ static void third(Game &g) {
     }
 }
 
+// Kapitel 4: Stadtplan, Wegfindung, dann der ganze Ablauf
+static void fourth(Game &g, int only) {
+    using namespace city;
+    g.reset();
+    g.beginCity(ARRIVE);
+    for (int i = 0; i + 1 < PATHS; ++i) for (int k = 0; k <= 60; ++k) {
+        Vec p = mix(PATH[i], PATH[i + 1], k / 60.f), q;
+        p.z = world.land(p.x, p.y);
+        q = p;
+        world.push(q, .4f);
+        if (flat(p, q) > .6f) { printf("Weg %d bei %.0f %.0f\n", i, p.x, p.y); check(false, "Kapitel 4: Artus' Weg versperrt"); }
+    }
+    for (int rate : {60, 30, 20}) {
+        if (only && rate != only) continue;
+        const float dt = 1.f / rate;
+        g.reset();
+        g.beginCity(ARRIVE);
+        g.screen = Game::PLAY;
+        g.deaths = 0;
+        float t = 0, still = 0;
+        int stage = -1;
+        Vec last;
+        while (g.screen != Game::OUTRO) {
+            if (g.screen == Game::PLAY && g.town != stage) { printf("  %5.1f s  Stadt %d  Leben %.0f  Gegner %d  Neustarts %d\n", t, stage = g.town, g.me.health, g.felled, g.deaths); still = 0; }
+            g.step(play(g), dt);
+            t += dt;
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z + g.me.yaw), "Kapitel 4: Spieler ungültig");
+            for (const Soldier &f : g.foe) if (f.active) check(std::isfinite(f.pos.x + f.pos.y + f.pos.z + f.yaw), "Kapitel 4: Figur ungültig");
+            check(g.me.pos.x > 60 && g.me.pos.x < 230 && g.me.pos.y > 40 && g.me.pos.y < 256, "Kapitel 4: Spieler außerhalb");
+            still = flat(g.me.pos, last) > .02f || g.town == FEAST ? 0 : still + dt;
+            last = g.me.pos;
+            if (t > 700) { printf("steht bei %.1f %.1f %.1f, Abschnitt %d, Gegner %d\n", g.me.pos.x, g.me.pos.y, g.me.pos.z, g.town, g.felled); check(false, "Kapitel 4 nicht geschafft"); }
+        }
+        check(g.town == DONE && g.reflected > 0 && g.gateBroken, "Kapitel 4: Ablauf unvollständig");
+        printf("dt %.3f: Kapitel 4 %.0f s, %d Neustarts, %d Kugeln zurückgeworfen, %d Feuer\n", dt, t, g.deaths, g.reflected, g.fires);
+    }
+}
+
 int main(int argc, char **argv) {
-    static std::vector<uint8_t> data[4];
-    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin"};
-    for (int act = 0; act < 4; ++act) {
+    static std::vector<uint8_t> data[5];
+    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin"};
+    for (int act = 0; act < 5; ++act) {
         std::string path = std::string(argc > 1 ? argv[1] : ".") + names[act];
         FILE *f = fopen(path.c_str(), "rb");
         check(f, "Karte fehlt");
@@ -262,6 +300,12 @@ int main(int argc, char **argv) {
         check(maps[act].load(data[act].data(), data[act].size()), "Format der Karte");
         check(!World{}.load(data[act].data(), data[act].size() - 1), "gekürzte Datei muss abgelehnt werden");
     }
+    static std::vector<uint8_t> town(8 << 20);
+    FILE *f = fopen((std::string(argc > 1 ? argv[1] : ".") + "/city.dat").c_str(), "rb");
+    check(f, "Stadt fehlt");
+    town.resize(fread(town.data(), 1, town.size(), f));
+    fclose(f);
+    check(city::plan.load(town.data(), town.size()), "Format der Stadt");
     static Game g;
     g.travel(Game::NIGHT);
     for (int i = 0; i + 1 < night::TRAILS; ++i) for (int k = 0; k <= 60; ++k) {
@@ -269,6 +313,7 @@ int main(int argc, char **argv) {
         world.push(q, .5f);
         if (world.normal(p.x, p.y).z < .74f || flat(p, q) > .01f) { printf("Pfad %d bei %.0f %.0f\n", i, p.x, p.y); check(false, "Dschungelpfad versperrt"); }
     }
+    if (argc > 2 && *argv[2] == '4') { fourth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 4 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '3') { third(g); puts("Kapitel 3 bestanden"); return 0; }
     if (argc > 2) { second(g); puts("Kapitel 2 bestanden"); return 0; }
     for (float dt : {1 / 60.f, 1 / 30.f, 1 / 20.f}) prologue(g, dt);

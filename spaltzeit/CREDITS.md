@@ -64,6 +64,16 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Felsen im Schnee | [Rock LD01](https://sketchfab.com/3d-models/rock-ld01-10d61a11a1f449a3aef502b6a2901971) | [crowinhand](https://sketchfab.com/crowinhand) |
 | Felsblock | [Rock LD02](https://sketchfab.com/3d-models/rock-ld02-583c6d4b2c5e47329302ae981dee5d5a) | [crowinhand](https://sketchfab.com/crowinhand) |
 | Toter Baum | [Low Poly: Dead Tree](https://sketchfab.com/3d-models/low-poly-dead-tree-addc2aef9e534a93a8798320fea440ef) | [ClintonAbbott.Art](https://sketchfab.com/clintonabbott.art) |
+| Mabon und Merlin (eigene Farben und Bart) (Kapitel 4) | [cultist](https://sketchfab.com/3d-models/cultist-60f6f26ac2054b09a0b4757fbc771d18) | [DJMaesen](https://sketchfab.com/bumstrum) |
+| Bürgerin (Kittel ergänzt) (Kapitel 4) | [Medieval poor woman](https://sketchfab.com/3d-models/medieval-poor-woman-24db154842a84717bfecea3ace0f7cfa) | [carmenpaloma](https://sketchfab.com/carmenpaloma) |
+| Bürger (Kapitel 4) | [Peasant](https://sketchfab.com/3d-models/peasant-cc029597c54e4b0ba8c4d0702f17629e) | [jubabuba2512](https://sketchfab.com/jubabuba2512) |
+| Tribok (Kapitel 4) | [Trebuchet](https://sketchfab.com/3d-models/trebuchet-15d2af4910dd456b96bc767b91894a4c) | [iedalton](https://sketchfab.com/iedalton) |
+| Marktstand (Kapitel 4) | [Medieval stall](https://sketchfab.com/3d-models/medieval-stall-4a5a40e78e4b481bafbb576303f992cd) | [Cyril43](https://sketchfab.com/Cyril43) |
+| Heuwagen (Kapitel 4) | [Stylized medieval cart with a lamp and hay](https://sketchfab.com/3d-models/stylized-medieval-cart-with-a-lamp-and-hay-47288f6859c4445bb787f78e76e64e37) | [3D_Kod](https://sketchfab.com/3D_Kod) |
+| Amboss (Kapitel 4) | [Blacksmith's Anvil](https://sketchfab.com/3d-models/blacksmiths-anvil-4b11b76fe069496ebd8ccd98f7d37ade) | [m4rcu5j4ck50n](https://sketchfab.com/m4rcu5j4ck50n) |
+| Thron (Kapitel 4) | [Throne](https://sketchfab.com/3d-models/throne-090686ea4d314b789b4b47470d3057cd) | [Matt LeMoine](https://sketchfab.com/Matt_LeMoine) |
+| Kronleuchter (Kapitel 4) | [Rusted Medieval Chandelier](https://sketchfab.com/3d-models/rusted-medieval-chandelier-0b116d7adcdb4427a9a30b28f86e7051) | [matthew.baldini](https://sketchfab.com/matthew.baldini) |
+| Feuerkorb (Kapitel 4) | [Brazier](https://sketchfab.com/3d-models/brazier-0ca02f79407448a5b37bf7983927390e) | [persnetto](https://sketchfab.com/persnetto) |
 
 Bezogen über [Objaverse](https://huggingface.co/datasets/allenai/objaverse),
 das die Dateien samt Lizenzangabe von Sketchfab führt.
@@ -77,6 +87,8 @@ gekürzt und tiefer gestimmt.
 Von [Poly Haven](https://polyhaven.com): die Flächen `coast_sand_01`,
 `leafy_grass`, `forest_leaves_03`, `rock_face_03` und `bark_brown_02` sowie
 Blätter und Gräser aus `island_tree_02` und `grass_bermuda_01`.
+Für Kapitel 4 außerdem `cobblestone_floor_08`, `medieval_blocks_03`, `castle_wall_slates`,
+`plaster_stone_wall_01`, `weathered_planks`, `medieval_wood` und `roof_slates_03`.
 
 Von [MakeHuman](http://www.makehumancommunity.org): Grundform, Formziele, Haut und
 Brauen der Köpfe sowie Körper, Haut und Rock der Krieger und des Hohepriesters (`makehuman_system_assets_cc0`, `mpfb` 2.0.6; Copyright der
@@ -97,5 +109,5 @@ StarNinjas, „100 CC0 SFX“ und „40 CC0 water / splash / slime SFX“ von ru
 
 DejaVu Sans Bold, [freie Lizenz](https://dejavu-fonts.github.io/License.html).
 
-Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, Banner, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
+Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
 Bewegungen, die übrigen Töne und das Programm sind eigene Arbeit.

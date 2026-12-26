@@ -70,6 +70,8 @@ static void strips(const std::vector<Dot> &v, const uint16_t *w, const Picture *
 namespace gfx {
 Vec camera;
 const Soldier *closest;
+bool pale;
+float shadowReach = 40;
 float fine = 1e9f;
 float ease = 1;
 bool visible(Vec, float) { return true; }
@@ -87,7 +89,7 @@ void line(Vec a, Vec b, float w, uint32_t c) {
     face({a - s, 0, 0, 1}, {a + s, 0, 0, 1}, {b - s, 0, 0, 1}, nullptr, c);
     face({b - s, 0, 0, 1}, {a + s, 0, 0, 1}, {b + s, 0, 0, 1}, nullptr, c);
 }
-static const char *const RIGS[G_COUNT] = {"raptor", "tyrant", "longneck", "soldier", "enemy", "warrior", "priest", "knight", "norman", "artus", "morcant", "horse",
+static const char *const RIGS[G_COUNT] = {"raptor", "tyrant", "longneck", "soldier", "enemy", "warrior", "priest", "knight", "norman", "artus", "morcant", "horse", "man", "woman", "mabon", "merlin",
     "head_whitlock", "head_ruiz", "head_kowalski", "head_dale", "head_miller", "head_enemy_a", "head_enemy_b", "head_warrior_a", "head_warrior_b", "head_priest"};
 static std::vector<uint8_t> &rigData(Model m) { static std::vector<uint8_t> d[G_COUNT]; if (d[m].empty()) d[m] = read(RD + "/" + RIGS[m] + ".skn"); return d[m]; }
 const Bind *skeleton(Model m, int &bones) { auto &d = rigData(m); memcpy(&bones, &d[4], 4); return reinterpret_cast<const Bind *>(&d[12]); }
@@ -175,6 +177,8 @@ int main(int argc, char **argv) {
             m.kind = strstr(kind, "axt") ? Soldier::AXE : strstr(kind, "speer") ? Soldier::PIKE : strstr(kind, "artus") || strstr(kind, "morcant") ? Soldier::KING : Soldier::SWORD;
             m.ours = n[0] == 'b' || n == "artus" || n == "waxt";
             if (n == "waxt") m.who = WHITLOCK;
+            if (n == "mann" || n == "frau") { m.kind = Soldier::FOLK; m.woman = n == "frau"; }
+            if (n == "mabon" || n == "merlin") { m.kind = Soldier::MAGE; m.ours = n == "merlin"; }
             m.look = n.back() == '1' ? 1 : n.back() == '2' ? 2 : 0;
             drawSoldier(m, 3, Heli{});
         }

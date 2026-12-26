@@ -152,6 +152,31 @@ MODELS.update({
 })
 
 
+# Kapitel 4: Hofzauberer, Merlin und die Leute von Camelot
+MODELS.update({
+    "mabon": dict(
+        spread=True, file="60f6f26a", turn=90, scale=.7358, unit=1.02, origin=(.03, 0, 0), size=1024, drop=["smgLow"], rest=True, teeth={}, shrink={"cultisthead": 1.6},
+        paint={"cultistbody": ((.62, .50, .72), 0)},
+        levels=(3000, 1500, 600), keep=(4, 7, 10), voxel=.012, gain=1.7, saturation=1.1,
+        bones=person([(.03, 0, .93), (.04, 0, 1.03), (.05, 0, 1.2), (.046, 0, 1.46), (.06, 0, 1.56), (.09, 0, 1.80)],
+                     [(.046, .177, 1.40), (.09, .40, 1.25), (.19, .57, 1.06), (.225, .68, .98)],
+                     [(.046, .108, .87), (.05, .125, .47), (.02, .147, .08), (.17, .15, .03)]), mouth=None),
+    "merlin": dict(like="mabon", own=True, beard=True, paint={"cultistbody": ((1.0, 1.04, 1.12), -1), "cultisthead": ((1.15, 1.0, .88), 0)}, gain=1.35, saturation=.9),
+    "woman": dict(
+        spread=True, file="24db1548", turn=90, scale=1.075, unit=.98, origin=(0, 0, 0), size=512, drop=["Object_8", "Object_10"], rest=True, teeth={},
+        levels=(2000, 900, 340, 110), keep=(4, 7, 10), voxel=.012, gain=1.5, saturation=1.0,
+        bones=person([(.03, 0, .92), (.054, 0, 1.0), (.04, 0, 1.16), (-.01, 0, 1.40), (-.004, 0, 1.49), (0, 0, 1.70)],
+                     [(-.025, .126, 1.339), (-.06, .355, 1.333), (-.048, .59, 1.325), (-.04, .76, 1.305)],
+                     [(.025, .089, .876), (.014, .10, .425), (-.058, .10, .08), (.10, .10, .03)]), mouth=None),
+    "man": dict(
+        spread=True, file="cc029597", turn=90, scale=.0246, unit=1.0, origin=(-.03, 0, 0), size=512, drop=["Object_17"], teeth={}, shrink={"van_facemap": 1.8},
+        levels=(2000, 900, 340, 110), keep=(4, 7, 10), voxel=.012, gain=1.6, saturation=1.0,
+        bones=person([(-.04, 0, .93), (-.04, 0, 1.03), (-.04, 0, 1.2), (-.03, 0, 1.47), (0, 0, 1.56), (.01, 0, 1.78)],
+                     [(-.07, .20, 1.42), (-.068, .38, 1.20), (-.04, .53, 1.02), (-.06, .62, .88)],
+                     [(-.04, .095, .9), (-.055, .095, .48), (-.07, .09, .08), (.10, .10, .02)]), mouth=None),
+})
+
+
 # Waffen: nach der Drehung zeigt der Lauf nach +x. `origin` liegt über dem Abzug,
 # `cut` wirft Flächen nach ihrer Lage weg (Meter, vom Ursprung aus).
 WEAPONS = {
@@ -203,6 +228,29 @@ def inward(bm):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.calc_center_median() - c).to_2d().dot(f.normal.to_2d()) < 0 and abs(f.normal.z) < .8 or f.normal.z < -.6], context="FACES")
 
 
+
+def loose(bm, size):
+    """Zusammenhängende Stücke wegwerfen, die kleiner als `size` sind."""
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=size * .004)
+    seen, drop = set(), []
+    for v in bm.verts:
+        if v in seen:
+            continue
+        part, todo = [], [v]
+        seen.add(v)
+        while todo:
+            u = todo.pop()
+            part.append(u)
+            for e in u.link_edges:
+                w = e.other_vert(u)
+                if w not in seen:
+                    seen.add(w)
+                    todo.append(w)
+        lo, hi = [min(c) for c in zip(*(u.co for u in part))], [max(c) for c in zip(*(u.co for u in part))]
+        if math.dist(lo, hi) < size:
+            drop += part
+    bmesh.ops.delete(bm, geom=drop, context="VERTS")
+
 # Kapitel 2, auf dem zweiten Blatt
 THINGS.update({
     "tent": dict(file="080f7ff0", turn=0, scale=1, unit=1.2, origin=(0, 0, 0), size=512, gain=1.7, saturation=1.0, levels=(1000, 300, 90), centre=True, drop=["pCylinder1"], place={"lambert2": (1, 0, 512)}),
@@ -241,6 +289,20 @@ THINGS.update({
     "lance": dict(file="f38944bd", turn=0, scale=1, unit=1.15, origin=(0, 0, 0), size=128, gain=1.5, saturation=1.0, levels=(110, 30), axis=(0, 0, 1), drop=["polySurface1", "polySurface2", "polySurface3", "polySurface4", "polySurface50", "polySurface51", "polySurface52", "polySurface53", "polySurface54", "polySurface55", "Plane"], place={"lambert8": (1, 0, 512)}),
 })
 
+
+# Kapitel 4, auf dem vierten Blatt. Der Wurfarm des Triboks ist ein eigenes Netz, er schwingt im Spiel.
+TREB_ARM = ["Cube.040", "Cube.042", "Cube.054", "Cube.072", "Cube.075", "Cylinder.007"]
+TREB_LOSE = ["Cylinder.009", "Cylinder.114", "Cylinder.140", "Rope", "Torus", "Cylinder.041", "Cylinder.024", "Cylinder.020"]
+THINGS.update({
+    "treb": dict(file="15d2af49", turn=90, scale=1, unit=.011, origin=(0, 0, -20), size=256, gain=1.1, saturation=.42, levels=(620, 220, 80), snow=.80, drop=TREB_ARM + TREB_LOSE),
+    "trebarm": dict(file="15d2af49", turn=90, scale=1, unit=.011, origin=(280, 0, 593), size=256, gain=1.1, saturation=.42, levels=(420, 150, 60), drop=TREB_LOSE + ["Cube.008", "Cube.010", "Cube.027", "Cube.035", "Cube.038", "Cube.083", "Cube_Wood"]),
+    "stall": dict(file="4a5a40e7", turn=0, scale=1, unit=.0105, origin=(0, 0, 0), size=512, gain=1.5, saturation=1.0, crumbs=(.12, 1.1), levels=(1200, 300), centre=True, place={"TD_Checker": (1, 0, 512)}),
+    "haycart": dict(file="47288f68", turn=0, scale=1, unit=.9, origin=(0, 0, 0), size=256, gain=1.5, saturation=.95, crumbs=(.1, .5, 1.0), levels=(700, 260, 80), centre=True, drop=["Object_10", "Object_14", "Object_6", "Object_8"]),
+    "anvil": dict(file="4b11b76f", turn=90, scale=1, unit=.28, origin=(0, 0, 0), size=128, gain=1.3, saturation=.9, levels=(360, 100), centre=True, place={"Root": (1, 0, 512)}),
+    "brazier": dict(file="0ca02f79", turn=0, scale=1, unit=.38, origin=(0, 0, 0), size=128, gain=.9, saturation=.9, crumbs=(.05, .3, .4), levels=(520, 170, 60), centre=True, place={"DefaultMaterial": (1, 0, 512)}),
+    "throne": dict(file="090686ea", turn=90, scale=1, unit=.0112, origin=(0, 0, 0), size=256, gain=1.2, saturation=.8, crumbs=(.5, .7), levels=(1000, 300), centre=True, place={"RustedThrone": (1, 0, 512)}),
+    "chandelier": dict(file="0b116d7a", turn=0, scale=1, unit=1.9, origin=(0, 0, 0), size=128, gain=1.3, saturation=.9, crumbs=(.12, .5), levels=(800, 240), centre=True),
+})
 
 
 def load(cfg):
@@ -299,6 +361,8 @@ def load(cfg):
         obs.append(pith())
     if cfg.get("tail"):
         obs.append(horsetail())
+    if cfg.get("beard"):
+        obs.append(beard())
     for o in list(bpy.data.objects):
         if o.type != "MESH":
             bpy.data.objects.remove(o)
@@ -378,6 +442,47 @@ def horsetail():
     for name in ("tag", "hide"):
         me.attributes.new(name, "INT", "FACE")
     o = bpy.data.objects.new("tail", me)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def beard():
+    """Merlins Bart: gewellte Strähnen vom Kinn bis auf die Brust."""
+    n, verts, faces = 11, [], []
+    line = [(1.655, .118, .052, .030), (1.62, .150, .066, .040), (1.57, .172, .068, .046), (1.50, .190, .064, .046), (1.42, .206, .056, .040), (1.34, .216, .044, .032), (1.26, .220, .026, .020), (1.19, .220, .004, .004)]
+    for i, (z, x, w, d) in enumerate(line):
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            q = 1 + .16 * math.sin(k * 2.51 + i * .8)
+            verts.append((x + d * q * math.cos(a), w * q * math.sin(a), z + .035 * abs(math.sin(a)) * (i < 2)))
+    for i in range(len(line) - 1):
+        for k in range(n):
+            faces.append((i * n + k, (i + 1) * n + k, (i + 1) * n + (k + 1) % n, i * n + (k + 1) % n))
+    return hairy("beard", verts, faces, n, len(line), (.62, .60, .56), .16)
+
+
+def hairy(name, verts, faces, n, rows, tint, deep):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    uv = me.uv_layers.new(name="old")
+    for p in me.polygons:
+        i, k = divmod(p.index, n)
+        for l, (a, b) in zip(p.loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            uv.data[l].uv = ((k + b) / n, (i + a) / rows)
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    im = bpy.data.images.new("strands", 128, 128)
+    r = np.random.default_rng(7)
+    h = np.clip(1 + deep * (ndimage.gaussian_filter1d(r.standard_normal((128, 128)), 9, axis=0) * 4 + r.standard_normal((1, 128))), .3, 1.4)
+    im.pixels.foreach_set(np.dstack([np.clip(h * t, 0, 1) for t in tint] + [np.ones_like(h)]).astype("f4").ravel())
+    t = nt.nodes.new("ShaderNodeTexImage")
+    t.image = im
+    nt.links.new(t.outputs[0], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    me.materials.append(m)
+    for a in ("tag", "hide"):
+        me.attributes.new(a, "INT", "FACE")
+    o = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(o)
     return o
 
@@ -928,6 +1033,12 @@ def weapon(name):
             bm = bmesh.new()
             bm.from_mesh(q.data)
             cfg["edit"](bm)
+            bm.to_mesh(q.data)
+            bm.free()
+        if "crumbs" in cfg:                         # Kettenglieder und Kleinkram, je Stufe ab dieser Größe (Meter)
+            bm = bmesh.new()
+            bm.from_mesh(q.data)
+            loose(bm, cfg["crumbs"][level] / cfg["unit"])
             bm.to_mesh(q.data)
             bm.free()
         if level and "weld" in cfg:                 # lose Flächen verbinden, sonst greift das Vereinfachen nicht

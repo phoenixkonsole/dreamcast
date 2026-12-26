@@ -33,8 +33,11 @@ ihnen bricht. Morcant kommt als Einziger wieder heraus und stellt sich zum
 Zweikampf. Danach führt Artus den Trupp durch den Wald zum Blick auf Camelot.
 Das ist gebaut und spielbar.
 
-**4 Camelot.** Ankunft am Hof, dann greift ein böser Magier die Burg an. Am Ende
-hilft Merlin und bringt den Trupp zu einem weiteren Spalt.
+**4 Camelot.** Ankunft in einer belebten Stadt, Rat am runden Tisch. Dann greift
+der Zauberer Mabon an, mit den Toten aus dem See: Triboke, Leitern an der Mauer,
+das Tor bricht, die Stadt brennt. Im Burghof stellt sich Mabon selbst. Am Ende
+kommt Merlin, bannt ihn und bringt den Trupp zu einem weiteren Spalt. Das ist
+gebaut und spielbar.
 
 **5 Rauch und Musketen.** Amerikanischer Unabhängigkeitskrieg. *Vorschlag:* Jeder
 Schuss zählt, Nachladen dauert, Pulverdampf nimmt die Sicht.

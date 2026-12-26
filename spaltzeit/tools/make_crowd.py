@@ -5,7 +5,7 @@
 
 Ergebnis: art/crowd.png, 512 x 512 mit 8 x 8 Feldern. Je Heer drei Zeilen: von
 schräg vorn, von der Seite, von schräg hinten; je Zeile drei Laufbilder, dann
-bereit, ausgeholt, Treffer, ausgeschwungen, Schild oben. Das Bild liegt im
+bereit, ausgeholt, Treffer, ausgeschwungen, Schild oben. Zeile 7 und 8: Gefallene. Das Bild liegt im
 Projekt; neu nötig ist es nur, wenn sich Ritter oder Haltungen ändern.
 """
 import subprocess
@@ -25,13 +25,29 @@ for army, looks in (("b", ("b1", "b0", "b1")), ("r", ("r0", "r0", "r0"))):
     for angle, look in zip((35, 90, 150), looks):
         for k, p in enumerate(POSES):
             scenes.append(f"{look},{angle}," + p.format(c=2 if angle == 90 else 0) + ",0,6")
+lying = []
+for look in ("b1", "r0"):                                   # Gefallene, aus acht Richtungen
+    lying += [f"{look},{45 * k + 20},0,0,0,0,0,0,0,0,1,6" for k in range(8)]
 with tempfile.TemporaryDirectory() as t:
     t = Path(t)
     for n in ("knight", "norman", "things3", "hands"):
         (t / f"{n}.rgb").write_bytes(Image.open(RD.parent / "preview" / f"{n}.png").convert("RGB").tobytes())
-    subprocess.run(["g++", "-std=c++20", "-O2", "-w", ROOT / "tools/figures.cpp", *(ROOT / f"src/{n}.cpp" for n in "creature game night valley ice world".split()), "-o", t / "figures"], check=True)
-    subprocess.run([t / "figures", RD, t, t / "out.bin", str(N * K), str(N * K), str(WIDE), *scenes], check=True)
-    a = np.fromfile(t / "out.bin", "u1").reshape(-1, N, K, N, K, 4).astype(float)
+    subprocess.run(["g++", "-std=c++20", "-O2", "-w", ROOT / "tools/figures.cpp", *(ROOT / f"src/{n}.cpp" for n in "creature game night valley ice city world".split()), "-o", t / "figures"], check=True)
+    def draw(scenes, size):
+        """Zeichnet bei gleichem Maßstab auf ein Bild mit size Feldern Kantenlänge."""
+        e = N * K * size
+        subprocess.run([t / "figures", RD, t, t / "out.bin", str(e), str(e), str(WIDE * size), *scenes], check=True)
+        return np.fromfile(t / "out.bin", "u1").reshape(-1, e, e, 4)
+    upright, wide = draw(scenes, 1), draw(lying, 2)
+crops = []
+for p in wide:                                             # der Körper in die Mitte, unten auf den Boden
+    solid = p[..., 3] > 100
+    dense = np.where(solid.sum(0) > 12)[0]                 # ohne die Waffe, die danebenliegt
+    x = int((dense.min() + dense.max()) / 2) - N * K // 2
+    y = np.where(solid[:, max(x, 0):x + N * K].any(1))[0].max() - int(N * K * .95)
+    p = np.pad(p, ((N * K, N * K), (N * K, N * K), (0, 0)))
+    crops.append(p[y + N * K:y + 2 * N * K, x + N * K:x + 2 * N * K])
+a = np.concatenate([upright, np.stack(crops)]).reshape(-1, N, K, N, K, 4).astype(float)
 w = a[..., 3:] / 255
 cover = w.mean((2, 4))
 color = (a[..., :3] * w).sum((2, 4)) / np.maximum(w.sum((2, 4)), .01)

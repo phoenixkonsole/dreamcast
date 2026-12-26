@@ -478,6 +478,8 @@ SHEET2 = {"tent": (0, 0, 512), "totem": (512, 0, 256), "face": (768, 0, 256), "c
 
 SHEET3 = {"tent3": (0, 0, 256), "catapult": (256, 0, 256), "cart": (512, 0, 256), "crag": (768, 0, 256), "snag": (0, 256, 256), "sword": (256, 256, 256), "heater": (512, 256, 256), "kite_r": (768, 256, 256),
           "kite_b": (0, 512, 256), "helm": (256, 512, 256), "axe": (0, 768, 256), "crown": (256, 768, 128), "crown2": (384, 768, 128), "lance": (256, 896, 128), "pyre": (384, 896, 128), "rock3": (512, 768, 256)}      # Kapitel 3
+# Kapitel 4: was die Stadt nicht braucht, weicht neuen Dingen; der Rest bleibt an seinem Platz
+SHEET4 = {"treb": (0, 0, 256), "chandelier": (256, 0, 256), "trebarm": (512, 0, 256), "stall": (768, 0, 256), "haycart": (0, 256, 256), "throne": (512, 768, 256), "brazier": (384, 768, 128), "anvil": (384, 896, 128)}
 # dazu gemalte Felder: Banner, Holz, Schindeln, Fenster, Tor
 FLAG_BLUE, FLAG_RED, WOOD, SHINGLE, WINDOW, PORTAL = (512, 512, 256), (768, 512, 256), (768, 768, 128), (896, 768, 128), (768, 896, 128), (896, 896, 128)
 
@@ -663,6 +665,12 @@ def winter():
         d.line([(48, q), (208, q)], fill=(74, 58, 44), width=7)
     paint(PORTAL, im)
     texture("things3", sheet, 0, vq=True)
+    for name, (px, py, m) in SHEET4.items():
+        sheet.paste(rgb(np.asarray(art(name).convert("RGB")).astype(float) / 255 * 1.1).resize((m, m), Image.LANCZOS), (px, py))
+    texture("things4", sheet, 0, vq=True)
+    for name, gamma, gain in (("man", .85, 1.15), ("woman", .85, 1.15), ("mabon", .80, 1.25), ("merlin", 1.0, .82)):
+        im = art(name).convert("RGB")
+        texture(name, rgb((np.asarray(im.resize((512, 512), Image.LANCZOS)).astype(float) / 255) ** gamma * gain), 0, vq=True)
 
     # Artus' Ritter tragen Blau mit goldenem Kreuz
     a = np.asarray(art("knight").convert("RGB")).astype(float) / 255
@@ -994,13 +1002,13 @@ def figures():
     for f in [*ART.glob("*.skn"), *ART.glob("*.msh")]:
         if f.name == "helm2.msh":
             continue                                       # kommt aus winter()
-        if f.name in ("knight.skn", "norman.skn", "artus.skn"):
+        if f.name in ("knight.skn", "norman.skn", "artus.skn", "mabon.skn", "merlin.skn"):
             (OUT / f.name).write_bytes(clench(f.read_bytes()))
             continue
         d = f.read_bytes()
         name = f.stem[:-1] if f.stem[-1].isdigit() and f.stem != "m60" else f.stem
-        if name in SHEET or name in SHEET2 or name in SHEET3:
-            x, y, n = {**SHEET, **SHEET2, **SHEET3}[name]
+        if name in SHEET or name in SHEET2 or name in SHEET3 or name in SHEET4:
+            x, y, n = {**SHEET, **SHEET2, **SHEET3, **SHEET4}[name]
             d = bytearray(d)
             count, = struct.unpack_from("<I", d, 16)
             v = np.frombuffer(d, "<f4", count * 6, 24).reshape(-1, 6)
@@ -1629,6 +1637,20 @@ def sounds():
     save("bolts", crack * np.exp(-t * 6) + np.sin(2 * np.pi * np.cumsum(900 * np.exp(-t * 5) + 90) / rate) * np.exp(-t * 6), .8)
     t = T(.9)
     save("tearing", (band(r.standard_normal(len(t)), 250, 4200) * (.5 + .5 * np.sin(2 * np.pi * (26 + 60 * t) * t)) + np.sin(2 * np.pi * np.cumsum(120 + 900 * t ** 2) / rate) * .5) * np.minimum(t * 9, 1) * np.minimum((.9 - t) * 6, 1))
+    # Kapitel 4: Sturmglocke mit ihren schiefen Teiltönen, der knarrende Arm eines Triboks
+    t = T(3.4)
+    bell = np.zeros(len(t))
+    for from_, w in ((0, 1), (1.05, .8), (2.1, .9)):
+        q = np.maximum(t - from_, 0)
+        for f, l, k in ((.5, 1.1, .5), (1, 1.6, 1), (1.19, 2.0, .7), (1.5, 2.6, .45), (2, 2.4, .8), (2.74, 4.5, .4), (3.76, 7, .25)):
+            bell += (t >= from_) * w * k * np.sin(2 * np.pi * 262 * f * q) * np.exp(-q * l)
+        bell += (t >= from_) * w * .5 * band(r.standard_normal(len(t)), 900, 4000) * np.exp(-q * 60)
+    save("bells", bell * np.minimum((3.4 - t) * 3, 1), .85)
+    t = T(1.1)
+    pull = np.cumsum(38 + 60 * np.sin(np.pi * np.minimum(t / .7, 1)) + 12 * np.sin(t * 23)) / rate
+    creak = band(((pull * 1.0) % 1 < .16) * r.uniform(.5, 1, len(t)), 180, 1900) * np.minimum(t * 8, 1) * (t < .74)
+    creak = creak / np.abs(creak).max() + 1.3 * band(r.standard_normal(len(t)), 35, 260) / 1.2 * np.exp(-np.maximum(t - .72, 0) * 12) * (t > .72)
+    save("creak", creak * np.minimum((1.1 - t) * 8, 1), .85)
     n = int(rate * 3.2)                                  # Trommeln: vier Takte, in sich geschlossen
     drums = np.zeros(n)
     for b in range(32):

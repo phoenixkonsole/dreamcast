@@ -74,6 +74,8 @@ void Game::beginIce(Stage s) {
     for (Soldier &w : squad) w = Soldier{};
     for (Rider &r : rider) r = Rider{};
     for (Extra &e : extra) e = Extra{};
+    for (Hail &h : hail) h = Hail{};
+    town = city::NONE;
     for (Spark &q : spark) q = Spark{};
     heli = Heli{};
     fires = nextBlast = nextTracer = nextShaft = crumbs = felled = parried = 0;
@@ -105,14 +107,14 @@ void Game::beginIce(Stage s) {
     // Fußvolk: Paare, die einander gegenüberstehen, im Ring um die Mitte
     if (s <= BREAKING) for (int k = 0; k < EXTRAS; ++k) {
         const int pair = k / 2;
-        const float a = pair * 2.39996f, r = 14 + 37 * sqrtf((pair + .5f) / (EXTRAS / 2));
+        const float a = pair * 2.39996f, r = 7 + 47 * sqrtf((pair + .5f) / (EXTRAS / 2));
         Extra &e = extra[k];
         e.active = true;
         e.ours = k & 1;
-        e.post = Vec{240 + cosf(a) * r * 1.35f + (k & 1 ? .2f : -.2f), 294 + sinf(a) * r * .78f + (k & 1 ? -.75f : .75f)};
+        e.post = Vec{240 + cosf(a) * r * 1.3f + (k & 1 ? .2f : -.2f), 294 + sinf(a) * r * .80f + (k & 1 ? -.75f : .75f)};
         if (e.post.y < 268) e.post.y += 10;
         e.phase = random();
-        e.pos = s == LANDING ? Vec{e.post.x + (random() - .5f) * 6, e.ours ? 252 - random() * 12 : 336 + random() * 14} : e.post;
+        e.pos = s == LANDING ? Vec{e.post.x + (random() - .5f) * 6, e.ours ? 254 - random() * 26 : 334 + random() * 30} : e.post;
         e.pos = grounded(e.pos);
     }
     if (s >= MELEE && s <= RETREAT) {
@@ -205,10 +207,11 @@ int Game::choose(const Soldier &f, int self) const {
     float least = lake == RETREAT || lake == BREAKING ? 5 : 26;
     for (int k = 0; k < FOES; ++k) busy += k != self && living(foe[k]) && foe[k].mark == PLAYER;
     auto consider = [&](int k, Vec at, float bonus) {
+        if (act == CITY && !sight(f.pos, at)) return;           // nicht durch Häuser und Mauern
         const float d = flat(at, f.pos) - bonus;
         if (d < least) { least = d; best = k; }
     };
-    for (int k = 0; k < FOES; ++k) if (k != self && living(foe[k]) && foe[k].fight && foe[k].ours != f.ours) {
+    for (int k = 0; k < FOES; ++k) if (k != self && living(foe[k]) && foe[k].fight && foe[k].climb <= 0 && foe[k].ours != f.ours) {
         int crowd = 0;                                      // nicht alle auf denselben
         for (int q = 0; q < FOES; ++q) crowd += q != self && living(foe[q]) && foe[q].mark == k;
         consider(k, foe[k].pos, k == KING ? -9 : -4.f * crowd);
@@ -264,7 +267,7 @@ void Game::strike(Soldier &f, int self) {
     if (!foeAt(f.mark, at)) return;
     const bool lord = f.kind == Soldier::KING;
     const float reach = f.kind == Soldier::PIKE ? 2.9f : lord ? 2.6f : 2.2f;
-    if (flat(at, f.pos) > reach || fabsf(wrap(angle(f.pos, at) - f.yaw)) > .8f) { sound(WHOOSH, f.pos, .3f); return; }
+    if (flat(at, f.pos) > reach || fabsf(at.z - f.pos.z) > 1.7f || fabsf(wrap(angle(f.pos, at) - f.yaw)) > .8f) { sound(WHOOSH, f.pos, .3f); return; }
     if (f.mark == PLAYER) {
         const Vec clash = mix(eye(), f.pos + Vec{0, 0, 1.4f}, .45f);
         const bool facing = fabsf(wrap(angle(me.pos, f.pos) - me.yaw)) < 1.15f;
@@ -328,8 +331,8 @@ void Game::fighter(Soldier &f, int self, float dt) {
         f.draw = approach(f.draw, 0, dt * 3);
         f.ready = approach(f.ready, f.fight ? .7f : .25f, dt * 2);
         const float gap = flat(f.aim, f.pos);
-        march(f, f.aim, gap > 6 ? lake == RETREAT || lake == BREAKING ? 7.f : 5.2f : 2.4f, dt);
-        if (f.speed > .3f) face(angle(f.pos, f.aim), 6);
+        march(f, act == CITY ? steer(f.pos, f.aim, f.rally) : f.aim, gap > 6 ? lake == RETREAT || lake == BREAKING ? 7.f : 5.2f : 2.4f, dt);
+        if (f.speed > .3f) face(act == CITY ? angle(f.pos, steer(f.pos, f.aim, f.rally)) : angle(f.pos, f.aim), 6);
         return;
     }
     f.ready = approach(f.ready, 1, dt * 4);
@@ -377,7 +380,10 @@ void Game::fighters(float dt) {
             f.down += dt;
             f.speed = 0;
             if (f.down > 40 || (f.down > 9 && flat(f.pos, me.pos) > 26)) f.active = false;
-        } else fighter(f, k, dt);
+        } else if (f.kind == Soldier::FOLK) folk(f, k, dt);
+        else if (f.kind == Soldier::MAGE) mage(f, dt);
+        else if (f.climb <= 0) fighter(f, k, dt);
+        if (f.climb > 0) continue;
         f.wet = fmaxf(f.wet - dt * .25f, 0);
         if (broken(f.pos)) f.wet = 1;
         f.pos.z = mix(f.pos.z, world.height(f.pos.x, f.pos.y), clamp(dt * 14, 0, 1));
@@ -422,7 +428,7 @@ void Game::melee(const Input &in, float dt) {
                 float least = reach;
                 for (int k = 0; k < FOES; ++k) {
                     const Soldier &f = foe[k];
-                    if (!living(f) || f.ours || f.struck) continue;
+                    if (!living(f) || f.ours || f.struck || f.climb > 0 || fabsf(f.pos.z - me.pos.z) > 1.7f) continue;
                     const float d = flat(f.pos, me.pos);
                     if (d < least && fabsf(wrap(angle(me.pos, f.pos) - me.yaw)) < wide) { least = d; best = k; }
                 }
@@ -503,28 +509,92 @@ void Game::ride(float dt) {
     }
 }
 
+// Ein Pfeilhagel über das Feld
+void Game::rain(Vec from, Vec to, float wide, bool burning) {
+    hail[nextHail++ % HAILS] = {from, to, 0, flat(from, to) / 34 + .6f, wide, burning};
+    sound(WHOOSH, mix(from, to, .5f), .7f);
+}
+
 void Game::crowd(float dt) {
+    const bool clash = lake == CHOOSE || lake == MELEE || (lake == LANDING && stageTime > 7);
     for (int k = 0; k < EXTRAS; ++k) {
         Extra &e = extra[k];
         if (!e.active) continue;
         if (e.sink > 0) { e.sink += dt * .5f; e.pos.z = -e.sink * 2; if (e.sink > 1) e.active = false; continue; }
+        if (e.fall > 0) {                                   // liegt eine Weile, dann rückt von hinten einer nach
+            e.fall += dt;
+            if (broken(e.pos)) { e.sink = .01f; continue; }
+            if (e.fall > 26 && clash && flat(e.pos, me.pos) > 14) {
+                e.fall = 0;
+                e.pos = grounded({e.post.x + random() * 8 - 4, e.ours ? 246 - random() * 6 : 342 + random() * 8});
+            }
+            continue;
+        }
         Vec to = e.post;
         float speed = 5.2f;
         if (lake == RETREAT || lake == BREAKING) {          // die einen fliehen ans Ufer, die anderen setzen nach
-            to = e.ours ? Vec{e.post.x < 240 ? 200 - k * .3f : 280 + k * .3f, 214.f + k % 5 * 2} : Vec{e.post.x, lake == BREAKING ? 274.f + k % 7 * 3 : 256};
+            to = e.ours ? Vec{e.post.x < 240 ? 204 - k * .1f : 276 + k * .1f, 214.f + k % 7 * 2} : Vec{e.post.x, lake == BREAKING ? 274.f + k % 9 * 3 : 252.f + k % 5 * 2};
             speed = e.ours ? 6.3f : 4.6f;
         } else if (lake == LANDING && stageTime < 2.5f) speed = 0;
+        // um den Spieler bleibt ein Kreis frei, dort fechten die richtigen Kämpfer
+        const float close = flat(to, me.pos), room = 7.5f + k % 4;
+        if (close < room) to = me.pos + (to - me.pos) * (room / fmaxf(close, .1f));
         const float gap = flat(e.pos, to);
         e.speed = approach(e.speed, gap > .5f ? speed : 0, dt * 8);
         if (e.speed > .1f && gap > .3f) {
             const Vec next = e.pos + (to - e.pos) * (fminf(e.speed * dt, gap) / gap);
             e.pos.x = next.x; e.pos.y = next.y;
             e.phase += e.speed * dt / 2.4f;
-        } else e.phase += dt * (.55f + .1f * (k % 5));      // im Gefecht: der Schlagtakt
+        } else {
+            e.phase += dt * (.55f + .1f * (k % 5));         // im Gefecht: der Schlagtakt
+            if (clash && random() < dt * .011f) {
+                e.fall = .01f;
+                if (flat(e.pos, me.pos) < 30) sound(random() < .5f ? AGONY2 : HURT, e.pos, .5f);
+            }
+        }
         e.phase -= floorf(e.phase);
         e.pos.z = world.height(e.pos.x, e.pos.y);
-        if (broken(e.pos)) { e.sink = .01f; sound(SPLASH, e.pos, .5f); }
+        if (broken(e.pos)) { e.sink = .01f; if (k % 4 == 0) sound(SPLASH, e.pos, .5f); }
     }
+    for (Hail &h : hail) h.age += dt;
+    if (lake < RETREAT && stageTime > 3 && random() < dt * .22f) {      // beide Heere schießen über die Köpfe
+        const bool south = random() < .5f;
+        const float x = clamp(me.pos.x + random() * 60 - 30, 190, 290);
+        rain(grounded({x, south ? 238.f : 352.f}), grounded({x + random() * 20 - 10, south ? 322.f : 266.f}), 9, false);
+    }
+}
+
+// Whitlock kämpft mit, sonst läuft er hinterher
+void Game::comrade(const Input &in, bool brave, bool scared, float dt) {
+    Soldier &w = squad[WHITLOCK];
+    if (w.down > 0) {
+        w.crouch = approach(w.crouch, 1, dt * 5);
+        w.speed = w.draw = 0;
+        if ((w.down -= dt) <= 0) w.health = 60;
+    } else {
+        w.crouch = approach(w.crouch, scared ? .8f : 0, dt * 2);
+        const float gap = flat(w.pos, me.pos);
+        Vec at;
+        const bool fight = brave && gap < 14;
+        w.fight = fight;
+        if (!fight) w.mark = -1;
+        else if (w.rethink <= 0 || !foeAt(w.mark, at)) { w.mark = int8_t(choose(w, -2)); w.rethink = 1; }
+        if (fight && foeAt(w.mark, at) && flat(at, w.pos) < 13) { fighter(w, -2, dt); w.pos.z = world.height(w.pos.x, w.pos.y); }
+        else {
+            w.ready = approach(w.ready, me.blade ? .5f : 0, dt * 2);
+            w.draw = w.swing = w.guard = 0;
+            w.rethink -= dt;
+            follow(w, in, gap > (w.speed > .1f ? 3 : 5) ? gap > 9 ? 6.9f : gap > 5 ? 5 : 2.6f : 0, gap, false, dt);
+        }
+    }
+}
+
+int Game::spare(int from, int to) const {
+    for (int k = from; k < to; ++k) if (!foe[k].active) return k;
+    int best = -1;
+    float old = 5;
+    for (int k = from; k < to; ++k) if (foe[k].health <= 0 && foe[k].down > old) { old = foe[k].down; best = k; }
+    return best;
 }
 
 // ------------------------------------------------------------------ Ablauf
@@ -548,37 +618,10 @@ void Game::stepIce(const Input &in, float dt) {
     }
     trail();
 
-    Soldier &w = squad[WHITLOCK], &art = foe[ARTUS], &king = foe[KING];
-    // Whitlock: kämpft mit, sonst läuft er hinterher
-    if (w.down > 0) {
-        w.crouch = approach(w.crouch, 1, dt * 5);
-        w.speed = w.draw = 0;
-        if ((w.down -= dt) <= 0) w.health = 60;
-    } else {
-        w.crouch = approach(w.crouch, lake == LANDING && stageTime < 4 ? .8f : 0, dt * 2);
-        const float gap = flat(w.pos, me.pos);
-        Vec at;
-        const bool fight = me.blade && lake != RETREAT && lake != BREAKING && lake != DUEL && gap < 14;
-        w.fight = fight;
-        if (!fight) w.mark = -1;
-        else if (w.rethink <= 0 || !foeAt(w.mark, at)) { w.mark = int8_t(choose(w, -2)); w.rethink = 1; }
-        if (fight && foeAt(w.mark, at) && flat(at, w.pos) < 13) { fighter(w, -2, dt); w.pos.z = world.height(w.pos.x, w.pos.y); }
-        else {
-            w.ready = approach(w.ready, me.blade ? .5f : 0, dt * 2);
-            w.draw = w.swing = w.guard = 0;
-            w.rethink -= dt;
-            follow(w, in, gap > (w.speed > .1f ? 3 : 5) ? gap > 9 ? 6.9f : gap > 5 ? 5 : 2.6f : 0, gap, false, dt);
-        }
-    }
+    Soldier &art = foe[ARTUS], &king = foe[KING];
+    comrade(in, me.blade && lake != RETREAT && lake != BREAKING && lake != DUEL, lake == LANDING && stageTime < 4, dt);
 
     const Vec front = me.pos + heading(me.yaw) * 2;
-    auto spare = [&](int from, int to) {                    // freier Platz, Gefallene weichen
-        for (int k = from; k < to; ++k) if (!foe[k].active) return k;
-        int best = -1;
-        float old = 5;
-        for (int k = from; k < to; ++k) if (foe[k].health <= 0 && foe[k].down > old) { old = foe[k].down; best = k; }
-        return best;
-    };
     switch (lake) {
         case LANDING:
             if (stageTime > 1.5f) once(0, WHERE);
