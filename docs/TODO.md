@@ -14,7 +14,7 @@ Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
 | Sichtbarkeitsberechnung mittels PVS | Hoch | 🔴 | Prototyp: Raumsichtbarkeit (DCP3) im Viewer. Echte Karten: Portale zur Laufzeit. Fehlt: vorberechnetes PVS, Nutzung auch für KI und Entity-Updates |
 | LOD für Modelle und Geometrie | Hoch | 🟠 | Figuren haben zwei gröbere Fassungen (`skinlod.py`), eingerechnete Dekoration eine. Fehlt: einzelne statische Modelle (LWO) |
 | Komprimierte Skelettanimationen | Hoch | ✅ | 16 Bit je Komponente (`.md5anim.dca`), Bilddaten in einem Zwischenspeicher mit fester Größe |
-| ADPCM-Audio über AICA | Hoch | ✅ | Konverter (`convert.py sounds`), Backend mit 28 Stimmen und 6 Streams, Menümusik. Fehlt: Hall über den DSP, Test auf echter Hardware |
+| ADPCM-Audio über AICA | Hoch | ✅ | Konverter (`convert.py sounds`), Backend mit 28 Stimmen und 6 Streams, Menümusik. Hall über den DSP. Fehlt: Test auf echter Hardware |
 | Speicherpools gegen Fragmentierung | Mittel | 🟠 | Teilweise: blockweise Skriptanweisungen, malloc statt idHeap. Beim Laden gemessen: unter 1 % des Heaps in Löchern. Offen für Segmentwechsel: Pool pro Segment, der beim Segmentwechsel komplett freigegeben wird |
 | DMA-Streaming vom GD-ROM | Mittel | 🟠 | Teilweise: KOS-Lesethread mit Vorhersage für VQ-Panels. Fehlt: DMA-Lesen direkt in Zielpuffer, Segmentdaten im Hintergrund |
 | Dynamische Renderauflösung | Mittel | 🟠 | Nicht begonnen. PVR-Ausgabe kleiner rendern und skalieren, wenn die Bildzeit über 33 ms steigt |
@@ -435,8 +435,12 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - [x] `dc/sys/dc_sound.cpp`: Klänge über 3 s laufen direkt von der Disc,
   gelesen von einem eigenen Thread. Kurze liegen im Sound-RAM (rund 1,1 MB neben den
   Skriptseiten), die am längsten unbenutzten weichen
-- 🟠 Hall (EFX) über den DSP des AICA
-- 🟠 Beim Wechsel des Kartenteils schweigt der Ton bis zum Weiterspielen
+- [x] Hall über den DSP des AICA (`dc_reverb.cpp`): 8 Rückkopplungen, 32 KB
+  Sound-RAM, keine Rechenzeit der CPU. Missionen mit `efxs/<karte>.efx` geben
+  die Räume vor, sonst entscheidet die Raumgröße. `s_dcReverb 0` schaltet ab.
+  Fehlt: Test auf echter Hardware
+- [x] Beim Wechsel des Kartenteils laufen Dauergeräusche weiter und gehen in
+  dieselben des neuen Teils über (`DC_HoldSounds`)
 - 🟠 Vollversion: Größe von `dcsound.bnk` messen. Die Datei kommt ganz auf jede
   Disc, für CD-R wäre eine Auswahl je Karte besser
 - 🟠 Laufwerk auf echter Hardware: reichen 1,3 s Vorrat je Stream, wenn die

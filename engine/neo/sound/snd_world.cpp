@@ -585,6 +585,7 @@ void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *final
 	if ( listenerArea == -1 ) {
 		return;
 	}
+	DC_Reverb( *this, rw );
 #endif
 
 	// debugging option to mute all but a single soundEmitter
