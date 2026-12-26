@@ -241,7 +241,7 @@ index d5183ea..0941eca 100644
  
  //	matData.setupInfo		= setupInfo;
 diff --git a/Source/3D/OGL_Support.c b/Source/3D/OGL_Support.c
-index 67c8591..e654932 100644
+index 67c8591..78e1199 100644
 --- a/Source/3D/OGL_Support.c
 +++ b/Source/3D/OGL_Support.c
 @@ -11,7 +11,6 @@
@@ -252,7 +252,19 @@ index 67c8591..e654932 100644
  #include "pillarbox.h"
  #include <SDL3/SDL_opengl.h>
  #include <math.h>
-@@ -846,71 +845,6 @@ void OGL_FixColorGamma(OGLColorRGBA* color)
+@@ -535,8 +534,11 @@ GLfloat	ambient[4];
+ 
+ /******************* OGL DRAW SCENE *********************/
+ 
++uint32_t gDrawnFrame = 0;
++
+ void OGL_DrawScene(void (*drawRoutine)(void))
+ {
++	gDrawnFrame++;
+ 	GAME_ASSERT(gGameView);										// make sure it's legit
+ 
+ 	bool didMakeCurrent = SDL_GL_MakeCurrent(gSDLWindow, gAGLContext);		// make context active
+@@ -846,71 +848,6 @@ void OGL_FixColorGamma(OGLColorRGBA* color)
  	color->b = gGammaRampF[(uint8_t)(color->b * 255.0f)];
  }
  
@@ -324,7 +336,7 @@ index 67c8591..e654932 100644
  /***************** OGL TEXTUREMAP LOAD **************************/
  
  GLuint OGL_TextureMap_Load(void *imageMemory, int width, int height,
-@@ -937,21 +871,7 @@ GLuint	textureName;
+@@ -937,21 +874,7 @@ GLuint	textureName;
  	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
  	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
  
@@ -347,7 +359,7 @@ index 67c8591..e654932 100644
  
  			/* SEE IF RAN OUT OF MEMORY WHILE COPYING TO OPENGL */
  
-@@ -981,11 +901,10 @@ Ptr						imageFileData = nil;
+@@ -981,11 +904,10 @@ Ptr						imageFileData = nil;
  	imageFileData = LoadDataFile(path, &imageFileLength);
  	GAME_ASSERT(imageFileData);
  
@@ -473,6 +485,32 @@ index 5cbafd1..17f89c7 100644
  }MOTriangleIndecies;
  
  typedef struct
+diff --git a/Source/Headers/objects.h b/Source/Headers/objects.h
+index 5433592..acd657b 100644
+--- a/Source/Headers/objects.h
++++ b/Source/Headers/objects.h
+@@ -66,6 +66,7 @@ enum
+ extern	void InitObjectManager(void);
+ extern	ObjNode	*MakeNewObject(NewObjectDefinitionType *newObjDef);
+ extern	void MoveObjects(void);
++extern uint32_t gDrawnFrame;			// DREAMCAST: counts the pictures
+ void DrawObjects(void);
+ 
+ extern	void DeleteAllObjects(void);
+diff --git a/Source/Headers/structs.h b/Source/Headers/structs.h
+index d74712f..5e8a9cf 100644
+--- a/Source/Headers/structs.h
++++ b/Source/Headers/structs.h
+@@ -235,6 +235,9 @@ typedef struct
+ 
+ 	MOMaterialObject	*overrideTexture;			// an illegal ref to a texture object
+ 
++	uint32_t		skinFrame;							// DREAMCAST: the picture for which skin is right
++	OGLPoint3D		*skin[MAX_DECOMPOSED_TRIMESHES];	// points, then normals
++
+ }SkeletonObjDataType;
+ 
+ 
 diff --git a/Source/Screens/LocalGather.c b/Source/Screens/LocalGather.c
 index 50cc879..9fd804f 100644
 --- a/Source/Screens/LocalGather.c
@@ -486,6 +524,20 @@ index 50cc879..9fd804f 100644
  
  		TextMesh_Update(message, 0, gGatherPrompt);
  	}
+diff --git a/Source/Skeleton/SkeletonObj.c b/Source/Skeleton/SkeletonObj.c
+index 34cafbe..50b3d93 100644
+--- a/Source/Skeleton/SkeletonObj.c
++++ b/Source/Skeleton/SkeletonObj.c
+@@ -348,6 +348,9 @@ void FreeSkeletonBaseData(SkeletonObjDataType *data)
+ 
+ 			/* FREE THE SKELETON DATA */
+ 
++	for (int i = 0; i < MAX_DECOMPOSED_TRIMESHES; i++)
++		if (data->skin[i])
++			SafeDisposePtr((Ptr)data->skin[i]);
+ 	SafeDisposePtr((Ptr)data);
+ }
+ 
 diff --git a/Source/System/File.c b/Source/System/File.c
 index c75cca2..de8703d 100644
 --- a/Source/System/File.c
@@ -767,10 +819,19 @@ index e3f82a6..458daa0 100644
  	},
  
 diff --git a/Source/System/Main.c b/Source/System/Main.c
-index e321745..d616850 100644
+index e321745..1a07fa5 100644
 --- a/Source/System/Main.c
 +++ b/Source/System/Main.c
-@@ -1659,6 +1659,11 @@ void GameMain(void)
+@@ -1223,6 +1223,8 @@ short				numPanes;
+ 
+ 	viewDef.camera.hither 			= 50;
+ 	viewDef.camera.yon 				= (SUPERTILE_ACTIVE_RANGE * SUPERTILE_SIZE * TERRAIN_POLYGON_SIZE);
++	if (numPanes > 2)
++		viewDef.camera.yon *= .8f;								// DREAMCAST: small pictures, much to draw
+ 	viewDef.camera.fov 				= GAME_FOV;
+ 
+ 	viewDef.view.clearColor.r 		= 0;
+@@ -1659,6 +1661,11 @@ void GameMain(void)
  	{
  		gGameMode = GAME_MODE_PRACTICE;
  		gTrackNum = gCommandLine.bootToTrack - 1;
@@ -782,6 +843,54 @@ index e321745..d616850 100644
  		InitPlayerInfo_Game();
  
  		if (gCommandLine.car)
+diff --git a/Source/System/Objects.c b/Source/System/Objects.c
+index 7d4771f..b3565d6 100644
+--- a/Source/System/Objects.c
++++ b/Source/System/Objects.c
+@@ -803,10 +803,33 @@ short			skelType, playerNum;
+ 			MOMaterialObject	*overrideTexture;
+ 
+ 			case	SKELETON_GENRE:
+-					UpdateSkinnedGeometry(theNode);													// update skeleton geometry
+ 					numTriMeshes = theNode->Skeleton->skeletonDefinition->numDecomposedTriMeshes;
+ 					skelType = theNode->Type;
+ 
++					OGLPoint3D	*ownPoints[MAX_DECOMPOSED_TRIMESHES];
++					OGLVector3D	*ownNormals[MAX_DECOMPOSED_TRIMESHES];
++					for (i = 0; i < numTriMeshes; i++)												// DREAMCAST: work in this object's own memory
++					{
++						MOVertexArrayData *mesh = &gLocalTriMeshesOfSkelType[skelType][i];
++						ownPoints[i] = mesh->points;
++						ownNormals[i] = mesh->normals;
++						if (!theNode->Skeleton->skin[i])
++						{
++							OGLPoint3D *skin = theNode->Skeleton->skin[i] = (OGLPoint3D *)AllocPtrClear(sizeof(OGLPoint3D) * 2 * mesh->numPoints);
++							GAME_ASSERT(skin);
++							SDL_memcpy(skin, ownPoints[i], sizeof(OGLPoint3D) * mesh->numPoints);
++							SDL_memcpy(skin + mesh->numPoints, ownNormals[i], sizeof(OGLPoint3D) * mesh->numPoints);
++						}
++						mesh->points = theNode->Skeleton->skin[i];
++						mesh->normals = (OGLVector3D *)(mesh->points + mesh->numPoints);
++					}
++
++					if (theNode->Skeleton->skinFrame != gDrawnFrame)
++					{
++						UpdateSkinnedGeometry(theNode);												// update skeleton geometry
++						theNode->Skeleton->skinFrame = gDrawnFrame;
++					}
++
+ 					overrideTexture = theNode->Skeleton->overrideTexture;							// get any override texture ref (illegal ref)
+ 
+ 					for (i = 0; i < numTriMeshes; i++)												// submit each trimesh of it
+@@ -821,6 +844,8 @@ short			skelType, playerNum;
+ 						}
+ 
+ 						MO_DrawGeometry_VertexArray(&gLocalTriMeshesOfSkelType[skelType][i]);
++						gLocalTriMeshesOfSkelType[skelType][i].points = ownPoints[i];
++						gLocalTriMeshesOfSkelType[skelType][i].normals = ownNormals[i];
+ 					}
+ 					break;
+ 
 diff --git a/Source/System/Objects2.c b/Source/System/Objects2.c
 index 034a143..feb1df6 100644
 --- a/Source/System/Objects2.c
