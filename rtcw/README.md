@@ -30,7 +30,8 @@ Noch offen:
   `crypt1` bis zum Ende von `crypt1_4`, jeweils ohne Neustart. Gespielt hat der
   Autopilot im Emulator, unverwundbar gegen Gegner und auf der leichtesten
   Stufe. Ein Mensch hat sie noch nicht durchgespielt.
-- In diesem Durchlauf stand das Bild vereinzelt bis zu 1,8 Sekunden.
+- In diesem Durchlauf stand das Bild beim Übergang vom Laden ins Spiel bis zu 2
+  Sekunden, mitten im Spiel einmal 0,8 (`crypt1_2`).
 - Der Ton ist nur gemessen, nicht angehört.
 - Den Controller hatte noch niemand in der Hand: Die Tasten sind im Emulator
   per Skript gedrückt worden.
