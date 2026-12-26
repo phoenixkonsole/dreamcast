@@ -82,3 +82,14 @@ test: $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin
 clean:
 	rm -rf $(OUT)
 .PHONY: all tour offen pilot assets test clean
+
+# für den Creator, samt der Namensliste der Vorlagen
+CREATOR := ../tools/gdicreator/resources/spaltzeit
+.PHONY: creator
+creator: all
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack $(OUT)/spaltzeit.elf $(CREATOR)/1ST_READ.BIN
+	cp $(PK)/*.pak $(CREATOR)/
+	cp CREDITS.md $(CREATOR)/CREDITS.TXT
+	$(KOS_BASE)/utils/makeip/makeip -f -g "SPALTZEIT" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*
