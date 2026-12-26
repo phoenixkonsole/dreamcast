@@ -363,7 +363,8 @@ bool idItem::Pickup( idPlayer *player ) {
 	bool gave = GiveToPlayer( player );
 	if ( gameLocal.Coop() ) {		// one of two players collects for both
 		idPlayer *other = gameLocal.GetClientByNum( player->entityNumber ^ 1 );
-		if ( other && other->health > 0 ) {
+		// a dead one gets what opens the way
+		if ( other && ( other->health > 0 || spawnArgs.GetBool( "inv_carry" ) || spawnArgs.FindKey( "pda_name" ) || spawnArgs.FindKey( "video" ) ) ) {
 			gave |= GiveToPlayer( other );
 		}
 	}
@@ -1356,7 +1357,7 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
 		idVec3 v = player->GetPhysics()->GetOrigin();
 		v -= playerPos;
 		if ( v.Length() > 64.0f ) {
-			player->hud->HandleNamedEvent( "closeObjective" );
+			player->HideObjective();
 			PostEventMS( &EV_Remove, 0 );
 		} else {
 			PostEventMS( &EV_HideObjective, 100, player );

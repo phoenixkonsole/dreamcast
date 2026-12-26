@@ -1454,14 +1454,15 @@ void idPlayer::Spawn( void ) {
 
 	skin = renderEntity.customSkin;
 
-	// only the local player needs guis
-	if ( entityNumber == gameLocal.localClientNum ) {
+	// only the local player needs guis, on the Dreamcast that can be two
+	const bool own = !gameLocal.isMultiplayer && entityNumber > 0;
+	if ( entityNumber == gameLocal.localClientNum || own ) {
 
 		// load HUD
 		if ( gameLocal.isMultiplayer ) {
 			hud = uiManager->FindGui( "guis/mphud.gui", true, false, true );
 		} else if ( spawnArgs.GetString( "hud", "", temp ) ) {
-			hud = uiManager->FindGui( temp, true, false, true );
+			hud = uiManager->FindGui( temp, true, own, !own );
 		}
 		if ( hud ) {
 			hud->Activate( true, gameLocal.time );
@@ -1469,7 +1470,7 @@ void idPlayer::Spawn( void ) {
 
 		// load cursor
 		if ( spawnArgs.GetString( "cursor", "", temp ) ) {
-			cursor = uiManager->FindGui( temp, true, gameLocal.isMultiplayer, gameLocal.isMultiplayer );
+			cursor = uiManager->FindGui( temp, true, gameLocal.isMultiplayer || own, gameLocal.isMultiplayer );
 		}
 		if ( cursor ) {
 			// DG: make it scale to 4:3 so crosshair looks properly round
@@ -1659,7 +1660,7 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	inventory.Save( savefile );
 	weapon.Save( savefile );
 
-	savefile->WriteUserInterface( hud, false );
+	savefile->WriteUserInterface( entityNumber > 0 ? NULL : hud, false );		// room on the memory card, see Restore
 	savefile->WriteUserInterface( objectiveSystem, false );
 	savefile->WriteBool( objectiveSystemOpen );
 #ifdef ID_DREAMCAST_PORT
@@ -1807,7 +1808,7 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( talkCursor );
 	savefile->WriteInt( focusTime );
 	savefile->WriteObject( focusVehicle );
-	savefile->WriteUserInterface( cursor, false );
+	savefile->WriteUserInterface( entityNumber > 0 ? NULL : cursor, false );
 
 	savefile->WriteInt( oldMouseX );
 	savefile->WriteInt( oldMouseY );
@@ -2052,6 +2053,13 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( focusTime );
 	savefile->ReadObject( reinterpret_cast<idClass *&>( focusVehicle ) );
 	savefile->ReadUserInterface( cursor );
+	if ( entityNumber > 0 ) {		// the second player starts with new ones, UpdateHudStats fills them
+		hud = uiManager->FindGui( spawnArgs.GetString( "hud" ), true, true );
+		hud->Activate( true, gameLocal.time );
+		UpdateHudWeapon( false );
+		cursor = uiManager->FindGui( spawnArgs.GetString( "cursor" ), true, true );
+		cursor->Activate( true, gameLocal.time );
+	}
 
 	// DG: make it scale to 4:3 so crosshair looks properly round
 	//     yes, like so many scaling-related things this is a bit hacky
@@ -2259,6 +2267,10 @@ void idPlayer::Revive( const idPlayer *beside ) {
 	health = 100;
 	SavePersistantInfo();
 	SpawnToPoint( PlaceBeside( beside, beside->viewAngles.yaw ), idAngles( 0.0f, beside->viewAngles.yaw, 0.0f ) );
+	if ( hud ) {
+		hud->SetStateBool( "dc_dead", false );
+		hud->StateChanged( gameLocal.time );
+	}
 }
 
 void idPlayer::FadeView( const idVec4 &color, int time ) {
@@ -2722,6 +2734,7 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 	if ( keep && dc_hud( gameLocal.realClientTime, false ) ) {
 		return;
 	}
+	dc_hudPart = 1;
 #endif
 
 	UpdateHudStats( _hud );
@@ -2739,11 +2752,15 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 
 	// weapon targeting crosshair
 	if ( !GuiActive() ) {
+#ifdef ID_DREAMCAST_PORT
+		dc_hudPart = 2;
+#endif
 		if ( cursor && weapon.GetEntity()->ShowCrosshair() ) {
 			cursor->Redraw( gameLocal.realClientTime );
 		}
 	}
 #ifdef ID_DREAMCAST_PORT
+	dc_hudPart = 0;
 	if ( keep ) {
 		dc_hud( gameLocal.realClientTime, true );
 	}
@@ -3361,6 +3378,20 @@ void idPlayer::UpdateObjectiveInfo( void ) {
 
 /*
 ===============
+idPlayer::CopyObjective
+
+The map tells player 1 what to do, on a split screen both have to see it.
+===============
+*/
+void idPlayer::CopyObjective( const idPlayer *from ) {
+	static const char *const keys[] = { "screenshot", "objective", "objectivetext", "objectivetitle" };
+	for ( int i = 0; hud && from->hud && i < 4; i++ ) {
+		hud->SetStateString( keys[i], from->hud->State().GetString( keys[i] ) );
+	}
+}
+
+/*
+===============
 idPlayer::GiveObjective
 ===============
 */
@@ -3370,6 +3401,10 @@ void idPlayer::GiveObjective( const char *title, const char *text, const char *s
 	info.text = text;
 	info.screenshot = screenshot;
 	inventory.objectiveNames.Append( info );
+	if ( entityNumber == 0 && Partner() ) {
+		Partner()->CopyObjective( this );
+		Partner()->GiveObjective( title, text, screenshot );
+	}
 	ShowObjective( "newObjective" );
 	if ( hud ) {
 		hud->HandleNamedEvent( "newObjective" );
@@ -3388,6 +3423,10 @@ void idPlayer::CompleteObjective( const char *title ) {
 			inventory.objectiveNames.RemoveIndex( i );
 			break;
 		}
+	}
+	if ( entityNumber == 0 && Partner() ) {
+		Partner()->CopyObjective( this );
+		Partner()->CompleteObjective( title );
 	}
 	ShowObjective( "newObjectiveComplete" );
 
@@ -3426,7 +3465,11 @@ idPlayer::GiveSecurity
 ===============
 */
 void idPlayer::GiveSecurity( const char *security ) {
-	GetPDA()->SetSecurity( security );
+	GetPDA()->SetSecurity( security );		// both players have the same one
+	if ( entityNumber == 0 && Partner() && Partner()->hud ) {
+		Partner()->hud->SetStateString( "pda_security", "1" );
+		Partner()->hud->HandleNamedEvent( "securityPickup" );
+	}
 	if ( hud ) {
 		hud->SetStateString( "pda_security", "1" );
 		hud->HandleNamedEvent( "securityPickup" );
@@ -3446,6 +3489,12 @@ void idPlayer::GiveEmail( const char *emailName ) {
 
 	inventory.emails.AddUnique( emailName );
 	GetPDA()->AddEmail( emailName );
+	if ( entityNumber == 0 && Partner() ) {
+		Partner()->inventory.emails.AddUnique( emailName );
+		if ( Partner()->hud ) {
+			Partner()->hud->HandleNamedEvent( "emailPickup" );
+		}
+	}
 
 	if ( hud ) {
 		hud->HandleNamedEvent( "emailPickup" );
@@ -6681,6 +6730,10 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 
 	assert( !gameLocal.isClient );
 
+	if ( hud && Partner() ) {
+		hud->SetStateBool( "dc_dead", true );		// see Revive
+	}
+
 	// stop taking knockback once dead
 	fl.noknockback = true;
 	if ( health < -999 ) {
@@ -8542,6 +8595,9 @@ idPlayer::ShowTip
 ===============
 */
 void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
+	if ( entityNumber == 0 && Partner() ) {
+		Partner()->ShowTip( title, tip, autoHide );
+	}
 	if ( tipUp ) {
 		return;
 	}
@@ -8560,6 +8616,9 @@ idPlayer::HideTip
 ===============
 */
 void idPlayer::HideTip( void ) {
+	if ( entityNumber == 0 && Partner() && Partner()->tipUp ) {
+		Partner()->HideTip();
+	}
 	hud->HandleNamedEvent( "tipWindowDown" );
 	tipUp = false;
 }
@@ -8589,6 +8648,9 @@ idPlayer::HideObjective
 ===============
 */
 void idPlayer::HideObjective( void ) {
+	if ( entityNumber == 0 && Partner() && Partner()->objectiveUp ) {
+		Partner()->HideObjective();
+	}
 	hud->HandleNamedEvent( "closeObjective" );
 	objectiveUp = false;
 }

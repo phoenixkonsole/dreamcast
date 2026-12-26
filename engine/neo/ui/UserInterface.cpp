@@ -825,6 +825,13 @@ void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
 		}
 		// DG end
 
+#ifdef ID_DREAMCAST_PORT
+		// The HUD does not know a way back from its "biosignal lost".
+		if ( state.FindKey( "dc_dead" ) ) {
+			desktop->SetChildWinVarVal( "DEAD", "visible", state.GetString( "dc_dead" ) );
+			state.Delete( "dc_dead" );
+		}
+#endif
 		desktop->StateChanged( redraw );
 	}
 	if ( state.GetBool( "noninteractive" ) ) {

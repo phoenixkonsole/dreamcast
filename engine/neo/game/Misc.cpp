@@ -2968,6 +2968,9 @@ void idFuncRadioChatter::Event_Activate( idEntity *activator ) {
 	}
 
 	player->hud->HandleNamedEvent( "radioChatterUp" );
+	if ( gameLocal.Coop() ) {
+		player->Partner()->hud->HandleNamedEvent( "radioChatterUp" );
+	}
 
 	sound = spawnArgs.GetString( "snd_radiochatter", "" );
 	if ( sound && *sound ) {
@@ -2989,6 +2992,9 @@ idFuncRadioChatter::Event_ResetRadioHud
 void idFuncRadioChatter::Event_ResetRadioHud( idEntity *activator ) {
 	idPlayer *player = ( activator->IsType( idPlayer::Type ) ) ? static_cast<idPlayer *>( activator ) : gameLocal.GetLocalPlayer();
 	player->hud->HandleNamedEvent( "radioChatterDown" );
+	if ( gameLocal.Coop() ) {
+		player->Partner()->hud->HandleNamedEvent( "radioChatterDown" );
+	}
 	ActivateTargets( activator );
 }
 

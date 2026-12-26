@@ -208,7 +208,7 @@ Technische Details sind kaum veröffentlicht. Belegt sind:
 | Einige Karten gekürzt oder leicht umgebaut | Konverter-Option: Areas abseits des Hauptwegs weglassen, Liste pro Karte |
 | Niedriger aufgelöste Texturen | VQ, Fernstufe, höchstens 256² außer Ausnahmen |
 | Deutlich heller als die PC-Fassung | Helligkeit beim Backen der Lightmaps anheben, Mindestumgebungslicht. Auf einem Röhrenfernseher ist das Original zu dunkel |
-| Zwei-Spieler-Koop | Geteilter Bildschirm, im Aufbau: `docs/TODO.md`, Abschnitt Koop |
+| Zwei-Spieler-Koop | Geteilter Bildschirm, im Hauptmenü unter MULTIPLAYER: `docs/TODO.md`, Abschnitt Koop |
 
 Die Konsolenfassung von id selbst (Doom 3 BFG, GPL) zeigt weitere Mittel,
 die zum Speicherproblem passen: vorab erzeugte Binärdateien statt Text

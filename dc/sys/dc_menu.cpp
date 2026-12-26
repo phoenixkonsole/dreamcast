@@ -13,6 +13,8 @@
 #include <cstring>
 #include <cmath>
 #include <cstdio>
+
+bool DC_CoopGame();       // game/Player.cpp
 int DC_SegmentLoading();     // game/Segments_dc.cpp
 
 namespace {
@@ -213,14 +215,18 @@ void pcInput(unsigned buttons) {
         if (hit & CONT_DPAD_RIGHT) selected = (selected+1)%6;
         if (hit & (CONT_DPAD_UP|CONT_DPAD_DOWN)) selected = (selected+3)%6;
         if (hit & (CONT_A|CONT_START)) {
+#ifdef DC_TDM
             const Page actions[] = {Difficulty,Unavailable,Unavailable,Options,Credits,Exit};
+#else
+            const Page actions[] = {Difficulty,Unavailable,Difficulty,Options,Credits,Exit};
+#endif
             page = actions[selected];
             if (selected == 1) savedGame = DC_SavedGame();
         }
     } else if (page == Difficulty) {
         if (hit & CONT_DPAD_UP) skill = (skill+2)%3;
         if (hit & CONT_DPAD_DOWN) skill = (skill+1)%3;
-        if (hit & CONT_A) { switchFailed=false; DC_SetSkill(skill); page = DC_StartGame() ? Home : DC_OpenArea() ? Area : Unavailable; }
+        if (hit & CONT_A) { switchFailed=false; DC_SetSkill(skill); DC_SetPlayers(selected == 2 ? 2 : 1); page = DC_StartGame() ? Home : DC_OpenArea() ? Area : Unavailable; }
     } else if (page == Area && !DC_IsRoute() && (hit & CONT_A)) {
         switchFailed = !DC_SwitchArea();
     } else if (page == Options) {
@@ -262,6 +268,10 @@ void pcDraw() {
         text(55,149,3,items[selected].label,focus);
         if (page == Difficulty) {
             for (int i=0;i<3;++i) row(i,skill,items[6+i].label);
+            if (selected == 2) {
+                const char *line = DC_NumControllers() > 1 ? "2 PLAYERS" : "CONNECT CONTROLLER 2";
+                text(585-12*(int)strlen(line),153,2,line,DC_NumControllers() > 1 ? muted : 0xffff5031);
+            }
         } else if (page == Options) {
             row(0,setting,amber ? "COLOR  AMBER" : "COLOR  BLUE");
             row(1,setting,DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF");
@@ -369,7 +379,11 @@ void pauseDraw() {
             "WHEEL       WEAPON", "MIDDLE  Z   ZOOM", "SPACE       JUMP", "C           CROUCH",
             "F           FLASHLIGHT", "R           RELOAD", "TAB         PDA", "0 TO 9      WEAPONS"
         };
-        for (int i=0; i<13; ++i) text(168,66+i*21,2,(pauseControls == 1 ? lines : keys)[i],white);
+        for (int i=0; i<13; ++i) {
+            const char *line = (pauseControls == 1 ? lines : keys)[i];
+            if (DC_CoopGame() && strstr(line,"PDA")) line = pauseControls == 1 ? "L   UP      TO PARTNER" : "TAB         TO PARTNER";
+            text(168,66+i*21,2,line,white);
+        }
     } else {
         char speed[24];
         sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(false));
@@ -401,39 +415,24 @@ void loadingDraw() {
 
 void DC_PlayerStatus(int num, int status[4]);   // game/Player.cpp
 
-// Two players: the line between them, crosshairs, health, armor, ammunition
+// Two players: the line between them and what the HUD does not say
 void DC_SplitStatus() {
     pvr_prim(&header,sizeof(header));
     const float back = DC_WORLD_DEPTH*95, front = DC_WORLD_DEPTH*96;
     rect(0,238,640,4,0xff101924,back);
     textZ = front;
+    int s[2][4];
+    for (int i=0; i<2; ++i) DC_PlayerStatus(i,s[i]);
     for (int i=0; i<2; ++i) {
         const int y = i*240;
-        int s[4];
         char line[32];
-        DC_PlayerStatus(i,s);
-        int other[4];
-        DC_PlayerStatus(i^1,other);
         if (!DC_PadConnected(i)) {
             snprintf(line,sizeof(line),"CONNECT CONTROLLER %d",i+1);
             text(320-6*(int)strlen(line),y+40,2,line,0xff9eddf8);
         }
-        if (s[0] <= 0) {
+        if (s[i][0] <= 0) {
             static const char *const hint[] = { "YOU ARE DOWN", "RIGHT TRIGGER - BACK TO YOUR PARTNER" };
-            for (int k=0; k<(other[0] > 0 ? 2 : 1); ++k) text(320-6*(int)strlen(hint[k]),y+100+k*20,2,hint[k],0xffd8e8f0);
-            continue;
-        }
-        rect(312,y+119,5,2,0xffd8e8f0,front); rect(323,y+119,5,2,0xffd8e8f0,front);
-        rect(319,y+112,2,5,0xffd8e8f0,front); rect(319,y+123,2,5,0xffd8e8f0,front);
-        snprintf(line,sizeof(line),"%d",s[0]);
-        text(16,y+212,3,line,s[0] > 25 ? 0xff9eddf8 : 0xffff5031);
-        snprintf(line,sizeof(line),"%d",s[1]);
-        text(80,y+219,2,line,muted);
-        if (s[2] >= 0) {
-            snprintf(line,sizeof(line),"%d",s[2]);
-            text(588-18*(int)strlen(line),y+212,3,line,0xff9eddf8);
-            snprintf(line,sizeof(line),"%d",s[3] > 0 ? s[3] : 0);
-            text(592,y+219,2,line,muted);
+            for (int k=0; k<(s[i^1][0] > 0 ? 2 : 1); ++k) text(320-6*(int)strlen(hint[k]),y+100+k*20,2,hint[k],0xffd8e8f0);
         }
     }
     textZ = 3;
