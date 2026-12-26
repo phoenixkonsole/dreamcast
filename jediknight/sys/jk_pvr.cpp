@@ -9,8 +9,14 @@
 #include "jk_local.h"
 #include "jk_texture.h"
 
+#ifndef JK_VERTEX_KB
+#define JK_VERTEX_KB 1500		/* there is one buffer, not two: four players need up to 1200 KB */
+#endif
+#ifndef JK_LISTS
+#define JK_LISTS 15          /* times 28 KB for full tiles */
+#endif
 #ifndef JK_BLEND_KB
-#define JK_BLEND_KB 480
+#define JK_BLEND_KB 512
 #endif
 #define MAXTEX 1280
 
@@ -18,7 +24,7 @@ int JK_HeapLeft( void );
 static struct { pvr_ptr_t mem; int size; uint16_t w, h; uint8_t format, vq, alpha, used; } tex[MAXTEX];
 static uint32_t *wait[2];           /* punch-through grows up, blended grows down */
 static uint32_t *buffer, *bufferEnd;
-static int frames, dropped, triangles, blendTris, corners;
+static int frames, dropped, triangles, blendTris, corners, chip, chipMost;
 static jkState_t last;
 static int lastList = -1;
 static pvr_dr_state_t dr;
@@ -30,8 +36,8 @@ void JKB_Init( int *w, int *h ) {
 	*h = 480;
 	if ( !ready ) {
 		pvr_init_params_t p = {
-			{ PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_8 },
-			900 * 1024, 0, 0, 1 /* no sorting */, 3, 0
+			{ PVR_BINSIZE_8, PVR_BINSIZE_0, PVR_BINSIZE_8, PVR_BINSIZE_0, PVR_BINSIZE_8 },
+			JK_VERTEX_KB * 1024, 0, 0, 1 /* no sorting */, JK_LISTS, 1 /* one buffer */
 		};
 		vid_set_mode( DM_640x480, PM_RGB565 );
 		pvr_init( &p );
@@ -171,7 +177,7 @@ void JKB_BeginFrame( void ) {
 	wait[1] = bufferEnd;
 	lastList = -1;
 	memset( clipNow, 255, sizeof( clipNow ) );
-	triangles = blendTris = corners = 0;
+	triangles = blendTris = corners = chip = 0;
 }
 
 /* Joins neighbouring triangles to strips: half of the corners for the chip, and for its memory.
@@ -218,6 +224,13 @@ static int strips( const unsigned short *t, int count ) {
 			next = t < end ? has( t, b, c ) : -1;
 		}
 		strip[n - 1] |= LAST;
+	}
+	{                           /* what the chip keeps: strips of at most six triangles, 24 bytes per corner */
+		int i, run = 0;
+		for ( i = 0; i < n; i++ ) {
+			chip += 24;
+			if ( strip[i] & LAST ) { run = 0; chip += 12; } else if ( ++run == 8 ) { run = 2; chip += 60; }
+		}
 	}
 	return n;
 }
@@ -351,6 +364,7 @@ void JKB_EndFrame( void ) {
 	pvr_dr_finish();
 	pvr_list_finish();
 	pvr_scene_finish();
+	chipMost = chip > chipMost ? chip : chipMost;
 	busy += timer_us_gettime64() - started;
 	if ( ++frames % 120 == 0 ) {
 		printf( "[JK] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free, heap %d KB left\n", frames,
@@ -358,6 +372,7 @@ void JKB_EndFrame( void ) {
 		{
 			static uint64_t was;
 			uint64_t t = timer_us_gettime64();
+			printf( "[JK] video chip: at most %d KB of %d KB for corners\n", chipMost / 1024, JK_VERTEX_KB );
 			printf( "[JK] %d ms from picture to picture; %d animation pieces read in %d ms\n", (int)( ( t - was ) / 120000 ), jk_piecesRead, jk_piecesMs );
 			was = t;
 			jk_piecesRead = jk_piecesMs = 0;

@@ -131,11 +131,33 @@ void glClearColor( GLclampf r, GLclampf g, GLclampf b, GLclampf a ) { }
  * between the sky scene and the world: every scene lies in front of all of the one before. */
 static float sceneDepth = 1;
 static qboolean sceneUsed;
+typedef struct { int x, y, w, h; float depth; } scene_t;
+static scene_t sceneAt[8], sceneNow;        /* the ones of this picture, the last one that was drawn */
+static int scenes;
 void glClear( GLbitfield m ) {
-	if ( ( m & GL_DEPTH_BUFFER_BIT ) && sceneUsed ) {
-		sceneDepth *= 16384.0f;
-		sceneUsed = qfalse;
+	int i;
+	float most = 0;
+	if ( !( m & GL_DEPTH_BUFFER_BIT ) || !sceneUsed ) {
+		return;
 	}
+	/* in front of what is there already, but only in this part of the screen: the views of four
+	   players on top of each other are more than the depth can hold */
+	if ( scenes == 8 ) {
+		scenes--;
+		sceneAt[7].x = sceneAt[7].y = 0;
+		sceneAt[7].w = sceneAt[7].h = 4096;
+	} else {
+		sceneAt[scenes] = sceneNow;
+	}
+	sceneAt[scenes++].depth = sceneDepth;
+	for ( i = 0; i < scenes; i++ ) {
+		const scene_t *o = &sceneAt[i];
+		if ( gl.vx < o->x + o->w && o->x < gl.vx + gl.vw && gl.vy < o->y + o->h && o->y < gl.vy + gl.vh ) {
+			most = Q_max( most, o->depth );
+		}
+	}
+	sceneDepth = most ? most * 16384.0f : 1;
+	sceneUsed = qfalse;
 }
 void glClearDepth( GLclampd d ) { }
 void glClearStencil( GLint s ) { }
@@ -289,7 +311,13 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 		mul( gl.m[1][gl.sp[1]], gl.m[0][gl.sp[0]], gl.mvp );
 		gl.dirty = qfalse;
 	}
-	sceneUsed = (qboolean)( sceneUsed || gl.depthTest );
+	if ( gl.depthTest ) {
+		sceneUsed = qtrue;
+		sceneNow.x = gl.vx;
+		sceneNow.y = gl.vy;
+		sceneNow.w = gl.vw;
+		sceneNow.h = gl.vh;
+	}
 #ifdef __DREAMCAST__
 	if ( !reuse ) {
 		static matrix_t forLoad;        // has the alignment
@@ -522,6 +550,7 @@ static qboolean inFrame;
 static void beginFrame( void ) {
 	JKB_BeginFrame();
 	sceneDepth = 1.0f / 128.0f;
+	scenes = 0;
 	sceneUsed = qfalse;
 }
 window_t WIN_Init( const windowDesc_t *desc, glconfig_t *c ) {

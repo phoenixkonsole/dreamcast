@@ -64,19 +64,20 @@ static qboolean place( gentity_t *near, gentity_t *ent, vec3_t org ) {
 	trace_t tr;
 	vec3_t start, end, dir, angles = { 0, 0, 0 };
 	int i, k;
-	for ( k = 0; k < 3; k++ ) {
-		for ( i = 0; i < 8; i++ ) {         /* not behind: the camera needs room there */
-			static const short turn[8] = { 90, -90, 45, -45, 0, 135, -135, 180 };
+	for ( k = 0; k < 6; k++ ) {
+		for ( i = 0; i < 12; i++ ) {         /* not behind: the camera needs room there */
+			static const short turn[12] = { 90, -90, 60, -60, 30, -30, 0, 120, -120, 150, -150, 180 };
 			angles[YAW] = near->client->ps.viewangles[YAW] + turn[i];
 			AngleVectors( angles, dir, NULL, NULL );
 			VectorCopy( near->currentOrigin, start );
-			VectorMA( start, 48 + 32 * k, dir, end );
+			start[2] += k & 1 ? 17 : 1;     /* over a step */
+			VectorMA( start, 48 + 32 * ( k >> 1 ), dir, end );
 			gi.trace( &tr, start, mins, maxs, end, near->s.number, MASK_PLAYERSOLID & ~CONTENTS_BODY, (EG2_Collision)0, 0 );
 			if ( tr.startsolid || tr.fraction < 1 ) {
 				continue;
 			}
 			VectorCopy( end, start );
-			end[2] -= 72;
+			end[2] -= 96;
 			gi.trace( &tr, start, mins, maxs, end, skip, MASK_PLAYERSOLID, (EG2_Collision)0, 0 );
 			if ( tr.startsolid || tr.allsolid || tr.fraction == 1 ) {
 				continue;

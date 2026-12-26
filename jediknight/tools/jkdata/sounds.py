@@ -12,6 +12,7 @@ import struct
 import sys
 import zipfile
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 
 import numpy as np
 
@@ -76,7 +77,7 @@ def build(source, outdir, workers=None, report=lambda done, total: None):
     with zipfile.ZipFile(source) as z:
         names = [i.filename for i in z.infolist() if re.match(r"(?i)(sound|music)/.*\.(wav|mp3)$", i.filename) and i.file_size
                  and not re.match(r"(?i)sound/chr_[def]/", i.filename)]         # the other languages
-    with ProcessPoolExecutor(workers) as pool:
+    with ProcessPoolExecutor(workers, get_context("spawn")) as pool:
         results = []
         for n, r in enumerate(pool.map(one, [(source, n) for n in names], chunksize=4)):
             results.append(r)

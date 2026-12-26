@@ -7,6 +7,8 @@
     gdicreator.py --qrx FOLDER [--windows PATH] [--amiga PATH] [--linux PATH] [--gdi] [--cdi]
                                                     disc with QRX OS One and these programs
     gdicreator.py --descent3 FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --jk2 FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --ja FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --mohaa FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
@@ -24,7 +26,7 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("descent3", "mohaa", "renegade", "rtcw"), ("dullsville", "spaltzeit")
+DEMOS, FREE = ("descent3", "ja", "jk2", "mohaa", "renegade", "rtcw"), ("dullsville", "spaltzeit")
 
 
 def main():

@@ -9,7 +9,8 @@ sedc = os.path.join(here, "..", "sedc")
 rtcw = os.path.join(here, "..", "..", "rtcw", "tools")
 renegade = os.path.join(here, "..", "..", "renegade", "tools")
 mohaa = os.path.join(here, "..", "..", "mohaa", "tools")
-sys.path[:0] = [d3dc, sedc, rtcw, renegade, mohaa]
+jediknight = os.path.join(here, "..", "..", "jediknight", "tools")
+sys.path[:0] = [d3dc, sedc, rtcw, renegade, mohaa, jediknight]
 hidden = []
 # wasmtime loads its library from a folder named after the system
 root = os.path.dirname(wasmtime.__file__)
@@ -39,6 +40,10 @@ datas += [(os.path.join(here, "resources", "mohaa", f), os.path.join("resources"
 datas += [(os.path.join(mohaa, "mohdata", "m3l3.txt"), "mohdata")]
 hidden += ["creator.mohaa", "mohdata"]
 hidden += ["mohdata." + f[:-3] for f in os.listdir(os.path.join(mohaa, "mohdata")) if f.endswith(".py") and f != "__init__.py"]
+for key in ("jk2", "ja"):
+    datas += [(os.path.join(here, "resources", key, f), os.path.join("resources", key)) for f in ("1ST_READ.BIN", "IP.BIN")]
+hidden += ["creator.jedi", "creator.jk2", "creator.ja", "jkdata"]
+hidden += ["jkdata." + f[:-3] for f in os.listdir(os.path.join(jediknight, "jkdata")) if f.endswith(".py") and f != "__init__.py"]
 for key in ("dullsville", "spaltzeit"):         # free games of our own
     if os.path.isfile(os.path.join(here, "creator", key + ".py")):
         folder = os.path.join(here, "resources", key)
@@ -52,7 +57,7 @@ hidden += ["sedc." + f[:-3] for f in os.listdir(os.path.join(sedc, "sedc")) if f
 hidden += ["miniaudio", "_miniaudio", "_cffi_backend", "creator.games", "creator.sam"]
 hidden += ["convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "creator.qrx", "creator.lha", "certifi"]
 hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
-a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, renegade, mohaa], datas=datas, binaries=binaries,
+a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, renegade, mohaa, jediknight], datas=datas, binaries=binaries,
              hiddenimports=hidden)
 pyz = PYZ(a.pure)
 mac = sys.platform == "darwin"

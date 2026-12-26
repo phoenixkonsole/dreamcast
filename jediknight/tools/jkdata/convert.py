@@ -12,6 +12,7 @@ import re
 import struct
 import zipfile
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 
 from . import menus, models
 from .level import level
@@ -142,7 +143,7 @@ def convert_pack(source, target, workers=None, report=lambda done, total: None, 
         pictures = {os.path.splitext(j[2])[0] for j in jobs if j[3] == "picture"}
         used = walls(z)
     os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out, ProcessPoolExecutor(workers) as pool:
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out, ProcessPoolExecutor(workers, get_context("spawn")) as pool:
         for n, result in enumerate(pool.map(one, jobs, chunksize=8)):
             for name, data in result:
                 if name is None:

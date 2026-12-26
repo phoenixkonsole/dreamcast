@@ -115,3 +115,12 @@ $(OUT)/dc/$(GAME).elf: $(dc_ALL)
 	@mkdir -p $(OUT)/dc/lib && sh-elf-objcopy -R .eh_frame -R .gcc_except_table $$(kos-c++ -print-file-name=libstdc++.a) $(OUT)/dc/lib/libstdc++.a
 	@kos-c++ -Wl,--gc-sections -L$(OUT)/dc/lib -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
+
+# what the image creator ships
+CREATOR := ../tools/gdicreator/resources/$(GAME)
+.PHONY: creator
+creator: dc
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack $(OUT)/dc/$(GAME).elf $(CREATOR)/1ST_READ.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "$(if $(filter ja,$(GAME)),JEDI ACADEMY,JEDI OUTCAST)" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*
