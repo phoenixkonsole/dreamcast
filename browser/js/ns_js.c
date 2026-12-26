@@ -2932,6 +2932,12 @@ METHOD(d_rect)
 				r.x1 = max(r.x1, u.x1);
 				r.y1 = max(r.y1, u.y1);
 			}
+		if (box->type != BOX_INLINE) {
+			r.x0 -= box->border[LEFT].width;
+			r.y0 -= box->border[TOP].width;
+			r.x1 += box->border[RIGHT].width;
+			r.y1 += box->border[BOTTOM].width;
+		}
 		v[0] = r.x0;
 		v[1] = r.y0;
 		v[2] = r.x1 - r.x0;
@@ -3058,7 +3064,7 @@ METHOD(d_computed)
 			r = b;
 		}
 	} else if (strcmp(name, "display") == 0) {
-		i = ns_computed_display_static(box->style);
+		i = css_computed_display_static(box->style);
 		r = i < sizeof(displays) / sizeof(displays[0]) ? displays[i] : "block";
 	} else if (strcmp(name, "position") == 0) {
 		i = css_computed_position(box->style);
