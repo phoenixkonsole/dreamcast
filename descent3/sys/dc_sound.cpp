@@ -1,6 +1,8 @@
 // The AICA behind snd_hw.h. Effects are ADPCM and stay in sound memory until
 // somebody else needs the room. Music and speech come as 16 bit samples from
-// the engine's decoder and run through a ring for each channel.
+// the engine's decoder and run through a ring for each channel. So do effects
+// that are longer than what a channel can play in one go: they wait in sound
+// memory like the others, and the SH4 decodes them bit by bit.
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -17,7 +19,9 @@
 #include "ssl_lib.h"
 
 namespace {
-constexpr int kVoices = 32, kStreams = 4, kRing = 16384; // samples, 0.74 s
+constexpr int kVoices = 32, kMusic = 4, kLong = 6, kStreams = kMusic + kLong;
+constexpr int kRing = 16384, kLongRing = 8192; // samples, 0.74 s and 0.37 s
+constexpr int kLongest = 65534;                // samples of a channel
 constexpr int kFirst = 2, kStreamFirst = kFirst + kVoices;
 
 struct Effect { uint32_t mem; int bytes, samples, rate; uint32_t used; };
@@ -25,6 +29,7 @@ Effect Fx[MAX_SOUND_FILES];
 uint32_t Arena, Clock;
 int ArenaSize;
 bool Up;
+bool Busy; // a stream is being fed; its decoder reads from the disc, which calls shw_Frame()
 
 struct Voice {
   bool on, loop, ending, paused;
@@ -33,13 +38,18 @@ struct Voice {
   int loopStart, loopEnd, rate, vol, pan, set; // set: what the channel has, see Even()
 } V[kVoices];
 
+struct Adpcm { int value = 0, step = 127; };
+
 struct Stream {
   int voice = -1; // or -1
+  int size;       // of the ring
   play_information *info;
   uint32_t ring[2];
   const int16_t *data;
   int left;       // samples per channel of data that are not in the ring yet
-  int channels, rate, write, lastRead, queued;
+  int channels, rate, write, lastRead, queued, silence; // the silence behind the end is a part of what is queued
+  int at;         // a long effect: the next sample
+  Adpcm now, atLoop;
   bool started, over;
 } St[kStreams];
 
@@ -81,12 +91,12 @@ void Levels(Voice &v, float left, float right) {
 // them to more than the output can take. Together they get what as many
 // different sounds would have, and all that hums leaves room for the rest.
 int Even(const Voice &v) {
-  if (!v.loop || v.stream >= 0)
+  if (!v.loop)
     return v.vol;
   constexpr float kMost = 200;
   float all = 0, share = 1;
   for (int i = 0; i < kVoices; i++) {
-    auto hums = [](const Voice &o) { return o.on && o.loop && !o.paused && o.stream < 0; };
+    auto hums = [](const Voice &o) { return o.on && o.loop && !o.paused; };
     if (!hums(V[i]))
       continue;
     float sum = 0, squares = 0;
@@ -109,7 +119,7 @@ int Even(const Voice &v) {
 
 bool Used(int file) {
   for (auto &v : V)
-    if (v.on && v.stream < 0 && v.file == file && (v.loop || v.paused || port_TimeUS() < v.stop))
+    if (v.on && v.file == file && (v.loop || v.paused || v.stream >= 0 || port_TimeUS() < v.stop))
       return true;
   return false;
 }
@@ -129,12 +139,46 @@ uint32_t Gap(int bytes) {
 }
 
 void StreamStart(Stream &s) {
-  const Voice &v = V[s.voice];
+  Voice &v = V[s.voice];
+  v.set = Even(v);
   for (int c = 0; c < s.channels; c++)
-    Command(kStreamFirst + (&s - St) * 2 + c, AICA_CH_CMD_START, s.ring[c], AICA_SM_16BIT, kRing, true, 0, kRing,
-            s.rate, v.vol, s.channels == 1 ? v.pan : c ? 255 : 0);
+    Command(kStreamFirst + (&s - St) * 2 + c, AICA_CH_CMD_START, s.ring[c], AICA_SM_16BIT, s.size, true, 0, s.size,
+            s.rate, v.set, s.channels == 1 ? v.pan : c ? 255 : 0);
   s.started = true;
   s.lastRead = 0;
+}
+
+// The next samples of a long effect, not more than n.
+void Decode(Stream &s, int n) {
+  static int16_t out[2048];
+  alignas(32) static uint8_t in[1024 + 32];
+  const Voice &v = V[s.voice];
+  const Effect &f = Fx[v.file];
+  if (v.loop && s.at >= v.loopEnd)
+    s.at = v.loopStart, s.now = s.atLoop;
+  const int end = v.loop || v.ending ? v.loopEnd : f.samples;
+  if (v.loop && s.at < v.loopStart)
+    n = std::min(n, v.loopStart - s.at);
+  n = std::clamp(end - s.at, 0, std::min(n, 2048));
+  s.data = out;
+  s.left = n;
+  if (!n)
+    return;
+  const int first = s.at / 2 & ~3;
+  spu_memread(in, f.mem + first, (s.at + n + 1) / 2 - first);
+  static const int16_t faster[8] = {230, 230, 230, 230, 307, 409, 512, 614};
+  int value = s.now.value, step = s.now.step;
+  for (int i = 0; i < n; i++) {
+    const int k = s.at + i - first * 2, c = in[k >> 1] >> (k & 1) * 4 & 15;
+    const int d = std::min(step * ((c & 7) * 2 + 1) >> 3, 32767);
+    value = std::clamp(value + (c & 8 ? -d : d), -32768, 32767);
+    step = std::clamp(step * faster[c & 7] >> 8, 127, 24576);
+    out[i] = value;
+  }
+  s.now = {value, step};
+  s.at += n;
+  if (s.at == v.loopStart)
+    s.atLoop = s.now;
 }
 
 void NextData(Stream &s) {
@@ -151,19 +195,19 @@ void Feed(Stream &s) {
     return;
   if (s.started) {
     const int read = snd_get_pos(kStreamFirst + (&s - St) * 2);
-    s.queued -= (read - s.lastRead) & (kRing - 1);
+    s.queued -= (read - s.lastRead) & (s.size - 1);
     s.lastRead = read;
     if (s.queued < 0) { // ran dry: go on right in front of the player
-      s.write = (read + 1024) & (kRing - 32) & (kRing - 1);
+      s.write = (read + 1024) & (s.size - 32);
       s.queued = 1024;
     }
-    if (s.over && s.queued <= 64) {
+    if (s.over && s.queued - s.silence <= 64) {
       shw_Stop(s.voice);
       return;
     }
   }
-  while (s.queued < kRing - 2048) {
-    int n = std::min({2048, kRing - s.write, kRing - 1024 - s.queued});
+  while (s.queued < s.size - 2048) {
+    int n = std::min({2048, s.size - s.write, s.size - 1024 - s.queued});
     n &= ~15;
     if (n <= 0)
       break;
@@ -171,8 +215,13 @@ void Feed(Stream &s) {
     int done = 0;
     while (done < n) {
       if (!s.left && !s.over) {
-        s.info->m_stream_data = s.info->m_stream_cback(s.info->user_data, s.info->m_stream_handle, &s.info->m_stream_size);
-        NextData(s);
+        if (s.info) {
+          s.info->m_stream_data =
+              s.info->m_stream_cback(s.info->user_data, s.info->m_stream_handle, &s.info->m_stream_size);
+          NextData(s);
+        } else {
+          Decode(s, n - done);
+        }
         if (!s.left)
           s.over = true;
       }
@@ -194,10 +243,9 @@ void Feed(Stream &s) {
     }
     for (int c = 0; c < s.channels; c++)
       spu_memload_sq(s.ring[c] + s.write * 2, out + c * n, n * 2);
-    s.write = (s.write + n) & (kRing - 1);
-    if (s.over && done == 0)
-      break; // silence behind the end, the player runs into it
-    s.queued += done;
+    s.write = (s.write + n) & (s.size - 1);
+    s.queued += n;
+    s.silence += n - done; // the player runs into it before it is stopped
   }
   if (!s.started)
     StreamStart(s);
@@ -209,10 +257,12 @@ bool shw_Init() {
     return true;
   if (snd_init() < 0)
     return false;
-  for (auto &s : St)
-    for (auto &r : s.ring)
-      if (!(r = snd_mem_malloc(kRing * 2)))
+  for (int i = 0; i < kStreams; i++) {
+    St[i].size = i < kMusic ? kRing : kLongRing;
+    for (int c = 0; c < (i < kMusic ? 2 : 1); c++)
+      if (!(St[i].ring[c] = snd_mem_malloc(St[i].size * 2)))
         return false;
+  }
   for (int n = 1700 * 1024; !Arena && n > 65536; n -= 16384)
     if ((Arena = snd_mem_malloc(n)))
       ArenaSize = n;
@@ -249,7 +299,7 @@ bool shw_Load(int file) {
       return false;
     spu_memload_sq(at + done, part, (n + 31) & ~31);
   }
-  f = {at, bytes, (int)e->a, 22050 >> e->format(), f.used};
+  f = {at, bytes, (int)e->a, 22050, f.used};
   return true;
 }
 
@@ -259,14 +309,33 @@ bool shw_Play(int n, int file, bool loop, int from, int to, float left, float ri
   const Effect &f = Fx[file];
   Voice &v = V[n];
   v = Voice{true, loop, false, false, file, -1};
-  const int shift = f.rate == 22050 ? 0 : f.rate == 11025 ? 1 : 2;
-  v.loopStart = from >> shift, v.loopEnd = to >> shift, v.rate = f.rate;
+  v.loopStart = from, v.loopEnd = to, v.rate = f.rate;
   if (v.loopEnd <= v.loopStart || v.loopEnd > f.samples)
     v.loopStart = 0, v.loopEnd = f.samples;
   Levels(v, left, right);
   v.start = port_TimeUS();
-  v.stop = v.start + f.samples * 1000000LL / f.rate;
-  Command(kFirst + n, AICA_CH_CMD_START, f.mem, AICA_SM_ADPCM, f.samples, loop, v.loopStart, loop ? v.loopEnd : f.samples,
+  if (f.samples > kLongest) {
+    for (int i = kMusic; i < kStreams; i++)
+      if (Stream &s = St[i]; s.voice < 0) {
+        v.stream = i;
+        s.voice = n;
+        s.info = nullptr;
+        s.channels = 1;
+        s.rate = f.rate;
+        s.left = s.at = s.write = s.lastRead = s.queued = s.silence = 0;
+        s.now = s.atLoop = Adpcm{};
+        s.started = s.over = false;
+        Feed(s);
+        return true;
+      }
+    // all taken: without its end
+    v.loopEnd = std::min(v.loopEnd, kLongest);
+    if (v.loopStart >= v.loopEnd)
+      v.loopStart = 0;
+  }
+  const int samples = std::min(f.samples, kLongest);
+  v.stop = v.start + samples * 1000000LL / f.rate;
+  Command(kFirst + n, AICA_CH_CMD_START, f.mem, AICA_SM_ADPCM, samples, loop, v.loopStart, loop ? v.loopEnd : samples,
           f.rate, v.set = Even(v), v.pan);
   return true;
 }
@@ -274,31 +343,40 @@ bool shw_Play(int n, int file, bool loop, int from, int to, float left, float ri
 bool shw_PlayStream(int n, play_information *info) {
   if (info->m_stream_format & (SIF_STREAMING_8_M | SIF_STREAMING_8_S))
     return false;
-  for (auto &s : St)
-    if (s.voice < 0) {
-      V[n] = Voice{true, false, false, false, -1, (int)(&s - St)};
+  for (int i = 0; i < kMusic; i++)
+    if (Stream &s = St[i]; s.voice < 0) {
+      V[n] = Voice{true, false, false, false, -1, i};
       Levels(V[n], info->left_volume, info->right_volume);
       s.voice = n;
       s.info = info;
       s.rate = 22050;
-      s.write = s.lastRead = s.queued = 0;
+      s.write = s.lastRead = s.queued = s.silence = 0;
       s.started = s.over = false;
+      const bool was = Busy;
+      Busy = true;
       NextData(s);
       Feed(s);
+      Busy = was;
       return true;
     }
   return false;
 }
 
+static void Send(int n) {
+  Voice &v = V[n];
+  v.set = Even(v);
+  if (v.stream < 0) {
+    Update(kFirst + n, v.set, v.pan);
+  } else if (const Stream &s = St[v.stream]; s.started) {
+    for (int c = 0; c < s.channels; c++)
+      Update(kStreamFirst + v.stream * 2 + c, v.set, s.channels == 1 ? v.pan : c ? 255 : 0);
+  }
+}
+
 void shw_Volume(int n, float left, float right) {
   Voice &v = V[n];
   Levels(v, left, right);
-  if (v.stream < 0) {
-    Update(kFirst + n, v.set = Even(v), v.pan);
-  } else if (St[v.stream].started) {
-    for (int c = 0; c < St[v.stream].channels; c++)
-      Update(kStreamFirst + v.stream * 2 + c, v.vol, St[v.stream].channels == 1 ? v.pan : c ? 255 : 0);
-  }
+  Send(n);
 }
 
 void shw_Pause(int n, bool paused) {
@@ -311,14 +389,18 @@ void shw_Pause(int n, bool paused) {
         Quiet(kStreamFirst + v.stream * 2 + c);
       s.started = false;
     } else {
-      s.write = s.lastRead = s.queued = 0;
+      s.write = s.lastRead = s.queued = s.silence = 0;
+      const bool was = Busy;
+      Busy = true;
       Feed(s);
+      Busy = was;
     }
   } else if (paused) {
     Quiet(kFirst + n);
   } else if (v.loop) {
     const Effect &f = Fx[v.file];
-    Command(kFirst + n, AICA_CH_CMD_START, f.mem, AICA_SM_ADPCM, f.samples, true, v.loopStart, v.loopEnd, f.rate,
+    Command(kFirst + n, AICA_CH_CMD_START, f.mem, AICA_SM_ADPCM, std::min(f.samples, kLongest), true, v.loopStart,
+            v.loopEnd, f.rate,
             v.set = Even(v), v.pan);
   } else {
     v.stop = 0; // the rest of a short sound is not worth the trouble
@@ -357,10 +439,9 @@ bool shw_Playing(int n) {
 }
 
 void shw_Frame() {
-  static bool busy; // the decoder reads from the disc, which calls this again
-  if (busy || !Up)
+  if (Busy || !Up)
     return;
-  busy = true;
+  Busy = true;
   for (auto &s : St)
     if (s.voice >= 0)
       Feed(s);
@@ -368,8 +449,7 @@ void shw_Frame() {
     if (V[i].ending)
       shw_Playing(i);
   for (int i = 0; i < kVoices; i++) // others came or went
-    if (Voice &v = V[i]; v.on && v.loop && !v.paused && v.stream < 0)
-      if (const int vol = Even(v); vol != v.set)
-        Update(kFirst + i, v.set = vol, v.pan);
-  busy = false;
+    if (const Voice &v = V[i]; v.on && v.loop && !v.paused && Even(v) != v.set)
+      Send(i);
+  Busy = false;
 }

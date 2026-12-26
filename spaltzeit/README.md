@@ -52,7 +52,7 @@ Nach dem Tod geht es am Anfang des Abschnitts weiter.
 5. Die Treppe der Pyramide hinauf, unter Beschuss von den Absätzen
 6. Der Hohepriester. Zweimal schützt ihn der Spalt, dann ruft er Krieger; erst
    wenn sie fallen, ist er wieder verwundbar
-7. Durch den zweiten Spalt, ins Mittelalter (Kapitel 3 gibt es noch nicht)
+7. Durch den zweiten Spalt, ins Mittelalter
 
 Der Bogen spannt sich, solange R gedrückt ist, und schießt beim Loslassen. Ein
 voll gespannter Pfeil fliegt weiter und trifft härter, er fällt aber auf dem
@@ -62,21 +62,89 @@ neue. Volk, Bauten und Sprache sind erfunden und keiner Kultur nachgebaut.
 Kapitel 2 schließt an Kapitel 1 an oder startet vom Titelbild (links/rechts).
 Der Testspieler braucht zwei bis drei Minuten.
 
+## Kapitel 3: Das Eis
+
+1. Auf einem zugefrorenen See zwischen zwei Heeren aufwachen, ohne Munition
+2. Artus rettet dir das Leben und bietet dir sein Schwert an
+3. Die Linie halten, bis die Gegner weichen
+4. Vor Morcants Reitern ans Ufer fliehen. Das Eis bricht, sie versinken; wer zu
+   langsam ist, versinkt mit
+5. Zweikampf mit König Morcant. Er ist gepanzert: Den Schild erst im letzten
+   Moment heben, dann taumelt er und ist verwundbar
+6. Mit Artus durch den verschneiten Wald bis zum Blick auf Camelot
+
+R schlägt zu, abwechselnd von rechts und links; gehalten und losgelassen wird
+daraus ein schwerer Hieb von oben, der Deckungen durchbricht. L hebt den Schild.
+Schlagen und Abwehren kosten Kraft (blauer Balken). Der Schildstoß liegt auf dem
+Steuerkreuz rechts. Der Testspieler braucht gut zwei Minuten.
+
+## Kapitel 4: Camelot
+
+1. Bei Dämmerung durchs Tor in eine bewohnte Stadt: Torgasse, Markt mit Brunnen
+   und Ständen, Schmiede, Kirche, Seitengassen, Burghof, Königshalle. Man kann
+   Artus folgen oder sich frei umsehen
+2. Am runden Tisch läuten die Glocken: Der Zauberer Mabon greift an, mit den
+   Ertrunkenen vom See, die er zurückgeholt hat
+3. Zurück durch die Stadt, während Triboke brennende Steine hineinwerfen
+4. Auf der Südmauer die Leitern abwehren, bis das Tor bricht
+5. An der Barrikade auf dem Markt halten, dann durch brennende Straßen zur Burg
+6. Mabon im Burghof. Sein violettes Feuer lässt sich zurückwerfen: den Schild
+   erst im letzten Moment heben
+7. Merlin öffnet den nächsten Spalt
+
+Die Stadt hat 144 Häuser und 109 Fackeln und Feuer. Der Testspieler braucht gut
+vier Minuten.
+
+## Kapitel 5: Rauch und Musketen
+
+1. Oktober 1777: geduckt an der Marschkolonne der Rotröcke vorbei und durch den
+   Mais zur Farm
+2. Muskete nehmen: ein Schuss, dann rund vier Sekunden laden, ganz nah das
+   Bajonett
+3. Die Steinmauer gegen drei Wellen halten. Die Rotröcke halten, legen an und
+   feuern auf Befehl: Wer sich beim „Legt an!“ duckt, überlebt die Salve. Fällt
+   der Offizier, geraten sie durcheinander
+4. Durch den Herbstwald den Kanonen auf dem Hügel in die Flanke
+5. Mit der eroberten Kanone die Kompanien brechen
+6. Vormarsch mit drei eigenen Kompanien, Dragoner von der Seite, Bajonettangriff
+   über die Brücke
+7. Colonel Ashcombe im Dorf stellen, dann weg von der Kirche: Das Pulver brennt
+
+Auf dem Feld stehen bis zu 420 Soldaten in Kompanien. Der Testspieler braucht elf
+bis vierzehn Minuten, es ist das längste Kapitel. Wer an der Mauer fällt, steigt
+bei der laufenden Welle wieder ein.
+
 Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
-[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel, Kapitel 1 und 2.
+[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 5.
 
 ## Steuerung
 
-| Taste | Wirkung |
-|---|---|
-| Stick | Umsehen |
-| Y / A / X / B | vor / zurück / links / rechts |
-| R / L | schießen / zielen, auch am Maschinengewehr; Bogen: R halten spannt, loslassen schießt |
-| Steuerkreuz unten | ducken und aufstehen |
-| Steuerkreuz oben | springen |
-| Steuerkreuz links | laufen an und aus |
-| Steuerkreuz rechts | nachladen |
-| Start | weiter, Pause |
+| Controller | Tastatur und Maus | Wirkung |
+|---|---|---|
+| Stick | Maus oder Pfeiltasten | Umsehen |
+| Y / A / X / B | W / S / A / D | vor / zurück / links / rechts |
+| R | linke Maustaste | schießen, auch am Maschinengewehr; Bogen: halten spannt, loslassen schießt; Schwert: schlagen; Muskete: schießen, ganz nah zustechen; Kanone: feuern |
+| L | rechte Maustaste | zielen, Schild heben |
+| Steuerkreuz unten | C | ducken und aufstehen |
+| Steuerkreuz oben | Leertaste | springen |
+| Steuerkreuz links | Umschalt halten | laufen (Controller: an und aus) |
+| Steuerkreuz rechts | R | nachladen, mit dem Schwert Schildstoß |
+| Start | Esc | Pause |
+| Steuerkreuz und A | Pfeiltasten und Enter | Menü |
+
+Alle Geräte gelten zugleich, umschalten muss man nichts.
+
+## Sprache und Spielstand
+
+Texte gibt es auf Deutsch und Englisch, umgestellt wird auf dem Titelbild. Beim
+ersten Start gilt die Sprache der Konsole, Englisch bei allen anderen als
+Deutsch.
+
+Das Spiel sichert von selbst auf der Memory Card, sobald ein neuer Abschnitt
+beginnt, in der einen Datei `SPALTZEIT.SAV` (2 Blöcke). „Weiterspielen“ setzt am
+Anfang dieses Abschnitts ein. Wer ein anderes Kapitel anwählt, behält seinen
+Stand, bis dort der zweite Abschnitt erreicht ist. Ohne Karte oder bei voller
+Karte läuft das Spiel normal weiter und sagt es; fremde Dateien rührt es nie an.
 
 ## Bauen
 
@@ -85,7 +153,7 @@ scripts/setup-toolchain.sh                # einmal, aus dem Hauptordner
 source ~/kallistios/environ.sh
 make -C spaltzeit                         # build/spaltzeit/spaltzeit.elf
 spaltzeit/scripts/make-disc.sh            # build/spaltzeit/disc/disc.gdi
-make -C spaltzeit test                    # spielt beide Kapitel auf dem PC durch
+make -C spaltzeit test                    # spielt alle Kapitel auf dem PC durch
 make -C spaltzeit tour && spaltzeit/scripts/shots.py build/spaltzeit/tour1.elf bilder/
 make -C spaltzeit tour KAP=2 VIEW=tal,dorf2 && spaltzeit/scripts/shots.py build/spaltzeit/tour2.elf bilder/ tal dorf2
 make -C spaltzeit pilot KAP=2 && spaltzeit/scripts/make-disc.sh probe build/spaltzeit/pilot2.elf
@@ -99,6 +167,8 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 
 | Datei | Inhalt |
 |---|---|
+| `src/text.cpp` | Englische Fassung; `tests/texts.py` prüft, dass kein Text fehlt und jede Zeile passt |
+| `src/save.cpp` | Spielstand auf der Memory Card, im Hintergrund geschrieben und danach zurückgelesen |
 | `tools/make_assets.py` | Insel (480 × 480 m), Pflanzen, eingerechnetes Licht, Texturen, Modelle, Töne |
 | `tools/import_models.py` | Macht aus den 3D-Vorlagen `art/*.skn` und `*.msh`: backt Farbe und Licht in eine Textur, vereinfacht, bindet ans Skelett (braucht Blender als Python-Modul `bpy`, nur bei neuen Vorlagen) |
 | `tools/import_heads.py` | Köpfe aus den Daten von MakeHuman: Form mischen, Haut, Augen, Brauen, Bart und Schmutz in eine eigene Textur je Gesicht backen |
@@ -106,18 +176,30 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `art/` | Ergebnis der beiden, Eingabe für `make_assets.py` |
 | `tools/import_hands.py`, `grasp.py` | Legt die Hände an die Waffen: Handteller anfahren, dann jedes Fingerglied schließen, bis es aufliegt |
 | `tools/import_sounds.py` | Schneidet freie Aufnahmen zu (`art/sfx/`), sie ersetzen errechnete Töne |
+| `tools/make_music.py`, `adpcm.cpp` | Die 13 Musikstücke als Noten, spielt sie mit fluidsynth und packt sie nach `art/music/` (nur bei neuen Noten nötig) |
 | `tools/make_night.py` | Karte des Vorspiels, liest Pfad, Dorf und Flugroute aus `src/night.h` |
 | `tools/make_valley.py` | Karte von Kapitel 2, liest Orte und Pfad aus `src/valley.h` |
+| `tools/make_ice.py` | Karte von Kapitel 3, liest Orte, Weg und Lager aus `src/ice.h` |
+| `tools/make_city.py` | Stadt Camelot: Häuser, Mauern, Halle, eingerechneter Fackelschein, Sichtplatten; liest `src/city.h` |
+| `tools/dress_woman.py` | Schließt der Bürgerin den Kittel, Eingabe ist die Vorlage aus `import_models.py` |
+| `tools/make_crowd.py`, `figures.cpp` | Zeichnet Ritter mit den Haltungen aus `creature.cpp` auf dem PC und macht daraus die Bilder des fernen Fußvolks |
 | `tools/make_pyramid.py` | Pyramide mit Treppe und Tor, Mauerwerk, eingerechnetes Licht |
 | `tools/import_warriors.py` | Krieger und Hohepriester aus den Daten von MakeHuman, samt Rock, Umhang und Bemalung |
+| `tools/make_war.py`, `make_crowd.py` | Karte, Bauten und Uniformen von Kapitel 5; Bilder des fernen Fußvolks |
 | `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
 | `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
+| `src/ice.*` | Kapitel 3: Orte, Texte, Ablauf, Nahkampf, Reiter, brechendes Eis |
+| `src/war.*`, `src/field.inc` | Kapitel 5: Orte, Texte, Ablauf, Kompanien, Muskete, Geschütz, Dragoner; Zeichnen |
+| `src/city.*` | Kapitel 4: Orte, Texte, Ablauf, Wegsuche, Triboke, Leitern, Mabon |
+| `src/town.inc` | Zeichnet die Stadt, Teil von `render.cpp` |
 | `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |
 | `src/story.h` | Orte, Ziele und alle Texte |
 | `src/world.*` | Höhenfeld, Hindernisse, Deckung |
 | `src/game.*` | Spieler, Waffe, Dinosaurier, Handlung; läuft auch auf dem PC |
 | `src/creature.cpp` | Haltung der Figuren, jedes Bild neu berechnet, Arme und Beine mit inverser Kinematik |
 | `src/render.cpp` | PVR: Gelände mit drei Detailstufen, Wasser, Pflanzen, Himmel, Anzeige |
+| `src/score.h` | Welches Stück wann spielt und wie laut |
+| `src/music.*`, `adpcm.h` | Spielt die Musik aus dem Hauptspeicher, blendet zwischen Stücken über |
 | `src/main.cpp` | Start, Eingabe, Ton, Zeitmessung |
 
 ## Stand und Messung
@@ -129,7 +211,25 @@ das teuerste Bild in Kapitel 2 bei 30,9 ms (Hohepriester mit gerufenen
 Kriegern), in Vorspiel und Kapitel 1 bei 33,6 ms (Beginn des Flugs); dazu kommt die Logik
 mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
 lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
-Kapitel 2 0,54 MB.
+Kapitel 2 0,54 MB, in Kapitel 3 nur 0,07 MB.
+
+Letzter Durchlauf aller Kapitel von der Disc: teuerstes Bild in Vorspiel und
+Kapitel 1 30,4 ms, in Kapitel 2 29,5 ms, in Kapitel 3 29,8 ms, in Kapitel 4
+32,1 ms und in Kapitel 5 31,5 ms (je ein Bild über 30,5 ms), nichts verworfen.
+Zu spät kamen 2, 3, 3, 11 und 14 Bildschirmtakte; ein einzelnes teures Bild
+fängt die Warteschlange meist ab. In Kapitel 5 bleiben 0,18 MB Texturspeicher
+frei.
+In Kapitel 4 bleiben 0,06 MB Texturspeicher frei. Der Testspieler meldet alle
+300 Bilder als `[takt]`, wie oft der Bildschirm ein altes Bild noch einmal
+zeigen musste, und das teuerste Bild mit seinen Anteilen. Nie je Bild etwas
+ausgeben: Eine Zeile auf die serielle Konsole dauert selbst 10 ms und mehr.
+Die Spielzeit läuft im Takt der gezeigten Bilder (`stats.beat`), nicht nach der
+Uhr, sonst zittern gleichmäßige Bewegungen. Häuser rechnen nur die Wände, die
+zur Kamera zeigen; Gefallene behalten Haltung und Schatten, bis sich etwas an
+ihnen ändert.
+In Kapitel 3 zeigen nur die drei vordersten Kämpfer alle Feinheiten (`fine`),
+und `skin` nimmt eine gröbere Stufe, bevor der Eckpunktspeicher voll ist. Ohne
+`ease`, also in der Rundreise, überschreiten einzelne Bilder dort 33 ms.
 
 Alle Eckpunkte eines Bildes müssen in 1 MB passen, rund 32.700 Stück. Wird es
 eng, rücken die Detailstufen näher heran (`ease` in `render.cpp`), und 1.200
@@ -202,12 +302,23 @@ Texturspeicher. `creature.cpp` wird mit `-mno-fsca` übersetzt, weil GCC 15.2
 sonst intern abbricht. Die Zahl „verworfen“ der Rundreise muss 0 sein, sonst ist
 eine Eckpunktliste voll und Teile des Bildes fehlen.
 
+Musik liegt als IMA-ADPCM (22.050 Hz, Mitte voll, Seite mit halber Rate) im
+Paket des Kapitels und wird aus dem Hauptspeicher gespielt, die Disc bleibt
+während des Spiels still. Ein eigener Faden füllt einen Puffer von 0,37 s. Das
+kostet rund 2 % Rechenzeit. Beim Kapitelwechsel muss `music::drop` vor dem
+Freigeben des alten Pakets laufen. Jedes Stück ist auf dieselbe Lautheit
+gebracht, die Töne haben Zielwerte am Ende von `sounds()` in `make_assets.py`.
+
+Das Kapitel im Speicher hat einen festen Platz, so groß wie das größte (steht im
+Kopf von `gemein.pak`). Nach Änderungen am Speicher `src/main.cpp` mit
+`-DPILOT=1 -DWECHSEL` bauen: das lädt nacheinander alle Kapitelwechsel. Mit
+`-DPILOT=1 -DDURCH` spielt der Testspieler vom Vorspiel bis Camelot am Stück.
+
 Offen:
 
 - Test auf einer echten Dreamcast, vor allem Füllrate bei Laub und Rauch
 - Schwierigkeit: bisher nur vom Testspieler gespielt, der sehr genau zielt
-- Ton ist eingebunden und nach Messwerten ausgesucht, aber noch von niemandem angehört
-- Musik, Speichern auf der VMU, Tastatur und Maus
+- Musik und Ton sind nach Messwerten abgestimmt, aber noch von niemandem angehört
 - Ruiz bleibt an seinem Ort und kämpft nicht mit
 - Gesichter bewegen sich nicht, auch nicht beim Sprechen
 - Weitere Kapitel hinter dem Spalt

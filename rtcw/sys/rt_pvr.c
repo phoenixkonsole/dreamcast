@@ -7,6 +7,8 @@
 #include <kos.h>
 #include <malloc.h>
 #include "rt_local.h"
+void RT_SoundLog( void );
+void RT_DiscLog( void );
 #include "rt_texture.h"
 
 #ifndef RT_BLEND_KB
@@ -44,6 +46,7 @@ void RTB_Init( int *w, int *h ) {
 	}
 }
 
+static int texGen[MAXTEX + 1];      /* counts the changes of texture n - 1, for header() */
 int RTB_NewTexture( void ) {
 	int i;
 	for ( i = 0; i < MAXTEX - 1 && tex[i].used; i++ ) { }
@@ -54,6 +57,7 @@ void RTB_FreeTexture( int t ) {
 	if ( tex[t].mem ) {
 		pvr_mem_free( tex[t].mem );
 	}
+	texGen[t + 1]++;
 	memset( &tex[t], 0, sizeof( tex[t] ) );
 }
 int RTB_TextureMemory( void ) {
@@ -62,6 +66,7 @@ int RTB_TextureMemory( void ) {
 	return n;
 }
 static int reserve( int t, int size ) {
+	texGen[t + 1]++;
 	if ( tex[t].mem && tex[t].size == size ) {
 		return 1;
 	}
@@ -112,7 +117,7 @@ void RTB_Upload( int t, int w, int h, const uint8_t *p, int alpha ) {
 	free( o );
 }
 
-static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
+static void newHeader( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	static const uint32_t formats[3] = { PVR_TXRFMT_ARGB1555, PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444 };
 	static const int lists[3] = { PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY };
 	pvr_poly_cxt_t c;
@@ -136,6 +141,23 @@ static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	c.depth.comparison = s->depth == RT_DEPTH_ALWAYS ? PVR_DEPTHCMP_ALWAYS : PVR_DEPTHCMP_GEQUAL;
 	c.depth.write = s->depthWrite ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
 	pvr_poly_compile( out, &c );
+}
+
+/* The same states come in every picture, so the finished headers are kept. */
+#define HEADERS 256
+static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
+	static struct { uint32_t h[4]; rtState_t s; int gen; } kept[HEADERS];
+	int i = (unsigned)( s->texture * 7 + s->list * 61 + s->src * 11 + s->dst * 23 + s->depth * 3 + s->depthWrite ) % HEADERS;
+	int gen = texGen[s->texture + 1] + 1;
+	if ( kept[i].gen != gen || memcmp( &kept[i].s, s, sizeof( *s ) ) ) {
+		newHeader( out, s );
+		memcpy( kept[i].h, out, 16 );
+		kept[i].s = *s;
+		kept[i].gen = gen;
+		return;
+	}
+	memcpy( out, kept[i].h, 16 );
+	memset( (char *)out + 16, 0, 16 );
 }
 
 static void fill( pvr_vertex_t *o, const rtVertex_t *v, int end ) {
@@ -307,6 +329,8 @@ static void submit( const uint32_t *p ) {
 	}
 	pvr_dr_commit( o );
 }
+static uint64_t lastPicture;
+static int longest, over;         /* pictures, for the log */
 void RTB_EndFrame( void ) {
 	uint32_t *p;
 	pvr_dr_finish();
@@ -323,6 +347,14 @@ void RTB_EndFrame( void ) {
 	pvr_list_finish();
 	pvr_scene_finish();
 	busy += timer_us_gettime64() - started;
+	{
+		uint64_t t = timer_us_gettime64();
+		int ms = lastPicture ? (int)( ( t - lastPicture ) / 1000 ) : 0;
+		lastPicture = t;
+		longest = ms > longest ? ms : longest;
+		over += ms > 66;
+		if ( ms > 150 ) { printf( "[RT] picture %d took %d ms\n", frames + 1, ms ); }
+	}
 	if ( ++frames % 120 == 0 ) {
 		printf( "[RT] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free\n", frames,
 				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), RTB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024 );
@@ -330,7 +362,11 @@ void RTB_EndFrame( void ) {
 			extern int rt_piecesRead, rt_piecesMs;
 			static uint64_t was;
 			uint64_t t = timer_us_gettime64();
-			printf( "[RT] %d ms from picture to picture; %d animation pieces read in %d ms\n", (int)( ( t - was ) / 120000 ), rt_piecesRead, rt_piecesMs );
+			printf( "[RT] %d ms from picture to picture, the longest %d, %d over 66; %d animation pieces read in %d ms\n",
+					(int)( ( t - was ) / 120000 ), longest, over, rt_piecesRead, rt_piecesMs );
+			longest = over = 0;
+			RT_SoundLog();
+			RT_DiscLog();
 			was = t;
 			rt_piecesRead = rt_piecesMs = 0;
 		}

@@ -4,9 +4,30 @@
 #include <string>
 #include <vector>
 #include "pilot.h"
+#include "../src/score.h"
+#include "../src/text.h"
+#include <cstring>
 
 static void check(bool ok, const char *what) {
     if (!ok) { printf("FEHLER: %s\n", what); exit(1); }
+}
+
+// Schreibt mit, welches Stück wie lange spielt. Ein Stück darf nicht nach Sekunden wieder wechseln
+static std::vector<std::pair<std::string, float>> music;
+static Input heard(Game &g) {
+    static float last = 0;
+    const char *t = score::track(g);
+    const std::string name = t ? t : "still";
+    if (music.empty() || music.back().first != name) music.push_back({name, 0});
+    music.back().second += fmaxf(g.time - last, 0);
+    last = g.time;
+    return play(g);
+}
+static void programme() {
+    printf("Musik:");
+    for (auto &[name, s] : music) printf(" %s %.0f", name.c_str(), s);
+    puts("");
+    music.clear();
 }
 
 // Vorspiel vom ersten Schuss bis zum Aufschlag
@@ -16,7 +37,7 @@ static void prologue(Game &g, float dt) {
     int stage = -1;
     while (g.screen != Game::PLAY || g.prologue()) {
         if (g.screen == Game::PLAY && g.stage != stage) printf("  %5.1f s  Abschnitt %d  Leben %.0f  Rumpf %.0f  %d erlegt\n", t, stage = g.stage, g.me.health, g.heli.hull, g.foesDown);
-        g.step(play(g), dt);
+        g.step(heard(g), dt);
         t += dt;
         if (g.screen == Game::PLAY) stages[g.stage] += dt;
         check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z + g.heli.pos.x + g.heli.pos.z + g.heli.yaw + g.heli.roll), "Vorspiel: ungültige Lage");
@@ -31,6 +52,7 @@ static void prologue(Game &g, float dt) {
     }
     check(stages[night::FLY] > 60 && stages[night::HIT] > 5, "Flug oder Absturz zu kurz");
     check(g.act == Game::BAY && g.goal == story::WAKE && !g.me.armed && flat(g.me.pos, story::START) < 1, "Bucht nicht bereit");
+    programme();
     printf("dt %.3f: Vorspiel %.0f s, davon Flug %.0f, %d erlegt, %d Neustarts, Rumpf %.0f\n", dt, t, stages[night::FLY], g.foesDown, g.deaths, g.heli.hull);
 }
 
@@ -127,7 +149,7 @@ static void second(Game &g) {
         while (g.screen != Game::OUTRO) {
             if (g.screen == Game::PLAY && g.vale != stage) printf("  %5.1f s  Kapitel 2, Abschnitt %d  Leben %.0f  Pfeile %d  %d erlegt, Whitlock %d\n", t, stage = g.vale, g.me.health, g.me.arrows, g.foesDown, g.mateHits);
             const int deaths = g.deaths;
-            g.step(play(g), dt);
+            g.step(heard(g), dt);
             if (g.deaths != deaths) printf("  %5.1f s  Neustart in Abschnitt %d\n", t, g.vale);
             t += dt;
             check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z), "Kapitel 2: Spieler ungültig");
@@ -138,14 +160,284 @@ static void second(Game &g) {
             check(g.me.pos.z > world.height(g.me.pos.x, g.me.pos.y) - .1f, "Kapitel 2: Spieler unter dem Boden");
             if (t > 900) { printf("steht bei %.0f %.0f %.0f, Abschnitt %d, Leben %.0f, Pfeile %d\n", g.me.pos.x, g.me.pos.y, g.me.pos.z, g.vale, g.me.health, g.me.arrows); check(false, "Kapitel 2 nicht geschafft"); }
         }
+        programme();
         printf("dt %.3f: Kapitel 2 nach %.0f s, %d erlegt, davon %d lautlos, Whitlock %d, %d Schuss, %d Neustarts\n", dt, t, g.foesDown, g.silent, g.mateHits, g.arrowsOut, g.deaths);
     }
 }
 
+// Kapitel 3: Karte, Schollen, Schild und Schwert, dann der ganze Weg
+static void third(Game &g) {
+    using namespace ice;
+    g.reset();
+    g.beginIce(LANDING);
+    for (int i = 0; i + 1 < TRAILS; ++i) for (int k = 0; k <= 60; ++k) {
+        Vec p = mix(ice::TRAIL[i], ice::TRAIL[i + 1], k / 60.f), q = p;
+        world.push(q, .5f);
+        if (world.normal(p.x, p.y).z < .74f || flat(p, q) > .01f) { printf("Pfad %d bei %.0f %.0f\n", i, p.x, p.y); check(false, "Kapitel 3: Pfad versperrt"); }
+    }
+    for (Vec a : {ice::START, SWORD, OFFER, SHORE, RING, LOOKOUT}) { Vec q = a; world.push(q, .5f); check(flat(a, q) < .01f, "Kapitel 3: Ort verstellt"); }
+    // Das Netz der Schollen deckt das dünne Eis lückenlos und nichts sonst
+    int hit[SLABS] = {};
+    for (float x = 190; x < 290; x += .37f) for (float y = 215; y < 275; y += .37f) {
+        const int k = slabAt({x, y});
+        const bool in = x >= THIN_X && x < THIN_X + ACROSS * SLAB_X && y >= THIN_Y && y < THIN_Y + DOWN * SLAB_Y;
+        check((k >= 0) == in && k < SLABS, "Scholle fehlt");
+        if (k >= 0) ++hit[k];
+        if (in) check(fabsf(world.height(x, y)) < .001f, "dünnes Eis liegt schief");
+    }
+    for (int n : hit) check(n > 100, "Scholle zu klein");
+    // Zweikampf nach Plan: der Schild hält, im letzten Moment gehoben öffnet er den Gegner
+    auto duel = [&](float raise, float &lost, bool &open) {
+        g.beginIce(MELEE);
+        g.screen = Game::PLAY;
+        for (Soldier &f : g.foe) f.active = false;
+        for (Soldier &w : g.squad) w.active = false;
+        g.me.pos = {240, 292, 0};
+        g.me.yaw = PI / 2;
+        Soldier &f = g.foe[8];
+        f = Soldier{};
+        f.who = ENEMY; f.kind = Soldier::SWORD; f.active = f.fight = true; f.health = 64; f.mark = PLAYER; f.rethink = 99;
+        f.pos = f.aim = {240, 293.6f, 0};
+        f.yaw = -PI / 2;
+        const int before = g.parried;
+        lost = g.me.health;
+        for (float t = 0; t < 4 && f.stun <= 0; t += 1 / 60.f) {
+            Input in;
+            in.aim = f.swing > 0 ? f.swing > .5f : f.draw > raise;
+            g.points = 9;
+            g.step(in, 1 / 60.f);
+            if (f.swing > 0 && f.swing < .5f) break;
+        }
+        lost -= g.me.health;
+        open = g.parried > before;
+    };
+    float lost; bool open;
+    duel(2, lost, open); check(lost < 1 && !open ? false : true, "Kapitel 3: Hieb ohne Schild tut nichts");
+    duel(.05f, lost, open); check(lost <= 0 && !open, "Schild von Anfang an oben: gehalten, aber keine Parade");
+    duel(.93f, lost, open); check(lost <= 0 && open, "Schild im letzten Moment: keine Parade");
+    // Zwei leichte Hiebe fällen einen ungeschützten Gegner, einer von oben auch
+    for (float hold : {.05f, .55f}) {
+        g.beginIce(MELEE);
+        g.screen = Game::PLAY;
+        for (Soldier &f : g.foe) f.active = false;
+        for (Soldier &w : g.squad) w.active = false;
+        g.me.pos = {240, 292, 0};
+        g.me.yaw = PI / 2;
+        Soldier &f = g.foe[8];
+        f = Soldier{};
+        f.who = ENEMY; f.kind = Soldier::PIKE; f.active = true; f.health = 64; f.stun = 9; f.pos = f.aim = {240, 293.7f, 0}; f.yaw = -PI / 2;
+        int blows = 0;
+        for (; blows < 4 && f.health > 0; ++blows) {
+            g.points = 9;
+            for (float t = 0; t < 1.4f; t += 1 / 30.f) { Input in; in.fire = t < hold; g.step(in, 1 / 30.f); }
+        }
+        if (blows != (hold < .1f ? 2 : 1)) { printf("%d Hiebe, Leben %.0f\n", blows, f.health); check(false, "Schwert trifft nicht wie geplant"); }
+    }
+    // Wer im Getümmel nur steht, fällt
+    g.beginIce(MELEE);
+    g.screen = Game::PLAY;
+    float t0 = 0;
+    for (; t0 < 90 && g.screen == Game::PLAY; t0 += 1 / 30.f) g.step({}, 1 / 30.f);
+    printf("ohne Gegenwehr: gefallen nach %.0f s\n", t0);
+    check(g.screen == Game::FALLEN, "Kapitel 3 ist ohne Gegenwehr zu schaffen");
+    // Wer auf dem brechenden Eis stehen bleibt, geht unter
+    g.beginIce(RETREAT);
+    g.screen = Game::PLAY;
+    g.me.pos = {240, 235, 0};
+    for (t0 = 0; t0 < 30 && g.screen == Game::PLAY; t0 += 1 / 30.f) g.step({}, 1 / 30.f);
+    check(g.screen == Game::FALLEN && g.lake == BREAKING, "das Eis trägt immer noch");
+    for (float dt : {1 / 60.f, 1 / 30.f, 1 / 20.f}) {
+        g.reset();
+        g.embark(3);
+        float t = 0;
+        int stage = -1;
+        while (g.screen != Game::OUTRO) {
+            if (g.screen == Game::PLAY && g.lake != stage) printf("  %5.1f s  Kapitel 3, Abschnitt %d  Leben %.0f  %d gefallen, davon %d durch den Spieler, %d Paraden\n", t, stage = g.lake, g.me.health, g.felled, g.kills, g.parried);
+            const int deaths = g.deaths;
+            g.step(heard(g), dt);
+            if (g.deaths != deaths) printf("  %5.1f s  Neustart in Abschnitt %d\n", t, g.lake);
+            t += dt;
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z), "Kapitel 3: Spieler ungültig");
+            for (const Soldier &s : g.foe) if (s.active) check(std::isfinite(s.pos.x + s.pos.y + s.pos.z + s.yaw) && (s.health <= 0 || s.pos.z > -1.3f), "Kapitel 3: Kämpfer ungültig");
+            for (const Rider &r : g.rider) if (r.active) check(std::isfinite(r.pos.x + r.pos.y + r.pos.z + r.yaw), "Kapitel 3: Reiter ungültig");
+            const Soldier &w = g.squad[WHITLOCK];
+            check(std::isfinite(w.pos.x + w.pos.y + w.pos.z + w.yaw) && flat(w.pos, g.me.pos) < 60, "Kapitel 3: Whitlock verloren");
+            check(g.foe[Game::ARTUS].health > 0, "Artus ist gefallen");
+            if (t > 900) { printf("steht bei %.0f %.0f, Abschnitt %d, Leben %.0f, Artus %.0f %.0f\n", g.me.pos.x, g.me.pos.y, g.lake, g.me.health, g.foe[Game::ARTUS].pos.x, g.foe[Game::ARTUS].pos.y); check(false, "Kapitel 3 nicht geschafft"); }
+        }
+        programme();
+        int sunk = 0;
+        for (const Rider &r : g.rider) sunk += r.active;
+        check(sunk == 0, "Reiter übrig");
+        printf("dt %.3f: Kapitel 3 nach %.0f s, %d gefallen, davon %d durch den Spieler, %d Paraden, %d Neustarts\n", dt, t, g.felled, g.kills, g.parried, g.deaths);
+    }
+}
+
+// Kapitel 4: Stadtplan, Wegfindung, dann der ganze Ablauf
+static void fourth(Game &g, int only) {
+    using namespace city;
+    g.reset();
+    g.beginCity(ARRIVE);
+    for (int i = 0; i + 1 < PATHS; ++i) for (int k = 0; k <= 60; ++k) {
+        Vec p = mix(PATH[i], PATH[i + 1], k / 60.f), q;
+        p.z = world.land(p.x, p.y);
+        q = p;
+        world.push(q, .4f);
+        if (flat(p, q) > .6f) { printf("Weg %d bei %.0f %.0f\n", i, p.x, p.y); check(false, "Kapitel 4: Artus' Weg versperrt"); }
+    }
+    for (int rate : {60, 30, 20}) {
+        if (only && rate != only) continue;
+        const float dt = 1.f / rate;
+        g.reset();
+        g.beginCity(ARRIVE);
+        g.screen = Game::PLAY;
+        g.deaths = 0;
+        float t = 0, still = 0;
+        int stage = -1;
+        Vec last;
+        while (g.screen != Game::OUTRO) {
+            if (g.screen == Game::PLAY && g.town != stage) { printf("  %5.1f s  Stadt %d  Leben %.0f  Gegner %d  Neustarts %d\n", t, stage = g.town, g.me.health, g.felled, g.deaths); still = 0; }
+            g.step(heard(g), dt);
+            t += dt;
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z + g.me.yaw), "Kapitel 4: Spieler ungültig");
+            for (const Soldier &f : g.foe) if (f.active) check(std::isfinite(f.pos.x + f.pos.y + f.pos.z + f.yaw), "Kapitel 4: Figur ungültig");
+            check(g.me.pos.x > 60 && g.me.pos.x < 230 && g.me.pos.y > 40 && g.me.pos.y < 256, "Kapitel 4: Spieler außerhalb");
+            still = flat(g.me.pos, last) > .02f || g.town == FEAST ? 0 : still + dt;
+            last = g.me.pos;
+            if (t > 700) { printf("steht bei %.1f %.1f %.1f, Abschnitt %d, Gegner %d\n", g.me.pos.x, g.me.pos.y, g.me.pos.z, g.town, g.felled); check(false, "Kapitel 4 nicht geschafft"); }
+        }
+        check(g.town == DONE && g.reflected > 0 && g.gateBroken, "Kapitel 4: Ablauf unvollständig");
+        programme();
+        printf("dt %.3f: Kapitel 4 %.0f s, %d Neustarts, %d Kugeln zurückgeworfen, %d Feuer\n", dt, t, g.deaths, g.reflected, g.fires);
+    }
+}
+
+// Kapitel 5: Wege, Mauer als Deckung, dann der ganze Ablauf bei drei Bildraten
+static void fifth(Game &g, int only) {
+    using namespace war;
+    g.reset();
+    g.beginWar(WAKE);
+    auto road = [&](const Vec *p, int n, const char *name) {
+        for (int i = 0; i + 1 < n; ++i) for (int k = 0; k <= 40; ++k) {
+            const Vec a = mix(p[i], p[i + 1], k / 40.f);
+            Vec q = a;
+            q.z = world.height(a.x, a.y);
+            world.push(q, .45f);
+            if (world.normal(a.x, a.y).z < .74f || q.z < -.3f || flat(a, q) > .9f) { printf("%s %d bei %.0f %.0f: Neigung %.2f, Höhe %.1f, geschoben %.1f\n", name, i, a.x, a.y, world.normal(a.x, a.y).z, q.z, flat(a, q)); check(false, "Kapitel 5: Weg versperrt"); }
+        }
+    };
+    road(PATH, sizeof PATH / sizeof *PATH, "Mais");
+    road(FLANK, FLANKS, "Wald");
+    road(LANE, LANES - 1, "Dorf");
+    road(ROAD + 1, sizeof ROAD / sizeof *ROAD - 2, "Straße");
+    // Hinter der Mauer schützt Ducken, im Stehen nicht
+    g.beginWar(HOLD);
+    g.me.pos = {176, 198.8f, world.height(176, 198.8f)};
+    const Vec gun{176, 244, world.height(176, 244) + 1.5f};
+    g.me.eye = 1.7f;
+    check(g.exposed(gun), "Kapitel 5: im Stehen nicht zu treffen");
+    g.me.eye = .95f;
+    check(!g.exposed(gun), "Kapitel 5: die Mauer schützt nicht");
+    int run = 0;
+    for (float dt : {1 / 60.f, 1 / 30.f, 1 / 20.f}) {
+        if (only && only != ++run) continue;
+        g.reset();
+        g.embark(5);
+        float t = 0, last = 0;
+        int part = -1, step = -9;
+        while (g.screen != Game::OUTRO) {
+            if (g.field != part || g.phase != step) {
+                printf("  %5.1f s (%3.0f)  Abschnitt %d.%d  Welle %d  Leben %.0f  %d erlegt, %d gebrochen, %d Neustarts\n", t, t - last, part = g.field, step = g.phase, g.wave, g.me.health, g.kills, g.breaks, g.deaths);
+                last = t;
+            }
+            g.step(heard(g), dt);
+            t += dt;
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z + g.me.yaw), "Kapitel 5: Spieler ungültig");
+            for (const Soldier &f : g.foe) if (f.active) check(std::isfinite(f.pos.x + f.pos.y + f.pos.z + f.yaw), "Kapitel 5: Figur ungültig");
+            for (const Extra &e : g.extra) if (e.active) check(std::isfinite(e.pos.x + e.pos.y + e.pos.z), "Kapitel 5: Fußvolk ungültig");
+            if (t > 900) { printf("steht bei %.1f %.1f %.1f, Abschnitt %d.%d, noch %d Gegner\n", g.me.pos.x, g.me.pos.y, g.me.pos.z, g.field, g.phase, g.foesLeft()); check(false, "Kapitel 5 nicht geschafft"); }
+        }
+        check(g.field == DONE && g.ruin > 5, "Kapitel 5: Ablauf unvollständig");
+        programme();
+        printf("dt %.3f: Kapitel 5 %.0f s, %d Neustarts, %d Schüsse, %d erlegt, %d im letzten Abschnitt pariert, Whitlock %d\n", dt, t, g.deaths, g.shots, g.kills, g.parried, g.helped);
+    }
+}
+
+// Spielstand: Von jedem Abschnitt aus lässt sich das Kapitel zu Ende spielen, Unsinn wird abgelehnt
+static void resumed(Game &g, int chapter) {
+    int good = 0;
+    for (int act = 0; act < 256; ++act) for (int stage = 0; stage < 256; ++stage) {
+        const Mark m{uint8_t(chapter), uint8_t(act), uint8_t(stage)};
+        if (stage == Mark::FRESH && act) continue;
+        g.saved = m;
+        if (!g.resume(m)) continue;
+        ++good;
+        check(g.saved == m, "Spielstand beim Laden verloren");
+        check(g.chapter == chapter, "falsches Kapitel");
+        if (stage == Mark::FRESH) { check(g.screen == Game::INTRO, "Kapitel beginnt nicht mit seinen Karten"); continue; }
+        check(g.screen == Game::PLAY && g.deaths == 0 && g.me.health > 0, "Abschnitt steht nicht");
+        if (!(g.mark() == m)) { printf("Kapitel %d, Karte %d, Abschnitt %d wird zu %d, %d\n", chapter, act, stage, g.mark().act, g.mark().stage); check(false, "Marke stimmt nach dem Laden nicht"); }
+        float t = 0;
+        std::vector<Mark> seen{m};
+        for (; g.screen != Game::OUTRO && t < 900; t += 1 / 30.f) {
+            g.step(play(g), 1 / 30.f);
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z), "Spieler ungültig");
+            if (g.screen == Game::PLAY && !(g.mark() == seen.back())) {
+                for (const Mark &o : seen) check(!(g.mark() == o), "Spielstand springt zurück");
+                seen.push_back(g.mark());
+                check(g.mark().stage != Mark::FRESH, "Spielstand fällt auf den Anfang zurück");
+            }
+        }
+        check(g.screen == Game::OUTRO, "Kapitel vom Spielstand aus nicht geschafft");
+        check(g.mark() == Mark{uint8_t(chapter + 1), 0, Mark::FRESH}, "nach dem Kapitel wartet nicht das nächste");
+        printf("  Spielstand Kapitel %d, Karte %d, Abschnitt %d: geschafft nach %.0f s, %d Neustarts, %d weitere Marken\n", chapter, act, stage, t, g.deaths, int(seen.size()) - 1);
+    }
+    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : 0), "Zahl der Abschnitte");
+}
+
+// Titelbild: Zeilen, Auswahl und Sprache; die Maus dreht unabhängig von der Bildrate
+static void menu(Game &g) {
+    auto press = [&](int dx, int dy, bool ok) { Input in; in.dx = dx; in.dy = dy; in.ok = ok; g.step(in, 1 / 30.f); };
+    g.saved = {};
+    g.title();
+    check(g.row == Game::CHAPTER, "ohne Spielstand steht die Auswahl auf dem Kapitel");
+    press(0, -1, false);
+    check(g.row == Game::CHAPTER, "Weiterspielen ohne Spielstand");
+    press(-1, 0, false);
+    check(g.pick == 1, "Kapitel 0");
+    for (int k = 0; k < 6; ++k) press(1, 0, false);
+    check(g.pick == Game::CHAPTERS, "Kapitel jenseits des letzten");
+    press(0, 1, false);
+    const bool was = text::english;
+    press(0, 0, true);
+    check(g.row == Game::LANGUAGE && text::english != was && g.screen == Game::TITLE, "Sprache wechselt nicht");
+    check(!strcmp(text::tr("Pause"), text::english ? "Paused" : "Pause"), "Übersetzung fehlt");
+    press(1, 0, false);
+    check(text::english == was, "Sprache wechselt nicht zurück");
+    g.saved = {3, Game::ICE, ice::DUEL};
+    g.title();
+    check(g.row == Game::CONTINUE, "Spielstand wird nicht angeboten");
+    press(0, 0, true);
+    check(g.screen == Game::PLAY && g.lake == ice::DUEL, "Weiterspielen führt nicht zum Abschnitt");
+    g.saved = {Game::CHAPTERS + 1, 0, Mark::FRESH};
+    g.title();
+    check(g.row == Game::CHAPTER, "Ein Kapitel, das es nicht gibt, wird angeboten");
+    float turned[2];
+    for (int k = 0; k < 2; ++k) {
+        g.beginCity(city::ALARM);
+        g.screen = Game::PLAY;
+        const float yaw = g.me.yaw;
+        for (int n = 0; n < (k ? 20 : 10); ++n) { Input in; in.turnBy = k ? .02f : .04f; g.step(in, k ? 1 / 60.f : 1 / 30.f); }
+        turned[k] = wrap(yaw - g.me.yaw);
+    }
+    check(fabsf(turned[0] - .4f) < .01f && fabsf(turned[1] - .4f) < .01f, "Maus dreht falsch");
+    g.saved = {};
+}
+
 int main(int argc, char **argv) {
-    static std::vector<uint8_t> data[3];
-    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin"};
-    for (int act = 0; act < 3; ++act) {
+    static std::vector<uint8_t> data[6];
+    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin", "/war.bin"};
+    for (int act = 0; act < 6; ++act) {
         std::string path = std::string(argc > 1 ? argv[1] : ".") + names[act];
         FILE *f = fopen(path.c_str(), "rb");
         check(f, "Karte fehlt");
@@ -155,6 +447,12 @@ int main(int argc, char **argv) {
         check(maps[act].load(data[act].data(), data[act].size()), "Format der Karte");
         check(!World{}.load(data[act].data(), data[act].size() - 1), "gekürzte Datei muss abgelehnt werden");
     }
+    static std::vector<uint8_t> town(8 << 20);
+    FILE *f = fopen((std::string(argc > 1 ? argv[1] : ".") + "/city.dat").c_str(), "rb");
+    check(f, "Stadt fehlt");
+    town.resize(fread(town.data(), 1, town.size(), f));
+    fclose(f);
+    check(city::plan.load(town.data(), town.size()), "Format der Stadt");
     static Game g;
     g.travel(Game::NIGHT);
     for (int i = 0; i + 1 < night::TRAILS; ++i) for (int k = 0; k <= 60; ++k) {
@@ -162,6 +460,16 @@ int main(int argc, char **argv) {
         world.push(q, .5f);
         if (world.normal(p.x, p.y).z < .74f || flat(p, q) > .01f) { printf("Pfad %d bei %.0f %.0f\n", i, p.x, p.y); check(false, "Dschungelpfad versperrt"); }
     }
+    if (argc > 2 && *argv[2] == 's') {
+        const int c = atoi(argv[2] + 1);
+        if (c == 1) { menu(g); resumed(g, 0); resumed(g, 6); }
+        resumed(g, c);
+        printf("Spielstand Kapitel %d bestanden\n", c);
+        return 0;
+    }
+    if (argc > 2 && *argv[2] == '5') { fifth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 5 bestanden"); return 0; }
+    if (argc > 2 && *argv[2] == '4') { fourth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 4 bestanden"); return 0; }
+    if (argc > 2 && *argv[2] == '3') { third(g); puts("Kapitel 3 bestanden"); return 0; }
     if (argc > 2) { second(g); puts("Kapitel 2 bestanden"); return 0; }
     for (float dt : {1 / 60.f, 1 / 30.f, 1 / 20.f}) prologue(g, dt);
     idle(g);
@@ -182,7 +490,7 @@ int main(int argc, char **argv) {
         float t = 0;
         while (g.screen != Game::OUTRO) {
             if (g.goal != goal) printf("  %5.1f s  Ziel %d  Leben %.0f  Munition %d+%d\n", t, goal = g.goal, g.me.health, g.me.clip, g.me.spare);
-            g.step(play(g), dt);
+            g.step(heard(g), dt);
             t += dt;
             if (g.prologue() || g.screen == Game::INTRO) continue;
             check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z), "Spieler ungültig");
@@ -194,6 +502,7 @@ int main(int argc, char **argv) {
             check(g.me.pos.z > world.height(g.me.pos.x, g.me.pos.y) - .1f, "Spieler unter dem Boden");
             if (t > 900) { printf("steht bei %.0f %.0f, Ziel %d\n", g.me.pos.x, g.me.pos.y, g.goal); check(false, "Kapitel nicht geschafft"); }
         }
+        programme();
         printf("dt %.3f: geschafft nach %.0f s, %d erlegt, %d Neustarts, Whitlock %d erlegt, %d Warnungen\n", dt, t, g.kills, g.deaths, g.helped, g.warnings);
         check(g.warnings > 0, "Whitlock hat nie gewarnt");
     }

@@ -28,8 +28,10 @@ Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 | Effekte (Mündungsfeuer, Einschläge, Explosionen, Rauch, Wasser) | ✅, vereinfacht: höchstens 320 Teilchen und 48 Einschusslöcher |
 | Anzeigen (Gesundheit, Munition, Kompass mit Ziel, Zielfernrohr, Meldungen) | ✅ |
 | Titelbild, Einsatzbefehl, Pausenmenü mit Zielen, Neustart | ✅, der Neustart lädt alles neu von der Disc |
-| Schüsse, Einschläge, Schritte, Stimmen, Umgebung | ✅, als ADPCM im Speicher des Soundchips |
-| Musik, Speichern, Statistik am Ende der Mission | fehlt |
+| Schüsse, Einschläge, Schritte | ✅, als ADPCM im Speicher des Soundchips |
+| Stimmen, Musik, Umgebungsgeräusche | ✅, laufen beim Spielen von der Disc, höchstens 4 Stimmen zugleich |
+| Statistik am Ende der Mission | ✅ |
+| Speichern, Untertitel | fehlt |
 | Karten der Vollversion (BSP-Version 19) | fehlt |
 
 ## Bauen
@@ -46,7 +48,7 @@ Zum Entwickeln:
 ```sh
 # 1. Demo entpacken (die CAB-Dateien des Installers), z. B. mit unshield
 unshield -d mohaa-demo x data1.cab
-# 2. umwandeln: Python 3, numpy, Pillow
+# 2. umwandeln: Python 3, numpy, Pillow, miniaudio
 make -C mohaa data DEMO=$PWD/mohaa-demo
 # 3. auf dem PC 600 Spielschritte prüfen (braucht g++-multilib, 32 Bit)
 make -C mohaa check
@@ -67,7 +69,67 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 | Steuerkreuz oben / unten | Springen / ducken |
 | Steuerkreuz links | Benutzen |
 | Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
-| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Neustart |
+| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Neustart |
+
+## Spearhead: mehrere Spieler an einer Konsole
+
+Aus der freien Mehrspieler-Demo von Spearhead: die Karten Malta und
+Druckkammern für zwei Spieler mit geteiltem Bild. Jeder gegen jeden,
+Teams, auf Druckkammern auch Tauziehen („Tug of War“). Bots gibt es nicht.
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead ZIEL --gdi     # lädt die Demo
+make -C mohaa spearhead DEMO=~/spearhead-demo                    # oder zum Entwickeln
+make -C mohaa disc DATA=../out/spearhead
+```
+
+Das Programm ist dasselbe. Liegt `games.txt` auf der Disc, fragt es nach
+Karte, Spielart und Spielerzahl:
+
+```
+map dm-mp_malta_dm Malta
+kind 1 Free for all
+set timelimit 10
+```
+
+Jede Karte liegt mit `briefing.565`, `map.dat`, `map.tex` und `sounds.dat` in
+einem Ordner ihres Namens (`-` statt `/`). `# Karte Spielart Spieler` als erste
+Zeile von `walk.txt` wählt für Testdiscs aus. Auf dem PC:
+
+```sh
+MOH_PLAYERS=2 build/mohaa/host/mohgame 3000 +set dedicated 1 +set com_target_game 1 +set com_target_demo 1 \
+    +set g_gametype 5 +set sv_maxclients 2 +set fs_basepath out/spearhead +map obj/mp_druckkammern_tow
+```
+
+Damit die Karten in 16 MB passen, ist für sie manches anders als bei der Mission:
+
+- Wände, die Spearhead in kleine Stücke zerlegt, werden wieder zusammengefügt.
+  Krümmungen haben weniger Stufen, große Texturen die halbe Größe.
+- Jede Seite hat eine Figur (US-Armee, Wehrmacht). Die Waffen der Briten und
+  der Russen fehlen, denn nur deren Figuren bekämen sie.
+- Der Film am Rundenende von Druckkammern mit den Offizieren fehlt.
+- Reicht der Platz für die Eckpunkte nicht oder braucht ein Bild länger als
+  32 ms, rückt der Nebel näher.
+- Hat sich eine Kamera kaum bewegt, zeigt jedes zweite Bild die Wände des
+  vorigen noch einmal (`drawAgain`). Sie sind mit Rand gesammelt, damit nichts fehlt.
+
+`EXTRA=-DMOH_COMPARE=1` schaltet das alle 16 Bilder ab und wieder an und druckt
+beide Zeiten. So sind sie vergleichbar, zwei Läufe sind es nicht: Druckkammern
+18,3 ms ohne und 17,4 ms mit, Malta 19,3 und 18,7 ms. Verdeckte Wände mit einem
+groben Tiefenbild wegzulassen kostete zu zweit mehr, als es sparte.
+
+Flycast 2.7, zwei Spieler, die von selbst umhergehen und schießen (`: run` in `walk.txt`):
+
+| | Malta | Druckkammern |
+|---|---:|---:|
+| Laden | 7,0 s | 9,3 s |
+| Bilder je Sekunde | 30 | 30, höchstens 4 von 300 zu spät |
+| Speicher frei | 3,3 MB | 1,3 MB |
+
+Mehr als zwei Spieler sind nicht vorgesehen: Zu viert waren es etwa 24 und 17
+Bilder je Sekunde.
+
+Noch niemand hat eine ganze Runde mit Menschen gespielt oder den Ton angehört.
 
 ## Messwerte
 
@@ -75,10 +137,11 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 
 | | |
 |---|---:|
-| Laden bis zum Spielbeginn | 14,7 s |
+| Laden bis zum Spielbeginn | 13,1 s |
 | Programm (Code, Daten, BSS) | 3,6 MB |
-| Belegter Speicher im Spiel | 12,9 MB, 0,15 bis 0,2 MB nie angefordert |
-| Töne im Speicher des Soundchips | 333 Töne, 1,87 von 1,90 MB |
+| Belegter Speicher im Spiel | 12,9 MB, etwa 0,1 MB nie angefordert |
+| Töne im Speicher des Soundchips | 333 Töne, 1,72 MB, dazu 0,14 MB für das, was von der Disc kommt |
+| Stimmen und Musik auf der Disc | 732 Stimmen (11 Minuten), 5 Musikstücke, 21 MB |
 | Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
 | Ein Spielschritt (20 je Sekunde) | etwa 5 bis 10 ms |
 | Ein Bild | etwa 9 bis 17 ms, in dichten Kämpfen bis 28 ms |
@@ -95,6 +158,11 @@ Hardware ist das alles noch nicht gemessen.
 Der Speicher ist fast voll. Die Bewegungen teilen sich deshalb einen festen Platz
 von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
 und liest sie bei Bedarf wieder.
+
+Stimmen und Musik liest ein eigener Faden in Stücken von 8 und 14 KB und schreibt
+sie per DMA in Ringe im Speicher des Soundchips (`sys/moh_stream.cpp`). In Flycast
+kostet das keine messbare Zeit. Eine echte Disc muss dafür aber öfter den Lesekopf
+bewegen, auch zwischen den Bewegungen der Figuren. Das ist noch nicht gemessen.
 
 Werkzeuge: `tools/tour.sh` spielt eine Test-Disc in Flycast und macht Bilder,
 mit `SOUND=1` nimmt es auch den Ton auf, mit `VIDEO=1` das Bild als Film.

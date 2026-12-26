@@ -15,7 +15,7 @@ enum { FLASH = 1 };                         // of a part of a model
 struct Texture { uint32_t offset, bytes; uint16_t size; uint8_t format, mipmaps; };
 struct Material { uint16_t texture; uint8_t kind, flags; float scroll[2]; };
 struct Surface { int16_t at[3]; uint16_t radius; uint32_t vertex, index; uint16_t vertices, indexes, material, light; uint8_t owner, flags; uint16_t layer; };
-struct Vertex { int16_t p[3], uv[2], light[2], pad; uint32_t argb; };
+struct Vertex { float p[3], uv[2], light[2]; uint32_t argb; };       // metres; a line of the cache
 struct Triangle { uint16_t corner[3]; uint8_t flags, owner; };
 struct Node { int16_t low[3], high[3]; uint16_t next, count; uint32_t first; };
 struct Ways { int16_t x, y, wide, deep, pad, goals; uint32_t places; };

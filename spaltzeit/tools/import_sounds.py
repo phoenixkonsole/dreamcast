@@ -85,3 +85,37 @@ near, bang = cut(read("misc/explosion_0.mp3"), 0, 2.4, .8), cut(read("bang/canno
 near /= np.abs(near).max()
 near[:len(bang)] += .7 * bang / np.abs(bang).max()
 save("boom", near, drive=2.0)
+
+# Kapitel 3: Klingen, Schilde, Horn, Reiter, Eis und Wind
+def speed(a, k):                                          # k > 1 klingt höher und kürzer
+    return np.interp(np.arange(0, len(a) - 1, k), np.arange(len(a)), a)
+
+
+def hit(name, length, pitch=1.0):                         # ab dem Anschlag
+    a = speed(read(name), pitch)
+    on = int(np.argmax(np.abs(a) > .25 * np.abs(a).max()))
+    return cut(a, max(0, on - 30) / RATE, length, length * .6)
+
+
+def blend(*parts):                                        # (Ton, Beginn, Anteil)
+    n = max(int(at * RATE) + len(a) for a, at, _ in parts)
+    o = np.zeros(n)
+    for a, at, k in parts:
+        i = int(at * RATE)
+        o[i:i + len(a)] += a / np.abs(a).max() * k
+    return o
+
+
+P = "p3/"
+save("clash", blend((hit(P + "clash/sword_clash.8.ogg", .55), 0, 1), (hit(P + "clash/sword_clash.3.ogg", .45, .9), .012, .6)), drive=1.6)
+save("block", blend((hit(P + "impact/impact.6.ogg", .30, .8), 0, 1), (hit(P + "cc100/wooden_01.ogg", .25, .8), 0, .7), (hit(P + "clash/sword_clash.5.ogg", .3), .01, .25)), drive=1.8)
+save("cut", blend((hit(P + "impact/impact.2.ogg", .22, .9), 0, 1), (hit(P + "water/slime_05.ogg", .25), .01, .6)), drive=1.8)
+save("horn", cut(read(P + "horns.mp3"), 5.6, 3.2, .8), drive=1.4)
+save("crack", blend((hit(P + "cc100/glass_05.ogg", .5, .45), 0, .8), (hit(P + "cc100/slam_02.ogg", .5, .55), 0, 1), (hit(P + "cc100/glass_04.ogg", .5, .6), .22, .6), (hit(P + "cc100/slam_05.ogg", .4, .6), .3, .7)), drive=2.2)
+save("splash", blend((hit(P + "water/splash_04.ogg", .8, .75), 0, 1), (hit(P + "water/splash_08.ogg", .6, .7), .15, .7)), drive=1.5)
+beat = [hit(P + f"impact/impact.{k}.ogg", .16, .55) for k in (1, 6, 7, 10)]
+save("gallop", blend(*[(beat[k % 4], .46 * (k // 4) + (0, .10, .19, .31)[k % 4], (.7, 1, .8, .9)[k % 4]) for k in range(12)]), drive=1.6)
+save("neigh", cut(speed(read(P + "zebra.ogg"), .82), .15, 1.7, .3), drive=1.2)
+crowd = [read(Y + f) for f in ("3yell16.wav", "yell10.wav", "3grunt5.wav")]
+save("cheer", blend(*[(cut(speed(crowd[k % 2], .8 + .07 * k), .2, 1.1, .5), .05 * k, .6) for k in range(7)]), .8, 1.3)
+save("wind", loop(read(P + "wind3.wav"), 4.6), .7)

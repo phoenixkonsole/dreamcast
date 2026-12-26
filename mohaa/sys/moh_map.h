@@ -11,7 +11,7 @@ inline Vec operator*(Vec a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 inline float dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
 struct Surface { uint32_t vert, index; uint16_t verts, indexes, material; int16_t page, low[3], high[3]; };
-struct Vertex { int16_t p[3], t[2]; uint16_t l[2], c; };
+struct Vertex { int16_t p[3], t[2]; uint8_t l[2]; uint16_t c; };       // l: half points of the page with the light
 struct NodeBox { int16_t low[3], high[3]; };
 struct LeafBox { int16_t low[3], high[3]; uint16_t model, models; };
 struct Mover { int32_t surface, surfaces; };        // brush model: door, gate, ...
@@ -22,7 +22,7 @@ struct Placed { Vec axis[3], origin; uint16_t part, parts; float radius; uint32_
 // Meshes on a skeleton. A vertex hangs on one bone; the last "blended" ones of a
 // surface also hang on the bone of an Extra, their positions are already weighted.
 uint32_t nameHash(const char *name);     // tools/mohdata/figures.py, name_hash()
-struct FigureMesh { uint32_t hash; uint16_t surface, surfaces; };
+struct FigureMesh { uint32_t hash; uint16_t surface; uint8_t surfaces, coarse; };       // coarse: units of 2^coarse / 32
 struct FigureSurface { uint32_t vert, extra, index; uint16_t verts, blended, indexes, farIndexes; float us, vs; };
 struct FigureVertex { int16_t p[3]; uint8_t u, v, normal, bone; };        // bone | 128: not in the distance
 struct Extra { int16_t p[3]; uint8_t bone, weight; };
@@ -35,7 +35,7 @@ enum { SPRITE_BLEND, SPRITE_ADD, SPRITE_FILTER };
 enum { SPRITE_FACE, SPRITE_BEAM };
 struct Material { uint16_t size; uint8_t form, kind, flags, pad; uint16_t pad2; uint32_t bytes; };
 struct Info { Vec start; float yaw, far, fog[3]; int32_t terrain, page, sky[6]; };
-static_assert(sizeof(Surface) == 28 && sizeof(Vertex) == 16 && sizeof(NodeBox) == 12 && sizeof(LeafBox) == 16, "file layout");
+static_assert(sizeof(Surface) == 28 && sizeof(Vertex) == 14 && sizeof(NodeBox) == 12 && sizeof(LeafBox) == 16, "file layout");
 static_assert(sizeof(Part) == 20 && sizeof(Placed) == 64 && sizeof(Material) == 12, "file layout");
 static_assert(sizeof(Info) == 64 && sizeof(MeshVertex) == 20 && sizeof(Mover) == 8, "file layout");
 static_assert(sizeof(FigureMesh) == 8 && sizeof(FigureSurface) == 28 && sizeof(FigureVertex) == 10 && sizeof(Extra) == 8, "file layout");

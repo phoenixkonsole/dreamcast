@@ -13,9 +13,12 @@ static Disc file;
 static int count, loaded, readings;
 static unsigned *hashes, use, bytes;
 static skelAnimDataGameHeader_t *anims;
+#ifndef MOH_ANIM_ROOM                       // less for tests on maps that hardly fit
+#define MOH_ANIM_ROOM 288
+#endif
 int MOH_animCache =
 #ifdef __DREAMCAST__
-    288 * 1024;
+    MOH_ANIM_ROOM * 1024;
 #else
     1024 * 1024;                            // more than the test needs
 #endif

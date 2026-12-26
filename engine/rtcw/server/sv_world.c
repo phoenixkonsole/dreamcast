@@ -406,7 +406,11 @@ static void SV_AreaEntities_r( worldSector_t *node, areaParms_t *ap ) {
 	for ( check = node->entities  ; check ; check = next ) {
 		next = check->nextEntityInWorldSector;
 
+#ifdef RTCW_PORT	// the most frequent question of the server
+		gcheck = (sharedEntity_t *)( (byte *)sv.gentities + sv.gentitySize * ( check - sv.svEntities ) );
+#else
 		gcheck = SV_GEntityForSvEntity( check );
+#endif
 
 		if ( gcheck->r.absmin[0] > ap->maxs[0]
 			 || gcheck->r.absmin[1] > ap->maxs[1]

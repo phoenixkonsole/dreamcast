@@ -7,7 +7,7 @@
 Level level;
 Game game;
 
-static_assert(sizeof(Surface) == 28 && sizeof(Vertex) == 20 && sizeof(Triangle) == 8 && sizeof(Node) == 20 && sizeof(Ways) == 16 && sizeof(Place) == 8);
+static_assert(sizeof(Surface) == 28 && sizeof(Vertex) == 32 && sizeof(Triangle) == 8 && sizeof(Node) == 20 && sizeof(Ways) == 16 && sizeof(Place) == 8);
 static_assert(sizeof(Model) == 36 && sizeof(Part) == 20 && sizeof(ModelVertex) == 16 && sizeof(Pivot) == 32 && sizeof(Anim) == 32 && sizeof(Track) == 8);
 static_assert(sizeof(Weapon) == 136 && sizeof(Soldier) == 48 && sizeof(Vehicle) == 152 && sizeof(Work) == 16 && sizeof(BuildingData) == 76 && sizeof(Start) == 20 && sizeof(Info) == 56 && sizeof(Door) == 52);
 

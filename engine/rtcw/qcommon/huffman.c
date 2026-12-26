@@ -283,9 +283,60 @@ int Huff_Receive( node_t *node, int *ch, byte *fin ) {
 	return ( *ch = node->symbol );
 }
 
+#ifdef RTCW_PORT
+/* The tree of the messages does not change after MSG_initHuffman(). With these tables a letter costs one
+ * look instead of a walk bit by bit; the bits are the same. */
+static struct { unsigned int bits; int count; } sendTable[HMAX];
+static struct { node_t *node; int count; } readTable[256];
+static const huff_t *sendTree;
+static const node_t *readTree;
+void Huff_Tables( const huff_t *out, const huff_t *in ) {
+	int i, k;
+	sendTree = NULL;
+	readTree = NULL;
+	for ( i = 0; i < HMAX; i++ ) {
+		const node_t *n = out->loc[i];
+		unsigned int bits = 0;
+		int count = 0;
+		if ( !n ) {
+			return;
+		}
+		for ( ; n->parent; n = n->parent, count++ ) {
+			bits = bits << 1 | ( n->parent->right == n );
+		}
+		if ( count > 24 ) {
+			return;
+		}
+		sendTable[i].bits = bits;
+		sendTable[i].count = count;
+	}
+	for ( i = 0; i < 256; i++ ) {
+		node_t *n = in->tree;
+		for ( k = 0; k < 8 && n && n->symbol == INTERNAL_NODE; k++ ) {
+			n = i >> k & 1 ? n->right : n->left;
+		}
+		readTable[i].node = n;
+		readTable[i].count = k;
+	}
+	sendTree = out;
+	readTree = in->tree;
+}
+#endif
+
 /* Get a symbol */
 void Huff_offsetReceive( node_t *node, int *ch, byte *fin, int *offset, int maxoffset ) {
 	bloc = *offset;
+#ifdef RTCW_PORT
+	if ( node == readTree && node && bloc + 8 <= maxoffset ) {
+		int i = fin[bloc >> 3] >> ( bloc & 7 );
+		if ( bloc & 7 ) {
+			i |= fin[( bloc >> 3 ) + 1] << ( 8 - ( bloc & 7 ) );
+		}
+		i &= 255;
+		node = readTable[i].node;
+		bloc += readTable[i].count;
+	}
+#endif
 	while ( node && node->symbol == INTERNAL_NODE ) {
 		if ( bloc >= maxoffset ) {
 			*ch = 0;
@@ -341,6 +392,22 @@ void Huff_transmit( huff_t *huff, int ch, byte *fout, int maxoffset ) {
 
 void Huff_offsetTransmit( huff_t *huff, int ch, byte *fout, int *offset, int maxoffset ) {
 	bloc = *offset;
+#ifdef RTCW_PORT
+	if ( huff == sendTree && bloc + sendTable[ch].count <= maxoffset ) {
+		unsigned int bits = sendTable[ch].bits;
+		int left = sendTable[ch].count;
+		while ( left > 0 ) {
+			int at = bloc & 7, n = 8 - at < left ? 8 - at : left;
+			byte *to = fout + ( bloc >> 3 );
+			*to = ( at ? *to : 0 ) | ( bits & ( ( 1 << n ) - 1 ) ) << at;
+			bits >>= n;
+			bloc += n;
+			left -= n;
+		}
+		*offset = bloc;
+		return;
+	}
+#endif
 	send( huff->loc[ch], NULL, fout, maxoffset );
 	*offset = bloc;
 }

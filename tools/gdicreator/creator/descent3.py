@@ -7,8 +7,7 @@ d3.pak (little endian):
     KIND_FILE     as in the archive
     KIND_TEXTURE  for the PVR, twiddled, small levels first; VQ with the code
                   book in front. a = width | height << 16
-    KIND_SOUND    ADPCM for the AICA, a = samples, bits 8..11 of b: how often
-                  the rate of 22050 Hz was halved
+    KIND_SOUND    ADPCM for the AICA with 22050 Hz, a = samples
     KIND_PICTURE  no data; a picture of any other size, a as with textures. The
                   file has the pixels; name#column,row are textures of its tiles
                   and name#sCOLUMN,ROW smaller ones for a briefing's effect
@@ -43,7 +42,6 @@ ARCHIVES = ("d3demo.hog", "extra13.hog", "d3-linux.hog")
 # scripts of other systems (they are part of the program) and tools
 SKIP = (".so", ".dll", ".dylib", ".ifr", ".loc")
 SMALLEST_VQ = 64
-LONGEST = 65534                 # samples a channel of the AICA plays
 FOLDER = os.path.join(RESOURCES, "descent3")
 NOTE = b"Descent 3 for Dreamcast, GPL v3. The game data belongs to its owners: not for distribution.\r\n"
 
@@ -232,36 +230,6 @@ def read_oaf(data: bytes) -> tuple[bytes, list[tuple[list[np.ndarray], bool]]]:
     return bytes((127, 1, count)) + time, frames
 
 
-def fit_sound(data: bytes) -> tuple[bytes, int]:
-    """a .wav with 22050 Hz that a channel can play: long ones get half or a quarter of the rate.
-    Returns the .wav, still marked as 22050 Hz, and how often the rate was halved"""
-    at, fmt, pcm = 12, b"", None
-    while at + 8 <= len(data):
-        kind, size = struct.unpack_from("<4sI", data, at)
-        if kind == b"fmt ":
-            fmt = data[at + 8:at + 24]
-        elif kind == b"data":
-            pcm = data[at + 8:at + 8 + size]
-        at += 8 + size + (size & 1)
-    if len(fmt) < 16 or pcm is None or struct.unpack("<HHIIHH", fmt) != (1, 1, 22050, 44100, 2, 16) \
-            or len(pcm) // 2 <= LONGEST:
-        return data, 0
-    x = np.frombuffer(pcm[:len(pcm) & ~1], "<i2").astype(np.float64)
-    halved = 0
-    n = np.arange(-24, 25)
-    low = np.sinc(n * .47) * np.hanning(51)[1:-1]
-    low /= low.sum()
-    # a tenth more than fits loses its end instead of its treble
-    while len(x) > LONGEST * 1.1 and halved < 2:
-        x = np.convolve(x, low, "same")[::2]
-        halved += 1
-    if len(x) > LONGEST:
-        x = x[:LONGEST].copy()
-        x[-2000:] *= np.linspace(1, 0, 2000)
-    pcm = np.clip(np.rint(x), -32768, 32767).astype("<i2").tobytes()
-    return struct.pack("<4sI8sI", b"RIFF", 36 + len(pcm), b"WAVEfmt ", 16) + fmt + struct.pack("<4sI", b"data", len(pcm)) + pcm, halved
-
-
 # ----------------------------------------------------------------- pack
 
 def _square(p: np.ndarray) -> bool:
@@ -332,11 +300,10 @@ def convert(files: dict[str, bytes], progress=lambda done, total, text: None, ca
         if cancelled():
             raise Cancelled()
         part = waves[i:i + 32]
-        fitting = [fit_sound(files[n]) for n in part]
-        for name, (_, halved), (rate, samples, _, adpcm) in zip(part, fitting, sounds.encode([w for w, _ in fitting])):
-            if rate != 22050 or samples > LONGEST:
+        for name, (rate, samples, _, adpcm) in zip(part, sounds.encode([files[n] for n in part])):
+            if rate != 22050:
                 raise DataError(tr("Cannot convert {}", name))
-            result[name] = adpcm, samples, KIND_SOUND | halved << 8
+            result[name] = adpcm, samples, KIND_SOUND
         progress(len(pictures) + i, total, tr("Converting sounds"))
     return result
 

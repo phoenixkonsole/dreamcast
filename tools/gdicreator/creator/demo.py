@@ -49,8 +49,8 @@ def _checksum(path, cancelled) -> str:
     return h.hexdigest()
 
 
-def _download(path, progress, line, cancelled, sources=None, size=None, sha256=None):
-    """Doom 3's demo, or another file with these addresses, size and checksum"""
+def _download(path, progress, line, cancelled, sources=None, size=None, sha256=None, first=0):
+    """Doom 3's demo, or another file with these addresses, size and checksum. first: where it starts inside of a larger file"""
     sources, size, sha256 = sources or SOURCES, size or SIZE, sha256 or SHA256
     part = path + ".part"
     if os.path.isfile(part) and os.path.getsize(part) > size:
@@ -62,10 +62,14 @@ def _download(path, progress, line, cancelled, sources=None, size=None, sha256=N
             if have < size:
                 line(tr("Downloading the demo from {}", url))
                 request = urllib.request.Request(url, headers={"User-Agent": "Doom3DC-Creator"})
-                if have:
+                if first:
+                    request.add_header("Range", f"bytes={first + have}-{first + size - 1}")
+                elif have:
                     request.add_header("Range", f"bytes={have}-")
                 with urllib.request.urlopen(request, timeout=30, context=_context()) as answer:
                     if answer.status != 206:
+                        if first:
+                            raise ValueError(tr("the server sends whole files only"))
                         have = 0                    # the server starts at the beginning
                     with open(part, "ab" if have else "wb") as f:
                         while have < size and (block := answer.read(BLOCK)):

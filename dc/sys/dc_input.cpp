@@ -31,6 +31,7 @@
 #include <kos/irq.h>
 #endif
 
+#include "framework/UsercmdGen.h"
 #include "dc_input.h"
 
 static const int	MAX_QUED_EVENTS = 256;
@@ -247,10 +248,26 @@ bool DC_ToggleRumble( bool toggle ) {
 	return in_rumble.GetBool();
 }
 
+// Two players: each keeps the socket the controller was found in, so pulling
+// one out does not give the other one's to its player.
+extern bool DC_CoopGame( void );
+extern int DC_PdaPlayer( void );
+static int			padPort[2] = { -1, -1 };
+
 // One push that fades away. strength: 0..1
-void DC_Rumble( float strength ) {
+void DC_RumblePlayer( float strength, int player ) {
 #ifndef DC_HOST_ANALYSIS
-	maple_device_t *dev = in_rumble.GetBool() ? maple_enum_type( 0, MAPLE_FUNC_PURUPURU ) : NULL;
+	maple_device_t *dev = NULL;
+	if ( in_rumble.GetBool() ) {
+		if ( !DC_CoopGame() ) {
+			dev = maple_enum_type( 0, MAPLE_FUNC_PURUPURU );
+		} else if ( player >= 0 && player < 2 && padPort[player] >= 0 ) {
+			for ( int unit = 1; unit <= 2 && !dev; unit++ ) {
+				maple_device_t *d = maple_enum_dev( padPort[player], unit );
+				dev = d && ( d->info.functions & MAPLE_FUNC_PURUPURU ) ? d : NULL;
+			}
+		}
+	}
 	if ( !dev || strength <= 0.0f ) {
 		return;
 	}
@@ -266,6 +283,10 @@ void DC_Rumble( float strength ) {
 	printf( "[DC] rumble %d\n", (int)effect.fpow );
 #endif
 #endif
+}
+
+void DC_Rumble( float strength ) {
+	DC_RumblePlayer( strength, 0 );
 }
 
 // 1 to 10, then 1 again
@@ -288,10 +309,23 @@ void DC_MenuState( dcPad_t &pad ) {
 	pad = menuNow;
 }
 
-static void ReadPad( dcPad_t &pad ) {
+static void ReadPad( dcPad_t &pad, int num = 0 ) {
 	memset( &pad, 0, sizeof( pad ) );
 #ifndef DC_HOST_ANALYSIS
-	maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_CONTROLLER );
+	maple_device_t *dev = padPort[num] >= 0 ? maple_enum_dev( padPort[num], 0 ) : NULL;
+	if ( !dev || !( dev->info.functions & MAPLE_FUNC_CONTROLLER ) ) {
+		dev = NULL;
+		for ( int port = 0; port < MAPLE_PORT_COUNT && !dev; port++ ) {
+			if ( port == padPort[num ^ 1] ) {
+				continue;		// the other player's, pulled out or not
+			}
+			maple_device_t *d = maple_enum_dev( port, 0 );
+			if ( d && ( d->info.functions & MAPLE_FUNC_CONTROLLER ) ) {
+				dev = d;
+				padPort[num] = port;
+			}
+		}
+	}
 	const cont_state_t *s = dev ? (const cont_state_t *)maple_dev_status( dev ) : NULL;
 	if ( s ) {
 		pad.connected = true;
@@ -312,6 +346,121 @@ void DC_TapObjectives( void ) {
 }
 #endif
 
+// ------------------------------------------------------- second player
+
+static dcPad_t		padTwo;			// as of the last DC_SecondUsercmd or Sys_GenerateEvents
+
+int DC_NumControllers() {
+	int num = 0;
+#ifndef DC_HOST_ANALYSIS
+	while ( num < MAPLE_PORT_COUNT && maple_enum_type( num, MAPLE_FUNC_CONTROLLER ) ) {
+		num++;
+	}
+#endif
+	return num;
+}
+
+// the one whose button the menu got; the keyboard belongs to the first
+int DC_MenuPlayer( unsigned button ) {
+	return ( padTwo.buttons & button ) && !( padNow.buttons & button ) ? 1 : 0;
+}
+
+bool DC_PadConnected( int player ) {
+	return player ? padTwo.connected : padNow.connected;
+}
+
+#ifdef DC_FRAMESTATS
+static idCVar g_coopWalk( "g_coopWalk", "0", CVAR_GAME | CVAR_INTEGER, "for tests: the second player turns, walks and shoots alone" );
+#endif
+
+// The second controller has the layout of the first one, DC_BindController.
+// idUsercmdGen has room for one player only.
+void DC_SecondUsercmd( usercmd_t &cmd, int msec ) {
+	static unsigned before;
+	static int lastForward = -1000;
+	static bool run, crouch;
+	static idVec2 angles, look;		// pitch, yaw
+	ReadPad( padTwo, 1 );
+	dcPad_t pad = padTwo;
+	const int reader = DC_PdaPlayer();
+	if ( dc_paused || reader == 0 ) {
+		memset( &pad, 0, sizeof( pad ) );
+	}
+#ifndef DC_HOST_ANALYSIS
+	enum { LEFT = 1 << 16, RIGHT = 1 << 17 };
+	if ( reader == 1 ) {		// the stick moves the pointer of the PDA, A clicks
+		static float rest[2];
+		const int stick[2] = { pad.x, pad.y };
+		short *const to[2] = { &cmd.mx, &cmd.my };
+		for ( int i = 0; i < 2; i++ ) {
+			const float v = idMath::ClampFloat( 0.0f, 1.0f, ( abs( stick[i] ) * ( 1.0f / 127.0f ) - 0.15f ) / 0.85f );
+			rest[i] += ( stick[i] < 0 ? -1.0f : 1.0f ) * v * v * msec * 0.45f;
+			const int whole = (int)rest[i];
+			rest[i] -= whole;
+			*to[i] += whole;
+		}
+		if ( pad.buttons & CONT_A ) {
+			pad.right = 255;
+		}
+		pad.x = pad.y = 0;
+	}
+	unsigned now = pad.buttons | ( pad.left > 64 ? LEFT : 0 ) | ( pad.right > 64 ? RIGHT : 0 );
+#ifdef DC_FRAMESTATS
+	if ( g_coopWalk.GetInteger() ) {
+		const int t = Sys_Milliseconds() % 8000;
+		pad.x = t < 1500 ? 60 : 0;
+		now |= ( t > 1500 && t < 3500 ? CONT_Y : 0 ) | ( t > 4000 && t < 6000 ? RIGHT : 0 );
+	}
+#endif
+	const unsigned pressed = now & ~before;
+	before = now;
+
+	const float axis[2] = { pad.y * ( 1.0f / 127.0f ), pad.x * ( 1.0f / 127.0f ) };
+	const float speed[2] = { cvarSystem->GetCVarFloat( "joy_pitchSpeed" ), -cvarSystem->GetCVarFloat( "joy_yawSpeed" ) };
+	for ( int i = 0; i < 2; i++ ) {
+		const float v = idMath::ClampFloat( 0.0f, 1.0f, ( idMath::Fabs( axis[i] ) - 0.15f ) / 0.85f );
+		if ( v <= 0.0f ) {
+			look[i] = 0.0f;
+			continue;
+		}
+		look[i] = Min( idMath::Pow( 1.04712854805f, v * 100.0f ) * 0.01f, look[i] + msec * 0.003f );
+		angles[i] += msec * 0.001f * look[i] * speed[i] * ( axis[i] < 0.0f ? -1.0f : 1.0f );
+	}
+	angles[0] = idMath::ClampFloat( -179.0f, 179.0f, angles[0] );
+	angles[1] = idMath::AngleNormalize180( angles[1] );
+
+	if ( pressed & CONT_Y ) {
+		const int time = Sys_Milliseconds();
+		run = time - lastForward < 350;
+		lastForward = time;
+	} else if ( !( now & CONT_Y ) ) {
+		run = false;
+	}
+	const bool shift = ( now & LEFT ) != 0;
+	int impulse = -1;
+	if ( pressed & CONT_DPAD_UP ) {
+		impulse = shift ? 19 : 11;		// PDA, flashlight
+	} else if ( pressed & CONT_DPAD_LEFT ) {
+		impulse = shift ? 15 : 13;
+	} else if ( pressed & CONT_DPAD_RIGHT ) {
+		impulse = shift ? 0 : 14;
+	} else if ( ( pressed & CONT_DPAD_DOWN ) && !shift ) {
+		crouch = !crouch;
+	}
+	if ( impulse >= 0 ) {
+		cmd.impulse = impulse;
+		cmd.flags ^= UCF_IMPULSE_SEQUENCE;
+	}
+	cmd.buttons = ( now & RIGHT ? BUTTON_ATTACK : 0 ) | ( run ? BUTTON_RUN : 0 ) | ( shift && ( now & CONT_DPAD_DOWN ) ? BUTTON_ZOOM : 0 );
+	cmd.forwardmove = ( now & CONT_Y ? 127 : 0 ) - ( now & CONT_A ? 127 : 0 );
+	cmd.rightmove = ( now & CONT_B ? 127 : 0 ) - ( now & CONT_X ? 127 : 0 );
+	cmd.upmove = shift ? 127 : crouch ? -127 : 0;
+	cmd.angles[PITCH] = ANGLE2SHORT( angles[0] );
+	cmd.angles[YAW] = ANGLE2SHORT( angles[1] );
+	cmd.angles[ROLL] = 0;
+#endif
+}
+
 void Sys_GenerateEvents( void ) {
 #ifndef DC_HOST_ANALYSIS
 	static bool escape, shifted;
@@ -319,9 +468,17 @@ void Sys_GenerateEvents( void ) {
 	static int lastForward = -1000;
 	static bool forward, run;
 	const unsigned DPAD = CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT;
+	if ( !DC_CoopGame() ) {
+		padPort[1] = -1;
+	}
 	ReadPad( padNow );
 	menuNow = padNow;
-	bool start = ( padNow.buttons & CONT_START ) != 0;
+	if ( DC_CoopGame() ) {		// both can open the menu and use it
+		ReadPad( padTwo, 1 );
+		menuNow.connected |= padTwo.connected;
+		menuNow.buttons |= padTwo.buttons;
+	}
+	bool start = ( menuNow.buttons & CONT_START ) != 0;
 	KeyboardAndMouse( menuNow, start );
 	dcPad_t pad = padNow;
 	if ( start != escape ) {

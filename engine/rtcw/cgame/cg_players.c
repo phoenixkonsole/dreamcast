@@ -40,6 +40,9 @@ static char text[100000];
 #endif
 
 #include "cg_local.h"
+#ifdef RTCW_PORT
+void R_HoldFrames( qhandle_t handle, int entity, int *oldLegs, int *legs, int *oldTorso, int *torso );      // tr_animation.c
+#endif
 
 #define SWING_RIGHT 1
 #define SWING_LEFT  2
@@ -4766,6 +4769,9 @@ void CG_Player( centity_t *cent ) {
 	// get the animation state (after rotation, to allow feet shuffle)
 	CG_PlayerAnimation( cent, &legs.oldframe, &legs.frame, &legs.backlerp,
 						&torso.oldframe, &torso.frame, &torso.backlerp );
+#ifdef RTCW_PORT
+	R_HoldFrames( ci->legsModel, cent->currentState.number, &legs.oldframe, &legs.frame, &torso.oldframe, &torso.frame );
+#endif
 
 	// add powerups floating behind the player
 	CG_PlayerPowerups( cent );
@@ -5484,6 +5490,9 @@ void CG_GetBleedOrigin( vec3_t head_origin, vec3_t torso_origin, vec3_t legs_ori
 	CG_PlayerAngles( cent, legs.axis, torso.axis, head.axis );
 	CG_PlayerAnimation( cent, &legs.oldframe, &legs.frame, &legs.backlerp,
 						&torso.oldframe, &torso.frame, &torso.backlerp );
+#ifdef RTCW_PORT
+	R_HoldFrames( ci->legsModel, cent->currentState.number, &legs.oldframe, &legs.frame, &torso.oldframe, &torso.frame );
+#endif
 
 	legs.hModel = ci->legsModel;
 	VectorCopy( cent->lerpOrigin, legs.origin );

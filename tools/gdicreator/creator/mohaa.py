@@ -33,6 +33,7 @@ SHA256 = "91164ed9ac3341dd2f0b524964870468af7c75b60b7ea83222afdf6f42a7c548"
 SOURCES = ("https://archive.org/download/ea-mohaa-sp-demo/" + DEMO,)
 MAP, VERSION = "maps/m3l3.bsp", b"2015\x12\0\0\0"
 DATA = tuple(f"Pak{i}.pk3" for i in range(8))
+MUSIC = "mus_06a_mystery.mp3"           # voices and music lie beside the archives; this comes last
 TERMS = "README.TXT", b"Legal Information"      # the demo has no other licence
 
 
@@ -44,10 +45,10 @@ def _terms(text: bytes) -> str:
 
 
 def fetch(folder: str, accept, progress=lambda part, text: None, line=print, cancelled=lambda: False) -> str:
-    """The folder with the archives of the demo, downloaded when they are not there yet. accept( terms ) asks."""
+    """The folder with the archives and sounds of the demo, downloaded when they are not there yet. accept( terms ) asks."""
     from mohdata import installer
     data = os.path.join(folder, "MohaaDemo")
-    if all(os.path.isfile(os.path.join(data, n)) for n in DATA):
+    if all(os.path.isfile(os.path.join(data, n)) for n in (*DATA, os.path.join("sound", MUSIC))):
         return data
     os.makedirs(data, exist_ok=True)
     path = os.path.join(data, DEMO)
@@ -68,8 +69,10 @@ def fetch(folder: str, accept, progress=lambda part, text: None, line=print, can
                 raise Cancelled()
             done += size
             progress(min(.95 + .05 * done / SIZE, 1), tr("Unpacking the demo"))
-        for name in DATA:
-            target = os.path.join(data, name)
+        sounds = sorted((os.path.basename(n) for n in cabinets.files if n.endswith((".wav", ".mp3"))), key=lambda n: (n == MUSIC, n))
+        os.makedirs(os.path.join(data, "sound"), exist_ok=True)
+        for name in (*DATA, *sounds):
+            target = os.path.join(data, "sound", name) if name in sounds else os.path.join(data, name)
             with open(target + ".part", "wb") as out:
                 cabinets.extract(name, out, step)
             os.replace(target + ".part", target)
@@ -119,6 +122,12 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
     if not source:
         start = .4
         source = fetch(target, accept, lambda part, text: progress(start * part, text), line, cancelled)
+    return images(source, target, formats, progress, cancelled, start, make.FILES, "MedalOfHonor", "MOHAA_DC", NOTE, _read)
+
+
+def images(source, target, formats, progress, cancelled, start, names, title, label, note, _read) -> list[str]:
+    """also for Spearhead. start: the part of the progress already done, names: the files on the disc"""
+    from mohdata import make
     os.makedirs(target, exist_ok=True)
     boot, ip_bin = _read("1ST_READ.BIN"), _read("IP.BIN")
 
@@ -134,19 +143,19 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
         text = tr("Converting textures, models and sounds")
         with contextlib.redirect_stdout(io.StringIO()):
             make.main(source, work, step=lambda a, b: step(start + (.9 - start) * a, start + (.9 - start) * b, text))
-        files = {name: os.path.join(work, *name.split("/")) for name in make.FILES}
-        base = os.path.join(target, "MedalOfHonor")
+        files = {name: os.path.join(work, *name.split("/")) for name in names}
+        base = os.path.join(target, title)
         formats = [f for f in FORMATS if f in formats]
         made = []
         for n, fmt in enumerate(formats):
             part = .1 / len(formats)
             report = step(.9 + n * part, .9 + (n + 1) * part, tr("Writing {}", fmt.upper()))
             if fmt == "gdi":
-                made.append(image.write_gdi(base + "_GDI", files, boot, ip_bin, report, "MOHAA_DC", NOTE))
+                made.append(image.write_gdi(base + "_GDI", files, boot, ip_bin, report, label, note))
             elif fmt == "cdi":
-                made.append(image.write_cdi(base + ".cdi", files, boot, ip_bin, report, "MOHAA_DC"))
+                made.append(image.write_cdi(base + ".cdi", files, boot, ip_bin, report, label))
             else:
-                made += image.write_cd_tracks(base, files, boot, ip_bin, report, "MOHAA_DC")
+                made += image.write_cd_tracks(base, files, boot, ip_bin, report, label)
     except (ValueError, zipfile.BadZipFile) as e:
         raise DataError(str(e))
     finally:

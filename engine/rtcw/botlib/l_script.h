@@ -191,6 +191,12 @@ typedef struct token_s
 } token_t;
 #ifdef RTCW_PORT
 #define TOKEN_SIZE( t ) ( (int)( (t)->string - (char *)(t) ) + (int)strlen( (t)->string ) + 1 )
+// every word of the menus came through several copies and one deletion of the whole kilobyte
+#define TOKEN_COPY( to, from ) memcpy( to, from, TOKEN_SIZE( from ) )
+#define TOKEN_CLEAR( t ) memset( t, 0, (int)( (t)->string - (char *)(t) ) + 4 )
+#else
+#define TOKEN_COPY( to, from ) memcpy( to, from, sizeof( token_t ) )
+#define TOKEN_CLEAR( t ) memset( t, 0, sizeof( token_t ) )
 #endif
 
 //script file

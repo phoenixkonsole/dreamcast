@@ -492,7 +492,7 @@ local ZPOS64_T unz64local_SearchCentralDir64(const zlib_filefunc64_32_def* pzlib
     unsigned char* buf;
     ZPOS64_T uSizeFile;
     ZPOS64_T uBackRead;
-    ZPOS64_T uMaxBack=0xffff; /* maximum size of global comment */
+    ZPOS64_T uMaxBack=0x1000; /* no archive of the game is that large: the last 4 KB are enough to know */
     ZPOS64_T uPosFound=0;
     uLong uL;
                 ZPOS64_T relativeOffset;
@@ -2144,3 +2144,62 @@ extern int ZEXPORT unzReadAt (unzFile file, ZPOS64_T pos, void* buf, unsigned le
         return -1;
     return (int)ZREAD64(s->z_filefunc, s->filestream, buf, len);
 }
+
+/* The next three open a file without the directory of the archive. It is at the other end of the
+ * disc, and a drive needs longer to get there and back than to read the file. */
+extern ZPOS64_T ZEXPORT unzLocalOffset (unzFile file)
+{
+    return ((unz64_s*)file)->cur_file_info_internal.offset_curfile;
+}
+
+/* pos: from unzLocalOffset(); size: of the unpacked file */
+extern int ZEXPORT unzGoToLocal (unzFile file, ZPOS64_T pos, uLong size)
+{
+    unz64_s* s = (unz64_s*)file;
+    unsigned char h[30];
+#define AT2( n ) ( h[n] | h[n + 1] << 8 )
+#define AT4( n ) ( AT2( n ) | (uLong)AT2( n + 2 ) << 16 )
+    if (s == NULL)
+        return UNZ_PARAMERROR;
+    s->current_file_ok = 0;
+    if (unzReadAt(file, pos + s->byte_before_the_zipfile, h, sizeof(h)) != sizeof(h) || AT4( 0 ) != 0x04034b50)
+        return UNZ_BADZIPFILE;
+    s->cur_file_info_internal.offset_curfile = pos;
+    s->cur_file_info.flag = AT2( 6 );
+    s->cur_file_info.compression_method = AT2( 8 );
+    s->cur_file_info.crc = AT4( 14 );
+    s->cur_file_info.compressed_size = AT4( 18 );
+    s->cur_file_info.uncompressed_size = size;
+    s->cur_file_info.size_filename = AT2( 26 );
+    if (AT2( 6 ) & 8)       /* the packed size stands behind the file: deflate finds the end itself */
+        s->cur_file_info.compressed_size = AT2( 8 ) ? 0x7fffffff : size;
+    else if (AT4( 22 ) != size)
+        return UNZ_BADZIPFILE;
+    s->current_file_ok = 1;
+    return UNZ_OK;
+#undef AT2
+#undef AT4
+}
+
+/* the same archive once more, with a position of its own */
+extern unzFile ZEXPORT unzAgain (unzFile file, const char* path)
+{
+    unz64_s* s = (unz64_s*)ALLOC(sizeof(unz64_s));
+    if (s == NULL)
+        return NULL;
+    *s = *(unz64_s*)file;
+    s->pfile_in_zip_read = NULL;
+    s->filestream = ZOPEN64(s->z_filefunc, path, ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_EXISTING);
+    if (s->filestream == NULL)
+    {
+        TRYFREE(s);
+        return NULL;
+    }
+    return (unzFile)s;
+}
+
+/* what the functions for reading got for the archive */
+extern voidpf ZEXPORT unzStream (unzFile file) { return ((unz64_s*)file)->filestream; }
+
+/* is the file that unzGoToLocal() found not packed? unzGetCurrentFileInfo() would read the directory. */
+extern int ZEXPORT unzIsStored (unzFile file) { return ((unz64_s*)file)->cur_file_info.compression_method == 0; }

@@ -305,12 +305,15 @@ class App(tk.Tk):
             if self.entry is entry:
                 self.draw_page()
                 self.show_state()
+        if not entry.size:          # needs nothing from others
+            Choice(box, look, own, tr("Only what belongs to the game"), "", False, change).pack(fill="x")
         what = tr("Download the free game ({})") if entry.group == catalog.FREE else tr("Download the free demo ({})")
         size = f"{entry.size} MB" if entry.size < 1000 else f"{entry.size / 1000:.1f} GB".replace(".", "," if lang.current == "de" else ".")
         note = tr("From a public archive, checked and never run.")
         if entry.space:
             note += " " + tr("Needs {} of free space.", entry.space.replace(".", "," if lang.current == "de" else "."))
-        Choice(box, look, own, what.format(size), note, False, change).pack(fill="x")
+        if entry.size:
+            Choice(box, look, own, what.format(size), note, False, change).pack(fill="x")
         Choice(box, look, own, tr("Use my own folder"), tr(entry.own), True, change).pack(fill="x", pady=(look.px(8), 0))
         if plan.own:
             row = tk.Frame(box, bg=CARD)
@@ -505,7 +508,7 @@ class App(tk.Tk):
             if not self.take(plan.folder) or self.entry is not entry:
                 return
         self.stop.clear()
-        self.running, self.results, self.lines = entry.key, [], []
+        self.running, self.results, self.lines, self.used = entry.key, [], [], plan.own
         self.log["state"] = "normal"
         self.log.delete("1.0", "end")
         self.log["state"] = "disabled"
@@ -649,7 +652,7 @@ class App(tk.Tk):
         if kind == "error":
             messagebox.showerror(TITLE, made)
         elif kind == "done" and made:
-            note = {"browser": "", "dullsville": "", "spaltzeit": "",
+            note = {"browser": "", "dullsville": "", "spaltzeit": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
                     "qrx": tr("Only pass on images with software that you may pass on.")}.get(
                         key, tr("Only for you: the image contains game data."))
             text = "\n\n".join(["\n".join(made), *warnings, *([note] if note else [])])

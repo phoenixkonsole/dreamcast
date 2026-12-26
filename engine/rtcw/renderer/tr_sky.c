@@ -854,6 +854,9 @@ void R_BuildCloudData( shaderCommands_t *input ) {
 				break;
 			}
 			FillCloudBox( shader, i );
+#ifdef RTCW_PORT	// all stages are drawn with the triangles of the first, nobody needs its corners again
+			break;
+#endif
 		}
 	}
 }

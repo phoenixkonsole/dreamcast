@@ -192,7 +192,7 @@ void Game::shafts(float dt) {
         Dino *beast = nullptr;
         bool head = false, player = false, mate = false;
         if (s.ours) {
-            for (Soldier &f : foe) if (living(f)) {
+            for (Soldier &f : foe) if (living(f) && !(act == CITY && f.ours)) {
                 const float tall = 1.62f - f.crouch * .55f;
                 if (ball(f.pos + Vec{0, 0, tall}, f.kind == Soldier::PRIEST ? .3f : .2f)) { man = &f; head = true; }
                 else if (ball(f.pos + Vec{0, 0, tall - .45f}, .36f) || ball(f.pos + Vec{0, 0, .55f}, .34f)) { man = &f; head = false; }
@@ -209,6 +209,36 @@ void Game::shafts(float dt) {
             if (!player && w.down <= 0) mate = ball(w.pos + Vec{0, 0, 1.1f - w.crouch * .4f}, .34f);
         }
         s.pos = from + dir * hit;
+        if (s.kind == Shaft::BOLT && act == CITY) {             // Mabons Feuer: ein Schild im letzten Moment wirft es zurück
+            if (int(s.age * 24) != int((s.age - dt) * 24)) smoke(s.pos, {0, 0, .2f}, .5f, .5f, 0xff7a30c8);
+            const bool facing = fabsf(wrap(atan2f(-dir.y, -dir.x) - me.yaw)) < 1.2f;
+            if (player && me.guard > .5f && facing) {
+                flash(s.pos);
+                shake = fmaxf(shake, .5f);
+                if (me.guarded < .45f && foe[HIGH].kind == Soldier::MAGE) {
+                    const Vec to = foe[HIGH].pos + Vec{0, 0, 1.2f} - s.pos;
+                    s.vel = unit(to) * 24;
+                    s.ours = true;
+                    s.age = 0;
+                    ++reflected;
+                    sound(CLASH, s.pos, 1);
+                    continue;
+                }
+                me.stamina -= 22;
+                if (me.stamina <= 0) { me.stamina = 0; me.stagger = 1; me.guard = 0; }
+                sound(BLOCK, s.pos, 1);
+                player = false;
+                wall = true;
+            }
+            if (man) wounded(*man, man->kind == Soldier::MAGE ? 80 : 200, true, s.pos - dir * 3, true);
+            if (man || wall || player || mate) {
+                blast[nextBlast++ % BLASTS] = {s.pos, 0, .7f};
+                sound(THUNK, s.pos, 1);
+                if (player) { hurt(17); shake = fmaxf(shake, .5f); }
+                s.live = false;
+            }
+            continue;
+        }
         if (s.kind == Shaft::BOLT) {
             if (int(s.age * 24) != int((s.age - dt) * 24)) smoke(s.pos, {0, 0, .2f}, .5f, .5f, 0xff3a70c0);
             if (wall || player || mate) {

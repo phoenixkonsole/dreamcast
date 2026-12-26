@@ -23,14 +23,43 @@ Noch offen:
 - **Auf echter Hardware nicht ausprobiert.**
 - Meist 20 bis 45 ms je Bild, einzelne über 60 ms, direkt nach dem Laden mehr. Flycast rechnet nicht
   taktgenau, die Konsole kann langsamer sein.
-- Kein kompletter Durchlauf: Die Übergänge zwischen den Teilen sind einzeln
-  geprüft, dazwischen wurde der Spieler versetzt.
-- Der Ton ist nur gemessen, nicht angehört. Musik und Sprache sind 11 kHz mono.
+- Ein Level laden dauert mit nachgeahmtem Laufwerk (siehe unten) etwa 50
+  Sekunden. Taucht eine Figur zum ersten Mal auf, kann das Bild bis zu 0,3
+  Sekunden stehen, am Anfang von `cutscene1` 0,8.
+- Die ganze Demo läuft durch, `cutscene1` bis zum Ende von `escape1_5` und
+  `crypt1` bis zum Ende von `crypt1_4`, jeweils ohne Neustart. Gespielt hat der
+  Autopilot im Emulator, unverwundbar gegen Gegner und auf der leichtesten
+  Stufe. Ein Mensch hat sie noch nicht durchgespielt.
+- Beim Wechsel in das nächste Level steht das Bild bis zu 2 Sekunden, bevor der
+  Ladebildschirm kommt.
+- Der Ton ist nur gemessen, nicht angehört.
 - Den Controller hatte noch niemand in der Hand: Die Tasten sind im Emulator
   per Skript gedrückt worden.
-- „System“ im Menü des Spiels hat keine Funktion.
 - Die Vollversion ist nicht ausprobiert. Ihre Karten müssten erst geteilt
   werden.
+
+### Ton
+
+Jeder Ton spielt auf einem eigenen Kanal des Tonchips, der Hauptprozessor
+mischt nichts (`rtcw/sys/rt_sound.c`). Alles ist ADPCM: Musik mit 22 kHz in
+Stereo, von der Disc mit gut zwei Sekunden Vorrat. Effekte und Sprache kommen
+aus der Richtung, in der sie passieren. Der Tonchip hat nur 2 MB, deshalb
+bekommt 22 kHz nur, was hörbare Höhen hat, der Rest 11 oder 8. Was nicht
+hineinpasst, wird beim ersten Abspielen gelesen.
+
+### Lesen von der Disc
+
+Ein echtes Laufwerk braucht für jeden Sprung an eine andere Stelle viel länger
+als zum Lesen. Deshalb gilt:
+
+- `convert.py` legt die Dateien in der Reihenfolge ab, in der das Spiel sie
+  öffnet (`rtcwdata/order.py`), und das Verzeichnis des Archivs wird nur beim
+  Start gelesen.
+- Im Spiel liest ein eigener Thread Musik, Töne und Bewegungen. Ein Ton beginnt,
+  sobald er da ist; eine Figur behält bis dahin ihre Haltung.
+- `make -C rtcw dc DISC=1` macht das Lesen in einem Emulator so langsam wie auf
+  einem Laufwerk (150 ms je Sprung, 1 MB/s, geschätzt). Emulatoren lesen sonst
+  ohne Wartezeit, und solche Hänger fallen dort nicht auf.
 
 ### Geteilte Karten
 
@@ -73,7 +102,7 @@ rtcw/tools/make-disc.sh daten abbild "+spmap escape1"
 | Stick | umsehen | umsehen | Zeiger bewegen |
 | Steuerkreuz hoch | vorwärts | sprinten | |
 | Steuerkreuz runter | rückwärts | Notizbuch | |
-| Steuerkreuz links/rechts | seitwärts | Gegenstand wählen | |
+| Steuerkreuz links/rechts | seitwärts, mit gehaltenem A zur Seite lehnen | Gegenstand wählen | |
 | R | schießen | zweite Funktion der Waffe | klicken |
 | L kurz drücken | nächste Waffe | | |
 | A | benutzen | treten | klicken |
@@ -83,19 +112,28 @@ rtcw/tools/make-disc.sh daten abbild "+spmap escape1"
 | Start | Menü, Zwischensequenz überspringen | Menü | zurück |
 
 Das Fernglas geht nur, wenn man eines hat; in `crypt1` ist es von Anfang an
-dabei. Zur Seite lehnen liegt auf keiner Taste. Die Belegung steht in
-`rtcw/sys/rt_pad.c`.
+dabei. Die Belegung steht in `rtcw/sys/rt_pad.c`. Wie laut Musik und Effekte
+sind, stellt man im Menü unter „System“ ein.
 
 Für Tests und Videos gibt es einen Autopiloten (`rtcw/sys/rt_auto.c`): Der
 Schritt `auto X Y X Y ...` in einem Testskript lässt die Figur diese Punkte
-ablaufen und auf sichtbare Gegner schießen. Im normalen Spiel ist er aus.
+ablaufen und auf sichtbare Gegner schießen. Der Schritt `tour` spielt von Level
+zu Level; die Wege durch die ganze Demo stehen in `rtcw/tools/tour.txt`. Im
+normalen Spiel ist er aus. Auf dem PC, schneller als in Echtzeit:
+
+```bash
+cd daten && RT_FAST=33 RT_FRAMES=12000 RT_STEPS="150:tour
+$(cat ../rtcw/tools/tour.txt)
+" ../build/rtcw/host/rtcw +set g_gameskill 0 +spdevmap crypt1 | grep TOUR
+```
 
 Eine Maus geht auch.
 
 ## Spielstände
 
 Ein Stand braucht je nach Karte 16 bis 44 Blöcke. Das Spiel packt ihn und
-schreibt ihn im Hintergrund, das dauert mehrere Sekunden. **Erst ausschalten,
+schreibt ihn im Hintergrund, in den Pausen zwischen den Bildern; das dauert
+mehrere Sekunden. **Erst ausschalten,
 wenn oben „Saved on memory card“ steht**, sonst ist dieser Stand verloren.
 Ist die Karte voll, weichen ältere automatische Stände.
 

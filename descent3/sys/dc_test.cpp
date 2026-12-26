@@ -14,6 +14,8 @@
 //     bitmaps                 list what the pictures take
 //     frame                   list what the next picture is made of
 //     input                   list what keyboard, mouse and pad send from now on
+//     sound <file> <0|1>      nothing but this effect, looped or not
+//     music <file>            nothing but this music
 //     quit
 #include <malloc.h>
 #include <cstdio>
@@ -32,6 +34,11 @@
 #include "player.h"
 #include "port.h"
 #include "room.h"
+#include "d3music.h"
+#include "hlsoundlib.h"
+#include "snd_hw.h"
+#include "ssl_lib.h"
+#include "streamaudio.h"
 #include "terrain.h"
 
 extern void input_Push(const SDL_Event &e);
@@ -175,6 +182,21 @@ void Do(const char *c) {
     printf("[HEAP] %s: %u KB\n", a, (unsigned)mallinfo().uordblks >> 10);
   } else if (!strncmp(c, "input", 5)) {
     test_Input = true;
+  } else if (sscanf(c, "sound %39s %d", a, &x) == 2) {
+    D3MusicStop();
+    Sound_system.StopAllSounds();
+    shw_Stop(31);
+    for (int i = 0; i < MAX_SOUND_FILES; i++)
+      if (SoundFiles[i].used && !stricmp(SoundFiles[i].name, a))
+        printf("[SOUND] %s %d\n", a, shw_Play(31, i, x, 0, 0, .5f, .5f));
+  } else if (sscanf(c, "music %39s", a) == 1) {
+    static AudioStream *stream;
+    D3MusicStop();
+    Sound_system.StopAllSounds();
+    shw_Stop(31);
+    delete stream;
+    stream = new AudioStream;
+    printf("[MUSIC] %s %d\n", a, stream->Open(a) && stream->Play());
   } else if (!strncmp(c, "win", 3)) {
     SetGameState(GAMESTATE_LVLEND);
   } else if (!strncmp(c, "frame", 5)) {

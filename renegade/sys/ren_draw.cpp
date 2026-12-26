@@ -4,6 +4,7 @@
 // follow in the third list and multiply what is there; then come glass, fire, displays.
 #include "ren_draw.h"
 #define Vec KosVec
+#include <dc/fmath_base.h>
 #include <kos.h>
 #undef Vec
 #include <cstdio>
@@ -13,7 +14,7 @@
 DrawStats drawStats;
 
 namespace {
-constexpr int kVertexBuffer = 1408 * 1024, kPoints = 26000, kMostSurfaces = 900, kMostModels = 96, kBones = 1400, kQuads = 900, kReserve = 6000, kMostVertices = 1600;
+constexpr int kVertexBuffer = 1408 * 1024, kPoints = 26000, kMostSurfaces = 900, kMostModels = 96, kBones = 1400, kQuads = 900, kReserve = 6000, kMostVertices = 1600, kShades = 63;
 constexpr float kNearest = .12f, kFarthest = 420, kInside = 38, kBehind = 32768;
 
 struct Point { float x, y, z; };            // z = 1/w; before the near plane: place times w, w - kBehind
@@ -130,7 +131,7 @@ struct Corner { float x, y, w; Look look; };
 
 inline Point onScreen(float x, float y, float w, bool &cut) {
     if (w < nearBy) { cut = true; return {x, y, w - kBehind}; }
-    float z = 1 / w;
+    float z = __frsqrt(w * w);              // 1 / w, but quicker
     return {x * z, y * z, z};
 }
 
@@ -166,21 +167,37 @@ void clipped(const Corner *c, bool odd) {
     }
 }
 
+// a strip or several that are wholly in front of the eye
+template <class Get> void whole(const uint16_t *index, const uint16_t *end, const Point *p, Get look) {
+    const float front = depth;
+    uintptr_t target = pvr_dr_addr;
+    budget -= end - index;
+    for (; index < end; ++index) {
+        const int k = *index & 0x7fff;
+        const Point &q = p[k];
+        target ^= 32;
+        pvr_vertex_t *to = reinterpret_cast<pvr_vertex_t *>(target);
+        to->flags = PVR_CMD_VERTEX | (*index >> 15) << 28;
+        to->x = q.x; to->y = q.y; to->z = q.z * front;
+        look(k, to);
+        to->oargb = 0;
+        sq_flush(to);
+    }
+    pvr_dr_addr = target;
+}
+
 template <class Get> void strips(const uint16_t *index, int count, const Point *p, bool cut, Get look) {
     if (budget < (cut ? count * 3 : count) + kReserve) { drawStats.dropped += count; return; }
     if (!cut) {
-        for (const uint16_t *end = index + count; index < end; ++index) {
-            int k = *index & 0x7fff;
-            const Look l = look(k);
-            send(p[k].x, p[k].y, p[k].z * depth, l.u, l.v, l.argb, *index >> 15);
-        }
+        whole(index, index + count, p, look);
         return;
     }
+    auto looks = [&](int k) { pvr_vertex_t v; look(k, &v); return Look{v.u, v.v, v.argb}; };
     auto corner = [&](int k) {
         const Point &q = p[k];
-        if (q.z <= 0) return Corner{q.x, q.y, q.z + kBehind, look(k)};
+        if (q.z <= 0) return Corner{q.x, q.y, q.z + kBehind, looks(k)};
         float w = 1 / q.z;
-        return Corner{q.x * w, q.y * w, w, look(k)};
+        return Corner{q.x * w, q.y * w, w, looks(k)};
     };
     for (int start = 0; start < count;) {
         int end = start;
@@ -190,11 +207,7 @@ template <class Get> void strips(const uint16_t *index, int count, const Point *
             if (index[end] & 0x8000) break;
         }
         if (in && !out) {
-            for (int i = start; i <= end; ++i) {
-                int k = index[i] & 0x7fff;
-                const Look l = look(k);
-                send(p[k].x, p[k].y, p[k].z * depth, l.u, l.v, l.argb, i == end);
-            }
+            whole(index + start, index + end + 1, p, look);
         } else if (in) {
             for (int i = start; i + 2 <= end; ++i) {
                 Corner c[3];
@@ -209,10 +222,9 @@ template <class Get> void strips(const uint16_t *index, int count, const Point *
 // camera times place, for points in steps of "scale"
 void place(const Mat &m, float scale) {
     const Vec columns[4] = {m.x * scale, m.y * scale, m.z * scale, m.at};
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j)
-            work[i][j] = camera[0][j] * columns[i].x + camera[1][j] * columns[i].y + camera[2][j] * columns[i].z + (i == 3 ? camera[3][j] : 0);
-    mat_load(&work);
+    for (int i = 0; i < 4; ++i) { work[i][0] = columns[i].x; work[i][1] = columns[i].y; work[i][2] = columns[i].z; work[i][3] = i == 3; }
+    mat_load(&camera);
+    mat_apply(&work);
 }
 
 const Point *project(Seen &v) {
@@ -221,14 +233,17 @@ const Point *project(Seen &v) {
         if (used + s.vertices > kPoints) return nullptr;
         v.point = used;
         used += s.vertices;
-        place({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}}, s.flags & FAR ? kStep * 4 : kStep);
         const Vertex *from = level.vertices.data + s.vertex;
         Point *to = points + v.point;
+        bool cut = false;
+        mat_load(&camera);
         for (int i = 0; i < s.vertices; ++i, ++from, ++to) {
+            __builtin_prefetch(from + 2);
             float x = from->p[0], y = from->p[1], z = from->p[2], w;
             mat_trans_single3_nodivw(x, y, z, w);
-            *to = onScreen(x, y, w, v.cut);
+            *to = onScreen(x, y, w, cut);
         }
+        v.cut = cut;
     }
     return points + v.point;
 }
@@ -246,8 +261,10 @@ void drawLevel(int list, float time, bool upper) {
             const Point *p = project(seen[n]);
             if (!p) { drawStats.dropped += s.indexes; continue; }
             const Vertex *v = level.vertices.data + s.vertex;
-            if (s.light != kNone) strips(level.indexes.data + s.index, s.indexes, p, seen[n].cut, [&](int k) { return Look{v[k].uv[0] / 1024.f + du, v[k].uv[1] / 1024.f + dv, v[k].argb | 0xffffffu}; });
-            else strips(level.indexes.data + s.index, s.indexes, p, seen[n].cut, [&](int k) { return Look{v[k].uv[0] / 1024.f + du, v[k].uv[1] / 1024.f + dv, v[k].argb}; });
+            const uint32_t white = s.light != kNone ? 0xffffffu : 0;
+            const uint16_t *index = level.indexes.data + s.index;
+            if (material.scroll[0] || material.scroll[1]) strips(index, s.indexes, p, seen[n].cut, [=](int k, pvr_vertex_t *to) { to->u = v[k].uv[0] + du; to->v = v[k].uv[1] + dv; to->argb = v[k].argb | white; });
+            else strips(index, s.indexes, p, seen[n].cut, [=](int k, pvr_vertex_t *to) { to->u = v[k].uv[0]; to->v = v[k].uv[1]; to->argb = v[k].argb | white; });
         }
     }
 }
@@ -261,7 +278,7 @@ void drawLight() {
         if (!p) continue;
         if (last != s.light) { send(world.light[s.light]); last = s.light; }
         const Vertex *v = level.vertices.data + s.vertex;
-        strips(level.indexes.data + s.index, s.indexes, p, seen[n].cut, [&](int k) { return Look{v[k].light[0] / 16384.f, v[k].light[1] / 16384.f, 0xffffffffu}; });
+        strips(level.indexes.data + s.index, s.indexes, p, seen[n].cut, [=](int k, pvr_vertex_t *to) { to->u = v[k].light[0]; to->v = v[k].light[1]; to->argb = 0xffffffffu; });
     }
 }
 
@@ -290,10 +307,18 @@ void drawThings(int list) {
         const Model &m = game.models[d.model];
         depth = d.own ? 12 : 1;
         nearBy = d.own ? .03f : kNearest;
+        const Vec c = info.sunColour * (d.light * 1.6f), a = info.ambient * (d.light * 1.6f);
+        uint32_t white[kShades + 1];                        // nearly all points are white: their colour by the light
+        auto lit = [&](float red, float green, float blue, float l) {
+            red *= a.x + c.x * l; green *= a.y + c.y * l; blue *= a.z + c.z * l;
+            return 0xff000000u | uint32_t(smaller(red, 255)) << 16 | uint32_t(smaller(green, 255)) << 8 | uint32_t(smaller(blue, 255));
+        };
+        bool ready = false;
         for (int j = 0; j < m.parts; ++j) {
             const Part &part = game.parts[m.part + j];
             const Material &material = game.materials[part.material];
             if (listOf(material) != list || ((part.flags & FLASH) && !d.flash) || part.vertices > kMostVertices) continue;
+            if (!ready) { for (int n = 0; n <= kShades; ++n) white[n] = lit(255, 255, 255, float(n) / kShades); ready = true; }
             bool cut = false, bright = (part.flags & FLASH) || material.kind == KIND_ADD;
             const ModelVertex *v = game.vertices.data + part.vertex, *from = v;
             int k = 0;
@@ -302,23 +327,19 @@ void drawThings(int list) {
                 const Mat &bone = bones[d.bones + run.bone];
                 place(bone, m.scale);
                 Vec sun = back(bone, info.sun) * (1 / 127.f);
-                Vec c = info.sunColour * (d.light * 1.6f), a = info.ambient * (d.light * 1.6f);
                 for (int e = k + run.vertices; k < e; ++k, ++from) {
                     float x = from->p[0], y = from->p[1], z = from->p[2], w;
                     mat_trans_single3_nodivw(x, y, z, w);
                     scratch[k] = onScreen(x, y, w, cut);
-                    int red = from->colour >> 8 & 0xf8, green = from->colour >> 3 & 0xfc, blue = from->colour << 3 & 0xf8;
-                    if (!bright) {
-                        float l = from->n[0] * sun.x + from->n[1] * sun.y + from->n[2] * sun.z;
-                        l = l < 0 ? 0 : l;
-                        red = int(red * (a.x + c.x * l)); green = int(green * (a.y + c.y * l)); blue = int(blue * (a.z + c.z * l));
-                        red = red > 255 ? 255 : red; green = green > 255 ? 255 : green; blue = blue > 255 ? 255 : blue;
-                    }
-                    shade[k] = 0xff000000u | red << 16 | green << 8 | blue;
+                    const int red = from->colour >> 8 & 0xf8, green = from->colour >> 3 & 0xfc, blue = from->colour << 3 & 0xf8;
+                    if (bright) { shade[k] = 0xff000000u | red << 16 | green << 8 | blue; continue; }
+                    float l = from->n[0] * sun.x + from->n[1] * sun.y + from->n[2] * sun.z;
+                    l = clamp(l, 0, 1);
+                    shade[k] = from->colour == 0xffff ? white[int(l * kShades + .5f)] : lit(red, green, blue, l);
                 }
             }
             send(things.headers[part.material]);
-            strips(game.indexes.data + part.index, part.indexes, scratch, cut, [&](int n) { return Look{v[n].uv[0] / 1024.f, v[n].uv[1] / 1024.f, shade[n]}; });
+            strips(game.indexes.data + part.index, part.indexes, scratch, cut, [=](int n, pvr_vertex_t *to) { to->u = v[n].uv[0] * (1 / 1024.f); to->v = v[n].uv[1] * (1 / 1024.f); to->argb = shade[n]; });
         }
     }
     depth = 1;

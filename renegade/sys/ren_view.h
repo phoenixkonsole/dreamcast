@@ -4,7 +4,7 @@
 #include "ren_game.h"
 
 enum { KEY_UP = 1, KEY_DOWN = 2, KEY_LEFT = 4, KEY_RIGHT = 8, KEY_YES = 16, KEY_NO = 32, KEY_START = 64 };
-struct Options { int team, soldiers, skill, minutes; bool inverted; int speed; };
+struct Options { int team, soldiers, skill, minutes; bool inverted; int speed, music; };
 extern Options options;
 
 void viewStart();

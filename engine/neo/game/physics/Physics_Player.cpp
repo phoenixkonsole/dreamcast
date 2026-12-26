@@ -978,7 +978,7 @@ void idPhysics_Player::CheckGround( void ) {
 	// others this look is the most expensive part of the player.
 	const float dcTop = clipModel->GetBounds()[1][2];
 	const int dcAge = gameLocal.time - dcGroundTime;
-	const bool dcSame = ( dcAge == 0 || ( dc_stepsLeft > 0 && dcAge > 0 && dcAge < 60 ) ) && current.origin == dcGroundOrigin &&
+	const bool dcSame = ( dcAge == 0 || ( dc_stepsLeft > 0 && dcAge > 0 && dcAge < 120 ) ) && current.origin == dcGroundOrigin &&
 		dcTop == dcGroundTop && contacts.Num() == dcGroundContacts && clipMask == dcGroundMask;
 	if ( !dcSame ) {
 		EvaluateContacts();

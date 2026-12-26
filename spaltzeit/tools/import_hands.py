@@ -31,12 +31,21 @@ GRIPS = {
     "m60": dict(solid=[((.13, -.05, -.05), (.45, .05, .06)), ((-.03, -.03, -.13), (.05, .03, -.035)), ((-.12, -.05, -.05), (.12, .05, .06))],
                 r=dict(at=(-.012, -.012, -.078), dir=(.92, .10, -.14), back=(-.35, -1, .05), thumb=(.3, 1, -.1), fixed={1: (14, 40, 30)}, spread={1: -10}, elbow=(-.1, -.8, -1), shoulder=(-.44, -.10, -.10)),
                 l=dict(at=(.360, .030, -.028), dir=(.72, -.62, .22), back=(-.10, .85, -.75), thumb=(.1, -1, .5), elbow=(-.2, .5, -1), shoulder=(-.30, .34, -.10))),
+    # Muskete: die Rechte am Kolbenhals, die Linke weit vorn unter dem Schaft
+    "brownbess": dict(solid=[((.18, -1, -1), (.60, 1, .03)), ((-.115, -1, -1), (-.045, 1, 0))],
+                      r=dict(at=(-.075, -.012, -.052), dir=(.93, .14, -.04), back=(-.22, -1, .10), thumb=(.1, 1, -.10), fixed={1: (18, 42, 30)}, spread={1: -10}, elbow=(-.1, -.5, -1), shoulder=(-.42, -.14, -.28)),
+                      l=dict(at=(.340, .008, -.034), dir=(.64, -.76, .12), back=(-.05, .30, -1), thumb=(.1, -1, .5), elbow=(-.2, .55, -1), shoulder=(-.34, .30, -.18))),
     # Bogen: die Linke umfasst den Griff. Die Rechte hat ihren eigenen Ursprung, die Kerbe des Pfeils an der Sehne.
     "bow": dict(solid=[((-.1, -1, -.10), (.2, 1, .02))],
                 l=dict(at=(-.012, .012, -.045), dir=(.94, -.10, .12), back=(-.20, 1, .10), thumb=(.2, -1, .1), elbow=(-.1, .6, -1), shoulder=(-.60, .10, -.16))),
     "nock": dict(points=[(x, y, z) for x in (-.004, .004) for y in (-.004, .004) for z in (-.12, .12)] + [(x, y, z) for x in (-.03, .12) for y in (-.006, .006) for z in (-.006, .006)],
                  solid=[((-.02, -1, -1), (.02, 1, 1)), ((-.04, -1, -.01), (1, 1, .01))],
                  r=dict(at=(-.040, -.022, -.012), dir=(.96, .22, .06), back=(-.10, -1, .12), thumb=(.2, 1, -.2), fixed={0: (10, 25, 20), 1: (14, 62, 48), 2: (16, 66, 50), 3: (20, 68, 50), 4: (34, 70, 50)}, elbow=(-.5, -1, .1), shoulder=(-.42, -.30, -.10))),
+    # Schwert: Klinge nach +x, die Finger greifen nach +y um den Griff. Schild: Vorderseite +x, die Faust am Riemen
+    "sword": dict(points=[(x, .015 * np.cos(q), .013 * np.sin(q)) for x in (-.13, .02) for q in np.arange(0, 6.2, .5)], solid=[((-1, -1, -1), (1, 1, 1))],
+                  r=dict(at=(-.050, -.012, -.014), dir=(.30, .95, .05), back=(0, 0, -1), thumb=(.1, -.2, 1), elbow=(-.6, -.5, -.6), shoulder=(-.26, -.50, -.12))),
+    "heater": dict(points=[(-.075 + .012 * np.cos(q), -.10 + .013 * np.sin(q), z) for z in (-.09, .09) for q in np.arange(0, 6.2, .5)], solid=[((-1, -1, -1), (1, 1, 1))],
+                   l=dict(at=(-.060, -.085, 0), dir=(-.05, -.97, .10), back=(1, 0, .05), thumb=(-1, .2, .1), elbow=(-.2, .3, -1), shoulder=(-.20, .52, -.16))),
 }
 
 

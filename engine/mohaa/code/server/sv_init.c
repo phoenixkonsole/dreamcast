@@ -179,6 +179,12 @@ int SV_FindIndex( const char *name, int start, int max, qboolean create ) {
 			break;
 		}
 
+#ifdef MOHAA_PORT
+		if( ( s[0] ^ name[0] ) & ~32 ) {
+			continue;
+		}
+#endif
+
 		if( !Q_stricmp( s, name ) ) {
 			return i;
 		}
@@ -188,6 +194,12 @@ int SV_FindIndex( const char *name, int start, int max, qboolean create ) {
 
 	for( i = result; i<max; i++ ) {
 		s = sv.configstrings[ start + i ];
+
+#ifdef MOHAA_PORT
+		if( !s[0] ) {
+			continue;
+		}
+#endif
 
 		if( !Q_stricmp( s, name ) ) {
 			return i;

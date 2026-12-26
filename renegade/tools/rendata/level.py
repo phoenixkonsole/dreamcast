@@ -15,6 +15,9 @@ CELL = 44.0         # surfaces of the same look within this distance become one
 BUILDINGS = ("mgagd", "mgbar", "mgpwr", "mgref", "mgwep", "mnobl", "mnhnd", "mnpwr", "mnref", "mnatr")
 
 
+VERTEX = np.dtype([("p", "<f4", 3), ("uv", "<f4", 2), ("l", "<f4", 2), ("c", "<u4")])       # sys/ren_data.h, Vertex
+
+
 def matrix(v):
     return np.array(struct.unpack("<12f", v)).reshape(3, 4)
 
@@ -193,10 +196,22 @@ def convert(level, look, tables):
             low, high = position.min(0), position.max(0)
             centre = (low + high) / 2
             radius = np.linalg.norm(position - centre, axis=1).max()
+            # in the order of their first use and 32 bytes each: one line of the cache after the other
+            run = np.array(run, "<u2")
+            use, first = np.unique(run & 0x7fff, return_index=True)
+            order = use[np.argsort(first)]
+            place = np.zeros(len(unique), "<u2")
+            place[order] = np.arange(len(order))
+            ready = np.zeros(len(order), VERTEX)
+            ready["p"] = unique["p"][order] / scale
+            ready["uv"] = unique["uv"][order] / 1024
+            ready["l"] = unique["l"][order] / 16384
+            ready["c"] = unique["c"][order]
+            unique = ready
+            vert.append(ready)
+            index.append(place[run & 0x7fff] | run & 0x8000)
             surf += struct.pack("<3hHIIHHHHBBH", *fixed(centre, scale), int(math.ceil(radius * scale)) + 1, first_vertex, first_index,
                                 len(unique), len(run), material, light, who, (1 if near else 0) | (2 if far else 0), layer)
-            vert.append(unique)
-            index.append(np.array(run, "<u2"))
             first_vertex += len(unique)
             first_index += len(run)
             triangles += len(tris)

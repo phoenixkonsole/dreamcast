@@ -1,0 +1,131 @@
+[English](#english) · [Deutsch](#deutsch)
+
+Everything new since v1.7: three new games, and sound, music and speed in five others.
+
+## English
+
+### New: Jedi Outcast and Jedi Academy
+
+- Star Wars Jedi Knight II: Jedi Outcast and Star Wars Jedi Knight: Jedi Academy, each from the free PC demo, which the creator downloads (70 and 196 MB). One level and two levels
+- **Split screen for two players**, together or against each other, each with a controller, a view and displays of their own. L and START on the second controller joins in the middle of a game
+- Mostly about 30 frames per second in Flycast: alone 46 in Jedi Outcast and 28 to 38 in Jedi Academy (23 where there is much to see), with two players 23 to 29, but only 17 to 18 outside on Tatooine. No saved games. Nobody has played a level to its end yet or checked the sound by ear
+- The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it
+
+### New: Medal of Honor: Spearhead
+
+- The maps Malta and Druckkammern from the free PC demo for several players, which the creator downloads (149 MB)
+- **Split screen for two players:** every one for himself, in teams, or Tug of War. Each has a controller, a view, a menu and displays of their own
+- About 30 pictures per second in Flycast, on Druckkammern a few late ones where much is in sight. When there is too much to draw, the fog comes nearer
+- No bots. One figure for each side, without the weapons of the British and Russians. Nobody has played a whole round with others yet or checked the sound by ear
+
+### Medal of Honor: Allied Assault
+
+- **The soldiers speak:** 732 recordings of the demo that were missing before
+- Music, and the sounds of the surroundings; the music has a volume of its own in the menu
+- Fights overdrive the sound much less
+- Statistics at the end of the mission: shots, hits, accuracy, enemies
+- Loads in 13.1 instead of 14.3 seconds in Flycast
+- The creator downloads the demo (186 MB) once more, because older versions did not unpack the recordings
+- About 0.4 MB of memory is left during the game. Saving and subtitles are still missing
+
+### Return to Castle Wolfenstein
+
+- Music in stereo with 22 kHz, effects and speech come from the direction in which they happen
+- **Made for a real drive:** files lie on the disc in the order in which the game reads them. With an imitated drive a level loads in about 50 seconds; before, it had not finished after minutes
+- During the game nothing waits for music, sounds and most movements any more. When a figure appears for the first time, the picture can still stop for up to 0.3 seconds
+- Volume under "System" in the menu. Lean with A and the d-pad to the left or right
+
+### Wolfenstein: Enemy Territory
+
+- **Made for a real drive:** with an imitated drive a level loads in about 70 seconds instead of four minutes. When a movement appears for the first time, the picture can still stop for a moment
+
+### Descent 3
+
+- Long sounds play in full and with their full quality, music and speech keep their ends
+- Large fights no longer lose explosions
+- About a fifth less time for each picture
+
+### Redline Atlas
+
+- A road book with 24 events, traffic, police, and patrols in which you are the police
+- Cars drive by engine, gears, driven axles and tyres, so each of the three handles differently
+- In English and German, with a menu for options, a flight of the camera around the car before the start, and wind turbines, a balloon and a ship along our own tracks
+- **Split screen for two to four players**, each as a racer or as the police: race, knockout, or a chase in which the police needs enough arrests before a racer is through
+- Spike strips and a police helicopter with a searchlight that drops spikes and exploding barrels; on patrol you call them yourself
+- Rain with less grip, spray and wipers, a rear-view mirror, lens flares, a moon, and reflections in the paint
+- Besides tracks and cars it takes horizons, sounds, music, speech, cockpits, pictures, moving objects and films from your copy or demo of Need for Speed II, II SE, III or High Stakes for the PC. Speech is in English, films need FFmpeg on your computer
+- Tested with files of a demo of the third game; music, films, moving objects and the other games only with test files of our own
+
+### Please note
+
+- **Everything was tested in the emulator Flycast only, not on a real console.** The sound was measured, but hardly anybody has listened to it. Reports are welcome
+- Medal of Honor and Wolfenstein read voices and music from the disc during the game. How well a real drive keeps up is not known
+- Images made with an older version have to be made again to get the changes
+- This release contains no game data. Images with data of a game are only for yourself. Read the licence of a game before you accept it
+- The programs are not signed. Windows: "More info", "Run anyway". macOS: System Settings, Privacy & Security, "Open Anyway"
+
+## Deutsch
+
+Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf anderen.
+
+### Neu: Jedi Outcast und Jedi Academy
+
+- Star Wars Jedi Knight II: Jedi Outcast und Star Wars Jedi Knight: Jedi Academy, jeweils aus der kostenlosen PC-Demo, die der Creator lädt (70 und 196 MB). Ein Level und zwei Level
+- **Geteilter Bildschirm für zwei Spieler**, zusammen oder gegeneinander, jeder mit Controller, eigener Ansicht und eigenen Anzeigen. L und START auf dem zweiten Controller steigt mitten im Spiel ein
+- In Flycast meist etwa 30 Bilder pro Sekunde: allein 46 in Jedi Outcast und 28 bis 38 in Jedi Academy (23, wo viel zu sehen ist), zu zweit 23 bis 29, im Freien auf Tatooine aber nur 17 bis 18. Kein Speichern. Noch hat niemand einen Level bis zum Ende gespielt oder den Ton angehört
+- Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie annimmst
+
+### Neu: Medal of Honor: Spearhead
+
+- Die Karten Malta und Druckkammern aus der kostenlosen PC-Demo für mehrere Spieler, die der Creator lädt (149 MB)
+- **Geteilter Bildschirm für zwei Spieler:** jeder gegen jeden, in Teams oder als Tauziehen. Jeder hat Controller, Ansicht, Menü und Anzeigen für sich
+- In Flycast etwa 30 Bilder pro Sekunde, auf Druckkammern vereinzelt langsamer, wo viel zu sehen ist. Ist zu viel zu zeichnen, rückt der Nebel näher
+- Keine Bots. Eine Figur je Seite, ohne die Waffen der Briten und Russen. Noch hat niemand eine ganze Runde mit anderen gespielt oder den Ton angehört
+
+### Medal of Honor: Allied Assault
+
+- **Die Soldaten sprechen:** 732 Aufnahmen der Demo, die bisher fehlten
+- Musik und Umgebungsgeräusche; die Musik hat im Menü eine eigene Lautstärke
+- In Gefechten übersteuert der Ton viel seltener
+- Statistik am Ende der Mission: Schüsse, Treffer, Genauigkeit, Gegner
+- Lädt in Flycast in 13,1 statt 14,3 Sekunden
+- Der Creator lädt die Demo (186 MB) einmal neu, weil ältere Versionen die Aufnahmen nicht ausgepackt haben
+- Im Spiel sind noch etwa 0,4 MB Speicher frei. Speichern und Untertitel fehlen weiterhin
+
+### Return to Castle Wolfenstein
+
+- Musik in Stereo mit 22 kHz, Effekte und Sprache kommen aus der Richtung, in der sie passieren
+- **Für ein echtes Laufwerk gemacht:** Die Dateien liegen in der Reihenfolge auf der Disc, in der das Spiel sie liest. Mit nachgeahmtem Laufwerk lädt ein Level in etwa 50 Sekunden, vorher war es nach Minuten nicht fertig
+- Im Spiel wartet nichts mehr auf Musik, Töne und die meisten Bewegungen. Taucht eine Figur zum ersten Mal auf, kann das Bild noch bis zu 0,3 Sekunden stehen
+- Lautstärke unter „System“ im Menü. Lehnen mit A und Steuerkreuz links oder rechts
+
+### Wolfenstein: Enemy Territory
+
+- **Für ein echtes Laufwerk gemacht:** Mit nachgeahmtem Laufwerk lädt eine Karte in etwa 70 Sekunden statt vier Minuten. Kommt eine Bewegung zum ersten Mal vor, kann das Bild noch kurz stehen
+
+### Descent 3
+
+- Lange Klänge spielen ganz und in voller Qualität, Musik und Sprache behalten ihr Ende
+- In großen Kämpfen fehlen keine Explosionen mehr
+- Etwa ein Fünftel weniger Zeit pro Bild
+
+### Redline Atlas
+
+- Ein Road Book mit 24 Prüfungen, Verkehr, Polizei und Streifen, in denen du die Polizei bist
+- Autos fahren nach Motor, Gängen, angetriebenen Achsen und Reifen, jedes der drei verhält sich anders
+- Auf Deutsch und Englisch, mit Optionen im Menü, einer Kamerafahrt ums Auto vor dem Start sowie Windrädern, Ballon und Schiff an den eigenen Strecken
+- **Geteilter Bildschirm für zwei bis vier Spieler**, jeder als Raser oder als Polizei: Rennen, Knockout oder eine Verfolgung, in der die Polizei genug Festnahmen braucht, bevor ein Raser durch ist
+- Nagelstreifen und ein Polizeihubschrauber mit Suchscheinwerfer, der Nägel und explodierende Fässer abwirft; auf Streife rufst du sie selbst
+- Regen mit weniger Haftung, Gischt und Scheibenwischern, Rückspiegel, Blendenflecke, Mond und Spiegelungen im Lack
+- Übernimmt außer Strecken und Autos auch Himmel, Klänge, Musik, Sprache, Cockpits, Bilder, bewegte Objekte und Filme aus deiner Kopie oder Demo von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Die Sprache ist Englisch, Filme brauchen FFmpeg auf deinem PC
+- Mit Dateien einer Demo des dritten Teils getestet; Musik, Filme, bewegte Objekte und die anderen Teile nur mit eigenen Testdateien
+
+### Bitte beachten
+
+- **Alles wurde nur im Emulator Flycast getestet, nicht auf einer echten Konsole.** Der Ton ist gemessen, aber kaum jemand hat ihn angehört. Rückmeldungen sind willkommen
+- Medal of Honor und Wolfenstein lesen Stimmen und Musik beim Spielen von der Disc. Wie gut ein echtes Laufwerk mithält, ist nicht bekannt
+- Images aus älteren Versionen müssen neu erstellt werden, damit die Änderungen darin sind
+- Dieses Release enthält keine Spieldaten. Images mit Spieldaten sind nur für dich selbst. Lies die Lizenz eines Spiels, bevor du sie annimmst
+- Die Programme sind nicht signiert. Windows: „Weitere Informationen“, „Trotzdem ausführen“. macOS: Systemeinstellungen, Datenschutz & Sicherheit, „Dennoch öffnen“
+
+**Full Changelog**: https://github.com/phoenixkonsole/dreamcast/compare/v1.7...v1.8

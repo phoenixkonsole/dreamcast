@@ -40,8 +40,32 @@ def _wolfenstein(folder):
     assert len(rtcw.build(folder, folder + "-disc")) == 2
 
 
+def _jedi(folder):
+    """an archive without figures: the converter starts and finds its parts"""
+    import zipfile
+    from d3dc import sounds
+    from . import jk2
+    os.mkdir(folder)
+    with zipfile.ZipFile(os.path.join(folder, "assets0.pk3"), "w") as z:
+        z.writestr("sound/test.wav", sounds.test_wave())
+        z.writestr("music/test.mp3", sounds.test_wave())
+    problems = []
+    assert len(jk2.build(folder, folder + "-disc", line=problems.append)) == 2 and not problems, problems
+
+
+def _enemy_territory(folder):
+    """an archive whose level is none: the converter starts, finds its parts and says so"""
+    import zipfile
+    from . import et
+    os.mkdir(folder)
+    with zipfile.ZipFile(os.path.join(folder, "pak0.pk3"), "w") as z:
+        z.writestr("maps/fueldump.bsp", b"x")
+    said = []
+    assert len(et.build(folder, folder + "-disc", line=said.append)) == 2 and len(said) == 1, said
+
+
 def run():
-    from . import browser, build, catalog, descent3, dullsville, image, mohaa, qrx, renegade, rtcw, spaltzeit
+    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, mohaa, qrx, redline, renegade, rtcw, spaltzeit, spearhead
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -66,18 +90,25 @@ def run():
         assert all(descent3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", *descent3.OVERLAYS))
         assert all(rtcw._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         assert all(renegade._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
+        assert all(game._read(name) for game in (jk2, ja) for name in ("1ST_READ.BIN", "IP.BIN"))
+        from jkdata import installer as jedi_installer
+        assert jedi_installer
         from rendata import convert         # with all its parts
-        assert len(convert.FILES) == 6
-        assert all(mohaa._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
+        assert len(convert.FILES) == 7
+        assert all(game._read(name) for game in (mohaa, spearhead) for name in ("1ST_READ.BIN", "IP.BIN"))
         from mohdata import installer, make         # with all its parts
         assert installer and os.path.getsize(make.NAMES) > 1000
+        assert all(os.path.getsize(make.names_of(level)) > 1000 for level, _, _ in make.SPEARHEAD)
         assert len(dullsville.build("", os.path.join(tmp, "own"))) == len(spaltzeit.build("", os.path.join(tmp, "own"))) == 2
+        assert len(redline.build("", os.path.join(tmp, "redline"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)
         from PIL import Image
         for e in catalog.entries():
             if os.path.isfile(e.picture):
                 Image.open(e.picture).load()
         _wolfenstein(os.path.join(tmp, "rtcw"))
+        _jedi(os.path.join(tmp, "jk2"))
+        _enemy_territory(os.path.join(tmp, "et"))
         _serious_sam(os.path.join(tmp, "sam"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)

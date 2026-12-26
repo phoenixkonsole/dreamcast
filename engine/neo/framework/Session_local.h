@@ -81,7 +81,7 @@ typedef struct {
 	idDict			serverInfo;
 	idDict			syncedCVars;
 	idDict			userInfo[MAX_ASYNC_CLIENTS];
-	idDict			persistentPlayerInfo[MAX_ASYNC_CLIENTS];
+	idDict			persistentPlayerInfo[MAX_ASYNC_CLIENTS > 1 ? MAX_ASYNC_CLIENTS : 2];		// two at one Dreamcast
 	usercmd_t		mapSpawnUsercmd[MAX_ASYNC_CLIENTS];		// needed for tracking delta angles
 } mapSpawnData_t;
 

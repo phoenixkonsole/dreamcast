@@ -230,6 +230,11 @@ bool IsBogusChannelName(const char *name)
     int i;
 
     for (i = 0; i < sizeof(bogusNameTable) / sizeof(bogusNameTable[0]); i++) {
+#ifdef MOHAA_PORT
+        if ((name[0] ^ bogusNameTable[i][0]) & ~32) {
+            continue;
+        }
+#endif
         if (!Q_stricmp(name, bogusNameTable[i])) {
             return true;
         }

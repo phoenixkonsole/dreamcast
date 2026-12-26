@@ -60,8 +60,34 @@ AliasList_t *AliasList_New(const char *name)
     return list;
 }
 
+#ifdef MOHAA_PORT
+// Many names of the global list stand for the same file: its name is stored once.
+// These are the nodes to look at first.
+static AliasListNode_t *sameFile[256];
+// One bit for each name in the global list: most new ones need no search.
+static unsigned knownNames[1024];
+
+static unsigned Alias_Hash(const char *text)
+{
+    unsigned hash = 0;
+
+    while (*text) {
+        hash = hash * 31 + (unsigned char)tolower(*text);
+        text++;
+    }
+
+    return hash ^ hash >> 11;
+}
+#endif
+
 void Alias_ListClear(AliasList_t *list)
 {
+#ifdef MOHAA_PORT
+    if (list == Alias_GetGlobalList()) {
+        memset(sameFile, 0, sizeof(sameFile));
+        memset(knownNames, 0, sizeof(knownNames));
+    }
+#endif
     AliasListNode_t *node;
     AliasListNode_t *next;
 
@@ -320,6 +346,18 @@ qboolean Alias_ListAdd(AliasList_t *list, const char *alias, const char *name, c
         return qfalse;
     }
 
+#ifdef MOHAA_PORT
+    qboolean unknown = qfalse;
+
+    if (list == Alias_GetGlobalList()) {
+        const unsigned hash = Alias_Hash(alias);
+
+        unknown = !(knownNames[hash >> 5 & 1023] >> (hash & 31) & 1);
+        knownNames[hash >> 5 & 1023] |= 1u << (hash & 31);
+    }
+    if (unknown && list->dirty) {
+    } else
+#endif
     if (list->dirty) {
         for (node = list->data_list; node != NULL; node = node->next) {
             if (!strcmp(node->alias_name, alias)) {
@@ -335,15 +373,28 @@ qboolean Alias_ListAdd(AliasList_t *list, const char *alias, const char *name, c
 #ifdef MOHAA_PORT
         {
             const int aliasSize = Q_min(strlen(alias) + 1, MAX_ALIAS_NAME_LENGTH);
-            const int nameSize  = Q_min(strlen(name) + 1, MAX_REAL_NAME_LENGTH);
+            int       nameSize  = Q_min(strlen(name) + 1, MAX_REAL_NAME_LENGTH);
+            AliasListNode_t **same = NULL;
+
+            if (list == Alias_GetGlobalList()) {
+                same = &sameFile[Alias_Hash(name) & 255];
+                if (*same && !strcmp((*same)->real_name, name)) {
+                    nameSize = 0;
+                }
+            }
 
             node = Z_TagMalloc(sizeof(AliasListNode_t) + aliasSize + nameSize, TAG_TIKI);
             memset(node, 0, sizeof(AliasListNode_t));
             node->weight     = 1.0f;
             node->alias_name = (char *)(node + 1);
-            node->real_name  = node->alias_name + aliasSize;
+            node->real_name  = nameSize ? node->alias_name + aliasSize : (*same)->real_name;
             Q_strncpyz(node->alias_name, alias, aliasSize);
-            Q_strncpyz(node->real_name, name, nameSize);
+            if (nameSize) {
+                Q_strncpyz(node->real_name, name, nameSize);
+                if (same) {
+                    *same = node;
+                }
+            }
             for (i = 0; node->alias_name[i]; i++) {
                 node->alias_name[i] = tolower(node->alias_name[i]);
             }

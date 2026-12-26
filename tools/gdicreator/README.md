@@ -11,9 +11,11 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | Disc | Data |
 |---|---|
 | Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade) | the free demo, downloaded by the creator |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
+| [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Redline Atlas](#redline-atlas) | none needed; tracks, cars, sounds and music of your own racing games if you like |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
@@ -141,11 +143,29 @@ python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
 
 After changes to the engine: `make -C rtcw creator`.
 
+### Wolfenstein: Enemy Territory
+
+The free game with a **split screen for up to four players** on one console. The creator downloads version 2.60b (276 MB)
+from Splash Damage, checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing in the
+installer is run. Converting takes one to two minutes. No direct download of the PC demo of 2003 was found; a folder
+with it should work too, but is not tested.
+
+There are no bots and no network game, so it needs at least two players. With several players it is slow: about 7 to 11
+frames per second with two, 4 to 8 with three or four in Flycast. Not tested on a real console. The images contain data by
+id Software and Splash Damage and are only for yourself. Controls and state: [et/README.md](../../et/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --et OUTPUT --gdi
+```
+
+After changes to the engine: `make -C et creator`.
+
 ### Medal of Honor: Allied Assault
 
 The creator downloads the demo for a single player (186 MB) from the [Internet Archive](https://archive.org/details/ea-mohaa-sp-demo),
 checks its SHA-256, shows the terms in it and goes on after you have accepted them. Nothing in the installer
-is run. Converting takes less than a minute.
+is run. Converting takes about a minute. Voices and music are new: a demo downloaded by an older
+version lacks them, so the creator downloads it once more.
 
 You play the mission of the demo. Tested in Flycast only, not on a real console. The full version does not work.
 The images contain data by Electronic Arts and are only for yourself. Controls and state:
@@ -157,10 +177,62 @@ python tools/gdicreator/gdicreator.py --mohaa OUTPUT --gdi
 
 After changes to the engine: `make -C mohaa creator`.
 
+### Medal of Honor: Spearhead
+
+The two maps of the free demo for several players, Malta and Druckkammern, with **split screen for two players**
+at one console: every one for himself, in teams, or in Tug of War on Druckkammern. There are no bots and there is no
+network game. The demo lies on the CD of a magazine in the
+[Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); the creator downloads only its
+installer (149 MB), checks its SHA-256 and shows the terms in the demo before. Nothing in the installer is run. Converting
+takes about a minute.
+
+Tested in Flycast only, not on a real console: about 30 pictures per second, with a few late ones on
+Druckkammern. The full version does not work. The images contain data by Electronic Arts and are only for yourself.
+Controls and state: [mohaa/README.md](../../mohaa/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead OUTPUT --gdi
+```
+
+### Jedi Outcast and Jedi Academy
+
+Two discs, each from the free demo for a single player: Star Wars Jedi Knight II: Jedi Outcast (70 MB, one level) and
+Star Wars Jedi Knight: Jedi Academy (196 MB, two levels). **New here: split screen for two players**, together or against each other.
+The creator downloads the demo from the Internet Archive, checks its SHA-256, shows the licence in it and goes on after you have
+accepted it. Nothing in the installer is run. Converting takes one to two minutes.
+
+The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it, and
+keep the images to yourself: they contain data by LucasArts and Raven Software.
+
+Tested in Flycast only, not on a real console. Mostly about 30 frames per second: alone 46 in Jedi Outcast and 28 to 38 in Jedi Academy (23 where there is much to see), with two players 23 to 29, but only 17 to 18 outside on Tatooine. No saved games.
+The full versions do not work. Controls and state: [jediknight/README.md](../../jediknight/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --jk2 OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --ja OUTPUT --gdi
+```
+
+After changes to the engine: `make -C jediknight creator GAME=jk2` (or `ja`).
+
+### Redline Atlas
+
+A racing game made for this project, complete with three tracks and three cars of its own, a road book with 24 events,
+traffic and police. Give it a folder or .zip with Need for Speed II, II SE, III or High Stakes for the PC, or with a demo of
+them, and their tracks, horizons, cars, sounds, music, speech, pictures and films come along (films need FFmpeg on your computer). The creator does not download these. Keep such discs to
+yourself. The import was tested with files of a demo of the third game, music, films, moving objects and the other games only with test files of our
+own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --redline OUTPUT --gdi
+python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
+```
+
+After changes: `make -C redline creator`.
+
 ### Dullsville Drift and SPALTZEIT
 
 Two games made for this project, a racing game and a shooter. They need no data and are finished in a second.
-SPALTZEIT is in German; it uses free models of others, the list of their authors is on the disc
+SPALTZEIT is in English and German; it uses free models of others, the list of their authors is on the disc
 ([CREDITS.md](../../spaltzeit/CREDITS.md)). Both were tested in Flycast only. More: [dullsville/README.md](../../dullsville/README.md),
 [spaltzeit/README.md](../../spaltzeit/README.md) (German).
 
@@ -255,9 +327,11 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | Disc | Daten |
 |---|---|
 | Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1) | die kostenlose Demo, der Creator lädt sie |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
+| [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Redline Atlas](#redline-atlas-1) | keine nötig; auf Wunsch Strecken, Autos, Klänge und Musik deiner Rennspiele |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
@@ -388,11 +462,30 @@ python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
 
 Nach Änderungen an der Engine: `make -C rtcw creator`.
 
+### Wolfenstein: Enemy Territory
+
+Das kostenlose Spiel mit **geteiltem Bildschirm für bis zu vier Spieler** an einer Konsole. Der Creator lädt Version 2.60b
+(276 MB) von Splash Damage, prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du zugestimmt hast. Aus
+dem Installer wird nichts ausgeführt. Das Umwandeln dauert ein bis zwei Minuten. Für die PC-Demo von 2003 fand sich keine
+direkte Quelle; ein Ordner damit sollte auch gehen, ist aber nicht getestet.
+
+Es gibt keine Bots und kein Netzwerkspiel, also braucht es mindestens zwei Spieler. Mit mehreren Spielern ist es langsam:
+in Flycast etwa 7 bis 11 Bilder pro Sekunde zu zweit, 4 bis 8 zu dritt oder viert. Nicht auf einer echten Konsole getestet.
+Die Images enthalten Daten von id Software und Splash Damage und sind nur für dich selbst. Steuerung und Stand:
+[et/README.md](../../et/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --et ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C et creator`.
+
 ### Medal of Honor: Allied Assault
 
 Der Creator lädt die Einzelspieler-Demo (186 MB) aus dem [Internet Archive](https://archive.org/details/ea-mohaa-sp-demo),
 prüft ihre SHA-256, zeigt die enthaltenen Bedingungen und macht weiter, wenn du zugestimmt hast. Aus dem Installer
-wird nichts ausgeführt. Das Umwandeln dauert weniger als eine Minute.
+wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute. Stimmen und Musik sind neu: Einer Demo, die eine
+ältere Version geladen hat, fehlen sie, deshalb lädt der Creator sie einmal neu.
 
 Gespielt wird die Mission der Demo. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht
 nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst. Steuerung und Stand:
@@ -403,6 +496,59 @@ python tools/gdicreator/gdicreator.py --mohaa ZIEL --gdi
 ```
 
 Nach Änderungen an der Engine: `make -C mohaa creator`.
+
+### Medal of Honor: Spearhead
+
+Die beiden Karten der kostenlosen Mehrspieler-Demo, Malta und Druckkammern, mit **geteiltem Bildschirm für zwei
+Spieler** an einer Konsole: jeder gegen jeden, in Teams oder als Tauziehen auf Druckkammern. Es gibt keine Bots und kein
+Netzwerkspiel. Die Demo liegt auf der CD einer Zeitschrift im
+[Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); der Creator lädt nur ihren
+Installer (149 MB), prüft seine SHA-256 und zeigt vorher die Bedingungen aus der Demo. Aus dem Installer wird nichts
+ausgeführt. Das Umwandeln dauert etwa eine Minute.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole: etwa 30 Bilder pro Sekunde, vereinzelt langsamer auf
+Druckkammern. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst.
+Steuerung und Stand: [mohaa/README.md](../../mohaa/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead ZIEL --gdi
+```
+
+### Jedi Outcast und Jedi Academy
+
+Zwei Discs, jede aus der kostenlosen Demo für einen Spieler: Star Wars Jedi Knight II: Jedi Outcast (70 MB, ein Level) und
+Star Wars Jedi Knight: Jedi Academy (196 MB, zwei Level). **Neu dabei: geteilter Bildschirm für zwei Spieler**, zusammen oder gegeneinander.
+Der Creator lädt die Demo aus dem Internet Archive, prüft ihre SHA-256, zeigt die Lizenz darin und macht weiter, wenn du sie
+angenommen hast. Vom Installationsprogramm wird nichts ausgeführt. Das Umwandeln dauert ein bis zwei Minuten.
+
+Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie
+annimmst, und behalte die Images für dich: Sie enthalten Daten von LucasArts und Raven Software.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole. Meist etwa 30 Bilder pro Sekunde: allein 46 in Jedi Outcast und 28 bis 38 in Jedi Academy (23, wo viel zu sehen ist), zu zweit 23 bis 29, im Freien auf Tatooine aber nur 17 bis 18. Kein Speichern.
+Die Vollversionen laufen nicht. Tasten und Stand: [jediknight/README.md](../../jediknight/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --jk2 ZIEL --gdi
+python tools/gdicreator/gdicreator.py --ja ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C jediknight creator GAME=jk2` (oder `ja`).
+
+### Redline Atlas
+
+Ein Rennspiel aus diesem Projekt, vollständig mit drei eigenen Strecken und Autos, einem Road Book mit 24 Prüfungen, Verkehr
+und Polizei. Gib ihm einen Ordner oder ein .zip mit Need for Speed II, II SE, III oder Brennender Asphalt für den PC oder mit
+einer Demo davon, dann kommen deren Strecken, Himmel, Autos, Klänge, Musik, Sprache, Bilder und Filme dazu (Filme brauchen FFmpeg auf deinem PC). Der Creator lädt sie nicht herunter.
+Behalte solche Discs für dich. Der Import ist mit Dateien einer Demo des dritten Teils getestet, Musik, Filme, bewegte Objekte und die anderen Teile
+nur mit eigenen Testdateien; die Disc nur in Flycast. Mehr:
+[redline/README.md](../../redline/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --redline ZIEL --gdi
+python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
+```
+
+Nach Änderungen: `make -C redline creator`.
 
 ### Dullsville Drift und SPALTZEIT
 

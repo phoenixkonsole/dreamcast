@@ -55,10 +55,23 @@ GERMAN = {
     "The whole campaign of your own copy, or the first level with the free demo. With real-time light and shadow.":
         "Die ganze Kampagne aus deiner eigenen Kopie oder der Anfang aus der kostenlosen Demo. Mit Licht und Schatten in Echtzeit.",
     "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)": "Ordner von Doom 3 oder der Demo (pak000.pk4 oder demo00.pk4)",
+    "Kyle Katarn against the Empire, for one or two": "Kyle Katarn gegen das Imperium, für einen oder zwei",
+    "The level of the free demo with weapons, lightsaber and the Force. One or two players on one screen, together or against each other.":
+        "Das Level der kostenlosen Demo mit Waffen, Lichtschwert und der Macht. Ein oder zwei Spieler an einem Bildschirm, miteinander oder gegeneinander.",
+    "A student of the Force, for one or two": "Schülerin der Macht, für einen oder zwei",
+    "The two levels of the free demo, Tatooine and Corellia. One or two players on one screen, together or against each other.":
+        "Die zwei Level der kostenlosen Demo, Tatooine und Corellia. Ein oder zwei Spieler an einem Bildschirm, miteinander oder gegeneinander.",
+    "Folder of the demo (assets0.pk3)": "Ordner der Demo (assets0.pk3)",
     "A mission in Normandy, 1944": "Ein Einsatz in der Normandie, 1944",
     "The mission of the free demo: a village behind the front, with the soldiers, scripts and weapons of the original.":
         "Die Mission der kostenlosen Demo: ein Dorf hinter der Front, mit den Soldaten, Skripten und Waffen des Originals.",
     "Folder of the demo (its .pk3 files)": "Ordner der Demo (die .pk3-Dateien)",
+    "Split screen for two soldiers": "Geteilter Bildschirm für zwei Soldaten",
+    "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
+    "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.":
+        "Die Karten Malta und Druckkammern der kostenlosen Demo für mehrere Spieler. Ihr spielt zu zweit an einem "
+        "Bildschirm, jeder gegen jeden, in Teams oder als Tauziehen. Es gibt keine Bots, es braucht also Mitspieler.",
+    "Folder of the demo (pak1.pk3)": "Ordner der Demo (pak1.pk3)",
     "Escape from the castle": "Flucht aus der Burg",
     "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.":
         "Die ersten Level der Kampagne aus der kostenlosen Demo, mit Filmszenen, Musik und Speichern auf der Memory Card.",
@@ -83,6 +96,21 @@ GERMAN = {
     "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations.":
         "Eine offene Insel mit Verkehr, Rivalen, Boost und Crashes, gezeichnet wie ein Comic. Rennen, Verfolgungen und ein Radio "
         "mit zehn Sendern.",
+    "Road racing by day, dusk and night": "Straßenrennen bei Tag, Dämmerung und Nacht",
+    "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
+    "Tracks, cars, sounds and music of Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a "
+    "folder of yours.":
+        "Drei eigene Strecken und drei eigene Autos, ein Road Book mit 24 Prüfungen, Verkehr, Polizei und Streifen, in denen du die "
+        "Polizei bist. Strecken, Autos, Klänge und Musik aus Need for Speed II, III und Brennender Asphalt für den PC oder ihren "
+        "Demos kommen aus einem Ordner von dir dazu.",
+    "Folder with the game or demo, or with its .zip": "Ordner mit dem Spiel oder der Demo oder mit deren .zip",
+    "Only what belongs to the game": "Nur was zum Spiel gehört",
+    "Unpacking the archives": "Archive werden entpackt",
+    "Converting tracks and cars": "Strecken und Autos werden umgewandelt",
+    "This archive is too large: {}": "Dieses Archiv ist zu groß: {}",
+    "No tracks or cars that {} can read were found here. It reads those of Need for Speed II, II SE, III and High Stakes for the PC.":
+        "Hier sind keine Strecken oder Autos, die {} lesen kann. Es liest die von Need for Speed II, II SE, III und Brennender "
+        "Asphalt für den PC.",
     "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
     "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
     "Contains drastic violence.":
@@ -100,6 +128,10 @@ GERMAN = {
     # Medal of Honor
     "Only the free demo of Medal of Honor: Allied Assault works, not the full game.":
         "Es geht nur die kostenlose Demo von Medal of Honor: Allied Assault, nicht das ganze Spiel.",
+    # Jedi Knight
+    "Only the free demo of {} works, not the full game.": "Es geht nur die kostenlose Demo von {}, nicht das ganze Spiel.",
+    "Converting textures and models": "Texturen und Modelle umwandeln",
+    "Converting sounds and music": "Klänge und Musik umwandeln",
     # Serious Sam
     "The game data in {} is damaged.": "Die Spieldaten in {} sind beschädigt.",
     "This is Serious Sam: The Second Encounter. Only The First Encounter works.":
@@ -138,6 +170,7 @@ GERMAN = {
     "Unpacking the demo": "Demo auspacken",
     "the checksum is wrong": "die Prüfsumme stimmt nicht",
     "the connection broke off": "die Verbindung ist abgebrochen",
+    "the server sends whole files only": "der Server schickt nur ganze Dateien",
     "The demo could not be downloaded: {}": "Die Demo ließ sich nicht herunterladen: {}",
     "Please choose an output folder and at least one output.": "Bitte Zielordner und mindestens eine Ausgabe wählen.",
     # Serious Sam's demo
@@ -151,6 +184,14 @@ GERMAN = {
     # Return to Castle Wolfenstein
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
+    # Wolfenstein: Enemy Territory
+    "Unpacking the game": "Spiel auspacken",
+    "Axis against Allies for up to four players": "Achsenmächte gegen Alliierte für bis zu vier Spieler",
+    "The free game with its six levels, for one to four players on one screen. There are no bots and no network game, "
+    "so it needs company.":
+        "Das kostenlose Spiel mit seinen sechs Karten, für einen bis vier Spieler an einem Bildschirm. Es gibt keine Bots "
+        "und kein Netzwerkspiel, es braucht also Gesellschaft.",
+    "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
     # Command & Conquer: Renegade
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",

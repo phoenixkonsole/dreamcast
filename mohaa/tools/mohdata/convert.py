@@ -1,6 +1,7 @@
 """map.dat and map.tex: everything of a map that is drawn. Format: mohaa/docs/FORMAT.md"""
 import collections
 import heapq
+import functools
 import io
 import os
 import re
@@ -17,8 +18,95 @@ NODRAW_SURF = 0x80
 SKY_SURF = 0x4
 KINDS = {'opaque': 0, 'test': 1, 'blend': 2, 'add': 3, 'filter': 4}
 GAMMA = 1.35                      # brighter in the dark, for television sets
+PARTY_GAMMA = 1.7                 # and more so in a quarter of the picture
 PIECE = 4096                      # vertices
 SCALE = 4                         # positions: quarter units in 16 bits
+
+
+def lumps(data):
+    """(offset, length) of the parts of a map, numbered as in version 18 (the demo of Allied Assault).
+    Version 21 (Spearhead) differs in one point: part 13, the fogs, is not there."""
+    kind = struct.unpack_from('<4si', data)
+    if kind not in ((b'2015', 18), (b'EALA', 21)):
+        raise ValueError(f'map format {kind} is not supported (only those of the two demos)')
+    table = [struct.unpack_from('<2i', data, 12 + 8 * i) for i in range(28)]
+    return table if kind[1] == 18 else table[:13] + [(0, 0)] + table[13:27]
+
+
+def joined(data):
+    """The same map with fewer surfaces: pieces of one wall become one, where they share material, page of light, plane and
+    the leaves of the tree they are seen from. Spearhead's walls are cut into very small pieces."""
+    where = lumps(data)
+    part = {i: data[at:at + size] for i, (at, size) in enumerate(where)}
+    surfaces = [bytearray(part[3][i:i + 108]) for i in range(0, len(part[3]), 108)]
+    head = [struct.unpack_from('<12i', s) for s in surfaces]
+    verts, indexes = np.frombuffer(part[4], 'u1').reshape(-1, 44), np.frombuffer(part[5], '<i4')
+    numbers = np.frombuffer(part[4], '<f4').reshape(-1, 11)
+    leafs, lists = np.frombuffer(part[8], '<i4').reshape(-1, 16).copy(), np.frombuffer(part[7], '<i4')
+    seen = [[] for _ in surfaces]
+    for n, leaf in enumerate(leafs):
+        for s in set(lists[leaf[8]:leaf[8] + leaf[9]].tolist()):        # some are listed twice
+            seen[s].append(n)
+    models = bytearray(part[14])
+    first, count = struct.unpack_from('<2i', models, 24)
+    groups, order = {}, []                  # order: the new surfaces, each a list of old ones
+    for n, (shader, _, kind, start, points, *_) in enumerate(head):
+        key = None
+        if kind == 1 and first <= n < first + count and seen[n]:
+            normal = numbers[start, 7:10]
+            key = shader, head[n][7], tuple(seen[n]), tuple(np.round(normal, 2)), round(float(normal @ numbers[start, :3]) * 2)
+            uv = numbers[start:start + points, 3:5]
+            low, high = uv.min(0), uv.max(0)
+            if key in groups:
+                g = groups[key]
+                low, high = np.minimum(low, g[1]), np.maximum(high, g[2])
+                if g[3] + points < 300 and (high - low).max() < 100:
+                    g[0].append(n)
+                    g[1:] = [low, high, g[3] + points]
+                    continue
+        order.append([n])
+        if key:
+            groups[key] = [order[-1], low, high, points]
+    number = {old: new for new, olds in enumerate(order) for old in olds}
+    new_verts, new_indexes, nverts, nindexes = [], [], 0, 0
+    for olds in order:
+        s = surfaces[olds[0]]
+        v = np.concatenate([verts[head[n][3]:head[n][3] + head[n][4]] for n in olds])
+        shift = np.cumsum([0] + [head[n][4] for n in olds])
+        i = np.concatenate([indexes[head[n][5]:head[n][5] + head[n][6]] + k for n, k in zip(olds, shift)])
+        if len(olds) > 1:
+            _, keep, to = np.unique(np.concatenate([v[:, :28], v[:, 40:]], 1), axis=0, return_index=True, return_inverse=True)
+            v, i = v[keep], to.reshape(-1)[i].astype('<i4')
+        struct.pack_into('<4i', s, 12, nverts, len(v), nindexes, len(i))
+        new_verts.append(v)
+        new_indexes.append(i)
+        nverts += len(v)
+        nindexes += len(i)
+    new_lists = []
+    for leaf in leafs:
+        own = list(dict.fromkeys(number[s] for s in lists[leaf[8]:leaf[8] + leaf[9]]))
+        leaf[8:10] = len(new_lists), len(own)
+        new_lists += own
+    for at in range(0, len(models), 40):
+        first, count = struct.unpack_from('<2i', models, at + 24)
+        new = [number[n] for n in range(first, first + count)] or [0]
+        struct.pack_into('<2i', models, at + 24, min(new), max(new) - min(new) + 1 if count else 0)
+    print(f'surfaces: {len(surfaces)} -> {len(order)}')
+    part[3] = b''.join(surfaces[olds[0]] for olds in order)
+    part[4], part[5] = np.concatenate(new_verts).tobytes(), np.concatenate(new_indexes).astype('<i4').tobytes()
+    part[7], part[8], part[14] = np.array(new_lists, '<i4').tobytes(), leafs.tobytes(), bytes(models)
+    return assembled(data, part)
+
+
+def assembled(data, part):
+    """A map of the same version from its parts, numbered as in lumps()"""
+    version, = struct.unpack_from('<i', data, 4)
+    numbers, table, body = [n for n in range(28) if version == 18 or n != 13], b'', b''
+    start = 12 + 8 * 28
+    for n in numbers:
+        table += struct.pack('<2i', start + len(body), len(part.get(n, b'')))
+        body += part.get(n, b'')
+    return data[:12] + table.ljust(8 * 28, b'\0') + body
 
 
 class Bsp:
@@ -30,11 +118,9 @@ class Bsp:
              'gridcolours': (17, 1), 'gridoffsets': (18, 2), 'griddata': (19, 1)}
 
     def __init__(self, data):
-        ident, version = struct.unpack_from('<4si', data)
-        if ident != b'2015' or version != 18:
-            raise ValueError(f'map format {ident} {version} is not supported yet (only 18, the one of the demo)')
+        where = lumps(data)
         for name, (lump, size) in self.SIZES.items():
-            offset, length = struct.unpack_from('<2i', data, 12 + 8 * lump)
+            offset, length = where[lump]
             if length % size:
                 raise ValueError(f'lump {name}: {length} bytes are no multiple of {size}')
             setattr(self, name, data[offset:offset + length])
@@ -43,9 +129,9 @@ class Bsp:
         return np.frombuffer(getattr(self, name), dtype).reshape(-1, self.SIZES[name][1] // np.dtype(dtype).itemsize)
 
 
-def brighten(light, top):
+def brighten(light, top, gamma=GAMMA):
     """Light from 0 to top."""
-    return top * (np.asarray(light, np.float32) / top) ** (1 / GAMMA)
+    return top * (np.asarray(light, np.float32) / top) ** (1 / gamma)
 
 
 def text(raw):
@@ -53,8 +139,10 @@ def text(raw):
 
 
 class Textures:
-    def __init__(self, files, shaders, pool):
-        self.files, self.shaders, self.pool = files, shaders, pool
+    def __init__(self, files, shaders, pool, room=None):
+        """room: bytes for all of them, the largest ones become smaller until they fit. None: as they are"""
+        self.files, self.shaders, self.pool, self.room = files, shaders, pool, room
+        self.waiting = {}           # number -> what pvrtex.encode() needs, while there is a limit
         self.index, self.blobs, self.info = {}, [], []
         self.missing = []
 
@@ -95,7 +183,12 @@ class Textures:
 
     def add(self, pixels, size, form, kind, two_sided, mipmaps):
         self.info.append((size, form, kind, int(two_sided) | int(mipmaps) << 1))
-        self.blobs.append(self.pool.submit(pvrtex.encode, pixels, form, mipmaps, kind == KINDS['test']))
+        work = pixels, form, mipmaps, kind == KINDS['test']
+        if self.room:
+            self.waiting[len(self.blobs)] = work
+            self.blobs.append(None)
+        else:
+            self.blobs.append(self.pool.submit(pvrtex.encode, *work))
         return len(self.info) - 1
 
     def add_ready(self, data, size, bank):
@@ -103,7 +196,33 @@ class Textures:
         self.info.append((size, 3, KINDS['blend'], bank))
         self.blobs.append(data)
 
+    def fit(self):
+        """Halves the largest pictures with mipmaps (not the light of the walls, not the sky)"""
+        size = lambda n: 2048 + sum((s // 2) ** 2 for s in (self.info[n][0] >> k for k in range(9 if self.info[n][3] & 2 else 1)) if s)
+        total = sum(size(n) if n in self.waiting else len(self.blobs[n]) for n in range(len(self.blobs)))
+        heap = [(-size(n), n) for n in self.waiting if self.info[n][3] & 2]
+        heapq.heapify(heap)
+        halved, before = collections.Counter(), total
+        while total > self.room and heap:
+            large, n = heapq.heappop(heap)
+            side, *rest = self.info[n]
+            if side <= 32:
+                break
+            pixels, form, mipmaps, holes = self.waiting[n]
+            self.info[n] = side // 2, *rest
+            self.waiting[n] = pvrtex.halve(pixels, holes), form, mipmaps, holes
+            total += large + size(n)
+            halved[side] += 1
+            heapq.heappush(heap, (-size(n), n))
+        if halved:
+            print(f'textures: {before} -> {total} bytes, halved: {dict(halved)}')
+        for n, work in self.waiting.items():
+            self.blobs[n] = self.pool.submit(pvrtex.encode, *work)
+        self.waiting = {}
+
     def finish(self, progress):
+        if self.room:
+            self.fit()
         blobs = []
         for number, blob in enumerate(self.blobs):
             progress(number, len(self.blobs))
@@ -198,7 +317,7 @@ def grid(rows, columns):
 
 class Geometry:
     """Vertices: x y z (s16, quarter units), u v (s16, 1/256), lightmap u v
-    (u16), colour (RGB565), 16 bytes."""
+    (u8, half points of the page: flat surfaces lie exactly on these), colour (RGB565), 14 bytes."""
 
     def __init__(self):
         self.verts, self.indexes, self.surfaces = [], [], []
@@ -208,10 +327,10 @@ class Geometry:
         uv = uv - np.floor(uv.min(0))
         if np.abs(uv).max() > 127:
             uv = np.clip(uv, -127, 127)
-        v = np.zeros(len(pos), [('p', '<i2', 3), ('t', '<i2', 2), ('l', '<u2', 2), ('c', '<u2')])
+        v = np.zeros(len(pos), [('p', '<i2', 3), ('t', '<i2', 2), ('l', 'u1', 2), ('c', '<u2')])
         v['p'] = np.clip(np.rint(pos * SCALE), -32767, 32767)
         v['t'] = np.rint(uv * 256)
-        v['l'] = np.clip(np.rint(light * 65536), 0, 65535)
+        v['l'] = np.clip(np.rint(light * 256), 0, 255)
         v['c'] = pvrtex.pack(np.concatenate([colour, np.full((len(pos), 1), 255)], 1), pvrtex.RGB565)
         index = marked(strips(triangles))
         if not index:
@@ -243,7 +362,8 @@ def light_at(pages, page, uv):
     return np.clip((top * (1 - f[:, 1:]) + low * f[:, 1:]) * 2, 0, 255)
 
 
-def world(bsp, textures, geometry, pages):
+def world(bsp, textures, geometry, pages, coarse=2):
+    """coarse: how far a curve may be off, in units"""
     names = [(text(r[:64]), *struct.unpack_from('<2i', r, 64)) for r in
              (bsp.shaders[i:i + 140] for i in range(0, len(bsp.shaders), 140))]
     verts = np.frombuffer(bsp.verts, [('p', '<f4', 3), ('t', '<f4', 2), ('l', '<f4', 2), ('n', '<f4', 3), ('c', 'u1', 4)])
@@ -263,8 +383,8 @@ def world(bsp, textures, geometry, pages):
         if kind == 2:
             w, h = s[24], s[25]
             c = columns.reshape(h, w, 10)
-            down = min(6, max(1, int(np.ceil(np.sqrt(bend(c) / 2)))))
-            across = min(6, max(1, int(np.ceil(np.sqrt(bend(c.transpose(1, 0, 2)) / 2)))))
+            down = min(6, max(1, int(np.ceil(np.sqrt(bend(c) / coarse)))))
+            across = min(6, max(1, int(np.ceil(np.sqrt(bend(c.transpose(1, 0, 2)) / coarse)))))
             c = curve(c, down)
             c = curve(c.transpose(1, 0, 2), across).transpose(1, 0, 2)
             tris = [(a, b, d) for a, b, d in grid(c.shape[0], c.shape[1])]
@@ -306,10 +426,11 @@ def reduce_mesh(index, collapse, target):
     return index[good]
 
 
+PARTY_ROOM = 3300000         # bytes of video memory for all textures, beside pictures and lists of sys/moh_draw.cpp
 STATIC = 900        # vertices of a model at most
 
 
-def static_models(files, bsp, textures, limit=500):
+def static_models(files, bsp, textures, bright=brighten, limit=500):
     """Meshes once, then every placement with its light."""
     meshes, parts, verts, indexes = {}, [], [], []
     nverts = nindexes = 0
@@ -368,7 +489,7 @@ def static_models(files, bsp, textures, limit=500):
         if number != total:
             skipped[f'light of {name}: {number} instead of {total}'] += 1
             raw = np.full((total, 3), 128.0)
-        raw = brighten(raw[order], 255)
+        raw = bright(raw[order], 255)
         light.append(pvrtex.pack(np.concatenate([raw, np.full((len(raw), 1), 255)], 1), pvrtex.RGB565))
         placed.append(struct.pack('<12f2Hf2I', *turn.T.reshape(-1), x, y, z, start, number_parts, radius * scale,
                                   sum(len(l) for l in light[:-1]), 0))
@@ -400,13 +521,14 @@ def start_point(bsp):
     raise ValueError('the map has no info_player_start')
 
 
-def far_plane(files, name):
-    """Distance and colour of the fog, set by the script of the map."""
-    distance, colour = 0.0, (0.5, 0.5, 0.5)
+def far_plane(files, name, bsp):
+    """Distance and colour of the fog, set by the map or by its script."""
+    world = dict(re.findall(r'"(\w+)" "([^"]*)"', bsp.entities.decode('latin1').split('}')[0]))
+    distance, colour = float(world.get('farplane', 0)), tuple(float(v) for v in world.get('farplane_color', '.5 .5 .5').split())
     if f'maps/{name}.scr' in files:
         code = re.sub(r'//.*', '', files.text(f'maps/{name}.scr'))
         found = re.search(r'\$world\s+farplane\s+([\d.]+)', code)
-        distance = float(found.group(1)) if found else 0.0
+        distance = float(found.group(1)) if found else distance
         found = re.search(r'\$world\s+farplane_color\s+\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)', code)
         colour = tuple(float(v) for v in found.groups()) if found else colour
     return (distance, *colour)
@@ -430,20 +552,22 @@ def sky(files, textures, bsp, names):
     return [-1] * 6
 
 
-def build(files, level, log, out, pool, progress=lambda done, total: None):
-    """writes map.dat, map.tex and the pictures before the game; pool: concurrent.futures executor"""
-    bsp = Bsp(files.read(f'maps/{level}.bsp'))
-    textures = Textures(files, pk3.parse_shaders(files), pool)
+def build(files, level, log, out, pool, progress=lambda done, total: None, party=False):
+    """writes map.dat and map.tex; pool: concurrent.futures executor; party: for several players at one console"""
+    data = files.read(f'maps/{level}.bsp')
+    bsp = Bsp(joined(data) if party else data)
+    textures = Textures(files, pk3.parse_shaders(files), pool, PARTY_ROOM if party else None)
     pages = np.frombuffer(bsp.lightmaps, 'u1').reshape(-1, 128, 128, 3)
-    pages = brighten(np.minimum(pages, 127), 127)
+    light = functools.partial(brighten, gamma=PARTY_GAMMA if party else GAMMA)
+    pages = light(np.minimum(pages, 127), 127)
     geometry = Geometry()
-    names, first_terrain, count = world(bsp, textures, geometry, pages)
-    models, skipped = static_models(files, bsp, textures)
+    names, first_terrain, count = world(bsp, textures, geometry, pages, 8 if party else 2)
+    models, skipped = static_models(files, bsp, textures, light)
     bodies = figures.build(files, log, textures, lambda t: marked(strips(t)))
     whole = struct.unpack_from('<6f', bsp.models)
-    grid = figures.light_grid(bsp.gridcolours, bsp.gridoffsets, bsp.griddata, whole[:3], whole[3:], brighten)
+    grid = figures.light_grid(bsp.gridcolours, bsp.gridoffsets, bsp.griddata, whole[:3], whole[3:], light)
     faces = sky(files, textures, bsp, names)
-    pictures = sprites.build(files, log, textures)
+    pictures = sprites.build(files, log, textures, party)
     first_page = len(textures.info)
     for page in pages:
         rgba = np.concatenate([page, np.full((128, 128, 1), 255, np.float32)], -1)
@@ -460,7 +584,7 @@ def build(files, level, log, out, pool, progress=lambda done, total: None):
         ('NBOX', node_boxes), ('LBOX', leaf_boxes), ('LSTA', bsp.staticindexes), ('MODL', movers(bsp)),
         ('MPAR', models[0]), ('MVER', models[1]), ('MIDX', models[2]), ('MPLA', models[3]), ('MLIT', models[4]),
         *bodies, grid, *pictures,
-        ('INFO', struct.pack('<8f8i', *start, *far_plane(files, level), first_terrain, first_page, *faces)),
+        ('INFO', struct.pack('<8f8i', *start, *far_plane(files, level, bsp), first_terrain, first_page, *faces)),
         ('MATS', b''.join(struct.pack('<H4BHI', size, form, kind, flags, 0, 0, length)
                           for size, form, kind, flags, length in textures.info)),
     ]
@@ -470,8 +594,7 @@ def build(files, level, log, out, pool, progress=lambda done, total: None):
     for tag, data in sections:
         table += struct.pack('<4s2I', tag.encode(), base + len(body), len(data))
         body += data + bytes(-len(data) % 32)
-    head = struct.pack('<4s3I', b'MOH3', len(sections), base + len(body), 0) + table
-    sprites.screens(files, out)
+    head = struct.pack('<4s3I', b'MOH4', len(sections), base + len(body), 0) + table
     with open(os.path.join(out, 'map.dat'), 'wb') as f:
         f.write(head + bytes(base - len(head)) + body)
     with open(os.path.join(out, 'map.tex'), 'wb') as f:

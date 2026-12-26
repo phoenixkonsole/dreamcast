@@ -50,9 +50,9 @@ void ( APIENTRYP qglMultiTexCoord2fARB )( GLenum, GLfloat, GLfloat );
 static struct {
 	qboolean on, points, triangles;     // locked; what of the last call is still right
 	const GLuint *idx;
-	int nv, count, n, cull;
+	int nv, count, n, cull, locked;
 } same;     // the passes of a surface have the same points: they are calculated once
-static void lock( GLint f, GLsizei n ) { same.on = qtrue; same.points = same.triangles = qfalse; }
+static void lock( GLint f, GLsizei n ) { same.locked = n; same.on = qtrue; same.points = same.triangles = qfalse; }
 static void unlock( void ) { same.on = qfalse; }
 void ( APIENTRYP qglLockArraysEXT )( GLint, GLsizei ) = lock;
 void ( APIENTRYP qglUnlockArraysEXT )( void ) = unlock;
@@ -234,8 +234,17 @@ static void window( void ) {
 	winZ = sceneDepth * ( gl.zNear >= 1 ? 0.0005f : gl.zFar < 0.5f ? 16.0f : 1.0f );
 	winRight = gl.vx + gl.vw;
 }
+/* 1/x for x > 0. fsrra, the root of 1/x, takes a cycle on the SH4, a division ten or more. */
+static inline float inverse( float x ) {
+#ifdef __DREAMCAST__
+	__asm__ ( "fsrra %0" : "+f" ( x ) );
+	return x * x;
+#else
+	return 1.0f / x;
+#endif
+}
 static inline void project( rtVertex_t *o, const float *c ) {
-	float w = 1.0f / c[3];
+	float w = inverse( c[3] );
 	o->x = winX + c[0] * w * winW;
 	o->y = winY + c[1] * w * winH;
 	o->z = winZ * w;
@@ -284,42 +293,72 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 #endif
 	ortho = m[3] == 0 && m[7] == 0 && m[11] == 0;
 	window();
-	for ( i = 0; i < nv && !reuse; i++ ) {
-		const float *p = (const float *)( pos->p + i * pos->stride );
-		float z = pos->size > 2 ? p[2] : 0, *c = clipPos[i];
+	if ( !reuse ) {
+		/* copies: the compiler has to load the originals again for every corner */
+		const char *from = (const char *)pos->p;
+		const float x0 = winX, y0 = winY, xs = winW, ys = winH, zs = winZ, right = winRight, bottom = gl.screenH;
+		const int stride = pos->stride, flat = pos->size < 3;
+		rtVertex_t *o = out;
+		float *c = clipPos[0];
+		for ( i = 0; i < nv; i++, from += stride, c += 4, o++ ) {
+			const float *p = (const float *)from;
+			float x = p[0], y = p[1], z = flat ? 0 : p[2], w = 1;
+			int where;
 #ifdef __DREAMCAST__
-		float x = p[0], y = p[1], w = 1;
-		mat_trans_nodiv( x, y, z, w );
-		c[0] = x;
-		c[1] = y;
-		c[3] = w;
+			mat_trans_nodiv( x, y, z, w );
 #else
-		c[0] = m[0] * p[0] + m[4] * p[1] + m[8] * z + m[12];
-		c[1] = m[1] * p[0] + m[5] * p[1] + m[9] * z + m[13];
-		c[3] = m[3] * p[0] + m[7] * p[1] + m[11] * z + m[15];
+			float X = m[0] * x + m[4] * y + m[8] * z + m[12], Y = m[1] * x + m[5] * y + m[9] * z + m[13];
+			w = m[3] * x + m[7] * y + m[11] * z + m[15];
+			x = X;
+			y = Y;
 #endif
-		if ( ortho ) {
-			project( &out[i], c );
-			outside[i] = 0;
-		} else if ( c[3] >= NEARW ) {
-			rtVertex_t *o = &out[i];
-			project( o, c );
-			outside[i] = ( o->x < 0 ? OUT_LEFT : o->x > winRight ? OUT_RIGHT : 0 ) | ( o->y < 0 ? OUT_TOP : o->y > gl.screenH ? OUT_BOTTOM : 0 );
-		} else {
-			outside[i] = OUT_NEAR;
+			c[0] = x;
+			c[1] = y;
+			c[3] = w;
+			if ( !ortho && w < NEARW ) {
+				outside[i] = OUT_NEAR;
+				continue;
+			}
+			w = inverse( w );
+			x = x0 + x * w * xs;
+			y = y0 + y * w * ys;
+			o->x = x;
+			o->y = y;
+			o->z = zs * w;
+			where = 0;
+			if ( !ortho ) {
+				if ( x < 0 ) { where = OUT_LEFT; } else if ( x > right ) { where = OUT_RIGHT; }
+				if ( y < 0 ) { where |= OUT_TOP; } else if ( y > bottom ) { where |= OUT_BOTTOM; }
+			}
+			outside[i] = where;
 		}
 	}
 	if ( st ) {
 		const char *t = (const char *)st->p;
-		for ( i = 0; i < nv; i++, t += st->stride ) {
-			out[i].u = ( (const float *)t )[0];
-			out[i].v = ( (const float *)t )[1];
+		const int stride = st->stride;
+		rtVertex_t *o = out;
+		for ( i = 0; i < nv; i++, t += stride, o++ ) {
+			o->u = ( (const float *)t )[0];
+			o->v = ( (const float *)t )[1];
 		}
 	}
 	if ( gl.replace || !col ) {
 		uint32_t argb = gl.replace ? 0xffffffff : gl.argb;
 		for ( i = 0; i < nv; i++ ) {
 			out[i].argb = argb;
+		}
+	} else if ( !( ( (uintptr_t)col->p | col->stride ) & 3 ) ) {
+		const char *t = (const char *)col->p;
+		const int stride = col->stride;
+		rtVertex_t *o = out;
+		uint32_t was = 0, argb = 0;     /* neighbours often have the same colour */
+		for ( i = 0; i < nv; i++, t += stride, o++ ) {
+			uint32_t c = *(const uint32_t *)t;
+			if ( c != was ) {
+				was = c;
+				argb = ( c & 0xff00ff00 ) | ( c >> 16 & 255 ) | ( c & 255 ) << 16;
+			}
+			o->argb = argb;
 		}
 	} else {
 		for ( i = 0; i < nv; i++ ) {
@@ -328,6 +367,7 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 	}
 
 	s.texture = gl.texOn && gl.tex && texs[gl.tex].slot && st ? texs[gl.tex].slot - 1 : -1;
+	s.zero = 0;
 	s.clampU = texs[gl.tex].clampU;
 	s.clampV = texs[gl.tex].clampV;
 	s.src = gl.blend ? factor( gl.src ) : RT_ONE;
@@ -441,8 +481,8 @@ void qglDrawElements( GLenum mode, GLsizei count, GLenum type, const GLvoid *ind
 	if ( mode != GL_TRIANGLES || !gl.pos.p ) {
 		return;
 	}
-	if ( same.on && same.points && same.idx == idx && same.count == count ) {
-		max = same.nv - 1;
+	if ( same.on ) {
+		max = same.locked - 1;
 	} else for ( i = 0; i < count; i++ ) {
 		if ( (int)idx[i] > max ) {
 			max = idx[i];

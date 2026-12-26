@@ -50,6 +50,16 @@ ENTRIES = (
     Entry("rtcw", "Return to Castle Wolfenstein", DEMO, "Escape from the castle",
           "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.",
           118, "Folder of the demo (pak0.pk3)"),
+    Entry("spearhead", "Medal of Honor: Spearhead", DEMO, "Split screen for two soldiers",
+          "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
+          "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.",
+          149, "Folder of the demo (pak1.pk3)", space="0.5 GB"),
+    Entry("jk2", "Jedi Knight II: Jedi Outcast", DEMO, "Kyle Katarn against the Empire, for one or two",
+          "The level of the free demo with weapons, lightsaber and the Force. One or two players on one screen, together or against each other.",
+          70, "Folder of the demo (assets0.pk3)"),
+    Entry("ja", "Jedi Knight: Jedi Academy", DEMO, "A student of the Force, for one or two",
+          "The two levels of the free demo, Tatooine and Corellia. One or two players on one screen, together or against each other.",
+          196, "Folder of the demo (assets0.pk3)", space="1 GB"),
     Entry("sam", "Serious Sam: The First Encounter", DEMO, "Hordes of monsters in Egypt",
           "The levels of the demo, or your own copy of the full game. Save in the middle of a level on the memory card.",
           83, "Folder of the game or of its demo (.gro files)", "Levels", "SeriousSamDemo"),
@@ -62,8 +72,17 @@ ENTRIES = (
     Entry("tdm", "The Dark Mod", FREE, "A thief in the night",
           "A free stealth game with more than 200 missions. One mission makes one image; you can add missions of your own.",
           2400, "Folder of The Dark Mod (tdm_base01.pk4)", "Missions", "TheDarkMod200", True, "2.5 GB"),
+    Entry("et", "Wolfenstein: Enemy Territory", FREE, "Axis against Allies for up to four players",
+          "The free game with its six levels, for one to four players on one screen. There are no bots and no network game, "
+          "so it needs company.",
+          276, "Folder of the game or of its test version (pak0.pk3)", "Maps"),
     Entry("dullsville", "Dullsville Drift", FREE, "Arcade racing in the dullest town in the world",
           "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations."),
+    Entry("redline", "Redline Atlas", FREE, "Road racing by day, dusk and night",
+          "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
+          "Tracks, cars, sounds and music of Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a "
+          "folder of yours.",
+          own="Folder with the game or demo, or with its .zip"),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
           "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
           "Contains drastic violence."),
@@ -77,4 +96,4 @@ ENTRIES = (
 
 def entries() -> list[Entry]:
     """the ones this copy of the program holds"""
-    return [e for e in ENTRIES if e.key == "doom3" or os.path.isfile(os.path.join(RESOURCES, e.key, "1ST_READ.BIN"))]
+    return [e for e in ENTRIES if e.key == "doom3" or os.path.isfile(os.path.join(RESOURCES, e.key, "IP.BIN"))]

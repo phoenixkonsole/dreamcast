@@ -7,7 +7,7 @@
 // ": server text" is a command of the server,
 // ": go x y" walks to a point until it is there or the time is over, ": look x y z"
 // looks at a point, ": fight on off" shoots at every enemy in sight in bursts
-// ("fight 0" ends it), ": film" leaves out the pauses for a recording,
+// ("fight 0" ends it), ": run" runs about like the other player, ": film" leaves out the pauses for a recording,
 // ": effect name distance" shows an effect of models/fx, "grenade" or "rocket".
 #pragma once
 #include <cstdio>
@@ -17,3 +17,5 @@ extern bool walkFilm;
 // own: commands of the platform, true if it was one. ready: after every step.
 void walkLoad(FILE *f, bool (*own)(const char *command), void (*ready)(bool last));
 PlayInput walkInput(float seconds);
+PlayInput walkOther(int player, float seconds);         // the other players: run about and shoot each other
+unsigned walkButtons(int player);                       // for their menus, buttons of moh_hud.h
