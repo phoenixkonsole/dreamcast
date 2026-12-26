@@ -1,0 +1,99 @@
+diff --git a/netsurf/content/handlers/html/box_special.c b/netsurf/content/handlers/html/box_special.c
+index db3c412..5c44f75 100644
+--- a/netsurf/content/handlers/html/box_special.c
++++ b/netsurf/content/handlers/html/box_special.c
+@@ -52,6 +52,9 @@
+ #include "html/box_special.h"
+ #include "html/box_textarea.h"
+ #include "html/form_internal.h"
++#ifdef __DREAMCAST__
++#include "dc_ui.h"
++#endif
+ 
+ 
+ static const content_type image_types = CONTENT_IMAGE;
+@@ -1059,6 +1062,14 @@ box_iframe(dom_node *n,
+ 	if (url == NULL)
+ 		return true;
+ 
++#ifdef __DREAMCAST__
++	if (dc_ads_refuse(nsurl_access(url), nsurl_access(content->base_url))) {
++		nsurl_unref(url);
++		box->type = BOX_NONE;   /* no empty place either */
++		return true;
++	}
++#endif
++
+ 	/* don't include ourself */
+ 	if (nsurl_compare(content->base_url, url, NSURL_COMPLETE)) {
+ 		nsurl_unref(url);
+@@ -1207,6 +1218,14 @@ box_image(dom_node *n,
+ 	if (url == NULL)
+ 		return true;
+ 
++#ifdef __DREAMCAST__
++	if (dc_ads_refuse(nsurl_access(url), nsurl_access(content->base_url))) {
++		nsurl_unref(url);
++		box->type = BOX_NONE;   /* no empty place either */
++		return true;
++	}
++#endif
++
+ 	/* start fetch */
+ 	box->flags |= IS_REPLACED;
+ 	ok = html_fetch_object(content, url, box, image_types, false);
+diff --git a/netsurf/content/handlers/html/css.c b/netsurf/content/handlers/html/css.c
+index 0bc3884..f045572 100644
+--- a/netsurf/content/handlers/html/css.c
++++ b/netsurf/content/handlers/html/css.c
+@@ -478,6 +478,8 @@ bool html_css_process_link(html_content *htmlc, dom_node *node)
+ 
+ 	nsurl_unref(joined);
+ 
++	if (ns_error == NSERROR_PERMISSION)     /* the ad blocker, go on without it */
++		return true;
+ 	if (ns_error != NSERROR_OK)
+ 		goto no_memory;
+ 
+diff --git a/netsurf/content/hlcache.c b/netsurf/content/hlcache.c
+index 5cba88b..60ca62f 100644
+--- a/netsurf/content/hlcache.c
++++ b/netsurf/content/hlcache.c
+@@ -40,6 +40,9 @@
+ // Note, this is *ONLY* so that we can abort cleanly during shutdown of the cache
+ #include "content/content_protected.h"
+ #include "content/content_factory.h"
++#ifdef __DREAMCAST__
++#include "dc_ui.h"
++#endif
+ 
+ typedef struct hlcache_entry hlcache_entry;
+ typedef struct hlcache_retrieval_ctx hlcache_retrieval_ctx;
+@@ -690,6 +693,13 @@ hlcache_handle_retrieve(nsurl *url,
+ 
+ 	assert(cb != NULL);
+ 
++#ifdef __DREAMCAST__
++	/* adverts of a page; what the person opens is verifiable */
++	if ((flags & LLCACHE_RETRIEVE_VERIFIABLE) == 0 && referer != NULL &&
++	    dc_ads_refuse(nsurl_access(url), nsurl_access(referer)))
++		return NSERROR_PERMISSION;
++#endif
++
+ 	ctx = calloc(1, sizeof(hlcache_retrieval_ctx));
+ 	if (ctx == NULL) {
+ 		return NSERROR_NOMEM;
+diff --git a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/gui.c
+index 3b24d51..b530fbb 100644
+--- a/netsurf/frontends/framebuffer/gui.c
++++ b/netsurf/frontends/framebuffer/gui.c
+@@ -2286,6 +2286,9 @@ netsurf_main(int argc, char** argv)
+ 	nsoption_read(options, nsoptions);
+ 	free(options);
+ 	nsoption_commandline(&argc, argv, nsoptions);
++#ifdef __DREAMCAST__
++	dc_options();
++#endif
+ 
+ 	/* message init */
+ 	messages = filepath_find(respaths, "Messages");

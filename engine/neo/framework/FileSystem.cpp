@@ -3084,6 +3084,10 @@ idFileSystemLocal::ReadFileFromZip
 ===========
 */
 idFile_InZip * idFileSystemLocal::ReadFileFromZip( pack_t *pak, fileInPack_t *pakFile, const char *relativePath ) {
+#ifdef DC_FRAMESTATS
+	extern void DC_NoteOpened( const char *name, int offset );	// dc/sys/dc_discio.cpp
+	DC_NoteOpened( relativePath, -1 );
+#endif
 	// relativePath == pakFile->name according to FilenameCompare()
 	// pakFile->Pos is position of that file within the zip
 

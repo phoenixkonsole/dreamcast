@@ -1,0 +1,26 @@
+"""The other games. The creator knows them by the folder with their data.
+
+(c) 2026 Pascal Papara. Licensed under the GPL v3.
+
+A game is a module with
+  NAME                      for the player
+  find(folder)              the folder with the data at or below the given one, or None
+  list_maps(folder)         what the player can choose, "folder/name"
+  build(source, target, formats, maps, progress, line, cancelled)
+                            maps: chosen ones or None for all; returns the images
+"""
+
+from __future__ import annotations
+
+from . import descent3, renegade, rtcw, sam
+
+GAMES = (sam, descent3, rtcw, renegade)
+
+
+def detect(path: str):
+    """the module of the game and the folder with its data; None for Doom 3 and The Dark Mod"""
+    for game in GAMES:
+        found = game.find(path)
+        if found:
+            return game, found
+    return None, path

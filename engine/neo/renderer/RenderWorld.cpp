@@ -527,6 +527,13 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 		return;
 	}
 
+#if defined( ID_DREAMCAST_PORT ) && !defined( DC_HOST_ANALYSIS )
+	// the geometry of the map is in video memory, see DC_AddDecal
+	extern void DC_AddDecal( idRenderWorldLocal *world, const decalProjectionInfo_t &info );
+	DC_AddDecal( this, info );
+	return;
+#endif
+
 	// get the world areas touched by the projection volume
 	numAreas = BoundsInAreas( info.projectionBounds, areas, 10 );
 
@@ -639,7 +646,12 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 		return;
 	}
 #ifdef ID_DREAMCAST_PORT
-	return;		// wounds on characters are not drawn, their surfaces take memory
+#ifndef DC_HOST_ANALYSIS
+	// the geometry of the model is in video memory
+	extern void DC_AddWound( const idRenderEntityLocal *e, const idPlane axis[2], const idMaterial *material );
+	DC_AddWound( def, localTextureAxis, material );
+#endif
+	return;
 #endif
 	model = R_EntityDefDynamicModel( def );
 

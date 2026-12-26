@@ -1,0 +1,94 @@
+# Command & Conquer: Renegade für die Dreamcast
+
+Die Karte „Under“ aus der kostenlosen Mehrspieler-Demo von 2002, spielbar gegen
+und mit Bots im C&C-Modus: zwei Seiten, zehn Gebäude, Credits und Kaufterminal.
+
+Das ist **ein eigenes Programm für die Dreamcast, nicht die umgebaute Engine von
+Westwood**. Ein Konverter liest die Daten der Demo: Karte, Lichtkarten, Figuren,
+Animationen, Waffenwerte, Panzerungstabelle, Klänge. Dateiformate und Regeln folgen dem
+[Quelltext von Electronic Arts](https://github.com/electronicarts/CnC_Renegade) (GPL v3 mit
+Zusatzbedingungen).
+
+**Hier sind keine Spieldaten enthalten.** Umgewandelte Daten und fertige Abbilder
+gehören weiter Electronic Arts: nicht weitergeben und nicht einchecken.
+
+## Stand
+
+Läuft mit den 16 MB einer unveränderten Dreamcast, geprüft im Emulator Flycast:
+
+- ganze Karte mit Innenräumen, Türen, Lichtkarten, Nebel
+- 7 Soldaten je Seite, 10 Waffen, darunter Zeitbombe (C4) und Reparaturgerät
+- Gebäude mit ihren Folgen: ohne Kraftwerk schweigen Wachturm und Obelisk, ohne
+  Kaserne oder Hand von Nod gibt es keine Soldaten gegen Credits
+- Sieg durch Zerstören aller Gebäude oder nach Punkten, wenn die Zeit um ist
+- 2 gegen 2 bis 10 gegen 10, drei Stärken der Bots
+
+Noch offen oder anders als im Original:
+
+- **Auf echter Hardware nicht ausprobiert.** In Flycast 60 Bilder je Sekunde bei
+  6 gegen 6. Flycast rechnet nicht taktgenau, die Konsole kann langsamer sein.
+- **Keine Fahrzeuge**, keine Ionenkanone, kein Atomschlag. Der Sammler fährt nicht
+  sichtbar, seine Credits kommen in festen Abständen.
+- **Kein Netzwerkspiel.** Die Bots sind neu; die Demo hat keine.
+- Unter sich zerstören die Bots selten ein Gebäude, meist entscheiden die Punkte.
+- Der Ton ist nicht angehört, nur im Emulator ohne Fehler gelaufen. Keine Musik.
+- Die Lichtkarten sind aufgehellt, spiegelnde Flächen matt, der Himmel ist ein Farbverlauf.
+- Gesichter bewegen sich nicht.
+- Die Tasten sind nur per Skript im Emulator gedrückt worden.
+- Die Vollversion und der Einzelspieler gehen nicht.
+
+## Steuerung
+
+| Taste | Funktion |
+|---|---|
+| Stick | umsehen |
+| Y, A, X, B | vorwärts, zurück, links, rechts |
+| R | schießen, reparieren, C4 legen |
+| L | ducken; Scharfschütze: Zielfernrohr |
+| Steuerkreuz oben | springen |
+| Steuerkreuz unten | nachladen |
+| Steuerkreuz links | im eigenen Gebäude: Munition und Gesundheit auffüllen |
+| Steuerkreuz rechts | nächste Waffe |
+| START | Kaufterminal und Menü |
+
+Gebäude fallen am schnellsten von innen: C4 an das Terminal (Master Control Terminal) legen.
+
+## Disc erstellen
+
+Am einfachsten mit dem [Image Creator](../tools/gdicreator/README.md): Er lädt die Demo
+(93 MB) auf Wunsch selbst aus dem Internet Archive, zeigt ihre Lizenz und baut das Abbild.
+
+```sh
+python tools/gdicreator/gdicreator.py --renegade ZIEL --gdi
+```
+
+Von Hand, mit KallistiOS, `genisoimage`, Python 3, numpy und Pillow:
+
+```sh
+source $KOS_BASE/environ.sh
+make -C renegade
+# Der Installer der Demo ist ein ZIP-Archiv, zum Beispiel mit 7z x entpacken
+python3 -I renegade/tools/convert.py DEMO daten
+renegade/tools/disc.sh build/renegade/renegade.elf daten abbild
+```
+
+## Prüfen
+
+```sh
+make -C renegade test DATA=../daten       # Spiel der Bots auf dem PC: Wege, Sprengen aller Gebäude
+FLYCAST=scripts/flycast-flatpak.sh renegade/tools/tour.sh abbild/disc.gdi bilder
+```
+
+`tour.sh` braucht eine Disc mit `tour.txt` (viertes Argument von `disc.sh`) und macht
+Bilder an den Stellen darin. Die Befehle stehen in `sys/ren_dc.cpp`.
+
+## Aufbau
+
+| Datei | Inhalt |
+|---|---|
+| `tools/rendata/` | Konverter: `mix` Archive, `w3d` Modelle, `persist` gespeicherte Objekte, `level` Karte, `ways` Wege der Bots, `figures` Figuren, `rules` Regeln, `sounds` Klänge |
+| `sys/ren_game`, `ren_bots`, `ren_world` | Spiel, Bots, Kollision; laufen auch auf dem PC |
+| `sys/ren_draw`, `ren_view`, `ren_sound`, `ren_dc` | Bild, Anzeigen, Ton, Programm für die Dreamcast |
+
+(c) 2026 Pascal Papara. GPL v3 oder später. Command & Conquer und Renegade sind Marken
+von Electronic Arts; dieses Projekt steht in keiner Verbindung dazu.

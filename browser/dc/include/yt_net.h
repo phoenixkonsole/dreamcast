@@ -24,6 +24,10 @@ struct yt_get {
 	void *ud;
 	int64_t left;                   /* of the file */
 	char error[96];
+	bool ranged;
+	bool any;                       /* any server: also http, by the name of a browser */
+	bool final;                     /* to ask again would not help */
+	int64_t total;                  /* of the file, 0: not known */
 };
 
 extern const char *yt_test;             /* folder with search.json, player.json, thumb.jpg; or NULL */
@@ -98,5 +102,9 @@ bool yt_track_parse(struct yt_track *t, const uint8_t *data, size_t size, uint32
 void yt_track_free(struct yt_track *t);
 bool yt_piece_parse(const struct yt_track *t, struct yt_piece *p);      /* false: broken */
 void yt_piece_free(struct yt_piece *p);
+
+/* the content of the first box of a type; NULL if it is missing or cut */
+const uint8_t *yt_box(const uint8_t *p, const uint8_t *end, const char *type, const uint8_t **stop);
+bool yt_codec(struct yt_track *t, const uint8_t *p, const uint8_t *end);      /* from an stsd: t->extra */
 
 #endif

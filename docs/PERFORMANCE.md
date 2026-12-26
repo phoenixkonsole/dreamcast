@@ -793,6 +793,28 @@ solange das Licht auf sie fällt. Die Messung stammt aus Flycast; die Zeit,
 die der Grafikchip einer echten Konsole für den zweiten Durchgang braucht,
 ist darin nicht enthalten.
 
+### Relief auf Figuren
+
+Figuren bis 200 Einheiten Entfernung zeigen das Relief im Licht ihrer stärksten
+Lampe (`LightFigure`, `NoteFigure` und `DrawFigures`). Der erste Durchgang lässt
+dieses Licht weg und merkt sich die fertigen Ecken, der zweite schickt sie mit
+Normal-Map und Licht. Mehr als 1536 Ecken pro Bild gibt es nicht, danach folgt
+die Beleuchtung wie bisher ohne Relief.
+
+| Stelle (Flycast), CPU-Zeit fürs Zeichnen | ohne | mit Relief |
+|---|---:|---:|
+| `demo_mc_underground`, zwei Zombies vor dem Regal | 10,1 ms | 12,9 ms |
+| `demo_mars_city2`, große Halle, niemand nah | 22,7 ms | 22,7 ms |
+| TDM `training_mission`, eine beleuchtete Wache | 22,6 ms | 25,3 ms |
+
+Der Konverter speichert dafür je Ecke die Richtung der Textur. An den Nähten
+gespiegelter Texturen verdoppelt er Ecken; `models.dcw` wächst um 6 % (Demo) oder
+10 % (`training_mission`). Hände und Waffen des Spielers bleiben ohne Relief:
+So nah sieht man die ungefilterten Texel. Wo sich die Richtung des Lichts
+innerhalb eines Dreiecks zu weit dreht, läuft das Relief aus, denn der PVR kann
+sie nur in Grenzen verlaufen lassen. `r_dcFigureBump 0` schaltet alles ab. Die
+Zeit des Grafikchips einer echten Konsole ist nicht enthalten.
+
 ## HUD
 
 Das HUD wird höchstens alle 100 ms neu berechnet (`HudHook` in
@@ -1075,3 +1097,194 @@ jedem Bild neu gesetzt: 10,5 → 1,8 ms, das ganze Bild 38 → 24 ms.
 
 Der Rest der Fensterszene sind rund 13 ms Spiellogik für die Figuren und
 ihre Animationen und 6 ms für kleine Gegenstände.
+
+## Einschusslöcher, Blut und Brandflecken
+
+Die Engine schneidet solche Flecken aus den Dreiecken der Karte aus. Die liegen
+hier im Videospeicher, deshalb macht das `dc_world.cpp` selbst (`MakeDecal`):
+aus den Blöcken der Räume, den Türen und den Modellen, die der Fleck berührt.
+Platz ist für 64 Flecken mit zusammen 1536 Ecken (36 KB), danach verschwindet
+der älteste. Ein Fleck an derselben Stelle ersetzt den vorigen.
+
+Gemessen in Flycast am Regal in `demo_mc_underground`:
+
+- Ein Einschuss kostet einmalig 0,2–0,8 ms, ein Blutspritzer 2–5 ms. Pro Bild
+  entsteht mindestens einer und höchstens so viele, wie in 1,5 ms passen, eine
+  Schrotladung verteilt sich also auf mehrere Bilder.
+- Nach einer Salve mit dem Maschinengewehr dauert das Zeichnen 12,8 ms, mit
+  `g_decals 0` sind es 12,7 ms, während des Feuerns rund 4 ms mehr.
+- Brandflecken haben erst mit einer neu erzeugten Disc ihren schwarzen Rand,
+  vorher zeigen sie nur das Glühen.
+
+## Fallende Körper und Patronenhülsen
+
+Starb ein Zombie, lief das Spiel mehrere Sekunden lang mit rund 8 Bildern pro
+Sekunde. Ein Schritt der Gelenkphysik dauerte 20 ms, ein Spielschritt ist aber
+nur 16 ms lang: Das Spiel fiel zurück, holte immer mehr Schritte pro Bild nach
+und kam nicht mehr heraus. Bei Dauerfeuer kamen 14 Patronenhülsen mit
+zusammen 6 ms pro Schritt dazu.
+
+- Ein fallender Körper rechnet höchstens jeden zweiten Schritt, mit doppelter
+  Schrittweite, und pro Schritt nur einer (`DC_LateStep` in `Physics_AF.cpp`).
+  Hinkt das Spiel hinterher, einer pro Bild. Kein Schritt ist länger als 48 ms:
+  Viele Körper zugleich fallen dann langsamer, statt das Spiel aufzuhalten.
+  Gebundene Körper behalten ihren Takt. Hülsen rechnen ebenso seltener
+  (`dcRates::lateStep`).
+- Höchstens zwei statt drei Berührungspunkte je Körperteil und Fläche, und
+  Gliedmaßen stoßen nicht mehr aneinander (`af_skipSelfCollision 1`). Sie
+  können sich beim Liegen also leicht durchdringen.
+- In Doom bleiben höchstens acht Hülsen, die älteste macht Platz.
+- Gelenkphysik, Drehungen, Kontakte und der Gleichungslöser werden mit `-O2`
+  übersetzt.
+
+Flycast, schlechtester Abschnitt von 60 Bildern, Zeit pro Bild:
+
+| Szene | vorher | jetzt |
+|---|---|---|
+| Zombie am Regal, Pistole | 123 ms | 35 ms |
+| Zombie am Regal, Maschinengewehr | 114–121 ms | 35 ms |
+| Zombie am Regal, Schrotflinte | nicht gemessen | 41 ms |
+| The Dark Mod, zwei Wachen zugleich | rund 150 ms (nur Halbierung der Schritte) | 62 ms |
+
+In The Dark Mod braucht der Gleichungslöser (`Lcp.cpp`) bei liegenden Körpern
+noch bis zu 17 ms pro Schritt, das ist der nächste Ansatz.
+
+## Bewegte Materialien
+
+Bedingungen, Farben und Texturmatrizen werden einmal pro Bild, Material und
+Gegenstand ausgewertet, und nur für Materialien, die der Konverter markiert hat
+(796 von 1845 in der Demo). An sechs Orten in `demo_mc_underground` und zwei in
+`demo_mars_city1` ist das Zeichnen bis auf Messrauschen gleich schnell wie
+vorher, zum Beispiel 14,9 und 15,1 ms.
+
+## Himmel, Wunden und Lichtflecken
+
+- Der Himmel besteht aus höchstens sechs Würfelseiten, nur die im Blick werden
+  geladen und gezeichnet. Im Kontrollraum der Landung (`demo_mars_city1`) dauert
+  ein Bild wie vorher 31–36 ms, das Zeichnen 23–28 ms.
+- Wunden rechnen ihre Dreiecke noch einmal mit den Gelenken. Nur die getroffene
+  Seite des Körpers bekommt sie, Eckpunkte werden nur einmal umgerechnet: Acht
+  Wunden der Schrotflinte aus der Nähe kosten 2–4 ms statt 7 ms im ersten
+  Entwurf, eine der Pistole rund 1 ms.
+- Ein Lichtfleck sind 14 Dreiecke, von hinten keines.
+
+## Nebel, bewegte Lampen, Anzeigen auf Waffen
+
+- Ohne Nebel im Blick ist kein Unterschied messbar (Zeichnen 9,8 ms). Im Nebel rechnet jeder Eckpunkt seine
+  Dichte, die Farbe kommt als zweite Farbe mit demselben Dreieck auf den PVR,
+  also ohne zusätzlichen Durchgang. Über der Grube in `demo_mc_underground`
+  dauert das Zeichnen im Mittel 10,9 statt 10,6 ms, das Bild unverändert
+  17,3 ms. Der Hafen in „No Honour Among Thieves“ (The Dark Mod, 26.000
+  Dreiecke, fast alles im Nebel) braucht mit Nebel 3–4 ms mehr.
+- Der Konverter teilt Flächen dort, wo der Nebel beginnt. Die Karten wachsen
+  dadurch um weniger als 1 %.
+- Eine Lampe aus nächster Nähe an Wand, Regal und Figuren kostet rund 3,7 ms
+  (275 Dreiecke).
+
+## Berserk und Doppelsicht
+
+Die Sicht wird in eine Textur von 640 × 480 gezeichnet (512 × 480 oder
+512 × 256, wenn der Videospeicher knapp ist) und von dort auf den Schirm.
+Doppelsicht braucht eine, Berserk zwei davon (je 600, 480 oder 256 KB), weil er
+das vorige Bild untermischt. Eine Sekunde nach dem Effekt sind sie wieder frei,
+bei Speichermangel sofort. Die Messung ist noch mit 512 × 480:
+
+| Szene (Flycast) | ohne | mit Effekt |
+|---|---|---|
+| Regal mit zwei Zombies, Berserk oder Doppelsicht | 17,3 ms | 18,7–18,8 ms |
+| Halle in `demo_mars_city2`, Berserk | 25–28 ms | 31–34 ms |
+
+Die Konsole zeichnet dabei zwei Szenen je Bild nacheinander. Wie lange ihr
+Grafikchip dafür braucht, zeigt Flycast nicht. Die Texturen haben 16 Bit: Flycast
+schneidet Farben ab, die Konsole rastert. Der Ausgleich liegt in der Mitte, in
+Flycast bleibt das Bild daher etwas dunkler.
+
+## Hitzeflimmern
+
+Heiße Luft und Druckwellen verbiegen auf dem PC das fertige Bild mit einer
+Normal-Map. Hier geht das Bild wie bei Berserk erst in eine Textur (640 x 480,
+600 KB), und die betroffenen Stellen werden daraus versetzt noch einmal
+gezeichnet: heiße Luft als Gitter aus 5 x 5 Feldern mit Wellen, Druckwellen als Ring
+aus 160 Dreiecken mit dem Verlauf von `vpring2` mal `vpring1_alpha`. Gemessen in
+Flycast, nicht auf einer echten Konsole:
+
+| Stelle | ohne | mit |
+| --- | --- | --- |
+| Regal mit zwei Zombies, Druckwelle | 18,9 ms | 21–22 ms |
+| The Dark Mod, Trainingsmission, Druckwelle | 17,6 ms | 21,7–22,2 ms |
+
+Das kostet nur, solange etwas zu sehen ist. Schwache Verzerrung (Dampf, Fackeln)
+bleibt weg: Flycast speichert das Zwischenbild nach jeder Schicht mit 16 Bit,
+dunkle Stellen werden dabei stufig und grünlich. Bei einer kurzen Druckwelle
+fällt das nicht auf, bei Dampf schon. Weg bleibt auch, was eine Wand verdeckt,
+und alles, wenn der Videospeicher für die Textur nicht reicht. Figuren
+und Gegenstände vor der heißen Luft werden mit verbogen.
+
+## Wasser
+
+Auf dem PC verbiegt Wasser das Bild dahinter. Der Weg über eine Textur wie bei den
+Druckwellen kostete in der Gasse der Trainingsmission rund 4 ms und machte sie in
+Flycast stufig und grünlich. Stattdessen bewegen sich die Ecken von Wänden und
+Boden unter der Oberfläche selbst, je tiefer, desto mehr, höchstens 3 Einheiten
+und nur bis 800 Einheiten Entfernung. Gegenstände und Figuren im Wasser stehen
+still, unter Wasser ist der Effekt aus.
+
+| Stelle (Flycast) | ohne | mit |
+| --- | --- | --- |
+| The Dark Mod, Kanal der Trainingsmission, Zeichnen | 33–34 ms | 35–36 ms |
+
+Ohne Wasser im Bild kostet es nichts.
+
+## Lange Bilder finden
+
+Der Mess-Build (`OPT="-Os -DDC_FRAMESTATS"`) meldet jedes Bild über 55 ms als
+`[SLOW]`: Spielschritte, Zeichnen, Lesezeit und die geöffneten Dateien und
+Deklarationen. Seine eigenen Ausgaben kosten alle 60 Bilder 60–175 ms, für Filme
+und Eindrücke taugt nur der normale Build.
+
+- Beim Lesen aus pk4-Dateien entfällt die Prüfsumme, die niemand auswertet
+  (3 % der Zeit in einem Kampf). Bis zum Spiel im Untergrund: 18,7 statt 22,6 s.
+- Flycast ohne Grafikkarte lässt Bilder aus: Von rund 30 Bildern pro Sekunde kamen
+  in Aufnahmen 11–23 an. `rend.ThreadedRendering=no` zeichnet jedes, läuft dann
+  aber langsamer als in Echtzeit.
+
+## Deklarationen im Spielverlauf nachlesen
+
+Die Engine behält von Materialien, Sounds, Partikeln und Objekten nur die Stelle im
+Quelltext und liest ihn, wenn sie ihn braucht. Aus dem pk4 hieß das: Datei öffnen
+und alles vor der Stelle entpacken, bei `weapons.mtr` bis zu 80 KB für 300 Byte.
+
+Der Creator legt diese Dateien ein zweites Mal ungepackt unter `dctext/` ab (Demo
+5,8 MB, The Dark Mod 7,1 MB). Zum Start liest die Engine weiter das gepackte
+Archiv, das sind nur etwa 0,7 MB. Eine Kopie mit anderer Länge wird nicht benutzt.
+
+`demo_mc_underground`, Mess-Build in Flycast, gleiche Szene nebeneinander:
+
+| | pk4 | `dctext/` |
+|---|---|---|
+| Wechsel des Kartenteils (`setviewpos` in einen anderen Teil) | 4.380 ms | 2.982 ms |
+| dabei von der Disc | 6.641 KB | 3.343 KB |
+| Pistole zum ersten Mal ziehen | 94 ms | 59 ms |
+| dabei von der Disc | 428 KB | 279 KB |
+| Schrotflinte zum ersten Mal ziehen | 79 ms | unter 55 ms |
+
+In der Trainingsmission von The Dark Mod änderte sich in 30 s nichts Messbares.
+Auf echter Hardware dürfte der Gewinn größer sein, weil Flycast die gelesenen
+Mengen kaum berechnet (keine Messung).
+
+## Taschenlampe und Figuren im Licht
+
+`idWeapon::AlertMonsters` prüfte in jedem Spielschritt mit zwei Strahlen, ob das Licht
+ein Monster weckt. Trifft ein Strahl die Hülle einer Figur, wird sie dafür komplett
+verformt (`SkinModelTrace`, 8 % der Zeit). Jetzt ist es ein Strahl in jedem vierten
+Schritt, abwechselnd durch die Mitte und daneben.
+
+`demo_mc_underground`, ein Zombie schlägt auf den Spieler ein, Taschenlampe an, Mittel
+über je 60 Bilder, Mess-Build in Flycast:
+
+| | vorher | nachher |
+|---|---|---|
+| Zeit pro Bild | 37–51 ms | 28–33 ms |
+
+Danach kosten auf der Spielseite die Kollisionsabfragen der Bewegung am meisten
+(`TranslateTrm…`, zusammen rund 12 %).

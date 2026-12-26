@@ -217,6 +217,15 @@ screenBlob_t *idPlayerView::GetScreenBlob() {
 	return oldest;
 }
 
+#ifdef ID_DREAMCAST_PORT
+void DC_Rumble( float strength );		// dc_input.cpp
+#ifdef DC_HOST_ANALYSIS
+static void DC_ShowView( float, float, unsigned, bool ) {}
+#else
+void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk );	// dc_world.cpp
+#endif
+#endif
+
 /*
 ==============
 idPlayerView::DamageImpulse
@@ -226,6 +235,9 @@ which will determine the head kick direction
 ==============
 */
 void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef ) {
+#ifdef ID_DREAMCAST_PORT
+	DC_Rumble( 0.8f );
+#endif
 	//
 	// double vision effect
 	//
@@ -361,6 +373,9 @@ void idPlayerView::WeaponFireFeedback( const idDict *weaponDef ) {
 	int		recoilTime;
 
 	recoilTime = weaponDef->GetInt( "recoilTime" );
+#ifdef ID_DREAMCAST_PORT
+	DC_Rumble( recoilTime ? idMath::ClampFloat( 0.3f, 1.0f, recoilTime * ( 1.0f / 300.0f ) ) : 0.3f );
+#endif
 	// don't shorten a damage kick in progress
 	if ( recoilTime && kickFinishTime < gameLocal.time ) {
 		idAngles angles;
@@ -648,6 +663,10 @@ void idPlayerView::DoubleVision( idUserInterface *hud, const renderView_t *view,
 	float shift = scale * sin( sqrt( (float)offset ) * g_dvFrequency.GetFloat() );
 	shift = fabs( shift );
 
+#ifdef ID_DREAMCAST_PORT
+	SingleView( hud, view, false );
+	DC_ShowView( shift, shift, 0xffffff, false );
+#else
 	// if double vision, render to a texture
 	renderSystem->CropRenderSize( SCREEN_WIDTH, SCREEN_HEIGHT, true );
 
@@ -663,6 +682,7 @@ void idPlayerView::DoubleVision( idUserInterface *hud, const renderView_t *view,
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, shift, 1-shift, 1, 0, dvMaterial );
 	renderSystem->SetColor4( color.x, color.y, color.z, 0.5f );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 1, 1-shift, shift, dvMaterial );
+#endif
 
 	// Do not post-process the HUD - JC Denton
 	// Bloom related - added by Dram
@@ -804,7 +824,11 @@ void idPlayerView::RenderPlayerView( idUserInterface *hud )
 
 	// Dreamcast port: the blur under water and the bloom of the original draw
 	// the view into a texture first
-	SingleView( hud, view, false );
+	if ( gameLocal.time < dvFinishTime && !g_skipViewEffects.GetBool() ) {
+		DoubleVision( hud, view, dvFinishTime - gameLocal.time );
+	} else {
+		SingleView( hud, view, false );
+	}
 	ScreenFade();
 
 	player->DrawHUD(hud);

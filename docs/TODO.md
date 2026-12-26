@@ -12,8 +12,8 @@ Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
 |---|---|---|---|
 | Offline berechnete Beleuchtung | Hoch | 🔴 | Prototyp: Vertex-Licht in den Testräumen (DCA3). Echte Karten: Vertex-Licht mit Schatten (`convert.py render`). Flackernde und schaltbare Lampen als eigene Ebenen. Fehlt: Normal-Maps einbeziehen |
 | Sichtbarkeitsberechnung mittels PVS | Hoch | 🔴 | Prototyp: Raumsichtbarkeit (DCP3) im Viewer. Echte Karten: Portale zur Laufzeit. Fehlt: vorberechnetes PVS, Nutzung auch für KI und Entity-Updates |
-| LOD für Modelle und Geometrie | Hoch | 🔴 | Prototyp: Geometrie-LOD für rechteckige Flächen und Textur-LOD für Portalräume. Fehlt: LOD für MD5-/LWO-Modelle, Übergänge ohne Springen |
-| Komprimierte Skelettanimationen | Hoch | 🔴 | Prototyp: adaptive, zeitversetzte Posenraten. Fehlt: quantisiertes MD5-Animationsformat. Demo-Karte 1 lädt 18,6 MB Animationen, Ziel unter 2 MB pro Segment |
+| LOD für Modelle und Geometrie | Hoch | 🟠 | Figuren haben zwei gröbere Fassungen (`skinlod.py`), eingerechnete Dekoration eine. Fehlt: einzelne statische Modelle (LWO) |
+| Komprimierte Skelettanimationen | Hoch | ✅ | 16 Bit je Komponente (`.md5anim.dca`), Bilddaten in einem Zwischenspeicher mit fester Größe |
 | ADPCM-Audio über AICA | Hoch | ✅ | Konverter (`convert.py sounds`), Backend mit 28 Stimmen und 6 Streams, Menümusik. Fehlt: Hall über den DSP, Test auf echter Hardware |
 | Speicherpools gegen Fragmentierung | Mittel | 🟠 | Teilweise: blockweise Skriptanweisungen, malloc statt idHeap. Beim Laden gemessen: unter 1 % des Heaps in Löchern. Offen für Segmentwechsel: Pool pro Segment, der beim Segmentwechsel komplett freigegeben wird |
 | DMA-Streaming vom GD-ROM | Mittel | 🟠 | Teilweise: KOS-Lesethread mit Vorhersage für VQ-Panels. Fehlt: DMA-Lesen direkt in Zielpuffer, Segmentdaten im Hintergrund |
@@ -25,7 +25,7 @@ Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
 Belegt sind: Karten geteilt, Karten gekürzt, Texturen kleiner, Bild heller.
 Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
 
-- 🔴 Karten teilen: siehe Segmente unter „Speicher“
+- [x] Karten teilen: siehe Segmente unter „Speicher“
 - 🟠 Karten kürzen: Konverter-Liste pro Karte mit Areas, die entfallen
   (Nebenräume ohne Spielinhalt), inklusive ihrer Entities
 - 🟠 Bild heller: Helligkeitsfaktor und Mindestumgebungslicht beim
@@ -33,23 +33,10 @@ Details in [ARCHITEKTUR.md](ARCHITEKTUR.md#4a-tricks-der-xbox-fassung).
 - 🟢 Texturen kleiner: bereits über VQ und Fernstufen, Obergrenze pro
   Karte im Konverter einstellbar machen
 
-## Speicher (Blocker für die erste Karte)
+## Speicher
 
-Der Heap reicht in Flycast bis 16 MB und fasst ~8,5 MB. Nach dem Start sind
-6,3 MB belegt. Mit Kartensegmenten lädt `demo_mars_city1` in Flycast
-Render-Welt, `.map` (0,27 MB) und Kollision (0,64 MB, mit Materialien
-+1,15 MB, dann 8,2 MB belegt) und scheitert an den KI-Daten (`.aas48`,
-1,9 MB Text). Auf dem Host braucht das Startsegment in der Spitze 33 MB:
-
-| Posten (Host, Startsegment `mars_city1`) | MB |
-|---|---|
-| MD5-Animationen (`idMD5Anim::LoadAnim`) | 10,6 |
-| Render-Modelle (Indizes, Vertices, MD5-Meshes) | 2,9 |
-| GUI-Fenster | 1,6 |
-| Entity-Objekte (`idClass`), davon Animationszustände 0,58 | 1,25 |
-| Bildbeschreibungen (`idImage`) | 1,2 |
-| KI-Erreichbarkeiten | 0,56 |
-Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
+Alle drei Demo-Karten laufen in Teilen, siehe „Übergänge zwischen Segmenten“.
+Die Messwerte der erledigten Punkte sind der Stand, als sie entstanden.
 
 - [x] Grundbedarf nach dem Start 8,7 → 6,3 MB (Flycast)
   - [x] Skript-VM 2,9 → 2,3 MB: Anweisungen mit 16-Bit-Slots statt Zeigern
@@ -123,8 +110,8 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Laden nur wenig Heap frei. Weitere Kandidaten: Namen und Objekte der
   Deklarationen (~1,3 MB), Variablen der Skripte (~0,55 MB).
 - 🟠 Wechsel auf echter Hardware messen: Texte der Deklarationen werden einzeln
-  nachgelesen, das kostet auf einem echten Laufwerk viele Kopfbewegungen.
-  Abhilfe: die Texte je Karte gesammelt ablegen.
+  nachgelesen, seit `dctext/` ohne Entpacken und mit 4 KB je Text. Bleiben die
+  Kopfbewegungen zu teuer: die Texte je Karte gesammelt ablegen.
 - [x] KI-Daten binär (`<datei>.aas48.dcb`, gestreamt über 16 KB) und pro
   Segment nur mit den Erreichbarkeiten innerhalb des Segments
   (`mars_city1`: 3.509 statt 10.985). Text- und Binärlader ergeben auf
@@ -172,11 +159,6 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
 - [x] Skript-Threads mit wachsendem Stack (1,5 KB Start statt fest 12 KB;
   alle 38 Demo-Karten brauchen höchstens 1,3 KB). Jeder NPC hat drei
   Animations-Threads.
-- 🔴 `demo_mars_city1` (Startsegment) spawnt in Flycast weiterhin nur
-  ~50 von 437 Entities (10,7 MB belegt nach 50). Die Grundlast nach dem
-  Start (6,4 MB) plus Karte bis KI-Daten (9,2 MB) lässt zu wenig für die
-  Entities: allein die ersten 50 brauchen 1,5 MB, ein NPC beim ersten
-  Laden 250–570 KB (MD5-Mesh mit Gewichten, Deform-Info, Skript-Objekte).
 - [x] Segmente nach Entity-Kosten (Kostenmodell aus den Entity-Defs,
   pro Segment im Median 12 % genau): `mars_city1` 23 Segmente, das
   Startsegment hat 216 statt 437 Entities. Es ist eine einzige Portal-Area
@@ -274,19 +256,15 @@ Eine Karte braucht auf dem PC 69 MB Spitze (Analyse-Build).
   Animations-Cache beim Spielen teilt. Vorher verdrängten sich die
   Animationen der Zwischensequenz gegenseitig, und die Hauptschleife stand.
 - [x] **Die Karte wird gezeichnet** (`dc/sys/dc_world.cpp`), siehe Grafik
-- 🔴 Reserve schaffen für Waffen, GUIs und
-  Figuren im Spielverlauf. Größte Posten (Host): Skript 2,4 MB
-  (Anweisungen 0,8, Variablendefinitionen 0,54), Decls 1,2, KI-Daten 0,85,
-  Kollision 0,8, GUIs 0,5, pk4-Index 0,43,
-  BSP-Knoten der Render-Welt 0,27
+- 🟠 Mehr Reserve für Waffen, GUIs und Figuren im Spielverlauf
+- [x] Deklarationen liegen ein zweites Mal ungepackt auf der Disc (`dctext/`,
+  `lean.texts`): Waffe ziehen 94 → 59 ms, Wechsel des Kartenteils 4,4 → 3,0 s,
+  siehe [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Rest beim ersten Ziehen einer Waffe: Animation und Geschoss vorher lesen
 - 🟠 Ruckler beim Nachladen (Waffe aufnehmen, erstes Zeichnen einer Figur)
   auf der Dreamcast messen
-- 🔴 Segmentübergänge (Laden, Entity-Zustand sichern, Zurückgehen). Bis
-  dahin hält die Spielfigur am Rand des geladenen Segments an, wo der Boden
-  der Kollision endet (`idPlayer::Move`); vorher fiel sie aus der Welt.
 - 🟠 Engine-seitige Modelle nur mit Bounds und Gelenken (~6 MB), Geometrie im PVR-Pfad
 - 🟠 Bildbeschreibungen (`idImage`, 2,4 MB) schlanker
-- 🟠 AAS als Binärformat (1,7 MB Text)
 - 🟢 ~8 % der Kollisionsteile ohne Area der nächsten Area zuordnen
 
 ## Ladezeit
@@ -326,9 +304,34 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   selbst aus (Farben, Bedingungen, Scrollen), `DrawPicture` gibt jedes Bild
   sofort an den PVR. Schriften mit 4 Bit pro Pixel, 32 KB pro Seite.
 - 🟠 GUIs: Stufen mit Alpha-Maske verlieren die Form der Maske (nur ihre
-  Stärke bleibt), Videos fehlen, Anzeigen auf Waffen fehlen
-- 🟠 Effekte über das ganze Bild (Berserk, Doppelsicht, Hitzeflimmern)
-- 🔴 Himmel, Partikel, Decals, Sprites und Strahlen
+  Stärke bleibt), Videos fehlen
+- [x] Effekte über das ganze Bild: Berserk, Doppelsicht nach Treffern und die
+  Bilder der Visionen (`ShowView`, `DrawBefore`, `TintScreen`). Die Sicht geht
+  dafür erst in eine Textur. Statt in Grau und dann Rot färbt die Vision nur
+- [x] Druckwellen und starke Verzerrungen der Partikel (`NoteHaze`, `DrawHaze`,
+  abschaltbar mit `r_dcHaze 0`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
+- [x] Wasser: was darunter liegt, schwankt (`NoteWater`, `Sway`, abschaltbar mit
+  `r_dcWater 0`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Verzerrung auf Flächen und Modellen: Glasscheiben, Wasserfälle, die
+  `vp1`-Flächen der Karten, unsichtbare Marines, das Geschoss der BFG
+- 🟠 The Dark Mod: Unschärfe unter Wasser
+- [x] Einschusslöcher, Blut und Brandflecken auf Wänden, Böden und Türen
+  (`DC_AddDecal`, `MakeDecals`), höchstens 64 gleichzeitig. Messung in
+  [PERFORMANCE.md](PERFORMANCE.md)
+- [x] Himmel (`DrawSky`, `DrawSkyRoom`): Würfelbilder, und in The Dark Mod der
+  Raum mit Sternen, Mond und Wolken hinter `portal_sky`. `wobblesky` steht still
+- [x] Strahlen und Sprites (`_BEAM`, `_SPRITE`; `DrawBeam`). Die Demo-Karten
+  haben keine, geprüft mit dem Befehl `spawn`
+- [x] Wunden auf Figuren (`MakeWounds`, `DrawWound`): höchstens 32, davon 8 je
+  Figur, nur auf der getroffenen Seite. Gespeicherte Spiele behalten sie nicht
+- [x] Lichtflecken um Lampen (`deform flare`, `DrawFlare`)
+- [x] Zweite Fassung eines Materials für `parm7`, zum Beispiel zerstörte Lampen
+- 🟢 Bewegte Materialien auf Karte und Gegenständen: Bedingung, Farbe und
+  Texturmatrix einer Stufe wertet das Spiel wie am PC aus (`Animate` in
+  `dc_world.cpp`), ebenso `deform sprite` und `deform tube`. Damit stimmt das
+  Mündungsfeuer. Streifen ab 12 Einzelbildern legt der Konverter als Raster von
+  4 × 4 Bildern ab. Braucht ein neu erstelltes Image. Es bleibt bei höchstens
+  zwei Stufen je Material.
 - [x] Taschenlampe und Mündungsfeuer beleuchten Welt und Figuren
   (`r_dcWorldLight`), Echtzeitschatten der Figuren mit Modifier Volumes
   (`r_shadows`). Messung in [PERFORMANCE.md](PERFORMANCE.md)
@@ -341,7 +344,10 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   im Licht des stärksten Geschosses (`FlushRelief`, `r_dcBump`). Messung in
   [PERFORMANCE.md](PERFORMANCE.md). Offen ist die Bestätigung auf einer
   echten Konsole.
-- 🟠 Relief auf Figuren und Gittern
+- 🟡 Relief auf nahen Figuren im Licht ihrer stärksten Lampe (`DrawFigures`,
+  `r_dcFigureBump`). Messung in `docs/PERFORMANCE.md`, auf der Konsole steht
+  sie noch aus
+- 🟠 Relief auf Gittern
 - 🟠 Schatten im Licht der Taschenlampe: versucht und nicht übernommen. Die
   Schattenkörper der Figuren und Kisten gingen, vom Licht weg verlängert, in
   `PVR_LIST_TR_MOD`, die Dreiecke von `DrawLit` waren dafür markiert. In
@@ -356,15 +362,26 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - 🟡 Vertex-Puffer des PVR: Volle Szenen brauchten bis zu 1,6 MB bei 640 KB
   pro Bild. Jetzt sind es höchstens 698 von 712 KB, mit fester Grenze (siehe
   `PERFORMANCE.md`). Offen ist die Bestätigung auf einer echten Konsole.
+  Erster Bericht von einer Konsole mit GDEMU (vermutlich v1.4): Absturz in der
+  ersten Zwischensequenz. Nachgemessen: v1.4 schickt bei der Landung des
+  Shuttles mindestens 1,2 MB, reserviert waren 512 KB; heute sind es dort
+  höchstens 568 von 712 KB. Wahrscheinliche Ursache, noch nicht bestätigt
+- [x] Absturz-Bildschirm für die Suche auf echter Hardware, siehe
+  [CRASH.md](CRASH.md); Protokolldatei `doom3dc-log.txt` des Creators
 - [x] Flackernde, schaltbare und zerstörbare Lampen der Karte ändern ihr Licht
   auch auf Wänden und Gegenständen, siehe [PERFORMANCE.md](PERFORMANCE.md)
-- 🟠 Lampen an beweglichen Dingen: ihr Licht auf der Karte bleibt am
-  Startplatz. In The Dark Mod fehlt es bei Lampen, die erst das Spiel an ein
-  Objekt hängt (`def_attach`)
-- 🔴 Materialanimationen (Scrollen, Tabellen, bedingte Stufen)
+- [x] Lampen an beweglichen Dingen (`dcMoved` in `idLight`): Sobald eine Lampe
+  ihren Platz aus der Karte verlässt, leuchtet sie wie ein Geschoss auf die
+  Umgebung, und ihr eingerechnetes Licht geht aus. Lampen, die erst das Spiel
+  erzeugt (Laternen der Wachen, `def_attach`), leuchten immer so. Höchstens
+  vier solche Lichter gleichzeitig
 - 🟠 Aufwand auf echter Hardware messen; LOD und Strips für statische
   Modelle (liegen als einzelne Dreiecke vor)
-- 🟠 Nebel
+- [x] Nebel (`FindFogs`, `FogCorners`): Dichte und Übergang wie am PC, aber je
+  Eckpunkt. Der Konverter teilt Flächen an der Oberkante des Nebels. Eine Fläche
+  bekommt nur den dichtesten Nebel, wenn mehrere sie treffen
+- 🟠 `blendLight` (`fogs/real_fog…` in The Dark Mod, `fogs/glare` in Doom)
+- [x] Munitionsanzeige auf Waffen (`DrawSkinGui`)
 - 🟢 Videotexturen (RoQ) im Level, derzeit stillgelegt
 
 - [x] Hände und Waffen des Spielers (`d3dc/viewmodels.py`): Texturen bis
@@ -378,16 +395,20 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 ## Spiel
 
+- [x] Kampf im Licht der Taschenlampe: 20–27 → 30–35 FPS mit einem Zombie direkt
+  vor dem Spieler, siehe [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Kämpfe: Kollisionsabfragen der Bewegung (rund 12 %) und Zeichnen naher
+  Figuren (`DrawSkinChunk`, 12 %)
 - [x] Spiellogik beschleunigt: Posen und Blickrichtung nur einmal pro Bild,
   siehe [PERFORMANCE.md](PERFORMANCE.md)
 - 🟠 The Dark Mod: Räume mit vielen Figuren (sieben Gäste: rund 33 FPS, vorher 17)
-- 🔴 Spiellogik mit 30 Hz, Gegner-KI, Waffen auf echten Karten
+- [x] Gegner-KI und Waffen auf echten Karten
 - [x] Controller (`dc/sys/dc_input.cpp`), Belegung über `bind JOY_…`,
   Pausenmenü auf Start, „New Game“ startet die erste konvertierte Karte
 - [x] Tastatur und Maus, abschaltbar, Mausgeschwindigkeit einstellbar
 - [x] Einstellungen (Blick umkehren, Tastatur und Maus, Mausgeschwindigkeit)
   auf der VMU (`dc/sys/dc_vmu.cpp`)
-- 🟠 Rumble-Pack
+- [x] Rumble-Pack (`DC_Rumble`): Schüsse und Treffer, abschaltbar im Pausenmenü
 - 🟠 Interaktive Konsole
 - [x] PDA mit dem Stick bedienbar
 - 🟠 Interaktive Bildschirme im Level im Spielverlauf testen

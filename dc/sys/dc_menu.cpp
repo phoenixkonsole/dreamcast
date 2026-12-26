@@ -8,6 +8,7 @@
 #include "dc_world.h"
 #include "dc_vmu.h"
 #include "dc_input.h"
+#include "dc_crash.h"
 #include <arch/arch.h>
 #include <cstring>
 #include <cmath>
@@ -292,10 +293,11 @@ void pcDraw() {
 namespace {
 int pauseItem;
 #ifdef DC_TDM
-enum { P_CONTINUE, P_OBJECTIVES, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RESTART, P_MENU, pauseItems };
+enum { P_CONTINUE, P_OBJECTIVES, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
 #else
-enum { P_CONTINUE, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RESTART, P_MENU, pauseItems };
+enum { P_CONTINUE, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
 #endif
+const int pauseStep = pauseItems > 10 ? 30 : 34;
 int pauseControls;     // 1 controller, 2 keyboard and mouse
 int saving;            // frames since SAVE GAME, 0: not saving
 const char *question;  // LOAD GAME: what is on the card
@@ -336,6 +338,7 @@ void pauseInput(unsigned buttons) {
         else if (pauseItem == P_INVERT) DC_ToggleInvertLook(true);
         else if (pauseItem == P_KEYS) DC_ToggleKeyboardMouse(true);
         else if (pauseItem == P_SPEED) DC_MouseSpeed(true);
+        else if (pauseItem == P_RUMBLE) DC_ToggleRumble(true);
         else {
             DC_SetPaused(false);
 #ifdef DC_TDM
@@ -363,7 +366,7 @@ void pauseDraw() {
         textZ = 3;
         return;
     }
-    rect(150,44,340,58+34*pauseItems,0xff101924,back);
+    rect(150,44,340,58+pauseStep*pauseItems,0xff101924,back);
     rect(150,44,340,3,0xff9eddf8,front);
     textZ = top;
 #ifdef DC_TDM
@@ -399,11 +402,12 @@ void pauseDraw() {
 #endif
             "SAVE GAME", "LOAD GAME", "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
             DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF", speed,
+            DC_ToggleRumble(false) ? "JUMP PACK  ON" : "JUMP PACK  OFF",
             "RESTART MAP", "MAIN MENU"};
         text(170,60,3,"PAUSE",0xff9eddf8);
         for (int i=0; i<pauseItems; ++i) {
-            if (i == pauseItem) rect(160,94+i*34,320,30,0xff345a71,front);
-            text(176,102+i*34,2,labels[i],i == pauseItem ? white : muted);
+            if (i == pauseItem) rect(160,94+i*pauseStep,320,30,0xff345a71,front);
+            text(176,102+i*pauseStep,2,labels[i],i == pauseItem ? white : muted);
         }
     }
     textZ = 3;
@@ -517,7 +521,7 @@ void DC_MenuFrame() {
     (pc ? pcInput : input)(pad.buttons);
     if (!paused) angle = fmodf(angle+(pc ? 0.0007f : 0.013f),6.283185f);
     if (page == Preview) angle += pad.x * 0.0007f;
-    pvr_wait_ready();
+    DC_WaitGraphics();
     pvr_set_presort_mode(false);
     DC_BenchDraw();
     pvr_scene_begin();

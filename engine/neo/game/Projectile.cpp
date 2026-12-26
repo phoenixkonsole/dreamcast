@@ -2149,6 +2149,21 @@ void idDebris::Restore( idRestoreGame *savefile ) {
 idDebris::Launch
 =================
 */
+#ifdef ID_DREAMCAST_PORT
+// only so many of them, the oldest makes room
+static void KeepFewDebris( idDebris *debris ) {
+	static idEntityPtr<idDebris> list[8];
+	static int next;
+	if ( idDebris *old = list[next].GetEntity() ) {
+		if ( old != debris ) {
+			old->PostEventMS( &EV_Remove, 0 );
+		}
+	}
+	list[next] = debris;
+	next = ( next + 1 ) % 8;
+}
+#endif
+
 void idDebris::Launch( void ) {
 	float		fuse;
 	idVec3		velocity;
@@ -2165,6 +2180,9 @@ void idDebris::Launch( void ) {
 
 	renderEntity.shaderParms[ SHADERPARM_TIMEOFFSET ] = -MS2SEC( gameLocal.time );
 
+#ifdef ID_DREAMCAST_PORT
+	KeepFewDebris( this );
+#endif
 	spawnArgs.GetVector( "velocity", "0 0 0", velocity );
 	spawnArgs.GetAngles( "angular_velocity", "0 0 0", angular_velocity );
 

@@ -26,6 +26,29 @@ int access(const char *path, int mode)
 #ifdef __DREAMCAST__
 #include <arch/timer.h>
 #include <unistd.h>
+#include <dc/cdrom.h>
+#include <dc/syscalls.h>
+
+/* fs_iso9660 waits for the last bytes of a file until this says 0. When they are
+ * also the last ones of the sector, the whole command is over by then and the
+ * answer can stay 1 for ever: files of 2048 n - 1 to 2048 n - 31 bytes. Linked
+ * with --wrap (build.sh). */
+int __real_syscall_gdrom_dma_check(gdc_cmd_hnd_t hnd, size_t *size);
+int __wrap_syscall_gdrom_dma_check(gdc_cmd_hnd_t hnd, size_t *size);
+int __wrap_syscall_gdrom_dma_check(gdc_cmd_hnd_t hnd, size_t *size)
+{
+	cd_cmd_chk_status_t status;
+	int r = __real_syscall_gdrom_dma_check(hnd, size);
+
+	if (r == 1) {
+		const int c = syscall_gdrom_check_command(hnd, &status);
+		if (c == CD_CMD_COMPLETED || c == CD_CMD_NOT_FOUND) {
+			*size = 0;
+			r = 0;
+		}
+	}
+	return r;
+}
 
 /* The console has no source of noise. This mixes the state of the memory
  * (getentropy of KallistiOS) with the jitter of memory accesses against the

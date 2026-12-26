@@ -22,6 +22,18 @@ der [Image Creator](tools/gdicreator/README.md).
 > **Weiteres Projekt in diesem Zweig:** [Dullsville Drift](dullsville/README.md), ein eigenständiges Rennspiel
 > im Comic-Stil, startet von CD-R.
 
+> **Weiterer Port in diesem Zweig:** [Medal of Honor: Allied Assault](mohaa/README.md),
+> die Demokarte mit laufenden Skripten, noch ohne sichtbare Figuren und Ton.
+
+> **Weiterer Port:** [Descent 3](docs/DESCENT3.md) mit den Daten der freien Demo,
+> mit Controller, Tastatur und Maus.
+
+> **Weiterer Port in diesem Zweig:** [Serious Sam: The First Encounter](sam/README.md),
+> spielbar mit der Demo in Flycast. Image mit demselben Image Creator.
+
+> **Weiterer Port:** [Command & Conquer: Renegade](renegade/README.md), die Karte der freien
+> Mehrspieler-Demo mit Bots, spielbar in Flycast. Der Image Creator lädt die Demo selbst.
+
 ## Hauptmenü auf der Dreamcast
 
 Der SH-4 liest die Positionen und Textschlüssel von sechs Schaltflächen und
@@ -250,8 +262,7 @@ Licht, dazu `dcworld/` mit Figuren, Materialtabelle und allen Texturen in
 einer Datei. Ohne diese Dateien bleibt nach dem Laden das Menü stehen.
 `convert.py textures` wandelt auch Schriften und GUI-Bilder um und behält beim
 nächsten Lauf, was schon fertig ist. Hände, Waffen, Köpfe und Gegner werden größer
-und bekommen wie alle Figuren das Relief ihrer Normal-Maps (`d3dc/viewmodels.py`). Noch nicht gezeichnet werden Himmel und
-Partikel, siehe
+und bekommen wie alle Figuren das Relief ihrer Normal-Maps (`d3dc/viewmodels.py`). Was noch fehlt, steht in
 [TODO](docs/TODO.md).
 
 Der Test gibt die Heap-Marken `[DC] map: …` aus. Test-Discs enthalten einen
@@ -282,6 +293,9 @@ Speichern dauert knapp 20 Sekunden. Die Einstellungen landen ebenfalls dort.
 Die Belegung sind gewöhnliche Engine-Bindungen (`bind JOY_DPAD_UP "_impulse11"`)
 und lässt sich in `dc_startup.cfg` ändern. In Flycast liegen die Tasten auf der
 Tastatur: X/C/S/D = A/B/X/Y, Enter = Start, Pfeile, I/J/K/L = Stick, F/V = L/R.
+
+Ein **Rumble-Pack** (Jump Pack) im Controller bebt bei Schüssen und Treffern,
+abschaltbar im Pausenmenü (`in_rumble`).
 
 **Tastatur und Maus** des Dreamcast funktionieren zusätzlich zum Controller,
 mit der Belegung der PC-Version: WASD, Maus, linke Taste schießt, rechte

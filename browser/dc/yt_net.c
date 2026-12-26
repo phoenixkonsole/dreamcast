@@ -50,6 +50,10 @@ static size_t on_data(char *p, size_t size, size_t n, void *ud)
 	curl_easy_getinfo(g->curl, CURLINFO_RESPONSE_CODE, &code);
 	if (code < 200 || code > 299)
 		return size * n;                /* the page of an error, not the answer */
+	if (g->any && g->ranged && code != 206) {
+		g->final = true;
+		return 0;                       /* the start of the file again */
+	}
 	return store(g, p, size * n) ? size * n : 0;
 }
 
@@ -80,6 +84,9 @@ static bool start_file(struct yt_get *g, const char *url, int64_t from, int64_t 
 		finish(g, "no such file");
 		return false;
 	}
+	fseek(g->file, 0, SEEK_END);
+	g->total = ftell(g->file);
+	fseek(g->file, 0, SEEK_SET);
 	if (from > 0)
 		fseek(g->file, from, SEEK_SET);
 	g->left = from < 0 ? INT64_MAX : to - from + 1;
@@ -100,10 +107,11 @@ bool yt_start(struct yt_get *g, const char *url, const char *post, int64_t from,
 	if (g->limit == 0)
 		g->limit = 2 * 1024 * 1024;
 	g->len = 0;
-	g->failed = false;
+	g->failed = g->final = false;
+	g->ranged = from > 0;
 	g->busy = true;
-	if (yt_test != NULL)
-		return start_file(g, url, from, to);
+	if (yt_test != NULL || strncmp(url, "file://", 7) == 0)
+		return start_file(g, strncmp(url, "file://", 7) == 0 ? url + 7 : url, from, to);
 	if (multi == NULL) {
 		multi = curl_multi_init();
 		curl_multi_setopt(multi, CURLMOPT_MAXCONNECTS, 4L);
@@ -124,7 +132,13 @@ bool yt_start(struct yt_get *g, const char *url, const char *post, int64_t from,
 	curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
 	curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
 	curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-	if (yt_ca != NULL)
+	if (g->any) {
+		curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "http,https");
+		curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+		curl_easy_setopt(c, CURLOPT_USERAGENT, "Mozilla/5.0 (Dreamcast) NetSurf/3.11");
+		if (yt_ca_all != NULL)
+			curl_easy_setopt(c, CURLOPT_CAINFO, yt_ca_all);
+	} else if (yt_ca != NULL)
 		curl_easy_setopt(c, CURLOPT_CAINFO, yt_ca);
 	curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
 	curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 20L);
@@ -194,13 +208,24 @@ void yt_poll(void)
 		curl_multi_remove_handle(multi, c);
 		/* Every connection keeps its list of authorities in memory. The short one is
 		 * tried first; if YouTube changes its authority, the whole list decides. */
-		if (r == CURLE_PEER_FAILED_VERIFICATION && yt_ca != yt_ca_all) {
+		if (r == CURLE_PEER_FAILED_VERIFICATION && yt_ca != yt_ca_all && !g->any) {
 			yt_ca = yt_ca_all;
 			curl_easy_setopt(c, CURLOPT_CAINFO, yt_ca);
 			if (curl_multi_add_handle(multi, c) == CURLM_OK)
 				continue;
 		}
 		snprintf(text, sizeof(text), "HTTP %ld", code);
+		if (code >= 400 && code < 500)
+			g->final = true;
+		if (code == 206) {
+			struct curl_header *h;
+			const char *slash;
+			if (curl_easy_header(c, "Content-Range", 0, CURLH_HEADER, -1, &h) == CURLHE_OK &&
+			    (slash = strchr(h->value, '/')) != NULL && slash[1] != '*')
+				g->total = strtoll(slash + 1, NULL, 10);
+		} else if (code == 200 && r == CURLE_OK) {
+			g->total = g->len;
+		}
 		finish(g, r != CURLE_OK ? curl_easy_strerror(r) : code < 200 || code > 299 ? text : NULL);
 	}
 }
@@ -599,8 +624,7 @@ static uint64_t be64(const uint8_t *p)
 	return (uint64_t)be32(p) << 32 | be32(p + 4);
 }
 
-/* the content of the first box of a type; NULL if it is missing or cut */
-static const uint8_t *box(const uint8_t *p, const uint8_t *end, const char *type, const uint8_t **stop)
+const uint8_t *yt_box(const uint8_t *p, const uint8_t *end, const char *type, const uint8_t **stop)
 {
 	while (end - p >= 8) {
 		uint32_t n = be32(p);
@@ -630,7 +654,7 @@ static const uint8_t *descriptor(const uint8_t *p, const uint8_t *end, int tag, 
 	return *len <= (size_t)(end - p) ? p : NULL;
 }
 
-static bool codec(struct yt_track *t, const uint8_t *p, const uint8_t *end)
+bool yt_codec(struct yt_track *t, const uint8_t *p, const uint8_t *end)
 {
 	const uint8_t *e, *q;
 	uint32_t len;
@@ -638,14 +662,14 @@ static bool codec(struct yt_track *t, const uint8_t *p, const uint8_t *end)
 	if (end - p < 16)
 		return false;
 	p += 8;                                 /* stsd: version, count */
-	if ((q = box(p, end, "avc1", &e)) != NULL) {
-		if (e - q < 78 || (q = box(q + 78, e, "avcC", &e)) == NULL || e - q > (int)sizeof(t->extra))
+	if ((q = yt_box(p, end, "avc1", &e)) != NULL) {
+		if (e - q < 78 || (q = yt_box(q + 78, e, "avcC", &e)) == NULL || e - q > (int)sizeof(t->extra))
 			return false;
 		t->extra_size = e - q;
 		memcpy(t->extra, q, t->extra_size);
 		return true;
 	}
-	if ((q = box(p, end, "mp4a", &e)) == NULL || e - q < 28 || (q = box(q + 28, e, "esds", &e)) == NULL || e - q < 4 ||
+	if ((q = yt_box(p, end, "mp4a", &e)) == NULL || e - q < 28 || (q = yt_box(q + 28, e, "esds", &e)) == NULL || e - q < 4 ||
 	    (q = descriptor(q + 4, e, 3, &len)) == NULL || e - q < 3)
 		return false;
 	q += 3;
@@ -662,18 +686,18 @@ bool yt_track_parse(struct yt_track *t, const uint8_t *data, size_t size, uint32
 	const uint8_t *end = data + size, *moov, *e, *p, *m, *me, *s, *se;
 
 	memset(t, 0, sizeof(*t));
-	if ((moov = box(data, end, "moov", &e)) == NULL || (p = box(moov, e, "trak", &me)) == NULL ||
-	    (m = box(p, me, "mdia", &me)) == NULL || (p = box(m, me, "mdhd", &se)) == NULL || se - p < 24)
+	if ((moov = yt_box(data, end, "moov", &e)) == NULL || (p = yt_box(moov, e, "trak", &me)) == NULL ||
+	    (m = yt_box(p, me, "mdia", &me)) == NULL || (p = yt_box(m, me, "mdhd", &se)) == NULL || se - p < 24)
 		return false;
 	t->scale = be32(p + (p[0] == 1 ? 20 : 12));
-	if ((s = box(m, me, "minf", &se)) == NULL || (s = box(s, se, "stbl", &se)) == NULL ||
-	    (s = box(s, se, "stsd", &se)) == NULL || !codec(t, s, se) || t->scale == 0)
+	if ((s = yt_box(m, me, "minf", &se)) == NULL || (s = yt_box(s, se, "stbl", &se)) == NULL ||
+	    (s = yt_box(s, se, "stsd", &se)) == NULL || !yt_codec(t, s, se) || t->scale == 0)
 		return false;
-	if ((p = box(moov, e, "mvex", &me)) != NULL && (p = box(p, me, "trex", &me)) != NULL && me - p >= 24) {
+	if ((p = yt_box(moov, e, "mvex", &me)) != NULL && (p = yt_box(p, me, "trex", &me)) != NULL && me - p >= 24) {
 		t->default_duration = be32(p + 12);
 		t->default_size = be32(p + 16);
 	}
-	if (index_from > size || (p = box(data + index_from, end, "sidx", &e)) == NULL || e - p < 32)
+	if (index_from > size || (p = yt_box(data + index_from, end, "sidx", &e)) == NULL || e - p < 32)
 		return false;
 	uint32_t at = e - data, time;
 	t->index_scale = be32(p + 8);
@@ -717,7 +741,7 @@ static bool moof(const struct yt_track *t, struct yt_piece *p, const uint8_t *fr
 	uint32_t duration = t->default_duration, size = t->default_size, flags;
 	int64_t time = 0;
 
-	if ((traf = box(from + 8, end, "traf", &e)) == NULL || (q = box(traf, e, "tfhd", &qe)) == NULL || qe - q < 8)
+	if ((traf = yt_box(from + 8, end, "traf", &e)) == NULL || (q = yt_box(traf, e, "tfhd", &qe)) == NULL || qe - q < 8)
 		return false;
 	flags = be32(q) & 0xffffff;
 	q += 8;
@@ -730,9 +754,9 @@ static bool moof(const struct yt_track *t, struct yt_piece *p, const uint8_t *fr
 	}
 	if (flags & 16)
 		size = be32(q);
-	if ((q = box(traf, e, "tfdt", &qe)) != NULL && qe - q >= (q[0] == 1 ? 12 : 8))
+	if ((q = yt_box(traf, e, "tfdt", &qe)) != NULL && qe - q >= (q[0] == 1 ? 12 : 8))
 		time = q[0] == 1 ? (int64_t)be64(q + 4) : be32(q + 4);
-	for (; (q = box(traf, e, "trun", &qe)) != NULL; traf = qe) {
+	for (; (q = yt_box(traf, e, "trun", &qe)) != NULL; traf = qe) {
 		if (qe - q < 16)
 			return false;
 		flags = be32(q) & 0xffffff;

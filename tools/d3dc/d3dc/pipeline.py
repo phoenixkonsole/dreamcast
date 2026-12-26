@@ -6,7 +6,11 @@ import json
 import os
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import replace
+
+import numpy as np
+from PIL import Image
 
 from . import images, pvr, viewmodels
 from .materials import ImageExpr, Material, parse_materials
@@ -82,6 +86,54 @@ def is_builtin(expr) -> bool:
     return all(n.lower() in BUILTIN_IMAGES for n in expr.leaf_images())
 
 
+# Sides of a cube map as the graphics hardware numbers them: +x, -x, +y ...
+CUBE_SIDES = ("_px", "_nx", "_py", "_ny", "_pz", "_nz")
+CAMERA_SIDES = ("_forward", "_back", "_left", "_right", "_up", "_down")
+
+
+def sky_stage(mat: Material):
+    """the first stage that shows a cube map around the viewer, or None"""
+    return next((st for st in mat.stages if st.sky and st.cube), None)
+
+
+def sky_faces(stage) -> list[tuple[str, ImageExpr]]:
+    """(file name, image) of the six sides"""
+    return [(f"sky/{stage.cube}{side}.dt", ImageExpr(None, stage.cube + (CAMERA_SIDES[i] if stage.camera else side)))
+            for i, side in enumerate(CUBE_SIDES)]
+
+
+def native_side(img: np.ndarray, name: str) -> np.ndarray:
+    """a picture taken with a camera as the side of a cube map, see R_LoadCubeImages"""
+    turned = {"_forward": lambda a: a.swapaxes(0, 1), "_back": lambda a: a.swapaxes(0, 1)[::-1, ::-1],
+              "_left": lambda a: a[::-1], "_right": lambda a: a[:, ::-1],
+              "_up": lambda a: a.swapaxes(0, 1), "_down": lambda a: a.swapaxes(0, 1)}
+    return next((np.ascontiguousarray(f(img)) for side, f in turned.items() if name.endswith(side)), img)
+
+
+def shows_stars(mat: Material, stage) -> bool:
+    """The stars of The Dark Mod: added, in the strength of the alpha channel"""
+    return stage.blend == "diffusemap" and "translucent" in mat.flags and \
+        any(s.blend == "gl_dst_alpha,gl_one" and s.image == stage.image for s in mat.stages)
+
+
+def fewer_stars(img: np.ndarray, size: int) -> np.ndarray:
+    """Smaller by taking the brightest point of every block: in the mean of its
+    black surroundings a star of one point is gone."""
+    k = max(img.shape[0] // size, 1)
+    h, w = img.shape[0] // k, img.shape[1] // k
+    blocks = img[:h * k, :w * k].reshape(h, k, w, k, 4).swapaxes(1, 2).reshape(h, w, k * k, 4)
+    best = blocks[..., :3].sum(-1).argmax(-1)
+    return np.take_along_axis(blocks, best[..., None, None], 2)[:, :, 0]
+
+
+def quadratic() -> np.ndarray:
+    """R_QuadraticImage: the glow around lamps, bright in the middle"""
+    d = 1.0 - (np.abs(np.arange(32) - 15.5) - 0.5) / 16
+    img = np.repeat(np.floor(d * d * 255)[None, :, None], 32, 0).repeat(4, 2).astype(np.float32)
+    img[..., 3] = 255
+    return img
+
+
 _worker_vfs: GameVFS | None = None
 
 
@@ -90,21 +142,63 @@ def _worker_init(gamedir: str):
     _worker_vfs = GameVFS(gamedir)
 
 
+# A strip of many pictures side by side (muzzle flashes, flames) would keep only
+# a few columns of each on a square texture. Such an image becomes GRID x GRID of
+# its pictures; the engine finds them by the mark in the file (dc_world.cpp).
+GRID = 4
+FEWEST_FRAMES = 12
+
+
+def strips(mats: dict) -> dict[str, int]:
+    """number of pictures of the images that are only used as such a strip"""
+    found: dict[str, set[int]] = defaultdict(set)
+    for m in mats.values():
+        for st in m.stages + (m.broken.stages if m.broken else []):
+            if st.image is not None:
+                found[_out_name(st.image)].add(st.frames)
+    return {name: max(n) for name, n in found.items() if len(n) == 1 and max(n) >= FEWEST_FRAMES}
+
+
+def strip_to_grid(img: np.ndarray, frames: int) -> np.ndarray:
+    side = 64
+    wide = Image.fromarray(np.clip(img + 0.5, 0, 255).astype(np.uint8))
+    out = Image.new(wide.mode, (GRID * side, GRID * side))
+    for i in range(GRID * GRID):
+        n = i * frames // (GRID * GRID)
+        box = (n * wide.width / frames, 0, (n + 1) * wide.width / frames, wide.height)
+        out.paste(wide.resize((side, side), Image.LANCZOS, box=box), (i % GRID * side, i // GRID * side))
+    return np.asarray(out).astype(img.dtype)
+
+
 def _convert_one(args):
-    out, expr, kind, outdir, policy, view = args
+    out, expr, kind, outdir, policy, view, frames = args
     try:
         if view:
             img, limit = viewmodels.convert(_worker_vfs, expr, view)
             policy = replace(policy, max_diffuse=limit)
+        elif str(expr) == "_quadratic":
+            img = quadratic()
         else:
             img = images.evaluate_with_precompressed(_worker_vfs, expr)
+            if kind == "sky":
+                img = native_side(img, str(expr).lower())
+            if kind == "stars":
+                policy = replace(policy, max_diffuse=policy.max_diffuse * 2)       # smaller points
+                img = fewer_stars(img, policy.max_diffuse)
+            if frames:
+                img = strip_to_grid(img, frames)
     except images.MissingImage as ex:
         return out, "missing", str(ex)
     try:
         path = os.path.join(outdir, "textures", out)
-        info = pvr.encode_font(img, path) if kind == "font" else pvr.encode(img, path, kind, policy)
+        info = pvr.encode_font(img, path) if kind == "font" else pvr.encode(img, path, kind, policy, kind not in ("sky", "stars"))
     except Exception as ex:  # keep going, report at the end
         return out, "failed", str(ex)
+    if frames:
+        with open(path, "r+b") as f:
+            f.seek(20)
+            f.write(bytes([GRID]))
+        info["frames"] = frames
     info["kind"] = kind
     info["source"] = str(expr)
     if view:
@@ -118,6 +212,24 @@ def cancellable(executor, results):
         yield from results
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
+
+
+def pooled(work, jobs: list, workers: int = 3):
+    """work(job) for all of them in processes of their own. The large maps of
+    the full version need a lot of memory: if the system ends a process, the
+    rest is done one after the other."""
+    done = 0
+    for n in (min(workers, os.cpu_count() or 1), 1):
+        try:
+            with ProcessPoolExecutor(max_workers=n) as ex:
+                for result in cancellable(ex, ex.map(work, jobs[done:])):
+                    done += 1
+                    yield result
+            return
+        except BrokenProcessPool:
+            if n == 1:
+                raise MemoryError("a process of the converter was ended, probably there is too little memory") from None
+            print("Achtung: zu wenig Speicher, es geht mit einem Prozess weiter")
 
 
 def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
@@ -134,16 +246,21 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
     for m in mats.values():
         if only and not m.name.lower().startswith(only.lower()):
             continue
-        for st in m.stages:
+        if sky := sky_stage(m):
+            for out, expr in sky_faces(sky):
+                jobs.setdefault(out, (expr, "sky"))
+        for st in m.stages + (m.broken.stages if m.broken else []):
             if st.image is None:
                 continue
-            if is_builtin(st.image):
+            if is_builtin(st.image) and str(st.image).lower() != "_quadratic":
                 builtin.add(str(st.image))
                 continue
             kind = {"diffusemap": "diffuse", "bumpmap": "bump",
                     "specularmap": "specular"}.get(st.blend, "diffuse")
             if m.name.lower().startswith("guis/"):
                 kind = "gui"
+            if shows_stars(m, st):
+                kind = "stars"
             if m.is_light or m.name.lower().startswith("lights/"):
                 kind = "light"
             jobs.setdefault(_out_name(st.image), (st.image, kind))
@@ -163,16 +280,19 @@ def convert_textures(vfs: GameVFS, outdir: str, policy: pvr.TexturePolicy,
         old = old["textures"] if old.get("policy", manifest["policy"]) == manifest["policy"] else {}
     except (OSError, ValueError):
         old = {}
+    grids = strips(mats)
     view = viewmodels.detail_jobs(vfs, mats, policy.max_diffuse)
     for out, (expr, kind) in list(jobs.items()):
         info = old.get(out)
         if info and info["kind"] == kind and info["source"] == str(expr) and \
+                info.get("frames") == (grids.get(out) if kind == "diffuse" else None) and \
                 info.get("view", 0) == (viewmodels.VERSION if str(expr).lower() in view else 0) and \
                 os.path.exists(os.path.join(outdir, "textures", out)):
             manifest["textures"][out] = info
             totals[kind] += info["bytes"]
             del jobs[out]
-    work = [(out, expr, kind, outdir, policy, view.get(str(expr).lower()) if kind == "diffuse" else None)
+    work = [(out, expr, kind, outdir, policy, view.get(str(expr).lower()) if kind == "diffuse" else None,
+             grids.get(out) if kind == "diffuse" else None)
             for out, (expr, kind) in sorted(jobs.items())][:limit]
     with ProcessPoolExecutor(max_workers=jobs_n or min(61, os.cpu_count() or 1),
                              initializer=_worker_init, initargs=(vfs.gamedir,)) as ex:

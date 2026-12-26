@@ -32,6 +32,19 @@
 
 #include "dc_discio.h"
 
+#ifdef DC_FRAMESTATS       // for the report of slow pictures in dc_world.cpp
+#include <arch/timer.h>
+volatile unsigned DC_readUs;
+unsigned DC_numOpened;
+DcOpened DC_opened[DC_OPENED];
+
+void DC_NoteOpened(const char *name, int offset) {
+    DcOpened &o = DC_opened[DC_numOpened++ % DC_OPENED];
+    o.at = (unsigned)timer_us_gettime64();
+    snprintf(o.name, sizeof(o.name), offset < 0 ? "%s" : "%s at %d", name, offset);
+}
+#endif
+
 namespace {
 
 const int BLOCK = 32 * 1024;
@@ -102,7 +115,17 @@ void stopStream() {
 // the sound thread reads as well
 mutex_t driveMutex = MUTEX_INITIALIZER;
 
+#ifdef DC_FRAMESTATS
+struct ReadTimer {
+    const uint64_t begin = timer_us_gettime64();
+    ~ReadTimer() { DC_readUs += (unsigned)(timer_us_gettime64() - begin); }
+};
+#endif
+
 bool readSectors(void *buffer, unsigned lba, unsigned count, unsigned ahead) {
+#ifdef DC_FRAMESTATS
+    ReadTimer timed;
+#endif
     mutex_lock_scoped(&driveMutex);
     if (streamLeft < count || streamNext != lba) {
         stopStream();
@@ -345,6 +368,9 @@ extern "C" FILE *DC_fopen(const char *path, const char *mode) {
     f->next = openFiles;
     openFiles = f;
     stats.filesOpened++;
+#ifdef DC_FRAMESTATS
+    DC_NoteOpened(path + 4, -1);
+#endif
     return fp;
 }
 
