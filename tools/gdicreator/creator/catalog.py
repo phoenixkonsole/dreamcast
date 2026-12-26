@@ -50,6 +50,16 @@ ENTRIES = (
     Entry("rtcw", "Return to Castle Wolfenstein", DEMO, "Escape from the castle",
           "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.",
           118, "Folder of the demo (pak0.pk3)"),
+    Entry("spearhead", "Medal of Honor: Spearhead", DEMO, "Split screen for up to four soldiers",
+          "The maps Malta and Druckkammern of the free demo for several players. Two to four of you share one screen, "
+          "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.",
+          149, "Folder of the demo (pak1.pk3)", space="0.5 GB"),
+    Entry("jk2", "Jedi Knight II: Jedi Outcast", DEMO, "Kyle Katarn against the Empire, for up to four",
+          "The level of the free demo with weapons, lightsaber and the Force. Up to four players on one screen, together or against each other.",
+          70, "Folder of the demo (assets0.pk3)"),
+    Entry("ja", "Jedi Knight: Jedi Academy", DEMO, "A student of the Force, for up to four",
+          "The two levels of the free demo, Tatooine and Corellia. Up to four players on one screen, together or against each other.",
+          196, "Folder of the demo (assets0.pk3)", space="1 GB"),
     Entry("sam", "Serious Sam: The First Encounter", DEMO, "Hordes of monsters in Egypt",
           "The levels of the demo, or your own copy of the full game. Save in the middle of a level on the memory card.",
           83, "Folder of the game or of its demo (.gro files)", "Levels", "SeriousSamDemo"),
@@ -86,4 +96,4 @@ ENTRIES = (
 
 def entries() -> list[Entry]:
     """the ones this copy of the program holds"""
-    return [e for e in ENTRIES if e.key == "doom3" or os.path.isfile(os.path.join(RESOURCES, e.key, "1ST_READ.BIN"))]
+    return [e for e in ENTRIES if e.key == "doom3" or os.path.isfile(os.path.join(RESOURCES, e.key, "IP.BIN"))]

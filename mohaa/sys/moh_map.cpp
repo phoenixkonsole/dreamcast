@@ -8,7 +8,7 @@ const char *Map::open(const char *path) {
     struct { char magic[4]; uint32_t sections, size, pad; } head;
     Disc disc;
     if (!discOpen(disc, path)) return "map.dat is missing";
-    if (discRead(disc, &head, sizeof(head)) != sizeof(head) || memcmp(head.magic, "MOH3", 4) || head.sections > 32) return "map.dat is of another version";
+    if (discRead(disc, &head, sizeof(head)) != sizeof(head) || memcmp(head.magic, "MOH4", 4) || head.sections > 32) return "map.dat is of another version";
     if (head.size != uint32_t(disc.size) || discRead(disc, section, head.sections * 12) != head.sections * 12) return "map.dat is cut off";
     memset(static_cast<void *>(this), 0, sizeof(*this));
     const char *bad = nullptr;

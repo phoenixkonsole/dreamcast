@@ -71,6 +71,55 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 | Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
 | START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Neustart |
 
+## Spearhead: mehrere Spieler an einer Konsole
+
+Aus der freien Mehrspieler-Demo von Spearhead: die Karten Malta und
+Druckkammern für zwei bis vier Spieler mit geteiltem Bild. Jeder gegen jeden,
+Teams, auf Druckkammern auch Tauziehen („Tug of War“). Bots gibt es nicht.
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead ZIEL --gdi     # lädt die Demo
+make -C mohaa spearhead DEMO=~/spearhead-demo                    # oder zum Entwickeln
+make -C mohaa disc DATA=../out/spearhead
+```
+
+Das Programm ist dasselbe. Liegt `games.txt` auf der Disc, fragt es nach
+Karte, Spielart und Spielerzahl:
+
+```
+map dm-mp_malta_dm Malta
+kind 1 Free for all
+set timelimit 10
+```
+
+Jede Karte liegt mit `briefing.565`, `map.dat`, `map.tex` und `sounds.dat` in
+einem Ordner ihres Namens (`-` statt `/`). `# Karte Spielart Spieler` als erste
+Zeile von `walk.txt` wählt für Testdiscs aus. Auf dem PC:
+
+```sh
+MOH_PLAYERS=4 build/mohaa/host/mohgame 3000 +set dedicated 1 +set com_target_game 1 +set com_target_demo 1 \
+    +set g_gametype 5 +set sv_maxclients 4 +set fs_basepath out/spearhead +map obj/mp_druckkammern_tow
+```
+
+Damit die Karten in 16 MB passen, ist für sie manches anders als bei der Mission:
+
+- Wände, die Spearhead in kleine Stücke zerlegt, werden wieder zusammengefügt.
+  Krümmungen haben weniger Stufen, große Texturen die halbe Größe.
+- Jede Seite hat eine Figur (US-Armee, Wehrmacht). Die Waffen der Briten und
+  der Russen fehlen, denn nur deren Figuren bekämen sie.
+- Der Film am Rundenende von Druckkammern mit den Offizieren fehlt.
+- Reicht der Platz für die Eckpunkte nicht, rückt der Nebel näher.
+
+Flycast 2.7, vier Spieler, die von selbst umhergehen und schießen:
+
+| | Malta | Druckkammern |
+|---|---:|---:|
+| Laden | 7,0 s | 9,3 s |
+| Bilder je Sekunde | etwa 24 | etwa 17 |
+| Speicher frei | 2,8 MB | 0,5 MB |
+
+Noch niemand hat eine ganze Runde mit Menschen gespielt oder den Ton angehört.
+
 ## Messwerte
 
 Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.

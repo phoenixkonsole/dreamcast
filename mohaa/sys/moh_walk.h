@@ -17,3 +17,5 @@ extern bool walkFilm;
 // own: commands of the platform, true if it was one. ready: after every step.
 void walkLoad(FILE *f, bool (*own)(const char *command), void (*ready)(bool last));
 PlayInput walkInput(float seconds);
+PlayInput walkOther(int player, float seconds);         // the other players: run about and shoot each other
+unsigned walkButtons(int player);                       // for their menus, buttons of moh_hud.h

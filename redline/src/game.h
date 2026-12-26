@@ -23,10 +23,10 @@ enum { D_DAY, D_DUSK, D_NIGHT, NTIME };
 enum { E_BEEP = 1, E_GO = 2, E_LAP = 4, E_CRASH = 8, E_MENU = 16, E_OUT = 32, E_COP = 64, E_COIN = 128, E_THUD = 256, E_THREE = 512 };
 
 typedef struct { float steer, gas, brake; int hand, look, start, a, b, y, up, down, left, right; } Input;
-typedef struct { float mass, top, accel, grip, len, wid; } Spec;
+typedef struct { float mass, top, accel, grip, len, wid; const Phys *p; } Spec;   /* p: how it drives, stretched to top and accel; NULL: an ordinary car */
 typedef struct {
     float x, y, z, yaw, vx, vy, vz, vf, vl, turn;       /* vf, vl: speed ahead and sideways */
-    float steer, gas, brake, pitch, roll, spin, rpm, lat, along, skid;
+    float ax, steer, gas, brake, pitch, roll, spin, rpm, lat, along, skid;
     int seg, ground, gear, rough, hand;
     int model, skin, lap, out, done, place, ai; float finish, laptime, best, line, skill, stuck, shift, bump;
     float progress, before;                              /* metres since the start line */

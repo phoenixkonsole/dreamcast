@@ -58,9 +58,25 @@ void *Sys_LoadGameDll( const char *n, vmMainProc *e, intptr_t ( *s )( intptr_t, 
 qboolean Sys_DllExtension( const char *name ) { return qfalse; }
 char *Sys_GetDLLName( const char *name ) { return (char *)name; }
 
+#ifndef __DREAMCAST__
+int rt_fast;            /* RT_FAST=33: every picture takes 33 ms, however long the PC needs */
+static int fastClock( void ) {
+	static int calls;
+	return rt_fast + ( ++calls >> 4 );      /* somebody may wait for the clock */
+}
+void RT_FastTick( void ) {
+	const char *n = getenv( "RT_FAST" );
+	rt_fast += n ? atoi( n ) : 0;
+}
+#endif
 int Sys_Milliseconds( void ) {
 	static long base;
 	struct timeval tv;
+#ifndef __DREAMCAST__
+	if ( rt_fast ) {
+		return fastClock();
+	}
+#endif
 	gettimeofday( &tv, NULL );
 	if ( !base ) {
 		base = tv.tv_sec;
@@ -68,6 +84,12 @@ int Sys_Milliseconds( void ) {
 	return ( tv.tv_sec - base ) * 1000 + tv.tv_usec / 1000;
 }
 void Sys_Sleep( int ms ) {
+#ifndef __DREAMCAST__
+	if ( rt_fast ) {
+		rt_fast += ms > 0 ? ms : 0;
+		return;
+	}
+#endif
 	if ( ms > 0 ) {
 		usleep( ms * 1000 );
 	}
@@ -279,6 +301,9 @@ void RT_Steps( void ) {
 			rt_padTest = a;
 		} else if ( !strncmp( cmd, "auto", 4 ) ) {          // auto X Y X Y ...: rt_auto.c
 			RT_AutoStart( cmd + 4 );
+		} else if ( !strncmp( cmd, "tour", 4 ) ) {          // the rest is the tour
+			RT_TourStart( strchr( c, '\n' ) );
+			next = NULL;
 		} else if ( sscanf( cmd, "mouse %d %d", &a, &b ) == 2 ) {
 			Com_QueueEvent( 0, SE_MOUSE, a, b, 0, NULL );
 		} else {

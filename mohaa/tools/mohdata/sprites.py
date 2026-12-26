@@ -27,6 +27,7 @@ HUD = {'compassback': 64, 'compassface': 64, 'compassneedle': 64, 'compassobjarr
        'crosshair': 16, 'clip_pistol': 32, 'clip_rifle': 64, 'clip_bazooka': 64, 'clip_panzerschreck': 64, 'clip_fraggrenade': 32,
        'clip_steilhandgranate': 32, 'clip_shotgun': 32}
 MENU = {'checkbox_checked': 16, 'checkbox_unchecked': 16}
+PARTY = ('compassneedle', 'crosshair')      # all that sys/moh_party.cpp shows of these
 
 
 def load(files, name):
@@ -156,7 +157,7 @@ def shape(files, name):
     return shader, float(long), float(wide), middle, beam, turn
 
 
-def build(files, log, textures):
+def build(files, log, textures, party=False):
     loaded = {pk3.clean(m) for m in re.findall(r'FS_FOpenFileRead: (\S+\.(?:tik|txt)) ', log)}
     texts, wanted = {}, set(HOLES) | {'tracer'}
     for name in EFFECTS:
@@ -214,6 +215,8 @@ def build(files, log, textures):
         enter(0, name, pixels, max(1, round(shader.rate / step)) if shader and shader.frames else 0, kind, look, half)
     for folder, names in ('textures/hud/', HUD), ('textures/mohmenu/', MENU):
         for name, most in names.items():
+            if party and name not in PARTY:
+                continue
             image = load(files, folder + name)
             if image is None:
                 missing.append(folder + name)
@@ -249,16 +252,23 @@ def build(files, log, textures):
     return [('SPRT', table), ('PALT', b''.join(palettes)), ('FONT', font), ('EFFT', script + bytes(1)), ('SPAG', struct.pack('<I', first))]
 
 
-def screens(files, folder):
-    """The pictures before the game, ready for the screen: RGB565, 640 x 480."""
-    for name, left, right, start in ('title', 'main_a', 'main_b', 480), ('briefing', 'levelbriefing/m3l3_1', 'levelbriefing/m3l3_2', 384):
-        canvas = Image.new('RGB', (640, 480))
-        for part, x in (right, start), (left, 0):
-            image = load(files, 'textures/mohmenu/' + part)
-            canvas.paste(image.convert('RGB'), (x, 0))
-        if name == 'title':
-            logo = load(files, 'textures/mohmenu/moh_loading')
-            canvas.paste(logo.convert('RGB'), (76, 126), logo.getchannel('A'))
-        p = np.asarray(canvas).astype(np.uint16)
-        with open(os.path.join(folder, name + '.565'), 'wb') as f:
-            f.write((p[..., 0] >> 3 << 11 | p[..., 1] >> 2 << 5 | p[..., 2] >> 3).astype('<u2').tobytes())
+def screen(files, *parts, logo=None):
+    """A picture of 640 x 480 for the screen: names below textures/mohmenu/ and how far from the left, the last one lies on top."""
+    canvas = Image.new('RGB', (640, 480))
+    for part, x in parts:
+        canvas.paste(load(files, 'textures/mohmenu/' + part).convert('RGB'), (x, 0))
+    if logo:
+        logo = load(files, 'textures/mohmenu/' + logo)
+        canvas.paste(logo.convert('RGB'), (76, 126), logo.getchannel('A'))
+    return canvas
+
+
+def photo(files, name):
+    """The square picture of a map for several players, over the whole screen"""
+    return load(files, 'textures/mohmenu/' + name).convert('RGB').resize((640, 480), Image.LANCZOS)
+
+
+def save_screen(image, path):
+    p = np.asarray(image).astype(np.uint16)
+    with open(path, 'wb') as f:
+        f.write((p[..., 0] >> 3 << 11 | p[..., 1] >> 2 << 5 | p[..., 2] >> 3).astype('<u2').tobytes())

@@ -10,6 +10,7 @@
 #include "moh_effects.h"
 #include "moh_view.h"
 #include "moh_draw.h"
+#include "moh_play.h"
 
 namespace {
 enum { FADE = 1, LIT = 2, COLLIDE = 4, ALIGN = 8, ROLLS = 16, SPHERE = 32, CIRCLE = 64, INWARD = 128, CONE = 256, RADIAL = 512, ALONG = 1024,
@@ -31,6 +32,7 @@ struct Particle {
     int16_t sprite, flags;
     uint8_t colour[3], alpha;
     bool near, used;
+    signed char who;
 } *particles;
 struct Emitter { int16_t entity, tag; const dtiki_t *tiki; uint32_t name; float due; bool on; Spawn spawn; } *emitters;
 struct Hole { Vec corner[4]; uint32_t colour; int16_t sprite; bool used; } holes[kHoles];
@@ -40,7 +42,8 @@ struct Trace { Vec from, to; float born, life; } tracers[16];
 const Map *map;
 int textCount, nextParticle, nextHole, nextTracer, tracerSprite;
 Spawn block;
-Source source;
+Source source, elsewhere;                                   // elsewhere: a weapon in the eyes of the others
+bool twice;
 Emitter *target;                                            // the open block belongs to an emitter
 enum State { NONE, SPAWN, EMIT, IGNORE } state;
 int depth;                                                  // of texts in texts
@@ -129,16 +132,22 @@ void property(Spawn &s, const char *const *a, int n) {
     else if (is("startoff") && target) target->on = false;
 }
 
-Vec listener() {
-    const playerState_t *ps = SV_GameClientNum(0);
-    return {ps->origin[0], ps->origin[1], ps->origin[2] + ps->viewheight};
+// Squared distance to the closest player, a scope brings it nearer.
+float awayFrom(Vec at) {
+    float best = 1e12f;
+    for (int n = 0; n < playCount; ++n) {
+        const playerState_t *ps = SV_GameClientNum(n);
+        Vec d = at - Vec{ps->origin[0], ps->origin[1], ps->origin[2] + ps->viewheight};
+        float zoom = ps->fov / 80;
+        best = fminf(best, dot(d, d) * zoom * zoom);
+    }
+    return best;
 }
 
 void runText(int number, const Source &from);
 
 void spawn(const Spawn &s, const Source &o, int count, float age) {
-    Vec away = o.at - listener();
-    float zoom = SV_GameClientNum(0)->fov / 80, distance = dot(away, away) * zoom * zoom;
+    float distance = awayFrom(o.at);
     if (!s.choices || distance > s.farthest * s.farthest || distance < s.nearest * s.nearest) return;
     if (count > 1) count = int(count * kDetail + 0.5f);
     if (count < 1) count = 1;
@@ -185,7 +194,7 @@ void spawn(const Spawn &s, const Source &o, int count, float age) {
         nextParticle = (int(p - particles) + 1) % kParticles;
         float scale = (s.scaleMin + (s.scaleMax - s.scaleMin) * chance()) * size, vary = s.flags & VARY ? 0.8f + 0.2f * chance() : 1;
         *p = {at + v * age, v, {s.accel[0], s.accel[1], s.accel[2]}, o.axis[0], seconds() - age + s.delay, s.life + s.lifeMore * chance(), scale, scale * s.scaleRate,
-              s.friction, s.fadeDelay, s.fadeIn, pick(s.roll), pick(s.turning), s.bounce, 0, 0, int16_t(what), int16_t(s.flags), {}, 0, o.near, true};
+              s.friction, s.fadeDelay, s.fadeIn, pick(s.roll), pick(s.turning), s.bounce, 0, 0, int16_t(what), int16_t(s.flags), {}, 0, o.near, true, o.who};
         if (s.flags & CLAMP) { p->low = s.low[2]; p->high = s.high[2]; }
         for (int k = 0; k < 3; ++k) { float c = s.colour[k] * vary * light[k]; p->colour[k] = uint8_t(c < 0 ? 0 : c > 255 ? 255 : c); }
         p->alpha = uint8_t(s.alpha < 0 ? 0 : s.alpha > 1 ? 255 : s.alpha * 255);
@@ -198,7 +207,15 @@ bool command(const char *const *a, int n, Emitter *(*emitter)(const char *name, 
     if (state != NONE) {
         if (is("(")) return true;
         if (is(")")) {
-            if (state == SPAWN) { Spawn s = block; Source o = source; state = NONE; spawn(s, o, s.count, 0); }
+            if (state == SPAWN) {
+                Spawn s = block;
+                Source o = source, other = elsewhere;
+                bool both = twice;
+                state = NONE;
+                twice = false;
+                spawn(s, o, s.count, 0);
+                if (both) spawn(s, other, s.count, 0);
+            }
             state = NONE;
             target = nullptr;
             return true;
@@ -215,6 +232,7 @@ bool command(const char *const *a, int n, Emitter *(*emitter)(const char *name, 
         block.delay = delay;
         state = SPAWN;
         if (tag && n > 1 && !viewTag(source, a[1])) state = IGNORE;
+        if (tag && n > 1 && twice) twice = viewTag(elsewhere, a[1]);
         return true;
     }
     if ((is("originemitter") || is("tagemitter")) && n > (tag ? 2 : 1)) {
@@ -235,6 +253,8 @@ void runText(int number, const Source &from) {
     if (depth > 2) return;
     ++depth;
     Source before = source;
+    bool wasTwice = twice;
+    twice = false;
     State wasOpen = state;
     Spawn was = block;
     source = from;
@@ -252,6 +272,7 @@ void runText(int number, const Source &from) {
         if (count) command(args, count, nullptr);
     }
     source = before;
+    twice = wasTwice;
     state = wasOpen;
     block = was;
     --depth;
@@ -302,6 +323,7 @@ bool effectCommand(int entity, const char *const *args, int count) {
         if (!strcmp(w, "commanddelay")) w = count > 2 ? args[2] : "";
         if (!viewPlace(entity, source)) { source.tiki = nullptr; state = strstr(w, "spawn") || strstr(w, "blockd") || (strstr(w, "emitter") && !strstr(w, "emittero")) ? IGNORE : NONE; return true; }
         source.entity = entity;
+        twice = source.near && viewPlace(entity, elsewhere, true);
     }
     return command(args, count, newEmitter);
 }
@@ -353,7 +375,7 @@ void effectsTick() {
     }
 }
 
-void effectsDraw(const Vec camera[3], Vec eye, float passed) {
+void effectsDraw(int player, const Vec camera[3], Vec eye, float passed) {
     static float now;
     float server = seconds();
     now += passed;                                          // the server only counts in steps
@@ -372,7 +394,7 @@ void effectsDraw(const Vec camera[3], Vec eye, float passed) {
         p.v = p.v + p.accel * passed;
         if (p.friction) p.v = p.v * fmaxf(0, 1 - p.friction * passed);
         if (p.flags & CLAMP) p.v.z = fmaxf(p.low, fminf(p.high, p.v.z));
-        if (p.flags & COLLIDE && p.accel.z < -100 && ((i ^ svs.time / 50) & 1)) {   // smoke does not need it
+        if (passed > 0 && p.flags & COLLIDE && p.accel.z < -100 && ((i ^ svs.time / 50) & 1)) {   // smoke does not need it
             trace_t t;
             vec3_t from = {p.at.x, p.at.y, p.at.z}, to = {next.x, next.y, next.z};
             SV_Trace(&t, from, vec3_origin, vec3_origin, to, ENTITYNUM_NONE, CONTENTS_SOLID, qfalse, qfalse);
@@ -387,6 +409,7 @@ void effectsDraw(const Vec camera[3], Vec eye, float passed) {
         p.at = next;
         p.scale += p.grows * passed;
         p.roll = p.flags & ROLLS ? chance() * 360 : p.roll + p.turning * passed;
+        if (p.who >= 0 && (p.who == player) != p.near) continue;
         Vec d = p.at - eye;
         float ahead = dot(d, camera[0]);
         if (ahead < 2 || p.scale <= 0) continue;

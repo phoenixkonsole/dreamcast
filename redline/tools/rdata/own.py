@@ -7,6 +7,7 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+from . import drive
 from .scene import Block, Car, Mesh, Quads, Sky, Track
 
 STEP, HALF = 6.0, 7.0                   # metres between two nodes; half the width of the road
@@ -324,12 +325,15 @@ def track(th) -> Track:
 # along the car: place, half width, belt line, half width of the roof, roof
 CARS = [
     dict(name="HALCYON S", paints=((214, 48, 40), (40, 110, 200), (238, 236, 228), (250, 190, 40)), mass=1180, top=62, accel=6.6, grip=1.06, wheel=.31,
+         how=dict(gears=5, peak=.78, wide=.6, front_drive=1.0, front_grip=.53, front_brake=.64, circle=4.6),      # light, pulls with the front
          shape=((-2.0, .74, .72, .60, .80), (-1.75, .82, .82, .62, .94), (-1.1, .84, .86, .58, 1.22), (-.1, .84, .86, .60, 1.28), (.55, .84, .84, .64, .92),
                 (1.5, .82, .72, .66, .76), (2.0, .72, .56, .58, .60))),
     dict(name="BROCKEN V8", paints=((52, 60, 74), (180, 84, 30), (28, 110, 76), (226, 226, 230)), mass=1720, top=74, accel=8.0, grip=.94, wheel=.35,
+         how=dict(gears=5, peak=.5, wide=.8, front_grip=.5, transfer=.55, coast=.4, circle=5.4, brake=10.5),          # strong from below, its tail comes round
          shape=((-2.4, .84, .84, .74, .92), (-2.1, .93, .92, .76, 1.00), (-1.2, .94, .94, .66, 1.30), (-.2, .94, .94, .68, 1.36), (.5, .94, .92, .78, 1.02),
                 (1.9, .92, .86, .78, .92), (2.35, .86, .66, .74, .70))),
     dict(name="MISTRAL R", paints=((246, 206, 30), (120, 44, 160), (236, 90, 32), (24, 160, 170)), mass=1290, top=86, accel=9.4, grip=1.16, wheel=.34,
+         how=dict(peak=.82, wide=.55, front_drive=.35, front_grip=.48, down=.0022, shift=.09, brake=13, transfer=.3), # all four wheels, likes high revs
          shape=((-2.15, .86, .80, .72, .92), (-1.8, .97, .86, .70, .98), (-.7, .98, .80, .52, 1.10), (.1, .95, .74, .52, 1.12), (.95, .94, .68, .62, .78),
                 (1.7, .94, .60, .66, .64), (2.2, .82, .40, .62, .43))),
 ]
@@ -484,4 +488,4 @@ def car(c) -> Car:
     r, track_w, front, rear = c["wheel"], max(s[1] for s in shape) - .1, shape[-1][0] - .78, shape[0][0] + .78
     wheels = [(np.array((s * track_w, r, z), np.float32), _wheel(r, .12, 12, s)) for z in (front, rear) for s in (-1, 1)]
     return Car(c["name"], [_skin(p) for p in c["paints"]], m.mesh(), wheels, None, c["mass"], c["top"], c["accel"], c["grip"], "REDLINE ATLAS",
-               lightbar=bool(c.get("bar")))
+               lightbar=bool(c.get("bar")), drive=drive.made(c["top"], c["accel"], c["grip"], **c.get("how", {})))

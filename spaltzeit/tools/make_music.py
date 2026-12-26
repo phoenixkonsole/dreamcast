@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Die Musik von SPALTZEIT: Noten, gespielt von fluidsynth mit FluidR3_GM (MIT-Lizenz).
+
+    python3 tools/make_music.py art/music [stück …]      # braucht fluidsynth, fluid-soundfont-gm, ffmpeg, g++
+
+Ergebnis je Stück eine .snm, die Teil des Projekts ist: "SPM1", Zahl der Abtastwerte bei
+22.050 Hz, dann Mitte (volle Rate) und Seite (halbe Rate) als IMA-ADPCM. Jedes Stück wird
+zweimal hintereinander gespielt und der zweite Durchgang behalten: der Nachklang vom Ende
+liegt damit unter dem Anfang, und die Schleife hat keine Naht.
+
+Das Hauptmotiv D-A-B-A, F-E-D steht im Titel, kehrt bei Mabon verzerrt und bei Merlin in Dur wieder.
+"""
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+FONT = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
+RATE = 22050
+NAMES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+PIANO, CELESTA, BELLS, ORGAN, LUTE, OVERDRIVE, BASS, CELLO, CONTRA, TREMOLO, PIZZ, HARP, TIMPANI, STRINGS, SLOW, CHOIR, OOH = 0, 8, 14, 19, 24, 29, 33, 42, 43, 44, 45, 46, 47, 48, 49, 52, 53
+TRUMPET, TROMBONE, TUBA, HORN, BRASS, OBOE, FLUTE, RECORDER, PAN, OCARINA, WARM, SWEEP, FIDDLE, TAIKO, TOM, MARIMBA, VIBES, ROCKORGAN, HALO = 56, 57, 58, 60, 61, 68, 73, 74, 75, 79, 89, 95, 110, 116, 117, 12, 11, 18, 94
+KICK, SNARE, HAT, OPEN, CRASH, LOW, MID, HIGH, RIDE, TAMB, SHAKE = 36, 38, 42, 46, 49, 41, 45, 48, 51, 54, 70
+
+
+def pitch(n):
+    m = re.fullmatch(r"([A-G])([#b]?)(-?\d)", n)
+    return NAMES[m[1]] + {"#": 1, "b": -1, "": 0}[m[2]] + 12 * (int(m[3]) + 1)
+
+
+CHORDS = {"": (0, 4, 7), "m": (0, 3, 7), "5": (0, 7, 12), "dim": (0, 3, 6), "sus": (0, 5, 7), "7": (0, 4, 10), "maj7": (0, 4, 11), "m7": (0, 3, 10), "add": (0, 2, 7)}
+
+
+def chord(name, octave):
+    m = re.fullmatch(r"([A-G][#b]?)(.*)", name)
+    root = pitch(m[1] + str(octave))
+    return [root + k for k in CHORDS[m[2]]]
+
+
+class Piece:
+    def __init__(self, bpm, beats, seed=1):
+        self.bpm, self.beats, self.notes, self.channels = bpm, beats, [], {}
+        self.r = np.random.default_rng(seed)
+
+    def voice(self, program, volume=100, pan=64, reverb=60):
+        """Ein Instrument auf eigenem Kanal; Kanal 9 ist das Schlagzeug."""
+        c = [k for k in range(16) if k != 9][len([k for k in self.channels if k != 9])]
+        self.channels[c] = (program, volume, pan, reverb)
+        return c
+
+    def kit(self, volume=100, reverb=50):
+        self.channels[9] = (0, volume, 64, reverb)
+        return 9
+
+    def add(self, c, at, length, note, vel, loose=.012):
+        at += self.r.normal(0, loose)
+        self.notes.append((max(at, 0), max(length, .05), c, int(note), int(np.clip(vel + self.r.normal(0, 4), 8, 127))))
+
+    def line(self, c, at, text, vel=90, hold=.96):
+        """„D4:2 A4 -:1 D4+F4:2^“ : Note, Schläge (sonst wie davor), - Pause, ^ betont, _ leise."""
+        length = 1.0
+        for w in text.replace("|", " ").split():
+            mark = 14 if w.endswith("^") else -16 if w.endswith("_") else 0
+            w = w.rstrip("^_")
+            if ":" in w:
+                w, q = w.split(":")
+                length = float(q)
+            if w != "-":
+                for n in w.split("+"):
+                    self.add(c, at, length * hold, pitch(n), vel + mark)
+            at += length
+        return at
+
+    def pad(self, c, at, names, length, octave, vel=70, hold=1.02):
+        for n in names.split():
+            for k in chord(n, octave):
+                self.add(c, at, length * hold, k, vel, .02)
+            at += length
+
+    def run(self, c, at, names, length, octave, shape, step, vel=70, hold=.9, accent=4):
+        """Gebrochene Akkorde: shape nennt Akkordtöne, 3 ist der Grundton eine Oktave höher."""
+        for n in names.split():
+            q = chord(n, octave)
+            q = q + [k + 12 for k in q] + [q[0] + 24]
+            for k in range(int(round(length / step))):
+                s = shape[k % len(shape)]
+                if s is not None:
+                    self.add(c, at + k * step, step * hold, q[s], vel + (12 if k % accent == 0 else 0))
+            at += length
+
+    def beat(self, c, at, bars, length, rows, vel=90):
+        """rows: Ton -> Muster je Takt, x laut, o leise."""
+        for b in range(bars):
+            for note, text in rows.items():
+                text = text.replace(" ", "")
+                for k, ch in enumerate(text):
+                    if ch in "xo":
+                        self.add(c, at + b * length + k * length / len(text), .4, note, vel if ch == "x" else vel - 32, .006)
+
+    def midi(self):
+        events = []
+        for c, (program, volume, pan, reverb) in self.channels.items():
+            events += [(0, 0, bytes([0xC0 | c, program])), (0, 0, bytes([0xB0 | c, 7, volume])), (0, 0, bytes([0xB0 | c, 10, pan])), (0, 0, bytes([0xB0 | c, 91, reverb]))]
+        for turn in (0, 1):
+            for at, length, c, note, vel in self.notes:
+                a = int((at + turn * self.beats) * 480)
+                events += [(a, 2, bytes([0x90 | c, note, vel])), (a + max(int(length * 480), 1), 1, bytes([0x80 | c, note, 0]))]
+        events.sort(key=lambda e: (e[0], e[1]))
+        out, now = bytearray(b"\0\xff\x51\x03" + int(6e7 / self.bpm).to_bytes(3, "big")), 0
+
+        def size(v):
+            q = [v & 127]
+            while v := v >> 7:
+                q.append(v & 127 | 128)
+            return bytes(reversed(q))
+        for at, _, e in events:
+            out += size(at - now) + e
+            now = at
+        out += size(480 * 4) + b"\xff\x2f\0"
+        return b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480) + b"MTrk" + struct.pack(">I", len(out)) + bytes(out)
+
+
+# ------------------------------------------------------------------ Stücke
+
+def titel():
+    p = Piece(66, 32, 1)
+    s, h, k, c, t = p.voice(SLOW, 92, 50), p.voice(HORN, 104, 78, 80), p.voice(PIANO, 84, 58, 80), p.voice(CONTRA, 100, 64), p.voice(TAIKO, 92, 64, 80)
+    w = p.voice(HALO, 48, 70, 90)
+    names = "Dm Bb Gm A Dm F Gm A"
+    p.pad(s, 0, names, 4, 3, 66)
+    p.pad(w, 0, "D5 Bb5 G5 A5 D5 F5 G5 A5", 4, 4, 48)
+    p.run(k, 0, names, 4, 4, (0, 1, 2, 3, 4, 3, 2, 1), .5, 54, 1.6, 8)
+    p.line(c, 0, "D2:4 Bb1 G1 A1 D2 F1 G1 A1", 84)
+    p.line(h, 0, "D4:2 A4 | Bb4:3 A4:1 | G4:2 D4 | E4:4 | D4:2 A4 | C5:3 A4:1 | Bb4:2 G4 | A4:3 -:1", 84)
+    for b in (0, 8, 16, 24):
+        p.line(t, b, "D2:1.5^ D2:.5_ -:6", 92)
+    return p
+
+
+def nacht():
+    p = Piece(58, 40, 2)
+    d, u, k, t, v, z = p.voice(CONTRA, 106, 60, 80), p.voice(TREMOLO, 56, 84, 90), p.voice(PIANO, 88, 64, 100), p.voice(TAIKO, 92, 64, 90), p.voice(VIBES, 66, 40, 110), p.voice(SWEEP, 40, 70, 90)
+    p.line(d, 0, "D1+D2:8 D1+Eb2:8 D1+D2:8 C1+C2:8 D1+D2:8", 76)
+    p.line(u, 4, "A4+Bb4:8_ -:4 D5+Eb5:6_ -:6 G#4+A4:8_", 60)
+    p.pad(z, 0, "D5 D5 Eb5 D5 D5", 8, 3, 50)
+    for b in range(0, 40, 2):                            # Herzschlag
+        p.line(t, b, "D2:.5 D2:1.5_", 58 + (b % 8 == 0) * 14)
+    p.line(k, 2, "D2+D1:6 -:8 Ab1+Ab2:6 -:6 F2+E2:8", 60)
+    p.line(v, 6, "A4:.5 Bb4 E5:5 -:6 Ab4:.5 G4 D5:5 -:7 F5:.5 E5 Bb4:5", 50, 2)
+    return p
+
+
+def flug():
+    p = Piece(126, 64, 3)
+    b, g, o, l, d = p.voice(BASS, 112, 60, 20), p.voice(OVERDRIVE, 74, 34, 40), p.voice(ROCKORGAN, 66, 92, 50), p.voice(OVERDRIVE, 82, 78, 80), p.kit(104, 40)
+    low = "E2:.75 E2:.25 G2:.5 E2 A2 G2 E2 D2 | E2:.75 E2:.25 G2:.5 E2 B2 A2 G2 D2 "
+    p.line(b, 0, low * 4 + "A2:.75 A2:.25 C3:.5 A2 D3 C3 A2 G2 " * 2 + low + "C2:.5 C2 C2 C2 D2 D2 D2 D2 " + "E2:.5 E2 G2 E2 A2 G2 E2 D2 " + "C2:.5 C2 C2 C2 D2 D2 D2 D2 | B1 B1 B1 B1 B1 D2 D#2 -", 98, .8)
+    riff = "E3+B3:.75 E3+B3:.25_ G3+D4:.5 -:.5 A3+E4:.5 G3+D4 -:1 | "
+    p.line(g, 0, riff * 8 + "A3+E4:.75 A3+E4:.25_ C4+G4:.5 -:.5 D4+A4:.5 C4+G4 -:1 " * 2 + riff * 2 + "C3+G3:2 D3+A3 " + riff + "C3+G3:2 D3+A3 B2+F#3:3.5 -:.5", 84, .85)
+    p.pad(o, 16, "Em Em Em Em Am Am Em Em", 4, 4, 62)
+    p.line(o, 48, "E4+G4+C5:2 F#4+A4+D5 G4+B4+E5:4 E4+G4+C5:2 F#4+A4+D5 F#4+B4+D#5:4", 70)
+    p.line(l, 32, "E5:1.5 D5:.5 E5:1 G5 | A5:1.5 G5:.5 E5:2 | D5:.5 E5 D5 B4 A4:2 | B4:4 | G5:1.5 E5:.5 D5:1 E5 | B4:3 D5:1 | E5:1 G5 F#5 D5 | D#5:4", 82)
+    p.beat(d, 0, 16, 4, {KICK: "x.....x.x.x.....", SNARE: "....x.......x..o", HAT: "x.x.x.x.x.x.x.x."}, 92)
+    p.beat(d, 60, 1, 4, {MID: "........xxoo....", LOW: "............xxxx"}, 96)
+    for q in (0, 16, 32, 48):
+        p.add(d, q, 1, CRASH, 96)
+    return p
+
+
+def bucht():
+    p = Piece(80, 48, 4)
+    m, w, f, c, z, v = p.voice(MARIMBA, 74, 44, 70), p.voice(WARM, 70, 64, 80), p.voice(FLUTE, 74, 80, 100), p.voice(CELLO, 84, 56, 70), p.voice(PIZZ, 66, 88, 60), p.voice(VIBES, 52, 30, 110)
+    names = "Dm Dm C Dm Dm F G Dm Bb C Dm Dm"
+    p.pad(w, 0, names, 4, 3, 58)
+    p.run(m, 0, names, 4, 4, (0, None, 2, 3, None, 2, 4, None), .5, 52, .8, 8)
+    p.line(c, 0, "D2:8 C2:4 D2 D2 F2 G2 D2 Bb1 C2 D2:8", 66)
+    p.line(f, 8, "-:1 G4:1 A4 C5 | A4:3 -:1 | -:4 | C5:1.5 D5:.5 C5:1 A4 | B4:2 G4 | A4:3 -:1 | D5:2 F5:1 D5 | E5:1.5 D5:.5 C5:2 | D5:4", 62)
+    p.line(z, 2, "-:.5 A3:.5 -:7 D4:.5 A3 -:7 C4:.5 G3 -:7 A3:.5 -:7.5 F4:.5 D4 -:7", 62)
+    p.line(v, 44, "D5:.5 A5 E5 D5:2", 46, 2)
+    return p
+
+
+def tal():
+    p = Piece(64, 40, 5)
+    o, w, c, q, h = p.voice(OCARINA, 78, 76, 110), p.voice(WARM, 72, 64, 90), p.voice(CONTRA, 98, 60, 70), p.voice(OOH, 60, 48, 100), p.voice(HARP, 58, 36, 90)
+    p.pad(w, 0, "E5 E5 F5 E5 D5 E5 E5 F5 D5 E5", 4, 3, 58)
+    p.line(c, 0, "E2:8 F1:4 E2 D2 E2:8 F1:4 D2 E2", 74)
+    p.line(o, 2, "B4:1 C5:.5 B4 A4:1 | B4:3 -:4 | E5:1 F5:.5 E5 D5:1 B4 | C5:.5 B4 A4:3 -:4 | B4:1 C5:.5 D5 E5:2 | F5:1.5 E5:.5 D5:1 C5 | B4:4", 62)
+    p.line(q, 8, "C4+F4:4_ B3+E4:4_ A3+D4 B3+E4:8_ C4+F4:4_ A3+D4_ B3+E4", 58)
+    p.run(h, 0, "Em7 Em7 F Em7 Dm Em7 Em7 F Dm Em7", 4, 4, (0, 2, 3, None, None, None, None, None), .5, 48, 2.5, 8)
+    return p
+
+
+def priester():
+    p = Piece(116, 64, 6)
+    t, y, q, b, s, l, d = p.voice(TAIKO, 118, 56, 70), p.voice(TOM, 100, 84, 60), p.voice(CHOIR, 92, 64, 90), p.voice(BRASS, 88, 74, 70), p.voice(STRINGS, 84, 44, 60), p.voice(CONTRA, 106, 60, 50), p.kit(84, 70)
+    for b_ in range(16):
+        p.line(t, b_ * 4, "E2:.75^ E2:.25_ E2:.5 E2^ -:.5 E2:.5 E2^ E2:.25_ E2_", 98, .9)
+        p.line(y, b_ * 4, "-:.5 B2:.25 B2 -:.5 E3:.5 -:.5 B2:.25 B2 E3:.5 E3:.5", 78, .9)
+    p.line(s, 0, "E3:.5 E3 F3 E3 G3 E3 F3 E3 | " * 7 + "E3 E3 F3 G3 A3 G3 F3 D3 " + "A3:.5 A3 Bb3 A3 C4 A3 Bb3 A3 " * 2 + "E3 E3 F3 E3 G3 E3 F3 E3 " * 2 + "F3 F3 G3 F3 A3 F3 G3 F3 " * 2 + "E3 E3 F3 E3 G#3 E3 F3 E3 | E3 F3 G#3 A3 B3 C4 D4 D#4", 82, .55)
+    p.line(l, 0, "E1+E2:4 " * 8 + "A1+A2 A1+A2 E1+E2 E1+E2 F1+F2 F1+F2 E1+E2 E1+E2", 90)
+    p.line(q, 16, "E3+B3:3 F3+C4:1 | E3+B3:4 | G3+D4:3 F3+C4:1 | E3+B3:4 | A3+E4:4 | Bb3+F4:2 A3+E4 | E3+B3:3 F3+C4:1 | E3+B3:4 | F3+C4:4 | A3+F4:2 G3+D4 | E3+G#3+E4:8", 92)
+    p.line(b, 0, "-:16 -:12 E3+B3+E4:.5^ -:1 F3+C4+F4:.5^ -:2 | -:12 E3+B3+E4:.5 -:1.5 G3+D4+G4:1 F3+C4+F4 | F3+C4+F4:3 -:1 A3+F4+A4:2 G3+D4+G4 | E3+B3+E4:3^ -:5", 92)
+    p.beat(d, 0, 16, 4, {SHAKE: "o.x.o.x.o.x.o.xx"}, 70)
+    for k in (16, 32, 48):
+        p.add(d, k, 1, CRASH, 88)
+    return p
+
+
+def schnee():
+    p = Piece(62, 40, 7)
+    h, c, s, o, b, w = p.voice(HARP, 82, 40, 90), p.voice(CELESTA, 58, 88, 100), p.voice(SLOW, 88, 60, 80), p.voice(OBOE, 80, 72, 90), p.voice(CONTRA, 88, 60, 60), p.voice(OOH, 56, 64, 110)
+    names = "Am F C G Am F Dm E Am Am"
+    p.pad(s, 0, names, 4, 3, 60)
+    p.run(h, 0, names, 4, 3, (0, 2, 3, 4, 5, 4, 3, 2), .5, 56, 2, 8)
+    p.line(b, 0, "A1:4 F1 C2 G1 A1 F1 D2 E1 A1:8", 74)
+    p.line(o, 0, "-:4 | -:2 A4:1 C5 | E5:3 D5:1 | B4:4 | C5:1.5 B4:.5 A4:1 E4 | F4:2 A4 | D5:2 C5:1 A4 | B4:4 | A4:4 | -:4", 70)
+    p.line(c, 6, "E6:.5 C6 A5:1 -:6 | G5:.5 D6 B5:1 -:6 | C6:.5 A5 F5:1 -:6 | G#5:.5 B5 E6:1 -:4 | A5:.5 E6 C6 A5:1.5", 50, 2)
+    p.pad(w, 16, "Am F Dm E Am Am", 4, 4, 50)
+    return p
+
+
+def schlacht():
+    p = Piece(138, 80, 8)
+    s, v, h, b, l, t, k, d = p.voice(STRINGS, 98, 40, 50), p.voice(STRINGS, 76, 88, 60), p.voice(HORN, 112, 76, 80), p.voice(TROMBONE, 90, 52, 60), p.voice(CONTRA, 108, 64, 40), p.voice(TAIKO, 116, 60, 70), p.voice(TIMPANI, 104, 66, 70), p.kit(84, 60)
+    names = "Dm Dm Bb C Dm Dm Gm A Dm Bb F C Gm Dm Bb A Dm C Bb A"
+    p.run(s, 0, names, 4, 3, (0, 0, 2, 0, 3, 0, 2, 0), .5, 82, .5, 4)
+    p.run(v, 32, "Dm Bb F C Gm Dm Bb A Dm C Bb A", 4, 4, (0, 1, 2, 1, 3, 2, 1, 2), .5, 70, .55, 4)
+    roots = [{"Dm": "D2", "Bb": "Bb1", "C": "C2", "Gm": "G1", "A": "A1", "F": "F1"}[n] for n in names.split()]
+    p.line(l, 0, " ".join(f"{n}:1.5 {n}:.5 {n}:1 {n}" for n in roots), 92, .7)
+    p.line(h, 8, "-:4 -:2 A3:1 C4 | D4:3 A3:1 | F4:2 E4:1 D4 | G4:3 F4:1 | E4:4 | D4:2 A4 | Bb4:3 A4:1 | A4:2 F4 | G4:3 E4:1 | D4:1.5 E4:.5 F4:1 G4 | A4:4 | D5:2 C5:1 Bb4 | A4:4 | D5:3 A4:1 | G4:2 E4 | F4:1.5 E4:.5 D4:2 | C#4:4", 98)
+    p.pad(b, 32, "D5 Bb5 F5 C5 G5 D5 Bb5 A5 D5 C5 Bb5 A5", 4, 2, 78, .9)
+    for q in range(20):
+        p.line(t, q * 4, "D2:.75^ D2:.25_ D2:.5_ D2 D2^ D2:.25_ D2_ D2:.5 D2_" if q % 4 != 3 else "D2:.5^ D2 D2^ D2 D2:.25 D2 D2 D2 D2^ D2 D2^ D2", 96, .9)
+        if q % 2 == 0:
+            p.line(k, q * 4, ("D2:1^" if roots[q] in ("D2", "Bb1", "F1") else "A1:1^") + " -:2.5 A1:.25 A1", 96)
+    p.beat(d, 32, 12, 4, {SNARE: "x.ooo.x.x.oox.oo"}, 74)
+    for q in (0, 16, 32, 48, 64):
+        p.add(d, q, 1, CRASH, 92)
+    return p
+
+
+def zweikampf():
+    p = Piece(104, 48, 9)
+    c, s, h, t, u, l, d = p.voice(CELLO, 108, 50, 60), p.voice(STRINGS, 84, 80, 60), p.voice(TRUMPET, 84, 72, 90), p.voice(TAIKO, 116, 60, 80), p.voice(TREMOLO, 74, 90, 70), p.voice(CONTRA, 104, 64, 50), p.kit(76, 70)
+    p.line(c, 0, "D3:.5 D3 Eb3 D3 F3 D3 Eb3 C#3 | " * 4 + "G3 G3 Ab3 G3 Bb3 G3 Ab3 F#3 | " * 2 + "D3 D3 Eb3 D3 F3 D3 Eb3 C#3 | " * 2 + "Bb2 Bb2 C3 D3 Eb3 D3 C3 Bb2 | A2 A2 Bb2 C#3 D3 C#3 Bb2 A2 | " + "D3 D3 Eb3 D3 F3 D3 Eb3 C#3 | D3 -:1.5 C#3:.5 C#3 E3 G3", 92, .6)
+    p.line(l, 0, "D1+D2:4 D1+D2 D1+D2 D1+D2 G1+G2 G1+G2 D1+D2 D1+D2 Eb1+Eb2 A1+A2 D1+D2 A1+A2", 88)
+    p.line(u, 8, "D4+F4:4_ C#4+E4:4 D4+G4:4 Eb4+G4:4 F4+A4:4 E4+G4:4 G4+Bb4:4 G4+C#5:4^ F4+D5:4 E4+C#5:4^", 78)
+    p.line(h, 16, "G4:1.5 A4:.5 Bb4:2 | D5:3 C5:1 | A4:4 | F4:1.5 G4:.5 A4:2 | Bb4:2 G4 | C#5:3 E5:1 | D5:4 | -:4", 86)
+    p.line(s, 32, "Bb4+Eb5:.5 -:1.5 Bb4+Eb5:.5 -:1.5 A4+C#5:.5 -:1.5 A4+C#5:.5 -:1.5 A4+D5:.5 -:1.5 A4+D5:.5 -:1.5 A4+C#5:.5 A4+C#5 A4+C#5 A4+C#5 A4+E5 A4+E5 A4+E5 A4+E5", 92, .6)
+    for q in range(12):
+        p.line(t, q * 4, "D2:1^ -:.5 D2:.5_ D2:1^ -:.5 D2:.25_ D2_" if q % 2 == 0 else "D2:1^ D2:.5_ D2_ D2:.5^ D2 D2^ D2", 98)
+    for q in (0, 16, 32):
+        p.add(d, q, 1, CRASH, 84)
+    return p
+
+
+def stadt():
+    p = Piece(104, 96, 10)                               # Dreiertakt, 32 Takte
+    l, r, f, s, h, b, d = p.voice(LUTE, 96, 44, 60), p.voice(RECORDER, 82, 78, 80), p.voice(FIDDLE, 70, 88, 80), p.voice(SLOW, 60, 60, 80), p.voice(HARP, 62, 34, 80), p.voice(CELLO, 80, 58, 60), p.kit(52, 60)
+    a, m = "Dm C Dm Am Dm C A Dm", "F C Gm Dm F C A Dm"
+    names = " ".join((a, a, m, m))
+    p.run(l, 0, names, 3, 3, (0, 2, 3, 4, 3, 2), .5, 62, 1.8, 6)
+    roots = {"Dm": "D2", "C": "C2", "Am": "A1", "A": "A1", "F": "F2", "Gm": "G2"}
+    p.line(b, 24, " ".join(f"{roots[n]}:2 {roots[n]}:1_" for n in names.split()[8:]), 66, .9)
+    p.line(r, 0, "A4:1.5 B4:.5 A4:1 | G4:2 E4:1 | F4:1 G4 A4 | E4:3 | D4:1 E4 F4 | G4:1.5 F4:.5 E4:1 | A3:1 E4 C#4 | D4:3 |"
+                 "A4:1.5 B4:.5 C5:1 | B4:1 G4 E4 | F4:.5 G4 A4:1 D5 | C5:2 A4:1 | D5:1 C5 A4 | G4:1.5 F4:.5 E4:1 | A3:.5 B3 E4:1 C#4 | D4:3", 74)
+    p.line(f, 48, "A4:2 C5:1 | G4:1.5 A4:.5 G4:1 | Bb4:2 D5:1 | A4:3 | C5:1 A4 F4 | G4:2 E4:1 | A4:1 G4 E4 | F4:3 |"
+                  "A4+F5:2 E5:1 | E5:1.5 D5:.5 C5:1 | D5:1 Bb4 G4 | A4:3 | F5:1 E5 C5 | D5:1 C5 G4 | A4:.5 G4 E4:1 C#4 | D4:3", 70)
+    p.line(r, 72, "F5:2 E5:1 | C5:3 | D5:1 Bb4 G4 | F4:3 | A4:1 C5 A4 | G4:2 E4:1 | A3:1 E4 C#4 | D4:3", 60)
+    p.pad(s, 48, m + " " + m, 3, 3, 56)
+    p.run(h, 48, m + " " + m, 3, 4, (0, None, 2, None, 3, None), .5, 48, 2, 6)
+    p.beat(d, 24, 24, 3, {TAMB: "x.o.oo", LOW: "x....."}, 60)
+    return p
+
+
+def sturm():
+    p = Piece(148, 96, 11)
+    s, q, b, h, l, t, g, k, d = p.voice(STRINGS, 98, 38, 50), p.voice(CHOIR, 102, 64, 90), p.voice(BRASS, 92, 78, 60), p.voice(HORN, 104, 50, 80), p.voice(CONTRA, 108, 64, 40), p.voice(TAIKO, 120, 58, 70), p.voice(BELLS, 78, 88, 100), p.voice(TIMPANI, 100, 66, 70), p.kit(84, 60)
+    names = "Cm Cm Ab Ab Fm Fm G G Cm Bb Ab G Fm Cm D G Cm Ab Eb Bb Fm Cm G G"
+    p.run(s, 0, names, 4, 3, (0, 2, 3, 2, 4, 3, 2, 3), .5, 84, .5, 4)
+    roots = [{"Cm": "C2", "Ab": "Ab1", "Fm": "F1", "G": "G1", "Bb": "Bb1", "D": "D2", "Eb": "Eb2"}[n] for n in names.split()]
+    p.line(l, 0, " ".join(f"{n}:.5 {n} -:.5 {n}:.5 {n} -:.5 {n}:.5 {n}" for n in roots), 92, .7)
+    p.line(q, 32, "C4+G4:3 D4+G4:1 | D4+F4:4 | C4+Eb4:3 D4+F4:1 | B3+D4:4 | C4+F4:2 Ab3+C4 | G3+Eb4:4 | A3+D4+F#4:4 | B3+D4+G4:4 |"
+                  "G4+C5+Eb5:4^ | Ab4+C5+Eb5:3 F4+D5:1 | G4+Bb4+Eb5:4^ | F4+Bb4+D5:4 | F4+Ab4+C5:3 G4+B4:1 | G4+C5+Eb5:4^ | G4+C5+D5:4 | G4+B4+D5:4^", 98)
+    p.line(h, 8, "-:4 -:2 Eb4:1 D4 | C4:3 F4:1 | Ab4:2 G4:1 F4 | G4:4 | B3:4 |" "G4:3 Eb4:1 | F4:2 D4 | Eb4:3 C4:1 | D4:4 | -:16 |" "C5:2 G4 | Ab4:3 C5:1 | Bb4:2 G4 | F4:3 Bb4:1 | Ab4:1.5 G4:.5 F4:2 | Eb4:2 G4 | D4:4 | B3:4", 96)
+    p.line(b, 64, "C4+Eb4+G4:.5^ -:1 C4+Eb4+G4:.5 -:2 | C4+Eb4+Ab4:.5^ -:1 C4+Eb4+Ab4:.5 -:2 | Bb3+Eb4+G4:.5^ -:1 Bb3+Eb4+G4:.5 -:2 | Bb3+D4+F4:.5^ -:1 Bb3+D4+F4:.5 -:2 |"
+                  "Ab3+C4+F4:.5^ -:1 Ab3+C4+F4:.5 -:2 | G3+C4+Eb4:.5^ -:1 G3+C4+Eb4:.5 -:2 | G3+C4+D4:2^ G3+C4+D4 | G3+B3+D4:3^ -:1", 94)
+    for n in range(24):
+        p.line(t, n * 4, "C2:.5^ C2:.25_ C2_ C2:.5 C2^ C2:.25_ C2_ C2:.5^ C2 C2" if n % 4 != 3 else "C2:.25^ C2 C2 C2 C2^ C2 C2 C2 C2:.5^ C2^ C2^ C2^", 98, .9)
+        if n % 2 == 0:
+            p.line(k, n * 4, ("C2" if roots[n] in ("C2", "Ab1", "F1", "Eb2") else "G1") + ":1^ -:3", 100)
+    for n in (0, 16, 32, 48, 64, 80):                    # die Sturmglocke
+        p.line(g, n, "C4:2^ -:2 C4:2", 84, 3)
+        p.add(d, n, 1, CRASH, 94)
+    p.beat(d, 32, 16, 4, {SNARE: "x..ox..ox.oox.oo"}, 72)
+    return p
+
+
+def mabon():
+    p = Piece(110, 64, 12)
+    o, q, u, l, t, g, b, s = p.voice(ORGAN, 88, 56, 90), p.voice(CHOIR, 96, 72, 100), p.voice(TREMOLO, 78, 90, 70), p.voice(CONTRA, 108, 62, 50), p.voice(TAIKO, 118, 60, 80), p.voice(BELLS, 60, 88, 110), p.voice(TROMBONE, 94, 46, 60), p.voice(STRINGS, 88, 36, 50)
+    d = p.kit(76, 70)
+    # das Hauptmotiv, die Quinte zum Tritonus verbogen
+    p.line(o, 0, "D3+D4:2 G#3+G#4 | A3+A4:3 G#3+G#4:1 | F3+F4:2 E3+E4 | Eb3+Eb4:4 |" * 2 + "Bb3+D4+G4:4 | A3+C#4+G4 | Ab3+C4+F#4 | G3+B3+F4 | D3+D4:2 G#3+G#4 | A3+A4:3 Bb3+Bb4:1 | C#4+G4+Bb4:4^ | C#4+E4+A4:4^", 84)
+    p.line(s, 0, "D3:.25 D3 D3 D3 D3:.5 G#3 D3:.25 D3 D3 D3 A3:.5 G#3 | " * 4 + "D3:.25 D3 D3 D3 Eb3:.5 D3 D3:.25 D3 D3 D3 G#3:.5 F3 | " * 4 + "G3:.25 G3 G3 G3 Bb3:.5 G3 G3:.25 G3 G3 G3 C#4:.5 Bb3 | " * 2 + "Ab3:.25 Ab3 Ab3 Ab3 C4:.5 Ab3 G3:.25 G3 G3 G3 B3:.5 G3 | " * 2 + "D3:.25 D3 D3 D3 D3:.5 G#3 D3:.25 D3 D3 D3 A3:.5 G#3 | " * 2 + "A3:.5 Bb3 C#4 E4 G4 E4 C#4 Bb3 | A3 A3 A3 A3 C#4 C#4 E4 G4", 80, .6)
+    p.line(l, 0, "D1+D2:4 D1+D2 D1+D2 Eb1+Eb2 D1+D2 D1+D2 D1+D2 Eb1+Eb2 G1+G2 A1+A2 Ab1+Ab2 G1+G2 D1+D2 D1+D2 A1+A2 A1+A2", 92)
+    p.line(q, 16, "D4+A4:4 | D4+G#4 | F4+A4 | Eb4+G4 | D4+G4+Bb4 | C#4+G4+A4 | C4+F#4+Ab4 | B3+F4+G4 | D4+A4+D5:2 D4+G#4+D5 | D4+A4+D5:4 | C#4+G4+Bb4 | C#4+G4+A4", 92)
+    p.line(u, 32, "Bb4+D5:4 A4+C#5 Ab4+C5 G4+B4 D5+G#5 D5+A5 Bb4+E5 A4+C#5", 74)
+    p.line(b, 16, "D3:.5^ -:3.5 G#2:.5^ -:3.5 F2:.5^ -:3.5 Eb2:2^ -:2 | G2+D3:4 A2+E3 Ab2+Eb3 G2+D3 D2+D3:2^ G#2+G#3 A2+A3:3 -:1 A2+E3:4^ A2+E3:3^ -:1", 90)
+    for n in range(16):
+        p.line(t, n * 4, "D2:.5^ D2_ D2:.25_ D2_ D2:.5^ -:.5 D2:.5 D2^ D2:.25 D2", 98, .9)
+    for n in (0, 16, 32, 48):
+        p.line(g, n, "D4:3 G#3:3", 74, 2)
+        p.add(d, n, 1, CRASH, 90)
+    return p
+
+
+def merlin():
+    p = Piece(64, 32, 13)
+    c, h, s, q, o, b, w = p.voice(CELESTA, 72, 84, 110), p.voice(HARP, 86, 40, 90), p.voice(SLOW, 92, 60, 80), p.voice(OOH, 72, 64, 110), p.voice(HORN, 92, 76, 90), p.voice(CONTRA, 90, 62, 60), p.voice(HALO, 44, 50, 100)
+    names = "D Bm G A D F#m G A"
+    p.pad(s, 0, names, 4, 3, 64)
+    p.pad(q, 0, names, 4, 4, 54)
+    p.pad(w, 0, "D5 D5 G5 A5 D5 F#5 G5 A5", 4, 4, 46)
+    p.run(h, 0, names, 4, 3, (0, 1, 2, 3, 4, 5, 4, 3), .5, 58, 2, 8)
+    p.line(b, 0, "D2:4 B1 G1 A1 D2 F#1 G1 A1", 76)
+    p.line(o, 0, "D4:2 A4 | B4:3 A4:1 | G4:2 D4 | E4:4 | D4:2 A4 | C#5:3 A4:1 | B4:2 D5 | C#5:3 -:1", 74)
+    p.line(c, 2, "F#5:.5 A5 D6:1 -:2 | D6:.5 B5 F#5:1 -:2 | B5:.5 D6 G6:1 -:2 | E6:.5 C#6 A5:1 -:2 | F#6:.5 D6 A5:1 -:2 | C#6:.5 A5 F#5:1 -:2 | D6:.5 G6 B5:1 -:2 | A5:.5 C#6 E6 A6", 56, 2)
+    return p
+
+
+PIECES = {f.__name__: f for f in (titel, nacht, flug, bucht, tal, priester, schnee, schlacht, zweikampf, stadt, sturm, mabon, merlin)}
+
+
+def render(name, out, tools):
+    p = PIECES[name]()
+    over = [n for n in p.notes if n[0] > p.beats + .2]
+    assert not over, f"{name}: {len(over)} Noten hinter dem Ende, erste bei {over[0][0]:.1f}"
+    seconds = p.beats * 60 / p.bpm
+    n = int(round(seconds * RATE / 4)) * 4
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        (t / "a.mid").write_bytes(p.midi())
+        subprocess.run(["fluidsynth", "-ni", "-q", "-g", ".45", "-r", "44100", "-o", "synth.reverb.room-size=0.72", "-o", "synth.reverb.damp=0.25", "-o", "synth.reverb.level=0.75", "-o", "synth.polyphony=512", "-F", t / "a.wav", FONT, t / "a.mid"], check=True, capture_output=True)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", t / "a.wav", "-af", "highpass=f=32,aresample=22050:filter_size=64", "-ac", "2", "-f", "s16le", "-"], check=True, capture_output=True).stdout
+    a = np.frombuffer(raw, "<i2").reshape(-1, 2).astype(float) / 32768
+    start = int(round(seconds * RATE))
+    # Die Nachklänge beider Durchgänge liegen in der Phase leicht anders: 25 ms überblenden
+    x = RATE // 40
+    before = a[start - x:start].copy()
+    a = a[start:start + n].copy()
+    assert len(a) == n, name
+    w = np.linspace(0, 1, x)[:, None]
+    a[-x:] = a[-x:] * (1 - w) + before * w
+    peak = np.abs(a).max()
+    # auf gleiche Lautheit; was dann über .7 ragt, wird weich gebogen
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    spec = np.abs(np.fft.rfft(a.mean(1))) ** 2 * (f / (f + 180)) ** 2
+    loud = np.sqrt(2 * spec.sum()) / n
+    a *= .105 / loud
+    hot = np.abs(a) > .7
+    a = np.where(hot, np.sign(a) * (.7 + .28 * np.tanh((np.abs(a) - .7) / .28)), a)
+    mid, side = a.mean(1), (a[:, 0] - a[:, 1]) / 2
+    h = np.fft.rfft(side)
+    h[f > 5000] = 0
+    side = np.fft.irfft(h, n)[::2]
+    parts, snr = [], []
+    for x in (mid, side):
+        q = subprocess.run([tools], input=np.rint(np.clip(x, -1, 1) * 32700).astype("<i2").tobytes(), capture_output=True, check=True)
+        parts.append(q.stdout)
+        snr.append(float(q.stderr))
+    (out / f"{name}.snm").write_bytes(b"SPM1" + struct.pack("<I", n) + parts[0] + parts[1])
+    step = np.abs(np.diff(a[:, 0]))
+    seam = np.abs(a[0] - a[-1]).max() / np.quantile(step, .999)      # über 1 wäre auffällig
+    np.save(out.parent.parent.parent / "build/spaltzeit" / f"{name}.npy", a.astype("f4")) if "--prüfen" in sys.argv else None
+    print(f"{name:10} {seconds:5.1f} s  {len(p.notes):4} Noten  roh {peak:.2f}  gebogen {hot.mean() * 100:4.2f} %  Rauschabstand {snr[0]:.0f}/{snr[1]:.0f} dB  Naht {seam:.2f}  {(n * 3 // 4) // 1024} KB", flush=True)
+
+
+if __name__ == "__main__":
+    out = Path(sys.argv[1]).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    root = Path(__file__).resolve().parent
+    with tempfile.TemporaryDirectory() as t:
+        subprocess.run(["g++", "-std=c++20", "-O2", root / "adpcm.cpp", "-o", f"{t}/adpcm"], check=True)
+        for name in [a for a in sys.argv[2:] if not a.startswith("-")] or PIECES:
+            render(name, out, f"{t}/adpcm")

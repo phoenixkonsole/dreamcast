@@ -21,35 +21,36 @@ COMMON = """font.tab font.tex smoke.tex glow.tex rift.tex water.tex metal.tex ba
     foliage.tex foliage2.tex billboard.tex hands.tex rifle.tex soldier.tex head_whitlock.tex raptor.tex fire.tex
     soldier.skn head_whitlock.skn raptor.skn rifle0.msh rifle1.msh rifle_l.msh rifle_r.msh
     palm.msh tree.msh fern.msh tuft.msh horsetail.msh giant.msh broadleaf.msh shrub.msh log.msh boulder.msh bamboo.msh
-    ambient.wav rift.wav fire.wav shot.wav screech.wav bark.wav roar.wav call.wav step.wav stomp.wav reload.wav hurt.wav whistle.wav scream.wav whoosh.wav""".split()
+    ambient.wav rift.wav fire.wav shot.wav screech.wav bark.wav roar.wav call.wav step.wav stomp.wav reload.wav hurt.wav whistle.wav scream.wav whoosh.wav titel.snm""".split()
 # nur in Kapitel 2; „a:b“ heißt, dass die Datei a im Paket b heißt
 SECOND = """things2.tex:things.tex shadow2.tex:shadow.tex stone.tex warrior.tex warrior2.tex priest.tex head_warrior_a.tex head_warrior_b.tex head_priest.tex
     warrior.skn priest.skn head_warrior_a.skn head_warrior_b.skn head_priest.skn valley.bin
     pyr_s.msh pyr_e.msh pyr_n.msh pyr_w.msh stairs0.msh stairs1.msh gate.msh pillar.msh
     tent0.msh tent1.msh tent2.msh totem0.msh totem1.msh totem2.msh face0.msh face1.msh face2.msh column0.msh column1.msh column2.msh basket0.msh basket1.msh basket2.msh skulls0.msh skulls1.msh skulls2.msh logs0.msh
     headdress0.msh headdress1.msh spear0.msh spear1.msh bow0.msh bow1.msh arrow0.msh arrow1.msh quiver0.msh feather0.msh bow_l.msh nock_r.msh
-    bowshot.wav thunk.wav shout.wav chant.wav bolts.wav tearing.wav drums.wav""".split()
+    bowshot.wav thunk.wav shout.wav chant.wav bolts.wav tearing.wav drums.wav tal.snm priester.snm""".split()
 # nur in Kapitel 3
 THIRD = """things3.tex:things.tex shadow3.tex:shadow.tex stone3.tex:stone.tex snow.tex ice.tex fir.tex crowd.tex shield.tex knight.tex norman.tex artus.tex morcant.tex horse.tex
     knight.skn norman.skn artus.skn morcant.skn horse.skn ice.bin castle.msh fir.msh reed.msh snag1.msh crag1.msh rock31.msh
     tent30.msh tent31.msh cart0.msh cart1.msh catapult0.msh pyre0.msh sword0.msh sword1.msh sword2.msh axe0.msh axe1.msh axe2.msh
     kite_r0.msh kite_r1.msh kite_r2.msh kite_b0.msh kite_b1.msh kite_b2.msh heater0.msh heater1.msh lance0.msh lance1.msh helm0.msh helm2.msh crown0.msh crown20.msh crown21.msh sword_r.msh heater_l.msh shield.msh
-    clash.wav block.wav cut.wav horn.wav crack.wav splash.wav gallop.wav neigh.wav cheer.wav wind.wav shout.wav agony2.wav""".split()
+    clash.wav block.wav cut.wav horn.wav crack.wav splash.wav gallop.wav neigh.wav cheer.wav wind.wav shout.wav agony2.wav stepsnow.wav din.wav schnee.snm schlacht.snm zweikampf.snm""".split()
 # nur in Kapitel 4
 FOURTH = """things4.tex:things.tex stone4.tex:stone.tex cobble.tex:ice.tex snow.tex rubble.tex house.tex fir.tex crowd.tex shield.tex knight.tex norman.tex artus.tex man.tex woman.tex mabon.tex merlin.tex
     knight.skn norman.skn artus.skn man.skn woman.skn mabon.skn merlin.skn city.bin city.dat fir.msh
     treb0.msh treb1.msh treb2.msh trebarm0.msh trebarm1.msh trebarm2.msh stall0.msh stall1.msh haycart0.msh haycart1.msh haycart2.msh anvil0.msh anvil1.msh brazier0.msh brazier1.msh brazier2.msh throne0.msh throne1.msh chandelier0.msh chandelier1.msh
     sword0.msh sword1.msh sword2.msh axe0.msh axe1.msh axe2.msh kite_r0.msh kite_r1.msh kite_r2.msh kite_b0.msh kite_b1.msh kite_b2.msh heater0.msh heater1.msh lance0.msh lance1.msh helm0.msh helm2.msh crown0.msh sword_r.msh heater_l.msh shield.msh
-    clash.wav block.wav cut.wav horn.wav cheer.wav wind.wav shout.wav agony2.wav chant.wav bolts.wav tearing.wav thunk.wav bells.wav creak.wav""".split()
+    clash.wav block.wav cut.wav horn.wav cheer.wav wind.wav shout.wav agony2.wav chant.wav bolts.wav tearing.wav thunk.wav bells.wav creak.wav stepstone.wav din.wav market.wav stadt.snm sturm.snm mabon.snm merlin.snm""".split()
 # Vorstufen, die kein Kapitel braucht
 SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh""".split()
 BOTH = """longneck.tex longneck.skn boom.wav""".split()
 
 
-def pack(name, files):
+def pack(name, files, room=0):
+    """room: so viel Speicher am Stück braucht das größte Kapitel, steht im gemeinsamen Paket."""
     passing = [f for f in files if f.endswith((".tex", ".wav")) and not f.endswith("shadow.tex")]
     staying = [f for f in files if f not in passing]
-    entries, body, at = [], [], -(-(24 + 32 * len(files)) // SECTOR) * SECTOR
+    entries, body, at = [], [], -(-(28 + 32 * len(files)) // SECTOR) * SECTOR
     start = at
 
     def add(f, step):
@@ -68,9 +69,10 @@ def pack(name, files):
         add(f, 32)
     size = -(-(at - block) // SECTOR) * SECTOR
     body.append(b"\0" * (block + size - at))
-    head = struct.pack("<4sIIIII", b"SPP1", len(files), len(passing), block, size, most) + b"".join(entries)
+    head = struct.pack("<4sIIIIII", b"SPP2", len(files), len(passing), block, size, most, room) + b"".join(entries)
     (OUT / f"{name}.pak").write_bytes(head + b"\0" * (start - len(head)) + b"".join(body))
     print(f"Paket {name}: {len(files)} Dateien, {(block + size) / 1e6:.2f} MB, davon bleiben {size / 1e6:.2f} MB im Speicher")
+    return size
 
 
 OUT.mkdir(parents=True, exist_ok=True)
@@ -82,8 +84,4 @@ missing = [f for f in COMMON + second + third + fourth + SPARE + BOTH if f not i
 assert not missing, missing
 own = [f for f in third + fourth if f not in ("agony2.wav",)]              # was sonst kein Kapitel hat
 first = [f for f in every if f not in COMMON + second + own + SPARE]
-pack("gemein", COMMON)
-pack("kapitel1", first)
-pack("kapitel2", SECOND + BOTH)
-pack("kapitel3", THIRD)
-pack("kapitel4", FOURTH + ["boom.wav"])
+pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"])))

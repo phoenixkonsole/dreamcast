@@ -3,9 +3,10 @@
 #include "../../engine/mohaa/code/server/server.h"
 #include "../../engine/mohaa/code/fgame/bg_public.h"
 #include "moh_walk.h"
+#include "moh_hud.h"
+#include "moh_map.h"
 
 namespace {
-struct Vec { float x, y, z; };
 struct Step { float seconds, forward, side, up, yaw, pitch; int buttons; char command[80]; } steps[64];
 int stepCount;
 bool (*own)(const char *);
@@ -117,6 +118,51 @@ PlayInput walkInput(float seconds) {
         if (!walkFilm) printf("[moh] place %d at %d %d %d turned %d %d\n", step, int(me->origin[0]), int(me->origin[1]), int(me->origin[2]), int(me->viewangles[YAW]), int(me->viewangles[PITCH]));
         if (ready) ready(step == stepCount);
     }
+    return in;
+}
+
+// A side and a weapon for everybody: allies and axis in turns, rifle, submachine gun, ...
+unsigned walkButtons(int player) {
+    static int calls[kPlayers];
+    const int n = ++calls[player];
+    if (n % 20 || n > 300) return 0;
+    const int step = n / 20, side = player & 1;
+    if (step <= side) return HUD_DOWN;
+    if (step == side + 1) return HUD_YES;
+    if (step <= side + 1 + player) return HUD_DOWN;
+    return step == side + 2 + player ? HUD_YES : 0;
+}
+
+PlayInput walkOther(int player, float seconds) {
+    static struct { float yaw, pitch, past; Vec last; } all[kPlayers];
+    auto &w = all[player];
+    const playerState_t *me = SV_GameClientNum(player);
+    PlayInput in = {1, 0, 0, 0, 0, BUTTON_RUN};
+    w.past += seconds;
+    Vec eye{me->origin[0], me->origin[1], me->origin[2] + me->viewheight};
+    int foe = -1;
+    for (int n = 0; n < playCount && foe < 0; ++n) {
+        const playerState_t *o = SV_GameClientNum(n);
+        if (n == player || o->stats[STAT_HEALTH] <= 0 || o->pm_flags & PMF_SPECTATING) continue;
+        vec3_t from = {eye.x, eye.y, eye.z}, to = {o->origin[0], o->origin[1], o->origin[2] + 50};
+        if (DistanceSquared(from, to) < 2000 * 2000 && CM_BoxSightTrace(from, to, vec3_origin, vec3_origin, 0, CONTENTS_SOLID, qfalse)) foe = n;
+    }
+    if (foe >= 0) {
+        const playerState_t *o = SV_GameClientNum(foe);
+        vec3_t d = {o->origin[0] - eye.x, o->origin[1] - eye.y, o->origin[2] + 50 - eye.z}, a;
+        vectoangles(d, a);
+        w.yaw += AngleNormalize180(a[YAW] - SHORT2ANGLE(me->delta_angles[YAW]) - w.yaw) * fminf(1, 6 * seconds);
+        w.pitch += AngleNormalize180(a[PITCH] - SHORT2ANGLE(me->delta_angles[PITCH]) - w.pitch) * fminf(1, 6 * seconds);
+        in.forward = 0;
+    } else if (w.past > 0.5f) {
+        const float dx = eye.x - w.last.x, dy = eye.y - w.last.y;
+        if (dx * dx + dy * dy < 30 * 30) w.yaw += 70 + 25 * player;         // a wall
+        w.last = eye;
+        w.past = 0;
+    }
+    if (me->stats[STAT_HEALTH] <= 0 || me->pm_flags & PMF_SPECTATING || foe >= 0) in.buttons |= svs.time / 200 & 1 ? BUTTON_ATTACKLEFT : 0;
+    in.yaw = w.yaw;
+    in.pitch = w.pitch;
     return in;
 }
 

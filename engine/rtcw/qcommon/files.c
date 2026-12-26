@@ -4343,6 +4343,22 @@ FS_Restart
 void FS_Restart( int checksumFeed ) {
 	const char *lastGameDir;
 
+#ifdef RTCW_PORT	// Every level comes here, but the archives are the same: reading the directory again takes time,
+	// and the sounds and the animations know the archive by its address.
+	if ( fs_searchpaths && lastValidBase[0] && !strcmp( lastValidBase, fs_basepath->string ) &&
+		 !strcmp( lastValidComBaseGame, com_basegame->string ) && !strcmp( lastValidFsBaseGame, fs_basegame->string ) &&
+		 !strcmp( lastValidGame, fs_gamedirvar->string ) ) {
+		int i;
+		for ( i = 1; i < MAX_FILE_HANDLES; i++ ) {
+			if ( fsh[i].fileSize ) {
+				FS_FCloseFile( i );
+			}
+		}
+		fs_checksumFeed = checksumFeed;
+		FS_ClearPakReferences( 0 );
+		return;
+	}
+#endif
 	// free anything we currently have loaded
 	FS_Shutdown( qfalse );
 

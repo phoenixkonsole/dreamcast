@@ -46,6 +46,7 @@ void RTB_Init( int *w, int *h ) {
 	}
 }
 
+static int texGen[MAXTEX + 1];      /* counts the changes of texture n - 1, for header() */
 int RTB_NewTexture( void ) {
 	int i;
 	for ( i = 0; i < MAXTEX - 1 && tex[i].used; i++ ) { }
@@ -56,6 +57,7 @@ void RTB_FreeTexture( int t ) {
 	if ( tex[t].mem ) {
 		pvr_mem_free( tex[t].mem );
 	}
+	texGen[t + 1]++;
 	memset( &tex[t], 0, sizeof( tex[t] ) );
 }
 int RTB_TextureMemory( void ) {
@@ -64,6 +66,7 @@ int RTB_TextureMemory( void ) {
 	return n;
 }
 static int reserve( int t, int size ) {
+	texGen[t + 1]++;
 	if ( tex[t].mem && tex[t].size == size ) {
 		return 1;
 	}
@@ -114,7 +117,7 @@ void RTB_Upload( int t, int w, int h, const uint8_t *p, int alpha ) {
 	free( o );
 }
 
-static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
+static void newHeader( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	static const uint32_t formats[3] = { PVR_TXRFMT_ARGB1555, PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444 };
 	static const int lists[3] = { PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY };
 	pvr_poly_cxt_t c;
@@ -138,6 +141,23 @@ static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	c.depth.comparison = s->depth == RT_DEPTH_ALWAYS ? PVR_DEPTHCMP_ALWAYS : PVR_DEPTHCMP_GEQUAL;
 	c.depth.write = s->depthWrite ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
 	pvr_poly_compile( out, &c );
+}
+
+/* The same states come in every picture, so the finished headers are kept. */
+#define HEADERS 256
+static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
+	static struct { uint32_t h[4]; rtState_t s; int gen; } kept[HEADERS];
+	int i = (unsigned)( s->texture * 7 + s->list * 61 + s->src * 11 + s->dst * 23 + s->depth * 3 + s->depthWrite ) % HEADERS;
+	int gen = texGen[s->texture + 1] + 1;
+	if ( kept[i].gen != gen || memcmp( &kept[i].s, s, sizeof( *s ) ) ) {
+		newHeader( out, s );
+		memcpy( kept[i].h, out, 16 );
+		kept[i].s = *s;
+		kept[i].gen = gen;
+		return;
+	}
+	memcpy( out, kept[i].h, 16 );
+	memset( (char *)out + 16, 0, 16 );
 }
 
 static void fill( pvr_vertex_t *o, const rtVertex_t *v, int end ) {
