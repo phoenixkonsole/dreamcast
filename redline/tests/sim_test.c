@@ -82,6 +82,8 @@ static void career(void) {
         Event e = career_event(n, k); CHECK(e.track < k && e.mode < NMODE && e.title[0] && strlen(e.title) < sizeof e.title - 1 && e.prize > 0, "event %d", n);
         if (k == 1) { if (n % PERCHAPTER == 0 && career_points(&c) < career_need(n / PERCHAPTER)) open = 0; int m = career_pay(&c, n, &e, 2), again = career_pay(&c, n, &e, 1); CHECK(m > again && again > 0 && c.medal[n] == 2, "pay"); }
     }
+    int wet = 0; for (int n = 0; n < 24; n++) wet += career_event(n, 3).rain != 0;
+    CHECK(wet == 4, "%d events in the rain", wet);
     CHECK(open, "with silver everywhere all chapters open"); CHECK(c.money > (uint32_t)car_price(&b) && career_buy(&c, &b) && career_owns(&c, text_id("B", 0)) == 1, "second car");
     Owned o = { .up = { 3, 3, 3 } }; Spec x = career_spec(&a, &o); CHECK(x.top > 60 && x.accel > 6 && x.grip > 1, "upgrades");
 }
@@ -114,7 +116,7 @@ int main(int n, char **v) {
     float a, b_, c; measure("ordinary", &specs[0], &a, &b_, &c); int nc = 0;
     for (int k = 1; k < n; k++) {
         uint32_t size; void *b = load(v[k], &size);
-        if (!memcmp(b, "RLC2", 4)) {
+        if (!memcmp(b, "RLC3", 4)) {
             const CarHead *h = b; Spec s = { h->mass, h->top, h->accel, h->grip, h->half[2] * 2, h->half[0] * 2, &h->phys }; measure(h->name, &s, &a, &b_, &c); Spec fast = s; fast.top *= 1.05f; fast.accel *= 1.15f; measure(" tuned", &fast, &a, &b_, &c);
             for (int i = nc++; i < NRACER; i += 4) specs[i] = s;
             continue;

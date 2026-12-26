@@ -18,6 +18,7 @@ Event career_event(int n, int ntrack) {
     Event e = { .track = (n * 7 + n / 5) % ntrack, .mode = list[n].mode, .laps = list[n].laps, .time = list[n].time, .reverse = list[n].reverse, .traffic = list[n].traffic, .police = list[n].police };
     snprintf(e.title, sizeof e.title, "%s", list[n].title);
     if (n < PERCHAPTER) e.track = n % (ntrack < 3 ? ntrack : 3);         /* the first ones on roads of our own */
+    e.rain = n == 8 || n == 14 || n == 16 || n == 21;
     e.prize = 2500 + 1500 * (n / PERCHAPTER); e.level = -0.06f + 0.022f * (n / PERCHAPTER);
     return e;
 }
