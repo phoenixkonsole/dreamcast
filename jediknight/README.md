@@ -58,7 +58,7 @@ Flycast.
 
 - **Auf echter Hardware nicht ausprobiert.**
 - **Meist etwa 30 Bilder pro Sekunde** in Flycast: allein 46 in Jedi Outcast und
-  28 bis 38 in Jedi Academy (25, wo viel zu sehen ist), zu zweit 23 bis 29, im
+  28 bis 38 in Jedi Academy (23, wo viel zu sehen ist), zu zweit 23 bis 29, im
   Freien auf Tatooine aber nur 17 bis 18. Flycast rechnet nicht taktgenau, die
   Konsole kann langsamer sein.
 - Die Tasten hat im Emulator ein Skript gedrückt, auch zu zweit. Niemand hat
