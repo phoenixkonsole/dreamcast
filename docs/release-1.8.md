@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: three new games, and sound, music and speed in four others.
+Everything new since v1.7: three new games, and sound, music and speed in five others.
 
 ## English
 
@@ -35,6 +35,10 @@ Everything new since v1.7: three new games, and sound, music and speed in four o
 - During the game nothing waits for music, sounds and most movements any more. When a figure appears for the first time, the picture can still stop for up to 0.3 seconds
 - Volume under "System" in the menu. Lean with A and the d-pad to the left or right
 
+### Wolfenstein: Enemy Territory
+
+- **Made for a real drive:** with an imitated drive a level loads in about 70 seconds instead of four minutes. When a movement appears for the first time, the picture can still stop for a moment
+
 ### Descent 3
 
 - Long sounds play in full and with their full quality, music and speech keep their ends
@@ -56,7 +60,7 @@ Everything new since v1.7: three new games, and sound, music and speed in four o
 
 ## Deutsch
 
-Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in vier anderen.
+Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf anderen.
 
 ### Neu: Jedi Outcast und Jedi Academy
 
@@ -88,6 +92,10 @@ Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in vier andere
 - **Für ein echtes Laufwerk gemacht:** Die Dateien liegen in der Reihenfolge auf der Disc, in der das Spiel sie liest. Mit nachgeahmtem Laufwerk lädt ein Level in etwa 50 Sekunden, vorher war es nach Minuten nicht fertig
 - Im Spiel wartet nichts mehr auf Musik, Töne und die meisten Bewegungen. Taucht eine Figur zum ersten Mal auf, kann das Bild noch bis zu 0,3 Sekunden stehen
 - Lautstärke unter „System“ im Menü. Lehnen mit A und Steuerkreuz links oder rechts
+
+### Wolfenstein: Enemy Territory
+
+- **Für ein echtes Laufwerk gemacht:** Mit nachgeahmtem Laufwerk lädt eine Karte in etwa 70 Sekunden statt vier Minuten. Kommt eine Bewegung zum ersten Mal vor, kann das Bild noch kurz stehen
 
 ### Descent 3
 
