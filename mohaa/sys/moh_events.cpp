@@ -433,5 +433,11 @@ void eventsTick() {
     animations(ears);
     messages();
     effectsTick();
-    soundTick(ears.ears, ears.count);
+    static const char *const moods[mood_totalnumber] = {nullptr, "normal", "action", "suspense", "mystery", "success", "failure", "surprise", "special", "aux1", "aux2", "aux3", "aux4", "aux5", "aux6", "aux7"};
+    const playerState_t *ps = SV_GameClientNum(0);
+    const char *track = sv.configstrings[CS_MUSIC];
+    float loud = ps->music_volume < 0 ? 1 : ps->music_volume;           // -1: nothing said
+    int mood = ps->current_music_mood;
+    soundAround(track && *track && mood > 0 && mood < mood_totalnumber ? va("%s/%s", track, moods[mood]) : nullptr, loud);
+    soundTick(ears.ears, ears.count, [](int entity) { return middle(SV_GentityNum(entity)); });
 }

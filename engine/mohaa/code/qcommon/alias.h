@@ -39,6 +39,7 @@ enum {
 typedef struct AliasListNode_s {
 #ifdef MOHAA_PORT
     char *alias_name, *real_name; // behind the node, only as long as they are
+    signed char stop_flag, channel, streamed, forcesubtitle; // there are thousands of nodes
 #else
     char  alias_name[MAX_ALIAS_NAME_LENGTH];
     char  real_name[MAX_REAL_NAME_LENGTH];
@@ -46,7 +47,9 @@ typedef struct AliasListNode_s {
     float weight;
 
     // Static alias info
+#ifndef MOHAA_PORT
     byte                    stop_flag;
+#endif
     struct AliasListNode_s *next;
 
     // Global alias info
@@ -56,9 +59,11 @@ typedef struct AliasListNode_s {
     float    volumeMod;
     float    dist;
     float    maxDist;
+#ifndef MOHAA_PORT
     int      channel;
     int      streamed;
     qboolean forcesubtitle;
+#endif
     char    *subtitle;
 } AliasListNode_t;
 

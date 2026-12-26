@@ -13,7 +13,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/hd" "$work/ld"
 sh-elf-objcopy -O binary -R .stack "$elf" "$work/hd/1ST_READ.BIN"
-for f in title.565 briefing.565 map.dat map.tex sounds.dat main; do [ ! -e "$data/$f" ] || cp -rL "$data/$f" "$work/hd/"; done
+for f in title.565 briefing.565 map.dat map.tex sounds.dat streams.dat main; do [ ! -e "$data/$f" ] || cp -rL "$data/$f" "$work/hd/"; done
 # several maps: games.txt names them, each in a folder of its own
 [ ! -e "$data/games.txt" ] || { cp "$data/games.txt" "$work/hd/"; awk '$1 == "map" { print $2 }' "$data/games.txt" | while read -r map; do cp -rL "$data/$map" "$work/hd/"; done; }
 [ -z "$tour" ] || cp "$tour" "$work/hd/$(basename "$tour")"

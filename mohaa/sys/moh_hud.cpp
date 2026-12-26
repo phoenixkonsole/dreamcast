@@ -8,7 +8,7 @@
 #include "moh_draw.h"
 #include "moh_party.h"
 
-Options options = {false, false, 5, 10};
+Options options = {false, false, 5, 10, 8};
 
 namespace {
 constexpr uint32_t kWhite = 0xffffffff, kGold = 0xffb2990d, kYellow = 0xffffe060, kGrey = 0xffa0a0a0;
@@ -57,6 +57,40 @@ void message(const char *text, bool special) {
     l.text[n] = 0;
     l.time = svs.time;
     l.special = special;
+}
+
+// What the game has counted: the answer to "stats", in the words of the original.
+struct { int objectives, completed, shots, hits, wounds, destroyed, killed, parts[7]; float accuracy; char weapon[32]; bool there; } stats;
+
+void readStats() {
+    auto number = [](int n) { return atoi(Cmd_Argv(n)); };
+    stats.objectives = number(1); stats.completed = number(2); stats.shots = number(3); stats.hits = number(4);
+    stats.accuracy = atof(Cmd_Argv(5));
+    Q_strncpyz(stats.weapon, Cmd_Argv(6), sizeof(stats.weapon));
+    stats.wounds = number(7); stats.destroyed = number(8); stats.killed = number(9);
+    for (int i = 0; i < 7; ++i) stats.parts[i] = int(atof(Cmd_Argv(10 + i)) + 0.5f);
+    stats.there = true;
+}
+
+void statistics(float y) {
+    char text[48];
+    auto row = [&](float x, const char *name) { drawText(name, x, y, kGold); rightOf(text, x + 220, y, kWhite); };
+    if (!stats.there) return;
+    fill(60, y - 14, 520, 2, kGold);
+    const int numbers[] = {stats.shots, stats.hits, 0, stats.killed, stats.wounds, stats.destroyed};
+    static const char *const names[] = {"Shots fired", "Hits", "Accuracy", "Enemies killed", "Times you were hit", "Objects destroyed"};
+    static const char *const parts[] = {"Head", "Torso", "Left leg", "Right leg", "Groin", "Left arm", "Right arm"};
+    float top = y;
+    for (int i = 0; i < 6; ++i, y += 24) {
+        if (i == 2) Com_sprintf(text, sizeof(text), "%.1f %%", stats.accuracy); else Com_sprintf(text, sizeof(text), "%d", numbers[i]);
+        row(70, names[i]);
+    }
+    if (stats.objectives) { Com_sprintf(text, sizeof(text), "%d / %d", stats.completed, stats.objectives); row(70, "Objectives"); }
+    y = top;
+    for (int i = 0; i < 7; ++i, y += 24) { Com_sprintf(text, sizeof(text), "%d %%", stats.parts[i]); row(350, parts[i]); }
+    y += 10;
+    if (stats.hits) { Com_sprintf(text, sizeof(text), "Preferred weapon: %s", stats.weapon); centred(text, y, kWhite); }
+    fill(60, y + 26, 520, 2, kGold);
 }
 
 const char *config(int n) { return sv.configstrings[n] ? sv.configstrings[n] : ""; }
@@ -135,10 +169,10 @@ void scope() {
     fill(319.5f, 0, 1, 480, 0xff000000);
 }
 
-enum { GO_ON, LOOK, SPEED, VOLUME, RESTART, ITEMS };
+enum { GO_ON, LOOK, SPEED, VOLUME, MUSIC, RESTART, ITEMS };
 
 void menu() {
-    static const char *const names[] = {"Continue", "Look up and down", "Speed of the view", "Volume", "Restart the mission"};
+    static const char *const names[] = {"Continue", "Look up and down", "Speed of the view", "Volume", "Music", "Restart the mission"};
     fill(0, 0, 640, 480, 0xa0000000);
     fill(60, 40, 520, 2, kGold);
     float y = objectives(80, 54, true) + 14;
@@ -152,6 +186,7 @@ void menu() {
         if (i == LOOK) strcpy(text, options.inverted ? "inverted" : "normal");
         if (i == SPEED) Com_sprintf(text, sizeof(text), "< %d >", options.speed);
         if (i == VOLUME) Com_sprintf(text, sizeof(text), "< %d >", options.volume);
+        if (i == MUSIC) Com_sprintf(text, sizeof(text), "< %d >", options.music);
         drawText(text, 340, y, colour);
     }
     y = fminf(y + 10, 384);
@@ -177,6 +212,7 @@ void hudCommand(int player, const char *text) {
     // the first character says how the message is shown
     if (!strcmp(what, "print") || !strcmp(what, "printdeathmsg")) { const char *t = Cmd_Argv(1); if (*t) message(t, uint8_t(*t) < ' ' && *t != '\n'); }
     else if (!strcmp(what, "cp")) message(Cmd_Argv(1), true);
+    else if (!strcmp(what, "stats")) readStats();
 }
 
 void hudOver(bool won) {
@@ -187,11 +223,12 @@ void hudOver(bool won) {
 }
 
 bool hudMenu(unsigned pressed) {
-    // The original shows its statistics now and waits for a button.
     if (!over && Cvar_VariableIntegerValue("g_failed")) hudOver(false);
     if (!over && Cvar_VariableIntegerValue("g_success")) hudOver(true);
     if (over) {
         bool ready = svs.time > overTime + (over == 2 ? 2500 : 1000);   // the picture fades out first
+        static bool asked;
+        if (!asked) { asked = true; Cmd_TokenizeString("stats"); ge->ClientCommand(SV_GentityNum(0)); }
         if (pressed & (HUD_START | HUD_YES) && ready) options.restart = true;
         return over == 2 && ready;
     }
@@ -203,6 +240,7 @@ bool hudMenu(unsigned pressed) {
     if (step && chosen == LOOK) options.inverted = !options.inverted;
     if (step && chosen == SPEED) options.speed = int(Com_Clamp(1, 10, options.speed + step));
     if (step && chosen == VOLUME) options.volume = int(Com_Clamp(0, 10, options.volume + step));
+    if (step && chosen == MUSIC) options.music = int(Com_Clamp(0, 10, options.music + step));
     if (pressed & HUD_NO || (pressed & HUD_YES && chosen == GO_ON)) shown = false;
     if (pressed & HUD_YES && chosen == RESTART) options.restart = true;
     return shown;
@@ -243,7 +281,7 @@ void hudDraw(int view) {
             y = wrapped(l.text, 24, y, 420, alpha << 24 | ((l.special ? kYellow : kWhite) & 0xffffff), true);
         }
     }
-    if (over == 1 && svs.time > overTime + 1000) { fill(0, 200, 640, 80, 0xa0000000); centred("You have failed the mission.", 216, kWhite); centred("START: try again", 244, kYellow); }
-    if (over == 2 && svs.time > overTime + 2500) { fill(0, 0, 640, 480, 0xc0000000); centred("Mission complete", 200, kYellow); centred("START: play again", 240, kWhite); }
+    if (over == 1 && svs.time > overTime + 1000) { fill(0, 0, 640, 480, 0xa0000000); centred("You have failed the mission.", 70, kWhite); statistics(134); centred("START: try again", 390, kYellow); }
+    if (over == 2 && svs.time > overTime + 2500) { fill(0, 0, 640, 480, 0xc0000000); centred("Mission complete", 70, kYellow); statistics(134); centred("START: play again", 390, kWhite); }
     if (shown) menu();
 }

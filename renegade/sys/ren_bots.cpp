@@ -5,6 +5,11 @@
 namespace {
 enum { ATTACK, DEFEND, REPAIR };
 
+constexpr float kPass = 4;                  // in the last assault one who storms runs past everybody further away, metres
+
+// the last part of the match: nobody stays at home
+bool botLast() { return match.time > match.limit * .6f; }
+
 int choose(Actor &a) {
     int own = a.team == GDI ? 0 : 5, other = a.team == GDI ? 5 : 0;
     bool engineer = a.weapons[0] == REPAIR_GUN;
@@ -18,7 +23,7 @@ int choose(Actor &a) {
         if (worst >= 0) { a.plan = REPAIR; return worst; }
     }
     int me = int(&a - match.actors) / 2;
-    if (me % 4 == 3 && !engineer) {         // one of four stays at home
+    if (me % 4 == 3 && !engineer && !botLast()) {      // one of four stays at home
         a.plan = DEFEND;
         for (int tries = 0; tries < 10; ++tries) {
             int i = own + int(random01() * 5);
@@ -29,10 +34,13 @@ int choose(Actor &a) {
     // The whole team wants the same for a while: power first, so that the big gun is silent.
     int wave = int(match.time / 120) + a.team;
     static const int8_t order[4][5] = {{2, 0, 1, 3, 4}, {0, 2, 3, 4, 1}, {4, 2, 1, 0, 3}, {1, 3, 2, 0, 4}};
-    for (int i : order[(wave + (me % 3 == 2)) & 3]) if (match.buildings[other + i].alive) return other + i;
+    for (int i : order[wave & 3]) if (match.buildings[other + i].alive) return other + i;
     return other;
 }
 }
+
+// Seconds since the team storms; below 0 it does not. The teams take turns.
+float botPhase(int team) { return fmodf(match.time + (team == match.first ? 0 : 150), 300) - 100; }
 
 int botGoal(Actor &a) { return choose(a); }
 
@@ -66,10 +74,10 @@ bool engineer(const Actor &a) { return a.weapons[0] == REPAIR_GUN; }
 void buyRide(Actor &a) {
     int mine = 0;
     for (const Ride &r : match.rides) mine += r.used && !r.harvester() && r.team == a.team;
-    if (mine > match.count / 5) return;
+    if (mine > match.count / 3) return;
     // each one saves for what it wishes
     static const int8_t wishes[2][10] = {{HUMVEE, GDI_APC, GDI_APC, MRLS, MRLS, MEDIUM_TANK, MEDIUM_TANK, MEDIUM_TANK, MEDIUM_TANK, MAMMOTH},
-                                         {BUGGY, NOD_APC, ARTILLERY, ARTILLERY, LIGHT_TANK, LIGHT_TANK, FLAMER, FLAMER, STEALTH, STEALTH}};
+                                         {BUGGY, ARTILLERY, ARTILLERY, ARTILLERY, ARTILLERY, LIGHT_TANK, LIGHT_TANK, LIGHT_TANK, FLAMER, STEALTH}};
     if (a.wish <= 0) a.wish = 1 + wishes[a.team][int(random01() * 10)];
     if (rideBuy(a, a.wish - 1)) a.wish = 0;
 }
@@ -122,10 +130,11 @@ void botThink(Actor &a, Input &in, float dt) {
     bool there = toConsole < 3 && (!worldRay(a.eye(), console, SOLID_SHOT, &hit) || (hit.owner == a.goal + 1 && (1 - hit.part) * toConsole < .75f));
     const bool repairs = engineer(a);
     // now and then a whole team storms: it shoots, but does not stay
-    const float phase = fmodf(match.time + a.team * 100, 200);
-    const bool storm = a.plan == ATTACK && phase > 100;
+    const float phase = botPhase(a.team);
+    const bool storm = a.plan == ATTACK && phase > 0;
+    if (storm && botLast() && a.enemy >= 0 && length(match.actors[a.enemy].body.at - a.body.at) > kPass) a.enemy = -1;
     bool gather = false;                    // before that, who is at home waits for the others
-    if (a.plan == ATTACK && phase > 65 && phase <= 100)
+    if (a.plan == ATTACK && phase > -35 && phase <= 0)
         for (int i = 0; i < 5; ++i) gather |= flat(game.buildings[(a.team == GDI ? 0 : 5) + i].console - a.body.at) < 35;
     int hand = 0;
     if (a.enemy >= 0 && !(storm && there && a.clip[2] > 0)) {
