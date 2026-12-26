@@ -560,6 +560,15 @@ void CRenderer::SetOneTextureParameters(CBrushPolygon &bpo, ScenePolygon &spo, I
   // set texture blending color
   spo.spo_acolColors[iLayer] = MulColors( bpo.bpo_abptTextures[iLayer].s.bpt_colColor, tb.tb_colMultiply);
 
+#ifdef SAM_PORT  // the mapping only for what is seen, see AddPolygonToScene()
+}
+
+void CRenderer::SetOneTextureMapping(CBrushPolygon &bpo, ScenePolygon &spo, INDEX iLayer)
+{
+  if( spo.spo_aptoTextures[iLayer]==NULL) return;
+  CTextureData *ptd = (CTextureData *)bpo.bpo_abptTextures[iLayer].bpt_toTexture.GetData();
+  CWorkingPlane &wpl  = *bpo.bpo_pbplPlane->bpl_pwplWorking;
+#endif
   // if texture should be not transformed
   INDEX iTransformation = bpo.bpo_abptTextures[iLayer].s.bpt_ubScroll;
   if( iTransformation==0)
@@ -648,6 +657,7 @@ CScreenPolygon *CRenderer::MakeScreenPolygon(CBrushPolygon &bpo)
     sppo.spo_psmShadowMap = &bpo.bpo_smShadowMap;
   }
 
+#ifndef SAM_PORT
   // make texture mapping vectors from default vectors of the plane
   CMappingDefinition mdShadow;
   mdShadow.md_fUoS = 1;
@@ -657,6 +667,7 @@ CScreenPolygon *CRenderer::MakeScreenPolygon(CBrushPolygon &bpo)
   mdShadow.md_fUOffset = -bpo.bpo_smShadowMap.sm_mexOffsetX/1024.0f;
   mdShadow.md_fVOffset = -bpo.bpo_smShadowMap.sm_mexOffsetY/1024.0f;
   mdShadow.MakeMappingVectors(wpl.wpl_mvView, sppo.spo_amvMapping[3]);
+#endif
   // adjust shadow blending type
   CTextureBlending &tbShadow = re_pwoWorld->wo_atbTextureBlendings[bpo.bpo_bppProperties.bpp_ubShadowBlend];
   sppo.spo_aubTextureFlags[3] = STXF_CLAMPU|STXF_CLAMPV|tbShadow.tb_ubBlendingType;
@@ -829,6 +840,18 @@ void CRenderer::AddPolygonToScene( CScreenPolygon *pspo)
   const FLOAT fNearestD = -pspo->spo_pbpoBrushPolygon->bpo_pbplPlane->bpl_pwplWorking->wpl_plView.Distance();
   sppo.spo_fNearestZ = Max( fNearestZ, fNearestD);
 
+#ifdef SAM_PORT
+  CMappingDefinition mdShadow;
+  mdShadow.md_fUoS = 1;
+  mdShadow.md_fUoT = 0;
+  mdShadow.md_fVoS = 0;
+  mdShadow.md_fVoT = 1;
+  mdShadow.md_fUOffset = -pbpo->bpo_smShadowMap.sm_mexOffsetX/1024.0f;
+  mdShadow.md_fVOffset = -pbpo->bpo_smShadowMap.sm_mexOffsetY/1024.0f;
+  mdShadow.MakeMappingVectors( pbpo->bpo_pbplPlane->bpl_pwplWorking->wpl_mvView, sppo.spo_amvMapping[3]);
+  for( INDEX iLayer=0; iLayer<3; iLayer++) SetOneTextureMapping( *pbpo, sppo, iLayer);
+#endif
+
   // all done
   sppo.spo_ctVtx = ctVtx;
   sppo.spo_ctElements =  pbpo->bpo_aiTriangleElements.Count();
@@ -860,6 +883,9 @@ void CRenderer::MakeSpan(CScreenPolygon &spo, CScreenEdge *psed0, CScreenEdge *p
     // if no span added to this polygon yet
     if( !spo.spo_ubSpanAdded) {
       spo.spo_ubSpanAdded = 1;
+#ifdef SAM_PORT
+      if( spo.spo_pbpoBrushPolygon!=NULL) spo.spo_pbpoBrushPolygon->bpo_ulFlags |= BPOF_SEEN;
+#endif
       // add mirror if needed
       AddMirror(spo);
       // add polygon to scene polygons

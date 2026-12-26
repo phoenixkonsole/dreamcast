@@ -1594,6 +1594,19 @@ void S_Update_(void) {
 	if (op < ma) {
 		ma = op;
 	}
+#ifdef RTCW_PORT	// enough for a picture as slow as the slowest of the last seconds
+	{
+		static float slowest;
+		slowest = sane > slowest * 0.98f ? sane : slowest * 0.98f;
+		if ( slowest > 400 ) {
+			slowest = 400;
+		}
+		ma = ( 0.07f + slowest * 0.0015f ) * dma.speed;
+		if ( ma < s_mixahead->value * dma.speed ) {
+			ma = s_mixahead->value * dma.speed;
+		}
+	}
+#endif
 
 	// mix ahead of current position
 	endtime = s_soundtime + ma;

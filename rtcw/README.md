@@ -21,7 +21,7 @@ Flycast:
 Noch offen:
 
 - **Auf echter Hardware nicht ausprobiert.**
-- Meist 30 bis 50 ms je Bild, einzelne bis etwa 190 ms. Flycast rechnet nicht
+- Meist 20 bis 45 ms je Bild, einzelne über 60 ms, direkt nach dem Laden mehr. Flycast rechnet nicht
   taktgenau, die Konsole kann langsamer sein.
 - Kein kompletter Durchlauf: Die Übergänge zwischen den Teilen sind einzeln
   geprüft, dazwischen wurde der Spieler versetzt.
@@ -85,6 +85,10 @@ rtcw/tools/make-disc.sh daten abbild "+spmap escape1"
 Das Fernglas geht nur, wenn man eines hat; in `crypt1` ist es von Anfang an
 dabei. Zur Seite lehnen liegt auf keiner Taste. Die Belegung steht in
 `rtcw/sys/rt_pad.c`.
+
+Für Tests und Videos gibt es einen Autopiloten (`rtcw/sys/rt_auto.c`): Der
+Schritt `auto X Y X Y ...` in einem Testskript lässt die Figur diese Punkte
+ablaufen und auf sichtbare Gegner schießen. Im normalen Spiel ist er aus.
 
 Eine Maus geht auch.
 

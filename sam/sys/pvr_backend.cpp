@@ -13,6 +13,7 @@
 namespace {
 
 const int VERTEX_MEMORY = 768 * 1024;
+const size_t SPARE_MEMORY = 1024 * 1024;   // of video memory, for shadows and effects
 
 struct Buffer {               // polygon headers and vertices, 32 bytes each
     pvr_vertex_t *data;
@@ -130,7 +131,8 @@ void SamB_State(SamList list, const SamState &s, const int *) {
     if (t && t->data) {
         pvr_poly_cxt_txr(&c, kosList[list], kosFormat[t->format] | PVR_TXRFMT_TWIDDLED | (t->vq ? PVR_TXRFMT_VQ_ENABLE : 0), t->storedW, t->storedH, t->data, PVR_FILTER_BILINEAR);
         c.txr.env = PVR_TXRENV_MODULATEALPHA;
-        c.txr.mipmap = PVR_MIPMAP_DISABLE;
+        c.txr.mipmap = t->mipmaps ? PVR_MIPMAP_ENABLE : PVR_MIPMAP_DISABLE;
+        c.txr.mipmap_bias = PVR_MIPBIAS_0_75;    // floors seen from the side would get too soft
         c.txr.uv_clamp = s.clampU ? (s.clampV ? PVR_UVCLAMP_UV : PVR_UVCLAMP_U) : (s.clampV ? PVR_UVCLAMP_V : PVR_UVCLAMP_NONE);
         c.txr.alpha = PVR_TXRALPHA_ENABLE;
     } else pvr_poly_cxt_col(&c, kosList[list]);
@@ -187,7 +189,7 @@ void SamB_EndFrame(uint32_t background) {
     pvr_scene_finish();
 }
 
-bool SamB_Upload(SamTexture &t, const uint32_t *abgr, int w, int h, SamFormat format, bool) {
+bool SamB_Upload(SamTexture &t, const uint32_t *abgr, int w, int h, SamFormat format) {
     if (w < 8 || h < 8 || w > 1024 || h > 1024) {
         // the smallest texture has 8 x 8 pixels: repeat smaller ones
         static uint32_t larger[8 * 1024];
@@ -197,7 +199,7 @@ bool SamB_Upload(SamTexture &t, const uint32_t *abgr, int w, int h, SamFormat fo
             return true;  // stays white, throwing others out would not help
         }
         for (int y = 0; y < lh; ++y) for (int x = 0; x < lw; ++x) larger[y * lw + x] = abgr[(y * h / lh) * w + x * w / lw];
-        return SamB_Upload(t, larger, lw, lh, format, false);
+        return SamB_Upload(t, larger, lw, lh, format);
     }
     int shrink = 0;
     while ((w >> shrink) * (h >> shrink) > samLargestTexture && (w >> shrink) > 8 && (h >> shrink) > 8) ++shrink;
@@ -221,10 +223,16 @@ bool SamB_Upload(SamTexture &t, const uint32_t *abgr, int w, int h, SamFormat fo
 }
 
 bool SamB_UploadPacked(SamTexture &t, const SamPacked *p) {
-    t.data = pvr_mem_malloc(p->bytes);
+    size_t bytes = p->bytes;
+    if (p->mipmaps && p->w > 128 && pvr_mem_available() < SPARE_MEMORY) {
+        // little room left: without the largest level, which comes last
+        t.w = t.h = t.storedW = t.storedH = p->w / 2;
+        bytes = (2048 + (t.w * t.h - 1) / 3 + 1 + 31) & ~31;
+    }
+    t.data = pvr_mem_malloc(bytes);
     if (!t.data) return false;
-    t.bytes = p->bytes;
-    pvr_txr_load(p + 1, static_cast<pvr_ptr_t>(t.data), p->bytes);
+    t.bytes = bytes;
+    pvr_txr_load(p + 1, static_cast<pvr_ptr_t>(t.data), bytes);
     return true;
 }
 

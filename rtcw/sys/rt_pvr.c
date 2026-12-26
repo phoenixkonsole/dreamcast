@@ -17,7 +17,7 @@
 static struct { pvr_ptr_t mem; int size; uint16_t w, h; uint8_t format, vq, alpha, used; } tex[MAXTEX];
 static uint32_t *wait[2];           /* punch-through grows up, blended grows down */
 static uint32_t *buffer, *bufferEnd;
-static int frames, dropped, triangles, blendTris;
+static int frames, dropped, triangles, blendTris, corners;
 static rtState_t last;
 static int lastList = -1;
 static pvr_dr_state_t dr;
@@ -38,7 +38,7 @@ void RTB_Init( int *w, int *h ) {
 		pvr_set_bg_color( 0, 0, 0 );
 		pvr_set_zclip( 1e-20f );        /* the sky is further away than the usual background */
 		buffer = memalign( 32, RT_BLEND_KB * 1024 );
-		bufferEnd = buffer + RT_BLEND_KB * 256;
+		bufferEnd = buffer + RT_BLEND_KB * 256 / 6 * 6;
 		ready = 1;
 		printf( "[RT] video memory %u KB free\n", (unsigned)pvr_mem_available() / 1024 );
 	}
@@ -158,14 +158,97 @@ void RTB_BeginFrame( void ) {
 	wait[0] = buffer;
 	wait[1] = bufferEnd;
 	lastList = -1;
-	triangles = blendTris = 0;
+	triangles = blendTris = corners = 0;
+}
+
+/* Joins neighbouring triangles to strips: half of the corners for the chip, and for its memory.
+ * Nothing is culled there, so the direction of a triangle does not matter. */
+#define LAST 0x8000
+#define MAXSTRIP 6144
+static unsigned short strip[MAXSTRIP];
+extern int rt_sameTriangles;
+static int stripsOf, stripsNow;
+static inline int has( const unsigned short *t, int a, int b ) {       /* the third corner, if a and b are corners */
+	if ( t[0] == a ) { return t[1] == b ? t[2] : t[2] == b ? t[1] : -1; }
+	if ( t[1] == a ) { return t[0] == b ? t[2] : t[2] == b ? t[0] : -1; }
+	if ( t[2] == a ) { return t[0] == b ? t[1] : t[1] == b ? t[0] : -1; }
+	return -1;
+}
+static int strips( const unsigned short *t, int count ) {
+	const unsigned short *end = t + count;
+	int n = 0;
+	while ( t < end ) {
+		int a = t[0], b = t[1], c = t[2], next = -1;
+		t += 3;
+		if ( t < end && a != b && b != c && a != c ) {
+			int x = a;
+			/* the corner that the next one lacks goes first */
+			if ( ( next = has( t, b, c ) ) < 0 ) {
+				if ( ( next = has( t, a, c ) ) >= 0 ) {
+					a = b; b = x;
+				} else if ( ( next = has( t, a, b ) ) >= 0 ) {
+					a = c; c = x;
+				}
+			}
+			if ( next >= 0 && t + 3 < end && has( t + 3, b, next ) >= 0 && has( t + 3, c, next ) < 0 ) {
+				x = b; b = c; c = x;
+			}
+		}
+		strip[n++] = a;
+		strip[n++] = b;
+		strip[n++] = c;
+		while ( next >= 0 ) {
+			b = c;
+			c = next;
+			strip[n++] = c;
+			t += 3;
+			next = t < end ? has( t, b, c ) : -1;
+		}
+		strip[n - 1] |= LAST;
+	}
+	return n;
+}
+
+/* What waits is packed to six words. The depth is never negative: its sign marks the end of a strip,
+ * depth 0 a header. */
+#define PACK 6
+static void pack( uint32_t *o, const rtVertex_t *v, int end ) {
+	float *f = (float *)o;
+	f[0] = v->z;
+	f[1] = v->x;
+	f[2] = v->y;
+	f[3] = v->u;
+	f[4] = v->v;
+	o[5] = v->argb;
+	if ( !( o[0] & 0x7fffffff ) ) { o[0] = 1; }
+	o[0] = ( o[0] & 0x7fffffff ) | ( end ? 0x80000000u : 0 );
+}
+static void packHeader( uint32_t *o, const rtState_t *s ) {
+	pvr_poly_hdr_t h;
+	header( &h, s );
+	o[0] = 0;
+	memcpy( o + 1, &h, 16 );
 }
 
 /* The two waiting lists share one buffer. Blended triangles have to keep their
  * order, so they are written downwards as whole packets and sent from the top. */
 void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned short *idx, int count ) {
-	int i, fresh = s->list != lastList || memcmp( s, &last, sizeof( *s ) );
+	int i, n, fresh;
+	while ( count > MAXSTRIP ) {
+		stripsOf = 0;
+		RTB_Triangles( s, v, idx, MAXSTRIP );
+		stripsOf = 0;
+		idx += MAXSTRIP;
+		count -= MAXSTRIP;
+	}
+	fresh = s->list != lastList || memcmp( s, &last, sizeof( *s ) );
 	triangles += count / 3;
+	if ( rt_sameTriangles && stripsOf == count ) {
+		n = stripsNow;
+	} else {
+		n = stripsNow = strips( idx, count );
+		stripsOf = count;
+	}
 	if ( s->list == RT_LIST_OPAQUE ) {
 		if ( fresh ) {
 			pvr_poly_hdr_t *h = (pvr_poly_hdr_t *)pvr_dr_target( dr ), tmp;
@@ -173,29 +256,31 @@ void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned shor
 			*h = tmp;
 			pvr_dr_commit( h );
 		}
-		for ( i = 0; i < count; i++ ) {
+		corners += n;
+		for ( i = 0; i < n; i++ ) {
 			pvr_vertex_t *o = pvr_dr_target( dr );
-			fill( o, &v[idx[i]], i % 3 == 2 );
+			fill( o, &v[strip[i] & ~LAST], strip[i] & LAST );
 			pvr_dr_commit( o );
 		}
 	} else {
-		int words = ( count + fresh ) * 8;
+		int words = ( n + fresh ) * PACK;
 		uint32_t *o;
 		if ( wait[0] + words > wait[1] ) {
 			dropped += count / 3;
 			return;
 		}
 		blendTris += count / 3;
+		corners += n;
 		if ( s->list == RT_LIST_PUNCH ) {
 			o = wait[0];
 			wait[0] += words;
-			if ( fresh ) { header( (pvr_poly_hdr_t *)o, s ); o += 8; }
-			for ( i = 0; i < count; i++, o += 8 ) { fill( (pvr_vertex_t *)o, &v[idx[i]], i % 3 == 2 ); }
+			if ( fresh ) { packHeader( o, s ); o += PACK; }
+			for ( i = 0; i < n; i++, o += PACK ) { pack( o, &v[strip[i] & ~LAST], strip[i] & LAST ); }
 		} else {
 			o = wait[1];
 			wait[1] -= words;
-			if ( fresh ) { o -= 8; header( (pvr_poly_hdr_t *)o, s ); }
-			for ( i = 0; i < count; i++ ) { o -= 8; fill( (pvr_vertex_t *)o, &v[idx[i]], i % 3 == 2 ); }
+			if ( fresh ) { o -= PACK; packHeader( o, s ); }
+			for ( i = 0; i < n; i++ ) { o -= PACK; pack( o, &v[strip[i] & ~LAST], strip[i] & LAST ); }
 		}
 	}
 	last = *s;
@@ -204,8 +289,22 @@ void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned shor
 
 static void submit( const uint32_t *p ) {
 	uint32_t *o = (uint32_t *)pvr_dr_target( dr );
-	int i;
-	for ( i = 0; i < 8; i++ ) { o[i] = p[i]; }
+	if ( !p[0] ) {
+		o[0] = p[1];
+		o[1] = p[2];
+		o[2] = p[3];
+		o[3] = p[4];
+		o[4] = o[5] = o[6] = o[7] = 0;
+	} else {
+		o[0] = p[0] >> 31 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+		o[1] = p[1];
+		o[2] = p[2];
+		o[3] = p[0] & 0x7fffffff;
+		o[4] = p[3];
+		o[5] = p[4];
+		o[6] = p[5];
+		o[7] = 0;
+	}
 	pvr_dr_commit( o );
 }
 void RTB_EndFrame( void ) {
@@ -214,19 +313,27 @@ void RTB_EndFrame( void ) {
 	pvr_list_finish();
 	pvr_list_begin( PVR_LIST_PT_POLY );
 	pvr_dr_init( &dr );
-	for ( p = buffer; p < wait[0]; p += 8 ) { submit( p ); }
+	for ( p = buffer; p < wait[0]; p += PACK ) { submit( p ); }
 	pvr_dr_finish();
 	pvr_list_finish();
 	pvr_list_begin( PVR_LIST_TR_POLY );
 	pvr_dr_init( &dr );
-	for ( p = bufferEnd - 8; p >= wait[1]; p -= 8 ) { submit( p ); }
+	for ( p = bufferEnd - PACK; p >= wait[1]; p -= PACK ) { submit( p ); }
 	pvr_dr_finish();
 	pvr_list_finish();
 	pvr_scene_finish();
 	busy += timer_us_gettime64() - started;
 	if ( ++frames % 120 == 0 ) {
-		printf( "[RT] picture %d: %d triangles (%d waiting), %d dropped, %d ms, textures %d KB, %u KB video memory free\n", frames,
-				triangles, blendTris, dropped, (int)( busy / 120000 ), RTB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024 );
+		printf( "[RT] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free\n", frames,
+				triangles, blendTris, corners, dropped, (int)( busy / 120000 ), RTB_TextureMemory() / 1024, (unsigned)pvr_mem_available() / 1024 );
+		{
+			extern int rt_piecesRead, rt_piecesMs;
+			static uint64_t was;
+			uint64_t t = timer_us_gettime64();
+			printf( "[RT] %d ms from picture to picture; %d animation pieces read in %d ms\n", (int)( ( t - was ) / 120000 ), rt_piecesRead, rt_piecesMs );
+			was = t;
+			rt_piecesRead = rt_piecesMs = 0;
+		}
 		busy = 0;
 		dropped = 0;
 	}

@@ -223,13 +223,26 @@ static int factor( GLenum f ) {
 	return RT_INV_DST_ALPHA;
 }
 
-static void project( rtVertex_t *o, const float *c ) {
-	float w = 1.0f / c[3];
-	o->x = gl.vx + ( c[0] * w + 1 ) * 0.5f * gl.vw;
-	o->y = gl.screenH - gl.vy - ( c[1] * w + 1 ) * 0.5f * gl.vh;
+/* from clip space to the screen; set by window() */
+static float winX, winY, winW, winH, winZ, winRight;
+static void window( void ) {
+	winW = 0.5f * gl.vw;
+	winX = gl.vx + winW;
+	winH = -0.5f * gl.vh;
+	winY = gl.screenH - gl.vy + winH;
 	/* the range of the depth: the weapon in front of everything, the sky behind */
-	o->z = sceneDepth * ( gl.zNear >= 1 ? w * 0.0005f : gl.zFar < 0.5f ? w * 16.0f : w );
+	winZ = sceneDepth * ( gl.zNear >= 1 ? 0.0005f : gl.zFar < 0.5f ? 16.0f : 1.0f );
+	winRight = gl.vx + gl.vw;
 }
+static inline void project( rtVertex_t *o, const float *c ) {
+	float w = 1.0f / c[3];
+	o->x = winX + c[0] * w * winW;
+	o->y = winY + c[1] * w * winH;
+	o->z = winZ * w;
+}
+/* where a corner is outside: before the near plane, left, above, right, below */
+enum { OUT_NEAR = 1, OUT_LEFT = 2, OUT_TOP = 4, OUT_RIGHT = 8, OUT_BOTTOM = 16 };
+static unsigned char outside[SHADER_MAX_VERTEXES];
 
 static uint32_t mix( uint32_t a, uint32_t b, float t ) {
 	uint32_t r = 0;
@@ -243,12 +256,13 @@ static uint32_t mix( uint32_t a, uint32_t b, float t ) {
 
 #define NEARW 1.0f
 
+int rt_sameTriangles;      /* the list is that of the last call: the strips are known */
 /* index: 32 bits or, with idx NULL, 0..count-1 */
 static void draw( const array_t *pos, const array_t *st, const array_t *col, int nv, const glIndex_t *idx, int count ) {
 	rtState_t s;
 	int i, n = 0;
 	const float *m = gl.mvp;
-	qboolean ortho, reuse, whole = qtrue;
+	qboolean ortho, reuse, front, whole = qtrue;
 
 	if ( nv <= 0 || nv > SHADER_MAX_VERTEXES ) {
 		return;
@@ -269,6 +283,7 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 	}
 #endif
 	ortho = m[3] == 0 && m[7] == 0 && m[11] == 0;
+	window();
 	for ( i = 0; i < nv && !reuse; i++ ) {
 		const float *p = (const float *)( pos->p + i * pos->stride );
 		float z = pos->size > 2 ? p[2] : 0, *c = clipPos[i];
@@ -283,8 +298,15 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 		c[1] = m[1] * p[0] + m[5] * p[1] + m[9] * z + m[13];
 		c[3] = m[3] * p[0] + m[7] * p[1] + m[11] * z + m[15];
 #endif
-		if ( ortho || c[3] >= NEARW ) {
+		if ( ortho ) {
 			project( &out[i], c );
+			outside[i] = 0;
+		} else if ( c[3] >= NEARW ) {
+			rtVertex_t *o = &out[i];
+			project( o, c );
+			outside[i] = ( o->x < 0 ? OUT_LEFT : o->x > winRight ? OUT_RIGHT : 0 ) | ( o->y < 0 ? OUT_TOP : o->y > gl.screenH ? OUT_BOTTOM : 0 );
+		} else {
+			outside[i] = OUT_NEAR;
 		}
 	}
 	if ( st ) {
@@ -322,30 +344,29 @@ static void draw( const array_t *pos, const array_t *st, const array_t *col, int
 	i = gl.cull ? gl.cullFace : 0;
 	if ( reuse && same.triangles && same.idx == idx && same.count == count && same.cull == i ) {
 		if ( same.n ) {
+			rt_sameTriangles = 1;
 			RTB_Triangles( &s, out, idxOut, same.n );
+			rt_sameTriangles = 0;
 		}
 		return;
 	}
 	same.idx = idx;
 	same.count = count;
 	same.cull = i;
+	front = gl.cullFace == GL_FRONT;
 	for ( i = 0; i + 2 < count; i += 3 ) {
 		int a = idx ? idx[i] : i, b = idx ? idx[i + 1] : i + 1, c = idx ? idx[i + 2] : i + 2;
-		int in = ortho ? 7 : ( clipPos[a][3] >= NEARW ) | ( clipPos[b][3] >= NEARW ) << 1 | ( clipPos[c][3] >= NEARW ) << 2;
-		if ( !in ) {
+		int oa = outside[a], ob = outside[b], oc = outside[c];
+		if ( oa & ob & oc ) {
 			continue;
 		}
-		if ( in == 7 ) {
+		if ( !( ( oa | ob | oc ) & OUT_NEAR ) ) {
 			if ( gl.cull ) {
-				float area = ( out[b].x - out[a].x ) * ( out[c].y - out[a].y ) - ( out[c].x - out[a].x ) * ( out[b].y - out[a].y );
-				if ( gl.cullFace == GL_FRONT ? area <= 0 : area >= 0 ) {
+				float ax = out[a].x, ay = out[a].y;
+				float area = ( out[b].x - ax ) * ( out[c].y - ay ) - ( out[c].x - ax ) * ( out[b].y - ay );
+				if ( front ? area <= 0 : area >= 0 ) {
 					continue;
 				}
-			}
-			if ( !ortho && ( ( out[a].x < 0 && out[b].x < 0 && out[c].x < 0 ) || ( out[a].y < 0 && out[b].y < 0 && out[c].y < 0 )
-							 || ( out[a].x > gl.vx + gl.vw && out[b].x > gl.vx + gl.vw && out[c].x > gl.vx + gl.vw )
-							 || ( out[a].y > gl.screenH && out[b].y > gl.screenH && out[c].y > gl.screenH ) ) ) {
-				continue;
 			}
 			idxOut[n++] = a;
 			idxOut[n++] = b;

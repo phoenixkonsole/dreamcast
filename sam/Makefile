@@ -110,6 +110,7 @@ HOT := Rendering/Render Models/RenderModel_View Models/RenderModel Models/Vertex
        Graphics/Gfx_wrapper Graphics/Color World/WorldCollision World/WorldCollisionGrid World/WorldRayCasting \
        Math/TextureMapping Math/Projection_Perspective Math/Projection_Simple Math/Geometry Brushes/BrushMip
 $(HOT:%=$(OUT)/dc/se/Engine/%.o) $(OUT)/dc/sys/sam_render.o $(OUT)/dc/sys/pvr_backend.o: dc_OPT += -O2
+$(OUT)/dc/sys/sam_render.o: dc_OPT += -ffast-math
 
 $(eval $(call platform,host))
 $(eval $(call platform,dc))

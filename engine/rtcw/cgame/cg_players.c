@@ -2975,15 +2975,23 @@ static qboolean CG_PlayerShadow( centity_t *cent, float *shadowPlane ) {
 	int tagIndex, subIndex;
 	vec3_t origin, angles, axis[3];
 	shadowPart_t shadowParts[] = {
+#ifdef RTCW_PORT	// one shadow for a figure, not three
+		{"tag_torso",        18, 96, 0.4, 0},
+#else
 		{"tag_footleft", 10, 4,  0.5, 0},
 		{"tag_footright",    10, 4,  0.5, 0},
 		{"tag_torso",        18, 96, 0.4, 0},
+#endif
 		{NULL, 0}
 	};
 
+#ifdef RTCW_PORT
+	shadowParts[0].shader = cgs.media.shadowTorsoShader;
+#else
 	shadowParts[0].shader = cgs.media.shadowFootShader;     //DAJ pulled out of initliization
 	shadowParts[1].shader = cgs.media.shadowFootShader;
 	shadowParts[2].shader = cgs.media.shadowTorsoShader;
+#endif
 
 	*shadowPlane = 0;
 

@@ -42,6 +42,13 @@ Die Belegung lässt sich unter Options ändern.
 A gibt Schub, Tab öffnet die Automap, F1 zeigt alle Tasten, F2 die Einstellungen. Umschalt + Tab öffnet Briefing
 und Ziele, F9 speichert schnell, Alt + F2 speichert, Alt + F3 lädt.
 
+## Vorführung
+
+Wer das Hauptmenü 45 Sekunden nicht anrührt, sieht das Spiel von selbst: Ein Autopilot kämpft eine Minute lang an
+fünf Stellen des Levels, danach kommt das Menü zurück. Jede Taste, der Stick und die Maus beenden die Vorführung,
+während des Ladens erst danach. Auf die Memory Card schreibt sie nichts. „View Demo“ im Menü ist etwas anderes und
+spielt Aufzeichnungen ab; die Demo enthält keine.
+
 ## Speichern
 
 Pilot und Einstellungen brauchen etwa 5 Blöcke der Memory Card, ein Spielstand etwa 80. Auf eine Karte passen also
@@ -61,6 +68,10 @@ Router mit DHCP. Modem und Internetsuche fehlen.
 
 Getestet im Emulator mit zwei Dreamcasts, und mit einer Dreamcast bei einer Partie der PC-Testfassung aus diesem
 Repository. Mit mehr als zwei Spielern, auf echter Hardware und mit der Originalfassung am PC ist es nicht getestet.
+
+Im Emulator Flycast 2.7 kann eine Netzwerkpartie abstürzen, manchmal schon nach einer Minute („spurious RESET exception“ oder
+„unhandled IRQ“). Das passiert auch einem Programm ohne Spiel, das nur Pakete empfängt, liegt also am emulierten
+Broadband Adapter oder seinem Treiber.
 
 ## Grenzen
 

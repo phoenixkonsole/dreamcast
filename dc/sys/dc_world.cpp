@@ -35,6 +35,9 @@ bool DC_PreloadGui( idUserInterface *gui );
 
 #include "dc_area.h"
 #include "dc_world.h"
+#ifdef DC_FRAMESTATS
+#include "dc_discio.h"
+#endif
 
 extern const renderView_t *DC_PlayerView( void );	// game/Player.cpp
 extern idRenderWorld *gameRenderWorld;
@@ -1717,6 +1720,104 @@ bool AnimateChunk( const byte *s, int bytes, int n, bool clip ) {
 	return clip;
 }
 
+// The PC bends what is seen through water. Here the walls and the ground below
+// it sway themselves, the more the deeper: that needs no copy of the picture.
+// The surfaces are those of the last frame.
+const float	SWAY_REACH = 800.0f;
+struct Water { float x0, y0, x1, y1, z; };
+struct {
+	Water		now[16], next[16], here[4];		// here: above the chunk of the last BelowWater
+	int			num, numNext, numHere;
+	float		a, b;			// phase of the waves
+} water;
+idCVar r_dcWater( "r_dcWater", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "what is below water sways" );
+
+const idMaterial *DeclOf( int index );
+
+void NoteWater( const Chunk &c, int material, const idRenderEntityLocal *e ) {
+	if ( c.extent[2] > 16 || water.numNext >= 16 || sceneDepth != 1.0f || !r_dcWater.GetBool() ) {
+		return;
+	}
+	const idMaterial *m = DeclOf( material );
+	bool bends = m && ( m->GetContentFlags() & CONTENTS_WATER );
+	for ( int i = 0; m && i < m->GetNumStages() && !bends; i++ ) {
+		const newShaderStage_t *n = m->GetStage( i )->newStage;
+		bends = n && n->numFragmentProgramImages >= 2;
+	}
+	if ( !bends || ( e && idMath::Fabs( e->parms.axis[2][2] ) < 0.99f ) ) {
+		return;
+	}
+	float x = c.extent[0] * 0.0625f, y = c.extent[1] * 0.0625f;
+	idVec3 mid( c.origin[0] + x, c.origin[1] + y, c.origin[2] + c.extent[2] * 0.0625f );
+	if ( e ) {
+		const idMat3 &a = e->parms.axis;
+		mid = mid * a + e->parms.origin;
+		const float turned = x * idMath::Fabs( a[0][0] ) + y * idMath::Fabs( a[1][0] );
+		y = x * idMath::Fabs( a[0][1] ) + y * idMath::Fabs( a[1][1] );
+		x = turned;
+	}
+	if ( view.origin.z > mid.z ) {
+		water.next[water.numNext++] = { mid.x - x - 1.0f, mid.y - y - 1.0f, mid.x + x + 1.0f, mid.y + y + 1.0f, mid.z };
+	}
+}
+
+void NextWater( float time ) {
+	water.num = water.numNext;
+	memcpy( water.now, water.next, water.num * sizeof( Water ) );
+	water.numNext = 0;
+	water.a = time * 0.24f;
+	water.a -= idMath::Floor( water.a );
+	water.b = time * 0.175f;
+	water.b -= idMath::Floor( water.b );
+}
+
+bool BelowWater( const Chunk &c, const idRenderEntityLocal *e ) {
+	water.numHere = 0;
+	const idVec3 ext( c.extent[0] * 0.0625f, c.extent[1] * 0.0625f, c.extent[2] * 0.0625f );
+	const idVec3 d( c.origin[0] + ext.x - view.origin.x, c.origin[1] + ext.y - view.origin.y, c.origin[2] + ext.z - view.origin.z );
+	if ( d * view.axis[0] - idMath::Fabs( view.axis[0].x ) * ext.x - idMath::Fabs( view.axis[0].y ) * ext.y - idMath::Fabs( view.axis[0].z ) * ext.z >= SWAY_REACH ) {
+		return false;
+	}
+	for ( int i = 0; i < water.num && !e && sceneDepth == 1.0f && water.numHere < 4; i++ ) {
+		const Water &w = water.now[i];
+		if ( c.origin[2] < w.z - 1.0f && c.origin[0] < w.x1 && c.origin[1] < w.y1 && c.origin[0] + c.extent[0] * 0.125f > w.x0 && c.origin[1] + c.extent[1] * 0.125f > w.y0 ) {
+			water.here[water.numHere++] = w;
+		}
+	}
+	return water.numHere != 0;
+}
+
+ID_INLINE float QuickSin( float turns ) {		// 1.0f is once around
+#ifdef __sh__
+	register float s __asm__( "fr8" );
+	const int angle = (int)( turns * 65536.0f );
+	__asm__( "lds %1, fpul\n\tfsca fpul, dr8" : "=f" ( s ) : "r" ( angle ) : "fpul", "fr9" );
+	return s;
+#else
+	return idMath::Sin( turns * idMath::TWO_PI );
+#endif
+}
+
+// How far a corner moves. Depends on the place only, so nothing comes apart.
+// depth: from the viewer, far away it is less than a pixel.
+ID_INLINE bool Sway( float x, float y, float z, float depth, float &dx, float &dy ) {
+	if ( depth >= SWAY_REACH ) {
+		return false;
+	}
+	for ( int i = 0; i < water.numHere; i++ ) {
+		const Water &w = water.here[i];
+		if ( z < w.z && x >= w.x0 && x <= w.x1 && y >= w.y0 && y <= w.y1 ) {
+			const float much = Min( ( w.z - z ) * 0.05f, 3.0f ) * Min( 2.0f - depth * ( 2.0f / SWAY_REACH ), 1.0f );
+			dx = QuickSin( y * 0.0037f + z * 0.0048f + water.a ) * much;
+			dy = QuickSin( x * 0.0043f - z * 0.0032f + water.b ) * much;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool		swaying;		// the chunk to be drawn
+
 __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Chunk &c, bool bright ) {
 	TIME_PART( PART_MAP );
 	const Vertex *v = (const Vertex *)( blob + c.data );
@@ -1733,6 +1834,20 @@ __attribute__( ( optimize( "O2" ) ) ) void DrawChunk( const byte *blob, const Ch
 		o.u = v->st[0] * ( 1.0f / 1024.0f );
 		o.v = v->st[1] * ( 1.0f / 1024.0f );
 		o.color = bright ? brightColor : chunkAlpha | v->color;
+	}
+	if ( swaying ) {
+		v -= n;
+		clip = false;
+		for ( int i = 0; i < n; i++, v++ ) {
+			Out &o = work[i];
+			float dx, dy;
+			if ( Sway( c.origin[0] + v->xyz[0] * 0.125f, c.origin[1] + v->xyz[1] * 0.125f, c.origin[2] + v->xyz[2] * 0.125f, o.w, dx, dy ) ) {
+				o.x += modelMatrix[0][0] * dx + modelMatrix[1][0] * dy;
+				o.y += modelMatrix[0][1] * dx + modelMatrix[1][1] * dy;
+				o.w += modelMatrix[0][2] * dx + modelMatrix[1][2] * dy;
+			}
+			clip |= o.w < NEAR_Z;
+		}
 	}
 	if ( !bright ) {
 		if ( c.lamp0 ) {
@@ -3676,8 +3791,14 @@ void DrawLit( void ) {
 		const Vertex *v = (const Vertex *)( l.blob + c.data );
 		const CoarseChunk *coarse = Coarse( l.blob, c );
 		const int n = coarse ? c.numCoarse : Min( (int)c.numVerts, MAX_CHUNK_VERTS );
+		const bool below = water.num && BelowWater( c, current );
 		for ( int k = 0; k < n; k++, v++ ) {
 			verts[k].p.Set( c.origin[0] + v->xyz[0] * 0.125f, c.origin[1] + v->xyz[1] * 0.125f, c.origin[2] + v->xyz[2] * 0.125f );
+			float dx, dy;
+			if ( below && Sway( verts[k].p.x, verts[k].p.y, verts[k].p.z, ( verts[k].p - view.origin ) * view.axis[0], dx, dy ) ) {
+				verts[k].p.x += dx;
+				verts[k].p.y += dy;
+			}
 			verts[k].n.Zero();
 			verts[k].u = v->st[0] * ( 1.0f / 1024.0f );
 			verts[k].v = v->st[1] * ( 1.0f / 1024.0f );
@@ -3998,7 +4119,9 @@ void DrawBlob( const byte *blob, const idRenderEntityLocal *e, const portalArea_
 			const int n = FogAt( center, e ? idVec3( r, r, r ) : ext );
 			fog = n ? &fogs[n - 1] : NULL;
 		}
+		swaying = water.num && BelowWater( *c, e );
 		Passes( c->material, 0, blob, c, e, [&]( bool bright ) { DrawChunk( blob, *c, bright ); } );
+		swaying = false;
 	}
 }
 
@@ -4350,13 +4473,16 @@ void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource 
 	if ( strip && idMath::Abs( o[3].x - o[0].x ) * g.pixels < 320.0f && idMath::Abs( o[3].y - o[0].y ) * g.pixels < 320.0f && o[0].x == o[1].x ) {
 		return;			// letters below half a pixel
 	}
-	float u = o[0].u, v = o[0].v, most = 0.0f;
-	for ( int i = 1; i < num; i++ ) {
+	// A texture that repeats may be moved by whole ones to keep the numbers
+	// small. One that ends at its border, such as a turning ring, may not.
+	const bool ends = ( hdr.mode2 & PVR_TA_PM2_UVCLAMP_MASK ) != 0;
+	float u = ends ? 0.0f : o[0].u, v = ends ? 0.0f : o[0].v, most = 0.0f;
+	for ( int i = 1; i < num && !ends; i++ ) {
 		u = Min( u, o[i].u );
 		v = Min( v, o[i].v );
 	}
 	for ( int i = 0; i < num; i++ ) {
-		most = Max( most, Max( o[i].u - u, o[i].v - v ) );
+		most = Max( most, Max( idMath::Fabs( o[i].u - u ), idMath::Fabs( o[i].v - v ) ) );
 	}
 	const bool coarse = most > 6.9f;
 	const float scale = coarse ? 256.0f : 4096.0f;
@@ -4393,7 +4519,7 @@ void RecordPicture( const pvr_poly_hdr_t &hdr, unsigned texture, const Resource 
 		c->x = (short)( idMath::ClampFloat( -1000.0f, 1000.0f, p.x ) * 32.0f );
 		c->y = (short)( idMath::ClampFloat( -1000.0f, 1000.0f, p.y ) * 32.0f );
 		const float cu = ( p.u - u ) * scale, cv = ( p.v - v ) * scale;
-		guis.failed |= cu > 32767.0f || cv > 32767.0f;		// repeats too often
+		guis.failed |= idMath::Fabs( cu ) > 32767.0f || idMath::Fabs( cv ) > 32767.0f;		// repeats too often
 		c->u = (short)cu;
 		c->v = (short)cv;
 	}
@@ -5769,7 +5895,13 @@ void DrawDeferred( int n, pvr_list_t list, int first = 0 ) {
 		}
 		const bool bright = ( ( d.glow ? m.glowFlags : m.flags ) & FULLBRIGHT ) != 0;
 		if ( d.kind == 0 ) {
-			DrawChunk( d.blob, *(const Chunk *)d.item, bright );
+			const Chunk &c = *(const Chunk *)d.item;
+			if ( n && !d.glow ) {
+				NoteWater( c, d.material, d.entity );
+			}
+			swaying = water.num && BelowWater( c, d.entity );
+			DrawChunk( d.blob, c, bright );
+			swaying = false;
 		} else if ( d.kind == 1 ) {
 			DrawSkinChunk( d.blob, *(const SkinChunk *)d.item, d.entity, bright );
 		} else {
@@ -6550,6 +6682,7 @@ void DrawScene( const renderView_t *rv ) {
 		LoadLamps( idStr( lampsOf ) );		// another game: as at the start of the map
 	}
 	lampTime = rv->time;
+	NextWater( picView.floatTime );
 
 	const int numAreas = Min( world->numPortalAreas, MAX_AREAS );
 	portalSteps = 0;
@@ -6905,6 +7038,34 @@ void DC_ShowView( float shiftX, float shiftY, unsigned rgb, bool berserk ) {
 	}
 }
 
+#ifdef DC_FRAMESTATS
+extern volatile unsigned DC_readUs;		// dc_discio.cpp
+extern unsigned DC_numOpened;
+extern char DC_opened[16][64];
+int DC_gameUs, DC_gameTics, DC_gameMost;		// Session.cpp
+
+// What a picture that took long did
+void ReportSlow( int drawUs ) {
+	static uint64_t last;
+	static unsigned reads, opened;
+	static unsigned long long bytes;
+	const uint64_t now = timer_us_gettime64();
+	const DcDiscStats disc = DC_DiscStats();
+	if ( last && now - last > 55000 ) {
+		common->Printf( "[SLOW] %d: %d ms, game %d in %d steps, at most %d, drawing %d, disc %d ms %d KB\n", frame, (int)( now - last ) / 1000, DC_gameUs / 1000, DC_gameTics, DC_gameMost / 1000, drawUs / 1000,
+			( DC_readUs - reads ) / 1000, (int)( disc.bytesRead - bytes ) >> 10 );
+		for ( unsigned i = Max( opened, DC_numOpened - Min( DC_numOpened, 16u ) ); i < DC_numOpened; i++ ) {
+			common->Printf( "[SLOW]   %s\n", DC_opened[i & 15] );
+		}
+	}
+	last = timer_us_gettime64();
+	reads = DC_readUs;
+	opened = DC_numOpened;
+	bytes = disc.bytesRead;
+	DC_gameUs = DC_gameTics = DC_gameMost = 0;
+}
+#endif
+
 void DC_WorldFrame( void (*overlay)() ) {
 	const int start = Sys_Milliseconds();
 
@@ -6973,6 +7134,7 @@ void DC_WorldFrame( void (*overlay)() ) {
 		shadows += statShadowTris;
 		lits += statLitTris;
 		slowest = Max( slowest, (int)( now - startUs ) );
+		ReportSlow( (int)( now - startUs ) );
 		static int blocks, keptThen, keptMost;
 		const int bytes = statBytes + statShadowTris * 48;
 		if ( counting ) {

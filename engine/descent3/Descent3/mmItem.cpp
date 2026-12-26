@@ -111,6 +111,9 @@
 
 #include <cstring>
 
+#ifdef D3_PORT
+#include "attract.h"
+#endif
 #include "mmItem.h"
 #include "game.h"
 #include "program.h"
@@ -361,6 +364,10 @@ int mmInterface::DoUI() {
     Descent->defer();
     DoUIFrame();
     rend_Flip();
+#ifdef D3_PORT
+    if (UI_frame_result == -1 && attract_Idle())
+      UI_frame_result = IDV_ATTRACT;
+#endif
   }
 
   ui_HideCursor();

@@ -75,17 +75,17 @@ host_LD  := ld -m elf_i386
 host_OBJCOPY := objcopy
 host_US  :=
 host_OPT ?= -O1 -g -msse2 -mfpmath=sse
-host_SYS := rt_sys rt_pad rt_save rt_stubs rt_cin rt_gl rt_soft rt_texture rt_input_pc
+host_SYS := rt_sys rt_pad rt_auto rt_save rt_stubs rt_cin rt_gl rt_soft rt_texture rt_input_pc
 dc_CC    := kos-cc
 dc_CXX   := kos-c++
 dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 # the SH4 has a fast root and is slow with double
-dc_OPT   ?= -Os -fno-math-errno -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant
-dc_HOT   := $(addprefix main/renderer/,tr_shade tr_shade_calc tr_surface tr_animation tr_main tr_world tr_light tr_mesh tr_cmesh) \
+dc_OPT   ?= -Os -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant
+dc_HOT   := $(addprefix main/renderer/,tr_shade tr_shade_calc tr_surface tr_animation tr_main tr_world tr_light tr_mesh tr_cmesh tr_marks tr_backend tr_model) \
   $(addprefix main/qcommon/,cm_trace cm_test q_math) main/client/snd_mix main/client/snd_adpcm sys/rt_gl sys/rt_pvr
-dc_SYS   := rt_sys rt_pad rt_save rt_stubs rt_cin rt_gl rt_pvr rt_texture rt_dc
+dc_SYS   := rt_sys rt_pad rt_auto rt_save rt_stubs rt_cin rt_gl rt_pvr rt_texture rt_dc
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 

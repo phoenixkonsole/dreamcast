@@ -40,6 +40,7 @@ void RT_PadInit( void ) {
 void RT_Pad( int buttons, int ms ) {
 	static int held[BUTTONS], layer, layerTime;     /* layer: 1 L is down, 2 and was used or is no longer short */
 	int i, menu = Key_GetCatcher() != 0;
+	RT_Auto( ms );
 	buttons |= rt_padTest;
 	if ( buttons & PAD_L ) {
 		if ( !layer ) {

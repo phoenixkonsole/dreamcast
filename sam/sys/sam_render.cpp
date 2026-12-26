@@ -3,6 +3,7 @@
 #include <dc/matrix.h>
 #endif
 
+#include <malloc.h>
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -13,12 +14,13 @@ int samLargestTexture = 128 * 128;
 
 namespace {
 
-struct Clip { float x, y, z, w; };
+struct Clip { float x, y, distance, w; };   // on the screen but not divided by w yet; to the clip plane
 
 float projection[16], view[16], textureMatrix[16];
-alignas(32) float combined[4][4];
-bool combinedValid, textureIdentity = true, perspective;
-float clipPlane[4];           // in clip space of the eye
+float combined[16];
+alignas(32) float onto[4][4]; // to a Clip
+bool combinedValid, ontoValid, textureIdentity = true, perspective;
+float clipPlane[4];           // in the space of the viewer
 bool clipPlaneOn;
 float depthScale = 256;
 float middle[2], half[2];     // of the viewport
@@ -34,9 +36,6 @@ int firstFree = 1;
 
 // scratch space for the vertices of one call, grows to the largest one
 SamVertex *screen;
-Clip *clip;
-float *distance;              // to the clip plane
-uint8_t *outcode;
 uint16_t *seen;               // the call that needed a vertex last
 uint16_t call;
 int capacity;
@@ -57,25 +56,29 @@ void Multiply(float *out, const float *a, const float *b) {
 void Reserve(int count) {
     if (count <= capacity) return;
     capacity = (count + 255) & ~255;
-    delete[] screen;
-    delete[] clip;
-    delete[] distance;
-    delete[] outcode;
+    free(screen);
     delete[] seen;
-    screen = new SamVertex[capacity];
-    clip = new Clip[capacity];
-    distance = new float[capacity];
-    outcode = new uint8_t[capacity];
+    screen = static_cast<SamVertex *>(memalign(32, capacity * sizeof(*screen)));
     seen = new uint16_t[capacity];
     memset(seen, 0, capacity * sizeof(*seen));
     call = 0;
 }
 
-inline void ToScreen(SamVertex &v, const Clip &c, bool flat, float flatDepth) {
-    const float inverse = 1.0f / c.w;
-    v.x = middle[0] + c.x * inverse * half[0];
-    v.y = middle[1] - c.y * inverse * half[1];
-    v.z = flat ? flatDepth : inverse * depthScale;
+inline float Inverse(float w) {   // of a positive number
+#ifdef __DREAMCAST__
+    w *= w;
+    __asm__("fsrra %0" : "+f"(w));
+    return w;
+#else
+    return 1.0f / w;
+#endif
+}
+
+inline void ToScreen(SamVertex &v, const Clip &c, float scale, float flatDepth) {
+    const float inverse = Inverse(c.w);
+    v.x = c.x * inverse;
+    v.y = c.y * inverse;
+    v.z = inverse * scale + flatDepth;
 }
 
 inline uint32_t Mix(uint32_t a, uint32_t b, float t) {
@@ -85,20 +88,19 @@ inline uint32_t Mix(uint32_t a, uint32_t b, float t) {
     return rb | ag;
 }
 
-struct Corner { Clip c; float distance; SamVertex v; };
+struct Corner { Clip c; SamVertex v; };
 
 void Between(Corner &out, const Corner &a, const Corner &b, float t) {
     out.c.x = a.c.x + (b.c.x - a.c.x) * t;
     out.c.y = a.c.y + (b.c.y - a.c.y) * t;
-    out.c.z = a.c.z + (b.c.z - a.c.z) * t;
+    out.c.distance = a.c.distance + (b.c.distance - a.c.distance) * t;
     out.c.w = a.c.w + (b.c.w - a.c.w) * t;
-    out.distance = a.distance + (b.distance - a.distance) * t;
     out.v.u = a.v.u + (b.v.u - a.v.u) * t;
     out.v.v = a.v.v + (b.v.v - a.v.v) * t;
     out.v.color = Mix(a.v.color, b.v.color, t);
 }
 
-inline float Side(const Corner &c, int plane) { return plane == 0 ? c.c.w - NEAR_W : c.distance; }
+inline float Side(const Corner &c, int plane) { return plane == 0 ? c.c.w - NEAR_W : c.c.distance; }
 
 int ClipAgainst(const Corner *in, int count, Corner *out, int plane) {
     int n = 0;
@@ -110,6 +112,123 @@ int ClipAgainst(const Corner *in, int count, Corner *out, int plane) {
     }
     return n;
 }
+
+inline Clip Onto(const float *q) {
+    const float *m = onto[0];
+    Clip c;
+    c.x = m[0] * q[0] + m[4] * q[1] + m[8] * q[2] + m[12];
+    c.y = m[1] * q[0] + m[5] * q[1] + m[9] * q[2] + m[13];
+    c.distance = m[2] * q[0] + m[6] * q[1] + m[10] * q[2] + m[14];
+    c.w = m[3] * q[0] + m[7] * q[1] + m[11] * q[2] + m[15];
+    return c;
+}
+
+struct Job {
+    const uint8_t *positions;
+    int stride;
+    const float *texcoords;
+    const uint32_t *colors;
+    float scale, flatDepth, left, right, top, bottom;
+    uint32_t one;             // the color, if all have the same
+};
+
+inline uint32_t Argb(uint32_t abgr) { return (abgr & 0xff00ff00) | (abgr & 0xff) << 16 | (abgr >> 16 & 0xff); }
+inline uint32_t Twice(uint32_t c) {   // but alpha, up to 255
+    const uint32_t full = c & 0x808080;
+    return (c & 0xff000000) | (c & 0x7f7f7f) << 1 | full | (full - (full >> 7));
+}
+
+enum { PLAIN, PAIRS, FOUR, MATRIX };  // texture coordinates
+
+template <int coordinates, bool colored, bool doubled, bool plane>
+inline unsigned Vertex(const Job &j, int i) {
+    const float *q = reinterpret_cast<const float *>(j.positions + i * j.stride);
+#ifdef __DREAMCAST__
+    __asm__("pref @%0" : : "r"(reinterpret_cast<const char *>(q) + 64));
+    register float x __asm__("fr0") = q[0];
+    register float y __asm__("fr1") = q[1];
+    register float z __asm__("fr2") = q[2];
+    register float w __asm__("fr3") = 1;
+    __asm__("ftrv xmtrx,fv0" : "+f"(x), "+f"(y), "+f"(z), "+f"(w));
+    const float cx = x, cy = y, cd = z, cw = w;
+#else
+    const Clip at = Onto(q);
+    const float cx = at.x, cy = at.y, cd = at.distance, cw = at.w;
+#endif
+    unsigned code = 0;
+    if (cx < j.left * cw) code |= 1;
+    if (cx > j.right * cw) code |= 2;
+    if (cy < j.top * cw) code |= 4;
+    if (cy > j.bottom * cw) code |= 8;
+    if (plane && cd < 0) code |= 32;
+    SamVertex &v = screen[i];
+#ifdef __DREAMCAST__
+    // all of the line gets written, so there is no need to read it
+    __asm__("movca.l %1,@%0" : : "r"(&v), "z"(0) : "memory");
+#endif
+    if (cw < NEAR_W) code |= 16;
+    else {
+        const float inverse = Inverse(cw);
+        v.x = cx * inverse;
+        v.y = cy * inverse;
+        v.z = inverse * j.scale + j.flatDepth;
+    }
+    v.outcode = code;
+    v.color = !colored ? j.one : doubled ? Twice(Argb(j.colors[i])) : Argb(j.colors[i]);
+    if (coordinates == PAIRS) {
+        v.u = j.texcoords[i * 2];
+        v.v = j.texcoords[i * 2 + 1];
+    } else if (coordinates == PLAIN) v.u = v.v = 0;
+    else {
+        float s, t;
+        if (coordinates == FOUR) {
+            // projected onto the surface: divided per vertex, exact would be per pixel
+            const float *tc = j.texcoords + i * 4;
+            const float inverse = 1.0f / tc[3];
+            s = tc[0] * inverse;
+            t = tc[1] * inverse;
+        } else {
+            s = j.texcoords[i * 2];
+            t = j.texcoords[i * 2 + 1];
+        }
+        if (!textureIdentity) {
+            const float s0 = s;
+            s = textureMatrix[0] * s0 + textureMatrix[4] * t + textureMatrix[12];
+            t = textureMatrix[1] * s0 + textureMatrix[5] * t + textureMatrix[13];
+        }
+        v.u = s;
+        v.v = t;
+    }
+    return code;
+}
+
+// Returns what all outcodes have in common. Models need nearly all of their corners,
+// the calls for the world only some of those of the whole scene.
+template <int coordinates, bool colored, bool doubled, bool plane>
+unsigned Vertices(const Job &j, int count, const int *indices, int indexCount) {
+    unsigned all = 0xff;
+    if (count <= indexCount) {
+        for (int i = 0; i < count; ++i) all &= Vertex<coordinates, colored, doubled, plane>(j, i);
+        return all;
+    }
+    if (!++call) {
+        memset(seen, 0, capacity * sizeof(*seen));
+        call = 1;
+    }
+    const uint16_t now = call;
+    for (const int *k = indices, *end = indices + indexCount; k < end; ++k) {
+        const int i = *k;
+        if (seen[i] == now) continue;
+        seen[i] = now;
+        all &= Vertex<coordinates, colored, doubled, plane>(j, i);
+    }
+    return all;
+}
+
+typedef unsigned (*VerticesFunction)(const Job &, int, const int *, int);
+#define SAM_COLORS(c, p) { Vertices<c, false, false, p>, Vertices<c, true, false, p>, Vertices<c, true, true, p> }
+#define SAM_PLANE(p) { SAM_COLORS(PLAIN, p), SAM_COLORS(PAIRS, p), SAM_COLORS(FOUR, p), SAM_COLORS(MATRIX, p) }
+const VerticesFunction verticesFunctions[2][4][3] = { SAM_PLANE(false), SAM_PLANE(true) };
 
 inline bool Culled(const SamVertex &a, const SamVertex &b, const SamVertex &c, int cull) {
     if (!cull) return false;
@@ -130,12 +249,12 @@ void SamR_Init() {
 void SamR_Projection(const float *m) {
     if (m) memcpy(projection, m, sizeof(projection)); else Identity(projection);
     perspective = projection[15] == 0;
-    combinedValid = false;
+    combinedValid = ontoValid = false;
 }
 
 void SamR_View(const float *m) {
     if (m) memcpy(view, m, sizeof(view)); else Identity(view);
-    combinedValid = false;
+    combinedValid = ontoValid = false;
 }
 
 void SamR_TextureMatrix(const float *m) {
@@ -148,6 +267,7 @@ void SamR_TextureMatrix(const float *m) {
 void SamR_ClipPlane( const float *plane, bool on) {
     if (plane) for (int i = 0; i < 4; ++i) clipPlane[i] = static_cast<float>(plane[i]);
     clipPlaneOn = on;
+    ontoValid = false;
 }
 
 // The engine separates sky, world and weapon by ranges of the depth buffer.
@@ -163,6 +283,7 @@ void SamR_Viewport(int x, int y, int w, int h) {
     half[1] = h * 0.5f;
     middle[0] = x + half[0];
     middle[1] = samHeight - y - half[1];
+    ontoValid = false;
 }
 
 void SamR_Scissor(int x, int y, int w, int h) {
@@ -186,90 +307,39 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
         overlay = 1e7f;
         memset(&samStats, 0, offsetof(SamStats, textures));
     }
-    if (!combinedValid) {
-        Multiply(combined[0], projection, view);
-        combinedValid = true;
+    if (!ontoValid) {
+        if (!combinedValid) Multiply(combined, projection, view);
+        combinedValid = ontoValid = true;
+        for (int c = 0; c < 4; ++c) {
+            const float *m = combined + c * 4;
+            onto[c][0] = m[0] * half[0] + m[3] * middle[0];
+            onto[c][1] = m[3] * middle[1] - m[1] * half[1];
+            onto[c][2] = clipPlaneOn ? clipPlane[0] * view[c * 4] + clipPlane[1] * view[c * 4 + 1] + clipPlane[2] * view[c * 4 + 2] : 0;
+            onto[c][3] = m[3];
+        }
+        if (clipPlaneOn) onto[3][2] += clipPlane[3];
     }
     Reserve(count);
     const bool flat = !state.depthTest || !perspective;
     if (flat) overlay *= 1.00001f;
+    Job job;
+    job.positions = static_cast<const uint8_t *>(positions);
+    job.stride = stride;
+    job.texcoords = texcoords;
+    job.colors = colors;
+    job.one = state.doubled ? Twice(Argb(color)) : Argb(color);
     // flat but tested: the background behind everything that is there already
-    const float flatDepth = state.depthTest ? 1e-6f : overlay;
-
-    // The engine gives the corners of the whole scene with each call, only some are needed.
-    if (!++call) {
-        memset(seen, 0, capacity * sizeof(*seen));
-        call = 1;
-    }
+    job.scale = flat ? 0 : depthScale;
+    job.flatDepth = !flat ? 0 : state.depthTest ? 1e-6f : overlay;
+    job.left = middle[0] - half[0];
+    job.right = middle[0] + half[0];
+    job.top = middle[1] - half[1];
+    job.bottom = middle[1] + half[1];
 #ifdef __DREAMCAST__
-    mat_load(&combined);
-#else
-    const float *m = combined[0];
+    mat_load(&onto);
 #endif
-    uint8_t all = 0xff;
-    for (int k = 0; k < indexCount; ++k) {
-        const int i = indices[k];
-        if (seen[i] == call) continue;
-        seen[i] = call;
-        const float *q = reinterpret_cast<const float *>(static_cast<const uint8_t *>(positions) + i * stride);
-        Clip &c = clip[i];
-#ifdef __DREAMCAST__
-        float x = q[0], y = q[1], z = q[2], w = 1;
-        mat_trans_nodiv(x, y, z, w);
-        c.x = x;
-        c.y = y;
-        c.z = z;
-        c.w = w;
-#else
-        c.x = m[0] * q[0] + m[4] * q[1] + m[8] * q[2] + m[12];
-        c.y = m[1] * q[0] + m[5] * q[1] + m[9] * q[2] + m[13];
-        c.z = m[2] * q[0] + m[6] * q[1] + m[10] * q[2] + m[14];
-        c.w = m[3] * q[0] + m[7] * q[1] + m[11] * q[2] + m[15];
-#endif
-        uint8_t code = 0;
-        if (c.x < -c.w) code |= 1;
-        if (c.x > c.w) code |= 2;
-        if (c.y < -c.w) code |= 4;
-        if (c.y > c.w) code |= 8;
-        if (c.w < NEAR_W) code |= 16;
-        if (clipPlaneOn) {
-            distance[i] = clipPlane[0] * (view[0] * q[0] + view[4] * q[1] + view[8] * q[2] + view[12])
-                        + clipPlane[1] * (view[1] * q[0] + view[5] * q[1] + view[9] * q[2] + view[13])
-                        + clipPlane[2] * (view[2] * q[0] + view[6] * q[1] + view[10] * q[2] + view[14]) + clipPlane[3];
-            if (distance[i] < 0) code |= 32;
-        } else distance[i] = 0;
-        outcode[i] = code;
-        all &= code;
-        SamVertex &v = screen[i];
-        if (!(code & 16)) ToScreen(v, c, flat, flatDepth);
-        uint32_t abgr = colors ? colors[i] : color;
-        uint32_t r = abgr & 0xff, g = abgr >> 8 & 0xff, b = abgr >> 16 & 0xff;
-        if (state.doubled) {
-            r = r > 127 ? 255 : r * 2;
-            g = g > 127 ? 255 : g * 2;
-            b = b > 127 ? 255 : b * 2;
-        }
-        v.color = (abgr & 0xff000000) | r << 16 | g << 8 | b;
-        if (texcoords) {
-            float s, t;
-            if (four) {
-                // projected onto the surface: divided per vertex, exact would be per pixel
-                const float *tc = texcoords + i * 4;
-                s = tc[0] / tc[3];
-                t = tc[1] / tc[3];
-            } else {
-                s = texcoords[i * 2];
-                t = texcoords[i * 2 + 1];
-            }
-            if (!textureIdentity) {
-                const float s0 = s;
-                s = textureMatrix[0] * s0 + textureMatrix[4] * t + textureMatrix[12];
-                t = textureMatrix[1] * s0 + textureMatrix[5] * t + textureMatrix[13];
-            }
-            v.u = s;
-            v.v = t;
-        } else v.u = v.v = 0;
-    }
+    const int coordinates = !texcoords ? PLAIN : four ? FOUR : textureIdentity ? PAIRS : MATRIX;
+    const unsigned all = verticesFunctions[clipPlaneOn][coordinates][!colors ? 0 : state.doubled ? 2 : 1](job, count, indices, indexCount);
     samStats.triangles += indexCount / 3;
     if (all) return;
     if (state.textured && state.texture < static_cast<unsigned>(MAX_TEXTURES)) textures[state.texture].lastFrame = frameNumber;
@@ -284,14 +354,13 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
     bool odd = false;
     for (int i = 0; i + 2 < indexCount; i += 3) {
         const int a = indices[i], b = indices[i + 1], c = indices[i + 2];
-        const uint8_t ca = outcode[a], cb = outcode[b], cc = outcode[c];
+        const unsigned ca = screen[a].outcode, cb = screen[b].outcode, cc = screen[c].outcode;
         if (ca & cb & cc) continue;
         if ((ca | cb | cc) & (16 | 32)) {
             Corner corners[2][8];
             const int index[3] = { a, b, c };
             for (int k = 0; k < 3; ++k) {
-                corners[0][k].c = clip[index[k]];
-                corners[0][k].distance = distance[index[k]];
+                corners[0][k].c = Onto(reinterpret_cast<const float *>(job.positions + index[k] * stride));
                 corners[0][k].v = screen[index[k]];
             }
             int n = ClipAgainst(corners[0], 3, corners[1], 0);
@@ -304,7 +373,7 @@ void SamR_Draw(const SamState &state, const void *positions, int stride, int cou
             SamVertex out[8];
             for (int k = 0; k < n; ++k) {
                 out[k] = result[k].v;
-                ToScreen(out[k], result[k].c, flat, flatDepth);
+                ToScreen(out[k], result[k].c, job.scale, job.flatDepth);
             }
             ++samStats.clipped;
             if (Culled(out[0], out[1], out[2], state.cull)) continue;
@@ -432,7 +501,7 @@ void SamR_UploadPacked(unsigned id, const SamPacked *p) {
     t->h = t->storedH = p->h;
     t->format = p->format;
     t->vq = p->vq != 0;
-    t->mipmaps = false;
+    t->mipmaps = p->mipmaps != 0;
     while (!SamB_UploadPacked(*t, p)) if (!MakeRoom()) {
         ++samStats.failedUploads;
         failedFrame = frameNumber;
@@ -453,13 +522,13 @@ void SamR_Reloadable(unsigned id) {
     if (t) t->reloadable = true;
 }
 
-void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat format, bool mipmaps) {
+void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat format) {
     SamTexture *t = SamR_GetTexture(id);
     if (!t) return;
-    if (t->data && (t->w != w || t->h != h || t->format != format || t->mipmaps != mipmaps)) FreeData(*t);
+    if (t->data && (t->w != w || t->h != h || t->format != format || t->mipmaps)) FreeData(*t);
     const bool fresh = !t->data;
     t->vq = false;
-    while (!SamB_Upload(*t, abgr, w, h, format, mipmaps)) if (!MakeRoom()) {
+    while (!SamB_Upload(*t, abgr, w, h, format)) if (!MakeRoom()) {
         ++samStats.failedUploads;
         failedFrame = frameNumber;
         return;
@@ -467,7 +536,7 @@ void SamR_Upload(unsigned id, const uint32_t *abgr, int w, int h, SamFormat form
     t->w = w;
     t->h = h;
     t->format = format;
-    t->mipmaps = mipmaps;
+    t->mipmaps = false;      // only those of tools/sedc have them
     if (fresh) {
         ++samStats.textures;
         samStats.textureBytes += t->bytes;

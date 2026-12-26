@@ -23,10 +23,10 @@ extern bool samSaveApply;        // the level that begins gets the values of sam
 // What the next level begins with. The console starts the program anew for it:
 // only then is the memory in one piece, see sam_restart.cpp.
 struct SamNext {
-  enum { NO_NEXT, LEVEL, SAVED, STATE, CHANGE };  // SAVED: from its beginning, STATE: from where it was saved
+  enum { NO_NEXT, LEVEL, SAVED, STATE, CHANGE, DEMO };  // SAVED: from its beginning, STATE: from where it was saved
   int kind;                      // CHANGE: with what is in samSave, from the marker of the group on
   char level[80];
-  int link;                      // CHANGE: WorldLinkType
+  int link;                      // CHANGE: WorldLinkType, DEMO and NO_NEXT: the number of the next demo
   float place[6];                // and the player as seen from the link
 };
 extern SamNext samNext;

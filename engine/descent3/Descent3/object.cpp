@@ -1134,6 +1134,9 @@
 #include <cstdlib>
 #include <cstring> // for memset
 
+#ifdef D3_PORT
+#include "attract.h"
+#endif
 #include "object.h"
 
 #include "pserror.h"
@@ -2306,6 +2309,9 @@ void DoFlyingControl(object *objp) {
 
   // Read the controllers
   ReadPlayerControls(&controls);
+#ifdef D3_PORT
+  attract_Fly(objp, &controls);
+#endif
 
   if ((objp->type == OBJ_PLAYER) && (Players[objp->id].controller_bitflags != 0xffffffff)) {
     player *pp = &Players[objp->id];

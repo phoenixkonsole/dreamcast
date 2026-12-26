@@ -277,6 +277,8 @@ void RT_Steps( void ) {
 		} else if ( sscanf( cmd, "pad %d", &a ) == 1 ) {    // PAD_*, held until the next pad
 			extern int rt_padTest;
 			rt_padTest = a;
+		} else if ( !strncmp( cmd, "auto", 4 ) ) {          // auto X Y X Y ...: rt_auto.c
+			RT_AutoStart( cmd + 4 );
 		} else if ( sscanf( cmd, "mouse %d %d", &a, &b ) == 2 ) {
 			Com_QueueEvent( 0, SE_MOUSE, a, b, 0, NULL );
 		} else {

@@ -265,6 +265,7 @@ static int16_t ring[RING] __attribute__( ( aligned( 32 ) ) );
 static snd_stream_hnd_t stream = SND_STREAM_INVALID;
 static volatile uint32_t played;
 static volatile int loudest;
+static volatile uint32_t mixed, late;     /* how far the game has mixed; samples that were not ready */
 static int16_t chunk[4096] __attribute__( ( aligned( 32 ) ) );
 
 /* Feeds the sound chip. Not done by the game loop: that mixes only after the position moved. */
@@ -283,6 +284,9 @@ static void *more( snd_stream_hnd_t h, int want, int *got ) {
 		chunk[i] = *from;
 		*from = 0;      /* silence, not a loop, when the game does not mix for a while (loading) */
 		if ( chunk[i] > loudest ) { loudest = chunk[i]; }
+	}
+	if ( (int)( mixed - played ) < n ) {
+		late += n - ( (int)( mixed - played ) > 0 ? mixed - played : 0 );
 	}
 	played += n;
 	*got = n * 2;
@@ -303,7 +307,7 @@ void RT_SoundGet( int at, void *data, int size ) { spu_memread( data, soundBase 
 qboolean SNDDMA_Init( void ) {
 	if ( stream == SND_STREAM_INVALID ) {
 		snd_stream_init_ex( 1, 8192 );
-		stream = snd_stream_alloc( more, 4096 );
+		stream = snd_stream_alloc( more, 4096 );      /* 93 ms at a time; with 2048 there is no sound */
 		if ( stream == SND_STREAM_INVALID ) {
 			return qfalse;
 		}
@@ -328,12 +332,15 @@ qboolean SNDDMA_Init( void ) {
 }
 /* for the log: what went to the sound chip since the last time */
 void RT_SoundLog( void ) {
-	printf( "[RT] sound: %lu samples played, loudest %d\n", (unsigned long)played, loudest );
+	printf( "[RT] sound: %lu samples played, %lu late, loudest %d\n", (unsigned long)played, (unsigned long)late, loudest );
 	loudest = 0;
+	late = 0;
 }
-int SNDDMA_GetDMAPos( void ) { return played & ( RING - 1 ); }
+extern int s_soundtime;
+static uint32_t asked;
+int SNDDMA_GetDMAPos( void ) { return ( asked = played ) & ( RING - 1 ); }
 void SNDDMA_Shutdown( void ) { memset( ring, 0, sizeof( ring ) ); }
 void SNDDMA_BeginPainting( void ) { }
-void SNDDMA_Submit( void ) { }
+void SNDDMA_Submit( void ) { mixed = asked + ( s_paintedtime - s_soundtime ); }
 
 mode_t umask( mode_t m ) { return m; }        /* files.c asks for it, KallistiOS has none */

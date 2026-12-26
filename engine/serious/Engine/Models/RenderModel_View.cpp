@@ -1197,7 +1197,7 @@ vtxNext16:
         const FLOAT fNY = +fSinP0;
         const FLOAT fNZ = -fCosH0*fCosP0;
         // store vertex shade
-        pswMipCol[iMipVx] = FloatToInt(fNX*fLightObjX + fNY*fLightObjY + fNZ*fLightObjZ);
+        pswMipCol[iMipVx] = SLONG(fNX*fLightObjX + fNY*fLightObjY + fNZ*fLightObjZ);
         // store normal (if needed)
         if( bKeepNormals) {
           pnorMipBase[iMipVx].nx = fNX;
@@ -1359,7 +1359,7 @@ vtxNext16L:
         const FLOAT fNY = Lerp( +fSinP0,        +fSinP1,        fLerpRatio);
         const FLOAT fNZ = Lerp( -fCosH0*fCosP0, -fCosH1*fCosP1, fLerpRatio);
         // store vertex shade
-        pswMipCol[iMipVx] = FloatToInt(fNX*fLightObjX + fNY*fLightObjY + fNZ*fLightObjZ);
+        pswMipCol[iMipVx] = SLONG(fNX*fLightObjX + fNY*fLightObjY + fNZ*fLightObjZ);
         // store lerped normal (if needed)
         if( bKeepNormals) {
           pnorMipBase[iMipVx].nx = fNX;
@@ -1465,7 +1465,7 @@ vtxNext8:
         const FLOAT fNY = vNormal0(2);
         const FLOAT fNZ = vNormal0(3);
         // store vertex shade
-        pswMipCol[iMipVx] = FloatToInt(fNX*fLightObjX + fNY*fLightObjY + fNZ*fLightObjZ);
+        pswMipCol[iMipVx] = SLONG(fNX*fLightObjX + fNY*fLightObjY + fNZ*fLightObjZ);
         // store lerped normal (if needed)
         if( bKeepNormals) {
           pnorMipBase[iMipVx].nx = fNX;
@@ -1611,7 +1611,7 @@ vtxNext8L:
         const FLOAT fNY = Lerp( (FLOAT)vNormal0(2), (FLOAT)vNormal1(2), fLerpRatio);
         const FLOAT fNZ = Lerp( (FLOAT)vNormal0(3), (FLOAT)vNormal1(3), fLerpRatio);
         // store vertex shade
-        pswMipCol[iMipVx] = FloatToInt(fNX*fLightObjX + fNY*fLightObjY + fNZ*fLightObjZ);
+        pswMipCol[iMipVx] = SLONG(fNX*fLightObjX + fNY*fLightObjY + fNZ*fLightObjZ);
         // store lerped normal (if needed)
         if( bKeepNormals) {
           pnorMipBase[iMipVx].nx = fNX;
@@ -2011,12 +2011,25 @@ srfVtxLoop:
     }
 #else
     // setup vertex array
+#ifdef SAM_PORT
+    { GFXVertex *__restrict pvtxDst = pvtxSrfBase;
+      const GFXVertex3 *__restrict pvtxSrc = pvtxMipBase;
+      const UWORD *__restrict puw = puwSrfToMip;
+      for( INDEX ct=ctSrfVx; ct>0; ct--) {
+        const GFXVertex3 &vtx = pvtxSrc[*puw++];
+        const FLOAT fX = vtx.x, fY = vtx.y, fZ = vtx.z;
+        pvtxDst->x = fX;  pvtxDst->y = fY;  pvtxDst->z = fZ;
+        pvtxDst++;
+      }
+    }
+#else
     for( iSrfVx=0; iSrfVx<ctSrfVx; iSrfVx++) {
       const INDEX iMipVx = puwSrfToMip[iSrfVx];
       pvtxSrfBase[iSrfVx].x = pvtxMipBase[iMipVx].x;
       pvtxSrfBase[iSrfVx].y = pvtxMipBase[iMipVx].y;
       pvtxSrfBase[iSrfVx].z = pvtxMipBase[iMipVx].z;
     }
+#endif
 #endif
     // setup normal array for truform (if enabled)
     if( GFX_bTruform) {
@@ -2130,9 +2143,14 @@ vtxEnd:
     }
 #else
     // setup texcoord array
-    for( INDEX iSrfVx=0; iSrfVx<ctSrfVx; iSrfVx++) {
-      ptexSrfBase[iSrfVx].st.s = pvTexCoord[iSrfVx](1) *fTexCorrU;
-      ptexSrfBase[iSrfVx].st.t = pvTexCoord[iSrfVx](2) *fTexCorrV;
+    { FLOAT *__restrict pfDst = (FLOAT*)ptexSrfBase;
+      const FLOAT *__restrict pfSrc = (const FLOAT*)pvTexCoord;
+      const FLOAT fU = fTexCorrU, fV = fTexCorrV;
+      for( INDEX ct=ctSrfVx; ct>0; ct--) {
+        const FLOAT fS = pfSrc[0]*fU, fT = pfSrc[1]*fV;
+        pfDst[0] = fS;  pfDst[1] = fT;
+        pfSrc += 2;  pfDst += 2;
+      }
     }
 #endif
 
@@ -2179,6 +2197,19 @@ diffColLoop:
       }
 #else
       // setup diffuse color array
+#ifdef SAM_PORT
+      if( colSrfDiff.ub.r==colSrfDiff.ub.g && colSrfDiff.ub.g==colSrfDiff.ub.b) {
+        // most models: gray or white, red and blue in one go
+        const ULONG ulGray = colSrfDiff.ub.r, ulAlpha = colSrfDiff.ul.abgr & 0xFF000000;
+        ULONG *__restrict pulDst = (ULONG*)pcolSrfBase;
+        const ULONG *__restrict pulSrc = (const ULONG*)pcolMipBase;
+        const UWORD *__restrict puw = puwSrfToMip;
+        for( INDEX ct=ctSrfVx; ct>0; ct--) {
+          const ULONG ul = pulSrc[*puw++];
+          *pulDst++ = ulAlpha | (((ul&0xFF00FF)*ulGray>>8)&0xFF00FF) | (((ul&0xFF00)*ulGray>>8)&0xFF00);
+        }
+      } else
+#endif
       for( INDEX iSrfVx=0; iSrfVx<ctSrfVx; iSrfVx++) {
         const INDEX iMipVx = puwSrfToMip[iSrfVx];
         pcolSrfBase[iSrfVx].MultiplyRGBCopyA1( colSrfDiff, pcolMipBase[iMipVx]);
