@@ -340,7 +340,7 @@ void drawWares() {
 // Kämpfer in der Ferne als Bild: spart Haltung und Netz. Liefert falsch, wo es kein Bild gibt
 bool distant(const Soldier &m) {
     const float d = flat(m.pos, view.o);
-    if (d < 34 * fmaxf(ease, .6f) || !m.melee() || m.kind == Soldier::KING || m.fall > 0 || m.climb > 0) return false;
+    if (d < 34 * fmaxf(ease, .42f) || !m.melee() || m.kind == Soldier::KING || m.fall > 0 || m.climb > 0) return false;
     if (!visible(m.pos + Vec{0, 0, 1}, 1.3f) || hidden(m.pos, .5f, 2)) return true;
     const float rel = wrap(atan2f(view.o.y - m.pos.y, view.o.x - m.pos.x) - m.yaw), a = fabsf(rel);
     const int col = m.speed > .5f ? int(m.phase * 3) % 3 : m.guard > .5f ? 7 : m.swing > .3f ? 5 : m.draw > .4f ? 4 : 3, row = (a < 1.08f ? 0 : a < 2.1f ? 1 : 2) + (m.ours ? 0 : 3);

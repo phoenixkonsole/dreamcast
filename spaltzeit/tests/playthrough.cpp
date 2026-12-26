@@ -5,6 +5,8 @@
 #include <vector>
 #include "pilot.h"
 #include "../src/score.h"
+#include "../src/text.h"
+#include <cstring>
 
 static void check(bool ok, const char *what) {
     if (!ok) { printf("FEHLER: %s\n", what); exit(1); }
@@ -310,6 +312,77 @@ static void fourth(Game &g, int only) {
     }
 }
 
+// Spielstand: Von jedem Abschnitt aus lässt sich das Kapitel zu Ende spielen, Unsinn wird abgelehnt
+static void resumed(Game &g, int chapter) {
+    int good = 0;
+    for (int act = 0; act < 256; ++act) for (int stage = 0; stage < 256; ++stage) {
+        const Mark m{uint8_t(chapter), uint8_t(act), uint8_t(stage)};
+        if (stage == Mark::FRESH && act) continue;
+        g.saved = m;
+        if (!g.resume(m)) continue;
+        ++good;
+        check(g.saved == m, "Spielstand beim Laden verloren");
+        check(g.chapter == chapter, "falsches Kapitel");
+        if (stage == Mark::FRESH) { check(g.screen == Game::INTRO, "Kapitel beginnt nicht mit seinen Karten"); continue; }
+        check(g.screen == Game::PLAY && g.deaths == 0 && g.me.health > 0, "Abschnitt steht nicht");
+        if (!(g.mark() == m)) { printf("Kapitel %d, Karte %d, Abschnitt %d wird zu %d, %d\n", chapter, act, stage, g.mark().act, g.mark().stage); check(false, "Marke stimmt nach dem Laden nicht"); }
+        float t = 0;
+        std::vector<Mark> seen{m};
+        for (; g.screen != Game::OUTRO && t < 900; t += 1 / 30.f) {
+            g.step(play(g), 1 / 30.f);
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z), "Spieler ungültig");
+            if (g.screen == Game::PLAY && !(g.mark() == seen.back())) {
+                for (const Mark &o : seen) check(!(g.mark() == o), "Spielstand springt zurück");
+                seen.push_back(g.mark());
+                check(g.mark().stage != Mark::FRESH, "Spielstand fällt auf den Anfang zurück");
+            }
+        }
+        check(g.screen == Game::OUTRO, "Kapitel vom Spielstand aus nicht geschafft");
+        check(g.mark() == Mark{uint8_t(chapter + 1), 0, Mark::FRESH}, "nach dem Kapitel wartet nicht das nächste");
+        printf("  Spielstand Kapitel %d, Karte %d, Abschnitt %d: geschafft nach %.0f s, %d Neustarts, %d weitere Marken\n", chapter, act, stage, t, g.deaths, int(seen.size()) - 1);
+    }
+    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : 0), "Zahl der Abschnitte");
+}
+
+// Titelbild: Zeilen, Auswahl und Sprache; die Maus dreht unabhängig von der Bildrate
+static void menu(Game &g) {
+    auto press = [&](int dx, int dy, bool ok) { Input in; in.dx = dx; in.dy = dy; in.ok = ok; g.step(in, 1 / 30.f); };
+    g.saved = {};
+    g.title();
+    check(g.row == Game::CHAPTER, "ohne Spielstand steht die Auswahl auf dem Kapitel");
+    press(0, -1, false);
+    check(g.row == Game::CHAPTER, "Weiterspielen ohne Spielstand");
+    press(-1, 0, false);
+    check(g.pick == 1, "Kapitel 0");
+    for (int k = 0; k < 6; ++k) press(1, 0, false);
+    check(g.pick == Game::CHAPTERS, "Kapitel jenseits des letzten");
+    press(0, 1, false);
+    const bool was = text::english;
+    press(0, 0, true);
+    check(g.row == Game::LANGUAGE && text::english != was && g.screen == Game::TITLE, "Sprache wechselt nicht");
+    check(!strcmp(text::tr("Pause"), text::english ? "Paused" : "Pause"), "Übersetzung fehlt");
+    press(1, 0, false);
+    check(text::english == was, "Sprache wechselt nicht zurück");
+    g.saved = {3, Game::ICE, ice::DUEL};
+    g.title();
+    check(g.row == Game::CONTINUE, "Spielstand wird nicht angeboten");
+    press(0, 0, true);
+    check(g.screen == Game::PLAY && g.lake == ice::DUEL, "Weiterspielen führt nicht zum Abschnitt");
+    g.saved = {Game::CHAPTERS + 1, 0, Mark::FRESH};
+    g.title();
+    check(g.row == Game::CHAPTER, "Ein Kapitel, das es nicht gibt, wird angeboten");
+    float turned[2];
+    for (int k = 0; k < 2; ++k) {
+        g.beginCity(city::ALARM);
+        g.screen = Game::PLAY;
+        const float yaw = g.me.yaw;
+        for (int n = 0; n < (k ? 20 : 10); ++n) { Input in; in.turnBy = k ? .02f : .04f; g.step(in, k ? 1 / 60.f : 1 / 30.f); }
+        turned[k] = wrap(yaw - g.me.yaw);
+    }
+    check(fabsf(turned[0] - .4f) < .01f && fabsf(turned[1] - .4f) < .01f, "Maus dreht falsch");
+    g.saved = {};
+}
+
 int main(int argc, char **argv) {
     static std::vector<uint8_t> data[5];
     static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin"};
@@ -335,6 +408,13 @@ int main(int argc, char **argv) {
         Vec p = mix(night::TRAIL[i], night::TRAIL[i + 1], k / 60.f), q = p;
         world.push(q, .5f);
         if (world.normal(p.x, p.y).z < .74f || flat(p, q) > .01f) { printf("Pfad %d bei %.0f %.0f\n", i, p.x, p.y); check(false, "Dschungelpfad versperrt"); }
+    }
+    if (argc > 2 && *argv[2] == 's') {
+        const int c = atoi(argv[2] + 1);
+        if (c == 1) { menu(g); resumed(g, 0); resumed(g, 5); }
+        resumed(g, c);
+        printf("Spielstand Kapitel %d bestanden\n", c);
+        return 0;
     }
     if (argc > 2 && *argv[2] == '4') { fourth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 4 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '3') { third(g); puts("Kapitel 3 bestanden"); return 0; }

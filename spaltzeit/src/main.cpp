@@ -3,7 +3,10 @@
 #include <cstring>
 #include <initializer_list>
 #include <dc/maple.h>
+#include <dc/flashrom.h>
 #include <dc/maple/controller.h>
+#include <dc/maple/keyboard.h>
+#include <dc/maple/mouse.h>
 #include <dc/sound/sfxmgr.h>
 #include <dc/sound/sound.h>
 #include "music.h"
@@ -13,6 +16,8 @@
 
 #include "assets.h"
 #include "render.h"
+#include "save.h"
+#include "text.h"
 #if defined PILOT || defined TOUR
 #include "../tests/pilot.h"
 #endif
@@ -170,31 +175,142 @@ float axis(int v) {                     // Totzone, dann weich ansteigend
     return v < 0 ? -a : a;
 }
 
+// Die Maus meldet je Bildwechsel ihren Weg seit dem letzten. Gesammelt wird im
+// Bildwechsel selbst, sonst ginge bei 30 Bildern je Sekunde die Hälfte verloren.
+volatile int mouseX, mouseY;
+void collectMouse(uint32_t, void *) {
+    maple_device_t *m = maple_enum_type(0, MAPLE_FUNC_MOUSE);
+    if (!m || !m->valid || !m->status) return;
+    mouse_state_t *s = static_cast<mouse_state_t *>(m->status);
+    mouseX = mouseX + s->dx;
+    mouseY = mouseY + s->dy;
+    s->dx = s->dy = 0;
+}
+
+// Controller, Tastatur und Maus gelten zugleich
 Input readInput() {
-    static uint32_t before;
-    static bool crouch, run;
+    static uint32_t before, clicked;
+    static bool crouch, run, down[KBD_MAX_KEYS], tilted;
     Input in;
-    maple_device_t *pad = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-    const cont_state_t *s = pad ? static_cast<const cont_state_t *>(maple_dev_status(pad)) : nullptr;
-    if (!s) return in;
-    uint32_t pressed = s->buttons & ~before;
-    before = s->buttons;
-    in.turn = axis(s->joyx);
-    in.look = -axis(s->joyy);
-    in.forward = float(!!(s->buttons & CONT_Y)) - !!(s->buttons & CONT_A);
-    in.side = float(!!(s->buttons & CONT_B)) - !!(s->buttons & CONT_X);
-    in.fire = s->rtrig > 90;
-    in.aim = s->ltrig > 90;
-    if (pressed & CONT_DPAD_DOWN) crouch = !crouch;
-    if (pressed & CONT_DPAD_LEFT) run = !run;
+    const bool play = game.screen == Game::PLAY && !game.paused;
+    if (maple_device_t *pad = maple_enum_type(0, MAPLE_FUNC_CONTROLLER)) {
+        const cont_state_t *s = static_cast<const cont_state_t *>(maple_dev_status(pad));
+        if (s) {
+            const uint32_t pressed = s->buttons & ~before;
+            before = s->buttons;
+            in.turn = axis(s->joyx);
+            in.look = -axis(s->joyy);
+            in.forward = float(!!(s->buttons & CONT_Y)) - !!(s->buttons & CONT_A);
+            in.side = float(!!(s->buttons & CONT_B)) - !!(s->buttons & CONT_X);
+            in.fire = s->rtrig > 90;
+            in.aim = s->ltrig > 90;
+            if (play) {
+                if (pressed & CONT_DPAD_DOWN) crouch = !crouch;
+                if (pressed & CONT_DPAD_LEFT) run = !run;
+                if (pressed & CONT_DPAD_UP) { in.jump = !crouch; crouch = false; }
+                in.reload = pressed & CONT_DPAD_RIGHT;
+            }
+            in.use = pressed & CONT_START;
+            in.ok = pressed & CONT_A;
+            // Menü: Steuerkreuz oder ein Ausschlag des Sticks
+            const bool far = abs(s->joyx) > 70 || abs(s->joyy) > 70;
+            in.dx = !!(pressed & CONT_DPAD_RIGHT) - !!(pressed & CONT_DPAD_LEFT);
+            in.dy = !!(pressed & CONT_DPAD_DOWN) - !!(pressed & CONT_DPAD_UP);
+            if (far && !tilted) { if (abs(s->joyx) > abs(s->joyy)) in.dx = s->joyx > 0 ? 1 : -1; else in.dy = s->joyy > 0 ? 1 : -1; }
+            tilted = far;
+            if (pressed || far || in.fire || in.aim) game.keys = false;
+        }
+    }
+    bool sprint = false;
+    maple_device_t *board = maple_enum_type(0, MAPLE_FUNC_KEYBOARD);
+    if (kbd_state_t *s = board ? kbd_get_state(board) : nullptr) {
+        auto held = [&](int k) { return bool(s->key_states[k].is_down); };
+        bool any = false;
+        auto hit = [&](int k) { const bool h = held(k), fresh = h && !down[k]; down[k] = h; any |= fresh; return fresh; };
+        const kbd_mods_t mods = s->cond.modifiers;
+        if (!in.forward) in.forward = float(held(KBD_KEY_W)) - held(KBD_KEY_S);
+        if (!in.side) in.side = float(held(KBD_KEY_D)) - held(KBD_KEY_A);
+        if (!in.turn) in.turn = .6f * (float(held(KBD_KEY_RIGHT)) - held(KBD_KEY_LEFT));       // ohne Maus: umsehen mit den Pfeilen
+        if (!in.look) in.look = .6f * (float(held(KBD_KEY_UP)) - held(KBD_KEY_DOWN));
+        const bool space = hit(KBD_KEY_SPACE), low = hit(KBD_KEY_C), enter = hit(KBD_KEY_ENTER), out = hit(KBD_KEY_ESCAPE), load = hit(KBD_KEY_R);
+        const bool w = hit(KBD_KEY_W) | hit(KBD_KEY_UP), a = hit(KBD_KEY_A) | hit(KBD_KEY_LEFT), d = hit(KBD_KEY_D) | hit(KBD_KEY_RIGHT), z = hit(KBD_KEY_S) | hit(KBD_KEY_DOWN);
+        if (play) {
+            if (low) crouch = !crouch;
+            if (space) { in.jump = !crouch; crouch = false; }
+            in.reload |= load;
+            sprint = mods.lshift || mods.rshift;
+        }
+        if (d || a) in.dx = d ? 1 : -1;
+        if (w || z) in.dy = z ? 1 : -1;
+        in.use |= out;
+        in.ok |= enter || space;
+        if (any) game.keys = true;
+    }
+    if (maple_device_t *mouse = maple_enum_type(0, MAPLE_FUNC_MOUSE)) {
+        const mouse_state_t *s = static_cast<const mouse_state_t *>(maple_dev_status(mouse));
+        const int old = irq_disable();
+        const int dx = mouseX, dy = mouseY;
+        mouseX = 0;
+        mouseY = 0;
+        irq_restore(old);
+        if (play) {
+            in.turnBy = clamp(dx * .0032f, -1.2f, 1.2f);
+            in.lookBy = clamp(dy * -.0026f, -1, 1);
+        }
+        if (s) {
+            in.fire |= bool(s->buttons & MOUSE_LEFTBUTTON);
+            in.aim |= bool(s->buttons & MOUSE_RIGHTBUTTON);
+            if (s->buttons & ~clicked) { game.keys = true; in.ok |= !play && (s->buttons & ~clicked & MOUSE_LEFTBUTTON); }
+            clicked = s->buttons;
+        }
+    }
     if (in.forward <= 0) run = false;
-    if (pressed & CONT_DPAD_UP) { in.jump = !crouch; crouch = false; }
-    in.reload = pressed & CONT_DPAD_RIGHT;
     in.crouch = crouch;
-    in.run = run;
-    in.use = pressed & CONT_START;
-    if (game.screen == Game::PLAY && in.use) game.paused = !game.paused;
+    in.run = run || sprint;
     return in;
+}
+
+// Pause: weiterspielen oder zurück zum Titelbild
+void pause(Input &in) {
+    if (game.screen != Game::PLAY) { game.paused = false; return; }
+    if (!game.paused) {
+        if (in.use) { game.paused = true; game.choice = 0; }
+        return;
+    }
+    if (in.dy) game.choice = in.dy > 0;
+    if (in.use || (in.ok && !game.choice)) game.paused = false;
+    else if (in.ok) { game.paused = false; game.title(); }
+    in = Input{};
+}
+
+// Spielstand: gesichert wird still, sobald ein neuer Abschnitt erreicht ist
+save::Data known;
+void start() {
+    save::Data d;
+    if (save::load(d)) { game.saved = d.mark; text::english = d.english; }
+    else {
+        flashrom_syscfg_t sys{};
+        text::english = flashrom_get_syscfg(&sys) < 0 || sys.language != FLASHROM_LANG_GERMAN;
+        if (!save::card()) game.notice = Game::NO_CARD;
+    }
+    known = {game.saved, text::english};
+    printf("[spielstand] Kapitel %d, Karte %d, Abschnitt %d, %s, %s\n", game.saved.chapter, game.saved.act, game.saved.stage, text::english ? "Englisch" : "Deutsch", save::card() ? "Karte da" : "keine Karte");
+}
+
+void keep(float dt) {
+    game.noticeTime -= dt;
+    if (const Game::Notice n = save::state(); n != Game::NO_NOTICE) {
+        if (n != Game::WRITING || game.notice != Game::WRITING) game.noticeTime = n == Game::WRITTEN ? 1.6f : 5;
+        game.notice = n;
+    }
+    if (game.noticeTime <= 0) game.notice = game.screen == Game::TITLE && !save::card() ? Game::NO_CARD : Game::NO_NOTICE;
+    // Der Anfang eines Kapitels überschreibt nichts: Wer nur hineinschaut, behält seinen Stand
+    if (game.screen == Game::PLAY || game.screen == Game::OUTRO) {
+        const Mark m = game.mark();
+        if (m.stage != Mark::FRESH || game.screen == Game::OUTRO) game.saved = m;
+    }
+    const bool settled = game.screen != Game::TITLE || game.row != Game::LANGUAGE;      // beim Blättern der Sprache nicht jedes Mal schreiben
+    if (settled && (game.saved != known.mark || text::english != known.english)) save::store(known = {game.saved, text::english});
 }
 
 #ifdef TOUR
@@ -749,6 +865,8 @@ int main() {
 #ifdef TOUR
     load(TOUR);
 #else
+    vblank_handler_add(collectMouse, nullptr);
+    start();
     game.title();
 #endif
     printf("[spaltzeit] bereit\n");
@@ -764,9 +882,15 @@ int main() {
         float dt = clamp((now - last) * 1e-6f, .001f, .1f);
         last = now;
         Input in = readInput();
+        pause(in);
 #ifdef PILOT
-        if (game.screen == Game::TITLE) game.pick = PILOT;
+#ifndef TASTEN                          // sonst spielt jemand mit Tastatur und Maus
+        if (game.screen == Game::TITLE) { game.pick = PILOT; game.row = Game::CHAPTER; }
+#ifdef WEITER                           // vom Spielstand aus
+        if (game.screen == Game::TITLE && game.resumable()) game.row = Game::CONTINUE;
+#endif
         in = play(game);
+#endif
         static int goal = -1;
         static int stage = -1;
         if (game.prologue() && game.screen == Game::PLAY && game.stage != stage) printf("[pilot] Abschnitt %d, Leben %d, Rumpf %d\n", stage = game.stage, int(game.me.health), int(game.heli.hull));
@@ -794,9 +918,12 @@ int main() {
             for (int k = 0; k < steps; ++k) {
                 game.step(in, dt / steps);
                 playSounds();
-                in.use = in.jump = in.reload = false;
+                in.use = in.jump = in.reload = in.ok = false;
+                in.turnBy = in.lookBy = 0;
+                in.dx = in.dy = 0;
             }
         }
+        keep(dt);
         logic += unsigned(timer_us_gettime64() - now);
         gfx::frame(game);
         cpu += gfx::stats.buildUs;
