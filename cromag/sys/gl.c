@@ -38,6 +38,7 @@ static float cx0, cx1, cy0, cy1; static float sx, ex, sy, ey;
 static int clip_tiles[2], clip_id, clip_have[3];
 static int phase;                                       /* 0 background, 1 scene, 2 on top of everything */
 static bool in_scene;
+static float eye_x, eye_z; static bool coarse_ok;       /* for the ground, the small pictures of three and four players */
 DC_Stats dc_stats;
 
 /* ------------------------------------------------------------ output */
@@ -47,6 +48,42 @@ static uint8_t ptbuf[PTMAX] __attribute__((aligned(32))), trbuf[TRMAX] __attribu
 static uint8_t *ptpos, *trpos;
 static pvr_poly_hdr_t last[3]; static bool have[3];
 
+#if CM_STATS > 1
+/* What the chip keeps of the triangles, as emulators don't: strips of at most six, one entry in each tile they touch. */
+static struct { int n, bytes; float x[2], y[2], x0, x1, y0, y1; } strip; static uint16_t tiles[3][15][20]; static uint32_t *out; static int out_list;
+static void count_strip(int tris) {
+    strip.bytes += 12 + 24 * (tris + 2);
+    int a = strip.x0 / 32, b = strip.x1 / 32, c = strip.y0 / 32, d = strip.y1 / 32;
+    for (int y = c < 0 ? 0 : c; y <= d && y < 15; y++) for (int x = a < 0 ? 0 : a; x <= b && x < 20; x++) tiles[out_list][y][x]++;
+}
+static void count(const TV *t, bool end) {
+    int n = strip.n++;
+    if (n > 2 && (n - 2) % 6 == 0) {
+        count_strip(6); strip.x0 = fminf(strip.x[0], strip.x[1]); strip.x1 = fmaxf(strip.x[0], strip.x[1]); strip.y0 = fminf(strip.y[0], strip.y[1]); strip.y1 = fmaxf(strip.y[0], strip.y[1]);
+    }
+    if (!n) { strip.x0 = strip.x1 = t->x; strip.y0 = strip.y1 = t->y; }
+    strip.x0 = fminf(strip.x0, t->x); strip.x1 = fmaxf(strip.x1, t->x); strip.y0 = fminf(strip.y0, t->y); strip.y1 = fmaxf(strip.y1, t->y);
+    strip.x[n & 1] = t->x; strip.y[n & 1] = t->y;
+    if (end) { count_strip((n - 2) % 6 + 1); strip.n = 0; }
+}
+static void count_all(void) {               /* blocks of 32, 16 and 16 words, the last word leads to the next block */
+    static const int size[3] = { 32, 16, 16 }; int more = 0;
+    for (int l = 0; l < 3; l++) for (int y = 0; y < 15; y++) for (int x = 0; x < 20; x++) more += tiles[l][y][x] / (size[l] - 1) * size[l] * 4;
+    if (strip.bytes > dc_stats.chip) dc_stats.chip = strip.bytes;
+    if (more > dc_stats.lists) dc_stats.lists = more;
+    strip.bytes = 0; memset(tiles, 0, sizeof tiles);
+}
+#define COUNT(t, end) count(t, end)
+#else
+#define COUNT(t, end)
+#endif
+/* The chip has CHIP_MAX bytes for the triangles of a picture; what is too much would run into other memory.
+ * chip_used is never less than what it really takes: strips of six at most, 24 bytes a point, 12 for each strip.
+ * Before it gets that far split screens see less far, dc_far. */
+#define CHIP_MAX (1100 * 1024)
+static int chip_used; static float dc_far = 1;
+static inline void spend(int points, int strips) { chip_used += 34 * points - 18 * strips + (points ? 32 : 0); }
+float DC_ViewScale(void) { return dc_far; }
 /* Everything is written through the store queues or into memory in the same way, start to start + 32 and so on.
  * The queues for the chip repeat every 32 bytes, all their addresses lead to its input. */
 #define QUEUE ((uint32_t *)0xe0000000)
@@ -57,12 +94,14 @@ static inline uint32_t *put32(uint32_t *d, const uint32_t *s) {
     return d + 8;
 }
 static inline uint32_t *vert(uint32_t *d, const TV *t) {
+    COUNT(t, false);
     __asm__ volatile("fschg\n fmov.d @%1+,dr0\n fmov.d @%1+,dr2\n fmov.d @%1+,dr4\n fmov.d @%1+,dr6\n add #32,%0\n"
                      "fmov.d dr6,@-%0\n fmov.d dr4,@-%0\n fmov.d dr2,@-%0\n fmov.d dr0,@-%0\n pref @%0\n fschg\n add #32,%0"
                      : "+r"(d), "+r"(t) : : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "memory");
     return d;
 }
 static inline uint32_t *vert_last(uint32_t *d, const TV *t) {
+    COUNT(t, true);
     const uint32_t *s = (const uint32_t *)t;
     d[1] = s[1]; d[2] = s[2]; d[3] = s[3]; d[4] = s[4]; d[5] = s[5]; d[6] = s[6]; d[7] = 0; d[0] = PVR_CMD_VERTEX_EOL;
     flush_queue(d);
@@ -129,7 +168,8 @@ static inline float inverse(float w) {                  /* of something positive
 }
 
 /* What the corners of a box have in common: 1 right, 2 left, 4 above, 8 below, 16 before, 32 behind what is seen.
- * *some: what at least one has. base: NULL or from the box to the world. Boxes of less than two pixels count as behind. */
+ * *some: what at least one has. base: NULL or from the box to the world. Boxes of less than two pixels, four in the small
+ * pictures, count as behind. */
 int DC_BoxCodes(const float *view, const float *base, const float *box, int *some) {
     M4 a, b; memcpy(a, view, 64);
     mat_load((const matrix_t *)a);
@@ -145,7 +185,7 @@ int DC_BoxCodes(const float *view, const float *base, const float *box, int *som
     if (some) *some = any;
     if (base && !all && !(any & 48)) {                  /* the size on the screen, seen from the front */
         float dx = box[3] - box[0], dy = box[4] - box[1], dz = box[5] - box[2], s = base[4] * base[4] + base[5] * base[5] + base[6] * base[6];
-        float size = (dx * dx + dy * dy + dz * dz) * s, near = far * (2.0f / 0.9f) / vh;
+        float size = (dx * dx + dy * dy + dz * dz) * s, near = far * ((coarse_ok ? 4.0f : 2.0f) / 0.9f) / vh;
         if (size < near * near) all = 32;
     }
     return all;
@@ -234,6 +274,10 @@ static float begin(bool textured, uint32_t amin, bool cull, int most) {
     } else if (list == 1) { c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_INVSRCALPHA; }
     out_list = list; out = list == 0 ? QUEUE : (uint32_t *)(list == 1 ? ptpos : trpos);
     if (list && (uint8_t *)out + (most + 2) * 32 > (list == 1 ? ptbuf + PTMAX : trbuf + TRMAX)) { dc_stats.lost++; return -1; }
+    if (chip_used + most * 34 > CHIP_MAX - (!on.depth ? 2048 : list == 2 ? 220 * 1024 : 40 * 1024)) {
+        dc_stats.lost++; if (dc_far > 0.7f) dc_far -= 0.002f;       /* smoke goes first, then the world, the displays never */
+        return -1;
+    }
     pvr_poly_hdr_t h; memset(&h, 0, sizeof h); pvr_poly_compile(&h, &c);
     if (clip_have[list] != clip_id) {
         uint32_t cut[8] = { PVR_CMD_USERCLIP, 0, 0, 0, clip_tiles[0], 0, clip_tiles[1], SCREEN_H / 32 - 1 };
@@ -404,7 +448,7 @@ static void draw(const float *pos, const float *nrm, const float *uv, const uint
     zfix = begin(textured, amin, on.cull, 3 * nt * (any & CUT ? 2 : 1));
     if (zfix < 0) return;
     if (zfix) for (int i = 0; i < n; i++) tv[i].z = zfix;
-    const uint16_t *e = ix + 3 * nt; bool clip = any & CUT; uint32_t *d = out;
+    const uint16_t *e = ix + 3 * nt; bool clip = any & CUT; uint32_t *d = out, *const d0 = d; int strips = 0;
     if (clip) load_matrix();                            /* the light has used its place */
     dc_stats.tris += nt;
     while (ix < e) {
@@ -428,8 +472,9 @@ static void draw(const float *pos, const float *nrm, const float *uv, const uint
             if (clip && (codes[ix[2]] & CUT)) break;
             d = vert(d, &tv[p1]); p0 = p1; p1 = ix[2];
         }
-        d = vert_last(d, &tv[p1]);
+        d = vert_last(d, &tv[p1]); strips++;
     }
+    spend((d - d0) / 8, strips);
     finish(d);
 }
 
@@ -470,35 +515,53 @@ void glEnd(void) {
 }
 
 /* ------------------------------------------------------- the ground */
+/* A piece of the ground, 8 x 8 squares of 800 units. In the small pictures of three and four players those further
+ * away have only 4 x 4; where such a piece begins the nearer one follows its edge, so there are no gaps. */
+void DC_GroundFrom(float x, float z, bool small) { eye_x = x; eye_z = z; coarse_ok = small; }
+static inline bool coarse(int row, int col) {
+    float x = (col + 4) * 800.0f - eye_x, z = (row + 4) * 800.0f - eye_z;
+    return coarse_ok && x * x + z * z > 11500.0f * 11500.0f;
+}
 void DC_DrawSuperTile(int row, int col, GLuint name) {
     extern float **gMapYCoords; extern uint8_t **gMapSplitMode;
-    static float p[9][9][3]; static TV g[9][9] __attribute__((aligned(32))); static uint8_t cd[9][9]; static bool ready; const float x0 = col * 800.0f;
+    static float p[81][3]; static TV grid[2][81] __attribute__((aligned(32))); static uint8_t cd[81]; static bool ready; const float x0 = col * 800.0f;
     if (!ready) {
         ready = true;
-        for (int r = 0; r < 9; r++) for (int c = 0; c < 9; c++) { TV *o = &g[r][c]; o->u = 0.5f / 128 + c * (127.0f / 128 / 8); o->v = 0.5f / 128 + r * (127.0f / 128 / 8); o->c = 0xffffffff; o->cmd = PVR_CMD_VERTEX; o->c2 = 0; }
+        for (int k = 0; k < 2; k++) for (int n = k ? 4 : 8, r = 0; r <= n; r++) for (int c = 0; c <= n; c++) {
+            TV *o = &grid[k][r * (n + 1) + c]; o->u = 0.5f / 128 + c * (127.0f / 128 / n); o->v = 0.5f / 128 + r * (127.0f / 128 / n);
+            o->c = 0xffffffff; o->cmd = PVR_CMD_VERTEX; o->c2 = 0;
+        }
     }
     if (!in_scene) return;
+    const bool low = coarse(row, col); const int step = low ? 2 : 1, n = low ? 4 : 8, w = n + 1; TV *g = grid[low];
     bound = name; tex[bound].clamp_u = tex[bound].clamp_v = 1;
     load_matrix();
-    uint32_t any; float *q = p[0][0];
-    for (int r = 0; r < 9; r++) {
+    uint32_t any; float *q = p[0];
+    for (int r = 0; r <= 8; r += step) {
         const float *h = &gMapYCoords[row + r][col]; const float zz = (row + r) * 800.0f; float xx = x0;
-        for (int c = 0; c < 9; c++) { *q++ = xx; *q++ = *h++; *q++ = zz; xx += 800; }
+        for (int c = 0; c <= 8; c += step) { *q++ = xx; *q++ = h[c]; *q++ = zz; xx += 800 * step; }
     }
-    if (place(g[0], cd[0], p[0][0], 81, &any)) return;
-    bool blend = on.blend; on.blend = false; zfix = begin(true, 255, false, 0); on.blend = blend; uint32_t *to = out;
-    bool clip = any & CUT;
-    for (int r = 0; r < 8; r++) {
-        const uint8_t *split = &gMapSplitMode[row + r][col]; const TV *u = g[r], *d = g[r + 1], *hold = NULL; int was = -1;
-        for (int c = 0; c < 8; c++) {
-            const TV *ul = &u[c], *ur = &u[c + 1], *dl = &d[c], *dr = &d[c + 1]; int fwd = split[c] != 0;
+    if (coarse_ok && !low) {
+        if (coarse(row - 8, col)) for (int i = 1; i < 8; i += 2) p[i][1] = (p[i - 1][1] + p[i + 1][1]) * 0.5f;
+        if (coarse(row + 8, col)) for (int i = 73; i < 80; i += 2) p[i][1] = (p[i - 1][1] + p[i + 1][1]) * 0.5f;
+        if (coarse(row, col - 8)) for (int i = 9; i < 72; i += 18) p[i][1] = (p[i - 9][1] + p[i + 9][1]) * 0.5f;
+        if (coarse(row, col + 8)) for (int i = 17; i < 80; i += 18) p[i][1] = (p[i - 9][1] + p[i + 9][1]) * 0.5f;
+    }
+    if (place(g, cd, p[0], w * w, &any)) return;
+    bool blend = on.blend; on.blend = false; zfix = begin(true, 255, false, 2 * 2 * n * n); on.blend = blend;
+    if (zfix < 0) return;
+    uint32_t *to = out, *const to0 = to; int strips = 0; bool clip = any & CUT;
+    for (int r = 0; r < n; r++) {
+        const uint8_t *split = &gMapSplitMode[row + r * step][col], *k = cd + r * w; const TV *u = g + r * w, *d = u + w, *hold = NULL; int was = -1;
+        for (int c = 0; c < n; c++) {
+            const TV *ul = &u[c], *ur = &u[c + 1], *dl = &d[c], *dr = &d[c + 1]; int fwd = split[c * step] != 0;
             if (clip) {
-                uint32_t some = (cd[r][c] | cd[r][c + 1] | cd[r + 1][c] | cd[r + 1][c + 1]) & CUT, both = cd[r][c] & cd[r][c + 1] & cd[r + 1][c] & cd[r + 1][c + 1];
+                uint32_t some = (k[c] | k[c + 1] | k[c + w] | k[c + w + 1]) & CUT, both = k[c] & k[c + 1] & k[c + w] & k[c + w + 1];
                 if (some || both) {
-                    if (hold) { to = vert_last(to, hold); hold = NULL; }
+                    if (hold) { to = vert_last(to, hold); strips++; hold = NULL; }
                     was = -1;
                     if (both) continue;
-                    const float *pu = p[r][c], *pd = p[r + 1][c];
+                    const float *pu = p[r * w + c], *pd = pu + 3 * w;
                     const float *pa[3] = { pd, pd + 3, pu }, *pb[3] = { pd + 3, pu + 3, pu }; const TV *ta[3] = { dl, dr, ul }, *tb[3] = { dr, ur, ul };
                     const float *qa[3] = { pu + 3, pu, pd }, *qb[3] = { pd + 3, pu + 3, pd }; const TV *sa[3] = { ur, ul, dl }, *sb[3] = { dr, ur, dl };
                     if (fwd) { to = clipped(to, qa, sa); to = clipped(to, qb, sb); } else { to = clipped(to, pa, ta); to = clipped(to, pb, tb); }
@@ -510,8 +573,9 @@ void DC_DrawSuperTile(int row, int col, GLuint name) {
             else { to = vert(to, hold); if (was != fwd) to = vert(to, fwd ? dl : ul); }
             to = vert(to, fwd ? ur : dr); hold = fwd ? dr : ur; was = fwd; dc_stats.tris += 2;
         }
-        if (hold) to = vert_last(to, hold);
+        if (hold) { to = vert_last(to, hold); strips++; }
     }
+    spend((to - to0) / 8, strips);
     finish(to);
 }
 
@@ -563,11 +627,21 @@ void dc_gl_swap(void) {
     pvr_list_begin(PVR_LIST_PT_POLY); if (ptpos > ptbuf) pvr_prim(ptbuf, ptpos - ptbuf); pvr_list_finish();
     pvr_list_begin(PVR_LIST_TR_POLY); if (trpos > trbuf) pvr_prim(trbuf, trpos - trbuf); pvr_list_finish();
     pvr_scene_finish(); in_scene = false;
+    if (chip_used > CHIP_MAX * 7 / 8) dc_far = dc_far > 0.5f ? dc_far * 0.94f : 0.5f;
+    else if (chip_used < CHIP_MAX * 3 / 4 && dc_far < 1) dc_far = dc_far < 0.99f ? dc_far + 0.01f : 1;
+#ifdef CM_STATS
+    if (chip_used > dc_stats.spent) dc_stats.spent = chip_used;
+    if (dc_far * 100 < dc_stats.far || !dc_stats.far) dc_stats.far = dc_far * 100;
+#endif
+    chip_used = 0;
+#if CM_STATS > 1
+    count_all();
+#endif
     dc_stats.pt = ptpos - ptbuf; dc_stats.tr = trpos - trbuf;
 }
 void dc_gl_init(void) {
     pvr_init_params_t p = { .opb_sizes = { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 },
-        .vertex_buf_size = 1100 * 1024, .autosort_disabled = 1, .opb_overflow_count = 1 };
+        .vertex_buf_size = CHIP_MAX, .autosort_disabled = 1, .opb_overflow_count = 1 };
     pvr_init(&p);
     for (int i = 0; i < MAXV; i++) { tv[i].cmd = PVR_CMD_VERTEX; tv[i].c2 = 0; }
     pvr_set_zclip(FAR_Z / 100);                         /* the plane behind everything */

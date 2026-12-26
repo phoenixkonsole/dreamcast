@@ -94,9 +94,9 @@ void SDL_GL_SwapWindow(SDL_Window *w) {
     uint64_t now = timer_us_gettime64();
     if (now - last > 3000000) {
         pvr_stats_t s; pvr_get_stats(&s); struct mallinfo mi = mallinfo(); (void)idle_last;
-        printf("CM fps %d.%d tris %d pt %d tr %d lost %d ta %lu/%lu render %lu us vram %lu ram used %d\n", (int)(n * 1000000ull / (now - last)), (int)(n * 10000000ull / (now - last) % 10), most, dc_stats.pt / 1024, dc_stats.tr / 1024,
-               dc_stats.lost, (unsigned long)s.vtx_buffer_used_max / 1024, (unsigned long)s.opb_overflow_used_max / 1024, (unsigned long)(s.rnd_last_time / 1000), (unsigned long)pvr_mem_available() / 1024, mi.uordblks / 1024);
-        last = now; n = most = 0; dc_stats.lost = 0;
+        printf("CM fps %d.%d tris %d pt %d tr %d lost %d ta %lu/%lu <%d far %d render %lu us vram %lu ram used %d\n", (int)(n * 1000000ull / (now - last)), (int)(n * 10000000ull / (now - last) % 10), most, dc_stats.pt / 1024, dc_stats.tr / 1024,
+               dc_stats.lost, (unsigned long)dc_stats.chip / 1024, (unsigned long)dc_stats.lists / 1024, dc_stats.spent / 1024, dc_stats.far, (unsigned long)(s.rnd_last_time / 1000), (unsigned long)pvr_mem_available() / 1024, mi.uordblks / 1024);
+        last = now; n = most = 0; dc_stats.lost = dc_stats.chip = dc_stats.lists = dc_stats.spent = dc_stats.far = 0;
     }
 #endif
 }

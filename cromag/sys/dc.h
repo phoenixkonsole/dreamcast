@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-typedef struct { int tris, pt, tr, lost; } DC_Stats;
+typedef struct { int tris, pt, tr, lost, chip, lists, spent, far; } DC_Stats;
 extern DC_Stats dc_stats;
 void dc_gl_init(void);
 void dc_gl_swap(void);

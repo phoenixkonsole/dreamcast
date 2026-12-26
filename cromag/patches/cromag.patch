@@ -115,7 +115,7 @@ index 49e71b3..1caa8c1 100644
  
  
 diff --git a/Source/3D/Effects.c b/Source/3D/Effects.c
-index fc8166a..6b6293f 100644
+index fc8166a..56c664b 100644
 --- a/Source/3D/Effects.c
 +++ b/Source/3D/Effects.c
 @@ -307,9 +307,9 @@ MOTriangleIndecies		*t;
@@ -131,6 +131,179 @@ index fc8166a..6b6293f 100644
  
  				t[j+1].vertexIndices[0] = k;							// triangle B
  				t[j+1].vertexIndices[1] = k+2;
+@@ -575,14 +575,17 @@ OGLVector3D	*delta;
+ 
+ static void DrawParticleGroup(ObjNode *theNode)
+ {
+-float				scale,baseScale;
+-long				g,p,n,i;
++float				baseScale;
++long				g,p,n;
+ OGLColorRGBA_Byte	*vertexColors;
+ MOVertexArrayData	*geoData;
+-OGLPoint3D		v[4],*camCoords,*coord;
+-OGLMatrix4x4	m;
+-static const OGLVector3D up = {0,1,0};
+-OGLBoundingBox	bbox;
++const OGLPoint3D	*camCoords,*coord;
++const float			*f = gLocalToFrustumMatrix.value;
++float				yon = gGameView->yon;
++Boolean				few = gNumSplitScreenPanes > 2;
++float				reachW = sqrtf(f[M30]*f[M30] + f[M31]*f[M31] + f[M32]*f[M32]);
++float				reachX = reachW + sqrtf(f[M00]*f[M00] + f[M01]*f[M01] + f[M02]*f[M02]);
++float				reachY = reachW + sqrtf(f[M10]*f[M10] + f[M11]*f[M11] + f[M12]*f[M12]);
+ 
+ 				/* SETUP ENVIRONTMENT */
+ 
+@@ -595,9 +598,6 @@ OGLBoundingBox	bbox;
+ 
+ 	for (g = 0; g < MAX_PARTICLE_GROUPS; g++)
+ 	{
+-		float	minX,minY,minZ,maxX,maxY,maxZ;
+-		int		temp;
+-
+ 		if (gParticleGroups[g])
+ 		{
+ 			geoData = &gParticleGroups[g]->geometryObj->objectData;			// get pointer to geometry object data
+@@ -608,83 +608,60 @@ OGLBoundingBox	bbox;
+ 					/* ADD ALL PARTICLES TO TRIMESH */
+ 					/********************************/
+ 
+-			minX = minY = minZ = 100000000;									// init bbox
+-			maxX = maxY = maxZ = -minX;
++			const ParticleGroupType	*group = gParticleGroups[g];
+ 
+ 			for (p = n = 0; p < MAX_PARTICLES; p++)
+ 			{
+-				float			rot;
+-
+-				if (!gParticleGroups[g]->isUsed[p])							// make sure this particle is used
++				if (!group->isUsed[p])										// make sure this particle is used
++					continue;
++				if (few && (p & 1))											// DREAMCAST: small pictures do with half of them
+ 					continue;
+ 
+-					/* TRANSFORM THIS PARTICLE'S VERTICES & ADD TO TRIMESH */
+-
+-				coord = &gParticleGroups[g]->coord[p];
+-				SetLookAtMatrixAndTranslate(&m, &up, coord, camCoords);		// aim at camera & translate
+-
+-				rot = gParticleGroups[g]->rotZ[p];							// get z rotation
+-				if (rot != 0.0f)											// see if need to apply rotation matrix
+-				{
+-					OGLMatrix4x4	rm;
+-
+-					OGLMatrix4x4_SetRotate_Z(&rm, rot);
+-					OGLMatrix4x4_Multiply(&rm, &m, &m);
+-				}
+-
+-						/* CREATE VERTEX DATA */
+-
+-				scale = gParticleGroups[g]->scale[p];
+-
+-				v[0].x = -scale*baseScale;
+-				v[0].y = scale*baseScale;
+-				v[0].z = 0;
+-
+-				v[1].x = -scale*baseScale;
+-				v[1].y = -scale*baseScale;
+-				v[1].z = 0;
+-
+-				v[2].x = scale*baseScale;
+-				v[2].y = -scale*baseScale;
+-				v[2].z = 0;
+-
+-				v[3].x = scale*baseScale;
+-				v[3].y = scale*baseScale;
+-				v[3].z = 0;
+-
+-						/* TRANSFORM VERTS TO FINAL POSITION */
++					/* DREAMCAST: SKIP IT IF THIS PICTURE DOESN'T SHOW IT */
+ 
+-				OGLPoint3D_TransformArray(&v[0], &m, &geoData->points[n*4], 4);
++				coord = &group->coord[p];
++				float cx = coord->x, cy = coord->y, cz = coord->z;
++				float size = group->scale[p] * baseScale;
++				if (few)
++					size *= 1.2f;
++				float hW = cx * f[M30] + cy * f[M31] + cz * f[M32] + f[M33];
++				float reach = size * 1.5f;
++				if (hW < -reach || hW - reach > yon)
++					continue;
++				float hX = cx * f[M00] + cy * f[M01] + cz * f[M02] + f[M03];
++				if (fabsf(hX) > hW + reach * reachX)
++					continue;
++				float hY = cx * f[M10] + cy * f[M11] + cz * f[M12] + f[M13];
++				if (fabsf(hY) > hW + reach * reachY)
++					continue;
+ 
++					/* ITS FOUR CORNERS: UP IS ALWAYS UP, ACROSS IS SQUARE TO THE CAMERA */
+ 
+-							/* UPDATE BBOX */
++				float lx = cx - camCoords->x, ly = cy - camCoords->y, lz = cz - camCoords->z;
++				float len = lx*lx + ly*ly + lz*lz;
++				len = len > EPS ? 1.0f / sqrtf(len) : 0.0f;
++				lx *= len;
++				lz *= len;
+ 
+-				for (i = 0; i < 4; i++)
++				float c = size, s = 0;
++				if (group->rotZ[p] != 0.0f)
+ 				{
+-					if (geoData->points[n*4+i].x < minX)
+-						minX = geoData->points[n*4+i].x;
+-					if (geoData->points[n*4+i].x > maxX)
+-						maxX = geoData->points[n*4+i].x;
+-					if (geoData->points[n*4+i].y < minY)
+-						minY = geoData->points[n*4+i].y;
+-					if (geoData->points[n*4+i].y > maxY)
+-						maxY = geoData->points[n*4+i].y;
+-					if (geoData->points[n*4+i].z < minZ)
+-						minZ = geoData->points[n*4+i].z;
+-					if (geoData->points[n*4+i].z > maxZ)
+-						maxZ = geoData->points[n*4+i].z;
++					c = cosf(group->rotZ[p]) * size;
++					s = sinf(group->rotZ[p]) * size;
+ 				}
++				float a = c + s, b = c - s;
++
++				OGLPoint3D	*v = &geoData->points[n*4];
++				v[0].x = cx - a * lz;	v[0].y = cy + b;	v[0].z = cz + a * lx;
++				v[1].x = cx - b * lz;	v[1].y = cy - a;	v[1].z = cz + b * lx;
++				v[2].x = cx + a * lz;	v[2].y = cy - b;	v[2].z = cz - a * lx;
++				v[3].x = cx + b * lz;	v[3].y = cy + a;	v[3].z = cz - b * lx;
+ 
+ 					/* UPDATE COLOR/TRANSPARENCY */
+ 
+-				temp = n*4;
+-				for (i = temp; i < (temp+4); i++)
+-				{
+-					vertexColors[i].r =
+-					vertexColors[i].g =
+-					vertexColors[i].b = 0xff;
+-					vertexColors[i].a = gParticleGroups[g]->alpha[p] * 255.0f;		// set transparency alpha
+-				}
++				OGLColorRGBA_Byte	color = {0xff, 0xff, 0xff, group->alpha[p] * 255.0f};
++				OGLColorRGBA_Byte	*col = &vertexColors[n*4];
++				col[0] = col[1] = col[2] = col[3] = color;
+ 
+ 				n++;											// inc particle count
+ 			}
+@@ -697,14 +674,6 @@ OGLBoundingBox	bbox;
+ 			geoData->numTriangles = n*2;
+ 			geoData->numPoints = n*4;
+ 
+-			bbox.min.x = minX;									// build bbox for culling test
+-			bbox.min.y = minY;
+-			bbox.min.z = minZ;
+-			bbox.max.x = maxX;
+-			bbox.max.y = maxY;
+-			bbox.max.z = maxZ;
+-
+-			if (OGL_IsBBoxVisible(&bbox))						// do cull test on it
+ 			{
+ 					/* DRAW IT */
+ 
 diff --git a/Source/3D/MetaObjects.c b/Source/3D/MetaObjects.c
 index d5183ea..0941eca 100644
 --- a/Source/3D/MetaObjects.c
@@ -241,7 +414,7 @@ index d5183ea..0941eca 100644
  
  //	matData.setupInfo		= setupInfo;
 diff --git a/Source/3D/OGL_Support.c b/Source/3D/OGL_Support.c
-index 67c8591..78e1199 100644
+index 67c8591..4a63bf6 100644
 --- a/Source/3D/OGL_Support.c
 +++ b/Source/3D/OGL_Support.c
 @@ -11,7 +11,6 @@
@@ -374,6 +547,17 @@ index 67c8591..78e1199 100644
 +	height = ((const DC_Texture*) imageFileData)->h;
  
  			/* PRE-PROCESS IMAGE */
+ 
+@@ -1122,7 +1044,9 @@ OGLLightDefType	*lights;
+ 			gGameView->fov[camNum],
+ 			gGameView->panes[camNum].aspectRatio,
+ 			gGameView->hither,
+-			gGameView->yon);
++			gGameView->yon * (gNumSplitScreenPanes > 1 ? DC_ViewScale() : 1.0f));
++
++	DC_GroundFrom(gGameView->cameraPlacement[camNum].cameraLocation.x, gGameView->cameraPlacement[camNum].cameraLocation.z, gNumSplitScreenPanes > 2);
+ 
+ 
  
 diff --git a/Source/3D/QuadMesh.c b/Source/3D/QuadMesh.c
 index e683b60..0b75cd3 100644

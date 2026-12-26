@@ -58,7 +58,8 @@ int main(void) {
     dc_sound_init();
     gCommandLine.vsync = 1;
 #ifdef CM_TRACK
-    gCommandLine.bootToTrack = CM_TRACK; gCommandLine.car = 1;
+    static const volatile unsigned track[2] = { 0x4b415254, CM_TRACK };     /* "TRAK": found again to change it in the finished program */
+    gCommandLine.bootToTrack = track[1]; gCommandLine.car = 1;
 #endif
     LoadPrefs();
     GameMain();

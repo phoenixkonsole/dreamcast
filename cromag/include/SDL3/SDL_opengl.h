@@ -68,6 +68,8 @@ typedef struct { char magic[4]; uint16_t w, h, tw, th; uint32_t fmt, size; uint8
 bool DC_IsTexture(const void *);
 void DC_TexImage(const DC_Texture *);                   /* into the texture that is bound */
 int DC_BoxCodes(const float *view, const float *base, const float *box, int *some);
+void DC_GroundFrom(float x, float z, bool small);
+float DC_ViewScale(void);
 void DC_DrawSuperTile(int row, int col, GLuint texture);
 #ifdef __cplusplus
 }
