@@ -1,0 +1,175 @@
+// Einfacher Testspieler: folgt dem Pfad und schießt auf Räuber in der Nähe.
+#pragma once
+#include "../src/game.h"
+
+constexpr Vec TRAIL[] = {{226, 152}, {205, 190}, {166, 232}, {150, 280}, {128, 330}, {175, 352}, {240, 372}, {300, 400}, {310, 455}};
+
+// Vorspiel: Dorf halten, dem Pfad nach, über Drähte springen, vom Hubschrauber aus schießen
+inline Input playNight(const Game &g) {
+    Input in;
+    const Soldier *enemy = nullptr;
+    float best = g.riding() ? 90 : g.stage == night::TRAIL_RUN ? 24 : 55;
+    for (const Soldier &f : g.foe) if (f.active && f.health > 0) {
+        float r = length(f.pos - g.eye());
+        Vec d = f.pos + Vec{0, 0, 1} - g.eye();
+        if (g.riding() && dot(d, g.heli.l) < fabsf(dot(d, g.heli.f)) * .7f) continue;
+        if (r < best && world.trace(g.eye(), unit(d), r) > r - 2.5f) { best = r; enemy = &f; }
+    }
+    float yaw, pitch;
+    if (g.riding()) {
+        if (!enemy) return in;
+        Vec d = enemy->pos + Vec{0, 0, 1} - g.eye();
+        yaw = atan2f(-dot(d, g.heli.f), dot(d, g.heli.l)) - g.me.yaw;
+        pitch = atan2f(dot(d, g.heli.u), sqrtf(dot(d, d) - dot(d, g.heli.u) * dot(d, g.heli.u))) - g.me.pitch;
+        in.fire = fabsf(yaw) < .06f && fabsf(pitch) < .06f && g.heat < .85f;
+    } else {
+        Vec to;
+        const bool chased = g.stage == night::TRAIL_RUN && g.way - g.front < 26;
+        if (enemy && !chased) { to = enemy->pos + Vec{0, 0, 1.0f - enemy->crouch * .3f} - g.eye(); in.fire = true; }
+        else if (g.stage < night::TRAIL_RUN) { in.reload = g.me.clip < 12; to = Vec{g.me.pos.x, 40, 1} - g.eye(); }
+        else {
+            // nächster Wegpunkt vor dem Spieler
+            Vec next = night::LZ - Vec{0, 1.5f};
+            if (g.stage == night::TRAIL_RUN) {
+                int near = 0;
+                float least = 1e9f;
+                for (int k = 0; k + 1 < night::TRAILS; ++k) {
+                    Vec a = night::TRAIL[k], d = night::TRAIL[k + 1] - a;
+                    float t = clamp(((g.me.pos.x - a.x) * d.x + (g.me.pos.y - a.y) * d.y) / (d.x * d.x + d.y * d.y), 0, 1), r = flat(g.me.pos, a + d * t);
+                    if (r < least) { least = r; near = k; }
+                }
+                Vec a = night::TRAIL[near], b = night::TRAIL[near + 1], d = (b - a) * (1 / flat(a, b));
+                float t = (g.me.pos.x - a.x) * d.x + (g.me.pos.y - a.y) * d.y;
+                next = t + 5 < flat(a, b) ? a + d * (t + 5) : near + 2 < night::TRAILS ? b + (night::TRAIL[near + 2] - b) * .12f : night::LZ;
+            }
+            to = next - g.me.pos;
+            to.z = 0;
+            in.forward = 1;
+            in.run = true;
+            in.reload = g.me.clip < 8;
+            for (const Trap &t : g.trap) if (t.kind == WIRE && !t.sprung) {
+                float along = (t.pos.x - g.me.pos.x) * cosf(t.yaw) + (t.pos.y - g.me.pos.y) * sinf(t.yaw);
+                if (along > 0 && along < 1.9f && flat(t.pos, g.me.pos) < 3.5f) in.jump = true;
+            }
+        }
+        yaw = wrap(atan2f(to.y, to.x) - g.me.yaw);
+        pitch = atan2f(to.z, sqrtf(to.x * to.x + to.y * to.y)) - g.me.pitch;
+        if (fabsf(yaw) > .1f) in.fire = false;
+        if (fabsf(yaw) > .9f) in.forward = 0;
+    }
+    in.turn = clamp(-yaw * 9, -1, 1);
+    in.look = clamp(pitch * 9, -1, 1);
+    return in;
+}
+
+// Kapitel 2: dem Pfad nach, mit dem Bogen vorhalten, die Treppe hinauf
+inline Input playValley(const Game &g) {
+    Input in;
+    using namespace valley;
+    const Vec eye = g.eye();
+    Vec aim{};
+    bool enemy = false;
+    float best = g.vale == PRIEST ? 60 : g.me.bow ? 36 : 45;
+    const float speed = 46;
+    auto consider = [&](Vec at, Vec vel) {
+        const float r = flat(at, eye);
+        if (r > best) return;
+        const Vec d = at - eye;
+        const float l = length(d);
+        if (world.trace(eye, d * (1 / l), l) < l - 1.5f) return;
+        best = r;
+        enemy = true;
+        aim = at + vel * (r / speed) + (g.me.bow ? Vec{0, 0, 4.9f * r / speed * (r - 25) / speed} : Vec{});
+    };
+    for (const Soldier &f : g.foe) if (f.active && f.health > 0 && !(f.kind == Soldier::PRIEST && g.shield > .3f) && (f.fight || g.me.bow))
+        consider(f.pos + Vec{0, 0, 1.15f - f.crouch * .4f}, Vec{cosf(f.yaw), sinf(f.yaw)} * f.speed);
+    for (const Dino &d : g.dino) if (d.active && d.mood != DEAD && d.mood != ROAM) consider(d.pos + Vec{0, 0, .9f + d.lift}, Vec{cosf(d.yaw), sinf(d.yaw)} * d.speed);
+    Vec to;
+    const bool dry = g.me.bow ? g.me.arrows <= 0 && g.me.draw <= 0 : g.me.clip <= 0;
+    const bool rest = g.me.health < 45 && g.vale != PRIEST && g.vale != RIFT_OPEN && !enemy;
+    if (enemy && !dry) {
+        to = aim - eye;
+        in.fire = !g.me.bow || g.me.draw < 1;
+        in.side = sinf(g.time * 1.3f) > 0 ? .8f : -.8f;     // in Bewegung bleiben
+        if (world.onMound(g.me.pos.x, g.me.pos.y) && g.vale != PRIEST) in.side = 0;
+    } else {
+        Vec next = g.target();
+        const Vec at = g.me.pos;
+        const bool stairs = at.y > PYRAMID.foot - 8 || g.vale >= CLIMB;
+        const float low = (at.z - PYRAMID.ground) / PYRAMID.slope() + PYRAMID.foot;     // hier trifft der Absatz die Treppe
+        if (at.y > PYRAMID.foot + 4 && at.z > PYRAMID.ground + 2 && at.z < PYRAMID.ground + PYRAMID.height - 1 && fabsf(at.x - PYRAMID.x) > PYRAMID.stair - .5f)
+            next = at.y > low + 1.5f ? Vec{at.x, low} : Vec{PYRAMID.x, low + .6f};       // heruntergefallen: am Rand zurück zur Treppe
+        else if (stairs && g.vale == RIFT_OPEN) next = RIFT;
+        else if (stairs) next = at.y < PYRAMID.foot - 2 ? Vec{240, 305} : at.y < TOP.y - 4 ? Vec{240, at.y + 4} : Vec{240 + sinf(g.time * .7f) * 6, 346};
+        else if (g.vale != TAKE_BOW) {
+            int near = 0;
+            float least = 1e9f;
+            for (int k = 0; k + 1 < TRAILS; ++k) {
+                const Vec a = valley::TRAIL[k], d = valley::TRAIL[k + 1] - a;
+                const float t = clamp(((at.x - a.x) * d.x + (at.y - a.y) * d.y) / (d.x * d.x + d.y * d.y), 0, 1), r = flat(at, a + d * t);
+                if (r < least) { least = r; near = k; }
+            }
+            const Vec a = valley::TRAIL[near], b = valley::TRAIL[near + 1], d = (b - a) * (1 / flat(a, b));
+            const float t = (at.x - a.x) * d.x + (at.y - a.y) * d.y;
+            next = t + 5 < flat(a, b) ? a + d * (t + 5) : near + 2 < TRAILS ? b + (valley::TRAIL[near + 2] - b) * .12f : Vec{240, 304};
+        }
+        to = next - at;
+        to.z = 0;
+        in.forward = rest ? 0 : 1;
+        in.run = true;
+        if (fmodf(g.time, 9) > 7.5f) in.side = fmodf(g.time, 18) > 9 ? 1 : -1;      // löst sich von Hütten
+        if (stairs) in.side = 0;
+    }
+    const float yaw = wrap(atan2f(to.y, to.x) - g.me.yaw), pitch = atan2f(to.z, sqrtf(to.x * to.x + to.y * to.y)) - g.me.pitch;
+    in.turn = clamp(-yaw * 9, -1, 1);
+    in.look = clamp(pitch * 9, -1, 1);
+    if (g.me.bow) { if (enemy && g.me.draw >= 1) in.fire = fabsf(yaw) > .025f || fabsf(pitch) > .025f; }
+    else if (fabsf(yaw) > .1f) in.fire = false;
+    if (fabsf(yaw) > .9f) in.forward = 0;
+    return in;
+}
+
+inline Input play(const Game &g) {
+    Input in;
+    if (g.screen != Game::PLAY) { in.use = true; return in; }
+    if (g.prologue()) return playNight(g);
+    if (g.act == Game::VALLEY) return playValley(g);
+    const Dino *enemy = nullptr;
+    float best = 34;
+    for (const Dino &d : g.dino) if (d.active && d.species == RAPTOR && d.mood != DEAD) {
+        float r = flat(d.pos, g.me.pos);
+        if (r < best) { best = r; enemy = &d; }
+    }
+    Vec to;
+    if (enemy && g.me.armed) {
+        to = enemy->pos + Vec{0, 0, .85f + enemy->lift} - g.eye();
+        in.fire = true;
+    } else {
+        // dem Pfad folgen: nächster Wegpunkt in Richtung des Ziels
+        Vec goal = g.target(), at = g.me.pos;
+        int here = 0, there = 0;
+        for (int i = 0; i < 9; ++i) {
+            if (flat(TRAIL[i], at) < flat(TRAIL[here], at)) here = i;
+            if (flat(TRAIL[i], goal) < flat(TRAIL[there], goal)) there = i;
+        }
+        Vec next = goal;
+        if (here != there) {
+            int step = there > here ? 1 : -1;
+            next = TRAIL[here];
+            float leg = flat(TRAIL[here], TRAIL[here + step]);
+            if (flat(at, TRAIL[here + step]) < leg || flat(at, next) < 3) next = TRAIL[here + step];
+        }
+        to = next - at;
+        to.z = 0;
+        in.forward = 1;
+        in.run = true;
+        in.reload = g.me.clip < 12;
+    }
+    float yaw = wrap(atan2f(to.y, to.x) - g.me.yaw), pitch = atan2f(to.z, sqrtf(to.x * to.x + to.y * to.y)) - g.me.pitch;
+    in.turn = clamp(-yaw * 9, -1, 1);
+    in.look = clamp(pitch * 9, -1, 1);
+    if (fabsf(yaw) > .12f) in.fire = false;
+    if (fabsf(yaw) > .9f) in.forward = 0;
+    return in;
+}
+
