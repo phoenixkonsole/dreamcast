@@ -156,7 +156,7 @@ void drawTape(const Game &g) {
     if (g.beach == BUNKER && g.fuse >= 0) satchel(grounded(NEST_BACK) + Vec{0, -1.6f, 0});
     if (g.beach == FUSE) satchel(grounded(shore::CHARGE) + Vec{-.7f, -.3f, .1f});
     if (g.beach >= BATTERY && !g.me.gunner && flat(MG, view.o) < 60) {        // das MG auf den Säcken
-        const Vec o = grounded(MG) + Vec{0, .55f, 1.12f}, f{0, 1, 0}, l{-1, 0, 0};
+        const Vec o = grounded(MG) + Vec{0, .42f, .80f}, f{0, 1, .02f}, l{-1, 0, 0};
         piece(P_M60, o, f, l, {0, 0, 1}, lightAt(o));
         if (g.beach == HOLD) billboard(M_GLOW, o, .9f + .1f * sinf(g.time * 4), 0x50ffe0a0);
     }

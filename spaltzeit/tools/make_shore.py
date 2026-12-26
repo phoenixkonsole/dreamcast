@@ -26,6 +26,7 @@ SITES, PATH, TRENCH, SIDE, CRATER = (W.rows(n) for n in ("SITES", "PATH", "TRENC
 NEST, GUN_AT, MG = (W.spot(n) for n in ("NEST", "GUN_AT", "MG"))
 LEAF, CONCRETE, BOARDS = 15, 17, 18                          # Nummern in MESH_MAT: gestanztes Blatt, zwei Kacheln
 STEEL, PLANK, GREY, TRACK = (512, 896, 128), (640, 896, 128), (768, 896, 128), (896, 896, 128)
+BURLAP = (256, 512, 256)                                     # Sackleinen
 TOP = 22.0                                                   # Höhe der Ebene über dem Hang
 on, lathe, cell, flush = W.on, W.lathe, W.cell, W.flush
 beam = lambda m, a, b, w, h, f=STEEL, col=(1, 1, 1), taper=1.0: W.beam(m, a, b, w, h, f, col, taper)
@@ -45,7 +46,10 @@ def sheet6():
             a = g * np.array((1.10, .74, .52)) * (.75 + .5 * noise(a.shape[0], 9, 601, 4)[..., None])
         if name == "ammobox":
             a = (.55 * g + .16) * np.array((.92, .96, .62))
-        if name == "mg42":                                   # blanke Stellen: brüniert statt weiß
+        if name == "thompson":                               # brünierter Stahl, nicht blau
+            steel = 1 - smooth(.05, .12, a.max(2) - a.min(2))[..., None]
+            a = a * (1 - steel) + g * np.array((.60, .585, .56)) * steel
+        if name in ("mg42", "kar98"):                                   # blanke Stellen: brüniert statt weiß
             pale = smooth(.34, .6, a.min(2))[..., None]
             a = a * (1 - pale) + np.array((.30, .30, .32)) * (.7 + .4 * g) * pale
         if name == "sherman":
@@ -60,6 +64,14 @@ def sheet6():
     gap = smooth(0, .05, np.minimum(y * 4 % 1, 1 - y * 4 % 1))
     put(PLANK, ((.62 + .7 * (long - .5)) * (.42 + .58 * gap))[..., None] * np.array((.74, .64, .50)))
     put(GREY, (.60 + .16 * (grain - .5) + .3 * (spot - .5))[..., None] * np.array((.98, .96, .90)))
+    n = 256                                                  # Sackleinen: grobes Gewebe, Flecken, oben und unten die Naht
+    y, x = np.mgrid[0:n, 0:n] / n
+    weave = .5 + .25 * np.sin(x * math.tau * 24) + .25 * np.sin(y * math.tau * 24)
+    a = (.50 + .10 * (weave - .5) + .30 * (noise(n, 6, 615, 5) - .5)) * (1 - .35 * smooth(.02, .0, np.abs(x - .06))) * (1 - .35 * smooth(.02, .0, np.abs(x - .94)))
+    a *= 1 - .45 * smooth(.012, .004, np.abs(y - .5)) * (np.sin(x * math.tau * 30) > -.2)
+    put(BURLAP, a[..., None] * np.array((1.0, .87, .63)))
+    n = 128
+    y, x = np.mgrid[0:n, 0:n] / n
     # Kette mit Laufrollen von der Seite: u läuft den Panzer entlang
     t = np.full((n, n), .20) + .05 * grain
     lug = (np.minimum(y, 1 - y) < .12) & ((x * 16) % 1 < .62)
@@ -181,12 +193,12 @@ def nature():
 
 
 def uniforms():
-    a = np.asarray(art("soldier").convert("RGB")).astype(float) / 255 * 1.25
+    a = np.asarray(art("gi").convert("RGB")).astype(float) / 255 * 1.25
     skin = smooth(.06, .16, a[..., 0] - a[..., 2] - .15 * a[..., 0])[..., None] * smooth(.25, .4, a[..., 0])[..., None]
     g = a.mean(2, keepdims=True)
     n = a.shape[0]
     wet = (.80 + .34 * noise(n, 6, 631, 5))[..., None]         # Salz und nasser Sand
-    cloth = (g * .82 + .18 * a) * np.array((1.16, 1.04, .76)) * wet
+    cloth = (g * .82 + .18 * a) * np.array((1.38, 1.25, .94)) * wet
     A.texture("gi", rgb(a * skin * (.87, .85, .85) + cloth * (1 - skin)).resize((512, 512), Image.LANCZOS), 0, vq=True)
     a = np.asarray(art("landser").convert("RGB")).astype(float) / 255
     A.texture("landser", rgb(np.clip(a, 0, 1) ** .92 * 1.08), 0, vq=True)
@@ -438,6 +450,42 @@ def craft(fine, wreck=False):
     return [(BOARDS, 0, m)] + ([(THINGS, 0, t)] if t.v else [])
 
 
+def bags(fine):
+    """Sandsackmauer, 1,9 m lang: drei Lagen im Verband, jeder Sack ein Kissen mit Naht."""
+    r = np.random.default_rng(77)
+    m = Mesh()
+    def sack(x, y, z, a, l, w, h):
+        c, s = math.cos(a), math.sin(a)
+        put = lambda p: (x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c, z + p[2])
+        tone_ = r.uniform(.80, 1.08)
+        rings = [(-1, .12, .06), (-.80, .88, .86), (0, 1, 1), (.80, .88, .86), (1, .12, .06)] if fine else [(-1, .4, .1), (-.5, 1, 1), (.5, 1, 1), (1, .4, .1)]
+        sides = 8 if fine else 4
+        P = []
+        for t, wide, high in rings:
+            row = []
+            for k in range(sides):
+                b = 2 * math.pi * (k + .5) / sides
+                cb, sb = math.cos(b), math.sin(b)
+                e = .62                                      # eher Kissen als Walze
+                cy, cz = math.copysign(abs(cb) ** e, cb), math.copysign(abs(sb) ** e, sb)
+                row.append(((t * l / 2, cy * w / 2 * wide, h / 2 + cz * h / 2 * high - .02 * (1 - t * t)), (t * .35, cb, sb)))
+            P.append(row)
+        for i in range(len(P) - 1):
+            for k in range(sides):
+                q = [P[i][k], P[i + 1][k], P[i + 1][(k + 1) % sides], P[i][(k + 1) % sides]]
+                u0, u1 = i / (len(P) - 1), (i + 1) / (len(P) - 1)
+                v0, v1 = k / sides, (k + 1) / sides
+                n = np.mean([p[1] for p in q], axis=0)
+                shade = [tone_ * (.60 + .42 * max(p[1][2], -.6)) for p in q]
+                m.quad([put(p[0]) for p in q], on(BURLAP, [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]), (1, 1, 1), (n[0] * c - n[1] * s, n[0] * s + n[1] * c, n[2]), shade)
+    for k in range(3):
+        n = 4 if k % 2 == 0 else 3
+        for q in range(n):
+            l = 1.98 / 4 * 1.08
+            sack((q - (n - 1) / 2) * 1.98 / 4 + r.uniform(-.02, .02), r.uniform(-.03, .03), k * .185, r.uniform(-.09, .09), l, .34, .21)
+    return m
+
+
 def ramp():
     """Bugrampe, das Gelenk im Ursprung; geschlossen steht sie nach +z, die Innenseite zeigt nach -x."""
     m, t = Mesh(), Mesh()
@@ -536,8 +584,8 @@ def stack():
                 m.v.append((x + (p[0] * c - p[1] * q) * s, y + (p[0] * q + p[1] * c) * s, z + p[2] * s, p[3], p[4], tuple(min(1, float(e) / 255 * k) for e in cc[2::-1]), 1.0))
             m.t += [tuple(i + o for i in t) for t in T]
         A.save_mesh(name, [(THINGS, 0, m)])
-    compose("shbags0", "sandbags1", [(0, 0, -.03, 0, 1.05, .86), (.03, .02, .29, math.pi, 1.0, 1.05)])
-    compose("shbags1", "sandbags2", [(0, 0, -.03, 0, 1.05, .86), (.03, .02, .29, math.pi, 1.0, 1.05)])
+    for fine in (True, False):
+        A.save_mesh(f"shbags{int(not fine)}", [(THINGS, 0, bags(fine))])
     compose("shcrates0", "ammobox0", [(0, 0, 0, .1, 1.1, .9), (.05, .02, .21, .25, 1.1, 1), (.15, .62, 0, 1.4, 1.1, .95)])
     compose("shcrates1", "ammobox1", [(0, 0, 0, .1, 1.1, .9), (.05, .02, .21, .25, 1.1, 1), (.15, .62, 0, 1.4, 1.1, .95)])
 
@@ -637,7 +685,7 @@ def plants(X, Y, H, path, lane, bluff, pits, n1, n2):
     dune = (Y > 219) & (Y < 264)
     scatter(560, 19, dune & (path > 1.8), 0, .7, 1.25, False, (150, 330, 219, 264))
     scatter(260, 19, (bluff > .02) & (bluff < .98) & (path > 3), 0, .7, 1.2, False, (170, 330, 262, 290))
-    scatter(560, 19, top & (lane > 3.2) & (sites > 1.5) & (pits > 1) & (Y < 404), 0, .55, 1.0, False, (150, 310, 288, 402))
+    scatter(980, 19, top & (lane > 3.2) & (sites > 1.5) & (pits > 1) & (Y < 404), 0, .55, 1.0, False, (150, 310, 288, 402))
     scatter(40, 3, (Y > 205) & (Y < 213), 1.5, .16, .42, False, (150, 330, 205, 212))
     return objs
 

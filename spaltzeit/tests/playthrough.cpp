@@ -459,6 +459,7 @@ static void resumed(Game &g, int chapter) {
                 check(g.mark().stage != Mark::FRESH, "Spielstand fällt auf den Anfang zurück");
             }
         }
+        if (g.screen != Game::OUTRO) printf("Kapitel %d, Karte %d, Abschnitt %d: nach %.0f s in %d, %d bei %.1f %.1f, Ziel %.1f %.1f, Leben %.0f, %d Neustarts\n", chapter, act, stage, t, g.mark().act, g.mark().stage, g.me.pos.x, g.me.pos.y, g.target().x, g.target().y, g.me.health, g.deaths);
         check(g.screen == Game::OUTRO, "Kapitel vom Spielstand aus nicht geschafft");
         check(g.mark() == Mark{uint8_t(chapter + 1), 0, Mark::FRESH}, "nach dem Kapitel wartet nicht das nächste");
         printf("  Spielstand Kapitel %d, Karte %d, Abschnitt %d: geschafft nach %.0f s, %d Neustarts, %d weitere Marken\n", chapter, act, stage, t, g.deaths, int(seen.size()) - 1);

@@ -357,7 +357,7 @@ inline Input playShore(const Game &g) {
             if (g.beach == LANDING && m.pos.y < 112) next = {240, 113};
         } else in.forward = 1;
         if (g.beach == WALL && !g.carrying && m.pos.y > 211 && (g.firing() || m.health < 70)) { in.forward = 0; in.crouch = true; }
-        if (g.beach == WALL && g.carrying && flat(m.pos, TORPEDO) < 2.2f && (g.firing() || m.health < 70)) { in.forward = 0; in.crouch = true; }
+        if (g.beach == WALL && g.carrying && flat(m.pos, TORPEDO) < 2.2f && (g.firing() || m.health < 42)) { in.forward = 0; in.crouch = true; }
         if (g.beach == WALL && g.carrying && m.pos.y > 210.4f) next = {240, 212.4f};
         if (g.beach == BLOW && flat(m.pos, next) < 1.5f) { in.forward = 0; in.crouch = true; }
         if (g.beach == HOLD && flat(m.pos, next) < .8f) in.forward = 0;

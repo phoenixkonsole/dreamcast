@@ -268,7 +268,7 @@ void Game::ashore(float dt) {
             e.wait = .8f + random() * 3;
             const float y = fminf(e.pos.y + 9 + random() * 15, 212.3f);
             float x = clamp(e.pos.x + (random() - .5f) * 12, 118, 362);
-            if (y > 212 && fabsf(x - me.pos.x) < 3 && beach <= BLOW) x += x < me.pos.x ? -4 : 4;
+            if (y > 211 && fabsf(x - 236) < 15 && beach <= BLOW) x = x < 236 ? x - 15 : x + 15;       // vor der Bresche bleibt Platz
             e.post = {x, y};
             continue;
         }
@@ -516,7 +516,7 @@ void Game::beginShore(Stage s) {
             e.mode = 1;
             e.pos = e.post = grounded({x, wall && !dead ? 210.6f + random() * 1.8f : 122 + random() * 84});
             if (dead) e.fall = 20;
-            if (flat(e.pos, {240, 211}) < 4 && !dead) e.active = false;
+            if (fabsf(e.pos.x - 236) < 15 && e.pos.y > 206 && !dead) e.active = false;
         }
         for (int b = 1; b < BOATS; ++b) boat[b].state = 2, boat[b].pos.y = 60 - b * 6;
     }

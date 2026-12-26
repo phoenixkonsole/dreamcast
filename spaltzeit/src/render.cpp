@@ -18,6 +18,7 @@ Stats stats;
 bool adapt = false;
 const Soldier *closest;
 float fine = 1e9f;
+bool cramped;
 float ease = 1;
 bool culling = true;
 bool pale, sabres, modern;
@@ -2315,12 +2316,14 @@ void frame(const Game &g) {
     if (scene) {
         const int N = world.chunks;
         const float s = world.cell * World::CHUNK;
+        cramped = onBeach && g.beach <= shore::LANDING && flat(g.me.pos, g.boat[0].pos) < 9;
         int count = 0;
         for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
             Tile &t = tiles[j * N + i];
             Vec c{(i + .5f) * s, (j + .5f) * s, (t.lo + t.hi) * .5f};
             float d = flat(c, view.o);
             t.step = d < (inTown ? 35 : 42) ? 1 : d < 96 ? 2 : 4;
+            if (cramped) t.step = t.hi < -.4f || d >= 96 ? 4 : 2;           // Meeresgrund, und davor steht die Bordwand
             if (d > air.far + s || !visible(c, s * .72f + (t.hi - t.lo) * .5f)) continue;
             seen[count++] = {short(i), short(j), d};
         }

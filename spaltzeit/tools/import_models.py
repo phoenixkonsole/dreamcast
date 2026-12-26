@@ -264,6 +264,8 @@ MODELS.update({
                      [(-.07, .18, 1.38), (-.075, .375, 1.17), (-.05, .50, .98), (-.055, .545, .89)],
                      [(-.03, .10, .87), (-.02, .115, .47), (-.06, .115, .10), (.10, .115, .02)]), mouth=None),
     "leutnant": dict(like="landser", skip=("Helm",), levels=(3000, 1300, 460)),
+    # der Soldat aus Kapitel 1 mit vier Stufen, denn hier stehen viele beieinander
+    "gi": dict(like="soldier", own=True, helm=(300, 170, 96, 48), levels=(2300, 1150, 640, 260)),
 })
 
 
@@ -430,7 +432,7 @@ THINGS.update({
 
 # Kapitel 6, auf dem sechsten Blatt
 THINGS.update({
-    "garand": dict(file="8d639aed", turn=-90, scale=1, unit=.873, origin=(-.246, -.0626, -9.486), size=512, gain=1.5, saturation=.95, crumbs=(.01, .04, .2), levels=(2000, 480, 130), drop=["Bolt", "Bullet", "Casing", "Charging", "Clip", "Recieve"], place={"03_-_Default": (1, 0, 512)}),
+    "garand": dict(file="8d639aed", turn=-90, scale=1, unit=.873, origin=(-.246, -.0626, -9.486), size=512, gain=1.5, saturation=.95, crumbs=(.01, .04, .2), levels=(1450, 480, 130), drop=["Bolt", "Bullet", "Casing", "Charging", "Clip", "Recieve"], place={"03_-_Default": (1, 0, 512)}),
     "thompson": dict(file="fad89d93", turn=90, scale=1, unit=.84, origin=(.0595, .0755, .018), size=256, gain=1.4, saturation=.95, levels=(1500, 400), place={"Wood": (1, 0, 512)}),
     "mg42": dict(spread=True, file="df8abf62", turn=0, scale=1, unit=.74, origin=(-96.655, -145.681, -32.595), size=256, gain=1.5, saturation=.9, crumbs=(.01, .05), levels=(1300, 380)),
     "kar98": dict(spread=True, file="e88c90c8", turn=180, scale=1, unit=.555, origin=(-.369, .0116, 0), size=256, gain=1.4, saturation=.9, crumbs=(.01, .05), levels=(900, 300),
@@ -782,7 +784,7 @@ def bake(o, cfg, name):
     light = fill((l[..., :3] @ grey + .004) / (c @ grey + .004), empty)
     light = np.clip(light, 0, 1.3)
     light = ndimage.zoom(light, 2, order=1)
-    skin = (a[..., 0] > a[..., 1] * 1.12) & (a[..., 0] > .35) & (name in ("soldier", "enemy"))
+    skin = (a[..., 0] > a[..., 1] * 1.12) & (a[..., 0] > .35) & (name in ("soldier", "enemy", "gi"))
     floor = np.where(skin, .84, cfg.get("floor", .55))            # zwischen den Fingern sähe man sonst Schlieren
     light = np.where(light < .8, .8 - (.8 - light) * (1 - floor) / .8, np.where(skin, np.minimum(light, 1), light))
     if "snow" in cfg:
@@ -797,7 +799,7 @@ def bake(o, cfg, name):
     a = a * cfg["gain"] ** (1 / 2.2) * np.array(cfg.get("tint", (1, 1, 1)))
     grey = (a @ (.3, .59, .11))[..., None]
     a = grey + (a - grey) * cfg["saturation"]
-    if name in ("soldier", "enemy"):
+    if name in ("soldier", "enemy", "gi"):
         a = face(me, hands(me, a))
     im = Image.fromarray((np.clip(a, 0, 1) * 255).astype("u1")).resize((n // 2, n // 2), Image.LANCZOS)
     im.filter(ImageFilter.UnsharpMask(1, 60, 1)).save(OUT / f"{name}.jpg", quality=93)
@@ -1093,6 +1095,51 @@ def simplify(o, count, keep):
     m.vertex_group, m.invert_vertex_group, m.vertex_group_factor = "keep", True, .6
     m.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier="d")
+
+
+def helmet(q):
+    """Den Helm aus dem Netz lösen; nur die Außenseite, etwas geweitet, damit der Kopf nicht durchscheint."""
+    names = [m.name for m in q.data.materials]
+    mine = {p.index for p in q.data.polygons if names[p.material_index] in ("Helmet", "Pith")}
+    co = np.array([q.data.vertices[i].co for k in mine for i in q.data.polygons[k].vertices])
+    c = Vector(((co[:, 0].min() + co[:, 0].max()) / 2, (co[:, 1].min() + co[:, 1].max()) / 2, co[:, 2].min() + .03))
+    h = q.copy()
+    h.data = q.data.copy()
+    h["helm"] = True
+    bpy.context.scene.collection.objects.link(h)
+    for o, drop in ((q, lambda f: f.index in mine), (h, lambda f: f.index not in mine or f.normal.dot(f.calc_center_median() - c) < .012)):
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if drop(f)], context="FACES")
+        bm.to_mesh(o.data)
+        bm.free()
+    for v in h.data.vertices:
+        v.co = c + (v.co - c) * 1.05
+    print(f"  Helm: {len(mine)} Flächen, außen {len(h.data.polygons)}")
+    return h
+
+
+def one_colour(h, image):
+    """Beim Vereinfachen rutscht ein Eck schon mal auf ein fremdes Stück der Textur; dann gilt dort eine heile Stelle."""
+    a = np.asarray(Image.open(image).convert("RGB")).astype(float)
+    n = a.shape[0]
+    uv = h.data.uv_layers["pack"].data
+    look = lambda q: a[min(n - 1, max(0, int((1 - q[1]) * n))), min(n - 1, max(0, int(q[0] * n)))]
+    grid = [(i / 5, j / 5, 1 - (i + j) / 5) for i in range(6) for j in range(6 - i)]
+    faces = [([np.array(uv[l].uv) for l in p.loop_indices], p) for p in h.data.polygons]
+    typical = np.median([look(sum(c) / 3) for c, _ in faces], axis=0)
+    good = [c for c, _ in faces if max(np.abs(look(sum(w * q for w, q in zip(g, c))) - typical).max() for g in grid) < 34]
+    if not good:
+        return print("  Helm: keine heile Stelle")
+    patch = max(good, key=lambda c: abs(np.cross(np.append(c[1] - c[0], 0), np.append(c[2] - c[0], 0))[2]))
+    mended = 0
+    for c, p in faces:
+        if max(np.abs(look(sum(w * q for w, q in zip(g, c))) - typical).max() for g in grid) >= 34:
+            mended += 1
+            for l, q in zip(p.loop_indices, patch):
+                uv[l].uv = q
+    print(f"  Helm: {mended} von {len(faces)} Flächen geflickt")
 
 
 def strips(T):
@@ -1413,6 +1460,13 @@ def main(name):
             if not want:
                 bpy.data.objects.remove(q)
                 continue
+            if not t and cfg.get("helm"):           # der Helm bekommt sein eigenes Maß: außen rund, innen nichts
+                h = helmet(q)
+                simplify(h, cfg["helm"][level], [0] * len(h.data.vertices))
+                one_colour(h, OUT / f"{name}.jpg")
+                parts.append((t, h))
+                want -= cfg["helm"][level]
+                keep = [sum(b for a, b in weights(v.co, 0) if a in cfg["keep"]) for v in q.data.vertices]
             simplify(q, want, keep)
             parts.append((t, q))
         verts, index, T = [], {}, []
@@ -1429,7 +1483,8 @@ def main(name):
             wt = [weights(v.co, t, tooth[v.index].value) for v in me.vertices]
             for p in me.polygons:
                 f = []
-                for vi, (tu, tv) in zip(p.vertices, islands.pick([me.vertices[v].co for v in p.vertices], p.normal, [tuple(uv[l].uv) for l in p.loop_indices], p.material_index)):
+                own = [tuple(uv[l].uv) for l in p.loop_indices]
+                for vi, (tu, tv) in zip(p.vertices, own if q.get("helm") else islands.pick([me.vertices[v].co for v in p.vertices], p.normal, own, p.material_index)):
                     u = (round(tu * 2048) / 2048, round((1 - tv) * 2048) / 2048)
                     key = (t, vi, u)
                     if key not in index:

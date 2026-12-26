@@ -93,7 +93,7 @@ static const char *const RIGS[G_COUNT] = {"raptor", "tyrant", "longneck", "soldi
     "head_whitlock", "head_ruiz", "head_kowalski", "head_dale", "head_miller", "head_enemy_a", "head_enemy_b", "head_warrior_a", "head_warrior_b", "head_priest"};
 static const bool landing = getenv("LANDUNG");      // Kapitel 6
 static bool coated;                     // Kapitel 5: das Netz des Ritters ist dort der Rotrock
-static std::vector<uint8_t> &rigData(Model m) { static std::vector<uint8_t> d[G_COUNT]; if (d[m].empty()) d[m] = read(RD + "/" + (landing && m == G_KNIGHT ? "landser" : landing && m == G_NORMAN ? "leutnant" : coated && m == G_KNIGHT ? "redcoat" : RIGS[m]) + ".skn"); return d[m]; }
+static std::vector<uint8_t> &rigData(Model m) { static std::vector<uint8_t> d[G_COUNT]; if (d[m].empty()) d[m] = read(RD + "/" + (landing && m == G_KNIGHT ? "landser" : landing && m == G_ARTUS ? "gi" : landing && m == G_NORMAN ? "leutnant" : coated && m == G_KNIGHT ? "redcoat" : RIGS[m]) + ".skn"); return d[m]; }
 const Bind *skeleton(Model m, int &bones) { auto &d = rigData(m); memcpy(&bones, &d[4], 4); return reinterpret_cast<const Bind *>(&d[12]); }
 void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool) {
     auto &d = rigData(m);
