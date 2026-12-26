@@ -8,11 +8,11 @@
 #include "moh_hud.h"
 #include "moh_play.h"
 
-Stick sticks[kPlayers] = {{false, 5}, {false, 5}, {false, 5}, {false, 5}};
+Stick sticks[kPlayers] = {{false, 5}, {false, 5}};
 
 namespace {
 constexpr uint32_t kWhite = 0xffffffff, kGold = 0xffb2990d, kYellow = 0xffffe060, kGrey = 0xffa0a0a0;
-constexpr uint32_t kColours[kPlayers] = {0xffff7060, 0xff70a0ff, 0xff70e070, 0xffffd050};
+constexpr uint32_t kColours[kPlayers] = {0xffff7060, 0xff70a0ff};
 constexpr int kLines = 3, kShown = 4000;
 const Map *map;
 int cross, scopePicture, white, needle;
@@ -185,9 +185,6 @@ void partyDraw(int n) {
 void partyShared() {
     char text[48];
     if (SV_GameClientNum(0)->pm_flags & PMF_INTERMISSION) partyOver();     // time or points reached
-    // the free quarter with three players, and the lines between the parts
-    if (playCount == 3) fill(320, 256, 320, 224, 0xff101418);
-    if (playCount > 2) { fill(319, 0, 2, 224, 0xff000000); fill(319, 256, 2, 224, 0xff000000); }
     if (playCount > 1) {
         fill(0, kBandTop, 640, kBandHigh, 0xff181c20);
         const float wide = 540.f / playCount;
@@ -205,9 +202,9 @@ void partyShared() {
         }
     }
     if (!over) return;
-    int order[kPlayers] = {0, 1, 2, 3};
+    int order[kPlayers] = {0, 1};
     auto points = [](int n) { const int *s = SV_GameClientNum(n)->stats; return s[STAT_KILLS] * 1000 - s[STAT_DEATHS]; };
-    for (int i = 0; i < playCount; ++i) for (int k = i + 1; k < playCount; ++k) if (points(order[k]) > points(order[i])) { int t = order[i]; order[i] = order[k]; order[k] = t; }
+    if (playCount > 1 && points(1) > points(0)) { order[0] = 1; order[1] = 0; }
     fill(140, 120, 360, 240, 0xe0000000);
     centred("The match is over", 320, 140, kYellow);
     for (int i = 0; i < playCount; ++i) {

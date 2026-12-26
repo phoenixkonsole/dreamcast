@@ -14,8 +14,8 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 ### New: Medal of Honor: Spearhead
 
 - The maps Malta and Druckkammern from the free PC demo for several players, which the creator downloads (149 MB)
-- **Split screen for two to four players:** every one for himself, in teams, or Tug of War. Each has a controller, a view, a menu and displays of their own
-- With four players about 24 pictures per second on Malta and 17 on Druckkammern in Flycast. When there is too much to draw, the fog comes nearer
+- **Split screen for two players:** every one for himself, in teams, or Tug of War. Each has a controller, a view, a menu and displays of their own
+- About 30 pictures per second in Flycast, on Druckkammern a few late ones where much is in sight. When there is too much to draw, the fog comes nearer
 - No bots. One figure for each side, without the weapons of the British and Russians. Nobody has played a whole round with others yet or checked the sound by ear
 
 ### Medal of Honor: Allied Assault
@@ -72,8 +72,8 @@ Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf ander
 ### Neu: Medal of Honor: Spearhead
 
 - Die Karten Malta und Druckkammern aus der kostenlosen PC-Demo für mehrere Spieler, die der Creator lädt (149 MB)
-- **Geteilter Bildschirm für zwei bis vier Spieler:** jeder gegen jeden, in Teams oder als Tauziehen. Jeder hat Controller, Ansicht, Menü und Anzeigen für sich
-- Zu viert in Flycast etwa 24 Bilder pro Sekunde auf Malta und 17 auf Druckkammern. Ist zu viel zu zeichnen, rückt der Nebel näher
+- **Geteilter Bildschirm für zwei Spieler:** jeder gegen jeden, in Teams oder als Tauziehen. Jeder hat Controller, Ansicht, Menü und Anzeigen für sich
+- In Flycast etwa 30 Bilder pro Sekunde, auf Druckkammern vereinzelt langsamer, wo viel zu sehen ist. Ist zu viel zu zeichnen, rückt der Nebel näher
 - Keine Bots. Eine Figur je Seite, ohne die Waffen der Briten und Russen. Noch hat niemand eine ganze Runde mit anderen gespielt oder den Ton angehört
 
 ### Medal of Honor: Allied Assault

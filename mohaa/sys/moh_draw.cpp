@@ -17,13 +17,12 @@ int (*drawMark)();
 
 namespace {
 constexpr float kNear = 4;
-constexpr int kViews = 4;
+constexpr int kViews = 2;
 constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 128, kMaxBones = 1600, kMaxParts = 256, kVertexBuffer = 1472 * 1024;
 constexpr int kHeaders = 1500, kMoreHeaders = 700, kLayers = 1500;     // parts of it: headers, and vertices kept for effects and displays
 constexpr float kCoarseModel = 60;      // points on the screen: smaller models get the coarse picture
 constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
-constexpr float kLightmapFarSmall = 500;    // the same for a quarter of the screen
-constexpr int kLayersSmall = 700;       // what a small view has at least for effects and displays
+constexpr float kLightmapFarSmall = 1100;   // the same for half of the screen
 
 constexpr float kBehind = 32768;
 // On the screen, z = 1/w. In front of the near plane: position times w, and w - kBehind.
@@ -366,7 +365,7 @@ const Point *project(const Map &map, Visible &v, const Surface &s) {
 
 bool lightmapped(const Surface &s, const Point *p) {
     if (s.page < 0) return false;
-    const float least = 1 / (viewCount > 2 ? kLightmapFarSmall : kLightmapFar);
+    const float least = 1 / (viewCount > 1 ? kLightmapFarSmall : kLightmapFar);
     for (int i = 0; i < s.verts; ++i) if (p[i].z > least || p[i].z <= 0) return true;
     return false;
 }
@@ -622,9 +621,7 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)(), int pl
 
 Part2D drawPart(int view, int count) {
     if (count == 1) return {0, 0, 640, 480};
-    const int low = kBandTop + kBandHigh;
-    if (count == 2) return {0, view ? low : 0, 640, kBandTop};
-    return {view & 1 ? 320 : 0, view & 2 ? low : 0, 320, kBandTop};
+    return {0, view ? kBandTop + kBandHigh : 0, 640, kBandTop};      // one above the other
 }
 
 void drawStart(const Map &map, int count) {
@@ -832,7 +829,7 @@ void reach() {
 void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over)(), void (*handOver)()) {
     const Map &map = *scene;
     closeView();
-    const int layerRoom = viewCount > 2 ? kLayersSmall : kLayers / viewCount;
+    const int layerRoom = kLayers / viewCount;
     const int share = (kVertexBuffer / 32 - kHeaders - kMoreHeaders * (viewCount - 1)) / viewCount - layerRoom;
     shareOut(share * viewCount);
     for (int i = 0; i < viewCount; ++i) views[i].forLight = lost[i] = 0;

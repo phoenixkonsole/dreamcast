@@ -179,14 +179,14 @@ After changes to the engine: `make -C mohaa creator`.
 
 ### Medal of Honor: Spearhead
 
-The two maps of the free demo for several players, Malta and Druckkammern, with **split screen for two to four players**
+The two maps of the free demo for several players, Malta and Druckkammern, with **split screen for two players**
 at one console: every one for himself, in teams, or in Tug of War on Druckkammern. There are no bots and there is no
 network game. The demo lies on the CD of a magazine in the
 [Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); the creator downloads only its
 installer (149 MB), checks its SHA-256 and shows the terms in the demo before. Nothing in the installer is run. Converting
 takes about a minute.
 
-Tested in Flycast only, not on a real console: with four players about 24 pictures per second on Malta and 17 on
+Tested in Flycast only, not on a real console: about 30 pictures per second, with a few late ones on
 Druckkammern. The full version does not work. The images contain data by Electronic Arts and are only for yourself.
 Controls and state: [mohaa/README.md](../../mohaa/README.md) (German).
 
@@ -499,14 +499,14 @@ Nach Änderungen an der Engine: `make -C mohaa creator`.
 
 ### Medal of Honor: Spearhead
 
-Die beiden Karten der kostenlosen Mehrspieler-Demo, Malta und Druckkammern, mit **geteiltem Bildschirm für zwei bis vier
+Die beiden Karten der kostenlosen Mehrspieler-Demo, Malta und Druckkammern, mit **geteiltem Bildschirm für zwei
 Spieler** an einer Konsole: jeder gegen jeden, in Teams oder als Tauziehen auf Druckkammern. Es gibt keine Bots und kein
 Netzwerkspiel. Die Demo liegt auf der CD einer Zeitschrift im
 [Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); der Creator lädt nur ihren
 Installer (149 MB), prüft seine SHA-256 und zeigt vorher die Bedingungen aus der Demo. Aus dem Installer wird nichts
 ausgeführt. Das Umwandeln dauert etwa eine Minute.
 
-Nur in Flycast getestet, nicht auf einer echten Konsole: zu viert etwa 24 Bilder pro Sekunde auf Malta und 17 auf
+Nur in Flycast getestet, nicht auf einer echten Konsole: etwa 30 Bilder pro Sekunde, vereinzelt langsamer auf
 Druckkammern. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst.
 Steuerung und Stand: [mohaa/README.md](../../mohaa/README.md).
 

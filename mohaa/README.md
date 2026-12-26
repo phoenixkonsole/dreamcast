@@ -74,7 +74,7 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 ## Spearhead: mehrere Spieler an einer Konsole
 
 Aus der freien Mehrspieler-Demo von Spearhead: die Karten Malta und
-Druckkammern für zwei bis vier Spieler mit geteiltem Bild. Jeder gegen jeden,
+Druckkammern für zwei Spieler mit geteiltem Bild. Jeder gegen jeden,
 Teams, auf Druckkammern auch Tauziehen („Tug of War“). Bots gibt es nicht.
 
 ```sh
@@ -97,8 +97,8 @@ einem Ordner ihres Namens (`-` statt `/`). `# Karte Spielart Spieler` als erste
 Zeile von `walk.txt` wählt für Testdiscs aus. Auf dem PC:
 
 ```sh
-MOH_PLAYERS=4 build/mohaa/host/mohgame 3000 +set dedicated 1 +set com_target_game 1 +set com_target_demo 1 \
-    +set g_gametype 5 +set sv_maxclients 4 +set fs_basepath out/spearhead +map obj/mp_druckkammern_tow
+MOH_PLAYERS=2 build/mohaa/host/mohgame 3000 +set dedicated 1 +set com_target_game 1 +set com_target_demo 1 \
+    +set g_gametype 5 +set sv_maxclients 2 +set fs_basepath out/spearhead +map obj/mp_druckkammern_tow
 ```
 
 Damit die Karten in 16 MB passen, ist für sie manches anders als bei der Mission:
@@ -110,13 +110,16 @@ Damit die Karten in 16 MB passen, ist für sie manches anders als bei der Missio
 - Der Film am Rundenende von Druckkammern mit den Offizieren fehlt.
 - Reicht der Platz für die Eckpunkte nicht, rückt der Nebel näher.
 
-Flycast 2.7, vier Spieler, die von selbst umhergehen und schießen:
+Flycast 2.7, zwei Spieler, die von selbst umhergehen und schießen (`: run` in `walk.txt`):
 
 | | Malta | Druckkammern |
 |---|---:|---:|
 | Laden | 7,0 s | 9,3 s |
-| Bilder je Sekunde | etwa 24 | etwa 17 |
-| Speicher frei | 2,8 MB | 0,5 MB |
+| Bilder je Sekunde | 30 | 30, höchstens 4 von 300 zu spät |
+| Speicher frei | 3,1 MB | 0,8 MB |
+
+Mehr als zwei Spieler sind nicht vorgesehen: Zu viert waren es etwa 24 und 17
+Bilder je Sekunde.
 
 Noch niemand hat eine ganze Runde mit Menschen gespielt oder den Ton angehört.
 

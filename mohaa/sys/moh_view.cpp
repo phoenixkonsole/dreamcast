@@ -376,7 +376,7 @@ float passed;
 void layers(int view, const Vec camera[3], Vec eye) { effectsDraw(view, camera, eye, view ? 0 : passed); hudDraw(view); }
 }
 
-static float kickBacks[kPlayers][3] = {{1, 12, 25}, {1, 12, 25}, {1, 12, 25}, {1, 12, 25}};     // part per second, at least and at most in degrees
+static float kickBacks[kPlayers][3] = {{1, 12, 25}, {1, 12, 25}};     // part per second, at least and at most in degrees
 
 void viewKick(int player, const char *const *a, int n) {
     float *kickBack = kickBacks[player], *kick = playKick[player];
@@ -431,7 +431,7 @@ static void viewOf(const Map &map, float part, float seconds) {
     eyes = c.eye;
     if (turns[me] >= asked[me]) turns[me] = 0;
     asking = 0;
-    looks = playCount > 2 ? 4 : playCount > 1 ? 6 : 8;
+    looks = playCount > 1 ? 6 : 8;
     world(map, c.eye);
     entities(map, part);
     if (!(ps->pm_flags & PMF_CAMERA_VIEW)) {
