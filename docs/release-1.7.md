@@ -30,6 +30,15 @@ Everything new since v1.6.
 - Large fights no longer overdrive the sound
 - About a fifth less time for each picture
 
+### Medal of Honor: Allied Assault
+
+- The soldiers speak: 732 recordings of the demo that were missing before. The music and the sounds of the surroundings play too, with a volume of their own in the menu
+- Fights overdrive the sound much less
+- Statistics at the end of the mission: shots, hits, accuracy, enemies
+- Loads in 13.1 instead of 14.3 seconds
+- The creator downloads the demo once more, because older versions did not unpack the recordings
+- Voices and music come from the disc during the game. How well a real drive keeps up is not known
+
 ### Please note
 
 - **Everything was tested in the emulator Flycast only, not on a real console.** Reports are welcome
@@ -64,6 +73,15 @@ Everything new since v1.6.
 - Der Wachturm schießt, und beide Seiten sind gleich stark: In 300 Spielen der Bots gewann GDI 151, Nod 149
 - In großen Gefechten übersteuert der Ton nicht mehr
 - Etwa ein Fünftel weniger Zeit pro Bild
+
+### Medal of Honor: Allied Assault
+
+- Die Soldaten sprechen: 732 Aufnahmen der Demo, die bisher fehlten. Auch Musik und Umgebungsgeräusche laufen, mit eigener Lautstärke im Menü
+- In Gefechten übersteuert der Ton viel seltener
+- Statistik am Ende der Mission: Schüsse, Treffer, Genauigkeit, Gegner
+- Lädt in 13,1 statt 14,3 Sekunden
+- Der Creator lädt die Demo einmal neu, weil ältere Versionen die Aufnahmen nicht ausgepackt haben
+- Stimmen und Musik kommen beim Spielen von der Disc. Wie gut ein echtes Laufwerk mithält, ist nicht bekannt
 
 ### Bitte beachten
 
