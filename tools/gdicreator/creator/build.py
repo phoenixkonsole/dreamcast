@@ -302,8 +302,7 @@ def _largest_part(overlay: str) -> int:
 def _build_tdm(game, mission, packs, target, formats, keep, step, line, cancelled) -> list[str]:
     """One mission of The Dark Mod. Other order than for Doom 3: decoration is
     lit and merged with the map, which needs the finished models."""
-    import convert
-    from d3dc import lean
+    from d3dc import convert, lean
     from d3dc.vfs import PAKS, GameVFS
     work = os.path.join(target, "doom3dc-work-tdm")
     source, disc = os.path.join(work, mission, "source", "base"), os.path.join(work, mission, "disc")
@@ -384,8 +383,7 @@ def build(source: str, target: str, *args, line=print, **more) -> list[str]:
 def _build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | None = None, keep: bool = False,
           progress=lambda part, text: None, line=print, cancelled=lambda: False, missions=()) -> list[str]:
     """progress( 0..1, step ). missions: files with more missions of The Dark Mod. Returns the images."""
-    import convert
-    from d3dc import lean
+    from d3dc import convert, lean
     from d3dc.vfs import GameVFS
     game = find_game(source)
     tdm = is_tdm(game)
