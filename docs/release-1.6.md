@@ -25,6 +25,7 @@ Everything new since v1.4.
 
 **Serious Sam: The First Encounter** (your own copy or the free demo, 83 MB)
 - Save anywhere in a level on the memory card (9 to 42 blocks in the levels of the demo)
+- Recorded games play when nobody touches the title screen
 - Tested with the demo only; larger levels may not fit into 16 MB. NETRICSA, mirrors, multiplayer and The Second Encounter are missing
 
 **Descent 3** (free demo, 45 MB)
@@ -91,6 +92,7 @@ Everything new since v1.4.
 
 **Serious Sam: The First Encounter** (eigenes Spiel oder kostenlose Demo, 83 MB)
 - Speichern überall im Level auf der Memory Card (9 bis 42 Blöcke in den Leveln der Demo)
+- Rührt im Titelmenü niemand etwas an, laufen aufgezeichnete Spiele
 - Nur mit der Demo getestet; größere Level passen womöglich nicht in 16 MB. NETRICSA, Spiegel, Mehrspieler und The Second Encounter fehlen
 
 **Descent 3** (kostenlose Demo, 45 MB)
