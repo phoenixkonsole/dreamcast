@@ -7,9 +7,10 @@ here = SPECPATH
 d3dc = os.path.join(here, "..", "d3dc")
 sedc = os.path.join(here, "..", "sedc")
 rtcw = os.path.join(here, "..", "..", "rtcw", "tools")
+et = os.path.join(here, "..", "..", "et", "tools")
 renegade = os.path.join(here, "..", "..", "renegade", "tools")
 mohaa = os.path.join(here, "..", "..", "mohaa", "tools")
-sys.path[:0] = [d3dc, sedc, rtcw, renegade, mohaa]
+sys.path[:0] = [d3dc, sedc, rtcw, et, renegade, mohaa]
 hidden = []
 # wasmtime loads its library from a folder named after the system
 root = os.path.dirname(wasmtime.__file__)
@@ -31,6 +32,8 @@ hidden += ["creator.descent3"]
 datas += [(os.path.join(here, "resources", "sam", f), os.path.join("resources", "sam"))
           for f in ("1ST_READ.BIN", "IP.BIN", "SAM.EH", "DEMO-LICENCE.txt")]
 datas += [(os.path.join(here, "resources", "rtcw", f), os.path.join("resources", "rtcw")) for f in ("1ST_READ.BIN", "IP.BIN")]
+datas += [(os.path.join(here, "resources", "et", f), os.path.join("resources", "et")) for f in ("1ST_READ.BIN", "IP.BIN")]
+hidden += ["creator.et", "etdata.convert", "etdata.level", "etdata.simpler"]
 hidden += ["creator.rtcw", "rtcwdata.convert", "rtcwdata.split", "rtcwdata.unwise"]
 datas += [(os.path.join(here, "resources", "renegade", f), os.path.join("resources", "renegade")) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.renegade", "rendata"]
@@ -52,7 +55,7 @@ hidden += ["sedc." + f[:-3] for f in os.listdir(os.path.join(sedc, "sedc")) if f
 hidden += ["miniaudio", "_miniaudio", "_cffi_backend", "creator.games", "creator.sam"]
 hidden += ["convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "creator.qrx", "creator.lha", "certifi"]
 hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
-a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, renegade, mohaa], datas=datas, binaries=binaries,
+a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, et, renegade, mohaa], datas=datas, binaries=binaries,
              hiddenimports=hidden)
 pyz = PYZ(a.pure)
 mac = sys.platform == "darwin"

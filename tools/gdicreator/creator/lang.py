@@ -151,6 +151,14 @@ GERMAN = {
     # Return to Castle Wolfenstein
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
+    # Wolfenstein: Enemy Territory
+    "Unpacking the game": "Spiel auspacken",
+    "Axis against Allies for up to four players": "Achsenmächte gegen Alliierte für bis zu vier Spieler",
+    "The free game with its six levels, for one to four players on one screen. There are no bots and no network game, "
+    "so it needs company.":
+        "Das kostenlose Spiel mit seinen sechs Karten, für einen bis vier Spieler an einem Bildschirm. Es gibt keine Bots "
+        "und kein Netzwerkspiel, es braucht also Gesellschaft.",
+    "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
     # Command & Conquer: Renegade
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",
