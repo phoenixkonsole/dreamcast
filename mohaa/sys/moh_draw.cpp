@@ -13,17 +13,26 @@
 #include <cstring>
 
 DrawStats drawStats;
+#ifdef MOH_COMPARE
+bool compareOff;
+unsigned compareTime[4];
+uint64_t compareClock() { return timer_us_gettime64(); }
+#endif
 int (*drawMark)();
 
 namespace {
 constexpr float kNear = 4;
-constexpr int kViews = 4;
+constexpr int kViews = 2;
 constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 128, kMaxBones = 1600, kMaxParts = 256, kVertexBuffer = 1472 * 1024;
 constexpr int kHeaders = 1500, kMoreHeaders = 700, kLayers = 1500;     // parts of it: headers, and vertices kept for effects and displays
 constexpr float kCoarseModel = 60;      // points on the screen: smaller models get the coarse picture
 constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
-constexpr float kLightmapFarSmall = 500;    // the same for a quarter of the screen
-constexpr int kLayersSmall = 700;       // what a small view has at least for effects and displays
+constexpr float kLightmapFarSmall = 1100;   // the same for half of the screen
+
+constexpr unsigned kPace = 32000;       // microseconds a picture may take before the fog comes nearer
+constexpr float kNearestFog = 1200, kNearestPace = 2400;    // so near when corners run out, and when it is slow
+
+constexpr float kTurned = 0.045f, kMoved = 16;   // so far (radians, units) the surfaces of the last picture will do
 
 constexpr float kBehind = 32768;
 // On the screen, z = 1/w. In front of the near plane: position times w, and w - kBehind.
@@ -62,6 +71,10 @@ Vec cameraAxis[3];
 pvr_poly_hdr_t *spriteHeaders;           // per page: blend, add, filter, screen
 const void *lastHeader;
 float focus;                            // points on the screen for one unit at distance one
+Plane narrow[5];                        // the frustum without the margin
+// What a view showed last.
+struct Shown { Vec eye, ahead, up; float focus; int cluster, surfaces, models; bool again; uint16_t *surface; VisibleModel model[kMaxModels / 2]; } *shown;
+float pace;                             // microseconds for a picture, smoothed
 float farAway, farthest;                // what is seen now, and what the map allows
 int needed[kViews], lost[kViews];        // corners the views wanted in the last picture, and those left out
 matrix_t camera __attribute__((aligned(32)));
@@ -317,7 +330,8 @@ Vec cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, 
 // Only for flat ones: do we look at the side that is not drawn?
 bool fromBehind(const Surface &s) {
     Vec a = corner(s, 0), n = cross(corner(s, 1) - a, corner(s, 2) - a);
-    return dot(n, viewer - a) > 0;
+    const float d = dot(n, viewer - a);
+    return d > 0 && (viewCount < 2 || d * d > kMoved * kMoved * dot(n, n));     // also from where it may be used again
 }
 
 bool flat(const Surface &s) {
@@ -366,7 +380,7 @@ const Point *project(const Map &map, Visible &v, const Surface &s) {
 
 bool lightmapped(const Surface &s, const Point *p) {
     if (s.page < 0) return false;
-    const float least = 1 / (viewCount > 2 ? kLightmapFarSmall : kLightmapFar);
+    const float least = 1 / (viewCount > 1 ? kLightmapFarSmall : kLightmapFar);
     for (int i = 0; i < s.verts; ++i) if (p[i].z > least || p[i].z <= 0) return true;
     return false;
 }
@@ -552,6 +566,10 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)(), int pl
     lightHeaders = headers + map.info[0].page;
     points = static_cast<Point *>(malloc(kCache * sizeof(*points)));
     visible = static_cast<Visible *>(malloc(kMaxSurfaces * sizeof(*visible)));
+    if (players > 1) {
+        shown = static_cast<Shown *>(calloc(players, sizeof(*shown)));
+        for (int i = 0; i < players; ++i) shown[i].surface = static_cast<uint16_t *>(malloc(kMaxSurfaces / players * sizeof(uint16_t)));
+    }
     firsts = static_cast<int16_t *>(malloc(n * players * sizeof(*firsts)));
     surfaceFrame = static_cast<uint32_t *>(calloc(map.surfaces.count, sizeof(uint32_t)));
     modelFrame = static_cast<uint32_t *>(calloc(map.placed.count + 1, sizeof(uint32_t)));
@@ -622,9 +640,7 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)(), int pl
 
 Part2D drawPart(int view, int count) {
     if (count == 1) return {0, 0, 640, 480};
-    const int low = kBandTop + kBandHigh;
-    if (count == 2) return {0, view ? low : 0, 640, kBandTop};
-    return {view & 1 ? 320 : 0, view & 2 ? low : 0, 320, kBandTop};
+    return {0, view ? kBandTop + kBandHigh : 0, 640, kBandTop};      // one above the other
 }
 
 void drawStart(const Map &map, int count) {
@@ -649,7 +665,16 @@ void drawBegin(const Map &map, const Camera &c) {
     memcpy(v.camera, camera, sizeof(camera));
     memcpy(v.axis, cameraAxis, sizeof(cameraAxis));
     v.focus = focus;
+    memcpy(narrow, frustum, sizeof(narrow));
+    if (viewCount < 2) return;
+    for (int i = 0; i < 5; ++i) {
+        Plane &p = frustum[i];
+        if (i < 4) p.n = p.n + cameraAxis[0] * kTurned;     // not quite of length 1 any more, a little wider for it
+        p.d = i < 4 ? dot(p.n, viewer) - kMoved * 1.1f : p.d - 2 * kMoved - farAway * kTurned * 0.6f;
+    }
 }
+
+void drawPace(unsigned us) { pace += (float(us > 80000 ? 80000 : us) - pace) * 0.1f; }     // one long picture says nothing
 
 int drawBoxSides(const int16_t *low, const int16_t *high, int sides) { return boxSides(low, high, 1, sides); }
 bool drawBallInside(Vec at, float radius) { return ballInside(at, radius); }
@@ -657,6 +682,36 @@ float drawSize(Vec at, float radius) {
     Vec d = at - viewer;
     float far = dot(d, d);
     return radius * radius >= far ? 1e6f : radius * focus / sqrtf(far);
+}
+
+bool drawAgain(int cluster) {
+    if (viewCount < 2) return false;
+    Shown &h = shown[viewNow];
+    const Vec way = viewer - h.eye;
+    const float turn = 1 - kTurned * kTurned * 0.18f;     // in the corners of the picture a turn moves less of the margin
+    if (!DRAW_USES(1) || !h.again || h.cluster != cluster || h.focus != focus || dot(way, way) > kMoved * kMoved
+        || dot(h.ahead, cameraAxis[0]) < turn || dot(h.up, cameraAxis[2]) < turn) return false;
+    h.again = false;
+    for (int i = 0; i < h.surfaces; ++i) add(h.surface[i], -1);
+    for (int i = 0; i < h.models && modelCount < kMaxModels; ++i) models[modelCount++] = h.model[i];
+    memcpy(frustum, narrow, sizeof(narrow));
+    return true;
+}
+
+void drawKept(int cluster) {
+    if (viewCount < 2) return;
+    Shown &h = shown[viewNow];
+    const View &v = views[viewNow];
+    const int count = visibleCount - v.surfaces[0], count2 = modelCount - v.models[0];
+    h.again = count <= kMaxSurfaces / viewCount && count2 <= kMaxModels / 2;
+    h.eye = viewer; h.ahead = cameraAxis[0]; h.up = cameraAxis[2]; h.focus = focus;
+    h.cluster = cluster;
+    if (h.again) {
+        h.surfaces = count; h.models = count2;
+        for (int i = 0; i < count; ++i) h.surface[i] = visible[v.surfaces[0] + i].surface;
+        memcpy(h.model, models + v.models[0], count2 * sizeof(*models));
+    }
+    memcpy(frustum, narrow, sizeof(narrow));
 }
 
 void drawSurface(int number, int sides) {
@@ -821,8 +876,10 @@ void reach() {
     if (viewCount < 2 || scene->info[0].far <= 0) return;
     int missing = 0;
     for (int i = 0; i < viewCount; ++i) missing += lost[i];
-    float now = missing > 600 ? farAway * 0.93f : missing > 0 ? farAway * 0.98f : farAway * 1.004f;
-    now = now > farthest ? farthest : now < 1200 ? 1200 : now;
+    const float limit = farthest < kNearestPace ? farthest : kNearestPace;
+    float now = missing > 600 ? farAway * 0.93f : missing > 0 ? farAway * 0.98f
+        : pace > kPace && farAway > limit ? fmaxf(farAway * 0.99f, limit) : pace > kPace * 0.9f ? farAway : farAway * 1.004f;
+    now = now > farthest ? farthest : now < kNearestFog ? kNearestFog : now;
     if (now == farAway) return;
     farAway = now;
     pvr_fog_table_linear(farAway * 0.3f, farAway);
@@ -832,7 +889,7 @@ void reach() {
 void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over)(), void (*handOver)()) {
     const Map &map = *scene;
     closeView();
-    const int layerRoom = viewCount > 2 ? kLayersSmall : kLayers / viewCount;
+    const int layerRoom = kLayers / viewCount;
     const int share = (kVertexBuffer / 32 - kHeaders - kMoreHeaders * (viewCount - 1)) / viewCount - layerRoom;
     shareOut(share * viewCount);
     for (int i = 0; i < viewCount; ++i) views[i].forLight = lost[i] = 0;
@@ -884,4 +941,5 @@ void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over
     pvr_scene_finish();
     for (int i = 0; i < viewCount; ++i) drawStats.vertices += views[i].had + layerRoom - views[i].budget;
     reach();
+    drawStats.far = int(farAway);
 }

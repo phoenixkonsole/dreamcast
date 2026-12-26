@@ -66,10 +66,10 @@ GERMAN = {
     "The mission of the free demo: a village behind the front, with the soldiers, scripts and weapons of the original.":
         "Die Mission der kostenlosen Demo: ein Dorf hinter der Front, mit den Soldaten, Skripten und Waffen des Originals.",
     "Folder of the demo (its .pk3 files)": "Ordner der Demo (die .pk3-Dateien)",
-    "Split screen for up to four soldiers": "Geteilter Bildschirm für bis zu vier Soldaten",
-    "The maps Malta and Druckkammern of the free demo for several players. Two to four of you share one screen, "
+    "Split screen for two soldiers": "Geteilter Bildschirm für zwei Soldaten",
+    "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
     "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.":
-        "Die Karten Malta und Druckkammern der kostenlosen Demo für mehrere Spieler. Ihr spielt zu zweit bis zu viert an einem "
+        "Die Karten Malta und Druckkammern der kostenlosen Demo für mehrere Spieler. Ihr spielt zu zweit an einem "
         "Bildschirm, jeder gegen jeden, in Teams oder als Tauziehen. Es gibt keine Bots, es braucht also Mitspieler.",
     "Folder of the demo (pak1.pk3)": "Ordner der Demo (pak1.pk3)",
     "Escape from the castle": "Flucht aus der Burg",

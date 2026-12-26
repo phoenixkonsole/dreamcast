@@ -109,25 +109,28 @@ void drawLot(const Lot &l, bool near, const Blaze *blaze, int count) {
         const uint32_t points = head[1], groups = head[2];
         const MeshVertex *v = reinterpret_cast<const MeshVertex *>(d + 12);
         const Mat mat = Mat(MESH_MAT[head[0]]);
-        bool whole = true;
-        for (uint32_t i = 0; i < points; ++i) {
-            const MeshVertex &p = v[i];
-            const Screen s = project({p.x, p.y, p.z});
-            uint32_t glow = p.c >> 24;
-            const uint32_t grey = p.c & 255;
-            for (int b = 0; b < count; ++b) {
-                const float x = p.x - blaze[b].at.x, y = p.y - blaze[b].at.y, z = p.z - blaze[b].at.z, q = 1 - (x * x + y * y + z * z) * blaze[b].r2;
-                if (q > 0) glow += uint32_t(q * q * blaze[b].k);
-            }
-            const Tint &t = townTint[glow > 255 ? 63 : glow >> 2];
-            finish(ready[i], s.x, s.y, s.d, p.u, p.v, 0xff000000 | (grey * t.r) >> 8 << 16 | ((grey * t.g) & 0xff00) | (grey * t.b) >> 8, whole);
-        }
         d = reinterpret_cast<const uint8_t *>(v + points);
-        for (uint32_t q = 0; q < groups; ++q) {
+        // Eine Wand nach der anderen, jede mit eigenen Punkten: abgewandte kosten nichts
+        for (uint32_t q = 0, first = 0; q < groups; ++q) {
             const float *n = reinterpret_cast<const float *>(d);
-            const uint32_t words = reinterpret_cast<const uint32_t *>(d)[4];
-            if (n[0] * view.o.x + n[1] * view.o.y + n[2] * view.o.z > n[3]) drawStrips(mat, reinterpret_cast<const uint16_t *>(d + 20), whole);
-            d += 20 + words * 2;
+            const uint16_t *size = reinterpret_cast<const uint16_t *>(d + 16);
+            const uint32_t end = first + size[1];
+            d += 20 + size[0] * 2;
+            if (n[0] * view.o.x + n[1] * view.o.y + n[2] * view.o.z <= n[3]) { first = end; continue; }
+            bool whole = true;
+            for (; first < end; ++first) {
+                const MeshVertex &p = v[first];
+                const Screen s = project({p.x, p.y, p.z});
+                uint32_t glow = p.c >> 24;
+                const uint32_t grey = p.c & 255;
+                for (int b = 0; b < count; ++b) {
+                    const float x = p.x - blaze[b].at.x, y = p.y - blaze[b].at.y, z = p.z - blaze[b].at.z, r = 1 - (x * x + y * y + z * z) * blaze[b].r2;
+                    if (r > 0) glow += uint32_t(r * r * blaze[b].k);
+                }
+                const Tint &t = townTint[glow > 255 ? 63 : glow >> 2];
+                finish(ready[first], s.x, s.y, s.d, p.u, p.v, 0xff000000 | (grey * t.r) >> 8 << 16 | ((grey * t.g) & 0xff00) | (grey * t.b) >> 8, whole);
+            }
+            drawStrips(mat, size + 2, whole);
         }
     }
 }
@@ -340,7 +343,7 @@ void drawWares() {
 // Kämpfer in der Ferne als Bild: spart Haltung und Netz. Liefert falsch, wo es kein Bild gibt
 bool distant(const Soldier &m) {
     const float d = flat(m.pos, view.o);
-    if (d < 34 * fmaxf(ease, .6f) || !m.melee() || m.kind == Soldier::KING || m.fall > 0 || m.climb > 0) return false;
+    if (d < 34 * fmaxf(ease, .42f) || !m.melee() || m.kind == Soldier::KING || m.fall > 0 || m.climb > 0) return false;
     if (!visible(m.pos + Vec{0, 0, 1}, 1.3f) || hidden(m.pos, .5f, 2)) return true;
     const float rel = wrap(atan2f(view.o.y - m.pos.y, view.o.x - m.pos.x) - m.yaw), a = fabsf(rel);
     const int col = m.speed > .5f ? int(m.phase * 3) % 3 : m.guard > .5f ? 7 : m.swing > .3f ? 5 : m.draw > .4f ? 4 : 3, row = (a < 1.08f ? 0 : a < 2.1f ? 1 : 2) + (m.ours ? 0 : 3);

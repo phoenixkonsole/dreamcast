@@ -77,7 +77,7 @@ PlayInput walkInput(float seconds) {
         } else {
             if (!strcmp(s.command, "film")) walkFilm = true;
             else if (!strncmp(s.command, "fight ", 6)) { burst = rest = 0; sscanf(s.command + 6, "%f %f", &burst, &rest); }
-            else if (!strncmp(s.command, "go ", 3) || !strncmp(s.command, "look ", 5)) ;
+            else if (!strncmp(s.command, "go ", 3) || !strcmp(s.command, "run") || !strncmp(s.command, "look ", 5)) ;
             else if (!strncmp(s.command, "server ", 7)) { Cbuf_AddText(s.command + 7); Cbuf_AddText("\n"); }
             else if (!own || !own(s.command)) { Cmd_TokenizeString(s.command); ge->ClientCommand(SV_GentityNum(0)); }
         }
@@ -86,6 +86,7 @@ PlayInput walkInput(float seconds) {
     pitch += s.pitch * seconds;
     past += seconds;
     PlayInput in = {s.forward, s.side, s.up, 0, 0, unsigned(s.buttons)};
+    const bool run = !strcmp(s.command, "run");
     const playerState_t *me = SV_GameClientNum(0);
     Vec eye{me->origin[0], me->origin[1], me->origin[2] + me->viewheight}, at;
     float x, y, z, off;
@@ -112,6 +113,7 @@ PlayInput walkInput(float seconds) {
     }
     in.yaw = yaw;
     in.pitch = pitch;
+    if (run) in = walkOther(0, seconds);
     if (past >= s.seconds) {
         past = 0;
         ++step;

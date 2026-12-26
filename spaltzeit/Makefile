@@ -11,7 +11,7 @@ OUT  := ../build/spaltzeit
 RD   := $(OUT)/romdisk
 PK   := $(OUT)/pakete
 KAP  := 1
-SRC  := main game night valley ice city world render creature assets music
+SRC  := main game night valley ice city world render creature assets music text save
 HDR  := $(wildcard src/*.h) src/town.inc
 OBJ  := $(SRC:%=$(OUT)/%.o)
 REST := $(filter-out $(OUT)/main.o,$(OBJ))
@@ -67,7 +67,7 @@ $(OUT)/main-offen%.o: src/main.cpp $(HDR)
 	kos-c++ $(FLAGS) -O1 -DTOUR=$* $(if $(VIEW),-DVIEW='"$(VIEW)"') -DOFFEN -c $< -o $@
 
 $(OUT)/main-pilot%.o: src/main.cpp $(HDR) tests/pilot.h
-	kos-c++ $(FLAGS) -DPILOT=$* -c $< -o $@
+	kos-c++ $(FLAGS) -DPILOT=$* $(EXTRA) -c $< -o $@
 
 $(OUT)/spaltzeit.elf: $(OBJ) $(OUT)/start.o | $(PK)/gemein.pak
 	kos-c++ -o $@ $^ -lm
@@ -81,10 +81,15 @@ $(OUT)/offen%.elf: $(OUT)/main-offen%.o $(REST) $(OUT)/start-rd.o $(OUT)/romdisk
 .PRECIOUS: $(OUT)/main-pilot%.o $(OUT)/romdisk%.o $(OUT)/main-tour%.o $(OUT)/main-offen%.o
 
 # Alle Kapitel zugleich, die Ausgabe von 2 bis 4 folgt am Ende
-test: $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin $(RD)/city.bin
-	g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/playthrough.cpp src/game.cpp src/night.cpp src/valley.cpp src/ice.cpp src/city.cpp src/world.cpp -o $(OUT)/playthrough
-	for k in 2 3 4; do $(OUT)/playthrough $(RD) $$k > $(OUT)/kapitel$$k.txt 2>&1 || touch $(OUT)/misslungen; done & \
-	$(OUT)/playthrough $(RD); ok=$$?; wait; cat $(OUT)/kapitel2.txt $(OUT)/kapitel3.txt $(OUT)/kapitel4.txt; ! rm $(OUT)/misslungen 2>/dev/null && exit $$ok
+test: texts $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin $(RD)/city.bin
+	g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/playthrough.cpp src/game.cpp src/night.cpp src/valley.cpp src/ice.cpp src/city.cpp src/world.cpp src/text.cpp -o $(OUT)/playthrough
+	for k in 2 3 4 s1 s2 s3 s4; do $(OUT)/playthrough $(RD) $$k > $(OUT)/kapitel$$k.txt 2>&1 || touch $(OUT)/misslungen; done & \
+	$(OUT)/playthrough $(RD); ok=$$?; wait; cat $(OUT)/kapitel[234].txt $(OUT)/kapitels[1-4].txt; ! rm $(OUT)/misslungen 2>/dev/null && exit $$ok
+
+# Ist jeder Text übersetzt, und passt er auf den Bildschirm?
+texts: $(RD)/world.bin
+	python3 tests/texts.py $(RD)/font.tab
+.PHONY: texts
 
 clean:
 	rm -rf $(OUT)

@@ -6,7 +6,7 @@
 //   d-pad left   use               d-pad right next weapon, held: reload
 //   START        menu
 //
-// With games.txt on the disc (tools/mohdata/make.py) up to four players at one console
+// With games.txt on the disc (tools/mohdata/make.py) two players at one console
 // play against each other: a menu asks for map, kind of game and players first. Lines
 // "map <folder> <title>", "kind <g_gametype> <title>", "set <variable> <value>".
 //
@@ -254,7 +254,7 @@ void chooseGame() {
                 Com_sprintf(line, sizeof(line), "%-46s", va("%s", line));
                 bfont_draw_str(vram_s + 640 * (330 + i * 28) + 44, 640, true, line);
             }
-            bfont_draw_str(vram_s + 640 * 424 + 44, 640, true, "START: play    more players: plug in controllers");
+            bfont_draw_str(vram_s + 640 * 424 + 44, 640, true, "START: play    two players: plug in a controller");
         }
         thd_sleep(20);
     }
@@ -377,6 +377,22 @@ void *game(void *) {
         if (walkFilm) drawMark = markNow;
         viewFrame(map, sv.timeResidual / 50.f, handOver);
         uint64_t c = timer_us_gettime64();
+        drawPace(c - now - drawStats.held);
+#ifdef MOH_COMPARE
+        static unsigned both[2][8];         // pictures, world, entities, all of the view, corners, player, server, surfaces
+        if (frame > 330 && (frame & 15) > 1 && c - now < 200000) {
+            unsigned *s = both[compareOff];
+            const unsigned more[8] = {1, compareTime[0], compareTime[1], unsigned(c - b - drawStats.held), unsigned(drawStats.vertices), unsigned(b - a), unsigned(a - now), unsigned(drawStats.surfaces)};
+            for (int k = 0; k < 8; ++k) s[k] += more[k];
+        }
+        compareTime[0] = compareTime[1] = 0;
+        compareOff = frame >> 4 & 1;
+        if (frame % 300 == 0 && both[0][0] && both[1][0]) for (int i = 0; i < 2; ++i) {
+            const unsigned *s = both[i], n = s[0];
+            printf("[compare %d] %s: world %u, entities %u, drawing %u, picture %u us, %u corners, %u surfaces, player %u, server %u (%u pictures)\n", kCompare, i ? "without" : "with   ",
+                   s[1] / n, s[2] / n, (s[3] - s[1] - s[2]) / n, s[3] / n, s[4] / n, s[7] / n, s[5] / n, s[6] / n, n);
+        }
+#endif
         static unsigned slowest, waits, sums[4], drops; 
         if (c - now - drawStats.held > slowest) slowest = c - now - drawStats.held;
         waits += drawStats.waited; drops += drawStats.dropped > 0;
@@ -394,7 +410,7 @@ void *game(void *) {
             const playerState_t *ps = SV_GameClientNum(0);
             printf("[moh] 300 frames in %lu ms (server %lu, player %lu, picture %lu us each), at %d %d %d\n", (unsigned long)((c - since) / 1000), (unsigned long)(forServer / 300),
                    (unsigned long)(forPlayer / 300), (unsigned long)(forPicture / 300), int(ps->origin[0]), int(ps->origin[1]), int(ps->origin[2]));
-            printf("[moh] slowest %u us, waited %u us, corners: world %u, models %u, figures %u, light %u; %u pictures incomplete, %u late\n", slowest, waits / 300, sums[0] / 300, sums[1] / 300, sums[2] / 300, sums[3] / 300, drops, late);
+            printf("[moh] slowest %u us, waited %u us, corners: world %u, models %u, figures %u, light %u; %u pictures incomplete, %u late, sight %d\n", slowest, waits / 300, sums[0] / 300, sums[1] / 300, sums[2] / 300, sums[3] / 300, drops, late, drawStats.far);
             late = 0;
             slowest = waits = drops = 0; memset(sums, 0, sizeof(sums));
             since = c;

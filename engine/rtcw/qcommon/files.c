@@ -1385,6 +1385,21 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 	if(filename[0] == '/' || filename[0] == '\\')
 		filename++;
 
+#ifdef RTCW_PORT	// only saved games and settings are outside of the archives: do not look for all the rest there
+	if ( search->dir ) {
+		static const char *const packed[] = { ".tga", ".jpg", ".wav", ".md3", ".mds", ".mdc", ".skin", ".aas", ".bsp", ".sounds", ".shader", ".menu", ".script", ".ai", NULL };
+		int n = strlen( filename );
+		for ( len = 0; packed[len]; len++ ) {
+			if ( FS_IsExt( filename, packed[len], n ) ) {
+				if ( file ) {
+					*file = 0;
+					return -1;
+				}
+				return 0;
+			}
+		}
+	}
+#endif
 	// make absolutely sure that it can't back up the path.
 	// The searchpaths do guarantee that something will always
 	// be prepended, so we don't need to worry about "c:" or "//limbo" 

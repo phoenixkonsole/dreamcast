@@ -30,6 +30,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "qcommon.h"
 
 static huffman_t msgHuff;
+#ifdef RTCW_PORT
+void Huff_Tables( const huff_t *out, const huff_t *in );
+#endif
 static qboolean msgInit = qfalse;
 
 /*
@@ -2193,6 +2196,9 @@ void MSG_initHuffman( void ) {
 			Huff_addRef( &msgHuff.decompressor,  (byte)i );           /* Do update */
 		}
 	}
+#ifdef RTCW_PORT
+	Huff_Tables( &msgHuff.compressor, &msgHuff.decompressor );
+#endif
 }
 
 /*

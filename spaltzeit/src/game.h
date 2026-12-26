@@ -13,6 +13,16 @@ struct Input {
     float turn = 0, look = 0;           // -1..1
     float forward = 0, side = 0;
     bool fire = false, aim = false, crouch = false, jump = false, reload = false, run = false, use = false;
+    float turnBy = 0, lookBy = 0;       // Weg der Maus in diesem Bild, im Bogenmaß
+    int dx = 0, dy = 0;                 // Menü: gerade gedrückte Richtung
+    bool ok = false;                    // Menü: bestätigen
+};
+
+// Stelle, an der es weitergeht: Kapitel und Abschnitt, wie ihn ein Neustart aufstellt
+struct Mark {
+    static constexpr uint8_t FRESH = 255;       // Anfang des Kapitels, mit den Karten davor
+    uint8_t chapter = 0, act = 0, stage = FRESH; // chapter 0: kein Spielstand
+    bool operator==(const Mark &) const = default;
 };
 
 enum Species : uint8_t { RAPTOR, LONGNECK, TYRANT };
@@ -131,7 +141,13 @@ struct Game {
     static constexpr int CHAPTERS = 4, DINOS = 16, PUFFS = 80, CRUMBS = 32;
     enum Act : uint8_t { NIGHT, BAY, VALLEY, ICE, CITY, ACTS } act = BAY;
     int chapter = 1, pick = 1;          // pick: Auswahl auf dem Titelbild
-    bool nudged = false;
+    enum Row : uint8_t { CONTINUE, CHAPTER, LANGUAGE } row = CHAPTER;     // Zeile auf dem Titelbild
+    Mark saved;                         // Spielstand von der Memory Card
+    enum Notice : uint8_t { NO_NOTICE, NO_CARD, WRITING, WRITTEN, CARD_FULL, WRITE_FAILED } notice = NO_NOTICE;
+    float noticeTime = 0;
+    bool keys = false;                  // zuletzt mit Tastatur oder Maus gespielt
+    int choice = 0;                     // Pause: 0 weiter, 1 zum Titelbild
+    bool resumable() const { return saved.chapter >= 1 && saved.chapter <= CHAPTERS; }
     enum Screen { TITLE, INTRO, PLAY, FALLEN, OUTRO } screen = TITLE;
     story::Goal goal = story::WAKE;
     Player me;
@@ -219,6 +235,8 @@ struct Game {
     void beginIce(ice::Stage s);        // Kapitel 3 ab einem Abschnitt
     void beginCity(city::Stage s);      // Kapitel 4 ab einem Abschnitt
     void embark(int c);                 // in ein Kapitel, mit Karten davor
+    Mark mark() const;                  // wo ein Neustart jetzt beginnen würde
+    bool resume(Mark m);                // dort weiterspielen
     void explode(Vec at, float size);
     void ignite(Vec at, float size);
 

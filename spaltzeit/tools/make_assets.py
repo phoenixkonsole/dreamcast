@@ -1530,7 +1530,7 @@ def shadow_map(objs, models, H, name="shadow", wreck=WRECK, behind=None):
 # ------------------------------------------------------------ Schrift, Töne
 
 def font():
-    chars = [chr(c) for c in range(32, 127)] + list("ÄÖÜäöüß–…")
+    chars = [chr(c) for c in range(32, 127)] + list("ÄÖÜäöüß–…„“”’")
     path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     if not Path(path).exists():
         path = "DejaVuSans-Bold.ttf"

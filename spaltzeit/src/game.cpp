@@ -1,4 +1,5 @@
 #include "game.h"
+#include "text.h"
 
 using namespace story;
 
@@ -71,7 +72,15 @@ void Game::travel(Act a) {
 }
 
 void Game::reset() {
+    const Mark was = saved;             // gehört wie die Meldung zum Programm, nicht zum Durchgang
+    const Notice told = notice;
+    const float since = noticeTime;
+    const bool typed = keys;
     *this = Game{};
+    saved = was;
+    notice = told;
+    noticeTime = since;
+    keys = typed;
     travel(BAY);
     settle();
 }
@@ -83,6 +92,7 @@ void Game::title() {                    // das Spiel verrät am Anfang nichts vo
     pick = last;
     beginNight(night::MUSTER);
     screen = TITLE;
+    row = resumable() ? CONTINUE : CHAPTER;
     lineTime = 0;
 }
 
@@ -239,14 +249,57 @@ void Game::checkpoint() {
     me.yaw = atan2f(to.y, to.x);
 }
 
+Mark Game::mark() const {
+    if (screen == OUTRO) return {uint8_t(chapter + 1), 0, Mark::FRESH};         // nach dem letzten Kapitel wartet das nächste
+    Mark m{uint8_t(chapter), uint8_t(act), Mark::FRESH};
+    switch (act) {
+        case NIGHT: if (stage >= night::TRAIL_RUN) m.stage = stage < night::FLY ? night::TRAIL_RUN : night::FLY; break;
+        case BAY: m.stage = goal <= GET_RIFLE ? GET_RIFLE : goal; break;
+        case VALLEY: if (vale > valley::HUNTERS) m.stage = vale >= valley::PRIEST ? valley::PRIEST : vale; break;
+        case ICE: if (lake > ice::CHOOSE) m.stage = lake == ice::BREAKING ? ice::RETREAT : lake; break;
+        case CITY: if (town > city::FEAST) m.stage = town; break;
+        default: break;
+    }
+    return m;
+}
+
+bool Game::resume(Mark m) {
+    if (m.chapter < 1 || m.chapter > CHAPTERS) return false;
+    if (m.stage == Mark::FRESH) { embark(m.chapter); return true; }
+    // Nur was es gibt: Die Karte kann beschädigt oder von einer anderen Fassung sein
+    const bool good = m.chapter == 1 ? (m.act == NIGHT && (m.stage == night::TRAIL_RUN || m.stage == night::FLY)) || (m.act == BAY && m.stage >= GET_RIFLE && m.stage < story::DONE)
+                    : m.chapter == 2 ? m.act == VALLEY && m.stage > valley::HUNTERS && m.stage <= valley::PRIEST
+                    : m.chapter == 3 ? m.act == ICE && m.stage > ice::CHOOSE && m.stage < ice::DONE && m.stage != ice::BREAKING
+                                     : m.act == CITY && m.stage > city::FEAST && m.stage < city::DONE;
+    if (!good) return false;
+    if (fetch) fetch(m.chapter);
+    reset();
+    chapter = pick = m.chapter;
+    if (m.act == NIGHT) stage = night::Stage(m.stage);
+    if (m.act == VALLEY) vale = valley::Stage(m.stage);
+    if (m.act == ICE) lake = ice::Stage(m.stage);
+    if (m.act == CITY) town = city::Stage(m.stage);
+    act = Act(m.act);
+    if (act == BAY) {
+        stage = night::OVER;
+        goal = Goal(m.stage);
+        me.armed = goal > GET_RIFLE;
+        me.spare = 100;
+    }
+    checkpoint();
+    deaths = 0;
+    black = 1;
+    return true;
+}
+
 // ------------------------------------------------------------------ Spieler
 
 void Game::movePlayer(const Input &in, float dt) {
     me.zoom = approach(me.zoom, in.aim && me.armed && me.reload <= 0 ? 1 : 0, dt * 6);
     float rate = mix(2.6f, 1.2f, me.zoom);
-    me.yaw = wrap(me.yaw - in.turn * rate * dt);
-    me.pitch = clamp(me.pitch + in.look * rate * .7f * dt, -1.3f, 1.3f);
-    me.sway = mix(me.sway, in.turn, clamp(dt * 8, 0, 1));
+    me.yaw = wrap(me.yaw - in.turn * rate * dt - in.turnBy * rate / 2.6f);
+    me.pitch = clamp(me.pitch + in.look * rate * .7f * dt + in.lookBy * rate / 2.6f, -1.3f, 1.3f);
+    me.sway = mix(me.sway, clamp(in.turn + in.turnBy * 8, -1, 1), clamp(dt * 8, 0, 1));
     me.crouched = in.crouch && me.grounded;
     me.eye = approach(me.eye, eyeHeight(me), dt * 4);
 
@@ -690,9 +743,9 @@ void Game::step(const Input &in, float dt) {
                         : chapter == 3 ? screen == INTRO ? int(sizeof ice::INTRO / sizeof *ice::INTRO) : int(sizeof ice::OUTRO / sizeof *ice::OUTRO)
                         : screen == INTRO ? (chapter == 2 ? int(sizeof valley::INTRO / sizeof *valley::INTRO) : int(sizeof night::INTRO / sizeof *night::INTRO))
                                           : chapter == 2 ? int(sizeof valley::OUTRO / sizeof *valley::OUTRO) : int(sizeof story::OUTRO / sizeof *story::OUTRO);
-        if (screenTime > 4.2f || (in.use && screenTime > .4f)) {
+        if (screenTime > 4.2f || ((in.use || in.ok) && screenTime > .4f)) {
             if (screen == OUTRO && card == cards - 1) {
-                if (chapter < CHAPTERS) embark(chapter + 1); else if (in.use) { pick = 1; title(); }
+                if (chapter < CHAPTERS) embark(chapter + 1); else if (in.use || in.ok) { pick = 1; title(); }
                 return;
             }
             screenTime = 0;
@@ -701,10 +754,11 @@ void Game::step(const Input &in, float dt) {
         return;
     }
     if (screen == TITLE) {
-        const int side = in.side > .5f ? 1 : in.side < -.5f ? -1 : 0;
-        if (side && !nudged) pick = side > 0 ? pick < CHAPTERS ? pick + 1 : CHAPTERS : pick > 1 ? pick - 1 : 1;
-        nudged = side;
-        if (in.use) embark(pick);
+        const int top = resumable() ? CONTINUE : CHAPTER;
+        if (in.dy) row = Row(int(clamp(float(row + in.dy), float(top), float(LANGUAGE))));
+        if (row == CHAPTER && in.dx) pick = int(clamp(float(pick + in.dx), 1, CHAPTERS));
+        if (row == LANGUAGE) { if (in.dx || in.ok || in.use) text::english = !text::english; }
+        else if (in.use || in.ok) { if (row != CONTINUE || !resume(saved)) embark(pick); }
         return;
     }
     lineTime -= dt;
@@ -714,7 +768,7 @@ void Game::step(const Input &in, float dt) {
     }
     if (screen == FALLEN) {
         me.eye = approach(me.eye, .35f, dt * 2);
-        if (screenTime > 1.5f && in.use) checkpoint();
+        if (screenTime > 1.5f && (in.use || in.ok)) checkpoint();
         return;
     }
     if (!riding()) black = fmaxf(black - dt * .7f, 0);
