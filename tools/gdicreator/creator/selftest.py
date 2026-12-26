@@ -67,7 +67,7 @@ def run():
         assert all(rtcw._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         assert all(renegade._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         from rendata import convert         # with all its parts
-        assert len(convert.FILES) == 6
+        assert len(convert.FILES) == 7
         assert all(mohaa._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         from mohdata import installer, make         # with all its parts
         assert installer and os.path.getsize(make.NAMES) > 1000

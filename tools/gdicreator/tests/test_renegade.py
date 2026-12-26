@@ -74,3 +74,36 @@ def test_demo(tmp_path, monkeypatch):
     assert asked == [renegade.SOURCES]
     assert sorted(os.listdir(got)) == sorted([*renegade.DATA, "License.txt"])
     assert renegade.fetch(out, None) == got == renegade.find(out)
+
+
+def test_music(tmp_path):
+    """own recordings replace the built-in pieces of their kind; everything ends in silence"""
+    import struct
+    import wave
+    import numpy as np
+    from rendata import music
+    os.makedirs(tmp_path / "Music")
+    tone = (np.sin(np.arange(22050 * 3) * .1) * 9000).astype("<i2").tobytes()
+    for name in ("My menu.wav", "Battle.wav"):
+        with wave.open(str(tmp_path / "Music" / name), "wb") as w:
+            w.setparams((1, 2, 22050, 0, "NONE", ""))
+            w.writeframes(tone)
+    (tmp_path / "Music" / "broken.mp3").write_bytes(b"no music")
+    seen = []
+    music.write(str(tmp_path), str(tmp_path / "music.dat"), seen.append)
+    data = (tmp_path / "music.dat").read_bytes()
+    mark, count, size, _ = struct.unpack_from("<4s3I", data)
+    assert (mark, count, len(data)) == (b"RENM", 2, 16 + 2 * 16 + size)
+    assert [struct.unpack_from("<4I", data, 16 + 16 * i)[2:] for i in range(2)] == [(22050, 0), (22050, 1)]
+    assert seen == sorted(seen) and seen[-1] == 1
+    factor = (230, 230, 230, 230, 307, 409, 512, 614)
+    for i in range(count):
+        at, length, _, _ = struct.unpack_from("<4I", data, 16 + 16 * i)
+        value, step, loudest = 0, 127, 0
+        for byte in data[16 + 16 * count + at:][:length]:
+            for c in (byte & 15, byte >> 4):
+                change = step * (2 * (c & 7) + 1) >> 3
+                value = value - change if c & 8 else value + change
+                step = max(127, min(24576, step * factor[c & 7] >> 8))
+                loudest = max(loudest, abs(value))
+        assert abs(value) < 100 and 3000 < loudest < 32000

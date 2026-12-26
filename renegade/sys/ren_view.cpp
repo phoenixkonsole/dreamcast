@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
-Options options = {GDI, 6, 1, 20, false, 5};
+Options options = {GDI, 6, 1, 20, false, 5, 6};
 
 namespace {
 // tools/convert.py: the letters, then HUD
@@ -396,15 +396,51 @@ void viewStart() {
     rode = -1;
 }
 
+// the own engine in the first place, then the nearest of the others that somebody drives
+void engines(const Actor &me) {
+    int near[4] = {me.ride, -1, -1, -1};
+    float far[4] = {0, 80, 80, 80};
+    for (int i = 0; i < int(sizeof(match.rides) / sizeof(match.rides[0])); ++i) {
+        const Ride &r = match.rides[i];
+        if (!r.used || i == me.ride || (r.driver < 0 && !r.harvester())) continue;
+        const float d = length(r.hull.at - me.eye());
+        for (int k = 1; k < 4; ++k) {
+            if (d >= far[k]) continue;
+            for (int n = 3; n > k; --n) { near[n] = near[n - 1]; far[n] = far[n - 1]; }
+            near[k] = i; far[k] = d;
+            break;
+        }
+    }
+    static int slot[4] = {-1, -1, -1, -1};          // who keeps its voice
+    for (int &s : slot) {
+        bool on = false;
+        for (int n : near) on |= n == s;
+        if (!on) s = -1;
+    }
+    for (int n : near) {
+        bool on = n < 0;
+        for (int s : slot) on |= s == n;
+        if (!on) for (int &s : slot) if (s < 0) { s = n; break; }
+    }
+    for (int k = 0; k < 4; ++k) {
+        if (slot[k] < 0) { soundEngine(k, -1, 0, {}, 0, 1); continue; }
+        const Ride &r = match.rides[slot[k]];
+        const float part = clamp(fabsf(r.hull.speed) / larger(1, r.data().speed), 0, 1);
+        const bool own = slot[k] == me.ride;
+        // the owner changes with the vehicle, a place can be used again
+        soundEngine(k, slot[k] * 16 + r.kind, r.data().sounds[1], own ? me.eye() : r.hull.at, own ? .34f : .5f, .85f + .4f * part);
+    }
+}
+
 void viewEvents() {
     const Actor &me = match.actors[0];
     soundListener(me.eye(), me.yaw);
     static float before;
-    if (me.ride != rode) {                  // the engine or the wind
+    engines(me);
+    if (me.ride != rode) {
         rode = me.ride;
         boarded = match.time;
         before = 0;
-        soundLoop(rode >= 0 ? int(match.rides[rode].data().sounds[1]) : int(SND_WIND), rode >= 0 ? .3f : .12f);
     }
     float now = rode >= 0 ? match.rides[rode].health + match.rides[rode].armour : me.health + me.armour;
     if (now < before - .5f && me.dead <= 0) hurtShown = clamp(hurtShown + (before - now) * .02f, .25f, 1);
@@ -416,7 +452,7 @@ void viewEvents() {
             if (e.who == 0) soundHere(e.number, e.number >= SND_STEP1 && e.number <= SND_STEP3 ? .25f : .8f);
             else soundPlay(e.number, e.from, e.number >= SND_STEP1 && e.number <= SND_STEP3 ? .3f : 1, e.number >= SND_STEP1 && e.number <= SND_STEP3 ? 18 : 110);
             break;
-        case EV_SPEECH: soundHere(e.number, .9f); break;
+        case EV_SPEECH: soundSay(e.number); break;
         case EV_SHOT: {
             if (e.number == REPAIR_GUN) { particle(SPARKS, e.to, {0, 0, .5f}, .2f, .5f, .2f, 0x80c0ff, GLOWING); break; }
             if (burns(e.number)) break;
@@ -510,8 +546,8 @@ void menuBackground(float time) {
 
 bool menuMain(unsigned keys) {
     char text[32];
-    if (keys & KEY_UP) row = (row + 6) % 7;
-    if (keys & KEY_DOWN) row = (row + 1) % 7;
+    if (keys & KEY_UP) row = (row + 7) % 8;
+    if (keys & KEY_DOWN) row = (row + 1) % 8;
     if (keys & ~KEY_START) soundHere(SND_MENU, .5f);
     if (row == 0) options.team = step(options.team, keys, 0, 1);
     if (row == 1) options.soldiers = step(options.soldiers, keys, 2, 10);
@@ -519,23 +555,26 @@ bool menuMain(unsigned keys) {
     if (row == 3) options.minutes = step(options.minutes / 5, keys, 2, 12) * 5;
     if (row == 4) options.speed = step(options.speed, keys, 1, 10);
     if (row == 5) options.inverted = step(options.inverted, keys, 0, 1);
+    if (row == 6) options.music = step(options.music, keys, 0, 10);
     drawBox(120, 40, 400, 400, 0xb0000000);
     drawText(320 - textWide("Command & Conquer", 1) / 2, 52, "Command & Conquer", 0xffd0d0d0, 1);
     drawText(320 - textWide("RENEGADE", 1.7f) / 2, 74, "RENEGADE", 0xffffd860, 1.7f);
     drawText(320 - textWide("C&C mode with bots - map Under", .75f) / 2, 118, "C&C mode with bots - map Under", 0xffa0a0a0, .75f);
-    choice(0, row, 156, "Team", options.team == GDI ? "GDI" : "Nod");
+    choice(0, row, 150, "Team", options.team == GDI ? "GDI" : "Nod");
     snprintf(text, sizeof(text), "%d against %d", options.soldiers, options.soldiers);
-    choice(1, row, 190, "Soldiers", text);
+    choice(1, row, 180, "Soldiers", text);
     static const char *skills[] = {"Easy", "Normal", "Hard"};
-    choice(2, row, 224, "Bots", skills[options.skill]);
+    choice(2, row, 210, "Bots", skills[options.skill]);
     snprintf(text, sizeof(text), "%d min", options.minutes);
-    choice(3, row, 258, "Time", text);
+    choice(3, row, 240, "Time", text);
     snprintf(text, sizeof(text), "%d", options.speed);
-    choice(4, row, 292, "Turning", text);
-    choice(5, row, 326, "Look", options.inverted ? "Inverted" : "Normal");
-    choice(6, row, 370, "Start the match", "");
+    choice(4, row, 270, "Turning", text);
+    choice(5, row, 300, "Look", options.inverted ? "Inverted" : "Normal");
+    if (options.music) snprintf(text, sizeof(text), "%d", options.music); else strcpy(text, "Off");
+    choice(6, row, 330, "Music", text);
+    choice(7, row, 376, "Start the match", "");
     drawImage(options.team == GDI ? LOGO : LOGO_NOD, 440, 54, 56, 56, 0xffffffff);
-    return (keys & KEY_START) || (row == 6 && (keys & KEY_YES));
+    return (keys & KEY_START) || (row == 7 && (keys & KEY_YES));
 }
 
 int menuMatch(unsigned keys) {
