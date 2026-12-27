@@ -47,7 +47,8 @@ class Look:
                             darkcolor=LINE, arrowcolor=SOFT, gripcount=0)
             style.layout(side + ".TScrollbar", [(side + ".Scrollbar.trough", {"sticky": "nswe", "children": [
                 (side + ".Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])        # without arrows
-            style.map(side + ".TScrollbar", background=[("disabled", BACK), ("active", SOFT)])
+            style.map(side + ".TScrollbar", background=[("disabled", BACK), ("active", SOFT)],
+                      **{part: [("disabled", BACK)] for part in ("lightcolor", "darkcolor")})
         style.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=TEXT, bordercolor=LINE, lightcolor=FIELD,
                         darkcolor=FIELD, borderwidth=1,
                         rowheight=self.px(24), font=self.fonts["normal"])
@@ -200,19 +201,15 @@ class Scrolled(tk.Frame):
         super().__init__(parent, bg=BACK)
         self.canvas = tk.Canvas(self, bg=BACK, bd=0, highlightthickness=0, yscrollincrement=look.px(4))
         self.bar = ttk.Scrollbar(self, command=self.canvas.yview)
-        self.canvas["yscrollcommand"] = self.moved
+        self.canvas["yscrollcommand"] = self.bar.set
+        # Always there, only not to be seen when all fits. If it came and went, the width of the page
+        # would depend on its height and the other way round, and the two could chase each other for ever.
+        self.bar.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
         self.inner = tk.Frame(self.canvas, bg=BACK)
         self.item = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.item, width=e.width))
-
-    def moved(self, first, last):
-        if float(first) <= 0 and float(last) >= 1:
-            self.bar.pack_forget()
-        else:
-            self.bar.pack(side="right", fill="y")
-        self.bar.set(first, last)
 
     def wheel(self, steps):
         if self.canvas.yview() != (0.0, 1.0):

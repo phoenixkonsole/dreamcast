@@ -15,7 +15,8 @@ struct SamPad {
   unsigned buttons;
 };
 
-// Current state; false without a controller.
-bool Sam_ReadPad( SamPad &pad);
+// Current state; false without a controller. The first one belongs to the first player.
+bool Sam_ReadPad( SamPad &pad, int iPad=0);
+int Sam_PadCount(void);
 
 #endif

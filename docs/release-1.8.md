@@ -115,7 +115,9 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 - **NETRICSA, the computer in the game, works:** messages, pictures, rotating models, map and statistics. Press up on the d-pad when there is nothing to use
 - Levels of the full game can end. Before, the game waited forever for NETRICSA to be closed. Tested with an imitated end of a level, not with the full version
 - Mirrors and teleporters show what is behind them. Sounds from the side no longer come from one speaker only
-- Models are drawn faster, and the stops of about a second soon after the start of a level are gone. There is still no game for several players
+- Models are drawn faster, and the stops of about a second soon after the start of a level are gone
+- **Split screen for two to four players**, one controller each: cooperative, scorematch and fragmatch, under Split screen in the title menu. With four players big fights are slow (8 to 10 pictures a second in the emulator). No network play
+- The game now runs at the right speed when the picture rate is low, with one player too
 
 ### Redline Atlas
 
@@ -279,7 +281,9 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 - **NETRICSA, der Computer im Spiel, funktioniert:** Nachrichten, Bilder, drehende Modelle, Karte und Statistik. Steuerkreuz nach oben öffnet ihn, wenn gerade nichts zu benutzen ist
 - Level der Vollversion können enden. Bisher wartete das Spiel für immer darauf, dass NETRICSA geschlossen wird. Geprüft mit nachgestelltem Levelende, nicht mit der Vollversion
 - Spiegel und Teleporter zeigen, was dahinter liegt. Klänge von der Seite kommen nicht mehr nur aus einem Lautsprecher
-- Modelle werden schneller gezeichnet, und die Stopps von etwa einer Sekunde kurz nach Levelbeginn sind weg. Der Mehrspieler fehlt noch
+- Modelle werden schneller gezeichnet, und die Stopps von etwa einer Sekunde kurz nach Levelbeginn sind weg
+- **Geteilter Bildschirm für zwei bis vier Spieler**, je ein Controller: gemeinsam, nach Punkten oder nach Abschüssen, unter Split screen im Titelmenü. Zu viert sind große Kämpfe langsam (8 bis 10 Bilder je Sekunde im Emulator). Kein Netzwerkspiel
+- Das Spiel läuft jetzt auch bei wenigen Bildern je Sekunde im richtigen Tempo, auch allein
 
 ### Redline Atlas
 

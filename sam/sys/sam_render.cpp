@@ -401,13 +401,12 @@ void DrawMask() {
     maskDrawn = true;
     SamState state = SamState();
     state.depthTest = state.depthWrite = true;
-    const int all[4] = { 0, 0, samWidth, samHeight };
-    SamB_State(SAM_OPAQUE, state, all);
+    SamB_State(SAM_OPAQUE, state, scissor);
     Corner c[4];
     for (int i = 0; i < 4; ++i) {
         memset(&c[i], 0, sizeof(c[i]));
-        c[i].c.x = i == 1 || i == 2 ? samWidth : 0;
-        c[i].c.y = i >= 2 ? samHeight : 0;
+        c[i].c.x = middle[0] + (i == 1 || i == 2 ? half[0] : -half[0]);
+        c[i].c.y = middle[1] + (i >= 2 ? half[1] : -half[1]);
         c[i].c.w = 1;
         c[i].v.color = 0xff000000;
     }
@@ -622,6 +621,16 @@ void SamR_Mirror(bool inside) {
     depths = inside ? IN_MIRROR : WITH_MIRROR;
     nearW = inside ? NEAR_MIRROR : NEAR_VIEW;
     overlay = inside ? mirrorOverlay : depths.overlay;
+    SamR_DepthRange(rangeNear, rangeFar);
+}
+
+void SamR_NextView(void) {
+    if (!frameOpen) return;
+    depths = PLAIN_VIEW;
+    nearW = NEAR_VIEW;
+    mirrorOverlay = IN_MIRROR.overlay;
+    holeCount = 0;
+    maskDrawn = false;
     SamR_DepthRange(rangeNear, rangeFar);
 }
 
