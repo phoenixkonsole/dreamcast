@@ -25,7 +25,7 @@
 #include "sh2jit.h"
 #include "saturn.h"
 
-extern opcodefunc opcodes[0x10000];
+extern opcodefunc opcodes[0x10000]; extern u16 *const scsp_chosen;
 extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
@@ -511,7 +511,7 @@ static int near_base(int i, const Info *f, int off, int store) {
 static void waiting(const Info *f, int off) {
 	if (!known[f->base].k || (f->index && !known[0].k)) return;
 	u32 a = known[f->base].v + add[f->base] + off + (f->index ? known[0].v + add[0] : 0);
-	if (a >> 29 == 1) cyc += f->store ? 2 : host_page(a) ? 5 : 12;
+	if (a >> 29 == 1) cyc += f->store ? (a >> 20 == 0x25B ? 8 : 2) : host_page(a) ? 5 : 12;
 }
 static void load(int i, const Info *f, int off, int rd) {   /* rd: register of the host, 1 or a Saturn one */
 	const int g = f->base, size = f->size;
@@ -573,6 +573,10 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 	lose_t();
 	address(g, off, f->index);
 	if (where == 3) {
+		if (size == 1 && !f->index && known[g].k == 2 && ((known[g].v + add[g] + off) & 0x1FFFFFFF) == 0x05B00408) {      /* chooses the voice to look at: see scsp.c */
+			if (r < 0) LDS(SLOT(val), r = 0);
+			literal((u32)scsp_chosen, 1); E(0x2001 | 1 << 8 | r << 4); return;
+		}
 		if (r < 0) LDS(SLOT(val), r = 1);
 		PUSH(r); ADD(10, 0); call(size == 2 ? jit_wl : size ? jit_ww : jit_wb);
 		return;
@@ -1128,22 +1132,29 @@ static void link_exit(Exit *e, Block *k) {
 /* ---- memory for translated code: everything but the common case */
 static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
 static inline int is_code(u32 a) { return fine[granule_of(a)] >> (a >> 5 & 7) & 1; }
-s32 jit_c_rb(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : (s8)MappedMemoryReadByteNocache(sh, a); }
-s32 jit_c_rw(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : (s16)MappedMemoryReadWordNocache(sh, a); }
-u32 jit_c_rl(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : MappedMemoryReadLongNocache(sh, a); }
-u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v) {
+#ifdef STATS_WHERE
+u32 jit_where[1024][2];                       /* what goes the slow way: address / 4 and kind, number */
+static void where(u32 a, int w) { u32 k = (a & ~3u) | w; int h = (k * 2654435761u) >> 22; for (int i = 0; i < 8; i++, h = (h + 1) & 1023) if (jit_where[h][0] == k || !jit_where[h][1]) { jit_where[h][0] = k; jit_where[h][1]++; return; } }
+#define WHERE(w) where(a, w);
+#else
+#define WHERE(w)
+#endif
+s32 jit_c_rb(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : (s8)MappedMemoryReadByteNocache(sh, a); }
+s32 jit_c_rw(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : (s16)MappedMemoryReadWordNocache(sh, a); }
+u32 jit_c_rl(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : MappedMemoryReadLongNocache(sh, a); }
+u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteByteNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
 	p[(a & 0xFFFFF) ^ 1] = v; if (is_code(a)) written(a, 1);
 	return 0;
 }
-u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v) {
+u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteWordNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
 	*(u16 *)(p + (a & 0xFFFFE)) = v; if (is_code(a)) written(a, 2);
 	return 0;
 }
-u32 jit_c_wl(SH2_struct *sh, u32 a, u32 v) {
+u32 jit_c_wl(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteLongNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
 	T2WriteLong(p, a & 0xFFFFC, v); if (is_code(a)) written(a, 4);
