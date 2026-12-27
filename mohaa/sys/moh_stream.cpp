@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "moh_disc.h"
 #include "moh_map.h"
 #include "moh_stream.h"
 
@@ -42,7 +43,7 @@ void fill(Ring &r) {
         uint32_t from = (at * sides + side) * r.block, left = at < blocks ? bytes - at * r.block : 0;
         if (left > r.block) left = r.block;
         uint32_t whole = (left + kSector - 1) & ~(kSector - 1);
-        if (left && (lseek(file, r.now.sector * kSector + from, SEEK_SET) < 0 || read(file, buffer, whole) != ssize_t(whole))) left = 0;
+        if (left && discPull(file, r.now.sector * kSector + from, buffer, whole, DISC_STREAMS) != long(whole)) left = 0;
         memset(buffer + left, kSilence, r.block - left);
         dcache_purge_range(uintptr_t(buffer), r.block);
         spu_dma_transfer(buffer, r.memory[side] + (r.next & 1) * r.block, r.block, 1, nullptr, nullptr);
@@ -70,6 +71,7 @@ void *reader(void *) {
                 if (second != bool(r.next & 1)) fill(r);
             }
         }
+        discServe();
         thd_sleep(15);
     }
     return nullptr;
@@ -95,6 +97,7 @@ bool streamInit(const char *path) {
     attr.prio = PRIO_DEFAULT - 1;           // before the game, but it mostly sleeps
     attr.label = "streams";
     if (!thd_create_ex(&attr, reader, nullptr)) return false;
+    discThread = true;
     count = head.count;
     printf("[moh] %d voices and pieces of music on the disc\n", count);
     return true;

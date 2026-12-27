@@ -385,10 +385,12 @@ void *game(void *) {
     loaded(5);
     Com_Init(line);
     MOH_Memory("engine ready");
+    discLog("engine ready");
     NET_Init();
     Com_Frame();
     if (!ge || !sv.state) stop("the map does not start");
     MOH_Memory("map ready");
+    discLog("map ready");
     // the end of the mission would load the next map or an old game
     for (const char *name : {"gamemap", "map", "spmap", "devmap"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { hudOver(true); }); }
     for (const char *name : {"restart", "loadlastgame", "loadgame"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { hudOver(false); }); }
@@ -396,14 +398,18 @@ void *game(void *) {
     loaded(50);
     if (const char *bad = map.open(inFolder("map.dat"))) stop(bad);
     MOH_Memory("meshes ready");
+    discLog("meshes ready");
     loaded(65);
     if (!drawInit(map, inFolder("map.tex"), [] { picture(inFolder("briefing.565")); loaded(65); }, setup.players)) stop("map.tex does not fit");
     MOH_Memory("picture ready");
+    discLog("picture ready");
     loaded(85);
     hudInit(map);
     if (!effectsInit(map)) stop("no memory for the effects");
     soundInit(inFolder("sounds.dat"));
     MOH_Memory("sounds ready");
+    discLog("sounds ready");
+    discLoaded();
     if (!party) eventsInit();
     for (int n = 0; n < setup.players; ++n) if (!playJoin()) stop("the player cannot join");
     printf("[moh] %d players\n", playCount);
@@ -493,6 +499,7 @@ void *game(void *) {
         forServer += a - now; forPlayer += b - a; forPicture += c - b - drawStats.held;
         if (tour && !walkFilm && frame % 300 == 0) {       // the serial line is slow: a jerk
             const playerState_t *ps = SV_GameClientNum(0);
+            discLog("300 frames");
             printf("[moh] 300 frames in %lu ms (server %lu, player %lu, picture %lu us each), at %d %d %d\n", (unsigned long)((c - since) / 1000), (unsigned long)(forServer / 300),
                    (unsigned long)(forPlayer / 300), (unsigned long)(forPicture / 300), int(ps->origin[0]), int(ps->origin[1]), int(ps->origin[2]));
             printf("[moh] slowest %u us, waited %u us, corners: world %u, models %u, figures %u, light %u; %u pictures incomplete, %u late, sight %d\n", slowest, waits / 300, sums[0] / 300, sums[1] / 300, sums[2] / 300, sums[3] / 300, drops, late, drawStats.far);

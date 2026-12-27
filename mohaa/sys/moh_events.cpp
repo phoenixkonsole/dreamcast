@@ -15,6 +15,7 @@
 #include "moh_party.h"
 #include "moh_disc.h"
 #include "moh_view.h"
+#include "moh_anim.h"
 #include "moh_effects.h"
 #include "moh_play.h"
 
@@ -190,7 +191,10 @@ void steps(gentity_t *e, const Listeners &ears) {
     for (const frameInfo_t &f : e->s.frameInfo) if (f.weight > 0 && f.index >= 0 && f.index < tiki->a->num_anims) flags |= tiki->a->animdefs[f.index]->flags;
     byte &down = feet[e->s.number];
     if (!(flags & TAF_AUTOSTEPS) || !(flags & TAF_AUTOSTEPS_RUNNING) || !nearOne(ears, vec(e->s.origin), 1500)) { down = 3; return; }    // walking is silent
-    TIKI_SetPoseInternal(TIKI_GetSkeletor(tiki, ENTITYNUM_NONE), e->s.frameInfo, e->s.bone_tag, e->s.bone_quat, e->s.actionWeight);
+    const frameInfo_t *frames = e->s.frameInfo;
+    float action = e->s.actionWeight;
+    MOH_Posture(e->s.number, tiki, &frames, &action);
+    TIKI_SetPoseInternal(TIKI_GetSkeletor(tiki, ENTITYNUM_NONE), frames, e->s.bone_tag, e->s.bone_quat, action);
     for (int side = 0; side < 2; ++side) {
         int foot = TIKI_Tag_NameToNum(tiki, side ? "Bip01 L Foot" : "Bip01 R Foot");
         bool was = down >> side & 1, is = foot < 0 || TIKI_IsOnGroundInternal(tiki, ENTITYNUM_NONE, foot, was ? 13.653847f : 13.461539f);
