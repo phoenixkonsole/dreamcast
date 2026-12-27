@@ -43,8 +43,12 @@
   or later. `speeddreams/1ST_READ.BIN`, with **SOLID** 2.0 by Gino van den Bergen (LGPL 2 or later) and **Expat** by James Clark.
   Terms: `speeddreams/LICENCE.TXT`. Source code: this repository, `speeddreams`, `torcs/sys` and `engine/speeddreams`. Tracks and cars
   (Free Art License, GPL or CC-BY) are not included, the creator downloads them.
+- **Cro-Mag Rally**, Pangea Software, new edition by Iliyas Jorio: CC BY-NC-SA 4.0 (attribution, not commercial, same
+  license). `cromag/1ST_READ.BIN`, a program of its own, changed for the Dreamcast; the text is in `cromag/LICENSE.TXT` and
+  on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
+  applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -117,8 +121,12 @@
   oder später. `speeddreams/1ST_READ.BIN`, mit **SOLID** 2.0 von Gino van den Bergen (LGPL 2 oder später) und **Expat** von James Clark.
   Bedingungen: `speeddreams/LICENCE.TXT`. Quelltext: dieses Repository, `speeddreams`, `torcs/sys` und `engine/speeddreams`. Strecken und
   Autos (Freie Kunst Lizenz, GPL oder CC-BY) sind nicht enthalten, der Creator lädt sie.
+- **Cro-Mag Rally**, Pangea Software, Neuausgabe von Iliyas Jorio: CC BY-NC-SA 4.0 (Namensnennung, nicht kommerziell,
+  gleiche Lizenz). `cromag/1ST_READ.BIN`, ein eigenes Programm, für die Dreamcast geändert; der Text liegt in
+  `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
+  `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

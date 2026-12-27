@@ -182,7 +182,6 @@ void CBrushSector::FromObjectSector_t(CObjectSector &osc) // throw char *
     bpo.bpo_abptTextures[0].bpt_mdMapping = opo.opo_amdMappings[0];
     bpo.bpo_abptTextures[1].bpt_mdMapping = opo.opo_amdMappings[1];
     bpo.bpo_abptTextures[2].bpt_mdMapping = opo.opo_amdMappings[2];
-    bpo.bpo_mdShadow                      = opo.opo_amdMappings[3];
     // set sector pointer
     bpo.bpo_pbscSector = this;
 

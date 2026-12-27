@@ -16,6 +16,7 @@ Mesh engine[3], sweep[3], wares[6][3];          // Tribok und Wurfarm, Dinge aus
 void openTown() {
     size_t size;
     townData = asset("city.dat", size);
+    if (!townData) townData = asset("neon.dat", size);
     lotCount = torchCount = 0;
     townGlow = nullptr;
     if (!townData) return;
@@ -76,7 +77,7 @@ void coverTurned(const Cover &q) {
     }
 }
 
-struct Shown { short lot; bool near, lit; } shown[260];
+struct Shown { short lot; bool near, lit; } shown[420];
 int shownCount;
 
 void collectTown() {
@@ -92,7 +93,7 @@ void collectTown() {
         auto beyond = [&](Vec n) { return dot(o, n) < -(fabsf(n.x) * h.x + fabsf(n.y) * h.y + fabsf(n.z) * h.z); };
         if (beyond(view.f) || beyond(view.f * kx + view.r) || beyond(view.f * kx - view.r) || beyond(view.f * ky + view.u) || beyond(view.f * ky - view.u)) continue;
         if (hiding && d < STEP * STEPS) for (uint32_t q = 0; q < l.covers; ++q) coverTurned(townCover[l.cover + q]);
-        if (shownCount < 260) shown[shownCount++] = {short(k), d < 20 * ease, d < (ease > .6f ? 70 : 40)};
+        if (shownCount < 420) shown[shownCount++] = {short(k), d < (inNeon ? 28 : 20) * ease, d < (ease > .6f ? 70 : 40)};
     }
 }
 

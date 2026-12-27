@@ -10,7 +10,7 @@ typedef struct {                                         /* SNT1: a city along o
 } TownHead;
 typedef struct { float p[3], r[3], left, right; int16_t h[PROFILE]; uint16_t pad[3]; } NodeRec;
 typedef struct { float turn[9], at[3], r; uint16_t shape[3], flags; } ThingRec;      /* at: the middle; shape: near, less, far; flags 4: only forward, 8: only backward */
-typedef struct { uint32_t first, n; } CellRec;                             /* lists: thing | which shape << 14, what matters most first */
+typedef struct { uint32_t first, n; } CellRec;                             /* lists: thing | which shape << 14, what matters most first. The second half of them is for two players */
 typedef struct { float scale; uint32_t vert, batch; uint16_t nvert; uint8_t nbatch, nplain; } ShapeRec;
 typedef struct { uint16_t tex, n; uint32_t index; } BatchRec;              /* index: rows of triangles, bit 15 ends one */
 typedef struct { int16_t p[3], uv[2], pad; uint32_t c; } VertRec;          /* uv: 1024 is once the picture */

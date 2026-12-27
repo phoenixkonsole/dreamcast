@@ -30,6 +30,7 @@
 #include "content/fetch.h"
 #include "content/urldb.h"
 #include "css/utils.h"
+#include "css/select.h"
 #include "css/hints.h"
 #include "desktop/gui_internal.h"
 #include "desktop/browser_private.h"
@@ -2932,6 +2933,12 @@ METHOD(d_rect)
 				r.x1 = max(r.x1, u.x1);
 				r.y1 = max(r.y1, u.y1);
 			}
+		if (box->type != BOX_INLINE) {
+			r.x0 -= box->border[LEFT].width;
+			r.y0 -= box->border[TOP].width;
+			r.x1 += box->border[RIGHT].width;
+			r.y1 += box->border[BOTTOM].width;
+		}
 		v[0] = r.x0;
 		v[1] = r.y0;
 		v[2] = r.x1 - r.x0;
@@ -3046,6 +3053,14 @@ METHOD(d_computed)
 	if (name == NULL)
 		return JS_EXCEPTION;
 	box = place_box(t, n);
+	if (name[0] == '-' && name[1] == '-') {
+		size_t l = 0;
+		char *v = nscss_custom_property(n, name, &l);
+		JSValue s = JS_NewStringLen(ctx, v != NULL ? v : "", l);
+		free(v);
+		JS_FreeCString(ctx, name);
+		return s;
+	}
 	if (box == NULL || box->style == NULL) {
 		if (strcmp(name, "display") == 0 && t->c->had_initial_layout) {
 			r = "none";
@@ -3058,7 +3073,7 @@ METHOD(d_computed)
 			r = b;
 		}
 	} else if (strcmp(name, "display") == 0) {
-		i = ns_computed_display_static(box->style);
+		i = css_computed_display_static(box->style);
 		r = i < sizeof(displays) / sizeof(displays[0]) ? displays[i] : "block";
 	} else if (strcmp(name, "position") == 0) {
 		i = css_computed_position(box->style);

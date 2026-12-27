@@ -200,10 +200,7 @@ static void Empty( CEntity &en)
   en.DiscardCollisionInfo();
   switch( en.en_RenderType) {
   case CEntity::RT_MODEL: case CEntity::RT_EDITORMODEL:
-    delete en.en_pmoModelObject;
-    delete en.en_psiShadingInfo;
-    en.en_pmoModelObject = NULL;
-    en.en_psiShadingInfo = NULL;
+    en.FreeModelObject();
     break;
   default: break;
   }
@@ -358,6 +355,8 @@ void Sam_BeginState( bool bLoad)
   _bLoad = bLoad;
   _ctTicks = 0;
 }
+
+bool Sam_StateBegins(void) { return _ctTicks>=0 && _ctTicks<BASE_TICK; }
 
 // after each tick of the game
 void Sam_AfterTick(void)

@@ -13,7 +13,7 @@ static int chance(int n) { dice = dice * 1103515245 + 12345; return (dice >> 16)
 /* -------------------------------------------------------------- road */
 int town_check(const void *file, uint32_t size) {
     const TownHead *h = file; const char *f = file;
-    if (size < sizeof *h || memcmp(h->magic, "SNT1", 4) || h->size > size || h->nnode < 8 || h->nnode > MAXNODE || !h->ncell || !h->percell || h->ncell * h->percell < h->nnode) return -1;
+    if (size < sizeof *h || memcmp(h->magic, "SNT1", 4) || h->size > size || h->nnode < 8 || h->nnode > MAXNODE || !h->ncell || !h->percell || h->ncell & 1 || h->ncell / 2 * h->percell < h->nnode) return -1;
 #define FITS(at, n, each) ((at) <= size && (n) <= (size - (at)) / (each) && !((at) & 3))
     if (!FITS(h->nodes, h->nnode, sizeof(NodeRec)) || !FITS(h->things, h->nthing, sizeof(ThingRec)) || !FITS(h->cells, h->ncell, sizeof(CellRec)) || !FITS(h->shapes, h->nshape, sizeof(ShapeRec)) ||
         !FITS(h->lamps, h->nlamp, sizeof(LampRec)) || !FITS(h->textable, h->ntex, sizeof(TexRec)) || !FITS(h->texdata, h->texbytes, 1) || h->nthing > 16384 || (h->sky != 0xffffffff && h->sky >= h->nshape)) return -1;

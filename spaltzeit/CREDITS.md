@@ -108,6 +108,21 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Brutkapsel (Kapitel 7) | [Alien Egg](https://sketchfab.com/3d-models/alien-egg-992502e791184bc686f11c9f3bfef655) | [Idmenthal](https://sketchfab.com/idmental.id) |
 | Steuerpult (Kapitel 7) | [Computer Round](https://sketchfab.com/3d-models/computer-round-13b816921c7c4f5f8d09e60116d7e16b) | [Inditrion Dradnon](https://sketchfab.com/dradnon) |
 | Fähre (Kapitel 7) | [Stealth Ship - Vehicle Design](https://sketchfab.com/3d-models/stealth-ship-vehicle-design-7e2d1b5b9f0249cfb3111a00bf48237b) | [Michael Wright](https://sketchfab.com/rawer) |
+| Diener, die Maschinen (Kapitel 8) | [Low-poly Robot](https://sketchfab.com/3d-models/low-poly-robot-19ccf1fa9c5f47ba8e7a1703a7c0d7ae) | [Daniel Darko](https://sketchfab.com/danieldarko) |
+| Läufer (Kapitel 8) | [Weaponized Spider Bot](https://sketchfab.com/3d-models/weaponized-spider-bot-be7897de67774a32b8591834d2862e14) | [DJHaski](https://sketchfab.com/djhaski) |
+| Garde (Kapitel 8) | [Security Cyborg](https://sketchfab.com/3d-models/security-cyborg-94ea8c717c374e3fa8aaa7549235b323) | [fletcherkinnear](https://sketchfab.com/fletcherkinnear) |
+| Mira (Kapitel 8) | [Game character, Girl. Rigged, textured, animated](https://sketchfab.com/3d-models/game-character-girl-rigged-textured-animated-e304748a4d704299bb1c37bb6f8cf40e) | [gbarzu](https://sketchfab.com/gbarzu) |
+| Passant im Anzug (Kapitel 8) | [Business Man - Low Polygon game character](https://sketchfab.com/3d-models/business-man-low-polygon-game-character-b6f6740f883b4749abac47af0045a9dd) | [manoeldarochadeoliveira](https://sketchfab.com/manoeldarochadeoliveira) |
+| Passant mit Kapuze (Kapitel 8) | [Cyberpunk Robot](https://sketchfab.com/3d-models/cyberpunk-robot-7f49cfa1aeb043aba44bb96b72cd9160) | [Doink](https://sketchfab.com/Doinkoloink) |
+| Schienengewehr (Kapitel 8) | [Railgun](https://sketchfab.com/3d-models/railgun-eb154eac33bc4b5ebda83ea4652949fe) | [Rzyas](https://sketchfab.com/rzyas) |
+| Drohne (Kapitel 8) | [Drone](https://sketchfab.com/3d-models/drone-dccc3772dffe4daba458cf5ad75f6752) | [GreenG](https://sketchfab.com/GreenG) |
+| Geparkter Wagen (Kapitel 8) | [Floating Futuristic Cyber Car JFG](https://sketchfab.com/3d-models/floating-futuristic-cyber-car-jfg-7d7f9ca7082d4df0aecb7c4ac692d8d1) | [Jesus Fernandez Garcia](https://sketchfab.com/jamyzgenius) |
+| Miras Wagen (Kapitel 8) | [ATRA](https://sketchfab.com/3d-models/atra-891bc0a319ad4ac4a111c6d2b67ffd9b) | [jah3d](https://sketchfab.com/Jah3d) |
+| Fliegender Verkehr (Kapitel 8) | [Cyberpunk car](https://sketchfab.com/3d-models/cyberpunk-car-b4301ff99d214d16a7a43708a5866bf0) | [4d_Bob](https://sketchfab.com/3d_Bob) |
+| Automat (Kapitel 8) | [Sci-Fi Vending Machine](https://sketchfab.com/3d-models/sci-fi-vending-machine-68037eecca30497b92cd6087ca2e3a43) | [louis-muir](https://sketchfab.com/louir-muir) |
+| Klimagerät (Kapitel 8) | [Industrial Air Conditioner](https://sketchfab.com/3d-models/industrial-air-conditioner-82797367c2b94fb1981e556577a3c898) | [HusarL](https://sketchfab.com/HusarL) |
+| Torbogen (Kapitel 8) | [Cyberpunk Torii Gate](https://sketchfab.com/3d-models/cyberpunk-torii-gate-e566e56d4bf0450eba2e20d6a2a9fd3b) | [Julio C.](https://sketchfab.com/juliolxn) |
+| Leuchtschriften (Kapitel 8) | [Japanese neon sign set (low poly for background)](https://sketchfab.com/3d-models/japanese-neon-sign-set-low-poly-for-background-188e5d8dd2cb4f098871b5dd5f6fa990) | [YD Visual](https://sketchfab.com/ydvisual) |
 
 Bezogen über [Objaverse](https://huggingface.co/datasets/allenai/objaverse),
 das die Dateien samt Lizenzangabe von Sketchfab führt.
@@ -151,6 +166,8 @@ den Instrumenten der SoundFont FluidR3 GM, Copyright © 2000-2002, 2008 Frank We
 ## Schrift
 
 DejaVu Sans Bold, [freie Lizenz](https://dejavu-fonts.github.io/License.html).
+Die Schriftzeichen auf den Tüchern und der Tafel der Nudelbar (`art/noren.png`) sind mit
+IPAGothic gezeichnet, [IPA Font License](https://moji.or.jp/ipafont/license/).
 
-Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Fahnen, Feldgeschütz, Karren, Steinmauern, Säbel, Landungsboote, Geschützbunker, Ufermauer, Mutterschiff, Käfige, Schützengraben, Sandsäcke, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
+Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Fahnen, Feldgeschütz, Karren, Steinmauern, Säbel, Landungsboote, Geschützbunker, Ufermauer, Mutterschiff, Käfige, die Neonstadt samt Nudelbar, Schützengraben, Sandsäcke, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
 Bewegungen, die übrigen Töne und das Programm sind eigene Arbeit.

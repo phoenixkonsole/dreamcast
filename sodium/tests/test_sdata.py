@@ -185,3 +185,37 @@ def test_real_demo():
     d = make.make([os.environ["NFSU_DEMO"]], say=lambda s: None)
     assert struct.unpack_from("<5I", d["CATALOG.BIN"], 4)[:2] == (2, 3)
     assert {"TRACK01.BIN", "CAR02.BIN", "CIV00.BIN", "WHEELS.BIN", "SOUNDS.BIN", "SONG01.BIN", "ENG000.BIN"} <= set(d) and pack
+
+
+def test_fewer():
+    """a plate of many squares and a ball: far away with few triangles, and still where they were"""
+    from types import SimpleNamespace
+    from sdata.fewer import fewer
+    n = 12
+    x, y = np.meshgrid(np.arange(n + 1.0), np.arange(n + 1.0), indexing="ij")
+    k = np.arange((n + 1) ** 2).reshape(n + 1, n + 1)
+    tris = np.concatenate([np.stack(t, -1).reshape(-1, 3) for t in ((k[:-1, :-1], k[1:, :-1], k[1:, 1:]), (k[:-1, :-1], k[1:, 1:], k[:-1, 1:]))])
+    flat = np.stack((x, y, 0 * x), -1).reshape(-1, 3)
+    a, b = x / n * np.pi * 2, y / n * np.pi
+    ball = np.stack((np.cos(a) * np.sin(b), np.sin(a) * np.sin(b), np.cos(b)), -1).reshape(-1, 3) * 5
+    for v in (flat, ball):
+        s = SimpleNamespace(name="x", key=1, pics=[7], n=None, v=v, uv=flat[:, :2] * .02, col=np.full((len(v), 4), 99, "u1"), tris=tris, tex=np.zeros(len(tris), int), low=v.min(0), high=v.max(0))
+        some, few = fewer(s, (len(tris) * .4, len(tris) * .16), errors=(.02, .04))
+        assert len(few.tris) <= .7 * len(tris) and (some is None or len(few.tris) <= len(some.tris))
+        assert np.abs(few.v.min(0) - s.low).max() < .8 and np.abs(few.v.max(0) - s.high).max() < .8
+        w = few.v[few.tris]
+        area = np.linalg.norm(np.cross(w[:, 1] - w[:, 0], w[:, 2] - w[:, 0]), axis=1).sum() / 2
+        assert area == pytest.approx(144 if v is flat else 4 * np.pi * 25, rel=.15)
+    s.uv = np.random.default_rng(1).random((len(v), 2)) * 9            # pictures that would slide: rather no simpler shape
+    assert fewer(s, (50, 20)) == [None, None]
+
+
+def test_choose():
+    """what comes into sight stands there one place before; what is too much is drawn simpler and not left out"""
+    from sdata import town
+    seen = np.zeros((6, 4, 3))
+    seen[3:, 0, 0], seen[:, 0, 1], seen[:, 0, 2] = 50, 100, 90
+    count = np.array([[10, 0, 0], [900, 300, 0], [800, 200, 0]])
+    cells, sums = town.choose(seen, count, np.zeros((6, 3)), np.zeros(3, bool), False, budget=1000)
+    assert [0 in dict(c) for c in cells] == [False, True, True, True, True, True]
+    assert all({1, 2} <= set(dict(c)) for c in cells) and max(sums) <= 1000

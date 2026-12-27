@@ -156,7 +156,7 @@ APART void city(void) {
 #ifdef SKYONLY
     return;
 #endif
-    int s = me->seg; float l, a; ground_at(cam[0], cam[2], &s, &l, &a, NULL); const CellRec *c = &cells[s / town->percell]; const uint16_t *e = lists + c->first; const int wrong = g.dir > 0 ? 8 : 4, most = (int)(c->n * (split ? .62f : 1) * detail);
+    int s = me->seg; float l, a; ground_at(cam[0], cam[2], &s, &l, &a, NULL); const CellRec *c = &cells[s / town->percell + (split ? town->ncell / 2 : 0)]; const uint16_t *e = lists + c->first; const int wrong = g.dir > 0 ? 8 : 4, most = (int)(c->n * detail);        /* two players have lists of their own, the second half */
     for (int n = 0; n < most; n++, e++) {
         const ThingRec *t = &things[*e & 0x3fff]; __builtin_prefetch(&things[e[1] & 0x3fff]); if (t->flags & wrong) continue;
         int in = seen(t->at, t->r); if (!in) continue;
@@ -399,7 +399,7 @@ static void did(int k) { uint64_t t = timer_us_gettime64(); if (k >= 0) part[k] 
 #else
 #define did(k) ((void)0)
 #endif
-void render_time(uint32_t us) { detail = clampf(detail + (us > 15800 ? -.02f : us < 14600 ? .006f : 0), .55f, 1); }
+void render_time(uint32_t us) { detail = clampf(detail + (us > 15800 ? -.02f : us < 14600 ? .006f : 0), split ? .8f : .6f, 1); }
 void render_frame(void (*overlay)(void), float dt, int scene) {
     stat_tris = stat_corners = 0; garage = scene == 2; if (scene == 1 && !town) scene = 0;
     split = scene == 1 && g.party > 1 && !g.attract; const int many = split ? g.party : 1; did(-1);

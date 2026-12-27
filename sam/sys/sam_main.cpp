@@ -77,6 +77,10 @@ static void Memory( const char *strWhere)
           ms, samDiscBytes/1024, samDiscReads);
 }
 
+#ifdef _arch_dreamcast
+unsigned long long Sam_Microseconds(void) { return timer_us_gettime64(); }
+#endif
+
 // ------------------------------------------------------------------- controls
 
 #define JOY(i) (FIRST_JOYBUTTON+(i))
@@ -206,6 +210,8 @@ static void NewStart( const char *strLevel, int iKind)
 }
 
 // bSaved: with the things of the saved game
+static CTimerValue _tvStarted((__int64)0);     // when the level was there
+
 static BOOL StartLevel( const CTFileName &fnm, int iKind)
 {
   NewStart( fnm, iKind);
@@ -235,6 +241,7 @@ static BOOL StartLevel( const CTFileName &fnm, int iKind)
   SetPicture( _toLevel, fnm.NoExt()+"Tbn.tex");
   const BOOL bOk = _pGame->NewGame( fnm.FileName(), fnm, sp);
   Memory("level");
+  _tvStarted = _pTimer->GetHighPrecisionTimer();
     if (samTrace) BrushSizes();
   return bOk;
 }
@@ -372,6 +379,44 @@ static BOOL MakeRoom(void)
   return TRUE;
 }
 
+// ------------------------------------------------------------------- NETRICSA
+
+extern void ComputerTurnTo( INDEX iStep);
+
+static void ComputerKey( UINT uiMessage, INDEX iKey)
+{
+  MSG msg;
+  memset( &msg, 0, sizeof(msg));
+  msg.message = uiMessage;
+  msg.wParam = iKey;
+  _pGame->ComputerKeyDown(msg);
+}
+
+static void ComputerKeys( const SamPad &pad, unsigned ulNew)
+{
+  if( ulNew&(SAM_B|SAM_START)) { ComputerKey( WM_KEYDOWN, VK_ESCAPE);  return; }
+  if( ulNew&SAM_A) {              // the next unread one, or out
+    ComputerKey( WM_RBUTTONDOWN, 0);
+    ComputerKey( WM_RBUTTONUP, 0);
+    return;
+  }
+  if( ulNew&SAM_LEFT)  ComputerTurnTo(-1);
+  if( ulNew&SAM_RIGHT) ComputerTurnTo(+1);
+  if( ulNew&SAM_UP)    ComputerKey( WM_KEYDOWN, 219);
+  if( ulNew&SAM_DOWN)  ComputerKey( WM_KEYDOWN, 221);
+  if( ulNew&SAM_L)     ComputerKey( WM_KEYDOWN, VK_PRIOR);
+  if( ulNew&SAM_R)     ComputerKey( WM_KEYDOWN, VK_NEXT);
+  // the stick moves the text, up to 20 lines in a second
+  static FLOAT fLines = 0;
+  static CTimerValue tvLast( (__int64)0);
+  const CTimerValue tvNow = _pTimer->GetHighPrecisionTimer();
+  fLines += pad.y*20*Min( FLOAT((tvNow-tvLast).GetSeconds()), 0.1f);
+  tvLast = tvNow;
+  if( pad.y==0) fLines = 0;
+  for( ; fLines>=+1; fLines--) ComputerKey( WM_KEYDOWN, VK_DOWN);
+  for( ; fLines<=-1; fLines++) ComputerKey( WM_KEYDOWN, VK_UP);
+}
+
 static int Run( int argc, char **argv)
 {
 #ifdef _arch_dreamcast
@@ -394,6 +439,7 @@ static int Run( int argc, char **argv)
   _pNetwork->md_strGameID = "SeriousSam";
   _pGame->LCDInit();
   SetupControls( _pGame->gm_actrlControls[0]);
+  _pShell->Execute( CTString("ctl_tmComputerDoubleClick=0;"));    // one press, as the game says when a message comes
   _pSound->SetFormat( CSoundLibrary::SF_22050_16);
 
   if( !_pGfx->SetDisplayMode( GAT_OGL, 0, samWidth, samHeight, DD_16BIT)) FatalError( "no picture");
@@ -511,6 +557,7 @@ static int Run( int argc, char **argv)
       }
     } else {
       if( !_pGame->gm_bGameOn) eState = TITLE;
+      else if( bComputer) ComputerKeys( pad, ulNew);
       else if( ulNew&SAM_START) { eState = PAUSE; mPause.iItem = 0; astrPause[1] = "Save game"; }
     }
 
@@ -544,9 +591,16 @@ static int Run( int argc, char **argv)
     const BOOL bGame = eState==GAME || eState==PAUSE || eState==DEMO;
     if( bGame) _pGame->GameMainLoop(); else _pNetwork->GameInactive();
 
+    // The saved game and what later ones are compared with take a second each.
+    // That still belongs to loading, whose picture stays until then.
+    if( eState==GAME && Sam_StateBegins() && (_pTimer->GetHighPrecisionTimer()-_tvStarted).GetSeconds()<5.0f) {
+      _pTimer->Sleep(5);
+      continue;
+    }
+
     if( bGame) {
       _pGame->GameRedrawView( _pdp, eState==PAUSE ? 0 : GRV_SHOWEXTRAS);
-      if( bComputer && _pdp->Lock()) { _pGame->ComputerRender(_pdp); _pdp->Unlock(); }
+      if( eState!=PAUSE && _pdp->Lock()) { _pGame->ComputerRender(_pdp); _pdp->Unlock(); }
     }
     if( eState==DEMO && (INDEX(_pTimer->GetLerpedCurrentTick()*1.2f)&1) && _pdp->Lock()) {
       PutLine( _pdp, "PRESS START", 0.2f, C_WHITE);

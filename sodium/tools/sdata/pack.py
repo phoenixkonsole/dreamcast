@@ -106,7 +106,7 @@ def choose_sides(pics, weight, budget):
 def pack_town(t, name="", lamps=(), sky=None) -> bytes:
     """SNT1"""
     city, shapes, number, jobs = t.city, [], {}, []
-    for c in t.cells:
+    for c in t.cells + t.small:
         for i, m in c:
             s = t.things[i].shapes[m]
             if id(s) not in number:
@@ -169,7 +169,7 @@ def pack_town(t, name="", lamps=(), sky=None) -> bytes:
         rec[i]["shape"] = [number.get(id(s), 0xFFFF) if s is not None else 0xFFFF for s in x.shapes]
     cells, lists = b"", []
     at = 0
-    for c in t.cells:
+    for c in t.cells + t.small:
         cells += struct.pack("<II", at, len(c))
         lists += [i | m << 14 for i, m in c]
         at += len(c)
@@ -187,6 +187,6 @@ def pack_town(t, name="", lamps=(), sky=None) -> bytes:
         parts[k] = p + bytes(-len(p) % 32)
         offsets.append(at)
         at += len(parts[k])
-    head = b"SNT1" + struct.pack("<12I", at, n, len(t.things), len(t.cells), CELL, len(shapes), len(used), len(lamps), most, int(t.closed),
+    head = b"SNT1" + struct.pack("<12I", at, n, len(t.things), len(t.cells) * 2, CELL, len(shapes), len(used), len(lamps), most, int(t.closed),
                                  number[id(sky)] if sky is not None else 0xFFFFFFFF, len(parts[10])) + struct.pack("<11I", *offsets)
     return (head + name.encode("ascii", "replace")[:31].ljust(32, b"\0")).ljust(160, b"\0") + b"".join(parts)
