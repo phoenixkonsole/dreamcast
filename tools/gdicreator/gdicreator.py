@@ -19,7 +19,8 @@
     gdicreator.py --spaltzeit FOLDER [--gdi] [--cdi]
                                                     disc with this free game
     gdicreator.py --redline FOLDER [TRACKS] [--gdi] [--cdi]
-                                                    the same, with the tracks and cars in a folder or .zip of yours
+                                                    the same, with tracks and cars of two free demos or of a folder or .zip of yours;
+                                                    --without-demos: neither
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
@@ -74,7 +75,10 @@ def main():
                        help=tr("make a disc with the free demo of {} in this folder; downloads the demo unless GAMEDATA is its folder", names[key]))
     for key in FREE:
         if key in names:
-            p.add_argument("--" + key, metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", names[key]))
+            text = "make a disc with {} in this folder; downloads two demos unless GAMEDATA is a folder with tracks and cars" \
+                if key == "redline" else "make a disc with {} in this folder, no game data needed"
+            p.add_argument("--" + key, metavar="FOLDER", help=tr(text, names[key]))
+    p.add_argument("--without-demos", action="store_true", help=tr("with {}: only what belongs to the game, no download", "--redline"))
     p.add_argument("--qrx", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "QRX OS One"))
     for system in ("windows", "amiga", "linux"):
         p.add_argument("--" + system, action="append", default=[], metavar="PATH",
@@ -125,7 +129,7 @@ def main():
             return
         if single:
             module = importlib.import_module("creator." + single)
-            more = {"accept": accept} if "accept" in inspect.signature(module.build).parameters else {}
+            more = {"accept": accept} if not a.without_demos and "accept" in inspect.signature(module.build).parameters else {}
             print(*module.build(a.gamedata or "", getattr(a, single), formats, progress=progress,
                                 line=lambda s: print(s, file=sys.stderr), **more), sep="\n")
             return
