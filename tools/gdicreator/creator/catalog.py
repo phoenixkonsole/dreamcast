@@ -79,6 +79,10 @@ ENTRIES = (
           276, "Folder of the game or of its test version (pak0.pk3)", "Maps"),
     Entry("dullsville", "Dullsville Drift", FREE, "Arcade racing in the dullest town in the world",
           "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations."),
+    Entry("cromag", "Cro-Mag Rally", FREE, "Cavemen race for up to four players",
+          "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
+          "split screen for two to four players, tournament and battles.",
+          144, "Folder of Cro-Mag Rally (with the folder Data)"),
     Entry("redline", "Redline Atlas", FREE, "Road racing by day, dusk and night",
           "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
           "Two tracks, a car, sounds, speech and music come along from the free demos of Need for Speed II and III, or more from "

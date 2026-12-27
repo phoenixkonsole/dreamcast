@@ -210,6 +210,18 @@ GERMAN = {
     # Return to Castle Wolfenstein
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
+    # Cro-Mag Rally
+    "Cavemen race for up to four players": "Steinzeitrennen für bis zu vier Spieler",
+    "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
+    "split screen for two to four players, tournament and battles.":
+        "Das vollständige Spiel von Pangea Software in seiner freien Neuauflage: neun Strecken, acht Arenen, "
+        "geteilter Bildschirm für zwei bis vier Spieler, Turnier und Kämpfe.",
+    "Folder of Cro-Mag Rally (with the folder Data)": "Ordner von Cro-Mag Rally (mit dem Ordner Data)",
+    "Downloading {}": "{} wird heruntergeladen",
+    "Downloading the game from {}": "Das Spiel wird von {} heruntergeladen",
+    "The game could not be downloaded: {}": "Das Spiel konnte nicht heruntergeladen werden: {}",
+    "The game data is damaged: {}": "Die Spieldaten sind beschädigt: {}",
+    "This is not the folder of {}: {}": "Das ist nicht der Ordner von {}: {}",
     # Wolfenstein: Enemy Territory
     "Unpacking the game": "Spiel auspacken",
     "Axis against Allies for up to four players": "Achsenmächte gegen Alliierte für bis zu vier Spieler",
@@ -317,6 +329,8 @@ GERMAN = {
     # command line
     "make a disc with {} in this folder; downloads two demos unless GAMEDATA is a folder with tracks and cars":
         "erstellt in diesem Ordner eine Disc mit {}; lädt zwei Demos, wenn GAMEDATA kein Ordner mit Strecken und Autos ist",
+    "make a disc with {} in this folder; downloads the free game unless GAMEDATA is its folder":
+        "eine Disc mit {} in diesem Ordner erstellen; lädt das freie Spiel, wenn SPIELDATEN nicht sein Ordner ist",
     "make a disc with {} in this folder, no game data needed": "eine Disc mit {} in diesem Ordner erstellen, ohne Spieldaten",
     "make a disc with the free demo of {} in this folder; downloads the demo unless GAMEDATA is its folder":
         "eine Disc mit der kostenlosen Demo von {} in diesem Ordner erstellen; lädt die Demo, wenn GAMEDATA nicht ihr Ordner ist",

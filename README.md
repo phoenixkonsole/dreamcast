@@ -31,6 +31,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Serious Sam: The First Encounter](sam/README.md) | mit der Demo oder der eigenen Kopie |
 | [Descent 3](docs/DESCENT3.md) | der Level der freien Demo, dazu ein Netzwerkspiel |
 | [Command & Conquer: Renegade](renegade/README.md) | eine Karte der freien Demo mit Bots |
+| [Cro-Mag Rally](cromag/README.md) | das ganze freie Spiel, bis zu vier Spieler im geteilten Bild |
 | [Dullsville Drift](dullsville/README.md) | eigenes Rennspiel, ohne fremde Spieldaten |
 | [Redline Atlas](redline/README.md) | eigenes Rennspiel, mit Verkehr, Polizei und Karriere; nimmt Strecken, Autos, Klänge und Musik aus zwei kostenlosen Demos oder aus Need for Speed II bis Brennender Asphalt von dir dazu |
 | [Sodium Nights](sodium/README.md) | eigenes Straßenrennspiel bei Nacht, mit Drift, Drag, Garage und zwei Spielern; nimmt Stadt, Autos und Klänge aus deiner PC-Demo von Need for Speed Underground dazu |
