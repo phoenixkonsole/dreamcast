@@ -14,13 +14,6 @@ Everything new since v1.6.
 - **Slow with several players:** in Flycast about 12 to 30 frames per second alone, 7 to 11 with two, 4 to 8 with three or four. Distant parts of a level are left out then. Grass is always missing
 - Gold Rush with four players leaves only about 0.1 MB of memory. No match was played to its end, and nobody has checked the sound by ear
 
-**Cro-Mag Rally** (free game, 144 MB)
-- The complete racing game by Pangea Software in the new edition by Iliyas Jorio: nine tracks, eight arenas, tournament, battles, music, six languages
-- **Split screen for up to four players**, one controller each. In Flycast an even 60 frames per second; with four players about half of the 17 tracks and arenas change to an even 30 for part or all of the race
-- Settings, progress and best times are saved on the memory card. No network game
-- With three and four players the view is a little shorter and distant ground coarser
-- Discs may be passed on but not sold (CC BY-NC-SA 4.0)
-
 **Redline Atlas**, a racing game made for this project. No game data needed.
 - Three tracks and three cars, race, knockout and time trial with a ghost, by day, dusk and night
 - Takes tracks and cars from your copy or demo of Need for Speed II, II SE, III or High Stakes for the PC. Tested with files of a demo of the third game only
@@ -55,13 +48,6 @@ Everything new since v1.6.
 - Keine Bots und kein Netzwerkspiel, es braucht also mindestens zwei Spieler. Erfahrung und Einstellungen werden nicht gespeichert
 - **Langsam mit mehreren Spielern:** in Flycast allein etwa 12 bis 30 Bilder pro Sekunde, zu zweit 7 bis 11, zu dritt oder viert 4 bis 8. Entfernte Teile der Karte fallen dann weg. Gras fehlt immer
 - Gold Rush lässt mit vier Spielern nur rund 0,1 MB Speicher frei. Kein Spiel wurde bis zum Ende gespielt, und den Ton hat noch niemand angehört
-
-**Cro-Mag Rally** (freies Spiel, 144 MB)
-- Das vollständige Rennspiel von Pangea Software in der Neuausgabe von Iliyas Jorio: neun Strecken, acht Arenen, Turnier, Kämpfe, Musik, sechs Sprachen
-- **Geteilter Bildschirm für bis zu vier Spieler**, jeder mit einem Controller. In Flycast gleichmäßige 60 Bilder pro Sekunde, zu viert wechselt etwa die Hälfte der 17 Strecken und Arenen zeitweise oder ganz auf gleichmäßige 30
-- Einstellungen, Fortschritt und Bestzeiten liegen auf der Memory Card. Kein Netzwerkspiel
-- Zu dritt und zu viert ist die Sicht etwas kürzer und ferner Boden gröber
-- Discs dürfen weitergegeben, aber nicht verkauft werden (CC BY-NC-SA 4.0)
 
 **Redline Atlas**, ein Rennspiel aus diesem Projekt. Braucht keine Spieldaten.
 - Drei Strecken und drei Autos, Rennen, Knockout und Zeitfahren mit Geist, bei Tag, Dämmerung und Nacht
