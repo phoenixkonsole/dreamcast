@@ -1,7 +1,7 @@
 # Stunt Rally for the Dreamcast
 #   source $KOS_BASE/environ.sh && make    -> ../build/stuntrally/stuntrally.cdi and gdi/
 #   make test                              -> driving on this PC, needs no KallistiOS
-#   make TOUR=100 CAR=0                    -> drives track 0 by itself, for tests
+#   make TOUR=100 EXTRA=TOUR.TXT            -> drives by itself, for tests: racekit/rk_tour.h
 # The sources of Stunt Rally 2.7 are fetched once (1.2 GB, only for making the data)
 ID    := stuntrally
 NAME  := Stunt Rally
@@ -17,3 +17,22 @@ $(SRC)/stuntrally:
 	git clone -q --depth 1 -b 2.7 https://github.com/stuntrally/stuntrally $@
 $(SRC)/tracks:
 	git clone -q --depth 1 -b 2.7 https://github.com/stuntrally/tracks $@
+
+# where the ghosts of the original drove there is ground and nothing in the way; then a simple driver goes round the easier tracks
+H     := $(B)/host
+HOBJ  := $(addprefix $(H)/,$(addsuffix .o,$(notdir $(SRCS))) rk_world.c.o game_test.cpp.o)
+HF    := -O2 -g -ffast-math -fno-finite-math-only -fsingle-precision-constant -w -I../racekit $(INC)
+vpath %.cpp tests
+$(H)/%.cpp.o: %.cpp
+	@mkdir -p $(H)
+	c++ -std=gnu++17 $(HF) -c $< -o $@
+$(H)/rk_world.c.o: ../racekit/rk_world.c
+	@mkdir -p $(H)
+	cc -std=gnu11 $(HF) -c $< -o $@
+$(H)/game_test: $(HOBJ)
+	c++ -o $@ $^
+$(H)/way_test: tests/way_test.cpp $(H)/rk_world.c.o
+	c++ $(HF) -o $@ $^
+test: $(H)/game_test $(H)/way_test $(D)/CATALOG.BIN
+	$(H)/way_test $(D)
+	@for t in 0 1 2 3 5 6 7 10 11 12 15; do echo $$t 0 0; done | xargs -P 4 -L 1 $(H)/game_test $(D)

@@ -305,6 +305,29 @@ void draw_effects(const CarState *c, int slot, float dt) {
     }
     if (c->boosting > 0 && now) for (int k = 0; k < 2; k++) { float p[3], v[3]; for (int i = 0; i < 3; i++) { p[i] = c->pos[i] - c->m[0][i] * 2.1f + c->m[1][i] * (k ? .4f : -.4f); v[i] = c->vel[i] * .8f - c->m[0][i] * 6; } puff(p, v, .22f, .5f, .22f, 0x01000000 | 0xff50a0ff); }
 }
+#define NLOOSE 256
+static struct { float o[3], v[3]; uint8_t on; } flying[NLOOSE];
+int draw_loose(float dt) {
+    const LooseRec *l = trk ? (const LooseRec *)((const uint8_t *)trk + trk->at[K_MORE]) : NULL; int n = trk ? trk->n[K_MORE] : 0, hit = 0; if (n > NLOOSE) n = NLOOSE;
+    for (int i = 0; i < n; i++, l++) {
+        __typeof__(flying[0]) *f = &flying[i]; float move[3] = { 0, 0, 0 };
+        if (dt < 0) { for (int k = 0; k < 3; k++) { move[k] = -f->o[k]; f->o[k] = f->v[k] = 0; } f->on = 0; }
+        else {
+            for (int c = 0; c < nshown; c++) {
+                if (shown[c].ghost > 0) continue;
+                const CarState *q = shown[c].car; float d[3] = { l->x + f->o[0] - q->pos[0], l->y + f->o[1] - q->pos[1], l->z + f->o[2] - q->pos[2] }, a = dot3(d, q->m[0]), b = dot3(d, q->m[1]); if (d[0] * d[0] + d[1] * d[1] > 100 || fabsf(d[2]) > 1.6f + l->h / 2 || fabsf(a) > 2.1f + l->r || fabsf(b) > .95f + l->r || q->speed < 1) continue;
+                float side = b > 0 ? 1 : -1; for (int k = 0; k < 3; k++) f->v[k] = q->vel[k] * 1.15f + q->m[1][k] * side * (1 + q->speed * .12f); f->v[2] += 1.5f + q->speed * .16f; if (!f->on && !c) hit = 1 + (int)q->speed;
+                f->on = 1;
+            }
+            if (!f->on) continue;
+            f->v[2] -= 9.8f * dt; for (int k = 0; k < 3; k++) move[k] = f->v[k] * dt; float z = rk_ground(&world, l->x + f->o[0] + move[0], l->y + f->o[1] + move[1], NULL, NULL) + l->h / 2 - (l->z + f->o[2]);
+            if (z > move[2] && z > -1e5f) { move[2] = z > .5f && l->z + f->o[2] + z > l->z + 60 ? 0 : z; f->v[2] *= -.35f; f->v[0] *= .7f; f->v[1] *= .7f; if (fabsf(f->v[0]) + fabsf(f->v[1]) + fabsf(f->v[2]) < .6f) f->on = 0; }
+            for (int k = 0; k < 3; k++) f->o[k] += move[k];
+        }
+        if (move[0] != 0 || move[1] != 0 || move[2] != 0) for (uint32_t k = 0; k < l->n; k++) { BlockRec *b = (BlockRec *)&blocks[l->block + k]; b->x += move[0]; b->y += move[1]; b->z += move[2]; }
+    }
+    return hit;
+}
 static void flat_quad(const pvr_poly_hdr_t *h, const float p[4][3], uint32_t c, const float (*uv)[2]) {
     TV t[4]; for (int k = 0; k < 4; k++) { project(p[k][0], p[k][1], p[k][2], &t[k]); t[k].c = c; t[k].s = 0; t[k].u = uv ? uv[k][0] : 0; t[k].v = uv ? uv[k][1] : 0; }
     static const pvr_poly_hdr_t *last; (void)last; if (h) head(PLAIN, h); quad(PLAIN, &t[0], &t[1], &t[2], &t[3]);
@@ -435,7 +458,7 @@ int draw_track(uint8_t *f, const uint8_t *pictures) {
         if (i == h->map) { mappic.mem = at; mappic.w = t->w; mappic.high = t->h; header(&mappic.h, PVR_LIST_TR_POLY, at, fmt, t->w, t->h, 0, 0); }
     }
     for (int i = 0; i < (int)h->n[K_LAYER] && i < 8; i++) h_layer[i] = h_tex[layers[i].tex];
-    daylight(); return 0;
+    memset(flying, 0, sizeof flying); daylight(); return 0;
 }
 int draw_model(int slot, const uint8_t *f, int skin) {
     __typeof__(paint[0]) *p = &paint[slot]; if (p->mem) { pvr_wait_render_done(); pvr_mem_free(p->mem); p->mem = NULL; } model[slot] = NULL; const CarHead *h = (const CarHead *)f; if (!h || memcmp(h->magic, "RKC1", 4)) return -1;

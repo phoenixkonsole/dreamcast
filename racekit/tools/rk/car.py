@@ -52,6 +52,8 @@ def visible(parts, clear=(), turns=40, res=360):
 
 
 def _mesh(pos, uv, tris, shine):
+    used, tris = np.unique(tris, return_inverse=True)
+    pos, uv, tris = pos[used], uv[used], tris.reshape(-1, 3)
     nrm = mesh.normals(pos, tris)
     uv = uv - np.floor(uv.min(0) + 1e-4)
     rec = np.zeros(len(pos), [("p", "<i2", 3), ("n", "i1", 4), ("uv", "<i2", 2)])
@@ -65,7 +67,7 @@ def _mesh(pos, uv, tris, shine):
     return data + bytes(-len(data) % 32), len(v), len(s)
 
 
-def write(name, parts, skins, pics, nwheel, paints, places=(), near=2000, far=420, wheel=(170, 44)) -> bytes:
+def write(name, parts, skins, pics, nwheel, paints, places=(), near=2300, far=450, wheel=(200, 48)) -> bytes:
     """parts: {BODY..REAR: (pos, uv, tris, shine)}, axes of the car; skins: pictures of the body; pics: those of the others"""
     parts = dict(parts)
     shown = [k for k in (BODY, INSIDE, GLASS) if k in parts]

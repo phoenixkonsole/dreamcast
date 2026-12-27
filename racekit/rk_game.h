@@ -28,6 +28,7 @@ int  game_load(const uint8_t *track, const char *carfile);        /* race says w
 void game_start(void);                                    /* everybody to the start */
 void game_step(float dt, const Drive *d);
 void game_pilot(Drive *d);                               /* how a good driver would do it: for tests and shows */
+void game_show(float part);                               /* the car stands at this part of the way: for pictures */
 void game_back(void);                                     /* the player asks for help */
 int  game_cars(Shown *out, int most);                     /* the first is the player */
 void game_bar(char *out, int size);                       /* one line of its own for the screen; may be empty */

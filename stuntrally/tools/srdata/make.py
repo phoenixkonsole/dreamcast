@@ -45,13 +45,14 @@ TRACKS = [
 CARS = [
     ("ES", "ES", "Rally car with four driven wheels.", "Rallyewagen mit Allradantrieb."), ("HI", "HI", "Compact, quick out of corners.", "Kompakt und flink aus den Kurven."),
     ("S8", "S8", "Rally coupe.", "Rallye-Coupé."), ("SX", "SX", "Strong and light.", "Stark und leicht."), ("XZ", "XZ", "Sports car with a lot of power.", "Sportwagen mit viel Kraft."),
-    ("LK4", "LK4", "Heavy, calm, high off the ground.", "Schwer, ruhig, viel Bodenfreiheit."), ("TW", "TW", "Racing truck.", "Renntruck."), ("UV", "UV", "Electric off-roader.", "Elektrischer Geländewagen."),
+    ("LK4", "LK4", "Heavy, calm, high off the ground.", "Schwer, ruhig, viel Bodenfreiheit."), ("U6", "U6", "Six wheels for any ground.", "Sechs Räder für jeden Boden."), ("UV", "UV", "Electric off-roader.", "Elektrischer Geländewagen."),
     ("BV", "BV", "Bike with wide wheels.", "Motorrad mit breiten Reifen."), ("MO", "MO", "Monster truck.", "Monstertruck."), ("U8", "U8", "Eight wheels, five tons.", "Acht Räder, fünf Tonnen."),
     ("V1", "V1", "Hovers above the ground.", "Schwebt über dem Boden."), ("O", "O", "A bouncing ball.", "Eine springende Kugel."),
 ]
 CUPS = [("Beginners", "Einsteiger", "For7-Blur Jng1-Curly Isl10-Treasure"), ("Coast and City", "Küste und Stadt", "Isl5-Shore Des11-PersianCity Grc2-Coast"), ("Nature", "Natur", "Atm3-Orange Fin1-Lakes Spr1-Rise Wnt11-Glacier"),
         ("Stunts", "Stunts", "Sav5-LoopBasic Sav7-HighMadness Grc6-Halfpipes Mar1-Infinity"), ("Other Worlds", "Andere Welten", "Mrs1-Mars Vlc9-Craters Cry1-CrystalMoon Sur2-GreenStar")]
 FLUID = (("density", 0), ("angDamp", 0), ("linDamp", 0), ("linDamp2", 0), ("heightDamp", 0), ("fDamage", 0), ("whMaxAngVel", 0), ("bumpFqX", 0), ("bumpFqY", 0), ("whForceLong", 0), ("whForceUp", 0), ("whSteerMul", 0), ("bumpAngle", 0), ("whSpinDamp", 0), ("bumpAmp", 0))
+CHANGED = ("Isl5-Shore",)           # the road was moved after the ghosts were recorded: they go through the ground
 _data = None
 
 
@@ -66,6 +67,7 @@ def ghost(path):
     step = struct.unpack_from("<i", d, 4)[0]
     a = np.array([struct.unpack_from("<8f", d, o) for o in range(32, len(d) - step + 1, step)], np.float64)
     a[:, 0] -= a[0, 0]
+    a = a[np.abs(a[:, 1:4]).sum(1) > .01]                # a few have pictures without a place
     t = np.append(np.arange(0, a[-1, 0], .2), a[-1, 0])
     k = np.clip(np.searchsorted(a[:, 0], t), 0, len(a) - 1)
     out = np.stack([np.interp(t, a[:, 0], a[:, i]) if i < 4 else a[k, i] for i in range(8)], 1)
@@ -83,7 +85,7 @@ def one_track(job):
     par = [0.0, 0.0]
     for i, tail in enumerate(("", "_r")):
         g = os.path.join(source, "data/ghosts", key + tail + ".gho")
-        if os.path.exists(g):
+        if os.path.exists(g) and key not in CHANGED:
             data, par[i] = ghost(g)
             _write(f"{out}/T{n:02d}.GH{i}", data)
     return n, s.road._sum[-1], par, f"{key}: {info['bytes'] // 1024} + {info['texbytes'] // 1024} KB, missing {sorted(s.missing)}"
@@ -137,7 +139,7 @@ def main(out, source, tracks, only=None):
     keys = [t[0] for t in TRACKS]
     snd = os.path.join(source, "data/sounds")
     some = {disc.SKID: ("surface/tire_squeal_10", True), disc.ROLL: ("surface/gravel_10", True), disc.WIND: ("vehicle/wind", True), disc.WATER: ("fluids/water_cont", True), disc.HIT: ("crash/06", False), disc.CHECK: ("hud/check", False), disc.WRONG: ("hud/check_wrong", False),
-            disc.LAP: ("hud/lap", False), disc.BEST: ("hud/lap_best", False), disc.BOOST: ("vehicle/boost", True), disc.BACK: ("hud/stage", False)}
+            disc.LAP: ("hud/lap", False), disc.BEST: ("hud/lap_best", False), disc.BOOST: ("vehicle/boost", True), disc.BACK: ("hud/stage", False), disc.THING: ("hit/terrain3", False)}
     all_ = {**disc.own_sounds(), **{k: disc.wav(os.path.join(snd, n + ".wav"), loop=l) for k, (n, l) in some.items()}}
     _write(f"{out}/SOUNDS.BIN", disc.sounds(all_))
     _write(f"{out}/FONT.BIN", disc.font(os.path.join(source, "data/fonts/LiberationSans-BoldItalic.ttf"), 29))

@@ -17,10 +17,10 @@ from rk import mesh, ogre, raster
 Image.MAX_IMAGE_PIXELS = None
 
 
-def colour(text):
-    """hue, saturation, value, alpha, what to take away"""
+def colour(text, hsv=False):
+    """five numbers: hue, saturation, value, alpha, what to take away; less: red, green, blue"""
     v = [float(x) for x in text.split()] + [0] * 5
-    if len(text.split()) == 3:
+    if len(text.split()) < 5 and not hsv:
         return np.array(v[:3])
     return np.array(colorsys.hsv_to_rgb(v[0] % 1, v[1], 1)) * v[2] - v[4]
 
@@ -45,11 +45,14 @@ class Data:
 
     def _materials(self, text):
         text = re.sub(r"//.*", "", text)
-        for m in re.finditer(r"^\s*material\s+(\S+)\s*\{(.*?)^\}", text, re.S | re.M):
-            d = {}
-            for line in m[2].splitlines():
+        for m in re.finditer(r"^\s*material\s+(\S+)\s*\{", text, re.M):
+            d, end, deep = {}, m.end(), 1
+            while deep and end < len(text):
+                deep += {"{": 1, "}": -1}.get(text[end], 0)
+                end += 1
+            for line in re.split(r"[\n{}]", text[m.end():end - 1]):
                 w = line.split(None, 1)
-                if w and w[0] not in "{}":
+                if w:
                     d.setdefault(w[0], w[1].strip() if len(w) > 1 else "")
             self.mats[m[1]] = d
 

@@ -42,25 +42,42 @@ def strips(tris) -> list[int]:
     return out
 
 
+def _joined(keys, tris):
+    """corners with the same key become one; also says which old corner each new one is"""
+    _, first, inv = np.unique(keys, axis=0, return_index=True, return_inverse=True)
+    t = inv.reshape(-1)[tris]
+    return first, t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])]
+
+
 def fewer(pos, uv, tris, want):
-    """a model with about so many triangles. Corners that meet with another picture place stay two corners, as the picture would tear"""
+    """a model with about so many triangles (meshoptimizer)"""
     pos, uv, tris = np.asarray(pos, np.float32), np.asarray(uv, np.float32), np.asarray(tris, int)
     if len(tris) <= want:
         return pos, uv, tris
-    import fast_simplification as fs
+    import ctypes as c
+    from meshoptimizer import SIMPLIFY_PRUNE, _loader
+    call = _loader.lib.meshopt_simplifyWithAttributes
+    call.restype, z = c.c_size_t, c.c_size_t
+    call.argtypes = [c.c_void_p, c.c_void_p, z, c.c_void_p, z, z, c.c_void_p, z, c.c_void_p, z, c.c_void_p, z, c.c_float, c.c_uint, c.c_void_p]
     size = np.ptp(pos, 0).max() + 1e-9
-    key, first, inv = np.unique(np.rint(pos / size * 4000).astype(int), axis=0, return_index=True, return_inverse=True)
-    t = inv.reshape(-1)[tris]
-    t0 = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])]
-    keep = np.flatnonzero((t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0]))
-    if len(t0) <= want:
-        return pos, uv, tris[keep]
-    p, q = fs.simplify(pos[first], t0.astype(np.int32), target_count=int(want), agg=8)
-    if len(q) > want * 1.25:                            # it keeps every edge of what is not closed: then corners near each other become one
-        p, q = _clump(p, q, want)
-    if not len(q):
-        p, q = _clump(pos[first], t0, max(want, 12))
-    return _paint(p, q, pos, uv, tris[keep])
+    place, pic = np.rint(pos / size * 3000).astype(int), np.rint(uv * 400).astype(int)
+
+    def run(first, t):
+        out, p, u, i, w = np.zeros(t.size, np.uint32), np.ascontiguousarray(pos[first]), np.ascontiguousarray(uv[first]), np.ascontiguousarray(t, np.uint32), np.array([.12, .12], np.float32)
+        n = call(out.ctypes.data, i.ctypes.data, i.size, p.ctypes.data, len(p), 12, u.ctypes.data, 8, w.ctypes.data, 2, None, int(want) * 3, 1.0, SIMPLIFY_PRUNE, None)
+        used, q = np.unique(out[:n], return_inverse=True)
+        return p[used], u[used], q.reshape(-1, 3)
+    first, t = _joined(np.hstack((place, pic)), tris)
+    if len(t) <= want:
+        return pos[first], uv[first], t
+    p, u, q = run(first, t)
+    if 4 <= len(q) <= want * 1.2:
+        return p, u, q
+    first, t = _joined(place, tris)                     # too many tears in the picture: the shape alone, then the picture again
+    p, _, q = run(first, t) if len(t) > want else (pos[first], None, t)
+    if len(q) > want * 1.2 or len(q) < 4:
+        p, q = _clump(pos[first], t, max(want, 12))
+    return _paint(p, q, pos, uv, tris)
 
 
 def _clump(p, q, want):

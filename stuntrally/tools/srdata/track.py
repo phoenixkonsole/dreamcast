@@ -334,6 +334,8 @@ class Scene:
         for k in range(5):
             a = k / 4 * 2 * np.pi
             o = (d * np.cos(a) + w * np.sin(a)) * self.road.colr
+            if row.up[1] < .8:                          # it would come out of the road of a loop
+                return
             p = row.mid + o
             p[1] += row.up[1] * (1.5 if q.onpipe == 2 else -.8)
             g = row.mid + o
@@ -423,7 +425,7 @@ class Scene:
                 g = self.height(x, z)
                 self.posts += [(a, -b, y + (ofs[2] - h / 2 - r) * q - .3, max(.12, r * q), (h + 2 * r) * q + .3) for a, b, y, q in zip(x, z, g, size)]
 
-    def _model(self, name, m, at, want, touch, near, far2, few=None, solid=26):
+    def _model(self, name, m, at, want, touch, near, far2, few=None, solid=26, loose=None):
         """a model with its own triangles; m: turn and size, y up"""
         for lod, (count, a, b) in enumerate(((want, 0, near), (few or max(12, want // 4), near, far2))):
             low = self.data.low(name, count)
@@ -435,12 +437,21 @@ class Scene:
                 tex, holes, amb, dif = self._pic(mat, 128)
                 p, n = zup(pos @ m.T + at), nrm @ inv.T
                 n = zup(n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-9))
-                self.out.add(tex, p[tris], uv[tris], self.lit(n, amb, dif, self.sunny(p))[tris], out.HOLES if holes else out.SOLID, near=a, far=b)
+                self.out.add(tex, p[tris], uv[tris], self.lit(n, amb, dif, self.sunny(p))[tris], out.HOLES if holes else out.SOLID, near=a, far=b, loose=loose)
         if touch is not None:                           # what stops cars is simpler than what is seen
-            for _, pos, uv, tris, nrm in self.data.low(name, max(14, min(solid, want))):
+            for _, pos, uv, tris, nrm in self.data.low(name, solid if solid > 26 else max(14, min(solid, want))):
                 self._touch(zup(pos @ m.T + at)[tris], touch)
 
     # ----------------------------------------------------------- objects
+    def _detail(self, m, at, parts, tall):
+        """how many triangles stop the car: many where the road goes over it or through it"""
+        if not hasattr(self, "_middle"):
+            r = self.road
+            self._middle = np.array([r.at(i, k / n) for i in range(r.nseg) for n in [max(1, int(r.seglen(i) / 5))] for k in range(n)])
+        p = np.concatenate([x.pos for x in parts]) @ m.T + at
+        lo, hi = p.min(0) - (3, 2, 3), p.max(0) + (3, 3, 3)
+        return 700 if ((self._middle > lo) & (self._middle < hi)).all(1).any() else 60 if tall < 12 else 120
+
     def _objects(self):
         fix = (np.cos(np.pi / 4), 0, np.sin(np.pi / 4), 0)
         every = self.xml.findall("objects/o")
@@ -458,9 +469,9 @@ class Scene:
             tall = float(np.linalg.norm(box))
             loose = (name + ".bullet").lower() in self.data.where
             want = int(np.clip(40 + tall * 9, 40, 420) * min(1, (60 / len(every)) ** .4))
-            self._model(name + ".mesh", m, at, want, None if loose else world.OBJECT, 50 + tall * 3, 200 + tall * 20, solid=150)
+            self._model(name + ".mesh", m, at, want, None if loose else world.OBJECT, 50 + tall * 3, 200 + tall * 20, solid=self._detail(m, at, parts, tall), loose=len(self.out.loose) if loose else None)
             if loose:
-                self.posts.append((at[0], -at[2], at[1] - box[1] / 2, min(1.5, float(min(box[0], box[2])) / 2), float(box[1])))
+                self.out.loose.append([at[0], -at[2], at[1], float(max(box[0], box[2])) / 2, float(box[1]), 0, 0])
 
     def _fluids(self):
         kinds = fluid_kinds(self.data)
@@ -471,7 +482,7 @@ class Scene:
                 continue
             k, a = kinds[name]
             p, size, rot = nums(e.get("pos")), nums(e.get("size", "50 20 50")), nums(e.get("rot", "0 0 0"))
-            c = np.maximum(colour(a["fogHSVA"]), 0)
+            c = np.maximum(colour(a["fogHSVA"], True), 0)
             solid = "ava" in name or "mud" in name or "ce" in name.split()
             alpha = 235 if solid else int(np.clip(110 + 45 * float(a["fogHSVA"].split()[3]), 90, 190))
             self.out.fluids.append((p[0], -p[2], p[1], size[0], size[2], size[1], np.radians(rot[0]), k, out.argb(c.clip(0, 1), alpha)))

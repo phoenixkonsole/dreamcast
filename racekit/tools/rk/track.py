@@ -25,6 +25,7 @@ class Track:
         self.name, self.pics, self.parts, self.hgt, self.solid = name, [], [], b"", (b"", b"")
         self.ground, self.layers, self.trees, self.kinds, self.fluids, self.game = np.zeros(0, "<u2"), [], [], [], [], b""
         self.sun, self.ambient, self.direct, self.fog, self.fogs = (0, 0, 1), (.5, .5, .5), (.5, .5, .5), (.6, .7, .8), (200, 800)
+        self.loose = []                                 # x, y, z, radius, height, first block, how many
         self.sky, self.skyyaw, self.map, self.mapat = 0xFFFF, 0.0, 0xFFFF, (0, 0, 1)
         self.start = self.start2 = (0,) * 8
         self._known = {}
@@ -37,16 +38,16 @@ class Track:
             self._known[key] = len(self.pics) - 1
         return len(self.pics) - 1
 
-    def add(self, tex, pos, uv, col, kind=SOLID, alpha=255, near=0.0, far=FAR, cell=48.0):
-        """triangles: pos[n, 3, 3], uv[n, 3, 2], col[n, 3, 3] from 0 to 1"""
+    def add(self, tex, pos, uv, col, kind=SOLID, alpha=255, near=0.0, far=FAR, cell=48.0, loose=None):
+        """loose: number of a thing that can fly away. Triangles: pos[n, 3, 3], uv[n, 3, 2], col[n, 3, 3] from 0 to 1"""
         pos = np.asarray(pos, np.float32).reshape(-1, 3, 3)
         if len(pos):
-            self.parts.append((tex, pos, np.asarray(uv, np.float32).reshape(-1, 3, 2), np.broadcast_to(np.asarray(col, np.float32), pos.shape), kind, alpha, near, far, cell))
+            self.parts.append((tex, pos, np.asarray(uv, np.float32).reshape(-1, 3, 2), np.broadcast_to(np.asarray(col, np.float32), pos.shape), kind, alpha, near, far, cell, loose))
 
     def _blocks(self):
         groups = {}
-        for tex, pos, uv, col, kind, alpha, near, far, cell in self.parts:
-            where = np.floor(pos[:, :, :2].mean(1) / cell).astype(int)
+        for tex, pos, uv, col, kind, alpha, near, far, cell, loose in self.parts:
+            where = np.floor(pos[:, :, :2].mean(1) / cell).astype(int) if loose is None else np.tile((loose, -9999), (len(pos), 1))
             for w in np.unique(where, axis=0):
                 m = (where == w).all(1)
                 groups.setdefault((near, far, cell, *w), []).append((tex, kind, alpha, pos[m], uv[m], col[m]))
@@ -54,7 +55,11 @@ class Track:
         for (near, far, cell, *_), some in groups.items():
             every = np.concatenate([s[3].reshape(-1, 3) for s in some])
             centre = (every.min(0) + every.max(0)) / 2
-            centre[:2] = (np.array(_[-2:]) + .5) * cell       # the same for every shape of this place, so one goes when the other comes
+            if _[1] == -9999:
+                thing = self.loose[_[0]]
+                thing[5:] = (thing[5] if thing[6] else len(blocks)), thing[6] + 1
+            else:
+                centre[:2] = (np.array(_[-2:]) + .5) * cell   # the same for every shape of this place, so one goes when the other comes
             scale = max(float(np.abs(every - centre).max()) / 32000, 1 / 1024)
             base, first = 0, nb
             for tex, kind, alpha in sorted({s[:3] for s in some}):
@@ -102,8 +107,8 @@ class Track:
         starts = np.concatenate(([0], np.cumsum(np.bincount(where, minlength=nx * ny)))).astype("<u4")
         parts = [table, blocks, batches, verts, index, self.hgt, *self.solid, np.asarray(self.ground, "<u2").tobytes(),
                  b"".join(struct.pack("<HHf", *x) for x in self.layers), rec.tobytes(), b"".join(struct.pack("<HH4f", x[0], 0, *x[1:]) for x in self.kinds), starts.tobytes(),
-                 b"".join(struct.pack("<7f2I", *f) for f in self.fluids), self.game, b""]
-        n = [len(self.pics), *counts, len(self.hgt), len(self.solid[0]), len(self.solid[1]), len(self.ground), len(self.layers), len(t), len(self.kinds), len(starts), len(self.fluids), len(self.game), 0]
+                 b"".join(struct.pack("<7f2I", *f) for f in self.fluids), self.game, b"".join(struct.pack("<5f2I", *x) for x in self.loose if x[6])]
+        n = [len(self.pics), *counts, len(self.hgt), len(self.solid[0]), len(self.solid[1]), len(self.ground), len(self.layers), len(t), len(self.kinds), len(starts), len(self.fluids), len(self.game), sum(x[6] > 0 for x in self.loose)]
         size, at, places = 352, 352, []
         for p in parts:
             places.append(at)

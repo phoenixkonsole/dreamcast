@@ -1,10 +1,16 @@
 /* Drawing for racing games: ground, blocks, plants, cars, water, writing. (c) 2026 Pascal Papara, GPL v3 */
 #ifndef RK_DRAW_H
 #define RK_DRAW_H
+#ifdef __DREAMCAST__
+#include <kos.h>
+#endif
 #include "rk_data.h"
 #include "rk_world.h"
 #ifdef __cplusplus
 extern "C" {
+#endif
+#ifndef __DREAMCAST__
+typedef struct { uint32_t cmd[8]; } pvr_poly_hdr_t;         /* tests on a PC draw nothing */
 #endif
 #define NSLOT 12
 #define PI 3.14159265f
@@ -22,6 +28,7 @@ int  draw_model(int slot, const uint8_t *f, int skin);    /* the file has to sta
 void draw_look(const float *from, const float *to, const float *up, float zoom);    /* zoom: 1 is 90 degrees from side to side */
 void draw_effects_reset(void);
 void draw_effects(const CarState *c, int slot, float dt);  /* dust, marks and so on; colours by surface: rk_dust */
+int  draw_loose(float dt);                                 /* what lies around and flies away; dt < 0: all of it back to its place. Gives how fast the car was that hit something, or 0 */
 extern uint32_t rk_dust[256];                              /* by surface as in the world: colour with alpha, 0: none */
 typedef struct { const CarState *car; int slot; float ghost; } Shown;               /* ghost: 0 solid .. 1 */
 extern Shown shown[NSLOT]; extern int nshown;

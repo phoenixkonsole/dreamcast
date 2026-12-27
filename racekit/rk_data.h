@@ -18,6 +18,8 @@ typedef struct { float x, y, z; uint16_t kind, size; } TreeRec;          /* size
 typedef struct { uint16_t tex, pad; float w, low, high, far; } TreeKind;
 typedef struct { float x, y, z, wx, wy, depth, yaw; uint32_t kind, colour; } FluidRec;   /* the middle of the surface; colour with alpha */
 
+typedef struct { float x, y, z, r, h; uint32_t block, n; } LooseRec;       /* K_MORE: things that fly away when a car comes: the middle, and the blocks that show it */
+
 /* cars, RKC1: head, then the meshes, then the pictures; the car looks along x, y is left, z up. The first picture is there once for each colour */
 typedef struct { int16_t p[3]; int8_t n[4]; int16_t uv[2]; } CarVert;    /* 4096 is one metre; uv: 1024 is once the picture; n[3]: how much it shines */
 typedef struct { uint32_t at; uint16_t nv, ni, pic, pad; } MeshRec;      /* corners, then rows of triangles like those of a track */

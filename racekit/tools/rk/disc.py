@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 from rdata import menus, sound  # noqa: E402
 
 RATE = 22050
-SKID, ROLL, WIND, WATER, HIT, CHECK, WRONG, LAP, BEST, BEEP, GO, MENU, BOOST, BACK = range(14)
+SKID, ROLL, WIND, WATER, HIT, CHECK, WRONG, LAP, BEST, BEEP, GO, MENU, BOOST, BACK, THING = range(15)
 
 
 def text(s, n):
@@ -83,7 +83,7 @@ def sounds(some: dict, rate=RATE) -> bytes:
 def own_sounds() -> dict:
     """those computed here, for what a game has none"""
     e = sound.effects()
-    return {SKID: e["SKID"], WIND: e["WIND"], HIT: e["CRASH"], BEEP: e["BEEP"], GO: e["GO"], MENU: e["MENU"], LAP: e["LAP"], BEST: e["COIN"], CHECK: e["MENU"], WRONG: e["RADIO"], BACK: e["THUD"]}
+    return {SKID: e["SKID"], WIND: e["WIND"], HIT: e["CRASH"], BEEP: e["BEEP"], GO: e["GO"], MENU: e["MENU"], LAP: e["LAP"], BEST: e["COIN"], CHECK: e["MENU"], WRONG: e["RADIO"], BACK: e["THUD"], THING: e["THUD"]}
 
 
 def picture(rgb, w=512, h=256) -> bytes:

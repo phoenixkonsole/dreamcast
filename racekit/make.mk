@@ -1,11 +1,11 @@
 # The part of the Makefile all racing games of racekit share. Set before: NAME (of the files), TITLE (of the disc), ID (folder in the creator), SRCS (C++ files of the game),
 # INC (their folders), DATA_DEP and MAKE_DATA (what makes $(B)/data/CATALOG.BIN)
 K    := ../racekit
-B    := ../build/$(ID)$(if $(TOUR),-tour$(TOUR)$(CAR)$(VIEW))
+B    := ../build/$(ID)$(if $(TOUR),-tour$(TOUR))
 D    ?= ../build/$(ID)/data
 COBJ := $(addprefix $(B)/,rk_world.o rk_draw.o rk_app.o)
 XOBJ := $(addprefix $(B)/,$(addsuffix .o,$(notdir $(SRCS))))
-TF   := $(if $(TOUR),-DRK_TOUR=$(TOUR)) $(if $(CAR),-DRK_TOUR_CAR=$(CAR)) $(if $(VIEW),-DRK_TOUR_VIEW=$(VIEW))
+TF   := $(if $(TOUR),-DRK_TOUR=$(TOUR))
 CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -Wno-format-truncation -Wno-stringop-overflow -MMD -MP -I$(K) $(TF)
 XF   := -O2 -ffast-math -fno-finite-math-only -fsingle-precision-constant -std=gnu++17 -w -MMD -MP -I$(K) $(INC)
 vpath %.cpp $(sort $(dir $(SRCS)))
@@ -27,7 +27,7 @@ $(D)/CATALOG.BIN: $(DATA_DEP) $(wildcard $(K)/tools/rk/*.py)
 
 $(B)/$(ID).cdi: $(B)/$(ID).elf $(K)/tools/make_disc.py $(D)/CATALOG.BIN
 	sh-elf-objcopy -O binary -R .stack $< $(B)/1ST_READ.BIN
-	python3 $(K)/tools/make_disc.py $(B)/1ST_READ.BIN $(D) $(B) $(ID) "$(TITLE)" "$(NAME)"
+	python3 $(K)/tools/make_disc.py $(B)/1ST_READ.BIN $(D) $(B) $(ID) "$(TITLE)" "$(NAME)" $(EXTRA)
 
 clean:
 	rm -rf $(B)

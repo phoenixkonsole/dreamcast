@@ -1,11 +1,17 @@
 /* Stunt Rally for the Dreamcast: the rules of a race, ghosts, and what the driving physics gives to the drawer.
    Rules and numbers from the original (GPL v3, CryHam): Update_Poses, car.cpp, SceneInit. (c) 2026 Pascal Papara, GPL v3 */
-#include <kos.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include "cardynamics.h"
 #include "sim.h"
 #include "rk_game.h"
 #include <cstring>
 #define HZ 120
+#ifdef __DREAMCAST__
+#define DISC "/cd/"
+#else
+#define DISC ""                                          /* tests: in the folder of the data */
+#endif
 static const Option options[] = {
     { { "Ghost", "Geist" }, 3, { { "Track", "Strecke" }, { "Own best", "Eigener" }, { "Off", "Aus" } }, 0 },
     { { "Handling", "Steuerung" }, 2, { { "Easy", "Leicht" }, { "Normal", "Normal" } }, 0 },
@@ -17,7 +23,7 @@ extern "C" { const GameInfo game_info = { "STUNT RALLY", "STUNTRAL.S", "STUNTRAL
 struct Extra { int32_t nchk, first, dir, closed; float box[3], length, wind, nline, tires, pad; char surf[8][20]; float dmg[4]; };      /* K_GAME of tools/srdata/track.py, then the places to pass and the middle of the road */
 struct Ghost { float t, p[3], q[4]; };
 static GAME game; static Scene scene; static FluidsXml fluid_kinds; static COLLISION_WORLD cw; static SETTINGS set; static CARDYNAMICS *car; static std::vector<Ghost> own, record, best; static const Ghost *ghost; static int nghost;
-static const Extra *ex; static const float (*chk)[4]; static const float (*mid)[3]; static float posL[3], rotL[4], pos0[3], rot0[4], dmgL, left_over, start_m[3][3], ghost_lap; static int next_chk, cur_chk, num_chk, in_wrong; static CarState state, spirit; static float spin[8], rec_t; static uint8_t *ghostfile; static int nwheel_ghost;
+static const Extra *ex; static const float (*chk)[4]; static const float (*mid)[3]; static float posL[3], rotL[4], pos0[3], rot0[4], dmgL, left_over, start_m[3][3], ghost_lap; static int put_back, next_chk, cur_chk, num_chk, in_wrong; static CarState state, spirit; static float spin[8], rec_t; static uint8_t *ghostfile; static int nwheel_ghost;
 static void rotate(const float *q, float m[3][3]) {      /* rows: where x, y, z of the car look */
     float x = q[0], y = q[1], z = q[2], w = q[3];
     m[0][0] = 1 - 2 * (y * y + z * z); m[0][1] = 2 * (x * y + w * z); m[0][2] = 2 * (x * z - w * y);
@@ -25,7 +31,7 @@ static void rotate(const float *q, float m[3][3]) {      /* rows: where x, y, z 
     m[2][0] = 2 * (x * z + w * y); m[2][1] = 2 * (y * z - w * x); m[2][2] = 1 - 2 * (x * x + y * y);
 }
 extern "C" int game_init(void) {
-    if (!game.LoadAll("/cd/")) return -1;
+    if (!game.LoadAll(DISC)) return -1;
     size_t n; FluidParams *f = (FluidParams *)rk_load("FLUIDS.BIN", &n, 1); if (!f) return -1;
     fluid_kinds.fls.assign(f, f + n / sizeof *f); free(f); set.dyn_iter = 8; return 0;
 }
@@ -58,7 +64,7 @@ extern "C" int game_load(const uint8_t *f, const char *carfile) {
     for (int i = 0; i < 8; i++) { auto it = game.surf_map.find(ex->surf[i]); int id = it == game.surf_map.end() ? 0 : it->second - 1; if (i < 4) scene.td.layerRoad.push_back({ 0, id }); else { scene.td.layersAll.push_back({ ex->dmg[i - 4], id }); scene.td.layers.push_back(i - 4); } }
     const FluidRec *r = (const FluidRec *)(f + trk->at[K_FLUID]); for (uint32_t i = 0; i < trk->n[K_FLUID]; i++, r++) scene.fluids.push_back({ { r->x, r->z, r->y }, { r->wx, r->depth, r->wy }, (int)(r->kind < fluid_kinds.fls.size() ? r->kind : 0), r->yaw });
     cw.w = &world; cw.scene = &scene; cw.surfaces = &game.surfaces; dust_colours(); const float *s = race.reverse ? trk->start2 : trk->start; memcpy(pos0, s, 12); memcpy(rot0, s + 4, 16);
-    set.game.boost_type = race.option[2] ? 0 : 2; set.game.damage_type = race.option[3] ? 1 : 0; car = new CARDYNAMICS; char b[40]; snprintf(b, sizeof b, "/cd/%s", carfile); if (!sim_car(*car, game, b, set, scene, fluid_kinds, cw, pos0, rot0)) return -1;
+    set.game.boost_type = race.option[2] ? 0 : 2; set.game.damage_type = race.option[3] ? 1 : 0; car = new CARDYNAMICS; char b[40]; snprintf(b, sizeof b, DISC "%s", carfile); if (!sim_car(*car, game, b, set, scene, fluid_kinds, cw, pos0, rot0)) return -1;
     car->boostFuelStart = clampf(ex->length / 1000 * set.game.boost_per_km, set.game.boost_min, set.game.boost_max); auto p = car->chassis->pos; for (int k = 0; k < 3; k++) pos0[k] = p[k];
     free(ghostfile); ghostfile = NULL; ghost = NULL; nghost = 0; best.clear(); size_t n; char g[16]; snprintf(g, sizeof g, "T%02d.GH%d", race.track, race.reverse); ghostfile = (uint8_t *)rk_load(g, &n, 0); if (ghostfile) { ghost = (const Ghost *)ghostfile; nghost = n / sizeof *ghost; }
     race.checks = ex->nchk; race.cars = 1; race.place = 1; game_start(); return 0;
@@ -71,9 +77,16 @@ extern "C" void game_start(void) {
     settle(pos0, rot0); keep_place(); rotate(rot0, start_m); car->boostFuel = race.option[2] ? 0 : car->boostFuelStart; car->fDamage = 0; dmgL = 0; checks_reset(); left_over = 0; own.clear(); record.clear(); rec_t = 0; ghost_lap = 0; memset(spin, 0, sizeof spin); memset(&state, 0, sizeof state);
     race.count = 3.5f; race.time = race.laptime = race.last = 0; race.best = 0; race.lap = 1; race.check = race.wrong = race.finished = race.events = race.points = 0; race.ahead = 1e9f; race.percent = 0; look_at_car(0); draw_effects_reset();
 }
+static std::vector<Ghost> way;
+extern "C" void game_show(float part) {
+    if (!car) return;
+    Drive d = {}; race.count = 0; game_pilot(&d); if (way.empty()) return;
+    const Ghost &g = way[(int)(part * (way.size() - 1))], &n = way[(int)(part * (way.size() - 1)) + 1]; float q[4]; memcpy(q, g.q, 16); if (nghost < 10) { float a = atan2f(n.p[1] - g.p[1], n.p[0] - g.p[0]) / 2; q[0] = q[1] = 0; q[2] = sinf(a); q[3] = cosf(a); }
+    settle(g.p, q); draw_effects_reset();
+}
 extern "C" void game_back(void) {
     if (!car || race.count > 0) return;
-    settle(posL, rotL); car->fDamage = dmgL; race.events |= EV_BACK; draw_effects_reset();
+    settle(posL, rotL); car->fDamage = dmgL; put_back = 1; draw_effects_reset();
 }
 static int find(const Ghost *g, int n, float t) { int a = 0, b = n - 1; while (b - a > 1) { int m = (a + b) / 2; if (g[m].t <= t) a = m; else b = m; } return a; }
 static float nearest_time(const Ghost *g, int n) {        /* when the ghost was here: how far we are behind it */
@@ -99,7 +112,7 @@ static void rules(float dt) {
     race.percent = n ? 100.f * num_chk / (n + 1) : 0;
 }
 extern "C" void game_step(float dt, const Drive *in) {
-    race.events = 0; if (!car) return;
+    race.events = put_back ? EV_BACK : 0; put_back = 0; if (!car) return;
     CARDYNAMICS &c = *car; int waits = race.count > 0; float was = race.count;
     if (waits) { race.count -= dt; if (race.count <= 0) race.events |= EV_GO; else if ((int)was != (int)race.count) race.events |= EV_COUNT; }
     left_over += dt; int steps = 0; const float h = 1.f / HZ; const int easy = !race.option[1]; float dmg0 = c.fDamage;
@@ -134,13 +147,24 @@ extern "C" int game_cars(Shown *out, int most) {
 }
 extern "C" void game_bar(char *o, int n) { *o = 0; if (race.option[3] && car) snprintf(o, n, "%d%%", (int)car->fDamage); }
 extern "C" int game_model(int, char *, int) { return -1; }
-/* follows the ghost of the track */
+/* how a good driver would do it: the way of the ghost of the track, or the middle of the road; for tests and shows */
+static float far2(const float *a, const float *b) { float s = 0; for (int k = 0; k < 3; k++) s += (a[k] - b[k]) * (a[k] - b[k]); return s; }
+float pilot_off;                                          /* how far it is from its way, for the tests */
 extern "C" void game_pilot(Drive *d) {
-    if (!car || !ghost || nghost < 10 || race.count > 0) return;
-    static int at; if (race.laptime < .3f) at = 0;
-    float b0 = 1e18f; int b = at; for (int i = at; i < nghost && i < at + 60; i++) { float s = 0; for (int k = 0; k < 3; k++) s += (ghost[i].p[k] - state.pos[k]) * (ghost[i].p[k] - state.pos[k]); if (s < b0) { b0 = s; b = i; } }
-    at = b; int j = b; float look = 6 + state.speed * .45f, run = 0; while (j + 1 < nghost && run < look) { float s = 0; for (int k = 0; k < 3; k++) s += (ghost[j + 1].p[k] - ghost[j].p[k]) * (ghost[j + 1].p[k] - ghost[j].p[k]); run += sqrtf(s); j++; }
-    int n = b + 2 < nghost ? b + 2 : nghost - 1; float v[3], f = 0, l = 0, want = 0; for (int k = 0; k < 3; k++) { v[k] = ghost[j].p[k] - state.pos[k]; f += v[k] * state.m[0][k]; l += v[k] * state.m[1][k]; want += (ghost[n].p[k] - ghost[b].p[k]) * (ghost[n].p[k] - ghost[b].p[k]); }
-    want = n > b ? sqrtf(want) / (ghost[n].t - ghost[b].t) : 20; d->steer = clampf(-atan2f(l, f) * 2.2f, -1, 1); float e = want * .96f - state.speed; d->gas = clampf(e * .5f + .3f, 0, 1); d->brake = clampf(-e * .15f - .2f, 0, 1); if (j + 1 >= nghost) { d->gas = .6f; d->brake = 0; }
-    static float stuck, last_; float t = race.time; if (t < last_) stuck = 0; stuck = state.speed < 1.5f ? stuck + (t - last_) : 0; last_ = t; if (stuck > 3) { game_back(); stuck = 0; at = 0; }
+    if (!car || race.count > 0 || race.finished) return;
+    static const Ghost *of; static const void *with; static int at, top; static float since, was, careful = 1;
+    if (with != (const void *)mid || of != ghost) {
+        with = mid; of = ghost; at = top = 0; if (nghost > 9) way.assign(ghost, ghost + nghost);
+        else { way.clear(); int n = (int)ex->nline, from = 0; for (int i = 1; i < n; i++) if (far2(mid[i], pos0) < far2(mid[from], pos0)) from = i; float t = 0; int up = 1; { const float *a = mid[from], *b = mid[(from + 3) % n]; if ((b[0] - a[0]) * start_m[0][0] + (b[1] - a[1]) * start_m[0][1] + (b[2] - a[2]) * start_m[0][2] < 0) up = -1; }
+            for (int i = 0; i < n; i++) for (int q = 0; q < 4; q++) { Ghost g = {}; const float *a = mid[((from + i * up) % n + n) % n], *b = mid[((from + (i + 1) * up) % n + n) % n]; for (int k = 0; k < 3; k++) g.p[k] = a[k] + (b[k] - a[k]) * q / 4; if (way.size()) t += sqrtf(far2(g.p, way.back().p)) / 25; g.t = t; if (way.empty() || g.t > way.back().t + .02f) way.push_back(g); } }
+    }
+    const Ghost *g = way.data(); const int n = way.size(); if (n < 10) return;
+    if (race.laptime < .3f) at = top = 0, since = race.time, careful = .96f;
+    if (race.time < was) since = race.time;
+    was = race.time; int b = at; float b0 = 1e18f; for (int i = at > 5 ? at - 5 : 0; i < n && i < at + 25; i++) { float s = far2(g[i].p, state.pos); if (s < b0) { b0 = s; b = i; } }
+    pilot_off = sqrtf(b0); at = b; if (at > top) { top = at; since = race.time; }
+    if (race.time - since > 5 && at < n - 4) { careful = careful > .7f ? careful - .1f : 1.05f; game_back(); since = race.time; b0 = 1e18f; for (int i = 0; i <= top; i++) { float s = far2(g[i].p, posL); if (s < b0) { b0 = s; at = i; } } top = at; return; }
+    float run = 0, want = 90, look = 5 + state.speed * .4f; int j = b; for (int i = b; i + 1 < n && run < 90; i++) { float w = sqrtf(far2(g[i + 1].p, g[i].p)), v = w / fmaxf(g[i + 1].t - g[i].t, .01f); if (v < 6) v = 6; want = fminf(want, sqrtf(v * v * careful * careful + 2 * 4.5f * run)); run += w; if (run < look) j = i + 1; }
+    float f = 0, l = 0; for (int k = 0; k < 3; k++) { float v = g[j].p[k] - state.pos[k]; f += v * state.m[0][k]; l += v * state.m[1][k]; }
+    float e = want - state.speed; d->steer = clampf(-atan2f(l, f) * 2.0f, -1, 1); d->gas = clampf(e * .5f + .35f, 0, 1); d->brake = clampf(-e * .15f - .2f, 0, 1); d->boost = e > 12 && fabsf(d->steer) < .3f; if (j + 1 >= n) { d->gas = .6f; d->brake = 0; }
 }

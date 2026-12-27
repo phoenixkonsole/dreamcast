@@ -68,7 +68,7 @@ static void *vmu_write(void *arg) {
 static void autosave(void) { static Save s; if (!dirty || saving) return; dirty = 0; saving = 1; s = opt; if (!thd_create(1, vmu_write, &s)) saving = 0; }
 
 /* --------------------------------------------------------------- sound: SOUNDS.BIN and Cnn.SND, RKS1: how many, then number, place, bytes, rate */
-enum { S_SKID, S_ROLL, S_WIND, S_WATER, S_HIT, S_CHECK, S_WRONG, S_LAP, S_BEST, S_BEEP, S_GO, S_MENU, S_BOOST, S_BACK, NSND };
+enum { S_SKID, S_ROLL, S_WIND, S_WATER, S_HIT, S_CHECK, S_WRONG, S_LAP, S_BEST, S_BEEP, S_GO, S_MENU, S_BOOST, S_BACK, S_THING, NSND };
 static sfxhnd_t snd[NSND], motor; static int rate_of[NSND], motor_rate; static float motor_base = 3500;
 typedef struct { int ch, rate, last; } Loop; static Loop l_motor = { .ch = -1 }, l_skid = { .ch = -1 }, l_roll = { .ch = -1 }, l_wind = { .ch = -1 }, l_water = { .ch = -1 }, l_boost = { .ch = -1 }, l_other = { .ch = -1 };
 static snd_stream_hnd_t stream = SND_STREAM_INVALID; static uint8_t *songfile; static const uint8_t *song; static uint32_t songbytes, songat; static int songvol = -1, song_now = -1;
@@ -192,7 +192,7 @@ static void menu_overlay(void) {
     switch (state) {
     case ST_TITLE: center(320, 60, 2.0f, WHITE, game_info.title); center(320, 132, .8f, game_info.colour, w_(game_info.sub)); if (fmodf(blink, 1) < .65f) center(320, 380, .8f, GOLD, W("Press Start", "Start drücken")); hint(w_(game_info.story)); break;
     case ST_MENU: { bar_title(game_info.title); const char *m[] = { W("Race", "Rennen"), W("Cup", "Pokal"), W("Car", "Auto"), W("Settings", "Einstellungen"), W("About", "Über das Spiel") }; for (int i = 0; i < 5; i++) item(110 + i * 44, sel == i, m[i], i == 2 ? c->name : i == 0 ? e->name : NULL); hint(W("A: choose", "A: wählen")); break; }
-    case ST_CAR: bar_title(W("Choose your car", "Auto wählen")); center(320, 78, .95f, GOLD, c->name); snprintf(b, sizeof b, "%d kg", (int)c->mass); gauge(32, 350, 130, W("Weight", "Gewicht"), b, c->mass / 5000); snprintf(b, sizeof b, "%d %s", (int)c->power, W("hp", "PS")); gauge(180, 350, 130, W("Power", "Leistung"), b, c->power / 1000); snprintf(b, sizeof b, "%d km/h", (int)c->top); gauge(328, 350, 130, W("Top speed", "Spitze"), b, c->top / 360); snprintf(b, sizeof b, "%.1f s", (double)c->accel); gauge(476, 350, 130, "0-100", b, 2 / fmaxf(c->accel, .1f)); wrapped(32, 398, 576, .5f, GREY, c->text[opt.lang]); hint(W("Left, right: car   Up, down: colour   A: take it   B: back", "Links, rechts: Auto   Hoch, runter: Farbe   A: nehmen   B: zurück")); break;
+    case ST_CAR: bar_title(W("Choose your car", "Auto wählen")); center(320, 78, .95f, GOLD, c->name); snprintf(b, sizeof b, "%d kg", (int)c->mass); gauge(32, 350, 130, W("Weight", "Gewicht"), b, c->mass / 5000); snprintf(b, sizeof b, "%d %s", (int)c->power, W("hp", "PS")); gauge(180, 350, 130, W("Power", "Leistung"), b, c->power / 1000); snprintf(b, sizeof b, "%d km/h", (int)c->top); gauge(328, 350, 130, W("Top", "Spitze"), b, c->top / 360); snprintf(b, sizeof b, "%.1f s", (double)c->accel); gauge(476, 350, 130, "0-100", b, 2 / fmaxf(c->accel, .1f)); wrapped(32, 398, 576, .5f, GREY, c->text[opt.lang]); hint(W("Left, right: car   Up, down: colour   A: take it   B: back", "Links, rechts: Auto   Hoch, runter: Farbe   A: nehmen   B: zurück")); break;
     case ST_TRACK: {
         bar_title(W("Choose a track", "Strecke wählen")); picture(&shot, 40, 86, 600, 366, WHITE); box(40, 316, 600, 366, 0, 0xd0000000); text(54, 330, .85f, WHITE, "%s", e->name); snprintf(b, sizeof b, "%.2f km", (double)(e->length / 1000)); text(588 - text_width(.65f, b), 336, .65f, GOLD, "%s", b); wrapped(42, 374, 556, .5f, GREY, e->text[opt.lang]);
         float *l = best_of(opt.track, 0, 0); if (l && *l > 0) { clock_text(t, *l); snprintf(b, sizeof b, "%s %s", W("Best lap", "Beste Runde"), t); text(54, 94, .55f, GOLD, "%s", b); } snprintf(b, sizeof b, "%d / %d", opt.track + 1, (int)cat->ntrack); text(588 - text_width(.55f, b), 94, .55f, WHITE, "%s", b); hint(W("Left, right: track   A: go on   B: back", "Links, rechts: Strecke   A: weiter   B: zurück")); break; }
@@ -212,7 +212,7 @@ static void hud(void) {
     snprintf(b, sizeof b, "%s %d/%d", W("Lap", "Runde"), race.lap, race.laps); text(616 - text_width(.7f, b), 16, .7f, WHITE, "%s", b); if (race.checks) { snprintf(b, sizeof b, "%d/%d", race.check, race.checks); text(616 - text_width(.55f, b), 46, .55f, GREY, "%s", b); } if (race.cars > 1) { snprintf(b, sizeof b, "%s %d/%d", W("Place", "Platz"), race.place, race.cars); text(616 - text_width(.7f, b), 70, .7f, GOLD, "%s", b); }
     if (trk) { const float s = 116, x = 24, y = 340, k = s / trk->mapsize; picture(draw_map(), x, y, x + s, y + s, 0xd0ffffff); for (int i = nshown - 1; i >= 0; i--) dot(x + s / 2 + (shown[i].car->pos[0] - trk->mapx) * k, y + s / 2 - (shown[i].car->pos[1] - trk->mapy) * k, i ? 3.5f : 5, shown[i].ghost > 0 ? 0xffb0d8ff : i ? GOLD : 0xffff4030); if (gate.on) dot(x + s / 2 + (gate.pos[0] - trk->mapx) * k, y + s / 2 - (gate.pos[1] - trk->mapy) * k, 3, 0xff40c0ff); }
     float v = c->speed * (opt.miles ? 2.237f : 3.6f), x = 552, y = 412; for (int i = 0; i < 22; i++) { float a = 2.36f + i * .1955f, on = c->rpm * 22 > i; uint32_t q = i > 18 ? 0xffff4030 : i > 15 ? GOLD : WHITE; line(x + cosf(a) * 50, y + sinf(a) * 50, x + cosf(a) * 60, y + sinf(a) * 60, 5, on ? q : 0x70404850); }
-    snprintf(b, sizeof b, "%d", (int)v); center(x, y - 26, 1.1f, WHITE, b); center(x, y + 12, .42f, GREY, opt.miles ? "mph" : "km/h"); if (c->turns > 1) { snprintf(b, sizeof b, "%s", c->gear < 0 ? "R" : c->gear == 0 ? "N" : ""); if (c->gear > 0) snprintf(b, sizeof b, "%d", c->gear); center(x, y + 30, .7f, GOLD, b); }
+    snprintf(b, sizeof b, "%d", (int)v); center(x, y - 30, 1.1f, WHITE, b); center(x, y + 8, .42f, GREY, opt.miles ? "mph" : "km/h"); if (c->turns > 1) { snprintf(b, sizeof b, "%s", race.count > 0 ? "N" : c->gear < 0 ? "R" : c->gear == 0 ? "N" : ""); if (c->gear > 0 && race.count <= 0) snprintf(b, sizeof b, "%d", c->gear); center(x, y + 24, .62f, GOLD, b); }
     if (c->boost > 0) { box(462, 462, 616, 468, 0x80202830, 0x80202830); box(462, 462, 462 + 154 * clampf(c->boost, 0, 1), 468, 0xff50a0ff, 0xff50a0ff); } game_bar(b, sizeof b); if (*b) text(470, 330, .55f, GREY, "%s", b);
     if (race.count > 0 && race.count <= 3) { snprintf(b, sizeof b, "%d", (int)race.count + 1); center(320, 130, 2.6f, GOLD, b); } else if (note_t > 0) center(320, 120, 1.1f, note_c, note);
     if (wrong_t > 0 && fmodf(blink * 2, 1) < .6f) center(320, 180, .9f, 0xffff5040, W("Wrong place", "Falsche Stelle"));
@@ -230,7 +230,7 @@ static int begin(int t) {
     race.track = t; race.car = opt.car; race.reverse = cup_on >= 0 ? 0 : opt.reverse && tracks[t].flags & 1; race.laps = cup_on >= 0 ? tracks[t].length > 2600 ? 1 : 2 : opt.laps; for (int i = 0; i < 8; i++) race.option[i] = opt.option[i];
     if (!use_car(opt.car, opt.skin) || !use_track(t)) return 0;
     char b[16]; snprintf(b, sizeof b, "C%02d.PHY", opt.car); int r = game_load(trackfile, b); if (r) { printf("RK game refused: %d\n", r); return 0; }
-    use_others(); state = ST_RACE; eye_new = 1; new_best = 0; note_t = 0; wrong_t = 0; if (cat->nsong) music_play(t % cat->nsong); struct mallinfo m = mallinfo(); printf("RK race: %s, memory used %d KB, texture memory free %d KB\n", tracks[t].name, (int)m.uordblks / 1024, (int)pvr_mem_available() / 1024); return 1;
+    use_others(); state = ST_RACE; draw_loose(-1); eye_new = 1; new_best = 0; note_t = 0; wrong_t = 0; if (cat->nsong) music_play(t % cat->nsong); struct mallinfo m = mallinfo(); printf("RK race: %s, memory used %d KB, texture memory free %d KB\n", tracks[t].name, (int)m.uordblks / 1024, (int)pvr_mem_available() / 1024); return 1;
 }
 static void leave(void) { cup_on = -1; nshown = 0; state = ST_MENU; sel = 0; gate.on = 0; turntable = 0; }
 static int step_menu(int n) { if (in.up) sel = (sel + n - 1) % n; if (in.down) sel = (sel + 1) % n; if (in.up || in.down) play(S_MENU, 110); return in.right - in.left; }
@@ -251,11 +251,11 @@ static void menus(void) {
 }
 static void paused(void) {
     step_menu(4); if (in.b || in.start || (in.a && sel == 0)) { state = ST_RACE; return; }
-    if (in.a) { if (sel == 1) { game_back(); eye_new = 1; state = ST_RACE; } else if (sel == 2) { game_start(); eye_new = 1; new_best = 0; state = ST_RACE; } else leave(); }
+    if (in.a) { if (sel == 1) { game_back(); eye_new = 1; state = ST_RACE; } else if (sel == 2) { game_start(); draw_loose(-1); eye_new = 1; new_best = 0; state = ST_RACE; } else leave(); }
 }
 static void result(void) {
     if (!in.a && !in.start && !in.b) return;
-    if (cup_on < 0) { if (in.b) leave(); else { game_start(); eye_new = 1; new_best = 0; state = ST_RACE; } return; }
+    if (cup_on < 0) { if (in.b) leave(); else { game_start(); draw_loose(-1); eye_new = 1; new_best = 0; state = ST_RACE; } return; }
     const CupEntry *q = &cups[cup_on]; if (++cup_at < (int)q->n) { if (!begin(q->track[cup_at])) leave(); return; }
     int most = q->n * 10, m = cup_points >= most * .9f ? 3 : cup_points >= most * .7f ? 2 : cup_points >= most * .5f ? 1 : 0; if (m > opt.medal[cup_on & 15]) opt.medal[cup_on & 15] = m;
     dirty = 1; nshown = 0; gate.on = 0; state = ST_CUPEND;
@@ -298,6 +298,7 @@ int main(void) {
         const int racing = state == ST_RACE || state == ST_PAUSE || state == ST_RESULT; uint64_t t1 = timer_us_gettime64();
         if (racing) {
             nshown = game_cars(shown, NSLOT); if (nshown) eye(shown[0].car, state == ST_PAUSE ? 0 : dt, in.look);
+            if (state != ST_PAUSE) { int hit = draw_loose(dt); if (hit) play(S_THING, 60 + (hit * 4 > 140 ? 140 : hit * 4)); }
             if (state != ST_PAUSE) for (int i = 0; i < nshown; i++) if (shown[i].ghost <= 0) draw_effects(shown[i].car, i, dt);
             if (nshown && opt.view >= 2 && !in.look) { shown[0].ghost = 0; }
             memcpy(gate.pos, race.gate, 12); gate.r = clampf(race.gate[3], 3, 14); gate.on = race.gate[3] > 0 && !race.finished;
@@ -305,7 +306,7 @@ int main(void) {
         } else {
             const CarHead *h = model[0]; turntable += dt * .5f; nshown = 0; gate.on = 0; if (h && (state == ST_CAR || state == ST_MENU || state == ST_TITLE)) {
                 dummy.nwheel = h->nwheel; for (int i = 0; i < 8; i++) memcpy(dummy.wheel[i].pos, h->wheel[i], 12);
-                shown[0] = (Shown){ &dummy, 0, 0 }; nshown = 1; float r = h->r * 2.15f, side = state == ST_MENU ? .55f : 0, f[3] = { cosf(turntable) * r, sinf(turntable) * r, h->r * .55f }, to[3] = { -sinf(turntable) * -side * h->r, cosf(turntable) * -side * h->r, state == ST_CAR ? -.1f : .15f * h->r }, up[3] = { 0, 0, 1 }; draw_look(f, to, up, 1.15f); }
+                shown[0] = (Shown){ &dummy, 0, 0 }; nshown = 1; float r = fmaxf(h->r, 1.7f) * 2.3f, side = state == ST_MENU ? .55f : 0, f[3] = { cosf(turntable) * r, sinf(turntable) * r, h->r * .55f }, to[3] = { -sinf(turntable) * -side * h->r, cosf(turntable) * -side * h->r, state == ST_CAR ? -.3f * h->r : .0f }, up[3] = { 0, 0, 1 }; draw_look(f, to, up, 1.15f); }
             sound_frame(NULL, 0, 0); autosave();
         }
         draw_frame(racing ? race_overlay : menu_overlay, state == ST_PAUSE ? 0 : dt, racing);
