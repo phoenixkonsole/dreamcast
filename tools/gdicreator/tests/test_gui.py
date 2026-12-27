@@ -67,6 +67,18 @@ def test_every_page_in_every_language(app):
         app.show(None)
 
 
+def test_width_of_a_page_does_not_depend_on_its_height(app):
+    """else the cards are laid out again and again, on a Mac for ever"""
+    app.update()
+    page = app.page
+    before = page.canvas.winfo_width()
+    assert before < page.winfo_width() and page.canvas.yview() != (0.0, 1.0)
+    for child in page.inner.winfo_children()[1:]:
+        child.pack_forget()
+    app.update()
+    assert page.canvas.yview() == (0.0, 1.0) and page.canvas.winfo_width() == before
+
+
 def test_support_opens_the_page_in_the_browser(app, monkeypatch):
     from creator import gui
     opened = []
