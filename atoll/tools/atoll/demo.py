@@ -344,7 +344,7 @@ class Demo:
                     else:
                         self.thing("point", q, None, 0, (), key)
                 else:
-                    self.thing("prop", q, self.shapes.add(path, (e.get("Material") or "").replace("\\", "/").lower(), most=2600 if "cine" in e.get("Layer", "").lower() and "vehicles" in path else None), 1 - hidden, (), key)
+                    self.thing("prop", q, self.shapes.add(path, (e.get("Material") or "").replace("\\", "/").lower(), most=(2600 if "vehicles" in path else 1200) if "cine" in e.get("Layer", "").lower() else None), 1 - hidden, (), key)
             elif what in ("Chickens", "Birds", "Crabs", "Turtles", "Fish", "Plover") and path.endswith((".cgf", ".chr")):
                 self.thing("animal", q, self.shapes.add(path, most=40, far=12), 1, [_num(p, "count", 4), {"Birds": 1, "Plover": 1, "Fish": 2}.get(what, 0)], key)
         self.still_ids = {}

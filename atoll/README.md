@@ -4,7 +4,8 @@ Ein eigener Insel-Shooter für die Dreamcast: Außer Kontrolle geratene Wartungs
 Engine, Regeln, Insel, Maschinen, Bilder und Klänge stammen aus diesem Projekt. Texte auf Deutsch und Englisch.
 
 Hast du **Crysis (2007)** oder die Demo für den PC, übernimmt der Importer daraus die **Geländeform und den Wasserstand** der Level.
-Auf Wunsch liest er auch **Modelle, Waffenwerte, Skripte und Logik-Graphen**. Damit spielst du weiter Atoll Nord, nicht Crysis.
+Auf Wunsch liest er auch **Modelle, Waffenwerte, Skripte und Logik-Graphen** für Atoll Nord.
+Aus der **Demo** übernimmt er außerdem die **ganze Mission**: Mit `DEMO=1` steht sie als eigener Punkt im Menü, siehe [Demo-Modus](#demo-modus).
 
 ## Warum das kein Port von Crysis ist
 
@@ -15,7 +16,7 @@ Ausgangspunkt war [crymp-client](https://github.com/ccomrade/crymp-client). Der 
 - Das Repository nennt für seinen aus dem Crysis-SDK abgeleiteten Code keine freie Lizenz. Hier ist deshalb keine Zeile davon enthalten.
 - Crysis setzt 1 GB Arbeitsspeicher und Shader voraus, die Dreamcast hat 16 MB und keine Shader.
 
-Figuren mit Skelett, Fahrzeuge, KI, Handlung, Musik und Mehrspielermodus von Crysis fehlen, und das bleibt so.
+Der Demo-Modus ist deshalb ein Nachbau: eigener Renderer, eigene Regeln und eine eigene KI, gefüttert mit den Daten deiner Kopie.
 
 ## Disc bauen
 
@@ -25,6 +26,7 @@ Mit KallistiOS (`scripts/setup-toolchain.sh`), Python 3, NumPy, Pillow und der S
 make -C atoll                                   # build/atoll/atoll.cdi und gdi/, nur die eigene Insel
 make -C atoll GAME="/pfad/zu/Crysis SP Demo"    # dazu das Gelände deiner Level
 make -C atoll GAME="…" ONLY=island              # nur ein Level
+make -C atoll GAME="/pfad/zur/Demo" DEMO=1      # dazu die Mission der Demo, dauert etwa zwei Minuten
 make -C atoll test                              # Importer und Spielregeln auf dem PC
 ```
 
@@ -35,6 +37,39 @@ python3 atoll/tools/inspect_.py "/pfad/zum/Spiel"   # wie viel davon die Leser v
 
 `GAME` ist der Ordner des **installierten** Spiels oder eine `level.pak`. Auf eine Disc passen neun Inseln.
 **Discs mit fremden Inhalten sind nur für dich**, gib sie nicht weiter. Im Image Creator gibt es das Spiel noch nicht.
+
+Für die Stimmen im Demo-Modus braucht der PC `ffmpeg`. Ohne läuft die Mission nur mit Untertiteln.
+
+## Demo-Modus
+
+Auf der Disc liegt die Mission der Einzelspieler-Demo, umgerechnet für die Dreamcast. Im Menü heißt sie „Mission der Demo“.
+
+| | Was aus deiner Demo kommt | Was vereinfacht ist |
+|---|---|---|
+| Land | Der gespielte Teil der Insel, 2,56 × 2,56 km mit einer Höhe alle 4 m, die Bodenfarben mit 1 m je Punkt | Weiter weg grober, Höhlen nur als Modelle |
+| Kulisse | 605 Modelle und rund 450 Texturen an rund 4500 Stellen: Felsen, Hütten, Lager, Kommandoposten, Schiffe, Fahrzeuge | Je Modell höchstens einige hundert Dreiecke, Texturen mit 64 oder 128 Punkten Kantenlänge, kein Bump-Mapping, keine Schatten |
+| Dschungel | Alle Pflanzenarten an ihren Plätzen; Explosionen reißen sie weg | Entfernte Pflanzen sind Bilder, Gras und Farne werden mit dem Abstand dünner |
+| Figuren | Koreaner und das eigene Team mit Skelett und den Bewegungen des Spiels | 17 Knochen, zwei je Punkt, keine Mimik |
+| Mission | Der Graph der Mission mit Zielen, Auslösern, Gesprächen, Hinweisen und Speicherpunkten | Knoten für Bildeffekte, Musik und Radar tun nichts |
+| Filme | Vorspann, Flug in der C-17, Fallschirmsprung und die Szenen im Spiel, mit Kamera, Darstellern, englischen Stimmen und Untertiteln | Bewegungen mit 6 Bildern je Sekunde gespeichert und dazwischen berechnet |
+| Regeln | Nanosuit mit vier Betriebsarten, vier Waffen mit ihren Werten, Granaten, Nahkampf, Fahrzeuge und Boote, zerstörbare Dinge | Physik nur für lose Gegenstände, keine Zusatzteile für Waffen, keine Nachtsicht, kein Fernglas |
+| Gegner | Plätze, Gruppen, Wege und Werte | **Eigene KI:** hören, sehen, suchen, Deckung nehmen, Granaten werfen, Verstärkung. Sie verhalten sich ähnlich, nicht gleich |
+| Klang | Die Stimmen | Schüsse, Schritte und Meer kommen aus Atoll Nord, Musik fehlt |
+
+Eine andere Mission oder ein anderes Spiel ist nicht vorgesehen: `DEMO=1` ist auf den Level `island` der Demo zugeschnitten und nur damit getestet.
+
+| Steuerung im Demo-Modus | |
+|---|---|
+| Stick; Y, A, X, B | umsehen; gehen |
+| R | schießen, nah am Gegner zuschlagen |
+| L | beim Vorwärtsgehen rennen, im Stehen zielen |
+| Steuerkreuz hoch | springen |
+| Steuerkreuz runter | ducken; halten: hinlegen |
+| Steuerkreuz links | benutzen, einsteigen, nehmen, sonst laden; halten: nächste Waffe |
+| Steuerkreuz rechts | Granate; halten und A, B, X oder Y: Panzerung, Stärke, Tarnung, Tempo |
+| Start | Pause mit Aufträgen; im Film: weiter (auch A) |
+
+Nach dem Tod geht es am letzten Speicherpunkt weiter. Beim Ausschalten geht der Stand verloren.
 
 ## Welche Versionen der Importer liest
 
@@ -64,13 +99,13 @@ Aus einem anderen Spiel kommt nur auf die Disc, was du beim Bauen auswählst.
 Was das **nicht** heißt:
 
 - **Skripte:** „Laden“ bedeutet, dass die Datei durchläuft und ihre Tabellen anlegt. KI, Physik, Partikel und Oberfläche der CryEngine gibt es
-  hier nicht; solche Aufrufe tun nichts. Ein Gegner von Crysis verhält sich also nicht wie dort. Alle Skripte zusammen passen nicht in den Speicher.
-- **Logik:** Unbekannte Knoten (vor allem KI und Auslöser im Gelände) bleiben still, und was dahinter hängt, passiert nicht.
-  Die Missionen von Crysis laufen deshalb nicht. `LOGIC` ersetzt den eigenen Graphen, die Masten bleiben das Ziel.
+  hier nicht; solche Aufrufe tun nichts. Alle Skripte zusammen passen nicht in den Speicher. Der Demo-Modus kommt ohne die Skripte aus.
+- **Logik:** Unbekannte Knoten bleiben still, und was dahinter hängt, passiert nicht. `LOGIC` ersetzt den eigenen Graphen, die Masten
+  bleiben das Ziel. Für die Mission der Demo gibt es einen zweiten, größeren Interpreter (`src/story.c`).
 - **Waffen:** Die Werte gelten unverändert. Viele machen die Maschinen von Atoll Nord mit einem Treffer kaputt.
-- Figuren (`.chr`) und Animationen liest der Importer nicht.
+- Figuren (`.chr`) und Animationen (`.dba`, `.caf`) liest der Importer nur für den Demo-Modus.
 
-## Steuerung
+## Steuerung in Atoll Nord
 
 | | |
 |---|---|
@@ -88,9 +123,13 @@ Was das **nicht** heißt:
 ## Stand
 
 - Läuft im Emulator Flycast, meist mit 60 Bildern je Sekunde, auch mit dem Gelände der Demo. Flycast misst die Zeit nicht genau wie die Konsole.
-- **Auf einer echten Dreamcast noch nicht getestet**, der Klang wurde nicht angehört.
-- Ein Testläufer gewinnt das Spiel auf allen drei Inseln (`tests/sim.c`); die Interpreter prüft `tests/logic.c`, auch mit beschädigten Dateien.
-- Es fehlen Spielstände, Vibration und ein Mehrspielermodus.
+- Der Demo-Modus läuft in Flycast mit 30 bis 60 Bildern je Sekunde. Auf der Konsole ist mit weniger zu rechnen.
+- Ein unverwundbarer Testläufer hat die Mission auf dem PC zu Fuß von der Landung bis zum Ende geschafft, in knapp 14 Minuten.
+  Mit dem Controller durchgespielt hat sie noch niemand, der Schwierigkeitsgrad ist also nicht abgestimmt.
+- **Auf einer echten Dreamcast noch nicht getestet**, der Klang wurde nicht angehört, auch die Stimmen nicht.
+- Ein Testläufer gewinnt das Spiel auf allen drei Inseln (`tests/sim.c`); die Interpreter prüft `tests/logic.c`,
+  den Demo-Modus `tests/demo.c` mit einer kleinen eigenen Mission, beide auch mit beschädigten Dateien.
+- Es fehlen Spielstände auf der VMU, Vibration und ein Mehrspielermodus.
 
 ## Aufbau
 
@@ -99,8 +138,10 @@ Was das **nicht** heißt:
 | `src/game.c` | Regeln, Bewegung, Maschinen; läuft auch auf dem PC |
 | `src/render.c` | Gelände, Meer, Pflanzen, Maschinen, Schrift |
 | `src/flow.c`, `src/script.c` | Logik-Graphen, Lua |
+| `src/demo.c`, `src/story.c` | Demo-Modus: Welt, Leute, Regeln; Graph der Mission. Laufen auch auf dem PC |
+| `src/stage.c`, `src/mission.c` | Demo-Modus: Bild; Dateien, Controller, Anzeigen, Stimmen |
 | `content` | eigene Werkzeuge, Skript, Missionsgraph und das, was fremde Skripte vorfinden (`compat.lua`) |
 | `src/main.c` | Menü, Anzeigen, Klang, Controller |
-| `tools/atoll` | Importer (`cry`), Inseln (`world`), Bilder (`art`), Klänge (`sounds`), Modelle (`cgf`), Waffen (`tools_`), Logik (`flow`), Auswahl (`content`) |
+| `tools/atoll` | Importer (`cry`), Inseln (`world`), Bilder (`art`), Klänge (`sounds`), Modelle (`cgf`), Waffen (`tools_`), Logik (`flow`), Auswahl (`content`); für den Demo-Modus Zusammenbau (`demo`, `stage`), Graph (`story`), Modelle und Texturen (`shapes`, `small`), Figuren (`figure`, `bodies`) |
 
 GPL v3. Schrift: DejaVu Sans. Lua 5.1.5, © 1994–2012 Lua.org, PUC-Rio, MIT-Lizenz; `make` lädt es von lua.org und prüft die Prüfsumme.
