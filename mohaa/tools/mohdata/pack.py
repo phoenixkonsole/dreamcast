@@ -8,6 +8,7 @@ import re
 import struct
 import zipfile
 
+from .paths import unpacked
 from .convert import joined, lumps as lumps_of
 from .pk3 import clean
 from .sounds import for_map
@@ -151,7 +152,9 @@ def build(files, names, log, target, progress=lambda done, total: None, unused=l
                 print(f'{path}: {len(files.read(path))} -> {len(data)} bytes')
             elif path.endswith(TEXTS) or path in [f'maps/{name}.pth' for name in names] or (path.endswith('.tga') and path.startswith(MASKS)):
                 data = files.read(path)
-                if path.startswith('ubersound/'):
+                if path.endswith('.pth'):
+                    data = unpacked(data)
+                elif path.startswith('ubersound/'):
                     data = sound_names(data, files, words, names)
                 elif path.endswith(('.scr', '.tik')):
                     before += len(data)

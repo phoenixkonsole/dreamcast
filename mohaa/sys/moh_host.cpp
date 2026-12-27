@@ -2,6 +2,7 @@
 //   mohgame FRAMES [+set name value ...] +map m3l3
 // MOH_PLAYERS=2: so many players against each other (g_gametype above 0, sv_maxclients 2).
 // MOH_ARMS=1: they take every weapon in turns, to load all of them once.
+// MOH_SAVE=100: saves at this frame, into the file MOH_SAVED when that is set. MOH_LOAD=200: loads at this frame.
 // MOH_SIDE=allies: all of them on this side, for data without figures of the other one.
 #include <initializer_list>
 #include "../../engine/mohaa/code/qcommon/q_shared.h"
@@ -10,6 +11,7 @@
 #include "moh_game.h"
 #include "moh_play.h"
 #include "moh_walk.h"
+#include "moh_save.h"
 #include "../../engine/mohaa/code/tiki/tiki_shared.h"
 #include "../../engine/mohaa/code/tiki/tiki_files.h"
 #include "../../engine/mohaa/code/tiki/tiki_skel.h"
@@ -40,6 +42,24 @@ int main(int argc, char **argv) {
         if (i > 2 && sv.state == SS_DEAD) { printf("[moh] Error: the server stopped at frame %d\n", i); fflush(stdout); _exit(1); }
         if (i == 2 && getenv("MOH_LOOK")) { look(getenv("MOH_LOOK")); fflush(stdout); _exit(0); }
         if (i == 2) for (int n = 0; n < players; ++n) printf("[moh] player joined: %d\n", playJoin());
+        static const int saveAt = getenv("MOH_SAVE") ? atoi(getenv("MOH_SAVE")) : -1, loadAt = getenv("MOH_LOAD") ? atoi(getenv("MOH_LOAD")) : -1;
+        const char *saved = getenv("MOH_SAVED");
+        if (i == saveAt) {
+            const uint8_t *data;
+            printf("[moh] save: %s\n", saveGame() ? "good" : "FAILED");
+            if (FILE *f = saved ? fopen(saved, "wb") : nullptr) { int n = saveBytes(data); fwrite(data, 1, n, f); fclose(f); }
+        }
+        if (i == loadAt) {
+            if (FILE *f = saved && saveAt < 0 ? fopen(saved, "rb") : nullptr) {
+                static uint8_t data[200000];
+                int n = fread(data, 1, sizeof(data), f);
+                fclose(f);
+                if (!savePut(data, n)) printf("[moh] save: FAILED, not for this game\n");
+            }
+            MOH_Memory("before loading");
+            printf("[moh] load: %s\n", saveLoad() ? "good" : "FAILED");
+            MOH_Memory("after loading");
+        }
         if (players > 1 && i > 20) {
             for (int n = 0; n < players; ++n) {
                 if (i == 30) playSay(n, side ? va("join_team %s", side) : n & 1 ? "join_team axis" : "join_team allies");

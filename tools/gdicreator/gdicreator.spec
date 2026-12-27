@@ -54,7 +54,7 @@ for key in ("jk2", "ja"):
     datas += [(os.path.join(here, "resources", key, f), os.path.join("resources", key)) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.jedi", "creator.jk2", "creator.ja", "jkdata"]
 hidden += ["jkdata." + f[:-3] for f in os.listdir(os.path.join(jediknight, "jkdata")) if f.endswith(".py") and f != "__init__.py"]
-for key in ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs"):         # free games of our own
+for key in ("cromag", "dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs"):         # free games of our own
     if os.path.isfile(os.path.join(here, "creator", key + ".py")):
         folder = os.path.join(here, "resources", key)
         datas += [(os.path.join(r, f), os.path.join("resources", key, os.path.relpath(r, folder))) for r, _, fs in os.walk(folder) for f in fs]
@@ -65,8 +65,8 @@ datas += [(os.path.join(here, "resources", "racer", f), os.path.join("resources"
 hidden += ["creator.racer", "racerdata"]
 datas += [(os.path.join(here, "resources", "speeddreams", f), os.path.join("resources", "speeddreams")) for f in ("1ST_READ.BIN", "IP.BIN", "LICENCE.TXT")]
 datas += [(os.path.join(speeddreams, "sddata", f), "sddata") for f in ("maps.txt", "letters.bin")]
-hidden += ["creator.speeddreams", "sddata", "sddata.convert", "tdata"]
-hidden += ["tdata." + f[:-3] for f in os.listdir(os.path.join(torcs, "tdata")) if f.endswith(".py") and f != "__init__.py"]
+hidden += ["creator.speeddreams", "sddata", "sddata.convert", "sdworld"]
+hidden += ["sdworld." + f[:-3] for f in os.listdir(os.path.join(speeddreams, "sdworld")) if f.endswith(".py") and f != "__init__.py"]
 hidden += ["racerdata." + f[:-3] for f in os.listdir(os.path.join(racer, "racerdata")) if f.endswith(".py") and f != "__init__.py"]
 datas += [(os.path.join(here, "resources", "shots", f), os.path.join("resources", "shots"))
           for f in os.listdir(os.path.join(here, "resources", "shots"))]

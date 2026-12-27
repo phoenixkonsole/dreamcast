@@ -32,7 +32,7 @@ Flüssig spielbar ist im Rennen keines.
 | Ignition (`--paged`) | Vorspann, Menüs, Auto- und Streckenwahl, Rennen | 1,2 bis 1,6 Bilder/s, kurz nach dem Start 0,5; Menüs 5 bis 8 |
 | Road Rash (`--paged`) | Titel, Menü, Rennen mit Musik. Ohne `--paged` Absturz, weil der Speicher voll ist | 3,5 bis 4,8 Bilder/s |
 | Daytona USA | Vorführfahrt, Menüs, Wahl von Strecke und Getriebe, Start des Rennens. Tasten etwas länger halten | Vorführfahrt 5,2 bis 8,1 Bilder/s (mit `-soft` 2,3 bis 3), Rennen am Start 4 bis 5, Menüs 11 bis 20 |
-| Sega Rally Championship | Vorführfahrt mit „Press Enter key“, ein eigenes Rennen wurde nicht erreicht | Fahrt etwa 0,7 Bilder/s, Vorspann bis 7 |
+| Sega Rally Championship | Vorführfahrt mit „Press Enter key“, ein eigenes Rennen wurde nicht erreicht | Waldfahrt etwa 1,9 Bilder/s (ohne die GPU 0,7 bis 0,8), Wagen in Nahaufnahme 3,8, Vorspann bis 12 |
 | Manx TT SuperBike (`--paged`) | Vorführfahrt, ein eigenes Rennen wurde nicht erreicht | 1,9 bis 2,5 Bilder/s |
 | Moto Racer (`--paged`) | mit 16 MB nur der Vorspann, dann ist der Speicher voll. Mit 32 MB Rennen | 1,5 bis 2 Bilder/s mit 32 MB |
 | CART Precision Racing (`--paged`) | mit 16 MB Menü ohne Hintergrund, mit 32 MB vollständige Menüs. Kein Rennen | – |
@@ -40,10 +40,11 @@ Flüssig spielbar ist im Rennen keines.
 | Ultim@te Race Pro | läuft nicht: Speicher voll | – |
 | POD, Hot Wheels Crash, Official F1 Racing, Mobil 1 Rally | laufen nicht: CD-Treiber, Bildmodus, Registrierung, bleibt stehen | – |
 
-Diese Spiele rechnen ihr Bild selbst, Pixel für Pixel. Bei Daytona USA (Demo vom Oktober 1996) zeichnet stattdessen die PowerVR2:
-`qrx-win32` erkennt das Programm an seinem Code, sammelt dessen Vierecke (bis etwa 900 je Bild, 640 × 400), lässt sie in den
+Diese Spiele rechnen ihr Bild selbst, Pixel für Pixel. Bei Daytona USA (Demo vom Oktober 1996) und Sega Rally
+Championship (Demo) zeichnet stattdessen die PowerVR2: `qrx-win32` erkennt das Programm an seinem Code, sammelt dessen Vierecke
+(bis etwa 900 je Bild, 640 × 400 oder 640 × 480), lässt sie in den
 Texturspeicher zeichnen und kopiert das Ergebnis in das Bild des Spiels, das darüber die Anzeigen malt. Den Himmel zeichnet
-SH-4-Code. `qrx-win32 -soft` schaltet das ab. Andere Fassungen des Spiels zeichnen weiter selbst. Auf einer echten Konsole ist das
+SH-4-Code (nur bei Daytona). `qrx-win32 -soft` schaltet das ab. Andere Fassungen der Spiele zeichnen weiter selbst. Auf einer echten Konsole ist das
 nicht gemessen; vor allem das Zurücklesen aus dem Texturspeicher kann dort anders schnell sein als im Emulator.
 Der Code steht in `runtimes/gpugame_dc.c` und `kernel/qflat.c`.
 

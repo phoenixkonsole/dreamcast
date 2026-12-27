@@ -17,7 +17,7 @@ typedef struct {
     float yaw;                          /* follows the car */
     int slot, paint; float turn;        /* V_SHOW */
 } View;
-extern int stat_tris, stat_corners;
+extern int stat_tris, stat_corners, stat_soft, stat_cars;
 extern float rd_quality;                /* .4 .. 1: how much of the world is drawn; dc_main.cpp keeps it as high as the time allows */
 
 int rd_init(const uint8_t *letters);

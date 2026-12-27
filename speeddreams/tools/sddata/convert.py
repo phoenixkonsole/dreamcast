@@ -1,5 +1,5 @@
 """Turns the tracks and cars of Speed Dreams 2.3.0 into the files of the disc. The folders: the unpacked source archives (base, hq, more-hq).
-The files are those of the TORCS port and its tools make them (torcs/tools/tdata); here is only what is different in Speed Dreams.
+The files are those of the TORCS port, sdworld makes them; here is only what is different in Speed Dreams.
 (c) 2026 Pascal Papara, GPL v3."""
 import os
 import re
@@ -10,11 +10,11 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from types import SimpleNamespace
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-sys.path.insert(0, os.environ.get("TORCS_TOOLS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../torcs/tools"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from tdata import ac3d, base, cars, texts, world  # noqa: E402
+from sdworld import ac3d, base, cars, texts, world  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CARS = ("sc-boxer-96", "sc-cavallo-360", "sc-deckard-conejo", "sc-fmc-gt4", "sc-kanagawa-z35gts", "sc-kongei-kk8s", "sc-lynx-220", "sc-murasama-nsx", "sc-spirit-300")

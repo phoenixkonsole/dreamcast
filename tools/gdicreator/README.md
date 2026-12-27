@@ -15,6 +15,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Cro-Mag Rally](#cro-mag-rally) | a free game, downloaded by the creator |
 | [Speed Dreams](#speed-dreams) | a free racing simulator, downloaded by the creator |
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
@@ -170,7 +171,8 @@ checks its SHA-256, shows the terms in it and goes on after you have accepted th
 is run. Converting takes about a minute. Voices and music are new: a demo downloaded by an older
 version lacks them, so the creator downloads it once more.
 
-You play the mission of the demo. Tested in Flycast only, not on a real console. The full version does not work.
+You play the mission of the demo. Save and load in the pause menu, on a memory card with about 150 free blocks;
+after a defeat it goes on at the last checkpoint. Subtitles can be switched off. Tested in Flycast only, not on a real console. The full version does not work.
 The images contain data by Electronic Arts and are only for yourself. Controls and state:
 [mohaa/README.md](../../mohaa/README.md) (German).
 
@@ -216,6 +218,19 @@ python tools/gdicreator/gdicreator.py --ja OUTPUT --gdi
 ```
 
 After changes to the engine: `make -C jediknight creator GAME=jk2` (or `ja`).
+
+### Cro-Mag Rally
+
+The complete racing game by Pangea Software in the free new edition by Iliyas Jorio, with nine tracks, eight arenas and
+split screen for up to four players, one controller each. The creator downloads it (144 MB) after you have accepted the
+licence. It is under CC BY-NC-SA 4.0: you may pass discs on under the same terms, but not sell them. Tested in Flycast only.
+It runs at an even 60 frames per second there; with four players about half of the 17 tracks and arenas change to an even 30 for part or all of the race. More: [cromag/README.md](../../cromag/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag OUTPUT --gdi
+```
+
+After changes: `make -C cromag creator`.
 
 ### Redline Atlas
 
@@ -408,6 +423,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Cro-Mag Rally](#cro-mag-rally-1) | freies Spiel, der Creator lädt es |
 | [Speed Dreams](#speed-dreams-1) | freier Rennsimulator, der Creator lädt ihn |
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
@@ -567,7 +583,8 @@ prüft ihre SHA-256, zeigt die enthaltenen Bedingungen und macht weiter, wenn du
 wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute. Stimmen und Musik sind neu: Einer Demo, die eine
 ältere Version geladen hat, fehlen sie, deshalb lädt der Creator sie einmal neu.
 
-Gespielt wird die Mission der Demo. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht
+Gespielt wird die Mission der Demo. Speichern und Laden geht im Pausenmenü, auf einer Memory Card mit etwa 150
+freien Blöcken; nach einer Niederlage geht es am letzten Checkpoint weiter. Untertitel sind abschaltbar. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht
 nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst. Steuerung und Stand:
 [mohaa/README.md](../../mohaa/README.md).
 
@@ -613,6 +630,21 @@ python tools/gdicreator/gdicreator.py --ja ZIEL --gdi
 ```
 
 Nach Änderungen an der Engine: `make -C jediknight creator GAME=jk2` (oder `ja`).
+
+### Cro-Mag Rally
+
+Das vollständige Rennspiel von Pangea Software in der freien Neuausgabe von Iliyas Jorio, mit neun Strecken, acht Arenen
+und geteiltem Bild für bis zu vier Spieler mit je einem Controller. Der Creator lädt es (144 MB), sobald du die Lizenz
+angenommen hast. Es steht unter CC BY-NC-SA 4.0: Discs darfst du unter denselben Bedingungen weitergeben, aber nicht
+verkaufen. Nur in Flycast getestet, dort sind es gleichmäßige 60 Bilder pro Sekunde, zu viert auf etwa der Hälfte der 17 Strecken und
+Arenen zeitweise oder ganz gleichmäßige 30. Mehr:
+[cromag/README.md](../../cromag/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag ZIEL --gdi
+```
+
+Nach Änderungen: `make -C cromag creator`.
 
 ### Redline Atlas
 

@@ -400,7 +400,7 @@ void drawPlanes(const Game &g) {
 void drawArm(const Game &g) {
     const Player &m = g.me;
     if (!m.armed || m.gunner || g.sunk > 0) return;
-    const bool garand = m.arm == shore::GARAND, alien = m.arm == shore::PLASMA;
+    const bool garand = m.arm == shore::GARAND, rail = m.arm == shore::RAIL, alien = m.arm == shore::PLASMA || rail;
     const int slot = alien ? 2 : !garand;
     const float whole = shore::ARMS[m.arm].reload;
     const float z = m.zoom * m.zoom * (3 - 2 * m.zoom), t = m.reload > 0 ? clamp(1 - m.reload / whole, 0, 1) : 0, re = m.reload > 0 ? sinf(clamp(m.reload / whole, 0, 1) * PI) : 0;
@@ -420,7 +420,7 @@ void drawArm(const Game &g) {
     const float reach = sinf(clamp((t - .12f) / .3f, 0, 1) * PI) + .8f * sinf(clamp((t - .46f) / .34f, 0, 1) * PI);
     if (alien) {                                        // beim Laden streicht die Linke über die Zelle, bis sie wieder summt
         part(P_PLASMA_R, at);
-        part(P_PLASMA_L, at + (az * .13f - ax * .16f) * reach);
+        part(P_PLASMA_L, at + (rail ? az * -.22f - ax * .08f : az * .13f - ax * .16f) * reach);
     } else if (garand) {
         part(P_BESS_R, at + (az * .12f + ax * .13f - ay * .05f) * reach);
         part(P_BESS_L, at);

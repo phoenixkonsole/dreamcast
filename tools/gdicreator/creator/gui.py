@@ -11,6 +11,7 @@ import sys
 import threading
 import tkinter as tk
 import traceback
+import webbrowser
 from dataclasses import dataclass, field as part, replace
 from tkinter import filedialog, messagebox, ttk
 
@@ -19,7 +20,21 @@ from .lang import tr
 from .widgets import ACCENT, BACK, BAD, CARD, FIELD, GOOD, LINE, SOFT, TEXT, Bar, Button, Choice, Look, Scrolled, field, follow, label
 
 TITLE = "Dreamcast Disc Creator"
+SUPPORT = "https://www.patreon.com/cw/arescomputer"
 GAP, TILE = 18, 270         # between the cards, and how wide one is at least
+
+
+def outside(command):
+    """starts a program of the system, with its libraries and not those packed into this one"""
+    env = dict(os.environ)
+    if "LD_LIBRARY_PATH_ORIG" in env:
+        env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
+    elif getattr(sys, "frozen", False):
+        env.pop("LD_LIBRARY_PATH", None)
+    try:
+        subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        messagebox.showinfo(TITLE, command[-1])         # no such program: at least the address
 
 
 @dataclass
@@ -87,11 +102,19 @@ class App(tk.Tk):
         for code, name in reversed(lang.NAMES.items()):
             b = Button(head, look, name, lambda code=code: self.speak(code), "plain" if code == lang.current else "quiet")
             b.pack(side="right", padx=(look.px(4), 0))
+        Button(head, look, tr("Buy me a coffee, coke or pizza"), self.support).pack(side="right", padx=(0, look.px(16)))
         self.foot = tk.Frame(self.frame, bg=CARD)
         self.foot.pack(side="bottom", fill="x")
         self.draw_foot()
         self.page = None
         self.draw_page()
+
+    def support(self):
+        """the page where players can support the project, in the browser"""
+        if sys.platform == "linux":
+            outside(["xdg-open", SUPPORT])
+        else:
+            webbrowser.open(SUPPORT)
 
     def draw_foot(self):
         look = self.look
@@ -666,7 +689,7 @@ class App(tk.Tk):
         if sys.platform == "win32":
             os.startfile(folder)
         else:
-            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            outside(["open" if sys.platform == "darwin" else "xdg-open", folder])
 
     def close(self):
         if not self.running or messagebox.askokcancel(TITLE, tr("Cancel the build and quit?")):

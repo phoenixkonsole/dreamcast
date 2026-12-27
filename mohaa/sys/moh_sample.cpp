@@ -5,14 +5,14 @@
 #include <cstdio>
 #include "moh_game.h"
 
-static uint32_t places[4096][2];
+static uint32_t places[1024][2];
 static volatile unsigned count;
 static kthread_t *watched;
 
 static void *watch(void *) {
     for (;;) {
         thd_sleep(20);
-        if (count < 4096) { places[count][0] = CONTEXT_PC(watched->context); places[count][1] = watched->context.pr; count = count + 1; }
+        if (count < 1024) { places[count][0] = CONTEXT_PC(watched->context); places[count][1] = watched->context.pr; count = count + 1; }
     }
 }
 void MOH_SampleStart() {

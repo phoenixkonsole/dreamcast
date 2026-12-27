@@ -83,8 +83,6 @@ void CBrushPolygon::DiscardShadows(void)
 /* Initialize shadow map for the polygon. */
 void CBrushPolygon::InitializeShadowMap(void)
 {
-  // reset shadow mapping to be default for its plane
-  bpo_mdShadow = CMappingDefinition();
   // init the bounding box of the shadow map as empty
   MEXaabbox2D boxPolygonMap;
   // for each edge in polygon

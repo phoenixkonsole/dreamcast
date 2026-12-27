@@ -315,10 +315,10 @@ static void j86_learn(j86_gen *g, const j86_op *o)
         }
         break;
     case J_INC: if (o->rm == J_NONE) return; d = o->rm; if (o->z == 2) { g->al &= ~(1u << d); g->low[d] += o->alu ? 1 : -1; return; } break;
-    case J_POP: d = o->rm; break;
+    case J_POP: if (o->rm == J_NONE) return; d = o->rm; break;
     case J_SH: if (o->rm == J_NONE) return;
         /* fall through */
-    case J_SHD: case J_NOT: case J_NEG: case J_BSWAP: d = o->rm; break;
+    case J_SHD: case J_NOT: case J_NEG: case J_BSWAP: if (o->rm == J_NONE) return; d = o->rm; break;
     case J_SETCC: if (o->rm == J_NONE) return; d = o->rm; o = &(j86_op){ .k = J_MOV, .z = 0 }; break;
     case J_MOVX: case J_IMUL: case J_CMOV: d = o->reg; break;
     default: g->al = 1u << X86_ESP; g->hi = 0; return;
@@ -482,7 +482,7 @@ static unsigned j86_writes(const j86_op *o)
     switch (o->k) {
     case J_NOP: case J_BT: case J_TEST: case J_JCC: return 0;
     case J_PUSH: case J_PUSHA: return 1u << X86_ESP;
-    case J_POP: return 1u << X86_ESP | 1u << o->rm;
+    case J_POP: return 1u << X86_ESP | (o->rm == J_NONE ? 0 : 1u << o->rm);
     case J_LEAVE: return 1u << X86_ESP | 1u << X86_EBP;
     case J_ALU: if (o->alu == 7) return 0;
         /* fall through */
@@ -490,7 +490,7 @@ static unsigned j86_writes(const j86_op *o)
     case J_MOVX: case J_LEA: case J_IMUL: case J_CMOV: return 1u << o->reg;
     case J_SETCC: return o->rm == J_NONE ? 0 : 1u << (o->rm & 3);
     case J_INC: case J_SH: return o->rm == J_NONE ? 0 : 1u << (o->rm & m);
-    case J_SHD: case J_NOT: case J_NEG: case J_BSWAP: return 1u << o->rm;
+    case J_SHD: case J_NOT: case J_NEG: case J_BSWAP: return o->rm == J_NONE ? 0 : 1u << o->rm;
     case J_XCHG: return 1u << o->rm | 1u << o->reg;
     case J_CDQ: return 1u << X86_EDX;
     case J_CWDE: return 1u << X86_EAX;
@@ -730,13 +730,41 @@ static void j86_g_bt(j86_gen *g, j86_op *o)
 {
     unsigned i = (unsigned)(o - g->op), r = 2, live = g->live[i], n = o->val & 31;
     const j86_op *x = &g->op[i + 1];
-    if (live & JF_R) { j86_exec(g, o); return; }
+    if (live & JF_R) {
+        if (o->rm == J_NONE) j86_loado(g, 2, o, 4); else S_MOV(j86_hr[o->rm], 4);
+        j86_callc(g, j86c_bt, n, 0);
+        g->fs = -1;
+        if (i + 1 < g->next && x->k == J_JCC && x->cc >> 1 == 1) { S_TST(2, 2); g->t = x->cc & 1; }
+        return;
+    }
     if (o->rm == J_NONE) j86_loado(g, 2, o, 2); else r = j86_hr[o->rm];
     if (!live) { g->fs = -1; return; }
     if (n < 8) { S_MOV(r, 0); S_TSTI(1u << n); } else { se_const(e, 1u << n, 1); S_TST(1, r); }      /* T: it is 0 */
     if (i + 1 < g->next && x->k == J_JCC && x->cc >> 1 == 1 && !((g->live[i + 1] | g->out[i + 1]) & JF_C)) { g->t = x->cc & 1; g->fs = -1; return; }
     S_MOVT(0); S_TST(0, 0);
     j86_carryword(g);
+}
+static void j86_g_adcm(j86_gen *g, j86_op *o)                   /* the result to memory */
+{
+    unsigned z = o->z, B = 1;
+    int keep = g->live[o - g->op] != 0, on = j86_cond(g, 2, 0);
+    j86_way1 y;
+    S_MOVT(0); S_STL(0, J86_TMP60, 6);
+    y = j86_rwo(g, z, o); j86_get(g, z, y, 2); j86_ext(g, z, 0, 2);
+    g->bytesx = 0;
+    if (o->imm) j86_word(g, o, 1, j86_imm(o, 0), 1); else B = j86_reg(g, o->reg, z, 0, 1);
+    if (keep) { S_STL(2, 48, 6); S_STL(B, 52, 6); }
+    S_LDL(6, J86_TMP60, 0);
+    if (on) S_CMPPL(0); else S_TST(0, 0);
+    if (keep) { S_MOVT(0); S_STL(0, 56, 6); }
+    S_MOV(2, 0);
+    if (o->alu == 3) S_SUBC(B, 0); else S_ADDC(B, 0);
+    j86_put(g, z, 0, y);
+    if (keep) {
+        if (z == 2) S_STL(0, 44, 6); else { if (z) S_EXTUW(0, 1); else S_EXTUB(0, 1); S_STL(1, 44, 6); }
+        se_const(e, (uint32_t)(o->alu == 3 ? LF_SBB : LF_ADC) | (8u << z) << 16, 0); S_STL(0, 40, 6);
+    }
+    g->fs = -1;
 }
 static void j86_g_adc(j86_gen *g, j86_op *o)                    /* ADC, SBB: the result to a register */
 {
@@ -953,7 +981,8 @@ static int j86_plquiet(const j86_op *o, unsigned n)
     if (j86_uses(o, n) || o->seg != J_NONE) return 0;
     switch (o->k) {
     case J_MOV: return o->z == 2 && !(o->imm && o->rm == J_NONE);
-    case J_LEA: case J_POP: return 1;
+    case J_POP: return o->rm != J_NONE;
+    case J_LEA: return 1;
     case J_PUSH: return !o->imm;
     case J_INC: return o->z == 2 && o->rm != J_NONE;
     case J_ALU: return o->z == 2 && o->alu != 2 && o->alu != 3 && (o->rm != J_NONE || o->dir);
@@ -1064,7 +1093,7 @@ static void j86_one(j86_gen *g, j86_op *o)
         if (o->rm == J_NONE) { unsigned slow = e->nc; j86_loado(g, o->z, o, r); if (!o->sx || !g->flat || (e->nc && e->nc != slow)) j86_ext(g, o->z, o->sx, r); }
         else { a = j86_reg(g, o->rm, o->z, o->sx, 2); S_MOV(a, r); }
         break;
-    case J_ALU: if (o->alu == 2 || o->alu == 3) j86_g_adc(g, o); else j86_g_alu(g, o, o->alu, 0); break;
+    case J_ALU: if (o->alu == 2 || o->alu == 3) { if (o->rm == J_NONE && !o->dir) j86_g_adcm(g, o); else j86_g_adc(g, o); } else j86_g_alu(g, o, o->alu, 0); break;
     case J_TEST: j86_g_alu(g, o, 4, 1); break;
     case J_LEA:
         r = j86_hr[o->reg];
@@ -1078,7 +1107,9 @@ static void j86_one(j86_gen *g, j86_op *o)
         if (o->imm) { j86_word(g, o, 1, o->val, 2); r = 2; } else r = j86_src(g, o);
         j86_push(g, r);
         break;
-    case J_POP: if (g->flat) { S_POPL(12, j86_hr[o->rm]); break; } j86_load(g, 2, 12, j86_hr[o->rm]); S_ADDI(4, 12); break;
+    case J_POP:
+        if (o->rm == J_NONE) { if (g->flat) S_LDL(12, 0, 2); else j86_load(g, 2, 12, 2); j86_storeo(g, 2, o, 2); S_ADDI(4, 12); break; }
+        if (g->flat) { S_POPL(12, j86_hr[o->rm]); break; } j86_load(g, 2, 12, j86_hr[o->rm]); S_ADDI(4, 12); break;
     case J_PUSHA: { static const uint8_t in[8] = { 8, 9, 10, 11, 0, 13, 14, 7 }; S_MOV(12, 0); for (r = 0; r < 8; r++) S_PUSHL(in[r], 12); break; }
     case J_POPA: { static const uint8_t in[7] = { 7, 14, 13, 11, 10, 9, 8 }; for (r = 0; r < 7; r++) { if (r == 3) S_ADDI(4, 12); S_POPL(12, in[r]); } break; }
     case J_LEAVE: if (g->flat) { S_MOV(13, 12); S_POPL(12, 13); break; } j86_load(g, 2, 13, 2); S_MOV(13, 12); S_ADDI(4, 12); S_MOV(2, 13); break;
@@ -1108,7 +1139,14 @@ static void j86_one(j86_gen *g, j86_op *o)
         S_LDL(6, 32, 0); S_MULL(0, 2); S_STSL(0); S_MOV(8, 10); S_SUB(0, 10); S_MOV(2, 8);
         break;
     case J_NOT: S_NOT(j86_hr[o->rm], j86_hr[o->rm]); break;
-    case J_NEG: { j86_want w = j86_wants(g, LF_NEG); r = j86_hr[o->rm];
+    case J_NEG: { j86_want w = j86_wants(g, LF_NEG);
+        if (o->rm == J_NONE) {
+            j86_way1 y = j86_rwo(g, 2, o); j86_get(g, 2, y, 2);
+            if (w.keep) S_STL(2, 52, 6);
+            S_NEG(2, 0); j86_put(g, 2, 0, y); j86_flags1(g, &w, 2, -1, -1, 0); j86_flags2(g, &w, 2);
+            break;
+        }
+        r = j86_hr[o->rm];
         if (w.keep) S_STL(r, 52, 6);
         S_NEG(r, r); j86_flags1(g, &w, 2, -1, -1, (int)r); j86_flags2(g, &w, 2);
         break; }
@@ -1438,6 +1476,7 @@ again:
         for (i = n; i--; ) {
             if (g->op[i].k == J_ALU && g->op[i].imm && g->op[i].rm == X86_ESP && g->op[i].z == 2 && (g->op[i].alu == 0 || g->op[i].alu == 5)) live &= JF_ALL;
             if (g->op[i].k == J_INC) live &= ~(JF_FAR & 4u);
+            if (g->op[i].k == J_BT) live &= ~(JF_FAR & 8u);     /* (BT leaves the others undefined) */
             g->live[i] = JF_NEAR(live); g->out[i] = 0;
             if (g->op[i].k == J_JCC || g->op[i].k == J_LOOP) { uint32_t l = g->op[i].val - eip - 1 < top - eip - 1 ? JF_ALL : j86_flags_at(c, g->op[i].val, 1); live |= l; g->out[i] = JF_NEAR(l); }  /* (a constant there may change) */
             if (g->op[i].k == J_BT) g->op[i].fr = JF_NEAR(live) & JF_R ? JF_ALL : 0;

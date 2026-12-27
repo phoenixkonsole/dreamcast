@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: eight new games, split screen for Doom 3, and sound, music and speed in eight others.
+Everything new since v1.7: nine new games, split screen for Doom 3, and much that is new in ten others.
 
 ## English
 
@@ -29,6 +29,14 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 - About 60 frames per second in Flycast, mostly 50 to 60 with two players. The network game was tried between two emulators. Not tested on a real console, and nobody has checked the sound by ear yet
 - **For non-commercial use only:** Racer is not free software, neither the program nor the discs may be sold
 
+### New: Cro-Mag Rally
+
+- The complete racing game by Pangea Software in the free new edition by Iliyas Jorio, which the creator downloads (144 MB): nine tracks, eight arenas, tournament, battles, music, six languages
+- **Split screen for up to four players**, one controller each. In Flycast an even 60 frames per second (one to three players measured on the first track); with four players about half of the 17 tracks and arenas change to an even 30 for part or all of the race
+- With three and four players the view is a little shorter and distant ground coarser. No network game
+- Settings, progress and best times are saved on the memory card
+- Discs may be passed on under the same licence but not sold (CC BY-NC-SA 4.0)
+
 ### New: Stunt Rally
 
 - The free rally game by CryHam and others with its original driving physics: loops, glass pipes, jumps and other planets. Nothing to download, finished in seconds
@@ -40,7 +48,8 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 
 - The Open Racing Car Simulator 1.3.7 with its original physics and drivers: 36 tracks and 13 cars, up to eight in a race. Nothing to download
 - **Split screen for one to four players**, together with computer drivers; race, championship and practice
-- In Flycast 46 to 60 frames per second alone, 34 to 45 with four players
+- Cars keep their windows at a distance, and tracks fade in instead of popping up
+- In Flycast mostly 46 to 60 frames per second alone, 31 to 42 with four players. Heavy tracks are slower: Ruudskogen alone 29 to 45, and Ruudskogen, Alpine 2 and Forza with four players 22 to 34
 - Only tracks and cars under the Free Art License are included
 
 ### New: Speed Dreams
@@ -54,7 +63,10 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 - A street racing game made for this project: a city at night, three cars, twelve nights of racing, and a garage with parts and tuning. Circuit, knockout, time trial, drift and drag
 - **Split screen for two players**
 - If you have the PC demo of Need for Speed Underground, its city, cars, parts, sounds and song come along. The creator does not download it, and such a disc is only for yourself
-- About 60 frames per second in Flycast, a little over 55 with two players
+- Signs, cones and barriers fall over when a car hits them, and you can drive onto the pavement where there is room
+- Smoke, sparks, fire, leaves and cones of light, blur at high speed and spoken calls in English and German; blur and calls can be turned off
+- With the demo come its effect pictures, city, road and drift sounds and turbos as well
+- About 60 frames per second in Flycast, about 45 with two players
 
 ### Doom 3
 
@@ -74,13 +86,18 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 - Statistics at the end of the mission: shots, hits, accuracy, enemies
 - Loads in 13.1 instead of 14.3 seconds in Flycast
 - The creator downloads the demo (186 MB) once more, because older versions did not unpack the recordings
-- About 0.4 MB of memory is left during the game. Saving and subtitles are still missing
+- **Save anywhere** in the pause menu, on a memory card (one saved game per card, 120 to 150 blocks). At the start of the game, Y goes on from there
+- **Checkpoints:** after a defeat, START goes back to the last one in about 2 seconds instead of loading everything again
+- **Subtitles** in English when somebody speaks nearby, with a switch in the menu
+- About 0.4 MB of memory is left during the game. The picture stops for about 1.7 seconds while the game saves
 
 ### Return to Castle Wolfenstein
 
 - Music in stereo with 22 kHz, effects and speech come from the direction in which they happen
 - **Made for a real drive:** files lie on the disc in the order in which the game reads them. With an imitated drive a level loads in about 50 seconds; before, it had not finished after minutes
 - During the game nothing waits for music, sounds and most movements any more. When a figure appears for the first time, the picture can still stop for up to 0.3 seconds
+- No crash any more on the way from the first to the second part of the crypt. Smoother picture, above all in the last two parts of the castle, and no long pause any more when the game saves by itself
+- An autopilot has played all levels in Flycast (invulnerable, easiest level), a person has not yet. Between two levels the picture stops for up to 2 seconds
 - Volume under "System" in the menu. Lean with A and the d-pad to the left or right
 
 ### Wolfenstein: Enemy Territory
@@ -92,6 +109,13 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 - Long sounds play in full and with their full quality, music and speech keep their ends
 - Large fights no longer lose explosions
 - About a fifth less time for each picture
+
+### Serious Sam: The First Encounter
+
+- **NETRICSA, the computer in the game, works:** messages, pictures, rotating models, map and statistics. Press up on the d-pad when there is nothing to use
+- Levels of the full game can end. Before, the game waited forever for NETRICSA to be closed. Tested with an imitated end of a level, not with the full version
+- Mirrors and teleporters show what is behind them. Sounds from the side no longer come from one speaker only
+- Models are drawn faster, and the stops of about a second soon after the start of a level are gone. There is still no game for several players
 
 ### Redline Atlas
 
@@ -107,10 +131,10 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 
 ### SPALTZEIT
 
-- **Three new chapters:** muskets and cannons on a battlefield of the American Revolution in 1777, with up to 420 soldiers, the landing on Omaha Beach in 1944, and the last day of the dinosaurs with strangers from the sky. The game now has a prologue and seven chapters
+- **Four new chapters:** muskets and cannons on a battlefield of the American Revolution in 1777, with up to 420 soldiers, the landing on Omaha Beach in 1944, the last day of the dinosaurs with aliens and the impact, and a rainy neon city in 2187 where the machines turn on the people. The game now has a prologue and eight chapters
 - In English and German; the language is that of the console at first and can be changed on the title screen
 - Saves by itself on the memory card at the start of every section (2 blocks)
-- 18 pieces of music of its own, new sounds and evened-out volumes
+- Its own music, new sounds and evened-out volumes
 - Keyboard and mouse
 - About 30 pictures per second in Flycast. The way from chapter 3 to 4 no longer fails, and the siege of chapter 4 no longer jerks
 - **Contains drastic violence**, above all in the prologue and on Omaha Beach. Nobody has checked the sound by ear yet
@@ -125,7 +149,12 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 
 ### QRX OS One
 
-- MIDI music on the sound chip, for Windows programs and in the terminal. Pictures of some Windows programs are no longer upside down
+- MIDI music on the sound chip, for Windows programs and in the terminal. Pictures of some Windows programs are no longer upside down, so Full Tilt! Space Cadet shows its table correctly
+- The graphics chip now draws the 3D scenes of the PC demo of Sega Rally Championship too: about 1.9 instead of 0.7 to 0.8 frames per second in Flycast, so not playable yet
+
+### Web browser
+
+- More pages look as intended: CSS grid, better flex layout, variables, `calc()` and translucent colours
 
 ### Please note
 
@@ -137,7 +166,7 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 
 ## Deutsch
 
-Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu Ton, Musik und Tempo in acht anderen.
+Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und viel Neues in zehn anderen.
 
 ### Neu: Jedi Outcast und Jedi Academy
 
@@ -164,6 +193,14 @@ Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 - In Flycast etwa 60 Bilder pro Sekunde, zu zweit meist 50 bis 60. Das Netzwerkspiel lief zwischen zwei Emulatoren. Auf einer echten Konsole nicht getestet, und den Klang hat noch niemand mit den Ohren geprüft
 - **Nur für nicht kommerzielle Zwecke:** Racer ist keine freie Software, weder das Programm noch die Discs dürfen verkauft werden
 
+### Neu: Cro-Mag Rally
+
+- Das vollständige Rennspiel von Pangea Software in der freien Neuausgabe von Iliyas Jorio, der Creator lädt es (144 MB): neun Strecken, acht Arenen, Turnier, Kämpfe, Musik, sechs Sprachen
+- **Geteilter Bildschirm für bis zu vier Spieler**, jeder mit einem Controller. In Flycast gleichmäßige 60 Bilder pro Sekunde (allein bis zu dritt auf der ersten Strecke gemessen); zu viert wechselt etwa die Hälfte der 17 Strecken und Arenen zeitweise oder ganz auf gleichmäßige 30
+- Zu dritt und zu viert ist die Sicht etwas kürzer und ferner Boden gröber. Kein Netzwerkspiel
+- Einstellungen, Fortschritt und Bestzeiten liegen auf der Memory Card
+- Discs dürfen unter derselben Lizenz weitergegeben, aber nicht verkauft werden (CC BY-NC-SA 4.0)
+
 ### Neu: Stunt Rally
 
 - Das freie Rallyespiel von CryHam und anderen mit seiner originalen Fahrphysik: Loopings, Glasröhren, Sprünge und fremde Planeten. Nichts herunterzuladen, in Sekunden fertig
@@ -175,7 +212,8 @@ Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 
 - The Open Racing Car Simulator 1.3.7 mit seiner Originalphysik und seinen Fahrern: 36 Strecken und 13 Autos, bis zu acht in einem Rennen. Nichts herunterzuladen
 - **Geteilter Bildschirm für einen bis vier Spieler**, zusammen mit Computerfahrern; Rennen, Meisterschaft und Training
-- In Flycast allein 46 bis 60 Bilder pro Sekunde, zu viert 34 bis 45
+- Autos behalten von Weitem ihre Fenster, und Strecken blenden ein, statt plötzlich aufzutauchen
+- In Flycast allein meist 46 bis 60 Bilder pro Sekunde, zu viert 31 bis 42. Aufwendige Strecken sind langsamer: Ruudskogen allein 29 bis 45, Ruudskogen, Alpine 2 und Forza zu viert 22 bis 34
 - Enthalten sind nur Strecken und Autos unter der Free Art License
 
 ### Neu: Speed Dreams
@@ -189,7 +227,10 @@ Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 - Ein Straßenrennspiel aus diesem Projekt: eine Stadt bei Nacht, drei Autos, zwölf Nächte Karriere und eine Garage mit Teilen und Tuning. Rundkurs, Knockout, Zeitfahren, Drift und Drag
 - **Geteilter Bildschirm für zwei Spieler**
 - Hast du die PC-Demo von Need for Speed Underground, kommen Stadt, Autos, Teile, Klänge und Musik daraus mit. Der Creator lädt sie nicht herunter, und so eine Disc ist nur für dich
-- In Flycast rund 60 Bilder pro Sekunde, zu zweit gut 55
+- Schilder, Hütchen und Absperrungen fallen um, wenn ein Auto sie trifft, und wo Platz ist, geht es über den Bordstein
+- Rauch, Funken, Feuer, Blätter und Lichtkegel, Unschärfe bei hohem Tempo und Ansagen auf Deutsch und Englisch; Unschärfe und Ansagen lassen sich abschalten
+- Mit der Demo kommen auch ihre Effektbilder, Stadtgeräusche, Fahrbahn- und Driftgeräusche und Turbos mit
+- In Flycast rund 60 Bilder pro Sekunde, zu zweit etwa 45
 
 ### Doom 3
 
@@ -209,13 +250,18 @@ Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 - Statistik am Ende der Mission: Schüsse, Treffer, Genauigkeit, Gegner
 - Lädt in Flycast in 13,1 statt 14,3 Sekunden
 - Der Creator lädt die Demo (186 MB) einmal neu, weil ältere Versionen die Aufnahmen nicht ausgepackt haben
-- Im Spiel sind noch etwa 0,4 MB Speicher frei. Speichern und Untertitel fehlen weiterhin
+- **Speichern überall** im Pausenmenü, auf einer Memory Card (ein Spielstand je Karte, 120 bis 150 Blöcke). Beim Start des Spiels geht es mit Y dort weiter
+- **Checkpoints:** Nach einer Niederlage führt START in etwa 2 Sekunden zum letzten zurück, statt alles neu zu laden
+- **Untertitel** auf Englisch, wenn jemand in der Nähe spricht, im Menü abschaltbar
+- Im Spiel sind noch etwa 0,4 MB Speicher frei. Beim Speichern steht das Bild etwa 1,7 Sekunden
 
 ### Return to Castle Wolfenstein
 
 - Musik in Stereo mit 22 kHz, Effekte und Sprache kommen aus der Richtung, in der sie passieren
 - **Für ein echtes Laufwerk gemacht:** Die Dateien liegen in der Reihenfolge auf der Disc, in der das Spiel sie liest. Mit nachgeahmtem Laufwerk lädt ein Level in etwa 50 Sekunden, vorher war es nach Minuten nicht fertig
 - Im Spiel wartet nichts mehr auf Musik, Töne und die meisten Bewegungen. Taucht eine Figur zum ersten Mal auf, kann das Bild noch bis zu 0,3 Sekunden stehen
+- Kein Absturz mehr beim Übergang vom ersten zum zweiten Teil der Gruft. Flüssigeres Bild, vor allem in den letzten beiden Teilen der Burg, und keine lange Pause mehr beim automatischen Speichern
+- Ein Autopilot hat alle Level in Flycast gespielt (unverwundbar, leichteste Stufe), ein Mensch noch nicht. Beim Levelwechsel steht das Bild bis zu 2 Sekunden
 - Lautstärke unter „System“ im Menü. Lehnen mit A und Steuerkreuz links oder rechts
 
 ### Wolfenstein: Enemy Territory
@@ -227,6 +273,13 @@ Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 - Lange Klänge spielen ganz und in voller Qualität, Musik und Sprache behalten ihr Ende
 - In großen Kämpfen fehlen keine Explosionen mehr
 - Etwa ein Fünftel weniger Zeit pro Bild
+
+### Serious Sam: The First Encounter
+
+- **NETRICSA, der Computer im Spiel, funktioniert:** Nachrichten, Bilder, drehende Modelle, Karte und Statistik. Steuerkreuz nach oben öffnet ihn, wenn gerade nichts zu benutzen ist
+- Level der Vollversion können enden. Bisher wartete das Spiel für immer darauf, dass NETRICSA geschlossen wird. Geprüft mit nachgestelltem Levelende, nicht mit der Vollversion
+- Spiegel und Teleporter zeigen, was dahinter liegt. Klänge von der Seite kommen nicht mehr nur aus einem Lautsprecher
+- Modelle werden schneller gezeichnet, und die Stopps von etwa einer Sekunde kurz nach Levelbeginn sind weg. Der Mehrspieler fehlt noch
 
 ### Redline Atlas
 
@@ -242,10 +295,10 @@ Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 
 ### SPALTZEIT
 
-- **Drei neue Kapitel:** Musketen und Kanonen auf einem Schlachtfeld der Amerikanischen Revolution 1777, mit bis zu 420 Soldaten, die Landung am Omaha Beach 1944 und der letzte Tag der Dinosaurier mit Fremden vom Himmel. Das Spiel hat jetzt ein Vorspiel und sieben Kapitel
+- **Vier neue Kapitel:** Musketen und Kanonen auf einem Schlachtfeld der Amerikanischen Revolution 1777, mit bis zu 420 Soldaten, die Landung am Omaha Beach 1944, der letzte Tag der Dinosaurier mit Außerirdischen und dem Einschlag, und eine verregnete Neonstadt im Jahr 2187, in der sich die Maschinen gegen die Menschen wenden. Das Spiel hat jetzt ein Vorspiel und acht Kapitel
 - Auf Deutsch und Englisch; zuerst gilt die Sprache der Konsole, umstellen lässt sie sich auf dem Titelbild
 - Speichert von selbst auf der Memory Card, sobald ein Abschnitt beginnt (2 Blöcke)
-- 18 eigene Musikstücke, neue Geräusche und angeglichene Lautstärken
+- Eigene Musik, neue Geräusche und angeglichene Lautstärken
 - Tastatur und Maus
 - In Flycast etwa 30 Bilder pro Sekunde. Der Wechsel von Kapitel 3 zu 4 scheitert nicht mehr, und die Belagerung in Kapitel 4 ruckelt nicht mehr
 - **Enthält drastische Gewalt**, vor allem im Vorspiel und am Omaha Beach. Den Ton hat noch niemand angehört
@@ -260,7 +313,12 @@ Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 
 ### QRX OS One
 
-- MIDI-Musik über den Soundchip, für Windows-Programme und im Terminal. Bilder mancher Windows-Programme stehen nicht mehr auf dem Kopf
+- MIDI-Musik über den Soundchip, für Windows-Programme und im Terminal. Bilder mancher Windows-Programme stehen nicht mehr auf dem Kopf, Full Tilt! Space Cadet zeigt seinen Tisch jetzt richtig
+- Der Grafikchip zeichnet jetzt auch die 3D-Szenen der PC-Demo von Sega Rally Championship: in Flycast etwa 1,9 statt 0,7 bis 0,8 Bilder pro Sekunde, also noch nicht spielbar
+
+### Webbrowser
+
+- Mehr Seiten sehen aus wie gedacht: CSS Grid, besseres Flex-Layout, Variablen, `calc()` und durchscheinende Farben
 
 ### Bitte beachten
 

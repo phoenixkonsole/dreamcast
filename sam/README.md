@@ -15,20 +15,22 @@ Spiellogik von „The First Encounter“. Grundlage ist der portable Zweig von
 Getestet mit der **Demo** im Emulator Flycast. **Nicht getestet** sind die Vollversion
 und echte Hardware. Ziel ist eine unveränderte Dreamcast mit 16 MB, ohne
 Speichererweiterung. Größere Level der Vollversion können daran scheitern:
-`KarnakDemo` belegt in den großen Kämpfen bis zu 12,8 der rund 13,2 MB.
+`KarnakDemo` belegt in den Aufzeichnungen der Demo bis zu 11,7 der rund 13,2 MB.
 
 | Teil | Stand |
 |---|---|
 | Titel, Levelauswahl, Schwierigkeit, Pause | ✅ |
 | Level, Gegner, Waffen, Gegenstände, HUD | ✅ mit den Leveln der Demo |
-| Ton und Musik | ✅, Ende und Schleife der Musik ungeprüft |
+| Ton und Musik | ✅ auch Ende und Schleife der Musik; Geräusche hinter dem Spieler klingen nicht dumpfer als davor |
 | Speichern auf der Speicherkarte | ✅ mitten im Level, mit Gegnern und Türen; 9 bis 66 Blöcke in den Leveln der Demo |
 | Wechsel ins nächste Level | ✅ mit einem selbst gebauten Testlevel, die Demo hat keinen |
 | Aufgezeichnete Spiele im Titel | ✅ mit denen der Demo |
-| NETRICSA, Spiegel, Mehrspieler | fehlt |
+| NETRICSA | ✅ Texte, Bilder, drehende Modelle, Karte und Statistik; auch am Ende eines Levels und des Spiels |
+| Spiegel und Teleporter | ✅ zeigen, was dahinter liegt; Bildzeit dabei 25 bis 53 ms in `TechTest` |
+| Mehrspieler | fehlt |
 | The Second Encounter | geht nicht |
 
-Bildzeit in Flycast: `KarnakDemo` am Start etwa 21 ms, `DesertTemple` bis 71 ms.
+Bildzeit in Flycast: `KarnakDemo` am Start etwa 17 ms, `DesertTemple` etwa 30 ms.
 Auf der Konsole kann es langsamer sein.
 
 ### Die großen Kämpfe in `KarnakDemo`
@@ -45,9 +47,16 @@ dreht sich und schießt. „Frei“ ist der kleinste Wert freier Speicher, in St
 | Hof mit dem Wasserbecken (Start 14) | 65 | 37 ms | 58 ms | 361 KB |
 | alle Kämpfe im Freien und im Hof auf einmal, 73 s Spielzeit | 167 | 66 ms | 114 ms | 136 KB |
 
-Die Tabelle stammt von der Fassung vor den letzten Verbesserungen. In den fünf Aufzeichnungen
-der Demo, alle mitten in Kämpfen, sank die Bildzeit seither im Mittel von 53 auf 40 ms, die längste
-von 128 auf 105 ms.
+Die Tabelle stammt von einer älteren Fassung. Seither wurde es schneller. Die fünf
+Aufzeichnungen der Demo, alle mitten in Kämpfen, in Flycast:
+
+| Aufzeichnung | Bildzeit im Mittel | 95 % der Bilder unter | längstes Bild |
+|---|---|---|---|
+| 1 | 33 ms | 50 ms | 79 ms |
+| 2, mit einem Teleporter | 46 ms | 71 ms | 104 ms |
+| 3 | 40 ms | 52 ms | 66 ms |
+| 4 | 32 ms | 43 ms | 67 ms |
+| 5 | 26 ms | 35 ms | 55 ms |
 
 Beim ersten Anblick eines neuen Ortes steht das Bild bis zu 170 ms, dann werden
 Schatten berechnet. Speichern und Fortsetzen mitten im Kampf geht, mit 50 Gegnern
@@ -80,9 +89,21 @@ make -C sam host                             # 32-Bit-Linux-Programm zum Prüfen
 | Y / A / X / B | Vor / zurück / links / rechts |
 | R | Schießen, nach dem Tod: weiter ab dem letzten Spielstand |
 | L | Springen, schwimmen nach oben |
-| Steuerkreuz oben / unten | Benutzen / ducken |
+| Steuerkreuz oben / unten | Benutzen, sonst NETRICSA / ducken |
 | Steuerkreuz links / rechts | Vorige / nächste Waffe |
 | Start | Pause, dort auch „Save game“ |
+
+In NETRICSA:
+
+| Eingabe | Funktion |
+|---|---|
+| Steuerkreuz links / rechts | Thema |
+| Steuerkreuz oben / unten | Nachricht |
+| Analogstick, L / R | Text zeilenweise, seitenweise |
+| A | nächste ungelesene Nachricht, sonst zurück ins Spiel |
+| B, Start | zurück ins Spiel |
+
+Manche Level, auch `KarnakDemo`, beginnen wie auf dem PC in NETRICSA.
 
 Drückt im Titelmenü 30 Sekunden niemand etwas, spielt das Programm reihum die Aufzeichnungen
 `Demos/Auto-Demo*.dem` des Spiels ab. Jede Taste führt zurück. Auf der Konsole
@@ -110,6 +131,10 @@ die sich seit dem Levelstart geändert haben, gepackt als `.xz` (`sam_state.cpp`
 Nach dem Laden des ersten Levels ist der Speicher zerstückelt. Deshalb startet das
 Programm vor jedem weiteren Level neu (`sam_restart.cpp`) und nimmt mit, was
 der Spieler hat.
+
+Vieles in einem Level ist mehrfach gleich und wird nur einmal gehalten: die Textur-Angaben
+und Dreieckslisten der Flächen und die Modelle, die nur der Editor zeigt. Das spart in
+`KarnakDemo` 1 MB. Wer eine Angabe ändert, bekommt vorher eine eigene (`Own()` in `Brush.h`).
 
 Die berechneten Schatten liegen nur im Videospeicher, solange kein bewegtes Licht auf sie
 fällt. Wird der Speicher trotzdem knapp, gibt das Programm die am längsten nicht

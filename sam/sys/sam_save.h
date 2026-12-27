@@ -43,6 +43,7 @@ extern bool samStateFailed;      // loading ended in the middle
 struct XzWork;
 void Sam_BeginState(bool bLoad);
 void Sam_AfterTick(void);
+bool Sam_StateBegins(void);        // the level is there, but not the state that saved games go by
 void Sam_StateLoaded(void);
 unsigned char *Sam_ReadState(int &size);  // from the card, for free()
 int Sam_SaveState(XzWork *work, unsigned char *out, int room);

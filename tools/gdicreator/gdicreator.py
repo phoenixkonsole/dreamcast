@@ -22,6 +22,8 @@
     gdicreator.py --stuntrally FOLDER [--gdi] [--cdi]
     gdicreator.py --torcs FOLDER [--gdi] [--cdi]
                                                     disc with this free game
+    gdicreator.py --cromag FOLDER [GAME] [--gdi] [--cdi]
+                                                    disc with this free game, which is downloaded
     gdicreator.py --redline FOLDER [TRACKS] [--gdi] [--cdi]
     gdicreator.py [DEMO] --sodium FOLDER [--gdi] [--cdi]
                                                     the same, with tracks and cars of two free demos or of a folder or .zip of yours;
@@ -37,6 +39,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("descent3", "et", "ja", "jk2", "mohaa", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
+LOADED = ("cromag",)
 
 
 def main():
@@ -83,6 +86,10 @@ def main():
             text = "make a disc with {} in this folder; downloads two demos unless GAMEDATA is a folder with tracks and cars" \
                 if key == "redline" else "make a disc with {} in this folder, no game data needed"
             p.add_argument("--" + key, metavar="FOLDER", help=tr(text, names[key]))
+    for key in LOADED:
+        if key in names:
+            p.add_argument("--" + key, metavar="FOLDER", help=tr(
+                "make a disc with {} in this folder; downloads the free game unless GAMEDATA is its folder", names[key]))
     p.add_argument("--without-demos", action="store_true", help=tr("with {}: only what belongs to the game, no download", "--redline"))
     p.add_argument("--qrx", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "QRX OS One"))
     for system in ("windows", "amiga", "linux"):
@@ -97,7 +104,7 @@ def main():
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    single = next((key for key in DEMOS + FREE if getattr(a, key, None)), None)
+    single = next((key for key in DEMOS + FREE + LOADED if getattr(a, key, None)), None)
     if not (a.get_demo or a.get_sam_demo or a.get_tdm or a.browser or a.qrx or single) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]

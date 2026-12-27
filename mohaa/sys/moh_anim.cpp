@@ -93,24 +93,40 @@ static void Remove(int i) {
     memmove(order + i, order + i + 1, (--loaded - i) * sizeof(*order));
 }
 
+// The room serves for something else for a while: its last bytes, the movements move together in the rest.
+static void Together() {
+    at = 0;
+    for (int i = 0; i < loaded; ++i) {
+        if (order[i]->data != room + at) memmove(room + at, order[i]->data, order[i]->size);
+        order[i]->data = room + at;
+        at += order[i]->size;
+    }
+}
+
+static void Oldest() {                      // not used for longest
+    int old = 0;
+    for (int i = 1; i < loaded; ++i) if (order[i]->lastUse < order[old]->lastUse) old = i;
+    Remove(old);
+}
+
+static int lent;
+void *MOH_AnimLend(int size) {
+    if (lent || size > MOH_animCache) return nullptr;
+    lent = size;
+    MOH_animCache -= size;
+    while (bytes > unsigned(MOH_animCache)) Oldest();
+    Together();
+    return room + MOH_animCache;
+}
+void MOH_AnimReturn() { MOH_animCache += lent; lent = 0; }
+
 static const byte *Load(skelAnimDataGameHeader_t *a) {
     a->lastUse = ++use;
     if (a->data) return a->data;
     unsigned size = (a->size + 3) & ~3u;
     if (size > unsigned(MOH_animCache)) Com_Error(ERR_FATAL, "a movement of %u bytes", size);
-    while (bytes + size > unsigned(MOH_animCache) || loaded == int(sizeof(order) / sizeof(*order))) {
-        int old = 0;                        // not used for longest
-        for (int i = 1; i < loaded; ++i) if (order[i]->lastUse < order[old]->lastUse) old = i;
-        Remove(old);
-    }
-    if (at + size > unsigned(MOH_animCache)) {
-        at = 0;
-        for (int i = 0; i < loaded; ++i) {
-            if (order[i]->data != room + at) memmove(room + at, order[i]->data, order[i]->size);
-            order[i]->data = room + at;
-            at += order[i]->size;
-        }
-    }
+    while (bytes + size > unsigned(MOH_animCache) || loaded == int(sizeof(order) / sizeof(*order))) Oldest();
+    if (at + size > unsigned(MOH_animCache)) Together();
     a->size = size;
     a->data = room + at;
     file.at = a->offset;
