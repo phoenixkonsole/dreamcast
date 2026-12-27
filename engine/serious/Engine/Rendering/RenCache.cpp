@@ -635,6 +635,7 @@ CScreenPolygon *CRenderer::MakeScreenPolygon(CBrushPolygon &bpo)
   // if this is a field brush
   if (br.br_pfsFieldSettings!=NULL) {
     // set the polygon up to render as a field brush
+    bpo.bpo_abptTextures.Own();
     bpo.bpo_abptTextures[0].bpt_toTexture.SetData(br.br_pfsFieldSettings->fs_toTexture.GetData());
     bpo.bpo_abptTextures[0].s.bpt_colColor = br.br_pfsFieldSettings->fs_colColor;
     bpo.bpo_abptTextures[0].s.bpt_ubScroll = 0;
@@ -884,6 +885,7 @@ void CRenderer::MakeSpan(CScreenPolygon &spo, CScreenEdge *psed0, CScreenEdge *p
     if( !spo.spo_ubSpanAdded) {
       spo.spo_ubSpanAdded = 1;
 #ifdef SAM_PORT
+      if( spo.spo_pbpoBrushPolygon!=NULL && spo.spo_pbpoBrushPolygon->bpo_bppProperties.bpp_ubMirrorType!=0) spo.spo_ubSpanAdded = 2;
       if( spo.spo_pbpoBrushPolygon!=NULL) spo.spo_pbpoBrushPolygon->bpo_ulFlags |= BPOF_SEEN;
 #endif
       // add mirror if needed
