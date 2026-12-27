@@ -13,7 +13,9 @@ mohaa = os.path.join(here, "..", "..", "mohaa", "tools")
 jediknight = os.path.join(here, "..", "..", "jediknight", "tools")
 redline = os.path.join(here, "..", "..", "redline", "tools")
 racer = os.path.join(here, "..", "..", "racer", "tools")
-sys.path[:0] = [d3dc, sedc, rtcw, et, renegade, mohaa, jediknight, redline, racer]
+speeddreams = os.path.join(here, "..", "..", "speeddreams", "tools")
+torcs = os.path.join(here, "..", "..", "torcs", "tools")
+sys.path[:0] = [d3dc, sedc, rtcw, et, renegade, mohaa, jediknight, redline, racer, speeddreams, torcs]
 hidden = []
 # wasmtime loads its library from a folder named after the system
 root = os.path.dirname(wasmtime.__file__)
@@ -59,6 +61,10 @@ for key in ("dullsville", "redline", "spaltzeit", "stuntrally", "torcs"):       
 hidden += ["rdata"] + ["rdata." + f[:-3] for f in os.listdir(os.path.join(redline, "rdata")) if f.endswith(".py") and f != "__init__.py"]
 datas += [(os.path.join(here, "resources", "racer", f), os.path.join("resources", "racer")) for f in ("1ST_READ.BIN", "IP.BIN", "LICENSE")]
 hidden += ["creator.racer", "racerdata"]
+datas += [(os.path.join(here, "resources", "speeddreams", f), os.path.join("resources", "speeddreams")) for f in ("1ST_READ.BIN", "IP.BIN", "LICENCE.TXT")]
+datas += [(os.path.join(speeddreams, "sddata", f), "sddata") for f in ("maps.txt", "letters.bin")]
+hidden += ["creator.speeddreams", "sddata", "sddata.convert", "tdata"]
+hidden += ["tdata." + f[:-3] for f in os.listdir(os.path.join(torcs, "tdata")) if f.endswith(".py") and f != "__init__.py"]
 hidden += ["racerdata." + f[:-3] for f in os.listdir(os.path.join(racer, "racerdata")) if f.endswith(".py") and f != "__init__.py"]
 datas += [(os.path.join(here, "resources", "shots", f), os.path.join("resources", "shots"))
           for f in os.listdir(os.path.join(here, "resources", "shots"))]
@@ -68,7 +74,7 @@ hidden += ["sedc." + f[:-3] for f in os.listdir(os.path.join(sedc, "sedc")) if f
 hidden += ["miniaudio", "_miniaudio", "_cffi_backend", "creator.games", "creator.sam"]
 hidden += ["convert", "creator.selftest", "creator.gui", "creator.demo", "creator.browser", "creator.qrx", "creator.lha", "certifi"]
 hidden += ["d3dc." + f[:-3] for f in os.listdir(os.path.join(d3dc, "d3dc")) if f.endswith(".py") and f != "__init__.py"]
-a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, et, renegade, mohaa, jediknight, redline, racer], datas=datas, binaries=binaries,
+a = Analysis([os.path.join(here, "gdicreator.py")], pathex=[here, d3dc, sedc, rtcw, et, renegade, mohaa, jediknight, redline, racer, speeddreams, torcs], datas=datas, binaries=binaries,
              hiddenimports=hidden)
 pyz = PYZ(a.pure)
 mac = sys.platform == "darwin"
