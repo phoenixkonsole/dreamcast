@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: three new games, and sound, music and speed in five others.
+Everything new since v1.7: three new games, split screen for Doom 3, and sound, music and speed in five others.
 
 ## English
 
@@ -18,6 +18,15 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 - About 30 pictures per second in Flycast, on Druckkammern a few late ones where much is in sight. When there is too much to draw, the fog comes nearer
 - Walls you often come close to have the full resolution of the original
 - No bots. One figure for each side, without the weapons of the British and Russians. Nobody has played a whole round with others yet or checked the sound by ear
+
+### Doom 3
+
+- **Split screen for two players:** play the campaign together, under MULTIPLAYER in the main menu. Each has a controller, a view and the display of the original
+- Whoever dies comes back next to the partner with the right trigger and keeps everything. When both are dead, the game is over
+- When one of you reaches the next part of a map, the other comes along. "Go to partner" in the pause menu takes you to your partner
+- Saved games hold both players, and both keep health and weapons on the way to the next map. The PDA takes the whole screen, and the game waits meanwhile
+- About 30 pictures per second in Flycast with two zombies close by, but only 9 to 10 in the hangar at the end of the intro (alone 15)
+- Tested on the three maps of the demo, not with the full version. In thick smoke the upper half of the screen turns greenish in Flycast
 
 ### Medal of Honor: Allied Assault
 
@@ -67,7 +76,7 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 
 ## Deutsch
 
-Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf anderen.
+Alles Neue seit v1.7: drei neue Spiele, geteilter Bildschirm für Doom 3, dazu Ton, Musik und Tempo in fünf anderen.
 
 ### Neu: Jedi Outcast und Jedi Academy
 
@@ -83,6 +92,15 @@ Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf ander
 - In Flycast etwa 30 Bilder pro Sekunde, auf Druckkammern vereinzelt langsamer, wo viel zu sehen ist. Ist zu viel zu zeichnen, rückt der Nebel näher
 - Wände, denen man oft nahe kommt, haben die volle Auflösung des Originals
 - Keine Bots. Eine Figur je Seite, ohne die Waffen der Briten und Russen. Noch hat niemand eine ganze Runde mit anderen gespielt oder den Ton angehört
+
+### Doom 3
+
+- **Geteilter Bildschirm für zwei Spieler:** die Kampagne zusammen spielen, im Hauptmenü unter MULTIPLAYER. Jeder hat Controller, Ansicht und die Anzeige des Originals für sich
+- Wer stirbt, kommt mit dem rechten Trigger neben dem Partner zurück und behält alles. Sind beide tot, ist das Spiel vorbei
+- Erreicht einer den nächsten Teil einer Karte, kommt der andere mit. „Go to partner“ im Pausenmenü bringt dich zum Partner
+- Spielstände enthalten beide Spieler, und beide nehmen Gesundheit und Waffen auf die nächste Karte mit. Der PDA nutzt den ganzen Bildschirm, das Spiel wartet solange
+- In Flycast etwa 30 Bilder pro Sekunde mit zwei Zombies direkt davor, aber nur 9 bis 10 im Hangar am Ende des Intros (allein 15)
+- Getestet auf den drei Karten der Demo, nicht mit der Vollversion. In dichtem Rauch wird die obere Bildhälfte in Flycast grünlich
 
 ### Medal of Honor: Allied Assault
 
