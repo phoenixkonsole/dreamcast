@@ -84,6 +84,11 @@ ENTRIES = (
           "Two tracks, a car, sounds, speech and music come along from the free demos of Need for Speed II and III, or more from "
           "your own copy of these or of High Stakes for the PC.",
           24, "Folder with the game or demo, or with its .zip", bare=True),
+    Entry("racer", "Racer", FREE, "Simulation of a sports car, alone, against others or for two",
+          "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
+          "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
+          "For non-commercial use only.",
+          8, "Folder of Racer 0.5 (racer.ini)"),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
           "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
           "Contains drastic violence."),

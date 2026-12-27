@@ -59,4 +59,4 @@ Alles Weitere steht in [LICENSE](LICENSE).
 ## Stand
 
 Im Emulator Flycast getestet, dort meist mit 60 Bildern pro Sekunde und zu zweit mit 50 bis 60. Auf einer echten Konsole wurde es noch nicht
-ausprobiert, dort kann es langsamer laufen. Es fehlen: Wiederholungen, Netzwerkspiel und die 3D-Zeiger am Armaturenbrett.
+ausprobiert, dort kann es langsamer laufen. Den Klang hat noch niemand mit den Ohren geprüft. Es fehlen: Wiederholungen, Netzwerkspiel und die 3D-Zeiger am Armaturenbrett.

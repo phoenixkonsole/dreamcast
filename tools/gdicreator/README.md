@@ -15,6 +15,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -265,6 +266,20 @@ python tools/gdicreator/gdicreator.py --renegade OUTPUT --gdi
 
 After changes to the program: `make -C renegade creator`.
 
+### Racer
+
+The car simulator by Ruud van Gaal with its original physics. The creator shows the licence, downloads car and track (8 MB) from
+[racer.nl](http://www.racer.nl) after you have accepted it and checks their SHA-256. With your own folder of Racer 0.5
+all cars in `data/cars` and tracks in `data/tracks` come along. Only the car and track of the download were tested, in Flycast,
+not on a real console. **For non-commercial use only: neither the program nor the discs may be sold.** Controls and state:
+[racer/README.md](../../racer/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --racer OUTPUT --gdi
+```
+
+After changes to the program: `make -C racer creator`.
+
 ### Web browser
 
 A disc with a web browser (NetSurf with JavaScript). It needs no game data. The console
@@ -336,6 +351,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -590,6 +606,20 @@ python tools/gdicreator/gdicreator.py --renegade ZIEL --gdi
 ```
 
 Nach Änderungen am Programm: `make -C renegade creator`.
+
+### Racer
+
+Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik. Der Creator zeigt die Lizenz, lädt nach deiner Zustimmung Auto und
+Strecke (8 MB) von [racer.nl](http://www.racer.nl) und prüft ihre SHA-256. Aus deinem eigenen Ordner von Racer 0.5 kommen alle
+Autos in `data/cars` und Strecken in `data/tracks` mit. Getestet sind nur Auto und Strecke aus dem Download, in Flycast,
+nicht auf einer echten Konsole. **Nur für nicht kommerzielle Zwecke: Weder das Programm noch die Discs dürfen verkauft werden.**
+Steuerung und Stand: [racer/README.md](../../racer/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --racer ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C racer creator`.
 
 ### Webbrowser
 

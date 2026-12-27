@@ -196,6 +196,19 @@ GERMAN = {
         "Das kostenlose Spiel mit seinen sechs Karten, für einen bis vier Spieler an einem Bildschirm. Es gibt keine Bots "
         "und kein Netzwerkspiel, es braucht also Gesellschaft.",
     "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
+    # Racer
+    "Simulation of a sports car, alone, against others or for two": "Fahrsimulator: allein, gegen andere oder zu zweit",
+    "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
+    "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
+    "For non-commercial use only.":
+        "Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik: ein Renault Alpine A110 auf der Strecke Carlswood. Fahr gegen "
+        "drei Gegner, gegen die Uhr oder zu zweit an einem Bildschirm. Andere Autos und Strecken für Racer 0.5 kommen aus deinem "
+        "Ordner mit. Nur für nicht kommerzielle Zwecke.",
+    "Folder of Racer 0.5 (racer.ini)": "Ordner von Racer 0.5 (racer.ini)",
+    "There is no Racer 0.5 in this folder: racer.ini and data/tracks are missing.":
+        "In diesem Ordner ist kein Racer 0.5: racer.ini und data/tracks fehlen.",
+    "Converting cars and tracks": "Autos und Strecken umwandeln",
+    "Racer: {}": "Racer: {}",
     # Command & Conquer: Renegade
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",
