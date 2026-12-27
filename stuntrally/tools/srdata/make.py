@@ -154,6 +154,7 @@ def main(out, source, tracks, only=None):
     sim = os.path.join(source, "data/carsim/normal")
     for name, path in (("GRAVEL.TIR", "tires/gravel.tire"), ("ASPHALT.TIR", "tires/asphalt.tire"), ("SURFACES.CFG", "surfaces.cfg"), ("FIRST.SUS", "susp/first.susp")):
         shutil.copyfile(os.path.join(sim, path), f"{out}/{name}")
+    shutil.copyfile(os.path.join(source, "License.txt"), f"{out}/LICENSE.TXT")
     open(f"{out}/CREDITS.TXT", "w", encoding="utf-8", newline="").write(credits(source, tracks))
 
 

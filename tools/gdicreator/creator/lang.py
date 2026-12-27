@@ -115,6 +115,11 @@ GERMAN = {
     "No tracks or cars that {} can read were found here. It reads those of Need for Speed II, II SE, III and High Stakes for the PC.":
         "Hier sind keine Strecken oder Autos, die {} lesen kann. Es liest die von Need for Speed II, II SE, III und Brennender "
         "Asphalt für den PC.",
+    "Rally with jumps, loops and glass pipes": "Rallye mit Sprüngen, Loopings und Glasröhren",
+    "18 tracks from the jungle to Mars, five cups and 13 vehicles from the rally car to the hovercraft, with the driving physics "
+    "of the free original. You race against the ghosts of its record drives.":
+        "18 Strecken vom Dschungel bis zum Mars, fünf Pokale und 13 Fahrzeuge vom Rallyewagen bis zum Schwebegleiter, mit der "
+        "Fahrphysik des freien Originals. Du fährst gegen die Geister seiner Rekordfahrten.",
     "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
     "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
     "Contains drastic violence.":

@@ -17,7 +17,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
-| [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
+| [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
    switch it at the top right, or on the command line with `--lang en` or `de`.
@@ -249,6 +249,18 @@ python tools/gdicreator/gdicreator.py --spaltzeit OUTPUT --gdi
 
 After changes: `make -C dullsville creator`, `make -C spaltzeit creator`.
 
+### Stunt Rally
+
+The free rally game by CryHam and others: 18 tracks, 13 vehicles, five cups, with the driving physics of the original. Nothing to
+convert, finished in seconds. All authors are in `CREDITS.TXT` on the disc. Tested in Flycast only.
+More: [stuntrally/README.md](../../stuntrally/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --stuntrally OUTPUT --gdi
+```
+
+After changes: `make -C stuntrally creator`.
+
 ### Command & Conquer: Renegade
 
 The creator downloads
@@ -353,7 +365,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
-| [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
+| [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
    sich oben rechts umschalten, in der Kommandozeile mit `--lang de` oder `en`.
@@ -590,6 +602,18 @@ python tools/gdicreator/gdicreator.py --spaltzeit ZIEL --gdi
 ```
 
 Nach Änderungen: `make -C dullsville creator`, `make -C spaltzeit creator`.
+
+### Stunt Rally
+
+Das freie Rallyespiel von CryHam und anderen: 18 Strecken, 13 Fahrzeuge, fünf Pokale, mit der Fahrphysik des Originals. Nichts
+umzuwandeln, in Sekunden fertig. Alle Urheber stehen in `CREDITS.TXT` auf der Disc. Nur in Flycast getestet.
+Mehr: [stuntrally/README.md](../../stuntrally/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --stuntrally ZIEL --gdi
+```
+
+Nach Änderungen: `make -C stuntrally creator`.
 
 ### Command & Conquer: Renegade
 

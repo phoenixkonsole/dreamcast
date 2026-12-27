@@ -89,6 +89,9 @@ ENTRIES = (
           "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
           "For non-commercial use only.",
           8, "Folder of Racer 0.5 (racer.ini)"),
+    Entry("stuntrally", "Stunt Rally", FREE, "Rally with jumps, loops and glass pipes",
+          "18 tracks from the jungle to Mars, five cups and 13 vehicles from the rally car to the hovercraft, with the driving physics "
+          "of the free original. You race against the ghosts of its record drives."),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
           "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
           "Contains drastic violence."),

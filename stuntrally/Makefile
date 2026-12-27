@@ -2,7 +2,7 @@
 #   source $KOS_BASE/environ.sh && make    -> ../build/stuntrally/stuntrally.cdi and gdi/
 #   make test                              -> driving on this PC, needs no KallistiOS
 #   make TOUR=100 EXTRA=TOUR.TXT            -> drives by itself, for tests: racekit/rk_tour.h
-# The sources of Stunt Rally 2.7 are fetched once (1.2 GB, only for making the data)
+# The sources of Stunt Rally 2.7 are fetched once (1.2 GB, only for making the data; needs pip install numpy pillow meshoptimizer)
 ID    := stuntrally
 NAME  := Stunt Rally
 TITLE := STUNT RALLY
@@ -13,10 +13,11 @@ DATA_DEP  := $(wildcard tools/srdata/*.py) | $(SRC)/stuntrally $(SRC)/tracks
 MAKE_DATA = python3 -I tools/srdata/make.py $(D) $(SRC)/stuntrally $(SRC)/tracks
 include ../racekit/make.mk
 
+FETCH  = mkdir -p $@ && git -C $@ init -q && git -C $@ fetch -q --depth 1 https://github.com/stuntrally/$(@F) $(1) && git -C $@ checkout -q FETCH_HEAD
 $(SRC)/stuntrally:
-	git clone -q --depth 1 -b 2.7 https://github.com/stuntrally/stuntrally $@
+	$(call FETCH,9a7efa5aea7f792f88220d75a6e0d9e22c8ea6e6)
 $(SRC)/tracks:
-	git clone -q --depth 1 -b 2.7 https://github.com/stuntrally/tracks $@
+	$(call FETCH,8541cd0aa67f03b03f2c163ff27ec8bc977a9976)
 
 # where the ghosts of the original drove there is ground and nothing in the way; then a simple driver goes round the easier tracks
 H     := $(B)/host

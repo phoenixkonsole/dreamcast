@@ -20,6 +20,10 @@
 - **OpenJK**, The OpenJK contributors, based on the source code of Jedi Outcast and Jedi Academy by Raven Software and Activision: GPL v2.
   `jk2/1ST_READ.BIN` and `ja/1ST_READ.BIN`, programs of their own. Source code: this repository, `engine/openjk` and `jediknight`.
 - **SPALTZEIT** uses free models and sounds of others under CC BY 4.0 and CC0: `spaltzeit/CREDITS.TXT`.
+- **Stunt Rally** 2.7, CryHam and others, with the driving physics of **VDrift** by Joe Venzon and others: GPL v3 or later.
+  `stuntrally/1ST_READ.BIN`, a program of its own; license `stuntrally/LICENSE.TXT`. Cars, objects, pictures and sounds by many
+  authors under CC0, CC BY, CC BY-SA and others: `stuntrally/CREDITS.TXT`. Source code: this repository, `stuntrally`, `racekit`
+  and `engine/stuntrally`.
 - **Dullsville Drift**: a game of its own of this project, no data of other games. `dullsville/`, with letters
   from **DejaVu Sans** (Bitstream Vera license). The photo in the corner of the picture is included with the
   consent of the person in it. Source code: this repository, `dullsville`.
@@ -32,7 +36,7 @@
   Car and track are not included, the creator downloads them.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
   `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`,
-  `spaltzeit/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
+  `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
   **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
@@ -81,6 +85,10 @@
 - **OpenJK**, die Mitwirkenden an OpenJK, auf Grundlage des Quelltexts von Jedi Outcast und Jedi Academy von Raven Software und Activision: GPL v2.
   `jk2/1ST_READ.BIN` und `ja/1ST_READ.BIN`, eigene Programme. Quelltext: dieses Repository, `engine/openjk` und `jediknight`.
 - **SPALTZEIT** nutzt freie Modelle und Töne anderer unter CC BY 4.0 und CC0: `spaltzeit/CREDITS.TXT`.
+- **Stunt Rally** 2.7, CryHam und andere, mit der Fahrphysik von **VDrift**, Joe Venzon und andere: GPL v3 oder später.
+  `stuntrally/1ST_READ.BIN`, ein eigenes Programm; Lizenz `stuntrally/LICENSE.TXT`. Autos, Gegenstände, Bilder und Töne vieler
+  Urheber unter CC0, CC BY, CC BY-SA und anderen: `stuntrally/CREDITS.TXT`. Quelltext: dieses Repository, `stuntrally`, `racekit`
+  und `engine/stuntrally`.
 - **Dullsville Drift**: ein eigenes Spiel dieses Projekts, ohne Daten anderer Spiele. `dullsville/`, mit Buchstaben
   aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Das Foto in der Bildecke ist mit Einwilligung der abgebildeten
   Person enthalten. Quelltext: dieses Repository, `dullsville`.
@@ -93,7 +101,7 @@
   (MIT-Lizenz). Auto und Strecke sind nicht enthalten, der Creator lädt sie.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
   `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`,
-  `spaltzeit/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
+  `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
   **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**
