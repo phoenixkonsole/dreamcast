@@ -12,13 +12,13 @@ A game is a module with
 
 from __future__ import annotations
 
-from . import cromag, descent3, et, ja, jk2, mohaa, racer, redline, renegade, rtcw, sam, sodium, spearhead, speeddreams
+from . import cromag, descent3, et, ja, jk2, mohaa, racer, redline, renegade, rtcw, sam, saturn, sodium, spearhead, speeddreams
 
-GAMES = (sam, descent3, rtcw, et, renegade, mohaa, spearhead, jk2, ja, sodium, redline, racer, speeddreams, cromag)
+GAMES = (saturn, sam, descent3, rtcw, et, renegade, mohaa, spearhead, jk2, ja, sodium, redline, racer, speeddreams, cromag)
 
 
 def detect(path: str):
-    """the module of the game and the folder with its data; None for Doom 3 and The Dark Mod"""
+    """the module of the game and the folder with its data, or the file; None for Doom 3 and The Dark Mod"""
     for game in GAMES:
         found = game.find(path)
         if found:

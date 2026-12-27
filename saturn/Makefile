@@ -30,7 +30,7 @@ $(OBJ)/dc$(NAME)/%.o: %.c Makefile $(OBJ)/c68k_ini.inc
 creator: all
 	mkdir -p ../tools/gdicreator/resources/$(KEY)
 	$(KOS_OBJCOPY) -O binary -R .stack $(ELF) ../tools/gdicreator/resources/$(KEY)/1ST_READ.BIN
-	$(KOS_BASE)/utils/makeip/makeip -f -g "SATURN EMULATOR" -c "YABAUSE, P. PAPARA" ../tools/gdicreator/resources/$(KEY)/IP.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "SATURN EMULATOR" -c "YABAUSE, PAPARA" ../tools/gdicreator/resources/$(KEY)/IP.BIN
 jit-test: $(OUT)/jit.elf
 $(OUT)/jit.elf: $(OBJS) $(OBJ)/jit.o
 	kos-cc -o $@ $^ -lm

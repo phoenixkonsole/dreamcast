@@ -15,6 +15,32 @@ NAMES = {"en": "English", "de": "Deutsch"}
 current = "en"
 
 GERMAN = {
+    # Sega Saturn
+    "Your Saturn discs on the Dreamcast": "Deine Saturn-Discs auf der Dreamcast",
+    "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "
+    "the buttons. It needs no BIOS. Put the image of your own Saturn disc on the disc, or make a disc without a game and swap it "
+    "for a CD of the Saturn. Not every game runs, and large 3D games run slower than on the Saturn.":
+        "Ein Emulator mit Recompiler für beide Prozessoren, Bild vom PowerVR mit Filtern, Spielständen an jeder Stelle und drei "
+        "Tastenbelegungen. Er braucht kein BIOS. Bring das Image deiner eigenen Saturn-Disc mit, oder erstelle eine Disc ohne Spiel "
+        "und tausche sie gegen eine CD des Saturn. Nicht jedes Spiel läuft, und große 3D-Spiele laufen langsamer als auf dem Saturn.",
+    "Image of your Saturn disc: CUE with BIN, CCD with IMG, or ISO": "Image deiner Saturn-Disc: CUE mit BIN, CCD mit IMG oder ISO",
+    "No game: open the lid and put in a CD of the Saturn": "Ohne Spiel: Deckel öffnen und eine CD des Saturn einlegen",
+    "Use my own disc image": "Eigenes Disc-Image verwenden",
+    "Disc images": "Disc-Images",
+    "{} is missing, it belongs to {}.": "{} fehlt, die Datei gehört zu {}.",
+    "{} is not music in CD quality.": "{} ist keine Musik in CD-Qualität.",
+    "{}: this kind of file is not known: {}": "{}: Diese Art von Datei ist nicht bekannt: {}",
+    "{}: this kind of track is not known: {}": "{}: Diese Art von Track ist nicht bekannt: {}",
+    "{} cannot be read.": "{} lässt sich nicht lesen.",
+    "{} is not the image of a Saturn disc.": "{} ist kein Image einer Saturn-Disc.",
+    "{} is incomplete.": "{} ist unvollständig.",
+    "No image of a Saturn disc was found here. It can be CUE with BIN, CCD with IMG, or an ISO file.":
+        "Hier wurde kein Image einer Saturn-Disc gefunden. Möglich sind CUE mit BIN, CCD mit IMG oder eine ISO-Datei.",
+    "Reading the Saturn disc": "Lese die Saturn-Disc",
+    "Saturn disc: {}": "Saturn-Disc: {}",
+    "This game is too large for a CD-R. A GDI image has room for it.": "Dieses Spiel ist zu groß für eine CD-R. In ein GDI-Image passt es.",
+    "make a disc with the {} emulator in this folder; GAMEDATA is the image of a disc, without it the console asks for one":
+        "Disc mit dem {}-Emulator in diesem Ordner erstellen; GAMEDATA ist das Image einer Disc, ohne es fragt die Konsole danach",
     # window
     "Buy me a coffee, coke or pizza": "Spendier mir Kaffee, Cola oder Pizza",
     "Open folder": "Ordner öffnen",

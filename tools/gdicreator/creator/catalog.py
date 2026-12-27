@@ -31,6 +31,8 @@ class Entry(NamedTuple):
     keep: bool = False  # can keep intermediate files
     space: str = ""     # needed for the download
     bare: bool = False  # complete without the download
+    alone: str = ""     # what "bare" means, when it is not a game of its own
+    files: str = ""     # what the player picks is one of these files, not a folder
 
     @property
     def module(self):
@@ -111,6 +113,12 @@ ENTRIES = (
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
           "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and eight chapters. "
           "Contains drastic violence."),
+    Entry("saturn", "Sega Saturn", SYSTEM, "Your Saturn discs on the Dreamcast",
+          "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "
+          "the buttons. It needs no BIOS. Put the image of your own Saturn disc on the disc, or make a disc without a game and swap it "
+          "for a CD of the Saturn. Not every game runs, and large 3D games run slower than on the Saturn.",
+          0, "Image of your Saturn disc: CUE with BIN, CCD with IMG, or ISO", bare=True,
+          alone="No game: open the lid and put in a CD of the Saturn", files="*.cue *.ccd *.iso *.img *.bin"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),

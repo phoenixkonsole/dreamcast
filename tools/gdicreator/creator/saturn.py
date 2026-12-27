@@ -1,4 +1,4 @@
-"""The Saturn emulator in saturn/ with a game of the player.
+"""The Saturn emulator in saturn/ with a game of the player, or alone for the Saturn's own discs.
 
 (c) 2026 Pascal Papara. Licensed under the GPL v3 like the program.
 
@@ -6,7 +6,8 @@ Reads the image of a Saturn disc the player has made: CUE with its BIN or WAV
 files, CCD with IMG, or a single ISO, BIN or IMG file. On the disc the data
 track is one file, SATURN.DAT, sectors of 2048 bytes (or 2336 where the disc
 uses other kinds of sectors), and music stays what it is: tracks of the
-Dreamcast disc. SATURN.TOC says what is where, see saturn/sys/disc.h.
+Dreamcast disc. SATURN.TOC says what is where, see saturn/sys/disc.h. A disc
+without a game asks for a CD of the Saturn when it has started.
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ from .lang import tr
 NAME = "Saturn"
 FOLDER = os.path.join(RESOURCES, "saturn")
 NOTE = b"Saturn game for Dreamcast. Do not distribute: contains game data.\r\n"
+FREE_NOTE = b"Saturn emulator for Dreamcast. Free software, see THIRD-PARTY.md.\r\n"
 RAW, USER = 2352, 2048
+HEAD, ENTRY = 144, 16                           # bytes in SATURN.TOC
 SYNC = b"\0" + b"\xff" * 10 + b"\0"
 MAGIC = b"SEGA SEGASATURN "
 REGIONS = {"J": 1, "T": 2, "U": 4, "B": 5, "K": 6, "A": 10, "E": 12, "L": 13}
@@ -284,10 +287,82 @@ def convert(path: str, folder: str, step=lambda part: None) -> tuple[dict[str, s
                         done += n
                         step(done / whole)
             else:
-                entries.append((t.number, 0x01, 0, len([e for e in entries if e[1] == 1]), t.fad, t.sectors, 0))
+                entries.append((t.number, 0x01, 0, 0, t.fad, t.sectors, 0))      # see native()
     last = tracks[-1]
     head = struct.pack("<4sHBBII16s112s", b"SAT1", size, len(tracks), _region(boot), last.fad + last.sectors, whole,
                        boot[0x20:0x30], boot[0x60:0xD0])
     with open(files["SATURN.TOC"], "wb") as f:
         f.write(head + b"".join(struct.pack("<BBBBIII", *e) for e in entries))
     return files, music, boot
+
+
+def native(toc: bytes, first: int) -> bytes:
+    """SATURN.TOC for a disc whose first track with music has this number"""
+    toc = bytearray(toc)
+    for at in range(HEAD, len(toc), ENTRY):
+        if toc[at + 1] == 0x01:
+            toc[at + 3] = first
+            first += 1
+    return bytes(toc)
+
+
+def disc_name(boot: bytes) -> str:
+    """for the files of the image"""
+    name = re.sub(r"[^A-Za-z0-9]+", "", title(boot).title())[:32]
+    return "Saturn" + (name or re.sub(r"[^A-Za-z0-9]+", "", boot[0x20:0x2A].decode("ascii", "replace")))
+
+
+def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=lambda part, text: None, line=print,
+          cancelled=lambda: False) -> list[str]:
+    """Makes the images and returns them. source: image of a Saturn disc or its folder; "" makes the disc without a game"""
+    path = find(source) if source else None
+    if source and not path:
+        raise DataError(tr("No image of a Saturn disc was found here. It can be CUE with BIN, CCD with IMG, or an ISO file."))
+    os.makedirs(target, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="saturn-", dir=target)
+
+    def step(part, text):
+        if cancelled():
+            raise Cancelled()
+        progress(min(part, 1), text)
+    try:
+        files, music, toc, base = {}, [], b"", "SaturnEmulator"
+        if path:
+            text = tr("Reading the Saturn disc")
+            step(0, text)
+            files, music, boot = convert(path, work, lambda part: step(.4 * part, text))
+            music = [(t.path, t.offset, t.sectors) for t in music]
+            with open(files["SATURN.TOC"], "rb") as f:
+                toc = f.read()
+            base = disc_name(boot)
+            line(tr("Saturn disc: {}", title(boot)))
+        with open(os.path.join(FOLDER, "1ST_READ.BIN"), "rb") as f:
+            program = f.read()
+        with open(os.path.join(FOLDER, "IP.BIN"), "rb") as f:
+            ip_bin = f.read()
+        base = os.path.join(target, base)
+        formats, start = [f for f in FORMATS if f in formats], .4 if path else 0
+        made = []
+        for n, fmt in enumerate(formats):
+            def report(done, total, n=n, text=tr("Writing {}", fmt.upper())):
+                step(start + (1 - start) * (n + done / max(total, 1)) / len(formats), text)
+            report(0, 1)
+            if toc:                             # a GD-ROM has its music behind the data, a CD before
+                files["SATURN.TOC"] = native(toc, 4 if fmt == "gdi" else 1)
+            try:
+                if fmt == "gdi":
+                    made.append(image.write_gdi(base + "_GDI", files, program, ip_bin, report, "SATURN", NOTE if path else FREE_NOTE, music))
+                elif fmt == "cdi":
+                    made.append(image.write_cdi(base + ".cdi", files, program, ip_bin, report, "SATURN", music))
+                else:
+                    made += image.write_cd_tracks(base, files, program, ip_bin, report, "SATURN", music)
+            except ValueError as e:             # a Dreamcast CD holds a little less than one of the Saturn
+                if "too much data" not in str(e):
+                    raise
+                if fmt == formats[-1] and not made:
+                    raise DataError(tr("This game is too large for a CD-R. A GDI image has room for it."))
+                line(tr("This game is too large for a CD-R. A GDI image has room for it."))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    progress(1, tr("Done"))
+    return made
