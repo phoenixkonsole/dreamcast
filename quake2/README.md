@@ -1,0 +1,104 @@
+# Quake II und Kingpin für die Dreamcast
+
+Zwei Spiele auf einer Grundlage, dem von id Software freigegebenen Quelltext von Quake II 3.19 (GPL v2 oder neuer):
+
+- **Quake II**: die drei Level der freien Demo.
+- **Kingpin: Life of Crime**: ein eigenes Programm, das die Level, Figuren, Bilder und Töne der PC-Demo
+  liest und das Spiel nachbildet. Es enthält keinen Code von Xatrix oder Interplay; die Regeln (Gespräche,
+  Anheuern, Läden, Waffen, Gegner) sind für dieses Projekt neu geschrieben und liegen in `quake2/kp/`.
+  **Nur für Erwachsene:** Kingpin zeigt brutale Gewalt und hat eine sehr derbe Sprache.
+
+Der Code von id Software liegt in `engine/quake2/`, alles für die Dreamcast hier.
+
+**Hier sind keine Spieldaten enthalten.** Umgewandelte Daten und fertige Abbilder gehören weiter den
+Herstellern: nicht weitergeben und nicht einchecken.
+
+## Stand
+
+Beide laufen mit den **16 MB einer unveränderten Dreamcast**, geprüft im Emulator Flycast.
+
+- Quake II: alle drei Level starten, der Wechsel von einem zum nächsten geht, Speichern und Laden auch.
+- Kingpin: alle sieben Karten der Demo (Vorspann, Straßen, Kanal, Bar, Pfandleihe, Motorradfahrt am Ende).
+  Vom Vorspann bis zum Schlussbild geht alles: mit Leuten reden, Leute anheuern und mitnehmen, einkaufen,
+  Schlüssel, Kämpfe mit Rohr, Pistole und Schrotflinte, Taschenlampe, Speichern und Laden.
+- Meist 60 Bilder je Sekunde in Flycast.
+
+Noch offen:
+
+- **Auf echter Hardware nicht ausprobiert.** Flycast rechnet nicht taktgenau, die Konsole kann langsamer sein.
+- Mit nachgeahmtem Laufwerk (150 ms je Sprung, 1 MB/s, geschätzt) lädt ein Level von Quake II etwa 7,
+  eines von Kingpin 11 bis 15 Sekunden.
+- Der Ton ist nur gemessen, nicht angehört. Die Musik von Quake II lag auf CD-Spuren und ist nicht in der Demo.
+- Ein Mensch hat noch keines der beiden durchgespielt, die Tasten sind per Skript gedrückt worden.
+- Kingpin ist eine Nachbildung: Verhalten und Schaden der Gegner sind nach Gefühl eingestellt, nicht wie im Original.
+  Nicht nachgebildet sind Schritte je nach Boden und der Regen. „Gang Bang“ (mehrere Spieler) fehlt.
+- Kein Spiel für mehrere Spieler. Die Vollversionen gehen nicht.
+
+## Steuerung
+
+Der Stick sieht sich um. L gedrückt halten gibt den Tasten eine zweite Aufgabe, L kurz drücken nimmt die nächste Waffe.
+
+### Quake II
+
+| Taste | im Spiel | mit gehaltenem L | im Menü |
+|---|---|---|---|
+| Steuerkreuz | laufen, seitwärts | links/rechts: Gegenstand wählen | wählen |
+| R | schießen | schießen | öffnen |
+| A | Gegenstand benutzen | Gegenstand benutzen | öffnen |
+| B | nächster Gegenstand | vorige Waffe | zurück |
+| X | springen | Liste der Gegenstände | |
+| Y | ducken | Auftrag | |
+| Start | Menü | Menü | zurück |
+
+### Kingpin
+
+| Taste | im Spiel | mit gehaltenem L | im Menü |
+|---|---|---|---|
+| Steuerkreuz hoch | vorwärts | Angeheuerte angreifen lassen | wählen |
+| Steuerkreuz runter | rückwärts | zeigen, was man hat | wählen |
+| Steuerkreuz links | seitwärts | vorige Waffe | |
+| Steuerkreuz rechts | seitwärts | Taschenlampe | |
+| R | schießen, schlagen | schießen, schlagen | öffnen |
+| A | benutzen, Tür öffnen | freundlich reden, zustimmen | öffnen |
+| B | nachladen | unfreundlich reden, ablehnen | zurück |
+| X | springen | Angeheuerte: mitkommen oder warten | |
+| Y | ducken | Waffe wegstecken | |
+| Start | Menü, Vorspann überspringen | Menü | zurück |
+
+Mit gezogener Waffe redet kaum jemand. Im Laden wählt man mit hoch und runter, A kauft, X oder Y geht hinaus.
+Die Belegung steht in `quake2/sys/q_pad.c`.
+
+## Spielstände
+
+Ein Stand wächst mit den besuchten Leveln: bei Quake II 25 bis 80 Blöcke, bei Kingpin 24 bis etwa 100, wenn man
+überall war. **Erst ausschalten, wenn oben „Saved on memory card“ steht.** Bei jedem neuen Level speichert das
+Spiel von allein.
+
+## Bauen
+
+Gebraucht werden KallistiOS, `genisoimage`, Python 3 mit numpy und Pillow und der Ordner der Demo
+(`Install/Data/baseq2` oder `main`). Die Installationsprogramme lassen sich mit einem Programm für ZIP-Archive öffnen.
+
+```sh
+source $KOS_BASE/environ.sh
+make -C quake2 dc -j4                                               # beide Programme
+python3 -I quake2/tools/convert.py ORDNER/baseq2 daten/data.q2d     # Daten umwandeln
+quake2/tools/make-disc.sh daten/data.q2d abbild                     # Quake II
+ELF=build/quake2/dc/kingpin.elf quake2/tools/make-disc.sh daten/data.q2d abbild     # Kingpin
+make -C quake2 creator                                              # Programme für den Image Creator
+```
+
+`make -C quake2 host` baut beide für den PC (32 Bit) mit einem eigenen Bild ohne Fenster, für Tests: `RT_STEPS` drückt
+Tasten und gibt Befehle ein, `RT_SHOT` und `RT_SHOTDIR` legen Bilder ab, `RT_SAVES` ist die Memory Card, `RT_SOUND`
+schreibt den Ton. `DISC=1` macht das Lesen in einem Emulator so langsam wie auf einem Laufwerk.
+
+## Aufbau
+
+| Ordner | Inhalt |
+|---|---|
+| `quake2/sys` | Grafik (`r_*.c`), Ton (`s_main.c`), Controller, Memory Card, Lesen von der Disc |
+| `quake2/kp` | Regeln und Anzeige von Kingpin |
+| `quake2/tools` | Umwandlung der Daten; `make-order.py` legt fest, in welcher Reihenfolge sie auf der Disc liegen |
+| `engine/quake2` | Quelltext von id Software mit den nötigen Änderungen |
+
+Der größte Speicherblock, die Geometrie eines Levels, ist fest reserviert: Sonst zerstückeln viele Levelwechsel den Speicher.

@@ -325,6 +325,7 @@ static void World_Free (void)
 		FS_FreeFile (world.file);
 	memset (&world, 0, sizeof(world));
 }
+void R_DropWorld (void) { World_Free (); }
 static void R_BeginRegistration (char *map)
 {
 	char name[MAX_QPATH];

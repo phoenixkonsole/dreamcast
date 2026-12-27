@@ -18,7 +18,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 from . import levels, models, sounds, textures
-from .order import ORDER
+from .order import KINGPIN, ORDER
 
 SECTOR = 2048
 PICTURES = (".pcx", ".wal", ".tga")
@@ -186,7 +186,8 @@ def _convert(source, target, pool, progress, line, change):
         files.update(made)
         heard += sound
     files["sounds.bin"] = b"".join(struct.pack("<IiHH", fnv(n), samples, rate, 0) for n, samples, rate in heard)
-    write(target, files, [n for n in ORDER if n in files])
+    files["big.bin"] = struct.pack("<I", max([len(d) for n, d in files.items() if n.endswith((".bsp", ".qdw"))] or [0]))
+    write(target, files, ["big.bin"] + [n for n in (KINGPIN if "maps/sr1.bsp" in files else ORDER) if n in files and n != "big.bin"])
     progress(total, total)
     return len(files), os.path.getsize(target)
 

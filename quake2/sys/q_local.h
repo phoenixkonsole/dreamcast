@@ -9,6 +9,7 @@
 /* q_files.c */
 qboolean Q_DiscRead( unsigned sector, void *to, int size );
 int Q_FileAt( const char *name, int *size );
+void R_DropWorld( void );           /* r_main.c: the level goes, the next one needs its place */
 extern int fs_reads, fs_jumps, fs_kb, fs_ms;
 /* q_save.c */
 void Q_SaveInit( void );

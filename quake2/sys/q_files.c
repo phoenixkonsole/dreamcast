@@ -33,20 +33,30 @@ static qboolean Disc_Open( const char *name ) { return ( disc = fs_open( name, O
 static FILE *disc;
 static qboolean Disc_Open( const char *name ) { return ( disc = fopen( name, "rb" ) ) != NULL; }
 #endif
-/* whole sectors to a place that divides by 32; from any thread */
-qboolean Q_DiscRead( unsigned sector, void *to, int size )
+/* The files of a level lie one behind the other, but most are small. So whoever goes on reading gets
+ * more than asked for into a buffer, and small gaps are read over: a drive jumps slower than that. */
+#define AHEAD 32                /* sectors in the buffer */
+#define GAP 64                  /* sectors that are read over */
+static unsigned char ahead[AHEAD * SECTOR] __attribute__( ( aligned( 32 ) ) );
+static unsigned aheadAt, aheadCount, head;      /* what is in it; where the drive is */
+static unsigned discEnd;
+static qboolean Drive( unsigned sector, void *to, int size )
 {
 	int got = 0, n;
-#ifdef __DREAMCAST__
-	uint64_t t = timer_ms_gettime64();
-	mutex_lock( &lock );
-#endif
 	fs_reads++;
-	fs_jumps += sector != at;
+	fs_jumps += sector != head;
 	fs_kb += size / 1024;
 #ifdef __DREAMCAST__
 #ifdef Q_SLOWDISC           /* make DISC=1: about as slow as a real drive */
-	thd_sleep( ( sector != at ? 150 : 1 ) + size / 1024 );
+	{
+		static int late;
+		late += ( sector != head ? 150 : 1 ) + size / 1024;
+		if ( late >= 20 )
+		{	/* the clock of the system has steps of 10 ms */
+			thd_sleep( late );
+			late = 0;
+		}
+	}
 #endif
 	fs_seek( disc, sector * SECTOR, SEEK_SET );
 	while ( got < size && ( n = fs_read( disc, (char *)to + got, size - got ) ) > 0 )
@@ -56,12 +66,53 @@ qboolean Q_DiscRead( unsigned sector, void *to, int size )
 	while ( got < size && ( n = fread( (char *)to + got, 1, size - got, disc ) ) > 0 )
 		got += n;
 #endif
+	head = sector + ( size + SECTOR - 1 ) / SECTOR;
+	return got == size;
+}
+static qboolean Read( unsigned sector, char *to, int size )
+{
+	while ( size > 0 )
+	{
+		unsigned want = ( size + SECTOR - 1 ) / SECTOR;
+		if ( sector - aheadAt < aheadCount )
+		{
+			int n = ( aheadAt + aheadCount - sector ) * SECTOR;
+			if ( n > size )
+				n = size;
+			memcpy( to, ahead + ( sector - aheadAt ) * SECTOR, n );
+			to += n;
+			size -= n;
+			sector += n / SECTOR;
+			continue;
+		}
+		if ( sector < head || sector > head + GAP || ( sector == head && want >= AHEAD ) || !discEnd )
+			return Drive( sector, to, size );
+		aheadAt = head;
+		aheadCount = 0;
+		want = discEnd > head ? discEnd - head : 0;
+		if ( want > AHEAD )
+			want = AHEAD;
+		if ( !want || !Drive( aheadAt, ahead, want * SECTOR ) )
+			return false;
+		aheadCount = want;
+	}
+	return true;
+}
+/* whole sectors to a place that divides by 32; from any thread */
+qboolean Q_DiscRead( unsigned sector, void *to, int size )
+{
+	qboolean ok;
+#ifdef __DREAMCAST__
+	uint64_t t = timer_ms_gettime64();
+	mutex_lock( &lock );
+#endif
+	ok = Read( sector, to, size );
 	at = sector + ( size + SECTOR - 1 ) / SECTOR;
 #ifdef __DREAMCAST__
 	mutex_unlock( &lock );
 	fs_ms += timer_ms_gettime64() - t;
 #endif
-	return got == size;
+	return ok;
 }
 
 /* ---- names */
@@ -106,9 +157,20 @@ int Q_FileAt( const char *name, int *size )
 /* ---- the interface of the original */
 typedef struct { unsigned magic, pad[7]; } block_t;
 #define BLOCK 0x51424c4b
+#define BIG   0x51424c42
+/* The levels come and go, and nothing else is as large. So there is one block for them that never goes
+ * back: first for the file with the walls to run into, then for the one with the walls to be seen. */
+static block_t *big;
+static int bigSize, bigUsed;
+static int Whole( int size ) { return sizeof( block_t ) + ( ( size + 1 + 31 ) & ~31 ); }
+static qboolean Ends( const char *name, const char *with )
+{
+	int a = strlen( name ), b = strlen( with );
+	return a > b && !strcmp( name + a - b, with );
+}
 static void *Block( int size )
 {
-	block_t *b = memalign( 32, sizeof( *b ) + ( ( size + 1 + 31 ) & ~31 ) );
+	block_t *b = memalign( 32, Whole( size ) );
 	if ( !b )
 		Com_Error( ERR_DROP, "no memory for a file of %d KB", size / 1024 );
 	b->magic = BLOCK;
@@ -137,7 +199,15 @@ int FS_LoadFile( char *path, void **buffer )
 	}
 	if ( !buffer )
 		return size;
-	b = Block( size );
+	if ( big && size <= bigSize && ( Ends( path, ".bsp" ) || Ends( path, ".qdw" ) ) )
+	{
+		if ( bigUsed )
+			R_DropWorld();
+		bigUsed = 1;
+		b = (byte *)( big + 1 );
+	}
+	else
+		b = Block( size );
 	whole = size & ~( SECTOR - 1 );
 	if ( ( whole && !Q_DiscRead( sector, b, whole ) ) ||
 		 ( size > whole && !Q_DiscRead( sector + whole / SECTOR, tail, SECTOR ) ) )
@@ -150,6 +220,11 @@ int FS_LoadFile( char *path, void **buffer )
 void FS_FreeFile( void *buffer )
 {
 	block_t *b = (block_t *)buffer - 1;
+	if ( b == big )
+	{
+		bigUsed = 0;
+		return;
+	}
 	if ( b->magic != BLOCK )
 		Com_Error( ERR_FATAL, "FS_FreeFile: not a file" );
 	b->magic = 0;
@@ -182,7 +257,7 @@ char **FS_ListFiles( char *findname, int *numfiles, unsigned musthave, unsigned 
 
 void FS_InitFilesystem( void )
 {
-	int *h;
+	int *h, i;
 	strcpy( gamedir, "game" );
 	Com_sprintf( archive, sizeof( archive ), "%s/data.q2d", Q_BASE );
 	if ( !Disc_Open( archive ) )
@@ -195,6 +270,15 @@ void FS_InitFilesystem( void )
 	dir = memalign( 32, ( entries * sizeof( entry_t ) + SECTOR ) & ~( SECTOR - 1 ) );
 	if ( !dir || !Q_DiscRead( 1, dir, ( entries * sizeof( entry_t ) + SECTOR - 1 ) & ~( SECTOR - 1 ) ) )
 		Sys_Error( "The game data cannot be read." );
+	for ( i = 0 ; i < entries ; i++ )
+		if ( dir[i].sector + ( dir[i].size + SECTOR - 1 ) / SECTOR > discEnd )
+			discEnd = dir[i].sector + ( dir[i].size + SECTOR - 1 ) / SECTOR;
+	if ( FS_LoadFile( "big.bin", (void **)&h ) >= 4 )
+	{
+		bigSize = *h;
+		FS_FreeFile( h );
+		big = memalign( 32, Whole( bigSize ) );
+	}
 	Cvar_Get( "basedir", Q_BASE, CVAR_NOSET );
 	Cvar_Get( "gamedir", "", CVAR_LATCH|CVAR_SERVERINFO );
 	Com_Printf( "%d files on the disc\n", entries );

@@ -11,7 +11,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | Disc | Data |
 |---|---|
 | Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Quake II](#quake-ii), [Kingpin](#kingpin), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
@@ -146,6 +146,37 @@ python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
 ```
 
 After changes to the engine: `make -C rtcw creator`.
+
+### Quake II
+
+The creator downloads the demo (39 MB) from [Yamagi](https://deponie.yamagi.org/quake2/idstuff/) or
+[GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake2/), checks its SHA-256, shows the licence in it
+and goes on after you have accepted it. Nothing in the installer is run. Converting takes about a minute.
+
+Tested in Flycast only, not on a real console. No music, no game for several players, and the full version does not
+work. The images contain data by id Software and are only for yourself. Controls and state:
+[quake2/README.md](../../quake2/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --quake2 OUTPUT --gdi
+```
+
+### Kingpin
+
+**For adults only:** Kingpin shows brutal violence and has very coarse language. The disc holds a program of its own
+that reads the levels, figures, pictures and sounds of the PC demo and rebuilds the game; nothing of the original
+program is on it. People may act differently from the original. The creator downloads the demo (110 MB) from the
+[Internet Archive](https://archive.org/details/KingpinLifeOfCrime), checks its SHA-256 and shows the licence in it.
+Converting takes about two minutes.
+
+Tested in Flycast only, not on a real console. The full version does not work. The images contain data by Xatrix and
+Interplay and are only for yourself. Controls and state: [quake2/README.md](../../quake2/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --kingpin OUTPUT --gdi
+```
+
+After changes to one of the two: `make -C quake2 creator`.
 
 ### Wolfenstein: Enemy Territory
 
@@ -419,7 +450,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | Disc | Daten |
 |---|---|
 | Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Quake II](#quake-ii-1), [Kingpin](#kingpin-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
@@ -557,6 +588,38 @@ python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
 ```
 
 Nach Änderungen an der Engine: `make -C rtcw creator`.
+
+### Quake II
+
+Der Creator lädt die Demo (39 MB) von [Yamagi](https://deponie.yamagi.org/quake2/idstuff/) oder der
+[GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake2/), prüft ihre SHA-256, zeigt die enthaltene
+Lizenz und macht weiter, wenn du zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert
+etwa eine Minute.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole. Ohne Musik, ohne Spiel für mehrere, und die Vollversion geht
+nicht. Die Images enthalten Daten von id Software und sind nur für dich selbst. Steuerung und Stand:
+[quake2/README.md](../../quake2/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --quake2 ZIEL --gdi
+```
+
+### Kingpin
+
+**Nur für Erwachsene:** Kingpin zeigt brutale Gewalt und hat eine sehr derbe Sprache. Auf der Disc ist ein eigenes
+Programm, das die Level, Figuren, Bilder und Töne der PC-Demo liest und das Spiel nachbildet; vom Originalprogramm ist
+nichts darauf. Die Leute können sich anders verhalten als im Original. Der Creator lädt die Demo (110 MB) aus dem
+[Internet Archive](https://archive.org/details/KingpinLifeOfCrime), prüft ihre SHA-256 und zeigt die enthaltene Lizenz.
+Das Umwandeln dauert etwa zwei Minuten.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von
+Xatrix und Interplay und sind nur für dich selbst. Steuerung und Stand: [quake2/README.md](../../quake2/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --kingpin ZIEL --gdi
+```
+
+Nach Änderungen an einem der beiden: `make -C quake2 creator`.
 
 ### Wolfenstein: Enemy Territory
 

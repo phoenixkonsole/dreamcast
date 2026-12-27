@@ -471,17 +471,17 @@ static void Shoot (edict_t *self)
 	switch (k->arm)
 	{
 	case ARM_SHOTGUN:
-		gi.sound (self, CHAN_WEAPON, gi.soundindex ("weapons/shotgun/shotgf1b.wav"), 1, ATTN_NORM, 0);
+		gi.sound (self, CHAN_WEAPON, gi.soundindex ("weapons/shotgun/shotgf1b.wav"), 0.55f, ATTN_NORM, 0);
 		K_Bullet (self, start, dir, 5, 6, 0.07f, 8, MOD_SHOTGUN);
 		k->clip -= 2;
 		break;
 	case ARM_TOMMY:
-		gi.sound (self, CHAN_WEAPON, gi.soundindex (va("weapons/machinegun/machgf%db.wav", 1 + rand () % 5)), 1, ATTN_NORM, 0);
+		gi.sound (self, CHAN_WEAPON, gi.soundindex (va("weapons/machinegun/machgf%db.wav", 1 + rand () % 5)), 0.55f, ATTN_NORM, 0);
 		K_Bullet (self, start, dir, 6, 2, 0.06f, 1, MOD_MACHINEGUN);
 		k->clip--;
 		break;
 	default:
-		gi.sound (self, CHAN_WEAPON, gi.soundindex (va("weapons/pistol/pistolf%d.wav", 1 + rand () % 4)), 1, ATTN_NORM, 0);
+		gi.sound (self, CHAN_WEAPON, gi.soundindex (va("weapons/pistol/pistolf%d.wav", 1 + rand () % 4)), 0.55f, ATTN_NORM, 0);
 		K_Bullet (self, start, dir, k->hired ? 10 : 7, 2, far > 500 ? 0.06f : 0.045f, 1, MOD_BLASTER);
 		k->clip--;
 	}

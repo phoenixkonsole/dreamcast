@@ -151,7 +151,7 @@ static void Fire (edict_t *e)
 		}
 		else
 		{
-			gi.sound (e, CHAN_WEAPON, gi.soundindex (p->mods & M_MAGNUM ? va("weapons/pistol/pistola%d.wav", 1 + (rand () & 3)) : va("weapons/pistol/pistolf%d.wav", 1 + (rand () & 3))), 1, ATTN_NORM, 0);
+			gi.sound (e, CHAN_WEAPON, gi.soundindex (p->mods & M_MAGNUM ? va("weapons/pistol/pistola%d.wav", 1 + (rand () & 3)) : va("weapons/pistol/pistolf%d.wav", 1 + (rand () & 3))), 0.55f, ATTN_NORM, 0);
 			KF_Muzzle (at, 1);
 			K_Noise (e, 1400);
 		}
@@ -163,7 +163,7 @@ static void Fire (edict_t *e)
 			break;
 		p->clipShotgun--;
 		INV(e, "Shells")--;
-		gi.sound (e, CHAN_WEAPON, gi.soundindex ("weapons/shotgun/shotgf1b.wav"), 1, ATTN_NORM, 0);
+		gi.sound (e, CHAN_WEAPON, gi.soundindex ("weapons/shotgun/shotgf1b.wav"), 0.55f, ATTN_NORM, 0);
 		KF_Muzzle (at, 1);
 		K_Noise (e, 1800);
 		Kick (e, 5);
