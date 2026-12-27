@@ -5,6 +5,7 @@ Weiterentwicklung von TORCS. Physik (Simu V4), Streckenmodell, Kollisionen und C
 Grafik, Klang, Menü und geteilter Bildschirm sind die der [TORCS-Portierung](../torcs/README.md) in diesem Repository.
 
 * **Rennen** gegen bis zu sieben Gegner in vier Stärken und **freies Training**
+* **Meisterschaft** über mehrere Strecken mit Punkten, auf Wunsch mit Qualifikation
 * **ein bis vier Spieler** an einem Bildschirm, mit bis zu acht Autos auf der Strecke
 * neun Sportwagen mit bis zu sechs Lackierungen; Automatik oder Schaltung von Hand, Fahrhilfen abschaltbar
 * 14 Strecken: Alicante, Allondaz, Auriac, Charmey, Chemisay, Corkscrew, Espie, Forza, Hidden Valley, Karwada,

@@ -10,7 +10,7 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "tools"), os.path.join(HERE, "..", "..", "redline", "tools")]
-from sdata import bundle, cars, city, make, own, pack, pictures  # noqa: E402
+from sdata import bundle, cars, city, make, own, pack, pictures, sound  # noqa: E402
 from sdata.source import Source  # noqa: E402
 
 
@@ -110,6 +110,15 @@ def test_city():
     assert abs(pos[-1, 2] - 390) < 1 and np.allclose(right, (1, 0, 0), atol=.01) and np.allclose((left_w, right_w), 7, atol=1.01)
     with pytest.raises(bundle.FormatError):
         city.City(stream, packed(chunk(1, b"abcd")))
+
+
+def test_rate_of_a_stream():
+    """music that does not say its rate has 22050 samples a second, not 44100: at twice the speed it sounds like a cartoon"""
+    def stream(codes):
+        head = b"PT\0\0" + b"".join(bytes([c, len(v)]) + v for c, v in codes) + b"\xff"
+        head += bytes(-len(head) % 4)
+        return b"SCHl" + struct.pack("<I", 8 + len(head)) + head + b"SCDl" + struct.pack("<3I", 16, 28, 0)
+    assert [s[:2] for s in sound.streams(stream([(0x82, b"\2")]) + stream([(0x84, b"\x5d\xc0")]))] == [(22050, 2), (24000, 1)]
 
 
 def test_source(tmp_path):

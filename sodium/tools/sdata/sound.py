@@ -145,7 +145,7 @@ def streams(data) -> list:
                 h = audio._headers(data, at + 8)[0]
             except audio.FormatError as e:
                 raise FormatError(str(e)) from None
-            out.append((h.get(0x84, 44100), h.get(0x82, 1), []))
+            out.append((h.get(0x84, RATE), h.get(0x82, 1), []))
         elif tag == b"SCDl" and out:
             out[-1][2].append((struct.unpack_from("<I", data, at + 8)[0], at + 12))
         at += size
@@ -161,7 +161,7 @@ def _nothing(_):
     pass
 
 
-def piece(data, s, most=150):
+def piece(data, s, most=240):
     """one stream as mono samples"""
     from .town import spread
     rate, channels, parts = s
