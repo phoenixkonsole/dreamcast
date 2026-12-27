@@ -27,7 +27,7 @@ constexpr Street STREETS[] = {
 };
 constexpr int STREET_COUNT = sizeof STREETS / sizeof *STREETS;
 constexpr float SOIL = 2, ROOF = 98;        // Höhe des Bodens und des Turmdachs
-constexpr Vec START{57, 33}, BAR{105, 81.2f}, MIRA_AT{103.4f, 80.9f}, STOOL{105.2f, 80.4f}, WALL_AT{160.5f, 141}, PAD{160.5f, 128}, TOWER{160.5f, 258}, TOWER_SIZE{22.5f, 18};
+constexpr Vec START{57, 33}, BAR{105, 81.2f}, MIRA_AT{103.9f, 81.5f}, STOOL{105.2f, 80.4f}, WALL_AT{160.5f, 141}, PAD{160.5f, 128}, TOWER{160.5f, 258}, TOWER_SIZE{22.5f, 18};
 constexpr Vec CORE{160.5f, 268}, RIFT{160.5f, 256}, TOP{160.5f, 245};
 constexpr Vec RELAY[] = {{144.5f, 262, ROOF + 3.4f}, {176.5f, 262, ROOF + 3.4f}, {160.5f, 268.6f, ROOF + 4.2f}};
 constexpr int RELAYS = 3;
@@ -98,7 +98,7 @@ constexpr Card OUTRO[] = {
     {"Der vierte Weltkrieg dauerte\neine Nacht."},
     {"Danach hat niemand mehr gezählt."},
     {"Dreieinhalb Milliarden Jahre später\nist die Sonne rot und nah.\nUnd jemand hat einen Ring gebaut."},
-    {"Vorlagen in Kapitel 8 (CC BY 4.0, verändert):\nDaniel Darko, DJHaski, fletcherkinnear, gbarzu,\nmanoeldarochadeoliveira, Doinkoloink, Rzyas, GreenG,\nJesus Fernandez Garcia, jah3d, 4d_Bob, louis-muir,\nHusarL, design.ruben, Jokond, juliolxn, Yoolootran,\nYD Visual"},
+    {"Vorlagen in Kapitel 8 (CC BY 4.0, verändert):\nDaniel Darko, DJHaski, fletcherkinnear, gbarzu,\nmanoeldarochadeoliveira, Doinkoloink, Rzyas,\nJesus Fernandez Garcia, jah3d, 4d_Bob, GreenG,\nlouis-muir, HusarL, juliolxn, YD Visual"},
     {"SPALTZEIT\nEnde von Kapitel 8"},
 };
 constexpr Line WHERE{"Sgt. Whitlock", "Brandt. Sag mir, dass das Las Vegas ist."};

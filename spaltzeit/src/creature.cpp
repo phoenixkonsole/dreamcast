@@ -549,7 +549,7 @@ static Vec grounded(Vec p) { p.z = world.height(p.x, p.y); return p; }
 // Rotröcke, Kontinentale und Bauern teilen sich ein Netz
 Mat uniform(const Soldier &m, gfx::Model model) {
     if (gfx::modern) return M_KNIGHT;
-    if (m.kind == Soldier::MUSKET || m.kind == Soldier::OFFICER) return !m.ours ? M_KNIGHT : m.look & 1 ? M_ARTUS : M_NORMAN;
+    if (!gfx::future && (m.kind == Soldier::MUSKET || m.kind == Soldier::OFFICER)) return !m.ours ? M_KNIGHT : m.look & 1 ? M_ARTUS : M_NORMAN;
     return Mat(int(M_KNIGHT) + int(model) - int(gfx::G_KNIGHT));
 }
 
@@ -610,7 +610,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
         const float far = length(at - gfx::camera), light = gfx::lightAt(at) * (1 - .62f * m.burnt) * (far > 25 && !cyber ? fritz ? 1.25f : 1.6f : 1);
         const Vec f{cosf(m.yaw), sinf(m.yaw), 0};
         if (!m.pinned && flat(at, gfx::camera) < gfx::shadowReach) ground(&m, at, k, f, {-f.y, f.x, 0}, .8f, .45f, m.side * -1.3f, true);
-        const int level = far < (kind == Soldier::KING ? 3.6f : 2.4f) * gfx::ease && &m == gfx::closest ? 0 : far < 6.5f * gfx::ease && far <= gfx::fine ? 1 : far < (model == gfx::G_NORMAN || line || fritz ? 14 : 30) * gfx::ease ? 2 : 3;
+        const int level = far < (kind == Soldier::KING ? 3.6f : 2.4f) * gfx::ease && &m == gfx::closest ? 0 : far < 6.5f * gfx::ease && (far <= gfx::fine || (cyber && gfx::ease > .9f)) ? 1 : far < (model == gfx::G_NORMAN || line || fritz ? 14 : 30) * gfx::ease ? 2 : 3;
         gfx::pale = m.undead;
         gfx::skin(uniform(m, model), model, far > 28 ? 3 : level, k.pose, light, gfx::inFront(at + Vec{0, 0, .5f}, 1.6f));
         gfx::pale = false;
@@ -770,11 +770,11 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
     }
     static const char ids[24] = {};
     if (!ride && !aboard && !m.pinned && flat(at, gfx::camera) < gfx::shadowReach) ground(enemy ? static_cast<const void *>(&m) : &ids[int(m.who)], at, k, flatForward, {-s, c, 0}, sitting || lying ? .8f : .45f, .45f, m.fall * m.side * -1.3f);
-    const int level = gi && gfx::cramped && lying ? far < 3 ? 2 : 3 : gi ? !gfx::cramped && far < 2 * gfx::ease && &m == gfx::closest ? 0 : far < (gfx::cramped ? 1.8f : 4.5f) * gfx::ease && far <= gfx::fine ? 1 : far < (gfx::cramped ? 3.6f : 9) * gfx::ease ? 2 : 3 : whole ? far < (kind == Soldier::KING ? 3.6f : 2.4f) * gfx::ease && &m == gfx::closest ? 0 : far < 6.5f * gfx::ease && far <= gfx::fine ? 1 : far < (model == gfx::G_NORMAN || folk || line || fritz || cyber ? 14 : 30) * gfx::ease ? 2 : 3 : far < (native ? 3 : enemy ? 5 : melee ? 1.9f : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
+    const int level = gi && gfx::cramped && lying ? far < 3 ? 2 : 3 : gi ? !gfx::cramped && far < 2 * gfx::ease && &m == gfx::closest ? 0 : far < (gfx::cramped ? 1.8f : 4.5f) * gfx::ease && far <= gfx::fine ? 1 : far < (gfx::cramped ? 3.6f : 9) * gfx::ease ? 2 : 3 : whole ? far < (kind == Soldier::KING ? 3.6f : 2.4f) * gfx::ease && &m == gfx::closest ? 0 : far < 6.5f * gfx::ease && (far <= gfx::fine || (cyber && gfx::ease > .9f)) ? 1 : far < (model == gfx::G_NORMAN || folk || line || fritz || cyber ? 14 : 30) * gfx::ease ? 2 : 3 : far < (native ? 3 : enemy ? 5 : melee ? 1.9f : 3.6f) * gfx::ease && (!native || &m == gfx::closest) ? 0 : far < (native ? 10 : 12) * gfx::ease ? 1 : 2;
     const bool ahead = gfx::inFront(at + Vec{0, 0, still ? .5f : .9f}, 1.6f);
     const int kin = int(reinterpret_cast<uintptr_t>(&m) / sizeof(Soldier) & 1);
-    if (gfx::giant > 0) {                           // als Lichtbild über den Dächern
-        const float g = gfx::giant;
+    if (gfx::colossal > 0) {                           // als Lichtbild über den Dächern
+        const float g = gfx::colossal;
         for (int q = 0; q < k.n; ++q) { Pose &p = k.pose[q]; p = {at + (p.o - at) * g, p.x * g, p.y * g, p.z * g}; }
         gfx::skin(M_HOLO, model, 1, k.pose, light, false);
         return;
@@ -813,7 +813,7 @@ void drawSoldier(const Soldier &m, float time, const Heli &heli) {
         return;
     }
     const bool tommy = gi && (m.look + kin) % 5 == 2;
-    const gfx::Prop weapon = gfx::modern && !fritz ? tommy ? gfx::Prop(gfx::P_SWORD + !close) : gfx::Prop(gfx::P_BESS + (!gfx::cramped && far < 3 * gfx::ease && &m == gfx::closest ? 0 : far < (gfx::cramped ? 1.8f : 4.5f) * gfx::ease && far <= gfx::fine ? 1 : 2)) : enemy ? close ? gfx::P_AK : gfx::P_AK_FAR : close ? gfx::P_RIFLE : gfx::P_RIFLE_FAR;
+    const gfx::Prop weapon = gfx::modern && !fritz ? tommy ? gfx::Prop(gfx::P_SWORD + !close) : gfx::Prop(gfx::P_BESS + (!gfx::cramped && far < 3 * gfx::ease && &m == gfx::closest ? 0 : far < (gfx::cramped ? 1.8f : 4.5f) * gfx::ease && far <= gfx::fine ? 1 : 2)) : enemy || gfx::future ? close ? gfx::P_AK : gfx::P_AK_FAR : close ? gfx::P_RIFLE : gfx::P_RIFLE_FAR;
     if (armed && !lying) {
         if (far > 24) gfx::line(gun.o - gun.f * .3f, gun.o + gun.f * .6f, .03f, 0xff181410);     // nur noch ein Strich
         else gfx::prop(weapon, gfx::modern ? gun.o + gun.u * .03f : gun.o, gun.f, gun.u, light);

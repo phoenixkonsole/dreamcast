@@ -48,7 +48,7 @@ $(RD)/shore.bin: tools/make_shore.py tools/make_war.py src/shore.h $(wildcard ar
 $(RD)/impact.bin: tools/make_impact.py tools/make_war.py src/impact.h $(wildcard art/crowd7.png) $(RD)/world.bin
 	python3 tools/make_impact.py $(RD)
 
-$(RD)/neon.bin: tools/make_neon.py tools/make_city.py src/neon.h art/neon.png $(wildcard art/crowd8.png) $(RD)/world.bin
+$(RD)/neon.bin: tools/make_neon.py tools/make_city.py src/neon.h art/neon.png art/noren.png $(wildcard art/crowd8.png) $(RD)/world.bin
 	python3 tools/make_neon.py $(RD)
 
 $(PK)/gemein.pak: tools/make_packs.py $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin $(RD)/city.bin $(RD)/war.bin $(RD)/shore.bin $(RD)/impact.bin $(RD)/neon.bin

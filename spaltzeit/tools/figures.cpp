@@ -71,7 +71,7 @@ namespace gfx {
 Vec camera;
 const Soldier *closest;
 bool pale, sabres, modern, cramped, future;
-float giant = 0;
+float colossal = 0;
 float shadowReach = 40;
 float fine = 1e9f;
 float ease = 1;

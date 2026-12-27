@@ -67,7 +67,8 @@ bool Game::stroll(int k, bool first) {
         w.link = uint8_t(l);
         w.back = random() < .5f;
         w.side = side;
-        w.look = crimson > 0 ? random() < .42f ? SERVANT : uint8_t(random() * 3) : random() < .17f ? SERVANT : uint8_t(random() * 3);
+        auto civil = [&] { const float r = random(); return uint8_t(r < .46f ? 0 : r < .84f ? 1 : 2); };      // wenige sehen aus wie Mira
+        w.look = crimson > 0 ? random() < .42f ? SERVANT : civil() : random() < .17f ? SERVANT : civil();
         w.cool = random() * 2;
         e.active = true;
         e.pos = at;
@@ -125,17 +126,18 @@ void Game::beginNeon(Stage s) {
     me.clip = shore::ARMS[shore::RAIL].clip;
     me.spare = 270;
     me.pos = grounded(s == ARRIVE ? START : s <= ALLEYS ? STOOL : s <= WALKERS ? Vec{160.5f, 132} : s == RIDE ? PAD : s == SUMMIT ? TOP : Vec{152, 246});
-    me.yaw = s == ARRIVE ? PI / 2 : s <= TURN ? angle(me.pos, MIRA_AT) : s == ALLEYS ? .4f : s == FALLOUT ? .8f : PI / 2;
+    me.yaw = s == ARRIVE ? PI / 2 : s <= TURN ? angle(me.pos, {104.3f, 83}) : s == ALLEYS ? .4f : s == FALLOUT ? .8f : PI / 2;
     plotFields();
     squad[WHITLOCK].active = true;
     squad[WHITLOCK].who = WHITLOCK;
     squad[WHITLOCK].kind = Soldier::RIFLEMAN;
     squad[WHITLOCK].ours = true;
     gather();
-    if (s <= TURN && s > ARRIVE) { squad[WHITLOCK].pos = grounded(STOOL + Vec{1.6f, -.5f}); squad[WHITLOCK].yaw = PI / 2; }
+    if (s <= TURN && s > ARRIVE) { squad[WHITLOCK].pos = grounded(STOOL + Vec{1.9f, .7f}); squad[WHITLOCK].yaw = PI / 2; }
     if (s == ARRIVE) { squad[WHITLOCK].pos = grounded(START + Vec{2, 2}); squad[WHITLOCK].yaw = 1.2f; }
 
     Soldier &m = foe[MIRA];
+    m.who = ENEMY;               // Figuren aus foe; auf welcher Seite, sagt „ours“
     m.active = m.ours = m.woman = true;
     m.health = 100;
     m.pos = m.aim = grounded(s <= TURN ? MIRA_AT : me.pos + Vec{-2, -1});
@@ -143,6 +145,7 @@ void Game::beginNeon(Stage s) {
     m.fight = s > SUPPER;
     auto garde = [&](int k, Vec at, float watch) {
         Soldier &f = foe[GARDE + k] = Soldier{};
+        f.who = ENEMY;
         f.active = f.ours = f.fight = true;
         f.kind = Soldier::OFFICER;
         f.health = 100;
@@ -153,7 +156,7 @@ void Game::beginNeon(Stage s) {
         f.cool = random();
     };
     if (s <= WALKERS) for (int k = 0; k < GARDES; ++k) garde(k, {152.2f + k * 3.35f, 140.2f - (k == 2 ? 2.6f : 0)}, PI / 2);
-    if (s <= SUPPER) for (const Vec at : {Vec{101.5f, 72}, Vec{110, 87.4f}, Vec{120.2f, 76.5f}, Vec{100.4f, 74.6f}}) {      // Diener auf dem Markt
+    if (s <= SUPPER) for (const Vec at : {Vec{101.5f, 72}, Vec{106.2f, 83.9f}, Vec{120.2f, 76.5f}, Vec{100.4f, 74.6f}}) {      // Diener auf dem Markt
         const int k = machine(at, false);
         foe[k].yaw = foe[k].watch = angle(at, {110, 77});
     }

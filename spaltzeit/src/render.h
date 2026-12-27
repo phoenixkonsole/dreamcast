@@ -64,7 +64,7 @@ void cast(Vec a, float ra, Vec b, float rb);
 void castEnd();
 extern bool modern;                     // Kapitel 6: Uniformen und Gewehre von 1944
 extern bool future;                     // Kapitel 8: Diener, Garde und Leute der Stadt
-extern float giant;                     // über 0: die nächste Figur wird als Lichtbild so viel größer gezeichnet
+extern float colossal;                     // über 0: die nächste Figur wird als Lichtbild so viel größer gezeichnet
 extern bool cramped;                // Kapitel 6: ein Boot voller Leute, da reicht weniger je Mann
 extern bool sabres;                     // Kapitel 5: Reiter tragen Säbel statt Lanzen
 extern bool pale;                       // die nächste Figur ist tot und läuft trotzdem

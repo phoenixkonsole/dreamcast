@@ -127,7 +127,7 @@ def windows(name, n, floors, across, seed, wall, lit, rib):
 # Blatt „front“, 1024: zwei umlaufende Bänder für das Erdgeschoss, darunter Felder
 SHOPS, CLOSED = (0, 256), (256, 512)
 CELLS = {"plain": (0, 512, 256, 256), "roof": (256, 512, 256, 256), "metal": (512, 512, 128, 128), "stripe": (640, 512, 128, 128), "white": (768, 512, 64, 64), "black": (832, 512, 64, 64), "lit": (896, 512, 128, 128),
-         "bin": (512, 640, 128, 128), "hazard": (640, 640, 128, 128), "goods": (768, 640, 256, 128), "door": (0, 768, 128, 256), "pipes": (128, 768, 256, 256), "wall": (384, 768, 256, 256)}
+         "bin": (512, 640, 128, 128), "hazard": (640, 640, 128, 128), "goods": (768, 640, 256, 128), "door": (0, 768, 128, 256), "pipes": (128, 768, 256, 256), "wall": (384, 768, 256, 256), "noren": (640, 768, 256, 128), "wood": (896, 768, 128, 128), "menu": (640, 896, 256, 128), "tile": (896, 896, 128, 128)}
 
 
 def cell(name, u, t):
@@ -233,6 +233,26 @@ def front():
         for yy in range(int(r.integers(20, 60)), 256, 74):
             m[yy:yy + 7, max(x0 - 3, 0):x0 + w0 + 3] *= 1.5
     paste("pipes", m)
+    # Nudelbar: rote Tücher, Holz, Speisetafel, Kacheln
+    y, xx = np.mgrid[0:128, 0:256]
+    a = np.array((.62, .07, .06)) * (.8 + .25 * np.sin(xx / 9.) * (y / 128))[..., None] * grain(256, 840, .85, 1.15)[:128, :, None]
+    a[:, ::64] = a[:, 1::64] = 0
+    cloth = Image.fromarray((np.clip(a, 0, 1) * 255).astype("u1"))
+    script = Image.open(A.ART / "noren.png")                 # Schriftzeichen als Maske, oben Tuch, unten Tafel
+    cloth.paste((236, 226, 208), (0, 0), script.crop((0, 0, 256, 128)))
+    im.paste(cloth, CELLS["noren"][:2])
+    y, xx = np.mgrid[0:128, 0:128]
+    a = np.array((.46, .25, .13)) * (.75 + .25 * np.sin(y * .5 + 3 * np.sin(xx / 21.)))[..., None] * grain(128, 841, .7, 1.3)[..., None]
+    a[::32] *= .35
+    paste("wood", a)
+    a = np.where(((xx % 8 < 1) | (y % 8 < 1))[..., None], .25, (.74, .70, .60)) * grain(128, 842, .75, 1.15)[..., None]
+    paste("tile", a)
+    board = Image.new("RGB", (256, 128), (34, 24, 18))
+    dc = ImageDraw.Draw(board)
+    for k in range(6):
+        dc.rectangle((k * 42 + 5, 8, k * 42 + 39, 120), fill=(240, 214, 150))
+    board.paste((60, 20, 16), (0, 0), script.crop((0, 128, 256, 256)))
+    im.paste(board, CELLS["menu"][:2])
     paste("wall", np.array((.17, .16, .18)) * (grey[500:756, 100:356] * grain(256, 821, .5, 1.5))[..., None])
     A.texture("front", im, 0, vq=True)
 
@@ -609,6 +629,43 @@ def furniture():
             p = o - r * 1.22 + up * 2.55
             sign(tuple(p), tuple(f[:2] * 1.05), .35, tuple(-r[:2]), NAME(int(rng.choice([0, 3, 10]))), col, 0, 1.2)
             light(tuple(o - r * .3 + up * 1.9), (0, 0, 0), (1, .72, .42), 1.6)
+        elif kind == KINDS["NOODLES"]:                       # offene Bar, Theke nach -y; davor sitzen Mira und der Spieler
+            both(o + r * -2.35 + up * .5, f * 3.2, r * .28, up * .5, any_("wood"), "xXyY", 1.5)
+            both(o + r * -2.40 + up * 1.04, f * 3.3, r * .42, up * .05, any_("wood", 0, 1, 0, .4), "xXyYZ", 2.0)
+            both(o + r * 2.55 + up * 1.6, f * 3.2, r * .15, up * 1.6, any_("tile"), "xXyY", 1.5)
+            for q in (-1, 1):
+                both(o + f * 3.2 * q + r * .9 + up * 1.6, f * .1, r * 1.7, up * 1.6, any_("tile"), "xXyY", 1.3)
+                both(o + f * 3.2 * q + r * -2.6 + up * 1.6, f * .09, r * .09, up * 1.6, any_("wood", .1, .3), "xXyY", 1.4)
+            both(o + r * -.2 + up * 3.28, f * 3.7, r * 3.1, up * .09, any_("metal"), "xXyYZz", 1.0)
+            both(o + r * -3.32 + up * 3.4, f * 3.7, r * .06, up * .3, any_("wood"), "xXyYZ", 1.3)
+            for b in (lot.near, lot.far):
+                for q in range(2):                           # Tücher vor der Theke, von beiden Seiten zu sehen
+                    for side in (1, -1):
+                        a = [o + f * (-3.1 + 3.12 * q + 3.05 * u) + r * (-2.95 - .02 * side) + up * h for u, h in ((0, 2.42), (1, 2.42), (1, 3.18), (0, 3.18))]
+                        t = [cell("noren", *w) for w in ((0, 1), (1, 1), (1, 0), (0, 0))]
+                        b.quad(FRONT, a if side > 0 else [a[k] for k in (1, 0, 3, 2)], t if side > 0 else [t[k] for k in (1, 0, 3, 2)], None, 1.5)
+                a = [o + f * u * 2.3 + r * 2.38 + up * h for u, h in ((-1, 2.05), (1, 2.05), (1, 2.95), (-1, 2.95))]
+                b.quad(FRONT, a, [cell("menu", *w) for w in ((0, 1), (1, 1), (1, 0), (0, 0))], None, 2.2)
+                a = [o + f * u * 2.3 + r * 2.38 + up * h for u, h in ((-1, 1.05), (1, 1.05), (1, 1.95), (-1, 1.95))]
+                b.quad(FRONT, a, [cell("goods", *w) for w in ((0, 1), (1, 1), (1, 0), (0, 0))], None, 2.0)
+            for q in (-2.4, -.2, 2.0):                       # Hocker
+                lot.near.box(FRONT, o + f * q + r * -3.15 + up * .66, f * .2, r * .2, up * .05, any_("noren", .05, .2, .85, 1), "xXyYZ", 1.4)
+                lot.near.box(FRONT, o + f * q + r * -3.15 + up * .31, f * .04, r * .04, up * .31, any_("metal"), "xXyY", 1.2)
+            for q, a, e, h, name, k in ((1.0, .24, .24, .36, "metal", 1.7), (1.7, .20, .20, .50, "metal", 1.5), (-1.25, .06, .12, .09, "noren", 1.6), (-2.1, .06, .12, .09, "white", 1.7), (.25, .045, .045, .26, "bin", 2.2), (-.6, .06, .12, .09, "noren", 1.6)):
+                ring = lambda rad, z: [o + f * (q + rad * math.cos(j * math.pi / 4)) + r * (-2.35 + rad * math.sin(j * math.pi / 4)) + up * (1.09 + z) for j in range(9)]
+                low, top = ring(a, 0), ring(e, h)            # Töpfe, Flasche; Schalen werden nach oben weiter
+                for j in range(8):
+                    lot.near.quad(FRONT, [low[j], low[j + 1], top[j + 1], top[j]], [cell(name, *w) for w in ((j / 8, .95), (j / 8 + .1, .95), (j / 8 + .1, .7), (j / 8, .7))], None, k * (1 - .3 * abs(j - 4) / 4))
+                    lot.near.quad(FRONT, [top[j], top[j + 1], o + f * q + r * -2.35 + up * (1.09 + h * .8), o + f * q + r * -2.35 + up * (1.09 + h * .8)], [cell("wood" if h < .1 else "black", *w) for w in ((0, .2), (.2, .2), (.1, .3), (.1, .3))], None, 1.2)
+            C.block(x, y - 2.4, yaw, 3.3, .42, 1.1)
+            C.block(x, y + 2.55, yaw, 3.3, .2, 3.2)
+            for q in (-1, 1):
+                C.block(x + 3.2 * q, y + .3, yaw, .12, 2.4, 3.2)
+            sign((x, y - 3.42, z + 4.15), (2.6, 0), .55, (0, -1), NAME(0), RED, 0, 1.6)
+            for q in (-3.4, 3.4):
+                sign((x + q, y - 3.3, z + 2.75), (.30, 0), .36, (0, -1), LANTERN, AMBER, 8, .8)
+            light((x - 1.6, y - .6, z + 2.7), (0, 0, 0), (1, .74, .42), 3.2)
+            light((x + 1.6, y - .6, z + 2.7), (0, 0, 0), (1, .74, .42), 3.2)
         elif kind == KINDS["DUMPSTER"]:
             both(o + up * .6, f * .95, r * .55, up * .6, any_("bin"), "xXyYZ", .8)
             C.block(x, y, yaw, .95, .55, 1.2)
@@ -620,7 +677,7 @@ def furniture():
                 b.box(FRONT, o + up * .54, f * 1.55, r * .16, up * .52, any_("plain", 0, 1, 0, .4), "xXZ", .8)
             C.block(x, y, yaw, 1.6, .40, 1.05)
         else:
-            dims = {"COUPE": (2.3, .95, 1.2), "ATRA": (2.5, .85, 1.4), "VENDING": (.6, .6, 2.0), "NOODLES": (3.3, 2.7, 4.5), "AIRCON": (.66, .36, 1.0)}
+            dims = {"COUPE": (2.3, .95, 1.2), "ATRA": (2.5, .85, 1.4), "VENDING": (.6, .6, 2.0), "AIRCON": (.66, .36, 1.0)}
             name = list(KINDS)[kind]
             if name == "GATEWAY":                            # zwei Pfeiler, dazwischen geht man durch
                 for q in (-1, 1):
@@ -630,8 +687,6 @@ def furniture():
                 C.block(x, y, yaw, *dims[name])
             if name == "VENDING":
                 light((x + math.sin(yaw) * -.0, y, z + 1.2), (0, 0, 0), CYAN, 1.3)
-            if name == "NOODLES":
-                light((x, y - 3.2, z + 2.6), (0, 0, 0), AMBER, 3.6)
             continue
         C.LOTS.append(lot)
     # Zebrastreifen und Mittellinie, je Stück ein kleiner Bau
