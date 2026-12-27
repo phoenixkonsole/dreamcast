@@ -449,6 +449,7 @@ static void cleanup(QProc *p)
     QAlloc *h, *n;
     for (i = 0; i < 16; i++) if (p->threads[i]) thd_destroy(p->threads[i]);
     sound_proc_gone(p);
+    midi_proc_gone(p);
     if (p->on_exit) p->on_exit(p);
     qgl_proc_gone(p);
     hg_proc_gone(p);

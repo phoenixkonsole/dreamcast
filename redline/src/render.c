@@ -215,6 +215,7 @@ static int seen(float x, float y, float z, float r) {
 /* ------------------------------------------------------------- track */
 typedef struct { int b, all; float d; } Near;            /* all: no part of it is out of the picture */
 static Near shown[1024]; static int nshown;
+static struct { uint16_t low, high, end; } *corners;     /* of a block: those before low are for afar, those from high to end for close by */
 static int nearer(const void *a, const void *b) { float d = ((const Near *)a)->d - ((const Near *)b)->d; return d < 0 ? -1 : d > 0; }
 static matrix_t mover_m[64] __attribute__((aligned(32))); static float moving;
 APART void find_movers(void) {                           /* things that go round for ever */
@@ -283,17 +284,18 @@ INL void blocks_to(const int m, const int lamp) {
         static matrix_t m_ __attribute__((aligned(32)));
         memset(m_, 0, sizeof m_); m_[0][0] = m_[1][1] = m_[2][2] = b->scale; m_[3][0] = b->x; m_[3][1] = b->y; m_[3][2] = b->z; m_[3][3] = 1;
         int moves = shown[i].b >= (int)trk->nblock; mat_load(&view); mat_apply(moves ? &mover_m[shown[i].b - trk->nblock] : &m_);
-        const VertRec *v = verts + b->vert; TV *t = cache;
-        if (lamp && !moves && shown[i].d < (split > 2 ? 40 : 75)) for (int k = b->nvert; k--; v++, t++) {         /* a cone of light before the car */
+        const int high = shown[i].d < (m & MIRROR ? 20 : split > 2 ? 30 : split ? 70 : 130), whole = shown[i].all, from = high ? corners[shown[i].b].high : 0; const int nv = (high ? corners[shown[i].b].end : corners[shown[i].b].low) - from;
+        const VertRec *v = verts + b->vert + from; TV *t = cache + from;
+        if (lamp && !moves && shown[i].d < (split > 2 ? 40 : 75)) for (int k = nv; k--; v++, t++) {         /* a cone of light before the car */
             project(m, v->x, v->y, v->z, t); uint32_t c = v->c; int l = 0;
             float dx = v->x * b->scale + b->x - me->x, dz = v->z * b->scale + b->z - me->z, f = dx * lx + dz * lz, s = fabsf(dx * lz - dz * lx), y = v->y * b->scale + b->y - me->y;
             if (f > -2 && f < 75) l = (int)(7.9f * clampf(1.4f - f / 55, 0, 1) * clampf(1.7f - s / (3 + f * 0.35f), 0, 1) * clampf(1.6f - y * 0.16f, 0.15f, 1));
             t->c = lut[l][0][c >> 11] | lut[l][1][c >> 5 & 63] | lut[l][2][c & 31]; t->s = 0;
-        } else for (int k = b->nvert; k--; v++, t++) {
+        } else for (int k = nv; k--; v++, t++) {
             __builtin_prefetch(v + 8); project(m, v->x, v->y, v->z, t);
             uint32_t c = v->c; t->c = lut[0][0][c >> 11] | lut[0][1][c >> 5 & 63] | lut[0][2][c & 31]; t->s = 0;
         }
-        int high = shown[i].d < (m & MIRROR ? 20 : split > 2 ? 30 : split ? 70 : 130), whole = shown[i].all; const BatchRec *q = batches + b->batch + (high ? 0 : b->nhigh);
+        const BatchRec *q = batches + b->batch + (high ? 0 : b->nhigh);
         for (int n = high ? b->nhigh : b->nlow; n--; q++) {
             if (texs[q->tex].alpha & 1) { if (whole) batch(m | HELD, 1, q); else batch(m | HELD, 0, q); }
             else if (whole) batch(m, 1, q); else batch(m, 0, q);
@@ -361,27 +363,33 @@ static void place_matrix(const float *X, const float *Y, const float *Z, const f
     m[3][3] = 1; mat_load(&view); mat_apply(&m);
 }
 static int mirroring, env_on;
-APART void draw_car(int slot, float x, float y, float z, float yaw, float pitch, float roll, float spin, float steer) {
-    const CarHead *h = models[slot].h; int in; if (!h || !(in = seen(x, y, z, 3))) return;
-    float X[3], Y[3], Z[3], p[3] = { x, y, z }, l[3], e[3], to[3] = { cam[0] - x, cam[1] - y, cam[2] - z }, d = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
-    axes(yaw, pitch, roll, X, Y, Z); norm3(to); header_to(mirroring ? MIRROR : PLAIN, &h_car[slot]);
-    for (int k = 0; k < 3; k++) p[k] += Y[k] * models[slot].lift;
-#define TURNED(o, v) do { o[0] = X[0] * v[0] + X[1] * v[1] + X[2] * v[2]; o[1] = Y[0] * v[0] + Y[1] * v[1] + Y[2] * v[2]; o[2] = Z[0] * v[0] + Z[1] * v[1] + Z[2] * v[2]; } while (0)
-    TURNED(l, sun); TURNED(e, to); place_matrix(X, Y, Z, p, 1 / 4096.0f);
-    int far = (d > (mirroring ? 7 : split > 2 ? (slot == mine ? 7.5f : 4) : split ? 12 : 24)) && h->mesh[1].ni; const MeshRec *body = &h->mesh[far];
-    if (mirroring) mirror_mesh(h, body, l, e, lit_rain ? .8f : 1, in > 1);
-    else mesh(h, body, l, e, lit_rain ? .8f : 1, in > 1, env_on && !far ? clampf(1.6f - d / 20, 0, 1) * (lit_rain ? .62f : .50f) : 0);
+APART int before_eye(const float *p, float r) { return (p[0] - cam[0]) * D[0] + (p[1] - cam[1]) * D[1] + (p[2] - cam[2]) * D[2] - r > NEARZ; }
+APART void wheels(const CarHead *h, const float *X, const float *Y, const float *Z, const float *p, const float *to, const float *l, const float *e, float d, float spin, float steer, int whole) {
     float beside = X[0] * to[0] + X[1] * to[1] + X[2] * to[2];
-    if (d < (mirroring ? 25 : split > 2 ? 15 : split ? 35 : 60)) for (int w = 0; w < 4; w++) {
-        const MeshRec *m = &h->mesh[2 + w]; if (!m->ni || (d > 9 && h->wheel[w][0] * beside < (d > 30 ? 0 : -.12f))) continue;      /* hidden by the body */
-        float c[3], A[3], B[3], C[3], s = w < 2 ? steer * 0.45f : 0, cs = cosf(s), sn = sinf(s), cr = cosf(spin), sr = sinf(spin);
+    const float turn[2][2] = { { cosf(steer * .45f), sinf(steer * .45f) }, { 1, 0 } }, cr = cosf(spin), sr = sinf(spin), edge = d > 30 ? 0 : -.12f;
+    for (int w = 0; w < 4; w++) {
+        const MeshRec *m = &h->mesh[2 + w]; if (!m->ni || (d > 9 && h->wheel[w][0] * beside < edge)) continue;      /* hidden by the body */
+        float c[3], A[3], B[3], C[3], cs = turn[w >> 1][0], sn = turn[w >> 1][1];
         for (int k = 0; k < 3; k++) {
             c[k] = p[k] + X[k] * h->wheel[w][0] + Y[k] * h->wheel[w][1] + Z[k] * h->wheel[w][2];
             float ax = X[k] * cs - Z[k] * sn, az = Z[k] * cs + X[k] * sn;
             A[k] = ax; B[k] = Y[k] * cr + az * sr; C[k] = az * cr - Y[k] * sr;
         }
-        place_matrix(A, B, C, c, 1 / 4096.0f); if (mirroring) mirror_mesh(h, m, l, e, .7f, in > 1); else mesh(h, m, l, e, .7f, in > 1, 0);
+        place_matrix(A, B, C, c, 1 / 4096.0f); if (mirroring) mirror_mesh(h, m, l, e, .7f, whole); else mesh(h, m, l, e, .7f, whole, 0);
     }
+}
+APART void draw_car(int slot, float x, float y, float z, float yaw, float pitch, float roll, float spin, float steer) {
+    const CarHead *h = models[slot].h; if (!h || !seen(x, y, z, 3)) return;
+    float X[3], Y[3], Z[3], p[3] = { x, y, z }, l[3], e[3], to[3] = { cam[0] - x, cam[1] - y, cam[2] - z }, d = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+    axes(yaw, pitch, roll, X, Y, Z); norm3(to); header_to(mirroring ? MIRROR : PLAIN, &h_car[slot]);
+    for (int k = 0; k < 3; k++) p[k] += Y[k] * models[slot].lift;
+#define TURNED(o, v) do { o[0] = X[0] * v[0] + X[1] * v[1] + X[2] * v[2]; o[1] = Y[0] * v[0] + Y[1] * v[1] + Y[2] * v[2]; o[2] = Z[0] * v[0] + Z[1] * v[1] + Z[2] * v[2]; } while (0)
+    TURNED(l, sun); TURNED(e, to); place_matrix(X, Y, Z, p, 1 / 4096.0f);
+    const int whole = before_eye(p, 3);                    /* the chip cuts at the edges; only what is behind the eye is our work */
+    int far = (d > (mirroring ? 7 : split > 2 ? 7.5f : split ? 12 : 24)) && h->mesh[1].ni; const MeshRec *body = &h->mesh[far];
+    if (mirroring) mirror_mesh(h, body, l, e, lit_rain ? .8f : 1, whole);
+    else mesh(h, body, l, e, lit_rain ? .8f : 1, whole, env_on && !far ? clampf(1.6f - d / 20, 0, 1) * (lit_rain ? .62f : .50f) : 0);
+    if (d < (mirroring ? 25 : split > 2 ? 15 : split ? 35 : 60)) if (!(far && split > 2 && h->mesh[2].nv > 60)) wheels(h, X, Y, Z, p, to, l, e, d, spin, steer, whole);      /* our own cars have them painted on the body for afar */
     mat_load(&view);
 }
 
@@ -418,8 +426,9 @@ APART void sky(void) {
     float y[4] = { fminf(top, Y0), top, h - 60 * FS, h + 6 }; uint32_t c[4] = { c_zenith, c_zenith, mixc(c_horizon, c_zenith, .28f), c_horizon };
     for (int i = 0; i < 4; i++) { vert(PVR_CMD_VERTEX, X0, y[i], 0.00001f, 0, 0, c[i], 0); vert(i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, X1, y[i], 0.00001f, 0, 0, c[i], 0); }
     if (h < Y1) { for (int i = 0; i < 2; i++) { vert(PVR_CMD_VERTEX, X0, i ? Y1 : h + 5, 0.00001f, 0, 0, c_horizon, 0); vert(i ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, X1, i ? Y1 : h + 5, 0.00001f, 0, 0, c_horizon, 0); } }
-    if (lit_night && !lit_rain) for (int i = 0; i < 90; i++) {        /* stars */
-        float a = i * 2.39996f, e = 0.08f + 0.9f * (float)(i * 37 % 90) / 90, d[3] = { sinf(a) * cosf(e), sinf(e), cosf(a) * cosf(e) };
+    static float stars[90][3]; if (stars[0][1] == 0) for (int i = 0; i < 90; i++) { float a = i * 2.39996f, e = 0.08f + 0.9f * (float)(i * 37 % 90) / 90; stars[i][0] = sinf(a) * cosf(e); stars[i][1] = sinf(e); stars[i][2] = cosf(a) * cosf(e); }
+    if (lit_night && !lit_rain) for (int i = 0; i < 90; i++) {
+        const float *d = stars[i];
         float w = d[0] * D[0] + d[1] * D[1] + d[2] * D[2]; if (w < 0.2f) continue;
         float x = CX + F * (d[0] * R[0] + d[1] * R[1] + d[2] * R[2]) / w, q = CY - F * (d[0] * U[0] + d[1] * U[1] + d[2] * U[2]) / w, s = 0.8f + (i % 3) * 0.4f;
         uint32_t col = 0xff000000 | 0x202028 * (2 + i % 5); if (x < X0 + 2 || x > X1 - 2 || q < Y0 + 2 || q > Y1 - 2) continue;
@@ -539,7 +548,7 @@ APART void skid_marks(void) {
 APART void shadow(const Car *c) {
     float fx = sinf(c->yaw), fz = cosf(c->yaw), l = c->s.len * 0.62f, w = c->s.wid * 0.68f, q[4][3]; int s = c->seg, r; float a, b, gy = ground_at(c->x, c->z, &s, &a, &b, &r, NULL) + 0.04f;
     for (int k = 0; k < 4; k++) { float f = k == 0 || k == 3 ? -l : l, o = k < 2 ? -w : w; q[k][0] = c->x + fx * f + fz * o; q[k][2] = c->z + fz * f - fx * o; q[k][1] = gy + c->pitch * f + c->roll * o; }
-    flat((const float (*)[3])q, lit_night || lit_rain ? 0xa0000000 : 0xff000000, 0.997f); if (!lit_night && !lit_rain) flat((const float (*)[3])q, 0x80000000, 0.996f);
+    flat((const float (*)[3])q, lit_night || lit_rain ? 0xa0000000 : 0xff000000, 0.997f); if (!lit_night && !lit_rain && split < 3) flat((const float (*)[3])q, 0x80000000, 0.996f);
 }
 APART void smoke(void) { for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0) sprite(puffs[i].x, puffs[i].y, puffs[i].z, puffs[i].r, (uint32_t)(puffs[i].t * (lit_rain ? 90 : 130)) << 24 | puffs[i].c); }
 /* first the soft light of all, then the stars, so that the chip changes its picture only once */
@@ -943,6 +952,22 @@ void render_frame(void (*overlay)(void), float dt, int scene) {
 }
 
 /* ------------------------------------------------------------- start */
+/* sorts the corners of each block: first those only for afar, then those of both shapes, then those only for close by */
+static int sort_corners(void) {
+    const uint32_t n = trk->nblock + trk->nmover; free(corners); corners = malloc(n * sizeof *corners); uint16_t *to = malloc(trk->biggest * 2 + 2); uint8_t *use = malloc(trk->biggest + 1); VertRec *old = malloc((trk->biggest + 1) * sizeof *old);
+    const int ok = corners && to && use && old;
+    for (uint32_t i = 0; ok && i < n; i++) {
+        const BlockRec *b = &blocks[i]; const BatchRec *q = batches + b->batch; VertRec *v = (VertRec *)verts + b->vert; int at[4] = { 0 }, nb = b->nhigh + b->nlow; memset(use, 0, b->nvert); corners[i].low = b->nvert; corners[i].high = 0; corners[i].end = b->nvert; if (b->nvert > trk->biggest) continue;
+        for (int k = 0; k < nb; k++) for (int j = 0; j < q[k].n; j++) for (int c = 0; c < 4; c++) use[quads[q[k].quad + j].v[c]] |= k < b->nhigh ? 2 : 1;
+        static const uint8_t place[4] = { 3, 0, 2, 1 }; int from[4], sum = 0;      /* what nothing uses comes last */
+        for (int k = 0; k < b->nvert; k++) at[place[use[k]]]++;
+        for (int k = 0; k < 4; k++) { from[k] = sum; sum += at[k]; }
+        corners[i].low = from[2]; corners[i].high = from[1]; corners[i].end = from[3]; memcpy(old, v, b->nvert * sizeof *v);
+        for (int k = 0; k < b->nvert; k++) { to[k] = from[place[use[k]]]++; v[to[k]] = old[k]; }
+        for (int k = 0; k < nb; k++) for (int j = 0; j < q[k].n; j++) for (int c = 0; c < 4; c++) { uint16_t *w = (uint16_t *)&quads[q[k].quad + j].v[c]; *w = to[*w]; }
+    }
+    free(to); free(use); free(old); return ok;
+}
 static void header(pvr_poly_hdr_t *h, int list, pvr_ptr_t tex, int fmt, int w, int hh, int mip, int fog, int add) {
     pvr_poly_cxt_t c;
     if (!tex) pvr_poly_cxt_col(&c, list);
@@ -992,7 +1017,7 @@ int render_track(uint8_t *f) {
     uint32_t need = trk->biggest > 9000 ? trk->biggest : 9000;
     if (need > ncache) { free(cache); cache = memalign(32, need * sizeof(TV)); free(gloss); gloss = malloc(need * sizeof *gloss); ncache = cache && gloss ? need : 0; }
     h_tex = memalign(32, n * sizeof *h_tex); alpha_block = calloc(trk->nblock + trk->nmover, 1); movers = (void *)(f + trk->movers); texmem = pvr_mem_malloc(trk->texbytes);
-    if (!ncache || !h_tex || !alpha_block || !texmem || n > MAXTEX) { render_drop_track(); return -1; }
+    if (!sort_corners() || !ncache || !h_tex || !alpha_block || !texmem || n > MAXTEX) { render_drop_track(); return -1; }
     pvr_txr_load(f + trk->texdata, texmem, trk->texbytes);
     for (uint32_t i = 0; i < n; i++) header(&h_tex[i], texs[i].alpha & 1 ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY, (pvr_ptr_t)((char *)texmem + texs[i].at), (texs[i].alpha & 1 ? PVR_TXRFMT_ARGB1555 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_TWIDDLED | PVR_TXRFMT_VQ_ENABLE, texs[i].side, texs[i].side, PVR_MIPMAP_ENABLE, 1, 0);
     for (uint32_t i = 0; i < trk->nblock + trk->nmover; i++) for (int k = 0; k < blocks[i].nhigh + blocks[i].nlow; k++) alpha_block[i] |= texs[batches[blocks[i].batch + k].tex].alpha & 1;
