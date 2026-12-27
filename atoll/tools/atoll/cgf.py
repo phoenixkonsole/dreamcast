@@ -79,7 +79,7 @@ def _read(b):
             continue                               # what is left of it once it is broken
         obj, = struct.unpack_from("<i", b, at + 80)
         kind, v, mesh = chunks.get(obj, (0, 0, 0))
-        if kind != MESH or v != 0x800 or name.startswith("$") or "_proxy" in name or "physic" in name or name[:4] == "phys":
+        if kind != MESH or v != 0x800 or name.startswith("$") or "_proxy" in name or "physic" in name or name[:4] == "phys" or name.startswith("roof_part"):
             continue                               # coarser copies and shapes for the physics only
         ids = struct.unpack_from("<7i16i", b, mesh + 16)
         p, normal, index = stream(ids[7], 12, "<f4", 3), stream(ids[8], 12, "<f4", 3), stream(ids[12], 2, "<u2", 1)

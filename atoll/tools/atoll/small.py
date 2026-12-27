@@ -486,3 +486,31 @@ def simple(p, n, uv, tri, mat, most):
         P.append(a), N.append(nn), U.append(u), T.append(t + k), M.append(np.full(len(t), np.bincount(mat[w], area[w]).argmax()))
         k += len(a)
     return tuple(np.concatenate(x) for x in (P, N, U, T, M))
+
+
+def outer(p, tri, side=110):
+    """which triangles belong to pieces that can be seen from outside, from above or from the side: an engine under its bonnet cannot"""
+    q = p[tri]
+    area = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1) / 2
+    size = float(np.ptp(q.reshape(-1, 3), axis=0).max())
+    many = np.maximum((area / (size / side) ** 2 * 4).astype(int), 3)
+    which = np.repeat(np.arange(len(tri)), many)
+    rng = np.random.default_rng(5)
+    a, b = rng.random(len(which)), rng.random(len(which))
+    turn = a + b > 1
+    a[turn], b[turn] = 1 - a[turn], 1 - b[turn]
+    w = q[which, 0] + (q[which, 1] - q[which, 0]) * a[:, None] + (q[which, 2] - q[which, 0]) * b[:, None]
+    part = pieces(p, tri)
+    of, most = part[which], np.zeros(part.max() + 1)
+    views = [(np.cos(t) * np.cos(e), np.sin(e), np.sin(t) * np.cos(e)) for e in (.05, .5, .95) for t in np.arange(0, 2 * np.pi, np.pi / 4)] + [(.01, 1, 0)]
+    for v in np.array(views):
+        v = v / np.linalg.norm(v)
+        x = np.cross(v, (0, 1, 0))
+        x /= np.linalg.norm(x)
+        y = np.cross(x, v)
+        at = ((w @ np.stack([x, y], 1)) / size * side * .9 + side).astype(int)
+        cell, far = at[:, 0] * 4 * side + at[:, 1], w @ v
+        front = np.full(16 * side * side, -1e9)
+        np.maximum.at(front, cell, far)
+        most = np.maximum(most, np.bincount(of, far > front[cell] - size * .012))
+    return ((most > .3 * np.bincount(of)) | (most > .02 * most.sum()))[part]       # a large part of which little is seen counts as well

@@ -271,7 +271,12 @@ void text(float x, float y, float size, uint32_t colour, const char *s) {
         while (*p) { const int l = letter(&p); if (l) { const float u = (float)(l % 10 * 24) / 256, v = (float)(l / 10 * 23) / 256, k = 24.f / 256, q = 23.f / 256, e = 24 * size, h = 23 * size, d = z + (float)pass * .25f; V t[4] = { { 1, at, top, d, u, v, c }, { 1, at + e, top, d, u + k, v, c }, { 1, at + e, top + h, d, u + k, v + q, c }, { 1, at, top + h, d, u, v + q, c } }; quad(&t[0], &t[1], &t[2], &t[3]); } at += (float)wide[l] * size; } }
 }
 void slab(float x0, float y0, float x1, float y1, uint32_t top, uint32_t bottom) { const float d = depth += .5f; head(&h_slab); const V t[4] = { { 1, x0, y0, d, 0, 0, top }, { 1, x1, y0, d, 0, 0, top }, { 1, x1, y1, d, 0, 0, bottom }, { 1, x0, y1, d, 0, 0, bottom } }; quad(&t[0], &t[1], &t[2], &t[3]); }
-
+/* a bow around the middle of the screen, thick in its own middle, thin at the ends: where a hit came from */
+void bow(float dir, float r, float wide, float thick, uint32_t c) {
+    const float d = depth += .5f; head(&h_slab); const int n = 10; const uint32_t c0 = c & 0xffffff;
+    for (int i = 0; i < n; i++) { const float u = (float)i * 2 / n - 1, w = (float)(i + 1) * 2 / n - 1, a = dir + u * wide, b = dir + w * wide, p = r + thick * (1 - u * u), q = r + thick * (1 - w * w);
+        const V t[4] = { { 1, 320 + sinf(a) * r, 240 - cosf(a) * r, d, 0, 0, c0 }, { 1, 320 + sinf(b) * r, 240 - cosf(b) * r, d, 0, 0, c0 }, { 1, 320 + sinf(b) * q, 240 - cosf(b) * q, d, 0, 0, c }, { 1, 320 + sinf(a) * p, 240 - cosf(a) * p, d, 0, 0, c } }; quad(&t[0], &t[1], &t[2], &t[3]); }
+}
 void letters_first(void) { depth = 10; }
 void letters_from(float z) { depth = z; }
 float letters_next(void) { return depth += .5f; }

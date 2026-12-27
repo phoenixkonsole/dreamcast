@@ -84,7 +84,7 @@ void mission_over(void) {
     if (d.said_t > 0) lines(d.film_eye ? 474 : 392, .75f, WHITE, demo_text(d.said), 1);
     if (d.note_t > 0) { const char *t = demo_text(d.note); if (*t) lines(84, .85f, SAND, t, 0); }
     if (d.film_eye) { if (d.film_t < 5 && d.film_t > 1) text(500, 14, .6f, GREY, say("A: go on", "A: weiter")); return; }
-    if (g.hurt > 0) { const uint32_t c = (uint32_t)(g.hurt * 110) << 24 | 0xc02010, n = c & 0xffffff; slab(0, 0, 640, 90, c, n); slab(0, 390, 640, 480, n, c); const float a = g.hurtdir, x = 320 + sinf(a) * 110, y = 240 - cosf(a) * 110; slab(x - 9, y - 9, x + 9, y + 9, 0xe0ff4020, 0xe0ff4020); }
+    if (g.hurt > 0) { const uint32_t c = (uint32_t)(g.hurt * 110) << 24 | 0xc02010, n = c & 0xffffff; slab(0, 0, 640, 90, c, n); slab(0, 390, 640, 480, n, c); bow(g.hurtdir, 118, .42f, 20, (uint32_t)(clampf(g.hurt * 2, 0, 1) * 225) << 24 | 0xff4020); }
     if (d.cloaked) slab(0, 0, 640, 480, 0x28407090, 0x28407090);
     if (g.state == G_PLAY) {
         if (d.hud_off) return; const int through = d.glass || (d.zoom > .7f && d.part[g.tool] & 48); if (through) { const float sp = cosf(g.pitch), v[3] = { sinf(g.yaw) * sp, sinf(g.pitch), -cosf(g.yaw) * sp }, o[3] = { g.x, g.y + g.eye, g.z }; const float l = demo_ray(o, v, 900, NULL, NULL); snprintf(s, sizeof s, l < 899 ? "%.1fx   %d m" : "%.1fx   ---", (double)demo_magnifies(), (int)l); text(320 - text_width(.6f, s) * .5f, 386, .6f, 0xffa0ffc0, s); }

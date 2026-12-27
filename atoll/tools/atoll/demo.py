@@ -401,7 +401,7 @@ class Demo:
         n = next(iter(self.files.names("/" + name.lower() + ".xml", "vehicles/implementations")), None)
         t = (self.files.read(n) or b"").decode("latin1") if n else ""
         f = re.search(r'filename="([^"]+\.cg[af])"', t, re.I)
-        return self.shapes.add(f[1].replace("\\", "/").lower(), most=560, far=160) if f else None
+        return self.shapes.add(f[1].replace("\\", "/").lower(), most=900, far=200) if f else None
 
     def entities(self):
         goals = self.goals()

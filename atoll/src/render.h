@@ -10,6 +10,7 @@ int   render_land(void);                                 /* light and colour of 
 void  render_frame(void (*over)(void), int playing);
 void  text(float x, float y, float size, uint32_t colour, const char *s);
 float text_width(float size, const char *s);
+void  bow(float dir, float r, float wide, float thick, uint32_t c);
 void  slab(float x0, float y0, float x1, float y1, uint32_t top, uint32_t bottom);
 int   on_screen(float x, float y, float z, float *sx, float *sy);
 /* the demo mode, src/stage.c */

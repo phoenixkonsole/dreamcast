@@ -281,7 +281,7 @@ def shrink(job):
     leaves = np.array([bool(groups[k][1] & LEAVES) for k in mat])
     verts, table, strips, corners = [], [], [], 0
     many, p0, uv0, n0 = [], p, uv, n
-    for want in most:
+    for want in most[:3]:
         tt, mm, extra = [], [], []
         whole = len(tri)
         for part in (False, True):
@@ -295,8 +295,8 @@ def shrink(job):
             m = cgf.Model(p, n, tri[t], mat[t], "", tex=uv)
             if part:
                 m = thin(m, share, rng)
-            if part or (most[1] <= 8 and most[0] > 40):      # what the player holds is seen from so near that boxes will not do
-                a, b = small.reduce(m.p, m.tex, m.tri, m.mat, share)
+            if part or most[3]:      # what the player holds is seen from too near for boxes, a car of boxes is no car
+                a, b = small.reduce(m.p, m.tex, m.tri, m.mat, share, .5 if most[3] and most[1] == 200 else .02)
                 tt.append((a, m.p, uv, n)), mm.append(b)
             else:
                 q, nn, u, a, b = small.simple(m.p, m.n, m.tex, m.tri, m.mat, share)
@@ -382,6 +382,9 @@ class Shapes:
             self.problems[path] = "nothing to see"
             return None
         tri, mat = tri[~hidden], mat[~hidden]
+        if "objects/vehicles/" in path and most and most <= 1000 and len(tri) > 4000:
+            out = small.outer(m.p.astype(float), tri)
+            tri, mat = tri[out], mat[out]
         used = np.unique(tri)
         radius = float(np.linalg.norm(m.p[used] - (m.p[used].min(0) + m.p[used].max(0)) / 2, axis=1).max())
         groups = {}
@@ -398,7 +401,7 @@ class Shapes:
                 n, leaves = None, False
             groups[int(k)] = n, UNSEEN if wall else (LEAVES | SOFT if leaves else 0), int(c[0] * 255) << 16 | int(c[1] * 255) << 8 | int(c[2] * 255)
         near = most or budget(radius, len(tri))
-        self.jobs.append((m.p.astype(float), m.n.astype(float), m.tex.astype(float), tri, mat, groups, (near, far or max(near * 2 // 5, 8), max((far or near * 2 // 5) * 2 // 5, 6)), len(self.jobs), bool(lift)))
+        self.jobs.append((m.p.astype(float), m.n.astype(float), m.tex.astype(float), tri, mat, groups, (near, far or max(near * 2 // 5, 8), max((far or near * 2 // 5) * 2 // 5, 6), (far or 99) <= 8 < near or "objects/vehicles/" in path), len(self.jobs), bool(lift)))
         self.radius.append(radius)
         most_ = max(np.unique(mat), key=lambda k: int((mat == k).sum()))
         self.feel.append(next((v for v in (bank.feel(mats[most_][6]), bank.feel((mats[most_][0] or "").rsplit("/", 1)[-1]), bank.feel(path)) if v is not None), 3) if most_ < len(mats) else 3)

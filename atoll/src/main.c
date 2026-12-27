@@ -85,7 +85,7 @@ const float low = more() > 1 ? 14 : 0;
 static void show_pause(void) { slab(0, 0, 640, 480, 0xa0081c28, 0xa0081c28); middle(130, 1.6f, WHITE, say("Pause", "Pause")); row(210, 0, say("Go on", "Weiter"), NULL); row(244, 1, say("Start again", "Neu beginnen"), NULL); row(278, 2, say("Menu", "Menü"), NULL); }
 static void show_game(void) {
     char s[64]; int next = -1; float best = 1e9f; for (int i = 0; i < (int)land.h.nmast; i++) if (!masts[i].free) { const float d = hypotf(masts[i].x - g.x, masts[i].z - g.z); if (d < best) { best = d; next = i; } }
-    if (g.hurt > 0) { const uint32_t c = (uint32_t)(g.hurt * 110) << 24 | 0xc02010, n = c & 0xffffff; slab(0, 0, 640, 90, c, n); slab(0, 390, 640, 480, n, c); const float a = g.hurtdir, x = 320 + sinf(a) * 110, y = 240 - cosf(a) * 110; slab(x - 9, y - 9, x + 9, y + 9, 0xe0ff4020, 0xe0ff4020); }
+    if (g.hurt > 0) { const uint32_t c = (uint32_t)(g.hurt * 110) << 24 | 0xc02010, n = c & 0xffffff; slab(0, 0, 640, 90, c, n); slab(0, 390, 640, 480, n, c); bow(g.hurtdir, 118, .42f, 20, (uint32_t)(clampf(g.hurt * 2, 0, 1) * 225) << 24 | 0xff4020); }
     if (g.state == G_PLAY) {
         const float w = 7 + g.kick * 6; slab(320 - w - 7, 239, 320 - w, 241, 0xd0ffffff, 0xd0ffffff); slab(320 + w, 239, 320 + w + 7, 241, 0xd0ffffff, 0xd0ffffff); slab(319, 240 - w - 7, 321, 240 - w, 0xd0ffffff, 0xd0ffffff); slab(319, 240 + w, 321, 240 + w + 7, 0xd0ffffff, 0xd0ffffff);
         if (next >= 0) {

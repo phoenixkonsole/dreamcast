@@ -174,6 +174,7 @@ static void draw(int which, const float *t, int far, int whole, int leaves, uint
 #ifdef TOUR
 static uint16_t cost[700][3];
 #endif
+static int mine = -1;                                     /* what the player drives: always with all its triangles */
 static int level_of(int k, float l, float size) { l /= reach * size; return l < fine[k][0] ? 0 : l < fine[k][1] ? 1 : 2; }
 static void model(int m, const float *t, int far, int whole, uint32_t c) {
 #ifdef TOUR
@@ -188,7 +189,7 @@ APART void scenery(void) {
         if (again) { const Thing *q = &d.things[t]; flag[t] = 0; if (!(d.shown[t] & 1) || q->model < 0 || q->kind == C_MAN || q->kind == C_WRECK) continue; const float l = fsqrt(x * x + y * y + z * z), e = (b->r * 70 + 12) * fmaxf(reach, .6f) * zoom; if (l > e + 5 || (l > 60 && hidden(b->x, b->y + b->r, b->z, b->r))) continue; flag[t] = 1; }
         const float ahead = x * D[0] + y * D[1] + z * D[2]; if (ahead < -b->r || !(d.shown[t] & 1) || (t == d.car && !d.film_eye)) continue; const int in = seen(b->x, b->y, b->z, b->r); if (!in) continue;
         const Thing *q = &d.things[t]; const float l_ = fsqrt(x * x + y * y + z * z), l = l_ / zoom, end = (b->r * 70 + 12) * fmaxf(reach, .6f) * zoom, up = fminf((end - l_) / (end * .12f), 1); if (up < .05f) continue; float small_[12]; const float *at = q->m; if (up < 1) { memcpy(small_, q->m, sizeof small_); for (int j = 0; j < 3; j++) for (int c = 0; c < 3; c++) small_[4 * j + c] *= up; at = small_; }        /* it does not appear at once */
-        model(q->model, at, level_of(q->model, l, b->r / fmaxf(demo_mesh(q->model)->radius, .01f)), in == 2, WHITE);
+        model(q->model, at, t == mine ? 0 : level_of(q->model, l, b->r / fmaxf(demo_mesh(q->model)->radius, .01f)), in == 2, WHITE);
     }
 }
 
@@ -436,7 +437,7 @@ static uint64_t clock_at; static uint32_t spent[13], count[13]; static int clock
 #define GOAL 26.f                                        /* ms: what a picture may cost, so that a steady 30 a second are left; the rest goes into more plants, seen from farther away */
 static float last_ = 10;
 void stage_frame(void (*over)(void)) {
-    now = g.t; const int was = stat_tris; stat_tris = 0; nlater = 0; letters_first(); const uint64_t t0 = timer_us_gettime64(); reach += was > MANY - 4000 ? -.08f : last_ > GOAL + 4 ? -.03f : last_ > GOAL ? -.008f : last_ < GOAL - 2 ? .004f : 0; reach = clampf(reach, .3f, 1.5f); { static float ox, oy, oz; const float dx = cam[0] - ox, dy = cam[1] - oy, dz = cam[2] - oz; fresh = fresh > 0 ? fresh - 1 : 0; if (dx * dx + dy * dy + dz * dz > 15 * 15) fresh = 2; ox = cam[0]; oy = cam[1]; oz = cam[2]; turn = (turn + 1) & 7; } daylight(); screen = upset() ? (float)SOFTW / W : 1; eye(); const int car = d.car; if (car >= 0) d.car = -1;        /* seen from behind, so it is drawn */
+    now = g.t; const int was = stat_tris; stat_tris = 0; nlater = 0; letters_first(); const uint64_t t0 = timer_us_gettime64(); reach += was > MANY - 4000 ? -.08f : last_ > GOAL + 4 ? -.03f : last_ > GOAL ? -.008f : last_ < GOAL - 2 ? .004f : 0; reach = clampf(reach, .3f, 1.5f); { static float ox, oy, oz; const float dx = cam[0] - ox, dy = cam[1] - oy, dz = cam[2] - oz; fresh = fresh > 0 ? fresh - 1 : 0; if (dx * dx + dy * dy + dz * dz > 15 * 15) fresh = 2; ox = cam[0]; oy = cam[1]; oz = cam[2]; turn = (turn + 1) & 7; } daylight(); screen = upset() ? (float)SOFTW / W : 1; eye(); const int car = d.car; mine = car; if (car >= 0) d.car = -1;        /* seen from behind, so it is drawn */
     gust += ((.75f + .45f * sinf(now * .23f) + .25f * sinf(now * .71f)) - gust) * .03f; DONE(0); find_plants(); DONE(1); const float soft = d.blur, zoomed = fmaxf(d.radial, d.daze * .8f); const int torn = (int)(fmaxf(d.alien, d.jam) * 100), small_ = screen < 1; uint32_t waited = 0; if (small_) pvr_scene_begin_rtt(soft_mem, SOFTW, SOFTH, SOFTW); else pvr_scene_begin(); pvr_list_begin(PVR_LIST_OP_POLY); sky(); DONE(2); lands(); DONE(3); scenery(); DONE(4); solid_plants(); DONE(5); people(0); DONE(6); d.car = car; if (!d.film_eye && g.state == G_PLAY) in_hand(0); pvr_list_finish(); DONE(7);
     pvr_list_begin(PVR_LIST_PT_POLY); leaves(); tufts(); DONE(8); people(1); pvr_list_finish(); DONE(9);
     pvr_list_begin(PVR_LIST_TR_POLY); clouds(); grain(); if (!d.film_eye && g.state == G_PLAY) in_hand(1); DONE(10); water(); DONE(11); effects(); DONE(12);
