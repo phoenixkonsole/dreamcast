@@ -30,5 +30,12 @@ static inline unsigned AnimHash(const char *path) {     // without case, / and \
     }
     return h;
 }
+// A figure keeps its last posture until the movement for the next one is there: the game never waits for the
+// disc because of it. "who": the number of an entity, or more for the hands of a player.
+#define MOH_HANDS 1024
+#ifdef __cplusplus
+extern "C"
+#endif
+void MOH_Posture(int who, struct dtiki_s *tiki, const struct frameInfo_s **frames, float *action);
 void *MOH_AnimLend(int size);        // memory for a moment, a multiple of 32 bytes; null: not so much. Then:
 void MOH_AnimReturn();
