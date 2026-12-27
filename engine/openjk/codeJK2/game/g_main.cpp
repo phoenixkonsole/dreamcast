@@ -97,6 +97,21 @@ void WriteInUseBits()
 	ojk::SavedGameHelper saved_game(
 		::gi.saved_game);
 
+#ifdef JK_PORT	// without player 2
+	unsigned int bits[MAX_GENTITIES/32];
+	memcpy( bits, g_entityInUseBits, sizeof( bits ) );
+	for ( int i = 1; i < MAX_GENTITIES; i++ )
+	{
+		if ( PInUse( i ) && JK_SaveSkip( &g_entities[i] ) )
+		{
+			bits[i/32] &= ~( 1u << ( i & 0x1f ) );
+		}
+	}
+	saved_game.write_chunk<uint32_t>(
+		INT_ID('I', 'N', 'U', 'S'),
+		bits);
+	return;
+#endif
 	saved_game.write_chunk<uint32_t>(
 		INT_ID('I', 'N', 'U', 'S'),
 		::g_entityInUseBits);

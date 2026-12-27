@@ -210,7 +210,11 @@ void hudCommand(int player, const char *text) {
     Cmd_TokenizeString(text);
     const char *what = Cmd_Argv(0);
     // the first character says how the message is shown
-    if (!strcmp(what, "print") || !strcmp(what, "printdeathmsg")) { const char *t = Cmd_Argv(1); if (*t) message(t, uint8_t(*t) < ' ' && *t != '\n'); }
+    if (!strcmp(what, "printdeathmsg") && strchr("sSpPwW", *Cmd_Argv(5))) {      // what, with what ("x": nothing), who, whom, kind
+        const bool other = tolower(*Cmd_Argv(5)) == 'p';
+        const char *with = *Cmd_Argv(2) == 'x' || !other ? "" : Cmd_Argv(2);
+        message(va("%s %s%s%s%s", Cmd_Argv(4), Cmd_Argv(1), other ? " " : "", other ? Cmd_Argv(3) : "", with), false);
+    } else if (!strcmp(what, "print") || !strcmp(what, "printdeathmsg")) { const char *t = Cmd_Argv(1); if (*t) message(t, uint8_t(*t) < ' ' && *t != '\n'); }
     else if (!strcmp(what, "cp")) message(Cmd_Argv(1), true);
     else if (!strcmp(what, "stats")) readStats();
 }

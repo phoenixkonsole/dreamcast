@@ -11,6 +11,19 @@
 #include "server/server.h"
 
 
+#ifdef JK_PORT	// jediknight/sys/jk_save.cpp: in memory and on the memory card
+qboolean JK_SaveCreate( void );
+qboolean JK_SaveKeep( const char *name );
+qboolean JK_SaveOpen( const char *name );
+void JK_SaveClose( void );
+int JK_SaveWrite( const void *from, int size, fileHandle_t f );
+int JK_SaveRead( void *to, int size, fileHandle_t f );
+qboolean JK_SaveWriteChunk( uint32_t id, void *data, int size );
+qboolean JK_SaveReadChunk( uint32_t id, void *data, int size );
+#define FS_Read JK_SaveRead
+#define FS_Write JK_SaveWrite
+#endif
+
 namespace ojk
 {
 
@@ -45,10 +58,14 @@ bool SavedGame::open(
 
 	bool is_succeed = true;
 
+#ifdef JK_PORT
+	file_handle_ = ::JK_SaveOpen(base_file_name.c_str());
+#else
 	static_cast<void>(::FS_FOpenFileRead(
 		file_path.c_str(),
 		&file_handle_,
 		qtrue));
+#endif
 
 	if (file_handle_ == 0)
 	{
@@ -120,8 +137,12 @@ bool SavedGame::create(
 	const std::string file_path = generate_path(
 		base_file_name);
 
+#ifdef JK_PORT
+	file_handle_ = ::JK_SaveCreate();
+#else
 	file_handle_ = ::FS_FOpenFileWrite(
 		file_path.c_str());
+#endif
 
 	if (file_handle_ == 0)
 	{
@@ -160,7 +181,14 @@ void SavedGame::close()
 {
 	if (file_handle_ != 0)
 	{
+#ifdef JK_PORT
+		if (is_readable_)
+		{
+			::JK_SaveClose();
+		}
+#else
 		::FS_FCloseFile(file_handle_);
+#endif
 		file_handle_ = 0;
 	}
 
@@ -241,7 +269,7 @@ bool SavedGame::read_chunk(
 
 	uint32_t loaded_checksum = 0;
 
-#ifdef JK2_MODE
+#if defined(JK2_MODE) && !defined(JK_PORT)
 	// Get checksum...
 	//
 	loaded_chunk_size += ::FS_Read(
@@ -250,6 +278,16 @@ bool SavedGame::read_chunk(
 		file_handle_);
 #endif // JK2_MODE
 
+#ifdef JK_PORT	// one checksum for all of it
+	io_buffer_.resize(loaded_data_size);
+	if (!::JK_SaveReadChunk(chunk_id, io_buffer_.data(), loaded_data_size))
+	{
+		is_failed_ = true;
+		error_message_ = "Error during loading chunk " + chunk_id_string + ".";
+		return false;
+	}
+	return true;
+#endif
 	// Load in data and magic number...
 	//
 	uint32_t compressed_size = 0;
@@ -409,6 +447,16 @@ bool SavedGame::write_chunk(
 
 	const int src_size = static_cast<int>(io_buffer_.size());
 
+#ifdef JK_PORT
+	if (::FS_Write(&chunk_id, 4, file_handle_) != 4 || ::FS_Write(&src_size, 4, file_handle_) != 4 ||
+		!::JK_SaveWriteChunk(chunk_id, io_buffer_.data(), src_size))
+	{
+		is_failed_ = true;
+		error_message_ = "Failed to write " + chunk_id_string + " chunk.";
+		return false;
+	}
+	return true;
+#endif
 	const uint32_t checksum = Com_BlockChecksum(
 		io_buffer_.data(),
 		src_size);
@@ -773,6 +821,11 @@ void SavedGame::rename(
 	const std::string new_path = generate_path(
 		new_base_file_name);
 
+#ifdef JK_PORT
+	::JK_SaveKeep(new_base_file_name.c_str());
+	return;
+#endif
+
 	const int rename_result = ::FS_MoveUserGenFile(
 		old_path.c_str(),
 		new_path.c_str());
@@ -792,6 +845,10 @@ void SavedGame::remove(
 	const std::string path = generate_path(
 		base_file_name);
 
+#ifdef JK_PORT
+	::JK_SaveKeep(nullptr);
+	return;
+#endif
 	::FS_DeleteUserGenFile(
 		path.c_str());
 }

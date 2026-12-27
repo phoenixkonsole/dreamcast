@@ -1,0 +1,33 @@
+Racer for the Dreamcast consists of two parts.
+
+1. The files in this folder (racer/)
+
+Copyright (c) 2026 Pascal Papara. MIT licence:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+2. Racer itself: the physics in the program 1ST_READ.BIN, and the cars and tracks
+
+Racer is (c) Ruud van Gaal / Dolphinity, http://www.racer.nl. It is free for NON-COMMERCIAL use only. Its terms
+(http://www.racer.nl/legal.htm) say that what can be downloaded there may be passed on on a non-commercial basis and that
+parts of its source code may be used in non-commercial software; commercial use needs the written permission of the
+author. So 1ST_READ.BIN and the discs that are made with it must not be sold. None of it is covered by the licence of
+part 1 or by the GPL of other parts of this repository.
+The car Alpine A110 is by Stecki, the track Carlswood by Claes Wikdahl and Mitch.
+
+The program contains the Open Dynamics Engine, (c) 2001-2002 Russell L. Smith, under the GNU Lesser General Public
+License 2.1 or later. tools/fetch.py gets its source with that of Racer, and "make" links the program anew, so it can be
+replaced by a changed version.
+
+The program contains KallistiOS, (c) its authors, http://gamedev.allusion.net/softprj/kos/, under the KOS licence.
