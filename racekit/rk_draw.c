@@ -229,8 +229,8 @@ APART void draw_trees(void) {
 
 /* ---------------------------------------------------------------- sky */
 APART void draw_sky(void) {
-    static const float up[6] = { -.35f, -.04f, .10f, .32f, .75f, 1.5608f }; const int n = 20; static TV r[2][21]; if (trk->sky == 0xffff) return;
-    for (int k = 0; k < 6; k++) {
+    static const float up[10] = { -.35f, -.04f, .10f, .32f, .62f, .90f, 1.15f, 1.34f, 1.48f, 1.5608f }; const int n = 20; static TV r[2][21]; if (trk->sky == 0xffff) return;
+    for (int k = 0; k < 10; k++) {
         float c = cosf(up[k]) * 5000, z = sinf(up[k]) * 5000, v = clampf(1 - up[k] / (PI / 2), .004f, .994f);
         for (int i = 0; i <= n; i++) { TV *t = &r[k & 1][i]; float a = i * 2 * PI / n; project(cam[0] + cosf(a) * c, cam[1] + sinf(a) * c, cam[2] + z, t); t->z = t->z != 0 ? .00012f : 0; t->u = (a + trk->skyyaw) / (2 * PI); t->v = v; t->c = 0xffffffff; t->s = 0; if (k < 2) { float f = k ? .55f : 1; uint32_t q = trk->fog; t->c = 0xff000000 | 0x010101 * (uint32_t)(255 * (1 - f)); t->s = rgb(chan(q, 16) * f, chan(q, 8) * f, chan(q, 0) * f) & 0xffffff; } }
         if (!k) { head(PLAIN, &h_sky); continue; }
