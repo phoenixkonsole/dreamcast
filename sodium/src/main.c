@@ -26,6 +26,28 @@ static void *load(const char *name, size_t *size) {
     fs_close(f); if (!b) printf("SN cannot read %s\n", name); else if (size) *size = n;
     return b;
 }
+/* What is big has a place of its own for good. Taken and given back between the small things, the memory fell to pieces: after a race a car found no room, after another city the first one. */
+typedef struct { uint8_t *at; size_t most; } Room;
+static Room townroom, carroom, songroom, bedroom;
+static void *load_to(const Room *r, const char *name, size_t *size) {
+    file_t f = open_cd(name); if (f < 0) { printf("SN no %s\n", name); return NULL; }
+    const size_t n = fs_total(f); const int ok = r->at && n <= r->most && !read_all(f, r->at, n); fs_close(f); if (!ok) { printf("SN cannot read %s\n", name); return NULL; }
+    *size = n; return r->at;
+}
+static void room_for(Room *r, const char *name) { file_t f = open_cd(name); if (f < 0) return; if ((size_t)fs_total(f) > r->most) r->most = fs_total(f); fs_close(f); }
+static int make_room(void) {
+    uint32_t pictures = 0; char b[24];
+    for (int i = 0; i < (int)catalog->ntown; i++) {
+        TownHead h; file_t f = open_cd(town_entry(i)->file); if (f < 0) continue;
+        if (!read_all(f, &h, sizeof h) && h.texdata <= (size_t)fs_total(f) && h.texbytes <= (size_t)fs_total(f)) { if (h.texdata > townroom.most) townroom.most = h.texdata; if (h.texbytes > pictures) pictures = h.texbytes; }
+        fs_close(f);
+    }
+    for (int i = 0; i < (int)catalog->ncar; i++) room_for(&carroom, car_entry(i)->file);
+    for (int i = 0; i < (int)catalog->nsong; i++) room_for(&songroom, song_entry(i)->file);
+    for (int i = 0; i < 2; i++) { snprintf(b, sizeof b, "AMB%02d.BIN", i); room_for(&bedroom, b); }
+    Room *const all[] = { &townroom, &carroom, &songroom, &bedroom }; for (int i = 0; i < 4; i++) if (all[i]->most && !(all[i]->at = memalign(32, all[i]->most + 64)) && i < 2) return -1;      /* without a song or the air of the city one can still race */
+    return render_room(pictures);
+}
 static void fail(const char *why) { printf("SN failed: %s\n", why); vid_clear(120, 20, 20); bfont_draw_str(vram_s + 640 * 220 + 60, 640, 1, why); for (;;) thd_sleep(1000); }
 
 /* ------------------------------------------------- what the player has */
@@ -82,7 +104,7 @@ static sfxhnd_t snd[NSND]; static int rate_of[NSND], base_of[NSND];
 typedef struct { int ch; sfxhnd_t s; int rate; } Loop; static Loop l_engine[NHUMAN][2] = { { { .ch = -1 }, { .ch = -1 } }, { { .ch = -1 }, { .ch = -1 } } }, l_skid = { .ch = -1 }, l_wind = { .ch = -1 }, l_nitro = { .ch = -1 }, l_scrape = { .ch = -1 }, l_other = { .ch = -1 }, l_drift = { .ch = -1 }, l_slide = { .ch = -1 }, l_road = { .ch = -1 }, l_hum = { .ch = -1 }, l_turbo[NHUMAN] = { { .ch = -1 }, { .ch = -1 } };
 enum { NCALL = 17 }; static sfxhnd_t blow[NHUMAN][4], calls[NCALL]; static int blow_rate[NHUMAN][4], blow_base[NHUMAN][4], turbo_of[NHUMAN], calls_of = -1;
 static sfxhnd_t car_snd[NHUMAN][2]; static int car_rate[NHUMAN][2], car_base[NHUMAN][2], sound_car[NHUMAN] = { -1, -1 };
-static snd_stream_hnd_t stream = SND_STREAM_INVALID; static uint8_t *songfile; static const uint8_t *song; static uint32_t songbytes, songat; static int songvol = -1, song_now = -1;
+static snd_stream_hnd_t stream = SND_STREAM_INVALID; static const uint8_t *song; static uint32_t songbytes, songat; static int songvol = -1, song_now = -1;
 static void *music_cb(snd_stream_hnd_t h, int want, int *got) {
     static uint8_t b[32768] __attribute__((aligned(32))); (void)h; int n = want < (int)sizeof b ? want : (int)sizeof b; if (!song) { memset(b, 0, n); *got = n; return b; }
     for (int k = 0; k < n; ) { uint32_t m = songbytes - songat; if (m > (uint32_t)(n - k)) m = n - k; memcpy(b + k, song + songat, m); k += m; songat += m; if (songat >= songbytes) songat = 0; }
@@ -102,8 +124,8 @@ static void music_poll(void) { if (stream != SND_STREAM_INVALID && song) snd_str
 static void music_play(int n) {
     if (n == song_now || n < 0 || n >= (int)catalog->nsong || stream == SND_STREAM_INVALID) return;
     if (song) snd_stream_stop(stream);
-    song = NULL; free(songfile); song_now = -1; size_t size; songfile = load(song_entry(n)->file, &size); if (!songfile) return;
-    uint32_t rate; memcpy(&rate, songfile + 4, 4); memcpy(&songbytes, songfile + 8, 4); if (size < 96 || memcmp(songfile, "RLM1", 4) || songbytes < 64 || songbytes > size - 32) { free(songfile); songfile = NULL; return; }
+    song = NULL; song_now = -1; size_t size; uint8_t *songfile = load_to(&songroom, song_entry(n)->file, &size); if (!songfile) return;
+    uint32_t rate; memcpy(&rate, songfile + 4, 4); memcpy(&songbytes, songfile + 8, 4); if (size < 96 || memcmp(songfile, "RLM1", 4) || songbytes < 64 || songbytes > size - 32) return;
     song = songfile + 32; songat = 0; song_now = n; songvol = -1; snd_stream_start_adpcm(stream, rate, 0);
 }
 static void channel_at(Loop *l, float pitch, int vol, int pan) {
@@ -149,7 +171,7 @@ static void turbo_for(int h, const Build *b) {           /* the sound follows th
     loop_set(&l_turbo[h], 0, 0); for (int i = 0; i < 4; i++) if (blow[h][i]) { snd_sfx_unload(blow[h][i]); blow[h][i] = 0; }
     turbo_of[h] = want; if (!want) return; char n[24]; snprintf(n, sizeof n, "TURB%02d.BIN", want); sounds_from(n, blow[h], blow_rate[h], blow_base[h], 4); loop_set(&l_turbo[h], blow[h][0], blow_rate[h][0]);
 }
-static void city_air(int n) { static int have = -1; if (have == n) return; have = n; air_stop(&bed); air_stop(&spot); free(bed.file); size_t size; char b[24]; snprintf(b, sizeof b, "AMB%02d.BIN", n & 1); bed.file = load(b, &size); uint32_t w[2]; if (!bed.file) return; memcpy(w, bed.file + 4, 8); if (size < 96 || memcmp(bed.file, "RLM1", 4) || w[1] > size - 32) return; air_start(&bed, bed.file + 32, w[1], w[0], 0); }
+static void city_air(int n) { static int have = -1; if (have == n) return; have = n; air_stop(&bed); air_stop(&spot); size_t size; char b[24]; snprintf(b, sizeof b, "AMB%02d.BIN", n & 1); bed.file = load_to(&bedroom, b, &size); uint32_t w[2]; if (!bed.file) return; memcpy(w, bed.file + 4, 8); if (size < 96 || memcmp(bed.file, "RLM1", 4) || w[1] > size - 32) return; air_start(&bed, bed.file + 32, w[1], w[0], 0); }
 static void sound_init(char *ui) {
     snd_stream_init(); const uint32_t *t = (const uint32_t *)(ui + 8); char *body = ui + 128 + 224 + 512 * 512 * 2;
     for (int i = 0; i < NOWNSND; i++) { rate_of[i] = SND_RATE; if (i == SND_SIREN || i == SND_RADIO) continue; if ((snd[i] = snd_sfx_load_raw_buf(body + t[2 * i], t[2 * i + 1], SND_RATE, 16, 1)) == SFXHND_INVALID) snd[i] = 0; }
@@ -216,15 +238,14 @@ static uint8_t *townfile; static int town_now = -1; static file_t townat;
 static int more(void *to, uint32_t n) { return read_all(townat, to, n); }
 static int use_town(int n) {
     if (town_now == n && townfile) return 1;
-    show_loading(town_entry(n)->name); render_drop_town(); free(townfile); townfile = NULL; town_now = -1; TownHead h; if ((townat = open_cd(town_entry(n)->file)) < 0) return 0;
+    show_loading(town_entry(n)->name); render_drop_town(); townfile = NULL; town_now = -1; TownHead h; if ((townat = open_cd(town_entry(n)->file)) < 0) return 0;
     const uint32_t size = fs_total(townat); int ok = 0;
-    if (!read_all(townat, &h, sizeof h) && !memcmp(h.magic, "SNT1", 4) && h.size <= size && h.texdata > sizeof h && h.texdata <= h.size && (townfile = memalign(32, h.texdata + 32))) { memcpy(townfile, &h, sizeof h); ok = !read_all(townat, townfile + sizeof h, h.texdata - sizeof h) && !town_check(townfile, size) && !render_town(townfile, more); }
-    fs_close(townat); if (!ok) { printf("SN city %d refused\n", n); render_drop_town(); free(townfile); townfile = NULL; return 0; }
+    if (!read_all(townat, &h, sizeof h) && !memcmp(h.magic, "SNT1", 4) && h.size <= size && h.texdata > sizeof h && h.texdata <= h.size && h.texdata <= townroom.most) { townfile = townroom.at; memcpy(townfile, &h, sizeof h); ok = !read_all(townat, townfile + sizeof h, h.texdata - sizeof h) && !town_check(townfile, size) && !render_town(townfile, more); }
+    fs_close(townat); if (!ok) { printf("SN city %d refused\n", n); render_drop_town(); townfile = NULL; return 0; }
     town_now = g.town = n; printf("SN city %s: %d KB, %d places, %d things, %d textures, texture memory free %d KB\n", town->name, (int)h.texdata / 1024, nnode, (int)town->nthing, (int)town->ntex, (int)pvr_mem_available() / 1024); return 1;
 }
-static Build held[NRACER]; static int holds[NRACER], held_civil[NCAR], held_rim[NRACER]; static uint8_t *carfile; static size_t carsize; static int carfile_of = -1;
-static const uint8_t *car_file(int car) { if (carfile_of != car) { free(carfile); carfile_of = -1; carfile = load(car_entry(car)->file, &carsize); if (carfile) carfile_of = car; } return carfile; }
-static void drop_file(void) { free(carfile); carfile = NULL; carfile_of = -1; }
+static Build held[NRACER]; static int holds[NRACER], held_civil[NCAR], held_rim[NRACER]; static size_t carsize; static int carfile_of = -1;
+static const uint8_t *car_file(int car) { if (carfile_of == car) return carroom.at; carfile_of = -1; const uint8_t *f = load_to(&carroom, car_entry(car)->file, &carsize); if (f) carfile_of = car; return f; }
 static uint8_t *rimfile; static size_t rimsize;
 static void use_rim(int slot, int rim) {
     const uint32_t *w = (const uint32_t *)rimfile; if (!w || rimsize < 2048 || memcmp(w, "SNW1", 4) || !w[1] || w[1] > 64) return;
@@ -254,7 +275,7 @@ static void begin(int attract, int rivals) {             /* the cars of the play
     g.town = opt.track; g.attract = attract; if (attract) { g.party = 1; for (int i = 0; i < NRACER; i++) rival_build(&grid[i], 1, i); rivals = 3; }
     const int n = g.party + rivals > NRACER ? NRACER : g.party + rivals; dice ^= (uint32_t)timer_us_gettime64(); if (!attract) for (int i = g.party; i < n; i++) rival_build(&grid[i], (int)g.level, i);
     for (int c = 0; c < (int)catalog->ncar; c++) for (int i = 0; i < n; i++) if (grid[i].car == c) use_car(i, &grid[i]);      /* each file once */
-    drop_file(); for (int i = 0; i < n; i++) num[i] = &car_entry(grid[i].car)->num;
+    for (int i = 0; i < n; i++) num[i] = &car_entry(grid[i].car)->num;
     static const CarNum *civil[NCIVIL]; int nciv = 0; if (g.traffic) for (int i = 0; i < NCIVIL && catalog->ncivil; i++) { const int k = roll(catalog->ncivil), slot = NRACER + i; if (held_civil[slot] == 0 || roll(3) == 0) { size_t s; uint8_t *f = load(civil_entry(k)->file, &s); held_civil[slot] = f && !render_civil(slot, f, s, roll(4)) ? k + 1 : 0; free(f); } civil[i] = &civil_entry(held_civil[slot] ? held_civil[slot] - 1 : 0)->num; nciv++; }
     render_reset(); game_start(grid, num, n, civil, nciv); g.view = opt.view; g.look = 0; settled = won = paid = styled = 0;
     if (!attract) { for (int h = 0; h < g.party; h++) sound_for(h, grid[h].car, grid[h].up[U_ENGINE]), turbo_for(h, &grid[h]); if (g.party < 2) sound_for(1, -1, 0), turbo_for(1, NULL); city_air(g.town); goal_time = par_time(&cars[0].s) * (1.16f - .035f * g.level); goal_points = (int)(town->closed ? 9000 + 5000 * g.level : 6000); if (catalog->nsong) music_play(opt.song ? opt.song - 1 : catalog->nsong > 1 ? 1 + roll(catalog->nsong - 1) : 0); }
@@ -350,7 +371,7 @@ static void menu_frame(Input *in, float dt) {
     case S_NIGHTS: night = cycle(night, down, NEVENTS); if (go) { if (night <= opt.done) { begin_night(night); return; } warn("LOCKED"); } else if (in->y) { menu = S_CARS; choice = opt.car; show_choice(); from_menu = 0; } else if (in->b) { to_menu(S_MAIN); } break;
     case S_CARS: if (side && catalog->ncar > 1) { choice = cycle(choice, side, catalog->ncar < NOWN ? catalog->ncar : NOWN); show_choice(); }
         if (go) { if (!owned(choice)) { int p = opt.started ? 9000 + choice * 1500 : 0; if ((int)opt.cash < p) { warn("Not enough cash"); break; } opt.cash -= p; fresh(choice); opt.started = 1; g.events |= E_CASH; } opt.car = choice; dirty = 1; trial = *build_of(choice); show_car(&trial); menu = S_TUNE; pick = 0; }
-        else if (in->b) { if (!opt.started) to_menu(S_TITLE); else { drop_file(); to_menu(from_menu == 0 ? S_NIGHTS : S_MAIN); if (from_menu) pick = 3; } } break;
+        else if (in->b) { if (!opt.started) to_menu(S_TITLE); else { to_menu(from_menu == 0 ? S_NIGHTS : S_MAIN); if (from_menu) pick = 3; } } break;
     case S_TUNE: if (down) { if (changed(pick) && pick < R_UP) { trial = *build_of(opt.car); show_car(&trial); } pick = cycle(pick, down, NROW); trial = *build_of(opt.car); if (pick >= R_UP && trial.up[pick - R_UP] < 3) trial.up[pick - R_UP]++; }
         if (side && pick < R_UP) { alter(pick, side); show_car(&trial); }
         if (go) { if (changed(pick)) { int p = row_price(pick); if ((int)opt.cash < p) warn("Not enough cash"); else { opt.cash -= p; g.events |= E_CASH; *build_of(opt.car) = trial; dirty = 1; if (pick >= R_UP && trial.up[pick - R_UP] < 3) trial.up[pick - R_UP]++; } } }
@@ -370,7 +391,7 @@ int main(void) {
     size_t cs; catalog = load("CATALOG.BIN", &cs); if (!catalog || memcmp(catalog->magic, "SNK1", 4) || !catalog->ntown || !catalog->ncar || sizeof *catalog + catalog->ntown * sizeof(TownEntry) + (catalog->ncar + catalog->ncivil) * sizeof(CarEntry) + catalog->nsong * sizeof(FileEntry) > cs) fail("Cannot read CATALOG.BIN from the CD");
     if (render_init((uint8_t *)ui) < 0) fail("Not enough video memory");
     flashrom_syscfg_t sys; if (flashrom_get_syscfg(&sys) >= 0 && sys.language == FLASHROM_LANG_GERMAN) opt.lang = GERMAN;
-    vmu_load(); lang = opt.lang; g.dir = 1; g.blur = (opt.blur + 1) % 3; sound_init(ui); free(ui); { size_t n; uint8_t *f = load("FX.BIN", &n); if (render_fx(f, n)) printf("SN no FX.BIN\n"); free(f); } rimfile = load("WHEELS.BIN", &rimsize); to_menu(S_TITLE); if (!town) fail("Cannot read the city from the CD");
+    vmu_load(); lang = opt.lang; g.dir = 1; g.blur = (opt.blur + 1) % 3; sound_init(ui); free(ui); { size_t n; uint8_t *f = load("FX.BIN", &n); if (render_fx(f, n)) printf("SN no FX.BIN\n"); free(f); } if (make_room()) fail("Not enough memory"); rimfile = load("WHEELS.BIN", &rimsize); to_menu(S_TITLE); if (!town) fail("Cannot read the city from the CD");
     printf("SN ready: %d cities, %d cars, %d civil, %d rims, %d songs\n", (int)catalog->ntown, (int)catalog->ncar, (int)catalog->ncivil, (int)catalog->nrim, (int)catalog->nsong); malloc_stats();
     uint64_t last = timer_us_gettime64(), mark = last, busy = 0, worst = 0; int frames = 0, maxt = 0, most = 0, was = S_DRIVE;
     for (;;) {
