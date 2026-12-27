@@ -279,12 +279,12 @@ mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
 lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
 Kapitel 2 0,54 MB, in Kapitel 3 nur 0,07 MB.
 
-Letzter Durchlauf aller Kapitel von der Disc: teuerstes Bild in Vorspiel und
-Kapitel 1 30,4 ms, in Kapitel 2 29,5 ms, in Kapitel 3 29,8 ms, in Kapitel 4
-32,1 ms und in Kapitel 5 31,5 ms (je ein Bild über 30,5 ms), nichts verworfen.
-Zu spät kamen 2, 3, 3, 11 und 14 Bildschirmtakte; ein einzelnes teures Bild
-fängt die Warteschlange meist ab. In Kapitel 5 bleiben 0,18 MB Texturspeicher
-frei.
+Letzter Durchlauf aller neun Kapitel von der Disc im Emulator, Bilder über
+30 ms und teuerstes Bild: Kapitel 1: 1 (35,3 ms), 2: 8 (31,8), 3: 2 (33,3),
+4: 8 (33,0), 5: 4 (31,7), 6: 82 (35,1), 7: 6 (31,6), 8: 0 (28,5), 9: 3 (31,0).
+Kapitel 6 schwankt je nach Verlauf der Kämpfe stark (davor 7 Bilder), am
+Ufer und am Gegenangriff. In Kapitel 2 und 5 wurden in vier Momenten einige
+Eckpunkte verworfen. In Kapitel 9 bleiben 0,14 MB Texturspeicher frei.
 In Kapitel 4 bleiben 0,06 MB Texturspeicher frei. Der Testspieler meldet alle
 300 Bilder als `[takt]`, wie oft der Bildschirm ein altes Bild noch einmal
 zeigen musste, und das teuerste Bild mit seinen Anteilen. Nie je Bild etwas
