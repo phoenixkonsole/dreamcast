@@ -47,12 +47,6 @@ public:
 private:
   void initPath();
   void generatePath();
-  void optimisePath(int step);
-  void optimise(double factor, PathSeg* l0, PathSeg* l1,PathSeg* l2, PathSeg* l3, PathSeg* l4, PathSeg* l5, PathSeg* l6);
-  void smoothBetween(int step);
-  void adjust(double kp, double lenp, double kn, double lenn, PathSeg* l, Vec3d pp, Vec3d pn);
-  void setOffset(double t, PathSeg* l);
-  double constrainOffset(double t, PathSeg* l);
 
   Vec3d calcPt(const PathSeg& seg);
   void calcCurvaturesXY();

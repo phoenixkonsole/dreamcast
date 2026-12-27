@@ -2,11 +2,12 @@
 E := ../engine/speeddreams
 B ?= build/host
 CXX ?= g++
+TORCS ?= ../torcs
 INC := -Icompat -Isys -Icompat/race -I$(E)/interfaces -I$(E)/libs/tgf -I$(E)/libs/txml -I$(E)/libs/math -I$(E)/libs/portability -I$(E)/libs/robottools \
-  -I$(E)/modules/simu/SOLID-2.0/include -I$(E)/modules/simu/SOLID-2.0/include/3D -I$(E)/modules/simu/simuv4 -I$(E)/modules/track
+  -I$(E)/modules/simu/SOLID-2.0/include -I$(E)/modules/simu/SOLID-2.0/include/3D -I$(E)/modules/simu/simuv4 -I$(E)/modules/track -I$(TORCS)/sys
 CXXFLAGS := -std=gnu++17 -O2 -g -DHAVE_CONFIG_H -w -MMD $(INC) $(SAN)
 SINGLE := $(wildcard $(E)/modules/simu/simuv4/*.cpp $(E)/modules/track/*.cpp $(E)/drivers/usr/*.cpp) $(filter-out %/rttimeanalysis.cpp,$(wildcard $(E)/libs/robottools/*.cpp))
-PLAIN := $(wildcard $(E)/libs/tgf/*.cpp $(E)/libs/portability/*.cpp $(E)/libs/txml/*.cpp $(E)/modules/simu/SOLID-2.0/src/*.cpp $(E)/modules/simu/SOLID-2.0/src/*/*.cpp) sys/tgfrt.cpp $(E)/modules/racing/racecars.cpp sys/race.cpp sys/player.cpp tests/host.cpp
+PLAIN := $(wildcard $(E)/libs/tgf/*.cpp $(E)/libs/portability/*.cpp $(E)/libs/txml/*.cpp $(E)/modules/simu/SOLID-2.0/src/*.cpp $(E)/modules/simu/SOLID-2.0/src/*/*.cpp) sys/tgfrt.cpp $(E)/modules/racing/racecars.cpp sys/race.cpp sys/player.cpp sys/bridge.cpp tests/host.cpp
 CSRC := $(filter-out %/xmltok_ns.c %/xmltok_impl.c,$(wildcard $(E)/libs/txml/*.c))
 SO := $(patsubst ../engine/speeddreams/%.cpp,$(B)/s/%.o,$(SINGLE))
 PO := $(patsubst %.cpp,$(B)/p/%.o,$(subst ../engine/speeddreams/,e/,$(PLAIN)))
@@ -25,5 +26,5 @@ $(B)/p/%.o: %.cpp
 $(B)/c/%.o: $(E)/%.c
 	@mkdir -p $(@D)
 	$(CC) -O2 -g -w $(INC) $(SAN) -DHAVE_CONFIG_H -c -o $@ $<
-$(B)/p/e/libs/tgf/params.o: CXXFLAGS += -Dfopen=sd_fopen
+$(B)/p/e/libs/tgf/params.o: CXXFLAGS += -include compat/fopen.h
 -include $(SO:.o=.d) $(PO:.o=.d)

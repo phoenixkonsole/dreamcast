@@ -30,6 +30,7 @@ int race_startlight;
 static RaceSetup setup;
 static tModInfo *mods;
 static int nmods;
+static bool simulating;
 static tCarElt *players[4];
 
 RePhysics &RePhysicsEngine() { static RePhysics p; return p; }
@@ -198,11 +199,13 @@ bool race_init(const RaceSetup &s, void (*progress)(int, int)) {
     load_drivers();
     ReInfo = (tRmInfo *)calloc(1, sizeof(tRmInfo));
     ReInfo->s = (tSituation *)calloc(1, sizeof(tSituation));
+    FILE *there = sd_fopen(s.track, "r");
+    if (!there) return false;
+    fclose(there);
     ReInfo->track = TrackBuildv1(s.track);
     if (!ReInfo->track) return false;
     ReInfo->track->local.timeofdayindex = 7;
     tSituation *st = ReInfo->s;
-    st->_ncars = s.ncars;
     st->_totLaps = s.laps;
     st->_totTime = -1;
     st->_maxDammage = 10000;
@@ -221,12 +224,14 @@ bool race_init(const RaceSetup &s, void (*progress)(int, int)) {
     ReInfo->_reCarInfo = (tReCarInfo *)calloc(s.ncars, sizeof(tReCarInfo));
     ReInfo->_displayMode = RM_DISP_MODE_NORMAL;
     st->cars = (tCarElt **)calloc(s.ncars, sizeof(tCarElt *));
+    st->_ncars = s.ncars;
     for (int i = 0; i < s.ncars; i++) st->cars[i] = &ReInfo->carList[i];
     for (int i = 0; i < s.ncars; i++) {
         if (progress) progress(i, s.ncars * 2);
         if (!load_car(i)) return false;
     }
     SimInit(s.ncars, ReInfo->track);
+    simulating = true;
     starting_grid();
     pits();
     for (int i = 0; i < s.ncars; i++) {
@@ -284,8 +289,8 @@ void race_end() {
     if (!ReInfo) return;
     for (int i = 0; i < ReInfo->s->_ncars; i++) {
         tCarElt *c = &ReInfo->carList[i];
-        if (c->robot->rbShutdown) c->robot->rbShutdown(c->robot->index);
-        while (tCarPenalty *p = GF_TAILQ_FIRST(&c->_penaltyList)) { GF_TAILQ_REMOVE(&c->_penaltyList, p, link); free(p); }
+        if (c->robot && c->robot->rbShutdown) c->robot->rbShutdown(c->robot->index);
+        while (tCarPenalty *p = !c->robot ? NULL : GF_TAILQ_FIRST(&c->_penaltyList)) { GF_TAILQ_REMOVE(&c->_penaltyList, p, link); free(p); }
         free(c->robot);
         free(c->_curSplitTime);
         free(c->_bestSplitTime);
@@ -293,9 +298,10 @@ void race_end() {
         free(c->_bestLapTimeAtTrackPosition);
     }
     RtTeamManagerRelease();
-    SimShutdown();
-    for (int i = 0; i < ReInfo->s->_ncars; i++) GfParmReleaseHandle(ReInfo->carList[i]._carHandle);
-    TrackShutdown();
+    if (simulating) SimShutdown();
+    simulating = false;
+    for (int i = 0; i < ReInfo->s->_ncars; i++) if (ReInfo->carList[i]._carHandle) GfParmReleaseHandle(ReInfo->carList[i]._carHandle);
+    if (ReInfo->track) TrackShutdown();
     free(ReInfo->s->cars);
     free(ReInfo->s);
     free(ReInfo->carList);

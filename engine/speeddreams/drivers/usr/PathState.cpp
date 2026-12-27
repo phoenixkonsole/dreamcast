@@ -187,6 +187,31 @@ int PathState::nearestSegIndex(const Vec3d& pos) const
     int idx = 0;
     double mindist = DBL_MAX;
 
+    // Dreamcast: first near the last place, and only when that is no longer true on the whole track
+    if (mNearest >= 0)
+    {
+        for (int k = -12; k <= 12; k++)
+        {
+            int i = (mNearest + k + mNSEG) % mNSEG;
+            const Vec3d& p = mPath->seg(i).pt;
+            double x = p.x - pos.x, y = p.y - pos.y, dist = x * x + y * y;
+
+            if (dist < mindist && fabs(p.z - pos.z) < 5.0)
+            {
+                mindist = dist;
+                idx = i;
+            }
+        }
+
+        if (mindist < 20.0 * 20.0 && idx != (mNearest + 12) % mNSEG && idx != (mNearest - 12 + mNSEG) % mNSEG)
+        {
+            return mNearest = idx;
+        }
+
+        mindist = DBL_MAX;
+        idx = 0;
+    }
+
     for (int i = 0; i < mNSEG; i++)
     {
         double dz = mPath->seg(i).pt.z - pos.z;
@@ -203,7 +228,7 @@ int PathState::nearestSegIndex(const Vec3d& pos) const
         }
     }
 
-    return idx;
+    return mNearest = idx;
 }
 
 bool PathState::nearestPointOnFiniteLine(const Vec2d& start, const Vec2d& end, const Vec2d& pnt, Vec2d& res, double& distonline) const

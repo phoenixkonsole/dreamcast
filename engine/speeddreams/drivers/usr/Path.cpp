@@ -58,6 +58,7 @@ Path::Path(MyTrack* track, const std::string& datadir, const double clothfactor,
 void Path::initPath()
 {
     mPath.clear();
+    mPath.reserve(mNSEG);   // Dreamcast: no memory to waste
 
     for (int i = 0; i < mNSEG; i++)
     {
@@ -72,202 +73,190 @@ void Path::initPath()
     }
 }
 
+/* Dreamcast version, (c) 2026 Pascal Papara: the same method as before, but each point knows only what the search needs, curvatures are
+   used again by the next point, and the way to the wanted curvature is computed instead of measured with a step of 0.1 mm, which
+   single precision cannot do. */
+struct PathPoint
+{
+    float x, y;             // the point on the path
+    float mx, my, nx, ny;   // middle of the track, normal
+    float most, least, t;   // limits of the offset, offset
+};
+
+static inline float curvature3(const PathPoint& a, const PathPoint& b, const PathPoint& c)
+{
+    const float px = a.x - b.x, py = a.y - b.y, qx = b.x - c.x, qy = b.y - c.y, sx = c.x - a.x, sy = c.y - a.y;
+    return 2 * (px * qy - py * qx) * (1 / sqrtf((px * px + py * py) * (qx * qx + qy * qy) * (sx * sx + sy * sy)));
+}
+
+static inline float distance2(const PathPoint& a, const PathPoint& b)
+{
+    const float x = a.x - b.x, y = a.y - b.y;
+    return sqrtf(x * x + y * y);
+}
+
+static inline void adjustPoint(float kp, float lenp, float kn, float lenn, PathPoint& l, const PathPoint& pp, const PathPoint& pn, float vmaxk, float factor)
+{
+    float kappa = (kp * lenn + kn * lenp) / (lenp + lenn);
+
+    if (kp * kn >= 0 && fabsf(kp) < vmaxk && fabsf(kn) < vmaxk)
+    {
+        kappa *= factor;
+    }
+
+    // where the normal crosses the line between the neighbours, and from there to the curvature
+    const float dx = pn.x - pp.x, dy = pn.y - pp.y;
+    const float inv = 1 / (dx * l.ny - dy * l.nx);
+    float t = ((l.mx - pp.x) * dy - (l.my - pp.y) * dx) * inv;
+    const float x = l.mx + l.nx * t, y = l.my + l.ny * t;
+    const float ax = x - pp.x, ay = y - pp.y, bx = pn.x - x, by = pn.y - y;
+    t -= kappa * .5f * inv * sqrtf((ax * ax + ay * ay) * (bx * bx + by * by) * (dx * dx + dy * dy));
+    t = t < l.least ? l.least : t > l.most ? l.most : t;
+    l.t = t;
+    l.x = l.mx + l.nx * t;
+    l.y = l.my + l.ny * t;
+}
+
+static void optimisePoints(PathPoint* p, const int nseg, const int step, const float clothoid, const float vmaxk, const float vmaxkfactor)
+{
+    PathPoint *l1 = &p[nseg - 2 * step], *l2 = &p[nseg - step], *l3 = &p[0], *l4 = &p[step], *l5 = &p[2 * step], *l6;
+    int i = 3 * step;
+    const int n = (nseg + step - 1) / step;
+    float c1 = curvature3(p[nseg - 3 * step], *l1, *l2), c2 = curvature3(*l1, *l2, *l3), c4 = curvature3(*l3, *l4, *l5);
+
+    for (int count = 0; count < n; count++)
+    {
+        l6 = &p[i];
+        i += step;
+
+        if (i >= nseg)
+        {
+            i -= nseg;
+        }
+
+        __builtin_prefetch(&p[i]);
+        const float k1 = c1, k5 = curvature3(*l4, *l5, *l6);
+        float k2 = c2, k4 = c4;
+
+        if (k2 * k4 > 0)
+        {
+            if (k1 * k2 > 0 && k4 * k5 > 0)
+            {
+                if ((fabsf(k1) < fabsf(k2) && fabsf(k2) * 1.02f < fabsf(k4)) || (fabsf(k1) > fabsf(k2) * 1.02f && fabsf(k2) > fabsf(k4)))
+                {
+                    k2 *= clothoid;
+                }
+            }
+        }
+        else if (k2 * k4 < 0)
+        {
+            if (k1 * k2 > 0 && k4 * k5 > 0)
+            {
+                if (fabsf(k2) < fabsf(k4) && fabsf(k2) < fabsf(k5))
+                {
+                    k2 = k2 * .25f + k4 * .75f;
+                }
+                else if (fabsf(k4) < fabsf(k2) && fabsf(k4) < fabsf(k1))
+                {
+                    k4 = k4 * .25f + k2 * .75f;
+                }
+            }
+        }
+
+        adjustPoint(k2, distance2(*l3, *l2), k4, distance2(*l4, *l3), *l3, *l2, *l4, vmaxk, vmaxkfactor);
+        c1 = curvature3(*l1, *l2, *l3);
+        c2 = curvature3(*l2, *l3, *l4);
+        c4 = k5;
+        l1 = l2;
+        l2 = l3;
+        l3 = l4;
+        l4 = l5;
+        l5 = l6;
+    }
+}
+
+static void smoothPoints(PathPoint* p, const int nseg, const int step, const float vmaxk, const float vmaxkfactor)
+{
+    PathPoint *l0, *l1 = &p[nseg - step], *l2 = &p[0], *l3 = &p[step];
+    int j = 2 * step;
+
+    for (int i = 0; i < nseg; i += step)
+    {
+        l0 = l1;
+        l1 = l2;
+        l2 = l3;
+        l3 = &p[j];
+        j = (j + step) % nseg;
+        const float k1 = curvature3(*l0, *l1, *l2), k2 = curvature3(*l1, *l2, *l3);
+
+        for (int k = 1; k < step; k++)
+        {
+            PathPoint& l = p[(i + k) % nseg];
+            adjustPoint(k1, distance2(l, *l1), k2, distance2(l, *l2), l, *l1, *l2, vmaxk, vmaxkfactor);
+        }
+    }
+}
+
 void Path::generatePath()
 {
+    std::vector<PathPoint> points(mNSEG);
+
+    for (int i = 0; i < mNSEG; i++)
+    {
+        PathPoint& p = points[i];
+        const MyTrackSeg& s = mTrack->seg(i);
+        const PathMarginsSect marg = mMargins.margins(s.fromStart);
+        p.mx = p.x = s.midPnt.x;
+        p.my = p.y = s.midPnt.y;
+        p.nx = s.normLR.x;
+        p.ny = s.normLR.y;
+        p.least = -(mPathType == PATH_R ? -1.0 : mTrack->width() / 2.0 - marg.left);
+        p.most = mPathType == PATH_L ? -1.0 : mTrack->width() / 2.0 - marg.right;
+        p.t = 0;
+    }
+
     // Number of iterations in the inner loop
-    int iter = 25;
+    const int iter = 25;
 
     // Nr of outer loops per step
-    int loops = (150 + iter - 1) / iter;
+    const int loops = (150 + iter - 1) / iter;
 
     // Find largest step width usable
-    int  step = 1;
+    int step = 1;
 
     while (step * 8 < mNSEG)
     {
         step *= 2;
     }
 
-    // Start the recursive algorithm
-    while (step > 0) {
+    for (; step > 0; step >>= 1)
+    {
         for (int i = 0; i < loops; i++)
         {
             for (int j = 0; j < iter; j++)
             {
-                optimisePath(step);
+                optimisePoints(&points[0], mNSEG, step, mClothFactor, mVMaxK, mVMaxKFactor);
             }
 
             // Now smooth the values between steps
             if (step > 1)
             {
-                smoothBetween(step);
+                smoothPoints(&points[0], mNSEG, step, mVMaxK, mVMaxKFactor);
             }
         }
-
-        step >>= 1; // divide the step witdh by 2
     }
 
     // Final optimization, we need only one step and no loop
-    step = 1;
-
     for (int j = 0; j < iter; j++)
     {
-        optimisePath(step);
+        optimisePoints(&points[0], mNSEG, 1, mClothFactor, mVMaxK, mVMaxKFactor);
     }
-}
 
-void Path::optimisePath(int step)
-{
-    PathSeg* l0 = NULL;
-    PathSeg* l1 = &mPath[mNSEG - 3 * step];
-    PathSeg* l2 = &mPath[mNSEG - 2 * step];
-    PathSeg* l3 = &mPath[mNSEG - step];
-    PathSeg* l4 = &mPath[0];
-    PathSeg* l5 = &mPath[step];
-    PathSeg* l6 = &mPath[2 * step];
-
-    // Go forwards
-    int i = 3 * step;
-    int n = (mNSEG + step - 1) / step;
-
-    for (int count = 0; count < n; count++)
+    for (int i = 0; i < mNSEG; i++)
     {
-        l0 = l1;
-        l1 = l2;
-        l2 = l3;
-        l3 = l4;
-        l4 = l5;
-        l5 = l6;
-        l6 = &mPath[i];
-        optimise(mClothFactor, l0, l1, l2, l3, l4, l5, l6);
-        i = (i + step) % mNSEG;
+        mPath[i].toMid = points[i].t;
+        mPath[i].pt = calcPt(mPath[i]);
     }
-}
-
-void Path::optimise(double factor, PathSeg* l0, PathSeg* l1, PathSeg* l2, PathSeg* l3, PathSeg* l4, PathSeg* l5, PathSeg* l6)
-{
-    Vec3d p0 = l0->pt;
-    Vec3d p1 = l1->pt;
-    Vec3d p2 = l2->pt;
-    Vec3d p3 = l3->pt;
-    Vec3d p4 = l4->pt;
-    Vec3d p5 = l5->pt;
-    Vec3d p6 = l6->pt;
-
-    double k1 = Utils::CalcCurvatureXY(p0, p1, p2);
-    double k2 = Utils::CalcCurvatureXY(p1, p2, p3);
-    double k4 = Utils::CalcCurvatureXY(p3, p4, p5);
-    double k5 = Utils::CalcCurvatureXY(p4, p5, p6);
-
-    if (k2 * k4 > 0)
-    {
-        if (k1 * k2 > 0 && k4 * k5 > 0)
-        {
-            if (fabs(k1) < fabs(k2) && fabs(k2) * 1.02 < fabs(k4))
-            {
-                k2 *= factor;
-            }
-            else if (fabs(k1) > fabs(k2) * 1.02 && fabs(k2) > fabs(k4))
-            {
-                k2 *= factor;
-            }
-        }
-    }
-    else if (k2 * k4 < 0)
-    {
-        if (k1 * k2 > 0 && k4 * k5 > 0)
-        {
-            if (fabs(k2) < fabs(k4) && fabs(k2) < fabs(k5))
-            {
-                k2 = k2 * 0.25 + k4 * 0.75;
-            } else if (fabs(k4) < fabs(k2) && fabs(k4) < fabs(k1))
-            {
-                k4 = k4 * 0.25 + k2 * 0.75;
-            }
-        }
-    }
-
-    double len2 = hypot(p3.x - p2.x, p3.y - p2.y);
-    double len4 = hypot(p4.x - p3.x, p4.y - p3.y);
-    adjust(k2, len2, k4, len4, l3, p2, p4);
-}
-
-void Path::smoothBetween(int step)
-{
-    PathSeg* l0 = nullptr;
-    PathSeg* l1 = &mPath[mNSEG - step];
-    PathSeg* l2 = &mPath[0];
-    PathSeg* l3 = &mPath[step];
-
-    int j = 2 * step;
-
-    for (int i = 0; i < mNSEG; i += step)
-    {
-        l0 = l1;
-        l1 = l2; // l1 represents mPath[i];
-        l2 = l3;
-        l3 = &mPath[j];
-        j = (j + step) % mNSEG;
-
-        Vec3d p0 = l0->pt;
-        Vec3d p1 = l1->pt;
-        Vec3d p2 = l2->pt;
-        Vec3d p3 = l3->pt;
-
-        double k1 = Utils::CalcCurvatureXY(p0, p1, p2);
-        double k2 = Utils::CalcCurvatureXY(p1, p2, p3);
-
-        for (int k = 1; k < step; k++)
-        {
-            PathSeg* l = &(mPath[(i + k) % mNSEG]);
-            double len1 = (calcPt(*l) - p1).len();
-            double len2 = (calcPt(*l) - p2).len();
-            adjust(k1, len1, k2, len2, l, p1, p2);
-        }
-    }
-}
-
-void Path::adjust(double kp, double lenp, double kn, double lenn, PathSeg* l, Vec3d pp, Vec3d pn)
-{
-    double kappa = (kp * lenn + kn * lenp) / (lenp + lenn);
-
-    //double vmaxk = 0.0018; // vmaxk = G * tyreMu / (MAX_SPD * MAX_SPD)
-    if ((kp * kn >= 0) && (fabs(kp) < mVMaxK) && (fabs(kn) < mVMaxK))
-    {
-        kappa *= mVMaxKFactor;// 0.9;
-    }
-
-    double t;
-    Utils::LineCrossesLineXY(l->trackSeg->midPnt, l->trackSeg->normLR, pp, pn - pp, t);
-    double delta = 0.0001;
-    double deltak = Utils::CalcCurvatureXY(pp, l->trackSeg->midPnt + l->trackSeg->normLR * (t + delta), pn);
-    t += delta * kappa / deltak;
-    setOffset(t, l);
-}
-
-void Path::setOffset(double t, PathSeg* l)
-{
-    t = constrainOffset(t, l);
-    l->toMid = t;
-    l->pt = calcPt(*l);
-}
-
-double Path::constrainOffset(double t, PathSeg* l)
-{
-    PathMarginsSect marg = mMargins.margins(l->fromStart);
-    double maxL = mTrack->width() / 2.0 - marg.left;
-    double maxR = mTrack->width() / 2.0 - marg.right;
-
-    if (mPathType == PATH_L)
-    {
-        maxR = -1.0;
-    }
-    else if (mPathType == PATH_R)
-    {
-        maxL = -1.0;
-    }
-
-    return Utils::clip(t, -maxL, maxR);
 }
 
 double Path::pathLength() const

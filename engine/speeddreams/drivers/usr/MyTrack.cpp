@@ -47,6 +47,7 @@ void MyTrack::init(tTrack* track, double roughseglen)
 
         double tsend = torcsseg->lgfromstart + torcsseg->length;
 
+        mTrack.reserve(NSEG);   // Dreamcast: no memory to waste
         for (int i = 0; i < NSEG; i++)
         {
             double fromstart = i * mSegLenMid;

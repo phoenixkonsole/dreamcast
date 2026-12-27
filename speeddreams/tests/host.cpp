@@ -6,10 +6,32 @@
 #include <chrono>
 #include <malloc.h>
 #include "race.h"
+#include "tc_race.h"
 
 int main(int argc, char **argv) {
     int laps = argc > 1 ? atoi(argv[1]) : 1, cars = argc > 2 ? atoi(argv[2]) : 4, seconds = argc > 3 ? atoi(argv[3]) : 400;
     bool player = argc > 4 && atoi(argv[4]);
+    if (argc > 5) {     /* through the interface of the TORCS port, twice, with a wrong track between: race LAPS CARS SECONDS PLAYERS TRACK */
+        for (int turn = 0; turn < 5; turn++) {
+            tc_setup = {};
+            strcpy(tc_setup.category, "circuit");
+            strcpy(tc_setup.track, turn == 3 ? "nowhere" : argv[5]);
+            tc_setup.humans = atoi(argv[4]); tc_setup.rivals = cars; tc_setup.laps = laps; tc_setup.type = RM_TYPE_RACE; tc_setup.skill = 3;
+            for (int i = 0; i < tc_setup.humans; i++) { strcpy(tc_setup.car[i], "sc-lynx-220"); snprintf(tc_setup.name[i], 32, "Human %d", i); }
+            for (int i = 0; i < cars; i++) { strcpy(tc_setup.rival[i].module, "usr_sc"); tc_setup.rival[i].index = i * 2 + 1; }
+            int r = tc_race_start();
+            printf("start %d, %zu KB\n", r, mallinfo2().uordblks / 1024);
+            if (r) continue;
+            for (int f = 0; f < seconds * 60 && ReInfo->s->_raceState != RM_RACE_ENDED; f++) {
+                for (int i = 0; i < tc_setup.humans; i++) { tc_pads[i].gas = .6f; if (f % 200 == 7) tc_pads[i].up = 1; }
+                tc_race_step(1 / 60.f);
+                if (f % 60 == 0 && f < 400) printf("%5.2f '%s' '%s'\n", ReInfo->s->currentTime, tc_msg, tc_bigmsg);
+            }
+            for (int i = 0; i < ReInfo->s->_ncars; i++) printf("%d %s lap %d %.0f m gear %d\n", i + 1, ReInfo->s->cars[i]->_name, ReInfo->s->cars[i]->_laps, ReInfo->s->cars[i]->_distRaced, ReInfo->s->cars[i]->_gear);
+            tc_race_end();
+        }
+        return 0;
+    }
     RaceSetup s = {};
     s.track = "tracks/circuit/espie/espie.xml";
     s.laps = laps;

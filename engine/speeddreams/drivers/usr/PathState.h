@@ -59,6 +59,7 @@ private:
     MuFactors* mMuFactors;
     PathType mPathType;
     int mNSEG;
+    mutable int mNearest = -1;
     double mSeedLimit;
 };
 

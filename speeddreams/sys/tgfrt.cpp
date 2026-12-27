@@ -8,41 +8,43 @@
 #include "sdfile.h"
 
 static std::map<std::string, std::string> files;
-static const unsigned char *pack;
+#ifdef __DREAMCAST__
+FILE *tc_open_file(const char *path);     /* torcs/sys/dc_files.cpp */
+#endif
 
 void sdfile_set(const char *name, const char *text) {
     if (text) files[name] = text;
     else files.erase(name);
 }
 
-/* "SDX1", count, then count times {name offset, data offset, size} sorted by name; offsets from the start */
-void sdfile_pack(const void *data, size_t) { pack = data && !memcmp(data, "SDX1", 4) ? (const unsigned char *)data : nullptr; }
-
-const char *sdfile_find(const char *name, size_t *size) {
-    while (!strncmp(name, "./", 2)) name += 2;
-    auto it = files.find(name);
-    if (it != files.end()) { *size = it->second.size(); return it->second.data(); }
-    if (!pack) return nullptr;
-    const unsigned *h = (const unsigned *)pack;
-    int lo = 0, hi = (int)h[1] - 1;
-    while (lo <= hi) {
-        int m = (lo + hi) / 2;
-        const unsigned *e = h + 2 + m * 3;
-        int c = strcmp(name, (const char *)pack + e[0]);
-        if (!c) { *size = e[2]; return (const char *)pack + e[1]; }
-        if (c < 0) hi = m - 1; else lo = m + 1;
+/* tracks/circuit/x/../../../data/y is data/y */
+static void straight(char *b, size_t most, const char *path) {
+    size_t n = 0;
+    while (*path) {
+        size_t k = strcspn(path, "/");
+        if (k == 2 && !strncmp(path, "..", 2)) {
+            if (n) n--;
+            while (n && b[n - 1] != '/') n--;
+        } else if (k && !(k == 1 && *path == '.') && n + k + 2 < most) {
+            memcpy(b + n, path, k);
+            n += k;
+            if (path[k]) b[n++] = '/';
+        }
+        path += k + (path[k] == '/');
     }
-    return nullptr;
+    b[n] = 0;
 }
 
 FILE *sd_fopen(const char *name, const char *mode) {
-    size_t n;
+    char b[256];
     if (mode[0] != 'r') return nullptr;    /* nothing is written: saves have their own way */
-    if (const char *p = sdfile_find(name, &n)) return n ? fmemopen((void *)p, n, "r") : nullptr;
+    straight(b, sizeof b, name);
+    auto it = files.find(b);
+    if (it != files.end()) return fmemopen((void *)it->second.data(), it->second.size(), "r");
 #ifdef __DREAMCAST__
-    return nullptr;
+    return tc_open_file(b);                /* the packed texts of the disc */
 #else
-    return fopen(name, mode);
+    return fopen(b, mode);
 #endif
 }
 
