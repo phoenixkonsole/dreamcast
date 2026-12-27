@@ -8,7 +8,7 @@ import pytest
 
 sys.path[:0] = [os.path.join(os.path.dirname(__file__), "../tools"), os.path.dirname(__file__)]
 import sample  # noqa: E402
-from racerdata import archive, disc, dof, ini, line, mesh, texture  # noqa: E402
+from racerdata import archive, convert, disc, dof, ini, line, mesh, shader, texture  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -35,6 +35,38 @@ def test_ini():
     assert t.num("a.x") == 1.5 and t.nums("a.b.y", 3) == [2, 3, 0]
     assert t.num("c.x") == 7 and t.num("c.b.y") == 2 and t.num("a.x") == 1.5
     assert t.text("a.none", "?") == "?"
+
+
+def test_ini_of_later_versions():
+    car = ini.parse(b"susp_rear\n{\n\t y=.5\n}\nsusp2~susp_rear\nshifting ; note\n{\n\tup=6000 ; rpm\n up=1\n}\nlinearity=.25\n{\n x=1\n}\n")
+    assert car.num("susp2.y") == .5 and car.num("shifting.up") == 6000 and car.num("linearity") == .25
+    plain = ini.write(car)
+    assert "\t" not in plain and ";" not in plain and "~" not in plain and ini.parse(plain.encode()) == car
+
+
+def test_settings_that_stop_the_engine():
+    base = ini.parse(b"engine\n{\n braking_coeff=10\n start_rpm=990\n starter_torque=90\n}\n")
+    car = ini.parse(b"engine\n{\n inertia\n {\n  engine=0\n }\n}\naccelerate_out\n{\n smp0\n {\n  sample=wind.wav\n  natural=50\n  max=9000\n }\n"
+                    b" smp1\n {\n  sample=hi.wav\n  natural=8000\n  min=1000\n  max=9000\n }\n}\n")
+    out = ini.parse(disc.settings(ini.write(car).encode(), base, lambda name: name.endswith(".wav") and name != "engine.wav"))
+    assert out.num("engine.inertia.engine") > 0 and out.num("engine.starter_torque") > 165
+    assert out.text("engine.sample") == "hi.wav" and out.num("engine.sample_rpm") == 8000
+
+
+def test_shader():
+    s = shader.read(b"shader_Tree~base\n{\n cull=none\n layer0\n {\n  map=pics\\tree.tga\n  alphafunc=greater 128\n }\n}\n"
+                    b"shader_paint\n{\n layer0\n {\n  map=$trackenvmap\n }\n layer1\n {\n  map=body.tga\n  blendfunc=one src_alpha\n }\n}\n")
+    assert s["tree"].picture.endswith("tree.tga") and s["tree"].look == texture.HOLES and s["tree"].twosided
+    assert s["paint"].picture == "body.tga" and s["paint"].shiny and s["paint"].look == texture.SOLID
+
+
+def test_pictures_fit(tmp_path):
+    for i in range(6):
+        sample._picture(str(tmp_path / f"p{i}.bmp"), (256, 256), (9 * i, 0, 0))
+    tex = convert.Textures(convert.Folder(str(tmp_path)), room=60000)
+    assert [tex.add(f"p{i}.bmp") for i in range(6)] == list(range(6)) and tex.add("P0.BMP") == 0
+    tex.finish()
+    assert len(tex.info) == 6 and len(tex.data) <= 60000
 
 
 def test_archive():
@@ -122,10 +154,10 @@ def test_disc(made):
     assert set(map(tuple, tri[["surface", "flags"]].tolist())) == {(0, 3), (1, 1)}       # the meadow carries, but is no wall
     x, z, cell, nx, nz = struct.unpack_from("<3f2i", t["HGRI"][0])
     start = np.frombuffer(t["HGRI"][0], "<u4", offset=20)
-    refs = np.frombuffer(t["HLIS"][0], "<u2")
+    refs = np.frombuffer(t["HLIS"][0], "<u4")
     here = int((0 - z) // cell) * nx + int((100 - x) // cell)
     found = refs[start[here]:start[here + 1]]
-    assert found[0] & 0x8000 and {64, 65} & set(found.tolist())        # the smooth road comes first
+    assert found[0] & 0x40000000 and {64, 65} & set(found.tolist())        # the smooth road comes first
     c = parts(os.path.join(folder, "data/cars/C00/DATA.PAK"))
     files = [c["PART"][0][i * 56:i * 56 + 24].split(b"\0")[0].decode() for i in range(c["PART"][1])]
     assert files[0] == "body.dof" and "wheel.dof" in files
@@ -139,6 +171,19 @@ def test_index_fits(made):
         first, count, at, n = struct.unpack_from("<4I", t["BATC"][0], i * 48 + 16)
         assert (index[at:at + n] & 0x7FFF).max() < count <= 4096 and index[at + n - 1] & 0x8000
         assert first + count <= t["VERT"][1]
+
+
+def test_dof_of_later_versions():
+    data = sample.dof("a", "a.tga", sample.quad((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)))
+    longer = data.replace(b"GEND", b"XTRA" + struct.pack("<i", 3) + b"abcGEND" + bytes(4))
+    a, b = dof.read(data), dof.read(longer)
+    assert len(a) == len(b) == 1 and np.array_equal(a[0].pos, b[0].pos)
+
+
+def test_hilltop():
+    x = np.arange(0, 400, 10.0)
+    hill = lambda h: np.stack([np.column_stack([x, h * np.exp(-((x - 200) / 25) ** 2), np.full(len(x), z)]) for z in (0, 9)], 1)
+    assert line.path(hill(6))[:, 6].min() < line.path(hill(0))[:, 6].min() - 10
 
 
 def test_damaged():

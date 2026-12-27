@@ -13,13 +13,16 @@ import wave
 import numpy as np
 from PIL import Image
 
-from . import archive, dof, ini, line, mesh, texture
+from . import archive, dof, ini, line, mesh, shader, texture
 
 ID = 0x31435052
 SKY, COLLIDE, SURFACE, RELATIVE, HIDDEN, NO_CULLING, NO_Z, DECAL = (1 << k for k in range(8))
 B_SKY, B_FOLLOW, B_TWOSIDED, B_DECAL, B_SHINY = (1 << k for k in range(5))
 KINDS = {"road": 0, "grass": 1, "gravel": 2, "stone": 3, "water": 4, "kerb": 5, "ice": 6, "snow": 7, "mud": 8, "sand": 9}
 CHUNK = 90.0                                            # metres
+TRACK_ROOM, CAR_ROOM = 2200 << 10, 420 << 10            # bytes for pictures
+MEMORY = 6500 << 10                                    # of a track, of the 16 MB of the console
+MOST = 4500                                             # triangles of the body of a car
 
 
 class Folder:
@@ -28,9 +31,17 @@ class Folder:
     def __init__(self, path):
         self.path = path
         self.names = {n.lower(): n for n in os.listdir(path)} if os.path.isdir(path) else {}
+        self.below = {}                                 # later tracks have folders like textures
+        for name in list(self.names.values()):
+            if os.path.isdir(os.path.join(path, name)):
+                del self.names[name.lower()]
+                for n in os.listdir(os.path.join(path, name)):
+                    if os.path.isfile(os.path.join(path, name, n)):
+                        self.below.setdefault(n.lower(), os.path.join(name, n))
         self.packed = {}
-        if "data.ar" in self.names:
-            self.packed = archive.read(self._disk("data.ar"))
+        for name in sorted(self.names):                 # data.ar, track.ar ...
+            if name.endswith(".ar"):
+                self.packed.update(archive.read(self._disk(name)))
 
     def _disk(self, name):
         with open(os.path.join(self.path, self.names[name]), "rb") as f:
@@ -40,7 +51,12 @@ class Folder:
         name = os.path.basename(name.replace("\\", "/")).lower()
         if name in self.names:
             return self._disk(name)
-        return self.packed.get(name)
+        if name in self.packed:
+            return self.packed[name]
+        if name in self.below:
+            with open(os.path.join(self.path, self.below[name]), "rb") as f:
+                return f.read()
+        return None
 
     def ini(self, name) -> ini.Ini:
         return ini.parse(self.read(name) or b"")
@@ -51,36 +67,66 @@ def _text(s, size):
 
 
 class Textures:
-    def __init__(self, folder: Folder, limits=None, usual=256):
-        self.folder, self.limits, self.usual = folder, limits or {}, usual
+    """collects the pictures first; finish() makes them as large as the room for them allows"""
+
+    def __init__(self, folder: Folder, limits=None, usual=256, room=1 << 30):
+        self.folder, self.limits, self.usual, self.room = folder, limits or {}, usual, room
         self.number, self.look, self.info, self.data, self.names = {}, {}, [], bytearray(), []
+        self.raw = {}                                   # what was read, by name
+        self.todo = []                                  # pixels, look, largest side, flags
 
     def add(self, name, data=None, look=None, limit=None, clamp=False) -> int:
         """number of the picture, -1 if there is none"""
         key = os.path.basename(name.replace("\\", "/")).lower()
-        if key in self.number:
-            return self.number[key]
+        if (key, look) in self.number:
+            return self.number[key, look]
+        self.number[key, look] = -1
+        self.look.setdefault(key, texture.SOLID)
+        if key not in self.raw:
+            self.raw[key] = self._read(key, data)
+        if self.raw[key] is None:
+            return -1
+        px, seen = self.raw[key]
+        want = seen if look is None else look
+        if want != texture.SOLID and seen == texture.SOLID:
+            want = texture.SOLID                        # nothing to see through
+        other = next((n for (k, _), n in self.number.items() if k == key and n >= 0 and self.todo[n][1] == want), -1)
+        if other < 0:
+            other = len(self.todo)
+            self.todo.append([px, want, min(limit or self.limits.get(key, self.usual), max(px.shape[:2])), 1 | 2 * clamp])
+            self.names.append(_text(key, 24))
+        self.number[key, look], self.look[key] = other, want
+        return other
+
+    def looks(self, n):
+        return self.todo[n][1] if n >= 0 else texture.SOLID
+
+    def _read(self, key, data):
         if data is None:
             stem = os.path.splitext(key)[0]
-            data = next((d for d in map(self.folder.read, (key, stem + ".tga", stem + ".bmp", stem + ".jpg")) if d), None)
-        self.number[key] = -1
-        self.look[key] = texture.SOLID
+            data = next((d for d in map(self.folder.read, (key, *(stem + e for e in (".tga", ".bmp", ".jpg", ".dds", ".png")))) if d), None)
         if data is None:
-            return -1
+            return None
         try:
-            px, seen = texture.load(data)
-        except (OSError, ValueError):
-            return -1
-        look = seen if look is None else look
-        coded, side, kind = texture.encode(px, look, limit or self.limits.get(key, self.usual))
-        self.number[key], self.look[key] = len(self.info), look
-        self.info.append(struct.pack("<2I2H2B2x", len(self.data), len(coded), side, side, kind, 1 | 2 * clamp))
-        self.names.append(_text(key, 24))
-        self.data += coded
-        return self.number[key]
+            return texture.load(data)
+        except (OSError, ValueError, SyntaxError):
+            return None
+
+    def finish(self):
+        side = lambda n: 1 << max(int(np.ceil(np.log2(max(n, 8)))), 3)
+        sizes = [side(t[2]) for t in self.todo]
+        while sizes and sum(2048 + n * n // 3 for n in sizes) > self.room and max(sizes) > 32:
+            top = max(sizes)                            # the largest ones first
+            sizes[max(i for i, n in enumerate(sizes) if n == top)] //= 2
+        for (px, look, _, flags), limit in zip(self.todo, sizes):
+            coded, n, kind = texture.encode(px, look, limit)
+            self.info.append(struct.pack("<2I2H2B2x", len(self.data), len(coded), n, n, kind, flags))
+            self.data += coded
+        self.todo, self.raw = [], {}
 
 
 def _pack(parts, tex: Textures) -> bytes:
+    tex.finish()
     parts = parts + [("TEXI", b"".join(tex.info), len(tex.info)), ("TNAM", b"".join(tex.names), len(tex.names))]
     at = 16 + 16 * len(parts)
     head, body = b"", b""
@@ -201,12 +247,27 @@ def _grid(tris, edges, cell=6.0):
                         continue
                 lists[z * nx + x].append(ref)
     start = np.concatenate([[0], np.cumsum([len(l) for l in lists])]).astype("<u4")
-    flat = np.array([r for l in lists for r in l], "<u2")
+    flat = np.array([r for l in lists for r in l], "<u4")
     return struct.pack("<3f2i", low[0], low[1], cell, nx, nz) + start.tobytes(), flat
 
 
+def _near_road(tri, middle, reach):
+    """which triangles come closer to one of the points than that"""
+    low, high = tri[:, :, [0, 2]].min(1) - reach, tri[:, :, [0, 2]].max(1) + reach
+    p, near = middle[:, [0, 2]], np.zeros(len(tri), bool)
+    for i in range(0, len(tri), 4096):
+        a, b = low[i:i + 4096, None], high[i:i + 4096, None]
+        near[i:i + 4096] = ((p[None] >= a) & (p[None] <= b)).all(2).any(1)
+    return near
+
+
+def _sky(special):
+    c = special.nums("gfx.sky", 3, .8)                  # later versions have light brighter than 1
+    return [max(v, 0) / max(1, *c) for v in c]
+
+
 def line_ref(n):
-    return 0x8000 | n
+    return 0x40000000 | n
 
 
 def track(path: str) -> tuple[bytes, bytes, dict]:
@@ -214,7 +275,8 @@ def track(path: str) -> tuple[bytes, bytes, dict]:
     info, special, objects = f.ini("track.ini"), f.ini("special.ini"), f.ini("geometry.ini").at("objects")
     if not isinstance(objects, ini.Ini):
         raise ValueError("this is not a track of Racer 0.5")
-    tex, out = Textures(f, {"road.bmp": 512, "road_start.bmp": 512, "sky.tga": 512}), Meshes(_track_form)
+    tex, out = Textures(f, {"road.bmp": 512, "road_start.bmp": 512, "sky.tga": 512}, room=TRACK_ROOM), Meshes(_track_form)
+    shaders = shader.read(f.read("track.shd"))
     surfaces = _surfaces(special)
     sun = special.nums("gfx.sun", 3)
     hits, kinds, low, high = [], [], [], []
@@ -226,6 +288,8 @@ def track(path: str) -> tuple[bytes, bytes, dict]:
         if flags & DECAL and not flags & SKY and o.int("flags") < 0:
             flags = DECAL
         for p in dof.read(data):
+            if not len(p.pos):
+                continue
             pos = p.pos.reshape(-1, 3, 3)
             n = np.cross(pos[:, 1] - pos[:, 0], pos[:, 2] - pos[:, 0])
             size = np.linalg.norm(n, axis=1)
@@ -239,13 +303,14 @@ def track(path: str) -> tuple[bytes, bytes, dict]:
             if flags & HIDDEN:
                 continue
             m = p.material
-            t = tex.add(m.textures[0]) if m.textures else -1
-            look = tex.look.get(os.path.basename(m.textures[0].replace("\\", "/")).lower(), 0) if m.textures else 0
+            s = shaders.get(m.name.lower()) or shader.Surface(m.textures[0] if m.textures else "")
+            t = tex.add(s.picture, look=s.look) if s.picture else -1
+            look = tex.looks(t)
             if flags & DECAL:
                 look = texture.CLEAR
             b = (B_SKY if flags & SKY else 0) | (B_FOLLOW if flags & RELATIVE else 0) | \
-                (B_TWOSIDED if flags & (NO_CULLING | SKY) else 0) | (B_DECAL if flags & DECAL else 0)
-            col = p.col if m.textures else p.col * np.float32(m.diffuse[:3])
+                (B_TWOSIDED if flags & (NO_CULLING | SKY) or s.twosided else 0) | (B_DECAL if flags & DECAL else 0)
+            col = p.col if t >= 0 else p.col * np.float32(m.diffuse[:3])
             c = np.full(len(p.pos), 0xFFFFFFFF, np.uint32) if flags & SKY else _shade(p.norm, col, sun)
             rows = np.column_stack([p.pos, p.uv[:, 0], 1 - p.uv[:, 1], (c >> 16).astype(float), (c & 0xFFFF).astype(float)])
             tri = rows.reshape(-1, 3, 7)
@@ -273,8 +338,16 @@ def track(path: str) -> tuple[bytes, bytes, dict]:
             grid = line.places(edges, start)
     tri = np.concatenate(hits) if hits else np.zeros((0, 3, 3), "<f4")
     kind = np.concatenate(kinds) if kinds else np.zeros((0, 2), int)
-    hver, which = np.unique(np.round(tri.reshape(-1, 3), 3), axis=0, return_inverse=True)
-    if len(hver) > 65535 or len(tri) > 32767:
+    for reach in (0, 200, 120, 70, 40):                 # metres from the road; what is further away is only to be seen
+        if reach:
+            if not len(edges):
+                break
+            near = _near_road(tri, edges.mean(1), reach)
+            tri, kind = tri[near], kind[near]
+        hver, which = np.unique(np.round(tri.reshape(-1, 3), 3), axis=0, return_inverse=True)
+        if len(hver) <= 65535 and len(tri) <= 80000:
+            break
+    if len(hver) > 65535:
         raise ValueError("this track is too large for the console")
     htri = np.zeros(len(tri), np.dtype([("v", "<u2", 3), ("s", "u1", 2)]))
     htri["v"], htri["s"] = which.reshape(-1, 3), kind
@@ -287,7 +360,7 @@ def track(path: str) -> tuple[bytes, bytes, dict]:
                                 c.num("zoom_edge", 40), c.num("zoom_close", 50), c.num("zoom_far", 40), c.int("flags"))
     title = info.text("track.name", os.path.basename(path))
     boxes = np.array([np.min(low, 0), np.max(high, 0)], "<f4")
-    head = struct.pack("<48s48s10f", _text(title, 48), _text(info.text("track.creator"), 48), *special.nums("gfx.sky", 3, .8),
+    head = struct.pack("<48s48s10f", _text(title, 48), _text(info.text("track.creator"), 48), *_sky(special),
                        *sun, *special.nums("gfx.fog.color", 3, .5), special.num("gfx.fog.density", .002)) + boxes.tobytes() + \
         struct.pack("<i", int(ring))
     parts = [("INFO", head, 1)] + out.parts() + [
@@ -295,7 +368,10 @@ def track(path: str) -> tuple[bytes, bytes, dict]:
         ("TCAM", cams, len(cams) // 56), ("SURF", b"".join(struct.pack("<i2f", *s[1:]) for s in surfaces), len(surfaces)),
         ("HVER", hver.astype("<f4").tobytes(), len(hver)), ("HTRI", htri.tobytes(), len(htri)),
         ("HGRI", hgri, 1), ("HLIS", hlis.tobytes(), len(hlis)), ("PATH", way.tobytes(), len(way))]
-    return _pack(parts, tex), bytes(tex.data), {"name": title, "race": bool(ring and len(times) and len(way))}
+    pack = _pack(parts, tex)
+    if len(pack) > MEMORY:
+        raise ValueError("this track is too large for the console")
+    return pack, bytes(tex.data), {"name": title, "race": bool(ring and len(times) and len(way))}
 
 
 # -------------------------------------------------------------------- cars
@@ -331,12 +407,16 @@ def car(path: str, common: str) -> tuple[bytes, bytes, dict]:
         raise ValueError("this is not a car of Racer 0.5")
     body = info.text("body.model.file").lower()
     out, parts, drawn = Meshes(_car_form), [], {}
-    tex = Textures(f)
+    tex = Textures(f, room=CAR_ROOM)
+    shaders = shader.read(f.read("car.shd"))
     every = {m: dof.read(f.read(m)) for m in models}
+    wheels = {info.text(f"wheel{i}.model.file").lower() for i in range(8)}
     first = {}
     for p in every.get(body, []):                       # the picture that covers most of the body gets the most room
-        if p.material.textures:
-            first[p.material.textures[0].lower()] = first.get(p.material.textures[0].lower(), 0) + len(p.pos)
+        s = shaders.get(p.material.name.lower())
+        pic = s.picture if s else p.material.textures[0] if p.material.textures else ""
+        if pic:
+            first[pic.lower()] = first.get(pic.lower(), 0) + len(p.pos)
     if first:
         tex.limits[os.path.basename(max(first, key=first.get))] = 512
     for name in models:
@@ -346,17 +426,23 @@ def car(path: str, common: str) -> tuple[bytes, bytes, dict]:
             continue
         total = sum(len(p.pos) // 3 for p in some)
         box = np.array([np.min([p.pos.min(0) for p in some], 0), np.max([p.pos.max(0) for p in some], 0)], "<f4")
-        for level, share in enumerate((1, 1100 / total, 420 / total) if name == body else (1, 90 / total) if "wheel" in name else (1,)):
+        for level, share in enumerate((min(1, MOST / total), 1100 / total, 420 / total) if name == body else (min(1, 500 / total), 90 / total) if name in wheels
+                                      else (min(1, 900 / total),)):
             begin = len(out.batches)
             groups = {}
             for p in some:
                 m = p.material
-                pic = m.textures[0] if m.textures else ""
-                t = tex.add(pic) if pic else -1
-                clear = m.blend and (m.transparency or tex.look.get(os.path.basename(pic).lower()))
-                look = texture.CLEAR if clear else texture.SOLID
-                color = 0xFFFFFFFF if t >= 0 else _color(m.diffuse)
-                key = (t, look, B_SHINY if m.shiny else 0, color, _color(m.emission) & 0xFFFFFF)
+                s = shaders.get(m.name.lower())
+                pic = s.picture if s else m.textures[0] if m.textures else ""
+                t = tex.add(pic, look=s.look if s else None) if pic else -1
+                if s:
+                    look = tex.looks(t) if t >= 0 else s.look or texture.SOLID
+                    look = texture.CLEAR if look == texture.HOLES and s.look == texture.CLEAR else look
+                else:
+                    look = texture.CLEAR if m.blend and (m.transparency or tex.looks(t)) else texture.SOLID
+                bits = (B_SHINY if (s.shiny if s else m.shiny) else 0) | (B_TWOSIDED if s and s.twosided else 0)
+                color = 0xFFFFFFFF if t >= 0 else _color(m.diffuse, .45 if look == texture.CLEAR else 1)
+                key = (t, look, bits, color, _color(m.emission) & 0xFFFFFF)
                 rows = np.column_stack([p.pos, p.norm, p.uv[:, 0], 1 - p.uv[:, 1]])
                 groups.setdefault(key, []).append(rows)
             for (t, look, flags, color, glow), rows in groups.items():
@@ -370,23 +456,31 @@ def car(path: str, common: str) -> tuple[bytes, bytes, dict]:
     # a picture whose alpha is not used must not become see-through: Textures takes the format from the first use
     tex.usual = 256
     shadow = tex.add(info.text("car.shadow.texture") or "shadow.tga", look=texture.CLEAR, limit=128, clamp=True)
+    if shadow >= 0 and tex.todo[shadow][0][..., 3].min() > 250:         # without a mask: the darker, the more shadow
+        px = tex.todo[shadow][0].copy()
+        px[..., 3] = 255 - px[..., :3].mean(2).astype(np.uint8)
+        px[..., :3] = 0
+        tex.todo[shadow][:2] = px, texture.CLEAR
     images = Folder(common)
     env = tex.add("env0.bmp", images.read("env0.bmp"), texture.SOLID, 128)
     gauges = b""
     views = f.ini("views.ini").at("views") or ini.Ini()
-    for v, view in enumerate(views.values()):
-        for e in (view.values() if isinstance(view, ini.Ini) and v == 0 else ()):
-            if not isinstance(e, ini.Ini) or not e.text("image") or e.int("is3d"):
+    views = [[e for e in v.values() if isinstance(e, ini.Ini) and e.text("image")] for v in views.values() if isinstance(v, ini.Ini)]
+    solid = next((v for v in views if any(e.int("is3d") for e in v)), [])
+    for inside, view in enumerate((views[0] if views else [], solid)):
+        for e in view:
+            if bool(e.int("is3d")) != bool(inside) or e.text("type") not in ("static", "angular"):
                 continue
-            what = {"rpm": 1, "velocity": 2}.get(e.text("var"), -1) if e.text("type") == "angular" else 0
-            n = tex.add(e.text("image"), look=texture.CLEAR, limit=128, clamp=True) if what >= 0 else -1
+            what = {"rpm": 1, "velocity": 2, "velocity_wc": 2}.get(e.text("var"), -1) if e.text("type") == "angular" else 0
+            n = tex.add(e.text("image"), look=texture.CLEAR, limit=64 if inside and what else 128, clamp=True) if what >= 0 else -1
             if n >= 0:
-                gauges += struct.pack("<10f3i", *(e.num(k) for k in ("x", "y", "width", "height", "pivot_x", "pivot_y", "min_value",
-                                                                    "max_value", "min_angle", "max_angle")), what, n, v)
+                gauges += struct.pack("<10f3i2f", *(e.num(k) for k in ("x", "y", "width", "height", "pivot_x", "pivot_y", "min_value",
+                                                                    "max_value", "min_angle", "max_angle")), what, n, inside,
+                                      e.num("z"), np.radians(e.num("xa")))
     name = info.text("car.name", os.path.basename(path))
     head = struct.pack("<48s48s2f2i", _text(name, 48), _text(info.text("car.credits"), 48), info.num("car.shadow.width", 1.7),
                        info.num("car.shadow.length", 3.8), shadow, env)
-    parts = [("INFO", head, 1)] + out.parts() + [("PART", b"".join(parts), len(parts)), ("GAUG", gauges, len(gauges) // 52)]
+    parts = [("INFO", head, 1)] + out.parts() + [("PART", b"".join(parts), len(parts)), ("GAUG", gauges, len(gauges) // 60)]
     return _pack(parts, tex), bytes(tex.data), {"name": name}
 
 
@@ -428,7 +522,8 @@ def sound(data: bytes, rate=22050, most=65000) -> bytes:
     with wave.open(io.BytesIO(data)) as w:
         n, wide, channels, now = w.getnframes(), w.getsampwidth(), w.getnchannels(), w.getframerate()
         raw = w.readframes(n)
-    a = (np.frombuffer(raw, np.uint8).astype(np.float32) - 128) * 256 if wide == 1 else np.frombuffer(raw, "<i2").astype(np.float32)
+    a = (np.frombuffer(raw, np.uint8).astype(np.float32) - 128) * 256 if wide == 1 else \
+        np.frombuffer(raw, np.uint8)[:len(raw) // wide * wide].reshape(-1, wide)[:, -2:].copy().view("<i2")[:, 0].astype(np.float32)
     a = a[:len(a) // channels * channels].reshape(-1, channels).mean(1)
     rate = min(rate, now)
     if len(a) * rate / now > most:

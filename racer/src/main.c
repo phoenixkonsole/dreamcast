@@ -204,6 +204,11 @@ static void draw_part(const Racer *r,int part,int level,const float *place,float
 typedef struct { int body,steer,wheel[4],brakes,inside; float wheel_place[3],tilt,eye[3],eye_down,fov,shadow[2]; int shadow_tex; } Parts;
 static Parts parts[SIM_CARS];
 
+static int has_word(const char *s,const char *w)
+{
+  for(;*s;s++)if(!strncasecmp(s,w,strlen(w)))return 1;
+  return 0;
+}
 static void find_parts(int n,const Model *m)
 {
   Parts *p=parts+n; int i; char key[40],s[8];
@@ -218,15 +223,23 @@ static void find_parts(int n,const Model *m)
   p->wheel_place[0]=sim_number(n,"steer.x"); p->wheel_place[1]=sim_number(n,"steer.y"); p->wheel_place[2]=sim_number(n,"steer.z");
   p->tilt=sim_number(n,"steer.xa")*PI/180;
   p->eye[0]=p->wheel_place[0]; p->eye[1]=p->wheel_place[1]+.22f; p->eye[2]=p->wheel_place[2]-.46f; p->eye_down=.1f; p->fov=65;
-  for(i=0;i<10;i++)
-  { // the camera of the driver
-    sprintf(key,"camera%d.model",i);
-    if(sim_text(n,key,s,sizeof s)&&s[0]=='1')
+  for(i=0;i<20;i++)
+  { // the camera of the driver: first the one that says so, then by its name
+    int k=i%10,yes; char name[32]="";
+    sprintf(key,"camera%d.model",k);
+    yes=sim_text(n,key,s,sizeof s)&&s[0]=='1';
+    if(i>=10)
     {
-      static const char *k[]={ "camera%d.offset.x","camera%d.offset.y","camera%d.offset.z","camera%d.angle.x","camera%d.fov" };
+      sprintf(key,"camera%d.name",k); sim_text(n,key,name,sizeof name);
+      yes=has_word(name,"driver")||has_word(name,"inside")||has_word(name,"cockpit");
+    }
+    if(yes)
+    {
+      static const char *part[]={ "camera%d.offset.x","camera%d.offset.y","camera%d.offset.z","camera%d.angle.x","camera%d.fov" };
       float v[5]; int q;
-      for(q=0;q<5;q++){ sprintf(key,k[q],i); v[q]=sim_number(n,key); }
-      p->eye[0]=v[0]; p->eye[1]=-v[1]; p->eye[2]=v[2]; p->eye_down=v[3]*PI/180;
+      for(q=0;q<5;q++){ sprintf(key,part[q],k); v[q]=sim_number(n,key); }
+      // version 0.5 counted down from the car, later ones up; nobody sits below its middle
+      p->eye[0]=v[0]; p->eye[1]=fabsf(v[1]); p->eye[2]=v[2]; p->eye_down=v[3]*PI/180;
       if(v[4]>20)p->fov=v[4];
       break;
     }
@@ -386,30 +399,61 @@ static int camera(int n,int which,View *v,float dt)
 }
 
 // ---------------------------------------------------- what is on the glass
-static void needle(const Pictures *p,const Gauge *g,float value,float x,float y,float k)
+static float angle_of(const Gauge *g,const SimCar *c)
 {
-  float t=(value-g->from)/(g->to-g->from),a;
-  float s,c;
+  float t=((g->what==GAUGE_RPM?c->rpm:fabsf(c->speed))-g->from)/(g->to-g->from);
   t=t<0?0:t>1?1:t;
-  a=(g->angle_from+t*(g->angle_to-g->angle_from))*PI/180;
+  return (g->angle_from+t*(g->angle_to-g->angle_from))*PI/180;
+}
+static void needle(const Pictures *p,const Gauge *g,float a,float x,float y,float k)
+{
+  float s,c;
   s=sinf(a); c=cosf(a);
   // turned round the pivot; up on the glass is less y
   gfx_flat(p,g->tex,x+(-g->px*c+g->py*s)*k,y+(g->px*s+g->py*c)*k,g->w*k*1.3f,g->h*k,a,WHITE,40);
 }
-static void gauges(int n,const Window *w,float k)
+static void dashboard(int n)
+{ // dials and needles in the car, as the original drew them
+  const Model *m=models+racers[n].kind; const SimCar *c=sim_car(n); int count,i,k,j;
+  const Gauge *g=pack_part(m->pic.pack,TAG('G','A','U','G'),&count);
+  for(i=0;i<count;i++,g++)
+  {
+    float a=g->what?-angle_of(g,c):0,s=sinf(a),o=cosf(a),ts=sinf(g->tilt),tc=cosf(g->tilt); Corner q[4];
+    if(!g->inside)continue;
+    for(k=0;k<4;k++)
+    {
+      float x=(k&2?-.5f:.5f)*g->w-g->px,y=(k&1?.5f:-.5f)*g->h-g->py,l[3],u;
+      u=g->px+x*o-y*s; y=g->py+x*s+y*o; x=u;
+      l[0]=g->x+x; l[1]=g->y+y*tc; l[2]=g->z+y*ts;
+      for(j=0;j<3;j++)q[k].p[j]=c->m[12+j]+c->m[j]*l[0]+c->m[4+j]*l[1]+c->m[8+j]*l[2];
+      q[k].u=k&2?1:0; q[k].v=k&1?0:1; q[k].color=WHITE;
+    }
+    gfx_quad(&m->pic,g->tex,q,1.002f+.001f*i);
+  }
+}
+static void gauges(int n,const Window *w,float k,int inside)
 {
   const Model *m=models+racers[n].kind; const SimCar *c=sim_car(n); int count,i; char s[16];
   const Gauge *g=pack_part(m->pic.pack,TAG('G','A','U','G'),&count);
   float rx=0,ry=0;
+  for(i=0;inside&&i<count;i++)
+    if(g[i].inside)
+    { // it is in the dashboard; does the driver see it?
+      const Parts *p=parts+n; float far=g[i].z-p->eye[2],down=p->eye[1]-g[i].y;
+      if(far>.1f&&atan2f(down,far)-p->eye_down<p->fov*.36f*PI/180)count=0;
+    }
   for(i=0;i<count;i++)
   {
-    float x,y;
-    if(g[i].what==GAUGE_STILL&&g[i].w<140)continue;     // the name plate
+    float x,y; int side,q;
+    if(g[i].y>300||g[i].inside)continue;                // the name plate
     x=g[i].x+(g[i].what?g[i].px:0); y=g[i].y+(g[i].what?g[i].py:0);
-    // all of them sit in the corners on the right and left
-    x=x<400?w->x+x*k:w->x+w->w-(800-x)*k; y=w->y+w->h-y*k;
+    // all of them sit in the corners on the right and left, a needle where its dial is
+    side=g[i].x<400;
+    for(q=0;q<count;q++)
+      if(g[q].what==GAUGE_STILL&&!g[q].inside&&fabsf(g[q].x-g[i].x)<g[q].w*.5f&&fabsf(g[q].y-g[i].y)<g[q].h*.5f)side=g[q].x<400;
+    x=side?w->x+x*k:w->x+w->w-(800-x)*k; y=w->y+w->h-y*k;
     if(g[i].what==GAUGE_STILL)gfx_flat(&m->pic,g[i].tex,x,y,g[i].w*k,g[i].h*k,0,0xE8FFFFFF,30);
-    else needle(&m->pic,g+i,g[i].what==GAUGE_RPM?c->rpm:fabsf(c->speed),x,y,k);
+    else needle(&m->pic,g+i,angle_of(g+i,c),x,y,k);
     if(g[i].what==GAUGE_RPM){ rx=x; ry=y; }
   }
   if(!rx)
@@ -457,8 +501,7 @@ static void glass(int n,const Window *w,int cam)
 {
   const SimCar *c=sim_car(n); const Racer *r=racers+n; char s[48],t[16]; float k=people>1?.62f:.8f,x=w->x+w->w-14,y=w->y+(people>1?4:12);
   int now=c->lap>=0?sim_time()-c->lap_start:0,*best=best_of(info->name);
-  (void)cam;
-  gauges(n,w,k);
+  gauges(n,w,k,cam==CAM_INSIDE);
   if(info->closed)
   {
     if(mode!=MODE_TIME)
@@ -671,6 +714,7 @@ static void race_frame(int ms,int tv)
         for(k=0;k<racer_count;k++)if(k!=i||inside[i]!=2)draw_shadow(k);
       }
       for(k=0;k<racer_count;k++)if(k!=i||inside[i]!=2)draw_car(k,k==i&&inside[i]==1,list);
+      if(list==LIST_CLEAR&&inside[i]==1)dashboard(i);
       if(list==LIST_CLEAR){ draw_smoke(v+i); if(!tv)glass(i,w,saved.camera[i]); }
     }
     if(list==LIST_CLEAR)

@@ -27,6 +27,7 @@ typedef struct
   int surface[SIM_WHEELS],touches;
   float steer;                          // angle of the steering wheel
   float rpm,max_rpm,speed,skid;         // speed in m/s
+  float lock;                           // the lowest slip of a wheel, -1 = it stands while the car moves
   float slip;                           // of the wheels that are driven, 0 = they roll
   int gear,stalled;                     // 0 neutral, 1 reverse, 2 first
   int shifts,scratches,starts,hits;     // go up each time

@@ -25,7 +25,8 @@ CHANGES = [("src/libs/d3/itriobbf.cpp", b"sign0##side", b"sign0 side"), ("src/li
 
 def fetch(what: str, folder: str, progress=lambda done, total: None):
     url, size, want = FILES[what]
-    with urllib.request.urlopen(url, timeout=60) as r:
+    # the server turns away the name Python gives itself
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "racer-dc"}), timeout=60) as r:
         data = bytearray()
         while part := r.read(1 << 16):
             data += part

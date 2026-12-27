@@ -8,7 +8,7 @@
 static const float *hver;
 static const HitTri *htri;
 static const HitGrid *grid;
-static const uint16_t *hlist;
+static const uint32_t *hlist;
 static const Line *road;
 static int roads,surfaces;
 static RSurfaceType types[32];
@@ -19,7 +19,7 @@ void world_open(const Pack *p)
   hver=(const float *)pack_part(p,TAG('H','V','E','R'),0);
   htri=(const HitTri *)pack_part(p,TAG('H','T','R','I'),0);
   grid=(const HitGrid *)pack_part(p,TAG('H','G','R','I'),0);
-  hlist=(const uint16_t *)pack_part(p,TAG('H','L','I','S'),0);
+  hlist=(const uint32_t *)pack_part(p,TAG('H','L','I','S'),0);
   road=(const Line *)pack_part(p,TAG('S','P','L','I'),&roads);
   const Surface *s=(const Surface *)pack_part(p,TAG('S','U','R','F'),&n);
   surfaces=n<32?n:32;

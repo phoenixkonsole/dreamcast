@@ -18,6 +18,7 @@ class Ini(dict):
 
     def text(self, path, default=""):
         v = self.at(path)
+        v = v.get("=") if isinstance(v, Ini) else v
         return v if isinstance(v, str) else default
 
     def num(self, path, default=0.0):
@@ -49,20 +50,22 @@ def _copy(tree):
 def parse(data: bytes) -> Ini:
     root = Ini()
     stack, last = [root], None
+    own = {}                                            # names a group has set itself: the first one counts
     for line in data.decode("latin-1").replace("\t", " ").splitlines():
         line = line.split(";", 1)[0].strip()
         if not line:
             continue
+        if line != "{" and line.endswith("{") and "=" not in line:
+            last, line = line[:-1].strip(), "{"
         if line == "{":
             group = Ini()
             if last is not None:
                 name, _, base = last.partition("~")
                 old = stack[-1].get(name)
-                if base:
-                    source = next((s[base] for s in reversed(stack) if isinstance(s.get(base), Ini)), None)
-                    group = _copy(source) if source is not None else group
-                elif isinstance(old, Ini):
+                if isinstance(old, Ini):                # also one that is based on another, see below
                     group = old
+                elif old:
+                    group["="] = old                    # a value and a group in one
                 stack[-1][name] = group
             stack.append(group)
             last = None
@@ -74,5 +77,27 @@ def parse(data: bytes) -> Ini:
             name, eq, value = line.partition("=")
             last = name.strip()
             if eq:
-                stack[-1][last] = value.strip()
+                mine = own.setdefault(id(stack[-1]), set())
+                if last not in mine:
+                    stack[-1][last] = value.strip()
+                    mine.add(last)
+            elif "~" in last:
+                name, _, base = (w.strip() for w in last.partition("~"))
+                source = next((s.at(base) for s in reversed(stack) if isinstance(s.at(base), Ini)), None)
+                if source is not None:
+                    stack[-1][name] = _copy(source)
     return root
+
+
+def write(tree: Ini, depth=0) -> str:
+    """The way the program of version 0.5 can read it: it stumbles over tabs, over comments behind names
+    and over what later versions allow."""
+    out, gap = [], " " * depth
+    for name, v in tree.items():
+        if name == "=":
+            continue
+        if isinstance(v, Ini):
+            out.append(f"{gap}{name}{'=' + v['='] if '=' in v else ''}\n{gap}{{\n{write(v, depth + 1)}{gap}}}\n")
+        else:
+            out.append(f"{gap}{name}={v}\n")
+    return "".join(out)
