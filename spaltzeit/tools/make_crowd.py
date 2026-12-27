@@ -26,8 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 WAR, LAND = sys.argv[3:] == ["5"], sys.argv[3:] == ["6"]
 SMALL = sys.argv[3:] == ["7"]
 CITY = sys.argv[3:] == ["8"]                                # Leute, Diener und Garde der Neonstadt, Felder siehe drawCrowd in neon.inc
-RING = sys.argv[3:] == ["9"]
-K, N, WIDE = 4, 64, 1.9 if SMALL else 2.7 if WAR else 2.4 if LAND or CITY or RING else 2.35                                   # Überabtastung, Feld, Meter je Feld
+RING = sys.argv[3:] in (["9"], ["9n"])
+NEAR = sys.argv[3:] == ["9n"]                               # doppelt so scharf, für die eigene Linie gleich vor dem Spieler
+K, N, WIDE = 4, 128 if NEAR else 64, 1.9 if SMALL else 2.7 if WAR else 2.4 if LAND or CITY or RING else 2.35                                   # Überabtastung, Feld, Meter je Feld
 POSES = ["1,0,0,0,0,0,5,0", "1,0,0,0,0,0,5,.33", "1,0,0,0,0,0,5,.66", "1,0,0,0,0,0,0,0", "1,1,0,{c},0,0,0,0", "1,0,.62,{c},0,0,0,0", "1,0,.36,{c},0,0,0,0", "1,0,0,0,1,0,0,0"]
 ARMIES = (("b", ("b1", "b0", "b1")), ("r", ("r0", "r0", "r0")))
 if WAR:
@@ -62,6 +63,10 @@ if RING:                                                    # fünf Gestalten wi
     for angle in (35, 90, 150):
         tall += [f"hund,{angle},0,0,0,0,0,0,7,.05,0,6", f"hund,{angle},0,0,0,0,0,0,7,.55,0,6"]
     tall.append("hund,80,0,0,0,0,0,0,0,0,1,6")
+if NEAR:                                                    # Garde und Rand: je drei Blickwinkel zu Anschlag und Schritt, dann Bürger beim Gehen
+    tall = []
+    scenes = [q for look in ("s2", "s3") for angle in (35, 90, 150) for q in (f"{look},{angle},1,0,0,0,0,0,0,0,0,6", f"{look},{angle},0,0,0,0,0,0,4.6,.08,0,6")]
+    scenes += [f"{look},{angle},0,0,0,0,0,0,1.5,.08,0,6" for look in ("c0", "c1") for angle in (35, 150)]
 for army, looks in ARMIES:
     for angle, look in zip((35, 90, 150), looks):
         for k, p in enumerate(POSES):
@@ -102,8 +107,8 @@ for k in range(len(a)):
     c, al = np.clip(color[k] * (1.3 if WAR else 1.18 if LAND or SMALL or CITY or RING else 1.12), 0, 255), cover[k][..., 0]
     edge = c[al > .3].mean(0)
     c[al < .05] = edge                                     # Farbe am Rand, damit nichts dunkel ausfranst
-    y, x = k // 8 * N, k % 8 * N
+    y, x = k // (512 // N) * N, k % (512 // N) * N
     sheet[y:y + N, x:x + N, :3] = c
     sheet[y:y + N, x:x + N, 3] = np.where(al > (.27 if WAR or LAND or SMALL or CITY or RING else .34), 255, 0)
-Image.fromarray(sheet, "RGBA").save(OUT / ("crowd9.png" if RING else "crowd8.png" if CITY else "crowd7.png" if SMALL else "crowd6.png" if LAND else "crowd5.png" if WAR else "crowd.png"))
+Image.fromarray(sheet, "RGBA").save(OUT / ("crowd9n.png" if NEAR else "crowd9.png" if RING else "crowd8.png" if CITY else "crowd7.png" if SMALL else "crowd6.png" if LAND else "crowd5.png" if WAR else "crowd.png"))
 print(f"Fußvolk: {len(a)} Bilder")

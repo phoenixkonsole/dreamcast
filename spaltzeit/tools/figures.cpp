@@ -191,6 +191,7 @@ int main(int argc, char **argv) {
         m.active = true; m.who = ENEMY; m.pos = at;
         m.ready = v[1]; m.draw = v[2]; m.swing = v[3]; m.cut = uint8_t(v[4]); m.guard = v[5]; m.stun = v[6]; m.speed = v[7]; m.phase = v[8]; m.fall = v[9];
         closest = v[10] < 4 ? &m : nullptr;
+        ease = v[10] < 7 && ringed ? 3 : 1;                    // Vorlage für die Bilder ist die feine Stufe
         const std::string n = kind;
         if (n == "bein" || n == "arm") drawLimb(at + Vec{0, 0, .6f}, {0, 1, 0}, {0, 0, 1}, n == "arm", 1);
         else if (n == "hund") {

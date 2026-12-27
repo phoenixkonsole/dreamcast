@@ -20,7 +20,7 @@ Air ringAir(const Game &g) {
 }
 
 void setMood9(const Game &g) {
-    const float d = steps9(g.gloom, 16), b = steps9(g.blaze, 16), pit = g.arc == ring::ARENA ? .62f : 1;
+    const float d = steps9(g.gloom, 16), b = steps9(g.blaze, 16), pit = g.arc == ring::ARENA ? .95f : 1;
     warm8 = 0;
     moody = d > 0 || b > 0;
     moodAll = uint32_t(256 * mix(mix(1, .56f, d), .60f, b) * pit);
@@ -60,24 +60,25 @@ ALONE void drawRingSky(const Game &g) {
     // Sterne, sobald die Sonne weg ist
     if (d > .3f) for (int k = 0; k < 70; ++k) {
         const Vec s = dirOf(k * 2.39996f, .16f + 1.3f * (k * 37 % 70) / 70.f);
-        if (dot(s, view.f) > .5f) sprite(M_GLOW, s, 620, 2 + (k % 3), uint32_t((d - .3f) * (1 - .6f * b) * (150 + 60 * sinf(t * 2 + k))) << 24 | 0xd0d8ff);
+        if (dot(s, view.f) > .5f) sprite(M_GLOW, s, 500, 2 + (k % 3), uint32_t((d - .3f) * (1 - .6f * b) * (150 + 60 * sinf(t * 2 + k))) << 24 | 0xd0d8ff);
     }
     // Der Ring selbst: ein Band, das vor uns aufsteigt, über den Zenit geht und hinter uns herabkommt
-    constexpr int ARC = 12;
+    constexpr int ARC = 16;
     for (int part = 0; part < 4; ++part) for (int night = 0; night < 2; ++night) {
         Point p[2 * ARC / 2 + 2];
         int n = 0;
         float most = -1;
         for (int k = 0; k <= ARC / 2; ++k) {
-            const float e = .03f + (PI - .06f) * (part * ARC / 2 + k) / (2.f * ARC), up = sinf(e);
+            const int q = part * ARC / 2 + k, from = q <= ARC ? q : 2 * ARC - q;
+            const float rise0 = .02f + (PI / 2 - .02f) * powf(from / float(ARC), 1.5f), e = q <= ARC ? rise0 : PI - rise0, up = sinf(e);
             const Vec c{0, cosf(e), up};
             most = fmaxf(most, dot(c, view.f));
-            const float w = .05f + .40f * powf(1 - up, 1.6f), rise = clamp((up - .03f) * 4, 0, 1), shade = clamp(.5f + 1.4f * sinf(e * 1.7f - .5f), .12f, 1);
+            const float w = .062f / (up + .13f), rise = clamp((up - .02f) * 5, 0, 1), shade = clamp(.5f + 1.4f * sinf(e * 1.7f - .5f), .12f, 1);     // je näher, desto breiter
             const float glow = night ? (.35f + .65f * d) * (1.15f - shade * noon) : shade * noon * .85f;
             const uint32_t a = uint32_t(clamp(glow * rise * (1 - .4f * b), 0, 1) * 255) << 24 | (night ? 0xffe8c0 : 0xffd0b8);
-            const float u = e * 1.45f, v0 = night ? .254f : .004f;
-            p[n++] = {project(view.o + (c - Vec{w, 0, 0}) * 610), u, v0, a};
-            p[n++] = {project(view.o + (c + Vec{w, 0, 0}) * 610), u, v0 + .242f, a};
+            const float u = e * 1.8f, v0 = night ? .254f : .004f;
+            p[n++] = {project(view.o + (c - Vec{w, 0, 0}) * 490), u, v0, a};
+            p[n++] = {project(view.o + (c + Vec{w, 0, 0}) * 490), u, v0 + .242f, a};
         }
         if (most > .2f) emit(M_NEON, p, n);
     }
@@ -90,12 +91,12 @@ ALONE void drawRingSky(const Game &g) {
             Point p[34];
             for (int k = 0; k <= 16; ++k) for (int e = 0; e < 2; ++e) {
                 const float a = k * (2 * PI / 16);
-                p[k * 2 + e] = {project(view.o + (RED_SUN + (r * cosf(a) + u * sinf(a)) * WIDE[q + 1 - e]) * 600), 0, 0, tone[q + 1 - e]};
+                p[k * 2 + e] = {project(view.o + (RED_SUN + (r * cosf(a) + u * sinf(a)) * WIDE[q + 1 - e]) * 480), 0, 0, tone[q + 1 - e]};
             }
             emit(M_SKY, p, 34);
         }
-        sprite(M_GLOW, RED_SUN, 590, 300, uint32_t(110 * noon) << 24 | 0xff7038);
-        sprite(M_GLOW, RED_SUN, 590, 140, uint32_t(120 * noon + 60) << 24 | 0xffa060);
+        sprite(M_GLOW, RED_SUN, 400, 204, uint32_t(110 * noon) << 24 | 0xff7038);
+        sprite(M_GLOW, RED_SUN, 400, 96, uint32_t(120 * noon + 60) << 24 | 0xffa060);
     }
     // Ferne Türme auf dem Ring; vorgezogen, damit der Dunst sie nicht ganz schluckt
     if (g.arc != ring::ARENA) for (int q = 0; q < 30; ++q) {
@@ -166,7 +167,7 @@ ALONE void drawRing(const Game &g) {
         for (int k = 0; k < 4; ++k) {
             const float a = k * 1.5708f + .4f;
             const Vec o = PIT + Vec{cosf(a) * 20, sinf(a) * 20, 14}, to = PIT + Vec{2 * sinf(g.time * .7f + k), 2 * cosf(g.time * .6f + k), SOIL};
-            segment(M_BEAM, o, to, 2.6f, 0x9070ffc0, 0x1870ffc0);
+            segment(M_BEAM, o, to, 2.6f, 0xb070ffc0, 0x0070ffc0);
             billboard(M_GLOW, o, 3, 0xffb0ffe0);
         }
         return;
@@ -211,7 +212,7 @@ ALONE void drawRing(const Game &g) {
         const Vec from = view.o + Vec{0, -.35f, -.55f};
         auto chain = [&](Vec a, Vec b) {
             Vec was = a;
-            for (int k = 1; k < 9; ++k) { const float t = k / 8.f; const Vec p = mix(a, b, t) - Vec{0, 0, .35f * sinf(t * PI)}; segment(M_PLAIN, was, p, k & 1 ? .022f : .013f, 0xff48464c, 0xff6a6870); was = p; }
+            for (int k = 1; k < 9; ++k) { const float t = k / 8.f; const Vec p = mix(a, b, t) - Vec{0, 0, .35f * sinf(t * PI)}; segment(M_PLAIN, was, p, k & 1 ? .011f : .006f, 0xff48464c, 0xff6a6870); was = p; }
         };
         const Extra *ahead = nullptr;
         for (int k = 0; k < 52; ++k) { const Extra &e = g.extra[k]; if (!e.active) continue; const float d = view.o.y - e.pos.y; if (d > .8f && d < 4 && fabsf(e.pos.x - view.o.x) < 1.4f && (!ahead || e.pos.y > ahead->pos.y)) ahead = &e; }
@@ -232,7 +233,7 @@ void pick9(const Game &g, int most) {
         if (!e.active) continue;
         const auto kind = g.soul[k].kind;
         const bool huge = kind == ring::Unit::SHEPHERD;
-        const float dx = e.pos.x - view.o.x, dy = e.pos.y - view.o.y, d2 = dx * dx + dy * dy, near = huge ? 70 : (kind == ring::Unit::BEAST ? 16 : kind == ring::Unit::WARDEN ? 15 : 11) * ease;
+        const float dx = e.pos.x - view.o.x, dy = e.pos.y - view.o.y, d2 = dx * dx + dy * dy, near = huge ? 70 : fmaxf((kind == ring::Unit::BEAST ? 16 : kind == ring::Unit::WARDEN ? 15 : 11) * ease, 5);
         if (d2 > near * near || !visible(e.pos + Vec{0, 0, 1}, huge ? 2.2f : 1.3f)) continue;
         const float d = (sqrtf(d2) + (e.fall > 1 ? 5 : 0)) * (huge ? .2f : kind == ring::Unit::BEAST ? .7f : 1);
         int at = stood < most ? stood++ : most;
@@ -305,6 +306,24 @@ void image9(Vec at, int cell, bool flip, uint32_t c, const Vec &side) {
     strip(M_CROWD, q, 4);
 }
 
+// Dasselbe doppelt so scharf aus art/crowd9n.png, solange es für die Haltung ein Feld gibt
+bool sharp9(Vec at, ring::Unit::Kind kind, float rel, bool walks, uint32_t c, const Vec &side) {
+    if (kind > ring::Unit::RIM) return false;
+    const float a = fabsf(rel);
+    const int face = a < 1.08f ? 0 : a < 2.1f ? 1 : 2;
+    int cell;
+    if (kind >= ring::Unit::WARD) cell = (kind == ring::Unit::RIM) * 6 + face * 2 + walks;
+    else if (walks && face != 1) cell = 12 + kind * 2 + (face == 2);
+    else return false;
+    float u = (cell & 3) * .25f + .002f, w = u + .246f;
+    const float v = (cell >> 2) * .25f + .002f;
+    if (rel < 0) { const float o = u; u = w; w = o; }
+    const Vec o = at - Vec{0, 0, .12f}, up{0, 0, 2.4f};
+    const Corner q[4] = {{o - side, u, v + .246f, c}, {o - side + up, u, v, c}, {o + side, w, v + .246f, c}, {o + side + up, w, v, c}};
+    strip(M_FIR, q, 4);
+    return true;
+}
+
 ALONE void drawCrowd9(const Game &g) {
     using ring::Unit;
     loadMatrix(view);
@@ -324,7 +343,7 @@ ALONE void drawCrowd9(const Game &g) {
         if (!alien && !u.armed()) s = dyed(s, DYES[k * 5 % 7]);
         const uint32_t c = 0xff000000 | warmed(s, glowAt(e.pos.x, e.pos.y) * .6f);
         const float hop = e.mode == 5 && g.arc == ring::ARENA ? .16f * fmaxf(sinf(g.time * 5 + k * 1.7f), 0) : 0;      // die Ränge toben
-        image9(e.pos + Vec{0, 0, hop}, cell9(u.kind, rel, e.phase, e.speed > .3f, lying), rel < 0 && !lying, c, side);
+        if (d > 12 || lying || !sharp9(e.pos, u.kind, rel, e.speed > .3f, c, side)) image9(e.pos + Vec{0, 0, hop}, cell9(u.kind, rel, e.phase, e.speed > .3f, lying), rel < 0 && !lying, c, side);
         if (deep && alien && u.kind != Unit::SHEPHERD && !lying && d > 14 && e.speed > .3f && k * 37 % 100 < ease * 110) for (int n = 1; n < 4; ++n) {      // dahinter kommen noch mehr
             const Vec o{e.pos.x + 1.3f * sinf(k * 1.7f + n), e.pos.y - 15.f * n + 1.6f * sinf(k * 2.3f), e.pos.z};
             if (o.y < 66 || !g.walkable(o) || !visible(o + Vec{0, 0, 1}, 1.4f)) continue;

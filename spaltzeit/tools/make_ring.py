@@ -289,7 +289,7 @@ def sky_sheet():
     yy, xx = np.mgrid[0:256, 0:256]                           # Schutzfeld: Waben
     d1 = np.minimum.reduce([np.hypot((xx - a0) % 64 - 32, ((yy - b0) % 110 - 55)) for a0, b0 in ((0, 0), (32, 55))])
     im[512:768, 512:768] = (smooth(20, 31, d1) * .8 + .12)[..., None]
-    A.texture("ringsky", rgb(im), 0, vq=True)
+    A.texture("ringsky", rgb(im).resize((512, 512), Image.LANCZOS), 0, vq=True)      # mehr zeigt der Bildschirm nicht
 
 
 def things():
@@ -875,6 +875,7 @@ def main():
     things()
     if (A.ART / "crowd9.png").exists():
         A.texture("crowd9", Image.open(A.ART / "crowd9.png").convert("RGBA"), 1, vq=True)
+        A.texture("near9", Image.open(A.ART / "crowd9n.png").convert("RGBA"), 1, vq=True)
     sounds()
     lots()
     furniture()

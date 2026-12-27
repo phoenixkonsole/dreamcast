@@ -561,15 +561,15 @@ B_FORE = [(.72, .20, -.02), (.58, .21, -.42), (.98, .22, -.63), (1.10, .22, -.74
 MODELS.update({
     # die Wache des Rats
     "ward": dict(
-        spread=True, file="b7bba7ed", turn=270, scale=.94, shift=(0, 0, -1.432), unit=1, origin=(0, 0, 0), size=512, drop=["Object_88="], rest=True, teeth={},
-        levels=(2000, 900, 380, 130), keep=(4,), voxel=.013, gain=1.6, saturation=.75, lift=(.04, .04, .05),
+        fuse=True, spread=True, file="b7bba7ed", turn=270, scale=.94, shift=(0, 0, -1.432), unit=1, origin=(0, 0, 0), size=512, drop=["Object_88="], rest=True, teeth={},
+        levels=(2000, 900, 380, 150), keep=(4,), voxel=.013, gain=1.6, saturation=.75, lift=(.04, .04, .05),
         bones=person([(0, 0, .98), (0, 0, 1.08), (0, 0, 1.22), (-.01, 0, 1.51), (0, 0, 1.60), (.02, 0, 1.85)],
                      [(-.01, .17, 1.45), (-.01, .43, 1.45), (.0, .68, 1.45), (0, .84, 1.445)],
                      [(0, .09, .92), (-.02, .10, .55), (0, .10, .13), (.16, .10, .02)]), mouth=None),
     # die Leute vom Rand; der Kopf der Vorlage bleibt weg, das Visier ist dunkel
     "ranger": dict(
-        spread=True, file="da7b5c14", turn=270, tip=(0, 2, 1), scale=1, unit=1, origin=(0, 0, 0), size=512, drop=["Object_9="], rest=True, teeth={},
-        levels=(2000, 900, 380, 130), keep=(4,), voxel=.013, gain=1.5, saturation=1.15, lift=(.03, .03, .04), paint={"Glass": ((.10, .13, .18), 0)},
+        fuse=True, spread=True, file="da7b5c14", turn=270, tip=(0, 2, 1), scale=1, unit=1, origin=(0, 0, 0), size=512, drop=["Object_9="], rest=True, teeth={},
+        levels=(2000, 900, 380, 150), keep=(4,), voxel=.013, gain=1.5, saturation=1.15, lift=(.03, .03, .04), paint={"Glass": ((.10, .13, .18), 0)},
         bones=person([(-.02, 0, .96), (-.02, 0, 1.06), (-.02, 0, 1.22), (-.04, 0, 1.48), (-.02, 0, 1.58), (.02, 0, 1.83)],
                      [(-.10, .22, 1.45), (-.07, .40, 1.26), (.02, .57, 1.12), (.06, .67, .97)],
                      [(0, .11, .92), (-.01, .15, .55), (-.07, .17, .12), (.08, .18, .02)]), mouth=None),
@@ -582,7 +582,7 @@ MODELS.update({
                      [(.05, .30, 1.72), (.36, .54, 1.02), (.05, .46, .32), (.28, .50, .07)]), mouth=None),
     # sechs Glieder: auf vieren läuft es, die beiden Fangarme trägt die Brust
     "stalker": dict(
-        spread=True, file="5ee8df27", turn=270, scale=.0016, unit=1.02, origin=(0, 0, -.755), size=512, drop=[], teeth={}, levels=(1900, 850, 340, 120), keep=(5,), voxel=.02, gain=2.4, saturation=1.3, lift=(.05, .04, .07),
+        fuse=True, spread=True, file="5ee8df27", turn=270, scale=.0016, unit=1.02, origin=(0, 0, -.755), size=512, drop=[], teeth={}, levels=(1900, 850, 340, 120), keep=(5,), voxel=.02, gain=2.4, saturation=1.3, lift=(.05, .04, .07),
         bones=[((-.02, 0, .05), (.35, 0, .02), UP), ((.35, 0, .02), (.78, 0, .04), UP), ((.78, 0, .06), (.88, 0, .18), UP), ((.88, 0, .18), (.93, 0, .28), UP), ((.93, 0, .28), (.96, 0, .36), UP), ((.96, 0, .38), (1.22, 0, .34), UP)]
         + [((-.12, 0, .05), (-.52, 0, -.04), UP), ((-.52, 0, -.04), (-.92, 0, -.20), UP), ((-.92, 0, -.20), (-1.32, 0, -.40), UP), ((-1.32, 0, -.40), (-1.75, 0, -.53), UP), ((-1.75, 0, -.53), (-2.17, 0, -.60), UP)]
         + [(c[k], c[k + 1], FRONT) for c in (B_HIND, mirror(B_HIND), B_FORE, mirror(B_FORE)) for k in range(3)], mouth=None),
@@ -1629,6 +1629,28 @@ def main(name):
                 parts.append((t, h))
                 want -= cfg["helm"][level]
                 keep = [sum(b for a, b in weights(v.co, 0) if a in cfg["keep"]) for v in q.data.vertices]
+            if cfg.get("fuse") and level >= 2:      # viele lose Stücke halten das Vereinfachen auf: Kleinkram weg, Nachbarn verschweißen, bis es reicht
+                whole, best = q.data, None
+                for size, dist in ((.02, 0), (.03, 0), (.04, 0), (.03, .004), (.04, .014)):      # mehr kostet Füße und Helm
+                    q.data = whole.copy()
+                    bm = bmesh.new()
+                    bm.from_mesh(q.data)
+                    loose(bm, size)
+                    if dist:
+                        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=dist)
+                    bm.to_mesh(q.data)
+                    bm.free()
+                    for g in list(q.vertex_groups):
+                        q.vertex_groups.remove(g)
+                    simplify(q, want, [sum(b for a, b in weights(v.co, 0) if a in cfg["keep"]) for v in q.data.vertices])
+                    if not best or len(q.data.polygons) < len(best[0].polygons):
+                        best = q.data, (size, dist)
+                    if len(best[0].polygons) < want * 1.35:
+                        break
+                q.data = best[0]
+                print(f"  verschweißt bei {best[1]}: {len(q.data.polygons)} von {want}")
+                parts.append((t, q))
+                continue
             simplify(q, want, keep)
             parts.append((t, q))
         verts, index, T = [], {}, []

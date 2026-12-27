@@ -409,7 +409,8 @@ void drawArm(const Game &g) {
     v.o = {0, 0, 0}; v.f = {1, 0, 0}; v.r = {0, -1, 0}; v.u = {0, 0, 1};
     v.focal = 430;
     static constexpr Vec HIP[3] = {{.36f, -.135f, -.165f}, {.45f, -.135f, -.175f}, {.44f, -.15f, -.19f}}, EYE[3] = {{.40f, 0, -.082f}, {.46f, 0, -.098f}, {.48f, 0, -.135f}};
-    const Vec at = mix(HIP[slot], EYE[slot], z) + Vec{-m.kick * (garand ? .055f : .028f), bx + m.sway * .02f, bz - re * .15f - clamp(m.pitch, -1, 1) * .012f};
+    const Vec eye = m.arm == shore::PULSE ? Vec{.60f, 0, -.158f} : EYE[slot];      // breites Gewehr: weiter weg und tiefer, sonst steht es vor dem Ziel
+    const Vec at = mix(HIP[slot], eye, z) + Vec{-m.kick * (garand ? .055f : .028f), bx + m.sway * .02f, bz - re * .15f - clamp(m.pitch, -1, 1) * .012f};
     const float yaw = mix(.05f, 0, z) + m.sway * .05f, pitch = m.kick * (garand ? .05f : .02f) - re * .40f + mix(.03f, 0, z);
     const Vec ax = unit(Vec{1, yaw, pitch}), top = unit(Vec{0, -re * .55f, 1}), ay = unit(cross(top, ax)), az = cross(ax, ay);
     const float light = clamp(lightAt(m.pos) + (m.flash > 0 ? .3f : 0), 0, 1);

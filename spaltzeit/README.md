@@ -162,8 +162,18 @@ Der Testspieler braucht knapp fünf Minuten.
 
 Der Testspieler braucht fünf Minuten.
 
-Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
-[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 8.
+## Kapitel 9: Der Ring
+
+1. Dreieinhalb Milliarden Jahre später: über die Allee einer Gartenstadt, auf deren
+   Himmel das eigene Land liegt, zwischen Bürgern, Händlern und Leuten vom Rand
+2. Auf dem Platz verkündet der Rat, dass der Rand abgeschaltet wird. Ein Schuss fällt
+3. Bürgerkrieg: mit der Garde über den Platz und durch die Gassen zur Brücke
+4. Der Himmel reißt auf, das Mutterschiff schiebt sich vor die Sonne
+5. Beide Seiten gemeinsam: die Allee halten, dann den Eingang zum Platz, dann die Treppe
+6. Die letzte Welle endet nicht. Wie lange die Treppe hält, liegt beim Spieler
+7. In Ketten durch die brennende Stadt, dann die Grube. Es gibt kein gutes Ende
+
+Damit ist die Geschichte vollständig, siehe [GESCHICHTE.md](GESCHICHTE.md).
 
 ## Steuerung
 
@@ -237,6 +247,7 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `tools/make_shore.py` | Karte, Boote, Bunker, Graben, Uniformen und Töne von Kapitel 6; liest `src/shore.h` |
 | `tools/make_impact.py` | Karte, Mutterschiff, Räume, Käfige, Farben der Figuren und Töne von Kapitel 7; liest `src/impact.h` |
 | `tools/make_neon.py` | Stadt, Reklame, Licht, Regen, Texturen und Töne von Kapitel 8; liest `src/neon.h` |
+| `tools/make_ring.py` | Ringstadt, Licht, Himmelsband, Texturen und Töne von Kapitel 9; liest `src/ring.h` |
 | `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
 | `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
 | `src/ice.*` | Kapitel 3: Orte, Texte, Ablauf, Nahkampf, Reiter, brechendes Eis |
@@ -244,6 +255,7 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `src/shore.*`, `src/strand.inc` | Kapitel 6: Orte, Texte, Ablauf, Boote, MG-Nester, Landung, Gegenangriff; Zeichnen |
 | `src/impact.*`, `src/impact.inc` | Kapitel 7: Orte, Texte, Ablauf, das kleine Volk, Plasma, Zeitplan des Einschlags; Zeichnen |
 | `src/neon.*`, `src/neon.inc` | Kapitel 8: Orte, Texte, Ablauf, Passanten, Maschinen, Läufer, Drohnen; Zeichnen mit Spiegelungen auf nassem Boden |
+| `src/ring.*`, `src/ring.inc` | Kapitel 9: Orte, Texte, Ablauf, Bürger, zwei Heere, Wellen der Fremden; Zeichnen mit Ringhimmel und Bildern der fernen Massen |
 | `src/city.*` | Kapitel 4: Orte, Texte, Ablauf, Wegsuche, Triboke, Leitern, Mabon |
 | `src/town.inc` | Zeichnet die Stadt, Teil von `render.cpp` |
 | `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |

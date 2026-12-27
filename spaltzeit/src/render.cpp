@@ -293,11 +293,11 @@ inline uint32_t warmed(uint32_t c, float glow) {    // für Farben, in denen das
 // ---------------------------------------------------------------- Modelle
 
 // Speicher, der mit dem Kapitel oder erst mit dem Programm endet
-void *owned[320];
+void *owned[448];
 int ownedCount, ownedShared;
 template <class T> T *own(size_t n) {
     void *p = ownedCount < int(sizeof owned / sizeof *owned) ? memalign(32, n * sizeof(T) + 32) : nullptr;
-    if (!p) { printf("[spaltzeit] Kein Speicher für %u Byte\n", unsigned(n * sizeof(T))); abort(); }
+    if (!p) { printf("[spaltzeit] Kein Speicher für %u Byte, Stück %d\n", unsigned(n * sizeof(T)), ownedCount); abort(); }
     owned[ownedCount++] = p;
     return static_cast<T *>(p);
 }
@@ -2548,7 +2548,7 @@ void frame(const Game &g) {
         };
         if (inField) { pickClose(g, int(STANDINS * clamp(ease * 1.25f, 0, 1))); for (int k = 0; k < stood; ++k) rank(g.extra[close5[k].k].pos); }
         if (onBeach) { pickNear(g, int(STANDINS * clamp(ease * 1.25f, 0, 1))); for (int k = 0; k < stood; ++k) rank(g.extra[close5[k].k].pos); }
-        if (inNeon) { (inRing ? pick9 : pickFolk)(g, int(STANDINS * clamp(ease * 1.25f, 0, 1))); for (int k = 0; k < stood; ++k) rank(g.extra[close5[k].k].pos); }
+        if (inNeon) { (inRing ? pick9 : pickFolk)(g, int(STANDINS * clamp(ease * 1.25f, inRing ? .75f : 0, 1))); for (int k = 0; k < stood; ++k) rank(g.extra[close5[k].k].pos); }
         if (cold || inTown || inField || onBeach) for (const Soldier &m : g.foe) if (m.active) rank(m.pos);
         if (cold) for (const Rider &r : g.rider) if (r.active) rank(r.pos);
         fine = third[2];
@@ -2663,7 +2663,7 @@ void frame(const Game &g) {
         const bool tight = t > (inTown ? 25500u : 28000u) || stats.vertices > (onBeach ? 26000 : 28500);
         const float step = t > 32500 || stats.dropped || (onBeach && stats.vertices > 29500) ? -.3f : t > 30000 || stats.vertices > (onBeach ? 27500 : 29500) ? -.15f : tight ? -.05f : t < (inTown ? 21500u : 23000u) && stats.vertices < (onBeach ? 23500 : 25500) ? .01f : 0;
         // Wo gleich viele Figuren auf einmal ins Bild kommen, fängt die Regelung nicht bei voller Feinheit an
-        const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
+        const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::RING ? g.arc >= ring::LINE1 && g.arc <= ring::CHAINS : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
         const bool dug = onBeach && g.beach >= shore::BATTERY;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
         const bool surf = onBeach && g.beach == shore::LANDING;      // Rampe und Auftauchen: alles steht mit einem Schlag im Bild
         ease = clamp(ease + step, .35f, surf ? .4f : crowd || cramped || dug ? .7f : 1);

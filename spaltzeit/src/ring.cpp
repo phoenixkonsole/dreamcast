@@ -707,7 +707,7 @@ void Game::column9(float dt) {
             u.side = (k & 1 ? 1.5f : -.1f) + (random() - .5f) * .35f;
             const int row = k / 2;
             e.pos = grounded({BRIDGE.x + u.side, me.pos.y + 14 - row * 1.75f - (k & 1) * .7f});
-            if (fabsf(e.pos.y - me.pos.y) < 1.5f && !(k & 1)) e.pos.x -= 1.4f;
+            if (fabsf(e.pos.y - me.pos.y) < 2.2f) e.pos.x += k & 1 ? .7f : -1.9f;      // Platz für den Spieler
             u.side = e.pos.x;
             e.phase = random();
             e.active = true;

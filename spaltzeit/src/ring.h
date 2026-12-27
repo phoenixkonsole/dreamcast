@@ -94,7 +94,7 @@ constexpr Card INTRO[] = {
 constexpr Card OUTRO[] = {
     {"GAME OVER"},
     {"Diese Reise hat ein Ende."},
-    {"@Die Treppe hielt %d Minuten und %02d Sekunden.\nNiemand hat es aufgeschrieben."},
+    {"@Die Treppe hielt\n%d Minuten und %02d Sekunden.\nNiemand hat es aufgeschrieben."},
     {"Vorlagen in Kapitel 9 (CC BY 4.0, verändert):\nDM-913, tnnv, deecube1,\nBatuhan13, seangorman, nofaced3d,\nGetDeadEntertainment, Scarecrow_original"},
     {"SPALTZEIT\nvom Dschungel bis zum Ring"},
     {"Danke fürs Spielen."},

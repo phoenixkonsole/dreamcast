@@ -75,7 +75,7 @@ EIGHTH = """things8.tex:things.tex office.tex:stone.tex flats.tex:rubble.tex fro
     railshot.wav laser.wav servo.wav beamshot.wav scrap.wav chime.wav charge.wav groan.wav hover.wav rain.wav:wind.wav murmur.wav:market.wav
     din6.wav:din.wav boom.wav agony.wav agony2.wav shout.wav thunder.wav tearing.wav cheer.wav stepstone.wav regen.snm aufstand.snm jagd.snm asche.snm""".split()
 # nur in Kapitel 9
-NINTH = """things9.tex:things.tex marble.tex:stone.tex glass9.tex:rubble.tex trim9.tex:house.tex hull.tex:shield.tex slabs.tex:ice.tex lawn.tex:snow.tex ringsky.tex:neon.tex crowd9.tex:crowd.tex
+NINTH = """things9.tex:things.tex marble.tex:stone.tex glass9.tex:rubble.tex trim9.tex:house.tex hull.tex:shield.tex slabs.tex:ice.tex lawn.tex:snow.tex ringsky.tex:neon.tex crowd9.tex:crowd.tex near9.tex:fir.tex
     yapper.tex:knight.tex warden.tex:norman.tex ward.tex:artus.tex ranger.tex:morcant.tex stalker.tex:horse.tex shepherd.tex:mabon.tex clerk.tex:man.tex woman.tex merlin.tex
     yapper.skn:knight.skn warden.skn:norman.skn ward.skn:artus.skn ranger.skn:morcant.skn stalker.skn:horse.skn shepherd.skn:mabon.skn clerk.skn:man.skn woman.skn merlin.skn ring.bin ring.dat signs9.dat:signs.dat
     mothr90.msh:mother0.msh mothr91.msh:mother1.msh mothr92.msh:mother2.msh figure0.msh figure1.msh figure2.msh sentry0.msh sentry1.msh sentry2.msh helix0.msh helix1.msh
